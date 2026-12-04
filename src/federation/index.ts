@@ -324,7 +324,10 @@ export class Federation implements PoolView {
 	private self: TailnetStatus["self"] | null = null;
 	private readonly rpIdOverride: string | null;
 	private timers: NodeJS.Timeout[] = [];
-	private stopped = false;
+	private readonly lifetime = new AbortController();
+	private get stopped() {
+		return this.lifetime.signal.aborted;
+	}
 	private discovering: Promise<void> | null = null;
 	/** Nodes that failed a probe (no pulsar there): retry after a growing wait. */
 	private probeBackoff = new Map<string, { until: number; n: number }>();
@@ -456,7 +459,7 @@ export class Federation implements PoolView {
 	}
 
 	stop() {
-		this.stopped = true;
+		this.lifetime.abort();
 		for (const t of this.timers) clearInterval(t);
 		this.timers = [];
 		for (const peer of this.state.peers.values()) peer.stream?.abort();
@@ -1485,6 +1488,7 @@ export class Federation implements PoolView {
 
 	/** Asks a node who it is (`/fed/v1/hello`); links it when the protocols overlap. */
 	probe(node: TailnetNode, hint?: number): Promise<Peer | null> {
+		if (this.stopped) return Promise.resolve(null);
 		const running = this.probing.get(node.nodeId);
 		if (running) return running;
 		const p = this.probeOnce(node, hint).finally(() =>
@@ -1514,17 +1518,22 @@ export class Federation implements PoolView {
 			let last: unknown = null;
 			for (const port of ports) {
 				try {
-					const res = await this.request({ ...node, port }, "/fed/v1/hello");
-					if (!res.ok) {
+					const res = await this.request({ ...node, port }, "/fed/v1/hello", {
+						signal: this.lifetime.signal,
+					});
+					if (this.stopped || !res.ok) {
 						await res.body?.cancel();
+						if (this.stopped) return null;
 						throw new Error(`hello answered ${res.status}`);
 					}
 					hello = parseHello(await res.json(), node.name);
+					if (this.stopped) return null;
 					if (!hello) throw new Error("malformed hello");
 					// The port that answered, never the hello's word for it.
 					node = { ...node, port };
 					break;
 				} catch (e) {
+					if (this.stopped) return null;
 					last = e;
 				}
 			}

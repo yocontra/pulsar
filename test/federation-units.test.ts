@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readPoolConfig } from "../src/federation/config.ts";
+import { Federation } from "../src/federation/index.ts";
 import { LocalFeed } from "../src/federation/local.ts";
 import { PoolMembers } from "../src/federation/members.ts";
 import {
@@ -64,6 +65,43 @@ const STATUS = {
 		"99": { LoginName: "tagged-devices" },
 	},
 };
+
+test("stopping discovery cancels pending probes and ignores late replies", async () => {
+	const store = new Store(":memory:");
+	const service = new PulsarService({ store, scan: false, machine: "one" });
+	const signals: Array<AbortSignal | null | undefined> = [];
+	let reply!: (r: Response) => void;
+	const pending = new Promise<Response>((resolve) => {
+		reply = resolve;
+	});
+	const fed = new Federation(service, {
+		owner: "me@example.com",
+		tailnet: {
+			status: async () => null,
+			fetch: (_node, _path, init) => {
+				signals.push(init?.signal);
+				return pending;
+			},
+		},
+	});
+	try {
+		const node = parseStatus(STATUS)!.peers[0]!;
+		const probe = fed.probe(node);
+		fed.stop();
+		reply(
+			Response.json({ name: "two", machineId: "two", fedProtocol: [1, 1] }),
+		);
+		expect(await probe).toBeNull();
+		expect(signals[0]?.aborted).toBe(true);
+		expect(store.peers()).toEqual([]);
+		expect(await fed.probe(node)).toBeNull();
+		expect(signals).toHaveLength(1);
+	} finally {
+		fed.stop();
+		service.stop();
+		store.close();
+	}
+});
 
 describe("tailnet status", () => {
 	test("parses self, peers, owners and tags", () => {
