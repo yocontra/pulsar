@@ -58,49 +58,51 @@ const NODE_MCP_FOOTPRINT = 21 * MB;
 const BUN_MCP_OVERHEAD = 13 * MB;
 const MCP_HEAP = 7 * MB;
 
-/** A client of the sandbox daemon, registered as a pi agent. */
-async function agentClient(box: Sandbox, sessionId: string) {
+/** Point all in-process clients at the same daemon for the whole scenario. */
+function localSandbox() {
+	const box = new Sandbox();
 	const previous = process.env.PULSAR_HOME;
 	process.env.PULSAR_HOME = box.state;
-	try {
-		const client = new DaemonClient();
-		await client.connect(false);
-		const r = await client.call<{ agent: PublicAgent }>("hello", {
-			protocol: PROTOCOL_VERSION,
-			version: "test",
-			registration: {
-				harness: "pi",
-				sessionId,
-				pid: null,
-				cwd: box.home,
-				project: "mem",
-				branch: null,
-				tags: [],
-				role: "extension",
-			},
-		});
-		return { client, agent: r.agent };
-	} finally {
-		restoreEnv("PULSAR_HOME", previous);
-	}
+	return {
+		box,
+		async close() {
+			restoreEnv("PULSAR_HOME", previous);
+			await box.close();
+		},
+	};
+}
+
+/** A client of the sandbox daemon, registered as a pi agent. */
+async function agentClient(box: Sandbox, sessionId: string) {
+	const client = new DaemonClient();
+	await client.connect(false);
+	const r = await client.call<{ agent: PublicAgent }>("hello", {
+		protocol: PROTOCOL_VERSION,
+		version: "test",
+		registration: {
+			harness: "pi",
+			sessionId,
+			pid: null,
+			cwd: box.home,
+			project: "mem",
+			branch: null,
+			tags: [],
+			role: "extension",
+		},
+	});
+	return { client, agent: r.agent };
 }
 
 /** A client of the sandbox daemon as the operator (may read any transcript). */
-async function operatorClient(box: Sandbox) {
-	const previous = process.env.PULSAR_HOME;
-	process.env.PULSAR_HOME = box.state;
-	try {
-		const client = new DaemonClient();
-		await client.connect(false);
-		await client.call("hello", {
-			protocol: PROTOCOL_VERSION,
-			version: "test",
-			registration: { role: "cli" },
-		});
-		return client;
-	} finally {
-		restoreEnv("PULSAR_HOME", previous);
-	}
+async function operatorClient() {
+	const client = new DaemonClient();
+	await client.connect(false);
+	await client.call("hello", {
+		protocol: PROTOCOL_VERSION,
+		version: "test",
+		registration: { role: "cli" },
+	});
+	return client;
 }
 
 const log = (line: string) => console.log(`  [mem] ${line}`);
@@ -108,7 +110,7 @@ const log = (line: string) => console.log(`  [mem] ${line}`);
 describe.skipIf(!RUN || !BUILT)("MCP server", () => {
 	for (const runtime of ["node", "bun"] as Runtime[]) {
 		test(`${runtime}: starts small and stays flat over a long session`, async () => {
-			const box = new Sandbox();
+			const { box, close } = localSandbox();
 			try {
 				await startDaemon(box, "node");
 				const bare =
@@ -176,7 +178,7 @@ describe.skipIf(!RUN || !BUILT)("MCP server", () => {
 				expect(after.footprint - warm.footprint).toBeLessThan(4 * MB);
 				peer.client.close();
 			} finally {
-				await box.close();
+				await close();
 			}
 		});
 	}
@@ -184,7 +186,7 @@ describe.skipIf(!RUN || !BUILT)("MCP server", () => {
 
 describe.skipIf(!RUN || !BUILT)("daemon", () => {
 	test("returns to its floor after rounds of agents coming and going", async () => {
-		const box = new Sandbox();
+		const { box, close } = localSandbox();
 		try {
 			const daemon = await startDaemon(box, "node");
 			// pi transcripts for the sandbox folder (cwd = HOME): ~/.pi/agent/sessions/-/
@@ -210,7 +212,7 @@ describe.skipIf(!RUN || !BUILT)("daemon", () => {
 				const clients = await Promise.all(
 					ids.map((id) => agentClient(box, id)),
 				);
-				const viewer = await operatorClient(box);
+				const viewer = await operatorClient();
 				for (const [i, c] of clients.entries()) {
 					const to = clients[(i + 1) % clients.length]!.agent.id;
 					for (let k = 0; k < 4; k++)
@@ -255,7 +257,7 @@ describe.skipIf(!RUN || !BUILT)("daemon", () => {
 			expect(after.heapUsed - warm.heapUsed).toBeLessThan(2 * MB);
 			expect(after.footprint - warm.footprint).toBeLessThan(6 * MB);
 		} finally {
-			await box.close();
+			await close();
 		}
 	});
 });
@@ -432,8 +434,10 @@ describe.skipIf(!RUN)("federation", () => {
 	let service: PulsarService;
 	let http: HttpTransport;
 	let fed: Federation;
+	let sandbox: ReturnType<typeof localSandbox>;
 
 	beforeAll(async () => {
+		sandbox = localSandbox();
 		tailnet.add("hub");
 		tailnet.add(peer.name);
 		tailnet.serve(peer.name, peer.app);
@@ -470,6 +474,7 @@ describe.skipIf(!RUN)("federation", () => {
 		service?.stop();
 		await http?.close();
 		store?.close();
+		await sandbox?.close();
 	});
 
 	const heap = () => {
