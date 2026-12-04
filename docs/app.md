@@ -66,7 +66,9 @@ Choose **Hand off** in an active or saved conversation, or **Hand off this turn*
 
 Choose an existing session or **Choose a new agent**. Check the destination machine, harness, and workspace before sending. The original worktree comes first when available. Uncommitted files stay in that worktree. A handoff sends the draft text, and **Resume** still opens the original provider conversation where supported.
 
-Use the receipt to check the send. If a new launch loses its response, choose **Check launch status**. After a confirmed send, the conversations link to each other, including when you open the link in another tab in the same browser.
+If the app loses the response, choose **Retry same send** to check the original request. Once the retry window ends, open the destination conversation and check whether the handoff arrived. You can then unlock the draft if another send is needed. For a new launch, use **Check launch status**.
+
+After a confirmed send, the conversations link to each other, including when you open the link in another tab in the same browser.
 
 ## Approvals
 

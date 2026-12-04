@@ -135,6 +135,18 @@ function HandoffReview({
 	const attemptKey = `pulsar:handoff-attempt:${JSON.stringify(quoteId ? [source.id, event, quoteId] : [source.id, event])}`;
 	const quote = handoffQuote(quoteId);
 	const [attempt, setAttempt] = useState(() => readAttempt(attemptKey));
+	const [expiredId, setExpiredId] = useState<string | null>(null);
+	const expired =
+		!!attempt &&
+		(expiredId === attempt.id || Date.now() >= attempt.at + attemptLimit);
+	useEffect(() => {
+		if (!attempt || expired) return;
+		const timer = setTimeout(
+			() => setExpiredId(attempt.id),
+			attempt.at + attemptLimit - Date.now(),
+		);
+		return () => clearTimeout(timer);
+	}, [attempt, expired]);
 	const [targetId, setTargetId] = useState(attempt?.target ?? "");
 	const target = targets.find((item) => item.id === targetId);
 	const [body, setBody] = useState(attempt?.body ?? "");
@@ -229,24 +241,23 @@ function HandoffReview({
 			});
 	}, [result, receiptState, source.id, sourceEvent]);
 
-	function remember(value: Attempt | null) {
-		try {
-			if (value) sessionStorage.setItem(attemptKey, JSON.stringify(value));
-			else sessionStorage.removeItem(attemptKey);
-		} catch {
-			if (value) return false;
-		}
-		setAttempt(value);
-		return true;
+	function clearAttempt(id: string) {
+		// A response from a page we left can arrive after we started a new handoff.
+		if (readAttempt(attemptKey)?.id === id)
+			sessionStorage.removeItem(attemptKey);
+		setAttempt((current) => (current?.id === id ? null : current));
 	}
 
 	async function send(next: Attempt) {
-		if (!remember(next)) {
+		try {
+			sessionStorage.setItem(attemptKey, JSON.stringify(next));
+		} catch {
 			setError(
 				"Could not keep the send for recovery. Try again after freeing browser storage.",
 			);
 			return;
 		}
+		setAttempt(next);
 		setWorking(true);
 		setError("");
 		try {
@@ -262,7 +273,7 @@ function HandoffReview({
 				response.drift ||
 				response.reconfirm
 			) {
-				remember(null);
+				clearAttempt(next.id);
 				setError(
 					"The destination changed. Select an available session and review again.",
 				);
@@ -279,9 +290,9 @@ function HandoffReview({
 				state: found?.state,
 				detail: found?.detail,
 			});
-			remember(null);
+			clearAttempt(next.id);
 		} catch (e) {
-			if (e instanceof SendCancelled) remember(null);
+			if (e instanceof SendCancelled) clearAttempt(next.id);
 			else
 				setError(
 					`${errText(e)} If the send reached Pulsar, retrying this same request checks its receipt without sending it again.`,
@@ -442,26 +453,47 @@ function HandoffReview({
 										Choose a new agent
 									</button>
 								)}
-								{attempt && !working && (
-									<button
-										type="button"
-										className="d-btn"
-										onClick={() => {
-											if (Date.now() - attempt.at < attemptLimit)
-												void send(attempt);
-											else
-												setError(
-													"The retry window ended. Check the destination conversation before starting another handoff.",
-												);
-										}}
-									>
-										Retry same send
-									</button>
-								)}
+								{attempt &&
+									!working &&
+									(expired ? (
+										<div>
+											<p role="status">
+												The retry window ended. Check whether the handoff
+												arrived before sending again.
+											</p>
+											<div className="handoff-actions">
+												<a href={hrefFor(conversation(attempt.target))}>
+													Check destination conversation
+												</a>
+												<button
+													type="button"
+													className="d-btn"
+													onClick={() => {
+														clearAttempt(attempt.id);
+														setError("");
+													}}
+												>
+													I checked the destination. Unlock draft
+												</button>
+											</div>
+										</div>
+									) : (
+										<button
+											type="button"
+											className="d-btn"
+											onClick={() => {
+												if (Date.now() >= attempt.at + attemptLimit)
+													setExpiredId(attempt.id);
+												else void send(attempt);
+											}}
+										>
+											Retry same send
+										</button>
+									))}
 							</div>
 						</>
 					)}
-					{error && <p role="alert">{error}</p>}
+					{error && !expired && <p role="alert">{error}</p>}
 				</>
 			)}
 		</div>

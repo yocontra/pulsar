@@ -72,6 +72,15 @@ test("start a reviewed handoff in a new harness and recover a lost launch receip
 	await expect(
 		draft.getByRole("textbox", { name: "First message" }),
 	).toHaveValue(/Handoff from apparish-auth/);
+	const prompt = draft.getByRole("textbox", { name: "First message" });
+	const edited = "Use only the test database for the billing investigation.";
+	await prompt.fill(edited);
+	await page.getByRole("button", { name: "Start agent" }).click();
+	await page
+		.getByRole("dialog", { name: "Prove Human" })
+		.getByRole("button", { name: "Close", exact: true })
+		.click();
+	await expect(prompt).toHaveValue(edited);
 	await draft.getByTestId("launch-project").click();
 	await page.getByRole("button", { name: "Add path…" }).click();
 	await page
@@ -88,7 +97,7 @@ test("start a reviewed handoff in a new harness and recover a lost launch receip
 	await page.route("**/api/v1/agents/launch", async (route) => {
 		posts++;
 		const { params } = route.request().postDataJSON();
-		expect(params.prompt).toContain("Handoff from apparish-auth");
+		expect(params.prompt).toBe(edited);
 		nonce = params.nonce;
 		expect((await route.fetch()).ok()).toBe(true);
 		await route.abort();
@@ -145,6 +154,67 @@ test("recover an existing-session send with the same message identifier after re
 	).toBeVisible();
 	expect(sends).toHaveLength(2);
 	expect(sends[1]).toEqual(sends[0]);
+	const aborted = errors.indexOf("Failed to load resource: net::ERR_FAILED");
+	if (aborted >= 0) errors.splice(aborted, 1);
+});
+
+test("an expired handoff stays locked until the operator checks the destination", async ({
+	page,
+	request,
+	errors,
+}) => {
+	const source = await agentId(request, "name=apparish-auth");
+	const target = await agentId(request, "name=codex@apparish");
+	await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(source)}`);
+	await page.getByRole("button", { name: "Hand off", exact: true }).click();
+	const draft = page.getByLabel("Review and edit the handoff");
+	await draft.fill("Check the billing retry before release.");
+	await page.getByLabel("Existing destination").selectOption(target);
+	const sends: string[] = [];
+	await page.route("**/api/v1/send", async (route) => {
+		sends.push(route.request().postDataJSON().clientId);
+		// The browser loses the response after the server accepts the request.
+		const response = await route.fetch();
+		expect(response.ok()).toBe(true);
+		if (sends.length === 1) await route.abort();
+		else await route.fulfill({ response });
+	});
+	await page.getByRole("button", { name: "Send reviewed handoff" }).click();
+	await expect(
+		page.getByRole("button", { name: "Retry same send" }),
+	).toBeVisible();
+	await page.clock.setFixedTime(new Date(Date.now() + 10 * 60_000));
+	await page.reload();
+	await expect(draft).toBeDisabled();
+	const destination = page.getByRole("link", {
+		name: "Check destination conversation",
+	});
+	await expect(destination).toHaveAttribute(
+		"href",
+		`#/a/${encodeURIComponent(target)}`,
+	);
+	await expect(
+		page.getByRole("button", { name: "Retry same send" }),
+	).toHaveCount(0);
+	await destination.click();
+	await expect(page).toHaveURL(
+		new RegExp(`#/a/${encodeURIComponent(target)}$`),
+	);
+	await page.goBack();
+	await expect(draft).toBeDisabled();
+	await page
+		.getByRole("button", { name: "I checked the destination. Unlock draft" })
+		.click();
+	await expect(draft).toBeEditable();
+	await expect(draft).toHaveValue("Check the billing retry before release.");
+	expect(sends).toHaveLength(1);
+	await draft.fill("I checked. Please continue with the invoice test.");
+	await page.getByRole("button", { name: "Send reviewed handoff" }).click();
+	await expect(
+		page.getByRole("link", { name: "Open destination conversation" }),
+	).toBeVisible();
+	expect(sends).toHaveLength(2);
+	expect(sends[1]).not.toBe(sends[0]);
 	const aborted = errors.indexOf("Failed to load resource: net::ERR_FAILED");
 	if (aborted >= 0) errors.splice(aborted, 1);
 });

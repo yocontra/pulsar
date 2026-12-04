@@ -123,7 +123,7 @@ function DraftImpl({
 		effort: initial?.params.effort,
 	});
 	const settingsId = useId();
-	const [shared, setShared] = useState(false);
+	const [shared, setShared] = useState(initial?.params.shared === true);
 	const [workspace, setWorkspace] = useState<"current" | "worktree">(
 		initial?.params.workspace ?? "current",
 	);
@@ -135,7 +135,6 @@ function DraftImpl({
 		!!(initial?.params.prompt ?? handoff?.body),
 	);
 	const ta = useRef<HTMLTextAreaElement>(null);
-	const pending = useRef(initial?.params.prompt ?? handoff?.body ?? "");
 	const { launch, error, setError } = run;
 	const elapsed = useElapsed(launch ? launch.startedAt : null);
 
@@ -213,7 +212,7 @@ function DraftImpl({
 		};
 	}, [workspace, cwd, machine]);
 
-	// Up: its session replaces the draft. Failed: the text comes back.
+	// A completed launch replaces the draft with its session.
 	useEffect(() => {
 		if (!launch) return;
 		if (launch.step === "done" && launch.agentId) {
@@ -228,16 +227,8 @@ function DraftImpl({
 		} else if (launch.step === "failed") {
 			if (!launch.uncertain && !launch.nativeFallback) run.clear();
 			setError(launch.error ?? "Couldn't start the agent");
-			restore();
 		}
 	}, [launch?.step]);
-
-	const restore = () => {
-		if (ta.current && !ta.current.value) {
-			ta.current.value = pending.current;
-			setHasText(!!pending.current.trim());
-		}
-	};
 
 	const home = opts?.home;
 	const projectOptions: PickerOption[] = useMemo(() => {
@@ -336,7 +327,6 @@ function DraftImpl({
 			(handoff && !text.trim())
 		)
 			return;
-		pending.current = text;
 		const p: LaunchParams = {
 			nonce: newNonce(),
 			...(shared && { shared: true }),
@@ -352,25 +342,21 @@ function DraftImpl({
 				? { effort: settings.effort.trim() }
 				: {}),
 		};
-		if (!(await run.run(machine, p))) restore();
+		await run.run(machine, p);
 	}
 
 	async function useNative() {
 		if (!launch?.nativeFallback || !run.attempt || busy) return;
-		const prompt = ta.current?.value ?? pending.current;
-		pending.current = prompt;
-		if (
-			!(await run.run(run.attempt.machine, {
-				nonce: newNonce(),
-				cwd: launch.cwd,
-				harness: launch.harness,
-				workspace: "current",
-				native: true,
-				...(shared && { shared: true }),
-				...(prompt.trim() && { prompt }),
-			}))
-		)
-			restore();
+		const prompt = ta.current?.value ?? run.attempt.params.prompt ?? "";
+		await run.run(run.attempt.machine, {
+			nonce: newNonce(),
+			cwd: launch.cwd,
+			harness: launch.harness,
+			workspace: "current",
+			native: true,
+			...(shared && { shared: true }),
+			...(prompt.trim() && { prompt }),
+		});
 	}
 
 	const hero = (
@@ -669,6 +655,7 @@ function DraftImpl({
 			</div>
 			<div className={`composer ld-composer${mobile ? " m-composer" : ""}`}>
 				<PromptInput
+					keepTextOnSubmit
 					onSubmit={submit}
 					className={mobile ? "prompt m-prompt" : "prompt"}
 				>

@@ -188,6 +188,17 @@ test("managed sign-in failure offers native launch without sending the draft", a
 	request,
 	context,
 }) => {
+	await page.route("**/api/v1/hello**", async (route) => {
+		const response = await route.fetch();
+		const hello = await response.json();
+		await route.fulfill({
+			response,
+			json: { ...hello, features: [...hello.features, "session-sharing"] },
+		});
+	});
+	await page.route("**/api/v1/agents/*/sharing", (route) =>
+		route.fulfill({ json: { shared: true, revision: 1 } }),
+	);
 	await open(page, "#/new");
 	await withPasskey(page, request, context);
 	await usePath(page, "~/Projects/auth-required");
@@ -198,19 +209,29 @@ test("managed sign-in failure offers native launch without sending the draft", a
 	});
 	const box = draft(page).getByRole("textbox", { name: "First message" });
 	await box.fill("Keep this first message.");
+	await draft(page).getByLabel("Share session").check();
 	await page.getByRole("button", { name: "Start agent" }).click();
 	await proveInSheet(page);
 	await expect(draft(page).getByRole("alert")).toContainText("needs sign-in");
 	await expect(box).toHaveValue("Keep this first message.");
 	expect(attempts).toHaveLength(1);
+	await page.reload();
+	await expect(draft(page).getByRole("alert")).toContainText("needs sign-in");
+	await expect(draft(page).getByLabel("Share session")).toBeChecked();
+	await expect(box).toHaveValue("Keep this first message.");
 	await page
 		.getByRole("button", { name: "Use native terminal on studio" })
 		.click();
+	await proveInSheet(page);
 	await expect(page).toHaveURL(/#\/a\//);
 	expect(attempts).toEqual([
-		expect.objectContaining({ prompt: "Keep this first message." }),
+		expect.objectContaining({
+			prompt: "Keep this first message.",
+			shared: true,
+		}),
 		expect.objectContaining({
 			native: true,
+			shared: true,
 			prompt: "Keep this first message.",
 		}),
 	]);
