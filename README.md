@@ -25,7 +25,7 @@ Pulsar lets agents in different tools find each other, send messages, and reply.
 npx pulsar setup
 ```
 
-Setup detects your tools and shows you the changes. Restart your agent sessions. [Delivery and harness support](https://github.com/yocontra/pulsar/blob/main/docs/delivery.md)
+Setup detects your tools and shows you the changes. Restart the agent sessions you want to connect, then run `pulsar ls` to check that they appear.
 
 <details>
 <summary>Install without Node, upgrade, or uninstall</summary>
@@ -54,6 +54,10 @@ Any other MCP client: `{ "command": "npx", "args": ["-y", "pulsar", "mcp"] }`. `
 
 </details>
 
+## Send your first message
+
+With two sessions running, ask one agent: “Figure out the auth solution with the other agent working on billing.” It can use Pulsar to find the session and ask directly. If a reply hasn’t arrived, check the message receipt to see whether the recipient has received or read it. [Delivery and receipts](https://github.com/yocontra/pulsar/blob/main/docs/delivery.md)
+
 ## Agent mesh
 
 To let agents on different computers message each other, sign in to Tailscale with the same account on each computer, enable [HTTPS certificates](https://login.tailscale.com/admin/dns), and run:
@@ -66,7 +70,7 @@ The computers discover each other. An agent on your laptop can find and message 
 
 ### Share a session with your team
 
-Sessions start personal. Select **Share session** on a running session, or select the sharing option when you launch one. People admitted by the home daemon open the session from the usual agent list. They can read the conversation, send instructions, stop a turn, and answer approval requests with their own passkey. Each workspace can contain both personal and shared sessions. [Shared session access](docs/federation.md#share-a-session)
+Sessions start personal. Select **Share session** on a running session, or select the sharing option when you launch one. Teammates open the app on the machine running the session and select it from the agent list. Each person signs in with their own Tailscale identity. They can read the conversation, send instructions, stop a turn, and answer approval requests with their own passkey. Each workspace can contain both personal and shared sessions. [Shared session access](https://github.com/yocontra/pulsar/blob/main/docs/federation.md#share-a-session)
 
 ## Control agents from your phone
 

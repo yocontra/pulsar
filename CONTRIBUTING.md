@@ -1,41 +1,30 @@
 # Contributing
 
-Thanks for helping. Pulsar is small on purpose: one daemon, one MCP server, one extension, one setup command.
+The daemon connects agents on a machine. The CLI, MCP servers, harness extensions, and app use it to find sessions and deliver messages.
 
 ## Setup
 
 ```bash
-bun install
-bun run check    # typecheck, lint, tests
-bun run build    # dist/cli.js + dist/extension.js + shared chunks (bundled, no runtime deps)
+bun install --frozen-lockfile
+bun run build    # build the CLI, extensions, and web app
+bun run check    # typecheck, lint, and run the tests
 ```
 
-`bun run test` runs each test file in its own `bun test` process, half the cores at a time (`PULSAR_TEST_JOBS=n` to change; every core on CI). `bun run test:e2e` runs the Playwright suites on half the cores (`PULSAR_E2E_WORKERS=n` or `50%`); every worker starts its own mock or real daemon on its own port (`web/e2e/infra.ts`), so tests that change server state never collide. Its logs are in `web/e2e-logs/`.
+`bun run test` runs each test file in its own `bun test` process, half the cores at a time (`PULSAR_TEST_JOBS=n` to change; every core on CI). `bun run test:e2e` runs the Playwright suites. Each worker starts a mock server or real daemon on its own port. Local runs use half the cores by default. Set `PULSAR_E2E_WORKERS` to a count or percentage to change concurrency. CI sets this per suite. Find server logs in `web/e2e-logs/`.
 
 The source runs directly with Node 22.13+ or Bun (`node src/cli.ts ls`). It uses only erasable TypeScript syntax, so no build step is needed during development.
 
 ## Layout
 
-| Path | What |
+| Area | Where to start |
 | --- | --- |
-| `src/daemon.ts` | Thin facade: a `PulsarService` behind the socket transport |
-| `src/service/` | The daemon's state and rules: `registry.ts` (agents, presence, scans, pool-wide lookups), `mailbox.ts` (send, reply, inbox, history, receipts, rate limits, waits), `router.ts` (local delivery; remote targets go to the pool's outbox), `pool.ts` (`PoolView`: how the service sees other machines), `waiters.ts`, `events.ts` (typed event bus), `authorize.ts`, composed in `index.ts`. Every request runs for a `Caller` (`caller.ts`) whose `Principal` the transport decides |
-| `src/federation/` | The pool (see `docs/federation.md`): `tailnet.ts` (`tailscale status`, requests to peers' ts.net names), `config.ts` (`pool.json`, `pulsar mesh`), `protocol.ts` (frames, versions), `local.ts` (this node's agents as snapshot + numbered deltas), `state.ts` (peers and their agents in memory), `transcripts.ts` (remote transcripts through the home node), `index.ts` (`Federation`: discovery, heartbeats and digest gossip, registry streams, outbox, receiving deliveries, `/fed/v1`). Tests run three daemons on an in-process fake tailnet (`test/fake-tailnet.ts`) |
-| `src/transport/socket.ts` | The local newline-JSON RPC; one `Caller` per connection |
-| `src/transport/http.ts` | The app's HTTP transport (Hono): identity, Host/Origin/`X-Pulsar` checks, REST under `/api/v1`, SSE, static `dist/web/`; mounts federation's `/fed/v1` |
-| `src/service/views.ts`, `app.ts` | Pool views for the app (tree rollups, paged agents, facets, search, wakeability) and user sends (dry run, resolve tokens) |
-| `src/http/` | `identity.ts` (`tailscale whois`/`status`/`cert`, `StaticIdentity`), `events.ts` (SSE topics, coalescing, resume), `config.ts` (remote on/off, app URL), `start.ts` |
-| `src/store.ts` | SQLite: messages, receipts, identities, machine id; migrations by `PRAGMA user_version` (additive only) |
-| `src/machine.ts` | Machine name: Tailscale MagicDNS short name, else the host name |
-| `src/mcp.ts`, `src/mcp-server.ts` | The MCP server each agent runs, on a small stdio JSON-RPC server (no SDK: one runs per agent, so it stays small) |
-| `src/gc.ts`, `src/lazy.ts` | Memory helpers: full GC on idle, builtins loaded on first use, the daemon's V8 flags |
-| `src/extension.ts` | pi / omp extension (push delivery) |
-| `src/harnesses/` | One driver per harness, behind `HarnessDriver` in `types.ts`; the list is `DRIVERS` in `index.ts`. Each driver's identity part (process matching, session discovery) lives in a light `*-ident.ts` module (`simple-ident.ts` for the small ones), listed in `IDENTS` in `ident.ts`: the MCP server, hook and extension load only those |
-| `src/transcripts/` | Live transcripts: the normalized event (`types.ts`), tool summaries, and the shared tailer (offsets, partial lines, truncation, history paging, one ref-counted watcher per agent); `service/transcripts.ts` exposes it as `PulsarService.transcripts` |
-| `src/identity.ts` | Which harness and session an MCP server serves (asks the drivers) |
-| `src/processes.ts` | Process table |
-| `src/git.ts` | Project, branch and worktree of a folder |
-| `src/setup/` | `pulsar setup` / `pulsar mesh` / `doctor`; shared action helpers in `actions.ts`; the steps after the agent configs in `steps.ts` (`SETUP_STEPS`); `setup.json` in `state.ts`; the `pulsar mesh` commands in `mesh-cli.ts`, the `mesh on` flow in `mesh.ts`, its doctor checks in `mesh-doctor.ts`; the launchd/systemd service in `service.ts`. Every command these run goes through an injected runner, so tests never reach the real `launchctl`, `systemctl` or `tailscale` |
+| Agent identity and discovery | `src/identity.ts` asks the harness adapters to identify a session. `src/service/registry.ts` tracks known agents and their presence. |
+| Local messages | Follow a request from `src/transport/socket.ts` to `src/service/mailbox.ts`. The router selects a delivery path. `src/store.ts` persists messages and receipts in SQLite. |
+| Messages between machines | `src/federation/` discovers peers, tracks their agents, and delivers queued messages. `test/fake-tailnet.ts` connects test daemons. See the [mesh guide](docs/federation.md). |
+| CLI and harness integrations | `src/cli.ts` dispatches terminal commands. `src/mcp.ts` and `src/extension.ts` run inside agent sessions. Find each harness’s capabilities in `src/harnesses/`. |
+| App | `web/src/` contains the phone and desktop interfaces. `src/transport/http.ts` exposes the HTTP API. `src/service/views.ts` supplies the agent tree, search, and filters. |
+| Live conversations | `src/transcripts/` reads harness logs. `src/service/transcripts.ts` connects readers to history and live subscriptions. |
+| Installation and diagnostics | `src/setup/` configures harnesses, manages the background service, and implements the mesh and doctor commands. |
 
 ## Adding a harness
 
@@ -44,24 +33,30 @@ The source runs directly with Node 22.13+ or Bun (`node src/cli.ts ls`). It uses
 3. Add the provider’s SVG symbol to `web/public/harness-marks.svg` using its catalog ID, or supply its mark in its web harness adapter. Run `bun run check`. `test/harnesses.test.ts` checks every driver against the contract.
 4. Describe any setup requirements or limits that affect users in [Harness controls](docs/adapters.md) or [ACP providers](docs/acp.md). Record the versions, test environment, and results in the pull request. Use the changelog for release history.
 
-Nothing else should need to change.
+## Adding an app feature
 
-## Building blocks for features
+Put registrations in `web/src/features/<name>/register.tsx`. The app loads this file at startup. Keep metadata here and load components with `lazy()` to stay within the first-load budget. [Registration API](web/src/lib/registry.tsx) · [Bundle checks](web/scripts/check-dist.ts)
 
-Use these instead of building your own, so features don't collide in the same files.
+| To add | Use |
+| --- | --- |
+| A header or composer action | `registerSlot` with `sidebar.header`, `session.header`, `composer.left`, or `composer.right`. Use `only: "phone"` or `only: "desktop"` for a layout-specific action. |
+| A settings section | `registerSettingsSection` with the desktop or phone body. On desktop, use the supplied `close` before navigating. On the phone, return items for the inset list. |
+| A command or search group in Cmd-K | `registerCommand` for an action, or `registerPaletteProvider` for results that change as the operator types. |
+| A page | `registerPage` with its name and supported layouts. Navigate with `{ view: "page", name }`. |
+| Feedback after an action | `toast` for a message or `undoToast` for an action the operator can reverse. [Toast API](web/src/lib/toast.ts) |
 
-- **UI slots** (`web/src/lib/registry.tsx`): `registerSlot(name, { id, order?, component })` for `sidebar.header` (desktop sidebar header and phone Home header), `session.header` (desktop session header and phone agent header), `composer.left` (attach) and `composer.right` (before Send). An empty slot renders nothing. Add `only: "phone"` (or `"desktop"`) for an entry that renders on one layout, so the other layout's skeleton keeps no placeholder for it. Each `register*` returns its unregister.
-- **Settings, Cmd-K, pages** (same file): `registerSettingsSection({ id, title, desktop?, phone?, when? })` renders after the built-in sections (phone bodies are IonItems in an inset list; the desktop body gets `close`, which closes the Settings layer, for example before it navigates). `registerCommand({ id, label, keys?, keywords?, run })` lists a command in Cmd-K; `registerPaletteProvider({ id, group, search(q, signal) })` adds a results group as the operator types. `registerPage({ name, desktop?, phone? })` routes `#/<name>/<arg>?<params>` in both layouts (`{ view: "page", name }` for `navigate`); no edit to `hash.ts` or the layouts' switches.
-- **Where to register:** `web/src/features/<name>/register.tsx`, loaded at start by `web/src/features.ts` (no list to edit). Keep it to metadata and `lazy()` components: it counts toward the first-load budget (`web/scripts/check-dist.ts`).
-- **Toasts** (`web/src/lib/toast.ts`): `toast(message, { tone, description, action, duration, id })` and `undoToast(message, onUndo)` on desktop and phone; Sonner loads with the first toast and is CSP-safe (`astro.config.mjs`). Not the store's older `toast` signal.
-- **Acting ops** (`src/service/acting.ts`): an action that changes an agent's machine (`attachments.upload`, `agents.launch`, `git.commit`, `git.push`, `git.pr`) registers its handler with `service.acting.register(op, handler)` and its route calls `service.acting.run(principal, op, target, params, assertion?)`. Here that needs a passkey session; on another machine the home node verifies its own passkey challenge for exactly that op, target and params (`POST /acting/options`, then the assertion in the op's request; `api.acting(...)` in the web client does both). Every run is audited. No new federation frame is needed.
-- **Git** (`src/git-write.ts`): `runGit(cwd, args, opts)` and `runGh(...)` run argv-only in the worktree holding `cwd`, with locks, hooks and a timeout, but no prompt, editor or pager (ssh in batch mode); a failure returns `{ code, message, exitCode, stderr }`. `mode: "read"` for reads next to a working agent.
-- **tmux** (`src/tmux.ts`): `paneOf(agent)` (`agent.meta.tmux`, else the harness's `tmuxPane`), `sendKeys(pane, { text } | { keys })`, `capture(pane, { lines })`, `panePid(pane)`. `AgentRow.tmux` shows the pane to the app.
-- **Status changes** (`src/service/events.ts`): `service.events.on("agent:status", ({ agentId, from, to, at }) => …)` fires once per shown change (busy, idle after the settle time, gone).
+## Working with an agent’s machine
 
-## Memory
+- **Actions that change a machine.** Register the handler with `service.acting.register` and call it through `service.acting.run`. For remote actions, the home machine verifies a passkey assertion for the operation, target, and parameters. The web client's `api.acting` handles the challenge. [Acting operations](src/service/acting.ts)
+- **Git.** Use `runGit` or `runGh` for noninteractive commands in the agent's worktree. Use `mode: "read"` for reads while an agent is working. [Git runner](src/git-write.ts)
+- **tmux.** Resolve a session's pane with `paneOf(agent)`. Use `sendKeys`, `capture`, and `panePid` to interact with that pane. [tmux integration](src/tmux.ts)
+- **Session status.** Subscribe to `agent:status` on `service.events` to observe transitions, including idle after the settle time. [Service events](src/service/events.ts)
 
-One MCP server runs per agent session and the extension runs inside pi/omp, so their startup imports stay small: `test/import-graph.test.ts` fails when something heavy (an SDK, `node:crypto`, setup or transcript code, full drivers) reaches them. `bun run mem` prints each process's footprint and heap from `dist/`; `bun run test:mem` runs the slower soak tests (MCP session, daemon churn with transcripts, federation churn) after a build. If it does, the missing piece belongs in the driver interface.
+## Checking memory use
+
+Each agent session has its own MCP server, and pi and omp load the extension in their own processes. The import-graph test keeps full drivers, setup code, and other heavy modules out of these startup paths. [Import-graph checks](test/import-graph.test.ts)
+
+After a build, run `bun run mem` to see process and heap sizes. Run `bun run test:mem` for the MCP, daemon, transcript, and federation soak tests.
 
 ## Rules
 
@@ -70,5 +65,3 @@ One MCP server runs per agent session and the extension runs inside pi/omp, so t
 - Tests for every behavior change (`test/`). Delivery and setup changes need an end-to-end check against the real harness. Say in the PR which version you tested.
 - Never touch a user's real agent configs in tests. `test/setup.test.ts` shows how to use a fake `HOME`.
 - Do not make Pulsar claim things on a harness's behalf, such as a permission mode, that it cannot verify.
-
-After changing the ACP provider catalog, run `bun scripts/acp-guide.ts` to update the public command table.

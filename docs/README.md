@@ -1,6 +1,6 @@
 # Pulsar documentation
 
-Start with [installation and your first message](../README.md#install). Use the guides below once Pulsar can see your agents.
+[Install Pulsar](../README.md#install), then [send your first message](../README.md#send-your-first-message).
 
 | I want to… | Guide |
 | --- | --- |

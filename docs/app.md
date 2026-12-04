@@ -1,13 +1,13 @@
 # The Pulsar app
 
-Run `pulsar ui` to open the app on a computer. With [mesh access](../README.md#agent-mesh) on, open any connected machine's address to see the whole pool. Run `pulsar mesh on` to enable mesh access and `pulsar qr` to get the address for your phone.
+Run `pulsar ui` to open the app on a computer. With [mesh access](../README.md#agent-mesh) on, open the address of any machine you own on the mesh to see your pool. Run `pulsar mesh on` to enable mesh access and `pulsar qr` to get the address for your phone.
 
 ## Install it on your phone
 
 1. Turn on Tailscale on the phone and sign in with the account you use for the mesh.
 2. Scan the code from `pulsar qr`.
 3. In Safari, select **Share → Add to Home Screen**. In Android Chrome, select **Install app** from the browser menu.
-4. Open Pulsar from the home screen and enable **Notifications** in Settings. On iPhone, push notifications require the installed app and iOS 16.4 or later.
+4. Open Pulsar from the home screen and turn on **Settings → Notifications → Approval Alerts**. On iPhone, push notifications require the installed app and iOS 16.4 or later.
 
 ## On a phone
 
@@ -17,7 +17,7 @@ Use the **Agents**, **Needs You**, **Usage**, and **Settings** tabs. Open an age
 
 The Agents list groups sessions by machine and project. Filter by a word or a selector such as `project=apparish status=busy`. Pin a machine, project, or agent to keep it at the top.
 
-Open a project and select **Overlapping edits** to see files that multiple agents recently edited. Pulsar distinguishes the same file from matching paths in separate worktrees linked to the same Git repository on one machine. Select a contributor to open the edit in its conversation, or choose **Message these agents** to address just that group.
+Open a project and expand **Overlapping edits** to see files that multiple agents recently edited. Pulsar distinguishes the same file from matching paths in separate worktrees linked to the same Git repository on one machine. Select a contributor to open the edit in its conversation, or choose **Message these agents** to address just that group.
 
 Open **Needs You** for permissions, plans, questions, and prompts that need an answer in a terminal. Select the request to open it in its conversation.
 
@@ -38,7 +38,7 @@ If the draft shows **Waiting in the terminal**, attach to the displayed tmux ses
 
 ## A session
 
-Open an agent to follow its transcript. Expand **Worked for…** to see routine tool calls from a finished turn. Open the turn's changed-files summary to inspect edits reported by that turn, including subagent edits. Use **Load earlier** for older events and the message menu to copy a link to a message.
+Open an agent to follow its transcript. Expand **Worked for…** to see routine tool calls from a finished turn. Open the turn's changed-files summary to inspect edits reported by that turn, including subagent edits. Use **Load earlier messages** for older events. To link to an agent's reply on a computer, hover over it and choose **Copy message link**. On a phone, press and hold a message and choose **Copy Message Link**.
 
 Choose how to deliver your message.
 
@@ -55,6 +55,10 @@ Open **Queued** above the composer to see why a message is waiting. When the lis
 - Use `/model` or `/effort` with a trailing space to see available settings in a managed ACP session or a native pi or OMP session with the Pulsar extension.
 - Choose **Stop** to interrupt a supported session. See [harness support](adapters.md#stop).
 - If a new session has no transcript yet, wait for its harness to write the log. Use **Retry** if the app offers it. You can still send a message.
+
+### Share a session
+
+On the machine running the agent, open its session and choose **Share session** (under **More** on a phone). Teammates open that machine's app and choose the agent from the list. They use their own identity and passkey to read the transcript, send instructions, and answer prompts. To end access, choose **Shared** on a computer or **More → Make personal** on a phone. [Who can access a shared session](federation.md#share-a-session)
 
 ### Hand off work
 
@@ -76,7 +80,7 @@ Answer Claude Code sandbox network requests in Claude's terminal. Codex prompts 
 
 The app uses a passkey to confirm actions such as sending as the operator, answering a request, stopping or launching a session, uploading files, changing Git state, and enabling notifications. Use your device's biometric check or PIN. The first check creates a passkey.
 
-Confirmation usually lasts 12 hours in a desktop browser and 7 days on a phone or tablet. Use **Settings → Confirmed browsers** to sign out a browser. The agent's own machine controls confirmation for remote actions and can request a separate check for each step.
+Confirmation usually lasts 12 hours in a desktop browser and 7 days on a phone or tablet. Use **Settings → Signed-in browsers** to sign out a browser. The agent's own machine controls confirmation for remote actions and can request a separate check for each step.
 
 ## Subagents
 
@@ -85,8 +89,6 @@ Expand a parent's subagent count or open **Subagents** on its session page. You 
 Read the recipient above the composer before sending. **Send directly** addresses the child when the harness supports it. **Send via parent** asks the parent to forward the message, and its receipt confirms delivery to the parent. For differences between harnesses, see [Adapters](adapters.md).
 
 ## Changes
-
-Open a project and expand **Overlapping edits** to see which agents edited the same path. On the host machine, Pulsar can also identify matching paths in linked Git worktrees. Select an agent to inspect its edit or **Message these agents** to open a group draft.
 
 Open **Changes** from the session header. Select **Working tree** for staged, unstaged, and new files, or **Branch vs base** for branch commits and local changes. Select a file to inspect its diff. On a phone, **Mark reviewed** saves progress for that file's revision.
 
@@ -114,7 +116,7 @@ Choose **Review** in the PR card. Use **Summary** for the description and review
 
 ## Broadcast
 
-Use **Broadcast…** or Cmd-Shift-B. Choose filters or enter a selector, then use **Dry run** to see the recipients and whether the message would wake them. Review the match count before sending. To address only selected agents on a computer, select their rows and press `b`.
+Use **Broadcast…** or Cmd-Shift-B. Choose filters or select **Edit selector**. The audience updates as you type and shows which agents would wake. Review the count before choosing **Send to**. Pulsar asks you to confirm a broadcast to multiple agents. A message to one selected agent can send immediately. To address only selected agents on a computer, select their rows and press `b`.
 
 After sending, open **View recipients and follow up**. The results URL opens the same message after a reload. Select recipients and choose **Write follow-up** to start a new draft.
 
@@ -122,7 +124,7 @@ After sending, open **View recipients and follow up**. The results URL opens the
 
 Press Cmd-K on a computer or use Search on the Agents tab. Open a match under **In messages** to jump to it. Choose **Find** in a conversation to search that transcript and move among matches.
 
-To reopen a closed session, search by title, session name, project, or harness and select a **Saved conversations** result. Select **Search saved messages** to look for text in saved transcripts. The results show which machines answered and which still have older pages. Select **Search older saved messages** to continue. A remote machine must be reachable and support saved message search. See [search configuration](adapters.md) for the `PULSAR_NO_SEARCH` setting.
+To reopen a closed session, search by title, session name, project, or harness and select a **Saved conversations** result. On a phone, open the full search page from **In messages** using **Open in search** or **See all**. Select **Search saved messages** to look for text in saved transcripts. The results show which machines answered and which still have older pages. Select **Search older saved messages** to continue. A remote machine must be reachable and support saved message search. See [search configuration](adapters.md#environment) for the `PULSAR_NO_SEARCH` setting.
 
 ## Usage
 
@@ -134,7 +136,7 @@ The **Limits** section shows usage windows, reset times, and reached limits that
 
 ## Settings
 
-Use **Settings** for notifications, agent activity alerts, usage-limit warnings, subagent visibility, passkeys, and confirmed browsers. Turn off **Show previews on the lock screen** to hide names and message text from push notifications. To see approval details, open the notification in Pulsar. **Command approval notifications** are off by default. Turn them on for a device to receive a push when a shell command needs your approval. You can still review these requests in Pulsar with the switch off.
+Use **Settings** for notifications, agent activity alerts, usage-limit warnings, subagent visibility, passkeys, and signed-in browsers. Turn off **Show previews on the lock screen** to hide names and message text from push notifications. To see approval details, open the notification in Pulsar. **Command approval notifications** are off by default. Turn them on for a device to receive a push when a shell command needs your approval. You can still review these requests in Pulsar with the switch off.
 
 ## Diagnostics
 
