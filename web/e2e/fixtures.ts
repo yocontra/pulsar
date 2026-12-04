@@ -180,8 +180,6 @@ export async function ready(page: Page) {
 	await expect(page.locator(".p-search-plain")).toHaveCount(0);
 }
 
-export const SHOTS = new URL("../screenshots/", import.meta.url).pathname;
-
 /**
  * A virtual platform authenticator (stands in for Touch ID) with a passkey
  * registered for this page's origin, through the API (no code: any device

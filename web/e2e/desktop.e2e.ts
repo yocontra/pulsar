@@ -7,7 +7,6 @@ import {
 	proveInSheet,
 	ready,
 	resetPasskeys,
-	SHOTS,
 	test,
 	withPasskey,
 } from "./fixtures.ts";
@@ -140,7 +139,9 @@ test.describe("desktop", () => {
 		await expect(
 			page.getByRole("menuitem", { name: "Copy message", exact: true }),
 		).toHaveCount(0);
-		await page.screenshot({ path: `${SHOTS}desktop-session.png` });
+		await page.screenshot({
+			path: test.info().outputPath("desktop-session.png"),
+		});
 	});
 
 	test("rich content: highlighted code, mermaid, math, table, images", async ({
@@ -224,7 +225,7 @@ test.describe("desktop", () => {
 		await expect(toolImage).toHaveAttribute("src", /^blob:/);
 		await expect(page.locator(".transcript")).not.toContainText("[image]");
 		await reply.scrollIntoViewIfNeeded();
-		await page.screenshot({ path: `${SHOTS}desktop-rich.png` });
+		await page.screenshot({ path: test.info().outputPath("desktop-rich.png") });
 	});
 	test("stop: confirm, Face ID once, interrupt, toast; hidden when the agent can't be stopped", async ({
 		page,
@@ -427,7 +428,9 @@ test.describe("desktop", () => {
 		await expect(page.locator(".confirm-inline")).toContainText(
 			"Send to 8 agents on studio?",
 		);
-		await page.screenshot({ path: `${SHOTS}desktop-scope.png` });
+		await page.screenshot({
+			path: test.info().outputPath("desktop-scope.png"),
+		});
 		await page.getByRole("button", { name: "Confirm send to 8" }).click();
 		await expect(page.locator(".receipts .receipt-summary")).toContainText(
 			"delivered",
@@ -510,7 +513,9 @@ test.describe("desktop", () => {
 		await page.getByRole("radio", { name: "Next turn" }).click();
 		await expect(page.locator(".bc-hint")).toContainText("if it supports push");
 		await page.getByRole("radio", { name: "Don't wake" }).click();
-		await page.screenshot({ path: `${SHOTS}desktop-builder.png` });
+		await page.screenshot({
+			path: test.info().outputPath("desktop-builder.png"),
+		});
 
 		// Send with nothing written: it says so and focuses the message.
 		await page.getByRole("button", { name: /^Send to \d+/ }).click();
@@ -541,7 +546,9 @@ test.describe("desktop", () => {
 		await expect(page.locator(".replies li").first()).toBeVisible({
 			timeout: 15_000,
 		});
-		await page.screenshot({ path: `${SHOTS}desktop-results.png` });
+		await page.screenshot({
+			path: test.info().outputPath("desktop-results.png"),
+		});
 	});
 
 	test("broadcast from the keyboard: open, write, send; nothing matches; reduced motion", async ({
@@ -1033,7 +1040,9 @@ test.describe("desktop", () => {
 		await expect(page.locator("[data-failure=offline] h1")).toHaveText(
 			"Can't reach your pool",
 		);
-		await page.screenshot({ path: `${SHOTS}desktop-offline.png` });
+		await page.screenshot({
+			path: test.info().outputPath("desktop-offline.png"),
+		});
 
 		await page.unroute("**/api/v1/**");
 		await page.route("**/api/v1/**", (r) =>
@@ -1095,7 +1104,7 @@ test.describe("desktop", () => {
 			.click();
 		await expect(page.locator(".transcript .ev:visible").first()).toBeVisible();
 		await page.waitForTimeout(1500);
-		await page.screenshot({ path: `${SHOTS}desktop-main.png` });
+		await page.screenshot({ path: test.info().outputPath("desktop-main.png") });
 	});
 });
 
@@ -1229,7 +1238,7 @@ test.describe("desktop extras", () => {
 				await page.waitForTimeout(300);
 			}
 		}
-		await page.screenshot({ path: `${SHOTS}desktop-dark.png` });
+		await page.screenshot({ path: test.info().outputPath("desktop-dark.png") });
 		// Mermaid on screen: Streamdown's blocked size attribute (see the rich test).
 		errors.splice(
 			0,

@@ -8,7 +8,6 @@ import {
 	localhostBase,
 	ready,
 	resetPasskeys,
-	SHOTS,
 	test,
 } from "./fixtures.ts";
 
@@ -91,7 +90,7 @@ test.describe("mobile", () => {
 				hasText: "apparish-auth",
 			}),
 		).toBeVisible();
-		await page.screenshot({ path: `${SHOTS}mobile-home.png` });
+		await page.screenshot({ path: test.info().outputPath("mobile-home.png") });
 
 		await studio.locator("ion-item").click();
 		await expect(studio).toHaveAttribute("data-expanded", "false");
@@ -169,7 +168,9 @@ test.describe("mobile", () => {
 				{ timeout: 10_000 },
 			)
 			.toBe(true);
-		await page.screenshot({ path: `${SHOTS}mobile-session.png` });
+		await page.screenshot({
+			path: test.info().outputPath("mobile-session.png"),
+		});
 
 		// The back button and the browser/Android back both pop the stack.
 		await page.getByRole("button", { name: "Back" }).last().click();
@@ -239,7 +240,9 @@ test.describe("mobile", () => {
 		await expect(card).toContainText("can't approve");
 		// No sheet, no dialog: the prompt lives in the conversation.
 		await expect(page.locator("ion-modal")).toHaveCount(0);
-		await page.screenshot({ path: `${SHOTS}mobile-approval.png` });
+		await page.screenshot({
+			path: test.info().outputPath("mobile-approval.png"),
+		});
 	});
 
 	test("an unproven approve opens Prove Human: the phone registers with no code, then the answer goes on", async ({
@@ -321,6 +324,8 @@ test.describe("mobile", () => {
 			"43 agents on 1 machine",
 		);
 		await expect(page.locator(".bc-sentence")).toContainText("on studio");
-		await page.screenshot({ path: `${SHOTS}mobile-builder.png` });
+		await page.screenshot({
+			path: test.info().outputPath("mobile-builder.png"),
+		});
 	});
 });
