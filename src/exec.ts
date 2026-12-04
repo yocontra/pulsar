@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
 
 /**
  * Child processes for the daemon. The daemon must never block its event loop
@@ -189,8 +190,9 @@ function runGroup(
 			...(opts.env ? { env: opts.env } : {}),
 			...(opts.cwd ? { cwd: opts.cwd } : {}),
 		});
-		let stdout = "";
-		let stderr = "";
+		const out = { text: "", decoder: new StringDecoder("utf8") };
+		const errOut = { text: "", decoder: new StringDecoder("utf8") };
+		let remaining = max;
 		let timedOut = false;
 		let overflow = false;
 		let spawnError: Error | null = null;
@@ -211,25 +213,27 @@ function runGroup(
 			timedOut = true;
 			stop(signal);
 		}, timeoutMs);
-		// Decoded per stream, so a character split across chunks stays whole.
-		child.stdout?.setEncoding("utf8");
-		child.stderr?.setEncoding("utf8");
-		const take = (which: "out" | "err") => (chunk: string) => {
-			if (which === "out") stdout += chunk;
-			else stderr += chunk;
-			if (!overflow && stdout.length + stderr.length > max) {
+		const take = (stream: typeof out) => (chunk: Buffer) => {
+			if (overflow) return;
+			const size = Math.min(remaining, chunk.length);
+			stream.text += stream.decoder.write(chunk.subarray(0, size));
+			remaining -= size;
+			if (size < chunk.length) {
 				overflow = true;
 				stop("SIGKILL");
 			}
 		};
-		child.stdout?.on("data", take("out"));
-		child.stderr?.on("data", take("err"));
+		child.stdout?.on("data", take(out));
+		child.stderr?.on("data", take(errOut));
 		child.on("error", (e) => {
 			spawnError = e;
 		});
 		child.on("close", (code) => {
 			clearTimeout(timer);
 			clearTimeout(hard);
+			// Discard an incomplete character at a truncated stream boundary.
+			const stdout = out.text + (overflow ? "" : out.decoder.end());
+			const stderr = errOut.text + (overflow ? "" : errOut.decoder.end());
 			if (code === 0 && !timedOut && !overflow)
 				return resolve({
 					ok: true,

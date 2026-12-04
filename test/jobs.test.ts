@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Limiter } from "../src/exec.ts";
+import { exec, Limiter } from "../src/exec.ts";
 import { Jobs, LagMonitor } from "../src/service/jobs.ts";
 import { topFrames } from "../src/service/lag-probe.ts";
 import { burnCpu, until } from "./loop-probe.ts";
@@ -157,5 +157,29 @@ describe("stall profile", () => {
 			"parseJson (registry.js:10) 200 ms",
 			"(garbage collector) 100 ms",
 		]);
+	});
+});
+
+test("grouped commands count bytes across streams and decode split UTF-8", async () => {
+	const script = `
+		const face = Buffer.from("😀");
+		process.stdout.write(face.subarray(0, 2));
+		process.stderr.write("é");
+		setTimeout(() => process.stdout.write(face.subarray(2)), 30);
+	`;
+	const run = (source: string, maxBuffer: number) =>
+		exec(process.execPath, ["-e", source], { group: true, maxBuffer });
+	expect(await run(script, 6)).toMatchObject({
+		ok: true,
+		stdout: "😀",
+		stderr: "é",
+	});
+	const over = await run(script, 5);
+	expect(over).toMatchObject({ ok: false, overflow: true, timedOut: false });
+	expect(Buffer.byteLength(over.stdout + over.stderr)).toBeLessThanOrEqual(5);
+	expect(await run('process.stdout.write("a😀")', 3)).toMatchObject({
+		ok: false,
+		overflow: true,
+		stdout: "a",
 	});
 });
