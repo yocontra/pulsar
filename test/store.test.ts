@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -9,6 +10,18 @@ import type { Message } from "../src/types.ts";
 const { DatabaseSync } = createRequire(import.meta.url)(
 	"node:sqlite",
 ) as typeof import("node:sqlite");
+
+test("loading SQLite preserves application warning handlers", () => {
+	const store = new URL("../src/store.ts", import.meta.url);
+	const script = `
+		const original = process.emitWarning;
+		await import(${JSON.stringify(store.href)});
+		if (process.emitWarning !== original) throw new Error("warning handler replaced");
+	`;
+	const run = spawnSync(process.execPath, ["-e", script], { encoding: "utf8" });
+	expect(run.stderr).toBe("");
+	expect(run.status).toBe(0);
+});
 
 /** The 1.x schema, frozen here: what every existing install has on disk. */
 const SCHEMA_1X = `

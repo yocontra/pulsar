@@ -13,17 +13,27 @@ import type { OutgoingPreview } from "./service/outgoing-previews.ts";
 import type { Agent, Message, Receipt, ReceiptState } from "./types.ts";
 import { retainedImageRefs, type UploadedImage } from "./upload-images.ts";
 
-// node:sqlite still prints an ExperimentalWarning on some Node versions.
-// Silence only that one warning so it never lands in an MCP client's stderr log.
-const originalEmit = process.emitWarning.bind(process);
-process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
-	const text = typeof warning === "string" ? warning : warning.message;
-	if (text.includes("SQLite")) return;
-	return (originalEmit as (...a: unknown[]) => void)(warning, ...rest);
-}) as typeof process.emitWarning;
-const { DatabaseSync } = createRequire(import.meta.url)(
-	"node:sqlite",
-) as typeof import("node:sqlite");
+// Node 22 emits the SQLite experimental warning during the synchronous require.
+function loadSqlite() {
+	const emitWarning = process.emitWarning;
+	try {
+		process.emitWarning = ((warning: string | Error, ...options: unknown[]) => {
+			if (
+				options[0] === "ExperimentalWarning" &&
+				warning ===
+					"SQLite is an experimental feature and might change at any time"
+			)
+				return;
+			Reflect.apply(emitWarning, process, [warning, ...options]);
+		}) as typeof process.emitWarning;
+		return createRequire(import.meta.url)(
+			"node:sqlite",
+		) as typeof import("node:sqlite");
+	} finally {
+		process.emitWarning = emitWarning;
+	}
+}
+const { DatabaseSync } = loadSqlite();
 
 /** Connection settings; run on every open, outside any transaction. */
 const PRAGMAS = `
