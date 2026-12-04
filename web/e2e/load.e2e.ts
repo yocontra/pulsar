@@ -382,11 +382,32 @@ test.describe("service worker", () => {
 		page,
 		request,
 	}) => {
+		// Keep the browser's worker version across the page reload. The worker
+		// script has the same URL in both builds.
+		const cdp = await page.context().newCDPSession(page);
+		const { targetInfo } = await cdp.send("Target.getTargetInfo");
+		let controller: string | undefined;
+		cdp.on("ServiceWorker.workerVersionUpdated", ({ versions }) => {
+			for (const version of versions) {
+				if (
+					version.status === "activated" &&
+					version.controlledClients?.includes(targetInfo.targetId)
+				)
+					controller = version.versionId;
+			}
+		});
+		await cdp.send("ServiceWorker.enable");
 		const a = stageBuild();
 		await serve(request, { root: a.root, webBuild: NO_UPDATE });
 		await page.goto("/");
 		await expect(app(page)).toBeVisible();
-		await controlled(page);
+		await expect
+			.poll(() => controller, {
+				timeout: 30_000,
+				message: "original worker controls the page",
+			})
+			.toBeDefined();
+		const originalController = controller;
 		await expect
 			.poll(() => cacheNames(page))
 			.toEqual([`pulsar-shell-${a.build}`]);
@@ -402,39 +423,18 @@ test.describe("service worker", () => {
 		await openUsage(page);
 		await expect(usage(page)).toBeVisible();
 
-		// Let the current worker install once the server is responsive again.
-		// Trigger the update explicitly so this test does not depend on when
-		// the browser runs its automatic update check.
+		// A browser-initiated update may already be installing or controlling
+		// this tab. Check the actual controller of the original page target.
 		await serve(request, { webBuild: NO_UPDATE });
-		const activeBuild = await page.evaluate(async (wanted) => {
-			const workers = navigator.serviceWorker;
-			const registration = await workers.ready;
-			const readBuild = (worker: ServiceWorker) =>
-				new Promise<string>((resolve) => {
-					const channel = new MessageChannel();
-					channel.port1.onmessage = (event) => {
-						channel.port1.close();
-						resolve(event.data.build);
-					};
-					worker.postMessage({ type: "info" }, [channel.port2]);
-				});
-			// A soft update may already be underway. Subscribe before inspecting
-			// the controller so a transition during the inspection cannot be lost.
-			const changed = new Promise<void>((resolve) =>
-				workers.addEventListener("controllerchange", () => resolve(), {
-					once: true,
-				}),
-			);
-			const initial = await Promise.race([
-				readBuild(workers.controller!),
-				changed.then(() => null),
-			]);
-			if (initial === wanted) return wanted;
-			if (initial !== null) await registration.update();
-			await changed;
-			return readBuild(workers.controller!);
-		}, current().build);
-		expect(activeBuild).toBe(current().build);
+		await cdp.send("ServiceWorker.updateRegistration", {
+			scopeURL: new URL("/", page.url()).href,
+		});
+		await expect
+			.poll(() => controller, {
+				timeout: 30_000,
+				message: "new worker controls the cached shell",
+			})
+			.not.toBe(originalController);
 		await expect
 			.poll(() => cacheNames(page), { timeout: 20_000 })
 			.toEqual([`pulsar-shell-${a.build}`, `pulsar-shell-${current().build}`]);
