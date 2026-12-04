@@ -48,6 +48,7 @@ const LAG_BUDGET_MS = process.env.PULSAR_LOOP_SOAK_MS ? 50 : 200;
 
 // Every synchronous child-process or fs call the daemon (src/) made after it
 // started, with its stack. The test's own fs calls are not counted.
+const sourceDir = join(import.meta.dir, "../src/");
 const syncCalls: string[] = [];
 let recording = false;
 const record =
@@ -55,7 +56,7 @@ const record =
 	(...args: Parameters<T>) => {
 		if (recording) {
 			const stack = new Error().stack?.split("\n").slice(2, 8) ?? [];
-			if (stack[0]?.includes("/src/"))
+			if (stack[0]?.includes(sourceDir))
 				syncCalls.push(`${name}(${String(args[0])}) at ${stack.join(" | ")}`);
 		}
 		return real(...args);
