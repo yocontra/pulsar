@@ -1,34 +1,22 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { openHandoff } from "../features/handoff/model.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { turnLink } from "../lib/hash.ts";
 import { can } from "../lib/store.ts";
-import type { MessageAction } from "../session/Transcript.tsx";
+import { messageAt } from "../session/message-action.ts";
 import { showActions } from "./ui/actions.ts";
 
 /**
- * Long-press a message for its actions, as in Messages (no copy row under
- * every turn). Transcript reports each turn's text through
- * `messageActions`; the menu finds the pressed turn by its `data-msg-id`.
+ * Long-press a rendered transcript turn to open its message actions.
  */
 export function useMessageMenu(id: string) {
-	const messages = useRef(new Map<string, MessageAction>());
 	const t = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	useEffect(() => () => clearTimeout(t.current), []);
 	const at = useRef<{ x: number; y: number } | null>(null);
-	const messageActions = useCallback((m: MessageAction) => {
-		messages.current.set(m.id, m);
-		return null;
-	}, []);
 	const open = async (target: EventTarget | null) => {
-		const el =
-			target instanceof Element
-				? target.closest<HTMLElement>("[data-msg-id]")
-				: null;
-		const message = el
-			? messages.current.get(el.dataset.msgId ?? "")
-			: undefined;
-		if (!el || !message) return;
+		const match = target instanceof Element && messageAt(target);
+		if (!match || !match.turn.isConnected) return;
+		const { turn: el, message } = match;
 		el.classList.add("p-pressed");
 		await showActions({
 			buttons: [
@@ -89,5 +77,5 @@ export function useMessageMenu(id: string) {
 			}
 		},
 	};
-	return { handlers, messageActions };
+	return handlers;
 }

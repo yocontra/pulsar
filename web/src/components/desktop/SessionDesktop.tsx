@@ -1,11 +1,5 @@
 import { CopyIcon, LinkIcon } from "lucide-react";
-import {
-	type ReactNode,
-	useCallback,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { focusPrompt } from "../../approval/focus.ts";
 import {
 	ChangesSplit,
@@ -27,6 +21,7 @@ import { route } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { can, findAgent } from "../../lib/store.ts";
 import { orderSubagents, subagentsLabel } from "../../lib/subagents.ts";
+import { messageAt } from "../../session/message-action.ts";
 import SessionView from "../../session/SessionView.tsx";
 import { SubagentView } from "../../session/SubagentView.tsx";
 import { SubagentTreeRow } from "../SubagentRows.tsx";
@@ -127,12 +122,9 @@ function DesktopConversation({
 	id: string;
 	children: (actions: (message: MessageAction) => ReactNode) => ReactNode;
 }) {
-	// Each turn's text, for the right-click menu (filled as turns render).
-	const messages = useRef(new Map<string, MessageAction>());
 	// Stable: the transcript memoizes on it.
 	const messageActions = useCallback(
 		(m: MessageAction) => {
-			messages.current.set(m.id, m);
 			return m.kind === "assistant" ? (
 				<>
 					<CopyButton text={m.text} label="Copy message" />
@@ -169,10 +161,7 @@ function DesktopConversation({
 			(e.target as HTMLElement).closest("a")
 		)
 			return;
-		const turn = (e.target as HTMLElement).closest<HTMLElement>(
-			"[data-msg-id]",
-		);
-		const message = turn && messages.current.get(turn.dataset.msgId ?? "");
+		const message = messageAt(e.target as Element)?.message;
 		if (!message) return;
 		e.preventDefault();
 		setMenu({ x: e.clientX, y: e.clientY, message });

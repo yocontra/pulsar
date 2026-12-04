@@ -1,5 +1,5 @@
 import { BellIcon } from "lucide-react";
-import { type ReactNode, useContext, useState } from "react";
+import { type ReactNode, type Ref, useContext, useState } from "react";
 import { taskStatusTitle } from "../../../src/transcripts/system-title.ts";
 import type { TranscriptEvent, TranscriptNotice } from "../api/types.ts";
 import { MessageResponse } from "../components/ai-elements/message.tsx";
@@ -18,8 +18,10 @@ import { SubagentColors } from "./subagent-colors.tsx";
  */
 export function NoticeCard({
 	ev,
+	ref,
 	actions,
 }: {
+	ref?: Ref<HTMLDivElement>;
 	ev: TranscriptEvent & { notice: TranscriptNotice };
 	/** The platform's message actions (copy, reply), when this is a turn. */
 	actions?: ReactNode;
@@ -54,6 +56,7 @@ export function NoticeCard({
 	if (!text)
 		return (
 			<div
+				ref={ref}
 				className="ev peer ds-notice-quiet"
 				data-msg-id={ev.id}
 				data-notice={n.type}
@@ -74,6 +77,7 @@ export function NoticeCard({
 	const long = isLong(text);
 	return (
 		<div
+			ref={ref}
 			className="ev peer ds-turn ds-turn--peer ds-notice-turn"
 			data-msg-id={ev.id}
 			data-notice={n.type}

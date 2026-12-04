@@ -43,7 +43,9 @@ import { CodeBlock } from "./CodeBlock.tsx";
 import { FileRefAgent } from "./file-ref.tsx";
 import { InlineCode } from "./highlight.tsx";
 import { buildItems, type Item, isGap } from "./items.ts";
+
 import { EventMedia, ImageThumb } from "./media.tsx";
+import { bindMessage, type MessageAction } from "./message-action.ts";
 import {
 	APP_SENDER,
 	type ChatMessage,
@@ -83,6 +85,8 @@ const TurnChanges = lazy(() =>
 	import("./TurnChanges.tsx").then((m) => ({ default: m.TurnChanges })),
 );
 
+export type { MessageAction } from "./message-action.ts";
+
 export type Variant = "phone" | "desktop";
 
 export interface TranscriptProps {
@@ -110,9 +114,8 @@ export interface TranscriptProps {
 	/**
 	 * A message's actions (copy...), each platform its own way: called for
 	 * every turn with text; whatever it returns renders in the turn's
-	 * `.ds-msg-actions` slot (desktop: a hover/focus button). Return null to
-	 * render nothing (phone: a long-press menu finds the turn by its
-	 * `data-msg-id`). Without it, turns show no actions.
+	 * `.ds-msg-actions` slot (desktop: a hover/focus button). Without it the turn
+	 * has no inline buttons. Phone actions use the long-press menu.
 	 */
 	messageActions?: (msg: MessageAction) => ReactNode;
 	/** A prompt card shown right after the tool call that raised it. */
@@ -127,15 +130,6 @@ export interface TranscriptProps {
 		rootSessionId?: string | null;
 		rootName?: string;
 	};
-}
-
-/** What a message action gets: the turn, who wrote it, its exact text. */
-export interface MessageAction {
-	id: string;
-	eventId: string;
-	kind: "assistant" | "user" | "peer";
-	/** Markdown for assistant turns, the message body otherwise. */
-	text: string;
 }
 
 type Ctx = {
@@ -380,6 +374,12 @@ function MessageView({
 	const { agent, variant, lastSentId } = useContext(C);
 	switch (m.kind) {
 		case "user": {
+			const message: MessageAction = {
+				id: m.id,
+				eventId: m.ev.id,
+				kind: "user",
+				text: textOf(m.ev),
+			};
 			const who = userAuthor(m.ev.from, m.ev.pulsar);
 			// The phone's short form: the operator is "You".
 			const name =
@@ -388,6 +388,7 @@ function MessageView({
 					: who.name;
 			return (
 				<div
+					ref={bindMessage(message)}
 					className="ev msg r-user ds-turn ds-turn--user"
 					data-msg-id={m.id}
 					data-pulsar-id={who.messageId}
@@ -415,14 +416,7 @@ function MessageView({
 						<EventMedia ev={m.ev} />
 					</div>
 					<BubbleState ev={m.ev} last={sentKey(m.ev) === lastSentId} />
-					<Actions
-						msg={{
-							id: m.id,
-							eventId: m.ev.id,
-							kind: "user",
-							text: textOf(m.ev),
-						}}
-					/>
+					<Actions msg={message} />
 				</div>
 			);
 		}
@@ -430,19 +424,23 @@ function MessageView({
 			const app = m.ev.pulsar?.sender === "app";
 			const name = app ? APP_SENDER : peerFrom(m.ev.from);
 			const text = textOf(m.ev);
+			const message: MessageAction = {
+				id: m.id,
+				eventId: m.ev.id,
+				kind: "peer",
+				text,
+			};
 			if (hasNotice(m.ev))
 				return (
 					<NoticeCard
 						ev={m.ev}
-						actions={
-							<Actions
-								msg={{ id: m.id, eventId: m.ev.id, kind: "peer", text }}
-							/>
-						}
+						ref={bindMessage(message)}
+						actions={<Actions msg={message} />}
 					/>
 				);
 			return (
 				<div
+					ref={bindMessage(message)}
 					className={`ev peer ds-turn ds-turn--peer${app ? " is-app" : ""}`}
 					data-msg-id={m.id}
 					data-pulsar-id={m.ev.pulsar?.messageId}
@@ -487,18 +485,24 @@ function MessageView({
 					{m.ev.relatedChildKey && (
 						<ChildLink childKey={m.ev.relatedChildKey} />
 					)}
-					<Actions msg={{ id: m.id, eventId: m.ev.id, kind: "peer", text }} />
+					<Actions msg={message} />
 				</div>
 			);
 		}
 		case "system":
 			return <SystemRow ev={m.ev} />;
 		case "assistant": {
-			const text = messageText(m);
+			const message: MessageAction = {
+				id: m.id,
+				eventId: (m.parts.find((part) => part.t === "msg") ?? m.parts[0])!.key,
+				kind: "assistant",
+				text: messageText(m),
+			};
 			// A new author line only when the previous message wasn't this agent's.
 			const showAuthor = prev?.kind !== "assistant";
 			return (
 				<div
+					ref={bindMessage(message)}
 					className="assistant-msg ds-turn ds-turn--assistant"
 					data-msg-id={m.id}
 					// The events this turn shows (find in messages lands on them).
@@ -525,15 +529,7 @@ function MessageView({
 							/>
 						</Suspense>
 					)}
-					<Actions
-						msg={{
-							id: m.id,
-							eventId: (m.parts.find((part) => part.t === "msg") ?? m.parts[0])!
-								.key,
-							kind: "assistant",
-							text,
-						}}
-					/>
+					<Actions msg={message} />
 				</div>
 			);
 		}

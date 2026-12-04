@@ -20,7 +20,7 @@ import { isMaterial } from "./platform.ts";
 import { useMessageMenu } from "./use-message-menu.ts";
 
 function SubagentPageImpl({ id }: { id: string }) {
-	const { handlers, messageActions } = useMessageMenu(id);
+	const handlers = useMessageMenu(id);
 	const sub = useSubagent(id).data;
 	const content = useRef<HTMLIonContentElement | null>(null);
 	useUnderGlass(content);
@@ -58,7 +58,7 @@ function SubagentPageImpl({ id }: { id: string }) {
 				className="p-plain p-agent"
 			>
 				<div className="p-agent-body" {...handlers}>
-					<SubagentView id={id} mobile bare messageActions={messageActions} />
+					<SubagentView id={id} mobile bare />
 				</div>
 			</IonContent>
 		</>

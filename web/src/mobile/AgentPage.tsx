@@ -167,7 +167,7 @@ const MoreMenu = observer(function MoreMenu({ a }: { a: AgentRow | null }) {
 });
 
 function AgentPageImpl({ id }: { id: string }) {
-	const { handlers: messageMenu, messageActions } = useMessageMenu(id);
+	const messageMenu = useMessageMenu(id);
 	const content = useRef<HTMLIonContentElement | null>(null);
 	useUnderGlass(content);
 	const a = useAgent(id).data ?? findAgent(id);
@@ -249,7 +249,7 @@ function AgentPageImpl({ id }: { id: string }) {
 				className="p-plain p-agent"
 			>
 				<div className="p-agent-body" {...messageMenu}>
-					<SessionView id={id} mobile messageActions={messageActions} />
+					<SessionView id={id} mobile />
 				</div>
 			</IonContent>
 		</>
