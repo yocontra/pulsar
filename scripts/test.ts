@@ -21,8 +21,14 @@ const ROOT = join(import.meta.dir, "..");
 const CACHE = join(ROOT, ".cache/test-times.json");
 
 const filters = process.argv.slice(2);
-const files = [...new Bun.Glob("**/*.test.{ts,tsx}").scanSync({ cwd: ROOT })]
-	.filter((f) => !/(^|\/)(node_modules|dist)\//.test(f))
+const suites = ["test", "web/test"];
+const pattern = new Bun.Glob("**/*.test.{ts,tsx}");
+const files = suites
+	.flatMap((suite) =>
+		Array.from(pattern.scanSync({ cwd: join(ROOT, suite) }), (file) =>
+			join(suite, file),
+		),
+	)
 	.filter((f) => filters.length === 0 || filters.some((x) => f.includes(x)))
 	.sort();
 if (files.length === 0) {
