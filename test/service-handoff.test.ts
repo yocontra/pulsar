@@ -195,6 +195,15 @@ describe("service hand-off", () => {
 		const first = await until(() => daemonPid(s.env));
 		expect(first).toBe(ondemand.pid!);
 
+		const mistaken = cliRun(s.env, ["stop", "billing"]);
+		expect(mistaken.code).toBe(1);
+		expect(mistaken.out).toContain("pulsar interrupt <agent>");
+		expect(daemonPid(s.env)).toBe(ondemand.pid!);
+
+		const ambiguous = cliRun(s.env, ["interrupt", "billing", "review"]);
+		expect(ambiguous.code).toBe(1);
+		expect(ambiguous.out).toContain("usage: pulsar interrupt");
+
 		const service = spawn(node, [cli, "daemon", "--service"], {
 			env: s.env,
 			stdio: "ignore",

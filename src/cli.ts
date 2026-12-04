@@ -18,7 +18,7 @@ const SEND_FLAGS = {
 	"expect-reply": { type: "boolean" },
 } as const;
 
-const HELP = `Pulsar ${VERSION} — find and message AI agents across every harness on this machine
+const HELP = `Pulsar ${VERSION} — find and message agents on this machine or across your mesh
 
 Usage:
   pulsar setup [--yes] [--all-detected] [--client <name>]... [--dry-run] [--no-mcp] [--skills-dir <path>] [--no-approvals] [--mesh] [--uninstall]
@@ -28,12 +28,12 @@ Usage:
   pulsar acp <provider> [--resume <session-id> | --model <id> --effort <level>]   start or resume a managed ACP session
   pulsar hosted <provider> [list|view <id>]        read hosted tasks through this machine
   pulsar ls [selector]            list live agents (selector: name, project=x, harness=codex, tag, *)
-  pulsar send <to> <message...>   send as "operator" (to: name, selector, or '*')
+  pulsar send <to> <message...>   send to a name, selector, or '*'
         [--priority urgent|normal|fyi] [--expect-reply] [--await-reply [--timeout s]]
                                   (--await-reply: wait for the first reply and print it)
   pulsar reply <id> <message...>  answer a message in its thread
   pulsar wait <idle:agent|reply:id|message> [--timeout s]   wait for one event
-  pulsar inbox                    read replies sent to you (operator)
+  pulsar inbox                    read messages and replies sent to you
   pulsar tail                     stream agents joining/leaving and every message
   pulsar interrupt <agent>        stop an agent's current turn (its session keeps running)
   pulsar ask <question...>        who works on a file, PR, branch or project; wakes nobody
@@ -492,7 +492,8 @@ async function main(argv: string[]) {
 		}
 		case "interrupt": {
 			const [agent] = rest;
-			if (!agent) fail("usage: pulsar interrupt <agent name or id>");
+			if (!agent || rest.length !== 1)
+				fail("usage: pulsar interrupt <agent name or id>");
 			const client = await operatorClient();
 			try {
 				const r = await client.call<StopResult>("stop", { agent });
@@ -526,6 +527,10 @@ async function main(argv: string[]) {
 			return;
 		}
 		case "stop": {
+			if (rest.length)
+				fail(
+					"usage: pulsar stop (daemon). To stop a turn, run pulsar interrupt <agent>.",
+				);
 			const client = await runningClient();
 			if (!client) {
 				console.log("daemon was not running");
