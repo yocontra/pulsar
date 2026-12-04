@@ -21,22 +21,24 @@ Pulsar lets agents in different tools find each other, send messages, and reply.
 
 ## Install
 
+With Node.js 22.13 or later, run this command to install or upgrade Pulsar.
+
 ```bash
-npx pulsar setup
+npx pulsar@latest setup
 ```
 
 Setup detects your tools and shows you the changes. Restart the agent sessions you want to connect, then run `pulsar ls` to check that they appear.
 
 <details>
-<summary>Install without Node, upgrade, or uninstall</summary>
+<summary>Install without Node.js, or uninstall Pulsar</summary>
+
+On macOS or Linux without Node.js, use the installer. It downloads a private copy of Node.js if needed. Run the same command to upgrade.
 
 ```bash
-# Install Node if needed, then run setup
 curl -fsSL https://raw.githubusercontent.com/yocontra/pulsar/main/install.sh | bash
-
-npx pulsar@latest setup       # upgrade
-npx pulsar setup --uninstall  # remove the integration
 ```
+
+To uninstall Pulsar after either setup method, run `pulsar setup --uninstall`.
 
 </details>
 
