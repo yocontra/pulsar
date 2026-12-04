@@ -21,6 +21,7 @@ import {
 } from "../../data/index.ts";
 import { CopyButton, type MessageAction } from "../../ds/conversation.ts";
 import { openHandoff } from "../../features/handoff/model.ts";
+import { copyText } from "../../lib/clipboard.ts";
 import { turnLink } from "../../lib/hash.ts";
 import { observer } from "../../lib/signals.ts";
 import { can, findAgent } from "../../lib/store.ts";
@@ -201,9 +202,7 @@ function DesktopConversation({
 						type="button"
 						role="menuitem"
 						onClick={() => {
-							void navigator.clipboard
-								?.writeText(menu.message.text)
-								.catch(() => {});
+							void copyText(menu.message.text, "Copied");
 							setMenu(null);
 						}}
 					>

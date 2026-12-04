@@ -219,9 +219,17 @@ export function blocksSuite(platform: "desktop" | "phone") {
 		request,
 	}) => {
 		await page.addInitScript(() => {
+			let denied = true;
 			Object.defineProperty(navigator, "clipboard", {
 				value: {
 					writeText: async (value: string) => {
+						if (denied) {
+							denied = false;
+							throw new DOMException(
+								"Clipboard access denied",
+								"NotAllowedError",
+							);
+						}
 						document.body.dataset.copied = value;
 					},
 				},
@@ -231,6 +239,12 @@ export function blocksSuite(platform: "desktop" | "phone") {
 		await page.goto(`/#/a/${encodeURIComponent(id)}`);
 		const thought = page.locator(".ds-reason:not(.is-hidden)").first();
 		await thought.locator(".ds-reason-head").click();
+		const firstCopy = thought.getByRole("button", { name: "Copy code" });
+		await firstCopy.click();
+		await expect(
+			page.getByText("Couldn't copy to the clipboard.", { exact: true }),
+		).toBeVisible();
+		await expect(firstCopy).toBeVisible();
 		for (const block of [
 			thought.locator(".ds-code"),
 			page
@@ -268,6 +282,9 @@ export function blocksSuite(platform: "desktop" | "phone") {
 			const copy = block.getByRole("button", { name: "Copy code" });
 			await expect(copy.locator("svg")).toHaveCSS("width", "14px");
 			await copy.click();
+			await expect(
+				block.getByRole("button", { name: "Copied", exact: true }),
+			).toBeVisible();
 			await expect(page.locator("body")).toHaveAttribute(
 				"data-copied",
 				`const clock = 42;\n//${"x".repeat(100)}`,

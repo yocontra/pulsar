@@ -1,5 +1,6 @@
 import { CheckIcon, ChevronDownIcon, CopyIcon, FolderIcon } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { copyText } from "../lib/clipboard.ts";
 import { plural } from "../lib/format.ts";
 import { useFormatted } from "./format.ts";
 import { LineTokens, langLabel, useTokens } from "./highlight.tsx";
@@ -93,6 +94,11 @@ export function CopyButton({
 	icon?: React.ReactNode;
 }) {
 	const [done, setDone] = useState(false);
+	useEffect(() => {
+		if (!done) return;
+		const timer = setTimeout(() => setDone(false), 1500);
+		return () => clearTimeout(timer);
+	}, [done]);
 	return (
 		<button
 			type="button"
@@ -101,9 +107,7 @@ export function CopyButton({
 			title={done ? "Copied" : label}
 			onClick={(e) => {
 				e.stopPropagation();
-				void navigator.clipboard?.writeText(text).catch(() => {});
-				setDone(true);
-				setTimeout(() => setDone(false), 1500);
+				void copyText(text).then(setDone);
 			}}
 		>
 			{done ? (

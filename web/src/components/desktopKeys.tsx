@@ -15,6 +15,7 @@ import { openAttention } from "../approval/focus.ts";
 import { askStop } from "../data/pending.ts";
 import { issueOf, showIssue } from "../features/issues/open.ts";
 import { openDraft } from "../features/launch/open.ts";
+import { copyText } from "../lib/clipboard.ts";
 import { back, navigate, route } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
 import {
@@ -49,7 +50,7 @@ function ContextMenuImpl({
 	const pinned = pins.value.some((p) => p.id === n.id);
 	const issue = n.agent ? issueOf(n.agent) : null;
 	const copy = (s: string) => {
-		void navigator.clipboard?.writeText(s).catch(() => {});
+		void copyText(s, "Copied");
 		onClose();
 	};
 	useEffect(() => {

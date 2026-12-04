@@ -1,5 +1,5 @@
 import { Dialog } from "radix-ui";
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useRef } from "react";
 import { inFlight } from "../../lib/inflight.ts";
 import { CloseX } from "../CloseX.tsx";
 
@@ -45,6 +45,7 @@ export function Layer({
 	/** Escape: return true when it closed something inside (a panel), not the layer. */
 	onEscape?: () => boolean;
 }) {
+	const opener = useRef<HTMLElement | null>(null);
 	const canClose = () => dismissable && inFlight.peek() === 0;
 	// A layer opened from inside another stacks above it, scrim included
 	// (every layer shares z-index 50/51 otherwise: the inner scrim would
@@ -67,15 +68,25 @@ export function Layer({
 					style={z?.pop}
 					// Radix sets role="dialog"; pass a role only to override it.
 					{...(role ? { role } : {})}
-					onOpenAutoFocus={
-						initialFocus ??
-						((e) => {
-							// Focus the layer itself, not its first button: no stray
-							// focus ring, and Tab still enters the controls.
+					{...(!description ? { "aria-describedby": undefined } : {})}
+					onOpenAutoFocus={(e) => {
+						// Route and keyboard actions open layers without a Radix Trigger.
+						const active = document.activeElement;
+						opener.current = active instanceof HTMLElement ? active : null;
+						if (initialFocus) initialFocus(e);
+						else {
 							e.preventDefault();
 							(e.currentTarget as HTMLElement | null)?.focus();
-						})
-					}
+						}
+					}}
+					onCloseAutoFocus={(e) => {
+						e.preventDefault();
+						if (
+							document.activeElement === document.body &&
+							opener.current?.isConnected
+						)
+							opener.current.focus({ preventScroll: true });
+					}}
 					onEscapeKeyDown={(e) => {
 						if (onEscape?.() || !canClose()) e.preventDefault();
 					}}
@@ -86,12 +97,10 @@ export function Layer({
 					<Dialog.Title className={hideTitle ? "sr-only" : "d-pop-title"}>
 						{title}
 					</Dialog.Title>
-					{description ? (
+					{description && (
 						<Dialog.Description className="d-pop-desc">
 							{description}
 						</Dialog.Description>
-					) : (
-						<Dialog.Description className="sr-only">{title}</Dialog.Description>
 					)}
 					<Depth.Provider value={depth + 1}>{children}</Depth.Provider>
 					{/* Last, so the dialog's own first control keeps first focus. */}

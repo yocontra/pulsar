@@ -157,6 +157,16 @@ test.afterEach(async ({ request }) => {
 
 modalSuite(MODALS, false);
 
+test("keyboard focus returns to Settings after Escape", async ({ page }) => {
+	await ready(page);
+	const opener = page.getByRole("button", { name: "Settings" }).first();
+	await opener.focus();
+	await opener.press("Enter");
+	await expect(dialog(page, "Settings")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(opener).toBeFocused();
+});
+
 test("a send in flight: the X, the backdrop and Escape wait for it", async ({
 	page,
 }) => {

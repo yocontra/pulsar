@@ -492,8 +492,23 @@ export function searchSuite(platform: "desktop" | "phone") {
 		await expect(bar).toContainText(`2 of ${n}`);
 		await bar.getByRole("button", { name: "Previous match" }).click();
 		await expect(bar).toContainText(`1 of ${n}`);
-		// No matches: the steps are off.
-		await bar.getByRole("searchbox").fill("zzqqxx");
+		// A pending query must not mark or step through the old matches.
+		const response = Promise.withResolvers<void>();
+		await page.route("**/search/messages?q=zzqqxx&**", async (route) => {
+			await response.promise;
+			await route.continue();
+		});
+		await Promise.all([
+			page.waitForRequest("**/search/messages?q=zzqqxx&**"),
+			bar.getByRole("searchbox").fill("zzqqxx"),
+		]);
+		try {
+			await expect(bar).toContainText("Searching…");
+			await bar.getByRole("searchbox").press("Enter");
+			await expect(page.locator("[data-find-current]")).toHaveCount(0);
+		} finally {
+			response.resolve();
+		}
 		await expect(bar).toContainText("No matches");
 		// Nothing stays marked.
 		await expect(page.locator("[data-find-current]")).toHaveCount(0);

@@ -311,7 +311,12 @@ function Bar({
 				spellCheck={false}
 				autoComplete="off"
 				enterKeyHint="search"
-				onChange={(e) => setQ(e.target.value)}
+				onChange={(e) => {
+					target.current = null;
+					setHits([]);
+					setIdx(-1);
+					setQ(e.target.value);
+				}}
 				onKeyDown={(e) => {
 					if (e.nativeEvent.isComposing) return;
 					if (e.key === "Enter") {

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
 import { openHandoff } from "../features/handoff/model.ts";
+import { copyText } from "../lib/clipboard.ts";
 import { turnLink } from "../lib/hash.ts";
-import { can, showToast } from "../lib/store.ts";
+import { can } from "../lib/store.ts";
 import type { MessageAction } from "../session/Transcript.tsx";
 import { showActions } from "./ui/actions.ts";
 
@@ -28,20 +29,16 @@ export function useMessageMenu(id: string) {
 			? messages.current.get(el.dataset.msgId ?? "")
 			: undefined;
 		if (!el || !message) return;
-		const copy = (text: string) =>
-			void navigator.clipboard.writeText(text).then(
-				() => showToast("Copied"),
-				() => showToast("Couldn't copy", "warn"),
-			);
 		el.classList.add("p-pressed");
 		await showActions({
 			buttons: [
-				{ text: "Copy", handler: () => copy(message.text) },
+				{ text: "Copy", handler: () => void copyText(message.text, "Copied") },
 				...(!message.eventId.startsWith("local:")
 					? [
 							{
 								text: "Copy Message Link",
-								handler: () => copy(turnLink(id, message.eventId)),
+								handler: () =>
+									void copyText(turnLink(id, message.eventId), "Copied"),
 							},
 							...(can("send") && !id.includes("/sub:")
 								? [
