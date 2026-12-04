@@ -83,13 +83,31 @@ async function center(l: Locator): Promise<Pt> {
 	return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
 
-/** The center of the part of `l` that shows inside `view`. */
-async function visibleCenter(l: Locator, view: Locator): Promise<Pt> {
-	const b = (await l.boundingBox())!;
-	const v = (await view.boundingBox())!;
-	const top = Math.max(b.y, v.y);
-	const bottom = Math.min(b.y + b.height, v.y + v.height);
-	return { x: b.x + b.width / 2, y: (top + bottom) / 2 };
+/** Hold an actionable element until its menu opens, then lift the finger. */
+async function longPress(target: Locator, menu: Locator) {
+	await target.tap({ trial: true });
+	// The transcript can reflow as code and tool output render. WebKit keeps
+	// a touch on the element where it started, even if that element moves.
+	const finger = await target.elementHandle();
+	if (!finger) throw new Error("Long-press target disappeared");
+	try {
+		await finger.evaluate((el) => {
+			const box = el.getBoundingClientRect();
+			const event = new Event("touchstart", { bubbles: true });
+			Object.defineProperty(event, "touches", {
+				value: [
+					{ clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 },
+				],
+			});
+			el.dispatchEvent(event);
+		});
+		await expect(menu).toBeVisible();
+	} finally {
+		await finger.evaluate((el) =>
+			el.dispatchEvent(new Event("touchend", { bubbles: true })),
+		);
+		await finger.dispose();
+	}
 }
 
 const node = (page: Page, id: string) =>
@@ -219,16 +237,8 @@ test.describe("ios gestures", () => {
 		await openSession(page, "omp@apparish");
 		await expect(page.locator(".p-agent .ds-msg-actions")).toHaveCount(0);
 		const msg = page.locator(".p-agent .ds-turn--assistant .ds-parts p").last();
-		await expect(msg).toBeVisible();
-		await msg.scrollIntoViewIfNeeded();
-		const c = await visibleCenter(
-			msg,
-			page.locator(".p-agent .ds-scroller").first(),
-		);
-		await touch(page, "touchstart", c);
-		await page.waitForTimeout(650);
-		await touch(page, "touchend", c);
 		const sheet = page.getByTestId("actions");
+		await longPress(msg, sheet);
 		await expect(
 			sheet.getByRole("button", { name: "Copy", exact: true }),
 		).toBeVisible();
@@ -241,12 +251,8 @@ test.describe("ios gestures", () => {
 	}) => {
 		await home(page);
 		const studio = node(page, "m:studio").locator("ion-item");
-		const c = await center(studio);
-		await touch(page, "touchstart", c);
-		await page.waitForTimeout(650);
-		await touch(page, "touchend", c);
 		const sheet = page.getByTestId("actions");
-		await expect(sheet).toBeVisible();
+		await longPress(studio, sheet);
 		await expect(sheet).toContainText("Message Everyone on studio");
 		// The lift's click didn't toggle the row.
 		await expect(node(page, "m:studio")).toHaveAttribute(
