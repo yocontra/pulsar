@@ -399,6 +399,7 @@ describe("pulsar setup", () => {
 		const old = Array.from({ length: 12 }, (_, i) => `1.0.${i}`);
 		for (const [i, v] of [...old, "1.5.0"].entries()) {
 			mkdirSync(join(install, v, "dist"), { recursive: true });
+			writeFileSync(join(install, v, "dist", "cli.js"), "// previous CLI");
 			const at = now - (10 + i) * day;
 			utimesSync(join(install, v), at, at);
 		}

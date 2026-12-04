@@ -14,7 +14,7 @@ import {
 	utimesSync,
 } from "node:fs";
 import { basename, join } from "node:path";
-import { retainedBuilds } from "../paths.ts";
+import { buildRetention } from "../paths.ts";
 
 const entries = ["package.json", "dist", "skills", "README.md", "LICENSE"];
 
@@ -96,15 +96,10 @@ export async function installBuild(
 		const link = join(stage, "current");
 		symlinkSync(build, link);
 		renameSync(link, current);
-		const candidates = readdirSync(root).filter((name) => /^\d/.test(name));
-		const keep = new Set([
-			build,
-			previous,
-			basename(source),
-			...(await retainedBuilds(root)),
-		]);
-		for (const name of candidates) {
-			if (!keep.has(name) && name !== readlinkSync(current))
+		const { prune } = await buildRetention(root);
+		const inUse = new Set([build, previous, basename(source)]);
+		for (const name of prune) {
+			if (!inUse.has(name) && name !== readlinkSync(current))
 				rmSync(join(root, name), { recursive: true, force: true });
 		}
 		return current;

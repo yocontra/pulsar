@@ -21,11 +21,6 @@ export type JsoncParser = typeof import("jsonc-parser/lib/esm/main.js");
 let jsonc: JsoncParser | null = null;
 
 /**
- * Hands this module the JSONC parser (see `loadJsonc` in jsonc.ts). Harness
- * drivers import this module, so it never imports the parser itself: the MCP
- * server, daemon and extension load the drivers but never edit configs.
- */
-/**
  * Absolute path of a command on PATH (this process's, or `path`), or null
  * (setup's harness detection).
  */
@@ -60,6 +55,11 @@ export function listDir(path: string): string[] {
 	}
 }
 
+/**
+ * Hands this module the JSONC parser (see `loadJsonc` in jsonc.ts). Harness
+ * drivers import this module, so it never imports the parser itself: the MCP
+ * server, daemon and extension load the drivers but never edit configs.
+ */
 export function useJsonc(parser: JsoncParser) {
 	jsonc = parser;
 }
@@ -81,10 +81,17 @@ function backup(file: string): string | null {
 		.toISOString()
 		.replace(/[-:]/g, "")
 		.replace(/\..+/, "");
-	const dest = `${file}.bak-pulsar-${stamp}`;
-	copyFileSync(file, dest);
-	backedUp.add(file);
-	return dest;
+	const base = `${file}.bak-pulsar-${stamp}`;
+	for (let i = 0; ; i++) {
+		const dest = i ? `${base}-${i}` : base;
+		try {
+			copyFileSync(file, dest, constants.COPYFILE_EXCL);
+			backedUp.add(file);
+			return dest;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+		}
+	}
 }
 
 export function readJsonc(file: string, strict = false): unknown {
@@ -116,7 +123,6 @@ export function editJson(file: string, path: JSONPath, value: unknown) {
 		getPath(parse(text, [], { allowTrailingComma: true }), path) === undefined
 	)
 		return;
-	backup(file);
 	let next = applyEdits(text, modify(text, path, value, FORMAT));
 	if (value === undefined) {
 		// Removing our key can leave an empty parent we created ({"mcpServers": {}}); drop it too.
@@ -135,6 +141,8 @@ export function editJson(file: string, path: JSONPath, value: unknown) {
 			next = applyEdits(next, modify(next, parentPath, undefined, FORMAT));
 		}
 	}
+	if (text === next) return;
+	backup(file);
 	mkdirSync(dirname(file), { recursive: true });
 	writeFileSync(file, next);
 }

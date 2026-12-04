@@ -1,4 +1,11 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+	afterAll,
+	beforeEach,
+	describe,
+	expect,
+	setSystemTime,
+	test,
+} from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
 	existsSync,
@@ -175,6 +182,20 @@ describe("setTomlKey", () => {
 		expect(
 			readdirSync(join(file, "..")).some((f) => f.includes(".bak-pulsar-")),
 		).toBe(true);
+	});
+
+	test("keeps both backups when setup runs twice in the same second", () => {
+		setSystemTime(new Date("2026-01-01T00:00:00Z"));
+		try {
+			const previous = `${file}.bak-pulsar-20260101T000000`;
+			writeFileSync(previous, "original config");
+			writeFileSync(file, "[s]\nk = 1\n");
+			setTomlKey(file, "s", "k", "2");
+			expect(readFileSync(previous, "utf8")).toBe("original config");
+			expect(readFileSync(`${previous}-1`, "utf8")).toBe("[s]\nk = 1\n");
+		} finally {
+			setSystemTime();
+		}
 	});
 
 	test("inserts a missing key under the section header", () => {

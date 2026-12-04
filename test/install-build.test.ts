@@ -8,12 +8,14 @@ import {
 	readlinkSync,
 	rmSync,
 	statSync,
+	symlinkSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { ensureDir } from "../src/paths.ts";
+import { dirname, join } from "node:path";
+import { ensureDir, KEEP_BUILDS } from "../src/paths.ts";
 import { installBuild } from "../src/setup/build.ts";
 
 test("same-version setup keeps running code intact and only switches complete builds", async () => {
@@ -77,6 +79,48 @@ test("a state directory removed between uses is recreated with private permissio
 		await Promise.all([ensureDir(dir), ensureDir(dir)]);
 		expect(existsSync(dir)).toBe(true);
 		expect(statSync(dir).mode & 0o777).toBe(0o700);
+	} finally {
+		rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+test("setup preserves files and links next to installed versions", async () => {
+	const tmp = mkdtempSync(join(tmpdir(), "p-install-"));
+	try {
+		const source = join(tmp, "package");
+		const root = join(tmp, "builds");
+		mkdirSync(join(source, "dist"), { recursive: true });
+		writeFileSync(join(source, "dist", "cli.js"), "first build");
+		mkdirSync(root);
+		writeFileSync(join(root, "2.0.0"), "release notes");
+		symlinkSync(source, join(root, "1.0.0-local"));
+		const old = join(root, "1.0.0");
+		mkdirSync(join(old, "dist"), { recursive: true });
+		writeFileSync(join(old, "dist", "cli.js"), "previous build");
+		utimesSync(old, 1, 1);
+		for (let i = 0; i < KEEP_BUILDS; i++)
+			mkdirSync(join(root, `3.0.${i}-notes`));
+		const linkedCli = join(root, "3.1.0", "dist", "cli.js");
+		mkdirSync(dirname(linkedCli), { recursive: true });
+		symlinkSync(join(source, "dist", "cli.js"), linkedCli);
+		await installBuild(source, root, "1.1.0");
+		expect(readFileSync(join(old, "dist", "cli.js"), "utf8")).toBe(
+			"previous build",
+		);
+		expect(readlinkSync(linkedCli)).toBe(join(source, "dist", "cli.js"));
+		expect(existsSync(join(root, "3.0.0-notes"))).toBe(true);
+		expect(readFileSync(join(root, "2.0.0"), "utf8")).toBe("release notes");
+		expect(readlinkSync(join(root, "1.0.0-local"))).toBe(source);
+		// Genuine newer builds displace the old version. Unrelated old folders survive.
+		for (let i = 0; i < KEEP_BUILDS; i++) {
+			const dist = join(root, `4.0.${i}`, "dist");
+			mkdirSync(dist, { recursive: true });
+			writeFileSync(join(dist, "cli.js"), "recent build");
+		}
+		utimesSync(join(root, "3.1.0"), 1, 1);
+		await installBuild(source, root, "1.1.0");
+		expect(existsSync(old)).toBe(false);
+		expect(readlinkSync(linkedCli)).toBe(join(source, "dist", "cli.js"));
 	} finally {
 		rmSync(tmp, { recursive: true, force: true });
 	}

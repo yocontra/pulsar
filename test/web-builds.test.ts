@@ -33,6 +33,7 @@ const DAY = 24 * 60 * 60_000;
 function webBuild(dir: string, files: Record<string, string>, at?: number) {
 	const web = join(dir, "dist", "web");
 	mkdirSync(web, { recursive: true });
+	writeFileSync(join(dir, "dist", "cli.js"), "");
 	for (const [path, text] of Object.entries(files)) {
 		mkdirSync(join(web, path, ".."), { recursive: true });
 		writeFileSync(join(web, path), text);
@@ -120,13 +121,14 @@ describe("retainedBuilds", () => {
 		const root = join(dir, "install");
 		const now = Date.now();
 		const make = (name: string, at: number) => {
-			mkdirSync(join(root, name), { recursive: true });
-			utimesSync(join(root, name), at / 1000, at / 1000);
+			webBuild(join(root, name), {}, at);
 		};
 		// 15 old builds, a day apart, from 10 days ago back.
 		for (let i = 0; i < 15; i++) make(`1.0.${i}`, now - (10 + i) * DAY);
 		writeFileSync(join(root, "notes.txt"), "");
 		symlinkSync("1.0.0", join(root, "current"));
+		make("2026-backup", now);
+		symlinkSync("1.0.0", join(root, "3.0.0-local"));
 		const oldOnly = await retainedBuilds(root, now);
 		expect(oldOnly).toHaveLength(KEEP_BUILDS);
 		expect(oldOnly[0]).toBe("1.0.0");

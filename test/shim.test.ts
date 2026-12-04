@@ -1,11 +1,14 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	readlinkSync,
 	rmSync,
 	statSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -62,6 +65,20 @@ describe("the pulsar command (shim)", () => {
 		removeShim(path);
 		expect(readFileSync(path, "utf8")).toContain("echo mine");
 		expect(shimScript("/n", "/c")).toContain("exec '/n' '/c' \"$@\"");
+	});
+
+	test("preserves a user-created command link when its target is missing", () => {
+		const home = tmp();
+		const path = shimPath(home);
+		const target = join(home, "other-cli");
+		mkdirSync(join(home, ".local", "bin"), { recursive: true });
+		symlinkSync(target, path);
+		expect(() => writeShim(process.execPath, "/cli.js", home)).toThrow(
+			/not Pulsar's/,
+		);
+		removeShim(path);
+		expect(readlinkSync(path)).toBe(target);
+		expect(existsSync(target)).toBe(false);
 	});
 
 	test("PATH check and the line to add per shell", () => {

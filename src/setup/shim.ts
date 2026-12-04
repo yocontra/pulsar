@@ -3,6 +3,7 @@ import {
 	chmodSync,
 	constants,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	readFileSync,
 	rmSync,
@@ -32,9 +33,10 @@ const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 /** Whether `path` holds a shim setup wrote (or nothing at all). */
 export function ownsShim(path: string): boolean {
-	if (!existsSync(path)) return true;
 	try {
-		return readFileSync(path, "utf8").includes(SHIM_MARKER);
+		const entry = lstatSync(path, { throwIfNoEntry: false });
+		if (!entry) return true;
+		return entry.isFile() && readFileSync(path, "utf8").includes(SHIM_MARKER);
 	} catch {
 		return false;
 	}
