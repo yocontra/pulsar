@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -8,7 +9,7 @@ import {
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { connect } from "node:net";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DaemonLock } from "../src/daemon-lock.ts";
@@ -148,6 +149,38 @@ describe("one daemon per state folder", () => {
 		b.child.kill("SIGTERM");
 		await b.exited;
 	}, 90_000);
+
+	test("SIGTERM leaves a replacement listener reachable before the ownership check runs", async () => {
+		const { state, env } = sandbox();
+		const old = startDaemon(env);
+		expect(await answers(state, old.child.pid!)).toBe(true);
+		const path = join(state, "bus.sock");
+		const replacement = createServer((socket) => socket.end("replacement"));
+		// Suspend the old process while the path changes. Its shutdown must
+		// protect the successor even if the ownership watchdog has not run.
+		old.child.kill("SIGSTOP");
+		try {
+			unlinkSync(path);
+			const ready = once(replacement, "listening");
+			replacement.listen(path);
+			await ready;
+			old.child.kill("SIGTERM");
+		} finally {
+			old.child.kill("SIGCONT");
+		}
+		try {
+			expect(await old.exited).toBe(0);
+			const socket = connect(path);
+			try {
+				const [message] = await once(socket, "data");
+				expect(message.toString()).toBe("replacement");
+			} finally {
+				socket.destroy();
+			}
+		} finally {
+			await new Promise<void>((resolve) => replacement.close(() => resolve()));
+		}
+	}, 45_000);
 
 	test("a lock left by a dead process is taken; a live holder's is not", async () => {
 		const { state } = sandbox();

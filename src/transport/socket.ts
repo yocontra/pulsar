@@ -1,5 +1,6 @@
 import { access, chmod, unlink } from "node:fs/promises";
 import { connect, createServer, type Server, type Socket } from "node:net";
+import { inodeOf } from "../daemon-lock.ts";
 import { exec } from "../exec.ts";
 import { gitInfoAsync } from "../git.ts";
 import {
@@ -43,6 +44,7 @@ const LEGACY_STEERING_VERSIONS = new Set([
  */
 export class SocketTransport {
 	private server: Server | null = null;
+	private boundInode: number | null = null;
 	private sockets = new Set<Socket>();
 	private readonly service: PulsarService;
 	readonly path: string;
@@ -75,14 +77,12 @@ export class SocketTransport {
 			this.server!.once("error", reject);
 			this.server!.listen(this.path, () => resolve());
 		});
+		this.boundInode = await inodeOf(this.path);
 		try {
 			await chmod(this.path, 0o600);
 		} catch (e) {
 			// Only this user may talk to the daemon; never serve a socket others can open.
-			const server = this.server;
-			this.server = null;
-			await new Promise<void>((resolve) => server.close(() => resolve()));
-			await unlink(this.path).catch(() => {});
+			await this.close();
 			throw new Error(
 				`could not restrict ${this.path} to this user: ${(e as Error).message}`,
 			);
@@ -90,13 +90,23 @@ export class SocketTransport {
 		return true;
 	}
 
-	/** Drops every connection, stops listening and removes the socket file. */
-	async close() {
-		for (const s of this.sockets) s.destroy();
-		await new Promise<void>((resolve) =>
-			this.server ? this.server.close(() => resolve()) : resolve(),
+	async ownsPath(): Promise<boolean> {
+		return (
+			this.boundInode !== null && (await inodeOf(this.path)) === this.boundInode
 		);
-		await unlink(this.path).catch(() => {});
+	}
+
+	/** Closing a Unix server unlinks its path, even if another listener replaced it. */
+	async close() {
+		const server = this.server;
+		if (!server) return;
+		if (!(await this.ownsPath())) {
+			this.abandon();
+			return;
+		}
+		this.server = null;
+		for (const s of this.sockets) s.destroy();
+		await new Promise<void>((resolve) => server.close(() => resolve()));
 	}
 
 	/**

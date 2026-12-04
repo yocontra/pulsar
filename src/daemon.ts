@@ -1,5 +1,5 @@
 import { dirname } from "node:path";
-import { DaemonLock, inodeOf } from "./daemon-lock.ts";
+import { DaemonLock } from "./daemon-lock.ts";
 import { poolConfigPath } from "./federation/config.ts";
 import {
 	type RemoteConfig,
@@ -166,14 +166,13 @@ export class Daemon {
 		if (!listening) return false;
 		// Exit when the lock or the socket stop being ours: another daemon
 		// took over, and this one must not keep scanning and pushing unseen.
-		const ino = await inodeOf(this.transport.path);
 		let checking = false;
 		this.watch = setInterval(async () => {
 			if (this.stopping || checking) return;
 			checking = true;
 			try {
 				const owns = await this.lock.owns();
-				if (owns && (await inodeOf(this.transport.path)) === ino) return;
+				if (owns && (await this.transport.ownsPath())) return;
 				if (this.stopping) return;
 				daemonLog(
 					`daemon ${process.pid}: lost ${owns ? "its socket" : "its lock"} to another daemon; stopping`,
