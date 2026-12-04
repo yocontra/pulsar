@@ -1,6 +1,6 @@
 import { devices } from "@playwright/test";
 import { agentId, expect, ready, test } from "./fixtures.ts";
-import { touchLayoutTests } from "./touch-layout.shared.ts";
+import { permissionTest, touchLayoutTests } from "./touch-layout.shared.ts";
 
 test.describe("Duo outer and inner displays", () => {
 	touchLayoutTests(
@@ -105,19 +105,25 @@ test("opening an agent from Settings selects Agents and keeps search accessible 
 	await expect(page.locator("ion-nav > .ion-page:last-child h1")).toBeFocused();
 });
 
-test("wide Needs You shows requests once and opens the selected request beside the list", async ({
-	page,
-}) => {
-	await page.setViewportSize({ width: 669, height: 951 });
-	await page.goto("/#/needs");
-	const sidebar = page.getByRole("complementary", { name: "Workspace" });
-	const pending = sidebar.getByRole("region", { name: "Pending requests" });
-	await expect(
-		page.getByRole("heading", { name: "Select a request from the sidebar" }),
-	).toBeVisible();
-	await expect(page.locator("ion-nav .p-attn:visible")).toHaveCount(0);
-	const request = pending.getByRole("button", { name: /apparish-auth/ });
-	await request.tap();
-	await expect(request).toHaveAttribute("aria-current", "page");
-	await expect(page.getByRole("button", { name: /^Allow once/ })).toBeVisible();
-});
+permissionTest(
+	"wide Needs You shows requests once and opens the selected request beside the list",
+	async ({ page, pendingAgentId }) => {
+		await page.setViewportSize({ width: 669, height: 951 });
+		await page.goto("/#/needs");
+		const sidebar = page.getByRole("complementary", { name: "Workspace" });
+		const pending = sidebar.getByRole("region", { name: "Pending requests" });
+		await expect(
+			page.getByRole("heading", { name: "Select a request from the sidebar" }),
+		).toBeVisible();
+		await expect(page.locator("ion-nav .p-attn:visible")).toHaveCount(0);
+		const request = pending.getByRole("button", { name: /apparish-auth/ });
+		await request.tap();
+		await expect(page).toHaveURL(
+			`/#/approval/${encodeURIComponent(pendingAgentId)}`,
+		);
+		await expect(request).toHaveAttribute("aria-current", "page");
+		await expect(
+			page.getByRole("button", { name: /^Allow once/ }),
+		).toBeVisible();
+	},
+);

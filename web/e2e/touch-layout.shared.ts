@@ -1,4 +1,19 @@
 import { agentId, expect, test } from "./fixtures.ts";
+import { realtime } from "./live.shared.ts";
+
+// The mock server lives for the whole worker. Its startup approval expires
+// after ten minutes and an earlier test can also answer it.
+export const permissionTest = test.extend<{ pendingAgentId: string }>({
+	pendingAgentId: async ({ request }, use) => {
+		const id = await agentId(request, "name=apparish-auth");
+		await realtime(request, { action: "needs-you", id });
+		try {
+			await use(id);
+		} finally {
+			await realtime(request, { action: "restore" });
+		}
+	},
+});
 
 type Viewport = { width: number; height: number };
 
@@ -62,28 +77,27 @@ export function touchLayoutTests(
 		await expect(page).toHaveURL(/#\/settings$/);
 	});
 
-	test("expanding a permission request shows its queue beside the same unanswered prompt", async ({
-		page,
-		request,
-	}) => {
-		const id = await agentId(request, "name=apparish-auth");
-		await page.setViewportSize(narrow);
-		const path = `/#/approval/${encodeURIComponent(id)}`;
-		await page.goto(path);
-		const allow = page.getByRole("button", { name: /^Allow once/ });
-		await expect(allow).toBeVisible();
-		const queue = page
-			.getByRole("complementary", { name: "Workspace" })
-			.getByLabel("Pending requests");
-		await page.setViewportSize(wide);
-		await expect(queue).toBeInViewport();
-		await expect(
-			queue.getByRole("button", { name: /apparish-auth/ }),
-		).toHaveAttribute("aria-current", "page");
-		await expect(allow).toBeVisible();
-		await page.setViewportSize(narrow);
-		await expect(queue).toBeHidden();
-		await expect(allow).toBeVisible();
-		await expect(page).toHaveURL(path);
-	});
+	permissionTest(
+		"expanding a permission request shows its queue beside the same unanswered prompt",
+		async ({ page, pendingAgentId }) => {
+			await page.setViewportSize(narrow);
+			const path = `/#/approval/${encodeURIComponent(pendingAgentId)}`;
+			await page.goto(path);
+			const allow = page.getByRole("button", { name: /^Allow once/ });
+			await expect(allow).toBeVisible();
+			const queue = page
+				.getByRole("complementary", { name: "Workspace" })
+				.getByLabel("Pending requests");
+			await page.setViewportSize(wide);
+			await expect(queue).toBeInViewport();
+			await expect(
+				queue.getByRole("button", { name: /apparish-auth/ }),
+			).toHaveAttribute("aria-current", "page");
+			await expect(allow).toBeVisible();
+			await page.setViewportSize(narrow);
+			await expect(queue).toBeHidden();
+			await expect(allow).toBeVisible();
+			await expect(page).toHaveURL(path);
+		},
+	);
 }

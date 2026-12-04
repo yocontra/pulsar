@@ -21,7 +21,7 @@ export function conversationSuite(platform: "desktop" | "phone") {
 			page,
 			request,
 		}) => {
-			const id = await agentId(request, "name=apparish-auth");
+			const id = await agentId(request, "name=omp@apparish machine=studio");
 			await page.goto(`/#/a/${encodeURIComponent(id)}`);
 			const conv = page.locator(".ds-conv").first();
 			await expect(conv.locator(".ev:visible").first()).toBeVisible();
@@ -32,9 +32,12 @@ export function conversationSuite(platform: "desktop" | "phone") {
 			await expect(conv.locator(".r-user .ds-author-name").first()).toHaveText(
 				"You",
 			);
-			await expect(conv.locator(".ev.peer .ds-author-via").first()).toHaveText(
-				"Another agent",
+			// The fixture also has an unverified app sender, which has its own byline.
+			const peer = conv.locator('[data-pulsar-id="m_ag1"]');
+			await expect(peer.locator(".ds-author-name")).toHaveText(
+				"codex@apparish",
 			);
+			await expect(peer.locator(".ds-author-via")).toHaveText("Another agent");
 			// Tool cards: a sans verb, then a mono target.
 			// A card whose call is loaded: the first one on screen can be a bare
 			// result whose call sits on an older page (no command to show).
