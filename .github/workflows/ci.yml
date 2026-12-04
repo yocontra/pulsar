@@ -26,8 +26,10 @@ jobs:
       - run: bun run typecheck
       - run: bun run lint
       - run: bun run build
-      # Every test file in its own process, one per core (scripts/test.ts).
+      # Integration files also start daemons and harness subprocesses.
       - run: bun run test
+        env:
+          PULSAR_TEST_JOBS: "2"
       - name: CLI smoke test on Node
         run: |
           PULSAR_HOME="$(mktemp -d)"

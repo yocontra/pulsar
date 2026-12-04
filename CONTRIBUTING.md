@@ -10,7 +10,9 @@ bun run build    # build the CLI, extensions, and web app
 bun run check    # typecheck, lint, and run the tests
 ```
 
-`bun run test` runs each test file in its own `bun test` process, half the cores at a time (`PULSAR_TEST_JOBS=n` to change; every core on CI). `bun run test:e2e` runs the Playwright suites. Each worker starts a mock server or real daemon on its own port. Local runs use half the cores by default. Set `PULSAR_E2E_WORKERS` to a count or percentage to change concurrency. CI sets this per suite. Find server logs in `web/e2e-logs/`.
+`bun run test` runs each test file in its own `bun test` process, using half the cores locally. CI runs two files at a time because integration tests start additional processes. Set `PULSAR_TEST_JOBS` to choose a worker count.
+
+`bun run test:e2e` runs the Playwright suites. Each worker starts a mock server or real daemon on its own port. Local runs use half the cores by default. Set `PULSAR_E2E_WORKERS` to a count or percentage to change concurrency. CI sets this per suite. Find server logs in `web/e2e-logs/`.
 
 The source runs directly with Node 22.13+ or Bun (`node src/cli.ts ls`). It uses only erasable TypeScript syntax, so no build step is needed during development.
 
