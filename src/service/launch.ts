@@ -1288,10 +1288,13 @@ export class Launches {
 		});
 	}
 
-	/** Drops finished launches past `keepMs`. */
+	/** Drop expired local results and remote launches that no longer have a follower. */
 	private prune(now = Date.now()) {
 		for (const [id, r] of this.runs)
-			if (FINAL.has(r.state.step) && now - r.state.updatedAt > this.t.keepMs)
+			if (
+				now - r.state.updatedAt > this.t.keepMs &&
+				(FINAL.has(r.state.step) || (!r.digest && !this.following.has(id)))
+			)
 				this.runs.delete(id);
 		if (now - this.lastReceiptPrune < this.t.keepMs) return;
 		this.lastReceiptPrune = now;
@@ -1313,6 +1316,7 @@ export class Launches {
 		first: LaunchState,
 		as: Principal,
 	): LaunchState {
+		this.prune();
 		const id = `${machineId}/${first.id}`;
 		const held = this.runs.get(id);
 		const local = (r: LaunchState): LaunchState => ({

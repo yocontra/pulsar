@@ -1317,6 +1317,58 @@ describe("the installed-harness probe", () => {
 	});
 });
 
+test("a relay drops expired launches after it stops following them", async () => {
+	const launches = relay.service.launches;
+	const old = Date.now() - 24 * 3600_000;
+	const states = new Map<string, LaunchState>();
+	const reply = spyOn(home.service.launches, "readHere").mockImplementation(
+		async (_principal, req) =>
+			req.op === "launch.status" ? states.get(req.id) : null,
+	);
+	const read = async (
+		id: string,
+		step: LaunchState["step"],
+		updatedAt: number,
+	) => {
+		const state: LaunchState = {
+			id,
+			machineId: home.service.machineId,
+			machine: "home",
+			harness: "codex",
+			cwd: project,
+			branch: null,
+			step,
+			detail: null,
+			error: null,
+			agentId: null,
+			session: null,
+			prompt: false,
+			sent: false,
+			startedAt: updatedAt,
+			updatedAt,
+		};
+		states.set(id, state);
+		return (await launches.read(USER, "home", {
+			op: "launch.status",
+			id,
+		})) as LaunchState;
+	};
+	try {
+		const done = await read("l-expired", "done", old);
+		const active = await read("l-active", "waiting", old);
+		expect(launches.get(done.id)).toBeNull();
+		const fresh = await read("l-fresh", "done", Date.now());
+		expect(launches.get(active.id)).toEqual(active);
+		launches.stopFollowing();
+		await read("l-next", "done", Date.now());
+		expect(launches.get(active.id)).toBeNull();
+		expect(launches.get(fresh.id)).toEqual(fresh);
+	} finally {
+		launches.stopFollowing();
+		reply.mockRestore();
+	}
+});
+
 describe("this machine by name", () => {
 	test("its name (any case, with a domain) reads and launches here, like its id", async () => {
 		const l = home.service.launches;
