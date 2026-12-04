@@ -102,6 +102,12 @@ export function terminalReplyText(
 	const receipts = answer.receipt ? [answer.receipt] : initial;
 	let outcome: string;
 	switch (answer.event) {
+		case "done":
+			outcome = "was marked done without a reply";
+			break;
+		case "refused":
+			outcome = "was refused";
+			break;
 		case "dead":
 			outcome = "was given up on";
 			break;
@@ -124,7 +130,12 @@ export function terminalReplyText(
 
 export function waitText(r: WaitAnswer, timeout: number): string {
 	if (r.event === "timeout") return `Nothing happened within ${timeout}s.`;
-	if (["dead", "nacked", "unknown", "withdrawn"].includes(r.event) && r.receipt)
+	if (
+		["done", "refused", "dead", "nacked", "unknown", "withdrawn"].includes(
+			r.event,
+		) &&
+		r.receipt
+	)
 		return `${r.event === "nacked" || r.event === "unknown" ? receiptLabel(r.receipt) : r.event}:\n${receiptsText([r.receipt])}`;
 	if (r.message) return `${r.event}:\n${messageText(r.message)}`;
 	if (r.agent)

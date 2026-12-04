@@ -149,6 +149,27 @@ describe("migrations", () => {
 		}
 	});
 
+	test("old remote completions preserve their pending reply after upgrade", () => {
+		const path = tempDb();
+		const before = new Store(path);
+		before.addMessage(message());
+		before.db.exec(`
+			ALTER TABLE receipts DROP COLUMN ordered_done;
+			INSERT INTO receipts (message_id, agent_id, agent_name, state, updated_at)
+			VALUES ('m1', 'peer/pi:ledger', 'ledger', 'done', 1);
+			PRAGMA user_version = 28;
+		`);
+		before.close();
+		const after = new Store(path);
+		try {
+			const receipt = after.receipt("m1", "peer/pi:ledger");
+			expect(receipt?.state).toBe("done");
+			expect(receipt?.orderedDone).toBeUndefined();
+		} finally {
+			after.close();
+		}
+	});
+
 	test("a 1.x database migrates to the current version with its data intact", () => {
 		const path = tempDb();
 		const old = new DatabaseSync(path);
@@ -160,7 +181,7 @@ describe("migrations", () => {
 		old.close();
 
 		const store = new Store(path);
-		expect(SCHEMA_VERSION).toBe(28);
+		expect(SCHEMA_VERSION).toBe(29);
 		expect(
 			store.db.prepare("SELECT poll FROM search_state LIMIT 1").get(),
 		).toBeUndefined();

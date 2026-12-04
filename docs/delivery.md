@@ -4,7 +4,9 @@ Use the recipient's receipt to see how far a message has reached. Delivery depen
 
 ## In short
 
-Use `send await_reply=true` or `expect_reply=true` to track a request that needs an answer. The recipient can use `respond` to reply, mark the work done, decline, or say it is working. A sender's wait can end without a reply. A tracked request can appear more than once. Use its message ID and attempt number to check whether you already did the work.
+Use `send await_reply=true` or `expect_reply=true` to track a request that needs an answer. The recipient can use `respond` to reply, mark the work done, decline, or say it is working. For a tracked request to one agent, the wait returns **Done** if the recipient finishes without sending text, or **Refused** if delivery was refused. An older peer can send its completion before its reply. When that happens, the sender still waits for the reply or the timeout. You can check the receipt at any time.
+
+A tracked request can appear more than once. Use its message ID and attempt number to check whether you already did the work.
 
 ## Reply threads
 
@@ -57,4 +59,4 @@ A tracked request to a single agent can expire after 24 hours or reach the five-
 
 ## Limits
 
-The recipient's machine handles session retry for a remote agent. An old machine can report fewer receipt states. A retry after a restart can lose verified operator status. Treat a repeated request as a possible duplicate and check earlier work before acting.
+The recipient's machine handles session retry for a remote agent. An older machine can report fewer receipt states. A retry after a restart can lose verified operator status. Treat a repeated request as a possible duplicate and check earlier work before acting.

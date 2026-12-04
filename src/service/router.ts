@@ -46,7 +46,7 @@ export class Router {
 	/** Set by the service: a tracked message reached a session. */
 	onHandoff: (message: Message, agent: Agent, receipt: Receipt) => void =
 		() => {};
-	onUncertain: (receipt: Receipt) => void = () => {};
+	onTerminalReceipt: (receipt: Receipt) => void = () => {};
 
 	private readonly reportedExtensionStatus = new WeakMap<
 		Caller,
@@ -118,7 +118,6 @@ export class Router {
 						via,
 						"Delivery unknown: the session did not confirm the message.",
 					);
-					this.onUncertain(receipt);
 					resolve(receipt);
 					return;
 				}
@@ -198,7 +197,7 @@ export class Router {
 		detail: string | null,
 		queuedAction: QueuedDeliveryAction = "wait",
 	) {
-		return writeReceipt(
+		const receipt = writeReceipt(
 			this.store,
 			messageId,
 			agent,
@@ -207,6 +206,9 @@ export class Router {
 			detail,
 			queuedAction,
 		);
+		if (receipt.state === "unknown" || receipt.state === "refused")
+			this.onTerminalReceipt(receipt);
+		return receipt;
 	}
 
 	async deliver(
@@ -662,14 +664,12 @@ export class Router {
 							current.attempt !== m.attempt
 						)
 							continue;
-						this.onUncertain(
-							this.receipt(
-								m.id,
-								target,
-								"unknown",
-								"native-hook",
-								"Delivery unknown: the native hook closed before it confirmed submission.",
-							),
+						this.receipt(
+							m.id,
+							target,
+							"unknown",
+							"native-hook",
+							"Delivery unknown: the native hook closed before it confirmed submission.",
 						);
 					}
 				},
@@ -795,7 +795,6 @@ export class Router {
 				result.via,
 				`Delivery unknown: ${result.detail ?? "the session did not confirm the handoff."}`,
 			);
-			this.onUncertain(receipt);
 			return receipt;
 		}
 		if (result.ok)

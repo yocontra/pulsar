@@ -196,18 +196,26 @@ export const RECEIPT_STATES: readonly ReceiptState[] = [
 	"withdrawn",
 ];
 
-/** States that stop automatic delivery, including an unconfirmed handoff. */
-export const FINAL_STATES: ReadonlySet<ReceiptState> = new Set([
-	"replied",
+/** Once closed, a recipient cannot submit a new reply or completion for this request. */
+export const CLOSED_REQUEST_STATES: ReadonlySet<ReceiptState> = new Set([
 	"done",
 	"nacked",
-	"unknown",
 	"expired",
 	"dead",
 	"withdrawn",
+	"refused",
+]);
+
+/** States that stop automatic delivery, including an unconfirmed handoff. */
+export const FINAL_STATES: ReadonlySet<ReceiptState> = new Set([
+	...CLOSED_REQUEST_STATES,
+	"replied",
+	"unknown",
 ]);
 
 export interface Receipt {
+	/** The peer confirmed that any reply arrived before this completion. */
+	orderedDone?: true;
 	messageId: string;
 	agentId: string;
 	agentName: string;

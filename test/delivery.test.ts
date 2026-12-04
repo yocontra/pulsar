@@ -5,6 +5,7 @@ import {
 	describe,
 	expect,
 	setDefaultTimeout,
+	spyOn,
 	test,
 } from "bun:test";
 import { join } from "node:path";
@@ -573,15 +574,28 @@ describe("ack, lease and done", () => {
 	});
 
 	test("acking again renews the lease", async () => {
+		daemon.service.jobs.stop();
 		const a = await session("s-a");
 		const b = await session("s-b", { acks: true });
 		const q = await ask(a, b.agent.name, "long job");
-		await until(() => b.pushes.length === 1);
-		for (let i = 0; i < 4; i++) {
+		await b.call("msg.ack", { messageId: q.id });
+		const firstAck = (await receiptOf(a, q.id)).updatedAt;
+		const renewedAt = firstAck + FAST.leaseMs / 2;
+		const clock = spyOn(Date, "now").mockReturnValue(renewedAt);
+		try {
 			await b.call("msg.ack", { messageId: q.id });
-			await new Promise((r) => setTimeout(r, FAST.leaseMs / 2));
+		} finally {
+			clock.mockRestore();
 		}
-		expect(b.pushes.filter((p) => p.message.id === q.id)).toHaveLength(1);
+
+		await daemon.service.deliveries.tick(firstAck + FAST.leaseMs);
+		await daemon.service.deliveries.tick(renewedAt + FAST.leaseMs - 1);
+		await roundTrip(b.client);
+		expect(b.pushes).toHaveLength(1);
+		await daemon.service.deliveries.tick(renewedAt + FAST.leaseMs);
+		await roundTrip(b.client);
+		expect(b.pushes).toHaveLength(2);
+		expect(b.pushes[1]!.message).toMatchObject({ id: q.id, attempt: 2 });
 	});
 
 	test("a redelivery whose sender has left is framed with the sender's name, never as the terminal", async () => {
@@ -627,18 +641,56 @@ describe("ack, lease and done", () => {
 	});
 
 	test("the ack timer does not run while the recipient is busy", async () => {
+		daemon.service.jobs.stop();
 		const a = await session("s-a");
 		const b = await session("s-b", { acks: true });
 		await b.call("set_status", { status: "busy" });
 		const q = await ask(a, b.agent.name, "when you can");
-		await until(() => b.pushes.length === 1);
-		await new Promise((r) => setTimeout(r, FAST.ackTimeoutMs * 2));
-		expect(b.pushes.filter((p) => p.message.id === q.id)).toHaveLength(1);
+		const due = daemon.service.store.pendingDelivery(q.id, b.agent.id)!.dueAt!;
+		await daemon.service.deliveries.tick(due);
+		await daemon.service.deliveries.tick(due + FAST.ackTimeoutMs);
+		await roundTrip(b.client);
+		expect(b.pushes).toHaveLength(1);
+
 		await b.call("set_status", { status: "idle" });
-		await until(
-			() => b.pushes.filter((p) => p.message.id === q.id).length === 2,
-			FAST.ackTimeoutMs * 4,
-		);
+		const nextDue = due + 2 * FAST.ackTimeoutMs;
+		await daemon.service.deliveries.tick(nextDue - 1);
+		await roundTrip(b.client);
+		expect(b.pushes).toHaveLength(1);
+		await daemon.service.deliveries.tick(nextDue);
+		await roundTrip(b.client);
+		expect(b.pushes).toHaveLength(2);
+		expect(b.pushes[1]!.message).toMatchObject({ id: q.id, attempt: 2 });
+	});
+
+	test("done without a result settles pending and later waits, without sending another message", async () => {
+		const a = await session("asker");
+		const b = await session("worker");
+		const q = await ask(a, b.agent.name, "check the queue", 1);
+		await b.call("msg.done", { messageId: q.id });
+		const expected = { event: "done", receipt: { state: "done" } };
+		expect(await q.waiting).toMatchObject(expected);
+		expect(
+			await a.call("wait", { for: `reply:${q.id}`, timeoutSeconds: 1 }),
+		).toMatchObject(expected);
+		expect(daemon.service.store.repliesTo(q.id)).toEqual([]);
+		expect(a.pushes).toHaveLength(0);
+	});
+
+	test("one completed broadcast recipient leaves the sender waiting for another recipient's reply", async () => {
+		const a = await session("asker");
+		const b = await session("first");
+		const c = await session("second");
+		const q = await ask(a, "*", "who has a result?");
+		await b.call("msg.done", { messageId: q.id });
+		await c.call("reply", { messageId: q.id, body: "found it" });
+		expect(await q.waiting).toMatchObject({
+			event: "reply",
+			message: { body: "found it" },
+		});
+		expect(
+			await a.call("wait", { for: `reply:${q.id}`, timeoutSeconds: 1 }),
+		).toMatchObject({ event: "reply", message: { body: "found it" } });
 	});
 
 	test("done with a result settles A's ask and is terminal", async () => {
@@ -655,6 +707,19 @@ describe("ack, lease and done", () => {
 		expect(r.state).toBe("done");
 		await new Promise((x) => setTimeout(x, FAST.leaseMs * 2));
 		expect(b.pushes.filter((p) => p.message.id === q.id)).toHaveLength(1);
+	});
+
+	test("a completion cannot replace a different reply from the same recipient", async () => {
+		const a = await session("s-a");
+		const b = await session("s-b", { acks: true });
+		const q = await ask(a, b.agent.name, "check the suite");
+		await until(() => b.pushes.length === 1);
+		await b.call("reply", { messageId: q.id, body: "first result" });
+		expect(await q.waiting).toMatchObject({ event: "reply" });
+		await expect(
+			b.call("msg.done", { messageId: q.id, result: "second result" }),
+		).rejects.toMatchObject({ code: "conflict" });
+		expect((await receiptOf(a, q.id)).state).toBe("replied");
 	});
 
 	test("done with a result is recorded even when the result can't be sent (the asker left)", async () => {
@@ -706,7 +771,14 @@ describe("nack", () => {
 		expect(answer.receipt!.result ?? answer.receipt!.detail).toContain(
 			"not allowed",
 		);
-		expect((await receiptOf(a, q.id)).state).toBe("nacked");
+		const declined = await receiptOf(a, q.id);
+		expect(declined.state).toBe("nacked");
+		for (const result of [undefined, "completed later"]) {
+			await expect(
+				b.call("msg.done", { messageId: q.id, result }),
+			).rejects.toMatchObject({ code: "conflict" });
+			expect(await receiptOf(a, q.id)).toEqual(declined);
+		}
 	});
 });
 

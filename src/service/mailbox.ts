@@ -3,6 +3,7 @@ import { RpcError } from "../rpc.ts";
 import { isBroadcast, matches, parseSelector } from "../selector.ts";
 import type { Store } from "../store.ts";
 import type { Agent, Message, Priority, Receipt } from "../types.ts";
+import { CLOSED_REQUEST_STATES } from "../types.ts";
 import { type Caller, OPERATOR_ID } from "./caller.ts";
 import { terminalReplyEvent, trackLevel } from "./delivery.ts";
 import type { EventBus } from "./events.ts";
@@ -401,12 +402,7 @@ export class Mailbox {
 			);
 		if (!earlier) {
 			const state = this.store.receipt(parentId, sender.id)?.state;
-			if (
-				state &&
-				["done", "nacked", "expired", "dead", "withdrawn", "refused"].includes(
-					state,
-				)
-			)
+			if (state && CLOSED_REQUEST_STATES.has(state))
 				throw new RpcError("conflict", "this request is closed");
 		}
 		return earlier
@@ -645,7 +641,7 @@ export class Mailbox {
 				});
 			if (message.fromId === me.id && message.tracked === 2) {
 				const receipt = this.store.receiptsFor(target)[0];
-				const event = receipt && terminalReplyEvent(receipt.state);
+				const event = receipt && terminalReplyEvent(receipt);
 				if (event) return Promise.resolve({ event, receipt });
 			}
 		} else {

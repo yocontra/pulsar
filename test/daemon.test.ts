@@ -310,6 +310,32 @@ describe("delivery rules", () => {
 		expect(r.event).toBe("timeout");
 	});
 
+	test("the CLI reports a refused delivery to a waiting sender", async () => {
+		const target = await spawnAgent();
+		await target.client.call("set_identity", { inbound: "refuse" });
+		const cli = new URL("../src/cli.ts", import.meta.url).pathname;
+		const proc = Bun.spawn(
+			[
+				process.execPath,
+				cli,
+				"send",
+				target.agent.id,
+				"hello",
+				"--await-reply",
+				"--timeout",
+				"1",
+			],
+			{
+				env: { HOME: home, PULSAR_HOME: home, PATH: process.env.PATH },
+				stdout: "pipe",
+				stderr: "pipe",
+			},
+		);
+		expect(await proc.exited).toBe(0);
+		expect(await new Response(proc.stderr).text()).toBe("");
+		expect(await new Response(proc.stdout).text()).toContain("was refused");
+	});
+
 	test("the wait CLI requires an explicit condition and reads the current idle status", async () => {
 		const cli = new URL("../src/cli.ts", import.meta.url).pathname;
 		const target = await spawnAgent();

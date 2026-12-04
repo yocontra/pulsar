@@ -261,6 +261,146 @@ describe("redelivery across machines", () => {
 		bravo2.close();
 	});
 
+	test("a refused delivery settles waits at the sender before and after the peer's receipt", async () => {
+		const sender = agent(a, "ask-refused", "ask-refused", 920_281);
+		const recipient = agent(b, "refuse-ask", "refuse-ask", 920_282);
+		await recipient.call("set_identity", { inbound: "refuse" });
+		const remote = await linked(a, recipient.agent.name);
+		const { message } = await sender.call<{ message: { id: string } }>("send", {
+			to: remote.name,
+			body: "check the queue",
+			expectReply: true,
+		});
+		const params = { for: `reply:${message.id}`, timeoutSeconds: 3 };
+		const waiting = sender.call<WaitResult>("wait", params);
+		expect(a.service.waiters.size).toBeGreaterThan(0);
+		const expected = { event: "refused", receipt: { state: "refused" } };
+		expect(await waiting).toMatchObject(expected);
+		for (const method of ["msg.ack", "msg.nack"]) {
+			expect(
+				await recipient.call(method, {
+					messageId: message.id,
+					reason: "retry",
+					retry: true,
+				}),
+			).toMatchObject({ state: "refused" });
+		}
+		const refused = a.store.receiptsFor(message.id)[0]!;
+		expect(
+			a.store.setReceipt({
+				...refused,
+				state: "delivered",
+				updatedAt: Date.now(),
+			}),
+		).toBe(false);
+		expect(await sender.call("wait", params)).toMatchObject(expected);
+		sender.close();
+		recipient.close();
+	});
+
+	test("a done receipt waits for its reply to cross the mesh; a completion without a reply proceeds", async () => {
+		const sender = agent(a, "ask-result", "ask-result", 920_283);
+		const recipient = agent(b, "send-result", "send-result", 920_284);
+		const remote = await linked(a, recipient.agent.name);
+		const ask = async (body: string) => {
+			const { message } = await sender.call<{ message: { id: string } }>(
+				"send",
+				{
+					to: remote.name,
+					body,
+					expectReply: true,
+				},
+			);
+			await until(
+				() => recipient.pushes.some((p) => p.message.id === message.id),
+				5000,
+			);
+			return message.id;
+		};
+		const result = await ask("send the output");
+		const completed = await ask("finish quietly");
+		const answer = sender.call<WaitResult>("wait", {
+			for: `reply:${result}`,
+			timeoutSeconds: 5,
+		});
+		await recipient.call("msg.done", {
+			messageId: result,
+			result: "all clear",
+		});
+		const reply = b.store.repliesTo(result)[0]!;
+		b.store.outboxRetry(
+			a.service.machineId,
+			reply.id,
+			Date.now() + 60_000,
+			"delayed",
+		);
+		try {
+			await recipient.call("msg.done", { messageId: completed });
+			expect(
+				await sender.call("wait", {
+					for: `reply:${completed}`,
+					timeoutSeconds: 3,
+				}),
+			).toMatchObject({ event: "done" });
+			expect(receiptOn(a, result)?.state).not.toBe("done");
+		} finally {
+			b.store.outboxWake(a.service.machineId, Date.now());
+		}
+		expect(await answer).toMatchObject({
+			event: "reply",
+			message: { body: "all clear" },
+		});
+		await until(() => receiptOn(a, result)?.state === "done", 5000);
+		sender.close();
+		recipient.close();
+	});
+
+	test("an older peer can send its done receipt before the reply", async () => {
+		const sender = agent(a, "ask-legacy", "ask-legacy", 920_285);
+		const recipient = agent(b, "reply-legacy", "reply-legacy", 920_286);
+		const remote = await linked(a, recipient.agent.name);
+		const { message } = await sender.call<{ message: { id: string } }>("send", {
+			to: remote.name,
+			body: "check the report",
+			expectReply: true,
+		});
+		await until(
+			() => recipient.pushes.some((p) => p.message.id === message.id),
+			5000,
+		);
+		const params = { for: `reply:${message.id}`, timeoutSeconds: 5 };
+		const pending = sender.call<WaitResult>("wait", params);
+		const receipt = b.store.receipt(message.id, recipient.agent.id)!;
+		const response = await tailnet.request("b", "a", "/fed/v1/frames", {
+			method: "POST",
+			headers: { "x-pulsar-fed": "1", "content-type": "application/json" },
+			body: JSON.stringify({
+				frames: [
+					{
+						type: "receipts",
+						messageId: message.id,
+						receipts: [{ ...receipt, state: "done" }],
+					},
+				],
+			}),
+		});
+		expect(await response.json()).toMatchObject({ results: [{ ok: true }] });
+		expect(receiptOn(a, message.id)?.state).toBe("done");
+		const late = sender.call<WaitResult>("wait", params);
+		await recipient.call("reply", {
+			messageId: message.id,
+			body: "report ready",
+		});
+		for (const wait of [pending, late])
+			expect(await wait).toMatchObject({
+				event: "reply",
+				message: { body: "report ready" },
+			});
+		expect(receiptOn(a, message.id)?.state).toBe("done");
+		sender.close();
+		recipient.close();
+	});
+
 	test("a dead letter on the home node comes back as `dead`; the origin settles the ask", async () => {
 		const alpha = agent(a, "alpha2", "s-alpha2", 920_201);
 		const quiet = agent(b, "quiet", "s-quiet", 920_301);

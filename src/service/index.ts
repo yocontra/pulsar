@@ -465,8 +465,7 @@ export class PulsarService {
 		});
 		this.router.onHandoff = (m, agent, r) =>
 			this.deliveries.handedOff(m, agent, r);
-		this.router.onUncertain = (receipt) => {
-			if (receipt.state !== "unknown") return;
+		this.router.onTerminalReceipt = (receipt) => {
 			this.store.setDelivery(receipt.messageId, receipt.agentId, {
 				dueAt: null,
 			});
@@ -2199,6 +2198,7 @@ export class PulsarService {
 					try {
 						await mailbox.reply(me, id, result, "normal");
 					} catch (e) {
+						if (e instanceof RpcError && e.code === "conflict") throw e;
 						unsent = e;
 					}
 				const done = this.deliveries.markDone(

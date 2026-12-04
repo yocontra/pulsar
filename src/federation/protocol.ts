@@ -179,6 +179,8 @@ export type FedSender =
 
 /** One recipient's receipt as its home node reports it (its local id). */
 export interface FedReceipt {
+	/** All replies for this completed delivery reached the origin. Older peers omit this. */
+	orderedDone?: true;
 	agentId: string;
 	agentName: string;
 	state: ReceiptState;
@@ -248,6 +250,7 @@ export function fedReceipt(
 	return {
 		...base,
 		state,
+		...(state === "done" && { orderedDone: true as const }),
 		attempt: r.attempt ?? 1,
 		result: r.result ?? null,
 	};

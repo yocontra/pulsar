@@ -291,6 +291,33 @@ describe("send await_reply, list_agents question, inbox history, set_identity", 
 		expect(got.text).toContain("main");
 	});
 
+	test("a silent completion and a refused send report the final receipt", async () => {
+		const recipient = await agentClient(
+			registration({ sessionId: "finish-worker" }),
+		);
+		peers.push(recipient.client);
+		const sender = await mcp("finish-sender");
+		const request = {
+			to: recipient.agent.id,
+			body: "check the build",
+			await_reply: true,
+			timeout_seconds: 5,
+		};
+		const pending = sender.call("send", request);
+		await until(() => recipient.pushes.length === 1);
+		const id = recipient.pushes[0]!.message.id;
+		await recipient.client.call("msg.done", { messageId: id });
+		expect((await pending).text).toContain(
+			`${id} was marked done without a reply`,
+		);
+		expect(
+			(await sender.call("wait", { for: `reply:${id}`, timeout_seconds: 1 }))
+				.text,
+		).toContain("done:");
+		await recipient.client.call("set_identity", { inbound: "refuse" });
+		expect((await sender.call("send", request)).text).toContain("was refused");
+	});
+
 	test("a lost confirmation ends a waiting send without reporting a decline", async () => {
 		const b = await agentClient(registration({ sessionId: "unconfirmed-b" }));
 		peers.push(b.client);

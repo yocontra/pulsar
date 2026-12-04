@@ -10,7 +10,13 @@ import {
 import type { ProviderDelivery } from "./harnesses/types.ts";
 import { daemonLog } from "./log.ts";
 import type { OutgoingPreview } from "./service/outgoing-previews.ts";
-import type { Agent, Message, Receipt, ReceiptState } from "./types.ts";
+import {
+	type Agent,
+	FINAL_STATES,
+	type Message,
+	type Receipt,
+	type ReceiptState,
+} from "./types.ts";
 import { retainedImageRefs, type UploadedImage } from "./upload-images.ts";
 
 // Node 22 emits the SQLite experimental warning during the synchronous require.
@@ -575,6 +581,14 @@ CREATE INDEX IF NOT EXISTS usage_native_owner ON usage_native_responses(response
 		session TEXT PRIMARY KEY, operator TEXT NOT NULL, shared INTEGER NOT NULL,
 		revision INTEGER NOT NULL
 	);`,
+	{
+		ensure: (db) => {
+			if (!hasColumn(db, "receipts", "ordered_done"))
+				db.exec(
+					"ALTER TABLE receipts ADD COLUMN ordered_done INTEGER NOT NULL DEFAULT 0",
+				);
+		},
+	},
 ];
 
 /** The schema version this pulsar writes. */
@@ -607,6 +621,7 @@ function toReceipt(r: Row): Receipt {
 		agentId: String(r.agent_id),
 		agentName: String(r.agent_name),
 		state: r.state as ReceiptState,
+		...(r.ordered_done === 1 && { orderedDone: true }),
 		via: (r.via as string | null) ?? null,
 		detail: (r.detail as string | null) ?? null,
 		updatedAt: Number(r.updated_at),
@@ -644,8 +659,7 @@ function toPending(r: Row): PendingDelivery {
 }
 
 /** Final states as an SQL list. */
-const FINAL_SQL =
-	"('replied', 'done', 'nacked', 'unknown', 'expired', 'dead', 'withdrawn')";
+const FINAL_SQL = `(${Array.from(FINAL_STATES, (state) => `'${state}'`).join(", ")})`;
 // A missing scope keeps the process-level behavior for other harnesses.
 const IN_CONVERSATION = "(? = 0 OR r.resume_key IS NULL OR r.resume_key = ?)";
 function scopeArgs(scope: string | null | undefined): [number, string | null] {
@@ -1037,8 +1051,8 @@ export class Store {
 
 	/**
 	 * Writes a receipt, guarded: within one
-	 * attempt a final state stays settled except when a delivery confirmation
-	 * resolves an unknown outcome. A higher attempt can reopen other states.
+	 * attempt a final state stays settled. A confirmation can resolve an unknown
+	 * handoff, and a recipient can finish after replying. A higher attempt can reopen other states.
 	 * An agent acknowledgement never falls back to sent, delivered, or read.
 	 * Omitting `attempt` keeps the stored one. Returns false if the guard rejected the write.
 	 */
@@ -1051,11 +1065,11 @@ export class Store {
 		const attempt = r.attempt ?? null;
 		const result = this.db
 			.prepare(
-				`INSERT INTO receipts (message_id, agent_id, agent_name, state, via, detail, updated_at, attempt, result, resume_key, queued_action)
-				 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, COALESCE(?8, 1), ?9, ?10, ?11)
+				`INSERT INTO receipts (message_id, agent_id, agent_name, state, via, detail, updated_at, attempt, result, resume_key, queued_action, ordered_done)
+				 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, COALESCE(?8, 1), ?9, ?10, ?11, ?12)
 				 ON CONFLICT(message_id, agent_id) DO UPDATE SET
 				   state = excluded.state, via = COALESCE(excluded.via, receipts.via),
-				   detail = excluded.detail, updated_at = excluded.updated_at, queued_action = excluded.queued_action,
+				   detail = excluded.detail, updated_at = excluded.updated_at, ordered_done = excluded.ordered_done, queued_action = excluded.queued_action,
 				   attempt = COALESCE(?8, receipts.attempt),
 				   result = COALESCE(excluded.result, receipts.result),
 				   resume_key = COALESCE(receipts.resume_key, excluded.resume_key),
@@ -1063,6 +1077,7 @@ export class Store {
 				   provider_input = CASE WHEN COALESCE(?8, receipts.attempt) > receipts.attempt THEN NULL ELSE receipts.provider_input END,
 				   provider_check_at = CASE WHEN COALESCE(?8, receipts.attempt) > receipts.attempt THEN NULL ELSE receipts.provider_check_at END
 				 WHERE receipts.sharing_revoked=0 AND ((receipts.state <> 'unknown' AND COALESCE(?8, receipts.attempt) > receipts.attempt)
+				   OR (receipts.state = 'replied' AND excluded.state = 'done' AND COALESCE(?8, receipts.attempt) = receipts.attempt)
 				   OR (receipts.state = 'unknown' AND COALESCE(?8, receipts.attempt) = receipts.attempt
 				     AND excluded.state IN ('delivered', 'read', 'acked', 'replied', 'done')
 				     AND excluded.updated_at >= receipts.updated_at)
@@ -1082,6 +1097,7 @@ export class Store {
 				r.result ?? null,
 				resumeKey ?? null,
 				queuedAction,
+				Number(r.orderedDone === true),
 			);
 		return Number(result.changes) > 0;
 	}
@@ -1601,7 +1617,7 @@ export class Store {
 		this.writes++;
 		this.db
 			.prepare(
-				`UPDATE receipts SET state = 'replied', updated_at = ? WHERE agent_id = ? AND message_id = ?`,
+				`UPDATE receipts SET state = 'replied', updated_at = ? WHERE agent_id = ? AND message_id = ? AND state <> 'done'`,
 			)
 			.run(now, agentId, messageId);
 	}
@@ -1941,6 +1957,18 @@ export class Store {
 				)
 				.all(peer) as Row[]
 		).map(toOutbox);
+	}
+
+	/** A done receipt must not close the reply path before the reply has reached its peer. */
+	hasOutgoingReply(peer: string, messageId: string, fromId: string): boolean {
+		return Boolean(
+			this.db
+				.prepare(
+					`SELECT 1 FROM messages m JOIN outbox o ON o.message_id = m.id
+			 WHERE m.reply_to = ? AND m.from_id = ? AND o.peer_machine = ? LIMIT 1`,
+				)
+				.get(messageId, fromId, peer),
+		);
 	}
 
 	/** Outbox entries on the wire to their peer right now (memory only). */

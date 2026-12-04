@@ -4,18 +4,31 @@ import { pidAlive } from "../processes.ts";
 import { RpcError } from "../rpc.ts";
 import type { PendingDelivery, Store } from "../store.ts";
 import type { Agent, Message, Receipt, ReceiptState } from "../types.ts";
-import { FINAL_STATES } from "../types.ts";
+import { CLOSED_REQUEST_STATES, FINAL_STATES } from "../types.ts";
 import type { EventBus } from "./events.ts";
-import { isRemote } from "./pool.ts";
+import { isAddress, isRemote } from "./pool.ts";
 import type { Registry } from "./registry.ts";
 import type { Router } from "./router.ts";
 import { conversationScope, inConversation } from "./session-history.ts";
 import { newId } from "./util.ts";
 import type { Waiters } from "./waiters.ts";
 
+/** Older peers can deliver their reply after reporting done. */
+export function mayHavePendingPeerReply(r: Receipt) {
+	return r.state === "done" && isAddress(r.agentId) && !r.orderedDone;
+}
+
 /** The reply wait outcome for a tracked message that ended without a reply. */
-export function terminalReplyEvent(state: ReceiptState) {
-	if (state === "nacked" || state === "unknown" || state === "withdrawn")
+export function terminalReplyEvent(receipt: Receipt) {
+	if (mayHavePendingPeerReply(receipt)) return null;
+	const { state } = receipt;
+	if (
+		state === "nacked" ||
+		state === "unknown" ||
+		state === "withdrawn" ||
+		state === "done" ||
+		state === "refused"
+	)
 		return state;
 	if (state === "dead" || state === "expired") return "dead";
 	return null;
@@ -556,13 +569,12 @@ export class Deliveries {
 	}
 
 	/**
-	 * A tracked message ended without an answer (`nacked`, `dead`,
-	 * `expired`, `withdrawn`): the sender's `ask` stops waiting, and on a
+	 * A tracked message ended without an answer: the sender's `ask` stops waiting, and on a
 	 * dead letter or a withdrawal the sender gets a notice. Also runs for
 	 * receipts a peer sends back.
 	 */
 	settle(messageId: string, receipt: Receipt) {
-		const event = terminalReplyEvent(receipt.state);
+		const event = terminalReplyEvent(receipt);
 		if (!event) return;
 		const message = this.store.getMessage(messageId);
 		if (message?.tracked !== 2) return;
@@ -572,7 +584,7 @@ export class Deliveries {
 			event,
 			receipt,
 		});
-		if (receipt.state === "nacked" || receipt.state === "unknown") return;
+		if (event !== "dead" && event !== "withdrawn") return;
 		const sender = this.registry.get(message.fromId);
 		if (!sender || sender.status === "gone" || isRemote(sender)) return;
 		void this.notice(message, receipt, sender);
@@ -648,14 +660,18 @@ export class Deliveries {
 	markDone(me: Agent, messageId: string) {
 		const r = this.mine(me, messageId);
 		if (r.state === "done") return { ok: true, state: r.state };
-		this.store.forceReceipt({
+		if (CLOSED_REQUEST_STATES.has(r.state))
+			throw new RpcError("conflict", "this request is closed");
+		const receipt: Receipt = {
 			...r,
 			state: "done",
 			via: "agent",
 			detail: null,
 			updatedAt: Date.now(),
-		});
+		};
+		this.store.forceReceipt(receipt);
 		this.store.setDelivery(messageId, me.id, { dueAt: null });
+		if (r.state !== "replied") this.settle(messageId, receipt);
 		return { ok: true, state: "done" as const };
 	}
 

@@ -23,6 +23,7 @@ import { ATTACH_LIMITS } from "../service/attachments.ts";
 import { authorize } from "../service/authorize.ts";
 import type { Principal } from "../service/caller.ts";
 import { principalLabel } from "../service/caller.ts";
+import { mayHavePendingPeerReply } from "../service/delivery.ts";
 import type { PulsarService } from "../service/index.ts";
 import type { LaunchRead } from "../service/launch.ts";
 import { INTERVALS, LIMITS } from "../service/limits.ts";
@@ -38,7 +39,10 @@ import {
 import { delivered, writeReceipt } from "../service/util.ts";
 import { sharedAddress } from "../shared-address.ts";
 import type { Agent, Message, Receipt, ReceiptState } from "../types.ts";
-import { RECEIPT_STATES as ALL_RECEIPT_STATES } from "../types.ts";
+import {
+	RECEIPT_STATES as ALL_RECEIPT_STATES,
+	CLOSED_REQUEST_STATES,
+} from "../types.ts";
 import { validImageRefs, withUploadedImagePaths } from "../upload-images.ts";
 import { USAGE_PERIODS } from "../usage/index.ts";
 import { VERSION } from "../version.ts";
@@ -2270,6 +2274,7 @@ export class Federation implements PoolView {
 			agentId: address,
 			agentName: shown?.name ?? r.agentName,
 			state: receiptLabel(r) === "unconfirmed" ? "unknown" : r.state,
+			...(r.orderedDone && { orderedDone: true }),
 			via: r.via,
 			detail: r.detail,
 			updatedAt: r.updatedAt,
@@ -2309,6 +2314,8 @@ export class Federation implements PoolView {
 				agentId: r.agentId,
 				agentName: clean(String(r.agentName ?? r.agentId), 200),
 				state: r.state,
+				...(r.state === "done" &&
+					r.orderedDone === true && { orderedDone: true }),
 				via: typeof r.via === "string" ? clean(r.via, 60) : null,
 				detail: typeof r.detail === "string" ? clean(r.detail, 500) : null,
 				updatedAt: Number(r.updatedAt) || Date.now(),
@@ -2320,6 +2327,17 @@ export class Federation implements PoolView {
 					: {}),
 			});
 		}
+	}
+
+	private readyReceipt(peer: string, receipt: Receipt) {
+		return (
+			receipt.state !== "done" ||
+			!this.service.store.hasOutgoingReply(
+				peer,
+				receipt.messageId,
+				receipt.agentId,
+			)
+		);
 	}
 
 	/** Sends changed receipts of delivered copies back to their senders. */
@@ -2353,7 +2371,8 @@ export class Federation implements PoolView {
 				.filter(
 					(r) =>
 						targets.has(r.agentId) &&
-						!this.service.store.deliveryRevoked(id, r.agentId),
+						!this.service.store.deliveryRevoked(id, r.agentId) &&
+						this.readyReceipt(t.machineId, r),
 				);
 			const sig = receiptSig(receipts);
 			if (sig === t.sig) continue;
@@ -3064,19 +3083,15 @@ export class Federation implements PoolView {
 				privateRecipient = targets[0];
 				targets[0] = original.fromId;
 			}
+			const receipt = store.receipt(copy.replyTo, sender.id);
 			if (
 				!original ||
 				!recipients.has(sender.id) ||
 				store.deliveryRevoked(original.id, sender.id) ||
 				(!already &&
-					[
-						"done",
-						"nacked",
-						"expired",
-						"dead",
-						"withdrawn",
-						"refused",
-					].includes(store.receipt(original.id, sender.id)?.state ?? "")) ||
+					receipt &&
+					CLOSED_REQUEST_STATES.has(receipt.state) &&
+					!mayHavePendingPeerReply(receipt)) ||
 				targets.length !== 1 ||
 				targets[0] !== original.fromId
 			)
@@ -3162,7 +3177,10 @@ export class Federation implements PoolView {
 				duplicate: true,
 				receipts: store
 					.receiptsFor(stored.id)
-					.filter((r) => wanted.has(r.agentId))
+					.filter(
+						(r) =>
+							wanted.has(r.agentId) && this.readyReceipt(peer.machineId, r),
+					)
 					.map(wireReceipt),
 			};
 		}
@@ -3213,12 +3231,13 @@ export class Federation implements PoolView {
 					: delivered(copy, sender),
 			);
 		}
+		const ready = receipts.filter((r) => this.readyReceipt(peer.machineId, r));
 		if (!privateRecipient)
 			store.trackSet({
 				messageId: copy.id,
 				machineId: peer.machineId,
 				targets,
-				sig: receiptSig(receipts),
+				sig: receiptSig(ready),
 				// A tracked message's receipts go back until it can no longer change.
 				until: copy.tracked
 					? now + this.service.deliveries.config.ttlMs + 60_000
@@ -3226,7 +3245,7 @@ export class Federation implements PoolView {
 			});
 		return {
 			ok: true,
-			receipts: receipts.map(wireReceipt),
+			receipts: ready.map(wireReceipt),
 		};
 	}
 
