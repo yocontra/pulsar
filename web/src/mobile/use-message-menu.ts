@@ -14,8 +14,8 @@ export function useMessageMenu(id: string) {
 	useEffect(() => () => clearTimeout(t.current), []);
 	const at = useRef<{ x: number; y: number } | null>(null);
 	const open = async (target: EventTarget | null) => {
-		const match = target instanceof Element && messageAt(target);
-		if (!match || !match.turn.isConnected) return;
+		const match = messageAt(target);
+		if (!match?.turn.isConnected) return;
 		const { turn: el, message } = match;
 		el.classList.add("p-pressed");
 		await showActions({

@@ -20,8 +20,9 @@ export function bindMessage(message: MessageAction) {
 	};
 }
 
-export function messageAt(element: Element) {
-	const turn = element.closest<HTMLElement>("[data-msg-id]");
+export function messageAt(target: EventTarget | null) {
+	if (!(target instanceof Element)) return null;
+	const turn = target.closest<HTMLElement>("[data-msg-id]");
 	const message = turn && turns.get(turn);
 	return turn && message ? { turn, message } : null;
 }

@@ -161,7 +161,7 @@ function DesktopConversation({
 			(e.target as HTMLElement).closest("a")
 		)
 			return;
-		const message = messageAt(e.target as Element)?.message;
+		const message = messageAt(e.target)?.message;
 		if (!message) return;
 		e.preventDefault();
 		setMenu({ x: e.clientX, y: e.clientY, message });
