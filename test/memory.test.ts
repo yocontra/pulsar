@@ -50,8 +50,12 @@ const RUN = process.env.PULSAR_MEM_TEST === "1";
 const BUILT = existsSync(CLI);
 setDefaultTimeout(600_000);
 
-/** Fresh MCP server, unprobed footprint (the probe itself costs a few MB). */
-const MCP_FOOTPRINT: Record<Runtime, number> = { node: 21 * MB, bun: 18 * MB };
+/** Fresh process under Node, and memory added above an idle Bun runtime.
+ * On macOS Bun 1.4.4 uses 11.6 MiB idle. The v2.0 and current servers add
+ * 11–12.5 MiB after initialization and tools/list, before the idle GC.
+ */
+const NODE_MCP_FOOTPRINT = 21 * MB;
+const BUN_MCP_OVERHEAD = 13 * MB;
 const MCP_HEAP = 7 * MB;
 
 /** A client of the sandbox daemon, registered as a pi agent. */
@@ -107,6 +111,12 @@ describe.skipIf(!RUN || !BUILT)("MCP server", () => {
 			const box = new Sandbox();
 			try {
 				await startDaemon(box, "node");
+				const bare =
+					runtime === "bun"
+						? box.spawn(runtime, ["-e", "setInterval(() => {}, 60000)"], {
+								probe: false,
+							})
+						: null;
 				const plain = await startMcp(box, runtime, {
 					probe: false,
 					session: "plain",
@@ -114,7 +124,16 @@ describe.skipIf(!RUN || !BUILT)("MCP server", () => {
 				await sleep(1500);
 				const fresh = footprint(plain.child.pid as number);
 				log(`${runtime} mcp fresh footprint ${mb(fresh)}`);
-				expect(fresh).toBeLessThan(MCP_FOOTPRINT[runtime]);
+				if (bare) {
+					const baseline = footprint(bare.pid!);
+					log(
+						`bun runtime ${mb(baseline)}, MCP overhead ${mb(fresh - baseline)}`,
+					);
+					expect(fresh - baseline).toBeLessThan(BUN_MCP_OVERHEAD);
+					bare.kill();
+				} else {
+					expect(fresh).toBeLessThan(NODE_MCP_FOOTPRINT);
+				}
 				plain.child.kill();
 
 				const { child, rpc } = await startMcp(box, runtime, {
