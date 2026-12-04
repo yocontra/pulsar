@@ -379,8 +379,10 @@ export class Federation implements PoolView {
 			this.service.events.emit("approval", { approval });
 		this.state.onTurn = (address, turn) =>
 			this.service.events.emit("agent:turn", { agentId: address, ...turn });
-		this.state.onParentGone = (id) =>
-			this.service.waiters.resolveChildrenGone(id);
+		this.state.onParentGone = (agent) => {
+			this.service.waiters.resolveGone(agent);
+			this.service.waiters.resolveChildrenGone(agent.id);
+		};
 		this.state.onChildStatus = (child) => {
 			if (child.status === "gone") this.service.waiters.resolveGone(child);
 			else this.service.waiters.resolveIdle(child);
@@ -1770,7 +1772,7 @@ export class Federation implements PoolView {
 		peer.stream?.abort();
 		peer.stream = null;
 		if (peer.agents.size && this.teamPeer(peer.node))
-			this.state.snapshot(peer, this.teamFeed.bootId, 0, []);
+			this.state.clearAgents(peer);
 		if (!this.state.setLink(peer, link)) return;
 		// Receipts of what waits for it now say why.
 		for (const e of this.service.store.outboxFor(peer.machineId))

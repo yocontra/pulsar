@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Daemon } from "../src/daemon.ts";
 import { hostMachineName, magicDnsName } from "../src/machine.ts";
+import { observedAgent } from "../src/service/child-status.ts";
 import {
 	ACTING_OPS,
 	ALL_OPS,
@@ -270,6 +271,62 @@ describe("Caller-scoped waiters", () => {
 		b.close();
 		expect(await pb).toEqual({ event: "closed" });
 		expect(waiters.size).toBe(0);
+	});
+
+	test("stopping the service completes pending and late waits", async () => {
+		const store = new Store(":memory:");
+		const service = new PulsarService({ store, scan: false, machine: "t" });
+		const { caller } = fakeCaller();
+		try {
+			const pending = service.handle(caller, "wait", { timeoutSeconds: 60 });
+			expect(service.waiters.size).toBe(1);
+			service.stop();
+			expect(await pending).toEqual({ event: "closed" });
+			expect(await service.handle(caller, "wait", {})).toEqual({
+				event: "closed",
+			});
+			expect(service.waiters.size).toBe(0);
+		} finally {
+			service.stop();
+			store.close();
+		}
+	});
+
+	test("a child wait follows its live OMP parent across conversation-root aliases", async () => {
+		const store = new Store(":memory:");
+		const service = new PulsarService({ store, scan: false, machine: "t" });
+		try {
+			const { caller } = fakeCaller();
+			const parent = service.registerAgent(
+				caller,
+				registration({ harness: "omp", sessionId: "live" }),
+			);
+			const child = observedAgent(parent, {
+				key: "omp-child:task",
+				name: "task",
+				status: "busy",
+				ompRootId: "omp:conversation",
+			});
+			const wait = service.waiters.add(
+				caller,
+				parent.id,
+				"idle",
+				child.id,
+				5000,
+				child,
+			);
+			expect(service.waiters.childParents()).toEqual(new Set([parent.id]));
+			service.waiters.resolveChildrenGone("omp:conversation");
+			expect(service.waiters.size).toBe(1);
+			service.registry.markGone(parent);
+			expect(await wait).toMatchObject({
+				event: "gone",
+				agent: { id: child.id, status: "gone" },
+			});
+		} finally {
+			service.stop();
+			store.close();
+		}
 	});
 
 	test("a closed caller's wait resolves at once", async () => {

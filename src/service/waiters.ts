@@ -18,9 +18,15 @@ interface Waiter {
 	onClose: () => void;
 }
 
+/** A child's stable conversation address can differ from its live parent's id. */
+function childParent(child: Agent) {
+	return child.meta.subagentOf ?? splitSubagentId(child.id)?.parentId;
+}
+
 /** Blocked `wait` calls: for the next message, an agent going idle, or a reply. */
 export class Waiters {
-	private waiters = new Set<Waiter>();
+	private readonly waiters = new Set<Waiter>();
+	private closed = false;
 
 	/**
 	 * Blocks until a matching event, the timeout (`{event:"timeout"}`), or the
@@ -35,7 +41,8 @@ export class Waiters {
 		child?: Agent,
 		scope?: string | null,
 	): Promise<unknown> {
-		if (caller.closed.aborted) return Promise.resolve({ event: "closed" });
+		if (this.closed || caller.closed.aborted)
+			return Promise.resolve({ event: "closed" });
 		return new Promise((resolve) => {
 			const waiter: Waiter = {
 				caller,
@@ -60,9 +67,11 @@ export class Waiters {
 	/** Explicit child waits still observe their own parent with background discovery off. */
 	childParents(): Set<string> {
 		const parents = new Set<string>();
-		for (const w of this.waiters)
-			if (w.kind === "idle" && w.target && isLocalSubagentId(w.target))
-				parents.add(splitSubagentId(w.target)!.parentId);
+		for (const w of this.waiters) {
+			if (!w.child || !isLocalSubagentId(w.child.id)) continue;
+			const id = childParent(w.child);
+			if (id) parents.add(id);
+		}
 		return parents;
 	}
 
@@ -92,11 +101,7 @@ export class Waiters {
 	/** A confirmed parent shutdown ends waits even for temporarily missing children. */
 	resolveChildrenGone(parentId: string) {
 		for (const w of this.waiters) {
-			if (
-				w.child &&
-				w.target &&
-				splitSubagentId(w.target)?.parentId === parentId
-			)
+			if (w.child && w.target && childParent(w.child) === parentId)
 				this.settle(w, {
 					event: "gone",
 					agent: toPublic({ ...w.child, id: w.target, status: "gone" }),
@@ -170,13 +175,10 @@ export class Waiters {
 		return this.waiters.size;
 	}
 
-	/** Drops every wait without answering it (the daemon is stopping). */
-	clear() {
-		for (const w of this.waiters) {
-			clearTimeout(w.timer);
-			w.caller.closed.removeEventListener("abort", w.onClose);
-		}
-		this.waiters.clear();
+	/** Settle outstanding waits and keep later requests from blocking during shutdown. */
+	close() {
+		this.closed = true;
+		for (const w of this.waiters) this.settle(w, { event: "closed" });
 	}
 
 	private settle(w: Waiter, value: unknown) {

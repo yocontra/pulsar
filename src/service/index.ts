@@ -1344,7 +1344,7 @@ export class PulsarService {
 		this.lag.stop();
 		this.registry.closed = true;
 		this.registry.clearHeld();
-		this.waiters.clear();
+		this.waiters.close();
 		this.transcripts.close();
 		this.launches.stopFollowing();
 		this.serverPrompts?.stop();

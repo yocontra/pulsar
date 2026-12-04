@@ -90,14 +90,19 @@ export async function readSse(
 	signal?.addEventListener("abort", abort, { once: true });
 	let buf = "";
 	try {
-		for (;;) {
-			if (signal?.aborted) return;
+		while (!signal?.aborted) {
 			const { done, value } = await reader.read();
 			if (done) return;
 			buf += decoder.decode(value, { stream: true });
-			for (;;) {
+			while (!signal?.aborted) {
 				const end = buf.indexOf("\n\n");
-				if (end === -1) break;
+				if (end === -1) {
+					// The first newline of the delimiter can arrive on its own.
+					const length = buf.endsWith("\n") ? buf.length - 1 : buf.length;
+					if (length > maxFrame) throw new Error("event too large");
+					break;
+				}
+				if (end > maxFrame) throw new Error("event too large");
 				const frame = buf.slice(0, end);
 				buf = buf.slice(end + 2);
 				let event = "message";
@@ -113,10 +118,11 @@ export async function readSse(
 				}
 				if (data.length) onEvent(event, data.join("\n"));
 			}
-			if (buf.length > maxFrame) throw new Error("event too large");
 		}
 	} finally {
 		signal?.removeEventListener("abort", abort);
-		reader.releaseLock?.();
+		// A parse or subscriber error must also close the peer's subscription.
+		abort();
+		reader.releaseLock();
 	}
 }

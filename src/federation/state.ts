@@ -446,8 +446,8 @@ export class PoolState {
 	private flat: { v: number; list: Agent[] } | null = null;
 	private addresses = new Map<string, FedAgent>();
 	onChange: (machineId: string | null) => void = () => {};
-	/** A remote agent finished its turn (busy → idle): `wait idle:` resolves. */
-	onParentGone: (address: string) => void = () => {};
+	/** The home node removed a parent or reported it gone. */
+	onParentGone: (agent: Agent) => void = () => {};
 	onChildStatus: (child: Agent) => void = () => {};
 	onIdle: (address: string) => void = () => {};
 	/** A remote prompt appeared or changed (pool-address ids): SSE and push follow. */
@@ -510,6 +510,8 @@ export class PoolState {
 		peer.version = version;
 		if (peer.name !== hello.name) {
 			peer.name = hello.name;
+			for (const f of peer.fed.values())
+				peer.agents.set(f.id, toAgent(peer, f));
 			this.bump(peer.machineId);
 		} else if (upgraded) this.bump(peer.machineId);
 		this.byNode.set(node.nodeId, peer.machineId);
@@ -558,10 +560,18 @@ export class PoolState {
 		this.peers.delete(machineId);
 		if (this.byNode.get(peer.node.nodeId) === machineId)
 			this.byNode.delete(peer.node.nodeId);
-		for (const id of peer.agents.keys())
-			this.addresses.delete(`${machineId}/${id}`);
-		for (const f of peer.fed.values()) this.forgetApprovals(machineId, f);
-		this.bump(machineId);
+		this.clearAgents(peer);
+	}
+
+	/** Evict cached records without treating a lost link as a session ending. */
+	clearAgents(peer: Peer) {
+		for (const f of peer.fed.values()) {
+			this.addresses.delete(`${peer.machineId}/${f.id}`);
+			this.forgetApprovals(peer.machineId, f);
+		}
+		peer.agents.clear();
+		peer.fed.clear();
+		this.bump(peer.machineId);
 	}
 
 	/** Drops the routes of `f`'s prompts that `now` no longer has (all of them without `now`). */
@@ -589,14 +599,11 @@ export class PoolState {
 			this.addresses.delete(`${peer.machineId}/${id}`);
 		// Compared against the copy held before: prompts still pending don't
 		// push again, and busy→idle inside a snapshot still wakes waiters.
-		const before = new Map(peer.fed);
-		peer.fed.clear();
+		const before = peer.fed;
+		peer.fed = new Map();
 		peer.agents.clear();
 		for (const raw of agents) this.put(peer, raw, before);
-		for (const [id, f] of before)
-			if (!peer.fed.has(id)) {
-				this.forgetApprovals(peer.machineId, f);
-			}
+		for (const f of before.values()) this.removed(peer, f);
 		peer.bootId = bootId;
 		peer.seq = seq;
 		this.bump(peer.machineId);
@@ -616,8 +623,7 @@ export class PoolState {
 		for (const id of removes) {
 			if (typeof id !== "string") continue;
 			const removed = peer.fed.get(id);
-			this.forgetApprovals(peer.machineId, removed);
-			if (!isLocalSubagentId(id)) this.onParentGone(`${peer.machineId}/${id}`);
+			if (removed) this.removed(peer, removed);
 			peer.fed.delete(id);
 			peer.agents.delete(id);
 			this.addresses.delete(`${peer.machineId}/${id}`);
@@ -627,16 +633,26 @@ export class PoolState {
 		return true;
 	}
 
+	private removed(peer: Peer, f: FedAgent) {
+		this.forgetApprovals(peer.machineId, f);
+		if (!isLocalSubagentId(f.id))
+			this.onParentGone({ ...toAgent(peer, f), status: "gone" });
+	}
+
 	private put(
 		peer: Peer,
 		raw: unknown,
-		held: Map<string, FedAgent> = peer.fed,
+		previousSnapshot?: Map<string, FedAgent>,
 	) {
 		const f = cleanFedAgent(raw);
 		if (!f) return;
-		// Bounded: a peer can't fill this node's memory with agent records.
-		if (!peer.fed.has(f.id) && peer.fed.size >= MAX_AGENTS_PER_PEER) return;
-		const prev = held.get(f.id);
+		const prev = previousSnapshot?.get(f.id) ?? peer.fed.get(f.id);
+		previousSnapshot?.delete(f.id);
+		// An agent beyond the local cache limit still exists on the peer.
+		if (!peer.fed.has(f.id) && peer.fed.size >= MAX_AGENTS_PER_PEER) {
+			this.forgetApprovals(peer.machineId, prev);
+			return;
+		}
 		const before = prev?.status;
 		const address = `${peer.machineId}/${f.id}`;
 		if (before && before !== "idle" && f.status === "idle")
@@ -672,10 +688,11 @@ export class PoolState {
 		}
 		this.forgetApprovals(peer.machineId, prev, f);
 		peer.fed.set(f.id, f);
-		peer.agents.set(f.id, toAgent(peer, f));
+		const agent = toAgent(peer, f);
+		peer.agents.set(f.id, agent);
 		this.addresses.set(`${peer.machineId}/${f.id}`, f);
 		if (f.status === "gone" && !isLocalSubagentId(f.id))
-			this.onParentGone(address);
+			this.onParentGone(agent);
 		this.notifyChildren(peer, prev, f);
 	}
 

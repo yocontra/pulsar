@@ -422,6 +422,78 @@ describe("protocol", () => {
 			["snapshot", { seq: 2 }],
 		]);
 	});
+	test("SSE enforces the frame limit across chunk boundaries", async () => {
+		const frame = "data: 1234";
+		const read = (chunks: string[]) => {
+			const events: string[] = [];
+			const body = new ReadableStream<Uint8Array>({
+				start(controller) {
+					for (const chunk of chunks)
+						controller.enqueue(new TextEncoder().encode(chunk));
+					controller.close();
+				},
+			});
+			return readSse(
+				body,
+				(_, data) => events.push(data),
+				undefined,
+				frame.length,
+			).then(() => events);
+		};
+		expect(await read([`${frame}\n`, `\n${frame}\n\n`])).toEqual([
+			"1234",
+			"1234",
+		]);
+		await expect(read([`${frame}5\n\n`])).rejects.toThrow("event too large");
+		await expect(read([frame, "5\n\n"])).rejects.toThrow("event too large");
+	});
+
+	test("SSE cancellation stops delivery and closes the producer", async () => {
+		for (const abortBeforeRead of [false, true]) {
+			const ac = new AbortController();
+			let cancelled = false;
+			const body = new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.enqueue(
+						new TextEncoder().encode("data: one\n\ndata: two\n\n"),
+					);
+				},
+				cancel() {
+					cancelled = true;
+				},
+			});
+			const events: string[] = [];
+			if (abortBeforeRead) ac.abort();
+			await readSse(
+				body,
+				(_, data) => {
+					events.push(data);
+					ac.abort();
+				},
+				ac.signal,
+			);
+			expect(events).toEqual(abortBeforeRead ? [] : ["one"]);
+			expect(cancelled).toBe(true);
+			expect(body.locked).toBe(false);
+		}
+	});
+
+	test("SSE cancels the producer when a subscriber throws", async () => {
+		let stopped = false;
+		const body = sseStream((send) => {
+			send("delta", {});
+			return () => {
+				stopped = true;
+			};
+		});
+		await expect(
+			readSse(body, () => {
+				throw new Error("subscriber stopped");
+			}),
+		).rejects.toThrow("subscriber stopped");
+		expect(stopped).toBe(true);
+		expect(body.locked).toBe(false);
+	});
 });
 
 describe("registry gossip", () => {
@@ -509,6 +581,32 @@ describe("registry gossip", () => {
 		).toBe("unknown");
 	});
 
+	test("a peer rename updates cached agent machine names and selectors", () => {
+		const state = new PoolState();
+		const node = parseStatus(STATUS)!.peers[0]!;
+		const peer = state.upsert(
+			node,
+			{
+				machineId: "mb",
+				name: "studio",
+				fedProtocol: [1, 1],
+				features: [],
+				pulsarVersion: "2",
+			},
+			1,
+		);
+		state.snapshot(peer, "boot", 1, [
+			{ id: "x", name: "x", harness: "pi", tags: ["role:dev"] },
+		]);
+		expect(state.agents()[0]?.machine).toBe("studio");
+		state.upsert(node, { ...peer.hello!, name: "desk" }, 1);
+		expect(state.agents()[0]).toMatchObject({
+			machine: "desk",
+			tags: ["role:dev", "machine:desk"],
+		});
+		expect(state.get("mb/x")).toBe(state.agents()[0]);
+	});
+
 	test("child observations are bounded, distinct, and unavailable until a reconnect receives a snapshot", () => {
 		const state = new PoolState();
 		const peer = state.upsert(
@@ -554,6 +652,8 @@ describe("registry gossip", () => {
 			)?.childStatuses,
 		).toHaveLength(196);
 		const changes: string[] = [];
+		const gone: string[] = [];
+		state.onParentGone = (agent) => gone.push(agent.id);
 		state.onChildStatus = (a) => changes.push(a.status);
 		state.setLink(peer, "tailnet");
 		state.snapshot(peer, "b1", 5, [rec([child("a")])]);
@@ -574,8 +674,14 @@ describe("registry gossip", () => {
 			id: "mb/claude:p/sub:a",
 			status: "idle",
 		});
+		expect(gone).toEqual([]);
 		state.snapshot(peer, "b1", 8, []);
 		expect(changes).toEqual(["idle"]);
+		expect(gone).toEqual(["mb/claude:p"]);
+		state.snapshot(peer, "b1", 9, [rec([])]);
+		state.clearAgents(peer);
+		expect(state.agents()).toEqual([]);
+		expect(gone).toEqual(["mb/claude:p"]);
 	});
 
 	test("a peer's repo URL is kept only when it's a plain http(s) page", () => {

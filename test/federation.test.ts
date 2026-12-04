@@ -1420,27 +1420,32 @@ describe("pool-wide attention, idle waits and stop", () => {
 		}, 8000);
 	});
 
-	test("`wait idle:` on a remote agent resolves when its home node says it is idle", async () => {
-		const target = c.service.registry.get(agents.c2!.agent.id)!;
-		c.service.registry.setStatus(target, "busy");
-		await until(
-			() =>
-				a.service.registry.find(`${c.service.machineId}/${target.id}`)
-					?.status === "busy",
-			3000,
-		);
-		const waiting = agents.a1!.call("wait", {
-			for: "idle:delta",
-			timeoutSeconds: 5,
-		}) as Promise<{
-			event: string;
-			agent?: { name: string };
-		}>;
-		await new Promise((x) => setTimeout(x, 100));
-		c.service.registry.setStatus(target, "idle");
-		const r = await waiting;
-		expect(r.event).toBe("idle");
-	});
+	test.each(["idle", "gone"] as const)(
+		"an idle wait on a remote agent resolves when the home node reports %s",
+		async (status) => {
+			const session = agent(c, `wait-${status}`);
+			const target = session.agent;
+			try {
+				const address = `${c.service.machineId}/${target.id}`;
+				c.service.registry.setStatus(target, "busy");
+				await until(() => a.service.registry.find(address)?.status === "busy");
+				const caller = agents.a1!;
+				const waiting = caller.call("wait", {
+					for: `idle:${target.name}`,
+					timeoutSeconds: 5,
+				});
+				await until(() => a.service.waiters.countFor(caller.caller) === 1);
+				if (status === "gone") c.service.registry.markGone(target);
+				else c.service.registry.setStatus(target, "idle");
+				expect(await waiting).toMatchObject({
+					event: status,
+					agent: { id: address, status },
+				});
+			} finally {
+				session.close();
+			}
+		},
+	);
 
 	test("remote idle waits follow an observed child without creating a delivery route", async () => {
 		const saved = process.env.CLAUDE_CONFIG_DIR;
@@ -1586,12 +1591,29 @@ describe("pool-wide attention, idle waits and stop", () => {
 						.length === 0,
 			);
 			expect(a.service.waiters.countFor(caller.caller)).toBe(1);
+			c.service.registry.setStatus(parent, "busy");
+			await publish();
+			const parentAddress = `${c.service.machineId}/${parent.id}`;
+			await until(
+				() => a.service.registry.find(parentAddress)?.status === "busy",
+			);
+			const parentWait = caller.call("wait", {
+				for: `idle:${parentAddress}`,
+				timeoutSeconds: 6,
+			});
+			await until(() => a.service.waiters.countFor(caller.caller) === 2);
+			// Miss the removal delta. The reconnect must settle both waits from its snapshot.
+			const peer = a.fed.state.peers.get(c.service.machineId)!;
+			peer.stream?.abort();
+			peer.stream = null;
+			peer.bootId = null;
 			c.service.registry.markGone(parent);
 			c.fed.feed.tick();
-			expect(await removed).toMatchObject({
-				event: "gone",
-				agent: { id: address },
-			});
+			a.fed.openStream(peer);
+			expect(await Promise.all([parentWait, removed])).toMatchObject([
+				{ event: "gone", agent: { id: parentAddress, status: "gone" } },
+				{ event: "gone", agent: { id: address, status: "gone" } },
+			]);
 			expect(
 				a.service.registry.resolveWaitTargets(address, caller.agent),
 			).toEqual([]);
