@@ -97,8 +97,11 @@ if (operation === "get-conversation-metadata") {
 					...data,
 				}),
 			);
-			const [code] = await finished;
-			if (code !== 0) throw new Error(stderr || `hook exited ${code}`);
+			const [code, signal] = await finished;
+			if (code !== 0)
+				throw new Error(
+					`${event} hook for ${conversationId} (invocation ${invocationNum}) exited with ${signal ?? code}. ${stderr.trim()}`.trim(),
+				);
 			return JSON.parse(stdout);
 		};
 		const bus = new DaemonClient();
@@ -635,7 +638,8 @@ if (operation === "get-conversation-metadata") {
 			cleanup();
 		}
 	},
-	60_000,
+	// This sequence starts over 40 hook processes. Each has its own 10 s deadline.
+	120_000,
 );
 
 test.skipIf(process.platform === "win32")(
