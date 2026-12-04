@@ -6,7 +6,7 @@
  *   cwebp -q 86 -resize 750 0 phone-x.png -o docs/assets/screenshots/phone-x.webp
  *   cwebp -q 88 desktop-x.png -o docs/assets/screenshots/desktop-x.webp
  */
-import { type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { agentId } from "./fixtures.ts";
 import { openContainingWorkGroups } from "./work-groups.ts";
 
@@ -149,7 +149,26 @@ test.describe("readme screens", () => {
 		await faceId(page);
 		// Home: Needs you and the machines, with no session chrome to truncate.
 		await home(page);
-		await page.getByText("Needs You").first().waitFor();
+		const activity = page.locator(".is-summary .p-cell");
+		await expect(activity.getByTestId("needs-summary")).toContainText(
+			"2 need you",
+		);
+		await expect(activity.getByTestId("needs-summary")).toContainText(
+			"1 permission",
+		);
+		await expect(
+			activity.getByRole("button", { name: "Catch up" }),
+		).toBeVisible();
+		const studio = page.locator('[data-tree-node="m:studio"]');
+		await expect(studio).toHaveAttribute("data-expanded", "true");
+		for (const id of ["m:studio/p:apparish", "m:mbp-a"]) {
+			await expect(
+				page.locator(
+					`[data-tree-node="${id}"] .ds-needs-badge > [aria-hidden]`,
+				),
+			).toHaveText("1");
+		}
+		await expect(studio.locator(".ds-needs-badge")).toHaveCount(0);
 		await shot(page, "phone-home");
 	});
 });

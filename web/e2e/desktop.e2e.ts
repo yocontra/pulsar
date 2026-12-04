@@ -937,6 +937,21 @@ test.describe("desktop", () => {
 				),
 			)
 			.toBe(true);
+
+		// A regular visit to the same conversation must leave its prompt alone.
+		await page.evaluate(() => {
+			location.hash = "#/";
+		});
+		await expect(card).toHaveCount(0);
+		await page.clock.install();
+		await page.locator('[data-node="m:studio/p:apparish"] .chev').click();
+		await page
+			.locator(".tree [data-agent]", { hasText: "apparish-auth" })
+			.click();
+		await expect(page).toHaveURL(new RegExp(`#/a/${encodeURIComponent(id)}$`));
+		await expect(card).toBeVisible();
+		await page.clock.runFor(1500);
+		expect(await page.locator(".prompt-inline:focus-within").count()).toBe(0);
 	});
 
 	test("the session header links the repo, branch and PR out; plain text without a remote", async ({

@@ -85,7 +85,7 @@ export function SubagentView({
 	useEffect(() => {
 		const current = route.peek();
 		if (pending && current.view === "approval" && current.id === id)
-			focusPrompt(id);
+			focusPrompt(id, current);
 	}, [id, pending]);
 	const missing = t.missing && settled ? ("unsupported" as const) : t.missing;
 	const { windowed, streaming, sectionRef, anchorNotice, earlier, pill } =

@@ -179,14 +179,14 @@ function AgentPageImpl({ id }: { id: string }) {
 	// A deep link (`#/approval/<id>`, a push): the card in view and focused.
 	const deep = route.value.view === "approval" && route.value.id === id;
 	useEffect(() => {
-		if (deep && pending) focusPrompt(id);
+		if (deep && pending) focusPrompt(id, route.peek());
 	}, [deep, pending, id]);
 	const banner = pending && att?.approval && promptOnScreen.value !== id && (
 		<IonToolbar className="p-approval-bar">
 			<button
 				type="button"
 				className="p-approval-banner"
-				onClick={() => focusPrompt(id)}
+				onClick={() => focusPrompt(id, route.peek())}
 			>
 				<span className="p-icon is-needs" aria-hidden="true">
 					<ShieldCheckIcon />

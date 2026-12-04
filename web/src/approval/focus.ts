@@ -4,10 +4,15 @@
  * prompt card to scroll into view and focus its first control.
  */
 import type { AttentionItem } from "../api/types.ts";
+import type { Route } from "../lib/hash.ts";
 import { signal } from "../lib/signals.ts";
 import { attentionTarget } from "./attention.ts";
 
-export const promptFocus = signal<{ agentId: string; n: number } | null>(null);
+export const promptFocus = signal<{
+	agentId: string;
+	route: Route;
+	handled: boolean;
+} | null>(null);
 
 /**
  * The agent whose inline prompt card is on screen now (PromptInline): the
@@ -15,9 +20,8 @@ export const promptFocus = signal<{ agentId: string; n: number } | null>(null);
  */
 export const promptOnScreen = signal<string | null>(null);
 
-let n = 0;
-export function focusPrompt(agentId: string) {
-	promptFocus.value = { agentId, n: ++n };
+export function focusPrompt(agentId: string, route: Route) {
+	promptFocus.value = { agentId, route, handled: false };
 }
 
 /** Open an agent's conversation at its prompt card (`#/approval/<id>`). */
@@ -26,7 +30,7 @@ export async function openPrompt(agentId: string, replace = false) {
 	const r = route.peek();
 	if (!(r.view === "approval" && r.id === agentId))
 		navigate({ view: "approval", id: agentId }, { replace });
-	focusPrompt(agentId);
+	focusPrompt(agentId, route.peek());
 }
 
 export async function openAttention(item: AttentionItem, replace = false) {

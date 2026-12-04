@@ -7,6 +7,7 @@
  */
 import { lazy, Suspense, useEffect, useRef } from "react";
 import type { AttentionItem } from "../api/types.ts";
+import { route } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
 import { answered } from "./attention.ts";
 import { promptFocus, promptOnScreen } from "./focus.ts";
@@ -24,21 +25,24 @@ function PromptInlineImpl({
 	const ap = item.approval!;
 	const ref = useRef<HTMLDivElement>(null);
 	const focus = promptFocus.value;
-	const want = focus?.agentId === ap.agentId ? focus.n : 0;
+	const want =
+		focus?.agentId === ap.agentId && focus.route === route.value ? focus : null;
 	useEffect(() => {
-		if (!want) return;
+		if (!want || want.handled) return;
 		let tries = 0;
 		// The card's chunk may still be loading: wait for its first control.
 		const go = () => {
 			const el = ref.current;
+			if (!el || want.handled || want.route !== route.peek()) return;
 			// The card's own controls first (an answer, Allow): a code block's
 			// copy button in a plan is not where focus belongs.
 			const enabled =
 				"button:not(:disabled), input:not(:disabled), textarea:not(:disabled)";
-			const first = el?.querySelector<HTMLElement>(
+			const first = el.querySelector<HTMLElement>(
 				`:is(.ix-q, .ix-feedback, .ix-actions, .approval-actions, .m-ap-actions) :is(${enabled})`,
 			);
-			if (el && (first || tries > 20)) {
+			if (first || tries > 20) {
+				want.handled = true;
 				// Its end (the buttons) in view, above the floating "Jump to
 				// latest" lane (scroll-margin-bottom in conversation.css).
 				el.scrollIntoView({ block: "end" });

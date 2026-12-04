@@ -23,6 +23,7 @@ import { CopyButton, type MessageAction } from "../../ds/conversation.ts";
 import { openHandoff } from "../../features/handoff/model.ts";
 import { copyText } from "../../lib/clipboard.ts";
 import { turnLink } from "../../lib/hash.ts";
+import { route } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { can, findAgent } from "../../lib/store.ts";
 import { orderSubagents, subagentsLabel } from "../../lib/subagents.ts";
@@ -56,7 +57,7 @@ function SessionDesktopImpl({
 	const att = useApprovalItem(id);
 	const pending = att?.approval?.state === "pending";
 	useEffect(() => {
-		if (approval && pending) focusPrompt(id);
+		if (approval && pending) focusPrompt(id, route.peek());
 	}, [approval, id, pending]);
 	return (
 		<DesktopConversation key={id} id={id}>
