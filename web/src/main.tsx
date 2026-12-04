@@ -34,7 +34,7 @@ const registry = {
 // as in Messages. Everything that floats (sheets, menus, toasts) lives in
 // the body, so --kb stays 0 there.
 // Elsewhere --kb is how much of the layout viewport the keyboard covers:
-// the desktop layout (an iPad), and Android, whose resizes-content shrinks
+// the desktop layout, and Android, whose resizes-content shrinks
 // the layout viewport itself (no keyboard is seen here, both stay 0).
 // While zoomed in (pinch), the viewport moves for the zoom: --kb as before.
 const vv = window.visualViewport;

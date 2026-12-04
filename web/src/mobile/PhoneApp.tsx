@@ -1,14 +1,15 @@
 /**
  * Pulsar on a phone: Ionic React for structure (navigation, pages, sheets)
  * and Konsta UI inside, in iOS mode, or Material on Android
- * (mobile/platform.ts). Loaded instead of the desktop layout below 1024 px
- * (components/App.tsx).
+ * (mobile/platform.ts). Touch devices keep this shell when their window widens.
  */
+import { DESKTOP_LAYOUT } from "../lib/layout.ts";
 import "./ionic.css";
 import "../styles/ionic-theme.css";
 import "./theme.css";
 import "./ui/konsta.css";
 import "./ui/ui.css";
+import "./posture.css";
 import { defineCustomElement as defineRippleEffect } from "@ionic/core/components/ion-ripple-effect.js";
 import { KonstaProvider } from "konsta/react";
 import { useEffect } from "react";
@@ -43,8 +44,8 @@ seatHome();
 document.documentElement.classList.add(mode === "md" ? "k-material" : "k-ios");
 
 // Ionic's global styles don't belong on the desktop layout: a window that
-// grows past the phone breakpoint reloads into it.
-const desktop = matchMedia("(min-width: 1024px)");
+// enters the desktop layout reloads into it.
+const desktop = matchMedia(DESKTOP_LAYOUT);
 desktop.addEventListener("change", () => {
 	if (desktop.matches) location.reload();
 });

@@ -1,10 +1,10 @@
-/* Pulsar desktop shell (>= 1024 px). Tailwind utilities do most of the work
+/* Pulsar desktop shell (wide windows with a fine primary pointer). Tailwind utilities do most of the work
    in the components; this file holds the desktop tokens, the type base and
    the few components that are clearer as CSS (tree rows, avatar, status,
    skeleton shimmer). Every rule is scoped to `.d-app` or a `d-` class, so
    the phone layout never sees it. */
 
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (pointer: fine) {
 	/* Tailwind's rem scale at its standard 16 px (app.css sets 13 px for the
 	   old dense layout); body text is 14 px. */
 	html {
@@ -2404,7 +2404,7 @@ html[data-platform="phone"] .prompt-next button {
 
 /* ---------------------------------------------------------------- toast */
 
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (pointer: fine) {
 	.toast {
 		left: calc(50% + var(--d-side-w, 296px) / 2);
 		bottom: 24px;
@@ -2431,7 +2431,7 @@ html[data-platform="phone"] .prompt-next button {
 		background: oklch(0.45 0.13 50);
 	}
 }
-@media (min-width: 1024px) and (prefers-color-scheme: dark) {
+@media (min-width: 1024px) and (pointer: fine) and (prefers-color-scheme: dark) {
 	:root:not([data-theme="light"]) .toast {
 		background: oklch(0.32 0.006 285);
 		box-shadow:
@@ -2439,7 +2439,7 @@ html[data-platform="phone"] .prompt-next button {
 			0 10px 30px -8px oklch(0 0 0 / 0.6);
 	}
 }
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (pointer: fine) {
 	:root[data-theme="dark"] .toast {
 		background: oklch(0.32 0.006 285);
 		box-shadow:

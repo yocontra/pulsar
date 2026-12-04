@@ -1,5 +1,5 @@
 /*
- * The phone layout (below 1024px): iOS look and feel. Tokens and rules are in
+ * The compact and touch layouts: iOS look and feel. Tokens and rules are in
  * web/DESIGN.md. Every rule here is either inside the phone media query or
  * uses an `m-` class that only the phone layout renders.
  */
@@ -25,7 +25,7 @@
 	}
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 1023px), (pointer: coarse) {
 	:root {
 		/* The page: the same --ds-bg-sunken the phone app paints, from the boot
 		   shell on. iOS samples the top edge for the Home Screen app's status
@@ -84,7 +84,8 @@
 	}
 }
 
-@media (max-width: 1023px) and (prefers-color-scheme: dark) {
+@media (max-width: 1023px) and (prefers-color-scheme: dark),
+	(pointer: coarse) and (prefers-color-scheme: dark) {
 	:root:not([data-theme="light"]) {
 		--m-bg: var(--ds-bg-sunken);
 		--m-cell: #1c1c1e;
@@ -116,7 +117,7 @@
 		--m-shadow: none;
 	}
 }
-@media (max-width: 1023px) {
+@media (max-width: 1023px), (pointer: coarse) {
 	:root[data-theme="dark"] {
 		--m-bg: var(--ds-bg-sunken);
 		--m-cell: #1c1c1e;
@@ -155,7 +156,7 @@
 	display: none;
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 1023px), (pointer: coarse) {
 	html {
 		background-color: var(--m-bg);
 		overscroll-behavior: none;
@@ -235,7 +236,7 @@
 
 /* Dynamic Type: the root follows the iOS text-size setting (17px default). */
 @supports (font: -apple-system-body) {
-	@media (max-width: 1023px) and (pointer: coarse) {
+	@media (pointer: coarse) {
 		html {
 			font: -apple-system-body;
 			font-family:
@@ -1023,7 +1024,7 @@
 }
 
 /* iOS segmented control for the shared priority picker on the phone. */
-@media (max-width: 1023px) {
+@media (max-width: 1023px), (pointer: coarse) {
 	.seg[aria-label="Priority"] {
 		display: grid;
 		grid-auto-flow: column;
@@ -1249,7 +1250,7 @@
 	color: var(--m-label);
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 1023px), (pointer: coarse) {
 	.receipts.full {
 		display: flex;
 		flex-direction: column;
@@ -1367,7 +1368,7 @@
 
 /* ------------------------------------------- needs you, empty, failure */
 
-@media (max-width: 1023px) {
+@media (max-width: 1023px), (pointer: coarse) {
 	/* Failure and first-run: full screen, centered, calm. */
 	.failure,
 	.first-run {
@@ -1390,7 +1391,7 @@
 
 /* ------------------------------------------------------------ scope sheet */
 
-@media (max-width: 1023px) {
+@media (max-width: 1023px), (pointer: coarse) {
 	.m-scope {
 		display: flex;
 		flex-direction: column;
@@ -1570,7 +1571,7 @@
 /* Boot shell, boot error, a chunk that didn't load: the same pattern as on
    desktop, in iOS type and colors. Only looks here; never set display on
    these, so [hidden] keeps working. */
-@media (max-width: 1023px) {
+@media (max-width: 1023px), (pointer: coarse) {
 	.st {
 		gap: 8px;
 		padding: calc(var(--sat) + 24px) calc(var(--m-gutter) + var(--sar))
@@ -1754,18 +1755,19 @@
 		(backdrop-filter: blur(1px)) or
 		(-webkit-backdrop-filter: blur(1px))
 	) {
-	@media (max-width: 1023px) {
+	@media (max-width: 1023px), (pointer: coarse) {
 		:root {
 			--m-bar: rgb(249 249 249 / 96%);
 		}
 	}
 
-	@media (max-width: 1023px) and (prefers-color-scheme: dark) {
+	@media (max-width: 1023px) and (prefers-color-scheme: dark),
+		(pointer: coarse) and (prefers-color-scheme: dark) {
 		:root:not([data-theme="light"]) {
 			--m-bar: rgb(22 22 24 / 96%);
 		}
 	}
-	@media (max-width: 1023px) {
+	@media (max-width: 1023px), (pointer: coarse) {
 		:root[data-theme="dark"] {
 			--m-bar: rgb(22 22 24 / 96%);
 		}

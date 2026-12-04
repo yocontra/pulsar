@@ -1,6 +1,7 @@
 import type { ComponentType, JSX } from "react";
 import { useEffect, useState } from "react";
 import { CloseX } from "../components/CloseX.tsx";
+import { DESKTOP_LAYOUT } from "./layout.ts";
 import { lastLoadReport, reportLoad } from "./load-report.ts";
 import { offlineCopy, reachable, reloadApp } from "./reach.ts";
 
@@ -146,7 +147,7 @@ function LoadFailed({
 	if (closed) return <span hidden />;
 	const message = error instanceof Error ? error.message : String(error ?? "");
 	// The phone speaks iOS: title-case buttons.
-	const phone = matchMedia("(max-width: 1023px)").matches;
+	const phone = !matchMedia(DESKTOP_LAYOUT).matches;
 	const c = off
 		? offlineCopy(phone)
 		: {

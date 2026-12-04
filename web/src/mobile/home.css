@@ -24,6 +24,23 @@ div.p-bar-below {
 	width: 100%;
 	padding-block: 0;
 }
+.p-search-field {
+	position: relative;
+}
+.p-search-field:has(.p-search-clear) input {
+	padding-inline-end: 44px;
+}
+.p-search-clear {
+	position: absolute;
+	z-index: 40;
+	inset-block: 0;
+	inset-inline-end: 0;
+	display: grid;
+	place-items: center;
+	width: 44px;
+	color: var(--p-label-2);
+	cursor: pointer;
+}
 /* Keep the toolbar search field on the same solid surface as the header. */
 .p-home-search .k-glass {
 	-webkit-backdrop-filter: none;
@@ -120,6 +137,14 @@ html.md .p-home .p-tip.is-card {
 }
 html.ios .p-home .p-banner {
 	border-radius: 18px;
+}
+
+.p-recent-heading {
+	padding-inline: 16px;
+}
+.p-recent-empty {
+	margin: 8px 32px;
+	color: var(--p-label-2);
 }
 
 /* ------------------------------------------------------------ footer */

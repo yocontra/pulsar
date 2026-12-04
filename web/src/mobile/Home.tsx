@@ -1,11 +1,6 @@
 /**
- * Home: needs-you at a glance, pinned, then machines (with their projects) as one
- * inset-grouped, virtualized list that expands in place (the Agents tab).
- * Large title that condenses (Material's top app bar on Android), one search
- * field under it for agents and messages, a compact "N need you" row, swipe
- * actions and long-press menus. Everything is live (the event stream): there
- * is no pull to refresh. New agent is the header's "+" on iOS and a floating
- * button on Android (the home.fab slot).
+ * The Agents tab shares its search and machine tree with the wide workspace.
+ * When the tree moves to the sidebar, Home shows recent sessions in its place.
  */
 import {
 	BellDotIcon,
@@ -58,7 +53,7 @@ import "./home.css";
 import { IonButton, IonItem } from "./ionic.ts";
 import { type LazyIonic, useIonicLazy } from "./lazyIonic.ts";
 import { useLongPress } from "./longpress.ts";
-import { isMaterial } from "./platform.ts";
+import { isMaterial, splitTouch } from "./platform.ts";
 import {
 	AgentRowView,
 	GroupRowView,
@@ -440,7 +435,15 @@ function RowView({
 const treeRows = (rows: Row[]) =>
 	rows.filter((r) => r.t !== "attn" && r.key !== "s-needs");
 
-function HomeListImpl() {
+// Scroll after React has committed the selected row, once per Recent tap.
+let scrollToRecent: string | undefined;
+function revealRow(row: HTMLDivElement | null) {
+	if (!row) return;
+	scrollToRecent = undefined;
+	requestAnimationFrame(() => row.scrollIntoView({ block: "nearest" }));
+}
+
+function HomeListImpl({ selectedAgent }: { selectedAgent?: string }) {
 	const rows = treeRows(mobileRows.value);
 	const lz = useIonicLazy();
 	const q = filter.value;
@@ -450,9 +453,19 @@ function HomeListImpl() {
 				{rows.map((row, i) => {
 					const gf = inGroup(row) && !inGroup(rows[i - 1]);
 					const gl = inGroup(row) && !inGroup(rows[i + 1]);
+					const selected =
+						selectedAgent &&
+						row.t === "node" &&
+						nodes.get(row.id)?.agent?.id === selectedAgent;
 					return (
 						<div
 							key={row.key}
+							aria-current={selected ? "page" : undefined}
+							ref={
+								selected && selectedAgent === scrollToRecent
+									? revealRow
+									: undefined
+							}
 							className={`p-vrow is-${row.t}${gf ? " gf" : ""}${gl ? " gl" : ""}`}
 						>
 							<RowView row={row} first={i === 0} last={gl} lz={lz} />
@@ -469,7 +482,7 @@ function HomeListImpl() {
 		</>
 	);
 }
-const HomeList = observer(HomeListImpl);
+export const HomeList = observer(HomeListImpl);
 
 /** The list's footer: how big the pool is. */
 function PoolFooterImpl() {
@@ -498,7 +511,8 @@ function ActivitySummaryImpl() {
 	const n = attention.value.length;
 	// While searching, the list is the results.
 	const catchUp = hello.value?.features.includes("catch-up");
-	if ((!n && !catchUp) || filter.value.trim()) return null;
+	if ((!n && !catchUp) || (!splitTouch.value && filter.value.trim()))
+		return null;
 	const permissions = attention.value.filter(
 		(item) => attentionType(item) === "permission",
 	).length;
@@ -736,24 +750,33 @@ function SearchFieldImpl() {
 		</div>
 	);
 }
-const SearchField = observer(SearchFieldImpl);
+export const HomeSearch = observer(SearchFieldImpl);
 
-function HomeImpl() {
-	// branches is a plain Map: read the tree version so tree changes re-render
-	// (a used read: the minifier drops bare `x.value;` statements).
-	const version = treeVersion.value;
+export const HomeMessageResults = observer(function HomeMessageResults() {
 	const query = filter.value;
+	return query.trim() ? <Slot name="home.search" query={query} /> : null;
+});
+
+const RecentSessions = lazy(() => import("./RecentSessions.tsx"));
+
+const CompactHomeList = observer(function CompactHomeList() {
 	const top = branches.get("");
+	// Branch mutations notify through treeVersion.
 	const loading =
-		version < 0 ||
+		treeVersion.value < 0 ||
 		!hello.value ||
 		!top ||
 		(top.loading && top.ids.length === 0);
+	return loading ? <SkeletonRows count={9} section /> : <HomeList />;
+});
+
+function HomeImpl() {
+	const wide = splitTouch.value;
 	return (
 		<TabShell
 			title={HOME_TITLE}
 			className="p-home"
-			below={<SearchField />}
+			below={wide ? undefined : <HomeSearch />}
 			end={
 				<>
 					<Slot name="sidebar.header" mobile />
@@ -772,8 +795,21 @@ function HomeImpl() {
 					<InstallHint />
 				</div>
 				<ActivitySummary />
-				{query.trim() && <Slot name="home.search" query={query} />}
-				{loading ? <SkeletonRows count={9} section /> : <HomeList />}
+				{wide ? (
+					<Suspense fallback={null}>
+						<RecentSessions
+							searchText={searchText}
+							onReveal={(id) => {
+								scrollToRecent = id;
+							}}
+						/>
+					</Suspense>
+				) : (
+					<>
+						<HomeMessageResults />
+						<CompactHomeList />
+					</>
+				)}
 			</div>
 			{isMaterial && (
 				<div slot="fixed" className="p-fab-slot">

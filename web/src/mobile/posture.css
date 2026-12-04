@@ -1,0 +1,62 @@
+/* Each pane ends at its physical screen edge in book pose. The two edges
+   can differ on devices with a gap between their viewport segments. */
+@media (horizontal-viewport-segments: 2) {
+	ion-app:has(> .p-workspace) {
+		--workspace-width: env(viewport-segment-right 0 0);
+	}
+	ion-app:has(> .p-workspace) > ion-nav {
+		inset-inline-start: env(viewport-segment-left 1 0);
+	}
+}
+
+/* Give the conversation its own scroll surface above the bend. Use the
+   lower segment’s top edge. Safari can extend its bottom edge beyond the
+   app viewport to include system chrome. When the
+   keyboard reduces the visual viewport, use the existing keyboard dock. */
+@media (vertical-viewport-segments: 2) {
+	html[data-platform="phone"]:not([data-vv])
+		.p-agent
+		.session.mobile:has(> .m-composer) {
+		--ds-conv-inset-bottom: 12px;
+	}
+	html[data-platform="phone"]:not([data-vv])
+		.p-agent
+		.session.mobile:has(> .m-composer)
+		> .m-composer {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		box-sizing: border-box;
+		flex: none;
+		height: max(
+			0px,
+			calc(100dvh - env(viewport-segment-top 0 1) - 24px - var(--sab))
+		);
+		margin: calc(
+				12px +
+				env(viewport-segment-top 0 1) -
+				env(viewport-segment-bottom 0 0)
+			)
+			calc(var(--sar) + 12px) calc(var(--sab) + 12px) calc(var(--sal) + 12px);
+		padding: 12px;
+		overflow-y: auto;
+	}
+	html:not([data-vv]) .p-agent .m-composer .m-prompt {
+		align-items: stretch;
+		flex: 1;
+		min-height: 44px;
+	}
+	html:not([data-vv]) .p-agent .m-composer .composer-input {
+		align-self: stretch;
+		height: auto;
+		min-height: 44px;
+		max-height: none;
+	}
+	html:not([data-vv]) .p-agent .m-composer :is(.m-prio-btn, .m-send) {
+		min-width: 44px;
+		min-height: 44px;
+	}
+	html:not([data-vv]) .p-agent .m-composer .m-send {
+		margin-inline-start: -55px;
+	}
+}

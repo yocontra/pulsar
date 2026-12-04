@@ -157,7 +157,8 @@ html.ios ion-header.p-tab-bar ion-toolbar {
 	align-items: center;
 	gap: 8px;
 	min-width: 0;
-	padding-inline: calc(16px + var(--sal)) calc(16px + var(--sar));
+	/* The enclosing page toolbar already clears both display edges. */
+	padding-inline: 16px;
 }
 .p-tab-row-main {
 	flex: 1;
@@ -724,4 +725,174 @@ html.k-material .p-menu > div {
 .catch-up .d-btn {
 	min-height: 44px;
 	color: var(--ds-link);
+}
+
+/* One Ionic stack owns the detail pane at every touch width. Only the
+   workspace navigation mounts and unmounts when the window changes size. */
+ion-app:has(> .p-workspace) {
+	--workspace-width: calc(var(--sal) + clamp(200px, 32%, 308px));
+}
+ion-app:has(> .p-workspace) > ion-nav {
+	position: absolute;
+	inset-block: 0;
+	inset-inline: var(--workspace-width) 0;
+	width: auto;
+	--sal: 0px;
+	--ion-safe-area-left: 0px;
+}
+.p-workspace {
+	/* The sidebar clears the screen edge. Ionic and Konsta lists inside it
+	   end at the divider and need only their normal content margins. */
+	--k-safe-area-left: 0px;
+	--k-safe-area-right: 0px;
+	--ion-safe-area-left: 0px;
+	--ion-safe-area-right: 0px;
+	position: absolute;
+	inset-block: 0;
+	inset-inline-start: 0;
+	width: var(--workspace-width);
+	display: flex;
+	flex-direction: column;
+	padding: max(12px, var(--sat)) 0 var(--sab) var(--sal);
+	box-sizing: border-box;
+	background: var(--p-bg);
+	border-inline-end: 1px solid var(--p-sep);
+	overflow: hidden;
+	overscroll-behavior: contain;
+}
+.p-workspace > * {
+	--sal: 0px;
+	--sar: 0px;
+}
+.p-workspace nav {
+	display: grid;
+	grid-template-rows: auto auto minmax(0, 1fr) auto;
+	min-height: 0;
+	height: 100%;
+}
+.p-workspace-sources,
+.p-workspace-tools {
+	display: flex;
+	align-items: stretch;
+	gap: 2px;
+}
+.p-workspace-sources {
+	margin: 0 8px 8px;
+	padding: 2px;
+	border-radius: 12px;
+	background: var(--p-fill);
+}
+.p-workspace-tools {
+	padding: 4px 8px;
+	border-block-start: 1px solid var(--p-sep);
+}
+.p-workspace-sources a,
+.p-workspace-tools a {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	min-height: 44px;
+	padding: 4px;
+	border-radius: 10px;
+	color: var(--p-label);
+	text-align: center;
+	text-decoration: none;
+	font-size: var(--p-sub);
+	font-weight: 500;
+}
+.p-workspace-sources a[aria-current] {
+	background: var(--p-cell);
+	color: var(--p-tint);
+}
+.p-workspace-tools a {
+	color: var(--p-label-2);
+}
+.p-workspace-tools a[aria-current] {
+	color: var(--p-tint);
+	background: var(--ds-primary-soft);
+}
+.p-workspace-tools svg {
+	inline-size: 18px;
+	block-size: 18px;
+	flex: none;
+}
+.p-workspace .p-home-search {
+	margin: 0 8px 8px;
+	min-width: 0;
+}
+.p-workspace-count {
+	padding: 0 6px;
+	border-radius: 8px;
+	font-size: var(--p-foot);
+	background: var(--ds-needs-badge);
+	color: var(--ds-on-needs);
+}
+.p-workspace-list {
+	overflow: auto;
+	overscroll-behavior: contain;
+	border-block-start: 1px solid var(--p-sep);
+	padding-block: 8px;
+}
+.p-workspace .p-vrow {
+	padding-inline: 8px;
+}
+.p-workspace .p-row {
+	gap: 6px;
+}
+.p-workspace .is-agent .p-line1,
+.p-workspace .is-agent .p-title {
+	height: auto;
+}
+.p-workspace .is-agent .p-title {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+.p-workspace .p-cell ion-item {
+	--padding-start: 8px;
+	--inner-padding-end: 8px;
+}
+.p-workspace .p-section h2 {
+	font-size: var(--p-sub);
+}
+.p-workspace .p-row[data-depth="1"] {
+	padding-inline-start: 8px;
+}
+.p-workspace .p-row[data-depth="2"] {
+	padding-inline-start: 16px;
+}
+.p-workspace .p-row[data-depth="3"] {
+	padding-inline-start: 24px;
+}
+.p-workspace .p-list {
+	padding-bottom: 8px;
+}
+.p-workspace .p-vrow[aria-current] ion-item,
+.p-workspace .p-attn [aria-current] {
+	--background: var(--ds-primary-soft);
+	background: var(--ds-primary-soft);
+}
+.p-workspace .ds-avatar {
+	--ds-av: 26px;
+}
+.p-workspace .ds-avatar svg {
+	max-inline-size: 70%;
+	max-block-size: 70%;
+}
+@media (max-width: 800px) {
+	/* The row already names its status for assistive technology. Keep the
+	   status glyph beside the name when its label would crowd out the agent. */
+	.p-workspace .ds-status-text,
+	.p-workspace .is-needs .p-trail {
+		display: none;
+	}
+	.p-workspace .is-needs .p-lead .p-icon {
+		width: 24px;
+		height: 24px;
+		border-radius: 7px;
+	}
 }

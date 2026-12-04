@@ -1,3 +1,4 @@
+import { DESKTOP_LAYOUT } from "../lib/layout.ts";
 import { lazy } from "../lib/lazy.tsx";
 import { observer, signal } from "../lib/signals.ts";
 import { proveAsk } from "../prove/state.ts";
@@ -26,7 +27,7 @@ const Mobile = lazy<object>(
 	BootShell,
 );
 
-const mq = matchMedia("(min-width: 1024px)");
+const mq = matchMedia(DESKTOP_LAYOUT);
 const isDesktop = signal(mq.matches);
 mq.addEventListener("change", () => {
 	isDesktop.value = mq.matches;

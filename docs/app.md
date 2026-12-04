@@ -13,6 +13,12 @@ Run `pulsar ui` to open the app on a computer. With [mesh access](../README.md#a
 
 Use the **Agents**, **Needs You**, **Usage**, and **Settings** tabs. Open an agent from Agents, or tap **+** to start one. The agent header and its **•••** menu give you access to search, Git, changes, and files when available.
 
+### iPhone Duo and iPad
+
+On the Duo cover or in a narrow iPad window, open a conversation and use Back to return to the list. Open the Duo or widen the iPad window to see the list beside your conversation. You can switch agents or open a pending request from the sidebar. Your draft stays with the conversation as the window changes size.
+
+On iPhone Duo, book pose puts the list and conversation on opposite sides of the fold. In laptop pose, read the conversation above the fold and write below it. Safari 27.1 exposes fold position as a developer preview. To try these two layouts, turn on **Device Posture API** and **Viewport Segments API** in **Settings → Apps → Safari → Advanced → Feature Flags**. With the default Safari settings, Pulsar adapts to the available window size. [WebKit’s Duo guide](https://webkit.org/blog/18486/webkit-features-for-safari-27-1/)
+
 ## The pool
 
 The Agents list groups sessions by machine and project. Filter by a word or a selector such as `project=apparish status=busy`. Pin a machine, project, or agent to keep it at the top.

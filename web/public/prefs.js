@@ -36,7 +36,7 @@
 		.querySelector('meta[name="color-scheme"]')
 		?.setAttribute("content", pref);
 	// The status bar and window chrome: every theme-color meta shows the
-	// forced theme's color for its layout (phone below 1024 px, desktop above).
+	// forced theme's color for its layout (touch or compact, and desktop).
 	const COLORS = {
 		light: { phone: "#f4f3f1", desktop: "#f7f7f5" },
 		dark: { phone: "#0b0b0a", desktop: "#151517" },

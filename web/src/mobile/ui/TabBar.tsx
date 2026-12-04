@@ -12,10 +12,13 @@ import {
 	LayoutListIcon,
 	SettingsIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { hrefFor } from "../../lib/router.ts";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy } from "../../lib/lazy.tsx";
+import { hrefFor, route } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
-import { attention } from "../../lib/store.ts";
+import { attention, filter } from "../../lib/store.ts";
+import { HomeList, HomeMessageResults, HomeSearch } from "../Home.tsx";
+import { splitTouch } from "../platform.ts";
 import { activeTab, atTabRoot, selectTab, TABS, type TabId } from "../tabs.ts";
 
 const ICONS: Record<TabId, typeof InboxIcon> = {
@@ -24,6 +27,104 @@ const ICONS: Record<TabId, typeof InboxIcon> = {
 	usage: ChartColumnIcon,
 	settings: SettingsIcon,
 };
+
+const Requests = lazy<{ selectedAgent?: string }>(() =>
+	import("../NeedsPage.tsx").then((m) => ({ default: m.Requests })),
+);
+
+function WorkspaceImpl() {
+	const current = route.value;
+	const selectedAgent =
+		current.view === "approval" ||
+		current.view === "agent" ||
+		current.view === "subagent"
+			? current.id
+			: undefined;
+	const active =
+		current.view === "approval"
+			? "needs"
+			: selectedAgent
+				? "agents"
+				: activeTab.value;
+	const pending = attention.value.length;
+	const showRequests = active === "needs" && !filter.value.trim();
+	const aside = useRef<HTMLElement>(null);
+	useLayoutEffect(() => {
+		const sidebar = aside.current;
+		return () => {
+			const focused = document.activeElement;
+			if (splitTouch.peek() || !sidebar?.contains(focused)) return;
+			const tabId = focused?.getAttribute("data-testid");
+			const search = focused?.id === "p-home-q";
+			requestAnimationFrame(() => {
+				const page = document.querySelector("ion-nav > .ion-page:last-child");
+				const compactControl = tabId
+					? document.querySelector<HTMLAnchorElement>(
+							`.p-tabbar:not(.is-hidden) [data-testid="${tabId}"]`,
+						)
+					: search && page?.querySelector<HTMLInputElement>("#p-home-q");
+				if (compactControl)
+					return compactControl.focus({ preventScroll: true });
+				const heading = page?.querySelector<HTMLElement>("h1");
+				if (heading) {
+					heading.tabIndex = -1;
+					heading.focus({ preventScroll: true });
+				}
+			});
+		};
+	}, []);
+	const link = (tab: (typeof TABS)[number]) => {
+		const Icon = ICONS[tab.id];
+		return (
+			<a
+				key={tab.id}
+				href={hrefFor(tab.route)}
+				data-testid={`tab-${tab.id}`}
+				aria-current={tab.id === active ? "page" : undefined}
+				onClick={(e) => {
+					e.preventDefault();
+					selectTab(tab.id);
+				}}
+			>
+				{(tab.id === "usage" || tab.id === "settings") && (
+					<Icon aria-hidden="true" />
+				)}
+				<span>{tab.label}</span>
+				{tab.id === "needs" && pending > 0 && (
+					<span className="p-workspace-count">{pending}</span>
+				)}
+			</a>
+		);
+	};
+	return (
+		<aside ref={aside} className="p-workspace" aria-label="Workspace">
+			<nav aria-label="Main navigation">
+				<div className="p-workspace-sources">{TABS.slice(0, 2).map(link)}</div>
+				<HomeSearch />
+				<div
+					key={showRequests ? "requests" : "agents"}
+					className="p-workspace-list"
+				>
+					{showRequests ? (
+						<section className="p-needs" aria-label="Pending requests">
+							{(pending > 0 || current.view !== "needs") && (
+								<Requests selectedAgent={selectedAgent} />
+							)}
+						</section>
+					) : (
+						<>
+							<HomeMessageResults />
+							<HomeList selectedAgent={selectedAgent} />
+						</>
+					)}
+				</div>
+				<div className="p-workspace-tools">{TABS.slice(2).map(link)}</div>
+			</nav>
+		</aside>
+	);
+}
+
+const Workspace = observer(WorkspaceImpl);
 
 // AA in both themes: the link tint (lighter than the fill in dark), body
 // text when unselected, and the needs badge's own text color.
@@ -37,7 +138,8 @@ const BADGE = {
 };
 
 function TabBarImpl() {
-	const shown = atTabRoot.value;
+	const expanded = splitTouch.value;
+	const shown = !expanded && atTabRoot.value;
 	const active = activeTab.value;
 	const needs = attention.value.length;
 	// Konsta places the active tab's highlight after mounting: no slide in.
@@ -50,6 +152,7 @@ function TabBarImpl() {
 	useEffect(() => {
 		document.documentElement.classList.toggle("p-tabs", shown);
 	}, [shown]);
+	if (expanded) return <Workspace />;
 	return (
 		<Tabbar
 			labels

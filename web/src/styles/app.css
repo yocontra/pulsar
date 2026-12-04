@@ -1715,7 +1715,7 @@ button.row:hover,
 	margin-left: auto;
 }
 
-/* The phone layout (below 1024px) is styled in ios.css. */
+/* Compact and touch layout styles are in ios.css. */
 
 /* ------------------------------------------------- session (AI Elements) */
 

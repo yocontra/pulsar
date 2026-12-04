@@ -4,6 +4,7 @@
  * this in once it loads, keeping the text and the focus.
  */
 import { Searchbar } from "konsta/react";
+import { CircleXIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 export interface SearchInputProps {
@@ -28,7 +29,7 @@ export default function KonstaSearch({
 		if (focused?.()) box.current?.querySelector("input")?.focus();
 	}, []);
 	return (
-		<div ref={box} className="contents">
+		<div ref={box} className="p-search-field">
 			<Searchbar
 				inputId={id}
 				placeholder={placeholder}
@@ -36,8 +37,22 @@ export default function KonstaSearch({
 				onInput={(e: React.FormEvent<HTMLInputElement>) =>
 					onText(e.currentTarget.value)
 				}
-				onClear={() => onText("")}
+				clearButton={false}
 			/>
+			{value && (
+				<button
+					type="button"
+					className="p-search-clear"
+					aria-label="Clear search"
+					onPointerDown={(e) => e.preventDefault()}
+					onClick={() => {
+						onText("");
+						box.current?.querySelector("input")?.focus();
+					}}
+				>
+					<CircleXIcon aria-hidden="true" size={18} />
+				</button>
+			)}
 		</div>
 	);
 }
