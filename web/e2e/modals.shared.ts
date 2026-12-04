@@ -60,7 +60,6 @@ async function closeBy(
 		await expect(x).toBeEnabled();
 		if (mobile) {
 			// A 44 pt hit area: the button plus its ::after.
-			const b = (await x.boundingBox())!;
 			const hit = await x.evaluate((el) => {
 				const a = getComputedStyle(el, "::after");
 				return {
@@ -69,7 +68,7 @@ async function closeBy(
 				};
 			});
 			expect(Math.min(hit.w, hit.h), "X hit area").toBeGreaterThanOrEqual(44);
-			await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+			await x.tap();
 		} else await x.click();
 	} else if (way === "escape") {
 		await page.keyboard.press("Escape");
