@@ -5,12 +5,14 @@ import {
 	spawn,
 	spawnSync,
 } from "node:child_process";
+import { once } from "node:events";
 import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { connect } from "node:net";
@@ -32,18 +34,30 @@ const node = execFileSync("node", ["-p", "process.execPath"], {
 }).trim();
 const uid = process.getuid?.() ?? 0;
 const children: ChildProcess[] = [];
+const sandboxes: string[] = [];
 
 beforeAll(() => {
 	// Never test an old build (a checkout that moved since the last build).
 	builtCli();
 });
 
-afterEach(() => {
-	for (const c of children.splice(0)) c.kill("SIGKILL");
+afterEach(async () => {
+	await Promise.all(
+		children.splice(0).map(async (child) => {
+			if (!child.pid || child.exitCode !== null || child.signalCode !== null)
+				return;
+			const exited = once(child, "exit");
+			child.kill("SIGKILL");
+			await exited;
+		}),
+	);
+	for (const dir of sandboxes.splice(0))
+		rmSync(dir, { recursive: true, force: true });
 });
 
 function sandbox(stubExit = 0) {
 	const dir = mkdtempSync(join(tmpdir(), "pulsar-handoff-"));
+	sandboxes.push(dir);
 	const bin = join(dir, "bin");
 	mkdirSync(bin);
 	const log = join(dir, "stub.log");
@@ -67,7 +81,7 @@ function sandbox(stubExit = 0) {
 		PULSAR_NO_SCAN: "1",
 	};
 	const stubLog = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
-	return { dir, home, state, env, stubLog };
+	return { dir, home, state, socket: join(state, "bus.sock"), env, stubLog };
 }
 
 function cliRun(env: Record<string, string>, args: string[]) {
@@ -89,15 +103,6 @@ async function until<T>(
 		if (v) return v;
 		if (Date.now() > end) throw new Error("timed out");
 		await new Promise((r) => setTimeout(r, 100));
-	}
-}
-
-function daemonPid(env: Record<string, string>): number | null {
-	const r = cliRun(env, ["status"]);
-	try {
-		return (JSON.parse(r.out) as { pid: number }).pid;
-	} catch {
-		return null;
 	}
 }
 
@@ -192,13 +197,13 @@ describe("service hand-off", () => {
 			stdio: "ignore",
 		});
 		children.push(ondemand);
-		const first = await until(() => daemonPid(s.env));
+		const first = await until(() => socketPid(s.socket));
 		expect(first).toBe(ondemand.pid!);
 
 		const mistaken = cliRun(s.env, ["stop", "billing"]);
 		expect(mistaken.code).toBe(1);
 		expect(mistaken.out).toContain("pulsar interrupt <agent>");
-		expect(daemonPid(s.env)).toBe(ondemand.pid!);
+		expect(await socketPid(s.socket)).toBe(ondemand.pid!);
 
 		const ambiguous = cliRun(s.env, ["interrupt", "billing", "review"]);
 		expect(ambiguous.code).toBe(1);
@@ -209,14 +214,14 @@ describe("service hand-off", () => {
 			stdio: "ignore",
 		});
 		children.push(service);
-		await until(() => (daemonPid(s.env) === service.pid ? true : null));
+		await until(async () => (await socketPid(s.socket)) === service.pid);
 		await until(() => (ondemand.exitCode !== null ? true : null));
 		expect(ondemand.exitCode).toBe(0);
 
 		const stop = cliRun(s.env, ["stop"]);
 		expect(stop.code).toBe(1);
 		expect(stop.out).toContain("runs as a service");
-		expect(daemonPid(s.env)).toBe(service.pid!);
+		expect(await socketPid(s.socket)).toBe(service.pid!);
 	}, 30_000);
 
 	test("SIGHUP stops the service cleanly and exits 1 so the manager restarts it", async () => {
@@ -226,7 +231,7 @@ describe("service hand-off", () => {
 			stdio: "ignore",
 		});
 		children.push(service);
-		await until(() => (daemonPid(s.env) === service.pid ? true : null));
+		await until(async () => (await socketPid(s.socket)) === service.pid);
 		const { promise: exited, resolve: exit } = Promise.withResolvers<
 			number | null
 		>();
@@ -245,7 +250,7 @@ describe("service hand-off", () => {
 		writeRecord(s);
 		const first = spawn(node, [cli, "daemon"], { env: s.env, stdio: "ignore" });
 		children.push(first);
-		const socket = join(s.state, "bus.sock");
+		const socket = s.socket;
 		expect(await until(() => socketPid(socket))).toBe(first.pid!);
 		const clients = eagerClients(s);
 		try {
@@ -282,7 +287,7 @@ describe("service hand-off", () => {
 			// Past the old 10 s give-up: the service is still the one serving.
 			await new Promise((r) => setTimeout(r, 12_000));
 			expect(service.exitCode).toBeNull();
-			expect(daemonPid(s.env)).toBe(service.pid!);
+			expect(await socketPid(s.socket)).toBe(service.pid!);
 			const status = JSON.parse(cliRun(s.env, ["status"]).out) as {
 				service?: boolean;
 			};
@@ -357,7 +362,7 @@ describe("service hand-off", () => {
 		const s = sandbox();
 		const d = spawn(node, [cli, "daemon"], { env: s.env, stdio: "ignore" });
 		children.push(d);
-		expect(await until(() => daemonPid(s.env))).toBe(d.pid!);
+		expect(await until(() => socketPid(s.socket))).toBe(d.pid!);
 		expect(s.stubLog()).toBe("");
 	}, 20_000);
 
