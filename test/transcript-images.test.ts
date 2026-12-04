@@ -247,7 +247,10 @@ describe("parsers: images", () => {
 describe("tailer: images", () => {
 	let dir: string;
 	let tailer: TranscriptTailer;
-	const paths = new Map<string, { path: string; harness: string }>();
+	const paths = new Map<
+		string,
+		{ path: string; harness: string; guess?: boolean }
+	>();
 
 	beforeEach(() => {
 		dir = mkdtempSync(join(tmpdir(), "pulsar-images-"));
@@ -257,7 +260,10 @@ describe("tailer: images", () => {
 			resolve: (id) => {
 				const p = paths.get(id);
 				return p
-					? { source: { kind: "file", path: p.path }, parse: parse(p.harness) }
+					? {
+							source: { kind: "file", path: p.path, guess: p.guess },
+							parse: parse(p.harness),
+						}
 					: null;
 			},
 		});
@@ -290,6 +296,29 @@ describe("tailer: images", () => {
 			reason: "not_found",
 		});
 		expect(await tailer.image("claude:one", "u1#1#img9")).toEqual({
+			ok: false,
+			reason: "not_found",
+		});
+	});
+
+	test("a folder guess cannot redirect an image from the watched session", async () => {
+		const file = join(dir, "mine.jsonl");
+		const other = join(dir, "other.jsonl");
+		write(file, [claudeUser("u1", [claudeImage(PNG)])]);
+		write(other, [claudeUser("u1", [claudeImage(JPEG, "image/jpeg")])]);
+		paths.set("c", { path: file, harness: "claude" });
+		const off = tailer.subscribe("c", () => {});
+		await tailer.ready("c");
+		const page = (await tailer.read("c"))!;
+		const image = page.events[0]!.images![0]!;
+		paths.set("c", { path: other, harness: "claude", guess: true });
+		expect(await tailer.image("c", image.id)).toEqual({
+			ok: true,
+			mediaType: "image/png",
+			data: PNG_BYTES,
+		});
+		off();
+		expect(await tailer.image("c", image.id)).toEqual({
 			ok: false,
 			reason: "not_found",
 		});

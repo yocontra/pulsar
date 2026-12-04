@@ -1095,6 +1095,25 @@ describe("tailer", () => {
 		expect(c.events[1]?.id).toBe("n1");
 	});
 
+	test("a file removed between ticks emits a gap when its replacement appears", async () => {
+		const file = join(dir, "rotate.jsonl");
+		writeFileSync(file, line("old", "previous session"));
+		sources.set("p", fileSource(file));
+		make({ pollMs: 60_000 });
+		const c = collector();
+		tailer.subscribe("p", c.fn);
+		await tailer.ready("p");
+		rmSync(file);
+		await tailer.poke("p");
+		writeFileSync(file, line("new", "replacement"));
+		await tailer.poke("p");
+		await until(() => c.events.some((e) => e.id === "new"), 2000);
+		expect(c.events.map((e) => (e.kind === "system" ? e.text : e.id))).toEqual([
+			"gap",
+			"new",
+		]);
+	});
+
 	test("one ref-counted watcher per agent, shared by subscribers", async () => {
 		const file = join(dir, "pi.jsonl");
 		copyFileSync(PI, file);
@@ -1245,6 +1264,10 @@ describe("tailer", () => {
 		appendFileSync(mine, line("m2", "two"));
 		await c.wait(1);
 		expect(c.events.map((e) => e.id)).toEqual(["m2"]);
+		expect((await tailer.read("p"))!.events.map((e) => e.id)).toEqual([
+			"m1",
+			"m2",
+		]);
 	});
 
 	test("a lookup that misses keeps following the file", async () => {
@@ -1349,6 +1372,7 @@ describe("service transcripts", () => {
 	let file: string;
 	/** The resolver misses (a folder scan under load, a registry update with another cwd). */
 	let miss = false;
+	let guess: string | undefined;
 
 	function fakeCaller(principal: Principal) {
 		const controller = new AbortController();
@@ -1366,6 +1390,7 @@ describe("service transcripts", () => {
 		file = join(dir, "pi.jsonl");
 		copyFileSync(PI, file);
 		miss = false;
+		guess = undefined;
 		store = new Store(":memory:");
 		service = new PulsarService({
 			store,
@@ -1376,7 +1401,7 @@ describe("service transcripts", () => {
 				resolve: (agent: Agent) =>
 					!miss && agent.sessionId === "with-log"
 						? {
-								source: { kind: "file", path: file },
+								source: { kind: "file", path: guess ?? file, guess: !!guess },
 								parse: support("pi").parse,
 							}
 						: null,
@@ -1559,6 +1584,23 @@ describe("service transcripts", () => {
 		await expect(
 			service.transcripts.page(agent.id, "not-a-cursor"),
 		).rejects.toMatchObject({ code: "bad_cursor" });
+	});
+
+	test("search and cache metadata stay on the watched transcript during a folder guess", async () => {
+		const agent = add("with-log");
+		const off = service.transcripts.subscribe(agent.id, () => {});
+		await service.transcripts.ready(agent.id);
+		const stamp = await service.transcripts.stamp(agent.id);
+		guess = join(dir, "other.jsonl");
+		writeFileSync(guess, line("other", "another session"));
+		expect(await service.transcripts.source(agent.id)).toMatchObject({
+			path: file,
+		});
+		expect(await service.transcripts.stamp(agent.id)).toBe(stamp);
+		off();
+		expect(await service.transcripts.source(agent.id)).toMatchObject({
+			path: guess,
+		});
 	});
 
 	test("a lookup that misses for a moment never makes a transcript unavailable", async () => {

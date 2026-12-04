@@ -95,9 +95,6 @@ export class Transcripts {
 		attempt: number,
 	) => void;
 	private readonly lookup: (agentId: string) => Agent | undefined;
-	private readonly resolve: (
-		agent: Agent,
-	) => ResolvedTranscript | null | Promise<ResolvedTranscript | null>;
 	/** Agents on other machines (pool addresses), read through their home node. */
 	remote: RemoteTranscripts | null = null;
 	/** True when an id belongs to another machine: the local lookup misses and it is a pool address. */
@@ -141,7 +138,6 @@ export class Transcripts {
 		// A custom resolver (tests, subagents) knows no harness: not found yet.
 		this.missing =
 			opts.missing ?? (opts.resolve ? () => "not_found" : driverMissing);
-		this.resolve = resolve;
 		this.tailer = new TranscriptTailer({
 			resolve: (id) => {
 				const agent = this.lookup(id);
@@ -183,8 +179,7 @@ export class Transcripts {
 	 * none.
 	 */
 	async stamp(agentId: string): Promise<string | null> {
-		const agent = this.lookup(agentId);
-		const r = agent ? await this.resolve(agent) : null;
+		const r = await this.tailer.resolve(agentId);
 		if (!r) return null;
 		if (r.source.kind === "poll")
 			return `poll:${Math.floor(Date.now() / 30_000)}`;
@@ -215,8 +210,7 @@ export class Transcripts {
 		| null
 	> {
 		if (discover && !this.lookup(agentId)) await this.ensure(agentId);
-		const agent = this.lookup(agentId);
-		const r = agent ? await this.resolve(agent) : null;
+		const r = await this.tailer.resolve(agentId);
 		if (!r) return null;
 		if (r.source.kind === "poll") return { kind: "poll" };
 		try {

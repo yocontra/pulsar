@@ -624,6 +624,19 @@ describe("Codex thread names", () => {
 		expect(index.get("t1")).toBeUndefined();
 	});
 
+	test("removing the index clears searchable names and partial records", async () => {
+		const file = join(tempDir(), "session_index.jsonl");
+		const index = new CodexNameIndex(() => file);
+		writeFileSync(file, '{"id":"one","thread_name":"Old"}\n{"id":"torn"');
+		await index.refresh();
+		rmSync(file);
+		await index.refresh();
+		expect(index.matches([])).toEqual([]);
+		writeFileSync(file, '{"id":"two","thread_name":"New"}\n');
+		await index.refresh();
+		expect(index.matches([])).toEqual([{ id: "two", name: "New" }]);
+	});
+
 	test("codexNames reports names for agents with a thread, as the user's", async () => {
 		const file = join(tempDir(), "session_index.jsonl");
 		writeFileSync(

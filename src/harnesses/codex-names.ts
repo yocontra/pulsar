@@ -38,21 +38,25 @@ export class CodexNameIndex {
 		return this.reading;
 	}
 
+	private reset(ino: number) {
+		this.names.clear();
+		this.offset = 0;
+		this.rest = "";
+		this.decoder = new TextDecoder();
+		this.ino = ino;
+	}
+
 	private async readAppended() {
 		const path = this.file();
 		let st: Awaited<ReturnType<typeof stat>>;
 		try {
 			st = await stat(path);
-		} catch {
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT" && this.ino !== -1)
+				this.reset(-1);
 			return;
 		}
-		if (st.ino !== this.ino || st.size < this.offset) {
-			this.names.clear();
-			this.offset = 0;
-			this.rest = "";
-			this.decoder = new TextDecoder();
-			this.ino = st.ino;
-		}
+		if (st.ino !== this.ino || st.size < this.offset) this.reset(st.ino);
 		if (st.size === this.offset) return;
 		const fh = await open(path, "r");
 		try {

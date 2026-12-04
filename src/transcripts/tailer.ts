@@ -63,6 +63,19 @@ export interface ResolvedTranscript {
 	turnFailed?: (tail: string) => boolean;
 }
 
+/** A folder scan can guess another session's file while this one is open. */
+function selectSource(
+	current: ResolvedTranscript | null | undefined,
+	next: ResolvedTranscript | null,
+): ResolvedTranscript | null {
+	return current?.source.kind === "file" &&
+		next?.source.kind === "file" &&
+		next.source.guess &&
+		next.source.path !== current.source.path
+		? current
+		: next;
+}
+
 /** Finds an agent's transcript now; null when it has none (yet). Called again on every miss. */
 export type TranscriptResolver = (
 	agentId: string,
@@ -178,10 +191,11 @@ async function contentStart(
 	let window = 4096;
 	while (pos < st.size) {
 		const buf = await readRange(path, pos, Math.min(st.size, pos + window));
+		if (!buf.length) return null; // Truncated since stat.
 		const nl = buf.indexOf(NEWLINE);
 		if (nl >= 0) return pos + nl + 1;
 		pos += buf.length;
-		window *= 2;
+		window = Math.min(window * 2, MAX_READ);
 	}
 	return null;
 }
@@ -200,7 +214,7 @@ async function lastLineEnd(
 		const nl = buf.lastIndexOf(NEWLINE);
 		if (nl >= 0) return lo + nl + 1;
 		hi = lo;
-		window *= 2;
+		window = Math.min(window * 2, MAX_READ);
 	}
 	return floor;
 }
@@ -546,6 +560,7 @@ class Watcher {
 			this.resolved = null;
 			return;
 		}
+		const replacing = this.ino !== -1;
 		this.ino = st.ino;
 		const start = await contentStart(this.path, resolved.source.headerLine);
 		this.start = start ?? 0;
@@ -558,6 +573,7 @@ class Watcher {
 			this.state = newParseState({ atStart: true, cwd: resolved.cwd ?? null });
 		}
 		this.watchFile();
+		if (replacing) this.emit([gapEvent()]);
 	}
 
 	/**
@@ -570,15 +586,13 @@ class Watcher {
 		this.resolvedAt = Date.now();
 		let next: ResolvedTranscript | null = null;
 		try {
-			next = await this.opts.resolve(this.agentId);
+			next = selectSource(this.resolved, await this.opts.resolve(this.agentId));
 		} catch (e) {
 			debugLog(
 				`transcript resolve ${this.agentId} failed: ${(e as Error).message}`,
 			);
 		}
 		if (this.closed || next?.source.kind !== "file") return;
-		// The newest file of a folder may be another session's: keep ours.
-		if (next.source.guess && next.source.path !== this.path) return;
 		if (next.source.path === this.path) {
 			this.resolved = next;
 			return;
@@ -838,6 +852,12 @@ export class TranscriptTailer {
 		return this.watchers.get(agentId)?.subs.size ?? 0;
 	}
 
+	/** Resolve pages, attachments and search metadata against the same session as live events. */
+	async resolve(agentId: string): Promise<ResolvedTranscript | null> {
+		const next = await this.opts.resolve(agentId);
+		return selectSource(this.watchers.get(agentId)?.source, next);
+	}
+
 	/**
 	 * One page of history, newest page first. Returns null when the agent has
 	 * no transcript. Throws on a cursor this source did not hand out.
@@ -854,7 +874,7 @@ export class TranscriptTailer {
 		// update with another cwd): the source a live watcher follows still
 		// answers, so a page never says "no transcript" for one it is streaming.
 		const resolved =
-			(await this.opts.resolve(agentId)) ??
+			(await this.resolve(agentId)) ??
 			this.watchers.get(agentId)?.source ??
 			null;
 		if (!resolved) return null;
@@ -880,7 +900,7 @@ export class TranscriptTailer {
 	 */
 	async image(agentId: string, imageId: string): Promise<ImageResult> {
 		const missing: ImageResult = { ok: false, reason: "not_found" };
-		const resolved = await this.opts.resolve(agentId);
+		const resolved = await this.resolve(agentId);
 		if (resolved?.source.kind === "poll")
 			return (await resolved.source.image?.(imageId)) ?? missing;
 		const at = this.images.get(agentId, imageId);
