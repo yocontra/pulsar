@@ -110,7 +110,7 @@ if (operation === "get-conversation-metadata") {
 				throw new Error(
 					`${event} hook for ${conversationId} (invocation ${invocationNum}) exited with ${signal ?? code}. ${stderr.trim()}`.trim(),
 				);
-			return JSON.parse(stdout);
+			return stdout === "" ? null : JSON.parse(stdout);
 		};
 		const bus = new DaemonClient();
 		const op = await operator();
@@ -419,8 +419,8 @@ if (operation === "get-conversation-metadata") {
 				daemon.service.registry.view(daemon.service.registry.get(id)!)
 					.capabilities,
 			).toMatchObject({ wake: true, steer: true, stop: false });
-			// PreToolUse fast-path returns {} when no stop is pending, and denies when a stop is pending.
-			expect(await hook("PreToolUse", unbound, sessionId, 0)).toEqual({});
+			// agy denies a PreToolUse `{}`, so with no stop pending the hook prints nothing.
+			expect(await hook("PreToolUse", unbound, sessionId, 0)).toBeNull();
 			mkdirSync(join(directory, "..", "conversations"), { recursive: true });
 			const convDb = new DatabaseSync(
 				join(directory, "..", "conversations", `${sessionId}.db`),

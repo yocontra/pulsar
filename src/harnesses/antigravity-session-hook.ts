@@ -19,10 +19,16 @@ type HookOutput = {
 };
 type HookMessage = { id: string; text: string };
 
-/** Antigravity reads one JSON object from stdout before it invokes the model. */
+/**
+ * Antigravity reads one JSON object from stdout before it invokes the model.
+ * `PreToolUse` is different: agy 1.5.25 treats `{}` (no `decision`) as a deny,
+ * and `"allow"` would skip the user's own permission rules. Empty stdout fails
+ * open into the normal permission flow, so that hook writes nothing (`null`)
+ * unless the operator asked to stop.
+ */
 export async function antigravitySessionHook(
 	raw: string,
-	write: (result: HookOutput) => Promise<void>,
+	write: (result: HookOutput | null) => Promise<void>,
 ) {
 	const client = new DaemonClient();
 	const deadline = Date.now() + (ANTIGRAVITY_HOOK_TIMEOUT_SECONDS - 2) * 1000;
@@ -30,7 +36,8 @@ export async function antigravitySessionHook(
 	let messages: HookMessage[] = [];
 	let afterInvocation = false;
 	let pre = false;
-	let preTool = false;
+	// Unknown until stdin parses; unparsed input must never print `{}`.
+	let preTool = true;
 	let continueTurn = false;
 	let terminate = false;
 	let denyTool = false;
@@ -39,7 +46,7 @@ export async function antigravitySessionHook(
 		const start = input.hookEventName === "SessionStart";
 		afterInvocation = input.hookEventName === "PostInvocation";
 		pre = input.hookEventName === "PreInvocation";
-		preTool = input.hookEventName === "PreToolUse";
+		preTool = input?.hookEventName === "PreToolUse";
 		const end = input.hookEventName === "Stop";
 		const status =
 			pre &&
@@ -172,8 +179,10 @@ export async function antigravitySessionHook(
 	}
 	try {
 		await write(
-			denyTool && preTool
-				? { decision: "deny", reason: "Stopped by the Pulsar operator." }
+			preTool
+				? denyTool
+					? { decision: "deny", reason: "Stopped by the Pulsar operator." }
+					: null
 				: terminate && (afterInvocation || pre)
 					? { terminationBehavior: "terminate" }
 					: continueTurn

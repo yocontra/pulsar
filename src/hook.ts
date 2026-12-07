@@ -431,6 +431,7 @@ export async function runHook(
 			await readStdin(),
 			(result) =>
 				new Promise<void>((resolve, reject) => {
+					if (result === null) return resolve();
 					process.stdout.write(`${JSON.stringify(result)}\n`, (err) =>
 						err ? reject(err) : resolve(),
 					);
