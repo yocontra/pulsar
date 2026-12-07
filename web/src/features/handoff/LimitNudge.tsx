@@ -1,5 +1,6 @@
 /**
- * The session header's handoff offer when the harness is stopped by a plan
+ * The session header's handoff offer (next to the limit chip, LimitChip.tsx)
+ * when the harness is stopped by a plan
  * limit: the agent is not working and a limit on its machine is reached and
  * not yet reset. Nothing shows otherwise, so a working agent is never told
  * to hand off.

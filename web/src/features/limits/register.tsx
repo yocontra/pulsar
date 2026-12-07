@@ -13,7 +13,7 @@ import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 
 const none = () => <></>;
-const LimitChip = lazy<{ agentId: string; mobile: boolean }>(
+const LimitChip = lazy<{ agentId: string; mobile: boolean; handoff: boolean }>(
 	() => import("./LimitChip.tsx"),
 	none,
 );
@@ -30,7 +30,16 @@ registerSlot("session.header", {
 	id: "limits",
 	component: observer(({ agent, mobile }: SlotProps["session.header"]) =>
 		can("usage") && !agent.id.includes("/sub:") ? (
-			<LimitChip agentId={agent.id} mobile={mobile} />
+			<LimitChip
+				agentId={agent.id}
+				mobile={mobile}
+				handoff={
+					can("send") &&
+					agent.hasTranscript &&
+					agent.sessionFrom !== "folder" &&
+					agent.state !== "busy"
+				}
+			/>
 		) : null,
 	),
 });

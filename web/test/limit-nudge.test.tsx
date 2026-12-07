@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { LimitState } from "../src/api/types.ts";
 import { queryClient } from "../src/data/hooks.ts";
 import LimitNudge from "../src/features/handoff/LimitNudge.tsx";
+import LimitChip from "../src/features/limits/LimitChip.tsx";
 
 const id = "codex:a1";
 const limit = (o: Partial<LimitState>): LimitState => ({
@@ -44,5 +45,16 @@ describe("limit nudge", () => {
 			"",
 		);
 		expect(render([limit({ resetsAt: Date.now() - 1000 })], false)).toBe("");
+	});
+	test("the limit chip offers the handoff only when asked to", () => {
+		queryClient.setQueryData(["agentUsage", id], { limits: [limit({})] });
+		const chip = (handoff: boolean) =>
+			renderToStaticMarkup(
+				<LimitChip agentId={id} mobile={false} handoff={handoff} />,
+			);
+		expect(chip(true)).toContain('data-testid="limit-chip"');
+		expect(chip(true)).toContain('data-testid="limit-nudge"');
+		expect(chip(false)).toContain('data-testid="limit-chip"');
+		expect(chip(false)).not.toContain("limit-nudge");
 	});
 });
