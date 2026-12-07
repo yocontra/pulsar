@@ -7,6 +7,8 @@ import { loadState, saveDeclined, saveState } from "../src/setup/state.ts";
 import { byClient, kindSummary, rows } from "../src/setup/ui.ts";
 import { stripAnsi } from "../src/style.ts";
 
+const ESC = String.fromCharCode(27);
+
 describe("setup logo", () => {
 	const opts = { subtitle: "9.9.9 · new install", color: "none" as const };
 
@@ -42,10 +44,10 @@ describe("setup logo", () => {
 
 	test("truecolor frames use 24-bit colour, basic ones named colours, none plain text", () => {
 		const t = logoFrame(LOGO_SECONDS, { ...opts, color: "truecolor" }).join("");
-		expect(t).toMatch(/\x1b\[38;2;\d+;\d+;\d+m/);
+		expect(t).toMatch(new RegExp(`${ESC}\\[38;2;\\d+;\\d+;\\d+m`));
 		const b = logoFrame(LOGO_SECONDS, { ...opts, color: "basic" }).join("");
-		expect(b).not.toMatch(/\x1b\[38;2;/);
-		expect(b).toMatch(/\x1b\[3\dm/);
+		expect(b).not.toContain(`${ESC}[38;2;`);
+		expect(b).toMatch(new RegExp(`${ESC}\\[3\\dm`));
 		expect(logoFrame(LOGO_SECONDS, opts).join("")).not.toContain("\x1b");
 	});
 

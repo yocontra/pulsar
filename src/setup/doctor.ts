@@ -19,7 +19,6 @@ import { envPort } from "../http/config.ts";
 import type { DiagFacts, DiagHarness } from "../http/wire.ts";
 import type { LagStats } from "../service/jobs.ts";
 import type { PoolMachine } from "../service/pool.ts";
-import { style } from "../style.ts";
 import type { AppStatus } from "../types.ts";
 import { PROTOCOL_VERSION } from "../types.ts";
 import { newer } from "../util.ts";
