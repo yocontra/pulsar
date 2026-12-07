@@ -15,7 +15,11 @@ const PROVE_LATER =
 
 async function ask(question: string): Promise<boolean> {
 	const rl = createPrompt({ input: process.stdin, output: process.stdout });
-	const answer = (await rl.question(`${question} [Y/n] `)).trim().toLowerCase();
+	const answer = (
+		await rl.question(`${style.bold(question)} ${style.dim("[Y/n]")} `)
+	)
+		.trim()
+		.toLowerCase();
 	rl.close();
 	return answer === "" || answer === "y" || answer === "yes";
 }
@@ -65,12 +69,12 @@ export function findProvenPasskey(
 export async function offerProveHuman(opts: {
 	yes: boolean;
 	prove: boolean;
-}): Promise<void> {
+}): Promise<boolean> {
 	const tty = process.stdin.isTTY && process.stdout.isTTY;
-	if (!tty || (opts.yes && !opts.prove)) return;
+	if (!tty || (opts.yes && !opts.prove)) return false;
 	const { appUrlOrReason } = await import("../http/config.ts");
 	const r = await appUrlOrReason();
-	if ("reason" in r) return;
+	if ("reason" in r) return false;
 	const url = `${r.url.replace(/\/?$/, "/")}#/prove`;
 	const client = new DaemonClient();
 	try {
@@ -81,23 +85,26 @@ export async function offerProveHuman(opts: {
 			registration: { role: "cli" },
 		});
 		const existing = await listPasskeys(client);
-		if (!opts.prove && existing.length > 0) return;
+		if (!opts.prove && existing.length > 0) return false;
+		const { loadState, saveDeclined } = await import("./state.ts");
+		// Turned down before: setup doesn't ask again (`--prove` still does).
+		if (!opts.prove && loadState()?.declined?.includes("passkey")) return false;
 		if (
 			!opts.prove &&
 			!(await ask(
-				"\nSet up a passkey for approvals now? Your device's passkey (Face ID, Touch ID, Windows Hello, or your device PIN) proves to Pulsar that it's you.",
+				`\nSet up a passkey for approvals? ${style.dim("(Face ID, Touch ID, Windows Hello or a PIN proves it's you)")}`,
 			))
 		) {
-			console.log(PROVE_LATER);
-			return;
+			saveDeclined("passkey");
+			console.log(style.dim(PROVE_LATER));
+			return false;
 		}
 		const before = snapshotPasskeys(existing);
-		console.log(
-			`\nOpen this on any device signed in to your tailnet:\n  ${url}`,
-		);
-		if (await ask("Open it in this machine's browser?")) await openUrl(url);
+		const opened = await openUrl(url);
 		const { terminalQr } = await import("./mesh.ts");
-		console.log(`\nOr scan it with a phone:\n${await terminalQr(url)}`);
+		console.log(
+			`\n${style.dim(opened ? "Opened" : "Open")} ${style.url(url)}\n${style.dim("or scan it on a device in your tailnet:")}\n${await terminalQr(url)}`,
+		);
 		const proof = await waitForPasskey(() => listPasskeys(client), before);
 		console.log(
 			proof?.kind === "added"
@@ -106,10 +113,12 @@ export async function offerProveHuman(opts: {
 					? `${style.sym.ok} ${style.ok("Proven:")} passkey '${proof.label}' verified on this machine.`
 					: `Skipped. ${PROVE_LATER}`,
 		);
+		return true;
 	} catch (e) {
 		console.log(
 			`Could not check for a passkey: ${(e as Error).message}. ${PROVE_LATER}`,
 		);
+		return false;
 	} finally {
 		client.close();
 	}
@@ -174,10 +183,9 @@ const OPENERS: Partial<Record<NodeJS.Platform, string>> = {
 	win32: "explorer",
 };
 
-async function openUrl(url: string) {
+/** Opens `url` in this machine's browser; false when there is none. */
+async function openUrl(url: string): Promise<boolean> {
 	const { runCommand } = await import("./service.ts");
 	const opener = OPENERS[process.platform] ?? "xdg-open";
-	const r = await runCommand(opener, [url]);
-	if (!r.ok)
-		console.log(`Could not open a browser here; open ${url} yourself.`);
+	return (await runCommand(opener, [url])).ok;
 }

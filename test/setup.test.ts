@@ -204,7 +204,7 @@ describe("pulsar setup", () => {
 		// --dry-run returns before anything runs, so no real launchctl or tailscale.
 		const r = run(home, ["setup", "--dry-run", "--client", "cursor"]);
 		expect(r.code).toBe(0);
-		expect(r.out).toContain("[mesh] ask whether to turn on the agent mesh");
+		expect(r.out).toMatch(/\[mesh\] +ask whether to turn on the agent mesh/);
 		expect(r.out).not.toContain("[claude-approvals]");
 		const yes = run(home, [
 			"setup",
@@ -221,7 +221,7 @@ describe("pulsar setup", () => {
 			"--client",
 			"cursor",
 		]);
-		expect(mesh.out).toContain("[mesh] turn on the agent mesh");
+		expect(mesh.out).toMatch(/\[mesh\] +turn on the agent mesh/);
 		// Mesh options need --mesh.
 		const cert = run(home, [
 			"setup",
@@ -242,15 +242,13 @@ describe("pulsar setup", () => {
 		homes.push(bare);
 		const r = run(bare, ["setup", "--dry-run", "--client", "none"]);
 		expect(r.code).toBe(0);
-		expect(r.out).toContain(
-			"Configuring:  no agents (only the `pulsar` command)",
-		);
+		expect(r.out).toContain("Agents  none (only the `pulsar` command)");
 		const none = run(bare, ["setup", "--dry-run"]);
 		expect(none.code).toBe(0);
 		expect(none.out).toContain(
-			"Configuring:  no agents (only the `pulsar` command; supported:",
+			"Agents  none (only the `pulsar` command; supported:",
 		);
-		expect(none.out).toContain("[mesh] ask whether to turn on the agent mesh");
+		expect(none.out).toMatch(/\[mesh\] +ask whether to turn on the agent mesh/);
 	});
 
 	test("--yes --mesh applies the agent configs, then runs `pulsar mesh on`", () => {
@@ -286,11 +284,12 @@ describe("pulsar setup", () => {
 			"--client",
 			"cursor,copilot,opencode",
 		]);
-		expect(r.out).toContain("✓ [cursor]");
+		// One result row per agent, not one per file.
+		expect(r.out).toMatch(/✓ \[cursor\] +MCP server\n/);
+		expect(r.out).toMatch(/✓ \[opencode\] +MCP server · 2 skills\n/);
+		expect(r.out).not.toContain("set mcpServers.pulsar");
 		// The mesh stays off and setup says how to turn it on.
-		expect(r.out).toContain(
-			"The agent mesh is off. `pulsar mesh on` turns it on",
-		);
+		expect(r.out).toContain("Mesh  off · `pulsar mesh on`");
 		expect(existsSync(join(home, ".pulsar-state", "settings.json"))).toBe(
 			false,
 		);
@@ -351,14 +350,13 @@ describe("pulsar setup", () => {
 		// even without --yes or a terminal, no rewrites, no new backups.
 		const again = run(home, ["setup", "--client", "cursor,copilot,opencode"]);
 		expect(again.code).toBe(0);
-		expect(again.out).toContain("checking the existing install");
-		expect(again.out).toContain(
-			"Nothing to change: this install is up to date.",
-		);
-		expect(again.out).toMatch(/already up to date: \d+ item\(s\) \(build, /);
+		expect(again.out).toContain(" · up to date");
+		expect(again.out).toMatch(/✓ Up to date · \d+ items/);
 		expect(again.out).not.toContain("Run again with --yes");
-		expect(again.out).not.toContain("✓ [copilot]");
+		expect(again.out).not.toContain("[copilot]");
 		expect(again.out).not.toContain("Turn on the agent mesh?");
+		// Nothing changed: no next steps, no mesh hint.
+		expect(again.out).not.toContain("Next  ");
 		expect(backups()).toEqual(before);
 		// Every undo entry stays recorded.
 		expect(undoCount()).toBe(recorded);
@@ -371,19 +369,23 @@ describe("pulsar setup", () => {
 		);
 		const drift = run(home, ["setup", "--client", "cursor,copilot,opencode"]);
 		expect(drift.code).toBe(1);
-		expect(drift.out).toMatch(
-			/- \[cursor\] set mcpServers\.pulsar in .* \(out of date\)/,
-		);
-		expect(drift.out).not.toContain("- [copilot]");
+		expect(drift.out).toMatch(/\[cursor\] +MCP server +repair\n/);
+		expect(drift.out).not.toContain("[copilot]");
+		// Without a terminal even a repair needs --yes.
 		expect(drift.out).toContain("Run again with --yes");
+		// --dry-run is the audit view: every file.
+		expect(
+			run(home, ["setup", "--dry-run", "--client", "cursor,copilot,opencode"])
+				.out,
+		).toMatch(/- \[cursor\] set mcpServers\.pulsar in .* \(out of date\)/);
 		const repaired = run(home, [
 			"setup",
 			"--yes",
 			"--client",
 			"cursor,copilot,opencode",
 		]);
-		expect(repaired.out).toContain("✓ [cursor]");
-		expect(repaired.out).not.toContain("✓ [copilot]");
+		expect(repaired.out).toMatch(/✓ \[cursor\] +MCP server/);
+		expect(repaired.out).not.toContain("[copilot]");
 		expect(
 			JSON.parse(readFileSync(cursorFile, "utf8")).mcpServers.pulsar.command,
 		).toBe(cursor.mcpServers.pulsar.command);
@@ -424,11 +426,9 @@ describe("pulsar setup", () => {
 		const home = fakeHome();
 		const shim = join(home, ".local", "bin", "pulsar");
 		const r = run(home, ["setup", "--yes", "--client", "cursor"]);
-		expect(r.out).toContain(
-			"✓ [pulsar] put the `pulsar` command in ~/.local/bin",
-		);
-		// PATH here is /usr/bin:/bin: setup says what to add.
-		expect(r.out).toContain("~/.local/bin is not on your PATH");
+		expect(r.out).toMatch(/✓ \[pulsar\] +build · `pulsar` command/);
+		// PATH here is /usr/bin:/bin: setup says what to add, once.
+		expect(r.out.match(/is not on PATH/g)?.length).toBe(1);
 		expect(r.out).toContain('export PATH="$HOME/.local/bin:$PATH"');
 		const v = spawnSync(shim, ["--version"], {
 			encoding: "utf8",
@@ -868,7 +868,9 @@ describe("Claude approvals hook", () => {
 		expect(r.code).toBe(0);
 		expect(r.out).not.toContain("[claude-approvals]");
 		expect(ours(home).length).toBe(0);
-		expect(r.out).toContain("`pulsar mesh on` turns it on");
+		expect(r.out).toContain("Mesh  off · `pulsar mesh on`");
+		// A single setting is counted, the MCP server is not.
+		expect(r.out).toMatch(/\[claude\] +\d+ hooks · 2 skills · 1 setting/);
 	}, 60_000);
 
 	test("an existing install never asks about the approvals hook again, and repairs a drifted one", () => {
@@ -885,8 +887,7 @@ describe("Claude approvals hook", () => {
 		const again = run(home, args, on);
 		expect(again.code).toBe(0);
 		expect(again.out).not.toContain(question);
-		expect(again.out).toContain("Nothing to change");
-		expect(again.out).toContain("is up to date");
+		expect(again.out).toMatch(/✓ Up to date · \d+ items/);
 		// The mesh question was answered by the first run: only the hint now.
 		expect(
 			run(home, ["setup", "--dry-run", "--client", "claude"]).out,
@@ -900,14 +901,13 @@ describe("Claude approvals hook", () => {
 		writeFileSync(settings(home), JSON.stringify(drifted));
 		const repair = run(home, args, on);
 		expect(repair.code).toBe(0);
-		expect(repair.out).toContain("[claude-approvals]");
-		expect(repair.out).toContain("(out of date: updates it)");
+		expect(repair.out).toMatch(/\[claude-approvals\] +relay .* repair/);
 		expect(repair.out).not.toContain(question);
+		expect(repair.out).not.toContain("Apply?");
 		expect(repair.out).toContain("updated the PermissionRequest hook");
 		// It changed something: it must not claim everything was up to date.
-		expect(repair.out).toContain("Nothing to approve:");
-		expect(repair.out).not.toContain("Nothing to change");
-		expect(repair.out).not.toContain("Everything was already up to date");
+		expect(repair.out).toContain("Done");
+		expect(repair.out).not.toContain("Up to date");
 		expect(ours(home).length).toBe(1);
 		expect(ours(home)[0]!.hooks[0]!.timeout).toBe(86_400);
 	}, 60_000);
@@ -924,7 +924,7 @@ describe("Claude approvals hook", () => {
 		expect(first.code).toBe(0);
 		// No passkey enrolled on this machine yet: setup says what that means.
 		expect(first.out).toContain(
-			"approvals on this machine need a passkey here: open Prove Human in this machine's app",
+			"approvals need a passkey on this machine: `pulsar mesh on --prove`",
 		);
 		expect(run(home, args, on).code).toBe(0);
 		const mine = ours(home);
@@ -952,11 +952,11 @@ describe("Claude approvals hook", () => {
 		);
 		// With the app on but no passkey here, doctor says prompts can't be approved yet.
 		expect(run(home, ["doctor"], on).out).toContain(
-			"Claude Code approvals: approvals on this machine need a passkey here",
+			"Claude Code approvals: approvals need a passkey on this machine",
 		);
 
 		const off = run(home, [...args, "--no-approvals"], on);
-		expect(off.out).toContain("remove the PermissionRequest hook");
+		expect(off.out).toMatch(/\[claude\] +remove the approvals hook/);
 		expect(ours(home).length).toBe(0);
 		expect(read(home).hooks?.PermissionRequest?.length).toBe(1);
 

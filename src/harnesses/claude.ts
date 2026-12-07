@@ -438,6 +438,7 @@ function claudeChildHookActions(ctx: SetupContext): Action[] {
 		};
 		return {
 			client: "claude",
+			kind: "hook",
 			describe: `add a ${event} hook for the Claude subagent inbox`,
 			apply: () => addHook(claudeSettings(), event, CHILD_HOOK_MARKER, group),
 			check: () =>
@@ -464,6 +465,7 @@ function claudeTurnHookActions(ctx: SetupContext): Action[] {
 		"StopFailure",
 	].map((event) => ({
 		client: "claude",
+		kind: "hook",
 		describe: `add a ${event} hook for turn-scoped Stop`,
 		apply: () => addHook(claudeSettings(), event, marker, { hooks: [hook] }),
 		check: () =>
@@ -723,6 +725,7 @@ export const claude: HarnessDriver = {
 				? [
 						{
 							client: "claude",
+							kind: "mcp",
 							describe: "claude mcp add-json pulsar --scope user",
 							apply: () => {
 								tryCli("claude", [
@@ -766,6 +769,7 @@ export const claude: HarnessDriver = {
 				: []),
 			{
 				client: "claude",
+				kind: "setting",
 				describe: `set crossSessionInbound: "accept" in ${claudeSettings()} (allow Pulsar messages in sessions that skip permission prompts)`,
 				apply: () =>
 					editJson(claudeSettings(), ["crossSessionInbound"], "accept"),

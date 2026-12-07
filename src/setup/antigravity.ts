@@ -78,6 +78,7 @@ export function withAntigravityWake(
 				...setup.plan(ctx),
 				...[...EVENTS, "PostInvocation", "Stop"].map((event) => ({
 					client: "antigravity",
+					kind: "hook" as const,
 					describe: `add a ${event} hook in ~/.gemini/config/hooks.json for native message wake`,
 					apply: () => updateNamedHook(file, GROUP, event, MARKER, hook),
 					check: () => namedHookIsCurrent(file, GROUP, event, MARKER, hook),
@@ -91,6 +92,7 @@ export function withAntigravityWake(
 				})),
 				{
 					client: "antigravity",
+					kind: "hook",
 					describe:
 						"add a PreToolUse hook in ~/.gemini/config/hooks.json for immediate Stop",
 					apply: () =>

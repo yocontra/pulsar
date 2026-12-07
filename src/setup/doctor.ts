@@ -151,22 +151,37 @@ async function harnessVersion(
  * for nothing.
  */
 export async function runDoctor(
-	opts: { quiet?: boolean; meshOnly?: boolean; json?: boolean } = {},
+	opts: {
+		quiet?: boolean;
+		meshOnly?: boolean;
+		json?: boolean;
+		/** Print only the checks that need attention, with no heading (setup). */
+		problemsOnly?: boolean;
+	} = {},
 ): Promise<number> {
 	await loadJsonc();
 	let shown = "daemon";
+	let printed = 0;
 	const checks = new Checks(
 		opts.json
 			? undefined
 			: (c) => {
+					// Only what is printed is filtered: the list stays whole.
+					if (opts.problemsOnly && c.level !== "bad") return;
+					if (opts.problemsOnly && !printed++) console.log("");
 					// The mesh checks under their own heading, as before.
-					if (c.group === "mesh" && shown !== "mesh" && !opts.meshOnly)
+					if (
+						c.group === "mesh" &&
+						shown !== "mesh" &&
+						!opts.meshOnly &&
+						!opts.problemsOnly
+					)
 						console.log("agent mesh");
 					shown = c.group;
 					console.log(`  ${checkLine(c)}`);
 				},
 	);
-	if (!opts.json)
+	if (!opts.json && !opts.problemsOnly)
 		console.log(`${style.brand("Pulsar")} ${VERSION} ${style.dim("doctor")}`);
 	const facts = await doctorChecks(checks, opts);
 	if (opts.json) {

@@ -517,7 +517,8 @@ describe("pulsar mesh on", () => {
 		expect(out).toContain("pulsar mesh allow box");
 		expect(out).not.toContain("friend");
 		expect(out).toContain("lid closed");
-		expect(out).toContain("✓ app answers (Pulsar 2.0.0)");
+		expect(out).toContain("✓ app on port 7337 (Pulsar 2.0.0)");
+		expect(out).not.toContain("✓ app on (port");
 		// The URL and QR code come at the very end of setup, from meshOutro.
 		expect(out).not.toContain("Open the app");
 		const end: string[] = [];
@@ -567,7 +568,7 @@ describe("pulsar mesh on", () => {
 		expect(r.ok).toBe(true);
 		expect(r.url).toBe(`https://${DNS}:7337/`);
 		expect(r.service).toBeUndefined();
-		expect(out).toContain("no service manager here");
+		expect(out).toContain("no service manager (no systemd user session)");
 		expect(out).toContain("pulsar daemon --service");
 		expect(m.remote()).toBe(true);
 		expect(readServiceRecord(m.env.stateDir)).toBeNull();

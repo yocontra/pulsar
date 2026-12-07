@@ -357,7 +357,7 @@ async function laptopSleepWarning(
 		if (!batt.ok || !/InternalBattery/.test(batt.stdout)) return null;
 		const g = await run("/usr/bin/pmset", ["-g"]);
 		if (/^\s*SleepDisabled\s+1\b/m.test(g.stdout)) return null;
-		return "This Mac is a laptop: with the lid closed it sleeps and drops off the mesh. Keep it open and on power, or run Pulsar on an always-on machine too.";
+		return "laptop: with the lid closed it sleeps and drops off the mesh (keep it open and on power)";
 	}
 	if (platform === "linux") {
 		if (
@@ -365,7 +365,7 @@ async function laptopSleepWarning(
 			!existsSync("/sys/class/power_supply/BAT1")
 		)
 			return null;
-		return "This machine has a battery: if it suspends on lid close it drops off the mesh (see HandleLidSwitch in logind.conf).";
+		return "laptop: if it suspends with the lid closed it drops off the mesh (HandleLidSwitch in logind.conf)";
 	}
 	return null;
 }
@@ -553,13 +553,13 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 
 	// 3. The app on, served by the always-on service.
 	deps.enableRemote();
-	ok(`app on (port ${port})`);
 	let service: InstallResult | undefined;
 	if (!(await serviceManagerAvailable(deps.service))) {
+		ok(`app on (port ${port})`);
 		// A container or a Linux box without a systemd user session: the
 		// rest of setup still applies; the daemon is started by hand.
 		warn(
-			"no service manager here (no systemd user session): the background service isn't installed. Start the daemon yourself and keep it running, e.g. `tmux new -d -s pulsar 'pulsar daemon --service'`, or with your init system",
+			"no service manager (no systemd user session): keep the daemon running yourself, e.g. `tmux new -d -s pulsar 'pulsar daemon --service'`",
 		);
 	} else {
 		try {
@@ -592,7 +592,7 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 			answered = await probePulsar(self.dnsName, port, deps.fetch, 1000);
 			if (!answered) await wait(500);
 		}
-		if (answered) ok(`app answers (Pulsar ${answered.version})`);
+		if (answered) ok(`app on port ${port} (Pulsar ${answered.version})`);
 		else
 			warn(
 				`the app does not answer yet; see ${deps.service.stateDir.replace(deps.service.home, "~")}/service.log and run \`pulsar doctor\``,
@@ -611,7 +611,7 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 	);
 	if (reports.length === 0)
 		log(
-			"\nNo other devices signed in as you yet. Run `npx pulsar@2 setup` on each machine that runs agents, and turn the mesh on there.",
+			"\nNo other devices yet: run `npx pulsar@2 setup` on your other machines.",
 		);
 	else {
 		log("\nYour devices:");
@@ -624,11 +624,19 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 	return { ok: true, url, service };
 }
 
-/** The end of `pulsar mesh on`: the app's URL, a QR code, and the home-screen hint. */
-export async function meshOutro(url: string, log: (line: string) => void) {
+/**
+ * The end of `pulsar mesh on`: the app's URL, a QR code, and the home-screen
+ * hint. `qr: false` when a QR code was just shown (the passkey's): one is enough.
+ */
+export async function meshOutro(
+	url: string,
+	log: (line: string) => void,
+	opts: { qr?: boolean } = {},
+) {
 	log(`\nOpen the app: ${url}`);
+	if (opts.qr === false) return;
 	log(await terminalQr(url));
 	log(
-		"On your phone: turn Tailscale on, scan this code, then Share → Add to Home Screen.",
+		"On your phone: Tailscale on, scan this, then Share → Add to Home Screen.",
 	);
 }

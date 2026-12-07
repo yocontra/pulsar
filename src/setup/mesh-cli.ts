@@ -161,38 +161,39 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 	const approvals = opts.approvals && claude;
 	const dropHook = !opts.approvals && !!installedApprovalHook();
 
-	console.log(style.bold("Turn on the agent mesh:"));
-	console.log(
-		"  - check Tailscale (installed, running, signed in, MagicDNS on)",
-	);
-	console.log(
+	// The plan is shown only when it is asked about (setup asked already).
+	const ask = !opts.yes && !opts.confirmed;
+	const plan = (line: string) => ask && console.log(line);
+	plan(style.bold("Turn on the agent mesh:"));
+	plan("  - check Tailscale (installed, running, signed in, MagicDNS on)");
+	plan(
 		opts.tls
 			? `  - check your certificate (${tilde(opts.tls.cert)})`
 			: "  - get this machine's HTTPS certificate (`tailscale cert`)",
 	);
-	console.log("  - turn the app on and install the background service");
+	plan("  - turn the app on and install the background service");
 	const approvalsStatus = approvals
 		? await stepStatus(claudeApprovalsStep, {
 				paths: { node: process.execPath, cli },
 			})
 		: null;
 	if (approvals && approvalsStatus !== "current")
-		console.log(
+		plan(
 			`  - [claude] ${
 				approvalsStatus === "stale"
-					? "update the Claude Code approvals hook (its command or timeout is out of date)"
-					: claudeApprovalsStep.describe
+					? "update the approvals hook"
+					: claudeApprovalsStep.summary
 			}`,
 		);
-	if (dropHook) console.log("  - [claude] remove the approvals hook");
+	if (dropHook) plan("  - [claude] remove the approvals hook");
 	if (!opts.yes && !opts.confirmed) {
 		if (!process.stdin.isTTY) {
 			console.log("\nRun again with --yes to apply (no terminal to ask in).");
 			return 1;
 		}
 		if (!(await confirm("\nTurn on the agent mesh?"))) return 1;
+		console.log("");
 	}
-	console.log("");
 
 	const state: SetupState = loadState() ?? {
 		version: VERSION,
@@ -241,7 +242,7 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 
 	let failures = 0;
 	if (approvals) {
-		console.log("");
+		if (approvalsStatus !== "current") console.log("");
 		// Installed already: keep or repair it, never ask again.
 		if (!(await runSetupStep(claudeApprovalsStep, ctx, approvalsStatus)))
 			failures++;
@@ -257,9 +258,9 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 	saveState(state);
 
 	const { offerProveHuman } = await import("./prove.ts");
-	await offerProveHuman({ yes: opts.yes, prove: opts.prove });
+	const shownQr = await offerProveHuman({ yes: opts.yes, prove: opts.prove });
 	const url = r.url;
-	if (url) await meshOutro(url, ctx.log);
+	if (url) await meshOutro(url, ctx.log, { qr: !shownQr });
 	for (const fn of outro) await fn();
 	return failures ? 1 : 0;
 }

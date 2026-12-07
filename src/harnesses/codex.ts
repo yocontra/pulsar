@@ -497,6 +497,7 @@ export const codex: HarnessDriver = {
 				? [
 						{
 							client: "codex",
+							kind: "mcp",
 							describe: "codex mcp add pulsar",
 							apply: () => {
 								tryCli("codex", ["mcp", "remove", "pulsar"]);

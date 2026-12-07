@@ -77,8 +77,18 @@ export function cliUndo(cmd: keyof typeof profileKeys, args: string[]): Undo {
 	};
 }
 
+/** What an action adds, for the one-line-per-agent plan ("MCP server · 9 hooks · 2 skills"). */
+export type ActionKind =
+	| "mcp"
+	| "hook"
+	| "skill"
+	| "extension"
+	| "setting"
+	| "command";
+
 export interface Action {
 	client: string;
+	kind: ActionKind;
 	describe: string;
 	apply: () => void;
 	undo: Undo;
@@ -112,9 +122,11 @@ export function jsonAction(
 	file: string,
 	path: string[],
 	value: unknown,
+	kind: ActionKind = "setting",
 ): Action {
 	return {
 		client,
+		kind,
 		describe: `set ${path.join(".")} in ${file.replace(home, "~")}`,
 		apply: () => editJson(file, path, value),
 		undo: { type: "json", file, path },
@@ -132,6 +144,7 @@ export function jsonArrayItemsAction(
 ): Action {
 	return {
 		client,
+		kind: "setting",
 		describe,
 		apply: () => {
 			const current = getPath(readJsonc(file, true), path);
@@ -169,6 +182,7 @@ export function ownedTextAction(
 ): Action {
 	return {
 		client,
+		kind: "setting",
 		describe,
 		apply: () => {
 			mkdirSync(dirname(path), { recursive: true });
@@ -219,6 +233,7 @@ export function skillAction(
 	const dest = join(dir, name);
 	return {
 		client,
+		kind: "skill",
 		describe: `install skill to ${dest.replace(home, "~")}`,
 		apply: () => {
 			rmSync(dest, { recursive: true, force: true });

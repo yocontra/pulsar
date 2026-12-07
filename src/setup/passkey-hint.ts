@@ -4,7 +4,7 @@ import { VERSION } from "../version.ts";
 
 /** What doctor and setup say when this machine's prompts can't be approved from the app yet. */
 export const NO_LOCAL_PASSKEY =
-	"approvals on this machine need a passkey here: open Prove Human in this machine's app (or run `pulsar mesh on --prove`); until then its prompts stay in the terminal";
+	"approvals need a passkey on this machine: `pulsar mesh on --prove` (until then prompts stay in the terminal)";
 
 /**
  * How many passkeys this machine's daemon has, or null when that can't be

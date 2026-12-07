@@ -21,11 +21,17 @@ export function mcpSetup(
 		plan: (ctx) =>
 			ctx.mcp
 				? [
-						jsonAction(h.id, file(), key, {
-							...mcpCommand(ctx),
-							env: { PULSAR_HARNESS: h.id },
-							...(config.localType ? { type: "local", tools: ["*"] } : {}),
-						}),
+						jsonAction(
+							h.id,
+							file(),
+							key,
+							{
+								...mcpCommand(ctx),
+								env: { PULSAR_HARNESS: h.id },
+								...(config.localType ? { type: "local", tools: ["*"] } : {}),
+							},
+							"mcp",
+						),
 					]
 				: [],
 	};

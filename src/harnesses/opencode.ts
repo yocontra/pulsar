@@ -533,11 +533,17 @@ export const opencode: HarnessDriver = {
 			return [
 				...(ctx.mcp
 					? [
-							jsonAction("opencode", file, path, {
-								type: "local",
-								command: [ctx.node, ctx.cli, "mcp"],
-								enabled: true,
-							}),
+							jsonAction(
+								"opencode",
+								file,
+								path,
+								{
+									type: "local",
+									command: [ctx.node, ctx.cli, "mcp"],
+									enabled: true,
+								},
+								"mcp",
+							),
 						]
 					: []),
 				...skillFor("opencode", join(opencodeConfigDir(), "skills"), ctx),

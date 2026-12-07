@@ -56,11 +56,13 @@ export const omp: HarnessDriver = {
 							join(piAgentDir("omp"), "mcp.json"),
 							["mcpServers", "pulsar"],
 							{ type: "stdio", ...mcpCommand(ctx) },
+							"mcp",
 						),
 					]
 				: []),
 			{
 				client: "omp",
+				kind: "extension",
 				describe: `omp install ${ctx.installDir.replace(homedir(), "~")} (extension: push delivery, skill)`,
 				apply: () => runCli("omp", ["install", ctx.installDir]),
 				undo: cliUndo("omp", ["plugin", "uninstall", "pulsar"]),

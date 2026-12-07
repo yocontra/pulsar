@@ -25,7 +25,9 @@ export interface StepContext {
  */
 export interface SetupStep {
 	id: string;
-	/** One line for the plan, e.g. "check Tailscale, install the background service". */
+	/** A few words for the plan row, e.g. "approvals hook". */
+	summary: string;
+	/** The full change, for `--dry-run` and `--verbose`. */
 	describe: string;
 	question: string;
 	/**
@@ -92,6 +94,7 @@ export async function stepStatus(
  */
 export const claudeApprovalsStep: SetupStep = {
 	id: "claude-approvals",
+	summary: "relay Claude Code permission prompts to the app",
 	describe:
 		"Claude Code: add a PermissionRequest hook to ~/.claude/settings.json, so permission prompts also show in the app (answered with Face ID / Touch ID; the terminal prompt still works and the first answer wins)",
 	question: "Relay Claude Code permission prompts to the Pulsar app?",
@@ -113,11 +116,9 @@ export const claudeApprovalsStep: SetupStep = {
 			installApprovalHook,
 			installedApprovalHook,
 		} = await import("../harnesses/claude.ts");
+		// Already as this build would write it: nothing to say.
 		if (approvalHookIsCurrent(ctx.paths)) {
 			ctx.recordUndo("claude", approvalHookUndo());
-			ctx.log(
-				`  ${style.sym.ok} ${style.harness("claude-approvals")} PermissionRequest hook in ~/.claude/settings.json is up to date`,
-			);
 			return true;
 		}
 		const had = Boolean(installedApprovalHook());
@@ -126,15 +127,16 @@ export const claudeApprovalsStep: SetupStep = {
 		ctx.log(
 			`  ${style.sym.ok} ${style.harness("claude-approvals")} ${
 				had
-					? "updated the PermissionRequest hook in ~/.claude/settings.json (its command or timeout was out of date)"
-					: "PermissionRequest hook in ~/.claude/settings.json"
+					? "updated the PermissionRequest hook"
+					: "PermissionRequest hook added"
 			}`,
 		);
 		const { localPasskeyCount, NO_LOCAL_PASSKEY } = await import(
 			"./passkey-hint.ts"
 		);
 		// Unknown (no daemon yet) counts as none: setup offers a code at the end.
-		if (!(await localPasskeyCount())) ctx.log(`  ! ${NO_LOCAL_PASSKEY}`);
+		if (!(await localPasskeyCount()))
+			ctx.log(`  ${style.sym.warn} ${style.dim(NO_LOCAL_PASSKEY)}`);
 		return true;
 	},
 };

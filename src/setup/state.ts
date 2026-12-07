@@ -8,6 +8,15 @@ export interface SetupState {
 	version: string;
 	installDir: string;
 	undo: Array<{ client: string; undo: Undo }>;
+	/** Offers the user turned down (e.g. "passkey"): setup doesn't ask again. */
+	declined?: string[];
+}
+
+/** Remembers that the user turned down `offer`, so setup doesn't ask again. */
+export function saveDeclined(offer: string) {
+	const state = loadState();
+	if (!state || state.declined?.includes(offer)) return;
+	saveState({ ...state, declined: [...(state.declined ?? []), offer] });
 }
 
 export function stateFile() {

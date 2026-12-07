@@ -53,6 +53,7 @@ export const pi: HarnessDriver = {
 		plan: (ctx) => [
 			{
 				client: "pi",
+				kind: "extension",
 				describe: `pi install ${ctx.installDir.replace(homedir(), "~")} (extension: push delivery, MCP tools, skill)`,
 				apply: () => {
 					// pi keys packages by path: drop earlier pulsar paths so the extension loads once.
