@@ -485,6 +485,54 @@ describe("pulsar setup", () => {
 		run(home, ["setup", "--uninstall", "--yes"]);
 	}, 60_000);
 
+	test("a same-version rebuild restarts an on-demand daemon on the new build", () => {
+		const home = fakeHome();
+		// Setup run from a copy we can rebuild: same version, different bytes.
+		const pkg = join(home, "pkg");
+		for (const entry of ["package.json", "dist", "skills"])
+			cpSync(join(root, entry), join(pkg, entry), { recursive: true });
+		const setup = () =>
+			run(
+				home,
+				["setup", "--yes", "--client", "cursor"],
+				{},
+				join(pkg, "dist", "cli.js"),
+			);
+		const installed = join(
+			home,
+			".pulsar-install",
+			"current",
+			"dist",
+			"cli.js",
+		);
+		const daemonPid = () => {
+			const r = run(home, ["status"], {}, installed);
+			return r.code === 0 ? (JSON.parse(r.out) as { pid: number }).pid : null;
+		};
+		try {
+			expect(setup().code).toBe(0);
+			// An on-demand daemon started just now: within the client's spawn gap.
+			run(home, ["ls"], {}, installed);
+			const before = daemonPid();
+			expect(before).toBeGreaterThan(0);
+			// Unchanged build: the daemon is left alone.
+			expect(setup().out).not.toContain("Restarted the pulsar daemon");
+			expect(daemonPid()).toBe(before);
+			writeFileSync(
+				join(pkg, "dist", "cli.js"),
+				`${readFileSync(join(pkg, "dist", "cli.js"), "utf8")}\n// rebuilt\n`,
+			);
+			const rebuilt = setup();
+			expect(rebuilt.out).toContain("Restarted the pulsar daemon on the new");
+			expect(rebuilt.out).not.toContain("did not start");
+			const after = daemonPid();
+			expect(after).toBeGreaterThan(0);
+			expect(after).not.toBe(before);
+		} finally {
+			run(home, ["stop"], {}, installed);
+		}
+	}, 90_000);
+
 	test("leaves a `pulsar` command it didn't write alone", () => {
 		const home = fakeHome();
 		const shim = join(home, ".local", "bin", "pulsar");

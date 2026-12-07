@@ -503,6 +503,20 @@ export async function runSetup(argv: string[]): Promise<number> {
 	return failures || mesh ? 1 : 0;
 }
 
+/** Resolves once process `pid` has exited, or after `ms`. */
+async function waitForExit(pid: number | undefined, ms: number) {
+	if (!pid) return;
+	const deadline = Date.now() + ms;
+	while (Date.now() < deadline) {
+		try {
+			process.kill(pid, 0);
+		} catch {
+			return;
+		}
+		await new Promise((r) => setTimeout(r, 100));
+	}
+}
+
 /**
  * Moves the daemon to this build. The service is reinstalled (file rewritten,
  * then restarted) when the build changed or the service is missing, outdated
@@ -553,26 +567,41 @@ async function restartOutdatedDaemon(buildChanged: boolean) {
 			version: VERSION,
 			registration: { role: "cli" },
 		});
-		const status = await client.call<{ version: string }>("status");
+		const status = await client.call<{ version: string; pid?: number }>(
+			"status",
+		);
 		if (status.version === VERSION && !buildChanged) return;
 		await client.call("shutdown");
-		// Start the new daemon at once (from `current`), before older sessions reconnect.
-		await new Promise((r) => setTimeout(r, 300));
-		const fresh = new DaemonClient();
-		try {
-			await fresh.connect(true);
+		client.close();
+		// Start the new daemon (from `current`) as soon as the old one is gone:
+		// while it still holds its lock, no client starts another.
+		await waitForExit(status.pid, 10_000);
+		const { SPAWN_GAP_MS } = await import("../client.ts");
+		let error: unknown;
+		for (let attempt = 0; attempt < 2; attempt++) {
+			// A daemon started moments ago (by any client) blocks a new start for SPAWN_GAP_MS.
+			if (attempt) await new Promise((r) => setTimeout(r, SPAWN_GAP_MS));
+			const fresh = new DaemonClient();
+			try {
+				await fresh.connect(true);
+				error = undefined;
+				break;
+			} catch (e) {
+				error = e;
+			} finally {
+				fresh.close();
+			}
+		}
+		if (error)
+			console.error(
+				`Stopped the old pulsar daemon (${status.version}) but the new one did not start: ${(error as Error).message}`,
+			);
+		else
 			console.log(
 				status.version === VERSION
 					? `Restarted the pulsar daemon on the new ${VERSION} build.`
 					: `Restarted the pulsar daemon (${status.version} → ${VERSION}).`,
 			);
-		} catch (e) {
-			console.error(
-				`Stopped the old pulsar daemon (${status.version}) but the new one did not start: ${(e as Error).message}`,
-			);
-		} finally {
-			fresh.close();
-		}
 	} catch (e) {
 		console.error(
 			`Could not check the running pulsar daemon: ${(e as Error).message}`,
