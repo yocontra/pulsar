@@ -856,6 +856,10 @@ describe("Claude approvals hook", () => {
 		expect(repair.out).toContain("(out of date: updates it)");
 		expect(repair.out).not.toContain(question);
 		expect(repair.out).toContain("updated the PermissionRequest hook");
+		// It changed something: it must not claim everything was up to date.
+		expect(repair.out).toContain("Nothing to approve:");
+		expect(repair.out).not.toContain("Nothing to change");
+		expect(repair.out).not.toContain("Everything was already up to date");
 		expect(ours(home).length).toBe(1);
 		expect(ours(home)[0]!.hooks[0]!.timeout).toBe(86_400);
 	}, 60_000);

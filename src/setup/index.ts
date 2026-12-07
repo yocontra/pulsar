@@ -294,6 +294,8 @@ export async function runSetup(argv: string[]): Promise<number> {
 	];
 	const nothingToDo =
 		existing && buildCurrent && pending.length === 0 && !dropHook;
+	// Set up earlier but out of date: repaired without asking.
+	const repairs = steps.filter((s) => statuses.get(s.id) === "stale").length;
 	const askMesh = !existing && !meshWasOn && !meshPlanned && !values.yes;
 
 	const upgrade =
@@ -357,7 +359,11 @@ export async function runSetup(argv: string[]): Promise<number> {
 			`  ${s.sym.ok} ${s.dim(`already up to date: ${upToDate.length} item(s) (${countByClient(upToDate)})`)}`,
 		);
 	if (nothingToDo)
-		console.log(`\n${s.ok("Nothing to change: this install is up to date.")}`);
+		console.log(
+			repairs
+				? `\n${s.ok("Nothing to approve:")} only the out-of-date item(s) above are repaired.`
+				: `\n${s.ok("Nothing to change: this install is up to date.")}`,
+		);
 	else
 		console.log(
 			s.dim(
@@ -449,7 +455,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 	console.log(
 		failures
 			? `\n${s.warn(`Done with ${failures} problem(s).`)} Restart your agents to load Pulsar.`
-			: nothingToDo
+			: nothingToDo && !repairs
 				? `\n${s.ok("Done.")} Everything was already up to date.`
 				: `\n${s.ok("Done.")} Restart your agents to load Pulsar.`,
 	);
