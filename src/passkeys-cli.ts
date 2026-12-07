@@ -1,5 +1,6 @@
 import type { DaemonClient } from "./client.ts";
 import { callConfirmed } from "./presence/cli.ts";
+import { errStyle, style } from "./style.ts";
 
 interface PasskeyRow {
 	id: string;
@@ -21,19 +22,36 @@ export async function passkeysCommand(
 		const r = await client.call<{ passkeys: PasskeyRow[] }>("passkeys.list");
 		if (r.passkeys.length === 0) {
 			console.log(
-				"No passkeys yet. Open Prove Human in the app on any device signed in to your tailnet, or run `pulsar mesh on --prove`.",
+				style.inlineCode(
+					style.dim(
+						"No passkeys yet. Open Prove Human in the app on any device signed in to your tailnet, or run `pulsar mesh on --prove`.",
+					),
+				),
 			);
 			return 0;
 		}
-		for (const p of r.passkeys)
-			console.log(
-				`${p.id}  ${p.label}  added ${new Date(p.createdAt).toLocaleString()}${p.lastUsedAt ? `, last used ${new Date(p.lastUsedAt).toLocaleString()}` : ""}`,
-			);
+		if (style.enabled) {
+			const rows = r.passkeys.map((p) => [
+				style.id(p.id),
+				style.bold(p.label),
+				style.dim(
+					`added ${new Date(p.createdAt).toLocaleString()}${p.lastUsedAt ? `, last used ${new Date(p.lastUsedAt).toLocaleString()}` : ""}`,
+				),
+			]);
+			for (const line of style.columns(rows)) console.log(line);
+		} else {
+			for (const p of r.passkeys)
+				console.log(
+					`${p.id}  ${p.label}  added ${new Date(p.createdAt).toLocaleString()}${p.lastUsedAt ? `, last used ${new Date(p.lastUsedAt).toLocaleString()}` : ""}`,
+				);
+		}
 		return 0;
 	}
 	if (sub === "remove") {
 		if (!id) {
-			process.stderr.write("usage: pulsar passkeys remove <id>\n");
+			process.stderr.write(
+				`${errStyle.dim("usage: pulsar passkeys remove <id>")}\n`,
+			);
 			return 2;
 		}
 		// The daemon asks the person (Touch ID or the app) before it removes it.
@@ -42,11 +60,15 @@ export async function passkeysCommand(
 			"passkeys.remove",
 			{ id },
 		);
-		console.log(r.removed ? `Removed passkey ${id}.` : `No passkey ${id}.`);
+		console.log(
+			r.removed
+				? `${style.ok("Removed passkey")} ${style.id(id)}.`
+				: `${style.warn("No passkey")} ${style.id(id)}.`,
+		);
 		return r.removed ? 0 : 1;
 	}
 	process.stderr.write(
-		"usage: pulsar passkeys [list] | pulsar passkeys remove <id>\n",
+		`${errStyle.dim("usage: pulsar passkeys [list] | pulsar passkeys remove <id>")}\n`,
 	);
 	return 1;
 }

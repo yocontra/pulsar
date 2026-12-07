@@ -1,6 +1,7 @@
 import type { DaemonClient } from "./client.ts";
 import { callConfirmed } from "./presence/cli.ts";
 import type { PoolMemberRow } from "./store.ts";
+import { errStyle, style } from "./style.ts";
 
 const USAGE =
 	"usage: pulsar mesh list | pulsar mesh allow|deny|forget <node> | pulsar mesh owner <login>";
@@ -23,18 +24,28 @@ export async function poolCommand(
 		}>("pool.list", {});
 		const allow = r.entries.filter((e) => e.verdict === "allow");
 		const deny = r.entries.filter((e) => e.verdict === "deny");
-		const line = (e: PoolMemberRow) => `${e.name} (node ${e.nodeId})`;
-		console.log(`allowed nodes: ${allow.map(line).join(", ") || "(none)"}`);
-		console.log(`denied nodes: ${deny.map(line).join(", ") || "(none)"}`);
-		if (r.owner) console.log(`pool owner (this tagged node): ${r.owner}`);
+		const line = (e: PoolMemberRow) =>
+			`${style.bold(e.name)} ${style.dim(`(node ${e.nodeId})`)}`;
 		console.log(
-			`linked machines: ${r.peers.map((p) => `${p.name} (${p.machineId.slice(0, 8)})`).join(", ") || "(none)"}`,
+			`${style.key("allowed nodes:")} ${allow.map(line).join(", ") || style.dim("(none)")}`,
 		);
-		console.log("Nodes owned by your Tailscale user join automatically.");
+		console.log(
+			`${style.key("denied nodes:")} ${deny.map(line).join(", ") || style.dim("(none)")}`,
+		);
+		if (r.owner)
+			console.log(
+				`${style.key("pool owner (this tagged node):")} ${style.bold(r.owner)}`,
+			);
+		console.log(
+			`${style.key("linked machines:")} ${r.peers.map((p) => `${style.bold(p.name)} ${style.dim(`(${p.machineId.slice(0, 8)})`)}`).join(", ") || style.dim("(none)")}`,
+		);
+		console.log(
+			style.dim("Nodes owned by your Tailscale user join automatically."),
+		);
 		return 0;
 	}
 	if (!["allow", "deny", "forget", "owner"].includes(verb) || !target) {
-		process.stderr.write(`${USAGE}\n`);
+		process.stderr.write(`${errStyle.dim(USAGE)}\n`);
 		return 2;
 	}
 	const r = await callConfirmed<{ change: string; method: string }>(
@@ -42,6 +53,8 @@ export async function poolCommand(
 		"pool.change",
 		{ verb, target },
 	);
-	console.log(`Done: ${r.change} (confirmed with ${r.method}).`);
+	console.log(
+		`${style.ok("Done:")} ${r.change} ${style.dim(`(confirmed with ${r.method}).`)}`,
+	);
 	return 0;
 }

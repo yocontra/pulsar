@@ -4,6 +4,7 @@ import type { DaemonClient } from "./client.ts";
 import type { WaitAnswer } from "./format.ts";
 import type { AskResponse, StopResult } from "./http/wire.ts";
 import { neutralizeHumanTag } from "./human-tag.ts";
+import { errStyle, style } from "./style.ts";
 import type {
 	DeliveredMessage,
 	Message,
@@ -102,8 +103,49 @@ async function runningClient(): Promise<DaemonClient | null> {
 }
 
 function fail(message: string): never {
-	process.stderr.write(`pulsar: ${message}\n`);
+	process.stderr.write(`${errStyle.err("pulsar:")} ${message}\n`);
 	process.exit(1);
+}
+
+function formatHelp(text: string): string {
+	if (!style.enabled) return text;
+	return text
+		.split("\n")
+		.map((line, idx) => {
+			if (idx === 0) {
+				const sep = " — ";
+				const pos = line.indexOf(sep);
+				return pos >= 0
+					? `${style.brand(line.slice(0, pos))}${style.dim(line.slice(pos))}`
+					: style.brand(line);
+			}
+			if (line === "Usage:") return style.heading(line);
+			if (line.startsWith("https://")) return style.url(line);
+			const cmd = /^(\s{2})(pulsar\s+[\w-]+(?:\s+[\w|<>[\]-]+)*)(.*)$/.exec(
+				line,
+			);
+			if (cmd) {
+				const [, indent, prog, rest] = cmd;
+				return `${indent}${style.cmd(prog!)}${style.dim(rest!)}`;
+			}
+			const flagLine = /^(\s+)(\[--[^\n]*)$/.exec(line);
+			if (flagLine) return `${flagLine[1]}${style.dim(flagLine[2]!)}`;
+			const desc = /^(\s{30,})(.+)$/.exec(line);
+			if (desc) return `${desc[1]}${style.inlineCode(desc[2]!)}`;
+			return style.inlineCode(line);
+		})
+		.join("\n");
+}
+
+function tailAction(action: string): string {
+	switch (action) {
+		case "join":
+			return style.ok(action.padEnd(6));
+		case "leave":
+			return style.err(action.padEnd(6));
+		default:
+			return style.dim(action.padEnd(6));
+	}
 }
 
 async function main(argv: string[]) {
@@ -113,7 +155,7 @@ async function main(argv: string[]) {
 		case "help":
 		case "--help":
 		case "-h":
-			console.log(HELP);
+			console.log(formatHelp(HELP));
 			return;
 		case "agent-send": {
 			if (rest.length !== 3)
@@ -147,10 +189,22 @@ async function main(argv: string[]) {
 			const { ACP_PROVIDERS } = await import("./harnesses/acp-catalog.ts");
 			if (rest.length === 1 && rest[0] === "--list") {
 				const { which } = await import("./setup/files.ts");
-				for (const p of ACP_PROVIDERS)
-					console.log(
-						`${p.id}\t${p.label}\t${which(p.binary) ?? `Install ${p.binary}`}`,
-					);
+				if (style.enabled) {
+					const rows = ACP_PROVIDERS.map((p) => {
+						const bin = which(p.binary);
+						return [
+							style.bold(p.id),
+							p.label,
+							bin ? style.ok(bin) : style.warn(`Install ${p.binary}`),
+						];
+					});
+					for (const line of style.columns(rows)) console.log(line);
+				} else {
+					for (const p of ACP_PROVIDERS)
+						console.log(
+							`${p.id}\t${p.label}\t${which(p.binary) ?? `Install ${p.binary}`}`,
+						);
+				}
 				return;
 			}
 			const provider = ACP_PROVIDERS.find((p) => p.id === rest[0]);
@@ -260,7 +314,7 @@ async function main(argv: string[]) {
 			console.log(
 				values.json
 					? JSON.stringify(agents, null, 2)
-					: agentsText(agents, selector),
+					: agentsText(agents, selector, style),
 			);
 			client.close();
 			return;
@@ -321,7 +375,7 @@ async function main(argv: string[]) {
 				);
 				const { receiptsText, terminalReplyText } = await loadFormat();
 				console.log(
-					`Sent ${r.message.id} to ${r.receipts.length} agent(s):\n${receiptsText(r.receipts)}`,
+					`${style.ok("Sent")} ${style.id(r.message.id)} ${style.dim(`to ${r.receipts.length} agent(s):`)}\n${receiptsText(r.receipts, style)}`,
 				);
 				if (!awaitReply) return;
 				const got = await client.call<WaitAnswer>(
@@ -331,11 +385,15 @@ async function main(argv: string[]) {
 				);
 				console.log(
 					got.event === "reply" && got.message
-						? `Reply from ${got.message.from.name}:\n${got.message.body}`
+						? `${style.heading(`Reply from ${got.message.from.name}`)}${style.dim(":")}\n${got.message.body}`
 						: got.event === "timeout"
-							? `No reply within ${timeout}s; replies land in \`pulsar inbox\`.`
-							: (terminalReplyText(r.message.id, got, r.receipts) ??
-								`${r.message.id}: ${got.event}`),
+							? style.inlineCode(
+									style.dim(
+										`No reply within ${timeout}s; replies land in \`pulsar inbox\`.`,
+									),
+								)
+							: (terminalReplyText(r.message.id, got, r.receipts, style) ??
+								`${style.id(r.message.id)}${style.dim(":")} ${style.status(got.event)}`),
 				);
 			} finally {
 				client.close();
@@ -366,7 +424,9 @@ async function main(argv: string[]) {
 				},
 			);
 			const { receiptsText } = await loadFormat();
-			console.log(`Replied with ${r.message.id}:\n${receiptsText(r.receipts)}`);
+			console.log(
+				`${style.ok("Replied")} ${style.dim("with")} ${style.id(r.message.id)}${style.dim(":")}\n${receiptsText(r.receipts, style)}`,
+			);
 			client.close();
 			return;
 		}
@@ -398,7 +458,7 @@ async function main(argv: string[]) {
 					(timeout + 10) * 1000,
 				);
 				const { waitText } = await loadFormat();
-				console.log(waitText(answer, timeout));
+				console.log(waitText(answer, timeout, style));
 			} finally {
 				client.close();
 			}
@@ -410,11 +470,11 @@ async function main(argv: string[]) {
 				markRead: true,
 				limit: 100,
 			});
-			const { messageText } = await loadFormat();
+			const { formatMessage } = await loadFormat();
 			console.log(
 				r.messages.length
-					? r.messages.map(messageText).join("\n")
-					: "No unread messages.",
+					? r.messages.map((m) => formatMessage(m, style)).join("\n")
+					: style.dim("No unread messages."),
 			);
 			client.close();
 			return;
@@ -424,7 +484,7 @@ async function main(argv: string[]) {
 			client.on("agent", (d) => {
 				const { action, agent } = d as { action: string; agent: PublicAgent };
 				console.log(
-					`${new Date().toLocaleTimeString()}  ${action.padEnd(6)} ${agent.name} [${agent.harness}]${agent.project ? ` project=${agent.project}` : ""}`,
+					`${style.dim(new Date().toLocaleTimeString())}  ${tailAction(action)} ${style.bold(agent.name)} ${style.harness(agent.harness)}${agent.project ? style.dim(` project=${agent.project}`) : ""}`,
 				);
 			});
 			client.on("message", (d) => {
@@ -433,11 +493,11 @@ async function main(argv: string[]) {
 					recipients: string[];
 				};
 				console.log(
-					`${new Date().toLocaleTimeString()}  msg    ${neutralizeHumanTag(message.fromName)} → ${message.to} (${recipients.join(", ")}): ${neutralizeHumanTag(message.body).replace(/\s+/g, " ").slice(0, 160)}`,
+					`${style.dim(new Date().toLocaleTimeString())}  ${style.cyan("msg".padEnd(6))} ${style.bold(neutralizeHumanTag(message.fromName))} ${style.sym.arrow} ${style.cmd(message.to)} ${style.dim(`(${recipients.join(", ")}):`)} ${neutralizeHumanTag(message.body).replace(/\s+/g, " ").slice(0, 160)}`,
 				);
 			});
 			await client.call("tail");
-			console.log("Watching Pulsar traffic. Ctrl-C to stop.");
+			console.log(style.dim("Watching Pulsar traffic. Ctrl-C to stop."));
 			client.onClose(() => process.exit(0));
 			await new Promise(() => {});
 			return;
@@ -463,7 +523,7 @@ async function main(argv: string[]) {
 					...(values.selector ? { selector: values.selector } : {}),
 				});
 				const { askText, terminalReplyText } = await loadFormat();
-				console.log(askText(r));
+				console.log(askText(r, style));
 				if (!values.direct || !r.matches.length) return;
 				const ids = r.matches.slice(0, 5).map((m) => m.agent.id);
 				const sent = await client.call<{
@@ -476,7 +536,7 @@ async function main(argv: string[]) {
 					expectReply: true,
 				});
 				console.log(
-					`\nAsked ${ids.length} agent(s) (${sent.message.id}); waiting up to 120s…`,
+					`\n${style.dim(`Asked ${ids.length} agent(s) (${sent.message.id}); waiting up to 120s…`)}`,
 				);
 				const got = await client.call<WaitAnswer>(
 					"wait",
@@ -485,9 +545,9 @@ async function main(argv: string[]) {
 				);
 				console.log(
 					got.event === "reply" && got.message
-						? `Reply from ${got.message.from.name}:\n${got.message.body}\n(others land in \`pulsar inbox\`)`
-						: (terminalReplyText(sent.message.id, got, sent.receipts) ??
-								"No reply yet; replies land in `pulsar inbox`."),
+						? `${style.heading(`Reply from ${got.message.from.name}`)}${style.dim(":")}\n${got.message.body}\n${style.dim("(others land in `pulsar inbox`)")}`
+						: (terminalReplyText(sent.message.id, got, sent.receipts, style) ??
+								style.dim("No reply yet; replies land in `pulsar inbox`.")),
 				);
 			} finally {
 				client.close();
@@ -540,8 +600,16 @@ async function main(argv: string[]) {
 					"not-running": "was not running a turn",
 					unsupported: "can't be interrupted from here",
 				};
+				const label =
+					r.result === "interrupted"
+						? style.ok(words[r.result])
+						: r.result === "pending"
+							? style.cmd(words[r.result])
+							: r.result === "unsupported"
+								? style.err(words[r.result])
+								: style.dim(words[r.result]);
 				console.log(
-					`${r.agentId} ${words[r.result]} (${r.via}${r.detail ? `: ${r.detail}` : ""})`,
+					`${style.bold(r.agentId)} ${label} ${style.dim(`(${r.via}${r.detail ? `: ${r.detail}` : ""})`)}`,
 				);
 				if (r.result === "unsupported") process.exitCode = 1;
 			} finally {
@@ -552,7 +620,7 @@ async function main(argv: string[]) {
 		case "status": {
 			const client = await runningClient();
 			if (!client) {
-				console.log("daemon: not running (it starts on first use)");
+				console.log(style.dim("daemon: not running (it starts on first use)"));
 				return;
 			}
 			try {
@@ -570,7 +638,7 @@ async function main(argv: string[]) {
 				);
 			const client = await runningClient();
 			if (!client) {
-				console.log("daemon was not running");
+				console.log(style.dim("daemon was not running"));
 				return;
 			}
 			try {
@@ -584,7 +652,7 @@ async function main(argv: string[]) {
 			} finally {
 				client.close();
 			}
-			console.log("daemon stopped");
+			console.log(style.ok("daemon stopped"));
 			return;
 		}
 		case "qr": {
@@ -609,7 +677,7 @@ async function main(argv: string[]) {
 			const r = await appUrlOrReason();
 			if ("reason" in r) fail(r.reason);
 			const { terminalQr } = await import("./setup/mesh.ts");
-			console.log(`${await terminalQr(r.url)}\n${r.url}`);
+			console.log(`${await terminalQr(r.url)}\n${style.url(r.url)}`);
 			return;
 		}
 		case "ui": {
@@ -624,7 +692,11 @@ async function main(argv: string[]) {
 						? "explorer"
 						: "xdg-open";
 			const opened = await runCommand(opener, [r.url]);
-			console.log(opened.ok ? `Opened ${r.url}` : `Open ${r.url}`);
+			console.log(
+				opened.ok
+					? `${style.ok("Opened")} ${style.url(r.url)}`
+					: `Open ${style.url(r.url)}`,
+			);
 			return;
 		}
 		case "mesh": {

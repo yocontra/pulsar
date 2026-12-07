@@ -1,4 +1,5 @@
 import type { DaemonClient } from "../client.ts";
+import { errStyle } from "../style.ts";
 
 /** Longer than the daemon's own wait for the person (src/service/presence.ts). */
 const CALL_TIMEOUT_MS = 4 * 60_000;
@@ -20,8 +21,9 @@ export async function callConfirmed<T>(
 	client.on("presence", (data) => {
 		const d = data as { action?: string; methods?: string[]; ticket?: string };
 		const where = (d.methods ?? []).join(" or ");
+		const action = d.action ?? method;
 		out(
-			`pulsar: waiting for you to confirm "${d.action ?? method}"${where ? ` (${where})` : ""}…`,
+			`${errStyle.warn("pulsar:")} waiting for you to confirm ${errStyle.bold(`"${action}"`)}${where ? ` ${errStyle.dim(`(${where})`)}` : ""}…`,
 		);
 		if (d.ticket) stopTyping = typeWord(d.ticket, out);
 	});

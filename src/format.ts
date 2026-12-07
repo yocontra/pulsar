@@ -1,6 +1,7 @@
 import type { AskResponse } from "./http/wire.ts";
 import { neutralizeHumanTag } from "./human-tag.ts";
 import { receiptLabel } from "./receipt-label.ts";
+import { plainStyle, type Style } from "./style.ts";
 import type {
 	DeliveredMessage,
 	Message,
@@ -17,7 +18,7 @@ export function ago(ms: number, now = Date.now()): string {
 	return `${Math.round(s / 86400)}d ago`;
 }
 
-function agentLine(a: PublicAgent): string {
+function agentLine(a: PublicAgent, s: Style): string {
 	const selfTags = a.tags.filter(
 		(t) =>
 			!/^(harness|project|branch|worktree|pr|issue|model|machine):/.test(t),
@@ -26,63 +27,89 @@ function agentLine(a: PublicAgent): string {
 	const issue = a.tags.find((t) => t.startsWith("issue:"))?.slice(6);
 	const worktree = a.tags.find((t) => t.startsWith("worktree:"))?.slice(9);
 	const bits = [
-		a.name,
-		`[${a.harness}]`,
-		a.capabilities?.surface === "managed-acp" ? "managed ACP" : null,
-		a.capabilities?.host ? `host=${a.capabilities.host}` : null,
-		a.project ? `project=${a.project}` : null,
-		a.branch ? `branch=${a.branch}` : null,
-		worktree ? `worktree=${worktree}` : null,
-		pr ? `pr=${pr}` : null,
-		issue ? `issue=${issue}` : null,
-		a.model ? `model=${a.model}` : null,
-		a.status,
-		a.reach === "push" ? "push" : "pull-only",
-		selfTags.length ? `tags=${selfTags.join(",")}` : null,
-		a.registered ? null : "(not running Pulsar)",
-		a.inbound !== "accept" ? `inbound=${a.inbound}` : null,
+		s.bold(a.name),
+		s.harness(a.harness),
+		a.capabilities?.surface === "managed-acp" ? s.cyan("managed ACP") : null,
+		a.capabilities?.host ? s.dim(`host=${a.capabilities.host}`) : null,
+		a.project ? s.dim(`project=${a.project}`) : null,
+		a.branch ? s.dim(`branch=${a.branch}`) : null,
+		worktree ? s.dim(`worktree=${worktree}`) : null,
+		pr ? s.dim(`pr=${pr}`) : null,
+		issue ? s.dim(`issue=${issue}`) : null,
+		a.model ? s.dim(`model=${a.model}`) : null,
+		s.status(a.status),
+		a.reach === "push" ? s.ok("push") : s.dim("pull-only"),
+		selfTags.length ? s.dim(`tags=${selfTags.join(",")}`) : null,
+		a.registered ? null : s.dim("(not running Pulsar)"),
+		a.inbound !== "accept" ? s.warn(`inbound=${a.inbound}`) : null,
 	].filter(Boolean);
-	return `- ${bits.join(" · ")}${a.activity ? `\n  doing: ${a.activity}` : ""}\n  id: ${a.id}`;
+	return `${s.dim("-")} ${bits.join(s.dim(" · "))}${a.activity ? `\n  ${s.dim("doing:")} ${a.activity}` : ""}\n  ${s.id(`id: ${a.id}`)}`;
 }
 
-export function agentsText(agents: PublicAgent[], selector: string): string {
-	if (agents.length === 0) return `No live agents match "${selector}".`;
-	return `${agents.length} agent${agents.length === 1 ? "" : "s"} (${selector}):\n${agents.map(agentLine).join("\n")}`;
+export function agentsText(
+	agents: PublicAgent[],
+	selector: string,
+	s: Style = plainStyle,
+): string {
+	if (agents.length === 0) return s.dim(`No live agents match "${selector}".`);
+	return `${s.heading(`${agents.length} agent${agents.length === 1 ? "" : "s"}`)} ${s.dim(`(${selector}):`)}\n${agents.map((a) => agentLine(a, s)).join("\n")}`;
+}
+
+export function formatMessage(
+	m: DeliveredMessage | Message,
+	s: Style = plainStyle,
+): string {
+	const rawFrom = neutralizeHumanTag(
+		"from" in m ? `${m.from.name} [${m.from.harness}]` : m.fromName,
+	);
+	const from =
+		"from" in m
+			? `${s.bold(neutralizeHumanTag(m.from.name))} ${s.harness(m.from.harness)}`
+			: s.bold(rawFrom);
+	const attempt =
+		"attempt" in m && m.attempt && m.attempt > 1
+			? `${s.dim(" · ")}${s.warn(`attempt ${m.attempt}${m.maxAttempts ? ` of ${m.maxAttempts}` : ""} (you may have seen it before)`)}`
+			: "";
+	const priority =
+		m.priority !== "normal"
+			? `${s.dim(" · ")}${m.priority === "urgent" ? s.warn(m.priority) : s.dim(m.priority)}`
+			: "";
+	return `${s.dim("-")} ${s.id(m.id)} ${s.dim("·")} ${s.dim("from")} ${from} ${s.dim("·")} ${s.dim(ago(m.createdAt))}${attempt}${priority}${
+		m.expectReply ? `${s.dim(" · ")}${s.cyan("wants a reply")}` : ""
+	}${m.replyTo ? `${s.dim(" · ")}${s.dim(`reply to ${m.replyTo}`)}` : ""}\n  ${neutralizeHumanTag(m.body).replace(/\n/g, "\n  ")}`;
 }
 
 export function messageText(m: DeliveredMessage | Message): string {
-	const from = neutralizeHumanTag(
-		"from" in m ? `${m.from.name} [${m.from.harness}]` : m.fromName,
-	);
-	const attempt =
-		"attempt" in m && m.attempt && m.attempt > 1
-			? ` · attempt ${m.attempt}${m.maxAttempts ? ` of ${m.maxAttempts}` : ""} (you may have seen it before)`
-			: "";
-	return `- ${m.id} · from ${from} · ${ago(m.createdAt)}${attempt}${m.priority !== "normal" ? ` · ${m.priority}` : ""}${
-		m.expectReply ? " · wants a reply" : ""
-	}${m.replyTo ? ` · reply to ${m.replyTo}` : ""}\n  ${neutralizeHumanTag(m.body).replace(/\n/g, "\n  ")}`;
+	return formatMessage(m, plainStyle);
 }
 
-export function receiptsText(receipts: Receipt[]): string {
+export function receiptsText(
+	receipts: Receipt[],
+	s: Style = plainStyle,
+): string {
 	return receipts
-		.map(
-			(r) =>
-				`- ${r.agentName}: ${receiptLabel(r)}${r.attempt && r.attempt > 1 ? ` · attempt ${r.attempt}` : ""}${r.via ? ` via ${r.via}` : ""}${r.detail ? ` (${r.detail})` : ""}`,
-		)
+		.map((r) => {
+			const label = receiptLabel(r);
+			return `${s.dim("-")} ${s.bold(r.agentName)}${s.dim(":")} ${s.status(label)}${r.attempt && r.attempt > 1 ? s.dim(` · attempt ${r.attempt}`) : ""}${r.via ? s.dim(` via ${r.via}`) : ""}${r.detail ? s.dim(` (${r.detail})`) : ""}`;
+		})
 		.join("\n");
 }
 
 /** A lookup answer: ranked agents with why they match. */
-export function askText(r: AskResponse): string {
+export function askText(r: AskResponse, s: Style = plainStyle): string {
 	if (!r.matches.length)
-		return `Nobody matches "${r.question}" from what Pulsar knows (${r.scanned} agents checked). Ask them directly to reach more.`;
+		return s.dim(
+			`Nobody matches "${r.question}" from what Pulsar knows (${r.scanned} agents checked). Ask them directly to reach more.`,
+		);
 	const lines = r.matches.map((m) => {
 		const a = m.agent;
 		const where = [a.machine, a.project].filter(Boolean).join("/");
-		return `- ${a.name} (${a.id}) ${where} [${a.state}]\n    ${m.evidence.join("\n    ")}`;
+		return `${s.dim("-")} ${s.bold(a.name)} ${s.dim(`(${a.id})`)}${where ? ` ${s.dim(where)}` : " "} ${s.status(`[${a.state}]`)}\n    ${s.dim(m.evidence.join("\n    "))}`;
 	});
 	const more =
-		r.total > r.matches.length ? `\n(${r.total - r.matches.length} more)` : "";
+		r.total > r.matches.length
+			? `\n${s.dim(`(${r.total - r.matches.length} more)`)}`
+			: "";
 	return `${lines.join("\n")}${more}`;
 }
 
@@ -98,6 +125,7 @@ export function terminalReplyText(
 	id: string,
 	answer: WaitAnswer,
 	initial: Receipt[],
+	s: Style = plainStyle,
 ) {
 	const receipts = answer.receipt ? [answer.receipt] : initial;
 	let outcome: string;
@@ -125,22 +153,41 @@ export function terminalReplyText(
 		default:
 			return null;
 	}
-	return `${id} ${outcome}: ${receiptsText(receipts)}`;
+	const colored =
+		answer.event === "done"
+			? s.ok(outcome)
+			: answer.event === "refused" ||
+					answer.event === "dead" ||
+					answer.event === "nacked"
+				? s.err(outcome)
+				: s.warn(outcome);
+	return `${s.id(id)} ${colored}${s.dim(":")} ${receiptsText(receipts, s)}`;
 }
 
-export function waitText(r: WaitAnswer, timeout: number): string {
-	if (r.event === "timeout") return `Nothing happened within ${timeout}s.`;
+export function waitText(
+	r: WaitAnswer,
+	timeout: number,
+	s: Style = plainStyle,
+): string {
+	if (r.event === "timeout")
+		return s.dim(`Nothing happened within ${timeout}s.`);
 	if (
 		["done", "refused", "dead", "nacked", "unknown", "withdrawn"].includes(
 			r.event,
 		) &&
 		r.receipt
-	)
-		return `${r.event === "nacked" || r.event === "unknown" ? receiptLabel(r.receipt) : r.event}:\n${receiptsText([r.receipt])}`;
-	if (r.message) return `${r.event}:\n${messageText(r.message)}`;
+	) {
+		const head =
+			r.event === "nacked" || r.event === "unknown"
+				? receiptLabel(r.receipt)
+				: r.event;
+		return `${s.status(head)}${s.dim(":")}\n${receiptsText([r.receipt], s)}`;
+	}
+	if (r.message)
+		return `${s.heading(r.event)}${s.dim(":")}\n${formatMessage(r.message, s)}`;
 	if (r.agent)
 		return r.event === "gone"
-			? `${r.agent.name} is gone (its session ended).`
-			: `${r.agent.name} is idle.`;
+			? `${s.bold(r.agent.name)} ${s.dim("is gone (its session ended).")}`
+			: `${s.bold(r.agent.name)} ${s.ok("is idle.")}`;
 	return r.event;
 }

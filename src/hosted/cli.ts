@@ -1,3 +1,4 @@
+import { errStyle } from "../style.ts";
 import { readHosted, viewHosted } from "./providers.ts";
 import { hostedProvider } from "./wire.ts";
 
@@ -12,7 +13,9 @@ export async function hostedCommand(args: string[]): Promise<number> {
 		)
 	) {
 		console.error(
-			"Usage: pulsar hosted <copilot|codex|cursor> [list|view <id>]",
+			errStyle.dim(
+				"Usage: pulsar hosted <copilot|codex|cursor> [list|view <id>]",
+			),
 		);
 		return 2;
 	}
@@ -27,7 +30,9 @@ export async function hostedCommand(args: string[]): Promise<number> {
 			result.state === "unavailable")
 	) {
 		console.error(
-			`Could not read ${provider.data} tasks. Check the provider connection and credentials on this machine.`,
+			errStyle.err(
+				`Could not read ${provider.data} tasks. Check the provider connection and credentials on this machine.`,
+			),
 		);
 		return 1;
 	}

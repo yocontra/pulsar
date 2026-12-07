@@ -14,13 +14,27 @@ import type {
 	DiagLevel,
 	LocalDiagnostics,
 } from "../http/wire.ts";
+import { type Style, style } from "../style.ts";
 import { newer } from "../util.ts";
 
 const MARK: Record<DiagLevel, string> = { ok: "✓", note: "·", bad: "✗" };
 
 /** A check as one CLI line: `✗ text: fix`. */
-export function checkLine(c: Pick<DiagCheck, "level" | "text" | "fix">) {
-	return `${MARK[c.level]} ${c.fix ? `${c.text}: ${c.fix}` : c.text}`;
+export function checkLine(
+	c: Pick<DiagCheck, "level" | "text" | "fix">,
+	s: Style = style,
+) {
+	if (!s.enabled)
+		return `${MARK[c.level]} ${c.fix ? `${c.text}: ${c.fix}` : c.text}`;
+	const fix = c.fix ? `${s.dim(": ")}${s.inlineCode(c.fix)}` : "";
+	switch (c.level) {
+		case "ok":
+			return `${s.sym.ok} ${s.inlineCode(c.text)}${fix}`;
+		case "bad":
+			return `${s.sym.err} ${s.err(c.text)}${fix}`;
+		case "note":
+			return `${s.sym.note} ${s.dim(c.text)}${fix}`;
+	}
 }
 
 /** Collects checks in order; `group` names where the next ones belong. */
