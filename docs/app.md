@@ -85,7 +85,7 @@ After a confirmed send, the conversations link to each other in the same browser
 From a terminal or another agent:
 
 - `pulsar handoff [agent] [--note text]` prints the same message. With no agent, it uses the session that runs it, or the latest session in the current folder.
-- `pulsar handoff --to <agent>` sends it. `--to claude` (or `codex`, `opencode`, `pi`, `omp`, `cursor`, `copilot`) starts that harness with the message as its first prompt.
+- `pulsar handoff --to <agent>` sends it. `--to claude` (or `codex`, `opencode`, `pi`, `omp`, `cursor`, `copilot`, `antigravity`) starts that harness with the message as its first prompt.
 - In an agent, type `/pulsar-handoff`. When the agent is out of quota and cannot run a skill, type `! pulsar handoff` in Claude Code instead.
 
 ## Approvals

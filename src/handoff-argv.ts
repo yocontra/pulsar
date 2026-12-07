@@ -10,4 +10,5 @@ export const HANDOFF_ARGV: Record<string, (prompt: string) => string[]> = {
 	omp: (p) => ["omp", p],
 	cursor: (p) => ["cursor-agent", p],
 	copilot: (p) => ["copilot", "-i", p],
+	antigravity: (p) => ["agy", "-i", p],
 };
