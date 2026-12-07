@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
+import { join } from "node:path";
 import { checkLine } from "../src/diagnostics/checks.ts";
 import {
 	agentsText,
@@ -227,4 +229,77 @@ describe("formatters with style", () => {
 			expect(stripAnsi(colored)).toBe(plain);
 		}
 	});
+});
+
+const cli = join(import.meta.dir, "..", "src", "cli.ts");
+
+function runCli(args: string[], overrides: Record<string, string | undefined>) {
+	const env: Record<string, string | undefined> = { ...process.env };
+	delete env.FORCE_COLOR;
+	delete env.NO_COLOR;
+	for (const [key, value] of Object.entries(overrides)) {
+		if (value === undefined) delete env[key];
+		else env[key] = value;
+	}
+	const child = spawn("node", [cli, ...args], {
+		env,
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	let out = "";
+	let err = "";
+	child.stdout.on("data", (c) => (out += c));
+	child.stderr.on("data", (c) => (err += c));
+	return new Promise<{ code: number | null; out: string; err: string }>(
+		(resolve) => child.on("close", (code) => resolve({ code, out, err })),
+	);
+}
+
+describe("CLI color output (end to end)", () => {
+	test("real CLI subprocess toggles ANSI escapes via FORCE_COLOR and NO_COLOR", async () => {
+		const helpPlain = await runCli(["--help"], {});
+		expect(helpPlain.code).toBe(0);
+		expect(helpPlain.err).toBe("");
+		expect(helpPlain.out).not.toContain("\u001b[");
+
+		const helpForced = await runCli(["--help"], { FORCE_COLOR: "1" });
+		expect(helpForced.code).toBe(0);
+		expect(helpForced.err).toBe("");
+		expect(helpForced.out).toContain("\u001b[");
+		expect(stripAnsi(helpForced.out)).toBe(helpPlain.out);
+
+		const helpDisabled = await runCli(["--help"], {
+			FORCE_COLOR: "1",
+			NO_COLOR: "1",
+		});
+		expect(helpDisabled.code).toBe(0);
+		expect(helpDisabled.out).toBe(helpPlain.out);
+
+		const acpPlain = await runCli(["acp", "--list"], {});
+		expect(acpPlain.code).toBe(0);
+		expect(acpPlain.err).toBe("");
+		expect(acpPlain.out).not.toContain("\u001b[");
+
+		const acpForced = await runCli(["acp", "--list"], { FORCE_COLOR: "1" });
+		expect(acpForced.code).toBe(0);
+		expect(acpForced.err).toBe("");
+		expect(acpForced.out).toContain("\u001b[");
+		expect(
+			stripAnsi(acpForced.out)
+				.trimEnd()
+				.split("\n")
+				.map((line) => line.split(/\s{2,}/)),
+		).toEqual(
+			acpPlain.out
+				.trimEnd()
+				.split("\n")
+				.map((line) => line.split("\t")),
+		);
+
+		const acpDisabled = await runCli(["acp", "--list"], {
+			FORCE_COLOR: "1",
+			NO_COLOR: "1",
+		});
+		expect(acpDisabled.code).toBe(0);
+		expect(acpDisabled.out).toBe(acpPlain.out);
+	}, 15_000);
 });

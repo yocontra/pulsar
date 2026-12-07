@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Daemon } from "../src/daemon.ts";
@@ -8,7 +15,10 @@ import { claude } from "../src/harnesses/claude.ts";
 import type { Approval } from "../src/http/wire.ts";
 import type { Principal } from "../src/service/caller.ts";
 import type { PulsarService } from "../src/service/index.ts";
+import type { SetupContext } from "../src/setup/actions.ts";
+import { loadJsonc } from "../src/setup/jsonc.ts";
 import { restoreEnv, startDaemon } from "./helpers.ts";
+import { agentRecord } from "./subagent-fixtures.ts";
 import { SoftAuthenticator } from "./webauthn.ts";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
@@ -478,6 +488,296 @@ describe("a prompt from another session id of a Claude process (a teammate, a sw
 			for (const s of sockets) s.destroy();
 			await new Promise<void>((resolve) => server.close(() => resolve()));
 			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+/** Runs `pulsar hook claude-turn|claude-subagent` as a real CLI subprocess. */
+function runSessionHook(
+	name: "claude-turn" | "claude-subagent",
+	home: string,
+	stdin: string,
+	extraEnv?: Record<string, string>,
+) {
+	const child = spawn("node", [cli, "hook", name], {
+		env: { ...process.env, PULSAR_HOME: home, ...extraEnv },
+		stdio: ["pipe", "pipe", "pipe"],
+	});
+	let out = "";
+	let err = "";
+	child.stdout.on("data", (c) => (out += c));
+	child.stderr.on("data", (c) => (err += c));
+	const started = Date.now();
+	const done = new Promise<{
+		code: number | null;
+		out: string;
+		err: string;
+		ms: number;
+	}>((resolve) =>
+		child.on("close", (code) =>
+			resolve({ code, out, err, ms: Date.now() - started }),
+		),
+	);
+	child.stdin.end(stdin);
+	return { child, done };
+}
+
+describe("pulsar hook claude-turn and claude-subagent (end to end)", () => {
+	test("claude-turn subprocess completes a live daemon round-trip including pending Stop", async () => {
+		const { daemon, home, cleanup } = await startDaemon();
+		const claudeDir = mkdtempSync(join(tmpdir(), "pulsar-turn-e2e-"));
+		const previous = process.env.CLAUDE_CONFIG_DIR;
+		process.env.CLAUDE_CONFIG_DIR = claudeDir;
+		try {
+			const sessionId = crypto.randomUUID();
+			const promptId = crypto.randomUUID();
+			const id = `claude:${sessionId}`;
+			mkdirSync(join(claudeDir, "sessions"), { recursive: true });
+			writeFileSync(
+				join(claudeDir, "sessions", `${process.pid}.json`),
+				JSON.stringify({ pid: process.pid, sessionId }),
+			);
+			const agent = daemon.service.registry.upsert(
+				agentRecord({
+					id,
+					sessionId,
+					pid: process.pid,
+					harness: "claude",
+					status: "busy",
+				}),
+			);
+
+			const started = await runSessionHook(
+				"claude-turn",
+				home,
+				JSON.stringify({
+					hook_event_name: "UserPromptSubmit",
+					session_id: sessionId,
+					prompt_id: promptId,
+				}),
+				{ CLAUDE_CONFIG_DIR: claudeDir },
+			).done;
+			expect(started).toMatchObject({ code: 0, out: "", err: "" });
+			expect(daemon.service.registry.canStop(agent)).toBe(true);
+
+			expect(
+				await daemon.service.stopAgent({ kind: "terminal" }, id),
+			).toMatchObject({ result: "pending", via: "claude-hook" });
+
+			const blocked = await runSessionHook(
+				"claude-turn",
+				home,
+				JSON.stringify({
+					hook_event_name: "PreToolUse",
+					session_id: sessionId,
+					prompt_id: promptId,
+				}),
+				{ CLAUDE_CONFIG_DIR: claudeDir },
+			).done;
+			expect(blocked.code).toBe(0);
+			expect(blocked.err).toBe("");
+			expect(JSON.parse(blocked.out)).toMatchObject({
+				continue: false,
+				hookSpecificOutput: {
+					hookEventName: "PreToolUse",
+					permissionDecision: "deny",
+				},
+			});
+
+			const stopped = await runSessionHook(
+				"claude-turn",
+				home,
+				JSON.stringify({
+					hook_event_name: "Stop",
+					session_id: sessionId,
+					prompt_id: promptId,
+				}),
+				{ CLAUDE_CONFIG_DIR: claudeDir },
+			).done;
+			expect(stopped).toMatchObject({ code: 0, out: "", err: "" });
+			expect(daemon.service.registry.canStop(agent)).toBe(false);
+		} finally {
+			restoreEnv("CLAUDE_CONFIG_DIR", previous);
+			await daemon.stop();
+			cleanup();
+			rmSync(claudeDir, { recursive: true, force: true });
+		}
+	}, 20_000);
+
+	test("claude-turn and claude-subagent subprocesses exit cleanly on a silent socket", async () => {
+		const home = mkdtempSync(join(tmpdir(), "pulsar-silent-hook-"));
+		const sock = join(home, "bus.sock");
+		const sockets = new Set<Socket>();
+		const server = createServer((socket) => {
+			sockets.add(socket);
+			socket.on("close", () => sockets.delete(socket));
+		});
+		await new Promise<void>((resolve) => server.listen(sock, resolve));
+		try {
+			const turn = await runSessionHook(
+				"claude-turn",
+				home,
+				JSON.stringify({
+					hook_event_name: "PreToolUse",
+					session_id: "00001111-2222-4333-8444-555566667777",
+					prompt_id: "turn-1",
+				}),
+			).done;
+			expect(turn).toMatchObject({ code: 0, out: "", err: "" });
+			expect(turn.ms).toBeLessThan(3500);
+
+			const sub = await runSessionHook(
+				"claude-subagent",
+				home,
+				JSON.stringify({
+					hook_event_name: "PreToolUse",
+					session_id: "00001111-2222-4333-8444-555566667777",
+					agent_id: "child-1",
+					tool_name: "mcp__pulsar__inbox",
+					tool_input: {},
+				}),
+			).done;
+			expect(sub.code).toBe(0);
+			expect(sub.err).toBe("");
+			expect(sub.ms).toBeLessThan(3500);
+			expect(JSON.parse(sub.out)).toMatchObject({
+				hookSpecificOutput: {
+					hookEventName: "PreToolUse",
+					permissionDecision: "deny",
+				},
+			});
+		} finally {
+			for (const s of sockets) s.destroy();
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+			rmSync(home, { recursive: true, force: true });
+		}
+	}, 15_000);
+
+	test("claude-turn and claude-subagent subprocesses fail fast when no daemon is running", async () => {
+		const home = mkdtempSync(join(tmpdir(), "pulsar-nodaemon-session-"));
+		try {
+			const turn = await runSessionHook(
+				"claude-turn",
+				home,
+				JSON.stringify({
+					hook_event_name: "PreToolUse",
+					session_id: "00001111-2222-4333-8444-555566667777",
+					prompt_id: "turn-1",
+				}),
+			).done;
+			expect(turn).toMatchObject({ code: 0, out: "", err: "" });
+			expect(turn.ms).toBeLessThan(2000);
+
+			const sub = await runSessionHook(
+				"claude-subagent",
+				home,
+				JSON.stringify({
+					hook_event_name: "PreToolUse",
+					session_id: "00001111-2222-4333-8444-555566667777",
+					agent_id: "child-1",
+					tool_name: "mcp__pulsar__inbox",
+					tool_input: {},
+				}),
+			).done;
+			expect(sub.code).toBe(0);
+			expect(sub.err).toBe("");
+			expect(sub.ms).toBeLessThan(2000);
+			expect(JSON.parse(sub.out)).toMatchObject({
+				hookSpecificOutput: {
+					hookEventName: "PreToolUse",
+					permissionDecision: "deny",
+				},
+			});
+		} finally {
+			rmSync(home, { recursive: true, force: true });
+		}
+	}, 15_000);
+
+	test("claude.setup.plan detects stale timeout: 2 hooks and repairs them to timeout: 10", async () => {
+		await loadJsonc();
+		const claudeDir = mkdtempSync(join(tmpdir(), "pulsar-hook-drift-"));
+		const installDir = mkdtempSync(join(tmpdir(), "pulsar-install-"));
+		const previous = process.env.CLAUDE_CONFIG_DIR;
+		process.env.CLAUDE_CONFIG_DIR = claudeDir;
+		try {
+			writeFileSync(
+				join(claudeDir, "settings.json"),
+				JSON.stringify(
+					{
+						hooks: {
+							PreToolUse: [
+								{
+									matcher: "^mcp__pulsar__",
+									hooks: [
+										{
+											type: "command",
+											command: `exec ${process.execPath} ${cli} hook claude-subagent`,
+											timeout: 2,
+											onFailure: "block",
+										},
+									],
+								},
+								{
+									hooks: [
+										{
+											type: "command",
+											command: `exec ${process.execPath} ${cli} hook claude-turn`,
+											timeout: 2,
+										},
+									],
+								},
+							],
+						},
+					},
+					null,
+					2,
+				),
+			);
+
+			const setupCtx: SetupContext = {
+				node: process.execPath,
+				installDir,
+				cli,
+				skillsRoot: join(installDir, "skills"),
+				skills: ["pulsar"],
+				mcp: false,
+				skillsDir: null,
+			};
+			const hookActions = claude
+				.setup!.plan(setupCtx)
+				.filter((action) => action.undo?.type === "hook");
+			expect(hookActions).toHaveLength(9);
+			for (const action of hookActions) {
+				expect(action.check?.()).toBe(false);
+				action.apply();
+				expect(action.check?.()).toBe(true);
+			}
+
+			const saved = JSON.parse(
+				readFileSync(join(claudeDir, "settings.json"), "utf8"),
+			) as {
+				hooks: Record<
+					string,
+					Array<{ hooks?: Array<{ command?: string; timeout?: number }> }>
+				>;
+			};
+			const installed = Object.values(saved.hooks).flatMap((groups) =>
+				groups.flatMap((group) =>
+					(group.hooks ?? []).filter(
+						(entry) =>
+							entry.command?.includes(" hook claude-turn") ||
+							entry.command?.includes(" hook claude-subagent"),
+					),
+				),
+			);
+			expect(installed).toHaveLength(9);
+			for (const entry of installed) {
+				expect(entry.timeout).toBe(10);
+			}
+		} finally {
+			restoreEnv("CLAUDE_CONFIG_DIR", previous);
+			rmSync(claudeDir, { recursive: true, force: true });
+			rmSync(installDir, { recursive: true, force: true });
 		}
 	});
 });
