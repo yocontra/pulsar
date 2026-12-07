@@ -17,6 +17,8 @@ import { join } from "node:path";
 import { Store } from "../src/store.ts";
 import { Usage } from "../src/usage/index.ts";
 import {
+	type AntigravityUsageAnswer,
+	antigravityUsageLimits,
 	claudeCachedLimits,
 	type OpencodeUsageAnswer,
 	opencodeGoLimits,
@@ -557,5 +559,108 @@ describe("the scanner", () => {
 		expect(week).toHaveLength(1);
 		expect(week[0]).toMatchObject({ reached: true, at: NOW - HOUR });
 		oc.db.close();
+	});
+
+	test("reads Antigravity quota buckets and polls with backoff", async () => {
+		const sample = {
+			command: {
+				name: "usage",
+				data: {
+					groups: [
+						{
+							name: "Gemini Models",
+							buckets: [
+								{
+									id: "gemini-weekly",
+									name: "Weekly Limit Remaining",
+									window: "weekly",
+									remaining_fraction: 0.103,
+									reset_time: new Date(NOW + 2 * DAY).toISOString(),
+								},
+								{
+									id: "gemini-5h",
+									name: "Five Hour Limit Remaining",
+									window: "5h",
+									remaining_fraction: 0,
+									reset_time: new Date(NOW + 2 * HOUR).toISOString(),
+								},
+							],
+						},
+						{
+							name: "Claude and GPT models",
+							buckets: [
+								{
+									id: "3p-weekly",
+									name: "Weekly Limit Remaining",
+									window: "weekly",
+									remaining_fraction: 1,
+									reset_time: "1970-01-01T00:00:00Z",
+								},
+							],
+						},
+					],
+				},
+			},
+		};
+		const parsed = antigravityUsageLimits(sample, NOW);
+		expect(parsed).toEqual([
+			{
+				harness: "antigravity",
+				account: "gemini",
+				window: "gemini-weekly",
+				label: "Weekly",
+				usedPercent: 89.7,
+				reached: false,
+				resetsAt: expect.any(Number),
+				at: NOW,
+				plan: "Gemini Models",
+			},
+			{
+				harness: "antigravity",
+				account: "gemini",
+				window: "gemini-5h",
+				label: "5-hour",
+				usedPercent: 100,
+				reached: true,
+				resetsAt: expect.any(Number),
+				at: NOW,
+				plan: "Gemini Models",
+			},
+			{
+				harness: "antigravity",
+				account: "claude-and-gpt-models",
+				window: "3p-weekly",
+				label: "Weekly",
+				usedPercent: 0,
+				reached: false,
+				resetsAt: null,
+				at: NOW,
+				plan: "Claude and GPT models",
+			},
+		]);
+
+		let asked = 0;
+		const answers: AntigravityUsageAnswer[] = [
+			{ available: true, ok: true, data: sample },
+			{ available: true, ok: false },
+		];
+		store.close();
+		store = new Store(join(dir, "pulsar-agy-limits.db"));
+		usage = new Usage(store, {
+			roots: () => ({
+				...rootsIn(dir),
+				antigravityUsage: async () => {
+					asked++;
+					return answers.shift() ?? { available: false };
+				},
+			}),
+		});
+		await usage.scanner.scan(NOW);
+		expect(asked).toBe(1);
+		expect(usage.limits.forHarness("antigravity", NOW)).toHaveLength(3);
+		await usage.scanner.scan(NOW + 2 * MIN);
+		expect(asked).toBe(1);
+		await usage.scanner.scan(NOW + 6 * MIN);
+		expect(asked).toBe(2);
 	});
 });

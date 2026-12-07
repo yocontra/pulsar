@@ -195,7 +195,8 @@ function FirstRun() {
 					agent mesh.
 				</Step>
 				<Step n={2}>
-					Restart your agents: Claude Code, Codex, OpenCode, pi or omp.
+					Restart your agents: Claude Code, Codex, OpenCode, Google Antigravity,
+					pi or omp.
 				</Step>
 				<Step n={3}>
 					Machines on your Tailscale account join on their own. No codes, no

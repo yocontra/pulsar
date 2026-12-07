@@ -69,6 +69,10 @@
 	background: var(--ds-h-gemini-bg);
 	color: var(--ds-h-gemini-fg);
 }
+.ds-avatar[data-harness="antigravity"] {
+	background: var(--ds-h-antigravity-bg);
+	color: var(--ds-h-antigravity-fg);
+}
 .ds-avatar-status {
 	position: absolute;
 	right: -2px;

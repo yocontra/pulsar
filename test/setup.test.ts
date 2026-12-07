@@ -461,12 +461,19 @@ describe("pulsar setup", () => {
 });
 
 describe("Antigravity wake hooks", () => {
-	test("setup and updates merge native wake hooks, and uninstall removes only Pulsar's handlers", () => {
+	test("setup and updates merge native wake hooks, and uninstall removes only Pulsar's handlers", async () => {
 		const home = fakeHome();
 		const config = join(home, ".gemini", "config");
 		mkdirSync(config);
 		mkdirSync(join(home, ".gemini", "antigravity-cli"));
 		const file = join(config, "hooks.json");
+		const settingsFile = join(
+			home,
+			".gemini",
+			"antigravity-cli",
+			"settings.json",
+		);
+		const skillFile = join(config, "skills", "pulsar", "SKILL.md");
 		const group = "pulsar-native-wake";
 		const user = {
 			audit: { Stop: [{ type: "command", command: "user-stop", timeout: 4 }] },
@@ -475,6 +482,10 @@ describe("Antigravity wake hooks", () => {
 		const mcp = join(config, "mcp_config.json");
 		const settings = () => JSON.parse(readFileSync(file, "utf8"));
 		writeFileSync(file, JSON.stringify(user, null, 2));
+		writeFileSync(
+			settingsFile,
+			JSON.stringify({ permissions: { allow: ["command(git)"] } }, null, 2),
+		);
 		const args = ["setup", "--yes", "--client", "antigravity", "--no-mcp"];
 		expect(
 			run(home, ["setup", "--yes", "--all-detected", "--no-mcp", "--dry-run"])
@@ -484,9 +495,17 @@ describe("Antigravity wake hooks", () => {
 		const install = {
 			PULSAR_INSTALL_ROOT: join(home, "install path with 'quote"),
 		};
-		expect(run(home, args, install).code).toBe(0);
 		const rule = join(config, "rules", "pulsar-wake.md");
+		const { PREVIOUS_WAKE_RULES } = await import("../src/setup/antigravity.ts");
+		mkdirSync(join(config, "rules"), { recursive: true });
+		writeFileSync(rule, PREVIOUS_WAKE_RULES[0]);
+		expect(run(home, args, install).code).toBe(0);
 		expect(readFileSync(rule, "utf8")).toContain("trigger: always_on");
+		expect(readFileSync(rule, "utf8")).toContain("pulsar wake");
+		expect(existsSync(skillFile)).toBe(true);
+		expect(
+			JSON.parse(readFileSync(settingsFile, "utf8")).permissions.allow,
+		).toEqual(["command(git)", "command(pulsar wake)"]);
 		const configured = settings();
 		expect(configured.audit).toEqual(user.audit);
 		expect(configured[group].SessionStart).toEqual([
@@ -504,6 +523,12 @@ describe("Antigravity wake hooks", () => {
 			configured[group].PreInvocation,
 		);
 		expect(configured[group].Stop).toEqual(configured[group].PreInvocation);
+		expect(configured[group].PreToolUse).toEqual([
+			{
+				matcher: "*",
+				hooks: configured[group].PreInvocation,
+			},
+		]);
 
 		expect(configured[group].SessionStart[1].command).toContain(
 			"install path with '\\''quote",
@@ -526,6 +551,12 @@ describe("Antigravity wake hooks", () => {
 		const current = readFileSync(file, "utf8");
 		expect(run(home, args, install).code).toBe(0);
 		expect(readFileSync(file, "utf8")).toBe(current);
+		expect(
+			run(home, ["setup", "--yes", "--client", "antigravity"], install).code,
+		).toBe(0);
+		expect(
+			JSON.parse(readFileSync(settingsFile, "utf8")).permissions.allow,
+		).toEqual(["command(git)", "command(pulsar wake)", "mcp(pulsar/*)"]);
 		configured[group].PreInvocation[0].command =
 			"/old/node /old/pulsar hook antigravity-session";
 		configured[group].PreInvocation.push({ command: "user-prepare" });
@@ -537,6 +568,10 @@ describe("Antigravity wake hooks", () => {
 		]);
 		expect(run(home, ["setup", "--uninstall", "--yes"], install).code).toBe(0);
 		expect(existsSync(rule)).toBe(false);
+		expect(existsSync(skillFile)).toBe(false);
+		expect(
+			JSON.parse(readFileSync(settingsFile, "utf8")).permissions.allow,
+		).toEqual(["command(git)"]);
 		expect(settings()).toEqual({
 			...user,
 			[group]: { ...user[group], PreInvocation: [{ command: "user-prepare" }] },

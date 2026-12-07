@@ -14,7 +14,7 @@ import {
 type HookOutput = {
 	injectSteps?: Array<{ userMessage: string }>;
 	terminationBehavior?: "terminate" | "force_continue";
-	decision?: "continue";
+	decision?: "continue" | "deny";
 	reason?: string;
 };
 type HookMessage = { id: string; text: string };
@@ -29,13 +29,17 @@ export async function antigravitySessionHook(
 	const remaining = () => Math.max(1, deadline - Date.now());
 	let messages: HookMessage[] = [];
 	let afterInvocation = false;
+	let pre = false;
+	let preTool = false;
 	let continueTurn = false;
 	let terminate = false;
+	let denyTool = false;
 	try {
 		const input = JSON.parse(raw);
 		const start = input.hookEventName === "SessionStart";
 		afterInvocation = input.hookEventName === "PostInvocation";
-		const pre = input.hookEventName === "PreInvocation";
+		pre = input.hookEventName === "PreInvocation";
+		preTool = input.hookEventName === "PreToolUse";
 		const end = input.hookEventName === "Stop";
 		const status =
 			pre &&
@@ -61,20 +65,22 @@ export async function antigravitySessionHook(
 			Number.isSafeInteger(input.executionNum) &&
 			input.executionNum >= 0;
 		if (
-			(start || afterInvocation || pre || end) &&
+			(start || afterInvocation || pre || end || preTool) &&
 			typeof input.conversationId === "string" &&
 			validHookSession(input.conversationId)
 		) {
 			await client.connect(false);
 			const parent = await antigravityParent();
 			const probe =
-				parent !== null && !process.env.ANTIGRAVITY_LS_ADDRESS && !start
+				parent !== null &&
+				(preTool || (!process.env.ANTIGRAVITY_LS_ADDRESS && !start))
 					? await client.call<{ nativeHookIdle?: boolean }>(
 							"hello",
 							{
 								protocol: PROTOCOL_VERSION,
 								nativeHookIdle: {
 									startsTurn: pre && input.invocationNum === 0,
+									preTool: preTool || undefined,
 									status,
 									pid: parent,
 									sessionId: input.conversationId,
@@ -86,8 +92,13 @@ export async function antigravitySessionHook(
 			const binding = probe?.nativeHookIdle
 				? null
 				: await antigravityBinding(input.conversationId, parent);
-			if (binding) {
-				if (!end)
+			const rootMismatch =
+				typeof input.rootConversationId === "string" &&
+				input.rootConversationId !== input.conversationId &&
+				binding?.rootSessionId &&
+				binding.rootSessionId !== input.rootConversationId;
+			if (binding && !rootMismatch) {
+				if (!end && !preTool)
 					await startNativeWake("antigravity", binding.sessionId, binding);
 				const { agent } = await client.call<{ agent: { id: string } }>(
 					"hello",
@@ -118,22 +129,26 @@ export async function antigravitySessionHook(
 						messages,
 						continueTurn = false,
 						terminate = false,
+						denyTool = false,
 					} = await client.call<{
 						messages: HookMessage[];
 						continueTurn?: boolean;
 						terminate?: boolean;
+						denyTool?: boolean;
 					}>(
 						stop ? "native.hook.continue" : "native.hook.collect",
 						{
 							pid: binding.pid,
 							sessionId: binding.sessionId,
-							phase: end
-								? "end"
-								: afterInvocation
-									? "post"
-									: pre
-										? "pre"
-										: "start",
+							phase: preTool
+								? "pre-tool"
+								: end
+									? "end"
+									: afterInvocation
+										? "post"
+										: pre
+											? "pre"
+											: "start",
 							status,
 							...(interrupted && { interrupted: true }),
 							initialNumSteps: input.initialNumSteps,
@@ -157,23 +172,25 @@ export async function antigravitySessionHook(
 	}
 	try {
 		await write(
-			terminate && afterInvocation
-				? { terminationBehavior: "terminate" }
-				: continueTurn
-					? {
-							decision: "continue",
-							reason: "Check for the next queued user message.",
-						}
-					: messages.length
+			denyTool && preTool
+				? { decision: "deny", reason: "Stopped by the Pulsar operator." }
+				: terminate && (afterInvocation || pre)
+					? { terminationBehavior: "terminate" }
+					: continueTurn
 						? {
-								injectSteps: messages.map(({ text }) => ({
-									userMessage: text,
-								})),
-								...(afterInvocation && {
-									terminationBehavior: "force_continue" as const,
-								}),
+								decision: "continue",
+								reason: "Check for the next queued user message.",
 							}
-						: {},
+						: messages.length
+							? {
+									injectSteps: messages.map(({ text }) => ({
+										userMessage: text,
+									})),
+									...(afterInvocation && {
+										terminationBehavior: "force_continue" as const,
+									}),
+								}
+							: {},
 		);
 		await Promise.allSettled(
 			messages.map(({ id }) =>

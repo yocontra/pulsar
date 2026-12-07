@@ -165,6 +165,7 @@ test("native mode fallback requires one process and the selected active session"
 	expect(parse(start + select(b) + set("plan") + select(a))).toBeNull();
 	expect(parse(start + select(a) + set("plan") + select(b))).toBeNull();
 	expect(parse(start + select(a) + set("plan") + start)).toBeNull();
+	expect(parse(start + select(a) + set("auto"))).toBe("auto");
 	expect(parse(start + select(a) + set("future"))).toBeNull();
 	expect(parse(`${start + select(a)}SetCycleMode called: plan\n`)).toBeNull();
 	expect(parse(select(a) + set("plan"))).toBeNull();

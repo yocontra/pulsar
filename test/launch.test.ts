@@ -346,20 +346,25 @@ describe("launch params and commands", () => {
 	test("new launches prefer installed ACP and preserve native fallback", () => {
 		const bin = mkdtempSync(join(root, "launch-modes-"));
 		const entries = [
-			["claude", "claude-agent-acp"],
-			["codex", "codex-acp"],
-			["opencode", "opencode"],
-			["pi", "pi-acp"],
+			["claude", "claude", "claude-agent-acp"],
+			["codex", "codex", "codex-acp"],
+			["opencode", "opencode", "opencode"],
+			["pi", "pi", "pi-acp"],
+			["antigravity", "agy", "agy"],
 		] as const;
 		const shell = (harness: LaunchHarness) =>
 			execFileSync("/bin/sh", ["-c", harnessCommand(harness)], {
 				env: { PATH: bin },
 				encoding: "utf8",
 			}).trim();
-		for (const [id] of entries)
-			writeFileSync(join(bin, id), `#!/bin/sh\nprintf '%s' '${id}'\n`, {
-				mode: 0o755,
-			});
+		for (const [, binName] of entries)
+			writeFileSync(
+				join(bin, binName),
+				`#!/bin/sh\nprintf '%s' '${binName}'\n`,
+				{
+					mode: 0o755,
+				},
+			);
 		writeFileSync(
 			join(bin, "pulsar"),
 			'#!/bin/sh\nprintf \'%s %s\' "$1" "$2"\n',
@@ -368,15 +373,16 @@ describe("launch params and commands", () => {
 		expect(shell("claude")).toBe("claude");
 		expect(shell("codex")).toBe("codex");
 		expect(shell("pi")).toBe("pi");
-		for (const [id, acp] of entries) {
-			if (id !== acp)
+		for (const [id, binName, acp] of entries) {
+			if (binName !== acp)
 				writeFileSync(join(bin, acp), "#!/bin/sh\n", { mode: 0o755 });
 			expect(shell(id)).toBe(`acp ${id}`);
 		}
 		rmSync(join(bin, "pulsar"));
 		expect(shell("opencode")).toBe("opencode");
+		expect(shell("antigravity")).toBe("agy");
 		expect(harnessCommand("omp")).toBe("exec omp");
-		expect(harnessCommand("antigravity")).toBe("exec pulsar acp antigravity");
+		expect(harnessCommand("antigravity", undefined, true)).toBe("exec agy");
 		expect(harnessCommand("copilot")).toBe("exec pulsar acp copilot");
 	});
 
@@ -941,10 +947,21 @@ describe.skipIf(!HAS_TMUX)("launching on this node", () => {
 		});
 		expect(sends.some(({ body }) => body.includes(p.prompt))).toBe(false);
 
-		const managedOnly = await home.service.launches.launch(VERIFIED, null, {
+		const agyFallback = await home.service.launches.launch(VERIFIED, null, {
 			...p,
 			nonce: nonce(),
 			harness: "antigravity",
+		});
+		await until(() => now(home, agyFallback.id).step === "failed", 5000);
+		expect(now(home, agyFallback.id)).toMatchObject({
+			nativeFallback: true,
+			sent: false,
+		});
+
+		const managedOnly = await home.service.launches.launch(VERIFIED, null, {
+			...p,
+			nonce: nonce(),
+			harness: "copilot",
 		});
 		await until(() => now(home, managedOnly.id).step === "failed", 5000);
 		expect(now(home, managedOnly.id).nativeFallback).toBeUndefined();

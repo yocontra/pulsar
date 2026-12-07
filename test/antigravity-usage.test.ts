@@ -95,12 +95,15 @@ test("native Antigravity prices each generation's model, including WAL appends, 
 		await usage.scanner.scan(now);
 		expect((await usage.localAgent(agent)).tokens.input).toBe(2000000);
 		// Earlier usage can change while an incomplete invocation remains at the end.
-		add(0, "gemini-4-hydrogen-tiered-high", "one", 300);
+		add(0, "gemini-4-hydrogen-tiered-max", "one", 300);
 		db.prepare("INSERT INTO gen_metadata VALUES(3,?)").run(new Uint8Array());
 		await usage.scanner.scan(now);
 		const corrected = await usage.localAgent(agent);
 		expect(corrected.tokens.input).toBe(1000300);
 		expect(corrected.model).toBe("gemini-4-neon");
+		expect(
+			(await usage.localAgent(agent)).models.map((m) => m.model).sort(),
+		).toEqual(["gemini-4-hydrogen", "gemini-4-neon"]);
 		const other = "22222222-2222-4222-8222-222222222222";
 		const clonePath = join(root, `${other}.db`);
 		db.prepare("VACUUM INTO ?").run(clonePath);

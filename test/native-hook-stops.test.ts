@@ -79,11 +79,19 @@ test("a native hook Stop is consumed once, by the selected conversation and user
 			store = replacement;
 			stops = standby;
 			expect(stops.has(child.id)).toBe(true);
+			expect(stops.shouldDenyTool(child, pid, null)).toBe(false);
+			expect(stops.shouldDenyTool(root, pid, birth)).toBe(false);
+			expect(stops.shouldDenyTool(child, pid, birth)).toBe(true);
+			// PreToolUse deny must keep the pending stop until invocation termination consumes it.
+			expect(stops.has(child.id)).toBe(true);
 			expect(stops.consume(child, pid, null, "post", 1, 0)).toBe(false);
 			expect(stops.consume(root, pid, birth, "post", 1, 0)).toBe(false);
-			expect(stops.consume(child, pid, birth, "pre", 1, 0)).toBe(false);
+			expect(stops.consume(child, pid, birth, "start", 1, 0)).toBe(false);
 			expect(stops.consume(child, pid, birth, "post", 0, 0)).toBe(false);
 			expect(stops.consume(child, pid, birth, "post", 1, 0)).toBe(true);
+			await stops.request(child, root);
+			expect(stops.consume(child, pid, birth, "pre", 1, 0)).toBe(true);
+			expect(stops.has(child.id)).toBe(false);
 			restart();
 			expect(stops.consume(child, pid, birth, "post", 1, 0)).toBe(false);
 			await stops.request(root, root);

@@ -493,14 +493,15 @@ const OMP: BuiltinList = {
 
 // The installed CLI links to this reference. Its bundled skills (including
 // swarm and antigravity-guide) come from the on-disk skill catalog:
-// https://antigravity.google/docs/cli/reference.md. Only the three read-only
+// https://antigravity.google/docs/cli/reference.md. Only the read-only
 // lookups below have an equivalent outside the native terminal.
 const ANTIGRAVITY: BuiltinList = {
-	version: "1.5.18",
+	version: "1.5.25",
 	commands: [
 		c("help", "List commands or look up one command", { args: "[command]" }),
 		c("skills", "List installed skills matching a name", { args: "[name]" }),
 		c("changelog", "Read the latest installed release notes"),
+		c("usage", "Show quota usage"),
 		c("add-dir", "Add a workspace folder", {
 			args: "<path>",
 			terminalOnly: true,
@@ -561,6 +562,7 @@ const ANTIGRAVITY: BuiltinList = {
 		c("permissions", "Review permissions", { terminalOnly: true }),
 		c("plan", "Start planning", { args: "[task]", terminalOnly: true }),
 		c("plugin", "Manage plugins", { terminalOnly: true }),
+		c("record", "Dictate a prompt with voice input", { terminalOnly: true }),
 		c("rename", "Rename this conversation", {
 			args: "<name>",
 			terminalOnly: true,
@@ -576,13 +578,20 @@ const ANTIGRAVITY: BuiltinList = {
 			terminalOnly: true,
 		}),
 		c("statusline", "Configure the status bar", { terminalOnly: true }),
+		c("swarm", "Run a swarm of named workers", {
+			args: "<task>",
+			terminalOnly: true,
+		}),
 		c("tasks", "Inspect background tasks", { terminalOnly: true }),
 		c("teamwork", "Start a team task", { args: "<task>", terminalOnly: true }),
+		c("theme", "Choose a color scheme", {
+			args: "[scheme]",
+			terminalOnly: true,
+		}),
 		c("title", "Configure the window title", {
 			args: "[on|off]",
 			terminalOnly: true,
 		}),
-		c("usage", "Show quota usage", { terminalOnly: true }),
 		c("voice", "Configure voice input", {
 			args: "[live|dictate]",
 			terminalOnly: true,

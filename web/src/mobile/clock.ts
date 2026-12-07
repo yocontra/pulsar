@@ -13,8 +13,10 @@ function start() {
 		now.value = Date.now();
 	}, 15_000);
 }
-document.addEventListener("visibilitychange", () => {
-	if (document.hidden) clearInterval(timer);
-	else start();
-});
-start();
+if (typeof document !== "undefined") {
+	document.addEventListener("visibilitychange", () => {
+		if (document.hidden) clearInterval(timer);
+		else start();
+	});
+	start();
+}

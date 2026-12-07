@@ -1391,7 +1391,7 @@ describe("the / menu", () => {
 		);
 		const codex = builtinsFor("codex", "codex-cli 0.172.0")!;
 		const omp = builtinsFor("omp", "19.1.1")!;
-		const agy = builtinsFor("antigravity", "1.5.18")!;
+		const agy = builtinsFor("antigravity", "1.5.25")!;
 		for (const catalog of [claude, codex, omp, agy]) {
 			expect(catalog.stale).toBe(false);
 			const names = catalog.commands.map((command) => command.name);
@@ -1414,10 +1414,11 @@ describe("the / menu", () => {
 		expect(
 			agy.commands.find((command) => command.name === "compact"),
 		).toMatchObject({ terminalOnly: true, args: "[message]" });
-		expect(agy.commands.some((command) => command.name === "swarm")).toBe(
-			false,
-		);
-		expect(builtinsFor("antigravity", "1.5.19")?.stale).toBe(true);
+		expect(
+			agy.commands.find((command) => command.name === "usage")?.terminalOnly,
+		).toBeUndefined();
+		expect(agy.commands.some((command) => command.name === "swarm")).toBe(true);
+		expect(builtinsFor("antigravity", "1.5.26")?.stale).toBe(true);
 	});
 
 	test("not runnable: the reason travels with the list", async () => {

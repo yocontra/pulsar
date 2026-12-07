@@ -226,6 +226,24 @@ test("native MCP calls use the shared tool presenter and remove the caller proof
 	expect(e?.tool?.input).toEqual({ body: "hello" });
 });
 
+test("native multi-edit calls normalize Edits into shared edit pairs", () => {
+	const multi = descriptor("edit-multi", "edit_file", {
+		Path: "src/app.ts",
+		Edits: [
+			{ Target: "oldA", Replacement: "newA" },
+			{ Target: "oldB", Replacement: "newB" },
+		],
+	});
+	const [e] = read(15, field(20, field(7, multi)));
+	expect(e?.tool?.input).toEqual({
+		path: "src/app.ts",
+		edits: [
+			{ old_string: "oldA", new_string: "newA" },
+			{ old_string: "oldB", new_string: "newB" },
+		],
+	});
+});
+
 test("native transcript history pairs edit calls across pages on a clean worktree", async () => {
 	const dir = process.cwd();
 	const edit = descriptor("write-1", "edit_file", {

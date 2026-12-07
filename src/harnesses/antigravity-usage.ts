@@ -81,9 +81,9 @@ function generation(db: DatabaseSync, idx: number, size: number) {
 		raw ||
 		display
 			.toLowerCase()
-			.replace(/\s*\((?:low|medium|high|xhigh)\)$/i, "")
+			.replace(/\s*\((?:low|medium|high|xhigh|max)\)$/i, "")
 			.replace(/\s+/g, "-")
-	).replace(/-tiered-(?:low|medium|high|xhigh)$/, "");
+	).replace(/-tiered-(?:low|medium|high|xhigh|max)$/, "");
 	const packed = root.get(2);
 	const step = packed?.length
 		? varint(read(packed.at, Math.min(10, packed.length)), 0).value

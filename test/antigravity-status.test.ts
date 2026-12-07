@@ -4,7 +4,10 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { antigravitySession } from "../src/harnesses/antigravity-ident.ts";
-import { antigravitySummaries } from "../src/harnesses/antigravity-status.ts";
+import {
+	antigravitySummaries,
+	savedAntigravitySummary,
+} from "../src/harnesses/antigravity-status.ts";
 
 test("the active Antigravity conversation owns the process presence lock while child databases are open", async () => {
 	const dir = "/home/test/.gemini/antigravity-cli";
@@ -76,6 +79,18 @@ test("Antigravity reads native run status for discovered sessions", () => {
 			expect(antigravitySummaries(path, ["idle"]).get("idle")).toEqual({
 				status: "busy",
 				title: "Audit findings",
+			});
+			db.exec(
+				"ALTER TABLE conversation_summaries ADD COLUMN workspace_uris TEXT",
+			);
+			db.exec(
+				`UPDATE conversation_summaries SET workspace_uris = '["file://localhost/tmp/work"]' WHERE conversation_id = 'idle'`,
+			);
+			expect(
+				savedAntigravitySummary(join(dir, "conversations"), "idle"),
+			).toEqual({
+				cwd: "/tmp/work",
+				name: "Audit findings",
 			});
 		} finally {
 			db.close();

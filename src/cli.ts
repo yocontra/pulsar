@@ -35,6 +35,7 @@ Usage:
   pulsar wait <idle:agent|reply:id|message> [--timeout s]   wait for one event
   pulsar inbox                    read messages and replies sent to you
   pulsar tail                     stream agents joining/leaving and every message
+  pulsar wake                     register this Antigravity conversation for wake delivery
   pulsar interrupt <agent>        stop an agent's current turn (its session keeps running)
   pulsar ask <question...>        who works on a file, PR, branch or project; wakes nobody
         [--selector s] [--direct]   (--direct: then ask the top matches and wait for a reply)
@@ -652,6 +653,18 @@ async function main(argv: string[]) {
 		case "setup": {
 			const { runSetup } = await import("./setup/index.ts");
 			process.exitCode = await runSetup(rest);
+			return;
+		}
+		case "wake": {
+			if (!process.env.ANTIGRAVITY_LS_ADDRESS) return;
+			let client: DaemonClient | undefined;
+			try {
+				client = await operatorClient();
+			} catch {
+				// Registration fails quietly when the daemon or host is unavailable.
+			} finally {
+				client?.close();
+			}
 			return;
 		}
 		default:

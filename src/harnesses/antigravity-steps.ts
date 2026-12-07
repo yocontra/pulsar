@@ -47,6 +47,23 @@ export function antigravityToolInput(name: string, input: unknown) {
 		const { Path: path, StartLine: offset, EndLine, ...rest } = args;
 		return { ...rest, path, offset, limit: EndLine - offset + 1 };
 	}
+	if (name === "edit_file" && Array.isArray(args.Edits)) {
+		const { Path: path, Edits, ...rest } = args;
+		return {
+			...rest,
+			...(path !== undefined ? { path } : {}),
+			edits: Edits.map((item) => {
+				const e = obj(item);
+				if (!e) return item;
+				const { Target, Replacement, ...other } = e;
+				return {
+					...other,
+					...(Target !== undefined ? { old_string: Target } : {}),
+					...(Replacement !== undefined ? { new_string: Replacement } : {}),
+				};
+			}),
+		};
+	}
 	if (name === "update_steps" && Array.isArray(args.steps)) {
 		return {
 			plan: args.steps.map((s) => ({

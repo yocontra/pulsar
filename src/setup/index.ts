@@ -91,6 +91,8 @@ function describeUndo(u: Undo): string {
 	switch (u.type) {
 		case "json":
 			return `${u.path.join(".")} in ${tilde(u.file)}`;
+		case "json-array-items":
+			return `remove ${u.items.join(", ")} from ${u.path.join(".")} in ${tilde(u.file)}`;
 		case "cli":
 			return `\`${u.cmd} ${u.args.join(" ")}\``;
 		case "owned-text":

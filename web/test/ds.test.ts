@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import type { AgentRow, Approval } from "../src/api/types.ts";
 import { harnessKey, harnessName } from "../src/components/ui/agent-avatar.tsx";
+import { harnessUi } from "../src/harnesses/index.ts";
 import {
 	activityLine,
 	ago,
@@ -13,11 +15,13 @@ import {
 } from "../src/lib/format.ts";
 import { createHighlighter } from "../src/lib/shiki.ts";
 import { wakeSummary } from "../src/lib/wake.ts";
+import { agentButtons } from "../src/mobile/actions.ts";
 import { diffRows } from "../src/session/Diff.tsx";
 import { langForPath, langLabel } from "../src/session/highlight.tsx";
 import { editTexts } from "../src/session/items.ts";
 import { peerFrom, userAuthor } from "../src/session/messages.ts";
 import { toolKind, toolLabel } from "../src/session/ToolCard.tsx";
+import { seriesColor } from "../src/usage/UsageChart.tsx";
 
 test("activity shows session work or context without inventing a claim about the transcript", () => {
 	const row = {
@@ -92,7 +96,39 @@ describe("harness marks", () => {
 		expect(harnessKey("omp")).toBe("omp");
 		expect(harnessKey("cursor-agent")).toBe("cursor");
 		expect(harnessKey("gemini-cli")).toBe("gemini");
+		expect(harnessKey("agy")).toBe("antigravity");
 		expect(harnessName("claude")).toBe("Claude Code");
+		expect(harnessName("antigravity")).toBe("Google Antigravity");
+		expect(
+			harnessUi("antigravity").title?.({ tool: "ask_question" } as Approval),
+		).toBe("Antigravity asks");
+		expect(seriesColor("antigravity")).toBe(
+			"var(--ds-h-antigravity-fg, var(--ds-text-3))",
+		);
+		expect(
+			agentButtons(
+				{
+					id: "antigravity:123",
+					name: "agy",
+					harness: "antigravity",
+					machine: "m1",
+					project: "p",
+					state: "idle",
+					tags: [],
+					capabilities: {
+						surface: "attached",
+						inbox: true,
+						steer: true,
+						wake: true,
+						stop: true,
+						status: true,
+						transcript: true,
+						subagents: true,
+					},
+				} as unknown as AgentRow,
+				false,
+			).some((b) => b.kind === "mode"),
+		).toBe(true);
 	});
 	test("unknown harnesses fall back without crashing", () => {
 		expect(harnessKey("aider")).toBe("other");

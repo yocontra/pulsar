@@ -2591,6 +2591,8 @@ export class PulsarService {
 						"forbidden",
 						"Hook does not match a native conversation.",
 					);
+				if (p.phase === "pre-tool" && !this.interrupts.hooks.has(me.id))
+					return { messages: [] };
 				if (
 					root === me &&
 					registry.hasNativeHook(me) &&
@@ -2651,6 +2653,16 @@ export class PulsarService {
 					current.meta.acp === "1"
 				)
 					return { messages: [] };
+				if (p.phase === "pre-tool") {
+					return {
+						messages: [],
+						denyTool: this.interrupts.hooks.shouldDenyTool(
+							current,
+							Number(p.pid),
+							birth,
+						),
+					};
+				}
 				if (
 					this.interrupts.hooks.consume(
 						current,

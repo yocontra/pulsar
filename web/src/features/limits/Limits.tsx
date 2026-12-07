@@ -81,9 +81,9 @@ export default function Limits({ report }: { report: UsageReport }) {
 				})}
 			</ul>
 			<p className="limits-note">
-				Codex, Claude Code and OpenCode Go report how much of each limit is used
-				(Claude Code as of the last time you opened /usage). pi and omp show
-				here only when a limit is reached.
+				Codex, Claude Code, Google Antigravity and OpenCode Go report how much
+				of each limit is used (Claude Code as of the last time you opened
+				/usage). pi and omp show here only when a limit is reached.
 			</p>
 		</section>
 	);

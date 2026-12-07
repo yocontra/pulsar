@@ -60,7 +60,10 @@ function savedWorkspace(uris: unknown): string | null {
 				if (typeof value !== "string") continue;
 				try {
 					const url = new URL(value);
-					if (url.protocol === "file:" && !url.hostname)
+					if (
+						url.protocol === "file:" &&
+						(!url.hostname || url.hostname === "localhost")
+					)
 						return fileURLToPath(url);
 				} catch {
 					// Another workspace in the list can still identify the local project.
@@ -83,9 +86,22 @@ export function savedAntigravitySummary(directory: string, sessionId: string) {
 			join(dirname(directory), "conversation_summaries.db"),
 			{ readOnly: true },
 		);
+		const columns = new Set(
+			summaries
+				.prepare("PRAGMA table_info(conversation_summaries)")
+				.all()
+				.map((row) => row.name),
+		);
+		const workspaceUris = columns.has("workspace_uris")
+			? "workspace_uris"
+			: "NULL AS workspace_uris";
+		const title = columns.has("title") ? "title" : "NULL AS title";
+		const lastModified = columns.has("last_modified_time")
+			? "last_modified_time"
+			: "NULL AS last_modified_time";
 		const summary = summaries
 			.prepare(
-				"SELECT workspace_uris, title, last_modified_time FROM conversation_summaries WHERE conversation_id = ?",
+				`SELECT ${workspaceUris}, ${title}, ${lastModified} FROM conversation_summaries WHERE conversation_id = ?`,
 			)
 			.get(sessionId);
 		if (summary) {

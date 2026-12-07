@@ -533,7 +533,8 @@ export class Registry {
 		if (this.hasNativeHook(agent)) return true;
 		if (this.wakeRelay(agent))
 			return (
-				agent.meta.acpChildPrompt === "1" && agent.meta.acpChildSteer === "1"
+				(agent.harness === "antigravity" && agent.meta.acp !== "1") ||
+				(agent.meta.acpChildPrompt === "1" && agent.meta.acpChildSteer === "1")
 			);
 		if (this.reachOf(agent) !== "push") return false;
 		return pushFor(agent)?.canSteer?.(agent) === true;

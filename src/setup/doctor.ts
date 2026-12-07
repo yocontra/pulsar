@@ -1,6 +1,6 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { isAbsolute } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { DaemonClient } from "../client.ts";
 import {
 	type Checks as CheckList,
@@ -23,7 +23,7 @@ import type { AppStatus } from "../types.ts";
 import { PROTOCOL_VERSION } from "../types.ts";
 import { newer } from "../util.ts";
 import { VERSION } from "../version.ts";
-import { which } from "./files.ts";
+import { getPath, readJsonc, which } from "./files.ts";
 import { loadJsonc } from "./jsonc.ts";
 import { appWaitingLine, type MeshFacts } from "./mesh-doctor.ts";
 
@@ -343,6 +343,113 @@ async function doctorChecks(
 			note(
 				`OpenCode: the daemon's PATH finds ${stale.path} (${stale.version}), too old for \`opencode api\`; Pulsar uses the running service's own executable (or ${OPENCODE_HOME_BIN()}) instead`,
 				"update or remove the old one",
+			);
+	}
+
+	if (detected.some((c) => c.id === "antigravity")) {
+		const {
+			ANTIGRAVITY_HOOK_EVENTS,
+			ANTIGRAVITY_HOOK_GROUP,
+			ANTIGRAVITY_HOOK_MARKER,
+			antigravityHookPath,
+		} = await import("../harnesses/antigravity-hook-config.ts");
+		const { ANTIGRAVITY_ALLOW_RULES, antigravitySettingsPath } = await import(
+			"./antigravity.ts"
+		);
+		const hookFile = antigravityHookPath();
+		const hooksGroup = getPath(readJsonc(hookFile), [ANTIGRAVITY_HOOK_GROUP]);
+		const commands: string[] = [];
+		const flatCommand = (event: string): string | null => {
+			const list = getPath(hooksGroup, [event]);
+			if (!Array.isArray(list)) return null;
+			for (const row of list) {
+				const cmd = getPath(row, ["command"]);
+				if (
+					typeof cmd === "string" &&
+					cmd.trimEnd().endsWith(ANTIGRAVITY_HOOK_MARKER)
+				)
+					return cmd;
+			}
+			return null;
+		};
+		const toolCommand = (): string | null => {
+			const list = getPath(hooksGroup, ["PreToolUse"]);
+			if (!Array.isArray(list)) return null;
+			for (const g of list) {
+				const handlers = getPath(g, ["hooks"]);
+				if (!Array.isArray(handlers)) continue;
+				for (const row of handlers) {
+					const cmd = getPath(row, ["command"]);
+					if (
+						typeof cmd === "string" &&
+						cmd.trimEnd().endsWith(ANTIGRAVITY_HOOK_MARKER)
+					)
+						return cmd;
+				}
+			}
+			return null;
+		};
+		const missingEvents: string[] = [];
+		for (const event of [
+			...ANTIGRAVITY_HOOK_EVENTS,
+			"PostInvocation",
+			"Stop",
+		]) {
+			const cmd = flatCommand(event);
+			if (cmd) commands.push(cmd);
+			else missingEvents.push(event);
+		}
+		const preToolCmd = toolCommand();
+		if (preToolCmd) commands.push(preToolCmd);
+		else missingEvents.push("PreToolUse");
+		const missingBins = new Set<string>();
+		for (const cmd of commands) {
+			const body = cmd.replace(/^exec\s+/, "");
+			const parts = body.match(/'(?:\\'|[^'])*'|\S+/g) ?? [];
+			for (const p of parts.slice(0, 2)) {
+				const unquoted = p.replace(/^'|'$/g, "").replaceAll("'\\''", "'");
+				if (unquoted.startsWith("/") && !existsSync(unquoted))
+					missingBins.add(unquoted);
+			}
+		}
+		if (missingBins.size)
+			bad(
+				`Google Antigravity hooks: configured binary missing (${[...missingBins].join(", ")})`,
+				"re-run `pulsar setup --client antigravity`",
+			);
+		else if (missingEvents.length)
+			note(
+				`Google Antigravity hooks: missing ${missingEvents.join(", ")} in ~/.gemini/config/hooks.json`,
+				"run `pulsar setup --client antigravity`",
+			);
+
+		const allowList = getPath(readJsonc(antigravitySettingsPath()), [
+			"permissions",
+			"allow",
+		]);
+		const allowed = new Set(
+			Array.isArray(allowList)
+				? allowList.filter((item): item is string => typeof item === "string")
+				: [],
+		);
+		const missingAllow = ANTIGRAVITY_ALLOW_RULES.filter(
+			(rule) => !allowed.has(rule),
+		);
+		if (missingAllow.length)
+			note(
+				`Google Antigravity: Pulsar MCP tools or wake registration are not auto-allowed in settings.json (${missingAllow.join(", ")})`,
+				"run `pulsar setup --client antigravity`",
+			);
+
+		const wakeRulePath = join(dirname(hookFile), "rules", "pulsar-wake.md");
+		let ruleOk = false;
+		try {
+			ruleOk = readFileSync(wakeRulePath, "utf8").includes("pulsar wake");
+		} catch {}
+		if (!ruleOk)
+			note(
+				"Google Antigravity: wake rule ~/.gemini/config/rules/pulsar-wake.md is missing or outdated",
+				"run `pulsar setup --client antigravity`",
 			);
 	}
 

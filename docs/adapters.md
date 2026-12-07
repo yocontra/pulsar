@@ -52,7 +52,7 @@ The pi and OMP extensions and managed ACP bridge can confirm delivery to the con
 
 ### Antigravity terminal setup
 
-Run `pulsar setup` to install the native hooks and the rule that asks Antigravity to register its wake connection on its first ordinary turn. An existing idle terminal can remain inbox-only until it loads the rule and runs its shell tool. Shell permissions still apply. For tmux wake, start the CLI as the process that owns its pane. Pulsar requires pane synchronization to be off.
+Run `pulsar setup` to install the native hooks (`SessionStart`, `PreInvocation`, `PostInvocation`, `PreToolUse`, and `Stop`), auto-allow `mcp(pulsar/*)` and `command(pulsar wake)` in `~/.gemini/antigravity-cli/settings.json`, install the Pulsar skill into `~/.gemini/config/skills/pulsar`, and install the rule that asks Antigravity to run `pulsar wake` on its first ordinary turn (outside the terminal sandbox when sandboxing is enabled). An existing idle terminal can remain inbox-only until it loads the rule and runs `pulsar wake`. For tmux wake, start the CLI as the process that owns its pane. Pulsar requires pane synchronization to be off.
 
 ```sh
 tmux new-window 'exec agy'
@@ -110,7 +110,7 @@ Use the mode picker or type `/` in the composer. These actions require Prove Hum
 | OpenCode | Build and Plan through a pane started by Pulsar or the local service. A terminal may keep its previous display after a service change. | Service commands and skills use the selected session. Terminal-only commands use the pane. |
 | pi | No mode picker. | The extension supports custom commands, templates, skills, model, and effort. Other built-ins use the idle pane. |
 | OMP | The extension can report Default, Plan, and Vibe. Select Default before switching between Plan and Vibe. | The extension can select model or effort or invoke installed skills. Goal and Loop use the terminal. |
-| Antigravity | Default, Accept edits, and Plan through the verified pane. Auto appears when the terminal shows it. | Built-ins use the pane. Help, changelog, and skills also work through Pulsar. On the phone, use **+ → Skills & Commands**, `/skills <name>`, or `/help <name>`. [Antigravity CLI commands](https://antigravity.google/docs/cli/reference) |
+| Antigravity | Default, Accept edits, and Plan through the verified pane. Auto appears when the terminal shows it. | Built-ins use the pane. Help, changelog, usage, and skills also work through Pulsar. On the phone, use **+ → Skills & Commands**, `/skills <name>`, `/help <name>`, or `/usage`. [Antigravity CLI commands](https://antigravity.google/docs/cli/reference) |
 
 Child controls require a catalog or capability for the selected child. An attached OpenCode child can run its workspace commands and skills. A connected OMP child can also expose model and effort controls. A running pi child uses its own SDK settings. A completed pi child can receive a parent follow-up and files. A completed OMP task cannot receive a follow-up from Pulsar because OMP addresses it by task name and can select a different conversation with the same name. A parent's workspace skill list does not establish what its children can run. [Antigravity subagents](https://antigravity.google/docs/subagents) · [Claude subagent skills](https://code.claude.com/docs/en/sub-agents#preload-skills-into-subagents)
 

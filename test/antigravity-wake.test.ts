@@ -75,10 +75,18 @@ if (operation === "get-conversation-metadata") {
 			invocationNum = 0,
 			data: Record<string, unknown> = {},
 		) => {
+			// Stop antigravityParent() from walking past bun test to an outer agy session.
 			const proc = spawn(
 				process.execPath,
-				[cli, "hook", "antigravity-session"],
+				[
+					"-e",
+					"const { spawnSync } = require('node:child_process'); const r = spawnSync(process.execPath, process.argv.slice(1), { stdio: 'inherit' }); process.exit(r.status ?? 1);",
+					cli,
+					"hook",
+					"antigravity-session",
+				],
 				{
+					argv0: "claude",
 					env: { ...env, ...extraEnv },
 					stdio: ["pipe", "pipe", "pipe"],
 					timeout: 10_000,
@@ -411,6 +419,42 @@ if (operation === "get-conversation-metadata") {
 				daemon.service.registry.view(daemon.service.registry.get(id)!)
 					.capabilities,
 			).toMatchObject({ wake: true, steer: true, stop: false });
+			// PreToolUse fast-path returns {} when no stop is pending, and denies when a stop is pending.
+			expect(await hook("PreToolUse", unbound, sessionId, 0)).toEqual({});
+			mkdirSync(join(directory, "..", "conversations"), { recursive: true });
+			const convDb = new DatabaseSync(
+				join(directory, "..", "conversations", `${sessionId}.db`),
+			);
+			try {
+				convDb.exec(
+					"CREATE TABLE steps(idx integer primary key, step_type integer, metadata blob);CREATE INDEX idx_steps_step_type ON steps(step_type)",
+				);
+				convDb
+					.prepare("INSERT INTO steps VALUES(0,14,?)")
+					.run(Buffer.from([10, 2, 8, 10]));
+				const { processStart } = await import("../src/processes.ts");
+				const hostBirth = (await processStart(host.pid!, "user"))!;
+				const stopReq = await daemon.service.interrupts.hooks.request(
+					daemon.service.registry.get(id)!,
+					daemon.service.registry.get(id)!,
+				);
+				expect(stopReq.result).toBe("pending");
+				expect(await hook("PreToolUse", unbound, sessionId, 0)).toEqual({
+					decision: "deny",
+					reason: "Stopped by the Pulsar operator.",
+				});
+				expect(
+					await hook("PreInvocation", unbound, sessionId, 1, {
+						initialNumSteps: 1,
+					}),
+				).toEqual({
+					terminationBehavior: "terminate",
+				});
+				expect(daemon.service.interrupts.hooks.has(id)).toBe(false);
+				expect(hostBirth).toBeTruthy();
+			} finally {
+				convDb.close();
+			}
 			await hook("SessionStart", {}, sessionId, 3);
 			expect(daemon.service.store.receipt(fyi.message.id, id)?.state).toBe(
 				"queued",
@@ -923,3 +967,59 @@ test.skipIf(process.platform === "win32")(
 	},
 	25_000,
 );
+
+test("wake-relay Antigravity sessions support steering and pulsar wake no-ops outside Antigravity", async () => {
+	const { daemon, home, cleanup } = await startDaemon();
+	const realHome = process.env.HOME;
+	process.env.HOME = home;
+	const cli = join(import.meta.dir, "../src/cli.ts");
+	const { execFileSync } = await import("node:child_process");
+	const directory = join(home, ".gemini", "antigravity-cli", "presence");
+	mkdirSync(directory, { recursive: true });
+	const lock = join(directory, `${sessionId}.lock`);
+	const host = spawn(
+		process.execPath,
+		[
+			"-e",
+			"require('node:fs').openSync(process.argv.at(-1),'w');process.stdin.resume();process.stdout.write('ready')",
+			lock,
+		],
+		{ argv0: "agy", cwd: home, stdio: ["pipe", "pipe", "ignore"] },
+	);
+	const wake = new DaemonClient();
+	try {
+		await once(host.stdout, "data");
+		const out = execFileSync(process.execPath, [cli, "wake"], {
+			env: { ...process.env, ANTIGRAVITY_LS_ADDRESS: "" },
+			encoding: "utf8",
+			timeout: 5000,
+		});
+		expect(out).toBe("");
+		await wake.connect(false);
+		const reply = await wake.call<{
+			nativeWake: boolean;
+			agent: { id: string };
+		}>("hello", {
+			protocol: PROTOCOL_VERSION,
+			registration: registration({
+				harness: "antigravity",
+				role: "wake",
+				pid: host.pid!,
+				sessionId,
+				cwd: home,
+			}),
+		});
+		expect(reply.nativeWake).toBe(true);
+		const agent = daemon.service.registry.get(reply.agent.id)!;
+		expect(daemon.service.registry.view(agent).capabilities).toMatchObject({
+			wake: true,
+			steer: true,
+		});
+	} finally {
+		wake.close();
+		host.kill();
+		await daemon.stop();
+		restoreEnv("HOME", realHome);
+		cleanup();
+	}
+});

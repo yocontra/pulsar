@@ -86,6 +86,13 @@ function expectWellFormed(action: Action, id: string) {
 			expect(u.path.length).toBeGreaterThan(0);
 			for (const k of u.path) expect(typeof k).toBe("string");
 			break;
+		case "json-array-items":
+			expect(typeof u.file).toBe("string");
+			expect(u.path.length).toBeGreaterThan(0);
+			for (const k of u.path) expect(typeof k).toBe("string");
+			expect(u.items.length).toBeGreaterThan(0);
+			for (const item of u.items) expect(typeof item).toBe("string");
+			break;
 		case "cli":
 			expect(u.cmd.length).toBeGreaterThan(0);
 			for (const a of u.args) expect(typeof a).toBe("string");

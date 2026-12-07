@@ -59,7 +59,7 @@ function consume(tail: string, pid: number, state: State) {
 			state.mode = "default";
 		else if (text?.startsWith("SetCycleMode called: ")) {
 			const value = text.slice("SetCycleMode called: ".length);
-			state.mode = ["accept-edits", "plan", ""].includes(value)
+			state.mode = ["accept-edits", "auto", "plan", ""].includes(value)
 				? value || "default"
 				: null;
 		}

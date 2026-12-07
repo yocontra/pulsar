@@ -20,6 +20,9 @@ import { replaceAntigravityUsage } from "./antigravity.ts";
 import { gooseUsagePath, scanGooseUsage } from "./goose.ts";
 import { kimiUsageDir, kimiUsageLine } from "./kimi.ts";
 import {
+	type AntigravityUsageAnswer,
+	antigravityUsageLimits,
+	askAntigravityUsage,
 	askOpencodeUsage,
 	claudeStatePath,
 	type OpencodeUsageAnswer,
@@ -64,6 +67,8 @@ export type UsageRoots = Record<UsageHarness, string | null> & {
 	opencodeDb: string | null;
 	/** Asks OpenCode's server for OpenCode Go's meters (null: never ask). */
 	opencodeUsage: (() => Promise<OpencodeUsageAnswer>) | null;
+	/** Asks `agy usage --json` for Antigravity quota limits (null: never ask). */
+	antigravityUsage?: (() => Promise<AntigravityUsageAnswer>) | null;
 };
 
 /** The harnesses' own folders, read at call time (tests point HOME elsewhere). */
@@ -79,6 +84,7 @@ export function defaultRoots(): UsageRoots {
 		claudeState: claudeStatePath(),
 		opencodeDb: opencodeDbPath(),
 		opencodeUsage: askOpencodeUsage,
+		antigravityUsage: askAntigravityUsage,
 	};
 }
 
@@ -108,6 +114,9 @@ const OPENCODE_ASK_KEY = "usage.opencodeAsk";
 const OPENCODE_ASK_MS = 5 * 60_000;
 /** …and after failures, twice as long each time up to this. */
 const OPENCODE_ASK_MAX_MS = 60 * 60_000;
+const ANTIGRAVITY_ASK_KEY = "usage.antigravityAsk";
+const ANTIGRAVITY_ASK_MS = 5 * 60_000;
+const ANTIGRAVITY_ASK_MAX_MS = 60 * 60_000;
 
 type FileHarness = UsageHarness | "qwen" | "kimi";
 
@@ -471,6 +480,10 @@ ON CONFLICT (hour, harness, model, project, session) DO UPDATE SET
 			const r = await this.askOpencode(roots.opencodeUsage, now);
 			for (const l of r) batch.onLimit(l);
 		}
+		if (roots.antigravityUsage) {
+			const r = await this.askAntigravity(roots.antigravityUsage, now);
+			for (const l of r) batch.onLimit(l);
+		}
 		if (!batch.limits.size && !batch.answered.size && !moved) return;
 		const db = this.store.db;
 		db.exec("BEGIN IMMEDIATE");
@@ -524,6 +537,36 @@ ON CONFLICT (hour, harness, model, project, session) DO UPDATE SET
 			wait = Math.min(wait * 2, OPENCODE_ASK_MAX_MS);
 		}
 		this.store.metaSet(OPENCODE_ASK_KEY, JSON.stringify({ next, wait }));
+		return limits;
+	}
+
+	private async askAntigravity(
+		ask: () => Promise<AntigravityUsageAnswer>,
+		now: number,
+	): Promise<LimitState[]> {
+		let next = 0;
+		let wait = ANTIGRAVITY_ASK_MS;
+		try {
+			const v = JSON.parse(this.store.metaGet(ANTIGRAVITY_ASK_KEY) ?? "{}");
+			if (Number.isFinite(v.next)) next = v.next;
+			if (Number.isFinite(v.wait)) wait = v.wait;
+		} catch {}
+		if (now < next) return [];
+		const started = Date.now();
+		const a = await ask().catch(
+			(): AntigravityUsageAnswer => ({ available: true, ok: false }),
+		);
+		if (!a.available) return [];
+		const at = now + (Date.now() - started);
+		const limits = a.ok ? antigravityUsageLimits(a.data, at) : [];
+		if (limits.length) {
+			next = at + ANTIGRAVITY_ASK_MS;
+			wait = ANTIGRAVITY_ASK_MS;
+		} else {
+			next = at + wait;
+			wait = Math.min(wait * 2, ANTIGRAVITY_ASK_MAX_MS);
+		}
+		this.store.metaSet(ANTIGRAVITY_ASK_KEY, JSON.stringify({ next, wait }));
 		return limits;
 	}
 

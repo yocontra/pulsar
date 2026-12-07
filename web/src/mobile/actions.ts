@@ -124,7 +124,13 @@ function linkButtons(a: AgentRow) {
 }
 
 /** Harnesses with modes Pulsar can switch (src/service/controls.ts MODES). */
-const MODE_HARNESSES = new Set(["claude", "codex", "opencode", "omp"]);
+const MODE_HARNESSES = new Set([
+	"antigravity",
+	"claude",
+	"codex",
+	"opencode",
+	"omp",
+]);
 
 /** Long-press menu for an agent. */
 export async function agentMenu(a: AgentRow) {

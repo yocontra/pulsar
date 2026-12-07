@@ -203,7 +203,8 @@ function FirstRunImpl({ onQr }: { onQr: () => void }) {
 						</span>
 						<span>
 							<strong>Restart your agents.</strong> Claude Code, Codex,
-							OpenCode, pi and omp show up here on their own.
+							OpenCode, Google Antigravity, pi and omp show up here on their
+							own.
 						</span>
 					</li>
 					<li>

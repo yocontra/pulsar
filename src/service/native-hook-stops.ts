@@ -204,6 +204,35 @@ export class NativeHookStops {
 		};
 	}
 
+	private verifiedTurn(
+		agent: Agent,
+		pid: number,
+		birth: string | null,
+		clearOnEnd = false,
+	): Turn | null {
+		if (!this.has(agent.id) || !birth) return null;
+		const p = this.pending.get(agent.id)!;
+		if (p.pid !== pid || birth !== p.birth || agent.sessionId !== p.session) {
+			this.write(agent.id);
+			return null;
+		}
+		if (clearOnEnd) {
+			this.write(agent.id);
+			return null;
+		}
+		const now = nativeUserTurn(p.session);
+		if (!now) return null;
+		if (now.index !== p.key.index || now.timestamp !== p.key.timestamp) {
+			this.write(agent.id);
+			return null;
+		}
+		return now;
+	}
+
+	shouldDenyTool(agent: Agent, pid: number, birth: string | null): boolean {
+		return this.verifiedTurn(agent, pid, birth) !== null;
+	}
+
 	consume(
 		agent: Agent,
 		pid: number,
@@ -212,24 +241,10 @@ export class NativeHookStops {
 		initial: unknown,
 		invocation: unknown,
 	): boolean {
-		if (!this.has(agent.id) || !birth) return false;
-		const p = this.pending.get(agent.id)!;
-		if (p.pid !== pid || birth !== p.birth || agent.sessionId !== p.session) {
-			this.write(agent.id);
-			return false;
-		}
-		if (phase === "end") {
-			this.write(agent.id);
-			return false;
-		}
-		const now = nativeUserTurn(p.session);
+		const now = this.verifiedTurn(agent, pid, birth, phase === "end");
 		if (!now) return false;
-		if (now.index !== p.key.index || now.timestamp !== p.key.timestamp) {
-			this.write(agent.id);
-			return false;
-		}
 		if (
-			phase !== "post" ||
+			(phase !== "post" && phase !== "pre") ||
 			typeof initial !== "number" ||
 			!Number.isSafeInteger(initial) ||
 			initial <= now.index ||

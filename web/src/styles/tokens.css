@@ -231,6 +231,8 @@
 	--ds-h-cursor-fg: #262626;
 	--ds-h-gemini-bg: #e2ecfd;
 	--ds-h-gemini-fg: #2563eb;
+	--ds-h-antigravity-bg: #e0f2fe;
+	--ds-h-antigravity-fg: #0369a1;
 	--ds-h-other-bg: #ecebe8;
 	--ds-h-other-fg: #57534e;
 }
@@ -352,6 +354,8 @@
 		--ds-h-cursor-fg: #e5e5e5;
 		--ds-h-gemini-bg: rgba(96, 165, 250, 0.16);
 		--ds-h-gemini-fg: #93c5fd;
+		--ds-h-antigravity-bg: rgba(56, 189, 248, 0.16);
+		--ds-h-antigravity-fg: #7dd3fc;
 		--ds-h-other-bg: rgba(255, 250, 240, 0.08);
 		--ds-h-other-fg: #bdb9b4;
 	}
@@ -473,6 +477,8 @@
 	--ds-h-cursor-fg: #e5e5e5;
 	--ds-h-gemini-bg: rgba(96, 165, 250, 0.16);
 	--ds-h-gemini-fg: #93c5fd;
+	--ds-h-antigravity-bg: rgba(56, 189, 248, 0.16);
+	--ds-h-antigravity-fg: #7dd3fc;
 	--ds-h-other-bg: rgba(255, 250, 240, 0.08);
 	--ds-h-other-fg: #bdb9b4;
 }

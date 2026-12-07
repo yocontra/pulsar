@@ -378,6 +378,7 @@ export class SocketTransport {
 						pid?: number;
 						sessionId?: string;
 						startsTurn?: boolean;
+						preTool?: boolean;
 						status?: string;
 				  }
 				| undefined;
@@ -387,6 +388,42 @@ export class SocketTransport {
 				Number.isSafeInteger(probe.pid) &&
 				typeof probe.sessionId === "string"
 			) {
+				if (probe.preTool === true) {
+					const direct = this.service.registry.get(
+						`antigravity:${probe.sessionId}`,
+					);
+					if (
+						direct &&
+						direct.sessionId === probe.sessionId &&
+						direct.pid === probe.pid &&
+						direct.status !== "gone" &&
+						!direct.meta.subagentOf &&
+						direct.meta.acp !== "1"
+					) {
+						return {
+							...none,
+							nativeHookIdle: !this.service.interrupts.hooks.has(direct.id),
+						};
+					}
+					const parent = this.service.registry
+						.all()
+						.find(
+							(a) =>
+								a.harness === "antigravity" &&
+								a.pid === probe.pid &&
+								a.status !== "gone" &&
+								!a.meta.subagentOf &&
+								a.meta.acp !== "1",
+						);
+					return {
+						...none,
+						nativeHookIdle: parent
+							? !this.service.interrupts.hooks.has(
+									`${parent.id}/sub:${probe.sessionId}`,
+								)
+							: false,
+					};
+				}
 				const root = this.service.registry.get(
 					`antigravity:${probe.sessionId}`,
 				);

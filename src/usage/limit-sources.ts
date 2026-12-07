@@ -26,12 +26,14 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync as DatabaseSyncType } from "node:sqlite";
+import { exec } from "../exec.ts";
 import {
 	opencodeRequest,
 	opencodeServiceRunning,
 } from "../harnesses/opencode-api.ts";
 import type { LimitState } from "../http/wire.ts";
 import { freshProcessSnapshot } from "../processes.ts";
+import { which } from "../setup/files.ts";
 import { answeredKey, claudeWindow } from "./limits.ts";
 
 type Json = Record<string, unknown>;
@@ -301,5 +303,78 @@ GROUP BY provider`,
 		return none;
 	} finally {
 		db?.close();
+	}
+}
+
+export type AntigravityUsageAnswer =
+	| { available: false }
+	| { available: true; ok: true; data: unknown }
+	| { available: true; ok: false };
+
+const AGY_WINDOWS: Record<string, string> = {
+	"5h": "5-hour",
+	weekly: "Weekly",
+};
+
+/** Parses `agy usage --json` quota buckets into Pulsar limit states. */
+export function antigravityUsageLimits(raw: unknown, at: number): LimitState[] {
+	const groups = obj(obj(obj(raw)?.command)?.data)?.groups;
+	if (!Array.isArray(groups)) return [];
+	const out: LimitState[] = [];
+	for (const group of groups) {
+		const g = obj(group);
+		const name = str(g?.name);
+		const buckets = g?.buckets;
+		if (!name || !Array.isArray(buckets)) continue;
+		const plan = name.slice(0, 40);
+		const account = name.toLowerCase().includes("gemini")
+			? "gemini"
+			: name
+					.toLowerCase()
+					.replace(/[^a-z0-9]+/g, "-")
+					.replace(/^-|-$/g, "")
+					.slice(0, 40) || "antigravity";
+		for (const bucket of buckets) {
+			const b = obj(bucket);
+			const id = str(b?.id);
+			const win = str(b?.window);
+			const remRaw = fin(b?.remaining_fraction);
+			if (!id || !win || remRaw === null) continue;
+			const rem = Math.max(0, Math.min(1, remRaw));
+			const usedPercent = Math.round((1 - rem) * 1000) / 10;
+			const reset = time(b?.reset_time);
+			out.push({
+				harness: "antigravity",
+				account,
+				window: id.slice(0, 60),
+				label:
+					AGY_WINDOWS[win] ??
+					str(b?.name)?.slice(0, 40) ??
+					(win.slice(0, 40) || "Usage"),
+				usedPercent,
+				reached: rem <= 0,
+				resetsAt: reset !== null && reset > 0 ? reset : null,
+				at,
+				plan,
+			});
+		}
+	}
+	return out;
+}
+
+/** Reads quota buckets from `agy usage --json` when `agy` is installed. */
+export async function askAntigravityUsage(): Promise<AntigravityUsageAnswer> {
+	const bin = which("agy");
+	if (!bin) return { available: false };
+	const r = await exec(bin, ["usage", "--json"], {
+		timeoutMs: 10_000,
+		maxBuffer: 512 * 1024,
+		lane: "background",
+	});
+	if (!r.ok || !r.stdout.trim()) return { available: true, ok: false };
+	try {
+		return { available: true, ok: true, data: JSON.parse(r.stdout) };
+	} catch {
+		return { available: true, ok: false };
 	}
 }

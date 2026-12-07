@@ -103,6 +103,63 @@ export async function runAntigravityCommand(
 				? `Run /${cmd.name} in the Antigravity terminal.`
 				: "Antigravity has no command with that name.",
 		});
+	if (cmd.name === "usage") {
+		const usage = await exec("agy", ["usage", "--json"], {
+			lane: "user",
+			timeoutMs: 5000,
+		});
+		if (!usage.ok)
+			return done({
+				result: "failed",
+				via,
+				detail: "Could not read Antigravity quota usage.",
+			});
+		try {
+			const parsed = JSON.parse(usage.stdout) as {
+				response?: string;
+				command?: {
+					data?: {
+						groups?: Array<{
+							name?: string;
+							buckets?: Array<{
+								name?: string;
+								remaining_fraction?: number;
+							}>;
+						}>;
+					};
+				};
+			};
+			const groups = parsed.command?.data?.groups;
+			if (Array.isArray(groups) && groups.length) {
+				const lines: string[] = [];
+				for (const g of groups) {
+					if (!g?.name) continue;
+					const buckets = (g.buckets ?? [])
+						.filter((b) => b?.name && typeof b.remaining_fraction === "number")
+						.map(
+							(b) =>
+								`${b.name}: ${Math.round(b.remaining_fraction! * 100)}% remaining`,
+						);
+					lines.push(
+						buckets.length ? `${g.name} — ${buckets.join(", ")}` : g.name,
+					);
+				}
+				if (lines.length)
+					return done({
+						result: "ok",
+						via,
+						detail: lines.join("\n").slice(0, 3000),
+					});
+			}
+			const fallback = parsed.response?.trim().slice(0, 3000);
+			if (fallback) return done({ result: "ok", via, detail: fallback });
+		} catch {}
+		return done({
+			result: "failed",
+			via,
+			detail: "Could not read Antigravity quota usage.",
+		});
+	}
 	if (cmd.name === "changelog") {
 		const log = await exec("agy", ["changelog"], {
 			lane: "user",

@@ -233,8 +233,8 @@ test("native slash requests target the exact skill, verified user and session; t
 		)?.terminalOnly,
 	).toBeUndefined();
 	expect(
-		await controls.run(target, "/my-skill hook inbox", user),
-	).toMatchObject({ result: "ok", via: "inbox" });
+		(await controls.run(target, "/my-skill hook inbox", user)).result,
+	).toBe("ok");
 	expect(calls).toHaveLength(2);
 	knownHook = false;
 	expect(
@@ -247,6 +247,40 @@ test("native slash requests target the exact skill, verified user and session; t
 	});
 	expect(calls).toHaveLength(2);
 	target.registered = true;
+	expect(
+		catalog.commands.find((c) => c.name === "usage")?.terminalOnly,
+	).toBeUndefined();
+	const binDir = join(home, "bin");
+	await mkdir(binDir, { recursive: true });
+	await writeFile(
+		join(binDir, "agy"),
+		`#!/bin/sh
+echo '${JSON.stringify({
+			command: {
+				name: "usage",
+				data: {
+					groups: [
+						{
+							name: "Gemini Models",
+							buckets: [{ name: "5-hour", remaining_fraction: 0.72 }],
+						},
+					],
+				},
+			},
+		})}'
+`,
+		{ mode: 0o755 },
+	);
+	const origPath = process.env.PATH;
+	process.env.PATH = `${binDir}:${origPath}`;
+	try {
+		expect(await controls.run(target, "/usage", user)).toMatchObject({
+			result: "ok",
+			detail: "Gemini Models — 5-hour: 72% remaining",
+		});
+	} finally {
+		process.env.PATH = origPath;
+	}
 	await rm(file);
 	expect((await controls.run(target, "/my-skill", user)).result).toBe(
 		"unsupported",

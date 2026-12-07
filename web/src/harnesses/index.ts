@@ -1,4 +1,5 @@
 import { HARNESSES } from "../../../src/harnesses/catalog.ts";
+import { antigravity } from "./antigravity.ts";
 import { claude } from "./claude.ts";
 import { codex } from "./codex.ts";
 import { cursor } from "./cursor.ts";
@@ -22,6 +23,7 @@ export type {
  * DRIVERS in src/harnesses/index.ts). Look one up with `harnessUi`.
  */
 const custom: readonly HarnessUi[] = [
+	antigravity,
 	claude,
 	codex,
 	omp,

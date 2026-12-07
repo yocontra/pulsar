@@ -48,6 +48,7 @@ const builtins = [
 		id: "antigravity",
 		label: "Google Antigravity",
 		bin: "agy",
+		launch: true,
 		mcp: {
 			directory: ".gemini/antigravity-cli",
 			file: ".gemini/config/mcp_config.json",
