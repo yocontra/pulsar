@@ -302,6 +302,9 @@ export async function runSetup(argv: string[]): Promise<number> {
 		dropHook ||
 		newSteps.length > 0;
 	const askMesh = !existing && !meshWasOn && !meshPlanned && !values.yes;
+	// Anything to do at all: a step that is new (the approvals hook once the
+	// mesh is on) counts too, though no action is pending.
+	const quiet = nothingToDo && !repairs && newSteps.length === 0;
 	const verbose = !!values["dry-run"] || !!values.verbose;
 
 	// The header: the animated logo on a terminal when there is work to show.
@@ -309,7 +312,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 		previous && previous.version !== VERSION
 			? `${previous.version} → ${VERSION}`
 			: VERSION
-	} · ${!existing ? "new install" : nothingToDo && !repairs ? "up to date" : "update"}`;
+	} · ${!existing ? "new install" : quiet ? "up to date" : "update"}`;
 	const { logoMode, showLogo } = await import("./logo.ts");
 	const logo = logoMode();
 	// The full logo greets a new install or a new version; repairs stay compact.
@@ -413,7 +416,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 		for (const step of [...staleSteps, ...newSteps])
 			console.log(`  ${s.dim("-")} ${s.harness(step.id)} ${step.describe}`);
 	}
-	if (nothingToDo && !repairs)
+	if (quiet)
 		console.log(
 			`\n${s.sym.ok} ${s.ok("Up to date")} ${s.dim(`· ${upToDate} items`)}`,
 		);
@@ -431,6 +434,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 	// The questions, all up front: the rest runs without stopping.
 	const tty = !!process.stdin.isTTY;
 	let approved = !!values.yes;
+	let skipNew = false;
 	if (!values.yes) {
 		if (!tty) {
 			if (!nothingToDo) {
@@ -438,8 +442,15 @@ export async function runSetup(argv: string[]): Promise<number> {
 				return 1;
 			}
 		} else if (needsYes) {
-			if (!(await confirm("\nApply?"))) return 1;
-			approved = true;
+			if (await confirm("\nApply?")) approved = true;
+			else if (!nothingToDo) return 1;
+			else {
+				// Only a new step was offered: skip it, keep the rest.
+				skipNew = true;
+				console.log(
+					s.inlineCode(s.dim("Skipped · `--no-approvals` stops the offer")),
+				);
+			}
 		}
 	}
 	// The mesh, asked now but run last: it ends with the app's QR code.
@@ -448,7 +459,13 @@ export async function runSetup(argv: string[]): Promise<number> {
 		(askMesh &&
 			tty &&
 			(await confirm(
-				`${nothingToDo ? "\n" : ""}Turn on the agent mesh? ${s.dim("(phone remote control, agents on your other machines)")}`,
+				`${nothingToDo ? "\n" : ""}Turn on the agent mesh? ${s.dim(
+					`(phone remote control${
+						selected.some((c) => c.id === "claude") && !values["no-approvals"]
+							? ", Claude Code approvals in the app"
+							: ""
+					}, agents on your other machines)`,
+				)}`,
 				false,
 			)));
 	if (plan.length) console.log("");
@@ -488,8 +505,9 @@ export async function runSetup(argv: string[]): Promise<number> {
 				);
 			}
 		}
-		if (!todo.length) continue;
-		if (live) process.stdout.write("\r\x1b[2K");
+		// A failure is shown even for an action that went stale after the plan.
+		if (!todo.length && !errors.length) continue;
+		if (live && todo.length) process.stdout.write("\r\x1b[2K");
 		console.log(
 			rows(
 				[
@@ -550,7 +568,9 @@ export async function runSetup(argv: string[]): Promise<number> {
 		},
 		{ node: ctx.node, cli: ctx.cli },
 	);
+	stepCtx.width = width;
 	for (const step of steps) {
+		if (skipNew && statuses.get(step.id) === null) continue;
 		// Answered on an earlier run (installed): keep or repair it, never ask again.
 		if (!(await runSetupStep(step, stepCtx, statuses.get(step.id)))) failures++;
 	}
@@ -564,7 +584,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 	console.log(
 		failures
 			? `\n${s.warn(`Done with ${failures} problem(s).`)} Restart your agents to load Pulsar.`
-			: nothingToDo && !repairs
+			: quiet || skipNew
 				? ""
 				: `\n${s.sym.ok} ${s.ok("Done")} ${s.dim("· restart your agents to load Pulsar")}`,
 	);
@@ -575,7 +595,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 	for (const fn of outro) await fn();
 	if (!wantMesh) {
 		// A re-run with nothing to change: the summary above says it all.
-		if (!nothingToDo || repairs) {
+		if (!quiet && !skipNew) {
 			console.log(
 				`${s.bold("Next")}  ${s.inlineCode('`pulsar ls`, or ask any agent to "list agents with pulsar"')}`,
 			);

@@ -16,6 +16,15 @@ export interface StepContext {
 	recordUndo: (client: string, undo: Undo) => void;
 	/** Where the stable copy lives and which node runs it (for hook commands). */
 	paths: Pick<SetupContext, "node" | "cli">;
+	/** The client column's width, so step rows line up with setup's rows. */
+	width?: number;
+}
+
+/** `[id]` padded to the context's client column. */
+export function stepLabel(id: string, ctx: Pick<StepContext, "width">): string {
+	if (ctx.width === undefined) return style.harness(id);
+	// The pad, plus one space: with the caller's own space, the 2-space gap `rows` uses.
+	return `${style.harness(id)}${" ".repeat(Math.max(0, ctx.width - id.length - 2) + 1)}`;
 }
 
 /**
@@ -60,7 +69,7 @@ export async function runSetupStep(
 	const known = status !== undefined ? status : await stepStatus(step, ctx);
 	if (known === null && !ctx.yes && !(await confirm(step.question))) {
 		ctx.log(
-			`  ${style.sym.note} ${style.harness(step.id)} ${style.dim("skipped")}`,
+			`  ${style.sym.note} ${stepLabel(step.id, ctx)} ${style.dim("skipped")}`,
 		);
 		return true;
 	}
@@ -68,7 +77,7 @@ export async function runSetupStep(
 		return await step.run(ctx);
 	} catch (e) {
 		ctx.log(
-			`  ${style.sym.err} ${style.harness(step.id)} ${style.err((e as Error).message.split("\n")[0] ?? "")}`,
+			`  ${style.sym.err} ${stepLabel(step.id, ctx)} ${style.err((e as Error).message.split("\n")[0] ?? "")}`,
 		);
 		return false;
 	}
@@ -125,7 +134,7 @@ export const claudeApprovalsStep: SetupStep = {
 		const undo = installApprovalHook(ctx.paths);
 		ctx.recordUndo("claude", undo);
 		ctx.log(
-			`  ${style.sym.ok} ${style.harness("claude-approvals")} ${
+			`  ${style.sym.ok} ${stepLabel("claude-approvals", ctx)} ${
 				had
 					? "updated the PermissionRequest hook"
 					: "PermissionRequest hook added"

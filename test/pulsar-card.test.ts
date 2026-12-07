@@ -170,6 +170,23 @@ describe("results", () => {
 		expect(parseAgents('No live agents match "x".').empty).toBeTruthy();
 	});
 
+	test("list_agents with each id in its agent's line", () => {
+		const list = parseAgents(`2 agents (*):
+- reviewer · [codex] · project=apparish · idle · push · id=codex:019a
+  doing: Reviewing PR 12
+- builder · [claude] · busy · pull-only · id=claude:abc`);
+		expect(list.agents).toEqual([
+			{
+				name: "reviewer",
+				harness: "codex",
+				status: "idle",
+				activity: "Reviewing PR 12",
+				id: "codex:019a",
+			},
+			{ name: "builder", harness: "claude", status: "busy", id: "claude:abc" },
+		]);
+	});
+
 	test("identity", () => {
 		expect(
 			parseIdentity(

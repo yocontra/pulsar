@@ -159,6 +159,22 @@ describe("MCP server", () => {
 			await pull.callTool({ name: "list_agents", arguments: {} }),
 		);
 		expect(listed).toContain("1 unread Pulsar message");
+		// Not repeated while the count is the same.
+		const again = textOf(
+			await pull.callTool({ name: "list_agents", arguments: {} }),
+		);
+		expect(again).not.toContain("unread Pulsar message");
+		// Reading the inbox, then one new message: the count is 1 again, but
+		// it is news, so the note comes back.
+		await pull.callTool({ name: "inbox", arguments: {} });
+		await sender.callTool({
+			name: "send",
+			arguments: { to: pullName, body: "one more" },
+		});
+		const after = textOf(
+			await pull.callTool({ name: "list_agents", arguments: {} }),
+		);
+		expect(after).toContain("1 unread Pulsar message");
 	});
 
 	test("OpenCode: one shared server, one agent per session (from _meta)", async () => {

@@ -243,8 +243,15 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 	let failures = 0;
 	if (approvals) {
 		if (approvalsStatus !== "current") console.log("");
-		// Installed already: keep or repair it, never ask again.
-		if (!(await runSetupStep(claudeApprovalsStep, ctx, approvalsStatus)))
+		// Turning the mesh on was the yes (--yes, setup's question, or the
+		// plan above, which lists the hook): the step doesn't ask again.
+		if (
+			!(await runSetupStep(
+				claudeApprovalsStep,
+				{ ...ctx, yes: true },
+				approvalsStatus,
+			))
+		)
 			failures++;
 	}
 	if (dropHook) {

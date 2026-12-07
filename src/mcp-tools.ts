@@ -659,6 +659,8 @@ export function registerPulsarTools(
 		async (s, { limit, mark_read, query, message_id, thread_id }) => {
 			if (query || message_id || thread_id)
 				return history(s, { query, message_id, thread_id, limit });
+			// Read: the next unread note is news again, even at the same count.
+			told.delete(s.me?.id ?? "");
 			const r = await s.call<{
 				messages: DeliveredMessage[];
 				held: number;
