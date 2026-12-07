@@ -295,6 +295,60 @@ describe("a Claude process that switched sessions", () => {
 		await report(null);
 		expect(card()).toBeUndefined();
 	});
+	test("a terminal wait that scans cannot confirm does not stay on a working agent", async () => {
+		const session = "33333333-3333-4333-8333-333333333333";
+		const id = `antigravity:${session}`;
+		const row = (sessionId: string, waitingFor: string | null) => ({
+			harness: "antigravity",
+			sessionId,
+			pid: process.pid,
+			cwd: null,
+			status: "busy" as const,
+			meta: { processStart: "start-1" },
+			waitingFor,
+		});
+		const report = (sessions: ReturnType<typeof row>[], partial = false) =>
+			registry().runScan("antigravity", {
+				intervalMs: 1000,
+				sessions: () => (partial ? { sessions, partial } : sessions),
+			});
+		const card = () =>
+			env.daemon.service.app.views
+				.attention()
+				.items.find((item) => item.agent.id === id);
+		const open = () => report([row(session, "Run this command? ls")]);
+		const pidOnly = () => report([row(`pid:${process.pid}`, null)]);
+		await open();
+		expect(card()).toBeUndefined();
+		await open();
+		expect(card()?.kind).toBe("terminal");
+		// One unreadable scan keeps an open dialog's card, and the next
+		// readable scan keeps it without waiting two scans again.
+		await pidOnly();
+		expect(card()?.kind).toBe("terminal");
+		await open();
+		expect(card()?.kind).toBe("terminal");
+		// Two unreadable scans in a row clear it.
+		await pidOnly();
+		await pidOnly();
+		expect(card()).toBeUndefined();
+		// The same for a partial scan that does not return the session.
+		await open();
+		await open();
+		expect(card()?.kind).toBe("terminal");
+		await report([], true);
+		expect(card()?.kind).toBe("terminal");
+		await report([], true);
+		expect(registry().get(id)?.status).not.toBe("gone");
+		expect(card()).toBeUndefined();
+		// A relayed prompt is never cleared by unconfirmed scans.
+		registry().setNeedsYou(id, { reason: "approval", detail: "Bash" });
+		await pidOnly();
+		await report([], true);
+		await report([], true);
+		expect(registry().needsYou(id)?.reason).toBe("approval");
+		registry().setNeedsYou(id, null);
+	});
 	test("waiting in the terminal shows needs-you until the dialog closes; a relayed prompt wins", async () => {
 		const waiting = (waitingFor: string) =>
 			writeFileSync(

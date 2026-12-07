@@ -19,7 +19,7 @@ import type {
 } from "../harnesses/types.ts";
 import type { NeedsYou } from "../http/wire.ts";
 import { neutralizeHumanTag, operatorName } from "../human-tag.ts";
-import { daemonLog } from "../log.ts";
+import { daemonLog, debugLog } from "../log.ts";
 import { freshProcessSnapshot, pidAlive } from "../processes.ts";
 import { prFromRefs, prFromText, repoOf } from "../prs.ts";
 import { RpcError } from "../rpc.ts";
@@ -98,6 +98,9 @@ export interface UpsertInput {
 	model?: string | null;
 }
 
+/** Scans in a row that may miss a terminal wait before it is cleared. */
+const UNCONFIRMED_TERMINAL_SCANS = 2;
+
 /**
  * Live presence: every agent on this machine, kept in memory because it is
  * only true while the daemon runs. Scans, git/PR/model refreshes and the
@@ -114,6 +117,8 @@ export class Registry {
 	private needs = new Map<string, NeedsYou>();
 	/** The terminal wait each agent's last scan saw (applyTerminalWait). */
 	private terminalSeen = new Map<string, string | TerminalCommandWait>();
+	/** Scans in a row that could not confirm an agent's terminal wait. */
+	private terminalUnconfirmed = new Map<string, number>();
 
 	terminalCommands(id: string): string[] | undefined {
 		const wait = this.terminalSeen.get(id);
@@ -314,6 +319,7 @@ export class Registry {
 		this.agents.delete(id);
 		this.statusAt.delete(id);
 		this.terminalSeen.delete(id);
+		this.terminalUnconfirmed.delete(id);
 		this.cancelIdle(id);
 		this.clearNeedsYou(id);
 	}
@@ -1154,6 +1160,9 @@ export class Registry {
 				if (prior) {
 					seen.add(prior.id);
 					prior.lastSeen = Date.now();
+					// This scan cannot read the session's dialog: a terminal wait it
+					// cannot confirm must not outlive the dialog.
+					this.unconfirmedTerminalWait(prior);
 					continue;
 				}
 			}
@@ -1213,7 +1222,12 @@ export class Registry {
 			)
 				continue;
 			const current = agent.pid ? byPid.get(agent.pid) : undefined;
-			if (current === null || (partial && !current)) continue;
+			if (current === null) continue;
+			if (partial && !current) {
+				// A partial scan keeps the session, but not a wait it did not see.
+				this.unconfirmedTerminalWait(agent);
+				continue;
+			}
 			if (
 				current &&
 				agent.harness === "antigravity" &&
@@ -1259,6 +1273,28 @@ export class Registry {
 	}
 
 	/**
+	 * A scan that could not read the session's dialog (its log was unreadable,
+	 * or a partial scan did not return it). One such scan keeps the terminal
+	 * wait, so a dialog that is still open does not blink out; two in a row
+	 * clear it (never a relayed prompt), so a wait cannot outlive its dialog
+	 * on a working agent.
+	 */
+	private unconfirmedTerminalWait(agent: Agent) {
+		if (this.needs.get(agent.id)?.reason !== "terminal") {
+			this.terminalUnconfirmed.delete(agent.id);
+			return;
+		}
+		const misses = (this.terminalUnconfirmed.get(agent.id) ?? 0) + 1;
+		if (misses < UNCONFIRMED_TERMINAL_SCANS) {
+			this.terminalUnconfirmed.set(agent.id, misses);
+			return;
+		}
+		this.terminalUnconfirmed.delete(agent.id);
+		this.terminalSeen.delete(agent.id);
+		this.clearNeedsYou(agent.id);
+	}
+
+	/**
 	 * A session waiting on a dialog in its own terminal shows as needs-you
 	 * (reason `terminal`) until the dialog closes. A relayed prompt (reason
 	 * `approval`, which the approvals service owns) or a question is left
@@ -1266,6 +1302,7 @@ export class Registry {
 	 * the dialog is still open (an approval that timed out in the app).
 	 */
 	private applyTerminalWait(agent: Agent, waitingFor: Scanned["waitingFor"]) {
+		this.terminalUnconfirmed.delete(agent.id);
 		const current = this.needs.get(agent.id);
 		// A wait shows once two scans in a row saw it: a relayed prompt's hook
 		// connects a moment after the dialog opens, and must not flash a
@@ -1303,6 +1340,9 @@ export class Registry {
 				: "Command approval";
 		if (current && (current.reason !== "terminal" || current.detail === detail))
 			return;
+		debugLog(
+			`terminal wait ${agent.harness} ${agent.id} status=${agent.status}: ${detail}`,
+		);
 		this.setNeedsYou(agent.id, { reason: "terminal", detail });
 	}
 

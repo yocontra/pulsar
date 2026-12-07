@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { LimitState } from "../src/http/wire.ts";
 import {
 	asOfText,
+	blockingLimit,
 	levelOf,
 	parseThresholds,
 	planText,
@@ -28,6 +29,19 @@ const l = (used: number, o: Partial<LimitState> = {}): LimitState => ({
 });
 
 describe("limits in the app", () => {
+	test("only a reached limit before its reset blocks the harness", () => {
+		const now = 1_000_000;
+		expect(blockingLimit([l(99)], now)).toBeNull();
+		expect(blockingLimit([l(100, { resetsAt: now - 1 })], now)).toBeNull();
+		const open = l(100, { resetsAt: null });
+		expect(blockingLimit([l(50), open], now)).toBe(open);
+		const later = l(100, { resetsAt: now + 60_000 });
+		expect(blockingLimit([later], now)).toBe(later);
+		const expired = l(100, { resetsAt: now - 1 });
+		expect(blockingLimit([expired, later], now)).toBe(later);
+		expect(blockingLimit([l(100, { resetsAt: now })], now)).toBeNull();
+	});
+
 	test("levels against the thresholds", () => {
 		expect(levelOf(l(50), [80, 95])).toBe("ok");
 		expect(levelOf(l(80), [80, 95])).toBe("near");

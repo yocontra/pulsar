@@ -771,6 +771,32 @@ test("native attention follows the selected session's pending terminal dialog", 
 		db.prepare("UPDATE trajectory_meta SET cascade_id=?").run(first);
 		db.exec("INSERT INTO steps VALUES(4,15,3,0,NULL)");
 		expect(antigravityTerminalWait(first, dir)).toBeNull();
+		// A dialog stays visible next to parallel tool calls in any state: a
+		// sibling that finished first does not answer the dialog.
+		db.exec("DELETE FROM steps");
+		insert.run(
+			10,
+			step(
+				embedded(
+					21,
+					embedded(1, [...str(1, "command"), ...str(2, "printf parallel")]),
+				),
+			),
+		);
+		db.exec("INSERT INTO steps VALUES(9,132,3,0,NULL)");
+		db.exec("INSERT INTO steps VALUES(12,132,11,0,NULL)");
+		for (const status of [1, 2, 3, 7, 8, 11]) {
+			db.prepare("INSERT OR REPLACE INTO steps VALUES(11,132,?,0,NULL)").run(
+				status,
+			);
+			expect(antigravityTerminalWait(first, dir)).toEqual({
+				step: 10,
+				commands: ["printf parallel"],
+			});
+		}
+		// Once answered, the step leaves WAITING and the dialog is gone.
+		db.exec("UPDATE steps SET status=2 WHERE idx=10");
+		expect(antigravityTerminalWait(first, dir)).toBeNull();
 	} finally {
 		db.close();
 		rmSync(dir, { recursive: true, force: true });

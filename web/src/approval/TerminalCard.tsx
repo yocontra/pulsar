@@ -8,7 +8,6 @@
  */
 import { CopyIcon, SquareTerminalIcon } from "lucide-react";
 import type { AttentionItem } from "../api/types.ts";
-import { hrefFor } from "../lib/router.ts";
 import { showToast } from "../lib/store.ts";
 import { ApprovalDetails, Marked } from "./ApprovalDetails.tsx";
 import { ToolInput } from "./ToolInput.tsx";
@@ -85,20 +84,8 @@ export default function TerminalCard({
 						{waiting ? `: ${waiting}` : ""}.
 					</p>
 				)}
-				{(attach || command || a.hasTranscript) && (
+				{(attach || command) && (
 					<div className="terminal-actions">
-						{a.hasTranscript && (
-							<a
-								className="btn"
-								href={hrefFor({
-									view: "page",
-									name: "handoff",
-									params: { source: a.id },
-								})}
-							>
-								Hand off work
-							</a>
-						)}
 						{attach && (
 							<button
 								type="button"

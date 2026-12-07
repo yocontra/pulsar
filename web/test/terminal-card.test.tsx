@@ -87,7 +87,7 @@ describe("terminal card", () => {
 		}
 	});
 
-	test("shows each exact terminal command and a reviewed handoff on the phone", () => {
+	test("shows each exact terminal command on the phone, with no handoff offer", () => {
 		const h = html(
 			item({
 				agent: { ...agent, hasTranscript: true, cwd: "/repo" },
@@ -102,7 +102,7 @@ describe("terminal card", () => {
 		expect(h).toContain("second");
 		expect(h).toContain("&lt;U+200B&gt;");
 		expect(h).toContain("/repo");
-		expect(h).toContain("Hand off work");
+		expect(h).not.toContain("Hand off");
 		noAnswer(h);
 	});
 	test("an agent on another machine: no reason claimed", () => {

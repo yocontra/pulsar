@@ -111,3 +111,15 @@ export function warningText(w: LimitWarning, who: string): string {
 	if (w.reached) return `${who} hit its ${inline(w.label)} limit`;
 	return `${who} is at ${Math.round(w.usedPercent ?? w.level)}% of its ${inline(w.label)} limit`;
 }
+
+/** A limit that stops the harness now: reached, and not yet past its reset. */
+export function blockingLimit(
+	limits: LimitState[],
+	now = Date.now(),
+): LimitState | null {
+	return (
+		limits.find(
+			(l) => l.reached && (l.resetsAt === null || l.resetsAt > now),
+		) ?? null
+	);
+}
