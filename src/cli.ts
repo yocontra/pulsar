@@ -29,7 +29,7 @@ Usage:
   pulsar acp --list                 list installed ACP executables and catalog entries
   pulsar acp <provider> [--resume <session-id> | --model <id> --effort <level>]   start or resume a managed ACP session
   pulsar hosted <provider> [list|view <id>]        read hosted tasks through this machine
-  pulsar ls [selector]            list live agents (selector: name, project=x, harness=codex, tag, *)
+  pulsar ls [selector] [-v]       list live agents (selector: name, project=x, harness=codex, tag, *; -v: ids, tags)
   pulsar send <to> <message...>   send to a name, selector, or '*'
         [--priority urgent|normal|fyi] [--expect-reply] [--await-reply [--timeout s]]
                                   (--await-reply: wait for the first reply and print it)
@@ -58,7 +58,7 @@ Usage:
   pulsar passkeys [remove <id>]   devices that proved you're human in the app (Prove Human);
                                   remove waits for you to confirm it, like mesh changes
   pulsar doctor [--mesh] [--json] check the daemon, each harness and the agent mesh (--mesh: mesh only, read-only; --json: one JSON line)
-  pulsar status                   daemon status
+  pulsar status [--json]          daemon status (JSON when piped)
   pulsar stop                     stop the daemon (it restarts on next use; not the background service)
   pulsar mcp                      run the MCP server (your agent's config runs this)
   pulsar daemon [--service]       run the daemon in the foreground
@@ -328,7 +328,11 @@ async function main(argv: string[]) {
 		case "list": {
 			const { values, positionals } = parseArgs({
 				args: rest,
-				options: { json: { type: "boolean" }, all: { type: "boolean" } },
+				options: {
+					json: { type: "boolean" },
+					all: { type: "boolean" },
+					verbose: { type: "boolean", short: "v" },
+				},
 				allowPositionals: true,
 			});
 			const selector = positionals.join(" ") || "*";
@@ -337,11 +341,11 @@ async function main(argv: string[]) {
 				selector,
 				includeGone: values.all,
 			});
-			const { agentsText } = await loadFormat();
+			const { agentsTable } = await import("./cli-format.ts");
 			console.log(
 				values.json
 					? JSON.stringify(agents, null, 2)
-					: agentsText(agents, selector, style),
+					: agentsTable(agents, selector, style, values.verbose),
 			);
 			client.close();
 			return;
@@ -379,6 +383,7 @@ async function main(argv: string[]) {
 					...SEND_FLAGS,
 					"await-reply": { type: "boolean" },
 					timeout: { type: "string" },
+					verbose: { type: "boolean", short: "v" },
 				},
 				allowPositionals: true,
 			});
@@ -400,9 +405,10 @@ async function main(argv: string[]) {
 						expectReply: awaitReply || (values["expect-reply"] ?? false),
 					},
 				);
-				const { receiptsText, terminalReplyText } = await loadFormat();
+				const { terminalReplyText } = await loadFormat();
+				const { sentText } = await import("./cli-format.ts");
 				console.log(
-					`${style.ok("Sent")} ${style.id(r.message.id)} ${style.dim(`to ${r.receipts.length} agent(s):`)}\n${receiptsText(r.receipts, style)}`,
+					sentText("Sent", r.message.id, r.receipts, style, values.verbose),
 				);
 				if (!awaitReply) return;
 				const got = await client.call<WaitAnswer>(
@@ -450,10 +456,8 @@ async function main(argv: string[]) {
 					body: words.join(" "),
 				},
 			);
-			const { receiptsText } = await loadFormat();
-			console.log(
-				`${style.ok("Replied")} ${style.dim("with")} ${style.id(r.message.id)}${style.dim(":")}\n${receiptsText(r.receipts, style)}`,
-			);
+			const { sentText } = await import("./cli-format.ts");
+			console.log(sentText("Replied", r.message.id, r.receipts, style));
 			client.close();
 			return;
 		}
@@ -659,9 +663,9 @@ async function main(argv: string[]) {
 						message: Message;
 						receipts: Receipt[];
 					}>("send", { to, body: r.text, priority: "normal" });
-					const { receiptsText } = await loadFormat();
+					const { sentText } = await import("./cli-format.ts");
 					console.log(
-						`Sent the handoff (${sent.message.id}) to ${sent.receipts.length} agent(s):\n${receiptsText(sent.receipts)}`,
+						sentText("Sent the handoff", sent.message.id, sent.receipts, style),
 					);
 					return;
 				}
@@ -721,7 +725,33 @@ async function main(argv: string[]) {
 			}
 			try {
 				await sayHello(client);
-				console.log(JSON.stringify(await client.call("status"), null, 2));
+				const st = await client.call<{
+					version: string;
+					pid: number;
+					agents: number;
+					service?: boolean;
+					app?: { state?: string };
+				}>("status");
+				// JSON for scripts (a pipe, or --json); one line for people.
+				if (rest.includes("--json") || !process.stdout.isTTY)
+					console.log(JSON.stringify(st, null, 2));
+				else
+					console.log(
+						`${style.sym.ok} ${style.bold("daemon")} ${st.version} ${style.dim(
+							[
+								`pid ${st.pid}`,
+								st.service === undefined
+									? null
+									: st.service
+										? "background service"
+										: "on demand",
+								`${st.agents} agent${st.agents === 1 ? "" : "s"}`,
+								st.app?.state ? `app ${st.app.state}` : null,
+							]
+								.filter(Boolean)
+								.join(" · "),
+						)}`,
+					);
 			} finally {
 				client.close();
 			}

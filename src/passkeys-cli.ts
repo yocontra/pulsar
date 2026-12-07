@@ -23,9 +23,7 @@ export async function passkeysCommand(
 		if (r.passkeys.length === 0) {
 			console.log(
 				style.inlineCode(
-					style.dim(
-						"No passkeys yet. Open Prove Human in the app on any device signed in to your tailnet, or run `pulsar mesh on --prove`.",
-					),
+					style.dim("No passkeys yet · `pulsar mesh on --prove` adds one"),
 				),
 			);
 			return 0;

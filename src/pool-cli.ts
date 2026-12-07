@@ -26,22 +26,24 @@ export async function poolCommand(
 		const deny = r.entries.filter((e) => e.verdict === "deny");
 		const line = (e: PoolMemberRow) =>
 			`${style.bold(e.name)} ${style.dim(`(node ${e.nodeId})`)}`;
-		console.log(
-			`${style.key("allowed nodes:")} ${allow.map(line).join(", ") || style.dim("(none)")}`,
-		);
-		console.log(
-			`${style.key("denied nodes:")} ${deny.map(line).join(", ") || style.dim("(none)")}`,
-		);
-		if (r.owner)
-			console.log(
-				`${style.key("pool owner (this tagged node):")} ${style.bold(r.owner)}`,
-			);
-		console.log(
-			`${style.key("linked machines:")} ${r.peers.map((p) => `${style.bold(p.name)} ${style.dim(`(${p.machineId.slice(0, 8)})`)}`).join(", ") || style.dim("(none)")}`,
-		);
-		console.log(
-			style.dim("Nodes owned by your Tailscale user join automatically."),
-		);
+		// Empty lists are left out: nodes of your own Tailscale user join on their own.
+		const rows: string[][] = [
+			[
+				style.key("machines"),
+				r.peers
+					.map(
+						(p) =>
+							`${style.bold(p.name)} ${style.dim(`(${p.machineId.slice(0, 8)})`)}`,
+					)
+					.join(", ") || style.dim("none linked yet"),
+			],
+		];
+		if (allow.length)
+			rows.push([style.key("allowed"), allow.map(line).join(", ")]);
+		if (deny.length)
+			rows.push([style.key("denied"), deny.map(line).join(", ")]);
+		if (r.owner) rows.push([style.key("owner"), style.bold(r.owner)]);
+		console.log(style.columns(rows).join("\n"));
 		return 0;
 	}
 	if (!["allow", "deny", "forget", "owner"].includes(verb) || !target) {

@@ -22,7 +22,7 @@ const tilde = (p: string) => p.replace(home, "~");
 
 /** The line setup, doctor and status print while the mesh is off. */
 export const MESH_OFF_HINT =
-	"The agent mesh is off. `pulsar mesh on` turns it on: remote control from your phone, and agents on your other machines.";
+	"mesh off · `pulsar mesh on` adds phone remote control and your other machines";
 
 export const MESH_HELP = `Usage: pulsar mesh [status|on|off|list|allow|deny|forget|owner]
 
@@ -293,17 +293,16 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 		console.log("The agent mesh is already off on this machine.");
 		return 0;
 	}
-	console.log("pulsar mesh off will:");
-	if (hook)
-		console.log(
-			"  - remove the Claude Code approvals hook (approvals are answered in the app, which is part of the mesh)",
-		);
-	if (service)
-		console.log(
-			`  - stop and remove the background service (${tilde(service.file)})`,
-		);
-	console.log("  - turn the app off");
-	if (dryRun) return 0;
+	if (dryRun) {
+		console.log("pulsar mesh off will:");
+		if (hook) console.log("  - remove the Claude Code approvals hook");
+		if (service)
+			console.log(
+				`  - stop and remove the background service (${tilde(service.file)})`,
+			);
+		console.log("  - turn the app off");
+		return 0;
+	}
 	try {
 		await removeService(serviceEnv());
 	} catch (e) {
@@ -322,8 +321,13 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 			saveState(state);
 		}
 	}
+	const gone = [
+		hook ? "approvals hook" : null,
+		service ? "background service" : null,
+		"app",
+	].filter(Boolean);
 	console.log(
-		"Done. This machine left the agent mesh; agents keep working on this machine. Turn it back on with `pulsar mesh on`.",
+		`${style.sym.ok} ${style.ok("mesh off")} ${style.dim(`· removed the ${gone.join(", ")}; agents here keep working`)}`,
 	);
 	return 0;
 }
@@ -338,20 +342,34 @@ export async function meshStatus(client: DaemonClient | null): Promise<number> {
 	);
 	const cfg = remoteConfig();
 	if (cfg.mode === "off") {
-		console.log(MESH_OFF_HINT);
+		console.log(style.inlineCode(MESH_OFF_HINT));
 		return 0;
 	}
 	const fromEnv = readSettings().remote ? "" : " (from the environment)";
-	console.log(
-		cfg.mode === "dev"
-			? `agent mesh: dev mode for ${cfg.login} (127.0.0.1:${cfg.port})${fromEnv}`
-			: `agent mesh: on (port ${cfg.port})${fromEnv}`,
-	);
 	const app = await appUrlOrReason(cfg, undefined, client);
-	console.log("url" in app ? `app: ${app.url}` : `app: ${app.reason}`);
+	console.log(
+		style
+			.columns([
+				[
+					style.key("mesh"),
+					cfg.mode === "dev"
+						? `dev mode for ${cfg.login} (127.0.0.1:${cfg.port})${fromEnv}`
+						: `${style.ok("on")} ${style.dim(`port ${cfg.port}${fromEnv}`)}`,
+				],
+				[
+					style.key("app"),
+					"url" in app ? style.url(app.url) : style.warn(app.reason),
+				],
+			])
+			.join("\n"),
+	);
 	if (!client) {
 		console.log(
-			"The daemon is not running, so linked machines aren't known yet (`pulsar doctor --mesh` checks the rest).",
+			style.inlineCode(
+				style.dim(
+					"machines  unknown: the daemon is not running (`pulsar doctor --mesh`)",
+				),
+			),
 		);
 		return 0;
 	}

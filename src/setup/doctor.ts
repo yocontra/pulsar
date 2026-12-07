@@ -169,9 +169,11 @@ export async function runDoctor(
 					// Only what is printed is filtered: the list stays whole.
 					if (opts.problemsOnly && c.level !== "bad") return;
 					if (opts.problemsOnly && !printed++) console.log("");
-					// The mesh checks under their own heading, as before.
+					// The mesh checks under their own heading, unless the mesh is
+					// off (one note says so).
 					if (
 						c.group === "mesh" &&
+						c.level !== "note" &&
 						shown !== "mesh" &&
 						!opts.meshOnly &&
 						!opts.problemsOnly
@@ -181,8 +183,7 @@ export async function runDoctor(
 					console.log(`  ${checkLine(c)}`);
 				},
 	);
-	if (!opts.json && !opts.problemsOnly)
-		console.log(`${style.brand("Pulsar")} ${VERSION} ${style.dim("doctor")}`);
+
 	const facts = await doctorChecks(checks, opts);
 	if (opts.json) {
 		const out: DoctorJson = { version: VERSION, checks: checks.list, facts };
@@ -229,8 +230,13 @@ async function doctorChecks(
 				: s.service
 					? ", background service"
 					: ", on demand";
+		// A healthy event loop is part of the daemon line; a stalling one gets its own.
+		const loop =
+			s.eventLoop && !s.eventLoop.lastStall
+				? `, event loop p99 ${s.eventLoop.p99} ms`
+				: "";
 		ok(
-			`daemon ${s.version} running (pid ${s.pid}${mode}), ${s.agents} live agent(s)`,
+			`daemon ${s.version} running (pid ${s.pid}${mode}), ${s.agents} live agent${s.agents === 1 ? "" : "s"}${loop}`,
 		);
 		const waiting = s.app ? appWaitingLine(s.app) : null;
 		if (waiting)
@@ -254,7 +260,7 @@ async function doctorChecks(
 				note(
 					`${line}; ${lag.stalls} stall(s) over 200 ms${causes}, last ${lag.lastStall.ms} ms at ${lag.lastStall.at} (running: ${lag.lastStall.culprit}${top})`,
 				);
-			} else ok(line);
+			}
 			if (lag.gc?.long)
 				note(
 					`garbage collection: ${lag.gc.long} pause(s) of 50 ms or more, longest ${lag.gc.maxMs} ms`,
@@ -301,9 +307,10 @@ async function doctorChecks(
 		versions.set(bin, result);
 		return result;
 	}
+	const configuredLabels: string[] = [];
 	for (const c of detected) {
 		const configured = c.configured();
-		if (configured) ok(`${c.label}: configured`);
+		if (configured) configuredLabels.push(c.label);
 		else
 			note(
 				`${c.label}: found, not configured`,
@@ -320,6 +327,9 @@ async function doctorChecks(
 			})),
 		);
 	}
+	// One line for every configured agent, not one each.
+	if (configuredLabels.length)
+		ok(`agents configured: ${configuredLabels.join(", ")}`);
 	const acpChecks = await Promise.all(
 		ACP_PROVIDERS.map(async (provider) => {
 			const bin =
@@ -329,13 +339,11 @@ async function doctorChecks(
 			return { provider, bin, version: await versionOf(bin) };
 		}),
 	);
-	for (const item of acpChecks) {
-		if (!item) continue;
-		const { provider, bin, version } = item;
+	const acp = acpChecks.filter((item) => item !== null);
+	if (acp.length)
 		ok(
-			`${provider.label}: ACP executable ${bin}${version ? ` (${version})` : ""}. Start with pulsar acp ${provider.id}`,
+			`ACP: ${acp.map(({ provider, version }) => `${provider.id}${version ? ` ${version}` : ""}`).join(", ")} (start with \`pulsar acp <name>\`)`,
 		);
-	}
 	facts.harnesses = await Promise.all(found);
 	// The `/` menu's built-in commands are a static list per CLI version.
 	const { builtinsFor } = await import("../harnesses/builtins.ts");
@@ -343,7 +351,7 @@ async function doctorChecks(
 		const list = builtinsFor(h.id, h.version);
 		if (list?.stale)
 			note(
-				`${h.label} ${h.version}: the built-in command list was checked against ${list.listVersion}. The installed version is newer and its commands may differ.`,
+				`${h.label} ${h.version}: built-in commands were checked against ${list.listVersion} and may differ`,
 				"update pulsar",
 			);
 	}
@@ -358,7 +366,7 @@ async function doctorChecks(
 		const stale = await staleOpencodeOnPath(daemonPath ?? "");
 		if (stale)
 			note(
-				`OpenCode: the daemon's PATH finds ${stale.path} (${stale.version}), too old for \`opencode api\`; Pulsar uses the running service's own executable (or ${OPENCODE_HOME_BIN()}) instead`,
+				`OpenCode: the daemon's PATH finds ${stale.path} (${stale.version}), too old for \`opencode api\`; Pulsar uses ${OPENCODE_HOME_BIN()} instead`,
 				"update or remove the old one",
 			);
 	}
@@ -505,7 +513,7 @@ async function doctorChecks(
 			);
 			if (remoteConfig().mode === "off")
 				note(
-					"Claude Code approvals: hook installed, but the agent mesh is off on this machine, so prompts stay in the terminal",
+					"Claude Code approvals: hook installed, but the agent mesh is off, so prompts stay in the terminal",
 					"run `pulsar mesh on`",
 				);
 			else if ((await localPasskeyCount()) === 0)
@@ -516,12 +524,12 @@ async function doctorChecks(
 			const timeout = installedApprovalHookTimeout();
 			if (timeout !== null && timeout < APPROVAL_HOOK_TIMEOUT_S)
 				note(
-					`Claude Code approvals: the hook times out after ${timeout} s, so a question or plan left for the app longer ends in the terminal`,
+					`Claude Code approvals: the hook times out after ${timeout} s, then the prompt falls back to the terminal`,
 					`re-run \`pulsar setup\` (${APPROVAL_HOOK_TIMEOUT_S} s)`,
 				);
 			else if (!hook.includes("--timeout"))
 				note(
-					"Claude Code approvals: the hook doesn't pass its timeout, so the app has 9 minutes to answer a permission prompt",
+					"Claude Code approvals: the hook passes no timeout, so the app has 9 minutes to answer",
 					"re-run `pulsar setup` to give it a day",
 				);
 			if (oldHooks.length)

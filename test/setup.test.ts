@@ -974,7 +974,7 @@ describe("Claude approvals hook", () => {
 		expect(ours(home).length).toBe(1);
 		const left = run(home, ["mesh", "off"]);
 		expect(left.code).toBe(0);
-		expect(left.out).toContain("remove the Claude Code approvals hook");
+		expect(left.out).toContain("removed the approvals hook");
 		expect(ours(home).length).toBe(0);
 		expect(read(home).hooks?.PermissionRequest?.[0]?.hooks[0]?.command).toBe(
 			"my-own-hook",
@@ -1005,7 +1005,7 @@ describe("pulsar mesh, qr and ui with the mesh off", () => {
 		}
 		const status = run(home, ["mesh"]);
 		expect(status.code).toBe(0);
-		expect(status.out).toContain("The agent mesh is off.");
+		expect(status.out).toContain("mesh off · `pulsar mesh on`");
 		// PULSAR_NO_MESH (set by run): never reaches Tailscale or the service manager.
 		const on = run(home, ["mesh", "on", "--yes"]);
 		expect(on.code).toBe(1);
