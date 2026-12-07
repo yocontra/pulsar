@@ -1,8 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { PassThrough } from "node:stream";
 import type { Identity, IdentityProvider } from "../src/http/identity.ts";
 import type { Hello, PasskeyRegisterResponse } from "../src/http/wire.ts";
 import type { Caller } from "../src/service/caller.ts";
 import { PulsarService } from "../src/service/index.ts";
+import {
+	findProvenPasskey,
+	snapshotPasskeys,
+	waitForPasskey,
+} from "../src/setup/prove.ts";
 import { Store } from "../src/store.ts";
 import { HttpTransport } from "../src/transport/http.ts";
 import { registration } from "./helpers.ts";
@@ -216,5 +222,73 @@ describe("Prove Human", () => {
 		);
 		expect(r.status).toBe(401);
 		expect(r.body.error.code).toBe("session_required");
+	});
+});
+
+describe("setup passkey wait", () => {
+	test("detects added passkeys and verified existing passkeys", () => {
+		const before = snapshotPasskeys([
+			{ id: "k1", label: "iPhone", lastUsedAt: null },
+			{ id: "k2", label: "Mac", lastUsedAt: 1000 },
+		]);
+		expect(
+			findProvenPasskey(before, [
+				{ id: "k1", label: "iPhone", lastUsedAt: null },
+				{ id: "k2", label: "Mac", lastUsedAt: 1000 },
+			]),
+		).toBeNull();
+		expect(
+			findProvenPasskey(before, [
+				{ id: "k1", label: "iPhone", lastUsedAt: null },
+				{ id: "k2", label: "Mac", lastUsedAt: 1000 },
+				{ id: "k3", label: "iPad", lastUsedAt: null },
+			]),
+		).toEqual({ kind: "added", label: "iPad" });
+		expect(
+			findProvenPasskey(before, [
+				{ id: "k1", label: "iPhone", lastUsedAt: 2000 },
+				{ id: "k2", label: "Mac", lastUsedAt: 1000 },
+			]),
+		).toEqual({ kind: "verified", label: "iPhone" });
+		expect(
+			findProvenPasskey(before, [
+				{ id: "k1", label: "iPhone", lastUsedAt: null },
+				{ id: "k2", label: "Mac", lastUsedAt: 1001 },
+			]),
+		).toEqual({ kind: "verified", label: "Mac" });
+	});
+
+	test("resolves when an existing passkey finishes session sign-in, and skips immediately on Enter", async () => {
+		const auth = key();
+		const reg = await register(PHONE, auth);
+		expect(reg.status).toBe(200);
+		const before = snapshotPasskeys(service.passkeys.list());
+		const opts = await api<{
+			requestId: string;
+			options: { challenge: string };
+		}>(PHONE, "POST", "/session/options", { device: PHONE.node });
+		expect(opts.status).toBe(200);
+		const verified = await api(PHONE, "POST", "/session/verify", {
+			requestId: opts.body.requestId,
+			assertion: auth.assert(opts.body.options),
+		});
+		expect(verified.status).toBe(200);
+		const proof = await waitForPasskey(
+			async () => service.passkeys.list(),
+			before,
+			{ input: new PassThrough(), pollMs: 10, waitMs: 500, quiet: true },
+		);
+		expect(proof).toEqual({ kind: "verified", label: PHONE.node });
+
+		const input = new PassThrough();
+		const started = Date.now();
+		const skipped = waitForPasskey(
+			async () => service.passkeys.list(),
+			snapshotPasskeys(service.passkeys.list()),
+			{ input, pollMs: 5000, waitMs: 5000, quiet: true },
+		);
+		setTimeout(() => input.write("\n"), 20);
+		expect(await skipped).toBeNull();
+		expect(Date.now() - started).toBeLessThan(500);
 	});
 });
