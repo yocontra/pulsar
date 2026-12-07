@@ -307,7 +307,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 	const quiet = nothingToDo && !repairs && newSteps.length === 0;
 	const verbose = !!values["dry-run"] || !!values.verbose;
 
-	// The header: the animated logo on a terminal when there is work to show.
+	// The header: the animated logo on every run in a terminal that can show it.
 	const subtitle = `${
 		previous && previous.version !== VERSION
 			? `${previous.version} → ${VERSION}`
@@ -315,14 +315,9 @@ export async function runSetup(argv: string[]): Promise<number> {
 	} · ${!existing ? "new install" : quiet ? "up to date" : "update"}`;
 	const { logoMode, showLogo } = await import("./logo.ts");
 	const logo = logoMode();
-	// The full logo greets a new install or a new version; repairs stay compact.
-	const greet = !existing || (!!previous && previous.version !== VERSION);
-	if (logo && greet) {
+	if (logo) {
 		console.log("");
-		await showLogo(subtitle, {
-			...logo,
-			animate: logo.animate && !values["dry-run"] && !values.yes,
-		});
+		await showLogo(subtitle, logo);
 		console.log("");
 	} else console.log(`${s.brand("Pulsar")} ${s.dim(`setup · ${subtitle}`)}`);
 
