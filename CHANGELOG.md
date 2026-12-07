@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.0 - 2026-12-07
+
+- `pulsar setup` opens with an animated logo, shows one line per agent, and asks at most two questions. It repairs an existing install without asking. `pulsar mesh on` shows one QR code.
+- `pulsar ls`, `send`, `reply`, `doctor` and `mesh status` print less. Add `-v` to see ids and every receipt. `pulsar status` prints one line in a terminal and JSON when piped. Terminal output is colored.
+- Agents read less text. MCP instructions and tool descriptions are shorter, the message footer is one line (`— agent · reply: respond m_abc`, `retry 2/5`), `list_agents` uses two lines per agent, and the unread note appears only for new messages.
+- Use `inspect_agent` to see what another agent on any machine is doing or did. Handoff messages point the next agent at it, and `pulsar handoff` can start Antigravity.
+- Antigravity has the same hooks and transcripts as the other harnesses, and Pulsar's MCP tools are allowed without a prompt.
+- Fixed setup reinstalls and passkey waits that changed nothing, session hooks that timed out under load, and a daemon that did not restart after setup installed a new build.
+
 ## 2.3.0 - 2026-12-02
 
 - Share an agent session with teammates on your Tailscale network. Each person uses their own identity and passkey to follow the transcript, send instructions, and answer prompts. The first valid answer settles a prompt.
