@@ -52,7 +52,7 @@ The pi and OMP extensions and managed ACP bridge can confirm delivery to the con
 
 ### Antigravity terminal setup
 
-Run `pulsar setup` to install the native hooks (`SessionStart`, `PreInvocation`, `PostInvocation`, `PreToolUse`, and `Stop`), auto-allow `mcp(pulsar/*)` and `command(pulsar wake)` in `~/.gemini/antigravity-cli/settings.json`, install the Pulsar skill into `~/.gemini/config/skills/pulsar`, and install the rule that asks Antigravity to run `pulsar wake` on its first ordinary turn (outside the terminal sandbox when sandboxing is enabled). An existing idle terminal can remain inbox-only until it loads the rule and runs `pulsar wake`. For tmux wake, start the CLI as the process that owns its pane. Pulsar requires pane synchronization to be off.
+Run `pulsar setup` to install the native hooks (`SessionStart`, `PreInvocation`, `PostInvocation`, `PreToolUse`, and `Stop`), auto-allow `mcp(pulsar/*)` and `command(pulsar wake)` in `~/.gemini/antigravity-cli/settings.json`, install the Pulsar skill into `~/.gemini/config/skills/pulsar`, and install the rule that asks Antigravity to run `pulsar wake` on its first ordinary turn (outside the terminal sandbox when sandboxing is enabled). The `PreToolUse` hook prints nothing unless the operator stopped the agent, so Antigravity's own permission rules decide as usual (agy treats a reply with no `decision`, such as `{}`, as a deny). An existing idle terminal can remain inbox-only until it loads the rule and runs `pulsar wake`. For tmux wake, start the CLI as the process that owns its pane. Pulsar requires pane synchronization to be off.
 
 ```sh
 tmux new-window 'exec agy'

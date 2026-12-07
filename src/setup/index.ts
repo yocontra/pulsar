@@ -102,14 +102,18 @@ async function uninstall(yes: boolean, dryRun: boolean): Promise<number> {
 			try {
 				await removeService(serviceEnv());
 			} catch (e) {
-				console.log(`  ! [service] ${(e as Error).message}`);
+				console.log(
+					`  ${s.sym.warn} ${s.harness("service")} ${s.warn((e as Error).message)}`,
+				);
 			}
 		}
 		for (const u of [...(state?.undo ?? [])].reverse()) {
 			try {
 				undoAction(u.undo);
 			} catch (e) {
-				console.log(`  ! [${u.client}] ${(e as Error).message}`);
+				console.log(
+					`  ${s.sym.warn} ${s.harness(u.client)} ${s.warn((e as Error).message)}`,
+				);
 			}
 		}
 		rmSync(installRoot(), { recursive: true, force: true });

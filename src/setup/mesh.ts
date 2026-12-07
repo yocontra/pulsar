@@ -30,6 +30,7 @@ import {
 import { inspectCert, type TlsFiles, trustCa } from "../http/tls.ts";
 import type { Hello } from "../http/wire.ts";
 import type { PoolMachine } from "../service/pool.ts";
+import { style } from "../style.ts";
 import {
 	type CommandRunner,
 	type InstallResult,
@@ -475,9 +476,9 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 	const { log } = deps;
 	const port = deps.port ?? DEFAULT_PORT;
 	const platform = deps.service.platform;
-	const ok = (m: string) => log(`  ✓ ${m}`);
-	const bad = (m: string) => log(`  ✗ ${m}`);
-	const warn = (m: string) => log(`  ! ${m}`);
+	const ok = (m: string) => log(`  ${style.sym.ok} ${style.inlineCode(m)}`);
+	const bad = (m: string) => log(`  ${style.sym.err} ${style.inlineCode(m)}`);
+	const warn = (m: string) => log(`  ${style.sym.warn} ${style.inlineCode(m)}`);
 
 	// 1. Tailscale installed, running, signed in, MagicDNS on.
 	let ts: TailscaleState;

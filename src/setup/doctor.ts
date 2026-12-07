@@ -19,6 +19,7 @@ import { envPort } from "../http/config.ts";
 import type { DiagFacts, DiagHarness } from "../http/wire.ts";
 import type { LagStats } from "../service/jobs.ts";
 import type { PoolMachine } from "../service/pool.ts";
+import { style } from "../style.ts";
 import type { AppStatus } from "../types.ts";
 import { PROTOCOL_VERSION } from "../types.ts";
 import { newer } from "../util.ts";
@@ -165,7 +166,8 @@ export async function runDoctor(
 					console.log(`  ${checkLine(c)}`);
 				},
 	);
-	if (!opts.json) console.log(`Pulsar ${VERSION} doctor`);
+	if (!opts.json)
+		console.log(`${style.brand("Pulsar")} ${VERSION} ${style.dim("doctor")}`);
 	const facts = await doctorChecks(checks, opts);
 	if (opts.json) {
 		const out: DoctorJson = { version: VERSION, checks: checks.list, facts };

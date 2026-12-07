@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import type { DaemonClient } from "../client.ts";
 import type { TlsFiles } from "../http/tls.ts";
 import { installRoot } from "../paths.ts";
+import { style } from "../style.ts";
 import { VERSION } from "../version.ts";
 import { loadJsonc } from "./jsonc.ts";
 import { loadState, type SetupState, saveState } from "./state.ts";
@@ -160,7 +161,7 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 	const approvals = opts.approvals && claude;
 	const dropHook = !opts.approvals && !!installedApprovalHook();
 
-	console.log("Turn on the agent mesh:");
+	console.log(style.bold("Turn on the agent mesh:"));
 	console.log(
 		"  - check Tailscale (installed, running, signed in, MagicDNS on)",
 	);
@@ -249,7 +250,9 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 		removeApprovalHook();
 		const undo = JSON.stringify(approvalHookUndo());
 		state.undo = state.undo.filter((u) => JSON.stringify(u.undo) !== undo);
-		console.log("  ✓ [claude] removed the approvals hook");
+		console.log(
+			`  ${style.sym.ok} ${style.harness("claude")} removed the approvals hook`,
+		);
 	}
 	saveState(state);
 
@@ -303,7 +306,9 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 	try {
 		await removeService(serviceEnv());
 	} catch (e) {
-		console.log(`  ! [service] ${(e as Error).message}`);
+		console.log(
+			`  ${style.sym.warn} ${style.harness("service")} ${style.warn((e as Error).message)}`,
+		);
 		return 1;
 	}
 	writeSettings({ remote: false });

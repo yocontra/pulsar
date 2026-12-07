@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline";
 import { createInterface as createPrompt } from "node:readline/promises";
 import { DaemonClient } from "../client.ts";
+import { style } from "../style.ts";
 import { PROTOCOL_VERSION } from "../types.ts";
 import { VERSION } from "../version.ts";
 
@@ -100,9 +101,9 @@ export async function offerProveHuman(opts: {
 		const proof = await waitForPasskey(() => listPasskeys(client), before);
 		console.log(
 			proof?.kind === "added"
-				? `✓ Proven: passkey '${proof.label}' is set up on this machine.`
+				? `${style.sym.ok} ${style.ok("Proven:")} passkey '${proof.label}' is set up on this machine.`
 				: proof?.kind === "verified"
-					? `✓ Proven: passkey '${proof.label}' verified on this machine.`
+					? `${style.sym.ok} ${style.ok("Proven:")} passkey '${proof.label}' verified on this machine.`
 					: `Skipped. ${PROVE_LATER}`,
 		);
 	} catch (e) {
