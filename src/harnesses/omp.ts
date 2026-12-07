@@ -1,6 +1,11 @@
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { cliUndo, jsonAction, mcpCommand } from "../setup/actions.ts";
+import { dirname, join } from "node:path";
+import {
+	cliUndo,
+	jsonAction,
+	mcpCommand,
+	ompPluginIsCurrent,
+} from "../setup/actions.ts";
 import { exists, getPath, readJsonc, runCli, which } from "../setup/files.ts";
 import { piTurnFailed } from "../transcripts/turn-outcome.ts";
 import {
@@ -59,6 +64,13 @@ export const omp: HarnessDriver = {
 				describe: `omp install ${ctx.installDir.replace(homedir(), "~")} (extension: push delivery, skill)`,
 				apply: () => runCli("omp", ["install", ctx.installDir]),
 				undo: cliUndo("omp", ["plugin", "uninstall", "pulsar"]),
+				// omp keeps plugins next to the default profile's agent folder.
+				check: () =>
+					!(process.env.OMP_PROFILE ?? process.env.PI_PROFILE)?.trim() &&
+					ompPluginIsCurrent(
+						join(dirname(piAgentDir("omp")), "plugins"),
+						ctx.installDir,
+					),
 			},
 		],
 	},

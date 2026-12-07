@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { cliUndo } from "../setup/actions.ts";
+import { cliUndo, piPackageIsCurrent } from "../setup/actions.ts";
 import {
 	exists,
 	listDir,
@@ -64,6 +64,7 @@ export const pi: HarnessDriver = {
 					runCli("pi", ["install", ctx.installDir]);
 				},
 				undo: cliUndo("pi", ["remove", ctx.installDir]),
+				check: () => piPackageIsCurrent(piAgentDir("pi"), ctx.installDir),
 			},
 		],
 	},

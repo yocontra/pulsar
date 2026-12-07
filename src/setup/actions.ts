@@ -5,11 +5,12 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	readlinkSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { editJson, getPath, readJsonc, tryCli } from "./files.ts";
 import { dirFingerprint } from "./fingerprint.ts";
@@ -228,6 +229,37 @@ export function skillAction(
 		check: () =>
 			skillIsCurrent(dest, join(ctx.skillsOrigin ?? ctx.skillsRoot, name)),
 	};
+}
+
+/**
+ * Read-only: pi lists `installDir` in `<agentDir>/settings.json` packages
+ * (paths relative to agentDir) and no other copy from the same install root,
+ * so `pi install` would change nothing.
+ */
+export function piPackageIsCurrent(agentDir: string, installDir: string) {
+	const packages = getPath(readJsonc(join(agentDir, "settings.json"), true), [
+		"packages",
+	]);
+	if (!Array.isArray(packages)) return false;
+	const root = dirname(installDir);
+	const ours = packages
+		.filter((p): p is string => typeof p === "string" && !p.includes(":"))
+		.map((p) => resolve(agentDir, p))
+		.filter((p) => p === installDir || dirname(p) === root);
+	return ours.length === 1 && ours[0] === installDir;
+}
+
+/**
+ * Read-only: omp's plugin folder links `pulsar` to `installDir` and the lock
+ * has it enabled, so `omp install` would change nothing.
+ */
+export function ompPluginIsCurrent(pluginsDir: string, installDir: string) {
+	const link = readlinkSync(join(pluginsDir, "node_modules", "pulsar"));
+	const lock = readJsonc(join(pluginsDir, "omp-plugins.lock.json"), true);
+	return (
+		resolve(pluginsDir, "node_modules", link) === installDir &&
+		getPath(lock, ["plugins", "pulsar", "enabled"]) === true
+	);
 }
 
 /** True when `dest` holds the same skill files as `source`. */

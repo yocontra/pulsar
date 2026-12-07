@@ -588,6 +588,57 @@ describe("setup checks", () => {
 	}, 60_000);
 });
 
+describe("pi and omp install checks", () => {
+	test("read the packages pi and omp recorded, without running either CLI", () => {
+		const home = fakeHome();
+		const installDir = join(home, ".pulsar-install", "current");
+		const piDir = join(home, ".pi", "agent");
+		const plugins = join(home, ".omp", "plugins");
+		mkdirSync(piDir, { recursive: true });
+		mkdirSync(join(plugins, "node_modules"), { recursive: true });
+		mkdirSync(join(home, ".omp", "agent"), { recursive: true });
+		const pi = (packages: string[]) =>
+			writeFileSync(join(piDir, "settings.json"), JSON.stringify({ packages }));
+		const lock = (enabled: boolean) =>
+			writeFileSync(
+				join(plugins, "omp-plugins.lock.json"),
+				JSON.stringify({ plugins: { pulsar: { version: "1", enabled } } }),
+			);
+		const checks = () => {
+			const script = `
+				const { join } = await import("node:path");
+				const root = ${JSON.stringify(root)};
+				await (await import(join(root, "src/setup/jsonc.ts"))).loadJsonc();
+				const { CLIENTS } = await import(join(root, "src/harnesses/index.ts"));
+				const { isCurrent } = await import(join(root, "src/setup/actions.ts"));
+				const installDir = ${JSON.stringify(installDir)};
+				const ctx = { node: process.execPath, installDir, cli: join(installDir, "dist", "cli.js"), skillSource: "", mcp: false, skillsDir: "/none" };
+				const out = {};
+				for (const id of ["pi", "omp"])
+					for (const a of CLIENTS.find((c) => c.id === id).plan(ctx))
+						if (a.describe.includes(" install ")) out[id] = isCurrent(a);
+				console.log(JSON.stringify(out));
+			`;
+			const r = spawnSync(process.execPath, ["-e", script], {
+				encoding: "utf8",
+				env: cliEnv(home),
+				timeout: 60_000,
+			});
+			expect(r.stderr).toBe("");
+			return JSON.parse(r.stdout) as { pi: boolean; omp: boolean };
+		};
+		expect(checks()).toEqual({ pi: false, omp: false });
+		pi(["npm:other", "../../.pulsar-install/current"]);
+		symlinkSync(installDir, join(plugins, "node_modules", "pulsar"));
+		lock(true);
+		expect(checks()).toEqual({ pi: true, omp: true });
+		// An older copy still listed, or the plugin turned off: needs `install`.
+		pi(["../../.pulsar-install/2.0.0-abc", "../../.pulsar-install/current"]);
+		lock(false);
+		expect(checks()).toEqual({ pi: false, omp: false });
+	}, 60_000);
+});
+
 describe("Antigravity wake hooks", () => {
 	test("setup and updates merge native wake hooks, and uninstall removes only Pulsar's handlers", async () => {
 		const home = fakeHome();
