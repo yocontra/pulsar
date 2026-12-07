@@ -2,12 +2,14 @@ import { readdir, readFile, watch } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { debugLog } from "../log.ts";
 import { pidAlive } from "../processes.ts";
 import {
 	type Action,
 	addHook,
 	cliUndo,
+	hookIsCurrent,
 	mcpCommand,
 	removeHook,
 	type SetupContext,
@@ -430,14 +432,16 @@ function claudeChildHookActions(ctx: SetupContext): Action[] {
 			...hook,
 			...(isPreTool && { onFailure: "block" }),
 		};
+		const group = {
+			...(isPreTool && { matcher: "^mcp__pulsar__" }),
+			hooks: [entry],
+		};
 		return {
 			client: "claude",
 			describe: `add a ${event} hook for the Claude subagent inbox`,
-			apply: () =>
-				addHook(claudeSettings(), event, CHILD_HOOK_MARKER, {
-					...(isPreTool && { matcher: "^mcp__pulsar__" }),
-					hooks: [entry],
-				}),
+			apply: () => addHook(claudeSettings(), event, CHILD_HOOK_MARKER, group),
+			check: () =>
+				hookIsCurrent(claudeSettings(), event, CHILD_HOOK_MARKER, group),
 			undo: {
 				type: "hook",
 				file: claudeSettings(),
@@ -461,10 +465,9 @@ function claudeTurnHookActions(ctx: SetupContext): Action[] {
 	].map((event) => ({
 		client: "claude",
 		describe: `add a ${event} hook for turn-scoped Stop`,
-		apply: () =>
-			addHook(claudeSettings(), event, marker, {
-				hooks: [hook],
-			}),
+		apply: () => addHook(claudeSettings(), event, marker, { hooks: [hook] }),
+		check: () =>
+			hookIsCurrent(claudeSettings(), event, marker, { hooks: [hook] }),
 		undo: { type: "hook", file: claudeSettings(), event, marker },
 	}));
 }
@@ -502,6 +505,25 @@ export function installApprovalHook(
 		approvalHookGroup(ctx),
 	);
 	return approvalHookUndo();
+}
+
+/**
+ * Read-only: true when pulsar's PermissionRequest hook is installed exactly
+ * as this build writes it (command and timeout), so there is nothing to repair.
+ */
+export function approvalHookIsCurrent(
+	ctx: Pick<SetupContext, "node" | "cli">,
+): boolean {
+	try {
+		return hookIsCurrent(
+			claudeSettings(),
+			"PermissionRequest",
+			APPROVAL_HOOK_MARKER,
+			approvalHookGroup(ctx),
+		);
+	} catch {
+		return false;
+	}
 }
 
 /** Removes pulsar's PermissionRequest hook; true when there was one. */
@@ -719,6 +741,19 @@ export const claude: HarnessDriver = {
 									"user",
 								]);
 							},
+							// `claude mcp add-json --scope user` writes ~/.claude.json's mcpServers.
+							check: () => {
+								const entry = getPath(readJsonc(claudeJson(), true), [
+									"mcpServers",
+									"pulsar",
+								]) as Record<string, unknown> | undefined;
+								const want = { type: "stdio", ...mcpCommand(ctx) };
+								return (
+									entry?.type === want.type &&
+									entry.command === want.command &&
+									isDeepStrictEqual(entry.args, want.args)
+								);
+							},
 							undo: cliUndo("claude", [
 								"mcp",
 								"remove",
@@ -734,6 +769,10 @@ export const claude: HarnessDriver = {
 				describe: `set crossSessionInbound: "accept" in ${claudeSettings()} (allow Pulsar messages in sessions that skip permission prompts)`,
 				apply: () =>
 					editJson(claudeSettings(), ["crossSessionInbound"], "accept"),
+				check: () =>
+					getPath(readJsonc(claudeSettings(), true), [
+						"crossSessionInbound",
+					]) === "accept",
 				undo: {
 					type: "json",
 					file: claudeSettings(),

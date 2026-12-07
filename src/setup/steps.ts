@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline/promises";
 import { meshIsOn } from "../http/config.ts";
+import { style } from "../style.ts";
 import type { SetupContext, Undo } from "./actions.ts";
 
 /** What a setup step gets from `pulsar setup` (or `pulsar mesh on`). */
@@ -32,8 +33,55 @@ export interface SetupStep {
 	 * env variable), or the client it is for isn't selected (`selected`: ids).
 	 */
 	skipped?: (flags: Record<string, unknown>, selected: string[]) => boolean;
+	/**
+	 * Read-only: "current" when an earlier run already set it up as this build
+	 * would, "stale" when it is set up but out of date. Either way the earlier
+	 * answer stands: the step runs (keeps or repairs it) without asking again.
+	 * Null when it isn't set up: the step asks.
+	 */
+	status?: (paths: StepContext["paths"]) => Promise<StepStatus>;
 	/** Resolves false when the step could not finish. */
 	run: (ctx: StepContext) => Promise<boolean>;
+}
+
+export type StepStatus = "current" | "stale" | null;
+
+/**
+ * Runs one step: asks first only when it isn't set up yet (and not `--yes`),
+ * so an existing install never gets the same question twice. False on failure.
+ */
+export async function runSetupStep(
+	step: SetupStep,
+	ctx: StepContext,
+	status?: StepStatus,
+): Promise<boolean> {
+	const known = status !== undefined ? status : await stepStatus(step, ctx);
+	if (known === null && !ctx.yes && !(await confirm(step.question))) {
+		ctx.log(
+			`  ${style.sym.note} ${style.harness(step.id)} ${style.dim("skipped")}`,
+		);
+		return true;
+	}
+	try {
+		return await step.run(ctx);
+	} catch (e) {
+		ctx.log(
+			`  ${style.sym.err} ${style.harness(step.id)} ${style.err((e as Error).message.split("\n")[0] ?? "")}`,
+		);
+		return false;
+	}
+}
+
+/** A step's `status`, where a failure to read it counts as not set up. */
+export async function stepStatus(
+	step: SetupStep,
+	ctx: Pick<StepContext, "paths">,
+): Promise<StepStatus> {
+	try {
+		return (await step.status?.(ctx.paths)) ?? null;
+	} catch {
+		return null;
+	}
 }
 
 /**
@@ -51,12 +99,36 @@ export const claudeApprovalsStep: SetupStep = {
 		flags["no-approvals"] === true ||
 		!selected.includes("claude") ||
 		!meshIsOn(),
+	status: async (paths) => {
+		const { approvalHookIsCurrent, installedApprovalHook } = await import(
+			"../harnesses/claude.ts"
+		);
+		if (!installedApprovalHook()) return null;
+		return approvalHookIsCurrent(paths) ? "current" : "stale";
+	},
 	run: async (ctx) => {
-		const { installApprovalHook } = await import("../harnesses/claude.ts");
+		const {
+			approvalHookIsCurrent,
+			approvalHookUndo,
+			installApprovalHook,
+			installedApprovalHook,
+		} = await import("../harnesses/claude.ts");
+		if (approvalHookIsCurrent(ctx.paths)) {
+			ctx.recordUndo("claude", approvalHookUndo());
+			ctx.log(
+				`  ${style.sym.ok} ${style.harness("claude-approvals")} PermissionRequest hook in ~/.claude/settings.json is up to date`,
+			);
+			return true;
+		}
+		const had = Boolean(installedApprovalHook());
 		const undo = installApprovalHook(ctx.paths);
 		ctx.recordUndo("claude", undo);
 		ctx.log(
-			"  ✓ [claude-approvals] PermissionRequest hook in ~/.claude/settings.json",
+			`  ${style.sym.ok} ${style.harness("claude-approvals")} ${
+				had
+					? "updated the PermissionRequest hook in ~/.claude/settings.json (its command or timeout was out of date)"
+					: "PermissionRequest hook in ~/.claude/settings.json"
+			}`,
 		);
 		const { localPasskeyCount, NO_LOCAL_PASSKEY } = await import(
 			"./passkey-hint.ts"
@@ -81,7 +153,9 @@ export async function confirm(
 	const rl = createInterface({ input: process.stdin, output: process.stdout });
 	try {
 		const answer = (
-			await rl.question(`${question} ${byDefault ? "[Y/n]" : "[y/N]"} `)
+			await rl.question(
+				`${style.bold(question)} ${style.dim(byDefault ? "[Y/n]" : "[y/N]")} `,
+			)
 		)
 			.trim()
 			.toLowerCase();

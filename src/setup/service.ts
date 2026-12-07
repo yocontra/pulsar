@@ -432,6 +432,33 @@ export async function removeService(env: ServiceEnv): Promise<string | null> {
 	return rec.file;
 }
 
+/** Why the installed service needs reinstalling, or null when it is fine. */
+export type ServiceRepair = "missing" | "outdated" | "stopped";
+
+/**
+ * Read-only: what is wrong with the service setup installed here. "missing":
+ * its file is gone; "outdated": the file differs from what this build writes
+ * (node, install folder, environment); "stopped": the service manager has it
+ * unloaded or not running. Null when it is fine, when none is installed, or
+ * when the service manager could not be asked (never guess "stopped").
+ */
+export async function serviceNeedsRepair(
+	env: ServiceEnv,
+): Promise<ServiceRepair | null> {
+	const rec = readServiceRecord(env.stateDir);
+	const kind = serviceKind(env.platform);
+	if (!rec || !kind) return null;
+	const file = serviceFile(env, kind);
+	if (!existsSync(file)) return "missing";
+	const content = kind === "launchd" ? launchdPlist(env) : systemdUnit(env);
+	if (rec.kind !== kind || rec.file !== file) return "outdated";
+	if (readFileSync(file, "utf8") !== content) return "outdated";
+	const status = await serviceStatus(env);
+	return status?.loaded === false || status?.running === false
+		? "stopped"
+		: null;
+}
+
 export interface ServiceStatus {
 	kind: ServiceKind;
 	file: string;

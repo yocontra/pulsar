@@ -33,6 +33,7 @@ import {
 	readServiceRecord,
 	removeService,
 	type ServiceEnv,
+	serviceNeedsRepair,
 	serviceStatus,
 	serviceVariables,
 	systemdUnit,
@@ -165,6 +166,58 @@ describe("service install", () => {
 		expect(plistArgs(readFileSync(first.file, "utf8"))[0]).toBe(
 			"/usr/local/bin/node",
 		);
+	});
+
+	test("serviceNeedsRepair: none, healthy, stopped, outdated, missing, unknown", async () => {
+		let state: "running" | "waiting" | "gone" | "error" = "running";
+		const { env } = fakeEnv("darwin", (cmd, args) => {
+			if (cmd !== "launchctl" || args[0] !== "print") return OK;
+			if (state === "gone")
+				return { ok: false, stdout: "", stderr: "Could not find service" };
+			if (state === "error")
+				return { ok: false, stdout: "", stderr: "Operation not permitted" };
+			return {
+				ok: true,
+				stdout: `\tstate = ${state}\n\tpid = 42\n`,
+				stderr: "",
+			};
+		});
+		// Nothing installed here: nothing to repair.
+		expect(await serviceNeedsRepair(env)).toBeNull();
+		const { file } = await installService(env);
+		expect(await serviceNeedsRepair(env)).toBeNull();
+		state = "waiting";
+		expect(await serviceNeedsRepair(env)).toBe("stopped");
+		state = "gone";
+		expect(await serviceNeedsRepair(env)).toBe("stopped");
+		// launchd could not be asked: never guess.
+		state = "error";
+		expect(await serviceNeedsRepair(env)).toBeNull();
+		state = "running";
+		env.node = "/usr/local/bin/node";
+		expect(await serviceNeedsRepair(env)).toBe("outdated");
+		rmSync(file);
+		expect(await serviceNeedsRepair(env)).toBe("missing");
+		// Reinstalling repairs it.
+		await installService(env);
+		expect(await serviceNeedsRepair(env)).toBeNull();
+	});
+
+	test("serviceNeedsRepair on systemd: inactive is stopped", async () => {
+		let active = "active";
+		const { env } = fakeEnv("linux", (cmd, args) =>
+			cmd === "systemctl" && args[1] === "show"
+				? {
+						ok: true,
+						stdout: `LoadState=loaded\nActiveState=${active}\nMainPID=7\n`,
+						stderr: "",
+					}
+				: OK,
+		);
+		await installService(env);
+		expect(await serviceNeedsRepair(env)).toBeNull();
+		active = "inactive";
+		expect(await serviceNeedsRepair(env)).toBe("stopped");
 	});
 
 	test("launchd: bootstrap is retried while the old instance drains", async () => {

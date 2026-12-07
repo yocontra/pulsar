@@ -1,12 +1,9 @@
-import { createHash } from "node:crypto";
 import {
 	cpSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
 	mkdtempSync,
-	readdirSync,
-	readFileSync,
 	readlinkSync,
 	renameSync,
 	rmSync,
@@ -15,36 +12,41 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import { buildRetention } from "../paths.ts";
+import { dirFingerprint } from "./fingerprint.ts";
+
+export { dirFingerprint };
 
 const entries = ["package.json", "dist", "skills", "README.md", "LICENSE"];
 
-function fingerprint(dir: string) {
-	const hash = createHash("sha256");
-	function visit(rel: string) {
-		const path = join(dir, rel);
-		const stat = lstatSync(path);
-		hash.update(JSON.stringify([rel, stat.mode & 0o111])).update("\0");
-		if (stat.isDirectory()) {
-			hash.update("d");
-			for (const name of readdirSync(path).sort()) visit(join(rel, name));
-		} else {
-			const link = stat.isSymbolicLink();
-			const content = link ? readlinkSync(path) : readFileSync(path);
-			hash
-				.update(link ? "l" : "f")
-				.update(createHash("sha256").update(content).digest());
-		}
+/** The build entries `source` has, i.e. what `installBuild` copies. */
+const present = (source: string) =>
+	entries.filter((name) => existsSync(join(source, name)));
+
+/**
+ * Read-only: true when `<root>/current` already is an intact copy of this
+ * build of `source`, so `installBuild` would change nothing.
+ */
+export function buildIsCurrent(source: string, root: string, version: string) {
+	try {
+		const target = readlinkSync(join(root, "current"));
+		const digest = dirFingerprint(source, present(source));
+		const base = `${version}-${digest}`;
+		if (target !== base && !target.startsWith(`${base}-`)) return false;
+		return dirFingerprint(join(root, target)) === digest;
+	} catch {
+		return false;
 	}
-	for (const name of readdirSync(dir).sort()) visit(name);
-	return hash.digest("hex").slice(0, 24);
 }
 
-/** Publish a complete immutable build before switching the stable CLI link. */
+/**
+ * Publish a complete immutable build before switching the stable CLI link.
+ * `changed`: `current` now points at a different build than before.
+ */
 export async function installBuild(
 	source: string,
 	root: string,
 	version: string,
-) {
+): Promise<{ current: string; changed: boolean }> {
 	if (!existsSync(join(source, "dist", "cli.js")))
 		throw new Error(
 			`no build found at ${join(source, "dist", "cli.js")}. Run \`bun run build\` first.`,
@@ -55,15 +57,12 @@ export async function installBuild(
 	try {
 		const copy = join(stage, "package");
 		mkdirSync(copy);
-		for (const name of entries) {
-			const from = join(source, name);
-			if (existsSync(from))
-				cpSync(from, join(copy, name), {
-					recursive: true,
-					verbatimSymlinks: true,
-				});
-		}
-		const digest = fingerprint(copy);
+		for (const name of present(source))
+			cpSync(join(source, name), join(copy, name), {
+				recursive: true,
+				verbatimSymlinks: true,
+			});
+		const digest = dirFingerprint(copy);
 		const base = `${version}-${digest}`;
 		let build = base;
 		for (let attempt = 1; ; attempt++) {
@@ -79,7 +78,10 @@ export async function installBuild(
 				)
 					throw err;
 			}
-			if (lstatSync(target).isDirectory() && fingerprint(target) === digest) {
+			if (
+				lstatSync(target).isDirectory() &&
+				dirFingerprint(target) === digest
+			) {
 				const now = new Date();
 				utimesSync(target, now, now);
 				break;
@@ -102,7 +104,7 @@ export async function installBuild(
 			if (!inUse.has(name) && name !== readlinkSync(current))
 				rmSync(join(root, name), { recursive: true, force: true });
 		}
-		return current;
+		return { current, changed: previous !== build };
 	} finally {
 		rmSync(stage, { recursive: true, force: true });
 	}

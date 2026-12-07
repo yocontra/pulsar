@@ -55,6 +55,25 @@ export function writeShim(node: string, cli: string, home = homedir()) {
 	chmodSync(path, 0o755);
 }
 
+/** Read-only: true when the shim already runs `cli` with `node` (nothing to write). */
+export function shimIsCurrent(
+	node: string,
+	cli: string,
+	home = homedir(),
+): boolean {
+	try {
+		const path = shimPath(home);
+		const entry = lstatSync(path);
+		return (
+			entry.isFile() &&
+			(entry.mode & 0o111) === 0o111 &&
+			readFileSync(path, "utf8") === shimScript(node, cli)
+		);
+	} catch {
+		return false;
+	}
+}
+
 /** Removes the shim, only if setup wrote it. */
 export function removeShim(path: string) {
 	if (existsSync(path) && ownsShim(path)) rmSync(path, { force: true });

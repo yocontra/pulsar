@@ -170,6 +170,24 @@ export function tryCli(
 	}
 }
 
+/** The raw `key = value` pairs of one [section] in a TOML file (read-only). */
+export function tomlSection(
+	file: string,
+	section: string,
+): Record<string, string> | null {
+	if (!existsSync(file)) return null;
+	const lines = readFileSync(file, "utf8").split("\n");
+	const header = lines.findIndex((l) => l.trim() === `[${section}]`);
+	if (header === -1) return null;
+	const out: Record<string, string> = {};
+	for (const line of lines.slice(header + 1)) {
+		if (/^\s*\[/.test(line)) break;
+		const m = /^\s*([\w.-]+)\s*=\s*(.*?)\s*$/.exec(line);
+		if (m) out[m[1]!] = m[2]!;
+	}
+	return out;
+}
+
 /** Sets `key = value` (value is raw TOML) inside one [section] of a TOML file. */
 export function setTomlKey(
 	file: string,

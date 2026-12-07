@@ -16,7 +16,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ensureDir, KEEP_BUILDS } from "../src/paths.ts";
-import { installBuild } from "../src/setup/build.ts";
+import { buildIsCurrent, installBuild } from "../src/setup/build.ts";
 
 test("same-version setup keeps running code intact and only switches complete builds", async () => {
 	const tmp = mkdtempSync(join(tmpdir(), "p-build-"));
@@ -121,6 +121,37 @@ test("setup preserves files and links next to installed versions", async () => {
 		await installBuild(source, root, "1.1.0");
 		expect(existsSync(old)).toBe(false);
 		expect(readlinkSync(linkedCli)).toBe(join(source, "dist", "cli.js"));
+	} finally {
+		rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+test("buildIsCurrent is read-only and matches what installBuild would do", async () => {
+	const tmp = mkdtempSync(join(tmpdir(), "p-build-"));
+	const source = join(tmp, "pkg");
+	const root = join(tmp, "install");
+	try {
+		mkdirSync(join(source, "dist"), { recursive: true });
+		mkdirSync(join(source, "node_modules"), { recursive: true });
+		writeFileSync(join(source, "dist", "cli.js"), "one");
+		writeFileSync(join(source, "package.json"), "{}");
+		expect(buildIsCurrent(source, root, "1.0.0")).toBe(false);
+		expect(existsSync(root)).toBe(false);
+		expect((await installBuild(source, root, "1.0.0")).changed).toBe(true);
+		expect(buildIsCurrent(source, root, "1.0.0")).toBe(true);
+		// Files a build doesn't copy don't count.
+		writeFileSync(join(source, "node_modules", "x.js"), "x");
+		expect(buildIsCurrent(source, root, "1.0.0")).toBe(true);
+		expect((await installBuild(source, root, "1.0.0")).changed).toBe(false);
+		expect(buildIsCurrent(source, root, "1.1.0")).toBe(false);
+		// A damaged copy is not current, and installBuild repairs it.
+		const target = join(root, readlinkSync(join(root, "current")));
+		writeFileSync(join(target, "dist", "cli.js"), "damaged");
+		expect(buildIsCurrent(source, root, "1.0.0")).toBe(false);
+		expect((await installBuild(source, root, "1.0.0")).changed).toBe(true);
+		expect(buildIsCurrent(source, root, "1.0.0")).toBe(true);
+		writeFileSync(join(source, "dist", "cli.js"), "two");
+		expect(buildIsCurrent(source, root, "1.0.0")).toBe(false);
 	} finally {
 		rmSync(tmp, { recursive: true, force: true });
 	}

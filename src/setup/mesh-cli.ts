@@ -8,7 +8,13 @@ import { installRoot } from "../paths.ts";
 import { VERSION } from "../version.ts";
 import { loadJsonc } from "./jsonc.ts";
 import { loadState, type SetupState, saveState } from "./state.ts";
-import { claudeApprovalsStep, confirm, stepContext } from "./steps.ts";
+import {
+	claudeApprovalsStep,
+	confirm,
+	runSetupStep,
+	stepContext,
+	stepStatus,
+} from "./steps.ts";
 
 const home = homedir();
 const tilde = (p: string) => p.replace(home, "~");
@@ -164,7 +170,19 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 			: "  - get this machine's HTTPS certificate (`tailscale cert`)",
 	);
 	console.log("  - turn the app on and install the background service");
-	if (approvals) console.log(`  - [claude] ${claudeApprovalsStep.describe}`);
+	const approvalsStatus = approvals
+		? await stepStatus(claudeApprovalsStep, {
+				paths: { node: process.execPath, cli },
+			})
+		: null;
+	if (approvals && approvalsStatus !== "current")
+		console.log(
+			`  - [claude] ${
+				approvalsStatus === "stale"
+					? "update the Claude Code approvals hook (its command or timeout is out of date)"
+					: claudeApprovalsStep.describe
+			}`,
+		);
 	if (dropHook) console.log("  - [claude] remove the approvals hook");
 	if (!opts.yes && !opts.confirmed) {
 		if (!process.stdin.isTTY) {
@@ -223,18 +241,9 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 	let failures = 0;
 	if (approvals) {
 		console.log("");
-		if (!opts.yes && !(await confirm(claudeApprovalsStep.question)))
-			console.log(`  · [${claudeApprovalsStep.id}] skipped`);
-		else {
-			try {
-				if (!(await claudeApprovalsStep.run(ctx))) failures++;
-			} catch (e) {
-				failures++;
-				console.log(
-					`  ✗ [${claudeApprovalsStep.id}] ${(e as Error).message.split("\n")[0]}`,
-				);
-			}
-		}
+		// Installed already: keep or repair it, never ask again.
+		if (!(await runSetupStep(claudeApprovalsStep, ctx, approvalsStatus)))
+			failures++;
 	}
 	if (dropHook) {
 		removeApprovalHook();

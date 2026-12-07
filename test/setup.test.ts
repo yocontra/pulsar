@@ -325,13 +325,57 @@ describe("pulsar setup", () => {
 			),
 		).toBe(true);
 
-		const again = run(home, [
+		const backups = () =>
+			[".copilot", ".cursor", join(".config", "opencode")].flatMap((d) =>
+				readdirSync(join(home, d)).filter((f) => f.includes(".bak-pulsar-")),
+			);
+		const before = backups();
+		const undoCount = () =>
+			JSON.parse(
+				readFileSync(join(home, ".pulsar-state", "setup.json"), "utf8"),
+			).undo.length;
+		const recorded = undoCount();
+		// An existing install that is up to date: nothing to apply, so no prompt
+		// even without --yes or a terminal, no rewrites, no new backups.
+		const again = run(home, ["setup", "--client", "cursor,copilot,opencode"]);
+		expect(again.code).toBe(0);
+		expect(again.out).toContain("checking the existing install");
+		expect(again.out).toContain(
+			"Nothing to change: this install is up to date.",
+		);
+		expect(again.out).toMatch(/already up to date: \d+ item\(s\) \(build, /);
+		expect(again.out).not.toContain("Run again with --yes");
+		expect(again.out).not.toContain("✓ [copilot]");
+		expect(again.out).not.toContain("Turn on the agent mesh?");
+		expect(backups()).toEqual(before);
+		// Every undo entry stays recorded.
+		expect(undoCount()).toBe(recorded);
+
+		// Drift: only the broken entry is listed (out of date), and it is repaired.
+		const cursorFile = join(home, ".cursor", "mcp.json");
+		writeFileSync(
+			cursorFile,
+			JSON.stringify({ mcpServers: { pulsar: { command: "stale" } } }),
+		);
+		const drift = run(home, ["setup", "--client", "cursor,copilot,opencode"]);
+		expect(drift.code).toBe(1);
+		expect(drift.out).toMatch(
+			/- \[cursor\] set mcpServers\.pulsar in .* \(out of date\)/,
+		);
+		expect(drift.out).not.toContain("- [copilot]");
+		expect(drift.out).toContain("Run again with --yes");
+		const repaired = run(home, [
 			"setup",
 			"--yes",
 			"--client",
 			"cursor,copilot,opencode",
 		]);
-		expect(again.out).toContain("✓ [copilot]");
+		expect(repaired.out).toContain("✓ [cursor]");
+		expect(repaired.out).not.toContain("✓ [copilot]");
+		expect(
+			JSON.parse(readFileSync(cursorFile, "utf8")).mcpServers.pulsar.command,
+		).toBe(cursor.mcpServers.pulsar.command);
+		expect(undoCount()).toBe(recorded);
 		expect(
 			JSON.parse(
 				readFileSync(join(home, ".copilot", "mcp-config.json"), "utf8"),
@@ -457,6 +501,71 @@ describe("pulsar setup", () => {
 		expect(
 			existsSync(join(home, ".config", "opencode", "skills", "pulsar")),
 		).toBe(false);
+	}, 60_000);
+});
+
+describe("setup checks", () => {
+	test("every check is true after its action applies, and a second apply writes nothing", () => {
+		const home = fakeHome();
+		const script = `
+			const { readdirSync, readFileSync, statSync } = await import("node:fs");
+			const { join } = await import("node:path");
+			const root = ${JSON.stringify(root)};
+			await (await import(join(root, "src/setup/jsonc.ts"))).loadJsonc();
+			const { CLIENTS } = await import(join(root, "src/harnesses/index.ts"));
+			const { isCurrent } = await import(join(root, "src/setup/actions.ts"));
+			const installDir = join(process.env.PULSAR_INSTALL_ROOT, "current");
+			const ctx = {
+				node: process.execPath,
+				installDir,
+				cli: join(installDir, "dist", "cli.js"),
+				skillSource: join(root, "skills", "pulsar"),
+				mcp: true,
+				skillsDir: null,
+			};
+			const snapshot = () => {
+				const out = {};
+				const walk = (dir) => {
+					for (const name of readdirSync(dir)) {
+						const path = join(dir, name);
+						if (statSync(path).isDirectory()) walk(path);
+						else out[path] = readFileSync(path, "utf8");
+					}
+				};
+				walk(process.env.HOME);
+				return out;
+			};
+			const results = [];
+			const applied = [];
+			for (const c of CLIENTS)
+				for (const a of c.plan(ctx)) {
+					if (!a.check) continue;
+					try {
+						a.apply();
+					} catch {
+						continue; // needs a real harness CLI
+					}
+					applied.push(a);
+					results.push({ action: a.client + ": " + a.describe, current: isCurrent(a) });
+				}
+			const before = snapshot();
+			for (const a of applied) a.apply();
+			const after = snapshot();
+			console.log(JSON.stringify({ results, same: JSON.stringify(before) === JSON.stringify(after) }));
+		`;
+		const r = spawnSync(process.execPath, ["-e", script], {
+			encoding: "utf8",
+			env: cliEnv(home),
+			timeout: 60_000,
+		});
+		expect(r.stderr).toBe("");
+		const out = JSON.parse(r.stdout) as {
+			results: { action: string; current: boolean }[];
+			same: boolean;
+		};
+		expect(out.results.length).toBeGreaterThan(20);
+		expect(out.results.filter((x) => !x.current)).toEqual([]);
+		expect(out.same).toBe(true);
 	}, 60_000);
 });
 
@@ -642,6 +751,43 @@ describe("Claude approvals hook", () => {
 		expect(r.out).not.toContain("[claude-approvals]");
 		expect(ours(home).length).toBe(0);
 		expect(r.out).toContain("`pulsar mesh on` turns it on");
+	}, 60_000);
+
+	test("an existing install never asks about the approvals hook again, and repairs a drifted one", () => {
+		const home = claudeHome();
+		const on = {
+			PULSAR_DEV_IDENTITY: "dev@example.com",
+			PULSAR_HTTP_PORT: String(20_000 + Math.floor(Math.random() * 20_000)),
+		};
+		const args = ["setup", "--client", "claude", "--no-mcp"];
+		expect(run(home, [...args, "--yes"], on).code).toBe(0);
+		expect(ours(home).length).toBe(1);
+		const question = "Relay Claude Code permission prompts to the Pulsar app?";
+
+		const again = run(home, args, on);
+		expect(again.code).toBe(0);
+		expect(again.out).not.toContain(question);
+		expect(again.out).toContain("Nothing to change");
+		expect(again.out).toContain("is up to date");
+		// The mesh question was answered by the first run: only the hint now.
+		expect(
+			run(home, ["setup", "--dry-run", "--client", "claude"]).out,
+		).not.toContain("[mesh] ask whether");
+
+		const drifted = read(home);
+		const group = drifted.hooks!.PermissionRequest!.find((g) =>
+			g.hooks.some((h) => h.command.includes(" hook claude-permission")),
+		)!;
+		group.hooks[0]!.timeout = 60;
+		writeFileSync(settings(home), JSON.stringify(drifted));
+		const repair = run(home, args, on);
+		expect(repair.code).toBe(0);
+		expect(repair.out).toContain("[claude-approvals]");
+		expect(repair.out).toContain("(out of date: updates it)");
+		expect(repair.out).not.toContain(question);
+		expect(repair.out).toContain("updated the PermissionRequest hook");
+		expect(ours(home).length).toBe(1);
+		expect(ours(home)[0]!.hooks[0]!.timeout).toBe(86_400);
 	}, 60_000);
 
 	test("with the mesh on, setup merges the hook (idempotent); --no-approvals, --uninstall and `mesh off` remove only it", () => {

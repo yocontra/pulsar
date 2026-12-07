@@ -11,6 +11,8 @@ import {
 import type { HarnessDriver } from "../harnesses/types.ts";
 import {
 	jsonArrayItemsAction,
+	namedHookIsCurrent,
+	namedToolHookIsCurrent,
 	ownedTextAction,
 	skillFor,
 	updateNamedHook,
@@ -78,6 +80,7 @@ export function withAntigravityWake(
 					client: "antigravity",
 					describe: `add a ${event} hook in ~/.gemini/config/hooks.json for native message wake`,
 					apply: () => updateNamedHook(file, GROUP, event, MARKER, hook),
+					check: () => namedHookIsCurrent(file, GROUP, event, MARKER, hook),
 					undo: {
 						type: "hook" as const,
 						file,
@@ -92,6 +95,15 @@ export function withAntigravityWake(
 						"add a PreToolUse hook in ~/.gemini/config/hooks.json for immediate Stop",
 					apply: () =>
 						updateNamedToolHook(file, GROUP, "PreToolUse", "*", MARKER, hook),
+					check: () =>
+						namedToolHookIsCurrent(
+							file,
+							GROUP,
+							"PreToolUse",
+							"*",
+							MARKER,
+							hook,
+						),
 					undo: {
 						type: "hook" as const,
 						file,

@@ -1,4 +1,11 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import {
+	cpSync,
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	readFileSync,
+	rmSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,22 +13,57 @@ import { parseArgs } from "node:util";
 import { CLIENTS } from "../harnesses/index.ts";
 import { meshIsOn } from "../http/config.ts";
 import { installRoot } from "../paths.ts";
+import { style as s } from "../style.ts";
 import { VERSION } from "../version.ts";
 import {
 	type Action,
+	isCurrent,
 	type SetupContext,
+	skillIsCurrent,
 	type Undo,
 	undoAction,
 } from "./actions.ts";
-import { installBuild } from "./build.ts";
+import { buildIsCurrent, installBuild } from "./build.ts";
 import { loadJsonc } from "./jsonc.ts";
 import { MESH_ON_FLAGS, meshOnOptions } from "./mesh-cli.ts";
-import { binDir, onPath, pathAdvice, shimPath, writeShim } from "./shim.ts";
+import {
+	binDir,
+	onPath,
+	pathAdvice,
+	shimIsCurrent,
+	shimPath,
+	writeShim,
+} from "./shim.ts";
 import { loadState, type SetupState, saveState, stateFile } from "./state.ts";
-import { confirm, SETUP_STEPS, stepContext } from "./steps.ts";
+import {
+	confirm,
+	runSetupStep,
+	SETUP_STEPS,
+	type StepStatus,
+	stepContext,
+	stepStatus,
+} from "./steps.ts";
 
 const home = homedir();
 const tilde = (p: string) => p.replace(home, "~");
+
+/** True when an earlier setup left state or an installed copy (even a broken one). */
+export function hasExistingInstall(): boolean {
+	if (loadState()) return true;
+	try {
+		lstatSync(join(installRoot(), "current"));
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** Counts per client, for the "already up to date" line: "claude 9, antigravity 7". */
+function countByClient(clients: string[]): string {
+	const counts = new Map<string, number>();
+	for (const c of clients) counts.set(c, (counts.get(c) ?? 0) + 1);
+	return [...counts].map(([c, n]) => (n > 1 ? `${c} ${n}` : c)).join(", ");
+}
 
 /** The package root (holds package.json, dist/, skills/), found by walking up. */
 function packageRoot(): string {
@@ -184,6 +226,16 @@ export async function runSetup(argv: string[]): Promise<number> {
 	const meshWasOn = meshIsOn();
 	const meshPlanned = !!values.mesh;
 
+	const previous = loadState();
+	const existing = hasExistingInstall();
+	let source: string | null = null;
+	try {
+		source = packageRoot();
+	} catch {
+		// Reported when the build is copied.
+	}
+	const buildCurrent =
+		source !== null && buildIsCurrent(source, installRoot(), VERSION);
 	const installDir = join(installRoot(), "current");
 	const skillsDir = values["skills-dir"]
 		? resolve(values["skills-dir"].replace(/^~/, home))
@@ -193,6 +245,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 		installDir,
 		cli: join(installDir, "dist", "cli.js"),
 		skillSource: join(installDir, "skills", "pulsar"),
+		...(source ? { skillOrigin: join(source, "skills", "pulsar") } : {}),
 		mcp: !values["no-mcp"],
 		skillsDir,
 	};
@@ -204,6 +257,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 		describe: `put the \`pulsar\` command in ${tilde(binDir())}`,
 		apply: () => writeShim(ctx.node, ctx.cli),
 		undo: { type: "shim", path: shim },
+		check: () => shimIsCurrent(ctx.node, ctx.cli),
 	});
 	// `pulsar mesh on` runs the approvals step itself.
 	const steps = (meshPlanned ? [] : SETUP_STEPS).filter(
@@ -230,41 +284,102 @@ export async function runSetup(argv: string[]): Promise<number> {
 				cpSync(ctx.skillSource, dest, { recursive: true });
 			},
 			undo: { type: "dir", path: dest },
+			check: () => skillIsCurrent(dest, ctx.skillOrigin ?? ctx.skillSource),
 		});
 	}
 
-	console.log(`Pulsar ${VERSION} setup\n`);
+	// Read-only checks: on an existing install, show only what needs changing.
+	const paths = { node: ctx.node, cli: ctx.cli };
+	const statuses = new Map<string, StepStatus>();
+	for (const step of steps)
+		statuses.set(step.id, await stepStatus(step, { paths }));
+	const pending = actions.filter((a) => !isCurrent(a));
+	const recorded = new Set(
+		previous?.undo.map((u) => JSON.stringify(u.undo)) ?? [],
+	);
+	const upToDate = [
+		...(buildCurrent ? ["build"] : []),
+		...actions.filter((a) => !pending.includes(a)).map((a) => a.client),
+		...steps.filter((s) => statuses.get(s.id) === "current").map((s) => s.id),
+	];
+	const nothingToDo =
+		existing && buildCurrent && pending.length === 0 && !dropHook;
+	const askMesh = !existing && !meshWasOn && !meshPlanned && !values.yes;
+
+	const upgrade =
+		previous && previous.version !== VERSION
+			? ` (${previous.version} → ${VERSION})`
+			: "";
 	console.log(
-		`Agents found: ${detected.map((c) => c.label).join(", ") || "none"}`,
+		`${s.brand("Pulsar")} ${VERSION} setup${s.dim(
+			existing ? `: checking the existing install${upgrade}` : ": new install",
+		)}\n`,
+	);
+	console.log(
+		`${s.bold("Agents found:")} ${detected.map((c) => c.label).join(", ") || "none"}`,
 	);
 	console.log(
 		selected.length
-			? `Configuring:  ${selected.map((c) => c.label).join(", ")}\n`
-			: `Configuring:  no agents (only the \`pulsar\` command${wanted ? "" : `; supported: ${CLIENTS.map((c) => c.label).join(", ")}`})\n`,
+			? `${s.bold("Configuring:")}  ${selected.map((c) => c.label).join(", ")}\n`
+			: `${s.bold("Configuring:")}  no agents (only the \`pulsar\` command${wanted ? "" : `; supported: ${CLIENTS.map((c) => c.label).join(", ")}`})\n`,
 	);
-	console.log(
-		`  - copy Pulsar to ${tilde(installDir)} (agents run it with ${tilde(ctx.node)})`,
-	);
-	for (const a of actions) console.log(`  - [${a.client}] ${a.describe}`);
-	if (dropHook)
-		console.log(`  - [claude] remove ${describeUndo(approvalHookUndo())}`);
-	for (const s of steps)
-		console.log(`  - [${s.id}] ${s.describe} (asks first)`);
-	if (meshPlanned)
+	// Why an action is listed on an existing install.
+	const why = (a: Action) =>
+		!existing
+			? ""
+			: !a.check
+				? " (refresh)"
+				: recorded.has(JSON.stringify(a.undo))
+					? " (out of date)"
+					: " (new)";
+	const item = (client: string | null, text: string, note = "") =>
 		console.log(
-			"  - [mesh] turn on the agent mesh: Tailscale, HTTPS certificate, app, background service (`pulsar mesh on`)",
+			`  ${s.dim("-")} ${client ? `${s.harness(client)} ` : ""}${s.inlineCode(text)}${s.dim(note)}`,
 		);
-	else if (!meshWasOn && !values.yes)
-		console.log("  - [mesh] ask whether to turn on the agent mesh");
-	console.log(
-		"\nFiles are backed up as <file>.bak-pulsar-<time> before any change. Undo with `pulsar setup --uninstall`.",
-	);
+	if (!buildCurrent)
+		existing
+			? item(
+					"pulsar",
+					`update the copy in ${tilde(installDir)}`,
+					` (agents run it with ${tilde(ctx.node)})`,
+				)
+			: item(
+					null,
+					`copy Pulsar to ${tilde(installDir)}`,
+					` (agents run it with ${tilde(ctx.node)})`,
+				);
+	for (const a of pending) item(a.client, a.describe, why(a));
+	if (dropHook) item("claude", `remove ${describeUndo(approvalHookUndo())}`);
+	for (const step of steps) {
+		const status = statuses.get(step.id);
+		if (status === "stale")
+			item(step.id, step.describe, " (out of date: updates it)");
+		else if (status === null) item(step.id, step.describe, " (asks first)");
+	}
+	if (meshPlanned)
+		item(
+			"mesh",
+			"turn on the agent mesh: Tailscale, HTTPS certificate, app, background service (`pulsar mesh on`)",
+		);
+	else if (askMesh) item("mesh", "ask whether to turn on the agent mesh");
+	if (existing && upToDate.length)
+		console.log(
+			`  ${s.sym.ok} ${s.dim(`already up to date: ${upToDate.length} item(s) (${countByClient(upToDate)})`)}`,
+		);
+	if (nothingToDo)
+		console.log(`\n${s.ok("Nothing to change: this install is up to date.")}`);
+	else
+		console.log(
+			s.dim(
+				"\nFiles are backed up as <file>.bak-pulsar-<time> before any change. Undo with `pulsar setup --uninstall`.",
+			),
+		);
 
 	if (values["dry-run"]) {
 		console.log("\n--dry-run: nothing changed.");
 		return 0;
 	}
-	if (!values.yes) {
+	if (!values.yes && !nothingToDo) {
 		if (!process.stdin.isTTY) {
 			console.log("\nRun again with --yes to apply (no terminal to ask in).");
 			return 1;
@@ -272,29 +387,42 @@ export async function runSetup(argv: string[]): Promise<number> {
 		if (!(await confirm("\nApply these changes?"))) return 1;
 	}
 
-	await installBuild(packageRoot(), installRoot(), VERSION);
-	const previous = loadState();
+	let buildChanged = false;
+	if (!buildCurrent) {
+		if (!source) packageRoot();
+		buildChanged = (await installBuild(source!, installRoot(), VERSION))
+			.changed;
+	}
 	const state: SetupState = { version: VERSION, installDir, undo: [] };
 	let failures = 0;
 	for (const a of actions) {
 		try {
+			// Checked again: the build may have changed since the plan.
+			if (isCurrent(a)) {
+				state.undo.push({ client: a.client, undo: a.undo });
+				continue;
+			}
 			a.apply();
 			state.undo.push({ client: a.client, undo: a.undo });
-			console.log(`  ✓ [${a.client}] ${a.describe}`);
+			console.log(`  ${s.sym.ok} ${s.harness(a.client)} ${a.describe}`);
 		} catch (e) {
 			failures++;
 			console.log(
-				`  ✗ [${a.client}] ${a.describe}: ${(e as Error).message.split("\n")[0]}`,
+				`  ${s.sym.err} ${s.harness(a.client)} ${a.describe}: ${s.err((e as Error).message.split("\n")[0] ?? "")}`,
 			);
 		}
 	}
 	if (dropHook) {
 		try {
 			removeApprovalHook();
-			console.log(`  ✓ [claude] removed ${describeUndo(approvalHookUndo())}`);
+			console.log(
+				`  ${s.sym.ok} ${s.harness("claude")} removed ${describeUndo(approvalHookUndo())}`,
+			);
 		} catch (e) {
 			failures++;
-			console.log(`  ✗ [claude] remove: ${(e as Error).message}`);
+			console.log(
+				`  ${s.sym.err} ${s.harness("claude")} remove: ${s.err((e as Error).message)}`,
+			);
 		}
 	}
 	// Keep undo entries from earlier runs for clients not touched this time.
@@ -322,31 +450,29 @@ export async function runSetup(argv: string[]): Promise<number> {
 	);
 	for (const step of steps) {
 		console.log("");
-		if (!values.yes && !(await confirm(step.question))) {
-			console.log(`  · [${step.id}] skipped`);
-			continue;
-		}
-		try {
-			if (!(await step.run(stepCtx))) failures++;
-		} catch (e) {
-			failures++;
-			console.log(`  ✗ [${step.id}] ${(e as Error).message.split("\n")[0]}`);
-		}
+		// Answered on an earlier run (installed): keep or repair it, never ask again.
+		if (!(await runSetupStep(step, stepCtx, statuses.get(step.id)))) failures++;
 	}
 	// Steps may have recorded undo entries.
 	saveState(state);
 
 	console.log(
-		`\n${failures ? `Done with ${failures} problem(s).` : "Done."} Restart your agents to load Pulsar.`,
+		failures
+			? `\n${s.warn(`Done with ${failures} problem(s).`)} Restart your agents to load Pulsar.`
+			: nothingToDo
+				? `\n${s.ok("Done.")} Everything was already up to date.`
+				: `\n${s.ok("Done.")} Restart your agents to load Pulsar.`,
 	);
 	if (!onPath(binDir()))
 		console.log(
 			`\n${tilde(binDir())} is not on your PATH, so \`pulsar\` won't run yet: ${pathAdvice()}`,
 		);
 	console.log(
-		'Then try: `pulsar ls` here, or ask any agent to "list agents with pulsar".\n',
+		s.inlineCode(
+			'Then try: `pulsar ls` here, or ask any agent to "list agents with pulsar".\n',
+		),
 	);
-	await restartOutdatedDaemon();
+	await restartOutdatedDaemon(buildChanged);
 	const { runDoctor } = await import("./doctor.ts");
 	await runDoctor({ quiet: true });
 	if (meshWasOn && !meshPlanned) {
@@ -358,16 +484,17 @@ export async function runSetup(argv: string[]): Promise<number> {
 
 	// The mesh, last: it ends with the app's QR code. Off unless asked for.
 	const { MESH_OFF_HINT, meshOn } = await import("./mesh-cli.ts");
+	// An existing install already answered: it only gets the hint.
 	const wantMesh =
 		meshPlanned ||
-		(!values.yes &&
+		(askMesh &&
 			process.stdin.isTTY &&
 			(await confirm(
 				"\nTurn on the agent mesh? It lets you control your agents from your phone and links agents on your other machines (Tailscale).",
 				false,
 			)));
 	if (!wantMesh) {
-		console.log(`\n${MESH_OFF_HINT}`);
+		console.log(`\n${s.inlineCode(MESH_OFF_HINT)}`);
 		return failures ? 1 : 0;
 	}
 	console.log("");
@@ -381,26 +508,36 @@ export async function runSetup(argv: string[]): Promise<number> {
 }
 
 /**
- * Moves the daemon to this version. A service is restarted; an on-demand
- * daemon from an older version is stopped and started again from `current`.
- * Agents reconnect on their own.
+ * Moves the daemon to this build. The service is reinstalled (file rewritten,
+ * then restarted) when the build changed or the service is missing, outdated
+ * or stopped; a healthy service on an unchanged build is left alone. An
+ * on-demand daemon from another version or build is stopped and started
+ * again from `current`. Agents reconnect on their own.
  */
-async function restartOutdatedDaemon() {
+async function restartOutdatedDaemon(buildChanged: boolean) {
 	const {
-		restartService,
+		installService,
 		serviceEnv,
 		serviceInstalled,
 		serviceInstalledThisRun,
+		serviceNeedsRepair,
 	} = await import("./service.ts");
 	if (serviceInstalled()) {
 		// Already restarted on this version in this process.
 		if (serviceInstalledThisRun()) return;
+		const env = serviceEnv();
+		const repair = await serviceNeedsRepair(env);
+		if (!buildChanged && !repair) return;
 		try {
-			await restartService(serviceEnv());
-			console.log("Restarted the Pulsar background service.");
+			await installService(env);
+			console.log(
+				repair
+					? `Repaired the Pulsar background service (it was ${repair}).`
+					: "Restarted the Pulsar background service on the new build.",
+			);
 		} catch (e) {
 			console.error(
-				`Could not restart the Pulsar background service: ${(e as Error).message}`,
+				`Could not ${repair ? "repair" : "restart"} the Pulsar background service: ${(e as Error).message}`,
 			);
 		}
 		return;
@@ -421,7 +558,7 @@ async function restartOutdatedDaemon() {
 			registration: { role: "cli" },
 		});
 		const status = await client.call<{ version: string }>("status");
-		if (status.version === VERSION) return;
+		if (status.version === VERSION && !buildChanged) return;
 		await client.call("shutdown");
 		// Start the new daemon at once (from `current`), before older sessions reconnect.
 		await new Promise((r) => setTimeout(r, 300));
@@ -429,7 +566,9 @@ async function restartOutdatedDaemon() {
 		try {
 			await fresh.connect(true);
 			console.log(
-				`Restarted the pulsar daemon (${status.version} → ${VERSION}).`,
+				status.version === VERSION
+					? `Restarted the pulsar daemon on the new ${VERSION} build.`
+					: `Restarted the pulsar daemon (${status.version} → ${VERSION}).`,
 			);
 		} catch (e) {
 			console.error(

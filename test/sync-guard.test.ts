@@ -27,6 +27,8 @@ const CLI_ONLY: Record<string, string> = {
 	"setup/files.ts":
 		"drivers' `setup` sections (detect, configured, plan): run by `pulsar setup` and doctor only",
 	"setup/actions.ts": "setup plans and undo records: `pulsar setup` only",
+	"setup/fingerprint.ts":
+		"folder hashes for setup's read-only checks: `pulsar setup` only (via setup/actions.ts)",
 	"setup/shim.ts":
 		"the `pulsar` command shim: setup and `--uninstall` only (via setup/actions.ts)",
 	"setup/service.ts":

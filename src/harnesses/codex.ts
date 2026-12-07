@@ -3,7 +3,14 @@ import { createRequire } from "node:module";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { lazyCrypto } from "../lazy.ts";
 import { type Action, cliUndo, skillFor } from "../setup/actions.ts";
-import { exists, runCli, setTomlKey, tryCli, which } from "../setup/files.ts";
+import {
+	exists,
+	runCli,
+	setTomlKey,
+	tomlSection,
+	tryCli,
+	which,
+} from "../setup/files.ts";
 import { codexTurnFailed } from "../transcripts/turn-outcome.ts";
 import { MAX_BLOCK_SECONDS } from "../types.ts";
 import { headAsync, lastModel, statAsync, tailAsync } from "../util.ts";
@@ -515,6 +522,18 @@ export const codex: HarnessDriver = {
 									"mcp_servers.pulsar",
 									"tool_timeout_sec",
 									String(MAX_BLOCK_SECONDS + 100),
+								);
+							},
+							check: () => {
+								const t = tomlSection(
+									join(codexHome(), "config.toml"),
+									"mcp_servers.pulsar",
+								);
+								return (
+									t?.command === JSON.stringify(ctx.node) &&
+									t.args === `[${JSON.stringify(ctx.cli)}, "mcp"]` &&
+									t.default_tools_approval_mode === '"approve"' &&
+									t.tool_timeout_sec === String(MAX_BLOCK_SECONDS + 100)
 								);
 							},
 							undo: cliUndo("codex", ["mcp", "remove", "pulsar"]),

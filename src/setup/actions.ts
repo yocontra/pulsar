@@ -9,7 +9,9 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { editJson, getPath, readJsonc, tryCli } from "./files.ts";
+import { dirFingerprint } from "./fingerprint.ts";
 import { removeShim } from "./shim.ts";
 
 /** What setup knows when it plans: where the stable copy lives and which node runs it. */
@@ -18,6 +20,11 @@ export interface SetupContext {
 	installDir: string;
 	cli: string;
 	skillSource: string;
+	/**
+	 * The skill folder this run installs from, for read-only checks before the
+	 * build is copied (`skillSource` then still holds the previous build).
+	 */
+	skillOrigin?: string;
 	mcp: boolean;
 	skillsDir: string | null;
 }
@@ -70,6 +77,20 @@ export interface Action {
 	describe: string;
 	apply: () => void;
 	undo: Undo;
+	/**
+	 * Read-only: true when `apply` would change nothing, so setup can skip it
+	 * (no rewrite, no backup). Absent: setup can't tell, and always applies.
+	 */
+	check?: () => boolean;
+}
+
+/** An action's `check`, where a throw (a malformed file) means "needs applying". */
+export function isCurrent(action: Action): boolean {
+	try {
+		return action.check?.() ?? false;
+	} catch {
+		return false;
+	}
 }
 
 const home = homedir();
@@ -92,6 +113,7 @@ export function jsonAction(
 		describe: `set ${path.join(".")} in ${file.replace(home, "~")}`,
 		apply: () => editJson(file, path, value),
 		undo: { type: "json", file, path },
+		check: () => isDeepStrictEqual(getPath(readJsonc(file, true), path), value),
 	};
 }
 
@@ -123,6 +145,12 @@ export function jsonArrayItemsAction(
 				editJson(file, path, next);
 		},
 		undo: { type: "json-array-items", file, path, items },
+		check: () => {
+			const current = getPath(readJsonc(file, true), path);
+			return (
+				Array.isArray(current) && items.every((item) => current.includes(item))
+			);
+		},
 	};
 }
 
@@ -158,6 +186,10 @@ export function ownedTextAction(
 			content,
 			...(previous.length ? { previous: [...previous] } : {}),
 		},
+		check: () =>
+			existsSync(path) &&
+			lstatSync(path).isFile() &&
+			readFileSync(path, "utf8") === content,
 	};
 }
 
@@ -170,7 +202,17 @@ function skillAction(client: string, dest: string, ctx: SetupContext): Action {
 			cpSync(ctx.skillSource, dest, { recursive: true });
 		},
 		undo: { type: "dir", path: dest },
+		check: () => skillIsCurrent(dest, ctx.skillOrigin ?? ctx.skillSource),
 	};
+}
+
+/** True when `dest` holds the same skill files as `source`. */
+export function skillIsCurrent(dest: string, source: string): boolean {
+	return (
+		existsSync(dest) &&
+		lstatSync(dest).isDirectory() &&
+		dirFingerprint(dest) === dirFingerprint(source)
+	);
 }
 
 /** Installs the skill into a harness's skills folder, unless `--skills-dir` picked a shared one. */
@@ -205,6 +247,24 @@ export function addHook(
 	group: HookGroup & Record<string, unknown>,
 ) {
 	editJson(file, ["hooks", event], [...otherHooks(file, event, marker), group]);
+}
+
+/**
+ * Read-only: true when `hooks.<event>` holds exactly one group with `marker`
+ * and it equals `group`, so `addHook` has nothing to fix.
+ */
+export function hookIsCurrent(
+	file: string,
+	event: string,
+	marker: string,
+	group: HookGroup & Record<string, unknown>,
+): boolean {
+	const list = getPath(readJsonc(file, true), ["hooks", event]);
+	if (!Array.isArray(list)) return false;
+	const ours = (list as HookGroup[]).filter((g) =>
+		g?.hooks?.some((h) => h?.command?.includes(marker)),
+	);
+	return ours.length === 1 && isDeepStrictEqual(ours[0], group);
 }
 
 /** Removes the hook `addHook` added; drops `hooks.<event>` when nothing else is left. */
@@ -253,6 +313,59 @@ export function updateNamedHook(
 	}
 	for (const index of installed.reverse())
 		editJson(file, [...path, index], undefined);
+}
+
+type CommandHook = { type: "command"; command: string; timeout: number };
+
+const endsWithMarker = (handler: unknown, marker: string) => {
+	const command = getPath(handler, ["command"]);
+	return typeof command === "string" && command.trimEnd().endsWith(marker);
+};
+
+/**
+ * Read-only: true when `<group>.<event>` holds exactly one handler with
+ * `marker` and it equals `hook`, so `updateNamedHook` has nothing to fix.
+ */
+export function namedHookIsCurrent(
+	file: string,
+	group: string,
+	event: string,
+	marker: string,
+	hook: CommandHook,
+): boolean {
+	const list = getPath(readJsonc(file, true), [group, event]);
+	if (!Array.isArray(list)) return false;
+	const ours = list.filter((h) => endsWithMarker(h, marker));
+	return ours.length === 1 && isDeepStrictEqual(ours[0], hook);
+}
+
+/**
+ * Read-only: true when exactly one handler with `marker` sits in
+ * `<group>.<event>`, in the group for `matcher`, and equals `hook`.
+ */
+export function namedToolHookIsCurrent(
+	file: string,
+	group: string,
+	event: string,
+	matcher: string,
+	marker: string,
+	hook: CommandHook,
+): boolean {
+	const groups = getPath(readJsonc(file, true), [group, event]);
+	if (!Array.isArray(groups)) return false;
+	const ours = groups.flatMap((g) => {
+		const list = getPath(g, ["hooks"]);
+		return Array.isArray(list)
+			? list
+					.filter((h) => endsWithMarker(h, marker))
+					.map((h) => ({ h, matcher: getPath(g, ["matcher"]) }))
+			: [];
+	});
+	return (
+		ours.length === 1 &&
+		ours[0]!.matcher === matcher &&
+		isDeepStrictEqual(ours[0]!.h, hook)
+	);
 }
 
 /** Edits one matcher-grouped handler array (e.g. `PreToolUse`) in a named hooks.json group. */
