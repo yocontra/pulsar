@@ -11,6 +11,7 @@ function stub(status: StepStatus, result = true) {
 	const runs: string[] = [];
 	const step: SetupStep = {
 		id: "stub",
+		summary: "stub",
 		describe: "a stub step",
 		question: "Run the stub?",
 		status: async () => status,
