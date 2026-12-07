@@ -191,7 +191,7 @@ describe("multicast and broadcast (goals 3, 4)", () => {
 		expect(r.receipts.map((x) => x.agentId)).toEqual([peer.agent.id]);
 		await until(() => peer.pushes.length === 1);
 		expect(peer.pushes[0]!.text).toContain("migration done");
-		expect(peer.pushes[0]!.text).toContain("agent message, not your operator");
+		expect(peer.pushes[0]!.text).toContain("\n— agent · ");
 		expect(other.pushes).toHaveLength(0);
 	});
 

@@ -146,10 +146,9 @@ describe("inspect_agent", () => {
 		const target = await asker();
 		const me = target.agent.id;
 		expect(client.getInstructions()).toContain("inspect_agent");
+		// Each agent's id is in its line, ready for inspect_agent.
 		const list = await call("list_agents");
-		expect(list.text).toContain(
-			"inspect_agent <id> shows what an agent is doing",
-		);
+		expect(list.text).toContain(` · id=${me}`);
 		const tool = await call("inspect_agent", { agent_id: me });
 		expect(tool.err).toBe(false);
 		expect(tool.text).toContain(`/${me} with view=turns`);
@@ -213,7 +212,7 @@ describe("command-style harnesses (omp)", () => {
 		const r = await call("list_agents", { selector: "iphone-13-mini" });
 		expect(r.err).toBe(false);
 		expect(r.text).toContain(
-			'"iphone-13-mini" is not an agent. If it is your human operator or their device, answer them with respond',
+			'"iphone-13-mini" is not an agent. If it is your operator or their device, use respond',
 		);
 		// Calls without the listed-as-required arguments still work.
 		expect((await call("list_agents")).err).toBe(false);

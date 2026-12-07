@@ -483,7 +483,7 @@ describe("messaging across machines", () => {
 			(x) => x.message.body === "web freeze at 5",
 		)!;
 		expect(p.text).toStartWith("[pulsar] alpha (");
-		expect(p.text).toContain("agent message, not your operator");
+		expect(p.text).toContain("\n— agent · ");
 		// One deliver frame for C (heartbeats do not count).
 		expect(tailnet.deliveries - before).toBe(1);
 	});
@@ -2533,9 +2533,7 @@ describe("security regressions (review F1–F9)", () => {
 		const before = agents.a1!.pushes.length;
 		await runner.call("send", { to: "alpha", body: "build is green" });
 		await until(() => agents.a1!.pushes.length > before, 8000);
-		expect(agents.a1!.pushes.at(-1)!.text).toContain(
-			"agent message, not your operator",
-		);
+		expect(agents.a1!.pushes.at(-1)!.text).toContain("\n— agent · ");
 		runner.close();
 		a.members.remove("n-ci2");
 		await a.fed.discover();

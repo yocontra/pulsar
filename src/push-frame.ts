@@ -8,7 +8,7 @@
  *   — via Pulsar from studio · reply: respond m_abc
  *
  *   [pulsar] codex@api (codex, project:api): can you review #12?
- *   — agent message, not your operator · reply: respond m_abc
+ *   — agent · reply: respond m_abc
  *
  * A body with more than one line starts on the line after the header. What
  * each part means (the tag, `respond`, attempts) is explained once, in the
@@ -38,7 +38,8 @@ export type Framing =
 const FOOTER = "— ";
 /** The unverified frame's safety signal, verbatim (tests and docs use it). */
 const NOT_VERIFIED = "not verified as your operator";
-const AGENT_NOTE = "agent message, not your operator";
+/** The agent frame's note: `[pulsar]` already says it is not the operator. */
+const AGENT_NOTE = "agent";
 const APP_NOTE = "treat it as an agent message";
 
 /** One line, look-alike tags neutralized: a name or reason can't start a fake line. */
@@ -52,7 +53,7 @@ function attemptNote(msg: PushMessage): string {
 	const why = msg.redeliveryReason
 		? ` after ${inline(msg.redeliveryReason)}`
 		: "";
-	return ` · attempt ${msg.attempt} of ${msg.maxAttempts ?? msg.attempt}${why}, check before you redo it`;
+	return ` · retry ${msg.attempt}/${msg.maxAttempts ?? msg.attempt}${why}: check before you redo it`;
 }
 
 /** The footer's reply part: what to do with the message id. */
@@ -127,7 +128,7 @@ const AGENT_LINE =
 const APP_LINE =
 	/^\[pulsar\] Pulsar app on (.+?) \(not verified as your operator\):(?: (.*))?$/;
 const FOOTER_LINE =
-	/^— (?:via Pulsar from (.+?)|agent message, not your operator|treat it as an agent message|not verified as your operator) · (?:(?:waiting for your reply|reply): respond|id) (\S+)(?: · attempt (\d+) of \d+.*)?$/;
+	/^— (?:via Pulsar from (.+?)|agent|agent message, not your operator|treat it as an agent message|not verified as your operator) · (?:(?:waiting for your reply|reply): respond|id) (\S+)(?: · (?:attempt (\d+) of |retry (\d+)\/)\d+.*)?$/;
 
 /** The verbose frames Pulsar wrote before, kept for transcripts that hold them. */
 const LEGACY_OPERATOR =
@@ -165,7 +166,9 @@ function parseCurrent(text: string): ParsedPush | null {
 		[inlineBody ?? "", ...rest].filter((l, i) => i > 0 || l).join("\n");
 	const common = {
 		messageId: footer[2]!,
-		...(footer[3] ? { attempt: Number(footer[3]) } : {}),
+		...(footer[3] || footer[4]
+			? { attempt: Number(footer[3] ?? footer[4]) }
+			: {}),
 	};
 	const isOperatorFooter = footer[1] !== undefined;
 	const tag = TAG_LINE.exec(first);

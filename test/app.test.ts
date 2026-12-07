@@ -112,7 +112,7 @@ describe("user sends", () => {
 			machine: "studio",
 		});
 		expect(peer).toBe(
-			"[pulsar] codex@x (codex, project:x): hello\n— agent message, not your operator · waiting for your reply: respond m_1",
+			"[pulsar] codex@x (codex, project:x): hello\n— agent · waiting for your reply: respond m_1",
 		);
 		expect(peer).not.toContain("[human operator");
 	});
@@ -286,7 +286,7 @@ describe("user sends", () => {
 				},
 				{ name: "user", harness: "user", project: null, machine: "x" },
 			),
-		).toContain("agent message, not your operator");
+		).toContain("\n— agent · ");
 		// Registering (or borrowing) as harness `user` is refused, so no agent
 		// can hold the id `user:<login>` that replies to the user go to.
 		expect(() =>

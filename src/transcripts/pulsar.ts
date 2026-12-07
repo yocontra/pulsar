@@ -272,10 +272,13 @@ export function parseAgents(text: string): {
 			const status = bits.find((b) =>
 				/^(idle|busy|working|needs-you|waiting|offline|unknown)$/.test(b),
 			);
+			// The id is the last bit (older results put it on its own line).
+			const id = bits.find((b) => b.startsWith("id="))?.slice(3);
 			cur = {
 				name: list[1]!,
 				harness: list[2]!,
 				...(status ? { status } : {}),
+				...(id ? { id } : {}),
 			};
 			agents.push(cur);
 			continue;

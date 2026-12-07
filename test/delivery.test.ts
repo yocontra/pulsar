@@ -152,7 +152,7 @@ describe("redelivery after a session restart", () => {
 		await until(() => b2.pushes.some((p) => p.message.id === q.id));
 		const again = b2.pushes.find((p) => p.message.id === q.id)!;
 		expect(again.message.attempt).toBe(2);
-		expect(again.text).toMatch(/attempt 2 of 3/);
+		expect(again.text).toMatch(/retry 2\/3/);
 		expect(again.text).toMatch(/check before you redo it/);
 
 		await b2.call("reply", { messageId: q.id, body: "8443" });
@@ -491,7 +491,7 @@ describe("a scanned session pushed through its harness driver", () => {
 			found = [row(process.ppid)];
 			await registry.runScan("fakeh", scan);
 			await until(() =>
-				pushed.some((t) => t.includes(q.id) && t.includes("attempt 2 of 3")),
+				pushed.some((t) => t.includes(q.id) && t.includes("retry 2/3")),
 			);
 			expect(pushed.filter((t) => t.includes(q.id))).toHaveLength(2);
 		} finally {

@@ -437,10 +437,15 @@ const INTENDED: Record<string, (old: Recorded, got: Recorded) => Recorded> = {
 	// callable but are not listed.
 	"tools/list": withToolSet,
 	"tools/list with cursor": withToolSet,
-	// Agent lists end with how to see one agent's work (inspect_agent).
-	list_agents: withInspectHint,
-	"list_agents selector": withInspectHint,
-	who: withInspectHint,
+	// Agent lists carry each id in the agent's line, not on a line of its own.
+	list_agents: withIdInLine,
+	"list_agents selector": withIdInLine,
+	who: withIdInLine,
+	// The identity leaves out empty fields and the defaults (accept, push).
+	whoami: compactIdentity,
+	"whoami with _meta": compactIdentity,
+	"whoami with extra arguments": compactIdentity,
+	"whoami without arguments": compactIdentity,
 	// set_identity returns the whole identity (what whoami printed).
 	set_identity: (old, got) => {
 		const t = (
@@ -462,22 +467,44 @@ const LISTED = [
 	"set_identity",
 ];
 /** Tools whose definition did not change: they must match the recording. */
-const UNCHANGED = new Set(["wait"]);
+const UNCHANGED = new Set<string>();
 
 type Result = { result?: Record<string, unknown> };
 
-const INSPECT_HINT =
-	"\ninspect_agent <id> shows what an agent is doing: its latest request, result, tool calls, edits and git.";
+/** The new identity when it is the compact one (no empty fields). */
+function compactIdentity(old: Recorded, got: Recorded): Recorded {
+	const t = (
+		got[0] as { result?: { content?: { text: string }[] } } | undefined
+	)?.result?.content?.[0]?.text;
+	return t?.startsWith("You are ") &&
+		t.includes("harness: ") &&
+		!t.includes(": -")
+		? got
+		: old;
+}
 
-/** The recorded agent list when the new one is the same plus the inspect hint. */
-function withInspectHint(old: Recorded, got: Recorded): Recorded {
+/** The recorded agent list when the new one only moved each `id: x` line into its agent's line. */
+function withIdInLine(old: Recorded, got: Recorded): Recorded {
 	const text = (r: Record<string, unknown> | undefined) =>
 		(r as { result?: { content?: { text: string }[] } } | undefined)?.result
 			?.content?.[0]?.text;
+	const moved = (t: string) => {
+		const lines: string[] = [];
+		let agent = -1;
+		for (const line of t.split("\n")) {
+			const id = /^ {2}id: (\S+)$/.exec(line);
+			if (id && agent >= 0) lines[agent] += ` · id=${id[1]}`;
+			else {
+				if (line.startsWith("- ")) agent = lines.length;
+				lines.push(line);
+			}
+		}
+		return lines.join("\n");
+	};
 	return old.map((m, i) => {
 		const was = text(m);
 		const now = text(got[i]);
-		return was !== undefined && now === `${was}${INSPECT_HINT}`
+		return was !== undefined && now === moved(was)
 			? (got[i] as Record<string, unknown>)
 			: m;
 	});

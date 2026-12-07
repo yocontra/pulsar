@@ -17,6 +17,7 @@ import {
 } from "./mcp-server.ts";
 import {
 	PULSAR_TOOL_INSTRUCTIONS,
+	PULSAR_TOOLS_LINE,
 	type PulsarToolSession,
 	registerPulsarTools,
 } from "./mcp-tools.ts";
@@ -186,7 +187,7 @@ export function registerHostTools(
 				promptGuidelines: respond
 					? [
 							PULSAR_TOOL_INSTRUCTIONS.replace(
-								"Tools: list_agents, send, respond, wait, inbox, set_identity.",
+								PULSAR_TOOLS_LINE,
 								`Use the local ${prefix} tools to speak as this session.`,
 							),
 						]

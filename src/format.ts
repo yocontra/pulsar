@@ -42,8 +42,9 @@ function agentLine(a: PublicAgent, s: Style): string {
 		selfTags.length ? s.dim(`tags=${selfTags.join(",")}`) : null,
 		a.registered ? null : s.dim("(not running Pulsar)"),
 		a.inbound !== "accept" ? s.warn(`inbound=${a.inbound}`) : null,
+		s.id(`id=${a.id}`),
 	].filter(Boolean);
-	return `${s.dim("-")} ${bits.join(s.dim(" · "))}${a.activity ? `\n  ${s.dim("doing:")} ${a.activity}` : ""}\n  ${s.id(`id: ${a.id}`)}`;
+	return `${s.dim("-")} ${bits.join(s.dim(" · "))}${a.activity ? `\n  ${s.dim("doing:")} ${a.activity}` : ""}`;
 }
 
 export function agentsText(
@@ -68,7 +69,7 @@ export function formatMessage(
 			: s.bold(rawFrom);
 	const attempt =
 		"attempt" in m && m.attempt && m.attempt > 1
-			? `${s.dim(" · ")}${s.warn(`attempt ${m.attempt}${m.maxAttempts ? ` of ${m.maxAttempts}` : ""} (you may have seen it before)`)}`
+			? `${s.dim(" · ")}${s.warn(`retry ${m.attempt}${m.maxAttempts ? `/${m.maxAttempts}` : ""}`)}`
 			: "";
 	const priority =
 		m.priority !== "normal"
