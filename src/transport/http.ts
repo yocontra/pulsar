@@ -48,6 +48,7 @@ import {
 } from "../service/caller.ts";
 import { commitParams, prParams, pushParams } from "../service/git.ts";
 import type { PulsarService, RelyingParty } from "../service/index.ts";
+import { inspectInput } from "../service/inspector.ts";
 import { LIMITS } from "../service/limits.ts";
 import {
 	commentParams,
@@ -2081,6 +2082,30 @@ export class HttpTransport {
 					who(c),
 					"user",
 					q.cursor,
+				),
+			);
+		});
+		// `inspect_agent` for the app: one size-capped view of any agent's work.
+		api.get("/agents/:id/inspect", async (c) => {
+			const id = c.req.param("id");
+			this.service.authorize(who(c), "agents.inspect", id);
+			const q = c.req.query();
+			if (q.view === "files")
+				throw new RpcError(
+					"bad_request",
+					"view=files writes files on this machine for an agent; read the transcript and changes in the app",
+				);
+			return c.json(
+				await this.service.inspector.inspect(
+					who(c),
+					id,
+					inspectInput({
+						view: q.view,
+						...(q.turns ? { turns: q.turns } : {}),
+						since: q.since,
+						refresh: q.refresh === "1",
+						note: q.note,
+					}),
 				),
 			);
 		});

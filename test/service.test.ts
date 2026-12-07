@@ -115,6 +115,7 @@ describe("authorize matrix", () => {
 		"receipts",
 		"subscribe",
 		"transcript.read",
+		"agents.inspect",
 		"stop",
 		"lookup",
 		"acting.options",

@@ -53,6 +53,7 @@ The app, CLI, and MCP selectors span the linked machines. Add `machine=<name>` w
 
 - Send a message to one machine with `pulsar send 'machine=studio project=demo' 'Check the latest build'`.
 - Wait for a remote agent with the MCP tool `wait` and `for=idle:<agent>`.
+- See what a remote agent does with the MCP tool `inspect_agent <agent>` or `pulsar inspect <agent>`. Any agent can use it for any agent in the pool. The agent's home machine builds the answer. With `view=files`, the full transcript and the work as git patches come back in 1 MB parts and are written on the caller's machine. A machine with an older Pulsar answers with an error that tells you to update it.
 - Open a remote session in the app to see its transcript, worktree changes, and prompts that need an answer. A remote **Ask** can return partial results when a machine is slow or offline.
 
 Pulsar keeps messages for unavailable machines in its outbox. The recipient's home machine takes over delivery when it receives the message and sends receipt updates back. A retry of the same message ID returns the existing receipt. Replies go back to the sender's machine. [Message delivery and retries](delivery.md)

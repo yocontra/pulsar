@@ -12,7 +12,9 @@ import {
 	setDefaultTimeout,
 	test,
 } from "bun:test";
+import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { DaemonClient } from "../src/client.ts";
@@ -103,6 +105,7 @@ describe("tool list", () => {
 		const listed = (await client.listTools()).tools.map((t) => t.name);
 		expect(listed).toEqual([
 			"list_agents",
+			"inspect_agent",
 			"send",
 			"respond",
 			"inbox",
@@ -134,6 +137,36 @@ describe("tool list", () => {
 					r.text.includes("not found") && r.text.includes(`Tool ${name}`),
 			}).toEqual({ name, notFound: false });
 		}
+	});
+});
+
+describe("inspect_agent", () => {
+	test("the tool and `pulsar inspect` give the same answer, and agents find the tool", async () => {
+		const { client, call } = await mcp("inspector");
+		const target = await asker();
+		const me = target.agent.id;
+		expect(client.getInstructions()).toContain("inspect_agent");
+		const list = await call("list_agents");
+		expect(list.text).toContain(
+			"inspect_agent <id> shows what an agent is doing",
+		);
+		const tool = await call("inspect_agent", { agent_id: me });
+		expect(tool.err).toBe(false);
+		expect(tool.text).toContain(`/${me} with view=turns`);
+		// Async: this test process also runs the daemon the CLI talks to.
+		const run = await promisify(execFile)(NODE, [cli, "inspect", me], {
+			encoding: "utf8",
+			env: {
+				...(process.env as Record<string, string>),
+				HOME: home,
+				PULSAR_HOME: home,
+				PULSAR_NO_SCAN: "1",
+			},
+		});
+		expect(run.stdout.trim()).toBe(tool.text.trim());
+		const missing = await call("inspect_agent", { agent_id: "nobody-here" });
+		expect(missing.err).toBe(true);
+		expect(missing.text).toContain("no agent nobody-here");
 	});
 });
 

@@ -36,6 +36,9 @@ Usage:
   pulsar inbox                    read messages and replies sent to you
   pulsar tail                     stream agents joining/leaving and every message
   pulsar wake                     register this Antigravity conversation for wake delivery
+  pulsar inspect <agent>          what an agent is doing or did, on any machine (small by default)
+        [--view summary|turns|brief|instructions|files] [--turns n] [--since cursor] [--refresh]
+                                  (files: its full transcript and work as git patches, written to files)
   pulsar interrupt <agent>        stop an agent's current turn (its session keeps running)
   pulsar ask <question...>        who works on a file, PR, branch or project; wakes nobody
         [--selector s] [--direct]   (--direct: then ask the top matches and wait for a reply)
@@ -486,6 +489,39 @@ async function main(argv: string[]) {
 						: (terminalReplyText(sent.message.id, got, sent.receipts) ??
 								"No reply yet; replies land in `pulsar inbox`."),
 				);
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "inspect": {
+			const { values, positionals } = parseArgs({
+				args: rest,
+				options: {
+					view: { type: "string" },
+					turns: { type: "string" },
+					since: { type: "string" },
+					refresh: { type: "boolean" },
+					json: { type: "boolean" },
+				},
+				allowPositionals: true,
+			});
+			const [agent] = positionals;
+			if (!agent || positionals.length !== 1)
+				fail(
+					"usage: pulsar inspect <agent> [--view summary|turns|brief|instructions|files] [--turns n] [--since cursor] [--refresh] [--json]",
+				);
+			const client = await operatorClient();
+			try {
+				const r = await client.call<{ text: string }>("agents.inspect", {
+					agent,
+					cwd: process.cwd(),
+					...(values.view ? { view: values.view } : {}),
+					...(values.turns ? { turns: Number(values.turns) } : {}),
+					...(values.since ? { since: values.since } : {}),
+					...(values.refresh ? { refresh: true } : {}),
+				});
+				console.log(values.json ? JSON.stringify(r) : r.text);
 			} finally {
 				client.close();
 			}

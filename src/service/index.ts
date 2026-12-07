@@ -93,6 +93,7 @@ import { EnrollGate } from "./enroll.ts";
 import { EventBus, type ServiceEvents } from "./events.ts";
 import { Files } from "./files.ts";
 import { GitOps } from "./git.ts";
+import { Inspector, inspectInput } from "./inspector.ts";
 import { cleanPrompt, KINDS } from "./interactions.ts";
 import { Interest } from "./interest.ts";
 import { Interrupts } from "./interrupts.ts";
@@ -142,6 +143,7 @@ import { UserSessions } from "./user-sessions.ts";
 import { clampInt, toPublic } from "./util.ts";
 import { Views } from "./views.ts";
 import { Waiters } from "./waiters.ts";
+import { workPatch } from "./work-patch.ts";
 
 export {
 	Acting,
@@ -189,6 +191,8 @@ export interface ServiceOptions {
 	};
 	/** Attachments: the folder they are saved in (tests use a temp folder). */
 	attachments?: { dir?: () => string };
+	/** Where `agents.inspect` writes files (default `<state>/inspect`). */
+	inspectDir?: () => string;
 	/** Modes and slash commands: tmux, harness APIs and config folders (tests pass fakes). */
 	controls?: { ports?: Partial<ControlPorts>; catalog?: Partial<CatalogPorts> };
 	/** Issue detection: ask gh which issue an agent's PR closes (default: `scan`). */
@@ -293,6 +297,8 @@ export class PulsarService {
 	readonly attachments: Attachments;
 	/** The composer's `@` file list (git ls-files in the agent's folder). */
 	readonly files: Files;
+	/** `agents.inspect`: any agent's work, redacted and size-capped. */
+	readonly inspector: Inspector;
 	readonly controls: Controls;
 	/** Starting agents from the app (`agents.launch`). */
 	readonly launches: Launches;
@@ -843,6 +849,43 @@ export class PulsarService {
 				: (localAgent(localId) ?? (await history.resolve(localId)));
 			if (owner?.id === localId)
 				return { cwd: owner.cwd && isAbsolute(owner.cwd) ? owner.cwd : null };
+		});
+		this.inspector = new Inspector({
+			machine: () => this.machine,
+			isRemote: (id) => {
+				const a = splitAddress(id);
+				return !!a && a.machineId !== this.machineId;
+			},
+			resolve: (ref, as) => this.resolveInspected(ref, as),
+			row: (as, id) => this.app.agent(as, id),
+			page: (id, cursor) => this.transcripts.page(id, cursor),
+			changes: (id) => this.changes.summary(id, "worktree"),
+			firstRequest: async (id) => {
+				const agent = this.registry.find(id);
+				return agent && !agent.id.includes("/")
+					? this.issues.firstMessage(agent)
+					: null;
+			},
+			workPatch,
+			callerCwd: (as) =>
+				as.kind === "agent"
+					? (this.registry.get(as.agentId)?.cwd ?? null)
+					: null,
+			dir: opts.inspectDir ?? (() => join(stateDir(), "inspect")),
+			remote: {
+				inspect: (address, input, as) => {
+					const pool = this.registry.pool;
+					if (!pool?.inspect)
+						throw new RpcError("not_found", `no agent ${address}`);
+					return pool.inspect(address, input, as);
+				},
+				part: (address, token, name, offset, as) => {
+					const pool = this.registry.pool;
+					if (!pool?.inspectPart)
+						throw new RpcError("not_found", `no agent ${address}`);
+					return pool.inspectPart(address, token, name, offset, as);
+				},
+			},
 		});
 		this.controls = new Controls({
 			store: this.store,
@@ -2303,6 +2346,12 @@ export class PulsarService {
 				return { ok: true };
 			case "transcript.read":
 				return await this.readTranscript(caller, p);
+			case "agents.inspect":
+				return await this.inspector.inspect(
+					caller.principal,
+					String(p.agent ?? ""),
+					inspectInput(p),
+				);
 			case "kimi.send.confirm": {
 				const root = registry.self(caller);
 				if (
@@ -3007,6 +3056,28 @@ export class PulsarService {
 				"the ACP child is not owned by this connection",
 			);
 		return child;
+	}
+
+	/**
+	 * The agent `inspect_agent` names: an id or pool address as given (the
+	 * read itself says when there is none), or a name anywhere in the pool.
+	 */
+	private resolveInspected(ref: string, as: Principal): string | undefined {
+		const name = ref.trim();
+		if (!name) throw new RpcError("bad_request", "name an agent to inspect");
+		if (name.includes(":") || name === OPERATOR_ID) return name;
+		const id = agentIdOf(as);
+		const sender = (id && this.registry.get(id)) || this.registry.operator();
+		const found = this.registry.resolvePool(name, sender);
+		if (found.length > 1)
+			throw new RpcError(
+				"ambiguous",
+				`"${name}" names ${found.length} agents: ${found
+					.slice(0, 5)
+					.map((a) => a.id)
+					.join(", ")}. Pass an agent id.`,
+			);
+		return found[0]?.id;
 	}
 
 	private async readTranscript(caller: Caller, p: Record<string, unknown>) {

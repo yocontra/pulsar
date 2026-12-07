@@ -380,3 +380,33 @@ describe("the changes SSE topic", () => {
 		sse.close();
 	});
 });
+
+describe("GET /agents/:id/inspect", () => {
+	test("the same views as inspect_agent; files are for agents, not the app", async () => {
+		const repo = gitRepo();
+		const agent = addAgent("insp-1", repo);
+		const res = await api(`/api/v1/agents/${enc(agent.id)}/inspect`);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as { view: string; text: string };
+		expect(body.view).toBe("summary");
+		expect(body.text).toBe(
+			(
+				await service.inspector.inspect(
+					{ kind: "human", login: OWNER, node: "phone", verified: false },
+					agent.id,
+					{ view: "summary" },
+				)
+			).text,
+		);
+		const brief = await api(
+			`/api/v1/agents/${enc(agent.id)}/inspect?view=instructions&note=hi`,
+		);
+		expect(((await brief.json()) as { text: string }).text).toContain(
+			"Note: hi",
+		);
+		const files = await api(
+			`/api/v1/agents/${enc(agent.id)}/inspect?view=files`,
+		);
+		expect(files.status).toBe(400);
+	});
+});

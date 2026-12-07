@@ -84,7 +84,8 @@ export class IssueOps {
 	}
 
 	/** The operator's first message in the agent's session, read once. */
-	private async firstMessage(agent: Agent): Promise<string | null> {
+	/** The first message the operator typed in the agent's session (cached). */
+	async firstMessage(agent: Agent): Promise<string | null> {
 		const key = `${agent.id}\0${agent.sessionId ?? ""}`;
 		const hit = this.first.get(key);
 		if (hit !== undefined) return hit;

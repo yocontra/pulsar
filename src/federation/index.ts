@@ -25,6 +25,11 @@ import type { Principal } from "../service/caller.ts";
 import { principalLabel } from "../service/caller.ts";
 import { mayHavePendingPeerReply } from "../service/delivery.ts";
 import type { PulsarService } from "../service/index.ts";
+import {
+	type InspectInput,
+	inspectInput,
+	type RemoteAnswer,
+} from "../service/inspector.ts";
 import type { LaunchRead } from "../service/launch.ts";
 import { INTERVALS, LIMITS } from "../service/limits.ts";
 import {
@@ -1050,6 +1055,55 @@ export class Federation implements PoolView {
 	): Promise<unknown> {
 		const r = await this.act(`${machineId}/`, req, as);
 		return r.result;
+	}
+
+	/** `agents.inspect` for a remote agent, read on its home node. */
+	async inspect(
+		address: string,
+		input: InspectInput,
+		as: Principal,
+	): Promise<RemoteAnswer> {
+		const r = await this.act(
+			address,
+			{
+				op: "agents.inspect",
+				agent: address.slice(address.indexOf("/") + 1),
+				input: { ...input },
+			},
+			as,
+			60_000,
+		);
+		return {
+			result: r.result as RemoteAnswer["result"],
+			...(typeof r.token === "string" ? { token: r.token } : {}),
+			...(Array.isArray(r.parts)
+				? { parts: r.parts as RemoteAnswer["parts"] }
+				: {}),
+			...(typeof r.note === "string" ? { note: r.note } : {}),
+		};
+	}
+
+	/** One part frame of a remote `view=files` answer. */
+	async inspectPart(
+		address: string,
+		token: string,
+		name: string,
+		offset: number,
+		as: Principal,
+	): Promise<{ data: string; bytes: number }> {
+		const r = await this.act(
+			address,
+			{
+				op: "agents.inspect.part",
+				agent: address.slice(address.indexOf("/") + 1),
+				token,
+				name,
+				offset,
+			},
+			as,
+			60_000,
+		);
+		return { data: String(r.data ?? ""), bytes: Number(r.bytes) || 0 };
 	}
 
 	/** A remote agent's git status or PR, read on its home node. */
@@ -3361,6 +3415,32 @@ export class Federation implements PoolView {
 					ok: true,
 					mediaType: image.mediaType,
 					data: image.data.toString("base64"),
+				};
+			}
+			case "agents.inspect":
+			case "agents.inspect.part": {
+				const agent = String(action.agent);
+				authorize(user, "agents.inspect", agent);
+				if (!isLocalSubagentId(agent) && agent.includes("/"))
+					return fail("not_found", `no agent ${agent}`);
+				if (action.op === "agents.inspect.part")
+					return {
+						ok: true,
+						...(await this.service.inspector.part(
+							String(action.token).slice(0, 64),
+							String(action.name),
+							Number(action.offset),
+						)),
+					};
+				const input =
+					action.input && typeof action.input === "object" ? action.input : {};
+				return {
+					ok: true,
+					...(await this.service.inspector.forPeer(
+						user,
+						agent,
+						inspectInput(input),
+					)),
 				};
 			}
 			case "changes.summary": {

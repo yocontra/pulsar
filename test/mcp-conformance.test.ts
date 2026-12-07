@@ -433,9 +433,14 @@ const INTENDED: Record<string, (old: Recorded, got: Recorded) => Recorded> = {
 		].map((v) => [`initialize ${v}`, withNewInstructions]),
 	),
 	// The tools were consolidated to six (list_agents, send, respond, wait,
-	// inbox, set_identity); the 1.x names stay callable but are not listed.
+	// inbox, set_identity), then inspect_agent was added; the 1.x names stay
+	// callable but are not listed.
 	"tools/list": withToolSet,
 	"tools/list with cursor": withToolSet,
+	// Agent lists end with how to see one agent's work (inspect_agent).
+	list_agents: withInspectHint,
+	"list_agents selector": withInspectHint,
+	who: withInspectHint,
 	// set_identity returns the whole identity (what whoami printed).
 	set_identity: (old, got) => {
 		const t = (
@@ -449,6 +454,7 @@ const INTENDED: Record<string, (old: Recorded, got: Recorded) => Recorded> = {
 
 const LISTED = [
 	"list_agents",
+	"inspect_agent",
 	"send",
 	"respond",
 	"inbox",
@@ -459,6 +465,23 @@ const LISTED = [
 const UNCHANGED = new Set(["wait"]);
 
 type Result = { result?: Record<string, unknown> };
+
+const INSPECT_HINT =
+	"\ninspect_agent <id> shows what an agent is doing: its latest request, result, tool calls, edits and git.";
+
+/** The recorded agent list when the new one is the same plus the inspect hint. */
+function withInspectHint(old: Recorded, got: Recorded): Recorded {
+	const text = (r: Record<string, unknown> | undefined) =>
+		(r as { result?: { content?: { text: string }[] } } | undefined)?.result
+			?.content?.[0]?.text;
+	return old.map((m, i) => {
+		const was = text(m);
+		const now = text(got[i]);
+		return was !== undefined && now === `${was}${INSPECT_HINT}`
+			? (got[i] as Record<string, unknown>)
+			: m;
+	});
+}
 
 /** The recorded answers with the new instructions text. */
 function withNewInstructions(old: Recorded, got: Recorded): Recorded {
@@ -553,6 +576,7 @@ describe.skipIf(RECORD)("the SDK client", () => {
 			expect(tools.map((t) => t.name).sort()).toEqual(
 				[
 					"inbox",
+					"inspect_agent",
 					"list_agents",
 					"respond",
 					"send",
@@ -562,6 +586,7 @@ describe.skipIf(RECORD)("the SDK client", () => {
 			);
 			const args: Record<string, Record<string, unknown>> = {
 				inbox: {},
+				inspect_agent: { agent_id: "nobody-here" },
 				list_agents: {},
 				respond: { message_id: "m_x", state: "working" },
 				send: { to: "nobody-here", body: "x" },

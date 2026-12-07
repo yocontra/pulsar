@@ -73,6 +73,7 @@ describe("MCP server", () => {
 		const tools = (await a.listTools()).tools.map((t) => t.name).sort();
 		expect(tools).toEqual([
 			"inbox",
+			"inspect_agent",
 			"list_agents",
 			"respond",
 			"send",

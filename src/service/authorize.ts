@@ -24,6 +24,11 @@ export const OPS = [
 	"history",
 	"tail",
 	"transcript.read",
+	/**
+	 * What another agent is doing or did (`inspect_agent`): a redacted,
+	 * size-capped read of any agent in the pool, open to every agent.
+	 */
+	"agents.inspect",
 	/** Interrupt an agent's current turn. */
 	"stop",
 	/** Ask without waking anyone: who works on a file, PR, branch, project. */
@@ -214,6 +219,7 @@ const USER_OPS: ReadonlySet<Op> = new Set<Op>([
 	"receipts",
 	"subscribe",
 	"transcript.read",
+	"agents.inspect",
 	"stop",
 	"lookup",
 	"acting.options",
@@ -247,8 +253,9 @@ export function isOp(method: string): method is SocketOp {
 /**
  * Throws when `principal` may not perform `op` on `target` (an agent id).
  * Local agents and the terminal may do everything else, except that only an
- * agent acts as itself and an agent reads only its own transcript
- * (`transcript.read` without a target is refused). The human operator may read
+ * agent acts as itself and an agent reads only its own raw transcript
+ * (`transcript.read` without a target is refused); `agents.inspect`, the
+ * redacted and size-capped read, is open to every agent for any agent. The human operator may read
  * the pool, read any transcript, send, register a passkey and approve (with a
  * passkey assertion), but not act as an agent. Agents never approve, register
  * a passkey or subscribe to pushes; pool changes and passkey removal from the

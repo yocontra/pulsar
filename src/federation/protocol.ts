@@ -280,6 +280,18 @@ export type FedAction =
 			mode: ChangesMode;
 			path: string;
 	  }
+	/**
+	 * `inspect_agent` on the agent's home node (src/service/inspector.ts); a
+	 * `view=files` answer names parts read with `agents.inspect.part`.
+	 */
+	| { op: "agents.inspect"; agent: string; input: Record<string, unknown> }
+	| {
+			op: "agents.inspect.part";
+			agent: string;
+			token: string;
+			name: string;
+			offset: number;
+	  }
 	/** The agent's git status, or its branch's PR (the app's git actions). */
 	| { op: "git.read"; agent: string; what: "status" | "pr" }
 	/** The issue card of the issue the agent works on (its own `issue:` tag). */

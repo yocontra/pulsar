@@ -33,6 +33,7 @@ import type { PoolUsage } from "../usage/index.ts";
 import type { ActingRelay } from "./acting.ts";
 import type { Principal } from "./caller.ts";
 import type { RemoteControls } from "./controls.ts";
+import type { InspectInput, RemoteAnswer } from "./inspector.ts";
 import type { LaunchRead } from "./launch.ts";
 import type { TranscriptPageResult } from "./transcripts.ts";
 
@@ -89,6 +90,20 @@ export interface PoolView extends ActingRelay {
 		req: LaunchRead,
 		as: Principal,
 	): Promise<unknown>;
+	/** `agents.inspect` read on the agent's home node (src/service/inspector.ts). */
+	inspect?(
+		address: string,
+		input: InspectInput,
+		as: Principal,
+	): Promise<RemoteAnswer>;
+	/** One part frame of the files a home node built for `inspect`. */
+	inspectPart?(
+		address: string,
+		token: string,
+		name: string,
+		offset: number,
+		as: Principal,
+	): Promise<{ data: string; bytes: number }>;
 	/** Every remote machine this node knows, with how it is reached. */
 	machines(): PoolMachine[];
 	machine(machineId: string): PoolMachine | undefined;
