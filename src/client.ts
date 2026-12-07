@@ -5,7 +5,7 @@ import { connect, type Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import { DaemonLock, serviceClaim } from "./daemon-lock.ts";
 import { daemonRuntimeFlags, pulsarRuntime } from "./lazy.ts";
-import { checkedSocketPath, currentCli } from "./paths.ts";
+import { checkedSocketPath, currentCli, socketFileBase } from "./paths.ts";
 import { type Frame, RpcError, readFrames, writeFrame } from "./rpc.ts";
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
@@ -84,7 +84,7 @@ export async function maySpawn(
 		// The background service is starting (it claims the machine first):
 		// wait for it rather than start an on-demand daemon it must stop.
 		if (await serviceClaim(path).heldByLive()) return false;
-		const stamp = `${path}.spawn`;
+		const stamp = `${socketFileBase(path)}.spawn`;
 		try {
 			if (now - (await stat(stamp)).mtimeMs < SPAWN_GAP_MS) return false;
 		} catch {}

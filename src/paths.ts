@@ -42,7 +42,42 @@ export const MAX_SOCKET_PATH = 103;
  * daemon and its clients compute the same path, so nothing is recorded.
  */
 export function socketPath(): string {
-	const state = stateDir();
+	return socketPathFor(stateDir());
+}
+
+/** Windows' namespace for local IPC: Node can't listen on a file path there. */
+const PIPE_PREFIX = "\\\\.\\pipe\\";
+
+/** A Windows named pipe path (`\\.\pipe\...`), which has no folder or file. */
+export function isPipe(path: string): boolean {
+	return path.startsWith(PIPE_PREFIX);
+}
+
+/**
+ * Where files kept beside the socket go (its lock, the service claim,
+ * stamps): next to a Unix socket, or in the state folder for a named pipe.
+ */
+export function socketFileBase(sock: string): string {
+	return isPipe(sock) ? join(stateDir(), sock.slice(PIPE_PREFIX.length)) : sock;
+}
+
+/**
+ * The socket for a state folder. On Windows a named pipe named after the
+ * folder (pipes share one machine-wide namespace), so each PULSAR_HOME has
+ * its own daemon there too.
+ */
+export function socketPathFor(
+	state: string,
+	platform: NodeJS.Platform = process.platform,
+): string {
+	if (platform === "win32") {
+		const hash = lazyCrypto()
+			.createHash("sha256")
+			.update(state.toLowerCase())
+			.digest("hex")
+			.slice(0, 16);
+		return `${PIPE_PREFIX}pulsar-${hash}`;
+	}
 	const path = join(state, "bus.sock");
 	if (Buffer.byteLength(path) <= MAX_SOCKET_PATH) return path;
 	return shortSocketPath(state);
@@ -70,6 +105,11 @@ function shortSocketPath(state: string): string {
  */
 export async function checkedSocketPath(): Promise<string> {
 	const path = socketPath();
+	// A named pipe has no folder; the files beside it go in the state folder.
+	if (isPipe(path)) {
+		await ensureStateDir();
+		return path;
+	}
 	const dir = dirname(path);
 	await ensureDir(dir);
 	if (dir === stateDir()) return path;

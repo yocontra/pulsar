@@ -10,6 +10,7 @@ import {
 } from "../harnesses/antigravity-ident.ts";
 import { driverFor } from "../harnesses/index.ts";
 import { ompWorkerKind } from "../harnesses/simple-ident.ts";
+import { isPipe } from "../paths.ts";
 import { freshProcessSnapshot, processStart } from "../processes.ts";
 import { type Frame, RpcError, readFrames, writeFrame } from "../rpc.ts";
 import type { Caller } from "../service/caller.ts";
@@ -56,10 +57,14 @@ export class SocketTransport {
 
 	/** Binds the socket. Resolves false when another live daemon already owns it. */
 	async listen(): Promise<boolean> {
-		const exists = await access(this.path).then(
-			() => true,
-			() => false,
-		);
+		// A named pipe (Windows) is no file: probe it, and there is nothing to unlink.
+		const pipe = isPipe(this.path);
+		const exists =
+			pipe ||
+			(await access(this.path).then(
+				() => true,
+				() => false,
+			));
 		if (exists) {
 			const alive = await new Promise<boolean>((resolve) => {
 				const probe = connect(this.path);
@@ -70,13 +75,16 @@ export class SocketTransport {
 				probe.once("error", () => resolve(false));
 			});
 			if (alive) return false;
-			await unlink(this.path).catch(() => {});
+			if (!pipe) await unlink(this.path).catch(() => {});
 		}
 		this.server = createServer((socket) => this.accept(socket));
 		await new Promise<void>((resolve, reject) => {
 			this.server!.once("error", reject);
 			this.server!.listen(this.path, () => resolve());
 		});
+		// A pipe's default ACL gives other users read access only, so they
+		// can't open it to talk; and a second listener can't take the name.
+		if (pipe) return true;
 		this.boundInode = await inodeOf(this.path);
 		try {
 			await chmod(this.path, 0o600);
@@ -91,6 +99,7 @@ export class SocketTransport {
 	}
 
 	async ownsPath(): Promise<boolean> {
+		if (isPipe(this.path)) return this.server !== null;
 		return (
 			this.boundInode !== null && (await inodeOf(this.path)) === this.boundInode
 		);

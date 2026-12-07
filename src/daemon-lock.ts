@@ -1,4 +1,5 @@
 import { link, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { socketFileBase } from "./paths.ts";
 import { pidAlive, processStart } from "./processes.ts";
 
 /**
@@ -17,7 +18,7 @@ export class DaemonLock {
 	private held = false;
 
 	constructor(socketPath: string) {
-		this.path = `${socketPath}.lock`;
+		this.path = `${socketFileBase(socketPath)}.lock`;
 	}
 
 	/** The pid in the lock file, or null when there is none (or it's unreadable). */

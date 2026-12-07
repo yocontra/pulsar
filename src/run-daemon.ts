@@ -7,7 +7,12 @@ import { serviceClaim } from "./daemon-lock.ts";
 import { fullGc } from "./gc.ts";
 import { daemonRuntimeFlags } from "./lazy.ts";
 import { daemonLog, flushLog } from "./log.ts";
-import { checkedSocketPath, currentCli, ensureStateDir } from "./paths.ts";
+import {
+	checkedSocketPath,
+	currentCli,
+	ensureStateDir,
+	socketFileBase,
+} from "./paths.ts";
 import { serviceInstalledAsync } from "./setup/service.ts";
 import { newer } from "./util.ts";
 import { VERSION } from "./version.ts";
@@ -155,7 +160,7 @@ async function deferToService(): Promise<boolean> {
  * a minute at most, with how many more there were, counted in a stamp file.
  */
 async function logBurst(line: string) {
-	const stamp = `${await checkedSocketPath()}.defer`;
+	const stamp = `${socketFileBase(await checkedSocketPath())}.defer`;
 	const now = Date.now();
 	let first = 0;
 	let count = 0;

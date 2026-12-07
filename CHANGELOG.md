@@ -8,6 +8,7 @@
 - Use `inspect_agent` to see what another agent on any machine is doing or did. Handoff messages point the next agent at it, and `pulsar handoff` can start Antigravity.
 - Antigravity has the same hooks and transcripts as the other harnesses, and Pulsar's MCP tools are allowed without a prompt.
 - Fixed setup reinstalls and passkey waits that changed nothing, session hooks that timed out under load, and a daemon that did not restart after setup installed a new build.
+- The daemon starts on Windows. It listens on a named pipe, because Windows cannot listen on a socket file ([#2](https://github.com/yocontra/pulsar/issues/2)).
 
 ## 2.3.0 - 2026-12-02
 
