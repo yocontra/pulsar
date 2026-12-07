@@ -30,6 +30,8 @@ const DEFAULT_HOOK_TIMEOUT_S = 3600;
 /** The hook stops this long before Claude would kill it. */
 const GIVE_UP_MARGIN_MS = 20_000;
 const STDIN_MS = 5_000;
+/** Total budget for fast session hooks (`claude-turn` / `claude-subagent`) inside Claude's 10 s limit. */
+export const SESSION_HOOK_TIMEOUT_MS = 3_500;
 const MAX_INPUT = 1024 * 1024;
 /** Waits between attempts to reach a restarted daemon. */
 const RETRY_MS = [250, 500, 1000, 2000];
@@ -56,33 +58,62 @@ interface HookInput {
 	transcript_path?: unknown;
 }
 
-function readStdin(): Promise<string> {
+function readStdin(timeoutMs = STDIN_MS): Promise<string> {
 	return new Promise((resolve) => {
 		let text = "";
-		const done = () => resolve(text);
-		const timer = setTimeout(done, STDIN_MS);
+		let settled = false;
+		const finish = () => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			resolve(text);
+		};
+		const timer = setTimeout(
+			finish,
+			Math.max(1, Math.min(STDIN_MS, timeoutMs)),
+		);
 		timer.unref();
 		process.stdin.setEncoding("utf8");
 		process.stdin.on("data", (c: string) => {
 			text += c;
 			if (text.length > MAX_INPUT) {
 				text = "";
-				done();
+				finish();
 			}
 		});
-		process.stdin.on("end", () => {
-			clearTimeout(timer);
-			done();
-		});
-		process.stdin.on("error", done);
+		process.stdin.on("end", finish);
+		process.stdin.on("error", finish);
 	});
 }
 
-function open(path: string): Promise<Socket | null> {
+function open(path: string, timeoutMs?: number): Promise<Socket | null> {
 	return new Promise((resolve) => {
+		let settled = false;
 		const s = connect(path);
-		s.once("connect", () => resolve(s));
-		s.once("error", () => resolve(null));
+		const timer = timeoutMs
+			? setTimeout(
+					() => {
+						if (settled) return;
+						settled = true;
+						s.destroy();
+						resolve(null);
+					},
+					Math.max(1, timeoutMs),
+				)
+			: undefined;
+		timer?.unref();
+		s.once("connect", () => {
+			if (timer) clearTimeout(timer);
+			if (settled) return;
+			settled = true;
+			resolve(s);
+		});
+		s.once("error", () => {
+			if (timer) clearTimeout(timer);
+			if (settled) return;
+			settled = true;
+			resolve(null);
+		});
 	});
 }
 
@@ -260,7 +291,10 @@ export async function claudeSessionHook(
 	sockPath?: string,
 	pid = process.ppid,
 	scope: "child" | "turn" = "child",
+	timeoutMs = SESSION_HOOK_TIMEOUT_MS,
 ) {
+	const deadline = Date.now() + Math.max(1, timeoutMs);
+	const remaining = () => Math.max(1, deadline - Date.now());
 	let input: HookInput;
 	try {
 		input = JSON.parse(raw) as HookInput;
@@ -302,12 +336,14 @@ export async function claudeSessionHook(
 			}),
 		);
 	const path = sockPath ?? (await checkedSocketPath().catch(() => null));
-	const socket = path ? await open(path) : null;
+	const socket = path ? await open(path, remaining()) : null;
 	if (!socket) {
 		if (pulseTool) await deny();
 		return;
 	}
-	socket.setTimeout(700, () => socket.destroy());
+	const deadlineTimer = setTimeout(() => socket.destroy(), remaining());
+	deadlineTimer.unref();
+	socket.setTimeout(Math.min(1500, remaining()), () => socket.destroy());
 	socket.on("error", () => {});
 	let seq = 0;
 	const pending = new Map<number, (frame: Frame | null) => void>();
@@ -414,6 +450,7 @@ export async function claudeSessionHook(
 		);
 		if (context) await request("claude.subagent.confirm", {});
 	} finally {
+		clearTimeout(deadlineTimer);
 		socket.destroy();
 	}
 }
@@ -442,23 +479,23 @@ export async function runHook(
 	const quit = () => process.exit(0);
 	// Claude kills the hook when the terminal prompt is answered (Escape, No).
 	for (const s of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(s, quit);
+	const sessionHook = name === "claude-subagent" || name === "claude-turn";
 	const hookTimeoutS = hookTimeoutArg(args);
-	setTimeout(quit, giveUpMs(hookTimeoutS)).unref();
+	setTimeout(
+		quit,
+		sessionHook ? SESSION_HOOK_TIMEOUT_MS + 500 : giveUpMs(hookTimeoutS),
+	).unref();
 	// Claude went away (its terminal closed): nobody can use the decision.
 	const parent = process.ppid;
 	setInterval(() => {
 		if (process.ppid !== parent) quit();
 	}, PARENT_CHECK_MS).unref();
-	if (
-		name !== "claude-permission" &&
-		name !== "claude-subagent" &&
-		name !== "claude-turn"
-	)
-		quit();
+	if (name !== "claude-permission" && !sessionHook) quit();
 	try {
-		if (name === "claude-subagent" || name === "claude-turn") {
+		if (sessionHook) {
+			const deadline = Date.now() + SESSION_HOOK_TIMEOUT_MS;
 			await claudeSessionHook(
-				await readStdin(),
+				await readStdin(SESSION_HOOK_TIMEOUT_MS),
 				(context) =>
 					new Promise<void>((resolve, reject) => {
 						process.stdout.write(`${context}\n`, (error) =>
@@ -468,6 +505,7 @@ export async function runHook(
 				undefined,
 				process.ppid,
 				name === "claude-turn" ? "turn" : "child",
+				Math.max(1, deadline - Date.now()),
 			);
 			return quit();
 		}

@@ -19,7 +19,7 @@ const MAX_TURNS = 2000;
 async function nativeBirth(pid: number, sessionId: string) {
 	const [record, birth] = await Promise.all([
 		readClaudeSession(pid),
-		processStart(pid),
+		processStart(pid, "user"),
 	]);
 	return record?.pid === pid && record.sessionId === sessionId ? birth : null;
 }

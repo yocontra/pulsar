@@ -424,7 +424,7 @@ function claudeChildHookActions(ctx: SetupContext): Action[] {
 	const hook = {
 		type: "command",
 		command: `exec ${shellQuote(ctx.node)} ${shellQuote(ctx.cli)}${CHILD_HOOK_MARKER}`,
-		timeout: 2,
+		timeout: 10,
 	};
 	return CHILD_HOOKS.map((event) => {
 		const isPreTool = event === "PreToolUse";
@@ -455,7 +455,7 @@ function claudeChildHookActions(ctx: SetupContext): Action[] {
 function claudeTurnHookActions(ctx: SetupContext): Action[] {
 	const marker = " hook claude-turn";
 	const command = `exec ${shellQuote(ctx.node)} ${shellQuote(ctx.cli)}${marker}`;
-	const hook = { type: "command", command, timeout: 2 };
+	const hook = { type: "command", command, timeout: 10 };
 	return [
 		"UserPromptSubmit",
 		"PreToolUse",

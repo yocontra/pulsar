@@ -416,4 +416,68 @@ describe("a prompt from another session id of a Claude process (a teammate, a sw
 			rmSync(claudeDir, { recursive: true, force: true });
 		}
 	}, 30_000);
+
+	test("claude-turn and claude-subagent exit within their hook deadline even on a silent socket", async () => {
+		const { createServer } = await import("node:net");
+		const { claudeSessionHook } = await import("../src/hook.ts");
+		const dir = mkdtempSync(join(tmpdir(), "pulsar-hook-timeout-"));
+		const sock = join(dir, "silent.sock");
+		const sockets = new Set<import("node:net").Socket>();
+		const server = createServer((socket) => {
+			sockets.add(socket);
+			socket.on("close", () => sockets.delete(socket));
+		});
+		await new Promise<void>((resolve) => server.listen(sock, resolve));
+		try {
+			const turnOut: string[] = [];
+			const turnStart = Date.now();
+			await claudeSessionHook(
+				JSON.stringify({
+					hook_event_name: "PreToolUse",
+					session_id: "00001111-2222-4333-8444-555566667777",
+					prompt_id: "turn-1",
+				}),
+				async (text) => {
+					turnOut.push(text);
+				},
+				sock,
+				process.pid,
+				"turn",
+				80,
+			);
+			expect(Date.now() - turnStart).toBeLessThan(500);
+			expect(turnOut).toEqual([]);
+
+			const subOut: string[] = [];
+			const subStart = Date.now();
+			await claudeSessionHook(
+				JSON.stringify({
+					hook_event_name: "PreToolUse",
+					session_id: "00001111-2222-4333-8444-555566667777",
+					agent_id: "child-1",
+					tool_name: "mcp__pulsar__inbox",
+					tool_input: {},
+				}),
+				async (text) => {
+					subOut.push(text);
+				},
+				sock,
+				process.pid,
+				"child",
+				80,
+			);
+			expect(Date.now() - subStart).toBeLessThan(500);
+			expect(subOut).toHaveLength(1);
+			expect(JSON.parse(subOut[0]!)).toMatchObject({
+				hookSpecificOutput: {
+					hookEventName: "PreToolUse",
+					permissionDecision: "deny",
+				},
+			});
+		} finally {
+			for (const s of sockets) s.destroy();
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
 });
