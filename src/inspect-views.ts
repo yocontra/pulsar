@@ -11,6 +11,13 @@ export const INSPECT_VIEWS = [
 ] as const;
 export type InspectView = (typeof INSPECT_VIEWS)[number];
 
+/**
+ * How long a client waits for `view=files`: the patch of a large repository,
+ * then (from another machine) every 1 MB part, takes longer than an RPC's
+ * usual 30 s.
+ */
+export const INSPECT_FILES_TIMEOUT_MS = 5 * 60_000;
+
 export interface InspectFile {
 	path: string;
 	bytes: number;

@@ -3,6 +3,7 @@ import {
 	existsSync,
 	lstatSync,
 	mkdirSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
@@ -19,12 +20,15 @@ export interface SetupContext {
 	node: string;
 	installDir: string;
 	cli: string;
-	skillSource: string;
+	/** The installed `skills/` folder: each folder in it is one skill. */
+	skillsRoot: string;
 	/**
-	 * The skill folder this run installs from, for read-only checks before the
-	 * build is copied (`skillSource` then still holds the previous build).
+	 * The `skills/` folder this run installs from, for read-only checks before
+	 * the build is copied (`skillsRoot` then still holds the previous build).
 	 */
-	skillOrigin?: string;
+	skillsOrigin?: string;
+	/** The skills to install (folders of the build being installed). */
+	skills: string[];
 	mcp: boolean;
 	skillsDir: string | null;
 }
@@ -193,16 +197,36 @@ export function ownedTextAction(
 	};
 }
 
-function skillAction(client: string, dest: string, ctx: SetupContext): Action {
+/** The skills Pulsar ships (`pulsar`, `pulsar-handoff`): folders with a SKILL.md. */
+export function skillNames(root: string): string[] {
+	try {
+		const names = readdirSync(root).filter((name) =>
+			existsSync(join(root, name, "SKILL.md")),
+		);
+		if (names.length) return names.sort();
+	} catch {}
+	return ["pulsar"];
+}
+
+/** Installs one shipped skill (replacing an older copy) into `dir/<name>`. */
+export function skillAction(
+	client: string,
+	dir: string,
+	name: string,
+	ctx: SetupContext,
+): Action {
+	const dest = join(dir, name);
 	return {
 		client,
 		describe: `install skill to ${dest.replace(home, "~")}`,
 		apply: () => {
 			rmSync(dest, { recursive: true, force: true });
-			cpSync(ctx.skillSource, dest, { recursive: true });
+			mkdirSync(dir, { recursive: true });
+			cpSync(join(ctx.skillsRoot, name), dest, { recursive: true });
 		},
 		undo: { type: "dir", path: dest },
-		check: () => skillIsCurrent(dest, ctx.skillOrigin ?? ctx.skillSource),
+		check: () =>
+			skillIsCurrent(dest, join(ctx.skillsOrigin ?? ctx.skillsRoot, name)),
 	};
 }
 
@@ -215,14 +239,14 @@ export function skillIsCurrent(dest: string, source: string): boolean {
 	);
 }
 
-/** Installs the skill into a harness's skills folder, unless `--skills-dir` picked a shared one. */
+/** Installs the skills into a harness's skills folder, unless `--skills-dir` picked a shared one. */
 export function skillFor(
 	client: string,
 	defaultDir: string,
 	ctx: SetupContext,
 ): Action[] {
 	if (ctx.skillsDir) return [];
-	return [skillAction(client, join(defaultDir, "pulsar"), ctx)];
+	return ctx.skills.map((name) => skillAction(client, defaultDir, name, ctx));
 }
 
 type HookGroup = { matcher?: string; hooks?: { command?: string }[] };

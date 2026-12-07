@@ -143,7 +143,7 @@ test("phone reviews a historical diff, recovers a lost handoff response, and ret
 	await expect(draft).toHaveValue(
 		/Selected historical diff quote:[\s\S]*\+return historicalCheckoutProof;/,
 	);
-	await expect(draft).toHaveValue(/The pinned review is ready/);
+	await expect(draft).toHaveValue(/Take over the work of/);
 	await expect(draft).not.toHaveValue(/return old;|newer unrelated/);
 	expect(sends).toHaveLength(0);
 	expect(new URL(page.url()).hash).not.toContain("historicalCheckoutProof");
@@ -273,10 +273,9 @@ test("phone can stage a handoff from the exact child transcript", async ({
 	const draft = page.getByRole("textbox", {
 		name: "Review and edit the handoff",
 	});
-	await expect(draft).toHaveValue(
-		/Inspect the child workspace[\s\S]*Only the child changed this file/,
-		{ timeout: 15_000 },
-	);
+	await expect(draft).toHaveValue(/Take over the work of[\s\S]*inspect_agent/, {
+		timeout: 15_000,
+	});
 	expect(await draft.inputValue()).toContain(detail.name);
 	await expect(
 		page.getByRole("link", { name: "Open source conversation" }),

@@ -60,6 +60,10 @@ Any other MCP client: `{ "command": "npx", "args": ["-y", "pulsar", "mcp"] }`. `
 
 With two sessions running, ask one agent: “Figure out the auth solution with the other agent working on billing.” It can use Pulsar to find the session and ask directly. If a reply hasn’t arrived, check the message receipt to see whether the recipient has received or read it. [Delivery and receipts](https://github.com/yocontra/pulsar/blob/main/docs/delivery.md)
 
+## Hand off work when you hit a limit
+
+When one harness runs out of quota, give its work to another harness. Type `/pulsar-handoff` in the agent (or run `pulsar handoff` in a terminal) and paste the output into another agent. Or choose **Hand off** in the app, which sends the message for you. The next agent uses Pulsar's `inspect_agent` tool to read the transcript and get the changes, also from another computer. [Hand off work](https://github.com/yocontra/pulsar/blob/main/docs/app.md#hand-off-work)
+
 ## Agent mesh
 
 To let agents on different computers message each other, sign in to Tailscale with the same account on each computer, enable [HTTPS certificates](https://login.tailscale.com/admin/dns), and run:

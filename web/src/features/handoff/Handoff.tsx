@@ -1,10 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, SendCancelled } from "../../api/client.ts";
-import type {
-	ChangesSummary,
-	ReceiptState,
-	TranscriptEvent,
-} from "../../api/types.ts";
+import type { ReceiptState } from "../../api/types.ts";
 import {
 	useAgent,
 	useAgents,
@@ -16,15 +12,16 @@ import { RECEIPT_WORDS } from "../../lib/format.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { back, hrefFor, navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
-import { approvalItem, can } from "../../lib/store.ts";
+import { approvalItem, can, showToast } from "../../lib/store.ts";
 import { PageShell } from "../../mobile/ui/PageShell.tsx";
 import { reviewRoute } from "../catch-up/navigation.ts";
 import { newNonce } from "../launch/state.ts";
+import { useLimits } from "../limits/model.ts";
+import { handoffMessage } from "./message.ts";
 import {
 	conversation,
 	type HandoffSource,
 	handoffQuote,
-	handoffText,
 	recordHandoff,
 	sameWorkspace,
 	saveHandoff,
@@ -33,61 +30,6 @@ import "./handoff.css";
 
 const errText = (e: unknown) =>
 	e instanceof Error ? e.message : "Could not complete the request.";
-type Evidence = {
-	events: TranscriptEvent[];
-	changes?: ChangesSummary;
-	incomplete: boolean;
-};
-
-async function evidence(
-	id: string,
-	selected: string | undefined,
-	signal: AbortSignal,
-): Promise<Evidence> {
-	const changes = id.includes("/sub:")
-		? undefined
-		: api.changes(id, "worktree").catch(() => undefined);
-	const events: TranscriptEvent[] = [];
-	let cursor: string | null = null;
-	let available = true;
-	for (let i = 0; i < 8; i++) {
-		const page = await api.transcript(id, cursor, null, signal);
-		available &&= page.available;
-		const seen = new Set(events.map((event) => event.id));
-		events.push(...page.events.filter((event) => !seen.has(event.id)));
-		cursor = page.cursor;
-		const anchor = selected
-			? events.find((event) => event.id === selected)
-			: events
-					.filter(
-						(event) =>
-							!event.sidechain &&
-							event.kind === "text" &&
-							(event.role === "user" || event.role === "assistant"),
-					)
-					.sort((a, b) => b.ts - a.ts)[0];
-		if (
-			!cursor ||
-			(anchor &&
-				events.some(
-					(event) =>
-						event.role === "user" &&
-						!event.sidechain &&
-						event.kind === "text" &&
-						event.ts <= anchor.ts,
-				))
-		)
-			break;
-	}
-	return {
-		events: events.sort((a, b) => a.ts - b.ts),
-		changes: await changes,
-		incomplete:
-			!available ||
-			(!!selected && !events.some((event) => event.id === selected)),
-	};
-}
-
 type Attempt = { id: string; at: number; target: string; body: string };
 type Result = {
 	id: string;
@@ -128,10 +70,23 @@ function HandoffReview({
 			agent.status !== "gone" &&
 			agent.sessionFrom !== "folder",
 	);
-	const originalFirst = [...targets].sort(
-		(a, b) =>
-			Number(sameWorkspace(source, b)) - Number(sameWorkspace(source, a)),
-	);
+	const limits = useLimits().data?.limits ?? [];
+	const now = Date.now();
+	// A harness is out while a reached limit has not reset (on that machine, when known).
+	const limited = (agent: (typeof targets)[number]) =>
+		limits.some(
+			(l) =>
+				l.harness === agent.harness &&
+				(!agent.machine || !l.machine || l.machine === agent.machine) &&
+				l.reached &&
+				(l.resetsAt === null || l.resetsAt > now),
+		);
+	// The source's own folder first, then a harness with no reached limit, then another harness.
+	const rank = (agent: (typeof targets)[number]) =>
+		Number(sameWorkspace(source, agent)) * 4 +
+		Number(!limited(agent)) * 2 +
+		Number(agent.harness !== source.harness);
+	const originalFirst = [...targets].sort((a, b) => rank(b) - rank(a));
 	const attemptKey = `pulsar:handoff-attempt:${JSON.stringify(quoteId ? [source.id, event, quoteId] : [source.id, event])}`;
 	const quote = handoffQuote(quoteId);
 	const [attempt, setAttempt] = useState(() => readAttempt(attemptKey));
@@ -149,11 +104,6 @@ function HandoffReview({
 	}, [attempt, expired]);
 	const [targetId, setTargetId] = useState(attempt?.target ?? "");
 	const target = targets.find((item) => item.id === targetId);
-	const [body, setBody] = useState(attempt?.body ?? "");
-	const [files, setFiles] = useState<number | null>(null);
-	const [loading, setLoading] = useState(true);
-	const [notice, setNotice] = useState("");
-	const [sourceEvent, setSourceEvent] = useState(event);
 	const [error, setError] = useState("");
 	const [working, setWorking] = useState(false);
 	const [result, setResult] = useState<Result | null>(null);
@@ -173,61 +123,11 @@ function HandoffReview({
 					: undefined) ??
 				source.needsYou?.detail ??
 				undefined);
-	const withQuote = (text: string) =>
-		quote ? `${text}\n\nSelected historical diff quote:\n\n${quote}` : text;
-	const manualText = () =>
-		withQuote(handoffText(source, [], event, undefined, outstanding));
-	useEffect(() => {
-		const controller = new AbortController();
-		void evidence(source.id, event, controller.signal)
-			.then(
-				(data) => {
-					if (controller.signal.aborted) return;
-					setSourceEvent(
-						event ??
-							data.events.findLast(
-								(item) =>
-									!item.sidechain &&
-									item.kind === "text" &&
-									item.role === "user",
-							)?.id,
-					);
-					setFiles(
-						data.changes?.available && data.changes.agent === source.id
-							? data.changes.total
-							: null,
-					);
-					if (!attempt)
-						setBody(
-							withQuote(
-								handoffText(
-									source,
-									data.events,
-									event,
-									data.changes,
-									outstanding,
-								),
-							),
-						);
-					if (data.incomplete)
-						setNotice(
-							"The selected transcript evidence is unavailable. Add the context you want to send.",
-						);
-				},
-				() => {
-					if (controller.signal.aborted) return;
-					if (!attempt) setBody(manualText());
-					setNotice(
-						"The transcript could not be loaded. Add the context you want to send.",
-					);
-				},
-			)
-			.finally(() => {
-				if (!controller.signal.aborted) setLoading(false);
-			});
-		return () => controller.abort();
-	}, [source.id, event]);
-
+	const [body, setBody] = useState(
+		() => attempt?.body ?? handoffMessage(source, { quote, outstanding }),
+	);
+	const sourceBusy =
+		source.state === "busy" && !!target && sameWorkspace(source, target);
 	useEffect(() => {
 		if (
 			result &&
@@ -236,10 +136,10 @@ function HandoffReview({
 		)
 			recordHandoff({
 				source: source.id,
-				event: sourceEvent,
+				event,
 				destination: result.target,
 			});
-	}, [result, receiptState, source.id, sourceEvent]);
+	}, [result, receiptState, source.id, event]);
 
 	function clearAttempt(id: string) {
 		// A response from a page we left can arrive after we started a new handoff.
@@ -307,9 +207,8 @@ function HandoffReview({
 			const handoff = newNonce();
 			saveHandoff(handoff, {
 				source: source.id,
-				event: sourceEvent,
+				event,
 				body,
-				files,
 				sourceMachine: source.machineId,
 				sourceCwd: source.cwd,
 			});
@@ -343,159 +242,175 @@ function HandoffReview({
 				</button>
 			)}
 			<p>
-				<a href={hrefFor(conversation(source.id, sourceEvent))}>
+				<a href={hrefFor(conversation(source.id, event))}>
 					Open source conversation
 				</a>
 			</p>
-			{loading ? (
-				<p role="status">Reading source evidence…</p>
+			{quoteId && !quote && !attempt && (
+				<p role="status">The selected quote is unavailable in this tab.</p>
+			)}
+			<label htmlFor="handoff-text">Review and edit the handoff</label>
+			<textarea
+				id="handoff-text"
+				rows={8}
+				value={body}
+				maxLength={16000}
+				disabled={!!attempt || !!result}
+				onChange={(e) => setBody(e.currentTarget.value)}
+			/>
+			<p className="handoff-hint">
+				The next agent reads this agent's transcript and work with Pulsar's
+				inspect_agent tool. Add a note for it at the end.
+			</p>
+			<div className="handoff-actions">
+				<button
+					type="button"
+					className="d-btn"
+					disabled={!body.trim()}
+					onClick={() =>
+						void navigator.clipboard.writeText(body).then(
+							() => showToast("Instructions copied"),
+							() => setError("Could not copy. Select the text instead."),
+						)
+					}
+				>
+					Copy instructions
+				</button>
+			</div>
+			{result ? (
+				<div role="status">
+					<p>
+						{receiptState
+							? RECEIPT_WORDS[receiptState]
+							: "Handoff accepted by Pulsar"}
+					</p>
+					{receiptDetail && <p>{receiptDetail}</p>}
+					<a href={hrefFor(conversation(result.target))}>
+						Open destination conversation
+					</a>
+				</div>
 			) : (
 				<>
-					{notice && <p role="status">{notice}</p>}
-					{quoteId && !quote && !attempt && (
-						<p role="status">The selected quote is unavailable in this tab.</p>
-					)}
-					<label htmlFor="handoff-text">Review and edit the handoff</label>
-					<textarea
-						id="handoff-text"
-						rows={12}
-						value={body}
-						maxLength={16000}
-						disabled={!!attempt || !!result}
-						onChange={(e) => setBody(e.currentTarget.value)}
-					/>
-					{result ? (
-						<div role="status">
-							<p>
-								{receiptState
-									? RECEIPT_WORDS[receiptState]
-									: "Handoff accepted by Pulsar"}
-							</p>
-							{receiptDetail && <p>{receiptDetail}</p>}
-							<a href={hrefFor(conversation(result.target))}>
-								Open destination conversation
-							</a>
-						</div>
-					) : (
-						<>
-							{can("search") && (
-								<label>
-									Find a destination
-									<input
-										type="search"
-										value={query}
-										disabled={!!attempt}
-										onChange={(e) => setQuery(e.currentTarget.value)}
-									/>
-								</label>
-							)}
-							<label htmlFor="handoff-target">Existing destination</label>
-							<select
-								id="handoff-target"
-								value={targetId}
+					{can("search") && (
+						<label>
+							Find a destination
+							<input
+								type="search"
+								value={query}
 								disabled={!!attempt}
-								onChange={(e) => setTargetId(e.currentTarget.value)}
+								onChange={(e) => setQuery(e.currentTarget.value)}
+							/>
+						</label>
+					)}
+					<label htmlFor="handoff-target">Existing destination</label>
+					<select
+						id="handoff-target"
+						value={targetId}
+						disabled={!!attempt}
+						onChange={(e) => setTargetId(e.currentTarget.value)}
+					>
+						<option value="">Choose a session</option>
+						{originalFirst.map((agent) => (
+							<option key={agent.id} value={agent.id}>
+								{agent.name} · {agent.harness} · {agent.machine || "local"}
+								{sameWorkspace(source, agent) ? " · Original worktree" : ""}
+								{limited(agent) ? " · Limit reached" : ""}
+							</option>
+						))}
+					</select>
+					{!query.trim() && list.hasNextPage && (
+						<button
+							type="button"
+							className="d-btn"
+							disabled={!!attempt || list.isFetchingNextPage}
+							onClick={() => void list.fetchNextPage()}
+						>
+							Load more sessions
+						</button>
+					)}
+					{target && (
+						<p>Destination workspace: {target.cwd || "Unavailable"}</p>
+					)}
+					{sourceBusy && (
+						<p role="status">
+							{source.name} is still working in this folder. Both agents can
+							change the same files.
+						</p>
+					)}
+					{target && !target.registered && (
+						<p role="status">
+							This session may not have Pulsar's tools. It can run `pulsar
+							inspect` in a shell instead.
+						</p>
+					)}
+					<div className="handoff-actions">
+						<button
+							type="button"
+							className="d-btn primary"
+							disabled={!body.trim() || working || !target || !!attempt}
+							onClick={() =>
+								target &&
+								void send({
+									id: newNonce(),
+									target: target.id,
+									at: Date.now(),
+									body,
+								})
+							}
+						>
+							Send reviewed handoff
+						</button>
+						{can("launch") && (
+							<button
+								type="button"
+								className="d-btn"
+								disabled={!body.trim() || !!attempt}
+								onClick={newAgent}
 							>
-								<option value="">Choose a session</option>
-								{originalFirst.map((agent) => (
-									<option key={agent.id} value={agent.id}>
-										{agent.name} · {agent.harness} · {agent.machine || "local"}
-										{sameWorkspace(source, agent) ? " · Original worktree" : ""}
-									</option>
-								))}
-							</select>
-							{!query.trim() && list.hasNextPage && (
-								<button
-									type="button"
-									className="d-btn"
-									disabled={!!attempt || list.isFetchingNextPage}
-									onClick={() => void list.fetchNextPage()}
-								>
-									Load more sessions
-								</button>
-							)}
-							{target && (
-								<p>Destination workspace: {target.cwd || "Unavailable"}</p>
-							)}
-							{target && files !== 0 && !sameWorkspace(source, target) && (
-								<p role="status">
-									{files === null
-										? "Source worktree changes could not be verified."
-										: `${files} uncommitted source paths were found.`}{" "}
-									The handoff sends text. The destination does not receive
-									source files.
-								</p>
-							)}
-							<div className="handoff-actions">
-								<button
-									type="button"
-									className="d-btn primary"
-									disabled={!body.trim() || working || !target || !!attempt}
-									onClick={() =>
-										target &&
-										void send({
-											id: newNonce(),
-											target: target.id,
-											at: Date.now(),
-											body,
-										})
-									}
-								>
-									Send reviewed handoff
-								</button>
-								{can("launch") && (
-									<button
-										type="button"
-										className="d-btn"
-										disabled={!body.trim() || !!attempt}
-										onClick={newAgent}
-									>
-										Choose a new agent
-									</button>
-								)}
-								{attempt &&
-									!working &&
-									(expired ? (
-										<div>
-											<p role="status">
-												The retry window ended. Check whether the handoff
-												arrived before sending again.
-											</p>
-											<div className="handoff-actions">
-												<a href={hrefFor(conversation(attempt.target))}>
-													Check destination conversation
-												</a>
-												<button
-													type="button"
-													className="d-btn"
-													onClick={() => {
-														clearAttempt(attempt.id);
-														setError("");
-													}}
-												>
-													I checked the destination. Unlock draft
-												</button>
-											</div>
-										</div>
-									) : (
+								Choose a new agent
+							</button>
+						)}
+						{attempt &&
+							!working &&
+							(expired ? (
+								<div>
+									<p role="status">
+										The retry window ended. Check whether the handoff arrived
+										before sending again.
+									</p>
+									<div className="handoff-actions">
+										<a href={hrefFor(conversation(attempt.target))}>
+											Check destination conversation
+										</a>
 										<button
 											type="button"
 											className="d-btn"
 											onClick={() => {
-												if (Date.now() >= attempt.at + attemptLimit)
-													setExpiredId(attempt.id);
-												else void send(attempt);
+												clearAttempt(attempt.id);
+												setError("");
 											}}
 										>
-											Retry same send
+											I checked the destination. Unlock draft
 										</button>
-									))}
-							</div>
-						</>
-					)}
-					{error && !expired && <p role="alert">{error}</p>}
+									</div>
+								</div>
+							) : (
+								<button
+									type="button"
+									className="d-btn"
+									onClick={() => {
+										if (Date.now() >= attempt.at + attemptLimit)
+											setExpiredId(attempt.id);
+										else void send(attempt);
+									}}
+								>
+									Retry same send
+								</button>
+							))}
+					</div>
 				</>
 			)}
+			{error && !expired && <p role="alert">{error}</p>}
 		</div>
 	);
 }

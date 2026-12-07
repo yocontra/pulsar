@@ -685,9 +685,10 @@ function DraftImpl({
 							<a href={hrefFor(conversation(handoff.source, handoff.event))}>
 								Open source conversation
 							</a>
-							{changedWorkspace && handoff.files !== 0 && (
+							{changedWorkspace && (
 								<span>
-									The new workspace does not receive uncommitted source files.
+									The new agent works in another folder: it gets the source's
+									changes as a patch from inspect_agent.
 								</span>
 							)}
 						</div>

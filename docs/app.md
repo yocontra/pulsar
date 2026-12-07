@@ -68,13 +68,25 @@ On the machine running the agent, open its session and choose **Share session** 
 
 ### Hand off work
 
-Choose **Hand off** in an active or saved conversation, or **Hand off this turn** on a message to start from that turn. Review and edit the draft. When available, it includes the request, result, confirmed edits, outstanding prompt, and source links.
+Use a handoff when an agent's harness hits a usage limit, or when another harness or machine should continue the work. When an agent stopped at a limit, the app shows **Hand off** next to the limit.
 
-Choose an existing session or **Choose a new agent**. Check the destination machine, harness, and workspace before sending. The original worktree comes first when available. Uncommitted files stay in that worktree. A handoff sends the draft text, and **Resume** still opens the original provider conversation where supported.
+Choose **Hand off** in a conversation, or **Hand off this turn** on a message. The app shows a short message: it asks the next agent to call Pulsar's `inspect_agent` tool with the source's id. The next agent then reads the source's transcript and work itself, on any machine in the mesh, and gets the uncommitted and unpushed changes as git patches when it works in another folder. Add a note at the end of the message if you want.
+
+- **Existing session:** choose it and **Send reviewed handoff**. The list shows the source's own folder first, then harnesses that have not reached a limit. "Limit reached" marks a harness that is out.
+- **New agent:** choose **Choose a new agent**. The message becomes the new agent's first message.
+- **Another tool:** choose **Copy instructions** and paste the message into any agent that has Pulsar.
+
+A session without Pulsar's tools can run `pulsar inspect` in a shell instead. If the source is still working in the same folder, the app tells you: both agents can change the same files.
 
 If the app loses the response, choose **Retry same send** to check the original request. Once the retry window ends, open the destination conversation and check whether the handoff arrived. You can then unlock the draft if another send is needed. For a new launch, use **Check launch status**.
 
-After a confirmed send, the conversations link to each other, including when you open the link in another tab in the same browser.
+After a confirmed send, the conversations link to each other in the same browser.
+
+From a terminal or another agent:
+
+- `pulsar handoff [agent] [--note text]` prints the same message. With no agent, it uses the session that runs it, or the latest session in the current folder.
+- `pulsar handoff --to <agent>` sends it. `--to claude` (or `codex`, `opencode`, `pi`, `omp`, `cursor`, `copilot`) starts that harness with the message as its first prompt.
+- In an agent, type `/pulsar-handoff`. When the agent is out of quota and cannot run a skill, type `! pulsar handoff` in Claude Code instead.
 
 ## Approvals
 

@@ -8,7 +8,7 @@
  * line would not apply).
  */
 import { randomBytes } from "node:crypto";
-import { unlink } from "node:fs/promises";
+import { copyFile, stat, unlink, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type GitResult, runGit, worktreeRoot } from "../git-write.ts";
@@ -120,11 +120,25 @@ export async function workPatch(cwd: string): Promise<WorkPatch | null> {
 	);
 	const env = { GIT_INDEX_FILE: index };
 	try {
-		const seed = await runGit(root, ["read-tree", head ? "HEAD" : "--empty"], {
-			...read,
-			env,
-		});
-		if (!seed.ok) return failed(facts, "git read-tree");
+		// A copy of the agent's own index keeps git's stat cache, so `add -A`
+		// hashes only changed files (a fresh index hashes every file). Its
+		// staged changes are part of the work anyway: the diff is against HEAD.
+		const own = out(
+			await runGit(
+				root,
+				["rev-parse", "--path-format=absolute", "--git-path", "index"],
+				read,
+			),
+		);
+		const copied = !!head && !!own && (await copyIndex(own, index));
+		if (!copied) {
+			const seed = await runGit(
+				root,
+				["read-tree", head ? "HEAD" : "--empty"],
+				{ ...read, env },
+			);
+			if (!seed.ok) return failed(facts, "git read-tree");
+		}
 		const add = await runGit(root, ["add", "-A", "--", "."], {
 			...read,
 			env,
@@ -187,4 +201,20 @@ function tooLargeOr(r: GitResult, facts: Facts, step: string): WorkPatch {
 			tooLarge: true,
 		};
 	return failed(facts, step);
+}
+
+/**
+ * Copies an index with its mtime: git trusts an entry's stat data only when
+ * the file is older than the index, so a copy with a new mtime would hide a
+ * same-size edit made in the second before the original index was written.
+ */
+async function copyIndex(from: string, to: string): Promise<boolean> {
+	try {
+		const st = await stat(from);
+		await copyFile(from, to);
+		await utimes(to, st.atime, st.mtime);
+		return true;
+	} catch {
+		return false;
+	}
 }

@@ -1,11 +1,4 @@
-import {
-	cpSync,
-	existsSync,
-	lstatSync,
-	mkdirSync,
-	readFileSync,
-	rmSync,
-} from "node:fs";
+import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +12,8 @@ import {
 	type Action,
 	isCurrent,
 	type SetupContext,
-	skillIsCurrent,
+	skillAction,
+	skillNames,
 	type Undo,
 	undoAction,
 } from "./actions.ts";
@@ -244,8 +238,10 @@ export async function runSetup(argv: string[]): Promise<number> {
 		node: process.execPath,
 		installDir,
 		cli: join(installDir, "dist", "cli.js"),
-		skillSource: join(installDir, "skills", "pulsar"),
-		...(source ? { skillOrigin: join(source, "skills", "pulsar") } : {}),
+		skillsRoot: join(installDir, "skills"),
+		...(source ? { skillsOrigin: join(source, "skills") } : {}),
+		// Read from the build being installed: the stable copy is replaced later.
+		skills: skillNames(join(source ?? installDir, "skills")),
 		mcp: !values["no-mcp"],
 		skillsDir,
 	};
@@ -272,20 +268,10 @@ export async function runSetup(argv: string[]): Promise<number> {
 		await import("../harnesses/claude.ts");
 	const dropHook = Boolean(values["no-approvals"]) && !!installedApprovalHook();
 	if (skillsDir) {
-		const dest = skillsDir.endsWith("/pulsar")
-			? skillsDir
-			: join(skillsDir, "pulsar");
-		actions.push({
-			client: "skills",
-			describe: `install skill to ${tilde(dest)}`,
-			apply: () => {
-				rmSync(dest, { recursive: true, force: true });
-				mkdirSync(join(dest, ".."), { recursive: true });
-				cpSync(ctx.skillSource, dest, { recursive: true });
-			},
-			undo: { type: "dir", path: dest },
-			check: () => skillIsCurrent(dest, ctx.skillOrigin ?? ctx.skillSource),
-		});
+		// An older `--skills-dir <dir>/pulsar` names the skill's own folder.
+		const dir = skillsDir.endsWith("/pulsar") ? dirname(skillsDir) : skillsDir;
+		for (const name of ctx.skills)
+			actions.push(skillAction("skills", dir, name, ctx));
 	}
 
 	// Read-only checks: on an existing install, show only what needs changing.

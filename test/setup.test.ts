@@ -320,6 +320,18 @@ describe("pulsar setup", () => {
 			),
 		).toBe(true);
 		expect(
+			existsSync(
+				join(
+					home,
+					".config",
+					"opencode",
+					"skills",
+					"pulsar-handoff",
+					"SKILL.md",
+				),
+			),
+		).toBe(true);
+		expect(
 			readdirSync(join(home, ".copilot")).some((f) =>
 				f.startsWith("mcp-config.json.bak-pulsar-"),
 			),
@@ -401,6 +413,9 @@ describe("pulsar setup", () => {
 		).toBeUndefined();
 		expect(
 			existsSync(join(home, ".config", "opencode", "skills", "pulsar")),
+		).toBe(false);
+		expect(
+			existsSync(join(home, ".config", "opencode", "skills", "pulsar-handoff")),
 		).toBe(false);
 		expect(existsSync(join(home, ".pulsar-install"))).toBe(false);
 	}, 60_000);
@@ -497,6 +512,9 @@ describe("pulsar setup", () => {
 		expect(existsSync(join(home, "shared-skills", "pulsar", "SKILL.md"))).toBe(
 			true,
 		);
+		expect(
+			existsSync(join(home, "shared-skills", "pulsar-handoff", "SKILL.md")),
+		).toBe(true);
 		expect(existsSync(join(home, ".cursor", "mcp.json"))).toBe(false);
 		expect(
 			existsSync(join(home, ".config", "opencode", "skills", "pulsar")),
@@ -519,7 +537,8 @@ describe("setup checks", () => {
 				node: process.execPath,
 				installDir,
 				cli: join(installDir, "dist", "cli.js"),
-				skillSource: join(root, "skills", "pulsar"),
+				skillsRoot: join(root, "skills"),
+				skills: ["pulsar", "pulsar-handoff"],
 				mcp: true,
 				skillsDir: null,
 			};

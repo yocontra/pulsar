@@ -89,7 +89,7 @@ test("a saved conversation hands off a selected request and result without resum
 	await page.getByRole("button", { name: "Hand off", exact: true }).click();
 	await expect(
 		page.getByRole("textbox", { name: "Review and edit the handoff" }),
-	).toHaveValue(/selected turn was interrupted/);
+	).toHaveValue(/Take over the work of[\s\S]*inspect_agent/);
 	await page.getByRole("link", { name: "Open source conversation" }).click();
 	await page
 		.getByText("The first billing case is ready.", { exact: true })
@@ -98,9 +98,9 @@ test("a saved conversation hands off a selected request and result without resum
 	const draft = page.getByRole("textbox", {
 		name: "Review and edit the handoff",
 	});
-	await expect(draft).toHaveValue(/Review the first billing case/);
-	await expect(draft).toHaveValue(/The first billing case is ready/);
-	await expect(draft).not.toHaveValue(/second billing case/);
+	// The text names the source; the next agent reads its turns with inspect_agent.
+	await expect(draft).toHaveValue(/inspect_agent/);
+	await expect(draft).not.toHaveValue(/billing case/);
 	await page.getByRole("link", { name: "Open source conversation" }).click();
 	await expect(page).toHaveURL(/event=result-1/);
 	await expect(

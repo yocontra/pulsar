@@ -18,9 +18,9 @@ test("review a handoff, send it to an existing session, and follow both links", 
 	const draft = page.getByRole("textbox", {
 		name: "Review and edit the handoff",
 	});
-	await expect(draft).toHaveValue(/Handoff from apparish-auth/);
-	await expect(draft).toHaveValue(/Selected request/);
-	await expect(draft).toHaveValue(/Last result/);
+	await expect(draft).toHaveValue(/Take over the work of apparish-auth/);
+	await expect(draft).toHaveValue(/inspect_agent with agent_id/);
+	await expect(draft).not.toHaveValue(/https?:/);
 	await expect(
 		page.getByRole("button", { name: "Send reviewed handoff" }),
 	).toBeDisabled();
@@ -45,8 +45,9 @@ test("review a handoff, send it to an existing session, and follow both links", 
 		new RegExp(`#/a/${encodeURIComponent(target)}$`),
 	);
 	await page.getByRole("link", { name: "Open handoff source" }).click();
+	// A whole-session handoff links to the source conversation, not to one turn.
 	await expect(page).toHaveURL(
-		new RegExp(`#/a/${encodeURIComponent(source)}\\?event=`),
+		new RegExp(`#/a/${encodeURIComponent(source)}$`),
 	);
 	await expect(
 		page.getByRole("link", { name: "Open handoff destination" }),
@@ -66,12 +67,12 @@ test("start a reviewed handoff in a new harness and recover a lost launch receip
 	const handoff = page.getByRole("textbox", {
 		name: "Review and edit the handoff",
 	});
-	await expect(handoff).toHaveValue(/Handoff from apparish-auth/);
+	await expect(handoff).toHaveValue(/Take over the work of apparish-auth/);
 	await page.getByRole("button", { name: "Choose a new agent" }).click();
 	const draft = page.getByTestId("launch-draft");
 	await expect(
 		draft.getByRole("textbox", { name: "First message" }),
-	).toHaveValue(/Handoff from apparish-auth/);
+	).toHaveValue(/Take over the work of apparish-auth/);
 	const prompt = draft.getByRole("textbox", { name: "First message" });
 	const edited = "Use only the test database for the billing investigation.";
 	await prompt.fill(edited);
@@ -90,7 +91,7 @@ test("start a reviewed handoff in a new harness and recover a lost launch receip
 	await page.getByTestId("launch-harness").click();
 	await page.getByRole("option", { name: /^Codex/ }).click();
 	await expect(
-		draft.getByText(/new workspace does not receive uncommitted source files/),
+		draft.getByText(/changes as a patch from inspect_agent/),
 	).toBeVisible();
 	let posts = 0;
 	let nonce = "";

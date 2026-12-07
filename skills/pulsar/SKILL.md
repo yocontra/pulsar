@@ -61,6 +61,8 @@ Read `view=files` files in parts (offset and limit) and search them with grep. T
 
 To take over another agent's work (for example, when its harness hit a usage limit), call `inspect_agent <id> view=brief` and follow its "Work:" line: it says whether the changes are already in your folder, or how to apply the patches.
 
+To ask another agent to take over yours, get the message with `inspect_agent <your id> view=instructions note=...` (or `pulsar handoff`) and send it. The operator can type `/pulsar-handoff` to get it to paste.
+
 ## Who works on what (no messages sent)
 
 `list_agents question=...` answers from what Pulsar already knows, the registry and each agent's session log, and wakes nobody. Use it before you message anyone:

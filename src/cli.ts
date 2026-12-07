@@ -4,6 +4,7 @@ import type { DaemonClient } from "./client.ts";
 import type { WaitAnswer } from "./format.ts";
 import type { AskResponse, StopResult } from "./http/wire.ts";
 import { neutralizeHumanTag } from "./human-tag.ts";
+import { INSPECT_FILES_TIMEOUT_MS } from "./inspect-views.ts";
 import { errStyle, style } from "./style.ts";
 import type {
 	DeliveredMessage,
@@ -40,6 +41,8 @@ Usage:
   pulsar inspect <agent>          what an agent is doing or did, on any machine (small by default)
         [--view summary|turns|brief|instructions|files] [--turns n] [--since cursor] [--refresh]
                                   (files: its full transcript and work as git patches, written to files)
+  pulsar handoff [agent]          print instructions that let another agent take over (default: this session)
+        [--note text] [--to <agent>|<harness>]   (--to: send them, or start claude, codex, … with them)
   pulsar interrupt <agent>        stop an agent's current turn (its session keeps running)
   pulsar ask <question...>        who works on a file, PR, branch or project; wakes nobody
         [--selector s] [--direct]   (--direct: then ask the top matches and wait for a reply)
@@ -100,6 +103,30 @@ async function runningClient(): Promise<DaemonClient | null> {
 		return null;
 	}
 	return client;
+}
+
+/**
+ * What `pulsar handoff` hands off with no agent named: the agent whose shell
+ * runs it, else the most recent session in this folder.
+ */
+async function handoffSource(
+	client: DaemonClient,
+): Promise<{ id: string; cwd: string | null }> {
+	const me = await client
+		.call<{ agent: PublicAgent }>("whoami", {})
+		.then((r) => r.agent)
+		.catch(() => null);
+	if (me && me.id !== "cli:operator") return { id: me.id, cwd: me.cwd };
+	const here = process.cwd();
+	const agents = await client.call<PublicAgent[]>("list", { selector: "*" });
+	const latest = agents
+		.filter((a) => a.cwd === here && !a.id.includes("/"))
+		.sort((a, b) => b.lastSeen - a.lastSeen)[0];
+	if (!latest)
+		fail(
+			`no session found in ${here}; name one: pulsar handoff <agent> (see pulsar ls)`,
+		);
+	return { id: latest.id, cwd: latest.cwd };
 }
 
 function fail(message: string): never {
@@ -573,15 +600,84 @@ async function main(argv: string[]) {
 				);
 			const client = await operatorClient();
 			try {
-				const r = await client.call<{ text: string }>("agents.inspect", {
-					agent,
-					cwd: process.cwd(),
-					...(values.view ? { view: values.view } : {}),
-					...(values.turns ? { turns: Number(values.turns) } : {}),
-					...(values.since ? { since: values.since } : {}),
-					...(values.refresh ? { refresh: true } : {}),
-				});
+				const r = await client.call<{ text: string }>(
+					"agents.inspect",
+					{
+						agent,
+						cwd: process.cwd(),
+						...(values.view ? { view: values.view } : {}),
+						...(values.turns ? { turns: Number(values.turns) } : {}),
+						...(values.since ? { since: values.since } : {}),
+						...(values.refresh ? { refresh: true } : {}),
+					},
+					values.view === "files" ? INSPECT_FILES_TIMEOUT_MS : undefined,
+				);
 				console.log(values.json ? JSON.stringify(r) : r.text);
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "handoff": {
+			const { values, positionals } = parseArgs({
+				args: rest,
+				options: {
+					note: { type: "string" },
+					to: { type: "string" },
+				},
+				allowPositionals: true,
+			});
+			if (positionals.length > 1)
+				fail(
+					'usage: pulsar handoff [agent] [--note "text"] [--to <agent>|<harness>]',
+				);
+			const client = await operatorClient();
+			let source = positionals[0];
+			let sourceCwd: string | null = null;
+			try {
+				if (!source) {
+					const picked = await handoffSource(client);
+					source = picked.id;
+					sourceCwd = picked.cwd;
+				}
+				const r = await client.call<{ text: string }>("agents.inspect", {
+					agent: source,
+					view: "instructions",
+					...(values.note ? { note: values.note } : {}),
+				});
+				const to = values.to;
+				if (!to) {
+					console.log(r.text);
+					return;
+				}
+				const { HANDOFF_ARGV } = await import("./handoff-argv.ts");
+				const argv = Object.hasOwn(HANDOFF_ARGV, to)
+					? HANDOFF_ARGV[to]!(r.text)
+					: null;
+				if (!argv) {
+					const sent = await client.call<{
+						message: Message;
+						receipts: Receipt[];
+					}>("send", { to, body: r.text, priority: "normal" });
+					const { receiptsText } = await loadFormat();
+					console.log(
+						`Sent the handoff (${sent.message.id}) to ${sent.receipts.length} agent(s):\n${receiptsText(sent.receipts)}`,
+					);
+					return;
+				}
+				client.close();
+				const { spawnSync } = await import("node:child_process");
+				const { existsSync } = await import("node:fs");
+				// The source's folder when it is on this machine, else this one.
+				const cwd =
+					sourceCwd && existsSync(sourceCwd) ? sourceCwd : process.cwd();
+				console.error(`Starting ${argv[0]} in ${cwd} with the handoff…`);
+				const run = spawnSync(argv[0]!, argv.slice(1), {
+					cwd,
+					stdio: "inherit",
+				});
+				if (run.error) fail(`could not start ${argv[0]}: ${run.error.message}`);
+				process.exit(run.status ?? 1);
 			} finally {
 				client.close();
 			}

@@ -164,6 +164,34 @@ describe("inspect_agent", () => {
 			},
 		});
 		expect(run.stdout.trim()).toBe(tool.text.trim());
+		// `pulsar handoff` prints the same instructions as view=instructions,
+		// and --to <agent> sends them.
+		const env = {
+			...(process.env as Record<string, string>),
+			HOME: home,
+			PULSAR_HOME: home,
+			PULSAR_NO_SCAN: "1",
+		};
+		const instructions = await call("inspect_agent", {
+			agent_id: me,
+			view: "instructions",
+			note: "report your plan only",
+		});
+		const handoff = await promisify(execFile)(
+			NODE,
+			[cli, "handoff", me, "--note", "report your plan only"],
+			{ encoding: "utf8", env },
+		);
+		expect(handoff.stdout.trim()).toBe(instructions.text.trim());
+		expect(handoff.stdout).toContain(`inspect_agent with agent_id "`);
+		expect(handoff.stdout).toContain(`/${me}"`);
+		expect(handoff.stdout).toContain("Note: report your plan only");
+		const sent = await promisify(execFile)(
+			NODE,
+			[cli, "handoff", me, "--to", me],
+			{ encoding: "utf8", env },
+		);
+		expect(sent.stdout).toContain("Sent the handoff");
 		const missing = await call("inspect_agent", { agent_id: "nobody-here" });
 		expect(missing.err).toBe(true);
 		expect(missing.text).toContain("no agent nobody-here");
