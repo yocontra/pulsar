@@ -24,7 +24,8 @@ export function tmpFolder(): string {
 }
 
 export function cleanupRepos() {
-	for (const d of roots.splice(0)) rmSync(d, { recursive: true, force: true });
+	for (const d of roots.splice(0))
+		rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 }
 
 /** Runs git in a temp repo (no signing, `main` as the first branch). */

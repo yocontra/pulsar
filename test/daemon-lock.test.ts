@@ -29,9 +29,17 @@ const node = execFileSync("node", ["-p", "process.execPath"], {
 const children: ChildProcess[] = [];
 const dirs: string[] = [];
 
-afterAll(() => {
+afterAll(async () => {
 	for (const c of children) if (c.exitCode === null) c.kill("SIGKILL");
-	for (const d of dirs) rmSync(d, { recursive: true, force: true });
+	await Promise.all(
+		children.map((c) =>
+			c.exitCode !== null || c.signalCode !== null
+				? Promise.resolve()
+				: new Promise<void>((r) => c.once("exit", () => r())),
+		),
+	);
+	for (const d of dirs)
+		rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 function sandbox() {

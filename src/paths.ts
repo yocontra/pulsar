@@ -1,5 +1,5 @@
 import { lstat, mkdir, readdir } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { lazyCrypto } from "./lazy.ts";
 
@@ -59,16 +59,26 @@ export function isPipe(path: string): boolean {
  * a per-user temp folder, named after the pipe, so every process that
  * knows the pipe finds them (the pipe's name already hashes the state folder).
  */
+let pipeUser: string | null = null;
+
+function osUser(): string {
+	try {
+		return userInfo().username.toLowerCase();
+	} catch {
+		return "";
+	}
+}
+
 export function socketFileBase(sock: string): string {
 	if (!isPipe(sock)) return sock;
-	const userHash = lazyCrypto()
+	pipeUser ??= lazyCrypto()
 		.createHash("sha256")
-		.update(homedir().toLowerCase())
+		.update(osUser())
 		.digest("hex")
 		.slice(0, 8);
 	return join(
 		tmpdir(),
-		`pulsar-pipes-${userHash}`,
+		`pulsar-pipes-${pipeUser}`,
 		sock.slice(PIPE_PREFIX.length),
 	);
 }
