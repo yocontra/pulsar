@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Daemon } from "../src/daemon.ts";
 import { claudeSessionHook } from "../src/hook.ts";
+import { socketPathFor } from "../src/paths.ts";
 import { restoreEnv, startDaemon, until } from "./helpers.ts";
 import { agentRecord } from "./subagent-fixtures.ts";
 
@@ -38,7 +39,7 @@ test("Claude Stop binds the pending request to its parent session, native proces
 				async (text) => {
 					response = JSON.parse(text);
 				},
-				join(home, "bus.sock"),
+				socketPathFor(home),
 				pid,
 				"turn",
 			);
@@ -104,7 +105,7 @@ test("daemon restart restores only the same process and turn, including a pendin
 			async (reply) => {
 				stopped = JSON.parse(reply).continue === false;
 			},
-			join(home, "bus.sock"),
+			socketPathFor(home),
 			pid,
 			"turn",
 		);
@@ -113,7 +114,7 @@ test("daemon restart restores only the same process and turn, including a pendin
 	const restart = async () => {
 		await daemon.stop();
 		daemon = new Daemon({
-			socket: join(home, "bus.sock"),
+			socket: socketPathFor(home),
 			db: join(home, "pulsar.db"),
 			scan: false,
 			remote: { mode: "off" },

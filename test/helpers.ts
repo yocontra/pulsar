@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DaemonClient } from "../src/client.ts";
 import { Daemon, type DaemonOptions } from "../src/daemon.ts";
+import { socketPathFor } from "../src/paths.ts";
 import type {
 	DeliveredMessage,
 	PublicAgent,
@@ -39,7 +40,7 @@ export async function startDaemon(opts: DaemonOptions = {}) {
 	};
 	try {
 		const daemon = new Daemon({
-			socket: join(home, "bus.sock"),
+			socket: socketPathFor(home),
 			db: join(home, "pulsar.db"),
 			scan: false,
 			remote: { mode: "off" },

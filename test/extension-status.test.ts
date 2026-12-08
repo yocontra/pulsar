@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Daemon } from "../src/daemon.ts";
 import pulsarExtension, { backgroundWork, endKind } from "../src/extension.ts";
 import { pulsarRuntime } from "../src/lazy.ts";
+import { socketPathFor } from "../src/paths.ts";
 import { operator, startDaemon, until } from "./helpers.ts";
 
 test("an embedded managed OMP provider leaves the ACP connection in charge", () => {
@@ -309,7 +310,7 @@ describe("extension busy/idle", () => {
 				});
 				await daemon.stop();
 				next = new Daemon({
-					socket: join(home, "bus.sock"),
+					socket: socketPathFor(home),
 					db: join(home, "pulsar.db"),
 					scan: false,
 					remote: { mode: "off" },

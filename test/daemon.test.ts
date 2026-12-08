@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { DaemonClient } from "../src/client.ts";
 import type { Daemon } from "../src/daemon.ts";
 import { LIMITS } from "../src/daemon.ts";
+import { socketPathFor } from "../src/paths.ts";
 import type {
 	DeliveredMessage,
 	Message,
@@ -560,7 +561,7 @@ async function startDaemonAt(home: string) {
 	const { Daemon } = await import("../src/daemon.ts");
 	const { join } = await import("node:path");
 	const d = new Daemon({
-		socket: join(home, "bus.sock"),
+		socket: socketPathFor(home),
 		db: join(home, "pulsar.db"),
 		scan: false,
 	});

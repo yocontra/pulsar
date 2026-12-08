@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { socketPathFor } from "../src/paths.ts";
 import { MAX_RETIRED } from "../src/service/sessions.ts";
 import { MAX_CONNECTIONS } from "../src/transport/socket.ts";
 import { builtCli } from "./helpers.ts";
@@ -44,7 +45,7 @@ async function daemon() {
 		stdio: "ignore",
 	});
 	children.push(child);
-	const sock = join(state, "bus.sock");
+	const sock = socketPathFor(state);
 	for (let i = 0; i < 100; i++) {
 		if ((await rpc(sock, "status", {}).catch(() => null)) !== null) break;
 		await new Promise((r) => setTimeout(r, 100));
@@ -218,7 +219,7 @@ describe("clients don't start daemons in a burst", () => {
 		const { writeFileSync, rmSync: rm } = await import("node:fs");
 		const dir = mkdtempSync(join(tmpdir(), "pulsar-spawn-"));
 		dirs.push(dir);
-		const sock = join(dir, "bus.sock");
+		const sock = socketPathFor(dir);
 		const t = Date.now() + 10 * SPAWN_GAP_MS;
 		// A live daemon holds the lock (busy, not accepting): don't start another.
 		writeFileSync(

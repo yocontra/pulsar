@@ -18,6 +18,7 @@ import {
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { socketPathFor } from "../src/paths.ts";
 import { readFrames, writeFrame } from "../src/rpc.ts";
 import { builtCli } from "./helpers.ts";
 
@@ -81,7 +82,7 @@ function sandbox(stubExit = 0) {
 		PULSAR_NO_SCAN: "1",
 	};
 	const stubLog = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
-	return { dir, home, state, socket: join(state, "bus.sock"), env, stubLog };
+	return { dir, home, state, socket: socketPathFor(state), env, stubLog };
 }
 
 function cliRun(env: Record<string, string>, args: string[]) {
@@ -171,7 +172,7 @@ function alive(pid: number): boolean {
  * daemons it started and a stop function.
  */
 function eagerClients(s: ReturnType<typeof sandbox>) {
-	const sock = join(s.state, "bus.sock");
+	const sock = socketPathFor(s.state);
 	const started: ChildProcess[] = [];
 	let checking = false;
 	const timer = setInterval(async () => {
@@ -355,7 +356,7 @@ describe("service hand-off", () => {
 				? `launchctl kickstart gui/${uid}/io.github.yocontra.pulsar`
 				: "systemctl --user start pulsar.service",
 		);
-		expect(existsSync(join(s.state, "bus.sock"))).toBe(false);
+		expect(existsSync(socketPathFor(s.state))).toBe(false);
 	});
 
 	test("without a service record nothing defers (other PULSAR_HOME, tests)", async () => {

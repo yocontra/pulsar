@@ -13,6 +13,7 @@ import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DaemonLock } from "../src/daemon-lock.ts";
+import { socketPathFor } from "../src/paths.ts";
 import { processStart } from "../src/processes.ts";
 import { builtCli } from "./helpers.ts";
 
@@ -83,7 +84,7 @@ async function answers(state: string, pid: number, ms = 30_000) {
 /** The `status` pid the socket answers with. */
 function socketPid(state: string): Promise<number | null> {
 	return new Promise((resolve) => {
-		const s = connect(join(state, "bus.sock"));
+		const s = connect(socketPathFor(state));
 		let buf = "";
 		s.setEncoding("utf8");
 		s.on("error", () => resolve(null));
@@ -117,7 +118,7 @@ describe("one daemon per state folder", () => {
 		expect(await answers(state, winner)).toBe(true);
 		for (const r of runs.filter((r) => r.child.pid !== winner))
 			expect(await r.exited).toBe(0);
-		expect(await new DaemonLock(join(state, "bus.sock")).holder()).toBe(winner);
+		expect(await new DaemonLock(socketPathFor(state)).holder()).toBe(winner);
 		left[0]!.child.kill("SIGTERM");
 		expect(await left[0]!.exited).toBe(0);
 	}, 90_000);
@@ -128,11 +129,11 @@ describe("one daemon per state folder", () => {
 		expect(await answers(state, a.child.pid!)).toBe(true);
 		// Someone removes A's files and a second daemon starts and binds.
 		unlinkSync(join(state, "bus.sock.lock"));
-		unlinkSync(join(state, "bus.sock"));
+		unlinkSync(socketPathFor(state));
 		const b = startDaemon(env);
 		await until(
 			async () =>
-				((await new DaemonLock(join(state, "bus.sock")).holder()) ?? 0) ===
+				((await new DaemonLock(socketPathFor(state)).holder()) ?? 0) ===
 				b.child.pid,
 			30_000,
 		);
@@ -154,7 +155,7 @@ describe("one daemon per state folder", () => {
 		const { state, env } = sandbox();
 		const old = startDaemon(env);
 		expect(await answers(state, old.child.pid!)).toBe(true);
-		const path = join(state, "bus.sock");
+		const path = socketPathFor(state);
 		const replacement = createServer((socket) => socket.end("replacement"));
 		// Suspend the old process while the path changes. Its shutdown must
 		// protect the successor even if the ownership watchdog has not run.
@@ -184,7 +185,7 @@ describe("one daemon per state folder", () => {
 
 	test("a lock left by a dead process is taken; a live holder's is not", async () => {
 		const { state } = sandbox();
-		const path = join(state, "bus.sock");
+		const path = socketPathFor(state);
 		writeFileSync(`${path}.lock`, "999999\n");
 		const lock = new DaemonLock(path);
 		expect(await lock.acquire()).toBe(true);
@@ -204,7 +205,7 @@ describe("one daemon per state folder", () => {
 
 	test("a stale lock replaced by another starter while ps ran is not removed", async () => {
 		const { state } = sandbox();
-		const path = join(state, "bus.sock");
+		const path = socketPathFor(state);
 		writeFileSync(`${path}.lock`, "999999\n");
 		const winner = `${process.ppid}\n${(await processStart(process.ppid)) ?? ""}\n`;
 		const lock = new DaemonLock(path);
@@ -240,7 +241,7 @@ describe("one daemon per state folder", () => {
 
 	test("a stale lock whose pid now names another process is taken (pid reuse after a reboot)", async () => {
 		const { state } = sandbox();
-		const path = join(state, "bus.sock");
+		const path = socketPathFor(state);
 		// A live pid, but not the process that took the lock: it started at another time.
 		writeFileSync(
 			`${path}.lock`,

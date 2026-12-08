@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { lstat, mkdir, readdir } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -55,10 +56,15 @@ export function isPipe(path: string): boolean {
 
 /**
  * Where files kept beside the socket go (its lock, the service claim,
- * stamps): next to a Unix socket, or in the state folder for a named pipe.
+ * stamps): next to a Unix socket. A named pipe has no folder: they go in
+ * a per-user temp folder, named after the pipe, so every process that
+ * knows the pipe finds them (the pipe's name already hashes the state folder).
  */
 export function socketFileBase(sock: string): string {
-	return isPipe(sock) ? join(stateDir(), sock.slice(PIPE_PREFIX.length)) : sock;
+	if (!isPipe(sock)) return sock;
+	const dir = join(tmpdir(), "pulsar-pipes");
+	mkdirSync(dir, { recursive: true });
+	return join(dir, sock.slice(PIPE_PREFIX.length));
 }
 
 /**

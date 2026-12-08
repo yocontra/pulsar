@@ -13,6 +13,7 @@ import {
 	test,
 } from "bun:test";
 import { execFile } from "node:child_process";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -22,6 +23,9 @@ import type { Daemon } from "../src/daemon.ts";
 import type { Message, Receipt } from "../src/types.ts";
 import { agentClient, registration, startDaemon, until } from "./helpers.ts";
 import { runtimeBinary } from "./mem-harness.ts";
+
+/** A folder that exists on every platform (no /tmp on Windows). */
+const TMP = tmpdir();
 
 /** The real node (a version-manager shim needs the real HOME). */
 const NODE = runtimeBinary("node");
@@ -50,7 +54,7 @@ async function mcp(sessionId: string, harness = "codex") {
 	const transport = new StdioClientTransport({
 		command: NODE,
 		args: [cli, "mcp"],
-		cwd: "/tmp",
+		cwd: TMP,
 		env: {
 			...(process.env as Record<string, string>),
 			HOME: home,

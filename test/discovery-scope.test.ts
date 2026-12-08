@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { nativeAntigravityPid } from "../src/harnesses/antigravity-ident.ts";
+import { socketPathFor } from "../src/paths.ts";
 import { PulsarService } from "../src/service/index.ts";
 import { Store } from "../src/store.ts";
 
@@ -74,7 +75,7 @@ test.skipIf(process.platform === "win32" || !Bun.which("lsof"))(
 				await Promise.all(candidates.map((pid) => nativeAntigravityPid(pid))),
 			).toEqual([true, true, true]);
 			for (const instance of [left, right]) {
-				service.registry.discoverySocket = join(instance, "bus.sock");
+				service.registry.discoverySocket = socketPathFor(instance);
 				for (const harness of ["antigravity", "claude", "opencode"]) {
 					await service.registry.runScan(harness, {
 						intervalMs: 1,

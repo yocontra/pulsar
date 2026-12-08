@@ -36,10 +36,11 @@ describe("the daemon socket on Windows (issue #2)", () => {
 		expect(isPipe(unix)).toBe(false);
 	});
 
-	test("the lock, the service claim and stamps live in the state folder, not the pipe namespace", () => {
+	test("the lock, the service claim and stamps live in a temp folder named after the pipe", () => {
 		const pipe = socketPathFor(stateDir(), "win32");
 		const base = socketFileBase(pipe);
-		expect(base.startsWith(stateDir())).toBe(true);
+		// Found from the pipe alone, whatever this process's PULSAR_HOME is.
+		expect(base.startsWith(join(tmpdir(), "pulsar-pipes"))).toBe(true);
 		expect(new DaemonLock(pipe).path).toBe(`${base}.lock`);
 		expect(serviceClaim(pipe).path).toBe(`${base}.service.lock`);
 		// Unix sockets keep them beside the socket, as before.

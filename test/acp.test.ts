@@ -13,6 +13,7 @@ import {
 	acpTranscriptPath,
 } from "../src/harnesses/acp-transcript.ts";
 import type { AttachmentUpload, InteractionAnswer } from "../src/http/wire.ts";
+import { socketPathFor } from "../src/paths.ts";
 import { SessionHistory } from "../src/service/session-history.ts";
 import type { TranscriptPageResult } from "../src/service/transcripts.ts";
 import { dedupe } from "../src/transcripts/tailer.ts";
@@ -1207,7 +1208,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		op.close();
 		await daemon.stop();
 		daemon = new Daemon({
-			socket: join(env.home, "bus.sock"),
+			socket: socketPathFor(env.home),
 			db: join(env.home, "pulsar.db"),
 			scan: false,
 			remote: { mode: "off" },

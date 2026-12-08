@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { claudeSessionDir } from "../src/harnesses/claude-subagents.ts";
 import { claudeSessionHook } from "../src/hook.ts";
+import { socketPathFor } from "../src/paths.ts";
 import {
 	agentClient,
 	registration,
@@ -57,7 +58,7 @@ test("a Claude subagent hook receives queued context for its own child and confi
 					cwd,
 				}),
 				async (text) => out(text),
-				join(home, "bus.sock"),
+				socketPathFor(home),
 				process.pid,
 			);
 
@@ -139,7 +140,7 @@ test("a Claude subagent hook receives queued context for its own child and confi
 				async (value) => {
 					output = value;
 				},
-				join(home, "bus.sock"),
+				socketPathFor(home),
 				process.pid,
 			);
 			return output ? JSON.parse(output).hookSpecificOutput : null;

@@ -13,6 +13,7 @@ import { DaemonClient } from "../src/client.ts";
 import { Daemon, type DaemonOptions } from "../src/daemon.ts";
 import { DRIVERS } from "../src/harnesses/index.ts";
 import type { HarnessDriver, Scanned } from "../src/harnesses/types.ts";
+import { socketPathFor } from "../src/paths.ts";
 import type {
 	DeliveredMessage,
 	Message,
@@ -878,7 +879,7 @@ describe("daemon restart mid-flight", () => {
 		// Same socket and database: a restart of this machine's daemon.
 		const reopen = () =>
 			new Daemon({
-				socket: join(home, "bus.sock"),
+				socket: socketPathFor(home),
 				db: join(home, "pulsar.db"),
 				scan: false,
 				remote: { mode: "off" },

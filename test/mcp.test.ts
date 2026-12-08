@@ -11,6 +11,7 @@ import {
 setDefaultTimeout(20_000);
 
 import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -24,6 +25,9 @@ import {
 	until,
 } from "./helpers.ts";
 import { writeClaudeSub } from "./subagent-fixtures.ts";
+
+/** A folder that exists on every platform (no /tmp on Windows). */
+const TMP = tmpdir();
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 let daemon: Daemon;
@@ -69,7 +73,7 @@ afterAll(async () => {
 
 describe("MCP server", () => {
 	test("exposes the tools with instructions", async () => {
-		const a = await mcpClient("codex", "/tmp", "mcp-a");
+		const a = await mcpClient("codex", TMP, "mcp-a");
 		const tools = (await a.listTools()).tools.map((t) => t.name).sort();
 		expect(tools).toEqual([
 			"inbox",
@@ -90,8 +94,8 @@ describe("MCP server", () => {
 	});
 
 	test("two harnesses find each other, tag, multicast and reply", async () => {
-		const codex = await mcpClient("codex", "/tmp", "mcp-codex");
-		const copilot = await mcpClient("copilot", "/tmp", "mcp-copilot");
+		const codex = await mcpClient("codex", TMP, "mcp-codex");
+		const copilot = await mcpClient("copilot", TMP, "mcp-copilot");
 
 		const who = textOf(
 			await codex.callTool({ name: "set_identity", arguments: {} }),
@@ -136,7 +140,7 @@ describe("MCP server", () => {
 	});
 
 	test("errors come back as tool errors, not crashes", async () => {
-		const a = await mcpClient("codex", "/tmp", "mcp-err");
+		const a = await mcpClient("codex", TMP, "mcp-err");
 		const r = (await a.callTool({
 			name: "send",
 			arguments: { to: "project=nobody", body: "x" },
@@ -146,8 +150,8 @@ describe("MCP server", () => {
 	});
 
 	test("unread note is appended for pull-only agents", async () => {
-		const sender = await mcpClient("codex", "/tmp", "mcp-s");
-		const pull = await mcpClient("cursor", "/tmp", "mcp-p");
+		const sender = await mcpClient("codex", TMP, "mcp-s");
+		const pull = await mcpClient("cursor", TMP, "mcp-p");
 		const pullName = /You are (\S+)/.exec(
 			textOf(await pull.callTool({ name: "whoami", arguments: {} })),
 		)![1]!;
@@ -178,7 +182,7 @@ describe("MCP server", () => {
 	});
 
 	test("OpenCode: one shared server, one agent per session (from _meta)", async () => {
-		const oc = await mcpClient("opencode", "/tmp", "");
+		const oc = await mcpClient("opencode", TMP, "");
 		const who = async (sid: string) =>
 			textOf(
 				await oc.callTool({
@@ -223,7 +227,7 @@ describe("MCP server", () => {
 					type: "session_meta",
 					payload: {
 						id,
-						cwd: "/tmp",
+						cwd: TMP,
 						source: i === 2 ? "subagent" : source,
 						parent_thread_id: i === 2 ? ids[1] : undefined,
 					},
@@ -233,7 +237,7 @@ describe("MCP server", () => {
 		const previousHome = process.env.CODEX_HOME;
 		process.env.CODEX_HOME = root;
 		try {
-			const cx = await mcpClient("codex", "/tmp", ids[0]!);
+			const cx = await mcpClient("codex", TMP, ids[0]!);
 			const invoke = (threadId: string) =>
 				cx.callTool({
 					name: "whoami",
@@ -330,7 +334,7 @@ describe("MCP server", () => {
 	});
 
 	test("Claude: invalid injected proof refuses the tool instead of using the parent", async () => {
-		const cx = await mcpClient("claude", "/tmp", "claude-proof-parent");
+		const cx = await mcpClient("claude", TMP, "claude-proof-parent");
 		const result = await cx.callTool({
 			name: "whoami",
 			arguments: { sourceProof: "not-a-proof" },
