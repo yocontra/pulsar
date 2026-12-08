@@ -79,12 +79,13 @@ describe("writes", () => {
 	test("commit selected files; paths are literal", async () => {
 		const repo = gitRepo();
 		writeFileSync(join(repo, "a.txt"), "changed\n");
-		writeFileSync(join(repo, "*.txt"), "a file named star\n");
-		const add = await runGit(repo, ["add", "--", "*.txt"]);
+		// A glob that matches a.txt, and a name Windows allows too (`*` it does not).
+		writeFileSync(join(repo, "[a].txt"), "a file named like a glob\n");
+		const add = await runGit(repo, ["add", "--", "[a].txt"]);
 		expect(add.ok).toBe(true);
-		// Only the file literally named `*.txt` was staged, not a.txt.
+		// Only the file literally named `[a].txt` was staged, not a.txt.
 		const staged = await runGit(repo, ["diff", "--cached", "--name-only"]);
-		expect(staged.ok && staged.stdout.trim()).toBe("*.txt");
+		expect(staged.ok && staged.stdout.trim()).toBe("[a].txt");
 		const c = await runGit(
 			repo,
 			["-c", "commit.gpgsign=false", "commit", "-q", "-m", "add star"],
