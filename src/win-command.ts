@@ -30,14 +30,24 @@ const isFile = (p: string) => {
 };
 
 /**
- * An extensionless script named `cmd` (on PATH, or the path itself), as Git
- * Bash users keep them; Windows' PATHEXT lookup never finds those.
+ * An extensionless script named `cmd` that comes first on PATH (or the path
+ * itself), as Git Bash users keep them. Windows' PATHEXT lookup never sees
+ * those, and would run a later `cmd.exe` instead. Null when a PATHEXT match
+ * comes first or nothing matches.
  */
 function extensionless(cmd: string, env: NodeJS.ProcessEnv): string | null {
 	if (/[\\/]/.test(cmd)) return isFile(cmd) ? cmd : null;
-	const key = Object.keys(env).find((k) => k.toUpperCase() === "PATH");
-	for (const dir of (key ? (env[key] ?? "") : "").split(delimiter)) {
-		if (dir && isFile(join(dir, cmd))) return join(dir, cmd);
+	const get = (name: string) => {
+		const key = Object.keys(env).find((k) => k.toUpperCase() === name);
+		return key ? (env[key] ?? "") : "";
+	};
+	const exts = (get("PATHEXT") || ".COM;.EXE;.BAT;.CMD")
+		.split(";")
+		.filter(Boolean);
+	for (const dir of get("PATH").split(delimiter)) {
+		if (!dir) continue;
+		if (isFile(join(dir, cmd))) return join(dir, cmd);
+		if (exts.some((e) => isFile(join(dir, cmd + e)))) return null;
 	}
 	return null;
 }
@@ -81,12 +91,12 @@ export function platformCommand(
 ): PlatformCommand {
 	if (process.platform !== "win32") return { cmd, args };
 	const parse = (crossSpawn as unknown as { _parse: Parse })._parse;
-	let p = parse(cmd, args, opts);
-	if (!p.file) {
-		const script = extensionless(cmd, opts.env ?? process.env);
-		const interpreter = script && shebangInterpreter(script);
-		if (script && interpreter) p = parse(interpreter, [script, ...args], opts);
-	}
+	const script = extensionless(cmd, opts.env ?? process.env);
+	const interpreter = script && shebangInterpreter(script);
+	const p =
+		script && interpreter
+			? parse(interpreter, [script, ...args], opts)
+			: parse(cmd, args, opts);
 	return {
 		cmd: p.command,
 		args: p.args,
