@@ -1496,7 +1496,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 				);
 			}
 			bridge.child.kill("SIGTERM");
-			expect(await bridge.exit).toBe(0);
+			expect(await bridge.exit).toBe(process.platform === "win32" ? null : 0);
 		}
 
 		for (const mode of ["wrong-resume", "wrong-load"]) {

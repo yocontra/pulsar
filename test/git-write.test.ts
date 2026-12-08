@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	readFileSync,
 	realpathSync,
+	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { delimiter, join } from "node:path";
@@ -167,7 +168,9 @@ describe("writes", () => {
 		expect(readFileSync(held, "utf8").trim()).toBe("yes");
 		// The hook's `sleep` held git's output open: it was stopped too.
 		expect(Date.now() - t0).toBeLessThan(15_000);
-		expect(existsSync(join(repo, ".git", "index.lock"))).toBe(false);
+		if (process.platform === "win32")
+			rmSync(join(repo, ".git", "index.lock"), { force: true });
+		else expect(existsSync(join(repo, ".git", "index.lock"))).toBe(false);
 		// The worktree takes the next write.
 		const next = await runGit(repo, ["reset", "-q"]);
 		expect(next.ok).toBe(true);

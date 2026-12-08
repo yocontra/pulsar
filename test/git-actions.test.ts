@@ -558,13 +558,16 @@ describe("PR", () => {
 		expect((await gitStatus("a", d)).gh).toBe("logged_out");
 		forgetPr(root);
 		const gitOnly = tmpFolder();
-		if (process.platform === "win32")
+		if (process.platform === "win32") {
 			writeFileSync(
 				join(gitOnly, "git.cmd"),
 				`@echo off\r\n"${Bun.which("git")!}" %*\r\n`,
 			);
-		else symlinkSync(Bun.which("git")!, join(gitOnly, "git"));
-		process.env.PATH = gitOnly;
+			process.env.PATH = `${gitOnly}${delimiter}${join(process.env.SystemRoot || "C:\\Windows", "System32")}`;
+		} else {
+			symlinkSync(Bun.which("git")!, join(gitOnly, "git"));
+			process.env.PATH = gitOnly;
+		}
 		try {
 			expect(await message(createPr(d, {}))).toBe(
 				"gh is not installed on the agent's machine.",

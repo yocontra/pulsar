@@ -520,9 +520,7 @@ test("Kimi's owning connection commits once under the exact child sender and tar
 					child,
 					base.createdAt + 1,
 				);
-			await expect(
-				page<Inbox>("inbox", "m_sibling_cursor~2"),
-			).rejects.toThrow();
+			await rejectionOf(page<Inbox>("inbox", "m_sibling_cursor~2"));
 			const pieces: string[] = [];
 			const found = new Set<string>();
 			let cursor: string | undefined;
