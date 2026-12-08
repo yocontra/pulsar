@@ -1,9 +1,12 @@
-import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
+	cmdShellCommand,
+	envValue,
 	platformCommandAsync,
+	resolveCommandAsync,
 	shebangInterpreterAsync,
 } from "../src/win-command.ts";
 import {
@@ -12,6 +15,7 @@ import {
 } from "../src/win-command-sync.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "pulsar-wincmd-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const file = (name: string, body: string) => {
 	const p = join(dir, name);
 	writeFileSync(p, body);
@@ -51,3 +55,57 @@ test.skipIf(process.platform === "win32")(
 		});
 	},
 );
+
+describe("Windows command resolution and shell wrapping", () => {
+	test("envValue matches variable names case-insensitively", () => {
+		expect(
+			envValue({ COMSPEC: "C:\\Windows\\System32\\cmd.exe" }, "ComSpec"),
+		).toBe("C:\\Windows\\System32\\cmd.exe");
+		expect(envValue({ Path: "C:\\bin" }, "PATH")).toBe("C:\\bin");
+	});
+
+	test("resolveCommandAsync prefers PATHEXT in same dir while honoring earlier PATH dirs", async () => {
+		const binA = join(dir, "binA");
+		const binB = join(dir, "binB");
+		mkdirSync(binA, { recursive: true });
+		mkdirSync(binB, { recursive: true });
+		writeFileSync(join(binA, "tool"), "#!/bin/sh\n");
+		writeFileSync(join(binA, "tool.cmd"), "@echo off\r\n");
+		writeFileSync(join(binA, "early"), "#!/bin/sh\n");
+		writeFileSync(join(binB, "early.cmd"), "@echo off\r\n");
+		const env = {
+			PATH: [binA, binB].join(delimiter),
+			PATHEXT: ".exe;.cmd",
+		};
+		expect(await resolveCommandAsync("tool", env)).toBe(join(binA, "tool.cmd"));
+		expect(await resolveCommandAsync("early", env)).toBe(join(binA, "early"));
+		expect(await resolveCommandAsync("missing-cmd", env)).toBeUndefined();
+	});
+
+	test("cmdShellCommand double-escapes batch scripts and rejects control newlines", () => {
+		const cmdWrapped = cmdShellCommand(
+			"C:\\Users\\Ada\\.local\\bin\\pulsar.cmd",
+			["a&b"],
+			"C:\\Users\\Ada\\.local\\bin\\pulsar.cmd",
+			{ COMSPEC: "C:\\Windows\\System32\\cmd.exe" },
+		);
+		expect(cmdWrapped.cmd).toBe("C:\\Windows\\System32\\cmd.exe");
+		expect(cmdWrapped.windowsVerbatimArguments).toBe(true);
+		expect(cmdWrapped.args[3]).toContain("^^^&");
+
+		const batWrapped = cmdShellCommand(
+			"C:\\tools\\run.bat",
+			["a&b"],
+			"C:\\tools\\run.bat",
+			{},
+		);
+		expect(batWrapped.args[3]).toContain("^^^&");
+
+		expect(() =>
+			cmdShellCommand("tool.cmd", ["bad\narg"], "tool.cmd", {}),
+		).toThrow();
+		expect(() =>
+			cmdShellCommand("tool.cmd", ["bad\0arg"], "tool.cmd", {}),
+		).toThrow();
+	});
+});

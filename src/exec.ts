@@ -141,8 +141,16 @@ async function runSpawned(
 		let timedOut = false;
 		let overflow = false;
 		let spawnError: Error | null = null;
+		let drain: ReturnType<typeof setTimeout> | undefined;
+		const scheduleDrain = () => {
+			drain ??= setTimeout(() => {
+				child.stdout?.destroy();
+				child.stderr?.destroy();
+			}, 500);
+			drain.unref?.();
+		};
 		const kill = (sig: NodeJS.Signals) => {
-			if (group) {
+			if (group || run.windowsVerbatimArguments) {
 				if (child.pid) killTree(child.pid, sig);
 			} else {
 				child.kill(sig);
@@ -150,13 +158,13 @@ async function runSpawned(
 		};
 		const stop = (sig: NodeJS.Signals) => {
 			kill(sig);
+			if (child.exitCode !== null || child.signalCode !== null) scheduleDrain();
 			if (sig !== "SIGKILL") {
 				hard ??= setTimeout(() => kill("SIGKILL"), KILL_GRACE_MS);
 				hard.unref?.();
 			}
 		};
 		let hard: ReturnType<typeof setTimeout> | undefined;
-		let drain: ReturnType<typeof setTimeout> | undefined;
 		const timer = setTimeout(() => {
 			timedOut = true;
 			stop(signal);
@@ -180,12 +188,7 @@ async function runSpawned(
 		// open (notably MSYS2 hooks on Windows), release the streams shortly
 		// after exit so close fires reliably.
 		child.on("exit", () => {
-			if (!timedOut && !overflow) return;
-			drain ??= setTimeout(() => {
-				child.stdout?.destroy();
-				child.stderr?.destroy();
-			}, 500);
-			drain.unref?.();
+			if (timedOut || overflow) scheduleDrain();
 		});
 		child.on("close", (code) => {
 			clearTimeout(timer);

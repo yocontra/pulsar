@@ -1,5 +1,13 @@
+import { execFile } from "node:child_process";
 import { open, stat } from "node:fs/promises";
-import { delimiter, isAbsolute, join, normalize, resolve } from "node:path";
+import {
+	delimiter,
+	extname,
+	isAbsolute,
+	join,
+	normalize,
+	resolve,
+} from "node:path";
 
 export interface PlatformCommand {
 	cmd: string;
@@ -10,11 +18,13 @@ export interface PlatformCommand {
 
 const WINDOWS = process.platform === "win32";
 const IS_EXECUTABLE = /\.(?:com|exe)$/i;
-const IS_CMD_SHIM = /node_modules[\\/].bin[\\/][^\\/]+\.cmd$/i;
+const IS_BATCH = /\.(?:cmd|bat)$/i;
 const META_CHARS = /([()\][%!^"`<>&|;, *?])/g;
+const UNSAFE_CMD_LINE = /[\r\n\0]/;
 
 export function envValue(env: NodeJS.ProcessEnv, name: string): string {
-	const key = Object.keys(env).find((k) => k.toUpperCase() === name);
+	const upper = name.toUpperCase();
+	const key = Object.keys(env).find((k) => k.toUpperCase() === upper);
 	return key ? (env[key] ?? "") : "";
 }
 
@@ -54,7 +64,9 @@ export function cmdShellCommand(
 	resolvedFile: string | undefined,
 	env: NodeJS.ProcessEnv,
 ): PlatformCommand {
-	const doubleEscape = !!resolvedFile && IS_CMD_SHIM.test(resolvedFile);
+	if (UNSAFE_CMD_LINE.test(cmd) || args.some((a) => UNSAFE_CMD_LINE.test(a)))
+		throw new Error("Windows shell command cannot contain CR, LF, or NUL");
+	const doubleEscape = !!resolvedFile && IS_BATCH.test(resolvedFile);
 	const escapedCmd = escapeCommand(normalize(cmd));
 	const escapedArgs = args.map((a) => escapeArgument(a, doubleEscape));
 	const shellCommand = [escapedCmd, ...escapedArgs].join(" ");
@@ -77,11 +89,12 @@ async function resolveWithExts(
 	base: string,
 	exts: string[],
 ): Promise<string | undefined> {
-	if (await isFileAsync(base)) return base;
-	for (const ext of exts) {
-		if (await isFileAsync(base + ext)) return base + ext;
-	}
-	return undefined;
+	const candidates = extname(base)
+		? [base, ...exts.map((e) => base + e)]
+		: [...exts.map((e) => base + e), base];
+	const hits = await Promise.all(candidates.map(isFileAsync));
+	const index = hits.indexOf(true);
+	return index >= 0 ? candidates[index] : undefined;
 }
 
 export async function resolveCommandAsync(
@@ -142,9 +155,9 @@ export async function platformCommandAsync(
 			resolved = await resolveCommandAsync(interpreter, env, opts.cwd);
 		}
 	}
-	if (resolved && IS_EXECUTABLE.test(resolved))
-		return { cmd: resolved, args: launchArgs };
-	return cmdShellCommand(resolved ?? command, launchArgs, resolved, env);
+	if (!resolved) return { cmd: command, args: launchArgs };
+	if (IS_EXECUTABLE.test(resolved)) return { cmd: resolved, args: launchArgs };
+	return cmdShellCommand(resolved, launchArgs, resolved, env);
 }
 
 /**
@@ -153,12 +166,27 @@ export async function platformCommandAsync(
  */
 export function killTree(pid: number, signal: NodeJS.Signals): void {
 	if (WINDOWS) {
-		void import("node:child_process").then(({ execFile }) =>
-			execFile("taskkill", ["/pid", String(pid), "/T", "/F"], () => {}).on(
-				"error",
-				() => {},
-			),
-		);
+		try {
+			execFile(
+				"taskkill",
+				["/pid", String(pid), "/T", "/F"],
+				{ windowsHide: true, timeout: 5000 },
+				(err) => {
+					if (!err) return;
+					try {
+						process.kill(pid, signal);
+					} catch {
+						// Already gone.
+					}
+				},
+			).on("error", () => {});
+		} catch {
+			try {
+				process.kill(pid, signal);
+			} catch {
+				// Already gone.
+			}
+		}
 		return;
 	}
 	try {

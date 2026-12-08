@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { dirname, join, win32 } from "node:path";
 import { daemonRuntimeFlags } from "../lazy.ts";
 import { installRoot, stateDir } from "../paths.ts";
-import { platformCommandAsync, resolveCommandAsync } from "../win-command.ts";
+import { platformCommandAsync } from "../win-command.ts";
 
 /**
  * The always-on daemon as a user service: a launchd agent on macOS, a
@@ -49,12 +49,6 @@ export const runCommand: CommandRunner = async (
 	args,
 	timeoutMs = 10_000,
 ) => {
-	if (
-		process.platform === "win32" &&
-		!(await resolveCommandAsync(cmd, process.env))
-	) {
-		return { ok: false, stdout: "", stderr: "ENOENT", missing: true };
-	}
 	const run = await platformCommandAsync(cmd, args);
 	return new Promise((resolve) => {
 		try {
@@ -294,8 +288,13 @@ WantedBy=default.target
 const isKind = (k: unknown): k is ServiceKind =>
 	k === "launchd" || k === "systemd" || k === "schtasks";
 
-/** VBScript string quoting: double the quotes. */
-const vbs = (s: string) => `"${s.replace(/"/g, '""')}"`;
+/** VBScript string quoting: double quotes and join line breaks with `vbCrLf`. */
+const vbs = (s: string) =>
+	s
+		.replace(/\0/g, "")
+		.split(/\r\n|\r|\n/)
+		.map((part) => `"${part.replace(/"/g, '""')}"`)
+		.join(" & vbCrLf & ");
 
 /** Windows command-line quoting for one argument (CommandLineToArgvW rules). */
 export function winQuote(arg: string): string {
@@ -303,25 +302,35 @@ export function winQuote(arg: string): string {
 	return `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
 }
 
+const cmdQuote = (arg: string): string => {
+	const q = winQuote(arg);
+	return /[\s"&|<>()^%!]/.test(arg) && !q.startsWith('"') ? `"${q}"` : q;
+};
+
 /**
  * The launcher the task runs (Windows): sets the service's variables and
  * runs node hidden (no console window), waits, and exits with node's code,
  * so Task Scheduler restarts it when it fails.
  */
 export function windowsLauncher(env: ServiceEnv): string {
-	const cmd = serviceArgs(env).map(winQuote).join(" ");
+	const rawArgs = serviceArgs(env);
 	const log = win32.join(env.stateDir, "service.log");
+	if (rawArgs.some((a) => /[\r\n\0]/.test(a)) || /[\r\n\0]/.test(log))
+		throw new Error(
+			"Windows service launcher arguments cannot contain newlines",
+		);
+	const cmd = rawArgs.map(cmdQuote).join(" ");
 	const vars = Object.entries(env.env)
 		.map(([k, v]) => `e(${vbs(k)}) = ${vbs(v)}`)
 		.join("\r\n");
 	return [
 		"' Pulsar background service (written by pulsar setup).",
 		// The command as JSON, for `pulsar doctor` to read back.
-		`' args: ${JSON.stringify(serviceArgs(env))}`,
+		`' args: ${JSON.stringify(rawArgs)}`,
 		'Set sh = CreateObject("WScript.Shell")',
 		'Set e = sh.Environment("Process")',
 		vars,
-		`code = sh.Run("cmd.exe /d /c " & ${vbs(`"${cmd} >> ${winQuote(log)} 2>&1"`)}, 0, True)`,
+		`code = sh.Run("cmd.exe /d /c " & ${vbs(`"${cmd} >> ${cmdQuote(log)} 2>&1"`)}, 0, True)`,
 		"WScript.Quit code",
 		"",
 	].join("\r\n");

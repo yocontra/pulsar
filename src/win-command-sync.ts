@@ -1,5 +1,5 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, extname, join } from "node:path";
 import crossSpawn from "cross-spawn";
 import {
 	envValue,
@@ -28,12 +28,16 @@ const isFile = (p: string) => {
 };
 
 function extensionless(cmd: string, env: NodeJS.ProcessEnv): string | null {
-	if (/[\\/]/.test(cmd)) return isFile(cmd) ? cmd : null;
+	if (extname(cmd)) return null;
 	const exts = pathext(env);
+	if (/[\\/]/.test(cmd)) {
+		if (exts.some((e) => isFile(cmd + e))) return null;
+		return isFile(cmd) ? cmd : null;
+	}
 	for (const dir of envValue(env, "PATH").split(delimiter)) {
 		if (!dir) continue;
-		if (isFile(join(dir, cmd))) return join(dir, cmd);
 		if (exts.some((e) => isFile(join(dir, cmd + e)))) return null;
+		if (isFile(join(dir, cmd))) return join(dir, cmd);
 	}
 	return null;
 }

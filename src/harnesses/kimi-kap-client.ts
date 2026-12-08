@@ -8,7 +8,7 @@ const MAX_RESPONSE = 8 * 1024 * 1024;
 // process handle in a small supervisor so even a killed bridge closes its
 // own server. The helper takes the executable as argv, never as source.
 const SUPERVISOR = String.raw`
-const { spawn } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
 const launch = JSON.parse(process.argv[1]);
 const server = spawn(launch.cmd, launch.args, {
 	stdio: ["ignore", "inherit", "ignore"],
@@ -18,6 +18,21 @@ const server = spawn(launch.cmd, launch.args, {
 let deadline;
 function stop() {
 	if (deadline || server.exitCode !== null || server.signalCode !== null) return;
+	if (process.platform === "win32" && launch.windowsVerbatimArguments && server.pid) {
+		deadline = true;
+		execFile(
+			"taskkill",
+			["/pid", String(server.pid), "/T", "/F"],
+			{ windowsHide: true, timeout: 5000 },
+			(err) => {
+				if (!err) return;
+				try {
+					server.kill("SIGKILL");
+				} catch {}
+			},
+		).on("error", () => {});
+		return;
+	}
 	server.kill("SIGTERM");
 	deadline = setTimeout(() => server.kill("SIGKILL"), 1500);
 }

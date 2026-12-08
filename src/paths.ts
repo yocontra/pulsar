@@ -61,7 +61,16 @@ export function isPipe(path: string): boolean {
  */
 export function socketFileBase(sock: string): string {
 	if (!isPipe(sock)) return sock;
-	return join(tmpdir(), "pulsar-pipes", sock.slice(PIPE_PREFIX.length));
+	const userHash = lazyCrypto()
+		.createHash("sha256")
+		.update(homedir().toLowerCase())
+		.digest("hex")
+		.slice(0, 8);
+	return join(
+		tmpdir(),
+		`pulsar-pipes-${userHash}`,
+		sock.slice(PIPE_PREFIX.length),
+	);
 }
 
 /**
@@ -111,7 +120,11 @@ export async function checkedSocketPath(): Promise<string> {
 	// A named pipe has no folder; the files beside it go in the state folder.
 	if (isPipe(path)) {
 		await ensureStateDir();
-		await ensureDir(dirname(socketFileBase(path)));
+		const dir = dirname(socketFileBase(path));
+		await ensureDir(dir);
+		const st = await lstat(dir);
+		if (!st.isDirectory())
+			throw new Error(`refusing pipe folder ${dir}: not a directory`);
 		return path;
 	}
 	const dir = dirname(path);

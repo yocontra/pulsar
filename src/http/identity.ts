@@ -4,7 +4,7 @@ import { isIP } from "node:net";
 import { dirname, join } from "node:path";
 import { TAILSCALE_BINS } from "../machine.ts";
 import { stateDir } from "../paths.ts";
-import { platformCommandAsync, resolveCommandAsync } from "../win-command.ts";
+import { platformCommandAsync } from "../win-command.ts";
 import {
 	discoverLocalApi,
 	type LocalApiEndpoint,
@@ -257,17 +257,6 @@ async function runOnce(
 	args: string[],
 	timeoutMs: number,
 ): Promise<RunResult & { missing: boolean }> {
-	if (
-		process.platform === "win32" &&
-		!(await resolveCommandAsync(bin, process.env))
-	) {
-		return {
-			ok: false,
-			stdout: "",
-			stderr: `${bin} is not installed`,
-			missing: true,
-		};
-	}
 	const run = await platformCommandAsync(bin, args);
 	return new Promise((resolve) => {
 		try {

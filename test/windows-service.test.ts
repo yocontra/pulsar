@@ -73,4 +73,20 @@ describe("Windows background service", () => {
 		expect(out.PATH).toContain("C:\\tools");
 		expect(out.PULSAR_HOME).toBe("C:\\p");
 	});
+
+	test("windowsLauncher quotes cmd metacharacters in paths and escapes env newlines", () => {
+		const v = windowsLauncher({
+			...env,
+			stateDir: "C:\\Users\\R&D\\.local\\state\\pulsar",
+			env: { MULTILINE: "line1\nline2" },
+		});
+		expect(v).toContain('"C:\\Users\\R&D\\.local\\state\\pulsar\\service.log"');
+		expect(v).toContain('e("MULTILINE") = "line1" & vbCrLf & "line2"');
+		expect(() =>
+			windowsLauncher({
+				...env,
+				stateDir: "C:\\Users\\bad\npath",
+			}),
+		).toThrow();
+	});
 });

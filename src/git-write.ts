@@ -1,7 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute, win32 } from "node:path";
 import { type ExecResult, exec, type Lane } from "./exec.ts";
-import { resolveCommandAsync } from "./win-command.ts";
 
 /**
  * Git (and `gh`) for actions the operator takes on an agent's worktree:
@@ -217,19 +216,6 @@ async function run(
 			(mode === "write" ? await configured(root, "core.sshCommand") : null) ||
 			"ssh";
 		const env = { ...safeGitEnv(mode, ssh), ...opts.env };
-		if (
-			process.platform === "win32" &&
-			!(await resolveCommandAsync(cmd, env, root))
-		) {
-			return {
-				ok: false,
-				code: "spawn",
-				message: `${cmd} is not installed on this machine`,
-				exitCode: null,
-				stdout: "",
-				stderr: "",
-			};
-		}
 		const r = await exec(
 			cmd,
 			cmd === "git" ? [...GIT_SAFE_CONFIG, "-C", root, ...args] : args,

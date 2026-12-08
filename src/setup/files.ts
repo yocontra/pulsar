@@ -10,7 +10,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, extname, join } from "node:path";
 import type {
 	JSONPath,
 	ModificationOptions,
@@ -30,13 +30,13 @@ export function which(
 	path = process.env.PATH ?? "",
 ): string | null {
 	const win = process.platform === "win32";
+	const pathexts = (process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD")
+		.split(";")
+		.filter(Boolean);
 	const exts = win
-		? [
-				"",
-				...(process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD")
-					.split(";")
-					.filter(Boolean),
-			]
+		? extname(cmd)
+			? ["", ...pathexts]
+			: [...pathexts, ""]
 		: [""];
 	for (const dir of path.split(delimiter)) {
 		if (!dir) continue;

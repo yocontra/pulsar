@@ -14,8 +14,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { DaemonLock } from "../src/daemon-lock.ts";
+import { socketPathFor } from "../src/paths.ts";
 import { currentBuild } from "../src/setup/build.ts";
 import { shimPath } from "../src/setup/shim.ts";
+import { killTree } from "../src/win-command.ts";
 import { platformCommand } from "../src/win-command-sync.ts";
 import { builtCli, childEnv } from "./helpers.ts";
 
@@ -103,7 +106,14 @@ afterAll(async () => {
 			// A daemon that came up after the last check: anything running from
 			// this temp home is ours.
 			await new Promise((r) => setTimeout(r, 500));
-			if (process.platform !== "win32") spawnSync("pkill", ["-f", home]);
+			if (process.platform === "win32") {
+				const pid = await new DaemonLock(
+					socketPathFor(join(home, ".pulsar-state")),
+				).holder();
+				if (pid) killTree(pid, "SIGKILL");
+			} else {
+				spawnSync("pkill", ["-f", home]);
+			}
 			for (let attempt = 0; attempt < 5; attempt++) {
 				try {
 					rmSync(home, { recursive: true, force: true });
