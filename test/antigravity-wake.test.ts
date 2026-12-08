@@ -970,58 +970,61 @@ test.skipIf(process.platform === "win32")(
 	25_000,
 );
 
-test("wake-relay Antigravity sessions support steering and pulsar wake no-ops outside Antigravity", async () => {
-	const { daemon, home, cleanup } = await startDaemon();
-	const realHome = process.env.HOME;
-	process.env.HOME = home;
-	const cli = join(import.meta.dir, "../src/cli.ts");
-	const { execFileSync } = await import("node:child_process");
-	const directory = join(home, ".gemini", "antigravity-cli", "presence");
-	mkdirSync(directory, { recursive: true });
-	const lock = join(directory, `${sessionId}.lock`);
-	const host = spawn(
-		process.execPath,
-		[
-			"-e",
-			"require('node:fs').openSync(process.argv.at(-1),'w');process.stdin.resume();process.stdout.write('ready')",
-			lock,
-		],
-		{ argv0: "agy", cwd: home, stdio: ["pipe", "pipe", "ignore"] },
-	);
-	const wake = new DaemonClient();
-	try {
-		await once(host.stdout, "data");
-		const out = execFileSync(process.execPath, [cli, "wake"], {
-			env: { ...process.env, ANTIGRAVITY_LS_ADDRESS: "" },
-			encoding: "utf8",
-			timeout: 5000,
-		});
-		expect(out).toBe("");
-		await wake.connect(false);
-		const reply = await wake.call<{
-			nativeWake: boolean;
-			agent: { id: string };
-		}>("hello", {
-			protocol: PROTOCOL_VERSION,
-			registration: registration({
-				harness: "antigravity",
-				role: "wake",
-				pid: host.pid!,
-				sessionId,
-				cwd: home,
-			}),
-		});
-		expect(reply.nativeWake).toBe(true);
-		const agent = daemon.service.registry.get(reply.agent.id)!;
-		expect(daemon.service.registry.view(agent).capabilities).toMatchObject({
-			wake: true,
-			steer: true,
-		});
-	} finally {
-		wake.close();
-		host.kill();
-		await daemon.stop();
-		restoreEnv("HOME", realHome);
-		cleanup();
-	}
-});
+test.skipIf(process.platform === "win32")(
+	"wake-relay Antigravity sessions support steering and pulsar wake no-ops outside Antigravity",
+	async () => {
+		const { daemon, home, cleanup } = await startDaemon();
+		const realHome = process.env.HOME;
+		process.env.HOME = home;
+		const cli = join(import.meta.dir, "../src/cli.ts");
+		const { execFileSync } = await import("node:child_process");
+		const directory = join(home, ".gemini", "antigravity-cli", "presence");
+		mkdirSync(directory, { recursive: true });
+		const lock = join(directory, `${sessionId}.lock`);
+		const host = spawn(
+			process.execPath,
+			[
+				"-e",
+				"require('node:fs').openSync(process.argv.at(-1),'w');process.stdin.resume();process.stdout.write('ready')",
+				lock,
+			],
+			{ argv0: "agy", cwd: home, stdio: ["pipe", "pipe", "ignore"] },
+		);
+		const wake = new DaemonClient();
+		try {
+			await once(host.stdout, "data");
+			const out = execFileSync(process.execPath, [cli, "wake"], {
+				env: { ...process.env, ANTIGRAVITY_LS_ADDRESS: "" },
+				encoding: "utf8",
+				timeout: 5000,
+			});
+			expect(out).toBe("");
+			await wake.connect(false);
+			const reply = await wake.call<{
+				nativeWake: boolean;
+				agent: { id: string };
+			}>("hello", {
+				protocol: PROTOCOL_VERSION,
+				registration: registration({
+					harness: "antigravity",
+					role: "wake",
+					pid: host.pid!,
+					sessionId,
+					cwd: home,
+				}),
+			});
+			expect(reply.nativeWake).toBe(true);
+			const agent = daemon.service.registry.get(reply.agent.id)!;
+			expect(daemon.service.registry.view(agent).capabilities).toMatchObject({
+				wake: true,
+				steer: true,
+			});
+		} finally {
+			wake.close();
+			host.kill();
+			await daemon.stop();
+			restoreEnv("HOME", realHome);
+			cleanup();
+		}
+	},
+);

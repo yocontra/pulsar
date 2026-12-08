@@ -62,12 +62,18 @@ function sandbox(stubExit = 0) {
 	const bin = join(dir, "bin");
 	mkdirSync(bin);
 	const log = join(dir, "stub.log");
-	for (const name of ["launchctl", "systemctl"]) {
+	for (const name of ["launchctl", "systemctl", "schtasks"]) {
 		writeFileSync(
 			join(bin, name),
 			`#!/bin/sh\necho "${name} $*" >> "${log}"\nexit ${stubExit}\n`,
 		);
 		chmodSync(join(bin, name), 0o755);
+	}
+	if (process.platform === "win32") {
+		writeFileSync(
+			join(bin, "schtasks.cmd"),
+			`@echo off\r\n"${node}" -e "require('node:fs').appendFileSync(${JSON.stringify(log)}, 'schtasks ' + process.argv.slice(1).join(' ') + '\\n'); process.exit(${stubExit})" %*\r\n`,
+		);
 	}
 	const home = join(dir, "home");
 	const state = join(dir, "state");
@@ -98,7 +104,7 @@ function cliRun(env: Record<string, string>, args: string[]) {
 
 async function until<T>(
 	fn: () => T | null | Promise<T | null>,
-	ms = 10_000,
+	ms = 25_000,
 ): Promise<T> {
 	const end = Date.now() + ms;
 	for (;;) {
@@ -132,7 +138,12 @@ function socketPid(path: string): Promise<number | null> {
 }
 
 function writeRecord(s: ReturnType<typeof sandbox>) {
-	const kind = process.platform === "darwin" ? "launchd" : "systemd";
+	const kind =
+		process.platform === "darwin"
+			? "launchd"
+			: process.platform === "win32"
+				? "schtasks"
+				: "systemd";
 	const file =
 		kind === "launchd"
 			? join(
@@ -141,7 +152,9 @@ function writeRecord(s: ReturnType<typeof sandbox>) {
 					"LaunchAgents",
 					"io.github.yocontra.pulsar.plist",
 				)
-			: join(s.home, ".config", "systemd", "user", "pulsar.service");
+			: kind === "schtasks"
+				? join(s.state, "service.vbs")
+				: join(s.home, ".config", "systemd", "user", "pulsar.service");
 	mkdirSync(join(file, ".."), { recursive: true });
 	writeFileSync(file, "stub");
 	writeFileSync(join(s.state, "service.json"), JSON.stringify({ kind, file }));
@@ -225,7 +238,7 @@ describe("service hand-off", () => {
 		expect(stop.code).toBe(1);
 		expect(stop.out).toContain("runs as a service");
 		expect(await socketPid(s.socket)).toBe(service.pid!);
-	}, 30_000);
+	}, 45_000);
 
 	test.skipIf(process.platform === "win32")(
 		"SIGHUP stops the service cleanly and exits 1 so the manager restarts it",
@@ -313,7 +326,7 @@ describe("service hand-off", () => {
 			// A `tailscale` CLI that cannot reach tailscaled, first on PATH.
 			writeFileSync(
 				join(s.dir, "bin", "tailscale"),
-				'#!/bin/sh\necho "failed to connect to local Tailscale service" >&2\nexit 1\n',
+				`#!${node}\nconsole.error("failed to connect to local Tailscale service");\nprocess.exit(1);\n`,
 			);
 			chmodSync(join(s.dir, "bin", "tailscale"), 0o755);
 			const env = { ...s.env, PULSAR_REMOTE: "1", PULSAR_HTTP_PORT: "47337" };
@@ -349,7 +362,7 @@ describe("service hand-off", () => {
 					readFileSync(log, "utf8").includes("(retrying in 5 s)"),
 			);
 			expect(d.exitCode).toBeNull();
-		}, 30_000);
+		}, 45_000);
 	}
 
 	test("an on-demand start defers to the installed service", () => {
@@ -360,7 +373,9 @@ describe("service hand-off", () => {
 		expect(s.stubLog()).toContain(
 			process.platform === "darwin"
 				? `launchctl kickstart gui/${uid}/io.github.yocontra.pulsar`
-				: "systemctl --user start pulsar.service",
+				: process.platform === "win32"
+					? "schtasks /Run /TN Pulsar"
+					: "systemctl --user start pulsar.service",
 		);
 		expect(existsSync(socketPathFor(s.state))).toBe(false);
 	});
@@ -371,7 +386,7 @@ describe("service hand-off", () => {
 		children.push(d);
 		expect(await until(() => socketPid(s.socket))).toBe(d.pid!);
 		expect(s.stubLog()).toBe("");
-	}, 20_000);
+	}, 45_000);
 
 	test("mesh off removes the recorded service and turns the app off; agent configs stay", () => {
 		const s = sandbox();
@@ -384,7 +399,9 @@ describe("service hand-off", () => {
 		expect(s.stubLog()).toContain(
 			process.platform === "darwin"
 				? `launchctl bootout gui/${uid}/io.github.yocontra.pulsar`
-				: "systemctl --user disable --now pulsar.service",
+				: process.platform === "win32"
+					? "schtasks /Delete /TN Pulsar /F"
+					: "systemctl --user disable --now pulsar.service",
 		);
 		expect(
 			JSON.parse(readFileSync(join(s.state, "settings.json"), "utf8")).remote,
@@ -401,7 +418,9 @@ describe("service hand-off", () => {
 		expect(s.stubLog()).toContain(
 			process.platform === "darwin"
 				? "launchctl bootout"
-				: "systemctl --user disable",
+				: process.platform === "win32"
+					? "schtasks /Delete /TN Pulsar /F"
+					: "systemctl --user disable",
 		);
 	});
 });

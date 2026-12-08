@@ -129,6 +129,7 @@ test("a late Dirac whisper confirms its own message when the next prompt is refu
 		`#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`,
 		{ mode: 0o700 },
 	);
+	const refuseTrigger = join(home, "refuse-next-prompt");
 	const bridge = Bun.spawn([process.execPath, cli, "acp", "dirac"], {
 		cwd: home,
 		env: {
@@ -136,6 +137,7 @@ test("a late Dirac whisper confirms its own message when the next prompt is refu
 			HOME: home,
 			PATH: `${home}${delimiter}${process.env.PATH}`,
 			DIRAC_DATA_DIR: home,
+			DIRAC_REFUSE_FILE: refuseTrigger,
 		},
 		stdin: "pipe",
 		stdout: "ignore",
@@ -156,7 +158,8 @@ test("a late Dirac whisper confirms its own message when the next prompt is refu
 		const { message: next } = await send("Reject this prompt");
 		await until(() => receipt(held.id)?.state === "delivered");
 		expect(receipt(held.id)?.detail).toContain("later turn");
-		process.kill(daemon.service.registry.get(agent)!.pid!, "SIGUSR1");
+		if (process.platform === "win32") await writeFile(refuseTrigger, "1");
+		else process.kill(daemon.service.registry.get(agent)!.pid!, "SIGUSR1");
 		await until(() => daemon.service.registry.get(agent)?.status === "idle");
 		expect(receipt(next.id)).toMatchObject({
 			state: "queued",

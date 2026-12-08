@@ -558,7 +558,12 @@ describe("PR", () => {
 		expect((await gitStatus("a", d)).gh).toBe("logged_out");
 		forgetPr(root);
 		const gitOnly = tmpFolder();
-		symlinkSync(Bun.which("git")!, join(gitOnly, "git"));
+		if (process.platform === "win32")
+			writeFileSync(
+				join(gitOnly, "git.cmd"),
+				`@echo off\r\n"${Bun.which("git")!}" %*\r\n`,
+			);
+		else symlinkSync(Bun.which("git")!, join(gitOnly, "git"));
 		process.env.PATH = gitOnly;
 		try {
 			expect(await message(createPr(d, {}))).toBe(

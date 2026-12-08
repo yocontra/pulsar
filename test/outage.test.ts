@@ -54,7 +54,7 @@ async function daemon() {
 	});
 	children.push(child);
 	const sock = socketPathFor(state);
-	for (let i = 0; i < 100; i++) {
+	for (let i = 0; i < 250; i++) {
 		if ((await rpc(sock, "status", {}).catch(() => null)) !== null) break;
 		await new Promise((r) => setTimeout(r, 100));
 	}

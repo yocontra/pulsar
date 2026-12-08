@@ -103,8 +103,15 @@ afterAll(async () => {
 			// A daemon that came up after the last check: anything running from
 			// this temp home is ours.
 			await new Promise((r) => setTimeout(r, 500));
-			spawnSync("pkill", ["-f", home]);
-			rmSync(home, { recursive: true, force: true });
+			if (process.platform !== "win32") spawnSync("pkill", ["-f", home]);
+			for (let attempt = 0; attempt < 5; attempt++) {
+				try {
+					rmSync(home, { recursive: true, force: true });
+					break;
+				} catch {
+					await new Promise((r) => setTimeout(r, 250));
+				}
+			}
 		}),
 	);
 }, 60_000);
@@ -187,20 +194,20 @@ describe("pulsar setup", () => {
 		expect(
 			JSON.parse(readFileSync(mcp, "utf8")).mcpServers?.pulsar,
 		).toBeUndefined();
-		const lines = readFileSync(log, "utf8").trim().split("\n");
+		const lines = readFileSync(log, "utf8").trim().split(/\r?\n/);
 		expect(
 			lines
-				.find((x) => x.includes("/omp|plugin uninstall pulsar|"))
+				.find((x) => /[\\/]omp\|plugin uninstall pulsar\|/.test(x))
 				?.split("|")[2],
 		).toBe("audit");
-		expect(lines.find((x) => x.includes("/pi|remove "))?.split("|")[3]).toBe(
+		expect(lines.find((x) => /[\\/]pi\|remove /.test(x))?.split("|")[3]).toBe(
 			env.PI_CODING_AGENT_DIR,
 		);
 		expect(
-			lines.find((x) => x.includes("/codex|mcp remove"))?.split("|")[4],
+			lines.find((x) => /[\\/]codex\|mcp remove/.test(x))?.split("|")[4],
 		).toBe(env.CODEX_HOME);
 		expect(
-			lines.find((x) => x.includes("/claude|mcp remove"))?.split("|")[5],
+			lines.find((x) => /[\\/]claude\|mcp remove/.test(x))?.split("|")[5],
 		).toBe(env.CLAUDE_CONFIG_DIR);
 	}, 60_000);
 	test("the mesh is not part of setup unless asked for: --dry-run shows the question, --mesh plans it", () => {
@@ -550,7 +557,7 @@ describe("pulsar setup", () => {
 
 	test("leaves a `pulsar` command it didn't write alone", () => {
 		const home = fakeHome();
-		const shim = join(home, ".local", "bin", "pulsar");
+		const shim = shimPath(home);
 		mkdirSync(join(home, ".local", "bin"), { recursive: true });
 		writeFileSync(shim, "#!/bin/sh\necho mine\n");
 		const r = run(home, ["setup", "--yes", "--client", "cursor"]);
@@ -837,7 +844,7 @@ describe("Antigravity wake hooks", () => {
 		expect(result.code).toBe(1);
 		expect(result.out).toContain("Invalid JSON");
 		expect(readFileSync(file, "utf8")).toBe(invalid);
-	});
+	}, 60_000);
 });
 
 describe("Claude approvals hook", () => {

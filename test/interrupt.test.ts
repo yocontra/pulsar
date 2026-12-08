@@ -8,7 +8,7 @@ import type { HarnessDriver } from "../src/harnesses/types.ts";
 import type { Agent } from "../src/types.ts";
 import { restoreEnv, until } from "./helpers.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "pulsar-interrupt-"));
+const dir = mkdtempSync(join(tmpdir(), "p-int-"));
 const saved = {
 	CODEX_HOME: process.env.CODEX_HOME,
 	CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,

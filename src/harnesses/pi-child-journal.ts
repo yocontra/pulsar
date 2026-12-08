@@ -76,8 +76,8 @@ class JournalLine {
 }
 
 interface Progress {
-	dev: number;
-	ino: number;
+	dev: string;
+	ino: string;
 	mtime: number;
 	ctime: number;
 	head: Buffer;
@@ -100,7 +100,7 @@ export class PiJournalIndex {
 		) WITHOUT ROWID;
 		CREATE INDEX IF NOT EXISTS temp.pi_child_recent ON pi_child_journal(path,position DESC);
 		CREATE TEMP TABLE IF NOT EXISTS pi_child_offsets (
-			path TEXT PRIMARY KEY, dev INTEGER, ino INTEGER, mtime REAL, ctime REAL,
+			path TEXT PRIMARY KEY, dev TEXT, ino TEXT, mtime REAL, ctime REAL,
 			position INTEGER, head BLOB, checkpoint BLOB
 		) WITHOUT ROWID`);
 	}
@@ -139,8 +139,8 @@ export class PiJournalIndex {
 				const offset = Number(saved.position),
 					checkpoint = Buffer.from(saved.checkpoint as Uint8Array);
 				state = {
-					dev: Number(saved.dev),
-					ino: Number(saved.ino),
+					dev: String(saved.dev),
+					ino: String(saved.ino),
 					mtime: Number(saved.mtime),
 					ctime: Number(saved.ctime),
 					head: Buffer.from(saved.head as Uint8Array),
@@ -154,8 +154,8 @@ export class PiJournalIndex {
 		}
 		let reset =
 			!state ||
-			state.dev !== st.dev ||
-			state.ino !== st.ino ||
+			state.dev !== String(st.dev) ||
+			state.ino !== String(st.ino) ||
 			state.offset > st.size;
 		if (
 			state &&
@@ -187,8 +187,8 @@ export class PiJournalIndex {
 			remove.run(path);
 			this.db.prepare("DELETE FROM pi_child_offsets WHERE path=?").run(path);
 			state = {
-				dev: st.dev,
-				ino: st.ino,
+				dev: String(st.dev),
+				ino: String(st.ino),
 				mtime: -1,
 				ctime: -1,
 				head: Buffer.alloc(0),

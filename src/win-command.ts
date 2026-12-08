@@ -73,7 +73,7 @@ async function isFileAsync(p: string): Promise<boolean> {
 	}
 }
 
-async function resolveCommandAsync(
+export async function resolveCommandAsync(
 	cmd: string,
 	env: NodeJS.ProcessEnv,
 	cwd?: string,

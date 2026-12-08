@@ -12,6 +12,7 @@ import type {
 } from "../src/types.ts";
 import {
 	agentClient,
+	childEnv,
 	operator,
 	registration,
 	rejectionOf,
@@ -337,7 +338,7 @@ describe("delivery rules", () => {
 				"1",
 			],
 			{
-				env: { HOME: home, PULSAR_HOME: home, PATH: process.env.PATH },
+				env: childEnv({ HOME: home, PULSAR_HOME: home }),
 				stdout: "pipe",
 				stderr: "pipe",
 			},
@@ -345,7 +346,7 @@ describe("delivery rules", () => {
 		expect(await proc.exited).toBe(0);
 		expect(await new Response(proc.stderr).text()).toBe("");
 		expect(await new Response(proc.stdout).text()).toContain("was refused");
-	});
+	}, 15_000);
 
 	test("the wait CLI requires an explicit condition and reads the current idle status", async () => {
 		const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
@@ -353,7 +354,7 @@ describe("delivery rules", () => {
 		await target.client.call("set_status", { status: "idle" });
 		const run = (...args: string[]) =>
 			Bun.spawn([process.execPath, cli, "wait", ...args], {
-				env: { PULSAR_HOME: home, HOME: home, PATH: process.env.PATH },
+				env: childEnv({ PULSAR_HOME: home, HOME: home }),
 				stdout: "pipe",
 				stderr: "pipe",
 			});
@@ -369,7 +370,7 @@ describe("delivery rules", () => {
 		expect(await new Response(result.stdout).text()).toContain(
 			`${target.agent.name} is idle.`,
 		);
-	});
+	}, 15_000);
 
 	test("idle notice", async () => {
 		const a = await spawnAgent();

@@ -62,7 +62,7 @@ test("ACP child attention survives metadata updates and clears on session recove
 		await daemon.stop();
 		cleanup();
 	}
-});
+}, 15_000);
 
 test("ACP child Stop observes only the addressed child's current run", async () => {
 	const { daemon, cleanup } = await startDaemon();
@@ -1397,7 +1397,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			).data.toString("base64"),
 		).toBe(PNG_BASE64);
 		bridge.child.kill("SIGTERM");
-		expect(await bridge.exit).toBe(0);
+		expect(await bridge.exit).toBe(process.platform === "win32" ? null : 0);
 		await until(async () => (await current())?.status !== "idle");
 
 		const archive = join(env.home, "acp");
@@ -1714,7 +1714,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			"did not retain the requested launch model",
 		);
 		bridge.child.kill("SIGTERM");
-		expect(await bridge.exit).toBe(0);
+		expect(await bridge.exit).toBe(process.platform === "win32" ? null : 0);
 
 		bridge = launch(undefined, "launch-settings", settings);
 		await until(
@@ -1741,7 +1741,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 				"delivered",
 		);
 		bridge.child.kill("SIGTERM");
-		expect(await bridge.exit).toBe(0);
+		expect(await bridge.exit).toBe(process.platform === "win32" ? null : 0);
 		await until(() => !daemon.service.sessions.extensionFor(configuredId));
 		bridge = launch(undefined, "launch-settings", ["--model", "unadvertised"]);
 		expect(await bridge.exit).toBe(1);

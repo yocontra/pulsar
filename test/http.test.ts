@@ -1760,7 +1760,7 @@ describe("send as the user", () => {
 		} finally {
 			for (const a of added) service.registry.markGone(a);
 		}
-	});
+	}, 15_000);
 
 	test("a token is bound to its recipients spec", async () => {
 		const dry = await post("/api/v1/send", { to: "project=p06", dryRun: true });

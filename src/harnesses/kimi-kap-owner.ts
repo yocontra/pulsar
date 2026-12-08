@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { mkdir, open, writeFile } from "node:fs/promises";
 import { basename, delimiter, dirname, join } from "node:path";
 import { bundledCliEntry } from "../client.ts";
+import { platformCommandAsync } from "../win-command.ts";
 import { acpTranscriptPath } from "./acp-transcript.ts";
 import { KIMI_SESSION } from "./kimi-state.ts";
 
@@ -14,18 +15,26 @@ export async function newKimiKapOwner(
 	env: NodeJS.ProcessEnv,
 ) {
 	const [binary, arg] = command;
-	if (
-		!binary ||
-		basename(binary) !== "kimi" ||
-		command.length !== 2 ||
-		arg !== "acp"
-	)
-		return false;
+	const name = binary
+		? basename(binary).replace(/\.(?:exe|cmd|bat)$/i, "")
+		: "";
+	if (name !== "kimi" || command.length !== 2 || arg !== "acp") return false;
+	const run = await platformCommandAsync(binary!, ["--version"], { cwd, env });
 	return new Promise<boolean>((resolve) =>
 		execFile(
-			binary,
-			["--version"],
-			{ cwd, env, encoding: "utf8", timeout: 3000, maxBuffer: 4096 },
+			run.cmd,
+			run.args,
+			{
+				cwd,
+				env,
+				encoding: "utf8",
+				timeout: 3000,
+				maxBuffer: 4096,
+				windowsHide: true,
+				...(run.windowsVerbatimArguments
+					? { windowsVerbatimArguments: true }
+					: {}),
+			},
 			(error, stdout) => resolve(!error && stdout.trim() === "2.8.1"),
 		),
 	);
@@ -44,6 +53,13 @@ export async function kimiKapPath(
 		`#!/bin/sh\nexec ${quote(process.execPath)} ${quote(cli)} "$@"\n`,
 		{ flag: "wx", mode: 0o700 },
 	);
+	if (process.platform === "win32") {
+		await writeFile(
+			join(directory, "pulsar.cmd"),
+			`@echo off\r\n"${process.execPath}" "${cli}" %*\r\n`,
+			{ flag: "wx" },
+		);
+	}
 	return original ? `${directory}${delimiter}${original}` : directory;
 }
 

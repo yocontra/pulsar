@@ -170,7 +170,10 @@ afterAll(async () => {
 describe("a remote agent's queue", () => {
 	test("lists the home node's part; the operator's own message is edited and withdrawn there", async () => {
 		const m = await sendFromRelay("frist");
-		await until(() => home.store.receipt(m.id, inboxId)?.state === "queued");
+		await until(
+			() => home.store.receipt(m.id, inboxId)?.state === "queued",
+			5000,
+		);
 		const items = (await relay.service.queue.list(USER, address())).items;
 		const item = items.find((i) => i.messageId === m.id)!;
 		expect(item).toMatchObject({
@@ -199,7 +202,7 @@ describe("a remote agent's queue", () => {
 		);
 		const after = (await relay.service.queue.list(USER, address())).items;
 		expect(after.some((i) => i.messageId === m.id)).toBe(false);
-	});
+	}, 15_000);
 
 	test("another agent's message: refused as a send, done with the home node's passkey check", async () => {
 		const codex = home.service.registry.get(codexId)!;

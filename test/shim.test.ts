@@ -72,7 +72,9 @@ describe("the pulsar command (shim)", () => {
 		);
 		removeShim(path);
 		expect(readFileSync(path, "utf8")).toContain("echo mine");
-		expect(shimScript("/n", "/c")).toContain("exec '/n' '/c' \"$@\"");
+		expect(shimScript("/n", "/c")).toContain(
+			process.platform === "win32" ? '"/n" "/c" %*' : "exec '/n' '/c' \"$@\"",
+		);
 	});
 
 	test("preserves a user-created command link when its target is missing", () => {

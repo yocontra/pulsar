@@ -11,6 +11,7 @@ import { homedir } from "node:os";
 import { dirname, join, win32 } from "node:path";
 import { daemonRuntimeFlags } from "../lazy.ts";
 import { installRoot, stateDir } from "../paths.ts";
+import { platformCommandAsync, resolveCommandAsync } from "../win-command.ts";
 
 /**
  * The always-on daemon as a user service: a launchd agent on macOS, a
@@ -43,13 +44,31 @@ export type CommandRunner = (
 	timeoutMs?: number,
 ) => Promise<CommandResult>;
 
-export const runCommand: CommandRunner = (cmd, args, timeoutMs = 10_000) =>
-	new Promise((resolve) => {
+export const runCommand: CommandRunner = async (
+	cmd,
+	args,
+	timeoutMs = 10_000,
+) => {
+	if (
+		process.platform === "win32" &&
+		!(await resolveCommandAsync(cmd, process.env))
+	) {
+		return { ok: false, stdout: "", stderr: "ENOENT", missing: true };
+	}
+	const run = await platformCommandAsync(cmd, args);
+	return new Promise((resolve) => {
 		try {
 			execFile(
-				cmd,
-				args,
-				{ timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 },
+				run.cmd,
+				run.args,
+				{
+					timeout: timeoutMs,
+					maxBuffer: 8 * 1024 * 1024,
+					windowsHide: true,
+					...(run.windowsVerbatimArguments
+						? { windowsVerbatimArguments: true }
+						: {}),
+				},
 				(err, stdout, stderr) =>
 					resolve({
 						ok: !err,
@@ -62,6 +81,7 @@ export const runCommand: CommandRunner = (cmd, args, timeoutMs = 10_000) =>
 			resolve({ ok: false, stdout: "", stderr: (e as Error).message });
 		}
 	});
+};
 
 export type ServiceKind = "launchd" | "systemd" | "schtasks";
 

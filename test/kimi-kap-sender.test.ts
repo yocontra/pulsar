@@ -433,10 +433,8 @@ test("Kimi's owning connection commits once under the exact child sender and tar
 		};
 		const readActor = (r: typeof read) =>
 			owner.client.call<{ text: string }>("kimi.send.confirm", r);
-		await expect(
-			sibling.client.call("kimi.send.confirm", read),
-		).rejects.toThrow();
-		await expect(readActor({ ...read, agent: "agent-98" })).rejects.toThrow();
+		await rejectionOf(sibling.client.call("kimi.send.confirm", read));
+		await rejectionOf(readActor({ ...read, agent: "agent-98" }));
 		const inbox = await readActor(read);
 		expect(inbox.text).toContain("ONLY FOR CHILD ZERO");
 		expect(inbox.text).not.toContain("SIBLING SECRET");

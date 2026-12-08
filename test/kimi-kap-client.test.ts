@@ -13,7 +13,10 @@ test("a killed KAP bridge terminates its own private server", async () => {
 		marker = join(directory, "stopped");
 	await writeFile(
 		binary,
-		`#!/bin/sh\nexec "${process.execPath}" "${join(directory, "server.cjs")}" "$@"\n`,
+		`#!${process.execPath}
+const path = require("node:path");
+require(path.resolve(${JSON.stringify(join(directory, "server.cjs"))}));
+`,
 	);
 	await chmod(binary, 0o700);
 	await writeFile(
@@ -41,15 +44,27 @@ test("a killed KAP bridge terminates its own private server", async () => {
 	let output = "";
 	bridge.stdout.on("data", (data) => (output += data));
 	try {
-		await until(() => /^\d+\n$/.test(output), 6000);
+		await until(() => /^\d+\r?\n$/.test(output), 6000);
+		const pid = Number(output);
 		bridge.kill("SIGKILL");
 		await closed;
-		await until(
-			async () =>
-				(await readFile(marker, "utf8").catch(() => "")) === output.trim(),
-			6000,
-		);
-		assert.ok(Number(output) > 1);
+		if (process.platform === "win32") {
+			await until(() => {
+				try {
+					process.kill(pid, 0);
+					return false;
+				} catch {
+					return true;
+				}
+			}, 6000);
+		} else {
+			await until(
+				async () =>
+					(await readFile(marker, "utf8").catch(() => "")) === output.trim(),
+				6000,
+			);
+		}
+		assert.ok(pid > 1);
 	} finally {
 		bridge.kill();
 		await closed;

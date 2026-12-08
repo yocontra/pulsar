@@ -28,6 +28,8 @@ const ID = {
 
 afterAll(cleanupRepos);
 
+const shPath = (p: string) => p.replaceAll("\\", "/");
+
 /** An executable script in a temp folder. */
 function script(dir: string, name: string, body: string): string {
 	const p = join(dir, name);
@@ -142,7 +144,7 @@ describe("writes", () => {
 		script(
 			join(repo, ".git", "hooks"),
 			"pre-commit",
-			`[ -e .git/index.lock ] && echo yes > '${held}'; sleep 30`,
+			`[ -e .git/index.lock ] && echo yes > '${shPath(held)}'; sleep 30`,
 		);
 		writeFileSync(join(repo, "a.txt"), "slow\n");
 		const t0 = Date.now();
@@ -169,7 +171,7 @@ describe("writes", () => {
 		// The worktree takes the next write.
 		const next = await runGit(repo, ["reset", "-q"]);
 		expect(next.ok).toBe(true);
-	});
+	}, 20_000);
 
 	test("writes to one worktree run one at a time, in order", async () => {
 		const repo = tmpFolder();
@@ -182,15 +184,17 @@ describe("writes", () => {
 			dir,
 			"write",
 			`set -e
-mkdir '${dir}/busy'
-echo "start $1" >> '${log}'
+mkdir '${shPath(dir)}/busy'
+echo "start $1" >> '${shPath(log)}'
 git status --porcelain
-echo "end $1" >> '${log}'
-rmdir '${dir}/busy'`,
+echo "end $1" >> '${shPath(log)}'
+rmdir '${shPath(dir)}/busy'`,
 		);
 		// With the root known, all three calls enter the queue in request order.
 		const runs = ["1", "2", "3"].map((id) =>
-			runGit(repo, ["-c", `alias.write=!${hook}`, "write", id], { root }),
+			runGit(repo, ["-c", `alias.write=!${shPath(hook)}`, "write", id], {
+				root,
+			}),
 		);
 		for (const result of await Promise.all(runs)) expect(result.ok).toBe(true);
 		expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([
@@ -241,10 +245,14 @@ describe("no prompts", () => {
 		const repo = gitRepo();
 		const dir = tmpFolder();
 		const seen = join(dir, "argv");
-		const fakeSsh = script(dir, "fake-ssh", `echo "$@" > '${seen}'; exit 255`);
+		const fakeSsh = script(
+			dir,
+			"fake-ssh",
+			`echo "$@" > '${shPath(seen)}'; exit 255`,
+		);
 		g(repo, "remote", "add", "origin", "git@example.invalid:o/r.git");
 		// core.sshCommand set by the operator: kept, with batch mode added.
-		g(repo, "config", "core.sshCommand", `${fakeSsh} -o Foo=bar`);
+		g(repo, "config", "core.sshCommand", `${shPath(fakeSsh)} -o Foo=bar`);
 		const r = await runGit(repo, ["push", "origin", "main"], {
 			timeoutMs: 20_000,
 		});
@@ -258,11 +266,14 @@ describe("no prompts", () => {
 	test("gh runs in the worktree with the same environment", async () => {
 		const repo = gitRepo();
 		const dir = tmpFolder();
-		script(
-			dir,
-			"gh",
-			'echo "cwd=$(pwd) prompt=$GH_PROMPT_DISABLED term=$GIT_TERMINAL_PROMPT args=$*"',
+		const gh = join(dir, "gh");
+		writeFileSync(
+			gh,
+			`#!${process.execPath}
+console.log(\`cwd=\${process.cwd()} prompt=\${process.env.GH_PROMPT_DISABLED} term=\${process.env.GIT_TERMINAL_PROMPT} args=\${process.argv.slice(2).join(" ")}\`);
+`,
 		);
+		chmodSync(gh, 0o755);
 		const path = process.env.PATH;
 		process.env.PATH = `${dir}${delimiter}${path}`;
 		try {
@@ -272,7 +283,7 @@ describe("no prompts", () => {
 			expect(r.ok).toBe(true);
 			if (r.ok)
 				expect(r.stdout.trim()).toBe(
-					`cwd=${realpathSync(repo)} prompt=1 term=0 args=pr view --json state`,
+					`cwd=${realpathSync.native(repo)} prompt=1 term=0 args=pr view --json state`,
 				);
 		} finally {
 			process.env.PATH = path;

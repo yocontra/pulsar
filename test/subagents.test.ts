@@ -63,7 +63,7 @@ import {
  * OpenCode's child sessions from a fake `opencode` on PATH.
  */
 
-const dir = mkdtempSync(join(tmpdir(), "pulsar-subagents-"));
+const dir = mkdtempSync(join(tmpdir(), "p-sub-"));
 const saved = {
 	CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
 	HOME: process.env.HOME,
