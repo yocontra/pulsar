@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.1 - 2026-12-08
+
+- `inspect_agent` can now read and search an agent's transcript or git diff directly over MCP (`search`, `offset`, `limit`, `file=transcript|diff`), works on recently exited agents, and drops unused `handoff/` summary clutter from brief and instructions views.
+- `set_identity` adds `inherit_from` to claim a handoff over MCP by copying the prior agent's activity and tags and marking it as `handed-off` in `list_agents`.
+- `list_agents` keeps gone agents visible for an hour with `include_gone`, separates live tool activity (`doing`) from explicit `activity`, and filters stale ghost entries.
+- Improved `pulsar handoff`, `pulsar inspect`, and `pulsar wake` CLI reliability and discovery for cross-harness handoffs.
+
 ## 2.4.0 - 2026-12-07
 
 - `pulsar setup` opens with an animated logo, shows one line per agent, and asks at most two questions. It repairs an existing install without asking. `pulsar mesh on` shows one QR code.
