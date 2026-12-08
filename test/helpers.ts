@@ -168,9 +168,13 @@ export function builtCli(): string {
 	return cli;
 }
 
+const WIN_STRIP_ENV =
+	/^(?:PATH|HOME|USERPROFILE|PULSAR_.*|XDG_.*|CLAUDE_.*|CODEX_.*|ANTIGRAVITY_.*|PI_.*|OMP_.*|OPENCODE_.*|CURSOR_.*|DIRAC_.*|KIMI_.*|QWEN_.*|VIBE_.*|GH_.*|GIT_.*|NODE_EXTRA_CA_CERTS|NO_COLOR|TZ|LC_.*|LANG)$/i;
+
 /**
- * A minimal environment for a child pulsar: on Windows, also the system
- * variables node needs (TEMP is where a pipe's lock files are).
+ * A minimal environment for a child pulsar: on Windows, keep the host's
+ * system/runtime environment (TEMP, SystemRoot, PSModulePath, etc.) while
+ * stripping Pulsar/harness test variables so child tools run normally.
  */
 export function childEnv(
 	env: Record<string, string>,
@@ -178,25 +182,15 @@ export function childEnv(
 ): Record<string, string> {
 	if (process.platform !== "win32")
 		return { PATH: [...pathDirs, "/usr/bin", "/bin"].join(":"), ...env };
-	const keep = [
-		"SystemRoot",
-		"SYSTEMROOT",
-		"TEMP",
-		"TMP",
-		"USERPROFILE",
-		"LOCALAPPDATA",
-		"APPDATA",
-		"ComSpec",
-		"PATHEXT",
-	];
-	return {
-		...Object.fromEntries(
-			keep.flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])),
-		),
-		PATH: [...pathDirs, process.env.PATH ?? ""].join(delimiter),
-		...(env.HOME && !env.USERPROFILE ? { USERPROFILE: env.HOME } : {}),
-		...env,
-	};
+	const out: Record<string, string> = {};
+	for (const [k, v] of Object.entries(process.env)) {
+		if (v !== undefined && !WIN_STRIP_ENV.test(k)) out[k] = v;
+	}
+	out.PATH = [...pathDirs, process.env.PATH ?? ""]
+		.filter(Boolean)
+		.join(delimiter);
+	if (env.HOME && !env.USERPROFILE) out.USERPROFILE = env.HOME;
+	return { ...out, ...env };
 }
 
 /**

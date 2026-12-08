@@ -62,18 +62,19 @@ function sandbox(stubExit = 0) {
 	const bin = join(dir, "bin");
 	mkdirSync(bin);
 	const log = join(dir, "stub.log");
-	for (const name of ["launchctl", "systemctl", "schtasks"]) {
-		writeFileSync(
-			join(bin, name),
-			`#!/bin/sh\necho "${name} $*" >> "${log}"\nexit ${stubExit}\n`,
-		);
-		chmodSync(join(bin, name), 0o755);
-	}
 	if (process.platform === "win32") {
 		writeFileSync(
 			join(bin, "schtasks.cmd"),
 			`@echo off\r\n"${node}" -e "require('node:fs').appendFileSync(${JSON.stringify(log)}, 'schtasks ' + process.argv.slice(1).join(' ') + '\\n'); process.exit(${stubExit})" %*\r\n`,
 		);
+	} else {
+		for (const name of ["launchctl", "systemctl"]) {
+			writeFileSync(
+				join(bin, name),
+				`#!/bin/sh\necho "${name} $*" >> "${log}"\nexit ${stubExit}\n`,
+			);
+			chmodSync(join(bin, name), 0o755);
+		}
 	}
 	const home = join(dir, "home");
 	const state = join(dir, "state");
@@ -190,18 +191,21 @@ function eagerClients(s: ReturnType<typeof sandbox>) {
 	const sock = socketPathFor(s.state);
 	const started: ChildProcess[] = [];
 	let checking = false;
-	const timer = setInterval(async () => {
-		if (checking) return;
-		checking = true;
-		try {
-			if (await socketAnswers(sock)) return;
-			const d = spawn(node, [cli, "daemon"], { env: s.env, stdio: "ignore" });
-			children.push(d);
-			started.push(d);
-		} finally {
-			checking = false;
-		}
-	}, 25);
+	const timer = setInterval(
+		async () => {
+			if (checking) return;
+			checking = true;
+			try {
+				if (await socketAnswers(sock)) return;
+				const d = spawn(node, [cli, "daemon"], { env: s.env, stdio: "ignore" });
+				children.push(d);
+				started.push(d);
+			} finally {
+				checking = false;
+			}
+		},
+		process.platform === "win32" ? 200 : 25,
+	);
 	return { started, stop: () => clearInterval(timer) };
 }
 

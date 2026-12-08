@@ -1,10 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { DaemonClient } from "../src/client.ts";
 import { Daemon } from "../src/daemon.ts";
 import { DaemonLock, serviceClaim } from "../src/daemon-lock.ts";
+import { daemonRuntimeFlags } from "../src/lazy.ts";
 import {
 	isPipe,
 	socketFileBase,
@@ -12,7 +15,7 @@ import {
 	stateDir,
 } from "../src/paths.ts";
 import { PROTOCOL_VERSION } from "../src/types.ts";
-import { rejectionOf } from "./helpers.ts";
+import { childEnv, rejectionOf } from "./helpers.ts";
 
 describe("the daemon socket on Windows (issue #2)", () => {
 	const home = mkdtempSync(join(tmpdir(), "pulsar-pipe-"));
@@ -95,5 +98,46 @@ describe("the daemon socket on Windows (issue #2)", () => {
 			else process.env.PULSAR_HOME = prev;
 			rmSync(dir, { recursive: true, force: true });
 		}
+	});
+
+	test("processStart resolves promptly in a Node child with childEnv and ignored stdin", async () => {
+		const node = execFileSync("node", ["-p", "process.execPath"], {
+			encoding: "utf8",
+		}).trim();
+		const mod = pathToFileURL(
+			join(import.meta.dir, "../src/processes.ts"),
+		).href;
+		const t0 = Date.now();
+		const result = await new Promise<{
+			code: number | null;
+			stdout: string;
+			stderr: string;
+		}>((resolve) => {
+			const child = spawn(
+				node,
+				[
+					...daemonRuntimeFlags(node),
+					"--input-type=module",
+					"-e",
+					`const { processStart } = await import(${JSON.stringify(mod)}); const s = await processStart(process.pid); console.log(JSON.stringify(s));`,
+				],
+				{
+					env: childEnv({ HOME: home }),
+					stdio: ["ignore", "pipe", "pipe"],
+				},
+			);
+			let stdout = "";
+			let stderr = "";
+			child.stdout.on("data", (d) => (stdout += d));
+			child.stderr.on("data", (d) => (stderr += d));
+			child.once("close", (code) => resolve({ code, stdout, stderr }));
+		});
+		expect({ ...result, elapsed: Date.now() - t0 }).toMatchObject({
+			code: 0,
+			stderr: "",
+		});
+		const start = JSON.parse(result.stdout.trim()) as string | null;
+		expect(start).toBeString();
+		expect(Date.now() - t0).toBeLessThan(10_000);
 	});
 });

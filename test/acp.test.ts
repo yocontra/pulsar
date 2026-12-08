@@ -1642,14 +1642,14 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		expect(competing.output()).not.toContain("Fixture received session/close");
 		expect(await readFile(importedPath, "utf8")).toBe(savedHistory);
 		bridge.child.kill("SIGTERM");
-		expect(await bridge.exit).toBe(0);
+		expect(await bridge.exit).toBe(process.platform === "win32" ? null : 0);
 		bridge = launch(imported, "provider-archive-resume");
 		await until(
 			() => bridge?.output().includes(`ACP session ${imported}`) === true,
 		);
 		expect(await readFile(importedPath, "utf8")).toBe(savedHistory);
 		bridge.child.kill("SIGTERM");
-		expect(await bridge.exit).toBe(0);
+		expect(await bridge.exit).toBe(process.platform === "win32" ? null : 0);
 
 		const capped = "fixture/provider-archive-cap";
 		bridge = launch(capped, "provider-archive-cap");
@@ -1671,7 +1671,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			text: expect.stringContaining("history is partial"),
 		});
 		bridge.child.kill("SIGTERM");
-		expect(await bridge.exit).toBe(0);
+		expect(await bridge.exit).toBe(process.platform === "win32" ? null : 0);
 
 		const configuredId = "antigravity:fixture%2Fconfigured";
 		const settings = ["--model", "fixture-plan", "--effort", "high"];
