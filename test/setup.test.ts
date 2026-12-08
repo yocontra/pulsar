@@ -7,7 +7,6 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
-	readlinkSync,
 	rmSync,
 	symlinkSync,
 	utimesSync,
@@ -15,7 +14,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { builtCli } from "./helpers.ts";
+import { currentBuild } from "../src/setup/build.ts";
+import { builtCli, childEnv } from "./helpers.ts";
 
 const root = join(import.meta.dir, "..");
 const cli = join(root, "dist", "cli.js");
@@ -40,8 +40,7 @@ function run(
 }
 
 function cliEnv(home: string, extraEnv: Record<string, string> = {}) {
-	return {
-		PATH: "/usr/bin:/bin",
+	return childEnv({
 		HOME: home,
 		PULSAR_HOME: join(home, ".pulsar-state"),
 		PULSAR_INSTALL_ROOT: join(home, ".pulsar-install"),
@@ -50,7 +49,7 @@ function cliEnv(home: string, extraEnv: Record<string, string> = {}) {
 		// A daemon setup starts must not scan (and message) real sessions.
 		PULSAR_NO_SCAN: "1",
 		...extraEnv,
-	};
+	});
 }
 
 /** `run` without blocking, so the homes can be cleaned up side by side. */
@@ -474,7 +473,7 @@ describe("pulsar setup", () => {
 			join(self, "dist", "cli.js"),
 		);
 		expect(r.code).toBe(0);
-		const version = readlinkSync(join(install, "current"));
+		const version = currentBuild(install);
 		// The newest ten: this version, the copy setup ran from, and the
 		// eight newest old builds (the daemon serves their app files to pages
 		// still on them); the four oldest go.

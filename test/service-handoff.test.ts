@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { socketPathFor } from "../src/paths.ts";
 import { readFrames, writeFrame } from "../src/rpc.ts";
-import { builtCli } from "./helpers.ts";
+import { builtCli, childEnv } from "./helpers.ts";
 
 /**
  * The on-demand daemon and the always-on service never run side by side.
@@ -73,14 +73,16 @@ function sandbox(stubExit = 0) {
 	const state = join(dir, "state");
 	mkdirSync(home);
 	mkdirSync(state, { mode: 0o700 });
-	const env = {
-		PATH: `${bin}:/usr/bin:/bin`,
-		HOME: home,
-		PULSAR_HOME: state,
-		PULSAR_INSTALL_ROOT: join(dir, "install"),
-		PULSAR_NO_MESH: "1",
-		PULSAR_NO_SCAN: "1",
-	};
+	const env = childEnv(
+		{
+			HOME: home,
+			PULSAR_HOME: state,
+			PULSAR_INSTALL_ROOT: join(dir, "install"),
+			PULSAR_NO_MESH: "1",
+			PULSAR_NO_SCAN: "1",
+		},
+		[bin],
+	);
 	const stubLog = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
 	return { dir, home, state, socket: socketPathFor(state), env, stubLog };
 }

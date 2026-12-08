@@ -16,7 +16,11 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ensureDir, KEEP_BUILDS } from "../src/paths.ts";
-import { buildIsCurrent, installBuild } from "../src/setup/build.ts";
+import {
+	buildIsCurrent,
+	currentBuild,
+	installBuild,
+} from "../src/setup/build.ts";
 
 test("same-version setup keeps running code intact and only switches complete builds", async () => {
 	const tmp = mkdtempSync(join(tmpdir(), "p-build-"));
@@ -30,9 +34,9 @@ test("same-version setup keeps running code intact and only switches complete bu
 		const cli = join(dist, "cli.js");
 		writeFileSync(cli, "first build");
 		await installBuild(source, root, "1.0.0");
-		const first = readlinkSync(current);
+		const first = currentBuild(root);
 		await installBuild(source, root, "1.0.0");
-		expect(readlinkSync(current)).toBe(first);
+		expect(currentBuild(root)).toBe(first);
 		writeFileSync(cli, "second build");
 		// A socket cannot be copied. Even after cli.js was staged, the active
 		// tree must remain complete and the staging directory must be removed.
@@ -56,10 +60,10 @@ test("same-version setup keeps running code intact and only switches complete bu
 			"first build",
 		);
 		expect(readdirSync(root)).toHaveLength(3);
-		const damaged = readlinkSync(current);
+		const damaged = currentBuild(root);
 		rmSync(join(current, "dist", "cli.js"));
 		await installBuild(source, root, "1.0.0");
-		expect(readlinkSync(current)).not.toBe(damaged);
+		expect(currentBuild(root)).not.toBe(damaged);
 		expect(readFileSync(join(current, "dist", "cli.js"), "utf8")).toBe(
 			"second build",
 		);
@@ -78,7 +82,9 @@ test("a state directory removed between uses is recreated with private permissio
 		rmSync(dir, { recursive: true });
 		await Promise.all([ensureDir(dir), ensureDir(dir)]);
 		expect(existsSync(dir)).toBe(true);
-		expect(statSync(dir).mode & 0o777).toBe(0o700);
+		// Windows has no POSIX modes.
+		if (process.platform !== "win32")
+			expect(statSync(dir).mode & 0o777).toBe(0o700);
 	} finally {
 		rmSync(tmp, { recursive: true, force: true });
 	}
@@ -145,7 +151,7 @@ test("buildIsCurrent is read-only and matches what installBuild would do", async
 		expect((await installBuild(source, root, "1.0.0")).changed).toBe(false);
 		expect(buildIsCurrent(source, root, "1.1.0")).toBe(false);
 		// A damaged copy is not current, and installBuild repairs it.
-		const target = join(root, readlinkSync(join(root, "current")));
+		const target = join(root, currentBuild(root));
 		writeFileSync(join(target, "dist", "cli.js"), "damaged");
 		expect(buildIsCurrent(source, root, "1.0.0")).toBe(false);
 		expect((await installBuild(source, root, "1.0.0")).changed).toBe(true);

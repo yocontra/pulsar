@@ -4,10 +4,10 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { socketPathFor } from "../src/paths.ts";
+import { socketFileBase, socketPathFor } from "../src/paths.ts";
 import { MAX_RETIRED } from "../src/service/sessions.ts";
 import { MAX_CONNECTIONS } from "../src/transport/socket.ts";
-import { builtCli } from "./helpers.ts";
+import { builtCli, childEnv } from "./helpers.ts";
 
 /**
  * The 2.0 outage (a 1.x extension opening a connection per retry, never
@@ -34,14 +34,13 @@ async function daemon() {
 	mkdirSync(join(dir, "home"));
 	mkdirSync(state, { mode: 0o700 });
 	const child = spawn(node, [builtCli(), "daemon"], {
-		env: {
-			PATH: "/usr/bin:/bin",
+		env: childEnv({
 			HOME: join(dir, "home"),
 			PULSAR_HOME: state,
 			PULSAR_INSTALL_ROOT: join(dir, "install"),
 			PULSAR_NO_MESH: "1",
 			PULSAR_NO_SCAN: "1",
-		},
+		}),
 		stdio: "ignore",
 	});
 	children.push(child);
@@ -223,13 +222,13 @@ describe("clients don't start daemons in a burst", () => {
 		const t = Date.now() + 10 * SPAWN_GAP_MS;
 		// A live daemon holds the lock (busy, not accepting): don't start another.
 		writeFileSync(
-			`${sock}.lock`,
+			`${socketFileBase(sock)}.lock`,
 			`${process.ppid}\n${(await processStart(process.ppid)) ?? ""}\n`,
 		);
 		expect(await maySpawn(sock, t)).toBe(false);
-		rm(`${sock}.lock`);
+		rm(`${socketFileBase(sock)}.lock`);
 		// Another client started one a moment ago (the stamp is fresh).
-		writeFileSync(`${sock}.spawn`, "");
+		writeFileSync(`${socketFileBase(sock)}.spawn`, "");
 		expect(await maySpawn(sock, Date.now())).toBe(false);
 		// Later, one start; then this client waits out the gap.
 		expect(await maySpawn(sock, t)).toBe(true);

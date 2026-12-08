@@ -8,7 +8,7 @@ import {
 	statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { DaemonClient } from "../src/client.ts";
 import { Daemon, type DaemonOptions } from "../src/daemon.ts";
 import { socketPathFor } from "../src/paths.ts";
@@ -166,4 +166,35 @@ export function builtCli(): string {
 		chmodSync(cli, 0o755);
 	}
 	return cli;
+}
+
+/**
+ * A minimal environment for a child pulsar: on Windows, also the system
+ * variables node needs (TEMP is where a pipe's lock files are).
+ */
+export function childEnv(
+	env: Record<string, string>,
+	pathDirs: string[] = [],
+): Record<string, string> {
+	if (process.platform !== "win32")
+		return { PATH: [...pathDirs, "/usr/bin", "/bin"].join(":"), ...env };
+	const keep = [
+		"SystemRoot",
+		"SYSTEMROOT",
+		"TEMP",
+		"TMP",
+		"USERPROFILE",
+		"LOCALAPPDATA",
+		"APPDATA",
+		"ComSpec",
+		"PATHEXT",
+	];
+	return {
+		...Object.fromEntries(
+			keep.flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])),
+		),
+		PATH: [...pathDirs, process.env.PATH ?? ""].join(delimiter),
+		...(env.HOME && !env.USERPROFILE ? { USERPROFILE: env.HOME } : {}),
+		...env,
+	};
 }
