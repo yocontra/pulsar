@@ -33,9 +33,6 @@ import {
 	startDaemon,
 } from "./helpers.ts";
 
-/** A folder that exists on every platform (no /tmp on Windows). */
-const TMP = tmpdir();
-
 const claudeDir = mkdtempSync(join(tmpdir(), "pulsar-switch-"));
 mkdirSync(join(claudeDir, "sessions"));
 const previousConfig = process.env.CLAUDE_CONFIG_DIR;
@@ -47,7 +44,7 @@ function record(sessionId: string, status = "idle", name = "lead-session") {
 		JSON.stringify({
 			pid: process.pid,
 			sessionId,
-			cwd: TMP,
+			cwd: "/tmp",
 			name,
 			status,
 		}),
@@ -88,7 +85,7 @@ async function staleMcp(sessionId: string) {
 			harness: "claude",
 			sessionId,
 			pid: process.pid,
-			cwd: TMP,
+			cwd: "/tmp",
 			role: "mcp",
 		}),
 	);
@@ -152,7 +149,7 @@ describe("a Claude process that switched sessions", () => {
 				harness: "claude",
 				sessionId: "sess-a3",
 				pid: process.pid,
-				cwd: TMP,
+				cwd: "/tmp",
 				role: "mcp",
 				meta: { claudeName: "old-name" },
 			}),
@@ -222,7 +219,7 @@ describe("a Claude process that switched sessions", () => {
 			JSON.stringify({
 				pid: process.pid,
 				sessionId: "sess-c1",
-				cwd: TMP,
+				cwd: "/tmp",
 				status: "waiting",
 				waitingFor: "permission prompt",
 			}),
@@ -238,7 +235,7 @@ describe("a Claude process that switched sessions", () => {
 				JSON.stringify({
 					pid: process.pid,
 					sessionId: "sess-c1",
-					cwd: TMP,
+					cwd: "/tmp",
 					status: "waiting",
 					waitingFor: "dialog open",
 				}),
@@ -359,7 +356,7 @@ describe("a Claude process that switched sessions", () => {
 				JSON.stringify({
 					pid: process.pid,
 					sessionId: "sess-d1",
-					cwd: TMP,
+					cwd: "/tmp",
 					status: "waiting",
 					waitingFor,
 				}),
