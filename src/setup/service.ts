@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { access, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { daemonRuntimeFlags } from "../lazy.ts";
 import { installRoot, stateDir } from "../paths.ts";
 
@@ -160,9 +160,12 @@ function windowsVariables(
 	node: string,
 ): Record<string, string> {
 	const pathKey = Object.keys(env).find((k) => k.toUpperCase() === "PATH");
-	const tailscale = join(env.ProgramFiles ?? "C:\\Program Files", "Tailscale");
+	const tailscale = win32.join(
+		env.ProgramFiles ?? "C:\\Program Files",
+		"Tailscale",
+	);
 	const path = [
-		dirname(node),
+		win32.dirname(node),
 		tailscale,
 		...(pathKey ? (env[pathKey] ?? "").split(";") : []),
 	].filter(Boolean);
@@ -184,7 +187,7 @@ function serviceKind(platform: NodeJS.Platform): ServiceKind | null {
 function serviceFile(env: ServiceEnv, kind: ServiceKind): string {
 	// Windows: the launcher script the task runs (the task itself lives in
 	// Task Scheduler, registered from `taskXml`).
-	if (kind === "schtasks") return join(env.stateDir, "service.vbs");
+	if (kind === "schtasks") return win32.join(env.stateDir, "service.vbs");
 	if (kind === "launchd")
 		return join(env.home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`);
 	const config = env.configHome ?? join(env.home, ".config");
@@ -193,7 +196,9 @@ function serviceFile(env: ServiceEnv, kind: ServiceKind): string {
 
 /** The CLI the service runs: always the `current` link, so upgrades only restart it. */
 export function serviceCli(env: ServiceEnv): string {
-	return join(env.installDir, "dist", "cli.js");
+	return env.platform === "win32"
+		? win32.join(env.installDir, "dist", "cli.js")
+		: join(env.installDir, "dist", "cli.js");
 }
 
 function serviceArgs(env: ServiceEnv): string[] {
@@ -298,12 +303,14 @@ export function winQuote(arg: string): string {
  */
 export function windowsLauncher(env: ServiceEnv): string {
 	const cmd = serviceArgs(env).map(winQuote).join(" ");
-	const log = join(env.stateDir, "service.log");
+	const log = win32.join(env.stateDir, "service.log");
 	const vars = Object.entries(env.env)
 		.map(([k, v]) => `e(${vbs(k)}) = ${vbs(v)}`)
 		.join("\r\n");
 	return [
 		"' Pulsar background service (written by pulsar setup).",
+		// The command as JSON, for `pulsar doctor` to read back.
+		`' args: ${JSON.stringify(serviceArgs(env))}`,
 		'Set sh = CreateObject("WScript.Shell")',
 		'Set e = sh.Environment("Process")',
 		vars,
@@ -729,13 +736,15 @@ export async function serviceStatus(
 	};
 }
 
-/** The node command line a launcher runs, split into words (best effort, for doctor). */
+/** The command a launcher runs, from its `' args:` line (for doctor). */
 export function launcherArgs(launcher: string): string[] {
-	const line = /cmd\.exe \/d \/c " & "(.*) >> /.exec(launcher)?.[1];
-	if (!line) return [];
-	return [
-		...line.replace(/""/g, '"').matchAll(/"((?:[^"\\]|\\.)*)"|(\S+)/g),
-	].map((m) => (m[1] !== undefined ? m[1].replace(/\\"/g, '"') : m[2]!));
+	const line = /^' args: (.*)$/m.exec(launcher)?.[1];
+	try {
+		const args = line ? JSON.parse(line) : [];
+		return Array.isArray(args) ? args.map(String) : [];
+	} catch {
+		return [];
+	}
 }
 
 /** The `<string>`s of a plist's ProgramArguments array. */
