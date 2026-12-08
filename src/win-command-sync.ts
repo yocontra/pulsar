@@ -1,7 +1,12 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import crossSpawn from "cross-spawn";
-import { type PlatformCommand, parseShebang } from "./win-command.ts";
+import {
+	envValue,
+	type PlatformCommand,
+	parseShebang,
+	pathext,
+} from "./win-command.ts";
 
 type Parse = (
 	command: string,
@@ -24,14 +29,8 @@ const isFile = (p: string) => {
 
 function extensionless(cmd: string, env: NodeJS.ProcessEnv): string | null {
 	if (/[\\/]/.test(cmd)) return isFile(cmd) ? cmd : null;
-	const get = (name: string) => {
-		const key = Object.keys(env).find((k) => k.toUpperCase() === name);
-		return key ? (env[key] ?? "") : "";
-	};
-	const exts = (get("PATHEXT") || ".COM;.EXE;.BAT;.CMD")
-		.split(";")
-		.filter(Boolean);
-	for (const dir of get("PATH").split(delimiter)) {
+	const exts = pathext(env);
+	for (const dir of envValue(env, "PATH").split(delimiter)) {
 		if (!dir) continue;
 		if (isFile(join(dir, cmd))) return join(dir, cmd);
 		if (exts.some((e) => isFile(join(dir, cmd + e)))) return null;

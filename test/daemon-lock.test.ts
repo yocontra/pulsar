@@ -51,6 +51,14 @@ function sandbox() {
 	return { state, env };
 }
 
+function seedLock(state: string, content: string) {
+	const path = socketPathFor(state);
+	const lockFile = `${socketFileBase(path)}.lock`;
+	mkdirSync(dirname(lockFile), { recursive: true });
+	writeFileSync(lockFile, content);
+	return { path, lockFile, lock: new DaemonLock(path) };
+}
+
 function startDaemon(env: Record<string, string>) {
 	const cli = builtCli();
 	const child = spawn(node, [cli, "daemon"], { env, stdio: "ignore" });
@@ -196,46 +204,37 @@ describe("one daemon per state folder", () => {
 
 	test("a lock left by a dead process is taken; a live holder's is not", async () => {
 		const { state } = sandbox();
-		const path = socketPathFor(state);
-		const lockBase = socketFileBase(path);
-		mkdirSync(dirname(lockBase), { recursive: true });
-		writeFileSync(`${lockBase}.lock`, "999999\n");
-		const lock = new DaemonLock(path);
+		const { path, lockFile, lock } = seedLock(state, "999999\n");
 		expect(await lock.acquire()).toBe(true);
 		expect(await lock.holder()).toBe(process.pid);
 		// Held by another live process (the test runner's parent): refused.
 		const other = new DaemonLock(path);
 		writeFileSync(
-			`${socketFileBase(path)}.lock`,
+			lockFile,
 			`${process.ppid}\n${(await processStart(process.ppid)) ?? ""}\n`,
 		);
 		expect(await other.acquire()).toBe(false);
 		// A lock from before start times were kept (pid only): refused too.
-		writeFileSync(`${socketFileBase(path)}.lock`, `${process.ppid}\n`);
+		writeFileSync(lockFile, `${process.ppid}\n`);
 		expect(await other.acquire()).toBe(false);
 		await lock.release();
 	});
 
 	test("a stale lock replaced by another starter while ps ran is not removed", async () => {
 		const { state } = sandbox();
-		const path = socketPathFor(state);
-		const lockBase = socketFileBase(path);
-		mkdirSync(dirname(lockBase), { recursive: true });
-		writeFileSync(`${lockBase}.lock`, "999999\n");
+		const { lockFile, lock } = seedLock(state, "999999\n");
 		const winner = `${process.ppid}\n${(await processStart(process.ppid)) ?? ""}\n`;
-		const lock = new DaemonLock(path);
 		const self = lock as unknown as {
 			live: (h: { pid: number; start: string | null }) => Promise<boolean>;
 		};
 		const realLive = self.live.bind(lock);
 		self.live = async (held) => {
 			// While this starter's `ps` runs, another removes the stale lock and takes it.
-			if (held.pid === 999999)
-				writeFileSync(`${socketFileBase(path)}.lock`, winner);
+			if (held.pid === 999999) writeFileSync(lockFile, winner);
 			return realLive(held);
 		};
 		expect(await lock.acquire()).toBe(false);
-		expect(readFileSync(`${socketFileBase(path)}.lock`, "utf8")).toBe(winner);
+		expect(readFileSync(lockFile, "utf8")).toBe(winner);
 	});
 
 	test("a live holder's start time reads the same under any TZ or locale", async () => {
@@ -262,19 +261,15 @@ describe("one daemon per state folder", () => {
 
 	test("a stale lock whose pid now names another process is taken (pid reuse after a reboot)", async () => {
 		const { state } = sandbox();
-		const path = socketPathFor(state);
-		const lockBase = socketFileBase(path);
-		mkdirSync(dirname(lockBase), { recursive: true });
 		// A live pid, but not the process that took the lock: it started at another time.
-		writeFileSync(
-			`${lockBase}.lock`,
+		const { lockFile, lock } = seedLock(
+			state,
 			`${process.ppid}\nThu Jan  1 00:00:00 1970\n`,
 		);
-		const lock = new DaemonLock(path);
 		expect(await lock.acquire()).toBe(true);
-		expect(
-			readFileSync(`${socketFileBase(path)}.lock`, "utf8").split("\n")[1],
-		).toBe((await processStart(process.pid)) ?? "");
+		expect(readFileSync(lockFile, "utf8").split("\n")[1]).toBe(
+			(await processStart(process.pid)) ?? "",
+		);
 		await lock.release();
 	});
 });

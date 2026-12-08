@@ -12,16 +12,7 @@ export interface ProcessInfo {
  * `processSnapshot`.
  */
 export async function processTable(): Promise<Map<number, ProcessInfo>> {
-	if (WINDOWS && !process.env.PULSAR_PS)
-		return (await windowsTable("user")) ?? new Map();
-	// Bounded: ps can stall on a busy machine (reading the args of processes
-	// in odd states).
-	const r = await exec(psCommand(), ["-axo", "pid=,ppid=,args="], {
-		maxBuffer: 32 * 1024 * 1024,
-		timeoutMs: 5000,
-		lane: "user",
-	});
-	return r.ok ? parsePs(r.stdout) : new Map();
+	return (await fetchProcessTable("user")) ?? new Map();
 }
 
 const WINDOWS = process.platform === "win32";
@@ -108,6 +99,20 @@ export async function processSnapshot(
 	);
 }
 
+async function fetchProcessTable(
+	lane: Lane,
+): Promise<Map<number, ProcessInfo> | null> {
+	if (WINDOWS && !process.env.PULSAR_PS) return windowsTable(lane);
+	// Bounded: ps can stall on a busy machine (reading the args of processes
+	// in odd states).
+	const r = await exec(psCommand(), ["-axo", "pid=,ppid=,args="], {
+		maxBuffer: 32 * 1024 * 1024,
+		timeoutMs: 5000,
+		lane,
+	});
+	return r.ok ? parsePs(r.stdout) : null;
+}
+
 /**
  * Like `processSnapshot`, but null when `ps` failed now (no fallback to an
  * older table), for callers that must tell "no such process" from "could
@@ -121,15 +126,7 @@ export function freshProcessSnapshot(
 	const age = snapshot ? Date.now() - snapshot.at : -1;
 	if (snapshot && age >= 0 && age < maxAgeMs)
 		return Promise.resolve(snapshot.table);
-	pending ??= (
-		WINDOWS && !process.env.PULSAR_PS
-			? windowsTable(lane)
-			: exec(psCommand(), ["-axo", "pid=,ppid=,args="], {
-					maxBuffer: 32 * 1024 * 1024,
-					timeoutMs: 5000,
-					lane,
-				}).then((r) => (r.ok ? parsePs(r.stdout) : null))
-	)
+	pending ??= fetchProcessTable(lane)
 		.then((table) => {
 			if (!table?.size) {
 				snapshot = null;

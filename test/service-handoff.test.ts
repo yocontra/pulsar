@@ -144,27 +144,62 @@ function socketPid(path: string): Promise<number | null> {
 }
 
 function writeRecord(s: ReturnType<typeof sandbox>) {
-	const kind =
-		process.platform === "darwin"
-			? "launchd"
-			: process.platform === "win32"
-				? "schtasks"
-				: "systemd";
-	const file =
-		kind === "launchd"
-			? join(
-					s.home,
-					"Library",
-					"LaunchAgents",
-					"io.github.yocontra.pulsar.plist",
-				)
-			: kind === "schtasks"
-				? join(s.state, "service.vbs")
-				: join(s.home, ".config", "systemd", "user", "pulsar.service");
+	let kind: string;
+	let file: string;
+	if (process.platform === "darwin") {
+		kind = "launchd";
+		file = join(
+			s.home,
+			"Library",
+			"LaunchAgents",
+			"io.github.yocontra.pulsar.plist",
+		);
+	} else if (process.platform === "win32") {
+		kind = "schtasks";
+		file = join(s.state, "service.vbs");
+	} else {
+		kind = "systemd";
+		file = join(s.home, ".config", "systemd", "user", "pulsar.service");
+	}
 	mkdirSync(join(file, ".."), { recursive: true });
 	writeFileSync(file, "stub");
 	writeFileSync(join(s.state, "service.json"), JSON.stringify({ kind, file }));
 	return file;
+}
+
+/** Start `daemon --service` and wait until it owns `s.socket`. */
+async function startService(s: ReturnType<typeof sandbox>, ms: number) {
+	const service = spawn(node, [cli, "daemon", "--service"], {
+		env: s.env,
+		stdio: ["ignore", "ignore", "pipe"],
+	});
+	children.push(service);
+	let stderr = "";
+	service.stderr.on("data", (chunk) => {
+		stderr = (stderr + chunk).slice(-4000);
+	});
+	try {
+		await until(async () => {
+			if (service.exitCode !== null || service.signalCode !== null)
+				throw Error(
+					`service exited: ${service.exitCode ?? service.signalCode}`,
+				);
+			return (await socketPid(s.socket)) === service.pid ? true : null;
+		}, ms);
+	} catch (cause) {
+		const log = join(s.state, "daemon.log");
+		throw new Error(
+			[
+				"Service did not take over the socket.",
+				stderr,
+				existsSync(log) ? readFileSync(log, "utf8") : "No daemon log",
+			]
+				.filter(Boolean)
+				.join("\n"),
+			{ cause },
+		);
+	}
+	return service;
 }
 
 function socketAnswers(path: string): Promise<boolean> {
@@ -234,36 +269,7 @@ describe("service hand-off", () => {
 		expect(ambiguous.code).toBe(1);
 		expect(ambiguous.out).toContain("usage: pulsar interrupt");
 
-		const service = spawn(node, [cli, "daemon", "--service"], {
-			env: s.env,
-			stdio: ["ignore", "ignore", "pipe"],
-		});
-		children.push(service);
-		let stderr = "";
-		service.stderr.on("data", (chunk) => {
-			stderr = (stderr + chunk).slice(-4000);
-		});
-		try {
-			await until(async () => {
-				if (service.exitCode !== null || service.signalCode !== null)
-					throw Error(
-						`service exited: ${service.exitCode ?? service.signalCode}`,
-					);
-				return (await socketPid(s.socket)) === service.pid ? true : null;
-			}, 40_000);
-		} catch (cause) {
-			const log = join(s.state, "daemon.log");
-			throw new Error(
-				[
-					"Service did not take over the socket.",
-					stderr,
-					existsSync(log) ? readFileSync(log, "utf8") : "No daemon log",
-				]
-					.filter(Boolean)
-					.join("\n"),
-				{ cause },
-			);
-		}
+		const service = await startService(s, 40_000);
 		await until(() => (ondemand.exitCode !== null ? true : null));
 		expect(ondemand.exitCode).toBe(0);
 
@@ -307,36 +313,7 @@ describe("service hand-off", () => {
 		expect(await until(() => socketPid(socket))).toBe(first.pid!);
 		const clients = eagerClients(s);
 		try {
-			const service = spawn(node, [cli, "daemon", "--service"], {
-				env: s.env,
-				stdio: ["ignore", "ignore", "pipe"],
-			});
-			children.push(service);
-			let stderr = "";
-			service.stderr.on("data", (chunk) => {
-				stderr = (stderr + chunk).slice(-4000);
-			});
-			try {
-				await until(async () => {
-					if (service.exitCode !== null || service.signalCode !== null)
-						throw Error(
-							`service exited: ${service.exitCode ?? service.signalCode}`,
-						);
-					return (await socketPid(socket)) === service.pid ? true : null;
-				}, 30_000);
-			} catch (cause) {
-				const log = join(s.state, "daemon.log");
-				throw new Error(
-					[
-						"Service did not take over the socket.",
-						stderr,
-						existsSync(log) ? readFileSync(log, "utf8") : "No daemon log",
-					]
-						.filter(Boolean)
-						.join("\n"),
-					{ cause },
-				);
-			}
+			const service = await startService(s, 30_000);
 			// Past the old 10 s give-up: the service is still the one serving.
 			await new Promise((r) => setTimeout(r, 12_000));
 			expect(service.exitCode).toBeNull();

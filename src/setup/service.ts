@@ -121,6 +121,17 @@ export function serviceEnv(run: CommandRunner = runCommand): ServiceEnv {
 	};
 }
 
+/** The pulsar and XDG variables kept on every platform. */
+const KEPT = [
+	"PULSAR_HOME",
+	"PULSAR_INSTALL_ROOT",
+	"PULSAR_HTTP_PORT",
+	// A private CA root for Node versions without tls.setDefaultCACertificates.
+	"NODE_EXTRA_CA_CERTS",
+	"XDG_STATE_HOME",
+	"XDG_DATA_HOME",
+];
+
 /**
  * PATH for the service (node's folder, the usual Tailscale CLI places, the
  * system folders) plus the pulsar and XDG variables setup ran with, so the
@@ -131,7 +142,17 @@ export function serviceVariables(
 	node: string,
 	platform: NodeJS.Platform = process.platform,
 ): Record<string, string> {
-	if (platform === "win32") return windowsVariables(env, node);
+	const out: Record<string, string> = {
+		PATH: platform === "win32" ? windowsPath(env, node) : unixPath(node),
+	};
+	for (const key of KEPT) {
+		const v = env[key];
+		if (v) out[key] = v;
+	}
+	return out;
+}
+
+function unixPath(node: string): string {
 	const path = [
 		dirname(node),
 		"/opt/homebrew/bin",
@@ -142,43 +163,14 @@ export function serviceVariables(
 		"/usr/sbin",
 		"/sbin",
 	];
-	const out: Record<string, string> = {
-		PATH: [...new Set(path)].join(":"),
-	};
-	for (const key of [
-		"PULSAR_HOME",
-		"PULSAR_INSTALL_ROOT",
-		"PULSAR_HTTP_PORT",
-		// A private CA root for Node versions without tls.setDefaultCACertificates.
-		"NODE_EXTRA_CA_CERTS",
-		"XDG_STATE_HOME",
-		"XDG_DATA_HOME",
-	]) {
-		const v = env[key];
-		if (v) out[key] = v;
-	}
-	return out;
+	return [...new Set(path)].join(":");
 }
-
-/** The pulsar and XDG variables, as on Unix (the shared part of `serviceVariables`). */
-const KEPT = [
-	"PULSAR_HOME",
-	"PULSAR_INSTALL_ROOT",
-	"PULSAR_HTTP_PORT",
-	"NODE_EXTRA_CA_CERTS",
-	"XDG_STATE_HOME",
-	"XDG_DATA_HOME",
-];
 
 /**
  * Windows: the task's process starts with the user's own environment, so
- * only what setup ran with is kept, with node's and Tailscale's folders put
- * first on PATH.
+ * node's and Tailscale's folders are put first on the caller's PATH.
  */
-function windowsVariables(
-	env: NodeJS.ProcessEnv,
-	node: string,
-): Record<string, string> {
+function windowsPath(env: NodeJS.ProcessEnv, node: string): string {
 	const pathKey = Object.keys(env).find((k) => k.toUpperCase() === "PATH");
 	const tailscale = win32.join(
 		env.ProgramFiles ?? "C:\\Program Files",
@@ -189,12 +181,7 @@ function windowsVariables(
 		tailscale,
 		...(pathKey ? (env[pathKey] ?? "").split(";") : []),
 	].filter(Boolean);
-	const out: Record<string, string> = { PATH: [...new Set(path)].join(";") };
-	for (const key of KEPT) {
-		const v = env[key];
-		if (v) out[key] = v;
-	}
-	return out;
+	return [...new Set(path)].join(";");
 }
 
 function serviceKind(platform: NodeJS.Platform): ServiceKind | null {

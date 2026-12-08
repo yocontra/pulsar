@@ -13,12 +13,12 @@ const IS_EXECUTABLE = /\.(?:com|exe)$/i;
 const IS_CMD_SHIM = /node_modules[\\/].bin[\\/][^\\/]+\.cmd$/i;
 const META_CHARS = /([()\][%!^"`<>&|;, *?])/g;
 
-function envValue(env: NodeJS.ProcessEnv, name: string): string {
+export function envValue(env: NodeJS.ProcessEnv, name: string): string {
 	const key = Object.keys(env).find((k) => k.toUpperCase() === name);
 	return key ? (env[key] ?? "") : "";
 }
 
-function pathext(env: NodeJS.ProcessEnv): string[] {
+export function pathext(env: NodeJS.ProcessEnv): string[] {
 	return (envValue(env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD")
 		.split(";")
 		.filter(Boolean);
@@ -73,28 +73,30 @@ async function isFileAsync(p: string): Promise<boolean> {
 	}
 }
 
+async function resolveWithExts(
+	base: string,
+	exts: string[],
+): Promise<string | undefined> {
+	if (await isFileAsync(base)) return base;
+	for (const ext of exts) {
+		if (await isFileAsync(base + ext)) return base + ext;
+	}
+	return undefined;
+}
+
 export async function resolveCommandAsync(
 	cmd: string,
 	env: NodeJS.ProcessEnv,
 	cwd?: string,
 ): Promise<string | undefined> {
 	const exts = pathext(env);
-	if (/[\\/]/.test(cmd)) {
-		const target = cwd ? resolve(cwd, cmd) : cmd;
-		if (await isFileAsync(target)) return target;
-		for (const ext of exts) {
-			if (await isFileAsync(target + ext)) return target + ext;
-		}
-		return undefined;
-	}
+	if (/[\\/]/.test(cmd))
+		return resolveWithExts(cwd ? resolve(cwd, cmd) : cmd, exts);
 	for (const dir of envValue(env, "PATH").split(delimiter)) {
 		if (!dir) continue;
-		const base = join(dir, cmd);
 		// An extensionless script earlier on PATH wins over a later .exe.
-		if (await isFileAsync(base)) return base;
-		for (const ext of exts) {
-			if (await isFileAsync(base + ext)) return base + ext;
-		}
+		const hit = await resolveWithExts(join(dir, cmd), exts);
+		if (hit) return hit;
 	}
 	return undefined;
 }
