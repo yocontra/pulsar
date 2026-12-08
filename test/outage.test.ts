@@ -21,9 +21,18 @@ const children: ChildProcess[] = [];
 const dirs: string[] = [];
 const open: Socket[] = [];
 
-afterAll(() => {
+afterAll(async () => {
 	for (const s of open) s.destroy();
-	for (const c of children) if (c.exitCode === null) c.kill("SIGKILL");
+	const exits = children
+		.filter((c) => c.exitCode === null)
+		.map(
+			(c) =>
+				new Promise<void>((r) => {
+					c.once("exit", () => r());
+					c.kill("SIGKILL");
+				}),
+		);
+	await Promise.all(exits);
 	for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 

@@ -4,7 +4,6 @@ import {
 	chmodSync,
 	cpSync,
 	mkdtempSync,
-	readFileSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -74,11 +73,7 @@ function project() {
 	cpSync(template.bare, bare, { recursive: true });
 	cpSync(template.d, d, { recursive: true });
 	// The copy pushes to its own bare repo, not the template's.
-	const config = join(d, ".git", "config");
-	writeFileSync(
-		config,
-		readFileSync(config, "utf8").replaceAll(template.bare, bare),
-	);
+	g(d, "config", "remote.origin.pushurl", bare);
 	return { d, bare };
 }
 

@@ -13,8 +13,10 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { currentBuild } from "../src/setup/build.ts";
+import { shimPath } from "../src/setup/shim.ts";
+import { platformCommand } from "../src/win-command-sync.ts";
 import { builtCli, childEnv } from "./helpers.ts";
 
 const root = join(import.meta.dir, "..");
@@ -149,7 +151,10 @@ describe("pulsar setup", () => {
 			);
 		}
 		const env = {
-			PATH: `${bin}:/usr/bin:/bin`,
+			PATH:
+				process.platform === "win32"
+					? `${bin}${delimiter}${process.env.PATH ?? ""}`
+					: `${bin}:/usr/bin:/bin`,
 			OMP_PROFILE: "audit",
 			PI_CODING_AGENT_DIR: join(home, "pi"),
 			CODEX_HOME: join(home, "codex"),
@@ -423,25 +428,36 @@ describe("pulsar setup", () => {
 
 	test("puts a `pulsar` command in ~/.local/bin, says how to reach it, and uninstall removes it", () => {
 		const home = fakeHome();
-		const shim = join(home, ".local", "bin", "pulsar");
+		const shim = shimPath(home);
 		const r = run(home, ["setup", "--yes", "--client", "cursor"]);
 		expect(r.out).toMatch(/✓ \[pulsar\] +build · `pulsar` command/);
 		// PATH here is /usr/bin:/bin: setup says what to add, once.
 		expect(r.out.match(/is not on PATH/g)?.length).toBe(1);
 		expect(r.out).toContain('export PATH="$HOME/.local/bin:$PATH"');
-		const v = spawnSync(shim, ["--version"], {
+		const cmd = platformCommand(shim, ["--version"]);
+		const v = spawnSync(cmd.cmd, cmd.args, {
 			encoding: "utf8",
-			env: { PATH: "/usr/bin:/bin", HOME: home },
+			env: childEnv({ HOME: home }),
+			...(cmd.windowsVerbatimArguments
+				? { windowsVerbatimArguments: true }
+				: {}),
 		});
 		expect(v.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
 		// Doctor flags the PATH, then is happy once it's there.
 		const bin = join(home, ".local", "bin");
 		expect(run(home, ["doctor"]).out).toContain(
-			"✗ ~/.local/bin is not on PATH here",
+			`✗ ${join("~", ".local", "bin")} is not on PATH here`,
 		);
 		expect(
-			run(home, ["doctor"], { PATH: `${bin}:/usr/bin:/bin` }).out,
-		).toContain("✓ `pulsar` command: ~/.local/bin/pulsar");
+			run(home, ["doctor"], {
+				PATH:
+					process.platform === "win32"
+						? `${bin}${delimiter}${process.env.PATH ?? ""}`
+						: `${bin}:/usr/bin:/bin`,
+			}).out,
+		).toContain(
+			`✓ \`pulsar\` command: ${join("~", ".local", "bin", process.platform === "win32" ? "pulsar.cmd" : "pulsar")}`,
+		);
 		const un = run(home, ["setup", "--uninstall", "--yes"]);
 		expect(un.code).toBe(0);
 		expect(existsSync(shim)).toBe(false);
@@ -760,7 +776,7 @@ describe("Antigravity wake hooks", () => {
 			"install path with '\\''quote",
 		);
 		const hook = spawnSync(
-			"/bin/sh",
+			process.platform === "win32" ? "sh" : "/bin/sh",
 			["-c", configured[group].SessionStart[1].command],
 			{
 				input:

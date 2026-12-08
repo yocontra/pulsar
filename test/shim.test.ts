@@ -12,7 +12,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
 	onPath,
 	ownsShim,
@@ -24,6 +24,7 @@ import {
 	shimTarget,
 	writeShim,
 } from "../src/setup/shim.ts";
+import { platformCommand } from "../src/win-command-sync.ts";
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -43,9 +44,16 @@ describe("the pulsar command (shim)", () => {
 		writeFileSync(cli, "console.log(JSON.stringify(process.argv.slice(2)))");
 		writeShim(process.execPath, cli, home);
 		const path = shimPath(home);
-		expect(statSync(path).mode & 0o111).toBeTruthy();
+		if (process.platform !== "win32")
+			expect(statSync(path).mode & 0o111).toBeTruthy();
 		expect(shimTarget(path)).toEqual({ node: process.execPath, cli });
-		const out = execFileSync(path, ["ls", "a b"], { encoding: "utf8" });
+		const run = platformCommand(path, ["ls", "a b"]);
+		const out = execFileSync(run.cmd, run.args, {
+			encoding: "utf8",
+			...(run.windowsVerbatimArguments
+				? { windowsVerbatimArguments: true }
+				: {}),
+		});
 		expect(JSON.parse(out)).toEqual(["ls", "a b"]);
 		// Idempotent, and removable.
 		writeShim(process.execPath, cli, home);
@@ -82,8 +90,10 @@ describe("the pulsar command (shim)", () => {
 	});
 
 	test("PATH check and the line to add per shell", () => {
-		expect(onPath("/h/.local/bin", "/usr/bin:/h/.local/bin/")).toBe(true);
-		expect(onPath("/h/.local/bin", "/usr/bin:/bin")).toBe(false);
+		expect(onPath("/h/.local/bin", `/usr/bin${delimiter}/h/.local/bin/`)).toBe(
+			true,
+		);
+		expect(onPath("/h/.local/bin", `/usr/bin${delimiter}/bin`)).toBe(false);
 		expect(pathHint("/bin/zsh", "darwin")).toEqual({
 			command: `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`,
 			file: "~/.zshrc",

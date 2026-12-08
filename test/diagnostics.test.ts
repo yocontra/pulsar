@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
 	Checks,
 	checkLine,
@@ -136,8 +136,12 @@ describe("structured checks", () => {
 			writeShim(node, cli, home);
 			const bin = join(home, ".local", "bin");
 			// launchd's PATH: no ~/.local/bin.
-			const servicePath = "/usr/bin:/bin:/usr/sbin:/sbin";
-			const shellPath = `${bin}:/opt/homebrew/bin:/usr/bin:/bin`;
+			const servicePath = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(
+				delimiter,
+			);
+			const shellPath = [bin, "/opt/homebrew/bin", "/usr/bin", "/bin"].join(
+				delimiter,
+			);
 
 			// The bug: checked against the service's PATH, a false problem.
 			expect(shimStatus(home, servicePath)).toMatchObject({
@@ -149,7 +153,7 @@ describe("structured checks", () => {
 			expect(path).toBe(shellPath);
 			expect(shimStatus(home, path!)).toEqual({
 				ok: true,
-				message: "`pulsar` command: ~/.local/bin/pulsar",
+				message: `\`pulsar\` command: ${join("~", ".local", "bin", process.platform === "win32" ? "pulsar.cmd" : "pulsar")}`,
 			});
 			// In a terminal, this process's PATH, as before.
 			expect(commandPath(false, null, servicePath)).toBe(servicePath);
@@ -167,8 +171,8 @@ describe("structured checks", () => {
 			const bin = join(dir, ".local", "bin");
 			mkdirSync(bin, { recursive: true });
 			writeFileSync(join(bin, "fakeharness"), "#!/bin/sh\n", { mode: 0o755 });
-			const servicePath = "/usr/bin:/bin";
-			const shellPath = `${bin}:/usr/bin:/bin`;
+			const servicePath = ["/usr/bin", "/bin"].join(delimiter);
+			const shellPath = [bin, "/usr/bin", "/bin"].join(delimiter);
 			const env = process.env.PATH;
 			process.env.PATH = servicePath;
 			try {

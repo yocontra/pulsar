@@ -1139,7 +1139,11 @@ describe("attachments for an agent on another machine", () => {
 				expect(frame).not.toHaveProperty("images");
 				for (const [i, file] of files.entries()) {
 					expect(readFileSync(file.path)).toEqual(data[i]!);
-					expect(text).toContain(JSON.stringify(file.path).slice(1, -1));
+					expect(text).toContain(
+						harness === "pi"
+							? JSON.stringify(file.path).slice(1, -1)
+							: file.path,
+					);
 				}
 				expect(
 					home.store.receiptsFor(sent.message.id).map(({ agentId }) => agentId),

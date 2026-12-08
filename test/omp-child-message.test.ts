@@ -7,6 +7,7 @@ import { PROTOCOL_VERSION, type Receipt } from "../src/types.ts";
 import {
 	agentClient,
 	registration,
+	rejectionOf,
 	restoreEnv,
 	startDaemon,
 	until,
@@ -69,30 +70,34 @@ test("a live OMP child has its own socket, selector, mailbox, and reply identity
 			expect(
 				await connect.call("hello", { protocol: PROTOCOL_VERSION }),
 			).toMatchObject({ ompChildMessaging: true, agent: null });
-			await expect(
-				connect.call("hello", {
-					protocol: PROTOCOL_VERSION,
-					registration: {
-						...base,
-						subagent: { key: "Review", file: parentLog },
-					},
-				}),
-			).rejects.toMatchObject({ code: "not_found" });
+			expect(
+				await rejectionOf(
+					connect.call("hello", {
+						protocol: PROTOCOL_VERSION,
+						registration: {
+							...base,
+							subagent: { key: "Review", file: parentLog },
+						},
+					}),
+				),
+			).toMatchObject({ code: "not_found" });
 			const stale = new DaemonClient();
 			await stale.connect(false);
-			await expect(
-				stale.call("hello", {
-					protocol: PROTOCOL_VERSION,
-					registration: {
-						...base,
-						subagent: {
-							key: "Review",
-							file: childLog,
-							sessionId: "replaced-session",
+			expect(
+				await rejectionOf(
+					stale.call("hello", {
+						protocol: PROTOCOL_VERSION,
+						registration: {
+							...base,
+							subagent: {
+								key: "Review",
+								file: childLog,
+								sessionId: "replaced-session",
+							},
 						},
-					},
-				}),
-			).rejects.toMatchObject({ code: "not_found" });
+					}),
+				),
+			).toMatchObject({ code: "not_found" });
 			stale.close();
 			const child = await agentClient({
 				...base,
@@ -240,9 +245,11 @@ test("a live OMP child has its own socket, selector, mailbox, and reply identity
 					"FIRST REVIEW JOURNAL",
 				);
 				for (const id of [child.agent.id, `${parent.agent.id}/sub:Review`]) {
-					await expect(
-						sender.client.call("send", { to: id, body: "must not route" }),
-					).rejects.toMatchObject({ code: "no_recipients" });
+					expect(
+						await rejectionOf(
+							sender.client.call("send", { to: id, body: "must not route" }),
+						),
+					).toMatchObject({ code: "no_recipients" });
 				}
 				expect(nextChild.pushes).toHaveLength(0);
 				// OMP may overwrite an existing task journal within the same parent.
@@ -291,12 +298,14 @@ test("a live OMP child has its own socket, selector, mailbox, and reply identity
 					daemon.service.subagents.cached(parent.agent.id)[0]?.messaging
 						.mode === "parent",
 			);
-			await expect(
-				sender.client.call("send", {
-					to: child.agent.id,
-					body: "must not reach parent",
-				}),
-			).rejects.toMatchObject({ code: "no_recipients" });
+			expect(
+				await rejectionOf(
+					sender.client.call("send", {
+						to: child.agent.id,
+						body: "must not reach parent",
+					}),
+				),
+			).toMatchObject({ code: "no_recipients" });
 			expect(parent.pushes).toHaveLength(0);
 		} finally {
 			childClient?.close();

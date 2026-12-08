@@ -169,10 +169,9 @@ export function exec(
 										)
 									: undefined;
 							hard?.unref();
-							if (opts.stdin !== undefined) {
-								child.stdin?.on("error", () => {});
-								child.stdin?.end(opts.stdin);
-							}
+							child.stdin?.on("error", () => {});
+							if (opts.stdin !== undefined) child.stdin?.end(opts.stdin);
+							else child.stdin?.end();
 						}),
 				),
 	);

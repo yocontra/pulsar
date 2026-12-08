@@ -198,3 +198,16 @@ export function childEnv(
 		...env,
 	};
 }
+
+/**
+ * Awaits a rejecting promise directly (bun:test's `.rejects` matcher can
+ * stall Windows named-pipe / stdio reads in Bun 1.4.x).
+ */
+export async function rejectionOf(p: Promise<unknown>): Promise<Error> {
+	try {
+		await p;
+	} catch (e) {
+		return e as Error;
+	}
+	throw new Error("expected promise to reject, but it resolved");
+}

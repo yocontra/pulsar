@@ -43,6 +43,7 @@ import {
 	agentClient,
 	operator,
 	registration,
+	rejectionOf,
 	restoreEnv,
 	startDaemon,
 	until,
@@ -955,12 +956,14 @@ process.stdout.write(JSON.stringify(r[key] ?? {}));
 				});
 				const inbox = await b.client.call<{ messages: unknown[] }>("inbox");
 				expect(inbox.messages).toEqual([]);
-				await expect(
-					b.client.call("reply", {
-						messageId: sent.message.id,
-						body: "wrong child",
-					}),
-				).rejects.toBeDefined();
+				expect(
+					await rejectionOf(
+						b.client.call("reply", {
+							messageId: sent.message.id,
+							body: "wrong child",
+						}),
+					),
+				).toBeDefined();
 				const response = await a.client.call<{ message: { fromId: string } }>(
 					"reply",
 					{ messageId: sent.message.id, body: "right child" },

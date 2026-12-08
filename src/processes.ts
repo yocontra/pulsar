@@ -40,6 +40,8 @@ function powershell(script: string, lane: Lane, timeoutMs = 10_000) {
 		[
 			"-NoProfile",
 			"-NonInteractive",
+			"-InputFormat",
+			"None",
 			"-Command",
 			`[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${script}`,
 		],

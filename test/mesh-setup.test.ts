@@ -62,6 +62,7 @@ function fakeEnv(
 		env: serviceVariables(
 			{ PULSAR_HOME: join(root, "state"), HOME: "ignored" },
 			process.execPath,
+			platform,
 		),
 		run: async (cmd, args) => {
 			calls.push([cmd, ...args].join(" "));

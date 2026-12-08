@@ -3,7 +3,12 @@ import { randomUUID } from "node:crypto";
 import { acpTurnUsage, supportsAcpTurnUsage } from "../src/usage/acp-turn.ts";
 import { cleanAgentUsage, cleanLocalUsage } from "../src/usage/index.ts";
 import { ACP_UNATTRIBUTED_MODEL } from "../src/usage/prices.ts";
-import { agentClient, registration, startDaemon } from "./helpers.ts";
+import {
+	agentClient,
+	registration,
+	rejectionOf,
+	startDaemon,
+} from "./helpers.ts";
 
 const reading = {
 	inputTokens: 18,
@@ -55,9 +60,9 @@ async function checkUsage(harness: string) {
 	const usage = daemon.service.usage;
 	const event = { id: randomUUID(), at: Date.now(), usage: reading };
 	try {
-		await expect(
-			native.client.call("acp.usage.turn", event),
-		).rejects.toMatchObject({
+		expect(
+			await rejectionOf(native.client.call("acp.usage.turn", event)),
+		).toMatchObject({
 			code: "forbidden",
 		});
 		await owned.client.call("acp.usage.turn", event);

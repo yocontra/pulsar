@@ -29,6 +29,7 @@ import {
 	agentClient,
 	operator,
 	registration,
+	rejectionOf,
 	startDaemon,
 	until,
 } from "./helpers.ts";
@@ -590,7 +591,9 @@ describe("service mode", () => {
 		const { daemon, cleanup } = await startDaemon({ serviceMode: true });
 		try {
 			const op = await operator();
-			await expect(op.call("shutdown")).rejects.toThrow(/service/);
+			expect((await rejectionOf(op.call("shutdown"))).message).toMatch(
+				/service/,
+			);
 			expect(
 				(await op.call<{ version: string }>("status")).version,
 			).toBeString();

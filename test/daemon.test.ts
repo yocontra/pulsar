@@ -14,6 +14,7 @@ import {
 	agentClient,
 	operator,
 	registration,
+	rejectionOf,
 	roundTrip,
 	startDaemon,
 	until,
@@ -134,12 +135,16 @@ describe("presence (goal 1)", () => {
 			wake: false,
 			status: false,
 		});
-		await expect(
-			source.client.call("wait", {
-				for: `idle:${agent.name}`,
-				timeoutSeconds: 30,
-			}),
-		).rejects.toThrow("does not currently report turn status");
+		expect(
+			(
+				await rejectionOf(
+					source.client.call("wait", {
+						for: `idle:${agent.name}`,
+						timeoutSeconds: 30,
+					}),
+				)
+			).message,
+		).toContain("does not currently report turn status");
 	});
 
 	test("names are unique and readable", async () => {
@@ -222,9 +227,13 @@ describe("multicast and broadcast (goals 3, 4)", () => {
 
 	test("no match is an error, not a silent drop", async () => {
 		const sender = await spawnAgent();
-		await expect(
-			sender.client.call("send", { to: "project=nope", body: "x" }),
-		).rejects.toThrow(/no live agent/);
+		expect(
+			(
+				await rejectionOf(
+					sender.client.call("send", { to: "project=nope", body: "x" }),
+				)
+			).message,
+		).toMatch(/no live agent/);
 	});
 });
 
@@ -408,9 +417,10 @@ describe("delivery rules", () => {
 		await second.client.call("set_identity", { name: "audit-second" });
 		await first.client.call("set_status", { status: "idle" });
 		await second.client.call("set_status", { status: "busy" });
-		await expect(
-			observer.client.call("wait", { for: "idle:audit-*" }),
-		).rejects.toThrow("matches 2 agents");
+		expect(
+			(await rejectionOf(observer.client.call("wait", { for: "idle:audit-*" })))
+				.message,
+		).toContain("matches 2 agents");
 		const waiting = observer.client.call<{ event: string; agent: PublicAgent }>(
 			"wait",
 			{ for: `idle:${second.agent.id}`, timeoutSeconds: 5 },
@@ -505,9 +515,13 @@ describe("delivery rules", () => {
 		await spawnAgent();
 		for (let i = 0; i < LIMITS.broadcastsPerMinute; i++)
 			await sender.client.call("send", { to: "*", body: `n${i}` });
-		await expect(
-			sender.client.call("send", { to: "*", body: "one too many" }),
-		).rejects.toThrow(/broadcasts a minute/);
+		expect(
+			(
+				await rejectionOf(
+					sender.client.call("send", { to: "*", body: "one too many" }),
+				)
+			).message,
+		).toMatch(/broadcasts a minute/);
 	});
 
 	test("inbox cap refuses past the limit", async () => {
@@ -614,11 +628,19 @@ describe("identity safety", () => {
 
 	test("one MCP connection owns a session id", async () => {
 		await spawnAgent({ harness: "codex", role: "mcp", sessionId: "thread-x" });
-		await expect(
-			agentClient(
-				registration({ harness: "codex", role: "mcp", sessionId: "thread-x" }),
-			),
-		).rejects.toThrow(/already served/);
+		expect(
+			(
+				await rejectionOf(
+					agentClient(
+						registration({
+							harness: "codex",
+							role: "mcp",
+							sessionId: "thread-x",
+						}),
+					),
+				)
+			).message,
+		).toMatch(/already served/);
 	});
 });
 

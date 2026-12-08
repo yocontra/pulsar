@@ -29,14 +29,25 @@ export function which(
 	cmd: string,
 	path = process.env.PATH ?? "",
 ): string | null {
+	const win = process.platform === "win32";
+	const exts = win
+		? [
+				"",
+				...(process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD")
+					.split(";")
+					.filter(Boolean),
+			]
+		: [""];
 	for (const dir of path.split(delimiter)) {
-		const full = join(dir, cmd);
 		if (!dir) continue;
-		try {
-			accessSync(full, constants.X_OK);
-			if (statSync(full).isFile()) return full;
-		} catch {
-			// Try the next PATH entry.
+		for (const ext of exts) {
+			const full = join(dir, cmd + ext);
+			try {
+				if (!win) accessSync(full, constants.X_OK);
+				if (statSync(full).isFile()) return full;
+			} catch {
+				// Try the next candidate.
+			}
 		}
 	}
 	return null;

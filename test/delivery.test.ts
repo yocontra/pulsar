@@ -22,7 +22,13 @@ import type {
 	Registration,
 } from "../src/types.ts";
 import { PROTOCOL_VERSION } from "../src/types.ts";
-import { registration, roundTrip, startDaemon, until } from "./helpers.ts";
+import {
+	registration,
+	rejectionOf,
+	roundTrip,
+	startDaemon,
+	until,
+} from "./helpers.ts";
 
 setDefaultTimeout(15_000);
 
@@ -717,9 +723,11 @@ describe("ack, lease and done", () => {
 		await until(() => b.pushes.length === 1);
 		await b.call("reply", { messageId: q.id, body: "first result" });
 		expect(await q.waiting).toMatchObject({ event: "reply" });
-		await expect(
-			b.call("msg.done", { messageId: q.id, result: "second result" }),
-		).rejects.toMatchObject({ code: "conflict" });
+		expect(
+			await rejectionOf(
+				b.call("msg.done", { messageId: q.id, result: "second result" }),
+			),
+		).toMatchObject({ code: "conflict" });
 		expect((await receiptOf(a, q.id)).state).toBe("replied");
 	});
 
@@ -733,9 +741,11 @@ describe("ack, lease and done", () => {
 		await until(
 			() => daemon.service.registry.get(a.agent.id)?.status === "gone",
 		);
-		await expect(
-			b.call("msg.done", { messageId: q.id, result: "412 passed" }),
-		).rejects.toMatchObject({ code: "gone" });
+		expect(
+			await rejectionOf(
+				b.call("msg.done", { messageId: q.id, result: "412 passed" }),
+			),
+		).toMatchObject({ code: "gone" });
 		const r = daemon.service.store
 			.receiptsFor(q.id)
 			.find((x) => x.agentId === b.agent.id);
@@ -775,9 +785,9 @@ describe("nack", () => {
 		const declined = await receiptOf(a, q.id);
 		expect(declined.state).toBe("nacked");
 		for (const result of [undefined, "completed later"]) {
-			await expect(
-				b.call("msg.done", { messageId: q.id, result }),
-			).rejects.toMatchObject({ code: "conflict" });
+			expect(
+				await rejectionOf(b.call("msg.done", { messageId: q.id, result })),
+			).toMatchObject({ code: "conflict" });
 			expect(await receiptOf(a, q.id)).toEqual(declined);
 		}
 	});
@@ -867,9 +877,13 @@ describe("idempotency", () => {
 		await until(() => b.pushes.length === 1);
 		await b.call("reply", { messageId: q.id, body: "running" });
 		await q.waiting;
-		await expect(
-			b.call("reply", { messageId: q.id, body: "finished" }),
-		).rejects.toThrow("already answered");
+		expect(
+			(
+				await rejectionOf(
+					b.call("reply", { messageId: q.id, body: "finished" }),
+				)
+			).message,
+		).toContain("already answered");
 		expect(a.pushes.some((p) => p.message.body === "finished")).toBe(false);
 	});
 });

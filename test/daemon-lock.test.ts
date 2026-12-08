@@ -119,7 +119,7 @@ describe("one daemon per state folder", () => {
 			expect(await r.exited).toBe(0);
 		expect(await new DaemonLock(socketPathFor(state)).holder()).toBe(winner);
 		left[0]!.child.kill("SIGTERM");
-		expect(await left[0]!.exited).toBe(0);
+		expect(await left[0]!.exited).toBe(process.platform === "win32" ? null : 0);
 	}, 90_000);
 
 	// Unix: a socket file can be removed under a live daemon; a pipe cannot.

@@ -15,17 +15,28 @@ import { basename, delimiter, join } from "node:path";
 /** Marks a `pulsar` command setup wrote, so nothing else is ever overwritten or removed. */
 const SHIM_MARKER = "# pulsar shim: written by `pulsar setup`";
 
+const WINDOWS = process.platform === "win32";
+
 /** Where the `pulsar` command goes: ~/.local/bin (XDG; on PATH on most Linux desktops). */
 export function binDir(home = homedir()): string {
 	return join(home, ".local", "bin");
 }
 
-export function shimPath(home = homedir()): string {
-	return join(binDir(home), "pulsar");
+export function shimPath(
+	home = homedir(),
+	platform = process.platform,
+): string {
+	return join(binDir(home), platform === "win32" ? "pulsar.cmd" : "pulsar");
 }
 
-/** A two-line sh wrapper: the node setup ran with, the stable copy's CLI. */
-export function shimScript(node: string, cli: string): string {
+/** A wrapper running `cli` with `node`: sh on Unix, .cmd on Windows. */
+export function shimScript(
+	node: string,
+	cli: string,
+	platform = process.platform,
+): string {
+	if (platform === "win32")
+		return `@echo off\r\nrem ${SHIM_MARKER}\r\n"${node}" "${cli}" %*\r\n`;
 	return `#!/bin/sh\n${SHIM_MARKER}\nexec ${sq(node)} ${sq(cli)} "$@"\n`;
 }
 
@@ -52,7 +63,7 @@ export function writeShim(node: string, cli: string, home = homedir()) {
 		throw new Error(`${path} exists and is not Pulsar's; left it alone`);
 	mkdirSync(binDir(home), { recursive: true });
 	writeFileSync(path, shimScript(node, cli));
-	chmodSync(path, 0o755);
+	if (!WINDOWS) chmodSync(path, 0o755);
 }
 
 /** Read-only: true when the shim already runs `cli` with `node` (nothing to write). */
@@ -66,7 +77,7 @@ export function shimIsCurrent(
 		const entry = lstatSync(path);
 		return (
 			entry.isFile() &&
-			(entry.mode & 0o111) === 0o111 &&
+			(WINDOWS || (entry.mode & 0o111) === 0o111) &&
 			readFileSync(path, "utf8") === shimScript(node, cli)
 		);
 	} catch {
@@ -81,8 +92,12 @@ export function removeShim(path: string) {
 
 /** Whether `dir` is on `PATH` (ignoring a trailing slash). */
 export function onPath(dir: string, path = process.env.PATH ?? ""): boolean {
-	const want = dir.replace(/\/+$/, "");
-	return path.split(delimiter).some((p) => p.replace(/\/+$/, "") === want);
+	const norm = (s: string) => {
+		const stripped = s.replace(/[\\/]+$/, "");
+		return WINDOWS ? stripped.toLowerCase() : stripped;
+	};
+	const want = norm(dir);
+	return path.split(delimiter).some((p) => norm(p) === want);
 }
 
 /**
@@ -135,13 +150,22 @@ function resolveOnPath(
 	name = "pulsar",
 	path = process.env.PATH ?? "",
 ): string | null {
+	const exts = WINDOWS
+		? (process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
+		: [""];
 	for (const dir of path.split(delimiter)) {
 		if (!dir) continue;
-		const file = join(dir, name);
-		try {
-			accessSync(file, constants.X_OK);
-			return file;
-		} catch {}
+		for (const ext of exts) {
+			const file = join(dir, name + ext);
+			try {
+				if (WINDOWS) {
+					if (lstatSync(file).isFile()) return file;
+				} else {
+					accessSync(file, constants.X_OK);
+					return file;
+				}
+			} catch {}
+		}
 	}
 	return null;
 }
@@ -149,8 +173,11 @@ function resolveOnPath(
 /** The node and CLI a shim setup wrote runs, or null. */
 export function shimTarget(path: string): { node: string; cli: string } | null {
 	try {
+		const text = readFileSync(path, "utf8");
+		const cmd = /^"([^"\r\n]+)" "([^"\r\n]+)" %\*$/m.exec(text);
+		if (cmd) return { node: cmd[1]!, cli: cmd[2]! };
 		const m = /^exec '((?:[^']|'\\'')*)' '((?:[^']|'\\'')*)' "\$@"$/m.exec(
-			readFileSync(path, "utf8"),
+			text,
 		);
 		if (!m) return null;
 		const un = (s: string) => s.replace(/'\\''/g, "'");
@@ -192,7 +219,12 @@ export function shimStatus(
 			ok: profileAddsBin(home),
 			message: `${tildeOf(binDir(home), home)} is not on PATH here, so \`pulsar\` won't run yet: ${pathAdvice(home).replace(/\n\s+/, " ")}`,
 		};
-	if (resolved && resolved !== path)
+	const samePath =
+		resolved &&
+		(WINDOWS
+			? resolved.toLowerCase() === path.toLowerCase()
+			: resolved === path);
+	if (resolved && !samePath)
 		return {
 			ok: true,
 			message: `\`pulsar\` command: ${tildeOf(resolved, home)} comes first on PATH (setup's is ${tildeOf(path, home)})`,
