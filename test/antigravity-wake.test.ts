@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { DaemonClient } from "../src/client.ts";
@@ -717,7 +717,8 @@ exec "${lsof}" "$@"
 			{ mode: 0o700 },
 		);
 		process.env.HOME = home;
-		process.env.PATH = `${bin}:${origPath}`;
+		process.env.PATH = `${bin}${delimiter}${origPath}`;
+		process.env.PULSAR_PS = join(bin, "ps");
 		const cli = join(import.meta.dir, "../src/cli.ts");
 		const lock = join(directory, `${sessionId}.lock`);
 		const host = spawn(
@@ -814,6 +815,7 @@ exec "${lsof}" "$@"
 			mcp?.close();
 			await daemon.stop();
 			restoreEnv("PATH", origPath);
+			delete process.env.PULSAR_PS;
 			restoreEnv("HOME", origHome);
 			cleanup();
 		}

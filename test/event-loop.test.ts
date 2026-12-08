@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:net";
 import { loadavg, tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { Daemon } from "../src/daemon.ts";
 import { socketPath } from "../src/paths.ts";
@@ -160,7 +160,8 @@ beforeAll(async () => {
 			status: "busy",
 		}),
 	);
-	process.env.PATH = `${bin}:${process.env.PATH}`;
+	process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
+	process.env.PULSAR_PS = join(bin, "ps");
 	process.env.CLAUDE_CONFIG_DIR = claudeDir;
 	process.env.PULSAR_HOME = home;
 	// Never the operator's OpenCode service.json (the scanner would read it).
@@ -189,6 +190,7 @@ beforeAll(async () => {
 }, 30_000);
 
 afterAll(async () => {
+	delete process.env.PULSAR_PS;
 	recording = false;
 	await daemon?.stop();
 	mock.module("node:child_process", () => original);

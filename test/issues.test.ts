@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { parseClaude } from "../src/harnesses/claude-transcript.ts";
 import type { IssueDetails } from "../src/http/wire.ts";
 import {
@@ -37,7 +37,7 @@ process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 const gh = fakeGh();
 process.env.FAKE_GH_DIR = gh.dir;
-process.env.PATH = `${gh.dir}:${process.env.PATH ?? ""}`;
+process.env.PATH = `${gh.dir}${delimiter}${process.env.PATH ?? ""}`;
 
 const ISSUE = {
 	number: 1378,

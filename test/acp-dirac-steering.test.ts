@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
 	diracTaskJournal,
 	diracWhisperReceipt,
@@ -89,7 +89,7 @@ exit 1
 			cwd: home,
 			env: {
 				...process.env,
-				PATH: `${home}:${process.env.PATH}`,
+				PATH: `${home}${delimiter}${process.env.PATH}`,
 				// Starting Dirac from another managed tool must also isolate it.
 				PULSAR_ACP_IDENTITY: join(home, "unrelated-session.json"),
 			},
@@ -132,7 +132,7 @@ test("a late Dirac whisper confirms its own message when the next prompt is refu
 		env: {
 			...process.env,
 			HOME: home,
-			PATH: `${home}:${process.env.PATH}`,
+			PATH: `${home}${delimiter}${process.env.PATH}`,
 			DIRAC_DATA_DIR: home,
 		},
 		stdin: "pipe",

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { Federation } from "../src/federation/index.ts";
 import { PoolMembers } from "../src/federation/members.ts";
 import type { Caller } from "../src/service/caller.ts";
@@ -25,7 +25,7 @@ process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 const gh = fakeGh();
 process.env.FAKE_GH_DIR = gh.dir;
-process.env.PATH = `${gh.dir}:${process.env.PATH ?? ""}`;
+process.env.PATH = `${gh.dir}${delimiter}${process.env.PATH ?? ""}`;
 
 const OWNER = "me@example.com";
 

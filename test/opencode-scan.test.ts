@@ -25,7 +25,7 @@ import {
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
 	opencode,
 	opencodeTuis,
@@ -152,7 +152,8 @@ let password = "pw";
 let httpHits = 0;
 
 beforeAll(async () => {
-	process.env.PATH = `${bin}:${saved.PATH}`;
+	process.env.PATH = `${bin}${delimiter}${saved.PATH}`;
+	process.env.PULSAR_PS = join(bin, "ps");
 	process.env.XDG_STATE_HOME = stateDir;
 	server = createServer((req, res) => {
 		httpHits++;
@@ -202,6 +203,7 @@ afterAll(async () => {
 	server.close();
 	server.closeAllConnections();
 	restoreEnv("PATH", saved.PATH);
+	delete process.env.PULSAR_PS;
 	restoreEnv("XDG_STATE_HOME", saved.XDG);
 	await processSnapshot(0);
 	await processSnapshot(0);

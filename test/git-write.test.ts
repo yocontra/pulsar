@@ -8,7 +8,7 @@ import {
 	realpathSync,
 	writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { runGh, runGit, safeGitEnv, worktreeRoot } from "../src/git-write.ts";
 import { cleanupRepos, g, gitRepo, tmpFolder } from "./git-repo.ts";
 
@@ -262,7 +262,7 @@ describe("no prompts", () => {
 			'echo "cwd=$(pwd) prompt=$GH_PROMPT_DISABLED term=$GIT_TERMINAL_PROMPT args=$*"',
 		);
 		const path = process.env.PATH;
-		process.env.PATH = `${dir}:${path}`;
+		process.env.PATH = `${dir}${delimiter}${path}`;
 		try {
 			const r = await runGh(join(repo), ["pr", "view", "--json", "state"], {
 				mode: "read",

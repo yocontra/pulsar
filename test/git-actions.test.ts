@@ -10,7 +10,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
 	checkOf,
 	commit,
@@ -45,7 +45,7 @@ for (const k of ["AUTHOR", "COMMITTER"]) {
 const gh = fakeGh();
 process.env.FAKE_GH_DIR = gh.dir;
 const PATH = process.env.PATH ?? "";
-process.env.PATH = `${gh.dir}:${PATH}`;
+process.env.PATH = `${gh.dir}${delimiter}${PATH}`;
 
 const SLUG = "acme/demo";
 
@@ -572,7 +572,7 @@ describe("PR", () => {
 			forgetPr(root);
 			expect((await gitStatus("a", d)).gh).toBe("missing");
 		} finally {
-			process.env.PATH = `${gh.dir}:${PATH}`;
+			process.env.PATH = `${gh.dir}${delimiter}${PATH}`;
 			forgetPr(root);
 		}
 		gh.set({ prs: {} });

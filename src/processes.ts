@@ -12,10 +12,11 @@ export interface ProcessInfo {
  * `processSnapshot`.
  */
 export async function processTable(): Promise<Map<number, ProcessInfo>> {
-	if (WINDOWS) return (await windowsTable("user")) ?? new Map();
+	if (WINDOWS && !process.env.PULSAR_PS)
+		return (await windowsTable("user")) ?? new Map();
 	// Bounded: ps can stall on a busy machine (reading the args of processes
 	// in odd states).
-	const r = await exec("ps", ["-axo", "pid=,ppid=,args="], {
+	const r = await exec(psCommand(), ["-axo", "pid=,ppid=,args="], {
 		maxBuffer: 32 * 1024 * 1024,
 		timeoutMs: 5000,
 		lane: "user",
@@ -24,6 +25,13 @@ export async function processTable(): Promise<Map<number, ProcessInfo>> {
 }
 
 const WINDOWS = process.platform === "win32";
+
+/**
+ * The `ps` to run. PULSAR_PS names another command that prints the same
+ * `pid ppid args` lines (tests fake the process list with it, on Windows too,
+ * where the table otherwise comes from PowerShell).
+ */
+const psCommand = () => process.env.PULSAR_PS || "ps";
 
 /** Runs a PowerShell script (Windows has no `ps`); UTF-8 out, no profile. */
 function powershell(script: string, lane: Lane, timeoutMs = 10_000) {
@@ -112,9 +120,9 @@ export function freshProcessSnapshot(
 	if (snapshot && age >= 0 && age < maxAgeMs)
 		return Promise.resolve(snapshot.table);
 	pending ??= (
-		WINDOWS
+		WINDOWS && !process.env.PULSAR_PS
 			? windowsTable(lane)
-			: exec("ps", ["-axo", "pid=,ppid=,args="], {
+			: exec(psCommand(), ["-axo", "pid=,ppid=,args="], {
 					maxBuffer: 32 * 1024 * 1024,
 					timeoutMs: 5000,
 					lane,

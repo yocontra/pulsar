@@ -20,7 +20,7 @@ import {
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { opencode } from "../src/harnesses/opencode.ts";
 import {
 	opencodePending,
@@ -102,7 +102,8 @@ const stateDir = join(dir, "state");
 const previousState = process.env.XDG_STATE_HOME;
 
 beforeAll(async () => {
-	process.env.PATH = `${dir}:${previousPath}`;
+	process.env.PATH = `${dir}${delimiter}${previousPath}`;
+	process.env.PULSAR_PS = join(dir, "ps");
 	// Never the real service.json (it would reach the operator's OpenCode).
 	process.env.XDG_STATE_HOME = stateDir;
 	await refreshSnapshot();
@@ -110,6 +111,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	process.env.PATH = previousPath;
+	delete process.env.PULSAR_PS;
 	if (previousState === undefined) delete process.env.XDG_STATE_HOME;
 	else process.env.XDG_STATE_HOME = previousState;
 	await refreshSnapshot();

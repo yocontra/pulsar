@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { antigravityCommands } from "../src/harnesses/antigravity-commands.ts";
 import { antigravityControlEntries } from "../src/service/antigravity-controls.ts";
 import { Controls } from "../src/service/controls.ts";
@@ -272,7 +272,7 @@ echo '${JSON.stringify({
 		{ mode: 0o755 },
 	);
 	const origPath = process.env.PATH;
-	process.env.PATH = `${binDir}:${origPath}`;
+	process.env.PATH = `${binDir}${delimiter}${origPath}`;
 	try {
 		expect(await controls.run(target, "/usage", user)).toMatchObject({
 			result: "ok",

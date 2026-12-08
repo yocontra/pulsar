@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { readdir, readFile, rename } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { Daemon } from "../src/daemon.ts";
 import { cleanFedAgent } from "../src/federation/state.ts";
 import { readAcpChildren } from "../src/harnesses/acp-child-index.ts";
@@ -156,7 +156,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 				env: {
 					...process.env,
 					HOME: env.home,
-					PATH: `${env.home}:${process.env.PATH}`,
+					PATH: `${env.home}${delimiter}${process.env.PATH}`,
 					ACP_FIXTURE_MODE: mode,
 				},
 				stdio: ["pipe", "pipe", "pipe"],
@@ -1776,7 +1776,7 @@ test("managed Vibe records unsolicited turns and permissions without treating lo
 				env: {
 					...process.env,
 					HOME: env.home,
-					PATH: `${env.home}:${process.env.PATH}`,
+					PATH: `${env.home}${delimiter}${process.env.PATH}`,
 					ACP_FIXTURE_MODE: "vibe-detached",
 				},
 				stdio: ["pipe", "ignore", "ignore"],
@@ -1865,7 +1865,7 @@ test("managed Antigravity overlaps urgent prompts and waits before delivering th
 		env: {
 			...process.env,
 			HOME: root,
-			PATH: `${root}:${process.env.PATH}`,
+			PATH: `${root}${delimiter}${process.env.PATH}`,
 			ACP_FIXTURE_MODE: "antigravity-overlap",
 			ACP_FIXTURE_STEER_GATE: gate.url.href,
 		},
@@ -1956,7 +1956,7 @@ test("managed OpenCode opens steering only on a compatible advertised release", 
 				env: {
 					...process.env,
 					HOME: env.home,
-					PATH: `${env.home}:${process.env.PATH}`,
+					PATH: `${env.home}${delimiter}${process.env.PATH}`,
 					ACP_FIXTURE_MODE: `opencode-steering-${version}`,
 				},
 				stdio: ["pipe", "ignore", "ignore"],
@@ -2002,7 +2002,7 @@ test.each(["omp", "goose", "mistral-vibe"] as const)(
 			env: {
 				...process.env,
 				HOME: env.home,
-				PATH: `${env.home}:${process.env.PATH}`,
+				PATH: `${env.home}${delimiter}${process.env.PATH}`,
 				ACP_FIXTURE_MODE: `${harness}-steer-fallback`,
 			},
 			stdio: ["pipe", "ignore", "ignore"],

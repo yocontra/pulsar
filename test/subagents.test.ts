@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
 	claudeSessionDir,
 	claudeSubagentReads,
@@ -792,7 +792,8 @@ process.stdout.write(JSON.stringify(r[key] ?? {}));
 `,
 		);
 		stub("ps", `#!/bin/sh\necho "99999 1 opencode-fake serve --service"\n`);
-		process.env.PATH = `${bin}:${saved.PATH}`;
+		process.env.PATH = `${bin}${delimiter}${saved.PATH}`;
+		process.env.PULSAR_PS = join(bin, "ps");
 		// Never the user's own OpenCode service.
 		process.env.XDG_STATE_HOME = join(dir, "oc-state");
 		writeFileSync(
@@ -859,6 +860,7 @@ process.stdout.write(JSON.stringify(r[key] ?? {}));
 
 	afterAll(async () => {
 		process.env.PATH = saved.PATH;
+		delete process.env.PULSAR_PS;
 		await processSnapshot(0);
 		await processSnapshot(0);
 	});

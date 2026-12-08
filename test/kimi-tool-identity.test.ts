@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { chmod, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { startDaemon } from "./helpers.ts";
 
 test.each(["kimi", "kilo"])(
@@ -46,7 +46,7 @@ for await(const line of createInterface({input:process.stdin})){
 			);
 			const env = {
 				...process.env,
-				PATH: `${home}:${process.env.PATH}`,
+				PATH: `${home}${delimiter}${process.env.PATH}`,
 				PULSAR_ACP_IDENTITY: identity,
 				KILO_PURE: "1",
 			};

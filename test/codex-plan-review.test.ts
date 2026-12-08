@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { codexAcpPlan } from "../src/harnesses/acp-permission.ts";
 import {
 	CodexPlanReview,
@@ -212,7 +212,11 @@ test("managed Codex reviews a plan and sends the signed choice to the ACP provid
 	);
 	const bridge = spawn(process.execPath, [cli, "acp", "codex"], {
 		cwd: home,
-		env: { ...process.env, HOME: home, PATH: `${home}:${process.env.PATH}` },
+		env: {
+			...process.env,
+			HOME: home,
+			PATH: `${home}${delimiter}${process.env.PATH}`,
+		},
 		stdio: ["pipe", "pipe", "pipe"],
 	});
 	let output = "";

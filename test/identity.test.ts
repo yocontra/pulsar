@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
 	appUrl,
 	appUrlOrReason,
@@ -494,7 +494,7 @@ cat "${whois}"
 			{ mode: 0o755 },
 		);
 		const prev = process.env.PATH;
-		process.env.PATH = `${dir}:${prev}`;
+		process.env.PATH = `${dir}${delimiter}${prev}`;
 		return {
 			runs: () => Number(readFileSync(count, "utf8").trim() || 0),
 			done: () => {
