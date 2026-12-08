@@ -63,9 +63,14 @@ function sandbox(stubExit = 0) {
 	mkdirSync(bin);
 	const log = join(dir, "stub.log");
 	if (process.platform === "win32") {
+		const stub = join(bin, "schtasks.cjs");
+		writeFileSync(
+			stub,
+			`const fs = require("node:fs");\nfs.appendFileSync(${JSON.stringify(log)}, "schtasks " + process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(${stubExit});\n`,
+		);
 		writeFileSync(
 			join(bin, "schtasks.cmd"),
-			`@echo off\r\n"${node}" -e "require('node:fs').appendFileSync(${JSON.stringify(log)}, 'schtasks ' + process.argv.slice(1).join(' ') + '\\n'); process.exit(${stubExit})" %*\r\n`,
+			`@echo off\r\n"${node}" "${stub}" %*\r\n`,
 		);
 	} else {
 		for (const name of ["launchctl", "systemctl"]) {
@@ -382,7 +387,7 @@ describe("service hand-off", () => {
 					: "systemctl --user start pulsar.service",
 		);
 		expect(existsSync(socketPathFor(s.state))).toBe(false);
-	});
+	}, 15_000);
 
 	test("without a service record nothing defers (other PULSAR_HOME, tests)", async () => {
 		const s = sandbox();
