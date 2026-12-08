@@ -112,7 +112,7 @@ export async function roundTrip(client: DaemonClient) {
 
 export async function until(
 	check: () => boolean | Promise<boolean>,
-	ms = 2000,
+	ms = process.platform === "win32" ? 5000 : 2000,
 ) {
 	const end = Date.now() + ms;
 	while (Date.now() < end) {

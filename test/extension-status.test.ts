@@ -1,10 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { join } from "node:path";
 import { Daemon } from "../src/daemon.ts";
 import pulsarExtension, { backgroundWork, endKind } from "../src/extension.ts";
 import { pulsarRuntime } from "../src/lazy.ts";
 import { socketPathFor } from "../src/paths.ts";
 import { operator, startDaemon, until } from "./helpers.ts";
+
+setDefaultTimeout(20_000);
 
 test("an embedded managed OMP provider leaves the ACP connection in charge", () => {
 	const argv = process.argv;

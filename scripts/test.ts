@@ -26,7 +26,7 @@ const pattern = new Bun.Glob("**/*.test.{ts,tsx}");
 const files = suites
 	.flatMap((suite) =>
 		Array.from(pattern.scanSync({ cwd: join(ROOT, suite) }), (file) =>
-			join(suite, file),
+			join(suite, file).replaceAll("\\", "/"),
 		),
 	)
 	.filter((f) => filters.length === 0 || filters.some((x) => f.includes(x)))
@@ -71,11 +71,19 @@ interface Result {
 function run(file: string): Promise<Result> {
 	const start = performance.now();
 	return new Promise((resolve) => {
-		const child = spawn(process.execPath, ["test", `./${file}`], {
-			cwd: ROOT,
-			env: process.env,
-			stdio: ["ignore", "pipe", "pipe"],
-		});
+		const child = spawn(
+			process.execPath,
+			[
+				"test",
+				...(process.platform === "win32" ? ["--timeout=20000"] : []),
+				`./${file}`,
+			],
+			{
+				cwd: ROOT,
+				env: process.env,
+				stdio: ["ignore", "pipe", "pipe"],
+			},
+		);
 		const chunks: Buffer[] = [];
 		child.stdout.on("data", (c: Buffer) => chunks.push(c));
 		child.stderr.on("data", (c: Buffer) => chunks.push(c));
