@@ -1,0 +1,30 @@
+name: Windows
+on:
+  push:
+    branches: [win-survey]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run build
+      - run: bun run test 2>&1 | tee test.log
+        env:
+          PULSAR_TEST_JOBS: "2"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-log
+          path: test.log
