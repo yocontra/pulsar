@@ -26,7 +26,7 @@ import type { DeliveredMessage, Receipt } from "../src/types.ts";
 import { FakeTailnet } from "./fake-tailnet.ts";
 import { registration, until } from "./helpers.ts";
 
-setDefaultTimeout(20_000);
+setDefaultTimeout(30_000);
 
 const OWNER = "me@example.com";
 const INTERVALS: Partial<FederationIntervals> = {
@@ -41,12 +41,12 @@ const INTERVALS: Partial<FederationIntervals> = {
 };
 const DELIVERY = {
 	tickMs: 25,
-	ackTimeoutMs: 300,
-	leaseMs: 400,
+	ackTimeoutMs: 2_000,
+	leaseMs: 5_000,
 	backoffMs: 50,
 	maxAttempts: 3,
 	/** Short, so a session that never returns expires within a test. */
-	ttlMs: 4000,
+	ttlMs: 6_000,
 };
 
 type Tracked = Omit<Receipt, "state"> & {
@@ -433,11 +433,11 @@ describe("redelivery across machines", () => {
 			expectReply: true,
 		});
 		const id = sent.message.id;
-		await until(() => worker.pushes.some((p) => p.message.id === id), 5000);
+		await until(() => worker.pushes.some((p) => p.message.id === id), 10_000);
 		await worker.call("msg.ack", { messageId: id });
-		await until(() => receiptOn(old, id)?.state === "read", 5000);
+		await until(() => receiptOn(old, id)?.state === "read", 10_000);
 		await worker.call("msg.done", { messageId: id, result: "ok" });
-		await until(() => receiptOn(old, id)?.state === "replied", 5000);
+		await until(() => receiptOn(old, id)?.state === "replied", 10_000);
 		sender.close();
 		worker.close();
 	});

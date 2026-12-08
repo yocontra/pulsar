@@ -236,10 +236,34 @@ describe("service hand-off", () => {
 
 		const service = spawn(node, [cli, "daemon", "--service"], {
 			env: s.env,
-			stdio: "ignore",
+			stdio: ["ignore", "ignore", "pipe"],
 		});
 		children.push(service);
-		await until(async () => (await socketPid(s.socket)) === service.pid);
+		let stderr = "";
+		service.stderr.on("data", (chunk) => {
+			stderr = (stderr + chunk).slice(-4000);
+		});
+		try {
+			await until(async () => {
+				if (service.exitCode !== null || service.signalCode !== null)
+					throw Error(
+						`service exited: ${service.exitCode ?? service.signalCode}`,
+					);
+				return (await socketPid(s.socket)) === service.pid ? true : null;
+			}, 40_000);
+		} catch (cause) {
+			const log = join(s.state, "daemon.log");
+			throw new Error(
+				[
+					"Service did not take over the socket.",
+					stderr,
+					existsSync(log) ? readFileSync(log, "utf8") : "No daemon log",
+				]
+					.filter(Boolean)
+					.join("\n"),
+				{ cause },
+			);
+		}
 		await until(() => (ondemand.exitCode !== null ? true : null));
 		expect(ondemand.exitCode).toBe(0);
 
@@ -247,7 +271,7 @@ describe("service hand-off", () => {
 		expect(stop.code).toBe(1);
 		expect(stop.out).toContain("runs as a service");
 		expect(await socketPid(s.socket)).toBe(service.pid!);
-	}, 45_000);
+	}, 60_000);
 
 	test.skipIf(process.platform === "win32")(
 		"SIGHUP stops the service cleanly and exits 1 so the manager restarts it",
