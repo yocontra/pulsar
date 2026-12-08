@@ -17,7 +17,12 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { extname, join, relative } from "node:path";
+import { extname, join, relative as nativeRelative } from "node:path";
+
+/** `relative` with `/` on every platform (URLs, hashes and the checks below use it). */
+const relative = (from: string, to: string) =>
+	nativeRelative(from, to).replaceAll("\\", "/");
+
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import {
 	closure,
