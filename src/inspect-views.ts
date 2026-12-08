@@ -33,4 +33,6 @@ export interface InspectResult {
 	/** Pass back as `since` to get only newer events. */
 	cursor: string | null;
 	files?: InspectFile[];
+	/** Source agent's working directory on its machine, when known. */
+	cwd?: string | null;
 }

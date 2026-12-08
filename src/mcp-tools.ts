@@ -314,13 +314,17 @@ export function registerPulsarTools(
 		const r = await s.call<{ agent: PublicAgent; unread: number }>("whoami");
 		const a = r.agent;
 		// Only what is set, and the defaults (accept, push) left out.
+		const explicitActivity = a.activitySource === "tool" ? null : a.activity;
+		const liveDoing = a.activitySource === "tool" ? a.activity : null;
 		const fields: [string, string | null | undefined][] = [
 			["harness", a.harness],
 			["model", a.model],
-			["activity", a.activity],
+			["activity", explicitActivity],
+			["doing", liveDoing],
 			["project", a.project],
 			["branch", a.branch],
 			["tags", a.tags.join(", ")],
+			["handed-off", a.handedOffTo ? `to ${a.handedOffTo}` : null],
 			["inbound", a.inbound === "accept" ? null : a.inbound],
 			["reach", a.reach === "push" ? null : a.reach],
 			["unread", String(r.unread)],
@@ -348,7 +352,7 @@ export function registerPulsarTools(
 				selector: $.str({
 					description: "'*', a name, or key=value terms.",
 				}),
-				include_gone: $.bool("Also show agents that left in the last minute."),
+				include_gone: $.bool("Also show agents that left in the last hour."),
 				question: $.str({
 					description: "e.g. 'who is editing src/x.ts'.",
 				}),
@@ -380,12 +384,16 @@ export function registerPulsarTools(
 		since?: string;
 		refresh?: boolean;
 		note?: string;
+		file?: "transcript" | "diff";
+		search?: string;
+		offset?: number;
+		limit?: number;
 	}>(
 		"inspect_agent",
 		{
 			title: "Inspect an agent",
 			description:
-				"What another agent on any machine is doing or did: state, latest request and result, tool calls, edits, git. view: summary (default, ≤2 KB), turns (turns=1-10, ≤8 KB), brief (to take over its work, ≤4 KB), files (transcript and git patches as files), instructions (a takeover message; note=...). since=<cursor>: only what is new.",
+				"What another agent on any machine is doing or did: state, request, result, tools, edits, git. view: summary (≤2 KB), turns (turns=1-10), brief (take over), files (paths), instructions (note=...). Use search/offset/limit (file=transcript|diff) to read via MCP, or since=<cursor>.",
 			input: $.object(
 				{
 					agent_id: $.str({
@@ -409,13 +417,44 @@ export function registerPulsarTools(
 						description:
 							"view=instructions: a note for the agent that takes over.",
 					}),
+					file: $.oneOf(
+						["transcript", "diff"],
+						"With search or offset: which document to read (default transcript).",
+					),
+					search: $.str({
+						description: "Case-insensitive search in transcript or diff.",
+					}),
+					offset: $.int({
+						min: 1,
+						description:
+							"1-based starting line to read from transcript or diff.",
+					}),
+					limit: $.int({
+						min: 1,
+						max: 200,
+						description: "Lines to return with offset (default 100, max 200).",
+					}),
 				},
 				["agent_id"],
 			),
 			readOnly: true,
 			positional: ["agent_id"],
 		},
-		async (s, { agent_id, view, turns, since, refresh, note }) => {
+		async (
+			s,
+			{
+				agent_id,
+				view,
+				turns,
+				since,
+				refresh,
+				note,
+				file,
+				search,
+				offset,
+				limit,
+			},
+		) => {
 			const r = await s.call<InspectResult>(
 				"agents.inspect",
 				{
@@ -425,8 +464,14 @@ export function registerPulsarTools(
 					...(since ? { since } : {}),
 					...(refresh ? { refresh } : {}),
 					...(note ? { note } : {}),
+					...(file ? { file } : {}),
+					...(search ? { search } : {}),
+					...(offset !== undefined ? { offset } : {}),
+					...(limit !== undefined ? { limit } : {}),
 				},
-				view === "files" ? INSPECT_FILES_TIMEOUT_MS : undefined,
+				view === "files" || file === "diff" || search || offset
+					? INSPECT_FILES_TIMEOUT_MS
+					: undefined,
 			);
 			return withInboxNote(s, r.text);
 		},
@@ -751,12 +796,13 @@ export function registerPulsarTools(
 		summary?: string;
 		inbound?: string;
 		cwd?: string;
+		inherit_from?: string;
 	}>(
 		"set_identity",
 		{
 			title: "Say what you are doing",
 			description:
-				"Say what you work on so others can find you: activity ('reviewing PR #1402') and tags_add (['pr:1402', 'role:reviewer']). Harness, model, project, branch and PR are tagged already. Also sets your name and inbound policy. No arguments: show your identity.",
+				"Say what you work on so others can find you: activity ('reviewing PR #1402') and tags_add (['pr:1402', 'role:reviewer']). Harness, model, project, branch and PR are tagged already. inherit_from=<agent> claims a handoff. No arguments: show your identity.",
 			input: $.object({
 				activity: $.str({
 					description: "One line; '' clears it.",
@@ -772,11 +818,25 @@ export function registerPulsarTools(
 				cwd: $.str({
 					description: "Your new folder or worktree, if you moved (absolute).",
 				}),
+				inherit_from: $.str({
+					description:
+						"Claim handoff: copy activity/tags from this agent id or name.",
+				}),
 			}),
 		},
 		async (
 			s,
-			{ activity, name, tags_add, tags_remove, model, summary, inbound, cwd },
+			{
+				activity,
+				name,
+				tags_add,
+				tags_remove,
+				model,
+				summary,
+				inbound,
+				cwd,
+				inherit_from,
+			},
 		) => {
 			const change = {
 				name,
@@ -786,6 +846,7 @@ export function registerPulsarTools(
 				model,
 				inbound,
 				cwd,
+				inheritFrom: inherit_from,
 			};
 			if (Object.values(change).some((v) => v !== undefined)) {
 				const r = await s.call<{ agent: PublicAgent }>("set_identity", change);

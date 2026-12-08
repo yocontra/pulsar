@@ -245,8 +245,9 @@ describe("agents.inspect", () => {
 			note: "Report your plan only.",
 		});
 		expect(howTo.text.length).toBeLessThanOrEqual(INSPECT_LIMITS.instructions);
-		expect(howTo.agent.endsWith(`/${source.id}`)).toBe(true);
+		expect(howTo.agent).toBe(source.id);
 		expect(howTo.text).toContain(`agent_id "${howTo.agent}"`);
+		expect(howTo.text).not.toContain("pulsar inspect");
 		expect(howTo.text).toContain("Note: Report your plan only.");
 	});
 
@@ -394,6 +395,236 @@ describe("agents.inspect", () => {
 			).rejects.toThrow(/too old to inspect/);
 		} finally {
 			rmSync(callerDir, { recursive: true, force: true });
+		}
+	});
+
+	test("filters control commands, surfaces Q&A/todos/auto-resume/post-stop tasks, and scopes after /clear", async () => {
+		// Write a multi-task session with /clear, old tasks, Q&As, checklist, limit, /rate-limit-options.
+		const claudeFile = join(dir, "claude.jsonl");
+		const claudeParse = (driverFor("claude") as HarnessDriver).transcript!
+			.parse;
+		const claudeLine = (obj: unknown) => `${JSON.stringify(obj)}\n`;
+		let c = 0;
+		const ts = () => new Date(Date.UTC(2026, 11, 7, 16, 0, c++)).toISOString();
+		const cu = (content: unknown, extra: Record<string, unknown> = {}) =>
+			claudeLine({
+				type: "user",
+				uuid: `cu${c}`,
+				timestamp: ts(),
+				message: { role: "user", content },
+				...extra,
+			});
+		const ca = (content: unknown) =>
+			claudeLine({
+				type: "assistant",
+				uuid: `ca${c}`,
+				timestamp: ts(),
+				message: { role: "assistant", content },
+			});
+		writeFileSync(
+			claudeFile,
+			[
+				cu("<command-name>/clear</command-name>"),
+				cu("Old task: reduce setup noise"),
+				ca([{ type: "text", text: "Finished setup noise." }]),
+				cu("What should we work on next?"),
+				ca([{ type: "text", text: "I recommend Windows support." }]),
+				cu("ask me clarifying questions on next steps then you can begin"),
+				ca([
+					{
+						type: "tool_use",
+						id: "q1",
+						name: "AskUserQuestion",
+						input: { questions: [{ question: "Which?" }] },
+					},
+				]),
+				cu(
+					[
+						{
+							type: "tool_result",
+							tool_use_id: "q1",
+							content: "answered",
+						},
+					],
+					{
+						toolUseResult: {
+							answers: {
+								"Which work?": "All three",
+								"CI runner?": "windows-latest",
+								"Push mode?": "New branch",
+								"Extra?": "Keep logs",
+							},
+						},
+					},
+				),
+				ca([
+					{
+						type: "tool_use",
+						id: "t1",
+						name: "TodoWrite",
+						input: {
+							todos: [
+								{ content: "Port process table", status: "completed" },
+								{ content: "Fix daemon error path", status: "in_progress" },
+							],
+						},
+					},
+				]),
+				cu([{ type: "tool_result", tool_use_id: "t1", content: "ok" }]),
+				...Array.from({ length: 12 }, (_, i) => [
+					ca([
+						{
+							type: "tool_use",
+							id: `b${i}`,
+							name: "Bash",
+							input: { command: `echo check-${i}` },
+						},
+					]),
+					cu([
+						{
+							type: "tool_result",
+							tool_use_id: `b${i}`,
+							content: `Exit code 0\nok-${i}`,
+						},
+					]),
+				]).flat(),
+				ca([{ type: "text", text: "Checking registry freshProcessSnapshot." }]),
+				ca([
+					{
+						type: "text",
+						text: "You've hit your weekly limit · resets Dec 12 at 7pm (America/Phoenix)",
+					},
+				]),
+				cu("<command-name>/rate-limit-options</command-name>"),
+				cu(
+					"<local-command-stdout>Claude Code will continue automatically at Dec 12 at 7pm.</local-command-stdout>",
+				),
+				cu(
+					'<task-notification><task-id>bg1</task-id><status>completed</status><summary>Background command "Save batch 6 logs" completed (exit code 0)</summary></task-notification>',
+				),
+			].join(""),
+		);
+		const richService = new PulsarService({
+			store: new Store(":memory:"),
+			scan: false,
+			machine: "t",
+			inspectDir: () => join(dir, "inspect-rich"),
+			transcripts: {
+				pollMs: 20,
+				resolve: (agent: Agent) =>
+					agent.sessionId === "c-rich"
+						? { source: { kind: "file", path: claudeFile }, parse: claudeParse }
+						: null,
+			},
+		});
+		const richSrc = richService.registry.upsert({
+			harness: "claude",
+			sessionId: "c-rich",
+			pid: null,
+			cwd: repo,
+			project: "demo",
+			branch: "windows",
+			tags: ["workstream:windows"],
+			meta: {},
+			registered: true,
+		});
+		const richPeer = richService.registry.upsert({
+			harness: "codex",
+			sessionId: "c-peer",
+			pid: null,
+			cwd: repo,
+			project: "demo",
+			branch: "windows",
+			tags: [],
+			meta: {},
+			registered: true,
+		});
+		const richReader = richService.registry.upsert({
+			harness: "pi",
+			sessionId: "c-reader",
+			pid: null,
+			cwd: repo,
+			project: "demo",
+			branch: "windows",
+			tags: [],
+			meta: {},
+			registered: true,
+		});
+		try {
+			const brief = (await richService.handle(
+				caller({ kind: "agent", agentId: richReader.id }),
+				"agents.inspect",
+				{ agent: richSrc.id, view: "brief" },
+			)) as InspectResult;
+			expect(brief.text).not.toContain("Original task: /clear");
+			expect(brief.text).not.toContain("Latest request: /rate-limit-options");
+			expect(brief.text).toContain(
+				"Original task: Old task: reduce setup noise",
+			);
+			expect(brief.text).toContain(
+				"Prior request: What should we work on next?",
+			);
+			expect(brief.text).toContain(
+				"Latest request: ask me clarifying questions on next steps",
+			);
+			expect(brief.text).toContain("User decisions:");
+			expect(brief.text).toContain("Which work? → All three");
+			expect(brief.text).toContain("CI runner? → windows-latest");
+			expect(brief.text).toContain("Push mode? → New branch");
+			expect(brief.text).toContain("Extra? → Keep logs");
+			expect(brief.text).toContain("Checklist: 1/2 done");
+			expect(brief.text).toContain("Stopped because it hit a usage limit");
+			expect(brief.text).toContain("Auto-resume:");
+			expect(brief.text).toContain("Completed since it stopped:");
+			expect(brief.text).toContain("a.txt");
+			expect(brief.text).toContain("Other live agents in this folder:");
+			expect(brief.text).toContain(richPeer.name);
+
+			const turns = (await richService.handle(
+				caller({ kind: "agent", agentId: richReader.id }),
+				"agents.inspect",
+				{ agent: richSrc.id, view: "turns", turns: 5 },
+			)) as InspectResult;
+			expect(turns.text).toContain("## Turn 1 from last");
+			expect(turns.text).toContain("## Turn 2 from last");
+			expect(turns.text).toContain(
+				"earlier tool calls (TodoWrite, Bash × 8, 0 failed)",
+			);
+			expect(turns.text).not.toContain("> /rate-limit-options");
+
+			// Search and offset work directly via MCP without touching view=files.
+			const searched = (await richService.handle(
+				caller({ kind: "agent", agentId: richReader.id }),
+				"agents.inspect",
+				{ agent: richSrc.id, search: "windows-latest" },
+			)) as InspectResult;
+			expect(searched.text).toContain("windows-latest");
+			expect(searched.text).toContain("inspect_agent");
+
+			const diffSearch = (await richService.handle(
+				caller({ kind: "agent", agentId: richReader.id }),
+				"agents.inspect",
+				{ agent: richSrc.id, file: "diff", search: "+two" },
+			)) as InspectResult;
+			expect(diffSearch.text).toContain("+two");
+
+			const paged = (await richService.handle(
+				caller({ kind: "agent", agentId: richReader.id }),
+				"agents.inspect",
+				{ agent: richSrc.id, offset: 1, limit: 15 },
+			)) as InspectResult;
+			expect(paged.text).toContain("Lines 1-15 of");
+
+			// Closed agent can still be inspected by name.
+			richService.registry.markGone(richSrc);
+			const goneByName = (await richService.handle(
+				caller({ kind: "agent", agentId: richReader.id }),
+				"agents.inspect",
+				{ agent: richSrc.name, view: "summary" },
+			)) as InspectResult;
+			expect(goneByName.agent).toBe(richSrc.id);
+		} finally {
+			richService.stop();
 		}
 	});
 });

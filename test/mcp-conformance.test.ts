@@ -440,7 +440,20 @@ const INTENDED: Record<string, (old: Recorded, got: Recorded) => Recorded> = {
 	// Agent lists carry each id in the agent's line, not on a line of its own.
 	list_agents: withIdInLine,
 	"list_agents selector": withIdInLine,
-	who: withIdInLine,
+	who: (old, got) =>
+		withIdInLine(old, got).map((m) => {
+			const c = (
+				m as { result?: { content?: Array<{ type: string; text: string }> } }
+			)?.result?.content?.[0];
+			if (!c || typeof c.text !== "string") return m;
+			const filtered = c.text
+				.replace(/^- [^\n]*\(<self>\)[^\n]*\n(?: {4}[^\n]*\n?)*/gm, "")
+				.trimEnd();
+			return {
+				...m,
+				result: { content: [{ ...c, text: filtered }] },
+			};
+		}),
 	// The identity leaves out empty fields and the defaults (accept, push).
 	whoami: compactIdentity,
 	"whoami with _meta": compactIdentity,

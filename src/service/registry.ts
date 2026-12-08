@@ -663,8 +663,13 @@ export class Registry {
 				: this.localShared(agent);
 		}
 		const activity = this.activity.get(agent);
-		if (activity && activity.resumeKey === agent.meta.resumeKey)
-			pub.activity ??= activity.label;
+		if (agent.activity) {
+			pub.activitySource = "self";
+		} else if (activity && activity.resumeKey === agent.meta.resumeKey) {
+			pub.activity = activity.label;
+			pub.activitySource = "tool";
+		}
+		if (agent.meta.handedOffTo) pub.handedOffTo = agent.meta.handedOffTo;
 		if (!agent.meta.machineId) {
 			const driver = attachedDriver(agent);
 			const ext = this.sessions.extensionFor(agent.id);
@@ -1748,6 +1753,14 @@ export class Registry {
 		caller?: Agent,
 	): PublicAgent[] {
 		const selector = parseSelector(selectorText);
+		const allowGhostUnknown =
+			selector.kind === "name" ||
+			(selector.kind === "terms" &&
+				selector.terms.some(
+					(t) =>
+						(t.key === "harness" && t.value.split("|").includes("unknown")) ||
+						t.key === "id",
+				));
 		const local = [...this.agents.values()].filter(
 			(a) =>
 				includeGone ||
@@ -1762,7 +1775,18 @@ export class Registry {
 		]
 			.filter((a) => !caller || this.canDiscover(caller, a))
 			.map((a) => this.view(a))
-			.filter((a) => matches(a, selector))
+			.filter(
+				(a) =>
+					(allowGhostUnknown ||
+						!(
+							a.harness === "unknown" &&
+							/^unknown:anon_/.test(a.id) &&
+							!a.activity &&
+							a.reach === "pull" &&
+							!a.tags.some((t) => !isAutoTag(t))
+						)) &&
+					matches(a, selector),
+			)
 			.sort(
 				(a, b) =>
 					(a.project ?? "").localeCompare(b.project ?? "") ||
@@ -2208,6 +2232,15 @@ export class Registry {
 			!this.closed
 		)
 			this.events.emit("agent", { action: "update", agent: toPublic(agent) });
+	}
+
+	/** Marks a local live/gone agent as handed off to `toId`. */
+	markHandedOff(source: Agent, toId: string) {
+		if (isRemote(source)) return;
+		source.meta.handedOffTo = toId;
+		source.meta.handedOffAt = String(Date.now());
+		if (!source.tags.includes("handed-off")) source.tags.push("handed-off");
+		this.events.emit("agent", { action: "update", agent: this.view(source) });
 	}
 
 	setIdentity(me: Agent, p: Record<string, unknown>) {

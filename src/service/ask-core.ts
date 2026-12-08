@@ -299,8 +299,14 @@ export function rank(
 	work: (row: AgentRow) => AgentWork | null,
 	now = Date.now(),
 	max = 20,
+	excludeId?: string,
 ): AskResponse {
-	const matches: AskMatch[] = [];
+	const candidates: Array<{
+		agent: AgentRow;
+		score: number;
+		evidence: string[];
+		strongMatch: boolean;
+	}> = [];
 	const scoped =
 		intent.projects.length > 0 ||
 		intent.machines.length > 0 ||
@@ -313,6 +319,12 @@ export function rank(
 			intent.words.length >
 		0;
 	for (const r of rows) {
+		if (
+			excludeId &&
+			r.id === excludeId &&
+			!intent.agents.includes(r.name.toLowerCase())
+		)
+			continue;
 		if (
 			intent.projects.length &&
 			!intent.projects.includes((r.project ?? "").toLowerCase())
@@ -327,6 +339,7 @@ export function rank(
 		if (intent.state === "busy" && r.state !== "busy") continue;
 		const evidence: string[] = [];
 		let score = 0;
+		let strongMatch = false;
 		const w = specific ? work(r) : null;
 		for (const p of intent.paths)
 			for (const t of w?.touches ?? [])
@@ -336,24 +349,29 @@ export function rank(
 					);
 					// Recent edits rank first.
 					score += 100 + Math.max(0, 50 - (now - t.at) / 60_000);
+					strongMatch = true;
 				}
 		const pr = r.tags.find((t) => t.startsWith("pr:"))?.slice(3) ?? null;
 		for (const n of intent.numbers) {
 			if (pr === n) {
 				evidence.push(`PR #${n}`);
 				score += 120;
+				strongMatch = true;
 			}
 			if (r.branch?.includes(n)) {
 				evidence.push(`branch ${r.branch}`);
 				score += 80;
+				strongMatch = true;
 			}
 			if (r.activity?.includes(n)) {
 				evidence.push(`says: ${r.activity}`);
 				score += 60;
+				strongMatch = true;
 			}
 			if (w?.lastText?.includes(`#${n}`) || w?.lastText?.includes(n)) {
 				evidence.push(`mentioned ${n} ${ago(w.lastTextAt ?? now, now)}`);
 				score += 30;
+				strongMatch = true;
 			}
 		}
 		for (const b of intent.branches)
@@ -363,6 +381,7 @@ export function rank(
 			}
 		if (intent.agents.includes(r.name.toLowerCase())) {
 			score += 200;
+			strongMatch = true;
 			if (r.activity) evidence.push(`says: ${r.activity}`);
 			if (w?.lastText) evidence.push(`last said: ${w.lastText}`);
 			const t = w?.touches[0];
@@ -387,12 +406,14 @@ export function rank(
 							: `tag ${tag}`,
 				);
 				score += 20;
+				strongMatch = true;
 			} else if (w?.touches.some((t) => t.path.toLowerCase().includes(word))) {
 				const t = w.touches.find((t) => t.path.toLowerCase().includes(word))!;
 				evidence.push(
 					`${t.verb} ${shortPath(t.path, r.cwd)} ${ago(t.at, now)}`,
 				);
 				score += 15;
+				strongMatch = true;
 			}
 		}
 		if (!specific && scoped) {
@@ -408,12 +429,22 @@ export function rank(
 			score += r.state === "idle" ? 2 : 1;
 		}
 		if (score > 0)
-			matches.push({
+			candidates.push({
 				agent: r,
 				score: Math.round(score),
 				evidence: [...new Set(evidence)],
+				strongMatch,
 			});
 	}
+	// When a question pairs a branch name with content words ("windows parity")
+	// and at least one agent matched those words, drop agents that only shared the branch.
+	const hasStrong =
+		intent.branches.length > 0 &&
+		intent.words.length > 0 &&
+		candidates.some((c) => c.strongMatch);
+	const matches: AskMatch[] = (
+		hasStrong ? candidates.filter((c) => c.strongMatch) : candidates
+	).map(({ agent, score, evidence }) => ({ agent, score, evidence }));
 	matches.sort(
 		(a, b) => b.score - a.score || b.agent.lastSeen - a.agent.lastSeen,
 	);

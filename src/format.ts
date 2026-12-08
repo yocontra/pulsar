@@ -18,7 +18,16 @@ export function ago(ms: number, now = Date.now()): string {
 	return `${Math.round(s / 86400)}d ago`;
 }
 
-function agentLine(a: PublicAgent, s: Style): string {
+/** Compact duration without "ago": "5s", "3m", "2h", "4d". */
+function span(ms: number, now: number): string {
+	const s = Math.max(0, Math.round((now - ms) / 1000));
+	if (s < 60) return `${s}s`;
+	if (s < 3600) return `${Math.round(s / 60)}m`;
+	if (s < 86400) return `${Math.round(s / 3600)}h`;
+	return `${Math.round(s / 86400)}d`;
+}
+
+function agentLine(a: PublicAgent, s: Style, now: number): string {
 	const selfTags = a.tags.filter(
 		(t) =>
 			!/^(harness|project|branch|worktree|pr|issue|model|machine):/.test(t),
@@ -26,6 +35,10 @@ function agentLine(a: PublicAgent, s: Style): string {
 	const pr = a.tags.find((t) => t.startsWith("pr:"))?.slice(3);
 	const issue = a.tags.find((t) => t.startsWith("issue:"))?.slice(6);
 	const worktree = a.tags.find((t) => t.startsWith("worktree:"))?.slice(9);
+	const statusText =
+		a.status === "idle" && now - a.lastSeen >= 60_000
+			? `idle ${span(a.lastSeen, now)}`
+			: a.status;
 	const bits = [
 		s.bold(a.name),
 		s.harness(a.harness),
@@ -37,9 +50,10 @@ function agentLine(a: PublicAgent, s: Style): string {
 		pr ? s.dim(`pr=${pr}`) : null,
 		issue ? s.dim(`issue=${issue}`) : null,
 		a.model ? s.dim(`model=${a.model}`) : null,
-		s.status(a.status),
+		s.status(statusText),
 		a.reach === "push" ? s.ok("push") : s.dim("pull-only"),
 		selfTags.length ? s.dim(`tags=${selfTags.join(",")}`) : null,
+		a.handedOffTo ? s.dim(`handed-off=${a.handedOffTo}`) : null,
 		a.registered ? null : s.dim("(not running Pulsar)"),
 		a.inbound !== "accept" ? s.warn(`inbound=${a.inbound}`) : null,
 		s.id(`id=${a.id}`),
@@ -53,7 +67,8 @@ export function agentsText(
 	s: Style = plainStyle,
 ): string {
 	if (agents.length === 0) return s.dim(`No live agents match "${selector}".`);
-	return `${s.heading(`${agents.length} agent${agents.length === 1 ? "" : "s"}`)} ${s.dim(`(${selector}):`)}\n${agents.map((a) => agentLine(a, s)).join("\n")}`;
+	const now = Date.now();
+	return `${s.heading(`${agents.length} agent${agents.length === 1 ? "" : "s"}`)} ${s.dim(`(${selector}):`)}\n${agents.map((a) => agentLine(a, s, now)).join("\n")}`;
 }
 
 export function formatMessage(

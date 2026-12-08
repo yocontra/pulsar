@@ -13,7 +13,7 @@ export const LIMITS = {
 	broadcastsPerMinute: unlimited ? 1_000_000 : 6,
 	/** All agents together may send this many times one agent's cap. */
 	allAgentsFactor: 10,
-	goneGraceMs: 60_000,
+	goneGraceMs: 60 * 60_000,
 	messageRetentionMs: 14 * 24 * 3600_000,
 	idleExitMs: 30 * 60_000,
 	/** A user send to more agents than this needs a dry run's resolve token. */

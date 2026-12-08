@@ -347,4 +347,51 @@ describe("ask on a daemon (askPool)", () => {
 		});
 		expect(res.status).toBe(404);
 	});
+
+	test("branch+word question drops branch-only non-matches and excludes caller", async () => {
+		const r = (over: Partial<AgentRow>) =>
+			({
+				name: "a",
+				id: "a",
+				project: "pulsar",
+				machine: "m",
+				branch: "windows",
+				tags: [],
+				state: "idle",
+				lastSeen: 100,
+				...over,
+			}) as AgentRow;
+		const rows = [
+			r({ id: "caller", name: "me", activity: "Reading files" }),
+			r({
+				id: "worker",
+				name: "reduce-cli-setup-noise",
+				activity: "Windows parity: CI job, process/lock",
+			}),
+			r({ id: "bystander", name: "other", activity: null }),
+		];
+		const q = "who is working on windows parity";
+		const res = rank(
+			q,
+			parseQuestion(q, rows),
+			rows,
+			() => null,
+			1000,
+			20,
+			"caller",
+		);
+		expect(res.matches.map((m) => m.agent.name)).toEqual([
+			"reduce-cli-setup-noise",
+		]);
+		const named = rank(
+			"what is me doing",
+			parseQuestion("what is me doing", rows),
+			rows,
+			() => null,
+			1000,
+			20,
+			"caller",
+		);
+		expect(named.matches.map((m) => m.agent.name)).toEqual(["me"]);
+	});
 });

@@ -11,6 +11,7 @@ import { randomBytes } from "node:crypto";
 import { copyFile, stat, unlink, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { findBase } from "../changes/read.ts";
 import { type GitResult, runGit, worktreeRoot } from "../git-write.ts";
 import { looksSecret } from "./files.ts";
 
@@ -31,6 +32,10 @@ export interface WorkPatch {
 	base: string | null;
 	/** Commits in the patch (not on the upstream). */
 	commits: number;
+	/** Default branch (e.g. origin/main or main) and commits ahead of it. */
+	defaultBranch?: string | null;
+	commitsAheadOfDefault?: number;
+	defaultCommitSubjects?: string[];
 	/** Uncommitted paths in the patch. */
 	files: number;
 	/** Paths left out because they look like secrets. */
@@ -41,7 +46,17 @@ export interface WorkPatch {
 	failed?: string;
 }
 
-type Facts = Pick<WorkPatch, "root" | "head" | "upstream" | "base" | "commits">;
+type Facts = Pick<
+	WorkPatch,
+	| "root"
+	| "head"
+	| "upstream"
+	| "base"
+	| "commits"
+	| "defaultBranch"
+	| "commitsAheadOfDefault"
+	| "defaultCommitSubjects"
+>;
 
 /** A result with no patches, because git failed at `step`. */
 const failed = (facts: Facts, step: string): WorkPatch => ({
@@ -64,28 +79,65 @@ export async function workPatch(cwd: string): Promise<WorkPatch | null> {
 	const head = out(
 		await runGit(root, ["rev-parse", "--verify", "-q", "HEAD"], read),
 	);
-	const upstream = head
-		? out(
-				await runGit(
+	const [upstream, def] = head
+		? await Promise.all([
+				runGit(
 					root,
 					["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
 					read,
-				),
-			)
-		: null;
+				).then(out),
+				findBase(root, "user").catch(() => null),
+			])
+		: [null, null];
 	const base =
 		head && upstream
 			? out(await runGit(root, ["merge-base", "HEAD", "@{upstream}"], read))
 			: null;
+	let defaultBranch: string | null = def?.ref ?? null;
+	let commitsAheadOfDefault = 0;
+	let defaultCommitSubjects: string[] = [];
+	if (head && def && def.sha !== head) {
+		const defBase = out(
+			await runGit(root, ["merge-base", "HEAD", def.sha], read),
+		);
+		if (defBase && defBase !== head) {
+			commitsAheadOfDefault = Number(
+				out(
+					await runGit(root, ["rev-list", "--count", `${defBase}..HEAD`], read),
+				) ?? 0,
+			);
+			if (commitsAheadOfDefault > 0) {
+				const log = out(
+					await runGit(
+						root,
+						["log", "--oneline", "-n", "10", `${defBase}..HEAD`],
+						read,
+					),
+				);
+				if (log) defaultCommitSubjects = log.split("\n").filter(Boolean);
+			}
+		}
+	} else {
+		defaultBranch = def?.ref ?? null;
+	}
 	let commits = 0;
 	let committed = "";
 	const excluded = new Set<string>();
+	const baseFacts = {
+		root,
+		head,
+		upstream,
+		base,
+		defaultBranch,
+		commitsAheadOfDefault,
+		defaultCommitSubjects,
+	};
 	if (base && base !== head) {
 		commits = Number(
 			out(await runGit(root, ["rev-list", "--count", `${base}..HEAD`], read)) ??
 				0,
 		);
-		const facts = { root, head, upstream, base, commits };
+		const facts = { ...baseFacts, commits };
 		const touched = await runGit(
 			root,
 			["diff", "--name-only", "-z", base, "HEAD"],
@@ -112,7 +164,7 @@ export async function workPatch(cwd: string): Promise<WorkPatch | null> {
 		if (!r.ok) return tooLargeOr(r, facts, "git format-patch");
 		committed = r.stdout;
 	}
-	const facts = { root, head, upstream, base, commits };
+	const facts = { ...baseFacts, commits };
 	// Everything uncommitted, through a temporary index seeded from HEAD.
 	const index = join(
 		tmpdir(),

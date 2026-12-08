@@ -127,6 +127,10 @@ export type PublicAgent = Omit<Agent, "meta"> & {
 	 * wake or resume it.
 	 */
 	sessionFrom?: "folder";
+	/** Whether `activity` was set by the agent (`self`) or auto-derived from live tools (`tool`). */
+	activitySource?: "self" | "tool";
+	/** Agent id that claimed a handoff from this agent, if any. */
+	handedOffTo?: string | null;
 };
 
 export interface Message {

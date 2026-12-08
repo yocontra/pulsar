@@ -6,12 +6,24 @@ import type {
 	AskResponse,
 	ProjectOverlaps,
 } from "../http/wire.ts";
+import { isAutoTag } from "../tags.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
 import { type AgentWork, parseQuestion, rank, workFrom } from "./ask-core.ts";
 import type { Principal } from "./caller.ts";
 import { type PoolView, splitAddress } from "./pool.ts";
 import type { Transcripts } from "./transcripts.ts";
 import type { Views } from "./views.ts";
+
+/** Anonymous pull-only `unknown:anon_*` entries with no task context. */
+function isGhostUnknown(r: AgentRow): boolean {
+	return (
+		r.harness === "unknown" &&
+		/^unknown:anon_/.test(r.id) &&
+		!r.activity &&
+		r.reach === "pull" &&
+		!r.tags.some((t) => !isAutoTag(t))
+	);
+}
 
 /** Agents whose logs one question may read. */
 const MAX_READ = 150;
@@ -57,11 +69,18 @@ export class Lookup {
 	/** Answers a question from this node's agents. */
 	async local(
 		q: AskRequest,
-		opts: { localOnly?: boolean; sharedOnly?: boolean } = {},
+		opts: {
+			localOnly?: boolean;
+			sharedOnly?: boolean;
+			excludeId?: string;
+		} = {},
 	): Promise<AskResponse> {
 		const matched = this.views
 			.matching(q.selector?.trim() || "*")
-			.filter((row) => !opts.sharedOnly || row.shared === true);
+			.filter(
+				(row) =>
+					(!opts.sharedOnly || row.shared === true) && !isGhostUnknown(row),
+			);
 		// `localOnly`: this machine's agents (what federation serves to peers).
 		const rows = opts.localOnly
 			? matched.filter((r) => !r.id.includes("/"))
@@ -96,7 +115,15 @@ export class Lookup {
 				}),
 			);
 		}
-		return rank(q.question, intent, rows, (r) => work.get(r.id) ?? null);
+		return rank(
+			q.question,
+			intent,
+			rows,
+			(r) => work.get(r.id) ?? null,
+			undefined,
+			undefined,
+			opts.excludeId,
+		);
 	}
 
 	/** Each home node verifies the Git identity of its own linked worktrees.

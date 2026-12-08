@@ -276,7 +276,10 @@ interface BaseInfo {
 }
 
 /** The default branch to compare with: origin's HEAD, else main / master. */
-async function findBase(root: string, lane: Lane): Promise<BaseInfo | null> {
+export async function findBase(
+	root: string,
+	lane: Lane,
+): Promise<BaseInfo | null> {
 	const r = await git(
 		root,
 		[

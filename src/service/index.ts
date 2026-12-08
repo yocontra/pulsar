@@ -1,4 +1,5 @@
 import { access } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { ClientErrors } from "../diagnostics/client-errors.ts";
 import {
@@ -11,6 +12,7 @@ import { PoolAdmin, type PoolVerb } from "../federation/admin.ts";
 import { PoolMembers } from "../federation/members.ts";
 import { type TailnetStatus, TailscaleTailnet } from "../federation/tailnet.ts";
 import { gitInfoAsync } from "../git.ts";
+import { runGit, worktreeRoot } from "../git-write.ts";
 import {
 	conversationTitle,
 	sessionNotice,
@@ -51,6 +53,7 @@ import { nativeProvider, type PresenceProvider } from "../presence/native.ts";
 import { processStart } from "../processes.ts";
 import { RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
+import { isAutoTag } from "../tags.ts";
 import type { ResolvedTranscript } from "../transcripts/tailer.ts";
 import {
 	type Agent,
@@ -866,12 +869,47 @@ export class PulsarService {
 					? this.issues.firstMessage(agent)
 					: null;
 			},
+			branchCommits: async (cwd, mergeBase) => {
+				const root = await worktreeRoot(cwd).catch(() => null);
+				if (!root) return [];
+				const r = await runGit(
+					root,
+					["log", "--oneline", "-n", "10", `${mergeBase}..HEAD`],
+					{ mode: "read", root, timeoutMs: 4000 },
+				);
+				return r.ok ? r.stdout.trim().split("\n").filter(Boolean) : [];
+			},
+			sameFolderPeers: async (as, row) => {
+				if (!row.cwd) return [];
+				const targetRoot = await worktreeRoot(row.cwd).catch(() => null);
+				const callerId = agentIdOf(as);
+				const callerAgent = callerId ? this.registry.get(callerId) : undefined;
+				const peers: Array<{ id: string; name: string; state: string }> = [];
+				for (const agent of this.registry.live()) {
+					if (agent.id === row.id || agent.id === callerId || !agent.cwd)
+						continue;
+					if (callerAgent && !this.registry.canDiscover(callerAgent, agent))
+						continue;
+					const same =
+						agent.cwd === row.cwd ||
+						(targetRoot !== null &&
+							(await worktreeRoot(agent.cwd).catch(() => null)) === targetRoot);
+					if (same) {
+						const v = this.app.views.row(agent);
+						peers.push({ id: v.id, name: v.name, state: v.state });
+					}
+				}
+				return peers;
+			},
 			workPatch,
 			callerCwd: (as) =>
 				as.kind === "agent"
 					? (this.registry.get(as.agentId)?.cwd ?? null)
 					: null,
-			dir: opts.inspectDir ?? (() => join(stateDir(), "inspect")),
+			dir:
+				opts.inspectDir ??
+				(() =>
+					join(tmpdir(), `pulsar-inspect-${process.getuid?.() ?? "user"}`)),
 			remote: {
 				inspect: (address, input, as) => {
 					const pool = this.registry.pool;
@@ -1125,23 +1163,28 @@ export class PulsarService {
 	 * machines that did not answer.
 	 */
 	async askPool(q: AskRequest, as: Principal): Promise<AskResponse> {
+		const excludeId = as.kind === "agent" ? as.agentId : undefined;
 		const caller =
 			as.kind === "agent" ? this.registry.get(as.agentId) : undefined;
 		if (caller && this.registry.sharedActor(caller))
 			return withoutTranscriptText(
-				await this.ask.local(q, { sharedOnly: true }),
+				await this.ask.local(q, { sharedOnly: true, excludeId }),
 			);
-		const answer = await this.askPoolAll(q, as);
+		const answer = await this.askPoolAll(q, as, excludeId);
 		// What other agents said is their transcript: agents (who read only
 		// their own) get the metadata and touched files, not the text.
 		return as.kind === "agent" ? withoutTranscriptText(answer) : answer;
 	}
 
-	private async askPoolAll(q: AskRequest, as: Principal): Promise<AskResponse> {
+	private async askPoolAll(
+		q: AskRequest,
+		as: Principal,
+		excludeId?: string,
+	): Promise<AskResponse> {
 		const pool = this.registry.pool;
-		if (!pool) return this.ask.local(q);
+		if (!pool) return this.ask.local(q, { excludeId });
 		const [mine, remote] = await Promise.all([
-			this.ask.local(q, { localOnly: true }),
+			this.ask.local(q, { localOnly: true, excludeId }),
 			pool.ask(q, as),
 		]);
 		const views = this.app.views;
@@ -2182,11 +2225,45 @@ export class PulsarService {
 					clampInt(p.limit, 20, 1, 100),
 				);
 			case "set_identity": {
-				if (!claudeChild) registry.self(caller);
+				const me = claudeChild ?? registry.self(caller);
 				const changeIdentity = (params: Record<string, unknown>) => {
+					let next = params;
+					if (
+						typeof params.inheritFrom === "string" &&
+						params.inheritFrom.trim()
+					) {
+						const ref = params.inheritFrom.trim();
+						const resolvedId = this.resolveInspected(ref, caller.principal);
+						if (!resolvedId) throw new RpcError("not_found", `no agent ${ref}`);
+						const src = registry.find(resolvedId);
+						const saved = !src ? this.store.loadIdentity(resolvedId) : null;
+						const srcTags = (src?.tags ?? saved?.tags ?? []).filter(
+							(t) =>
+								!isAutoTag(t) && !t.startsWith("needs:") && t !== "handed-off",
+						);
+						const ownAdd = Array.isArray(params.tagsAdd)
+							? params.tagsAdd.map(String)
+							: [];
+						const mergedTags = [...new Set([...srcTags, ...ownAdd])];
+						const explicitActivity =
+							typeof params.activity === "string"
+								? params.activity
+								: typeof params.summary === "string"
+									? params.summary
+									: (src?.activity ?? saved?.activity ?? undefined);
+						if (src && !isRemote(src) && src.id !== me.id)
+							registry.markHandedOff(src, me.id);
+						next = {
+							...params,
+							...(mergedTags.length ? { tagsAdd: mergedTags } : {}),
+							...(explicitActivity !== undefined
+								? { activity: explicitActivity }
+								: {}),
+						};
+					}
 					const result = registry.setIdentity(
 						claudeChild ?? registry.self(caller),
-						params,
+						next,
 					);
 					if (claudeChild?.meta.subagentOf)
 						void this.subagents.refresh(claudeChild.meta.subagentOf);
@@ -3060,7 +3137,8 @@ export class PulsarService {
 
 	/**
 	 * The agent `inspect_agent` names: an id or pool address as given (the
-	 * read itself says when there is none), or a name anywhere in the pool.
+	 * read itself says when there is none), or a name anywhere in the pool,
+	 * falling back to recently gone or saved sessions.
 	 */
 	private resolveInspected(ref: string, as: Principal): string | undefined {
 		const name = ref.trim();
@@ -3077,7 +3155,34 @@ export class PulsarService {
 					.map((a) => a.id)
 					.join(", ")}. Pass an agent id.`,
 			);
-		return found[0]?.id;
+		if (found.length === 1) return found[0]!.id;
+		const gone = [...this.registry.all(), ...this.registry.remoteAgents()]
+			.filter(
+				(a) =>
+					a.status === "gone" &&
+					a.id !== sender.id &&
+					this.registry.canDiscover(sender, a) &&
+					a.name === name,
+			)
+			.sort((a, b) => b.lastSeen - a.lastSeen);
+		if (gone.length > 1)
+			throw new RpcError(
+				"ambiguous",
+				`"${name}" names ${gone.length} recent agents: ${gone
+					.slice(0, 5)
+					.map((a) => a.id)
+					.join(", ")}. Pass an agent id.`,
+			);
+		if (gone.length === 1) return gone[0]!.id;
+		if (!this.registry.sharedActor(sender)) {
+			const saved = this.history
+				.search(name, [], 10)
+				.filter(
+					(h) => h.name === name || h.name.toLowerCase() === name.toLowerCase(),
+				);
+			if (saved.length > 0) return saved[0]!.id;
+		}
+		return undefined;
 	}
 
 	private async readTranscript(caller: Caller, p: Record<string, unknown>) {

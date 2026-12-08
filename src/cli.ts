@@ -39,7 +39,7 @@ Usage:
   pulsar tail                     stream agents joining/leaving and every message
   pulsar wake                     register this Antigravity conversation for wake delivery
   pulsar inspect <agent>          what an agent is doing or did, on any machine (small by default)
-        [--view summary|turns|brief|instructions|files] [--turns n] [--since cursor] [--refresh]
+        [--view summary|turns|brief|instructions|files] [--turns n] [--since cursor] [--note text] [--file transcript|diff] [--search text] [--offset n] [--limit n] [--refresh]
                                   (files: its full transcript and work as git patches, written to files)
   pulsar handoff [agent]          print instructions that let another agent take over (default: this session)
         [--note text] [--to <agent>|<harness>]   (--to: send them, or start claude, codex, … with them)
@@ -586,35 +586,55 @@ async function main(argv: string[]) {
 			return;
 		}
 		case "inspect": {
+			const usage =
+				"usage: pulsar inspect <agent> [--view summary|turns|brief|instructions|files] [--turns n] [--since cursor] [--note text] [--file transcript|diff] [--search text] [--offset n] [--limit n] [--refresh] [--json]";
 			const { values, positionals } = parseArgs({
 				args: rest,
 				options: {
 					view: { type: "string" },
 					turns: { type: "string" },
 					since: { type: "string" },
+					note: { type: "string" },
+					file: { type: "string" },
+					search: { type: "string" },
+					offset: { type: "string" },
+					limit: { type: "string" },
 					refresh: { type: "boolean" },
 					json: { type: "boolean" },
+					help: { type: "boolean", short: "h" },
 				},
 				allowPositionals: true,
 			});
+			if (values.help) {
+				console.log(usage);
+				return;
+			}
 			const [agent] = positionals;
-			if (!agent || positionals.length !== 1)
-				fail(
-					"usage: pulsar inspect <agent> [--view summary|turns|brief|instructions|files] [--turns n] [--since cursor] [--refresh] [--json]",
-				);
+			if (!agent || positionals.length !== 1) fail(usage);
 			const client = await operatorClient();
 			try {
-				const r = await client.call<{ text: string }>(
+				const r = await client.call<{ text: string; cwd?: string | null }>(
 					"agents.inspect",
 					{
 						agent,
 						cwd: process.cwd(),
+						surface: "cli",
 						...(values.view ? { view: values.view } : {}),
 						...(values.turns ? { turns: Number(values.turns) } : {}),
 						...(values.since ? { since: values.since } : {}),
+						...(values.note ? { note: values.note } : {}),
+						...(values.file ? { file: values.file } : {}),
+						...(values.search ? { search: values.search } : {}),
+						...(values.offset ? { offset: Number(values.offset) } : {}),
+						...(values.limit ? { limit: Number(values.limit) } : {}),
 						...(values.refresh ? { refresh: true } : {}),
 					},
-					values.view === "files" ? INSPECT_FILES_TIMEOUT_MS : undefined,
+					values.view === "files" ||
+						values.file === "diff" ||
+						values.search ||
+						values.offset
+						? INSPECT_FILES_TIMEOUT_MS
+						: undefined,
 				);
 				console.log(values.json ? JSON.stringify(r) : r.text);
 			} finally {
@@ -623,18 +643,22 @@ async function main(argv: string[]) {
 			return;
 		}
 		case "handoff": {
+			const usage =
+				'usage: pulsar handoff [agent] [--note "text"] [--to <agent>|<harness>]';
 			const { values, positionals } = parseArgs({
 				args: rest,
 				options: {
 					note: { type: "string" },
 					to: { type: "string" },
+					help: { type: "boolean", short: "h" },
 				},
 				allowPositionals: true,
 			});
-			if (positionals.length > 1)
-				fail(
-					'usage: pulsar handoff [agent] [--note "text"] [--to <agent>|<harness>]',
-				);
+			if (values.help) {
+				console.log(usage);
+				return;
+			}
+			if (positionals.length > 1) fail(usage);
 			const client = await operatorClient();
 			let source = positionals[0];
 			let sourceCwd: string | null = null;
@@ -644,20 +668,22 @@ async function main(argv: string[]) {
 					source = picked.id;
 					sourceCwd = picked.cwd;
 				}
-				const r = await client.call<{ text: string }>("agents.inspect", {
-					agent: source,
-					view: "instructions",
-					...(values.note ? { note: values.note } : {}),
-				});
+				const r = await client.call<{ text: string; cwd?: string | null }>(
+					"agents.inspect",
+					{
+						agent: source,
+						view: "instructions",
+						...(values.note ? { note: values.note } : {}),
+					},
+				);
+				sourceCwd ??= r.cwd ?? null;
 				const to = values.to;
 				if (!to) {
 					console.log(r.text);
 					return;
 				}
-				const { HANDOFF_ARGV } = await import("./handoff-argv.ts");
-				const argv = Object.hasOwn(HANDOFF_ARGV, to)
-					? HANDOFF_ARGV[to]!(r.text)
-					: null;
+				const { handoffArgv } = await import("./handoff-argv.ts");
+				const argv = handoffArgv(to, r.text);
 				if (!argv) {
 					const sent = await client.call<{
 						message: Message;
@@ -894,6 +920,7 @@ async function main(argv: string[]) {
 			let client: DaemonClient | undefined;
 			try {
 				client = await operatorClient();
+				console.log("Registered Antigravity wake.");
 			} catch {
 				// Registration fails quietly when the daemon or host is unavailable.
 			} finally {

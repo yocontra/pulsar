@@ -156,3 +156,26 @@ test("a git failure is reported as a failure, not as no repository", async () =>
 	expect(w!.failed).toBeTruthy();
 	expect(w!.uncommittedPatch).toBe("");
 });
+
+test("reports commits ahead of default branch even when upstream has 0 unpushed commits", async () => {
+	const origin = tmp();
+	git(origin, "init", "-q", "--bare", "-b", "main");
+	const src = tmp();
+	git(src, "clone", "-q", origin, ".");
+	writeFileSync(join(src, "base.txt"), "base\n");
+	git(src, "add", ".");
+	git(src, "commit", "-q", "-m", "initial");
+	git(src, "push", "-q", "-u", "origin", "main");
+	git(src, "checkout", "-q", "-b", "feature");
+	writeFileSync(join(src, "feat.txt"), "feat\n");
+	git(src, "add", ".");
+	git(src, "commit", "-q", "-m", "feature commit");
+	git(src, "push", "-q", "-u", "origin", "feature");
+
+	const w = await workPatch(src);
+	expect(w).not.toBeNull();
+	expect(w!.commits).toBe(0);
+	expect(w!.defaultBranch).toBe("origin/main");
+	expect(w!.commitsAheadOfDefault).toBe(1);
+	expect(w!.defaultCommitSubjects?.[0]).toContain("feature commit");
+});

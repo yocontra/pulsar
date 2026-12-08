@@ -151,7 +151,7 @@ describe("inspect_agent", () => {
 		expect(list.text).toContain(` · id=${me}`);
 		const tool = await call("inspect_agent", { agent_id: me });
 		expect(tool.err).toBe(false);
-		expect(tool.text).toContain(`/${me} with view=turns`);
+		expect(tool.text).toContain(`inspect_agent ${me} with view=turns`);
 		// Async: this test process also runs the daemon the CLI talks to.
 		const run = await promisify(execFile)(NODE, [cli, "inspect", me], {
 			encoding: "utf8",
@@ -162,7 +162,10 @@ describe("inspect_agent", () => {
 				PULSAR_NO_SCAN: "1",
 			},
 		});
-		expect(run.stdout.trim()).toBe(tool.text.trim());
+		expect(run.stdout).toContain(`pulsar inspect "${me}" --view turns`);
+		expect(run.stdout.split("\nMore:")[0]!.trim()).toBe(
+			tool.text.split("\nMore:")[0]!.trim(),
+		);
 		// `pulsar handoff` prints the same instructions as view=instructions,
 		// and --to <agent> sends them.
 		const env = {
@@ -182,9 +185,15 @@ describe("inspect_agent", () => {
 			{ encoding: "utf8", env },
 		);
 		expect(handoff.stdout.trim()).toBe(instructions.text.trim());
-		expect(handoff.stdout).toContain(`inspect_agent with agent_id "`);
-		expect(handoff.stdout).toContain(`/${me}"`);
+		expect(handoff.stdout).toContain(`inspect_agent with agent_id "${me}"`);
+		expect(handoff.stdout).not.toContain("pulsar inspect");
 		expect(handoff.stdout).toContain("Note: report your plan only");
+		const cliNote = await promisify(execFile)(
+			NODE,
+			[cli, "inspect", me, "--view", "instructions", "--note", "cli note"],
+			{ encoding: "utf8", env },
+		);
+		expect(cliNote.stdout).toContain("Note: cli note");
 		const sent = await promisify(execFile)(
 			NODE,
 			[cli, "handoff", me, "--to", me],
@@ -439,16 +448,37 @@ describe("send await_reply, list_agents question, inbox history, set_identity", 
 		expect(none.text).toBe("No messages found.");
 	});
 
-	test("set_identity sets and returns the identity; no arguments only reads", async () => {
+	test("set_identity sets and returns the identity; inherit_from claims handoff; ghost anon hidden", async () => {
 		const a = await mcp("ident");
 		const r = await a.call("set_identity", {
 			activity: "reviewing PR #9",
-			tags_add: ["role:reviewer"],
+			tags_add: ["role:reviewer", "workstream:auth"],
 		});
 		expect(r.text).toContain("activity: reviewing PR #9");
 		expect(r.text).toContain("role:reviewer");
 		expect(r.text).toMatch(/unread: \d+/);
 		const again = await a.call("set_identity");
 		expect(again.text).toContain("activity: reviewing PR #9");
+
+		const b = await mcp("claimer");
+		const claimed = await b.call("set_identity", { inherit_from: a.id });
+		expect(claimed.err).toBe(false);
+		expect(claimed.text).toContain("activity: reviewing PR #9");
+		expect(claimed.text).toContain("role:reviewer");
+		expect(claimed.text).toContain("workstream:auth");
+		const aAfter = await a.call("set_identity");
+		expect(aAfter.text).toContain(`handed-off: to ${b.id}`);
+
+		const ghost = await agentClient(
+			registration({
+				harness: "unknown",
+				role: "mcp",
+				capabilities: [],
+				pid: null,
+			}),
+		);
+		peers.push(ghost.client);
+		const listed = await b.call("list_agents");
+		expect(listed.text).not.toContain(ghost.agent.id);
 	});
 });
