@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import { killTree, platformCommand } from "./win-command.ts";
 
 /**
  * Child processes for the daemon. The daemon must never block its event loop
@@ -111,11 +112,16 @@ export function exec(
 			: new Promise<ExecResult>((resolve) => {
 					const timeoutMs = opts.timeoutMs ?? 4000;
 					const signal = opts.killSignal ?? "SIGKILL";
+					const run = platformCommand(cmd, args, opts);
 					const child = execFile(
-						cmd,
-						args,
+						run.cmd,
+						run.args,
 						{
 							encoding: "utf8",
+							windowsHide: true,
+							...(run.windowsVerbatimArguments
+								? { windowsVerbatimArguments: true }
+								: {}),
 							timeout: timeoutMs,
 							maxBuffer: opts.maxBuffer ?? 8 * 1024 * 1024,
 							killSignal: signal,
@@ -184,8 +190,14 @@ function runGroup(
 	const max = opts.maxBuffer ?? 8 * 1024 * 1024;
 	const signal = opts.killSignal ?? "SIGKILL";
 	return new Promise<ExecResult>((resolve) => {
-		const child = spawn(cmd, args, {
-			detached: true,
+		const run = platformCommand(cmd, args, opts);
+		const child = spawn(run.cmd, run.args, {
+			// Its own process group, to stop what it started (Windows: a tree kill).
+			detached: process.platform !== "win32",
+			windowsHide: true,
+			...(run.windowsVerbatimArguments
+				? { windowsVerbatimArguments: true }
+				: {}),
 			stdio: ["ignore", "pipe", "pipe"],
 			...(opts.env ? { env: opts.env } : {}),
 			...(opts.cwd ? { cwd: opts.cwd } : {}),
@@ -197,11 +209,7 @@ function runGroup(
 		let overflow = false;
 		let spawnError: Error | null = null;
 		const kill = (sig: NodeJS.Signals) => {
-			try {
-				if (child.pid) process.kill(-child.pid, sig);
-			} catch {
-				// Already gone.
-			}
+			if (child.pid) killTree(child.pid, sig);
 		};
 		const stop = (sig: NodeJS.Signals) => {
 			kill(sig);

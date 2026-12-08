@@ -16,6 +16,7 @@ import type {
 	ModificationOptions,
 	ParseError,
 } from "jsonc-parser/lib/esm/main.js";
+import { platformCommand } from "../win-command.ts";
 
 export type JsoncParser = typeof import("jsonc-parser/lib/esm/main.js");
 let jsonc: JsoncParser | null = null;
@@ -149,8 +150,12 @@ export function editJson(file: string, path: JSONPath, value: unknown) {
 
 /** Runs a harness CLI. Throws with its stderr on failure. */
 export function runCli(cmd: string, args: string[], env = process.env): string {
-	return execFileSync(cmd, args, {
+	// Windows: npm installs harness CLIs as .cmd shims.
+	const run = platformCommand(cmd, args, { env });
+	return execFileSync(run.cmd, run.args, {
 		env,
+		windowsHide: true,
+		...(run.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
 		encoding: "utf8",
 		stdio: ["ignore", "pipe", "pipe"],
 		timeout: 60_000,

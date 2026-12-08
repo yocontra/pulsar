@@ -54,6 +54,7 @@ import { AcpUsageWriter, loadAcpUsage } from "../usage/acp.ts";
 import { acpTurnUsage, supportsAcpTurnUsage } from "../usage/acp-turn.ts";
 import { VibeAcpUsage } from "../usage/acp-vibe.ts";
 import { VERSION } from "../version.ts";
+import { platformCommand } from "../win-command.ts";
 import {
 	AcpAddressedChildren,
 	OPENCODE_CHILD_UPDATES,
@@ -3571,9 +3572,12 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 	const [program, launchArgs] = (options.harness === "mistral-vibe"
 		? await vibeSteeringCommand(binary, args, cwd, env.PATH ?? "")
 		: undefined) ?? [binary, args];
-	const child = spawn(program, launchArgs, {
+	// Windows: an npm-installed agent is a .cmd shim.
+	const run = platformCommand(program, launchArgs, { env, cwd });
+	const child = spawn(run.cmd, run.args, {
 		cwd,
 		env,
+		...(run.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
 		stdio: ["pipe", "pipe", "inherit"],
 	});
 	const ended = new Promise<{
