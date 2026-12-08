@@ -12,7 +12,7 @@ export interface ProcessInfo {
  * `processSnapshot`.
  */
 export async function processTable(): Promise<Map<number, ProcessInfo>> {
-	if (process.platform === "win32") return new Map();
+	if (WINDOWS) return (await windowsTable("user")) ?? new Map();
 	// Bounded: ps can stall on a busy machine (reading the args of processes
 	// in odd states).
 	const r = await exec("ps", ["-axo", "pid=,ppid=,args="], {
@@ -21,6 +21,44 @@ export async function processTable(): Promise<Map<number, ProcessInfo>> {
 		lane: "user",
 	});
 	return r.ok ? parsePs(r.stdout) : new Map();
+}
+
+const WINDOWS = process.platform === "win32";
+
+/** Runs a PowerShell script (Windows has no `ps`); UTF-8 out, no profile. */
+function powershell(script: string, lane: Lane, timeoutMs = 10_000) {
+	return exec(
+		"powershell.exe",
+		[
+			"-NoProfile",
+			"-NonInteractive",
+			"-Command",
+			`[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${script}`,
+		],
+		{ maxBuffer: 32 * 1024 * 1024, timeoutMs, lane },
+	);
+}
+
+/** Windows' process table (pid, parent, command line), or null when it failed. */
+async function windowsTable(
+	lane: Lane,
+): Promise<Map<number, ProcessInfo> | null> {
+	const r = await powershell(
+		'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.CommandLine)" }',
+		lane,
+	);
+	if (!r.ok) return null;
+	const table = new Map<number, ProcessInfo>();
+	for (const line of r.stdout.split(/\r?\n/)) {
+		const [pid, ppid, ...args] = line.split("\t");
+		if (!pid || !/^\d+$/.test(pid)) continue;
+		table.set(Number(pid), {
+			pid: Number(pid),
+			ppid: Number(ppid),
+			args: args.join("\t"),
+		});
+	}
+	return table.size ? table : null;
 }
 
 function parsePs(out: string): Map<number, ProcessInfo> {
@@ -69,18 +107,20 @@ export function freshProcessSnapshot(
 	maxAgeMs = 2000,
 	lane: Lane = "background",
 ): Promise<Map<number, ProcessInfo> | null> {
-	if (process.platform === "win32") return Promise.resolve(new Map());
 	// A clock set back makes the age negative: stale, not fresh forever.
 	const age = snapshot ? Date.now() - snapshot.at : -1;
 	if (snapshot && age >= 0 && age < maxAgeMs)
 		return Promise.resolve(snapshot.table);
-	pending ??= exec("ps", ["-axo", "pid=,ppid=,args="], {
-		maxBuffer: 32 * 1024 * 1024,
-		timeoutMs: 5000,
-		lane,
-	})
-		.then((r) => {
-			const table = r.ok ? parsePs(r.stdout) : null;
+	pending ??= (
+		WINDOWS
+			? windowsTable(lane)
+			: exec("ps", ["-axo", "pid=,ppid=,args="], {
+					maxBuffer: 32 * 1024 * 1024,
+					timeoutMs: 5000,
+					lane,
+				}).then((r) => (r.ok ? parsePs(r.stdout) : null))
+	)
+		.then((table) => {
 			if (!table?.size) {
 				snapshot = null;
 				return null;
@@ -119,6 +159,14 @@ export async function processStart(
 	// (a daemon, a client, a shell with its own TZ) must read the same text.
 	// Generous: it runs before the daemon serves, and a timeout reads as
 	// "unknown" (a live lock holder is then trusted by its pid alone).
+	if (WINDOWS) {
+		// UTC, round-trip format: the same text from every caller.
+		const w = await powershell(
+			`(Get-Process -Id ${Math.trunc(pid)} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`,
+			lane,
+		);
+		return (w.ok && w.stdout.trim()) || null;
+	}
 	const r = await exec("ps", ["-o", "lstart=", "-p", String(pid)], {
 		timeoutMs: 5000,
 		lane,

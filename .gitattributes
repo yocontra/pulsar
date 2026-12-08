@@ -1,0 +1,6 @@
+# LF everywhere (biome and the tests expect it), also in Windows checkouts.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
