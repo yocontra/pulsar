@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test";
 import { chmod, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { startDaemon } from "./helpers.ts";
 
 test.each(["kimi", "kilo"])(
 	"managed %s never shares an unscoped root identity",
 	async (harness) => {
 		const { home, daemon, cleanup } = await startDaemon();
-		const cli = new URL("../src/cli.ts", import.meta.url).pathname;
+		const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 		const identity = join(home, "old-bridge.json");
 		const provider = join(home, harness);
 		const fixture = join(home, "provider.ts");

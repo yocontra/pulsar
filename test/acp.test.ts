@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { readdir, readFile, rename } from "node:fs/promises";
 import { basename, delimiter, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Daemon } from "../src/daemon.ts";
 import { cleanFedAgent } from "../src/federation/state.ts";
 import { readAcpChildren } from "../src/harnesses/acp-child-index.ts";
@@ -114,8 +115,10 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 	let op = await operator();
 	const agy = join(env.home, "agy");
 	const workspace = join(env.home, "project");
-	const cli = new URL("../src/cli.ts", import.meta.url).pathname;
-	const fixture = new URL("./fixtures/acp-agent.ts", import.meta.url).pathname;
+	const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+	const fixture = fileURLToPath(
+		new URL("./fixtures/acp-agent.ts", import.meta.url),
+	);
 	writeFileSync(
 		agy,
 		`#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`,
@@ -1759,8 +1762,10 @@ test("managed Vibe records unsolicited turns and permissions without treating lo
 	const op = await operator();
 	const workspace = join(env.home, "vibe-workspace");
 	const binary = join(env.home, "vibe-acp");
-	const cli = new URL("../src/cli.ts", import.meta.url).pathname;
-	const fixture = new URL("./fixtures/acp-agent.ts", import.meta.url).pathname;
+	const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+	const fixture = fileURLToPath(
+		new URL("./fixtures/acp-agent.ts", import.meta.url),
+	);
 	mkdirSync(workspace);
 	writeFileSync(
 		binary,
@@ -1844,8 +1849,10 @@ test("managed Antigravity overlaps urgent prompts and waits before delivering th
 	const op = await operator();
 	const root = env.home;
 	const binary = join(root, "agy");
-	const cli = new URL("../src/cli.ts", import.meta.url).pathname;
-	const fixture = new URL("./fixtures/acp-agent.ts", import.meta.url).pathname;
+	const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+	const fixture = fileURLToPath(
+		new URL("./fixtures/acp-agent.ts", import.meta.url),
+	);
 	writeFileSync(
 		binary,
 		`#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`,
@@ -1938,8 +1945,10 @@ test("managed Antigravity overlaps urgent prompts and waits before delivering th
 
 test("managed OpenCode opens steering only on a compatible advertised release", async () => {
 	const env = await startDaemon();
-	const cli = new URL("../src/cli.ts", import.meta.url).pathname;
-	const fixture = new URL("./fixtures/acp-agent.ts", import.meta.url).pathname;
+	const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+	const fixture = fileURLToPath(
+		new URL("./fixtures/acp-agent.ts", import.meta.url),
+	);
 	const binary = join(env.home, "opencode");
 	writeFileSync(
 		binary,
@@ -1985,9 +1994,10 @@ test.each(["omp", "goose", "mistral-vibe"] as const)(
 	async (harness) => {
 		const env = await startDaemon();
 		const op = await operator();
-		const cli = new URL("../src/cli.ts", import.meta.url).pathname;
-		const fixture = new URL("./fixtures/acp-agent.ts", import.meta.url)
-			.pathname;
+		const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+		const fixture = fileURLToPath(
+			new URL("./fixtures/acp-agent.ts", import.meta.url),
+		);
 		const binary = join(
 			env.home,
 			harness === "mistral-vibe" ? "vibe-acp" : harness,

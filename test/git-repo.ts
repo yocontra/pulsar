@@ -31,7 +31,15 @@ export function cleanupRepos() {
 export function g(dir: string, ...args: string[]): string {
 	return execFileSync(
 		"git",
-		["-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", ...args],
+		[
+			"-c",
+			"commit.gpgsign=false",
+			"-c",
+			"init.defaultBranch=main",
+			"-c",
+			"core.autocrlf=false",
+			...args,
+		],
 		{ cwd: dir, env: GIT_ENV, encoding: "utf8" },
 	);
 }

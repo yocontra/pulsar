@@ -153,6 +153,9 @@ export function pidAlive(pid: number): boolean {
 	}
 }
 
+/** Cached start time for this process itself (never changes). */
+let selfStart: string | null = null;
+
 /**
  * When a process started (`ps -o lstart`), or null when unknown (no such
  * process, or a `ps` without lstart, as in some minimal containers).
@@ -163,27 +166,31 @@ export async function processStart(
 	pid: number,
 	lane: Lane = "user",
 ): Promise<string | null> {
+	if (pid === process.pid && selfStart !== null) return selfStart;
 	// A fixed zone and locale: lstart is printed in both, and every caller
 	// (a daemon, a client, a shell with its own TZ) must read the same text.
 	// Generous: it runs before the daemon serves, and a timeout reads as
 	// "unknown" (a live lock holder is then trusted by its pid alone).
+	let out: string | null;
 	if (WINDOWS) {
 		// UTC, round-trip format: the same text from every caller.
 		const w = await powershell(
 			`(Get-Process -Id ${Math.trunc(pid)} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`,
 			lane,
 		);
-		return (w.ok && w.stdout.trim()) || null;
+		out = (w.ok && w.stdout.trim()) || null;
+	} else {
+		const r = await exec("ps", ["-o", "lstart=", "-p", String(pid)], {
+			timeoutMs: 5000,
+			lane,
+			env: {
+				PATH: process.env.PATH ?? "/usr/bin:/bin",
+				TZ: "UTC",
+				LC_ALL: "C",
+			},
+		});
+		out = r.ok ? r.stdout.trim().replace(/\s+/g, " ") || null : null;
 	}
-	const r = await exec("ps", ["-o", "lstart=", "-p", String(pid)], {
-		timeoutMs: 5000,
-		lane,
-		env: {
-			PATH: process.env.PATH ?? "/usr/bin:/bin",
-			TZ: "UTC",
-			LC_ALL: "C",
-		},
-	});
-	if (!r.ok) return null;
-	return r.stdout.trim().replace(/\s+/g, " ") || null;
+	if (out && pid === process.pid) selfStart = out;
+	return out;
 }

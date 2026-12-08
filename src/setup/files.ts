@@ -16,7 +16,7 @@ import type {
 	ModificationOptions,
 	ParseError,
 } from "jsonc-parser/lib/esm/main.js";
-import { platformCommand } from "../win-command.ts";
+import { platformCommand } from "../win-command-sync.ts";
 
 export type JsoncParser = typeof import("jsonc-parser/lib/esm/main.js");
 let jsonc: JsoncParser | null = null;

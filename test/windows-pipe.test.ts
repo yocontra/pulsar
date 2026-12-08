@@ -1,7 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
+import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DaemonClient } from "../src/client.ts";
+import { Daemon } from "../src/daemon.ts";
 import { DaemonLock, serviceClaim } from "../src/daemon-lock.ts";
 import {
 	isPipe,
@@ -9,6 +12,7 @@ import {
 	socketPathFor,
 	stateDir,
 } from "../src/paths.ts";
+import { PROTOCOL_VERSION } from "../src/types.ts";
 
 describe("the daemon socket on Windows (issue #2)", () => {
 	const home = mkdtempSync(join(tmpdir(), "pulsar-pipe-"));
@@ -55,5 +59,63 @@ describe("the daemon socket on Windows (issue #2)", () => {
 		expect(await lock.holder()).toBe(process.pid);
 		await lock.release();
 		expect(await lock.holder()).toBeNull();
+	});
+
+	test("diagnostic: DaemonClient RPC error responses arrive fast on pipe/socket", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "pulsar-pipe-diag-"));
+		const prev = process.env.PULSAR_HOME;
+		process.env.PULSAR_HOME = dir;
+		const daemon = new Daemon({
+			socket: socketPathFor(dir),
+			db: join(dir, "pulsar.db"),
+			scan: false,
+			remote: { mode: "off" },
+			serviceMode: true,
+		});
+		const client = new DaemonClient();
+		const trace: string[] = [];
+		try {
+			expect(await daemon.start()).toBe(true);
+			await client.connect(false);
+			const sock = (client as unknown as { socket: Socket | null }).socket;
+			sock?.on("data", (d) =>
+				trace.push(`data:${JSON.stringify(d.toString())}`),
+			);
+			sock?.on("close", () => trace.push("close"));
+			await client.call(
+				"hello",
+				{ protocol: PROTOCOL_VERSION, registration: { role: "cli" } },
+				2000,
+			);
+			for (let i = 0; i < 3; i++) {
+				const t0 = Date.now();
+				let caught: unknown = null;
+				try {
+					await client.call("shutdown", {}, 2000);
+				} catch (e) {
+					caught = e;
+				}
+				trace.push(
+					`try-${i}(${Date.now() - t0}ms): ${(caught as Error)?.message}`,
+				);
+				if (!(caught instanceof Error) || !/service/.test(caught.message)) {
+					throw new Error(`try/catch failed: ${trace.join(" | ")}`);
+				}
+			}
+			await expect(client.call("shutdown", {}, 2000)).rejects.toThrow(
+				/service/,
+			);
+			expect(
+				(await client.call<{ version: string }>("status", {}, 2000)).version,
+			).toBeString();
+		} catch (e) {
+			throw new Error(`${(e as Error).message}\ntrace: ${trace.join(" | ")}`);
+		} finally {
+			client.close();
+			await daemon.stop();
+			if (prev === undefined) delete process.env.PULSAR_HOME;
+			else process.env.PULSAR_HOME = prev;
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });

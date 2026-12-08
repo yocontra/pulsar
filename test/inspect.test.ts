@@ -259,7 +259,9 @@ describe("agents.inspect", () => {
 		expect(brief.text).toContain("[redacted]");
 		expect(brief.text).not.toContain(SECRET);
 		// The reader works in another folder on this machine.
-		expect(brief.text).toContain(`its changes are in ${realpathSync(repo)}`);
+		expect(brief.text.replaceAll("\\", "/")).toContain(
+			`its changes are in ${realpathSync.native(repo).replaceAll("\\", "/")}`,
+		);
 		// From the source's own folder, the work is already there.
 		const self = await inspect(
 			{ kind: "terminal" },
@@ -270,11 +272,12 @@ describe("agents.inspect", () => {
 
 	test("files: the full transcript and the work, private, reused for 30 s", async () => {
 		const r = await inspect(asReader(), { agent: source.id, view: "files" });
-		const names = r.files!.map((f) => f.path.split("/").pop());
+		const names = r.files!.map((f) => basename(f.path));
 		expect(names).toEqual(["transcript.md", "uncommitted.patch"]);
 		for (const f of r.files!) {
 			expect(f.path.startsWith(join(dir, "inspect"))).toBe(true);
-			expect(statSync(f.path).mode & 0o777).toBe(0o600);
+			if (process.platform !== "win32")
+				expect(statSync(f.path).mode & 0o777).toBe(0o600);
 			expect(r.text).toContain(f.path);
 		}
 		const md = readFileSync(r.files![0]!.path, "utf8");

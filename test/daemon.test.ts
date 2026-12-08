@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 import { DaemonClient } from "../src/client.ts";
 import type { Daemon } from "../src/daemon.ts";
 import { LIMITS } from "../src/daemon.ts";
@@ -314,7 +315,7 @@ describe("delivery rules", () => {
 	test("the CLI reports a refused delivery to a waiting sender", async () => {
 		const target = await spawnAgent();
 		await target.client.call("set_identity", { inbound: "refuse" });
-		const cli = new URL("../src/cli.ts", import.meta.url).pathname;
+		const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 		const proc = Bun.spawn(
 			[
 				process.execPath,
@@ -338,7 +339,7 @@ describe("delivery rules", () => {
 	});
 
 	test("the wait CLI requires an explicit condition and reads the current idle status", async () => {
-		const cli = new URL("../src/cli.ts", import.meta.url).pathname;
+		const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 		const target = await spawnAgent();
 		await target.client.call("set_status", { status: "idle" });
 		const run = (...args: string[]) =>

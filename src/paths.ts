@@ -1,4 +1,3 @@
-import { mkdirSync } from "node:fs";
 import { lstat, mkdir, readdir } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -62,9 +61,7 @@ export function isPipe(path: string): boolean {
  */
 export function socketFileBase(sock: string): string {
 	if (!isPipe(sock)) return sock;
-	const dir = join(tmpdir(), "pulsar-pipes");
-	mkdirSync(dir, { recursive: true });
-	return join(dir, sock.slice(PIPE_PREFIX.length));
+	return join(tmpdir(), "pulsar-pipes", sock.slice(PIPE_PREFIX.length));
 }
 
 /**
@@ -114,6 +111,7 @@ export async function checkedSocketPath(): Promise<string> {
 	// A named pipe has no folder; the files beside it go in the state folder.
 	if (isPipe(path)) {
 		await ensureStateDir();
+		await ensureDir(dirname(socketFileBase(path)));
 		return path;
 	}
 	const dir = dirname(path);

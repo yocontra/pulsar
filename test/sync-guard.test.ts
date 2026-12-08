@@ -33,6 +33,8 @@ const CLI_ONLY: Record<string, string> = {
 		"the `pulsar` command shim: setup and `--uninstall` only (via setup/actions.ts)",
 	"setup/service.ts":
 		"install, remove and status run from `pulsar setup` and doctor; the daemon calls only serviceInstalledAsync and startService, which are async",
+	"win-command-sync.ts":
+		"synchronous Windows command resolution for CLI-only callers (`pulsar setup` and `run-agent`); runtime paths use win-command.ts",
 };
 
 const SYNC_API =
@@ -63,7 +65,7 @@ function runtimeModules(): string[] {
 		seen.add(file);
 		stack.push(...imports(file));
 	}
-	return [...seen].map((f) => relative(SRC, f)).sort();
+	return [...seen].map((f) => relative(SRC, f).replaceAll("\\", "/")).sort();
 }
 
 /** Sync calls in a source text that carry no `sync-ok:` reason. */

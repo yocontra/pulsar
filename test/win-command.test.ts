@@ -2,7 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { platformCommand, shebangInterpreter } from "../src/win-command.ts";
+import {
+	platformCommandAsync,
+	shebangInterpreterAsync,
+} from "../src/win-command.ts";
+import {
+	platformCommand,
+	shebangInterpreter,
+} from "../src/win-command-sync.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "pulsar-wincmd-"));
 const file = (name: string, body: string) => {
@@ -21,12 +28,24 @@ describe("shebangInterpreter", () => {
 		expect(shebangInterpreter(file("d", "echo hi\n"))).toBeNull();
 		expect(shebangInterpreter(join(dir, "missing"))).toBeNull();
 	});
+
+	test("async interpreter lookup matches sync", async () => {
+		expect(await shebangInterpreterAsync(file("aa", "#!/bin/sh\n"))).toBe("sh");
+		expect(
+			await shebangInterpreterAsync(file("bb", "#!/usr/bin/env python3\n")),
+		).toBe("python3");
+		expect(await shebangInterpreterAsync(join(dir, "missing"))).toBeNull();
+	});
 });
 
 test.skipIf(process.platform === "win32")(
 	"platformCommand leaves commands alone off Windows",
-	() => {
+	async () => {
 		expect(platformCommand("gh", ["pr", "view"])).toEqual({
+			cmd: "gh",
+			args: ["pr", "view"],
+		});
+		expect(await platformCommandAsync("gh", ["pr", "view"])).toEqual({
 			cmd: "gh",
 			args: ["pr", "view"],
 		});

@@ -535,24 +535,32 @@ describe("file modes", () => {
 			chmodSync(`${path}${s}`, 0o644);
 		}
 		await store.secure();
-		for (const s of ["", "-wal", "-shm"])
-			expect(mode(`${path}${s}`)).toBe(0o600);
-		store.db.close();
+		try {
+			if (process.platform !== "win32")
+				for (const s of ["", "-wal", "-shm"])
+					expect(mode(`${path}${s}`)).toBe(0o600);
+		} finally {
+			store.db.close();
+		}
 		// Closing checkpoints and removes the WAL; the next open makes it anew.
 		rmSync(`${path}-wal`, { force: true });
 		rmSync(`${path}-shm`, { force: true });
 		const again = new Store(path);
-		again.audit({
-			at: 2,
-			principal: "t",
-			op: "y",
-			target: null,
-			detail: null,
-			ok: true,
-		});
-		for (const s of ["", "-wal", "-shm"])
-			expect(mode(`${path}${s}`)).toBe(0o600);
-		again.db.close();
+		try {
+			again.audit({
+				at: 2,
+				principal: "t",
+				op: "y",
+				target: null,
+				detail: null,
+				ok: true,
+			});
+			if (process.platform !== "win32")
+				for (const s of ["", "-wal", "-shm"])
+					expect(mode(`${path}${s}`)).toBe(0o600);
+		} finally {
+			again.db.close();
+		}
 	});
 
 	test("secure() on a database without WAL files yet, or in memory, does not throw", async () => {
@@ -563,8 +571,11 @@ describe("file modes", () => {
 		rmSync(`${path}-wal`, { force: true });
 		rmSync(`${path}-shm`, { force: true });
 		const reopened = new Store(path);
-		await reopened.secure();
-		expect(mode(path)).toBe(0o600);
-		reopened.db.close();
+		try {
+			await reopened.secure();
+			if (process.platform !== "win32") expect(mode(path)).toBe(0o600);
+		} finally {
+			reopened.db.close();
+		}
 	});
 });

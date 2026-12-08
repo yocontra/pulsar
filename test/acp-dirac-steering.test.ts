@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
 	diracTaskJournal,
 	diracWhisperReceipt,
@@ -74,7 +75,7 @@ test("a sent Dirac id must identify the exact user message for this session and 
 test("a managed Dirac provider shell cannot inherit a parent session or fall back to the operator", async () => {
 	const { startDaemon } = await import("./helpers.ts");
 	const { home, daemon, cleanup } = await startDaemon();
-	const cli = new URL("../src/cli.ts", import.meta.url).pathname;
+	const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 	const result = join(home, "shell-result");
 	await writeFile(
 		join(home, "dirac"),
@@ -111,9 +112,10 @@ test("a late Dirac whisper confirms its own message when the next prompt is refu
 	const { operator, startDaemon, until } = await import("./helpers.ts");
 	const { home, daemon, cleanup } = await startDaemon();
 	const op = await operator();
-	const cli = new URL("../src/cli.ts", import.meta.url).pathname;
-	const fixture = new URL("./fixtures/dirac-retained.ts", import.meta.url)
-		.pathname;
+	const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+	const fixture = fileURLToPath(
+		new URL("./fixtures/dirac-retained.ts", import.meta.url),
+	);
 	const session = "a95ffd69-7c24-4e72-a594-925712608378";
 	const agent = `dirac:${session}`;
 	await mkdir(join(home, "acp-session-runtime-configs"));

@@ -40,7 +40,9 @@ describe("worktree check", () => {
 	test("only an absolute path inside a worktree", async () => {
 		const repo = gitRepo();
 		mkdirSync(join(repo, "sub"));
-		expect(await worktreeRoot(join(repo, "sub"))).toBe(realpathSync(repo));
+		expect(await worktreeRoot(join(repo, "sub"))).toBe(
+			realpathSync.native(repo),
+		);
 		expect(await worktreeRoot("relative/path")).toBeNull();
 		expect(await worktreeRoot(join(repo, "missing"))).toBeNull();
 		expect(await worktreeRoot(tmpFolder())).toBeNull();
@@ -63,7 +65,7 @@ describe("worktree check", () => {
 			const r = await runGit(repo, ["status", "--porcelain"]);
 			expect(r.ok).toBe(true);
 			if (r.ok) {
-				expect(r.root).toBe(realpathSync(repo));
+				expect(r.root).toBe(realpathSync.native(repo));
 				expect(r.stdout).toContain("new.txt");
 			}
 		} finally {

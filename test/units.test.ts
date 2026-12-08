@@ -691,40 +691,43 @@ describe("pi/omp session folders and model ids", () => {
 });
 
 describe("socket path", () => {
-	test("a deep PULSAR_HOME gets a short private socket path", async () => {
-		const { mkdtempSync, rmSync, statSync } = await import("node:fs");
-		const { tmpdir } = await import("node:os");
-		const { join } = await import("node:path");
-		const { checkedSocketPath, ensureStateDir, socketPath, MAX_SOCKET_PATH } =
-			await import("../src/paths.ts");
-		const { Daemon } = await import("../src/daemon.ts");
-		const { DaemonClient } = await import("../src/client.ts");
-		const root = mkdtempSync(join(tmpdir(), "pulsar-sock-"));
-		const deep = join(root, "x".repeat(60), "y".repeat(60));
-		const prev = process.env.PULSAR_HOME;
-		process.env.PULSAR_HOME = deep;
-		let daemon: InstanceType<typeof Daemon> | null = null;
-		try {
-			const sock = await checkedSocketPath();
-			expect(socketPath()).toBe(sock);
-			expect(sock).not.toStartWith(deep);
-			expect(Buffer.byteLength(sock)).toBeLessThanOrEqual(MAX_SOCKET_PATH);
-			// Same state folder, same path; another folder, another path.
-			expect(socketPath()).toBe(sock);
-			expect(statSync(join(sock, "..")).mode & 0o777).toBe(0o700);
-			await ensureStateDir();
-			daemon = new Daemon({ scan: false, remote: { mode: "off" } });
-			expect(await daemon.start()).toBe(true);
-			const client = new DaemonClient();
-			await client.connect(false);
-			client.close();
-			process.env.PULSAR_HOME = join(root, "short");
-			expect(socketPath()).toBe(join(root, "short", "bus.sock"));
-		} finally {
-			await daemon?.stop();
-			if (prev === undefined) delete process.env.PULSAR_HOME;
-			else process.env.PULSAR_HOME = prev;
-			rmSync(root, { recursive: true, force: true });
-		}
-	});
+	test.skipIf(process.platform === "win32")(
+		"a deep PULSAR_HOME gets a short private socket path",
+		async () => {
+			const { mkdtempSync, rmSync, statSync } = await import("node:fs");
+			const { tmpdir } = await import("node:os");
+			const { join } = await import("node:path");
+			const { checkedSocketPath, ensureStateDir, socketPath, MAX_SOCKET_PATH } =
+				await import("../src/paths.ts");
+			const { Daemon } = await import("../src/daemon.ts");
+			const { DaemonClient } = await import("../src/client.ts");
+			const root = mkdtempSync(join(tmpdir(), "pulsar-sock-"));
+			const deep = join(root, "x".repeat(60), "y".repeat(60));
+			const prev = process.env.PULSAR_HOME;
+			process.env.PULSAR_HOME = deep;
+			let daemon: InstanceType<typeof Daemon> | null = null;
+			try {
+				const sock = await checkedSocketPath();
+				expect(socketPath()).toBe(sock);
+				expect(sock).not.toStartWith(deep);
+				expect(Buffer.byteLength(sock)).toBeLessThanOrEqual(MAX_SOCKET_PATH);
+				// Same state folder, same path; another folder, another path.
+				expect(socketPath()).toBe(sock);
+				expect(statSync(join(sock, "..")).mode & 0o777).toBe(0o700);
+				await ensureStateDir();
+				daemon = new Daemon({ scan: false, remote: { mode: "off" } });
+				expect(await daemon.start()).toBe(true);
+				const client = new DaemonClient();
+				await client.connect(false);
+				client.close();
+				process.env.PULSAR_HOME = join(root, "short");
+				expect(socketPath()).toBe(join(root, "short", "bus.sock"));
+			} finally {
+				await daemon?.stop();
+				if (prev === undefined) delete process.env.PULSAR_HOME;
+				else process.env.PULSAR_HOME = prev;
+				rmSync(root, { recursive: true, force: true });
+			}
+		},
+	);
 });

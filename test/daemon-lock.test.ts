@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DaemonLock } from "../src/daemon-lock.ts";
 import { socketFileBase, socketPathFor } from "../src/paths.ts";
 import { processStart } from "../src/processes.ts";
@@ -197,7 +197,9 @@ describe("one daemon per state folder", () => {
 	test("a lock left by a dead process is taken; a live holder's is not", async () => {
 		const { state } = sandbox();
 		const path = socketPathFor(state);
-		writeFileSync(`${socketFileBase(path)}.lock`, "999999\n");
+		const lockBase = socketFileBase(path);
+		mkdirSync(dirname(lockBase), { recursive: true });
+		writeFileSync(`${lockBase}.lock`, "999999\n");
 		const lock = new DaemonLock(path);
 		expect(await lock.acquire()).toBe(true);
 		expect(await lock.holder()).toBe(process.pid);
@@ -217,7 +219,9 @@ describe("one daemon per state folder", () => {
 	test("a stale lock replaced by another starter while ps ran is not removed", async () => {
 		const { state } = sandbox();
 		const path = socketPathFor(state);
-		writeFileSync(`${socketFileBase(path)}.lock`, "999999\n");
+		const lockBase = socketFileBase(path);
+		mkdirSync(dirname(lockBase), { recursive: true });
+		writeFileSync(`${lockBase}.lock`, "999999\n");
 		const winner = `${process.ppid}\n${(await processStart(process.ppid)) ?? ""}\n`;
 		const lock = new DaemonLock(path);
 		const self = lock as unknown as {
@@ -259,9 +263,11 @@ describe("one daemon per state folder", () => {
 	test("a stale lock whose pid now names another process is taken (pid reuse after a reboot)", async () => {
 		const { state } = sandbox();
 		const path = socketPathFor(state);
+		const lockBase = socketFileBase(path);
+		mkdirSync(dirname(lockBase), { recursive: true });
 		// A live pid, but not the process that took the lock: it started at another time.
 		writeFileSync(
-			`${socketFileBase(path)}.lock`,
+			`${lockBase}.lock`,
 			`${process.ppid}\nThu Jan  1 00:00:00 1970\n`,
 		);
 		const lock = new DaemonLock(path);

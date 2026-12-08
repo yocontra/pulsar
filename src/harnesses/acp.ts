@@ -54,7 +54,7 @@ import { AcpUsageWriter, loadAcpUsage } from "../usage/acp.ts";
 import { acpTurnUsage, supportsAcpTurnUsage } from "../usage/acp-turn.ts";
 import { VibeAcpUsage } from "../usage/acp-vibe.ts";
 import { VERSION } from "../version.ts";
-import { platformCommand } from "../win-command.ts";
+import { platformCommandAsync } from "../win-command.ts";
 import {
 	AcpAddressedChildren,
 	OPENCODE_CHILD_UPDATES,
@@ -3573,7 +3573,7 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 		? await vibeSteeringCommand(binary, args, cwd, env.PATH ?? "")
 		: undefined) ?? [binary, args];
 	// Windows: an npm-installed agent is a .cmd shim.
-	const run = platformCommand(program, launchArgs, { env, cwd });
+	const run = await platformCommandAsync(program, launchArgs, { env, cwd });
 	const child = spawn(run.cmd, run.args, {
 		cwd,
 		env,

@@ -2,10 +2,16 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { access, stat, writeFile } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DaemonLock, serviceClaim } from "./daemon-lock.ts";
 import { daemonRuntimeFlags, pulsarRuntime } from "./lazy.ts";
-import { checkedSocketPath, currentCli, socketFileBase } from "./paths.ts";
+import {
+	checkedSocketPath,
+	currentCli,
+	ensureDir,
+	socketFileBase,
+} from "./paths.ts";
 import { type Frame, RpcError, readFrames, writeFrame } from "./rpc.ts";
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
@@ -88,6 +94,7 @@ export async function maySpawn(
 		try {
 			if (now - (await stat(stamp)).mtimeMs < SPAWN_GAP_MS) return false;
 		} catch {}
+		await ensureDir(dirname(stamp));
 		await writeFile(stamp, "").catch(() => {});
 		lastSpawn = now;
 		return true;

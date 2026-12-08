@@ -327,8 +327,8 @@ describe("TailscaleIdentity", () => {
 describe("certificates", () => {
 	test("paths live under the state dir's tls folder", () => {
 		expect(tailscaleCertPaths("studio.tail1234.ts.net", "/s/tls")).toEqual({
-			cert: "/s/tls/studio.tail1234.ts.net.crt",
-			key: "/s/tls/studio.tail1234.ts.net.key",
+			cert: join("/s/tls", "studio.tail1234.ts.net.crt"),
+			key: join("/s/tls", "studio.tail1234.ts.net.key"),
 		});
 	});
 
@@ -570,7 +570,8 @@ describe("TailscaleIdentity persisted cache", () => {
 			});
 			await first.identify("100.90.80.70", 1);
 			await first.save();
-			expect(statSync(file).mode & 0o777).toBe(0o600);
+			if (process.platform !== "win32")
+				expect(statSync(file).mode & 0o777).toBe(0o600);
 			// A restart: whois now hangs, yet the known address answers from the file.
 			let release: (r: RunResult) => void = () => {};
 			const calls: string[][] = [];

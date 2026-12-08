@@ -1,74 +1,32 @@
-import { closeSync, openSync, readSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, join } from "node:path";
-import crossSpawn from "cross-spawn";
+import { open, stat } from "node:fs/promises";
+import { delimiter, isAbsolute, join, normalize, resolve } from "node:path";
 
 export interface PlatformCommand {
 	cmd: string;
 	args: string[];
-	/** Set for cmd.exe, whose command line cross-spawn already quoted. */
+	/** Set for cmd.exe, whose command line is already quoted. */
 	windowsVerbatimArguments?: boolean;
 }
 
-type Parse = (
-	command: string,
-	args: string[],
-	options: { env?: NodeJS.ProcessEnv; cwd?: string },
-) => {
-	command: string;
-	args: string[];
-	/** The file it resolved to; unset when nothing on PATH matched. */
-	file?: string;
-	options: { windowsVerbatimArguments?: boolean };
-};
+const WINDOWS = process.platform === "win32";
+const IS_EXECUTABLE = /\.(?:com|exe)$/i;
+const IS_CMD_SHIM = /node_modules[\\/].bin[\\/][^\\/]+\.cmd$/i;
+const META_CHARS = /([()\][%!^"`<>&|;, *?])/g;
 
-const isFile = (p: string) => {
-	try {
-		return statSync(p).isFile();
-	} catch {
-		return false;
-	}
-};
-
-/**
- * An extensionless script named `cmd` that comes first on PATH (or the path
- * itself), as Git Bash users keep them. Windows' PATHEXT lookup never sees
- * those, and would run a later `cmd.exe` instead. Null when a PATHEXT match
- * comes first or nothing matches.
- */
-function extensionless(cmd: string, env: NodeJS.ProcessEnv): string | null {
-	if (/[\\/]/.test(cmd)) return isFile(cmd) ? cmd : null;
-	const get = (name: string) => {
-		const key = Object.keys(env).find((k) => k.toUpperCase() === name);
-		return key ? (env[key] ?? "") : "";
-	};
-	const exts = (get("PATHEXT") || ".COM;.EXE;.BAT;.CMD")
-		.split(";")
-		.filter(Boolean);
-	for (const dir of get("PATH").split(delimiter)) {
-		if (!dir) continue;
-		if (isFile(join(dir, cmd))) return join(dir, cmd);
-		if (exts.some((e) => isFile(join(dir, cmd + e)))) return null;
-	}
-	return null;
+function envValue(env: NodeJS.ProcessEnv, name: string): string {
+	const key = Object.keys(env).find((k) => k.toUpperCase() === name);
+	return key ? (env[key] ?? "") : "";
 }
 
-/** The interpreter a script's `#!` line names: `sh` for `/bin/sh`, X for `env X`. */
-export function shebangInterpreter(file: string): string | null {
-	const buf = Buffer.alloc(200);
-	let n = 0;
-	try {
-		const fd = openSync(file, "r");
-		try {
-			n = readSync(fd, buf, 0, buf.length, 0);
-		} finally {
-			closeSync(fd);
-		}
-	} catch {
-		return null;
-	}
-	const m = /^#!\s*(\S+)(?:[ \t]+(\S+))?/.exec(
-		buf.subarray(0, n).toString("utf8"),
-	);
+function pathext(env: NodeJS.ProcessEnv): string[] {
+	return (envValue(env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD")
+		.split(";")
+		.filter(Boolean);
+}
+
+/** Parses a `#!` line from a script header: `sh` for `/bin/sh`, X for `env X`. */
+export function parseShebang(header: string): string | null {
+	const m = /^#!\s*(\S+)(?:[ \t]+(\S+))?/.exec(header);
 	if (!m) return null;
 	const [, program, arg] = m as unknown as [string, string, string?];
 	// A Windows path (`#!C:\...\node.exe`) runs as written.
@@ -77,33 +35,114 @@ export function shebangInterpreter(file: string): string | null {
 	return name === "env" && arg ? arg : name;
 }
 
+function escapeCommand(arg: string): string {
+	return arg.replace(META_CHARS, "^$1");
+}
+
+function escapeArgument(arg: string, doubleEscapeMetaChars: boolean): string {
+	let quoted = `${arg}`
+		.replace(/(?=(\\+?)?)\1"/g, '$1$1\\"')
+		.replace(/(?=(\\+?)?)\1$/, "$1$1");
+	quoted = `"${quoted}"`.replace(META_CHARS, "^$1");
+	return doubleEscapeMetaChars ? quoted.replace(META_CHARS, "^$1") : quoted;
+}
+
+/** Wraps a non-executable Windows target (`.cmd`, `.bat`, script) in `cmd.exe`. */
+export function cmdShellCommand(
+	cmd: string,
+	args: string[],
+	resolvedFile: string | undefined,
+	env: NodeJS.ProcessEnv,
+): PlatformCommand {
+	const doubleEscape = !!resolvedFile && IS_CMD_SHIM.test(resolvedFile);
+	const escapedCmd = escapeCommand(normalize(cmd));
+	const escapedArgs = args.map((a) => escapeArgument(a, doubleEscape));
+	const shellCommand = [escapedCmd, ...escapedArgs].join(" ");
+	return {
+		cmd: envValue(env, "ComSpec") || "cmd.exe",
+		args: ["/d", "/s", "/c", `"${shellCommand}"`],
+		windowsVerbatimArguments: true,
+	};
+}
+
+async function isFileAsync(p: string): Promise<boolean> {
+	try {
+		return (await stat(p)).isFile();
+	} catch {
+		return false;
+	}
+}
+
+async function resolveCommandAsync(
+	cmd: string,
+	env: NodeJS.ProcessEnv,
+	cwd?: string,
+): Promise<string | undefined> {
+	const exts = pathext(env);
+	if (/[\\/]/.test(cmd)) {
+		const target = cwd ? resolve(cwd, cmd) : cmd;
+		if (await isFileAsync(target)) return target;
+		for (const ext of exts) {
+			if (await isFileAsync(target + ext)) return target + ext;
+		}
+		return undefined;
+	}
+	for (const dir of envValue(env, "PATH").split(delimiter)) {
+		if (!dir) continue;
+		const base = join(dir, cmd);
+		// An extensionless script earlier on PATH wins over a later .exe.
+		if (await isFileAsync(base)) return base;
+		for (const ext of exts) {
+			if (await isFileAsync(base + ext)) return base + ext;
+		}
+	}
+	return undefined;
+}
+
+/** Async version of `shebangInterpreter` for runtime daemon/exec paths. */
+export async function shebangInterpreterAsync(
+	file: string,
+): Promise<string | null> {
+	const buf = Buffer.alloc(200);
+	let n = 0;
+	try {
+		const fh = await open(file, "r");
+		try {
+			({ bytesRead: n } = await fh.read(buf, 0, buf.length, 0));
+		} finally {
+			await fh.close();
+		}
+	} catch {
+		return null;
+	}
+	return parseShebang(buf.subarray(0, n).toString("utf8"));
+}
+
 /**
- * What actually starts `cmd` on this platform. Unchanged on macOS and Linux.
- * On Windows, Node starts only `.exe` files by name: npm installs CLIs
- * (`codex`, `claude`, `opencode`, …) as `.cmd` shims, which must go through
- * cmd.exe with careful quoting, and a script with a shebang through its
- * interpreter. cross-spawn resolves PATH with PATHEXT and does both.
+ * Async version of `platformCommand` with zero synchronous filesystem calls,
+ * safe for the daemon and MCP server event loops.
  */
-export function platformCommand(
+export async function platformCommandAsync(
 	cmd: string,
 	args: string[],
 	opts: { env?: NodeJS.ProcessEnv; cwd?: string } = {},
-): PlatformCommand {
-	if (process.platform !== "win32") return { cmd, args };
-	const parse = (crossSpawn as unknown as { _parse: Parse })._parse;
-	const script = extensionless(cmd, opts.env ?? process.env);
-	const interpreter = script && shebangInterpreter(script);
-	const p =
-		script && interpreter
-			? parse(interpreter, [script, ...args], opts)
-			: parse(cmd, args, opts);
-	return {
-		cmd: p.command,
-		args: p.args,
-		...(p.options.windowsVerbatimArguments
-			? { windowsVerbatimArguments: true }
-			: {}),
-	};
+): Promise<PlatformCommand> {
+	if (!WINDOWS) return { cmd, args };
+	const env = opts.env ?? process.env;
+	let command = cmd;
+	let launchArgs = args;
+	let resolved = await resolveCommandAsync(cmd, env, opts.cwd);
+	if (resolved && !IS_EXECUTABLE.test(resolved)) {
+		const interpreter = await shebangInterpreterAsync(resolved);
+		if (interpreter) {
+			launchArgs = [resolved, ...args];
+			command = interpreter;
+			resolved = await resolveCommandAsync(interpreter, env, opts.cwd);
+		}
+	}
+	if (resolved && IS_EXECUTABLE.test(resolved))
+		return { cmd: resolved, args: launchArgs };
+	return cmdShellCommand(resolved ?? command, launchArgs, resolved, env);
 }
 
 /**
@@ -111,7 +150,7 @@ export function platformCommand(
  * to signal: taskkill walks the tree instead.
  */
 export function killTree(pid: number, signal: NodeJS.Signals): void {
-	if (process.platform === "win32") {
+	if (WINDOWS) {
 		void import("node:child_process").then(({ execFile }) =>
 			execFile("taskkill", ["/pid", String(pid), "/T", "/F"], () => {}).on(
 				"error",

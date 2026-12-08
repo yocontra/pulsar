@@ -124,7 +124,10 @@ function tailscaleCertCheck(
 				`node certificate expires in ${days} day(s); the daemon renews it daily`,
 			);
 		else ok(`node certificate valid for ${days} days`);
-		if ((statSync(paths.key).mode & 0o077) !== 0)
+		if (
+			process.platform !== "win32" &&
+			(statSync(paths.key).mode & 0o077) !== 0
+		)
 			bad(
 				`certificate key ${paths.key} is readable by others`,
 				`chmod 600 ${paths.key}`,

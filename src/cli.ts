@@ -676,7 +676,7 @@ async function main(argv: string[]) {
 				const cwd =
 					sourceCwd && existsSync(sourceCwd) ? sourceCwd : process.cwd();
 				console.error(`Starting ${argv[0]} in ${cwd} with the handoff…`);
-				const { platformCommand } = await import("./win-command.ts");
+				const { platformCommand } = await import("./win-command-sync.ts");
 				const cmd = platformCommand(argv[0]!, argv.slice(1), { cwd });
 				const run = spawnSync(cmd.cmd, cmd.args, {
 					cwd,

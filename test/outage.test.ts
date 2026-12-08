@@ -3,7 +3,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { socketFileBase, socketPathFor } from "../src/paths.ts";
 import { MAX_RETIRED } from "../src/service/sessions.ts";
 import { MAX_CONNECTIONS } from "../src/transport/socket.ts";
@@ -219,16 +219,18 @@ describe("clients don't start daemons in a burst", () => {
 		const dir = mkdtempSync(join(tmpdir(), "pulsar-spawn-"));
 		dirs.push(dir);
 		const sock = socketPathFor(dir);
+		const base = socketFileBase(sock);
+		mkdirSync(dirname(base), { recursive: true });
 		const t = Date.now() + 10 * SPAWN_GAP_MS;
 		// A live daemon holds the lock (busy, not accepting): don't start another.
 		writeFileSync(
-			`${socketFileBase(sock)}.lock`,
+			`${base}.lock`,
 			`${process.ppid}\n${(await processStart(process.ppid)) ?? ""}\n`,
 		);
 		expect(await maySpawn(sock, t)).toBe(false);
-		rm(`${socketFileBase(sock)}.lock`);
+		rm(`${base}.lock`);
 		// Another client started one a moment ago (the stamp is fresh).
-		writeFileSync(`${socketFileBase(sock)}.spawn`, "");
+		writeFileSync(`${base}.spawn`, "");
 		expect(await maySpawn(sock, Date.now())).toBe(false);
 		// Later, one start; then this client waits out the gap.
 		expect(await maySpawn(sock, t)).toBe(true);

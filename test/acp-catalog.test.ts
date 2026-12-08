@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 import { ACP_PROVIDERS } from "../src/harnesses/acp-catalog.ts";
 
 describe("ACP provider catalog", () => {
@@ -16,8 +17,10 @@ describe("ACP provider catalog", () => {
 	});
 
 	test("the published command table matches the catalog", async () => {
-		const script = new URL("../scripts/acp-guide.ts", import.meta.url);
-		const check = Bun.spawn([process.execPath, script.pathname, "--check"]);
+		const script = fileURLToPath(
+			new URL("../scripts/acp-guide.ts", import.meta.url),
+		);
+		const check = Bun.spawn([process.execPath, script, "--check"]);
 		expect(await check.exited).toBe(0);
 	});
 

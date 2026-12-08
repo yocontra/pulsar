@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
-import { killTree, platformCommand } from "./win-command.ts";
+import { killTree, platformCommandAsync } from "./win-command.ts";
 
 /**
  * Child processes for the daemon. The daemon must never block its event loop
@@ -109,70 +109,72 @@ export function exec(
 	return lane.run(() =>
 		opts.group
 			? runGroup(cmd, args, opts)
-			: new Promise<ExecResult>((resolve) => {
-					const timeoutMs = opts.timeoutMs ?? 4000;
-					const signal = opts.killSignal ?? "SIGKILL";
-					const run = platformCommand(cmd, args, opts);
-					const child = execFile(
-						run.cmd,
-						run.args,
-						{
-							encoding: "utf8",
-							windowsHide: true,
-							...(run.windowsVerbatimArguments
-								? { windowsVerbatimArguments: true }
-								: {}),
-							timeout: timeoutMs,
-							maxBuffer: opts.maxBuffer ?? 8 * 1024 * 1024,
-							killSignal: signal,
-							...(opts.env ? { env: opts.env } : {}),
-							...(opts.cwd ? { cwd: opts.cwd } : {}),
-						},
-						(err, stdout, stderr) => {
-							clearTimeout(hard);
-							if (!err)
-								return resolve({
-									ok: true,
-									stdout,
-									code: 0,
-									timedOut: false,
-									error: null,
-									stderr: stderr ?? "",
-								});
-							const e = err as NodeJS.ErrnoException & {
-								killed?: boolean;
-								signal?: string | null;
-							};
-							const code = typeof e.code === "number" ? e.code : null;
-							const overflow =
-								(e.code as unknown) === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
-							resolve({
-								ok: false,
-								stdout: stdout ?? "",
-								code,
-								timedOut: !!e.killed && code === null && !overflow,
-								...(overflow ? { overflow } : {}),
-								error: String(stderr || e.message)
-									.trim()
-									.slice(0, 300),
-								stderr: stderr ?? "",
-							});
-						},
-					);
-					// A gentler kill signal is followed by SIGKILL.
-					const hard =
-						signal !== "SIGKILL"
-							? setTimeout(
-									() => child.kill("SIGKILL"),
-									timeoutMs + KILL_GRACE_MS,
-								)
-							: undefined;
-					hard?.unref();
-					if (opts.stdin !== undefined) {
-						child.stdin?.on("error", () => {});
-						child.stdin?.end(opts.stdin);
-					}
-				}),
+			: platformCommandAsync(cmd, args, opts).then(
+					(run) =>
+						new Promise<ExecResult>((resolve) => {
+							const timeoutMs = opts.timeoutMs ?? 4000;
+							const signal = opts.killSignal ?? "SIGKILL";
+							const child = execFile(
+								run.cmd,
+								run.args,
+								{
+									encoding: "utf8",
+									windowsHide: true,
+									...(run.windowsVerbatimArguments
+										? { windowsVerbatimArguments: true }
+										: {}),
+									timeout: timeoutMs,
+									maxBuffer: opts.maxBuffer ?? 8 * 1024 * 1024,
+									killSignal: signal,
+									...(opts.env ? { env: opts.env } : {}),
+									...(opts.cwd ? { cwd: opts.cwd } : {}),
+								},
+								(err, stdout, stderr) => {
+									clearTimeout(hard);
+									if (!err)
+										return resolve({
+											ok: true,
+											stdout,
+											code: 0,
+											timedOut: false,
+											error: null,
+											stderr: stderr ?? "",
+										});
+									const e = err as NodeJS.ErrnoException & {
+										killed?: boolean;
+										signal?: string | null;
+									};
+									const code = typeof e.code === "number" ? e.code : null;
+									const overflow =
+										(e.code as unknown) === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
+									resolve({
+										ok: false,
+										stdout: stdout ?? "",
+										code,
+										timedOut: !!e.killed && code === null && !overflow,
+										...(overflow ? { overflow } : {}),
+										error: String(stderr || e.message)
+											.trim()
+											.slice(0, 300),
+										stderr: stderr ?? "",
+									});
+								},
+							);
+							// A gentler kill signal is followed by SIGKILL.
+							const hard =
+								signal !== "SIGKILL"
+									? setTimeout(
+											() => child.kill("SIGKILL"),
+											timeoutMs + KILL_GRACE_MS,
+										)
+									: undefined;
+							hard?.unref();
+							if (opts.stdin !== undefined) {
+								child.stdin?.on("error", () => {});
+								child.stdin?.end(opts.stdin);
+							}
+						}),
+				),
 	);
 }
 
@@ -189,82 +191,84 @@ function runGroup(
 	const timeoutMs = opts.timeoutMs ?? 4000;
 	const max = opts.maxBuffer ?? 8 * 1024 * 1024;
 	const signal = opts.killSignal ?? "SIGKILL";
-	return new Promise<ExecResult>((resolve) => {
-		const run = platformCommand(cmd, args, opts);
-		const child = spawn(run.cmd, run.args, {
-			// Its own process group, to stop what it started (Windows: a tree kill).
-			detached: process.platform !== "win32",
-			windowsHide: true,
-			...(run.windowsVerbatimArguments
-				? { windowsVerbatimArguments: true }
-				: {}),
-			stdio: ["ignore", "pipe", "pipe"],
-			...(opts.env ? { env: opts.env } : {}),
-			...(opts.cwd ? { cwd: opts.cwd } : {}),
-		});
-		const out = { text: "", decoder: new StringDecoder("utf8") };
-		const errOut = { text: "", decoder: new StringDecoder("utf8") };
-		let remaining = max;
-		let timedOut = false;
-		let overflow = false;
-		let spawnError: Error | null = null;
-		const kill = (sig: NodeJS.Signals) => {
-			if (child.pid) killTree(child.pid, sig);
-		};
-		const stop = (sig: NodeJS.Signals) => {
-			kill(sig);
-			if (sig !== "SIGKILL")
-				hard ??= setTimeout(() => kill("SIGKILL"), KILL_GRACE_MS);
-		};
-		let hard: ReturnType<typeof setTimeout> | undefined;
-		const timer = setTimeout(() => {
-			timedOut = true;
-			stop(signal);
-		}, timeoutMs);
-		const take = (stream: typeof out) => (chunk: Buffer) => {
-			if (overflow) return;
-			const size = Math.min(remaining, chunk.length);
-			stream.text += stream.decoder.write(chunk.subarray(0, size));
-			remaining -= size;
-			if (size < chunk.length) {
-				overflow = true;
-				stop("SIGKILL");
-			}
-		};
-		child.stdout?.on("data", take(out));
-		child.stderr?.on("data", take(errOut));
-		child.on("error", (e) => {
-			spawnError = e;
-		});
-		child.on("close", (code) => {
-			clearTimeout(timer);
-			clearTimeout(hard);
-			// Discard an incomplete character at a truncated stream boundary.
-			const stdout = out.text + (overflow ? "" : out.decoder.end());
-			const stderr = errOut.text + (overflow ? "" : errOut.decoder.end());
-			if (code === 0 && !timedOut && !overflow)
-				return resolve({
-					ok: true,
-					stdout,
-					code: 0,
-					timedOut: false,
-					error: null,
-					stderr,
+	return platformCommandAsync(cmd, args, opts).then(
+		(run) =>
+			new Promise<ExecResult>((resolve) => {
+				const child = spawn(run.cmd, run.args, {
+					// Its own process group, to stop what it started (Windows: a tree kill).
+					detached: process.platform !== "win32",
+					windowsHide: true,
+					...(run.windowsVerbatimArguments
+						? { windowsVerbatimArguments: true }
+						: {}),
+					stdio: ["ignore", "pipe", "pipe"],
+					...(opts.env ? { env: opts.env } : {}),
+					...(opts.cwd ? { cwd: opts.cwd } : {}),
 				});
-			const err = spawnError as Error | null;
-			resolve({
-				ok: false,
-				stdout,
-				code: overflow || spawnError ? null : code,
-				timedOut: timedOut && !overflow,
-				...(overflow ? { overflow } : {}),
-				error: String(stderr || err?.message || `exit ${code}`)
-					.trim()
-					.slice(0, 300),
-				stderr,
-			});
-		});
-	});
+				const out = { text: "", decoder: new StringDecoder("utf8") };
+				const errOut = { text: "", decoder: new StringDecoder("utf8") };
+				let remaining = max;
+				let timedOut = false;
+				let overflow = false;
+				let spawnError: Error | null = null;
+				const kill = (sig: NodeJS.Signals) => {
+					if (child.pid) killTree(child.pid, sig);
+				};
+				const stop = (sig: NodeJS.Signals) => {
+					kill(sig);
+					if (sig !== "SIGKILL")
+						hard ??= setTimeout(() => kill("SIGKILL"), KILL_GRACE_MS);
+				};
+				let hard: ReturnType<typeof setTimeout> | undefined;
+				const timer = setTimeout(() => {
+					timedOut = true;
+					stop(signal);
+				}, timeoutMs);
+				const take = (stream: typeof out) => (chunk: Buffer) => {
+					if (overflow) return;
+					const size = Math.min(remaining, chunk.length);
+					stream.text += stream.decoder.write(chunk.subarray(0, size));
+					remaining -= size;
+					if (size < chunk.length) {
+						overflow = true;
+						stop("SIGKILL");
+					}
+				};
+				child.stdout?.on("data", take(out));
+				child.stderr?.on("data", take(errOut));
+				child.on("error", (e) => {
+					spawnError = e;
+				});
+				child.on("close", (code) => {
+					clearTimeout(timer);
+					clearTimeout(hard);
+					// Discard an incomplete character at a truncated stream boundary.
+					const stdout = out.text + (overflow ? "" : out.decoder.end());
+					const stderr = errOut.text + (overflow ? "" : errOut.decoder.end());
+					if (code === 0 && !timedOut && !overflow)
+						return resolve({
+							ok: true,
+							stdout,
+							code: 0,
+							timedOut: false,
+							error: null,
+							stderr,
+						});
+					const err = spawnError as Error | null;
+					resolve({
+						ok: false,
+						stdout,
+						code: overflow || spawnError ? null : code,
+						timedOut: timedOut && !overflow,
+						...(overflow ? { overflow } : {}),
+						error: String(stderr || err?.message || `exit ${code}`)
+							.trim()
+							.slice(0, 300),
+						stderr,
+					});
+				});
+			}),
+	);
 }
 
 /** After a timeout with a gentler signal, how long until SIGKILL. */
