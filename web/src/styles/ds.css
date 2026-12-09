@@ -12,10 +12,12 @@
 	justify-content: center;
 	width: var(--ds-av);
 	height: var(--ds-av);
-	border-radius: calc(var(--ds-av) * 0.28);
+	border-radius: calc(var(--ds-av) * 0.3);
 	background: var(--ds-h-other-bg);
 	color: var(--ds-h-other-fg);
-	box-shadow: inset 0 0 0 0.5px var(--ds-hairline);
+	box-shadow:
+		inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent),
+		0 1px 2px rgba(10, 14, 28, 0.06);
 	vertical-align: middle;
 }
 .ds-avatar--xs {
@@ -176,24 +178,32 @@
 }
 .ds-status.s-busy.ds-status--soft {
 	background: var(--ds-busy-soft);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-busy) 24%, transparent);
 }
 .ds-status.s-needs-you {
 	color: var(--ds-needs-text);
 }
 .ds-status.s-needs-you.ds-status--soft {
 	background: var(--ds-needs-soft);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-needs) 28%, transparent);
 }
 .ds-status.s-failed {
 	color: var(--ds-danger-text);
 }
 .ds-status.s-failed.ds-status--soft {
 	background: var(--ds-danger-soft);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-danger) 26%, transparent);
 }
 .ds-status.s-done {
 	color: var(--ds-success-text);
 }
 .ds-status.s-done.ds-status--soft {
 	background: var(--ds-success-soft);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-success) 24%, transparent);
 }
 .ds-status.s-offline {
 	color: var(--ds-text-3);
@@ -238,6 +248,9 @@
 .ds-needs-badge {
 	background: var(--ds-needs-badge);
 	color: var(--ds-on-needs);
+	box-shadow:
+		0 1px 2px rgba(0, 0, 0, 0.16),
+		inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 .ds-count {
 	background: var(--ds-surface-3);
@@ -342,11 +355,11 @@
 	   (app.css) would draw a second one. */
 	border: 0;
 	border-radius: 5px;
-	color: var(--ds-text-3);
-	background: color-mix(in srgb, currentColor 7%, transparent);
+	color: var(--ds-text-2);
+	background: color-mix(in srgb, currentColor 7%, var(--ds-surface-2));
 	box-shadow:
-		inset 0 0 0 0.5px color-mix(in srgb, currentColor 26%, transparent),
-		inset 0 -1px 0 color-mix(in srgb, currentColor 14%, transparent);
+		inset 0 0 0 1px color-mix(in srgb, currentColor 20%, transparent),
+		inset 0 -1.5px 0 color-mix(in srgb, currentColor 16%, transparent);
 	font-family: var(--ds-font-sans);
 	font-size: 12px;
 	font-weight: var(--ds-weight-medium);
@@ -430,13 +443,13 @@
 	background: var(--ds-needs-soft);
 	color: var(--ds-text);
 	box-shadow: inset 0 0 0 1px
-		color-mix(in srgb, var(--ds-needs) 30%, transparent);
+		color-mix(in srgb, var(--ds-needs) 32%, transparent);
 }
 .ds-banner.error {
 	background: var(--ds-danger-soft);
 	color: var(--ds-text);
 	box-shadow: inset 0 0 0 1px
-		color-mix(in srgb, var(--ds-danger) 30%, transparent);
+		color-mix(in srgb, var(--ds-danger) 32%, transparent);
 }
 .ds-banner strong {
 	font-weight: var(--ds-weight-semibold);

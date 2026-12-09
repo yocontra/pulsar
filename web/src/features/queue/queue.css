@@ -4,9 +4,10 @@
 	width: 100%;
 	margin: 8px 12px 0;
 	max-width: calc(100% - 24px);
-	border: 1px solid var(--ds-border);
-	border-radius: var(--ds-radius-lg, 10px);
-	background: var(--ds-surface-2);
+	border: 1px solid color-mix(in srgb, var(--ds-accent) 28%, var(--ds-border));
+	border-radius: var(--ds-radius-lg, 12px);
+	background: var(--ds-surface);
+	box-shadow: var(--ds-shadow-xs);
 	font-size: var(--ds-text-footnote, 13px);
 	color: var(--ds-text-2);
 }
@@ -88,11 +89,12 @@
 }
 .q-chip,
 .q-prio {
-	padding: 0 6px;
+	padding: 0 7px;
+	border: 1px solid var(--ds-border-subtle);
 	border-radius: var(--ds-radius-full, 999px);
 	font-size: var(--ds-text-caption, 12px);
 	line-height: 18px;
-	background: var(--ds-surface-3);
+	background: var(--ds-surface-2);
 	color: var(--ds-text-2);
 }
 .q-chip.is-idle,

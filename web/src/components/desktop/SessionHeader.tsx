@@ -113,12 +113,35 @@ function DesktopSessionHeaderImpl({
 	const model = shortModel(agent.model);
 	return (
 		<header className="d-session-head session-header">
-			<AgentAvatar harness={agent.harness} size="md" />
-			<div className="d-sh-id">
-				<div className="d-sh-line1">
-					<h1 title={`${agent.name} on ${agent.machine}`}>{agent.name}</h1>
-					<LiveStatus agent={agent} />
+			<div className="d-sh-top">
+				<AgentAvatar harness={agent.harness} size="md" />
+				<div className="d-sh-id">
+					<div className="d-sh-line1">
+						<h1 title={`${agent.name} on ${agent.machine}`}>{agent.name}</h1>
+						<LiveStatus agent={agent} />
+					</div>
 				</div>
+				<div className="d-sh-actions">
+					{extra}
+					<Slot
+						name={agent.archived ? "archive.header" : "session.header"}
+						agent={agent}
+						mobile={false}
+					/>
+					{canStop && (
+						<button
+							type="button"
+							className="d-btn sm d-stop"
+							onClick={() => setConfirmId(agent.id)}
+							title={withKeys("Stop the current turn", ["mod", "."])}
+						>
+							<SquareIcon aria-hidden="true" />
+							<span className="d-btn-label">Stop</span>
+						</button>
+					)}
+				</div>
+			</div>
+			<div className="d-sh-bar">
 				<p className="d-sh-meta">
 					<span title={`Machine: ${agent.machine}`}>
 						<LaptopIcon aria-hidden="true" />
@@ -158,14 +181,6 @@ function DesktopSessionHeaderImpl({
 						</span>
 					)}
 				</p>
-			</div>
-			<div className="d-sh-actions">
-				{extra}
-				<Slot
-					name={agent.archived ? "archive.header" : "session.header"}
-					agent={agent}
-					mobile={false}
-				/>
 				<span
 					className="d-sh-model"
 					title={`${harnessName(agent.harness)}${agent.model ? ` · ${agent.model}` : ""}`}
@@ -181,17 +196,6 @@ function DesktopSessionHeaderImpl({
 						</>
 					)}
 				</span>
-				{canStop && (
-					<button
-						type="button"
-						className="d-btn sm d-stop"
-						onClick={() => setConfirmId(agent.id)}
-						title={withKeys("Stop the current turn", ["mod", "."])}
-					>
-						<SquareIcon aria-hidden="true" />
-						<span className="d-btn-label">Stop</span>
-					</button>
-				)}
 			</div>
 			{confirmId === agent.id && canStop && (
 				<StopConfirm agent={agent} onClose={() => setConfirmId(null)} />

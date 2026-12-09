@@ -14,8 +14,10 @@
 }
 .broadcast-detail blockquote {
 	margin: 0 0 1.5rem;
-	padding-inline-start: 1rem;
-	border-inline-start: 2px solid var(--ds-accent);
+	padding: 0.75rem 1rem;
+	border-radius: 0 var(--ds-radius-md) var(--ds-radius-md) 0;
+	border-inline-start: 3px solid var(--ds-accent);
+	background: var(--ds-surface-2);
 	white-space: pre-wrap;
 }
 .broadcast-detail label {
@@ -36,7 +38,8 @@
 .broadcast-detail footer {
 	position: sticky;
 	bottom: 0;
-	padding: 0.6rem 0;
+	padding: 0.65rem 0;
+	border-top: 1px solid var(--ds-border-subtle);
 	background: var(--ds-bg);
 }
 

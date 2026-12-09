@@ -58,9 +58,18 @@ html.k-ios .p-tabbar {
 	padding: 0 calc(25px + var(--sar)) var(--p-tabbar-bottom)
 		calc(25px + var(--sal));
 }
-/* The scroll-edge fade behind the capsule (Konsta's bg and blur). */
+/* The scroll-edge fade behind the capsule: smooth opaque-to-transparent
+   gradient into the sunken page color so list text never bleeds under tabs. */
 html.k-ios .p-tabbar > div:not(:has(.k-toolbar-pane)) {
-	height: calc(var(--p-tabbar-clear) + 16px);
+	height: calc(var(--p-tabbar-clear) + 28px);
+	background: linear-gradient(
+		to top,
+		var(--ds-bg-sunken) 48%,
+		color-mix(in srgb, var(--ds-bg-sunken) 85%, transparent) 72%,
+		transparent 100%
+	);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
 }
 html.k-ios .p-tabbar > div:has(> .k-toolbar-pane) {
 	height: var(--p-tabbar-h);
@@ -593,7 +602,10 @@ button.p-li-button:disabled,
 	margin: 0;
 }
 .p-set-icon.is-orange {
-	background: #ff9500;
+	background: var(--ds-needs-soft);
+	color: var(--ds-needs-text);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-needs) 30%, transparent);
 }
 html.k-material .k-list-item .p-set-icon {
 	width: 24px;
@@ -805,13 +817,14 @@ ion-app:has(> .p-workspace) > ion-nav {
 .p-workspace-sources a[aria-current] {
 	background: var(--p-cell);
 	color: var(--p-tint);
+	box-shadow: var(--ds-shadow-xs);
 }
 .p-workspace-tools a {
 	color: var(--p-label-2);
 }
 .p-workspace-tools a[aria-current] {
 	color: var(--p-tint);
-	background: var(--ds-primary-soft);
+	background: var(--ds-surface-selected);
 }
 .p-workspace-tools svg {
 	inline-size: 18px;
@@ -873,8 +886,8 @@ ion-app:has(> .p-workspace) > ion-nav {
 }
 .p-workspace .p-vrow[aria-current] ion-item,
 .p-workspace .p-attn [aria-current] {
-	--background: var(--ds-primary-soft);
-	background: var(--ds-primary-soft);
+	--background: var(--ds-surface-selected);
+	background: var(--ds-surface-selected);
 }
 .p-workspace .ds-avatar {
 	--ds-av: 26px;

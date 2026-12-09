@@ -118,7 +118,8 @@
 	flex: none;
 	overflow: auto;
 	border-right: 1px solid var(--ds-border);
-	padding: 6px 0;
+	background: var(--ds-bg-sunken, var(--ds-bg));
+	padding: 8px 0;
 }
 .fv-main {
 	flex: 1;
@@ -300,8 +301,10 @@
 	position: sticky;
 	top: 0;
 	z-index: 2;
-	padding-block: 4px 8px;
+	padding-block: 6px 8px;
+	border-bottom: 1px solid var(--ds-border-subtle);
 	background: var(--ds-surface);
+	backdrop-filter: blur(8px);
 }
 .fv-reader-top,
 .fv-reader-form {

@@ -60,7 +60,8 @@
 	align-items: center;
 	gap: 4px;
 	font: inherit;
-	color: inherit;
+	font-weight: 550;
+	color: var(--ds-text);
 	background: transparent;
 	border: 0;
 	border-radius: var(--ds-radius-md);
@@ -68,9 +69,9 @@
 	margin: 0 -2px;
 	cursor: pointer;
 	text-decoration: underline;
-	text-decoration-color: var(--ds-border-strong);
+	text-decoration-color: var(--ds-accent);
 	text-underline-offset: 6px;
-	text-decoration-thickness: 1px;
+	text-decoration-thickness: 1.5px;
 }
 .lp-hero-btn:hover,
 .lp-hero-btn[aria-expanded="true"] {
@@ -91,8 +92,8 @@
 	align-items: center;
 	gap: 6px;
 	height: 26px;
-	padding: 0 8px;
-	border-radius: var(--ds-radius-sm);
+	padding: 0 9px;
+	border-radius: var(--ds-radius-md);
 	border: 1px solid var(--ds-control-border);
 	background: var(--ds-control);
 	color: var(--ds-text);

@@ -48,15 +48,22 @@ html.md .p-agent-header .p-nav-title h1 {
 	font-weight: 500;
 }
 
-/* iOS uses 40 px targets to leave room for the title on narrow phones. */
+/* iOS uses compact targets so the agent title keeps room on narrow phones. */
 .p-agent-actions {
 	display: flex;
 	align-items: center;
+	gap: 2px;
+}
+html.ios .p-agent-actions {
+	padding: 0 2px;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--ds-surface-2) 85%, transparent);
+	box-shadow: inset 0 0 0 1px var(--ds-border-subtle);
 }
 html.ios .p-agent-actions ion-button {
-	min-width: 40px;
-	--padding-start: 8px;
-	--padding-end: 8px;
+	min-width: 36px;
+	--padding-start: 6px;
+	--padding-end: 6px;
 }
 html.md .p-agent-actions ion-button {
 	min-width: 48px;
@@ -111,41 +118,81 @@ html.md .p-agent-actions ion-button {
    surface container. Only these pages: broadcast and node sheets keep
    their bar. */
 :root {
-	--p-dock-bg: rgba(255, 255, 255, 0.88);
-	--p-dock-ring: rgba(0, 0, 0, 0.08);
-	--p-dock-shadow: 0 4px 24px rgba(0, 0, 0, 0.12);
+	--p-dock-bg: rgba(255, 255, 255, 0.92);
+	--p-dock-ring: rgba(15, 23, 48, 0.14);
+	--p-dock-shadow: 0 8px 28px rgba(12, 18, 38, 0.12);
 }
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme="light"]) {
-		--p-dock-bg: rgba(44, 44, 44, 0.84);
-		--p-dock-ring: rgba(255, 255, 255, 0.1);
-		--p-dock-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+		--p-dock-bg: rgba(20, 24, 36, 0.9);
+		--p-dock-ring: rgba(186, 204, 255, 0.16);
+		--p-dock-shadow:
+			0 10px 32px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(210, 224, 255, 0.06);
 	}
 }
 :root[data-theme="dark"] {
-	--p-dock-bg: rgba(44, 44, 44, 0.84);
-	--p-dock-ring: rgba(255, 255, 255, 0.1);
-	--p-dock-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+	--p-dock-bg: rgba(20, 24, 36, 0.9);
+	--p-dock-ring: rgba(186, 204, 255, 0.16);
+	--p-dock-shadow:
+		0 10px 32px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(210, 224, 255, 0.06);
 }
 
 .p-agent .m-composer {
-	margin: 4px calc(8px + var(--sar))
-		max(calc(var(--sab) + 2px), calc(var(--kb, 0px) + 8px), 8px)
-		calc(8px + var(--sal));
+	margin: 4px calc(10px + var(--sar))
+		max(calc(var(--sab) + 4px), calc(var(--kb, 0px) + 8px), 10px)
+		calc(10px + var(--sal));
 	padding: 6px 10px;
 	border: 0;
-	border-radius: 26px;
+	border-radius: 24px;
 	background: var(--p-dock-bg);
 	box-shadow:
-		inset 0 0 0 0.5px var(--p-dock-ring),
+		inset 0 0 0 1px var(--p-dock-ring),
 		var(--p-dock-shadow);
-	-webkit-backdrop-filter: saturate(180%) blur(20px);
-	backdrop-filter: saturate(180%) blur(20px);
+	-webkit-backdrop-filter: saturate(180%) blur(22px);
+	backdrop-filter: saturate(180%) blur(22px);
+}
+/* Seamless dock: the outer capsule frames the whole composer, so inner
+   inputs and accessory buttons stay clean without competing grey circles. */
+.p-agent .m-composer .m-prompt {
+	gap: 2px;
+}
+.p-agent .m-composer .m-prompt > div {
+	gap: 4px;
+}
+.p-agent .m-composer .composer-input {
+	border: 0;
+	background: transparent;
+	padding: 7px 38px 7px 8px;
+	border-radius: 14px;
+}
+.p-agent .m-composer .composer-input:focus,
+.p-agent .m-composer .composer-input:focus-visible {
+	border-color: transparent;
+}
+.p-agent .m-composer .m-prio-btn {
+	background: transparent;
+	color: var(--ds-text-2);
+	border-radius: 12px;
+}
+.p-agent .m-composer .m-prio-btn:active {
+	background: var(--ds-surface-hover);
+	opacity: 1;
+}
+.p-agent .m-composer .m-prio-btn.p-urgent {
+	background: var(--ds-needs-soft);
+	color: var(--ds-needs-text);
+}
+.p-agent .m-composer .m-send {
+	margin: 0 3px 2px -39px;
+	width: 32px;
+	height: 32px;
 }
 html.md .p-agent .m-composer {
-	border-radius: 28px;
-	background: var(--ds-surface-2);
-	box-shadow: var(--ds-shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.2));
+	border-radius: 24px;
+	background: var(--ds-surface);
+	box-shadow:
+		inset 0 0 0 1px var(--ds-border-strong),
+		var(--ds-shadow-md);
 	-webkit-backdrop-filter: none;
 	backdrop-filter: none;
 }
@@ -154,19 +201,22 @@ html.md .p-agent .m-composer {
 	grid-template-columns: repeat(3, minmax(0, 1fr));
 	height: auto;
 	width: 100%;
-	margin-bottom: 4px;
+	margin-bottom: 6px;
+	background: var(--ds-surface-2);
+	border-radius: 14px;
 }
 .p-agent .m-composer > .seg button {
 	height: auto;
 	min-height: 44px;
 	white-space: normal;
-	border-radius: 16px;
+	border-radius: 12px;
 	color: var(--m-label-2);
 }
 .p-agent .m-composer > .seg button[aria-checked="true"] {
-	background: var(--ds-surface-2);
+	background: var(--ds-surface);
 	color: var(--m-label);
 	font-weight: 600;
+	box-shadow: var(--ds-shadow-xs);
 }
 .p-agent .m-composer .q-strip {
 	border-radius: 18px;

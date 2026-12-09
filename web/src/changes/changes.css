@@ -56,8 +56,9 @@
 	flex-direction: column;
 	min-height: 0;
 	border-left: 1px solid var(--ds-border);
-	background: var(--ds-bg);
+	background: var(--ds-surface);
 	color: var(--ds-text);
+	box-shadow: -8px 0 24px -16px rgba(0, 0, 0, 0.25);
 }
 
 .cv-toggle.on {
@@ -149,7 +150,8 @@
 	display: inline-flex;
 	padding: 2px;
 	border-radius: 8px;
-	background: var(--ds-surface-hover);
+	border: 1px solid var(--ds-border-subtle);
+	background: var(--ds-control);
 }
 .cv-mode {
 	display: inline-flex;
@@ -213,7 +215,7 @@
 	background: var(--ds-surface-hover);
 }
 .cv-file.current {
-	background: var(--ds-surface-active);
+	background: var(--ds-surface-selected);
 }
 .cv-file:focus-visible {
 	outline: 2px solid var(--ds-focus);
@@ -320,7 +322,7 @@
 	border-top: 1px solid var(--ds-border);
 }
 .cv-section.current .cv-section-head {
-	box-shadow: inset 3px 0 0 var(--ds-accent);
+	background: var(--ds-surface-selected);
 }
 /* The panel scrolls, not the diff: no inner height cap, no rounded box. */
 .cv-diff.ds-diff {
@@ -441,6 +443,15 @@
 }
 .cv-review-actions button {
 	border: 1px solid var(--ds-border);
-	border-radius: 6px;
-	padding: 6px 10px;
+	border-radius: 8px;
+	padding: 6px 12px;
+	background: var(--ds-surface);
+	color: var(--ds-text);
+	transition:
+		background var(--ds-dur-fast) var(--ds-ease),
+		border-color var(--ds-dur-fast) var(--ds-ease);
+}
+.cv-review-actions button:hover {
+	background: var(--ds-surface-hover);
+	border-color: var(--ds-border-strong);
 }

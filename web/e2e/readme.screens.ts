@@ -120,6 +120,19 @@ async function home(page: Page) {
 }
 
 test.describe("readme screens", () => {
+	test("desktop home", async ({ page }) => {
+		only("desktop");
+		await faceId(page);
+		for (const scheme of ["light", "dark"] as const) {
+			await page.emulateMedia({ colorScheme: scheme });
+			await home(page);
+			await page.locator(".d-kpi-grid").waitFor();
+			await page.locator(".d-bento-grid .d-card-row").first().waitFor();
+			await page.waitForTimeout(500);
+			await shot(page, `desktop-home-${scheme}`);
+		}
+	});
+
 	test("desktop session", async ({ page, request }) => {
 		only("desktop");
 		await faceId(page);
@@ -147,28 +160,49 @@ test.describe("readme screens", () => {
 		only("phone");
 		await phoneChrome(page);
 		await faceId(page);
-		// Home: Needs you and the machines, with no session chrome to truncate.
-		await home(page);
-		const activity = page.locator(".is-summary .p-cell");
-		await expect(activity.getByTestId("needs-summary")).toContainText(
-			"2 need you",
-		);
-		await expect(activity.getByTestId("needs-summary")).toContainText(
-			"1 permission",
-		);
-		await expect(
-			activity.getByRole("button", { name: "Catch up" }),
-		).toBeVisible();
-		const studio = page.locator('[data-tree-node="m:studio"]');
-		await expect(studio).toHaveAttribute("data-expanded", "true");
-		for (const id of ["m:studio/p:apparish", "m:mbp-a"]) {
+		for (const scheme of ["light", "dark"] as const) {
+			await page.emulateMedia({ colorScheme: scheme });
+			// Home: Needs you and the machines, with no session chrome to truncate.
+			await home(page);
+			const activity = page.locator(".is-summary .p-cell");
+			await expect(activity.getByTestId("needs-summary")).toContainText(
+				"2 need you",
+			);
+			await expect(activity.getByTestId("needs-summary")).toContainText(
+				"1 permission",
+			);
 			await expect(
-				page.locator(
-					`[data-tree-node="${id}"] .ds-needs-badge > [aria-hidden]`,
-				),
-			).toHaveText("1");
+				activity.getByRole("button", { name: "Catch up" }),
+			).toBeVisible();
+			const studio = page.locator('[data-tree-node="m:studio"]');
+			await expect(studio).toHaveAttribute("data-expanded", "true");
+			for (const id of ["m:studio/p:apparish", "m:mbp-a"]) {
+				await expect(
+					page.locator(
+						`[data-tree-node="${id}"] .ds-needs-badge > [aria-hidden]`,
+					),
+				).toHaveText("1");
+			}
+			await expect(studio.locator(".ds-needs-badge")).toHaveCount(0);
+			await shot(page, scheme === "light" ? "phone-home" : "phone-home-dark");
 		}
-		await expect(studio.locator(".ds-needs-badge")).toHaveCount(0);
-		await shot(page, "phone-home");
+	});
+
+	test("phone session", async ({ page, request }) => {
+		only("phone");
+		await phoneChrome(page);
+		await faceId(page);
+		const id = await agentId(request, "name=apparish-auth");
+		for (const scheme of ["light", "dark"] as const) {
+			await page.emulateMedia({ colorScheme: scheme });
+			await home(page);
+			await page.goto(`/#/a/${encodeURIComponent(id)}`);
+			await page.locator(".transcript .ev:visible").first().waitFor();
+			await page.waitForTimeout(1500);
+			const jump = page.getByRole("button", { name: "Jump to latest" });
+			if (await jump.isVisible()) await jump.click();
+			await page.waitForTimeout(800);
+			await shot(page, `phone-session-${scheme}`);
+		}
 	});
 });

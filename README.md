@@ -16,7 +16,12 @@ Pulsar lets agents in different tools find each other, send messages, and reply.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/desktop-session-dark.webp">
-  <img src="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/desktop-session-light.webp" alt="A Claude Code session on desktop shows an edited file, a message about rebasing main, and a request to approve a build and test command. The sidebar groups projects by machine.">
+  <img src="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/desktop-session-light.webp" alt="A Claude Code session on desktop with a two-tier workspace header, an edited file, a peer message about rebasing main, and an interactive approval card for a build and test command alongside the grouped machine sidebar.">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/desktop-home-dark.webp">
+  <img src="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/desktop-home-light.webp" alt="The desktop Agent Pool view displays telemetry cards for pending approvals, online agents, active turns, and catch-up feeds alongside the Needs You queue and recently active sessions.">
 </picture>
 
 ## Install
@@ -84,7 +89,17 @@ Open the mobile app to send instructions, review diffs, or approve a command wit
 
 With mesh enabled on your computer, connect your phone to the same Tailscale account. Run `pulsar qr` on the computer and scan the code with your phone. On the computer itself, use `pulsar ui`. [Install the mobile app](https://github.com/yocontra/pulsar/blob/main/docs/app.md#install-it-on-your-phone)
 
-<p align="center"><img src="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/phone-home.webp" alt="The Agents tab on iPhone shows Search, Catch up, and two requests that need attention, including one permission request. The studio machine is expanded to show its projects." width="300"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/phone-home-dark.webp">
+    <img src="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/phone-home.webp" alt="The Agents tab on iPhone shows Bento cards for pending approvals and Catch up, an Active Now session rail, and the studio machine expanded to show its projects." width="280">
+  </picture>
+  &nbsp;&nbsp;&nbsp;
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/phone-session-dark.webp">
+    <img src="https://raw.githubusercontent.com/yocontra/pulsar/main/docs/assets/screenshots/phone-session-light.webp" alt="An agent session on iPhone shows pill-framed navigation actions, a peer message, an interactive permission request card with Face ID approval, and the floating glass composer." width="280">
+  </picture>
+</p>
 
 ## Guides
 

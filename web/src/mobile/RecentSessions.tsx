@@ -1,4 +1,6 @@
 import type { AgentRow, TreeNode } from "../api/types.ts";
+import { AgentAvatar } from "../ds/index.ts";
+import { activityLine } from "../lib/format.ts";
 import { navigate, route } from "../lib/router.ts";
 import { observer, type Signal } from "../lib/signals.ts";
 import {
@@ -103,6 +105,39 @@ export default observer(function RecentSessions({
 			) : (
 				<p className="p-recent-empty">No recent sessions.</p>
 			)}
+		</section>
+	);
+});
+
+export const ActiveFleetRail = observer(function ActiveFleetRail() {
+	if (filter.value.trim()) return null;
+	const items = recent.value.slice(0, 6);
+	if (!items.length) return null;
+	return (
+		<section className="p-fleet-deck" aria-label="Active now">
+			<div className="p-section is-first p-deck-head" role="presentation">
+				<h2>
+					<span className="p-deck-led" aria-hidden="true" />
+					Active now
+				</h2>
+			</div>
+			<div className="p-active-rail">
+				{items.map((a) => (
+					<button
+						key={a.id}
+						type="button"
+						className="p-active-card"
+						onClick={() => navigate({ view: "agent", id: a.id })}
+					>
+						<span className="p-active-top">
+							<AgentAvatar harness={a.harness} status={a.state} size="sm" />
+							<span className="p-active-machine">{a.machine}</span>
+						</span>
+						<span className="p-active-name">{a.name}</span>
+						<span className="p-active-sub">{activityLine(a)}</span>
+					</button>
+				))}
+			</div>
 		</section>
 	);
 });

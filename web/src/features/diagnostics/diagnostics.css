@@ -174,9 +174,10 @@
 	align-items: center;
 	gap: 2px;
 	max-width: 100%;
-	padding: 2px 2px 2px 8px;
+	padding: 2px 2px 2px 10px;
 	border: 1px solid var(--ds-border);
 	border-radius: 8px;
+	background: var(--ds-surface-2);
 	background: var(--ds-code-inline-bg);
 	vertical-align: middle;
 	line-height: 1.4;
@@ -274,7 +275,8 @@
 	min-height: 48px;
 	padding: var(--ds-space-2) var(--ds-space-4);
 	border-bottom: 1px solid var(--ds-border);
-	background: var(--ds-bg);
+	background: var(--ds-surface);
+	backdrop-filter: blur(8px);
 }
 .diag-title {
 	margin: 0;
@@ -306,6 +308,14 @@
 	margin: 0 auto;
 	padding: var(--ds-space-5, 20px) var(--ds-space-4) var(--ds-space-6);
 	box-sizing: border-box;
+}
+.diag-desktop .diag-summary,
+.diag-desktop .diag-card {
+	border: 1px solid var(--ds-border);
+	border-radius: var(--ds-radius-lg, 12px);
+	background: var(--ds-surface);
+	box-shadow: var(--ds-shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.04));
+	overflow: hidden;
 }
 .diag-desktop .diag-summary > li + li,
 .diag-desktop .diag-card > li + li {

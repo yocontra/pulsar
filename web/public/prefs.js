@@ -38,8 +38,8 @@
 	// The status bar and window chrome: every theme-color meta shows the
 	// forced theme's color for its layout (touch or compact, and desktop).
 	const COLORS = {
-		light: { phone: "#f4f3f1", desktop: "#f7f7f5" },
-		dark: { phone: "#0b0b0a", desktop: "#151517" },
+		light: { phone: "#eef0f5", desktop: "#eef0f5" },
+		dark: { phone: "#090b12", desktop: "#090b12" },
 	};
 	for (const m of document.querySelectorAll('meta[name="theme-color"]')) {
 		const media = m.getAttribute("media") || "";

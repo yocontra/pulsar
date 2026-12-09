@@ -31,8 +31,8 @@
 	--color-ios-hover-highlight: rgba(255, 255, 255, 0.4);
 	/* Glass a little denser than Konsta's (0.75 / 0.5): labels over busy
 	   lists stay legible, in dark especially. */
-	--color-ios-light-glass: rgba(255, 255, 255, 0.8);
-	--color-ios-dark-glass: rgba(44, 44, 44, 0.72);
+	--color-ios-light-glass: rgba(247, 248, 251, 0.88);
+	--color-ios-dark-glass: rgba(20, 24, 36, 0.86);
 
 	/* iOS: the page is the sunken background (= theme-color); groups and
 	   cards are surfaces on it. */

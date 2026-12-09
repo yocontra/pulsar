@@ -45,8 +45,10 @@
 .p-usage-total {
 	min-width: 0;
 	padding: 10px 12px;
-	border-radius: 12px;
+	border: 1px solid var(--ds-border);
+	border-radius: 14px;
 	background: var(--ds-surface);
+	box-shadow: var(--ds-shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.04));
 }
 html.k-material .p-usage-total {
 	border-radius: 16px;
@@ -68,7 +70,8 @@ html.k-material .p-usage-total {
 .p-usage .limits-list {
 	gap: 0;
 	padding-inline: 1rem;
-	border-radius: 12px;
+	border: 1px solid var(--ds-border);
+	border-radius: 14px;
 	background: var(--ds-surface);
 }
 .p-usage .limits-row {

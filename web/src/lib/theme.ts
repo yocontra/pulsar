@@ -17,8 +17,8 @@ export const APPEARANCES: readonly [Appearance, string][] = [
 /** Shared with public/prefs.js. */
 const KEY = "pulsar.appearance";
 const COLORS = {
-	light: { phone: "#f4f3f1", desktop: "#f7f7f5" },
-	dark: { phone: "#0b0b0a", desktop: "#151517" },
+	light: { phone: "#eef0f5", desktop: "#eef0f5" },
+	dark: { phone: "#090b12", desktop: "#090b12" },
 } as const;
 
 function read(): Appearance {

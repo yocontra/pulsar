@@ -4,8 +4,9 @@
  */
 import {
 	BellDotIcon,
+	ChevronRightIcon,
+	ClockIcon,
 	CloudOffIcon,
-	HistoryIcon,
 	SearchIcon,
 	SquarePenIcon,
 	XIcon,
@@ -518,58 +519,48 @@ function ActivitySummaryImpl() {
 	).length;
 	return (
 		<div className="p-vrow is-summary gf gl">
-			<div className="p-cell">
+			<div className="p-cell p-bento-deck">
 				{n > 0 && (
-					<IonItem
-						button
-						detail
-						lines={catchUp ? "inset" : "none"}
-						className="p-needs-sum"
-						data-testid="needs-summary"
-						aria-label={`${num(n)} ${n === 1 ? "needs" : "need"} you`}
-						onClick={() => navigate({ view: "needs" })}
-					>
-						<RowShell
-							kind="group"
-							lead={
+					<div className="p-bento-slot" data-testid="needs-summary">
+						<button
+							type="button"
+							className="p-bento-card is-needs"
+							aria-label={`${num(n)} ${n === 1 ? "needs" : "need"} you`}
+							onClick={() => navigate({ view: "needs" })}
+						>
+							<span className="p-bento-top">
 								<span className="p-icon is-needs" aria-hidden="true">
 									<BellDotIcon />
 								</span>
-							}
-							title={
-								<>
-									<strong>{num(n)}</strong> {n === 1 ? "needs" : "need"} you
-								</>
-							}
-							trail={
-								permissions ? (
-									<span className="p-quiet">
-										{num(permissions)}{" "}
-										{permissions === 1 ? "permission" : "permissions"}
-									</span>
-								) : undefined
-							}
-						/>
-					</IonItem>
+								<ChevronRightIcon className="p-bento-chev" aria-hidden="true" />
+							</span>
+							<span className="p-bento-title">
+								<strong>{num(n)}</strong> {n === 1 ? "needs" : "need"} you
+							</span>
+							<span className="p-bento-sub">
+								{permissions
+									? `${num(permissions)} ${permissions === 1 ? "permission" : "permissions"}`
+									: "Review prompts"}
+							</span>
+						</button>
+					</div>
 				)}
 				{catchUp && (
-					<IonItem
-						button
-						detail
-						lines="none"
+					<button
+						type="button"
+						className="p-bento-card is-catchup"
 						aria-label="Catch up"
 						onClick={() => navigate({ view: "page", name: "catch-up" })}
 					>
-						<RowShell
-							kind="group"
-							lead={
-								<span className="p-icon is-catch-up" aria-hidden="true">
-									<HistoryIcon />
-								</span>
-							}
-							title="Catch up"
-						/>
-					</IonItem>
+						<span className="p-bento-top">
+							<span className="p-icon is-catch-up" aria-hidden="true">
+								<ClockIcon />
+							</span>
+							<ChevronRightIcon className="p-bento-chev" aria-hidden="true" />
+						</span>
+						<span className="p-bento-title">Catch up</span>
+						<span className="p-bento-sub">Unread & diffs</span>
+					</button>
 				)}
 			</div>
 		</div>
@@ -758,6 +749,9 @@ export const HomeMessageResults = observer(function HomeMessageResults() {
 });
 
 const RecentSessions = lazy(() => import("./RecentSessions.tsx"));
+const ActiveFleetRail = lazy(() =>
+	import("./RecentSessions.tsx").then((m) => ({ default: m.ActiveFleetRail })),
+);
 
 const CompactHomeList = observer(function CompactHomeList() {
 	const top = branches.get("");
@@ -806,6 +800,9 @@ function HomeImpl() {
 					</Suspense>
 				) : (
 					<>
+						<Suspense fallback={null}>
+							<ActiveFleetRail />
+						</Suspense>
 						<HomeMessageResults />
 						<CompactHomeList />
 					</>

@@ -99,14 +99,18 @@ export function TurnEvidence({
 	return (
 		<>
 			{files.size > 0 && (
-				<section>
+				<section className="cu-evidence">
 					<h3>Confirmed edits without a diff</h3>
 					<ul className="d-card">
 						{[...files.values()].map((file) => (
-							<li key={file.path}>
+							<li key={file.path} className="cu-ev-row">
 								<span className="d-card-text">
-									{file.verb}{" "}
-									<code>{redactSecrets(shortPath(path(file.path), cwd))}</code>
+									<span>
+										{file.verb}{" "}
+										<code>
+											{redactSecrets(shortPath(path(file.path), cwd))}
+										</code>
+									</span>
 								</span>
 								{file.event && (
 									<a className="d-link" href={route(file.event)}>
@@ -119,24 +123,26 @@ export function TurnEvidence({
 				</section>
 			)}
 			{children.length > 0 && (
-				<section>
+				<section className="cu-evidence">
 					<h3>Subagent contributions</h3>
 					<ul className="d-card">
 						{children.map((child) => (
-							<li key={child.event}>
+							<li key={child.event} className="cu-ev-row">
 								<span className="d-card-text">
 									{redactSecrets(child.text).trim().slice(0, 200) ||
 										"Subagent activity"}
 								</span>
-								<a className="d-link" href={route(child.event)}>
-									Open contribution source
-								</a>
-								<SubagentLink
-									agentId={root}
-									parentSubId={childAt >= 0 ? id : undefined}
-									callId={child.callId}
-									childKey={child.childKey}
-								/>
+								<div className="cu-ev-links">
+									<a className="d-link" href={route(child.event)}>
+										Open contribution source
+									</a>
+									<SubagentLink
+										agentId={root}
+										parentSubId={childAt >= 0 ? id : undefined}
+										callId={child.callId}
+										childKey={child.childKey}
+									/>
+								</div>
 							</li>
 						))}
 					</ul>

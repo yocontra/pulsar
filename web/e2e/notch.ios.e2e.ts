@@ -333,16 +333,16 @@ test("the browser bar colour matches the page in each theme, live", async ({
 		expect(c.meta, what).toBe(c.body);
 		return c.body;
 	};
-	expect(await same("system light")).toBe("#f4f3f1");
+	expect(await same("system light")).toBe("#eef0f5");
 	// System: the phone flips to dark while the app stays open.
 	await page.emulateMedia({ colorScheme: "dark" });
-	expect(await same("system dark")).toBe("#0b0b0a");
+	expect(await same("system dark")).toBe("#090b12");
 	// Forced themes beat the system one.
 	await group.getByRole("radio", { name: "Light" }).tap();
-	expect(await same("forced light")).toBe("#f4f3f1");
+	expect(await same("forced light")).toBe("#eef0f5");
 	await group.getByRole("radio", { name: "Dark" }).tap();
 	await page.emulateMedia({ colorScheme: "light" });
-	expect(await same("forced dark")).toBe("#0b0b0a");
+	expect(await same("forced dark")).toBe("#090b12");
 	await group.getByRole("radio", { name: "System" }).tap();
 });
 
@@ -394,7 +394,7 @@ for (const top of [0, 59]) {
 		for (const scheme of ["light", "dark"] as const) {
 			await page.emulateMedia({ colorScheme: scheme });
 			const color =
-				scheme === "light" ? "rgb(244, 243, 241)" : "rgb(11, 11, 10)";
+				scheme === "light" ? "rgb(238, 240, 245)" : "rgb(9, 11, 18)";
 			await expect(edge).toHaveCSS("background-color", color);
 			await expect(header).toHaveCSS("background-color", color);
 			await expect(page.locator("html")).toHaveCSS("background-color", color);

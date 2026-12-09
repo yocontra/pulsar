@@ -47,12 +47,12 @@
 /* "Original" / "Formatted" on code formatted for display (format.ts). */
 .ds-code-fmt {
 	margin-left: auto;
-	padding: 2px 6px;
+	padding: 3px 7px;
 	border: 0;
 	border-radius: var(--ds-radius-xs);
-	background: none;
-	color: var(--ds-text-3);
-	font: var(--ds-weight-medium) 12px / 1 var(--ds-font-sans);
+	background: var(--ds-surface-hover);
+	color: var(--ds-text-2);
+	font: var(--ds-weight-medium) 11.5px / 1 var(--ds-font-sans);
 	cursor: pointer;
 }
 .ds-code-fmt:hover {

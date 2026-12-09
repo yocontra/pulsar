@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { harnessKey } from "../ds/index.ts";
 import type { Series } from "./model.ts";
 
@@ -38,6 +38,7 @@ export function UsageChart({
 	color?: (key: string) => string;
 }) {
 	const ref = useRef<HTMLDivElement>(null);
+	const gradId = useId();
 	const [hover, setHover] = useState<number | null>(null);
 	const n = buckets.length;
 	const max = Math.max(0, ...series.flatMap((s) => s.points));
@@ -82,6 +83,26 @@ export function UsageChart({
 					role="img"
 					aria-label={label}
 				>
+					<defs>
+						{series.map((s, i) => (
+							<linearGradient
+								key={s.key}
+								id={`${gradId}-${i}`}
+								x1="0"
+								y1="0"
+								x2="0"
+								y2="1"
+								style={{ color: color(s.key) }}
+							>
+								<stop offset="0%" stopColor="currentColor" stopOpacity={0.22} />
+								<stop
+									offset="100%"
+									stopColor="currentColor"
+									stopOpacity={0.01}
+								/>
+							</linearGradient>
+						))}
+					</defs>
 					{ticks.map((t) => (
 						<line
 							key={t}
@@ -99,9 +120,13 @@ export function UsageChart({
 						y1={H - 0.5}
 						y2={H - 0.5}
 					/>
-					{series.map((s) => (
+					{series.map((s, i) => (
 						<g key={s.key} style={{ color: color(s.key) }}>
-							<path className="usage-area" d={area(s.points)} />
+							<path
+								className="usage-area usage-area-grad"
+								d={area(s.points)}
+								fill={`url(#${gradId}-${i})`}
+							/>
 							<path className="usage-line" d={line(s.points)} />
 						</g>
 					))}

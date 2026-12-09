@@ -1,8 +1,14 @@
 import {
+	ActivityIcon,
+	ArrowUpRightIcon,
 	CheckIcon,
 	ChevronRightIcon,
 	ClipboardListIcon,
+	ClockIcon,
+	MegaphoneIcon,
 	MessageCircleQuestionIcon,
+	SearchIcon,
+	ServerIcon,
 	ShieldIcon,
 	SquareTerminalIcon,
 } from "lucide-react";
@@ -16,20 +22,12 @@ import { openAttention } from "../../approval/focus.ts";
 import { terminalWhy } from "../../approval/terminal.ts";
 import { useNow } from "../../data/clock.ts";
 import { AgentAvatar, AgentStatus, Kbd } from "../../ds/index.ts";
-import { activityLine, age, fullDate, plural } from "../../lib/format.ts";
+import { activityLine, age, fullDate, num } from "../../lib/format.ts";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { attention, hello, recent } from "../../lib/store.ts";
 import { showHelp, showPalette } from "../chrome.tsx";
 import { needsLine } from "../TreeDesktop.tsx";
-
-function greeting(d = new Date()) {
-	const h = d.getHours();
-	if (h < 5) return "Good evening";
-	if (h < 12) return "Good morning";
-	if (h < 18) return "Good afternoon";
-	return "Good evening";
-}
 
 export function NeedsRow({ item }: { item: AttentionItem }) {
 	const now = useNow();
@@ -122,87 +120,194 @@ function HomeImpl() {
 	const h = hello.value!;
 	const items = attention.value;
 	const rec = recent.value.slice(0, 6);
+	const permissions = items.filter(
+		(item) => attentionType(item) === "permission",
+	).length;
+	const otherNeeds = items.length - permissions;
+	const busyCount = recent.value.filter((a) => a.state === "busy").length;
+	const catchUp = h.features.includes("catch-up");
 	return (
-		<div className="d-scroll">
-			<section className="d-page" aria-labelledby="home-title">
-				<header className="d-page-head">
-					<h1 id="home-title" className="d-title">
-						{greeting()}
-					</h1>
-					<p className="d-subtitle">
-						{plural(h.agents, "agent")} on {plural(h.machines, "machine")}
-						{items.length > 0 && (
-							<>
-								<span className="d-dot-sep" aria-hidden="true" />
-								<span className="d-needs-text">
-									{items.length} waiting on you
-								</span>
-							</>
-						)}
-					</p>
+		<div className="d-scroll d-home-scroll">
+			<section className="d-page d-home-deck" aria-labelledby="home-title">
+				<header className="d-page-head d-deck-hero">
+					<div className="d-deck-hero-id">
+						<p className="d-kicker d-deck-kicker">
+							<span className="d-live-led" aria-hidden="true" />
+							Flight Deck · {h.machine}
+						</p>
+						<h1 id="home-title" className="d-title">
+							Agent Pool
+						</h1>
+					</div>
+					<div className="d-hero-actions">
+						<button
+							type="button"
+							className="d-btn sm d-deck-action"
+							onClick={() => (showPalette.value = true)}
+						>
+							<SearchIcon aria-hidden="true" />
+							Search
+							<Kbd keys={["mod", "K"]} />
+						</button>
+						<button
+							type="button"
+							className="d-btn sm primary d-deck-action"
+							onClick={() => navigate({ view: "broadcast", selector: "*" })}
+						>
+							<MegaphoneIcon aria-hidden="true" />
+							Broadcast
+							<Kbd keys={["mod", "shift", "B"]} />
+						</button>
+					</div>
 				</header>
 
-				{h.features.includes("catch-up") && (
+				<div className="d-kpi-grid" role="region" aria-label="Fleet telemetry">
 					<button
-						className="d-btn"
 						type="button"
-						onClick={() => navigate({ view: "page", name: "catch-up" })}
+						className={`d-kpi-card ${items.length > 0 ? "is-needs" : "is-clear"}`}
+						onClick={() => navigate({ view: "needs" })}
 					>
-						Catch up
+						<span className="d-kpi-top">
+							<span className="d-kpi-label">Needs you</span>
+							<ShieldIcon className="d-kpi-ico" aria-hidden="true" />
+						</span>
+						<strong className="d-kpi-val">{num(items.length)}</strong>
+						<span className="d-kpi-sub">
+							{items.length === 0
+								? "No blocking prompts"
+								: otherNeeds > 0
+									? `${num(permissions)} ${permissions === 1 ? "permission" : "permissions"} · ${num(otherNeeds)} other`
+									: `${num(permissions)} ${permissions === 1 ? "permission" : "permissions"}`}
+						</span>
 					</button>
-				)}
-				<section className="d-block" aria-labelledby="home-needs">
-					<div className="d-block-head">
-						<h2 id="home-needs">Needs you</h2>
-						{items.length > 4 && (
-							<button
-								type="button"
-								className="d-link"
-								onClick={() => navigate({ view: "needs" })}
-							>
-								View all {items.length}
-							</button>
-						)}
-					</div>
-					{items.length === 0 ? (
-						<div className="d-card d-allclear" role="status">
-							<span className="d-allclear-icon" aria-hidden="true">
-								<CheckIcon />
-							</span>
-							<div>
-								<p className="d-card-title">All clear</p>
-								<p className="d-card-sub">
-									No agent is waiting on you. Approvals and questions show up
-									here.
-								</p>
-							</div>
-						</div>
-					) : (
-						groupAttention(items.slice(0, 4)).map((group) => (
-							<div className="d-needs-group" key={group.label}>
-								<h3>{group.label}</h3>
-								<ul className="d-card">
-									{group.items.map((i) => (
-										<NeedsRow key={i.id} item={i} />
-									))}
-								</ul>
-							</div>
-						))
-					)}
-				</section>
 
-				{rec.length > 0 && (
-					<section className="d-block" aria-labelledby="home-recent">
+					<div className="d-kpi-card is-fleet">
+						<span className="d-kpi-top">
+							<span className="d-kpi-label">Fleet online</span>
+							<ServerIcon className="d-kpi-ico" aria-hidden="true" />
+						</span>
+						<strong className="d-kpi-val">{num(h.agents)}</strong>
+						<span className="d-kpi-sub">
+							{h.agents === 1 ? "agent" : "agents"} across {num(h.machines)}{" "}
+							{h.machines === 1 ? "machine" : "machines"}
+						</span>
+					</div>
+
+					<div className="d-kpi-card is-active">
+						<span className="d-kpi-top">
+							<span className="d-kpi-label">Active turns</span>
+							<ActivityIcon className="d-kpi-ico" aria-hidden="true" />
+						</span>
+						<strong className="d-kpi-val">{num(busyCount)}</strong>
+						<span className="d-kpi-sub">
+							working in {num(recent.value.length)} recent sessions
+						</span>
+					</div>
+
+					{catchUp ? (
+						<button
+							type="button"
+							className="d-kpi-card is-catchup"
+							onClick={() => navigate({ view: "page", name: "catch-up" })}
+						>
+							<span className="d-kpi-top">
+								<span className="d-kpi-label">Catch up</span>
+								<ClockIcon className="d-kpi-ico" aria-hidden="true" />
+							</span>
+							<strong className="d-kpi-val is-word">
+								Open feed
+								<ArrowUpRightIcon aria-hidden="true" />
+							</strong>
+							<span className="d-kpi-sub">Unread turns, diffs & requests</span>
+						</button>
+					) : (
+						<button
+							type="button"
+							className="d-kpi-card is-catchup"
+							onClick={() => navigate({ view: "broadcast", selector: "*" })}
+						>
+							<span className="d-kpi-top">
+								<span className="d-kpi-label">Broadcast</span>
+								<MegaphoneIcon className="d-kpi-ico" aria-hidden="true" />
+							</span>
+							<strong className="d-kpi-val is-word">
+								Message fleet
+								<ArrowUpRightIcon aria-hidden="true" />
+							</strong>
+							<span className="d-kpi-sub">Send instructions across hosts</span>
+						</button>
+					)}
+				</div>
+
+				<div className="d-bento-grid">
+					<section
+						className="d-block d-deck-panel"
+						aria-labelledby="home-needs"
+					>
 						<div className="d-block-head">
-							<h2 id="home-recent">Recently active</h2>
+							<h2 id="home-needs">
+								<span
+									className={`d-head-dot ${items.length > 0 ? "is-needs" : "is-clear"}`}
+									aria-hidden="true"
+								/>
+								Needs you
+							</h2>
+							{items.length > 4 && (
+								<button
+									type="button"
+									className="d-link"
+									onClick={() => navigate({ view: "needs" })}
+								>
+									View all {items.length}
+								</button>
+							)}
 						</div>
-						<ul className="d-card">
-							{rec.map((a) => (
-								<AgentCardRow key={a.id} a={a} />
-							))}
-						</ul>
+						{items.length === 0 ? (
+							<div className="d-card d-allclear" role="status">
+								<span className="d-allclear-icon" aria-hidden="true">
+									<CheckIcon />
+								</span>
+								<div>
+									<p className="d-card-title">All clear</p>
+									<p className="d-card-sub">
+										No agent is waiting on you. Approvals and questions show up
+										here.
+									</p>
+								</div>
+							</div>
+						) : (
+							groupAttention(items.slice(0, 4)).map((group) => (
+								<div className="d-needs-group" key={group.label}>
+									<h3>{group.label}</h3>
+									<ul className="d-card">
+										{group.items.map((i) => (
+											<NeedsRow key={i.id} item={i} />
+										))}
+									</ul>
+								</div>
+							))
+						)}
 					</section>
-				)}
+
+					{rec.length > 0 && (
+						<section
+							className="d-block d-deck-panel"
+							aria-labelledby="home-recent"
+						>
+							<div className="d-block-head">
+								<h2 id="home-recent">
+									<span className="d-head-dot is-busy" aria-hidden="true" />
+									Recently active
+								</h2>
+							</div>
+							<ul className="d-card">
+								{rec.map((a) => (
+									<AgentCardRow key={a.id} a={a} />
+								))}
+							</ul>
+						</section>
+					)}
+				</div>
 
 				<section className="d-hints" aria-label="Keyboard shortcuts">
 					<button type="button" onClick={() => (showPalette.value = true)}>

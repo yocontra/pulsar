@@ -3,7 +3,9 @@
 	gap: 8px;
 	justify-items: start;
 	margin-block: 8px;
-	padding: 12px;
-	border: 1px solid var(--line);
-	border-radius: 8px;
+	padding: 12px 14px;
+	border: 1px solid var(--ds-border-strong);
+	border-radius: var(--ds-radius-lg);
+	background: var(--ds-surface);
+	box-shadow: var(--ds-shadow-xs);
 }

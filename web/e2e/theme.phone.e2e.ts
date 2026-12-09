@@ -188,11 +188,11 @@ test("theme-color changes in the same task as the tap", async ({ page }) => {
 	let c = await read("Dark");
 	expect(c.theme).toBe("dark");
 	expect(c.meta, "theme-color is the dark background").toBe(c.body);
-	expect(c.meta).toBe("11,11,10");
+	expect(c.meta).toBe("9,11,18");
 	c = await read("Light");
 	expect(c.theme).toBe("light");
 	expect(c.meta, "theme-color is the light background").toBe(c.body);
-	expect(c.meta).toBe("244,243,241");
+	expect(c.meta).toBe("238,240,245");
 });
 
 test("a pushed page's top bar follows the setting live", async ({

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { ArrowLeftIcon, CheckIcon } from "lucide-react";
 import { useState } from "react";
 import { request } from "../../api/client.ts";
 import type { CatchUpItem, TranscriptEvent } from "../../api/types.ts";
@@ -14,7 +15,7 @@ import { TurnChanges } from "../../session/TurnChanges.tsx";
 import type { TurnFile } from "../../session/turn-changes.ts";
 import { turnChanges } from "../../session/turn-changes.ts";
 import { openHandoff } from "../handoff/model.ts";
-import { openResult, returnToQueue } from "./navigation.ts";
+import { openResult, returnToQueue, saveRead } from "./navigation.ts";
 import { TurnEvidence } from "./TurnEvidence.tsx";
 
 /** Diff excerpts can contain several edits at different revisions of the same file. */
@@ -80,6 +81,21 @@ function Review({
 		changes?.files.filter((file) => file.items.some((row) => "sign" in row)) ??
 		[];
 	const [error, setError] = useState<string>();
+	const [marking, setMarking] = useState(false);
+
+	async function markRead() {
+		setMarking(true);
+		setError(undefined);
+		try {
+			await saveRead(item);
+			await queryClient.invalidateQueries({ queryKey: ["catch-up"] });
+			returnToQueue();
+		} catch {
+			setError("Couldn’t save your read position.");
+		} finally {
+			setMarking(false);
+		}
+	}
 
 	function followUp(id: string) {
 		const excerpt = item.text
@@ -100,11 +116,15 @@ function Review({
 
 	return (
 		<>
-			<h2>{item.name}</h2>
-			<p className="d-card-sub">
-				{[item.project, item.machine].filter(Boolean).join(" · ")}
-			</p>
-			<p className="catch-up-summary">{item.text}</p>
+			<div className="cu-review-card">
+				<div className="cu-review-head">
+					<h2>{item.name}</h2>
+					<p className="d-card-sub">
+						{[item.project, item.machine].filter(Boolean).join(" · ")}
+					</p>
+				</div>
+				<p className="catch-up-summary">{item.text}</p>
+			</div>
 			{changes && patches.length ? (
 				<TurnChanges
 					changes={{ ...changes, files: patches }}
@@ -113,7 +133,7 @@ function Review({
 					fileActions={(file) => <QuoteEdit file={file} item={item} />}
 				/>
 			) : (
-				<p className="d-card-sub">
+				<p className="d-card-sub cu-review-note">
 					{events
 						? "This turn has no recorded file diffs."
 						: "The original turn is unavailable."}
@@ -128,7 +148,7 @@ function Review({
 				/>
 			)}
 			{agent && !isChild && <CurrentDiff id={agent.id} />}
-			<div className="catch-up-actions">
+			<div className="catch-up-actions cu-review-bar">
 				<button
 					type="button"
 					className="d-btn"
@@ -139,19 +159,40 @@ function Review({
 				{recipient && (
 					<button
 						type="button"
-						className="d-btn"
+						className="d-btn primary"
 						onClick={() => followUp(recipient)}
 					>
 						Draft follow-up
 					</button>
 				)}
+				<button
+					type="button"
+					className="d-btn ghost"
+					disabled={marking}
+					onClick={() => void markRead()}
+				>
+					<CheckIcon aria-hidden="true" />
+					Mark read
+				</button>
 			</div>
-			{error && <p role="alert">{error}</p>}
+			{error && (
+				<p className="ds-banner error" role="alert">
+					{error}
+				</p>
+			)}
 		</>
 	);
 }
 
-export function TurnReview({ id, at }: { id: string; at: string }) {
+export function TurnReview({
+	id,
+	at,
+	showHeader = false,
+}: {
+	id: string;
+	at: string;
+	showHeader?: boolean;
+}) {
 	const query = useQuery(
 		{
 			queryKey: ["catch-up-turn", id, at],
@@ -167,23 +208,35 @@ export function TurnReview({ id, at }: { id: string; at: string }) {
 		<section className="d-page catch-up">
 			<button
 				type="button"
-				className="d-link catch-up-return"
+				className="d-btn sm ghost catch-up-return"
 				onClick={returnToQueue}
 			>
+				<ArrowLeftIcon aria-hidden="true" />
 				Back to Catch up
 			</button>
-			{query.isPending && <p role="status">Loading original turn…</p>}
-			{query.isError && (
-				<p role="alert">
-					Couldn’t load the original turn.{" "}
-					<button
-						type="button"
-						className="d-link"
-						onClick={() => void query.refetch()}
-					>
-						Retry
-					</button>
+			{showHeader && (
+				<header className="d-page-head cu-hero">
+					<h1 className="d-title">Review turn</h1>
+				</header>
+			)}
+			{query.isPending && (
+				<p className="cu-status" role="status">
+					Loading original turn…
 				</p>
+			)}
+			{query.isError && (
+				<div className="ds-banner error cu-banner" role="alert">
+					<span>
+						Couldn’t load the original turn.{" "}
+						<button
+							type="button"
+							className="link"
+							onClick={() => void query.refetch()}
+						>
+							Retry
+						</button>
+					</span>
+				</div>
 			)}
 			{query.data && <Review key={at} {...query.data} />}
 		</section>

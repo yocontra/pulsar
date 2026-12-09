@@ -67,49 +67,6 @@
 	--ion-safe-area-right: var(--sar);
 }
 
-@media (prefers-color-scheme: dark) {
-	:root:not([data-theme="light"]) {
-		--p-bg: var(--ds-bg-sunken, #000000);
-		--p-plain: var(--ds-bg, #000000);
-		--p-cell: var(--ds-surface, #1c1c1e);
-		--p-cell-2: var(--ds-surface-2, #2c2c2e);
-		--p-cell-pressed: var(--ds-surface-active, #3a3a3c);
-		--p-label: var(--ds-text, #ffffff);
-		--p-label-2: var(--ds-text-2, rgba(235, 235, 245, 0.6));
-		--p-label-3: var(--ds-text-3, rgba(235, 235, 245, 0.38));
-		--p-sep: var(--ds-hairline, rgba(84, 84, 88, 0.65));
-		--p-fill: var(--ds-surface-3, rgba(118, 118, 128, 0.24));
-		--p-tint: var(--ds-link, #0a84ff);
-		--p-tint-fill: var(--ds-primary, #0a72e8);
-		--p-needs: var(--ds-needs, #ff9f0a);
-		--p-needs-soft: var(--ds-needs-soft, rgba(255, 159, 10, 0.2));
-		--p-needs-text: var(--ds-needs-text, #ff9f0a);
-		--p-danger: var(--ds-danger, #ff453a);
-		--p-success: var(--ds-success, #30d158);
-		--p-skeleton: var(--ds-skeleton, rgba(118, 118, 128, 0.26));
-	}
-}
-:root[data-theme="dark"] {
-	--p-bg: var(--ds-bg-sunken, #000000);
-	--p-plain: var(--ds-bg, #000000);
-	--p-cell: var(--ds-surface, #1c1c1e);
-	--p-cell-2: var(--ds-surface-2, #2c2c2e);
-	--p-cell-pressed: var(--ds-surface-active, #3a3a3c);
-	--p-label: var(--ds-text, #ffffff);
-	--p-label-2: var(--ds-text-2, rgba(235, 235, 245, 0.6));
-	--p-label-3: var(--ds-text-3, rgba(235, 235, 245, 0.38));
-	--p-sep: var(--ds-hairline, rgba(84, 84, 88, 0.65));
-	--p-fill: var(--ds-surface-3, rgba(118, 118, 128, 0.24));
-	--p-tint: var(--ds-link, #0a84ff);
-	--p-tint-fill: var(--ds-primary, #0a72e8);
-	--p-needs: var(--ds-needs, #ff9f0a);
-	--p-needs-soft: var(--ds-needs-soft, rgba(255, 159, 10, 0.2));
-	--p-needs-text: var(--ds-needs-text, #ff9f0a);
-	--p-danger: var(--ds-danger, #ff453a);
-	--p-success: var(--ds-success, #30d158);
-	--p-skeleton: var(--ds-skeleton, rgba(118, 118, 128, 0.26));
-}
-
 /* ------------------------------------------------------------ base */
 
 html.ios {
@@ -188,26 +145,27 @@ ion-buttons ion-button svg {
 	contain-intrinsic-size: auto 3.882rem;
 }
 
-/* Section header (prominent, iOS 17 grouped style). */
+/* Section header: Observatory uppercase kicker on mobile. */
 .p-section {
 	display: flex;
 	align-items: flex-end;
 	justify-content: space-between;
 	gap: 12px;
-	min-height: 3.059rem; /* 52 */
+	min-height: 2.75rem;
 	padding: 0 4px 8px;
 	box-sizing: border-box;
 }
 .p-section.is-first {
-	min-height: 2.353rem; /* 40 */
+	min-height: 2.1rem;
 }
 .p-section h2 {
 	margin: 0;
-	font-size: 1.176rem; /* 20 */
-	line-height: 1.471rem; /* 25 */
+	font-size: var(--p-foot);
+	line-height: var(--p-foot-lh);
 	font-weight: 700;
-	color: var(--p-label);
-	letter-spacing: 0.01em;
+	color: var(--p-label-2);
+	letter-spacing: var(--ds-tracking-kicker, 0.06em);
+	text-transform: uppercase;
 }
 /* "See All": a text button that never changes the header's height; its
    44 pt touch target comes from an invisible ::after. */
@@ -286,40 +244,57 @@ ion-buttons ion-button svg {
 .p-icon {
 	width: 1.765rem; /* 30 */
 	height: 1.765rem;
-	border-radius: 7px;
+	border-radius: 8px;
 	display: grid;
 	place-items: center;
-	color: #fff;
+	color: var(--ds-text-2);
+	background: var(--ds-surface-3);
 }
 .p-icon svg {
-	width: 1.06rem;
-	height: 1.06rem;
+	width: 1.04rem;
+	height: 1.04rem;
 	stroke-width: 2;
 }
 .p-icon.is-machine {
-	background: linear-gradient(180deg, #5ac8fa, #0a84ff);
+	background: var(--ds-busy-soft);
+	color: var(--ds-busy-text);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-busy) 24%, transparent);
 }
 .p-icon.is-project {
-	background: linear-gradient(180deg, #a78bfa, #7c5ce0);
+	background: var(--ds-peer-soft);
+	color: var(--ds-peer-text);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-peer) 24%, transparent);
 }
 .p-icon.is-offline {
-	background: #aeaeb2;
+	background: var(--ds-surface-3);
+	color: var(--ds-text-3);
 }
 .p-icon.is-pin {
-	background: linear-gradient(180deg, #ffd60a, #ff9f0a);
+	background: var(--ds-accent-soft);
+	color: var(--ds-accent-text);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-accent) 28%, transparent);
 }
 .p-icon.is-needs {
 	width: 2.353rem; /* 40 */
 	height: 2.353rem;
-	border-radius: 10px;
-	background: linear-gradient(180deg, #ffb340, #ff8a00);
+	border-radius: 11px;
+	background: var(--ds-needs-soft);
+	color: var(--ds-needs-text);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-needs) 30%, transparent);
 }
 .p-icon.is-needs svg {
-	width: 1.3rem;
-	height: 1.3rem;
+	width: 1.25rem;
+	height: 1.25rem;
 }
 .p-icon.is-asked {
-	background: linear-gradient(180deg, #5ac8fa, #0a84ff);
+	background: var(--ds-busy-soft);
+	color: var(--ds-busy-text);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-busy) 24%, transparent);
 }
 .p-avatar {
 	width: 2.353rem; /* 40 */
@@ -844,6 +819,8 @@ html.ios
 	border: 0;
 	border-radius: 14px;
 	background: var(--p-needs-soft);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-needs) 32%, transparent);
 	color: var(--p-label);
 	font: inherit;
 	text-align: left;
@@ -894,31 +871,42 @@ html.ios
 	font-size: 0.92em;
 }
 .p-set-icon {
-	width: 29px;
-	height: 29px;
+	width: 30px;
+	height: 30px;
 	margin-inline-end: 14px;
-	border-radius: 7px;
+	border-radius: 8px;
 	display: grid;
 	place-items: center;
-	color: #fff;
-	background: #8e8e93;
+	color: var(--ds-text-2);
+	background: var(--ds-surface-3);
+	box-shadow: inset 0 0 0 1px var(--ds-border);
 }
 .p-set-icon svg {
-	width: 17px;
-	height: 17px;
+	width: 16px;
+	height: 16px;
 	stroke-width: 2;
 }
 .p-set-icon.is-red {
-	background: #ff3b30;
+	background: var(--ds-danger-soft);
+	color: var(--ds-danger-text);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-danger) 28%, transparent);
 }
 .p-set-icon.is-green {
-	background: #34c759;
+	background: var(--ds-success-soft);
+	color: var(--ds-success-text);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-success) 26%, transparent);
 }
 .p-set-icon.is-blue {
-	background: #0a84ff;
+	background: var(--ds-busy-soft);
+	color: var(--ds-busy-text);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-busy) 26%, transparent);
 }
 .p-set-icon.is-gray {
-	background: #8e8e93;
+	background: var(--ds-surface-3);
+	color: var(--ds-text-2);
 }
 .p-set-check {
 	width: 1.2rem;
@@ -1041,15 +1029,15 @@ ion-button.p-back span {
    or through the status-bar area above it (no ghosted titles under the
    bar's buttons); a hairline marks the edge once content is beneath. */
 :root {
-	--p-material: #f9f9f9;
+	--p-material: var(--ds-bg-sunken, #eef0f5);
 }
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme="light"]) {
-		--p-material: #161618;
+		--p-material: var(--ds-bg-sunken, #090b12);
 	}
 }
 :root[data-theme="dark"] {
-	--p-material: #161618;
+	--p-material: var(--ds-bg-sunken, #090b12);
 }
 ion-toolbar {
 	--background: var(--p-material);

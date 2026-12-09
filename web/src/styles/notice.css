@@ -12,7 +12,8 @@
 }
 /* The sender's color (agent-color.css) as a stripe down the card. */
 .ds-notice-card[data-agent-color] {
-	box-shadow: inset 3px 0 0 var(--agent, var(--ds-peer));
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--agent, var(--ds-peer)) 28%, var(--ds-border));
 }
 
 .ds-notice-label {

@@ -211,6 +211,10 @@
 .g-pr-card {
 	display: grid;
 	gap: 12px;
+	padding: 12px 14px;
+	border: 1px solid var(--ds-border);
+	border-radius: 12px;
+	background: var(--ds-surface);
 	font-size: 13px;
 	color: var(--ds-text);
 }
@@ -455,6 +459,7 @@
 	list-style: none;
 	border: 1px solid var(--ds-border);
 	border-radius: 10px;
+	background: var(--ds-surface-2);
 }
 .g-file-row {
 	display: flex;

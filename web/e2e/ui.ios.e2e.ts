@@ -337,7 +337,7 @@ test.describe("phone UI", () => {
 		expect(await pageLuminance(page)).toBeLessThan(0.05);
 		await expect(
 			page.locator('meta[name="theme-color"]').first(),
-		).toHaveAttribute("content", "#0b0b0a");
+		).toHaveAttribute("content", "#090b12");
 		await settled(page);
 		await page.reload();
 		await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -355,7 +355,7 @@ test.describe("phone UI", () => {
 					.trim(),
 			);
 		// The dark page (--ds-bg-sunken), as theme-color and the boot shell.
-		expect(bar).toBe("#0b0b0a");
+		expect(bar).toBe("#090b12");
 		await group.getByRole("radio", { name: "System" }).tap();
 		await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.*/);
 		expect(await pageLuminance(page)).toBeGreaterThan(0.8);

@@ -6,15 +6,15 @@
  * --ds-* token, so light, dark and forced themes follow tokens.css.
  */
 :root {
-	--ion-background-color-rgb: 250, 250, 249;
-	--ion-text-color-rgb: 28, 25, 23;
-	--ion-backdrop-color: #000;
-	--ion-backdrop-opacity: 0.32;
+	--ion-background-color-rgb: 247, 248, 251;
+	--ion-text-color-rgb: 16, 21, 38;
+	--ion-backdrop-color: #060811;
+	--ion-backdrop-opacity: 0.36;
 
 	--ion-color-step-100: var(--ds-surface-2);
 
 	--ion-color-primary: var(--ds-primary);
-	--ion-color-primary-rgb: 10, 102, 216;
+	--ion-color-primary-rgb: 31, 88, 199;
 	--ion-color-primary-contrast: var(--ds-on-primary);
 	--ion-color-primary-contrast-rgb: 255, 255, 255;
 	--ion-color-primary-shade: var(--ds-primary-hover);
@@ -22,14 +22,14 @@
 
 	/* "warning" is Pulsar amber: needs you. */
 	--ion-color-warning: var(--ds-needs-badge);
-	--ion-color-warning-rgb: 185, 86, 10;
+	--ion-color-warning-rgb: 180, 80, 6;
 	--ion-color-warning-contrast: var(--ds-on-needs);
 	--ion-color-warning-contrast-rgb: 255, 255, 255;
 	--ion-color-warning-shade: var(--ds-accent-hover);
 	--ion-color-warning-tint: var(--ds-accent);
 
 	--ion-color-danger: var(--ds-danger);
-	--ion-color-danger-rgb: 217, 45, 32;
+	--ion-color-danger-rgb: 214, 45, 38;
 	--ion-color-danger-contrast: #fff;
 	--ion-color-danger-contrast-rgb: 255, 255, 255;
 	--ion-color-danger-shade: var(--ds-danger-text);
@@ -41,22 +41,23 @@
 
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme="light"]) {
-		--ion-background-color-rgb: 17, 17, 16;
-		--ion-text-color-rgb: 242, 241, 239;
-		--ion-backdrop-opacity: 0.5;
-		--ion-color-primary-rgb: 43, 111, 214;
-		--ion-color-warning-rgb: 255, 154, 60;
-		--ion-color-warning-contrast: #1c1206;
-		--ion-color-danger-rgb: 255, 95, 82;
+		--ion-background-color-rgb: 14, 17, 26;
+		--ion-text-color-rgb: 237, 240, 247;
+		--ion-backdrop-opacity: 0.58;
+		--ion-color-primary-rgb: 47, 105, 212;
+		--ion-color-warning-rgb: 245, 158, 45;
+		--ion-color-warning-contrast: #140d02;
+		--ion-color-danger-rgb: 240, 93, 94;
 	}
 }
 
 :root[data-theme="dark"] {
-	--ion-background-color-rgb: 17, 17, 16;
-	--ion-text-color-rgb: 242, 241, 239;
-	--ion-backdrop-opacity: 0.5;
-	--ion-color-primary-rgb: 43, 111, 214;
-	--ion-color-warning-rgb: 255, 154, 60;
-	--ion-color-warning-contrast: #1c1206;
-	--ion-color-danger-rgb: 255, 95, 82;
+	--ion-background-color-rgb: 14, 17, 26;
+	--ion-text-color-rgb: 237, 240, 247;
+	--ion-backdrop-opacity: 0.58;
+	--ion-color-primary-rgb: 47, 105, 212;
+	--ion-color-warning-rgb: 245, 158, 45;
+	--ion-color-warning-contrast: #140d02;
+	--ds-on-needs: #140d02;
+	--ion-color-danger-rgb: 240, 93, 94;
 }

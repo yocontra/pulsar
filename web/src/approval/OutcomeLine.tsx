@@ -5,7 +5,10 @@ import {
 	ClockIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { useNow } from "../data/clock.ts";
 import { hrefFor, route } from "../lib/router.ts";
+import { observer } from "../lib/signals.ts";
+import { attention } from "../lib/store.ts";
 import { nextAttention } from "./attention.ts";
 import { openAttention } from "./focus.ts";
 
@@ -53,9 +56,17 @@ export function OutcomeLine({
 	);
 }
 
-export function NextRequest({ requestId }: { requestId: string }) {
+export const NextRequest = observer(function NextRequest({
+	requestId,
+}: {
+	requestId: string;
+}) {
 	const [busy, setBusy] = useState(false);
 	const [notice, setNotice] = useState("");
+	const now = useNow();
+	const hasNext = !!nextAttention(attention.value, requestId, now);
+	if (!hasNext && !busy && !notice) return null;
+
 	async function next() {
 		const from = hrefFor(route.peek());
 		setBusy(true);
@@ -69,10 +80,10 @@ export function NextRequest({ requestId }: { requestId: string }) {
 				...defs.attention(),
 				staleTime: 0,
 			});
+			attention.value = items;
 			if (from !== hrefFor(route.peek())) return;
 			const item = nextAttention(items, requestId, Date.now());
 			if (item) await openAttention(item, true);
-			else setNotice("No more requests to answer here.");
 		} catch {
 			setNotice("Couldn’t check requests. Try again.");
 		} finally {
@@ -92,4 +103,4 @@ export function NextRequest({ requestId }: { requestId: string }) {
 			{notice && <span role="status">{notice}</span>}
 		</div>
 	);
-}
+});

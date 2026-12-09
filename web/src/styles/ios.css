@@ -31,39 +31,39 @@
 		   shell on. iOS samples the top edge for the Home Screen app's status
 		   bar at first paint, so a different shell color stays as a seam. */
 		--m-bg: var(--ds-bg-sunken);
-		--m-cell: #fff;
-		--m-cell-2: #f2f2f7;
-		--m-plain: #fff;
-		--m-label: #000;
-		--m-label-2: #6c6c70;
-		--m-label-3: rgb(60 60 67 / 30%);
-		--m-sep: rgb(60 60 67 / 29%);
-		--m-fill: rgb(120 120 128 / 20%);
-		--m-fill-3: rgb(118 118 128 / 12%);
-		--m-tint: #0068da;
-		--m-tint-fill: #0068da;
-		--m-tint-soft: rgb(0 122 255 / 12%);
-		--m-orange: #ff9500;
-		--m-orange-text: #b25000;
-		--m-orange-soft: rgb(255 149 0 / 14%);
-		--m-red: #d70015;
-		--m-red-fill: #ff3b30;
-		--m-red-soft: rgb(255 59 48 / 12%);
-		--m-green: #248a3d;
-		--m-green-fill: #34c759;
-		--m-blue: #007aff;
-		--m-purple: #8944ab;
-		--m-indigo: #5856d6;
-		--m-gray: #8e8e93;
-		--m-bar: rgb(249 249 249 / 92%);
-		--m-bar-solid: #f9f9f9;
-		--m-thumb: #fff;
-		--m-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 4px 16px rgb(0 0 0 / 6%);
+		--m-cell: var(--ds-surface);
+		--m-cell-2: var(--ds-surface-2);
+		--m-plain: var(--ds-bg);
+		--m-label: var(--ds-text);
+		--m-label-2: var(--ds-text-2);
+		--m-label-3: var(--ds-text-3);
+		--m-sep: var(--ds-hairline);
+		--m-fill: var(--ds-surface-3);
+		--m-fill-3: var(--ds-control);
+		--m-tint: var(--ds-link);
+		--m-tint-fill: var(--ds-primary);
+		--m-tint-soft: var(--ds-primary-soft);
+		--m-orange: var(--ds-needs);
+		--m-orange-text: var(--ds-needs-text);
+		--m-orange-soft: var(--ds-needs-soft);
+		--m-red: var(--ds-danger);
+		--m-red-fill: var(--ds-danger);
+		--m-red-soft: var(--ds-danger-soft);
+		--m-green: var(--ds-success);
+		--m-green-fill: var(--ds-success);
+		--m-blue: var(--ds-busy);
+		--m-purple: var(--ds-peer);
+		--m-indigo: var(--ds-peer);
+		--m-gray: var(--ds-idle);
+		--m-bar: rgba(247, 248, 251, 0.92);
+		--m-bar-solid: #eef0f5;
+		--m-thumb: #ffffff;
+		--m-shadow: var(--ds-shadow-sm);
 		--m-ease: cubic-bezier(0.32, 0.72, 0, 1);
 		--m-nav: calc(var(--sat) + 44px);
 		--m-gutter: 16px;
 
-		/* The shared palette, in iOS colors, for shared components on the phone. */
+		/* The shared palette, in Observatory colors, for shared components on the phone. */
 		--bg: var(--m-bg);
 		--bg-2: var(--m-cell);
 		--bg-3: var(--m-cell-2);
@@ -87,65 +87,17 @@
 @media (max-width: 1023px) and (prefers-color-scheme: dark),
 	(pointer: coarse) and (prefers-color-scheme: dark) {
 	:root:not([data-theme="light"]) {
-		--m-bg: var(--ds-bg-sunken);
-		--m-cell: #1c1c1e;
-		--m-cell-2: #2c2c2e;
-		--m-plain: #000;
-		--m-label: #fff;
-		--m-label-2: rgb(235 235 245 / 60%);
-		--m-label-3: rgb(235 235 245 / 30%);
-		--m-sep: rgb(84 84 88 / 65%);
-		--m-fill: rgb(120 120 128 / 36%);
-		--m-fill-3: rgb(118 118 128 / 24%);
-		--m-tint: #0a84ff;
-		--m-tint-fill: #0a72e8;
-		--m-tint-soft: rgb(10 132 255 / 18%);
-		--m-orange: #ff9f0a;
-		--m-orange-text: #ff9f0a;
-		--m-orange-soft: rgb(255 159 10 / 16%);
-		--m-red: #ff453a;
-		--m-red-fill: #ff453a;
-		--m-red-soft: rgb(255 69 58 / 16%);
-		--m-green: #30d158;
-		--m-green-fill: #30d158;
-		--m-blue: #0a84ff;
-		--m-purple: #bf5af2;
-		--m-indigo: #5e5ce6;
-		--m-bar: rgb(22 22 24 / 92%);
-		--m-bar-solid: #161618;
-		--m-thumb: #636366;
+		--m-bar: rgba(14, 17, 26, 0.92);
+		--m-bar-solid: #090b12;
+		--m-thumb: #2b334a;
 		--m-shadow: none;
 	}
 }
 @media (max-width: 1023px), (pointer: coarse) {
 	:root[data-theme="dark"] {
-		--m-bg: var(--ds-bg-sunken);
-		--m-cell: #1c1c1e;
-		--m-cell-2: #2c2c2e;
-		--m-plain: #000;
-		--m-label: #fff;
-		--m-label-2: rgb(235 235 245 / 60%);
-		--m-label-3: rgb(235 235 245 / 30%);
-		--m-sep: rgb(84 84 88 / 65%);
-		--m-fill: rgb(120 120 128 / 36%);
-		--m-fill-3: rgb(118 118 128 / 24%);
-		--m-tint: #0a84ff;
-		--m-tint-fill: #0a72e8;
-		--m-tint-soft: rgb(10 132 255 / 18%);
-		--m-orange: #ff9f0a;
-		--m-orange-text: #ff9f0a;
-		--m-orange-soft: rgb(255 159 10 / 16%);
-		--m-red: #ff453a;
-		--m-red-fill: #ff453a;
-		--m-red-soft: rgb(255 69 58 / 16%);
-		--m-green: #30d158;
-		--m-green-fill: #30d158;
-		--m-blue: #0a84ff;
-		--m-purple: #bf5af2;
-		--m-indigo: #5e5ce6;
-		--m-bar: rgb(22 22 24 / 92%);
-		--m-bar-solid: #161618;
-		--m-thumb: #636366;
+		--m-bar: rgba(14, 17, 26, 0.92);
+		--m-bar-solid: #090b12;
+		--m-thumb: #2b334a;
 		--m-shadow: none;
 	}
 }

@@ -7,19 +7,19 @@
 
 [data-sonner-toaster][data-sonner-theme] {
 	--normal-bg: var(--ds-surface);
-	--normal-border: var(--ds-border);
+	--normal-border: var(--ds-border-strong);
 	--normal-text: var(--ds-text);
 	--success-bg: var(--ds-surface);
-	--success-border: var(--ds-border);
+	--success-border: color-mix(in srgb, var(--ds-success) 32%, var(--ds-border));
 	--success-text: var(--ds-text);
 	--info-bg: var(--ds-surface);
-	--info-border: var(--ds-border);
+	--info-border: color-mix(in srgb, var(--ds-busy) 32%, var(--ds-border));
 	--info-text: var(--ds-text);
 	--warning-bg: var(--ds-surface);
-	--warning-border: var(--ds-border);
+	--warning-border: color-mix(in srgb, var(--ds-needs) 36%, var(--ds-border));
 	--warning-text: var(--ds-text);
 	--error-bg: var(--ds-surface);
-	--error-border: var(--ds-border);
+	--error-border: color-mix(in srgb, var(--ds-danger) 36%, var(--ds-border));
 	--error-text: var(--ds-text);
 	--border-radius: var(--ds-radius-lg);
 	--gray2: var(--ds-surface-hover);
@@ -27,7 +27,7 @@
 	font-family: var(--ds-font-sans);
 }
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
-	box-shadow: var(--ds-shadow-md);
+	box-shadow: var(--ds-shadow-lg);
 	font-size: var(--ds-text-secondary);
 	gap: var(--ds-space-2);
 }

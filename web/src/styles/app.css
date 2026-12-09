@@ -157,7 +157,13 @@
 }
 .boot-shell {
 	min-height: 100dvh;
-	background: var(--ds-bg);
+	background:
+		radial-gradient(
+			60% 45% at 50% 38%,
+			color-mix(in srgb, var(--ds-primary) 9%, transparent) 0%,
+			transparent 70%
+		),
+		var(--ds-bg);
 }
 /* The desktop and phone shells both position their pages inside this root. */
 #app {
@@ -210,8 +216,8 @@
 	height: 100%;
 	border-radius: 23%;
 	box-shadow:
-		0 0 0 1px var(--ds-border),
-		0 10px 24px -12px rgb(28 25 23 / 45%);
+		0 0 0 1px var(--ds-border-strong),
+		0 12px 28px -10px rgba(8, 12, 28, 0.45);
 }
 /* Loading: two rings pulse out from the mark. */
 .st-mark.is-busy::before,
@@ -299,13 +305,14 @@
 	padding: 0 20px;
 	border: 0;
 	border-radius: var(--ds-radius-md);
-	background: var(--ds-text);
-	color: var(--ds-bg);
+	background: var(--ds-primary);
+	color: var(--ds-on-primary);
 	font: 550 14px / 1 var(--ds-font-sans);
 	cursor: pointer;
+	box-shadow: var(--ds-shadow-xs);
 }
 .st-btn:hover {
-	background: color-mix(in oklch, var(--ds-text) 86%, var(--ds-bg));
+	background: var(--ds-primary-hover);
 }
 .st-btn:disabled {
 	opacity: 0.55;
@@ -864,7 +871,6 @@ button.row:hover,
 
 .row.focused {
 	background: var(--sel);
-	box-shadow: inset 2px 0 0 var(--focus);
 }
 
 .row.selected {

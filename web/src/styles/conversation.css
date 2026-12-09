@@ -85,12 +85,14 @@
 	padding: 0 14px 0 11px;
 	border: 0;
 	border-radius: var(--ds-radius-full);
-	background: var(--ds-surface);
+	background: var(--ds-material);
+	-webkit-backdrop-filter: var(--ds-material-filter);
+	backdrop-filter: var(--ds-material-filter);
 	color: var(--ds-text);
 	font: var(--ds-weight-medium) 13px / 1 var(--ds-font-sans);
 	box-shadow:
 		var(--ds-shadow-lg),
-		inset 0 0 0 0.5px var(--ds-border-strong);
+		inset 0 0 0 1px var(--ds-border-strong);
 	transform: translateX(-50%);
 	cursor: pointer;
 	animation: ds-pop var(--ds-dur) var(--ds-ease-out);
@@ -250,6 +252,7 @@
 	border-radius: var(--ds-radius-bubble);
 	border-bottom-right-radius: 6px;
 	background: var(--ds-bubble-user);
+	box-shadow: inset 0 0 0 1px var(--ds-border);
 	color: var(--ds-bubble-user-text);
 	overflow-wrap: anywhere;
 	min-width: 0;
@@ -279,10 +282,11 @@
 }
 .ds-peer-body {
 	position: relative;
-	padding: 10px 14px 10px 16px;
+	padding: 10px 14px;
 	border-radius: var(--ds-radius-lg);
 	background: var(--ds-peer-soft);
-	box-shadow: inset 3px 0 0 var(--ds-peer);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-peer) 24%, var(--ds-border));
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
@@ -499,8 +503,9 @@
 }
 .ds-conv blockquote {
 	margin: 0 0 0.75em;
-	padding: 0.1em 0 0.1em 1em;
-	border-left: 3px solid var(--ds-border-strong);
+	padding: 0.15em 0 0.15em 1em;
+	border-left: 1.5px solid
+		color-mix(in srgb, var(--ds-primary) 55%, var(--ds-border-strong));
 	color: var(--ds-text-2);
 	font-style: normal;
 }
@@ -582,7 +587,10 @@
 }
 .ds-conv th {
 	text-align: left;
+	font-size: 11.5px;
 	font-weight: var(--ds-weight-semibold);
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
 	color: var(--ds-text-2);
 	white-space: nowrap;
 }
@@ -740,13 +748,20 @@
 	--tool-h: 36px;
 	min-width: 0;
 	border-radius: var(--ds-radius-md);
-	background: var(--ds-surface);
-	box-shadow:
-		inset 0 0 0 1px var(--ds-border),
-		var(--ds-shadow-xs);
+	background: var(--ds-surface-2);
+	box-shadow: inset 0 0 0 1px var(--ds-border);
 	font-family: var(--ds-font-sans);
 	font-size: var(--ds-text-body);
 	line-height: var(--ds-text-body-lh);
+	transition:
+		background var(--ds-dur-fast) ease,
+		box-shadow var(--ds-dur-fast) ease;
+}
+.ds-tool[data-state="open"] {
+	background: var(--ds-surface);
+	box-shadow:
+		inset 0 0 0 1px var(--ds-border-strong),
+		var(--ds-shadow-sm);
 }
 .ds-parts > .ds-tool + .ds-tool {
 	margin-top: calc(var(--ds-space-1) - var(--ds-space-3));
@@ -785,15 +800,35 @@
 	height: 22px;
 	border-radius: 6px;
 	color: var(--ds-text-2);
-	background: var(--ds-surface-2);
+	background: var(--ds-surface-3);
+	box-shadow: inset 0 0 0 1px var(--ds-hairline);
 }
 .ds-tool-icon svg {
 	width: 14px;
 	height: 14px;
 	stroke-width: 1.9;
 }
-.ds-tool.k-shell .ds-tool-icon {
+.ds-tool.k-shell .ds-tool-icon,
+.ds-tool.k-code .ds-tool-icon {
 	color: var(--ds-text);
+	background: var(--ds-surface-3);
+}
+.ds-tool:is(.k-edit, .k-write, .k-patch) .ds-tool-icon {
+	color: var(--ds-accent-text);
+	background: var(--ds-accent-soft);
+}
+.ds-tool:is(.k-search, .k-websearch, .k-fetch, .k-list) .ds-tool-icon {
+	color: var(--ds-busy-text);
+	background: var(--ds-busy-soft);
+}
+.ds-tool.k-task .ds-tool-icon {
+	color: var(--ds-peer-text);
+	background: var(--ds-peer-soft);
+}
+.ds-tool.is-error {
+	background: color-mix(in srgb, var(--ds-danger-soft) 30%, var(--ds-surface));
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-danger) 38%, var(--ds-border));
 }
 .ds-tool.is-error .ds-tool-icon {
 	color: var(--ds-danger-text);
@@ -1013,7 +1048,7 @@
 	flex-direction: column;
 	gap: var(--ds-space-2);
 	padding-left: 14px;
-	border-left: 2px solid var(--ds-border);
+	border-left: 1.5px solid var(--ds-border);
 	font-size: var(--ds-text-body);
 }
 .ds-task-thread .ds-parts > .ds-tool + .ds-tool {
@@ -1023,7 +1058,8 @@
 	margin-top: 10px;
 	padding: 10px 12px;
 	border-radius: var(--ds-radius-md);
-	background: var(--ds-surface-2);
+	background: var(--ds-surface);
+	box-shadow: inset 0 0 0 1px var(--ds-border);
 	font-size: var(--ds-text-body);
 }
 .ds-task-result-label {
@@ -1082,7 +1118,7 @@
 .ds-reason-body {
 	margin: 6px 0 2px 1px;
 	padding: 2px 0 2px 14px;
-	border-left: 2px solid var(--ds-border);
+	border-left: 1.5px solid var(--ds-border);
 	color: var(--ds-text-2);
 	font-size: calc(var(--ds-text-prose) - 1px);
 }
@@ -1130,8 +1166,8 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	height: 32px;
-	padding: 0 4px 0 12px;
+	height: 34px;
+	padding: 0 6px 0 12px;
 	border-bottom: 1px solid var(--ds-code-border);
 	background: var(--ds-code-head);
 }
@@ -1140,7 +1176,8 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font: var(--ds-weight-medium) 12px / 1 var(--ds-font-sans);
+	font: var(--ds-weight-semibold) 11.5px / 1 var(--ds-font-mono);
+	letter-spacing: 0.02em;
 	color: var(--ds-text-3);
 }
 .ds-code-head .ds-icon-btn {
@@ -1202,7 +1239,7 @@
 }
 .ds-code.tone-terminal {
 	background: var(--ds-term-bg);
-	box-shadow: none;
+	box-shadow: inset 0 0 0 1px rgba(186, 204, 255, 0.14);
 }
 .ds-code.tone-terminal .ds-code-head {
 	background: transparent;
@@ -1671,7 +1708,7 @@
 	background: var(--ds-term-bg);
 	color: var(--ds-term-text);
 	overflow: hidden;
-	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+	box-shadow: inset 0 0 0 1px rgba(186, 204, 255, 0.14);
 }
 .ds-term .ds-code-head {
 	background: rgba(255, 255, 255, 0.03);
@@ -2170,10 +2207,10 @@
 
 /* Plans and questions */
 .ds-plan {
-	padding: 4px 14px;
-	border-radius: var(--ds-radius-sm);
-	background: var(--ds-surface-2);
-	box-shadow: inset 3px 0 0 var(--ds-accent);
+	padding: 10px 14px;
+	border-radius: var(--ds-radius-md);
+	background: var(--ds-surface);
+	box-shadow: inset 0 0 0 1px var(--ds-border);
 }
 .ds-plan-verdict {
 	display: flex;
@@ -2288,8 +2325,11 @@
 	font-size: calc(var(--ds-text-code) - 0.5px);
 }
 .ds-sent {
-	padding: 0 0 0 12px;
-	box-shadow: inset 3px 0 0 var(--ds-peer);
+	padding: 8px 12px;
+	border-radius: var(--ds-radius-md);
+	background: var(--ds-peer-soft);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--ds-peer) 22%, transparent);
 }
 .ds-chips {
 	list-style: none;

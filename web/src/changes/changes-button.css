@@ -20,4 +20,5 @@
 	line-height: 16px;
 	text-align: center;
 	font-variant-numeric: tabular-nums;
+	box-shadow: 0 0 0 1.5px var(--ds-surface);
 }
