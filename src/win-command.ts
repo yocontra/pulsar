@@ -16,7 +16,8 @@ export interface PlatformCommand {
 	windowsVerbatimArguments?: boolean;
 }
 
-const WINDOWS = process.platform === "win32";
+const isWindows = () =>
+	typeof process === "object" && process.platform === "win32";
 const IS_EXECUTABLE = /\.(?:com|exe)$/i;
 const IS_BATCH = /\.(?:cmd|bat)$/i;
 const META_CHARS = /([()\][%!^"`<>&|;, *?])/g;
@@ -142,7 +143,7 @@ export async function platformCommandAsync(
 	args: string[],
 	opts: { env?: NodeJS.ProcessEnv; cwd?: string } = {},
 ): Promise<PlatformCommand> {
-	if (!WINDOWS) return { cmd, args };
+	if (!isWindows()) return { cmd, args };
 	const env = opts.env ?? process.env;
 	let command = cmd;
 	let launchArgs = args;
@@ -165,7 +166,7 @@ export async function platformCommandAsync(
  * to signal: taskkill walks the tree instead.
  */
 export function killTree(pid: number, signal: NodeJS.Signals): void {
-	if (WINDOWS) {
+	if (isWindows()) {
 		try {
 			execFile(
 				"taskkill",
