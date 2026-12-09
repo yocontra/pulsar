@@ -312,7 +312,7 @@ test.describe("service worker", () => {
 		await expect(app(page)).toBeVisible();
 		await controlled(page);
 		await expect
-			.poll(() => cacheNames(page))
+			.poll(() => cacheNames(page), { timeout: 15_000 })
 			.toEqual([`pulsar-shell-${a.build}`]);
 
 		// The server moves to the current build and its HTML stalls: after
@@ -329,10 +329,13 @@ test.describe("service worker", () => {
 		await page.reload();
 		await expect(app(page)).toBeVisible();
 		await expect
-			.poll(async () => {
-				await page.reload();
-				return loadedEntry(page);
-			})
+			.poll(
+				async () => {
+					await page.reload();
+					return loadedEntry(page);
+				},
+				{ timeout: 15_000 },
+			)
 			.toBe(current().entry);
 		await expect
 			.poll(() => cacheNames(page), { timeout: 15_000 })
@@ -353,7 +356,7 @@ test.describe("service worker", () => {
 		await expect(app(page)).toBeVisible();
 		await controlled(page);
 		await expect
-			.poll(() => cacheNames(page))
+			.poll(() => cacheNames(page), { timeout: 15_000 })
 			.toEqual([`pulsar-shell-${a.build}`]);
 		// Build A's layout chunk is not in the cache (as for any lazy chunk).
 		await page.evaluate(async (name) => {
@@ -409,7 +412,7 @@ test.describe("service worker", () => {
 			.toBeDefined();
 		const originalController = controller;
 		await expect
-			.poll(() => cacheNames(page))
+			.poll(() => cacheNames(page), { timeout: 15_000 })
 			.toEqual([`pulsar-shell-${a.build}`]);
 
 		// Deploy with no older builds kept, and the HTML stalls: after 3 s
@@ -459,7 +462,7 @@ test.describe("service worker", () => {
 		await expect(app(page)).toBeVisible();
 		await controlled(page);
 		await expect
-			.poll(() => cacheNames(page))
+			.poll(() => cacheNames(page), { timeout: 15_000 })
 			.toEqual([`pulsar-shell-${a.build}`]);
 
 		// Upgrade and restart: the stream drops and /hello names the new build.

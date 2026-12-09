@@ -332,7 +332,8 @@ describe("pulsar hook claude-permission (end to end)", () => {
 		const home = mkdtempSync(join(tmpdir(), "pulsar-nodaemon-"));
 		const r = await runHook(home, input()).done;
 		expect(r).toMatchObject({ code: 0, out: "", err: "" });
-		expect(r.ms).toBeLessThan(3000);
+		// 3 retries = 1750 ms backoff plus cold Node startup jitter (~3.1 s on CI).
+		expect(r.ms).toBeLessThan(5000);
 	});
 
 	test("bad or foreign input: no output", async () => {

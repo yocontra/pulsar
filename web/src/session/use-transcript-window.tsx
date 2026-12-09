@@ -155,12 +155,27 @@ export function useTranscriptWindow(
 		marks: { el: Element; top: number }[];
 		sc: HTMLElement;
 	} | null>(null);
+	const keepCleanup = useRef<(() => void) | null>(null);
+	useEffect(() => () => keepCleanup.current?.(), []);
+
+	const adjustPlace = () => {
+		const k = keep.current;
+		if (!k) return;
+		const m = k.marks.find((mark) => mark.el.isConnected);
+		if (!m) return;
+		const moved = m.el.getBoundingClientRect().top - m.top;
+		if (Math.abs(moved) >= 1) k.sc.scrollTop += moved;
+	};
+
 	const loadEarlier = async (e: React.MouseEvent<HTMLButtonElement>) => {
 		if (earlierInFlight.current) return;
 		earlierInFlight.current = true;
 		setEarlierState("loading");
 		atEnd.current = false;
+		keepCleanup.current?.();
+		keepCleanup.current = null;
 		const sc = e.currentTarget.closest<HTMLElement>(".ds-scroller > div");
+		let observer: ResizeObserver | undefined;
 		if (sc) {
 			// The turns whose top is on screen. The first turn may be replaced
 			// (earlier events can join it, which changes its key); others stay.
@@ -169,7 +184,18 @@ export function useTranscriptWindow(
 				.map((el) => ({ el, top: el.getBoundingClientRect().top }))
 				.filter((m) => m.top >= box.top && m.top < box.bottom)
 				.slice(0, 6);
-			keep.current = marks.length ? { marks, sc } : null;
+			const anchor = marks.length ? { marks, sc } : null;
+			keep.current = anchor;
+			const conv = sc.querySelector(".ds-conv");
+			if (anchor && conv && typeof ResizeObserver !== "undefined") {
+				// WebKit lacks CSS overflow-anchor: re-anchor if earlier blocks settle after render.
+				observer = new ResizeObserver(() => {
+					if (keep.current === anchor) adjustPlace();
+				});
+				observer.observe(conv);
+			}
+		} else {
+			keep.current = null;
 		}
 		try {
 			if (begin > 0) setStart(Math.max(0, begin - 100));
@@ -182,18 +208,27 @@ export function useTranscriptWindow(
 			// Content above settles over a few frames (code, images): hold the
 			// place until then.
 			const anchor = keep.current;
-			setTimeout(() => {
-				if (keep.current === anchor) keep.current = null;
-			}, 1000);
+			if (!anchor) {
+				observer?.disconnect();
+			} else {
+				const timer = setTimeout(() => {
+					observer?.disconnect();
+					if (keep.current === anchor) {
+						keep.current = null;
+						keepCleanup.current = null;
+					}
+				}, 1000);
+				keepCleanup.current = () => {
+					clearTimeout(timer);
+					observer?.disconnect();
+				};
+			}
 		}
 	};
 
 	const begin = atEnd.current ? Math.max(0, events.length - WINDOW) : start;
 	useLayoutEffect(() => {
-		const m = keep.current?.marks.find((m) => m.el.isConnected);
-		if (!m) return;
-		const moved = m.el.getBoundingClientRect().top - m.top;
-		if (Math.abs(moved) >= 1) keep.current!.sc.scrollTop += moved;
+		adjustPlace();
 	});
 	const windowed = useMemo(
 		() => events.slice(begin, begin + WINDOW),

@@ -58,8 +58,12 @@ async function lateOptions(
 }
 
 test.describe("interactions", () => {
-	test.afterEach(async ({ request }) => {
-		await change(request, { action: "restore" });
+	test.afterEach(async ({ page, request }) => {
+		try {
+			if (!page.isClosed()) await page.goto("about:blank");
+		} finally {
+			await change(request, { action: "restore" });
+		}
 	});
 
 	test("a server approval shows waiting before the provider confirms", async ({
