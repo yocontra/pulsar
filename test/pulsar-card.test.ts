@@ -84,6 +84,21 @@ describe("results", () => {
 			"1 queued",
 			"sent to 1",
 		]);
+		expect(parseSend("Sent m_99 to 5 agents (3 delivered, 2 queued).")).toEqual(
+			{
+				messageId: "m_99",
+				receipts: [],
+				summary: ["3 delivered", "2 queued"],
+			},
+		);
+		const partial = parseSend(
+			"Sent m_100 to 5 agents (3 delivered, 1 queued, 1 refused):\n- lazy: refused (paused)",
+		);
+		expect(partial.messageId).toBe("m_100");
+		expect(partial.summary).toEqual(["3 delivered", "1 queued", "1 refused"]);
+		expect(partial.receipts).toEqual([
+			{ name: "lazy", state: "refused", detail: "paused" },
+		]);
 	});
 
 	test("inline reply, timeout and decline", () => {
@@ -352,5 +367,18 @@ describe("describePulsar", () => {
 				{ done: true, isError: true, output: 'pulsar: no agent matches "x"' },
 			).error,
 		).toBe("No agent matches \u201cx\u201d");
+	});
+
+	test("compact bulk send receipts supply headline facts", () => {
+		expect(
+			describePulsar(
+				"send",
+				{ to: "*", body: "sync" },
+				{
+					done: true,
+					output: "Sent m_99 to 5 agents (3 delivered, 2 queued).",
+				},
+			).facts,
+		).toEqual(["3 delivered", "2 queued"]);
 	});
 });

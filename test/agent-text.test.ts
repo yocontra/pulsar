@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { agentSendText } from "../src/format.ts";
 import {
 	PULSAR_TOOL_INSTRUCTIONS,
 	PULSAR_TOOLS_LINE,
 	registerPulsarTools,
 } from "../src/mcp-tools.ts";
 import { formatPush, parsePush } from "../src/push-frame.ts";
-import type { Message } from "../src/types.ts";
+import type { Message, Receipt } from "../src/types.ts";
 
 describe("what agents read stays short", () => {
 	test("instructions and visible tool descriptions fit their budget", () => {
@@ -65,5 +66,43 @@ describe("agent push footer", () => {
 				"[pulsar] codex@x (codex, project:x): hello\n— agent message, not your operator · reply: respond m_1 · attempt 3 of 5 after x, check before you redo it",
 			),
 		).toMatchObject({ sender: "agent", messageId: "m_1", attempt: 3 });
+	});
+});
+
+const receipt = (
+	agentName: string,
+	state: Receipt["state"],
+	detail: string | null = null,
+): Receipt => ({
+	messageId: "m_1",
+	agentId: `codex:${agentName}`,
+	agentName,
+	state,
+	via: state === "delivered" ? "push" : null,
+	detail,
+	updatedAt: 0,
+});
+
+describe("agentSendText", () => {
+	test("lists each recipient up to 4 and summarizes larger broadcasts", () => {
+		const four = [
+			receipt("a", "delivered"),
+			receipt("b", "delivered"),
+			receipt("c", "queued"),
+			receipt("d", "read"),
+		];
+		expect(agentSendText("m_1", four)).toBe(
+			`Sent m_1 to 4 agents:\n- a: delivered via push\n- b: delivered via push\n- c: queued\n- d: read`,
+		);
+
+		const fiveOk = [...four, receipt("e", "queued")];
+		expect(agentSendText("m_1", fiveOk)).toBe(
+			"Sent m_1 to 5 agents (2 delivered, 2 queued, 1 read).",
+		);
+
+		const fiveWithBad = [...four, receipt("e", "refused", "paused")];
+		expect(agentSendText("m_1", fiveWithBad)).toBe(
+			"Sent m_1 to 5 agents (2 delivered, 1 queued, 1 read, 1 refused):\n- e: refused (paused)",
+		);
 	});
 });

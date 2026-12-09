@@ -1,3 +1,14 @@
+/** Receipt states that mean "it got there, or will on its own". */
+const FINE_RECEIPT_STATES = new Set([
+	"queued",
+	"sent",
+	"delivered",
+	"read",
+	"replied",
+	"acked",
+	"done",
+]);
+
 /** A lost handoff confirmation is terminal because a retry could send twice. */
 export const OFFLINE_INBOX_DETAIL =
 	"agent is offline; queued in its inbox until it comes back online";
@@ -27,4 +38,20 @@ export function receiptLabel(receipt: {
 	)
 		return "unconfirmed";
 	return receipt.state;
+}
+
+/** Tally receipts by normalized label and collect ones needing attention. */
+export function summarizeReceipts<
+	T extends { state: string; detail?: string | null },
+>(receipts: readonly T[]) {
+	const counts = new Map<string, number>();
+	const bad: T[] = [];
+	const labels: string[] = [];
+	for (const r of receipts) {
+		const label = receiptLabel(r);
+		labels.push(label);
+		counts.set(label, (counts.get(label) ?? 0) + 1);
+		if (!FINE_RECEIPT_STATES.has(label)) bad.push(r);
+	}
+	return { counts, bad, labels };
 }

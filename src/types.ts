@@ -270,6 +270,8 @@ export interface DeliveredMessage extends Message {
 	/** Set on a redelivery: this is attempt `attempt` of at most `maxAttempts`. */
 	attempt?: number;
 	maxAttempts?: number;
+	/** True when the daemon is pushing this message into the recipient's session. */
+	pushed?: boolean;
 	from: {
 		id: string;
 		name: string;

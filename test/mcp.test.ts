@@ -15,6 +15,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import {
+	LoggingMessageNotificationSchema,
+	ResourceUpdatedNotificationSchema,
+} from "@modelcontextprotocol/sdk/types.js";
 import type { Daemon } from "../src/daemon.ts";
 import { claudeSessionDir } from "../src/harnesses/claude-subagents.ts";
 import {
@@ -341,5 +345,62 @@ describe("MCP server", () => {
 		});
 		expect(result.isError).toBe(true);
 		expect(textOf(result)).toContain("Invalid Claude child tool proof");
+	});
+
+	test("list_agents omits self footer and pushed messages skip duplicate log notices", async () => {
+		const sender = await mcpClient("codex", TMP, "mcp-notice-sender");
+		const pushed = await mcpClient("codex", TMP, "mcp-notice-push");
+		const pulled = await mcpClient("copilot", TMP, "mcp-notice-pull");
+
+		const pushWho = textOf(
+			await pushed.callTool({ name: "whoami", arguments: {} }),
+		);
+		const pushId = /\(([^)]+)\)/.exec(pushWho)![1]!;
+		daemon.service.registry.get(pushId)!.reach = "push";
+
+		const pullWho = textOf(
+			await pulled.callTool({ name: "whoami", arguments: {} }),
+		);
+		const pullId = /\(([^)]+)\)/.exec(pullWho)![1]!;
+
+		const listed = textOf(
+			await sender.callTool({ name: "list_agents", arguments: {} }),
+		);
+		expect(listed).not.toContain("You are ");
+
+		const pushLogs: string[] = [];
+		const pushUpdates: string[] = [];
+		pushed.setNotificationHandler(LoggingMessageNotificationSchema, (n) => {
+			pushLogs.push(String(n.params.data));
+		});
+		pushed.setNotificationHandler(ResourceUpdatedNotificationSchema, (n) => {
+			pushUpdates.push(n.params.uri);
+		});
+
+		const pullLogs: string[] = [];
+		pulled.setNotificationHandler(LoggingMessageNotificationSchema, (n) => {
+			pullLogs.push(String(n.params.data));
+		});
+
+		await sender.callTool({
+			name: "send",
+			arguments: { to: pushId, body: "direct push" },
+		});
+		await until(() => pushUpdates.length >= 1);
+
+		await sender.callTool({
+			name: "send",
+			arguments: { to: pushId, body: "low priority note", priority: "fyi" },
+		});
+		await until(() => pushLogs.length === 1 && pushUpdates.length >= 2);
+		expect(pushLogs).toHaveLength(1);
+		expect(pushLogs[0]).toContain("low priority note");
+
+		await sender.callTool({
+			name: "send",
+			arguments: { to: pullId, body: "pull inbox note" },
+		});
+		await until(() => pullLogs.length === 1);
+		expect(pullLogs[0]).toContain("pull inbox note");
 	});
 });

@@ -297,7 +297,11 @@ export class Router {
 		}
 
 		// Live pulsar connections hear about every message (MCP notifications, waiters).
-		for (const c of this.sessions.forAgent(target.id)) c.emit("message", msg);
+		const live =
+			message.priority !== "fyi" && target.reach === "push"
+				? { ...msg, pushed: true }
+				: msg;
+		for (const c of this.sessions.forAgent(target.id)) c.emit("message", live);
 		if (this.waiters.takeMessage(target.id, msg, conversationScope(target))) {
 			this.store.markRead(target.id, [message.id], Date.now());
 			return this.receipt(message.id, target, "read", "wait", null);
