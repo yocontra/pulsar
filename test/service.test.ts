@@ -124,6 +124,12 @@ describe("authorize matrix", () => {
 		"hosted",
 		"usage",
 		"diagnostics",
+		"manage_agent",
+		"scripts.list",
+		"profiles.list",
+		"profiles.save",
+		"profiles.delete",
+		"settings.control_policy",
 	]);
 	// Acting ops (attachments, launch, git): the human operator only, with a session.
 	const acting = new Set<Op>(ACTING_OPS);
@@ -160,7 +166,8 @@ describe("authorize matrix", () => {
 		)
 			return "forbidden";
 		if (kind === "terminal" && op === "passkeys.register") return "forbidden";
-		if (kind === "agent" && op === "presence.word") return "forbidden";
+		if (kind === "agent" && (op === "presence.word" || op === "scripts.exec"))
+			return "forbidden";
 		if (kind === "terminal" && agentOnly.has(op)) return "not_registered";
 		return null;
 	};
@@ -369,7 +376,7 @@ describe("Caller-scoped waiters", () => {
 		const op = fakeCaller();
 		service.attach(op.caller);
 		const r = (await service.handle(op.caller, "send", {
-			to: "cursor:pull-1",
+			to: "agent:cursor:pull-1",
 			body: "still there?",
 		})) as SendResult;
 		expect(r.receipts[0]!.state).toBe("queued");
@@ -401,7 +408,7 @@ test("native hook drains stored messages after restart and preserves sender trus
 		service.router.takeForHook(caller, service.registry.get(targetId)!, true);
 	const send = (caller: Caller, body: string) =>
 		service.handle(caller, "send", {
-			to: targetId,
+			to: `agent:${targetId}`,
 			body,
 		}) as Promise<SendResult>;
 	try {
@@ -492,7 +499,7 @@ describe("extension ack and nack", () => {
 		join("ack-b");
 		const c = join("ack-c");
 		const sent = (await service.handle(a.caller, "send", {
-			to: "cursor:ack-b",
+			to: "agent:cursor:ack-b",
 			body: "for b only",
 		})) as SendResult;
 		const id = sent.message.id;

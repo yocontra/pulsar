@@ -144,7 +144,11 @@ test("a late Dirac whisper confirms its own message when the next prompt is refu
 		stderr: "pipe",
 	});
 	const send = (body: string, priority = "normal") =>
-		op.call<{ message: { id: string } }>("send", { to: agent, body, priority });
+		op.call<{ message: { id: string } }>("send", {
+			to: `agent:${agent}`,
+			body,
+			priority,
+		});
 	const receipt = (id: string) => daemon.store.receipt(id, agent);
 	try {
 		await until(

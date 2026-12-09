@@ -348,7 +348,11 @@ test.skipIf(!RUN)("a pool-wide broadcast: one batch per peer", async () => {
 	const dry = await timeAsync("POST /send dry run to * (9,000)", () =>
 		api<{ count: number; machines: number; resolveToken: string }>("/send", {
 			method: "POST",
-			body: JSON.stringify({ to: "*", body: "pool-wide notice", dryRun: true }),
+			body: JSON.stringify({
+				to: "select:*",
+				body: "pool-wide notice",
+				dryRun: true,
+			}),
 		}),
 	);
 	expect(dry.body.count).toBe(PEERS * PER_PEER + 30);
@@ -359,7 +363,7 @@ test.skipIf(!RUN)("a pool-wide broadcast: one batch per peer", async () => {
 			api<{ count: number }>("/send", {
 				method: "POST",
 				body: JSON.stringify({
-					to: "*",
+					to: "select:*",
 					body: "pool-wide notice",
 					resolveToken: dry.body.resolveToken,
 				}),

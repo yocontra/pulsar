@@ -191,8 +191,11 @@ test("a Claude subagent hook receives queued context for its own child and confi
 				).message,
 			).toContain("no valid Claude subagent proof");
 			expect(
-				(await rejectionOf(bound.call("send", { to: "*", body: "Invalid" })))
-					.message,
+				(
+					await rejectionOf(
+						bound.call("send", { to: "select:*", body: "Invalid" }),
+					)
+				).message,
 			).toContain("outside this Claude subagent tool proof");
 			const answered = await bound.call<{
 				message: { fromId: string; fromName: string };

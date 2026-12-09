@@ -261,17 +261,17 @@ test("OMP children use separate hello identities, delivery and outgoing messages
 			.get("pulsar_send")!
 			.execute(
 				"call",
-				{ to: "codex", body: "hello" },
+				{ to: "agent:codex", body: "hello" },
 				undefined,
 				undefined,
 				context("B"),
 			);
 		expect(b.calls.find((call) => call.method === "send")).toMatchObject({
 			method: "send",
-			params: { to: "codex", body: "hello" },
+			params: { to: "agent:codex", body: "hello" },
 		});
 		for (const [tool, input, method] of [
-			["list_agents", { selector: "project=pulsar" }, "list"],
+			["list_agents", { selector: "select:project=pulsar" }, "list"],
 			["inbox", { limit: 3 }, "inbox"],
 			["wait", { timeout_seconds: 1 }, "wait"],
 			["set_identity", { activity: "Testing" }, "set_identity"],
@@ -323,7 +323,7 @@ test("OMP children refuse old daemons and never send or accept pushes on an unve
 				.get("pulsar_send")!
 				.execute(
 					"call",
-					{ to: "someone", body: "test" },
+					{ to: "agent:someone", body: "test" },
 					undefined,
 					undefined,
 					context("A"),

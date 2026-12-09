@@ -207,7 +207,7 @@ describe("a remote agent's queue", () => {
 	test("another agent's message: refused as a send, done with the home node's passkey check", async () => {
 		const codex = home.service.registry.get(codexId)!;
 		const sent = await home.service.mailbox.send(codex, {
-			to: inboxId,
+			to: `agent:${inboxId}`,
 			body: "codex asks",
 			priority: "normal",
 			replyTo: null,

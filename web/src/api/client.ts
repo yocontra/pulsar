@@ -408,6 +408,7 @@ export const api = {
 			sort?: AgentSort;
 			cursor?: string | null;
 			limit?: number;
+			archived?: "exclude" | "include" | "only";
 		},
 		signal?: AbortSignal,
 	) => request<AgentsPage>(`/agents${query(p)}`, { signal }),
@@ -898,7 +899,10 @@ export type ActingOp =
 	| "queue.promote"
 	| "agents.mode"
 	| "agents.command"
-	| "agents.plan";
+	| "agents.plan"
+	| "scripts.run"
+	| "agents.fork"
+	| "agents.archive";
 
 function attachmentPath(agentId: string, upload: string, index: number) {
 	return `/agents/${enc(agentId)}/attachments/${enc(upload)}/${index}`;
@@ -966,7 +970,7 @@ export function uploadAttachment(
 	});
 }
 
-async function withSession<T>(
+export async function withSession<T>(
 	fn: () => Promise<T>,
 	reason: ProveReason = "manual",
 ): Promise<T> {

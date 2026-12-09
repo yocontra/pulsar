@@ -243,7 +243,7 @@ test("shell send and direct ask report a terminal receipt", async () => {
 		for (const [index, args] of [
 			[
 				"send",
-				peer.agent.id,
+				`agent:${peer.agent.id}`,
 				"check receipts",
 				"--await-reply",
 				"--timeout",
@@ -253,7 +253,7 @@ test("shell send and direct ask report a terminal receipt", async () => {
 				"ask",
 				"--direct",
 				"--selector",
-				`id=${peer.agent.id}`,
+				`select:id=${peer.agent.id}`,
 				"who is working on receipts?",
 			],
 		].entries()) {

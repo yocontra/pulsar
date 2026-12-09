@@ -1,13 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { chmod } from "node:fs/promises";
 import { createRequire } from "node:module";
-import type { DatabaseSync as DatabaseSyncType } from "node:sqlite";
+import type {
+	DatabaseSync as DatabaseSyncType,
+	StatementSync,
+} from "node:sqlite";
 import { attachedUploadId, splitAttached } from "./attached-text.ts";
 import {
 	ACP_STEER_OWNED,
 	PI_STEER_OWNED,
 } from "./harnesses/acp-steer-receipt.ts";
 import type { ProviderDelivery } from "./harnesses/types.ts";
+import type {
+	AgentControlPolicy,
+	AgentLineage,
+	AgentProfile,
+	ProjectPrefs,
+} from "./http/wire.ts";
 import { daemonLog } from "./log.ts";
 import type { OutgoingPreview } from "./service/outgoing-previews.ts";
 import {
@@ -44,6 +53,9 @@ const { DatabaseSync } = loadSqlite();
 /** Connection settings; run on every open, outside any transaction. */
 const PRAGMAS = `
 PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+PRAGMA temp_store = MEMORY;
+PRAGMA cache_size = -16000;
 PRAGMA busy_timeout = 2000;
 `;
 
@@ -589,6 +601,54 @@ CREATE INDEX IF NOT EXISTS usage_native_owner ON usage_native_responses(response
 				);
 		},
 	},
+	// Milestone 1: agent lineage (spawn/fork/handoff), soft-archive, profiles, and project prefs.
+	{
+		ensure: (db) => {
+			db.exec(`
+CREATE TABLE IF NOT EXISTS agent_lineage (
+	agent_id TEXT PRIMARY KEY,
+	parent_id TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS agent_lineage_parent ON agent_lineage(parent_id);
+CREATE TABLE IF NOT EXISTS agent_archives (
+	agent_id TEXT PRIMARY KEY,
+	archived_at INTEGER NOT NULL,
+	archived_by TEXT
+);
+CREATE TABLE IF NOT EXISTS agent_profiles (
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL UNIQUE,
+	harness TEXT,
+	model TEXT,
+	effort TEXT,
+	mode TEXT,
+	worktree INTEGER NOT NULL DEFAULT 0,
+	copy_env INTEGER NOT NULL DEFAULT 1,
+	tags TEXT NOT NULL DEFAULT '[]',
+	prompt_prefix TEXT,
+	setup_cmd TEXT,
+	updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS project_prefs (
+	root TEXT PRIMARY KEY,
+	default_profile_id TEXT,
+	copy_env INTEGER NOT NULL DEFAULT 1,
+	setup_cmd TEXT,
+	updated_at INTEGER NOT NULL
+);
+`);
+		},
+	},
+	// 31: hot indexes for message creation ordering and sender lookups.
+	{
+		ensure: (db) =>
+			db.exec(`
+CREATE INDEX IF NOT EXISTS messages_created ON messages(created_at);
+CREATE INDEX IF NOT EXISTS messages_from ON messages(from_id, created_at);
+`),
+	},
 ];
 
 /** The schema version this pulsar writes. */
@@ -688,6 +748,18 @@ export class Store {
 
 	private machine: string | null = null;
 	private writes = 0;
+	private stmts = new Map<string, StatementSync>();
+	private lineageCache: Map<string, AgentLineage> | null = null;
+	private archivesCache: Set<string> | null = null;
+
+	private stmt(sql: string): StatementSync {
+		let s = this.stmts.get(sql);
+		if (!s) {
+			s = this.db.prepare(sql);
+			this.stmts.set(sql, s);
+		}
+		return s;
+	}
 
 	/**
 	 * Goes up on every write to messages or receipts (a send, a delivery, an
@@ -847,6 +919,9 @@ export class Store {
 	}
 
 	close() {
+		this.stmts.clear();
+		this.lineageCache = null;
+		this.archivesCache = null;
 		this.db.close();
 	}
 
@@ -865,29 +940,27 @@ export class Store {
 		} = {},
 	): boolean {
 		this.writes++;
-		const r = this.db
-			.prepare(
-				`INSERT OR IGNORE INTO messages (id, thread_id, from_id, from_name, to_spec, body, priority, reply_to, expect_reply, created_at, origin_machine, received_at, tracked, image_refs, reply_refs, origin_operator)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			)
-			.run(
-				m.id,
-				m.threadId,
-				m.fromId,
-				m.fromName,
-				m.to,
-				m.body,
-				m.priority,
-				m.replyTo,
-				m.expectReply ? 1 : 0,
-				m.createdAt,
-				opts.originMachine ?? null,
-				opts.receivedAt ?? m.createdAt,
-				m.tracked ?? 0,
-				m.imageRefs ? JSON.stringify(m.imageRefs) : null,
-				opts.replyRefs ? JSON.stringify(opts.replyRefs) : null,
-				opts.originOperator ?? null,
-			);
+		const r = this.stmt(
+			`INSERT OR IGNORE INTO messages (id, thread_id, from_id, from_name, to_spec, body, priority, reply_to, expect_reply, created_at, origin_machine, received_at, tracked, image_refs, reply_refs, origin_operator)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		).run(
+			m.id,
+			m.threadId,
+			m.fromId,
+			m.fromName,
+			m.to,
+			m.body,
+			m.priority,
+			m.replyTo,
+			m.expectReply ? 1 : 0,
+			m.createdAt,
+			opts.originMachine ?? null,
+			opts.receivedAt ?? m.createdAt,
+			m.tracked ?? 0,
+			m.imageRefs ? JSON.stringify(m.imageRefs) : null,
+			opts.replyRefs ? JSON.stringify(opts.replyRefs) : null,
+			opts.originOperator ?? null,
+		);
 		return Number(r.changes) > 0;
 	}
 
@@ -916,11 +989,9 @@ export class Store {
 
 	deliveryRevoked(messageId: string, agentId: string): boolean {
 		return (
-			this.db
-				.prepare(
-					"SELECT sharing_revoked FROM receipts WHERE message_id=? AND agent_id=?",
-				)
-				.get(messageId, agentId)?.sharing_revoked === 1
+			this.stmt(
+				"SELECT sharing_revoked FROM receipts WHERE message_id=? AND agent_id=?",
+			).get(messageId, agentId)?.sharing_revoked === 1
 		);
 	}
 
@@ -1043,9 +1114,9 @@ export class Store {
 	}
 
 	getMessage(id: string): Message | null {
-		const row = this.db
-			.prepare("SELECT * FROM messages WHERE id = ?")
-			.get(id) as Row | undefined;
+		const row = this.stmt("SELECT * FROM messages WHERE id = ?").get(id) as
+			| Row
+			| undefined;
 		return row ? toMessage(row) : null;
 	}
 
@@ -1063,42 +1134,40 @@ export class Store {
 	): boolean {
 		this.writes++;
 		const attempt = r.attempt ?? null;
-		const result = this.db
-			.prepare(
-				`INSERT INTO receipts (message_id, agent_id, agent_name, state, via, detail, updated_at, attempt, result, resume_key, queued_action, ordered_done)
-				 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, COALESCE(?8, 1), ?9, ?10, ?11, ?12)
-				 ON CONFLICT(message_id, agent_id) DO UPDATE SET
-				   state = excluded.state, via = COALESCE(excluded.via, receipts.via),
-				   detail = excluded.detail, updated_at = excluded.updated_at, ordered_done = excluded.ordered_done, queued_action = excluded.queued_action,
-				   attempt = COALESCE(?8, receipts.attempt),
-				   result = COALESCE(excluded.result, receipts.result),
-				   resume_key = COALESCE(receipts.resume_key, excluded.resume_key),
-				   provider_thread = CASE WHEN COALESCE(?8, receipts.attempt) > receipts.attempt THEN NULL ELSE receipts.provider_thread END,
-				   provider_input = CASE WHEN COALESCE(?8, receipts.attempt) > receipts.attempt THEN NULL ELSE receipts.provider_input END,
-				   provider_check_at = CASE WHEN COALESCE(?8, receipts.attempt) > receipts.attempt THEN NULL ELSE receipts.provider_check_at END
-				 WHERE receipts.sharing_revoked=0 AND ((receipts.state <> 'unknown' AND COALESCE(?8, receipts.attempt) > receipts.attempt)
-				   OR (receipts.state = 'replied' AND excluded.state = 'done' AND COALESCE(?8, receipts.attempt) = receipts.attempt)
-				   OR (receipts.state = 'unknown' AND COALESCE(?8, receipts.attempt) = receipts.attempt
-				     AND excluded.state IN ('delivered', 'read', 'acked', 'replied', 'done')
-				     AND excluded.updated_at >= receipts.updated_at)
-				   OR (COALESCE(?8, receipts.attempt) = receipts.attempt AND receipts.state NOT IN ${FINAL_SQL}
-				     AND (excluded.state <> 'unknown' OR receipts.state IN ('queued', 'sent', 'held', 'failed'))
-				     AND NOT (receipts.state = 'acked' AND excluded.state IN ('sent', 'delivered', 'read'))))`,
-			)
-			.run(
-				r.messageId,
-				r.agentId,
-				r.agentName,
-				r.state,
-				r.via,
-				r.detail,
-				r.updatedAt,
-				attempt,
-				r.result ?? null,
-				resumeKey ?? null,
-				queuedAction,
-				Number(r.orderedDone === true),
-			);
+		const result = this.stmt(
+			`INSERT INTO receipts (message_id, agent_id, agent_name, state, via, detail, updated_at, attempt, result, resume_key, queued_action, ordered_done)
+			 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, COALESCE(?8, 1), ?9, ?10, ?11, ?12)
+			 ON CONFLICT(message_id, agent_id) DO UPDATE SET
+			   state = excluded.state, via = COALESCE(excluded.via, receipts.via),
+			   detail = excluded.detail, updated_at = excluded.updated_at, ordered_done = excluded.ordered_done, queued_action = excluded.queued_action,
+			   attempt = COALESCE(?8, receipts.attempt),
+			   result = COALESCE(excluded.result, receipts.result),
+			   resume_key = COALESCE(receipts.resume_key, excluded.resume_key),
+			   provider_thread = CASE WHEN COALESCE(?8, receipts.attempt) > receipts.attempt THEN NULL ELSE receipts.provider_thread END,
+			   provider_input = CASE WHEN COALESCE(?8, receipts.attempt) > receipts.attempt THEN NULL ELSE receipts.provider_input END,
+			   provider_check_at = CASE WHEN COALESCE(?8, receipts.attempt) > receipts.attempt THEN NULL ELSE receipts.provider_check_at END
+			 WHERE receipts.sharing_revoked=0 AND ((receipts.state <> 'unknown' AND COALESCE(?8, receipts.attempt) > receipts.attempt)
+			   OR (receipts.state = 'replied' AND excluded.state = 'done' AND COALESCE(?8, receipts.attempt) = receipts.attempt)
+			   OR (receipts.state = 'unknown' AND COALESCE(?8, receipts.attempt) = receipts.attempt
+			     AND excluded.state IN ('delivered', 'read', 'acked', 'replied', 'done')
+			     AND excluded.updated_at >= receipts.updated_at)
+			   OR (COALESCE(?8, receipts.attempt) = receipts.attempt AND receipts.state NOT IN ${FINAL_SQL}
+			     AND (excluded.state <> 'unknown' OR receipts.state IN ('queued', 'sent', 'held', 'failed'))
+			     AND NOT (receipts.state = 'acked' AND excluded.state IN ('sent', 'delivered', 'read'))))`,
+		).run(
+			r.messageId,
+			r.agentId,
+			r.agentName,
+			r.state,
+			r.via,
+			r.detail,
+			r.updatedAt,
+			attempt,
+			r.result ?? null,
+			resumeKey ?? null,
+			queuedAction,
+			Number(r.orderedDone === true),
+		);
 		return Number(result.changes) > 0;
 	}
 
@@ -1215,9 +1284,9 @@ export class Store {
 
 	/** One agent's receipt for a message. */
 	receipt(messageId: string, agentId: string): Receipt | null {
-		const row = this.db
-			.prepare("SELECT * FROM receipts WHERE message_id = ? AND agent_id = ?")
-			.get(messageId, agentId) as Row | undefined;
+		const row = this.stmt(
+			"SELECT * FROM receipts WHERE message_id = ? AND agent_id = ?",
+		).get(messageId, agentId) as Row | undefined;
 		return row ? toReceipt(row) : null;
 	}
 
@@ -1276,11 +1345,9 @@ export class Store {
 	}
 
 	receiptResumeKey(messageId: string, agentId: string): string | null {
-		const row = this.db
-			.prepare(
-				"SELECT resume_key FROM receipts WHERE message_id = ? AND agent_id = ?",
-			)
-			.get(messageId, agentId) as { resume_key: string | null } | undefined;
+		const row = this.stmt(
+			"SELECT resume_key FROM receipts WHERE message_id = ? AND agent_id = ?",
+		).get(messageId, agentId) as { resume_key: string | null } | undefined;
 		return row?.resume_key ?? null;
 	}
 
@@ -1425,12 +1492,10 @@ export class Store {
 
 	/** Agents with at least `cap` unread messages (one query for a whole page or send). */
 	fullInboxes(cap: number): Set<string> {
-		const rows = this.db
-			.prepare(
-				`SELECT agent_id FROM receipts WHERE state = 'queued'
-				 GROUP BY agent_id HAVING COUNT(*) >= ?`,
-			)
-			.all(cap) as Row[];
+		const rows = this.stmt(
+			`SELECT agent_id FROM receipts WHERE state = 'queued'
+			 GROUP BY agent_id HAVING COUNT(*) >= ?`,
+		).all(cap) as Row[];
 		return new Set(rows.map((r) => String(r.agent_id)));
 	}
 
@@ -1531,13 +1596,11 @@ export class Store {
 	 */
 	fromHumansTo(agentId: string, limit = 5): Message[] {
 		return (
-			this.db
-				.prepare(
-					`SELECT m.* FROM messages m JOIN receipts r ON r.message_id = m.id
-					 WHERE r.agent_id = ? AND (m.from_id LIKE 'user:%' OR m.from_id LIKE '%/user:%')
-					 ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?`,
-				)
-				.all(agentId, limit) as Row[]
+			this.stmt(
+				`SELECT m.* FROM messages m JOIN receipts r ON r.message_id = m.id
+				 WHERE r.agent_id = ? AND (m.from_id LIKE 'user:%' OR m.from_id LIKE '%/user:%')
+				 ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?`,
+			).all(agentId, limit) as Row[]
 		).map(toMessage);
 	}
 
@@ -1575,37 +1638,33 @@ export class Store {
 		scope?: string | null,
 	): Message[] {
 		return (
-			this.db
-				.prepare(
-					`SELECT m.* FROM messages m JOIN receipts r ON r.message_id = m.id
-					 WHERE r.agent_id = ? AND r.state = 'queued' AND ${IN_CONVERSATION}
-					 AND (? IS NULL OR (m.created_at, m.rowid) >
-					   (SELECT created_at, rowid FROM messages WHERE id = ? AND created_at = ?))
-					 ORDER BY m.created_at, m.rowid LIMIT ?`,
-				)
-				.all(
-					agentId,
-					...scopeArgs(scope),
-					after?.id ?? null,
-					after?.id ?? null,
-					after?.createdAt ?? null,
-					limit,
-				) as Row[]
+			this.stmt(
+				`SELECT m.* FROM messages m JOIN receipts r ON r.message_id = m.id
+				 WHERE r.agent_id = ? AND r.state = 'queued' AND ${IN_CONVERSATION}
+				 AND (? IS NULL OR (m.created_at, m.rowid) >
+				   (SELECT created_at, rowid FROM messages WHERE id = ? AND created_at = ?))
+				 ORDER BY m.created_at, m.rowid LIMIT ?`,
+			).all(
+				agentId,
+				...scopeArgs(scope),
+				after?.id ?? null,
+				after?.id ?? null,
+				after?.createdAt ?? null,
+				limit,
+			) as Row[]
 		).map(toMessage);
 	}
 
 	unreadCount(agentId: string, scope?: string | null): number {
-		const row = this.db
-			.prepare(
-				`SELECT COUNT(*) AS n FROM receipts r WHERE agent_id = ? AND state = 'queued' AND ${IN_CONVERSATION}`,
-			)
-			.get(agentId, ...scopeArgs(scope)) as Row;
+		const row = this.stmt(
+			`SELECT COUNT(*) AS n FROM receipts r WHERE agent_id = ? AND state = 'queued' AND ${IN_CONVERSATION}`,
+		).get(agentId, ...scopeArgs(scope)) as Row;
 		return Number(row.n);
 	}
 
 	markRead(agentId: string, messageIds: string[], now: number) {
 		this.writes++;
-		const stmt = this.db.prepare(
+		const stmt = this.stmt(
 			`UPDATE receipts SET state = 'read', updated_at = ?
 			 WHERE agent_id = ? AND message_id = ? AND state IN ('queued', 'delivered', 'held')`,
 		);
@@ -1615,11 +1674,9 @@ export class Store {
 	/** A reply moves the original's receipt for the replier to `replied`. */
 	markReplied(agentId: string, messageId: string, now: number) {
 		this.writes++;
-		this.db
-			.prepare(
-				`UPDATE receipts SET state = 'replied', updated_at = ? WHERE agent_id = ? AND message_id = ? AND state <> 'done'`,
-			)
-			.run(now, agentId, messageId);
+		this.stmt(
+			`UPDATE receipts SET state = 'replied', updated_at = ? WHERE agent_id = ? AND message_id = ? AND state <> 'done'`,
+		).run(now, agentId, messageId);
 	}
 
 	/** Held messages for an agent (inbound policy `hold`), oldest first. */
@@ -2123,6 +2180,267 @@ export class Store {
 			lastSeen: Number(r.last_seen),
 		}));
 	}
+
+	private loadLineage(): Map<string, AgentLineage> {
+		if (!this.lineageCache) {
+			const rows = this.stmt(
+				"SELECT agent_id, parent_id, kind FROM agent_lineage",
+			).all() as Row[];
+			const map = new Map<string, AgentLineage>();
+			for (const r of rows) {
+				map.set(String(r.agent_id), {
+					parentId: String(r.parent_id),
+					kind: String(r.kind) as AgentLineage["kind"],
+				});
+			}
+			this.lineageCache = map;
+		}
+		return this.lineageCache;
+	}
+
+	private loadArchives(): Set<string> {
+		if (!this.archivesCache) {
+			const rows = this.stmt(
+				"SELECT agent_id FROM agent_archives",
+			).all() as Row[];
+			this.archivesCache = new Set(rows.map((r) => String(r.agent_id)));
+		}
+		return this.archivesCache;
+	}
+
+	/** Records spawn/fork/handoff parent relationship for an agent. */
+	setLineage(
+		agentId: string,
+		parentId: string,
+		kind: "spawn" | "fork" | "handoff",
+		now = Date.now(),
+	) {
+		this.stmt(
+			`INSERT INTO agent_lineage (agent_id, parent_id, kind, created_at)
+			 VALUES (?, ?, ?, ?)
+			 ON CONFLICT(agent_id) DO UPDATE SET
+			   parent_id = excluded.parent_id,
+			   kind = excluded.kind,
+			   created_at = excluded.created_at`,
+		).run(agentId, parentId, kind, now);
+		this.lineageCache?.set(agentId, { parentId, kind });
+	}
+
+	getLineage(agentId: string): AgentLineage | null {
+		return this.loadLineage().get(agentId) ?? null;
+	}
+
+	/** Direct children started/forked/handed-off by `parentId`. */
+	lineageChildren(parentId: string): string[] {
+		return (
+			this.stmt(
+				"SELECT agent_id FROM agent_lineage WHERE parent_id = ? ORDER BY created_at DESC",
+			).all(parentId) as Row[]
+		).map((r) => String(r.agent_id));
+	}
+
+	/** Returns true when `targetId` is a direct or transitive child of `ancestorId`. */
+	isDescendantAgent(ancestorId: string, targetId: string): boolean {
+		if (!ancestorId || !targetId || ancestorId === targetId) return false;
+		const seen = new Set<string>([targetId]);
+		let current: string | null = targetId;
+		for (let i = 0; i < 64 && current; i++) {
+			const parent: string | null = this.getLineage(current)?.parentId ?? null;
+			if (!parent) return false;
+			if (parent === ancestorId) return true;
+			if (seen.has(parent)) return false;
+			seen.add(parent);
+			current = parent;
+		}
+		return false;
+	}
+
+	allLineage(): Map<string, AgentLineage> {
+		return new Map(this.loadLineage());
+	}
+
+	archiveAgent(
+		agentId: string,
+		archivedBy: string | null = null,
+		now = Date.now(),
+	) {
+		this.stmt(
+			`INSERT INTO agent_archives (agent_id, archived_at, archived_by)
+			 VALUES (?, ?, ?)
+			 ON CONFLICT(agent_id) DO UPDATE SET
+			   archived_at = excluded.archived_at,
+			   archived_by = excluded.archived_by`,
+		).run(agentId, now, archivedBy);
+		this.archivesCache?.add(agentId);
+	}
+
+	unarchiveAgent(agentId: string): boolean {
+		const changed =
+			this.stmt("DELETE FROM agent_archives WHERE agent_id = ?").run(agentId)
+				.changes > 0;
+		if (changed) this.archivesCache?.delete(agentId);
+		return changed;
+	}
+
+	isArchived(agentId: string): boolean {
+		return this.loadArchives().has(agentId);
+	}
+
+	archivedAgentIds(): Set<string> {
+		return new Set(this.loadArchives());
+	}
+
+	listProfiles(): AgentProfile[] {
+		return (
+			this.db
+				.prepare(
+					"SELECT * FROM agent_profiles ORDER BY LOWER(name), updated_at DESC",
+				)
+				.all() as Row[]
+		).map(toProfile);
+	}
+
+	getProfile(idOrName: string): AgentProfile | null {
+		const key = idOrName.trim();
+		if (!key) return null;
+		const r = this.db
+			.prepare(
+				"SELECT * FROM agent_profiles WHERE id = ? OR LOWER(name) = LOWER(?) LIMIT 1",
+			)
+			.get(key, key) as Row | undefined;
+		return r ? toProfile(r) : null;
+	}
+
+	upsertProfile(
+		input: Omit<AgentProfile, "id" | "updatedAt"> & { id?: string },
+		now = Date.now(),
+	): AgentProfile {
+		const name = input.name.trim();
+		if (!name) throw new Error("Profile name is required.");
+		const existingByName = this.db
+			.prepare("SELECT id FROM agent_profiles WHERE LOWER(name) = LOWER(?)")
+			.get(name) as Row | undefined;
+		const id =
+			input.id?.trim() ||
+			(existingByName
+				? String(existingByName.id)
+				: `prof_${randomUUID().replaceAll("-", "").slice(0, 12)}`);
+		if (existingByName && String(existingByName.id) !== id) {
+			throw new Error(`A profile named "${name}" already exists.`);
+		}
+		const tags = Array.isArray(input.tags)
+			? input.tags.map((t) => t.trim()).filter(Boolean)
+			: [];
+		this.db
+			.prepare(
+				`INSERT INTO agent_profiles
+				 (id, name, harness, model, effort, mode, worktree, copy_env, tags, prompt_prefix, setup_cmd, updated_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				 ON CONFLICT(id) DO UPDATE SET
+				   name = excluded.name,
+				   harness = excluded.harness,
+				   model = excluded.model,
+				   effort = excluded.effort,
+				   mode = excluded.mode,
+				   worktree = excluded.worktree,
+				   copy_env = excluded.copy_env,
+				   tags = excluded.tags,
+				   prompt_prefix = excluded.prompt_prefix,
+				   setup_cmd = excluded.setup_cmd,
+				   updated_at = excluded.updated_at`,
+			)
+			.run(
+				id,
+				name,
+				input.harness ?? null,
+				input.model ?? null,
+				input.effort ?? null,
+				input.mode ?? null,
+				input.worktree ? 1 : 0,
+				input.copyEnv ? 1 : 0,
+				JSON.stringify(tags),
+				input.promptPrefix ?? null,
+				input.setupCmd ?? null,
+				now,
+			);
+		return this.getProfile(id)!;
+	}
+
+	deleteProfile(idOrName: string): boolean {
+		const key = idOrName.trim();
+		if (!key) return false;
+		return (
+			this.db
+				.prepare(
+					"DELETE FROM agent_profiles WHERE id = ? OR LOWER(name) = LOWER(?)",
+				)
+				.run(key, key).changes > 0
+		);
+	}
+
+	getProjectPrefs(root: string): ProjectPrefs | null {
+		const r = this.db
+			.prepare("SELECT * FROM project_prefs WHERE root = ?")
+			.get(root) as Row | undefined;
+		if (!r) return null;
+		return {
+			root: String(r.root),
+			defaultProfileId: (r.default_profile_id as string | null) ?? null,
+			copyEnv: Number(r.copy_env) === 1,
+			setupCmd: (r.setup_cmd as string | null) ?? null,
+			updatedAt: Number(r.updated_at),
+		};
+	}
+
+	setProjectPrefs(
+		prefs: Omit<ProjectPrefs, "updatedAt">,
+		now = Date.now(),
+	): ProjectPrefs {
+		this.db
+			.prepare(
+				`INSERT INTO project_prefs (root, default_profile_id, copy_env, setup_cmd, updated_at)
+				 VALUES (?, ?, ?, ?, ?)
+				 ON CONFLICT(root) DO UPDATE SET
+				   default_profile_id = excluded.default_profile_id,
+				   copy_env = excluded.copy_env,
+				   setup_cmd = excluded.setup_cmd,
+				   updated_at = excluded.updated_at`,
+			)
+			.run(
+				prefs.root,
+				prefs.defaultProfileId ?? null,
+				prefs.copyEnv ? 1 : 0,
+				prefs.setupCmd ?? null,
+				now,
+			);
+		return this.getProjectPrefs(prefs.root)!;
+	}
+
+	getAgentControlPolicy(): AgentControlPolicy {
+		const v = this.metaGet("agent_control_policy");
+		return v === "auto-owned" || v === "deny" ? v : "confirm";
+	}
+
+	setAgentControlPolicy(policy: AgentControlPolicy) {
+		this.metaSet("agent_control_policy", policy);
+	}
+}
+
+function toProfile(r: Row): AgentProfile {
+	return {
+		id: String(r.id),
+		name: String(r.name),
+		harness: (r.harness as string | null) ?? null,
+		model: (r.model as string | null) ?? null,
+		effort: (r.effort as string | null) ?? null,
+		mode: (r.mode as string | null) ?? null,
+		worktree: Number(r.worktree) === 1,
+		copyEnv: Number(r.copy_env) === 1,
+		tags: JSON.parse(String(r.tags || "[]")) as string[],
+		promptPrefix: (r.prompt_prefix as string | null) ?? null,
+		setupCmd: (r.setup_cmd as string | null) ?? null,
+		updatedAt: Number(r.updated_at),
+	};
 }
 
 /** One message waiting for a peer machine. */

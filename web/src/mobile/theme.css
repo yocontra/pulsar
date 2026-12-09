@@ -1061,6 +1061,10 @@ ion-content {
 	--padding-start: var(--sal);
 	--padding-end: var(--sar);
 }
+ion-content.p-agent {
+	--padding-start: 0px;
+	--padding-end: 0px;
+}
 /* The agent page lays out its own scroller and composer, inset by them. */
 ion-content > :not([slot="fixed"], .p-agent-body) {
 	--sal: 0px;

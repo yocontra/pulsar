@@ -61,13 +61,26 @@ function ConversationScroll() {
 		const el = scrollRef.current;
 		if (!el) return;
 		let last = el.scrollTop;
+		let reading = el.hasAttribute("data-reading");
+		let raf = 0;
+		const setReading = (next: boolean) => {
+			if (next === reading) return;
+			reading = next;
+			if (next) el.setAttribute("data-reading", "");
+			else el.removeAttribute("data-reading");
+		};
 		const update = () => {
-			const fromEnd = el.scrollHeight - el.scrollTop - el.clientHeight;
-			// Only a move up starts reading: use-stick-to-bottom only scrolls down,
-			// and content can grow between its scroll and this event.
-			if (fromEnd <= READING_PX) el.removeAttribute("data-reading");
-			else if (el.scrollTop < last) el.setAttribute("data-reading", "");
-			last = el.scrollTop;
+			if (raf) return;
+			raf = requestAnimationFrame(() => {
+				raf = 0;
+				const top = el.scrollTop;
+				const fromEnd = el.scrollHeight - top - el.clientHeight;
+				// Only a move up starts reading: use-stick-to-bottom only scrolls down,
+				// and content can grow between its scroll and this event.
+				if (fromEnd <= READING_PX) setReading(false);
+				else if (top < last) setReading(true);
+				last = top;
+			});
 		};
 		// The library observes the transcript. A composer, keyboard or window
 		// resize can change the visible area while every turn keeps its height.
@@ -81,7 +94,7 @@ function ConversationScroll() {
 			if (
 				state.scrollDifference > 0 &&
 				(state.isAtBottom || atPreviousEnd) &&
-				!el.hasAttribute("data-reading")
+				!reading
 			) {
 				void scrollToBottom("instant");
 			}
@@ -100,7 +113,7 @@ function ConversationScroll() {
 					return;
 				child = child.parentElement;
 			}
-			el.setAttribute("data-reading", "");
+			setReading(true);
 			stopScroll();
 		};
 		el.addEventListener("wheel", leaveEnd, { passive: true });
@@ -108,6 +121,7 @@ function ConversationScroll() {
 		el.addEventListener("pulsar:stop-follow", stopScroll);
 		el.addEventListener("scroll", update, { passive: true });
 		return () => {
+			if (raf) cancelAnimationFrame(raf);
 			viewport.disconnect();
 			el.removeEventListener("wheel", leaveEnd);
 			el.removeEventListener("pulsar:stop-follow", stopScroll);

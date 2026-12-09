@@ -77,8 +77,8 @@ test("a direct send and a broadcast never push into the guess", async () => {
 	const op = await operator();
 	closers.push(op);
 	const guess = registry().get("opencode:ses_guess")!;
-	await op.call("send", { to: guess.name, body: "direct" });
-	await op.call("send", { to: "*", body: "everyone" });
+	await op.call("send", { to: `agent:${guess.name}`, body: "direct" });
+	await op.call("send", { to: "select:*", body: "everyone" });
 	await until(() => pushed.includes("ses_live"));
 	await new Promise((r) => setTimeout(r, 100));
 	expect(pushed).not.toContain("ses_guess");

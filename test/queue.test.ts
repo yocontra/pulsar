@@ -129,7 +129,7 @@ describe("what the queue lists", () => {
 			const { message } = await t.service.mailbox.send(
 				t.service.registry.operator(),
 				{
-					to: agent.id,
+					to: `agent:${agent.id}`,
 					body: "when you return",
 					priority: "normal",
 					replyTo: null,
@@ -176,7 +176,7 @@ describe("what the queue lists", () => {
 			const { message } = await t.service.mailbox.send(
 				t.service.registry.operator(),
 				{
-					to: "*",
+					to: "select:*",
 					body: "report when done",
 					priority: "normal",
 					replyTo: null,
@@ -450,7 +450,7 @@ describe("what the queue lists", () => {
 			const peer = t.connect("mcp", { harness: "codex" });
 			const sender = t.service.registry.get(peer.agent.id)!;
 			await t.service.mailbox.send(sender, {
-				to: ext.agent.id,
+				to: `agent:${ext.agent.id}`,
 				body: "from codex",
 				priority: "normal",
 				replyTo: null,
@@ -507,7 +507,7 @@ describe("withdraw", () => {
 			const asker = t.connect("extension", { harness: "pi" });
 			const sender = t.service.registry.get(asker.agent.id)!;
 			const sent = await t.service.mailbox.send(sender, {
-				to: inbox.agent.id,
+				to: `agent:${inbox.agent.id}`,
 				body: "can you check the build?",
 				priority: "normal",
 				replyTo: null,
@@ -641,7 +641,7 @@ describe("edit", () => {
 			const sent = await t.service.mailbox.send(
 				t.service.registry.get(peer.agent.id)!,
 				{
-					to: inbox.agent.id,
+					to: `agent:${inbox.agent.id}`,
 					body: "codex here",
 					priority: "normal",
 					replyTo: null,

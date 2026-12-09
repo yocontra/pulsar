@@ -130,7 +130,7 @@ if (operation === "get-conversation-metadata") {
 			const id = native.agent.id;
 			const send = (body: string, priority = "normal") =>
 				op.call<{ message: { id: string }; receipts: Receipt[] }>("send", {
-					to: id,
+					to: `agent:${id}`,
 					body,
 					priority,
 				});
@@ -290,7 +290,7 @@ if (operation === "get-conversation-metadata") {
 				message: { id: string };
 				receipts: Receipt[];
 			}>("send", {
-				to: dest,
+				to: `agent:${dest}`,
 				body: "addressed child hook",
 				priority: "urgent",
 			});
@@ -320,7 +320,7 @@ if (operation === "get-conversation-metadata") {
 				message: { id: string };
 				receipts: Receipt[];
 			}>("send", {
-				to: dest,
+				to: `agent:${dest}`,
 				body: "child next-turn boundary",
 				priority: "normal",
 			});
@@ -576,7 +576,11 @@ if (operation === "get-conversation-metadata") {
 				const response = await own.client.call<{
 					message: { fromId: string };
 					receipts: Receipt[];
-				}>("send", { to: dest, body: "sibling test", priority: "urgent" });
+				}>("send", {
+					to: `agent:${dest}`,
+					body: "sibling test",
+					priority: "urgent",
+				});
 				expect(response.message.fromId).toBe(own.agent.id);
 				expect(response.receipts).toMatchObject([
 					{ agentId: dest, state: "delivered", via: "native-wake" },
@@ -593,7 +597,7 @@ if (operation === "get-conversation-metadata") {
 					message: { id: string };
 					receipts: Receipt[];
 				}>("send", {
-					to: dest,
+					to: `agent:${dest}`,
 					body: "urgent busy sibling",
 					priority: "urgent",
 				});
@@ -620,7 +624,7 @@ if (operation === "get-conversation-metadata") {
 				const childBoundary = await own.client.call<{
 					message: { id: string };
 				}>("send", {
-					to: dest,
+					to: `agent:${dest}`,
 					body: "sibling already finished turn",
 					priority: "urgent",
 				});
@@ -780,7 +784,7 @@ exec "${lsof}" "$@"
 			mcp = native.client;
 			const id = native.agent.id;
 			const staged = await op.call<{ message: { id: string } }>("send", {
-				to: id,
+				to: `agent:${id}`,
 				body: "queued under scan pressure",
 				priority: "urgent",
 			});
@@ -801,7 +805,7 @@ exec "${lsof}" "$@"
 			host.stdin.write("release\n");
 			expect((await lines.next()).value).toBe("released");
 			const held = await op.call<{ message: { id: string } }>("send", {
-				to: id,
+				to: `agent:${id}`,
 				body: "hold until verified",
 				priority: "urgent",
 			});
@@ -913,7 +917,7 @@ test.skipIf(process.platform === "win32")(
 			await expect(connect(child)).rejects.toThrow("already has");
 			await expect(relay.client.call("inbox")).rejects.toThrow("only serves");
 			await expect(
-				relay.client.call("send", { to: root, body: "forged" }),
+				relay.client.call("send", { to: `agent:${root}`, body: "forged" }),
 			).rejects.toThrow("only serves");
 			expect(
 				await relay.client.call("wake_result", {
@@ -923,7 +927,7 @@ test.skipIf(process.platform === "win32")(
 			).toEqual({ ok: false });
 			await until(() => !!daemon.service.subagents.localTarget(address));
 			const direct = await op.call<{ receipts: Receipt[] }>("send", {
-				to: address,
+				to: `agent:${address}`,
 				body: "named child",
 			});
 			expect(direct.receipts[0]).toMatchObject({
@@ -931,9 +935,12 @@ test.skipIf(process.platform === "win32")(
 				via: "native-wake",
 				agentId: address,
 			});
-			await op.call("send", { to: root, body: "root only" });
+			await op.call("send", { to: `agent:${root}`, body: "root only" });
 			await op
-				.call("send", { to: `${root}/sub:${sibling}`, body: "sibling only" })
+				.call("send", {
+					to: `agent:${root}/sub:${sibling}`,
+					body: "sibling only",
+				})
 				.catch(() => {});
 			expect(relay.calls).toEqual([child]);
 			relay.client.close();
@@ -946,7 +953,7 @@ test.skipIf(process.platform === "win32")(
 			const replacement = await connect(child);
 			await until(() => !!daemon.service.subagents.localTarget(address));
 			const after = await op.call<{ receipts: Receipt[] }>("send", {
-				to: address,
+				to: `agent:${address}`,
 				body: "after reconnect",
 			});
 			expect(after.receipts[0]).toMatchObject({

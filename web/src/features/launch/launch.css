@@ -127,7 +127,8 @@
 .lp-pop {
 	position: absolute;
 	z-index: 60;
-	width: 288px;
+	width: min(288px, calc(100vw - 32px - var(--sal, 0px) - var(--sar, 0px)));
+	max-width: calc(100vw - 32px - var(--sal, 0px) - var(--sar, 0px));
 	background: var(--ds-surface);
 	color: var(--ds-text);
 	border: 1px solid var(--ds-border-strong);
@@ -143,9 +144,18 @@
 	left: 50%;
 	transform: translateX(-50%);
 }
+.ld-headline > .lp-v-hero:last-of-type .lp-pop {
+	left: auto;
+	right: 0;
+	transform: none;
+}
 .lp-chip + .lp-pop {
 	bottom: calc(100% + 6px);
 	left: 0;
+}
+.composer-tools > .lp:nth-last-child(1):nth-child(n + 3) .lp-chip + .lp-pop {
+	left: auto;
+	right: 0;
 }
 .lp-search {
 	width: 100%;
@@ -422,10 +432,21 @@
 	gap: 8px;
 }
 .ld-chips .lp-chip {
-	height: 32px;
+	min-height: 36px;
 	font-size: 14px;
 	border-radius: var(--ds-radius-full);
 	padding: 0 12px;
+}
+@media (pointer: coarse) {
+	.lp-chip,
+	.ld-chips .lp-chip {
+		min-height: 44px;
+		height: auto;
+		padding: 0 14px;
+	}
+	.lp-hero-btn {
+		min-height: 44px;
+	}
 }
 .ld-phone .ld-composer {
 	padding-bottom: calc(10px + var(--sab));
@@ -556,7 +577,25 @@ html.md .lp-page .lp-opt {
 
 .ld-settings input {
 	max-width: 100%;
-	border: 1px solid var(--border);
+	border: 1px solid var(--ds-border-strong);
 	border-radius: 0.5rem;
 	padding: 0.35rem 0.5rem;
+	background: var(--ds-surface);
+	color: var(--ds-text);
+	font-size: max(16px, 0.875rem);
+}
+
+.lp-env-hint {
+	margin: 0;
+	font-size: var(--ds-text-caption);
+	line-height: var(--ds-text-caption-lh);
+	color: var(--ds-text-3);
+}
+
+.lp-auto {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--ds-text-2);
+	font-size: var(--ds-text-secondary);
 }

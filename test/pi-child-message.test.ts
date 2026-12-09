@@ -167,7 +167,7 @@ test("a native pi host steers and stops only the addressed child", async () => {
 		records.set("pi-other", sibling);
 		const privateSend = await source!.call<{
 			message: { fromId: string; id: string };
-		}>("send", { to: otherId, body: "private", priority: "urgent" });
+		}>("send", { to: `agent:${otherId}`, body: "private", priority: "urgent" });
 		expect(privateSend.message.fromId).toBe(id);
 		await until(
 			() =>
@@ -186,7 +186,7 @@ test("a native pi host steers and stops only the addressed child", async () => {
 		received.length = 0;
 		const receipt = await sender.client.call<{ message: { id: string } }>(
 			"send",
-			{ to: id, body: "test direct", priority: "urgent" },
+			{ to: `agent:${id}`, body: "test direct", priority: "urgent" },
 		);
 		await until(
 			() => daemon.store.receipt(receipt.message.id, id)?.state === "delivered",

@@ -311,7 +311,12 @@ export function resetTree() {
 // Re-sorting waits ≥5 s after the last scroll/touch and only refetches order;
 // live events patch rows in place without moving them.
 setInterval(() => {
-	if (document.hidden || failure.value || Date.now() - lastInteraction < 5000)
+	if (
+		document.hidden ||
+		failure.value ||
+		streamState.peek() === "open" ||
+		Date.now() - lastInteraction < 5000
+	)
 		return;
 	if (branches.get("")?.loading) return;
 	loadTop({ silent: true });
@@ -350,18 +355,23 @@ let snapTimer: ReturnType<typeof setTimeout> | undefined;
 effect(() => {
 	const h = hello.value;
 	const f = failure.value;
-	// Read every signal the snapshot holds, so any change saves it again.
-	const parts = [attention.value, recent.value, treeVersion.value];
+	// Read tree/attention signals so meaningful state changes schedule an idle snapshot save.
+	const parts = [attention.value, treeVersion.value];
 	if (f?.kind === "forbidden") {
 		clearSnapshot();
 		return;
 	}
 	if (!h || filter.value || !liveTree || !parts) return;
 	clearTimeout(snapTimer);
-	snapTimer = setTimeout(saveSnapshot, 1000);
+	snapTimer = setTimeout(saveSnapshot, 5000);
 });
 
 function saveSnapshot() {
+	if (Date.now() - lastInteraction < 2000) {
+		clearTimeout(snapTimer);
+		snapTimer = setTimeout(saveSnapshot, 2000);
+		return;
+	}
 	const h = hello.peek();
 	if (!h || filter.peek() || failure.peek()) return;
 	const open: Record<string, SnapshotBranch> = {};

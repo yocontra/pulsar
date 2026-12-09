@@ -143,7 +143,11 @@ export function useTranscriptWindow(
 			)
 			.map((e) => e.id);
 		if (!grew.length) return;
-		setStreaming(new Set(grew));
+		setStreaming((prev) =>
+			prev.size === grew.length && grew.every((g) => prev.has(g))
+				? prev
+				: new Set(grew),
+		);
 		clearTimeout(settle.current);
 		settle.current = setTimeout(() => setStreaming(NONE), 1500);
 	});

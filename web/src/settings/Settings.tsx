@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ApiError, ProveCancelled, setSessionToken } from "../api/client.ts";
 import type { PasskeyInfo, UserSessionInfo } from "../api/types.ts";
 import { showQr } from "../components/chrome.tsx";
@@ -122,6 +122,12 @@ export function useSettings() {
 	};
 }
 
+const ControlSettings = lazy(() =>
+	import("../features/control/AgentControlPanels.tsx").then((m) => ({
+		default: m.ControlSettings,
+	})),
+);
+
 const SECTIONS = [
 	["set-general", "General"],
 	["set-appearance", "Appearance"],
@@ -129,6 +135,7 @@ const SECTIONS = [
 	["set-keys", "Proven devices"],
 	["set-sessions", "Signed-in browsers"],
 	["set-machines", "Machines"],
+	["set-control", "Agent control"],
 ] as const;
 
 /**
@@ -462,6 +469,12 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 								</span>
 							</li>
 						</ul>
+					</section>
+					<section className="d-set-sec" aria-labelledby="set-control">
+						<h3 id="set-control">Agent control</h3>
+						<Suspense fallback={<p className="d-set-desc">Loading…</p>}>
+							<ControlSettings />
+						</Suspense>
 					</section>
 					{extra.map((x) => {
 						const Body = x.desktop!;

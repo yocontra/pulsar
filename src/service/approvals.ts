@@ -541,6 +541,57 @@ export class Approvals {
 	}
 
 	/**
+	 * Daemon-internal approval prompt (e.g. agent-to-agent `manage_agent`):
+	 * creates a Needs You card under `tool`, waits for a Prove Human decision,
+	 * and resolves with `allow` or `deny` (never falling back to terminal auto-allow).
+	 */
+	async askInternal(
+		agent: Agent,
+		tool: string,
+		input: Record<string, unknown>,
+		opts: { caller?: Caller; timeoutMs?: number } = {},
+	): Promise<{ decision: "allow" | "deny"; note?: string }> {
+		if (!this.answerable()) {
+			return {
+				decision: "deny",
+				note: "No passkey is registered to confirm agent control actions.",
+			};
+		}
+		const fallbackAc = opts.caller ? null : new AbortController();
+		const caller: Caller = opts.caller ?? {
+			principal: { kind: "agent", agentId: agent.id },
+			closed: fallbackAc!.signal,
+			emit: () => {},
+		};
+		const id = `internal.${randomUUID()}`;
+		const res = await this.open(caller, agent, {
+			id,
+			kind: "permission",
+			tool,
+			input,
+			prompt: null,
+			sessionId: agent.sessionId,
+			promptId: null,
+			cwd: agent.cwd,
+			grant: null,
+			sessionRules: null,
+			source: "internal",
+			timeoutMs: Math.min(opts.timeoutMs ?? this.timeoutMs, MAX_ASK_MS),
+			transcriptPath: null,
+		});
+		if (!res || res.decision === "deny") {
+			return {
+				decision: "deny",
+				...(res?.note ? { note: res.note } : {}),
+			};
+		}
+		return {
+			decision: "allow",
+			...(res.note ? { note: res.note } : {}),
+		};
+	}
+
+	/**
 	 * A presence check's card (src/service/presence.ts): "confirm" with the
 	 * exact action, on the requesting agent (or the operator, for a terminal).
 	 * Only the daemon opens one, never a socket op: an agent's own
@@ -670,7 +721,7 @@ export class Approvals {
 			cwd: string | null;
 			grant: unknown[] | null;
 			sessionRules: string[] | null;
-			source: "hook" | "extension" | "readonly" | "presence";
+			source: "hook" | "extension" | "readonly" | "presence" | "internal";
 			timeoutMs: number;
 			transcriptPath: string | null;
 			inputHash?: string;
@@ -716,7 +767,7 @@ export class Approvals {
 			);
 		this.audit(
 			caller.principal,
-			`${rec.source === "hook" ? "approval" : rec.source === "presence" ? "presence" : "interaction"}.request`,
+			`${rec.source === "hook" ? "approval" : rec.source === "presence" ? "presence" : rec.source === "internal" ? "internal" : "interaction"}.request`,
 			id,
 			{
 				tool: rec.tool,
@@ -1006,7 +1057,10 @@ export class Approvals {
 			a.outcome = `Answered on ${machine} · ${hhmm(at)}`;
 		else if (state === "expired" && r.answered_by === "disconnected")
 			a.outcome = `Connection closed. No decision confirmed · ${hhmm(at)}`;
-		else if (state === "expired" && r.source === "presence")
+		else if (
+			state === "expired" &&
+			(r.source === "presence" || r.source === "internal")
+		)
 			a.outcome =
 				r.answered_by === "timeout"
 					? "Expired: nobody confirmed in time"

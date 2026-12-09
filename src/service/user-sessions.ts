@@ -68,6 +68,9 @@ export class UserSessions {
 		}
 	>();
 
+	private byId = new Map<string, Stored>();
+	private byHash = new Map<string, Stored>();
+
 	constructor(deps: {
 		store: SessionStore;
 		passkeys: Passkeys;
@@ -76,6 +79,13 @@ export class UserSessions {
 		this.store = deps.store;
 		this.passkeys = deps.passkeys;
 		this.now = deps.now ?? Date.now;
+		for (const { value } of this.store.metaByPrefix(PREFIX)) {
+			try {
+				const s = JSON.parse(value) as Stored;
+				this.byId.set(s.id, s);
+				this.byHash.set(s.hash, s);
+			} catch {}
+		}
 	}
 
 	/**
@@ -191,15 +201,17 @@ export class UserSessions {
 	): UserSessionInfo | null {
 		if (!token || token.length > 200) return null;
 		const hash = sha256hex(token);
-		const s = this.load().find(
-			(x) =>
-				x.login.toLowerCase() === login.toLowerCase() &&
-				timingSafeEqual(Buffer.from(x.hash), Buffer.from(hash)),
-		);
-		if (!s || s.nodeId !== nodeId) return null;
+		const s = this.byHash.get(hash);
+		if (
+			!s ||
+			s.login.toLowerCase() !== login.toLowerCase() ||
+			!timingSafeEqual(Buffer.from(s.hash), Buffer.from(hash)) ||
+			s.nodeId !== nodeId
+		)
+			return null;
 		const now = this.now();
 		if (s.expiresAt <= now) {
-			this.store.metaDelete(PREFIX + s.id);
+			this.delete(s);
 			return null;
 		}
 		// Note use at most once a minute (a write per request is wasteful).
@@ -209,49 +221,42 @@ export class UserSessions {
 
 	list(login: string): UserSessionInfo[] {
 		const now = this.now();
-		return this.load()
-			.filter(
-				(s) =>
-					s.login.toLowerCase() === login.toLowerCase() && s.expiresAt > now,
-			)
-			.sort((a, b) => b.createdAt - a.createdAt)
-			.map(info);
+		const lower = login.toLowerCase();
+		const out: Stored[] = [];
+		for (const s of this.byId.values())
+			if (s.login.toLowerCase() === lower && s.expiresAt > now) out.push(s);
+		return out.sort((a, b) => b.createdAt - a.createdAt).map(info);
 	}
 
 	/** Ends one session (Settings, or the app signing out). */
 	revoke(login: string, id: string): boolean {
-		const s = this.load().find(
-			(x) => x.id === id && x.login.toLowerCase() === login.toLowerCase(),
-		);
-		if (!s) return false;
-		this.store.metaDelete(PREFIX + s.id);
+		const s = this.byId.get(id);
+		if (!s || s.login.toLowerCase() !== login.toLowerCase()) return false;
+		this.delete(s);
 		return true;
 	}
 
 	private save(s: Stored) {
+		this.byId.set(s.id, s);
+		this.byHash.set(s.hash, s);
 		this.store.metaSet(PREFIX + s.id, JSON.stringify(s));
 	}
 
-	private load(): Stored[] {
-		const out: Stored[] = [];
-		for (const { value } of this.store.metaByPrefix(PREFIX)) {
-			try {
-				out.push(JSON.parse(value) as Stored);
-			} catch {}
-		}
-		return out;
+	private delete(s: Stored) {
+		this.byId.delete(s.id);
+		this.byHash.delete(s.hash);
+		this.store.metaDelete(PREFIX + s.id);
 	}
 
 	private prune(login: string) {
 		const now = this.now();
-		const mine = this.load()
+		const mine = [...this.byId.values()]
 			.filter((s) => s.login === login)
 			.sort((a, b) => a.createdAt - b.createdAt);
-		for (const s of mine)
-			if (s.expiresAt <= now) this.store.metaDelete(PREFIX + s.id);
+		for (const s of mine) if (s.expiresAt <= now) this.delete(s);
 		const live = mine.filter((s) => s.expiresAt > now);
 		for (const s of live.slice(0, Math.max(0, live.length - MAX_SESSIONS)))
-			this.store.metaDelete(PREFIX + s.id);
+			this.delete(s);
 	}
 }
 

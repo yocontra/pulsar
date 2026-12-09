@@ -58,6 +58,8 @@ import { isAutoTag } from "../../src/tags.ts";
 import { serveStatic } from "../../src/transport/static.ts";
 import { validImageRefs } from "../../src/upload-images.ts";
 import type {
+	AgentControlPolicy,
+	AgentProfile,
 	AgentRow,
 	AgentSort,
 	AgentsPage,
@@ -76,13 +78,16 @@ import type {
 	LimitWarning,
 	ListUpdate,
 	MachineCount,
+	ManageAgentResult,
 	Message,
 	Page,
 	Priority,
 	ReceiptRow,
 	ReceiptState,
 	ReceiptsPage,
+	RepoScript,
 	Rollup,
+	ScriptRunResult,
 	SearchResponse,
 	SecurityNotice,
 	SendDone,
@@ -284,6 +289,88 @@ function address(a: MockAgent) {
 }
 
 const conversationTitles = new Map<string, string | null>();
+let mockControlPolicy: AgentControlPolicy = "confirm";
+const SEED_PROFILES: AgentProfile[] = [
+	{
+		id: "prof_implementer",
+		name: "Implementer",
+		harness: "claude",
+		model: null,
+		effort: "high",
+		mode: null,
+		worktree: true,
+		copyEnv: true,
+		tags: ["role:implementer"],
+		promptPrefix: null,
+		setupCmd: "bun install --frozen-lockfile",
+		updatedAt: Date.now() - 86_400_000,
+	},
+	{
+		id: "prof_verifier",
+		name: "Adversarial Verifier",
+		harness: "codex",
+		model: null,
+		effort: "high",
+		mode: "plan",
+		worktree: true,
+		copyEnv: true,
+		tags: ["role:verifier"],
+		promptPrefix: "Review critically and verify edge cases.",
+		setupCmd: null,
+		updatedAt: Date.now() - 43_200_000,
+	},
+	{
+		id: "prof_quickfix",
+		name: "Quick Fix",
+		harness: "claude",
+		model: null,
+		effort: "medium",
+		mode: null,
+		worktree: false,
+		copyEnv: true,
+		tags: ["role:fixer"],
+		promptPrefix: null,
+		setupCmd: null,
+		updatedAt: Date.now() - 3_600_000,
+	},
+];
+const mockProfiles = new Map<string, AgentProfile>(
+	SEED_PROFILES.map((p) => [p.id, { ...p }]),
+);
+
+function mockScriptsFor(a: MockAgent): RepoScript[] {
+	if (!a.project || a.project.includes("plain-folder")) return [];
+	return [
+		{
+			id: "pkg:test",
+			source: "package.json",
+			name: "test",
+			command: "bun test",
+			runner: "bun",
+		},
+		{
+			id: "pkg:build",
+			source: "package.json",
+			name: "build",
+			command: "bun run build",
+			runner: "bun",
+		},
+		{
+			id: "pkg:check",
+			source: "package.json",
+			name: "check",
+			command: "bun run check",
+			runner: "bun",
+		},
+		{
+			id: "make:lint",
+			source: "Makefile",
+			name: "lint",
+			command: "biome check .",
+			runner: "make",
+		},
+	];
+}
 
 /** A mock agent as the daemon's `AgentRow`. */
 function row(a: MockAgent): AgentRow {
@@ -345,6 +432,8 @@ function row(a: MockAgent): AgentRow {
 		wake: a.wake,
 		hasTranscript: a.hasTranscript,
 		canStop: canStop(a),
+		...(a.lineage ? { lineage: a.lineage } : {}),
+		...(a.softArchived ? { softArchived: true } : {}),
 		...(subagentCounts(a.id) ? { subagents: subagentCounts(a.id)! } : {}),
 	};
 }
@@ -370,13 +459,19 @@ function filterSelector(filter: string | null | undefined): string {
 	return /[=~#*\s,]/.test(f) ? f : `~${f}`;
 }
 
-function matching(selector: string | Selector | null | undefined) {
+function matching(
+	selector: string | Selector | null | undefined,
+	includeArchived = false,
+) {
 	const sel =
 		typeof selector === "object" && selector
 			? selector
 			: parseSelector((selector as string | null | undefined) ?? "*");
-	if (sel.kind === "all") return agents;
-	return agents.filter((a) => matches(row(a), sel));
+	if (sel.kind === "all")
+		return includeArchived ? agents : agents.filter((a) => !a.softArchived);
+	return agents.filter(
+		(a) => (includeArchived || !a.softArchived) && matches(row(a), sel),
+	);
 }
 
 function emptyRollup(): Rollup {
@@ -649,7 +744,7 @@ function treeNodes(
 	filter?: string | null,
 	sort?: TreeSort,
 ): TreeNode[] {
-	const list = matching(filterSelector(filter));
+	const list = matching(filterSelector(filter)).filter((a) => !a.softArchived);
 	if (group === "projects")
 		return sortNodes(
 			[...groupBy(list, (a) => a.project)].map(([p, l]) =>
@@ -675,6 +770,7 @@ function childNodes(
 	const { machineId, project } = parseNodeId(nodeId);
 	const list = matching(filterSelector(filter)).filter(
 		(a) =>
+			!a.softArchived &&
 			(machineId === undefined || a.machineId === machineId) &&
 			(project === undefined || (a.project ?? "") === project),
 	);
@@ -733,7 +829,7 @@ function hello(): Hello {
 /** Who waits on the user: approvals first, newest first (like the daemon). */
 function attention(): AttentionList {
 	const items: AttentionItem[] = agents
-		.filter((a) => a.status === "needs-you")
+		.filter((a) => a.status === "needs-you" && !a.softArchived)
 		.sort(
 			(a, b) =>
 				Number(b.needs === "approval") - Number(a.needs === "approval") ||
@@ -1825,7 +1921,11 @@ const transcriptFrames = new Map<string, number>();
 const rtSaved = new Map<string, MockAgent>();
 const rtAdded = new Set<MockAgent>();
 function rtTouch(a: MockAgent) {
-	if (!rtSaved.has(a.id) && !rtAdded.has(a)) rtSaved.set(a.id, { ...a });
+	if (!rtSaved.has(a.id) && !rtAdded.has(a))
+		rtSaved.set(a.id, {
+			...a,
+			approval: a.approval ? { ...a.approval } : undefined,
+		});
 	return a;
 }
 
@@ -2437,6 +2537,7 @@ async function approvalRoute(
 						binding(approval, decision, body.note, answer),
 						body.assertion,
 					);
+		rtTouch(agent);
 		// Like the daemon: the device that proved (this request's node), not
 		// the passkey's label (a synced passkey keeps its first device's name).
 		const signer = {
@@ -2825,7 +2926,7 @@ async function route(
 	if (GET && path === "/recent")
 		return json({
 			items: sortAgents(
-				agents.filter((a) => a.status !== "offline"),
+				agents.filter((a) => a.status !== "offline" && !a.softArchived),
 				"recent",
 			)
 				.slice(0, intParam(q, "limit", 10, 50))
@@ -2833,7 +2934,15 @@ async function route(
 		});
 	if (GET && path === "/agents") {
 		const sort = enumParam(q, "sort", AGENT_SORTS) ?? "attention";
-		const all = sortAgents(matching(q.get("selector")), sort);
+		const archived =
+			enumParam(q, "archived", ["exclude", "include", "only"] as const) ??
+			"exclude";
+		let filtered = matching(q.get("selector"), archived !== "exclude");
+		if (archived === "exclude")
+			filtered = filtered.filter((a) => !a.softArchived);
+		else if (archived === "only")
+			filtered = filtered.filter((a) => !!a.softArchived);
+		const all = sortAgents(filtered, sort);
 		const p = page(all, q.get("cursor"), intParam(q, "limit", 50, 500));
 		const body: AgentsPage = {
 			...p,
@@ -3427,6 +3536,221 @@ async function route(
 			}),
 		);
 	}
+	// M1 Observatory: Profiles, Control Policy, Scripts, Fork, Archive/Unarchive.
+	if (GET && path === "/profiles")
+		return json({ items: [...mockProfiles.values()] });
+	if (POST && path === "/profiles") {
+		const b = (await jsonBody(req)) as Partial<AgentProfile>;
+		const name = typeof b.name === "string" ? b.name.trim() : "";
+		if (!name) throw badRequest("name: required");
+		const id = b.id?.trim() || `prof_${Date.now().toString(36)}`;
+		const profile: AgentProfile = {
+			id,
+			name,
+			harness: b.harness ?? null,
+			model: b.model ?? null,
+			effort: b.effort ?? null,
+			mode: b.mode ?? null,
+			worktree: Boolean(b.worktree),
+			copyEnv: b.copyEnv ?? true,
+			tags: Array.isArray(b.tags) ? b.tags.map(String) : [],
+			promptPrefix: b.promptPrefix ?? null,
+			setupCmd: b.setupCmd ?? null,
+			updatedAt: Date.now(),
+		};
+		mockProfiles.set(id, profile);
+		return json({ profile });
+	}
+	if (req.method === "PATCH" && seg[0] === "profiles" && seg.length === 2) {
+		const existing = mockProfiles.get(seg[1]!);
+		if (!existing) throw notFound(`No profile ${seg[1]}`);
+		const b = (await jsonBody(req)) as Partial<AgentProfile>;
+		const name = typeof b.name === "string" ? b.name.trim() : existing.name;
+		if (!name) throw badRequest("name: required");
+		const profile: AgentProfile = {
+			id: existing.id,
+			name,
+			harness: b.harness === undefined ? existing.harness : b.harness,
+			model: b.model === undefined ? existing.model : b.model,
+			effort: b.effort === undefined ? existing.effort : b.effort,
+			mode: b.mode === undefined ? existing.mode : b.mode,
+			worktree: b.worktree === undefined ? existing.worktree : !!b.worktree,
+			copyEnv: b.copyEnv === undefined ? existing.copyEnv : !!b.copyEnv,
+			tags: b.tags === undefined ? existing.tags : b.tags.map(String),
+			promptPrefix:
+				b.promptPrefix === undefined ? existing.promptPrefix : b.promptPrefix,
+			setupCmd: b.setupCmd === undefined ? existing.setupCmd : b.setupCmd,
+			updatedAt: Date.now(),
+		};
+		mockProfiles.set(existing.id, profile);
+		return json({ profile });
+	}
+	if (req.method === "DELETE" && seg[0] === "profiles" && seg.length === 2) {
+		if (!mockProfiles.delete(seg[1]!)) throw notFound("No such profile");
+		return json({ ok: true });
+	}
+	if (GET && path === "/settings/control-policy")
+		return json({ policy: mockControlPolicy });
+	if (PUT && path === "/settings/control-policy") {
+		requireSession(req);
+		const b = (await jsonBody(req)) as { policy?: AgentControlPolicy };
+		if (
+			b.policy !== "confirm" &&
+			b.policy !== "auto-owned" &&
+			b.policy !== "deny"
+		)
+			throw badRequest("policy: confirm, auto-owned, or deny");
+		mockControlPolicy = b.policy;
+		return json({ policy: mockControlPolicy });
+	}
+	if (GET && seg[0] === "agents" && seg[2] === "scripts" && seg.length === 3) {
+		const a = agentOr404(seg[1]!);
+		return json({ scripts: mockScriptsFor(a) });
+	}
+	if (
+		POST &&
+		seg[0] === "agents" &&
+		seg[2] === "scripts" &&
+		seg[3] === "run" &&
+		seg.length === 4
+	) {
+		const raw = seg[1]!;
+		const a = agentOr404(raw);
+		const b = (await jsonBody(req)) as {
+			scriptId?: string;
+			assertion?: unknown;
+		};
+		if (!b.scriptId) throw badRequest("scriptId: required");
+		await requireActing(
+			req,
+			"scripts.run",
+			{ agent: raw },
+			{ scriptId: b.scriptId },
+			b.assertion,
+		);
+		const script = mockScriptsFor(a).find((s) => s.id === b.scriptId);
+		if (!script) throw notFound(`Unknown script ${b.scriptId}`);
+		const out: ScriptRunResult = {
+			ok: true,
+			exitCode: 0,
+			stdout: `$ ${script.command}\n✓ ${script.name} finished cleanly in 142ms\n`,
+			stderr: "",
+			durationMs: 142,
+		};
+		return json(out);
+	}
+	if (POST && seg[0] === "agents" && seg[2] === "fork" && seg.length === 3) {
+		const raw = seg[1]!;
+		const parent = agentOr404(raw);
+		const b = (await jsonBody(req)) as Record<string, unknown>;
+		const { assertion, ...params } = b;
+		await requireActing(req, "agents.fork", { agent: raw }, params, assertion);
+		const m = machineByName.get(parent.machineId) ?? machines[0]!;
+		const forkName =
+			(typeof params.name === "string" && params.name.trim()) ||
+			`${parent.name}-fork`;
+		const child = makeAgent(m, parent.project ?? "apparish", {
+			name: forkName,
+			harness:
+				(typeof params.harness === "string" && params.harness) ||
+				parent.harness,
+			model: parent.model,
+			branch:
+				(typeof params.branch === "string" && params.branch) || parent.branch,
+			worktree:
+				params.worktree === false ? null : (parent.worktree ?? "wt-fork"),
+			status: "idle",
+			activity: `forked from ${parent.name}`,
+			lastActive: Date.now(),
+			statusSince: Date.now(),
+			hasTranscript: true,
+			lineage: {
+				parentId: parent.id,
+				parentName: parent.name,
+				kind: "fork",
+			},
+			fixed: true,
+		});
+		rtAdded.add(child);
+		for (const st of streams.values()) if (st.push) refresh(st);
+		const out: ManageAgentResult = {
+			ok: true,
+			action: "fork",
+			approvedBy: "operator",
+			launchId: `l_fork_${Date.now().toString(36)}`,
+			agentId: child.id,
+		};
+		return json(out);
+	}
+	if (
+		POST &&
+		seg[0] === "agents" &&
+		(seg[2] === "archive" || seg[2] === "unarchive") &&
+		seg.length === 3
+	) {
+		const raw = seg[1]!;
+		const unarchive = seg[2] === "unarchive";
+		const b = (await jsonBody(req).catch(() => ({}))) as {
+			assertion?: unknown;
+		};
+		await requireActing(
+			req,
+			"agents.archive",
+			{ agent: raw },
+			{ unarchive },
+			b?.assertion,
+		);
+		const a = rtTouch(agentOr404(raw));
+		a.softArchived = !unarchive;
+		for (const st of streams.values()) if (st.push) refresh(st);
+		const out: ManageAgentResult = {
+			ok: true,
+			action: unarchive ? "unarchive" : "archive",
+			approvedBy: "operator",
+			agentId: a.id,
+		};
+		return json(out);
+	}
+	if (POST && path === "/__mock/manage-agent-approval") {
+		const b = (await jsonBody(req).catch(() => ({}))) as {
+			agent?: string;
+			input?: Record<string, unknown>;
+		};
+		const a = rtTouch(
+			b.agent
+				? (agents.find((x) => x.id === b.agent || x.name === b.agent) ??
+						FIX.auth)
+				: FIX.auth,
+		);
+		const now = Date.now();
+		a.status = "needs-you";
+		a.needs = "approval";
+		a.statusSince = now;
+		const approval: Approval = {
+			requestId: `apr_m1_${now.toString(36)}`,
+			agentId: a.id,
+			machine: a.machine,
+			tool: "pulsar.manage_agent",
+			input: b.input ?? {
+				action: "fork",
+				target: `agent:${FIX.codex.name}`,
+				harness: "codex",
+				worktree: true,
+				copyEnv: true,
+				prompt: "Verify edge cases on a fresh branch",
+			},
+			inputHash: `sha256:m1${now.toString(16)}`,
+			cwd: a.project ? `~/Projects/${a.project}` : "~/Projects/apparish",
+			branch: a.branch,
+			createdAt: now,
+			expiresAt: now + 10 * 60_000,
+			state: "pending",
+			sessionRules: [],
+		};
+		a.approval = approval;
+		for (const st of streams.values()) if (st.push) refresh(st);
+		return json({ ok: true, agentId: a.id, requestId: approval.requestId });
+	}
 	if (POST && seg[0] === "agents" && seg[2] === "stop" && seg.length === 3) {
 		if (!has("stop"))
 			throw new ApiError(
@@ -3459,6 +3783,7 @@ async function route(
 		return json(userSessions.issue(LOGIN, "e2e", deviceOf(req)));
 	if (POST && path === "/__mock/reset-passkeys") {
 		for (const k of passkeys.list()) passkeys.remove(k.id);
+		for (const s of userSessions.list(LOGIN)) userSessions.revoke(LOGIN, s.id);
 		sessionMeta.clear();
 		return json({ ok: true });
 	}

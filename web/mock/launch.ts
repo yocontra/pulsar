@@ -1,4 +1,5 @@
 import type {
+	AgentLineage,
 	LaunchHarness,
 	LaunchOptions,
 	LaunchParams,
@@ -8,7 +9,7 @@ import type {
 } from "../../src/http/wire.ts";
 import type { RpcError } from "../../src/rpc.ts";
 import { parseLaunchParams } from "../../src/service/launch.ts";
-import { agents, machineByName, makeAgent } from "./data.ts";
+import { agentById, agents, machineByName, makeAgent } from "./data.ts";
 
 /**
  * The mock's launches (features/launch, src/service/launch.ts): the same
@@ -152,6 +153,16 @@ function advance(id: string, ctx: LaunchCtx) {
 				});
 			const m = machineByName.get(s.machine)!;
 			const project = baseName(s.cwd);
+			const parent = r.params.parentAgentId
+				? agentById.get(r.params.parentAgentId)
+				: undefined;
+			const lineage: AgentLineage | undefined = r.params.parentAgentId
+				? {
+						parentId: r.params.parentAgentId,
+						parentName: parent?.name ?? r.params.parentAgentId,
+						kind: r.params.lineageKind ?? "spawn",
+					}
+				: undefined;
 			const a = makeAgent(m, project, {
 				harness: s.harness,
 				...(r.params.resumeSessionId && s.harness === "pi"
@@ -165,6 +176,7 @@ function advance(id: string, ctx: LaunchCtx) {
 				activity: null,
 				pr: null,
 				worktree: null,
+				...(lineage ? { lineage } : {}),
 			});
 			set(id, { agentId: a.id, detail: null }, ctx);
 			if (r.params.prompt) return next("sending");
@@ -187,11 +199,23 @@ export async function launchRoute(
 	const GET = req.method === "GET";
 	const POST = req.method === "POST";
 	const machineOf = (m: string) => {
-		const name = m === "local" ? ctx.local : m;
+		const name = m === "local" || m === "auto" ? ctx.local : m;
 		if (!machineByName.get(name))
 			throw ctx.error(404, "not_found", `no machine ${m}`);
 		return name;
 	};
+	if (
+		GET &&
+		seg[0] === "launch" &&
+		seg[1] === "env-files" &&
+		seg.length === 2
+	) {
+		const cwd = url.searchParams.get("cwd") ?? "";
+		return {
+			envFiles:
+				!cwd || cwd.includes("plain-folder") ? [] : [".env", ".env.local"],
+		};
+	}
 	if (GET && seg[0] === "machines" && seg[2] === "projects" && seg.length === 3)
 		return options(machineOf(seg[1]!));
 	if (GET && seg[0] === "machines" && seg[2] === "refs" && seg.length === 3) {

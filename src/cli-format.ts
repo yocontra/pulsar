@@ -4,6 +4,7 @@
  * transcript cards also parse; this module changes neither.
  */
 
+import { agentAddr, operatorAddr } from "./address.ts";
 import {
 	isOfflineInboxDetail,
 	receiptLabel,
@@ -17,6 +18,17 @@ import type { PublicAgent, Receipt } from "./types.ts";
  * `✓ Sent m_x to 5 agents · 4 delivered, 1 queued`, then a line for each
  * recipient that did not get it (every recipient with `verbose`).
  */
+function cliRecipient(r: Receipt): string {
+	if (r.agentId === "cli:operator" || r.agentId.startsWith("user:")) {
+		const login = r.agentId.startsWith("user:")
+			? r.agentId.slice(5)
+			: undefined;
+		return operatorAddr(login);
+	}
+	if (r.agentName === "Personal agent") return r.agentName;
+	return agentAddr(r.agentName);
+}
+
 export function sentText(
 	verb: string,
 	id: string,
@@ -33,7 +45,7 @@ export function sentText(
 				: s.sym.ok;
 	const one = receipts.length === 1 ? receipts[0] : undefined;
 	const head = `${mark} ${s.ok(verb)} ${s.id(id)} ${s.dim("to")} ${
-		one ? s.bold(one.agentName) : `${receipts.length} agents`
+		one ? s.bold(cliRecipient(one)) : `${receipts.length} agents`
 	}`;
 	const summary = one
 		? `${s.status(labels[0] ?? "")}${one.via ? s.dim(` via ${one.via}`) : ""}${one.detail && (bad.length > 0 || isOfflineInboxDetail(one.detail)) ? s.dim(` (${one.detail})`) : ""}`
@@ -42,7 +54,7 @@ export function sentText(
 	if (!one)
 		for (const r of verbose ? receipts : bad)
 			lines.push(
-				`  ${s.dim("-")} ${s.bold(r.agentName)} ${s.status(receiptLabel(r))}${r.via ? s.dim(` via ${r.via}`) : ""}${r.detail ? s.dim(` (${r.detail})`) : ""}`,
+				`  ${s.dim("-")} ${s.bold(cliRecipient(r))} ${s.status(receiptLabel(r))}${r.via ? s.dim(` via ${r.via}`) : ""}${r.detail ? s.dim(` (${r.detail})`) : ""}`,
 			);
 	return lines.join("\n");
 }
@@ -89,10 +101,10 @@ export function agentsTable(
 			a.registered ? null : s.dim("not running Pulsar"),
 			a.inbound !== "accept" ? s.warn(`inbound ${a.inbound}`) : null,
 			verbose && selfTags.length ? s.dim(selfTags.join(",")) : null,
-			verbose ? s.id(a.id) : null,
+			verbose ? s.id(agentAddr(a.id)) : null,
 		].filter(Boolean);
 		rows.push([
-			s.bold(a.name),
+			s.bold(agentAddr(a.name)),
 			s.harness(a.harness),
 			s.status(a.status),
 			s.dim(where(a)),

@@ -232,7 +232,7 @@ test("the owning ACP connection binds a child inbox without exposing a sibling o
 		const readFirst = await bind("first", "initial", "inbox", {});
 		expect(await readFirst.call("inbox")).toMatchObject({ messages: [] });
 		await rejectionOf(
-			readFirst.call("send", { to: second.id, body: "denied" }),
+			readFirst.call("send", { to: `agent:${second.id}`, body: "denied" }),
 		);
 		await until(
 			async () =>
@@ -242,11 +242,11 @@ test("the owning ACP connection binds a child inbox without exposing a sibling o
 		expect((await rows()).find((r) => r.id === second.id)?.messaging.mode).toBe(
 			"parent",
 		);
-		const payload = { to: first.id, body: "private message" };
+		const payload = { to: `agent:${first.id}`, body: "private message" };
 		const send = await bind("second", "send-1", "send", payload);
 		const { message } = await send.call<{ message: Message }>("send", payload);
 		expect(message.fromId).toBe(second.id);
-		expect(message.to).toBe(first.id);
+		expect(message.to).toBe(`agent:${first.id}`);
 		await rejectionOf(send.call("send", payload));
 		const inspect = await bind("first", "inbox-1", "inbox", {});
 		expect(await inspect.call("inbox")).toMatchObject({

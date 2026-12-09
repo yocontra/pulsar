@@ -151,7 +151,7 @@ test("a live OMP child has its own socket, selector, mailbox, and reply identity
 						.mode === "direct",
 			);
 			const send = await sender.client.call<{ receipts: Receipt[] }>("send", {
-				to: "name=Review project=omp-child",
+				to: "select:name=Review project=omp-child",
 				body: "fixture only",
 				expectReply: true,
 			});
@@ -247,7 +247,10 @@ test("a live OMP child has its own socket, selector, mailbox, and reply identity
 				for (const id of [child.agent.id, `${parent.agent.id}/sub:Review`]) {
 					expect(
 						await rejectionOf(
-							sender.client.call("send", { to: id, body: "must not route" }),
+							sender.client.call("send", {
+								to: `agent:${id}`,
+								body: "must not route",
+							}),
 						),
 					).toMatchObject({ code: "no_recipients" });
 				}
@@ -301,7 +304,7 @@ test("a live OMP child has its own socket, selector, mailbox, and reply identity
 			expect(
 				await rejectionOf(
 					sender.client.call("send", {
-						to: child.agent.id,
+						to: `agent:${child.agent.id}`,
 						body: "must not reach parent",
 					}),
 				),

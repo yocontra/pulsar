@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { debugLog } from "../log.ts";
@@ -35,14 +35,46 @@ export function claudeSessionsDir(): string {
 	return join(configDir(), "sessions");
 }
 
+const sessionCache = new Map<
+	string,
+	{
+		mtimeMs: number;
+		ctimeMs: number;
+		size: number;
+		ino: number;
+		record: ClaudeSessionRecord;
+	}
+>();
+
 export async function readClaudeSession(
 	pid: number,
 ): Promise<ClaudeSessionRecord | null> {
+	const file = join(claudeSessionsDir(), `${pid}.json`);
 	try {
-		return JSON.parse(
-			await readFile(join(claudeSessionsDir(), `${pid}.json`), "utf8"),
+		const st = await stat(file);
+		const hit = sessionCache.get(file);
+		if (
+			hit &&
+			hit.mtimeMs === st.mtimeMs &&
+			hit.ctimeMs === st.ctimeMs &&
+			hit.size === st.size &&
+			hit.ino === st.ino
+		)
+			return hit.record;
+		const record = JSON.parse(
+			await readFile(file, "utf8"),
 		) as ClaudeSessionRecord;
+		if (sessionCache.size > 1000) sessionCache.clear();
+		sessionCache.set(file, {
+			mtimeMs: st.mtimeMs,
+			ctimeMs: st.ctimeMs,
+			size: st.size,
+			ino: st.ino,
+			record,
+		});
+		return record;
 	} catch (e) {
+		sessionCache.delete(file);
 		// ENOENT is a session that ended; anything else is a file we cannot read.
 		if ((e as NodeJS.ErrnoException).code !== "ENOENT")
 			debugLog(

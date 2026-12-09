@@ -142,26 +142,31 @@ describe.skipIf(!RUN || !BUILT)("MCP server", () => {
 					session: "soak",
 				});
 				const peer = await agentClient(box, "peer");
-				const me = (await rpc.tool("whoami")).content[0]!.text;
-				const id = /\(([^)]+)\)/.exec(me)![1]!;
+				const me = (await rpc.tool("inspect_agent")).content[0]!.text;
+				const id = /\(agent:([^)]+)\)/.exec(me)![1]!;
 				const round = async (n: number) => {
 					for (let i = 0; i < n; i++) {
 						await rpc.tool("send", {
-							to: peer.agent.id,
+							to: `agent:${peer.agent.id}`,
 							body: `ping ${i} ${"x".repeat(i % 7 === 0 ? 4000 : 100)}`,
 						});
 						await peer.client.call("send", {
-							to: id,
+							to: `agent:${id}`,
 							body: `pong ${i}`,
 							priority: i % 3 ? "fyi" : "normal",
 						});
 						await rpc.tool("inbox", { limit: 100 });
 						if (i % 5 === 0) await rpc.tool("list_agents");
-						if (i % 5 === 1) await rpc.tool("history", { limit: 50 });
+						if (i % 5 === 1)
+							await rpc.tool("inbox", { history: true, limit: 50 });
 						if (i % 5 === 2)
 							await rpc.tool("set_identity", { activity: `step ${i}` });
 						if (i % 5 === 3)
-							await rpc.tool("who", { question: "who is on mem" });
+							await rpc.tool("send", {
+								to: "select:*",
+								body: "who is on mem",
+								expectReply: true,
+							});
 						if (i % 5 === 4) await rpc.tool("wait", { timeout_seconds: 1 });
 						rpc.notifications.length = 0;
 					}

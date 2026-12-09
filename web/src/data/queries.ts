@@ -102,8 +102,8 @@ export const defs = {
 	hello: (): LiveDef<Hello> => ({
 		queryKey: keys.hello(),
 		queryFn: async () => applyHello(await api.hello()),
-		// No push: features and counts change rarely.
-		poll: 10_000,
+		// Invalidated via bootId on SSE `ready` (bridge.ts).
+		poll: false,
 	}),
 	attention: (): LiveDef<AttentionList> => ({
 		queryKey: keys.attention(),
@@ -113,7 +113,8 @@ export const defs = {
 	recent: (): LiveDef<{ items: AgentRow[] }> => ({
 		queryKey: keys.recent(),
 		queryFn: () => api.recent(),
-		poll: POLL_MS,
+		poll: 30_000,
+		staleTime: 10_000,
 	}),
 	tree: (
 		client: QueryClient,

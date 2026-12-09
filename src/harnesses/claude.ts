@@ -367,14 +367,26 @@ async function scanClaude(): Promise<Scanned[]> {
 	return found.filter((s): s is Scanned => s !== null);
 }
 
+const peerTokenCache = new Map<string, string | null>();
+
 /** Reads the inbox token a Claude session publishes for peers. */
-async function claudePeerToken(pid: number): Promise<string | null> {
+async function claudePeerToken(
+	pid: number,
+	socketFile: string,
+): Promise<string | null> {
+	const key = `${pid}:${socketFile}`;
+	if (peerTokenCache.has(key)) return peerTokenCache.get(key)!;
 	try {
 		const dir = claudeSessionsDir();
 		const file = (await readdir(dir)).find(
 			(f) => f.startsWith(`${pid}.`) && f.endsWith(".key"),
 		);
-		return file ? (await readFile(join(dir, file), "utf8")).trim() : null;
+		const token = file
+			? (await readFile(join(dir, file), "utf8")).trim()
+			: null;
+		if (peerTokenCache.size > 1000) peerTokenCache.clear();
+		peerTokenCache.set(key, token);
+		return token;
 	} catch {
 		return null;
 	}
@@ -625,15 +637,14 @@ export const claude: HarnessDriver = {
 				detail: "Claude no longer reports this exact conversation and inbox.",
 			};
 			if (!pid || !sessionId) return changed;
-			const currentInbox = async () => {
-				const record = await readClaudeSessionAsync(pid);
-				return record?.pid === pid && record.sessionId === sessionId
+			const record = await readClaudeSessionAsync(pid);
+			const socketFile =
+				record?.pid === pid && record.sessionId === sessionId
 					? record.messagingSocketPath
 					: undefined;
-			};
-			const socketFile = await currentInbox();
 			if (!socketFile) return changed;
-			const token = await claudePeerToken(pid);
+			const tokenKey = `${pid}:${socketFile}`;
+			const token = await claudePeerToken(pid, socketFile);
 			// `next` lands between tool calls; `later` waits for the turn to end and wakes an idle session.
 			const claudePriority = priority === "urgent" ? "next" : "later";
 			const lines = [
@@ -653,30 +664,31 @@ export const claude: HarnessDriver = {
 					settled = true;
 					resolve(r);
 				};
-				const failed = (detail: string) =>
+				const failed = (detail: string) => {
+					peerTokenCache.delete(tokenKey);
 					done({ ok: false, via, detail, uncertain: submitted });
+				};
 				socket.setTimeout(5000, () => {
 					socket.destroy();
 					failed("timed out");
 				});
 				socket.on("error", (e) => failed(e.message));
+				socket.on("data", (chunk) => {
+					if (/auth|unauthor|invalid|error/i.test(String(chunk)))
+						peerTokenCache.delete(tokenKey);
+				});
 				socket.on("connect", () => {
-					void currentInbox().then((current) => {
-						if (settled) return;
-						if (current !== socketFile) {
-							socket.destroy();
-							done(changed);
-							return;
-						}
-						submitted = true;
-						socket.write(`${lines.join("\n")}\n`, (error) => {
-							if (error) return failed(error.message);
-							// Give the receiver time to read before closing on macOS.
-							setTimeout(() => {
-								socket.end();
-								done({ ok: true, via });
-							}, 150);
-						});
+					if (settled) return;
+					submitted = true;
+					socket.write(`${lines.join("\n")}\n`, (error) => {
+						if (error) return failed(error.message);
+						socket.setTimeout(0);
+						// Yield one poll turn so in-process/local readers receive the frame.
+						setTimeout(() => done({ ok: true, via }), 5);
+						// Give the receiver time to read before closing on macOS.
+						setTimeout(() => {
+							if (!socket.destroyed) socket.end();
+						}, 150).unref();
 					});
 				});
 			});

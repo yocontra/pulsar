@@ -575,7 +575,7 @@ test("Kimi's owning connection commits once under the exact child sender and tar
 			replyTo: messageId,
 			threadId: original.threadId,
 			fromId: child.id,
-			to: other.agent.id,
+			to: `agent:${other.agent.id}`,
 		});
 		expect(repeated.message.id).toBe(answer.message.id);
 		expect(daemon.service.store.receipt(messageId, child.id)?.state).toBe(
@@ -585,7 +585,7 @@ test("Kimi's owning connection commits once under the exact child sender and tar
 		const request = {
 			rootId,
 			agent: "agent-0",
-			to: other.agent.id,
+			to: `agent:${other.agent.id}`,
 			body: "Sealed message",
 			ticket: `abc123.${"a".repeat(32)}`,
 		};
@@ -597,7 +597,7 @@ test("Kimi's owning connection commits once under the exact child sender and tar
 		expect(one.message.id).toBe(two.message.id);
 		expect(one.message).toMatchObject({
 			fromId: child.id,
-			to: other.agent.id,
+			to: `agent:${other.agent.id}`,
 			body: "Sealed message",
 		});
 		expect(
@@ -620,7 +620,7 @@ test("Kimi's owning connection commits once under the exact child sender and tar
 
 		await rejectionOf(confirm({ ...request, body: "Changed" }));
 		await rejectionOf(confirm({ ...request, agent: "agent-1" }));
-		await rejectionOf(confirm({ ...request, to: sibling.agent.id }));
+		await rejectionOf(confirm({ ...request, to: `agent:${sibling.agent.id}` }));
 	} finally {
 		owner.client.close();
 		other.client.close();

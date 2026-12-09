@@ -7,6 +7,17 @@
 	ion-app:has(> .p-workspace) > ion-nav {
 		inset-inline-start: env(viewport-segment-left 1 0);
 	}
+	ion-modal.p-sheet {
+		left: env(viewport-segment-left 1 0);
+		right: auto;
+		width: env(viewport-segment-width 1 0);
+		--max-width: env(viewport-segment-width 1 0);
+	}
+	html[data-platform="phone"] .lp-page {
+		left: env(viewport-segment-left 1 0);
+		right: 0;
+		width: env(viewport-segment-width 1 0);
+	}
 }
 
 /* Give the conversation its own scroll surface above the bend. Use the
@@ -15,15 +26,18 @@
    keyboard reduces the visual viewport, use the existing keyboard dock. */
 @media (vertical-viewport-segments: 2) {
 	html[data-platform="phone"]:not([data-vv])
-		.p-agent
-		.session.mobile:has(> .m-composer) {
+		ion-content.p-agent
+		.p-agent-body
+		> .session.mobile:has(> .m-composer) {
 		--ds-conv-inset-bottom: 12px;
 	}
 	html[data-platform="phone"]:not([data-vv])
-		.p-agent
-		.session.mobile:has(> .m-composer)
+		ion-content.p-agent
+		.p-agent-body
+		> .session.mobile:has(> .m-composer)
 		> .m-composer {
 		position: relative;
+		inset: auto;
 		display: flex;
 		flex-direction: column;
 		box-sizing: border-box;
@@ -41,22 +55,84 @@
 		padding: 12px;
 		overflow-y: auto;
 	}
-	html:not([data-vv]) .p-agent .m-composer .m-prompt {
+	html[data-platform="phone"]:not([data-vv])
+		ion-content.p-agent
+		.p-agent-body
+		> .session.mobile
+		.m-composer
+		.m-prompt {
 		align-items: stretch;
 		flex: 1;
 		min-height: 44px;
 	}
-	html:not([data-vv]) .p-agent .m-composer .composer-input {
+	html[data-platform="phone"]:not([data-vv])
+		ion-content.p-agent
+		.p-agent-body
+		> .session.mobile
+		.m-composer
+		.composer-input {
 		align-self: stretch;
 		height: auto;
 		min-height: 44px;
 		max-height: none;
 	}
-	html:not([data-vv]) .p-agent .m-composer :is(.m-prio-btn, .m-send) {
+	html[data-platform="phone"]:not([data-vv])
+		ion-content.p-agent
+		.p-agent-body
+		> .session.mobile
+		.m-composer
+		:is(.m-prio-btn, .m-send) {
 		min-width: 44px;
 		min-height: 44px;
 	}
-	html:not([data-vv]) .p-agent .m-composer .m-send {
+	html[data-platform="phone"]:not([data-vv])
+		ion-content.p-agent
+		.p-agent-body
+		> .session.mobile
+		.m-composer
+		.m-send {
 		margin-inline-start: -55px;
+	}
+	html[data-platform="phone"]:not([data-vv]) .ld-phone .ld-composer {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		box-sizing: border-box;
+		flex: none;
+		height: max(0px, calc(100dvh - env(viewport-segment-top 0 1)));
+		margin-top: calc(
+			env(viewport-segment-top 0 1) -
+			env(viewport-segment-bottom 0 0)
+		);
+		padding: 12px calc(var(--sar) + 12px) calc(12px + var(--sab))
+			calc(var(--sal) + 12px);
+		overflow-y: auto;
+	}
+	html[data-platform="phone"]:not([data-vv]) .p-ids-dock {
+		box-sizing: border-box;
+		flex: none;
+		height: max(0px, calc(100dvh - env(viewport-segment-top 0 1)));
+		margin-top: calc(
+			env(viewport-segment-top 0 1) -
+			env(viewport-segment-bottom 0 0)
+		);
+		padding: 12px calc(var(--sar) + 12px) calc(12px + var(--sab))
+			calc(var(--sal) + 12px);
+		overflow-y: auto;
+	}
+	html[data-platform="phone"]:not([data-vv]) .m-scope .m-composer {
+		position: relative;
+		bottom: auto;
+		display: flex;
+		flex-direction: column;
+		box-sizing: border-box;
+		flex: none;
+		height: max(0px, calc(100dvh - env(viewport-segment-top 0 1)));
+		margin-top: max(
+			0px,
+			calc(env(viewport-segment-top 0 1) - env(viewport-segment-bottom 0 0))
+		);
+		padding-bottom: calc(12px + var(--sab));
+		overflow-y: auto;
 	}
 }

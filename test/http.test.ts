@@ -404,7 +404,7 @@ describe("identity and browser checks", () => {
 		const res = await fetch(`${base}/api/v1/send`, {
 			method: "POST",
 			headers: { "Content-Type": "text/plain" },
-			body: JSON.stringify({ to: "*", body: "hi" }),
+			body: JSON.stringify({ to: "select:*", body: "hi" }),
 		});
 		expect(res.status).toBe(403);
 	});
@@ -1254,7 +1254,10 @@ describe("hardening", () => {
 			expect(csp).toContain(d);
 		const big = await api("/api/v1/send", {
 			method: "POST",
-			body: JSON.stringify({ to: "*", body: "x".repeat(3 * 1024 * 1024) }),
+			body: JSON.stringify({
+				to: "select:*",
+				body: "x".repeat(3 * 1024 * 1024),
+			}),
 		});
 		expect(big.status).toBe(413);
 		expect(((await big.json()) as { error: { code: string } }).error.code).toBe(
@@ -1553,7 +1556,7 @@ describe("app contract", () => {
 
 	test("a dry run breaks recipients down by machine", async () => {
 		const dry = await post("/api/v1/send", {
-			to: "project=p01",
+			to: "select:project=p01",
 			body: "hi",
 			dryRun: true,
 		});
@@ -1660,7 +1663,7 @@ describe("send as the user", () => {
 		service.registry.get("alpha:s400")!.inbound = "hold";
 		try {
 			const dry = await post("/api/v1/send", {
-				to: "project=p04",
+				to: "select:project=p04",
 				body: "hi",
 				dryRun: true,
 			});
@@ -1679,14 +1682,14 @@ describe("send as the user", () => {
 			});
 			expect((dry.body.preview as unknown[]).length).toBe(20);
 			const fyi = await post("/api/v1/send", {
-				to: "project=p04",
+				to: "select:project=p04",
 				dryRun: true,
 				priority: "fyi",
 			});
 			expect(fyi.body.count).toBe(PER_PROJECT);
 
 			const unconfirmed = await post("/api/v1/send", {
-				to: "project=p04",
+				to: "select:project=p04",
 				body: "hi",
 			});
 			expect(unconfirmed.status).toBe(409);
@@ -1694,7 +1697,7 @@ describe("send as the user", () => {
 			expect(typeof unconfirmed.body.resolveToken).toBe("string");
 
 			const sent = await post("/api/v1/send", {
-				to: "project=p04",
+				to: "select:project=p04",
 				body: "hi",
 				resolveToken: dry.body.resolveToken,
 			});
@@ -1707,7 +1710,7 @@ describe("send as the user", () => {
 
 			// Tokens are single use.
 			const again = await post("/api/v1/send", {
-				to: "project=p04",
+				to: "select:project=p04",
 				body: "hi",
 				resolveToken: dry.body.resolveToken,
 			});
@@ -1734,14 +1737,14 @@ describe("send as the user", () => {
 
 	test("a match that drifted more than 5% since the dry run is a 409", async () => {
 		const dry = await post("/api/v1/send", {
-			to: "project=p05",
+			to: "select:project=p05",
 			body: "x",
 			dryRun: true,
 		});
 		const added = Array.from({ length: 10 }, () => addAgent("p05"));
 		try {
 			const drifted = await post("/api/v1/send", {
-				to: "project=p05",
+				to: "select:project=p05",
 				body: "x",
 				resolveToken: dry.body.resolveToken,
 			});
@@ -1751,7 +1754,7 @@ describe("send as the user", () => {
 			// One more agent (under 1%) does not invalidate the fresh token.
 			added.push(addAgent("p05"));
 			const ok = await post("/api/v1/send", {
-				to: "project=p05",
+				to: "select:project=p05",
 				body: "x",
 				resolveToken: drifted.body.resolveToken,
 			});
@@ -1763,9 +1766,12 @@ describe("send as the user", () => {
 	}, 15_000);
 
 	test("a token is bound to its recipients spec", async () => {
-		const dry = await post("/api/v1/send", { to: "project=p06", dryRun: true });
+		const dry = await post("/api/v1/send", {
+			to: "select:project=p06",
+			dryRun: true,
+		});
 		const other = await post("/api/v1/send", {
-			to: "project=p07",
+			to: "select:project=p07",
 			body: "x",
 			resolveToken: dry.body.resolveToken,
 		});
@@ -1775,16 +1781,19 @@ describe("send as the user", () => {
 	test("bad sends are 400/404s", async () => {
 		expect((await post("/api/v1/send", { body: "x" })).status).toBe(400);
 		expect(
-			(await post("/api/v1/send", { to: "a", ids: ["b"], body: "x" })).status,
+			(await post("/api/v1/send", { to: "agent:a", ids: ["b"], body: "x" }))
+				.status,
 		).toBe(400);
 		expect(
-			(await post("/api/v1/send", { to: "nobody-here", body: "x" })).status,
+			(await post("/api/v1/send", { to: "agent:nobody-here", body: "x" }))
+				.status,
 		).toBe(404);
 		expect(
 			(await post("/api/v1/send", { ids: [extAgent.id], body: "  " })).status,
 		).toBe(400);
 		expect(
-			(await post("/api/v1/send", { to: "*", body: "x", extra: 1 })).status,
+			(await post("/api/v1/send", { to: "select:*", body: "x", extra: 1 }))
+				.status,
 		).toBe(400);
 		const notJson = await api("/api/v1/send", { method: "POST", body: "{" });
 		expect(notJson.status).toBe(400);
@@ -1792,7 +1801,7 @@ describe("send as the user", () => {
 
 	test("receipts of messages the user did not send read as missing", async () => {
 		const op = (await service.mailbox.send(service.registry.operator(), {
-			to: extAgent.id,
+			to: `agent:${extAgent.id}`,
 			body: "from the terminal",
 			priority: "fyi",
 			replyTo: null,
@@ -2180,7 +2189,7 @@ describe("queue strip", () => {
 
 		// Another agent's message: Prove Human first.
 		const other = await service.mailbox.send(extAgent, {
-			to: agent.id,
+			to: `agent:${agent.id}`,
 			body: "from the pi agent",
 			priority: "normal",
 			replyTo: null,

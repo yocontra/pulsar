@@ -8,6 +8,7 @@ import {
 } from "../service/views.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
 import type {
+	AgentRow,
 	ChangesMode,
 	ChangesSummary,
 	QueueItem,
@@ -232,7 +233,19 @@ export class EventHub {
 		for (const t of [tick, keepalive, gc]) t.unref();
 		this.timers = [tick, keepalive, gc];
 		this.offBus = this.service.events.onAny((event) => {
-			this.dirty = true;
+			if (
+				event !== "usage" &&
+				event !== "git" &&
+				event !== "notify" &&
+				event !== "limit" &&
+				event !== "security" &&
+				event !== "launch" &&
+				event !== "sessionNotice" &&
+				event !== "sessionRekey" &&
+				event !== "agent:turn"
+			) {
+				this.dirty = true;
+			}
 			// Someone waits on the user: tell every tab now, not on the next tick.
 			if (event === "attention") this.refresh(topicKey("attention"));
 		});
@@ -750,7 +763,7 @@ export class EventHub {
 	}
 
 	/** Recomputes one topic and sends what changed to its streams. */
-	private refresh(key: string) {
+	private refresh(key: string, getRows?: () => AgentRow[]) {
 		const topic = this.topics.get(key);
 		if (
 			!topic ||
@@ -763,7 +776,7 @@ export class EventHub {
 			topic.kind === "git"
 		)
 			return;
-		const next = this.compute(topic);
+		const next = this.compute(topic, getRows);
 		const diff = next.diff(topic.state ?? new Map());
 		topic.state = next.state;
 		if (!diff) return;
@@ -783,7 +796,10 @@ export class EventHub {
 	 * keys, and a function giving the payload for what changed since `prev`
 	 * (null when nothing did).
 	 */
-	private compute(topic: Topic): {
+	private compute(
+		topic: Topic,
+		getRows?: () => AgentRow[],
+	): {
 		event: string;
 		full: Record<string, unknown>;
 		state: Map<string, string>;
@@ -841,23 +857,41 @@ export class EventHub {
 				return items(
 					"tree",
 					{ group: a, filter: b },
-					views.treeNodes(a as TreeGroup, b || undefined),
+					views.treeNodes(
+						a as TreeGroup,
+						b || undefined,
+						undefined,
+						getRows?.(),
+					),
 				);
 			case "children":
 				return items(
 					"children",
 					{ nodeId: a, filter: b },
-					safe(() => views.childNodes(a, b || undefined), []),
+					safe(
+						() => views.childNodes(a, b || undefined, undefined, getRows?.()),
+						[],
+					),
 				);
 			case "agent": {
 				const agent = this.service.registry.find(a);
+				let row: AgentRow | null = null;
+				if (agent && agent.status !== "gone") {
+					if (getRows && !agent.meta.subagentOf) {
+						row =
+							getRows().find((r) => r.id === agent.id || r.address === a) ??
+							views.row(agent);
+					} else {
+						row = views.row(agent);
+					}
+				}
 				return whole("agent", {
 					id: a,
-					agent: agent && agent.status !== "gone" ? views.row(agent) : null,
+					agent: row,
 				});
 			}
 			case "query": {
-				const rows = views.matching(a);
+				const rows = views.matching(a, getRows?.());
 				const totals: Record<string, number> = {};
 				for (const r of rows) totals[r.wake] = (totals[r.wake] ?? 0) + 1;
 				return whole("query", {
@@ -870,11 +904,14 @@ export class EventHub {
 			case "results": {
 				const offset = Number(c) || 0;
 				const limit = Number(d) || 50;
-				const r = views.agents({
-					selector: a,
-					sort: b as AgentSort,
-					limit: offset + limit,
-				});
+				const r = views.agents(
+					{
+						selector: a,
+						sort: b as AgentSort,
+						limit: offset + limit,
+					},
+					getRows?.(),
+				);
 				return whole("results", {
 					selector: a,
 					sort: b,
@@ -987,7 +1024,9 @@ export class EventHub {
 		if (!this.dirty && sig === this.lastSignature) return;
 		this.dirty = false;
 		this.lastSignature = sig;
-		for (const key of [...this.topics.keys()]) this.refresh(key);
+		let memoRows: AgentRow[] | null = null;
+		const getRows = () => (memoRows ??= this.service.app.views.rows());
+		for (const key of [...this.topics.keys()]) this.refresh(key, getRows);
 	}
 
 	private keepalive() {

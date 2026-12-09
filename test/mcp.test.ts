@@ -83,6 +83,7 @@ describe("MCP server", () => {
 			"inbox",
 			"inspect_agent",
 			"list_agents",
+			"manage_agent",
 			"respond",
 			"send",
 			"set_identity",
@@ -113,7 +114,7 @@ describe("MCP server", () => {
 		const listed = textOf(
 			await codex.callTool({
 				name: "list_agents",
-				arguments: { selector: "workstream=docs" },
+				arguments: { selector: "select:workstream=docs" },
 			}),
 		);
 		expect(listed).toContain("copilot@");
@@ -122,7 +123,7 @@ describe("MCP server", () => {
 			await codex.callTool({
 				name: "send",
 				arguments: {
-					to: "workstream=docs",
+					to: "select:workstream=docs",
 					body: "can you review the README?",
 				},
 			}),
@@ -147,7 +148,7 @@ describe("MCP server", () => {
 		const a = await mcpClient("codex", TMP, "mcp-err");
 		const r = (await a.callTool({
 			name: "send",
-			arguments: { to: "project=nobody", body: "x" },
+			arguments: { to: "select:project=nobody", body: "x" },
 		})) as { isError?: boolean };
 		expect(r.isError).toBe(true);
 		expect(textOf(r)).toContain("no live agent");
@@ -157,7 +158,7 @@ describe("MCP server", () => {
 		const sender = await mcpClient("codex", TMP, "mcp-s");
 		const pull = await mcpClient("cursor", TMP, "mcp-p");
 		const pullName = /You are (\S+)/.exec(
-			textOf(await pull.callTool({ name: "whoami", arguments: {} })),
+			textOf(await pull.callTool({ name: "set_identity", arguments: {} })),
 		)![1]!;
 		await sender.callTool({
 			name: "send",
@@ -190,7 +191,7 @@ describe("MCP server", () => {
 		const who = async (sid: string) =>
 			textOf(
 				await oc.callTool({
-					name: "whoami",
+					name: "set_identity",
 					arguments: {},
 					_meta: { "ai.opencode/sessionID": sid },
 				}),
@@ -203,7 +204,7 @@ describe("MCP server", () => {
 			2,
 		);
 		expect(
-			textOf(await oc.callTool({ name: "whoami", arguments: {} })),
+			textOf(await oc.callTool({ name: "set_identity", arguments: {} })),
 		).toContain("did not identify the calling session");
 	});
 
@@ -244,7 +245,7 @@ describe("MCP server", () => {
 			const cx = await mcpClient("codex", TMP, ids[0]!);
 			const invoke = (threadId: string) =>
 				cx.callTool({
-					name: "whoami",
+					name: "set_identity",
 					arguments: {},
 					_meta: { threadId, sessionId: "native-host-session" },
 				});
@@ -269,13 +270,13 @@ describe("MCP server", () => {
 				"valid invoking thread ID",
 			);
 			const legacy = textOf(
-				await cx.callTool({ name: "whoami", arguments: {} }),
+				await cx.callTool({ name: "set_identity", arguments: {} }),
 			);
 			expect(legacy).toContain(`codex:${ids[0]}`);
 			expect(legacy).not.toContain("/sub:");
 			const from = ids[2]!;
 			const to = ids[3]!;
-			const address = `codex:${ids[0]}/sub:${to}`;
+			const address = `agent:codex:${ids[0]}/sub:${to}`;
 			expect(textOf(await invoke(to))).toContain(address);
 			const send = textOf(
 				await cx.callTool({
@@ -307,7 +308,7 @@ describe("MCP server", () => {
 		const sid = "c44d5933-132e-4501-a2a3-55550247bc88";
 		try {
 			const parent = await mcpClient("claude", home, sid);
-			await parent.callTool({ name: "whoami", arguments: {} });
+			await parent.callTool({ name: "set_identity", arguments: {} });
 			const observer = await mcpClient("codex", home, "mcp-child-wait");
 			const parentId = `claude:${sid}`;
 			const childId = `${parentId}/sub:abced1`;
@@ -319,7 +320,7 @@ describe("MCP server", () => {
 			const result = observer.callTool({
 				name: "wait",
 				arguments: {
-					for: `idle:${daemon.service.machineId}/${childId}`,
+					for: `idle:agent:${daemon.service.machineId}/${childId}`,
 					timeout_seconds: 5,
 				},
 			});
@@ -340,7 +341,7 @@ describe("MCP server", () => {
 	test("Claude: invalid injected proof refuses the tool instead of using the parent", async () => {
 		const cx = await mcpClient("claude", TMP, "claude-proof-parent");
 		const result = await cx.callTool({
-			name: "whoami",
+			name: "set_identity",
 			arguments: { sourceProof: "not-a-proof" },
 		});
 		expect(result.isError).toBe(true);
@@ -353,13 +354,13 @@ describe("MCP server", () => {
 		const pulled = await mcpClient("copilot", TMP, "mcp-notice-pull");
 
 		const pushWho = textOf(
-			await pushed.callTool({ name: "whoami", arguments: {} }),
+			await pushed.callTool({ name: "set_identity", arguments: {} }),
 		);
 		const pushId = /\(([^)]+)\)/.exec(pushWho)![1]!;
-		daemon.service.registry.get(pushId)!.reach = "push";
+		daemon.service.registry.get(pushId.replace(/^agent:/, ""))!.reach = "push";
 
 		const pullWho = textOf(
-			await pulled.callTool({ name: "whoami", arguments: {} }),
+			await pulled.callTool({ name: "set_identity", arguments: {} }),
 		);
 		const pullId = /\(([^)]+)\)/.exec(pullWho)![1]!;
 

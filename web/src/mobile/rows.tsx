@@ -17,7 +17,7 @@ import {
 	SquareTerminalIcon,
 	WifiOffIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import type { AgentRow, AttentionItem, Link, TreeNode } from "../api/types.ts";
 import { attentionAction, attentionType } from "../approval/attention.ts";
 import { terminalTitle, terminalWhy } from "../approval/terminal.ts";
@@ -30,6 +30,7 @@ import {
 } from "../ds/index.ts";
 import { issueOf } from "../features/issues/open.ts";
 import { activityLine, age, heldFor, num, rollupOf } from "../lib/format.ts";
+import { observer } from "../lib/signals.ts";
 import { now } from "./clock.ts";
 
 /* ------------------------------------------------------------ shell */
@@ -37,7 +38,7 @@ import { now } from "./clock.ts";
 type Kind = "agent" | "group" | "needs" | "plain";
 
 /** One row's layout. `sk` swaps text for placeholder bars of the same size. */
-export function RowShell({
+export const RowShell = memo(function RowShell({
 	kind,
 	depth = 0,
 	lead,
@@ -91,7 +92,7 @@ export function RowShell({
 			{!two && trailBox}
 		</div>
 	);
-}
+});
 
 /** A skeleton bar: `w` percent of its line (or px when > 100). */
 export function Bar({ w }: { w: number }) {
@@ -107,39 +108,41 @@ export function Bar({ w }: { w: number }) {
 /* ------------------------------------------------------------ avatar */
 
 /** The agent's harness mark (ds AgentAvatar at list size, 40 pt). */
-export function Avatar({ harness }: { harness: string }) {
+export const Avatar = memo(function Avatar({ harness }: { harness: string }) {
 	return (
 		<AgentAvatar harness={harness} size="list" label={harnessName(harness)} />
 	);
-}
+});
 
 export { harnessName };
 
 /* ------------------------------------------------------------ status */
 
 /** A short human status for an agent row's trailing edge (ds AgentStatus). */
-export function AgentStatus({
-	a,
-	reason = false,
-	short = false,
-}: {
-	a: AgentRow;
-	reason?: boolean;
-	/** Short words, for the agent page's title bar. */
-	short?: boolean;
-}) {
-	return (
-		<DsAgentStatus
-			short={short}
-			state={a.state}
-			since={a.stateSince}
-			needsReason={reason ? a.needsYou?.reason : undefined}
-			lastSession={a.sessionFrom === "folder"}
-			now={now.value}
-			className="p-state"
-		/>
-	);
-}
+export const AgentStatus = memo(
+	observer(function AgentStatus({
+		a,
+		reason = false,
+		short = false,
+	}: {
+		a: AgentRow;
+		reason?: boolean;
+		/** Short words, for the agent page's title bar. */
+		short?: boolean;
+	}) {
+		return (
+			<DsAgentStatus
+				short={short}
+				state={a.state}
+				since={a.stateSince}
+				needsReason={reason ? a.needsYou?.reason : undefined}
+				lastSession={a.sessionFrom === "folder"}
+				now={now.value}
+				className="p-state"
+			/>
+		);
+	}),
+);
 
 export function statusText(a: AgentRow): string {
 	switch (a.state) {
@@ -172,14 +175,20 @@ export function linkWord(link: Link | null): string | null {
 	}
 }
 
-export function NeedsBadge({ n, label }: { n: number; label?: string }) {
+export const NeedsBadge = memo(function NeedsBadge({
+	n,
+	label,
+}: {
+	n: number;
+	label?: string;
+}) {
 	return (
 		<DsNeedsBadge
 			count={n}
 			label={label ?? `${num(n)} ${n === 1 ? "needs" : "need"} you`}
 		/>
 	);
-}
+});
 
 /* ------------------------------------------------------------ rows */
 
@@ -195,7 +204,7 @@ function IssueSub({ a, text }: { a: AgentRow; text: string }) {
 	);
 }
 
-export function AgentRowView({
+export const AgentRowView = memo(function AgentRowView({
 	a,
 	depth = 0,
 	withPlace = false,
@@ -214,9 +223,9 @@ export function AgentRowView({
 			trail={<AgentStatus a={a} />}
 		/>
 	);
-}
+});
 
-export function GroupRowView({
+export const GroupRowView = memo(function GroupRowView({
 	needsBadge,
 	n,
 	depth = 0,
@@ -253,7 +262,7 @@ export function GroupRowView({
 			}
 		/>
 	);
-}
+});
 
 /** An approval's request in one safe line: invisible characters as markers. */
 export function requestLine(item: AttentionItem): ReactNode {
@@ -289,8 +298,19 @@ export function requestLine(item: AttentionItem): ReactNode {
 	);
 }
 
-export function NeedsRowView({ item }: { item: AttentionItem }) {
-	const t = now.value;
+const NeedsAge = observer(function NeedsAge({
+	createdAt,
+}: {
+	createdAt: number;
+}) {
+	return <span className="p-quiet">{age(createdAt, now.value)}</span>;
+});
+
+export const NeedsRowView = memo(function NeedsRowView({
+	item,
+}: {
+	item: AttentionItem;
+}) {
 	const type = attentionType(item);
 	const permission = type === "permission";
 	const terminal = type === "terminal";
@@ -333,12 +353,12 @@ export function NeedsRowView({ item }: { item: AttentionItem }) {
 					)}
 				</>
 			}
-			trail={<span className="p-quiet">{age(item.createdAt, t)}</span>}
+			trail={<NeedsAge createdAt={item.createdAt} />}
 		/>
 	);
-}
+});
 
-export function PinRowView({
+export const PinRowView = memo(function PinRowView({
 	label,
 	agent,
 }: {
@@ -357,4 +377,4 @@ export function PinRowView({
 			title={label}
 		/>
 	);
-}
+});

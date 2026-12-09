@@ -83,7 +83,7 @@ test("An open OMP journal overrides a stale extension key for archives, delivery
 				.capabilities?.resume,
 		).toBe(false);
 		const queued = await sender.call<{ message: { id: string } }>("send", {
-			to: agent.id,
+			to: `agent:${agent.id}`,
 			body: "For the verified OMP conversation",
 			priority: "fyi",
 		});

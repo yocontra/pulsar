@@ -168,6 +168,11 @@
 	max-height: 40vh;
 	overflow-y: auto;
 }
+@media (max-height: 700px) {
+	.p-sa-list {
+		max-height: 25vh;
+	}
+}
 .p-subs-bar {
 	--min-height: 0;
 }

@@ -266,8 +266,6 @@ export class Views {
 	}
 
 	stateOf(agent: Agent): AgentState {
-		// An idle whose settle time passed shows even if its timer has not run yet.
-		if (!isRemote(agent)) this.registry.settleIdle();
 		if (agent.status === "gone") return "offline";
 		if (isRemote(agent) && !this.reachable(agent)) return "offline";
 		if (this.registry.needsYou(agent.id)) return "needs-you";
@@ -287,6 +285,8 @@ export class Views {
 		let wake: Wake = pool.wake(agent.id) ?? "inbox-only";
 		if (!this.reachable(agent)) wake = "queued";
 		else if (priority === "fyi" && wake === "wakes") wake = "inbox-only";
+		const lineage = this.lineageOf(agent.id);
+		const softArchived = this.store.isArchived(agent.id);
 		return {
 			...this.registry.view(agent),
 			machineId: agent.meta.machineId!,
@@ -298,17 +298,30 @@ export class Views {
 			hasTranscript: pool.hasTranscript(agent.id),
 			canStop: this.reachable(agent) && pool.canStop(agent.id),
 			...subagentField(pool.subagentCounts?.(agent.id)),
+			...(lineage ? { lineage } : {}),
+			...(softArchived ? { softArchived: true } : {}),
 		};
 	}
 
-	row(
+	private lineageOf(agentId: string) {
+		const entry = this.store.getLineage(agentId);
+		if (!entry) return null;
+		const parent = this.registry.find(entry.parentId);
+		return {
+			...entry,
+			...(parent ? { parentName: parent.name } : {}),
+		};
+	}
+
+	private localRow(
 		agent: Agent,
 		priority: Priority = "normal",
 		full?: Set<string>,
 	): AgentRow {
-		if (isRemote(agent)) return this.remoteRow(agent, priority);
 		const machineId = this.machineId();
 		const state = this.stateOf(agent);
+		const lineage = this.lineageOf(agent.id);
+		const softArchived = this.store.isArchived(agent.id);
 		return {
 			...this.registry.view(agent),
 			machineId,
@@ -322,7 +335,19 @@ export class Views {
 			canStop: this.canStop(agent),
 			...(isPane(agent.meta.tmux) ? { tmux: agent.meta.tmux } : {}),
 			...subagentField(this.subagents(agent.id)),
+			...(lineage ? { lineage } : {}),
+			...(softArchived ? { softArchived: true } : {}),
 		};
+	}
+
+	row(
+		agent: Agent,
+		priority: Priority = "normal",
+		full?: Set<string>,
+	): AgentRow {
+		if (isRemote(agent)) return this.remoteRow(agent, priority);
+		this.registry.settleIdle();
+		return this.localRow(agent, priority, full);
 	}
 
 	/**
@@ -359,11 +384,13 @@ export class Views {
 	/** Rows for every live agent in the pool, each computed once (one inbox query for all). */
 	rows(priority: Priority = "normal", includeSubagents = false): AgentRow[] {
 		if (this.scopedRows) return this.scopedRows();
+		// An idle whose settle time passed shows even if its timer has not run yet.
+		this.registry.settleIdle();
 		const full = this.store.fullInboxes(LIMITS.inboxCap);
 		const local = this.registry
 			.live(includeSubagents)
 			.filter((a) => a.status !== "gone")
-			.map((a) => this.row(a, priority, full));
+			.map((a) => this.localRow(a, priority, full));
 		const remote = this.registry.remoteAgents(includeSubagents);
 		if (remote.length === 0) return local;
 		for (const a of remote)
@@ -404,16 +431,25 @@ export class Views {
 	}
 
 	/** `GET /agents`: a page of the match, with its size and machine count. */
-	agents(q: {
-		selector?: string;
-		sort?: AgentSort;
-		cursor?: string;
-		limit?: number;
-	}): AgentsPage {
-		const matched = this.sortRows(
-			this.matching(q.selector ?? "*"),
+	agents(
+		q: {
+			selector?: string;
+			sort?: AgentSort;
+			cursor?: string;
+			limit?: number;
+			archived?: "exclude" | "include" | "only";
+		},
+		rows?: AgentRow[],
+	): AgentsPage {
+		let matched = this.sortRows(
+			this.matching(q.selector ?? "*", rows),
 			q.sort ?? "attention",
 		);
+		const archived = q.archived ?? "exclude";
+		if (archived === "exclude")
+			matched = matched.filter((r) => !r.softArchived);
+		else if (archived === "only")
+			matched = matched.filter((r) => r.softArchived);
 		const machines = new Set(matched.map((r) => r.machineId)).size;
 		return {
 			...page(matched, q.cursor, q.limit ?? 50),
@@ -503,8 +539,16 @@ export class Views {
 	}
 
 	/** Every top-level node of a grouping (no paging), sorted; this machine first. */
-	treeNodes(group: TreeGroup, filter?: string, sort?: TreeSort): TreeNode[] {
-		const rows = this.matching(filterSelector(filter));
+	treeNodes(
+		group: TreeGroup,
+		filter?: string,
+		sort?: TreeSort,
+		sourceRows?: AgentRow[],
+		alreadyMatched = false,
+	): TreeNode[] {
+		const rows = alreadyMatched
+			? (sourceRows ?? [])
+			: this.matching(filterSelector(filter), sourceRows);
 		const local = this.machineId();
 		if (group === "machines") {
 			const byMachine = groupBy(rows, (r) => r.machineId);
@@ -541,8 +585,9 @@ export class Views {
 		expand?: string;
 	}): TreePage {
 		const group = q.group ?? "machines";
+		const matched = this.matching(filterSelector(q.filter));
 		const top = page(
-			this.treeNodes(group, q.filter, q.sort),
+			this.treeNodes(group, q.filter, q.sort, matched, true),
 			q.cursor,
 			q.limit ?? 50,
 		);
@@ -567,7 +612,7 @@ export class Views {
 		for (const id of [...ids].slice(0, 10)) {
 			try {
 				expanded[id] = page(
-					this.childNodes(id, q.filter, q.sort),
+					this.childNodes(id, q.filter, q.sort, matched, true),
 					undefined,
 					100,
 				);
@@ -577,9 +622,18 @@ export class Views {
 	}
 
 	/** Every child of a node (no paging), sorted. */
-	childNodes(nodeId: string, filter?: string, sort?: TreeSort): TreeNode[] {
+	childNodes(
+		nodeId: string,
+		filter?: string,
+		sort?: TreeSort,
+		sourceRows?: AgentRow[],
+		alreadyMatched = false,
+	): TreeNode[] {
 		const { machineId, project } = parseNodeId(nodeId);
-		const rows = this.matching(filterSelector(filter)).filter(
+		const matched = alreadyMatched
+			? (sourceRows ?? [])
+			: this.matching(filterSelector(filter), sourceRows);
+		const rows = matched.filter(
 			(r) =>
 				(machineId === undefined || r.machineId === machineId) &&
 				(project === undefined || (r.project ?? "") === project),
@@ -637,6 +691,7 @@ export class Views {
 
 	/** `GET /attention`: agents waiting on the user, approvals first, newest first. */
 	attention(): AttentionList {
+		this.registry.settleIdle();
 		const full = this.store.fullInboxes(LIMITS.inboxCap);
 		// Agents anywhere in the pool; a remote one only while its machine answers.
 		const remote = this.registry
@@ -648,7 +703,9 @@ export class Views {
 					this.reachable(a),
 			);
 		const items = [...this.registry.needingYou(), ...remote].flatMap((a) => {
-			const agent = this.row(a, "normal", full);
+			const agent = isRemote(a)
+				? this.remoteRow(a, "normal")
+				: this.localRow(a, "normal", full);
 			const needs = agent.needsYou;
 			if (!needs) return [];
 			// A terminal status update can arrive after the hook registered its

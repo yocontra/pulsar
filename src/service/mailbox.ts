@@ -1,3 +1,9 @@
+import {
+	agentAddr,
+	operatorAddr,
+	parseAddress,
+	parseWaitTarget,
+} from "../address.ts";
 import { neutralizeHumanTag } from "../human-tag.ts";
 import { RpcError } from "../rpc.ts";
 import { isBroadcast, matches, parseSelector } from "../selector.ts";
@@ -178,7 +184,7 @@ export class Mailbox {
 		if (!input.to.trim())
 			throw new RpcError(
 				"bad_request",
-				"`to` is required: a name, a selector like project=x, or *",
+				"`to` is required: agent:<name-or-id>, operator, or select:<terms>.",
 			);
 		const body = this.checkBody(input.body);
 		if (confirmedId) {
@@ -202,39 +208,94 @@ export class Mailbox {
 			}
 		}
 		const priority = normalPriority(input.priority);
-		const selector = parseSelector(input.to);
-		const broadcast = isBroadcast(selector);
-		const targets = resolved
-			? [...new Map(resolved.map((target) => [target.id, target])).values()]
-			: this.registry.resolvePool(input.to, sender);
-		if (!resolved && !targets.length && selector.kind !== "all") {
-			const exact =
-				selector.kind === "name"
-					? selector.value
-					: selector.terms.find(
-							(term) => term.key === "id" && !/[*|]/.test(term.value),
-						)?.value;
-			const address = exact ? splitAddress(exact) : null;
-			const local =
-				address?.machineId === this.store.machineId() ? address.localId : exact;
-			if (local && local !== sender.id) {
-				const child = isLocalSubagentId(local)
-					? await this.resolveSubagent(local)
-					: this.registry.legacySubagentTarget(local);
-				if (
-					child &&
-					child.id !== sender.id &&
-					(selector.kind === "name" ||
-						matches(this.registry.view(child), {
-							...selector,
-							terms: selector.terms.map((term) =>
-								term.key === "id" && term.value === exact
-									? { ...term, value: child.id }
-									: term,
-							),
-						}))
-				)
-					targets.push(child);
+		let broadcast = false;
+		let targets: Agent[] = [];
+		if (resolved) {
+			targets = [
+				...new Map(resolved.map((target) => [target.id, target])).values(),
+			];
+			const rawSel = input.to.startsWith("select:")
+				? input.to.slice(7)
+				: input.to;
+			broadcast = isBroadcast(parseSelector(rawSel));
+		} else {
+			const addr = parseAddress(input.to);
+			if (addr.kind === "operator") {
+				if (this.registry.human(sender.id))
+					throw new RpcError(
+						"no_recipients",
+						`no live agent matches "${input.to}".`,
+					);
+				return await this.toOperator(sender, input, addr.login);
+			}
+			if (addr.kind === "room")
+				throw new RpcError(
+					"bad_request",
+					`Shared rooms (${input.to}) are not available yet.`,
+				);
+			if (addr.kind === "lane" || addr.kind === "schedule")
+				throw new RpcError(
+					"bad_request",
+					`Use the ${addr.kind} tool for ${addr.kind}: addresses.`,
+				);
+			if (addr.kind === "agent") {
+				targets = this.registry.resolveAgentAddress(addr.target, sender);
+				if (targets.length === 0) {
+					const address = splitAddress(addr.target);
+					const local =
+						address?.machineId === this.store.machineId()
+							? address.localId
+							: addr.target;
+					if (local && local !== sender.id) {
+						const child = isLocalSubagentId(local)
+							? await this.resolveSubagent(local)
+							: this.registry.legacySubagentTarget(local);
+						if (child && child.id !== sender.id) targets.push(child);
+					}
+				}
+				if (targets.length > 1)
+					throw new RpcError(
+						"ambiguous",
+						`"${input.to}" matches ${targets.length} agents: ${targets
+							.slice(0, 5)
+							.map((t) => agentAddr(t.id))
+							.join(", ")}. Pass an exact agent:<id>.`,
+					);
+			} else {
+				broadcast = isBroadcast(addr.selector);
+				targets = this.registry.resolvePool(addr.raw, sender);
+				if (!targets.length && addr.selector.kind !== "all") {
+					const exact =
+						addr.selector.kind === "name"
+							? addr.selector.value
+							: addr.selector.terms.find(
+									(term) => term.key === "id" && !/[*|]/.test(term.value),
+								)?.value;
+					const address = exact ? splitAddress(exact) : null;
+					const local =
+						address?.machineId === this.store.machineId()
+							? address.localId
+							: exact;
+					if (local && local !== sender.id) {
+						const child = isLocalSubagentId(local)
+							? await this.resolveSubagent(local)
+							: this.registry.legacySubagentTarget(local);
+						if (
+							child &&
+							child.id !== sender.id &&
+							(addr.selector.kind === "name" ||
+								matches(this.registry.view(child), {
+									...addr.selector,
+									terms: addr.selector.terms.map((term) =>
+										term.key === "id" && term.value === exact
+											? { ...term, value: child.id }
+											: term,
+									),
+								}))
+						)
+							targets.push(child);
+					}
+				}
 			}
 		}
 		if (
@@ -243,8 +304,6 @@ export class Mailbox {
 		)
 			throw new RpcError("no_recipients", "no eligible recipient");
 		if (targets.length === 0) {
-			if (!resolved && !this.registry.human(sender.id))
-				return await this.toOperator(sender, input);
 			throw new RpcError(
 				"no_recipients",
 				`no live agent matches "${input.to}". Call list_agents to see who is online.`,
@@ -275,7 +334,7 @@ export class Mailbox {
 			threadId: parent?.threadId ?? newId("t"),
 			fromId: sender.id,
 			fromName: sender.name,
-			to: broadcast ? "*" : input.to,
+			to: broadcast ? "select:*" : input.to,
 			body,
 			priority,
 			replyTo: parent?.id ?? null,
@@ -335,35 +394,25 @@ export class Mailbox {
 	private async toOperator(
 		sender: Agent,
 		input: SendInput,
+		login?: string,
 	): Promise<{ message: Message; receipts: Receipt[] }> {
 		const recent = this.store.fromHumansTo(sender.id, 5);
-		const want = aliasKey(input.to);
-		const ids = recent.map((m) => m.id).join(", ");
-		if (this.operatorAliases(recent).has(want)) {
-			const matching = OPERATOR_WORDS.has(want)
-				? recent
-				: recent.filter((m) => this.operatorAliases([m]).has(want));
-			if (new Set(matching.map((m) => m.fromId)).size > 1)
-				throw new RpcError(
-					"bad_request",
-					"Several operators sent messages. Reply with the original message ID.",
-				);
-			const latest = matching[0];
-			if (!latest)
-				throw new RpcError(
-					"no_recipients",
-					`"${input.to}" is your human operator, not an agent, and no message from them has reached you. To answer the operator, use respond <message id> state=reply text=<answer>, with the id from the "reply: respond m_..." line at the end of their message.`,
-				);
-			return this.reply(sender, latest.id, input.body, input.priority);
-		}
-		throw new RpcError(
-			"no_recipients",
-			`no live agent matches "${input.to}". Call list_agents to see who is online.${
-				ids
-					? ` To answer your human operator, use respond <message id> state=reply text=<answer> (their latest messages to you: ${ids}), or send to "operator".`
-					: ""
-			}`,
-		);
+		const want = login ? aliasKey(login) : null;
+		const matching = want
+			? recent.filter((m) => this.operatorAliases([m]).has(want))
+			: recent;
+		if (new Set(matching.map((m) => m.fromId)).size > 1)
+			throw new RpcError(
+				"bad_request",
+				"Several operators sent messages. Reply with the original message ID.",
+			);
+		const latest = matching[0];
+		if (!latest)
+			throw new RpcError(
+				"no_recipients",
+				`No message from ${input.to} has reached you. To answer your human operator, use respond <message id> state=reply text=<answer>, with the id from the "reply: respond m_..." line at the end of their message.`,
+			);
+		return this.reply(sender, latest.id, input.body, input.priority);
 	}
 
 	/** Every way an agent may name the operator who sent `messages`, as `aliasKey`s. */
@@ -429,7 +478,9 @@ export class Mailbox {
 			return this.send(
 				sender,
 				{
-					to: original.fromId,
+					to: original.fromId.includes(USER_PREFIX)
+						? operatorAddr()
+						: agentAddr(original.fromId),
 					body,
 					priority,
 					replyTo: original.id,
@@ -443,7 +494,7 @@ export class Mailbox {
 			return this.send(
 				sender,
 				{
-					to: target.id,
+					to: agentAddr(target.id),
 					body,
 					priority,
 					replyTo: original.id,
@@ -456,14 +507,21 @@ export class Mailbox {
 		const human = this.registry.human(original.fromId);
 		if (human)
 			return this.queueDirectReply(sender, original, human, body, priority, {
-				to: human.id === OPERATOR_ID ? "operator" : human.id,
+				to:
+					human.id === OPERATOR_ID
+						? operatorAddr()
+						: operatorAddr(
+								human.id.slice(
+									human.id.indexOf(USER_PREFIX) + USER_PREFIX.length,
+								),
+							),
 				offline: false,
 			});
 		if (original.fromId.startsWith("system:"))
 			throw new RpcError("gone", `${original.fromName} is no longer online`);
 		const offline = this.offlineRecipient(original, target);
 		return this.queueDirectReply(sender, original, offline, body, priority, {
-			to: offline.id,
+			to: agentAddr(offline.id),
 			offline: true,
 		});
 	}
@@ -651,19 +709,20 @@ export class Mailbox {
 	): Promise<unknown> {
 		const timeoutMs = clampInt(p.timeoutSeconds, 60, 1, 3600) * 1000;
 		const forWhat = String(p.for ?? "message");
+		const parsed = parseWaitTarget(forWhat);
 		let kind: WaitKind = "message";
 		let target: string | undefined;
 		let child: Agent | undefined;
-		if (forWhat.startsWith("idle:")) {
+		if (parsed.kind === "idle") {
 			kind = "idle";
-			const name = forWhat.slice(5);
+			const name = parsed.target;
 			// Any agent in the pool; a remote one's idle comes from its home node's deltas.
 			const matches = this.registry.resolveWaitTargets(name, me);
 			const exactId = matches.find((candidate) => candidate.id === name);
 			if (!exactId && matches.length > 1)
 				throw new RpcError(
 					"ambiguous",
-					`"${name}" matches ${matches.length} agents. Wait for a specific ID, such as idle:${matches[0]!.id}.`,
+					`"${name}" matches ${matches.length} agents. Wait for a specific ID, such as idle:${agentAddr(matches[0]!.id)}.`,
 				);
 			const agent = exactId ?? matches[0];
 			if (!agent)
@@ -677,9 +736,9 @@ export class Mailbox {
 				);
 			target = agent.id;
 			if (splitSubagentId(target)) child = agent;
-		} else if (forWhat.startsWith("reply:")) {
+		} else if (parsed.kind === "reply") {
 			kind = "reply";
-			target = forWhat.slice(6);
+			target = parsed.messageId;
 			const message = this.store.getMessage(target);
 			if (!message || (me.id !== OPERATOR_ID && message.fromId !== me.id))
 				throw new RpcError("not_found", "unknown request");
@@ -694,6 +753,11 @@ export class Mailbox {
 				const event = receipt && terminalReplyEvent(receipt);
 				if (event) return Promise.resolve({ event, receipt });
 			}
+		} else if (parsed.kind === "room" || parsed.kind === "lane") {
+			throw new RpcError(
+				"bad_request",
+				`Wait target "${forWhat}" is not available yet.`,
+			);
 		} else {
 			const queued = this.store.unread(
 				me.id,

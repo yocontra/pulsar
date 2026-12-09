@@ -92,7 +92,7 @@ describe("agentSendText", () => {
 			receipt("d", "read"),
 		];
 		expect(agentSendText("m_1", four)).toBe(
-			`Sent m_1 to 4 agents:\n- a: delivered via push\n- b: delivered via push\n- c: queued\n- d: read`,
+			`Sent m_1 to 4 agents:\n- agent:a: delivered via push\n- agent:b: delivered via push\n- agent:c: queued\n- agent:d: read`,
 		);
 
 		const fiveOk = [...four, receipt("e", "queued")];
@@ -102,7 +102,7 @@ describe("agentSendText", () => {
 
 		const fiveWithBad = [...four, receipt("e", "refused", "paused")];
 		expect(agentSendText("m_1", fiveWithBad)).toBe(
-			"Sent m_1 to 5 agents (2 delivered, 1 queued, 1 read, 1 refused):\n- e: refused (paused)",
+			"Sent m_1 to 5 agents (2 delivered, 1 queued, 1 read, 1 refused):\n- agent:e: refused (paused)",
 		);
 	});
 });

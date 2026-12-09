@@ -25,7 +25,7 @@ describe("sentText", () => {
 				[receipt("api", "delivered", { via: "push" })],
 				s,
 			),
-		).toBe("✓ Sent m_1 to api · delivered via push");
+		).toBe("✓ Sent m_1 to agent:api · delivered via push");
 	});
 
 	test("one offline recipient: includes the offline inbox hint", () => {
@@ -36,7 +36,7 @@ describe("sentText", () => {
 				[receipt("api", "queued", { detail: OFFLINE_INBOX_DETAIL })],
 				s,
 			),
-		).toBe(`✓ Replied m_1 to api · queued (${OFFLINE_INBOX_DETAIL})`);
+		).toBe(`✓ Replied m_1 to agent:api · queued (${OFFLINE_INBOX_DETAIL})`);
 	});
 
 	test("many recipients: counts, and lines only for those that did not get it", () => {
@@ -53,7 +53,7 @@ describe("sentText", () => {
 		);
 		expect(out.split("\n")).toEqual([
 			"! Sent m_1 to 4 agents · 2 delivered, 1 queued, 1 refused",
-			"  - d refused (inbound refuse)",
+			"  - agent:d refused (inbound refuse)",
 		]);
 	});
 
@@ -95,16 +95,16 @@ describe("agentsTable", () => {
 			s,
 		).split("\n");
 		expect(out.length).toBe(3);
-		expect(out[0]).toMatch(/^a +\[claude\] +idle +pulsar@main #12$/);
+		expect(out[0]).toMatch(/^agent:a +\[claude\] +idle +pulsar@main #12$/);
 		expect(out[1]).toBe("  ↳ reviewing");
 		expect(out[0]?.indexOf("[claude]")).toBe(out[2]?.indexOf("[claude]"));
-		expect(out.join("\n")).not.toContain("claude:a");
+		expect(out.join("\n")).not.toContain("agent:claude:a");
 	});
 
 	test("verbose adds ids and self-set tags; a selector adds a count", () => {
 		const out = agentsTable([agent("a")], "project=pulsar", s, true);
 		expect(out).toContain("1 agent (project=pulsar)");
-		expect(out).toContain("claude:a");
+		expect(out).toContain("agent:claude:a");
 		expect(out).toContain("role:reviewer");
 	});
 

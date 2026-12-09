@@ -90,9 +90,29 @@ export function useUnderGlass(content: RefObject<HTMLElement | null>) {
 		if (!head || !body) return;
 		let dock: HTMLElement | null = null;
 		let section: Element | null = null;
-		const ro = new ResizeObserver(() => {
-			el.style.setProperty("--p-agent-top", `${head.offsetHeight}px`);
-			el.style.setProperty("--p-dock-h", `${dock?.offsetHeight ?? 0}px`);
+		let lastTop = -1;
+		let lastDock = -1;
+		const setTop = (h: number) => {
+			const px = Math.round(h);
+			if (px !== lastTop) {
+				lastTop = px;
+				el.style.setProperty("--p-agent-top", `${px}px`);
+			}
+		};
+		const setDock = (h: number) => {
+			const px = Math.round(h);
+			if (px !== lastDock) {
+				lastDock = px;
+				el.style.setProperty("--p-dock-h", `${px}px`);
+			}
+		};
+		const heightOf = (entry: ResizeObserverEntry) =>
+			entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+		const ro = new ResizeObserver((entries) => {
+			for (const entry of entries) {
+				if (entry.target === head) setTop(heightOf(entry));
+				else if (entry.target === dock) setDock(heightOf(entry));
+			}
 		});
 		ro.observe(head);
 		// The composer mounts with the agent: watch the session's children.
@@ -110,7 +130,7 @@ export function useUnderGlass(content: RefObject<HTMLElement | null>) {
 			if (dock) ro.unobserve(dock);
 			dock = d;
 			if (dock) ro.observe(dock);
-			else el.style.setProperty("--p-dock-h", "0px");
+			else setDock(0);
 		};
 		bind();
 		return () => {

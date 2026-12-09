@@ -200,7 +200,8 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		expect((await current())?.reach).toBe("push");
 		expect((await current())?.model).toBe("fixture-base");
 	};
-	const prompt = (body: string) => op.call("send", { to: agentId, body });
+	const prompt = (body: string) =>
+		op.call("send", { to: `agent:${agentId}`, body });
 	const user = {
 		kind: "human",
 		login: "test@example.com",
@@ -342,7 +343,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			op.call<{
 				message: { id: string };
 				receipts: { state: string; via: string | null }[];
-			}>("send", { to: agentId, body, priority });
+			}>("send", { to: `agent:${agentId}`, body, priority });
 		const fyi = await sendIdle("fixture-fyi-idle", "fyi");
 		expect(fyi.receipts).toMatchObject([{ state: "queued", via: null }]);
 		// Even a push dispatched by an older daemon must not turn an FYI into a prompt.
@@ -718,7 +719,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		});
 		await until(async () => (await current())?.capabilities?.usage === true);
 		const cancelled = await op.call<{ message: { id: string } }>("send", {
-			to: agentId,
+			to: `agent:${agentId}`,
 			body: "fixture-unobserved-cancel",
 		});
 		const cancelledReceipt = () =>
@@ -834,7 +835,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		);
 		await prompt("fixture-form-question");
 		await until(() => pending()?.kind === "question");
-		expect(await op.call("stop", { agent: agentId })).toMatchObject({
+		expect(await op.call("stop", { agent: `agent:${agentId}` })).toMatchObject({
 			result: "interrupted",
 		});
 		await until(
@@ -852,8 +853,8 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 				Boolean(bridge?.output().includes(`Prepared Stop test ${behavior}`)),
 			);
 			const results = await Promise.all([
-				op.call("stop", { agent: agentId }),
-				op.call("stop", { agent: agentId }),
+				op.call("stop", { agent: `agent:${agentId}` }),
+				op.call("stop", { agent: `agent:${agentId}` }),
 			]);
 			for (const result of results)
 				expect(result).toMatchObject({ result: expected });
@@ -871,7 +872,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		);
 		expect(await control().modes(agentId)).toMatchObject({ canSwitch: false });
 		const behindDetached = await op.call<{ message: { id: string } }>("send", {
-			to: agentId,
+			to: `agent:${agentId}`,
 			body: "fixture-normal-while-busy-detached",
 			priority: "normal",
 		});
@@ -911,7 +912,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			async () =>
 				pending()?.kind === "question" && (await current())?.status === "busy",
 		);
-		expect(await op.call("stop", { agent: agentId })).toMatchObject({
+		expect(await op.call("stop", { agent: `agent:${agentId}` })).toMatchObject({
 			result: "pending",
 		});
 		await until(
@@ -1077,15 +1078,19 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 				) &&
 				Boolean(bridge?.output().includes("Fixture permission 995 child-deny")),
 		);
-		expect(await op.call("stop", { agent: grandchild.id })).toMatchObject({
+		expect(
+			await op.call("stop", { agent: `agent:${grandchild.id}` }),
+		).toMatchObject({
 			result: "unsupported",
 		});
 		const childWait = op.call("wait", {
-			for: `idle:${childAgent.id}`,
+			for: `idle:agent:${childAgent.id}`,
 			timeoutSeconds: 8,
 		});
 		await until(() => daemon.service.waiters.size > 0);
-		expect(await op.call("stop", { agent: childAgent.id })).toMatchObject({
+		expect(
+			await op.call("stop", { agent: `agent:${childAgent.id}` }),
+		).toMatchObject({
 			result: "interrupted",
 		});
 		await until(
@@ -1134,13 +1139,13 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			),
 		);
 		expect((await current())?.status).toBe("busy");
-		expect(await op.call("stop", { agent: agentId })).toMatchObject({
+		expect(await op.call("stop", { agent: `agent:${agentId}` })).toMatchObject({
 			result: "interrupted",
 		});
 		await until(async () => (await current())?.status === "idle");
 		answerable = false;
 		const held = await op.call<{ message: { id: string } }>("send", {
-			to: agentId,
+			to: `agent:${agentId}`,
 			body: "fixture-hold",
 			expectReply: true,
 		});
@@ -1151,7 +1156,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		);
 		const urgent = (body: string) =>
 			op.call<{ message: { id: string } }>("send", {
-				to: agentId,
+				to: `agent:${agentId}`,
 				body,
 				priority: "urgent",
 			});
@@ -1203,7 +1208,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		const heldAcrossReconnect = await op.call<{ message: { id: string } }>(
 			"send",
 			{
-				to: agentId,
+				to: `agent:${agentId}`,
 				body: "fixture-normal-while-busy-restart",
 			},
 		);
@@ -1234,7 +1239,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			state: "queued",
 			via: "pulsar-next-turn",
 		});
-		expect(await op.call("stop", { agent: agentId })).toMatchObject({
+		expect(await op.call("stop", { agent: `agent:${agentId}` })).toMatchObject({
 			result: "interrupted",
 		});
 		await until(
@@ -1248,13 +1253,13 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		const normalBehindTurn = await op.call<{ message: { id: string } }>(
 			"send",
 			{
-				to: agentId,
+				to: `agent:${agentId}`,
 				body: "fixture-normal-while-busy",
 				priority: "normal",
 			},
 		);
 		const secondNormal = await op.call<{ message: { id: string } }>("send", {
-			to: agentId,
+			to: `agent:${agentId}`,
 			body: "fixture-normal-while-busy-second",
 			priority: "normal",
 		});
@@ -1289,7 +1294,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			const uncertainPrompt = await op.call<{ message: { id: string } }>(
 				"send",
 				{
-					to: agentId,
+					to: `agent:${agentId}`,
 					body,
 					expectReply: true,
 				},
@@ -1460,7 +1465,9 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			expect((await current())?.capabilities?.steer).toBe(false);
 			await until(() => Boolean(bridge?.output().includes("Holding")));
 			expect(bridge.output().match(/Holding/g)?.length).toBe(1);
-			expect(await op.call("stop", { agent: agentId })).toMatchObject({
+			expect(
+				await op.call("stop", { agent: `agent:${agentId}` }),
+			).toMatchObject({
 				result: "interrupted",
 			});
 			await until(async () => (await current())?.status === "idle");
@@ -1715,7 +1722,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			() => daemon.service.registry.get(driftId)?.model === "fixture-base",
 		);
 		const refused = await op.call<{ message: { id: string } }>("send", {
-			to: driftId,
+			to: `agent:${driftId}`,
 			body: "fixture-first-settings",
 		});
 		await until(
@@ -1738,7 +1745,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			"fixture-plan",
 		);
 		const first = await op.call<{ message: { id: string } }>("send", {
-			to: configuredId,
+			to: `agent:${configuredId}`,
 			body: "fixture-first-settings",
 		});
 		await until(
@@ -1815,7 +1822,7 @@ test("managed Vibe records unsolicited turns and permissions without treating lo
 	let close = launch();
 	try {
 		await until(() => current()?.status === "idle");
-		await op.call("send", { to: id, body: "fixture-vibe-schedule" });
+		await op.call("send", { to: `agent:${id}`, body: "fixture-vibe-schedule" });
 		await until(() => current()?.status === "busy" && pending().length === 1);
 		expect(pending()[0]).toMatchObject({
 			tool: "Check fixture workspace",
@@ -1834,7 +1841,7 @@ test("managed Vibe records unsolicited turns and permissions without treating lo
 				}),
 			]),
 		);
-		expect(await op.call("stop", { agent: id })).toMatchObject({
+		expect(await op.call("stop", { agent: `agent:${id}` })).toMatchObject({
 			result: "pending",
 		});
 		await until(() => !pending().length);
@@ -1896,7 +1903,11 @@ test("managed Antigravity overlaps urgent prompts and waits before delivering th
 	const current = () => env.daemon.service.registry.get(id);
 	const receipts = (message: string) => env.daemon.store.receipt(message, id);
 	const send = (body: string, priority = "normal") =>
-		op.call<{ message: { id: string } }>("send", { to: id, body, priority });
+		op.call<{ message: { id: string } }>("send", {
+			to: `agent:${id}`,
+			body,
+			priority,
+		});
 	const events = () => env.daemon.service.transcripts.page(id);
 	try {
 		await until(() => current()?.status === "idle");
@@ -2038,10 +2049,10 @@ test.each(["omp", "goose", "mistral-vibe"] as const)(
 			expect(
 				env.daemon.service.registry.view(current()!).capabilities?.steer,
 			).toBe(true);
-			await op.call("send", { to: id, body: "fallback-initial" });
+			await op.call("send", { to: `agent:${id}`, body: "fallback-initial" });
 			await until(() => current()?.status === "busy");
 			const urgent = await op.call<{ message: { id: string } }>("send", {
-				to: id,
+				to: `agent:${id}`,
 				body: "fallback-urgent",
 				priority: "urgent",
 			});

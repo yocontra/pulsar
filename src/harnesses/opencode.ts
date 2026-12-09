@@ -11,7 +11,7 @@ import {
 import { jsonAction, skillFor } from "../setup/actions.ts";
 import { exists, getPath, readJsonc, which } from "../setup/files.ts";
 import { type Agent, isFolderGuess } from "../types.ts";
-import { headAsync } from "../util.ts";
+import { headAsync, statAsync } from "../util.ts";
 import { listOpencodeSubagents } from "./more-subagents.ts";
 import {
 	opencodeGet,
@@ -157,18 +157,36 @@ function requestedTab(args: string): string | null {
 	return id && nativeOpencodeId(id) ? id : null;
 }
 
+let soleTabsCache: {
+	file: string;
+	mtimeMs: number;
+	size: number;
+	tabs: Map<string, string>;
+} | null = null;
+
 async function soleTabs(): Promise<Map<string, string>> {
 	const state =
 		process.env.XDG_STATE_HOME || join(homedir(), ".local", "state");
+	const file = join(state, "opencode/latest/tui/tabs.json");
+	const st = await statAsync(file);
+	if (!st) {
+		soleTabsCache = null;
+		return new Map<string, string>();
+	}
+	if (
+		soleTabsCache &&
+		soleTabsCache.file === file &&
+		soleTabsCache.mtimeMs === st.mtimeMs &&
+		soleTabsCache.size === st.size
+	)
+		return soleTabsCache.tabs;
 	const tabs = new Map<string, string>();
 	try {
-		const rows = JSON.parse(
-			await headAsync(
-				join(state, "opencode/latest/tui/tabs.json"),
-				1024 * 1024,
-			),
-		);
-		if (rows.global?.tabs?.length) return tabs;
+		const rows = JSON.parse(await headAsync(file, 1024 * 1024));
+		if (rows.global?.tabs?.length) {
+			soleTabsCache = { file, mtimeMs: st.mtimeMs, size: st.size, tabs };
+			return tabs;
+		}
 		for (const [cwd, value] of Object.entries(rows.cwd ?? {})) {
 			const list = (value as { tabs?: { sessionID?: string }[] } | null)?.tabs;
 			const id =
@@ -177,7 +195,10 @@ async function soleTabs(): Promise<Map<string, string>> {
 					: undefined;
 			if (typeof id === "string" && nativeOpencodeId(id)) tabs.set(cwd, id);
 		}
-	} catch {}
+		soleTabsCache = { file, mtimeMs: st.mtimeMs, size: st.size, tabs };
+	} catch {
+		soleTabsCache = null;
+	}
 	return tabs;
 }
 
@@ -387,7 +408,7 @@ export const opencode: HarnessDriver = {
 		async deliver(agent, text, priority) {
 			const tab = agent.meta.sessionFrom === "tab";
 			const table = tab
-				? await freshProcessSnapshot(0, "user")
+				? await freshProcessSnapshot(1500, "user")
 				: await processSnapshot(2000, "user");
 			if (!table || !opencodeServiceRunning(table))
 				return {

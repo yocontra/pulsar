@@ -122,7 +122,10 @@ describe("a Claude process that switched sessions", () => {
 		// Messages to the current session reach the moved wait.
 		const op = await operator();
 		closers.push(op);
-		await op.call("send", { to: "lead-session", body: "hello after resume" });
+		await op.call("send", {
+			to: "agent:lead-session",
+			body: "hello after resume",
+		});
 		const got = await waiting;
 		expect(got.event).toBe("message");
 		expect(got.message?.body).toBe("hello after resume");
@@ -206,7 +209,7 @@ describe("a Claude process that switched sessions", () => {
 		const pending = waiter.client
 			.call<{ event: string }>(
 				"wait",
-				{ for: `idle:${name}`, timeoutSeconds: 10 },
+				{ for: `idle:agent:${name}`, timeoutSeconds: 10 },
 				15_000,
 			)
 			.then((r) => {

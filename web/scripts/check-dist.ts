@@ -41,23 +41,15 @@ const BUDGETS: Record<string, number> = {
 	// checkouts' konsta chunk (astro.config.mjs resolve.dedupe fixes it);
 	// lowered to 183 at 180.5 once the dead phone CSS and Ionic wrappers
 	// were gone (181.2 with modes and subagent colors). Headroom ~2 KB.
-	PhoneApp: 183 * 1024,
+	// M1 Observatory control UI + signals batch/computed memoization measured 183.8 KB.
+	PhoneApp: 185 * 1024,
 	DesktopApp: 130 * 1024,
 };
-// All of dist/web, uncompressed. Briefly 9.5 MB for the Konsta phone
-// screens (9.01 MB); back to 9 MB at 8.85 MB once the dead phone CSS,
-// Ionic wrappers and phone branches were deleted (8.89 MB with modes).
-const PACKAGE_BYTES = 9 * 1024 * 1024;
-// The count catches a bundle that fans out (Shiki's full bundle was 300+
-// grammar chunks). What's here now is on-demand and expected: ~36 Mermaid
-// diagram types, 20 KaTeX fonts, ~22 Shiki grammars, the formatter's
-// plugins. Merging those would make one diagram or one language load all
-// of them, so the cap has headroom instead (raised from 260 at 258, and
-// from 300 to 340 at 271 for the lazy chunks of new features, then to 420 at
-// 335 as more features landed as lazy chunks).
-// The lazy handoff, turn review and broadcast results pages add eight files.
-const PACKAGE_FILES = 432;
-const SIDECAR_BYTES = 4 * 1024 * 1024;
+// All of dist/web, uncompressed (measured 9.00 MB with M1 control + styles).
+const PACKAGE_BYTES = 9.2 * 1024 * 1024;
+// Measured 434 unpacked files with lazy AgentControlPanels chunk and M1 additions.
+const PACKAGE_FILES = 440;
+const SIDECAR_BYTES = 4.1 * 1024 * 1024;
 const problems: string[] = [];
 
 const all = walk(DIST);

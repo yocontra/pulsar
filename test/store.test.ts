@@ -181,7 +181,7 @@ describe("migrations", () => {
 		old.close();
 
 		const store = new Store(path);
-		expect(SCHEMA_VERSION).toBe(29);
+		expect(SCHEMA_VERSION).toBe(31);
 		expect(
 			store.db.prepare("SELECT poll FROM search_state LIMIT 1").get(),
 		).toBeUndefined();
@@ -577,6 +577,63 @@ describe("file modes", () => {
 			if (process.platform !== "win32") expect(mode(path)).toBe(0o600);
 		} finally {
 			reopened.db.close();
+		}
+	});
+});
+
+describe("M1 store tables (lineage, archives, profiles, prefs, policy)", () => {
+	test("stores and queries lineage, archives, profiles, project prefs, and control policy", () => {
+		const store = new Store(":memory:");
+		try {
+			expect(store.getAgentControlPolicy()).toBe("confirm");
+			store.setAgentControlPolicy("auto-owned");
+			expect(store.getAgentControlPolicy()).toBe("auto-owned");
+
+			store.setLineage("pi:child", "pi:root", "spawn");
+			store.setLineage("pi:grandchild", "pi:child", "fork");
+			expect(store.getLineage("pi:child")).toEqual({
+				parentId: "pi:root",
+				kind: "spawn",
+			});
+			expect(store.lineageChildren("pi:root")).toEqual(["pi:child"]);
+			expect(store.isDescendantAgent("pi:root", "pi:grandchild")).toBe(true);
+			expect(store.isDescendantAgent("pi:grandchild", "pi:root")).toBe(false);
+
+			store.archiveAgent("pi:child", "operator");
+			expect(store.isArchived("pi:child")).toBe(true);
+			expect([...store.archivedAgentIds()]).toEqual(["pi:child"]);
+			expect(store.unarchiveAgent("pi:child")).toBe(true);
+			expect(store.isArchived("pi:child")).toBe(false);
+
+			const prof = store.upsertProfile({
+				name: "Backend Fast",
+				harness: "claude",
+				model: "sonnet",
+				effort: "medium",
+				mode: "auto",
+				worktree: true,
+				copyEnv: true,
+				tags: ["role:backend", "lang:ts"],
+				promptPrefix: "Run tests first.",
+				setupCmd: "bun install",
+			});
+			expect(store.getProfile("backend fast")?.id).toBe(prof.id);
+			expect(store.listProfiles()).toHaveLength(1);
+			expect(store.deleteProfile(prof.id)).toBe(true);
+			expect(store.listProfiles()).toEqual([]);
+
+			store.setProjectPrefs({
+				root: "/tmp/repo",
+				defaultProfileId: null,
+				copyEnv: false,
+				setupCmd: "make setup",
+			});
+			expect(store.getProjectPrefs("/tmp/repo")).toMatchObject({
+				copyEnv: false,
+				setupCmd: "make setup",
+			});
+		} finally {
+			store.close();
 		}
 	});
 });

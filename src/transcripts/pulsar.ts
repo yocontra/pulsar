@@ -10,18 +10,20 @@ import { receiptLabel } from "../receipt-label.ts";
 /** Every tool the Pulsar MCP server answers, hidden aliases included. */
 export const PULSAR_TOOLS = [
 	"list_agents",
-	"who",
+	"inspect_agent",
 	"send",
-	"ask",
 	"respond",
+	"wait",
+	"inbox",
+	"set_identity",
+	"manage_agent",
+	"who",
+	"ask",
 	"reply",
 	"ack",
 	"done",
 	"nack",
-	"wait",
-	"inbox",
 	"history",
-	"set_identity",
 	"whoami",
 ] as const;
 
@@ -87,9 +89,18 @@ export interface Recipient {
 	selector?: string;
 }
 
-/** `to` in plain words: "*" → everyone, "project=apparish" → everyone on apparish. */
+/** `to` in plain words: "select:*" → everyone, "select:project=apparish" → everyone on apparish. */
 export function recipients(to: string): Recipient[] {
-	const t = to.trim();
+	const raw = to.trim();
+	if (!raw) return [];
+	if (raw === "operator" || raw.startsWith("operator:"))
+		return [{ label: raw }];
+	if (raw.startsWith("room:")) return [{ label: raw }];
+	const t = raw.startsWith("select:")
+		? raw.slice(7).trim()
+		: raw.startsWith("agent:")
+			? raw.slice(6).trim()
+			: raw;
 	if (!t) return [];
 	if (t === "*") return [{ label: "everyone", selector: "*" }];
 	if (!t.includes("=")) return [{ label: t, agent: t }];
@@ -175,7 +186,7 @@ function parseReceipts(text: string): Receipt[] {
 			);
 		if (m)
 			out.push({
-				name: m[1]!,
+				name: m[1]!.replace(/^agent:/, ""),
 				state: receiptLabel({ state: m[2]!, detail: m[3] }),
 				...(m[3] ? { detail: m[3] } : {}),
 			});
@@ -229,7 +240,10 @@ export function parseMessages(text: string): PulsarMessage[] {
 			const rest = head[5] ?? "";
 			cur = {
 				id: head[1]!,
-				from: { name: head[2]!, ...(head[3] ? { harness: head[3] } : {}) },
+				from: {
+					name: head[2]!.replace(/^agent:/, ""),
+					...(head[3] ? { harness: head[3] } : {}),
+				},
 				body: "",
 				ago: head[4]!,
 				...(/ · (urgent|fyi)\b/.exec(rest)
@@ -660,7 +674,7 @@ export function describePulsar(
 			const chips: LineChip[] = [];
 			let text: string | undefined;
 			if (what.startsWith("idle:")) {
-				const who = what.slice(5);
+				const who = what.slice(5).replace(/^agent:/, "");
 				chips.push({ label: who, agent: who });
 				text = "to finish";
 			} else if (what.startsWith("reply:")) text = "a reply";
@@ -694,7 +708,10 @@ export function describePulsar(
 			const q = str(a.question).trim();
 			const sel = str(a.selector).trim();
 			const text =
-				q || (sel && sel !== "*" ? recipients(sel)[0]?.label : undefined);
+				q ||
+				(sel && sel !== "*" && sel !== "select:*"
+					? recipients(sel)[0]?.label
+					: undefined);
 			const facts: string[] = [];
 			if (ran) {
 				const r = parseAgents(out);
@@ -748,6 +765,27 @@ export function describePulsar(
 				chips: search || thread ? [] : chips,
 				...(search ? { text: search } : thread ? { text: thread } : {}),
 				facts,
+			};
+		}
+		case "inspect_agent": {
+			const target = (str(a.target) || str(a.agent_id)).replace(/^agent:/, "");
+			const view = str(a.view) || (str(a.search) ? "search" : "summary");
+			return {
+				...base,
+				verb: o.done ? "Inspected" : "Inspecting",
+				chips: target ? [{ label: target, agent: target }] : [],
+				facts: view ? [view] : [],
+			};
+		}
+		case "manage_agent": {
+			const action = str(a.action) || "manage";
+			const target = str(a.target).replace(/^agent:/, "");
+			const harness = str(a.harness);
+			return {
+				...base,
+				verb: `${action.charAt(0).toUpperCase()}${action.slice(1)}`,
+				chips: target ? [{ label: target, agent: target }] : [],
+				facts: harness ? [harness] : [],
 			};
 		}
 		case "set_identity":

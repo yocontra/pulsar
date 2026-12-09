@@ -402,8 +402,8 @@
 		calc(10px + var(--sal));
 	border-top: var(--hair) solid var(--m-sep);
 	background: var(--m-bar);
-	-webkit-backdrop-filter: saturate(180%) blur(20px);
-	backdrop-filter: saturate(180%) blur(20px);
+	-webkit-backdrop-filter: saturate(150%) blur(12px);
+	backdrop-filter: saturate(150%) blur(12px);
 }
 
 .m-composer .m-prompt {
@@ -549,8 +549,8 @@
 	padding: 0;
 	border-radius: 14px;
 	background: var(--m-bar);
-	-webkit-backdrop-filter: saturate(180%) blur(30px);
-	backdrop-filter: saturate(180%) blur(30px);
+	-webkit-backdrop-filter: saturate(150%) blur(16px);
+	backdrop-filter: saturate(150%) blur(16px);
 	box-shadow: 0 10px 50px rgb(0 0 0 / 22%);
 	overflow: hidden;
 	animation: m-menu-in 0.28s var(--m-ease) both;
@@ -675,8 +675,8 @@
 		max(calc(var(--sab) + 4px), 16px) calc(var(--m-gutter) + var(--sal));
 	border-top: var(--hair) solid var(--m-sep);
 	background: var(--m-bar);
-	-webkit-backdrop-filter: saturate(180%) blur(20px);
-	backdrop-filter: saturate(180%) blur(20px);
+	-webkit-backdrop-filter: saturate(150%) blur(12px);
+	backdrop-filter: saturate(150%) blur(12px);
 }
 
 .m-ap-row {

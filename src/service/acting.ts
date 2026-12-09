@@ -45,6 +45,9 @@ export const ACTING_SCOPE: Record<ActingOp, "agent" | "machine"> = {
 	"agents.mode": "agent",
 	"agents.plan": "agent",
 	"agents.command": "agent",
+	"scripts.run": "agent",
+	"agents.fork": "agent",
+	"agents.archive": "agent",
 };
 
 /** The operator, verified: a passkey session here, or an assertion the home node checked. */

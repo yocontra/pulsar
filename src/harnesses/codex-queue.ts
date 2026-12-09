@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
 import { CodexRpcError, codexRpc } from "./codex-rpc.ts";
 import { CODEX_THREAD_ID } from "./codex-spawn.ts";
 import type { DeliveryResult, ProviderDelivery } from "./types.ts";
@@ -92,15 +91,10 @@ async function submit(
 			...refused("This submission already has a provider receipt."),
 			uncertain: true,
 		};
-	const consumed = async (
-		mayHaveStarted = false,
-	): Promise<DeliveryResult | null> => {
-		for (const pause of mayHaveStarted ? [0, 50, 100, 200] : [0]) {
-			if (pause) await delay(pause);
-			const at = await codexInputPosition(identity, rpc, 2);
-			if (at === 0) return { ...started, confirmed: true };
-			if (at > 0) return { ok: true, via: CONSUMED, confirmed: true };
-		}
+	const consumed = async (): Promise<DeliveryResult | null> => {
+		const at = await codexInputPosition(identity, rpc, 2);
+		if (at === 0) return { ...started, confirmed: true };
+		if (at > 0) return { ok: true, via: CONSUMED, confirmed: true };
 		return null;
 	};
 
@@ -151,7 +145,7 @@ async function submit(
 		: [];
 	if (active || head?.id !== item.id) {
 		if (unloaded) await rpc(resume).catch(() => null);
-		return (await consumed(!head || unloaded)) ?? queued;
+		return (await consumed()) ?? queued;
 	}
 
 	try {
@@ -172,7 +166,7 @@ async function submit(
 	} catch {}
 	// The app server can start the head automatically, including on resume.
 	// Confirm exact consumption if the explicit start misses it.
-	return (await consumed(true)) ?? queued;
+	return (await consumed()) ?? queued;
 }
 
 /** Read only. Absence of the exact provider ID is never grounds to resend it. */

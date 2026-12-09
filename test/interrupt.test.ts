@@ -143,11 +143,7 @@ describe("codex interrupt over the app-server socket", () => {
 			"initialize",
 			"initialized",
 			"thread/turns/list",
-			"initialize",
-			"initialized",
 			"turn/interrupt",
-			"initialize",
-			"initialized",
 			"thread/turns/list",
 		]);
 		expect(calls.find((c) => c.method === "turn/interrupt")!.params).toEqual({

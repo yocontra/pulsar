@@ -30,6 +30,7 @@ const Mobile = lazy<object>(
 const mq = matchMedia(DESKTOP_LAYOUT);
 const isDesktop = signal(mq.matches);
 mq.addEventListener("change", () => {
+	if (mq.matches) delete document.documentElement.dataset.platform;
 	isDesktop.value = mq.matches;
 });
 

@@ -181,7 +181,7 @@ describe("redelivery across machines", () => {
 		const target = agent(b, "target-unknown", "s-target-unknown", 921_002);
 		const remote = await linked(a, target.agent.name);
 		const sent = await alpha.call<{ message: { id: string } }>("send", {
-			to: remote.name,
+			to: `agent:${remote.name}`,
 			body: "send once",
 			expectReply: true,
 		});
@@ -228,7 +228,7 @@ describe("redelivery across machines", () => {
 		const bravo = agent(b, "bravo", "s-bravo", 920_101);
 		const remote = await linked(a, "bravo");
 		const sent = await alpha.call<{ message: { id: string } }>("send", {
-			to: remote.name,
+			to: `agent:${remote.name}`,
 			body: "which port?",
 			expectReply: true,
 		});
@@ -268,7 +268,7 @@ describe("redelivery across machines", () => {
 		await recipient.call("set_identity", { inbound: "refuse" });
 		const remote = await linked(a, recipient.agent.name);
 		const { message } = await sender.call<{ message: { id: string } }>("send", {
-			to: remote.name,
+			to: `agent:${remote.name}`,
 			body: "check the queue",
 			expectReply: true,
 		});
@@ -307,7 +307,7 @@ describe("redelivery across machines", () => {
 			const { message } = await sender.call<{ message: { id: string } }>(
 				"send",
 				{
-					to: remote.name,
+					to: `agent:${remote.name}`,
 					body,
 					expectReply: true,
 				},
@@ -361,7 +361,7 @@ describe("redelivery across machines", () => {
 		const recipient = agent(b, "reply-legacy", "reply-legacy", 920_286);
 		const remote = await linked(a, recipient.agent.name);
 		const { message } = await sender.call<{ message: { id: string } }>("send", {
-			to: remote.name,
+			to: `agent:${remote.name}`,
 			body: "check the report",
 			expectReply: true,
 		});
@@ -407,7 +407,7 @@ describe("redelivery across machines", () => {
 		const quiet = agent(b, "quiet", "s-quiet", 920_301);
 		const remote = await linked(a, "quiet");
 		const sent = await alpha.call<{ message: { id: string } }>("send", {
-			to: remote.name,
+			to: `agent:${remote.name}`,
 			body: "you there?",
 			expectReply: true,
 		});
@@ -429,7 +429,7 @@ describe("redelivery across machines", () => {
 		const worker = agent(b, "worker", "s-worker", 920_501);
 		const remote = await linked(old, "worker");
 		const sent = await sender.call<{ message: { id: string } }>("send", {
-			to: remote.name,
+			to: `agent:${remote.name}`,
 			body: "take this on",
 			expectReply: true,
 		});
@@ -448,7 +448,7 @@ describe("redelivery across machines", () => {
 		const recipient = agent(b, "off-worker", "off-worker", 920_291);
 		const remote = await linked(a, recipient.agent.name);
 		const { message } = await sender.call<{ message: { id: string } }>("send", {
-			to: remote.name,
+			to: `agent:${remote.name}`,
 			body: "deploy when ready",
 			expectReply: true,
 		});

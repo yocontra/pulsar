@@ -188,6 +188,7 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 									href={quick.href}
 									target="_blank"
 									rel="noopener noreferrer"
+									title={status.pr ? "View PR" : quick.label}
 								>
 									<GitPullRequestIcon aria-hidden="true" />
 									{/* The PR chip beside it shows the number and state. */}
@@ -200,6 +201,7 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 									type="button"
 									className="d-btn sm g-main"
 									aria-disabled={quick.disabled ? true : undefined}
+									title={quick.disabled ?? quick.label}
 									onClick={() => {
 										if (!quick.disabled && !busy) run.start(quick.steps);
 									}}

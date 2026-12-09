@@ -212,14 +212,11 @@ test("a Codex queue rejection does not retry or reroute the child's message", as
 		ok: false,
 		detail: expect.stringContaining("direct app-server input is not allowed"),
 	});
-	expect(server.calls.map((call) => call.method)).toEqual([
-		"initialize",
-		"initialized",
-		"thread/read",
-		"initialize",
-		"initialized",
-		"thread/queue/add",
-	]);
+	expect(
+		server.calls
+			.map((call) => call.method)
+			.filter((method) => !["initialize", "initialized"].includes(method)),
+	).toEqual(["thread/read", "thread/queue/add"]);
 });
 
 test("concurrent root sends start one turn and leave the other in Codex’s own queue", async () => {

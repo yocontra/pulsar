@@ -79,10 +79,16 @@ function useToasts() {
 function PhoneAppImpl() {
 	useToasts();
 	useEffect(() => {
-		const t = setTimeout(() => {
-			prefetchIonicLazy();
-			preloadPages();
-		}, 200);
+		const defer =
+			globalThis.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, 0));
+		const t = setTimeout(
+			() =>
+				defer(() => {
+					prefetchIonicLazy();
+					preloadPages();
+				}),
+			400,
+		);
 		return () => clearTimeout(t);
 	}, []);
 	const f = failure.value;

@@ -7,6 +7,7 @@
  */
 
 import {
+	ArrowUpRightIcon,
 	BookMarkedIcon,
 	ChartColumnIcon,
 	CircleDotIcon,
@@ -24,8 +25,15 @@ import {
 	SearchIcon,
 	Share2Icon,
 	ShieldCheckIcon,
+	TerminalIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+	lazy as reactLazy,
+	Suspense,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import type { AgentRow, Approval } from "../api/types.ts";
 import { focusPrompt, promptOnScreen } from "../approval/focus.ts";
 import { ChangesButton } from "../changes/ChangesButton.tsx";
@@ -37,7 +45,7 @@ import { useSharing } from "../features/sharing/register.tsx";
 import { shortModel } from "../lib/format.ts";
 import { lazy } from "../lib/lazy.tsx";
 import { Slot } from "../lib/registry.tsx";
-import { route } from "../lib/router.ts";
+import { navigate, route } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
 import { approvalItem, can, findAgent } from "../lib/store.ts";
 import { showInactive, subagentsLabel } from "../lib/subagents.ts";
@@ -54,10 +62,10 @@ import { useMessageMenu } from "./use-message-menu.ts";
 
 /**
  * The bar gives its title the room: at 400 px or less Find moves into More,
- * and at 360 px or less git does too. Changes stays in the bar when available.
+ * and at 380 px or less git does too. Changes stays in the bar when available.
  */
 const NARROW_FIND = "(max-width: 400px)";
-const NARROW_GIT = "(max-width: 360px)";
+const NARROW_GIT = "(max-width: 380px)";
 
 function useMedia(q: string) {
 	const [on, setOn] = useState(() => matchMedia(q).matches);
@@ -91,10 +99,30 @@ const UsageSheet = lazy<{ agentId: string; onClose: () => void }>(
 	{ layer: true },
 );
 
+const AgentControlPanels = reactLazy(
+	() => import("../features/control/AgentControlPanels.tsx"),
+);
+
+function lineageText(lineage: NonNullable<AgentRow["lineage"]>): string {
+	const parent = lineage.parentName ?? lineage.parentId;
+	switch (lineage.kind) {
+		case "fork":
+			return `Forked from ${parent}`;
+		case "spawn":
+			return `Spawned by ${parent}`;
+		case "handoff":
+			return `Handed off from ${parent}`;
+	}
+}
+
 /** The ••• button and its menu (a Konsta popover anchored to it). */
 const MoreMenu = observer(function MoreMenu({ a }: { a: AgentRow | null }) {
 	const [open, setOpen] = useState(false);
 	const [usageId, setUsageId] = useState<string | null>(null);
+	const [controlMode, setControlMode] = useState<"scripts" | "fork" | null>(
+		null,
+	);
+	const [archiving, setArchiving] = useState(false);
 	const btn = useRef<HTMLIonButtonElement | null>(null);
 	const inRepo = !!useChangesPeek(a?.archived ? "" : (a?.id ?? "")).data
 		?.available;
@@ -102,6 +130,18 @@ const MoreMenu = observer(function MoreMenu({ a }: { a: AgentRow | null }) {
 	const findInMore = useMedia(NARROW_FIND);
 	const sharing = useSharing(a);
 	const items: MenuItem[] = [];
+	const toggleArchive = async (target: AgentRow) => {
+		if (archiving) return;
+		setArchiving(true);
+		try {
+			const { toggleAgentArchive } = await import(
+				"../features/control/AgentControlPanels.tsx"
+			);
+			await toggleAgentArchive(target);
+		} finally {
+			setArchiving(false);
+		}
+	};
 	if (sharing)
 		items.push({
 			label: sharing.shared ? "Make personal" : "Share session",
@@ -115,6 +155,26 @@ const MoreMenu = observer(function MoreMenu({ a }: { a: AgentRow | null }) {
 			disabled: !gitOffered.value.get(a.id),
 			icon: menuIcon(GitBranchIcon),
 			onSelect: () => showGit(a.id),
+		});
+	if (a && !a.archived && !a.id.includes("/sub:")) {
+		if (a.cwd)
+			items.push({
+				label: "Scripts",
+				icon: menuIcon(TerminalIcon),
+				onSelect: () => setControlMode("scripts"),
+			});
+		items.push({
+			label: "Fork",
+			icon: menuIcon(GitForkIcon),
+			onSelect: () => setControlMode("fork"),
+		});
+	}
+	if (a && (!a.archived || a.softArchived) && !a.id.includes("/sub:"))
+		items.push({
+			label: a.softArchived ? "Unarchive" : "Archive",
+			icon: menuIcon(a.softArchived ? ArrowUpRightIcon : FolderIcon),
+			disabled: archiving,
+			onSelect: () => void toggleArchive(a),
 		});
 	if (a && can("usage") && !a.id.includes("/sub:"))
 		items.push({
@@ -153,6 +213,16 @@ const MoreMenu = observer(function MoreMenu({ a }: { a: AgentRow | null }) {
 			{usageId && a?.id === usageId && (
 				<UsageSheet agentId={usageId} onClose={() => setUsageId(null)} />
 			)}
+			{controlMode && a && (
+				<Suspense fallback={null}>
+					<AgentControlPanels
+						agent={a}
+						mode={controlMode}
+						mobile
+						onClose={() => setControlMode(null)}
+					/>
+				</Suspense>
+			)}
 			{a && (
 				<Menu
 					open={open}
@@ -166,11 +236,12 @@ const MoreMenu = observer(function MoreMenu({ a }: { a: AgentRow | null }) {
 	);
 });
 
-function AgentPageImpl({ id }: { id: string }) {
-	const messageMenu = useMessageMenu(id);
-	const content = useRef<HTMLIonContentElement | null>(null);
-	useUnderGlass(content);
-	const a = useAgent(id).data ?? findAgent(id);
+/** Isolated clock observer so the 15 s tick doesn't re-render the whole page. */
+const ApprovalBanner = observer(function ApprovalBanner({
+	id,
+}: {
+	id: string;
+}) {
 	const att = approvalItem(id);
 	// An expired prompt no longer waits on the app: its card says so, and
 	// the banner goes (the shared clock ticks every 15 s).
@@ -181,7 +252,8 @@ function AgentPageImpl({ id }: { id: string }) {
 	useEffect(() => {
 		if (deep && pending) focusPrompt(id, route.peek());
 	}, [deep, pending, id]);
-	const banner = pending && att?.approval && promptOnScreen.value !== id && (
+	if (!pending || !att?.approval || promptOnScreen.value === id) return null;
+	return (
 		<IonToolbar className="p-approval-bar">
 			<button
 				type="button"
@@ -201,6 +273,13 @@ function AgentPageImpl({ id }: { id: string }) {
 			</button>
 		</IonToolbar>
 	);
+});
+
+function AgentPageImpl({ id }: { id: string }) {
+	const messageMenu = useMessageMenu(id);
+	const content = useRef<HTMLIonContentElement | null>(null);
+	useUnderGlass(content);
+	const a = useAgent(id).data ?? findAgent(id);
 	return (
 		<>
 			<AgentBar
@@ -234,11 +313,30 @@ function AgentPageImpl({ id }: { id: string }) {
 				}
 				below={
 					<>
+						{a?.lineage && (
+							<IonToolbar className="p-subs-bar">
+								<div className="px-3 pb-1.5">
+									<button
+										type="button"
+										className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--ds-control-border)] bg-[var(--ds-control)] px-2.5 py-1 text-xs font-medium text-[var(--ds-text-2)] active:bg-[var(--ds-control-hover)]"
+										onClick={() =>
+											navigate({ view: "agent", id: a.lineage!.parentId })
+										}
+									>
+										<GitForkIcon
+											className="size-3 shrink-0"
+											aria-hidden="true"
+										/>
+										<span className="truncate">{lineageText(a.lineage)}</span>
+									</button>
+								</div>
+							</IonToolbar>
+						)}
 						{subagentsLabel(
 							a?.subagents,
 							Boolean(a?.archived) || showInactive.value,
 						) && <SubagentsSection agentId={id} archived={a?.archived} />}
-						{banner}
+						<ApprovalBanner id={id} />
 					</>
 				}
 			/>

@@ -6,7 +6,13 @@ import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 import { newNonce, stepText, useLaunchAttempt } from "./state.ts";
 
-export default observer(function ResumeSession({ agent }: { agent: AgentRow }) {
+export default observer(function ResumeSession({
+	agent,
+	mobile,
+}: {
+	agent: AgentRow;
+	mobile?: boolean;
+}) {
 	const run = useLaunchAttempt(`resume:${agent.id}`);
 	const { launch } = run;
 	const row = useAgent(agent.id);
@@ -51,13 +57,17 @@ export default observer(function ResumeSession({ agent }: { agent: AgentRow }) {
 		<>
 			{" "}
 			{launch?.uncertain ? (
-				<button type="button" className="btn" onClick={run.clear}>
+				<button
+					type="button"
+					className={mobile ? "m-btn" : "btn"}
+					onClick={run.clear}
+				>
 					Dismiss recovery
 				</button>
 			) : (
 				<button
 					type="button"
-					className="btn"
+					className={mobile ? "m-btn" : "btn"}
 					disabled={pending}
 					onClick={() => void resume()}
 				>

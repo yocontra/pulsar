@@ -1,11 +1,14 @@
 import {
+	ArrowUpRightIcon,
 	FolderIcon,
 	GitBranchIcon,
+	GitForkIcon,
 	GitPullRequestIcon,
 	LaptopIcon,
 	SquareIcon,
+	TerminalIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { AgentRow } from "../../api/types.ts";
 import { useChangesPeek } from "../../changes/data.ts";
 import { takeStopAsk, useStopping } from "../../data/index.ts";
@@ -24,6 +27,7 @@ import {
 } from "../../lib/format.ts";
 import { branchLink, prLink, repoLink } from "../../lib/links.ts";
 import { Slot } from "../../lib/registry.tsx";
+import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 
@@ -77,6 +81,22 @@ function LiveStatusImpl({ agent }: { agent: AgentRow }) {
 }
 const LiveStatus = observer(LiveStatusImpl);
 
+const AgentControlPanels = lazy(
+	() => import("../../features/control/AgentControlPanels.tsx"),
+);
+
+function lineageText(lineage: NonNullable<AgentRow["lineage"]>): string {
+	const parent = lineage.parentName ?? lineage.parentId;
+	switch (lineage.kind) {
+		case "fork":
+			return `Forked from ${parent}`;
+		case "spawn":
+			return `Spawned by ${parent}`;
+		case "handoff":
+			return `Handed off from ${parent}`;
+	}
+}
+
 /**
  * Desktop session header: who (avatar, name, live status), where (machine,
  * project, branch, PR) and Stop, which always confirms.
@@ -91,6 +111,10 @@ function DesktopSessionHeaderImpl({
 }) {
 	const inRepo = useChangesPeek(agent?.id ?? "").data?.available;
 	const [confirmId, setConfirmId] = useState<string | null>(null);
+	const [controlMode, setControlMode] = useState<"scripts" | "fork" | null>(
+		null,
+	);
+	const [archiving, setArchiving] = useState(false);
 	const agentId = agent?.id;
 	const canStop = !!agent?.canStop && can("stop");
 	useEffect(() => {
@@ -111,6 +135,19 @@ function DesktopSessionHeaderImpl({
 	const pr = tagValue(agent.tags, "pr");
 	const worktree = tagValue(agent.tags, "worktree");
 	const model = shortModel(agent.model);
+	const isSub = agent.id.includes("/sub:");
+	const toggleArchive = async () => {
+		if (archiving) return;
+		setArchiving(true);
+		try {
+			const { toggleAgentArchive } = await import(
+				"../../features/control/AgentControlPanels.tsx"
+			);
+			await toggleAgentArchive(agent);
+		} finally {
+			setArchiving(false);
+		}
+	};
 	return (
 		<header className="d-session-head session-header">
 			<div className="d-sh-top">
@@ -119,6 +156,19 @@ function DesktopSessionHeaderImpl({
 					<div className="d-sh-line1">
 						<h1 title={`${agent.name} on ${agent.machine}`}>{agent.name}</h1>
 						<LiveStatus agent={agent} />
+						{agent.lineage && (
+							<button
+								type="button"
+								className="inline-flex max-w-[220px] min-w-0 shrink items-center gap-1 rounded-full border border-[var(--ds-control-border)] bg-[var(--ds-control)] px-2 py-0.5 text-xs font-medium text-[var(--ds-text-2)] hover:bg-[var(--ds-control-hover)] hover:text-[var(--ds-text)]"
+								title={lineageText(agent.lineage)}
+								onClick={() =>
+									navigate({ view: "agent", id: agent.lineage!.parentId })
+								}
+							>
+								<GitForkIcon className="size-3 shrink-0" aria-hidden="true" />
+								<span className="truncate">{lineageText(agent.lineage)}</span>
+							</button>
+						)}
 					</div>
 				</div>
 				<div className="d-sh-actions">
@@ -128,6 +178,46 @@ function DesktopSessionHeaderImpl({
 						agent={agent}
 						mobile={false}
 					/>
+					{!agent.archived && !isSub && agent.cwd && (
+						<button
+							type="button"
+							className="d-btn sm"
+							title="Run repository scripts"
+							onClick={() => setControlMode("scripts")}
+						>
+							<TerminalIcon aria-hidden="true" />
+							<span className="d-btn-label">Scripts</span>
+						</button>
+					)}
+					{!agent.archived && !isSub && (
+						<button
+							type="button"
+							className="d-btn sm"
+							title="Fork agent"
+							onClick={() => setControlMode("fork")}
+						>
+							<GitForkIcon aria-hidden="true" />
+							<span className="d-btn-label">Fork</span>
+						</button>
+					)}
+					{(!agent.archived || agent.softArchived) && !isSub && (
+						<button
+							type="button"
+							className="d-btn sm"
+							disabled={archiving}
+							title={agent.softArchived ? "Unarchive agent" : "Archive agent"}
+							onClick={() => void toggleArchive()}
+						>
+							{agent.softArchived ? (
+								<ArrowUpRightIcon aria-hidden="true" />
+							) : (
+								<FolderIcon aria-hidden="true" />
+							)}
+							<span className="d-btn-label">
+								{agent.softArchived ? "Unarchive" : "Archive"}
+							</span>
+						</button>
+					)}
 					{canStop && (
 						<button
 							type="button"
@@ -199,6 +289,15 @@ function DesktopSessionHeaderImpl({
 			</div>
 			{confirmId === agent.id && canStop && (
 				<StopConfirm agent={agent} onClose={() => setConfirmId(null)} />
+			)}
+			{controlMode && (
+				<Suspense fallback={null}>
+					<AgentControlPanels
+						agent={agent}
+						mode={controlMode}
+						onClose={() => setControlMode(null)}
+					/>
+				</Suspense>
 			)}
 		</header>
 	);

@@ -82,10 +82,10 @@ describe("formatPush", () => {
 
 	test("agent and broadcast", () => {
 		expect(formatPush(MSG, AGENT)).toBe(
-			"[pulsar] codex@api (codex, project:api): tighten the refresh lock and add a test\n— agent · reply: respond m_7f3a9c21",
+			"[pulsar] agent:codex@api (codex, project:api): tighten the refresh lock and add a test\n— agent · reply: respond m_7f3a9c21",
 		);
-		expect(formatPush({ ...MSG, to: "*" }, AGENT).split("\n")[0]).toBe(
-			"[pulsar] codex@api (codex, project:api) to all agents: tighten the refresh lock and add a test",
+		expect(formatPush({ ...MSG, to: "select:*" }, AGENT).split("\n")[0]).toBe(
+			"[pulsar] agent:codex@api (codex, project:api) to select:*: tighten the refresh lock and add a test",
 		);
 	});
 

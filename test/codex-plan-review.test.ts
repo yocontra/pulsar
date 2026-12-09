@@ -253,7 +253,10 @@ test("managed Codex reviews a plan and sends the signed choice to the ACP provid
 			key.register(registration),
 		);
 		for (const choice of ["implement_plan", "revise_plan"]) {
-			await op.call("send", { to: agentId, body: "fixture-plan-review" });
+			await op.call("send", {
+				to: `agent:${agentId}`,
+				body: "fixture-plan-review",
+			});
 			const pending = () => approvals.pendingFor(agentId)[0];
 			await until(() => pending()?.kind === "plan");
 			const prompt = pending()!;

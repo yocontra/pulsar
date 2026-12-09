@@ -76,7 +76,7 @@ describe("Claude scanner", () => {
 		closers.push(waiter.client);
 		const pending = waiter.client.call<{ event: string }>(
 			"wait",
-			{ for: "idle:sweep-apparish", timeoutSeconds: 15 },
+			{ for: "idle:agent:sweep-apparish", timeoutSeconds: 15 },
 			20_000,
 		);
 		await roundTrip(waiter.client);

@@ -60,6 +60,8 @@
 .d-app {
 	position: absolute;
 	inset: 0;
+	box-sizing: border-box;
+	padding: var(--sat, 0px) var(--sar, 0px) var(--sab, 0px) var(--sal, 0px);
 	display: grid;
 	grid-template-columns: var(--d-side-w, 296px) minmax(0, 1fr);
 	grid-template-rows: minmax(0, 1fr);
@@ -1510,8 +1512,8 @@ button.d-kpi-card:hover {
 	left: 50%;
 	display: flex;
 	flex-direction: column;
-	width: min(560px, calc(100vw - 48px));
-	max-height: calc(100vh - 96px);
+	width: min(560px, calc(100vw - 48px - var(--sal, 0px) - var(--sar, 0px)));
+	max-height: calc(100vh - 96px - var(--sat, 0px) - var(--sab, 0px));
 	transform: translateX(-50%);
 	border: 1px solid var(--ds-border-strong);
 	border-radius: 16px;
@@ -1527,8 +1529,16 @@ button.d-kpi-card:hover {
 	animation-name: d-pop-in-center;
 }
 .d-pop-top {
-	top: 14vh;
-	max-height: min(560px, calc(100vh - 14vh - 48px));
+	top: max(14vh, calc(var(--sat, 0px) + 16px));
+	max-height: min(
+		560px,
+		calc(
+			100vh -
+			max(14vh, calc(var(--sat, 0px) + 16px)) -
+			48px -
+			var(--sab, 0px)
+		)
+	);
 }
 .d-pop-title {
 	margin: 0;
@@ -1584,7 +1594,7 @@ button.d-kpi-card:hover {
 /* ---------------------------------------------------------------- palette */
 
 .d-palette {
-	width: min(640px, calc(100vw - 48px));
+	width: min(640px, calc(100vw - 48px - var(--sal, 0px) - var(--sar, 0px)));
 }
 .d-pal-input {
 	display: flex;
@@ -1989,7 +1999,8 @@ button.d-kpi-card:hover {
 	align-items: center;
 	justify-content: center;
 	gap: 24px;
-	padding: 48px 24px;
+	padding: calc(48px + var(--sat, 0px)) calc(24px + var(--sar, 0px))
+		calc(48px + var(--sab, 0px)) calc(24px + var(--sal, 0px));
 	background: var(--d-side);
 }
 .d-screen-card {
@@ -2180,7 +2191,8 @@ button.d-kpi-card:hover {
 .d-sh-id {
 	flex: 1;
 	/* The agent's name always has room, however many actions there are. */
-	min-width: 160px;
+	min-width: 140px;
+	overflow: hidden;
 }
 .d-sh-line1 {
 	display: flex;
@@ -2193,15 +2205,16 @@ button.d-kpi-card:hover {
 .d-sh-line1 > .ds-status {
 	position: relative;
 	top: 2px;
-	/* In a crowded header the pill clips before the name does. */
 	min-width: 0;
-	flex-shrink: 4;
+	flex-shrink: 2;
 	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 }
 .d-sh-line1 h1 {
 	margin: 0;
-	/* The name comes first; the status pill takes what is left. */
-	flex-shrink: 0;
+	flex: 0 1 auto;
+	min-width: 84px;
 	max-width: 100%;
 	font-size: 15px;
 	line-height: 20px;
@@ -3050,7 +3063,7 @@ html[data-platform="phone"] .prompt-next button {
 @media (min-width: 1024px) and (pointer: fine) {
 	.toast {
 		left: calc(50% + var(--d-side-w, 296px) / 2);
-		bottom: 24px;
+		bottom: calc(24px + var(--sab, 0px));
 		display: inline-flex;
 		align-items: center;
 		gap: 8px;
@@ -3280,8 +3293,8 @@ html[data-platform="phone"] .prompt-next button {
 }
 /* A prompt with no conversation (the operator's): the inline card, as a dialog. */
 .d-prompt-dialog {
-	width: min(600px, calc(100vw - 48px));
-	max-height: calc(100vh - 80px);
+	width: min(600px, calc(100vw - 48px - var(--sal, 0px) - var(--sar, 0px)));
+	max-height: calc(100vh - 80px - var(--sat, 0px) - var(--sab, 0px));
 }
 .d-prompt-dialog-scroll {
 	overflow-y: auto;
@@ -3358,7 +3371,7 @@ html[data-platform="phone"] .prompt-next button {
 .d-btn-label {
 	white-space: nowrap;
 }
-@container sh (max-width: 1080px) {
+@container sh (max-width: 1280px) {
 	.d-session-head .usage-agent-ctx > span:first-child {
 		display: none;
 	}
@@ -3369,6 +3382,11 @@ html[data-platform="phone"] .prompt-next button {
 		overflow: hidden;
 		clip-path: inset(50%);
 		white-space: nowrap;
+	}
+}
+@container sh (max-width: 1020px) {
+	.d-session-head .ds-status-timer {
+		display: none;
 	}
 }
 @container sh (max-width: 960px) {

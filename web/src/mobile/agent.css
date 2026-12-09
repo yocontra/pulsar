@@ -77,9 +77,8 @@ html.md .p-agent-actions ion-button {
    less git too (AgentPage's NARROW_FIND / NARROW_GIT). Their components stay
    mounted (sheets, find bar). */
 @media (max-width: 400px) {
-	.p-agent-header:not(.p-sub-header)
-		.p-agent-actions
-		.p-find-btn:not(.is-archive) {
+	.p-agent-header .p-agent-actions .p-find-btn:not(.is-archive),
+	.p-sub-header .p-agent-actions ion-button[aria-label="Files"] {
 		display: none;
 	}
 }
@@ -114,29 +113,9 @@ html.md .p-agent-actions ion-button {
 /* ------------------------------------------------------------ composer dock
    The shared Composer (components/Composer.tsx, .m-composer) floats in a
    rounded dock above the home indicator and rides up with the keyboard
-   (--kb). iOS: glass a little denser than Konsta's (text runs under it); Android: a Material
-   surface container. Only these pages: broadcast and node sheets keep
-   their bar. */
-:root {
-	--p-dock-bg: rgba(255, 255, 255, 0.92);
-	--p-dock-ring: rgba(15, 23, 48, 0.14);
-	--p-dock-shadow: 0 8px 28px rgba(12, 18, 38, 0.12);
-}
-@media (prefers-color-scheme: dark) {
-	:root:not([data-theme="light"]) {
-		--p-dock-bg: rgba(20, 24, 36, 0.9);
-		--p-dock-ring: rgba(186, 204, 255, 0.16);
-		--p-dock-shadow:
-			0 10px 32px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(210, 224, 255, 0.06);
-	}
-}
-:root[data-theme="dark"] {
-	--p-dock-bg: rgba(20, 24, 36, 0.9);
-	--p-dock-ring: rgba(186, 204, 255, 0.16);
-	--p-dock-shadow:
-		0 10px 32px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(210, 224, 255, 0.06);
-}
-
+   (--kb). Uses a crisp --ds-surface without heavy blur/saturate filters so
+   scrolling stays responsive. Only these pages: broadcast and node sheets
+   keep their bar. */
 .p-agent .m-composer {
 	margin: 4px calc(10px + var(--sar))
 		max(calc(var(--sab) + 4px), calc(var(--kb, 0px) + 8px), 10px)
@@ -144,12 +123,10 @@ html.md .p-agent-actions ion-button {
 	padding: 6px 10px;
 	border: 0;
 	border-radius: 24px;
-	background: var(--p-dock-bg);
+	background: var(--ds-surface);
 	box-shadow:
-		inset 0 0 0 1px var(--p-dock-ring),
-		var(--p-dock-shadow);
-	-webkit-backdrop-filter: saturate(180%) blur(22px);
-	backdrop-filter: saturate(180%) blur(22px);
+		inset 0 0 0 1px var(--ds-border-strong),
+		var(--ds-shadow-md);
 }
 /* Seamless dock: the outer capsule frames the whole composer, so inner
    inputs and accessory buttons stay clean without competing grey circles. */
@@ -230,17 +207,26 @@ html.md .p-agent .m-composer {
 }
 
 /* ------------------------------------------------------------ under glass
-   iOS: the conversation scrolls under the bar and the dock. IonContent is
-   fullscreen (under the header); SessionView's section fills it, and its
-   column, jump pill, find bar and scroll anchoring inset by the heights
-   useUnderGlass (AgentBar.tsx) measures. The subagent
+   Both iOS and Material position .p-agent-body edge-to-edge inside
+   IonContent so .ds-column and .m-composer apply --sal/--sar once. On iOS,
+   the conversation scrolls under the bar and the dock; useUnderGlass
+   (AgentBar.tsx) measures --p-agent-top and --p-dock-h. The subagent
    page's note sits over its composer, so its dock stays in the flow. */
-html.ios .p-agent .p-agent-body {
+.p-agent .p-agent-body {
 	position: absolute;
 	inset: 0;
 }
 html.ios .p-agent .session.mobile {
 	--ds-conv-inset-top: var(--p-agent-top, 0px);
+}
+html.ios .p-agent .session.mobile:not(.subagent):has(> .session-archive-bar) {
+	--ds-conv-inset-bottom: 0px;
+}
+html.md .p-agent .session.mobile .m-btn {
+	min-height: 44px;
+	border-radius: 22px;
+	background: var(--ds-primary);
+	color: var(--ds-on-primary);
 }
 html.ios .p-agent .session.mobile:not(.subagent) {
 	--ds-conv-inset-bottom: calc(

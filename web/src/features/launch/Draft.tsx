@@ -8,8 +8,9 @@ import {
 	TerminalIcon,
 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { api } from "../../api/client.ts";
+import { api, request } from "../../api/client.ts";
 import type {
+	AgentProfile,
 	LaunchHarness,
 	LaunchOptions,
 	LaunchParams,
@@ -86,6 +87,40 @@ export interface DraftParams {
 	handoff?: string;
 }
 
+interface SavedDraft {
+	machine?: string;
+	cwd?: string | null;
+	harness?: LaunchHarness | null;
+	workspace?: "current" | "worktree";
+	base?: string | null;
+	copyEnv?: boolean;
+	shared?: boolean;
+	profile?: string | null;
+	settings?: LaunchSettings;
+	prompt?: string;
+}
+
+function readSavedDraft(key: string): SavedDraft | null {
+	try {
+		const raw = sessionStorage.getItem(key);
+		return raw ? (JSON.parse(raw) as SavedDraft) : null;
+	} catch {
+		return null;
+	}
+}
+
+function writeSavedDraft(key: string, draft: SavedDraft) {
+	try {
+		sessionStorage.setItem(key, JSON.stringify(draft));
+	} catch {}
+}
+
+function clearSavedDraft(key: string) {
+	try {
+		sessionStorage.removeItem(key);
+	} catch {}
+}
+
 function DraftImpl({
 	params,
 	mobile,
@@ -95,48 +130,133 @@ function DraftImpl({
 }) {
 	const h = hello.value;
 	const [handoff] = useState(() => loadHandoff(params.handoff));
-	const run = useLaunchAttempt(
-		JSON.stringify([
-			"new",
-			params.machine,
-			params.project,
-			params.cwd,
-			...(params.handoff ? [params.handoff] : []),
-		]),
-	);
+	const draftKey = JSON.stringify([
+		"new",
+		params.machine,
+		params.project,
+		params.cwd,
+		...(params.handoff ? [params.handoff] : []),
+	]);
+	const draftStorageKey = `pulsar:draft:${draftKey}`;
+	const run = useLaunchAttempt(draftKey);
 	const [initial] = useState(run.attempt);
+	const [savedDraft] = useState(() => readSavedDraft(draftStorageKey));
 	const [machine, setMachine] = useState(
-		initial?.machine || params.machine || h?.machine || "",
+		initial?.machine ||
+			savedDraft?.machine ||
+			params.machine ||
+			h?.machine ||
+			"",
 	);
 	const [machines, setMachines] = useState<string[]>([]);
 	const [opts, setOpts] = useState<LaunchOptions | null>(null);
 	const [optsError, setOptsError] = useState<string | null>(null);
 	const [cwd, setCwd] = useState<string | null>(
-		initial?.params.cwd || params.cwd || null,
+		initial?.params.cwd || savedDraft?.cwd || params.cwd || null,
 	);
 	const [extraPaths, setExtraPaths] = useState<string[]>([]);
 	const [harness, setHarness] = useState<LaunchHarness | null>(
-		initial?.params.harness ?? null,
+		initial?.params.harness ?? savedDraft?.harness ?? null,
 	);
 	const [settings, setSettings] = useState<LaunchSettings>({
-		model: initial?.params.model,
-		effort: initial?.params.effort,
+		model: initial?.params.model ?? savedDraft?.settings?.model,
+		effort: initial?.params.effort ?? savedDraft?.settings?.effort,
 	});
 	const settingsId = useId();
-	const [shared, setShared] = useState(initial?.params.shared === true);
+	const [shared, setShared] = useState(
+		initial?.params.shared ?? savedDraft?.shared ?? false,
+	);
 	const [workspace, setWorkspace] = useState<"current" | "worktree">(
-		initial?.params.workspace ?? "current",
+		initial?.params.workspace ?? savedDraft?.workspace ?? "current",
+	);
+	const [copyEnv, setCopyEnv] = useState(
+		initial?.params.copyEnv ?? savedDraft?.copyEnv ?? true,
+	);
+	const [envFiles, setEnvFiles] = useState<string[] | null>(null);
+	const [profiles, setProfiles] = useState<AgentProfile[]>([]);
+	const [profileId, setProfileId] = useState<string | null>(
+		initial?.params.profile ?? savedDraft?.profile ?? null,
 	);
 	const [refs, setRefs] = useState<LaunchRefs | null>(null);
 	const [refsLoading, setRefsLoading] = useState(false);
 	const [refsError, setRefsError] = useState<string | null>(null);
-	const [base, setBase] = useState<string | null>(initial?.params.base ?? null);
-	const [hasText, setHasText] = useState(
-		!!(initial?.params.prompt ?? handoff?.body),
+	const [base, setBase] = useState<string | null>(
+		initial?.params.base ?? savedDraft?.base ?? null,
 	);
+	const initialPrompt =
+		initial?.params.prompt ?? savedDraft?.prompt ?? handoff?.body ?? "";
+	const promptRef = useRef(initialPrompt);
+	const [hasText, setHasText] = useState(!!initialPrompt.trim());
 	const ta = useRef<HTMLTextAreaElement>(null);
 	const { launch, error, setError } = run;
 	const elapsed = useElapsed(launch ? launch.startedAt : null);
+
+	// Persist unsaved draft fields across viewport resizes/remounts.
+	const persistDraft = () => {
+		if (run.attempt) return;
+		writeSavedDraft(draftStorageKey, {
+			machine,
+			cwd,
+			harness,
+			workspace,
+			base,
+			copyEnv,
+			shared,
+			profile: profileId,
+			settings,
+			prompt: promptRef.current,
+		});
+	};
+
+	useEffect(() => {
+		persistDraft();
+	}, [
+		machine,
+		cwd,
+		harness,
+		workspace,
+		base,
+		copyEnv,
+		shared,
+		profileId,
+		settings.model,
+		settings.effort,
+	]);
+
+	// Load saved role-based launch profiles.
+	useEffect(() => {
+		const ac = new AbortController();
+		request<{ items: AgentProfile[] }>("/profiles", { signal: ac.signal })
+			.then((res) => {
+				if (!ac.signal.aborted) setProfiles(res.items);
+			})
+			.catch(() => {});
+		return () => ac.abort();
+	}, []);
+
+	// Detect `.env*` files when creating a worktree.
+	useEffect(() => {
+		if (workspace !== "worktree" || !cwd) {
+			setEnvFiles(null);
+			return;
+		}
+		const ac = new AbortController();
+		const mParam =
+			machine && machine !== "auto"
+				? `&machine=${encodeURIComponent(machine)}`
+				: "";
+		request<{ envFiles: string[] }>(
+			`/launch/env-files?cwd=${encodeURIComponent(cwd)}${mParam}`,
+			{ signal: ac.signal },
+		)
+			.then((res) => {
+				if (!ac.signal.aborted) setEnvFiles(res.envFiles);
+			})
+			.catch(() => {
+				if (!ac.signal.aborted) setEnvFiles(null);
+			});
+		return () => ac.abort();
+	}, [workspace, cwd, machine]);
 
 	// Older daemons only expose machines through agent facets.
 	useEffect(() => {
@@ -223,6 +343,7 @@ function DraftImpl({
 					destination: launch.agentId,
 				});
 			run.clear();
+			clearSavedDraft(draftStorageKey);
 			navigate({ view: "agent", id: launch.agentId }, { replace: true });
 		} else if (launch.step === "failed") {
 			if (!launch.uncertain && !launch.nativeFallback) run.clear();
@@ -252,11 +373,19 @@ function DraftImpl({
 	const machineOptions: PickerOption[] = useMemo(() => {
 		const names = new Set([h?.machine ?? "", ...machines, machine]);
 		names.delete("");
-		return [...names].map((m) => ({
-			value: m,
-			label: m,
-			...(m === h?.machine ? { sub: "This machine" } : {}),
-		}));
+		names.delete("auto");
+		return [
+			{
+				value: "auto",
+				label: "Auto (least loaded)",
+				sub: "Pick least loaded machine",
+			},
+			...[...names].map((m) => ({
+				value: m,
+				label: m,
+				...(m === h?.machine ? { sub: "This machine" } : {}),
+			})),
+		];
 	}, [machines, machine, h?.machine]);
 
 	const harnessOptions: PickerOption[] = (opts?.harnesses ?? []).map((x) => ({
@@ -317,6 +446,25 @@ function DraftImpl({
 			cwd !== handoff.sourceCwd ||
 			workspace === "worktree");
 
+	const selectedProfile = profileId
+		? (profiles.find((p) => p.id === profileId) ?? null)
+		: null;
+
+	function applyProfileSelection(p: AgentProfile | null) {
+		if (!p) {
+			setProfileId(null);
+			return;
+		}
+		setProfileId(p.id);
+		if (p.harness) setHarness(p.harness as LaunchHarness);
+		setWorkspace(p.worktree ? "worktree" : "current");
+		setCopyEnv(p.copyEnv);
+		setSettings({
+			...(p.model ? { model: p.model } : {}),
+			...(p.effort ? { effort: p.effort } : {}),
+		});
+	}
+
 	async function submit(text: string) {
 		if (
 			draftWhy ||
@@ -334,6 +482,8 @@ function DraftImpl({
 			harness,
 			workspace,
 			...(workspace === "worktree" && base ? { base } : {}),
+			...(workspace === "worktree" ? { copyEnv } : {}),
+			...(profileId ? { profile: profileId } : {}),
 			...(text.trim() ? { prompt: text } : {}),
 			...(settingsOptions && settings.model?.trim()
 				? { model: settings.model.trim() }
@@ -342,7 +492,8 @@ function DraftImpl({
 				? { effort: settings.effort.trim() }
 				: {}),
 		};
-		await run.run(machine, p);
+		const ok = await run.run(machine, p);
+		if (ok) clearSavedDraft(draftStorageKey);
 	}
 
 	async function useNative() {
@@ -454,7 +605,10 @@ function DraftImpl({
 				testId="launch-workspace"
 			/>
 			{hello.value?.features.includes("session-sharing") && (
-				<label>
+				<label
+					className="lp-chip"
+					style={{ minHeight: mobile ? 44 : 26, height: "auto" }}
+				>
 					<input
 						type="checkbox"
 						checked={shared}
@@ -462,12 +616,6 @@ function DraftImpl({
 					/>{" "}
 					Share session
 				</label>
-			)}
-			{shared && (
-				<p>
-					Everyone admitted by this server can read the full history, direct
-					this agent, and approve actions with its host access.
-				</p>
 			)}
 			{workspace === "worktree" && (
 				<Picker
@@ -486,8 +634,81 @@ function DraftImpl({
 					testId="launch-base"
 				/>
 			)}
+			{workspace === "worktree" && (
+				<label
+					className="lp-chip"
+					style={{ minHeight: mobile ? 44 : 26, height: "auto" }}
+				>
+					<input
+						type="checkbox"
+						checked={copyEnv}
+						onChange={(e) => setCopyEnv(e.target.checked)}
+					/>{" "}
+					Copy .env files
+				</label>
+			)}
 		</>
 	);
+
+	const envHint =
+		workspace === "worktree" && envFiles !== null ? (
+			<p className="m-0 text-center text-xs text-[var(--ds-text-3)]">
+				{envFiles.length > 0
+					? `${envFiles.length} .env ${envFiles.length === 1 ? "file" : "files"} detected: ${envFiles.join(", ")}`
+					: "No .env files found"}
+			</p>
+		) : null;
+
+	const shareWarning = shared ? (
+		<p className="m-0 max-w-[560px] text-center text-xs text-[var(--ds-text-3)]">
+			Everyone admitted by this server can read the full history, direct this
+			agent, and approve actions with its host access.
+		</p>
+	) : null;
+
+	const profileRow =
+		profiles.length > 0 ? (
+			<div
+				className="flex max-w-[760px] flex-wrap items-center justify-center gap-1.5"
+				role="group"
+				aria-label="Launch profiles"
+			>
+				{profileId && (
+					<button
+						type="button"
+						className="lp-chip"
+						style={{ minHeight: mobile ? 44 : 26, height: "auto" }}
+						onClick={() => applyProfileSelection(null)}
+					>
+						Custom / None
+					</button>
+				)}
+				{profiles.map((p) => {
+					const active = profileId === p.id;
+					return (
+						<button
+							key={p.id}
+							type="button"
+							className={`lp-chip${active ? " border-[var(--ds-primary)] bg-[var(--ds-primary-soft)] text-[var(--ds-primary)]" : ""}`}
+							style={{ minHeight: mobile ? 44 : 26, height: "auto" }}
+							aria-pressed={active}
+							title={
+								[
+									p.harness,
+									p.worktree ? "worktree" : "current",
+									p.tags.join(", "),
+								]
+									.filter(Boolean)
+									.join(" · ") || p.name
+							}
+							onClick={() => applyProfileSelection(p)}
+						>
+							<span className="lp-btn-text">{p.name}</span>
+						</button>
+					);
+				})}
+			</div>
+		) : null;
 
 	const sendButton = busy ? (
 		<span className="ld-progress" role="status">
@@ -546,7 +767,15 @@ function DraftImpl({
 		>
 			<div className="ld-body">
 				<div className="ld-hero">{hero}</div>
+				{profileRow}
+				{selectedProfile && selectedProfile.tags.length > 0 && (
+					<p className="m-0 text-center text-xs text-[var(--ds-text-3)]">
+						Profile tags: {selectedProfile.tags.join(", ")}
+					</p>
+				)}
 				{mobile && <div className="ld-chips">{controls}</div>}
+				{envHint}
+				{shareWarning}
 				{settingsOptions && !busy && (
 					<details
 						className="ld-settings"
@@ -664,12 +893,14 @@ function DraftImpl({
 							ref={ta}
 							className="composer-input"
 							placeholder="Ask anything"
-							defaultValue={initial?.params.prompt ?? handoff?.body}
+							defaultValue={initialPrompt}
 							aria-label="First message"
 							disabled={busy}
 							onChange={(e) => {
 								const body = e.currentTarget.value;
+								promptRef.current = body;
 								setHasText(!!body.trim());
+								persistDraft();
 								if (handoff && params.handoff) {
 									try {
 										saveHandoff(params.handoff, { ...handoff, body });

@@ -15,12 +15,15 @@
  */
 
 import { ArrowLeftIcon } from "lucide-react";
-import { type ReactNode, type Ref, useEffect } from "react";
+import { type ReactNode, type Ref, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { CloseX } from "../../components/CloseX.tsx";
 import { IonContent } from "../ionic.ts";
 import { useIonicLazy } from "../lazyIonic.ts";
 import { isMaterial } from "../platform.ts";
+
+const SHORT_SCREEN = "(max-height: 700px)";
+const SHORT_DETENT = 0.85;
 
 type CanDismiss =
 	| boolean
@@ -93,6 +96,13 @@ export function SheetShell({
 	children: ReactNode;
 }) {
 	const lz = useIonicLazy();
+	const [short, setShort] = useState(() => matchMedia(SHORT_SCREEN).matches);
+	useEffect(() => {
+		const mq = matchMedia(SHORT_SCREEN);
+		const onChange = () => setShort(mq.matches);
+		mq.addEventListener("change", onChange);
+		return () => mq.removeEventListener("change", onChange);
+	}, []);
 	// Esc closes (a hardware keyboard on a tablet-sized phone layout).
 	useEffect(() => {
 		if (!open) return;
@@ -103,14 +113,22 @@ export function SheetShell({
 		return () => removeEventListener("keydown", onKey);
 	}, [open, onClose]);
 	if (!lz) return null;
+	const initialBreakpoint =
+		short && initial < SHORT_DETENT ? SHORT_DETENT : initial;
+	const breakpoints =
+		initialBreakpoint !== initial
+			? Array.from(
+					new Set(detents.map((d) => (d === initial ? initialBreakpoint : d))),
+				).sort((a, b) => a - b)
+			: detents;
 	const present = card
 		? {
 				presentingElement:
 					document.querySelector<HTMLElement>("ion-nav") ?? undefined,
 			}
 		: {
-				breakpoints: detents,
-				initialBreakpoint: initial,
+				breakpoints,
+				initialBreakpoint,
 				handle: isMaterial || grabber,
 				...(scrollBody ? { expandToScroll: false } : {}),
 			};

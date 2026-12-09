@@ -531,7 +531,7 @@ test("Antigravity scan adopts a proved MCP process and leaves managed ACP regist
 		await managed.client.call("set_status", { status: "busy" });
 		const sent = await operatorClient.call<{ message: { id: string } }>(
 			"send",
-			{ to: old.agent.id, body: "Keep this unread" },
+			{ to: `agent:${old.agent.id}`, body: "Keep this unread" },
 		);
 		const scan = (sessionId: string) =>
 			daemon.service.registry.runScan("antigravity", {

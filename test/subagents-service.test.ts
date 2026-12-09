@@ -212,7 +212,7 @@ describe("subagents are not agents", () => {
 		const sent = (await (
 			await api("/api/v1/send", {
 				method: "POST",
-				body: JSON.stringify({ to: "*", body: "hello all" }),
+				body: JSON.stringify({ to: "select:*", body: "hello all" }),
 			})
 		).json()) as { receipts: Array<{ agentId: string }> };
 		expect(sent.receipts.map((r) => r.agentId)).toEqual([lead.id]);
@@ -700,7 +700,7 @@ describe("messaging", () => {
 			const sent = await service.mailbox.send(
 				service.registry.operator(),
 				{
-					to: id,
+					to: `agent:${id}`,
 					body: "expired proof test",
 					priority: "normal",
 					replyTo: null,
@@ -803,7 +803,7 @@ describe("messaging", () => {
 			const sender = service.registry.operator();
 			const send = (to: string) =>
 				service.mailbox.send(sender, {
-					to,
+					to: to.includes("=") ? `select:${to}` : `agent:${to}`,
 					body: "native fixture",
 					priority: "normal",
 					replyTo: null,
@@ -900,7 +900,7 @@ describe("messaging", () => {
 			const expired = await service.mailbox.send(
 				sender,
 				{
-					to: id,
+					to: `agent:${id}`,
 					body: "stale address",
 					priority: "normal",
 					replyTo: null,

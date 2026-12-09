@@ -159,7 +159,7 @@ for (const harness of ["pi", "omp"]) {
 				.find((a) => a.pid === process.pid)!;
 			for (const priority of ["urgent", "normal"]) {
 				const sent = await sender.call<{ message: { id: string } }>("send", {
-					to: target.id,
+					to: `agent:${target.id}`,
 					body: priority,
 					priority,
 				});
@@ -214,7 +214,7 @@ test("a native pi host rejects a stale push during an in-process session switch"
 		await until(() => agent()?.meta.resumeKey === "pi:conversation-a");
 		active = "conversation-b";
 		const sent = await sender.call<{ message: { id: string } }>("send", {
-			to: id,
+			to: `agent:${id}`,
 			body: "for conversation A",
 			priority: "urgent",
 		});
@@ -300,7 +300,7 @@ describe("extension busy/idle", () => {
 					.live()
 					.find((agent) => agent.pid === process.pid)!;
 				const pending = await sender.call<{ message: { id: string } }>("send", {
-					to: target.id,
+					to: `agent:${target.id}`,
 					body: "Keep this staged through restart",
 					priority: "normal",
 				});
@@ -355,7 +355,7 @@ describe("extension busy/idle", () => {
 				.live()
 				.find((agent) => agent.pid === process.pid)!;
 			const pending = await sender.call<{ message: { id: string } }>("send", {
-				to: target.id,
+				to: `agent:${target.id}`,
 				body: "Staged for the idle extension",
 				priority: "normal",
 			});

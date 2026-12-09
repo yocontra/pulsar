@@ -112,6 +112,10 @@ export interface AgentRow extends PublicAgent {
 	 * from older daemons and peers, and for agents with none).
 	 */
 	subagents?: SubagentCounts;
+	/** Parent relationship (spawn / fork / handoff), when started from another agent. */
+	lineage?: AgentLineage | null;
+	/** Hidden from main active lists via soft-archive without stopping. */
+	softArchived?: boolean;
 }
 
 /** What a subagent is doing: working, waiting between tasks (a teammate), or finished. */
@@ -1955,6 +1959,14 @@ export interface LaunchParams extends LaunchSettings {
 	prompt?: string;
 	/** The agent's name in Pulsar. */
 	name?: string;
+	/** Saved AgentProfile id or name whose defaults populate unset launch fields. */
+	profile?: string;
+	/** Copy detected `.env*` files into new worktrees (default true). */
+	copyEnv?: boolean;
+	/** Agent id that launched, forked, or handed off to this session. */
+	parentAgentId?: string;
+	/** Relationship between `parentAgentId` and the new agent. */
+	lineageKind?: "spawn" | "fork" | "handoff";
 }
 
 /** `POST /agents/launch` body. */
@@ -2040,6 +2052,8 @@ export interface LaunchOptions {
 	 * `installed` means nothing yet. Absent from older daemons.
 	 */
 	checked?: boolean;
+	/** Auto-detected `.env*` filenames for the requested folder, when probed. */
+	envFiles?: string[];
 }
 
 /** `GET /machines/:m/refs?cwd=`: branches to start a worktree from. */
@@ -2282,4 +2296,90 @@ export interface CommandCatalog {
 	reason?: string;
 	/** The installed CLI is newer than Pulsar's list of its built-in commands. */
 	stale?: boolean;
+}
+
+/** Policy governing agent-to-agent control actions (`manage_agent`). */
+export type AgentControlPolicy = "confirm" | "auto-owned" | "deny";
+
+export interface AgentLineage {
+	parentId: string;
+	parentName?: string;
+	kind: "spawn" | "fork" | "handoff";
+}
+
+export interface AgentProfile {
+	id: string;
+	name: string;
+	harness: string | null;
+	model: string | null;
+	effort: string | null;
+	mode: string | null;
+	worktree: boolean;
+	copyEnv: boolean;
+	tags: string[];
+	promptPrefix: string | null;
+	setupCmd: string | null;
+	updatedAt: number;
+}
+
+export interface ProjectPrefs {
+	root: string;
+	defaultProfileId: string | null;
+	copyEnv: boolean;
+	setupCmd: string | null;
+	updatedAt: number;
+}
+
+export interface RepoScript {
+	id: string;
+	source: "package.json" | "Makefile" | "justfile";
+	name: string;
+	command: string;
+	runner: string;
+}
+
+export interface ScriptRunResult {
+	ok: boolean;
+	exitCode: number | null;
+	stdout: string;
+	stderr: string;
+	durationMs: number;
+}
+
+export type ManageAgentAction =
+	| "spawn"
+	| "fork"
+	| "handoff"
+	| "stop"
+	| "mode"
+	| "resume"
+	| "archive"
+	| "unarchive";
+
+export interface ManageAgentParams {
+	action: ManageAgentAction;
+	target?: string;
+	harness?: LaunchHarness;
+	profile?: string;
+	machine?: string;
+	cwd?: string;
+	branch?: string;
+	base?: string;
+	worktree?: boolean;
+	copyEnv?: boolean;
+	model?: string;
+	effort?: string;
+	mode?: string;
+	prompt?: string;
+	name?: string;
+	tags?: string[];
+}
+
+export interface ManageAgentResult {
+	ok: boolean;
+	action: ManageAgentAction;
+	agentId?: string;
+	launchId?: string;
+	detail?: string;
+	approvedBy?: "policy" | "operator" | "confirm";
 }

@@ -56,8 +56,8 @@ describe("message reads are scoped to the caller", () => {
 		const op = caller();
 		await service.handle(a.c, "tail", {});
 		await service.handle(op.c, "tail", {});
-		await send(b.c, "carol", "secret between bob and carol");
-		await send(b.c, "alice", "hi alice");
+		await send(b.c, "agent:carol", "secret between bob and carol");
+		await send(b.c, "agent:alice", "hi alice");
 		// Tail frames carry {message, recipients}; deliveries are plain messages.
 		const msgs = (evs: typeof a.events) =>
 			evs
@@ -81,7 +81,11 @@ describe("message reads are scoped to the caller", () => {
 			sessionId: "team-conversation",
 		});
 		service.registry.localShared = (a) => (a.id === shared.agent.id ? 1 : 0);
-		const { message } = await send(personal.c, shared.agent.id, "question");
+		const { message } = await send(
+			personal.c,
+			`agent:${shared.agent.id}`,
+			"question",
+		);
 		const hidden = (value: unknown) => {
 			expect(JSON.stringify(value)).not.toContain(personal.agent.id);
 			expect(JSON.stringify(value)).not.toContain(personal.agent.name);
@@ -100,15 +104,17 @@ describe("message reads are scoped to the caller", () => {
 				}),
 			);
 		}
-		await expect(send(shared.c, personal.agent.id, "direct")).rejects.toThrow();
+		await expect(
+			send(shared.c, `agent:${personal.agent.id}`, "direct"),
+		).rejects.toThrow();
 	});
 
 	test("history: another agents' thread reads as missing", async () => {
 		const a = agent({ name: "alice" });
 		const b = agent({ name: "bob" });
 		agent({ name: "carol" });
-		const theirs = await send(b.c, "carol", "secret");
-		const mine = await send(b.c, "alice", "for alice");
+		const theirs = await send(b.c, "agent:carol", "secret");
+		const mine = await send(b.c, "agent:alice", "for alice");
 		for (const p of [
 			{ messageId: theirs.message.id },
 			{ threadId: theirs.message.threadId },
@@ -208,7 +214,7 @@ describe("rate limits", () => {
 		for (let i = 0; i < LIMITS.sendsPerMinute + 5; i++) {
 			const fresh = agent({ name: `spam${i}`, pid: 7777, sessionId: `s${i}` });
 			try {
-				await send(fresh.c, "target", `n${i}`);
+				await send(fresh.c, "agent:target", `n${i}`);
 			} catch (e) {
 				expect((e as { code?: string }).code).toBe("rate_limited");
 				refused++;

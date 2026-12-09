@@ -108,87 +108,222 @@ export function takeFrames(buf: Buffer): { texts: string[]; rest: Buffer } {
 	return { texts, rest: buf };
 }
 
+class PooledCodexClient {
+	private readonly key: string;
+	private readonly sock: Socket;
+	private buf: Buffer = Buffer.alloc(0);
+	private upgraded = false;
+	private nextId = 1;
+	private readonly pending = new Map<
+		number,
+		{ resolve: (v: unknown) => void; reject: (e: Error) => void }
+	>();
+	private idleTimer: NodeJS.Timeout | null = null;
+	private closedError: Error | null = null;
+	readonly ready: Promise<void>;
+	private onUpgrade: (() => void) | null = null;
+
+	constructor(
+		key: string,
+		path: string,
+		experimental: boolean,
+		connectTimeoutMs: number,
+	) {
+		this.key = key;
+		const sock = connect(path);
+		this.sock = sock;
+		const opened = new Promise<void>((resolve) => {
+			this.onUpgrade = resolve;
+		});
+		const timer = setTimeout(() => {
+			this.fail(new Error("codex app-server timed out"));
+		}, connectTimeoutMs);
+		this.sock.on("error", (e) => this.fail(e));
+		this.sock.on("close", () =>
+			this.fail(new Error("codex app-server closed")),
+		);
+		this.sock.on("data", (chunk) => {
+			this.buf = Buffer.concat([this.buf, chunk]);
+			if (!this.upgraded) {
+				const end = this.buf.indexOf("\r\n\r\n");
+				if (end < 0) return;
+				const head = this.buf.subarray(0, end).toString();
+				if (!/^HTTP\/1\.1 101/.test(head)) {
+					this.fail(
+						new Error(`codex app-server refused: ${head.split("\r\n")[0]}`),
+					);
+					return;
+				}
+				this.upgraded = true;
+				this.buf = this.buf.subarray(end + 4);
+				this.onUpgrade?.();
+				this.onUpgrade = null;
+			}
+			const { texts, rest } = takeFrames(this.buf);
+			this.buf = rest;
+			for (const payload of texts) {
+				try {
+					const msg = JSON.parse(payload) as Record<string, unknown>;
+					if (!("id" in msg) || "method" in msg) continue;
+					const entry = this.pending.get(Number(msg.id));
+					if (!entry) continue;
+					this.pending.delete(Number(msg.id));
+					this.updateIdle();
+					const err = msg.error as
+						| { code?: number; message?: string }
+						| undefined;
+					if (err)
+						entry.reject(
+							new CodexRpcError(err.code ?? 0, err.message ?? "error"),
+						);
+					else entry.resolve(msg.result);
+				} catch {}
+			}
+		});
+		this.ready = (async () => {
+			try {
+				sock.write(handshake());
+				await opened;
+				await this.sendRequest(
+					0,
+					"initialize",
+					{
+						clientInfo: { name: "pulsar", version: "1" },
+						// Experimental methods (thread/settings/update) need the opt-in.
+						...(experimental && { capabilities: { experimentalApi: true } }),
+					},
+					connectTimeoutMs,
+				);
+				sock.write(
+					frame(JSON.stringify({ jsonrpc: "2.0", method: "initialized" })),
+				);
+			} finally {
+				clearTimeout(timer);
+			}
+		})();
+		this.ready.catch(() => {});
+	}
+
+	get isClosed(): boolean {
+		return this.closedError !== null || this.sock.destroyed;
+	}
+
+	private fail(err: Error) {
+		if (this.closedError) return;
+		this.closedError = err;
+		if (pool.get(this.key) === this) pool.delete(this.key);
+		if (this.idleTimer) {
+			clearTimeout(this.idleTimer);
+			this.idleTimer = null;
+		}
+		this.onUpgrade = null;
+		for (const entry of this.pending.values()) entry.reject(err);
+		this.pending.clear();
+		this.sock.destroy();
+	}
+
+	private updateIdle() {
+		if (this.pending.size > 0 || this.isClosed) {
+			if (this.idleTimer) {
+				clearTimeout(this.idleTimer);
+				this.idleTimer = null;
+			}
+			this.sock.ref();
+			return;
+		}
+		this.sock.unref();
+		this.idleTimer ??= setTimeout(() => this.close(), 15_000);
+		this.idleTimer.unref();
+	}
+
+	close() {
+		this.fail(new Error("codex app-server closed"));
+	}
+
+	private sendRequest(
+		id: number,
+		method: string,
+		params: unknown,
+		timeoutMs: number,
+	): Promise<unknown> {
+		if (this.closedError) return Promise.reject(this.closedError);
+		this.sock.ref();
+		if (this.idleTimer) {
+			clearTimeout(this.idleTimer);
+			this.idleTimer = null;
+		}
+		return new Promise<unknown>((resolve, reject) => {
+			const timer = setTimeout(() => {
+				this.pending.delete(id);
+				const err = new Error("codex app-server timed out");
+				this.fail(err);
+				reject(err);
+			}, timeoutMs);
+			this.pending.set(id, {
+				resolve: (v) => {
+					clearTimeout(timer);
+					resolve(v);
+				},
+				reject: (e) => {
+					clearTimeout(timer);
+					reject(e);
+				},
+			});
+			this.sock.write(
+				frame(JSON.stringify({ jsonrpc: "2.0", id, method, params })),
+			);
+		});
+	}
+
+	async request(
+		method: string,
+		params: unknown,
+		timeoutMs: number,
+	): Promise<unknown> {
+		await this.ready;
+		if (this.closedError) throw this.closedError;
+		const id = this.nextId++;
+		return this.sendRequest(id, method, params, timeoutMs);
+	}
+}
+
+const pool = new Map<string, PooledCodexClient>();
+
+function acquireClient(
+	path: string,
+	experimental: boolean,
+	timeoutMs: number,
+): { client: PooledCodexClient; reused: boolean } {
+	const key = `${path}\0${experimental ? "1" : "0"}`;
+	const existing = pool.get(key);
+	if (existing && !existing.isClosed) return { client: existing, reused: true };
+	const client = new PooledCodexClient(key, path, experimental, timeoutMs);
+	pool.set(key, client);
+	return { client, reused: false };
+}
+
 /**
- * Opens a session, runs `calls` in order (each after the previous answer)
- * and closes. Resolves with each call's result; rejects on the first error.
+ * Runs `calls` in order over a pooled WebSocket client to the Codex
+ * app-server control socket (reconnecting once if an idle pooled socket closed).
  */
 export async function codexRpc(
 	calls: Array<[method: string, params: unknown]>,
 	opts: { socket?: string; timeoutMs?: number; experimental?: boolean } = {},
 ): Promise<unknown[]> {
 	const path = opts.socket ?? codexControlSocket();
-	const sock: Socket = connect(path);
 	const timeout = opts.timeoutMs ?? 5000;
-	let buf: Buffer = Buffer.alloc(0);
-	let upgraded = false;
-	let waiting: ((msg: Record<string, unknown>) => void) | null = null;
-	let fail: (e: Error) => void = () => {};
-	const failed = new Promise<never>((_, reject) => {
-		fail = reject;
-	});
-	failed.catch(() => {});
-	const timer = setTimeout(() => {
-		fail(new Error("codex app-server timed out"));
-		sock.destroy();
-	}, timeout);
-	sock.on("error", (e) => fail(e));
-	sock.on("close", () => fail(new Error("codex app-server closed")));
-	const opened = new Promise<void>((resolve) => {
-		sock.on("data", (chunk) => {
-			buf = Buffer.concat([buf, chunk]);
-			if (!upgraded) {
-				const end = buf.indexOf("\r\n\r\n");
-				if (end < 0) return;
-				const head = buf.subarray(0, end).toString();
-				if (!/^HTTP\/1\.1 101/.test(head)) {
-					fail(new Error(`codex app-server refused: ${head.split("\r\n")[0]}`));
-					return;
-				}
-				upgraded = true;
-				buf = buf.subarray(end + 4);
-				resolve();
-			}
-			const { texts, rest } = takeFrames(buf);
-			buf = rest;
-			for (const payload of texts)
-				try {
-					const msg = JSON.parse(payload) as Record<string, unknown>;
-					if ("id" in msg && !("method" in msg)) waiting?.(msg);
-				} catch {}
-		});
-	});
-	const send = (o: unknown) => sock.write(frame(JSON.stringify(o)));
-	const ask = (id: number, method: string, params: unknown) =>
-		Promise.race([
-			failed,
-			new Promise<unknown>((resolve, reject) => {
-				waiting = (msg) => {
-					if (msg.id !== id) return;
-					const err = msg.error as
-						| { code?: number; message?: string }
-						| undefined;
-					if (err)
-						reject(new CodexRpcError(err.code ?? 0, err.message ?? "error"));
-					else resolve(msg.result);
-				};
-				send({ jsonrpc: "2.0", id, method, params });
-			}),
-		]);
+	const experimental = Boolean(opts.experimental);
+	let { client, reused } = acquireClient(path, experimental, timeout);
 	try {
-		sock.write(handshake());
-		await Promise.race([failed, opened]);
-		await ask(0, "initialize", {
-			clientInfo: { name: "pulsar", version: "1" },
-			// Experimental methods (thread/settings/update) need the opt-in.
-			...(opts.experimental && { capabilities: { experimentalApi: true } }),
-		});
-		send({ jsonrpc: "2.0", method: "initialized" });
-		const out: unknown[] = [];
-		for (const [i, [method, params]] of calls.entries())
-			out.push(await ask(i + 1, method, params));
-		return out;
-	} finally {
-		clearTimeout(timer);
-		sock.destroy();
+		await client.ready;
+	} catch (e) {
+		if (!reused) throw e;
+		({ client } = acquireClient(path, experimental, timeout));
+		await client.ready;
 	}
+	const out: unknown[] = [];
+	for (const [method, params] of calls) {
+		out.push(await client.request(method, params, timeout));
+	}
+	return out;
 }

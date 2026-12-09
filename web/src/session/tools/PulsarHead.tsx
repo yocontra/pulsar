@@ -7,9 +7,11 @@
 import {
 	CircleUserRoundIcon,
 	ClockIcon,
+	EyeIcon,
 	InboxIcon,
 	ReplyIcon,
 	SendIcon,
+	SlidersHorizontalIcon,
 	UsersIcon,
 } from "lucide-react";
 import { lazy, type ReactNode, useMemo } from "react";
@@ -132,6 +134,8 @@ const ICONS: Record<PulsarTool, ReactNode> = {
 	nack: <ReplyIcon />,
 	wait: <ClockIcon />,
 	list_agents: <UsersIcon />,
+	inspect_agent: <EyeIcon />,
+	manage_agent: <SlidersHorizontalIcon />,
 	who: <UsersIcon />,
 	inbox: <InboxIcon />,
 	history: <InboxIcon />,

@@ -84,7 +84,7 @@ export function PhoneNav() {
 					...want.slice(p).map(preloadPage),
 					...(motionOn ? [loadIonicLazy()] : []),
 				]).catch(() => {}),
-				new Promise((r) => setTimeout(r, 600)),
+				new Promise((r) => setTimeout(r, 100)),
 			]);
 			// Not animated until the transition is in: a failed download inside
 			// IonNav would leave its pages out of step with history.

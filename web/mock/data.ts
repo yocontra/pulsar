@@ -4,7 +4,13 @@
  * builds the same pool. Agents marked `fixed` (the studio machine, which the
  * e2e tests and screenshots rely on) are never touched by live mutation.
  */
-import type { AgentState, Approval, Link, Wake } from "../src/api/types.ts";
+import type {
+	AgentLineage,
+	AgentState,
+	Approval,
+	Link,
+	Wake,
+} from "../src/api/types.ts";
 
 export function rng(seed: number) {
 	let a = seed >>> 0;
@@ -66,6 +72,8 @@ export interface MockAgent {
 	question?: string;
 	/** needs `terminal`: the relayed prompt whose time ran out in the app. */
 	expiredApproval?: Approval;
+	lineage?: AgentLineage;
+	softArchived?: boolean;
 }
 
 export const NOW0 = Date.now();
@@ -427,6 +435,11 @@ export const FIX = {
 		tags: ["fixture:xss"],
 		fixed: true,
 	}),
+};
+FIX.codex.lineage = {
+	parentId: FIX.auth.id,
+	parentName: FIX.auth.name,
+	kind: "fork",
 };
 
 // The rest of studio (42 agents) and the other machines.
@@ -815,6 +828,25 @@ export const OMP_BLOCKS = makeAgent(machines.at(-1)!, "demo", {
 	reach: "push",
 	hasTranscript: true,
 	tags: ["fixture:omp-blocks"],
+	fixed: true,
+});
+
+export const ARCHIVED_FIX = makeAgent(studio, "billing", {
+	name: "billing-cleanup",
+	harness: "claude",
+	model: "claude-sonnet-5",
+	branch: "chore/cleanup-old-hooks",
+	pr: null,
+	worktree: null,
+	status: "idle",
+	activity: "cleaned deprecated webhook listener",
+	lastActive: NOW0 - 7_200_000,
+	statusSince: NOW0 - 7_200_000,
+	inbound: "accept",
+	reach: "push",
+	hasTranscript: true,
+	tags: ["workstream:billing"],
+	softArchived: true,
 	fixed: true,
 });
 

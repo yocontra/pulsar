@@ -249,6 +249,7 @@ const Q = {
 		sort: AgentSort.default("attention"),
 		cursor: optionalText(100),
 		limit: limit(50, 500),
+		archived: z.enum(["exclude", "include", "only"]).optional(),
 	}),
 	facets: z.object({
 		selector: optionalText(4000),
@@ -442,6 +443,52 @@ const LaunchBody = z
 	})
 	.strict();
 const LaunchRefsQuery = z.object({ cwd: z.string().min(1).max(4096) });
+const ProfileBody = z
+	.object({
+		id: z.string().max(128).optional(),
+		name: z.string().trim().min(1).max(128),
+		harness: z.string().max(64).nullable().optional(),
+		model: z.string().max(200).nullable().optional(),
+		effort: z.string().max(64).nullable().optional(),
+		mode: z.string().max(64).nullable().optional(),
+		worktree: z.boolean().optional(),
+		copyEnv: z.boolean().optional(),
+		tags: z.array(z.string().max(64)).max(32).optional(),
+		promptPrefix: z.string().max(4000).nullable().optional(),
+		setupCmd: z.string().max(1000).nullable().optional(),
+	})
+	.strict();
+const ControlPolicyBody = z
+	.object({
+		policy: z.enum(["confirm", "auto-owned", "deny"]),
+	})
+	.strict();
+const ScriptRunBody = z
+	.object({
+		scriptId: z.string().min(1).max(200),
+		assertion: z.unknown().optional(),
+	})
+	.strict();
+const ForkBody = z
+	.object({
+		worktree: z.boolean().optional(),
+		copyEnv: z.boolean().optional(),
+		branch: z.string().max(250).optional(),
+		base: z.string().max(250).optional(),
+		harness: z.string().max(64).optional(),
+		model: z.string().max(200).optional(),
+		effort: z.string().max(64).optional(),
+		profile: z.string().max(128).optional(),
+		prompt: z.string().max(16000).optional(),
+		name: z.string().max(80).optional(),
+		assertion: z.unknown().optional(),
+	})
+	.strict();
+const ArchiveBody = z
+	.object({
+		assertion: z.unknown().optional(),
+	})
+	.strict();
 // The answer is checked against its prompt by the approvals service.
 const Answer = z.record(z.string(), z.unknown()).optional();
 const ApprovalOptionsBody = z
@@ -1905,6 +1952,76 @@ export class HttpTransport {
 				await launches.read(who(c), c.req.param("m"), { op: "launch.options" }),
 			),
 		);
+		api.get("/launch/env-files", async (c) => {
+			const cwd = c.req.query("cwd") ?? "";
+			return c.json({
+				envFiles: await this.service.launchEnvFiles(cwd, who(c)),
+			});
+		});
+		api.get("/profiles", (c) => {
+			this.service.authorize(who(c), "profiles.list");
+			return c.json({ items: this.service.store.listProfiles() });
+		});
+		api.post("/profiles", async (c) => {
+			this.service.authorize(who(c), "profiles.save");
+			const body = parse(ProfileBody, await jsonBody(c));
+			return c.json({
+				profile: this.service.store.upsertProfile({
+					...(body.id ? { id: body.id } : {}),
+					name: body.name,
+					harness: body.harness ?? null,
+					model: body.model ?? null,
+					effort: body.effort ?? null,
+					mode: body.mode ?? null,
+					worktree: body.worktree ?? false,
+					copyEnv: body.copyEnv ?? true,
+					tags: body.tags ?? [],
+					promptPrefix: body.promptPrefix ?? null,
+					setupCmd: body.setupCmd ?? null,
+				}),
+			});
+		});
+		api.patch("/profiles/:id", async (c) => {
+			this.service.authorize(who(c), "profiles.save");
+			const id = c.req.param("id");
+			if (!this.service.store.getProfile(id))
+				throw new RpcError("not_found", `No profile ${id}`);
+			const body = parse(ProfileBody, await jsonBody(c));
+			return c.json({
+				profile: this.service.store.upsertProfile({
+					id,
+					name: body.name,
+					harness: body.harness ?? null,
+					model: body.model ?? null,
+					effort: body.effort ?? null,
+					mode: body.mode ?? null,
+					worktree: body.worktree ?? false,
+					copyEnv: body.copyEnv ?? true,
+					tags: body.tags ?? [],
+					promptPrefix: body.promptPrefix ?? null,
+					setupCmd: body.setupCmd ?? null,
+				}),
+			});
+		});
+		api.delete("/profiles/:id", (c) => {
+			this.service.authorize(who(c), "profiles.delete");
+			const deleted = this.service.store.deleteProfile(c.req.param("id"));
+			if (!deleted) throw new RpcError("not_found", "No such profile");
+			return c.json({ ok: true });
+		});
+		api.get("/settings/control-policy", (c) => {
+			this.service.authorize(who(c), "settings.control_policy");
+			return c.json({
+				policy: this.service.store.getAgentControlPolicy(),
+			});
+		});
+		api.put("/settings/control-policy", async (c) => {
+			this.service.authorize(who(c), "settings.control_policy");
+			requireSession(c);
+			const body = parse(ControlPolicyBody, await jsonBody(c));
+			this.service.store.setAgentControlPolicy(body.policy);
+			return c.json({ policy: body.policy });
+		});
 		api.get("/machines/:m/refs", async (c) => {
 			const q = parse(LaunchRefsQuery, c.req.query());
 			return c.json(
@@ -2167,6 +2284,60 @@ export class HttpTransport {
 				);
 			});
 		// The GitHub issue the agent works on (src/service/issues.ts), read-only.
+		api.get("/agents/:id/scripts", async (c) =>
+			c.json(await this.service.agentScripts(c.req.param("id"), who(c))),
+		);
+		api.post("/agents/:id/scripts/run", async (c) => {
+			const body = parse(ScriptRunBody, await jsonBody(c));
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"scripts.run",
+					{ agent: c.req.param("id") },
+					{ scriptId: body.scriptId },
+					body.assertion,
+				),
+			);
+		});
+		api.post("/agents/:id/fork", async (c) => {
+			const body = parse(ForkBody, await jsonBody(c));
+			const { assertion, ...params } = body;
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"agents.fork",
+					{ agent: c.req.param("id") },
+					params,
+					assertion,
+				),
+			);
+		});
+		api.post("/agents/:id/archive", async (c) => {
+			const raw = await jsonBody(c).catch(() => ({}));
+			const body = parse(ArchiveBody, raw);
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"agents.archive",
+					{ agent: c.req.param("id") },
+					{ unarchive: false },
+					body.assertion,
+				),
+			);
+		});
+		api.post("/agents/:id/unarchive", async (c) => {
+			const raw = await jsonBody(c).catch(() => ({}));
+			const body = parse(ArchiveBody, raw);
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"agents.archive",
+					{ agent: c.req.param("id") },
+					{ unarchive: true },
+					body.assertion,
+				),
+			);
+		});
 		api.get("/agents/:id/issue", async (c) => {
 			const id = c.req.param("id");
 			this.service.authorize(who(c), "transcript.read", id);

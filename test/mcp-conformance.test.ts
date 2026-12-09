@@ -165,24 +165,18 @@ const s = (
 const BAD_ARGS: Array<[string, unknown]> = [
 	["list_agents", { selector: 1 }],
 	["list_agents", { include_gone: "yes" }],
-	["who", {}],
-	["who", { question: "" }],
-	["who", { question: 5 }],
+	["inspect_agent", {}],
+	["inspect_agent", { target: 7 }],
 	["send", {}],
-	["send", { to: "a" }],
+	["send", { to: "agent:a" }],
 	["send", { to: "", body: "b" }],
-	["send", { to: "a", body: "b", priority: "high" }],
-	["send", { to: "a", body: "b", expect_reply: 1 }],
-	["reply", { message_id: "", body: "x" }],
-	["reply", { message_id: "m", body: "x", priority: 3 }],
+	["send", { to: "agent:a", body: "b", priority: "high" }],
+	["send", { to: "agent:a", body: "b", expect_reply: 1 }],
 	["inbox", { limit: 0 }],
 	["inbox", { limit: 101 }],
 	["inbox", { limit: 2.5 }],
 	["inbox", { limit: "3" }],
 	["inbox", { mark_read: "no" }],
-	["ask", { to: "a", body: "b", timeout_seconds: 4 }],
-	["ask", { to: "a", body: "b", timeout_seconds: 100000 }],
-	["ask", { to: "a", body: "b", timeout_seconds: 7.5 }],
 	["wait", { for: 3 }],
 	["wait", { timeout_seconds: 0 }],
 	["wait", { timeout_seconds: 99999 }],
@@ -190,9 +184,6 @@ const BAD_ARGS: Array<[string, unknown]> = [
 	["set_identity", { tags_add: [1] }],
 	["set_identity", { inbound: "maybe" }],
 	["set_identity", { activity: null }],
-	["history", { limit: 0 }],
-	["history", { limit: 201 }],
-	["history", { message_id: 7 }],
 	["send", []],
 	["send", "x"],
 	["send", null],
@@ -255,26 +246,38 @@ function script(selfId: string): Step[] {
 		),
 		s("string id", () => req("abc", "ping"), { expect: ["abc"] }),
 		// Good calls.
-		s("whoami", (id) => call(id, "whoami", {})),
-		s("whoami without arguments", (id) => call(id, "whoami")),
-		s("whoami with extra arguments", (id) => call(id, "whoami", { zzz: 1 })),
-		s("whoami with _meta", (id) =>
-			call(id, "whoami", {}, { _meta: { progressToken: 7 } }),
+		s("identity", (id) => call(id, "set_identity", {})),
+		s("identity without arguments", (id) => call(id, "set_identity")),
+		s("identity with extra arguments", (id) =>
+			call(id, "set_identity", { zzz: 1 }),
+		),
+		s("identity with _meta", (id) =>
+			call(id, "set_identity", {}, { _meta: { progressToken: 7 } }),
 		),
 		s("list_agents", (id) => call(id, "list_agents", {})),
 		s("list_agents selector", (id) =>
-			call(id, "list_agents", { selector: "harness=pi" }),
+			call(id, "list_agents", { selector: "select:harness=pi" }),
 		),
-		s("who", (id) => call(id, "who", { question: "who is on work" })),
+		s("list_agents question", (id) =>
+			call(id, "list_agents", { question: "who is on work" }),
+		),
+		s("inspect_agent", (id) => call(id, "inspect_agent", { target: selfId })),
 		s("send", (id) => call(id, "send", { to: selfId, body: "hello" })),
 		s("send to nobody", (id) =>
+			call(id, "send", { to: "agent:nobody-here", body: "x" }),
+		),
+		s("send bare address", (id) =>
 			call(id, "send", { to: "nobody-here", body: "x" }),
 		),
-		s("reply unknown", (id) =>
-			call(id, "reply", { message_id: "m_nope", body: "x" }),
+		s("respond unknown", (id) =>
+			call(id, "respond", {
+				message_id: "m_nope",
+				state: "reply",
+				text: "x",
+			}),
 		),
 		s("inbox", (id) => call(id, "inbox", { limit: 5, mark_read: false })),
-		s("history", (id) => call(id, "history", { query: "zzz-none" })),
+		s("inbox query", (id) => call(id, "inbox", { query: "zzz-none" })),
 		s("set_identity", (id) =>
 			call(id, "set_identity", {
 				activity: "testing",
@@ -282,8 +285,13 @@ function script(selfId: string): Step[] {
 			}),
 		),
 		s("wait", (id) => call(id, "wait", { timeout_seconds: 1 })),
-		s("ask nobody", (id) =>
-			call(id, "ask", { to: "nobody-here", body: "q", timeout_seconds: 5 }),
+		s("send await nobody", (id) =>
+			call(id, "send", {
+				to: "agent:nobody-here",
+				body: "q",
+				await_reply: true,
+				timeout_seconds: 5,
+			}),
 		),
 		// Bad calls.
 		...BAD_ARGS.map(([tool, args]) =>
@@ -332,7 +340,9 @@ function script(selfId: string): Step[] {
 		),
 		{
 			name: "line over 10 MB",
-			lines: [call(9300, "whoami", { pad: "z".repeat(11 * 1024 * 1024) })],
+			lines: [
+				call(9300, "set_identity", { pad: "z".repeat(11 * 1024 * 1024) }),
+			],
 			expect: [],
 			ms: 3000,
 		},
@@ -368,7 +378,7 @@ async function runScript(): Promise<Record<string, unknown>> {
 				clientInfo: { name: "c", version: "0" },
 			}),
 		);
-		raw.write(call(-1, "whoami", {}));
+		raw.write(call(-1, "set_identity", {}));
 		await raw.waitFor([-1]);
 		const who = raw.seen.find((m) => m.id === -1) as {
 			result: { content: { text: string }[] };
@@ -414,147 +424,7 @@ async function runScript(): Promise<Record<string, unknown>> {
  * entry rewrites the recorded baseline step.
  */
 type Recorded = Array<Record<string, unknown>>;
-const INTENDED: Record<string, (old: Recorded, got: Recorded) => Recorded> = {
-	// The SDK server advertised `resources.subscribe` but had no handler.
-	"resources/subscribe": (old) =>
-		old.map((m) => ({ jsonrpc: "2.0", id: m.id, result: {} })),
-	"resources/unsubscribe": (old) =>
-		old.map((m) => ({ jsonrpc: "2.0", id: m.id, result: {} })),
-	// The SDK transport stopped reading stdin after a line over its 10 MB
-	// buffer (a deaf server); the line is now dropped and serving goes on.
-	"ping after the long line": (old, got) =>
-		old.length === 0 && got.length === 1 && got[0]?.result ? got : old,
-	// Durable delivery (docs/delivery.md) added the ack, done and nack tools
-	// and one instructions line.
-	...Object.fromEntries(
-		[
-			"2025-11-25",
-			"2025-06-18",
-			"2025-03-26",
-			"2024-11-05",
-			"2024-10-07",
-			"2099-01-01",
-			"x",
-		].map((v) => [`initialize ${v}`, withNewInstructions]),
-	),
-	// The tools were consolidated to six (list_agents, send, respond, wait,
-	// inbox, set_identity), then inspect_agent was added; the 1.x names stay
-	// callable but are not listed.
-	"tools/list": withToolSet,
-	"tools/list with cursor": withToolSet,
-	// Agent lists carry each id in the agent's line, not on a line of its own.
-	list_agents: withIdInLine,
-	"list_agents selector": withIdInLine,
-	who: (old, got) =>
-		withIdInLine(old, got).map((m) => {
-			const c = (
-				m as { result?: { content?: Array<{ type: string; text: string }> } }
-			)?.result?.content?.[0];
-			if (!c || typeof c.text !== "string") return m;
-			const filtered = c.text
-				.replace(/^- [^\n]*\(<self>\)[^\n]*\n(?: {4}[^\n]*\n?)*/gm, "")
-				.trimEnd();
-			return {
-				...m,
-				result: { content: [{ ...c, text: filtered }] },
-			};
-		}),
-	// The identity leaves out empty fields and the defaults (accept, push).
-	whoami: compactIdentity,
-	"whoami with _meta": compactIdentity,
-	"whoami with extra arguments": compactIdentity,
-	"whoami without arguments": compactIdentity,
-	// set_identity returns the whole identity (what whoami printed).
-	set_identity: (old, got) => {
-		const t = (
-			got[0] as { result?: { content?: { text: string }[] } } | undefined
-		)?.result?.content?.[0]?.text;
-		return t?.startsWith("You are ") && t.includes("activity: testing")
-			? got
-			: old;
-	},
-};
-
-const LISTED = [
-	"list_agents",
-	"inspect_agent",
-	"send",
-	"respond",
-	"inbox",
-	"wait",
-	"set_identity",
-];
-/** Tools whose definition did not change: they must match the recording. */
-const UNCHANGED = new Set<string>();
-
-type Result = { result?: Record<string, unknown> };
-
-/** The new identity when it is the compact one (no empty fields). */
-function compactIdentity(old: Recorded, got: Recorded): Recorded {
-	const t = (
-		got[0] as { result?: { content?: { text: string }[] } } | undefined
-	)?.result?.content?.[0]?.text;
-	return t?.startsWith("You are ") &&
-		t.includes("harness: ") &&
-		!t.includes(": -")
-		? got
-		: old;
-}
-
-/** The recorded agent list when the new one moved each `id:` line and dropped `You are …`. */
-function withIdInLine(old: Recorded, got: Recorded): Recorded {
-	const text = (r: Record<string, unknown> | undefined) =>
-		(r as { result?: { content?: { text: string }[] } } | undefined)?.result
-			?.content?.[0]?.text;
-	const moved = (t: string) => {
-		const lines: string[] = [];
-		let agent = -1;
-		for (const line of t.replace(/\nYou are [^\n]+\.\s*$/, "").split("\n")) {
-			const id = /^ {2}id: (\S+)$/.exec(line);
-			if (id && agent >= 0) lines[agent] += ` · id=${id[1]}`;
-			else {
-				if (line.startsWith("- ")) agent = lines.length;
-				lines.push(line);
-			}
-		}
-		return lines.join("\n");
-	};
-	return old.map((m, i) => {
-		const was = text(m);
-		const now = text(got[i]);
-		return was !== undefined && now === moved(was)
-			? (got[i] as Record<string, unknown>)
-			: m;
-	});
-}
-
-/** The recorded answers with the new instructions text. */
-function withNewInstructions(old: Recorded, got: Recorded): Recorded {
-	const text = (got[0] as Result | undefined)?.result?.instructions;
-	return old.map((m) => {
-		const r = (m as Result).result;
-		return r && "instructions" in r
-			? { ...m, result: { ...r, instructions: text } }
-			: m;
-	});
-}
-
-/** The listed tools: exactly LISTED, with unchanged ones as recorded. */
-function withToolSet(old: Recorded, got: Recorded): Recorded {
-	const listed = ((got[0] as Result | undefined)?.result?.tools ??
-		[]) as Array<{ name: string }>;
-	if (listed.map((t) => t.name).join() !== LISTED.join()) return old;
-	return old.map((m) => {
-		const r = (m as Result).result;
-		const tools = r?.tools as Array<{ name: string }> | undefined;
-		if (!r || !tools) return m;
-		const recorded = new Map(tools.map((t) => [t.name, t]));
-		const merged = listed.map((t) =>
-			UNCHANGED.has(t.name) ? (recorded.get(t.name) ?? t) : t,
-		);
-		return { ...m, result: { ...r, tools: merged } };
-	});
-}
+const INTENDED: Record<string, (old: Recorded, got: Recorded) => Recorded> = {};
 
 describe("differential: same answers as the SDK server", () => {
 	test(
@@ -623,6 +493,7 @@ describe.skipIf(RECORD)("the SDK client", () => {
 					"inbox",
 					"inspect_agent",
 					"list_agents",
+					"manage_agent",
 					"respond",
 					"send",
 					"set_identity",
@@ -631,10 +502,11 @@ describe.skipIf(RECORD)("the SDK client", () => {
 			);
 			const args: Record<string, Record<string, unknown>> = {
 				inbox: {},
-				inspect_agent: { agent_id: "nobody-here" },
+				inspect_agent: { target: "agent:nobody-here" },
 				list_agents: {},
+				manage_agent: { action: "stop", target: "agent:nobody-here" },
 				respond: { message_id: "m_x", state: "working" },
-				send: { to: "nobody-here", body: "x" },
+				send: { to: "agent:nobody-here", body: "x" },
 				set_identity: { activity: "sdk" },
 				wait: { timeout_seconds: 1 },
 			};
@@ -684,7 +556,7 @@ describe.skipIf(RECORD)("the SDK client", () => {
 			await expect(pending).rejects.toThrow();
 			// Still serving, and a progress token in _meta is accepted.
 			const r = (await c.callTool(
-				{ name: "whoami", arguments: {} },
+				{ name: "set_identity", arguments: {} },
 				undefined,
 				{
 					onprogress: () => {},
@@ -700,7 +572,7 @@ describe.skipIf(RECORD)("the SDK client", () => {
 		const { c } = await client("opencode", "");
 		try {
 			const r = (await c.callTool({
-				name: "whoami",
+				name: "set_identity",
 				arguments: {},
 				_meta: { "ai.opencode/sessionID": "ses_conformance" },
 			})) as { content: { text: string }[] };

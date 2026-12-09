@@ -69,6 +69,16 @@ export const OPS = [
 	"pool.change",
 	/** The last-resort typed word for a presence check (a terminal only). */
 	"presence.word",
+	/** Unified agent control (`manage_agent`): spawn, fork, handoff, stop, mode, resume, archive, unarchive. */
+	"manage_agent",
+	/** Zero-config script discovery (`package.json`, `Makefile`, `justfile`) & execution. */
+	"scripts.list",
+	"scripts.exec",
+	/** Profile CRUD and agent-control policy settings. */
+	"profiles.list",
+	"profiles.save",
+	"profiles.delete",
+	"settings.control_policy",
 ] as const;
 
 /**
@@ -97,6 +107,12 @@ export const ACTING_OPS = [
 	"agents.plan",
 	/** Run a slash command in an agent's session: typed into its terminal, or its harness's API. */
 	"agents.command",
+	/** Run an auto-detected repository script in an agent's workspace. */
+	"scripts.run",
+	/** Fork an existing agent into a new session / worktree. */
+	"agents.fork",
+	/** Soft-archive or unarchive an agent. */
+	"agents.archive",
 ] as const;
 
 /**
@@ -227,6 +243,12 @@ const USER_OPS: ReadonlySet<Op> = new Set<Op>([
 	"hosted",
 	"usage",
 	"diagnostics",
+	"manage_agent",
+	"scripts.list",
+	"profiles.list",
+	"profiles.save",
+	"profiles.delete",
+	"settings.control_policy",
 ]);
 
 /** What the human operator may do only with a passkey session (`verified`, Prove Human). */
@@ -304,6 +326,11 @@ export function authorize(principal: Principal, op: Op, target?: string) {
 			// The last-resort word is typed by a person at a terminal.
 			if (op === "presence.word")
 				throw new RpcError("forbidden", "the word is typed at a terminal");
+			if (op === "scripts.exec")
+				throw new RpcError(
+					"forbidden",
+					"agents cannot run arbitrary scripts directly over RPC",
+				);
 			if (PASSKEY_OPS.has(op))
 				throw new RpcError(
 					"forbidden",

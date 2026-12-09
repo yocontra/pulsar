@@ -174,18 +174,18 @@ const inspect = (p: Record<string, unknown>) =>
 	relay.service.handle(reader, "agents.inspect", p) as Promise<InspectResult>;
 
 test("an agent reads another machine's agent, by address and by name", async () => {
-	const r = await inspect({ agent: address });
+	const r = await inspect({ agent: `agent:${address}` });
 	expect(r.text).toContain("Latest request: Port the parser to the new API");
 	expect(r.text).toContain("Last reply: Half done");
 	expect(r.text).toContain("1 ahead");
-	const byName = await inspect({ agent: "hotel" });
+	const byName = await inspect({ agent: "agent:hotel" });
 	expect(byName.text).toContain("Port the parser");
-	const brief = await inspect({ agent: address, view: "brief" });
+	const brief = await inspect({ agent: `agent:${address}`, view: "brief" });
 	expect(brief.text).toContain("it is on another machine");
 });
 
 test("view=files brings the transcript and a patch that applies in a clean clone", async () => {
-	const r = await inspect({ agent: address, view: "files" });
+	const r = await inspect({ agent: `agent:${address}`, view: "files" });
 	const byName: Record<string, string> = Object.fromEntries(
 		r.files!.map((f) => [basename(f.path), f.path]),
 	);

@@ -14,6 +14,7 @@
  * each part means (the tag, `respond`, attempts) is explained once, in the
  * MCP instructions and the pulsar skill, not in every message.
  */
+import { agentAddr, stripAgentPrefix } from "./address.ts";
 import { HUMAN_TAG, neutralizeHumanTag, operatorName } from "./human-tag.ts";
 import type { Agent, Message } from "./types.ts";
 
@@ -94,12 +95,12 @@ export function formatPush(
 	const origin = [from.harness, from.project ? `project:${from.project}` : null]
 		.filter(Boolean)
 		.join(", ");
-	const to = msg.to === "*" ? " to all agents" : "";
+	const to = msg.to === "*" || msg.to === "select:*" ? " to select:*" : "";
 	// The terminal's sender is named "operator": say what it is.
 	if (from.harness === "cli" && from.name === "operator")
 		return frame(`[pulsar] the terminal (pulsar CLI)${to}:`, NOT_VERIFIED);
 	return frame(
-		`[pulsar] ${inline(from.name)} (${inline(origin)})${to}:`,
+		`[pulsar] ${agentAddr(inline(from.name))} (${inline(origin)})${to}:`,
 		AGENT_NOTE,
 	);
 }
@@ -124,7 +125,7 @@ export interface ParsedPush {
 
 const TAG_LINE = /^\[human operator - ([^\]\n]+)\](?: (.*))?$/;
 const AGENT_LINE =
-	/^\[pulsar\] (.+?) \(([^()\n]*)\)(?: to all agents)?:(?: (.*))?$/;
+	/^\[pulsar\] (.+?) \(([^()\n]*)\)(?: to (?:all agents|select:\*))?:(?: (.*))?$/;
 const APP_LINE =
 	/^\[pulsar\] Pulsar app on (.+?) \(not verified as your operator\):(?: (.*))?$/;
 const FOOTER_LINE =
@@ -196,7 +197,7 @@ function parseCurrent(text: string): ParsedPush | null {
 	if (agent)
 		return {
 			sender: "agent",
-			from: agent[1]!,
+			from: stripAgentPrefix(agent[1]!),
 			body: body(agent[3]),
 			...common,
 		};

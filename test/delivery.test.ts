@@ -149,7 +149,7 @@ describe("redelivery after a session restart", () => {
 	test("B's session dies after delivery, before ack: redelivered when it resumes; A's ask gets the reply", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { pid: 910_501 });
-		const q = await ask(a, b.agent.name, "which port?");
+		const q = await ask(a, `agent:${b.agent.name}`, "which port?");
 		await until(() => b.pushes.length === 1);
 		expect(b.pushes[0]!.message.attempt ?? 1).toBe(1);
 
@@ -177,7 +177,7 @@ describe("redelivery after a session restart", () => {
 	test("a reconnect of the same process is not a restart: no second push, attempt stays 1", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { pid: 910_601 });
-		const q = await ask(a, b.agent.name, "still 1?");
+		const q = await ask(a, `agent:${b.agent.name}`, "still 1?");
 		await until(() => b.pushes.length === 1);
 		await b.kill();
 		const b2 = await session("s-b", { pid: 910_601 });
@@ -191,7 +191,7 @@ describe("redelivery after a session restart", () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { pid: 910_701 });
 		const sent = await a.call<SendResult>("send", {
-			to: b.agent.name,
+			to: `agent:${b.agent.name}`,
 			body: "fyi only",
 		});
 		await until(() => b.pushes.length === 1);
@@ -207,7 +207,7 @@ describe("redelivery after a session restart", () => {
 		const b = await session("s-b", { over: { project: "grp" } });
 		const c = await session("s-c", { over: { project: "grp" } });
 		const sent = await a.call<SendResult>("send", {
-			to: "project=grp",
+			to: "select:project=grp",
 			body: "anyone?",
 			expectReply: true,
 		});
@@ -227,7 +227,7 @@ describe("redelivery after a session restart", () => {
 		const b = await session("s-b", { acks: true, over: { project: "grp2" } });
 		const c = await session("s-c", { acks: true, over: { project: "grp2" } });
 		const sent = await a.call<SendResult>("send", {
-			to: "project=grp2",
+			to: "select:project=grp2",
 			body: "anyone?",
 			expectReply: true,
 		});
@@ -246,7 +246,7 @@ describe("sessions without a pid", () => {
 		const a = await session("s-a");
 		const over = { pid: null, meta: { gen: "proc-1" } };
 		const b = await session("s-np", { over });
-		const q = await ask(a, b.agent.name, "one?");
+		const q = await ask(a, `agent:${b.agent.name}`, "one?");
 		await until(() => b.pushes.length === 1);
 		for (let i = 0; i < 3; i++) {
 			await (i === 0 ? b : await session("s-np", { over })).kill();
@@ -265,7 +265,7 @@ describe("sessions without a pid", () => {
 		const b = await session("s-np2", {
 			over: { pid: null, meta: { gen: "p1" } },
 		});
-		const q = await ask(a, b.agent.name, "two?");
+		const q = await ask(a, `agent:${b.agent.name}`, "two?");
 		await until(() => b.pushes.length === 1);
 		await b.kill();
 		const b2 = await session("s-np2", {
@@ -321,7 +321,7 @@ describe("a scanned session pushed through its harness driver", () => {
 			const a = await session("s-a");
 			const send = (body: string) =>
 				a.call<SendResult>("send", {
-					to: target.name,
+					to: `agent:${target.name}`,
 					body,
 					priority: "normal",
 				});
@@ -383,7 +383,7 @@ describe("a scanned session pushed through its harness driver", () => {
 				const sender = await session("wake-source");
 				for (const priority of ["fyi", "normal", "urgent"]) {
 					const sent = await sender.call<SendResult>("send", {
-						to: target.name,
+						to: `agent:${target.name}`,
 						body: `Wake test ${priority}`,
 						priority,
 					});
@@ -447,7 +447,7 @@ describe("a scanned session pushed through its harness driver", () => {
 			await registry.runScan(driver.id, scan);
 			const target = registry.get(`${driver.id}:c1`)!;
 			const a = await session("s-a");
-			const q = await ask(a, target.name, "uncertain");
+			const q = await ask(a, `agent:${target.name}`, "uncertain");
 			expect(q.sent.receipts).toMatchObject([
 				{ state: "unknown", detail: "Delivery unknown: Reply lost." },
 			]);
@@ -492,7 +492,7 @@ describe("a scanned session pushed through its harness driver", () => {
 			await registry.runScan("fakeh", scan);
 			const target = registry.get("fakeh:c1")!;
 			const a = await session("s-a");
-			const q = await ask(a, target.name, "scanned?");
+			const q = await ask(a, `agent:${target.name}`, "scanned?");
 			await until(() => pushed.some((t) => t.includes(q.id)));
 			// The process ends: the scanner no longer sees it.
 			found = [];
@@ -517,7 +517,7 @@ describe("pi/omp: a resumed session under a new pid", () => {
 		const a = await session("s-a");
 		const key = { sessionId: null, resumeKey: "pi:3f2a" };
 		const b = await session("", { pid: 911_001, over: key });
-		const q = await ask(a, b.agent.name, "still on it?");
+		const q = await ask(a, `agent:${b.agent.name}`, "still on it?");
 		await until(() => b.pushes.length === 1);
 		await b.kill();
 		const b2 = await session("", { pid: 911_002, over: key });
@@ -532,7 +532,7 @@ describe("pi/omp: a resumed session under a new pid", () => {
 		const a = await session("s-a");
 		const b = await session("", { pid: 911_101, over: { sessionId: null } });
 		await b.call("resume_key", { key: "pi:9c1" });
-		const q = await ask(a, b.agent.name, "x?");
+		const q = await ask(a, `agent:${b.agent.name}`, "x?");
 		await until(() => b.pushes.length === 1);
 		await b.kill();
 		const b2 = await session("", {
@@ -549,7 +549,7 @@ describe("pi/omp: a resumed session under a new pid", () => {
 			over: { sessionId: null, resumeKey: key },
 		});
 		const { message } = await a.call<{ message: Message }>("send", {
-			to: b.agent.id,
+			to: `agent:${b.agent.id}`,
 			body: "FYI for the original conversation",
 			priority: "fyi",
 		});
@@ -574,7 +574,7 @@ describe("ack, lease and done", () => {
 	test("B acks, then goes quiet past the lease: redelivered with attempt 2", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { acks: true });
-		const q = await ask(a, b.agent.name, "migrate the table");
+		const q = await ask(a, `agent:${b.agent.name}`, "migrate the table");
 		await until(() => b.pushes.length === 1);
 		await b.call("msg.ack", { messageId: q.id });
 		expect((await receiptOf(a, q.id)).state).toBe("acked");
@@ -589,7 +589,7 @@ describe("ack, lease and done", () => {
 		daemon.service.jobs.stop();
 		const a = await session("s-a");
 		const b = await session("s-b", { acks: true });
-		const q = await ask(a, b.agent.name, "long job");
+		const q = await ask(a, `agent:${b.agent.name}`, "long job");
 		await b.call("msg.ack", { messageId: q.id });
 		const firstAck = (await receiptOf(a, q.id)).updatedAt;
 		const renewedAt = firstAck + FAST.leaseMs / 2;
@@ -613,7 +613,7 @@ describe("ack, lease and done", () => {
 	test("a redelivery whose sender has left is framed with the sender's name, never as the terminal", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { pid: 910_811, acks: true });
-		const q = await ask(a, b.agent.name, "deploy it");
+		const q = await ask(a, `agent:${b.agent.name}`, "deploy it");
 		await until(() => b.pushes.length === 1);
 		await b.call("msg.ack", { messageId: q.id });
 		await b.kill();
@@ -623,14 +623,14 @@ describe("ack, lease and done", () => {
 		const b2 = await session("s-b", { pid: 910_812, acks: true });
 		await until(() => b2.pushes.some((p) => p.message.id === q.id));
 		const text = b2.pushes.find((p) => p.message.id === q.id)!.text;
-		expect(text).toContain(`[pulsar] ${a.agent.name}`);
+		expect(text).toContain(`[pulsar] agent:${a.agent.name}`);
 		expect(text).not.toContain("the terminal");
 	});
 
 	test("B acks then crashes before done: redelivered to the resumed session", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { pid: 910_801, acks: true });
-		const q = await ask(a, b.agent.name, "deploy it");
+		const q = await ask(a, `agent:${b.agent.name}`, "deploy it");
 		await until(() => b.pushes.length === 1);
 		await b.call("msg.ack", { messageId: q.id });
 		await b.kill();
@@ -643,8 +643,8 @@ describe("ack, lease and done", () => {
 		const a = await session("s-a");
 		const canAck = await session("s-b", { acks: true });
 		const legacy = await session("s-c");
-		const q1 = await ask(a, canAck.agent.name, "q1");
-		const q2 = await ask(a, legacy.agent.name, "q2");
+		const q1 = await ask(a, `agent:${canAck.agent.name}`, "q1");
+		const q2 = await ask(a, `agent:${legacy.agent.name}`, "q2");
 		await until(
 			() => canAck.pushes.filter((p) => p.message.id === q1.id).length === 2,
 			FAST.ackTimeoutMs * 4,
@@ -657,7 +657,7 @@ describe("ack, lease and done", () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { acks: true });
 		await b.call("set_status", { status: "busy" });
-		const q = await ask(a, b.agent.name, "when you can");
+		const q = await ask(a, `agent:${b.agent.name}`, "when you can");
 		const due = daemon.service.store.pendingDelivery(q.id, b.agent.id)!.dueAt!;
 		await daemon.service.deliveries.tick(due);
 		await daemon.service.deliveries.tick(due + FAST.ackTimeoutMs);
@@ -678,7 +678,7 @@ describe("ack, lease and done", () => {
 	test("done without a result settles pending and later waits, without sending another message", async () => {
 		const a = await session("asker");
 		const b = await session("worker");
-		const q = await ask(a, b.agent.name, "check the queue", 1);
+		const q = await ask(a, `agent:${b.agent.name}`, "check the queue", 1);
 		await b.call("msg.done", { messageId: q.id });
 		const expected = { event: "done", receipt: { state: "done" } };
 		expect(await q.waiting).toMatchObject(expected);
@@ -693,7 +693,7 @@ describe("ack, lease and done", () => {
 		const a = await session("asker");
 		const b = await session("first");
 		const c = await session("second");
-		const q = await ask(a, "*", "who has a result?");
+		const q = await ask(a, "select:*", "who has a result?");
 		await b.call("msg.done", { messageId: q.id });
 		await c.call("reply", { messageId: q.id, body: "found it" });
 		expect(await q.waiting).toMatchObject({
@@ -708,7 +708,7 @@ describe("ack, lease and done", () => {
 	test("done with a result settles A's ask and is terminal", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { acks: true });
-		const q = await ask(a, b.agent.name, "run the suite");
+		const q = await ask(a, `agent:${b.agent.name}`, "run the suite");
 		await until(() => b.pushes.length === 1);
 		await b.call("msg.ack", { messageId: q.id });
 		await b.call("msg.done", { messageId: q.id, result: "412 passed" });
@@ -724,7 +724,7 @@ describe("ack, lease and done", () => {
 	test("a completion cannot replace a different reply from the same recipient", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { acks: true });
-		const q = await ask(a, b.agent.name, "check the suite");
+		const q = await ask(a, `agent:${b.agent.name}`, "check the suite");
 		await until(() => b.pushes.length === 1);
 		await b.call("reply", { messageId: q.id, body: "first result" });
 		expect(await q.waiting).toMatchObject({ event: "reply" });
@@ -739,7 +739,7 @@ describe("ack, lease and done", () => {
 	test("done with a result when the asker left queues the reply in its inbox until it returns", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { acks: true });
-		const q = await ask(a, b.agent.name, "run the suite");
+		const q = await ask(a, `agent:${b.agent.name}`, "run the suite");
 		await until(() => b.pushes.length === 1);
 		await b.call("msg.ack", { messageId: q.id });
 		await a.kill();
@@ -780,7 +780,7 @@ describe("ack, lease and done", () => {
 	test("done with a result is recorded even when sending the result fails", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { acks: true });
-		const q = await ask(a, b.agent.name, "run the suite");
+		const q = await ask(a, `agent:${b.agent.name}`, "run the suite");
 		await until(() => b.pushes.length === 1);
 		await b.call("msg.ack", { messageId: q.id });
 		expect(
@@ -803,7 +803,7 @@ describe("ack, lease and done", () => {
 	test("reply to an offline agent evicted from registry queues in its inbox and delivers when it returns", async () => {
 		const a = await session("s-evicted");
 		const b = await session("s-replier");
-		const q = await ask(a, b.agent.name, "status?");
+		const q = await ask(a, `agent:${b.agent.name}`, "status?");
 		await until(() => b.pushes.length === 1);
 		await a.kill();
 		daemon.service.registry.delete(a.agent.id);
@@ -828,7 +828,7 @@ describe("ack, lease and done", () => {
 		const b = await session("s-responder");
 		const holder = await session("s-holder");
 		await holder.call("set_identity", { inbound: "hold" });
-		const qHold = await ask(holder, b.agent.name, "hold me");
+		const qHold = await ask(holder, `agent:${b.agent.name}`, "hold me");
 		await until(() => b.pushes.some((p) => p.message.id === qHold.id));
 		await holder.kill();
 		const holdReply = await b.call<SendResult>("reply", {
@@ -845,7 +845,7 @@ describe("ack, lease and done", () => {
 
 		const refuser = await session("s-refuser");
 		await refuser.call("set_identity", { inbound: "refuse" });
-		const qRefuse = await ask(refuser, b.agent.name, "refuse me");
+		const qRefuse = await ask(refuser, `agent:${b.agent.name}`, "refuse me");
 		await until(() => b.pushes.some((p) => p.message.id === qRefuse.id));
 		await refuser.kill();
 		const refuseReply = await b.call<SendResult>("reply", {
@@ -861,7 +861,7 @@ describe("ack, lease and done", () => {
 		]);
 
 		const full = await session("s-full");
-		const qFull = await ask(full, b.agent.name, "cap me");
+		const qFull = await ask(full, `agent:${b.agent.name}`, "cap me");
 		await until(() => b.pushes.some((p) => p.message.id === qFull.id));
 		await full.kill();
 		for (let i = 0; i < LIMITS.inboxCap; i++) {
@@ -906,7 +906,7 @@ describe("nack", () => {
 	test("nack retry=true: redelivered after backoff with the next attempt", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { acks: true });
-		const q = await ask(a, b.agent.name, "later please");
+		const q = await ask(a, `agent:${b.agent.name}`, "later please");
 		await until(() => b.pushes.length === 1);
 		await b.call("msg.nack", { messageId: q.id, reason: "busy", retry: true });
 		await until(
@@ -918,7 +918,7 @@ describe("nack", () => {
 	test("nack without retry is terminal; A's ask resolves at once with the reason", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { acks: true });
-		const q = await ask(a, b.agent.name, "delete prod", 30);
+		const q = await ask(a, `agent:${b.agent.name}`, "delete prod", 30);
 		await until(() => b.pushes.length === 1);
 		const started = Date.now();
 		await b.call("msg.nack", { messageId: q.id, reason: "not allowed" });
@@ -943,7 +943,7 @@ describe("dead letters", () => {
 	test("after maxAttempts: dead, A's ask resolves early, A gets a notice", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { acks: true });
-		const q = await ask(a, b.agent.name, "never answered", 8);
+		const q = await ask(a, `agent:${b.agent.name}`, "never answered", 8);
 		const answer = await q.waiting;
 		expect(answer.event).toBe("dead");
 		expect(
@@ -971,7 +971,7 @@ describe("dead letters", () => {
 		}));
 		const a = await session("s-a");
 		const b = await session("s-b");
-		const q = await ask(a, b.agent.name, "hello?", 8);
+		const q = await ask(a, `agent:${b.agent.name}`, "hello?", 8);
 		await until(() => b.pushes.length === 1);
 		await b.kill();
 		const answer = await q.waiting;
@@ -987,7 +987,7 @@ describe("idempotency", () => {
 	test("a late extension ack does not move a replied receipt back", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b");
-		const q = await ask(a, b.agent.name, "x?");
+		const q = await ask(a, `agent:${b.agent.name}`, "x?");
 		await until(() => b.pushes.length === 1);
 		await b.call("reply", { messageId: q.id, body: "y" });
 		await b.call("ack", { messageId: q.id, via: "extension" });
@@ -997,7 +997,7 @@ describe("idempotency", () => {
 	test("done twice and an identical reply twice change nothing the second time", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { acks: true });
-		const q = await ask(a, b.agent.name, "answer once");
+		const q = await ask(a, `agent:${b.agent.name}`, "answer once");
 		await until(() => b.pushes.length === 1);
 		const first = await b.call<SendResult>("reply", {
 			messageId: q.id,
@@ -1019,7 +1019,7 @@ describe("idempotency", () => {
 	test("a recipient needs a new message before sending another answer", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b");
-		const q = await ask(a, b.agent.name, "status?");
+		const q = await ask(a, `agent:${b.agent.name}`, "status?");
 		await until(() => b.pushes.length === 1);
 		await b.call("reply", { messageId: q.id, body: "running" });
 		await q.waiting;
@@ -1047,7 +1047,7 @@ describe("daemon restart mid-flight", () => {
 			});
 		const a = await session("s-a");
 		const b = await session("s-b", { pid: 910_901 });
-		const q = await ask(a, b.agent.name, "survive the restart", 30);
+		const q = await ask(a, `agent:${b.agent.name}`, "survive the restart", 30);
 		await until(() => b.pushes.length === 1);
 		for (const c of clients.splice(0)) c.close();
 		await daemon.stop();
@@ -1076,14 +1076,14 @@ describe("1.x compatibility", () => {
 	test("the extension's ack/nack RPCs keep their meaning", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b");
-		const q = await ask(a, b.agent.name, "x");
+		const q = await ask(a, `agent:${b.agent.name}`, "x");
 		await until(() => b.pushes.length === 1);
 		await b.call("ack", { messageId: q.id, via: "extension" });
 		const r = await receiptOf(a, q.id);
 		expect(r.state).toBe("delivered");
 		expect(r.attempt ?? 1).toBe(1);
 		const plain = await a.call<SendResult>("send", {
-			to: b.agent.name,
+			to: `agent:${b.agent.name}`,
 			body: "back to inbox",
 		});
 		await b.call("nack", { messageId: plain.message.id, reason: "busy" });
@@ -1094,7 +1094,7 @@ describe("1.x compatibility", () => {
 	test("a client without the acks capability is never re-pushed on a timer", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b");
-		const q = await ask(a, b.agent.name, "legacy");
+		const q = await ask(a, `agent:${b.agent.name}`, "legacy");
 		await until(() => b.pushes.length === 1);
 		await new Promise((r) =>
 			setTimeout(r, FAST.ackTimeoutMs + FAST.leaseMs + 200),

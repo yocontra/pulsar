@@ -264,14 +264,50 @@ export async function serveAntigravityWake(b: NativeBinding) {
 		process.env.ANTIGRAVITY_CONVERSATION_ID !== b.sessionId
 	)
 		return;
-	const state = async () => {
-		if (!pidAlive(b.pid)) return "gone";
+	let cachedProcess: {
+		at: number;
+		status: "active" | "unavailable";
+	} | null = null;
+	let pendingState: Promise<"active" | "gone" | "unavailable"> | null = null;
+	const probe = async (): Promise<"active" | "gone" | "unavailable"> => {
+		if (!pidAlive(b.pid)) {
+			cachedProcess = null;
+			return "gone";
+		}
+		const now = Date.now();
+		if (cachedProcess && now - cachedProcess.at < 5000)
+			return cachedProcess.status;
 		const birth = await processStart(b.pid);
-		if (!birth) return "unavailable";
-		if (birth !== b.birth) return "gone";
+		if (!birth) {
+			cachedProcess = { at: Date.now(), status: "unavailable" };
+			return "unavailable";
+		}
+		if (birth !== b.birth) {
+			cachedProcess = null;
+			return "gone";
+		}
 		const { sessionId } = await antigravityProcess(b.pid, !!b.rootSessionId);
-		if (!sessionId) return "unavailable";
-		if (sessionId !== root) return "gone";
+		if (!sessionId) {
+			cachedProcess = { at: Date.now(), status: "unavailable" };
+			return "unavailable";
+		}
+		if (sessionId !== root) {
+			cachedProcess = null;
+			return "gone";
+		}
+		cachedProcess = { at: Date.now(), status: "active" };
+		return "active";
+	};
+	const state = async () => {
+		if (!pidAlive(b.pid)) {
+			cachedProcess = null;
+			return "gone";
+		}
+		pendingState ??= probe().finally(() => {
+			pendingState = null;
+		});
+		const status = await pendingState;
+		if (status !== "active") return status;
 		if (
 			b.rootSessionId &&
 			!antigravityChildOf(antigravityConversations(), root, b.sessionId)

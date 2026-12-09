@@ -83,8 +83,12 @@ export class Lookup {
 			excludeId?: string;
 		} = {},
 	): Promise<AskResponse> {
+		const rawSelector = q.selector?.trim() || "*";
+		const selector = rawSelector.startsWith("select:")
+			? rawSelector.slice(7).trim() || "*"
+			: rawSelector;
 		const matched = this.views
-			.matching(q.selector?.trim() || "*")
+			.matching(selector)
 			.filter(
 				(row) =>
 					(!opts.sharedOnly || row.shared === true) && !isGhostUnknown(row),

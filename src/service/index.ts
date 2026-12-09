@@ -1,6 +1,12 @@
 import { access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import {
+	agentAddr,
+	parseAddress,
+	parseWaitTarget,
+	stripAgentPrefix,
+} from "../address.ts";
 import { ClientErrors } from "../diagnostics/client-errors.ts";
 import {
 	type LocalDiagnosticsDeps,
@@ -71,6 +77,7 @@ import { storeAcpTurnUsage } from "../usage/acp-turn.ts";
 import { Usage, type UsageOptions } from "../usage/index.ts";
 import { VERSION } from "../version.ts";
 import { Acting } from "./acting.ts";
+import { AgentControl } from "./agent-control.ts";
 import { AppApi } from "./app.ts";
 import {
 	type ApprovalRequest,
@@ -149,6 +156,11 @@ import { clampInt, toPublic } from "./util.ts";
 import { Views } from "./views.ts";
 import { Waiters } from "./waiters.ts";
 import { workPatch } from "./work-patch.ts";
+import {
+	detectEnvFiles,
+	detectRepoScripts,
+	runRepoScript,
+} from "./workspace-detect.ts";
 
 export {
 	Acting,
@@ -307,6 +319,8 @@ export class PulsarService {
 	readonly controls: Controls;
 	/** Starting agents from the app (`agents.launch`). */
 	readonly launches: Launches;
+	/** Unified agent control (`manage_agent`: spawn, fork, handoff, stop, mode, resume, archive, unarchive). */
+	readonly agentControl: AgentControl;
 	/** Git actions on agents' worktrees: status, PR, and the git.* acting ops. */
 	readonly git: GitOps;
 	readonly issues: IssueOps;
@@ -944,6 +958,75 @@ export class PulsarService {
 			transcripts: this.transcripts,
 			pool: () => this.registry.pool,
 		});
+		this.agentControl = new AgentControl({
+			store: this.store,
+			registry: this.registry,
+			approvals: this.approvals,
+			inspector: this.inspector,
+			controls: this.controls,
+			events: this.events,
+			sessionHistory: () => history,
+			machineName: () => this.machine,
+			launchStart: (actor, machine, launchParams) =>
+				this.launches.launch(actor, machine, launchParams),
+			stopAgent: (principal, id) => this.stopAgent(principal, id),
+			controlTimeoutMs: opts.approvals?.timeoutMs,
+		});
+		this.acting.register("scripts.run", async ({ agent: agentId, params }) => {
+			if (!agentId) throw new RpcError("bad_request", "Agent id is required.");
+			const agent = localAgent(agentId);
+			if (!agent?.cwd)
+				throw new RpcError("not_found", "Agent workspace folder is unknown.");
+			const scriptId =
+				params &&
+				typeof params === "object" &&
+				typeof (params as { scriptId?: unknown }).scriptId === "string"
+					? (params as { scriptId: string }).scriptId
+					: "";
+			if (!scriptId) throw new RpcError("bad_request", "scriptId is required.");
+			return await runRepoScript(agent.cwd, scriptId);
+		});
+		this.acting.register(
+			"agents.fork",
+			async ({ user, agent: agentId, params }) => {
+				if (!agentId)
+					throw new RpcError("bad_request", "Agent id is required.");
+				const extra =
+					params && typeof params === "object" && !Array.isArray(params)
+						? (params as Record<string, unknown>)
+						: {};
+				return await this.agentControl.execute(
+					{
+						principal: user,
+						closed: new AbortController().signal,
+						emit: () => {},
+					},
+					{ ...extra, action: "fork", target: `agent:${agentId}` },
+				);
+			},
+		);
+		this.acting.register(
+			"agents.archive",
+			async ({ user, agent: agentId, params }) => {
+				if (!agentId)
+					throw new RpcError("bad_request", "Agent id is required.");
+				const unarchive =
+					params &&
+					typeof params === "object" &&
+					(params as { unarchive?: unknown }).unarchive === true;
+				return await this.agentControl.execute(
+					{
+						principal: user,
+						closed: new AbortController().signal,
+						emit: () => {},
+					},
+					{
+						action: unarchive ? "unarchive" : "archive",
+						target: `agent:${agentId}`,
+					},
+				);
+			},
+		);
 		this.usageOpts = opts.usage;
 		this.usage = new Usage(this.store, opts.usage);
 		// New session lines: the app's Usage page and usage lines re-read.
@@ -991,6 +1074,25 @@ export class PulsarService {
 				},
 			}),
 		};
+	}
+
+	/** Auto-detected repository scripts for an agent's workspace (`GET /agents/:id/scripts`). */
+	async agentScripts(id: string, as: Principal) {
+		authorize(as, "transcript.read", id);
+		const agent = this.registry.find(id) ?? this.history.get(id);
+		if (!agent) throw new RpcError("not_found", `no agent ${id}`);
+		if (!agent.cwd) return { agentId: agent.id, scripts: [] };
+		return {
+			agentId: agent.id,
+			scripts: await detectRepoScripts(agent.cwd),
+		};
+	}
+
+	/** Auto-detected `.env*` files for a candidate launch folder (`GET /launch/env-files`). */
+	async launchEnvFiles(cwd: string, as: Principal): Promise<string[]> {
+		authorize(as, "agents");
+		if (!cwd.trim()) return [];
+		return await detectEnvFiles(cwd.trim()).catch(() => []);
 	}
 
 	/** Every machine in the pool, at once, reports to come (`GET /diagnostics`). */
@@ -2236,7 +2338,14 @@ export class PulsarService {
 						typeof params.inheritFrom === "string" &&
 						params.inheritFrom.trim()
 					) {
-						const ref = params.inheritFrom.trim();
+						const rawRef = params.inheritFrom.trim();
+						const addr = parseAddress(rawRef);
+						if (addr.kind !== "agent")
+							throw new RpcError(
+								"bad_request",
+								`inherit_from requires an agent:<name-or-id> address, got "${rawRef}".`,
+							);
+						const ref = addr.target;
 						const resolvedId = this.resolveInspected(ref, caller.principal);
 						if (!resolvedId) throw new RpcError("not_found", `no agent ${ref}`);
 						const src = registry.find(resolvedId);
@@ -2417,8 +2526,9 @@ export class PulsarService {
 				return { ok: true };
 			case "wait": {
 				const sender = claudeChild ?? registry.sender(caller);
-				if (typeof p.for === "string" && p.for.startsWith("idle:"))
-					await this.subagents.refreshWaitTarget(p.for.slice(5), sender);
+				const parsed = parseWaitTarget(String(p.for ?? "message"));
+				if (parsed.kind === "idle")
+					await this.subagents.refreshWaitTarget(parsed.target, sender);
 				return await mailbox.wait(caller, sender, p);
 			}
 			case "history":
@@ -2428,12 +2538,20 @@ export class PulsarService {
 				return { ok: true };
 			case "transcript.read":
 				return await this.readTranscript(caller, p);
-			case "agents.inspect":
+			case "agents.inspect": {
+				const rawAgent = String(p.agent ?? "");
+				const addr = parseAddress(rawAgent);
+				if (addr.kind !== "agent")
+					throw new RpcError(
+						"bad_request",
+						`inspect_agent requires an agent:<name-or-id> address, got "${rawAgent}".`,
+					);
 				return await this.inspector.inspect(
 					caller.principal,
-					String(p.agent ?? ""),
+					addr.target,
 					inspectInput(p),
 				);
+			}
 			case "kimi.send.confirm": {
 				const root = registry.self(caller);
 				if (
@@ -2591,7 +2709,8 @@ export class PulsarService {
 					(p.expectReply !== undefined && typeof p.expectReply !== "boolean")
 				)
 					throw new RpcError("bad_request", "Invalid Kimi send flags.");
-				const target = registry.find(p.to);
+				const targetId = stripAgentPrefix(p.to);
+				const target = registry.find(targetId);
 				if (!target || target.status === "gone" || target.id === sender.id)
 					throw new RpcError(
 						"no_recipients",
@@ -2600,7 +2719,7 @@ export class PulsarService {
 				return await mailbox.send(
 					sender,
 					{
-						to: p.to,
+						to: agentAddr(target.id),
 						body: p.body,
 						expectReply: p.expectReply === true,
 						replyTo: null,
@@ -2984,8 +3103,16 @@ export class PulsarService {
 					String(p.ticket ?? ""),
 					String(p.word ?? ""),
 				);
-			case "stop":
-				return await this.stopAgent(caller.principal, String(p.agent ?? ""));
+			case "stop": {
+				const rawAgent = String(p.agent ?? "");
+				const addr = parseAddress(rawAgent);
+				if (addr.kind !== "agent")
+					throw new RpcError(
+						"bad_request",
+						`stop requires an agent:<name-or-id> address, got "${rawAgent}".`,
+					);
+				return await this.stopAgent(caller.principal, addr.target);
+			}
 			case "lookup":
 				return await this.askPool(
 					{
@@ -3003,6 +3130,105 @@ export class PulsarService {
 				return caller === this.sessions.extensionFor(me.id)
 					? this.controls.answer(me.id, p)
 					: { ok: false };
+			}
+			case "manage_agent":
+				return await this.agentControl.execute(caller, p);
+			case "scripts.list": {
+				const rawAgent = String(p.agent ?? "");
+				const addr = parseAddress(rawAgent);
+				if (addr.kind !== "agent")
+					throw new RpcError(
+						"bad_request",
+						`scripts.list requires an agent:<name-or-id> address, got "${rawAgent}".`,
+					);
+				const sender =
+					caller.principal.kind === "agent"
+						? registry.self(caller)
+						: registry.operator();
+				const found = registry.resolveAgentAddress(addr.target, sender)[0];
+				if (!found?.cwd) return { scripts: [] };
+				return { scripts: await detectRepoScripts(found.cwd) };
+			}
+			case "scripts.exec": {
+				if (caller.principal.kind === "agent")
+					throw new RpcError(
+						"forbidden",
+						"Agents cannot run arbitrary scripts directly over RPC.",
+					);
+				const rawAgent = String(p.agent ?? "");
+				const addr = parseAddress(rawAgent);
+				if (addr.kind !== "agent")
+					throw new RpcError(
+						"bad_request",
+						`scripts.exec requires an agent:<name-or-id> address, got "${rawAgent}".`,
+					);
+				const found = registry.resolveAgentAddress(
+					addr.target,
+					registry.operator(),
+				)[0];
+				if (!found?.cwd)
+					throw new RpcError("not_found", "Agent workspace folder is unknown.");
+				const scriptId = String(p.scriptId ?? "");
+				if (!scriptId)
+					throw new RpcError("bad_request", "scriptId is required.");
+				return await runRepoScript(found.cwd, scriptId);
+			}
+			case "profiles.list":
+				return { profiles: this.store.listProfiles() };
+			case "profiles.save": {
+				if (caller.principal.kind === "agent")
+					throw new RpcError(
+						"forbidden",
+						"Agents cannot modify saved profiles.",
+					);
+				const name = String(p.name ?? "").trim();
+				if (!name)
+					throw new RpcError("bad_request", "Profile name is required.");
+				return {
+					profile: this.store.upsertProfile({
+						...(typeof p.id === "string" && p.id ? { id: p.id } : {}),
+						name,
+						harness: typeof p.harness === "string" ? p.harness : null,
+						model: typeof p.model === "string" ? p.model : null,
+						effort: typeof p.effort === "string" ? p.effort : null,
+						mode: typeof p.mode === "string" ? p.mode : null,
+						worktree: p.worktree === true,
+						copyEnv: p.copyEnv !== false,
+						tags: Array.isArray(p.tags) ? p.tags.map(String) : [],
+						promptPrefix:
+							typeof p.promptPrefix === "string" ? p.promptPrefix : null,
+						setupCmd: typeof p.setupCmd === "string" ? p.setupCmd : null,
+					}),
+				};
+			}
+			case "profiles.delete": {
+				if (caller.principal.kind === "agent")
+					throw new RpcError(
+						"forbidden",
+						"Agents cannot delete saved profiles.",
+					);
+				const idOrName = String(p.id ?? p.name ?? "");
+				return { deleted: this.store.deleteProfile(idOrName) };
+			}
+			case "settings.control_policy": {
+				if (p.policy !== undefined) {
+					if (caller.principal.kind === "agent")
+						throw new RpcError(
+							"forbidden",
+							"Agents cannot change the control policy.",
+						);
+					if (
+						p.policy !== "confirm" &&
+						p.policy !== "auto-owned" &&
+						p.policy !== "deny"
+					)
+						throw new RpcError(
+							"bad_request",
+							'policy must be "confirm", "auto-owned", or "deny".',
+						);
+					this.store.setAgentControlPolicy(p.policy);
+				}
+				return { policy: this.store.getAgentControlPolicy() };
 			}
 			case "shutdown":
 				if (this.serviceMode)

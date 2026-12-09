@@ -818,6 +818,10 @@ test.describe("desktop", () => {
 		await proveInSheet(page);
 		await expect(page.locator(".toast")).toContainText("removed");
 		await expect(settings).toContainText("No device has proven you're human");
+		await request.post("/api/v1/__mock/realtime", {
+			headers: { "X-Pulsar": "1" },
+			data: { action: "restore" },
+		});
 	});
 
 	test("keyboard: help, palette, j/k and Enter", async ({ page }) => {

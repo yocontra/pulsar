@@ -10,6 +10,7 @@ import {
 	type RefObject,
 	useEffect,
 	useRef,
+	useState,
 } from "react";
 import { createPortal } from "react-dom";
 
@@ -54,6 +55,8 @@ export function Menu({
 	items: MenuItem[];
 	label: string;
 }) {
+	const [mounted, setMounted] = useState(open);
+	if (open && !mounted) setMounted(true);
 	const layer = useRef<HTMLDivElement>(null);
 	const enabled = () => [
 		...(layer.current?.querySelectorAll<HTMLButtonElement>(
@@ -67,6 +70,7 @@ export function Menu({
 		);
 		return () => cancelAnimationFrame(frame);
 	}, [open]);
+	if (!mounted) return null;
 	const close = () => {
 		onClose();
 		const opener = target.current;

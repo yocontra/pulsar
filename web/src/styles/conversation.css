@@ -1778,6 +1778,46 @@
 		"calt" 0;
 }
 
+/* Session header metadata (conversation title, handoff links) and archive bar */
+.session-top {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	background: var(--ds-bg);
+}
+.session.mobile > .session-top {
+	padding-top: var(--ds-conv-inset-top, 0px);
+	padding-inline: var(--sal, 0px) var(--sar, 0px);
+}
+.session.mobile > .session-conversation-title {
+	padding-top: calc(var(--ds-conv-inset-top, 0px) + 0.35rem);
+	padding-inline: calc(1rem + var(--sal, 0px)) calc(1rem + var(--sar, 0px));
+}
+.session.mobile:has(> .session-top, > .session-conversation-title)
+	> .ds-scroller {
+	--ds-conv-inset-top: 0px;
+}
+.session-archive-bar {
+	flex: none;
+	position: relative;
+	z-index: 3;
+}
+.session.mobile > .session-archive-bar {
+	padding: 8px calc(12px + var(--sar, 0px)) max(12px, var(--sab, 0px))
+		calc(12px + var(--sal, 0px));
+	background: var(--ds-bg);
+}
+.session.mobile > .session-archive-bar .ds-banner {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+}
+.session.mobile > .session-archive-bar .ds-banner .m-btn {
+	min-height: 44px;
+	border-radius: var(--ds-radius-full);
+}
+
 /* Shell insets: a phone shell with overlay bars sets these on an ancestor. */
 .ds-scroller .ds-column {
 	padding-top: calc(var(--ds-conv-inset-top, 0px) + var(--ds-space-6));
@@ -2849,7 +2889,7 @@
 	.ds-pdf {
 		inset: 0;
 		border-radius: 0;
-		padding-top: var(--sat);
+		padding: var(--sat) var(--sar) var(--sab) var(--sal);
 	}
 	.ds-pdf-facts {
 		display: none;

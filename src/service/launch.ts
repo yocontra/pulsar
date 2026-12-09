@@ -44,6 +44,11 @@ import type { EventBus } from "./events.ts";
 import { LIMITS } from "./limits.ts";
 import type { Registry } from "./registry.ts";
 import { archiveAddress } from "./session-history.ts";
+import {
+	copyDetectedEnvFiles,
+	detectEnvFiles,
+	runConfiguredSetupCommand,
+} from "./workspace-detect.ts";
 
 /**
  * Starting agents from the app (`agents.launch`, an acting op).
@@ -287,6 +292,10 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 		"native",
 		"model",
 		"effort",
+		"profile",
+		"copyEnv",
+		"parentAgentId",
+		"lineageKind",
 	]);
 	for (const k of Object.keys(o))
 		if (!allowed.has(k))
@@ -347,6 +356,18 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 			"bad_request",
 			"First-turn settings require a managed ACP launch",
 		);
+	if (o.copyEnv !== undefined && typeof o.copyEnv !== "boolean")
+		throw new RpcError("bad_request", "copyEnv must be a boolean");
+	const profile = str(o, "profile", 128)?.trim() || undefined;
+	const parentAgentId = str(o, "parentAgentId", 256)?.trim() || undefined;
+	const rawLineageKind = str(o, "lineageKind", 32);
+	if (
+		rawLineageKind !== undefined &&
+		rawLineageKind !== "spawn" &&
+		rawLineageKind !== "fork" &&
+		rawLineageKind !== "handoff"
+	)
+		throw new RpcError("bad_request", "launch: bad lineageKind");
 	const resumeSessionId = str(o, "resumeSessionId", 200);
 	if (
 		resumeSessionId !== undefined &&
@@ -379,6 +400,10 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 		...(name ? { name } : {}),
 		...(model ? { model } : {}),
 		...(effort ? { effort } : {}),
+		...(profile ? { profile } : {}),
+		...(o.copyEnv !== undefined ? { copyEnv: o.copyEnv as boolean } : {}),
+		...(parentAgentId ? { parentAgentId } : {}),
+		...(rawLineageKind ? { lineageKind: rawLineageKind } : {}),
 	};
 }
 
@@ -608,31 +633,68 @@ export class Launches {
 		params: unknown,
 		assertion?: unknown,
 	): Promise<LaunchState> {
-		const here = this.isHere(machine);
+		const targetMachine =
+			machine === "auto" ? this.resolveAutoMachine() : machine;
+		const here = this.isHere(targetMachine);
 		const result = (await this.d.acting.run(
 			principal,
 			"agents.launch",
 			{
 				machine: here
 					? null
-					: machine
-						? (this.peerId(machine) ?? machine)
+					: targetMachine
+						? (this.peerId(targetMachine) ?? targetMachine)
 						: null,
 			},
 			params,
 			assertion,
 		)) as LaunchState;
 		const pool = this.d.registry.pool;
-		const remoteId = !here && machine ? this.peerId(machine) : null;
+		const remoteId = !here && targetMachine ? this.peerId(targetMachine) : null;
 		if (!remoteId || !pool) return result;
 		return this.follow(remoteId, result, principal);
 	}
 
+	/** Picks the online machine (local or federated peer) with fewest busy then total agents. */
+	resolveAutoMachine(): string | null {
+		const localId = this.d.machineId();
+		const counts = new Map<string, { busy: number; total: number }>();
+		const bump = (mid: string, busy: boolean) => {
+			const c = counts.get(mid) ?? { busy: 0, total: 0 };
+			c.total++;
+			if (busy) c.busy++;
+			counts.set(mid, c);
+		};
+		for (const a of this.d.registry.all()) {
+			if (a.status === "gone" || a.id.includes("/")) continue;
+			const mid = a.meta.machineId ?? localId;
+			bump(mid, a.status === "busy");
+		}
+		const pool = this.d.registry.pool;
+		const onlinePeers =
+			pool
+				?.machines()
+				.filter((m) => m.link === "tailnet")
+				.map((m) => m.machineId) ?? [];
+		const candidates = [localId, ...onlinePeers];
+		candidates.sort((a, b) => {
+			const ca = counts.get(a) ?? { busy: 0, total: 0 };
+			const cb = counts.get(b) ?? { busy: 0, total: 0 };
+			return (
+				ca.busy - cb.busy ||
+				ca.total - cb.total ||
+				(a === localId ? -1 : b === localId ? 1 : a.localeCompare(b))
+			);
+		});
+		const chosen = candidates[0] ?? localId;
+		return chosen === localId ? null : chosen;
+	}
+
 	/** The acting handler: checks the request, starts the launch, returns at once. */
 	start(user: VerifiedUser, raw: unknown): Promise<LaunchState> {
-		const p = parseLaunchParams(raw);
-		const id = launchId(user.login, p.nonce);
-		const digest = sha256hex(canonicalJson(p));
+		const parsed = parseLaunchParams(raw);
+		const id = launchId(user.login, parsed.nonce);
+		const digest = sha256hex(canonicalJson(parsed));
 		const held = this.receipt(id);
 		const busy = this.starting.get(id);
 		const previousDigest = held?.digest ?? busy?.digest;
@@ -643,11 +705,51 @@ export class Launches {
 			);
 		if (held) return Promise.resolve({ ...this.get(id)! });
 		if (busy) return busy.promise;
-		const promise = this.startOnce(user, p, id, digest).finally(() =>
-			this.starting.delete(id),
-		);
+		const { params: p, profileTags, setupCmd } = this.applyProfile(parsed);
+		const promise = this.startOnce(
+			user,
+			p,
+			id,
+			digest,
+			profileTags,
+			setupCmd,
+		).finally(() => this.starting.delete(id));
 		this.starting.set(id, { digest, promise });
 		return promise;
+	}
+
+	private applyProfile(p: LaunchParams): {
+		params: LaunchParams;
+		profileTags: string[];
+		setupCmd: string | null;
+	} {
+		const profile = p.profile ? this.d.store.getProfile(p.profile) : null;
+		if (p.profile && !profile)
+			throw new RpcError("not_found", `No launch profile "${p.profile}"`);
+		if (!profile) return { params: p, profileTags: [], setupCmd: null };
+		const workspace =
+			p.workspace === "worktree" || profile.worktree ? "worktree" : "current";
+		const mergedPrompt =
+			profile.promptPrefix && p.prompt
+				? `${profile.promptPrefix.trim()}\n\n${p.prompt}`
+				: (p.prompt ?? profile.promptPrefix ?? undefined);
+		const canSettings = Boolean(preferredAcpBinary(p.harness));
+		return {
+			params: {
+				...p,
+				workspace,
+				...(p.copyEnv === undefined ? { copyEnv: profile.copyEnv } : {}),
+				...(canSettings && !p.model && profile.model
+					? { model: profile.model }
+					: {}),
+				...(canSettings && !p.effort && profile.effort
+					? { effort: profile.effort }
+					: {}),
+				...(mergedPrompt ? { prompt: mergedPrompt } : {}),
+			},
+			profileTags: profile.tags,
+			setupCmd: profile.setupCmd,
+		};
 	}
 
 	private async prepareResume(
@@ -764,6 +866,8 @@ export class Launches {
 		p: LaunchParams,
 		id: string,
 		digest: string,
+		profileTags: string[] = [],
+		setupCmd: string | null = null,
 	): Promise<LaunchState> {
 		this.prune();
 
@@ -853,7 +957,7 @@ export class Launches {
 		this.persist(run);
 		this.runs.set(id, run);
 		this.emit(run);
-		void this.drive(run, user, worktree, authMarker)
+		void this.drive(run, user, worktree, authMarker, profileTags, setupCmd)
 			.catch((e: unknown) =>
 				this.fail(run, user, (e as Error).message || "launch failed"),
 			)
@@ -898,6 +1002,8 @@ export class Launches {
 			base: string;
 		} | null,
 		authMarker: string | null,
+		profileTags: string[] = [],
+		profileSetupCmd: string | null = null,
 	) {
 		const s = run.state;
 		const label = LAUNCH_HARNESSES[s.harness].label;
@@ -918,6 +1024,28 @@ export class Launches {
 					user,
 					`Couldn't create the worktree: ${r.message}`,
 				);
+			const prefs = this.d.store.getProjectPrefs(worktree.root);
+			const shouldCopyEnv = run.params.copyEnv ?? prefs?.copyEnv ?? true;
+			if (shouldCopyEnv) {
+				await copyDetectedEnvFiles(worktree.root, worktree.path).catch(
+					() => [],
+				);
+			}
+			const effectiveSetup = profileSetupCmd ?? prefs?.setupCmd ?? null;
+			if (effectiveSetup?.trim()) {
+				this.set(run, { step: "worktree", detail: "Running setup command" });
+				const setup = await runConfiguredSetupCommand(
+					worktree.path,
+					effectiveSetup.trim(),
+				);
+				if (!setup.ok) {
+					return this.fail(
+						run,
+						user,
+						`Worktree setup command failed: ${(setup.stderr || setup.stdout || `exit ${setup.exitCode}`).slice(0, 240)}`,
+					);
+				}
+			}
 		}
 		const { model, effort } = run.params;
 		const configured = !!(model || effort);
@@ -962,6 +1090,7 @@ export class Launches {
 		let quiet = 0;
 		let named = false;
 		let shared = false;
+		let lineageRecorded = false;
 		let terminalSince: number | null = null;
 		for (;;) {
 			await new Promise((r) => setTimeout(r, this.t.pollMs));
@@ -1010,9 +1139,22 @@ export class Launches {
 				)
 					agent.meta.tmux = pane;
 				if (agent.id !== s.agentId) this.d.onAgent?.(agent.id);
-				if (!named && run.params.name) {
-					this.d.registry.setIdentity(agent, { name: run.params.name });
+				if (!named && (run.params.name || profileTags.length > 0)) {
+					this.d.registry.setIdentity(agent, {
+						...(run.params.name ? { name: run.params.name } : {}),
+						...(profileTags.length > 0
+							? { tags: [...new Set([...agent.tags, ...profileTags])] }
+							: {}),
+					});
 					named = true;
+				}
+				if (!lineageRecorded && run.params.parentAgentId) {
+					this.d.store.setLineage(
+						agent.id,
+						run.params.parentAgentId,
+						run.params.lineageKind ?? "spawn",
+					);
+					lineageRecorded = true;
 				}
 			}
 			const needs = agent ? this.d.registry.needsYou(agent.id) : null;
@@ -1460,7 +1602,7 @@ export class Launches {
 	}
 
 	/** Folders agents ran in here, and which harnesses are installed. */
-	async options(): Promise<LaunchOptions> {
+	async options(cwd?: string): Promise<LaunchOptions> {
 		const by = new Map<string, LaunchProject>();
 		const note = (path: string, live: boolean, at: number) => {
 			const p = by.get(path) ?? {
@@ -1489,6 +1631,13 @@ export class Launches {
 			home: homedir(),
 			projects,
 			checked: installed !== null,
+			...(cwd
+				? {
+						envFiles: await detectEnvFiles(
+							await this.folder(cwd).catch(() => cwd),
+						),
+					}
+				: {}),
 			harnesses: await Promise.all(
 				HARNESS_IDS.map(async (id) => {
 					const entry = LAUNCH_HARNESSES[id];

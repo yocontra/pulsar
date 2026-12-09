@@ -55,9 +55,8 @@ function SessionViewImpl({
 	// a revisit or a hover prefetch shows it at once, refetching behind it,
 	// and an optimistic send lands in it.
 	const needsProof = hello.value?.sharedAccess && !proven.value;
-	const live = findAgent(id);
 	const row = useAgent(id).data;
-	const agent: AgentRow | null = row ?? live;
+	const agent: AgentRow | null = row ?? findAgent(id);
 	useSessionNotice(id);
 	useLiveEvent("sessionRekey", ({ from, to }) => {
 		const selected = route.peek();
@@ -114,6 +113,12 @@ function SessionViewImpl({
 	) : null;
 	const links = agent && can("send") ? handoffLinks() : [];
 	const sourceLink = links.find((link) => link.destination === id);
+	const showTitle = Boolean(
+		agent?.conversationTitle && agent.conversationTitle !== agent.name,
+	);
+	const showHandoff = Boolean(
+		can("send") && agent?.hasTranscript && agent.sessionFrom !== "folder",
+	);
 
 	return (
 		<section
@@ -121,41 +126,45 @@ function SessionViewImpl({
 			className={`session${mobile ? " mobile" : ""}`}
 			aria-label={`Session ${agent?.name ?? ""}`}
 		>
-			{agent?.conversationTitle && agent.conversationTitle !== agent.name && (
-				<p className="session-conversation-title">{agent.conversationTitle}</p>
-			)}
-			{can("send") &&
-				agent?.hasTranscript &&
-				agent.sessionFrom !== "folder" && (
-					<div className="handoff-links">
-						<button
-							type="button"
-							className="d-btn ghost sm"
-							onClick={() => openHandoff(id)}
-						>
-							Hand off
-						</button>
-						{sourceLink && (
-							<a
-								href={hrefFor(
-									conversation(sourceLink.source, sourceLink.event),
-								)}
+			{(showTitle || showHandoff) && (
+				<div className="session-top">
+					{showTitle && (
+						<p className="session-conversation-title">
+							{agent!.conversationTitle}
+						</p>
+					)}
+					{showHandoff && (
+						<div className="handoff-links">
+							<button
+								type="button"
+								className="d-btn ghost sm"
+								onClick={() => openHandoff(id)}
 							>
-								Open handoff source
-							</a>
-						)}
-						{links
-							.filter((link) => link.source === id)
-							.map((link) => (
+								Hand off
+							</button>
+							{sourceLink && (
 								<a
-									key={link.destination}
-									href={hrefFor(conversation(link.destination))}
+									href={hrefFor(
+										conversation(sourceLink.source, sourceLink.event),
+									)}
 								>
-									Open handoff destination
+									Open handoff source
 								</a>
-							))}
-					</div>
-				)}
+							)}
+							{links
+								.filter((link) => link.source === id)
+								.map((link) => (
+									<a
+										key={link.destination}
+										href={hrefFor(conversation(link.destination))}
+									>
+										Open handoff destination
+									</a>
+								))}
+						</div>
+					)}
+				</div>
+			)}
 			{anchorNotice}
 			<ConversationView
 				variant={mobile ? "phone" : "desktop"}
@@ -223,7 +232,9 @@ function SessionViewImpl({
 				)}
 				{inline}
 			</ConversationView>
-			{agent?.archived && <ArchivedSession key={id} agent={agent} />}
+			{agent?.archived && (
+				<ArchivedSession key={id} agent={agent} mobile={mobile} />
+			)}
 			{agent && !agent.archived && (
 				<Composer
 					key={agent.id}
@@ -243,21 +254,31 @@ const ResumeSession = lazy(
 	() => import("../features/launch/ResumeSession.tsx"),
 );
 
-function ArchivedSession({ agent }: { agent: AgentRow }) {
+function ArchivedSession({
+	agent,
+	mobile,
+}: {
+	agent: AgentRow;
+	mobile: boolean;
+}) {
 	return (
-		<div className="ds-banner" role="status">
-			<span>Saved conversation · Session closed</span>
-			<Slot name="session.archive" agent={agent} />
-			{agent.openSessions?.map((open) => (
-				<p key={open.id}>
-					<a href={hrefFor({ view: "agent", id: open.id })}>Open {open.name}</a>
-				</p>
-			))}
-			{agent.capabilities?.resume && (
-				<Suspense fallback={null}>
-					<ResumeSession agent={agent} />
-				</Suspense>
-			)}
+		<div className="session-archive-bar">
+			<div className="ds-banner" role="status">
+				<span>Saved conversation · Session closed</span>
+				<Slot name="session.archive" agent={agent} />
+				{agent.openSessions?.map((open) => (
+					<p key={open.id}>
+						<a href={hrefFor({ view: "agent", id: open.id })}>
+							Open {open.name}
+						</a>
+					</p>
+				))}
+				{agent.capabilities?.resume && (
+					<Suspense fallback={null}>
+						<ResumeSession agent={agent} mobile={mobile} />
+					</Suspense>
+				)}
+			</div>
 		</div>
 	);
 }

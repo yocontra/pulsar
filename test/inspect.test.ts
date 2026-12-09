@@ -84,7 +84,11 @@ describe("agents.inspect", () => {
 		as: Principal,
 		p: Record<string, unknown>,
 	): Promise<InspectResult> =>
-		service.handle(caller(as), "agents.inspect", p) as Promise<InspectResult>;
+		service.handle(
+			caller(as),
+			"agents.inspect",
+			typeof p.agent === "string" ? { ...p, agent: `agent:${p.agent}` } : p,
+		) as Promise<InspectResult>;
 	const asReader = (): Principal => ({ kind: "agent", agentId: reader.id });
 
 	beforeEach(() => {
@@ -152,7 +156,7 @@ describe("agents.inspect", () => {
 		expect(r.text).toContain("Last reply: Added the test; it passes.");
 		expect(r.text).toContain("bash: ");
 		expect(r.text).toContain("2 uncommitted paths");
-		expect(r.text).toContain(`inspect_agent ${r.agent} with view=turns`);
+		expect(r.text).toContain(`inspect_agent agent:${r.agent} with view=turns`);
 		expect(r.text).not.toContain(SECRET);
 		expect(r.text).not.toContain("http");
 		expect(r.cursor).toMatch(/^\d+:/);
@@ -246,7 +250,7 @@ describe("agents.inspect", () => {
 		});
 		expect(howTo.text.length).toBeLessThanOrEqual(INSPECT_LIMITS.instructions);
 		expect(howTo.agent).toBe(source.id);
-		expect(howTo.text).toContain(`agent_id "${howTo.agent}"`);
+		expect(howTo.text).toContain(`with target "agent:${howTo.agent}"`);
 		expect(howTo.text).not.toContain("pulsar inspect");
 		expect(howTo.text).toContain("Note: Report your plan only.");
 	});
@@ -557,7 +561,7 @@ describe("agents.inspect", () => {
 			const brief = (await richService.handle(
 				caller({ kind: "agent", agentId: richReader.id }),
 				"agents.inspect",
-				{ agent: richSrc.id, view: "brief" },
+				{ agent: `agent:${richSrc.id}`, view: "brief" },
 			)) as InspectResult;
 			expect(brief.text).not.toContain("Original task: /clear");
 			expect(brief.text).not.toContain("Latest request: /rate-limit-options");
@@ -586,7 +590,7 @@ describe("agents.inspect", () => {
 			const turns = (await richService.handle(
 				caller({ kind: "agent", agentId: richReader.id }),
 				"agents.inspect",
-				{ agent: richSrc.id, view: "turns", turns: 5 },
+				{ agent: `agent:${richSrc.id}`, view: "turns", turns: 5 },
 			)) as InspectResult;
 			expect(turns.text).toContain("## Turn 1 from last");
 			expect(turns.text).toContain("## Turn 2 from last");
@@ -599,7 +603,7 @@ describe("agents.inspect", () => {
 			const searched = (await richService.handle(
 				caller({ kind: "agent", agentId: richReader.id }),
 				"agents.inspect",
-				{ agent: richSrc.id, search: "windows-latest" },
+				{ agent: `agent:${richSrc.id}`, search: "windows-latest" },
 			)) as InspectResult;
 			expect(searched.text).toContain("windows-latest");
 			expect(searched.text).toContain("inspect_agent");
@@ -607,14 +611,14 @@ describe("agents.inspect", () => {
 			const diffSearch = (await richService.handle(
 				caller({ kind: "agent", agentId: richReader.id }),
 				"agents.inspect",
-				{ agent: richSrc.id, file: "diff", search: "+two" },
+				{ agent: `agent:${richSrc.id}`, file: "diff", search: "+two" },
 			)) as InspectResult;
 			expect(diffSearch.text).toContain("+two");
 
 			const paged = (await richService.handle(
 				caller({ kind: "agent", agentId: richReader.id }),
 				"agents.inspect",
-				{ agent: richSrc.id, offset: 1, limit: 15 },
+				{ agent: `agent:${richSrc.id}`, offset: 1, limit: 15 },
 			)) as InspectResult;
 			expect(paged.text).toContain("Lines 1-15 of");
 
@@ -623,7 +627,7 @@ describe("agents.inspect", () => {
 			const goneByName = (await richService.handle(
 				caller({ kind: "agent", agentId: richReader.id }),
 				"agents.inspect",
-				{ agent: richSrc.name, view: "summary" },
+				{ agent: `agent:${richSrc.name}`, view: "summary" },
 			)) as InspectResult;
 			expect(goneByName.agent).toBe(richSrc.id);
 		} finally {

@@ -951,7 +951,7 @@ process.stdout.write(JSON.stringify(r[key] ?? {}));
 					daemon.service.registry.get("opencode:ses_kid1"),
 				).toBeUndefined();
 				const sent = await issuer.call<{ message: { id: string } }>("send", {
-					to: a.agent.id,
+					to: `agent:${a.agent.id}`,
 					body: "one message",
 				});
 				const inbox = await b.client.call<{ messages: unknown[] }>("inbox");
@@ -970,7 +970,7 @@ process.stdout.write(JSON.stringify(r[key] ?? {}));
 				);
 				expect(response.message.fromId).toBe(a.agent.id);
 				const waiting = issuer.call("wait", {
-					for: `idle:${a.agent.id}`,
+					for: `idle:agent:${a.agent.id}`,
 					timeoutSeconds: 8,
 				});
 				await until(() => daemon.service.waiters.size === 1);

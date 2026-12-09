@@ -102,17 +102,8 @@ describe("inbox finds a pushed operator message by id", () => {
 	});
 });
 
-describe("send to the operator by name", () => {
-	for (const to of [
-		"operator",
-		"human",
-		"user",
-		"Operator",
-		"iphone-13-mini",
-		"ada@example.com",
-		"@ada",
-		"Ada Lovelace",
-	])
+describe("send to the operator canonically", () => {
+	for (const to of ["operator", "operator:ada@example.com"])
 		test(`"${to}" is a reply to their latest message`, async () => {
 			const t = setup();
 			const a = t.connect({ sessionId: `s-${to}` });
@@ -123,7 +114,7 @@ describe("send to the operator by name", () => {
 				body: "all green",
 			})) as Sent;
 			expect(r.message).toMatchObject({
-				to: "user:ada@example.com",
+				to: "operator:ada@example.com",
 				replyTo: latest.id,
 				fromId: a.agent.id,
 				body: "all green",
@@ -147,26 +138,51 @@ describe("send to the operator by name", () => {
 		).rejects.toMatchObject({
 			code: "no_recipients",
 			message: expect.stringContaining(
-				"To answer the operator, use respond <message id> state=reply",
+				"To answer your human operator, use respond <message id> state=reply",
 			),
 		});
 		t.done();
 	});
 
-	test("an unknown name lists the operator's message ids when there are any", async () => {
+	test("unprefixed operator aliases are rejected under strict addressing", async () => {
+		const t = setup();
+		const a = t.connect({ sessionId: "strict-op" });
+		await t.fromOperator(a.agent.id, "ping");
+		for (const to of [
+			"human",
+			"user",
+			"Operator",
+			"iphone-13-mini",
+			"ada@example.com",
+			"@ada",
+			"Ada Lovelace",
+		]) {
+			await expect(
+				t.service.handle(a.caller, "send", { to, body: "hi" }),
+			).rejects.toMatchObject({ code: "bad_request" });
+		}
+		t.done();
+	});
+
+	test("an unknown agent name stays explicit even when operator messages exist", async () => {
 		const t = setup();
 		const a = t.connect({ sessionId: "u1" });
 		await expect(
-			t.service.handle(a.caller, "send", { to: "nobody-here", body: "x" }),
+			t.service.handle(a.caller, "send", {
+				to: "agent:nobody-here",
+				body: "x",
+			}),
 		).rejects.toThrow(
-			'no live agent matches "nobody-here". Call list_agents to see who is online.',
+			'no live agent matches "agent:nobody-here". Call list_agents to see who is online.',
 		);
-		const m = await t.fromOperator(a.agent.id, "ping");
-		const err = await t.service
-			.handle(a.caller, "send", { to: "some-laptop", body: "x" })
-			.catch((e: Error) => e);
-		expect((err as Error).message).toContain(
-			`use respond <message id> state=reply text=<answer> (their latest messages to you: ${m.id})`,
+		await t.fromOperator(a.agent.id, "ping");
+		await expect(
+			t.service.handle(a.caller, "send", {
+				to: "agent:some-laptop",
+				body: "x",
+			}),
+		).rejects.toThrow(
+			'no live agent matches "agent:some-laptop". Call list_agents to see who is online.',
 		);
 		t.done();
 	});
@@ -177,7 +193,7 @@ describe("send to the operator by name", () => {
 		const b = t.connect({ sessionId: "w2", name: "iphone-13-mini" });
 		await t.fromOperator(a.agent.id, "hi");
 		const r = (await t.service.handle(a.caller, "send", {
-			to: b.agent.name,
+			to: `agent:${b.agent.name}`,
 			body: "to the agent",
 		})) as Sent;
 		expect(r.receipts.map((x) => x.agentId)).toEqual([b.agent.id]);

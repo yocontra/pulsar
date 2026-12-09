@@ -186,6 +186,78 @@ function viewFor(tool: string, input: Input): View | null {
 				used: ["pattern", "path"],
 			};
 		}
+		case "pulsar.manage_agent": {
+			const action = str(input.action);
+			if (!action) return null;
+			const target = str(input.target);
+			const cwd = str(input.cwd);
+			const prompt = str(input.prompt);
+			const pills: { key: string; label: string; value: string }[] = [];
+			const addStr = (key: string, label: string) => {
+				const v = str(input[key]);
+				if (v) pills.push({ key, label, value: v });
+			};
+			addStr("harness", "harness");
+			addStr("profile", "profile");
+			addStr("branch", "branch");
+			if (typeof input.worktree === "boolean")
+				pills.push({
+					key: "worktree",
+					label: "worktree",
+					value: input.worktree ? "yes" : "no",
+				});
+			if (typeof input.copyEnv === "boolean")
+				pills.push({
+					key: "copyEnv",
+					label: "copyEnv",
+					value: input.copyEnv ? "yes" : "no",
+				});
+			addStr("mode", "mode");
+			const dangerAction = action === "stop" || action === "archive";
+			const used = [
+				"action",
+				...(target ? ["target"] : []),
+				...(cwd ? ["cwd"] : []),
+				...pills.map((p) => p.key),
+				...(prompt !== null ? ["prompt"] : []),
+			];
+			return {
+				body: (
+					<>
+						<div className="flex flex-wrap items-center gap-2">
+							<span
+								className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+									dangerAction
+										? "bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)]"
+										: "bg-[var(--ds-primary-soft)] text-[var(--ds-primary)]"
+								}`}
+							>
+								<Marked text={action} />
+							</span>
+							{pills.map((p) => (
+								<span
+									key={p.key}
+									className="inline-flex items-center gap-1 rounded-md border border-[var(--ds-control-border)] bg-[var(--ds-control)] px-2 py-0.5 text-xs text-[var(--ds-text-2)]"
+								>
+									<span>{p.label}:</span>
+									<strong className="font-medium text-[var(--ds-text)]">
+										<Marked text={p.value} />
+									</strong>
+								</span>
+							))}
+						</div>
+						{target && <PathLine label="Target" value={target} />}
+						{cwd && <PathLine label="Folder" value={cwd} />}
+						{prompt !== null && (
+							<p className="ds-ap-prose rounded-md border border-[var(--ds-border)] bg-[var(--ds-surface-2)] p-2.5">
+								<Marked text={prompt} />
+							</p>
+						)}
+					</>
+				),
+				used,
+			};
+		}
 	}
 	if (tool.startsWith("mcp__") && Object.keys(input).length)
 		return {

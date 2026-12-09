@@ -78,7 +78,7 @@ async function mcp(sessionId: string, harness = "codex") {
 	};
 	const me = await call("set_identity");
 	const id = /\(([^)]+)\)/.exec(me.text)![1]!;
-	return { client, call, id };
+	return { client, call, id, rawId: id.replace(/^agent:/, "") };
 }
 
 /** A fake agent that asks the MCP agent things and reads the receipts. */
@@ -105,7 +105,7 @@ async function asker() {
 }
 
 describe("tool list", () => {
-	test("six tools listed; the 1.x names are hidden but callable", async () => {
+	test("eight tools listed; legacy aliases removed", async () => {
 		const { client, call } = await mcp("tools-list");
 		const listed = (await client.listTools()).tools.map((t) => t.name);
 		expect(listed).toEqual([
@@ -116,6 +116,7 @@ describe("tool list", () => {
 			"inbox",
 			"wait",
 			"set_identity",
+			"manage_agent",
 		]);
 		const respond = (await client.listTools()).tools.find(
 			(t) => t.name === "respond",
@@ -133,14 +134,11 @@ describe("tool list", () => {
 			["done", { message_id: "m_nope" }],
 			["nack", { message_id: "m_nope", reason: "x" }],
 			["reply", { message_id: "m_nope", body: "x" }],
-			["ask", { to: "nobody-here", body: "q", timeout_seconds: 5 }],
+			["ask", { to: "agent:nobody-here", body: "q", timeout_seconds: 5 }],
 		] as const) {
 			const r = await call(name, args);
-			expect({
-				name,
-				notFound:
-					r.text.includes("not found") && r.text.includes(`Tool ${name}`),
-			}).toEqual({ name, notFound: false });
+			expect(r.err).toBe(true);
+			expect(r.text).toContain(`Tool ${name} not found`);
 		}
 	});
 });
@@ -149,12 +147,12 @@ describe("inspect_agent", () => {
 	test("the tool and `pulsar inspect` give the same answer, and agents find the tool", async () => {
 		const { client, call } = await mcp("inspector");
 		const target = await asker();
-		const me = target.agent.id;
+		const me = `agent:${target.agent.id}`;
 		expect(client.getInstructions()).toContain("inspect_agent");
 		// Each agent's id is in its line, ready for inspect_agent.
 		const list = await call("list_agents");
 		expect(list.text).toContain(` · id=${me}`);
-		const tool = await call("inspect_agent", { agent_id: me });
+		const tool = await call("inspect_agent", { target: me });
 		expect(tool.err).toBe(false);
 		expect(tool.text).toContain(`inspect_agent ${me} with view=turns`);
 		// Async: this test process also runs the daemon the CLI talks to.
@@ -180,7 +178,7 @@ describe("inspect_agent", () => {
 			PULSAR_NO_SCAN: "1",
 		};
 		const instructions = await call("inspect_agent", {
-			agent_id: me,
+			target: me,
 			view: "instructions",
 			note: "report your plan only",
 		});
@@ -190,7 +188,7 @@ describe("inspect_agent", () => {
 			{ encoding: "utf8", env },
 		);
 		expect(handoff.stdout.trim()).toBe(instructions.text.trim());
-		expect(handoff.stdout).toContain(`inspect_agent with agent_id "${me}"`);
+		expect(handoff.stdout).toContain(`inspect_agent with target "${me}"`);
 		expect(handoff.stdout).not.toContain("pulsar inspect");
 		expect(handoff.stdout).toContain("Note: report your plan only");
 		const cliNote = await promisify(execFile)(
@@ -205,7 +203,9 @@ describe("inspect_agent", () => {
 			{ encoding: "utf8", env },
 		);
 		expect(sent.stdout).toContain("Sent the handoff");
-		const missing = await call("inspect_agent", { agent_id: "nobody-here" });
+		const missing = await call("inspect_agent", {
+			target: "agent:nobody-here",
+		});
 		expect(missing.err).toBe(true);
 		expect(missing.text).toContain("no agent nobody-here");
 	});
@@ -222,12 +222,11 @@ describe("command-style harnesses (omp)", () => {
 		expect(required("respond")).toEqual(["message_id", "state", "text"]);
 		// Bare inbox stays valid (omp refuses a missing required argument).
 		expect(required("inbox")).toBeUndefined();
-		// `list_agents iphone-13-mini`: a bare name that is no agent points at respond.
-		const r = await call("list_agents", { selector: "iphone-13-mini" });
+		const r = await call("list_agents", { selector: "agent:iphone-13-mini" });
 		expect(r.err).toBe(false);
-		expect(r.text).toContain(
-			'"iphone-13-mini" is not an agent. If it is your operator or their device, use respond',
-		);
+		expect(r.text).toContain('No live agents match "agent:iphone-13-mini"');
+		const bare = await call("list_agents", { selector: "iphone-13-mini" });
+		expect(bare.err).toBe(true);
 		// Calls without the listed-as-required arguments still work.
 		expect((await call("list_agents")).err).toBe(false);
 	});
@@ -330,16 +329,20 @@ describe("respond", () => {
 		expect((await a.receipt(id)).state).not.toBe("replied");
 	});
 
-	test("the hidden 1.x tools give the same states", async () => {
+	test("respond state updates receipts; legacy ack/done/nack removed", async () => {
 		const b = await mcp("resp-f");
 		const a = await asker();
 		const id = await a.ask(b.id, "x");
-		await b.call("ack", { message_id: id });
+		await b.call("respond", { message_id: id, state: "working" });
 		expect((await a.receipt(id)).state).toBe("acked");
-		await b.call("done", { message_id: id });
+		await b.call("respond", { message_id: id, state: "done" });
 		expect((await a.receipt(id)).state).toBe("done");
 		const id2 = await a.ask(b.id, "y");
-		await b.call("nack", { message_id: id2, reason: "no" });
+		await b.call("respond", {
+			message_id: id2,
+			state: "declined",
+			text: "no",
+		});
 		expect((await a.receipt(id2)).state).toBe("nacked");
 	});
 
@@ -361,7 +364,7 @@ describe("respond", () => {
 		expect(d.text).toContain("queued the result in");
 		expect(d.text).toContain("is currently offline");
 		expect(d.text).toContain("won't be read until it comes back online");
-		expect(daemon.service.store.receipt(id, b.id)?.state).toBe("done");
+		expect(daemon.service.store.receipt(id, b.rawId)?.state).toBe("done");
 		const a2 = new DaemonClient();
 		await a2.connect(false);
 		peers.push(a2);
@@ -419,7 +422,7 @@ describe("send await_reply, list_agents question, inbox history, set_identity", 
 		peers.push(b.client);
 		const a = await mcp("await-a");
 		const pending = a.call("send", {
-			to: b.agent.id,
+			to: `agent:${b.agent.id}`,
 			body: "what branch are you on?",
 			await_reply: true,
 			timeout_seconds: 20,
@@ -441,7 +444,7 @@ describe("send await_reply, list_agents question, inbox history, set_identity", 
 		peers.push(recipient.client);
 		const sender = await mcp("finish-sender");
 		const request = {
-			to: recipient.agent.id,
+			to: `agent:${recipient.agent.id}`,
 			body: "check the build",
 			await_reply: true,
 			timeout_seconds: 5,
@@ -466,7 +469,7 @@ describe("send await_reply, list_agents question, inbox history, set_identity", 
 		peers.push(b.client);
 		const a = await mcp("unconfirmed-a");
 		const pending = a.call("send", {
-			to: b.agent.id,
+			to: `agent:${b.agent.id}`,
 			body: "test",
 			await_reply: true,
 			timeout_seconds: 20,
@@ -494,7 +497,7 @@ describe("send await_reply, list_agents question, inbox history, set_identity", 
 		peers.push(silent.client);
 		const a = await mcp("await-t");
 		const r = await a.call("send", {
-			to: silent.agent.id,
+			to: `agent:${silent.agent.id}`,
 			body: "?",
 			await_reply: true,
 			timeout_seconds: 5,
@@ -541,7 +544,7 @@ describe("send await_reply, list_agents question, inbox history, set_identity", 
 		expect(claimed.text).toContain("role:reviewer");
 		expect(claimed.text).toContain("workstream:auth");
 		const aAfter = await a.call("set_identity");
-		expect(aAfter.text).toContain(`handed-off: to ${b.id}`);
+		expect(aAfter.text).toContain(`handed-off: to ${b.rawId}`);
 
 		const ghost = await agentClient(
 			registration({

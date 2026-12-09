@@ -72,9 +72,11 @@ function debug(line: string) {
  * One agent's connection to the daemon. Usually an MCP server serves one
  * agent; OpenCode's shared server serves many, one Session per OpenCode session.
  */
-export class Session {
+export class Session implements PulsarToolSession {
 	readonly client = new DaemonClient();
 	me: PublicAgent | null = null;
+	unread: number | null = null;
+	unreadAt = 0;
 	private lastUsed = Date.now();
 	/** Calls still running (a long `wait` or `ask` keeps the session in use). */
 	private inflight = 0;
@@ -93,10 +95,14 @@ export class Session {
 		if (!registration.pid)
 			registration.meta = { ...registration.meta, gen: PROCESS_GEN };
 		this.registration = registration;
-		this.client.on("message", (d) => onMessage(d as DeliveredMessage, this));
+		this.client.on("message", (d) => {
+			this.unread = null;
+			onMessage(d as DeliveredMessage, this);
+		});
 		// Reconnect when the daemon restarts (upgrade, crash), keeping the identity.
 		this.client.onClose(() => {
 			this.me = null;
+			this.unread = null;
 			// The daemon refused this session and closed: no automatic retry (the
 			// next tool call tries again once the backoff allows).
 			if (this.closed || this.refused) return;
@@ -130,6 +136,7 @@ export class Session {
 				registration: this.registration,
 			});
 			this.me = r.agent;
+			this.unread = null;
 			const reg = this.registration;
 			if (reg.meta?.acp !== "1")
 				void identFor(reg.harness)
@@ -243,6 +250,21 @@ export class Session {
 		}
 	}
 
+	async callQuiet<T>(
+		method: string,
+		params?: unknown,
+		timeoutMs?: number,
+	): Promise<T> {
+		this.inflight++;
+		try {
+			await this.ensure();
+			return await this.client.call<T>(method, params, timeoutMs);
+		} finally {
+			this.inflight--;
+			this.lastUsed = Date.now();
+		}
+	}
+
 	/** No call running and none for `idleMs`. */
 	idle(now: number, idleMs: number): boolean {
 		return this.inflight === 0 && now - this.lastUsed > idleMs;
@@ -318,6 +340,77 @@ export async function runMcp() {
 	/** Sessions being created, so concurrent first calls share one. */
 	const creating = new Map<string, Promise<Session>>();
 
+	/**
+	 * Warm unbound `DaemonClient` connections keyed by scope so subsequent
+	 * `scopedTool` calls skip socket dial + `hello` handshake.
+	 */
+	const warmScoped = new Map<string, Promise<DaemonClient> | DaemonClient>();
+	let mcpClosing = false;
+
+	function scopedKey(b: Registration): string {
+		return `${b.harness}:${b.sessionId ?? ""}:${b.pid ?? ""}:${b.cwd ?? ""}`;
+	}
+
+	function warmNextScoped(b: Registration) {
+		if (mcpClosing) return;
+		const key = scopedKey(b);
+		if (warmScoped.has(key) || warmScoped.size >= 8) return;
+		const client = new DaemonClient();
+		const pending = (async () => {
+			await client.connect(true);
+			await client.call("hello", {
+				protocol: PROTOCOL_VERSION,
+				version: VERSION,
+				registration: { ...b, role: "cli", capabilities: [] },
+			});
+			if (mcpClosing) {
+				client.close();
+				throw new Error("closing");
+			}
+			warmScoped.set(key, client);
+			client.onClose(() => {
+				if (warmScoped.get(key) === client) warmScoped.delete(key);
+			});
+			return client;
+		})().catch((e) => {
+			client.close();
+			if (warmScoped.get(key) === pending) warmScoped.delete(key);
+			throw e;
+		});
+		pending.catch(() => {});
+		warmScoped.set(key, pending);
+	}
+
+	async function acquireScopedClient(b: Registration): Promise<DaemonClient> {
+		const key = scopedKey(b);
+		const hit = warmScoped.get(key);
+		if (hit) {
+			warmScoped.delete(key);
+			try {
+				const client = hit instanceof DaemonClient ? hit : await hit;
+				if (client.connected) {
+					warmNextScoped(b);
+					return client;
+				}
+				client.close();
+			} catch {}
+		}
+		const client = new DaemonClient();
+		try {
+			await client.connect(true);
+			await client.call("hello", {
+				protocol: PROTOCOL_VERSION,
+				version: VERSION,
+				registration: { ...b, role: "cli", capabilities: [] },
+			});
+			warmNextScoped(b);
+			return client;
+		} catch (e) {
+			client.close();
+			throw e;
+		}
+	}
+
 	async function scopedTool(
 		base: Registration,
 		proof: string,
@@ -325,15 +418,8 @@ export async function runMcp() {
 		callId?: string,
 		lineage?: string[],
 	): Promise<PulsarToolSession> {
-		const client = new DaemonClient();
+		const client = await acquireScopedClient(base);
 		try {
-			await client.connect(true);
-			const registration = { ...base, role: "cli", capabilities: [] };
-			await client.call("hello", {
-				protocol: PROTOCOL_VERSION,
-				version: VERSION,
-				registration,
-			});
 			const { agent } = await client.call<{ agent: PublicAgent }>(
 				callId ? "acp.tool.bind" : "claude.subagent.bind",
 				{ proof, tool, ...(callId && { callId }), ...(lineage && { lineage }) },
@@ -586,6 +672,16 @@ export async function runMcp() {
 
 	// The harness owns this process: when it closes stdin, exit (the daemon keeps running).
 	const exit = () => {
+		mcpClosing = true;
+		for (const entry of warmScoped.values()) {
+			if (entry instanceof DaemonClient) entry.close();
+			else
+				void entry.then(
+					(c) => c.close(),
+					() => {},
+				);
+		}
+		warmScoped.clear();
 		baseSession?.close();
 		for (const s of perSession.values()) s.close();
 		process.exit(0);

@@ -20,7 +20,7 @@ import type {
 } from "../api/types.ts";
 import { reachable, rememberMachine } from "../lib/reach.ts";
 import { navigate, route } from "../lib/router.ts";
-import { effect } from "../lib/signals.ts";
+import { batch, effect } from "../lib/signals.ts";
 import * as store from "../lib/store.ts";
 import { putSubagents, subOpen } from "../lib/subagents.ts";
 import { keys } from "./keys.ts";
@@ -101,8 +101,10 @@ function onCacheEvent(key: readonly unknown[]) {
 			c !== store.sort.peek()
 		)
 			return;
-		syncBranch("", data as ListData<TreeNode> | undefined, loading);
-		if (data) store.treeLoaded((data as ListData<TreeNode>).items);
+		batch(() => {
+			syncBranch("", data as ListData<TreeNode> | undefined, loading);
+			if (data) store.treeLoaded((data as ListData<TreeNode>).items);
+		});
 	} else if (name === "children") {
 		if (b !== store.filter.peek() || c !== store.sort.peek()) return;
 		if (q?.state.status === "error" && data === undefined) {
@@ -112,24 +114,28 @@ function onCacheEvent(key: readonly unknown[]) {
 		}
 		syncBranch(a, data as ListData<TreeNode> | undefined, loading);
 	} else if (name === "hello") {
-		if (data) store.hello.value = data as Hello;
-		if (data) checkUpdate();
-		if (data) rememberMachine((data as Hello).machine);
-		if (q?.state.status === "success") store.failure.value = null;
-		else if (q?.state.status === "error") failed(q.state.error);
+		batch(() => {
+			if (data) store.hello.value = data as Hello;
+			if (data) checkUpdate();
+			if (data) rememberMachine((data as Hello).machine);
+			if (q?.state.status === "success") store.failure.value = null;
+			else if (q?.state.status === "error") failed(q.state.error);
+		});
 	} else if (name === "attention") {
 		if (data) {
 			const list = data as AttentionList;
-			store.attention.value = list.items;
-			if (list.recentApprovals)
-				queryClient.setQueryData<ApprovalSeen[]>(
-					keys.approvals(),
-					list.recentApprovals.map((approval) => ({
-						approval,
-						at: Date.now(),
-					})),
-				);
-			store.setBadge((data as AttentionList).items.length);
+			batch(() => {
+				store.attention.value = list.items;
+				if (list.recentApprovals)
+					queryClient.setQueryData<ApprovalSeen[]>(
+						keys.approvals(),
+						list.recentApprovals.map((approval) => ({
+							approval,
+							at: Date.now(),
+						})),
+					);
+				store.setBadge(list.items.length);
+			});
 		}
 	} else if (name === "recent") {
 		if (data) store.recent.value = (data as { items: AgentRow[] }).items;
@@ -206,9 +212,11 @@ export function startBridge(firstHello?: Promise<Hello>) {
 			onCacheEvent(e.query.queryKey);
 	});
 	live.subscribeState(() => {
-		store.streamState.value = live.state;
-		store.streamId.value = live.streamId;
-		streamChanged(live.state);
+		batch(() => {
+			store.streamState.value = live.state;
+			store.streamId.value = live.streamId;
+			streamChanged(live.state);
+		});
 	});
 	// A new build of the app (data/update.ts): /hello says which one the
 	// daemon serves (the query, never the store's snapshot from the last
@@ -224,8 +232,10 @@ export function startBridge(firstHello?: Promise<Hello>) {
 	});
 	live.on("security", (v) => {
 		// Every tab hears about passkey changes, so a surprise is noticed.
-		store.showToast(v.message, "warn");
-		store.securityVersion.value++;
+		batch(() => {
+			store.showToast(v.message, "warn");
+			store.securityVersion.value++;
+		});
 	});
 
 	// boot() asked for /hello while this chunk loaded: seed it, then keep it live.
@@ -236,7 +246,14 @@ export function startBridge(firstHello?: Promise<Hello>) {
 			.finally(() => mount(defs.hello()));
 	else mount(defs.hello());
 	mount(defs.attention());
-	mount(defs.recent());
+	// Recent sessions only polls while Home is active; SSE keeps cached rows fresh elsewhere.
+	const recentMount = keyedMounts();
+	effect(() => {
+		const wanted = new Map<string, () => () => void>();
+		if (route.value.view === "home")
+			wanted.set("recent", () => mount(defs.recent()));
+		recentMount(wanted);
+	});
 	// The approvals log lives in the cache; mount it so it isn't collected.
 	mount({
 		queryKey: keys.approvals(),

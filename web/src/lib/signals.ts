@@ -1,4 +1,4 @@
-import { type FC, useLayoutEffect, useReducer } from "react";
+import { type FC, useLayoutEffect, useReducer, useRef } from "react";
 
 /**
  * A tiny signals store for React (the app used @preact/signals before).
@@ -7,27 +7,62 @@ import { type FC, useLayoutEffect, useReducer } from "react";
  */
 type Listener = () => void;
 
+interface Source {
+	readonly version: number;
+	subscribe(fn: Listener): () => void;
+}
+
 interface Readable<T> {
 	readonly value: T;
 	peek(): T;
 }
 
-let tracking: Set<Signal<unknown>> | null = null;
+let tracking: Set<Source> | null = null;
+let batchDepth = 0;
+const batchedListeners = new Set<Listener>();
 
-export class Signal<T> implements Readable<T> {
+function notify(listeners: Set<Listener>) {
+	if (batchDepth > 0) {
+		for (const l of listeners) batchedListeners.add(l);
+		return;
+	}
+	for (const l of [...listeners]) l();
+}
+
+/** Batch multiple signal writes so listeners/observers flush once at the end. */
+export function batch<T>(fn: () => T): T {
+	batchDepth++;
+	try {
+		return fn();
+	} finally {
+		batchDepth--;
+		if (batchDepth === 0 && batchedListeners.size > 0) {
+			const list = [...batchedListeners];
+			batchedListeners.clear();
+			for (const l of list) l();
+		}
+	}
+}
+
+export class Signal<T> implements Readable<T>, Source {
 	private v: T;
+	private ver = 0;
 	private listeners = new Set<Listener>();
 	constructor(v: T) {
 		this.v = v;
 	}
+	get version(): number {
+		return this.ver;
+	}
 	get value(): T {
-		tracking?.add(this as Signal<unknown>);
+		tracking?.add(this);
 		return this.v;
 	}
 	set value(next: T) {
 		if (Object.is(next, this.v)) return;
 		this.v = next;
-		for (const l of [...this.listeners]) l();
+		this.ver++;
+		notify(this.listeners);
 	}
 	peek(): T {
 		return this.v;
@@ -42,27 +77,78 @@ export function signal<T>(v: T): Signal<T> {
 	return new Signal(v);
 }
 
-/** Derived value; recomputed on read, so its inputs are tracked by the reader. */
 export function computed<T>(fn: () => T): Readable<T> {
-	return {
-		get value() {
-			return fn();
-		},
-		peek() {
-			const prev = tracking;
-			tracking = null;
-			try {
-				return fn();
-			} finally {
-				tracking = prev;
-			}
-		},
+	let cached!: T;
+	let dirty = true;
+	let ver = 0;
+	let deps: Array<[Source, number]> = [];
+	let unsubs: Listener[] = [];
+	const ls = new Set<Listener>();
+	const onDep = () => {
+		dirty = true;
+		ver++;
+		notify(ls);
 	};
+	const clear = () => {
+		for (const u of unsubs) u();
+		unsubs = [];
+	};
+	const stale = () => dirty || deps.some(([d, v]) => d.version !== v);
+	const evalFn = () => {
+		if (!stale()) return cached;
+		const nextDeps = new Set<Source>();
+		const prev = tracking;
+		tracking = nextDeps;
+		try {
+			const next = fn();
+			if (!Object.is(cached, next)) {
+				ver++;
+				cached = next;
+			}
+			dirty = false;
+			deps = [...nextDeps].map((d) => [d, d.version]);
+		} finally {
+			tracking = prev;
+		}
+		if (ls.size) {
+			clear();
+			unsubs = deps.map(([d]) => d.subscribe(onDep));
+		}
+		return cached;
+	};
+	return {
+		get version() {
+			if (stale()) evalFn();
+			return ver;
+		},
+		get value() {
+			tracking?.add(this as unknown as Source);
+			return evalFn();
+		},
+		peek: evalFn,
+		subscribe(fn: Listener) {
+			ls.add(fn);
+			if (ls.size === 1) {
+				if (stale()) evalFn();
+				else {
+					clear();
+					unsubs = deps.map(([d]) => d.subscribe(onDep));
+				}
+			}
+			return () => {
+				ls.delete(fn);
+				if (!ls.size) {
+					clear();
+					dirty = true;
+				}
+			};
+		},
+	} as Readable<T> & Source;
 }
 
-function track<T>(fn: () => T): { result: T; deps: Set<Signal<unknown>> } {
+function track<T>(fn: () => T): { result: T; deps: Set<Source> } {
 	const prev = tracking;
-	const deps = new Set<Signal<unknown>>();
+	const deps = new Set<Source>();
 	tracking = deps;
 	try {
 		return { result: fn(), deps };
@@ -103,12 +189,36 @@ export function observer<P extends object>(
 	function Observed(props: P) {
 		const [, force] = useReducer((x: number) => x + 1, 0);
 		const { result, deps } = track(() => Component(props));
+		const versions = new Map<Source, number>();
+		for (const d of deps) versions.set(d, d.version);
+		const subsRef = useRef<Map<Source, () => void>>(new Map());
 		useLayoutEffect(() => {
-			const unsubs = [...deps].map((d) => d.subscribe(force));
-			return () => {
-				for (const u of unsubs) u();
-			};
+			const cur = subsRef.current;
+			for (const [dep, unsub] of cur) {
+				if (!deps.has(dep)) {
+					unsub();
+					cur.delete(dep);
+				}
+			}
+			for (const dep of deps) {
+				if (!cur.has(dep)) {
+					cur.set(dep, dep.subscribe(force));
+				}
+			}
+			for (const [dep, ver] of versions) {
+				if (dep.version !== ver) {
+					force();
+					break;
+				}
+			}
 		});
+		useLayoutEffect(() => {
+			const cur = subsRef.current;
+			return () => {
+				for (const unsub of cur.values()) unsub();
+				cur.clear();
+			};
+		}, []);
 		return result;
 	}
 	Observed.displayName = Component.name || "Observed";

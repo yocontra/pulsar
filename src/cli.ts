@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
+import { agentAddr, parseWaitTarget, selectAddr } from "./address.ts";
 import type { DaemonClient } from "./client.ts";
 import type { WaitAnswer } from "./format.ts";
 import type { AskResponse, StopResult } from "./http/wire.ts";
@@ -29,21 +30,27 @@ Usage:
   pulsar acp --list                 list installed ACP executables and catalog entries
   pulsar acp <provider> [--resume <session-id> | --model <id> --effort <level>]   start or resume a managed ACP session
   pulsar hosted <provider> [list|view <id>]        read hosted tasks through this machine
-  pulsar ls [selector] [-v]       list live agents (selector: name, project=x, harness=codex, tag, *; -v: ids, tags)
-  pulsar send <to> <message...>   send to a name, selector, or '*'
+  pulsar ls [selector] [-v]       list live agents (select:*, select:project=x, agent:name; -v: ids, tags)
+  pulsar send <to> <message...>   send to agent:<name-or-id>, operator, or select:<terms>
         [--priority urgent|normal|fyi] [--expect-reply] [--await-reply [--timeout s]]
                                   (--await-reply: wait for the first reply and print it)
   pulsar reply <id> <message...>  answer a message in its thread
-  pulsar wait <idle:agent|reply:id|message> [--timeout s]   wait for one event
+  pulsar wait <idle:agent:<id>|reply:id|message> [--timeout s]   wait for one event
   pulsar inbox                    read messages and replies sent to you
   pulsar tail                     stream agents joining/leaving and every message
   pulsar wake                     register this Antigravity conversation for wake delivery
-  pulsar inspect <agent>          what an agent is doing or did, on any machine (small by default)
+  pulsar inspect <agent:...>      what an agent is doing or did, on any machine (small by default)
         [--view summary|turns|brief|instructions|files] [--turns n] [--since cursor] [--note text] [--file transcript|diff] [--search text] [--offset n] [--limit n] [--refresh]
                                   (files: its full transcript and work as git patches, written to files)
-  pulsar handoff [agent]          print instructions that let another agent take over (default: this session)
-        [--note text] [--to <agent>|<harness>]   (--to: send them, or start claude, codex, … with them)
-  pulsar interrupt <agent>        stop an agent's current turn (its session keeps running)
+  pulsar handoff [agent:...]      print instructions that let another agent take over (default: this session)
+        [--note text] [--to <agent:...>|<harness>]   (--to: send them, or start claude, codex, … with them)
+  pulsar spawn [prompt...]        launch a new agent (--harness, --profile, --machine auto|<id>, --cwd, --worktree, --no-copy-env, --name)
+  pulsar fork <agent:...>         fork an agent into a new worktree (--branch, --base, --prompt, --profile, --machine)
+  pulsar archive <agent:...>      soft-archive an agent from main lists without stopping it
+  pulsar unarchive <agent:...>    restore a soft-archived agent to main lists
+  pulsar profiles [list|save|delete]   manage saved launch profiles
+  pulsar scripts [list|run] <agent:...> [scriptId]   inspect or run auto-detected repo scripts
+  pulsar interrupt <agent:...>    stop an agent's current turn (its session keeps running)
   pulsar ask <question...>        who works on a file, PR, branch or project; wakes nobody
         [--selector s] [--direct]   (--direct: then ask the top matches and wait for a reply)
   pulsar qr                       QR code of the app's URL, for opening it on your phone
@@ -118,7 +125,9 @@ async function handoffSource(
 		.catch(() => null);
 	if (me && me.id !== "cli:operator") return { id: me.id, cwd: me.cwd };
 	const here = process.cwd();
-	const agents = await client.call<PublicAgent[]>("list", { selector: "*" });
+	const agents = await client.call<PublicAgent[]>("list", {
+		selector: "select:*",
+	});
 	const latest = agents
 		.filter((a) => a.cwd === here && !a.id.includes("/"))
 		.sort((a, b) => b.lastSeen - a.lastSeen)[0];
@@ -335,7 +344,7 @@ async function main(argv: string[]) {
 				},
 				allowPositionals: true,
 			});
-			const selector = positionals.join(" ") || "*";
+			const selector = positionals.join(" ").trim() || "select:*";
 			const client = await operatorClient();
 			const agents = await client.call<PublicAgent[]>("list", {
 				selector,
@@ -468,12 +477,15 @@ async function main(argv: string[]) {
 				allowPositionals: true,
 			});
 			const [what] = positionals;
-			if (
-				positionals.length !== 1 ||
-				!what ||
-				(what !== "message" && !/^(?:idle|reply):\S/.test(what))
-			)
-				fail("usage: pulsar wait <idle:agent|reply:id|message> [--timeout s]");
+			if (positionals.length !== 1 || !what)
+				fail(
+					"usage: pulsar wait <idle:agent:<id>|reply:id|message> [--timeout s]",
+				);
+			try {
+				parseWaitTarget(what);
+			} catch (e) {
+				fail((e as Error).message);
+			}
 			const timeout = Number(values.timeout ?? 60);
 			if (
 				!Number.isInteger(timeout) ||
@@ -561,7 +573,7 @@ async function main(argv: string[]) {
 					message: Message;
 					receipts: Receipt[];
 				}>("send", {
-					to: `id=${ids.join("|")}`,
+					to: selectAddr(`id=${ids.join("|")}`),
 					body: question,
 					priority: "normal",
 					expectReply: true,
@@ -587,7 +599,7 @@ async function main(argv: string[]) {
 		}
 		case "inspect": {
 			const usage =
-				"usage: pulsar inspect <agent> [--view summary|turns|brief|instructions|files] [--turns n] [--since cursor] [--note text] [--file transcript|diff] [--search text] [--offset n] [--limit n] [--refresh] [--json]";
+				"usage: pulsar inspect <agent:name-or-id> [--view summary|turns|brief|instructions|files] [--turns n] [--since cursor] [--note text] [--file transcript|diff] [--search text] [--offset n] [--limit n] [--refresh] [--json]";
 			const { values, positionals } = parseArgs({
 				args: rest,
 				options: {
@@ -644,7 +656,7 @@ async function main(argv: string[]) {
 		}
 		case "handoff": {
 			const usage =
-				'usage: pulsar handoff [agent] [--note "text"] [--to <agent>|<harness>]';
+				'usage: pulsar handoff [agent:name-or-id] [--note "text"] [--to <agent:...|harness>]';
 			const { values, positionals } = parseArgs({
 				args: rest,
 				options: {
@@ -665,7 +677,7 @@ async function main(argv: string[]) {
 			try {
 				if (!source) {
 					const picked = await handoffSource(client);
-					source = picked.id;
+					source = agentAddr(picked.id);
 					sourceCwd = picked.cwd;
 				}
 				const r = await client.call<{ text: string; cwd?: string | null }>(
@@ -721,7 +733,7 @@ async function main(argv: string[]) {
 		case "interrupt": {
 			const [agent] = rest;
 			if (!agent || rest.length !== 1)
-				fail("usage: pulsar interrupt <agent name or id>");
+				fail("usage: pulsar interrupt <agent:name-or-id>");
 			const client = await operatorClient();
 			try {
 				const r = await client.call<StopResult>("stop", { agent });
@@ -930,6 +942,256 @@ async function main(argv: string[]) {
 				// Registration fails quietly when the daemon or host is unavailable.
 			} finally {
 				client?.close();
+			}
+			return;
+		}
+		case "spawn": {
+			const { values, positionals } = parseArgs({
+				args: rest,
+				options: {
+					harness: { type: "string" },
+					profile: { type: "string" },
+					machine: { type: "string" },
+					cwd: { type: "string" },
+					branch: { type: "string" },
+					base: { type: "string" },
+					model: { type: "string" },
+					effort: { type: "string" },
+					name: { type: "string" },
+					worktree: { type: "boolean" },
+					"copy-env": { type: "boolean" },
+					"no-copy-env": { type: "boolean" },
+					json: { type: "boolean" },
+					help: { type: "boolean", short: "h" },
+				},
+				allowPositionals: true,
+			});
+			if (values.help) {
+				console.log(
+					"usage: pulsar spawn [--harness h] [--profile p] [--machine auto|m] [--cwd dir] [--worktree] [--no-copy-env] [--name n] [prompt...]",
+				);
+				return;
+			}
+			const prompt = positionals.join(" ").trim() || undefined;
+			const copyEnv = values["no-copy-env"]
+				? false
+				: values["copy-env"] === true
+					? true
+					: undefined;
+			const client = await operatorClient();
+			try {
+				const r = await client.call<{
+					ok: boolean;
+					launchId?: string;
+					detail?: string;
+				}>("manage_agent", {
+					action: "spawn",
+					cwd: values.cwd ?? process.cwd(),
+					...(values.harness ? { harness: values.harness } : {}),
+					...(values.profile ? { profile: values.profile } : {}),
+					...(values.machine ? { machine: values.machine } : {}),
+					...(values.branch ? { branch: values.branch } : {}),
+					...(values.base ? { base: values.base } : {}),
+					...(values.model ? { model: values.model } : {}),
+					...(values.effort ? { effort: values.effort } : {}),
+					...(values.name ? { name: values.name } : {}),
+					...(values.worktree ? { worktree: true } : {}),
+					...(copyEnv !== undefined ? { copyEnv } : {}),
+					...(prompt ? { prompt } : {}),
+				});
+				console.log(
+					values.json
+						? JSON.stringify(r)
+						: (r.detail ?? r.launchId ?? "spawned"),
+				);
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "fork": {
+			const { values, positionals } = parseArgs({
+				args: rest,
+				options: {
+					harness: { type: "string" },
+					profile: { type: "string" },
+					machine: { type: "string" },
+					branch: { type: "string" },
+					base: { type: "string" },
+					name: { type: "string" },
+					prompt: { type: "string" },
+					"no-worktree": { type: "boolean" },
+					"no-copy-env": { type: "boolean" },
+					json: { type: "boolean" },
+					help: { type: "boolean", short: "h" },
+				},
+				allowPositionals: true,
+			});
+			const usage =
+				"usage: pulsar fork <agent:...> [--branch b] [--base ref] [--prompt text] [--profile p] [--machine m]";
+			if (values.help) {
+				console.log(usage);
+				return;
+			}
+			const [target] = positionals;
+			if (!target) fail(usage);
+			const client = await operatorClient();
+			try {
+				const r = await client.call<{ detail?: string; launchId?: string }>(
+					"manage_agent",
+					{
+						action: "fork",
+						target,
+						worktree: !values["no-worktree"],
+						copyEnv: !values["no-copy-env"],
+						...(values.harness ? { harness: values.harness } : {}),
+						...(values.profile ? { profile: values.profile } : {}),
+						...(values.machine ? { machine: values.machine } : {}),
+						...(values.branch ? { branch: values.branch } : {}),
+						...(values.base ? { base: values.base } : {}),
+						...(values.name ? { name: values.name } : {}),
+						...(values.prompt ? { prompt: values.prompt } : {}),
+					},
+				);
+				console.log(
+					values.json
+						? JSON.stringify(r)
+						: (r.detail ?? r.launchId ?? "forked"),
+				);
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "archive":
+		case "unarchive": {
+			const [target] = rest;
+			if (!target) fail(`usage: pulsar ${command} <agent:...>`);
+			const client = await operatorClient();
+			try {
+				const r = await client.call<{ detail?: string }>("manage_agent", {
+					action: command,
+					target,
+				});
+				console.log(r.detail ?? `${command}d ${target}`);
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "profiles": {
+			const [verb = "list", ...args] = rest;
+			const client = await operatorClient();
+			try {
+				if (verb === "list") {
+					const r = await client.call<{
+						profiles: Array<{
+							id: string;
+							name: string;
+							harness: string | null;
+							model: string | null;
+							worktree: boolean;
+						}>;
+					}>("profiles.list", {});
+					if (r.profiles.length === 0) {
+						console.log("No saved profiles.");
+						return;
+					}
+					for (const p of r.profiles) {
+						console.log(
+							`${p.name} (${p.id}) · harness=${p.harness ?? "any"} model=${p.model ?? "default"} worktree=${p.worktree ? "yes" : "no"}`,
+						);
+					}
+					return;
+				}
+				if (verb === "save") {
+					const { values, positionals } = parseArgs({
+						args,
+						options: {
+							id: { type: "string" },
+							harness: { type: "string" },
+							model: { type: "string" },
+							effort: { type: "string" },
+							mode: { type: "string" },
+							worktree: { type: "boolean" },
+							"no-copy-env": { type: "boolean" },
+							"prompt-prefix": { type: "string" },
+							"setup-cmd": { type: "string" },
+						},
+						allowPositionals: true,
+					});
+					const [name] = positionals;
+					if (!name)
+						fail(
+							"usage: pulsar profiles save <name> [--harness h] [--model m] [--worktree] [--no-copy-env] [--prompt-prefix text] [--setup-cmd cmd]",
+						);
+					const r = await client.call<{
+						profile: { id: string; name: string };
+					}>("profiles.save", {
+						...(values.id ? { id: values.id } : {}),
+						name,
+						...(values.harness ? { harness: values.harness } : {}),
+						...(values.model ? { model: values.model } : {}),
+						...(values.effort ? { effort: values.effort } : {}),
+						...(values.mode ? { mode: values.mode } : {}),
+						worktree: values.worktree === true,
+						copyEnv: !values["no-copy-env"],
+						...(values["prompt-prefix"]
+							? { promptPrefix: values["prompt-prefix"] }
+							: {}),
+						...(values["setup-cmd"] ? { setupCmd: values["setup-cmd"] } : {}),
+					});
+					console.log(`Saved profile ${r.profile.name} (${r.profile.id})`);
+					return;
+				}
+				if (verb === "delete") {
+					const [idOrName] = args;
+					if (!idOrName) fail("usage: pulsar profiles delete <id|name>");
+					const r = await client.call<{ deleted: boolean }>("profiles.delete", {
+						id: idOrName,
+					});
+					if (!r.deleted) fail(`Profile "${idOrName}" not found.`);
+					console.log(`Deleted profile ${idOrName}.`);
+					return;
+				}
+				fail(`unknown profiles subcommand "${verb}" (use list, save, delete).`);
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "scripts": {
+			const [verb = "list", target, scriptId] = rest;
+			if (!target || (verb !== "list" && verb !== "run"))
+				fail(
+					"usage: pulsar scripts list <agent:...> | pulsar scripts run <agent:...> <scriptId>",
+				);
+			const client = await operatorClient();
+			try {
+				if (verb === "list") {
+					const r = await client.call<{
+						scripts: Array<{ id: string; source: string; command: string }>;
+					}>("scripts.list", { agent: target });
+					if (!r.scripts.length) {
+						console.log("No repository scripts detected.");
+						return;
+					}
+					for (const s of r.scripts)
+						console.log(`${s.id} (${s.source}): ${s.command}`);
+					return;
+				}
+				if (!scriptId) fail("usage: pulsar scripts run <agent:...> <scriptId>");
+				const r = await client.call<{
+					ok: boolean;
+					exitCode: number | null;
+					stdout: string;
+					stderr: string;
+				}>("scripts.exec", { agent: target, scriptId });
+				if (r.stdout) process.stdout.write(r.stdout);
+				if (r.stderr) process.stderr.write(r.stderr);
+				process.exitCode = r.ok ? 0 : (r.exitCode ?? 1);
+			} finally {
+				client.close();
 			}
 			return;
 		}

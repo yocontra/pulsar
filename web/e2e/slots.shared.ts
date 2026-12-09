@@ -135,13 +135,19 @@ export function slotsSuite(platform: "desktop" | "phone") {
 		}) => {
 			await open(page);
 			await registerAll(page);
-			await page.getByRole("button", { name: "Search", exact: true }).click();
+			await page
+				.getByRole("navigation", { name: "Main" })
+				.getByRole("button", { name: "Search", exact: true })
+				.click();
 			const list = page.getByRole("listbox", { name: "Results" });
 			await list.getByRole("option", { name: "E2E command" }).click();
 			expect(
 				await page.evaluate(() => (window as { ran?: string[] }).ran),
 			).toEqual(["command"]);
-			await page.getByRole("button", { name: "Search", exact: true }).click();
+			await page
+				.getByRole("navigation", { name: "Main" })
+				.getByRole("button", { name: "Search", exact: true })
+				.click();
 			await page.getByRole("combobox", { name: "Search" }).fill("zebra");
 			await expect(
 				list.getByRole("option", { name: "E2E command" }),

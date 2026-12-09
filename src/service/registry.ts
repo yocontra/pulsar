@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { RESERVED_ADDRESS_NAMES, stripAgentPrefix } from "../address.ts";
 import { cachedGitInfo, type GitInfo, gitInfoAsync, slug } from "../git.ts";
 import {
 	ANTIGRAVITY_SESSION_ID,
@@ -52,7 +53,7 @@ import type { Sessions } from "./sessions.ts";
 import { delivered, newId, storedSenderHarness, toPublic } from "./util.ts";
 import type { Waiters } from "./waiters.ts";
 
-const RESERVED_NAMES = new Set(["operator", "user", "human", "system"]);
+const RESERVED_NAMES = RESERVED_ADDRESS_NAMES;
 
 /** How long a renamed agent still answers to its former name. */
 export const FORMER_NAME_MS = 15 * 60_000;
@@ -1752,8 +1753,16 @@ export class Registry {
 		includeGone = false,
 		caller?: Agent,
 	): PublicAgent[] {
-		const selector = parseSelector(selectorText);
+		const trimmed = selectorText.trim();
+		const normalized = trimmed.startsWith("select:")
+			? trimmed.slice(7).trim() || "*"
+			: trimmed.startsWith("agent:")
+				? trimmed.slice(6).trim()
+				: trimmed || "*";
+		const exactAgentTarget = trimmed.startsWith("agent:") ? normalized : null;
+		const selector = parseSelector(normalized);
 		const allowGhostUnknown =
+			exactAgentTarget !== null ||
 			selector.kind === "name" ||
 			(selector.kind === "terms" &&
 				selector.terms.some(
@@ -1785,13 +1794,39 @@ export class Registry {
 							a.reach === "pull" &&
 							!a.tags.some((t) => !isAutoTag(t))
 						)) &&
-					matches(a, selector),
+					(exactAgentTarget !== null
+						? a.id === exactAgentTarget || a.name === exactAgentTarget
+						: matches(a, selector)),
 			)
 			.sort(
 				(a, b) =>
 					(a.project ?? "").localeCompare(b.project ?? "") ||
 					a.name.localeCompare(b.name),
 			);
+	}
+
+	/**
+	 * Resolves a single `agent:<target>` address across local and remote agents
+	 * without wildcard or selector fallback. Exact id wins, then exact name or
+	 * recent former name.
+	 */
+	resolveAgentAddress(target: string, sender: Agent): Agent[] {
+		const pool = [
+			...this.live(true),
+			...(this.pool ? this.remoteAgents(true) : []),
+		].filter(
+			(a) =>
+				a.id !== sender.id &&
+				this.canDiscover(sender, a) &&
+				a.status !== "gone",
+		);
+		const byId = pool.find((a) => a.id === target);
+		if (byId) return [byId];
+		return this.byName(
+			target,
+			pool.filter((a) => a.name === target),
+			sender,
+		);
 	}
 
 	/** Live agents a `to` selects, never the sender; an exact name wins over a prefix. */
@@ -1969,7 +2004,7 @@ export class Registry {
 		if (!this.sharedActor(recipient)) return message;
 		if (message.fromId === recipient.id) {
 			if (message.replyTo) {
-				const destination = this.from(message.to);
+				const destination = this.from(stripAgentPrefix(message.to));
 				if (
 					!destination ||
 					(!this.isShared(destination) && destination.harness !== "user")

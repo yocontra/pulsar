@@ -936,7 +936,7 @@ describe("subagents across the pool", () => {
 					.map((agent) => agent.id),
 			).toEqual([id]);
 			const peerSend = await viewer.service.mailbox.send(sender, {
-				to: "name=explore project=oc",
+				to: "select:name=explore project=oc",
 				body: "peer selector fixture",
 				priority: "normal",
 				replyTo: null,
@@ -1143,7 +1143,7 @@ describe("subagents across the pool", () => {
 					.map((a) => a.id),
 			).toEqual([remoteChild]);
 			const sent = await viewer.service.mailbox.send(sender, {
-				to: remoteChild,
+				to: `agent:${remoteChild}`,
 				body: "fixture peer request",
 				priority: "normal",
 				replyTo: null,
@@ -1216,7 +1216,7 @@ describe("subagents across the pool", () => {
 			expect(childCommands).toEqual(["/model fixture/a", "/skill:review src"]);
 			expect(parentCommands).toBe(0);
 			const quiet = await home.service.mailbox.send(parent, {
-				to: child.id,
+				to: `agent:${child.id}`,
 				body: "waiting for the child",
 				priority: "fyi",
 				replyTo: null,

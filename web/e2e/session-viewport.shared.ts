@@ -73,6 +73,9 @@ export function sessionViewport(mobile: boolean) {
 					session.evaluate((s, mobile) => {
 						const shell = s.closest(mobile ? ".ion-page" : ".d-app")!;
 						const shellBox = shell.getBoundingClientRect();
+						const frameBox = mobile
+							? { bottom: innerHeight, right: innerWidth }
+							: s.closest(".d-main")!.getBoundingClientRect();
 						const rootBox = document
 							.getElementById("app")!
 							.getBoundingClientRect();
@@ -85,10 +88,10 @@ export function sessionViewport(mobile: boolean) {
 							Math.abs(shellBox.left) < 2 &&
 							Math.abs(shellBox.bottom - innerHeight) < 2 &&
 							Math.abs(shellBox.right - innerWidth) < 2 &&
-							Math.abs(box.bottom - innerHeight) < 2 &&
-							Math.abs(box.right - innerWidth) < 2 &&
-							composer.bottom <= innerHeight + 1 &&
-							composer.bottom >= innerHeight - 48;
+							Math.abs(box.bottom - frameBox.bottom) < 2 &&
+							Math.abs(box.right - frameBox.right) < 2 &&
+							composer.bottom <= frameBox.bottom + 1 &&
+							composer.bottom >= frameBox.bottom - 48;
 						return {
 							fits,
 							rootWidth: Math.round(rootBox.width),
@@ -138,13 +141,28 @@ export function sessionViewport(mobile: boolean) {
 					await page.setViewportSize({ ...viewport, height });
 					// WebKit can acknowledge the resize before Ionic lays out the
 					// session. Measure the dock only after its viewport has changed.
-					await expect
-						.poll(() =>
-							session.evaluate((el) =>
-								Math.round(el.getBoundingClientRect().bottom),
-							),
-						)
-						.toBe(height);
+					if (mobile) {
+						await expect
+							.poll(() =>
+								session.evaluate((el) =>
+									Math.round(el.getBoundingClientRect().bottom),
+								),
+							)
+							.toBe(height);
+					} else {
+						await expect
+							.poll(() =>
+								session.evaluate((el) =>
+									Math.abs(
+										Math.round(
+											el.getBoundingClientRect().bottom -
+												el.closest(".d-main")!.getBoundingClientRect().bottom,
+										),
+									),
+								),
+							)
+							.toBeLessThanOrEqual(1);
+					}
 				};
 				// A window resize changes the desktop scroll area. On phones the
 				// multiline composer above exercises the dock and its insets.

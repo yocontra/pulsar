@@ -14,6 +14,7 @@ import {
 	MonitorIcon,
 	WorkflowIcon,
 } from "lucide-react";
+import { lazy, Suspense } from "react";
 import { ApiError, setSessionToken } from "../api/client.ts";
 import type { PasskeyInfo, UserSessionInfo } from "../api/types.ts";
 import {
@@ -36,6 +37,12 @@ import { showActions } from "./ui/actions.ts";
 import { GroupedList, ListItem } from "./ui/GroupedList.tsx";
 import { TabShell } from "./ui/PageShell.tsx";
 import { LinkRow, RowIcon, ToggleRow, ValueRow } from "./ui/rows.tsx";
+
+const ControlSettings = lazy(() =>
+	import("../features/control/AgentControlPanels.tsx").then((m) => ({
+		default: m.ControlSettings,
+	})),
+);
 
 async function confirm(
 	header: string,
@@ -310,6 +317,22 @@ function SettingsPageImpl() {
 					</GroupedList>
 				);
 			})}
+
+			<GroupedList title="Agent Control">
+				<Suspense
+					fallback={
+						<ValueRow
+							title={
+								<span className="p-li-muted">Loading control settings…</span>
+							}
+						/>
+					}
+				>
+					<div className="p-3">
+						<ControlSettings mobile />
+					</div>
+				</Suspense>
+			</GroupedList>
 
 			{h && (
 				<GroupedList title="About">

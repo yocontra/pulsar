@@ -11,7 +11,7 @@ import {
 	SquarePenIcon,
 	XIcon,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useState } from "react";
 import type { TreeNode } from "../api/types.ts";
 import { attentionType } from "../approval/attention.ts";
 import {
@@ -76,7 +76,7 @@ function sectionLabel(r: Extract<Row, { t: "section" }>) {
 	return r.key === "s-all" ? "Machines" : r.label;
 }
 
-function SectionRow({
+const SectionRow = memo(function SectionRow({
 	r,
 	first,
 }: {
@@ -88,7 +88,7 @@ function SectionRow({
 			<h2>{sectionLabel(r)}</h2>
 		</div>
 	);
-}
+});
 
 /** Wraps a row's cell in swipe actions once the lazy Ionic chunk is in. */
 function Swipe({
@@ -192,6 +192,18 @@ function NodeCell({
 							color: "primary",
 							run: () => navigate({ view: "agent", id: a.id }),
 						},
+						...(!a.archived && !a.id.includes("/sub:")
+							? [
+									{
+										label: a.softArchived ? "Unarchive" : "Archive",
+										color: "medium",
+										run: () =>
+											void import(
+												"../features/control/AgentControlPanels.tsx"
+											).then((m) => m.toggleAgentArchive(a)),
+									},
+								]
+							: []),
 						...(canStop(a)
 							? [
 									{
@@ -287,7 +299,7 @@ function autoLoad(el: HTMLDivElement | null) {
 	return () => io.disconnect();
 }
 
-function RowView({
+const RowView = memo(function RowView({
 	row,
 	first,
 	last,
@@ -428,7 +440,13 @@ function RowView({
 		default:
 			return null;
 	}
-}
+});
+
+const ArchivedMobileSection = lazy(() =>
+	import("../features/control/AgentControlPanels.tsx").then((m) => ({
+		default: m.ArchivedMobileSection,
+	})),
+);
 
 /* ------------------------------------------------------------ list */
 
@@ -479,6 +497,11 @@ function HomeListImpl({ selectedAgent }: { selectedAgent?: string }) {
 					</div>
 				)}
 			</div>
+			{hello.value && (
+				<Suspense fallback={null}>
+					<ArchivedMobileSection />
+				</Suspense>
+			)}
 			{!q.trim() && <PoolFooter />}
 		</>
 	);

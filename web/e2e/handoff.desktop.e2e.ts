@@ -19,7 +19,7 @@ test("review a handoff, send it to an existing session, and follow both links", 
 		name: "Review and edit the handoff",
 	});
 	await expect(draft).toHaveValue(/Take over the work of apparish-auth/);
-	await expect(draft).toHaveValue(/inspect_agent with agent_id/);
+	await expect(draft).toHaveValue(/inspect_agent with target/);
 	await expect(draft).not.toHaveValue(/https?:/);
 	await expect(
 		page.getByRole("button", { name: "Send reviewed handoff" }),

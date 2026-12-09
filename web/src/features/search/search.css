@@ -56,8 +56,8 @@
 .msr-find.is-phone {
 	/* Below the translucent nav bar that overlays the conversation. */
 	top: calc(var(--ds-conv-inset-top, 0px) + 8px);
-	left: 8px;
-	right: 8px;
+	left: calc(8px + var(--sal));
+	right: calc(8px + var(--sar));
 	width: auto;
 }
 .msr-find-ico {

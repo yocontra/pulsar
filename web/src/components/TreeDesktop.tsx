@@ -5,6 +5,8 @@ import {
 	MonitorOffIcon,
 	PinIcon,
 } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { AgentRow, AttentionItem, TreeNode } from "../api/types.ts";
 import {
 	attentionAction,
@@ -25,9 +27,10 @@ import {
 	stateLabel,
 } from "../lib/format.ts";
 import { route } from "../lib/router.ts";
-import { observer } from "../lib/signals.ts";
+import { observer, signal } from "../lib/signals.ts";
 import {
 	expanded,
+	hello,
 	nodes,
 	selection,
 	toggleExpanded,
@@ -99,38 +102,79 @@ function currentId() {
 	return null;
 }
 
+const ArchivedTreeSection = lazy(() =>
+	import("../features/control/AgentControlPanels.tsx").then((m) => ({
+		default: m.ArchivedTreeSection,
+	})),
+);
+
+const mountedOwners = new Set<symbol>();
+const activeOwner = signal<symbol | null>(null);
+
 function RowViewImpl({ row, focused, onContext }: RowViewProps) {
+	const sym = useRef<symbol | null>(null);
+	if (!sym.current) sym.current = Symbol();
+	const [treeEl, setTreeEl] = useState<Element | null>(null);
+	useEffect(() => {
+		const s = sym.current!;
+		mountedOwners.add(s);
+		if (!activeOwner.peek()) activeOwner.value = s;
+		setTreeEl(document.querySelector(".tree.tree-desktop"));
+		return () => {
+			mountedOwners.delete(s);
+			if (activeOwner.peek() === s) {
+				activeOwner.value = mountedOwners.values().next().value ?? null;
+			}
+		};
+	}, []);
+	const cur = currentId();
+	const portal =
+		activeOwner.value === sym.current && treeEl && hello.value
+			? createPortal(
+					<Suspense fallback={null}>
+						<ArchivedTreeSection currentId={cur} />
+					</Suspense>,
+					treeEl,
+				)
+			: null;
+
 	// Relative times tick from the shared clock (no refetch).
 	const now = useNow();
 	const cls = focused ? " focused" : "";
-	const cur = currentId();
+	let content: React.ReactNode = null;
 	switch (row.t) {
 		case "section":
 			if (row.key === "s-all")
-				return (
+				content = (
 					<div className="d-section" role="presentation">
 						<span>Machines</span>
 					</div>
 				);
-			return (
-				<div className="d-section" role="presentation">
-					<span>{row.label}</span>
-					{row.key === "s-needs" && row.count !== undefined && (
-						<NeedsBadge
-							count={row.count}
-							label={`${row.count} waiting on you`}
-						/>
-					)}
-					{row.more && row.count !== undefined && row.count > 3 && (
-						<button type="button" className="d-section-more" onClick={row.more}>
-							View all
-						</button>
-					)}
-				</div>
-			);
+			else
+				content = (
+					<div className="d-section" role="presentation">
+						<span>{row.label}</span>
+						{row.key === "s-needs" && row.count !== undefined && (
+							<NeedsBadge
+								count={row.count}
+								label={`${row.count} waiting on you`}
+							/>
+						)}
+						{row.more && row.count !== undefined && row.count > 3 && (
+							<button
+								type="button"
+								className="d-section-more"
+								onClick={row.more}
+							>
+								View all
+							</button>
+						)}
+					</div>
+				);
+			break;
 		case "attn": {
 			const a = row.item.agent;
-			return (
+			content = (
 				<button
 					type="button"
 					className={`d-row d-two attn${cls}${cur === attentionTarget(row.item) ? " current" : ""}`}
@@ -154,9 +198,11 @@ function RowViewImpl({ row, focused, onContext }: RowViewProps) {
 					</span>
 				</button>
 			);
+			break;
 		}
 		case "recent":
-			return null;
+			content = null;
+			break;
 		case "pin": {
 			const n = nodes.get(row.pin.id);
 			const r = n ? rollupOf(n) : null;
@@ -167,7 +213,7 @@ function RowViewImpl({ row, focused, onContext }: RowViewProps) {
 					: row.pin.selector
 							.replace(/machine=|project=/g, "")
 							.replace(" ", " / ");
-			return (
+			content = (
 				<button
 					type="button"
 					className={`d-row pin${cls}${cur === target ? " current" : ""}`}
@@ -188,16 +234,18 @@ function RowViewImpl({ row, focused, onContext }: RowViewProps) {
 					</span>
 				</button>
 			);
+			break;
 		}
 		case "loading":
-			return (
+			content = (
 				<SkeletonRow
 					depth={row.depth}
 					width={SKELETON_WIDTHS[(row.i ?? 0) % SKELETON_WIDTHS.length]}
 				/>
 			);
+			break;
 		case "more":
-			return (
+			content = (
 				<button
 					type="button"
 					className={`d-row more${cls}`}
@@ -211,8 +259,9 @@ function RowViewImpl({ row, focused, onContext }: RowViewProps) {
 					</span>
 				</button>
 			);
+			break;
 		case "offline":
-			return (
+			content = (
 				<div
 					className={`d-row offline-group is-offline${cls}`}
 					style={{ paddingLeft: indent(0) }}
@@ -241,18 +290,21 @@ function RowViewImpl({ row, focused, onContext }: RowViewProps) {
 					</button>
 				</div>
 			);
+			break;
 		case "subs":
-			return <SubagentsToggle row={row} focused={focused} />;
+			content = <SubagentsToggle row={row} focused={focused} />;
+			break;
 		case "sub":
-			return (
+			content = (
 				<SubagentTreeRow
 					row={row}
 					focused={focused}
 					current={cur === row.sub.id}
 				/>
 			);
+			break;
 		case "node":
-			return (
+			content = (
 				<NodeRow
 					needsBadge={row.needsBadge}
 					id={row.id}
@@ -262,7 +314,14 @@ function RowViewImpl({ row, focused, onContext }: RowViewProps) {
 					onContext={onContext}
 				/>
 			);
+			break;
 	}
+	return (
+		<>
+			{content}
+			{portal}
+		</>
+	);
 }
 
 const SKELETON_WIDTHS = [0.42, 0.3, 0.5, 0.36, 0.46, 0.28, 0.4, 0.34];

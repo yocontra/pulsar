@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { agentAddr, parseAddress, selectAddr } from "../address.ts";
 import { FED_PROTOCOL } from "../federation/protocol.ts";
 import { driverFor } from "../harnesses/index.ts";
 import type {
@@ -548,10 +549,14 @@ export class AppApi {
 		}
 
 		const label = ids
-			? ids.length <= 10
-				? `id=${ids.join("|")}`
-				: `ids:${ids.length}`
-			: to;
+			? ids.length === 1
+				? agentAddr(ids[0]!)
+				: ids.length <= 10
+					? selectAddr(`id=${ids.join("|")}`)
+					: `select:ids:${ids.length}`
+			: to!.startsWith("select:") || to!.startsWith("agent:")
+				? to!
+				: selectAddr(to!);
 		const r = await this.mailbox.send(
 			sender,
 			{
@@ -665,7 +670,17 @@ export class AppApi {
 	}
 
 	private resolve(ids: string[] | null, to: string, sender: Agent): Agent[] {
-		if (!ids) return this.registry.resolvePool(to, sender);
+		if (!ids) {
+			const addr = parseAddress(to);
+			if (addr.kind === "select")
+				return this.registry.resolvePool(addr.raw, sender);
+			if (addr.kind === "agent")
+				return this.registry.resolveAgentAddress(addr.target, sender);
+			throw new RpcError(
+				"bad_request",
+				`Unsupported target address "${addr.kind}:" for send.`,
+			);
+		}
 		const targets = new Map<string, Agent>();
 		for (const id of ids) {
 			const agent = this.registry.deliveryAgent(id);

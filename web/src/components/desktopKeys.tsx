@@ -1,7 +1,9 @@
 import {
+	ArrowUpRightIcon,
 	CircleDotIcon,
 	CodeIcon,
 	CopyIcon,
+	FolderIcon,
 	MegaphoneIcon,
 	MessageSquareIcon,
 	PinIcon,
@@ -52,6 +54,14 @@ function ContextMenuImpl({
 	const copy = (s: string) => {
 		void copyText(s, "Copied");
 		onClose();
+	};
+	const toggleArchive = () => {
+		const a = n.agent;
+		if (!a) return;
+		onClose();
+		void import("../features/control/AgentControlPanels.tsx").then((m) =>
+			m.toggleAgentArchive(a),
+		);
 	};
 	useEffect(() => {
 		const close = () => onClose();
@@ -133,6 +143,15 @@ function ContextMenuImpl({
 					},
 					"danger",
 					SquareIcon,
+				)}
+			{n.agent &&
+				(!n.agent.archived || n.agent.softArchived) &&
+				!n.agent.id.includes("/sub:") &&
+				item(
+					n.agent.softArchived ? "Unarchive" : "Archive",
+					toggleArchive,
+					"",
+					n.agent.softArchived ? ArrowUpRightIcon : FolderIcon,
 				)}
 			<span className="d-menu-sep" role="separator" />
 			{item(
