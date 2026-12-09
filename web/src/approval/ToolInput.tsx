@@ -200,6 +200,8 @@ function viewFor(tool: string, input: Input): View | null {
 			addStr("harness", "harness");
 			addStr("profile", "profile");
 			addStr("branch", "branch");
+			addStr("ref", "ref");
+			addStr("label", "label");
 			if (typeof input.worktree === "boolean")
 				pills.push({
 					key: "worktree",
@@ -213,7 +215,8 @@ function viewFor(tool: string, input: Input): View | null {
 					value: input.copyEnv ? "yes" : "no",
 				});
 			addStr("mode", "mode");
-			const dangerAction = action === "stop" || action === "archive";
+			const dangerAction =
+				action === "stop" || action === "archive" || action === "restore";
 			const used = [
 				"action",
 				...(target ? ["target"] : []),

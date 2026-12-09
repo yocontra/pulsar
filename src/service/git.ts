@@ -115,6 +115,11 @@ interface GitOpsOptions {
 	registry: Registry;
 	acting: Acting;
 	pool: () => PoolView | null;
+	onCommit?: (
+		agent: Agent,
+		sha: string,
+		message?: string,
+	) => Promise<void> | void;
 }
 
 export class GitOps {
@@ -136,7 +141,9 @@ export class GitOps {
 			acting.register("git.commit", async ({ agent, params }) => {
 				const p = commitParams(params);
 				const a = this.working(agent!, p.confirmBusy);
-				return commit(a.cwd, p);
+				const res = await commit(a.cwd, p);
+				if (res.sha) await this.o.onCommit?.(a, res.sha, p.message);
+				return res;
 			}),
 			acting.register("git.push", async ({ agent, params }) => {
 				const p = pushParams(params);

@@ -671,6 +671,8 @@ export class Registry {
 			pub.activitySource = "tool";
 		}
 		if (agent.meta.handedOffTo) pub.handedOffTo = agent.meta.handedOffTo;
+		const rollingSummary = this.store.getAgentSummary(agent.id);
+		if (rollingSummary) pub.rollingSummary = rollingSummary;
 		if (!agent.meta.machineId) {
 			const driver = attachedDriver(agent);
 			const ext = this.sessions.extensionFor(agent.id);

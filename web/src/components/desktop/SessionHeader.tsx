@@ -1,5 +1,6 @@
 import {
 	ArrowUpRightIcon,
+	BookmarkIcon,
 	FolderIcon,
 	GitBranchIcon,
 	GitForkIcon,
@@ -111,9 +112,9 @@ function DesktopSessionHeaderImpl({
 }) {
 	const inRepo = useChangesPeek(agent?.id ?? "").data?.available;
 	const [confirmId, setConfirmId] = useState<string | null>(null);
-	const [controlMode, setControlMode] = useState<"scripts" | "fork" | null>(
-		null,
-	);
+	const [controlMode, setControlMode] = useState<
+		"scripts" | "fork" | "checkpoints" | null
+	>(null);
 	const [archiving, setArchiving] = useState(false);
 	const agentId = agent?.id;
 	const canStop = !!agent?.canStop && can("stop");
@@ -187,6 +188,17 @@ function DesktopSessionHeaderImpl({
 						>
 							<TerminalIcon aria-hidden="true" />
 							<span className="d-btn-label">Scripts</span>
+						</button>
+					)}
+					{!agent.archived && !isSub && agent.cwd && (
+						<button
+							type="button"
+							className="d-btn sm"
+							title="Checkpoints & rewind"
+							onClick={() => setControlMode("checkpoints")}
+						>
+							<BookmarkIcon aria-hidden="true" />
+							<span className="d-btn-label">Checkpoints</span>
 						</button>
 					)}
 					{!agent.archived && !isSub && (

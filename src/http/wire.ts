@@ -1967,6 +1967,8 @@ export interface LaunchParams extends LaunchSettings {
 	parentAgentId?: string;
 	/** Relationship between `parentAgentId` and the new agent. */
 	lineageKind?: "spawn" | "fork" | "handoff";
+	/** Optional checkpoint id or ref whose workspace tree seeds a forked worktree. */
+	checkpointRef?: string;
 }
 
 /** `POST /agents/launch` body. */
@@ -2346,6 +2348,69 @@ export interface ScriptRunResult {
 	durationMs: number;
 }
 
+export interface TurnCheckpoint {
+	id: string;
+	agentId: string;
+	agentName: string;
+	repoRoot: string;
+	turnId?: string;
+	eventId?: string;
+	label?: string;
+	ref: string;
+	commitSha: string;
+	treeSha: string;
+	headSha?: string;
+	filesChanged: number;
+	createdAt: number;
+}
+
+export interface CommitAttribution {
+	sha: string;
+	shortSha: string;
+	repoRoot: string;
+	agentId: string;
+	agentName: string;
+	harness: string;
+	machine: string;
+	branch?: string;
+	turnId?: string;
+	eventId?: string;
+	summary?: string;
+	recordedAt: number;
+}
+
+export interface FleetMachineLoad {
+	id: string;
+	name: string;
+	online: boolean;
+	totalAgents: number;
+	busyAgents: number;
+	needsYou: number;
+	loadRatio: number;
+}
+
+export interface FleetOverlap {
+	project: string;
+	path: string;
+	agents: { id: string; name: string; machine: string; branch?: string }[];
+}
+
+export interface FleetStatus {
+	agents: {
+		id: string;
+		name: string;
+		machine: string;
+		project?: string;
+		branch?: string;
+		harness: string;
+		state: string;
+		rollingSummary?: string;
+	}[];
+	machines: FleetMachineLoad[];
+	overlaps: FleetOverlap[];
+	limits: UsageLimits | null;
+}
+
 export type ManageAgentAction =
 	| "spawn"
 	| "fork"
@@ -2354,7 +2419,9 @@ export type ManageAgentAction =
 	| "mode"
 	| "resume"
 	| "archive"
-	| "unarchive";
+	| "unarchive"
+	| "checkpoint"
+	| "restore";
 
 export interface ManageAgentParams {
 	action: ManageAgentAction;
@@ -2373,6 +2440,10 @@ export interface ManageAgentParams {
 	prompt?: string;
 	name?: string;
 	tags?: string[];
+	ref?: string;
+	label?: string;
+	turnId?: string;
+	eventId?: string;
 }
 
 export interface ManageAgentResult {
@@ -2382,4 +2453,7 @@ export interface ManageAgentResult {
 	launchId?: string;
 	detail?: string;
 	approvedBy?: "policy" | "operator" | "confirm";
+	checkpoint?: TurnCheckpoint;
+	backupCheckpoint?: TurnCheckpoint;
+	filesRestored?: number;
 }

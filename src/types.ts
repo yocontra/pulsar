@@ -131,6 +131,8 @@ export type PublicAgent = Omit<Agent, "meta"> & {
 	activitySource?: "self" | "tool";
 	/** Agent id that claimed a handoff from this agent, if any. */
 	handedOffTo?: string | null;
+	/** Auto-updated one-line rolling summary of the agent's recent work. */
+	rollingSummary?: string;
 };
 
 export interface Message {

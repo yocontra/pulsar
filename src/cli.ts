@@ -45,9 +45,14 @@ Usage:
   pulsar handoff [agent:...]      print instructions that let another agent take over (default: this session)
         [--note text] [--to <agent:...>|<harness>]   (--to: send them, or start claude, codex, … with them)
   pulsar spawn [prompt...]        launch a new agent (--harness, --profile, --machine auto|<id>, --cwd, --worktree, --no-copy-env, --name)
-  pulsar fork <agent:...>         fork an agent into a new worktree (--branch, --base, --prompt, --profile, --machine)
+  pulsar fork <agent:...>         fork an agent into a new worktree (--branch, --base, --ref, --prompt, --profile, --machine)
   pulsar archive <agent:...>      soft-archive an agent from main lists without stopping it
   pulsar unarchive <agent:...>    restore a soft-archived agent to main lists
+  pulsar checkpoint <agent:...> [--label "..."]   save a lock-free Git workspace checkpoint
+  pulsar checkpoints <agent:...>  list recorded turn checkpoints for an agent
+  pulsar rewind <agent:...> <ref> rewind workspace files to a checkpoint (saves backup first)
+  pulsar fleet [--view fleet|overlaps|limits]     machine load, file overlaps, and limits
+  pulsar git why <sha>            attribute a commit SHA back to its Pulsar agent session
   pulsar profiles [list|save|delete]   manage saved launch profiles
   pulsar scripts [list|run] <agent:...> [scriptId]   inspect or run auto-detected repo scripts
   pulsar interrupt <agent:...>    stop an agent's current turn (its session keeps running)
@@ -1019,6 +1024,7 @@ async function main(argv: string[]) {
 					branch: { type: "string" },
 					base: { type: "string" },
 					name: { type: "string" },
+					ref: { type: "string" },
 					prompt: { type: "string" },
 					"no-worktree": { type: "boolean" },
 					"no-copy-env": { type: "boolean" },
@@ -1050,6 +1056,7 @@ async function main(argv: string[]) {
 						...(values.branch ? { branch: values.branch } : {}),
 						...(values.base ? { base: values.base } : {}),
 						...(values.name ? { name: values.name } : {}),
+						...(values.ref ? { ref: values.ref } : {}),
 						...(values.prompt ? { prompt: values.prompt } : {}),
 					},
 				);
@@ -1190,6 +1197,130 @@ async function main(argv: string[]) {
 				if (r.stdout) process.stdout.write(r.stdout);
 				if (r.stderr) process.stderr.write(r.stderr);
 				process.exitCode = r.ok ? 0 : (r.exitCode ?? 1);
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "checkpoint": {
+			const { values, positionals } = parseArgs({
+				args: rest,
+				options: {
+					label: { type: "string" },
+					json: { type: "boolean" },
+				},
+				allowPositionals: true,
+			});
+			const [target] = positionals;
+			if (!target) fail("usage: pulsar checkpoint <agent:...> [--label text]");
+			const client = await operatorClient();
+			try {
+				const r = await client.call("manage_agent", {
+					action: "checkpoint",
+					target,
+					...(values.label ? { label: values.label } : {}),
+				});
+				console.log(
+					values.json
+						? JSON.stringify(r)
+						: ((r as { detail?: string }).detail ?? "checkpoint saved"),
+				);
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "checkpoints": {
+			const [target] = rest;
+			if (!target) fail("usage: pulsar checkpoints <agent:...>");
+			const client = await operatorClient();
+			try {
+				const r = await client.call<{
+					items: Array<{
+						id: string;
+						commitSha: string;
+						filesChanged: number;
+						label?: string;
+						createdAt: number;
+					}>;
+				}>("checkpoints.list", { agent: target });
+				if (!r.items.length) {
+					console.log("No checkpoints recorded.");
+					return;
+				}
+				for (const cp of r.items) {
+					console.log(
+						`${cp.id}  ${cp.commitSha.slice(0, 8)}  ${cp.filesChanged} files${cp.label ? `  ${cp.label}` : ""}`,
+					);
+				}
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "rewind": {
+			const [target, ref] = rest;
+			if (!target || !ref) fail("usage: pulsar rewind <agent:...> <ref>");
+			const client = await operatorClient();
+			try {
+				const r = await client.call<{ detail?: string }>("manage_agent", {
+					action: "restore",
+					target,
+					ref,
+				});
+				console.log(r.detail ?? `Rewound to ${ref}`);
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "fleet": {
+			const { values } = parseArgs({
+				args: rest,
+				options: {
+					view: { type: "string" },
+					json: { type: "boolean" },
+				},
+				allowPositionals: true,
+			});
+			const view =
+				values.view === "overlaps" || values.view === "limits"
+					? values.view
+					: "fleet";
+			const client = await operatorClient();
+			try {
+				const fleet = await client.call<import("./http/wire.ts").FleetStatus>(
+					"fleet.status",
+					{},
+				);
+				if (values.json) {
+					console.log(JSON.stringify(fleet));
+				} else {
+					const fmt = await loadFormat();
+					console.log(fmt.fleetText(fleet, view));
+				}
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "git": {
+			const [sub, sha, ...more] = rest;
+			if (sub !== "why" || !sha || more.length)
+				fail("usage: pulsar git why <sha>");
+			const client = await operatorClient();
+			try {
+				const r = await client.call<{
+					attribution: import("./http/wire.ts").CommitAttribution | null;
+				}>("git.why", { sha, repoRoot: process.cwd() });
+				if (!r.attribution) {
+					console.log(`No Pulsar agent attribution found for ${sha}.`);
+					return;
+				}
+				const a = r.attribution;
+				console.log(
+					`${a.shortSha}  ${agentAddr(a.agentName)} (${a.harness}${a.machine ? ` on ${a.machine}` : ""})${a.branch ? ` branch=${a.branch}` : ""}${a.summary ? `\n  ${a.summary}` : ""}`,
+				);
 			} finally {
 				client.close();
 			}

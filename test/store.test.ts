@@ -181,7 +181,7 @@ describe("migrations", () => {
 		old.close();
 
 		const store = new Store(path);
-		expect(SCHEMA_VERSION).toBe(31);
+		expect(SCHEMA_VERSION).toBe(32);
 		expect(
 			store.db.prepare("SELECT poll FROM search_state LIMIT 1").get(),
 		).toBeUndefined();

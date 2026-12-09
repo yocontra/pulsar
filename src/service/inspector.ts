@@ -19,7 +19,12 @@ import {
 import { basename, isAbsolute, join } from "node:path";
 import { agentAddr } from "../address.ts";
 import { worktreeRoot } from "../git-write.ts";
-import type { AgentRow, ChangesSummary } from "../http/wire.ts";
+import type {
+	AgentRow,
+	ChangesSummary,
+	CommitAttribution,
+	TurnCheckpoint,
+} from "../http/wire.ts";
 import { RpcError } from "../rpc.ts";
 import { todos } from "../transcripts/describe.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
@@ -27,6 +32,7 @@ import type { Principal } from "./caller.ts";
 import {
 	activeWindow,
 	briefText,
+	checkpointsText,
 	cursorOf,
 	cutMiddle,
 	formatChecklist,
@@ -114,6 +120,11 @@ export interface InspectorDeps {
 	workPatch: (cwd: string) => Promise<WorkPatch | null>;
 	/** The caller's own folder (an agent's cwd), for the restore recipe. */
 	callerCwd: (as: Principal) => string | null;
+	/** Turn checkpoints & attributed commits recorded for an agent. */
+	checkpoints?: (id: string) => {
+		checkpoints: TurnCheckpoint[];
+		commits: CommitAttribution[];
+	};
 	/** `<tmpdir>/pulsar-inspect-<uid>` (or test override). */
 	dir: () => string;
 	remote?: {
@@ -464,6 +475,19 @@ export class Inspector {
 				text: handoffInstructions(t, input.note),
 				cursor: null,
 			};
+		const cpData = this.d.checkpoints?.(row.id);
+		if (input.view === "checkpoints")
+			return {
+				...base,
+				text: checkpointsText(
+					t,
+					cpData?.checkpoints ?? [],
+					cpData?.commits ?? [],
+					undefined,
+					surface,
+				),
+				cursor: null,
+			};
 		const brief = input.view === "brief";
 		const { events, complete } = row.hasTranscript
 			? await this.events(row.id, {
@@ -530,11 +554,15 @@ export class Inspector {
 				sourceLive,
 				sameFolderPeers,
 				checklist,
+				checkpoints: cpData?.checkpoints,
+				commits: cpData?.commits,
 			});
 		} else
 			text = summaryText(t, events, git, {
 				since: input.since,
 				surface,
+				checkpoints: cpData?.checkpoints,
+				commits: cpData?.commits,
 			});
 		return {
 			...base,

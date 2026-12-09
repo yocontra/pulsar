@@ -79,7 +79,7 @@ export function parseHash(hash: string): Route {
 		case "a":
 		case "s": {
 			if (!arg) return { view: "home" };
-			const event = params.get("event");
+			const event = params.get("event") ?? params.get("e");
 			return {
 				view: parts[0] === "s" || arg.includes("/sub:") ? "subagent" : "agent",
 				id: arg,

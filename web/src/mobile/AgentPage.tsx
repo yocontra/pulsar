@@ -9,6 +9,7 @@
 import {
 	ArrowUpRightIcon,
 	BookMarkedIcon,
+	BookmarkIcon,
 	ChartColumnIcon,
 	CircleDotIcon,
 	CircleStopIcon,
@@ -119,9 +120,9 @@ function lineageText(lineage: NonNullable<AgentRow["lineage"]>): string {
 const MoreMenu = observer(function MoreMenu({ a }: { a: AgentRow | null }) {
 	const [open, setOpen] = useState(false);
 	const [usageId, setUsageId] = useState<string | null>(null);
-	const [controlMode, setControlMode] = useState<"scripts" | "fork" | null>(
-		null,
-	);
+	const [controlMode, setControlMode] = useState<
+		"scripts" | "fork" | "checkpoints" | null
+	>(null);
 	const [archiving, setArchiving] = useState(false);
 	const btn = useRef<HTMLIonButtonElement | null>(null);
 	const inRepo = !!useChangesPeek(a?.archived ? "" : (a?.id ?? "")).data
@@ -157,12 +158,18 @@ const MoreMenu = observer(function MoreMenu({ a }: { a: AgentRow | null }) {
 			onSelect: () => showGit(a.id),
 		});
 	if (a && !a.archived && !a.id.includes("/sub:")) {
-		if (a.cwd)
+		if (a.cwd) {
 			items.push({
 				label: "Scripts",
 				icon: menuIcon(TerminalIcon),
 				onSelect: () => setControlMode("scripts"),
 			});
+			items.push({
+				label: "Checkpoints & rewind",
+				icon: menuIcon(BookmarkIcon),
+				onSelect: () => setControlMode("checkpoints"),
+			});
+		}
 		items.push({
 			label: "Fork",
 			icon: menuIcon(GitForkIcon),
@@ -276,10 +283,16 @@ const ApprovalBanner = observer(function ApprovalBanner({
 });
 
 function AgentPageImpl({ id }: { id: string }) {
-	const messageMenu = useMessageMenu(id);
+	const [checkpointsOpen, setCheckpointsOpen] = useState(false);
 	const content = useRef<HTMLIonContentElement | null>(null);
 	useUnderGlass(content);
 	const a = useAgent(id).data ?? findAgent(id);
+	const messageMenu = useMessageMenu(
+		id,
+		a && !a.archived && !a.id.includes("/sub:") && a.cwd
+			? () => setCheckpointsOpen(true)
+			: undefined,
+	);
 	return (
 		<>
 			<AgentBar
@@ -350,6 +363,16 @@ function AgentPageImpl({ id }: { id: string }) {
 					<SessionView id={id} mobile />
 				</div>
 			</IonContent>
+			{checkpointsOpen && a && (
+				<Suspense fallback={null}>
+					<AgentControlPanels
+						agent={a}
+						mode="checkpoints"
+						mobile
+						onClose={() => setCheckpointsOpen(false)}
+					/>
+				</Suspense>
+			)}
 		</>
 	);
 }

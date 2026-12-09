@@ -1,5 +1,13 @@
-import { CopyIcon, LinkIcon } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { BookmarkIcon, CopyIcon, LinkIcon } from "lucide-react";
+import {
+	lazy,
+	type ReactNode,
+	Suspense,
+	useCallback,
+	useEffect,
+	useState,
+} from "react";
+import type { AgentRow } from "../../api/types.ts";
 import { focusPrompt } from "../../approval/focus.ts";
 import {
 	ChangesSplit,
@@ -26,6 +34,10 @@ import SessionView from "../../session/SessionView.tsx";
 import { SubagentView } from "../../session/SubagentView.tsx";
 import { SubagentTreeRow } from "../SubagentRows.tsx";
 import { DesktopSessionHeader } from "./SessionHeader.tsx";
+
+const AgentControlPanels = lazy(
+	() => import("../../features/control/AgentControlPanels.tsx"),
+);
 
 /**
  * The desktop agent screen: its own chrome (header with live status and
@@ -55,7 +67,7 @@ function SessionDesktopImpl({
 		if (approval && pending) focusPrompt(id, route.peek());
 	}, [approval, id, pending]);
 	return (
-		<DesktopConversation key={id} id={id}>
+		<DesktopConversation key={id} id={id} agent={agent}>
 			{(messageActions) => (
 				<>
 					<DesktopSessionHeader
@@ -117,11 +129,17 @@ function SavedChildren({ id, label }: { id: string; label: string }) {
 
 function DesktopConversation({
 	id,
+	agent,
 	children,
 }: {
 	id: string;
+	agent?: AgentRow | null;
 	children: (actions: (message: MessageAction) => ReactNode) => ReactNode;
 }) {
+	const [checkpointsOpen, setCheckpointsOpen] = useState(false);
+	const canCheckpoints = Boolean(
+		agent && !agent.archived && !id.includes("/sub:") && agent.cwd,
+	);
 	// Stable: the transcript memoizes on it.
 	const messageActions = useCallback(
 		(m: MessageAction) => {
@@ -144,10 +162,20 @@ function DesktopConversation({
 								Hand off this turn
 							</button>
 						)}
+					{canCheckpoints && !m.eventId.startsWith("local:") && (
+						<button
+							type="button"
+							className="d-btn ghost sm"
+							title="Checkpoints & rewind"
+							onClick={() => setCheckpointsOpen(true)}
+						>
+							Checkpoints
+						</button>
+					)}
 				</>
 			) : null;
 		},
-		[id],
+		[id, canCheckpoints],
 	);
 	const [menu, setMenu] = useState<{
 		x: number;
@@ -199,7 +227,29 @@ function DesktopConversation({
 						<CopyIcon aria-hidden="true" />
 						Copy message
 					</button>
+					{canCheckpoints && !menu.message.eventId.startsWith("local:") && (
+						<button
+							type="button"
+							role="menuitem"
+							onClick={() => {
+								setMenu(null);
+								setCheckpointsOpen(true);
+							}}
+						>
+							<BookmarkIcon aria-hidden="true" />
+							Checkpoints
+						</button>
+					)}
 				</div>
+			)}
+			{checkpointsOpen && agent && (
+				<Suspense fallback={null}>
+					<AgentControlPanels
+						agent={agent}
+						mode="checkpoints"
+						onClose={() => setCheckpointsOpen(false)}
+					/>
+				</Suspense>
 			)}
 		</div>
 	);

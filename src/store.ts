@@ -649,6 +649,50 @@ CREATE INDEX IF NOT EXISTS messages_created ON messages(created_at);
 CREATE INDEX IF NOT EXISTS messages_from ON messages(from_id, created_at);
 `),
 	},
+	// 32: turn checkpoints, commit attributions (`git why`), and rolling agent summaries.
+	{
+		ensure: (db) =>
+			db.exec(`
+CREATE TABLE IF NOT EXISTS turn_checkpoints (
+	id TEXT PRIMARY KEY,
+	agent_id TEXT NOT NULL,
+	agent_name TEXT NOT NULL,
+	cwd TEXT NOT NULL,
+	repo_root TEXT NOT NULL,
+	turn_id TEXT,
+	event_id TEXT,
+	label TEXT,
+	ref TEXT NOT NULL UNIQUE,
+	commit_sha TEXT NOT NULL,
+	tree_sha TEXT NOT NULL,
+	head_sha TEXT,
+	files_changed INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS turn_checkpoints_agent ON turn_checkpoints(agent_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS commit_attributions (
+	sha TEXT PRIMARY KEY,
+	repo_root TEXT NOT NULL,
+	agent_id TEXT NOT NULL,
+	agent_name TEXT NOT NULL,
+	harness TEXT NOT NULL,
+	machine TEXT NOT NULL,
+	branch TEXT,
+	turn_id TEXT,
+	event_id TEXT,
+	summary TEXT,
+	recorded_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS commit_attributions_agent ON commit_attributions(agent_id, recorded_at DESC);
+CREATE INDEX IF NOT EXISTS commit_attributions_repo ON commit_attributions(repo_root, recorded_at DESC);
+CREATE TABLE IF NOT EXISTS agent_summaries (
+	agent_id TEXT PRIMARY KEY,
+	summary TEXT NOT NULL,
+	turn_id TEXT,
+	updated_at INTEGER NOT NULL
+);
+`),
+	},
 ];
 
 /** The schema version this pulsar writes. */
@@ -751,6 +795,7 @@ export class Store {
 	private stmts = new Map<string, StatementSync>();
 	private lineageCache: Map<string, AgentLineage> | null = null;
 	private archivesCache: Set<string> | null = null;
+	private summariesCache: Map<string, string> | null = null;
 
 	private stmt(sql: string): StatementSync {
 		let s = this.stmts.get(sql);
@@ -922,6 +967,7 @@ export class Store {
 		this.stmts.clear();
 		this.lineageCache = null;
 		this.archivesCache = null;
+		this.summariesCache = null;
 		this.db.close();
 	}
 
@@ -2424,6 +2470,234 @@ export class Store {
 	setAgentControlPolicy(policy: AgentControlPolicy) {
 		this.metaSet("agent_control_policy", policy);
 	}
+
+	saveCheckpoint(cp: {
+		id: string;
+		agentId: string;
+		agentName: string;
+		cwd: string;
+		repoRoot: string;
+		turnId?: string;
+		eventId?: string;
+		label?: string;
+		ref: string;
+		commitSha: string;
+		treeSha: string;
+		headSha?: string;
+		filesChanged: number;
+		createdAt: number;
+	}) {
+		this.stmt(
+			`INSERT OR REPLACE INTO turn_checkpoints
+			 (id, agent_id, agent_name, cwd, repo_root, turn_id, event_id, label, ref, commit_sha, tree_sha, head_sha, files_changed, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		).run(
+			cp.id,
+			cp.agentId,
+			cp.agentName,
+			cp.cwd,
+			cp.repoRoot,
+			cp.turnId ?? null,
+			cp.eventId ?? null,
+			cp.label ?? null,
+			cp.ref,
+			cp.commitSha,
+			cp.treeSha,
+			cp.headSha ?? null,
+			cp.filesChanged,
+			cp.createdAt,
+		);
+	}
+
+	listCheckpoints(agentId: string, limit = 30) {
+		const rows = this.stmt(
+			`SELECT id, agent_id, agent_name, cwd, repo_root, turn_id, event_id, label, ref, commit_sha, tree_sha, head_sha, files_changed, created_at
+			 FROM turn_checkpoints WHERE agent_id = ? ORDER BY created_at DESC LIMIT ?`,
+		).all(agentId, limit) as Row[];
+		return rows.map(toCheckpoint);
+	}
+
+	getCheckpoint(idOrRef: string, agentId?: string) {
+		const row = agentId
+			? (this.stmt(
+					`SELECT id, agent_id, agent_name, cwd, repo_root, turn_id, event_id, label, ref, commit_sha, tree_sha, head_sha, files_changed, created_at
+					 FROM turn_checkpoints WHERE (id = ? OR ref = ?) AND agent_id = ? LIMIT 1`,
+				).get(idOrRef, idOrRef, agentId) as Row | undefined)
+			: (this.stmt(
+					`SELECT id, agent_id, agent_name, cwd, repo_root, turn_id, event_id, label, ref, commit_sha, tree_sha, head_sha, files_changed, created_at
+					 FROM turn_checkpoints WHERE id = ? OR ref = ? LIMIT 1`,
+				).get(idOrRef, idOrRef) as Row | undefined);
+		return row ? toCheckpoint(row) : null;
+	}
+
+	deleteCheckpoint(id: string) {
+		this.stmt("DELETE FROM turn_checkpoints WHERE id = ?").run(id);
+	}
+
+	/** Deletes oldest checkpoints beyond `keep`, returning deleted rows for git ref cleanup. */
+	pruneCheckpoints(agentId: string, keep = 30) {
+		const rows = this.stmt(
+			`SELECT id, agent_id, agent_name, cwd, repo_root, turn_id, event_id, label, ref, commit_sha, tree_sha, head_sha, files_changed, created_at
+			 FROM turn_checkpoints WHERE agent_id = ? ORDER BY created_at DESC LIMIT -1 OFFSET ?`,
+		).all(agentId, keep) as Row[];
+		if (!rows.length) return [];
+		const del = this.stmt("DELETE FROM turn_checkpoints WHERE id = ?");
+		for (const r of rows) del.run(String(r.id));
+		return rows.map(toCheckpoint);
+	}
+
+	recordCommitAttribution(attr: {
+		sha: string;
+		repoRoot: string;
+		agentId: string;
+		agentName: string;
+		harness: string;
+		machine: string;
+		branch?: string;
+		turnId?: string;
+		eventId?: string;
+		summary?: string;
+		recordedAt: number;
+	}) {
+		this.stmt(
+			`INSERT INTO commit_attributions
+			 (sha, repo_root, agent_id, agent_name, harness, machine, branch, turn_id, event_id, summary, recorded_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 ON CONFLICT(sha) DO UPDATE SET
+			   branch = COALESCE(excluded.branch, commit_attributions.branch),
+			   turn_id = COALESCE(excluded.turn_id, commit_attributions.turn_id),
+			   event_id = COALESCE(excluded.event_id, commit_attributions.event_id),
+			   summary = COALESCE(excluded.summary, commit_attributions.summary)`,
+		).run(
+			attr.sha,
+			attr.repoRoot,
+			attr.agentId,
+			attr.agentName,
+			attr.harness,
+			attr.machine,
+			attr.branch ?? null,
+			attr.turnId ?? null,
+			attr.eventId ?? null,
+			attr.summary ?? null,
+			attr.recordedAt,
+		);
+	}
+
+	getCommitAttribution(shaOrPrefix: string, repoRoot?: string) {
+		const cleanSha = shaOrPrefix.trim().toLowerCase();
+		if (!/^[0-9a-f]{4,64}$/.test(cleanSha)) return null;
+		const cleanRoot = repoRoot?.trim() || undefined;
+		const row = cleanRoot
+			? (this.stmt(
+					`SELECT sha, repo_root, agent_id, agent_name, harness, machine, branch, turn_id, event_id, summary, recorded_at
+					 FROM commit_attributions
+					 WHERE repo_root = ? AND (sha = ? OR sha LIKE ?)
+					 ORDER BY recorded_at DESC LIMIT 1`,
+				).get(cleanRoot, cleanSha, `${cleanSha}%`) as Row | undefined)
+			: (this.stmt(
+					`SELECT sha, repo_root, agent_id, agent_name, harness, machine, branch, turn_id, event_id, summary, recorded_at
+					 FROM commit_attributions
+					 WHERE sha = ? OR sha LIKE ?
+					 ORDER BY recorded_at DESC LIMIT 1`,
+				).get(cleanSha, `${cleanSha}%`) as Row | undefined);
+		return row ? toAttribution(row) : null;
+	}
+
+	listAgentCommits(agentId: string, limit = 20) {
+		const rows = this.stmt(
+			`SELECT sha, repo_root, agent_id, agent_name, harness, machine, branch, turn_id, event_id, summary, recorded_at
+			 FROM commit_attributions WHERE agent_id = ? ORDER BY recorded_at DESC LIMIT ?`,
+		).all(agentId, limit) as Row[];
+		return rows.map(toAttribution);
+	}
+
+	setAgentSummary(agentId: string, summary: string, turnId?: string) {
+		const cleanSummary = summary.trim();
+		if (!cleanSummary) return;
+		this.loadSummariesCache().set(agentId, cleanSummary);
+		this.stmt(
+			`INSERT INTO agent_summaries (agent_id, summary, turn_id, updated_at)
+			 VALUES (?, ?, ?, ?)
+			 ON CONFLICT(agent_id) DO UPDATE SET
+			   summary = excluded.summary,
+			   turn_id = COALESCE(excluded.turn_id, agent_summaries.turn_id),
+			   updated_at = excluded.updated_at`,
+		).run(agentId, cleanSummary, turnId ?? null, Date.now());
+	}
+
+	getAgentSummary(agentId: string): string | undefined {
+		return this.loadSummariesCache().get(agentId);
+	}
+
+	allAgentSummaries(): Map<string, string> {
+		return new Map(this.loadSummariesCache());
+	}
+
+	private loadSummariesCache(): Map<string, string> {
+		if (!this.summariesCache) {
+			const map = new Map<string, string>();
+			const rows = this.stmt(
+				"SELECT agent_id, summary FROM agent_summaries",
+			).all() as Row[];
+			for (const r of rows) map.set(String(r.agent_id), String(r.summary));
+			this.summariesCache = map;
+		}
+		return this.summariesCache;
+	}
+}
+
+export interface StoredCheckpoint {
+	id: string;
+	agentId: string;
+	agentName: string;
+	cwd: string;
+	repoRoot: string;
+	turnId?: string;
+	eventId?: string;
+	label?: string;
+	ref: string;
+	commitSha: string;
+	treeSha: string;
+	headSha?: string;
+	filesChanged: number;
+	createdAt: number;
+}
+
+function toCheckpoint(r: Row): StoredCheckpoint {
+	return {
+		id: String(r.id),
+		agentId: String(r.agent_id),
+		agentName: String(r.agent_name),
+		cwd: String(r.cwd),
+		repoRoot: String(r.repo_root),
+		...(r.turn_id !== null && { turnId: String(r.turn_id) }),
+		...(r.event_id !== null && { eventId: String(r.event_id) }),
+		...(r.label !== null && { label: String(r.label) }),
+		ref: String(r.ref),
+		commitSha: String(r.commit_sha),
+		treeSha: String(r.tree_sha),
+		...(r.head_sha !== null && { headSha: String(r.head_sha) }),
+		filesChanged: Number(r.files_changed),
+		createdAt: Number(r.created_at),
+	};
+}
+
+function toAttribution(r: Row) {
+	const sha = String(r.sha);
+	return {
+		sha,
+		shortSha: sha.slice(0, 8),
+		repoRoot: String(r.repo_root),
+		agentId: String(r.agent_id),
+		agentName: String(r.agent_name),
+		harness: String(r.harness),
+		machine: String(r.machine),
+		...(r.branch !== null && { branch: String(r.branch) }),
+		...(r.turn_id !== null && { turnId: String(r.turn_id) }),
+		...(r.event_id !== null && { eventId: String(r.event_id) }),
+		...(r.summary !== null && { summary: String(r.summary) }),
+		recordedAt: Number(r.recorded_at),
+	};
 }
 
 function toProfile(r: Row): AgentProfile {

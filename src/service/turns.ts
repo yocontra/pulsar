@@ -66,6 +66,7 @@ export interface TurnsOptions {
 		agent: Agent,
 	) => ResolvedTranscript | null | Promise<ResolvedTranscript | null>;
 	onTurn?: (turn: TurnRecord & { agentId: string }) => void;
+	onBusy?: (agentId: string) => void;
 	graceMs?: number;
 }
 
@@ -86,6 +87,7 @@ export class Turns {
 		if (this.off) return;
 		const offStatus = this.o.events.on("agent:status", (s) => {
 			if (s.to === "busy" || s.to === "gone") {
+				if (s.to === "busy") this.o.onBusy?.(s.agentId);
 				this.cancel(s.agentId);
 				if (s.to === "gone") this.last.delete(s.agentId);
 				return;

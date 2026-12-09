@@ -5,15 +5,25 @@
  * file's diff with "Expand all" (each loads as it scrolls into view).
  */
 import {
+	ArrowUpRightIcon,
+	BookmarkIcon,
 	ChevronDownIcon,
 	ChevronUpIcon,
 	FoldVerticalIcon,
 	GitBranchIcon,
+	GitCommitHorizontalIcon,
 	UnfoldVerticalIcon,
 	XIcon,
 } from "lucide-react";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { ChangedFile, ChangesSummary } from "../api/types.ts";
+import { request } from "../api/client.ts";
+import type {
+	ChangedFile,
+	ChangesSummary,
+	CommitAttribution,
+	TurnCheckpoint,
+} from "../api/types.ts";
+import { ago, fullDate } from "../lib/format.ts";
 import { navigate, route } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
 import { ChangesCursor, useChanges } from "./data.ts";
@@ -149,7 +159,46 @@ function ChangesPanelImpl({
 	const files = s?.files ?? [];
 	const [selected, setSelected] = useState<string | null>(wanted);
 	const [expandAll, setExpandAll] = useState(false);
+	const [checkpoints, setCheckpoints] = useState<TurnCheckpoint[]>([]);
+	const [commits, setCommits] = useState<CommitAttribution[]>([]);
 	const panel = useRef<HTMLElement>(null);
+
+	useEffect(() => {
+		if (!id || child) {
+			setCheckpoints([]);
+			setCommits([]);
+			return;
+		}
+		let ctrl: AbortController | null = null;
+		const loadObs = () => {
+			ctrl?.abort();
+			ctrl = new AbortController();
+			const { signal } = ctrl;
+			const encId = encodeURIComponent(id);
+			void Promise.allSettled([
+				request<{ items: TurnCheckpoint[] }>(`/agents/${encId}/checkpoints`, {
+					signal,
+				}),
+				request<{ items: CommitAttribution[] }>(`/agents/${encId}/commits`, {
+					signal,
+				}),
+			]).then(([cpRes, cmRes]) => {
+				if (signal.aborted) return;
+				if (cpRes.status === "fulfilled") setCheckpoints(cpRes.value.items);
+				if (cmRes.status === "fulfilled") setCommits(cmRes.value.items);
+			});
+		};
+		loadObs();
+		const onChanged = (e: Event) => {
+			const detail = (e as CustomEvent<{ agentId?: string }>).detail;
+			if (!detail?.agentId || detail.agentId === id) loadObs();
+		};
+		addEventListener("pulsar:checkpoints-changed", onChanged);
+		return () => {
+			ctrl?.abort();
+			removeEventListener("pulsar:checkpoints-changed", onChanged);
+		};
+	}, [id, child]);
 	const body = useRef<HTMLDivElement>(null);
 	const width = useWidth(panel);
 	const layout = width >= SPLIT_FROM ? "split" : "unified";
@@ -333,6 +382,82 @@ function ChangesPanelImpl({
 			</header>
 			{child && (
 				<HistoryNav id={id} next={s?.available ? s.nextCursor : undefined} />
+			)}
+			{!child && (checkpoints.length > 0 || commits.length > 0) && (
+				<details className="cv-obs" open>
+					<summary className="cv-obs-summary">
+						<BookmarkIcon className="size-3.5" aria-hidden="true" />
+						<span>Checkpoints &amp; commits</span>
+						<span className="cv-obs-counts">
+							{checkpoints.length > 0 &&
+								`${checkpoints.length} ${checkpoints.length === 1 ? "checkpoint" : "checkpoints"}`}
+							{checkpoints.length > 0 && commits.length > 0 && " · "}
+							{commits.length > 0 &&
+								`${commits.length} ${commits.length === 1 ? "commit" : "commits"}`}
+						</span>
+					</summary>
+					<div className="cv-obs-body">
+						{checkpoints[0] && (
+							<div className="cv-obs-cp">
+								<span className="cv-obs-tag">Latest checkpoint</span>
+								<code className="cv-obs-code">{checkpoints[0].id}</code>
+								<code className="cv-obs-sha">
+									{checkpoints[0].commitSha.slice(0, 7)}
+								</code>
+								<span className="cv-obs-files">
+									{checkpoints[0].filesChanged}{" "}
+									{checkpoints[0].filesChanged === 1 ? "file" : "files"}
+								</span>
+								{checkpoints[0].label && (
+									<span className="cv-obs-label">{checkpoints[0].label}</span>
+								)}
+								<span
+									className="cv-obs-time"
+									title={fullDate(checkpoints[0].createdAt)}
+								>
+									{ago(checkpoints[0].createdAt)}
+								</span>
+							</div>
+						)}
+						{commits.length > 0 && (
+							<ul className="cv-obs-commits">
+								{commits.map((c) => (
+									<li key={c.sha} className="cv-obs-commit">
+										<GitCommitHorizontalIcon
+											className="size-3.5 shrink-0"
+											aria-hidden="true"
+										/>
+										<code className="cv-obs-sha">
+											{c.shortSha || c.sha.slice(0, 7)}
+										</code>
+										<span className="cv-obs-msg">
+											{c.summary ?? "Attributed commit"}
+										</span>
+										<span
+											className="cv-obs-time"
+											title={fullDate(c.recordedAt)}
+										>
+											{ago(c.recordedAt)}
+										</span>
+										{c.eventId && (
+											<a
+												className="cv-obs-jump"
+												href={`#/a/${encodeURIComponent(id)}?e=${encodeURIComponent(c.eventId)}`}
+												title="Jump to originating turn"
+											>
+												Turn
+												<ArrowUpRightIcon
+													className="size-3"
+													aria-hidden="true"
+												/>
+											</a>
+										)}
+									</li>
+								))}
+							</ul>
+						)}
+					</div>
+				</details>
 			)}
 			{!s && q.isError && (
 				<p className="cv-empty" role="alert">

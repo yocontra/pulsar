@@ -17,6 +17,7 @@ import type { Agent } from "../types.ts";
 import type { VerifiedUser } from "./acting.ts";
 import type { Approvals } from "./approvals.ts";
 import type { Caller, Principal } from "./caller.ts";
+import type { CheckpointService } from "./checkpoints.ts";
 import type { Controls } from "./controls.ts";
 import type { EventBus } from "./events.ts";
 import type { Inspector } from "./inspector.ts";
@@ -33,6 +34,8 @@ const ACTIONS = new Set<ManageAgentAction>([
 	"resume",
 	"archive",
 	"unarchive",
+	"checkpoint",
+	"restore",
 ]);
 
 const TARGETED_ACTIONS = new Set<ManageAgentAction>([
@@ -43,6 +46,8 @@ const TARGETED_ACTIONS = new Set<ManageAgentAction>([
 	"resume",
 	"archive",
 	"unarchive",
+	"checkpoint",
+	"restore",
 ]);
 
 function isLaunchHarness(h: string): h is LaunchHarness {
@@ -57,6 +62,7 @@ export interface AgentControlDeps {
 	controls: Controls;
 	events: EventBus;
 	sessionHistory: () => SessionHistory;
+	checkpoints: CheckpointService;
 	machineName: () => string;
 	launchStart: (
 		user: VerifiedUser,
@@ -82,7 +88,7 @@ export class AgentControl {
 		if (!action || !ACTIONS.has(action)) {
 			throw new RpcError(
 				"bad_request",
-				`Unsupported manage_agent action "${String(action ?? "")}". Expected spawn, fork, handoff, stop, mode, resume, archive, or unarchive.`,
+				`Unsupported manage_agent action "${String(action ?? "")}". Expected spawn, fork, handoff, stop, mode, resume, archive, unarchive, checkpoint, or restore.`,
 			);
 		}
 
@@ -120,6 +126,7 @@ export class AgentControl {
 				);
 			}
 			const autoAllowed =
+				action !== "restore" &&
 				policy === "auto-owned" &&
 				(action === "spawn" ||
 					(target !== null &&
@@ -141,6 +148,8 @@ export class AgentControl {
 					...(p.worktree !== undefined ? { worktree: p.worktree } : {}),
 					...(p.mode ? { mode: p.mode } : {}),
 					...(p.branch ? { branch: p.branch } : {}),
+					...(p.ref ? { ref: p.ref } : {}),
+					...(p.label ? { label: p.label } : {}),
 					...(p.prompt ? { prompt: p.prompt.slice(0, 240) } : {}),
 				};
 				const res = await this.d.approvals.askInternal(
@@ -297,6 +306,24 @@ export class AgentControl {
 				} catch {
 					// If no transcript exists yet, continue without briefing.
 				}
+				const forkRef = p.ref?.trim();
+				let resolvedForkCp: string | undefined;
+				if (forkRef) {
+					if (p.worktree === false) {
+						throw new RpcError(
+							"bad_request",
+							"Forking from a checkpoint requires an isolated worktree (omit worktree=false), or use action=restore.",
+						);
+					}
+					const cp = this.d.store.getCheckpoint(forkRef, target!.id);
+					if (!cp) {
+						throw new RpcError(
+							"not_found",
+							`Checkpoint "${forkRef}" not found for agent:${target!.name}.`,
+						);
+					}
+					resolvedForkCp = cp.id;
+				}
 				const forkHeader = `Forked from agent:${target!.name} (${target!.id}${target!.branch ? ` on ${target!.branch}` : ""}).`;
 				const prompt = [forkHeader, brief, p.prompt?.trim()]
 					.filter(Boolean)
@@ -315,6 +342,7 @@ export class AgentControl {
 					...(p.model ? { model: p.model } : {}),
 					...(p.effort ? { effort: p.effort } : {}),
 					...(p.name ? { name: p.name } : {}),
+					...(resolvedForkCp ? { checkpointRef: resolvedForkCp } : {}),
 					prompt,
 					parentAgentId: target!.id,
 					lineageKind: "fork",
@@ -419,6 +447,47 @@ export class AgentControl {
 					agentId: target!.id,
 					launchId: state.id,
 					detail: `Resuming agent:${target!.name} (${state.id})`,
+					approvedBy,
+				};
+			}
+			case "checkpoint": {
+				const cp = await this.d.checkpoints.createCheckpoint(target!, {
+					label: p.label?.trim() || undefined,
+					turnId: p.turnId,
+					eventId: p.eventId,
+					dedupe: false,
+					strict: true,
+					lane: "user",
+				});
+				return {
+					ok: Boolean(cp),
+					action,
+					agentId: target!.id,
+					...(cp ? { checkpoint: cp } : {}),
+					detail: cp
+						? `Saved checkpoint ${cp.id}${cp.label ? ` (${cp.label})` : ""} · ${cp.filesChanged} file${cp.filesChanged === 1 ? "" : "s"}`
+						: "Checkpoint skipped",
+					approvedBy,
+				};
+			}
+			case "restore": {
+				const ref = p.ref?.trim();
+				if (!ref)
+					throw new RpcError(
+						"bad_request",
+						"manage_agent restore requires ref (checkpoint id or git ref).",
+					);
+				const res = await this.d.checkpoints.restoreCheckpoint(target!, ref);
+				return {
+					ok: true,
+					action,
+					agentId: target!.id,
+					checkpoint: res.checkpoint,
+					...(res.backupCheckpoint
+						? { backupCheckpoint: res.backupCheckpoint }
+						: {}),
+					filesRestored: res.filesRestored,
+					detail: `Restored ${res.filesRestored} file${res.filesRestored === 1 ? "" : "s"} to ${res.checkpoint.id}${res.backupCheckpoint ? ` (backup ${res.backupCheckpoint.id})` : ""}`,
 					approvedBy,
 				};
 			}

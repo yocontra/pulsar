@@ -9,7 +9,7 @@ import { showActions } from "./ui/actions.ts";
 /**
  * Long-press a rendered transcript turn to open its message actions.
  */
-export function useMessageMenu(id: string) {
+export function useMessageMenu(id: string, onCheckpoints?: () => void) {
 	const t = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	useEffect(() => () => clearTimeout(t.current), []);
 	const at = useRef<{ x: number; y: number } | null>(null);
@@ -33,6 +33,14 @@ export function useMessageMenu(id: string) {
 										{
 											text: "Hand off this turn",
 											handler: () => openHandoff(id, message.eventId),
+										},
+									]
+								: []),
+							...(onCheckpoints && !id.includes("/sub:")
+								? [
+										{
+											text: "Checkpoints",
+											handler: () => onCheckpoints(),
 										},
 									]
 								: []),

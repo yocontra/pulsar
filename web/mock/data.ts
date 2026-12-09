@@ -59,6 +59,7 @@ export interface MockAgent {
 	status: AgentState;
 	needs?: "approval" | "asked" | "terminal";
 	activity: string | null;
+	rollingSummary?: string;
 	lastActive: number;
 	statusSince: number;
 	wake: Wake;
@@ -375,6 +376,7 @@ export const FIX = {
 		status: "needs-you",
 		needs: "approval",
 		activity: "fixing #1378 token refresh race",
+		rollingSummary: "Serialized token refresh behind Mutex; 12 tests passing",
 		lastActive: NOW0 - 12_000,
 		statusSince: NOW0 - 252_000,
 		inbound: "accept",
@@ -392,7 +394,9 @@ export const FIX = {
 		worktree: null,
 		status: "busy",
 		activity: "reviewing PR #1402",
-		lastActive: NOW0 - 40_000,
+		rollingSummary:
+			"Auditing billing webhook idempotency & PR #1402 edge cases",
+		lastActive: NOW0 + 1_000,
 		statusSince: NOW0 - 192_000,
 		inbound: "accept",
 		reach: "push",
@@ -410,6 +414,7 @@ export const FIX = {
 		worktree: null,
 		status: "idle",
 		activity: null,
+		rollingSummary: "Completed session routing cleanup on main",
 		lastActive: NOW0 - 2_400_000,
 		statusSince: NOW0 - 2_400_000,
 		inbound: "accept",

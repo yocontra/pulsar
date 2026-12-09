@@ -18,7 +18,12 @@
  * `turns` to newer events, so an agent can follow another one cheaply.
  */
 import { agentAddr } from "../address.ts";
-import type { ChangesSummary } from "../http/wire.ts";
+import { ago } from "../format.ts";
+import type {
+	ChangesSummary,
+	CommitAttribution,
+	TurnCheckpoint,
+} from "../http/wire.ts";
 import { redactSecrets } from "../search/redact.ts";
 import { type TranscriptEvent, toolSucceeded } from "../transcripts/types.ts";
 
@@ -391,7 +396,13 @@ export function summaryText(
 	t: InspectTarget,
 	events: TranscriptEvent[],
 	git: ChangesSummary | null,
-	o: { since?: string; now?: number; surface?: InspectSurface } = {},
+	o: {
+		since?: string;
+		now?: number;
+		surface?: InspectSurface;
+		checkpoints?: TurnCheckpoint[];
+		commits?: CommitAttribution[];
+	} = {},
 ): string {
 	const now = o.now ?? Date.now();
 	const shown = after(events, o.since);
@@ -422,6 +433,8 @@ export function summaryText(
 			`Edited: ${edits.slice(0, 10).join(", ")}${edits.length > 10 ? ` (+${edits.length - 10} more)` : ""}`,
 		);
 	lines.push(gitLine(git));
+	const cpMeta = checkpointSummaryLine(o.checkpoints, o.commits);
+	if (cpMeta) lines.push(cpMeta);
 	return fit(
 		lines.join("\n"),
 		`cursor: ${cursorOf(events) ?? "none"}\n${MORE(t.id, o.surface)}`,
@@ -696,6 +709,8 @@ export function briefText(
 		sourceLive?: boolean;
 		sameFolderPeers?: Array<{ id: string; name: string; state: string }>;
 		checklist?: string | null;
+		checkpoints?: TurnCheckpoint[];
+		commits?: CommitAttribution[];
 	},
 ): string {
 	const scoped = activeWindow(events);
@@ -751,6 +766,8 @@ export function briefText(
 				.join(" | ")}`,
 		);
 	lines.push(gitLine(git));
+	const cpMeta = checkpointSummaryLine(o.checkpoints, o.commits);
+	if (cpMeta) lines.push(cpMeta);
 	lines.push(
 		restoreRecipe(o.place, t, git, {
 			sourceLive: o.sourceLive,
@@ -943,4 +960,58 @@ export function sliceInspectLines(
 				: `Next: inspect_agent ${agentAddr(targetId)} file=${doc} offset=${end + 1} limit=${count}`
 			: `End of ${doc} (${total} lines).`;
 	return fit(`${headerLine}\n${out.join("\n")}`, next, INSPECT_LIMITS.read);
+}
+
+function checkpointSummaryLine(
+	checkpoints?: TurnCheckpoint[],
+	commits?: CommitAttribution[],
+): string | null {
+	const bits: string[] = [];
+	const latest = checkpoints?.[0];
+	if (latest) {
+		bits.push(
+			`latest ${latest.id} (${latest.filesChanged} file${latest.filesChanged === 1 ? "" : "s"}${latest.label ? `, ${latest.label}` : ""})`,
+		);
+	}
+	if (commits?.length) {
+		const latestCommit = commits[0]!;
+		bits.push(
+			`${commits.length} attributed commit${commits.length === 1 ? "" : "s"} (latest ${latestCommit.shortSha})`,
+		);
+	}
+	return bits.length ? `Checkpoints: ${bits.join(" · ")}` : null;
+}
+
+/** `view=checkpoints`: turn checkpoints & attributed commits for this agent. */
+export function checkpointsText(
+	t: InspectTarget,
+	checkpoints: TurnCheckpoint[],
+	commits: CommitAttribution[],
+	now = Date.now(),
+	surface: InspectSurface = "mcp",
+): string {
+	const lines = [header(t, now)];
+	if (checkpoints.length === 0) {
+		lines.push("Checkpoints: none recorded yet.");
+	} else {
+		lines.push(`Checkpoints (${checkpoints.length}):`);
+		for (const cp of checkpoints.slice(0, 15)) {
+			lines.push(
+				`- ${cp.id} · ${cp.commitSha.slice(0, 8)} · ${cp.filesChanged} file${cp.filesChanged === 1 ? "" : "s"}${cp.label ? ` · ${one(cp.label).slice(0, 80)}` : ""} · ${ago(cp.createdAt, now)}`,
+			);
+		}
+	}
+	if (commits.length > 0) {
+		lines.push(`Attributed commits (${commits.length}):`);
+		for (const c of commits.slice(0, 10)) {
+			lines.push(
+				`- ${c.shortSha}${c.branch ? ` (${c.branch})` : ""}${c.summary ? `: ${one(c.summary).slice(0, 100)}` : ""} · ${ago(c.recordedAt, now)}`,
+			);
+		}
+	}
+	const hint =
+		surface === "cli"
+			? `Rewind: pulsar rewind ${JSON.stringify(agentAddr(t.id))} <checkpoint-id> | Commit author: pulsar git why <sha>`
+			: `Rewind: manage_agent action=restore target=${agentAddr(t.id)} ref=<checkpoint-id> (or action=fork ref=<checkpoint-id>)`;
+	return fit(lines.join("\n"), hint, INSPECT_LIMITS.summary);
 }

@@ -48,6 +48,8 @@ export const ACTING_SCOPE: Record<ActingOp, "agent" | "machine"> = {
 	"scripts.run": "agent",
 	"agents.fork": "agent",
 	"agents.archive": "agent",
+	"checkpoints.create": "agent",
+	"checkpoints.restore": "agent",
 };
 
 /** The operator, verified: a passkey session here, or an assertion the home node checked. */

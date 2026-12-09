@@ -1,5 +1,6 @@
 import {
 	ArrowUpRightIcon,
+	BookmarkIcon,
 	CheckIcon,
 	ChevronRightIcon,
 	GitForkIcon,
@@ -7,6 +8,7 @@ import {
 	PlusIcon,
 	SquarePenIcon,
 	TerminalIcon,
+	Undo2Icon,
 	XIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -25,9 +27,11 @@ import type {
 	ManageAgentResult,
 	RepoScript,
 	ScriptRunResult,
+	TurnCheckpoint,
 } from "../../api/types.ts";
 import { Layer } from "../../components/desktop/Layer.tsx";
 import { AgentAvatar } from "../../ds/index.ts";
+import { ago, fullDate } from "../../lib/format.ts";
 import { navigate } from "../../lib/router.ts";
 import { observer, signal } from "../../lib/signals.ts";
 import { filter, hello, refreshAll, showToast } from "../../lib/store.ts";
@@ -105,6 +109,7 @@ const controlApi = {
 			profile?: string;
 			prompt?: string;
 			name?: string;
+			ref?: string;
 		},
 	) =>
 		api.acting<ManageAgentResult>(
@@ -116,6 +121,40 @@ const controlApi = {
 					method: "POST",
 					body: assertion === undefined ? params : { ...params, assertion },
 				}),
+			"act",
+		),
+	agentCheckpoints: (agentId: string, signal?: AbortSignal) =>
+		request<{ agentId: string; items: TurnCheckpoint[] }>(
+			`/agents/${enc(agentId)}/checkpoints`,
+			{ signal },
+		),
+	createCheckpoint: (agentId: string, label?: string) => {
+		const params = label?.trim() ? { label: label.trim() } : {};
+		return api.acting<ManageAgentResult>(
+			"checkpoints.create",
+			{ agent: agentId },
+			params,
+			(assertion) =>
+				request<ManageAgentResult>(`/agents/${enc(agentId)}/checkpoints`, {
+					method: "POST",
+					body: assertion === undefined ? params : { ...params, assertion },
+				}),
+			"act",
+		);
+	},
+	restoreCheckpoint: (agentId: string, cpId: string) =>
+		api.acting<ManageAgentResult>(
+			"checkpoints.restore",
+			{ agent: agentId },
+			{ ref: cpId },
+			(assertion) =>
+				request<ManageAgentResult>(
+					`/agents/${enc(agentId)}/checkpoints/${enc(cpId)}/restore`,
+					{
+						method: "POST",
+						body: assertion === undefined ? {} : { assertion },
+					},
+				),
 			"act",
 		),
 	archiveAgent: (agentId: string) =>
@@ -146,7 +185,8 @@ const controlApi = {
 
 export interface AgentControlPanelsProps {
 	agent: AgentRow;
-	mode: "scripts" | "fork";
+	mode: "scripts" | "fork" | "checkpoints";
+	initialForkRef?: string;
 	mobile?: boolean;
 	onClose: () => void;
 }
@@ -324,36 +364,300 @@ function ScriptsBody({ agent, mobile }: { agent: AgentRow; mobile?: boolean }) {
 	);
 }
 
+function CheckpointsBody({
+	agent,
+	mobile,
+	onForkFrom,
+}: {
+	agent: AgentRow;
+	mobile?: boolean;
+	onForkFrom: (cpId: string) => void;
+}) {
+	const [items, setItems] = useState<TurnCheckpoint[] | null>(null);
+	const [loading, setLoading] = useState(true);
+	const [loadError, setLoadError] = useState<string | null>(null);
+	const [label, setLabel] = useState("");
+	const [creating, setCreating] = useState(false);
+	const [actionError, setActionError] = useState<string | null>(null);
+	const [confirmId, setConfirmId] = useState<string | null>(null);
+	const [restoringId, setRestoringId] = useState<string | null>(null);
+
+	const load = (signal?: AbortSignal) => {
+		setLoading(true);
+		setLoadError(null);
+		controlApi
+			.agentCheckpoints(agent.id, signal)
+			.then((res) => {
+				if (signal?.aborted) return;
+				setItems(res.items);
+			})
+			.catch((err) => {
+				if (signal?.aborted) return;
+				setLoadError(errorText(err, "Could not load checkpoints."));
+			})
+			.finally(() => {
+				if (!signal?.aborted) setLoading(false);
+			});
+	};
+
+	useEffect(() => {
+		const ac = new AbortController();
+		load(ac.signal);
+		return () => ac.abort();
+	}, [agent.id]);
+
+	async function onCreate(e: React.FormEvent) {
+		e.preventDefault();
+		if (creating) return;
+		setCreating(true);
+		setActionError(null);
+		try {
+			const res = await controlApi.createCheckpoint(agent.id, label);
+			setLabel("");
+			showToast(
+				res.checkpoint
+					? `Saved checkpoint ${res.checkpoint.id}`
+					: "Checkpoint saved",
+			);
+			dispatchEvent(
+				new CustomEvent("pulsar:checkpoints-changed", {
+					detail: { agentId: agent.id },
+				}),
+			);
+			load();
+		} catch (err) {
+			if (err instanceof ProveCancelled) return;
+			setActionError(errorText(err, "Could not create checkpoint."));
+		} finally {
+			setCreating(false);
+		}
+	}
+
+	async function onRestore(cp: TurnCheckpoint) {
+		if (restoringId) return;
+		setRestoringId(cp.id);
+		setActionError(null);
+		try {
+			const res = await controlApi.restoreCheckpoint(agent.id, cp.id);
+			setConfirmId(null);
+			showToast(res.detail ?? `Restored files to ${cp.id}`);
+			dispatchEvent(
+				new CustomEvent("pulsar:checkpoints-changed", {
+					detail: { agentId: agent.id },
+				}),
+			);
+			load();
+			void refreshAll();
+		} catch (err) {
+			if (err instanceof ProveCancelled) return;
+			setActionError(errorText(err, "Could not restore checkpoint."));
+		} finally {
+			setRestoringId(null);
+		}
+	}
+
+	return (
+		<div className={`ctrl-body${mobile ? " ctrl-mobile" : ""}`}>
+			<p className="ctrl-muted">
+				Workspace snapshots for{" "}
+				<code>{agent.project ?? agent.cwd ?? "session"}</code>. Creating or
+				rewinding requires passkey confirmation.
+			</p>
+			<form className="ctrl-ckpt-create" onSubmit={(e) => void onCreate(e)}>
+				<input
+					type="text"
+					className="ctrl-input"
+					aria-label="Checkpoint label"
+					placeholder="Checkpoint label (optional)"
+					value={label}
+					onChange={(e) => setLabel(e.currentTarget.value)}
+					maxLength={240}
+					disabled={creating}
+				/>
+				<button
+					type="submit"
+					className="ctrl-btn is-primary"
+					disabled={creating || !agent.cwd}
+				>
+					{creating ? (
+						<>
+							<Loader2Icon
+								className="size-3.5 animate-spin"
+								aria-hidden="true"
+							/>
+							Saving…
+						</>
+					) : (
+						<>
+							<PlusIcon className="size-3.5" aria-hidden="true" />
+							Create checkpoint
+						</>
+					)}
+				</button>
+			</form>
+			{actionError && (
+				<p className="ctrl-alert" role="alert">
+					{actionError}
+				</p>
+			)}
+			{loading && !items ? (
+				<p className="ctrl-muted" role="status">
+					Loading checkpoints…
+				</p>
+			) : loadError ? (
+				<div className="ctrl-body">
+					<p className="ctrl-alert" role="alert">
+						{loadError}
+					</p>
+					<div className="ctrl-actions">
+						<button type="button" className="ctrl-btn" onClick={() => load()}>
+							Retry
+						</button>
+					</div>
+				</div>
+			) : !items || items.length === 0 ? (
+				<p className="ctrl-empty">
+					No checkpoints recorded for this session yet.
+				</p>
+			) : (
+				<ul className="ctrl-scripts-list">
+					{items.map((cp) => {
+						const confirming = confirmId === cp.id;
+						const restoring = restoringId === cp.id;
+						return (
+							<li key={cp.id} className="ctrl-script-card">
+								<div className="ctrl-ckpt-top">
+									<div className="ctrl-ckpt-meta">
+										<code className="ctrl-ckpt-id">{cp.id}</code>
+										<span className="ctrl-badge">
+											{cp.commitSha.slice(0, 7)}
+										</span>
+										<span className="ctrl-badge">
+											{cp.filesChanged}{" "}
+											{cp.filesChanged === 1 ? "file" : "files"}
+										</span>
+									</div>
+									<span
+										className="ctrl-ckpt-time"
+										title={fullDate(cp.createdAt)}
+									>
+										{ago(cp.createdAt)}
+									</span>
+								</div>
+								{cp.label && <p className="ctrl-ckpt-label">{cp.label}</p>}
+								{confirming ? (
+									<div className="ctrl-confirm-box" role="alert">
+										<p className="ctrl-confirm-warn">
+											A pre-restore backup checkpoint will be saved before
+											rewriting files.
+										</p>
+										<div className="ctrl-actions">
+											<button
+												type="button"
+												className="ctrl-btn is-sm"
+												disabled={restoring}
+												onClick={() => setConfirmId(null)}
+											>
+												Cancel
+											</button>
+											<button
+												type="button"
+												className="ctrl-btn is-sm is-danger"
+												disabled={restoring}
+												onClick={() => void onRestore(cp)}
+											>
+												{restoring ? (
+													<>
+														<Loader2Icon
+															className="size-3.5 animate-spin"
+															aria-hidden="true"
+														/>
+														Rewinding…
+													</>
+												) : (
+													<>
+														<Undo2Icon
+															className="size-3.5"
+															aria-hidden="true"
+														/>
+														Confirm rewind
+													</>
+												)}
+											</button>
+										</div>
+									</div>
+								) : (
+									<div className="ctrl-ckpt-actions">
+										<button
+											type="button"
+											className="ctrl-btn is-sm"
+											disabled={!agent.cwd || restoringId !== null}
+											onClick={() => setConfirmId(cp.id)}
+										>
+											<Undo2Icon className="size-3.5" aria-hidden="true" />
+											Rewind files
+										</button>
+										<button
+											type="button"
+											className="ctrl-btn is-sm"
+											disabled={restoringId !== null}
+											onClick={() => onForkFrom(cp.id)}
+										>
+											<GitForkIcon className="size-3.5" aria-hidden="true" />
+											Fork from here
+										</button>
+									</div>
+								)}
+							</li>
+						);
+					})}
+				</ul>
+			)}
+		</div>
+	);
+}
+
 function ForkBody({
 	agent,
+	initialRef,
 	mobile,
 	onClose,
 }: {
 	agent: AgentRow;
+	initialRef?: string;
 	mobile?: boolean;
 	onClose: () => void;
 }) {
 	const [name, setName] = useState(`${agent.name}-fork`);
 	const [harness, setHarness] = useState(agent.harness);
 	const [branch, setBranch] = useState("");
+	const [forkRef, setForkRef] = useState(initialRef ?? "");
 	const [worktree, setWorktree] = useState(true);
 	const [copyEnv, setCopyEnv] = useState(true);
 	const [prompt, setPrompt] = useState("");
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
+	useEffect(() => {
+		setForkRef(initialRef ?? "");
+		if (initialRef) setWorktree(true);
+	}, [initialRef]);
+
 	async function onSubmit(e: React.FormEvent) {
 		e.preventDefault();
 		if (submitting) return;
 		setSubmitting(true);
 		setError(null);
+		const ref = forkRef.trim();
+		const useWorktree = ref ? true : worktree;
 		try {
 			const res = await controlApi.forkAgent(agent.id, {
 				...(name.trim() ? { name: name.trim() } : {}),
 				...(harness ? { harness } : {}),
 				...(branch.trim() ? { branch: branch.trim() } : {}),
-				worktree,
-				...(worktree ? { copyEnv } : {}),
+				...(ref ? { ref } : {}),
+				worktree: useWorktree,
+				...(useWorktree ? { copyEnv } : {}),
 				...(prompt.trim() ? { prompt: prompt.trim() } : {}),
 			});
 			showToast(`Forked ${name.trim() || agent.name}`);
@@ -377,6 +681,23 @@ function ForkBody({
 				Start a new session from <strong>{agent.name}</strong> with its own
 				workspace or branch.
 			</p>
+			{forkRef && (
+				<div className="ctrl-ref-pill">
+					<BookmarkIcon className="size-3.5" aria-hidden="true" />
+					<span>
+						From checkpoint <code>{forkRef}</code>
+					</span>
+					<button
+						type="button"
+						className="ctrl-ref-clear"
+						aria-label="Clear checkpoint reference"
+						title="Clear checkpoint reference"
+						onClick={() => setForkRef("")}
+					>
+						<XIcon className="size-3" aria-hidden="true" />
+					</button>
+				</div>
+			)}
 			<div className="ctrl-field-row">
 				<label className="ctrl-field">
 					<span className="ctrl-label">Agent name</span>
@@ -429,13 +750,14 @@ function ForkBody({
 				<input
 					type="checkbox"
 					role="switch"
-					aria-checked={worktree}
+					aria-checked={forkRef ? true : worktree}
 					className="d-switch"
-					checked={worktree}
+					checked={forkRef ? true : worktree}
+					disabled={Boolean(forkRef)}
 					onChange={(e) => setWorktree(e.currentTarget.checked)}
 				/>
 			</label>
-			{worktree && (
+			{(forkRef || worktree) && (
 				<label className="ctrl-toggle-row">
 					<span className="ctrl-toggle-text">
 						<span className="ctrl-toggle-title">Copy .env files</span>
@@ -504,16 +826,46 @@ function ForkBody({
 export default function AgentControlPanels({
 	agent,
 	mode,
+	initialForkRef,
 	mobile = false,
 	onClose,
 }: AgentControlPanelsProps) {
+	const [activeMode, setActiveMode] = useState(mode);
+	const [forkRef, setForkRef] = useState<string | undefined>(initialForkRef);
+
+	useEffect(() => {
+		setActiveMode(mode);
+	}, [mode]);
+
+	useEffect(() => {
+		setForkRef(initialForkRef);
+	}, [initialForkRef]);
+
 	const title =
-		mode === "scripts" ? `Scripts · ${agent.name}` : `Fork · ${agent.name}`;
+		activeMode === "scripts"
+			? `Scripts · ${agent.name}`
+			: activeMode === "checkpoints"
+				? `Checkpoints · ${agent.name}`
+				: `Fork · ${agent.name}`;
 	const body =
-		mode === "scripts" ? (
+		activeMode === "scripts" ? (
 			<ScriptsBody agent={agent} mobile={mobile} />
+		) : activeMode === "checkpoints" ? (
+			<CheckpointsBody
+				agent={agent}
+				mobile={mobile}
+				onForkFrom={(cpId) => {
+					setForkRef(cpId);
+					setActiveMode("fork");
+				}}
+			/>
 		) : (
-			<ForkBody agent={agent} mobile={mobile} onClose={onClose} />
+			<ForkBody
+				agent={agent}
+				initialRef={forkRef}
+				mobile={mobile}
+				onClose={onClose}
+			/>
 		);
 
 	if (mobile) {
@@ -523,18 +875,24 @@ export default function AgentControlPanels({
 				onClose={onClose}
 				title={
 					<span className="inline-flex items-center gap-1.5">
-						{mode === "scripts" ? (
+						{activeMode === "scripts" ? (
 							<TerminalIcon className="size-4" aria-hidden="true" />
+						) : activeMode === "checkpoints" ? (
+							<BookmarkIcon className="size-4" aria-hidden="true" />
 						) : (
 							<GitForkIcon className="size-4" aria-hidden="true" />
 						)}
-						{mode === "scripts" ? "Scripts" : "Fork Agent"}
+						{activeMode === "scripts"
+							? "Scripts"
+							: activeMode === "checkpoints"
+								? "Checkpoints"
+								: "Fork Agent"}
 					</span>
 				}
 				detents={[0, 0.78, 1]}
 				initial={0.78}
 				scrollBody
-				testId={`control-${mode}-sheet`}
+				testId={`control-${activeMode}-sheet`}
 			>
 				<div className="ctrl-sheet-pad">{body}</div>
 			</SheetShell>

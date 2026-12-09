@@ -8,6 +8,7 @@ export const INSPECT_VIEWS = [
 	"brief",
 	"instructions",
 	"files",
+	"checkpoints",
 ] as const;
 export type InspectView = (typeof INSPECT_VIEWS)[number];
 

@@ -110,7 +110,8 @@ export function agentsTable(
 			s.dim(where(a)),
 			[a.model ? s.dim(a.model) : null, ...flags].filter(Boolean).join(" "),
 		]);
-		notes.push(a.activity ? `  ${s.dim("↳")} ${a.activity}` : null);
+		const note = a.activity ?? a.rollingSummary;
+		notes.push(note ? `  ${s.dim("↳")} ${note}` : null);
 	}
 	const lines = s.columns(rows).map((l) => l.trimEnd());
 	const out = lines.flatMap((l, i) => (notes[i] ? [l, notes[i]] : [l]));

@@ -67,12 +67,14 @@ import type {
 	ApprovalDecision,
 	AttentionItem,
 	AttentionList,
+	CommitAttribution,
 	DeliveredMessage,
 	DryRun,
 	Facet,
 	FacetKey,
 	FacetsResponse,
 	Feature,
+	FleetStatus,
 	Hello,
 	InteractionAnswer,
 	LimitWarning,
@@ -98,6 +100,7 @@ import type {
 	TreeGroup,
 	TreeNode,
 	TreeSort,
+	TurnCheckpoint,
 	UsagePeriod,
 	UserSessionInfo,
 	Wake,
@@ -183,6 +186,7 @@ import {
 	appendLine,
 	appendOperatorTurn,
 	findImage,
+	logFor,
 	page as transcriptPage,
 	step as transcriptStep,
 } from "./transcript.ts";
@@ -372,6 +376,112 @@ function mockScriptsFor(a: MockAgent): RepoScript[] {
 	];
 }
 
+const mockCheckpoints = new Map<string, TurnCheckpoint[]>();
+const mockCommits = new Map<string, CommitAttribution[]>();
+let mockCpSeq = 10;
+
+function pickCommitEventId(a: MockAgent): string {
+	const evs = logFor(a).events;
+	const hit = [...evs]
+		.reverse()
+		.find((e) => e.kind === "text" && e.role === "assistant");
+	return hit?.id ?? `${a.id}#1`;
+}
+
+function seedObservatory() {
+	mockCheckpoints.clear();
+	mockCommits.clear();
+	mockCpSeq = 10;
+	const now = Date.now();
+	const codexEvent = pickCommitEventId(FIX.codex);
+	const authEvent = pickCommitEventId(FIX.auth);
+	mockCheckpoints.set(FIX.codex.id, [
+		{
+			id: "cp_codex_2",
+			agentId: FIX.codex.id,
+			agentName: FIX.codex.name,
+			repoRoot: "~/Projects/apparish",
+			eventId: codexEvent,
+			label: "After webhook idempotency guard",
+			ref: `refs/pulsar/checkpoints/${FIX.codex.id.replace(/[:/]/g, "_")}/cp_codex_2`,
+			commitSha: "a4c91e27b3d80f12e9a411c6b78d0e3f5512a9b0",
+			treeSha: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+			filesChanged: 3,
+			createdAt: now - 180_000,
+		},
+		{
+			id: "cp_codex_1",
+			agentId: FIX.codex.id,
+			agentName: FIX.codex.name,
+			repoRoot: "~/Projects/apparish",
+			label: "Initial billing audit snapshot",
+			ref: `refs/pulsar/checkpoints/${FIX.codex.id.replace(/[:/]/g, "_")}/cp_codex_1`,
+			commitSha: "7e21d049c5a18b34f012e9b8a6c4d2e1f0987654",
+			treeSha: "9e21d049c5a18b34f012e9b8a6c4d2e1f0987654",
+			filesChanged: 1,
+			createdAt: now - 600_000,
+		},
+	]);
+	mockCheckpoints.set(FIX.auth.id, [
+		{
+			id: "cp_auth_1",
+			agentId: FIX.auth.id,
+			agentName: FIX.auth.name,
+			repoRoot: "~/Projects/apparish",
+			eventId: authEvent,
+			label: "Before mutex refactor",
+			ref: `refs/pulsar/checkpoints/${FIX.auth.id.replace(/[:/]/g, "_")}/cp_auth_1`,
+			commitSha: "c81f3a90d2e41b67a09876543210fedcba987654",
+			treeSha: "d81f3a90d2e41b67a09876543210fedcba987654",
+			filesChanged: 2,
+			createdAt: now - 320_000,
+		},
+	]);
+	mockCommits.set(FIX.codex.id, [
+		{
+			sha: "a4c91e27b3d80f12e9a411c6b78d0e3f5512a9b0",
+			shortSha: "a4c91e2",
+			repoRoot: "~/Projects/apparish",
+			agentId: FIX.codex.id,
+			agentName: FIX.codex.name,
+			harness: FIX.codex.harness,
+			machine: FIX.codex.machine,
+			branch: FIX.codex.branch ?? undefined,
+			eventId: codexEvent,
+			summary: "Guard billing webhook retries with idempotency key",
+			recordedAt: now - 240_000,
+		},
+		{
+			sha: "7e21d049c5a18b34f012e9b8a6c4d2e1f0987654",
+			shortSha: "7e21d04",
+			repoRoot: "~/Projects/apparish",
+			agentId: FIX.codex.id,
+			agentName: FIX.codex.name,
+			harness: FIX.codex.harness,
+			machine: FIX.codex.machine,
+			branch: FIX.codex.branch ?? undefined,
+			summary: "Add invoice replay regression test",
+			recordedAt: now - 540_000,
+		},
+	]);
+	mockCommits.set(FIX.auth.id, [
+		{
+			sha: "c81f3a90d2e41b67a09876543210fedcba987654",
+			shortSha: "c81f3a9",
+			repoRoot: "~/Projects/apparish",
+			agentId: FIX.auth.id,
+			agentName: FIX.auth.name,
+			harness: FIX.auth.harness,
+			machine: FIX.auth.machine,
+			branch: FIX.auth.branch ?? undefined,
+			eventId: authEvent,
+			summary: "Serialize concurrent token refresh behind Mutex",
+			recordedAt: now - 300_000,
+		},
+	]);
+}
+seedObservatory();
+
 /** A mock agent as the daemon's `AgentRow`. */
 function row(a: MockAgent): AgentRow {
 	const needs = a.status === "needs-you";
@@ -413,6 +523,7 @@ function row(a: MockAgent): AgentRow {
 			a.status === "offline" ? "gone" : a.status === "busy" ? "busy" : "idle",
 		model: a.model,
 		activity: a.activity,
+		...(a.rollingSummary ? { rollingSummary: a.rollingSummary } : {}),
 		inbound: a.inbound,
 		registered: true,
 		reach: a.reach,
@@ -2134,6 +2245,7 @@ function realtime(raw: unknown) {
 			resetChanges();
 			resetGit();
 			resetPrReview();
+			seedObservatory();
 			for (const a of rtAdded) {
 				agents.splice(agents.indexOf(a), 1);
 				agentById.delete(a.id);
@@ -2902,7 +3014,7 @@ async function route(
 				.filter(
 					(a) =>
 						a.status === "idle" &&
-						a.activity &&
+						(a.rollingSummary || a.activity) &&
 						(mockRead.get(a.id) ?? 0) < a.lastActive,
 				)
 				.map((a) => ({
@@ -2911,7 +3023,7 @@ async function route(
 					project: a.project,
 					machine: a.machine,
 					at: a.lastActive,
-					text: a.activity,
+					text: a.rollingSummary ?? a.activity,
 					files: 0,
 				})),
 		});
@@ -3645,6 +3757,20 @@ async function route(
 		const b = (await jsonBody(req)) as Record<string, unknown>;
 		const { assertion, ...params } = b;
 		await requireActing(req, "agents.fork", { agent: raw }, params, assertion);
+		const forkRef = typeof params.ref === "string" ? params.ref.trim() : "";
+		if (forkRef) {
+			if (params.worktree === false)
+				throw badRequest(
+					"Forking from a checkpoint requires an isolated worktree.",
+				);
+			const foundCp = (mockCheckpoints.get(parent.id) ?? []).find(
+				(c) => c.id === forkRef || c.ref === forkRef,
+			);
+			if (!foundCp)
+				throw notFound(
+					`Checkpoint "${forkRef}" not found for agent:${parent.name}.`,
+				);
+		}
 		const m = machineByName.get(parent.machineId) ?? machines[0]!;
 		const forkName =
 			(typeof params.name === "string" && params.name.trim()) ||
@@ -3660,7 +3786,12 @@ async function route(
 			worktree:
 				params.worktree === false ? null : (parent.worktree ?? "wt-fork"),
 			status: "idle",
-			activity: `forked from ${parent.name}`,
+			activity: forkRef
+				? `forked from ${parent.name} (${forkRef})`
+				: `forked from ${parent.name}`,
+			...(forkRef
+				? { rollingSummary: `Forked from ${parent.name} at ${forkRef}` }
+				: {}),
 			lastActive: Date.now(),
 			statusSince: Date.now(),
 			hasTranscript: true,
@@ -3710,6 +3841,187 @@ async function route(
 			agentId: a.id,
 		};
 		return json(out);
+	}
+	// M2 Observatory: Checkpoints, Commit Attribution, Git Why, Fleet Status.
+	if (
+		GET &&
+		seg[0] === "agents" &&
+		seg[2] === "checkpoints" &&
+		seg.length === 3
+	) {
+		const a = agentOr404(seg[1]!);
+		return json({
+			agentId: a.id,
+			items: mockCheckpoints.get(a.id) ?? [],
+		});
+	}
+	if (
+		POST &&
+		seg[0] === "agents" &&
+		seg[2] === "checkpoints" &&
+		seg.length === 3
+	) {
+		const raw = seg[1]!;
+		const a = agentOr404(raw);
+		const b = (await jsonBody(req).catch(() => ({}))) as {
+			label?: string;
+			turnId?: string;
+			eventId?: string;
+			assertion?: unknown;
+		};
+		const { assertion, ...params } = b;
+		await requireActing(
+			req,
+			"checkpoints.create",
+			{ agent: raw },
+			params,
+			assertion,
+		);
+		const cpId = `cp_${Date.now().toString(36)}_${++mockCpSeq}`;
+		const shaHex = createHash("sha1")
+			.update(`${a.id}:${cpId}:${Math.random()}`)
+			.digest("hex");
+		const cp: TurnCheckpoint = {
+			id: cpId,
+			agentId: a.id,
+			agentName: a.name,
+			repoRoot: a.project ? `~/Projects/${a.project}` : "~/Projects/apparish",
+			...(typeof params.turnId === "string" && params.turnId
+				? { turnId: params.turnId }
+				: {}),
+			...(typeof params.eventId === "string" && params.eventId
+				? { eventId: params.eventId }
+				: {}),
+			...(typeof params.label === "string" && params.label.trim()
+				? { label: params.label.trim() }
+				: {}),
+			ref: `refs/pulsar/checkpoints/${a.id.replace(/[:/]/g, "_")}/${cpId}`,
+			commitSha: shaHex,
+			treeSha: createHash("sha1").update(`tree:${shaHex}`).digest("hex"),
+			filesChanged: 2,
+			createdAt: Date.now(),
+		};
+		const list = mockCheckpoints.get(a.id) ?? [];
+		mockCheckpoints.set(a.id, [cp, ...list]);
+		const out: ManageAgentResult = {
+			ok: true,
+			action: "checkpoint",
+			agentId: a.id,
+			checkpoint: cp,
+			detail: `Saved checkpoint ${cp.id}${cp.label ? ` (${cp.label})` : ""} · ${cp.filesChanged} files`,
+			approvedBy: "operator",
+		};
+		return json(out);
+	}
+	if (
+		POST &&
+		seg[0] === "agents" &&
+		seg[2] === "checkpoints" &&
+		seg[4] === "restore" &&
+		seg.length === 5
+	) {
+		const raw = seg[1]!;
+		const cpId = seg[3]!;
+		const a = agentOr404(raw);
+		const b = (await jsonBody(req).catch(() => ({}))) as {
+			assertion?: unknown;
+		};
+		await requireActing(
+			req,
+			"checkpoints.restore",
+			{ agent: raw },
+			{ ref: cpId },
+			b?.assertion,
+		);
+		const list = mockCheckpoints.get(a.id) ?? [];
+		const target = list.find((c) => c.id === cpId || c.ref === cpId);
+		if (!target)
+			throw notFound(`Checkpoint "${cpId}" not found for agent ${a.name}.`);
+		const backupId = `cp_backup_${Date.now().toString(36)}_${++mockCpSeq}`;
+		const shaHex = createHash("sha1")
+			.update(`backup:${a.id}:${backupId}`)
+			.digest("hex");
+		const backupCheckpoint: TurnCheckpoint = {
+			id: backupId,
+			agentId: a.id,
+			agentName: a.name,
+			repoRoot: target.repoRoot,
+			label: `pre-restore backup (before ${target.id})`,
+			ref: `refs/pulsar/checkpoints/${a.id.replace(/[:/]/g, "_")}/${backupId}`,
+			commitSha: shaHex,
+			treeSha: createHash("sha1").update(`tree:${shaHex}`).digest("hex"),
+			filesChanged: target.filesChanged,
+			createdAt: Date.now(),
+		};
+		mockCheckpoints.set(a.id, [backupCheckpoint, ...list]);
+		const out: ManageAgentResult = {
+			ok: true,
+			action: "restore",
+			agentId: a.id,
+			checkpoint: target,
+			backupCheckpoint,
+			filesRestored: target.filesChanged,
+			detail: `Restored ${target.filesChanged} files to ${target.id} (backup ${backupCheckpoint.id})`,
+			approvedBy: "operator",
+		};
+		return json(out);
+	}
+	if (GET && seg[0] === "agents" && seg[2] === "commits" && seg.length === 3) {
+		const a = agentOr404(seg[1]!);
+		return json({
+			agentId: a.id,
+			items: mockCommits.get(a.id) ?? [],
+		});
+	}
+	if (GET && path === "/git/why") {
+		const sha = (q.get("sha") ?? "").trim();
+		if (!sha) throw badRequest("Commit SHA is required.");
+		const repoRoot = q.get("repoRoot")?.trim();
+		let found: CommitAttribution | null = null;
+		for (const list of mockCommits.values()) {
+			const match = list.find(
+				(c) =>
+					(c.sha === sha || c.sha.startsWith(sha) || c.shortSha === sha) &&
+					(!repoRoot || c.repoRoot === repoRoot),
+			);
+			if (match) {
+				found = match;
+				break;
+			}
+		}
+		return json({ attribution: found });
+	}
+	if (GET && path === "/fleet") {
+		const visible = agents.filter((a) => !a.softArchived);
+		const fleet: FleetStatus = {
+			agents: visible.slice(0, 60).map((a) => ({
+				id: a.id,
+				name: a.name,
+				machine: a.machine,
+				...(a.project ? { project: a.project } : {}),
+				...(a.branch ? { branch: a.branch } : {}),
+				harness: a.harness,
+				state: a.status,
+				...(a.rollingSummary ? { rollingSummary: a.rollingSummary } : {}),
+			})),
+			machines: machines.slice(0, 20).map((m) => {
+				const on = visible.filter((a) => a.machineId === m.id);
+				const busy = on.filter((a) => a.status === "busy").length;
+				const needs = on.filter((a) => a.status === "needs-you").length;
+				return {
+					id: m.id,
+					name: m.name,
+					online: m.link === "local" || m.link === "tailnet",
+					totalAgents: on.length,
+					busyAgents: busy,
+					needsYou: needs,
+					loadRatio: on.length ? (busy + needs) / on.length : 0,
+				};
+			}),
+			overlaps: [],
+			limits: null,
+		};
+		return json(fleet);
 	}
 	if (POST && path === "/__mock/manage-agent-approval") {
 		const b = (await jsonBody(req).catch(() => ({}))) as {

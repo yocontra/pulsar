@@ -63,6 +63,7 @@ inspect_agent agent:codex@apparish                      # summary, at most 2 KB
 inspect_agent agent:codex@apparish view=turns turns=3   # the last turns, at most 8 KB
 inspect_agent agent:codex@apparish since=<cursor>       # only what is new since an earlier answer
 inspect_agent agent:codex@apparish view=brief           # what you need to take over its work
+inspect_agent agent:codex@apparish view=checkpoints     # saved turn checkpoints and attributed commits
 inspect_agent agent:codex@apparish search="auth"        # search transcript (or file=diff) via MCP
 inspect_agent agent:codex@apparish offset=1 limit=100   # paginate transcript or diff via MCP
 inspect_agent agent:codex@apparish view=files           # full transcript and git patches, as files
@@ -80,14 +81,26 @@ To ask another agent to take over yours, get the message with `inspect_agent age
 
 ```
 manage_agent action="spawn" cwd="/path/to/repo" worktree=true copy_env=true profile="Backend" machine="auto" prompt="Fix #42"
-manage_agent action="fork" target="agent:codex@api" worktree=true prompt="Try approach B"
+manage_agent action="fork" target="agent:codex@api" worktree=true ref="cp_abc123" prompt="Try approach B"
 manage_agent action="stop" target="agent:codex@api"
 manage_agent action="mode" target="agent:codex@api" mode="auto"
+manage_agent action="checkpoint" target="agent:codex@api" label="before refactor"
+manage_agent action="restore" target="agent:codex@api" ref="cp_abc123"
 manage_agent action="archive" target="agent:codex@api"
 manage_agent action="unarchive" target="agent:codex@api"
 ```
 
-Targeted actions require canonical `agent:<name-or-id>` addresses. When confirmation is required, Pulsar surfaces a Needs You card for Prove Human approval.
+Targeted actions require canonical `agent:<name-or-id>` addresses. When confirmation is required (including destructive `restore` under `auto-owned`), Pulsar surfaces a Needs You card for Prove Human approval.
+
+## Fleet awareness & overlaps
+
+Check fleet load, active file overlaps, and harness limits across the mesh without waking agents:
+
+```
+list_agents view="fleet"      # machine load, overlaps, limits, and rolling summaries
+list_agents view="overlaps"   # files currently edited across live sessions
+list_agents view="limits"     # harness rate-limit telemetry
+```
 
 ## Who works on what (no messages sent)
 

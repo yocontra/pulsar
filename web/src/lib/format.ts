@@ -10,12 +10,19 @@ import type {
 export function activityLine(
 	agent: Pick<
 		AgentRow,
-		"activity" | "branch" | "machine" | "needsYou" | "project" | "state"
+		| "activity"
+		| "branch"
+		| "machine"
+		| "needsYou"
+		| "project"
+		| "rollingSummary"
+		| "state"
 	>,
 	withPlace = false,
 ): string {
 	if (agent.state === "needs-you" && agent.needsYou?.detail)
 		return agent.needsYou.detail;
+	if (agent.rollingSummary) return agent.rollingSummary;
 	if (agent.activity) return agent.activity;
 	const place =
 		withPlace && [agent.machine, agent.project].filter(Boolean).join(" · ");

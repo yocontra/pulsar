@@ -296,6 +296,7 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 		"copyEnv",
 		"parentAgentId",
 		"lineageKind",
+		"checkpointRef",
 	]);
 	for (const k of Object.keys(o))
 		if (!allowed.has(k))
@@ -361,6 +362,7 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 	const profile = str(o, "profile", 128)?.trim() || undefined;
 	const parentAgentId = str(o, "parentAgentId", 256)?.trim() || undefined;
 	const rawLineageKind = str(o, "lineageKind", 32);
+	const checkpointRef = str(o, "checkpointRef", 256)?.trim() || undefined;
 	if (
 		rawLineageKind !== undefined &&
 		rawLineageKind !== "spawn" &&
@@ -404,6 +406,7 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 		...(o.copyEnv !== undefined ? { copyEnv: o.copyEnv as boolean } : {}),
 		...(parentAgentId ? { parentAgentId } : {}),
 		...(rawLineageKind ? { lineageKind: rawLineageKind } : {}),
+		...(checkpointRef ? { checkpointRef } : {}),
 	};
 }
 
@@ -466,6 +469,10 @@ export interface LaunchDeps {
 	 */
 	onAgent?: (agentId: string) => void;
 	shareAgent?: (agent: Agent, user: VerifiedUser) => void;
+	onWorktreeCreated?: (
+		worktreePath: string,
+		checkpointRef: string,
+	) => Promise<void>;
 	/** Tests: a private tmux server (`-L`). */
 	tmux?: TmuxOptions;
 	/** Tests: the login shell (default: the operator's, from the passwd entry). */
@@ -1030,6 +1037,13 @@ export class Launches {
 				await copyDetectedEnvFiles(worktree.root, worktree.path).catch(
 					() => [],
 				);
+			}
+			if (run.params.checkpointRef && this.d.onWorktreeCreated) {
+				this.set(run, {
+					step: "worktree",
+					detail: "Applying checkpoint snapshot",
+				});
+				await this.d.onWorktreeCreated(worktree.path, run.params.checkpointRef);
 			}
 			const effectiveSetup = profileSetupCmd ?? prefs?.setupCmd ?? null;
 			if (effectiveSetup?.trim()) {

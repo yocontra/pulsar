@@ -481,6 +481,7 @@ const ForkBody = z
 		profile: z.string().max(128).optional(),
 		prompt: z.string().max(16000).optional(),
 		name: z.string().max(80).optional(),
+		ref: z.string().max(200).optional(),
 		assertion: z.unknown().optional(),
 	})
 	.strict();
@@ -489,6 +490,23 @@ const ArchiveBody = z
 		assertion: z.unknown().optional(),
 	})
 	.strict();
+const CheckpointCreateBody = z
+	.object({
+		label: z.string().max(240).optional(),
+		turnId: z.string().max(200).optional(),
+		eventId: z.string().max(200).optional(),
+		assertion: z.unknown().optional(),
+	})
+	.strict();
+const CheckpointRestoreBody = z
+	.object({
+		assertion: z.unknown().optional(),
+	})
+	.strict();
+const WhyQuery = z.object({
+	sha: z.string().min(4).max(64),
+	repoRoot: optionalText(4096),
+});
 // The answer is checked against its prompt by the approvals service.
 const Answer = z.record(z.string(), z.unknown()).optional();
 const ApprovalOptionsBody = z
@@ -2338,6 +2356,46 @@ export class HttpTransport {
 				),
 			);
 		});
+		api.get("/agents/:id/checkpoints", (c) =>
+			c.json(this.service.agentCheckpoints(c.req.param("id"), who(c))),
+		);
+		api.post("/agents/:id/checkpoints", async (c) => {
+			const raw = await jsonBody(c).catch(() => ({}));
+			const body = parse(CheckpointCreateBody, raw);
+			const { assertion, ...params } = body;
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"checkpoints.create",
+					{ agent: c.req.param("id") },
+					params,
+					assertion,
+				),
+			);
+		});
+		api.post("/agents/:id/checkpoints/:cpId/restore", async (c) => {
+			const raw = await jsonBody(c).catch(() => ({}));
+			const body = parse(CheckpointRestoreBody, raw);
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"checkpoints.restore",
+					{ agent: c.req.param("id") },
+					{ ref: c.req.param("cpId") },
+					body.assertion,
+				),
+			);
+		});
+		api.get("/agents/:id/commits", (c) =>
+			c.json(this.service.agentCommits(c.req.param("id"), who(c))),
+		);
+		api.get("/git/why", async (c) => {
+			const q = parse(WhyQuery, c.req.query());
+			return c.json(await this.service.gitWhy(q.sha, q.repoRoot, who(c)));
+		});
+		api.get("/fleet", async (c) =>
+			c.json(await this.service.fleetStatus(who(c))),
+		);
 		api.get("/agents/:id/issue", async (c) => {
 			const id = c.req.param("id");
 			this.service.authorize(who(c), "transcript.read", id);

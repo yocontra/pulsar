@@ -1,4 +1,4 @@
-import { access } from "node:fs/promises";
+import { access, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import {
@@ -98,6 +98,7 @@ import {
 import type { CatalogPorts } from "./catalog.ts";
 import { CatchUp } from "./catch-up.ts";
 import { Changes } from "./changes.ts";
+import { CheckpointService } from "./checkpoints.ts";
 import { ClaudeChildHooks } from "./claude-child-hooks.ts";
 import { type ControlPorts, Controls } from "./controls.ts";
 import { Deliveries, type DeliveryConfig } from "./delivery.ts";
@@ -131,6 +132,7 @@ import {
 import { PrReviewOps } from "./pr-review.ts";
 import { Presence } from "./presence.ts";
 import { Push, type PushOptions } from "./push.ts";
+import { clean as cleanCopy, clip as clipCopy } from "./push-copy.ts";
 import { Queue } from "./queue.ts";
 import { Registry } from "./registry.ts";
 import { Router } from "./router.ts";
@@ -319,8 +321,10 @@ export class PulsarService {
 	readonly controls: Controls;
 	/** Starting agents from the app (`agents.launch`). */
 	readonly launches: Launches;
-	/** Unified agent control (`manage_agent`: spawn, fork, handoff, stop, mode, resume, archive, unarchive). */
+	/** Unified agent control (`manage_agent`: spawn, fork, handoff, stop, mode, resume, archive, unarchive, checkpoint, restore). */
 	readonly agentControl: AgentControl;
+	/** Lock-free Git turn checkpoints, rewind, and commit attribution. */
+	readonly checkpoints: CheckpointService;
 	/** Git actions on agents' worktrees: status, PR, and the git.* acting ops. */
 	readonly git: GitOps;
 	readonly issues: IssueOps;
@@ -394,6 +398,7 @@ export class PulsarService {
 
 	constructor(opts: ServiceOptions) {
 		this.store = opts.store;
+		this.checkpoints = new CheckpointService(this.store);
 		this.sharing = new SessionSharing(this.store);
 		this.scan = opts.scan ?? true;
 		this.searchBackfillMs = opts.search?.backfillMs ?? BACKFILL_MS;
@@ -570,6 +575,8 @@ export class PulsarService {
 			registry: this.registry,
 			acting: this.acting,
 			pool: () => this.registry.pool,
+			onCommit: (agent, sha, message) =>
+				this.checkpoints.recordExplicitCommit(agent, sha, message),
 		});
 		this.prReview = new PrReviewOps({
 			registry: this.registry,
@@ -704,6 +711,12 @@ export class PulsarService {
 					principalLabel(user),
 				);
 			},
+			onWorktreeCreated: async (worktreePath, checkpointRef) => {
+				await this.checkpoints.applyCheckpointToWorktree(
+					worktreePath,
+					checkpointRef,
+				);
+			},
 			...opts.launch,
 		});
 		const hostedWrites = new HostedWrites(this.store, undefined, (provider) =>
@@ -776,6 +789,12 @@ export class PulsarService {
 			this.subagents.transcriptAgent(id) ??
 			this.registry.pool?.observedSubagent?.(id);
 		this.turns = new Turns({
+			onBusy: (agentId) => {
+				const agent = this.registry.get(agentId);
+				if (agent && !agent.meta.subagentOf) {
+					void this.checkpoints.observeBusy(agent).catch(() => {});
+				}
+			},
 			onTurn: (t) => {
 				const agent = turnAgent(t.agentId);
 				if (agent) {
@@ -787,6 +806,40 @@ export class PulsarService {
 						t.kind === "failed",
 						t.conversation,
 					);
+					const rawSummary =
+						t.summary?.text ||
+						t.summary?.error ||
+						(t.summary?.files
+							? `Edited ${t.summary.files} file${t.summary.files === 1 ? "" : "s"}`
+							: "");
+					const rolling = rawSummary
+						? clipCopy(cleanCopy(rawSummary), 160)
+						: "";
+					if (rolling) {
+						this.store.setAgentSummary(agent.id, rolling, t.summary?.turnId);
+						if (!isRemote(agent) && !agent.meta.subagentOf) {
+							this.events.emit("agent", {
+								action: "update",
+								agent: this.publicAgent(agent),
+							});
+						}
+					}
+					if (!isRemote(agent) && !agent.meta.subagentOf && agent.cwd) {
+						void this.checkpoints
+							.createCheckpoint(agent, {
+								turnId: t.summary?.turnId,
+								eventId: t.summary?.event,
+								dedupe: true,
+							})
+							.catch(() => {});
+						void this.checkpoints
+							.syncCommitAttributions(agent, {
+								turnId: t.summary?.turnId,
+								eventId: t.summary?.event,
+								...(rolling ? { summary: rolling } : {}),
+							})
+							.catch(() => {});
+					}
 				}
 			},
 			events: this.events,
@@ -922,6 +975,10 @@ export class PulsarService {
 				as.kind === "agent"
 					? (this.registry.get(as.agentId)?.cwd ?? null)
 					: null,
+			checkpoints: (id) => ({
+				checkpoints: this.store.listCheckpoints(id, 20),
+				commits: this.store.listAgentCommits(id, 20),
+			}),
 			dir:
 				opts.inspectDir ??
 				(() =>
@@ -966,6 +1023,7 @@ export class PulsarService {
 			controls: this.controls,
 			events: this.events,
 			sessionHistory: () => history,
+			checkpoints: this.checkpoints,
 			machineName: () => this.machine,
 			launchStart: (actor, machine, launchParams) =>
 				this.launches.launch(actor, machine, launchParams),
@@ -1023,6 +1081,58 @@ export class PulsarService {
 					{
 						action: unarchive ? "unarchive" : "archive",
 						target: `agent:${agentId}`,
+					},
+				);
+			},
+		);
+		this.acting.register(
+			"checkpoints.create",
+			async ({ user, agent: agentId, params }) => {
+				if (!agentId)
+					throw new RpcError("bad_request", "Agent id is required.");
+				const p =
+					params && typeof params === "object"
+						? (params as { label?: string; turnId?: string; eventId?: string })
+						: {};
+				return await this.agentControl.execute(
+					{
+						principal: user,
+						closed: new AbortController().signal,
+						emit: () => {},
+					},
+					{
+						action: "checkpoint",
+						target: `agent:${agentId}`,
+						...(p.label ? { label: p.label } : {}),
+						...(p.turnId ? { turnId: p.turnId } : {}),
+						...(p.eventId ? { eventId: p.eventId } : {}),
+					},
+				);
+			},
+		);
+		this.acting.register(
+			"checkpoints.restore",
+			async ({ user, agent: agentId, params }) => {
+				if (!agentId)
+					throw new RpcError("bad_request", "Agent id is required.");
+				const ref =
+					params &&
+					typeof params === "object" &&
+					typeof (params as { ref?: unknown }).ref === "string"
+						? (params as { ref: string }).ref
+						: "";
+				if (!ref)
+					throw new RpcError("bad_request", "Checkpoint ref is required.");
+				return await this.agentControl.execute(
+					{
+						principal: user,
+						closed: new AbortController().signal,
+						emit: () => {},
+					},
+					{
+						action: "restore",
+						target: `agent:${agentId}`,
+						ref,
 					},
 				);
 			},
@@ -1093,6 +1203,145 @@ export class PulsarService {
 		authorize(as, "agents");
 		if (!cwd.trim()) return [];
 		return await detectEnvFiles(cwd.trim()).catch(() => []);
+	}
+
+	/** Recorded turn checkpoints for an agent (`GET /agents/:id/checkpoints`). */
+	agentCheckpoints(id: string, as: Principal) {
+		authorize(as, "checkpoints.list", id);
+		const agent = this.registry.find(id) ?? this.history.get(id);
+		if (!agent) throw new RpcError("not_found", `no agent ${id}`);
+		return {
+			agentId: agent.id,
+			items: this.store.listCheckpoints(agent.id, 30),
+		};
+	}
+
+	/** Attributed commits recorded for an agent (`GET /agents/:id/commits`). */
+	agentCommits(id: string, as: Principal) {
+		authorize(as, "git.why", id);
+		const agent = this.registry.find(id) ?? this.history.get(id);
+		if (!agent) throw new RpcError("not_found", `no agent ${id}`);
+		return {
+			agentId: agent.id,
+			items: this.store.listAgentCommits(agent.id, 20),
+		};
+	}
+
+	/** Commit attribution lookup (`GET /git/why?sha=...` or `pulsar git why <sha>`). */
+	async gitWhy(sha: string, repoRoot: string | undefined, as: Principal) {
+		authorize(as, "git.why");
+		const trimmed = sha.trim();
+		if (!trimmed) throw new RpcError("bad_request", "Commit SHA is required.");
+		const rawRoot = repoRoot?.trim() || undefined;
+		const normalizedRoot = rawRoot
+			? await realpath(rawRoot).catch(() => rawRoot)
+			: undefined;
+		return {
+			attribution: this.store.getCommitAttribution(trimmed, normalizedRoot),
+		};
+	}
+
+	/** Aggregated bus fleet awareness: agents, machine load, overlaps, and harness limits. */
+	async fleetStatus(as: Principal) {
+		authorize(as, "fleet.status");
+		const callerAgent =
+			as.kind === "agent" ? this.registry.get(as.agentId) : undefined;
+		const visible = this.registry.list("*", false, callerAgent);
+		const rows = visible.map((pub) => {
+			const liveAgent = this.registry.find(pub.id);
+			const row = liveAgent ? this.app.views.row(liveAgent) : null;
+			return {
+				id: pub.id,
+				name: pub.name,
+				machine: row?.machine ?? pub.machine ?? this.machine,
+				...(pub.project ? { project: pub.project } : {}),
+				...(pub.branch ? { branch: pub.branch } : {}),
+				harness: pub.harness,
+				state: row?.state ?? pub.status,
+				...(pub.rollingSummary ? { rollingSummary: pub.rollingSummary } : {}),
+			};
+		});
+
+		const machineMap = new Map<
+			string,
+			{
+				id: string;
+				name: string;
+				online: boolean;
+				totalAgents: number;
+				busyAgents: number;
+				needsYou: number;
+			}
+		>();
+		machineMap.set(this.machineId, {
+			id: this.machineId,
+			name: this.machine,
+			online: true,
+			totalAgents: 0,
+			busyAgents: 0,
+			needsYou: 0,
+		});
+		for (const pm of this.registry.pool?.machines() ?? []) {
+			machineMap.set(pm.machineId, {
+				id: pm.machineId,
+				name: pm.name,
+				online:
+					pm.link === "local" || pm.link === "tailnet" || pm.link === "upgrade",
+				totalAgents: 0,
+				busyAgents: 0,
+				needsYou: 0,
+			});
+		}
+		for (const r of rows) {
+			const entry =
+				[...machineMap.values()].find((m) => m.name === r.machine) ??
+				machineMap.get(this.machineId)!;
+			entry.totalAgents++;
+			if (r.state === "busy") entry.busyAgents++;
+			if (r.state === "needs-you") entry.needsYou++;
+		}
+		const machines = [...machineMap.values()].map((m) => ({
+			...m,
+			loadRatio:
+				m.totalAgents > 0
+					? Number(((m.busyAgents + m.needsYou) / m.totalAgents).toFixed(2))
+					: 0,
+		}));
+
+		const projects = [
+			...new Set(rows.map((r) => r.project).filter((p): p is string => !!p)),
+		].slice(0, 8);
+		const overlapGroups = await Promise.all(
+			projects.map(async (project) => {
+				try {
+					const r = await this.ask.overlaps(project, undefined, as);
+					return [...r.items, ...r.counterparts].map((o) => ({
+						project,
+						path: o.path,
+						agents: o.agents.map((a) => ({
+							id: a.id,
+							name: a.name,
+							machine: o.machine,
+						})),
+					}));
+				} catch {
+					return [];
+				}
+			}),
+		);
+		const overlaps = overlapGroups.flat().slice(0, 40);
+
+		let limits = null;
+		try {
+			limits = this.usage.limitsView(this.machineId);
+		} catch {}
+
+		return {
+			agents: rows,
+			machines,
+			overlaps,
+			limits,
+		};
 	}
 
 	/** Every machine in the pool, at once, reports to come (`GET /diagnostics`). */
@@ -3133,6 +3382,31 @@ export class PulsarService {
 			}
 			case "manage_agent":
 				return await this.agentControl.execute(caller, p);
+			case "checkpoints.list": {
+				const rawAgent = String(p.agent ?? "");
+				const addr = parseAddress(rawAgent);
+				if (addr.kind !== "agent")
+					throw new RpcError(
+						"bad_request",
+						`checkpoints.list requires an agent:<name-or-id> address, got "${rawAgent}".`,
+					);
+				const sender =
+					caller.principal.kind === "agent"
+						? registry.self(caller)
+						: registry.operator();
+				const found = registry.resolveAgentAddress(addr.target, sender)[0];
+				if (!found)
+					throw new RpcError("not_found", `No agent matches "${rawAgent}".`);
+				return this.agentCheckpoints(found.id, caller.principal);
+			}
+			case "git.why":
+				return await this.gitWhy(
+					String(p.sha ?? ""),
+					typeof p.repoRoot === "string" ? p.repoRoot : undefined,
+					caller.principal,
+				);
+			case "fleet.status":
+				return await this.fleetStatus(caller.principal);
 			case "scripts.list": {
 				const rawAgent = String(p.agent ?? "");
 				const addr = parseAddress(rawAgent);

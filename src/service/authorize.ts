@@ -79,6 +79,10 @@ export const OPS = [
 	"profiles.save",
 	"profiles.delete",
 	"settings.control_policy",
+	/** Turn checkpoints (`manage_agent checkpoint|restore`), commit attribution (`git why`), and bus fleet awareness. */
+	"checkpoints.list",
+	"git.why",
+	"fleet.status",
 ] as const;
 
 /**
@@ -113,6 +117,9 @@ export const ACTING_OPS = [
 	"agents.fork",
 	/** Soft-archive or unarchive an agent. */
 	"agents.archive",
+	/** Capture or rewind lock-free Git turn checkpoints. */
+	"checkpoints.create",
+	"checkpoints.restore",
 ] as const;
 
 /**
@@ -249,6 +256,9 @@ const USER_OPS: ReadonlySet<Op> = new Set<Op>([
 	"profiles.save",
 	"profiles.delete",
 	"settings.control_policy",
+	"checkpoints.list",
+	"git.why",
+	"fleet.status",
 ]);
 
 /** What the human operator may do only with a passkey session (`verified`, Prove Human). */

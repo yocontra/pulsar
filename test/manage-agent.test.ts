@@ -40,6 +40,7 @@ function setupService() {
 		controls: service.controls,
 		events: service.events,
 		sessionHistory: () => (service as unknown as { history: never }).history,
+		checkpoints: service.checkpoints,
 		machineName: () => "studio",
 		launchStart: async (_user, machine, params) => {
 			launched.push({ machine, params });

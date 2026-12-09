@@ -1,5 +1,5 @@
 import { agentAddr, operatorAddr } from "./address.ts";
-import type { AskResponse } from "./http/wire.ts";
+import type { AskResponse, FleetStatus } from "./http/wire.ts";
 import { neutralizeHumanTag } from "./human-tag.ts";
 import { receiptLabel, summarizeReceipts } from "./receipt-label.ts";
 import { plainStyle, type Style } from "./style.ts";
@@ -59,7 +59,12 @@ function agentLine(a: PublicAgent, s: Style, now: number): string {
 		a.inbound !== "accept" ? s.warn(`inbound=${a.inbound}`) : null,
 		s.id(`id=${agentAddr(a.id)}`),
 	].filter(Boolean);
-	return `${s.dim("-")} ${bits.join(s.dim(" · "))}${a.activity ? `\n  ${s.dim("doing:")} ${a.activity}` : ""}`;
+	const detail = a.activity || a.rollingSummary;
+	const summaryNote =
+		a.activity && a.rollingSummary && a.rollingSummary !== a.activity
+			? `\n  ${s.dim("summary:")} ${a.rollingSummary}`
+			: "";
+	return `${s.dim("-")} ${bits.join(s.dim(" · "))}${detail ? `\n  ${s.dim(a.activity ? "doing:" : "summary:")} ${detail}` : ""}${summaryNote}`;
 }
 
 export function agentsText(
@@ -70,6 +75,67 @@ export function agentsText(
 	if (agents.length === 0) return s.dim(`No live agents match "${selector}".`);
 	const now = Date.now();
 	return `${s.heading(`${agents.length} agent${agents.length === 1 ? "" : "s"}`)} ${s.dim(`(${selector}):`)}\n${agents.map((a) => agentLine(a, s, now)).join("\n")}`;
+}
+
+export function fleetText(
+	fleet: FleetStatus,
+	view: "fleet" | "overlaps" | "limits" = "fleet",
+): string {
+	const lines: string[] = [];
+	if (view === "fleet") {
+		lines.push(
+			`Machines (${fleet.machines.length}):`,
+			...fleet.machines.map(
+				(m) =>
+					`- ${m.name} (${m.online ? "online" : "offline"}): ${m.totalAgents} agent${m.totalAgents === 1 ? "" : "s"}, ${m.busyAgents} busy${m.needsYou ? `, ${m.needsYou} needs-you` : ""}, load ${Math.round(m.loadRatio * 100)}%`,
+			),
+		);
+	}
+	if (view === "fleet" || view === "overlaps") {
+		if (fleet.overlaps.length === 0) {
+			lines.push("File overlaps: none across live projects.");
+		} else {
+			lines.push(
+				`File overlaps (${fleet.overlaps.length}):`,
+				...fleet.overlaps
+					.slice(0, 20)
+					.map(
+						(o) =>
+							`- [${o.project}] ${o.path} -> ${o.agents.map((a) => `${agentAddr(a.name)}@${a.machine}`).join(", ")}`,
+					),
+			);
+		}
+	}
+	if (view === "fleet" || view === "limits") {
+		const limits = fleet.limits?.limits ?? [];
+		if (limits.length === 0) {
+			lines.push("Harness limits: no quota telemetry recorded.");
+		} else {
+			lines.push(
+				"Harness limits:",
+				...limits.map((l) => {
+					const pct = l.reached
+						? "100% reached"
+						: l.usedPercent !== null
+							? `${Math.round(l.usedPercent)}% used`
+							: "ok";
+					return `- ${l.harness} (${l.machine}) ${l.label}: ${pct}`;
+				}),
+			);
+		}
+	}
+	if (view === "fleet" && fleet.agents.length > 0) {
+		lines.push(
+			`Active summaries (${fleet.agents.length}):`,
+			...fleet.agents
+				.slice(0, 25)
+				.map(
+					(a) =>
+						`- ${agentAddr(a.name)} [${a.state}] ${a.machine}${a.project ? `/${a.project}` : ""}${a.rollingSummary ? ` — ${a.rollingSummary}` : ""}`,
+				),
+		);
+	}
+	return lines.join("\n");
 }
 
 function senderLabel(m: DeliveredMessage | Message): string {

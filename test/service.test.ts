@@ -130,6 +130,9 @@ describe("authorize matrix", () => {
 		"profiles.save",
 		"profiles.delete",
 		"settings.control_policy",
+		"checkpoints.list",
+		"git.why",
+		"fleet.status",
 	]);
 	// Acting ops (attachments, launch, git): the human operator only, with a session.
 	const acting = new Set<Op>(ACTING_OPS);
