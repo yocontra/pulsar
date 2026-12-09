@@ -23,6 +23,7 @@ import {
 	newId,
 	normalPriority,
 	toPublic,
+	writeOfflineReceipt,
 	writeReceipt,
 } from "./util.ts";
 import type { Waiters, WaitKind } from "./waiters.ts";
@@ -453,8 +454,48 @@ export class Mailbox {
 		// A human sender (the operator, or the user from the app) reads replies
 		// later (`pulsar inbox`, the app); store it for them.
 		const human = this.registry.human(original.fromId);
-		if (!human)
+		if (human)
+			return this.queueDirectReply(sender, original, human, body, priority, {
+				to: human.id === OPERATOR_ID ? "operator" : human.id,
+				offline: false,
+			});
+		if (original.fromId.startsWith("system:"))
 			throw new RpcError("gone", `${original.fromName} is no longer online`);
+		const offline = this.offlineRecipient(original, target);
+		return this.queueDirectReply(sender, original, offline, body, priority, {
+			to: offline.id,
+			offline: true,
+		});
+	}
+
+	private offlineRecipient(original: Message, target?: Agent): Agent {
+		if (target) return target;
+		const address = splitAddress(original.fromId);
+		const recipientId =
+			address?.machineId === this.store.machineId()
+				? address.localId
+				: original.fromId;
+		const saved = this.store.loadIdentity(recipientId);
+		return {
+			...this.registry.senderOf({
+				fromId: recipientId,
+				fromName: original.fromName,
+			}),
+			id: recipientId,
+			name: saved?.name ?? original.fromName,
+			inbound: saved?.inbound ?? "accept",
+			status: "gone",
+		};
+	}
+
+	private queueDirectReply(
+		sender: Agent,
+		original: Message,
+		recipient: Agent,
+		body: string,
+		priority: Priority,
+		opts: { to: string; offline: boolean },
+	) {
 		const checked = this.checkBody(body);
 		this.checkRate(sender, false);
 		this.recordSend(sender, false);
@@ -463,19 +504,28 @@ export class Mailbox {
 			threadId: original.threadId,
 			fromId: sender.id,
 			fromName: sender.name,
-			to: human.id === OPERATOR_ID ? "operator" : human.id,
+			to: opts.to,
 			body: checked,
 			priority: normalPriority(priority),
 			replyTo: original.id,
 			expectReply: false,
 			createdAt: Date.now(),
 		};
-		this.store.addAddressedMessage(message, [human.id]);
+		this.store.addAddressedMessage(message, [recipient.id]);
 		this.store.markReplied(sender.id, original.id, Date.now());
-		const r = writeReceipt(this.store, message.id, human, "queued", null, null);
-		this.events.emit("message", { message, recipients: [human.name] });
-		this.waiters.resolveReplies(original.id, delivered(message, sender));
-		return { message, receipts: [r] };
+		const r = opts.offline
+			? writeOfflineReceipt(this.store, message.id, recipient)
+			: writeReceipt(this.store, message.id, recipient, "queued", null, null);
+		this.events.emit("message", { message, recipients: [recipient.name] });
+		this.waiters.resolveReplies(
+			original.id,
+			opts.offline
+				? this.registry.deliveredTo(message, recipient, sender)
+				: delivered(message, sender),
+		);
+		return opts.offline
+			? this.sentView(message, [r], sender)
+			: { message, receipts: [r] };
 	}
 
 	/** The session confirmed (`delivered`) or could not take (`queued`) a push. */

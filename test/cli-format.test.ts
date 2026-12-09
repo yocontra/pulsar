@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { agentsTable, sentText } from "../src/cli-format.ts";
+import { OFFLINE_INBOX_DETAIL } from "../src/receipt-label.ts";
 import { plainStyle as s } from "../src/style.ts";
 import type { PublicAgent, Receipt } from "../src/types.ts";
 
@@ -25,6 +26,17 @@ describe("sentText", () => {
 				s,
 			),
 		).toBe("✓ Sent m_1 to api · delivered via push");
+	});
+
+	test("one offline recipient: includes the offline inbox hint", () => {
+		expect(
+			sentText(
+				"Replied",
+				"m_1",
+				[receipt("api", "queued", { detail: OFFLINE_INBOX_DETAIL })],
+				s,
+			),
+		).toBe(`✓ Replied m_1 to api · queued (${OFFLINE_INBOX_DETAIL})`);
 	});
 
 	test("many recipients: counts, and lines only for those that did not get it", () => {

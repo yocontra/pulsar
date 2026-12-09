@@ -1,4 +1,19 @@
 /** A lost handoff confirmation is terminal because a retry could send twice. */
+export const OFFLINE_INBOX_DETAIL =
+	"agent is offline; queued in its inbox until it comes back online";
+export const OFFLINE_HELD_DETAIL =
+	"agent is offline; held in its inbox until it accepts messages";
+
+export function isOfflineInboxDetail(
+	detail: string | null | undefined,
+): boolean {
+	return (
+		detail === OFFLINE_INBOX_DETAIL ||
+		detail === OFFLINE_HELD_DETAIL ||
+		(typeof detail === "string" && detail.startsWith("agent is offline;"))
+	);
+}
+
 export function receiptLabel(receipt: {
 	state: string;
 	detail?: string | null;

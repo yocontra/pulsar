@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { HARNESSES } from "../harnesses/catalog.ts";
 import { neutralizeHumanTag } from "../human-tag.ts";
+import { OFFLINE_HELD_DETAIL, OFFLINE_INBOX_DETAIL } from "../receipt-label.ts";
 import type { QueuedDeliveryAction, Store } from "../store.ts";
 import type {
 	Agent,
@@ -11,6 +12,7 @@ import type {
 	Receipt,
 } from "../types.ts";
 import { isFolderGuess } from "../types.ts";
+import { LIMITS } from "./limits.ts";
 import { splitAddress } from "./pool.ts";
 import { conversationScope } from "./session-history.ts";
 
@@ -97,4 +99,50 @@ export function writeReceipt(
 	)
 		return store.receipt(messageId, agent.id) ?? r;
 	return r;
+}
+
+/** Queues or holds a reply for an offline agent, enforcing inbound policy and inbox cap. */
+export function writeOfflineReceipt(
+	store: Store,
+	messageId: string,
+	recipient: Agent,
+): Receipt {
+	if (recipient.inbound === "refuse")
+		return writeReceipt(
+			store,
+			messageId,
+			recipient,
+			"refused",
+			null,
+			"recipient refuses messages",
+		);
+	if (recipient.inbound === "hold")
+		return writeReceipt(
+			store,
+			messageId,
+			recipient,
+			"held",
+			null,
+			OFFLINE_HELD_DETAIL,
+		);
+	if (
+		store.unreadCount(recipient.id, conversationScope(recipient)) >=
+		LIMITS.inboxCap
+	)
+		return writeReceipt(
+			store,
+			messageId,
+			recipient,
+			"refused",
+			null,
+			`recipient inbox is full (${LIMITS.inboxCap} unread)`,
+		);
+	return writeReceipt(
+		store,
+		messageId,
+		recipient,
+		"queued",
+		null,
+		OFFLINE_INBOX_DETAIL,
+	);
 }

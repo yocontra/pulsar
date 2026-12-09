@@ -59,9 +59,11 @@ import {
 	type Agent,
 	type AgentStatus,
 	type AppStatus,
+	type Message,
 	PROTOCOL_VERSION,
 	type Priority,
 	type PublicAgent,
+	type Receipt,
 	type Registration,
 } from "../types.ts";
 import { usesInlineImagePrompt } from "../upload-images.ts";
@@ -1896,9 +1898,11 @@ export class PulsarService {
 				"subagent identity must be proved by its extension",
 			);
 		const protectedMeta = this.checkTakeover(caller, reg);
-		const previousReach = this.registry.get(
+		const existingBeforeHello = this.registry.get(
 			this.registry.agentId(reg.harness, reg.sessionId, reg.pid),
-		)?.reach;
+		);
+		const previousReach = existingBeforeHello?.reach;
+		const wasGone = existingBeforeHello?.status === "gone";
 		// Sticky per agent: an MCP server with the ack tools makes its agent acks-capable.
 		if (reg.capabilities?.includes("acks")) protectedMeta.acks = "1";
 		const nativeOmp =
@@ -2014,7 +2018,7 @@ export class PulsarService {
 					(role === "extension" ||
 						role === "wake" ||
 						(role === "mcp" &&
-							previousReach !== "push" &&
+							(previousReach !== "push" || wasGone) &&
 							this.router.canPush(agent))) &&
 					!this.registry.closed
 				)
@@ -2310,13 +2314,14 @@ export class PulsarService {
 				const me = claudeChild ?? registry.sender(caller);
 				const id = String(p.messageId ?? "");
 				const result = typeof p.result === "string" ? p.result.trim() : "";
-				// A result is the answer: it goes to the sender as a reply. Done is
-				// recorded either way, so finished work is never redelivered when
-				// the result can't be sent (the sender left, a rate limit).
+				// A result is the answer: it goes to the sender as a reply (even if
+				// offline, queued in its inbox). Done is recorded either way, so
+				// finished work is never redelivered when sending fails (e.g. rate limit).
 				let unsent: unknown = null;
+				let sent: { message: Message; receipts: Receipt[] } | null = null;
 				if (result)
 					try {
-						await mailbox.reply(me, id, result, "normal");
+						sent = await mailbox.reply(me, id, result, "normal");
 					} catch (e) {
 						if (e instanceof RpcError && e.code === "conflict") throw e;
 						unsent = e;
@@ -2326,7 +2331,7 @@ export class PulsarService {
 					id,
 				);
 				if (unsent) throw unsent;
-				return done;
+				return sent ? { ...done, reply: sent } : done;
 			}
 			case "msg.nack": {
 				const me = claudeChild ?? registry.self(caller);

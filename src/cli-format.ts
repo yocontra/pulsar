@@ -4,7 +4,7 @@
  * transcript cards also parse; this module changes neither.
  */
 
-import { receiptLabel } from "./receipt-label.ts";
+import { isOfflineInboxDetail, receiptLabel } from "./receipt-label.ts";
 import type { Style } from "./style.ts";
 import type { PublicAgent, Receipt } from "./types.ts";
 
@@ -46,7 +46,7 @@ export function sentText(
 		one ? s.bold(one.agentName) : `${receipts.length} agents`
 	}`;
 	const summary = one
-		? `${s.status(labels[0] ?? "")}${one.via ? s.dim(` via ${one.via}`) : ""}${one.detail && !FINE.has(labels[0] ?? "") ? s.dim(` (${one.detail})`) : ""}`
+		? `${s.status(labels[0] ?? "")}${one.via ? s.dim(` via ${one.via}`) : ""}${one.detail && (!FINE.has(labels[0] ?? "") || isOfflineInboxDetail(one.detail)) ? s.dim(` (${one.detail})`) : ""}`
 		: [...counts].map(([l, n]) => `${n} ${s.status(l)}`).join(s.dim(", "));
 	const lines = [`${head} ${s.dim("·")} ${summary || s.dim("nobody")}`];
 	if (!one)

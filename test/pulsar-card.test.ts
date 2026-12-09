@@ -266,6 +266,17 @@ describe("describePulsar", () => {
 				{ done: true, output: "Replied with m_5:\n- reviewer: delivered" },
 			).facts,
 		).toEqual(["delivered to 1"]);
+		expect(
+			describePulsar(
+				"respond",
+				{ message_id: "m_1", state: "reply", text: "ok" },
+				{
+					done: true,
+					output:
+						"Replied with m_5:\n- reviewer: queued (agent is offline; queued in its inbox until it comes back online)\nHint: reviewer is currently offline, so this message won't be read until it comes back online.",
+				},
+			).facts,
+		).toEqual(["1 queued"]);
 	});
 
 	test("wait, lookup, inbox, identity", () => {

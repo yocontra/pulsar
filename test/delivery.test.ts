@@ -14,6 +14,11 @@ import { Daemon, type DaemonOptions } from "../src/daemon.ts";
 import { DRIVERS } from "../src/harnesses/index.ts";
 import type { HarnessDriver, Scanned } from "../src/harnesses/types.ts";
 import { socketPathFor } from "../src/paths.ts";
+import {
+	OFFLINE_HELD_DETAIL,
+	OFFLINE_INBOX_DETAIL,
+} from "../src/receipt-label.ts";
+import { LIMITS } from "../src/service/limits.ts";
 import type {
 	DeliveredMessage,
 	Message,
@@ -731,7 +736,7 @@ describe("ack, lease and done", () => {
 		expect((await receiptOf(a, q.id)).state).toBe("replied");
 	});
 
-	test("done with a result is recorded even when the result can't be sent (the asker left)", async () => {
+	test("done with a result when the asker left queues the reply in its inbox until it returns", async () => {
 		const a = await session("s-a");
 		const b = await session("s-b", { acks: true });
 		const q = await ask(a, b.agent.name, "run the suite");
@@ -741,11 +746,25 @@ describe("ack, lease and done", () => {
 		await until(
 			() => daemon.service.registry.get(a.agent.id)?.status === "gone",
 		);
-		expect(
-			await rejectionOf(
-				b.call("msg.done", { messageId: q.id, result: "412 passed" }),
-			),
-		).toMatchObject({ code: "gone" });
+		const done = await b.call<{
+			ok: boolean;
+			state: string;
+			reply?: SendResult;
+		}>("msg.done", { messageId: q.id, result: "412 passed" });
+		expect(done).toMatchObject({
+			ok: true,
+			state: "done",
+			reply: {
+				message: { replyTo: q.id, body: "412 passed" },
+				receipts: [
+					{
+						agentId: a.agent.id,
+						state: "queued",
+						detail: OFFLINE_INBOX_DETAIL,
+					},
+				],
+			},
+		});
 		const r = daemon.service.store
 			.receiptsFor(q.id)
 			.find((x) => x.agentId === b.agent.id);
@@ -753,6 +772,133 @@ describe("ack, lease and done", () => {
 		// Done is done: no lease redelivery of finished work.
 		await new Promise((x) => setTimeout(x, FAST.leaseMs * 2));
 		expect(b.pushes.filter((p) => p.message.id === q.id)).toHaveLength(1);
+		// When the asker comes back online, the queued reply reaches it.
+		const a2 = await session("s-a");
+		await until(() => a2.pushes.some((p) => p.message.body === "412 passed"));
+	});
+
+	test("done with a result is recorded even when sending the result fails", async () => {
+		const a = await session("s-a");
+		const b = await session("s-b", { acks: true });
+		const q = await ask(a, b.agent.name, "run the suite");
+		await until(() => b.pushes.length === 1);
+		await b.call("msg.ack", { messageId: q.id });
+		expect(
+			await rejectionOf(
+				b.call("msg.done", {
+					messageId: q.id,
+					result: "x".repeat(LIMITS.maxBody + 1),
+				}),
+			),
+		).toMatchObject({ code: "too_large" });
+		const r = daemon.service.store
+			.receiptsFor(q.id)
+			.find((x) => x.agentId === b.agent.id);
+		expect(r?.state).toBe("done");
+		// Done is done: no lease redelivery of finished work.
+		await new Promise((x) => setTimeout(x, FAST.leaseMs * 2));
+		expect(b.pushes.filter((p) => p.message.id === q.id)).toHaveLength(1);
+	});
+
+	test("reply to an offline agent evicted from registry queues in its inbox and delivers when it returns", async () => {
+		const a = await session("s-evicted");
+		const b = await session("s-replier");
+		const q = await ask(a, b.agent.name, "status?");
+		await until(() => b.pushes.length === 1);
+		await a.kill();
+		daemon.service.registry.delete(a.agent.id);
+		const replied = await b.call<SendResult>("reply", {
+			messageId: q.id,
+			body: "ready for review",
+		});
+		expect(replied.receipts).toMatchObject([
+			{
+				agentId: a.agent.id,
+				state: "queued",
+				detail: OFFLINE_INBOX_DETAIL,
+			},
+		]);
+		const a2 = await session("s-evicted");
+		await until(() =>
+			a2.pushes.some((p) => p.message.body === "ready for review"),
+		);
+	});
+
+	test("reply to an offline agent respects inbound hold, refuse, and inbox cap", async () => {
+		const b = await session("s-responder");
+		const holder = await session("s-holder");
+		await holder.call("set_identity", { inbound: "hold" });
+		const qHold = await ask(holder, b.agent.name, "hold me");
+		await until(() => b.pushes.some((p) => p.message.id === qHold.id));
+		await holder.kill();
+		const holdReply = await b.call<SendResult>("reply", {
+			messageId: qHold.id,
+			body: "held answer",
+		});
+		expect(holdReply.receipts).toMatchObject([
+			{
+				agentId: holder.agent.id,
+				state: "held",
+				detail: OFFLINE_HELD_DETAIL,
+			},
+		]);
+
+		const refuser = await session("s-refuser");
+		await refuser.call("set_identity", { inbound: "refuse" });
+		const qRefuse = await ask(refuser, b.agent.name, "refuse me");
+		await until(() => b.pushes.some((p) => p.message.id === qRefuse.id));
+		await refuser.kill();
+		const refuseReply = await b.call<SendResult>("reply", {
+			messageId: qRefuse.id,
+			body: "refused answer",
+		});
+		expect(refuseReply.receipts).toMatchObject([
+			{
+				agentId: refuser.agent.id,
+				state: "refused",
+				detail: "recipient refuses messages",
+			},
+		]);
+
+		const full = await session("s-full");
+		const qFull = await ask(full, b.agent.name, "cap me");
+		await until(() => b.pushes.some((p) => p.message.id === qFull.id));
+		await full.kill();
+		for (let i = 0; i < LIMITS.inboxCap; i++) {
+			const msg: Message = {
+				id: `m_fill_${i}`,
+				threadId: `t_fill_${i}`,
+				fromId: b.agent.id,
+				fromName: b.agent.name,
+				to: full.agent.id,
+				body: "filler",
+				priority: "normal",
+				replyTo: null,
+				expectReply: false,
+				createdAt: Date.now() + i,
+			};
+			daemon.service.store.addAddressedMessage(msg, [full.agent.id]);
+			daemon.service.store.setReceipt({
+				messageId: msg.id,
+				agentId: full.agent.id,
+				agentName: full.agent.name,
+				state: "queued",
+				via: null,
+				detail: null,
+				updatedAt: Date.now(),
+			});
+		}
+		const fullReply = await b.call<SendResult>("reply", {
+			messageId: qFull.id,
+			body: "overflow answer",
+		});
+		expect(fullReply.receipts).toMatchObject([
+			{
+				agentId: full.agent.id,
+				state: "refused",
+				detail: `recipient inbox is full (${LIMITS.inboxCap} unread)`,
+			},
+		]);
 	});
 });
 

@@ -15,6 +15,7 @@ import {
 	type InspectView,
 } from "./inspect-views.ts";
 import { schema as $, type Tool } from "./mcp-server.ts";
+import { isOfflineInboxDetail } from "./receipt-label.ts";
 import { RpcError } from "./rpc.ts";
 import type {
 	DeliveredMessage,
@@ -126,13 +127,13 @@ export function registerPulsarTools(
 	}
 
 	/** An agent-level receipt call; an older daemon gets a plain explanation. */
-	async function receiptCall(
+	async function receiptCall<T = { ok: boolean; state: string }>(
 		s: PulsarToolSession,
 		method: string,
 		params: Record<string, unknown>,
-	): Promise<{ ok: boolean; state: string }> {
+	): Promise<T> {
 		try {
-			return await s.call(method, params);
+			return await s.call<T>(method, params);
 		} catch (e) {
 			if (e instanceof RpcError && e.code === "unknown_method")
 				throw new Error(
@@ -231,9 +232,15 @@ export function registerPulsarTools(
 			body,
 			priority: p,
 		});
+		const offline = r.receipts.find((x) => isOfflineInboxDetail(x.detail));
+		const hint = offline
+			? offline.state === "held"
+				? `\nHint: ${offline.agentName} is currently offline and holds incoming messages, so this message won't be read until it comes back online and accepts messages.`
+				: `\nHint: ${offline.agentName} is currently offline, so this message won't be read until it comes back online.`
+			: "";
 		return withInboxNote(
 			s,
-			`Replied with ${r.message.id}:\n${receiptsText(r.receipts)}`,
+			`Replied with ${r.message.id}:\n${receiptsText(r.receipts)}${hint}`,
 		);
 	}
 
@@ -251,10 +258,29 @@ export function registerPulsarTools(
 		messageId: string,
 		result?: string,
 	) {
-		await receiptCall(s, "msg.done", { messageId, result });
-		return text(
-			`Marked ${messageId} done${result ? " and sent the result" : ""}.`,
-		);
+		const r = await receiptCall<{
+			ok: boolean;
+			state: string;
+			reply?: SendResult;
+		}>(s, "msg.done", { messageId, result });
+		if (!result) return text(`Marked ${messageId} done.`);
+		const receipts = r.reply?.receipts ?? [];
+		if (receipts.some((x) => x.state === "refused" || x.state === "failed"))
+			return text(
+				`Marked ${messageId} done, but the result could not be delivered:\n${receiptsText(receipts)}`,
+			);
+		const offline = receipts.find((x) => isOfflineInboxDetail(x.detail));
+		if (offline) {
+			const verb = offline.state === "held" ? "held" : "queued";
+			const hint =
+				offline.state === "held"
+					? `Hint: ${offline.agentName} is currently offline and holds incoming messages, so this message won't be read until it comes back online and accepts messages.`
+					: `Hint: ${offline.agentName} is currently offline, so this message won't be read until it comes back online.`;
+			return text(
+				`Marked ${messageId} done and ${verb} the result in ${offline.agentName}'s inbox:\n${receiptsText(receipts)}\n${hint}`,
+			);
+		}
+		return text(`Marked ${messageId} done and sent the result.`);
 	}
 
 	async function nackMessage(

@@ -41,7 +41,11 @@ import {
 	type SavedSearchPeer,
 	splitAddress,
 } from "../service/pool.ts";
-import { delivered, writeReceipt } from "../service/util.ts";
+import {
+	delivered,
+	writeOfflineReceipt,
+	writeReceipt,
+} from "../service/util.ts";
 import { sharedAddress } from "../shared-address.ts";
 import type { Agent, Message, Receipt, ReceiptState } from "../types.ts";
 import {
@@ -3262,6 +3266,19 @@ export class Federation implements PoolView {
 					writeReceipt(store, copy.id, human, "queued", null, null),
 				);
 				names.push(human.name);
+				continue;
+			}
+			if (parent && parent.fromId === id && !id.startsWith("system:")) {
+				const saved = store.loadIdentity(id);
+				const offline: Agent = agent ?? {
+					...registry.senderOf({ fromId: id, fromName: parent.fromName }),
+					id,
+					name: saved?.name ?? parent.fromName,
+					inbound: saved?.inbound ?? "accept",
+					status: "gone",
+				};
+				receipts.push(writeOfflineReceipt(store, copy.id, offline));
+				names.push(offline.name);
 				continue;
 			}
 			receipts.push(

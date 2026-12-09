@@ -18,6 +18,7 @@ import {
 	type FederationIntervals,
 } from "../src/federation/index.ts";
 import { PoolMembers } from "../src/federation/members.ts";
+import { OFFLINE_INBOX_DETAIL } from "../src/receipt-label.ts";
 import type { Caller } from "../src/service/caller.ts";
 import { PulsarService } from "../src/service/index.ts";
 import { Store } from "../src/store.ts";
@@ -440,5 +441,41 @@ describe("redelivery across machines", () => {
 		await until(() => receiptOn(old, id)?.state === "replied", 10_000);
 		sender.close();
 		worker.close();
+	});
+
+	test("done with result to an offline remote sender queues in its inbox on its home node", async () => {
+		const sender = agent(a, "off-ask", "off-ask", 920_290);
+		const recipient = agent(b, "off-worker", "off-worker", 920_291);
+		const remote = await linked(a, recipient.agent.name);
+		const { message } = await sender.call<{ message: { id: string } }>("send", {
+			to: remote.name,
+			body: "deploy when ready",
+			expectReply: true,
+		});
+		await until(
+			() => recipient.pushes.some((p) => p.message.id === message.id),
+			10_000,
+		);
+		sender.close();
+		await until(
+			() => a.service.registry.get(sender.agent.id)?.status === "gone",
+			10_000,
+		);
+		await recipient.call("msg.done", {
+			messageId: message.id,
+			result: "finished while away",
+		});
+		await until(() => a.store.repliesTo(message.id).length === 1, 10_000);
+		const reply = a.store.repliesTo(message.id)[0]!;
+		const r = a.store.receipt(reply.id, sender.agent.id)!;
+		expect(r.state).toBe("queued");
+		expect(r.detail).toBe(OFFLINE_INBOX_DETAIL);
+		const sender2 = agent(a, "off-ask", "off-ask", 920_292);
+		await until(
+			() => sender2.pushes.some((p) => p.message.id === reply.id),
+			10_000,
+		);
+		sender2.close();
+		recipient.close();
 	});
 });

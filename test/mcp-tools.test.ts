@@ -18,9 +18,10 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import type { DaemonClient } from "../src/client.ts";
+import { DaemonClient } from "../src/client.ts";
 import type { Daemon } from "../src/daemon.ts";
-import type { Message, Receipt } from "../src/types.ts";
+import type { DeliveredMessage, Message, Receipt } from "../src/types.ts";
+import { PROTOCOL_VERSION } from "../src/types.ts";
 import { agentClient, registration, startDaemon, until } from "./helpers.ts";
 import { runtimeBinary } from "./mem-harness.ts";
 
@@ -340,6 +341,75 @@ describe("respond", () => {
 		const id2 = await a.ask(b.id, "y");
 		await b.call("nack", { message_id: id2, reason: "no" });
 		expect((await a.receipt(id2)).state).toBe("nacked");
+	});
+
+	test("done with text when the sender is offline queues in its inbox with an offline hint", async () => {
+		const b = await mcp("resp-off-done");
+		const a = await asker();
+		const sessionId = a.agent.sessionId!;
+		const id = await a.ask(b.id, "deploy site");
+		a.client.close();
+		await until(
+			() => daemon.service.registry.get(a.agent.id)?.status === "gone",
+		);
+		const d = await b.call("respond", {
+			message_id: id,
+			state: "done",
+			text: "Included in commit 79c2c120",
+		});
+		expect(d.err).toBe(false);
+		expect(d.text).toContain("queued the result in");
+		expect(d.text).toContain("is currently offline");
+		expect(d.text).toContain("won't be read until it comes back online");
+		expect(daemon.service.store.receipt(id, b.id)?.state).toBe("done");
+		const a2 = new DaemonClient();
+		await a2.connect(false);
+		peers.push(a2);
+		const pushes: Array<{ message: DeliveredMessage; text: string }> = [];
+		a2.on("push", (p) =>
+			pushes.push(p as { message: DeliveredMessage; text: string }),
+		);
+		await a2.call("hello", {
+			protocol: PROTOCOL_VERSION,
+			registration: registration({ sessionId }),
+		});
+		await until(() =>
+			pushes.some((p) => p.message.body === "Included in commit 79c2c120"),
+		);
+	});
+
+	test("reply when the sender is offline queues in its inbox with an offline hint", async () => {
+		const b = await mcp("resp-off-reply");
+		const a = await asker();
+		const sessionId = a.agent.sessionId!;
+		const id = await a.ask(b.id, "status?");
+		a.client.close();
+		await until(
+			() => daemon.service.registry.get(a.agent.id)?.status === "gone",
+		);
+		const r = await b.call("respond", {
+			message_id: id,
+			state: "reply",
+			text: "live page verified",
+		});
+		expect(r.err).toBe(false);
+		expect(r.text).toMatch(/Replied with m_/);
+		expect(r.text).toContain("queued");
+		expect(r.text).toContain("is currently offline");
+		const a2 = new DaemonClient();
+		await a2.connect(false);
+		peers.push(a2);
+		const pushes: Array<{ message: DeliveredMessage; text: string }> = [];
+		a2.on("push", (p) =>
+			pushes.push(p as { message: DeliveredMessage; text: string }),
+		);
+		await a2.call("hello", {
+			protocol: PROTOCOL_VERSION,
+			registration: registration({ sessionId }),
+		});
+		await until(() =>
+			pushes.some((p) => p.message.body === "live page verified"),
+		);
 	});
 });
 
