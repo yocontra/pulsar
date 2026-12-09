@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
@@ -22,8 +22,13 @@ import { newParseState } from "../src/transcripts/types.ts";
 import type { PublicAgent } from "../src/types.ts";
 import { JPEG_BASE64, PNG_BASE64 } from "./fixtures/acp-image-samples.ts";
 import { SAMPLE_PDF } from "./fixtures/sample-pdf.ts";
-import { operator, startDaemon, until } from "./helpers.ts";
+import { until as baseUntil, operator, startDaemon } from "./helpers.ts";
 import { SoftAuthenticator } from "./webauthn.ts";
+
+setDefaultTimeout(120_000);
+// Subprocess ACP bridges and daemon startup regularly exceed 2 s on loaded CI runners.
+const until = (check: () => boolean | Promise<boolean>, ms = 10_000) =>
+	baseUntil(check, ms);
 
 test("ACP child attention survives metadata updates and clears on session recovery", async () => {
 	const { daemon, cleanup } = await startDaemon();
