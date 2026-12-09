@@ -85,7 +85,7 @@ export class Session {
 
 	constructor(
 		registration: Registration,
-		onMessage: (m: DeliveredMessage) => void,
+		onMessage: (m: DeliveredMessage, session: Session) => void,
 	) {
 		// This server has the ack/done/nack tools: unacked asks may be redelivered.
 		registration.capabilities ??= ["acks"];
@@ -93,7 +93,7 @@ export class Session {
 		if (!registration.pid)
 			registration.meta = { ...registration.meta, gen: PROCESS_GEN };
 		this.registration = registration;
-		this.client.on("message", (d) => onMessage(d as DeliveredMessage));
+		this.client.on("message", (d) => onMessage(d as DeliveredMessage, this));
 		// Reconnect when the daemon restarts (upgrade, crash), keeping the identity.
 		this.client.onClose(() => {
 			this.me = null;
@@ -285,11 +285,14 @@ export async function runMcp() {
 	);
 	server.cliArgs = identFor(base?.harness ?? "unknown")?.cliArgs === true;
 
-	const onMessage = (m: DeliveredMessage) => {
+	const onMessage = (m: DeliveredMessage, session: Session) => {
 		active();
 		server.sendResourceUpdated("pulsar://inbox");
 		// Antigravity shares one transport between a parent and its children.
 		if (base?.harness === "antigravity") return;
+		// Push-capable agents receive the message as a prompt; pull/fyi agents need the notice.
+		if ((m.pushed || session.me?.reach === "push") && m.priority !== "fyi")
+			return;
 		server.sendLog(
 			"notice",
 			"pulsar",

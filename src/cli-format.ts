@@ -4,20 +4,13 @@
  * transcript cards also parse; this module changes neither.
  */
 
-import { isOfflineInboxDetail, receiptLabel } from "./receipt-label.ts";
+import {
+	isOfflineInboxDetail,
+	receiptLabel,
+	summarizeReceipts,
+} from "./receipt-label.ts";
 import type { Style } from "./style.ts";
 import type { PublicAgent, Receipt } from "./types.ts";
-
-/** Receipt states that mean "it got there, or will on its own". */
-const FINE = new Set([
-	"queued",
-	"sent",
-	"delivered",
-	"read",
-	"replied",
-	"acked",
-	"done",
-]);
 
 /**
  * `✓ Sent m_x to codex@api · delivered`, or for many recipients
@@ -31,10 +24,7 @@ export function sentText(
 	s: Style,
 	verbose = false,
 ): string {
-	const labels = receipts.map((r) => receiptLabel(r));
-	const counts = new Map<string, number>();
-	for (const l of labels) counts.set(l, (counts.get(l) ?? 0) + 1);
-	const bad = receipts.filter((_, i) => !FINE.has(labels[i] ?? ""));
+	const { counts, bad, labels } = summarizeReceipts(receipts);
 	const mark =
 		bad.length === receipts.length
 			? s.sym.err
@@ -46,7 +36,7 @@ export function sentText(
 		one ? s.bold(one.agentName) : `${receipts.length} agents`
 	}`;
 	const summary = one
-		? `${s.status(labels[0] ?? "")}${one.via ? s.dim(` via ${one.via}`) : ""}${one.detail && (!FINE.has(labels[0] ?? "") || isOfflineInboxDetail(one.detail)) ? s.dim(` (${one.detail})`) : ""}`
+		? `${s.status(labels[0] ?? "")}${one.via ? s.dim(` via ${one.via}`) : ""}${one.detail && (bad.length > 0 || isOfflineInboxDetail(one.detail)) ? s.dim(` (${one.detail})`) : ""}`
 		: [...counts].map(([l, n]) => `${n} ${s.status(l)}`).join(s.dim(", "));
 	const lines = [`${head} ${s.dim("·")} ${summary || s.dim("nobody")}`];
 	if (!one)

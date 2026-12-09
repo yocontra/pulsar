@@ -501,7 +501,7 @@ function compactIdentity(old: Recorded, got: Recorded): Recorded {
 		: old;
 }
 
-/** The recorded agent list when the new one only moved each `id: x` line into its agent's line. */
+/** The recorded agent list when the new one moved each `id:` line and dropped `You are …`. */
 function withIdInLine(old: Recorded, got: Recorded): Recorded {
 	const text = (r: Record<string, unknown> | undefined) =>
 		(r as { result?: { content?: { text: string }[] } } | undefined)?.result
@@ -509,7 +509,7 @@ function withIdInLine(old: Recorded, got: Recorded): Recorded {
 	const moved = (t: string) => {
 		const lines: string[] = [];
 		let agent = -1;
-		for (const line of t.split("\n")) {
+		for (const line of t.replace(/\nYou are [^\n]+\.\s*$/, "").split("\n")) {
 			const id = /^ {2}id: (\S+)$/.exec(line);
 			if (id && agent >= 0) lines[agent] += ` · id=${id[1]}`;
 			else {

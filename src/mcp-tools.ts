@@ -1,4 +1,5 @@
 import {
+	agentSendText,
 	agentsText,
 	askText,
 	messageText,
@@ -393,13 +394,12 @@ export function registerPulsarTools(
 				selector: sel,
 				includeGone: include_gone,
 			});
-			const youAre = s.me ? `\nYou are ${s.me.name} (${s.me.id}).` : "";
 			// A bare name that is no agent may be the operator or their device.
 			const operator =
 				agents.length === 0 && !/[=*\s]/.test(sel)
 					? `\n"${sel}" is not an agent. If it is your operator or their device, use respond with the id on their message, or send to "operator".`
 					: "";
-			return withInboxNote(s, `${agentsText(agents, sel)}${operator}${youAre}`);
+			return withInboxNote(s, `${agentsText(agents, sel)}${operator}`);
 		},
 	);
 
@@ -578,10 +578,7 @@ export function registerPulsarTools(
 					s,
 					`Sent ${r.message.id} to your human operator, as a reply to ${r.message.replyTo}. It shows in your conversation in their Pulsar app.`,
 				);
-			return withInboxNote(
-				s,
-				`Sent ${r.message.id} to ${r.receipts.length} agent${r.receipts.length === 1 ? "" : "s"}:\n${receiptsText(r.receipts)}`,
-			);
+			return withInboxNote(s, agentSendText(r.message.id, r.receipts));
 		},
 	);
 

@@ -346,6 +346,7 @@ export function parseIdentity(text: string): {
 export interface SendOutcome {
 	messageId?: string;
 	receipts: Receipt[];
+	summary?: string[];
 	/** The reply that came back inline (await_reply / ask). */
 	reply?: { from: string; body: string; id?: string };
 	/** await_reply ran out of time. */
@@ -398,6 +399,15 @@ export function parseSend(text: string): SendOutcome {
 							: "declined",
 		};
 	}
+	const bulk = /^Sent (\S+) to \d+ agents \(([^)]+)\)(?:\.|:\n([\s\S]*))$/.exec(
+		t,
+	);
+	if (bulk)
+		return {
+			messageId: bulk[1]!,
+			receipts: bulk[3] ? parseReceipts(bulk[3]) : [],
+			summary: bulk[2]!.split(/,\s*/).filter(Boolean),
+		};
 	const sent =
 		/^(?:Sent|Replied with) (\S+?)(?: to \d+ agents?)?:\n([\s\S]*)$/.exec(t);
 	if (sent) return { messageId: sent[1]!, receipts: parseReceipts(sent[2]!) };
@@ -596,7 +606,7 @@ export function describePulsar(
 						`no reply in ${spanText((Number(a.timeout_seconds) || 120) * 1000)}`,
 					);
 				else if (r.terminal) facts.push(r.terminal);
-				else facts.push(...receiptSummary(r.receipts));
+				else facts.push(...(r.summary ?? receiptSummary(r.receipts)));
 			}
 			return {
 				...base,

@@ -1,6 +1,6 @@
 import type { AskResponse } from "./http/wire.ts";
 import { neutralizeHumanTag } from "./human-tag.ts";
-import { receiptLabel } from "./receipt-label.ts";
+import { receiptLabel, summarizeReceipts } from "./receipt-label.ts";
 import { plainStyle, type Style } from "./style.ts";
 import type {
 	DeliveredMessage,
@@ -109,6 +109,21 @@ export function receiptsText(
 			return `${s.dim("-")} ${s.bold(r.agentName)}${s.dim(":")} ${s.status(label)}${r.attempt && r.attempt > 1 ? s.dim(` · attempt ${r.attempt}`) : ""}${r.via ? s.dim(` via ${r.via}`) : ""}${r.detail ? s.dim(` (${r.detail})`) : ""}`;
 		})
 		.join("\n");
+}
+
+/**
+ * Compact send outcome for MCP agents: lists each recipient up to 4, and
+ * summarizes larger broadcasts while listing only failed/stuck recipients.
+ */
+export function agentSendText(
+	id: string,
+	receipts: readonly Receipt[],
+): string {
+	if (receipts.length <= 4)
+		return `Sent ${id} to ${receipts.length} agent${receipts.length === 1 ? "" : "s"}:\n${receiptsText([...receipts])}`;
+	const { counts, bad } = summarizeReceipts(receipts);
+	const summary = [...counts].map(([l, n]) => `${n} ${l}`).join(", ");
+	return `Sent ${id} to ${receipts.length} agents (${summary})${bad.length ? `:\n${receiptsText(bad)}` : "."}`;
 }
 
 /** A lookup answer: ranked agents with why they match. */
