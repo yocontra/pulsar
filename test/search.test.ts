@@ -215,7 +215,7 @@ describe.each(["fts5", "memory"] as const)("index engine: %s", (engine) => {
 	beforeAll(() => {
 		store = new Store(join(tempDir(engine), "pulsar.db"));
 		index = new MessageIndex(store.db, { engine });
-	});
+	}, 20_000);
 	afterAll(() => store.db.close());
 
 	test("finds rows with every term; the last term as a prefix; accents folded", () => {

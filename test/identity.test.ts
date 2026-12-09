@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
 	appUrl,
 	appUrlOrReason,
@@ -327,8 +327,8 @@ describe("TailscaleIdentity", () => {
 describe("certificates", () => {
 	test("paths live under the state dir's tls folder", () => {
 		expect(tailscaleCertPaths("studio.tail1234.ts.net", "/s/tls")).toEqual({
-			cert: "/s/tls/studio.tail1234.ts.net.crt",
-			key: "/s/tls/studio.tail1234.ts.net.key",
+			cert: join("/s/tls", "studio.tail1234.ts.net.crt"),
+			key: join("/s/tls", "studio.tail1234.ts.net.key"),
 		});
 	});
 
@@ -485,16 +485,28 @@ describe("TailscaleIdentity with a slow tailscale CLI", () => {
 		const whois = join(import.meta.dir, "fixtures", "tailscale", "whois.json");
 		writeFileSync(
 			join(dir, "tailscale"),
-			`#!/bin/sh
-n=$(($(cat "${count}" 2>/dev/null || echo 0) + 1)); echo $n > "${count}"
-sleep ${opts.sleep}
-if [ "$n" -le ${opts.failFirst ?? 0} ]; then echo "tailscaled busy" >&2; exit 1; fi
-cat "${whois}"
+			`#!${process.execPath}
+const fs = require("node:fs");
+const countPath = ${JSON.stringify(count)};
+const whoisPath = ${JSON.stringify(whois)};
+let n = 0;
+try { n = Number(fs.readFileSync(countPath, "utf8").trim() || 0); } catch {}
+n++;
+fs.writeFileSync(countPath, String(n));
+const done = () => {
+	if (n <= ${opts.failFirst ?? 0}) {
+		console.error("tailscaled busy");
+		process.exit(1);
+	}
+	process.stdout.write(fs.readFileSync(whoisPath, "utf8"));
+};
+if (${opts.sleep} > 0) setTimeout(done, ${opts.sleep * 1000});
+else done();
 `,
 			{ mode: 0o755 },
 		);
 		const prev = process.env.PATH;
-		process.env.PATH = `${dir}:${prev}`;
+		process.env.PATH = `${dir}${delimiter}${prev}`;
 		return {
 			runs: () => Number(readFileSync(count, "utf8").trim() || 0),
 			done: () => {
@@ -570,7 +582,8 @@ describe("TailscaleIdentity persisted cache", () => {
 			});
 			await first.identify("100.90.80.70", 1);
 			await first.save();
-			expect(statSync(file).mode & 0o777).toBe(0o600);
+			if (process.platform !== "win32")
+				expect(statSync(file).mode & 0o777).toBe(0o600);
 			// A restart: whois now hangs, yet the known address answers from the file.
 			let release: (r: RunResult) => void = () => {};
 			const calls: string[][] = [];

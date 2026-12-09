@@ -1,3 +1,4 @@
+import { existsSync, unlinkSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -59,9 +60,21 @@ for await (const line of lines) {
 					method: "dev.dirac/steering_status",
 					params: { sessionId, status: "sent", steeringMessageId: nativeId },
 				});
-				process.once("SIGUSR1", () =>
-					send({ id, error: { code: -32602, message: "Next prompt refused" } }),
-				);
+				const refuse = () =>
+					send({ id, error: { code: -32602, message: "Next prompt refused" } });
+				process.once("SIGUSR1", refuse);
+				const trigger = process.env.DIRAC_REFUSE_FILE;
+				if (trigger) {
+					const poll = setInterval(() => {
+						if (!existsSync(trigger)) return;
+						clearInterval(poll);
+						try {
+							unlinkSync(trigger);
+						} catch {}
+						refuse();
+					}, 25);
+					poll.unref();
+				}
 			}
 			break;
 		case "session/close":

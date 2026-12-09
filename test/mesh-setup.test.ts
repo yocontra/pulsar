@@ -62,6 +62,7 @@ function fakeEnv(
 		env: serviceVariables(
 			{ PULSAR_HOME: join(root, "state"), HOME: "ignored" },
 			process.execPath,
+			platform,
 		),
 		run: async (cmd, args) => {
 			calls.push([cmd, ...args].join(" "));
@@ -507,7 +508,8 @@ describe("pulsar mesh on", () => {
 		expect(m.prompts).toHaveLength(2);
 		expect(calls.filter((c) => c[0] === "cert")).toHaveLength(1);
 		const key = join(m.deps.certDir, `${DNS}.key`);
-		expect(statSync(key).mode & 0o777).toBe(0o600);
+		if (process.platform !== "win32")
+			expect(statSync(key).mode & 0o777).toBe(0o600);
 		expect(m.remote()).toBe(true);
 		expect(r.service?.change).toBe("installed");
 		expect(m.calls.some((c) => c.startsWith("launchctl bootstrap"))).toBe(true);

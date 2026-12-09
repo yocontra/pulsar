@@ -14,7 +14,12 @@
  * Prints every chunk's gzipped size.
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative as nativeRelative } from "node:path";
+
+/** `relative` with `/` on every platform (URLs, hashes and the checks below use it). */
+const relative = (from: string, to: string) =>
+	nativeRelative(from, to).replaceAll("\\", "/");
+
 import { gzipSync } from "node:zlib";
 import {
 	closure,

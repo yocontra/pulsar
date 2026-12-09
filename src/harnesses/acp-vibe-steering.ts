@@ -198,7 +198,7 @@ export async function vibeSteeringCommand(
 	path: string,
 ): Promise<[string, string[]] | undefined> {
 	if (args.length || basename(command) !== "vibe-acp") return;
-	const candidates = command.includes("/")
+	const candidates = /[\\/]/.test(command)
 		? [resolve(cwd, command)]
 		: path.split(delimiter).map((dir) => resolve(cwd, dir, command));
 	for (const candidate of candidates) {
@@ -210,7 +210,7 @@ export async function vibeSteeringCommand(
 		// Inspect only the same first executable that spawn would use.
 		const file = await open(
 			candidate,
-			constants.O_RDONLY | constants.O_NONBLOCK,
+			constants.O_RDONLY | (constants.O_NONBLOCK ?? 0),
 		).catch(() => undefined);
 		if (!file) return;
 		try {
@@ -226,7 +226,7 @@ export async function vibeSteeringCommand(
 			if (
 				!shebang ||
 				!isAbsolute(shebang) ||
-				!/\/python(?:\d+(?:\.\d+)?)?$/.test(shebang) ||
+				!/[\\/]python(?:\d+(?:\.\d+)?)?(?:\.exe)?$/i.test(shebang) ||
 				value.slice(value.indexOf("\n") + 1).replaceAll("'", '"') !==
 					stockConsoleScript
 			)

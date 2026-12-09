@@ -8,7 +8,7 @@ import {
 } from "bun:test";
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { push } from "../src/git-actions.ts";
 import { StaticIdentity } from "../src/http/identity.ts";
 import { fileOf, prReview, prReviewFile, threadOf } from "../src/pr-review.ts";
@@ -35,7 +35,7 @@ for (const k of ["AUTHOR", "COMMITTER"]) {
 }
 const gh = fakeGh();
 process.env.FAKE_GH_DIR = gh.dir;
-process.env.PATH = `${gh.dir}:${process.env.PATH ?? ""}`;
+process.env.PATH = `${gh.dir}${delimiter}${process.env.PATH ?? ""}`;
 
 const SLUG = "acme/demo";
 const HEAD = "a".repeat(40);

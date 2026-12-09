@@ -30,6 +30,8 @@ const git = (cwd: string, ...args: string[]) =>
 			"user.email=t@t",
 			"-c",
 			"commit.gpgsign=false",
+			"-c",
+			"core.autocrlf=false",
 			...args,
 		],
 		{ cwd, encoding: "utf8" },

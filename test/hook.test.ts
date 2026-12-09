@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { Daemon } from "../src/daemon.ts";
 import { claude } from "../src/harnesses/claude.ts";
 import type { Approval } from "../src/http/wire.ts";
+import { socketPathFor } from "../src/paths.ts";
 import type { Principal } from "../src/service/caller.ts";
 import type { PulsarService } from "../src/service/index.ts";
 import type { SetupContext } from "../src/setup/actions.ts";
@@ -251,7 +252,7 @@ describe("pulsar hook claude-permission (end to end)", () => {
 			// An upgrade: the daemon stops and a new one takes the socket.
 			await daemon.stop();
 			next = new Daemon({
-				socket: join(home, "bus.sock"),
+				socket: socketPathFor(home),
 				db: join(home, "pulsar.db"),
 				scan: false,
 				remote: { mode: "off" },
@@ -304,7 +305,7 @@ describe("pulsar hook claude-permission (end to end)", () => {
 		const auth = await enroll(daemon.service);
 		await daemon.stop();
 		const next = new Daemon({
-			socket: join(home, "bus.sock"),
+			socket: socketPathFor(home),
 			db: join(home, "pulsar.db"),
 			scan: false,
 			remote: { mode: "off" },
@@ -606,7 +607,7 @@ describe("pulsar hook claude-turn and claude-subagent (end to end)", () => {
 
 	test("claude-turn and claude-subagent subprocesses exit cleanly on a silent socket", async () => {
 		const home = mkdtempSync(join(tmpdir(), "pulsar-silent-hook-"));
-		const sock = join(home, "bus.sock");
+		const sock = socketPathFor(home);
 		const sockets = new Set<Socket>();
 		const server = createServer((socket) => {
 			sockets.add(socket);

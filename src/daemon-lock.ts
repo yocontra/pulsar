@@ -1,5 +1,6 @@
 import { link, readFile, stat, unlink, writeFile } from "node:fs/promises";
-import { socketFileBase } from "./paths.ts";
+import { dirname } from "node:path";
+import { ensureDir, socketFileBase } from "./paths.ts";
 import { pidAlive, processStart } from "./processes.ts";
 
 /**
@@ -58,6 +59,7 @@ export class DaemonLock {
 		// for as long as `ps` took (seconds on a loaded machine), which then
 		// removed it and took its own: two daemons, or none.
 		const tmp = `${this.path}.${process.pid}.tmp`;
+		await ensureDir(dirname(this.path));
 		await writeFile(tmp, `${process.pid}\n${start}\n`, { mode: 0o600 });
 		try {
 			for (let attempt = 0; attempt < 3; attempt++) {

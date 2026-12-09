@@ -13,9 +13,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
         node: ["22", "24"]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -32,12 +35,32 @@ jobs:
           PULSAR_TEST_JOBS: "2"
       - name: CLI smoke test on Node
         run: |
-          PULSAR_HOME="$(mktemp -d)"
-          export PULSAR_HOME
+          unset PULSAR_SOCKET
+          SMOKE_DIR="$(node -e 'const fs=require("node:fs"),os=require("node:os"),p=require("node:path");console.log(fs.mkdtempSync(p.join(os.tmpdir(),"pulsar-smoke-")).replace(/\\/g,"/"))')"
+          export HOME="$SMOKE_DIR/home"
+          export USERPROFILE="$HOME"
+          export PULSAR_HOME="$SMOKE_DIR/state"
+          export PULSAR_INSTALL_ROOT="$SMOKE_DIR/install"
+          mkdir -p "$HOME" "$PULSAR_HOME"
+          cleanup() {
+            node dist/cli.js stop || true
+            rm -rf "$SMOKE_DIR"
+          }
+          trap cleanup EXIT
           node dist/cli.js --version
           node dist/cli.js ls
           node dist/cli.js doctor || true
           node dist/cli.js stop
+          node dist/cli.js setup --yes --client none
+          if [ "${RUNNER_OS:-}" = "Windows" ]; then
+            SHIM="$HOME/.local/bin/pulsar.cmd"
+            cmd.exe //c "$(cygpath -w "$SHIM")" --version
+          else
+            SHIM="$HOME/.local/bin/pulsar"
+            "$SHIM" --version
+          fi
+          node dist/cli.js setup --uninstall --yes
+          test ! -e "$SHIM"
 
   e2e:
     name: e2e (${{ matrix.suite }})

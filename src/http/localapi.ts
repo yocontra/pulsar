@@ -1,7 +1,7 @@
 import { readdir, readFile, readlink, stat } from "node:fs/promises";
 import { request } from "node:http";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { posix } from "node:path";
 
 /**
  * tailscaled's LocalAPI, asked directly instead of through the `tailscale`
@@ -68,15 +68,17 @@ export async function discoverLocalApi(
 	const fs = opts.fs ?? realFs;
 	if (platform === "darwin") {
 		const p = port(
-			await attempt(() => fs.readlink(join(MACSYS_DIR, "ipnport"))),
+			await attempt(() => fs.readlink(posix.join(MACSYS_DIR, "ipnport"))),
 		);
 		if (p) {
 			const token = (
-				await attempt(() => fs.readFile(join(MACSYS_DIR, `sameuserproof-${p}`)))
+				await attempt(() =>
+					fs.readFile(posix.join(MACSYS_DIR, `sameuserproof-${p}`)),
+				)
 			)?.trim();
 			if (token) return { kind: "tcp", port: p, token };
 		}
-		const shared = join(
+		const shared = posix.join(
 			opts.home ?? homedir(),
 			"Library",
 			"Group Containers",

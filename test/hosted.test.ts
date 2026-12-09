@@ -260,29 +260,33 @@ test("authenticated CLI adapters pass the prompt on stdin and parse provider rec
 	try {
 		await writeFile(
 			join(dir, "gh"),
-			`#!/bin/sh
-case "$2" in
-  list) printf '%s\\n' '${JSON.stringify(copilot)}';;
-  create)
-    IFS= read -r prompt
-    [ "$prompt" = "A synthetic task" ] || exit 3
-    [ "$*" = "agent-task create -R github.com/example/repo -F - --base main" ] || exit 4
-    printf '%s\\n' 'https://github.com/example/repo/pull/1/agent-sessions/abc-123';;
-esac
+			`#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args[1] === "list") {
+  console.log(${JSON.stringify(JSON.stringify(copilot))});
+} else if (args[1] === "create") {
+  const prompt = fs.readFileSync(0, "utf8").split(/\\r?\\n/, 1)[0];
+  if (prompt !== "A synthetic task") process.exit(3);
+  if (args.join(" ") !== "agent-task create -R github.com/example/repo -F - --base main") process.exit(4);
+  console.log("https://github.com/example/repo/pull/1/agent-sessions/abc-123");
+}
 `,
 			{ mode: 0o700 },
 		);
 		await writeFile(
 			join(dir, "codex"),
-			`#!/bin/sh
-case "$2" in
-  list) printf '%s\\n' '${JSON.stringify(codex)}';;
-  exec)
-    IFS= read -r prompt
-    [ "$prompt" = "A synthetic task" ] || exit 3
-    [ "$*" = "cloud exec --env env-1 --branch main -" ] || exit 4
-    printf '%s\\n' 'https://chatgpt.com/codex/tasks/abc-123';;
-esac
+			`#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args[1] === "list") {
+  console.log(${JSON.stringify(JSON.stringify(codex))});
+} else if (args[1] === "exec") {
+  const prompt = fs.readFileSync(0, "utf8").split(/\\r?\\n/, 1)[0];
+  if (prompt !== "A synthetic task") process.exit(3);
+  if (args.join(" ") !== "cloud exec --env env-1 --branch main -") process.exit(4);
+  console.log("https://chatgpt.com/codex/tasks/abc-123");
+}
 `,
 			{ mode: 0o700 },
 		);

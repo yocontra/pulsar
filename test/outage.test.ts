@@ -3,10 +3,11 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { socketFileBase, socketPathFor } from "../src/paths.ts";
 import { MAX_RETIRED } from "../src/service/sessions.ts";
 import { MAX_CONNECTIONS } from "../src/transport/socket.ts";
-import { builtCli } from "./helpers.ts";
+import { builtCli, childEnv } from "./helpers.ts";
 
 /**
  * The 2.0 outage (a 1.x extension opening a connection per retry, never
@@ -20,9 +21,18 @@ const children: ChildProcess[] = [];
 const dirs: string[] = [];
 const open: Socket[] = [];
 
-afterAll(() => {
+afterAll(async () => {
 	for (const s of open) s.destroy();
-	for (const c of children) if (c.exitCode === null) c.kill("SIGKILL");
+	const exits = children
+		.filter((c) => c.exitCode === null)
+		.map(
+			(c) =>
+				new Promise<void>((r) => {
+					c.once("exit", () => r());
+					c.kill("SIGKILL");
+				}),
+		);
+	await Promise.all(exits);
 	for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
@@ -33,19 +43,18 @@ async function daemon() {
 	mkdirSync(join(dir, "home"));
 	mkdirSync(state, { mode: 0o700 });
 	const child = spawn(node, [builtCli(), "daemon"], {
-		env: {
-			PATH: "/usr/bin:/bin",
+		env: childEnv({
 			HOME: join(dir, "home"),
 			PULSAR_HOME: state,
 			PULSAR_INSTALL_ROOT: join(dir, "install"),
 			PULSAR_NO_MESH: "1",
 			PULSAR_NO_SCAN: "1",
-		},
+		}),
 		stdio: "ignore",
 	});
 	children.push(child);
-	const sock = join(state, "bus.sock");
-	for (let i = 0; i < 100; i++) {
+	const sock = socketPathFor(state);
+	for (let i = 0; i < 250; i++) {
 		if ((await rpc(sock, "status", {}).catch(() => null)) !== null) break;
 		await new Promise((r) => setTimeout(r, 100));
 	}
@@ -218,17 +227,19 @@ describe("clients don't start daemons in a burst", () => {
 		const { writeFileSync, rmSync: rm } = await import("node:fs");
 		const dir = mkdtempSync(join(tmpdir(), "pulsar-spawn-"));
 		dirs.push(dir);
-		const sock = join(dir, "bus.sock");
+		const sock = socketPathFor(dir);
+		const base = socketFileBase(sock);
+		mkdirSync(dirname(base), { recursive: true });
 		const t = Date.now() + 10 * SPAWN_GAP_MS;
 		// A live daemon holds the lock (busy, not accepting): don't start another.
 		writeFileSync(
-			`${sock}.lock`,
+			`${base}.lock`,
 			`${process.ppid}\n${(await processStart(process.ppid)) ?? ""}\n`,
 		);
 		expect(await maySpawn(sock, t)).toBe(false);
-		rm(`${sock}.lock`);
+		rm(`${base}.lock`);
 		// Another client started one a moment ago (the stamp is fresh).
-		writeFileSync(`${sock}.spawn`, "");
+		writeFileSync(`${base}.spawn`, "");
 		expect(await maySpawn(sock, Date.now())).toBe(false);
 		// Later, one start; then this client waits out the gap.
 		expect(await maySpawn(sock, t)).toBe(true);

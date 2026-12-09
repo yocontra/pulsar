@@ -24,6 +24,7 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { daemonRuntimeFlags } from "../src/lazy.ts";
+import { socketPathFor } from "../src/paths.ts";
 
 export const ROOT = join(import.meta.dirname, "..");
 /** The build under test; PULSAR_MEM_DIST points at another (e.g. an older build to compare). */
@@ -263,7 +264,7 @@ export async function startDaemon(
 			...flags,
 		],
 	});
-	const sock = join(box.state, "bus.sock");
+	const sock = socketPathFor(box.state);
 	const t0 = Date.now();
 	while (!existsSync(sock)) {
 		if (child.exitCode !== null) throw new Error("daemon exited");
@@ -390,7 +391,7 @@ export async function measureHook(
 	const box = new Sandbox();
 	try {
 		installProbe(box);
-		await box.silentSocket(join(box.state, "bus.sock"));
+		await box.silentSocket(socketPathFor(box.state));
 		// Startup cost: input it ignores, so it exits right after imports
 		// (median of 5: the machine may be busy).
 		const times: number[] = [];

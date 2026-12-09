@@ -76,11 +76,14 @@ export async function readAcpMedia(
 ): Promise<Buffer | null> {
 	if (!validAcpMediaRef(value)) return null;
 	const directory = acpImageDirectory(transcript, value.scope);
+	const filePath = join(directory, value.digest);
 	try {
 		if (!(await lstat(directory)).isDirectory()) return null;
+		// O_NOFOLLOW is not enforced by Win32 open flags; check lstat first too.
+		if (!(await lstat(filePath)).isFile()) return null;
 		const file = await open(
-			join(directory, value.digest),
-			constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+			filePath,
+			constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0),
 		);
 		try {
 			const st = await file.stat();

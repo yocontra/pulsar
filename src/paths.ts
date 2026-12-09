@@ -1,5 +1,5 @@
 import { lstat, mkdir, readdir } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { lazyCrypto } from "./lazy.ts";
 
@@ -55,10 +55,32 @@ export function isPipe(path: string): boolean {
 
 /**
  * Where files kept beside the socket go (its lock, the service claim,
- * stamps): next to a Unix socket, or in the state folder for a named pipe.
+ * stamps): next to a Unix socket. A named pipe has no folder: they go in
+ * a per-user temp folder, named after the pipe, so every process that
+ * knows the pipe finds them (the pipe's name already hashes the state folder).
  */
+let pipeUser: string | null = null;
+
+function osUser(): string {
+	try {
+		return userInfo().username.toLowerCase();
+	} catch {
+		return "";
+	}
+}
+
 export function socketFileBase(sock: string): string {
-	return isPipe(sock) ? join(stateDir(), sock.slice(PIPE_PREFIX.length)) : sock;
+	if (!isPipe(sock)) return sock;
+	pipeUser ??= lazyCrypto()
+		.createHash("sha256")
+		.update(osUser())
+		.digest("hex")
+		.slice(0, 8);
+	return join(
+		tmpdir(),
+		`pulsar-pipes-${pipeUser}`,
+		sock.slice(PIPE_PREFIX.length),
+	);
 }
 
 /**
@@ -108,6 +130,11 @@ export async function checkedSocketPath(): Promise<string> {
 	// A named pipe has no folder; the files beside it go in the state folder.
 	if (isPipe(path)) {
 		await ensureStateDir();
+		const dir = dirname(socketFileBase(path));
+		await ensureDir(dir);
+		const st = await lstat(dir);
+		if (!st.isDirectory())
+			throw new Error(`refusing pipe folder ${dir}: not a directory`);
 		return path;
 	}
 	const dir = dirname(path);

@@ -7,15 +7,20 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
-	readlinkSync,
 	rmSync,
 	symlinkSync,
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { builtCli } from "./helpers.ts";
+import { delimiter, join } from "node:path";
+import { DaemonLock } from "../src/daemon-lock.ts";
+import { socketPathFor } from "../src/paths.ts";
+import { currentBuild } from "../src/setup/build.ts";
+import { shimPath } from "../src/setup/shim.ts";
+import { killTree } from "../src/win-command.ts";
+import { platformCommand } from "../src/win-command-sync.ts";
+import { builtCli, childEnv } from "./helpers.ts";
 
 const root = join(import.meta.dir, "..");
 const cli = join(root, "dist", "cli.js");
@@ -40,8 +45,7 @@ function run(
 }
 
 function cliEnv(home: string, extraEnv: Record<string, string> = {}) {
-	return {
-		PATH: "/usr/bin:/bin",
+	return childEnv({
 		HOME: home,
 		PULSAR_HOME: join(home, ".pulsar-state"),
 		PULSAR_INSTALL_ROOT: join(home, ".pulsar-install"),
@@ -50,7 +54,7 @@ function cliEnv(home: string, extraEnv: Record<string, string> = {}) {
 		// A daemon setup starts must not scan (and message) real sessions.
 		PULSAR_NO_SCAN: "1",
 		...extraEnv,
-	};
+	});
 }
 
 /** `run` without blocking, so the homes can be cleaned up side by side. */
@@ -102,8 +106,22 @@ afterAll(async () => {
 			// A daemon that came up after the last check: anything running from
 			// this temp home is ours.
 			await new Promise((r) => setTimeout(r, 500));
-			spawnSync("pkill", ["-f", home]);
-			rmSync(home, { recursive: true, force: true });
+			if (process.platform === "win32") {
+				const pid = await new DaemonLock(
+					socketPathFor(join(home, ".pulsar-state")),
+				).holder();
+				if (pid) killTree(pid, "SIGKILL");
+			} else {
+				spawnSync("pkill", ["-f", home]);
+			}
+			for (let attempt = 0; attempt < 5; attempt++) {
+				try {
+					rmSync(home, { recursive: true, force: true });
+					break;
+				} catch {
+					await new Promise((r) => setTimeout(r, 250));
+				}
+			}
 		}),
 	);
 }, 60_000);
@@ -150,7 +168,10 @@ describe("pulsar setup", () => {
 			);
 		}
 		const env = {
-			PATH: `${bin}:/usr/bin:/bin`,
+			PATH:
+				process.platform === "win32"
+					? `${bin}${delimiter}${process.env.PATH ?? ""}`
+					: `${bin}:/usr/bin:/bin`,
 			OMP_PROFILE: "audit",
 			PI_CODING_AGENT_DIR: join(home, "pi"),
 			CODEX_HOME: join(home, "codex"),
@@ -183,20 +204,20 @@ describe("pulsar setup", () => {
 		expect(
 			JSON.parse(readFileSync(mcp, "utf8")).mcpServers?.pulsar,
 		).toBeUndefined();
-		const lines = readFileSync(log, "utf8").trim().split("\n");
+		const lines = readFileSync(log, "utf8").trim().split(/\r?\n/);
 		expect(
 			lines
-				.find((x) => x.includes("/omp|plugin uninstall pulsar|"))
+				.find((x) => /[\\/]omp\|plugin uninstall pulsar\|/.test(x))
 				?.split("|")[2],
 		).toBe("audit");
-		expect(lines.find((x) => x.includes("/pi|remove "))?.split("|")[3]).toBe(
+		expect(lines.find((x) => /[\\/]pi\|remove /.test(x))?.split("|")[3]).toBe(
 			env.PI_CODING_AGENT_DIR,
 		);
 		expect(
-			lines.find((x) => x.includes("/codex|mcp remove"))?.split("|")[4],
+			lines.find((x) => /[\\/]codex\|mcp remove/.test(x))?.split("|")[4],
 		).toBe(env.CODEX_HOME);
 		expect(
-			lines.find((x) => x.includes("/claude|mcp remove"))?.split("|")[5],
+			lines.find((x) => /[\\/]claude\|mcp remove/.test(x))?.split("|")[5],
 		).toBe(env.CLAUDE_CONFIG_DIR);
 	}, 60_000);
 	test("the mesh is not part of setup unless asked for: --dry-run shows the question, --mesh plans it", () => {
@@ -424,25 +445,36 @@ describe("pulsar setup", () => {
 
 	test("puts a `pulsar` command in ~/.local/bin, says how to reach it, and uninstall removes it", () => {
 		const home = fakeHome();
-		const shim = join(home, ".local", "bin", "pulsar");
+		const shim = shimPath(home);
 		const r = run(home, ["setup", "--yes", "--client", "cursor"]);
 		expect(r.out).toMatch(/✓ \[pulsar\] +build · `pulsar` command/);
 		// PATH here is /usr/bin:/bin: setup says what to add, once.
 		expect(r.out.match(/is not on PATH/g)?.length).toBe(1);
 		expect(r.out).toContain('export PATH="$HOME/.local/bin:$PATH"');
-		const v = spawnSync(shim, ["--version"], {
+		const cmd = platformCommand(shim, ["--version"]);
+		const v = spawnSync(cmd.cmd, cmd.args, {
 			encoding: "utf8",
-			env: { PATH: "/usr/bin:/bin", HOME: home },
+			env: childEnv({ HOME: home }),
+			...(cmd.windowsVerbatimArguments
+				? { windowsVerbatimArguments: true }
+				: {}),
 		});
 		expect(v.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
 		// Doctor flags the PATH, then is happy once it's there.
 		const bin = join(home, ".local", "bin");
 		expect(run(home, ["doctor"]).out).toContain(
-			"✗ ~/.local/bin is not on PATH here",
+			`✗ ${join("~", ".local", "bin")} is not on PATH here`,
 		);
 		expect(
-			run(home, ["doctor"], { PATH: `${bin}:/usr/bin:/bin` }).out,
-		).toContain("✓ `pulsar` command: ~/.local/bin/pulsar");
+			run(home, ["doctor"], {
+				PATH:
+					process.platform === "win32"
+						? `${bin}${delimiter}${process.env.PATH ?? ""}`
+						: `${bin}:/usr/bin:/bin`,
+			}).out,
+		).toContain(
+			`✓ \`pulsar\` command: ${join("~", ".local", "bin", process.platform === "win32" ? "pulsar.cmd" : "pulsar")}`,
+		);
 		const un = run(home, ["setup", "--uninstall", "--yes"]);
 		expect(un.code).toBe(0);
 		expect(existsSync(shim)).toBe(false);
@@ -474,7 +506,7 @@ describe("pulsar setup", () => {
 			join(self, "dist", "cli.js"),
 		);
 		expect(r.code).toBe(0);
-		const version = readlinkSync(join(install, "current"));
+		const version = currentBuild(install);
 		// The newest ten: this version, the copy setup ran from, and the
 		// eight newest old builds (the daemon serves their app files to pages
 		// still on them); the four oldest go.
@@ -535,7 +567,7 @@ describe("pulsar setup", () => {
 
 	test("leaves a `pulsar` command it didn't write alone", () => {
 		const home = fakeHome();
-		const shim = join(home, ".local", "bin", "pulsar");
+		const shim = shimPath(home);
 		mkdirSync(join(home, ".local", "bin"), { recursive: true });
 		writeFileSync(shim, "#!/bin/sh\necho mine\n");
 		const r = run(home, ["setup", "--yes", "--client", "cursor"]);
@@ -761,7 +793,7 @@ describe("Antigravity wake hooks", () => {
 			"install path with '\\''quote",
 		);
 		const hook = spawnSync(
-			"/bin/sh",
+			process.platform === "win32" ? "sh" : "/bin/sh",
 			["-c", configured[group].SessionStart[1].command],
 			{
 				input:
@@ -822,7 +854,7 @@ describe("Antigravity wake hooks", () => {
 		expect(result.code).toBe(1);
 		expect(result.out).toContain("Invalid JSON");
 		expect(readFileSync(file, "utf8")).toBe(invalid);
-	});
+	}, 60_000);
 });
 
 describe("Claude approvals hook", () => {

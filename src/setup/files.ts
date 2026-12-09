@@ -10,12 +10,13 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, extname, join } from "node:path";
 import type {
 	JSONPath,
 	ModificationOptions,
 	ParseError,
 } from "jsonc-parser/lib/esm/main.js";
+import { platformCommand } from "../win-command-sync.ts";
 
 export type JsoncParser = typeof import("jsonc-parser/lib/esm/main.js");
 let jsonc: JsoncParser | null = null;
@@ -28,14 +29,25 @@ export function which(
 	cmd: string,
 	path = process.env.PATH ?? "",
 ): string | null {
+	const win = process.platform === "win32";
+	const pathexts = (process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD")
+		.split(";")
+		.filter(Boolean);
+	const exts = win
+		? extname(cmd)
+			? ["", ...pathexts]
+			: [...pathexts, ""]
+		: [""];
 	for (const dir of path.split(delimiter)) {
-		const full = join(dir, cmd);
 		if (!dir) continue;
-		try {
-			accessSync(full, constants.X_OK);
-			if (statSync(full).isFile()) return full;
-		} catch {
-			// Try the next PATH entry.
+		for (const ext of exts) {
+			const full = join(dir, cmd + ext);
+			try {
+				if (!win) accessSync(full, constants.X_OK);
+				if (statSync(full).isFile()) return full;
+			} catch {
+				// Try the next candidate.
+			}
 		}
 	}
 	return null;
@@ -149,8 +161,12 @@ export function editJson(file: string, path: JSONPath, value: unknown) {
 
 /** Runs a harness CLI. Throws with its stderr on failure. */
 export function runCli(cmd: string, args: string[], env = process.env): string {
-	return execFileSync(cmd, args, {
+	// Windows: npm installs harness CLIs as .cmd shims.
+	const run = platformCommand(cmd, args, { env });
+	return execFileSync(run.cmd, run.args, {
 		env,
+		windowsHide: true,
+		...(run.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
 		encoding: "utf8",
 		stdio: ["ignore", "pipe", "pipe"],
 		timeout: 60_000,

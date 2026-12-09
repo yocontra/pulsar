@@ -1,4 +1,12 @@
-import { isAbsolute, join, normalize, relative, sep } from "node:path";
+import {
+	isAbsolute,
+	join,
+	normalize,
+	posix,
+	relative,
+	sep,
+	win32,
+} from "node:path";
 import { worktreeIdentity } from "../git.ts";
 import type {
 	AgentRow,
@@ -214,7 +222,13 @@ export class Lookup {
 							: null;
 					for (const touch of work.touches) {
 						const remote = splitAddress(row.id);
-						if (remote ? !touch.path.startsWith("/") : !isAbsolute(touch.path))
+						if (
+							remote
+								? !(
+										posix.isAbsolute(touch.path) || win32.isAbsolute(touch.path)
+									)
+								: !isAbsolute(touch.path)
+						)
 							continue;
 						const raw = remote ? touch.path : normalize(touch.path);
 						const fromCwd = repo && row.cwd ? inside(row.cwd, raw) : null;

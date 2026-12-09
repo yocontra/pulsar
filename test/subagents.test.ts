@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
 	claudeSessionDir,
 	claudeSubagentReads,
@@ -43,6 +43,7 @@ import {
 	agentClient,
 	operator,
 	registration,
+	rejectionOf,
 	restoreEnv,
 	startDaemon,
 	until,
@@ -62,7 +63,7 @@ import {
  * OpenCode's child sessions from a fake `opencode` on PATH.
  */
 
-const dir = mkdtempSync(join(tmpdir(), "pulsar-subagents-"));
+const dir = mkdtempSync(join(tmpdir(), "p-sub-"));
 const saved = {
 	CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
 	HOME: process.env.HOME,
@@ -792,7 +793,8 @@ process.stdout.write(JSON.stringify(r[key] ?? {}));
 `,
 		);
 		stub("ps", `#!/bin/sh\necho "99999 1 opencode-fake serve --service"\n`);
-		process.env.PATH = `${bin}:${saved.PATH}`;
+		process.env.PATH = `${bin}${delimiter}${saved.PATH}`;
+		process.env.PULSAR_PS = join(bin, "ps");
 		// Never the user's own OpenCode service.
 		process.env.XDG_STATE_HOME = join(dir, "oc-state");
 		writeFileSync(
@@ -859,6 +861,7 @@ process.stdout.write(JSON.stringify(r[key] ?? {}));
 
 	afterAll(async () => {
 		process.env.PATH = saved.PATH;
+		delete process.env.PULSAR_PS;
 		await processSnapshot(0);
 		await processSnapshot(0);
 	});
@@ -953,12 +956,14 @@ process.stdout.write(JSON.stringify(r[key] ?? {}));
 				});
 				const inbox = await b.client.call<{ messages: unknown[] }>("inbox");
 				expect(inbox.messages).toEqual([]);
-				await expect(
-					b.client.call("reply", {
-						messageId: sent.message.id,
-						body: "wrong child",
-					}),
-				).rejects.toBeDefined();
+				expect(
+					await rejectionOf(
+						b.client.call("reply", {
+							messageId: sent.message.id,
+							body: "wrong child",
+						}),
+					),
+				).toBeDefined();
 				const response = await a.client.call<{ message: { fromId: string } }>(
 					"reply",
 					{ messageId: sent.message.id, body: "right child" },

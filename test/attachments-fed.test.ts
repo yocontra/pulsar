@@ -228,7 +228,8 @@ describe("attachments for an agent on another machine", () => {
 		expect(a.file.path.startsWith(join(home.dir, "attachments"))).toBe(true);
 		expect(sha(readFileSync(a.file.path))).toBe(sha(big));
 		expect(readFileSync(b.file.path, "utf8")).toBe("hello from the phone\n");
-		expect(statSync(b.file.path).mode & 0o777).toBe(0o600);
+		if (process.platform !== "win32")
+			expect(statSync(b.file.path).mode & 0o777).toBe(0o600);
 		// Three chunks for the big file, one for the small one.
 		const chunks = home.store.db
 			.prepare(
@@ -1138,7 +1139,11 @@ describe("attachments for an agent on another machine", () => {
 				expect(frame).not.toHaveProperty("images");
 				for (const [i, file] of files.entries()) {
 					expect(readFileSync(file.path)).toEqual(data[i]!);
-					expect(text).toContain(file.path);
+					expect(text).toContain(
+						harness === "pi"
+							? JSON.stringify(file.path).slice(1, -1)
+							: file.path,
+					);
 				}
 				expect(
 					home.store.receiptsFor(sent.message.id).map(({ agentId }) => agentId),

@@ -109,17 +109,19 @@ export function inspectCert(
 		const key = createPrivateKey(readFileSync(files.key));
 		if (!leaf.checkPrivateKey(key))
 			problems.push(`${files.key} is not the key for ${files.cert}`);
-		// sync-ok: as above
-		const mode = statSync(files.key).mode;
-		// World-readable is refused; group-readable (a renewer's group) is noted.
-		if ((mode & 0o007) !== 0)
-			problems.push(
-				`${files.key} is readable by every user: chmod 600 ${files.key}`,
-			);
-		else if ((mode & 0o070) !== 0)
-			notes.push(
-				`${files.key} is readable by its group; chmod 600 if no renewer needs that`,
-			);
+		if (process.platform !== "win32") {
+			// sync-ok: as above
+			const mode = statSync(files.key).mode;
+			// World-readable is refused; group-readable (a renewer's group) is noted.
+			if ((mode & 0o007) !== 0)
+				problems.push(
+					`${files.key} is readable by every user: chmod 600 ${files.key}`,
+				);
+			else if ((mode & 0o070) !== 0)
+				notes.push(
+					`${files.key} is readable by its group; chmod 600 if no renewer needs that`,
+				);
+		}
 	} catch (e) {
 		problems.push(`cannot read key ${files.key}: ${(e as Error).message}`);
 	}

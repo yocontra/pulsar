@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -24,14 +25,62 @@ export function tmpFolder(): string {
 }
 
 export function cleanupRepos() {
-	for (const d of roots.splice(0)) rmSync(d, { recursive: true, force: true });
+	for (const d of roots.splice(0)) {
+		try {
+			rmSync(d, {
+				recursive: true,
+				force: true,
+				maxRetries: 10,
+				retryDelay: 50,
+			});
+		} catch (e) {
+			const code = (e as NodeJS.ErrnoException).code;
+			if (
+				process.platform === "win32" &&
+				(code === "EBUSY" || code === "EPERM")
+			) {
+				void rm(d, {
+					recursive: true,
+					force: true,
+					maxRetries: 20,
+					retryDelay: 100,
+				}).catch(() => {});
+			} else {
+				throw e;
+			}
+		}
+	}
+}
+
+export async function cleanupReposAsync() {
+	for (const d of roots.splice(0)) {
+		for (let i = 0; i < 30; i++) {
+			try {
+				await rm(d, { recursive: true, force: true });
+				break;
+			} catch (e) {
+				const code = (e as NodeJS.ErrnoException).code;
+				if (code !== "EBUSY" && code !== "EPERM") throw e;
+				if (i === 29) throw e;
+				await new Promise((r) => setTimeout(r, 100));
+			}
+		}
+	}
 }
 
 /** Runs git in a temp repo (no signing, `main` as the first branch). */
 export function g(dir: string, ...args: string[]): string {
 	return execFileSync(
 		"git",
-		["-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", ...args],
+		[
+			"-c",
+			"commit.gpgsign=false",
+			"-c",
+			"init.defaultBranch=main",
+			"-c",
+			"core.autocrlf=false",
+			...args,
+		],
 		{ cwd: dir, env: GIT_ENV, encoding: "utf8" },
 	);
 }

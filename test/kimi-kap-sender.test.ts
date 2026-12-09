@@ -20,7 +20,12 @@ import {
 } from "../src/harnesses/kimi-kap-visible.ts";
 import { parsePush } from "../src/push-frame.ts";
 import type { Message } from "../src/types.ts";
-import { agentClient, registration, startDaemon } from "./helpers.ts";
+import {
+	agentClient,
+	registration,
+	rejectionOf,
+	startDaemon,
+} from "./helpers.ts";
 
 test("display removes only the complete generated send hint and exact tool ticket", () => {
 	const ticket = `abc123.${"f".repeat(32)}`,
@@ -428,10 +433,8 @@ test("Kimi's owning connection commits once under the exact child sender and tar
 		};
 		const readActor = (r: typeof read) =>
 			owner.client.call<{ text: string }>("kimi.send.confirm", r);
-		await expect(
-			sibling.client.call("kimi.send.confirm", read),
-		).rejects.toThrow();
-		await expect(readActor({ ...read, agent: "agent-98" })).rejects.toThrow();
+		await rejectionOf(sibling.client.call("kimi.send.confirm", read));
+		await rejectionOf(readActor({ ...read, agent: "agent-98" }));
 		const inbox = await readActor(read);
 		expect(inbox.text).toContain("ONLY FOR CHILD ZERO");
 		expect(inbox.text).not.toContain("SIBLING SECRET");
@@ -517,9 +520,7 @@ test("Kimi's owning connection commits once under the exact child sender and tar
 					child,
 					base.createdAt + 1,
 				);
-			await expect(
-				page<Inbox>("inbox", "m_sibling_cursor~2"),
-			).rejects.toThrow();
+			await rejectionOf(page<Inbox>("inbox", "m_sibling_cursor~2"));
 			const pieces: string[] = [];
 			const found = new Set<string>();
 			let cursor: string | undefined;
@@ -560,8 +561,12 @@ test("Kimi's owning connection commits once under the exact child sender and tar
 				...reply,
 				agent,
 			});
-		await expect(confirmReply("main")).rejects.toThrow("not addressed");
-		await expect(confirmReply("agent-1")).rejects.toThrow("not addressed");
+		expect((await rejectionOf(confirmReply("main"))).message).toContain(
+			"not addressed",
+		);
+		expect((await rejectionOf(confirmReply("agent-1"))).message).toContain(
+			"not addressed",
+		);
 		const [answer, repeated] = await Promise.all([
 			confirmReply("agent-0"),
 			confirmReply("agent-0"),
@@ -586,10 +591,8 @@ test("Kimi's owning connection commits once under the exact child sender and tar
 		};
 		const confirm = (r: typeof request) =>
 			owner.client.call<{ message: Message }>("kimi.send.confirm", r);
-		await expect(
-			sibling.client.call("kimi.send.confirm", request),
-		).rejects.toThrow();
-		await expect(confirm({ ...request, agent: "agent-98" })).rejects.toThrow();
+		await rejectionOf(sibling.client.call("kimi.send.confirm", request));
+		await rejectionOf(confirm({ ...request, agent: "agent-98" }));
 		const [one, two] = await Promise.all([confirm(request), confirm(request)]);
 		expect(one.message.id).toBe(two.message.id);
 		expect(one.message).toMatchObject({
@@ -613,13 +616,11 @@ test("Kimi's owning connection commits once under the exact child sender and tar
 			receipts: [{ messageId: one.message.id, agentId: other.agent.id }],
 		});
 		for (const flags of [{ priority: "urgent" }, { expectReply: true }])
-			await expect(confirm({ ...request, ...flags })).rejects.toThrow();
+			await rejectionOf(confirm({ ...request, ...flags }));
 
-		await expect(confirm({ ...request, body: "Changed" })).rejects.toThrow();
-		await expect(confirm({ ...request, agent: "agent-1" })).rejects.toThrow();
-		await expect(
-			confirm({ ...request, to: sibling.agent.id }),
-		).rejects.toThrow();
+		await rejectionOf(confirm({ ...request, body: "Changed" }));
+		await rejectionOf(confirm({ ...request, agent: "agent-1" }));
+		await rejectionOf(confirm({ ...request, to: sibling.agent.id }));
 	} finally {
 		owner.client.close();
 		other.client.close();

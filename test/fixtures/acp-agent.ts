@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { unlinkSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 
@@ -157,13 +158,12 @@ const config = () => [
 ];
 
 if (mode === "launch-settings-drift") {
-	process.on("SIGUSR2", () =>
+	const clearConfig = () =>
 		emitUpdate(sessionId, {
 			sessionUpdate: "config_option_update",
 			configOptions: [],
-		}),
-	);
-	process.on("SIGUSR1", () => {
+		});
+	const switchBase = () => {
 		currentModel = "fixture-base";
 		emit("session/update", {
 			sessionId,
@@ -172,7 +172,22 @@ if (mode === "launch-settings-drift") {
 				configOptions: selectors(),
 			},
 		});
-	});
+	};
+	if (process.platform === "win32") {
+		setInterval(() => {
+			try {
+				unlinkSync(".acp-drift-clear");
+				clearConfig();
+			} catch {}
+			try {
+				unlinkSync(".acp-drift-base");
+				switchBase();
+			} catch {}
+		}, 25).unref();
+	} else {
+		process.on("SIGUSR2", clearConfig);
+		process.on("SIGUSR1", switchBase);
+	}
 }
 
 for await (const line of lines) {

@@ -14,18 +14,19 @@ import type { HarnessDriver, SessionRef } from "./types.ts";
  * (omp uses the `--…--` form only outside the home folder).
  */
 export function sessionFolderNames(cwd: string, home = homedir()): string[] {
-	// `/` becomes `-`; other characters a folder name may not keep are tried
+	// `/` or `\` becomes `-`; other characters a folder name may not keep are tried
 	// as `-` too (an unverified encoding costs one missed readdir).
 	const forms = (p: string) => {
-		const plain = p.replace(/^\//, "").replace(/\//g, "-");
+		const plain = p.replace(/^[\\/]+/, "").replace(/[\\/]/g, "-");
 		const strict = plain.replace(/[^A-Za-z0-9_.-]/g, "-");
 		const nodots = strict.replace(/\./g, "-");
 		return [...new Set([plain, strict, nodots])];
 	};
 	const names = forms(cwd).map((d) => `--${d}--`);
-	if (cwd === home) names.push("-");
-	else if (cwd.startsWith(`${home}/`))
-		for (const d of forms(cwd.slice(home.length))) names.push(`-${d}`);
+	const base = home.replace(/[\\/]+$/, "");
+	if (cwd === home || cwd === base) names.push("-");
+	else if (cwd.startsWith(`${base}/`) || cwd.startsWith(`${base}\\`))
+		for (const d of forms(cwd.slice(base.length))) names.push(`-${d}`);
 	return [...new Set(names)];
 }
 

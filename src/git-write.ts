@@ -1,5 +1,5 @@
 import { realpath } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { isAbsolute, win32 } from "node:path";
 import { type ExecResult, exec, type Lane } from "./exec.ts";
 
 /**
@@ -87,7 +87,17 @@ const REPO_VARS = [
 
 /** A program that prints nothing and fails: every askpass prompt says no. */
 const NO_ASKPASS =
-	process.platform === "darwin" ? "/usr/bin/false" : "/bin/false";
+	process.platform === "darwin"
+		? "/usr/bin/false"
+		: process.platform === "win32"
+			? win32.join(
+					process.env.ProgramFiles || "C:\\Program Files",
+					"Git",
+					"usr",
+					"bin",
+					"false.exe",
+				)
+			: "/bin/false";
 
 /**
  * The environment for git and gh in a worktree: the daemon's own, without
@@ -205,12 +215,13 @@ async function run(
 			process.env.GIT_SSH_COMMAND ||
 			(mode === "write" ? await configured(root, "core.sshCommand") : null) ||
 			"ssh";
+		const env = { ...safeGitEnv(mode, ssh), ...opts.env };
 		const r = await exec(
 			cmd,
 			cmd === "git" ? [...GIT_SAFE_CONFIG, "-C", root, ...args] : args,
 			{
 				cwd: root,
-				env: { ...safeGitEnv(mode, ssh), ...opts.env },
+				env,
 				lane: opts.lane ?? "user",
 				timeoutMs,
 				maxBuffer: opts.maxBuffer ?? 16 * 1024 * 1024,

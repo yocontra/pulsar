@@ -184,7 +184,7 @@ describe("serving the app when Tailscale is not up yet", () => {
 			await daemon.stop();
 			cleanup();
 		}
-	});
+	}, 15_000);
 
 	test("a stopped daemon stops retrying", async () => {
 		const { daemon, ts } = await daemonWith(true);

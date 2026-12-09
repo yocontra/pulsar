@@ -61,7 +61,8 @@ test("CodeWhale MCP snapshots preserve user settings and isolate each launch", a
 				join(root, dir),
 				mcp,
 			);
-			expect((await stat(path)).mode & 0o777).toBe(0o600);
+			if (process.platform !== "win32")
+				expect((await stat(path)).mode & 0o777).toBe(0o600);
 			return JSON.parse(await readFile(path, "utf8"));
 		};
 		const [one, two] = await Promise.all([

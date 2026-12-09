@@ -4,6 +4,7 @@ import { appendFile, mkdir, open, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Daemon } from "../src/daemon.ts";
 import { PiJournalIndex } from "../src/harnesses/pi-child-journal.ts";
+import { socketPathFor } from "../src/paths.ts";
 import {
 	agentClient,
 	registration,
@@ -127,7 +128,7 @@ test("old exact pi child links survive a long journal, the list limit, and a dae
 			if (pid !== process.pid) {
 				await daemon.stop();
 				daemon = new Daemon({
-					socket: join(home, "bus.sock"),
+					socket: socketPathFor(home),
 					db: join(home, "pulsar.db"),
 					scan: false,
 					remote: { mode: "off" },

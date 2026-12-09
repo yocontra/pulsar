@@ -102,7 +102,10 @@ async function manifestSkills(
 				for (const skill of skills) {
 					const entry = {
 						...skill,
-						manifestPath: relative(target, dirname(skill.path)),
+						manifestPath: relative(target, dirname(skill.path)).replaceAll(
+							"\\",
+							"/",
+						),
 					};
 					if (allowed(entry, rule)) out.push(entry);
 				}

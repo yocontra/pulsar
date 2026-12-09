@@ -29,7 +29,12 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { Daemon } from "../src/daemon.ts";
-import { agentClient, registration, startDaemon } from "./helpers.ts";
+import {
+	agentClient,
+	registration,
+	rejectionOf,
+	startDaemon,
+} from "./helpers.ts";
 import { runtimeBinary } from "./mem-harness.ts";
 
 /** The real node (a version-manager shim needs the real HOME, which servers here don't get). */
@@ -652,9 +657,13 @@ describe.skipIf(RECORD)("the SDK client", () => {
 			};
 			expect(bad.isError).toBe(true);
 			expect(bad.content[0]?.text).toContain("Input validation error");
-			await expect(
-				c.request({ method: "prompts/list" } as never, {} as never),
-			).rejects.toThrow(/Method not found/);
+			expect(
+				(
+					await rejectionOf(
+						c.request({ method: "prompts/list" } as never, {} as never),
+					)
+				).message,
+			).toMatch(/Method not found/);
 			const read = await c.readResource({ uri: "pulsar://inbox" });
 			expect(read.contents[0]?.uri).toBe("pulsar://inbox");
 		} finally {

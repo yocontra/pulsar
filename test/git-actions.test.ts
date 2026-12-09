@@ -4,13 +4,12 @@ import {
 	chmodSync,
 	cpSync,
 	mkdtempSync,
-	readFileSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
 	checkOf,
 	commit,
@@ -45,7 +44,7 @@ for (const k of ["AUTHOR", "COMMITTER"]) {
 const gh = fakeGh();
 process.env.FAKE_GH_DIR = gh.dir;
 const PATH = process.env.PATH ?? "";
-process.env.PATH = `${gh.dir}:${PATH}`;
+process.env.PATH = `${gh.dir}${delimiter}${PATH}`;
 
 const SLUG = "acme/demo";
 
@@ -74,11 +73,7 @@ function project() {
 	cpSync(template.bare, bare, { recursive: true });
 	cpSync(template.d, d, { recursive: true });
 	// The copy pushes to its own bare repo, not the template's.
-	const config = join(d, ".git", "config");
-	writeFileSync(
-		config,
-		readFileSync(config, "utf8").replaceAll(template.bare, bare),
-	);
+	g(d, "config", "remote.origin.pushurl", bare);
 	return { d, bare };
 }
 
@@ -563,8 +558,16 @@ describe("PR", () => {
 		expect((await gitStatus("a", d)).gh).toBe("logged_out");
 		forgetPr(root);
 		const gitOnly = tmpFolder();
-		symlinkSync(Bun.which("git")!, join(gitOnly, "git"));
-		process.env.PATH = gitOnly;
+		if (process.platform === "win32") {
+			writeFileSync(
+				join(gitOnly, "git.cmd"),
+				`@echo off\r\n"${Bun.which("git")!}" %*\r\n`,
+			);
+			process.env.PATH = `${gitOnly}${delimiter}${join(process.env.SystemRoot || "C:\\Windows", "System32")}`;
+		} else {
+			symlinkSync(Bun.which("git")!, join(gitOnly, "git"));
+			process.env.PATH = gitOnly;
+		}
 		try {
 			expect(await message(createPr(d, {}))).toBe(
 				"gh is not installed on the agent's machine.",
@@ -572,7 +575,7 @@ describe("PR", () => {
 			forgetPr(root);
 			expect((await gitStatus("a", d)).gh).toBe("missing");
 		} finally {
-			process.env.PATH = `${gh.dir}:${PATH}`;
+			process.env.PATH = `${gh.dir}${delimiter}${PATH}`;
 			forgetPr(root);
 		}
 		gh.set({ prs: {} });

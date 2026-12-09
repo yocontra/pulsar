@@ -18,8 +18,9 @@ import {
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { socketPathFor } from "../src/paths.ts";
 import { readFrames, writeFrame } from "../src/rpc.ts";
-import { builtCli } from "./helpers.ts";
+import { builtCli, childEnv } from "./helpers.ts";
 
 /**
  * The on-demand daemon and the always-on service never run side by side.
@@ -61,27 +62,41 @@ function sandbox(stubExit = 0) {
 	const bin = join(dir, "bin");
 	mkdirSync(bin);
 	const log = join(dir, "stub.log");
-	for (const name of ["launchctl", "systemctl"]) {
+	if (process.platform === "win32") {
+		const stub = join(bin, "schtasks.cjs");
 		writeFileSync(
-			join(bin, name),
-			`#!/bin/sh\necho "${name} $*" >> "${log}"\nexit ${stubExit}\n`,
+			stub,
+			`const fs = require("node:fs");\nfs.appendFileSync(${JSON.stringify(log)}, "schtasks " + process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(${stubExit});\n`,
 		);
-		chmodSync(join(bin, name), 0o755);
+		writeFileSync(
+			join(bin, "schtasks.cmd"),
+			`@echo off\r\n"${node}" "${stub}" %*\r\n`,
+		);
+	} else {
+		for (const name of ["launchctl", "systemctl"]) {
+			writeFileSync(
+				join(bin, name),
+				`#!/bin/sh\necho "${name} $*" >> "${log}"\nexit ${stubExit}\n`,
+			);
+			chmodSync(join(bin, name), 0o755);
+		}
 	}
 	const home = join(dir, "home");
 	const state = join(dir, "state");
 	mkdirSync(home);
 	mkdirSync(state, { mode: 0o700 });
-	const env = {
-		PATH: `${bin}:/usr/bin:/bin`,
-		HOME: home,
-		PULSAR_HOME: state,
-		PULSAR_INSTALL_ROOT: join(dir, "install"),
-		PULSAR_NO_MESH: "1",
-		PULSAR_NO_SCAN: "1",
-	};
+	const env = childEnv(
+		{
+			HOME: home,
+			PULSAR_HOME: state,
+			PULSAR_INSTALL_ROOT: join(dir, "install"),
+			PULSAR_NO_MESH: "1",
+			PULSAR_NO_SCAN: "1",
+		},
+		[bin],
+	);
 	const stubLog = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
-	return { dir, home, state, socket: join(state, "bus.sock"), env, stubLog };
+	return { dir, home, state, socket: socketPathFor(state), env, stubLog };
 }
 
 function cliRun(env: Record<string, string>, args: string[]) {
@@ -95,7 +110,7 @@ function cliRun(env: Record<string, string>, args: string[]) {
 
 async function until<T>(
 	fn: () => T | null | Promise<T | null>,
-	ms = 10_000,
+	ms = 25_000,
 ): Promise<T> {
 	const end = Date.now() + ms;
 	for (;;) {
@@ -129,20 +144,62 @@ function socketPid(path: string): Promise<number | null> {
 }
 
 function writeRecord(s: ReturnType<typeof sandbox>) {
-	const kind = process.platform === "darwin" ? "launchd" : "systemd";
-	const file =
-		kind === "launchd"
-			? join(
-					s.home,
-					"Library",
-					"LaunchAgents",
-					"io.github.yocontra.pulsar.plist",
-				)
-			: join(s.home, ".config", "systemd", "user", "pulsar.service");
+	let kind: string;
+	let file: string;
+	if (process.platform === "darwin") {
+		kind = "launchd";
+		file = join(
+			s.home,
+			"Library",
+			"LaunchAgents",
+			"io.github.yocontra.pulsar.plist",
+		);
+	} else if (process.platform === "win32") {
+		kind = "schtasks";
+		file = join(s.state, "service.vbs");
+	} else {
+		kind = "systemd";
+		file = join(s.home, ".config", "systemd", "user", "pulsar.service");
+	}
 	mkdirSync(join(file, ".."), { recursive: true });
 	writeFileSync(file, "stub");
 	writeFileSync(join(s.state, "service.json"), JSON.stringify({ kind, file }));
 	return file;
+}
+
+/** Start `daemon --service` and wait until it owns `s.socket`. */
+async function startService(s: ReturnType<typeof sandbox>, ms: number) {
+	const service = spawn(node, [cli, "daemon", "--service"], {
+		env: s.env,
+		stdio: ["ignore", "ignore", "pipe"],
+	});
+	children.push(service);
+	let stderr = "";
+	service.stderr.on("data", (chunk) => {
+		stderr = (stderr + chunk).slice(-4000);
+	});
+	try {
+		await until(async () => {
+			if (service.exitCode !== null || service.signalCode !== null)
+				throw Error(
+					`service exited: ${service.exitCode ?? service.signalCode}`,
+				);
+			return (await socketPid(s.socket)) === service.pid ? true : null;
+		}, ms);
+	} catch (cause) {
+		const log = join(s.state, "daemon.log");
+		throw new Error(
+			[
+				"Service did not take over the socket.",
+				stderr,
+				existsSync(log) ? readFileSync(log, "utf8") : "No daemon log",
+			]
+				.filter(Boolean)
+				.join("\n"),
+			{ cause },
+		);
+	}
+	return service;
 }
 
 function socketAnswers(path: string): Promise<boolean> {
@@ -171,21 +228,24 @@ function alive(pid: number): boolean {
  * daemons it started and a stop function.
  */
 function eagerClients(s: ReturnType<typeof sandbox>) {
-	const sock = join(s.state, "bus.sock");
+	const sock = socketPathFor(s.state);
 	const started: ChildProcess[] = [];
 	let checking = false;
-	const timer = setInterval(async () => {
-		if (checking) return;
-		checking = true;
-		try {
-			if (await socketAnswers(sock)) return;
-			const d = spawn(node, [cli, "daemon"], { env: s.env, stdio: "ignore" });
-			children.push(d);
-			started.push(d);
-		} finally {
-			checking = false;
-		}
-	}, 25);
+	const timer = setInterval(
+		async () => {
+			if (checking) return;
+			checking = true;
+			try {
+				if (await socketAnswers(sock)) return;
+				const d = spawn(node, [cli, "daemon"], { env: s.env, stdio: "ignore" });
+				children.push(d);
+				started.push(d);
+			} finally {
+				checking = false;
+			}
+		},
+		process.platform === "win32" ? 200 : 25,
+	);
 	return { started, stop: () => clearInterval(timer) };
 }
 
@@ -209,12 +269,7 @@ describe("service hand-off", () => {
 		expect(ambiguous.code).toBe(1);
 		expect(ambiguous.out).toContain("usage: pulsar interrupt");
 
-		const service = spawn(node, [cli, "daemon", "--service"], {
-			env: s.env,
-			stdio: "ignore",
-		});
-		children.push(service);
-		await until(async () => (await socketPid(s.socket)) === service.pid);
+		const service = await startService(s, 40_000);
 		await until(() => (ondemand.exitCode !== null ? true : null));
 		expect(ondemand.exitCode).toBe(0);
 
@@ -222,26 +277,30 @@ describe("service hand-off", () => {
 		expect(stop.code).toBe(1);
 		expect(stop.out).toContain("runs as a service");
 		expect(await socketPid(s.socket)).toBe(service.pid!);
-	}, 30_000);
+	}, 60_000);
 
-	test("SIGHUP stops the service cleanly and exits 1 so the manager restarts it", async () => {
-		const s = sandbox();
-		const service = spawn(node, [cli, "daemon", "--service"], {
-			env: s.env,
-			stdio: "ignore",
-		});
-		children.push(service);
-		await until(async () => (await socketPid(s.socket)) === service.pid);
-		const { promise: exited, resolve: exit } = Promise.withResolvers<
-			number | null
-		>();
-		service.once("exit", (code) => exit(code));
-		process.kill(service.pid!, "SIGHUP");
-		expect(await exited).toBe(1);
-		expect(readFileSync(join(s.state, "daemon.log"), "utf8")).toContain(
-			"daemon stopping: SIGHUP",
-		);
-	}, 30_000);
+	test.skipIf(process.platform === "win32")(
+		"SIGHUP stops the service cleanly and exits 1 so the manager restarts it",
+		async () => {
+			const s = sandbox();
+			const service = spawn(node, [cli, "daemon", "--service"], {
+				env: s.env,
+				stdio: "ignore",
+			});
+			children.push(service);
+			await until(async () => (await socketPid(s.socket)) === service.pid);
+			const { promise: exited, resolve: exit } = Promise.withResolvers<
+				number | null
+			>();
+			service.once("exit", (code) => exit(code));
+			process.kill(service.pid!, "SIGHUP");
+			expect(await exited).toBe(1);
+			expect(readFileSync(join(s.state, "daemon.log"), "utf8")).toContain(
+				"daemon stopping: SIGHUP",
+			);
+		},
+		30_000,
+	);
 
 	test("a service restart while clients keep starting on-demand daemons ends with the service serving", async () => {
 		// The service manager refuses `kickstart` from the clients (as the
@@ -254,36 +313,7 @@ describe("service hand-off", () => {
 		expect(await until(() => socketPid(socket))).toBe(first.pid!);
 		const clients = eagerClients(s);
 		try {
-			const service = spawn(node, [cli, "daemon", "--service"], {
-				env: s.env,
-				stdio: ["ignore", "ignore", "pipe"],
-			});
-			children.push(service);
-			let stderr = "";
-			service.stderr.on("data", (chunk) => {
-				stderr = (stderr + chunk).slice(-4000);
-			});
-			try {
-				await until(async () => {
-					if (service.exitCode !== null || service.signalCode !== null)
-						throw Error(
-							`service exited: ${service.exitCode ?? service.signalCode}`,
-						);
-					return (await socketPid(socket)) === service.pid ? true : null;
-				}, 30_000);
-			} catch (cause) {
-				const log = join(s.state, "daemon.log");
-				throw new Error(
-					[
-						"Service did not take over the socket.",
-						stderr,
-						existsSync(log) ? readFileSync(log, "utf8") : "No daemon log",
-					]
-						.filter(Boolean)
-						.join("\n"),
-					{ cause },
-				);
-			}
+			const service = await startService(s, 30_000);
 			// Past the old 10 s give-up: the service is still the one serving.
 			await new Promise((r) => setTimeout(r, 12_000));
 			expect(service.exitCode).toBeNull();
@@ -306,7 +336,7 @@ describe("service hand-off", () => {
 			// A `tailscale` CLI that cannot reach tailscaled, first on PATH.
 			writeFileSync(
 				join(s.dir, "bin", "tailscale"),
-				'#!/bin/sh\necho "failed to connect to local Tailscale service" >&2\nexit 1\n',
+				`#!${node}\nconsole.error("failed to connect to local Tailscale service");\nprocess.exit(1);\n`,
 			);
 			chmodSync(join(s.dir, "bin", "tailscale"), 0o755);
 			const env = { ...s.env, PULSAR_REMOTE: "1", PULSAR_HTTP_PORT: "47337" };
@@ -342,7 +372,7 @@ describe("service hand-off", () => {
 					readFileSync(log, "utf8").includes("(retrying in 5 s)"),
 			);
 			expect(d.exitCode).toBeNull();
-		}, 30_000);
+		}, 45_000);
 	}
 
 	test("an on-demand start defers to the installed service", () => {
@@ -353,10 +383,12 @@ describe("service hand-off", () => {
 		expect(s.stubLog()).toContain(
 			process.platform === "darwin"
 				? `launchctl kickstart gui/${uid}/io.github.yocontra.pulsar`
-				: "systemctl --user start pulsar.service",
+				: process.platform === "win32"
+					? "schtasks /Run /TN Pulsar"
+					: "systemctl --user start pulsar.service",
 		);
-		expect(existsSync(join(s.state, "bus.sock"))).toBe(false);
-	});
+		expect(existsSync(socketPathFor(s.state))).toBe(false);
+	}, 15_000);
 
 	test("without a service record nothing defers (other PULSAR_HOME, tests)", async () => {
 		const s = sandbox();
@@ -364,7 +396,7 @@ describe("service hand-off", () => {
 		children.push(d);
 		expect(await until(() => socketPid(s.socket))).toBe(d.pid!);
 		expect(s.stubLog()).toBe("");
-	}, 20_000);
+	}, 45_000);
 
 	test("mesh off removes the recorded service and turns the app off; agent configs stay", () => {
 		const s = sandbox();
@@ -377,7 +409,9 @@ describe("service hand-off", () => {
 		expect(s.stubLog()).toContain(
 			process.platform === "darwin"
 				? `launchctl bootout gui/${uid}/io.github.yocontra.pulsar`
-				: "systemctl --user disable --now pulsar.service",
+				: process.platform === "win32"
+					? "schtasks /Delete /TN Pulsar /F"
+					: "systemctl --user disable --now pulsar.service",
 		);
 		expect(
 			JSON.parse(readFileSync(join(s.state, "settings.json"), "utf8")).remote,
@@ -394,7 +428,9 @@ describe("service hand-off", () => {
 		expect(s.stubLog()).toContain(
 			process.platform === "darwin"
 				? "launchctl bootout"
-				: "systemctl --user disable",
+				: process.platform === "win32"
+					? "schtasks /Delete /TN Pulsar /F"
+					: "systemctl --user disable",
 		);
 	});
 });

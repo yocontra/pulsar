@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { codexAcpPlan } from "../src/harnesses/acp-permission.ts";
 import {
 	CodexPlanReview,
@@ -203,8 +204,10 @@ test("managed Codex reviews a plan and sends the signed choice to the ACP provid
 	});
 	const op = await operator();
 	const provider = join(home, "codex-acp");
-	const fixture = new URL("./fixtures/acp-agent.ts", import.meta.url).pathname;
-	const cli = new URL("../src/cli.ts", import.meta.url).pathname;
+	const fixture = fileURLToPath(
+		new URL("./fixtures/acp-agent.ts", import.meta.url),
+	);
+	const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 	writeFileSync(
 		provider,
 		`#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`,
@@ -212,7 +215,11 @@ test("managed Codex reviews a plan and sends the signed choice to the ACP provid
 	);
 	const bridge = spawn(process.execPath, [cli, "acp", "codex"], {
 		cwd: home,
-		env: { ...process.env, HOME: home, PATH: `${home}:${process.env.PATH}` },
+		env: {
+			...process.env,
+			HOME: home,
+			PATH: `${home}${delimiter}${process.env.PATH}`,
+		},
 		stdio: ["pipe", "pipe", "pipe"],
 	});
 	let output = "";

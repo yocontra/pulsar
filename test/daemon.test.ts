@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 import { DaemonClient } from "../src/client.ts";
 import type { Daemon } from "../src/daemon.ts";
 import { LIMITS } from "../src/daemon.ts";
+import { socketPathFor } from "../src/paths.ts";
 import type {
 	DeliveredMessage,
 	Message,
@@ -10,8 +12,10 @@ import type {
 } from "../src/types.ts";
 import {
 	agentClient,
+	childEnv,
 	operator,
 	registration,
+	rejectionOf,
 	roundTrip,
 	startDaemon,
 	until,
@@ -132,12 +136,16 @@ describe("presence (goal 1)", () => {
 			wake: false,
 			status: false,
 		});
-		await expect(
-			source.client.call("wait", {
-				for: `idle:${agent.name}`,
-				timeoutSeconds: 30,
-			}),
-		).rejects.toThrow("does not currently report turn status");
+		expect(
+			(
+				await rejectionOf(
+					source.client.call("wait", {
+						for: `idle:${agent.name}`,
+						timeoutSeconds: 30,
+					}),
+				)
+			).message,
+		).toContain("does not currently report turn status");
 	});
 
 	test("names are unique and readable", async () => {
@@ -220,9 +228,13 @@ describe("multicast and broadcast (goals 3, 4)", () => {
 
 	test("no match is an error, not a silent drop", async () => {
 		const sender = await spawnAgent();
-		await expect(
-			sender.client.call("send", { to: "project=nope", body: "x" }),
-		).rejects.toThrow(/no live agent/);
+		expect(
+			(
+				await rejectionOf(
+					sender.client.call("send", { to: "project=nope", body: "x" }),
+				)
+			).message,
+		).toMatch(/no live agent/);
 	});
 });
 
@@ -313,7 +325,7 @@ describe("delivery rules", () => {
 	test("the CLI reports a refused delivery to a waiting sender", async () => {
 		const target = await spawnAgent();
 		await target.client.call("set_identity", { inbound: "refuse" });
-		const cli = new URL("../src/cli.ts", import.meta.url).pathname;
+		const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 		const proc = Bun.spawn(
 			[
 				process.execPath,
@@ -326,7 +338,7 @@ describe("delivery rules", () => {
 				"1",
 			],
 			{
-				env: { HOME: home, PULSAR_HOME: home, PATH: process.env.PATH },
+				env: childEnv({ HOME: home, PULSAR_HOME: home }),
 				stdout: "pipe",
 				stderr: "pipe",
 			},
@@ -334,15 +346,15 @@ describe("delivery rules", () => {
 		expect(await proc.exited).toBe(0);
 		expect(await new Response(proc.stderr).text()).toBe("");
 		expect(await new Response(proc.stdout).text()).toContain("was refused");
-	});
+	}, 15_000);
 
 	test("the wait CLI requires an explicit condition and reads the current idle status", async () => {
-		const cli = new URL("../src/cli.ts", import.meta.url).pathname;
+		const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 		const target = await spawnAgent();
 		await target.client.call("set_status", { status: "idle" });
 		const run = (...args: string[]) =>
 			Bun.spawn([process.execPath, cli, "wait", ...args], {
-				env: { PULSAR_HOME: home, HOME: home, PATH: process.env.PATH },
+				env: childEnv({ PULSAR_HOME: home, HOME: home }),
 				stdout: "pipe",
 				stderr: "pipe",
 			});
@@ -358,7 +370,7 @@ describe("delivery rules", () => {
 		expect(await new Response(result.stdout).text()).toContain(
 			`${target.agent.name} is idle.`,
 		);
-	});
+	}, 15_000);
 
 	test("idle notice", async () => {
 		const a = await spawnAgent();
@@ -406,9 +418,10 @@ describe("delivery rules", () => {
 		await second.client.call("set_identity", { name: "audit-second" });
 		await first.client.call("set_status", { status: "idle" });
 		await second.client.call("set_status", { status: "busy" });
-		await expect(
-			observer.client.call("wait", { for: "idle:audit-*" }),
-		).rejects.toThrow("matches 2 agents");
+		expect(
+			(await rejectionOf(observer.client.call("wait", { for: "idle:audit-*" })))
+				.message,
+		).toContain("matches 2 agents");
 		const waiting = observer.client.call<{ event: string; agent: PublicAgent }>(
 			"wait",
 			{ for: `idle:${second.agent.id}`, timeoutSeconds: 5 },
@@ -503,9 +516,13 @@ describe("delivery rules", () => {
 		await spawnAgent();
 		for (let i = 0; i < LIMITS.broadcastsPerMinute; i++)
 			await sender.client.call("send", { to: "*", body: `n${i}` });
-		await expect(
-			sender.client.call("send", { to: "*", body: "one too many" }),
-		).rejects.toThrow(/broadcasts a minute/);
+		expect(
+			(
+				await rejectionOf(
+					sender.client.call("send", { to: "*", body: "one too many" }),
+				)
+			).message,
+		).toMatch(/broadcasts a minute/);
 	});
 
 	test("inbox cap refuses past the limit", async () => {
@@ -560,7 +577,7 @@ async function startDaemonAt(home: string) {
 	const { Daemon } = await import("../src/daemon.ts");
 	const { join } = await import("node:path");
 	const d = new Daemon({
-		socket: join(home, "bus.sock"),
+		socket: socketPathFor(home),
 		db: join(home, "pulsar.db"),
 		scan: false,
 	});
@@ -612,11 +629,19 @@ describe("identity safety", () => {
 
 	test("one MCP connection owns a session id", async () => {
 		await spawnAgent({ harness: "codex", role: "mcp", sessionId: "thread-x" });
-		await expect(
-			agentClient(
-				registration({ harness: "codex", role: "mcp", sessionId: "thread-x" }),
-			),
-		).rejects.toThrow(/already served/);
+		expect(
+			(
+				await rejectionOf(
+					agentClient(
+						registration({
+							harness: "codex",
+							role: "mcp",
+							sessionId: "thread-x",
+						}),
+					),
+				)
+			).message,
+		).toMatch(/already served/);
 	});
 });
 

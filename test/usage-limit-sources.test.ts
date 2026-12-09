@@ -3,7 +3,15 @@
  * Claude Code's cached `/usage` answer and OpenCode Go hard stops in
  * OpenCode's database. All samples are synthetic.
  */
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	setDefaultTimeout,
+	spyOn,
+	test,
+} from "bun:test";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -30,6 +38,8 @@ import { rootsIn } from "./usage-fixtures.ts";
 const { DatabaseSync } = createRequire(import.meta.url)(
 	"node:sqlite",
 ) as typeof import("node:sqlite");
+
+setDefaultTimeout(20_000);
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;

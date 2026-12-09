@@ -13,7 +13,7 @@ import { EventHub } from "../src/http/events.ts";
 import type { Subscription } from "../src/http/wire.ts";
 import { PulsarService } from "../src/service/index.ts";
 import { Store } from "../src/store.ts";
-import { cleanupRepos, g, gitRepo } from "./git-repo.ts";
+import { cleanupReposAsync, g, gitRepo } from "./git-repo.ts";
 import { until } from "./helpers.ts";
 import { claudeLine, rootsIn, write } from "./usage-fixtures.ts";
 
@@ -46,12 +46,12 @@ beforeEach(() => {
 	hub.start();
 });
 
-afterEach(() => {
+afterEach(async () => {
 	hub.stop();
 	service.stop();
 	store.close();
 	rmSync(dir, { recursive: true, force: true });
-	cleanupRepos();
+	await cleanupReposAsync();
 });
 
 /**

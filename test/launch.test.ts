@@ -343,87 +343,97 @@ describe("launch params and commands", () => {
 		workspace: "current",
 	};
 
-	test("new launches prefer installed ACP and preserve native fallback", () => {
-		const bin = mkdtempSync(join(root, "launch-modes-"));
-		const entries = [
-			["claude", "claude", "claude-agent-acp"],
-			["codex", "codex", "codex-acp"],
-			["opencode", "opencode", "opencode"],
-			["pi", "pi", "pi-acp"],
-			["antigravity", "agy", "agy"],
-		] as const;
-		const shell = (harness: LaunchHarness) =>
-			execFileSync("/bin/sh", ["-c", harnessCommand(harness)], {
-				env: { PATH: bin },
-				encoding: "utf8",
-			}).trim();
-		for (const [, binName] of entries)
+	test.skipIf(process.platform === "win32")(
+		"new launches prefer installed ACP and preserve native fallback",
+		() => {
+			const bin = mkdtempSync(join(root, "launch-modes-"));
+			const entries = [
+				["claude", "claude", "claude-agent-acp"],
+				["codex", "codex", "codex-acp"],
+				["opencode", "opencode", "opencode"],
+				["pi", "pi", "pi-acp"],
+				["antigravity", "agy", "agy"],
+			] as const;
+			const shell = (harness: LaunchHarness) =>
+				execFileSync("/bin/sh", ["-c", harnessCommand(harness)], {
+					env: { PATH: bin },
+					encoding: "utf8",
+				}).trim();
+			for (const [, binName] of entries)
+				writeFileSync(
+					join(bin, binName),
+					`#!/bin/sh\nprintf '%s' '${binName}'\n`,
+					{
+						mode: 0o755,
+					},
+				);
 			writeFileSync(
-				join(bin, binName),
-				`#!/bin/sh\nprintf '%s' '${binName}'\n`,
-				{
-					mode: 0o755,
-				},
+				join(bin, "pulsar"),
+				'#!/bin/sh\nprintf \'%s %s\' "$1" "$2"\n',
+				{ mode: 0o755 },
 			);
-		writeFileSync(
-			join(bin, "pulsar"),
-			'#!/bin/sh\nprintf \'%s %s\' "$1" "$2"\n',
-			{ mode: 0o755 },
-		);
-		expect(shell("claude")).toBe("claude");
-		expect(shell("codex")).toBe("codex");
-		expect(shell("pi")).toBe("pi");
-		for (const [id, binName, acp] of entries) {
-			if (binName !== acp)
-				writeFileSync(join(bin, acp), "#!/bin/sh\n", { mode: 0o755 });
-			expect(shell(id)).toBe(`acp ${id}`);
-		}
-		rmSync(join(bin, "pulsar"));
-		expect(shell("opencode")).toBe("opencode");
-		expect(shell("antigravity")).toBe("agy");
-		expect(harnessCommand("omp")).toBe("exec omp");
-		expect(harnessCommand("antigravity", undefined, true)).toBe("exec agy");
-		expect(harnessCommand("copilot")).toBe("exec pulsar acp copilot");
-	});
+			expect(shell("claude")).toBe("claude");
+			expect(shell("codex")).toBe("codex");
+			expect(shell("pi")).toBe("pi");
+			for (const [id, binName, acp] of entries) {
+				if (binName !== acp)
+					writeFileSync(join(bin, acp), "#!/bin/sh\n", { mode: 0o755 });
+				expect(shell(id)).toBe(`acp ${id}`);
+			}
+			rmSync(join(bin, "pulsar"));
+			expect(shell("opencode")).toBe("opencode");
+			expect(shell("antigravity")).toBe("agy");
+			expect(harnessCommand("omp")).toBe("exec omp");
+			expect(harnessCommand("antigravity", undefined, true)).toBe("exec agy");
+			expect(harnessCommand("copilot")).toBe("exec pulsar acp copilot");
+		},
+	);
 
-	test("a bundled extension accompanies only native pi and OMP launch args", () => {
-		const extension = "/a path/reader's extension.js";
-		const bin = mkdtempSync(join(root, "launch-extensions-"));
-		for (const command of ["pi", "omp", "pulsar"])
-			writeFileSync(join(bin, command), "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", {
-				mode: 0o755,
-			});
-		const run = (command: string) =>
-			execFileSync("/bin/sh", ["-c", command], {
-				env: { PATH: bin },
-				encoding: "utf8",
-			})
-				.trimEnd()
-				.split("\n");
-		expect(run(harnessCommand("pi", undefined, false, extension))).toEqual([
-			"--extension",
-			extension,
-		]);
-		expect(
-			run(
-				harnessCommand(
-					"omp",
-					["omp", "--session", "existing"],
-					false,
-					extension,
+	test.skipIf(process.platform === "win32")(
+		"a bundled extension accompanies only native pi and OMP launch args",
+		() => {
+			const extension = "/a path/reader's extension.js";
+			const bin = mkdtempSync(join(root, "launch-extensions-"));
+			for (const command of ["pi", "omp", "pulsar"])
+				writeFileSync(
+					join(bin, command),
+					"#!/bin/sh\nprintf '%s\\n' \"$@\"\n",
+					{
+						mode: 0o755,
+					},
+				);
+			const run = (command: string) =>
+				execFileSync("/bin/sh", ["-c", command], {
+					env: { PATH: bin },
+					encoding: "utf8",
+				})
+					.trimEnd()
+					.split("\n");
+			expect(run(harnessCommand("pi", undefined, false, extension))).toEqual([
+				"--extension",
+				extension,
+			]);
+			expect(
+				run(
+					harnessCommand(
+						"omp",
+						["omp", "--session", "existing"],
+						false,
+						extension,
+					),
 				),
-			),
-		).toEqual(["--session", "existing", "--extension", extension]);
-		writeFileSync(join(bin, "pi-acp"), "#!/bin/sh\n", { mode: 0o755 });
-		expect(run(harnessCommand("pi", undefined, false, extension))).toEqual([
-			"acp",
-			"pi",
-		]);
-		expect(run(harnessCommand("pi", undefined, true, extension))).toEqual([
-			"--extension",
-			extension,
-		]);
-	});
+			).toEqual(["--session", "existing", "--extension", extension]);
+			writeFileSync(join(bin, "pi-acp"), "#!/bin/sh\n", { mode: 0o755 });
+			expect(run(harnessCommand("pi", undefined, false, extension))).toEqual([
+				"acp",
+				"pi",
+			]);
+			expect(run(harnessCommand("pi", undefined, true, extension))).toEqual([
+				"--extension",
+				extension,
+			]);
+		},
+	);
 
 	test("pi's project and user settings identify only the actual Pulsar package or extension", async () => {
 		const dir = mkdtempSync(join(root, "pi-launch-packages-"));
@@ -1280,14 +1290,17 @@ describe("the installed-harness probe", () => {
 	const installed = (o: LaunchOptions) =>
 		o.harnesses.filter((h) => h.installed).map((h) => h.id);
 
-	test("escape codes, a banner and stderr noise hide no harness", async () => {
-		const f = fakeShell();
-		const o = await launches(f.sh, {}).options();
-		expect(o.checked).toBe(true);
-		expect(installed(o)).toEqual(["claude", "codex"]);
-		expect(o.harnesses.find((h) => h.id === "claude")?.mode).toBe("native");
-		expect(o.harnesses.find((h) => h.id === "codex")?.mode).toBe("acp");
-	});
+	test.skipIf(process.platform === "win32")(
+		"escape codes, a banner and stderr noise hide no harness",
+		async () => {
+			const f = fakeShell();
+			const o = await launches(f.sh, {}).options();
+			expect(o.checked).toBe(true);
+			expect(installed(o)).toEqual(["claude", "codex"]);
+			expect(o.harnesses.find((h) => h.id === "claude")?.mode).toBe("native");
+			expect(o.harnesses.find((h) => h.id === "codex")?.mode).toBe("acp");
+		},
+	);
 
 	test("the marked lines are read anywhere in the output, escapes stripped", () => {
 		const out =
@@ -1296,42 +1309,51 @@ describe("the installed-harness probe", () => {
 		expect([...parseProbe(out)]).toEqual(["claude", "pi"]);
 	});
 
-	test("a slow login shell: reads say not checked yet, then its answer is kept", async () => {
-		const f = fakeShell();
-		writeFileSync(f.slow, "1");
-		const l = launches(f.sh, { probeMs: 5000, probeWaitMs: 200 });
-		const first = await l.options();
-		expect(first.checked).toBe(false);
-		expect(installed(first)).toEqual([]);
-		await until(async () => (await l.options()).checked === true, 4000);
-		expect(installed(await l.options())).toEqual(["claude", "codex"]);
-		expect(f.runs()).toBe(1);
-	});
+	test.skipIf(process.platform === "win32")(
+		"a slow login shell: reads say not checked yet, then its answer is kept",
+		async () => {
+			const f = fakeShell();
+			writeFileSync(f.slow, "1");
+			const l = launches(f.sh, { probeMs: 5000, probeWaitMs: 200 });
+			const first = await l.options();
+			expect(first.checked).toBe(false);
+			expect(installed(first)).toEqual([]);
+			await until(async () => (await l.options()).checked === true, 4000);
+			expect(installed(await l.options())).toEqual(["claude", "codex"]);
+			expect(f.runs()).toBe(1);
+		},
+	);
 
-	test("a probe that timed out is not kept; the next read asks again", async () => {
-		const f = fakeShell();
-		// A normal catalog probe starts dozens of shell commands. Leave it
-		// time to finish even on a busy machine; only the first run hangs.
-		writeFileSync(f.slow, "timeout");
-		const l = launches(f.sh, { probeMs: 1500, probeWaitMs: 3000 });
-		expect((await l.options()).checked).toBe(false);
-		writeFileSync(f.slow, "");
-		const o = await l.options();
-		expect(o.checked).toBe(true);
-		expect(installed(o)).toEqual(["claude", "codex"]);
-		expect(f.runs()).toBe(2);
-		// A finished probe is kept.
-		await l.options();
-		expect(f.runs()).toBe(2);
-	});
+	test.skipIf(process.platform === "win32")(
+		"a probe that timed out is not kept; the next read asks again",
+		async () => {
+			const f = fakeShell();
+			// A normal catalog probe starts dozens of shell commands. Leave it
+			// time to finish even on a busy machine; only the first run hangs.
+			writeFileSync(f.slow, "timeout");
+			const l = launches(f.sh, { probeMs: 1500, probeWaitMs: 3000 });
+			expect((await l.options()).checked).toBe(false);
+			writeFileSync(f.slow, "");
+			const o = await l.options();
+			expect(o.checked).toBe(true);
+			expect(installed(o)).toEqual(["claude", "codex"]);
+			expect(f.runs()).toBe(2);
+			// A finished probe is kept.
+			await l.options();
+			expect(f.runs()).toBe(2);
+		},
+	);
 
-	test("reads at the same time share one login shell", async () => {
-		const f = fakeShell();
-		const l = launches(f.sh, {});
-		const all = await Promise.all([l.options(), l.options(), l.options()]);
-		for (const o of all) expect(installed(o)).toEqual(["claude", "codex"]);
-		expect(f.runs()).toBe(1);
-	});
+	test.skipIf(process.platform === "win32")(
+		"reads at the same time share one login shell",
+		async () => {
+			const f = fakeShell();
+			const l = launches(f.sh, {});
+			const all = await Promise.all([l.options(), l.options(), l.options()]);
+			for (const o of all) expect(installed(o)).toEqual(["claude", "codex"]);
+			expect(f.runs()).toBe(1);
+		},
+	);
 });
 
 test("a relay drops expired launches after it stops following them", async () => {
@@ -1444,29 +1466,32 @@ describe("who may launch", () => {
 		).toBe("forbidden");
 	});
 
-	test("options list folders agents used and harnesses a login shell finds", async () => {
-		const cwd = join(HOME, "options-project");
-		mkdirSync(cwd);
-		home.service.registry.upsert({
-			...registration({ sessionId: "options-project", cwd }),
-			meta: {},
-			registered: false,
-		});
-		const o = (await home.service.launches.read(VERIFIED, null, {
-			op: "launch.options",
-		})) as LaunchOptions;
-		expect(o.machine).toBe("home");
-		expect(o.home).toBe(HOME);
-		expect(o.projects.some((x) => x.path === cwd)).toBe(true);
-		expect(o.harnesses.map((h) => h.id)).toEqual(
-			Object.keys(LAUNCH_HARNESSES) as LaunchHarness[],
-		);
-		// The login shell's PATH (the temp HOME's profile), not the daemon's.
-		expect(o.harnesses.find((h) => h.id === "codex")?.installed).toBe(true);
-		expect(o.harnesses.find((h) => h.id === "antigravity")?.installed).toBe(
-			true,
-		);
-	});
+	test.skipIf(process.platform === "win32")(
+		"options list folders agents used and harnesses a login shell finds",
+		async () => {
+			const cwd = join(HOME, "options-project");
+			mkdirSync(cwd);
+			home.service.registry.upsert({
+				...registration({ sessionId: "options-project", cwd }),
+				meta: {},
+				registered: false,
+			});
+			const o = (await home.service.launches.read(VERIFIED, null, {
+				op: "launch.options",
+			})) as LaunchOptions;
+			expect(o.machine).toBe("home");
+			expect(o.home).toBe(HOME);
+			expect(o.projects.some((x) => x.path === cwd)).toBe(true);
+			expect(o.harnesses.map((h) => h.id)).toEqual(
+				Object.keys(LAUNCH_HARNESSES) as LaunchHarness[],
+			);
+			// The login shell's PATH (the temp HOME's profile), not the daemon's.
+			expect(o.harnesses.find((h) => h.id === "codex")?.installed).toBe(true);
+			expect(o.harnesses.find((h) => h.id === "antigravity")?.installed).toBe(
+				true,
+			);
+		},
+	);
 });
 
 describe.skipIf(!HAS_TMUX)("launching on another machine", () => {

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { Federation } from "../src/federation/index.ts";
 import { PoolMembers } from "../src/federation/members.ts";
 import type { GitStatus } from "../src/http/wire.ts";
@@ -32,7 +32,7 @@ for (const k of ["AUTHOR", "COMMITTER"]) {
 }
 const gh = fakeGh();
 process.env.FAKE_GH_DIR = gh.dir;
-process.env.PATH = `${gh.dir}:${process.env.PATH ?? ""}`;
+process.env.PATH = `${gh.dir}${delimiter}${process.env.PATH ?? ""}`;
 
 const OWNER = "me@example.com";
 const TAILNET_RP = "tail-fake.ts.net";

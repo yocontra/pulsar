@@ -1,6 +1,6 @@
 import { lstat, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, posix } from "node:path";
 import { type ExecResult, exec, type Lane } from "../exec.ts";
 import { currentCli } from "../paths.ts";
 import { freshProcessSnapshot, type ProcessInfo } from "../processes.ts";
@@ -16,44 +16,48 @@ export function antigravityConversations(home = process.env.HOME || homedir()) {
 
 /** lsof can report several open history databases. Only bind an unambiguous one. */
 export function antigravityFiles(output: string, directory: string) {
+	const norm = (p: string) => p.replaceAll("\\", "/");
+	const dir = norm(directory);
+	const root = posix.dirname(dir);
 	let fd = "";
 	let cwd: string | null = null;
 	const sessions = new Set<string>();
 	const logs = new Set<string>();
 	const presence = new Set<string>();
 	const stores = new Set<string>();
-	const presenceDir = join(dirname(directory), "presence");
+	const presenceDir = posix.join(root, "presence");
+	const logDir = posix.join(root, "log");
 	for (const line of output.split("\n")) {
 		if (line.startsWith("f")) fd = line.slice(1);
-		if (!line.startsWith("n/")) continue;
-		const path = line.slice(1);
+		if (!/^n(?:\/|[A-Za-z]:[\\/])/.test(line)) continue;
+		const path = norm(line.slice(1));
 		if (fd === "cwd") cwd = path;
 		if (
 			(fd === "1" || fd === "2") &&
-			dirname(path) === join(dirname(directory), "log") &&
-			/^cli-\d{8}_\d{6}\.log$/.test(basename(path))
+			posix.dirname(path) === logDir &&
+			/^cli-\d{8}_\d{6}\.log$/.test(posix.basename(path))
 		)
 			logs.add(path);
 		if (!/^\d+$/.test(fd)) continue;
-		const folder = dirname(path);
-		const store = dirname(folder);
+		const folder = posix.dirname(path);
+		const store = posix.dirname(folder);
 		// A conversation database or presence lock scopes the process to its native store.
 		if (
 			store.endsWith("/.gemini/antigravity-cli") &&
-			((basename(folder) === "presence" &&
+			((posix.basename(folder) === "presence" &&
 				path.endsWith(".lock") &&
-				ANTIGRAVITY_SESSION_ID.test(basename(path, ".lock"))) ||
-				(basename(folder) === "conversations" &&
+				ANTIGRAVITY_SESSION_ID.test(posix.basename(path, ".lock"))) ||
+				(posix.basename(folder) === "conversations" &&
 					path.endsWith(".db") &&
-					ANTIGRAVITY_SESSION_ID.test(basename(path, ".db"))))
+					ANTIGRAVITY_SESSION_ID.test(posix.basename(path, ".db"))))
 		)
 			stores.add(store);
-		if (dirname(path) === presenceDir && path.endsWith(".lock")) {
-			const id = basename(path, ".lock");
+		if (posix.dirname(path) === presenceDir && path.endsWith(".lock")) {
+			const id = posix.basename(path, ".lock");
 			if (ANTIGRAVITY_SESSION_ID.test(id)) presence.add(id);
 		}
-		if (dirname(path) !== directory) continue;
-		const id = basename(path, ".db");
+		if (posix.dirname(path) !== dir) continue;
+		const id = posix.basename(path, ".db");
 		if (path.endsWith(".db") && ANTIGRAVITY_SESSION_ID.test(id))
 			sessions.add(id);
 	}
@@ -62,7 +66,7 @@ export function antigravityFiles(output: string, directory: string) {
 		sessions: [...sessions],
 		presence: [...presence],
 		log: logs.size === 1 ? [...logs][0]! : null,
-		...(stores.size === 1 && !stores.has(dirname(directory)) && logs.size === 0
+		...(stores.size === 1 && !stores.has(root) && logs.size === 0
 			? { foreignStore: true }
 			: {}),
 	};
@@ -158,7 +162,11 @@ export function nativeAntigravityProcess(args: string) {
 
 /** Verify an already-addressed host without enumerating unrelated processes. */
 export async function nativeAntigravityPid(pid: number, run = exec) {
-	if (!Number.isSafeInteger(pid) || pid <= 1 || process.platform === "win32")
+	if (
+		!Number.isSafeInteger(pid) ||
+		pid <= 1 ||
+		(process.platform === "win32" && run === exec)
+	)
 		return false;
 	const result = await run(
 		process.platform === "darwin" ? "/bin/ps" : "ps",

@@ -7,7 +7,12 @@ import { acpToolProof } from "../src/harnesses/acp-tool-scope.ts";
 import { acpTranscriptPath } from "../src/harnesses/acp-transcript.ts";
 import { QwenToolScopes } from "../src/harnesses/qwen-tool-scope.ts";
 import { PROTOCOL_VERSION } from "../src/types.ts";
-import { agentClient, registration, startDaemon } from "./helpers.ts";
+import {
+	agentClient,
+	registration,
+	rejectionOf,
+	startDaemon,
+} from "./helpers.ts";
 
 test("Qwen hook binds each invocation to its actor, input, root and immutable parent chain", async () => {
 	const h = await startDaemon();
@@ -173,16 +178,22 @@ test("previous Qwen workers and borrowed CLI roots cannot perform unscoped agent
 		const oldMcp = new DaemonClient();
 		clients.push(oldMcp);
 		await oldMcp.connect(false);
-		await expect(
-			oldMcp.call("hello", {
-				protocol: PROTOCOL_VERSION,
-				registration: { ...reg, role: "mcp" },
-			}),
-		).rejects.toThrow("scoped");
+		expect(
+			(
+				await rejectionOf(
+					oldMcp.call("hello", {
+						protocol: PROTOCOL_VERSION,
+						registration: { ...reg, role: "mcp" },
+					}),
+				)
+			).message,
+		).toContain("scoped");
 		const oldCli = await agentClient({ ...reg, role: "cli" });
 		clients.push(oldCli.client);
 		for (const method of ["inbox", "whoami", "set_identity", "send"])
-			await expect(oldCli.client.call(method, {})).rejects.toThrow("verify");
+			expect(
+				(await rejectionOf(oldCli.client.call(method, {}))).message,
+			).toContain("verify");
 	} finally {
 		for (const client of clients) client.close();
 		await h.daemon.stop();

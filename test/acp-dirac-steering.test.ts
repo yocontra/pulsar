@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
 	diracTaskJournal,
 	diracWhisperReceipt,
@@ -74,7 +75,7 @@ test("a sent Dirac id must identify the exact user message for this session and 
 test("a managed Dirac provider shell cannot inherit a parent session or fall back to the operator", async () => {
 	const { startDaemon } = await import("./helpers.ts");
 	const { home, daemon, cleanup } = await startDaemon();
-	const cli = new URL("../src/cli.ts", import.meta.url).pathname;
+	const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 	const result = join(home, "shell-result");
 	await writeFile(
 		join(home, "dirac"),
@@ -89,7 +90,7 @@ exit 1
 			cwd: home,
 			env: {
 				...process.env,
-				PATH: `${home}:${process.env.PATH}`,
+				PATH: `${home}${delimiter}${process.env.PATH}`,
 				// Starting Dirac from another managed tool must also isolate it.
 				PULSAR_ACP_IDENTITY: join(home, "unrelated-session.json"),
 			},
@@ -111,9 +112,10 @@ test("a late Dirac whisper confirms its own message when the next prompt is refu
 	const { operator, startDaemon, until } = await import("./helpers.ts");
 	const { home, daemon, cleanup } = await startDaemon();
 	const op = await operator();
-	const cli = new URL("../src/cli.ts", import.meta.url).pathname;
-	const fixture = new URL("./fixtures/dirac-retained.ts", import.meta.url)
-		.pathname;
+	const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+	const fixture = fileURLToPath(
+		new URL("./fixtures/dirac-retained.ts", import.meta.url),
+	);
 	const session = "a95ffd69-7c24-4e72-a594-925712608378";
 	const agent = `dirac:${session}`;
 	await mkdir(join(home, "acp-session-runtime-configs"));
@@ -127,13 +129,15 @@ test("a late Dirac whisper confirms its own message when the next prompt is refu
 		`#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`,
 		{ mode: 0o700 },
 	);
+	const refuseTrigger = join(home, "refuse-next-prompt");
 	const bridge = Bun.spawn([process.execPath, cli, "acp", "dirac"], {
 		cwd: home,
 		env: {
 			...process.env,
 			HOME: home,
-			PATH: `${home}:${process.env.PATH}`,
+			PATH: `${home}${delimiter}${process.env.PATH}`,
 			DIRAC_DATA_DIR: home,
+			DIRAC_REFUSE_FILE: refuseTrigger,
 		},
 		stdin: "pipe",
 		stdout: "ignore",
@@ -154,7 +158,8 @@ test("a late Dirac whisper confirms its own message when the next prompt is refu
 		const { message: next } = await send("Reject this prompt");
 		await until(() => receipt(held.id)?.state === "delivered");
 		expect(receipt(held.id)?.detail).toContain("later turn");
-		process.kill(daemon.service.registry.get(agent)!.pid!, "SIGUSR1");
+		if (process.platform === "win32") await writeFile(refuseTrigger, "1");
+		else process.kill(daemon.service.registry.get(agent)!.pid!, "SIGUSR1");
 		await until(() => daemon.service.registry.get(agent)?.status === "idle");
 		expect(receipt(next.id)).toMatchObject({
 			state: "queued",

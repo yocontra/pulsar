@@ -8,9 +8,10 @@ import {
 	statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { DaemonClient } from "../src/client.ts";
 import { Daemon, type DaemonOptions } from "../src/daemon.ts";
+import { socketPathFor } from "../src/paths.ts";
 import type {
 	DeliveredMessage,
 	PublicAgent,
@@ -39,7 +40,7 @@ export async function startDaemon(opts: DaemonOptions = {}) {
 	};
 	try {
 		const daemon = new Daemon({
-			socket: join(home, "bus.sock"),
+			socket: socketPathFor(home),
 			db: join(home, "pulsar.db"),
 			scan: false,
 			remote: { mode: "off" },
@@ -111,7 +112,7 @@ export async function roundTrip(client: DaemonClient) {
 
 export async function until(
 	check: () => boolean | Promise<boolean>,
-	ms = 2000,
+	ms = process.platform === "win32" ? 5000 : 2000,
 ) {
 	const end = Date.now() + ms;
 	while (Date.now() < end) {
@@ -165,4 +166,42 @@ export function builtCli(): string {
 		chmodSync(cli, 0o755);
 	}
 	return cli;
+}
+
+const WIN_STRIP_ENV =
+	/^(?:PATH|HOME|USERPROFILE|PULSAR_.*|XDG_.*|CLAUDE_.*|CODEX_.*|ANTIGRAVITY_.*|PI_.*|OMP_.*|OPENCODE_.*|CURSOR_.*|DIRAC_.*|KIMI_.*|QWEN_.*|VIBE_.*|GH_.*|GIT_.*|NODE_EXTRA_CA_CERTS|NO_COLOR|TZ|LC_.*|LANG)$/i;
+
+/**
+ * A minimal environment for a child pulsar: on Windows, keep the host's
+ * system/runtime environment (TEMP, SystemRoot, PSModulePath, etc.) while
+ * stripping Pulsar/harness test variables so child tools run normally.
+ */
+export function childEnv(
+	env: Record<string, string>,
+	pathDirs: string[] = [],
+): Record<string, string> {
+	if (process.platform !== "win32")
+		return { PATH: [...pathDirs, "/usr/bin", "/bin"].join(":"), ...env };
+	const out: Record<string, string> = {};
+	for (const [k, v] of Object.entries(process.env)) {
+		if (v !== undefined && !WIN_STRIP_ENV.test(k)) out[k] = v;
+	}
+	out.PATH = [...pathDirs, process.env.PATH ?? ""]
+		.filter(Boolean)
+		.join(delimiter);
+	if (env.HOME && !env.USERPROFILE) out.USERPROFILE = env.HOME;
+	return { ...out, ...env };
+}
+
+/**
+ * Awaits a rejecting promise directly (bun:test's `.rejects` matcher can
+ * stall Windows named-pipe / stdio reads in Bun 1.4.x).
+ */
+export async function rejectionOf(p: Promise<unknown>): Promise<Error> {
+	try {
+		await p;
+	} catch (e) {
+		return e as Error;
+	}
+	throw new Error("expected promise to reject, but it resolved");
 }

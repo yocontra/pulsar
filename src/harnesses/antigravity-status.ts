@@ -63,8 +63,20 @@ function savedWorkspace(uris: unknown): string | null {
 					if (
 						url.protocol === "file:" &&
 						(!url.hostname || url.hostname === "localhost")
-					)
-						return fileURLToPath(url);
+					) {
+						try {
+							return fileURLToPath(url);
+						} catch {
+							if (
+								process.platform === "win32" &&
+								url.pathname.startsWith("/") &&
+								!/^\/[A-Za-z]:/.test(url.pathname)
+							) {
+								const decoded = decodeURIComponent(url.pathname);
+								if (!decoded.includes("\0")) return decoded;
+							}
+						}
+					}
 				} catch {
 					// Another workspace in the list can still identify the local project.
 				}

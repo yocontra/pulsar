@@ -95,10 +95,24 @@ async function latestMode(
 	return null;
 }
 
-const cache = new Map<string, { version: string; mode: string | null }>();
+const cache = new Map<
+	string,
+	{ version: string; tail: Buffer; mode: string | null }
+>();
 
 function revision(s: Stats): string {
 	return `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
+}
+
+async function tailFingerprint(
+	file: FileHandle,
+	size: number,
+): Promise<Buffer> {
+	const len = Math.min(size, 512);
+	if (len <= 0) return Buffer.alloc(0);
+	const buf = Buffer.allocUnsafe(len);
+	const { bytesRead } = await file.read(buf, 0, len, size - len);
+	return bytesRead === len ? buf : buf.subarray(0, bytesRead);
 }
 
 /** Read the most recent host-authored mode without retaining large tool records. */
@@ -114,8 +128,9 @@ export async function readRecordedMode(
 		const before = await file.stat();
 		if (!before.isFile()) return null;
 		const version = revision(before);
+		const tail = await tailFingerprint(file, before.size);
 		const hit = cache.get(key);
-		if (hit?.version === version) return hit.mode;
+		if (hit?.version === version && hit.tail.equals(tail)) return hit.mode;
 		const mode = await latestMode(file, harness, before.size, sessionId);
 		// An append after this snapshot is safe. Drop the cache if the file
 		// changed while it was read so the next request sees the new rows.
@@ -123,7 +138,7 @@ export async function readRecordedMode(
 		if (revision(after) === version) {
 			cache.delete(key);
 			if (cache.size === CACHE_SIZE) cache.delete(cache.keys().next().value!);
-			cache.set(key, { version, mode });
+			cache.set(key, { version, tail, mode });
 		} else if (after.size <= before.size) {
 			return null;
 		}

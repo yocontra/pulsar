@@ -206,7 +206,8 @@ describe("push service", () => {
 		const ua = browser();
 		const key = await service.push.publicKey(user);
 		expect(b(key).length).toBe(65);
-		expect(statSync(join(dir, "vapid.json")).mode & 0o777).toBe(0o600);
+		if (process.platform !== "win32")
+			expect(statSync(join(dir, "vapid.json")).mode & 0o777).toBe(0o600);
 		service.push.subscribe(user, {
 			endpoint: "https://web.push.apple.com/sub1",
 			keys: ua.keys,

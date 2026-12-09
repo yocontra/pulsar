@@ -434,8 +434,10 @@ describe("uploads on this node", () => {
 		expect(b.file!.type).toBe("image/png");
 		expect(readFileSync(b.file!.path)).toEqual(PNG);
 		expect(b.file!.path.startsWith(attachDir)).toBe(true);
-		expect(statSync(b.file!.path).mode & 0o777).toBe(0o600);
-		expect(statSync(join(b.file!.path, "..")).mode & 0o777).toBe(0o700);
+		if (process.platform !== "win32") {
+			expect(statSync(b.file!.path).mode & 0o777).toBe(0o600);
+			expect(statSync(join(b.file!.path, "..")).mode & 0o777).toBe(0o700);
+		}
 		// The audit row names the op.
 		const row = store.db
 			.prepare(

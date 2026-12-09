@@ -8,6 +8,7 @@ import {
 	renameSync,
 	rmSync,
 	symlinkSync,
+	unlinkSync,
 	utimesSync,
 } from "node:fs";
 import { basename, join } from "node:path";
@@ -15,6 +16,67 @@ import { buildRetention } from "../paths.ts";
 import { dirFingerprint } from "./fingerprint.ts";
 
 export { dirFingerprint };
+
+const WINDOWS = process.platform === "win32";
+
+/**
+ * The build `<root>/current` points at, by name. A junction (Windows)
+ * reads back as an absolute path, a symlink as the name.
+ */
+export function currentBuild(root: string): string {
+	return basename(readlinkSync(join(root, "current")).replace(/[\\/]+$/, ""));
+}
+
+/** Blocks for `ms` (a short retry in synchronous code). */
+function pause(ms: number) {
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * `renameSync`, retried while Windows briefly holds a file in a new folder
+ * (a virus scanner, the search indexer). Renaming onto an existing folder
+ * fails there with EPERM rather than ENOTEMPTY: reported as EEXIST.
+ */
+function renameDir(from: string, to: string) {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			renameSync(from, to);
+			return;
+		} catch (err) {
+			const e = err as NodeJS.ErrnoException;
+			if (!WINDOWS || !["EPERM", "EBUSY", "EACCES"].includes(e.code ?? ""))
+				throw err;
+			if (existsSync(to)) {
+				e.code = "EEXIST";
+				throw e;
+			}
+			if (attempt >= 30) throw err;
+			pause(100);
+		}
+	}
+}
+
+/**
+ * Points `<root>/current` at `build`: a symlink swapped in by rename, so it
+ * never goes missing. On Windows a directory junction (no admin rights
+ * needed), replaced in place.
+ */
+function linkCurrent(root: string, stage: string, build: string) {
+	const current = join(root, "current");
+	if (WINDOWS) {
+		try {
+			// A junction is removed like a file; never recurse into the build.
+			unlinkSync(current);
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+		}
+		symlinkSync(join(root, build), current, "junction");
+		return;
+	}
+	const link = join(stage, "current");
+	symlinkSync(build, link);
+	renameSync(link, current);
+}
 
 const entries = ["package.json", "dist", "skills", "README.md", "LICENSE"];
 
@@ -28,7 +90,7 @@ const present = (source: string) =>
  */
 export function buildIsCurrent(source: string, root: string, version: string) {
 	try {
-		const target = readlinkSync(join(root, "current"));
+		const target = currentBuild(root);
 		const digest = dirFingerprint(source, present(source));
 		const base = `${version}-${digest}`;
 		if (target !== base && !target.startsWith(`${base}-`)) return false;
@@ -68,7 +130,7 @@ export async function installBuild(
 		for (let attempt = 1; ; attempt++) {
 			const target = join(root, build);
 			try {
-				renameSync(copy, target);
+				renameDir(copy, target);
 				break;
 			} catch (err) {
 				if (
@@ -91,17 +153,15 @@ export async function installBuild(
 		}
 		let previous: string | undefined;
 		try {
-			previous = readlinkSync(current);
+			previous = currentBuild(root);
 		} catch (err) {
 			if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
 		}
-		const link = join(stage, "current");
-		symlinkSync(build, link);
-		renameSync(link, current);
+		linkCurrent(root, stage, build);
 		const { prune } = await buildRetention(root);
 		const inUse = new Set([build, previous, basename(source)]);
 		for (const name of prune) {
-			if (!inUse.has(name) && name !== readlinkSync(current))
+			if (!inUse.has(name) && name !== currentBuild(root))
 				rmSync(join(root, name), { recursive: true, force: true });
 		}
 		return { current, changed: previous !== build };

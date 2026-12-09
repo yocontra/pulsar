@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import type { Readable } from "node:stream";
+import { platformCommandAsync } from "../win-command.ts";
 
 const MAX_RESPONSE = 8 * 1024 * 1024;
 
@@ -7,13 +8,31 @@ const MAX_RESPONSE = 8 * 1024 * 1024;
 // process handle in a small supervisor so even a killed bridge closes its
 // own server. The helper takes the executable as argv, never as source.
 const SUPERVISOR = String.raw`
-const { spawn } = require("node:child_process");
-const server = spawn(process.argv[1], ["web", "--host", "127.0.0.1", "--port", "0", "--json"], {
-	stdio: ["ignore", "inherit", "ignore"]
+const { execFile, spawn } = require("node:child_process");
+const launch = JSON.parse(process.argv[1]);
+const server = spawn(launch.cmd, launch.args, {
+	stdio: ["ignore", "inherit", "ignore"],
+	windowsHide: true,
+	...(launch.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
 });
 let deadline;
 function stop() {
 	if (deadline || server.exitCode !== null || server.signalCode !== null) return;
+	if (process.platform === "win32" && launch.windowsVerbatimArguments && server.pid) {
+		deadline = true;
+		execFile(
+			"taskkill",
+			["/pid", String(server.pid), "/T", "/F"],
+			{ windowsHide: true, timeout: 5000 },
+			(err) => {
+				if (!err) return;
+				try {
+					server.kill("SIGKILL");
+				} catch {}
+			},
+		).on("error", () => {});
+		return;
+	}
 	server.kill("SIGTERM");
 	deadline = setTimeout(() => server.kill("SIGKILL"), 1500);
 }
@@ -91,11 +110,20 @@ export class KimiKapClient {
 		env: NodeJS.ProcessEnv,
 		signal?: AbortSignal,
 	) {
-		const child = spawn(process.execPath, ["-e", SUPERVISOR, "--", binary], {
-			cwd,
-			env,
-			stdio: ["pipe", "pipe", "pipe"],
-		});
+		const launch = await platformCommandAsync(
+			binary,
+			["web", "--host", "127.0.0.1", "--port", "0", "--json"],
+			{ cwd, env },
+		);
+		const child = spawn(
+			process.execPath,
+			["-e", SUPERVISOR, "--", JSON.stringify(launch)],
+			{
+				cwd,
+				env,
+				stdio: ["pipe", "pipe", "pipe"],
+			},
+		);
 		const closed = new Promise<void>((done) =>
 			child.once("close", () => done()),
 		);

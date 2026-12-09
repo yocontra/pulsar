@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Daemon } from "../src/daemon.ts";
+import { socketPathFor } from "../src/paths.ts";
 import type { PublicAgent } from "../src/types.ts";
 import {
 	agentClient,
@@ -42,7 +43,7 @@ beforeAll(async () => {
 	process.env.PULSAR_HOME = home;
 	record("busy");
 	daemon = new Daemon({
-		socket: join(home, "bus.sock"),
+		socket: socketPathFor(home),
 		db: join(home, "pulsar.db"),
 		scan: true,
 	});

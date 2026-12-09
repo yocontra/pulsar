@@ -8,7 +8,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { Federation } from "../src/federation/index.ts";
 import { PoolMembers } from "../src/federation/members.ts";
 import { driverFor } from "../src/harnesses/index.ts";
@@ -187,7 +187,7 @@ test("an agent reads another machine's agent, by address and by name", async () 
 test("view=files brings the transcript and a patch that applies in a clean clone", async () => {
 	const r = await inspect({ agent: address, view: "files" });
 	const byName: Record<string, string> = Object.fromEntries(
-		r.files!.map((f) => [f.path.split("/").pop(), f.path]),
+		r.files!.map((f) => [basename(f.path), f.path]),
 	);
 	expect(Object.keys(byName).sort()).toEqual([
 		"commits.patch",
@@ -196,7 +196,8 @@ test("view=files brings the transcript and a patch that applies in a clean clone
 	]);
 	for (const path of Object.values(byName)) {
 		expect(path.startsWith(join(relay.dir, "inspect"))).toBe(true);
-		expect(statSync(path).mode & 0o777).toBe(0o600);
+		if (process.platform !== "win32")
+			expect(statSync(path).mode & 0o777).toBe(0o600);
 	}
 	expect(readFileSync(byName["transcript.md"]!, "utf8")).toContain(
 		"Port the parser",

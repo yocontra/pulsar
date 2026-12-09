@@ -2,13 +2,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { driverFor } from "../src/harnesses/index.ts";
 import type { HarnessDriver } from "../src/harnesses/types.ts";
 import type { Agent } from "../src/types.ts";
 import { restoreEnv, until } from "./helpers.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "pulsar-interrupt-"));
+const dir = mkdtempSync(join(tmpdir(), "p-int-"));
 const saved = {
 	CODEX_HOME: process.env.CODEX_HOME,
 	CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
@@ -215,7 +215,7 @@ esac
 				mode: 0o755,
 			},
 		);
-		process.env.PATH = `${fakeBin}:${saved.PATH ?? "/usr/bin:/bin"}`;
+		process.env.PATH = `${fakeBin}${delimiter}${saved.PATH ?? "/usr/bin:/bin"}`;
 		process.env.TMUX_TMPDIR = join(dir, "tmux");
 		delete process.env.TMUX;
 	});

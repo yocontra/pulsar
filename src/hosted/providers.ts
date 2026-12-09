@@ -3,6 +3,7 @@ import { access, mkdtemp, rm, stat } from "node:fs/promises";
 import { platform, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { exec } from "../exec.ts";
+import { resolveCommandAsync } from "../win-command.ts";
 import {
 	type HostedPage,
 	type HostedProvider,
@@ -47,6 +48,8 @@ function safeUrl(v: unknown, host: string, prefix: string): string | null {
 }
 
 async function which(cmd: string) {
+	if (process.platform === "win32")
+		return (await resolveCommandAsync(cmd, process.env)) ?? null;
 	for (const dir of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) {
 		const file = resolve(dir, cmd);
 		if (

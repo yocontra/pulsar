@@ -223,7 +223,7 @@ export async function takeOver(
 	opts: { timeoutMs?: number; pollMs?: number } = {},
 ): Promise<"claimed" | "refused" | "failed"> {
 	const deadline = Date.now() + (opts.timeoutMs ?? TAKEOVER_MS);
-	const pollMs = opts.pollMs ?? 100;
+	const pollMs = opts.pollMs ?? (process.platform === "win32" ? 250 : 100);
 	let busy: string | null = null;
 	while (Date.now() < deadline) {
 		if (await claim()) return "claimed";

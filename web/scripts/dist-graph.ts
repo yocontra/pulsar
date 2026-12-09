@@ -54,5 +54,7 @@ export function closure(starts: string[]): Set<string> {
 
 /** The app chunks the device loads right away: the desktop app or the phone shell. */
 export function layoutChunks(files: string[]): string[] {
-	return files.filter((f) => /_app\/(DesktopApp|PhoneApp)\.[^/]+\.js$/.test(f));
+	return files.filter((f) =>
+		/_app[\\/](DesktopApp|PhoneApp)\.[^\\/]+\.js$/.test(f),
+	);
 }

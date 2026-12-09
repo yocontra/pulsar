@@ -8,6 +8,7 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { sseStream } from "../src/federation/sse.ts";
 import { PoolState } from "../src/federation/state.ts";
 import { pi } from "../src/harnesses/pi.ts";
@@ -193,7 +194,7 @@ describe("send-rate log", () => {
 
 describe("fullGc", () => {
 	const script = `
-		const { fullGc } = await import(${JSON.stringify(`${import.meta.dir}/../src/gc.ts`)});
+		const { fullGc } = await import(${JSON.stringify(pathToFileURL(join(import.meta.dir, "../src/gc.ts")).href)});
 		let junk = Array.from({ length: 200_000 }, (_, i) => ({ i, s: "x" + i }));
 		const before = process.memoryUsage().heapUsed;
 		junk = null;
