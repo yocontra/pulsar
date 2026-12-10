@@ -4,6 +4,8 @@ import { api, errorText } from "../../api/client.ts";
 import type { AgentRow } from "../../api/types.ts";
 import { navigate } from "../../lib/router.ts";
 import { can, showToast } from "../../lib/store.ts";
+import "../control/control.css";
+import "./rooms.css";
 
 export function RoomConsultStrip({
 	agent,
@@ -60,13 +62,17 @@ export function RoomConsultStrip({
 	}
 
 	return (
-		<div className={`ctrl-room-strip${mobile ? " ctrl-mobile" : ""}`}>
-			<div className="ctrl-room-strip-head">
-				<span className="ctrl-label">Second opinion &amp; debate</span>
-				<div className="ctrl-room-strip-btns">
+		<div
+			className={`mt-4 pt-3 border-t border-[var(--ds-hairline)] ds-stack gap-2${mobile ? " ctrl-mobile" : ""}`}
+		>
+			<div className="ds-row justify-between flex-wrap">
+				<span className="font-medium text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)]">
+					Second opinion &amp; debate
+				</span>
+				<div className="ds-row flex-wrap">
 					<button
 						type="button"
-						className={`ctrl-btn is-sm${mode === "advisor" ? " is-primary" : ""}`}
+						className={`ds-btn is-sm${mode === "advisor" ? " is-primary" : ""}`}
 						title="Ask a contrasting harness advisor for a read-only second opinion"
 						onClick={() => {
 							setError(null);
@@ -78,7 +84,7 @@ export function RoomConsultStrip({
 					</button>
 					<button
 						type="button"
-						className={`ctrl-btn is-sm${mode === "committee" ? " is-primary" : ""}`}
+						className={`ds-btn is-sm${mode === "committee" ? " is-primary" : ""}`}
 						title="Start a read-only multi-harness committee debate"
 						onClick={() => {
 							setError(null);
@@ -91,9 +97,9 @@ export function RoomConsultStrip({
 				</div>
 			</div>
 			{mode && (
-				<form className="ctrl-form" onSubmit={(e) => void onSubmit(e)}>
+				<form className="ds-stack gap-3" onSubmit={(e) => void onSubmit(e)}>
 					<textarea
-						className="ctrl-textarea"
+						className="ds-input min-h-[76px] resize-y"
 						aria-label={
 							mode === "advisor" ? "Advisor question" : "Committee topic"
 						}
@@ -107,14 +113,14 @@ export function RoomConsultStrip({
 						disabled={submitting}
 					/>
 					{error && (
-						<p className="ctrl-alert" role="alert">
+						<p className="ds-alert" role="alert">
 							{error}
 						</p>
 					)}
-					<div className="ctrl-actions">
+					<div className="ds-row justify-end flex-wrap pt-1">
 						<button
 							type="button"
-							className="ctrl-btn is-sm"
+							className="ds-btn is-sm"
 							title="Cancel"
 							disabled={submitting}
 							onClick={() => setMode(null)}
@@ -123,7 +129,7 @@ export function RoomConsultStrip({
 						</button>
 						<button
 							type="submit"
-							className="ctrl-btn is-sm is-primary"
+							className="ds-btn is-sm is-primary"
 							title={
 								mode === "advisor"
 									? "Open read-only advisor room"

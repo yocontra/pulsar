@@ -15,9 +15,11 @@
  */
 
 import { ArrowLeftIcon } from "lucide-react";
-import { type ReactNode, type Ref, useEffect, useState } from "react";
+import type { ReactNode, Ref } from "react";
 import { createPortal } from "react-dom";
 import { CloseX } from "../../components/CloseX.tsx";
+import { useEscapeDismiss } from "../../lib/use-dismiss.ts";
+import { useMedia } from "../../lib/use-media.ts";
 import { IonContent } from "../ionic.ts";
 import { useIonicLazy } from "../lazyIonic.ts";
 import { isMaterial } from "../platform.ts";
@@ -96,22 +98,9 @@ export function SheetShell({
 	children: ReactNode;
 }) {
 	const lz = useIonicLazy();
-	const [short, setShort] = useState(() => matchMedia(SHORT_SCREEN).matches);
-	useEffect(() => {
-		const mq = matchMedia(SHORT_SCREEN);
-		const onChange = () => setShort(mq.matches);
-		mq.addEventListener("change", onChange);
-		return () => mq.removeEventListener("change", onChange);
-	}, []);
+	const short = useMedia(SHORT_SCREEN);
 	// Esc closes (a hardware keyboard on a tablet-sized phone layout).
-	useEffect(() => {
-		if (!open) return;
-		const onKey = (e: KeyboardEvent) => {
-			if (e.key === "Escape") onClose();
-		};
-		addEventListener("keydown", onKey);
-		return () => removeEventListener("keydown", onKey);
-	}, [open, onClose]);
+	useEscapeDismiss(open, onClose);
 	if (!lz) return null;
 	const initialBreakpoint =
 		short && initial < SHORT_DETENT ? SHORT_DETENT : initial;

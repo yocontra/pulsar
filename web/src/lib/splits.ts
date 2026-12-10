@@ -5,6 +5,13 @@
 import type { TerminalMode } from "../api/types.ts";
 import { hrefFor, navigate, type Route, route } from "./router.ts";
 import { batch, signal } from "./signals.ts";
+import {
+	readJsonStorage,
+	readStorage,
+	removeStorage,
+	writeJsonStorage,
+	writeStorage,
+} from "./storage.ts";
 
 export type SplitLayout = "horizontal" | "vertical" | "grid";
 
@@ -75,54 +82,52 @@ function loadSplits(): PersistedSplits {
 		sizes: [100],
 		maximizedId: null,
 	};
-	try {
-		const raw = localStorage.getItem(SPLITS_KEY);
-		if (!raw) return fallback;
-		const data = JSON.parse(raw) as Partial<PersistedSplits>;
-		if (!Array.isArray(data.panes) || data.panes.length === 0) return fallback;
-		const panes: SplitPane[] = [];
-		const seen = new Set<string>();
-		for (const p of data.panes.slice(0, MAX_PANES)) {
-			if (
-				!p ||
-				typeof p.id !== "string" ||
-				!p.id ||
-				seen.has(p.id) ||
-				!isRoute(p.route)
-			)
-				continue;
-			seen.add(p.id);
-			panes.push({
-				id: p.id,
-				route: p.route,
-				...(typeof p.title === "string" ? { title: p.title } : {}),
-			});
-		}
-		if (panes.length === 0) return fallback;
-		const layout: SplitLayout =
-			data.layout === "vertical" || data.layout === "grid"
-				? data.layout
-				: "horizontal";
-		const activeId =
-			typeof data.activeId === "string" && seen.has(data.activeId)
-				? data.activeId
-				: panes[0]!.id;
-		const maximizedId =
-			typeof data.maximizedId === "string" &&
-			panes.length > 1 &&
-			seen.has(data.maximizedId)
-				? data.maximizedId
-				: null;
-		return {
-			panes,
-			activeId,
-			layout,
-			sizes: normalizeSizes(data.sizes, panes.length),
-			maximizedId,
-		};
-	} catch {
+	const data = readJsonStorage<Partial<PersistedSplits> | null>(
+		SPLITS_KEY,
+		null,
+	);
+	if (!data || !Array.isArray(data.panes) || data.panes.length === 0)
 		return fallback;
+	const panes: SplitPane[] = [];
+	const seen = new Set<string>();
+	for (const p of data.panes.slice(0, MAX_PANES)) {
+		if (
+			!p ||
+			typeof p.id !== "string" ||
+			!p.id ||
+			seen.has(p.id) ||
+			!isRoute(p.route)
+		)
+			continue;
+		seen.add(p.id);
+		panes.push({
+			id: p.id,
+			route: p.route,
+			...(typeof p.title === "string" ? { title: p.title } : {}),
+		});
 	}
+	if (panes.length === 0) return fallback;
+	const layout: SplitLayout =
+		data.layout === "vertical" || data.layout === "grid"
+			? data.layout
+			: "horizontal";
+	const activeId =
+		typeof data.activeId === "string" && seen.has(data.activeId)
+			? data.activeId
+			: panes[0]!.id;
+	const maximizedId =
+		typeof data.maximizedId === "string" &&
+		panes.length > 1 &&
+		seen.has(data.maximizedId)
+			? data.maximizedId
+			: null;
+	return {
+		panes,
+		activeId,
+		layout,
+		sizes: normalizeSizes(data.sizes, panes.length),
+		maximizedId,
+	};
 }
 
 const initial = loadSplits();
@@ -133,21 +138,19 @@ export const splitSizes = signal<number[]>(initial.sizes);
 export const maximizedPaneId = signal<string | null>(initial.maximizedId);
 
 function persistSplits() {
-	try {
-		const panes = splitPanes.peek();
-		if (panes.length <= 1) {
-			localStorage.removeItem(SPLITS_KEY);
-			return;
-		}
-		const payload: PersistedSplits = {
-			panes,
-			activeId: activePaneId.peek(),
-			layout: splitLayout.peek(),
-			sizes: splitSizes.peek(),
-			maximizedId: maximizedPaneId.peek(),
-		};
-		localStorage.setItem(SPLITS_KEY, JSON.stringify(payload));
-	} catch {}
+	const panes = splitPanes.peek();
+	if (panes.length <= 1) {
+		removeStorage(SPLITS_KEY);
+		return;
+	}
+	const payload: PersistedSplits = {
+		panes,
+		activeId: activePaneId.peek(),
+		layout: splitLayout.peek(),
+		sizes: splitSizes.peek(),
+		maximizedId: maximizedPaneId.peek(),
+	};
+	writeJsonStorage(SPLITS_KEY, payload);
 }
 
 export function openInSplit(nextRoute: Route, title?: string) {
@@ -318,14 +321,8 @@ export function clampTermHeight(h: number): number {
 }
 
 function loadTermHeight(): number {
-	try {
-		const v = Number(localStorage.getItem(TERM_HEIGHT_KEY));
-		return Number.isFinite(v) && v > 0
-			? clampTermHeight(v)
-			: TERM_HEIGHT_DEFAULT;
-	} catch {
-		return TERM_HEIGHT_DEFAULT;
-	}
+	const v = Number(readStorage(TERM_HEIGHT_KEY));
+	return Number.isFinite(v) && v > 0 ? clampTermHeight(v) : TERM_HEIGHT_DEFAULT;
 }
 
 export const termHeight = signal<number>(loadTermHeight());
@@ -369,9 +366,7 @@ export function setTermHeight(h: number, save = true) {
 	const c = clampTermHeight(h);
 	termHeight.value = c;
 	if (!save) return;
-	try {
-		localStorage.setItem(TERM_HEIGHT_KEY, String(c));
-	} catch {}
+	writeStorage(TERM_HEIGHT_KEY, String(c));
 }
 
 export function resetTermHeight() {

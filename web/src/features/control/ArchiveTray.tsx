@@ -1,27 +1,12 @@
 import { ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ApiError, api, ProveCancelled, request } from "../../api/client.ts";
-import type { AgentRow, ManageAgentResult } from "../../api/types.ts";
+import { ApiError, api, ProveCancelled } from "../../api/client.ts";
+import type { AgentRow } from "../../api/types.ts";
 import { AgentAvatar } from "../../ds/index.ts";
 import { navigate } from "../../lib/router.ts";
 import { observer, signal } from "../../lib/signals.ts";
 import { filter, hello, refreshAll, showToast } from "../../lib/store.ts";
-
-const enc = encodeURIComponent;
-
-function unarchiveAgent(agentId: string) {
-	return api.acting<ManageAgentResult>(
-		"agents.archive",
-		{ agent: agentId },
-		{ unarchive: true },
-		(assertion) =>
-			request<ManageAgentResult>(`/agents/${enc(agentId)}/unarchive`, {
-				method: "POST",
-				body: assertion === undefined ? {} : { assertion },
-			}),
-		"control",
-	);
-}
+import { controlApi } from "./api.ts";
 
 const archivedOpen = signal(false);
 const archivedItems = signal<AgentRow[]>([]);
@@ -88,7 +73,7 @@ export async function unarchiveRow(
 ) {
 	setBusyId(a.id);
 	try {
-		await unarchiveAgent(a.id);
+		await controlApi.unarchiveAgent(a.id);
 		archivedItems.value = archivedItems.peek().filter((x) => x.id !== a.id);
 		showToast(`Unarchived ${a.name}`);
 		dispatchEvent(new Event("pulsar:archive-changed"));

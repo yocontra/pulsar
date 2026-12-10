@@ -6,9 +6,10 @@ import { ApprovalDetails, Exact } from "./ApprovalDetails.tsx";
 import { faceIdLabel, useAsksFaceId } from "./faceid.ts";
 import { NextRequest, OutcomeLine } from "./OutcomeLine.tsx";
 import {
-	ElsewhereNote,
+	formatClock,
 	MobileOutcome,
 	MobileSheetHead,
+	PromptFeedback,
 	usePromptCard,
 } from "./promptCard.tsx";
 
@@ -48,7 +49,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 	const [denying, setDenying] = useState(false);
 	const { sup, phase, outcome, error, elsewhere, s, ref, sign, pending, next } =
 		usePromptCard(ap, autofocus);
-	const label = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+	const label = formatClock(s);
 	const decide = (decision: ApprovalDecision) =>
 		sign(decision, decision === "deny" && note ? { note } : {}, "Decided");
 
@@ -103,24 +104,6 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 						</p>
 					) : (
 						<>
-							{sup && !canApprove && (
-								<p className="m-ap-note warn" role="note">
-									{sup === "unsupported"
-										? "This browser doesn't support passkeys, so it can't approve."
-										: "This device has no Face ID / Touch ID, so it can't approve."}{" "}
-									Approve from your phone or a Mac with Touch ID.
-								</p>
-							)}
-							{busy && (
-								<p className="passkey-step m-faceid" role="status">
-									<ScanFaceIcon className="size-8" />
-									{phase === "prove"
-										? "Prove you're human to answer…"
-										: phase === "send"
-											? pending
-											: "Confirm with Face ID"}
-								</p>
-							)}
 							{denying ? (
 								<div className="deny-note m-deny">
 									<textarea
@@ -188,14 +171,20 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 									)}
 								</>
 							)}
-							{elsewhere && (
-								<ElsewhereNote machine={ap.machine} className="warn" />
-							)}
-							{error && (
-								<p className="error m-ap-note" role="alert">
-									{error}
-								</p>
-							)}
+							<PromptFeedback
+								sup={sup}
+								canSign={canApprove}
+								busy={busy}
+								phase={phase}
+								pending={pending}
+								elsewhere={elsewhere}
+								machine={ap.machine}
+								error={error}
+								mobile
+								verb="approve"
+								proveLabel="Prove you're human to answer…"
+								confirmLabel="Confirm with Face ID"
+							/>
 						</>
 					)}
 				</footer>
@@ -249,24 +238,6 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 				</p>
 			) : (
 				<>
-					{sup && !canApprove && (
-						<p className="warn" role="note">
-							{sup === "unsupported"
-								? "This browser doesn't support passkeys, so it can't approve."
-								: "This device has no Face ID / Touch ID, so it can't approve."}{" "}
-							Approve from your phone or a Mac with Touch ID.
-						</p>
-					)}
-					{busy && (
-						<p className="passkey-step" role="status">
-							<span className="spinner" aria-hidden="true" />{" "}
-							{phase === "prove"
-								? "Prove you're human to answer…"
-								: phase === "send"
-									? pending
-									: "Confirm with Face ID / Touch ID…"}
-						</p>
-					)}
 					<div className="approval-actions">
 						<button
 							type="button"
@@ -335,12 +306,20 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 							</div>
 						)}
 					</div>
-					{elsewhere && <ElsewhereNote machine={ap.machine} className="warn" />}
-					{error && (
-						<p className="error" role="alert">
-							{error}
-						</p>
-					)}
+					<PromptFeedback
+						sup={sup}
+						canSign={canApprove}
+						busy={busy}
+						phase={phase}
+						pending={pending}
+						elsewhere={elsewhere}
+						machine={ap.machine}
+						error={error}
+						mobile={false}
+						verb="approve"
+						proveLabel="Prove you're human to answer…"
+						confirmLabel="Confirm with Face ID / Touch ID…"
+					/>
 				</>
 			)}
 		</article>

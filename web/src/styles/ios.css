@@ -55,9 +55,9 @@
 		--m-purple: var(--ds-peer);
 		--m-indigo: var(--ds-peer);
 		--m-gray: var(--ds-idle);
-		--m-bar: rgba(247, 248, 251, 0.92);
-		--m-bar-solid: #eef0f5;
-		--m-thumb: #ffffff;
+		--m-bar: light-dark(rgba(247, 248, 251, 0.92), rgba(14, 17, 26, 0.92));
+		--m-bar-solid: var(--ds-bg-sunken);
+		--m-thumb: light-dark(#ffffff, #2b334a);
 		--m-shadow: var(--ds-shadow-sm);
 		--m-ease: cubic-bezier(0.32, 0.72, 0, 1);
 		--m-nav: calc(var(--sat) + 44px);
@@ -87,17 +87,11 @@
 @media (max-width: 1023px) and (prefers-color-scheme: dark),
 	(pointer: coarse) and (prefers-color-scheme: dark) {
 	:root:not([data-theme="light"]) {
-		--m-bar: rgba(14, 17, 26, 0.92);
-		--m-bar-solid: #090b12;
-		--m-thumb: #2b334a;
 		--m-shadow: none;
 	}
 }
 @media (max-width: 1023px), (pointer: coarse) {
 	:root[data-theme="dark"] {
-		--m-bar: rgba(14, 17, 26, 0.92);
-		--m-bar-solid: #090b12;
-		--m-thumb: #2b334a;
 		--m-shadow: none;
 	}
 }
@@ -729,80 +723,12 @@
 
 /* Scrolling body: everything between the header and the compose dock. */
 
-.m-builder .chip {
-	min-height: 28px;
-	padding: 0 4px 0 10px;
-	border-radius: 14px;
-	background: var(--m-tint-soft);
-	color: var(--m-tint);
-	font-size: 0.882rem;
-	font-weight: 500;
-}
-
-.m-builder .chip .mono {
-	font-family: inherit;
-	font-size: inherit;
-}
-
-.m-builder .chip.all {
-	padding: 0 12px;
-	background: var(--m-fill-3);
-	color: var(--m-label);
-}
-
-.m-builder .match-count {
-	flex-basis: 100%;
-	margin-top: 4px;
-	font-size: 0.765rem;
-	font-weight: 500;
-	color: var(--m-label-2);
-}
-
-.m-builder .advanced input {
-	min-height: 36px;
-	border: 0;
-	border-radius: 10px;
-	padding: 0 10px;
-	background: var(--m-fill-3);
-	font-size: 1rem;
-	color: var(--m-label);
-}
-
-.m-builder .facets {
-	overflow: visible;
-	padding: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 14px;
-}
-
-.m-builder .facet {
-	padding: 0;
-	border: 0;
-}
-
-.m-builder .facet header {
-	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
-	padding: 0 calc(var(--m-gutter) + 16px + var(--sar)) 6px
-		calc(var(--m-gutter) + 16px + var(--sal));
-}
-
 .m-builder .facet-name {
 	font-size: 0.765rem;
 	font-weight: 400;
 	letter-spacing: 0.02em;
 	text-transform: uppercase;
 	color: var(--m-label-2);
-}
-
-.m-builder .facet header .link {
-	border: 0;
-	background: none;
-	padding: 0;
-	font-size: 0.882rem;
-	color: var(--m-tint);
 }
 
 /* Facet values: one row of chips that scrolls sideways. */
@@ -814,11 +740,16 @@
 	padding: 0 calc(var(--m-gutter) + var(--sar)) 2px
 		calc(var(--m-gutter) + var(--sal));
 	scrollbar-width: none;
-	-webkit-overflow-scrolling: touch;
-}
-
-.m-builder .facet-values::-webkit-scrollbar {
-	display: none;
+	&::-webkit-scrollbar {
+		display: none;
+	}
+	& > .muted {
+		flex: none;
+		align-self: center;
+		font-size: 0.765rem;
+		color: var(--m-label-2);
+		padding-right: 16px;
+	}
 }
 
 .m-builder .fchip {
@@ -834,69 +765,28 @@
 	color: var(--m-label);
 	font-size: 0.882rem;
 	white-space: nowrap;
-}
-
-.m-builder .fchip.on {
-	background: var(--m-tint-fill);
-	color: #fff;
-}
-
-.m-builder .fchip .fcount {
-	color: var(--m-label-2);
-	font-variant-numeric: tabular-nums;
-}
-
-.m-builder .fchip.on .fcount {
-	color: rgb(255 255 255 / 80%);
-}
-
-.m-builder .fchip:active {
-	opacity: 0.6;
-}
-
-.m-builder .facet-values > .muted {
-	flex: none;
-	align-self: center;
-	font-size: 0.765rem;
-	color: var(--m-label-2);
-	padding-right: 16px;
-}
-
-.m-builder .advanced {
-	display: flex;
-	flex-direction: column;
-	align-items: stretch;
-	gap: 6px;
-	margin: 0 calc(var(--m-gutter) + var(--sar)) 0
-		calc(var(--m-gutter) + var(--sal));
-	padding: 10px 0 12px;
-	border: 0;
-	font-size: 0.765rem;
-}
-
-.m-builder .advanced > .muted {
-	padding: 0 16px;
-	text-transform: uppercase;
-	letter-spacing: 0.02em;
-	color: var(--m-label-2);
-}
-
-.m-builder .advanced input {
-	background: var(--m-cell);
-	font-family: var(--mono);
-	font-size: 0.882rem;
-	min-height: 44px;
-	border-radius: 12px;
-	padding: 0 16px;
+	&:active {
+		opacity: 0.6;
+	}
+	& .fcount {
+		color: var(--m-label-2);
+		font-variant-numeric: tabular-nums;
+	}
+	&.on {
+		background: var(--m-tint-fill);
+		color: #fff;
+		& .fcount {
+			color: rgb(255 255 255 / 80%);
+		}
+	}
 }
 
 .m-builder .validity {
 	padding: 0 16px;
 	color: var(--m-label-2);
-}
-
-.m-builder .validity.bad {
-	color: var(--m-red);
+	&.bad {
+		color: var(--m-red);
+	}
 }
 
 /* iOS segmented control for the shared priority picker on the phone. */
@@ -1105,27 +995,6 @@
 	font-size: 0.941rem;
 }
 
-/* Results. */
-.m-builder .results {
-	flex: 1;
-	min-height: 0;
-	overflow-y: auto;
-	padding: 12px calc(var(--m-gutter) + var(--sar)) calc(var(--sab) + 16px)
-		calc(var(--m-gutter) + var(--sal));
-	font-size: 0.941rem;
-}
-
-.m-builder .results > p {
-	margin: 0 4px 14px;
-	color: var(--m-label-2);
-	font-size: 0.882rem;
-}
-
-.m-builder .results > p .mono {
-	font-size: 0.824rem;
-	color: var(--m-label);
-}
-
 @media (max-width: 1023px), (pointer: coarse) {
 	.receipts.full {
 		display: flex;
@@ -1240,11 +1109,9 @@
 		background: var(--m-tint-fill);
 		color: #fff;
 	}
-}
 
-/* ------------------------------------------- needs you, empty, failure */
+	/* ------------------------------------------- needs you, empty, failure */
 
-@media (max-width: 1023px), (pointer: coarse) {
 	/* Failure and first-run: full screen, centered, calm. */
 	.failure,
 	.first-run {
@@ -1257,17 +1124,9 @@
 		color: var(--m-label);
 		overflow-y: auto;
 	}
-}
 
-@keyframes m-spin {
-	to {
-		transform: rotate(360deg);
-	}
-}
+	/* ------------------------------------------------------------ scope sheet */
 
-/* ------------------------------------------------------------ scope sheet */
-
-@media (max-width: 1023px), (pointer: coarse) {
 	.m-scope {
 		display: flex;
 		flex-direction: column;
@@ -1440,14 +1299,12 @@
 		position: sticky;
 		bottom: 0;
 	}
-}
 
-/* ----------------------------------------- state screens (app.css .st) */
+	/* ----------------------------------------- state screens (app.css .st) */
 
-/* Boot shell, boot error, a chunk that didn't load: the same pattern as on
-   desktop, in iOS type and colors. Only looks here; never set display on
-   these, so [hidden] keeps working. */
-@media (max-width: 1023px), (pointer: coarse) {
+	/* Boot shell, boot error, a chunk that didn't load: the same pattern as on
+	   desktop, in iOS type and colors. Only looks here; never set display on
+	   these, so [hidden] keeps working. */
 	.st {
 		gap: 8px;
 		padding: calc(var(--sat) + 24px) calc(var(--m-gutter) + var(--sar))
@@ -1543,10 +1400,6 @@
 		-webkit-tap-highlight-color: transparent;
 	}
 
-	.st-btn:hover {
-		background: var(--m-tint-fill);
-	}
-
 	.st-btn:active {
 		opacity: 0.7;
 	}
@@ -1558,30 +1411,23 @@
 
 	.st-more {
 		margin-top: 4px;
-	}
-
-	/* iOS: a plain tinted text button, 44 pt tall. */
-	.st-more summary {
-		height: 44px;
-		padding: 0 12px;
-		border: 0;
-		background: transparent;
-		color: var(--m-tint);
-		font-size: 0.941rem;
-		-webkit-tap-highlight-color: transparent;
-	}
-
-	.st-more summary:hover {
-		background: transparent;
-	}
-
-	.st-more > :not(summary) {
-		margin-top: 2px;
-		border-radius: 12px;
-		background: var(--m-cell);
-		color: var(--m-label-2);
-		font-size: 0.882rem;
-		line-height: 1.35;
+		& summary {
+			height: 44px;
+			padding: 0 12px;
+			border: 0;
+			background: transparent;
+			color: var(--m-tint);
+			font-size: 0.941rem;
+			-webkit-tap-highlight-color: transparent;
+		}
+		& > :not(summary) {
+			margin-top: 2px;
+			border-radius: 12px;
+			background: var(--m-cell);
+			color: var(--m-label-2);
+			font-size: 0.882rem;
+			line-height: 1.35;
+		}
 	}
 
 	/* The iOS 8-spoke activity indicator. */
@@ -1612,7 +1458,7 @@
 		);
 		-webkit-mask: radial-gradient(circle, transparent 38%, #000 40%);
 		mask: radial-gradient(circle, transparent 38%, #000 40%);
-		animation: m-spin 0.8s steps(8) infinite;
+		animation: ds-rot 0.8s steps(8) infinite;
 		vertical-align: middle;
 	}
 
@@ -1620,7 +1466,7 @@
 		width: 22px;
 		height: 22px;
 		animation:
-			m-spin 0.8s steps(8) infinite,
+			ds-rot 0.8s steps(8) infinite,
 			st-in 0.2s ease-out 0.4s forwards;
 	}
 }
@@ -1633,19 +1479,7 @@
 	) {
 	@media (max-width: 1023px), (pointer: coarse) {
 		:root {
-			--m-bar: rgb(249 249 249 / 96%);
-		}
-	}
-
-	@media (max-width: 1023px) and (prefers-color-scheme: dark),
-		(pointer: coarse) and (prefers-color-scheme: dark) {
-		:root:not([data-theme="light"]) {
-			--m-bar: rgb(22 22 24 / 96%);
-		}
-	}
-	@media (max-width: 1023px), (pointer: coarse) {
-		:root[data-theme="dark"] {
-			--m-bar: rgb(22 22 24 / 96%);
+			--m-bar: light-dark(rgb(249 249 249 / 96%), rgb(22 22 24 / 96%));
 		}
 	}
 }

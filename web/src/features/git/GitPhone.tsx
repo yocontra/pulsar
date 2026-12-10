@@ -21,13 +21,11 @@ import { IonButton } from "../../mobile/ionic.ts";
 import { SheetShell } from "../../mobile/ui/SheetShell.tsx";
 import { CommitForm } from "./CommitForm.tsx";
 import {
-	commitReason,
+	gitRemoteText,
+	gitStepReasons,
 	prOpen,
-	prReason,
-	pushReason,
 	quickAction,
 	type Step,
-	tracking,
 } from "./model.ts";
 import { gitAsk, offerGit } from "./open.ts";
 import { AskFixForm, PR_STATE, PrCard } from "./PrCard.tsx";
@@ -57,24 +55,17 @@ function Overview({
 }) {
 	const peek = useChangesPeek(agent.id).data;
 	const quick = quickAction(status, agent.machine);
+	const reasons = gitStepReasons(status, agent.machine);
 	const rows: { step: Step; label: string; why: string | null }[] = [
-		{ step: "commit", label: "Commit", why: commitReason(status) },
-		{ step: "push", label: "Push", why: pushReason(status) },
-		{ step: "pr", label: "Create PR", why: prReason(status, agent.machine) },
+		{ step: "commit", label: "Commit", why: reasons.commit },
+		{ step: "push", label: "Push", why: reasons.push },
+		{ step: "pr", label: "Create PR", why: reasons.pr },
 	];
 	const start = (steps: Step[]) => {
 		run.start(steps);
 		if (steps[0] === "commit") go("commit");
 	};
-	const remote = !status.remote
-		? "None"
-		: status.upstreamGone
-			? `${status.upstream} is gone: push makes ${status.pushTo}`
-			: !tracking(status)
-				? `Not pushed to ${status.pushTo} yet`
-				: status.ahead || status.behind
-					? `${status.ahead} ahead, ${status.behind} behind ${status.upstream}`
-					: `Up to date with ${status.upstream}`;
+	const remote = gitRemoteText(status);
 	return (
 		<>
 			<List
@@ -89,7 +80,11 @@ function Overview({
 					after={
 						<span className="g-row-value">
 							{status.branch ?? "Detached HEAD"}
-							{status.onDefault && <span className="g-chip warn">Default</span>}
+							{status.onDefault && (
+								<span className="ds-pill ds-tone-warn g-chip warn">
+									Default
+								</span>
+							)}
 						</span>
 					}
 				/>
@@ -115,7 +110,11 @@ function Overview({
 				/>
 				<ListItem
 					title="Remote"
-					after={<span className="g-row-value g-row-wrap">{remote}</span>}
+					after={
+						<span className="g-row-value block max-w-[62vw] whitespace-normal break-words">
+							{remote}
+						</span>
+					}
 				/>
 				{status.pr && (
 					<ListItem
@@ -139,7 +138,7 @@ function Overview({
 					<Progress phase={run.phase} run={run} mobile />
 				</div>
 			) : (
-				<div className="p-sheet-pad g-sheet-actions">
+				<div className="p-sheet-pad grid gap-2.5 pt-2">
 					{quick.href ? (
 						<Button
 							large
@@ -164,7 +163,7 @@ function Overview({
 						</Button>
 					)}
 					{quick.disabled && <p className="g-why">{quick.disabled}</p>}
-					<div className="g-sheet-more">
+					<div className="flex gap-2 justify-center">
 						{rows.map((r) =>
 							r.step === "pr" && status.pr && prOpen(status) ? null : (
 								<Button
@@ -217,14 +216,15 @@ function GitPhoneImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 		}
 	}, [run.confirm]);
 	const offered = can("git") && !!status?.available;
+	const reasons = gitStepReasons(status, agent.machine);
 	const enabled =
 		offered &&
 		!!status &&
 		(run.phase.kind !== "idle" ||
 			!!status.pr ||
-			!commitReason(status) ||
-			!pushReason(status) ||
-			!prReason(status, agent.machine));
+			!reasons.commit ||
+			!reasons.push ||
+			!reasons.pr);
 	// The ••• menu offers "Git" on a narrow phone (the button is hidden).
 	useEffect(() => {
 		offerGit(agent.id, offered ? enabled : undefined);
@@ -267,7 +267,10 @@ function GitPhoneImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 				}}
 			>
 				{running ? (
-					<LoaderCircleIcon aria-hidden="true" className="g-spin" />
+					<LoaderCircleIcon
+						aria-hidden="true"
+						className="ds-spin-anim size-[15px] text-[var(--ds-busy)]"
+					/>
 				) : (
 					<GitBranchIcon aria-hidden="true" />
 				)}

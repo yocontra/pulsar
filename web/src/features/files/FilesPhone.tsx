@@ -20,9 +20,9 @@ import {
 	EntryIcon,
 	FileBody,
 	type FileWorkspace,
+	FolderPlaceholder,
 	fullPath,
 	nameOf,
-	unavailableText,
 	useChangedFile,
 	useTarget,
 	useTree,
@@ -43,7 +43,7 @@ function Actions({
 }) {
 	const repoPath = useChangedFile(agentId, agent, content);
 	return (
-		<div className="fv-actions">
+		<div className="flex items-center gap-1.5 flex-none">
 			{repoPath && (
 				<Button
 					tonal
@@ -83,32 +83,8 @@ function Actions({
 function FolderList({ agentId, path }: { agentId: string; path: string }) {
 	const q = useTree(agentId, path);
 	const t = q.data;
-	if (q.isError)
-		return (
-			<p className="fv-empty" role="alert">
-				Couldn't read this folder.
-			</p>
-		);
-	if (!t)
-		return (
-			<div className="fv-loading" aria-busy="true">
-				<span className="fv-sr">Loading folder</span>
-			</div>
-		);
-	if (!t.available)
-		return (
-			<p className="fv-empty" role="status">
-				{t.reason === "not_found"
-					? "This folder isn't in the agent's folder."
-					: unavailableText(t.reason)}
-			</p>
-		);
-	if (!t.entries.length)
-		return (
-			<p className="fv-empty" role="status">
-				This folder is empty.
-			</p>
-		);
+	const empty = FolderPlaceholder({ isError: q.isError, tree: t });
+	if (empty) return empty;
 	return (
 		<>
 			<List
@@ -119,7 +95,7 @@ function FolderList({ agentId, path }: { agentId: string; path: string }) {
 				aria-label="Files"
 				onKeyDown={(e) => moveFileFocus(e, "button")}
 			>
-				{t.entries.map((e) => (
+				{t!.entries.map((e) => (
 					<ListItem
 						key={e.path}
 						link
@@ -131,8 +107,10 @@ function FolderList({ agentId, path }: { agentId: string; path: string }) {
 					/>
 				))}
 			</List>
-			{t.truncated && (
-				<p className="fv-more">Showing the first {t.entries.length} entries.</p>
+			{t!.truncated && (
+				<p className="fv-more">
+					Showing the first {t!.entries.length} entries.
+				</p>
 			)}
 		</>
 	);

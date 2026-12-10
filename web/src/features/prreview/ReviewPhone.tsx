@@ -4,7 +4,7 @@
  * with its threads and a comment button on each line. "Review" in the top
  * bar opens the review form in a sheet.
  */
-import { Button, Segmented, SegmentedButton } from "konsta/react";
+import { Button } from "konsta/react";
 import { useState } from "react";
 import type { AgentRow, GitPrReview } from "../../api/types.ts";
 import { Counts, FileList, StatusMark } from "../../changes/FileList.tsx";
@@ -14,6 +14,7 @@ import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { findAgent } from "../../lib/store.ts";
 import { PageShell } from "../../mobile/ui/PageShell.tsx";
+import { PhoneSegmented } from "../../mobile/ui/SegmentedControl.tsx";
 import { SheetShell } from "../../mobile/ui/SheetShell.tsx";
 import { checksSummary } from "../git/PrCard.tsx";
 import { asChanged, openThreads, useReview } from "./data.ts";
@@ -28,8 +29,11 @@ import {
 	FileReview,
 	noPrText,
 	PrHead,
+	REVIEW_TAB_LABEL,
+	REVIEW_TABS,
 	type ReviewDraft,
 	ReviewForm,
+	type ReviewTab,
 	Summary,
 	ThreadsTruncated,
 } from "./Review.tsx";
@@ -37,22 +41,6 @@ import { ReviewNavigation, UnanchoredDrafts } from "./ReviewNavigation.tsx";
 import "../../changes/changes.css";
 import "../git/git.css";
 import "./prreview.css";
-
-/** Konsta's strong segmented control on Pulsar's tokens (AA in both themes). */
-const SEG = {
-	strongBgIos: "bg-[var(--ds-surface-3)]",
-	strongBgMaterial: "bg-[var(--ds-surface-3)]",
-	strongHighlightBgIos: "bg-[var(--p-seg-on)]",
-	strongHighlightBgMaterial: "bg-[var(--p-seg-on)]",
-};
-
-type Tab = "summary" | "files" | "checks";
-const TABS: Tab[] = ["summary", "files", "checks"];
-const TAB_LABEL: Record<Tab, string> = {
-	summary: "Summary",
-	files: "Files",
-	checks: "Checks",
-};
 
 function openFile(id: string, target: ReviewTarget, replace = false) {
 	navigate(
@@ -120,8 +108,8 @@ function Overview({
 }: {
 	agent: AgentRow;
 	r: GitPrReview;
-	tab: Tab;
-	setTab: (t: Tab) => void;
+	tab: ReviewTab;
+	setTab: (t: ReviewTab) => void;
 	onReview: () => void;
 }) {
 	const progress = useReviewProgress(r);
@@ -136,27 +124,23 @@ function Overview({
 				Submit review
 			</Button>
 			{/* Same look as Usage's segmented controls (ui.css .p-seg). */}
-			<Segmented
-				strong
-				rounded
-				colors={SEG}
-				className="p-seg prv-seg"
+			<PhoneSegmented
+				label="Review"
 				role="tablist"
-				aria-label="Review"
+				itemRole="tab"
+				className="p-seg prv-seg w-full"
+				value={tab}
+				options={REVIEW_TABS.map((t) => ({
+					value: t,
+					label: REVIEW_TAB_LABEL[t],
+				}))}
+				onChange={setTab}
+			/>
+			<div
+				role="tabpanel"
+				aria-label={REVIEW_TAB_LABEL[tab]}
+				className="grid gap-3 min-w-0"
 			>
-				{TABS.map((t) => (
-					<SegmentedButton
-						key={t}
-						active={tab === t}
-						role="tab"
-						aria-selected={tab === t}
-						onClick={() => setTab(t)}
-					>
-						{TAB_LABEL[t]}
-					</SegmentedButton>
-				))}
-			</Segmented>
-			<div role="tabpanel" aria-label={TAB_LABEL[tab]} className="prv-panel">
 				{tab === "summary" && <Summary r={r} onFiles={() => setTab("files")} />}
 				{tab === "files" &&
 					(r.files.length === 0 ? (
@@ -251,8 +235,10 @@ function ReviewPhoneImpl({ arg, params }: PageProps) {
 	const q = useReview(arg);
 	const r = q.data;
 	const file = params.f;
-	const [tab, setTab] = useState<Tab>(
-		TABS.includes(params.t as Tab) ? (params.t as Tab) : "summary",
+	const [tab, setTab] = useState<ReviewTab>(
+		REVIEW_TABS.includes(params.t as ReviewTab)
+			? (params.t as ReviewTab)
+			: "summary",
 	);
 	const [sheet, setSheet] = useState(false);
 	const route = {

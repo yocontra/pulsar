@@ -1,7 +1,10 @@
 import {
 	ApiError,
 	api,
+	del,
 	ProveCancelled,
+	post,
+	put,
 	request,
 	withSession,
 } from "../../api/client.ts";
@@ -39,12 +42,8 @@ export const controlApi = {
 					method: "PATCH",
 					body: profile,
 				})
-			: request<{ profile: AgentProfile }>("/profiles", {
-					method: "POST",
-					body: profile,
-				}),
-	deleteProfile: (id: string) =>
-		request<{ ok: boolean }>(`/profiles/${enc(id)}`, { method: "DELETE" }),
+			: post<{ profile: AgentProfile }>("/profiles", profile),
+	deleteProfile: (id: string) => del<{ ok: boolean }>(`/profiles/${enc(id)}`),
 	getControlPolicy: (signal?: AbortSignal) =>
 		request<{ policy: AgentControlPolicy }>("/settings/control-policy", {
 			signal,
@@ -52,9 +51,8 @@ export const controlApi = {
 	setControlPolicy: (policy: AgentControlPolicy) =>
 		withSession(
 			() =>
-				request<{ policy: AgentControlPolicy }>("/settings/control-policy", {
-					method: "PUT",
-					body: { policy },
+				put<{ policy: AgentControlPolicy }>("/settings/control-policy", {
+					policy,
 				}),
 			"control",
 		),
@@ -63,17 +61,11 @@ export const controlApi = {
 			signal,
 		}),
 	runAgentScript: (agentId: string, scriptId: string) =>
-		api.acting<ScriptRunResult>(
+		api.actPost<ScriptRunResult>(
 			"scripts.run",
 			{ agent: agentId },
+			`/agents/${enc(agentId)}/scripts/run`,
 			{ scriptId },
-			(assertion) =>
-				request<ScriptRunResult>(`/agents/${enc(agentId)}/scripts/run`, {
-					method: "POST",
-					body:
-						assertion === undefined ? { scriptId } : { scriptId, assertion },
-				}),
-			"act",
 		),
 	forkAgent: (
 		agentId: string,
@@ -91,74 +83,47 @@ export const controlApi = {
 			ref?: string;
 		},
 	) =>
-		api.acting<ManageAgentResult>(
+		api.actPost<ManageAgentResult>(
 			"agents.fork",
 			{ agent: agentId },
+			`/agents/${enc(agentId)}/fork`,
 			params,
-			(assertion) =>
-				request<ManageAgentResult>(`/agents/${enc(agentId)}/fork`, {
-					method: "POST",
-					body: assertion === undefined ? params : { ...params, assertion },
-				}),
-			"act",
 		),
 	agentCheckpoints: (agentId: string, signal?: AbortSignal) =>
 		request<{ agentId: string; items: TurnCheckpoint[] }>(
 			`/agents/${enc(agentId)}/checkpoints`,
 			{ signal },
 		),
-	createCheckpoint: (agentId: string, label?: string) => {
-		const params = label?.trim() ? { label: label.trim() } : {};
-		return api.acting<ManageAgentResult>(
+	createCheckpoint: (agentId: string, label?: string) =>
+		api.actPost<ManageAgentResult>(
 			"checkpoints.create",
 			{ agent: agentId },
-			params,
-			(assertion) =>
-				request<ManageAgentResult>(`/agents/${enc(agentId)}/checkpoints`, {
-					method: "POST",
-					body: assertion === undefined ? params : { ...params, assertion },
-				}),
-			"act",
-		);
-	},
+			`/agents/${enc(agentId)}/checkpoints`,
+			label?.trim() ? { label: label.trim() } : {},
+		),
 	restoreCheckpoint: (agentId: string, cpId: string) =>
-		api.acting<ManageAgentResult>(
+		api.actPost<ManageAgentResult>(
 			"checkpoints.restore",
 			{ agent: agentId },
+			`/agents/${enc(agentId)}/checkpoints/${enc(cpId)}/restore`,
 			{ ref: cpId },
-			(assertion) =>
-				request<ManageAgentResult>(
-					`/agents/${enc(agentId)}/checkpoints/${enc(cpId)}/restore`,
-					{
-						method: "POST",
-						body: assertion === undefined ? {} : { assertion },
-					},
-				),
-			"act",
+			{ body: {} },
 		),
 	archiveAgent: (agentId: string) =>
-		api.acting<ManageAgentResult>(
+		api.actPost<ManageAgentResult>(
 			"agents.archive",
 			{ agent: agentId },
+			`/agents/${enc(agentId)}/archive`,
 			{ unarchive: false },
-			(assertion) =>
-				request<ManageAgentResult>(`/agents/${enc(agentId)}/archive`, {
-					method: "POST",
-					body: assertion === undefined ? {} : { assertion },
-				}),
-			"control",
+			{ body: {}, reason: "control" },
 		),
 	unarchiveAgent: (agentId: string) =>
-		api.acting<ManageAgentResult>(
+		api.actPost<ManageAgentResult>(
 			"agents.archive",
 			{ agent: agentId },
+			`/agents/${enc(agentId)}/unarchive`,
 			{ unarchive: true },
-			(assertion) =>
-				request<ManageAgentResult>(`/agents/${enc(agentId)}/unarchive`, {
-					method: "POST",
-					body: assertion === undefined ? {} : { assertion },
-				}),
-			"control",
+			{ body: {}, reason: "control" },
 		),
 };
 

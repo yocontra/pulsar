@@ -1,4 +1,5 @@
 import { signal } from "./signals.ts";
+import { readJsonStorage, removeStorage, writeJsonStorage } from "./storage.ts";
 
 export type ShortcutActionId =
 	| "palette"
@@ -139,33 +140,21 @@ export function serializeCombo(keys: string[]): string {
 }
 
 function loadCustom(): KeybindingMap {
-	try {
-		const raw = globalThis.localStorage?.getItem(KEYBINDINGS_KEY);
-		if (!raw) return {};
-		const parsed = JSON.parse(raw) as Record<string, unknown>;
-		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-			return {};
-		const out: KeybindingMap = {};
-		for (const [k, v] of Object.entries(parsed)) {
-			if (!BY_ID.has(k as ShortcutActionId)) continue;
-			if (Array.isArray(v) && v.every((x) => typeof x === "string")) {
-				out[k as ShortcutActionId] = v.length === 0 ? [] : normalizeCombo(v);
-			}
+	const parsed = readJsonStorage<unknown>(KEYBINDINGS_KEY, null);
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+	const out: KeybindingMap = {};
+	for (const [k, v] of Object.entries(parsed)) {
+		if (!BY_ID.has(k as ShortcutActionId)) continue;
+		if (Array.isArray(v) && v.every((x) => typeof x === "string")) {
+			out[k as ShortcutActionId] = v.length === 0 ? [] : normalizeCombo(v);
 		}
-		return out;
-	} catch {
-		return {};
 	}
+	return out;
 }
 
 function persistCustom(next: KeybindingMap) {
-	try {
-		if (Object.keys(next).length === 0) {
-			globalThis.localStorage?.removeItem(KEYBINDINGS_KEY);
-		} else {
-			globalThis.localStorage?.setItem(KEYBINDINGS_KEY, JSON.stringify(next));
-		}
-	} catch {}
+	if (Object.keys(next).length === 0) removeStorage(KEYBINDINGS_KEY);
+	else writeJsonStorage(KEYBINDINGS_KEY, next);
 }
 
 export const customKeybindings = signal<KeybindingMap>(loadCustom());

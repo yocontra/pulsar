@@ -19,8 +19,7 @@ import {
 	ComposerActionsProvider,
 	useComposerActions,
 } from "../lib/composer-menu.tsx";
-import { takePendingDeepLink } from "../lib/deeplink.ts";
-import { num, plural } from "../lib/format.ts";
+import { subscribeDeepLink } from "../lib/deeplink.ts";
 import { useInFlight } from "../lib/inflight.ts";
 import { lazy } from "../lib/lazy.tsx";
 import { type ComposerSlotProps, Slot } from "../lib/registry.tsx";
@@ -73,7 +72,14 @@ export function targetRequest(t: Target): Pick<SendRequest, "to" | "ids"> {
 
 import {
 	ConfirmDialog,
+	confirmTier,
+	DeepLinkBanner,
+	preflightSend,
 	reconfirmText,
+	resendFollowUp,
+	SendConfirm,
+	sendConfirmed,
+	tierFor,
 	WakeSummary,
 } from "./composer/ConfirmDialog.tsx";
 import {
@@ -83,53 +89,7 @@ import {
 } from "./composer/PriorityPicker.tsx";
 import { Receipts } from "./composer/Receipts.tsx";
 
-/**
- * Send that was already confirmed by the operator (retry failed, message
- * non-repliers): when the daemon answers 409 `confirm`, resend with its token.
- * A new send, so it drops the first send's client id (the daemon answers a
- * repeated id with the first result and delivers nothing).
- */
-export async function sendConfirmed(
-	req: SendRequest,
-	send: (r: SendRequest) => Promise<SendResult> = (r) => api.send(r),
-): Promise<SendResult> {
-	const { clientId: _first, ...fresh } = req;
-	const r = await send(fresh);
-	if (r.reconfirm === "confirm" && r.resolveToken)
-		return send({ ...fresh, resolveToken: r.resolveToken });
-	return r;
-}
-
-export type Tier = "direct" | "inline" | "dialog";
-/**
- * Confirmation tiers: one recipient sends at once, a few on one machine
- * confirm inline, anything wider (everyone, 250+) in the dialog with the
- * breakdown. One click: no type-the-count friction.
- */
-export function tierFor(
-	total: number,
-	machines: number,
-	everyone: boolean,
-): Tier {
-	if (everyone || total >= 250) return "dialog";
-	if (total <= 1) return "direct";
-	if (total <= 25 && machines <= 1) return "inline";
-	return "dialog";
-}
-
-/**
- * The confirmation a dry run (or a 409 from /send) shows. A reconfirm
- * always asks, even for one recipient: the text is out of the box, and
- * without a confirmation it would be lost unsent.
- */
-export function confirmTier(
-	dry: SendResult,
-	drift: boolean,
-	everyone: boolean,
-): Tier {
-	const tier = tierFor(dry.total, dry.machines, everyone);
-	return drift && tier === "direct" ? "inline" : tier;
-}
+// Helpers re-exported below from ./composer/ConfirmDialog.tsx.
 
 interface ComposerProps {
 	target: Target;
@@ -260,25 +220,24 @@ function ComposerImpl({
 		openComposers.set(key, open);
 		field.value = draft.text;
 		field.addEventListener("input", sync);
-		const applyPendingDeepLink = () => {
-			const staged = takePendingDeepLink({
+		const stopDeepLink = subscribeDeepLink(
+			{
 				keys: [key, legacyKey],
 				agentId: targetAgentId,
 				selector: targetSelector,
-			});
-			if (!staged) return;
-			field.value = staged;
-			draft.text = staged;
-			draft.checkpoint();
-			setDeepLinkNotice(true);
-			field.focus();
-		};
-		applyPendingDeepLink();
+			},
+			(staged) => {
+				field.value = staged;
+				draft.text = staged;
+				draft.checkpoint();
+				setDeepLinkNotice(true);
+				field.focus();
+			},
+		);
 		field.dispatchEvent(new Event("input", { bubbles: true }));
-		addEventListener("pulsar:deeplink", applyPendingDeepLink);
 		const unwatch = draft.watch(() => draft.checkpoint());
 		return () => {
-			removeEventListener("pulsar:deeplink", applyPendingDeepLink);
+			stopDeepLink();
 			field.removeEventListener("input", sync);
 			unwatch();
 			if (active.current === draft) active.current = null;
@@ -488,24 +447,25 @@ function ComposerImpl({
 		)
 			return doSend();
 		setPhase("checking");
-		try {
-			const r = await api.send({ ...base(), dryRun: true });
-			if (active.current !== draft) return;
-			setDry(r);
-			setDrift(false);
-			const tier = tierFor(r.total, r.machines, everyone);
-			if (r.total === 0) {
+		await preflightSend({
+			req: base(),
+			everyone,
+			isCurrent: () => active.current === draft,
+			onEmpty: () => {
 				setError("No agents match.");
 				setPhase("idle");
-			} else if (tier === "direct") await doSend(r.resolveToken);
-			else setPhase("confirm");
-		} catch (err) {
-			if (active.current !== draft) return;
-			setError(
-				err instanceof ApiError ? err.message : "Couldn't check the recipients",
-			);
-			setPhase("idle");
-		}
+			},
+			onDirect: (r) => doSend(r.resolveToken),
+			onConfirm: (r) => {
+				setDry(r);
+				setDrift(false);
+				setPhase("confirm");
+			},
+			onError: (msg) => {
+				setError(msg);
+				setPhase("idle");
+			},
+		});
 	};
 
 	const cancel = () => {
@@ -513,7 +473,6 @@ function ComposerImpl({
 		setDry(null);
 	};
 
-	const tier = dry ? confirmTier(dry, drift, everyone) : null;
 	const pendingSubmit = phase === "checking" || phase === "sending";
 
 	// What the toolbar slots (lib/registry.tsx) get.
@@ -546,55 +505,6 @@ function ComposerImpl({
 		busySteer === true ||
 		(!!busyRecipient &&
 			(busyRecipient.capabilities?.steer ?? busyRecipient.reach === "push"));
-	const form = compact ? (
-		<ComposerActionsProvider value={actionsApi}>
-			<Slot name="composer.top" {...slot} />
-			<PromptInput
-				keepTextOnSubmit
-				onSubmit={start}
-				className="prompt m-prompt"
-			>
-				<ComposerPlus
-					actions={actions}
-					priorities={choices}
-					hidePriorities={showTiming}
-					priority={priority}
-					onPriority={setPriority}
-					expectReply={expectReply}
-					onExpectReply={setExpectReply}
-				/>
-				{/* Attach and commands: their entries go in the + menu; what
-				    outlives it (file inputs, the sheet) stays mounted here. */}
-				<Slot name="composer.left" {...slot} />
-				<PromptInputBody>
-					<PromptInputTextarea
-						ref={ta}
-						className="composer-input"
-						placeholder={placeholder ?? "Message"}
-						aria-label="Message"
-						aria-describedby={describedBy}
-						enterKeyHint="send"
-					/>
-				</PromptInputBody>
-				<Slot name="composer.right" {...slot} />
-				{!stopMode && (
-					<PromptInputSubmit
-						className="send-btn m-send"
-						pending={pendingSubmit}
-						aria-label={sendLabel}
-						title={blocked ?? sendLabel}
-						disabled={!canSend}
-					>
-						{!pendingSubmit ? (
-							<ArrowUpIcon className="size-[18px]" strokeWidth={2.6} />
-						) : undefined}
-					</PromptInputSubmit>
-				)}
-				<Slot name="composer.end" {...slot} />
-			</PromptInput>
-		</ComposerActionsProvider>
-	) : null;
-
 	const clearDeepLinkDraft = () => {
 		setDeepLinkNotice(false);
 		const field = ta.current;
@@ -606,32 +516,47 @@ function ComposerImpl({
 		draft.clear();
 	};
 
-	const deepLinkBanner = deepLinkNotice ? (
-		<div className="composer-deeplink" role="status" data-deeplink-banner>
-			<span>Prefilled from link — review before sending</span>
-			<span className="composer-deeplink-actions">
-				<button
-					type="button"
-					className="composer-deeplink-btn"
-					onClick={clearDeepLinkDraft}
-				>
-					Clear
-				</button>
-				<button
-					type="button"
-					className="composer-deeplink-btn"
-					onClick={() => setDeepLinkNotice(false)}
-				>
-					Dismiss
-				</button>
-			</span>
-		</div>
-	) : null;
+	const submitBtn = !stopMode && (
+		<PromptInputSubmit
+			className={compact ? "send-btn m-send" : "send-btn"}
+			pending={pendingSubmit}
+			aria-label={sendLabel}
+			title={
+				blocked ?? (compact ? sendLabel : withKeys(sendLabel, ["mod", "enter"]))
+			}
+			disabled={!canSend}
+		>
+			{!pendingSubmit ? (
+				<ArrowUpIcon
+					className={compact ? "size-[18px]" : "size-4"}
+					strokeWidth={2.6}
+				/>
+			) : undefined}
+		</PromptInputSubmit>
+	);
+
+	const bodyField = (
+		<PromptInputBody>
+			<PromptInputTextarea
+				ref={ta}
+				className="composer-input"
+				placeholder={placeholder ?? (compact ? "Message" : "Message…")}
+				aria-label="Message"
+				aria-describedby={describedBy}
+				enterKeyHint={compact ? "send" : undefined}
+			/>
+		</PromptInputBody>
+	);
 
 	return (
 		<div className={`composer${compact ? " m-composer" : ""}`}>
 			{header}
-			{deepLinkBanner}
+			{deepLinkNotice && (
+				<DeepLinkBanner
+					onClear={clearDeepLinkDraft}
+					onDismiss={() => setDeepLinkNotice(false)}
+				/>
+			)}
 			{compact && showTiming && (
 				<PriorityPicker
 					value={priority}
@@ -639,7 +564,6 @@ function ComposerImpl({
 					choices={choices}
 				/>
 			)}
-			{form}
 			{!compact && showTo && (
 				<div className="composer-to">
 					<span className="muted">To</span>{" "}
@@ -650,18 +574,36 @@ function ComposerImpl({
 					</span>
 				</div>
 			)}
-			{!compact && (
+			{compact ? (
+				<ComposerActionsProvider value={actionsApi}>
+					<Slot name="composer.top" {...slot} />
+					<PromptInput
+						keepTextOnSubmit
+						onSubmit={start}
+						className="prompt m-prompt"
+					>
+						<ComposerPlus
+							actions={actions}
+							priorities={choices}
+							hidePriorities={showTiming}
+							priority={priority}
+							onPriority={setPriority}
+							expectReply={expectReply}
+							onExpectReply={setExpectReply}
+						/>
+						{/* Attach and commands: their entries go in the + menu; what
+						    outlives it (file inputs, the sheet) stays mounted here. */}
+						<Slot name="composer.left" {...slot} />
+						{bodyField}
+						<Slot name="composer.right" {...slot} />
+						{submitBtn}
+						<Slot name="composer.end" {...slot} />
+					</PromptInput>
+				</ComposerActionsProvider>
+			) : (
 				<PromptInput keepTextOnSubmit onSubmit={start} className="prompt">
 					<Slot name="composer.top" {...slot} />
-					<PromptInputBody>
-						<PromptInputTextarea
-							ref={ta}
-							className="composer-input"
-							placeholder={placeholder ?? "Message…"}
-							aria-label="Message"
-							aria-describedby={describedBy}
-						/>
-					</PromptInputBody>
+					{bodyField}
 					<PromptInputFooter className="composer-bar">
 						<PromptInputTools className="composer-tools">
 							<Slot name="composer.left" {...slot} />
@@ -684,19 +626,7 @@ function ComposerImpl({
 							<Kbd keys={["mod", "enter"]} /> {sendLabel}
 						</span>
 						<Slot name="composer.right" {...slot} />
-						{!stopMode && (
-							<PromptInputSubmit
-								className="send-btn"
-								pending={pendingSubmit}
-								aria-label={sendLabel}
-								title={blocked ?? withKeys(sendLabel, ["mod", "enter"])}
-								disabled={!canSend}
-							>
-								{!pendingSubmit ? (
-									<ArrowUpIcon className="size-4" strokeWidth={2.6} />
-								) : undefined}
-							</PromptInputSubmit>
-						)}
+						{submitBtn}
 					</PromptInputFooter>
 				</PromptInput>
 			)}
@@ -706,7 +636,10 @@ function ComposerImpl({
 				</p>
 			)}
 			{ran && !error && (
-				<p className="composer-ran" role="status">
+				<p
+					className="whitespace-pre-wrap overflow-auto max-h-[20dvh] mt-1 mb-0 text-[var(--ds-text-3)] text-[12px]"
+					role="status"
+				>
 					{ran.detail || (
 						<>
 							Ran <code>{ran.command}</code> in{" "}
@@ -716,53 +649,17 @@ function ComposerImpl({
 					)}
 				</p>
 			)}
-			{error && (
-				<p className="error" role="alert">
-					{error}
-					{failed && (
-						<>
-							{" "}
-							<button
-								type="button"
-								className="link"
-								onClick={() => void doSend(undefined, failed)}
-							>
-								Retry
-							</button>
-						</>
-					)}
-				</p>
-			)}
-			{phase === "confirm" && dry && tier === "inline" && (
-				<div
-					className="confirm-inline"
-					role="alertdialog"
-					aria-label="Confirm send"
-				>
-					{drift && <p className="warn">{reconfirmText(dry)}</p>}
-					<span>
-						Send to {plural(dry.total, "agent")} on {dry.breakdown[0]?.machine}?
-					</span>
-					<WakeSummary counts={dry.counts} />
-					<button
-						type="button"
-						className="btn primary"
-						onClick={() => doSend(dry.resolveToken)}
-					>
-						Confirm send to {num(dry.total)}
-					</button>
-					<button type="button" className="btn" onClick={cancel}>
-						Cancel
-					</button>
-				</div>
-			)}
-			{phase === "confirm" && dry && tier === "dialog" && (
-				<ConfirmDialog
-					result={dry}
+			<SendError
+				error={error}
+				onRetry={failed ? () => void doSend(undefined, failed) : undefined}
+			/>
+			{phase === "confirm" && (
+				<SendConfirm
+					dry={dry}
 					drift={drift}
 					everyone={everyone}
 					onCancel={cancel}
-					onConfirm={() => doSend(dry.resolveToken)}
+					onConfirm={() => doSend(dry?.resolveToken)}
 				/>
 			)}
 			{inlineReceipts && last && (
@@ -774,22 +671,7 @@ function ComposerImpl({
 					// (session/DeliveryNote.tsx); here only a failure, with Retry.
 					// (No live transcript means no bubble: the line stays.)
 					failuresOnly={bubbleReceipts}
-					onResend={(ids) =>
-						sendConfirmed({
-							...last.req,
-							to: undefined,
-							ids,
-							resolveToken: undefined,
-						}).then(
-							(r) =>
-								r.messageId &&
-								setLast({
-									id: r.messageId,
-									req: { ...last.req, ids },
-									total: r.total,
-								}),
-						)
-					}
+					onResend={(ids) => resendFollowUp(last.req, ids, setLast)}
 				/>
 			)}
 		</div>
@@ -813,12 +695,43 @@ const ComposerPlus = lazy(
 	),
 );
 
+export function SendError({
+	error,
+	className = "error",
+	onRetry,
+}: {
+	error: string | null | undefined;
+	className?: string;
+	onRetry?: () => void;
+}) {
+	if (!error) return null;
+	return (
+		<p className={className} role="alert">
+			{error}
+			{onRetry && (
+				<>
+					{" "}
+					<button type="button" className="link" onClick={onRetry}>
+						Retry
+					</button>
+				</>
+			)}
+		</p>
+	);
+}
+
 export const Composer = observer(ComposerImpl);
 export {
 	ConfirmDialog,
+	confirmTier,
+	DeepLinkBanner,
 	PRIORITY_HINT,
 	PriorityPicker,
 	Receipts,
 	reconfirmText,
+	resendFollowUp,
+	SendConfirm,
+	sendConfirmed,
+	tierFor,
 	WakeSummary,
 };

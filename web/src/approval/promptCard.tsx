@@ -8,6 +8,7 @@ import {
 	CircleMinusIcon,
 	CircleXIcon,
 	ClockIcon,
+	ScanFaceIcon,
 	TimerIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -248,6 +249,79 @@ export function MobileOutcome({
 			<p className="outcome">{outcome}</p>
 			{next && <NextRequest requestId={next} />}
 		</div>
+	);
+}
+
+/** "m:ss", or "h:mm:ss" from an hour up. */
+export function formatClock(s: number): string {
+	const m = Math.floor(s / 60);
+	return m >= 60
+		? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`
+		: `${m}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** Shared passkey/error/elsewhere notes for ApprovalCard and InteractionCard. */
+export function PromptFeedback({
+	sup,
+	canSign,
+	busy,
+	phase,
+	pending,
+	elsewhere,
+	machine,
+	error,
+	mobile,
+	verb,
+	proveLabel,
+	confirmLabel,
+}: {
+	sup: Support | null;
+	canSign: boolean;
+	busy: boolean;
+	phase: "idle" | "prove" | "sign" | "send";
+	pending: string;
+	elsewhere: boolean;
+	machine: string;
+	error: string | null;
+	mobile: boolean;
+	verb: "approve" | "answer";
+	proveLabel: string;
+	confirmLabel: string;
+}) {
+	const noteCls = mobile ? "m-ap-note" : "";
+	const warnCls = mobile ? "m-ap-note warn" : "warn";
+	return (
+		<>
+			{sup && !canSign && (
+				<p className={warnCls} role="note">
+					{sup === "unsupported"
+						? `This browser doesn't support passkeys, so it can't ${verb}.`
+						: `This device has no Face ID / Touch ID, so it can't ${verb}.`}{" "}
+					{verb === "approve" ? "Approve" : "Answer"} from your phone or a Mac
+					with Touch ID.
+				</p>
+			)}
+			{busy && (
+				<p className={`passkey-step${mobile ? " m-faceid" : ""}`} role="status">
+					{mobile ? (
+						<ScanFaceIcon className="size-8" />
+					) : (
+						<span className="spinner" aria-hidden="true" />
+					)}{" "}
+					{phase === "prove"
+						? proveLabel
+						: phase === "send"
+							? pending
+							: confirmLabel}
+				</p>
+			)}
+			{elsewhere && <ElsewhereNote machine={machine} className={warnCls} />}
+			{error && (
+				<p className={`error${noteCls ? ` ${noteCls}` : ""}`} role="alert">
+					{error}
+				</p>
+			)}
+		</>
 	);
 }
 

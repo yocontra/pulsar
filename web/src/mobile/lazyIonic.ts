@@ -25,13 +25,6 @@ export function loadIonicLazy(): Promise<LazyIonic> {
 	return loading;
 }
 
-/**
- * The lazy Ionic module is in. It holds IonNav's page transitions (see
- * ionic-lazy.tsx): until then a page change doesn't animate, so a failed
- * transition download can't leave IonNav half-way.
- */
-export const ionicLazyLoaded = () => mod !== null;
-
 /** The lazy Ionic module, or null before it has loaded. */
 export const ionicLazy = () => mod;
 

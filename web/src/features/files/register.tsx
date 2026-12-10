@@ -7,19 +7,18 @@
 import { FolderTreeIcon } from "lucide-react";
 import { createElement } from "react";
 import { fileRoute } from "../../lib/file-links.ts";
-import { lazy } from "../../lib/lazy.tsx";
 import {
-	type PageProps,
-	registerPage,
+	registerDualPage,
 	registerSlot,
 	type SlotProps,
 } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 
-const FilesDesktop = lazy<PageProps>(() => import("./FilesPage.tsx"));
-const FilesPhone = lazy<PageProps>(() => import("./FilesPhone.tsx"));
-
-registerPage({ name: "file", desktop: FilesDesktop, phone: FilesPhone });
+const { desktop: FilesDesktop } = registerDualPage(
+	"file",
+	() => import("./FilesPage.tsx"),
+	() => import("./FilesPhone.tsx"),
+);
 
 function FilesButton({
 	agent,

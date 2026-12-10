@@ -27,7 +27,7 @@ interface View {
 
 function Code({ code, lang }: { code: string; lang: string }) {
 	return (
-		<pre className="ds-ap-code">
+		<pre className="ds-ap-code m-0 px-3 py-2.5 rounded-[var(--ds-radius-md)] bg-[var(--ds-code-bg)] shadow-[inset_0_0_0_1px_var(--ds-code-border)] font-mono text-[length:var(--ds-text-code)] leading-[var(--ds-text-code-lh)] text-[var(--ds-syn-fg)] whitespace-pre-wrap [overflow-wrap:anywhere] max-h-80 overflow-y-auto [unicode-bidi:isolate] [direction:ltr] [&_code]:[font:inherit] [&_code]:bg-transparent [&_code]:p-0">
 			<InlineCode code={code} lang={lang} />
 		</pre>
 	);
@@ -35,9 +35,11 @@ function Code({ code, lang }: { code: string; lang: string }) {
 
 function PathLine({ label, value }: { label: string; value: string }) {
 	return (
-		<p className="ds-ap-line">
-			<span className="ds-ap-line-k">{label}</span>
-			<code className="ds-ap-line-v">
+		<p className="flex items-baseline gap-2 m-0 min-w-0">
+			<span className="flex-none text-[var(--ds-text-3)] text-[length:var(--ds-text-footnote)]">
+				{label}
+			</span>
+			<code className="min-w-0 font-mono text-[length:var(--ds-text-code)] leading-[1.4] [overflow-wrap:anywhere] [unicode-bidi:isolate] [direction:ltr]">
 				<Marked text={value} />
 			</code>
 		</p>
@@ -59,7 +61,7 @@ function DiffView({
 				before={before}
 				after={after}
 				lang={langForPath(path)}
-				className="ds-ap-diff"
+				className="max-h-[360px] overflow-auto"
 			/>
 		</Suspense>
 	);
@@ -344,7 +346,7 @@ function viewFor(tool: string, input: Input): View | null {
 						{target && <PathLine label="Target" value={target} />}
 						{cwd && <PathLine label="Folder" value={cwd} />}
 						{prompt !== null && (
-							<p className="ds-ap-prose rounded-md border border-[var(--ds-border)] bg-[var(--ds-surface-2)] p-2.5">
+							<p className="m-0 text-[var(--ds-text-2)] whitespace-pre-wrap [overflow-wrap:anywhere] rounded-md border border-[var(--ds-border)] bg-[var(--ds-surface-2)] p-2.5">
 								<Marked text={prompt} />
 							</p>
 						)}
@@ -369,19 +371,19 @@ export function ToolInput({ tool, input }: { tool: string; input: Input }) {
 	return (
 		<MarkHidden.Provider value>
 			{view?.lead && (
-				<p className="ds-ap-lead">
+				<p className="ds-ap-lead m-0 text-[length:var(--ds-text-headline)] font-medium leading-[1.4] [overflow-wrap:anywhere]">
 					<Marked text={view.lead} />
 				</p>
 			)}
 			{view?.body}
 			{rest.length > 0 && (
-				<dl className="args ds-ap-args">
+				<dl className="flex flex-col gap-2 m-0">
 					{rest.map(([k, v]) => (
-						<div key={k} className="ds-ap-arg">
-							<dt>
+						<div key={k}>
+							<dt className="m-0 mb-1 font-mono font-medium text-[length:var(--ds-text-footnote)] leading-[1.3] text-[var(--ds-text-2)]">
 								<Marked text={k} />
 							</dt>
-							<dd>
+							<dd className="m-0">
 								<Exact value={v} />
 							</dd>
 						</div>

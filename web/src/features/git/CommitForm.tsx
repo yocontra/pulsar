@@ -6,7 +6,7 @@
  */
 import { GitBranchIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { request } from "../../api/client.ts";
+import { post } from "../../api/client.ts";
 import type {
 	AgentRow,
 	ChangedFile,
@@ -35,9 +35,14 @@ function FileCells({ f, on }: { f: ChangedFile; on: boolean }) {
 			<span className={`g-letter ${f.status}`} title={f.status}>
 				{LETTER[f.status]}
 			</span>
-			<span className="g-path" title={f.path}>
+			<span
+				className="g-path flex-1 ds-ellipsis font-mono text-[12px]"
+				title={f.path}
+			>
 				{slash >= 0 && (
-					<span className="g-dir">{f.path.slice(0, slash + 1)}</span>
+					<span className="text-[var(--ds-text-3)]">
+						{f.path.slice(0, slash + 1)}
+					</span>
 				)}
 				{f.path.slice(slash + 1)}
 			</span>
@@ -47,7 +52,7 @@ function FileCells({ f, on }: { f: ChangedFile; on: boolean }) {
 					{f.removed != null && <span className="g-del">−{f.removed}</span>}
 				</span>
 			) : (
-				<span className="g-excluded">Excluded</span>
+				<span className="text-[11px] text-[var(--ds-text-3)]">Excluded</span>
 			)}
 		</>
 	);
@@ -110,12 +115,9 @@ export function CommitForm({
 		setSuggesting(true);
 		setSuggestSource(null);
 		try {
-			const res = await request<GitSuggestResult>(
+			const res = await post<GitSuggestResult>(
 				`/agents/${encodeURIComponent(agent.id)}/git/suggest`,
-				{
-					method: "POST",
-					body: { kind: "commit", files: chosen.map((f) => f.path) },
-				},
+				{ kind: "commit", files: chosen.map((f) => f.path) },
 			);
 			setMessage(res.message || draftMessage(chosen));
 			setSuggestSource(res.source);
@@ -181,12 +183,20 @@ export function CommitForm({
 
 	if (askDefault)
 		return (
-			<div className={`g-commit${mobile ? " mobile" : ""}`}>
-				<div className="g-confirm" role="alert">
-					<TriangleAlertIcon aria-hidden="true" />
+			<div
+				className={`g-commit grid gap-2.5 text-[13px]${mobile ? " mobile" : ""}`}
+			>
+				<div
+					className="flex gap-2.5 p-3 rounded-[10px] bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)]"
+					role="alert"
+				>
+					<TriangleAlertIcon
+						className="size-[18px] flex-none"
+						aria-hidden="true"
+					/>
 					<div>
 						<strong>Run on the default branch?</strong>
-						<p>
+						<p className="mt-1 mb-0 text-[var(--ds-text-2)]">
 							This commits straight to {status.branch}. A new branch keeps it
 							apart until a PR.
 						</p>
@@ -222,29 +232,43 @@ export function CommitForm({
 		);
 
 	return (
-		<div className={`g-commit${mobile ? " mobile" : ""}`}>
-			<div className="g-branch-row">
-				<GitBranchIcon aria-hidden="true" />
+		<div
+			className={`g-commit grid gap-2.5 text-[13px]${mobile ? " mobile" : ""}`}
+		>
+			<div className="flex items-center gap-2 px-2.5 py-2 rounded-[10px] bg-[var(--ds-surface-2)]">
+				<GitBranchIcon
+					className="size-[15px] text-[var(--ds-text-3)]"
+					aria-hidden="true"
+				/>
 				{detached ? (
-					<span className="g-branch">Detached HEAD</span>
+					<span className="g-branch font-mono text-[12.5px] ds-ellipsis">
+						Detached HEAD
+					</span>
 				) : (
-					<span className="g-branch" title={status.branch ?? undefined}>
+					<span
+						className="g-branch font-mono text-[12.5px] ds-ellipsis"
+						title={status.branch ?? undefined}
+					>
 						{status.branch}
 					</span>
 				)}
 				{status.onDefault && (
-					<span className="g-chip warn">Default branch</span>
+					<span className="ds-pill ds-tone-warn g-chip warn">
+						Default branch
+					</span>
 				)}
 				{detached && (
-					<span className="g-chip warn">Commit on a new branch</span>
+					<span className="ds-pill ds-tone-warn g-chip warn">
+						Commit on a new branch
+					</span>
 				)}
 			</div>
 			{branchMode && (
-				<label className="g-field">
+				<label className="ds-field">
 					<span>New branch</span>
 					<input
 						ref={branchInput}
-						className={mobile ? "g-input" : "d-input g-input"}
+						className={mobile ? "g-input" : "d-input font-mono"}
 						value={branch}
 						placeholder="pulsar/my-change"
 						onChange={(e) => setBranch(e.target.value)}
@@ -264,7 +288,7 @@ export function CommitForm({
 						}
 					/>
 				)}
-				<span className="g-files-title">
+				<span className="g-files-title flex-1 font-semibold text-xs text-[var(--ds-text-2)]">
 					{chosen.length === files.length
 						? `${files.length} ${files.length === 1 ? "file" : "files"}`
 						: `${chosen.length} of ${files.length} files`}
@@ -310,7 +334,7 @@ export function CommitForm({
 			<div className="g-msg-head">
 				<label htmlFor={`g-msg-${mobile ? "m" : "d"}`}>Commit message</label>
 				{suggestSource === "llm" && (
-					<span className="g-chip" title="Generated with fast LLM">
+					<span className="ds-pill g-chip" title="Generated with fast LLM">
 						AI
 					</span>
 				)}

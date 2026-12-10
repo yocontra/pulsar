@@ -99,11 +99,16 @@ export function TurnEvidence({
 	return (
 		<>
 			{files.size > 0 && (
-				<section className="cu-evidence">
-					<h3>Confirmed edits without a diff</h3>
+				<section className="mt-4">
+					<h3 className="mt-0 mb-2 text-[13px] font-semibold text-[var(--ds-text-2)]">
+						Confirmed edits without a diff
+					</h3>
 					<ul className="d-card">
 						{[...files.values()].map((file) => (
-							<li key={file.path} className="cu-ev-row">
+							<li
+								key={file.path}
+								className="flex flex-wrap items-center justify-between gap-x-3.5 gap-y-2 px-4 py-2.5"
+							>
 								<span className="d-card-text">
 									<span>
 										{file.verb}{" "}
@@ -123,16 +128,21 @@ export function TurnEvidence({
 				</section>
 			)}
 			{children.length > 0 && (
-				<section className="cu-evidence">
-					<h3>Subagent contributions</h3>
+				<section className="mt-4">
+					<h3 className="mt-0 mb-2 text-[13px] font-semibold text-[var(--ds-text-2)]">
+						Subagent contributions
+					</h3>
 					<ul className="d-card">
 						{children.map((child) => (
-							<li key={child.event} className="cu-ev-row">
+							<li
+								key={child.event}
+								className="flex flex-wrap items-center justify-between gap-x-3.5 gap-y-2 px-4 py-2.5"
+							>
 								<span className="d-card-text">
 									{redactSecrets(child.text).trim().slice(0, 200) ||
 										"Subagent activity"}
 								</span>
-								<div className="cu-ev-links">
+								<div className="flex flex-wrap items-center gap-2.5">
 									<a className="d-link" href={route(child.event)}>
 										Open contribution source
 									</a>

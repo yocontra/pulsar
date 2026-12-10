@@ -49,6 +49,8 @@ div.p-bar-below {
 }
 .p-home-search input {
 	color: var(--p-label);
+	background: var(--p-cell);
+	box-shadow: inset 0 0 0 1px var(--ds-border);
 	border-radius: 999px;
 	outline: none;
 }
@@ -56,33 +58,19 @@ div.p-bar-below {
 .p-home-search input:focus-visible {
 	box-shadow: 0 0 0 2px var(--ds-focus, var(--ds-primary));
 }
-html.ios .p-home-search input {
-	background: var(--p-cell);
-	box-shadow: inset 0 0 0 1px var(--ds-border);
-}
 html.md .p-home-search input {
-	background: var(--p-cell);
-	box-shadow: inset 0 0 0 1px var(--ds-border);
 	font-family: Roboto, system-ui, sans-serif;
 	font-size: 16px;
 }
 
 /* ------------------------------------------------------------ groups
    Observatory inset groups: crisp 16 px corners on both platforms. */
-html.ios .p-home .p-vrow.gf .p-cell,
+:is(html.ios, html.md) .p-home .p-vrow.gf .p-cell,
 html.ios .p-search-page .p-vrow.gf .p-cell {
 	border-top-left-radius: 16px;
 	border-top-right-radius: 16px;
 }
-html.ios .p-home .p-vrow.gl .p-cell {
-	border-bottom-left-radius: 16px;
-	border-bottom-right-radius: 16px;
-}
-html.md .p-home .p-vrow.gf .p-cell {
-	border-top-left-radius: 16px;
-	border-top-right-radius: 16px;
-}
-html.md .p-home .p-vrow.gl .p-cell {
+:is(html.ios, html.md) .p-home .p-vrow.gl .p-cell {
 	border-bottom-left-radius: 16px;
 	border-bottom-right-radius: 16px;
 }
@@ -242,7 +230,6 @@ html.md .p-home .p-section h2 {
 	box-sizing: border-box;
 	scroll-snap-type: x proximity;
 	scrollbar-width: none;
-	-webkit-overflow-scrolling: touch;
 }
 .p-active-rail::-webkit-scrollbar {
 	display: none;

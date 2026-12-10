@@ -8,16 +8,10 @@ import {
 	SendIcon,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { ApiError, api, ProveCancelled, request } from "../api/client.ts";
+import { api, errorText, ProveCancelled } from "../api/client.ts";
 import type { AttentionItem, HitlRequestInfo } from "../api/types.ts";
 import { toast } from "../lib/toast.ts";
 import "./hitl.css";
-
-function errText(e: unknown, fallback: string): string {
-	if (e instanceof ApiError) return e.message;
-	if (e instanceof Error && e.message) return e.message;
-	return fallback;
-}
 
 export default function HitlCard({
 	item,
@@ -65,26 +59,16 @@ export default function HitlCard({
 		if (!choiceIds?.length && !cleanText) return;
 		setBusy(true);
 		try {
-			const res = await api.acting(
+			const body = {
+				...(choiceIds?.length ? { choiceIds } : {}),
+				...(cleanText ? { text: cleanText } : {}),
+			};
+			const res = await api.actPost<{ request: HitlRequestInfo }>(
 				"hitl.respond",
 				{},
-				{
-					id: req.id,
-					...(choiceIds?.length ? { choiceIds } : {}),
-					...(cleanText ? { text: cleanText } : {}),
-				},
-				(assertion) =>
-					request<{ request: HitlRequestInfo }>(
-						`/hitl/${encodeURIComponent(req.id)}/respond`,
-						{
-							method: "POST",
-							body: {
-								...(choiceIds?.length ? { choiceIds } : {}),
-								...(cleanText ? { text: cleanText } : {}),
-								...(assertion !== undefined ? { assertion } : {}),
-							},
-						},
-					),
+				`/hitl/${encodeURIComponent(req.id)}/respond`,
+				{ id: req.id, ...body },
+				{ body },
 			);
 			setOverride(res.request);
 			setText("");
@@ -93,7 +77,7 @@ export default function HitlCard({
 			if (!(e instanceof ProveCancelled))
 				void toast("Could not send response", {
 					tone: "error",
-					description: errText(e, "Request failed."),
+					description: errorText(e, "Request failed."),
 				});
 		} finally {
 			setBusy(false);
@@ -107,22 +91,16 @@ export default function HitlCard({
 		if (!value.trim()) return;
 		setBusy(true);
 		try {
-			const res = await api.acting(
+			const res = await api.actPost<{
+				request: HitlRequestInfo;
+				path: string;
+				expiresAt: number;
+			}>(
 				"secrets.release",
 				{},
+				`/hitl/${encodeURIComponent(req.id)}/secret`,
 				{ id: req.id },
-				(assertion) =>
-					request<{
-						request: HitlRequestInfo;
-						path: string;
-						expiresAt: number;
-					}>(`/hitl/${encodeURIComponent(req.id)}/secret`, {
-						method: "POST",
-						body: {
-							value,
-							...(assertion !== undefined ? { assertion } : {}),
-						},
-					}),
+				{ body: { value } },
 			);
 			// Clear sensitive input immediately on release.
 			setSecretVal("");
@@ -132,7 +110,7 @@ export default function HitlCard({
 			if (!(e instanceof ProveCancelled))
 				void toast("Secret release failed", {
 					tone: "error",
-					description: errText(e, "Request failed."),
+					description: errorText(e, "Request failed."),
 				});
 		} finally {
 			setBusy(false);

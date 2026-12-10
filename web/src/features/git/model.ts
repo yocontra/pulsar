@@ -244,3 +244,24 @@ export function fixRequest(d: {
 	}
 	return out.join("\n").slice(0, 8000);
 }
+
+export function gitStepReasons(
+	status: GitStatus | undefined,
+	machine: string | undefined,
+): Record<Step, string | null> {
+	return {
+		commit: commitReason(status),
+		push: pushReason(status),
+		pr: prReason(status, machine),
+	};
+}
+
+export function gitRemoteText(status: GitStatus): string {
+	if (!status.remote) return "None";
+	if (status.upstreamGone)
+		return `${status.upstream} is gone: push makes ${status.pushTo}`;
+	if (!tracking(status)) return `Not pushed to ${status.pushTo} yet`;
+	if (status.ahead || status.behind)
+		return `${status.ahead} ahead, ${status.behind} behind ${status.upstream}`;
+	return `Up to date with ${status.upstream}`;
+}

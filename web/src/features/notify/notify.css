@@ -10,19 +10,14 @@
 	color: var(--d-fg);
 	font: inherit;
 	font-size: 13px;
+	&:focus-visible {
+		outline: 2px solid var(--d-focus);
+		outline-offset: 1px;
+	}
+	&:disabled {
+		opacity: 0.6;
+	}
 }
-.d-notify-select:focus-visible {
-	outline: 2px solid var(--d-focus);
-	outline-offset: 1px;
-}
-.d-notify-select:disabled {
-	opacity: 0.6;
-}
-.d-set-help.d-notify-error,
-.p-notify-error {
+.d-set-help.d-notify-error {
 	color: var(--ds-danger);
-}
-.p-notify-error {
-	white-space: normal;
-	font-size: 0.85rem;
 }

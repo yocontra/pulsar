@@ -36,7 +36,7 @@ const rec = (v: unknown): Record<string, unknown> =>
 		: {};
 
 /** An agent as a chip that opens its session: by id when known, else found by name on click. */
-export function AgentLink({ agent }: { agent: PulsarAgent }) {
+function AgentLink({ agent }: { agent: PulsarAgent }) {
 	const [gone, setGone] = useState(false);
 	const inner = (
 		<>

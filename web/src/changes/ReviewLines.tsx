@@ -92,7 +92,7 @@ export function ReviewLines({
 
 	return (
 		<form
-			className="review-lines"
+			className="flex items-center gap-2 flex-wrap px-2.5 py-1.5 text-[0.8rem] [&_select]:max-w-full [&_select]:text-[var(--ds-text)] [&_select]:bg-[var(--ds-surface)] [&_input]:w-[5.5em] [&_input]:p-[3px] [&_input]:border [&_input]:border-[var(--ds-code-border)] [&_input]:rounded [&_input]:text-inherit [&_input]:bg-transparent"
 			aria-label="Review lines"
 			onSubmit={(e) => {
 				e.preventDefault();

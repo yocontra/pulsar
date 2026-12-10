@@ -24,6 +24,7 @@ import {
 	saveRead,
 } from "./navigation.ts";
 import { TurnReview } from "./TurnReview.tsx";
+import "./catch-up.css";
 
 type FilterMode = "all" | "diffs" | "failed";
 
@@ -177,7 +178,7 @@ export const Feed = observer(function Feed({
 	return (
 		<section ref={root} className="d-page catch-up">
 			{showHeader && (
-				<header className="d-page-head d-deck-hero cu-hero">
+				<header className="d-page-head d-deck-hero mb-5">
 					<div className="d-deck-hero-id">
 						<p className="d-kicker">Triage queue</p>
 						<h1 className="d-title">Catch up</h1>
@@ -202,7 +203,7 @@ export const Feed = observer(function Feed({
 			)}
 
 			{(query.isError || retryItem) && (
-				<div className="ds-banner error cu-banner" role="alert">
+				<div className="ds-banner error mb-4" role="alert">
 					<span>
 						{retryItem
 							? "Couldn’t save your read position."
@@ -222,7 +223,7 @@ export const Feed = observer(function Feed({
 			)}
 
 			{query.isPending && (
-				<p className="cu-status" role="status">
+				<p className="text-[var(--ds-text-3)] text-[13.5px]" role="status">
 					Loading updates…
 				</p>
 			)}
@@ -230,17 +231,19 @@ export const Feed = observer(function Feed({
 			{data && (
 				<>
 					{data.requests.length > 0 && (
-						<section className="cu-section" aria-label="Needs you">
-							<div className="d-block-head cu-section-head">
-								<div className="cu-head-group">
+						<section className="mb-6" aria-label="Needs you">
+							<div className="d-block-head justify-start gap-2 mb-2.5">
+								<div className="inline-flex items-center gap-2 min-w-0">
 									<span className="d-head-dot is-needs" aria-hidden="true" />
-									<h2>Needs you</h2>
-									<span className="cu-count">{num(data.requests.length)}</span>
+									<h2 className="m-0">Needs you</h2>
+									<span className="inline-flex items-center justify-center flex-none whitespace-nowrap min-w-5 h-5 px-[7px] rounded-full bg-[var(--ds-surface-2)] border border-[var(--d-line,var(--ds-border))] text-[var(--ds-text-2)] font-mono text-[11px] font-semibold ds-num">
+										{num(data.requests.length)}
+									</span>
 								</div>
 								{data.requests.length > visibleRequests.length && (
 									<button
 										type="button"
-										className="d-btn sm ghost cu-mark-all"
+										className="d-btn sm ghost ml-auto flex-none"
 										onClick={() => navigate({ view: "needs" })}
 									>
 										View all {num(data.requests.length)}
@@ -248,7 +251,7 @@ export const Feed = observer(function Feed({
 									</button>
 								)}
 							</div>
-							<ul className="d-card cu-card">
+							<ul className="d-card">
 								{visibleRequests.map((r) => (
 									<li key={r.id}>
 										<button
@@ -272,16 +275,18 @@ export const Feed = observer(function Feed({
 					)}
 
 					{data.items.length > 0 && (
-						<section className="cu-section" aria-label="Unread results">
-							<div className="d-block-head cu-section-head">
-								<div className="cu-head-group">
+						<section className="mb-6" aria-label="Unread results">
+							<div className="d-block-head justify-start gap-2 mb-2.5">
+								<div className="inline-flex items-center gap-2 min-w-0">
 									<span className="d-head-dot is-clear" aria-hidden="true" />
-									<h2>Unread results</h2>
-									<span className="cu-count">{num(data.items.length)}</span>
+									<h2 className="m-0">Unread results</h2>
+									<span className="inline-flex items-center justify-center flex-none whitespace-nowrap min-w-5 h-5 px-[7px] rounded-full bg-[var(--ds-surface-2)] border border-[var(--d-line,var(--ds-border))] text-[var(--ds-text-2)] font-mono text-[11px] font-semibold ds-num">
+										{num(data.items.length)}
+									</span>
 								</div>
 								<button
 									type="button"
-									className="d-btn sm ghost cu-mark-all"
+									className="d-btn sm ghost ml-auto flex-none"
 									disabled={bulkBusy || filteredItems.length === 0}
 									onClick={() => void markBatch(filteredItems)}
 								>
@@ -293,7 +298,7 @@ export const Feed = observer(function Feed({
 							</div>
 
 							{(diffCount > 0 || failedCount > 0 || allGroups.size > 1) && (
-								<div className="cu-toolbar">
+								<div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3.5">
 									{(diffCount > 0 || failedCount > 0) && (
 										<div
 											className="d-seg"
@@ -330,7 +335,7 @@ export const Feed = observer(function Feed({
 
 									{allGroups.size > 1 && (
 										<div
-											className="cu-projects"
+											className="flex flex-wrap items-center gap-1.5"
 											role="group"
 											aria-label="Filter by project"
 										>
@@ -353,12 +358,14 @@ export const Feed = observer(function Feed({
 													}
 												>
 													{project}
-													<span className="cu-chip-n">{num(items.length)}</span>
+													<span className="text-[var(--ds-text-3)] font-mono text-[11px]">
+														{num(items.length)}
+													</span>
 												</button>
 											))}
 											{hasMoreProjects && (
 												<select
-													className="cu-project-select"
+													className="h-[26px] max-w-[180px] px-2 border border-[var(--d-line,var(--ds-border))] rounded-full bg-[var(--d-raised,var(--ds-surface))] text-[var(--ds-text-2)] text-[12px] font-[550] cursor-pointer"
 													aria-label="Choose project"
 													value={activeProject ?? ""}
 													onChange={(e) =>
@@ -381,9 +388,11 @@ export const Feed = observer(function Feed({
 							)}
 
 							{visibleGroups.length === 0 ? (
-								<div className="cu-empty cu-filter-empty">
-									<p className="cu-empty-title">No matching turns</p>
-									<p className="cu-empty-sub">
+								<div className="flex flex-col items-center text-center gap-1.5 px-6 py-9 border border-[var(--d-line,var(--ds-border))] rounded-[14px] bg-[var(--d-raised,var(--ds-surface))]">
+									<p className="m-0 text-[15px] font-[650] text-[var(--ds-text)]">
+										No matching turns
+									</p>
+									<p className="mt-0 mb-1.5 text-[13.5px] text-[var(--ds-text-2)]">
 										No unread turns match this filter.
 									</p>
 									<button
@@ -399,17 +408,22 @@ export const Feed = observer(function Feed({
 								</div>
 							) : (
 								visibleGroups.map(([project, items]) => (
-									<section className="catch-up-project" key={project}>
-										<div className="cu-project-head">
-											<FolderIcon aria-hidden="true" />
-											<h3>{project}</h3>
-											<span className="cu-project-count">
+									<section className="[&+&]:mt-[18px]" key={project}>
+										<div className="flex items-center gap-[7px] mb-2 text-[var(--ds-text-2)]">
+											<FolderIcon
+												className="size-3.5 text-[var(--ds-text-3)] flex-none"
+												aria-hidden="true"
+											/>
+											<h3 className="m-0 text-[var(--ds-text)] text-[13.5px] font-semibold">
+												{project}
+											</h3>
+											<span className="inline-flex items-center justify-center flex-none whitespace-nowrap min-w-5 h-5 px-[7px] rounded-full bg-[var(--ds-surface-2)] border border-[var(--d-line,var(--ds-border))] text-[var(--ds-text-2)] font-mono text-[11px] font-semibold ds-num">
 												{num(items.length)}
 											</span>
 											{items.length > 1 && (
 												<button
 													type="button"
-													className="d-btn sm ghost cu-project-clear"
+													className="d-btn sm ghost ml-auto"
 													disabled={bulkBusy}
 													onClick={() => void markBatch(items)}
 												>
@@ -417,41 +431,41 @@ export const Feed = observer(function Feed({
 												</button>
 											)}
 										</div>
-										<ul className="d-card cu-card">
+										<ul className="d-card">
 											{items.map((item) => (
 												<li
 													key={item.id}
-													className="cu-item"
+													className="cu-item flex flex-col"
 													data-conversation={item.id}
 													data-result={item.at}
 												>
 													<button
 														type="button"
-														className="d-card-row cu-row"
+														className="d-card-row px-4 py-3"
 														onClick={(e) => {
 															const row = e.currentTarget.closest("li");
 															if (row) remember(row);
 															openResult(item);
 														}}
 													>
-														<div className="cu-row-body">
-															<div className="cu-row-top">
-																<strong className="cu-row-name">
+														<div className="ds-stack gap-1.5 w-full">
+															<div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0">
+																<strong className="text-[14px] font-semibold text-[var(--ds-text)] min-w-0">
 																	{item.name}
 																</strong>
 																{item.failed && (
-																	<span className="cu-pill is-error">
+																	<span className="ds-pill ds-tone-danger h-5">
 																		Failed
 																	</span>
 																)}
 																{item.files > 0 && (
-																	<span className="cu-pill is-diff">
+																	<span className="ds-pill ds-tone-primary h-5 font-mono ds-num [&>svg]:size-3">
 																		<FileDiffIcon aria-hidden="true" />
 																		{num(item.files)}{" "}
 																		{item.files === 1 ? "file" : "files"}
 																	</span>
 																)}
-																<span className="cu-row-meta">
+																<span className="ml-auto max-sm:ml-0 text-[var(--ds-text-3)] text-[12px] ds-num whitespace-nowrap">
 																	{[item.machine, age(item.at)]
 																		.filter(Boolean)
 																		.join(" · ")}
@@ -461,10 +475,12 @@ export const Feed = observer(function Feed({
 																	aria-hidden="true"
 																/>
 															</div>
-															<p className="cu-excerpt">{item.text}</p>
+															<p className="m-0 text-[var(--ds-text-2)] text-[13.5px] leading-[1.48] line-clamp-3">
+																{item.text}
+															</p>
 														</div>
 													</button>
-													<div className="catch-up-actions">
+													<div className="catch-up-actions flex flex-wrap items-center gap-2 px-4 pt-2 pb-2.5 border-t border-[color-mix(in_srgb,var(--d-line,var(--ds-border))_65%,transparent)]">
 														<button
 															type="button"
 															className={`d-btn sm${item.files > 0 ? " is-accent" : ""}`}
@@ -496,7 +512,7 @@ export const Feed = observer(function Feed({
 					)}
 
 					{data.coverage?.recovering ? (
-						<p className="ds-banner cu-banner" role="status">
+						<p className="ds-banner mb-4" role="status">
 							Recovering missed results from {data.coverage.recovering}{" "}
 							{data.coverage.recovering === 1
 								? "conversation"
@@ -504,13 +520,13 @@ export const Feed = observer(function Feed({
 							…
 						</p>
 					) : data.loading ? (
-						<p className="cu-status" role="status">
+						<p className="text-[var(--ds-text-3)] text-[13.5px]" role="status">
 							Checking conversations…
 						</p>
 					) : null}
 
 					{!!data.coverage?.unavailable.length && (
-						<p className="ds-banner warn cu-banner" role="status">
+						<p className="ds-banner warn mb-4" role="status">
 							Some conversation history is unavailable on{" "}
 							{data.coverage.unavailable.join(", ")}.
 						</p>
@@ -521,10 +537,15 @@ export const Feed = observer(function Feed({
 						!data.coverage?.unavailable.length &&
 						!data.items.length &&
 						!data.requests.length && (
-							<div className="cu-empty">
-								<CircleCheckIcon className="cu-empty-ico" aria-hidden="true" />
-								<p className="cu-empty-title">All caught up</p>
-								<p className="cu-empty-sub">
+							<div className="flex flex-col items-center text-center gap-1.5 px-6 py-9 border border-[var(--d-line,var(--ds-border))] rounded-[14px] bg-[var(--d-raised,var(--ds-surface))]">
+								<CircleCheckIcon
+									className="size-[26px] text-[var(--ds-success-text)] mb-1"
+									aria-hidden="true"
+								/>
+								<p className="m-0 text-[15px] font-[650] text-[var(--ds-text)]">
+									All caught up
+								</p>
+								<p className="mt-0 mb-1.5 text-[13.5px] text-[var(--ds-text-2)]">
 									No unread results or pending requests.
 								</p>
 							</div>
@@ -537,7 +558,7 @@ export const Feed = observer(function Feed({
 
 export default function CatchUp({ arg, params }: PageProps) {
 	return (
-		<main className="d-scroll cu-scroll">
+		<main className="d-scroll">
 			{arg && params.at ? (
 				<TurnReview id={arg} at={params.at} showHeader />
 			) : (

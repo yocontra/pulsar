@@ -109,22 +109,15 @@ async function startLaunch(
 	listen();
 	const remote = !!machine && (!hello.peek() || !isLocal(machine));
 	const target = remote ? { machine } : {};
-	const s = await api.acting(
+	const s = await api.actPost<LaunchState>(
 		"agents.launch",
 		target,
-		params,
-		(assertion) => {
-			onSend();
-			return request<LaunchState>("/agents/launch", {
-				method: "POST",
-				body: {
-					...(remote ? { machine } : {}),
-					params,
-					...(assertion !== undefined ? { assertion } : {}),
-				},
-			});
+		"/agents/launch",
+		params as unknown as Record<string, unknown>,
+		{
+			body: { ...(remote ? { machine } : {}), params },
+			beforeSend: onSend,
 		},
-		"act",
 	);
 	put(s);
 	return s;

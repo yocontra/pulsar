@@ -24,14 +24,7 @@ import { COMMAND_APPROVALS_LABEL, HELP, useAgentActivity } from "./Section.tsx";
 import "./notify.css";
 
 function PhoneImpl() {
-	const {
-		error,
-		busy,
-		choose,
-		toggleInApp,
-		togglePreviews,
-		toggleCommandApprovals,
-	} = useAgentActivity();
+	const { error, busy, choose, toggle } = useAgentActivity();
 	const current = shownMode();
 	const pick = async () => {
 		await showActions({
@@ -69,7 +62,7 @@ function PhoneImpl() {
 				}
 				title="In-App Notifications"
 				checked={inApp.value}
-				onChange={(on) => void toggleInApp(on)}
+				onChange={(on) => void toggle({ inApp: on })}
 				setting="in-app-notifications"
 			/>
 			{subscribed.value && (
@@ -81,7 +74,7 @@ function PhoneImpl() {
 					}
 					title={COMMAND_APPROVALS_LABEL}
 					checked={commandApprovals.value}
-					onChange={(on) => void toggleCommandApprovals(on)}
+					onChange={(on) => void toggle({ commandApprovals: on })}
 					setting="command-approval-notifications"
 				/>
 			)}
@@ -94,7 +87,7 @@ function PhoneImpl() {
 					}
 					title="Show Previews on Lock Screen"
 					checked={previews.value}
-					onChange={(on) => void togglePreviews(on)}
+					onChange={(on) => void toggle({ previews: on })}
 					setting="notification-previews"
 				/>
 			)}

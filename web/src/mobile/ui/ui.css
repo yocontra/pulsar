@@ -345,15 +345,7 @@ html.md ion-modal.p-sheet .p-sheet-content {
    others pass colors={…} with these): the selected segment is a raised
    surface, the labels are body text in both themes. */
 :root {
-	--p-seg-on: var(--ds-surface);
-}
-@media (prefers-color-scheme: dark) {
-	:root:not([data-theme="light"]) {
-		--p-seg-on: rgba(255, 250, 240, 0.2);
-	}
-}
-:root[data-theme="dark"] {
-	--p-seg-on: rgba(255, 250, 240, 0.2);
+	--p-seg-on: light-dark(var(--ds-surface), rgba(255, 250, 240, 0.2));
 }
 .p-seg .k-button {
 	color: var(--ds-text) !important;
@@ -448,7 +440,6 @@ html.md .p-sheet-start:empty {
 	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
-	-webkit-overflow-scrolling: touch;
 	padding-inline: var(--sal) var(--sar);
 	padding-bottom: calc(16px + var(--sab));
 }
@@ -705,43 +696,6 @@ html.k-material .p-menu .k-list-item {
 html.k-material .p-menu > div {
 	border-radius: 4px;
 	padding-block: 8px;
-}
-
-.catch-up {
-	padding: 0 16px 24px;
-	overflow-wrap: anywhere;
-}
-.catch-up h2 {
-	margin: 20px 0 8px;
-	font-size: 17px;
-	font-weight: 600;
-}
-.catch-up ul {
-	padding: 0;
-	margin: 0;
-	list-style: none;
-}
-.catch-up li {
-	padding: 6px 0;
-	border-bottom: 1px solid var(--ds-border);
-}
-.catch-up .d-card-row {
-	width: 100%;
-	min-height: 44px;
-	text-align: start;
-}
-.catch-up .d-card-text {
-	display: grid;
-	gap: 4px;
-	min-width: 0;
-}
-.catch-up .d-card-sub {
-	color: var(--ds-text-2);
-	font-size: 13px;
-}
-.catch-up .d-btn {
-	min-height: 44px;
-	color: var(--ds-link);
 }
 
 /* One Ionic stack owns the detail pane at every touch width. Only the

@@ -142,7 +142,7 @@ function TaskRow({
 						<strong>{task.title}</strong>
 						{task.context && <span>{task.context}</span>}
 					</span>
-					<span className="hosted-task-meta">
+					<span className="flex flex-wrap gap-[0.3rem]">
 						{task.status && (
 							<span className="hosted-badge" data-tone={taskTone(task.status)}>
 								{taskStatus(task.status)}
@@ -156,7 +156,7 @@ function TaskRow({
 					</span>
 					<ChevronDownIcon className="hosted-chevron" aria-hidden="true" />
 				</summary>
-				<div className="hosted-task-detail">
+				<div className="grid justify-items-start gap-[0.55rem] p-[0.7rem] mb-2 rounded-[0.55rem] bg-[var(--ds-surface-2)] [&_dl]:grid [&_dl]:gap-[0.4rem] [&_dl]:w-full [&_dd]:min-w-0">
 					<dl>
 						<div>
 							<dt>Task ID</dt>
@@ -310,7 +310,7 @@ export function HostedView() {
 
 	return (
 		<div className="hosted-view">
-			<div className="hosted-toolbar">
+			<div className="hosted-toolbar flex flex-wrap gap-[0.45rem] items-center">
 				<label className="hosted-search">
 					<SearchIcon aria-hidden="true" />
 					<input
@@ -479,5 +479,16 @@ export function HostedView() {
 					);
 				})}
 		</div>
+	);
+}
+
+export function HostedDesktop() {
+	return (
+		<main className="min-h-0 overflow-auto [container-type:inline-size]">
+			<h1 className="max-w-[75rem] mt-5 mx-auto mb-0 px-5 text-[length:var(--ds-text-title1)] font-[650]">
+				Hosted agents
+			</h1>
+			<HostedView />
+		</main>
 	);
 }

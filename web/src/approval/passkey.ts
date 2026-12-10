@@ -30,6 +30,7 @@ import type {
 	DecideResponse,
 	InteractionAnswer,
 } from "../api/types.ts";
+import { readStorage, removeStorage, writeStorage } from "../lib/storage.ts";
 
 export type Support = "platform" | "no-platform" | "unsupported";
 
@@ -64,24 +65,16 @@ const FLAG = "pulsar.passkey";
 
 /** True once this browser registered or used a passkey (a hint, not a security check). */
 export function hasPasskey(): boolean {
-	try {
-		return Boolean(localStorage.getItem(FLAG));
-	} catch {
-		return false;
-	}
+	return Boolean(readStorage(FLAG));
 }
 
 export function rememberPasskey() {
-	try {
-		localStorage.setItem(FLAG, "1");
-	} catch {}
+	writeStorage(FLAG, "1");
 }
 
 /** The hint was wrong (the passkey was removed): the next Prove Human registers. */
 export function forgetPasskey() {
-	try {
-		localStorage.removeItem(FLAG);
-	} catch {}
+	removeStorage(FLAG);
 }
 
 /** "iPhone", "Mac", "Android", "this browser". */

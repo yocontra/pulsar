@@ -4,6 +4,7 @@
  * (HomeResults.tsx) and the search page (SearchPage.tsx).
  */
 import { useQuery } from "@tanstack/react-query";
+import { LoaderCircleIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { defs } from "../../data/queries.ts";
 import { queryClient } from "../../data/runtime.ts";
@@ -150,6 +151,49 @@ export function SearchRetry({
 			</button>
 		</span>
 	);
+}
+
+/** Shared loading / error / partial / empty states for message search lists. */
+export function SearchMessageStatus({
+	result,
+	emptyLabel = "No messages match",
+	asListItem = false,
+}: {
+	result: Result;
+	emptyLabel?: string;
+	asListItem?: boolean;
+}) {
+	const wrap = (node: React.ReactNode, cls = "msr-state") =>
+		asListItem ? <ListItem title={node} /> : <p className={cls}>{node}</p>;
+	if (result.kind === "loading")
+		return wrap(
+			<span className="msr-state is-row" role="status">
+				<LoaderCircleIcon className="ds-spin-anim size-4" aria-hidden="true" />
+				Searching messages…
+			</span>,
+		);
+	if (result.kind === "error")
+		return wrap(
+			<SearchRetry retry={result.retry}>
+				Could not search messages.
+			</SearchRetry>,
+			"msr-state is-error",
+		);
+	if (result.kind !== "done") return null;
+	if (!result.res.partial && result.res.hits.length === 0)
+		return wrap(
+			<span className="msr-state is-row" role="status">
+				{emptyLabel}
+			</span>,
+		);
+	if (result.res.partial)
+		return wrap(
+			<SearchRetry retry={result.retry}>
+				{`Could not search ${result.res.missing?.join(", ") || "one or more machines"}.`}
+			</SearchRetry>,
+			"msr-state is-partial",
+		);
+	return null;
 }
 
 export function SessionMatches({

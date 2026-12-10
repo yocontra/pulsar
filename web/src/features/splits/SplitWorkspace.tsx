@@ -8,6 +8,7 @@ import {
 	XIcon,
 } from "lucide-react";
 import { Fragment, type ReactNode, useRef } from "react";
+import "./splits.css";
 import type { Route } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import {
@@ -191,7 +192,10 @@ function SplitWorkspaceImpl({
 			>
 				<div className="d-pane-bar">
 					<span className="d-pane-dot" aria-hidden="true" />
-					<span className="d-pane-title" title={title}>
+					<span
+						className="text-[length:var(--ds-text-caption)] font-semibold text-[var(--ds-text)] ds-ellipsis min-w-0"
+						title={title}
+					>
 						{title}
 					</span>
 					<span className="spacer" />
@@ -218,7 +222,9 @@ function SplitWorkspaceImpl({
 						<XIcon aria-hidden="true" />
 					</button>
 				</div>
-				<div className="d-pane-body">{renderPane(pane.route)}</div>
+				<div className="ds-stack flex-1 min-h-0 overflow-hidden">
+					{renderPane(pane.route)}
+				</div>
 			</section>
 		);
 	};
@@ -279,7 +285,7 @@ function SplitWorkspaceImpl({
 	};
 
 	return (
-		<div className="d-split-wrap">
+		<div className="ds-stack flex-1 min-h-0 overflow-hidden">
 			<div className="d-split-bar" role="toolbar" aria-label="Split workspace">
 				<div className="d-split-layouts" role="group" aria-label="Split layout">
 					<button
@@ -313,7 +319,7 @@ function SplitWorkspaceImpl({
 						<span>Grid</span>
 					</button>
 				</div>
-				<span className="d-split-count">
+				<span className="text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)] ds-num whitespace-nowrap flex-none">
 					{panes.length}/{MAX_PANES} panes
 				</span>
 				<span className="spacer" />
@@ -346,7 +352,7 @@ function SplitWorkspaceImpl({
 			) : layout === "grid" && panes.length >= 3 ? (
 				<div className="d-split-grid is-vertical" ref={gridRef}>
 					<div
-						className="d-split-row"
+						className="d-split-row flex flex-row flex-1 min-w-0 min-h-0 overflow-hidden"
 						ref={topRowRef}
 						style={{ flex: `${(sizes[0] ?? 25) + (sizes[1] ?? 25)} 1 0%` }}
 					>
@@ -374,7 +380,7 @@ function SplitWorkspaceImpl({
 						onReset={resetSplitSizes}
 					/>
 					<div
-						className="d-split-row"
+						className="d-split-row flex flex-row flex-1 min-w-0 min-h-0 overflow-hidden"
 						ref={botRowRef}
 						style={{
 							flex: `${panes.length === 4 ? (sizes[2] ?? 25) + (sizes[3] ?? 25) : (sizes[2] ?? 50)} 1 0%`,

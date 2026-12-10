@@ -4,26 +4,22 @@
 	gap: 0.75rem;
 	max-width: 48rem;
 	padding: 1rem;
+	:is(textarea, select) {
+		color: inherit;
+		background: var(--ds-surface);
+		min-width: 0;
+		border: 1px solid var(--ds-border-strong);
+		border-radius: var(--ds-radius-md, 8px);
+		padding: 0.5rem 0.65rem;
+		font: inherit;
+	}
 }
-
-.handoff textarea,
-.handoff select {
-	color: inherit;
-	background: var(--ds-surface);
-	min-width: 0;
-	border: 1px solid var(--ds-border-strong);
-	border-radius: var(--ds-radius-md, 8px);
-	padding: 0.5rem 0.65rem;
-	font: inherit;
-}
-
 .handoff-actions,
 .handoff-links {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.5rem 1rem;
 }
-
 .handoff-links {
 	align-items: center;
 	justify-content: flex-end;
@@ -31,18 +27,18 @@
 	padding: 6px 20px 0;
 	font-size: 12px;
 	color: var(--ds-text-3);
-}
-.handoff-links .d-btn.ghost.sm {
-	height: 24px;
-	padding: 0 8px;
-	font-size: 12px;
-	border: 1px solid var(--ds-border);
-	border-radius: 999px;
-	background: var(--ds-surface);
-	color: var(--ds-text-2);
-}
-.handoff-links .d-btn.ghost.sm:hover {
-	color: var(--ds-text);
-	border-color: var(--ds-border-strong);
-	background: var(--ds-surface-hover);
+	.d-btn.ghost.sm {
+		height: 24px;
+		padding: 0 8px;
+		font-size: 12px;
+		border: 1px solid var(--ds-border);
+		border-radius: 999px;
+		background: var(--ds-surface);
+		color: var(--ds-text-2);
+		&:hover {
+			color: var(--ds-text);
+			border-color: var(--ds-border-strong);
+			background: var(--ds-surface-hover);
+		}
+	}
 }

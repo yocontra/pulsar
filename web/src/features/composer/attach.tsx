@@ -25,7 +25,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { createPortal } from "react-dom";
 import {
 	ApiError,
 	api,
@@ -41,6 +40,10 @@ import type {
 } from "../../api/types.ts";
 import { askStop, useStopping } from "../../data/pending.ts";
 import { attachedPreviews, humanSize } from "../../lib/attachments.ts";
+import {
+	ComposerListbox,
+	useComposerAutocomplete,
+} from "../../lib/composer-autocomplete.tsx";
 import {
 	type ComposerDraft,
 	type DraftFile,
@@ -195,11 +198,12 @@ async function uploadBatch(
 	};
 	let up: AttachmentUpload;
 	try {
-		up = await api.acting(
+		up = await api.actPost<AttachmentUpload>(
 			"attachments.upload",
-			{ agent: agent },
-			manifest,
-			(assertion) => api.attachments(agent, manifest, assertion),
+			{ agent },
+			`/agents/${encodeURIComponent(agent)}/attachments`,
+			{ manifest },
+			{ body: { manifest } },
 		);
 	} catch (e) {
 		// Prove Human closed: the files were never sent anywhere.
@@ -444,14 +448,14 @@ function ComposerTopImpl(p: ComposerSlotProps) {
 						/>
 					))}
 					{p.viaParent && files.length > 0 && (
-						<small className="att-path-note">
+						<small className="basis-full text-[var(--ds-text-3)]">
 							The parent forwards file paths. The child must open each file and
 							may ask you to approve access.
 						</small>
 					)}
 					{!p.viaParent &&
 						files.some((file) => file.saved?.imageDelivery === "path") && (
-							<small className="att-path-note">
+							<small className="basis-full text-[var(--ds-text-3)]">
 								The agent opens attached images from their file paths.
 							</small>
 						)}
@@ -477,7 +481,7 @@ function ComposerTopImpl(p: ComposerSlotProps) {
 			)}
 			{dragging && (
 				<div className="att-drop" aria-hidden="true">
-					<span className="att-drop-pill">
+					<span className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[var(--ds-border)] rounded-full bg-[var(--ds-surface)] shadow-[var(--ds-shadow-sm)] text-[var(--ds-text)] text-[13px] font-medium [&>svg]:size-3.5">
 						<PaperclipIcon />
 						Drop files to attach
 					</span>
@@ -486,7 +490,7 @@ function ComposerTopImpl(p: ComposerSlotProps) {
 			{menu}
 			{zoom?.preview && (
 				<div
-					className="att-zoom"
+					className="fixed inset-0 z-[1000] flex items-center justify-center p-8 bg-black/75 cursor-zoom-out [&_img]:max-w-full [&_img]:max-h-full [&_img]:rounded-lg [&_img]:object-contain"
 					role="dialog"
 					aria-label={zoom.name}
 					onClick={() => setZoom(null)}
@@ -495,7 +499,7 @@ function ComposerTopImpl(p: ComposerSlotProps) {
 					<img src={zoom.preview} alt={zoom.name} />
 					<button
 						type="button"
-						className="att-zoom-x"
+						className="absolute top-[max(16px,var(--sat))] right-4 flex p-2 border-0 rounded-full bg-white/15 text-white"
 						aria-label="Close preview"
 						title="Close preview"
 						// biome-ignore lint/a11y/noAutofocus: the preview is a dialog
@@ -709,39 +713,27 @@ function useMentions(
 	p: ComposerSlotProps,
 	agent: string | null,
 ): [ReactNode, string] {
-	const [open, setOpen] = useState<{ start: number; q: string } | null>(null);
 	const [text, setText] = useState("");
-	const pickRef = useRef<((h: FileHit) => void) | null>(null);
 	const [items, setItems] = useState<FileHit[]>([]);
 	const [loading, setLoading] = useState(false);
-	const [active, setActive] = useState(0);
 	const [reason, setReason] = useState<string | null>(null);
 	const [truncated, setTruncated] = useState(false);
-	const state = useRef({ open, items, active });
-	state.current = { open, items, active };
-	const list = useRef<HTMLDivElement>(null);
 
-	// Follow the caret: open on `@word`, close when it leaves.
-	useEffect(() => {
-		const ta = p.textarea.current;
-		if (!ta || !agent) return;
-		// The `@` the operator closed with Escape stays closed while the caret is in it.
-		let dismissed: number | null = null;
-		const check = () => {
-			setText(ta.value);
-			const t = tokenAt(ta);
-			if (t?.start !== dismissed) dismissed = null;
-			setOpen((o) =>
-				t && dismissed === null
-					? o && o.start === t.start && o.q === t.q
-						? o
-						: t
-					: null,
-			);
-		};
-		const pick = (h: FileHit) => {
-			const o = state.current.open;
-			if (!o) return;
+	const { open, active, setActive, listRef, pick } = useComposerAutocomplete<
+		{ start: number; q: string },
+		FileHit
+	>({
+		textarea: p.textarea,
+		enabled: Boolean(agent),
+		menuId: MENU_ID,
+		detect: tokenAt,
+		tokenChanged: (t, dismissed) => t?.start !== dismissed,
+		tokenEqual: (a, b) => a.start === b.start && a.q === b.q,
+		dismissKey: (t) => t.start,
+		items,
+		onTextChange: setText,
+		deps: [p.draft],
+		onPick: (h, o, ta) => {
 			const path = h.kind === "dir" ? `${h.path}/` : h.path;
 			// A folder keeps the menu open on what it holds.
 			setInputValue(
@@ -753,43 +745,9 @@ function useMentions(
 			);
 			if (!p.draft.mentions.value.includes(path))
 				p.draft.mentions.value = [...p.draft.mentions.value, path];
-			if (h.kind !== "dir") setOpen(null);
-		};
-		const key = (e: KeyboardEvent) => {
-			const { open, items, active } = state.current;
-			if (open && !e.isComposing) {
-				const n = items.length;
-				const stop = () => {
-					e.preventDefault();
-					e.stopPropagation();
-				};
-				if (e.key === "ArrowDown" && n) {
-					stop();
-					setActive((active + 1) % n);
-					return;
-				}
-				if (e.key === "ArrowUp" && n) {
-					stop();
-					setActive((active - 1 + n) % n);
-					return;
-				}
-				if (
-					(e.key === "Enter" || e.key === "Tab") &&
-					n &&
-					!e.metaKey &&
-					!e.ctrlKey
-				) {
-					stop();
-					pick(items[active]!);
-					return;
-				}
-				if (e.key === "Escape") {
-					stop();
-					dismissed = open.start;
-					setOpen(null);
-					return;
-				}
-			}
+			return { keepOpen: h.kind === "dir" };
+		},
+		onExtraKeyDown: (e, ta) => {
 			// A picked `@path` deletes like one character.
 			if (e.key === "Backspace" && ta.selectionStart === ta.selectionEnd) {
 				const before = ta.value.slice(0, ta.selectionStart);
@@ -805,27 +763,12 @@ function useMentions(
 					if (at > 0 && !/\s/.test(before[at - 1]!)) continue;
 					e.preventDefault();
 					setInputValue(ta, "", at, ta.selectionStart, { focus: true });
-					return;
+					return true;
 				}
 			}
-		};
-		const close = () => setOpen(null);
-		pickRef.current = pick;
-		setText(ta.value);
-		ta.addEventListener("input", check);
-		ta.addEventListener("click", check);
-		ta.addEventListener("keyup", check);
-		ta.addEventListener("blur", close);
-		ta.addEventListener("keydown", key, true);
-		return () => {
-			pickRef.current = null;
-			ta.removeEventListener("input", check);
-			ta.removeEventListener("click", check);
-			ta.removeEventListener("keyup", check);
-			ta.removeEventListener("blur", close);
-			ta.removeEventListener("keydown", key, true);
-		};
-	}, [p.textarea, agent, p.draft]);
+			return false;
+		},
+	});
 
 	// Search as the query changes (debounced, the last one wins).
 	const q = open?.q ?? null;
@@ -854,30 +797,9 @@ function useMentions(
 			clearTimeout(t);
 			ac.abort();
 		};
-	}, [q, agent]);
-
-	// The field names the menu and its active row while it is open.
-	useEffect(() => {
-		const ta = p.textarea.current;
-		if (!ta) return;
-		if (open) {
-			ta.setAttribute("aria-controls", MENU_ID);
-			ta.setAttribute("aria-expanded", "true");
-			if (items[active])
-				ta.setAttribute("aria-activedescendant", `${MENU_ID}-${active}`);
-			else ta.removeAttribute("aria-activedescendant");
-		} else {
-			ta.removeAttribute("aria-controls");
-			ta.removeAttribute("aria-activedescendant");
-			ta.removeAttribute("aria-expanded");
-		}
-		list.current
-			?.querySelector<HTMLElement>(`#${MENU_ID}-${active}`)
-			?.scrollIntoView({ block: "nearest" });
-	}, [open, active, items, p.textarea]);
+	}, [q, agent, setActive]);
 
 	if (!open || !agent) return [null, text];
-	const pick = (h: FileHit) => pickRef.current?.(h);
 	const empty =
 		reason === "workspace_missing"
 			? "The workspace folder is no longer on this machine."
@@ -891,14 +813,14 @@ function useMentions(
 							? "That machine runs an older Pulsar."
 							: (reason ?? "No matching files or folders.");
 	// Docked above the whole composer (the field's box clips what overflows it).
-	const root = p.textarea.current?.closest<HTMLElement>(".composer");
-	const el = (
-		<div
+	return [
+		<ComposerListbox
+			key={MENU_ID}
+			textarea={p.textarea}
 			className="mention-menu"
-			id={MENU_ID}
-			role="listbox"
-			aria-label="Files"
-			ref={list}
+			menuId={MENU_ID}
+			ariaLabel="Files"
+			listRef={listRef}
 		>
 			{loading && !items.length ? (
 				<p className="mention-empty" role="status">
@@ -928,8 +850,12 @@ function useMentions(
 							) : (
 								<FileTextIcon aria-hidden="true" />
 							)}
-							<span className="mention-name">{baseName(h.path)}</span>
-							<span className="mention-path">{dirName(h.path)}</span>
+							<span className="flex-none max-w-[45%] font-medium ds-ellipsis">
+								{baseName(h.path)}
+							</span>
+							<span className="min-w-0 text-[var(--ds-text-3)] ds-ellipsis">
+								{dirName(h.path)}
+							</span>
 						</div>
 					))}
 					{truncated && (
@@ -939,9 +865,9 @@ function useMentions(
 					)}
 				</>
 			)}
-		</div>
-	);
-	return [root ? createPortal(el, root) : el, text];
+		</ComposerListbox>,
+		text,
+	];
 }
 
 // ------------------------------------------------------------------ Stop

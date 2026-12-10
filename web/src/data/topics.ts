@@ -29,15 +29,6 @@ const SECURITY = new Set(["passkeys", "sessions"]);
  */
 const USAGE = new Set(["usage", "agentUsage"]);
 
-export const EMPTY_SUBSCRIPTION: Subscription = {
-	expanded: [],
-	window: null,
-	session: null,
-	query: null,
-	results: null,
-	receipts: [],
-};
-
 export function deriveSubscription(mounted: Mounted[]): {
 	sub: Subscription;
 	/** Hashes of the mounted queries the subscription keeps live. */

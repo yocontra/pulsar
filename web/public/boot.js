@@ -8,6 +8,13 @@
 	const WINDOW_MS = 60_000;
 	const root = document.documentElement;
 	let failed = false;
+	const store = (fn) => {
+		try {
+			return fn();
+		} catch {
+			return null;
+		}
+	};
 
 	const booted = () => root.hasAttribute("data-booted");
 	// A booted app warming chunks in the background (src/lib/prefetch.ts):
@@ -77,10 +84,9 @@
 	// once per page, 10 a minute at most; one the network lost is sent again
 	// on the next load. A reload waits for the report (1.5 s at most).
 	// `reloaded`: this page is the automatic retry's reload (see retry).
-	let reloaded = false;
-	try {
-		reloaded = Date.now() - Number(sessionStorage.getItem(KEY)) <= WINDOW_MS;
-	} catch {}
+	const reloaded = Boolean(
+		store(() => Date.now() - Number(sessionStorage.getItem(KEY)) <= WINDOW_MS),
+	);
 	const API = "/api/v1/client-errors";
 	const QUEUE = "pulsar:load-errors";
 	const sent = new Set();
@@ -125,12 +131,11 @@
 	}
 
 	function post(body) {
-		const queue = () => {
-			try {
+		const queue = () =>
+			store(() => {
 				const q = JSON.parse(sessionStorage.getItem(QUEUE) || "[]");
 				sessionStorage.setItem(QUEUE, JSON.stringify([...q, body].slice(-5)));
-			} catch {}
-		};
+			});
 		return fetch(API, {
 			method: "POST",
 			headers: { "X-Pulsar": "1", "Content-Type": "application/json" },
@@ -206,11 +211,12 @@
 
 	// Reports a lost connection kept from the last page (the reload once
 	// an unreachable daemon answers again sends them).
-	try {
+	for (const body of store(() => {
 		const q = JSON.parse(sessionStorage.getItem(QUEUE) || "[]");
 		sessionStorage.removeItem(QUEUE);
-		for (const body of q) post(body);
-	} catch {}
+		return q;
+	}) ?? [])
+		post(body);
 
 	// Can this page reach the daemon? Any answer to /api/v1/hello counts
 	// (sw.js never answers /api/ from its cache); a network error, or none
@@ -268,10 +274,11 @@
 	function offline() {
 		if (booted()) dispatchEvent(new Event("pulsar:offline"));
 		else {
-			try {
-				document.getElementById("boot-machine").textContent =
-					localStorage.getItem("pulsar.machine") || "your machine";
-			} catch {}
+			const machine = store(
+				() => localStorage.getItem("pulsar.machine") || "your machine",
+			);
+			if (machine)
+				document.getElementById("boot-machine").textContent = machine;
 			document.getElementById("boot-offline").hidden = false;
 		}
 		// Into the served build once it answers (a failed import is cached).
@@ -284,16 +291,13 @@
 	function retry() {
 		if (reloading) return true;
 		if (leaving) return false;
-		let last = 0;
-		try {
-			last = Number(sessionStorage.getItem(KEY)) || 0;
-		} catch {}
+		const last = store(() => Number(sessionStorage.getItem(KEY)) || 0) ?? 0;
 		if (Date.now() - last <= WINDOW_MS) return false;
-		try {
-			sessionStorage.setItem(KEY, String(Date.now()));
-		} catch {
+		if (
+			store(() => (sessionStorage.setItem(KEY, String(Date.now())), true)) !==
+			true
+		)
 			return false;
-		}
 		reloading = true;
 		// The same failure often reports twice (the file, then the import
 		// that needed it): wait a moment for both, 1.5 s at most.
@@ -341,9 +345,7 @@
 		if (chunkError(reason)) report("module", reason);
 	};
 	window.__pulsarReload = () => {
-		try {
-			sessionStorage.setItem(KEY, String(Date.now()));
-		} catch {}
+		store(() => sessionStorage.setItem(KEY, String(Date.now())));
 		reload();
 	};
 

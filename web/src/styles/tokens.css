@@ -41,7 +41,6 @@
 	--ds-text-title3: 17px;
 	--ds-text-title2: 20px;
 	--ds-text-title1: 24px;
-	--ds-text-large: 28px;
 	--ds-weight-regular: 400;
 	--ds-weight-medium: 510;
 	--ds-weight-semibold: 600;
@@ -58,8 +57,6 @@
 	--ds-space-5: 20px;
 	--ds-space-6: 24px;
 	--ds-space-8: 32px;
-	--ds-space-10: 40px;
-	--ds-space-12: 48px;
 	--ds-gutter: 24px;
 	--ds-measure: 760px; /* conversation column */
 	--ds-hit: 28px; /* min control height (desktop) */
@@ -75,7 +72,6 @@
 
 	/* ---------------------------------------------------------- motion */
 	--ds-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-	--ds-ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
 	--ds-dur-fast: 120ms;
 	--ds-dur: 180ms;
 	--ds-dur-slow: 320ms;
@@ -105,19 +101,16 @@
 	--ds-text-2: #434c66;
 	--ds-text-3: #58627d;
 	--ds-text-4: #939cb3; /* decorative / disabled only */
-	--ds-text-inverse: #f7f8fb;
 
 	--ds-border: rgba(15, 23, 48, 0.095);
 	--ds-border-strong: rgba(15, 23, 48, 0.17);
 	--ds-hairline: rgba(15, 23, 48, 0.075);
-	--ds-surface-spec: rgba(255, 255, 255, 0.85);
 
 	/* Brand: Pulsar amber-orange (the icon core). Brand moments + "needs you". */
 	--ds-accent: #d96d0b;
 	--ds-accent-hover: #c25d06;
 	--ds-accent-text: #9e4704;
 	--ds-accent-soft: #fef1e1;
-	--ds-accent-soft-2: #fde2c2;
 	--ds-on-accent: #ffffff;
 
 	/* Action / links: orbital cerulean. */
@@ -166,8 +159,6 @@
 	/* Conversation */
 	--ds-bubble-user: #e8ecf5;
 	--ds-bubble-user-text: var(--ds-text);
-	--ds-bubble-mine: var(--ds-primary);
-	--ds-bubble-mine-text: #ffffff;
 
 	/* Code + terminal */
 	--ds-code-bg: #f2f4f9;
@@ -181,10 +172,8 @@
 
 	/* Diff */
 	--ds-diff-add-bg: #e6f6ec;
-	--ds-diff-add-strong: #c2ebd2;
 	--ds-diff-add-text: #136332;
 	--ds-diff-del-bg: #fdeced;
-	--ds-diff-del-strong: #f9cdcf;
 	--ds-diff-del-text: #9e1c1c;
 	--ds-diff-gutter: #8c95ad;
 
@@ -261,16 +250,13 @@
 		--ds-text-2: #b3bdd1;
 		--ds-text-3: #8e9ab5;
 		--ds-text-4: #58637d;
-		--ds-text-inverse: #0b0e16;
 		--ds-border: rgba(186, 204, 255, 0.1);
 		--ds-border-strong: rgba(186, 204, 255, 0.18);
 		--ds-hairline: rgba(186, 204, 255, 0.08);
-		--ds-surface-spec: rgba(210, 224, 255, 0.06);
 		--ds-accent: #f59e2d;
 		--ds-accent-hover: #ffb347;
 		--ds-accent-text: #ffc168;
 		--ds-accent-soft: rgba(245, 158, 45, 0.15);
-		--ds-accent-soft-2: rgba(245, 158, 45, 0.24);
 		--ds-on-accent: #140d02;
 		--ds-primary: #2f69d4;
 		--ds-primary-hover: #427ce6;
@@ -307,7 +293,6 @@
 		--ds-agent-pink: #ea5db5;
 		--ds-agent-cyan: #25b8cc;
 		--ds-bubble-user: #1f263b;
-		--ds-bubble-mine: #2b63cc;
 		--ds-code-bg: #0b0e16;
 		--ds-code-border: rgba(186, 204, 255, 0.1);
 		--ds-code-head: #121623;
@@ -317,10 +302,8 @@
 		--ds-term-text: #e3e8f4;
 		--ds-term-dim: #828ea8;
 		--ds-diff-add-bg: rgba(52, 199, 123, 0.12);
-		--ds-diff-add-strong: rgba(52, 199, 123, 0.26);
 		--ds-diff-add-text: #7ee6ab;
 		--ds-diff-del-bg: rgba(240, 93, 94, 0.12);
-		--ds-diff-del-strong: rgba(240, 93, 94, 0.26);
 		--ds-diff-del-text: #ffa09e;
 		--ds-diff-gutter: #5a6580;
 		--ds-syn-fg: #e3e8f4;
@@ -388,16 +371,13 @@
 	--ds-text-2: #b3bdd1;
 	--ds-text-3: #8e9ab5;
 	--ds-text-4: #58637d;
-	--ds-text-inverse: #0b0e16;
 	--ds-border: rgba(186, 204, 255, 0.1);
 	--ds-border-strong: rgba(186, 204, 255, 0.18);
 	--ds-hairline: rgba(186, 204, 255, 0.08);
-	--ds-surface-spec: rgba(210, 224, 255, 0.06);
 	--ds-accent: #f59e2d;
 	--ds-accent-hover: #ffb347;
 	--ds-accent-text: #ffc168;
 	--ds-accent-soft: rgba(245, 158, 45, 0.15);
-	--ds-accent-soft-2: rgba(245, 158, 45, 0.24);
 	--ds-on-accent: #140d02;
 	--ds-primary: #2f69d4;
 	--ds-primary-hover: #427ce6;
@@ -434,7 +414,6 @@
 	--ds-agent-pink: #ea5db5;
 	--ds-agent-cyan: #25b8cc;
 	--ds-bubble-user: #1f263b;
-	--ds-bubble-mine: #2b63cc;
 	--ds-code-bg: #0b0e16;
 	--ds-code-border: rgba(186, 204, 255, 0.1);
 	--ds-code-head: #121623;
@@ -444,10 +423,8 @@
 	--ds-term-text: #e3e8f4;
 	--ds-term-dim: #828ea8;
 	--ds-diff-add-bg: rgba(52, 199, 123, 0.12);
-	--ds-diff-add-strong: rgba(52, 199, 123, 0.26);
 	--ds-diff-add-text: #7ee6ab;
 	--ds-diff-del-bg: rgba(240, 93, 94, 0.12);
-	--ds-diff-del-strong: rgba(240, 93, 94, 0.26);
 	--ds-diff-del-text: #ffa09e;
 	--ds-diff-gutter: #5a6580;
 	--ds-syn-fg: #e3e8f4;
@@ -519,7 +496,6 @@
 	--ds-text-title3: 1.176rem; /* 20 */
 	--ds-text-title2: 1.294rem; /* 22 */
 	--ds-text-title1: 1.647rem; /* 28 */
-	--ds-text-large: 2rem; /* 34 */
 	--ds-gutter: 16px;
 	--ds-hit: 44px;
 	--ds-radius-lg: 12px;

@@ -5,15 +5,9 @@
  * ⌘\ toggles it. Open state and width persist per device.
  */
 import { FileDiffIcon } from "lucide-react";
-import {
-	lazy,
-	Suspense,
-	useCallback,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { observer } from "../lib/signals.ts";
+import { usePointerResize } from "../lib/use-pointer-resize.ts";
 import { canOpenChanges, canShowChanges, useChangesPeek } from "./data.ts";
 import {
 	changesOpen,
@@ -32,64 +26,23 @@ import "./changes.css";
 const ChangesPanel = lazy(() => import("./ChangesPanel.tsx"));
 
 function ResizerImpl() {
-	const drag = useRef<{ x: number; w: number; frame: number; next: number }>(
-		null,
-	);
-	const w = panelWidth.value;
-	const end = (e: React.PointerEvent<HTMLDivElement>) => {
-		const d = drag.current;
-		if (!d) return;
-		cancelAnimationFrame(d.frame);
-		drag.current = null;
-		document.documentElement.classList.remove("d-resizing");
-		if (e.currentTarget.hasPointerCapture(e.pointerId))
-			e.currentTarget.releasePointerCapture(e.pointerId);
-		setPanelWidth(d.next);
-	};
+	const handlers = usePointerResize({
+		orientation: "vertical",
+		value: panelWidth.value,
+		min: PANEL_MIN,
+		max: panelMax(),
+		step: PANEL_STEP,
+		invert: true,
+		onChange: (next, commit) => setPanelWidth(next, commit),
+		onReset: () => setPanelWidth(PANEL_DEFAULT),
+	});
 	return (
 		<div
-			className="cv-resizer"
 			role="separator"
-			aria-orientation="vertical"
+			className="cv-resizer"
 			aria-label="Resize changes panel"
-			aria-valuemin={PANEL_MIN}
-			aria-valuemax={panelMax()}
-			aria-valuenow={w}
-			tabIndex={0}
 			title="Drag to resize. Double-click to reset."
-			onPointerDown={(e) => {
-				if (e.button !== 0) return;
-				e.preventDefault();
-				e.currentTarget.setPointerCapture(e.pointerId);
-				drag.current = { x: e.clientX, w, frame: 0, next: w };
-				document.documentElement.classList.add("d-resizing");
-			}}
-			onPointerMove={(e) => {
-				const d = drag.current;
-				if (!d) return;
-				// The handle is on the panel's left edge: dragging left widens it.
-				d.next = d.w - (e.clientX - d.x);
-				cancelAnimationFrame(d.frame);
-				d.frame = requestAnimationFrame(() => setPanelWidth(d.next, false));
-			}}
-			onPointerUp={end}
-			onPointerCancel={end}
-			onDoubleClick={() => setPanelWidth(PANEL_DEFAULT)}
-			onKeyDown={(e) => {
-				const next =
-					e.key === "ArrowLeft"
-						? w + PANEL_STEP
-						: e.key === "ArrowRight"
-							? w - PANEL_STEP
-							: e.key === "Home"
-								? panelMax()
-								: e.key === "End"
-									? PANEL_MIN
-									: null;
-				if (next === null) return;
-				e.preventDefault();
-				setPanelWidth(next);
-			}}
+			{...handlers}
 		/>
 	);
 }
@@ -143,10 +96,10 @@ function ChangesSplitImpl({
 	}, [canToggle, open, setOpen]);
 	return (
 		<div
-			className={`cv-split${open ? " open" : ""}`}
+			className={`flex flex-1 min-h-0 min-w-0${open ? " open" : ""}`}
 			style={{ "--cv-w": `${panelWidth.value}px` } as React.CSSProperties}
 		>
-			<div className="cv-main">{children}</div>
+			<div className="ds-stack flex-1 min-h-0">{children}</div>
 			{open && (
 				<>
 					<Resizer />
@@ -195,10 +148,13 @@ export function ChangesToggle({
 			<span className="d-btn-label">Changes</span>
 			{n > 0 && (
 				<>
-					<span className="cv-badge" aria-hidden="true">
+					<span
+						className="min-w-[18px] h-[18px] px-[5px] rounded-[9px] bg-[var(--ds-surface-active)] text-[var(--ds-text)] text-[11.5px] font-semibold leading-[18px] text-center ds-num"
+						aria-hidden="true"
+					>
 						{n}
 					</span>
-					<span className="cv-sr">
+					<span className="ds-sr">
 						, {n} changed {n === 1 ? "file" : "files"}
 					</span>
 				</>

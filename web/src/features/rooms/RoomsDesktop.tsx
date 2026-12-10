@@ -1,19 +1,16 @@
-import {
-	EyeIcon,
-	MessagesSquareIcon,
-	PlusIcon,
-	SparklesIcon,
-	UsersIcon,
-} from "lucide-react";
+import { MessagesSquareIcon } from "lucide-react";
 import { Layer } from "../../components/desktop/Layer.tsx";
 import { plural } from "../../ds/index.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { modalTitle, RoomModalBody } from "./RoomModals.tsx";
+import "../control/control.css";
+import "./rooms.css";
 import {
+	RoomActionButtons,
 	RoomFilterBar,
-	RoomListItem,
+	RoomListPane,
 	RoomWorkspace,
 } from "./RoomWorkspace.tsx";
 import { useRoomsData } from "./useRooms.ts";
@@ -28,51 +25,22 @@ export const RoomsDesktop = observer(function RoomsDesktop({
 		navigate({ view: "page", name: "rooms", arg: slug });
 
 	return (
-		<main className="rooms-page" aria-label="Rooms and Swarm Boards">
-			<header className="rooms-head">
-				<div className="rooms-head-top">
-					<div className="rooms-head-id">
-						<h1>Rooms &amp; Swarm Boards</h1>
-						<span className="rooms-count-pill">
+		<main
+			className="rooms-page ds-page overflow-hidden"
+			aria-label="Rooms and Swarm Boards"
+		>
+			<header className="flex-none flex flex-col gap-2 px-4 py-3 border-b border-[var(--ds-border)] bg-[var(--ds-surface)] min-w-0">
+				<div className="rooms-head-top flex items-center justify-between gap-3 flex-wrap">
+					<div className="flex items-center gap-2 min-w-0">
+						<h1 className="m-0 text-[length:var(--ds-text-title2)] leading-[1.25] font-semibold tracking-[var(--ds-tracking-title)] text-[var(--ds-text)]">
+							Rooms &amp; Swarm Boards
+						</h1>
+						<span className="ds-pill h-[22px] border border-[var(--ds-border)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)] font-medium">
 							{plural(data.filteredRooms.length, "room")}
 						</span>
 					</div>
-					<div className="rooms-head-actions">
-						<button
-							type="button"
-							className="ctrl-btn is-sm is-primary"
-							title="Create a new room or swarm board"
-							onClick={() => data.setModal("create")}
-						>
-							<PlusIcon className="size-3.5" aria-hidden="true" />
-							<span>New Room</span>
-						</button>
-						<button
-							type="button"
-							className="ctrl-btn is-sm"
-							title="Start a read-only committee debate"
-							onClick={() => data.setModal("committee")}
-						>
-							<UsersIcon className="size-3.5" aria-hidden="true" />
-							<span>Committee</span>
-						</button>
-						<button
-							type="button"
-							className="ctrl-btn is-sm"
-							title="Ask a contrasting harness advisor"
-							onClick={() => data.setModal("advisor")}
-						>
-							<EyeIcon className="size-3.5" aria-hidden="true" />
-							<span>Advisor</span>
-						</button>
-						<button
-							type="button"
-							className="ctrl-btn is-sm"
-							title="Open Flight Deck (Lanes, Schedules & Workflows)"
-							onClick={() => navigate({ view: "page", name: "flightdeck" })}
-						>
-							<span>Flight Deck</span>
-						</button>
+					<div className="rooms-head-actions flex items-center gap-2 flex-wrap">
+						<RoomActionButtons newLabel="New Room" onModal={data.setModal} />
 					</div>
 				</div>
 				<RoomFilterBar
@@ -84,58 +52,44 @@ export const RoomsDesktop = observer(function RoomsDesktop({
 			</header>
 
 			<div className="rooms-split">
-				<section className="rooms-list-pane" aria-label="Rooms list">
-					{data.loadingRooms && data.rooms.length === 0 ? (
-						<div className="rooms-status" role="status">
-							Loading rooms…
-						</div>
-					) : data.roomsError ? (
-						<p className="ctrl-alert" role="alert">
-							{data.roomsError}
-						</p>
-					) : data.filteredRooms.length === 0 ? (
-						<div className="rooms-empty-list">
-							<p>No rooms match this filter.</p>
-							<button
-								type="button"
-								className="ctrl-btn is-sm"
-								title="Create a room"
-								onClick={() => data.setModal("create")}
-							>
-								<SparklesIcon className="size-3.5" aria-hidden="true" />
-								<span>New Room</span>
-							</button>
-						</div>
-					) : (
-						<div className="rooms-list">
-							{data.filteredRooms.map((r) => (
-								<RoomListItem
-									key={r.slug}
-									room={r}
-									selected={r.slug === data.activeSlug}
-									onOpen={openRoom}
-								/>
-							))}
-						</div>
-					)}
+				<section
+					className="rooms-list-pane overflow-y-auto p-3 border-r border-[var(--ds-border)] bg-[var(--ds-bg-sunken)] min-w-0 min-h-0"
+					aria-label="Rooms list"
+				>
+					<RoomListPane
+						loading={data.loadingRooms}
+						error={data.roomsError}
+						rooms={data.filteredRooms}
+						activeSlug={data.activeSlug}
+						onOpen={openRoom}
+						onCreate={() => data.setModal("create")}
+					/>
 				</section>
 
-				<section className="rooms-detail-pane" aria-label="Selected room">
+				<section
+					className="ds-stack flex-1 min-h-0 bg-[var(--ds-bg)]"
+					aria-label="Selected room"
+				>
 					{!data.activeSlug ? (
-						<div className="rooms-empty-detail">
+						<div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-[var(--ds-text-2)]">
 							<MessagesSquareIcon className="size-8" aria-hidden="true" />
-							<h2>Select a room or start a swarm board</h2>
+							<h2 className="m-0 text-[length:var(--ds-text-title3)] text-[var(--ds-text)]">
+								Select a room or start a swarm board
+							</h2>
 							<p>
 								Coordinate multi-agent tasks with pinned briefs, live @mentions,
 								committees, and advisors.
 							</p>
 						</div>
 					) : data.loadingDetail && !data.detail ? (
-						<div className="rooms-status" role="status">
+						<div
+							className="flex flex-col items-center justify-center gap-2 p-6 text-center text-[var(--ds-text-2)]"
+							role="status"
+						>
 							Loading room:{data.activeSlug}…
 						</div>
 					) : data.detailError ? (
-						<p className="ctrl-alert" role="alert">
+						<p className="ds-alert" role="alert">
 							{data.detailError}
 						</p>
 					) : data.detail ? (

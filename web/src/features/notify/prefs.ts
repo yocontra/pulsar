@@ -13,6 +13,7 @@
 import { api } from "../../api/client.ts";
 import type { TurnNotifyMode } from "../../api/types.ts";
 import { signal } from "../../lib/signals.ts";
+import { readJsonStorage, writeJsonStorage } from "../../lib/storage.ts";
 
 export type Mode = TurnNotifyMode;
 
@@ -27,26 +28,17 @@ export const MODES: ReadonlyArray<readonly [Mode, string]> = [
 const KEY = "pulsar.agentActivity";
 
 function load() {
-	try {
-		const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as {
-			mode?: unknown;
-			inApp?: unknown;
-		} | null;
-		const selected = MODES.find(([m]) => m === v?.mode)?.[0];
-		return {
-			mode: selected ?? ("errors" as const),
-			inApp: v?.inApp !== false,
-			savedMode: selected !== undefined,
-			savedInApp: typeof v?.inApp === "boolean",
-		};
-	} catch {
-		return {
-			mode: "errors" as const,
-			inApp: true,
-			savedMode: false,
-			savedInApp: false,
-		};
-	}
+	const v = readJsonStorage<{ mode?: unknown; inApp?: unknown } | null>(
+		KEY,
+		null,
+	);
+	const selected = MODES.find(([m]) => m === v?.mode)?.[0];
+	return {
+		mode: selected ?? ("errors" as const),
+		inApp: v?.inApp !== false,
+		savedMode: selected !== undefined,
+		savedInApp: typeof v?.inApp === "boolean",
+	};
 }
 
 const first = load();
@@ -65,15 +57,10 @@ export const subscribed = signal(false);
 
 function save() {
 	if (!savedMode && !savedInApp) return;
-	try {
-		localStorage.setItem(
-			KEY,
-			JSON.stringify({
-				...(savedMode && { mode: mode.value }),
-				...(savedInApp && { inApp: inApp.value }),
-			}),
-		);
-	} catch {}
+	writeJsonStorage(KEY, {
+		...(savedMode && { mode: mode.value }),
+		...(savedInApp && { inApp: inApp.value }),
+	});
 }
 
 export const wantsNotifications = (m: Mode) =>

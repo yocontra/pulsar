@@ -6,6 +6,7 @@
  * token block honors (styles/tokens.css).
  */
 import { signal } from "./signals.ts";
+import { readStorage, writeStorage } from "./storage.ts";
 
 export type Appearance = "system" | "light" | "dark";
 export const APPEARANCES: readonly [Appearance, string][] = [
@@ -22,11 +23,8 @@ const COLORS = {
 } as const;
 
 function read(): Appearance {
-	try {
-		const v = localStorage.getItem(KEY);
-		if (v === "light" || v === "dark") return v;
-	} catch {}
-	return "system";
+	const v = readStorage(KEY);
+	return v === "light" || v === "dark" ? v : "system";
 }
 
 export const appearance = signal<Appearance>(read());
@@ -53,10 +51,7 @@ function apply(a: Appearance) {
 }
 
 export function setAppearance(a: Appearance) {
-	try {
-		if (a === "system") localStorage.removeItem(KEY);
-		else localStorage.setItem(KEY, a);
-	} catch {}
+	writeStorage(KEY, a === "system" ? null : a);
 	apply(a);
 }
 

@@ -4,7 +4,7 @@
  * composer below (session/SubagentView.tsx).
  */
 import { EllipsisIcon, FolderTreeIcon, SearchIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { SubagentRow } from "../api/types.ts";
 import { ChangesButton } from "../changes/ChangesButton.tsx";
 import { useSubagent } from "../data/index.ts";
@@ -17,6 +17,7 @@ import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
 import { can } from "../lib/store.ts";
 import { subagentStateWord } from "../lib/subagents.ts";
+import { useMedia } from "../lib/use-media.ts";
 import { SubagentStop } from "../session/SubagentStop.tsx";
 import { SubagentView } from "../session/SubagentView.tsx";
 import { AgentBar, useUnderGlass } from "./AgentBar.tsx";
@@ -26,17 +27,6 @@ import { Menu, type MenuItem } from "./ui/Menu.tsx";
 import { useMessageMenu } from "./use-message-menu.ts";
 
 const NARROW_SUB_BAR = "(max-width: 400px)";
-
-function useMedia(q: string) {
-	const [on, setOn] = useState(() => matchMedia(q).matches);
-	useEffect(() => {
-		const mq = matchMedia(q);
-		const change = () => setOn(mq.matches);
-		mq.addEventListener("change", change);
-		return () => mq.removeEventListener("change", change);
-	}, [q]);
-	return on;
-}
 
 function SubagentMoreMenu({ sub }: { sub: SubagentRow }) {
 	const [open, setOpen] = useState(false);

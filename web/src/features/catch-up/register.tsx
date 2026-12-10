@@ -1,8 +1,7 @@
-import { lazy } from "../../lib/lazy.tsx";
-import { registerPage } from "../../lib/registry.tsx";
+import { registerDualPage } from "../../lib/registry.tsx";
 
-registerPage({
-	name: "catch-up",
-	desktop: lazy(() => import("./CatchUp.tsx")),
-	phone: lazy(() => import("./Phone.tsx")),
-});
+registerDualPage(
+	"catch-up",
+	() => import("./CatchUp.tsx"),
+	() => import("./Phone.tsx"),
+);

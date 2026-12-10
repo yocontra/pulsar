@@ -116,14 +116,16 @@ function Review({
 
 	return (
 		<>
-			<div className="cu-review-card">
-				<div className="cu-review-head">
-					<h2>{item.name}</h2>
+			<div className="px-[18px] py-4 mb-4 border border-[var(--d-line,var(--ds-border))] rounded-[14px] bg-[var(--d-raised,var(--ds-surface))] shadow-[var(--ds-shadow-xs)]">
+				<div className="mb-2.5">
+					<h2 className="mt-0 mb-0.5 text-[17px] font-[650]">{item.name}</h2>
 					<p className="d-card-sub">
 						{[item.project, item.machine].filter(Boolean).join(" · ")}
 					</p>
 				</div>
-				<p className="catch-up-summary">{item.text}</p>
+				<p className="m-0 whitespace-pre-wrap text-[14px] leading-[1.55] text-[var(--ds-text)]">
+					{item.text}
+				</p>
 			</div>
 			{changes && patches.length ? (
 				<TurnChanges
@@ -133,7 +135,7 @@ function Review({
 					fileActions={(file) => <QuoteEdit file={file} item={item} />}
 				/>
 			) : (
-				<p className="d-card-sub cu-review-note">
+				<p className="d-card-sub my-3">
 					{events
 						? "This turn has no recorded file diffs."
 						: "The original turn is unavailable."}
@@ -148,7 +150,7 @@ function Review({
 				/>
 			)}
 			{agent && !isChild && <CurrentDiff id={agent.id} />}
-			<div className="catch-up-actions cu-review-bar">
+			<div className="flex flex-wrap items-center gap-2 pt-3.5 mt-4 border-t border-[var(--d-line,var(--ds-border))]">
 				<button
 					type="button"
 					className="d-btn"
@@ -208,24 +210,24 @@ export function TurnReview({
 		<section className="d-page catch-up">
 			<button
 				type="button"
-				className="d-btn sm ghost catch-up-return"
+				className="d-btn sm ghost mb-3.5"
 				onClick={returnToQueue}
 			>
 				<ArrowLeftIcon aria-hidden="true" />
 				Back to Catch up
 			</button>
 			{showHeader && (
-				<header className="d-page-head cu-hero">
+				<header className="d-page-head mb-5">
 					<h1 className="d-title">Review turn</h1>
 				</header>
 			)}
 			{query.isPending && (
-				<p className="cu-status" role="status">
+				<p className="text-[var(--ds-text-3)] text-[13.5px]" role="status">
 					Loading original turn…
 				</p>
 			)}
 			{query.isError && (
-				<div className="ds-banner error cu-banner" role="alert">
+				<div className="ds-banner error mb-4" role="alert">
 					<span>
 						Couldn’t load the original turn.{" "}
 						<button

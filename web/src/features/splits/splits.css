@@ -1,0 +1,222 @@
+/* Split workspace & integrated PTY terminal (loaded lazily). */
+
+.d-resizing-row,
+.d-resizing-row * {
+	cursor: row-resize !important;
+	user-select: none !important;
+	-webkit-user-select: none !important;
+}
+
+.d-split-bar {
+	display: flex;
+	align-items: center;
+	gap: var(--ds-space-2);
+	padding: 6px 10px;
+	border-bottom: 1px solid var(--ds-border);
+	background: var(--ds-surface-2);
+	flex: none;
+	min-width: 0;
+	overflow-x: auto;
+}
+:is(.d-split-layouts, .d-term-modes) {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding: 2px;
+	border-radius: var(--ds-radius-md);
+	background: var(--ds-bg-sunken);
+	border: 1px solid var(--ds-border);
+	flex: none;
+}
+:is(.d-split-bar, .d-term-bar) .d-btn.is-active {
+	background: var(--ds-surface);
+	color: var(--ds-text);
+	border-color: var(--ds-border-strong);
+	box-shadow: var(--ds-shadow-xs);
+}
+.d-split-grid {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+	&.is-horizontal {
+		flex-direction: row;
+	}
+	&:is(.is-vertical, .is-single) {
+		flex-direction: column;
+	}
+}
+.d-split-pane {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+	background: var(--ds-bg);
+	position: relative;
+	&.is-active > .d-pane-bar {
+		background: var(--ds-surface);
+		border-bottom-color: var(--ds-border-strong);
+		.d-pane-dot {
+			background: var(--ds-primary);
+		}
+	}
+	.d-page.d-home-deck {
+		padding: 20px;
+		max-width: 100%;
+	}
+	.d-term-drawer {
+		min-height: 130px;
+		max-height: min(55%, 68vh);
+	}
+	.composer {
+		.composer-bar {
+			flex-wrap: wrap;
+			row-gap: 6px;
+			column-gap: 8px;
+		}
+		.composer-tools {
+			flex: 1 1 260px;
+			flex-wrap: wrap;
+			gap: 6px;
+			min-width: 0;
+		}
+	}
+	.composer-hint {
+		margin-left: auto;
+	}
+}
+.d-pane-bar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 32px;
+	padding: 0 8px 0 10px;
+	border-bottom: 1px solid var(--ds-border);
+	background: var(--ds-surface-2);
+	flex: none;
+	min-width: 0;
+}
+.d-pane-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--ds-text-4);
+	flex: none;
+}
+.d-split-resizer,
+.d-term-resizer {
+	flex: none;
+	position: relative;
+	touch-action: none;
+	&::after {
+		content: "";
+		position: absolute;
+		background: transparent;
+		transition: background var(--ds-dur-fast) ease;
+	}
+	&:is(:hover, :focus-visible)::after {
+		background: var(--ds-primary);
+	}
+	&:focus-visible {
+		outline: none;
+	}
+}
+.d-split-resizer {
+	z-index: 3;
+	background: var(--ds-border);
+	&.is-vertical {
+		width: 5px;
+		cursor: col-resize;
+	}
+	&.is-horizontal {
+		height: 5px;
+		cursor: row-resize;
+	}
+	&::after {
+		inset: 0;
+	}
+}
+.d-term-resizer {
+	height: 6px;
+	margin-top: -3px;
+	cursor: row-resize;
+	z-index: 4;
+	&::after {
+		left: 0;
+		right: 0;
+		top: 2px;
+		height: 2px;
+	}
+}
+.d-term-drawer {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	min-height: 180px;
+	max-height: 68vh;
+	border-top: 1px solid var(--ds-border-strong);
+	background: var(--ds-term-bg);
+	color: var(--ds-term-text);
+	position: relative;
+	z-index: 2;
+}
+.d-term-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 6px;
+	padding: 5px 10px;
+	background: var(--ds-surface-2);
+	color: var(--ds-text);
+	border-bottom: 1px solid var(--ds-border);
+	flex: none;
+	min-width: 0;
+}
+.d-term-screen {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 8px 10px;
+	background: var(--ds-term-bg);
+	color: var(--ds-term-text);
+	font-family: var(--ds-font-mono);
+	font-size: var(--ds-text-code);
+	line-height: 18px;
+	cursor: text;
+}
+.d-app .d-split-pane .d-session-head {
+	height: auto;
+	min-height: 88px;
+}
+@container sh (max-width: 1280px) {
+	.d-app .d-sh-actions {
+		gap: 3px;
+		.d-btn.sm {
+			padding: 0 5px;
+		}
+	}
+}
+@container sh (max-width: 660px) {
+	.d-app .d-split-pane {
+		.d-sh-top {
+			height: auto;
+			min-height: 44px;
+			padding: 8px 14px;
+			flex-wrap: wrap;
+			row-gap: 6px;
+		}
+		.d-sh-id {
+			min-width: 0;
+			flex: 1 1 180px;
+		}
+		.d-sh-actions {
+			flex: 1 0 100%;
+			flex-wrap: wrap;
+			justify-content: flex-start;
+			margin-left: 0;
+		}
+	}
+}

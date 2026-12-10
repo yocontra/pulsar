@@ -1,10 +1,4 @@
-import {
-	ArrowUpRightIcon,
-	EyeIcon,
-	FolderIcon,
-	PlusIcon,
-	UsersIcon,
-} from "lucide-react";
+import { ArrowUpRightIcon, FolderIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { api, errorText } from "../../api/client.ts";
 import type { PageProps } from "../../lib/registry.tsx";
@@ -14,10 +8,13 @@ import { showToast } from "../../lib/store.ts";
 import { IonButton } from "../../mobile/ionic.ts";
 import { PageShell } from "../../mobile/ui/PageShell.tsx";
 import { SheetShell } from "../../mobile/ui/SheetShell.tsx";
+import "../control/control.css";
+import "./rooms.css";
 import { modalTitle, RoomModalBody } from "./RoomModals.tsx";
 import {
+	RoomActionButtons,
 	RoomFilterBar,
-	RoomListItem,
+	RoomListPane,
 	RoomWorkspace,
 } from "./RoomWorkspace.tsx";
 import { useRoomsData } from "./useRooms.ts";
@@ -80,12 +77,15 @@ export const RoomsPhone = observer(function RoomsPhone({
 				}
 			>
 				{data.loadingDetail && !data.detail ? (
-					<div className="rooms-status" role="status">
+					<div
+						className="flex flex-col items-center justify-center gap-2 p-6 text-center text-[var(--ds-text-2)]"
+						role="status"
+					>
 						Loading room:{arg}…
 					</div>
 				) : data.detailError ? (
 					<div className="p-4">
-						<p className="ctrl-alert" role="alert">
+						<p className="ds-alert" role="alert">
 							{data.detailError}
 						</p>
 					</div>
@@ -119,43 +119,9 @@ export const RoomsPhone = observer(function RoomsPhone({
 					</IonButton>
 				}
 			>
-				<div className="rooms-phone-body">
-					<div className="rooms-phone-actions">
-						<button
-							type="button"
-							className="ctrl-btn is-sm is-primary"
-							title="Create a new room or swarm board"
-							onClick={() => data.setModal("create")}
-						>
-							<PlusIcon className="size-3.5" aria-hidden="true" />
-							<span>New</span>
-						</button>
-						<button
-							type="button"
-							className="ctrl-btn is-sm"
-							title="Start a read-only committee debate"
-							onClick={() => data.setModal("committee")}
-						>
-							<UsersIcon className="size-3.5" aria-hidden="true" />
-							<span>Committee</span>
-						</button>
-						<button
-							type="button"
-							className="ctrl-btn is-sm"
-							title="Ask a contrasting harness advisor"
-							onClick={() => data.setModal("advisor")}
-						>
-							<EyeIcon className="size-3.5" aria-hidden="true" />
-							<span>Advisor</span>
-						</button>
-						<button
-							type="button"
-							className="ctrl-btn is-sm"
-							title="Open Flight Deck (Lanes, Schedules & Workflows)"
-							onClick={() => navigate({ view: "page", name: "flightdeck" })}
-						>
-							<span>Flight Deck</span>
-						</button>
+				<div className="flex flex-col gap-3 p-3 min-w-0">
+					<div className="flex items-center gap-2 flex-wrap">
+						<RoomActionButtons newLabel="New" onModal={data.setModal} />
 					</div>
 
 					<RoomFilterBar
@@ -166,30 +132,13 @@ export const RoomsPhone = observer(function RoomsPhone({
 						compact
 					/>
 
-					{data.loadingRooms && data.rooms.length === 0 ? (
-						<div className="rooms-status" role="status">
-							Loading rooms…
-						</div>
-					) : data.roomsError ? (
-						<p className="ctrl-alert" role="alert">
-							{data.roomsError}
-						</p>
-					) : data.filteredRooms.length === 0 ? (
-						<div className="rooms-empty-list">
-							<p>No rooms match this filter.</p>
-						</div>
-					) : (
-						<div className="rooms-list">
-							{data.filteredRooms.map((r) => (
-								<RoomListItem
-									key={r.slug}
-									room={r}
-									selected={false}
-									onOpen={openRoom}
-								/>
-							))}
-						</div>
-					)}
+					<RoomListPane
+						loading={data.loadingRooms}
+						error={data.roomsError}
+						rooms={data.filteredRooms}
+						activeSlug={null}
+						onOpen={openRoom}
+					/>
 				</div>
 			</PageShell>
 

@@ -14,13 +14,18 @@
  * appears) and requests from Resource Timing, all relative to navigation.
  */
 import { writeFileSync } from "node:fs";
-import { chromium, devices, webkit } from "@playwright/test";
 import {
 	arg,
 	DAEMON_PORT,
+	failWithPerfDebug,
+	groupBy,
+	median,
+	openPerfContext,
 	PROXY_PORT,
+	printWaterfall,
 	startDaemon,
 	startProxy,
+	waitForSwActive,
 } from "./perf-harness.ts";
 
 const RTT = Number(arg("rtt", "150"));
@@ -73,19 +78,13 @@ async function measure(
 	profile: "desktop" | "phone",
 	cpu: number,
 ): Promise<Run[]> {
-	const browserType = profile === "desktop" ? chromium : webkit;
-	const browser = await browserType.launch();
-	const context = await browser.newContext({
-		...(profile === "desktop"
-			? { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } }
-			: devices["iPhone 13 Mini"]),
+	const { browser, context } = await openPerfContext(profile, {
 		baseURL: TLS
 			? `https://localhost:${PROXY_PORT}`
 			: `http://127.0.0.1:${PROXY_PORT}`,
 		ignoreHTTPSErrors: TLS,
-		serviceWorkers: "allow",
+		marksScript: MARKS,
 	});
-	await context.addInitScript(MARKS);
 	const out: Run[] = [];
 	for (const visit of ["cold", "warm"] as const) {
 		// Warm: a new page in the same context (HTTP cache, the service
@@ -106,17 +105,7 @@ async function measure(
 				undefined,
 				{ timeout: 60_000 },
 			)
-			.catch(async (e) => {
-				await page.screenshot({
-					path: `${process.env.LISTPERF_DEBUG ?? "/tmp"}/listperf-${profile}.png`,
-				});
-				console.error(
-					await page.evaluate(() =>
-						JSON.stringify((window as unknown as { __marks: unknown }).__marks),
-					),
-				);
-				throw e;
-			});
+			.catch((e) => failWithPerfDebug(page, "listperf", profile, e));
 		await page
 			.waitForFunction(
 				() =>
@@ -128,26 +117,18 @@ async function measure(
 			.catch(() => {});
 		// Let late requests (children, stream) land in Resource Timing.
 		await page.waitForTimeout(300);
-		if (visit === "cold")
+		if (visit === "cold") {
 			// The last-screen snapshot is written a second after the screen settles.
 			await page
 				.waitForFunction(
 					() => localStorage.getItem("pulsar.snapshot"),
 					undefined,
-					{
-						timeout: 5000,
-					},
+					{ timeout: 5000 },
 				)
 				.catch(() => {});
-		if (visit === "cold")
 			// The service worker installs (precache) before the warm visit.
-			await page
-				.waitForFunction(
-					async () => Boolean((await navigator.serviceWorker?.ready)?.active),
-					undefined,
-					{ timeout: 20_000 },
-				)
-				.catch(() => {});
+			await waitForSwActive(page);
+		}
 		const r = await page.evaluate(() => {
 			const marks = (window as unknown as { __marks: Record<string, number> })
 				.__marks;
@@ -185,11 +166,6 @@ async function measure(
 	return out;
 }
 
-const median = (xs: number[]) => {
-	const s = [...xs].sort((a, b) => a - b);
-	return s[Math.floor(s.length / 2)] ?? Number.NaN;
-};
-
 const daemon = await startDaemon(
 	TLS
 		? {
@@ -218,11 +194,7 @@ try {
 
 console.log(`RTT ${RTT} ms, ${RUNS} runs each, medians (ms from navigation):`);
 console.log("profile          visit  shell   tree  children  agent");
-const groups = new Map<string, Run[]>();
-for (const r of all) {
-	const k = `${r.profile} cpu${r.cpu}x|${r.visit}`;
-	groups.set(k, [...(groups.get(k) ?? []), r]);
-}
+const groups = groupBy(all, (r) => `${r.profile} cpu${r.cpu}x|${r.visit}`);
 for (const [k, rs] of groups) {
 	const [p, v] = k.split("|");
 	const m = (n: string) =>
@@ -234,15 +206,12 @@ for (const [k, rs] of groups) {
 // One waterfall per group (the last run): what started when.
 for (const [k, rs] of groups) {
 	const r = rs[rs.length - 1]!;
-	console.log(
-		`\n${k}  tree=${r.marks.tree} children=${r.marks.children} agent=${r.marks.agent}`,
+	printWaterfall(
+		`${k}  tree=${r.marks.tree} children=${r.marks.children} agent=${r.marks.agent}`,
+		r.requests,
+		(q) => q.start <= (r.marks.agent ?? 0) + 50 || /api/.test(q.name),
+		40,
 	);
-	for (const q of r.requests
-		.filter((q) => q.start <= (r.marks.agent ?? 0) + 50 || /api/.test(q.name))
-		.slice(0, 40))
-		console.log(
-			`  ${String(q.start).padStart(5)} → ${String(q.end).padStart(5)}  ${q.name.slice(0, 70)}`,
-		);
 }
 if (OUT) writeFileSync(OUT, JSON.stringify({ rtt: RTT, runs: all }, null, 1));
 process.exit(0);

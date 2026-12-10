@@ -15,7 +15,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { ApiError, api, ProveCancelled, request } from "../../api/client.ts";
+import { ApiError, api, ProveCancelled } from "../../api/client.ts";
 import type { FileWriteResult } from "../../api/types.ts";
 import { ReviewLines } from "../../changes/ReviewLines.tsx";
 import { keys, queryClient } from "../../data/hooks.ts";
@@ -169,21 +169,11 @@ export function FileReader({
 			...(force ? { force: true } : {}),
 		};
 		try {
-			const res = await api.acting(
+			const res = await api.actPost<FileWriteResult>(
 				"files.write",
 				{ agent: agentId },
+				`/agents/${encodeURIComponent(agentId)}/files/write`,
 				body,
-				(assertion) =>
-					request<FileWriteResult>(
-						`/agents/${encodeURIComponent(agentId)}/files/write`,
-						{
-							method: "POST",
-							body: {
-								...body,
-								...(assertion !== undefined ? { assertion } : {}),
-							},
-						},
-					),
 			);
 			setDisplayText(draft);
 			setCurrentHash(res.hash);
@@ -279,20 +269,20 @@ export function FileReader({
 
 	return (
 		<div
-			className="fv-reader"
+			className="min-w-0"
 			role="region"
 			aria-label="File viewer"
 			onKeyDown={onKeyDown}
 		>
-			<div className="fv-reader-tools">
+			<div className="sticky top-0 z-[2] pt-1.5 pb-2 border-b border-[var(--ds-border-subtle)] bg-[var(--ds-surface)] backdrop-blur-[8px]">
 				<div
-					className="fv-reader-top"
+					className="fv-reader-top ds-row flex-wrap gap-1.5"
 					role="group"
 					aria-label="File navigation"
 				>
 					<button
 						type="button"
-						className="fv-btn"
+						className="ds-btn ds-focus-ring"
 						aria-expanded={tool === "find"}
 						aria-keyshortcuts="Control+F Meta+F"
 						onClick={() => openTool("find")}
@@ -301,7 +291,7 @@ export function FileReader({
 					</button>
 					<button
 						type="button"
-						className="fv-btn"
+						className="ds-btn ds-focus-ring"
 						aria-expanded={tool === "line"}
 						aria-keyshortcuts="Control+G Meta+G"
 						onClick={() => openTool("line")}
@@ -310,7 +300,7 @@ export function FileReader({
 					</button>
 					<button
 						type="button"
-						className="fv-btn"
+						className="ds-btn ds-focus-ring"
 						aria-expanded={review !== null}
 						disabled={editing}
 						onClick={() => (review === null ? chooseLines() : setReview(null))}
@@ -320,7 +310,7 @@ export function FileReader({
 					{!truncated && !editing && (
 						<button
 							type="button"
-							className="fv-btn"
+							className="ds-btn ds-focus-ring"
 							onClick={() => {
 								setDraft(displayText);
 								setConflict(false);
@@ -337,7 +327,7 @@ export function FileReader({
 						<>
 							<button
 								type="button"
-								className="fv-btn is-primary"
+								className="ds-btn is-primary ds-focus-ring"
 								disabled={saving}
 								onClick={() => void saveFile(false)}
 							>
@@ -345,7 +335,7 @@ export function FileReader({
 							</button>
 							<button
 								type="button"
-								className="fv-btn"
+								className="ds-btn ds-focus-ring"
 								disabled={saving}
 								onClick={() => {
 									setDraft(displayText);
@@ -357,13 +347,16 @@ export function FileReader({
 								Cancel
 							</button>
 							{dirty && (
-								<span className="fv-dirty" role="status">
+								<span className="ds-pill ds-tone-warn" role="status">
 									Unsaved changes
 								</span>
 							)}
 						</>
 					)}
-					<span className="fv-line-position" role="status">
+					<span
+						className="fv-line-position ml-auto text-[var(--ds-text-2)] text-xs ds-num"
+						role="status"
+					>
 						Line {selected} of {lines.length}
 					</span>
 				</div>
@@ -420,7 +413,7 @@ export function FileReader({
 								/>
 								<button
 									type="button"
-									className="fv-btn"
+									className="ds-btn ds-focus-ring"
 									disabled={!matches.length}
 									aria-label="Previous match"
 									onClick={() => nextMatch(-1)}
@@ -429,15 +422,20 @@ export function FileReader({
 								</button>
 								<button
 									type="submit"
-									className="fv-btn"
+									className="ds-btn ds-focus-ring"
 									disabled={!matches.length}
 									aria-label="Next match"
 								>
 									<ChevronDownIcon aria-hidden="true" />
 								</button>
-								<span className="fv-match-count" role="status">
-									{matchLabel}
-								</span>
+								{matchLabel && (
+									<span
+										className="text-[var(--ds-text-2)] text-xs"
+										role="status"
+									>
+										{matchLabel}
+									</span>
+								)}
 							</>
 						) : (
 							<>
@@ -452,14 +450,14 @@ export function FileReader({
 									value={lineInput}
 									onChange={(e) => setLineInput(e.target.value)}
 								/>
-								<button type="submit" className="fv-btn">
+								<button type="submit" className="ds-btn ds-focus-ring">
 									Go
 								</button>
 							</>
 						)}
 						<button
 							type="button"
-							className="fv-btn"
+							className="ds-btn ds-focus-ring"
 							aria-label="Close file navigation"
 							onClick={closeTool}
 						>
@@ -468,18 +466,21 @@ export function FileReader({
 					</form>
 				)}
 			</div>
-			<p id={helpId} className="fv-sr">
+			<p id={helpId} className="ds-sr">
 				{editing
 					? "Editing file. Press Control or Command with S to save."
 					: "Read-only. Use Up and Down to move by line, Home and End to move to the first or last line, and Control or Command with F or G to find text or go to a line."}
 			</p>
 			{conflict && (
-				<div className="fv-conflict" role="alert">
+				<div
+					className="flex flex-wrap items-center justify-between gap-2 my-2.5 px-3 py-2.5 border border-[var(--ds-danger-border)] rounded-lg bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)] text-[13px]"
+					role="alert"
+				>
 					<span>File changed on disk since you opened it.</span>
-					<div className="fv-conflict-actions">
+					<div className="flex items-center flex-wrap gap-1.5">
 						<button
 							type="button"
-							className="fv-btn"
+							className="ds-btn ds-focus-ring"
 							disabled={saving}
 							onClick={() => void reloadLatest()}
 						>
@@ -487,7 +488,7 @@ export function FileReader({
 						</button>
 						<button
 							type="button"
-							className="fv-btn is-primary"
+							className="ds-btn is-primary ds-focus-ring"
 							disabled={saving}
 							onClick={() => void saveFile(true)}
 						>
@@ -497,14 +498,17 @@ export function FileReader({
 				</div>
 			)}
 			{saveError && (
-				<p className="fv-conflict" role="alert">
+				<p
+					className="flex flex-wrap items-center justify-between gap-2 my-2.5 px-3 py-2.5 border border-[var(--ds-danger-border)] rounded-lg bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)] text-[13px]"
+					role="alert"
+				>
 					{saveError}
 				</p>
 			)}
 			{editing ? (
 				<textarea
 					ref={editorRef}
-					className="fv-editor"
+					className="ds-input block w-full min-h-[60vh] mt-2.5 p-3 font-mono text-[13px] leading-[1.55] [tab-size:2] resize-y max-[1023px]:text-base"
 					aria-label={`Edit ${title}`}
 					value={draft}
 					spellCheck={false}

@@ -55,7 +55,7 @@ export default function TerminalCard({
 					<SquareTerminalIcon size={16} aria-hidden="true" />
 					<strong>{title}</strong>
 				</header>
-				{why && <p className="terminal-why">{why}</p>}
+				{why && <p className="-mt-1 mb-3 text-[var(--d-fg-2)]">{why}</p>}
 				{ap ? (
 					<ApprovalDetails
 						approval={ap}
@@ -65,9 +65,9 @@ export default function TerminalCard({
 						readOnly
 					/>
 				) : item.terminal?.commands?.length ? (
-					<div className="ds-approval">
+					<div className="ds-approval flex flex-col gap-[var(--ds-space-3)] font-sans text-[length:var(--ds-text-body)] leading-[var(--ds-text-body-lh)] text-[var(--ds-text)] min-w-0">
 						{a.cwd && (
-							<p className="terminal-what">
+							<p className="text-[var(--d-fg)]">
 								Session folder{" "}
 								<code>
 									<Marked text={a.cwd} />
@@ -79,13 +79,13 @@ export default function TerminalCard({
 						))}
 					</div>
 				) : (
-					<p className="terminal-what">
+					<p className="text-[var(--d-fg)]">
 						{a.name} is waiting in its terminal
 						{waiting ? `: ${waiting}` : ""}.
 					</p>
 				)}
 				{(attach || command) && (
-					<div className="terminal-actions">
+					<div className="flex flex-wrap gap-2 mt-3 [&_.btn]:inline-flex [&_.btn]:items-center [&_.btn]:gap-1.5">
 						{attach && (
 							<button
 								type="button"

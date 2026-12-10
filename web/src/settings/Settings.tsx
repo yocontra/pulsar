@@ -430,24 +430,24 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 							</li>
 						</ul>
 					</section>
-					<section className="d-set-sec" aria-labelledby="set-voice">
-						<h3 id="set-voice">Voice</h3>
-						<Suspense fallback={<p className="d-set-desc">Loading…</p>}>
-							<VoiceSettingsDesktop />
-						</Suspense>
-					</section>
-					<section className="d-set-sec" aria-labelledby="set-control">
-						<h3 id="set-control">Agent control</h3>
-						<Suspense fallback={<p className="d-set-desc">Loading…</p>}>
-							<ControlSettings />
-						</Suspense>
-					</section>
-					<section className="d-set-sec" aria-labelledby="set-integrations">
-						<h3 id="set-integrations">Integrations &amp; AI</h3>
-						<Suspense fallback={<p className="d-set-desc">Loading…</p>}>
-							<IntegrationsSection />
-						</Suspense>
-					</section>
+					{(
+						[
+							["voice", "Voice", VoiceSettingsDesktop],
+							["control", "Agent control", ControlSettings],
+							["integrations", "Integrations & AI", IntegrationsSection],
+						] as const
+					).map(([id, title, Comp]) => (
+						<section
+							key={id}
+							className="d-set-sec"
+							aria-labelledby={`set-${id}`}
+						>
+							<h3 id={`set-${id}`}>{title}</h3>
+							<Suspense fallback={<p className="d-set-desc">Loading…</p>}>
+								<Comp />
+							</Suspense>
+						</section>
+					))}
 					{extra.map((x) => {
 						const Body = x.desktop!;
 						return (

@@ -50,9 +50,12 @@ export function NeedsRow({ item }: { item: AttentionItem }) {
 				onClick={() => void openAttention(item)}
 				aria-label={`${action}, ${needsLine(item)}, ${a.name} on ${a.machine}, ${age(item.createdAt)} ago`}
 			>
-				<span className="d-av-wrap">
+				<span className="relative flex-none inline-flex">
 					<AgentAvatar harness={a.harness} size="list" />
-					<span className="d-av-badge" aria-hidden="true">
+					<span
+						className="absolute -right-1 -bottom-1 grid place-items-center size-[18px] rounded-full bg-[var(--d-needs)] text-[oklch(0.22_0.04_60)] shadow-[0_0_0_2px_var(--d-raised)] [&>svg]:size-[11px] [&>svg]:stroke-[2.4]"
+						aria-hidden="true"
+					>
 						{type === "permission" ? (
 							<ShieldIcon />
 						) : terminal ? (
@@ -137,8 +140,11 @@ function HomeImpl() {
 			<section className="d-page d-home-deck" aria-labelledby="home-title">
 				<header className="d-page-head d-deck-hero">
 					<div className="d-deck-hero-id">
-						<p className="d-kicker d-deck-kicker">
-							<span className="d-live-led" aria-hidden="true" />
+						<p className="d-kicker flex items-center gap-[7px]">
+							<span
+								className="size-[7px] rounded-full bg-[var(--d-success)] shadow-[0_0_0_3px_var(--ds-success-soft)] flex-none"
+								aria-hidden="true"
+							/>
 							Flight Deck · {h.machine}
 						</p>
 						<h1 id="home-title" className="d-title">
@@ -148,7 +154,7 @@ function HomeImpl() {
 					<div className="d-hero-actions">
 						<button
 							type="button"
-							className="d-btn sm d-deck-action"
+							className="d-btn sm !h-8 !px-[11px] !gap-[7px] !rounded-lg [&>svg]:!size-[14px]"
 							onClick={() => (showPalette.value = true)}
 						>
 							<SearchIcon aria-hidden="true" />
@@ -157,7 +163,7 @@ function HomeImpl() {
 						</button>
 						<button
 							type="button"
-							className="d-btn sm primary d-deck-action"
+							className="d-btn sm primary !h-8 !px-[11px] !gap-[7px] !rounded-lg [&>svg]:!size-[14px]"
 							onClick={() => navigate({ view: "broadcast", selector: "*" })}
 						>
 							<MegaphoneIcon aria-hidden="true" />
@@ -317,7 +323,10 @@ function HomeImpl() {
 
 				<WelcomeCard />
 
-				<section className="d-hints" aria-label="Keyboard shortcuts">
+				<section
+					className="flex flex-wrap gap-x-5 gap-y-2 text-[var(--d-fg-3)] text-[12.5px] [&>*]:inline-flex [&>*]:items-center [&>*]:gap-2 [&>*]:border-0 [&>*]:bg-transparent [&>*]:p-0 [&>*]:text-inherit [&_button:hover]:text-[var(--d-fg)]"
+					aria-label="Keyboard shortcuts"
+				>
 					<button type="button" onClick={() => (showPalette.value = true)}>
 						<Kbd keys={["mod", "K"]} /> Search or ask
 					</button>

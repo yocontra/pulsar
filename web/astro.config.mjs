@@ -304,7 +304,7 @@ export default defineConfig({
 									{
 										name: "app",
 										test: (id) =>
-											/\/web\/src\/(main\.tsx|components\/(App|Toasts|SubagentRows)\.(ts|tsx)|components\/treeRows\.ts|lib\/(format|hash|lazy|router|signals|store|status|catalog|ds|prefetch)\.(ts|tsx)|data\/clock\.ts|approval\/(visible|sessionless|terminal)\.ts|api\/client\.ts)$/.test(
+											/\/web\/src\/(main\.tsx|components\/(App|Toasts|SubagentRows)\.(ts|tsx)|components\/treeRows\.ts|lib\/(format|hash|lazy|router|signals|store|status|catalog|ds|prefetch|storage)\.(ts|tsx)|data\/clock\.ts|approval\/(visible|sessionless|terminal)\.ts|api\/client\.ts)$/.test(
 												id,
 											) ||
 											/\/src\/receipt-label\.ts$/.test(id) ||

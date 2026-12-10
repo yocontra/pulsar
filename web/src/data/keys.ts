@@ -50,5 +50,3 @@ export const keys = {
 	passkeys: () => ["passkeys"] as const,
 	pushKey: () => ["pushKey"] as const,
 };
-
-export type KeyName = keyof typeof keys;

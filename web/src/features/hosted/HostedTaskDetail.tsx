@@ -80,11 +80,11 @@ export function HostedTaskDetail({
 	}
 
 	return (
-		<div className="hosted-details-loader">
+		<div className="grid gap-[0.45rem] w-full text-[var(--ds-text-2)]">
 			{!sources.length && !requested ? (
 				<p>No current connection to load provider details.</p>
 			) : (
-				<div className="hosted-details-controls">
+				<div className="hosted-details-controls flex flex-wrap items-end gap-[0.4rem]">
 					<label>
 						Details from
 						<select
@@ -129,7 +129,7 @@ export function HostedTaskDetail({
 				detail?.state === "ready" &&
 				(detail.detail.kind === "text" ? (
 					<div
-						className="hosted-detail-scroll"
+						className="max-w-full m-0 p-[0.65rem] border border-[var(--ds-border)] rounded-[0.45rem] bg-[var(--ds-surface)] text-[var(--ds-text)] max-h-80 overflow-auto [&_pre]:m-0 [&_pre]:whitespace-pre-wrap [&_pre]:break-words"
 						role="region"
 						aria-label="Provider output"
 						// biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard access to the scrollable output.
@@ -138,7 +138,7 @@ export function HostedTaskDetail({
 						<pre>{detail.detail.text}</pre>
 					</div>
 				) : (
-					<div className="hosted-provider-result">
+					<div className="max-w-full m-0 p-[0.65rem] border border-[var(--ds-border)] rounded-[0.45rem] bg-[var(--ds-surface)] text-[var(--ds-text)]">
 						<strong>{detail.detail.task.title}</strong>
 						<p>
 							{[detail.detail.task.status, detail.detail.task.context]

@@ -13,7 +13,6 @@ import {
 	SquarePenIcon,
 	SquareTerminalIcon,
 } from "lucide-react";
-import { useEffect } from "react";
 import type { TreeNode } from "../api/types.ts";
 import { openAttention } from "../approval/focus.ts";
 import { askStop } from "../data/pending.ts";
@@ -43,6 +42,7 @@ import {
 	togglePin,
 	toggleSelect,
 } from "../lib/store.ts";
+import { useMenuDismiss } from "../lib/use-dismiss.ts";
 import { showHelp, showPalette, showQr } from "./chrome.tsx";
 import { desktopRows, focusKey, openRow, type Row } from "./Tree.tsx";
 
@@ -74,20 +74,7 @@ function ContextMenuImpl({
 			m.toggleAgentArchive(a),
 		);
 	};
-	useEffect(() => {
-		const close = () => onClose();
-		const onKey = (e: KeyboardEvent) => {
-			if (e.key === "Escape") onClose();
-		};
-		addEventListener("click", close);
-		addEventListener("blur", close);
-		addEventListener("keydown", onKey);
-		return () => {
-			removeEventListener("click", close);
-			removeEventListener("blur", close);
-			removeEventListener("keydown", onKey);
-		};
-	}, []);
+	useMenuDismiss(true, onClose);
 	const item = (
 		label: string,
 		fn: () => void,

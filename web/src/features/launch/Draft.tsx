@@ -8,7 +8,7 @@ import {
 	RotateCcwIcon,
 	TerminalIcon,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
 import { api, request } from "../../api/client.ts";
 import type {
 	AgentProfile,
@@ -33,6 +33,11 @@ import { Kbd } from "../../components/ui/kbd.tsx";
 import { AgentStatus } from "../../components/ui/status.tsx";
 import { hrefFor, navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
+import {
+	readJsonStorage,
+	removeStorage,
+	writeJsonStorage,
+} from "../../lib/storage.ts";
 import { hello } from "../../lib/store.ts";
 import {
 	conversation,
@@ -105,25 +110,182 @@ interface SavedDraft {
 	prompt?: string;
 }
 
-function readSavedDraft(key: string): SavedDraft | null {
-	try {
-		const raw = sessionStorage.getItem(key);
-		return raw ? (JSON.parse(raw) as SavedDraft) : null;
-	} catch {
-		return null;
+const session = () => globalThis.sessionStorage;
+
+function IssuePicker({
+	cwd,
+	provider,
+	onProvider,
+	onPick,
+}: {
+	cwd: string | null;
+	provider: ForgeProvider | "all";
+	onProvider: (p: ForgeProvider | "all") => void;
+	onPick: (item: ForgeIssueItem) => void;
+}) {
+	const [issues, setIssues] = useState<ForgeIssueItem[]>([]);
+	const [loading, setLoading] = useState(false);
+
+	useEffect(() => {
+		const ac = new AbortController();
+		setLoading(true);
+		const qs = new URLSearchParams({ provider });
+		if (cwd) qs.set("cwd", cwd);
+		request<{ items: ForgeIssueItem[] }>(`/forges/issues?${qs.toString()}`, {
+			signal: ac.signal,
+		})
+			.then((res) => {
+				if (!ac.signal.aborted) setIssues(res.items);
+			})
+			.catch(() => {
+				if (!ac.signal.aborted) setIssues([]);
+			})
+			.finally(() => {
+				if (!ac.signal.aborted) setLoading(false);
+			});
+		return () => ac.abort();
+	}, [provider, cwd]);
+
+	return (
+		<div
+			className="ds-card w-[min(560px,100%)] mt-1 mx-auto px-3 py-2.5 grid gap-2"
+			role="region"
+			aria-label="Start from issue"
+		>
+			<div
+				className="ld-issue-filters flex items-center flex-wrap gap-1.5"
+				role="group"
+				aria-label="Forge"
+			>
+				{(
+					[
+						["all", "All"],
+						["github", "GitHub"],
+						["gitlab", "GitLab"],
+						["linear", "Linear"],
+						["jira", "Jira"],
+					] as const
+				).map(([p, label]) => (
+					<button
+						key={p}
+						type="button"
+						className={`inline-flex items-center justify-center h-[26px] px-2.5 border rounded-full text-[12px] leading-none cursor-pointer ${provider === p ? "bg-[var(--ds-accent)] border-[var(--ds-accent)] text-[var(--ds-accent-ink)]" : "border-[var(--ds-border)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)]"}`}
+						aria-pressed={provider === p}
+						onClick={() => onProvider(p)}
+					>
+						{label}
+					</button>
+				))}
+			</div>
+			{loading || issues.length === 0 ? (
+				<p className="m-0 ds-muted text-[12.5px]">
+					{loading
+						? "Loading issues…"
+						: "No open issues found for this workspace."}
+				</p>
+			) : (
+				<ul className="list-none m-0 p-0 max-h-[200px] overflow-y-auto grid gap-1">
+					{issues.map((item) => (
+						<li key={item.id}>
+							<button
+								type="button"
+								className="ld-issue-row w-full grid grid-cols-[58px_72px_minmax(0,1fr)] items-center gap-2 px-2 py-1.5 border-0 rounded-lg bg-transparent text-[var(--ds-text)] text-[12.5px] text-left cursor-pointer hover:bg-[var(--ds-surface-hover)]"
+								onClick={() => onPick(item)}
+							>
+								<span className="ds-pill justify-center uppercase text-[10px] font-semibold">
+									{item.provider}
+								</span>
+								<span className="font-mono text-[11.5px] ds-num text-[var(--ds-accent-text)] ds-ellipsis">
+									{item.key}
+								</span>
+								<span className="ld-issue-title ds-ellipsis min-w-0">
+									{item.title}
+								</span>
+							</button>
+						</li>
+					))}
+				</ul>
+			)}
+		</div>
+	);
+}
+
+interface DraftForm {
+	machine: string;
+	cwd: string | null;
+	extraPaths: string[];
+	harness: LaunchHarness | null;
+	workspace: "current" | "worktree";
+	base: string | null;
+	copyEnv: boolean;
+	shared: boolean;
+	profileId: string | null;
+	settings: LaunchSettings;
+}
+
+type DraftAction =
+	| { type: "patch"; patch: Partial<DraftForm> }
+	| { type: "machine"; machine: string }
+	| { type: "opts"; opts: LaunchOptions; project?: string }
+	| { type: "refs"; refs: LaunchRefs }
+	| { type: "profile"; profile: AgentProfile | null };
+
+function draftReducer(state: DraftForm, action: DraftAction): DraftForm {
+	switch (action.type) {
+		case "patch":
+			return { ...state, ...action.patch };
+		case "machine":
+			return {
+				...state,
+				machine: action.machine,
+				settings: {},
+				cwd: null,
+				extraPaths: [],
+				base: null,
+			};
+		case "opts": {
+			const { opts, project } = action;
+			const harness =
+				state.harness &&
+				opts.harnesses.some((x) => x.id === state.harness && x.installed)
+					? state.harness
+					: (opts.harnesses.find((x) => x.installed)?.id ??
+						state.harness ??
+						"claude");
+			let cwd = state.cwd;
+			if (!cwd) {
+				const found = project
+					? (opts.projects.find((x) => x.name === project) ??
+						opts.projects.find((x) => baseName(x.path) === project))
+					: undefined;
+				cwd = found?.path ?? opts.projects[0]?.path ?? null;
+			}
+			return { ...state, harness, cwd };
+		}
+		case "refs": {
+			const { refs } = action;
+			const base =
+				state.base && refs.branches.some((x) => x.name === state.base)
+					? state.base
+					: (refs.current ?? refs.branches[0]?.name ?? null);
+			return { ...state, base };
+		}
+		case "profile": {
+			const p = action.profile;
+			if (!p) return { ...state, profileId: null };
+			return {
+				...state,
+				profileId: p.id,
+				...(p.harness ? { harness: p.harness as LaunchHarness } : {}),
+				workspace: p.worktree ? "worktree" : "current",
+				copyEnv: p.copyEnv,
+				settings: {
+					...(p.model ? { model: p.model } : {}),
+					...(p.effort ? { effort: p.effort } : {}),
+				},
+			};
+		}
 	}
-}
-
-function writeSavedDraft(key: string, draft: SavedDraft) {
-	try {
-		sessionStorage.setItem(key, JSON.stringify(draft));
-	} catch {}
-}
-
-function clearSavedDraft(key: string) {
-	try {
-		sessionStorage.removeItem(key);
-	} catch {}
 }
 
 function DraftImpl({
@@ -147,59 +309,61 @@ function DraftImpl({
 	const draftStorageKey = `pulsar:draft:${draftKey}`;
 	const run = useLaunchAttempt(draftKey);
 	const [initial] = useState(run.attempt);
-	const [savedDraft] = useState(() => readSavedDraft(draftStorageKey));
-	const [machine, setMachine] = useState(
-		initial?.machine ||
+	const [savedDraft] = useState(() =>
+		readJsonStorage<SavedDraft | null>(draftStorageKey, null, session()),
+	);
+	const [form, dispatch] = useReducer(draftReducer, {
+		machine:
+			initial?.machine ||
 			savedDraft?.machine ||
 			params.machine ||
 			h?.machine ||
 			"",
-	);
-	const [machines, setMachines] = useState<string[]>([]);
-	const [opts, setOpts] = useState<LaunchOptions | null>(null);
-	const [optsError, setOptsError] = useState<string | null>(null);
-	const [cwd, setCwd] = useState<string | null>(
-		initial?.params.cwd || savedDraft?.cwd || params.cwd || null,
-	);
-	const [extraPaths, setExtraPaths] = useState<string[]>([]);
-	const [harness, setHarness] = useState<LaunchHarness | null>(
-		initial?.params.harness ?? savedDraft?.harness ?? null,
-	);
-	const [settings, setSettings] = useState<LaunchSettings>({
-		model: initial?.params.model ?? savedDraft?.settings?.model,
-		effort: initial?.params.effort ?? savedDraft?.settings?.effort,
-	});
-	const settingsId = useId();
-	const [shared, setShared] = useState(
-		initial?.params.shared ?? savedDraft?.shared ?? false,
-	);
-	const [workspace, setWorkspace] = useState<"current" | "worktree">(
-		initial?.params.workspace ??
+		cwd: initial?.params.cwd || savedDraft?.cwd || params.cwd || null,
+		extraPaths: [],
+		harness: initial?.params.harness ?? savedDraft?.harness ?? null,
+		workspace:
+			initial?.params.workspace ??
 			seed?.workspace ??
 			savedDraft?.workspace ??
 			"current",
-	);
+		base: initial?.params.base ?? savedDraft?.base ?? null,
+		copyEnv: initial?.params.copyEnv ?? savedDraft?.copyEnv ?? true,
+		shared: initial?.params.shared ?? savedDraft?.shared ?? false,
+		profileId: initial?.params.profile ?? savedDraft?.profile ?? null,
+		settings: {
+			model: initial?.params.model ?? savedDraft?.settings?.model,
+			effort: initial?.params.effort ?? savedDraft?.settings?.effort,
+		},
+	});
+	const {
+		machine,
+		cwd,
+		extraPaths,
+		harness,
+		workspace,
+		base,
+		copyEnv,
+		shared,
+		profileId,
+		settings,
+	} = form;
+	const patch = (p: Partial<DraftForm>) =>
+		dispatch({ type: "patch", patch: p });
+	const [machines, setMachines] = useState<string[]>([]);
+	const [opts, setOpts] = useState<LaunchOptions | null>(null);
+	const [optsError, setOptsError] = useState<string | null>(null);
+	const settingsId = useId();
 	const [issuePickerOpen, setIssuePickerOpen] = useState(false);
 	const [issueProvider, setIssueProvider] = useState<ForgeProvider | "all">(
 		"all",
 	);
-	const [issues, setIssues] = useState<ForgeIssueItem[]>([]);
-	const [issuesLoading, setIssuesLoading] = useState(false);
 	const [issueBranch] = useState<string | null>(seed?.branch ?? null);
-	const [copyEnv, setCopyEnv] = useState(
-		initial?.params.copyEnv ?? savedDraft?.copyEnv ?? true,
-	);
 	const [envFiles, setEnvFiles] = useState<string[] | null>(null);
 	const [profiles, setProfiles] = useState<AgentProfile[]>([]);
-	const [profileId, setProfileId] = useState<string | null>(
-		initial?.params.profile ?? savedDraft?.profile ?? null,
-	);
 	const [refs, setRefs] = useState<LaunchRefs | null>(null);
 	const [refsLoading, setRefsLoading] = useState(false);
 	const [refsError, setRefsError] = useState<string | null>(null);
-	const [base, setBase] = useState<string | null>(
-		initial?.params.base ?? savedDraft?.base ?? null,
-	);
 	const initialPrompt =
 		initial?.params.prompt ??
 		seed?.prompt ??
@@ -215,34 +379,27 @@ function DraftImpl({
 	// Persist unsaved draft fields across viewport resizes/remounts.
 	const persistDraft = () => {
 		if (run.attempt) return;
-		writeSavedDraft(draftStorageKey, {
-			machine,
-			cwd,
-			harness,
-			workspace,
-			base,
-			copyEnv,
-			shared,
-			profile: profileId,
-			settings,
-			prompt: promptRef.current,
-		});
+		writeJsonStorage(
+			draftStorageKey,
+			{
+				machine,
+				cwd,
+				harness,
+				workspace,
+				base,
+				copyEnv,
+				shared,
+				profile: profileId,
+				settings,
+				prompt: promptRef.current,
+			},
+			session(),
+		);
 	};
 
 	useEffect(() => {
 		persistDraft();
-	}, [
-		machine,
-		cwd,
-		harness,
-		workspace,
-		base,
-		copyEnv,
-		shared,
-		profileId,
-		settings.model,
-		settings.effort,
-	]);
+	}, [form]);
 
 	// Load saved role-based launch profiles.
 	useEffect(() => {
@@ -254,28 +411,6 @@ function DraftImpl({
 			.catch(() => {});
 		return () => ac.abort();
 	}, []);
-
-	// Load open issues across configured forges when the picker opens.
-	useEffect(() => {
-		if (!issuePickerOpen) return;
-		const ac = new AbortController();
-		setIssuesLoading(true);
-		const qs = new URLSearchParams({ provider: issueProvider });
-		if (cwd) qs.set("cwd", cwd);
-		request<{ items: ForgeIssueItem[] }>(`/forges/issues?${qs.toString()}`, {
-			signal: ac.signal,
-		})
-			.then((res) => {
-				if (!ac.signal.aborted) setIssues(res.items);
-			})
-			.catch(() => {
-				if (!ac.signal.aborted) setIssues([]);
-			})
-			.finally(() => {
-				if (!ac.signal.aborted) setIssuesLoading(false);
-			});
-		return () => ac.abort();
-	}, [issuePickerOpen, issueProvider, cwd]);
 
 	// Detect `.env*` files when creating a worktree.
 	useEffect(() => {
@@ -326,21 +461,7 @@ function DraftImpl({
 			(o) => {
 				if (!live) return;
 				setOpts(o);
-				setHarness((cur) => {
-					if (cur && o.harnesses.some((x) => x.id === cur && x.installed))
-						return cur;
-					return o.harnesses.find((x) => x.installed)?.id ?? cur ?? "claude";
-				});
-				setCwd((cur) => {
-					if (cur) return cur;
-					if (params.project) {
-						const p =
-							o.projects.find((x) => x.name === params.project) ??
-							o.projects.find((x) => baseName(x.path) === params.project);
-						if (p) return p.path;
-					}
-					return o.projects[0]?.path ?? null;
-				});
+				dispatch({ type: "opts", opts: o, project: params.project });
 			},
 			(e: unknown) => live && setOptsError(launchError(e, machine)),
 		);
@@ -361,11 +482,7 @@ function DraftImpl({
 				(r) => {
 					if (!live) return;
 					setRefs(r);
-					setBase((b) =>
-						b && r.branches.some((x) => x.name === b)
-							? b
-							: (r.current ?? r.branches[0]?.name ?? null),
-					);
+					dispatch({ type: "refs", refs: r });
 				},
 				(e: unknown) => live && setRefsError(launchError(e, machine)),
 			)
@@ -386,7 +503,7 @@ function DraftImpl({
 					destination: launch.agentId,
 				});
 			run.clear();
-			clearSavedDraft(draftStorageKey);
+			removeStorage(draftStorageKey, session());
 			navigate({ view: "agent", id: launch.agentId }, { replace: true });
 		} else if (launch.step === "failed") {
 			if (!launch.uncertain && !launch.nativeFallback) run.clear();
@@ -493,20 +610,8 @@ function DraftImpl({
 		? (profiles.find((p) => p.id === profileId) ?? null)
 		: null;
 
-	function applyProfileSelection(p: AgentProfile | null) {
-		if (!p) {
-			setProfileId(null);
-			return;
-		}
-		setProfileId(p.id);
-		if (p.harness) setHarness(p.harness as LaunchHarness);
-		setWorkspace(p.worktree ? "worktree" : "current");
-		setCopyEnv(p.copyEnv);
-		setSettings({
-			...(p.model ? { model: p.model } : {}),
-			...(p.effort ? { effort: p.effort } : {}),
-		});
-	}
+	const applyProfileSelection = (profile: AgentProfile | null) =>
+		dispatch({ type: "profile", profile });
 
 	async function submit(text: string) {
 		if (
@@ -539,7 +644,7 @@ function DraftImpl({
 				: {}),
 		};
 		const ok = await run.run(machine, p);
-		if (ok) clearSavedDraft(draftStorageKey);
+		if (ok) removeStorage(draftStorageKey, session());
 	}
 
 	async function useNative() {
@@ -558,7 +663,7 @@ function DraftImpl({
 
 	const hero = (
 		<h1 className="ld-headline">
-			<span className="ld-word">Start an agent in</span>{" "}
+			<span className="text-[var(--ds-text-2)]">Start an agent in</span>{" "}
 			<Picker
 				label="Project"
 				variant="hero"
@@ -569,7 +674,7 @@ function DraftImpl({
 				search="Search projects..."
 				empty="No matching projects."
 				loading={opts || optsError ? null : "Loading projects…"}
-				onChange={setCwd}
+				onChange={(cwd) => patch({ cwd })}
 				testId="launch-project"
 				extra={(q, close, setQuery) =>
 					looksLikePath(q) ? (
@@ -577,8 +682,7 @@ function DraftImpl({
 							type="button"
 							className="lp-extra"
 							onClick={() => {
-								setExtraPaths((x) => [q, ...x]);
-								setCwd(q);
+								patch({ extraPaths: [q, ...extraPaths], cwd: q });
 								close();
 							}}
 						>
@@ -595,7 +699,7 @@ function DraftImpl({
 					)
 				}
 			/>{" "}
-			<span className="ld-word">on</span>{" "}
+			<span className="text-[var(--ds-text-2)]">on</span>{" "}
 			<Picker
 				label="Machine"
 				variant="hero"
@@ -606,12 +710,8 @@ function DraftImpl({
 				empty="No matching machines."
 				onChange={(m) => {
 					if (m === machine) return;
-					setMachine(m);
-					setSettings({});
-					setCwd(null);
-					setExtraPaths([]);
 					setRefs(null);
-					setBase(null);
+					dispatch({ type: "machine", machine: m });
 				}}
 				testId="launch-machine"
 			/>
@@ -632,9 +732,8 @@ function DraftImpl({
 				}
 				display={harness ? HARNESS_LABEL[harness] : "Harness"}
 				onChange={(v) => {
-					if (v === harness) return;
-					setHarness(v as LaunchHarness);
-					setSettings({});
+					if (v !== harness)
+						patch({ harness: v as LaunchHarness, settings: {} });
 				}}
 				testId="launch-harness"
 			/>
@@ -647,18 +746,15 @@ function DraftImpl({
 					{ value: "current", label: "Current checkout", icon: <FolderIcon /> },
 					{ value: "worktree", label: "New worktree", icon: <FolderGitIcon /> },
 				]}
-				onChange={(v) => setWorkspace(v as "current" | "worktree")}
+				onChange={(v) => patch({ workspace: v as "current" | "worktree" })}
 				testId="launch-workspace"
 			/>
 			{hello.value?.features.includes("session-sharing") && (
-				<label
-					className="lp-chip"
-					style={{ minHeight: mobile ? 44 : 26, height: "auto" }}
-				>
+				<label className="lp-chip">
 					<input
 						type="checkbox"
 						checked={shared}
-						onChange={(e) => setShared(e.target.checked)}
+						onChange={(e) => patch({ shared: e.target.checked })}
 					/>{" "}
 					Share session
 				</label>
@@ -676,19 +772,16 @@ function DraftImpl({
 						refs && !refs.root ? "Not a git repo." : "No branches available"
 					}
 					loading={refsLoading ? "Loading branches…" : null}
-					onChange={setBase}
+					onChange={(b) => patch({ base: b })}
 					testId="launch-base"
 				/>
 			)}
 			{workspace === "worktree" && (
-				<label
-					className="lp-chip"
-					style={{ minHeight: mobile ? 44 : 26, height: "auto" }}
-				>
+				<label className="lp-chip">
 					<input
 						type="checkbox"
 						checked={copyEnv}
-						onChange={(e) => setCopyEnv(e.target.checked)}
+						onChange={(e) => patch({ copyEnv: e.target.checked })}
 					/>{" "}
 					Copy .env files
 				</label>
@@ -697,18 +790,17 @@ function DraftImpl({
 				type="button"
 				className="lp-chip"
 				aria-expanded={issuePickerOpen}
-				style={{ minHeight: mobile ? 44 : 26, height: "auto" }}
 				onClick={() => setIssuePickerOpen((v) => !v)}
 			>
 				<CircleDotIcon aria-hidden="true" />
-				<span className="lp-btn-text">From issue…</span>
+				<span className="ds-ellipsis">From issue…</span>
 			</button>
 		</>
 	);
 
 	const envHint =
 		workspace === "worktree" && envFiles !== null ? (
-			<p className="m-0 text-center text-xs text-[var(--ds-text-3)]">
+			<p className="m-0 text-center text-xs ds-muted">
 				{envFiles.length > 0
 					? `${envFiles.length} .env ${envFiles.length === 1 ? "file" : "files"} detected: ${envFiles.join(", ")}`
 					: "No .env files found"}
@@ -716,7 +808,7 @@ function DraftImpl({
 		) : null;
 
 	const shareWarning = shared ? (
-		<p className="m-0 max-w-[560px] text-center text-xs text-[var(--ds-text-3)]">
+		<p className="m-0 max-w-[560px] text-center text-xs ds-muted">
 			Everyone admitted by this server can read the full history, direct this
 			agent, and approve actions with its host access.
 		</p>
@@ -725,7 +817,7 @@ function DraftImpl({
 	const profileRow =
 		profiles.length > 0 ? (
 			<div
-				className="flex max-w-[760px] flex-wrap items-center justify-center gap-1.5"
+				className="ld-chips flex max-w-[760px] flex-wrap items-center justify-center gap-1.5"
 				role="group"
 				aria-label="Launch profiles"
 			>
@@ -733,7 +825,6 @@ function DraftImpl({
 					<button
 						type="button"
 						className="lp-chip"
-						style={{ minHeight: mobile ? 44 : 26, height: "auto" }}
 						onClick={() => applyProfileSelection(null)}
 					>
 						Custom / None
@@ -745,8 +836,7 @@ function DraftImpl({
 						<button
 							key={p.id}
 							type="button"
-							className={`lp-chip${active ? " border-[var(--ds-primary)] bg-[var(--ds-primary-soft)] text-[var(--ds-primary)]" : ""}`}
-							style={{ minHeight: mobile ? 44 : 26, height: "auto" }}
+							className={`lp-chip${active ? " is-on" : ""}`}
 							aria-pressed={active}
 							title={
 								[
@@ -759,7 +849,7 @@ function DraftImpl({
 							}
 							onClick={() => applyProfileSelection(p)}
 						>
-							<span className="lp-btn-text">{p.name}</span>
+							<span className="ds-ellipsis">{p.name}</span>
 						</button>
 					);
 				})}
@@ -772,10 +862,12 @@ function DraftImpl({
 			<span className="ld-progress-text">
 				{launch ? stepText(launch) : "Starting…"}
 			</span>
-			{launch && <span className="ld-timer">{elapsed}s</span>}
+			{launch && (
+				<span className="text-[var(--ds-text-3)] ds-num">{elapsed}s</span>
+			)}
 		</span>
 	) : (
-		<span className="ld-send-wrap" title={draftWhy ?? undefined}>
+		<span className="inline-flex" title={draftWhy ?? undefined}>
 			<PromptInputSubmit
 				className={`send-btn${mobile ? " m-send" : ""}`}
 				aria-label="Start agent"
@@ -789,23 +881,23 @@ function DraftImpl({
 	);
 
 	const timeline = launch && launch.step !== "failed" && (
-		<div className="ld-timeline" aria-live="polite">
+		<div className="max-w-[560px] text-center" aria-live="polite">
 			{launch.step === "terminal" && !launch.reconnecting ? (
-				<div className="ld-terminal">
+				<div className="flex flex-col items-center gap-2 px-4 py-3.5 rounded-[var(--ds-radius-lg)] bg-[var(--ds-needs-soft)] text-[var(--ds-text)] text-[length:var(--ds-text-secondary)]">
 					<AgentStatus
 						state="needs-you"
 						needsReason="terminal"
 						variant="soft"
 					/>
-					<p>
+					<p className="m-0">
 						{launch.detail?.replace(/^Waiting in the terminal:\s*/i, "") ??
 							"A dialog"}{" "}
 						is open in the new terminal on {launch.machine}. Answer it there;
 						your message goes out after that.
 					</p>
 					{launch.session && (
-						<p className="ld-attach">
-							<TerminalIcon aria-hidden="true" />
+						<p className="m-0 inline-flex items-center gap-1.5 text-[var(--ds-text-2)]">
+							<TerminalIcon className="size-3.5" aria-hidden="true" />
 							<code>tmux attach -t {launch.session}</code>
 						</p>
 					)}
@@ -818,96 +910,60 @@ function DraftImpl({
 
 	return (
 		<div
-			className={`ld${mobile ? " ld-phone" : ""}`}
+			className={`ds-stack flex-1 min-h-0 h-full${mobile ? " ld-phone" : ""}`}
 			data-testid="launch-draft"
 		>
 			<div className="ld-body">
-				<div className="ld-hero">{hero}</div>
+				<div className="max-w-[760px] text-center">{hero}</div>
 				{profileRow}
 				{selectedProfile && selectedProfile.tags.length > 0 && (
-					<p className="m-0 text-center text-xs text-[var(--ds-text-3)]">
+					<p className="m-0 text-center text-xs ds-muted">
 						Profile tags: {selectedProfile.tags.join(", ")}
 					</p>
 				)}
-				{mobile && <div className="ld-chips">{controls}</div>}
-				{issuePickerOpen && (
-					<div
-						className="ld-issues"
-						role="region"
-						aria-label="Start from issue"
-					>
-						<div className="ld-issue-filters" role="group" aria-label="Forge">
-							{(
-								[
-									["all", "All"],
-									["github", "GitHub"],
-									["gitlab", "GitLab"],
-									["linear", "Linear"],
-									["jira", "Jira"],
-								] as const
-							).map(([p, label]) => (
-								<button
-									key={p}
-									type="button"
-									className={`ld-issue-tab${issueProvider === p ? " is-active" : ""}`}
-									aria-pressed={issueProvider === p}
-									onClick={() => setIssueProvider(p)}
-								>
-									{label}
-								</button>
-							))}
-						</div>
-						{issuesLoading ? (
-							<p className="ld-issue-empty">Loading issues…</p>
-						) : issues.length === 0 ? (
-							<p className="ld-issue-empty">
-								No open issues found for this workspace.
-							</p>
-						) : (
-							<ul className="ld-issue-list">
-								{issues.map((item) => (
-									<li key={item.id}>
-										<button
-											type="button"
-											className="ld-issue-row"
-											onClick={() => {
-												const text = `Work on ${item.provider.toUpperCase()} ${item.key}: ${item.title}${item.url ? `\n${item.url}` : ""}`;
-												setWorkspace("worktree");
-												promptRef.current = text;
-												if (ta.current) ta.current.value = text;
-												setHasText(true);
-												setIssuePickerOpen(false);
-												persistDraft();
-											}}
-										>
-											<span className="ld-issue-prov">{item.provider}</span>
-											<span className="ld-issue-key">{item.key}</span>
-											<span className="ld-issue-title">{item.title}</span>
-										</button>
-									</li>
-								))}
-							</ul>
-						)}
+				{mobile && (
+					<div className="ld-chips flex flex-wrap justify-center gap-2">
+						{controls}
 					</div>
+				)}
+				{issuePickerOpen && (
+					<IssuePicker
+						cwd={cwd}
+						provider={issueProvider}
+						onProvider={setIssueProvider}
+						onPick={(item) => {
+							const text = `Work on ${item.provider.toUpperCase()} ${item.key}: ${item.title}${item.url ? `\n${item.url}` : ""}`;
+							patch({ workspace: "worktree" });
+							promptRef.current = text;
+							if (ta.current) ta.current.value = text;
+							setHasText(true);
+							setIssuePickerOpen(false);
+							persistDraft();
+						}}
+					/>
 				)}
 				{envHint}
 				{shareWarning}
 				{settingsOptions && !busy && (
 					<details
-						className="ld-settings"
+						className="text-sm my-3"
 						key={JSON.stringify([machine, harness])}
 						open={settings.model || settings.effort ? true : undefined}
 					>
-						<summary>First-turn settings</summary>
+						<summary className="cursor-pointer">First-turn settings</summary>
 						<p className="muted">
 							Leave blank for the provider default. The provider checks your
 							choices before it receives the first message.
 						</p>
 						{(["model", "effort"] as const).map((kind) => (
-							<label key={kind}>
+							<label
+								key={kind}
+								className="ds-field inline-grid my-1.5 mr-3 text-sm text-[var(--ds-text)]"
+							>
 								{kind === "model" ? "Model ID" : "Reasoning effort"}
 								<input
 									type="text"
+									className="ds-input text-[max(16px,0.875rem)]"
 									maxLength={128}
 									autoCapitalize="none"
 									autoComplete="off"
@@ -916,7 +972,9 @@ function DraftImpl({
 									placeholder="Provider default"
 									list={`${settingsId}-${kind}`}
 									onChange={(e) =>
-										setSettings({ ...settings, [kind]: e.currentTarget.value })
+										patch({
+											settings: { ...settings, [kind]: e.currentTarget.value },
+										})
 									}
 								/>
 								<datalist id={`${settingsId}-${kind}`}>
@@ -933,13 +991,16 @@ function DraftImpl({
 
 				{timeline}
 				{launch?.uncertain && launch.session && (
-					<p className="ld-attach">
-						<TerminalIcon aria-hidden="true" />
+					<p className="inline-flex items-center gap-1.5 text-[var(--ds-text-2)]">
+						<TerminalIcon className="size-3.5" aria-hidden="true" />
 						<code>tmux attach -t {launch.session}</code>
 					</p>
 				)}
 				{error && (
-					<p className="ld-error" role="alert">
+					<p
+						className="m-0 max-w-[560px] text-center text-[var(--ds-danger-text)] text-[13px]"
+						role="alert"
+					>
 						{error}{" "}
 						{launch?.nativeFallback && run.attempt ? (
 							<button
@@ -989,10 +1050,11 @@ function DraftImpl({
 						) : (
 							<button
 								type="button"
-								className="link"
+								className="link inline-flex items-center gap-1"
 								onClick={() => setError("")}
 							>
-								<RotateCcwIcon aria-hidden="true" /> Try again
+								<RotateCcwIcon className="size-3" aria-hidden="true" /> Try
+								again
 							</button>
 						)}
 					</p>
@@ -1058,7 +1120,7 @@ function DraftImpl({
 					)}
 				</PromptInput>
 				{draftWhy && !busy && !error && (
-					<p className="ld-why" data-testid="launch-why">
+					<p className="m-0 px-1 text-xs ds-muted" data-testid="launch-why">
 						{draftWhy}
 					</p>
 				)}

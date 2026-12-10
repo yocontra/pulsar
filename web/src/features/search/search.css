@@ -5,20 +5,20 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-.msr-snip mark {
-	background: transparent;
-	color: inherit;
-	font-weight: 600;
+	mark {
+		background: transparent;
+		color: inherit;
+		font-weight: 600;
+	}
 }
 .msr-who {
 	font-weight: 500;
-}
-.msr-who.is-user {
-	color: var(--ds-busy-text);
-}
-.msr-who.is-agent {
-	color: var(--ds-success-text);
+	&.is-user {
+		color: var(--ds-busy-text);
+	}
+	&.is-agent {
+		color: var(--ds-success-text);
+	}
 }
 .msr-time {
 	font-variant-numeric: tabular-nums;
@@ -42,43 +42,38 @@
 	color: inherit;
 	box-shadow: var(--ds-shadow-md, 0 6px 24px rgba(0, 0, 0, 0.16));
 	transition: opacity 150ms ease-out;
-}
-@starting-style {
-	.msr-find {
+	@starting-style {
 		opacity: 0;
 	}
-}
-@media (prefers-reduced-motion: reduce) {
-	.msr-find {
+	@media (prefers-reduced-motion: reduce) {
 		transition: none;
 	}
-}
-.msr-find.is-phone {
-	/* Below the translucent nav bar that overlays the conversation. */
-	top: calc(var(--ds-conv-inset-top, 0px) + 8px);
-	left: calc(8px + var(--sal));
-	right: calc(8px + var(--sar));
-	width: auto;
+	&.is-phone {
+		top: calc(var(--ds-conv-inset-top, 0px) + 8px);
+		left: calc(8px + var(--sal));
+		right: calc(8px + var(--sar));
+		width: auto;
+	}
+	input {
+		flex: 1;
+		min-width: 0;
+		border: 0;
+		outline: 0;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		font-size: 14px;
+		padding: 4px 6px;
+		&::-webkit-search-cancel-button {
+			display: none;
+		}
+	}
 }
 .msr-find-ico {
 	width: 16px;
 	height: 16px;
 	flex: none;
 	opacity: 0.6;
-}
-.msr-find input {
-	flex: 1;
-	min-width: 0;
-	border: 0;
-	outline: 0;
-	background: transparent;
-	color: inherit;
-	font: inherit;
-	font-size: 14px;
-	padding: 4px 6px;
-}
-.msr-find input::-webkit-search-cancel-button {
-	display: none;
 }
 .msr-count {
 	min-width: 56px;
@@ -87,10 +82,10 @@
 	font-variant-numeric: tabular-nums;
 	opacity: 0.7;
 	white-space: nowrap;
-}
-.msr-count.is-none {
-	color: var(--ds-danger-text, #c62828);
-	opacity: 1;
+	&.is-none {
+		color: var(--ds-danger-text, #c62828);
+		opacity: 1;
+	}
 }
 .msr-btn {
 	display: inline-flex;
@@ -106,25 +101,17 @@
 	font: inherit;
 	font-size: 12px;
 	cursor: pointer;
-}
-.msr-btn:hover:not(:disabled) {
-	background: rgba(127, 127, 127, 0.15);
-}
-.msr-btn:disabled {
-	opacity: 0.4;
-	cursor: default;
-}
-.msr-btn svg {
-	width: 16px;
-	height: 16px;
-}
-.msr-sr {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	overflow: hidden;
-	clip-path: inset(50%);
-	white-space: nowrap;
+	&:hover:not(:disabled) {
+		background: rgba(127, 127, 127, 0.15);
+	}
+	&:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+	svg {
+		width: 16px;
+		height: 16px;
+	}
 }
 .msr-toggle.on {
 	background: var(--ds-accent-soft);
@@ -147,46 +134,17 @@
 	margin: 24px 16px;
 	color: var(--ion-color-medium, #8e8e93);
 	text-align: center;
-}
-.msr-state.is-error {
-	color: var(--ion-color-danger, #c62828);
-}
-.msr-row-head {
-	display: flex;
-	justify-content: space-between;
-	gap: 8px;
-}
-.msr-row-head time {
-	color: var(--ion-color-medium, #8e8e93);
-	font-size: 0.85em;
-	white-space: nowrap;
-}
-.msr-row .msr-snip {
-	color: var(--ds-text-2);
-	margin-top: 2px;
-	font-size: 0.92em;
-	white-space: normal;
-	display: -webkit-box;
-	-webkit-line-clamp: 2;
-	-webkit-box-orient: vertical;
+	&.is-error {
+		color: var(--ion-color-danger, #c62828);
+	}
+	&.is-row {
+		margin: 0;
+		justify-content: flex-start;
+		text-align: start;
+	}
 }
 .msr-avatar {
 	margin-inline-end: 12px;
-}
-.msr-spin {
-	width: 16px;
-	height: 16px;
-	animation: msr-spin 0.8s linear infinite;
-}
-@keyframes msr-spin {
-	to {
-		transform: rotate(360deg);
-	}
-}
-@media (prefers-reduced-motion: reduce) {
-	.msr-spin {
-		animation: none;
-	}
 }
 
 /* The block holding the current match. */
@@ -196,15 +154,12 @@
 	transition: box-shadow 150ms ease-out;
 }
 
-/* The phone's results (results.tsx): Konsta list rows, on Home ("In
-   messages", under the tree) and on the search page. */
-.msr-home .k-list,
-.p-search-page .k-list {
+/* The phone's results (results.tsx): Konsta list rows. */
+:is(.msr-home, .p-search-page) .k-list {
 	margin-block: 4px 16px;
 }
 html.ios .msr-home .k-block-title {
-	margin-top: 20px;
-	margin-bottom: 8px;
+	margin: 20px 0 8px;
 	font-size: 1.176rem;
 	line-height: 1.471rem;
 	font-weight: 700;
@@ -212,44 +167,48 @@ html.ios .msr-home .k-block-title {
 	color: var(--ds-text);
 }
 html.md .msr-home .k-block-title {
-	margin-top: 16px;
-	margin-bottom: 8px;
+	margin: 16px 0 8px;
 	font-size: 14px;
 	font-weight: 500;
 	color: var(--ds-text-2);
 }
-/* Konsta's text line clamps to two lines; the snippet flows inside it. */
-.k-list .msr-row .msr-snip {
-	display: inline;
-	white-space: normal;
-	margin: 0;
+.k-list {
+	.msr-row .msr-snip {
+		display: inline;
+		white-space: normal;
+		margin: 0;
+	}
+	:is(.msr-row, .msr-all) > button {
+		text-align: start;
+	}
+	.msr-avatar {
+		margin: 0;
+	}
 }
-/* The row is a <button>: its text starts at the edge, not centred. */
-.k-list :is(.msr-row, .msr-all) > button {
-	text-align: start;
-}
-.k-list .msr-avatar {
-	margin: 0;
-}
-.msr-row time {
-	color: var(--ds-text-3);
-	font-size: 0.85em;
-	white-space: nowrap;
-}
-.msr-row .msr-name {
-	font-weight: 600;
-}
-.msr-state.is-row {
-	margin: 0;
-	justify-content: flex-start;
-	text-align: start;
+.msr-row {
+	.msr-snip {
+		color: var(--ds-text-2);
+		margin-top: 2px;
+		font-size: 0.92em;
+		white-space: normal;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+	}
+	time {
+		color: var(--ds-text-3);
+		font-size: 0.85em;
+		white-space: nowrap;
+	}
+	.msr-name {
+		font-weight: 600;
+	}
 }
 .msr-all {
 	color: var(--ds-link);
 }
 
-/* The find bar on the phone: a solid search field under the iOS bar; a
-   Material 3 search bar (full-round surface container) on Android. */
+/* The find bar on the phone. */
 html.ios .msr-find.is-phone {
 	min-height: 44px;
 	padding-inline: 14px 4px;
@@ -257,9 +216,9 @@ html.ios .msr-find.is-phone {
 	border-radius: 999px;
 	background: var(--ds-surface);
 	box-shadow: var(--ds-shadow-md);
-}
-html.ios .msr-find.is-phone input {
-	font-size: 17px;
+	input {
+		font-size: 17px;
+	}
 }
 html.md .msr-find.is-phone {
 	min-height: 56px;
@@ -269,19 +228,21 @@ html.md .msr-find.is-phone {
 	background: var(--ds-surface-2);
 	box-shadow: var(--ds-shadow-md);
 	font-family: Roboto, system-ui, sans-serif;
+	input {
+		font-size: 16px;
+	}
 }
-html.md .msr-find.is-phone input {
-	font-size: 16px;
-}
-html[data-platform="phone"] .msr-find.is-phone .msr-btn {
-	min-width: 44px;
-	height: 44px;
-	border-radius: 999px;
-}
-html[data-platform="phone"] .msr-find.is-phone .msr-btn svg {
-	width: 20px;
-	height: 20px;
-}
-html[data-platform="phone"] .msr-find.is-phone .msr-count {
-	font-size: 13px;
+html[data-platform="phone"] .msr-find.is-phone {
+	.msr-btn {
+		min-width: 44px;
+		height: 44px;
+		border-radius: 999px;
+		svg {
+			width: 20px;
+			height: 20px;
+		}
+	}
+	.msr-count {
+		font-size: 13px;
+	}
 }

@@ -8,15 +8,31 @@ import { useState } from "react";
 const MAX_ITEMS = 50;
 
 function Scalar({ value }: { value: unknown }) {
-	if (value === null) return <span className="ds-json-null">null</span>;
+	if (value === null)
+		return (
+			<span className="ds-json-null text-[var(--ds-syn-punct)]">null</span>
+		);
 	if (typeof value === "string")
-		return <span className="ds-json-str">"{value}"</span>;
+		return (
+			<span className="ds-json-str text-[var(--ds-syn-string)]">"{value}"</span>
+		);
 	if (typeof value === "number")
-		return <span className="ds-json-num">{String(value)}</span>;
+		return (
+			<span className="ds-json-num text-[var(--ds-syn-number)]">
+				{String(value)}
+			</span>
+		);
 	if (typeof value === "boolean")
-		return <span className="ds-json-bool">{String(value)}</span>;
+		return (
+			<span className="ds-json-bool text-[var(--ds-syn-keyword)]">
+				{String(value)}
+			</span>
+		);
 	return <span>{String(value)}</span>;
 }
+
+const ROW =
+	"ds-json-row whitespace-pre-wrap [overflow-wrap:anywhere] max-w-[var(--ds-code-measure)]";
 
 function Node({
 	name,
@@ -30,10 +46,14 @@ function Node({
 	// Before any early return: a hook must run on every render of a node.
 	const [all, setAll] = useState(false);
 	const label =
-		name !== undefined ? <span className="ds-json-key">{name}: </span> : null;
+		name !== undefined ? (
+			<span className="ds-json-key text-[var(--ds-syn-function)]">
+				{name}:{" "}
+			</span>
+		) : null;
 	if (value === null || typeof value !== "object")
 		return (
-			<div className="ds-json-row">
+			<div className={ROW}>
 				{label}
 				<Scalar value={value} />
 			</div>
@@ -48,19 +68,27 @@ function Node({
 		: `${entries.length} ${entries.length === 1 ? "key" : "keys"}`;
 	if (entries.length === 0)
 		return (
-			<div className="ds-json-row">
+			<div className={ROW}>
 				{label}
-				<span className="ds-json-punct">{isArray ? "[]" : "{}"}</span>
+				<span className="ds-json-punct text-[var(--ds-syn-punct)]">
+					{isArray ? "[]" : "{}"}
+				</span>
 			</div>
 		);
 	return (
-		<details className="ds-json-node" open={depth < 1}>
-			<summary className="ds-json-row">
+		<details className="ds-json-node group" open={depth < 1}>
+			<summary
+				className={`${ROW} list-none cursor-pointer rounded [&::-webkit-details-marker]:hidden before:content-['▸'] before:inline-block before:w-[1.1em] before:text-[var(--ds-text-4)] before:transition-transform before:duration-[var(--ds-dur-fast)] group-open:before:rotate-90 ds-focus-ring`}
+			>
 				{label}
-				<span className="ds-json-punct">{isArray ? "[" : "{"}</span>
-				<span className="ds-json-count">{count}</span>
+				<span className="ds-json-punct text-[var(--ds-syn-punct)]">
+					{isArray ? "[" : "{"}
+				</span>
+				<span className="ml-1.5 text-[var(--ds-text-3)] font-sans text-[length:var(--ds-text-footnote)]">
+					{count}
+				</span>
 			</summary>
-			<div className="ds-json-children">
+			<div className="pl-[1.1em] ml-[0.35em] border-l border-[var(--ds-border)] [&>.ds-json-row]:pl-[1.1em]">
 				{shown.map(([k, v]) => (
 					<Node
 						key={k}
@@ -72,7 +100,7 @@ function Node({
 				{entries.length > shown.length && (
 					<button
 						type="button"
-						className="ds-json-more"
+						className="mt-0.5 ml-[1.1em] p-0 border-0 bg-transparent text-[var(--ds-link)] font-inherit cursor-pointer"
 						onClick={() => setAll(true)}
 					>
 						Show {entries.length - shown.length} more
@@ -85,7 +113,7 @@ function Node({
 
 export default function JsonView({ value }: { value: unknown }) {
 	return (
-		<div className="ds-json mono">
+		<div className="ds-json mono px-3 py-2 overflow-x-auto font-mono text-[calc(var(--ds-text-code)-0.5px)] leading-[var(--ds-text-code-lh)] text-[var(--ds-syn-fg)]">
 			<Node value={value} depth={0} />
 		</div>
 	);

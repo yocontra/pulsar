@@ -25,6 +25,7 @@ import { num } from "../lib/format.ts";
 import { Slot } from "../lib/registry.tsx";
 import { navigate } from "../lib/router.ts";
 import { observer, signal } from "../lib/signals.ts";
+import { readStorage, writeStorage } from "../lib/storage.ts";
 import {
 	attention,
 	branches,
@@ -68,7 +69,7 @@ import type { SearchInputProps } from "./SearchField.tsx";
 import { SkeletonRows } from "./skeletons.tsx";
 import { TabShell } from "./ui/PageShell.tsx";
 
-export const HOME_TITLE = "Agents";
+const HOME_TITLE = "Agents";
 
 /* ------------------------------------------------------------ rows */
 
@@ -614,7 +615,7 @@ function standalone() {
 function pickHint(): Hint {
 	try {
 		if (!/iPhone|iPad/.test(navigator.userAgent) || standalone()) return null;
-		return localStorage.getItem("pulsar.installHint") ? null : "install";
+		return readStorage("pulsar.installHint") ? null : "install";
 	} catch {
 		return null;
 	}
@@ -643,9 +644,7 @@ function InstallHint() {
 				type="button"
 				aria-label="Dismiss tip"
 				onClick={() => {
-					try {
-						localStorage.setItem(tip.key, "1");
-					} catch {}
+					writeStorage(tip.key, "1");
 					setHint(null);
 				}}
 			>

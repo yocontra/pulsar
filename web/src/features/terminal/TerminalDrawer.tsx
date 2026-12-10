@@ -1,5 +1,6 @@
 import { CheckIcon, CopyIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import "../splits/splits.css";
 import { ApiError, api, authHeaders } from "../../api/client.ts";
 import { readSseStream } from "../../api/sse.ts";
 import {
@@ -18,6 +19,7 @@ import {
 	TERM_HEIGHT_MIN,
 	termHeight,
 } from "../../lib/splits.ts";
+import { usePointerResize } from "../../lib/use-pointer-resize.ts";
 import { ansiClass, parseAnsi, stripAnsi } from "../../session/tools/ansi.ts";
 
 const MAX_SCROLLBACK = 2000;
@@ -40,6 +42,12 @@ interface TermState {
 const CSI_RE = new RegExp(`^${ESC}\\[([0-9;?]*)([ -/]*)([@-~])`);
 const OSC_RE = new RegExp(`^${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)`);
 
+function nextEscapeLen(raw: string, i: number): number {
+	const rest = raw.slice(i);
+	const m = CSI_RE.exec(rest) ?? OSC_RE.exec(rest);
+	return m ? m[0].length : Math.min(2, rest.length);
+}
+
 function truncateLine(raw: string, maxCol: number): TermLine {
 	if (maxCol <= 0) return { raw: "", len: 0 };
 	let out = "";
@@ -47,24 +55,13 @@ function truncateLine(raw: string, maxCol: number): TermLine {
 	let i = 0;
 	while (i < raw.length && count < maxCol) {
 		if (raw[i] === ESC) {
-			const rest = raw.slice(i);
-			const csi = CSI_RE.exec(rest);
-			if (csi) {
-				out += csi[0];
-				i += csi[0].length;
-				continue;
-			}
-			const osc = OSC_RE.exec(rest);
-			if (osc) {
-				i += osc[0].length;
-				continue;
-			}
-			i += Math.min(2, rest.length);
+			const len = nextEscapeLen(raw, i);
+			if (raw[i + 1] !== "]") out += raw.slice(i, i + len);
+			i += len;
 			continue;
 		}
-		out += raw[i];
+		out += raw[i++];
 		count++;
-		i++;
 	}
 	return { raw: out, len: count };
 }
@@ -72,10 +69,7 @@ function truncateLine(raw: string, maxCol: number): TermLine {
 function writeCharAt(line: TermLine, col: number, ch: string): TermLine {
 	if (col >= line.len) {
 		const pad = col > line.len ? " ".repeat(col - line.len) : "";
-		return {
-			raw: line.raw + pad + ch,
-			len: col + 1,
-		};
+		return { raw: line.raw + pad + ch, len: col + 1 };
 	}
 	let out = "";
 	let count = 0;
@@ -83,19 +77,9 @@ function writeCharAt(line: TermLine, col: number, ch: string): TermLine {
 	let replaced = false;
 	while (i < line.raw.length) {
 		if (line.raw[i] === ESC) {
-			const rest = line.raw.slice(i);
-			const csi = CSI_RE.exec(rest);
-			if (csi) {
-				out += csi[0];
-				i += csi[0].length;
-				continue;
-			}
-			const osc = OSC_RE.exec(rest);
-			if (osc) {
-				i += osc[0].length;
-				continue;
-			}
-			i += Math.min(2, rest.length);
+			const len = nextEscapeLen(line.raw, i);
+			if (line.raw[i + 1] !== "]") out += line.raw.slice(i, i + len);
+			i += len;
 			continue;
 		}
 		if (!replaced && count === col) {
@@ -247,103 +231,33 @@ function applyChunk(state: TermState, chunk: string): void {
 	}
 }
 
+const CTRL_BYTES: Record<string, string> = {
+	c: "\x03",
+	d: "\x04",
+	l: "\x0c",
+};
+
+const KEY_BYTES: Record<string, string> = {
+	Enter: "\r",
+	Backspace: "\x7f",
+	Tab: "\t",
+	Escape: "\x1b",
+	ArrowUp: "\x1b[A",
+	ArrowDown: "\x1b[B",
+	ArrowRight: "\x1b[C",
+	ArrowLeft: "\x1b[D",
+	Home: "\x1b[H",
+	End: "\x1b[F",
+	Delete: "\x1b[3~",
+};
+
 function keyToBytes(e: React.KeyboardEvent): string | null {
 	if (e.ctrlKey && !e.metaKey && !e.altKey) {
-		const k = e.key.toLowerCase();
-		if (k === "c") return "\x03";
-		if (k === "d") return "\x04";
-		if (k === "l") return "\x0c";
-		if (k === "`" || e.code === "Backquote") return null;
+		if (e.key === "`" || e.code === "Backquote") return null;
+		return CTRL_BYTES[e.key.toLowerCase()] ?? null;
 	}
 	if (e.metaKey || e.ctrlKey || e.altKey) return null;
-	switch (e.key) {
-		case "Enter":
-			return "\r";
-		case "Backspace":
-			return "\x7f";
-		case "Tab":
-			return "\t";
-		case "Escape":
-			return "\x1b";
-		case "ArrowUp":
-			return "\x1b[A";
-		case "ArrowDown":
-			return "\x1b[B";
-		case "ArrowRight":
-			return "\x1b[C";
-		case "ArrowLeft":
-			return "\x1b[D";
-		case "Home":
-			return "\x1b[H";
-		case "End":
-			return "\x1b[F";
-		case "Delete":
-			return "\x1b[3~";
-		default:
-			return e.key.length === 1 ? e.key : null;
-	}
-}
-
-function TermHeightResizer() {
-	const drag = useRef<{ y: number; h: number; next: number; frame: number }>(
-		null,
-	);
-	const h = termHeight.value;
-	const end = (e: React.PointerEvent<HTMLDivElement>) => {
-		const d = drag.current;
-		if (!d) return;
-		cancelAnimationFrame(d.frame);
-		drag.current = null;
-		document.documentElement.classList.remove("d-resizing-row");
-		if (e.currentTarget.hasPointerCapture(e.pointerId))
-			e.currentTarget.releasePointerCapture(e.pointerId);
-		setTermHeight(d.next, true);
-	};
-	return (
-		<div
-			className="d-term-resizer"
-			role="separator"
-			aria-orientation="horizontal"
-			aria-label="Resize terminal"
-			aria-valuemin={TERM_HEIGHT_MIN}
-			aria-valuemax={TERM_HEIGHT_MAX}
-			aria-valuenow={h}
-			tabIndex={0}
-			title="Drag to resize terminal. Double-click to reset."
-			onPointerDown={(e) => {
-				if (e.button !== 0) return;
-				e.preventDefault();
-				e.currentTarget.setPointerCapture(e.pointerId);
-				drag.current = { y: e.clientY, h, next: h, frame: 0 };
-				document.documentElement.classList.add("d-resizing-row");
-			}}
-			onPointerMove={(e) => {
-				const d = drag.current;
-				if (!d) return;
-				d.next = d.h - (e.clientY - d.y);
-				cancelAnimationFrame(d.frame);
-				d.frame = requestAnimationFrame(() => setTermHeight(d.next, false));
-			}}
-			onPointerUp={end}
-			onPointerCancel={end}
-			onDoubleClick={resetTermHeight}
-			onKeyDown={(e) => {
-				const next =
-					e.key === "ArrowUp"
-						? h + 24
-						: e.key === "ArrowDown"
-							? h - 24
-							: e.key === "Home"
-								? TERM_HEIGHT_MAX
-								: e.key === "End"
-									? TERM_HEIGHT_MIN
-									: null;
-				if (next === null) return;
-				e.preventDefault();
-				setTermHeight(next, true);
-			}}
-		/>
-	);
+	return KEY_BYTES[e.key] ?? (e.key.length === 1 ? e.key : null);
 }
 
 function TerminalDrawerImpl({
@@ -562,9 +476,16 @@ function TerminalDrawerImpl({
 		}
 	};
 
-	const handleClose = () => {
-		closeTerminalDrawer();
-	};
+	const resizeHandlers = usePointerResize({
+		orientation: "horizontal",
+		value: termHeight.value,
+		min: TERM_HEIGHT_MIN,
+		max: TERM_HEIGHT_MAX,
+		step: 24,
+		invert: true,
+		onChange: (next, commit) => setTermHeight(next, commit),
+		onReset: resetTermHeight,
+	});
 
 	return (
 		<section
@@ -572,38 +493,46 @@ function TerminalDrawerImpl({
 			aria-label="Integrated terminal"
 			style={{ height: `${termHeight.value}px` }}
 		>
-			<TermHeightResizer />
+			<div
+				role="separator"
+				className="d-term-resizer"
+				aria-label="Resize terminal"
+				title="Drag to resize terminal. Double-click to reset."
+				{...resizeHandlers}
+			/>
 			<div className="d-term-bar" role="toolbar" aria-label="Terminal controls">
 				<div className="d-term-modes" role="group" aria-label="Terminal mode">
-					<button
-						type="button"
-						className={`d-btn ghost sm${mode === "attach" ? " is-active" : ""}`}
-						aria-pressed={mode === "attach"}
-						title="Attach to agent terminal"
-						onClick={() => openTerminalDrawer(agentId, "attach")}
-					>
-						Attach
-					</button>
-					<button
-						type="button"
-						className={`d-btn ghost sm${mode === "shell" ? " is-active" : ""}`}
-						aria-pressed={mode === "shell"}
-						title="Open interactive shell"
-						onClick={() => openTerminalDrawer(agentId, "shell")}
-					>
-						Shell
-					</button>
+					{(
+						[
+							["attach", "Attach", "Attach to agent terminal"],
+							["shell", "Shell", "Open interactive shell"],
+						] as const
+					).map(([m, label, title]) => (
+						<button
+							key={m}
+							type="button"
+							className={`d-btn ghost sm${mode === m ? " is-active" : ""}`}
+							aria-pressed={mode === m}
+							title={title}
+							onClick={() => openTerminalDrawer(agentId, m)}
+						>
+							{label}
+						</button>
+					))}
 				</div>
-				<span className="d-term-meta" title={session?.cwd ?? undefined}>
+				<span
+					className="text-[length:var(--ds-text-caption)] font-mono text-[var(--ds-text-2)] ds-ellipsis min-w-0"
+					title={session?.cwd ?? undefined}
+				>
 					{session?.agentName ?? "Terminal"}
 					{session?.cwd ? ` · ${session.cwd}` : ""}
 				</span>
-				<span className="d-term-dims">
+				<span className="text-[length:var(--ds-text-caption)] font-mono text-[var(--ds-text-3)] ds-num whitespace-nowrap flex-none">
 					{dims.cols}×{dims.rows}
 				</span>
 				{status === "exited" && exitCode !== null && (
 					<span
-						className={`d-term-exit${exitCode === 0 ? " is-ok" : " is-fail"}`}
+						className={`ds-pill whitespace-nowrap flex-none ${exitCode === 0 ? "ds-tone-ok" : "ds-tone-danger"}`}
 						title={`Process exited with code ${exitCode}`}
 					>
 						Exited {exitCode}
@@ -649,7 +578,7 @@ function TerminalDrawerImpl({
 					className="d-btn ghost sm icon"
 					aria-label="Close terminal"
 					title="Close terminal"
-					onClick={handleClose}
+					onClick={closeTerminalDrawer}
 				>
 					<XIcon aria-hidden="true" />
 				</button>
@@ -661,12 +590,16 @@ function TerminalDrawerImpl({
 					if (!window.getSelection()?.toString()) inputRef.current?.focus();
 				}}
 			>
-				<span ref={measureRef} className="d-term-measure" aria-hidden="true">
+				<span
+					ref={measureRef}
+					className="absolute invisible pointer-events-none whitespace-pre font-mono text-[length:var(--ds-text-code)] leading-[18px]"
+					aria-hidden="true"
+				>
 					MMMMMMMMMM
 				</span>
 				<textarea
 					ref={inputRef}
-					className="d-term-input"
+					className="absolute left-0 top-0 size-px opacity-0 border-0 p-0 resize-none pointer-events-none"
 					aria-label="Terminal input"
 					autoCapitalize="off"
 					autoComplete="off"
@@ -703,7 +636,10 @@ function TerminalDrawerImpl({
 					}}
 				/>
 				{errorText ? (
-					<div className="d-term-err" role="alert">
+					<div
+						className="flex items-center gap-2.5 text-[var(--ds-danger-text)] bg-[var(--ds-danger-soft)] px-3 py-2 rounded-[var(--ds-radius-md)] font-sans text-[length:var(--ds-text-secondary)]"
+						role="alert"
+					>
 						<span>{errorText}</span>
 						<button
 							type="button"
@@ -715,9 +651,13 @@ function TerminalDrawerImpl({
 						</button>
 					</div>
 				) : (
-					<div className="d-term-lines" role="log" aria-live="off">
+					<div
+						className="d-term-lines min-w-0 whitespace-pre-wrap break-words select-text"
+						role="log"
+						aria-live="off"
+					>
 						{renderedLines.map((spans, idx) => (
-							<div key={idx} className="d-term-line">
+							<div key={idx} className="min-h-[18px]">
 								{spans.length === 0
 									? "\u00a0"
 									: spans.map((s, j) => (
@@ -726,7 +666,10 @@ function TerminalDrawerImpl({
 											</span>
 										))}
 								{idx === bufRef.current.row && status === "live" && (
-									<span className="d-term-cursor" aria-hidden="true" />
+									<span
+										className="inline-block w-[7px] h-[14px] align-text-bottom bg-[var(--ds-term-text)] opacity-85 ml-px"
+										aria-hidden="true"
+									/>
 								)}
 							</div>
 						))}

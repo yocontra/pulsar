@@ -4,6 +4,7 @@
  * conversation keeps room beside the sidebar).
  */
 import { signal } from "../lib/signals.ts";
+import { readStorage, writeStorage } from "../lib/storage.ts";
 
 const OPEN_KEY = "pulsar.changes.open";
 const WIDTH_KEY = "pulsar.changes.width";
@@ -14,18 +15,8 @@ export const PANEL_MIN = 320;
 export const PANEL_DEFAULT = 560;
 export const PANEL_STEP = 16;
 
-function read(key: string): string | null {
-	try {
-		return localStorage.getItem(key);
-	} catch {
-		return null;
-	}
-}
-function write(key: string, value: string) {
-	try {
-		localStorage.setItem(key, value);
-	} catch {}
-}
+const read = readStorage;
+const write = (key: string, value: string) => writeStorage(key, value);
 
 /** The widest the panel may be: 60 % of the window (the conversation keeps the rest). */
 export function panelMax(): number {

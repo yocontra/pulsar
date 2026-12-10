@@ -22,9 +22,9 @@ function PromptDialogImpl({ id }: { id: string }) {
 					title={item.approval.prompt ? "Confirm" : "Approval"}
 					hideTitle
 					onClose={close}
-					className="d-prompt-dialog"
+					className="w-[min(600px,calc(100vw-48px-var(--sal,0px)-var(--sar,0px)))] max-h-[calc(100vh-80px-var(--sat,0px)-var(--sab,0px))]"
 				>
-					<div className="d-prompt-dialog-scroll prompt-inline">
+					<div className="overflow-y-auto min-h-0 px-4 pt-11 pb-4 !m-0 prompt-inline">
 						<Suspense fallback={<div className="d-approval-loading" />}>
 							<ApprovalCard item={item} mobile={false} inline />
 						</Suspense>

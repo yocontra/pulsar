@@ -5,7 +5,7 @@
  * that message, with the find bar on top.
  */
 import { Searchbar } from "konsta/react";
-import { LoaderCircleIcon, MessageSquareTextIcon } from "lucide-react";
+import { MessageSquareTextIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { PageProps } from "../../lib/registry.tsx";
 import { can } from "../../lib/store.ts";
@@ -15,6 +15,7 @@ import { searchable } from "./api.ts";
 import {
 	HitRow,
 	SavedSessions,
+	SearchMessageStatus,
 	SearchRetry,
 	SessionMatches,
 	useMessageSearch,
@@ -78,26 +79,6 @@ export default function SearchPage({ params }: PageProps) {
 					</p>
 				</div>
 			)}
-			{result.kind === "loading" && (
-				<p className="msr-state" role="status">
-					<LoaderCircleIcon className="msr-spin" aria-hidden="true" /> Searching
-					messages…
-				</p>
-			)}
-			{result.kind === "error" && (
-				<p className="msr-state is-error">
-					<SearchRetry retry={result.retry}>
-						Could not search messages.
-					</SearchRetry>
-				</p>
-			)}
-			{result.kind === "done" &&
-				!result.res.partial &&
-				result.res.hits.length === 0 && (
-					<p className="msr-state" role="status">
-						No matching messages
-					</p>
-				)}
 			{result.kind === "done" && result.res.hits.length > 0 && (
 				<GroupedList title="Messages">
 					{result.res.hits.map((hit) => (
@@ -110,13 +91,7 @@ export default function SearchPage({ params }: PageProps) {
 					))}
 				</GroupedList>
 			)}
-			{result.kind === "done" && result.res.partial && (
-				<p className="msr-state is-partial">
-					<SearchRetry retry={result.retry}>
-						{`Could not search ${result.res.missing?.join(", ") || "one or more machines"}.`}
-					</SearchRetry>
-				</p>
-			)}
+			<SearchMessageStatus result={result} emptyLabel="No matching messages" />
 			{canSearchSaved && (
 				<GroupedList title="Saved message search">
 					{archive.kind === "idle" ? (

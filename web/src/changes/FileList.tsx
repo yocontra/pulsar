@@ -13,7 +13,7 @@ export function StatusMark({ file }: { file: ChangedFile }) {
 			title={STATUS_LABEL[file.status]}
 		>
 			<span aria-hidden="true">{STATUS_LETTER[file.status]}</span>
-			<span className="cv-sr">{STATUS_LABEL[file.status]}</span>
+			<span className="ds-sr">{STATUS_LABEL[file.status]}</span>
 		</span>
 	);
 }
@@ -33,7 +33,7 @@ export function Counts({ file }: { file: ChangedFile }) {
 	if (file.added === null && file.removed === null) return null;
 	return (
 		<span className="cv-counts">
-			<span className="cv-sr">
+			<span className="ds-sr">
 				{file.added ?? 0} added, {file.removed ?? 0} removed
 			</span>
 			{!!file.added && (
@@ -64,7 +64,7 @@ export function FileList({
 	label: string;
 }) {
 	return (
-		<ul className="cv-files" aria-label={label}>
+		<ul className="list-none m-0 p-0" aria-label={label}>
 			{files.map((f) => {
 				const { dir, name } = splitPath(f.path);
 				const current = f.path === selected;
