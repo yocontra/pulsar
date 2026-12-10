@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { isIP } from "node:net";
 import { dirname, join } from "node:path";
@@ -517,7 +518,7 @@ export class TailscaleIdentity implements IdentityProvider {
 
 	/** One whois, in a bounded number of slots; past the queue, unavailable. */
 	private async whois(addr: string, timeoutMs: number): Promise<RunResult> {
-		if (this.running >= this.maxConcurrent) {
+		while (this.running >= this.maxConcurrent) {
 			if (this.queue.length >= this.maxQueued)
 				throw new IdentityUnavailable(
 					"too many connections are being identified; try again",
@@ -599,13 +600,20 @@ export class TailscaleIdentity implements IdentityProvider {
 		const entries = [...this.cache]
 			.filter(([, v]) => now - v.at < STALE_MS)
 			.map(([addr, v]) => ({ addr, at: v.at, value: v.value }));
-		const tmp = `${file}.${process.pid}.tmp`;
+		const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
 		try {
 			await mkdir(dirname(file), { recursive: true, mode: 0o700 });
 			await writeFile(tmp, JSON.stringify({ v: 1, entries }), { mode: 0o600 });
 			await chmod(tmp, 0o600);
 			await rename(tmp, file);
 		} catch {}
+	}
+
+	close(): void {
+		if (this.saveTimer) {
+			clearTimeout(this.saveTimer);
+			this.saveTimer = null;
+		}
 	}
 }
 

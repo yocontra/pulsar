@@ -28,17 +28,27 @@ beforeAll(() => {
 		removeItem: (k: string) => store.delete(k),
 	};
 	g.fetch = async (url: string) => {
-		calls.push(String(url));
-		return new Response(
-			JSON.stringify({
-				items: [],
-				total: 0,
-				nextCursor: null,
-				events: [],
-				cursor: null,
-			}),
-			{ status: 200, headers: { "content-type": "application/json" } },
-		);
+		const u = String(url);
+		calls.push(u);
+		const empty = {
+			items: [],
+			total: 0,
+			nextCursor: null,
+			events: [],
+			cursor: null,
+		};
+		const body = u.startsWith("/api/v1/bootstrap")
+			? {
+					hello: { ok: true },
+					tree: empty,
+					attention: empty,
+					recent: empty,
+				}
+			: empty;
+		return new Response(JSON.stringify(body), {
+			status: 200,
+			headers: { "content-type": "application/json" },
+		});
 	};
 });
 afterAll(() => {
@@ -67,10 +77,7 @@ describe("data preload", () => {
 		);
 		const started = runPreload();
 		expect(started).toEqual([
-			"/api/v1/hello",
-			"/api/v1/tree?group=machines&sort=busy&limit=100",
-			"/api/v1/attention",
-			"/api/v1/recent",
+			"/api/v1/bootstrap?group=machines&sort=busy&limit=100",
 			"/api/v1/tree/m%3Aabc/children?sort=busy",
 			"/api/v1/tree/m%3Aabc%2Fp%3Amy%20app/children?sort=busy",
 		]);
@@ -97,10 +104,7 @@ describe("data preload", () => {
 		store.delete("pulsar.sort");
 		store.delete("pulsar.expanded.machines");
 		expect(runPreload()).toEqual([
-			"/api/v1/hello",
-			"/api/v1/tree?group=machines&sort=needs&limit=100&expand=default",
-			"/api/v1/attention",
-			"/api/v1/recent",
+			"/api/v1/bootstrap?group=machines&sort=needs&limit=100&expand=default",
 		]);
 		const { defs, expandNextTree } = await import("../src/data/queries.ts");
 		const { keys } = await import("../src/data/keys.ts");
@@ -211,7 +215,7 @@ describe("data preload", () => {
 		store.set("pulsar.expanded.machines", "[]");
 		store.set("pulsar.session", "tok-1");
 		expect(runPreload()).toContain(
-			"/api/v1/tree?group=machines&sort=needs&limit=100",
+			"/api/v1/bootstrap?group=machines&sort=needs&limit=100",
 		);
 		store.delete("pulsar.session");
 		// The app holds no token (or another one): the preload is dropped.

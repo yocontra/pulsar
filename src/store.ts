@@ -78,6 +78,7 @@ PRAGMA synchronous = NORMAL;
 PRAGMA temp_store = MEMORY;
 PRAGMA cache_size = -16000;
 PRAGMA busy_timeout = 2000;
+PRAGMA foreign_keys = ON;
 `;
 
 /**
@@ -869,6 +870,17 @@ CREATE INDEX IF NOT EXISTS command_rules_enabled ON command_rules(enabled, creat
 `);
 		},
 	},
+	// 36: remove any pre-existing orphaned child rows left before foreign_keys = ON.
+	{
+		ensure: (db) => {
+			db.exec(`
+DELETE FROM room_members WHERE room_slug NOT IN (SELECT slug FROM rooms);
+DELETE FROM room_messages WHERE room_slug NOT IN (SELECT slug FROM rooms);
+DELETE FROM lane_tasks WHERE lane_slug NOT IN (SELECT slug FROM lanes);
+DELETE FROM schedule_runs WHERE schedule_id NOT IN (SELECT id FROM schedules);
+`);
+		},
+	},
 ];
 
 /** The schema version this pulsar writes. */
@@ -1162,6 +1174,21 @@ export class Store {
 		this.fullInboxesCache = null;
 		this.viewVersionCounter++;
 		this.db.close();
+	}
+
+	/** Runs `fn` inside an immediate SQLite transaction, rolling back on throw. */
+	transaction<T>(fn: () => T): T {
+		this.db.exec("BEGIN IMMEDIATE");
+		try {
+			const res = fn();
+			this.db.exec("COMMIT");
+			return res;
+		} catch (e) {
+			try {
+				this.db.exec("ROLLBACK");
+			} catch {}
+			throw e;
+		}
 	}
 
 	/**
@@ -3427,11 +3454,12 @@ export class Store {
 	cancelLaneTask(id: string, now: number): LaneTaskInfo | null {
 		const t = this.getLaneTask(id);
 		if (!t) return null;
-		this.stmt(
+		const res = this.stmt(
 			`UPDATE lane_tasks
 			 SET status = 'cancelled', lease_until = NULL, updated_at = ?
 			 WHERE id = ? AND status != 'done'`,
 		).run(now, id);
+		if (res.changes === 0) return null;
 		this.stmt("UPDATE lanes SET updated_at = ? WHERE slug = ?").run(
 			now,
 			t.laneSlug,
@@ -3744,10 +3772,11 @@ export class Store {
 		answer: HitlAnswer | null,
 		answeredAt: number,
 	): HitlRequestInfo | null {
-		this.writes++;
-		this.stmt(
+		const res = this.stmt(
 			"UPDATE hitl_requests SET status = ?, answer_json = ?, answered_at = ? WHERE id = ? AND status = 'pending'",
 		).run(status, answer ? JSON.stringify(answer) : null, answeredAt, id);
+		if (res.changes === 0) return null;
+		this.writes++;
 		return this.getHitlRequest(id);
 	}
 

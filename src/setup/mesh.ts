@@ -226,7 +226,10 @@ async function probePulsar(
 		const res = await fetchFn(`https://${dnsName}:${port}/api/v1/hello`, {
 			signal: AbortSignal.timeout(timeoutMs),
 		});
-		if (!res.ok) return null;
+		if (!res.ok) {
+			await res.body?.cancel().catch(() => {});
+			return null;
+		}
 		const h = (await res.json()) as Partial<Hello>;
 		return typeof h.version === "string"
 			? { version: h.version, machine: h.machine ?? dnsName.split(".")[0]! }
@@ -258,7 +261,10 @@ export async function probePeerPulsar(
 				signal: AbortSignal.timeout(timeoutMs),
 				redirect: "error",
 			});
-			if (!res.ok) continue;
+			if (!res.ok) {
+				await res.body?.cancel().catch(() => {});
+				continue;
+			}
 			const h = parseHello(await res.json(), name);
 			if (h)
 				return {

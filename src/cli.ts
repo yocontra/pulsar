@@ -15,6 +15,7 @@ import type {
 	Receipt,
 } from "./types.ts";
 import { MAX_BLOCK_SECONDS, PROTOCOL_VERSION } from "./types.ts";
+import { shQuote } from "./util.ts";
 import { VERSION } from "./version.ts";
 
 const SEND_FLAGS = {
@@ -1919,15 +1920,20 @@ async function main(argv: string[]) {
 				return;
 			}
 			if (!info.local) {
+				if (info.machine.startsWith("-"))
+					fail(`Invalid machine name "${info.machine}".`);
+				const tmuxTarget = info.tmuxSession ?? info.tmuxPane;
 				const remoteCmd =
-					!values.shell && info.tmuxPane
-						? `tmux attach-session -t ${info.tmuxPane}`
+					!values.shell && tmuxTarget
+						? info.tmuxSession && info.tmuxPane
+							? `tmux attach-session -t ${shQuote(info.tmuxSession)} \\; select-pane -t ${shQuote(info.tmuxPane)}`
+							: `tmux attach-session -t ${shQuote(tmuxTarget)}`
 						: info.cwd
-							? `cd ${JSON.stringify(info.cwd)} && exec \${SHELL:-/bin/sh}`
+							? `cd ${shQuote(info.cwd)} && exec \${SHELL:-/bin/sh}`
 							: `exec \${SHELL:-/bin/sh}`;
 				if (values.ssh) {
 					const code = await new Promise<number>((resolve, reject) => {
-						const child = spawn("ssh", ["-t", info.machine, remoteCmd], {
+						const child = spawn("ssh", ["-t", "--", info.machine, remoteCmd], {
 							stdio: "inherit",
 						});
 						child.on("error", reject);
@@ -1937,7 +1943,7 @@ async function main(argv: string[]) {
 					return;
 				}
 				console.log(
-					`Agent ${agentAddr(info.agentName)} is on ${info.machine}.\nRun:\n  ssh -t ${info.machine} ${JSON.stringify(remoteCmd)}`,
+					`Agent ${agentAddr(info.agentName)} is on ${info.machine}.\nRun:\n  ssh -t -- ${shQuote(info.machine)} ${shQuote(remoteCmd)}`,
 				);
 				return;
 			}

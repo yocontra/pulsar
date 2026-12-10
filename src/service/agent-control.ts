@@ -265,6 +265,7 @@ export class AgentControl {
 					...(p.model ? { model: p.model } : {}),
 					...(p.effort ? { effort: p.effort } : {}),
 					...(p.name ? { name: p.name } : {}),
+					...(p.tags?.length ? { tags: p.tags } : {}),
 					...(p.prompt ? { prompt: p.prompt } : {}),
 					...(callerAgent
 						? { parentAgentId: callerAgent.id, lineageKind: "spawn" }

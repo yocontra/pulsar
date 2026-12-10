@@ -246,7 +246,10 @@ export class HitlService {
 			status,
 			answer,
 			this.now(),
-		)!;
+		);
+		if (!updated) {
+			throw new RpcError("conflict", `HITL request ${id} is already resolved.`);
+		}
 		this.onEvent?.({
 			id: updated.id,
 			agentId: updated.agentId,

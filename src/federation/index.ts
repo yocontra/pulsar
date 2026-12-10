@@ -339,6 +339,7 @@ export class Federation implements PoolView {
 	private self: TailnetStatus["self"] | null = null;
 	private readonly rpIdOverride: string | null;
 	private timers: NodeJS.Timeout[] = [];
+	private readonly reconnectTimers = new Set<NodeJS.Timeout>();
 	private readonly lifetime = new AbortController();
 	private get stopped() {
 		return this.lifetime.signal.aborted;
@@ -478,6 +479,8 @@ export class Federation implements PoolView {
 		this.lifetime.abort();
 		for (const t of this.timers) clearInterval(t);
 		this.timers = [];
+		for (const t of this.reconnectTimers) clearTimeout(t);
+		this.reconnectTimers.clear();
 		for (const peer of this.state.peers.values()) peer.stream?.abort();
 		for (const s of this.served) s.end();
 		this.served.clear();
@@ -2002,10 +2005,14 @@ export class Federation implements PoolView {
 				const n = (this.gaps.get(peer.machineId) ?? 0) + 1;
 				this.gaps.set(peer.machineId, n);
 				const t = setTimeout(
-					() => this.openStream(peer),
+					() => {
+						this.reconnectTimers.delete(t);
+						this.openStream(peer);
+					},
 					n <= 1 ? 0 : Math.min(500 * 2 ** (n - 2), 30_000),
 				);
 				t.unref?.();
+				this.reconnectTimers.add(t);
 				return;
 			}
 			this.gaps.delete(peer.machineId);
@@ -2658,11 +2665,12 @@ export class Federation implements PoolView {
 		asOwner: boolean,
 		end: () => void,
 	): () => void {
+		const peer = this.state.peers.get(machineId);
 		const s: ServedStream = {
 			who,
 			machineId,
 			asOwner,
-			team: this.teamPeer(this.state.peers.get(machineId)!.node),
+			team: peer ? this.teamPeer(peer.node) : false,
 			end,
 		};
 		this.served.add(s);
@@ -3331,20 +3339,39 @@ export class Federation implements PoolView {
 		action: FedAction,
 	): Promise<FrameResult> {
 		const user = this.origin(peer, as);
-		// Every forwarded action leaves an audit row (who forwarded it, for whom).
-		this.service.store.audit({
-			at: Date.now(),
-			principal: `${principalLabel(peer)} for ${principalLabel(user)}`,
-			op: `fed.${clean(String(action?.op ?? "?"), 40)}`,
-			target:
-				"agent" in (action ?? {})
-					? clean(String((action as { agent: unknown }).agent), 300)
-					: "id" in (action ?? {})
-						? clean(String((action as { id: unknown }).id), 300)
-						: null,
-			detail: null,
-			ok: true,
-		});
+		let res: FrameResult = fail("internal", "action did not complete");
+		try {
+			res = await this.dispatchPerform(user, link, action);
+			return res;
+		} catch (e) {
+			if (e instanceof RpcError) {
+				res = fail(e.code, e.message);
+				return res;
+			}
+			throw e;
+		} finally {
+			// Every forwarded action leaves an audit row with its actual outcome.
+			this.service.store.audit({
+				at: Date.now(),
+				principal: `${principalLabel(peer)} for ${principalLabel(user)}`,
+				op: `fed.${clean(String(action?.op ?? "?"), 40)}`,
+				target:
+					"agent" in (action ?? {})
+						? clean(String((action as { agent: unknown }).agent), 300)
+						: "id" in (action ?? {})
+							? clean(String((action as { id: unknown }).id), 300)
+							: null,
+				detail: res.ok ? null : clean(String(res.code ?? "failed"), 120),
+				ok: res.ok,
+			});
+		}
+	}
+
+	private async dispatchPerform(
+		user: Principal,
+		link: Peer,
+		action: FedAction,
+	): Promise<FrameResult> {
 		switch (action?.op) {
 			case "sessions.saved": {
 				authorize(user, "agents");
@@ -3925,6 +3952,7 @@ export class Federation implements PoolView {
 				};
 			}
 			case "terminal.list": {
+				authorize(user, "terminal.io");
 				if (user.kind !== "human")
 					return fail("forbidden", "Only the operator lists terminals.");
 				return {
@@ -3933,6 +3961,7 @@ export class Federation implements PoolView {
 				};
 			}
 			case "terminal.poll": {
+				authorize(user, "terminal.io");
 				if (user.kind !== "human")
 					return fail("forbidden", "Only the operator reads terminals.");
 				return {
@@ -3945,27 +3974,42 @@ export class Federation implements PoolView {
 				};
 			}
 			case "terminal.write": {
+				authorize(user, "terminal.io");
 				if (user.kind !== "human")
 					return fail("forbidden", "Only the operator writes to terminals.");
+				if (typeof action.data !== "string")
+					return fail("bad_request", "Terminal input must be a string.");
+				if (Buffer.byteLength(action.data, "utf8") > 16 * 1024)
+					return fail("too_large", "Terminal input exceeds 16 KB limit.");
 				await this.service.terminals.write(
 					clean(String(action.termId), 120),
 					user.login,
-					String(action.data ?? ""),
+					action.data,
 				);
 				return { ok: true };
 			}
 			case "terminal.resize": {
+				authorize(user, "terminal.io");
 				if (user.kind !== "human")
 					return fail("forbidden", "Only the operator resizes terminals.");
+				const cols = Math.max(
+					20,
+					Math.min(400, Math.floor(Number(action.cols) || 100)),
+				);
+				const rows = Math.max(
+					5,
+					Math.min(150, Math.floor(Number(action.rows) || 28)),
+				);
 				await this.service.terminals.resize(
 					clean(String(action.termId), 120),
 					user.login,
-					Number(action.cols) || 100,
-					Number(action.rows) || 28,
+					cols,
+					rows,
 				);
 				return { ok: true };
 			}
 			case "terminal.close": {
+				authorize(user, "terminal.io");
 				if (user.kind !== "human")
 					return fail("forbidden", "Only the operator closes terminals.");
 				await this.service.terminals.close(

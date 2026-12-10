@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { DaemonClient } from "./client.ts";
 import type {
 	AgentRow,
@@ -128,6 +129,7 @@ export class PulsarClient {
 	private readonly autoStart: boolean;
 	private readonly fetchFn: typeof globalThis.fetch;
 	private daemon: DaemonClient | null = null;
+	private readonly sseControllers = new Set<AbortController>();
 	private closed = false;
 
 	constructor(opts: PulsarClientOptions = {}) {
@@ -150,9 +152,11 @@ export class PulsarClient {
 		return this;
 	}
 
-	/** Close the active socket connection, if any. */
+	/** Close the active socket connection and any open SSE streams. */
 	close(): void {
 		this.closed = true;
+		for (const ac of this.sseControllers) ac.abort();
+		this.sseControllers.clear();
 		this.daemon?.close();
 		this.daemon = null;
 	}
@@ -240,7 +244,8 @@ export class PulsarClient {
 	}): Promise<PublicAgent[] | AgentsPage> {
 		if (this.mode === "http") {
 			const q = new URLSearchParams();
-			if (opts?.includeGone) q.set("includeGone", "1");
+			if (opts?.selector) q.set("selector", opts.selector);
+			if (opts?.includeGone) q.set("archived", "1");
 			const suffix = q.toString() ? `?${q.toString()}` : "";
 			return this.http<AgentsPage>(`/agents${suffix}`);
 		}
@@ -266,8 +271,7 @@ export class PulsarClient {
 			return this.http<SdkSendResult>("/send", {
 				method: "POST",
 				body: JSON.stringify({
-					to: input.to,
-					body: input.body,
+					...input,
 					priority: input.priority ?? "normal",
 					expectReply: input.expectReply ?? false,
 				}),
@@ -398,12 +402,10 @@ export class PulsarClient {
 	): Promise<{ task: LaneTaskInfo | null }> {
 		if (this.mode === "http") {
 			return this.http<{ task: LaneTaskInfo | null }>(
-				`/lanes/tasks/${encodeURIComponent(slug)}/action`,
+				`/lanes/${encodeURIComponent(slug)}/claim`,
 				{
 					method: "POST",
 					body: JSON.stringify({
-						action: "claim",
-						slug,
 						...(opts?.leaseSec !== undefined
 							? { leaseSec: opts.leaseSec }
 							: {}),
@@ -483,6 +485,7 @@ export class PulsarClient {
 				reason: r.reason,
 				enabled: r.enabled,
 			}));
+			const id = `gr_${randomUUID().slice(0, 8)}`;
 			const res = await this.http<{ rules: CommandRule[] }>(
 				"/settings/guardrails",
 				{
@@ -491,6 +494,7 @@ export class PulsarClient {
 						rules: [
 							...existing,
 							{
+								id,
 								pattern: input.pattern,
 								match: input.match ?? "prefix",
 								action: input.action ?? "confirm",
@@ -501,7 +505,7 @@ export class PulsarClient {
 					}),
 				},
 			);
-			const created = res.rules.find((r) => r.pattern === input.pattern);
+			const created = res.rules.find((r) => r.id === id);
 			if (!created) {
 				throw new Error("Guardrail rule was not returned after save.");
 			}
@@ -542,6 +546,7 @@ export class PulsarClient {
 	): Promise<() => void> {
 		if (this.mode === "http") {
 			const controller = new AbortController();
+			this.sseControllers.add(controller);
 			const signal = opts?.signal
 				? AbortSignal.any([opts.signal, controller.signal])
 				: controller.signal;
@@ -550,12 +555,15 @@ export class PulsarClient {
 				signal,
 			});
 			if (!res.ok || !res.body) {
+				await res.body?.cancel().catch(() => {});
+				this.sseControllers.delete(controller);
 				throw new PulsarSdkHttpError(
 					res.status || 500,
 					"stream_error",
 					`Failed to open SSE stream (${res.status})`,
 				);
 			}
+			const MAX_SSE_BUF = 4 * 1024 * 1024;
 			const reader = res.body.getReader();
 			const decoder = new TextDecoder();
 			void (async () => {
@@ -567,6 +575,7 @@ export class PulsarClient {
 						buf += decoder
 							.decode(value, { stream: true })
 							.replaceAll("\r\n", "\n");
+						if (buf.length > MAX_SSE_BUF) break;
 						for (;;) {
 							const split = buf.indexOf("\n\n");
 							if (split < 0) break;
@@ -593,17 +602,24 @@ export class PulsarClient {
 					}
 				} catch {
 					// Aborted or closed
+				} finally {
+					await reader.cancel().catch(() => {});
+					try {
+						reader.releaseLock();
+					} catch {}
+					this.sseControllers.delete(controller);
 				}
 			})();
-			return () => controller.abort();
+			return () => {
+				this.sseControllers.delete(controller);
+				controller.abort();
+			};
 		}
 
 		const client = await this.rpc();
 		let active = true;
-		const forward = (event: string) => (data: unknown) => {
-			if (active && !this.closed) onEvent({ event, data });
-		};
-		for (const event of [
+		const disposers: Array<() => void> = [];
+		const events = [
 			"message",
 			"agent",
 			"attention",
@@ -611,15 +627,29 @@ export class PulsarClient {
 			"lane",
 			"hitl",
 			"guardrails",
-		]) {
-			client.on(event, forward(event));
-		}
-		opts?.signal?.addEventListener("abort", () => {
+		];
+		const cleanup = () => {
+			if (!active) return;
 			active = false;
-		});
-		return () => {
-			active = false;
+			for (const off of disposers.splice(0)) off();
 		};
+		for (const event of events) {
+			const fn = (data: unknown) => {
+				if (active && !this.closed) onEvent({ event, data });
+			};
+			client.on(event, fn);
+			disposers.push(() => client.off(event, fn));
+		}
+		if (opts?.signal) {
+			if (opts.signal.aborted) {
+				cleanup();
+				return cleanup;
+			}
+			opts.signal.addEventListener("abort", cleanup, { once: true });
+			disposers.push(() => opts.signal?.removeEventListener("abort", cleanup));
+		}
+		await client.call("tail", {}).catch(() => {});
+		return cleanup;
 	}
 }
 

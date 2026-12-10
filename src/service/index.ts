@@ -165,7 +165,7 @@ import { Presence } from "./presence.ts";
 import { Push, type PushOptions } from "./push.ts";
 import { clean as cleanCopy, clip as clipCopy } from "./push-copy.ts";
 import { Queue } from "./queue.ts";
-import { Registry } from "./registry.ts";
+import { Registry, type SetIdentityInput } from "./registry.ts";
 import { RoomService } from "./rooms.ts";
 import { Router } from "./router.ts";
 import { SchedulesService } from "./schedules.ts";
@@ -1234,17 +1234,7 @@ export class PulsarService {
 				typeof (params as { scriptId?: unknown }).scriptId === "string"
 					? (params as { scriptId: string }).scriptId
 					: "";
-			if (!scriptId) throw new RpcError("bad_request", "scriptId is required.");
-			const hit = this.guardrails.evaluate(scriptId);
-			if (hit?.action === "deny") {
-				throw new RpcError(
-					"forbidden",
-					hit.reason
-						? `Blocked by Pulsar guardrail (${hit.pattern}): ${hit.reason}`
-						: `Blocked by Pulsar guardrail (${hit.pattern})`,
-				);
-			}
-			return await runRepoScript(agent.cwd, scriptId);
+			return await this.execRepoScript(agent.cwd, scriptId);
 		});
 		this.acting.register(
 			"agents.fork",
@@ -1630,8 +1620,7 @@ export class PulsarService {
 		termId: string,
 		data: string,
 	): Promise<{ ok: true }> {
-		const isRemote = !!splitAddress(termId);
-		const login = this.terminalOwner(as, !isRemote);
+		const login = this.terminalOwner(as, true);
 		await this.terminals.write(termId, login, data);
 		return { ok: true };
 	}
@@ -1643,16 +1632,14 @@ export class PulsarService {
 		cols: number,
 		rows: number,
 	): Promise<{ ok: true }> {
-		const isRemote = !!splitAddress(termId);
-		const login = this.terminalOwner(as, !isRemote);
+		const login = this.terminalOwner(as, true);
 		await this.terminals.resize(termId, login, cols, rows);
 		return { ok: true };
 	}
 
 	/** Closes and cleans up an owned terminal session. */
 	async closeTerminal(as: Principal, termId: string): Promise<{ ok: true }> {
-		const isRemote = !!splitAddress(termId);
-		const login = this.terminalOwner(as, !isRemote);
+		const login = this.terminalOwner(as, true);
 		await this.terminals.close(termId, login);
 		return { ok: true };
 	}
@@ -1698,6 +1685,20 @@ export class PulsarService {
 			tmuxPane: pane,
 			tmuxSession,
 		};
+	}
+
+	private async execRepoScript(cwd: string, scriptId: string) {
+		if (!scriptId) throw new RpcError("bad_request", "scriptId is required.");
+		const hit = this.guardrails.evaluate(scriptId);
+		if (hit?.action === "deny") {
+			throw new RpcError(
+				"forbidden",
+				hit.reason
+					? `Blocked by Pulsar guardrail (${hit.pattern}): ${hit.reason}`
+					: `Blocked by Pulsar guardrail (${hit.pattern})`,
+			);
+		}
+		return await runRepoScript(cwd, scriptId);
 	}
 
 	async suggestGit(as: Principal, agentId: string, params: GitSuggestParams) {
@@ -3218,8 +3219,8 @@ export class PulsarService {
 			}
 			case "set_identity": {
 				const me = claudeChild ?? registry.self(caller);
-				const changeIdentity = (params: Record<string, unknown>) => {
-					let next = params;
+				const changeIdentity = (params: SetIdentityInput) => {
+					let next: SetIdentityInput = params;
 					if (
 						typeof params.inheritFrom === "string" &&
 						params.inheritFrom.trim()
@@ -3282,14 +3283,14 @@ export class PulsarService {
 						));
 					if (!exists) {
 						const { cwd: _dropped, ...rest } = p;
-						return changeIdentity(rest);
+						return changeIdentity(rest as SetIdentityInput);
 					}
 					await Promise.race([
 						gitInfoAsync(cwd, { lane: "user" }),
 						new Promise((r) => setTimeout(r, 250).unref?.()),
 					]);
 				}
-				return changeIdentity(p);
+				return changeIdentity(p as SetIdentityInput);
 			}
 			case "set_status": {
 				const me = registry.self(caller);
@@ -4226,9 +4227,7 @@ export class PulsarService {
 				if (!found?.cwd)
 					throw new RpcError("not_found", "Agent workspace folder is unknown.");
 				const scriptId = String(p.scriptId ?? "");
-				if (!scriptId)
-					throw new RpcError("bad_request", "scriptId is required.");
-				return await runRepoScript(found.cwd, scriptId);
+				return await this.execRepoScript(found.cwd, scriptId);
 			}
 			case "profiles.list":
 				return { profiles: this.store.listProfiles() };

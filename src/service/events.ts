@@ -8,6 +8,7 @@ import type {
 	TurnKind,
 	TurnSummary,
 } from "../http/wire.ts";
+import { daemonLog } from "../log.ts";
 import type { AgentStatus, Message, PublicAgent } from "../types.ts";
 import type { NeedsYou } from "./registry.ts";
 
@@ -129,7 +130,15 @@ export class EventBus {
 	}
 
 	emit<K extends ServiceEvent>(event: K, data: ServiceEvents[K]) {
-		for (const fn of [...this.handlers]) fn(event, data);
+		for (const fn of [...this.handlers]) {
+			try {
+				fn(event, data);
+			} catch (err) {
+				daemonLog(
+					`eventbus listener error (${event}): ${err instanceof Error ? err.message : String(err)}`,
+				);
+			}
+		}
 	}
 
 	get size() {

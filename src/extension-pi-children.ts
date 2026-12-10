@@ -388,14 +388,17 @@ export function piChildMessaging(
 		}
 		return match;
 	}
+	const sessions = new Map<string, PulsarToolSession>();
 	const sessionFor: Relay = (manager) => {
 		const key = find(manager);
 		if (!key) return null;
+		const existing = sessions.get(key);
+		if (existing) return existing;
 		const session: PulsarToolSession = {
 			me: null,
 			async call<T>(method: string, params?: unknown, timeoutMs?: number) {
 				if (find(manager) !== key) throw new Error("Pi child session ended.");
-				if (method === "list")
+				if (method === "list" && !session.me)
 					session.me = (
 						await session.call<{ agent: PublicAgent }>("whoami")
 					).agent;
@@ -406,6 +409,7 @@ export function piChildMessaging(
 				);
 			},
 		};
+		sessions.set(key, session);
 		return session;
 	};
 	const attachControls = (manager: Manager) => {

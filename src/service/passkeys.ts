@@ -320,7 +320,7 @@ export class Passkeys {
 		if (
 			!challenge ||
 			!pending ||
-			pending.login !== login ||
+			pending.login.toLowerCase() !== login.toLowerCase() ||
 			pending.rpId !== rp.rpId
 		)
 			throw bad("unknown or used registration challenge");
@@ -548,7 +548,10 @@ export class Passkeys {
 		const pending = challenge ? this.assertions.get(challenge) : undefined;
 		if (challenge) this.assertions.delete(challenge);
 		if (!challenge || !pending) throw bad("unknown or used challenge");
-		if (pending.login !== login || pending.rpId !== rp.rpId)
+		if (
+			pending.login.toLowerCase() !== login.toLowerCase() ||
+			pending.rpId !== rp.rpId
+		)
 			throw bad("the challenge belongs to someone else");
 		if (pending.expiresAt <= this.now()) throw bad("the challenge expired");
 		const signed = purposeChallenge(purpose, pending.data.nonce).toString(
@@ -574,7 +577,9 @@ export class Passkeys {
 					id: cred.id,
 					publicKey: new Uint8Array(cred.publicKey),
 					counter: cred.counter,
-					transports: cred.transports as never,
+					transports: cred.transports as Parameters<
+						Lib["verifyAuthenticationResponse"]
+					>[0]["credential"]["transports"],
 				},
 			});
 		} catch (e) {
@@ -636,8 +641,9 @@ export class MemoryPasskeyStore implements PasskeyStore {
 	private keys = new Map<string, StoredPasskey>();
 	private handles = new Map<string, string>();
 	list(login: string, rpId: string) {
+		const low = login.toLowerCase();
 		return [...this.keys.values()].filter(
-			(p) => p.login === login && p.rpId === rpId,
+			(p) => p.login.toLowerCase() === low && p.rpId === rpId,
 		);
 	}
 	add(p: StoredPasskey) {
@@ -657,10 +663,11 @@ export class MemoryPasskeyStore implements PasskeyStore {
 		return [...this.keys.values()];
 	}
 	userHandle(login: string) {
-		let h = this.handles.get(login);
+		const low = login.toLowerCase();
+		let h = this.handles.get(low);
 		if (!h) {
 			h = randomBytes(16).toString("base64url");
-			this.handles.set(login, h);
+			this.handles.set(low, h);
 		}
 		return h;
 	}

@@ -289,6 +289,7 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 		"base",
 		"prompt",
 		"name",
+		"tags",
 		"native",
 		"model",
 		"effort",
@@ -330,6 +331,20 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 			throw new RpcError("bad_request", `launch: bad branch name ${ref}`);
 	const prompt = str(o, "prompt", LIMITS.maxBody);
 	const name = str(o, "name", 80)?.trim() || undefined;
+	let tags: string[] | undefined;
+	if (o.tags !== undefined) {
+		if (!Array.isArray(o.tags) || o.tags.length > 32)
+			throw new RpcError("bad_request", "launch: bad tags");
+		const cleaned = o.tags
+			.map((t) => (typeof t === "string" ? t.trim().slice(0, 80) : ""))
+			.filter(Boolean);
+		if (cleaned.length !== o.tags.length)
+			throw new RpcError(
+				"bad_request",
+				"launch: tags must be non-empty strings",
+			);
+		if (cleaned.length) tags = [...new Set(cleaned)];
+	}
 	const model = str(o, "model", 128);
 	const effort = str(o, "effort", 128);
 	const native = o.native === true;
@@ -400,6 +415,7 @@ export function parseLaunchParams(raw: unknown): LaunchParams {
 		...(base ? { base } : {}),
 		...(prompt?.trim() ? { prompt } : {}),
 		...(name ? { name } : {}),
+		...(tags ? { tags } : {}),
 		...(model ? { model } : {}),
 		...(effort ? { effort } : {}),
 		...(profile ? { profile } : {}),
@@ -672,9 +688,14 @@ export class Launches {
 			if (busy) c.busy++;
 			counts.set(mid, c);
 		};
-		for (const a of this.d.registry.all()) {
-			if (a.status === "gone" || a.id.includes("/")) continue;
-			const mid = a.meta.machineId ?? localId;
+		for (const a of [
+			...this.d.registry.all(),
+			...this.d.registry.remoteAgents(),
+		]) {
+			if (a.status === "gone") continue;
+			const slash = a.id.indexOf("/");
+			const mid =
+				a.meta.machineId ?? (slash > 0 ? a.id.slice(0, slash) : localId);
 			bump(mid, a.status === "busy");
 		}
 		const pool = this.d.registry.pool;
@@ -1106,8 +1127,16 @@ export class Launches {
 		let shared = false;
 		let lineageRecorded = false;
 		let terminalSince: number | null = null;
+		const launchTags = [
+			...new Set([...profileTags, ...(run.params.tags ?? [])]),
+		];
 		for (;;) {
-			await new Promise((r) => setTimeout(r, this.t.pollMs));
+			if (this.d.registry.closed) return;
+			await new Promise((r) => {
+				const t = setTimeout(r, this.t.pollMs);
+				t.unref?.();
+			});
+			if (this.d.registry.closed) return;
 			const text = await capture(pane, { ...this.d.tmux, lines: 0 });
 			const paneGone = text === null || !(await panePid(pane, this.d.tmux));
 			if (authMarker && (await exists_(authMarker))) {
@@ -1153,12 +1182,10 @@ export class Launches {
 				)
 					agent.meta.tmux = pane;
 				if (agent.id !== s.agentId) this.d.onAgent?.(agent.id);
-				if (!named && (run.params.name || profileTags.length > 0)) {
+				if (!named && (run.params.name || launchTags.length > 0)) {
 					this.d.registry.setIdentity(agent, {
 						...(run.params.name ? { name: run.params.name } : {}),
-						...(profileTags.length > 0
-							? { tags: [...new Set([...agent.tags, ...profileTags])] }
-							: {}),
+						...(launchTags.length > 0 ? { tagsAdd: launchTags } : {}),
 					});
 					named = true;
 				}

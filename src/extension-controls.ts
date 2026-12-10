@@ -320,10 +320,12 @@ export async function answerControl(
 			typeof (submission as PromiseLike<unknown>).then === "function" &&
 			ctx?.isIdle
 		) {
+			const settled = Promise.resolve(submission);
+			settled.catch(() => {});
 			let timer: ReturnType<typeof setInterval> | undefined;
 			try {
 				await Promise.race([
-					Promise.resolve(submission),
+					settled,
 					new Promise<void>((resolve, reject) => {
 						const start = Date.now();
 						timer = setInterval(() => {

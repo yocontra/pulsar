@@ -27,7 +27,11 @@ export default function HitlCard({
 	mobile: boolean;
 }) {
 	const initial = item.hitl!;
-	const [req, setReq] = useState<HitlRequestInfo>(initial);
+	const [override, setOverride] = useState<HitlRequestInfo | null>(null);
+	const req =
+		override && override.id === initial.id && initial.status === "pending"
+			? override
+			: initial;
 	const [picked, setPicked] = useState<string[]>(() => {
 		if (initial.payload.kind !== "choices") return [];
 		const rec = initial.payload.options.find((o) => o.recommended);
@@ -82,7 +86,7 @@ export default function HitlCard({
 						},
 					),
 			);
-			setReq(res.request);
+			setOverride(res.request);
 			setText("");
 			void toast("Sent HITL response", { tone: "success" });
 		} catch (e) {
@@ -122,7 +126,7 @@ export default function HitlCard({
 			);
 			// Clear sensitive input immediately on release.
 			setSecretVal("");
-			setReq(res.request);
+			setOverride(res.request);
 			void toast(`Released ${payload.name} (0600 file)`, { tone: "success" });
 		} catch (e) {
 			if (!(e instanceof ProveCancelled))

@@ -28,12 +28,13 @@ import {
 	isTailscaleAddr,
 	normalizeAddr,
 } from "../http/identity.ts";
-import type {
-	AgentRow,
-	Approval,
-	AttentionItem,
-	Feature,
-	UserSessionInfo,
+import {
+	type AgentRow,
+	type Approval,
+	type AttentionItem,
+	type Feature,
+	TURN_NOTIFY_MODES,
+	type UserSessionInfo,
 } from "../http/wire.ts";
 import { operatorName } from "../human-tag.ts";
 import { daemonLog } from "../log.ts";
@@ -431,7 +432,9 @@ const CLIENT_ERRORS = "/api/v1/client-errors";
 /** `PUT /api/v1/agents/:id/attachments/:upload/:index`: exempt from the 2 MB JSON limit. */
 const ATTACHMENT_PUT = /^\/api\/v1\/agents\/.+\/attachments\/[^/]+\/\d+$/;
 const Decision = z.enum(["allow-once", "allow-session", "deny", "answer"]);
-const StopBody = z.object({ assertion: z.unknown().optional() }).strict();
+const AssertionOnlyBody = z
+	.object({ assertion: z.unknown().optional() })
+	.strict();
 /** `POST /acting/options`: the home node's challenge for one acting op (src/service/acting.ts). */
 const ActingOptionsBody = z
 	.object({
@@ -492,21 +495,11 @@ const ForkBody = z
 		assertion: z.unknown().optional(),
 	})
 	.strict();
-const ArchiveBody = z
-	.object({
-		assertion: z.unknown().optional(),
-	})
-	.strict();
 const CheckpointCreateBody = z
 	.object({
 		label: z.string().max(240).optional(),
 		turnId: z.string().max(200).optional(),
 		eventId: z.string().max(200).optional(),
-		assertion: z.unknown().optional(),
-	})
-	.strict();
-const CheckpointRestoreBody = z
-	.object({
 		assertion: z.unknown().optional(),
 	})
 	.strict();
@@ -683,7 +676,7 @@ const PushUnsubscribeBody = z
 const PushSettingsBody = z
 	.object({
 		endpoint: z.string().max(2000),
-		turns: z.enum(["off", "notify", "sound", "both"]).optional(),
+		turns: z.enum(TURN_NOTIFY_MODES).optional(),
 		inApp: z.boolean().optional(),
 		previews: z.boolean().optional(),
 		commandApprovals: z.boolean().optional(),
@@ -716,6 +709,24 @@ async function jsonBody(c: Context<Env>): Promise<unknown> {
 		return await c.req.json();
 	} catch {
 		throw new RpcError("bad_request", "the body must be JSON");
+	}
+}
+
+async function optionalJsonBody(c: Context<Env>): Promise<unknown> {
+	const text = await c.req.text();
+	if (!text.trim()) return {};
+	try {
+		return JSON.parse(text);
+	} catch {
+		throw new RpcError("bad_request", "the body must be JSON");
+	}
+}
+
+function decodeParam(raw: string): string {
+	try {
+		return raw.includes("%") ? decodeURIComponent(raw) : raw;
+	} catch {
+		throw new RpcError("bad_request", "invalid URI encoding");
 	}
 }
 
@@ -829,7 +840,9 @@ export class HttpTransport {
 				this.onWarn(`could not bind ${host}: ${(e as Error).message}`);
 				continue;
 			}
-			server.on("error", () => {});
+			server.on("error", (e) => {
+				this.onWarn(`http server error: ${(e as Error).message}`);
+			});
 			// Every address shares the first one's port.
 			port = (server.address() as { port: number }).port;
 			this.servers.push(server);
@@ -1128,7 +1141,7 @@ export class HttpTransport {
 				if (!origin) return c.body(null, 204);
 				return c.body(null, 204, {
 					"Access-Control-Allow-Origin": origin,
-					"Access-Control-Allow-Methods": "GET, POST, PUT",
+					"Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE",
 					"Access-Control-Allow-Headers":
 						"X-Pulsar, Content-Type, Last-Event-ID, Authorization",
 					"Access-Control-Max-Age": "600",
@@ -1511,14 +1524,11 @@ export class HttpTransport {
 				!/^[1-9]\d*$/.test(parts[1]!)
 			)
 				throw new RpcError("not_found", "No such shared session");
-			const agent = sharedSession(
-				decodeURIComponent(parts[2]!),
-				Number(parts[1]),
-			);
+			const agent = sharedSession(decodeParam(parts[2]!), Number(parts[1]));
 			return {
 				agent,
 				revision: Number(parts[1]),
-				prompt: prompt ? decodeURIComponent(parts[3]!) : "",
+				prompt: prompt ? decodeParam(parts[3]!) : "",
 			};
 		};
 		const teamPrompt = (approval: Approval, revision: number): Approval => ({
@@ -1970,17 +1980,7 @@ export class HttpTransport {
 			c.json(await this.service.stopOptions(who(c), c.req.param("id"))),
 		);
 		api.post("/agents/:id/stop", async (c) => {
-			// No body: a local agent (the session is enough). Otherwise JSON,
-			// checked like every other body.
-			const text = await c.req.text();
-			let raw: unknown = {};
-			if (text.trim())
-				try {
-					raw = JSON.parse(text);
-				} catch {
-					throw new RpcError("bad_request", "the body must be JSON");
-				}
-			const body = parse(StopBody, raw);
+			const body = parse(AssertionOnlyBody, await optionalJsonBody(c));
 			return c.json(
 				await this.service.stopAgent(who(c), c.req.param("id"), body.assertion),
 			);
@@ -2001,12 +2001,15 @@ export class HttpTransport {
 		});
 		api.get("/agents/:id/attachments/:upload/:index", async (c) => {
 			c.header("Cache-Control", "no-store");
+			const index = Number(c.req.param("index"));
+			if (!Number.isInteger(index) || index < 0 || index > 99)
+				throw new RpcError("bad_request", "index");
 			return c.json(
 				await this.service.attachments.progress(
 					who(c),
 					c.req.param("id"),
 					c.req.param("upload").slice(0, 100),
-					Number(c.req.param("index")),
+					index,
 				),
 			);
 		});
@@ -2021,7 +2024,10 @@ export class HttpTransport {
 				offsetHeader === undefined ? undefined : Number(offsetHeader);
 			if (offset !== undefined && !Number.isSafeInteger(offset))
 				throw new RpcError("bad_request", "invalid upload offset");
-			const length = Number(c.req.header("content-length") ?? 0);
+			const lenHeader = c.req.header("content-length");
+			if (lenHeader !== undefined && !/^\d+$/.test(lenHeader))
+				throw new RpcError("bad_request", "invalid content-length");
+			const length = lenHeader === undefined ? 0 : Number(lenHeader);
 			if (length + (offset ?? 0) > ATTACH_LIMITS.fileBytes)
 				throw new RpcError("too_large", "the file is over 25 MB");
 			return c.json(
@@ -2373,22 +2379,6 @@ export class HttpTransport {
 				"Content-Security-Policy": "sandbox; default-src 'none'",
 			});
 		});
-		api.post("/agents/:id/files/write", async (c) => {
-			const raw = await jsonBody(c);
-			if (!raw || typeof raw !== "object" || Array.isArray(raw))
-				throw new RpcError("bad_request", "the body must be an object");
-			const { assertion, ...params } = raw as Record<string, unknown>;
-			fileWriteParams(params);
-			return c.json(
-				await this.service.acting.run(
-					who(c),
-					"files.write",
-					{ agent: c.req.param("id") },
-					params,
-					assertion,
-				),
-			);
-		});
 		// What the agent's git worktree has dirty (same rule as its transcript).
 		api.get("/agents/:id/changes", async (c) => {
 			const q = parse(Q.changes, c.req.query());
@@ -2485,7 +2475,6 @@ export class HttpTransport {
 					),
 				);
 			});
-		// The GitHub issue the agent works on (src/service/issues.ts), read-only.
 		api.get("/agents/:id/scripts", async (c) =>
 			c.json(await this.service.agentScripts(c.req.param("id"), who(c))),
 		);
@@ -2515,8 +2504,7 @@ export class HttpTransport {
 			);
 		});
 		api.post("/agents/:id/archive", async (c) => {
-			const raw = await jsonBody(c).catch(() => ({}));
-			const body = parse(ArchiveBody, raw);
+			const body = parse(AssertionOnlyBody, await optionalJsonBody(c));
 			return c.json(
 				await this.service.acting.run(
 					who(c),
@@ -2528,8 +2516,7 @@ export class HttpTransport {
 			);
 		});
 		api.post("/agents/:id/unarchive", async (c) => {
-			const raw = await jsonBody(c).catch(() => ({}));
-			const body = parse(ArchiveBody, raw);
+			const body = parse(AssertionOnlyBody, await optionalJsonBody(c));
 			return c.json(
 				await this.service.acting.run(
 					who(c),
@@ -2544,8 +2531,7 @@ export class HttpTransport {
 			c.json(this.service.agentCheckpoints(c.req.param("id"), who(c))),
 		);
 		api.post("/agents/:id/checkpoints", async (c) => {
-			const raw = await jsonBody(c).catch(() => ({}));
-			const body = parse(CheckpointCreateBody, raw);
+			const body = parse(CheckpointCreateBody, await optionalJsonBody(c));
 			const { assertion, ...params } = body;
 			return c.json(
 				await this.service.acting.run(
@@ -2558,8 +2544,7 @@ export class HttpTransport {
 			);
 		});
 		api.post("/agents/:id/checkpoints/:cpId/restore", async (c) => {
-			const raw = await jsonBody(c).catch(() => ({}));
-			const body = parse(CheckpointRestoreBody, raw);
+			const body = parse(AssertionOnlyBody, await optionalJsonBody(c));
 			return c.json(
 				await this.service.acting.run(
 					who(c),
@@ -2581,8 +2566,7 @@ export class HttpTransport {
 			c.json(await this.service.fleetStatus(who(c))),
 		);
 		api.post("/agents/:id/terminals", async (c) => {
-			const raw = await jsonBody(c).catch(() => ({}));
-			const body = parse(TerminalOpenBody, raw);
+			const body = parse(TerminalOpenBody, await optionalJsonBody(c));
 			const { assertion, ...params } = body;
 			return c.json(
 				await this.service.openTerminal(
@@ -2597,8 +2581,7 @@ export class HttpTransport {
 			c.json({ items: await this.service.listTerminals(who(c)) }),
 		);
 		api.get("/terminals/:termId/stream", (c) => {
-			const raw = c.req.param("termId");
-			const termId = raw.includes("%") ? decodeURIComponent(raw) : raw;
+			const termId = decodeParam(c.req.param("termId"));
 			const body = this.service.streamTerminal(
 				who(c),
 				termId,
@@ -2613,24 +2596,21 @@ export class HttpTransport {
 			});
 		});
 		api.post("/terminals/:termId/input", async (c) => {
-			const raw = c.req.param("termId");
-			const termId = raw.includes("%") ? decodeURIComponent(raw) : raw;
+			const termId = decodeParam(c.req.param("termId"));
 			const body = parse(TerminalInputBody, await jsonBody(c));
 			return c.json(
 				await this.service.writeTerminal(who(c), termId, body.data),
 			);
 		});
 		api.post("/terminals/:termId/resize", async (c) => {
-			const raw = c.req.param("termId");
-			const termId = raw.includes("%") ? decodeURIComponent(raw) : raw;
+			const termId = decodeParam(c.req.param("termId"));
 			const body = parse(TerminalResizeBody, await jsonBody(c));
 			return c.json(
 				await this.service.resizeTerminal(who(c), termId, body.cols, body.rows),
 			);
 		});
 		api.delete("/terminals/:termId", async (c) => {
-			const raw = c.req.param("termId");
-			const termId = raw.includes("%") ? decodeURIComponent(raw) : raw;
+			const termId = decodeParam(c.req.param("termId"));
 			return c.json(await this.service.closeTerminal(who(c), termId));
 		});
 		api.get("/rooms", (c) => {
@@ -2679,15 +2659,13 @@ export class HttpTransport {
 			);
 		});
 		api.delete("/rooms/:slug/members/:memberId", (c) => {
-			const raw = c.req.param("memberId");
-			const memberId = raw.includes("%") ? decodeURIComponent(raw) : raw;
+			const memberId = decodeParam(c.req.param("memberId"));
 			return c.json(
 				this.service.leaveRoom(who(c), c.req.param("slug"), memberId),
 			);
 		});
 		api.post("/rooms/:slug/messages/:msgId/pin", async (c) => {
-			const raw = await jsonBody(c).catch(() => ({}));
-			const body = parse(RoomPinBody, raw);
+			const body = parse(RoomPinBody, await optionalJsonBody(c));
 			return c.json(
 				this.service.pinRoomMessage(
 					who(c),
@@ -2698,8 +2676,7 @@ export class HttpTransport {
 			);
 		});
 		api.post("/rooms/:slug/archive", async (c) => {
-			const raw = await jsonBody(c).catch(() => ({}));
-			const body = parse(RoomArchiveBody, raw);
+			const body = parse(RoomArchiveBody, await optionalJsonBody(c));
 			return c.json(
 				this.service.archiveRoom(who(c), c.req.param("slug"), body.archived),
 			);
@@ -3065,11 +3042,10 @@ export class HttpTransport {
 			});
 		});
 		api.post("/hitl/:id/respond", async (c) => {
-			const raw = (await jsonBody(c).catch(() => ({}))) as Record<
-				string,
-				unknown
-			>;
-			const { assertion, ...params } = raw ?? {};
+			const raw = await optionalJsonBody(c);
+			if (!raw || typeof raw !== "object" || Array.isArray(raw))
+				throw new RpcError("bad_request", "the body must be an object");
+			const { assertion, ...params } = raw as Record<string, unknown>;
 			return c.json(
 				await this.service.acting.run(
 					who(c),
@@ -3158,6 +3134,21 @@ export class HttpTransport {
 				),
 			);
 		});
+		api.post("/lanes/:slug/claim", async (c) => {
+			const raw = await optionalJsonBody(c);
+			if (!raw || typeof raw !== "object" || Array.isArray(raw))
+				throw new RpcError("bad_request", "the body must be an object");
+			const { assertion, ...params } = raw as Record<string, unknown>;
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"lanes.manage",
+					{},
+					{ ...params, action: "claim", slug: c.req.param("slug") },
+					assertion,
+				),
+			);
+		});
 		api.post("/lanes/tasks/:taskId/action", async (c) => {
 			const raw = (await jsonBody(c)) as Record<string, unknown>;
 			if (!raw || typeof raw !== "object" || Array.isArray(raw))
@@ -3234,18 +3225,14 @@ export class HttpTransport {
 			);
 		});
 		api.delete("/schedules/:id", async (c) => {
-			const raw = (await jsonBody(c).catch(() => ({}))) as Record<
-				string,
-				unknown
-			>;
-			const assertion = raw?.assertion;
+			const body = parse(AssertionOnlyBody, await optionalJsonBody(c));
 			return c.json(
 				await this.service.acting.run(
 					who(c),
 					"schedules.manage",
 					{},
 					{ action: "delete", id: c.req.param("id") },
-					assertion,
+					body.assertion,
 				),
 			);
 		});
@@ -3259,8 +3246,10 @@ export class HttpTransport {
 			return c.json({ items: this.service.workflows.runs(name) });
 		});
 		api.post("/workflows", async (c) => {
-			const raw = (await jsonBody(c)) as Record<string, unknown>;
-			const { assertion, ...params } = raw ?? {};
+			const raw = await jsonBody(c);
+			if (!raw || typeof raw !== "object" || Array.isArray(raw))
+				throw new RpcError("bad_request", "the body must be an object");
+			const { assertion, ...params } = raw as Record<string, unknown>;
 			return c.json(
 				await this.service.acting.run(
 					who(c),
@@ -3272,11 +3261,10 @@ export class HttpTransport {
 			);
 		});
 		api.post("/workflows/:name/run", async (c) => {
-			const raw = (await jsonBody(c).catch(() => ({}))) as Record<
-				string,
-				unknown
-			>;
-			const { assertion, ...params } = raw ?? {};
+			const raw = await optionalJsonBody(c);
+			if (!raw || typeof raw !== "object" || Array.isArray(raw))
+				throw new RpcError("bad_request", "the body must be an object");
+			const { assertion, ...params } = raw as Record<string, unknown>;
 			return c.json(
 				await this.service.acting.run(
 					who(c),

@@ -30,9 +30,10 @@ import type {
 	TreeNode,
 	TreeSort,
 } from "../api/types.ts";
+import { selectApprovalItem } from "../lib/approval-item.ts";
 import { useNow } from "./clock.ts";
 import { keys } from "./keys.ts";
-import { type ApprovalSeen, OUTCOME_MS } from "./live.ts";
+import type { ApprovalSeen } from "./live.ts";
 import {
 	type ListData,
 	type TranscriptData,
@@ -303,31 +304,16 @@ export function approvalItemFrom(
 	now: number,
 	findAgent: (id: string) => AgentRow | null = () => null,
 ): AttentionItem | undefined {
-	const pending = attention.find((a) => a.approval?.agentId === agentId);
-	if (pending) return pending;
-	let ended: ApprovalSeen | undefined;
-	for (const s of seen)
-		if (
-			s.approval.agentId === agentId &&
-			s.approval.state !== "pending" &&
-			now - s.at < OUTCOME_MS &&
-			(!ended || s.at > ended.at)
-		)
-			ended = s;
-	if (!ended) return undefined;
-	const agent =
-		findAgent(agentId) ??
-		queryClient.getQueryData<AgentRow>(keys.agent(agentId)) ??
-		null;
-	if (!agent) return undefined;
-	return {
-		id: `ended:${ended.approval.requestId}`,
-		kind: "approval",
-		agent,
-		title: ended.approval.outcome ?? "Approval",
-		createdAt: ended.approval.createdAt,
-		approval: ended.approval,
-	};
+	return selectApprovalItem(
+		agentId,
+		attention,
+		seen,
+		now,
+		(id) =>
+			findAgent(id) ??
+			queryClient.getQueryData<AgentRow>(keys.agent(id)) ??
+			null,
+	);
 }
 
 /**

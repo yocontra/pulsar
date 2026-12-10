@@ -104,24 +104,28 @@ if (e2e && typeof e2e === "object")
 	Object.assign(e2e, { toast, api, request, setSessionToken, ...registry });
 
 // The service worker caches only the static shell, never API responses.
+// Registered after first render/load so install fetches never contend with critical cold-load assets.
 if (
 	"serviceWorker" in navigator &&
 	import.meta.env.PROD &&
 	window.isSecureContext
-)
-	navigator.serviceWorker.register("/sw.js").then(
-		(reg) =>
-			// A worker that never installs (sw.js reports why itself; this
-			// adds the page's side: route, controller, caches).
-			reg?.addEventListener("updatefound", () => {
-				const w = reg.installing;
-				w?.addEventListener("statechange", () => {
-					if (w.state === "redundant" && reg.active !== w)
-						void reportLoad("sw-install", {
-							name: "InstallError",
-							message: "the service worker did not install",
-						});
-				});
-			}),
-		(err: unknown) => void reportLoad("sw-register", err),
-	);
+) {
+	const registerSw = () =>
+		navigator.serviceWorker.register("/sw.js").then(
+			(reg) =>
+				// A worker that never installs (sw.js reports why itself; this
+				// adds the page's side: route, controller, caches).
+				reg?.addEventListener("updatefound", () => {
+					const w = reg.installing;
+					w?.addEventListener("statechange", () => {
+						if (w.state === "redundant" && reg.active !== w)
+							void reportLoad("sw-install", {
+								name: "InstallError",
+								message: "the service worker did not install",
+							});
+					});
+				}),
+			(err: unknown) => void reportLoad("sw-register", err),
+		);
+	requestAnimationFrame(() => setTimeout(registerSw, 0));
+}

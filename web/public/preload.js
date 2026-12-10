@@ -36,14 +36,47 @@
 	const SORTS = ["needs", "busy", "recent", "name"];
 	const sort = SORTS.includes(get("sort")) ? get("sort") : "needs";
 	const open = get("expanded.machines");
-	go("/hello");
-	// A device's first visit (no branch ever opened or closed) also asks for
-	// the branches the app opens by default.
-	go(
-		`/tree?group=machines&sort=${sort}&limit=100${open === null ? "&expand=default" : ""}`,
+	const treePath = `/tree?group=machines&sort=${sort}&limit=100${open === null ? "&expand=default" : ""}`;
+	const bootPath = `/bootstrap?group=machines&sort=${sort}&limit=100${open === null ? "&expand=default" : ""}`;
+	const boot = fetch(`/api/v1${bootPath}`, {
+		headers: {
+			"X-Pulsar": "1",
+			...(token ? { Authorization: `Bearer ${token}` } : {}),
+		},
+		credentials: "omit",
+		cache: "no-store",
+	}).then(async (r) =>
+		r.ok ? { ok: true, data: await r.json() } : { ok: false, res: r },
 	);
-	go("/attention");
-	go("/recent");
+	boot.catch(() => {});
+	const part = (pick) => {
+		const res = boot.then((b) =>
+			b.ok
+				? new Response(JSON.stringify(pick(b.data) ?? null), {
+						status: 200,
+						headers: { "Content-Type": "application/json" },
+					})
+				: b.res.clone(),
+		);
+		res.catch(() => {});
+		return { res, at, token };
+	};
+	pending.set(
+		"/hello",
+		part((d) => d.hello),
+	);
+	pending.set(
+		treePath,
+		part((d) => d.tree),
+	);
+	pending.set(
+		"/attention",
+		part((d) => d.attention),
+	);
+	pending.set(
+		"/recent",
+		part((d) => d.recent),
+	);
 	if (Array.isArray(open))
 		for (const id of open.slice(0, 8))
 			if (typeof id === "string")

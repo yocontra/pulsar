@@ -103,7 +103,7 @@ function currentId() {
 }
 
 const ArchivedTreeSection = lazy(() =>
-	import("../features/control/AgentControlPanels.tsx").then((m) => ({
+	import("../features/control/ArchiveTray.tsx").then((m) => ({
 		default: m.ArchivedTreeSection,
 	})),
 );

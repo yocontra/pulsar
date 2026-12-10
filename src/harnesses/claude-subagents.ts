@@ -107,13 +107,15 @@ function text(v: unknown, max: number): string | null {
 	return t ? t.slice(0, max) : null;
 }
 
-function readMeta(raw: string): Meta {
-	let m: Record<string, unknown> = {};
+function readMeta(raw: string): Meta | null {
+	let m: Record<string, unknown>;
 	try {
 		const v = JSON.parse(raw) as unknown;
-		if (v && typeof v === "object" && !Array.isArray(v))
-			m = v as Record<string, unknown>;
-	} catch {}
+		if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+		m = v as Record<string, unknown>;
+	} catch {
+		return null;
+	}
 	const parent = text(m.parentAgentId, 64);
 	const path = m.worktreePath ?? m.inheritedWorktreePath;
 	return {
@@ -183,9 +185,14 @@ function endedTurn(tail: string, whole: boolean, key: string): boolean {
 
 /** Read only provider-owned assistant metadata. Tool and user payloads can name
  * other models, including those requested for nested agents. */
-function assistantModel(tail: string, key: string): string | null {
+function assistantModel(
+	tail: string,
+	whole: boolean,
+	key: string,
+): string | null {
 	const lines = tail.split("\n");
-	for (let i = lines.length - 1; i >= 0; i--) {
+	const from = whole ? 0 : 1;
+	for (let i = lines.length - 1; i >= from; i--) {
 		const line = lines[i]!;
 		if (!line.includes('"model"')) continue;
 		try {
@@ -214,7 +221,7 @@ async function readLastActivity(
 		claudeSubagentReads.bytes += tail.length;
 		const whole = size <= n;
 		const time = lastTimestamp(tail, whole);
-		const model = assistantModel(tail, key);
+		const model = assistantModel(tail, whole, key);
 		if (
 			(time !== null && (model || knownModel)) ||
 			whole ||
@@ -331,12 +338,23 @@ export async function listClaudeSubagents(
 		if (!log) continue;
 		let hit = cache.get(file);
 		if (!hit || hit.metaMtime !== (metaStat?.mtimeMs ?? 0)) {
-			let raw = "{}";
-			if (metaStat)
+			let parsedMeta: Meta | null = null;
+			let nextMetaMtime = metaStat?.mtimeMs ?? 0;
+			if (metaStat) {
 				try {
-					raw = await readFile(metaFile, "utf8");
+					const raw = await readFile(metaFile, "utf8");
 					claudeSubagentReads.bytes += raw.length;
-				} catch {}
+					parsedMeta = readMeta(raw);
+				} catch {
+					parsedMeta = null;
+				}
+				if (!parsedMeta) {
+					// Transient mid-write or read failure: keep prior metadata and retry on next poll.
+					nextMetaMtime = hit?.metaMtime ?? -1;
+				}
+			} else {
+				parsedMeta = readMeta("{}");
+			}
 			let startedAt = hit?.startedAt;
 			if (startedAt === undefined) {
 				const head = await headAsync(file, 4096);
@@ -346,8 +364,8 @@ export async function listClaudeSubagents(
 					(log.birthtimeMs > 0 ? log.birthtimeMs : log.mtimeMs);
 			}
 			hit = {
-				metaMtime: metaStat?.mtimeMs ?? 0,
-				meta: readMeta(raw),
+				metaMtime: nextMetaMtime,
+				meta: parsedMeta ?? hit?.meta ?? readMeta("{}")!,
 				startedAt,
 				logSize: hit?.logSize ?? -1,
 				logMtime: hit?.logMtime ?? -1,

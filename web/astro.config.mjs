@@ -302,7 +302,7 @@ export default defineConfig({
 									{
 										name: "app",
 										test: (id) =>
-											/\/web\/src\/(main\.tsx|components\/(App\.tsx|treeRows\.ts)|lib\/(format|hash|lazy|router|signals|store)\.ts|api\/client\.ts)$/.test(
+											/\/web\/src\/(main\.tsx|components\/(App|Toasts|SubagentRows)\.(ts|tsx)|components\/treeRows\.ts|lib\/(format|hash|lazy|router|signals|store|status|catalog|ds|prefetch)\.(ts|tsx)|data\/clock\.ts|approval\/(visible|sessionless|terminal)\.ts|api\/client\.ts)$/.test(
 												id,
 											) ||
 											/\/src\/receipt-label\.ts$/.test(id) ||
@@ -312,6 +312,17 @@ export default defineConfig({
 											// the store, so without this the entry is a one-line stub
 											// that costs a round trip before "app" loads.
 											/index\.astro\?astro&type=script/.test(id),
+									},
+									// Async data/query/sync layer: fetched in one request via boot().
+									{
+										name: "data",
+										test: (id) =>
+											/\/web\/src\/(data\/(bridge|runtime|queries|keys|update|attention|recent|hosts|prefs|snapshot)\.ts$|lib\/(pending|composer-draft|model|hooks|update|session-cache)\.ts$|prove\/share\.ts$|features\/notify\/coordinator\.ts$)/.test(
+												id,
+											) ||
+											/node_modules\/@tanstack\/(react-query|query-core)\//.test(
+												id,
+											),
 									},
 									// Konsta UI's shared runtime (theme context and hooks, Glass,
 									// cls with tailwind-merge) in one chunk: the tab bar loads it
@@ -329,7 +340,7 @@ export default defineConfig({
 									// Common navigation icons share one small request.
 									{
 										name: "navigation-icons",
-										test: /node_modules\/lucide-react\/dist\/esm\/icons\/(chevron-(down|left|right|up)|arrow-left|inbox|folder|laptop|settings|wifi-off|clock|check|megaphone|message-circle-question-mark|external-link|circle-slash)\.mjs$/,
+										test: /node_modules\/lucide-react\/dist\/esm\/icons\/(chevron-(down|left|right|up)|arrow-(left|up-right)|inbox|folder|laptop|settings|wifi-off|clock|check|megaphone|message-circle-question-mark|external-link|circle-slash|shield-check)\.mjs$/,
 									},
 									// Lazy-only icons share one small request so dist/web stays well under the file budget.
 									{

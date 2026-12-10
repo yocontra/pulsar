@@ -241,10 +241,10 @@ export function startBridge(firstHello?: Promise<Hello>) {
 		store.bumpRoomEvent(ev);
 	});
 	live.on("lane", () => {
-		store.roomsVersion.value++;
+		store.flightDeckVersion.value++;
 	});
 	live.on("schedule", () => {
-		store.roomsVersion.value++;
+		store.flightDeckVersion.value++;
 	});
 
 	// boot() asked for /hello while this chunk loaded: seed it, then keep it live.

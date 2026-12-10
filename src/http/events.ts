@@ -227,6 +227,7 @@ export class EventHub {
 	}
 
 	start() {
+		if (this.timers.length > 0) return;
 		const tick = setInterval(() => this.tick(), this.coalesceMs);
 		const keepalive = setInterval(() => this.keepalive(), this.keepaliveMs);
 		const gc = setInterval(() => this.gc(), Math.min(this.retainMs, 30_000));
@@ -245,7 +246,9 @@ export class EventHub {
 				event !== "agent:turn" &&
 				event !== "room" &&
 				event !== "lane" &&
-				event !== "schedule"
+				event !== "schedule" &&
+				event !== "hitl" &&
+				event !== "guardrails"
 			) {
 				this.dirty = true;
 			}
@@ -598,7 +601,12 @@ export class EventHub {
 		const subs = this.service.subagents;
 		if (this.service.registry.get(id)) {
 			subs.watch(id);
-			void subs.refresh(id).then(() => this.refresh(topic.key));
+			void subs
+				.refresh(id)
+				.then(() => {
+					if (this.topics.get(topic.key) === topic) this.refresh(topic.key);
+				})
+				.catch(() => {});
 			return;
 		}
 		const load = () =>
@@ -725,7 +733,7 @@ export class EventHub {
 			event: "transcript",
 			data: { agent: topic.args[0], events: [...byId.values()] },
 		};
-		topic.events.push(e);
+		this.pushTopicEvent(topic, e);
 		for (const stream of this.streams.values())
 			if (stream.topics.has(topic.key))
 				this.write(stream, e.event, e.data, e.seq);
@@ -780,7 +788,7 @@ export class EventHub {
 		const topic = this.topics.get(key);
 		if (!topic) return;
 		const e: TopicEvent = { seq: ++this.seq, at: Date.now(), event, data };
-		if (retain) topic.events.push(e);
+		if (retain) this.pushTopicEvent(topic, e);
 		for (const stream of this.streams.values())
 			if (stream.topics.has(key)) this.write(stream, e.event, e.data, e.seq);
 	}
@@ -809,7 +817,7 @@ export class EventHub {
 			event: next.event,
 			data: { ...diff, full: false },
 		};
-		topic.events.push(e);
+		this.pushTopicEvent(topic, e);
 		for (const stream of this.streams.values())
 			if (stream.topics.has(key)) this.write(stream, e.event, e.data, e.seq);
 	}
@@ -1057,6 +1065,15 @@ export class EventHub {
 			if (s.conn && s.queue.length === 0) s.conn.push(": keepalive\n\n");
 	}
 
+	private pushTopicEvent(topic: Topic, e: TopicEvent) {
+		topic.events.push(e);
+		if (topic.events.length > 1000) {
+			const drop = topic.events.length - 1000;
+			topic.floor = topic.events[drop - 1]!.seq;
+			topic.events.splice(0, drop);
+		}
+	}
+
 	private gc() {
 		const now = Date.now();
 		for (const [id, s] of this.streams)
@@ -1064,12 +1081,19 @@ export class EventHub {
 				this.streams.delete(id);
 		this.gcTopics();
 		for (const topic of this.topics.values()) {
+			const len = topic.events.length;
+			if (!len) continue;
+			let cut = 0;
 			while (
-				topic.events.length &&
-				(now - topic.events[0]!.at > this.retainMs ||
-					topic.events.length > 1000)
-			)
-				topic.floor = topic.events.shift()!.seq;
+				cut < len &&
+				(now - topic.events[cut]!.at > this.retainMs || len - cut > 1000)
+			) {
+				cut++;
+			}
+			if (cut > 0) {
+				topic.floor = topic.events[cut - 1]!.seq;
+				topic.events.splice(0, cut);
+			}
 		}
 	}
 

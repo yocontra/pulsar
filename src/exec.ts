@@ -68,7 +68,7 @@ export class Limiter {
 	}
 
 	async run<T>(task: () => Promise<T>): Promise<T> {
-		if (this.active >= this.max)
+		while (this.active >= this.max)
 			await new Promise<void>((r) => this.queue.push(r));
 		this.active++;
 		// Starting a process blocks the loop briefly (fork/exec; 100 ms and more

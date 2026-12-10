@@ -1,12 +1,13 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import { driverFor } from "../harnesses/index.ts";
-import type {
-	PushPayload,
-	PushSettings,
-	PushSettingsRequest,
-	PushSubscribeRequest,
-	TurnNotifyMode,
+import {
+	type PushPayload,
+	type PushSettings,
+	type PushSettingsRequest,
+	type PushSubscribeRequest,
+	TURN_NOTIFY_MODES,
+	type TurnNotifyMode,
 } from "../http/wire.ts";
 import { daemonLog } from "../log.ts";
 import {
@@ -72,13 +73,7 @@ export interface PushOptions {
 const SUBJECT = "https://github.com/yocontra/pulsar";
 const MAX_SUBSCRIPTIONS = 50;
 const SECURITY_PUSH_MS = 60_000;
-const MODES = new Set<TurnNotifyMode>([
-	"off",
-	"errors",
-	"notify",
-	"sound",
-	"both",
-]);
+const MODES = new Set<TurnNotifyMode>(TURN_NOTIFY_MODES);
 /** Agent tokens remembered for `GET /push/turns/:ref`. */
 const MAX_REFS = 1000;
 
@@ -315,13 +310,21 @@ export class Push {
 			if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
 		}
 		const keys = generateVapidKeys();
-		await writeFile(file, `${JSON.stringify(keys)}\n`, {
-			mode: 0o600,
-			flag: "wx",
-		});
-		await chmod(file, 0o600);
-		this.keys = keys;
-		return keys;
+		try {
+			await writeFile(file, `${JSON.stringify(keys)}\n`, {
+				mode: 0o600,
+				flag: "wx",
+			});
+			await chmod(file, 0o600);
+			this.keys = keys;
+			return keys;
+		} catch (e) {
+			if ((e as NodeJS.ErrnoException).code === "EEXIST") {
+				this.keys = JSON.parse(await readFile(file, "utf8")) as VapidKeys;
+				return this.keys;
+			}
+			throw e;
+		}
 	}
 
 	/** `GET /push/key`. */
@@ -404,22 +407,29 @@ export class Push {
 		const db = this.o.store.db;
 		const turns =
 			req.turns !== undefined && MODES.has(req.turns) ? req.turns : undefined;
-		if (turns !== undefined)
+		const sets: string[] = [];
+		const vals: (string | number)[] = [];
+		if (turns !== undefined) {
+			sets.push("turns = ?");
+			vals.push(turns);
+		}
+		if (typeof req.inApp === "boolean") {
+			sets.push("in_app = ?");
+			vals.push(req.inApp ? 1 : 0);
+		}
+		if (typeof req.previews === "boolean") {
+			sets.push("previews = ?");
+			vals.push(req.previews ? 1 : 0);
+		}
+		if (typeof req.commandApprovals === "boolean") {
+			sets.push("command_approvals = ?");
+			vals.push(req.commandApprovals ? 1 : 0);
+		}
+		if (sets.length > 0) {
 			db.prepare(
-				"UPDATE push_subscriptions SET turns = ? WHERE endpoint = ?",
-			).run(turns, req.endpoint);
-		if (typeof req.inApp === "boolean")
-			db.prepare(
-				"UPDATE push_subscriptions SET in_app = ? WHERE endpoint = ?",
-			).run(req.inApp ? 1 : 0, req.endpoint);
-		if (typeof req.previews === "boolean")
-			db.prepare(
-				"UPDATE push_subscriptions SET previews = ? WHERE endpoint = ?",
-			).run(req.previews ? 1 : 0, req.endpoint);
-		if (typeof req.commandApprovals === "boolean")
-			db.prepare(
-				"UPDATE push_subscriptions SET command_approvals = ? WHERE endpoint = ?",
-			).run(req.commandApprovals ? 1 : 0, req.endpoint);
+				`UPDATE push_subscriptions SET ${sets.join(", ")} WHERE endpoint = ?`,
+			).run(...vals, req.endpoint);
+		}
 		const r = db
 			.prepare(
 				"SELECT turns, in_app, previews, command_approvals FROM push_subscriptions WHERE endpoint = ?",
@@ -520,6 +530,9 @@ export class Push {
 							body,
 						),
 					});
+					const resBody = (res as { body?: { cancel?: () => Promise<void> } })
+						.body;
+					await resBody?.cancel?.().catch(() => {});
 					if (res.status === 404 || res.status === 410) this.drop(endpoint);
 					else if (res.status >= 200 && res.status < 300) {
 						sent++;
@@ -535,9 +548,11 @@ export class Push {
 					)
 						this.mark(endpoint, false);
 				} catch (e) {
-					daemonLog(
-						`push to ${new URL(endpoint).host} failed: ${(e as Error).message}`,
-					);
+					let host = endpoint;
+					try {
+						host = new URL(endpoint).host;
+					} catch {}
+					daemonLog(`push to ${host} failed: ${(e as Error).message}`);
 				}
 			}),
 		);
@@ -551,13 +566,19 @@ export class Push {
 	}
 
 	private mark(endpoint: string, ok: boolean) {
-		this.o.store.db
-			.prepare(
-				ok
-					? "UPDATE push_subscriptions SET last_ok_at = ?, failures = 0 WHERE endpoint = ?"
-					: "UPDATE push_subscriptions SET failures = failures + 1 WHERE endpoint = ? AND ? IS NOT NULL",
-			)
-			.run(...(ok ? [this.now(), endpoint] : [endpoint, 1]));
+		if (ok) {
+			this.o.store.db
+				.prepare(
+					"UPDATE push_subscriptions SET last_ok_at = ?, failures = 0 WHERE endpoint = ?",
+				)
+				.run(this.now(), endpoint);
+		} else {
+			this.o.store.db
+				.prepare(
+					"UPDATE push_subscriptions SET failures = failures + 1 WHERE endpoint = ?",
+				)
+				.run(endpoint);
+		}
 		// A subscription that keeps failing is dead.
 		this.o.store.db
 			.prepare("DELETE FROM push_subscriptions WHERE failures >= 20")

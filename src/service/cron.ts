@@ -61,9 +61,22 @@ function parseField(
 	}
 	const values = new Set<number>();
 	for (const part of text.split(",")) {
+		if (!part) {
+			throw new RpcError(
+				"bad_request",
+				`Empty token in cron "${raw}" for ${label}.`,
+			);
+		}
 		const slashIdx = part.indexOf("/");
 		const rangePart = slashIdx === -1 ? part : part.slice(0, slashIdx);
-		const step = slashIdx === -1 ? 1 : Number(part.slice(slashIdx + 1));
+		const stepStr = slashIdx === -1 ? "" : part.slice(slashIdx + 1);
+		if (!rangePart || (slashIdx !== -1 && !stepStr)) {
+			throw new RpcError(
+				"bad_request",
+				`Invalid cron token "${part}" for ${label}.`,
+			);
+		}
+		const step = slashIdx === -1 ? 1 : Number(stepStr);
 		if (!Number.isInteger(step) || step <= 0) {
 			throw new RpcError(
 				"bad_request",
@@ -77,7 +90,7 @@ function parseField(
 			end = max;
 		} else if (rangePart.includes("-")) {
 			const [aRaw, bRaw, extra] = rangePart.split("-");
-			if (extra !== undefined) {
+			if (extra !== undefined || !aRaw || !bRaw) {
 				throw new RpcError(
 					"bad_request",
 					`Invalid cron range "${part}" for ${label}.`,
@@ -149,7 +162,7 @@ export function nextCronRun(expr: string, afterMs: number): number {
 	const spec = parseCron(expr);
 	// Start on the next whole minute boundary strictly after `afterMs`.
 	const start = new Date(Math.floor(afterMs / 60_000) * 60_000 + 60_000);
-	const limitMs = afterMs + 366 * 86_400_000;
+	const limitMs = afterMs + 1466 * 86_400_000;
 
 	const d = new Date(start.getTime());
 	while (d.getTime() <= limitMs) {

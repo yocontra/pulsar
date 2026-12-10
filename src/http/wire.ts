@@ -706,7 +706,14 @@ export interface TurnSummary {
 }
 
 /** Finish and fail notifications on one device: Settings' "Agent activity" select. */
-export type TurnNotifyMode = "off" | "errors" | "notify" | "sound" | "both";
+export const TURN_NOTIFY_MODES = [
+	"off",
+	"errors",
+	"notify",
+	"sound",
+	"both",
+] as const;
+export type TurnNotifyMode = (typeof TURN_NOTIFY_MODES)[number];
 
 /**
  * `POST /push/settings`: read (no fields) or change this browser's
@@ -2104,6 +2111,8 @@ export interface LaunchParams extends LaunchSettings {
 	prompt?: string;
 	/** The agent's name in Pulsar. */
 	name?: string;
+	/** Initial tags applied to the launched agent. */
+	tags?: string[];
 	/** Saved AgentProfile id or name whose defaults populate unset launch fields. */
 	profile?: string;
 	/** Copy detected `.env*` files into new worktrees (default true). */

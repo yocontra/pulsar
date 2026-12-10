@@ -9,7 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { exec, type Lane } from "../exec.ts";
 import type { CommitAttribution, TurnCheckpoint } from "../http/wire.ts";
 import { RpcError } from "../rpc.ts";
@@ -42,6 +42,23 @@ function insideRoot(root: string, relPath: string): string | null {
 		return null;
 	}
 	return candidate;
+}
+
+async function safeDeleteTarget(
+	realRoot: string,
+	relPath: string,
+): Promise<string | null> {
+	const abs = insideRoot(realRoot, relPath);
+	if (!abs) return null;
+	const existingParent = await realpath(dirname(abs)).catch(() => null);
+	if (
+		!existingParent ||
+		(existingParent !== realRoot &&
+			!existingParent.startsWith(`${realRoot}${sep}`))
+	) {
+		return null;
+	}
+	return abs;
 }
 
 async function git(
@@ -133,7 +150,7 @@ async function countFilesChanged(
 export class CheckpointService {
 	private readonly store: Store;
 	private readonly lastHeadByAgent = new Map<string, string>();
-	private readonly inFlight = new Set<string>();
+	private readonly inFlight = new Map<string, number>();
 
 	constructor(store: Store) {
 		this.store = store;
@@ -170,8 +187,8 @@ export class CheckpointService {
 				);
 			return null;
 		}
-		if (this.inFlight.has(agent.id) && !opts.strict) return null;
-		this.inFlight.add(agent.id);
+		if ((this.inFlight.get(agent.id) ?? 0) > 0 && !opts.strict) return null;
+		this.inFlight.set(agent.id, (this.inFlight.get(agent.id) ?? 0) + 1);
 		try {
 			const repoRoot = await resolveRepoRoot(agent.cwd, lane);
 			if (!repoRoot) {
@@ -276,7 +293,9 @@ export class CheckpointService {
 				createdAt: cp.createdAt,
 			};
 		} finally {
-			this.inFlight.delete(agent.id);
+			const next = (this.inFlight.get(agent.id) ?? 1) - 1;
+			if (next <= 0) this.inFlight.delete(agent.id);
+			else this.inFlight.set(agent.id, next);
 		}
 	}
 
@@ -401,12 +420,13 @@ export class CheckpointService {
 				{ lane },
 			);
 			if (added.ok) {
+				const realRoot = await realpath(repoRoot).catch(() => repoRoot);
 				const extras = added.stdout
 					.split("\n")
 					.map((l) => l.trim())
 					.filter(Boolean);
 				for (const rel of extras) {
-					const abs = insideRoot(repoRoot, rel);
+					const abs = await safeDeleteTarget(realRoot, rel);
 					if (abs) await rm(abs, { recursive: true, force: true });
 				}
 			}

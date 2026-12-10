@@ -7,6 +7,14 @@ import {
 } from "./harnesses/antigravity-wake.ts";
 import type { PublicAgent } from "./types.ts";
 
+function safeDisconnect() {
+	if (process.connected) {
+		try {
+			process.disconnect();
+		} catch {}
+	}
+}
+
 function detachWorker(worker: ReturnType<typeof fork>) {
 	if (worker.connected) {
 		try {
@@ -84,21 +92,27 @@ export async function startNativeWake(
 	const connected = await new Promise<boolean>((resolve) => {
 		const timer = setTimeout(() => finish(false), 3_000);
 		timer.unref();
-		const finish = (ok: boolean) => {
-			if (settled) return;
-			settled = true;
-			clearTimeout(timer);
-			resolve(ok);
-		};
-		worker.once("error", () => finish(false));
-		worker.once("exit", () => finish(false));
-		worker.once("message", (msg: unknown) => {
+		const onErr = () => finish(false);
+		const onExit = () => finish(false);
+		const onMsg = (msg: unknown) => {
 			const ok =
 				msg !== null &&
 				typeof msg === "object" &&
 				(msg as { ok?: unknown }).ok === true;
 			finish(ok);
-		});
+		};
+		const finish = (ok: boolean) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			worker.off("error", onErr);
+			worker.off("exit", onExit);
+			worker.off("message", onMsg);
+			resolve(ok);
+		};
+		worker.once("error", onErr);
+		worker.once("exit", onExit);
+		worker.once("message", onMsg);
 		worker.send({ harness, binding, waitReady: true }, (err) => {
 			if (err) finish(false);
 		});
@@ -113,25 +127,37 @@ export async function runNativeWakeWorker(): Promise<void> {
 		binding: NativeBinding;
 		waitReady?: boolean;
 	}>((resolve, reject) => {
-		process.once("message", resolve);
-		process.once("disconnect", () =>
-			reject(new Error("Native wake session closed.")),
-		);
+		const timer = setTimeout(() => {
+			cleanup();
+			reject(new Error("Native wake packet timeout."));
+		}, 5_000);
+		timer.unref();
+		const onMsg = (msg: {
+			harness: string;
+			binding: NativeBinding;
+			waitReady?: boolean;
+		}) => {
+			cleanup();
+			resolve(msg);
+		};
+		const onDisc = () => {
+			cleanup();
+			reject(new Error("Native wake session closed."));
+		};
+		const cleanup = () => {
+			clearTimeout(timer);
+			process.off("message", onMsg);
+			process.off("disconnect", onDisc);
+		};
+		process.once("message", onMsg);
+		process.once("disconnect", onDisc);
 	});
 	if (packet?.harness !== "antigravity" || !packet.binding) {
-		if (process.connected) {
-			try {
-				process.disconnect();
-			} catch {}
-		}
+		safeDisconnect();
 		return;
 	}
 	if (!packet.waitReady) {
-		if (process.connected) {
-			try {
-				process.disconnect();
-			} catch {}
-		}
+		safeDisconnect();
 		await serveAntigravityWake(packet.binding);
 		return;
 	}
@@ -141,10 +167,6 @@ export async function runNativeWakeWorker(): Promise<void> {
 				process.send?.({ ok, ...(error ? { error } : {}) });
 			} catch {}
 		}
-		if (process.connected) {
-			try {
-				process.disconnect();
-			} catch {}
-		}
+		safeDisconnect();
 	});
 }

@@ -187,19 +187,6 @@ export async function saveForgesConfig(
 	}
 
 	if (
-		input.jiraBaseUrl === null ||
-		input.jiraEmail === null ||
-		input.jiraApiToken === null
-	) {
-		if (
-			input.jiraBaseUrl === null &&
-			input.jiraEmail === null &&
-			input.jiraApiToken === null
-		) {
-			delete next.jira;
-		}
-	}
-	if (
 		input.jiraBaseUrl !== undefined ||
 		input.jiraEmail !== undefined ||
 		input.jiraApiToken !== undefined
@@ -861,7 +848,7 @@ export async function listForgeIssues(opts: {
 					"utf8",
 				).toString("base64");
 				const jql = q
-					? `statusCategory != Done AND summary ~ "${q.replace(/"/g, '\\"')}" ORDER BY updated DESC`
+					? `statusCategory != Done AND summary ~ "${q.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" ORDER BY updated DESC`
 					: "statusCategory != Done ORDER BY updated DESC";
 				try {
 					const res = await fetchImpl(

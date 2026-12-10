@@ -14,7 +14,6 @@ import {
 } from "../api/client.ts";
 import type {
 	AgentRow,
-	Approval,
 	AttentionItem,
 	Feature,
 	Hello,
@@ -22,6 +21,10 @@ import type {
 	Subscription,
 	TreeNode,
 } from "../api/types.ts";
+import {
+	type EndedApprovalRecord,
+	selectApprovalItem,
+} from "./approval-item.ts";
 import { reachable, reloadApp } from "./reach.ts";
 import { effect, signal } from "./signals.ts";
 import {
@@ -95,6 +98,8 @@ export const attention = signal<AttentionItem[]>([]);
 export const securityVersion = signal(0);
 /** Bumped on every `room` SSE event: open room views refresh live. */
 export const roomsVersion = signal(0);
+/** Bumped on every `lane` or `schedule` SSE event: Flight Deck refreshes live. */
+export const flightDeckVersion = signal(0);
 export const lastRoomEvent = signal<ServerEvents["room"] | null>(null);
 export function bumpRoomEvent(ev: ServerEvents["room"]) {
 	lastRoomEvent.value = ev;
@@ -115,44 +120,20 @@ export function setBadge(count: number) {
 }
 
 /** Approvals as the `approval` SSE event last showed them, by request id, with when it arrived. */
-export const approvals = signal<
-	Map<string, { approval: Approval; at: number }>
->(new Map());
-/** How long an ended approval keeps its card (showing the outcome). */
-const OUTCOME_MS = 60_000;
+export const approvals = signal<Map<string, EndedApprovalRecord>>(new Map());
 
 /**
  * The approval card for an agent: its pending prompt, or for a minute after
  * it ended, the outcome ("Answered on studio", "Allowed once by you…").
  */
 export function approvalItem(agentId: string): AttentionItem | undefined {
-	const pending = attention.value.find(
-		(a) => a.approval?.agentId === agentId || a.hitl?.agentId === agentId,
+	return selectApprovalItem(
+		agentId,
+		attention.value,
+		approvals.value.values(),
+		Date.now(),
+		findAgent,
 	);
-	if (pending) return pending;
-	const now = Date.now();
-	let ended: Approval | undefined;
-	let endedAt = 0;
-	for (const { approval: a, at } of approvals.value.values())
-		if (
-			a.agentId === agentId &&
-			a.state !== "pending" &&
-			now - at < OUTCOME_MS &&
-			at > endedAt
-		) {
-			ended = a;
-			endedAt = at;
-		}
-	const agent = ended && findAgent(agentId);
-	if (!ended || !agent) return undefined;
-	return {
-		id: `ended:${ended.requestId}`,
-		kind: "approval",
-		agent,
-		title: ended.outcome ?? "Approval",
-		createdAt: ended.createdAt,
-		approval: ended,
-	};
 }
 /** The agent's wait on a prompt only its terminal can answer (shown read-only). */
 export function terminalItem(agentId: string): AttentionItem | undefined {

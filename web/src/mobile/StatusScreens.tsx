@@ -78,7 +78,7 @@ const COPY: Record<
 	},
 };
 
-function Failure() {
+const Failure = observer(function Failure() {
 	const f = failure.value;
 	const [busy, setBusy] = useState(false);
 	if (!f) return null;
@@ -141,7 +141,7 @@ function Failure() {
 			)}
 		</IonContent>
 	);
-}
+});
 
 function Step({ n, children }: { n: number; children: ReactNode }) {
 	return (
@@ -156,7 +156,7 @@ function Step({ n, children }: { n: number; children: ReactNode }) {
 	);
 }
 
-function FirstRun() {
+const FirstRun = observer(function FirstRun() {
 	const h = hello.value;
 	return (
 		<IonContent className="p-status">
@@ -216,7 +216,7 @@ function FirstRun() {
 			</p>
 		</IonContent>
 	);
-}
+});
 
 function StatusScreensImpl({ kind }: { kind: "failure" | "first-run" }) {
 	return kind === "failure" ? <Failure /> : <FirstRun />;

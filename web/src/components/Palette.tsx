@@ -24,6 +24,7 @@ import {
 	paletteProviders,
 } from "../lib/registry.tsx";
 import { navigate } from "../lib/router.ts";
+import { observer } from "../lib/signals.ts";
 import { attention, can, recent } from "../lib/store.ts";
 import { showHelp, showQr, showSettings } from "./chrome.tsx";
 import { Layer } from "./desktop/Layer.tsx";
@@ -45,7 +46,11 @@ const ICO = "d-pal-ico";
  * Cmd-K: search machines, projects, agents and tags on the server, or run
  * an action. Arrow keys move, Enter opens, Esc closes.
  */
-export default function Palette({ onClose }: { onClose: () => void }) {
+const Palette = observer(function Palette({
+	onClose,
+}: {
+	onClose: () => void;
+}) {
 	const [q, setQ] = useState("");
 	const [res, setRes] = useState<SearchResponse | null>();
 	const [found, setFound] = useState<Record<string, PaletteSearch | null>>({});
@@ -501,4 +506,6 @@ export default function Palette({ onClose }: { onClose: () => void }) {
 			</footer>
 		</Layer>
 	);
-}
+});
+
+export default Palette;

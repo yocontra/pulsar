@@ -10,7 +10,13 @@ import {
 	WorkflowIcon,
 	XCircleIcon,
 } from "lucide-react";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import {
+	type FormEvent,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { ApiError, api, ProveCancelled, request } from "../../api/client.ts";
 import type {
 	LaneDetail,
@@ -26,7 +32,7 @@ import { ago, plural } from "../../ds/index.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
-import { roomsVersion, showToast } from "../../lib/store.ts";
+import { flightDeckVersion, showToast } from "../../lib/store.ts";
 import { PageShell } from "../../mobile/ui/PageShell.tsx";
 import "./flightdeck.css";
 
@@ -55,17 +61,19 @@ function pillTone(status: string): string {
 	return "";
 }
 
-function FlightDeckBody({
+const FlightDeckBody = observer(function FlightDeckBody({
 	initialTab,
 	mobile = false,
 }: {
 	initialTab?: Tab;
 	mobile?: boolean;
 }) {
-	const rev = roomsVersion.value;
+	const rev = flightDeckVersion.value;
 	const [tab, setTab] = useState<Tab>(initialTab ?? "lanes");
 	const [lanes, setLanes] = useState<LaneSummary[]>([]);
 	const [activeSlug, setActiveSlug] = useState<string | null>(null);
+	const activeSlugRef = useRef<string | null>(null);
+	activeSlugRef.current = activeSlug;
 	const [detail, setDetail] = useState<LaneDetail | null>(null);
 	const [schedules, setSchedules] = useState<ScheduleInfo[]>([]);
 	const [runsBySched, setRunsBySched] = useState<
@@ -112,10 +120,12 @@ function FlightDeckBody({
 			setSchedules(sRes.items);
 			setWorkflows(wRes.items);
 			setWfRuns(wrRes.items);
+			const cur = activeSlugRef.current;
 			const nextSlug =
-				activeSlug && lRes.items.some((x) => x.slug === activeSlug)
-					? activeSlug
+				cur && lRes.items.some((x) => x.slug === cur)
+					? cur
 					: (lRes.items[0]?.slug ?? null);
+			activeSlugRef.current = nextSlug;
 			setActiveSlug(nextSlug);
 			if (nextSlug) {
 				const d = await request<LaneDetail>(
@@ -130,7 +140,7 @@ function FlightDeckBody({
 		} finally {
 			setLoading(false);
 		}
-	}, [activeSlug]);
+	}, []);
 
 	useEffect(() => {
 		void rev;
@@ -138,10 +148,11 @@ function FlightDeckBody({
 	}, [rev, loadAll]);
 
 	async function selectLane(slug: string) {
+		activeSlugRef.current = slug;
 		setActiveSlug(slug);
 		try {
 			const d = await request<LaneDetail>(`/lanes/${encodeURIComponent(slug)}`);
-			setDetail(d);
+			if (activeSlugRef.current === slug) setDetail(d);
 		} catch (e) {
 			showToast(errText(e, "Failed to load lane."), "warn");
 		}
@@ -1041,7 +1052,7 @@ function FlightDeckBody({
 			)}
 		</div>
 	);
-}
+});
 
 export const FlightDeckDesktop = observer(function FlightDeckDesktop({
 	params,

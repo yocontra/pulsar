@@ -1214,9 +1214,18 @@ class Bridge {
 			if (
 				pending.sessionId === sessionId &&
 				pending.update.sessionUpdate === "config_option_update"
-			)
+			) {
+				this.setupBudget.metadata.count = Math.max(
+					0,
+					this.setupBudget.metadata.count - 1,
+				);
+				this.setupBudget.metadata.bytes = Math.max(
+					0,
+					this.setupBudget.metadata.bytes -
+						Buffer.byteLength(JSON.stringify(pending.update)),
+				);
 				this.controls.update(pending.update);
-			else this.setupUpdates.push(pending);
+			} else this.setupUpdates.push(pending);
 		}
 		this.startupConfig = true;
 		for (const kind of ["model", "effort"] as const) {
@@ -1837,6 +1846,7 @@ class Bridge {
 				!turn.providerPromptInFlight ||
 				turn.cancelled
 			) {
+				prompt.urgent = undefined;
 				this.queue.splice(index, 0, prompt);
 				deferred = true;
 				return;
@@ -2634,13 +2644,7 @@ class Bridge {
 			}
 			return turn?.cancelled ? undefined : turn;
 		}
-		if (
-			!this.ready ||
-			this.stopping ||
-			sessionId !== this.sessionId ||
-			this.turn?.cancelled
-		)
-			return;
+		if (sessionId !== this.sessionId || this.turn?.cancelled) return;
 		return (
 			this.turn ?? (this.detachedActivity ? this.detachedTurn() : undefined)
 		);
@@ -3508,6 +3512,7 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 				await kiloEvents.listen();
 			}
 		} catch (error) {
+			kiloEvents?.close();
 			await rm(identityDir, { recursive: true, force: true });
 			throw error;
 		}
@@ -3524,6 +3529,7 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 			);
 			mcpServers = [];
 		} catch (error) {
+			kiloEvents?.close();
 			await rm(identityDir, { recursive: true, force: true });
 			throw error;
 		}
@@ -3560,6 +3566,7 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 			args.push("--mcp-config", path);
 			mcpServers = [];
 		} catch (error) {
+			kiloEvents?.close();
 			await rm(identityDir, { recursive: true, force: true });
 			throw error;
 		}

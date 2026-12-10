@@ -198,7 +198,7 @@ export function registerPulsarTools(
 		} catch (e) {
 			if (e instanceof RpcError && e.code === "unknown_method")
 				throw new Error(
-					"the pulsar daemon is older than this tool; run `pulsar restart` after upgrading",
+					"the pulsar daemon is older than this tool; run `pulsar stop` after upgrading (it restarts on next use)",
 				);
 			throw e;
 		}

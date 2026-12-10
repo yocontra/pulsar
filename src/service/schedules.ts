@@ -38,7 +38,6 @@ export class SchedulesService {
 	) => Promise<ScheduleExecutionResult>;
 	private readonly onEvent?: (ev: ServerEvents["schedule"]) => void;
 	private readonly inFlight = new Set<string>();
-	private timer: ReturnType<typeof setInterval> | null = null;
 	private ticking = false;
 
 	constructor(opts: SchedulesOptions) {
@@ -46,20 +45,6 @@ export class SchedulesService {
 		this.now = opts.now ?? Date.now;
 		this.execute = opts.execute;
 		this.onEvent = opts.onEvent;
-	}
-
-	start(intervalMs = 5000): void {
-		if (this.timer) return;
-		this.timer = setInterval(() => {
-			void this.tick();
-		}, intervalMs);
-		this.timer.unref?.();
-	}
-
-	stop(): void {
-		if (!this.timer) return;
-		clearInterval(this.timer);
-		this.timer = null;
 	}
 
 	list(): ScheduleInfo[] {
@@ -268,6 +253,16 @@ export class SchedulesService {
 			this.inFlight.delete(s.id);
 		}
 		const finished = this.now();
+		if (!this.store.getSchedule(s.id)) {
+			return {
+				id: runId,
+				scheduleId: s.id,
+				startedAt: at,
+				finishedAt: finished,
+				status,
+				detail,
+			};
+		}
 		this.store.updateSchedule(
 			s.id,
 			{

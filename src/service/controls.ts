@@ -1518,7 +1518,7 @@ function modeParam(params: unknown, managed: boolean): string {
 	const m = (params as { mode?: unknown } | null)?.mode;
 	if (
 		typeof m !== "string" ||
-		!(managed ? validAcpModeId(m) : /^[A-Za-z]{1,40}$/.test(m))
+		!(managed ? validAcpModeId(m) : /^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(m))
 	)
 		throw new RpcError("bad_request", "mode must be a mode id");
 	return m;

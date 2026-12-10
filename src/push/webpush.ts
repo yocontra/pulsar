@@ -136,6 +136,8 @@ export function allowedEndpoint(endpoint: string): boolean {
 		return (
 			u.protocol === "https:" &&
 			!u.port &&
+			!u.username &&
+			!u.password &&
 			PUSH_HOSTS.some((re) => re.test(u.hostname))
 		);
 	} catch {

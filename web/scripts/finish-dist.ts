@@ -78,8 +78,19 @@ for (const f of files) {
 const build = hash.digest("hex").slice(0, 12);
 
 const indexPath = join(DIST, "index.html");
-const index = readFileSync(indexPath, "utf8");
-if (!index.includes("<head>")) throw new Error("index.html has no <head>");
+const rawIndex = readFileSync(indexPath, "utf8");
+if (!rawIndex.includes("<head>")) throw new Error("index.html has no <head>");
+// Keep only the primary entry stylesheet in <head>: Astro also emits <link rel="stylesheet">
+// for lazy route CSS (PhoneApp, SessionView, katex, etc.), which Vite's __vitePreload loads on demand.
+const entryCss = new Set(
+	entryStyles(DIST)
+		.slice(0, 1)
+		.map((f) => `/${relative(DIST, f)}`),
+);
+const index = rawIndex.replace(
+	/<link\b[^>]*\brel="stylesheet"[^>]*\bhref="([^"]+)"[^>]*>/g,
+	(tag, href: string) => (entryCss.has(href) ? tag : ""),
+);
 const entries = entryScripts();
 const preloads = [...closure(entries)]
 	.filter((f) => !entries.includes(f))
@@ -92,9 +103,20 @@ writeFileSync(
 		.replace("</head>", `${preloads}</head>`),
 );
 
-// Every script and stylesheet of the build (no fonts, maps or images: the
-// app runs without them). Entry styles first, then the rest by name.
-const appFiles = files.filter((f) =>
+// Precache the app shell, entry, both layout closures, and core offline screens
+// (`UsageView`, `DiagnosticsView`, etc.) so `sw.js` installs ~40 files (~300 KB br)
+// instead of all 400+ Shiki/Mermaid/KaTeX/diagram vendor chunks (which cache lazily on fetch).
+const coreRoots = files.filter((f) =>
+	/_app\/(DesktopApp|PhoneApp|UsageView|DiagnosticsView|NeedsPage|SettingsPage|Settings|Screens|Palette|ArchiveTray|desktop-home|data|ios-eager|md-eager|ios-lazy|md-lazy|ionic-lazy)\.[^/]+\.js$/.test(
+		relative(DIST, f),
+	),
+);
+const coreCss = files.filter((f) => {
+	const rel = relative(DIST, f);
+	return /^_app\/[^/]+\.css$/.test(rel) && !/^_app\/katex\./.test(rel);
+});
+const coreClosure = closure([...entries, ...coreRoots]);
+const appFiles = [...new Set([...coreCss, ...coreClosure])].filter((f) =>
 	/^_app\/[^/]+\.(js|css)$/.test(relative(DIST, f)),
 );
 if (!entries.every((f) => appFiles.includes(f)))

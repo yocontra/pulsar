@@ -118,3 +118,8 @@ export async function run(
 	if (r.ok) return r.stdout;
 	throw new Error(`${cmd} failed: ${r.error ?? "unknown error"}`);
 }
+
+/** Single-quotes a string for safe interpolation in POSIX `sh` commands. */
+export function shQuote(s: string): string {
+	return `'${s.replaceAll("'", "'\\''")}'`;
+}

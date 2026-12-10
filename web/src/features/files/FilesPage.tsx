@@ -226,7 +226,7 @@ export function Breadcrumb({
 
 export function CloseFileViewer({ agentId }: { agentId: string }) {
 	function close() {
-		const pages = stack.value;
+		const pages = stack.peek();
 		const origin = pages.findLastIndex(
 			(r) => r.view !== "page" || r.name !== "file" || r.arg !== agentId,
 		);

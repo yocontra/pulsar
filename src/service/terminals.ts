@@ -4,11 +4,13 @@ import { type FSWatcher, watch } from "node:fs";
 import { mkdtemp, open, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import type {
 	TerminalMode,
 	TerminalOpenParams,
 	TerminalSessionInfo,
 } from "../http/wire.ts";
+import { daemonLog } from "../log.ts";
 import { RpcError } from "../rpc.ts";
 import {
 	capture,
@@ -177,6 +179,19 @@ export class TerminalManager {
 		if (!s.alive) return;
 		s.alive = false;
 		s.exitCode = exitCode;
+		if (s.pollTimer) {
+			clearInterval(s.pollTimer);
+			s.pollTimer = undefined;
+		}
+		if (s.watcher) {
+			s.watcher.close();
+			s.watcher = undefined;
+		}
+		if (s.tempDir) {
+			const dir = s.tempDir;
+			s.tempDir = undefined;
+			void rm(dir, { recursive: true, force: true }).catch(() => {});
+		}
 		for (const sub of s.subscribers) {
 			try {
 				sub({ type: "exit", exitCode });
@@ -349,6 +364,7 @@ export class TerminalManager {
 		}
 
 		let aliveTicks = 0;
+		const logDecoder = new StringDecoder("utf8");
 		const flush = async () => {
 			if (s.readingLog || !s.alive || !s.logPath) return;
 			s.readingLog = true;
@@ -362,7 +378,7 @@ export class TerminalManager {
 						const { bytesRead } = await fh.read(buf, 0, toRead, s.logOffset);
 						if (bytesRead > 0) {
 							s.logOffset += bytesRead;
-							this.appendChunk(s, buf.subarray(0, bytesRead).toString("utf8"));
+							this.appendChunk(s, logDecoder.write(buf.subarray(0, bytesRead)));
 						}
 					} finally {
 						await fh.close();
@@ -382,19 +398,30 @@ export class TerminalManager {
 
 		try {
 			s.watcher = watch(dir, () => void flush());
+			s.watcher.on("error", (err) => {
+				daemonLog(`terminal watcher error: ${String(err)}`);
+			});
 		} catch {}
 		s.pollTimer = setInterval(() => void flush(), 120);
 		s.pollTimer.unref?.();
 
 		s.closeInternal = async () => {
-			if (s.pollTimer) clearInterval(s.pollTimer);
-			s.watcher?.close();
+			if (s.pollTimer) {
+				clearInterval(s.pollTimer);
+				s.pollTimer = undefined;
+			}
+			if (s.watcher) {
+				s.watcher.close();
+				s.watcher = undefined;
+			}
 			await pipePaneStop(pane, this.tmuxOpts).catch(() => {});
 			if (ownsSession && s.tmuxSession) {
 				await killSession(s.tmuxSession, this.tmuxOpts).catch(() => {});
 			}
 			if (s.tempDir) {
-				await rm(s.tempDir, { recursive: true, force: true }).catch(() => {});
+				const d = s.tempDir;
+				s.tempDir = undefined;
+				await rm(d, { recursive: true, force: true }).catch(() => {});
 			}
 		};
 	}
@@ -413,12 +440,15 @@ export class TerminalManager {
 		s.child = child;
 		this.appendChunk(s, `\x1b[32mpulsar\x1b[0m shell (${cwd})\r\n`);
 
-		const onBytes = (chunk: Buffer) => {
-			const text = chunk.toString("utf8").replace(/\r?\n/g, "\r\n");
-			this.appendChunk(s, text);
+		const makeOnBytes = () => {
+			const decoder = new StringDecoder("utf8");
+			return (chunk: Buffer) => {
+				const text = decoder.write(chunk).replace(/\r?\n/g, "\r\n");
+				this.appendChunk(s, text);
+			};
 		};
-		child.stdout.on("data", onBytes);
-		child.stderr.on("data", onBytes);
+		child.stdout.on("data", makeOnBytes());
+		child.stderr.on("data", makeOnBytes());
 		child.on("close", (code) => {
 			this.markExit(s, code ?? 0);
 		});
@@ -670,8 +700,13 @@ export class TerminalManager {
 					});
 					if (!first.alive) {
 						frame("exit", { exitCode: first.exitCode });
+						const wasClosed = closed;
 						stop();
-						controller.close();
+						if (!wasClosed) {
+							try {
+								controller.close();
+							} catch {}
+						}
 						return;
 					}
 				} catch (err) {
@@ -679,8 +714,13 @@ export class TerminalManager {
 						exitCode: 1,
 						error: err instanceof Error ? err.message : String(err),
 					});
+					const wasClosed = closed;
 					stop();
-					controller.close();
+					if (!wasClosed) {
+						try {
+							controller.close();
+						} catch {}
+					}
 					return;
 				}
 

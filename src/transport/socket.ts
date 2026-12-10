@@ -10,6 +10,7 @@ import {
 } from "../harnesses/antigravity-ident.ts";
 import { driverFor } from "../harnesses/index.ts";
 import { ompWorkerKind } from "../harnesses/simple-ident.ts";
+import { daemonLog } from "../log.ts";
 import { isPipe } from "../paths.ts";
 import { freshProcessSnapshot, processStart } from "../processes.ts";
 import { type Frame, RpcError, readFrames, writeFrame } from "../rpc.ts";
@@ -79,8 +80,16 @@ export class SocketTransport {
 		}
 		this.server = createServer((socket) => this.accept(socket));
 		await new Promise<void>((resolve, reject) => {
-			this.server!.once("error", reject);
-			this.server!.listen(this.path, () => resolve());
+			const server = this.server!;
+			const onListenErr = (err: Error) => reject(err);
+			server.once("error", onListenErr);
+			server.listen(this.path, () => {
+				server.off("error", onListenErr);
+				server.on("error", (err) => {
+					daemonLog(`socket server error: ${err.message}`);
+				});
+				resolve();
+			});
 		});
 		// A pipe's default ACL gives other users read access only, so they
 		// can't open it to talk; and a second listener can't take the name.
@@ -151,7 +160,23 @@ export class SocketTransport {
 		};
 		this.sockets.add(socket);
 		this.service.attach(caller);
-		readFrames(socket, (frame) => void this.onFrame(socket, caller, frame));
+		let helloInFlight: Promise<void> | null = null;
+		readFrames(socket, (frame) => {
+			if ("method" in frame && frame.method === "hello") {
+				const p = this.onFrame(socket, caller, frame);
+				helloInFlight = p;
+				void p.finally(() => {
+					if (helloInFlight === p) helloInFlight = null;
+				});
+				return;
+			}
+			if (helloInFlight) {
+				const gate = helloInFlight;
+				void gate.then(() => this.onFrame(socket, caller, frame));
+				return;
+			}
+			void this.onFrame(socket, caller, frame);
+		});
 		socket.on("error", () => {});
 		socket.on("close", () => {
 			this.sockets.delete(socket);

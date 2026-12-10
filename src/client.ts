@@ -236,7 +236,7 @@ export class DaemonClient {
 		});
 	}
 
-	on(event: string, fn: (data: unknown) => void) {
+	on(event: string, fn: (data: unknown) => void): void {
 		let set = this.listeners.get(event);
 		if (!set) {
 			set = new Set();
@@ -245,8 +245,19 @@ export class DaemonClient {
 		set.add(fn);
 	}
 
-	onClose(fn: () => void) {
+	off(event: string, fn: (data: unknown) => void): void {
+		const set = this.listeners.get(event);
+		if (!set) return;
+		set.delete(fn);
+		if (set.size === 0) this.listeners.delete(event);
+	}
+
+	onClose(fn: () => void): void {
 		this.closeHandlers.add(fn);
+	}
+
+	offClose(fn: () => void): void {
+		this.closeHandlers.delete(fn);
 	}
 
 	close() {

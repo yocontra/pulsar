@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process";
 import { chmod, lstat, readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import type { RepoScript, ScriptRunResult } from "../http/wire.ts";
 import { RpcError } from "../rpc.ts";
 
@@ -44,7 +45,6 @@ async function isSafeRegularFile(
 export async function detectEnvFiles(root: string): Promise<string[]> {
 	const found: string[] = [];
 	for (const name of ENV_CANDIDATES) {
-		if (/^\.env\.prod(uction)?(\.|$)/i.test(name)) continue;
 		const full = join(root, name);
 		if (await isSafeRegularFile(full, MAX_ENV_BYTES)) found.push(name);
 	}
@@ -258,17 +258,23 @@ export async function runConfiguredSetupCommand(
 }
 
 function appendCapped(
-	buf: { text: string; bytes: number; truncated: boolean },
+	buf: {
+		text: string;
+		bytes: number;
+		truncated: boolean;
+		decoder: StringDecoder;
+	},
 	chunk: Buffer,
 	maxBytes: number,
 ) {
 	if (buf.truncated) return;
 	const remaining = maxBytes - buf.bytes;
 	if (chunk.byteLength <= remaining) {
-		buf.text += chunk.toString("utf8");
+		buf.text += buf.decoder.write(chunk);
 		buf.bytes += chunk.byteLength;
 	} else {
-		buf.text += chunk.subarray(0, remaining).toString("utf8");
+		buf.text +=
+			buf.decoder.write(chunk.subarray(0, remaining)) + buf.decoder.end();
 		buf.text += "\n...[truncated]";
 		buf.bytes = maxBytes;
 		buf.truncated = true;
@@ -289,8 +295,18 @@ function runBoundedCommand(
 			stdio: ["ignore", "pipe", "pipe"],
 			env: process.env,
 		});
-		const out = { text: "", bytes: 0, truncated: false };
-		const err = { text: "", bytes: 0, truncated: false };
+		const out = {
+			text: "",
+			bytes: 0,
+			truncated: false,
+			decoder: new StringDecoder("utf8"),
+		};
+		const err = {
+			text: "",
+			bytes: 0,
+			truncated: false,
+			decoder: new StringDecoder("utf8"),
+		};
 		let timedOut = false;
 		let settled = false;
 

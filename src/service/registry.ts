@@ -58,6 +58,18 @@ const RESERVED_NAMES = RESERVED_ADDRESS_NAMES;
 /** How long a renamed agent still answers to its former name. */
 export const FORMER_NAME_MS = 15 * 60_000;
 
+export interface SetIdentityInput {
+	name?: string;
+	tagsAdd?: string[];
+	tagsRemove?: string[];
+	cwd?: string;
+	activity?: string | null;
+	summary?: string | null;
+	model?: string | null;
+	inbound?: InboundPolicy;
+	inheritFrom?: string;
+}
+
 const NO_GIT: GitInfo = { project: null, branch: null, worktree: null };
 
 /** Git info for each distinct folder, looked up concurrently (the exec lane bounds it). */
@@ -2332,7 +2344,7 @@ export class Registry {
 		this.events.emit("agent", { action: "update", agent: this.view(source) });
 	}
 
-	setIdentity(me: Agent, p: Record<string, unknown>) {
+	setIdentity(me: Agent, p: SetIdentityInput) {
 		if (typeof p.name === "string" && p.name.trim()) me.meta.nameFrom = "self";
 		if (typeof p.name === "string" && p.name.trim())
 			me.name = this.uniqueName(slug(p.name.trim()) || me.name, me.id);

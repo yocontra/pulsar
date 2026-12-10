@@ -154,13 +154,16 @@ interface FormKit {
 	fieldQuestions(form: unknown): Map<unknown, string>;
 }
 
-let formKit: Promise<FormKit | null> | null = null;
+const formKitCache = new Map<string, Promise<FormKit | null>>();
 
 /** Finds pi-tui next to the running omp (argv[1] is omp's cli.js). */
 export function loadFormKit(argv1 = process.argv[1]): Promise<FormKit | null> {
-	formKit ??= (async () => {
+	const key = argv1 ?? "";
+	const existing = formKitCache.get(key);
+	if (existing) return existing;
+	const pending = (async (): Promise<FormKit | null> => {
 		try {
-			const req = createRequire(await realpath(argv1 ?? ""));
+			const req = createRequire(await realpath(key));
 			const root = dirname(req.resolve("@oh-my-pi/pi-tui/package.json"));
 			const parse = await import(
 				pathToFileURL(join(root, "src/html-form/parse.ts")).href
@@ -171,17 +174,21 @@ export function loadFormKit(argv1 = process.argv[1]): Promise<FormKit | null> {
 			if (
 				typeof parse.parseHtmlForm !== "function" ||
 				typeof data.fieldQuestions !== "function"
-			)
+			) {
+				formKitCache.delete(key);
 				return null;
+			}
 			return {
 				parseHtmlForm: parse.parseHtmlForm,
 				fieldQuestions: data.fieldQuestions,
 			};
 		} catch {
+			formKitCache.delete(key);
 			return null;
 		}
 	})();
-	return formKit;
+	formKitCache.set(key, pending);
+	return pending;
 }
 
 const spans = (s: { text: string }[]) =>

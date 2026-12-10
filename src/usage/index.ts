@@ -388,8 +388,11 @@ export class Usage {
 	 * (`tzMinutes` east of UTC) otherwise, by harness and model.
 	 */
 	local(period: UsagePeriod, tzMinutes: number, now = Date.now()): LocalUsage {
-		const { from, bucket } = range(period, now, tzMinutes);
-		const off = tzMinutes * 60_000;
+		const tz = Number.isFinite(tzMinutes)
+			? Math.max(-840, Math.min(840, Math.trunc(tzMinutes)))
+			: 0;
+		const { from, bucket } = range(period, now, tz);
+		const off = tz * 60_000;
 		const t =
 			bucket === "hour"
 				? "hour"

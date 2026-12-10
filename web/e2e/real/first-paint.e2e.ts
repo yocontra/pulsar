@@ -10,12 +10,7 @@ import { revisitPaintsFromSnapshot } from "./first-paint.shared.ts";
  */
 
 const H = { "X-Pulsar": "1" };
-const READS = [
-	"/api/v1/hello",
-	"/api/v1/tree?",
-	"/api/v1/attention",
-	"/api/v1/recent",
-];
+const READS = ["/api/v1/bootstrap?"];
 
 test.describe("load path @real", () => {
 	test("the first reads start before the app's JS has loaded, each once @real", async ({
@@ -56,10 +51,15 @@ test.describe("load path @real", () => {
 				`${read} once`,
 			).toHaveLength(1);
 		}
-		// A first visit: the open machine's projects came with the tree.
-		expect(seen.find((p) => p.startsWith("/api/v1/tree?"))).toContain(
+		// A first visit: the open machine's projects came with the bootstrap tree.
+		expect(seen.find((p) => p.startsWith("/api/v1/bootstrap?"))).toContain(
 			"expand=default",
 		);
+		expect(
+			seen.filter((p) =>
+				/^\/api\/v1\/(?:hello|tree|attention|recent)(?:$|\?)/.test(p),
+			),
+		).toEqual([]);
 		await expect(
 			page.locator(`[data-node="m:${h.machineId}/p:demo"]`),
 		).toBeVisible();

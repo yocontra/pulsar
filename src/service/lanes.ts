@@ -79,27 +79,29 @@ export class LanesService {
 		}
 		const staged = this.prepareTaskBatch([], params.tasks ?? []);
 		const ts = this.now();
-		this.store.createLane({
-			slug,
-			title: title.slice(0, 200),
-			goal: params.goal?.trim().slice(0, 2000) || null,
-			roomSlug,
-			createdBy: caller.id ?? null,
-			now: ts,
-		});
-		for (const item of staged) {
-			this.store.addLaneTask({
-				id: item.id,
-				laneSlug: slug,
-				title: item.title,
-				description: item.description,
-				priority: item.priority,
-				deps: item.deps,
-				files: item.files,
-				maxAttempts: item.maxAttempts,
+		this.store.transaction(() => {
+			this.store.createLane({
+				slug,
+				title: title.slice(0, 200),
+				goal: params.goal?.trim().slice(0, 2000) || null,
+				roomSlug,
+				createdBy: caller.id ?? null,
 				now: ts,
 			});
-		}
+			for (const item of staged) {
+				this.store.addLaneTask({
+					id: item.id,
+					laneSlug: slug,
+					title: item.title,
+					description: item.description,
+					priority: item.priority,
+					deps: item.deps,
+					files: item.files,
+					maxAttempts: item.maxAttempts,
+					now: ts,
+				});
+			}
+		});
 		this.onEvent?.({ slug, action: "created" });
 		return this.get(slug)!;
 	}
@@ -114,20 +116,22 @@ export class LanesService {
 		const staged = this.prepareTaskBatch(existing, inputs);
 		const ts = this.now();
 		let lastId: string | undefined;
-		for (const item of staged) {
-			this.store.addLaneTask({
-				id: item.id,
-				laneSlug: clean,
-				title: item.title,
-				description: item.description,
-				priority: item.priority,
-				deps: item.deps,
-				files: item.files,
-				maxAttempts: item.maxAttempts,
-				now: ts,
-			});
-			lastId = item.id;
-		}
+		this.store.transaction(() => {
+			for (const item of staged) {
+				this.store.addLaneTask({
+					id: item.id,
+					laneSlug: clean,
+					title: item.title,
+					description: item.description,
+					priority: item.priority,
+					deps: item.deps,
+					files: item.files,
+					maxAttempts: item.maxAttempts,
+					now: ts,
+				});
+				lastId = item.id;
+			}
+		});
 		this.onEvent?.({ slug: clean, action: "updated", taskId: lastId });
 		return this.get(clean)!;
 	}
@@ -299,8 +303,15 @@ export class LanesService {
 	}
 
 	cancel(taskId: string): LaneTaskInfo {
+		const existing = this.store.getLaneTask(taskId);
+		if (!existing) throw new RpcError("not_found", `No task ${taskId}.`);
 		const updated = this.store.cancelLaneTask(taskId, this.now());
-		if (!updated) throw new RpcError("not_found", `No task ${taskId}.`);
+		if (!updated) {
+			throw new RpcError(
+				"conflict",
+				`Task ${taskId} is already ${existing.status}.`,
+			);
+		}
 		this.onEvent?.({
 			slug: updated.laneSlug,
 			action: "task",

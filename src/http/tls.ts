@@ -31,6 +31,12 @@ const SERVER_AUTH = "1.3.6.1.5.5.7.3.1";
 const APPLE_MAX_DAYS = 825;
 const DAY = 86_400_000;
 
+let cachedPublicRootCerts: X509Certificate[] | null = null;
+function publicRootCerts(): X509Certificate[] {
+	cachedPublicRootCerts ??= parseAll([...tls.rootCertificates]);
+	return cachedPublicRootCerts;
+}
+
 export interface CertReport {
 	/** No problem: the app can serve it (see `untrusted` for other nodes). */
 	ok: boolean;
@@ -175,7 +181,7 @@ export function inspectCert(
 		roots.some(
 			(r) => issuedBy(last, r) || last.fingerprint256 === r.fingerprint256,
 		);
-	const publicCa = vouches(parseAll([...tls.rootCertificates]));
+	const publicCa = vouches(publicRootCerts());
 	let extra: X509Certificate[] = [];
 	if (env.NODE_EXTRA_CA_CERTS) {
 		try {
@@ -238,15 +244,24 @@ export function watchTlsFiles(
 		);
 		return s.join("|");
 	};
+	let stopped = false;
 	let last: Promise<string> = sig();
 	const timer = setInterval(() => {
 		void (async () => {
+			if (stopped) return;
 			const before = await last;
 			const p = sig();
 			last = p;
-			if ((await p) !== before) onChange();
+			if (!stopped && (await p) !== before) {
+				try {
+					onChange();
+				} catch {}
+			}
 		})();
 	}, intervalMs);
 	timer.unref?.();
-	return () => clearInterval(timer);
+	return () => {
+		stopped = true;
+		clearInterval(timer);
+	};
 }

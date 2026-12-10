@@ -75,17 +75,18 @@ function validateRuleInput(input: CommandRuleInput, now: number): CommandRule {
 			`Guardrail pattern exceeds ${MAX_PATTERN_LEN} characters.`,
 		);
 	}
-	const match: CommandRuleMatch =
-		input.match === "contains" || input.match === "regex"
-			? input.match
-			: input.match === undefined || input.match === "prefix"
-				? "prefix"
-				: (() => {
-						throw new RpcError(
-							"bad_request",
-							`Invalid guardrail match "${String(input.match)}": use prefix, contains, or regex.`,
-						);
-					})();
+	const rawMatch = input.match ?? "prefix";
+	if (
+		rawMatch !== "prefix" &&
+		rawMatch !== "contains" &&
+		rawMatch !== "regex"
+	) {
+		throw new RpcError(
+			"bad_request",
+			`Invalid guardrail match "${String(input.match)}": use prefix, contains, or regex.`,
+		);
+	}
+	const match: CommandRuleMatch = rawMatch;
 	if (match === "regex") {
 		try {
 			new RegExp(pattern, "i");
@@ -96,17 +97,18 @@ function validateRuleInput(input: CommandRuleInput, now: number): CommandRule {
 			);
 		}
 	}
-	const action: CommandRuleAction =
-		input.action === "deny" ||
-		input.action === "confirm" ||
-		input.action === "allow"
-			? input.action
-			: (() => {
-					throw new RpcError(
-						"bad_request",
-						`Invalid guardrail action "${String(input.action)}": use deny, confirm, or allow.`,
-					);
-				})();
+	const rawAction = input.action;
+	if (
+		rawAction !== "deny" &&
+		rawAction !== "confirm" &&
+		rawAction !== "allow"
+	) {
+		throw new RpcError(
+			"bad_request",
+			`Invalid guardrail action "${String(input.action)}": use deny, confirm, or allow.`,
+		);
+	}
+	const action: CommandRuleAction = rawAction;
 	return {
 		id: input.id?.trim() || `gr_${randomUUID().slice(0, 8)}`,
 		pattern,
@@ -119,6 +121,24 @@ function validateRuleInput(input: CommandRuleInput, now: number): CommandRule {
 	};
 }
 
+const REGEX_CACHE = new Map<string, RegExp | null>();
+
+function cachedRegex(pattern: string): RegExp | null {
+	let re = REGEX_CACHE.get(pattern);
+	if (re !== undefined) return re;
+	try {
+		re = new RegExp(pattern, "i");
+	} catch {
+		re = null;
+	}
+	if (REGEX_CACHE.size >= 512) {
+		const first = REGEX_CACHE.keys().next().value;
+		if (first !== undefined) REGEX_CACHE.delete(first);
+	}
+	REGEX_CACHE.set(pattern, re);
+	return re;
+}
+
 function matchesRule(rule: CommandRule, command: string): boolean {
 	const cmd = command.trim();
 	const pat = rule.pattern.trim();
@@ -127,11 +147,7 @@ function matchesRule(rule: CommandRule, command: string): boolean {
 		return cmd.toLowerCase().includes(pat.toLowerCase());
 	}
 	if (rule.match === "regex") {
-		try {
-			return new RegExp(pat, "i").test(cmd);
-		} catch {
-			return false;
-		}
+		return cachedRegex(pat)?.test(cmd) ?? false;
 	}
 	// prefix: exact command, prefix ending with path/flag sep, or followed by whitespace.
 	const lcCmd = cmd.toLowerCase();
