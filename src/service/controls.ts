@@ -26,6 +26,7 @@ import type {
 	CommandEntry,
 	ControlResult,
 	ModeOption,
+	YoloResult,
 } from "../http/wire.ts";
 import { processSnapshot } from "../processes.ts";
 import { RpcError } from "../rpc.ts";
@@ -305,6 +306,10 @@ export class Controls {
 	private readonly checkGuardrail?: (
 		cmd: string,
 	) => import("../http/wire.ts").GuardrailHit | null;
+	private readonly yolo?: {
+		get: (agentId: string) => boolean;
+		set: (agentId: string, enabled: boolean, actor: Principal) => YoloResult;
+	};
 
 	constructor(deps: {
 		lookup: (id: string) => Agent | undefined;
@@ -318,6 +323,10 @@ export class Controls {
 		checkGuardrail?: (
 			cmd: string,
 		) => import("../http/wire.ts").GuardrailHit | null;
+		yolo?: {
+			get: (agentId: string) => boolean;
+			set: (agentId: string, enabled: boolean, actor: Principal) => YoloResult;
+		};
 		ports?: Partial<ControlPorts>;
 		catalog?: Partial<CatalogPorts>;
 	}) {
@@ -327,6 +336,7 @@ export class Controls {
 		this.invokeSkill = deps.invokeSkill;
 		this.hasAntigravityHook = deps.hasAntigravityHook;
 		this.checkGuardrail = deps.checkGuardrail;
+		this.yolo = deps.yolo;
 		this.sessions = deps.sessions;
 		this.ports = { ...realControlPorts, ...deps.ports };
 		if (deps.store) {
@@ -357,6 +367,15 @@ export class Controls {
 		deps.acting?.register("agents.mode", async ({ agent, params }) => {
 			const local = this.local(agent!);
 			return this.setMode(local, modeParam(params, local.meta.acp === "1"));
+		});
+		deps.acting?.register("agents.yolo", async ({ agent, params, user }) => {
+			const enabled = (params as { enabled?: unknown } | null)?.enabled;
+			if (typeof enabled !== "boolean")
+				throw new RpcError("bad_request", "enabled must be a boolean");
+			const local = this.local(agent!);
+			if (!this.yolo)
+				throw new RpcError("unsupported", "YOLO auto-approve is unavailable");
+			return this.yolo.set(local.id, enabled, user);
 		});
 		deps.acting?.register("agents.command", async ({ agent, params, user }) => {
 			const line = lineParam(params);
@@ -401,7 +420,24 @@ export class Controls {
 			this.readModes(agent),
 			this.codexPlans?.read(agent),
 		]);
-		return codexPlan ? { ...modes, codexPlan } : modes;
+		const yolo = this.yolo?.get(agent.id) ?? false;
+		const canYolo = !!this.yolo && this.canYolo(agent);
+		return {
+			...modes,
+			...(codexPlan ? { codexPlan } : {}),
+			...(yolo ? { yolo: true } : {}),
+			...(canYolo ? { canYolo: true } : {}),
+		};
+	}
+
+	private canYolo(agent: Agent): boolean {
+		if (agent.status === "gone" || isFolderGuess(agent)) return false;
+		if (agent.meta.acp === "1") return !!this.sessions.extensionFor(agent.id);
+		if (["claude", "antigravity", "codex", "opencode"].includes(agent.harness))
+			return true;
+		if (agent.harness === "omp" || agent.harness === "pi")
+			return !!this.sessions.extensionFor(agent.id);
+		return false;
 	}
 
 	/** `GET /agents/:id/commands`. Callers authorize first. */

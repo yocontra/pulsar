@@ -37,7 +37,7 @@ export interface CommandRuleInput {
 }
 
 /** Extract shell command text from a harness tool approval payload, or null. */
-export function extractCommandText(
+function directCommandText(
 	tool: string,
 	input: Record<string, unknown>,
 ): string | null {
@@ -61,6 +61,18 @@ export function extractCommandText(
 		const trimmed = raw.trim();
 		return trimmed || null;
 	}
+	return null;
+}
+
+export function extractCommandText(
+	tool: string,
+	input: Record<string, unknown>,
+): string | null {
+	const direct = directCommandText(tool, input);
+	if (direct) return direct;
+	const nested = input.arguments;
+	if (nested && typeof nested === "object" && !Array.isArray(nested))
+		return directCommandText(tool, nested as Record<string, unknown>);
 	return null;
 }
 

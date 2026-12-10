@@ -194,7 +194,10 @@ describe("authorize matrix", () => {
 		)
 			return "forbidden";
 		if (kind === "terminal" && op === "passkeys.register") return "forbidden";
-		if (kind === "agent" && (op === "presence.word" || op === "scripts.exec"))
+		if (
+			kind === "agent" &&
+			(op === "presence.word" || op === "scripts.exec" || op === "agent.yolo")
+		)
 			return "forbidden";
 		if (kind === "terminal" && agentOnly.has(op)) return "not_registered";
 		return null;

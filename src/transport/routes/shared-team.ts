@@ -337,6 +337,25 @@ export function registerSharedTeamRoutes(opts: {
 				),
 			);
 		});
+	team.post("/agents/:id/yolo", async (c) => {
+		requireSession(c.env.outer);
+		const id = c.req.param("id");
+		const raw = await jsonBody(c.env.outer);
+		if (!raw || typeof raw !== "object" || Array.isArray(raw))
+			throw new RpcError("bad_request", "the body must be an object");
+		const enabled = (raw as { enabled?: unknown }).enabled;
+		if (typeof enabled !== "boolean")
+			throw new RpcError("bad_request", "enabled must be a boolean");
+		return c.json(
+			await service.acting.runShared(
+				who(c.env.outer),
+				"agents.yolo",
+				target(id).agent.id,
+				{ enabled },
+				() => target(id),
+			),
+		);
+	});
 
 	api.get("/shared", (c) =>
 		c.json({
