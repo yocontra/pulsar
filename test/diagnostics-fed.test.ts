@@ -6,23 +6,12 @@ import {
 	setDefaultTimeout,
 	test,
 } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import {
-	Federation,
-	type FederationIntervals,
-} from "../src/federation/index.ts";
-import { PoolMembers } from "../src/federation/members.ts";
 import type {
 	DiagnosticsReport,
 	MachineDiagnostics,
 } from "../src/http/wire.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
 import { VERSION } from "../src/version.ts";
-import { FakeTailnet } from "./fake-tailnet.ts";
+import { createFedHarness, type FedNode } from "./fed-harness.ts";
 import { until } from "./helpers.ts";
 
 /**
@@ -34,34 +23,21 @@ import { until } from "./helpers.ts";
 
 setDefaultTimeout(20_000);
 
-const OWNER = "me@example.com";
-const FAST: Partial<FederationIntervals> = {
-	discoverMs: 150,
-	heartbeatMs: 200,
-	missed: 5,
-	coalesceMs: 30,
-	linkIdleMs: 60_000,
-	outboxTickMs: 40,
-	receiptTickMs: 40,
-	requestTimeoutMs: 2000,
-};
+/** The runners' clock: tests move it past the fresh-run throttle. */
+let clock = 1_000_000;
+const {
+	tailnet,
+	startNode: startFed,
+	stopAll,
+	discoverAll,
+	api,
+} = createFedHarness("diag-fed");
 
-interface Node {
-	name: string;
-	store: Store;
-	service: PulsarService;
-	http: HttpTransport;
-	fed: Federation;
+interface Node extends FedNode {
 	runs: number;
 	/** The next doctor run fails with this stderr. */
 	fail: string | null;
 }
-
-/** The runners' clock: tests move it past the fresh-run throttle. */
-let clock = 1_000_000;
-const tailnet = new FakeTailnet();
-const nodes: Node[] = [];
-const root = mkdtempSync(join(tmpdir(), "pulsar-diag-fed-"));
 
 /** What each node's fake doctor prints: a problem naming its home folder and a token. */
 function doctorJson(name: string) {
@@ -97,64 +73,40 @@ function doctorJson(name: string) {
 }
 
 async function startNode(name: string): Promise<Node> {
-	const dir = mkdtempSync(join(root, `${name}-`));
-	const store = new Store(join(dir, "pulsar.db"));
-	const node = { name, store, runs: 0, fail: null } as Node;
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: name,
-		push: { keyFile: join(dir, "vapid.json") },
-		approvals: { probe: () => null },
-		usage: { roots: () => ({}) as never, scan: false },
-		diagnostics: {
-			home: `/Users/${name}`,
-			now: () => clock,
-			doctor: async () => {
-				node.runs++;
-				if (node.fail) return { stdout: "", error: node.fail };
-				return { stdout: `${doctorJson(name)}\n`, error: null };
+	const state = { runs: 0, fail: null as string | null };
+	const n = await startFed(name, {
+		service: () => ({
+			usage: { roots: () => ({}) as never, scan: false },
+			diagnostics: {
+				home: `/Users/${name}`,
+				now: () => clock,
+				doctor: async () => {
+					state.runs++;
+					if (state.fail) return { stdout: "", error: state.fail };
+					return { stdout: `${doctorJson(name)}\n`, error: null };
+				},
+			},
+		}),
+	});
+	return Object.defineProperties(n, {
+		runs: { get: () => state.runs },
+		fail: {
+			get: () => state.fail,
+			set: (v: string | null) => {
+				state.fail = v;
 			},
 		},
-	});
-	const http = new HttpTransport(service, {
-		identity: tailnet.identity,
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 30 },
-	});
-	await http.listen();
-	const fed = new Federation(service, {
-		tailnet: tailnet.view(name),
-		members: new PoolMembers(null),
-		intervals: FAST,
-	});
-	http.fed = fed;
-	tailnet.serve(name, http.app, http.port, 7337);
-	service.start();
-	await fed.start();
-	Object.assign(node, { service, http, fed });
-	nodes.push(node);
-	return node;
-}
-
-async function api<T>(to: string, path: string) {
-	const res = await tailnet.request("phone", to, `/api/v1${path}`, {
-		headers: { "X-Pulsar": "1" },
-	});
-	return { status: res.status, body: (await res.json()) as T };
+	}) as Node;
 }
 
 let home: Node;
 let viewer: Node;
 
 beforeAll(async () => {
-	for (const n of ["home", "viewer", "phone"]) tailnet.add(n);
+	tailnet.add("phone");
 	home = await startNode("home");
 	viewer = await startNode("viewer");
-	for (const n of nodes) await n.fed.discover();
+	await discoverAll();
 	await until(
 		() =>
 			viewer.fed
@@ -164,15 +116,7 @@ beforeAll(async () => {
 	);
 });
 
-afterAll(async () => {
-	for (const n of nodes) {
-		n.fed.stop();
-		n.service.stop();
-		await n.http.close();
-		n.store.close();
-	}
-	rmSync(root, { recursive: true, force: true });
-});
+afterAll(stopAll);
 
 describe("diagnostics across the pool", () => {
 	test("GET /diagnostics lists every machine at once, running no doctor", async () => {

@@ -11,17 +11,10 @@ import {
 	appendFileSync,
 	copyFileSync,
 	mkdirSync,
-	mkdtempSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import {
-	Federation,
-	type FederationIntervals,
-} from "../src/federation/index.ts";
-import { PoolMembers } from "../src/federation/members.ts";
 import { readSse } from "../src/federation/sse.ts";
 import {
 	acpChildrenIndexPath,
@@ -46,74 +39,20 @@ import type {
 	TreeNode,
 } from "../src/http/wire.ts";
 import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
 import type { TranscriptEvent } from "../src/transcripts/types.ts";
-import { HttpTransport } from "../src/transport/http.ts";
 import type { Agent, DeliveredMessage } from "../src/types.ts";
-import { FakeTailnet } from "./fake-tailnet.ts";
+import {
+	createFedHarness,
+	type FedNodeStartOptions,
+	type FedNode as Node,
+} from "./fed-harness.ts";
 import { cleanupRepos, g, gitRepo } from "./git-repo.ts";
-import { registration, restoreEnv, until } from "./helpers.ts";
+import { restoreEnv, until } from "./helpers.ts";
 import { rec, writeClaudeSub, writeClaudeTeam } from "./subagent-fixtures.ts";
 import { SoftAuthenticator } from "./webauthn.ts";
 
 setDefaultTimeout(20_000);
 
-const OWNER = "me@example.com";
-/** The user in the app on a node, with a verified passkey session. */
-const VERIFIED = {
-	kind: "human" as const,
-	login: OWNER,
-	node: "phone",
-	verified: true,
-};
-/** The tailnet's shared WebAuthn RP id (the registrable domain of `*.tail-fake.ts.net`). */
-const TAILNET_RP = "tail-fake.ts.net";
-/** A node's app origin, exactly as the home node expects it for a relayed ceremony. */
-const originOf = (name: string) => `https://${name}.tail-fake.ts.net:7337`;
-const rpOf = (name: string) => ({
-	rpId: TAILNET_RP,
-	origins: [originOf(name)],
-});
-/** The phone's passkey for each home node (enrolled there, with that node's own code). */
-const phoneKeys = new Map<string, SoftAuthenticator>();
-async function enrollOn(n: Node): Promise<SoftAuthenticator> {
-	const known = phoneKeys.get(n.name);
-	if (known) return known;
-	const auth = new SoftAuthenticator({
-		origin: originOf(n.name),
-		rpId: TAILNET_RP,
-	});
-	const pk = n.service.approvals.passkeys;
-	const options = await pk.registrationOptions(OWNER, rpOf(n.name), {
-		label: "iPhone",
-	});
-	await pk.verifyRegistration(OWNER, rpOf(n.name), auth.register(options));
-	phoneKeys.set(n.name, auth);
-	return auth;
-}
-/** Stop on `via`'s app for an agent on `home`: options from home, Face ID, home verifies. */
-async function relayedStop(via: Node, home: Node, address: string) {
-	const auth = await enrollOn(home);
-	const user = { kind: "human" as const, login: OWNER, node: "phone" };
-	const options = (await via.service.stopOptions(user, address)) as {
-		challenge: string;
-	};
-	const assertion = auth.assert(options, { origin: originOf(via.name) });
-	return via.service.stopAgent(user, address, assertion);
-}
-const FAST: Partial<FederationIntervals> = {
-	discoverMs: 150,
-	// Down after ~1 s without contact: long enough that a loaded machine's
-	// event-loop stalls do not drop links mid-test.
-	heartbeatMs: 200,
-	missed: 5,
-	coalesceMs: 30,
-	linkIdleMs: 60_000,
-	outboxTickMs: 40,
-	receiptTickMs: 40,
-	requestTimeoutMs: 2000,
-};
 const PI = join(
 	import.meta.dir,
 	"fixtures",
@@ -123,167 +62,52 @@ const PI = join(
 );
 const parse = (driverFor("pi") as HarnessDriver).transcript!.parse;
 
-interface Node {
-	name: string;
-	dir: string;
-	store: Store;
-	service: PulsarService;
-	http: HttpTransport;
-	fed: Federation;
-	members: PoolMembers;
-	files: Map<string, string>;
-}
+const {
+	OWNER,
+	TAILNET_RP,
+	VERIFIED,
+	tailnet,
+	phoneKeys,
+	originOf,
+	rpOf,
+	startNode: startFedNode,
+	stopNode,
+	stopAll,
+	allow,
+	agent: fedAgent,
+	api,
+	enrollOn,
+	relayedStop,
+} = createFedHarness("fed");
 
-const tailnet = new FakeTailnet();
-const nodes = new Map<string, Node>();
-
-async function startNode(
-	name: string,
-	opts: {
-		protocol?: [number, number];
-		features?: string[];
-		intervals?: Partial<FederationIntervals>;
-		feedLog?: number;
-		owner?: string;
-		/** Reuse a stopped node's folder (its database): a restart. */
-		dir?: string;
-		/** The port it serves on in the fake tailnet. */
-		tsPort?: number;
-	} = {},
-): Promise<Node> {
-	const dir = opts.dir ?? mkdtempSync(join(tmpdir(), `pulsar-fed-${name}-`));
-	const store = new Store(join(dir, "pulsar.db"));
-	const files = new Map<string, string>();
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: name,
-		push: { keyFile: join(dir, "vapid.json") },
-		approvals: { probe: () => null },
-		changes: { pollMs: 150, debounceMs: 20 },
-		transcripts: {
-			pollMs: 20,
-			resolve: (agent) => {
-				const path = agent.sessionId ? files.get(agent.sessionId) : undefined;
-				return path ? { source: { kind: "file", path }, parse } : null;
-			},
-		},
-	});
-	const http = new HttpTransport(service, {
-		identity: tailnet.identity,
-		owner: opts.owner ?? OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 30 },
-	});
-	await http.listen();
-	const members = new PoolMembers(null);
-	const fed = new Federation(service, {
-		tailnet: tailnet.view(name),
+const startNode = (name: string, opts: FedNodeStartOptions = {}) =>
+	startFedNode(name, {
+		...opts,
 		...(name.startsWith("teams-") && {
-			sharedOperator: (node: { name: string; userId: string | null }) =>
+			sharedOperator: (node) =>
 				node.name.startsWith("teams-") ? `test/${node.userId}` : null,
 		}),
-		members,
-		intervals: { ...FAST, ...opts.intervals },
-		...(process.env.FEDLOG
-			? { log: (l: string) => console.log(`[${name}]`, l) }
-			: {}),
-		...(opts.owner ? { owner: opts.owner } : {}),
-		...(opts.protocol ? { protocol: opts.protocol } : {}),
-		...(opts.features && { features: opts.features }),
-		...(opts.feedLog ? { feedLog: opts.feedLog } : {}),
-		...(opts.tsPort ? { port: opts.tsPort } : {}),
+		service: (_dir, files) => ({
+			changes: { pollMs: 150, debounceMs: 20 },
+			transcripts: {
+				pollMs: 20,
+				resolve: (a) => {
+					const path = a.sessionId ? files.get(a.sessionId) : undefined;
+					return path ? { source: { kind: "file", path }, parse } : null;
+				},
+			},
+		}),
 	});
-	http.fed = fed;
-	if (!tailnet.nodes.has(name)) tailnet.add(name);
-	tailnet.serve(name, http.app, http.port, opts.tsPort ?? 7337);
-	service.start();
-	const node = { name, dir, store, service, http, fed, members, files };
-	nodes.set(name, node);
-	await fed.start();
-	return node;
-}
-
-/** `pulsar mesh allow <name>` on node `n`, by the tailnet node's stable id. */
-function allow(n: Node, name: string) {
-	const t = tailnet.nodes.get(name)!;
-	n.members.set({
-		nodeId: t.nodeId,
-		name,
-		login: t.login,
-		verdict: "allow",
-		at: Date.now(),
-	});
-}
-
-async function stopNode(n: Node, keep = false) {
-	n.fed.stop();
-	n.service.stop();
-	await n.http.close();
-	n.store.close();
-	if (!keep) rmSync(n.dir, { recursive: true, force: true });
-	nodes.delete(n.name);
-}
 
 /** A connected extension-role agent: it receives pushes and can send, ask and reply. */
-function agent(n: Node, name: string, project = "demo", sessionId?: string) {
-	const controller = new AbortController();
-	const pushes: Array<{ message: DeliveredMessage; text: string }> = [];
-	const caller: Caller = {
-		principal: { kind: "terminal" },
-		closed: controller.signal,
-		emit: (event, data) => {
-			if (event === "push")
-				pushes.push(data as { message: DeliveredMessage; text: string });
-			if (event === "interrupt")
-				setImmediate(() =>
-					n.service.handle(caller, "interrupt_result", {
-						requestId: (data as { requestId: string }).requestId,
-						result: "interrupted",
-					}),
-				);
-		},
-	};
-	n.service.attach(caller);
-	n.service.setRole(caller, "extension");
-	const a = n.service.registerAgent(
-		caller,
-		registration({
-			name,
-			project,
-			cwd: `/work/${project}`,
-			tags: [`project:${project}`],
-			...(sessionId ? { sessionId } : {}),
-		}),
-	);
-	return {
-		agent: a,
-		pushes,
-		caller,
-		call: (method: string, p: Record<string, unknown>) =>
-			n.service.handle(caller, method, p),
-		close: () => controller.abort(),
-	};
-}
-
-/** The user in a browser on `from`, calling `to`'s API. */
-async function api<T = Record<string, unknown>>(
-	to: string,
-	path: string,
-	init: RequestInit = {},
-	from = "phone",
-) {
-	const res = await tailnet.request(from, to, `/api/v1${path}`, {
-		...init,
-		headers: {
-			"X-Pulsar": "1",
-			...(init.body ? { "Content-Type": "application/json" } : {}),
-		},
+const agent = (n: Node, name: string, project = "demo", sessionId?: string) =>
+	fedAgent(n, {
+		name,
+		project,
+		cwd: `/work/${project}`,
+		tags: [`project:${project}`],
+		...(sessionId ? { sessionId } : {}),
 	});
-	return { status: res.status, body: (await res.json()) as T };
-}
 
 function pi(n: Node, sessionId: string, name: string): Agent {
 	const file = join(n.dir, `${sessionId}.jsonl`);
@@ -333,7 +157,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	for (const x of Object.values(agents)) x.close();
-	for (const n of [...nodes.values()]) await stopNode(n);
+	await stopAll();
 	cleanupRepos();
 });
 

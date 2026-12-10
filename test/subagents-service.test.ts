@@ -1,12 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { claudeSessionDir } from "../src/harnesses/claude-subagents.ts";
 import { driverFor } from "../src/harnesses/index.ts";
 import type { FoundSubagent, HarnessDriver } from "../src/harnesses/types.ts";
-import { StaticIdentity } from "../src/http/identity.ts";
 import type {
 	AgentRow,
 	AgentsPage,
@@ -19,9 +16,10 @@ import { PulsarService } from "../src/service/index.ts";
 import { DONE_KEEP_MS } from "../src/service/subagents.ts";
 import { Store } from "../src/store.ts";
 import type { TranscriptEvent } from "../src/transcripts/types.ts";
-import { HttpTransport } from "../src/transport/http.ts";
 import type { Agent } from "../src/types.ts";
+import { g } from "./git-repo.ts";
 import { restoreEnv, until } from "./helpers.ts";
+import { createHttpRig } from "./http-harness.ts";
 import {
 	agentRecord,
 	rec,
@@ -36,61 +34,42 @@ import {
  * that never claims a delivery the harness can't make.
  */
 
-const OWNER = "me@example.com";
 const SESSION = "0000cccc-1111-4222-8333-444455556666";
 const CWD = "/work/subs";
-const dir = mkdtempSync(join(tmpdir(), "pulsar-subagents-svc-"));
 const savedConfig = process.env.CLAUDE_CONFIG_DIR;
+let rig: Awaited<ReturnType<typeof createHttpRig>>;
+let dir: string;
 let store: Store;
 let service: PulsarService;
-let http: HttpTransport;
 let base: string;
 let lead: Agent;
 let sessionDir: string;
 
-function api(path: string, init: RequestInit = {}) {
-	return fetch(`${base}${path}`, {
-		...init,
-		headers: {
-			"X-Pulsar": "1",
-			...(init.body ? { "Content-Type": "application/json" } : {}),
-		},
-	});
-}
-
+const api = (path: string, init?: RequestInit) => rig.api(path, init);
 const enc = encodeURIComponent;
 
 beforeAll(async () => {
-	process.env.CLAUDE_CONFIG_DIR = join(dir, "claude");
-	store = new Store(join(dir, "pulsar.db"));
-	service = new PulsarService({
-		store,
-		scan: false,
-		machine: "studio",
-		transcripts: { pollMs: 20 },
+	rig = await createHttpRig({
+		prefix: "subagents-svc",
+		tempDir: true,
+		service: (d) => {
+			process.env.CLAUDE_CONFIG_DIR = join(d!, "claude");
+			return { transcripts: { pollMs: 20 } };
+		},
+		http: { hub: { coalesceMs: 30 } },
 	});
-	http = new HttpTransport(service, {
-		identity: new StaticIdentity(OWNER, "phone"),
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 30 },
-	});
-	await http.listen();
-	base = `http://127.0.0.1:${http.port}`;
+	dir = rig.dir!;
+	store = rig.store;
+	service = rig.service;
+	base = rig.base;
 	service.start();
-	lead = service.registry.upsert({
+	lead = rig.seedAgent({
 		harness: "claude",
 		sessionId: SESSION,
-		pid: null,
 		cwd: CWD,
 		project: "subs",
-		branch: "main",
 		tags: ["project:subs"],
 		name: "lead",
-		meta: {},
-		registered: false,
 		status: "busy",
 	});
 	sessionDir = claudeSessionDir(CWD, SESSION)!;
@@ -119,17 +98,14 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	await http.close();
-	service.stop();
-	store.close();
+	await rig.close();
 	restoreEnv("CLAUDE_CONFIG_DIR", savedConfig);
-	rmSync(dir, { recursive: true, force: true });
 });
 
 describe("subagents are not agents", () => {
 	test("child records and transcript links use each declared worktree and actual model", async () => {
 		const cwd = join(dir, "child worktree");
-		execFileSync("git", ["init", "-qb", "task/current", cwd]);
+		g(dir, "init", "-qb", "task/current", cwd);
 		const folder = claudeSessionDir(CWD, "feed1234")!;
 		const scratch = new Store(join(dir, "worktrees.db"));
 		const local = new PulsarService({ store: scratch, scan: false });

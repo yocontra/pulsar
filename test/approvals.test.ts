@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { claudeLocalAnswer } from "../src/harnesses/claude-approvals.ts";
-import { RpcError } from "../src/rpc.ts";
 import type {
 	ApprovalRequest,
 	HookDecision,
@@ -13,6 +12,8 @@ import { grantRules, sessionGrant } from "../src/service/approvals.ts";
 import type { Caller, Principal } from "../src/service/caller.ts";
 import { PulsarService } from "../src/service/index.ts";
 import { MIGRATIONS, SCHEMA_VERSION, Store } from "../src/store.ts";
+import { errorCodeOf } from "./helpers.ts";
+import { createServiceRig } from "./http-harness.ts";
 import { SoftAuthenticator } from "./webauthn.ts";
 
 const ORIGIN = "http://localhost:4100";
@@ -33,29 +34,20 @@ afterEach(() => {
 function setup(
 	opts: ConstructorParameters<typeof PulsarService>[0]["approvals"] = {},
 ) {
-	const store = new Store(":memory:");
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: "studio",
-		approvals: { probe: () => null, answerable: () => true, ...opts },
+	const rig = createServiceRig({
+		service: {
+			approvals: { probe: () => null, answerable: () => true, ...opts },
+		},
 	});
-	cleanups.push(() => {
-		service.stop();
-		store.close();
-	});
-	const agent = service.registry.upsert({
+	cleanups.push(rig.close);
+	const agent = rig.seedAgent({
 		harness: "claude",
 		sessionId: "sess-1",
-		pid: null,
 		cwd: "/repo",
 		project: "repo",
-		branch: "main",
-		tags: [],
-		meta: {},
 		registered: true,
 	});
-	return { service, store, agent };
+	return { service: rig.service, store: rig.store, agent };
 }
 
 function hook(agentId: string) {
@@ -87,6 +79,7 @@ const BASH: ApprovalRequest = {
 };
 
 async function enroll(service: PulsarService, label = "iPhone") {
+	const { SoftAuthenticator } = await import("./webauthn.ts");
 	const auth = new SoftAuthenticator({ origin: ORIGIN, rpId: "localhost" });
 	const options = await service.approvals.passkeys.registrationOptions(
 		"me@example.com",
@@ -125,14 +118,7 @@ async function signed(
 	return auth.assert((options as { options: { challenge: string } }).options);
 }
 
-async function code(p: Promise<unknown>): Promise<string | null> {
-	try {
-		await p;
-		return null;
-	} catch (e) {
-		return e instanceof RpcError ? e.code : String(e);
-	}
-}
+const code = (p: Promise<unknown>) => errorCodeOf(p, null);
 
 describe("approvals", () => {
 	test("overlapping Claude dialogs cannot be dismissed by session status or a duplicate tool result", async () => {

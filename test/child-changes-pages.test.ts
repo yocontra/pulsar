@@ -1,20 +1,17 @@
 import { expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
 	ChildHistoryWindows,
 	type ChildPage,
 	childChanges,
 } from "../src/service/child-changes.ts";
 import type { TranscriptEvent } from "../src/transcripts/types.ts";
+import { g } from "./git-repo.ts";
+import { withTempDir } from "./helpers.ts";
 import { agentRecord } from "./subagent-fixtures.ts";
 
-test("child changes page forward without skipping results separated from older calls", async () => {
-	const cwd = await mkdtemp(join(tmpdir(), "pulsar-changes-pages-"));
-	try {
-		execFileSync("git", ["init", "-q", cwd]);
+test("child changes page forward without skipping results separated from older calls", () =>
+	withTempDir("pulsar-changes-pages-", async (cwd) => {
+		g(cwd, "init", "-q");
 		const agent = agentRecord({ id: "claude:parent/sub:writer", cwd });
 		const result = (key: string, failed: boolean): TranscriptEvent => ({
 			id: `result-${key}`,
@@ -81,7 +78,4 @@ test("child changes page forward without skipping results separated from older c
 			}
 			expect(visited).toEqual(Array.from({ length: 33 }, (_, i) => i));
 		}
-	} finally {
-		await rm(cwd, { recursive: true, force: true });
-	}
-});
+	}));

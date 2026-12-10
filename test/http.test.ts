@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	brotliCompressSync,
@@ -17,24 +16,27 @@ import type {
 	AttentionList,
 	Hello,
 	Page,
-	SessionOptionsResponse,
-	SessionVerifyResponse,
 	TreePage,
 } from "../src/http/wire.ts";
 import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
+import type { PulsarService } from "../src/service/index.ts";
 import type { AgentRow, TreeNode } from "../src/service/views.ts";
-import { Store } from "../src/store.ts";
+import type { Store } from "../src/store.ts";
 import { HttpTransport } from "../src/transport/http.ts";
 import type { Agent } from "../src/types.ts";
-import { registration, until } from "./helpers.ts";
-import { SoftAuthenticator } from "./webauthn.ts";
+import { until } from "./helpers.ts";
+import {
+	createHttpRig,
+	startSession as httpStartSession,
+	DEFAULT_OWNER as OWNER,
+	type SseEvent,
+} from "./http-harness.ts";
 
-const OWNER = "me@example.com";
 const PROJECTS = 20;
 const PER_PROJECT = 100;
 const HARNESSES = ["alpha", "beta", "gamma", "delta"];
 
+let rig: Awaited<ReturnType<typeof createHttpRig>>;
 let dir: string;
 let store: Store;
 let service: PulsarService;
@@ -45,6 +47,7 @@ const interrupts: Array<{ requestId: string }> = [];
 const controls: Array<{ kind: string; line?: string }> = [];
 let extCaller: Caller;
 let extAgent: Agent;
+let sessionToken = "";
 let n = 0;
 
 function project(i: number) {
@@ -54,10 +57,9 @@ function project(i: number) {
 /** A synthetic agent with no push path (its harness has no driver). */
 function addAgent(p: string, harness = HARNESSES[n % HARNESSES.length]!) {
 	const i = n++;
-	return service.registry.upsert({
+	return rig.seedAgent({
 		harness,
 		sessionId: `s${i}`,
-		pid: null,
 		cwd: `/work/${p}`,
 		project: p,
 		branch: i % 3 === 0 ? "main" : `feat-${i % 7}`,
@@ -67,78 +69,18 @@ function addAgent(p: string, harness = HARNESSES[n % HARNESSES.length]!) {
 			...(i % 50 === 0 ? ["role:reviewer"] : []),
 		],
 		name: `${harness}-${i}`,
-		meta: {},
-		registered: false,
 		status: "idle",
 		model: i % 2 ? "claude-fable-5-2" : "gpt-5.5",
 	});
 }
 
-function api(path: string, init: RequestInit = {}) {
-	return fetch(`${base}${path}`, {
-		...init,
-		headers: {
-			"X-Pulsar": "1",
-			...(init.body ? { "Content-Type": "application/json" } : {}),
-			...(init.headers as Record<string, string> | undefined),
-		},
-	});
-}
-
-async function json<T = Record<string, unknown>>(
-	path: string,
-	init?: RequestInit,
-) {
-	const res = await api(path, init);
-	return { status: res.status, body: (await res.json()) as T, res };
-}
-
-function post(path: string, body: unknown) {
-	return json(path, { method: "POST", body: JSON.stringify(body) });
-}
-
-/** A POST with the passkey session (the user confirmed with Face ID / Touch ID). */
-function postAs(path: string, body: unknown) {
-	return json(path, {
-		method: "POST",
-		body: JSON.stringify(body),
-		headers: { Authorization: `Bearer ${sessionToken}` },
-	});
-}
-
-let sessionToken = "";
-
-/** Registers a software passkey and signs a passkey session with it. */
-async function startSession(origin = base): Promise<string> {
-	const headers = {
-		"X-Pulsar": "1",
-		"Content-Type": "application/json",
-		Origin: origin,
-	};
-	const call = async <T>(path: string, body: unknown) =>
-		(await (
-			await fetch(`${origin}/api/v1${path}`, {
-				method: "POST",
-				headers,
-				body: JSON.stringify(body),
-			})
-		).json()) as T;
-	const key = new SoftAuthenticator({ origin, rpId: "localhost" });
-	const reg = await call<{ options: never }>("/passkeys/register/options", {
-		label: "MacBook",
-	});
-	await call("/passkeys/register/verify", {
-		response: key.register(reg.options),
-	});
-	const o = await call<SessionOptionsResponse>("/session/options", {
-		device: "MacBook",
-	});
-	const v = await call<SessionVerifyResponse>("/session/verify", {
-		requestId: o.requestId,
-		assertion: key.assert(o.options as never),
-	});
-	return v.token;
-}
+const api = (path: string, init?: RequestInit) => rig.api(path, init);
+const json = <T = Record<string, unknown>>(path: string, init?: RequestInit) =>
+	rig.json<T>(path, init);
+const post = (path: string, body: unknown) => rig.post(path, body);
+const postAs = (path: string, body: unknown) => rig.postAs(path, body);
+const startSession = async (origin = base) =>
+	(await httpStartSession(origin)).token;
 
 /** A request with a Host header fetch would not let us set. */
 const BUNDLE = "export const answer = 42;\n".repeat(400);
@@ -191,88 +133,54 @@ function rawFetch(path: string, headers: Record<string, string>) {
 	});
 }
 
-interface SseEvent {
-	id: string;
-	event: string;
-	data: Record<string, unknown>;
-}
-
 async function openEvents(lastEventId?: string) {
-	const ac = new AbortController();
-	const res = await fetch(`${base}/api/v1/events`, {
-		headers: {
-			"X-Pulsar": "1",
-			...(lastEventId ? { "Last-Event-ID": lastEventId } : {}),
-		},
-		signal: ac.signal,
-	});
-	const events: SseEvent[] = [];
-	const reader = res.body!.getReader();
-	const decoder = new TextDecoder();
-	let buffer = "";
-	void (async () => {
-		try {
-			for (;;) {
-				const { value, done } = await reader.read();
-				if (done) return;
-				buffer += decoder.decode(value, { stream: true });
-				let end = buffer.indexOf("\n\n");
-				while (end !== -1) {
-					const block = buffer.slice(0, end);
-					buffer = buffer.slice(end + 2);
-					const e: Partial<SseEvent> & { raw?: string } = {};
-					for (const line of block.split("\n")) {
-						if (line.startsWith("id: ")) e.id = line.slice(4);
-						else if (line.startsWith("event: ")) e.event = line.slice(7);
-						else if (line.startsWith("data: "))
-							e.data = JSON.parse(line.slice(6));
-					}
-					if (e.event) events.push(e as SseEvent);
-					end = buffer.indexOf("\n\n");
-				}
-			}
-		} catch {}
-	})();
+	const s = await rig.openSse({ lastEventId, waitForReady: false });
 	const wait = async (pred: (e: SseEvent) => boolean, ms = 2000) => {
 		let found: SseEvent | undefined;
 		await until(() => {
-			found = events.find(pred);
+			found = s.events.find(pred);
 			return Boolean(found);
 		}, ms);
 		return found!;
 	};
-	return { res, events, wait, close: () => ac.abort() };
+	return { ...s, wait };
 }
 
 beforeAll(async () => {
-	dir = mkdtempSync(join(tmpdir(), "pulsar-http-"));
-	const web = join(dir, "web");
-	const { mkdirSync } = await import("node:fs");
-	mkdirSync(web);
-	writeFileSync(
-		join(web, "index.html"),
-		"<!doctype html><title>pulsar</title>",
-	);
-	writeFileSync(join(web, "app.js"), "console.log(1)");
-	// A hashed build asset with its precompressed sidecars (finish-dist.ts).
-	mkdirSync(join(web, "_app"));
-	writeFileSync(join(web, "_app", "main.abc123.js"), BUNDLE);
-	writeFileSync(
-		join(web, "_app", "main.abc123.js.br"),
-		brotliCompressSync(BUNDLE),
-	);
-	writeFileSync(join(web, "_app", "main.abc123.js.gz"), gzipSync(BUNDLE));
-	store = new Store(join(dir, "pulsar.db"));
-	service = new PulsarService({
-		store,
-		scan: false,
-		machine: "studio",
-		// Never the machine's own: the real ports run the installed
-		// `pi --version` and read ~/.pi.
-		controls: {
-			catalog: { home: () => join(dir, "home"), version: async () => null },
+	rig = await createHttpRig({
+		prefix: "http",
+		tempDir: true,
+		service: (d) => {
+			const web = join(d!, "web");
+			mkdirSync(web);
+			writeFileSync(
+				join(web, "index.html"),
+				"<!doctype html><title>pulsar</title>",
+			);
+			writeFileSync(join(web, "app.js"), "console.log(1)");
+			// A hashed build asset with its precompressed sidecars (finish-dist.ts).
+			mkdirSync(join(web, "_app"));
+			writeFileSync(join(web, "_app", "main.abc123.js"), BUNDLE);
+			writeFileSync(
+				join(web, "_app", "main.abc123.js.br"),
+				brotliCompressSync(BUNDLE),
+			);
+			writeFileSync(join(web, "_app", "main.abc123.js.gz"), gzipSync(BUNDLE));
+			return {
+				// Never the machine's own: the real ports run the installed
+				// `pi --version` and read ~/.pi.
+				controls: {
+					catalog: { home: () => join(d!, "home"), version: async () => null },
+				},
+			};
 		},
+		http: (d) => ({ webRoot: join(d!, "web"), hub: { coalesceMs: 40 } }),
 	});
+	dir = rig.dir!;
+	store = rig.store;
+	service = rig.service;
+	http = rig.http;
+	base = rig.base;
 	// Seed the pool as one durable write before the HTTP server starts.
 	store.db.exec("BEGIN");
 	try {
@@ -283,12 +191,14 @@ beforeAll(async () => {
 		store.db.exec("ROLLBACK");
 		throw err;
 	}
-	// One agent whose session pulsar can push into (an extension connection).
-	const controller = new AbortController();
-	const ext: Caller = {
-		principal: { kind: "terminal" },
-		closed: controller.signal,
-		emit: (event, data) => {
+	const ext = rig.attachExtension(
+		{
+			harness: "pi",
+			project: "zz-ext",
+			sessionId: "ext-1",
+			role: "extension",
+		},
+		(event, data, { id }) => {
 			if (event === "push") pushes.push(data as { text: string });
 			if (event === "interrupt") interrupts.push(data as { requestId: string });
 			// The extension's side of modes and slash commands (src/extension.ts).
@@ -296,7 +206,7 @@ beforeAll(async () => {
 				const req = data as { requestId: string; kind: string; line?: string };
 				controls.push(req);
 				queueMicrotask(() =>
-					service.controls.answer(extAgent.id, {
+					service.controls.answer(id(), {
 						requestId: req.requestId,
 						result: "ok",
 						...(req.kind === "commands"
@@ -314,38 +224,13 @@ beforeAll(async () => {
 				);
 			}
 		},
-	};
-	extCaller = ext;
-	service.attach(ext);
-	service.setRole(ext, "extension");
-	extAgent = service.registerAgent(
-		ext,
-		registration({
-			harness: "pi",
-			project: "zz-ext",
-			sessionId: "ext-1",
-			role: "extension",
-		}),
 	);
-	http = new HttpTransport(service, {
-		identity: new StaticIdentity(OWNER, "phone"),
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: web,
-		hub: { coalesceMs: 40 },
-	});
-	await http.listen();
-	base = `http://127.0.0.1:${http.port}`;
-	sessionToken = await startSession();
+	extCaller = ext.caller;
+	extAgent = ext.agent;
+	sessionToken = (await rig.startSession()).token;
 });
 
-afterAll(async () => {
-	await http.close();
-	service.stop();
-	store.close();
-	rmSync(dir, { recursive: true, force: true });
-});
+afterAll(() => rig.close());
 
 const TOTAL = PROJECTS * PER_PROJECT + 1;
 

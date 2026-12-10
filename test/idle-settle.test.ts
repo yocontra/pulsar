@@ -1,24 +1,21 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
+import { createServiceRig } from "./http-harness.ts";
 
 const T0 = Date.parse("2026-11-18T05:00:00Z");
 const SETTLE = 4000;
 
 function service(settleMs = SETTLE) {
-	const store = new Store(":memory:");
-	const svc = new PulsarService({ store, scan: false, machine: "t" });
+	const rig = createServiceRig({ machine: "t" });
+	const svc = rig.service;
 	svc.registry.idleSettleMs = settleMs;
-	const agent = svc.registry.upsert({
+	const agent = rig.seedAgent({
 		harness: "omp",
 		sessionId: null,
 		pid: 4061,
 		cwd: null,
 		project: null,
 		branch: null,
-		tags: [],
-		meta: {},
 		registered: true,
 	});
 	const updates: string[] = [];
@@ -31,10 +28,7 @@ function service(settleMs = SETTLE) {
 		updates,
 		/** The agent as a row shows it. */
 		row: () => svc.app.views.row(svc.registry.get(agent.id) ?? agent),
-		close: () => {
-			svc.stop();
-			store.close();
-		},
+		close: rig.close,
 	};
 }
 

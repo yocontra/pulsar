@@ -21,7 +21,8 @@ import {
 } from "../src/transcripts/turn-outcome.ts";
 import type { TranscriptEvent } from "../src/transcripts/types.ts";
 import type { Agent } from "../src/types.ts";
-import { until } from "./helpers.ts";
+import { until, withTempDir } from "./helpers.ts";
+import { createServiceRig } from "./http-harness.ts";
 import { browser, decrypt } from "./push-crypto.ts";
 
 const FIX = join(import.meta.dir, "fixtures", "turns");
@@ -92,9 +93,8 @@ describe("failed turns, per harness", () => {
 });
 
 describe("migration", () => {
-	test("subscriptions made before activity settings inherit the current default", () => {
-		const dir = mkdtempSync(join(tmpdir(), "pulsar-turns-db-"));
-		try {
+	test("subscriptions made before activity settings inherit the current default", () =>
+		withTempDir("pulsar-turns-db-", (dir) => {
 			const file = join(dir, "pulsar.db");
 			let store = new Store(file);
 			store.db
@@ -111,10 +111,7 @@ describe("migration", () => {
 				.get() as { turns: string | null; in_app: number };
 			expect(row).toEqual({ turns: null, in_app: 1 });
 			store.close();
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
+		}));
 });
 
 describe("interest", () => {
@@ -146,64 +143,55 @@ function setup(
 		resolve?: (agent: Agent) => ResolvedTranscript | null;
 	} = {},
 ) {
-	const dir = mkdtempSync(join(tmpdir(), "pulsar-turns-"));
-	const store = new Store(":memory:");
 	const files = new Map<string, string>();
 	const sent: Array<{ headers: Record<string, string>; body: Uint8Array }> = [];
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: "studio",
-		approvals: { probe: () => null },
-		push: {
-			keyFile: join(dir, "vapid.json"),
-			send: async (_url, init) => {
-				sent.push({ headers: init.headers, body: init.body });
-				return { status: 201 };
+	const rig = createServiceRig({
+		prefix: "turns",
+		tempDir: true,
+		db: ":memory:",
+		service: {
+			approvals: { probe: () => null },
+			push: {
+				send: async (_url, init) => {
+					sent.push({ headers: init.headers, body: init.body });
+					return { status: 201 };
+				},
 			},
-		},
-		turns: { graceMs: opts.graceMs ?? 40 },
-		transcripts: {
-			resolve: (agent) => {
-				if (opts.resolve) return opts.resolve(agent);
-				const path = agent.sessionId ? files.get(agent.sessionId) : undefined;
-				return path
-					? {
-							source: { kind: "file", path },
-							parse: (driverFor("pi") as HarnessDriver).transcript!.parse,
-						}
-					: null;
+			turns: { graceMs: opts.graceMs ?? 40 },
+			transcripts: {
+				resolve: (agent) => {
+					if (opts.resolve) return opts.resolve(agent);
+					const path = agent.sessionId ? files.get(agent.sessionId) : undefined;
+					return path
+						? {
+								source: { kind: "file", path },
+								parse: (driverFor("pi") as HarnessDriver).transcript!.parse,
+							}
+						: null;
+				},
 			},
 		},
 	});
+	const { service, dir } = rig;
 	service.registry.idleSettleMs = 30;
 	service.start();
 	const turns: ServiceEvents["agent:turn"][] = [];
 	const notices: ServiceEvents["notify"][] = [];
 	service.events.on("agent:turn", (t) => turns.push(t));
 	service.events.on("notify", (n) => notices.push(n));
-	cleanups.push(() => {
-		service.stop();
-		store.close();
-		rmSync(dir, { recursive: true, force: true });
-	});
+	cleanups.push(rig.close);
 	const pi = (sessionId: string, log?: string) => {
 		if (log) {
-			const file = join(dir, `${sessionId}.jsonl`);
+			const file = join(dir!, `${sessionId}.jsonl`);
 			copyFileSync(join(FIX, log), file);
 			files.set(sessionId, file);
 		}
-		return service.registry.upsert({
+		return rig.seedAgent({
 			harness: "pi",
 			sessionId,
-			pid: null,
 			cwd: "/secret/project",
 			project: "secret",
-			branch: "main",
-			tags: [],
 			name: "secret-name",
-			meta: {},
-			registered: false,
 		});
 	};
 	return { service, sent, turns, notices, pi };

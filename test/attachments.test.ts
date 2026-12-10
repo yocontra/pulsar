@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
@@ -12,7 +11,6 @@ import {
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	attachedLine,
@@ -21,7 +19,6 @@ import {
 } from "../src/attached-text.ts";
 import type { runGit } from "../src/git-write.ts";
 import { acpPrompt } from "../src/harnesses/acp-prompt.ts";
-import { StaticIdentity } from "../src/http/identity.ts";
 import type {
 	AttachmentManifest,
 	AttachmentUpload,
@@ -34,14 +31,19 @@ import {
 	safeName,
 } from "../src/service/attachments.ts";
 import { Files, MAX_PATHS, rankFiles } from "../src/service/files.ts";
-import { PulsarService } from "../src/service/index.ts";
+import type { PulsarService } from "../src/service/index.ts";
 import { OutgoingPreviews } from "../src/service/outgoing-previews.ts";
 import { Store } from "../src/store.ts";
 import type { TranscriptEvent } from "../src/transcripts/types.ts";
-import { HttpTransport } from "../src/transport/http.ts";
 import type { Message } from "../src/types.ts";
 import { withUploadedImagePaths } from "../src/upload-images.ts";
 import { cleanupRepos, g, gitRepo, tmpFolder } from "./git-repo.ts";
+import { errorCodeOf as code } from "./helpers.ts";
+import {
+	createHttpRig,
+	DEFAULT_OWNER as OWNER,
+	DEFAULT_VERIFIED as VERIFIED,
+} from "./http-harness.ts";
 
 /**
  * Attachments (src/service/attachments.ts) and the `@` file list
@@ -49,9 +51,7 @@ import { cleanupRepos, g, gitRepo, tmpFolder } from "./git-repo.ts";
  * GC, the streaming route's own body limit, and git ls-files path safety.
  */
 
-const OWNER = "me@example.com";
 const USER = { kind: "human" as const, login: OWNER, node: "phone" };
-const VERIFIED = { ...USER, verified: true as const };
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const PNG = Buffer.concat([
@@ -66,23 +66,14 @@ const spec = (name: string, data: Uint8Array, type = "") => ({
 	sha256: sha(data),
 });
 
+let rig: Awaited<ReturnType<typeof createHttpRig>>;
 let dir: string;
 let attachDir: string;
 let store: Store;
 let service: PulsarService;
-let http: HttpTransport;
 let base: string;
 let agentId: string;
 let repo: string;
-
-async function code(p: Promise<unknown>): Promise<string> {
-	try {
-		await p;
-		return "ok";
-	} catch (e) {
-		return (e as { code?: string }).code ?? (e as Error).message;
-	}
-}
 
 function open(manifest: AttachmentManifest, agent = agentId) {
 	return service.acting.run(
@@ -93,51 +84,26 @@ function open(manifest: AttachmentManifest, agent = agentId) {
 	) as Promise<AttachmentUpload>;
 }
 
-const api = (path: string, init: RequestInit = {}) =>
-	fetch(`${base}/api/v1${path}`, {
-		...init,
-		headers: { "X-Pulsar": "1", ...(init.headers ?? {}) },
-	});
+const api = (path: string, init?: RequestInit) => rig.api(path, init);
 
 beforeAll(async () => {
-	dir = mkdtempSync(join(tmpdir(), "pulsar-attach-"));
+	rig = await createHttpRig({
+		prefix: "attach",
+		tempDir: true,
+		service: (d) => ({ attachments: { dir: () => join(d!, "attachments") } }),
+		http: { hub: { coalesceMs: 60_000 } },
+	});
+	dir = rig.dir!;
 	attachDir = join(dir, "attachments");
-	store = new Store(join(dir, "pulsar.db"));
-	service = new PulsarService({
-		store,
-		scan: false,
-		machine: "studio",
-		attachments: { dir: () => attachDir },
-	});
-	http = new HttpTransport(service, {
-		identity: new StaticIdentity(OWNER, "phone"),
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 60_000 },
-	});
-	await http.listen();
-	base = `http://127.0.0.1:${http.port}`;
+	store = rig.store;
+	service = rig.service;
+	base = rig.base;
 	repo = gitRepo();
-	agentId = service.registry.upsert({
-		harness: "pi",
-		sessionId: "s-attach",
-		pid: null,
-		cwd: repo,
-		project: "demo",
-		branch: "main",
-		tags: [],
-		meta: {},
-		registered: false,
-	}).id;
+	agentId = rig.seedAgent({ sessionId: "s-attach", cwd: repo }).id;
 });
 
 afterAll(async () => {
-	service.stop();
-	await http.close();
-	store.close();
-	rmSync(dir, { recursive: true, force: true });
+	await rig.close();
 	cleanupRepos();
 });
 

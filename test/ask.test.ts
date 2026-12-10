@@ -1,16 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-	appendFileSync,
-	copyFileSync,
-	mkdtempSync,
-	readFileSync,
-	rmSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { driverFor } from "../src/harnesses/index.ts";
 import type { HarnessDriver } from "../src/harnesses/types.ts";
-import { StaticIdentity } from "../src/http/identity.ts";
 import type { AgentRow } from "../src/http/wire.ts";
 import {
 	callTouches,
@@ -18,13 +10,12 @@ import {
 	rank,
 	workFrom,
 } from "../src/service/ask-core.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
+import type { PulsarService } from "../src/service/index.ts";
 import {
 	newParseState,
 	type TranscriptEvent,
 } from "../src/transcripts/types.ts";
-import { HttpTransport } from "../src/transport/http.ts";
+import { createHttpRig } from "./http-harness.ts";
 
 const FIX = join(import.meta.dir, "fixtures", "transcripts");
 const CLAUDE_LOG = join(FIX, "claude", "session.jsonl");
@@ -195,10 +186,13 @@ describe("question parsing", () => {
 });
 
 describe("ask on a daemon (askPool)", () => {
-	let dir: string;
-	let store: Store;
+	let rig: Awaited<ReturnType<typeof createHttpRig>>;
+	let store: ReturnType<typeof createHttpRig> extends Promise<infer R>
+		? R extends { store: infer S }
+			? S
+			: never
+		: never;
 	let service: PulsarService;
-	let http: HttpTransport;
 	let base: string;
 	const logs = new Map<string, string>();
 
@@ -211,73 +205,60 @@ describe("ask on a daemon (askPool)", () => {
 	});
 
 	beforeAll(async () => {
-		dir = mkdtempSync(join(tmpdir(), "pulsar-ask-"));
-		store = new Store(join(dir, "pulsar.db"));
-		for (const [id, src] of [
-			["c1", CLAUDE_LOG],
-			["x1", CODEX_LOG],
-		] as const) {
-			const file = join(dir, `${id}.jsonl`);
-			copyFileSync(src, file);
-			logs.set(id, file);
-		}
-		service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-			transcripts: {
-				resolve: (agent) => {
-					const path = agent.sessionId ? logs.get(agent.sessionId) : undefined;
-					const support = driverFor(agent.harness)?.transcript;
-					return path && support
-						? {
-								source: { kind: "file", path },
-								parse: support.parse,
-								cwd: agent.cwd,
-							}
-						: null;
-				},
+		rig = await createHttpRig({
+			prefix: "ask",
+			tempDir: true,
+			service: (dir) => {
+				for (const [id, src] of [
+					["c1", CLAUDE_LOG],
+					["x1", CODEX_LOG],
+				] as const) {
+					const file = join(dir!, `${id}.jsonl`);
+					copyFileSync(src, file);
+					logs.set(id, file);
+				}
+				return {
+					transcripts: {
+						resolve: (agent) => {
+							const path = agent.sessionId
+								? logs.get(agent.sessionId)
+								: undefined;
+							const support = driverFor(agent.harness)?.transcript;
+							return path && support
+								? {
+										source: { kind: "file", path },
+										parse: support.parse,
+										cwd: agent.cwd,
+									}
+								: null;
+						},
+					},
+				};
 			},
 		});
+		service = rig.service;
+		store = rig.store;
+		base = rig.base;
 		const add = (
 			harness: string,
 			sessionId: string,
 			name: string,
 			tags: string[] = [],
 		) =>
-			service.registry.upsert({
+			rig.seedAgent({
 				harness,
 				sessionId,
-				pid: null,
-				cwd: "/work/demo",
-				project: "demo",
 				branch: name === "netter" ? "fix-1378" : "main",
 				tags,
 				name,
-				meta: {},
-				registered: false,
 				status: "idle",
 			});
 		add("claude", "c1", "fixer", ["pr:1402"]);
 		add("codex", "x1", "netter");
 		add("pi", "p1", "bystander");
-		http = new HttpTransport(service, {
-			identity: new StaticIdentity("me@example.com", "phone"),
-			owner: "me@example.com",
-			hosts: ["127.0.0.1"],
-			port: 0,
-			webRoot: null,
-		});
-		await http.listen();
-		base = `http://127.0.0.1:${http.port}`;
 	});
 
-	afterAll(async () => {
-		await http.close();
-		service.stop();
-		store.close();
-		rmSync(dir, { recursive: true, force: true });
-	});
+	afterAll(() => rig.close());
 
 	test("who is editing a file: from the logs, with evidence, nobody woken", async () => {
 		const r = await ask("who is editing src/auth/session.ts?");

@@ -21,11 +21,6 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { SessionUpdate } from "@agentclientprotocol/sdk";
-import {
-	Federation,
-	type FederationIntervals,
-} from "../src/federation/index.ts";
-import { PoolMembers } from "../src/federation/members.ts";
 import { cleanSubagentList } from "../src/federation/subagents.ts";
 import { hash, indexFile, logFile } from "../src/harnesses/acp-child-index.ts";
 import { AcpChildren } from "../src/harnesses/acp-children.ts";
@@ -45,15 +40,13 @@ import type {
 	SubagentRow,
 } from "../src/http/wire.ts";
 import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
 import { SessionHistory } from "../src/service/session-history.ts";
-import { Store } from "../src/store.ts";
 import type { TranscriptEvent } from "../src/transcripts/types.ts";
-import { HttpTransport } from "../src/transport/http.ts";
 import type { Agent, Message } from "../src/types.ts";
-import { FakeTailnet } from "./fake-tailnet.ts";
+import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { PNG_BASE64 } from "./fixtures/acp-image-samples.ts";
 import { SAMPLE_PDF } from "./fixtures/sample-pdf.ts";
+import { g } from "./git-repo.ts";
 import { registration, restoreEnv, until } from "./helpers.ts";
 import { agentRecord, writeClaudeSub } from "./subagent-fixtures.ts";
 import { SoftAuthenticator } from "./webauthn.ts";
@@ -66,74 +59,27 @@ import { SoftAuthenticator } from "./webauthn.ts";
 
 setDefaultTimeout(20_000);
 
-const OWNER = "me@example.com";
 const SESSION = "0000eeee-1111-4222-8333-444455556666";
 const CWD = "/work/fed-subs";
-const FAST: Partial<FederationIntervals> = {
-	discoverMs: 150,
-	heartbeatMs: 200,
-	missed: 5,
-	coalesceMs: 30,
-	linkIdleMs: 60_000,
-	outboxTickMs: 40,
-	receiptTickMs: 40,
-	requestTimeoutMs: 2000,
-};
 
-interface Node {
-	name: string;
-	dir: string;
-	store: Store;
-	service: PulsarService;
-	http: HttpTransport;
-	fed: Federation;
-}
-
-const tailnet = new FakeTailnet();
-const nodes: Node[] = [];
+const {
+	OWNER,
+	TAILNET_RP,
+	tailnet,
+	originOf,
+	rpOf,
+	startNode: startFedNode,
+	stopAll,
+	discoverAll,
+	api,
+} = createFedHarness("subagents-fed");
 const root = mkdtempSync(join(tmpdir(), "pulsar-subagents-fed-"));
 const savedConfig = process.env.CLAUDE_CONFIG_DIR;
 
-async function startNode(name: string): Promise<Node> {
-	const dir = mkdtempSync(join(root, `${name}-`));
-	const store = new Store(join(dir, "pulsar.db"));
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: name,
-		push: { keyFile: join(dir, "vapid.json") },
-		approvals: { probe: () => null },
-		transcripts: { pollMs: 20 },
+const startNode = (name: string) =>
+	startFedNode(name, {
+		service: () => ({ transcripts: { pollMs: 20 } }),
 	});
-	const http = new HttpTransport(service, {
-		identity: tailnet.identity,
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 30 },
-	});
-	await http.listen();
-	const fed = new Federation(service, {
-		tailnet: tailnet.view(name),
-		members: new PoolMembers(null),
-		intervals: FAST,
-	});
-	http.fed = fed;
-	tailnet.serve(name, http.app, http.port, 7337);
-	service.start();
-	await fed.start();
-	const node = { name, dir, store, service, http, fed };
-	nodes.push(node);
-	return node;
-}
-
-async function api<T>(to: string, path: string) {
-	const res = await tailnet.request("phone", to, `/api/v1${path}`, {
-		headers: { "X-Pulsar": "1" },
-	});
-	return { status: res.status, body: (await res.json()) as T };
-}
 
 const enc = encodeURIComponent;
 let home: Node;
@@ -173,18 +119,13 @@ beforeAll(async () => {
 		parentAgentId: "f1",
 	});
 	await home.service.subagents.refresh(lead.id);
-	for (const n of nodes) await n.fed.discover();
+	await discoverAll();
 	address = `${home.service.machineId}/${lead.id}`;
 	await until(() => Boolean(viewer.service.registry.find(address)), 5000);
 });
 
 afterAll(async () => {
-	for (const n of nodes) {
-		n.fed.stop();
-		n.service.stop();
-		await n.http.close();
-		n.store.close();
-	}
+	await stopAll();
 	restoreEnv("CLAUDE_CONFIG_DIR", savedConfig);
 	rmSync(root, { recursive: true, force: true });
 });
@@ -365,7 +306,7 @@ describe("subagents across the pool", () => {
 
 	test("local and federated child changes use its recorded edits only, including in shared files", async () => {
 		const cwd = mkdtempSync(join(root, "child-repo-"));
-		execFileSync("git", ["init", "-q", cwd]);
+		g(cwd, "init", "-q");
 		const sessionId = crypto.randomUUID();
 		const parent = home.service.registry.upsert({
 			harness: "claude",
@@ -1382,7 +1323,7 @@ async function checkSavedChildren(mode: "native" | "managed") {
 	for (const dir of new Set([cwd, childCwd, siblingCwd])) {
 		mkdirSync(dir, { recursive: true });
 		writeFileSync(join(dir, "README.md"), dir);
-		execFileSync("git", ["init", "-q", dir]);
+		g(dir, "init", "-q");
 	}
 	symlinkSync(join(siblingCwd, "README.md"), join(childCwd, "outside.md"));
 	writeFileSync(join(childCwd, ".env"), "PRIVATE=fixture");

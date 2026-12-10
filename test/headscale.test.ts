@@ -32,7 +32,6 @@ import {
 	watchTlsFiles,
 } from "../src/http/tls.ts";
 import { operatorName } from "../src/human-tag.ts";
-import { PulsarService } from "../src/service/index.ts";
 import {
 	parseTailscaleState,
 	probePeerPulsar,
@@ -40,8 +39,8 @@ import {
 	rpIdCheck,
 	tailscaleFix,
 } from "../src/setup/mesh.ts";
-import { Store } from "../src/store.ts";
 import { HttpTransport } from "../src/transport/http.ts";
+import { createHttpRig, createServiceRig } from "./http-harness.ts";
 
 const FIX = join(import.meta.dir, "fixtures", "headscale");
 const sample = (f: string) =>
@@ -428,21 +427,18 @@ describe("setup and doctor wording on Headscale", () => {
 });
 
 describe("Host, Origin and RP id with a custom base domain", () => {
-	let dir: string;
-	let store: Store;
-	let service: PulsarService;
+	let rig: ReturnType<typeof createServiceRig>;
 	beforeAll(() => {
-		dir = mkdtempSync(join(tmpdir(), "pulsar-hs-http-"));
-		store = new Store(join(dir, "pulsar.db"));
-		service = new PulsarService({ store, scan: false, machine: "pulsar-hs-a" });
+		rig = createServiceRig({
+			prefix: "hs-http",
+			tempDir: true,
+			machine: "pulsar-hs-a",
+		});
 	});
-	afterAll(() => {
-		store.close();
-		rmSync(dir, { recursive: true, force: true });
-	});
+	afterAll(() => rig.close());
 
 	function transport(rpId?: string) {
-		const t = new HttpTransport(service, {
+		const t = new HttpTransport(rig.service, {
 			identity: { identify: async () => null },
 			owner: "ada",
 			ownerId: "1",
@@ -493,11 +489,12 @@ describe("Host, Origin and RP id with a custom base domain", () => {
 
 describe("the app refuses a same-login user with another id", () => {
 	test("login ada, user 7, when the owner is ada with id 1", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "pulsar-hs-owner-"));
-		const store = new Store(join(dir, "pulsar.db"));
-		const service = new PulsarService({ store, scan: false, machine: "a" });
 		let userId = "7";
-		const t = new HttpTransport(service, {
+		const rig = await createHttpRig({
+			prefix: "hs-owner",
+			tempDir: true,
+			machine: "a",
+			owner: "ada",
 			identity: {
 				identify: async () => ({
 					login: "ada",
@@ -506,34 +503,24 @@ describe("the app refuses a same-login user with another id", () => {
 					nodeId: "n",
 				}),
 			},
-			owner: "ada",
-			ownerId: "1",
-			hosts: ["127.0.0.1"],
-			port: 0,
-			webRoot: null,
+			http: { ownerId: "1" },
 		});
-		await t.listen();
 		try {
-			const get = () =>
-				fetch(`http://127.0.0.1:${t.port}/api/v1/agents?limit=1`, {
-					headers: { "X-Pulsar": "1", Connection: "close" },
-				});
-			const other = await get();
+			const other = await rig.api("/api/v1/agents?limit=1", {
+				headers: { Connection: "close" },
+			});
 			expect(other.status).toBe(403);
 			expect(
 				((await other.json()) as { error: { code: string } }).error.code,
 			).toBe("not_owner");
 			userId = "1";
 			// A new connection: identity is kept per connection.
-			const mine = await fetch(
-				`http://127.0.0.1:${t.port}/api/v1/agents?limit=1`,
-				{ headers: { "X-Pulsar": "1", Connection: "close" } },
-			);
+			const mine = await rig.api("/api/v1/agents?limit=1", {
+				headers: { Connection: "close" },
+			});
 			expect(mine.status).toBe(200);
 		} finally {
-			await t.close();
-			store.close();
-			rmSync(dir, { recursive: true, force: true });
+			await rig.close();
 		}
 	});
 });

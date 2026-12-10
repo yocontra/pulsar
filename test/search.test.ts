@@ -11,7 +11,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { driverFor } from "../src/harnesses/index.ts";
 import type { HarnessDriver } from "../src/harnesses/types.ts";
-import { StaticIdentity } from "../src/http/identity.ts";
 import type { MessageSearchResponse } from "../src/http/wire.ts";
 import { RpcError } from "../src/rpc.ts";
 import {
@@ -35,11 +34,10 @@ import {
 	newParseState,
 	type TranscriptEvent,
 } from "../src/transcripts/types.ts";
-import { HttpTransport } from "../src/transport/http.ts";
 import type { Agent } from "../src/types.ts";
-import { until } from "./helpers.ts";
+import { until, withTempDir } from "./helpers.ts";
+import { createHttpRig, DEFAULT_OWNER as OWNER } from "./http-harness.ts";
 
-const OWNER = "me@example.com";
 const dirs: string[] = [];
 function tempDir(name: string) {
 	const d = mkdtempSync(join(tmpdir(), `pulsar-search-${name}-`));
@@ -385,12 +383,13 @@ function piToolCall(id: string, command: string) {
 }
 
 describe("message search service", () => {
+	let rig: Awaited<ReturnType<typeof createHttpRig>>;
 	let dir: string;
 	let store: Store;
 	let service: PulsarService;
-	let http: HttpTransport;
 	let base: string;
 	const files = new Map<string, string>();
+	const parse = (driverFor("pi") as HarnessDriver).transcript!.parse;
 
 	function addAgent(sessionId: string, body: string): Agent {
 		const file = join(dir, `${sessionId}.jsonl`);
@@ -399,60 +398,37 @@ describe("message search service", () => {
 			`${JSON.stringify({ type: "session", version: 3, id: sessionId, timestamp: new Date().toISOString(), cwd: "/work/demo" })}\n${body}`,
 		);
 		files.set(sessionId, file);
-		return service.registry.upsert({
-			harness: "pi",
-			sessionId,
-			pid: null,
-			cwd: "/work/demo",
-			project: "demo",
-			branch: "main",
-			tags: [],
-			meta: {},
-			registered: false,
-		});
+		return rig.seedAgent({ sessionId });
 	}
 
-	async function get(path: string) {
-		const res = await fetch(`${base}/api/v1${path}`, {
-			headers: { "X-Pulsar": "1" },
-		});
-		return { status: res.status, body: (await res.json()) as unknown };
-	}
+	const get = (path: string) => rig.json<unknown>(path);
 
 	beforeAll(async () => {
-		dir = tempDir("svc");
-		store = new Store(join(dir, "pulsar.db"));
-		service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-			// Backfill runs by hand here.
-			search: { backfillMs: 3600_000 },
-			transcripts: {
-				pollMs: 20,
-				resolve: (agent) => {
-					const path = agent.sessionId ? files.get(agent.sessionId) : undefined;
-					return path ? { source: { kind: "file", path }, parse } : null;
+		rig = await createHttpRig({
+			prefix: "search-svc",
+			tempDir: true,
+			service: {
+				// Backfill runs by hand here.
+				search: { backfillMs: 3600_000 },
+				transcripts: {
+					pollMs: 20,
+					resolve: (agent) => {
+						const path = agent.sessionId
+							? files.get(agent.sessionId)
+							: undefined;
+						return path ? { source: { kind: "file", path }, parse } : null;
+					},
 				},
 			},
+			http: { hub: { coalesceMs: 60_000 } },
 		});
-		http = new HttpTransport(service, {
-			identity: new StaticIdentity(OWNER, "phone"),
-			owner: OWNER,
-			hosts: ["127.0.0.1"],
-			port: 0,
-			webRoot: null,
-			hub: { coalesceMs: 60_000 },
-		});
-		await http.listen();
-		base = `http://127.0.0.1:${http.port}`;
+		dir = rig.dir!;
+		store = rig.store;
+		service = rig.service;
+		base = rig.base;
 	});
 
-	afterAll(async () => {
-		await http.close();
-		service.stop();
-		store.db.close();
-	});
+	afterAll(() => rig.close());
 
 	test("system search indexes only visible titles across live, global and archived conversations", async () => {
 		const ts = Date.now();

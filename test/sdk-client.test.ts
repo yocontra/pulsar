@@ -1,17 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StaticIdentity } from "../src/http/identity.ts";
 import { connectPulsar, PulsarClient } from "../src/sdk.ts";
 import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
 import { SocketTransport } from "../src/transport/socket.ts";
 import { registration, until } from "./helpers.ts";
-
-const OWNER = "me@example.com";
+import { createHttpRig, createServiceRig } from "./http-harness.ts";
 
 function dummyCaller(): { caller: Caller; abort: AbortController } {
 	const abort = new AbortController();
@@ -35,22 +29,18 @@ describe("pulsar/client SDK", () => {
 	test("RPC mode connects to local SocketTransport and exercises agents, rooms, lanes, and guardrails", async () => {
 		const sockDir = mkdtempSync(join("/tmp", "psdk-"));
 		dirs.push(sockDir);
-		const storeDir = mkdtempSync(join(tmpdir(), "pulsar-sdk-rpc-"));
-		dirs.push(storeDir);
-
-		const store = new Store(join(storeDir, "pulsar.db"));
-		const service = new PulsarService({
-			store,
-			scan: false,
+		const rig = createServiceRig({
+			prefix: "sdk-rpc",
+			tempDir: true,
 			machine: "sdk-box",
 		});
+		const { service } = rig;
 		const sockPath = join(sockDir, "d.sock");
 		const sock = new SocketTransport(service, sockPath);
 		await sock.listen();
 		cleanups.push(async () => {
 			await sock.close();
-			await service.stop();
-			store.close();
+			rig.close();
 		});
 
 		const { caller, abort } = dummyCaller();
@@ -116,34 +106,17 @@ describe("pulsar/client SDK", () => {
 	});
 
 	test("HTTP mode queries HTTP API and receives live SSE events", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "pulsar-sdk-http-"));
-		dirs.push(dir);
-		const store = new Store(join(dir, "pulsar.db"));
-		const service = new PulsarService({
-			store,
-			scan: false,
+		const rig = await createHttpRig({
+			prefix: "sdk-http",
+			tempDir: true,
 			machine: "http-sdk-box",
+			node: "http-sdk-box",
 		});
-		const { caller, abort } = dummyCaller();
-		service.attach(caller);
-		const agent = service.registerAgent(
-			caller,
-			registration({ sessionId: "sdk-h1", name: "http-worker" }),
-		);
-		cleanups.push(() => abort.abort());
-
-		const http = new HttpTransport(service, {
-			identity: new StaticIdentity(OWNER, "http-sdk-box"),
-			owner: OWNER,
-			hosts: ["127.0.0.1"],
-			port: 0,
-			webRoot: null,
-		});
-		await http.listen();
-		cleanups.push(async () => {
-			await http.close();
-			await service.stop();
-			store.close();
+		const { http } = rig;
+		cleanups.push(rig.close);
+		const { agent } = rig.attachExtension({
+			sessionId: "sdk-h1",
+			name: "http-worker",
 		});
 
 		const client = new PulsarClient({ baseUrl: http.url });

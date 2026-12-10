@@ -1,23 +1,16 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { cleanFedAgent, PoolState } from "../src/federation/state.ts";
-import { PulsarService } from "../src/service/index.ts";
+import type { PulsarService } from "../src/service/index.ts";
 import type { PoolView } from "../src/service/pool.ts";
-import { Store } from "../src/store.ts";
 import type { Agent } from "../src/types.ts";
+import { createServiceRig } from "./http-harness.ts";
 
 const T0 = Date.parse("2026-11-18T05:00:00Z");
 const MIN = 60_000;
 
 function service() {
-	const store = new Store(":memory:");
-	const svc = new PulsarService({ store, scan: false, machine: "t" });
-	return {
-		svc,
-		close: () => {
-			svc.stop();
-			store.close();
-		},
-	};
+	const rig = createServiceRig({ machine: "t" });
+	return { svc: rig.service, close: rig.close };
 }
 
 function local(svc: PulsarService) {

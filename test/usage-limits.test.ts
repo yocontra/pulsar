@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventHub } from "../src/http/events.ts";
 import type { LimitState } from "../src/http/wire.ts";
-import { PulsarService } from "../src/service/index.ts";
 import { Store } from "../src/store.ts";
 import type { Agent } from "../src/types.ts";
 import { cleanLocalUsage, type PoolUsage, Usage } from "../src/usage/index.ts";
@@ -16,6 +15,7 @@ import {
 } from "../src/usage/limits.ts";
 import { parseLine } from "../src/usage/parse.ts";
 import { until } from "./helpers.ts";
+import { createServiceRig } from "./http-harness.ts";
 import { browser, decrypt } from "./push-crypto.ts";
 import {
 	claudeLimitLine,
@@ -444,24 +444,24 @@ describe("end to end in one daemon", () => {
 			codexLimitLine({ t: Date.now() - MIN, used: 40, resetsAt: RESET }),
 		]);
 		const start = () => {
-			const service = new PulsarService({
+			const rig = createServiceRig({
 				store,
-				scan: false,
-				machine: "studio",
-				approvals: { probe: () => null },
-				push: {
-					keyFile: join(dir, "vapid.json"),
-					send: async (_url, init) => {
-						sent.push(init.body);
-						return { status: 201 };
+				service: {
+					approvals: { probe: () => null },
+					push: {
+						keyFile: join(dir, "vapid.json"),
+						send: async (_url, init) => {
+							sent.push(init.body);
+							return { status: 201 };
+						},
 					},
+					usage: { roots: () => rootsIn(dir), scan: true, intervalMs: 40 },
 				},
-				usage: { roots: () => rootsIn(dir), scan: true, intervalMs: 40 },
 			});
-			const hub = new EventHub(service, { coalesceMs: 600_000 });
-			service.start();
+			const hub = new EventHub(rig.service, { coalesceMs: 600_000 });
+			rig.service.start();
 			hub.start();
-			return { service, hub };
+			return { service: rig.service, hub };
 		};
 		const one = start();
 		one.service.push.subscribe(

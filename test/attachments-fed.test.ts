@@ -30,7 +30,7 @@ import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { SAMPLE_PDF } from "./fixtures/sample-pdf.ts";
 import { g } from "./git-repo.ts";
 import { registration, until } from "./helpers.ts";
-import { SoftAuthenticator } from "./webauthn.ts";
+import type { SoftAuthenticator } from "./webauthn.ts";
 
 /**
  * Attachments for an agent on another machine: one passkey check on the
@@ -41,22 +41,18 @@ import { SoftAuthenticator } from "./webauthn.ts";
 
 setDefaultTimeout(20_000);
 
-const OWNER = "me@example.com";
-const TAILNET_RP = "tail-fake.ts.net";
-const originOf = (name: string) => `https://${name}.tail-fake.ts.net:7337`;
-const rpOf = (name: string) => ({
-	rpId: TAILNET_RP,
-	origins: [originOf(name)],
-});
-const USER = { kind: "human" as const, login: OWNER, node: "phone" };
-
+const pushed: unknown[] = [];
 const {
+	OWNER,
+	USER,
 	tailnet,
-	nodes,
+	originOf,
 	startNode: startFedNode,
 	stopAll,
-} = createFedHarness("attach-fed", OWNER);
-const pushed: unknown[] = [];
+	discoverAll,
+	agent,
+	enrollOn,
+} = createFedHarness("attach-fed");
 const startNode = (name: string) =>
 	startFedNode(name, {
 		service: (dir) => ({
@@ -64,27 +60,17 @@ const startNode = (name: string) =>
 		}),
 	});
 
-function agentOn(n: Node, name: string) {
-	const controller = new AbortController();
-	const caller: Caller = {
-		principal: { kind: "terminal" },
-		closed: controller.signal,
-		emit: (event, data) => {
-			if (event === "push") pushed.push(data);
+const agentOn = (n: Node, name: string) =>
+	agent(
+		n,
+		{ name, meta: { acp: "1", acpImage: "1" } },
+		{
+			autoInterrupt: false,
+			onEmit: (event, data) => {
+				if (event === "push") pushed.push(data);
+			},
 		},
-	};
-	n.service.attach(caller);
-	n.service.setRole(caller, "extension");
-	return n.service.registerAgent(
-		caller,
-		registration({
-			name,
-			project: "demo",
-			cwd: "/work/demo",
-			meta: { acp: "1", acpImage: "1" },
-		}),
-	);
-}
+	).agent;
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const streamOf = (data: Uint8Array, piece = 64 * 1024) =>
@@ -108,14 +94,9 @@ beforeAll(async () => {
 	relay = await startNode("relay");
 	homeAgent = agentOn(home, "hotel").id;
 	agentOn(relay, "romeo");
-	for (const n of nodes) await n.fed.discover();
+	await discoverAll();
 	await until(() => relay.service.registry.find(address()) !== undefined, 5000);
-	phone = new SoftAuthenticator({ origin: originOf("home"), rpId: TAILNET_RP });
-	const pk = home.service.passkeys;
-	const options = await pk.registrationOptions(OWNER, rpOf("home"), {
-		label: "iPhone",
-	});
-	await pk.verifyRegistration(OWNER, rpOf("home"), phone.register(options));
+	phone = await enrollOn(home);
 });
 
 afterAll(async () => {

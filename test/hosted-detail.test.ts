@@ -1,10 +1,6 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { RemoteHosted } from "../src/federation/hosted.ts";
-import { Federation } from "../src/federation/index.ts";
-import { PoolMembers } from "../src/federation/members.ts";
 import { cleanHostedDetail, viewHostedDetail } from "../src/hosted/details.ts";
 import type { HostedReport } from "../src/hosted/wire.ts";
 import { StaticIdentity } from "../src/http/identity.ts";
@@ -12,8 +8,8 @@ import { PulsarService } from "../src/service/index.ts";
 import type { PoolMachine } from "../src/service/pool.ts";
 import { Store } from "../src/store.ts";
 import { HttpTransport } from "../src/transport/http.ts";
-import { FakeTailnet } from "./fake-tailnet.ts";
-import { restoreEnv, until } from "./helpers.ts";
+import { createFedHarness } from "./fed-harness.ts";
+import { until, withEnv, withTempDir, writeFakeBin } from "./helpers.ts";
 
 const user = {
 	kind: "human",
@@ -170,21 +166,21 @@ test("older hosted pages keep the requested credential source across federation"
 });
 
 test("hosted task HTTP detail and pages require catalog authorization and never cache the response", async () => {
-	const dir = await mkdtemp(join(tmpdir(), "pulsar-hosted-detail-"));
-	const path = process.env.PATH;
-	const store = new Store(join(dir, "db"));
-	const service = new PulsarService({ store, machine: "home", scan: false });
-	const http = new HttpTransport(service, {
-		identity: new StaticIdentity(user.login, user.node),
-		owner: user.login,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-	});
-	try {
-		await writeFile(
-			join(dir, "codex"),
-			`#!/bin/sh
+	await withTempDir("pulsar-hosted-detail-", async (dir) => {
+		const store = new Store(join(dir, "db"));
+		const service = new PulsarService({ store, machine: "home", scan: false });
+		const http = new HttpTransport(service, {
+			identity: new StaticIdentity(user.login, user.node),
+			owner: user.login,
+			hosts: ["127.0.0.1"],
+			port: 0,
+			webRoot: null,
+		});
+		try {
+			writeFakeBin(
+				dir,
+				"codex",
+				`#!/bin/sh
 case "$1 $2" in
   "cloud status")
     [ "$3" = "cloud-test" ] || exit 1
@@ -199,159 +195,145 @@ case "$1 $2" in
   *) exit 1;;
 esac
 `,
-			{ mode: 0o700 },
-		);
-		await writeFile(join(dir, "gh"), "#!/bin/sh\nprintf '[]'\n", {
-			mode: 0o700,
-		});
-		process.env.PATH = [dir, path].filter(Boolean).join(delimiter);
-		await http.listen();
-		const get = (url: string) =>
-			fetch(`http://127.0.0.1:${http.port}/api/v1/hosted${url}`, {
-				headers: { "X-Pulsar": "1" },
-			});
-		const local = await get(
-			`/codex/tasks/cloud-test?machine=${service.machineId}`,
-		);
-		expect(local.status).toBe(200);
-		expect(local.headers.get("cache-control")).toBe("no-store");
-		expect(await local.json()).toMatchObject({
-			provider: "codex",
-			state: "ready",
-			detail: { kind: "text", text: "Test status" },
-		});
-		expect((await get("/codex/tasks/-invalid")).status).toBe(400);
-		const first = (await (await get("")).json()) as HostedReport;
-		expect(first.providers).toContainEqual(
-			expect.objectContaining({
-				provider: "codex",
-				machineId: service.machineId,
-				nextCursor: "page+/=",
-			}),
-		);
-		const older = await get(
-			`/codex/older?machine=${service.machineId}&cursor=page%2B%2F%3D`,
-		);
-		expect(older.status).toBe(200);
-		expect(older.headers.get("cache-control")).toBe("no-store");
-		const page = await older.json();
-		expect(page).toMatchObject({
-			state: "ready",
-			tasks: [{ id: "cloud-older" }],
-		});
-		expect(page).not.toHaveProperty("nextCursor");
-		expect(
-			(await get(`/copilot/older?machine=${service.machineId}&cursor=next`))
-				.status,
-		).toBe(400);
-		expect(
-			(await get(`/codex/older?machine=${service.machineId}&cursor=%0A`))
-				.status,
-		).toBe(400);
-		await expect(
-			service.olderHostedTasks({ kind: "terminal" }, {}),
-		).rejects.toMatchObject({ code: "forbidden" });
-		expect((await get("/junk/tasks/cloud-test")).status).toBe(400);
-		expect(
-			(await get("/codex/tasks/cloud-test?machine=invalid%2Fmachine")).status,
-		).toBe(400);
-		expect(
-			await (await get("/codex/tasks/cloud-test?machine=other")).json(),
-		).toMatchObject({ state: "unavailable", reason: "source-unreachable" });
-		await expect(
-			service.hostedTask({ kind: "terminal" }, "codex", "cloud-test"),
-		).rejects.toMatchObject({ code: "forbidden" });
-	} finally {
-		restoreEnv("PATH", path);
-		await http.close();
-		service.stop();
-		store.close();
-		await rm(dir, { recursive: true, force: true });
-	}
+			);
+			writeFakeBin(dir, "gh", "#!/bin/sh\nprintf '[]'\n");
+			await withEnv(
+				{ PATH: [dir, process.env.PATH].filter(Boolean).join(delimiter) },
+				async () => {
+					await http.listen();
+					const get = (url: string) =>
+						fetch(`http://127.0.0.1:${http.port}/api/v1/hosted${url}`, {
+							headers: { "X-Pulsar": "1" },
+						});
+					const local = await get(
+						`/codex/tasks/cloud-test?machine=${service.machineId}`,
+					);
+					expect(local.status).toBe(200);
+					expect(local.headers.get("cache-control")).toBe("no-store");
+					expect(await local.json()).toMatchObject({
+						provider: "codex",
+						state: "ready",
+						detail: { kind: "text", text: "Test status" },
+					});
+					expect((await get("/codex/tasks/-invalid")).status).toBe(400);
+					const first = (await (await get("")).json()) as HostedReport;
+					expect(first.providers).toContainEqual(
+						expect.objectContaining({
+							provider: "codex",
+							machineId: service.machineId,
+							nextCursor: "page+/=",
+						}),
+					);
+					const older = await get(
+						`/codex/older?machine=${service.machineId}&cursor=page%2B%2F%3D`,
+					);
+					expect(older.status).toBe(200);
+					expect(older.headers.get("cache-control")).toBe("no-store");
+					const page = await older.json();
+					expect(page).toMatchObject({
+						state: "ready",
+						tasks: [{ id: "cloud-older" }],
+					});
+					expect(page).not.toHaveProperty("nextCursor");
+					expect(
+						(
+							await get(
+								`/copilot/older?machine=${service.machineId}&cursor=next`,
+							)
+						).status,
+					).toBe(400);
+					expect(
+						(await get(`/codex/older?machine=${service.machineId}&cursor=%0A`))
+							.status,
+					).toBe(400);
+					await expect(
+						service.olderHostedTasks({ kind: "terminal" }, {}),
+					).rejects.toMatchObject({ code: "forbidden" });
+					expect((await get("/junk/tasks/cloud-test")).status).toBe(400);
+					expect(
+						(await get("/codex/tasks/cloud-test?machine=invalid%2Fmachine"))
+							.status,
+					).toBe(400);
+					expect(
+						await (await get("/codex/tasks/cloud-test?machine=other")).json(),
+					).toMatchObject({
+						state: "unavailable",
+						reason: "source-unreachable",
+					});
+					await expect(
+						service.hostedTask({ kind: "terminal" }, "codex", "cloud-test"),
+					).rejects.toMatchObject({ code: "forbidden" });
+				},
+			);
+		} finally {
+			await http.close();
+			service.stop();
+			store.close();
+		}
+	});
 });
 
 test("the federated hosted detail handler delegates only verified owner reads to the source", async () => {
-	const dir = await mkdtemp(join(tmpdir(), "pulsar-fed-hosted-detail-"));
-	const path = process.env.PATH;
-	const tailnet = new FakeTailnet();
-	const nodes: Array<Awaited<ReturnType<typeof startNode>>> = [];
-	async function startNode(name: string) {
-		tailnet.add(name, { login: user.login });
-		const store = new Store(join(dir, name));
-		const service = new PulsarService({ store, machine: name, scan: false });
-		const http = new HttpTransport(service, {
-			identity: tailnet.identity,
-			owner: user.login,
-			hosts: ["127.0.0.1"],
-			port: 0,
-			webRoot: null,
-		});
-		await http.listen();
-		const fed = new Federation(service, {
-			tailnet: tailnet.view(name),
-			members: new PoolMembers(null),
-			owner: user.login,
-			intervals: { discoverMs: 50, heartbeatMs: 50, requestTimeoutMs: 2000 },
-		});
-		http.fed = fed;
-		tailnet.serve(name, http.app, http.port);
-		service.start();
-		await fed.start();
-		return { store, service, http, fed };
-	}
-	try {
-		await writeFile(
-			join(dir, "codex"),
-			'#!/bin/sh\n[ "$1 $2 $3" = "cloud status cloud-test" ] || exit 1\nprintf "Remote status\\n"\n',
-			{ mode: 0o700 },
+	await withTempDir("pulsar-fed-hosted-detail-", async (dir) => {
+		const { tailnet, startNode, stopAll } = createFedHarness(
+			"fed-hosted-detail",
+			user.login,
 		);
-		process.env.PATH = [dir, path].filter(Boolean).join(delimiter);
-		const local = await startNode("home");
-		nodes.push(local);
-		const source = await startNode("source");
-		nodes.push(source);
-		const target = source.service.machineId;
-		await until(
-			() =>
-				local.fed
-					.machines()
-					.some(
-						(machine) =>
-							machine.machineId === target && machine.link === "tailnet",
-					),
-			5000,
-		);
-		expect(
-			await local.service.hostedTask(user, "codex", "cloud-test", target),
-		).toEqual({
-			state: "ready",
-			provider: "codex",
-			id: "cloud-test",
-			machineId: target,
-			detail: { kind: "text", text: "Remote status" },
-		});
-		await expect(
-			local.fed.act(
-				`${target}/`,
-				{ op: "hosted.detail", provider: "codex", id: "-invalid" },
-				user,
-			),
-		).rejects.toMatchObject({ code: "bad_request" });
-		await expect(
-			local.fed.act(
-				`${target}/`,
-				{ op: "hosted.detail", provider: "codex", id: "cloud-test" },
-				{ kind: "terminal" },
-			),
-		).rejects.toMatchObject({ code: "forbidden" });
-	} finally {
-		restoreEnv("PATH", path);
-		for (const node of nodes.reverse()) {
-			node.fed.stop();
-			node.service.stop();
-			await node.http.close();
-			node.store.close();
+		try {
+			writeFakeBin(
+				dir,
+				"codex",
+				'#!/bin/sh\n[ "$1 $2 $3" = "cloud status cloud-test" ] || exit 1\nprintf "Remote status\\n"\n',
+			);
+			await withEnv(
+				{ PATH: [dir, process.env.PATH].filter(Boolean).join(delimiter) },
+				async () => {
+					for (const name of ["home", "source"])
+						tailnet.add(name, { login: user.login });
+					const local = await startNode("home", {
+						intervals: { discoverMs: 50, heartbeatMs: 50 },
+					});
+					const source = await startNode("source", {
+						intervals: { discoverMs: 50, heartbeatMs: 50 },
+					});
+					const target = source.service.machineId;
+					await until(
+						() =>
+							local.fed
+								.machines()
+								.some(
+									(machine) =>
+										machine.machineId === target && machine.link === "tailnet",
+								),
+						5000,
+					);
+					expect(
+						await local.service.hostedTask(user, "codex", "cloud-test", target),
+					).toEqual({
+						state: "ready",
+						provider: "codex",
+						id: "cloud-test",
+						machineId: target,
+						detail: { kind: "text", text: "Remote status" },
+					});
+					await expect(
+						local.fed.act(
+							`${target}/`,
+							{ op: "hosted.detail", provider: "codex", id: "-invalid" },
+							user,
+						),
+					).rejects.toMatchObject({ code: "bad_request" });
+					await expect(
+						local.fed.act(
+							`${target}/`,
+							{ op: "hosted.detail", provider: "codex", id: "cloud-test" },
+							{ kind: "terminal" },
+						),
+					).rejects.toMatchObject({ code: "forbidden" });
+				},
+			);
+		} finally {
+			await stopAll();
 		}
-		await rm(dir, { recursive: true, force: true });
-	}
+	});
 }, 15_000);

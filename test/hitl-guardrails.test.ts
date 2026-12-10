@@ -20,9 +20,12 @@ import { PulsarService } from "../src/service/index.ts";
 import { Store } from "../src/store.ts";
 import { HttpTransport } from "../src/transport/http.ts";
 import { registration, restoreEnv } from "./helpers.ts";
+import {
+	createHttpRig,
+	createServiceRig,
+	DEFAULT_OWNER as OWNER,
+} from "./http-harness.ts";
 import { SoftAuthenticator } from "./webauthn.ts";
-
-const OWNER = "me@example.com";
 
 describe("Universal HITL payloads & Command Guardrails", () => {
 	const cleanups: Array<() => Promise<void> | void> = [];
@@ -73,17 +76,11 @@ describe("Universal HITL payloads & Command Guardrails", () => {
 	});
 
 	test("Approvals auto-denies guardrail deny rules and forces single-use confirmation for confirm rules", async () => {
-		const store = new Store(":memory:");
-		const service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-			approvals: { answerable: () => true, timeoutMs: 5000 },
+		const rig = createServiceRig({
+			service: { approvals: { answerable: () => true, timeoutMs: 5000 } },
 		});
-		cleanups.push(() => {
-			service.stop();
-			store.close();
-		});
+		cleanups.push(rig.close);
+		const { store, service } = rig;
 		service.guardrails.add({
 			pattern: "rm -rf /",
 			match: "prefix",

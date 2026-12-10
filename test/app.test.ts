@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { neutralizeHumanTag, operatorName } from "../src/human-tag.ts";
 import type { Caller, Principal } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
 import { delivered, formatPush } from "../src/service/util.ts";
-import { Store } from "../src/store.ts";
 import type { Message } from "../src/types.ts";
 import { registration } from "./helpers.ts";
+import { createServiceRig } from "./http-harness.ts";
 import { cpuMsOf } from "./loop-probe.ts";
 
 /** The user with a passkey session (Face ID / Touch ID in the app). */
@@ -17,31 +16,21 @@ const USER: Principal = {
 };
 
 function setup() {
-	const store = new Store(":memory:");
-	const service = new PulsarService({ store, scan: false, machine: "studio" });
+	const rig = createServiceRig();
 	const connect = (over: Parameters<typeof registration>[0] = {}) => {
-		const controller = new AbortController();
-		const pushes: Array<{ text: string }> = [];
-		const caller: Caller = {
-			principal: { kind: "terminal" },
-			closed: controller.signal,
-			emit: (event, data) => {
-				if (event === "push") pushes.push(data as { text: string });
-			},
+		const c = rig.attachExtension(over);
+		return {
+			caller: c.caller,
+			agent: c.agent,
+			pushes: c.pushes as unknown as Array<{ text: string }>,
+			close: c.close,
 		};
-		service.attach(caller);
-		service.setRole(caller, "extension");
-		const agent = service.registerAgent(caller, registration(over));
-		return { caller, agent, pushes, close: () => controller.abort() };
 	};
 	return {
-		store,
-		service,
+		store: rig.store,
+		service: rig.service,
 		connect,
-		done: () => {
-			service.stop();
-			store.close();
-		},
+		done: rig.close,
 	};
 }
 

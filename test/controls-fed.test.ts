@@ -10,11 +10,10 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { hash, indexFile } from "../src/harnesses/acp-child-index.ts";
 import type { CommandCatalog, ControlResult } from "../src/http/wire.ts";
-import type { Caller } from "../src/service/caller.ts";
 import type { Registration } from "../src/types.ts";
 import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
-import { registration, restoreEnv, until } from "./helpers.ts";
-import { SoftAuthenticator } from "./webauthn.ts";
+import { restoreEnv, until } from "./helpers.ts";
+import type { SoftAuthenticator } from "./webauthn.ts";
 
 /**
  * Modes and slash commands of an agent on another machine: the relay reads
@@ -27,16 +26,15 @@ import { SoftAuthenticator } from "./webauthn.ts";
 setDefaultTimeout(20_000);
 
 const {
-	OWNER,
-	TAILNET_RP,
+	USER,
 	tailnet,
-	nodes,
 	originOf,
-	rpOf,
 	startNode: startFedNode,
 	stopAll,
+	discoverAll,
+	agent: fedAgent,
+	enrollOn,
 } = createFedHarness("controls-fed");
-const USER = { kind: "human" as const, login: OWNER, node: "phone" };
 const startNode = (name: string) =>
 	startFedNode(name, {
 		// Never the machine's own: the real ports run the installed
@@ -55,53 +53,38 @@ const startNode = (name: string) =>
 const asked: Array<Record<string, unknown>> = [];
 
 function agentOn(n: Node, name: string, options?: Partial<Registration>) {
-	const controller = new AbortController();
-	let id = "";
-	const caller: Caller = {
-		principal: { kind: "terminal" },
-		closed: controller.signal,
-		// The pulsar extension's side (src/extension.ts `control`).
-		emit: (event, data) => {
-			if (event !== "control") return;
-			const req = data as Record<string, unknown>;
-			asked.push(req);
-			queueMicrotask(() =>
-				n.service.controls.answer(id, {
-					requestId: req.requestId,
-					result: "ok",
-					...(req.kind === "commands"
-						? {
-								runnable: true,
-								commands:
-									typeof req.childSessionId === "string"
-										? [
-												{
-													name: req.childSessionId,
-													source: "agent",
-													skill: true,
-												},
-											]
-										: [
-												{
-													name: "deploy",
-													description: "Ship it",
-													source: "extension",
-												},
-											],
-							}
-						: {}),
-				}),
-			);
-		},
-	};
-	n.service.attach(caller);
-	n.service.setRole(caller, "extension");
-	const agent = n.service.registerAgent(
-		caller,
-		registration({ name, project: "demo", cwd: "/work/demo", ...options }),
-	);
-	id = agent.id;
-	return agent;
+	return fedAgent(n, { name, ...options }, (event, data, { id }) => {
+		if (event !== "control") return;
+		const req = data as Record<string, unknown>;
+		asked.push(req);
+		queueMicrotask(() =>
+			n.service.controls.answer(id(), {
+				requestId: req.requestId,
+				result: "ok",
+				...(req.kind === "commands"
+					? {
+							runnable: true,
+							commands:
+								typeof req.childSessionId === "string"
+									? [
+											{
+												name: req.childSessionId,
+												source: "agent",
+												skill: true,
+											},
+										]
+									: [
+											{
+												name: "deploy",
+												description: "Ship it",
+												source: "extension",
+											},
+										],
+						}
+					: {}),
+			}),
+		);
+	}).agent;
 }
 
 let home: Node;
@@ -116,19 +99,12 @@ beforeAll(async () => {
 	relay = await startNode("relay");
 	homeAgent = agentOn(home, "hotel").id;
 	agentOn(relay, "romeo");
-	for (const n of nodes) await n.fed.discover();
+	await discoverAll();
 	await until(() => relay.service.registry.find(address()) !== undefined, 5000);
-	phone = new SoftAuthenticator({ origin: originOf("home"), rpId: TAILNET_RP });
-	const pk = home.service.passkeys;
-	const options = await pk.registrationOptions(OWNER, rpOf("home"), {
-		label: "iPhone",
-	});
-	await pk.verifyRegistration(OWNER, rpOf("home"), phone.register(options));
+	phone = await enrollOn(home);
 });
 
-afterAll(async () => {
-	await stopAll();
-});
+afterAll(stopAll);
 
 describe("modes and slash commands of an agent on another machine", () => {
 	test("its modes and its / menu come from its home node", async () => {

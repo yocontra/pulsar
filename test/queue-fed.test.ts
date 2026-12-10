@@ -6,11 +6,10 @@ import {
 	setDefaultTimeout,
 	test,
 } from "bun:test";
-import type { Caller } from "../src/service/caller.ts";
-import type { Message, Registration } from "../src/types.ts";
+import type { Message } from "../src/types.ts";
 import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
-import { registration, until } from "./helpers.ts";
-import { SoftAuthenticator } from "./webauthn.ts";
+import { errorCodeOf as code, until } from "./helpers.ts";
+import type { SoftAuthenticator } from "./webauthn.ts";
 
 /**
  * The queue strip across the pool: a remote agent's queue is listed from
@@ -22,45 +21,19 @@ import { SoftAuthenticator } from "./webauthn.ts";
 setDefaultTimeout(20_000);
 
 const {
-	OWNER,
-	TAILNET_RP,
+	USER,
 	tailnet,
-	nodes,
 	originOf,
-	rpOf,
 	startNode: startFedNode,
 	stopAll,
+	discoverAll,
+	agent,
+	enrollOn,
 } = createFedHarness("queue");
-const USER = { kind: "human" as const, login: OWNER, node: "phone" };
 const startNode = (name: string) =>
 	startFedNode(name, {
 		intervals: { missed: 2, requestTimeoutMs: 1000 },
 	});
-
-function agentOn(n: Node, over: Partial<Registration>) {
-	const controller = new AbortController();
-	const caller: Caller = {
-		principal: { kind: "terminal" },
-		closed: controller.signal,
-		emit: () => {},
-	};
-	const role = over.role ?? "extension";
-	n.service.attach(caller);
-	n.service.setRole(caller, role);
-	return n.service.registerAgent(
-		caller,
-		registration({ project: "demo", cwd: "/work/demo", ...over, role }),
-	);
-}
-
-async function code(p: Promise<unknown>): Promise<string> {
-	try {
-		await p;
-		return "ok";
-	} catch (e) {
-		return (e as { code?: string }).code ?? (e as Error).message;
-	}
-}
 
 let home: Node;
 let relay: Node;
@@ -85,25 +58,18 @@ beforeAll(async () => {
 	tailnet.add("phone");
 	home = await startNode("home");
 	relay = await startNode("relay");
-	inboxId = agentOn(home, { name: "india", role: "mcp" }).id;
-	codexId = agentOn(home, {
+	inboxId = agent(home, { name: "india", role: "mcp" }).agent.id;
+	codexId = agent(home, {
 		name: "charlie",
 		harness: "codex",
 		role: "mcp",
-	}).id;
-	for (const n of nodes) await n.fed.discover();
+	}).agent.id;
+	await discoverAll();
 	await until(() => relay.service.registry.find(address()) !== undefined, 5000);
-	phone = new SoftAuthenticator({ origin: originOf("home"), rpId: TAILNET_RP });
-	const pk = home.service.passkeys;
-	const options = await pk.registrationOptions(OWNER, rpOf("home"), {
-		label: "iPhone",
-	});
-	await pk.verifyRegistration(OWNER, rpOf("home"), phone.register(options));
+	phone = await enrollOn(home);
 });
 
-afterAll(async () => {
-	await stopAll();
-});
+afterAll(stopAll);
 
 describe("a remote agent's queue", () => {
 	test("lists the home node's part; the operator's own message is edited and withdrawn there", async () => {

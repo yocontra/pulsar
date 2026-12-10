@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { Caller } from "../src/service/caller.ts";
 import type { ServiceEvents } from "../src/service/events.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
 import type { AgentStatus } from "../src/types.ts";
+import { createServiceRig } from "./http-harness.ts";
 
 /**
  * `agent:status {from, to, at}` on the service bus: one event per change of
@@ -18,22 +17,19 @@ afterEach(() => setSystemTime());
 type Ev = ServiceEvents["agent:status"];
 
 function service(settleMs = 0) {
-	const store = new Store(":memory:");
-	const svc = new PulsarService({ store, scan: false, machine: "t" });
+	const rig = createServiceRig({ machine: "t" });
+	const svc = rig.service;
 	svc.registry.idleSettleMs = settleMs;
 	const events: Ev[] = [];
 	svc.events.on("agent:status", (e) => events.push(e));
 	const upsert = (status?: AgentStatus, sessionId = "s1") =>
-		svc.registry.upsert({
+		rig.seedAgent({
 			harness: "omp",
 			sessionId,
 			pid: 4061,
 			cwd: null,
 			project: null,
 			branch: null,
-			tags: [],
-			meta: {},
-			registered: false,
 			...(status ? { status } : {}),
 		});
 	return {
@@ -42,10 +38,7 @@ function service(settleMs = 0) {
 		upsert,
 		/** Just `from -> to`, for short assertions. */
 		moves: () => events.map((e) => `${e.from}->${e.to}`),
-		close: () => {
-			svc.stop();
-			store.close();
-		},
+		close: rig.close,
 	};
 }
 

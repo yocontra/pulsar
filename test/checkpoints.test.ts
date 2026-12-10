@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
 import {
 	existsSync,
 	mkdtempSync,
@@ -10,36 +9,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StaticIdentity } from "../src/http/identity.ts";
-import type {
-	SessionOptionsResponse,
-	SessionVerifyResponse,
-} from "../src/http/wire.ts";
 import { AgentControl } from "../src/service/agent-control.ts";
-import type { Caller } from "../src/service/caller.ts";
 import { CheckpointService } from "../src/service/checkpoints.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
-import { registration, until } from "./helpers.ts";
-import { SoftAuthenticator } from "./webauthn.ts";
+import { g } from "./git-repo.ts";
+import { until } from "./helpers.ts";
+import { createHttpRig, createServiceRig } from "./http-harness.ts";
 
-const GIT_ENV: NodeJS.ProcessEnv = {
-	...process.env,
-	GIT_CONFIG_GLOBAL: "/dev/null",
-	GIT_CONFIG_NOSYSTEM: "1",
-	GIT_AUTHOR_NAME: "Test User",
-	GIT_AUTHOR_EMAIL: "test@example.com",
-	GIT_COMMITTER_NAME: "Test User",
-	GIT_COMMITTER_EMAIL: "test@example.com",
-};
-
-function runGitSync(cwd: string, args: string[]): string {
-	return execFileSync("git", ["-C", cwd, ...args], {
-		env: GIT_ENV,
-		encoding: "utf8",
-	}).trim();
-}
+const runGitSync = (cwd: string, args: string[]): string =>
+	g(cwd, ...args).trim();
 
 function initTempRepo(): string {
 	const dir = mkdtempSync(join(tmpdir(), "pulsar-cp-test-"));
@@ -73,29 +50,15 @@ describe("Lock-free checkpoints & commit attribution", () => {
 		const indexPath = join(repo, ".git", "index");
 		const beforeIndexBytes = readFileSync(indexPath);
 
-		const store = new Store(":memory:");
+		const { store, attachExtension, close } = createServiceRig();
 		const checkpoints = new CheckpointService(store);
-		const service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-		});
-		cleanups.push(() => {
-			service.stop();
-			store.close();
-		});
+		cleanups.push(close);
 
-		const caller: Caller = {
-			principal: { kind: "terminal" },
-			closed: new AbortController().signal,
-			emit: () => {},
-		};
-		service.attach(caller);
-		service.setRole(caller, "extension");
-		const agent = service.registerAgent(
-			caller,
-			registration({ sessionId: "s_cp1", name: "codex@cp", cwd: repo }),
-		);
+		const { agent } = attachExtension({
+			sessionId: "s_cp1",
+			name: "codex@cp",
+			cwd: repo,
+		});
 
 		// Turn 1 edits
 		writeFileSync(join(repo, "alpha.txt"), "v2\n");
@@ -159,35 +122,17 @@ describe("Lock-free checkpoints & commit attribution", () => {
 	test("attributes turn commits + explicit commits for git why prefix lookup", async () => {
 		const repo = initTempRepo();
 		dirs.push(repo);
-		const store = new Store(":memory:");
+		const { store, service, attachExtension, close } = createServiceRig();
 		const checkpoints = new CheckpointService(store);
-		const service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-		});
-		cleanups.push(() => {
-			service.stop();
-			store.close();
-		});
+		cleanups.push(close);
 
-		const caller: Caller = {
-			principal: { kind: "terminal" },
-			closed: new AbortController().signal,
-			emit: () => {},
-		};
-		service.attach(caller);
-		service.setRole(caller, "extension");
-		const agent = service.registerAgent(
-			caller,
-			registration({
-				sessionId: "s_attr",
-				name: "claude@attr",
-				harness: "claude",
-				branch: "feat/attr",
-				cwd: repo,
-			}),
-		);
+		const { agent } = attachExtension({
+			sessionId: "s_attr",
+			name: "claude@attr",
+			harness: "claude",
+			branch: "feat/attr",
+			cwd: repo,
+		});
 
 		await checkpoints.observeBusy(agent);
 		writeFileSync(join(repo, "auth.ts"), "export const lock = true;\n");
@@ -242,18 +187,12 @@ describe("Lock-free checkpoints & commit attribution", () => {
 	test("manage_agent checkpoint is auto-allowed on owned descendant, while restore escalates for confirmation", async () => {
 		const repo = initTempRepo();
 		dirs.push(repo);
-		const store = new Store(":memory:");
+		const { store, service, attachExtension, enrollPasskey, close } =
+			createServiceRig({
+				service: { approvals: { timeoutMs: 10_000 } },
+			});
 		store.setAgentControlPolicy("auto-owned");
-		const service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-			approvals: { timeoutMs: 10_000 },
-		});
-		cleanups.push(() => {
-			service.stop();
-			store.close();
-		});
+		cleanups.push(close);
 
 		const launched: Array<{ params: Record<string, unknown> }> = [];
 		const control = new AgentControl({
@@ -289,37 +228,25 @@ describe("Lock-free checkpoints & commit attribution", () => {
 			stopAgent: (p, id) => service.stopAgent(p, id),
 		});
 
-		const connect = (name: string) => {
-			const ac = new AbortController();
-			const caller: Caller = {
-				principal: { kind: "terminal" },
-				closed: ac.signal,
-				emit: () => {},
-			};
-			service.attach(caller);
-			service.setRole(caller, "extension");
-			const agent = service.registerAgent(
-				caller,
-				registration({ sessionId: `s_${name}`, name, cwd: repo }),
-			);
-			return { caller, agent };
-		};
-		const parent = connect("parent-ctl");
-		const child = connect("child-ctl");
+		const parent = attachExtension({
+			sessionId: "s_parent-ctl",
+			name: "parent-ctl",
+			cwd: repo,
+		});
+		const child = attachExtension({
+			sessionId: "s_child-ctl",
+			name: "child-ctl",
+			cwd: repo,
+		});
 		store.setLineage(child.agent.id, parent.agent.id, "spawn");
 
 		// Passkey setup for confirming destructive restore
-		const auth = new SoftAuthenticator({ origin: ORIGIN, rpId: RP.rpId });
-		const reg = await service.approvals.passkeys.registrationOptions(
-			OWNER,
-			RP,
-			{ label: "Touch" },
-		);
-		await service.approvals.passkeys.verifyRegistration(
-			OWNER,
-			RP,
-			auth.register(reg),
-		);
+		const auth = await enrollPasskey({
+			origin: ORIGIN,
+			rpId: RP.rpId,
+			label: "Touch",
+			owner: OWNER,
+		});
 
 		// checkpoint on owned child succeeds via policy
 		writeFileSync(join(repo, "alpha.txt"), "child-edit\n");
@@ -376,118 +303,41 @@ describe("Lock-free checkpoints & commit attribution", () => {
 	test("HTTP checkpoint, commit attribution, and git why routes enforce session auth and return data", async () => {
 		const repo = initTempRepo();
 		dirs.push(repo);
-		const store = new Store(":memory:");
-		const service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-		});
-		const http = new HttpTransport(service, {
-			identity: new StaticIdentity(OWNER, "mac"),
-			owner: OWNER,
-			hosts: ["127.0.0.1"],
-			port: 0,
-			webRoot: null,
-		});
-		await http.listen();
-		const origin = `http://127.0.0.1:${http.port}`;
-		const base = `${origin}/api/v1`;
-		cleanups.push(() => {
-			void http.close();
-			service.stop();
-			store.close();
-		});
+		const rig = await createHttpRig({ owner: OWNER });
+		cleanups.push(rig.close);
 
-		const caller: Caller = {
-			principal: { kind: "terminal" },
-			closed: new AbortController().signal,
-			emit: () => {},
-		};
-		service.attach(caller);
-		service.setRole(caller, "extension");
-		const agent = service.registerAgent(
-			caller,
-			registration({ sessionId: "s_http_cp", name: "http-cp", cwd: repo }),
-		);
-
-		const headers = {
-			Origin: origin,
-			"X-Pulsar": "1",
-			"Content-Type": "application/json",
-		};
-		const auth = new SoftAuthenticator({
-			origin,
-			rpId: "localhost",
+		const { agent } = rig.attachExtension({
+			sessionId: "s_http_cp",
+			name: "http-cp",
+			cwd: repo,
 		});
-		const rOpts = (await (
-			await fetch(`${base}/passkeys/register/options`, {
-				method: "POST",
-				headers,
-				body: JSON.stringify({ label: "Mac" }),
-			})
-		).json()) as { options: Parameters<SoftAuthenticator["register"]>[0] };
-		const regVerify = await fetch(`${base}/passkeys/register/verify`, {
-			method: "POST",
-			headers,
-			body: JSON.stringify({ response: auth.register(rOpts.options) }),
-		});
-		expect(regVerify.status).toBe(200);
-		const optsRes = await fetch(`${base}/session/options`, {
-			method: "POST",
-			headers,
-			body: JSON.stringify({ device: "Mac" }),
-		});
-		expect(optsRes.status).toBe(200);
-		const opts = (await optsRes.json()) as SessionOptionsResponse;
-		const verifyRes = await fetch(`${base}/session/verify`, {
-			method: "POST",
-			headers,
-			body: JSON.stringify({
-				requestId: opts.requestId,
-				assertion: auth.assert(opts.options as never),
-			}),
-		});
-		expect(verifyRes.status).toBe(200);
-		const session = (await verifyRes.json()) as SessionVerifyResponse;
-		const sessionHeaders = {
-			...headers,
-			Authorization: `Bearer ${session.token}`,
-		};
+		const { token } = await rig.startSession({ label: "Mac" });
 
 		writeFileSync(join(repo, "alpha.txt"), "http-cp-1\n");
-		const created = await fetch(
-			`${base}/agents/${encodeURIComponent(agent.id)}/checkpoints`,
-			{
-				method: "POST",
-				headers: sessionHeaders,
-				body: JSON.stringify({ label: "http save" }),
-			},
-		);
-		expect(created.status).toBe(200);
-		const cpJson = (await created.json()) as {
+		const created = await rig.postAs<{
 			ok: boolean;
 			checkpoint: { id: string };
-		};
-		expect(cpJson.ok).toBe(true);
+		}>(
+			`/agents/${encodeURIComponent(agent.id)}/checkpoints`,
+			{ label: "http save" },
+			token,
+		);
+		expect(created.status).toBe(200);
+		expect(created.body.ok).toBe(true);
 
-		const listed = await fetch(
-			`${base}/agents/${encodeURIComponent(agent.id)}/checkpoints`,
-			{ headers },
+		const listed = await rig.json<{ items: Array<{ id: string }> }>(
+			`/agents/${encodeURIComponent(agent.id)}/checkpoints`,
 		);
 		expect(listed.status).toBe(200);
-		const listJson = (await listed.json()) as { items: Array<{ id: string }> };
-		expect(listJson.items.some((c) => c.id === cpJson.checkpoint.id)).toBe(
-			true,
-		);
+		expect(
+			listed.body.items.some((c) => c.id === created.body.checkpoint.id),
+		).toBe(true);
 
 		writeFileSync(join(repo, "alpha.txt"), "http-modified\n");
-		const restoreRes = await fetch(
-			`${base}/agents/${encodeURIComponent(agent.id)}/checkpoints/${encodeURIComponent(cpJson.checkpoint.id)}/restore`,
-			{
-				method: "POST",
-				headers: sessionHeaders,
-				body: "{}",
-			},
+		const restoreRes = await rig.postAs(
+			`/agents/${encodeURIComponent(agent.id)}/checkpoints/${encodeURIComponent(created.body.checkpoint.id)}/restore`,
+			{},
+			token,
 		);
 		expect(restoreRes.status).toBe(200);
 		expect(readFileSync(join(repo, "alpha.txt"), "utf8")).toBe("http-cp-1\n");
@@ -497,21 +347,17 @@ describe("Lock-free checkpoints & commit attribution", () => {
 		runGitSync(repo, ["add", "gamma.txt"]);
 		runGitSync(repo, ["commit", "-q", "-m", "Commit via HTTP test"]);
 		const sha = runGitSync(repo, ["rev-parse", "HEAD"]);
-		await service.checkpoints.recordExplicitCommit(
+		await rig.service.checkpoints.recordExplicitCommit(
 			agent,
 			sha,
 			"Commit via HTTP test",
 		);
 
-		const why = await fetch(
-			`${base}/git/why?sha=${encodeURIComponent(sha.slice(0, 7))}`,
-			{ headers },
-		);
-		expect(why.status).toBe(200);
-		const whyJson = (await why.json()) as {
+		const why = await rig.json<{
 			attribution: { agentId: string; summary: string } | null;
-		};
-		expect(whyJson.attribution?.agentId).toBe(agent.id);
-		expect(whyJson.attribution?.summary).toBe("Commit via HTTP test");
+		}>(`/git/why?sha=${encodeURIComponent(sha.slice(0, 7))}`);
+		expect(why.status).toBe(200);
+		expect(why.body.attribution?.agentId).toBe(agent.id);
+		expect(why.body.attribution?.summary).toBe("Commit via HTTP test");
 	});
 });

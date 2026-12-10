@@ -1,26 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-	appendFileSync,
-	copyFileSync,
-	mkdtempSync,
-	rmSync,
-	utimesSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, copyFileSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { driverFor } from "../src/harnesses/index.ts";
 import type { HarnessDriver } from "../src/harnesses/types.ts";
-import { StaticIdentity } from "../src/http/identity.ts";
 import type { ChangesSummary, FileDiff } from "../src/http/wire.ts";
 import { authorize } from "../src/service/authorize.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
+import type { PulsarService } from "../src/service/index.ts";
 import type { Agent } from "../src/types.ts";
 import { cleanupRepos, g, gitRepo, tmpFolder } from "./git-repo.ts";
 import { until } from "./helpers.ts";
+import { createHttpRig, DEFAULT_OWNER as OWNER } from "./http-harness.ts";
 
-const OWNER = "me@example.com";
 const PI = join(
 	import.meta.dir,
 	"fixtures",
@@ -29,123 +19,53 @@ const PI = join(
 	"2026-11-10T12-00-00-000Z_0000dddd-1111-4222-8333-444455556666.jsonl",
 );
 
-let dir: string;
-let store: Store;
+let rig: Awaited<ReturnType<typeof createHttpRig>>;
 let service: PulsarService;
-let http: HttpTransport;
-let base: string;
 const files = new Map<string, string>();
 
 function addAgent(sessionId: string, cwd: string | null): Agent {
-	const file = join(dir, `${sessionId}.jsonl`);
+	const file = join(rig.dir!, `${sessionId}.jsonl`);
 	copyFileSync(PI, file);
 	files.set(sessionId, file);
-	return service.registry.upsert({
-		harness: "pi",
-		sessionId,
-		pid: null,
-		cwd,
-		project: "demo",
-		branch: "main",
-		tags: [],
-		meta: {},
-		registered: false,
-	});
+	return rig.seedAgent({ sessionId, cwd });
 }
 
-function api(path: string, init: RequestInit = {}) {
-	return fetch(`${base}${path}`, {
-		...init,
-		headers: {
-			"X-Pulsar": "1",
-			...(init.body ? { "Content-Type": "application/json" } : {}),
-		},
-	});
-}
-
+const api = (path: string, init?: RequestInit) => rig.api(path, init);
 const enc = encodeURIComponent;
 
-interface SseEvent {
-	event: string;
-	data: Record<string, unknown>;
-}
-
 async function openEvents() {
-	const ac = new AbortController();
-	const res = await fetch(`${base}/api/v1/events`, {
-		headers: { "X-Pulsar": "1" },
-		signal: ac.signal,
-	});
-	const events: SseEvent[] = [];
-	const reader = res.body!.getReader();
-	const decoder = new TextDecoder();
-	let buffer = "";
-	void (async () => {
-		try {
-			for (;;) {
-				const { value, done } = await reader.read();
-				if (done) return;
-				buffer += decoder.decode(value, { stream: true });
-				let end = buffer.indexOf("\n\n");
-				while (end !== -1) {
-					const e: Partial<SseEvent> = {};
-					for (const l of buffer.slice(0, end).split("\n")) {
-						if (l.startsWith("event: ")) e.event = l.slice(7);
-						else if (l.startsWith("data: ")) e.data = JSON.parse(l.slice(6));
-					}
-					if (e.event) events.push(e as SseEvent);
-					buffer = buffer.slice(end + 2);
-					end = buffer.indexOf("\n\n");
-				}
-			}
-		} catch {}
-	})();
-	await until(() => events.some((e) => e.event === "ready"));
-	const streamId = events.find((e) => e.event === "ready")!.data
-		.streamId as string;
-	const subscribe = (changes: { agent: string; mode: string } | null) =>
-		api(`/api/v1/subscriptions/${streamId}`, {
-			method: "PUT",
-			body: JSON.stringify({ changes }),
-		});
-	return { events, subscribe, close: () => ac.abort() };
+	const sse = await rig.openSse();
+	return {
+		events: sse.events,
+		subscribe: (changes: { agent: string; mode: string } | null) =>
+			sse.subscribe({ changes }),
+		close: sse.close,
+	};
 }
 
 beforeAll(async () => {
-	dir = mkdtempSync(join(tmpdir(), "pulsar-http-changes-"));
-	store = new Store(join(dir, "pulsar.db"));
 	const parse = (driverFor("pi") as HarnessDriver).transcript!.parse;
-	service = new PulsarService({
-		store,
-		scan: false,
-		machine: "studio",
-		transcripts: {
-			pollMs: 20,
-			resolve: (agent) => {
-				const path = agent.sessionId ? files.get(agent.sessionId) : undefined;
-				return path ? { source: { kind: "file", path }, parse } : null;
+	rig = await createHttpRig({
+		prefix: "http-changes",
+		tempDir: true,
+		service: {
+			transcripts: {
+				pollMs: 20,
+				resolve: (agent) => {
+					const path = agent.sessionId ? files.get(agent.sessionId) : undefined;
+					return path ? { source: { kind: "file", path }, parse } : null;
+				},
 			},
+			// No poll in these tests: only agent activity re-reads the worktree.
+			changes: { pollMs: 600_000, debounceMs: 20 },
 		},
-		// No poll in these tests: only agent activity re-reads the worktree.
-		changes: { pollMs: 600_000, debounceMs: 20 },
+		http: { hub: { coalesceMs: 60_000 } },
 	});
-	http = new HttpTransport(service, {
-		identity: new StaticIdentity(OWNER, "phone"),
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 60_000 },
-	});
-	await http.listen();
-	base = `http://127.0.0.1:${http.port}`;
+	service = rig.service;
 });
 
 afterAll(async () => {
-	await http.close();
-	service.stop();
-	store.close();
-	rmSync(dir, { recursive: true, force: true });
+	await rig.close();
 	cleanupRepos();
 });
 

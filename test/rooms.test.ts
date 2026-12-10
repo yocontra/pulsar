@@ -2,49 +2,15 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StaticIdentity } from "../src/http/identity.ts";
 import type { RoomDetail, RoomSummary } from "../src/http/wire.ts";
 import type { Tool } from "../src/mcp-server.ts";
 import { registerPulsarTools } from "../src/mcp-tools.ts";
-import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
 import { extractMentions } from "../src/service/rooms.ts";
 import { SCHEMA_VERSION, Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
-import { agentClient, registration, startDaemon } from "./helpers.ts";
+import { agentClient, registration, withDaemon } from "./helpers.ts";
+import { createHttpRig, createServiceRig } from "./http-harness.ts";
 
 const OWNER = "me@example.com";
-
-function registerLiveAgent(
-	service: PulsarService,
-	opts: { sessionId: string; name: string; harness?: string; cwd?: string },
-) {
-	const ctrl = new AbortController();
-	const received: Array<{ event: string; data: unknown }> = [];
-	const caller: Caller = {
-		principal: { kind: "terminal" },
-		closed: ctrl.signal,
-		emit: (event, data) => {
-			received.push({ event, data });
-		},
-	};
-	service.attach(caller);
-	const agent = service.registerAgent(
-		caller,
-		registration({
-			sessionId: opts.sessionId,
-			name: opts.name,
-			harness: opts.harness ?? "claude",
-			cwd: opts.cwd ?? process.cwd(),
-		}),
-	);
-	return {
-		caller,
-		agent,
-		received,
-		close: () => ctrl.abort(),
-	};
-}
 
 describe("Bus rooms, swarm boards, committee & advisor", () => {
 	const dirs: string[] = [];
@@ -98,31 +64,26 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 	});
 
 	test("swarm boards keep unmentioned posts silent and wake only mentioned agents or @all", async () => {
-		const store = new Store(":memory:");
-		const service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-		});
-		cleanups.push(() => {
-			service.stop();
-			store.close();
-		});
+		const { service, attachExtension, close } = createServiceRig();
+		cleanups.push(close);
 
-		const coord = registerLiveAgent(service, {
+		const coord = attachExtension({
 			sessionId: "s_coord",
 			name: "coord",
 			harness: "claude",
+			cwd: process.cwd(),
 		});
-		const workerA = registerLiveAgent(service, {
+		const workerA = attachExtension({
 			sessionId: "s_wa",
 			name: "worker-a",
 			harness: "codex",
+			cwd: process.cwd(),
 		});
-		const workerB = registerLiveAgent(service, {
+		const workerB = attachExtension({
 			sessionId: "s_wb",
 			name: "worker-b",
 			harness: "claude",
+			cwd: process.cwd(),
 		});
 
 		const roomEvents: Array<{ slug: string; action: string; seq?: number }> =
@@ -148,12 +109,8 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		expect(silentPost.roomMessage.seq).toBe(1);
 		expect(silentPost.roomMessage.pinned).toBe(true);
 		expect(silentPost.receipts).toHaveLength(0);
-		expect(workerA.received.filter((r) => r.event === "message")).toHaveLength(
-			0,
-		);
-		expect(workerB.received.filter((r) => r.event === "message")).toHaveLength(
-			0,
-		);
+		expect(workerA.events.filter((r) => r.event === "message")).toHaveLength(0);
+		expect(workerB.events.filter((r) => r.event === "message")).toHaveLength(0);
 
 		// 2. Targeted @worker-a mention wakes ONLY worker-a.
 		const targeted = (await service.handle(coord.caller, "send", {
@@ -161,9 +118,7 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 			body: "@worker-a please claim token validation.",
 		})) as { receipts: Array<{ agentId: string }> };
 		expect(targeted.receipts.map((r) => r.agentId)).toEqual([workerA.agent.id]);
-		expect(workerB.received.filter((r) => r.event === "message")).toHaveLength(
-			0,
-		);
+		expect(workerB.events.filter((r) => r.event === "message")).toHaveLength(0);
 
 		// 3. @all wakes both workers (excluding sender coord).
 		const broadcast = (await service.handle(coord.caller, "send", {
@@ -187,19 +142,19 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 	});
 
 	test("wait for=room:<slug> unblocks immediately on unread or asynchronously on new post", async () => {
-		const store = new Store(":memory:");
-		const service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-		});
-		cleanups.push(() => {
-			service.stop();
-			store.close();
-		});
+		const { service, attachExtension, close } = createServiceRig();
+		cleanups.push(close);
 
-		const a = registerLiveAgent(service, { sessionId: "s_a", name: "alpha" });
-		const b = registerLiveAgent(service, { sessionId: "s_b", name: "beta" });
+		const a = attachExtension({
+			sessionId: "s_a",
+			name: "alpha",
+			cwd: process.cwd(),
+		});
+		const b = attachExtension({
+			sessionId: "s_b",
+			name: "beta",
+			cwd: process.cwd(),
+		});
 
 		await service.handle(a.caller, "rooms.create", {
 			slug: "design-sync",
@@ -229,145 +184,115 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		expect(answer.roomMessage.body).toBe("Ready for review!");
 	});
 
-	test("MCP tools expose rooms through existing consolidated tools (no new tool names)", async () => {
-		const { daemon, cleanup } = await startDaemon();
-		cleanups.push(async () => {
-			await daemon.stop();
-			cleanup();
-		});
-		const c1 = await agentClient(
-			registration({
-				sessionId: "mcp-r1",
-				name: "coord-mcp",
-				harness: "claude",
-			}),
-		);
-		const c2 = await agentClient(
-			registration({
-				sessionId: "mcp-r2",
-				name: "worker-mcp",
-				harness: "codex",
-			}),
-		);
-		cleanups.push(() => {
-			c1.client.close();
-			c2.client.close();
-		});
+	test("MCP tools expose rooms through existing consolidated tools (no new tool names)", () =>
+		withDaemon(async () => {
+			const c1 = await agentClient(
+				registration({
+					sessionId: "mcp-r1",
+					name: "coord-mcp",
+					harness: "claude",
+				}),
+			);
+			const c2 = await agentClient(
+				registration({
+					sessionId: "mcp-r2",
+					name: "worker-mcp",
+					harness: "codex",
+				}),
+			);
+			cleanups.push(() => {
+				c1.client.close();
+				c2.client.close();
+			});
 
-		const tools = new Map<string, Tool>();
-		registerPulsarTools(
-			(t) => tools.set(t.name, t),
-			async () => ({
-				me: c1.agent,
-				call: (m, p) => c1.client.call(m, p),
-			}),
-		);
-		// Expose expected consolidated tool set cleanly.
-		const visible = [...tools.values()]
-			.filter((t) => !t.hidden)
-			.map((t) => t.name);
-		expect(visible.sort()).toEqual([
-			"inbox",
-			"inspect_agent",
-			"lane",
-			"list_agents",
-			"manage_agent",
-			"respond",
-			"schedule",
-			"send",
-			"set_identity",
-			"wait",
-		]);
+			const tools = new Map<string, Tool>();
+			registerPulsarTools(
+				(t) => tools.set(t.name, t),
+				async () => ({
+					me: c1.agent,
+					call: (m, p) => c1.client.call(m, p),
+				}),
+			);
+			// Expose expected consolidated tool set cleanly.
+			const visible = [...tools.values()]
+				.filter((t) => !t.hidden)
+				.map((t) => t.name);
+			expect(visible.sort()).toEqual([
+				"inbox",
+				"inspect_agent",
+				"lane",
+				"list_agents",
+				"manage_agent",
+				"respond",
+				"schedule",
+				"send",
+				"set_identity",
+				"wait",
+			]);
 
-		const sendRes = await tools.get("send")!.handler(
-			{
-				to: "room:mcp-board",
-				kind: "swarm",
-				title: "MCP Swarm Board",
-				goal: "Verify consolidated room tools",
-				members: [`agent:${c2.agent.id}`],
-				pinned: true,
-				body: `@${c2.agent.name} check MCP board`,
-			} as never,
-			undefined,
-		);
-		expect(sendRes.content[0]!.text).toContain("Posted #1");
-		expect(sendRes.content[0]!.text).toContain("room:mcp-board");
+			const sendRes = await tools.get("send")!.handler(
+				{
+					to: "room:mcp-board",
+					kind: "swarm",
+					title: "MCP Swarm Board",
+					goal: "Verify consolidated room tools",
+					members: [`agent:${c2.agent.id}`],
+					pinned: true,
+					body: `@${c2.agent.name} check MCP board`,
+				} as never,
+				undefined,
+			);
+			expect(sendRes.content[0]!.text).toContain("Posted #1");
+			expect(sendRes.content[0]!.text).toContain("room:mcp-board");
 
-		const listRes = await tools
-			.get("list_agents")!
-			.handler({ view: "rooms" } as never, undefined);
-		expect(listRes.content[0]!.text).toContain("room:mcp-board");
+			const listRes = await tools
+				.get("list_agents")!
+				.handler({ view: "rooms" } as never, undefined);
+			expect(listRes.content[0]!.text).toContain("room:mcp-board");
 
-		const inspectRes = await tools
-			.get("inspect_agent")!
-			.handler({ target: "room:mcp-board" } as never, undefined);
-		expect(inspectRes.content[0]!.text).toContain(
-			"Verify consolidated room tools",
-		);
+			const inspectRes = await tools
+				.get("inspect_agent")!
+				.handler({ target: "room:mcp-board" } as never, undefined);
+			expect(inspectRes.content[0]!.text).toContain(
+				"Verify consolidated room tools",
+			);
 
-		const inboxRes = await tools
-			.get("inbox")!
-			.handler({ target: "room:mcp-board" } as never, undefined);
-		expect(inboxRes.content[0]!.text).toContain("check MCP board");
-	});
+			const inboxRes = await tools
+				.get("inbox")!
+				.handler({ target: "room:mcp-board" } as never, undefined);
+			expect(inboxRes.content[0]!.text).toContain("check MCP board");
+		}));
 
 	test("Committee, Advisor, and HTTP /api/v1/rooms endpoints work end to end", async () => {
-		const store = new Store(":memory:");
-		const service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-		});
-		const transport = new HttpTransport(service, {
-			identity: new StaticIdentity(OWNER, "studio"),
-			owner: OWNER,
-			hosts: ["127.0.0.1"],
-			port: 0,
-			webRoot: null,
-		});
-		await transport.listen();
-		const baseUrl = `http://127.0.0.1:${transport.port}`;
-		cleanups.push(async () => {
-			await transport.close();
-			service.stop();
-			store.close();
-		});
+		const rig = await createHttpRig({ owner: OWNER, node: "studio" });
+		cleanups.push(rig.close);
 
-		const headers = {
-			Origin: baseUrl,
-			"Content-Type": "application/json",
-			"X-Pulsar": "1",
-		};
-		const claude = registerLiveAgent(service, {
+		const claude = rig.attachExtension({
 			sessionId: "s_claude",
 			name: "claude-arch",
 			harness: "claude",
+			cwd: process.cwd(),
 		});
-		const codex = registerLiveAgent(service, {
+		const codex = rig.attachExtension({
 			sessionId: "s_codex",
 			name: "codex-rev",
 			harness: "codex",
+			cwd: process.cwd(),
 		});
 
 		// Hello features include "rooms"
-		const helloRes = await fetch(`${baseUrl}/api/v1/hello`, { headers });
-		const helloJson = (await helloRes.json()) as { features: string[] };
+		const helloJson = (await rig.json<{ features: string[] }>("/hello")).body;
 		expect(helloJson.features).toContain("rooms");
 
 		// Start Committee debate (contrasting harnesses auto-selected)
-		const commRes = await fetch(`${baseUrl}/api/v1/rooms/committee`, {
-			method: "POST",
-			headers,
-			body: JSON.stringify({
-				topic: "Choose SQLite WAL vs JSONL append log for audit trail",
-			}),
-		});
-		expect(commRes.status).toBe(200);
-		const comm = (await commRes.json()) as {
+		const commRes = await rig.post<{
 			room: RoomSummary;
 			roomMessage: { id: string; pinned: boolean };
-		};
+		}>("/rooms/committee", {
+			topic: "Choose SQLite WAL vs JSONL append log for audit trail",
+		});
+		expect(commRes.status).toBe(200);
+		const comm = commRes.body;
 		expect(comm.room.kind).toBe("committee");
 		expect(comm.room.slug).toStartWith("committee-");
 		expect(comm.roomMessage.pinned).toBe(true);
@@ -379,72 +304,51 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 		);
 
 		// Start Advisor room for claude -> prefers contrasting harness (codex)
-		const advRes = await fetch(`${baseUrl}/api/v1/rooms/advisor`, {
-			method: "POST",
-			headers,
-			body: JSON.stringify({
-				question: "Is my lock ordering safe?",
-				targetAgentId: `agent:${claude.agent.id}`,
-			}),
-		});
-		expect(advRes.status).toBe(200);
-		const adv = (await advRes.json()) as {
+		const advRes = await rig.post<{
 			room: RoomSummary;
 			receipts: Array<{ agentId: string }>;
-		};
-		expect(adv.room.slug).toStartWith("advisor-");
-		expect(adv.receipts.map((r) => r.agentId)).toEqual([codex.agent.id]);
+		}>("/rooms/advisor", {
+			question: "Is my lock ordering safe?",
+			targetAgentId: `agent:${claude.agent.id}`,
+		});
+		expect(advRes.status).toBe(200);
+		expect(advRes.body.room.slug).toStartWith("advisor-");
+		expect(advRes.body.receipts.map((r) => r.agentId)).toEqual([
+			codex.agent.id,
+		]);
 
 		// Create/post/pin/member/archive lifecycle over HTTP
-		const postRes = await fetch(
-			`${baseUrl}/api/v1/rooms/${encodeURIComponent(comm.room.slug)}/messages`,
-			{
-				method: "POST",
-				headers,
-				body: JSON.stringify({
-					body: `@${claude.agent.name} please summarize benchmark numbers`,
-				}),
-			},
+		const postRes = await rig.post<{ roomMessage: { id: string } }>(
+			`/rooms/${encodeURIComponent(comm.room.slug)}/messages`,
+			{ body: `@${claude.agent.name} please summarize benchmark numbers` },
 		);
 		expect(postRes.status).toBe(200);
-		const posted = (await postRes.json()) as { roomMessage: { id: string } };
 
-		const pinRes = await fetch(
-			`${baseUrl}/api/v1/rooms/${encodeURIComponent(comm.room.slug)}/messages/${posted.roomMessage.id}/pin`,
-			{
-				method: "POST",
-				headers,
-				body: JSON.stringify({ pinned: true }),
-			},
+		const pinRes = await rig.post(
+			`/rooms/${encodeURIComponent(comm.room.slug)}/messages/${postRes.body.roomMessage.id}/pin`,
+			{ pinned: true },
 		);
 		expect(pinRes.status).toBe(200);
 
-		const detailRes = await fetch(
-			`${baseUrl}/api/v1/rooms/${encodeURIComponent(comm.room.slug)}`,
-			{ headers },
-		);
-		const detail = (await detailRes.json()) as RoomDetail;
+		const detail = (
+			await rig.json<RoomDetail>(`/rooms/${encodeURIComponent(comm.room.slug)}`)
+		).body;
 		expect(detail.messages.length).toBe(2);
 		expect(detail.pinned.length).toBe(2);
 
-		const archRes = await fetch(
-			`${baseUrl}/api/v1/rooms/${encodeURIComponent(comm.room.slug)}/archive`,
-			{
-				method: "POST",
-				headers,
-				body: JSON.stringify({ archived: true }),
-			},
+		const archRes = await rig.post(
+			`/rooms/${encodeURIComponent(comm.room.slug)}/archive`,
+			{ archived: true },
 		);
 		expect(archRes.status).toBe(200);
 
-		const listActive = (await (
-			await fetch(`${baseUrl}/api/v1/rooms`, { headers })
-		).json()) as { items: RoomSummary[] };
+		const listActive = (await rig.json<{ items: RoomSummary[] }>("/rooms"))
+			.body;
 		expect(listActive.items.some((r) => r.slug === comm.room.slug)).toBe(false);
 
-		const listAll = (await (
-			await fetch(`${baseUrl}/api/v1/rooms?archived=1`, { headers })
-		).json()) as { items: RoomSummary[] };
+		const listAll = (
+			await rig.json<{ items: RoomSummary[] }>("/rooms?archived=1")
+		).body;
 		expect(
 			listAll.items.some((r) => r.slug === comm.room.slug && r.archived),
 		).toBe(true);

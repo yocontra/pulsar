@@ -8,11 +8,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DRIVERS, type HarnessDriver } from "../src/harnesses/index.ts";
-import type { Caller, Principal } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
+import type { Principal } from "../src/service/caller.ts";
 import type { Message, Registration } from "../src/types.ts";
-import { registration } from "./helpers.ts";
+import { createServiceRig } from "./http-harness.ts";
 
 const LOGIN = "me@example.com";
 /** The operator in the app without a passkey session. */
@@ -21,31 +19,19 @@ const USER: Principal = { kind: "human", login: LOGIN, node: "iphone" };
 const VERIFIED: Principal = { ...USER, verified: true };
 
 function setup(path = ":memory:") {
-	const store = new Store(path);
-	const service = new PulsarService({ store, scan: false, machine: "studio" });
+	const rig = createServiceRig({ db: path });
+	const { store, service } = rig;
 	const connect = (
 		role: "extension" | "mcp",
 		over: Partial<Registration> = {},
 	) => {
-		const controller = new AbortController();
-		const pushes: Array<{ message: Message; text: string }> = [];
-		const notes: unknown[] = [];
-		const caller: Caller = {
-			principal: { kind: "terminal" },
-			closed: controller.signal,
-			emit: (event, data) => {
-				if (event === "push")
-					pushes.push(data as { message: Message; text: string });
-				if (event === "message") notes.push(data);
-			},
+		const c = rig.attachExtension({ role, ...over });
+		return {
+			caller: c.caller,
+			agent: c.agent,
+			pushes: c.pushes,
+			close: c.close,
 		};
-		service.attach(caller);
-		service.setRole(caller, role);
-		const agent = service.registerAgent(
-			caller,
-			registration({ role, ...over }),
-		);
-		return { caller, agent, pushes, close: () => controller.abort() };
 	};
 	/** A send from the operator in the app (as POST /send). */
 	const userSend = async (
@@ -69,10 +55,7 @@ function setup(path = ":memory:") {
 		userSend,
 		list: (agentId: string, p: Principal = USER) =>
 			service.queue.list(p, agentId).then((l) => l.items),
-		done: () => {
-			service.stop();
-			store.close();
-		},
+		done: rig.close,
 	};
 }
 

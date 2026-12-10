@@ -6,20 +6,11 @@ import {
 	setDefaultTimeout,
 	test,
 } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Federation } from "../src/federation/index.ts";
-import { PoolMembers } from "../src/federation/members.ts";
 import { parsePi } from "../src/harnesses/pi-transcript.ts";
 import type { PushPayload } from "../src/http/wire.ts";
-import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
-import type { Agent } from "../src/types.ts";
-import { FakeTailnet } from "./fake-tailnet.ts";
-import { registration, until } from "./helpers.ts";
+import { createFedHarness, type FedNode } from "./fed-harness.ts";
+import { until } from "./helpers.ts";
 import { browser, decrypt } from "./push-crypto.ts";
 
 /**
@@ -32,20 +23,21 @@ import { browser, decrypt } from "./push-crypto.ts";
 
 setDefaultTimeout(20_000);
 
-const OWNER = "me@example.com";
-const tailnet = new FakeTailnet();
+const {
+	OWNER,
+	USER,
+	tailnet,
+	startNode: startFed,
+	stopAll,
+	discoverAll,
+	agent: fedAgent,
+	rawApi,
+} = createFedHarness("notify");
 
-interface Node {
-	name: string;
-	dir: string;
-	store: Store;
-	service: PulsarService;
-	http: HttpTransport;
-	fed: Federation;
+interface Node extends FedNode {
 	sent: Array<{ headers: Record<string, string>; body: Uint8Array }>;
 }
 
-const nodes: Node[] = [];
 /** Session logs on B by agent name (a failed turn reads one). */
 const logs = new Map<string, string>();
 const FAILED_LOG = join(
@@ -56,76 +48,29 @@ const FAILED_LOG = join(
 );
 
 async function startNode(name: string): Promise<Node> {
-	const dir = mkdtempSync(join(tmpdir(), `pulsar-notify-${name}-`));
-	const store = new Store(join(dir, "pulsar.db"));
 	const sent: Node["sent"] = [];
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: name,
-		approvals: { probe: () => null },
-		push: {
-			keyFile: join(dir, "vapid.json"),
-			send: async (_url, init) => {
-				sent.push({ headers: init.headers, body: init.body });
-				return { status: 201 };
+	const n = await startFed(name, {
+		service: (dir) => ({
+			push: {
+				keyFile: join(dir, "vapid.json"),
+				send: async (_url, init) => {
+					sent.push({ headers: init.headers, body: init.body });
+					return { status: 201 };
+				},
 			},
-		},
-		turns: { graceMs: 30 },
-		transcripts: {
-			resolve: (agent) => {
-				const path = logs.get(agent.name);
-				return path ? { source: { kind: "file", path }, parse: parsePi } : null;
+			turns: { graceMs: 30 },
+			transcripts: {
+				resolve: (a) => {
+					const path = logs.get(a.name);
+					return path
+						? { source: { kind: "file", path }, parse: parsePi }
+						: null;
+				},
 			},
-		},
+		}),
 	});
-	service.registry.idleSettleMs = 20;
-	const http = new HttpTransport(service, {
-		identity: tailnet.identity,
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 30 },
-	});
-	await http.listen();
-	const fed = new Federation(service, {
-		tailnet: tailnet.view(name),
-		members: new PoolMembers(null),
-		intervals: {
-			discoverMs: 150,
-			heartbeatMs: 200,
-			missed: 5,
-			coalesceMs: 30,
-			linkIdleMs: 60_000,
-			outboxTickMs: 40,
-			receiptTickMs: 40,
-			requestTimeoutMs: 2000,
-		},
-	});
-	http.fed = fed;
-	tailnet.serve(name, http.app, http.port, 7337);
-	service.start();
-	await fed.start();
-	const n = { name, dir, store, service, http, fed, sent };
-	nodes.push(n);
-	return n;
-}
-
-function agent(n: Node, name: string): { agent: Agent; close: () => void } {
-	const controller = new AbortController();
-	const caller: Caller = {
-		principal: { kind: "terminal" },
-		closed: controller.signal,
-		emit: () => {},
-	};
-	n.service.attach(caller);
-	n.service.setRole(caller, "extension");
-	const a = n.service.registerAgent(
-		caller,
-		registration({ name, project: "api", cwd: "/work/api" }),
-	);
-	return { agent: a, close: () => controller.abort() };
+	n.service.registry.idleSettleMs = 20;
+	return Object.assign(n, { sent });
 }
 
 let a: Node;
@@ -134,22 +79,25 @@ const closers: Array<() => void> = [];
 const phone = browser();
 
 beforeAll(async () => {
-	for (const name of ["a", "b", "phone"]) tailnet.add(name);
+	tailnet.add("phone");
 	a = await startNode("a");
 	b = await startNode("b");
-	const x = agent(b, "builder");
-	const y = agent(b, "bystander");
+	const x = fedAgent(b, { name: "builder", project: "api", cwd: "/work/api" });
+	const y = fedAgent(b, {
+		name: "bystander",
+		project: "api",
+		cwd: "/work/api",
+	});
 	closers.push(x.close, y.close);
-	for (const n of [a, b]) await n.fed.discover();
+	await discoverAll();
 	await until(() => a.service.registry.remoteAgents().length === 2, 5000);
 	// The phone subscribed on A (the app A served).
-	const operator = { kind: "human" as const, login: OWNER, node: "phone" };
-	a.service.push.subscribe(operator, {
+	a.service.push.subscribe(USER, {
 		endpoint: "https://web.push.apple.com/phone",
 		keys: phone.keys,
 	});
 	// Its app sent the device's choice: "Notifications only".
-	a.service.push.settings(operator, {
+	a.service.push.settings(USER, {
 		endpoint: "https://web.push.apple.com/phone",
 		turns: "notify",
 	});
@@ -160,13 +108,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	for (const c of closers) c();
-	for (const n of nodes) {
-		n.fed.stop();
-		n.service.stop();
-		await n.http.close();
-		n.store.close();
-		rmSync(n.dir, { recursive: true, force: true });
-	}
+	await stopAll();
 });
 
 const addressOn = (n: Node, name: string) =>
@@ -178,9 +120,8 @@ describe("finish and fail notifications across machines", () => {
 		const bystander = addressOn(a, "bystander");
 		expect(target).toContain("/");
 		// The operator messages the agent from A's app.
-		const res = await tailnet.request("phone", "a", "/api/v1/send", {
+		const res = await rawApi("a", "/send", {
 			method: "POST",
-			headers: { "X-Pulsar": "1", "Content-Type": "application/json" },
 			body: JSON.stringify({ ids: [target], body: "ship it" }),
 		});
 		expect(res.status).toBe(200);
@@ -211,11 +152,9 @@ describe("finish and fail notifications across machines", () => {
 		});
 		expect(a.sent[0]!.headers.Topic).toBe(payload.ref);
 		// Tapping it on the phone opens the agent on B, through A.
-		const opened = await tailnet.request(
-			"phone",
+		const opened = await rawApi(
 			"a",
-			`/api/v1/push/turns/${(payload as { ref: string }).ref}`,
-			{ headers: { "X-Pulsar": "1" } },
+			`/push/turns/${(payload as { ref: string }).ref}`,
 		);
 		expect(await opened.json()).toEqual({ agentId: target });
 	});

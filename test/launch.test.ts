@@ -22,7 +22,6 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Federation } from "../src/federation/index.ts";
-import { PoolMembers } from "../src/federation/members.ts";
 import { driverFor } from "../src/harnesses/index.ts";
 import { StaticIdentity } from "../src/http/identity.ts";
 import type {
@@ -31,7 +30,6 @@ import type {
 	LaunchRefs,
 	LaunchState,
 } from "../src/http/wire.ts";
-import type { Caller } from "../src/service/caller.ts";
 import { PulsarService } from "../src/service/index.ts";
 import {
 	harnessCommand,
@@ -47,8 +45,14 @@ import { SessionHistory } from "../src/service/session-history.ts";
 import { Store } from "../src/store.ts";
 import { paneOf } from "../src/tmux.ts";
 import { HttpTransport } from "../src/transport/http.ts";
-import { FakeTailnet } from "./fake-tailnet.ts";
-import { registration, until } from "./helpers.ts";
+import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
+import { g } from "./git-repo.ts";
+import {
+	errorCodeOf as code,
+	registration,
+	restoreEnv,
+	until,
+} from "./helpers.ts";
 import { SoftAuthenticator } from "./webauthn.ts";
 
 /**
@@ -66,15 +70,6 @@ const SOCKET = `pulsar-launch-${process.pid}`;
 const root = realpathSync(mkdtempSync(join(tmpdir(), "pulsar-launch-")));
 const HOME = join(root, "home");
 const FAKE = join(root, "fake-harness.sh");
-const OWNER = "me@example.com";
-const TAILNET_RP = "tail-fake.ts.net";
-const originOf = (name: string) => `https://${name}.tail-fake.ts.net:7337`;
-const rpOf = (name: string) => ({
-	rpId: TAILNET_RP,
-	origins: [originOf(name)],
-});
-const USER = { kind: "human" as const, login: OWNER, node: "phone" };
-const VERIFIED = { ...USER, verified: true as const };
 
 /** What the next launch's fake harness does. */
 let mode: "plain" | "trust" | "exit" | "auth" = "plain";
@@ -105,99 +100,55 @@ while read line; do echo "got:$line" >> "$2"; done
 `,
 );
 
-interface Node {
-	name: string;
-	dir: string;
-	store: Store;
-	service: PulsarService;
-	http: HttpTransport;
-	fed: Federation;
-}
-const tailnet = new FakeTailnet();
-const nodes: Node[] = [];
+const {
+	OWNER,
+	USER,
+	VERIFIED,
+	tailnet,
+	originOf,
+	startNode: startFed,
+	stopAll,
+	discoverAll,
+	agent: fedAgent,
+	enrollOn,
+} = createFedHarness("launch");
 
-async function startNode(name: string): Promise<Node> {
-	const dir = mkdtempSync(join(root, `${name}-`));
-	const store = new Store(join(dir, "pulsar.db"));
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: name,
-		push: { keyFile: join(dir, "vapid.json") },
-		approvals: { probe: () => null },
-		launch: {
-			tmux: { socket: SOCKET },
-			shell: "/bin/sh",
-			command: (_h, resumeArgs) => {
-				if (resumeArgs) resumedArgs.push(resumeArgs);
-				if (resumeArgs?.[0] === "codex") {
-					// Use a disposable process with the same native argv. Bash exec -a
-					// chooses argv[0]; the shell reads the scratch "resume" script.
-					return `exec /bin/bash -c 'exec -a codex /bin/sh resume ${resumeArgs[2]}'`;
-				}
-				const log = join(root, `typed-${logN++}.txt`);
-				writeFileSync(log, "");
-				logs.push(log);
-				return `exec /bin/sh '${FAKE}' ${mode} '${log}'`;
+const startNode = (name: string) =>
+	startFed(name, {
+		dir: mkdtempSync(join(root, `${name}-`)),
+		intervals: { requestTimeoutMs: 3000 },
+		service: () => ({
+			launch: {
+				tmux: { socket: SOCKET },
+				shell: "/bin/sh",
+				command: (_h, resumeArgs) => {
+					if (resumeArgs) resumedArgs.push(resumeArgs);
+					if (resumeArgs?.[0] === "codex") {
+						// Use a disposable process with the same native argv. Bash exec -a
+						// chooses argv[0]; the shell reads the scratch "resume" script.
+						return `exec /bin/bash -c 'exec -a codex /bin/sh resume ${resumeArgs[2]}'`;
+					}
+					const log = join(root, `typed-${logN++}.txt`);
+					writeFileSync(log, "");
+					logs.push(log);
+					return `exec /bin/sh '${FAKE}' ${mode} '${log}'`;
+				},
+				timing: {
+					pollMs: 40,
+					readyMs: 4000,
+					terminalMs: 6000,
+					quietPolls: 3,
+					followMs: 60,
+				},
 			},
-			timing: {
-				pollMs: 40,
-				readyMs: 4000,
-				terminalMs: 6000,
-				quietPolls: 3,
-				followMs: 60,
-			},
-		},
+		}),
 	});
-	const http = new HttpTransport(service, {
-		identity: tailnet.identity,
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 30 },
-	});
-	await http.listen();
-	const fed = new Federation(service, {
-		tailnet: tailnet.view(name),
-		members: new PoolMembers(null),
-		intervals: {
-			discoverMs: 150,
-			heartbeatMs: 200,
-			missed: 5,
-			coalesceMs: 30,
-			linkIdleMs: 60_000,
-			outboxTickMs: 40,
-			receiptTickMs: 40,
-			requestTimeoutMs: 3000,
-		},
-	});
-	http.fed = fed;
-	tailnet.add(name);
-	tailnet.serve(name, http.app, http.port, 7337);
-	service.start();
-	await fed.start();
-	const node = { name, dir, store, service, http, fed };
-	nodes.push(node);
-	return node;
-}
 
 function tmux(...args: string[]): string {
 	return execFileSync("tmux", ["-L", SOCKET, ...args], { encoding: "utf8" });
 }
 
-function git(cwd: string, ...args: string[]) {
-	return execFileSync("git", ["-C", cwd, ...args], {
-		encoding: "utf8",
-		env: {
-			...process.env,
-			GIT_AUTHOR_NAME: "t",
-			GIT_AUTHOR_EMAIL: "t@example.com",
-			GIT_COMMITTER_NAME: "t",
-			GIT_COMMITTER_EMAIL: "t@example.com",
-		},
-	}).trim();
-}
+const git = (cwd: string, ...args: string[]) => g(cwd, ...args).trim();
 
 /** Plays the harness connecting to Pulsar from the pane's process. */
 function register(
@@ -211,35 +162,12 @@ function register(
 	const pid = Number(
 		tmux("display-message", "-p", "-t", `=${s.session}:`, "#{pane_pid}").trim(),
 	);
-	const controller = new AbortController();
-	let agentId = "";
-	// The real delivery path: the extension gets the first message pushed.
-	const caller: Caller = {
-		principal: { kind: "terminal" },
-		closed: controller.signal,
-		emit: (event, data) => {
-			if (event === "push") {
-				sends.push({
-					node: n.name,
-					agentId,
-					body: String((data as { text?: unknown }).text ?? ""),
-				});
-				if (settings) {
-					const id = (data as { message: { id: string } }).message.id;
-					setTimeout(() => n.service.mailbox.ack(agent, id, "acp"), 10);
-				}
-			}
-		},
-	};
-	n.service.attach(caller);
-	n.service.setRole(caller, "extension");
-	const agent = n.service.registerAgent(
-		caller,
-		registration({
+	const a = fedAgent(
+		n,
+		{
 			harness,
 			pid,
 			cwd: s.cwd,
-			project: "demo",
 			...(sessionId ? { sessionId } : {}),
 			...(managed
 				? {
@@ -251,10 +179,25 @@ function register(
 					}
 				: {}),
 			...(settings ? { model: settings.model } : {}),
-		}),
+		},
+		{
+			autoInterrupt: false,
+			onEmit: (event, data) => {
+				if (event === "push") {
+					sends.push({
+						node: n.name,
+						agentId: a.agent.id,
+						body: String((data as { text?: unknown }).text ?? ""),
+					});
+					if (settings) {
+						const id = (data as { message: { id: string } }).message.id;
+						setTimeout(() => n.service.mailbox.ack(a.agent, id, "acp"), 10);
+					}
+				}
+			},
+		},
 	);
-	agentId = agent.id;
-	return { agent, caller, close: () => controller.abort() };
+	return { agent: a.agent, caller: a.caller, close: a.close };
 }
 
 const states = new Map<string, LaunchState[]>();
@@ -266,15 +209,6 @@ function track(n: Node) {
 	});
 }
 const now = (n: Node, id: string) => n.service.launches.get(id)!;
-
-async function code(p: Promise<unknown>): Promise<string> {
-	try {
-		await p;
-		return "ok";
-	} catch (e) {
-		return (e as { code?: string }).code ?? (e as Error).message;
-	}
-}
 
 let nonceN = 0;
 const nonce = () => `test-nonce-${process.pid}-${nonceN++}`;
@@ -307,30 +241,19 @@ beforeAll(async () => {
 	relay = await startNode("relay");
 	track(home);
 	track(relay);
-	for (const n of nodes) await n.fed.discover();
+	await discoverAll();
 	await until(() => relay.fed.machineIdOf("home") !== null, 5000);
-	phone = new SoftAuthenticator({ origin: originOf("home"), rpId: TAILNET_RP });
-	const pk = home.service.passkeys;
-	const options = await pk.registrationOptions(OWNER, rpOf("home"), {
-		label: "iPhone",
-	});
-	await pk.verifyRegistration(OWNER, rpOf("home"), phone.register(options));
+	phone = await enrollOn(home);
 });
 
 afterAll(async () => {
-	for (const n of nodes) {
-		n.fed.stop();
-		n.service.stop();
-		await n.http.close();
-		n.store.close();
-	}
+	await stopAll();
 	if (HAS_TMUX)
 		try {
 			tmux("kill-server");
 		} catch {}
-	process.env.HOME = oldHome;
-	if (oldTmp === undefined) delete process.env.TMUX_TMPDIR;
-	else process.env.TMUX_TMPDIR = oldTmp;
+	restoreEnv("HOME", oldHome);
+	restoreEnv("TMUX_TMPDIR", oldTmp);
 	rmSync(root, { recursive: true, force: true });
 	rmSync(tmuxDir, { recursive: true, force: true });
 });

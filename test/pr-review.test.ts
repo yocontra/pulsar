@@ -6,17 +6,18 @@ import {
 	setDefaultTimeout,
 	test,
 } from "bun:test";
-import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
 import { push } from "../src/git-actions.ts";
-import { StaticIdentity } from "../src/http/identity.ts";
 import { fileOf, prReview, prReviewFile, threadOf } from "../src/pr-review.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
-import { type FakeGhState, fakeGh } from "./fake-gh.ts";
+import type { FakeGhState } from "./fake-gh.ts";
 import { cleanupRepos, g, gitRepo, tmpFolder } from "./git-repo.ts";
+import { errorCodeOf as code } from "./helpers.ts";
+import {
+	createGitActionRig,
+	setupFakeGh,
+	DEFAULT_VERIFIED as VERIFIED,
+} from "./http-harness.ts";
 
 /**
  * PR review (src/pr-review.ts, src/service/pr-review.ts) against a temp
@@ -27,28 +28,12 @@ import { cleanupRepos, g, gitRepo, tmpFolder } from "./git-repo.ts";
 // Each gh call is a process (the fake gh): slow on a busy machine.
 setDefaultTimeout(30_000);
 
-process.env.GIT_CONFIG_GLOBAL = "/dev/null";
-process.env.GIT_CONFIG_NOSYSTEM = "1";
-for (const k of ["AUTHOR", "COMMITTER"]) {
-	process.env[`GIT_${k}_NAME`] = "t";
-	process.env[`GIT_${k}_EMAIL`] = "t@example.com";
-}
-const gh = fakeGh();
-process.env.FAKE_GH_DIR = gh.dir;
-process.env.PATH = `${gh.dir}${delimiter}${process.env.PATH ?? ""}`;
+const gh = setupFakeGh();
 
 const SLUG = "acme/demo";
 const HEAD = "a".repeat(40);
 const THREAD = "PRRT_kwDOAbc123";
 const OTHER = "PRRT_kwDOOther9";
-
-const OWNER = "me@example.com";
-const VERIFIED = {
-	kind: "human" as const,
-	login: OWNER,
-	node: "phone",
-	verified: true as const,
-};
 
 /** A pushed feature branch `name` in a repo that reads as github.com/acme/demo. */
 async function branch(name: string) {
@@ -169,14 +154,6 @@ function state(head: string, extra: Partial<FakeGhState> = {}): FakeGhState {
 	};
 }
 
-async function code(p: Promise<unknown>): Promise<string> {
-	try {
-		await p;
-		return "ok";
-	} catch (e) {
-		return (e as { code?: string }).code ?? (e as Error).message;
-	}
-}
 async function message(p: Promise<unknown>): Promise<string> {
 	try {
 		await p;
@@ -397,55 +374,18 @@ describe("read", () => {
 });
 
 describe("service and routes", () => {
-	let dir: string;
-	let store: Store;
-	let service: PulsarService;
-	let http: HttpTransport;
-	let base: string;
+	let rig: Awaited<ReturnType<typeof createGitActionRig>>;
 
 	beforeAll(async () => {
-		dir = mkdtempSync(join(tmpdir(), "pulsar-pr-review-"));
-		store = new Store(join(dir, "pulsar.db"));
-		service = new PulsarService({ store, scan: false, machine: "studio" });
-		http = new HttpTransport(service, {
-			identity: new StaticIdentity(OWNER, "phone"),
-			owner: OWNER,
-			hosts: ["127.0.0.1"],
-			port: 0,
-			webRoot: null,
-			hub: { coalesceMs: 60_000 },
-		});
-		await http.listen();
-		base = `http://127.0.0.1:${http.port}/api/v1`;
+		rig = await createGitActionRig("pr-review", { gh });
 	});
-	afterAll(async () => {
-		await http.close();
-		service.stop();
-		store.close();
-		rmSync(dir, { recursive: true, force: true });
-	});
+	afterAll(() => rig.close());
 
 	const agentIn = (cwd: string, sessionId: string) =>
-		service.registry.upsert({
-			harness: "pi",
-			sessionId,
-			pid: null,
-			cwd,
-			project: "demo",
-			branch: "feat",
-			tags: [],
-			meta: {},
-			registered: false,
-		});
-
-	const post = (path: string, body: unknown) =>
-		fetch(`${base}${path}`, {
-			method: "POST",
-			headers: { "X-Pulsar": "1", "Content-Type": "application/json" },
-			body: JSON.stringify(body),
-		});
+		rig.seedAgent({ cwd, sessionId, branch: "feat" });
 
 	test("comment, reply, resolve, review: gh argv exactly, audited, even while the agent works", async () => {
+		const { service, store } = rig;
 		const d = await branch("rv-write");
 		gh.set(state("rv-write"));
 		const a = agentIn(d, "rv-1");
@@ -550,6 +490,7 @@ describe("service and routes", () => {
 	});
 
 	test("refused: another PR, new commits, a thread elsewhere; gh's error passes through", async () => {
+		const { service } = rig;
 		const d = await branch("rv-refuse");
 		gh.set(state("rv-refuse"));
 		const a = agentIn(d, "rv-2");
@@ -632,6 +573,7 @@ describe("service and routes", () => {
 	});
 
 	test("params are checked exactly as sent", async () => {
+		const { service } = rig;
 		const d = await branch("rv-params");
 		gh.set(state("rv-params"));
 		const a = agentIn(d, "rv-3");
@@ -697,25 +639,23 @@ describe("service and routes", () => {
 		gh.set(state("rv-routes"));
 		const a = agentIn(d, "rv-4");
 		const id = encodeURIComponent(a.id);
-		const get = (p: string) =>
-			fetch(`${base}${p}`, { headers: { "X-Pulsar": "1" } });
-		const r = await get(`/agents/${id}/git/review`);
+		const r = await rig.api(`/agents/${id}/git/review`);
 		expect(r.status).toBe(200);
 		expect(await r.json()).toMatchObject({
 			agent: a.id,
 			pr: { number: 12 },
 			files: [{ path: "a.txt" }, {}, {}, {}],
 		});
-		const f = await get(`/agents/${id}/git/review/file?path=a.txt`);
+		const f = await rig.api(`/agents/${id}/git/review/file?path=a.txt`);
 		expect(f.status).toBe(200);
 		expect(((await f.json()) as { patch: string }).patch).toContain("+four");
-		expect((await get(`/agents/${id}/git/review/file?path=nope`)).status).toBe(
-			404,
-		);
-		expect((await get(`/agents/${id}/git/review/file`)).status).toBe(400);
+		expect(
+			(await rig.api(`/agents/${id}/git/review/file?path=nope`)).status,
+		).toBe(404);
+		expect((await rig.api(`/agents/${id}/git/review/file`)).status).toBe(400);
 		expect(
 			(
-				await post(`/agents/${id}/git/review`, {
+				await rig.post(`/agents/${id}/git/review`, {
 					number: 12,
 					head: HEAD,
 					event: "comment",
@@ -724,16 +664,19 @@ describe("service and routes", () => {
 			).status,
 		).toBe(401);
 		expect(
-			(await post(`/agents/${id}/git/review`, { number: 12, event: "merge" }))
-				.status,
+			(
+				await rig.post(`/agents/${id}/git/review`, {
+					number: 12,
+					event: "merge",
+				})
+			).status,
 		).toBe(400);
 		expect(
-			(await post(`/agents/${id}/git/comment`, { number: 12 })).status,
+			(await rig.post(`/agents/${id}/git/comment`, { number: 12 })).status,
 		).toBe(400);
-		expect((await get(`/agents/nope/git/review`)).status).toBe(404);
-		const hello = (await (await get("/hello")).json()) as {
-			features: string[];
-		};
-		expect(hello.features).toContain("prreview");
+		expect((await rig.api("/agents/nope/git/review")).status).toBe(404);
+		expect(
+			(await rig.json<{ features: string[] }>("/hello")).body.features,
+		).toContain("prreview");
 	});
 });

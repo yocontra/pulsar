@@ -10,3 +10,6 @@ process.env.PULSAR_NATIVE_PRESENCE = "off";
  * in real use); tests of that hold set `idleSettleMs` themselves.
  */
 process.env.PULSAR_IDLE_SETTLE_MS = "0";
+/** Never read the developer's global/system git config in tests. */
+process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+process.env.GIT_CONFIG_NOSYSTEM = "1";
