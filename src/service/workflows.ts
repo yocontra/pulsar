@@ -1,22 +1,13 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import {
-	chmod,
-	mkdir,
-	readdir,
-	readFile,
-	realpath,
-	rename,
-	stat,
-	unlink,
-	writeFile,
-} from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { SLUG_RE } from "../address.ts";
 import type { WorkflowInfo, WorkflowRunInfo } from "../http/wire.ts";
 import { workflowsDir } from "../paths.ts";
 import { RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
+import { writeFileAtomic } from "../util.ts";
 
 /**
  * Durable user-owned workflow scripts living outside project repositories in
@@ -84,17 +75,8 @@ export class WorkflowsService {
 			);
 		}
 		const dir = workflowsDir();
-		await mkdir(dir, { recursive: true, mode: 0o700 });
 		const target = join(dir, `${clean}.ts`);
-		const tmp = join(dir, `.${clean}-${randomUUID()}.tmp`);
-		try {
-			await writeFile(tmp, code, { encoding: "utf8", mode: 0o600 });
-			await chmod(tmp, 0o600).catch(() => {});
-			await rename(tmp, target);
-		} catch (e) {
-			await unlink(tmp).catch(() => {});
-			throw e;
-		}
+		await writeFileAtomic(target, code, { mode: 0o600, dirMode: 0o700 });
 		const items = await this.list();
 		return (
 			items.find((w) => w.name === clean) ?? {

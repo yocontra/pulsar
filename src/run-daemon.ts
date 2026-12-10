@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { access, readFile, realpath, writeFile } from "node:fs/promises";
+import { access, readFile, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Daemon, DaemonLock } from "./daemon.ts";
@@ -14,7 +14,7 @@ import {
 	socketFileBase,
 } from "./paths.ts";
 import { serviceInstalledAsync } from "./setup/service.ts";
-import { newer } from "./util.ts";
+import { newer, writeFileAtomic } from "./util.ts";
 import { VERSION } from "./version.ts";
 
 /** How often the daemon runs a full GC (a few ms on its heap). */
@@ -172,10 +172,10 @@ async function logBurst(line: string) {
 	} catch {}
 	try {
 		if (now - first < 60_000) {
-			await writeFile(stamp, JSON.stringify({ first, count: count + 1 }));
+			await writeFileAtomic(stamp, JSON.stringify({ first, count: count + 1 }));
 			return;
 		}
-		await writeFile(stamp, JSON.stringify({ first: now, count: 0 }));
+		await writeFileAtomic(stamp, JSON.stringify({ first: now, count: 0 }));
 	} catch {}
 	log(
 		count > 0 ? `${line} (and ${count} more times in the last minute)` : line,

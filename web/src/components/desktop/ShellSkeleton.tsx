@@ -28,11 +28,7 @@ export function ShellSkeleton() {
 					<div className="d-brand-text">
 						<span className="d-brand-name">Pulsar</span>
 						<span className="d-brand-sub">
-							<Skeleton
-								data-shine=""
-								className="d-skel-inline"
-								style={{ width: 56 }}
-							/>
+							<Skeleton data-shine="" className="d-skel-inline" />
 						</span>
 					</div>
 					{/* Features' header buttons (lib/registry.tsx), then the QR button. */}
@@ -65,12 +61,9 @@ export function ShellSkeleton() {
 				</div>
 				<div className="tree tree-desktop">
 					<div className="tree-inner">
-						<div className="vrow" style={{ height: D_H.sectionFirst }}>
+						<div className="vrow d-skel-sec-row">
 							<div className="d-section">
-								<Skeleton
-									data-shine=""
-									style={{ width: 132, height: 22, borderRadius: 7 }}
-								/>
+								<Skeleton data-shine="" className="d-skel-sec-bar" />
 							</div>
 						</div>
 						{Array.from({ length: TOP_SKELETON_ROWS }, (_, i) => (
@@ -82,12 +75,12 @@ export function ShellSkeleton() {
 									transform: `translateY(${D_H.sectionFirst + i * D_H.node}px)`,
 								}}
 							>
-								<div className="d-row d-skel-row" style={{ paddingLeft: 4 }}>
+								<div className="d-row d-skel-row d-skel-row-pad">
 									<span className="chev-space" />
 									<Skeleton data-shine="" className="d-skel-ico" />
 									<Skeleton
+										className="d-skel-node-bar"
 										style={{
-											height: 10,
 											width: `${Math.round(WIDTHS[i % WIDTHS.length]! * 100)}%`,
 										}}
 									/>
@@ -114,51 +107,36 @@ export function ShellSkeleton() {
 					<section className="d-page d-home-deck">
 						<header className="d-page-head d-deck-hero">
 							<div className="d-deck-hero-id">
-								<div className="d-kicker d-skel-line" style={{ height: 16 }}>
-									<Skeleton data-shine="" style={{ width: 132, height: 10 }} />
+								<div className="d-kicker d-skel-line d-skel-h16">
+									<Skeleton data-shine="" className="d-skel-bar-132" />
 								</div>
-								<div className="d-title d-skel-line" style={{ height: 34 }}>
-									<Skeleton data-shine="" style={{ width: 180, height: 24 }} />
+								<div className="d-title d-skel-line d-skel-h34">
+									<Skeleton data-shine="" className="d-skel-bar-title" />
 								</div>
 							</div>
 							<div className="d-hero-actions">
-								<Skeleton
-									data-shine=""
-									style={{ width: 96, height: 32, borderRadius: 8 }}
-								/>
-								<Skeleton
-									data-shine=""
-									style={{ width: 120, height: 32, borderRadius: 8 }}
-								/>
+								<Skeleton data-shine="" className="d-skel-act d-skel-act-sm" />
+								<Skeleton data-shine="" className="d-skel-act d-skel-act-lg" />
 							</div>
 						</header>
 						<div className="d-kpi-grid">
 							{[0, 1, 2, 3].map((k) => (
 								<div key={k} className="d-kpi-card">
-									<Skeleton
-										data-shine=""
-										style={{ width: 72, height: 10, marginTop: 2 }}
-									/>
-									<Skeleton
-										data-shine=""
-										style={{ width: 56, height: 24, marginTop: 8 }}
-									/>
-									<Skeleton style={{ width: 112, height: 10, marginTop: 8 }} />
+									<Skeleton data-shine="" className="d-skel-kpi-label" />
+									<Skeleton data-shine="" className="d-skel-kpi-val" />
+									<Skeleton className="d-skel-kpi-sub" />
 								</div>
 							))}
 						</div>
 						<div className="d-bento-grid">
 							<div className="d-block d-deck-panel">
 								<div className="d-block-head">
-									<div className="d-skel-line" style={{ height: 16 }}>
-										<Skeleton data-shine="" style={{ width: 72, height: 10 }} />
+									<div className="d-skel-line d-skel-h16">
+										<Skeleton data-shine="" className="d-skel-bar-72" />
 									</div>
 								</div>
-								<div
-									className="d-needs-label d-skel-line"
-									style={{ height: "1lh" }}
-								>
-									<Skeleton style={{ width: 68, height: 10 }} />
+								<div className="d-needs-label d-skel-line d-skel-h1lh">
+									<Skeleton className="d-skel-bar-68" />
 								</div>
 								<ul className="d-card">
 									{[0, 1, 2, 3].map((i) => (
@@ -167,18 +145,12 @@ export function ShellSkeleton() {
 												<Skeleton data-shine="" className="d-card-av-skel" />
 												<span className="d-card-text">
 													<Skeleton
-														style={{
-															width: `${40 + i * 7}%`,
-															height: 11,
-															margin: "3px 0",
-														}}
+														className="d-skel-card-title"
+														style={{ width: `${40 + i * 7}%` }}
 													/>
 													<Skeleton
-														style={{
-															width: `${28 + i * 5}%`,
-															height: 9,
-															margin: "5px 0 2px",
-														}}
+														className="d-skel-card-sub"
+														style={{ width: `${28 + i * 5}%` }}
 													/>
 												</span>
 											</div>
@@ -188,8 +160,8 @@ export function ShellSkeleton() {
 							</div>
 							<div className="d-block d-deck-panel">
 								<div className="d-block-head">
-									<div className="d-skel-line" style={{ height: 16 }}>
-										<Skeleton data-shine="" style={{ width: 96, height: 10 }} />
+									<div className="d-skel-line d-skel-h16">
+										<Skeleton data-shine="" className="d-skel-bar-96" />
 									</div>
 								</div>
 								<ul className="d-card">
@@ -199,18 +171,12 @@ export function ShellSkeleton() {
 												<Skeleton data-shine="" className="d-card-av-skel" />
 												<span className="d-card-text">
 													<Skeleton
-														style={{
-															width: `${42 + (i % 4) * 7}%`,
-															height: 11,
-															margin: "3px 0",
-														}}
+														className="d-skel-card-title"
+														style={{ width: `${42 + (i % 4) * 7}%` }}
 													/>
 													<Skeleton
-														style={{
-															width: `${30 + (i % 3) * 6}%`,
-															height: 9,
-															margin: "5px 0 2px",
-														}}
+														className="d-skel-card-sub"
+														style={{ width: `${30 + (i % 3) * 6}%` }}
 													/>
 												</span>
 											</div>

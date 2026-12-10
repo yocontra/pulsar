@@ -95,112 +95,111 @@ export async function stepStatus(
 	}
 }
 
+interface ApprovalHooksModule {
+	isCurrent: (paths: Pick<SetupContext, "node" | "cli">) => boolean;
+	installed: () => string | null;
+	install: (paths: Pick<SetupContext, "node" | "cli">) => Undo;
+	undo: () => Undo;
+}
+
+function approvalsStep(spec: {
+	id: string;
+	client: string;
+	eventLabel: string;
+	summary: string;
+	describe: string;
+	question: string;
+	load: () => Promise<ApprovalHooksModule>;
+}): SetupStep {
+	return {
+		id: spec.id,
+		summary: spec.summary,
+		describe: spec.describe,
+		question: spec.question,
+		skipped: (flags, selected) =>
+			flags["no-approvals"] === true ||
+			!selected.includes(spec.client) ||
+			!meshIsOn(),
+		status: async (paths) => {
+			const hooks = await spec.load();
+			if (!hooks.installed()) return null;
+			return hooks.isCurrent(paths) ? "current" : "stale";
+		},
+		run: async (ctx) => {
+			const hooks = await spec.load();
+			// Already as this build would write it: nothing to say.
+			if (hooks.isCurrent(ctx.paths)) {
+				ctx.recordUndo(spec.client, hooks.undo());
+				return true;
+			}
+			const had = Boolean(hooks.installed());
+			const undo = hooks.install(ctx.paths);
+			ctx.recordUndo(spec.client, undo);
+			ctx.log(
+				`  ${style.sym.ok} ${stepLabel(spec.id, ctx)} ${
+					had
+						? `updated the ${spec.eventLabel} hook`
+						: `${spec.eventLabel} hook added`
+				}`,
+			);
+			const { localPasskeyCount, NO_LOCAL_PASSKEY } = await import(
+				"./passkey-hint.ts"
+			);
+			// Unknown (no daemon yet) counts as none: setup offers a code at the end.
+			if (!(await localPasskeyCount()))
+				ctx.log(`  ${style.sym.warn} ${style.dim(NO_LOCAL_PASSKEY)}`);
+			return true;
+		},
+	};
+}
+
 /**
  * Claude Code permission prompts relayed to the app (approvals). Only in the
  * mesh: the app is where they are answered, so setup runs it only when the
  * mesh is on, and `pulsar mesh on` runs it too. `--no-approvals` skips it
  * and removes an earlier hook; `pulsar mesh off` and `--uninstall` remove it.
  */
-export const claudeApprovalsStep: SetupStep = {
+export const claudeApprovalsStep: SetupStep = approvalsStep({
 	id: "claude-approvals",
+	client: "claude",
+	eventLabel: "PermissionRequest",
 	summary: "relay Claude Code permission prompts to the app",
 	describe:
 		"Claude Code: add a PermissionRequest hook to ~/.claude/settings.json, so permission prompts also show in the app (answered with Face ID / Touch ID; the terminal prompt still works and the first answer wins)",
 	question: "Relay Claude Code permission prompts to the Pulsar app?",
-	skipped: (flags, selected) =>
-		flags["no-approvals"] === true ||
-		!selected.includes("claude") ||
-		!meshIsOn(),
-	status: async (paths) => {
-		const { approvalHookIsCurrent, installedApprovalHook } = await import(
-			"../harnesses/claude.ts"
-		);
-		if (!installedApprovalHook()) return null;
-		return approvalHookIsCurrent(paths) ? "current" : "stale";
+	load: async () => {
+		const m = await import("../harnesses/claude.ts");
+		return {
+			isCurrent: m.approvalHookIsCurrent,
+			installed: m.installedApprovalHook,
+			install: m.installApprovalHook,
+			undo: m.approvalHookUndo,
+		};
 	},
-	run: async (ctx) => {
-		const {
-			approvalHookIsCurrent,
-			approvalHookUndo,
-			installApprovalHook,
-			installedApprovalHook,
-		} = await import("../harnesses/claude.ts");
-		// Already as this build would write it: nothing to say.
-		if (approvalHookIsCurrent(ctx.paths)) {
-			ctx.recordUndo("claude", approvalHookUndo());
-			return true;
-		}
-		const had = Boolean(installedApprovalHook());
-		const undo = installApprovalHook(ctx.paths);
-		ctx.recordUndo("claude", undo);
-		ctx.log(
-			`  ${style.sym.ok} ${stepLabel("claude-approvals", ctx)} ${
-				had
-					? "updated the PermissionRequest hook"
-					: "PermissionRequest hook added"
-			}`,
-		);
-		const { localPasskeyCount, NO_LOCAL_PASSKEY } = await import(
-			"./passkey-hint.ts"
-		);
-		// Unknown (no daemon yet) counts as none: setup offers a code at the end.
-		if (!(await localPasskeyCount()))
-			ctx.log(`  ${style.sym.warn} ${style.dim(NO_LOCAL_PASSKEY)}`);
-		return true;
-	},
-};
+});
 
 /**
  * Google Antigravity permission prompts relayed to the app (approvals) via `PreToolUse`.
  * Only in the mesh: `--no-approvals` skips it and removes an earlier hook.
  */
-export const antigravityApprovalsStep: SetupStep = {
+export const antigravityApprovalsStep: SetupStep = approvalsStep({
 	id: "antigravity-approvals",
+	client: "antigravity",
+	eventLabel: "PreToolUse approvals",
 	summary: "relay Google Antigravity permission prompts to the app",
 	describe:
 		"Google Antigravity: add a PreToolUse hook to ~/.gemini/config/hooks.json, so permission prompts also show in the app (answered with Face ID / Touch ID; unanswered prompts fall back to the terminal)",
 	question: "Relay Google Antigravity permission prompts to the Pulsar app?",
-	skipped: (flags, selected) =>
-		flags["no-approvals"] === true ||
-		!selected.includes("antigravity") ||
-		!meshIsOn(),
-	status: async (paths) => {
-		const {
-			antigravityApprovalHookIsCurrent,
-			installedAntigravityApprovalHook,
-		} = await import("./antigravity.ts");
-		if (!installedAntigravityApprovalHook()) return null;
-		return antigravityApprovalHookIsCurrent(paths) ? "current" : "stale";
+	load: async () => {
+		const m = await import("./antigravity.ts");
+		return {
+			isCurrent: m.antigravityApprovalHookIsCurrent,
+			installed: m.installedAntigravityApprovalHook,
+			install: m.installAntigravityApprovalHook,
+			undo: m.antigravityApprovalHookUndo,
+		};
 	},
-	run: async (ctx) => {
-		const {
-			antigravityApprovalHookIsCurrent,
-			antigravityApprovalHookUndo,
-			installAntigravityApprovalHook,
-			installedAntigravityApprovalHook,
-		} = await import("./antigravity.ts");
-		if (antigravityApprovalHookIsCurrent(ctx.paths)) {
-			ctx.recordUndo("antigravity", antigravityApprovalHookUndo());
-			return true;
-		}
-		const had = Boolean(installedAntigravityApprovalHook());
-		const undo = installAntigravityApprovalHook(ctx.paths);
-		ctx.recordUndo("antigravity", undo);
-		ctx.log(
-			`  ${style.sym.ok} ${stepLabel("antigravity-approvals", ctx)} ${
-				had
-					? "updated the PreToolUse approvals hook"
-					: "PreToolUse approvals hook added"
-			}`,
-		);
-		const { localPasskeyCount, NO_LOCAL_PASSKEY } = await import(
-			"./passkey-hint.ts"
-		);
-		if (!(await localPasskeyCount()))
-			ctx.log(`  ${style.sym.warn} ${style.dim(NO_LOCAL_PASSKEY)}`);
-		return true;
-	},
-};
+});
 
 /**
  * The steps `pulsar setup` runs, in order, after configuring the agents. The

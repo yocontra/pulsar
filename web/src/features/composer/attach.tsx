@@ -30,6 +30,7 @@ import {
 	ApiError,
 	api,
 	attachmentProgress,
+	errorText,
 	ProveCancelled,
 	uploadAttachment,
 } from "../../api/client.ts";
@@ -43,6 +44,7 @@ import { attachedPreviews, humanSize } from "../../lib/attachments.ts";
 import {
 	type ComposerDraft,
 	type DraftFile,
+	setInputValue,
 	showsStop,
 } from "../../lib/composer-draft.ts";
 import { useComposerAction } from "../../lib/composer-menu.tsx";
@@ -114,9 +116,6 @@ function nonce(): string {
 
 let seq = 0;
 const newKey = () => `f${Date.now().toString(36)}${(seq++).toString(36)}`;
-
-const errorText = (e: unknown) =>
-	e instanceof ApiError || e instanceof Error ? e.message : "Upload failed";
 
 /** Adds files to the draft and uploads them (checks the limits first). */
 export async function attachFiles(
@@ -209,7 +208,10 @@ async function uploadBatch(
 			return;
 		}
 		for (const f of ok)
-			draft.update(f.key, { state: "failed", error: errorText(e) });
+			draft.update(f.key, {
+				state: "failed",
+				error: errorText(e, "Upload failed"),
+			});
 		return;
 	}
 	ok.forEach((f, index) =>
@@ -291,7 +293,11 @@ async function putFile(draft: ComposerDraft, key: string, retrying = false) {
 		const grantLost =
 			e instanceof ApiError && (e.code === "gone" || e.code === "not_found");
 		if (grantLost) uploads.delete(key);
-		draft.update(key, { state: "failed", error: errorText(e), abort: null });
+		draft.update(key, {
+			state: "failed",
+			error: errorText(e, "Upload failed"),
+			abort: null,
+		});
 		return grantLost;
 	}
 }
@@ -679,25 +685,15 @@ function tokenAt(ta: HTMLTextAreaElement): { start: number; q: string } | null {
 	return { start: before.length - m[2]!.length - 1, q: m[2]! };
 }
 
-/** Replaces text in the field the way typing would (React sees an input event). */
-function replaceText(
-	ta: HTMLTextAreaElement,
-	start: number,
-	end: number,
-	text: string,
-) {
-	ta.focus();
-	ta.setRangeText(text, start, end, "end");
-	ta.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
 function removeMention(p: ComposerSlotProps, path: string) {
 	const ta = p.textarea.current;
 	if (ta) {
 		const at = ta.value.indexOf(`@${path}`);
 		if (at >= 0) {
 			const end = at + path.length + 1;
-			replaceText(ta, at, ta.value[end] === " " ? end + 1 : end, "");
+			setInputValue(ta, "", at, ta.value[end] === " " ? end + 1 : end, {
+				focus: true,
+			});
 		}
 	}
 	p.draft.mentions.value = p.draft.mentions.value.filter((m) => m !== path);
@@ -748,11 +744,12 @@ function useMentions(
 			if (!o) return;
 			const path = h.kind === "dir" ? `${h.path}/` : h.path;
 			// A folder keeps the menu open on what it holds.
-			replaceText(
+			setInputValue(
 				ta,
+				`@${path}${h.kind === "dir" ? "" : " "}`,
 				o.start,
 				ta.selectionStart,
-				`@${path}${h.kind === "dir" ? "" : " "}`,
+				{ focus: true },
 			);
 			if (!p.draft.mentions.value.includes(path))
 				p.draft.mentions.value = [...p.draft.mentions.value, path];
@@ -807,7 +804,7 @@ function useMentions(
 					const at = before.length - tail.length;
 					if (at > 0 && !/\s/.test(before[at - 1]!)) continue;
 					e.preventDefault();
-					replaceText(ta, at, ta.selectionStart, "");
+					setInputValue(ta, "", at, ta.selectionStart, { focus: true });
 					return;
 				}
 			}
@@ -848,7 +845,7 @@ function useMentions(
 				(e: unknown) => {
 					if ((e as Error).name === "AbortError") return;
 					setItems([]);
-					setReason(errorText(e));
+					setReason(errorText(e, "Upload failed"));
 					setLoading(false);
 				},
 			);

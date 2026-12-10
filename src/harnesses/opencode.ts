@@ -1,9 +1,9 @@
 import { readlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { exec } from "../exec.ts";
 import { lazyCrypto } from "../lazy.ts";
 import {
+	execLsof,
 	freshProcessSnapshot,
 	type ProcessInfo,
 	processSnapshot,
@@ -121,16 +121,7 @@ async function processCwds(
 	if (want.length > 0) {
 		// `-a -d cwd`: only the cwd entry of each process; exits 1 when one is gone.
 		const args = ["-a", "-d", "cwd", "-Fpn", "-p", want.join(",")];
-		const options = { timeoutMs: 4000 };
-		let r = await exec("lsof", args, options);
-		// macOS puts lsof in sbin, which may be missing from the daemon's PATH.
-		if (
-			process.platform === "darwin" &&
-			r.code === null &&
-			!r.timedOut &&
-			!r.overflow
-		)
-			r = await exec("/usr/sbin/lsof", args, options);
+		const r = await execLsof(args, { timeoutMs: 4000 });
 		let pid = 0;
 		for (const line of r.stdout.split("\n")) {
 			if (line.startsWith("p")) pid = Number(line.slice(1));

@@ -21,6 +21,7 @@ import type {
 } from "./http/wire.ts";
 import { githubSlug } from "./prs.ts";
 import { RpcError } from "./rpc.ts";
+import { BoundedMap } from "./util.ts";
 
 /**
  * Commit, push and PR in an agent's worktree, for the operator (the app's
@@ -315,14 +316,14 @@ export function toPr(raw: RawPr): GitPr {
 	};
 }
 
-const prCache = new Map<
+const prCache = new BoundedMap<
 	string,
 	{ at: number; gh: GhState; pr: GitPr | null }
->();
-const detailsCache = new Map<
+>(500);
+const detailsCache = new BoundedMap<
 	string,
 	{ at: number; details: Omit<GitPrDetails, "agent"> }
->();
+>(500);
 
 /** Forget cached PR reads for a worktree (after a push or a new PR). */
 export function forgetPr(root: string) {

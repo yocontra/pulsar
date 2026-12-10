@@ -502,6 +502,41 @@ ON CONFLICT (hour, harness, model, project, session) DO UPDATE SET
 		}
 	}
 
+	private async askWithBackoff<A>(
+		key: string,
+		baseMs: number,
+		maxMs: number,
+		now: number,
+		ask: () => Promise<A>,
+		fallback: A,
+		isUp: (a: A) => boolean,
+		parse: (a: A, at: number) => LimitState[],
+	): Promise<LimitState[]> {
+		let next = 0;
+		let wait = baseMs;
+		try {
+			const v = JSON.parse(this.store.metaGet(key) ?? "{}");
+			if (Number.isFinite(v.next)) next = v.next;
+			if (Number.isFinite(v.wait)) wait = v.wait;
+		} catch {}
+		if (now < next) return [];
+		const started = Date.now();
+		const a = await ask().catch(() => fallback);
+		if (!isUp(a)) return [];
+		// From when it answered (a slow answer does not shorten the gap).
+		const at = now + (Date.now() - started);
+		const limits = parse(a, at);
+		if (limits.length) {
+			next = at + baseMs;
+			wait = baseMs;
+		} else {
+			next = at + wait;
+			wait = Math.min(wait * 2, maxMs);
+		}
+		this.store.metaSet(key, JSON.stringify({ next, wait }));
+		return limits;
+	}
+
 	/**
 	 * OpenCode Go's meters from OpenCode's server, when due: every
 	 * `OPENCODE_ASK_MS` after an answer, doubling after a failure or an
@@ -509,65 +544,37 @@ ON CONFLICT (hour, harness, model, project, session) DO UPDATE SET
 	 * time is kept in `meta`, so a restart does not ask early. Not running:
 	 * looked at again on the next scan.
 	 */
-	private async askOpencode(
+	private askOpencode(
 		ask: () => Promise<OpencodeUsageAnswer>,
 		now: number,
 	): Promise<LimitState[]> {
-		let next = 0;
-		let wait = OPENCODE_ASK_MS;
-		try {
-			const v = JSON.parse(this.store.metaGet(OPENCODE_ASK_KEY) ?? "{}");
-			if (Number.isFinite(v.next)) next = v.next;
-			if (Number.isFinite(v.wait)) wait = v.wait;
-		} catch {}
-		if (now < next) return [];
-		const started = Date.now();
-		const a = await ask().catch(
-			(): OpencodeUsageAnswer => ({ running: true, ok: false }),
+		return this.askWithBackoff(
+			OPENCODE_ASK_KEY,
+			OPENCODE_ASK_MS,
+			OPENCODE_ASK_MAX_MS,
+			now,
+			ask,
+			{ running: true, ok: false },
+			(a) => a.running,
+			(a, at) => (a.running && a.ok ? opencodeGoLimits(a.data, at) : []),
 		);
-		if (!a.running) return [];
-		// From when it answered (a slow answer does not shorten the gap).
-		const at = now + (Date.now() - started);
-		const limits = a.ok ? opencodeGoLimits(a.data, at) : [];
-		if (limits.length) {
-			next = at + OPENCODE_ASK_MS;
-			wait = OPENCODE_ASK_MS;
-		} else {
-			next = at + wait;
-			wait = Math.min(wait * 2, OPENCODE_ASK_MAX_MS);
-		}
-		this.store.metaSet(OPENCODE_ASK_KEY, JSON.stringify({ next, wait }));
-		return limits;
 	}
 
-	private async askAntigravity(
+	private askAntigravity(
 		ask: () => Promise<AntigravityUsageAnswer>,
 		now: number,
 	): Promise<LimitState[]> {
-		let next = 0;
-		let wait = ANTIGRAVITY_ASK_MS;
-		try {
-			const v = JSON.parse(this.store.metaGet(ANTIGRAVITY_ASK_KEY) ?? "{}");
-			if (Number.isFinite(v.next)) next = v.next;
-			if (Number.isFinite(v.wait)) wait = v.wait;
-		} catch {}
-		if (now < next) return [];
-		const started = Date.now();
-		const a = await ask().catch(
-			(): AntigravityUsageAnswer => ({ available: true, ok: false }),
+		return this.askWithBackoff(
+			ANTIGRAVITY_ASK_KEY,
+			ANTIGRAVITY_ASK_MS,
+			ANTIGRAVITY_ASK_MAX_MS,
+			now,
+			ask,
+			{ available: true, ok: false },
+			(a) => a.available,
+			(a, at) =>
+				a.available && a.ok ? antigravityUsageLimits(a.data, at) : [],
 		);
-		if (!a.available) return [];
-		const at = now + (Date.now() - started);
-		const limits = a.ok ? antigravityUsageLimits(a.data, at) : [];
-		if (limits.length) {
-			next = at + ANTIGRAVITY_ASK_MS;
-			wait = ANTIGRAVITY_ASK_MS;
-		} else {
-			next = at + wait;
-			wait = Math.min(wait * 2, ANTIGRAVITY_ASK_MAX_MS);
-		}
-		this.store.metaSet(ANTIGRAVITY_ASK_KEY, JSON.stringify({ next, wait }));
-		return limits;
 	}
 
 	private async find(

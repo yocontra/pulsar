@@ -23,7 +23,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { ApiError, api } from "../../api/client.ts";
+import { api, errorText } from "../../api/client.ts";
 import type {
 	AgentRow,
 	RoomDetail,
@@ -41,7 +41,7 @@ import {
 	plural,
 	StatusDot,
 } from "../../ds/index.ts";
-import { fullDate } from "../../lib/format.ts";
+import { fullDate, slugify } from "../../lib/format.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
@@ -82,21 +82,6 @@ const ROLES: RoomRole[] = [
 ];
 
 const MENTION_TOKEN_RE = /(@[a-zA-Z0-9._:@/-]{1,64})/g;
-
-function errorText(err: unknown, fallback: string): string {
-	if (err instanceof ApiError) return err.message;
-	if (err instanceof Error && err.message) return err.message;
-	return fallback;
-}
-
-function slugifyTitle(raw: string): string {
-	const cleaned = raw
-		.toLowerCase()
-		.replace(/[^a-z0-9_-]+/g, "-")
-		.replace(/^-+|-+$/g, "")
-		.slice(0, 48);
-	return cleaned;
-}
 
 function renderBodyWithMentions(body: string): ReactNode {
 	const parts = body.split(MENTION_TOKEN_RE);
@@ -1068,7 +1053,7 @@ function RoomModalBody({
 		try {
 			if (mode === "create") {
 				const finalSlug = (
-					slugEdited ? slug : slug || slugifyTitle(title)
+					slugEdited ? slug : slug || slugify(title, { allowUnderscore: true })
 				).trim();
 				if (!finalSlug) {
 					setError("Room slug or title is required.");
@@ -1143,7 +1128,8 @@ function RoomModalBody({
 								onChange={(e) => {
 									const v = e.currentTarget.value;
 									setTitle(v);
-									if (!slugEdited) setSlug(slugifyTitle(v));
+									if (!slugEdited)
+										setSlug(slugify(v, { allowUnderscore: true }));
 								}}
 							/>
 						</label>

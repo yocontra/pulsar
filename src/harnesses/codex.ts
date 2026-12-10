@@ -1,5 +1,4 @@
 import { access, readdir } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { lazyCrypto } from "../lazy.ts";
 import { type Action, cliUndo, skillFor } from "../setup/actions.ts";
@@ -11,9 +10,16 @@ import {
 	tryCli,
 	which,
 } from "../setup/files.ts";
+import { withReadOnlyDb } from "../sqlite.ts";
 import { codexTurnFailed } from "../transcripts/turn-outcome.ts";
 import { MAX_BLOCK_SECONDS } from "../types.ts";
-import { headAsync, lastModel, statAsync, tailAsync } from "../util.ts";
+import {
+	BoundedMap,
+	headAsync,
+	lastModel,
+	statAsync,
+	tailAsync,
+} from "../util.ts";
 import { codexRolloutIdentity } from "./codex-child-ident.ts";
 import { CODEX_THREAD_ID, codexIdent } from "./codex-ident.ts";
 import { codexPending, codexPendingPlan } from "./codex-interactions.ts";
@@ -34,9 +40,9 @@ import { CodexWatch } from "./codex-watch.ts";
 import { listCodexSubagents } from "./more-subagents.ts";
 import type { HarnessDriver, ServerPrompt } from "./types.ts";
 
-const codexFiles = new Map<string, string>();
+const codexFiles = new BoundedMap<string, string>(500);
 /** Threads with no rollout found, and when: the folders are walked again only after `codexMissRetry.ms`. */
-const codexMisses = new Map<string, number>();
+const codexMisses = new BoundedMap<string, number>(1000);
 /**
  * Shorter than the app's wait before it says a transcript is missing
  * (web/src/session/TranscriptMissing.tsx): a new thread's rollout shows
@@ -88,7 +94,6 @@ export async function codexRolloutAsync(
 			}
 		}
 	} catch {}
-	if (codexMisses.size > 1000) codexMisses.clear();
 	codexMisses.set(cacheKey, Date.now());
 	return null;
 }
@@ -187,10 +192,10 @@ async function steerCodexTurn(threadId: string, text: string, child = false) {
 }
 
 /** The model each rollout named last, kept while the file is unchanged. */
-const modelCache = new Map<
+const modelCache = new BoundedMap<
 	string,
 	{ size: number; mtimeMs: number; model: string | null }
->();
+>(1000);
 
 let watch: CodexWatch | null = null;
 /** Rollout prompts of answerable threads the app-server hasn't sent: first seen. */
@@ -206,13 +211,7 @@ const codexWatch = () => {
 /** Older threads can fall outside the recent rollout search. Use the native thread index. */
 function indexedRollout(id: string): string | null {
 	try {
-		const { DatabaseSync } = createRequire(import.meta.url)(
-			"node:sqlite",
-		) as typeof import("node:sqlite");
-		const db = new DatabaseSync(join(codexHome(), "state_5.sqlite"), {
-			readOnly: true,
-		});
-		try {
+		return withReadOnlyDb(join(codexHome(), "state_5.sqlite"), (db) => {
 			const row = db
 				.prepare(
 					"SELECT rollout_path FROM threads WHERE id = ? AND archived = 0",
@@ -225,9 +224,7 @@ function indexedRollout(id: string): string | null {
 				file.endsWith(`-${id}.jsonl`)
 				? file
 				: null;
-		} finally {
-			db.close();
-		}
+		});
 	} catch {
 		return null;
 	}
@@ -373,7 +370,6 @@ export const codex: HarnessDriver = {
 		const model =
 			lastModel(await tailAsync(file, 512 * 1024)) ??
 			lastModel(await headAsync(file));
-		if (modelCache.size > 1000) modelCache.clear();
 		modelCache.set(file, { size: st.size, mtimeMs: st.mtimeMs, model });
 		return model;
 	},

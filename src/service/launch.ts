@@ -31,7 +31,7 @@ import type {
 	LaunchSettings,
 	LaunchState,
 } from "../http/wire.ts";
-import { processSnapshot } from "../processes.ts";
+import { execLsof, processSnapshot } from "../processes.ts";
 import { RpcError } from "../rpc.ts";
 import { getPath } from "../setup/files.ts";
 import type { Store } from "../store.ts";
@@ -841,11 +841,10 @@ export class Launches {
 			const scanned = (await driver.scan?.sessions()) ?? [];
 			const rows = Array.isArray(scanned) ? scanned : scanned.sessions;
 			if (!driver.scan && saved.sessionFile) {
-				const open = await exec(
-					"lsof",
-					["-nP", "-t", "--", saved.sessionFile],
-					{ timeoutMs: 4000, lane: "user" },
-				);
+				const open = await execLsof(["-nP", "-t", "--", saved.sessionFile], {
+					timeoutMs: 4000,
+					lane: "user",
+				});
 				if (open.stdout.trim())
 					throw new RpcError(
 						"conflict",
@@ -1370,8 +1369,7 @@ export class Launches {
 					s.cwd,
 				).catch(() => null);
 				if (!status && resume.sessionFile) {
-					const owners = await exec(
-						"lsof",
+					const owners = await execLsof(
 						["-nP", "-t", "--", resume.sessionFile],
 						{ lane: "user", timeoutMs: 2500 },
 					);

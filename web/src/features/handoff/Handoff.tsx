@@ -13,7 +13,6 @@ import type { PageProps } from "../../lib/registry.tsx";
 import { back, hrefFor, navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { approvalItem, can, showToast } from "../../lib/store.ts";
-import { PageShell } from "../../mobile/ui/PageShell.tsx";
 import { reviewRoute } from "../catch-up/navigation.ts";
 import { newNonce } from "../launch/state.ts";
 import { useLimits } from "../limits/model.ts";
@@ -415,7 +414,7 @@ function HandoffReview({
 	);
 }
 
-const Review = observer(({ params }: PageProps) => {
+export const HandoffReviewView = observer(({ params }: PageProps) => {
 	const id = params.source || null;
 	const isChild = id?.includes("/sub:");
 	const child = useSubagent(isChild ? id : null);
@@ -456,18 +455,7 @@ export default function HandoffDesktop(props: PageProps) {
 	return (
 		<section className="d-page">
 			<h1>Hand off</h1>
-			<Review {...props} />
+			<HandoffReviewView {...props} />
 		</section>
-	);
-}
-
-export function HandoffPhone(props: PageProps) {
-	return (
-		<PageShell
-			title="Hand off"
-			route={{ view: "page", name: "handoff", params: props.params }}
-		>
-			<Review {...props} />
-		</PageShell>
 	);
 }

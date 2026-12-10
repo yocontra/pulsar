@@ -1,10 +1,10 @@
-import { open, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { basename } from "node:path";
-import { exec } from "../exec.ts";
 import { gitInfoAsync } from "../git.ts";
-import { processTable } from "../processes.ts";
+import { execLsof, processTable } from "../processes.ts";
 import { autoTags, isAutoTag } from "../tags.ts";
 import type { Registration } from "../types.ts";
+import { BoundedMap, headAsync, parseJsonSafe } from "../util.ts";
 import { CODEX_THREAD_ID } from "./codex-spawn.ts";
 import type { HarnessIdent } from "./types.ts";
 
@@ -30,7 +30,7 @@ async function codexThreadIds(
 	pid: number,
 	cwd: string | null,
 ): Promise<string[]> {
-	const r = await exec("lsof", ["-p", String(pid), "-Fn"], {
+	const r = await execLsof(["-p", String(pid), "-Fn"], {
 		lane: "user",
 		timeoutMs: 3000,
 	});
@@ -47,9 +47,20 @@ async function codexThreadIds(
 			)?.[1];
 		if (!id) continue;
 		try {
-			const head = await readHead(file, 8192);
+			const head = await headAsync(file, 8192);
 			if (head.includes("parent_thread_id")) continue;
-			const recorded = /"cwd":"([^"]+)"/.exec(head)?.[1] ?? null;
+			const firstLine = head.split("\n", 1)[0] ?? "";
+			const parsed = parseJsonSafe<{
+				cwd?: unknown;
+				payload?: { cwd?: unknown };
+			}>(firstLine);
+			const jsonCwd =
+				typeof parsed?.payload?.cwd === "string"
+					? parsed.payload.cwd
+					: typeof parsed?.cwd === "string"
+						? parsed.cwd
+						: null;
+			const recorded = jsonCwd ?? /"cwd":"([^"]+)"/.exec(head)?.[1] ?? null;
 			if (recorded) codexThreadCwds.set(id, recorded);
 			candidates.push({
 				id,
@@ -65,20 +76,8 @@ async function codexThreadIds(
 		.map((c) => c.id);
 }
 
-/** The first `bytes` of a file as text. */
-async function readHead(file: string, bytes: number): Promise<string> {
-	const fh = await open(file, "r");
-	try {
-		const buf = Buffer.alloc(bytes);
-		const { bytesRead } = await fh.read(buf, 0, bytes, 0);
-		return buf.subarray(0, bytesRead).toString("utf8");
-	} finally {
-		await fh.close();
-	}
-}
-
 /** Each Codex thread's folder, recorded by `codexThreadIds` from its rollout. */
-const codexThreadCwds = new Map<string, string>();
+const codexThreadCwds = new BoundedMap<string, string>(500);
 
 /** The folder a Codex thread works in, from its rollout (not the MCP server's own folder). */
 function codexThreadCwd(threadId: string): string | null {

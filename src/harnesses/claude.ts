@@ -28,7 +28,14 @@ import {
 import { isPane, panePid as panePidOf, sendKeys } from "../tmux.ts";
 import { claudeTurnFailed } from "../transcripts/turn-outcome.ts";
 import type { Agent, AgentStatus } from "../types.ts";
-import { headAsync, lastModel, statAsync, tailAsync } from "../util.ts";
+import {
+	BoundedMap,
+	claudeProjectSlug,
+	headAsync,
+	lastModel,
+	statAsync,
+	tailAsync,
+} from "../util.ts";
 import { claudeLocalAnswer } from "./claude-approvals.ts";
 import {
 	type ClaudeSessionRecord,
@@ -36,6 +43,7 @@ import {
 	claudeNameMeta,
 	claudeSessionsDir,
 	configDir,
+	readClaudeSession as readClaudeSessionAsync,
 } from "./claude-ident.ts";
 import { classifyClaude, decideClaude } from "./claude-interactions.ts";
 import {
@@ -53,25 +61,6 @@ import type {
 	Scanned,
 } from "./types.ts";
 
-/** A session record, read without blocking (the daemon's scan, push and interrupt). */
-async function readClaudeSessionAsync(
-	pid: number,
-): Promise<ClaudeSessionRecord | null> {
-	let rec: ClaudeSessionRecord | null = null;
-	try {
-		rec = JSON.parse(
-			await readFile(join(claudeSessionsDir(), `${pid}.json`), "utf8"),
-		) as ClaudeSessionRecord;
-	} catch (e) {
-		// ENOENT is a session that ended; anything else is a file we cannot read.
-		if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-			debugLog(
-				`claude session ${pid}.json unreadable: ${(e as Error).message}`,
-			);
-	}
-	return rec;
-}
-
 /** The tmux pane id (`%9`) in a session record's `tmux` field. */
 function tmuxPane(rec: ClaudeSessionRecord | null): string | null {
 	const m = /(%\d+)$/.exec(rec?.tmux ?? "");
@@ -87,10 +76,10 @@ async function ownedClaudePane(pid: number, session: string) {
 	return (await panePidOf(pane)) === pid ? pane : null;
 }
 
-const stopPanes = new Map<
+const stopPanes = new BoundedMap<
 	number,
 	{ session: string; at: number; owned: boolean }
->();
+>(1000);
 function canInterruptClaude(agent: Agent) {
 	const { pid, sessionId } = agent;
 	if (agent.harness !== "claude" || !pid || !sessionId || agent.meta.subagentOf)
@@ -98,7 +87,6 @@ function canInterruptClaude(agent: Agent) {
 	const hit = stopPanes.get(pid);
 	if (hit?.session === sessionId && Date.now() - hit.at < 5000)
 		return hit.owned;
-	if (stopPanes.size > 1000) stopPanes.clear();
 	// Refresh a known pane without briefly hiding the control. Dispatch verifies
 	// both the session file and tmux again before it sends a key.
 	const entry = {
@@ -206,15 +194,15 @@ function claudeTranscriptPath(
 	return join(
 		configDir(),
 		"projects",
-		cwd.replace(/[^a-zA-Z0-9]/g, "-"),
+		claudeProjectSlug(cwd),
 		`${sessionId}.jsonl`,
 	);
 }
 
 /** Transcripts found outside their cwd's folder, by session id. */
-const movedTranscripts = new Map<string, string>();
+const movedTranscripts = new BoundedMap<string, string>(1000);
 /** Session ids no project folder held, and when: walked again after `MOVED_RETRY_MS`. */
-const movedMisses = new Map<string, number>();
+const movedMisses = new BoundedMap<string, number>(1000);
 const MOVED_RETRY_MS = 5000;
 
 /**
@@ -243,22 +231,20 @@ export async function claudeTranscript(
 	for (const folder of folders) {
 		const path = join(root, folder, `${sessionId}.jsonl`);
 		if (path !== file && (await statAsync(path))) {
-			if (movedTranscripts.size > 1000) movedTranscripts.clear();
 			movedTranscripts.set(key, path);
 			movedMisses.delete(key);
 			return path;
 		}
 	}
-	if (movedMisses.size > 1000) movedMisses.clear();
 	movedMisses.set(key, Date.now());
 	return null;
 }
 
 /** The model each transcript named last, by file, kept while the file is unchanged. */
-const modelCache = new Map<
+const modelCache = new BoundedMap<
 	string,
 	{ size: number; mtimeMs: number; model: string | null }
->();
+>(1000);
 
 /** Claude Code: the model on the latest assistant entry of the session transcript. */
 async function claudeModel(
@@ -272,7 +258,6 @@ async function claudeModel(
 	if (hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs)
 		return hit.model;
 	const model = lastModel(await tailAsync(file));
-	if (modelCache.size > 1000) modelCache.clear();
 	modelCache.set(file, { size: st.size, mtimeMs: st.mtimeMs, model });
 	return model;
 }
@@ -367,7 +352,7 @@ async function scanClaude(): Promise<Scanned[]> {
 	return found.filter((s): s is Scanned => s !== null);
 }
 
-const peerTokenCache = new Map<string, string | null>();
+const peerTokenCache = new BoundedMap<string, string | null>(1000);
 
 /** Reads the inbox token a Claude session publishes for peers. */
 async function claudePeerToken(
@@ -384,7 +369,6 @@ async function claudePeerToken(
 		const token = file
 			? (await readFile(join(dir, file), "utf8")).trim()
 			: null;
-		if (peerTokenCache.size > 1000) peerTokenCache.clear();
 		peerTokenCache.set(key, token);
 		return token;
 	} catch {
@@ -547,8 +531,7 @@ export function removeApprovalHook(): boolean {
 	return true;
 }
 
-/** The installed hook's timeout in seconds (Claude's default 60 when unset), or null. */
-export function installedApprovalHookTimeout(): number | null {
+function findApprovalHook(): { command: string; timeout?: unknown } | null {
 	const list = getPath(readJsonc(claudeSettings()), [
 		"hooks",
 		"PermissionRequest",
@@ -562,25 +545,20 @@ export function installedApprovalHookTimeout(): number | null {
 				typeof h?.command === "string" &&
 				h.command.includes(APPROVAL_HOOK_MARKER)
 			)
-				return typeof h.timeout === "number" ? h.timeout : 60;
+				return { command: h.command, timeout: h.timeout };
 	return null;
+}
+
+/** The installed hook's timeout in seconds (Claude's default 60 when unset), or null. */
+export function installedApprovalHookTimeout(): number | null {
+	const hook = findApprovalHook();
+	if (!hook) return null;
+	return typeof hook.timeout === "number" ? hook.timeout : 60;
 }
 
 /** pulsar's PermissionRequest hook command in ~/.claude/settings.json, if installed. */
 export function installedApprovalHook(): string | null {
-	const list = getPath(readJsonc(claudeSettings()), [
-		"hooks",
-		"PermissionRequest",
-	]);
-	if (!Array.isArray(list)) return null;
-	for (const g of list as { hooks?: { command?: unknown }[] }[])
-		for (const h of g?.hooks ?? [])
-			if (
-				typeof h?.command === "string" &&
-				h.command.includes(APPROVAL_HOOK_MARKER)
-			)
-				return h.command;
-	return null;
+	return findApprovalHook()?.command ?? null;
 }
 
 export const claude: HarnessDriver = {

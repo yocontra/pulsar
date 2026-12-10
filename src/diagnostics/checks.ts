@@ -6,7 +6,6 @@
  * imports this module.
  */
 
-import { clean } from "../federation/protocol.ts";
 import type {
 	DiagCheck,
 	DiagFacts,
@@ -15,7 +14,7 @@ import type {
 	LocalDiagnostics,
 } from "../http/wire.ts";
 import { type Style, style } from "../style.ts";
-import { newer } from "../util.ts";
+import { clean, newer } from "../util.ts";
 
 const MARK: Record<DiagLevel, string> = { ok: "✓", note: "·", bad: "✗" };
 

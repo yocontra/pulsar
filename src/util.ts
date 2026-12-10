@@ -1,4 +1,14 @@
-import { open, stat } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import {
+	chmod,
+	mkdir,
+	open,
+	rename,
+	rm,
+	stat,
+	writeFile,
+} from "node:fs/promises";
+import { dirname } from "node:path";
 import { exec, type Lane } from "./exec.ts";
 
 /** True when semver `a` is newer than `b` (prereleases count as older). */
@@ -122,4 +132,92 @@ export async function run(
 /** Single-quotes a string for safe interpolation in POSIX `sh` commands. */
 export function shQuote(s: string): string {
 	return `'${s.replaceAll("'", "'\\''")}'`;
+}
+
+/**
+ * Strips C0/C1 control characters (terminal escapes), zero-width, and bidi
+ * controls from an untrusted string, then caps its length at `max`.
+ */
+export function clean(v: string, max: number): string {
+	return v
+		.replace(
+			// biome-ignore lint/suspicious/noControlCharactersInRegex: removing control characters is the point
+			/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g,
+			"",
+		)
+		.slice(0, max);
+}
+
+/** Maps a working directory path to its Claude/Qwen project directory slug. */
+export function claudeProjectSlug(cwd: string): string {
+	return cwd.replace(/[^a-zA-Z0-9]/g, "-");
+}
+
+/** Parses JSON without throwing; returns null on malformed input. */
+export function parseJsonSafe<T = unknown>(text: string): T | null {
+	try {
+		return JSON.parse(text) as T;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Atomically writes `data` to `path` via a unique sibling temp file and rename.
+ */
+export async function writeFileAtomic(
+	path: string,
+	data: string | Uint8Array,
+	opts?: { mode?: number; dirMode?: number },
+): Promise<void> {
+	await mkdir(
+		dirname(path),
+		opts?.dirMode !== undefined
+			? { recursive: true, mode: opts.dirMode }
+			: { recursive: true },
+	);
+	const mode = opts?.mode ?? 0o600;
+	const tmp = `${path}.tmp-${process.pid}-${randomUUID()}`;
+	try {
+		await writeFile(tmp, data, {
+			mode,
+			flag: "wx",
+			...(typeof data === "string" ? { encoding: "utf8" } : {}),
+		});
+		if (opts?.mode !== undefined) await chmod(tmp, mode).catch(() => {});
+		await rename(tmp, path);
+	} catch (err) {
+		await rm(tmp, { force: true }).catch(() => {});
+		throw err;
+	}
+}
+
+/** Insertion-ordered LRU Map that caps stored entries at `maxEntries`. */
+export class BoundedMap<K, V> extends Map<K, V> {
+	private readonly maxEntries: number;
+
+	constructor(maxEntries: number) {
+		super();
+		this.maxEntries = Math.max(1, maxEntries);
+	}
+
+	override get(key: K): V | undefined {
+		if (!super.has(key)) return undefined;
+		const val = super.get(key) as V;
+		super.delete(key);
+		super.set(key, val);
+		return val;
+	}
+
+	override set(key: K, value: V): this {
+		if (super.has(key)) super.delete(key);
+		else {
+			while (this.size >= this.maxEntries) {
+				const oldest = this.keys().next();
+				if (oldest.done) break;
+				super.delete(oldest.value);
+			}
+		}
+		return super.set(key, value);
+	}
 }

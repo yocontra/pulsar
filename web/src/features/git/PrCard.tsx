@@ -17,7 +17,7 @@ import {
 	XIcon,
 } from "lucide-react";
 import { useState } from "react";
-import { api, ProveCancelled, request } from "../../api/client.ts";
+import { api, ProveCancelled } from "../../api/client.ts";
 import type {
 	AgentRow,
 	GitCheck,
@@ -117,22 +117,7 @@ export function PrCard({
 			removeWorktree,
 		};
 		try {
-			const res = await api.acting(
-				"git.merge",
-				{ agent: agent.id },
-				params,
-				(assertion) =>
-					request<GitMergeResult>(
-						`/agents/${encodeURIComponent(agent.id)}/git/merge`,
-						{
-							method: "POST",
-							body: {
-								...params,
-								...(assertion !== undefined ? { assertion } : {}),
-							},
-						},
-					),
-			);
+			const res = await api.gitAct<GitMergeResult>(agent.id, "merge", params);
 			setMergeOpen(false);
 			refreshGit(agent.id);
 			void toast(res.message, { tone: "success" });

@@ -27,6 +27,7 @@ import type {
 	CommandCatalog,
 	CommandEntry,
 } from "../../api/types.ts";
+import { setInputValue } from "../../lib/composer-draft.ts";
 import { useComposerAction } from "../../lib/composer-menu.tsx";
 import type { ComposerSlotProps } from "../../lib/registry.tsx";
 import { observer } from "../../lib/signals.ts";
@@ -68,18 +69,6 @@ function Badge({ c }: { c: CommandEntry }) {
 				: SOURCE[c.source]}
 		</span>
 	);
-}
-
-/** Replaces text in the field the way typing would (React sees an input event). */
-function replaceText(
-	ta: HTMLTextAreaElement,
-	start: number,
-	end: number,
-	text: string,
-) {
-	ta.focus();
-	ta.setRangeText(text, start, end, "end");
-	ta.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 /** The agent's `/` list, loaded once the menu or sheet first needs it. */
@@ -161,11 +150,12 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 		const pick = (c: CommandEntry) => {
 			const o = state.current.open;
 			if (!o || needsTerminal(c)) return;
-			replaceText(
+			setInputValue(
 				ta,
+				insertText(c),
 				0,
 				o.end + (ta.value[o.end] === " " ? 1 : 0),
-				insertText(c),
+				{ focus: true },
 			);
 			setOpen(null);
 			dismissed = c.name;
@@ -260,11 +250,12 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 						onChange={(event) => {
 							const ta = p.textarea.current;
 							if (ta)
-								replaceText(
+								setInputValue(
 									ta,
+									`${name} ${event.currentTarget.value}`,
 									0,
 									ta.value.length,
-									`${name} ${event.currentTarget.value}`,
+									{ focus: true },
 								);
 						}}
 					>
@@ -393,7 +384,9 @@ function SlashButtonImpl(p: ComposerSlotProps) {
 						if (!ta) return;
 						noteRecent(agent.harness, c.name);
 						p.draft.asText.value = false;
-						replaceText(ta, 0, ta.value.length, insertText(c));
+						setInputValue(ta, insertText(c), 0, ta.value.length, {
+							focus: true,
+						});
 					}}
 				/>
 			)}

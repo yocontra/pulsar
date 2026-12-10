@@ -3,7 +3,11 @@ import { homedir } from "node:os";
 import { basename, dirname, join, posix } from "node:path";
 import { type ExecResult, exec, type Lane } from "../exec.ts";
 import { currentCli } from "../paths.ts";
-import { freshProcessSnapshot, type ProcessInfo } from "../processes.ts";
+import {
+	execLsof,
+	freshProcessSnapshot,
+	type ProcessInfo,
+} from "../processes.ts";
 import { tailAsync } from "../util.ts";
 import type { HarnessIdent } from "./types.ts";
 
@@ -87,15 +91,11 @@ export async function antigravityProcess(
 ) {
 	if (!pid || process.platform === "win32")
 		return { cwd: null, sessionId: null };
-	const result = await exec(
-		"lsof",
-		["-n", "-P", "-w", "-Ffn", "-p", String(pid)],
-		{
-			timeoutMs: requirePresence ? 7_500 : 3000,
-			maxBuffer: 4 * 1024 * 1024,
-			lane,
-		},
-	);
+	const result = await execLsof(["-n", "-P", "-w", "-Ffn", "-p", String(pid)], {
+		timeoutMs: requirePresence ? 7_500 : 3000,
+		maxBuffer: 4 * 1024 * 1024,
+		lane,
+	});
 	if (
 		(requirePresence || lane === "user") &&
 		(result.timedOut || result.overflow || (!result.ok && result.code !== 1))

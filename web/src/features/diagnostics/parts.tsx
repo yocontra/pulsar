@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { DiagCheck, DiagLevel } from "../../api/types.ts";
+import { useNow } from "../../data/clock.ts";
 import { ago } from "../../ds/index.ts";
 import { showToast } from "../../lib/store.ts";
 import {
@@ -206,14 +207,7 @@ export const passedLabel = (n: number) =>
 	`${n} check${n === 1 ? "" : "s"} passed`;
 
 /** The clock, ticking each second while shown. */
-export function useNow() {
-	const [now, setNow] = useState(Date.now());
-	useEffect(() => {
-		const t = setInterval(() => setNow(Date.now()), 1000);
-		return () => clearInterval(t);
-	}, []);
-	return now;
-}
+export { useNow };
 
 /** "Pulsar 2.1.0 · checked 20s ago": the summary row's second line. */
 export function machineLine(m: MachineRow, now: number): string {

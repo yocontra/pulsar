@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { chmod } from "node:fs/promises";
-import { createRequire } from "node:module";
 import type {
 	DatabaseSync as DatabaseSyncType,
 	StatementSync,
@@ -40,6 +39,7 @@ import type {
 } from "./http/wire.ts";
 import { daemonLog } from "./log.ts";
 import type { OutgoingPreview } from "./service/outgoing-previews.ts";
+import { loadSqlite } from "./sqlite.ts";
 import {
 	type Agent,
 	FINAL_STATES,
@@ -49,26 +49,6 @@ import {
 } from "./types.ts";
 import { retainedImageRefs, type UploadedImage } from "./upload-images.ts";
 
-// Node 22 emits the SQLite experimental warning during the synchronous require.
-function loadSqlite() {
-	const emitWarning = process.emitWarning;
-	try {
-		process.emitWarning = ((warning: string | Error, ...options: unknown[]) => {
-			if (
-				options[0] === "ExperimentalWarning" &&
-				warning ===
-					"SQLite is an experimental feature and might change at any time"
-			)
-				return;
-			Reflect.apply(emitWarning, process, [warning, ...options]);
-		}) as typeof process.emitWarning;
-		return createRequire(import.meta.url)(
-			"node:sqlite",
-		) as typeof import("node:sqlite");
-	} finally {
-		process.emitWarning = emitWarning;
-	}
-}
 const { DatabaseSync } = loadSqlite();
 
 /** Connection settings; run on every open, outside any transaction. */

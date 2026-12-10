@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { receiptLabel } from "../../../../src/receipt-label.ts";
-import { ApiError, api, ProveCancelled } from "../../api/client.ts";
+import { api, errorText, ProveCancelled } from "../../api/client.ts";
 import type {
 	QueueActResult,
 	QueueItem,
@@ -68,11 +68,6 @@ async function run(
 			...(assertion !== undefined ? { assertion } : {}),
 		}),
 	);
-}
-
-function errorText(e: unknown): string {
-	if (e instanceof ApiError) return e.message;
-	return e instanceof Error ? e.message : String(e);
 }
 
 /** The strip; nothing at all for a composer that writes to many agents or an empty queue. */
@@ -176,7 +171,10 @@ function Row({ item }: { item: QueueItem }) {
 			else toast("Sent with urgent priority");
 		} catch (e) {
 			if (!(e instanceof ProveCancelled))
-				toast("That didn't work", { tone: "error", description: errorText(e) });
+				toast("That didn't work", {
+					tone: "error",
+					description: errorText(e, String(e)),
+				});
 		} finally {
 			setBusy(null);
 			void queryClient.invalidateQueries({

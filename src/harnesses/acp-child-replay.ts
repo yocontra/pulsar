@@ -1,6 +1,7 @@
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
+import { loadSqlite } from "../sqlite.ts";
 import { hash, logFile, readAcpChildren } from "./acp-child-index.ts";
 
 /** A throwaway, disk-backed ID index for one restored provider root. Even large
@@ -11,7 +12,8 @@ export class AcpChildReplay {
 	private lookup;
 	private insert;
 	constructor(file: string) {
-		this.db = new DatabaseSync(file);
+		const { DatabaseSync: Db } = loadSqlite();
+		this.db = new Db(file);
 		this.db.exec(
 			"CREATE TABLE seen (actor TEXT, event TEXT, PRIMARY KEY(actor,event)) WITHOUT ROWID",
 		);

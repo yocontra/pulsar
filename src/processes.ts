@@ -193,3 +193,20 @@ export async function processStart(
 	if (out && pid === process.pid) selfStart = out;
 	return out;
 }
+
+/** Runs `lsof`, falling back to `/usr/sbin/lsof` on macOS when missing from PATH. */
+export async function execLsof(
+	args: string[],
+	opts?: Parameters<typeof exec>[2],
+) {
+	const r = await exec("lsof", args, opts);
+	if (
+		process.platform === "darwin" &&
+		r.code === null &&
+		!r.timedOut &&
+		!r.overflow
+	) {
+		return exec("/usr/sbin/lsof", args, opts);
+	}
+	return r;
+}

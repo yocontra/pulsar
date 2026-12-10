@@ -453,6 +453,38 @@ export class Approvals {
 		});
 	}
 
+	private checkGuardrails(
+		agent: Agent,
+		caller: Caller,
+		req: ApprovalRequest,
+	): { deny: HookDecision } | { hit: GuardrailHit | null } {
+		const cmd = this.guardrails
+			? extractCommandText(req.tool, req.input)
+			: null;
+		const hit = cmd && this.guardrails ? this.guardrails.evaluate(cmd) : null;
+		if (hit?.action === "deny") {
+			this.audit(caller.principal, "guardrail.deny", agent.id, {
+				tool: req.tool,
+				ruleId: hit.ruleId,
+				pattern: hit.pattern,
+				command: cmd,
+			});
+			this.notice(
+				"guardrail",
+				`Blocked ${agent.name} command matching guardrail "${hit.pattern}"`,
+			);
+			return {
+				deny: {
+					behavior: "deny",
+					message: hit.reason
+						? `Blocked by Pulsar guardrail (${hit.pattern}): ${hit.reason}`
+						: `Blocked by Pulsar guardrail (${hit.pattern})`,
+				},
+			};
+		}
+		return { hit };
+	}
+
 	/**
 	 * `approval.request` from a hook: stores the prompt and resolves with the
 	 * decision, or null when the local prompt should decide (timeout, answered
@@ -473,29 +505,9 @@ export class Approvals {
 			if (this.oldHooks.size > 500)
 				this.oldHooks.delete(this.oldHooks.keys().next().value!);
 		}
-		const cmd = this.guardrails
-			? extractCommandText(req.tool, req.input)
-			: null;
-		const guardrailHit =
-			cmd && this.guardrails ? this.guardrails.evaluate(cmd) : null;
-		if (guardrailHit?.action === "deny") {
-			this.audit(caller.principal, "guardrail.deny", agent.id, {
-				tool: req.tool,
-				ruleId: guardrailHit.ruleId,
-				pattern: guardrailHit.pattern,
-				command: cmd,
-			});
-			this.notice(
-				"guardrail",
-				`Blocked ${agent.name} command matching guardrail "${guardrailHit.pattern}"`,
-			);
-			return {
-				behavior: "deny",
-				message: guardrailHit.reason
-					? `Blocked by Pulsar guardrail (${guardrailHit.pattern}): ${guardrailHit.reason}`
-					: `Blocked by Pulsar guardrail (${guardrailHit.pattern})`,
-			};
-		}
+		const guardrail = this.checkGuardrails(agent, caller, req);
+		if ("deny" in guardrail) return guardrail.deny;
+		const guardrailHit = guardrail.hit;
 		const forceConfirm = guardrailHit?.action === "confirm";
 		if (agent.harness === "antigravity" && !forceConfirm) {
 			const mode =
@@ -569,30 +581,9 @@ export class Approvals {
 					: "Denied from the Pulsar app",
 			};
 		if (r.decision === "allow-session" && grant) {
-			const cmd = this.guardrails
-				? extractCommandText(req.tool, req.input)
-				: null;
-			const guardrailHit =
-				cmd && this.guardrails ? this.guardrails.evaluate(cmd) : null;
-			if (guardrailHit?.action === "deny") {
-				this.audit(caller.principal, "guardrail.deny", agent.id, {
-					tool: req.tool,
-					ruleId: guardrailHit.ruleId,
-					pattern: guardrailHit.pattern,
-					command: cmd,
-				});
-				this.notice(
-					"guardrail",
-					`Blocked ${agent.name} command matching guardrail "${guardrailHit.pattern}"`,
-				);
-				return {
-					behavior: "deny",
-					message: guardrailHit.reason
-						? `Blocked by Pulsar guardrail (${guardrailHit.pattern}): ${guardrailHit.reason}`
-						: `Blocked by Pulsar guardrail (${guardrailHit.pattern})`,
-				};
-			}
-			const forceConfirm = guardrailHit?.action === "confirm";
+			const recheck = this.checkGuardrails(agent, caller, req);
+			if ("deny" in recheck) return recheck.deny;
+			const forceConfirm = recheck.hit?.action === "confirm";
 			if (agent.harness === "antigravity" && !forceConfirm) {
 				const rules = grantRules(grant);
 				if (rules?.length) {

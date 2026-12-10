@@ -3127,9 +3127,86 @@ html[data-platform="phone"] .prompt-next button {
 }
 .d-skel-inline {
 	display: inline-block;
+	width: 56px;
 	height: 9px;
 	vertical-align: middle;
 	border-radius: 4px;
+}
+.d-skel-sec-row {
+	height: 26px;
+}
+.d-skel-sec-bar {
+	width: 132px;
+	height: 22px;
+	border-radius: 7px;
+}
+.d-skel-row-pad {
+	padding-left: 4px;
+}
+.d-skel-node-bar {
+	height: 10px;
+}
+.d-skel-h16 {
+	height: 16px;
+}
+.d-skel-h34 {
+	height: 34px;
+}
+.d-skel-h1lh {
+	height: 1lh;
+}
+.d-skel-bar-132 {
+	width: 132px;
+	height: 10px;
+}
+.d-skel-bar-title {
+	width: 180px;
+	height: 24px;
+}
+.d-skel-bar-72 {
+	width: 72px;
+	height: 10px;
+}
+.d-skel-bar-68 {
+	width: 68px;
+	height: 10px;
+}
+.d-skel-bar-96 {
+	width: 96px;
+	height: 10px;
+}
+.d-skel-act {
+	height: 32px;
+	border-radius: 8px;
+}
+.d-skel-act-sm {
+	width: 96px;
+}
+.d-skel-act-lg {
+	width: 120px;
+}
+.d-skel-kpi-label {
+	width: 72px;
+	height: 10px;
+	margin-top: 2px;
+}
+.d-skel-kpi-val {
+	width: 56px;
+	height: 24px;
+	margin-top: 8px;
+}
+.d-skel-kpi-sub {
+	width: 112px;
+	height: 10px;
+	margin-top: 8px;
+}
+.d-skel-card-title {
+	height: 11px;
+	margin: 3px 0;
+}
+.d-skel-card-sub {
+	height: 9px;
+	margin: 5px 0 2px;
 }
 .d-skel-slot {
 	visibility: hidden;

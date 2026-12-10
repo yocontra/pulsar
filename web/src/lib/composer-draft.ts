@@ -303,6 +303,25 @@ export function directDraftKey(ids: string[] | undefined, viaParent = false) {
 	return JSON.stringify([ids, viaParent]);
 }
 
+/** Updates a textarea's value and dispatches a bubbling `input` event so React sees it. */
+export function setInputValue(
+	ta: HTMLTextAreaElement,
+	text: string,
+	start = 0,
+	end = ta.value.length,
+	opts?: { focus?: boolean; caret?: number },
+) {
+	if (opts?.focus) ta.focus();
+	ta.setRangeText(
+		text,
+		start,
+		end,
+		opts?.caret === undefined ? "end" : "preserve",
+	);
+	if (opts?.caret !== undefined) ta.setSelectionRange(opts.caret, opts.caret);
+	ta.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 export function addAgentDraftText(
 	id: string,
 	quote: string,
@@ -317,8 +336,7 @@ export function addAgentDraftText(
 	if (draft.body(value).length > 64 * 1024)
 		return "This would exceed the message limit. Select fewer lines.";
 	if (field) {
-		field.setRangeText(value, 0, field.value.length, "end");
-		field.dispatchEvent(new Event("input", { bubbles: true }));
+		setInputValue(field, value);
 	} else {
 		draft.text = value;
 		if (!draft.checkpoint().saved)

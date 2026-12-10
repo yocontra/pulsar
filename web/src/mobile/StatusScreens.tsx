@@ -6,14 +6,7 @@
  */
 
 import { Button } from "konsta/react";
-import {
-	CircleAlertIcon,
-	MonitorIcon,
-	PowerOffIcon,
-	TerminalIcon,
-	UserRoundXIcon,
-	WifiOffIcon,
-} from "lucide-react";
+import { MonitorIcon, TerminalIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { FailureKind } from "../api/client.ts";
@@ -21,62 +14,36 @@ import { copyText } from "../lib/clipboard.ts";
 import { offlineCopy } from "../lib/reach.ts";
 import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
+import {
+	FAILURE_COPY,
+	FAILURE_ICONS,
+	FIRST_RUN_STEPS,
+} from "../lib/status-copy.ts";
 import { failure, hello, lastKnown, retry } from "../lib/store.ts";
 import { IonContent } from "./ionic.ts";
 import { linkWord } from "./rows.tsx";
 import { GroupedList, ListItem } from "./ui/GroupedList.tsx";
 import { LinkRow, RowIcon, ValueRow } from "./ui/rows.tsx";
 
-const ICON = {
-	offline: WifiOffIcon,
-	"daemon-down": PowerOffIcon,
-	forbidden: UserRoundXIcon,
-	http: CircleAlertIcon,
-} as const;
-
-const COPY: Record<
-	FailureKind,
-	{ title: string; body: string; moreLabel?: string; more?: ReactNode }
-> = {
-	offline: {
-		// Filled in per render (lib/reach.ts): "Can't Reach studio".
-		title: "",
-		body: "",
-		moreLabel: "What to Check",
-		more: (
+function FailureMore({ kind }: { kind: FailureKind }) {
+	const entry = FAILURE_COPY[kind];
+	if (entry.bullets)
+		return (
 			<ul>
-				<li>Open Tailscale and check that it's connected.</li>
-				<li>Use the same Tailscale account as your machines.</li>
-				<li>
-					If a laptop served this page, wake it or open another machine's
-					address.
-				</li>
+				{entry.bullets.map((b) => (
+					<li key={b}>{b}</li>
+				))}
 			</ul>
-		),
-	},
-	"daemon-down": {
-		title: "Pulsar Isn't Running",
-		body: "Tailscale answered, but Pulsar on that machine didn't.",
-		moreLabel: "How to Fix It",
-		more: (
+		);
+	if (entry.command)
+		return (
 			<>
 				<p>On that machine, run:</p>
-				<pre>pulsar doctor{"\n"}pulsar setup</pre>
+				<pre>{entry.command}</pre>
 			</>
-		),
-	},
-	forbidden: {
-		title: "Wrong Tailscale Account",
-		body: "These machines belong to another Tailscale user.",
-		moreLabel: "How to Fix It",
-		more: <p>Switch accounts in Tailscale, then try again.</p>,
-	},
-	http: {
-		title: "Something Went Wrong",
-		body: "Pulsar returned an error. Try again in a moment.",
-		moreLabel: "Error Details",
-	},
-};
+		);
+	return entry.note ? <p>{entry.note}</p> : null;
+}
 
 const Failure = observer(function Failure() {
 	const f = failure.value;
@@ -84,9 +51,9 @@ const Failure = observer(function Failure() {
 	if (!f) return null;
 	const c =
 		f.kind === "offline"
-			? { ...COPY.offline, ...offlineCopy(true) }
-			: COPY[f.kind];
-	const Icon = ICON[f.kind];
+			? { ...FAILURE_COPY.offline, ...offlineCopy(true) }
+			: FAILURE_COPY[f.kind];
+	const Icon = FAILURE_ICONS[f.kind];
 	const known = lastKnown();
 	const detail = f.kind === "http" ? f.detail : undefined;
 	return (
@@ -113,11 +80,11 @@ const Failure = observer(function Failure() {
 				>
 					{busy ? "Trying Again…" : "Try Again"}
 				</Button>
-				{(c.more || detail) && (
+				{(f.kind !== "http" || detail) && (
 					<details className="st-more">
 						<summary>{c.moreLabel}</summary>
 						<div className="p-status-more">
-							{c.more}
+							<FailureMore kind={f.kind} />
 							{detail && <p className="st-code">{detail}</p>}
 						</div>
 					</details>
@@ -197,18 +164,19 @@ const FirstRun = observer(function FirstRun() {
 				/>
 			</GroupedList>
 			<GroupedList title="Get Started">
-				<Step n={1}>
-					On each machine, run <code>npx pulsar setup</code> and turn on the
-					agent mesh.
-				</Step>
-				<Step n={2}>
-					Restart your agents: Claude Code, Codex, OpenCode, Google Antigravity,
-					pi or omp.
-				</Step>
-				<Step n={3}>
-					Machines on your Tailscale account join on their own. No codes, no
-					pairing.
-				</Step>
+				{FIRST_RUN_STEPS.map((s) => (
+					<Step key={s.n} n={s.n}>
+						{"code" in s ? (
+							<>
+								{s.bodyPrefix}
+								<code>{s.code}</code>
+								{s.bodySuffix}
+							</>
+						) : (
+							s.body
+						)}
+					</Step>
+				))}
 			</GroupedList>
 			<p className="p-status-foot">
 				<TerminalIcon aria-hidden="true" /> Pulsar checks for new agents

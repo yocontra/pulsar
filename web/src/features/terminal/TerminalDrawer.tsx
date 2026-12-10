@@ -1,6 +1,7 @@
 import { CheckIcon, CopyIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, authHeaders } from "../../api/client.ts";
+import { readSseStream } from "../../api/sse.ts";
 import {
 	API_BASE,
 	type TerminalMode,
@@ -448,52 +449,33 @@ function TerminalDrawerImpl({
 				if (!res.ok || !res.body) {
 					throw new ApiError("http", res.status, null);
 				}
-				const reader = res.body
-					.pipeThrough(new TextDecoderStream())
-					.getReader();
-				let sseBuf = "";
-				for (;;) {
-					const { value, done } = await reader.read();
-					if (done || cancelled) break;
-					sseBuf += value.replaceAll("\r\n", "\n");
-					let sep = sseBuf.indexOf("\n\n");
-					while (sep >= 0) {
-						const block = sseBuf.slice(0, sep);
-						sseBuf = sseBuf.slice(sep + 2);
-						let ev = "";
-						let data = "";
-						for (const line of block.split("\n")) {
-							if (line.startsWith("event:")) ev = line.slice(6).trim();
-							else if (line.startsWith("data:"))
-								data += (data ? "\n" : "") + line.slice(5).trimStart();
-						}
-						if (ev && data) {
-							try {
-								const parsed = JSON.parse(data) as {
-									terminal?: TerminalSessionInfo;
-									snapshot?: string;
-									chunk?: string;
-									exitCode?: number;
-								};
-								if (ev === "ready") {
-									if (parsed.terminal) setSession(parsed.terminal);
-									if (typeof parsed.snapshot === "string" && parsed.snapshot) {
-										applyChunk(bufRef.current, parsed.snapshot);
-										bump();
-									}
-									setStatus("live");
-								} else if (ev === "data" && typeof parsed.chunk === "string") {
-									applyChunk(bufRef.current, parsed.chunk);
+				await readSseStream(res.body, {
+					shouldStop: () => cancelled,
+					onFrame: ({ event: ev, data }) => {
+						try {
+							const parsed = JSON.parse(data) as {
+								terminal?: TerminalSessionInfo;
+								snapshot?: string;
+								chunk?: string;
+								exitCode?: number;
+							};
+							if (ev === "ready") {
+								if (parsed.terminal) setSession(parsed.terminal);
+								if (typeof parsed.snapshot === "string" && parsed.snapshot) {
+									applyChunk(bufRef.current, parsed.snapshot);
 									bump();
-								} else if (ev === "exit") {
-									setExitCode(parsed.exitCode ?? 0);
-									setStatus("exited");
 								}
-							} catch {}
-						}
-						sep = sseBuf.indexOf("\n\n");
-					}
-				}
+								setStatus("live");
+							} else if (ev === "data" && typeof parsed.chunk === "string") {
+								applyChunk(bufRef.current, parsed.chunk);
+								bump();
+							} else if (ev === "exit") {
+								setExitCode(parsed.exitCode ?? 0);
+								setStatus("exited");
+							}
+						} catch {}
+					},
+				});
 			} catch (err) {
 				if (cancelled || (err as Error).name === "AbortError") return;
 				setStatus("error");

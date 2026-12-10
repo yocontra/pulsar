@@ -1,18 +1,14 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import {
-	chmod,
 	lstat,
 	open,
 	readdir,
 	readFile,
 	realpath,
-	rename,
 	stat,
-	unlink,
-	writeFile,
 } from "node:fs/promises";
-import { dirname, join, relative, sep } from "node:path";
+import { join, relative, sep } from "node:path";
 import { insideRepo } from "../changes/read.ts";
 import { runGit } from "../git-write.ts";
 import type {
@@ -26,6 +22,7 @@ import type {
 } from "../http/wire.ts";
 import { RpcError } from "../rpc.ts";
 import { sniffImage } from "../transcripts/tailer.ts";
+import { writeFileAtomic } from "../util.ts";
 import type { Principal } from "./caller.ts";
 import { type RemoteAttachments, splitAddress } from "./pool.ts";
 
@@ -328,15 +325,7 @@ export class Files {
 		const buf = Buffer.from(p.content, "utf8");
 		const nextHash = createHash("sha256").update(buf).digest("hex");
 		const mode = st.mode & 0o777;
-		const tmp = join(dirname(opened.file), `.pulsar-edit-${randomUUID()}.tmp`);
-		try {
-			await writeFile(tmp, buf, { mode, flag: "wx" });
-			await chmod(tmp, mode).catch(() => {});
-			await rename(tmp, opened.file);
-		} catch (e) {
-			await unlink(tmp).catch(() => {});
-			throw e;
-		}
+		await writeFileAtomic(opened.file, buf, { mode });
 		this.cache.delete(opened.base);
 		return {
 			path: opened.rel,

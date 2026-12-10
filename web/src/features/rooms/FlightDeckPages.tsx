@@ -17,7 +17,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { ApiError, api, ProveCancelled, request } from "../../api/client.ts";
+import { api, errorText, ProveCancelled, request } from "../../api/client.ts";
 import type {
 	LaneDetail,
 	LaneSummary,
@@ -37,12 +37,6 @@ import { PageShell } from "../../mobile/ui/PageShell.tsx";
 import "./flightdeck.css";
 
 type Tab = "lanes" | "schedules" | "workflows";
-
-function errText(e: unknown, fallback: string): string {
-	if (e instanceof ApiError) return e.message;
-	if (e instanceof Error && e.message) return e.message;
-	return fallback;
-}
 
 const TASK_GROUPS: { status: LaneTaskStatus; label: string }[] = [
 	{ status: "pending", label: "Pending" },
@@ -136,7 +130,7 @@ const FlightDeckBody = observer(function FlightDeckBody({
 				setDetail(null);
 			}
 		} catch (e) {
-			showToast(errText(e, "Failed to load Flight Deck data."), "warn");
+			showToast(errorText(e, "Failed to load Flight Deck data."), "warn");
 		} finally {
 			setLoading(false);
 		}
@@ -154,7 +148,7 @@ const FlightDeckBody = observer(function FlightDeckBody({
 			const d = await request<LaneDetail>(`/lanes/${encodeURIComponent(slug)}`);
 			if (activeSlugRef.current === slug) setDetail(d);
 		} catch (e) {
-			showToast(errText(e, "Failed to load lane."), "warn");
+			showToast(errorText(e, "Failed to load lane."), "warn");
 		}
 	}
 
@@ -179,7 +173,7 @@ const FlightDeckBody = observer(function FlightDeckBody({
 			await loadAll();
 		} catch (e) {
 			if (!(e instanceof ProveCancelled))
-				showToast(errText(e, "Lane action failed."), "warn");
+				showToast(errorText(e, "Lane action failed."), "warn");
 		} finally {
 			setBusy(false);
 		}
@@ -276,7 +270,7 @@ const FlightDeckBody = observer(function FlightDeckBody({
 			await loadAll();
 		} catch (e) {
 			if (!(e instanceof ProveCancelled))
-				showToast(errText(e, "Schedule action failed."), "warn");
+				showToast(errorText(e, "Schedule action failed."), "warn");
 		} finally {
 			setBusy(false);
 		}
@@ -317,7 +311,7 @@ const FlightDeckBody = observer(function FlightDeckBody({
 			);
 			setRunsBySched((cur) => ({ ...cur, [id]: r.items }));
 		} catch (e) {
-			showToast(errText(e, "Failed to load schedule runs."), "warn");
+			showToast(errorText(e, "Failed to load schedule runs."), "warn");
 		}
 	}
 
@@ -346,7 +340,7 @@ const FlightDeckBody = observer(function FlightDeckBody({
 			await loadAll();
 		} catch (e) {
 			if (!(e instanceof ProveCancelled))
-				showToast(errText(e, "Workflow failed."), "warn");
+				showToast(errorText(e, "Workflow failed."), "warn");
 		} finally {
 			setBusy(false);
 		}

@@ -1,7 +1,7 @@
 import { lstat, readFile } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { exec } from "../exec.ts";
-import { processStart } from "../processes.ts";
+import { execLsof, processStart } from "../processes.ts";
 
 /** A listening Pulsar socket and its daemon lock tie an ancestor to a
  * particular instance. Ordinary terminal processes have no such ancestor. */
@@ -34,8 +34,7 @@ export async function foreignDiscoveryPids(pids: number[], socket: string) {
 	if (!ancestors.size || ancestors.size > 512) return foreign;
 	const own = await lstat(socket).catch(() => null);
 	if (!own?.isSocket()) return foreign;
-	const sockets = await exec(
-		"lsof",
+	const sockets = await execLsof(
 		["-nP", "-w", "-a", "-p", [...ancestors].join(","), "-U", "-Fpn"],
 		{ timeoutMs: 2500, maxBuffer: 512 * 1024 },
 	);

@@ -270,3 +270,17 @@ export function stopResultText(name: string, outcome: StopResult) {
 			return `Couldn't stop ${name}${outcome.detail ? `: ${outcome.detail}` : ""}`;
 	}
 }
+
+/** Normalizes a free-form title into a URL/branch-safe slug. */
+export function slugify(
+	raw: string,
+	opts?: { maxLen?: number; allowUnderscore?: boolean },
+): string {
+	const re = opts?.allowUnderscore ? /[^a-z0-9_-]+/g : /[^a-z0-9]+/g;
+	return raw
+		.toLowerCase()
+		.replace(re, "-")
+		.replace(/^-+|-+$/g, "")
+		.slice(0, opts?.maxLen ?? 48)
+		.replace(/-+$/, "");
+}

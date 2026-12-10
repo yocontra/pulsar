@@ -10,7 +10,9 @@ import {
 	receiptLabel,
 	summarizeReceipts,
 } from "./receipt-label.ts";
+import { OPERATOR_ID } from "./service/caller.ts";
 import type { Style } from "./style.ts";
+import { isAutoTag } from "./tags.ts";
 import type { PublicAgent, Receipt } from "./types.ts";
 
 /**
@@ -19,7 +21,7 @@ import type { PublicAgent, Receipt } from "./types.ts";
  * recipient that did not get it (every recipient with `verbose`).
  */
 function cliRecipient(r: Receipt): string {
-	if (r.agentId === "cli:operator" || r.agentId.startsWith("user:")) {
+	if (r.agentId === OPERATOR_ID || r.agentId.startsWith("user:")) {
 		const login = r.agentId.startsWith("user:")
 			? r.agentId.slice(5)
 			: undefined;
@@ -91,8 +93,7 @@ export function agentsTable(
 	const notes: (string | null)[] = [];
 	for (const a of agents) {
 		const selfTags = a.tags.filter(
-			(t) =>
-				!/^(harness|project|branch|worktree|pr|issue|model|machine):/.test(t),
+			(t) => !(isAutoTag(t) || /^(pr|issue):/.test(t)),
 		);
 		const flags = [
 			a.capabilities?.surface === "managed-acp" ? s.cyan("managed ACP") : null,
@@ -116,7 +117,7 @@ export function agentsTable(
 	const lines = s.columns(rows).map((l) => l.trimEnd());
 	const out = lines.flatMap((l, i) => (notes[i] ? [l, notes[i]] : [l]));
 	const head =
-		selector === "*"
+		selector === "*" || selector === "select:*"
 			? ""
 			: `${s.dim(`${agents.length} agent${agents.length === 1 ? "" : "s"} (${selector})`)}\n`;
 	return `${head}${out.join("\n")}`;

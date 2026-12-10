@@ -1,6 +1,6 @@
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { openReadOnlyDb } from "../sqlite.ts";
 import type { FileState, UsageRecord } from "../usage/parse.ts";
 import {
 	ANTIGRAVITY_SESSION_ID,
@@ -8,12 +8,7 @@ import {
 } from "./antigravity-ident.ts";
 import { message, utf8 } from "./antigravity-proto.ts";
 
-function open(path: string) {
-	const sqlite = createRequire(import.meta.url)(
-		"node:sqlite",
-	) as typeof import("node:sqlite");
-	return new sqlite.DatabaseSync(path, { readOnly: true });
-}
+const open = openReadOnlyDb;
 
 function varint(bytes: Uint8Array, offset: number) {
 	let value = 0;

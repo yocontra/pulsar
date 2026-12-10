@@ -1,7 +1,7 @@
 import { lstat, stat } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { withReadOnlyDb } from "../sqlite.ts";
 import {
 	ANTIGRAVITY_SESSION_ID,
 	antigravityConversations,
@@ -52,39 +52,32 @@ function rows(
 	root: string,
 	includeNames = false,
 ): Record<string, unknown>[] {
-	const { DatabaseSync } = createRequire(import.meta.url)(
-		"node:sqlite",
-	) as typeof import("node:sqlite");
-	let db: InstanceType<typeof DatabaseSync> | undefined;
 	try {
-		db = new DatabaseSync(
+		return withReadOnlyDb(
 			join(dirname(directory), "conversation_summaries.db"),
-			{
-				readOnly: true,
-			},
-		);
-		const columns = new Set(
-			db
-				.prepare("PRAGMA table_info(conversation_summaries)")
-				.all()
-				.map((row) => row.name),
-		);
-		if (!columns.has("parent_conversation_id")) return [];
-		const summary =
-			includeNames && columns.has("raw_summary")
-				? "CASE WHEN length(s.raw_summary) <= 16384 THEN s.raw_summary END"
-				: "NULL";
-		const agentName = columns.has("agent_name")
-			? "s.agent_name"
-			: "NULL AS agent_name";
-		const active = columns.has("not_fully_idle")
-			? "s.not_fully_idle"
-			: "0 AS not_fully_idle";
-		const killed = columns.has("killed") ? "s.killed" : "0 AS killed";
-		// Workspace tasks can appear in other Antigravity stores. Use only
-		// the native conversation index's explicit parent association.
-		return db
-			.prepare(`
+			(db) => {
+				const columns = new Set(
+					db
+						.prepare("PRAGMA table_info(conversation_summaries)")
+						.all()
+						.map((row) => row.name),
+				);
+				if (!columns.has("parent_conversation_id")) return [];
+				const summary =
+					includeNames && columns.has("raw_summary")
+						? "CASE WHEN length(s.raw_summary) <= 16384 THEN s.raw_summary END"
+						: "NULL";
+				const agentName = columns.has("agent_name")
+					? "s.agent_name"
+					: "NULL AS agent_name";
+				const active = columns.has("not_fully_idle")
+					? "s.not_fully_idle"
+					: "0 AS not_fully_idle";
+				const killed = columns.has("killed") ? "s.killed" : "0 AS killed";
+				// Workspace tasks can appear in other Antigravity stores. Use only
+				// the native conversation index's explicit parent association.
+				return db
+					.prepare(`
 			WITH RECURSIVE children(id, depth) AS (
 				SELECT conversation_id, 1
 				FROM conversation_summaries
@@ -104,11 +97,11 @@ function rows(
 			JOIN conversation_summaries AS s ON s.conversation_id = children.id
 			ORDER BY children.depth
 		`)
-			.all(root);
+					.all(root);
+			},
+		);
 	} catch {
 		return [];
-	} finally {
-		db?.close();
 	}
 }
 

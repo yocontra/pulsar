@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { debugLog } from "../log.ts";
+import { BoundedMap } from "../util.ts";
 import type { HarnessIdent } from "./types.ts";
 
 /**
@@ -35,7 +36,7 @@ export function claudeSessionsDir(): string {
 	return join(configDir(), "sessions");
 }
 
-const sessionCache = new Map<
+const sessionCache = new BoundedMap<
 	string,
 	{
 		mtimeMs: number;
@@ -44,7 +45,7 @@ const sessionCache = new Map<
 		ino: number;
 		record: ClaudeSessionRecord;
 	}
->();
+>(1000);
 
 export async function readClaudeSession(
 	pid: number,
@@ -64,7 +65,6 @@ export async function readClaudeSession(
 		const record = JSON.parse(
 			await readFile(file, "utf8"),
 		) as ClaudeSessionRecord;
-		if (sessionCache.size > 1000) sessionCache.clear();
 		sessionCache.set(file, {
 			mtimeMs: st.mtimeMs,
 			ctimeMs: st.ctimeMs,

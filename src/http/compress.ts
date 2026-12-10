@@ -7,6 +7,7 @@ import {
 	gzipSync,
 } from "node:zlib";
 import type { Context, Next } from "hono";
+import { negotiate } from "../transport/static.ts";
 
 const br = promisify(brotliCompress);
 const gz = promisify(gzip);
@@ -31,12 +32,7 @@ export async function compressJson(c: Context, next: Next) {
 		!(res.headers.get("content-type") ?? "").startsWith("application/json")
 	)
 		return;
-	const accept = c.req.header("accept-encoding") ?? "";
-	const enc = /\bbr\b/.test(accept)
-		? "br"
-		: /\bgzip\b/.test(accept)
-			? "gzip"
-			: null;
+	const enc = negotiate(c.req.header("accept-encoding"), ["br", "gzip"]);
 	if (!enc) return;
 	const raw = Buffer.from(await res.arrayBuffer());
 	const headers = new Headers(res.headers);

@@ -18,6 +18,7 @@ import type {
 	InteractionAnswer,
 } from "../api/types.ts";
 import { CloseX } from "../components/CloseX.tsx";
+import { useNow } from "../data/clock.ts";
 import { useInFlight } from "../lib/inflight.ts";
 import { back } from "../lib/router.ts";
 import { approvals } from "../lib/store.ts";
@@ -39,11 +40,7 @@ import {
 
 /** Seconds left until `until`, ticking once a second. */
 function useSecondsLeft(until: number) {
-	const [now, setNow] = useState(Date.now());
-	useEffect(() => {
-		const t = setInterval(() => setNow(Date.now()), 1000);
-		return () => clearInterval(t);
-	}, []);
+	const now = useNow();
 	return Math.max(0, Math.round((until - now) / 1000));
 }
 

@@ -3,6 +3,7 @@ import { type FileHandle, open, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ContentBlock } from "@agentclientprotocol/sdk";
+import { claudeProjectSlug } from "../util.ts";
 
 const MAX_APPEND = 32 * 1024 * 1024;
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
@@ -13,9 +14,9 @@ export async function qwenProject(
 	env: Readonly<Record<string, string | undefined>>,
 ) {
 	const canonical = await realpath(cwd);
-	const project = (
-		process.platform === "win32" ? canonical.toLowerCase() : canonical
-	).replace(/[^a-zA-Z0-9]/g, "-");
+	const project = claudeProjectSlug(
+		process.platform === "win32" ? canonical.toLowerCase() : canonical,
+	);
 	const home = env.HOME || homedir();
 	const configured =
 		env.QWEN_RUNTIME_DIR || env.QWEN_HOME || join(home, ".qwen");

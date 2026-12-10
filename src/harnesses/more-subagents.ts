@@ -3,7 +3,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { processSnapshot } from "../processes.ts";
 import { jsonLines } from "../transcripts/summary.ts";
 import type { Agent } from "../types.ts";
-import { headAsync, tailAsync } from "../util.ts";
+import { BoundedMap, headAsync, tailAsync } from "../util.ts";
 import { codexControlReady, codexRpc } from "./codex-rpc.ts";
 import { codexTaskAddress } from "./codex-spawn.ts";
 import { ompChildKey, ompRootId } from "./omp-child-id.ts";
@@ -60,7 +60,7 @@ interface OmpCached {
 	sessionId: string | null;
 	exited: boolean;
 }
-const ompCache = new Map<string, OmpCached>();
+const ompCache = new BoundedMap<string, OmpCached>(4000);
 
 /** Bytes read from omp subagent files (tests check unchanged files are not re-read). */
 export const ompSubagentReads = { bytes: 0 };
@@ -200,7 +200,6 @@ export async function listOmpSubagents(
 				sessionId,
 				exited: last?.type === "custom" && last.customType === "session_exit",
 			};
-			if (ompCache.size > 4000) ompCache.clear();
 			ompCache.set(file, hit);
 		}
 		if (!hit.sessionId) continue;

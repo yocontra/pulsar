@@ -1,15 +1,11 @@
 /** Progress in place of a git action's button (desktop and phone). */
 import { LoaderCircleIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useNow } from "../../data/clock.ts";
 import { type GitRunner, type Phase, STEP_LABEL } from "./run.ts";
 
 /** Seconds since `since`, ticking. */
 function Elapsed({ since }: { since: number }) {
-	const [now, setNow] = useState(Date.now());
-	useEffect(() => {
-		const t = setInterval(() => setNow(Date.now()), 1000);
-		return () => clearInterval(t);
-	}, []);
+	const now = useNow();
 	const s = Math.max(0, Math.floor((now - since) / 1000));
 	return (
 		<span className="g-timer">

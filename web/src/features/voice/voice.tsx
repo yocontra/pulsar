@@ -6,6 +6,7 @@
  */
 import { MicIcon, SquareIcon, Volume2Icon, VolumeXIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { setInputValue } from "../../lib/composer-draft.ts";
 import type { ComposerSlotProps } from "../../lib/registry.tsx";
 import { observer } from "../../lib/signals.ts";
 import { toast } from "../../lib/toast.ts";
@@ -38,9 +39,7 @@ function fieldOf(ta: HTMLTextAreaElement | null): DraftField | null {
 			return ta.selectionEnd;
 		},
 		replace(value, caret) {
-			ta.setRangeText(value, 0, ta.value.length);
-			ta.setSelectionRange(caret, caret);
-			ta.dispatchEvent(new Event("input", { bubbles: true }));
+			setInputValue(ta, value, 0, ta.value.length, { caret });
 		},
 	};
 }

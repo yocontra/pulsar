@@ -15,7 +15,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
-import { IonButton } from "../../mobile/ionic.ts";
 import {
 	findSessionMessages,
 	type MessageHit,
@@ -28,13 +27,7 @@ import "./search.css";
 
 type Status = "idle" | "loading" | "ready" | "error";
 
-function FindButtonImpl({
-	agent,
-	mobile,
-}: {
-	agent: { id: string; hasTranscript?: boolean; archived?: boolean };
-	mobile: boolean;
-}) {
+export function useFindButton(agent: { id: string; hasTranscript?: boolean }) {
 	const ref = useRef<HTMLElement | null>(null);
 	const [root, setRoot] = useState<Element | null>(null);
 	const state = find.value;
@@ -73,60 +66,71 @@ function FindButtonImpl({
 		: !agent.hasTranscript
 			? "This agent's harness keeps no transcript"
 			: undefined;
-	const button = mobile ? (
-		<span
-			ref={(el) => {
-				ref.current = el;
-			}}
-			className={agent.archived ? "p-find-btn is-archive" : "p-find-btn"}
-			title={why}
-		>
-			<IonButton
-				aria-label="Find in messages"
-				aria-pressed={open}
-				disabled={disabled}
-				onClick={toggle}
-			>
-				<SearchIcon />
-			</IonButton>
-		</span>
-	) : (
-		<span
-			ref={(el) => {
-				ref.current = el;
-			}}
-			title={why ?? "Find in messages"}
-		>
-			<button
-				type="button"
-				className={`d-btn sm msr-toggle${open ? " on" : ""}`}
-				aria-label="Find in messages"
-				title={why ?? "Find in messages"}
-				aria-pressed={open}
-				disabled={disabled}
-				onClick={toggle}
-			>
-				<SearchIcon aria-hidden="true" />
-				<span className="d-btn-label">Find</span>
-			</button>
-		</span>
+	return { ref, root, state, open, close, toggle, disabled, why };
+}
+
+export function FindOverlayPortal({
+	open,
+	state,
+	root,
+	mobile,
+	onClose,
+}: {
+	open: boolean;
+	state: FindState | null;
+	root: Element | null;
+	mobile: boolean;
+	onClose: () => void;
+}) {
+	if (!open || !state || !root) return null;
+	return createPortal(
+		<Bar
+			key={state.seq}
+			state={state}
+			root={root}
+			mobile={mobile}
+			onClose={onClose}
+		/>,
+		root,
 	);
+}
+
+function FindButtonImpl({
+	agent,
+}: {
+	agent: { id: string; hasTranscript?: boolean; archived?: boolean };
+	mobile: boolean;
+}) {
+	const { ref, root, state, open, close, toggle, disabled, why } =
+		useFindButton(agent);
 	return (
 		<>
-			{button}
-			{open &&
-				state &&
-				root &&
-				createPortal(
-					<Bar
-						key={state.seq}
-						state={state}
-						root={root}
-						mobile={mobile}
-						onClose={close}
-					/>,
-					root,
-				)}
+			<span
+				ref={(el) => {
+					ref.current = el;
+				}}
+				title={why ?? "Find in messages"}
+			>
+				<button
+					type="button"
+					className={`d-btn sm msr-toggle${open ? " on" : ""}`}
+					aria-label="Find in messages"
+					title={why ?? "Find in messages"}
+					aria-pressed={open}
+					disabled={disabled}
+					onClick={toggle}
+				>
+					<SearchIcon aria-hidden="true" />
+					<span className="d-btn-label">Find</span>
+				</button>
+			</span>
+			<FindOverlayPortal
+				open={open}
+				state={state}
+				root={root}
+				mobile={false}
+				onClose={close}
+			/>
 		</>
 	);
 }

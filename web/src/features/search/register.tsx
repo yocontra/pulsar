@@ -31,7 +31,8 @@ registerPaletteProvider({
 		(await import("./palette.tsx")).messageResults(q, signal),
 });
 
-const LazyFind = lazy(() => import("./FindBar.tsx"));
+const LazyFindDesktop = lazy(() => import("./FindBar.tsx"));
+const LazyFindPhone = lazy(() => import("./FindBarPhone.tsx"));
 
 /**
  * The Find button as it looks before its chunk loads: same markup and size,
@@ -70,7 +71,11 @@ const Find = (
 	props: SlotProps["session.header"] | SlotProps["subagent.header"],
 ) => (
 	<Suspense fallback={<FindPlaceholder mobile={props.mobile} />}>
-		<LazyFind {...props} />
+		{props.mobile ? (
+			<LazyFindPhone {...props} />
+		) : (
+			<LazyFindDesktop {...props} />
+		)}
 	</Suspense>
 );
 registerSlot("session.header", { id: "search.find", component: Find });

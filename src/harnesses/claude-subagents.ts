@@ -6,7 +6,12 @@ import {
 	type TranscriptEvent,
 } from "../transcripts/types.ts";
 import type { Agent } from "../types.ts";
-import { headAsync, tailAsync } from "../util.ts";
+import {
+	BoundedMap,
+	claudeProjectSlug,
+	headAsync,
+	tailAsync,
+} from "../util.ts";
 import { configDir } from "./claude-ident.ts";
 import { parseClaude } from "./claude-transcript.ts";
 import type { FoundSubagent, SubagentTranscript } from "./types.ts";
@@ -42,12 +47,7 @@ export function claudeSessionDir(
 ): string | null {
 	if (!cwd || !sessionId || !/^[A-Za-z0-9-]{1,128}$/.test(sessionId))
 		return null;
-	return join(
-		configDir(),
-		"projects",
-		cwd.replace(/[^a-zA-Z0-9]/g, "-"),
-		sessionId,
-	);
+	return join(configDir(), "projects", claudeProjectSlug(cwd), sessionId);
 }
 
 function subagentsDir(agent: Pick<Agent, "cwd" | "sessionId">) {
@@ -95,8 +95,8 @@ interface Cached {
 }
 
 /** Each subagent's meta and start time, kept while its meta file is unchanged. */
-const cache = new Map<string, Cached>();
 const CACHE_MAX = 4000;
+const cache = new BoundedMap<string, Cached>(CACHE_MAX);
 
 /** Bytes read from meta and log files (tests check unchanged files are not re-read). */
 export const claudeSubagentReads = { bytes: 0 };
@@ -244,7 +244,7 @@ interface Team {
 }
 
 /** Team configs, kept while their mtime is unchanged. */
-const teams = new Map<string, Team>();
+const teams = new BoundedMap<string, Team>(500);
 
 /** A team's config, or null when it is gone (or unreadable). */
 async function readTeam(name: string): Promise<Team | null> {
@@ -284,7 +284,6 @@ async function readTeam(name: string): Promise<Team | null> {
 		lead: text(c.leadSessionId, 128),
 		members,
 	};
-	if (teams.size > 500) teams.clear();
 	teams.set(file, team);
 	return team;
 }
@@ -373,7 +372,6 @@ export async function listClaudeSubagents(
 				endedTurn: hit?.endedTurn ?? false,
 				model: hit?.model ?? null,
 			};
-			if (cache.size >= CACHE_MAX) cache.clear();
 			cache.set(file, hit);
 		}
 		if (hit.logSize !== log.size || hit.logMtime !== log.mtimeMs) {

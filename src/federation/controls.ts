@@ -3,9 +3,7 @@ import { RpcError } from "../rpc.ts";
 import type { Principal } from "../service/caller.ts";
 import type { RemoteControls } from "../service/controls.ts";
 import type { Federation } from "./index.ts";
-
-/** A home node too old for `controls.read`. */
-const OLD_NODE = new Set(["unsupported", "bad_request"]);
+import { OLD_NODE } from "./protocol.ts";
 
 /**
  * Modes and the `/` menu of agents on other machines, read by their home

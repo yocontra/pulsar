@@ -1,8 +1,8 @@
 import { realpath } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { isAbsolute, relative, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parsePush } from "../push-frame.ts";
+import { openReadOnlyDb } from "../sqlite.ts";
 import {
 	callEvent,
 	contentText,
@@ -56,10 +56,7 @@ async function read<T>(
 		return fallback;
 	let db: DatabaseSync | undefined;
 	try {
-		const sqlite = createRequire(import.meta.url)(
-			"node:sqlite",
-		) as typeof import("node:sqlite");
-		db = new sqlite.DatabaseSync(gooseUsagePath(), { readOnly: true });
+		db = openReadOnlyDb(gooseUsagePath());
 		db.exec("BEGIN");
 		const root = db
 			.prepare(

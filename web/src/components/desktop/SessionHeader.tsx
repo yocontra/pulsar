@@ -14,6 +14,7 @@ import {
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { AgentRow } from "../../api/types.ts";
 import { useChangesPeek } from "../../changes/data.ts";
+import { useNow } from "../../data/clock.ts";
 import { takeStopAsk, useStopping } from "../../data/index.ts";
 import {
 	AgentAvatar,
@@ -46,11 +47,7 @@ import { SessionHeaderSkeleton } from "./skeletons.tsx";
 
 /** Live status with its timer: "Working 04:12", "Idle 40m", "Approval 01:03". */
 function LiveStatusImpl({ agent }: { agent: AgentRow }) {
-	const [, tick] = useState(0);
-	useEffect(() => {
-		const t = setInterval(() => tick((n) => n + 1), 1000);
-		return () => clearInterval(t);
-	}, []);
+	useNow();
 	const s = agent.state;
 	const stopping = useStopping(agent.id);
 	const word = stopping

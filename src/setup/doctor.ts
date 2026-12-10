@@ -491,42 +491,90 @@ async function doctorChecks(
 	}
 
 	checks.group = "approvals";
-	const { installedApprovalHook } = await import("../harnesses/claude.ts");
-	const hook = installedApprovalHook();
-	if (hook) {
-		// The command is `<node> <cli> hook claude-permission`; both files must exist.
-		const missing = hook
-			.split(/\s+/)
-			.slice(0, 2)
-			.map((p) => p.replace(/^'|'$/g, ""))
-			.filter((p) => p.startsWith("/") && !existsSync(p));
-		if (missing.length)
+	const { meshIsOn, readSettings, remoteConfig, tailnetUrl, tlsSetting } =
+		await import("../http/config.ts");
+	const { localPasskeyCount, NO_LOCAL_PASSKEY } = await import(
+		"./passkey-hint.ts"
+	);
+	const {
+		APPROVAL_HOOK_TIMEOUT_S,
+		installedApprovalHook,
+		installedApprovalHookTimeout,
+	} = await import("../harnesses/claude.ts");
+	const {
+		installedAntigravityApprovalHook,
+		installedAntigravityApprovalHookTimeout,
+	} = await import("./antigravity.ts");
+	const { ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S } = await import(
+		"../harnesses/antigravity-hook-config.ts"
+	);
+
+	async function checkApprovalHook(spec: {
+		clientId: string;
+		label: string;
+		hook: string | null;
+		parseMissingBins: (hook: string) => string[];
+		rerunCmd: string;
+		timeout: number | null;
+		expectedTimeoutS: number;
+		fallbackLabel: string;
+		extra?: (hook: string) => void;
+	}) {
+		if (!spec.hook) {
+			if (
+				CLIENTS.some((c) => c.id === spec.clientId && c.detect()) &&
+				meshIsOn()
+			)
+				note(
+					`${spec.label} approvals: off`,
+					"run `pulsar mesh on` to answer permission prompts from the app",
+				);
+			return;
+		}
+		const missing = spec.parseMissingBins(spec.hook);
+		if (missing.length) {
 			bad(
-				`Claude Code approvals: the hook runs ${missing.join(", ")}, which is missing`,
-				"re-run `pulsar setup`",
+				`${spec.label} approvals: the hook runs ${missing.join(", ")}, which is missing`,
+				`re-run \`${spec.rerunCmd}\``,
 			);
-		else {
-			const { remoteConfig } = await import("../http/config.ts");
-			const { localPasskeyCount, NO_LOCAL_PASSKEY } = await import(
-				"./passkey-hint.ts"
+			return;
+		}
+		if (remoteConfig().mode === "off")
+			note(
+				`${spec.label} approvals: hook installed, but the agent mesh is off, so prompts stay in the terminal`,
+				"run `pulsar mesh on`",
 			);
-			if (remoteConfig().mode === "off")
-				note(
-					"Claude Code approvals: hook installed, but the agent mesh is off, so prompts stay in the terminal",
-					"run `pulsar mesh on`",
-				);
-			else if ((await localPasskeyCount()) === 0)
-				note(`Claude Code approvals: ${NO_LOCAL_PASSKEY}`);
-			else ok("Claude Code approvals: permission prompts relay to the app");
-			const { installedApprovalHookTimeout, APPROVAL_HOOK_TIMEOUT_S } =
-				await import("../harnesses/claude.ts");
-			const timeout = installedApprovalHookTimeout();
-			if (timeout !== null && timeout < APPROVAL_HOOK_TIMEOUT_S)
-				note(
-					`Claude Code approvals: the hook times out after ${timeout} s, then the prompt falls back to the terminal`,
-					`re-run \`pulsar setup\` (${APPROVAL_HOOK_TIMEOUT_S} s)`,
-				);
-			else if (!hook.includes("--timeout"))
+		else if ((await localPasskeyCount()) === 0)
+			note(`${spec.label} approvals: ${NO_LOCAL_PASSKEY}`);
+		else ok(`${spec.label} approvals: permission prompts relay to the app`);
+		if (spec.timeout !== null && spec.timeout < spec.expectedTimeoutS)
+			note(
+				`${spec.label} approvals: the hook times out after ${spec.timeout} s, then ${spec.fallbackLabel}`,
+				`re-run \`${spec.rerunCmd}\` (${spec.expectedTimeoutS} s)`,
+			);
+		spec.extra?.(spec.hook);
+	}
+
+	await checkApprovalHook({
+		clientId: "claude",
+		label: "Claude Code",
+		hook: installedApprovalHook(),
+		parseMissingBins: (hook) =>
+			hook
+				.split(/\s+/)
+				.slice(0, 2)
+				.map((p) => p.replace(/^'|'$/g, ""))
+				.filter((p) => p.startsWith("/") && !existsSync(p)),
+		rerunCmd: "pulsar setup",
+		timeout: installedApprovalHookTimeout(),
+		expectedTimeoutS: APPROVAL_HOOK_TIMEOUT_S,
+		fallbackLabel: "the prompt falls back to the terminal",
+		extra: (hook) => {
+			if (
+				(installedApprovalHookTimeout() === null ||
+					installedApprovalHookTimeout()! >= APPROVAL_HOOK_TIMEOUT_S) &&
+				!hook.includes("--timeout")
+			)
 				note(
 					"Claude Code approvals: the hook passes no timeout, so the app has 9 minutes to answer",
 					"re-run `pulsar setup` to give it a day",
@@ -538,69 +586,27 @@ async function doctorChecks(
 						.join("; ")}); the app has 9 minutes to answer their prompts`,
 					"restart these sessions to give the app a day to answer",
 				);
-		}
-	} else if (
-		CLIENTS.some((c) => c.id === "claude" && c.detect()) &&
-		(await import("../http/config.ts")).meshIsOn()
-	)
-		note(
-			"Claude Code approvals: off",
-			"run `pulsar mesh on` to answer permission prompts from the app",
-		);
+		},
+	});
 
-	const {
-		installedAntigravityApprovalHook,
-		installedAntigravityApprovalHookTimeout,
-	} = await import("./antigravity.ts");
-	const { ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S } = await import(
-		"../harnesses/antigravity-hook-config.ts"
-	);
-	const agApprovalHook = installedAntigravityApprovalHook();
-	if (agApprovalHook) {
-		const body = agApprovalHook.replace(/^exec\s+/, "");
-		const parts = body.match(/'(?:\\'|[^'])*'|\S+/g) ?? [];
-		const missing = parts
-			.slice(0, 2)
-			.map((p) => p.replace(/^'|'$/g, "").replaceAll("'\\''", "'"))
-			.filter((p) => p.startsWith("/") && !existsSync(p));
-		if (missing.length)
-			bad(
-				`Google Antigravity approvals: the hook runs ${missing.join(", ")}, which is missing`,
-				"re-run `pulsar setup --client antigravity`",
-			);
-		else {
-			const { remoteConfig } = await import("../http/config.ts");
-			const { localPasskeyCount, NO_LOCAL_PASSKEY } = await import(
-				"./passkey-hint.ts"
-			);
-			if (remoteConfig().mode === "off")
-				note(
-					"Google Antigravity approvals: hook installed, but the agent mesh is off, so prompts stay in the terminal",
-					"run `pulsar mesh on`",
-				);
-			else if ((await localPasskeyCount()) === 0)
-				note(`Google Antigravity approvals: ${NO_LOCAL_PASSKEY}`);
-			else
-				ok("Google Antigravity approvals: permission prompts relay to the app");
-			const timeout = installedAntigravityApprovalHookTimeout();
-			if (timeout !== null && timeout < ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S)
-				note(
-					`Google Antigravity approvals: the hook times out after ${timeout} s, then falls back to the terminal`,
-					`re-run \`pulsar setup --client antigravity\` (${ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S} s)`,
-				);
-		}
-	} else if (
-		CLIENTS.some((c) => c.id === "antigravity" && c.detect()) &&
-		(await import("../http/config.ts")).meshIsOn()
-	)
-		note(
-			"Google Antigravity approvals: off",
-			"run `pulsar mesh on` to answer permission prompts from the app",
-		);
+	await checkApprovalHook({
+		clientId: "antigravity",
+		label: "Google Antigravity",
+		hook: installedAntigravityApprovalHook(),
+		parseMissingBins: (hook) => {
+			const body = hook.replace(/^exec\s+/, "");
+			const parts = body.match(/'(?:\\'|[^'])*'|\S+/g) ?? [];
+			return parts
+				.slice(0, 2)
+				.map((p) => p.replace(/^'|'$/g, "").replaceAll("'\\''", "'"))
+				.filter((p) => p.startsWith("/") && !existsSync(p));
+		},
+		rerunCmd: "pulsar setup --client antigravity",
+		timeout: installedAntigravityApprovalHookTimeout(),
+		expectedTimeoutS: ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S,
+		fallbackLabel: "falls back to the terminal",
+	});
 
-	const { readSettings, remoteConfig, tailnetUrl, tlsSetting } = await import(
-		"../http/config.ts"
-	);
 	const remote = remoteConfig();
 	checks.group = "remote access";
 	if (remote.mode === "tailscale") {
@@ -653,6 +659,24 @@ async function doctorChecks(
 	return facts;
 }
 
+async function queryDaemonStatus<T>(
+	pick: (s: { pool?: PoolMachine[]; app?: AppStatus }) => T | undefined,
+): Promise<T | null> {
+	const client = new DaemonClient();
+	try {
+		await client.connect(false);
+		const s = await client.call<{ pool?: PoolMachine[]; app?: AppStatus }>(
+			"status",
+			{},
+		);
+		return pick(s) ?? null;
+	} catch {
+		return null;
+	} finally {
+		client.close?.();
+	}
+}
+
 async function runMeshChecks(checks: CheckList): Promise<MeshFacts | null> {
 	const { ok, bad, note } = checks;
 	const { readSettings, remoteConfig, tlsSetting } = await import(
@@ -681,32 +705,8 @@ async function runMeshChecks(checks: CheckList): Promise<MeshFacts | null> {
 			...(settings.rpId ? { rpId: settings.rpId } : {}),
 			allowed: (await import("../federation/config.ts")).readPoolConfig().allow,
 			// The daemon's own view of each peer's link (its federation).
-			pool: async () => {
-				const { DaemonClient } = await import("../client.ts");
-				const client = new DaemonClient();
-				try {
-					await client.connect(false);
-					const s = await client.call<{ pool?: PoolMachine[] }>("status", {});
-					return s.pool ?? null;
-				} catch {
-					return null;
-				} finally {
-					client.close?.();
-				}
-			},
-			app: async () => {
-				const { DaemonClient } = await import("../client.ts");
-				const client = new DaemonClient();
-				try {
-					await client.connect(false);
-					const s = await client.call<{ app?: AppStatus }>("status", {});
-					return s.app ?? null;
-				} catch {
-					return null;
-				} finally {
-					client.close?.();
-				}
-			},
+			pool: () => queryDaemonStatus((s) => s.pool),
+			app: () => queryDaemonStatus((s) => s.app),
 		},
 		{ ok, bad, note },
 	);

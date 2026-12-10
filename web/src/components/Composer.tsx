@@ -12,6 +12,8 @@ import type {
 	Wake,
 } from "../api/types.ts";
 import { useReceipts } from "../data/hooks.ts";
+import { localId, newClientId, sendMessage } from "../data/mutations.ts";
+import { localSend } from "../data/pending.ts";
 import {
 	ComposerDraft,
 	directDraftKey,
@@ -393,17 +395,16 @@ function ComposerImpl({
 		setError(null);
 		setFailed(null);
 		const request = again ?? { ...base(), resolveToken: token };
-		const data = await import("../data/index.ts");
 		const req = {
 			...request,
-			clientId: request.clientId ?? data.newClientId(),
+			clientId: request.clientId ?? newClientId(),
 		};
-		const p = data.sendMessage({
+		const p = sendMessage({
 			req,
 			settledDraft: () => accept(revision),
 			...(target.kind === "agent" ? { agentId: target.agent.id } : {}),
 		});
-		const shown = data.localSend(data.localId(req.clientId!)) !== null;
+		const shown = localSend(localId(req.clientId!)) !== null;
 		if (shown && active.current === draft) {
 			const field = ta.current;
 			if (field && draft.checkpoint().revision === revision) {
@@ -1132,7 +1133,7 @@ function ReceiptWordsImpl({ row }: { row?: ReceiptRow }) {
 	return <span className={`rstate r-${row.state}`}>{word}</span>;
 }
 
-export const PriorityPicker = observer(PriorityPickerImpl);
+export const PriorityPicker = PriorityPickerImpl;
 /** The phone's + button and menu (a phone-only chunk: Konsta's Menu). */
 const ComposerPlus = lazy(
 	() => import("../mobile/ComposerPlus.tsx"),
@@ -1150,7 +1151,7 @@ const ComposerPlus = lazy(
 	),
 );
 export const Composer = observer(ComposerImpl);
-export const WakeSummary = observer(WakeSummaryImpl);
-export const ConfirmDialog = observer(ConfirmDialogImpl);
-export const Receipts = observer(ReceiptsImpl);
-const ReceiptWords = observer(ReceiptWordsImpl);
+export const WakeSummary = WakeSummaryImpl;
+export const ConfirmDialog = ConfirmDialogImpl;
+export const Receipts = ReceiptsImpl;
+const ReceiptWords = ReceiptWordsImpl;

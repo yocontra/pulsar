@@ -22,7 +22,6 @@
  */
 
 import { readFile, stat } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync as DatabaseSyncType } from "node:sqlite";
@@ -34,6 +33,7 @@ import {
 import type { LimitState } from "../http/wire.ts";
 import { freshProcessSnapshot } from "../processes.ts";
 import { which } from "../setup/files.ts";
+import { openReadOnlyDb } from "../sqlite.ts";
 import { answeredKey, claudeWindow } from "./limits.ts";
 
 type Json = Record<string, unknown>;
@@ -225,10 +225,6 @@ export async function askOpencodeUsage(): Promise<OpencodeUsageAnswer> {
 	};
 }
 
-const { DatabaseSync } = createRequire(import.meta.url)(
-	"node:sqlite",
-) as typeof import("node:sqlite");
-
 /**
  * OpenCode hard stops and answers written since `cursor` (the newest
  * `session_message.time_updated` read; null on the first read: only the
@@ -251,7 +247,7 @@ export function readOpencodeLimits(
 	const none = { cursor, limits: [], answered: new Map<string, number>() };
 	let db: DatabaseSyncType | null = null;
 	try {
-		db = new DatabaseSync(path, { readOnly: true });
+		db = openReadOnlyDb(path);
 		db.exec("PRAGMA busy_timeout = 500");
 		const top = db
 			.prepare("SELECT max(time_updated) AS t FROM session_message")

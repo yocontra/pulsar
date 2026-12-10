@@ -18,6 +18,7 @@ import { launchable } from "../../../../src/harnesses/catalog.ts";
 import {
 	ApiError,
 	api,
+	errorText,
 	ProveCancelled,
 	request,
 	withSession,
@@ -197,12 +198,6 @@ export interface AgentControlPanelsProps {
 	initialForkRef?: string;
 	mobile?: boolean;
 	onClose: () => void;
-}
-
-function errorText(err: unknown, fallback: string): string {
-	if (err instanceof ApiError) return err.message;
-	if (err instanceof Error && err.message) return err.message;
-	return fallback;
 }
 
 function ScriptsBody({ agent, mobile }: { agent: AgentRow; mobile?: boolean }) {

@@ -1,7 +1,9 @@
 import { join } from "node:path";
+import { Federation } from "../federation/index.ts";
 import {
 	magicDnsSuffix,
 	type Tailnet,
+	TailscaleTailnet,
 	tailnetRpId,
 } from "../federation/tailnet.ts";
 import { daemonLog } from "../log.ts";
@@ -149,8 +151,6 @@ export async function startRemote(
 	await transport.listen();
 	daemonLog(`app at ${transport.url} for ${owner}`);
 	// The pool: every other pulsar node of this user.
-	const { Federation } = await import("../federation/index.ts");
-	const { TailscaleTailnet } = await import("../federation/tailnet.ts");
 	// The pool polls `tailscale status`; the same poll tells when this node's
 	// addresses change (a new tailnet, a re-login), so the app listens again.
 	const tailnet = watchAddresses(

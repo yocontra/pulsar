@@ -11,6 +11,7 @@ import type {
 	ChangesSummary,
 	FileDiff,
 } from "../http/wire.ts";
+import { BoundedMap } from "../util.ts";
 
 /**
  * What an agent's worktree has dirty, read with git. Read-only and safe to
@@ -323,7 +324,7 @@ interface BaseCompare extends BranchCompare {
 	mergeBase: string | null;
 }
 
-const baseCache = new Map<string, BaseCompare>();
+const baseCache = new BoundedMap<string, BaseCompare>(MAX_CACHED);
 
 async function compareBase(
 	root: string,
@@ -355,13 +356,11 @@ async function compareBase(
 	};
 	if (!mb.timedOut && !counts.timedOut) {
 		baseCache.set(key, out);
-		if (baseCache.size > MAX_CACHED)
-			baseCache.delete(baseCache.keys().next().value!);
 	}
 	return out;
 }
 
-const emptyTrees = new Map<string, string>();
+const emptyTrees = new BoundedMap<string, string>(500);
 
 /** The empty tree's id (for a repo with no commits; differs in SHA-256 repos). */
 async function emptyTree(root: string, lane: Lane): Promise<string> {

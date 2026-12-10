@@ -1,13 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-	chmod,
-	mkdir,
-	readdir,
-	rename,
-	stat,
-	unlink,
-	writeFile,
-} from "node:fs/promises";
+import { chmod, readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import type {
 	HitlAnswer,
@@ -20,6 +12,7 @@ import type {
 import { secretsDir } from "../paths.ts";
 import { RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
+import { writeFileAtomic } from "../util.ts";
 
 /**
  * Universal structured HITL requests (`choices`, sandboxed `visual`, and
@@ -326,19 +319,10 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 			MAX_SECRET_TTL,
 		);
 		const dir = secretsDir();
-		await mkdir(dir, { recursive: true, mode: 0o700 });
-		await chmod(dir, 0o700).catch(() => {});
 		const id = randomUUID().replaceAll("-", "");
 		const target = join(dir, `sec_${id}.secret`);
-		const tmp = join(dir, `.sec_${id}.tmp`);
-		try {
-			await writeFile(tmp, value, { encoding: "utf8", mode: 0o600 });
-			await chmod(tmp, 0o600).catch(() => {});
-			await rename(tmp, target);
-		} catch (e) {
-			await unlink(tmp).catch(() => {});
-			throw e;
-		}
+		await writeFileAtomic(target, value, { mode: 0o600, dirMode: 0o700 });
+		await chmod(dir, 0o700).catch(() => {});
 		const expiresAt = this.now() + sec * 1000;
 		const timer = setTimeout(() => {
 			this.timers.delete(target);

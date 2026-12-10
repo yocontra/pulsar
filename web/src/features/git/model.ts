@@ -4,6 +4,7 @@
  * by the desktop split button and the phone sheet.
  */
 import type { AgentRow, ChangedFile, GitStatus } from "../../api/types.ts";
+import { slugify } from "../../lib/format.ts";
 
 export type Step = "commit" | "push" | "pr";
 
@@ -210,12 +211,7 @@ export function draftMessage(files: ChangedFile[]): string {
 
 /** A branch name from the commit message's subject: `pulsar/fix-the-thing`. */
 export function branchFrom(message: string, fallback: string): string {
-	const slug = (message.split("\n")[0] ?? "")
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "")
-		.slice(0, 40)
-		.replace(/-+$/, "");
+	const slug = slugify(message.split("\n")[0] ?? "", { maxLen: 40 });
 	return `pulsar/${slug || fallback.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 }
 

@@ -1,12 +1,4 @@
-import {
-	CheckIcon,
-	CircleAlertIcon,
-	PowerOffIcon,
-	SmartphoneIcon,
-	UserRoundXIcon,
-	WifiOffIcon,
-} from "lucide-react";
-import type { ReactNode } from "react";
+import { CheckIcon, SmartphoneIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FailureKind } from "../api/client.ts";
 import { groupAttention } from "../approval/attention.ts";
@@ -28,62 +20,36 @@ import {
 import { offlineCopy } from "../lib/reach.ts";
 import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
+import {
+	FAILURE_COPY,
+	FAILURE_ICONS,
+	FIRST_RUN_STEPS,
+} from "../lib/status-copy.ts";
 import { attention, hello, lastKnown, retry } from "../lib/store.ts";
 import { showHelp, showPalette, showSettings } from "./chrome.tsx";
 import { NeedsRow } from "./desktop/Home.tsx";
 import { Layer } from "./desktop/Layer.tsx";
 
-const FAILURE_ICON = {
-	offline: WifiOffIcon,
-	"daemon-down": PowerOffIcon,
-	forbidden: UserRoundXIcon,
-	http: CircleAlertIcon,
-} as const;
-
-const FAILURES: Record<
-	FailureKind,
-	{ title: string; line: string; moreLabel: string; more?: ReactNode }
-> = {
-	offline: {
-		// Filled in per render (lib/reach.ts): "Can't reach studio".
-		title: "",
-		line: "",
-		moreLabel: "What to check",
-		more: (
+function FailureMore({ kind }: { kind: FailureKind }) {
+	const entry = FAILURE_COPY[kind];
+	if (entry.bullets)
+		return (
 			<ul>
-				<li>Open the Tailscale app and check that it's connected.</li>
-				<li>Use the same Tailscale account as your machines.</li>
-				<li>
-					If a laptop served this page, it may be asleep. Open another node's
-					address.
-				</li>
+				{entry.bullets.map((b) => (
+					<li key={b}>{b}</li>
+				))}
 			</ul>
-		),
-	},
-	"daemon-down": {
-		title: "Pulsar isn't running on that machine",
-		line: "Tailscale answered, but the Pulsar daemon behind it didn't.",
-		moreLabel: "How to fix it",
-		more: (
+		);
+	if (entry.command)
+		return (
 			<>
 				<p>On that machine, run:</p>
-				<pre className="mono">pulsar doctor{"\n"}pulsar setup</pre>
-				<p>Messages you send from another node wait until it's back.</p>
+				<pre className="mono">{entry.command}</pre>
+				{entry.note && <p>{entry.note}</p>}
 			</>
-		),
-	},
-	forbidden: {
-		title: "Wrong Tailscale account",
-		line: "This pool belongs to a different Tailscale user.",
-		moreLabel: "How to fix it",
-		more: <p>Switch accounts in the Tailscale app, then retry.</p>,
-	},
-	http: {
-		title: "Something went wrong",
-		line: "The daemon returned an error. Try again in a moment.",
-		moreLabel: "Error details",
-	},
-};
+		);
+	return entry.note ? <p>{entry.note}</p> : null;
+}
 
 function FailureScreenImpl({
 	kind,
@@ -94,11 +60,9 @@ function FailureScreenImpl({
 }) {
 	const f =
 		kind === "offline"
-			? (({ title, body }) => ({ ...FAILURES.offline, title, line: body }))(
-					offlineCopy(false),
-				)
-			: FAILURES[kind];
-	const Icon = FAILURE_ICON[kind];
+			? { ...FAILURE_COPY.offline, ...offlineCopy(false) }
+			: FAILURE_COPY[kind];
+	const Icon = FAILURE_ICONS[kind];
 	const known = lastKnown();
 	const [busy, setBusy] = useState(false);
 	return (
@@ -111,7 +75,7 @@ function FailureScreenImpl({
 					</span>
 				</span>
 				<h1 className="st-title">{f.title}</h1>
-				<p className="st-text">{f.line}</p>
+				<p className="st-text">{f.body}</p>
 				<button
 					type="button"
 					className="st-btn"
@@ -124,11 +88,11 @@ function FailureScreenImpl({
 				>
 					{busy ? "Retrying…" : "Retry"}
 				</button>
-				{(f.more || detail) && (
+				{(kind !== "http" || detail) && (
 					<details className="st-more">
 						<summary>{f.moreLabel}</summary>
 						<div className="d-screen-more">
-							{f.more}
+							<FailureMore kind={kind} />
 							{detail && <p className="st-code">{detail}</p>}
 						</div>
 					</details>
@@ -218,35 +182,25 @@ function FirstRunImpl({ onQr }: { onQr: () => void }) {
 					</button>
 				</div>
 				<ol className="d-steps">
-					<li>
-						<span className="d-step-n" aria-hidden="true">
-							1
-						</span>
-						<span>
-							<strong>Set up each machine.</strong> Run{" "}
-							<code className="d-code">npx pulsar setup</code> and turn on the
-							agent mesh on every computer you want in the pool.
-						</span>
-					</li>
-					<li>
-						<span className="d-step-n" aria-hidden="true">
-							2
-						</span>
-						<span>
-							<strong>Restart your agents.</strong> Claude Code, Codex,
-							OpenCode, Google Antigravity, pi and omp show up here on their
-							own.
-						</span>
-					</li>
-					<li>
-						<span className="d-step-n" aria-hidden="true">
-							3
-						</span>
-						<span>
-							<strong>That's it.</strong> Every machine on your Tailscale
-							account joins automatically. No codes, no pairing.
-						</span>
-					</li>
+					{FIRST_RUN_STEPS.map((s) => (
+						<li key={s.n}>
+							<span className="d-step-n" aria-hidden="true">
+								{s.n}
+							</span>
+							<span>
+								<strong>{s.lead}</strong>{" "}
+								{"code" in s ? (
+									<>
+										{s.bodyPrefix}
+										<code className="d-code">{s.code}</code>
+										{s.bodySuffix}
+									</>
+								) : (
+									s.body
+								)}
+							</span>
+						</li>
+					))}
 				</ol>
 				<button
 					type="button"

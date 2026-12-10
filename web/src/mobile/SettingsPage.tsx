@@ -15,22 +15,15 @@ import {
 	WorkflowIcon,
 } from "lucide-react";
 import { lazy, Suspense } from "react";
-import { ApiError, setSessionToken } from "../api/client.ts";
 import type { PasskeyInfo, UserSessionInfo } from "../api/types.ts";
-import {
-	usePasskeys,
-	useRemovePasskey,
-	useRevokeSession,
-	useSessions,
-} from "../data/index.ts";
 import { clock } from "../lib/format.ts";
 import { shownSettingsSections } from "../lib/registry.tsx";
 import { observer } from "../lib/signals.ts";
-import { branches, can, hello, nodes, showToast } from "../lib/store.ts";
+import { branches, can, hello, nodes } from "../lib/store.ts";
 import { setShowInactive, showInactive } from "../lib/subagents.ts";
 import { APPEARANCES, appearance, setAppearance } from "../lib/theme.ts";
 import { ProvePhoneRow } from "../prove/ProvePhoneRow.tsx";
-import { PUSH_TEXT, useSettings } from "../settings/Settings.tsx";
+import { PUSH_TEXT, useSettings } from "../settings/useSettings.ts";
 import { isMaterial } from "./platform.ts";
 import { Bar, linkWord } from "./rows.tsx";
 import { showActions } from "./ui/actions.ts";
@@ -81,25 +74,17 @@ function SkeletonItem() {
 }
 
 function SettingsPageImpl() {
-	// Live: passkeys and sessions come from the data layer (stream + poll).
-	const { push, busy, node, togglePush } = useSettings();
-	const passkeys = usePasskeys();
-	const sessionsQ = useSessions();
-	const revokeM = useRevokeSession();
-	const removeM = useRemovePasskey();
-	const keys = can("approvals") ? (passkeys.data?.items ?? null) : null;
-	const sessions = sessionsQ.data?.sessions ?? (sessionsQ.isError ? [] : null);
-	const fail = (e: unknown, what: string) =>
-		showToast(e instanceof ApiError ? e.message : what, "warn");
-	const removeNow = (k: PasskeyInfo) =>
-		removeM.mutateAsync(k.id).catch((e) => fail(e, "Could not remove it"));
-	const revoke = (x: UserSessionInfo) =>
-		revokeM
-			.mutateAsync(x.id)
-			.then(() => {
-				if (x.id === hello.peek()?.session?.id) setSessionToken(null);
-			})
-			.catch((e) => fail(e, "Could not sign out"));
+	const {
+		keys: allKeys,
+		push,
+		busy,
+		sessions,
+		revoke,
+		node,
+		removeNow,
+		togglePush,
+	} = useSettings();
+	const keys = can("approvals") ? allKeys : null;
 	const h = hello.value;
 	const machines = (branches.get("")?.ids ?? [])
 		.map((id) => nodes.get(id))

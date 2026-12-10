@@ -26,19 +26,9 @@ import type { Message, PublicAgent, Receipt, ReceiptState } from "../types.ts";
  * `{ok: false, code: "unsupported"}`.
  */
 
-/**
- * A string from a peer, safe to show and print: C0/C1 control characters
- * (terminal escapes), zero-width and bidi controls removed, then cut.
- */
-export function clean(v: string, max: number): string {
-	return v
-		.replace(
-			// biome-ignore lint/suspicious/noControlCharactersInRegex: removing control characters is the point
-			/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g,
-			"",
-		)
-		.slice(0, max);
-}
+import { clean } from "../util.ts";
+
+export { clean };
 
 /** Federation protocol versions this build speaks. */
 export const FED_PROTOCOL: [number, number] = [1, 1];
@@ -55,6 +45,9 @@ export const FED_PORT_HEADER = "x-pulsar-fed-port";
 
 /** The app and federation port when a node sets none (`PULSAR_HTTP_PORT`). */
 export const DEFAULT_FED_PORT = 7337;
+
+/** RPC error codes returned by an older federation peer lacking a newer op. */
+export const OLD_NODE = new Set(["unsupported", "bad_request"]);
 
 /** `GET /fed/v1/hello`: who this node is. */
 export interface FedHello {

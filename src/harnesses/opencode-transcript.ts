@@ -1,7 +1,7 @@
-import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { parsePush } from "../push-frame.ts";
+import { openReadOnlyDb } from "../sqlite.ts";
 import { toolAction } from "../transcripts/activity.ts";
 import {
 	callEvent,
@@ -25,12 +25,7 @@ export function opencodeDbPath(): string {
 	return join(data, "opencode", "opencode.db");
 }
 
-function open(path: string) {
-	const sqlite = createRequire(import.meta.url)(
-		"node:sqlite",
-	) as typeof import("node:sqlite");
-	return new sqlite.DatabaseSync(path, { readOnly: true });
-}
+const open = openReadOnlyDb;
 
 export function nativeOpencodeId(id: string) {
 	return /^ses_[A-Za-z0-9]{1,100}$/.test(id);

@@ -1,5 +1,5 @@
-import { chmod, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile, unlink } from "node:fs/promises";
+import { join } from "node:path";
 import { execText } from "../exec.ts";
 import { GH_TIMEOUT_MS } from "../git-actions.ts";
 import { runGh, runGit, runGlab } from "../git-write.ts";
@@ -13,6 +13,7 @@ import type {
 import { excerpt, issueRepo } from "../issues.ts";
 import { stateDir } from "../paths.ts";
 import { RpcError } from "../rpc.ts";
+import { writeFileAtomic } from "../util.ts";
 
 /**
  * Multi-forge issue adapters (GitHub via `gh`, GitLab via `glab`, Linear
@@ -225,12 +226,10 @@ export async function saveForgesConfig(
 	if (!next.linear && !next.jira) {
 		await unlink(path).catch(() => {});
 	} else {
-		await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-		await writeFile(path, `${JSON.stringify(next, null, 2)}\n`, {
-			encoding: "utf8",
+		await writeFileAtomic(path, `${JSON.stringify(next, null, 2)}\n`, {
 			mode: 0o600,
+			dirMode: 0o700,
 		});
-		await chmod(path, 0o600).catch(() => {});
 	}
 	return getForgesStatus();
 }

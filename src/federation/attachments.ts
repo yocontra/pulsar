@@ -15,9 +15,7 @@ import { IMAGE_MAX, TEXT_MAX, TREE_MAX } from "../service/files.ts";
 import { type RemoteAttachments, splitAddress } from "../service/pool.ts";
 import { UPLOAD_IMAGE_ID } from "../upload-images.ts";
 import type { Federation } from "./index.ts";
-
-/** A home node too old for these ops. */
-const OLD_NODE = new Set(["unsupported", "bad_request"]);
+import { OLD_NODE } from "./protocol.ts";
 
 /** Image types the viewer shows (what the home node sniffed). */
 const VIEW_IMAGES = new Set([

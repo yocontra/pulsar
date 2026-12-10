@@ -1,3 +1,4 @@
+import type { ActingOp } from "../../../src/service/authorize.ts";
 import { sentence } from "../lib/format.ts";
 import { shareToken } from "../prove/share.ts";
 import {
@@ -7,6 +8,7 @@ import {
 	skipProofForSends,
 	skippedForSends,
 } from "../prove/state.ts";
+import { readSseStream } from "./sse.ts";
 import {
 	type AgentModes,
 	type AgentRow,
@@ -110,6 +112,16 @@ export class ApiError extends Error {
 	get code(): string | undefined {
 		return this.body?.error?.code;
 	}
+}
+
+/** Extracts a readable error message from an API or runtime error. */
+export function errorText(
+	err: unknown,
+	fallback = "Something went wrong.",
+): string {
+	if (err instanceof ApiError) return err.message;
+	if (err instanceof Error && err.message) return err.message;
+	return fallback;
 }
 
 function query(params: Record<string, string | number | null | undefined>) {
@@ -586,7 +598,15 @@ export const api = {
 	 */
 	gitAct: <T>(
 		agentId: string,
-		what: "commit" | "push" | "pr" | "comment" | "reply" | "resolve" | "review",
+		what:
+			| "commit"
+			| "push"
+			| "pr"
+			| "comment"
+			| "reply"
+			| "resolve"
+			| "review"
+			| "merge",
 		params: object,
 	) =>
 		api.acting<T>(`git.${what}`, { agent: agentId }, params, (assertion) =>
@@ -710,25 +730,11 @@ export const api = {
 					}),
 				"stop",
 			);
-		let options: unknown;
-		try {
-			options = await request<unknown>(`/agents/${enc(agentId)}/stop/options`, {
-				method: "POST",
-				body: {},
-			});
-		} catch (e) {
-			if (e instanceof ApiError && e.code === "no_passkey")
-				throw new Error(
-					"That agent's machine doesn't know this device yet. Open Pulsar on that machine and prove you're human there.",
-				);
-			throw e;
-		}
-		const { startAuthentication } = await import("@simplewebauthn/browser");
-		const assertion = await startAuthentication({
-			optionsJSON: options as Parameters<
-				typeof startAuthentication
-			>[0]["optionsJSON"],
-		});
+		const assertion = await authenticatePasskey(
+			`/agents/${enc(agentId)}/stop/options`,
+			{},
+			"That agent's machine doesn't know this device yet. Open Pulsar on that machine and prove you're human there.",
+		);
 		return request<StopResult>(`/agents/${enc(agentId)}/stop`, {
 			method: "POST",
 			body: { assertion },
@@ -755,25 +761,11 @@ export const api = {
 			? target.agent.split("/sub:", 1)[0]?.includes("/")
 			: !!target.machine;
 		if (!remote) return withSession(() => send(), reason);
-		let options: unknown;
-		try {
-			options = await request<unknown>("/acting/options", {
-				method: "POST",
-				body: { op, ...target, params },
-			});
-		} catch (e) {
-			if (e instanceof ApiError && e.code === "no_passkey")
-				throw new Error(
-					"That machine doesn't know this device yet. Open Pulsar on that machine and prove you're human there.",
-				);
-			throw e;
-		}
-		const { startAuthentication } = await import("@simplewebauthn/browser");
-		const assertion = await startAuthentication({
-			optionsJSON: options as Parameters<
-				typeof startAuthentication
-			>[0]["optionsJSON"],
-		});
+		const assertion = await authenticatePasskey(
+			"/acting/options",
+			{ op, ...target, params },
+			"That machine doesn't know this device yet. Open Pulsar on that machine and prove you're human there.",
+		);
 		return send(assertion);
 	},
 	approval: (requestId: string) =>
@@ -1007,39 +999,32 @@ export class ProveCancelled extends Error {
 /** The operator cancelled a send at Prove Human. */
 export class SendCancelled extends ProveCancelled {}
 
-/** Runs `fn` with a passkey session; asks again once if the daemon says it expired. */
 /** Ops that change something on an agent's machine (src/service/authorize.ts ACTING_OPS). */
-export type ActingOp =
-	| "attachments.upload"
-	| "files.write"
-	| "agents.launch"
-	| "hosted.write"
-	| "git.commit"
-	| "git.push"
-	| "git.pr"
-	| "git.comment"
-	| "git.reply"
-	| "git.resolve"
-	| "git.review"
-	| "git.merge"
-	| "queue.withdraw"
-	| "queue.promote"
-	| "settings.integrations"
-	| "agents.mode"
-	| "agents.command"
-	| "agents.plan"
-	| "scripts.run"
-	| "agents.fork"
-	| "agents.archive"
-	| "checkpoints.create"
-	| "checkpoints.restore"
-	| "terminal.open"
-	| "lanes.manage"
-	| "schedules.manage"
-	| "workflows.manage"
-	| "hitl.respond"
-	| "secrets.release"
-	| "settings.guardrails";
+export type { ActingOp };
+
+async function authenticatePasskey(
+	optionsPath: string,
+	body: unknown,
+	noPasskeyMessage: string,
+) {
+	let options: unknown;
+	try {
+		options = await request<unknown>(optionsPath, {
+			method: "POST",
+			body,
+		});
+	} catch (e) {
+		if (e instanceof ApiError && e.code === "no_passkey")
+			throw new Error(noPasskeyMessage);
+		throw e;
+	}
+	const { startAuthentication } = await import("@simplewebauthn/browser");
+	return startAuthentication({
+		optionsJSON: options as Parameters<
+			typeof startAuthentication
+		>[0]["optionsJSON"],
+	});
+}
 
 function attachmentPath(agentId: string, upload: string, index: number) {
 	return `/agents/${enc(agentId)}/attachments/${enc(upload)}/${index}`;
@@ -1107,6 +1092,7 @@ export function uploadAttachment(
 	});
 }
 
+/** Runs `fn` with a passkey session; asks again once if the daemon says it expired. */
 export async function withSession<T>(
 	fn: () => Promise<T>,
 	reason: ProveReason = "manual",
@@ -1180,37 +1166,19 @@ export function openEvents(
 			}
 			handlers.onState("open");
 			retry = 1000;
-			const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-			let buf = "";
 			heard();
-			for (;;) {
-				const { value, done } = await reader.read();
-				if (done) break;
-				heard();
-				buf += value;
-				let idx = buf.indexOf("\n\n");
-				while (idx >= 0) {
-					const block = buf.slice(0, idx);
-					buf = buf.slice(idx + 2);
-					let data = "";
-					let name = "";
-					for (const line of block.split("\n")) {
-						if (line.startsWith("id:")) lastId = line.slice(3).trim();
-						else if (line.startsWith("event:")) name = line.slice(6).trim();
-						else if (line.startsWith("data:"))
-							data += (data ? "\n" : "") + line.slice(5).trimStart();
-					}
-					if (data && name) {
-						try {
-							handlers.onEvent({
-								type: name,
-								data: JSON.parse(data),
-							} as ServerEvent);
-						} catch {}
-					}
-					idx = buf.indexOf("\n\n");
-				}
-			}
+			await readSseStream(res.body, {
+				onChunk: heard,
+				onFrame: ({ id, event, data }) => {
+					if (id) lastId = id;
+					try {
+						handlers.onEvent({
+							type: event,
+							data: JSON.parse(data),
+						} as ServerEvent);
+					} catch {}
+				},
+			});
 		} catch (err) {
 			if (closed || ((err as Error).name === "AbortError" && !stalled)) return;
 		}

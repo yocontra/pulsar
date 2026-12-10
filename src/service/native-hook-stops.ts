@@ -1,4 +1,3 @@
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import {
 	ANTIGRAVITY_SESSION_ID,
@@ -7,6 +6,7 @@ import {
 import { message } from "../harnesses/antigravity-proto.ts";
 import type { InterruptOutcome } from "../harnesses/types.ts";
 import { processStart } from "../processes.ts";
+import { withReadOnlyDb } from "../sqlite.ts";
 import type { Store } from "../store.ts";
 import type { Agent } from "../types.ts";
 
@@ -18,36 +18,31 @@ export function nativeUserTurn(
 	directory = antigravityConversations(),
 ): Turn | null {
 	if (!ANTIGRAVITY_SESSION_ID.test(session)) return null;
-	const { DatabaseSync } = createRequire(import.meta.url)(
-		"node:sqlite",
-	) as typeof import("node:sqlite");
-	let db: InstanceType<typeof DatabaseSync> | undefined;
 	try {
-		db = new DatabaseSync(join(directory, `${session}.db`), { readOnly: true });
-		const row = db
-			.prepare(
-				"SELECT idx, substr(metadata, 1, 128) AS header FROM steps WHERE step_type = 14 ORDER BY idx DESC LIMIT 1",
+		return withReadOnlyDb(join(directory, `${session}.db`), (db) => {
+			const row = db
+				.prepare(
+					"SELECT idx, substr(metadata, 1, 128) AS header FROM steps WHERE step_type = 14 ORDER BY idx DESC LIMIT 1",
+				)
+				.get();
+			if (
+				!row ||
+				typeof row.idx !== "number" ||
+				row.idx < 0 ||
+				!(row.header instanceof Uint8Array)
 			)
-			.get();
-		if (
-			!row ||
-			typeof row.idx !== "number" ||
-			row.idx < 0 ||
-			!(row.header instanceof Uint8Array)
-		)
-			return null;
-		// Field 1 of step metadata is its timestamp, before any variable-length metadata.
-		const raw = row.header;
-		if (raw[0] !== 10 || !raw[1] || raw[1] > 24 || raw[1] + 2 > raw.length)
-			return null;
-		const stamp = raw.subarray(2, 2 + raw[1]);
-		const seconds = message(stamp).get(1);
-		if (typeof seconds !== "number" || seconds <= 0) return null;
-		return { index: row.idx, timestamp: Buffer.from(stamp).toString("hex") };
+				return null;
+			// Field 1 of step metadata is its timestamp, before any variable-length metadata.
+			const raw = row.header;
+			if (raw[0] !== 10 || !raw[1] || raw[1] > 24 || raw[1] + 2 > raw.length)
+				return null;
+			const stamp = raw.subarray(2, 2 + raw[1]);
+			const seconds = message(stamp).get(1);
+			if (typeof seconds !== "number" || seconds <= 0) return null;
+			return { index: row.idx, timestamp: Buffer.from(stamp).toString("hex") };
+		});
 	} catch {
 		return null;
-	} finally {
-		db?.close();
 	}
 }
 

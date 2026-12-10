@@ -1,8 +1,8 @@
 import { lstat, stat } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { processStart } from "../processes.ts";
 import { parsePush } from "../push-frame.ts";
+import { openReadOnlyDb } from "../sqlite.ts";
 import { paneRoots } from "../tmux.ts";
 import { toolAction } from "../transcripts/activity.ts";
 import {
@@ -14,6 +14,7 @@ import {
 	type TranscriptPage,
 } from "../transcripts/types.ts";
 import {
+	antigravityChildOf,
 	antigravityChildParents,
 	antigravityChildSupport,
 } from "./antigravity-children.ts";
@@ -125,12 +126,7 @@ function antigravityEvents(
 	}
 }
 
-function openAntigravityDb(path: string) {
-	const { DatabaseSync } = createRequire(import.meta.url)(
-		"node:sqlite",
-	) as typeof import("node:sqlite");
-	return new DatabaseSync(path, { readOnly: true });
-}
+const openAntigravityDb = openReadOnlyDb;
 
 function exactAntigravityDb(
 	db: ReturnType<typeof openAntigravityDb>,
@@ -624,7 +620,6 @@ export const antigravity: HarnessDriver = {
 			: await antigravityProcess(pid, false, "user");
 		if (actual.sessionId === sessionId) return { cwd: actual.cwd };
 		if (actual.sessionId) {
-			const { antigravityChildOf } = await import("./antigravity-children.ts");
 			if (
 				antigravityChildOf(
 					antigravityConversations(),

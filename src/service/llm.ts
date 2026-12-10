@@ -1,5 +1,5 @@
-import { chmod, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile, unlink } from "node:fs/promises";
+import { join } from "node:path";
 import { gitStatus } from "../git-actions.ts";
 import { runGit } from "../git-write.ts";
 import type {
@@ -9,6 +9,7 @@ import type {
 } from "../http/wire.ts";
 import { stateDir } from "../paths.ts";
 import { RpcError } from "../rpc.ts";
+import { writeFileAtomic } from "../util.ts";
 
 /**
  * Optional fast OpenAI-compatible commit message and PR description suggestions
@@ -120,12 +121,10 @@ export async function saveLlmConfig(
 		...(nextModel ? { model: nextModel } : {}),
 		...(nextKey ? { apiKey: nextKey } : {}),
 	};
-	await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-	await writeFile(path, `${JSON.stringify(out, null, 2)}\n`, {
-		encoding: "utf8",
+	await writeFileAtomic(path, `${JSON.stringify(out, null, 2)}\n`, {
 		mode: 0o600,
+		dirMode: 0o700,
 	});
-	await chmod(path, 0o600).catch(() => {});
 	return getLlmStatus();
 }
 

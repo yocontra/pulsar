@@ -1,5 +1,5 @@
-import { createRequire } from "node:module";
 import { join } from "node:path";
+import { withReadOnlyDb } from "../sqlite.ts";
 import {
 	ANTIGRAVITY_SESSION_ID,
 	antigravityConversations,
@@ -54,35 +54,31 @@ export function antigravityTerminalWait(
 	directory = antigravityConversations(),
 ): string | TerminalCommandWait | null {
 	if (!ANTIGRAVITY_SESSION_ID.test(session)) return null;
-	const { DatabaseSync } = createRequire(import.meta.url)(
-		"node:sqlite",
-	) as typeof import("node:sqlite");
-	let db: InstanceType<typeof DatabaseSync> | undefined;
 	try {
-		db = new DatabaseSync(join(directory, `${session}.db`), { readOnly: true });
-		if (
-			db.prepare("SELECT cascade_id FROM trajectory_meta LIMIT 1").get()
-				?.cascade_id !== session
-		)
-			return null;
-		// Read the bounded tail of the current model invocation. A previous turn
-		// may retain an abandoned tool step when a user rewinds or cancels.
-		const rows = db
-			.prepare(`SELECT idx, step_type, status,
+		return withReadOnlyDb(join(directory, `${session}.db`), (db) => {
+			if (
+				db.prepare("SELECT cascade_id FROM trajectory_meta LIMIT 1").get()
+					?.cascade_id !== session
+			)
+				return null;
+			// Read the bounded tail of the current model invocation. A previous turn
+			// may retain an abandoned tool step when a user rewinds or cancels.
+			const rows = db
+				.prepare(`SELECT idx, step_type, status,
 			CASE WHEN step_type=132 AND status=9 AND step_format=0 AND length(step_payload)<=65536
 			     THEN step_payload END AS payload
 			FROM steps ORDER BY idx DESC LIMIT 32`)
-			.iterate();
-		for (const row of rows) {
-			if (row.step_type === 14 || row.step_type === 15) break;
-			if (!(row.payload instanceof Uint8Array)) continue;
-			const prompt = dialog(row.payload, Number(row.idx));
-			if (prompt) return prompt;
-		}
+				.iterate();
+			for (const row of rows) {
+				if (row.step_type === 14 || row.step_type === 15) break;
+				if (!(row.payload instanceof Uint8Array)) continue;
+				const prompt = dialog(row.payload, Number(row.idx));
+				if (prompt) return prompt;
+			}
+			return null;
+		});
 	} catch {
 		/* An older, unavailable or incomplete database supplies no dialog. */
-	} finally {
-		db?.close();
+		return null;
 	}
-	return null;
 }

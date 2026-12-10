@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { openReadOnlyDb } from "../sqlite.ts";
 import type { Store } from "../store.ts";
 
 export function gooseUsagePath() {
@@ -82,10 +82,7 @@ export async function scanGooseUsage(
 	const priorId = sameSource
 		? Number(previous?.slice(identity.length)) || 0
 		: 0;
-	const { DatabaseSync } = createRequire(import.meta.url)(
-		"node:sqlite",
-	) as typeof import("node:sqlite");
-	const source = new DatabaseSync(path, { readOnly: true });
+	const source = openReadOnlyDb(path);
 	let stored = 0;
 	try {
 		// The maximum row ID fixes the scope of this pass without keeping a long

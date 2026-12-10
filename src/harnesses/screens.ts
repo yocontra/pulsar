@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from "node:util";
+
 /**
  * Reads a harness TUI from a tmux capture (`capture-pane -p -e`, with its
  * colours): which mode its footer shows, and whether its input box is empty.
@@ -32,15 +34,12 @@ export interface Screen {
 
 const UNRECOGNIZED: Screen = { recognized: false, mode: null, input: null };
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escapes are the input.
-const SGR = /\x1b\[[0-9;:?]*[A-Za-z]/g;
-const OTHER_ESC =
-	// biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escapes are the input.
-	/\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]/g;
+export const stripAnsi = stripVTControlCharacters;
 
-export function stripAnsi(s: string): string {
-	return s.replace(OTHER_ESC, "").replace(SGR, "");
-}
+// biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escapes are the input.
+const LEAD_SGR = /^(?:\x1b\[[0-9;]*m|\s)*/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escapes are the input.
+const SGR_M = /\x1b\[[0-9;]*m/g;
 
 /** True when the text right after `marker` on a raw line starts dim (a placeholder). */
 function dimAfter(raw: string, marker: string): boolean {
@@ -48,10 +47,8 @@ function dimAfter(raw: string, marker: string): boolean {
 	if (at < 0) return false;
 	const rest = raw.slice(at + marker.length);
 	// Spaces and SGRs before the first visible character, in any order.
-	// biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escapes are the input.
-	const lead = /^(?:\x1b\[[0-9;]*m|\s)*/.exec(rest)?.[0] ?? "";
-	// biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escapes are the input.
-	const codes = lead.match(/\x1b\[[0-9;]*m/g) ?? [];
+	const lead = LEAD_SGR.exec(rest)?.[0] ?? "";
+	const codes = lead.match(SGR_M) ?? [];
 	return codes.some((c) => c.slice(2, -1).split(";").includes("2"));
 }
 

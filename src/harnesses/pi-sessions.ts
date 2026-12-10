@@ -1,10 +1,10 @@
 import { readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { exec } from "../exec.ts";
+import { execLsof } from "../processes.ts";
 import { jsonLines } from "../transcripts/summary.ts";
 import type { TranscriptSource } from "../transcripts/types.ts";
-import { headAsync, statAsync, tailAsync } from "../util.ts";
+import { BoundedMap, headAsync, statAsync, tailAsync } from "../util.ts";
 import { piAgentDir } from "./pi-paths.ts";
 import type { HarnessDriver, SessionRef } from "./types.ts";
 
@@ -35,7 +35,7 @@ export type OpenFiles = (pid: number) => Promise<string[]>;
 
 const lsofOpenFiles: OpenFiles = async (pid) => {
 	if (process.platform === "win32") return [];
-	const r = await exec("lsof", ["-n", "-P", "-w", "-Fn", "-p", String(pid)], {
+	const r = await execLsof(["-n", "-P", "-w", "-Fn", "-p", String(pid)], {
 		timeoutMs: 3000,
 		maxBuffer: 4 * 1024 * 1024,
 		lane: "background",
@@ -51,16 +51,15 @@ const lsofOpenFiles: OpenFiles = async (pid) => {
 export const openFilesSource: { fn: OpenFiles } = { fn: lsofOpenFiles };
 
 /** A process's open files, briefly (a watcher's tick must not run lsof each time). */
-const openByPid = new Map<
+const openByPid = new BoundedMap<
 	number,
 	{ at: number; list: OpenFiles; files: Promise<string[]> }
->();
+>(1000);
 const PID_CACHE_MS = 5000;
 
 function cachedOpenFiles(pid: number, openFiles: OpenFiles): Promise<string[]> {
 	let hit = openByPid.get(pid);
 	if (!hit || Date.now() - hit.at >= PID_CACHE_MS || hit.list !== openFiles) {
-		if (openByPid.size > 1000) openByPid.clear();
 		hit = {
 			at: Date.now(),
 			list: openFiles,
@@ -115,7 +114,7 @@ export function hostSessionId(agent: SessionRef): string | null {
 }
 
 /** Session files found by id, so a miss in the cwd folders walks every folder once. */
-const byId = new Map<string, string>();
+const byId = new BoundedMap<string, string>(1000);
 
 async function isFile(path: string): Promise<boolean> {
 	return (await stat(path).catch(() => null))?.isFile() ?? false;
@@ -162,7 +161,6 @@ export async function piSessionFileById(
 		}
 	}
 	if (found) {
-		if (byId.size > 1000) byId.clear();
 		byId.set(`${root}\0${sessionId}`, found);
 	}
 	return found;

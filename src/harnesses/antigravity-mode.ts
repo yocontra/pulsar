@@ -1,5 +1,5 @@
 import { open, realpath } from "node:fs/promises";
-import { exec } from "../exec.ts";
+import { execLsof } from "../processes.ts";
 import type { Agent } from "../types.ts";
 import {
 	ANTIGRAVITY_SESSION_ID,
@@ -180,8 +180,7 @@ export async function recordedAntigravitySettings(agent: Agent) {
 	);
 	if (!directory) return null;
 	const opts = { lane: "user" as const, timeoutMs: 3000 };
-	const fds = await exec(
-		"lsof",
+	const fds = await execLsof(
 		["-n", "-P", "-w", "-Ffn", "-p", String(pid)],
 		opts,
 	);
@@ -189,7 +188,7 @@ export async function recordedAntigravitySettings(agent: Agent) {
 	const { presence, log } = antigravityFiles(fds.stdout, directory);
 	if (presence.length !== 1 || presence[0] !== sessionId || !log) return null;
 	// Log names have second precision. Two sessions launched together can share a file.
-	const owners = await exec("lsof", ["-n", "-P", "-w", "-t", log], opts);
+	const owners = await execLsof(["-n", "-P", "-w", "-t", log], opts);
 	if (!owners.ok || owners.stdout.trim() !== String(pid)) return null;
 	return readAntigravitySettings(log, sessionId, pid).catch(() => null);
 }

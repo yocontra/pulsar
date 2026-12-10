@@ -15,6 +15,7 @@ import type { CommitAttribution, TurnCheckpoint } from "../http/wire.ts";
 import { RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { Agent } from "../types.ts";
+import { BoundedMap } from "../util.ts";
 
 const MAX_CHECKPOINTS_PER_AGENT = 30;
 const MAX_REV_LIST = 10;
@@ -149,7 +150,7 @@ async function countFilesChanged(
 
 export class CheckpointService {
 	private readonly store: Store;
-	private readonly lastHeadByAgent = new Map<string, string>();
+	private readonly lastHeadByAgent = new BoundedMap<string, string>(500);
 	private readonly inFlight = new Map<string, number>();
 
 	constructor(store: Store) {
