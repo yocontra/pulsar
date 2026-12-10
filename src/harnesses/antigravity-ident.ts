@@ -83,6 +83,43 @@ export function antigravityFiles(output: string, directory: string) {
 	};
 }
 
+/** Prioritizes FD 1/2 stdio logs ahead of higher-FD logs opened later. */
+export function antigravityLogCandidates(
+	output: string,
+	directory: string,
+): string[] {
+	const norm = (p: string) => p.replaceAll("\\", "/");
+	const logDir = posix.join(posix.dirname(norm(directory)), "log");
+	let fd = "";
+	const stdioLogs = new Set<string>();
+	const otherLogs = new Set<string>();
+	for (const line of output.split("\n")) {
+		if (line.startsWith("f")) fd = line.slice(1);
+		if (!/^n(?:\/|[A-Za-z]:[\\/])/.test(line)) continue;
+		if (!/^\d+$/.test(fd)) continue;
+		const path = norm(line.slice(1));
+		if (
+			posix.dirname(path) === logDir &&
+			/^cli-\d{8}_\d{6}\.log$/.test(posix.basename(path))
+		) {
+			if (fd === "1" || fd === "2") stdioLogs.add(path);
+			else otherLogs.add(path);
+		}
+	}
+	const sortNewest = (items: Set<string>) =>
+		[...items].sort((a, b) =>
+			posix.basename(b).localeCompare(posix.basename(a)),
+		);
+	const out: string[] = [];
+	const seen = new Set<string>();
+	for (const path of [...sortNewest(stdioLogs), ...sortNewest(otherLogs)]) {
+		if (seen.has(path)) continue;
+		seen.add(path);
+		out.push(path);
+	}
+	return out;
+}
+
 export async function antigravityProcess(
 	pid: number | null,
 	requirePresence = false,

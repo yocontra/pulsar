@@ -20,6 +20,7 @@ import {
 	antigravityActiveConversation,
 	antigravityFiles,
 	antigravityIdent,
+	antigravityLogCandidates,
 	antigravitySession,
 	legacyMcpGeneration,
 	legacyMcpMatchesBirth,
@@ -874,4 +875,18 @@ test("antigravitySession resolves root DB when log hints at a verified subagent 
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("antigravityLogCandidates prioritizes FD 1/2 stdio logs over higher-FD newer logs", () => {
+	const root = "/home/.gemini/antigravity-cli";
+	const conversations = `${root}/conversations`;
+	const ownLog = `${root}/log/cli-20261209_120010.log`;
+	const secondStdioLog = `${root}/log/cli-20261209_125458.log`;
+	const newerSharedLog = `${root}/log/cli-20261210_131555.log`;
+	expect(
+		antigravityLogCandidates(
+			`f1\nn${ownLog}\nf2\nn${secondStdioLog}\nf105\nn${newerSharedLog}`,
+			conversations,
+		),
+	).toEqual([secondStdioLog, ownLog, newerSharedLog]);
 });
