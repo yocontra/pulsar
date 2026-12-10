@@ -59,6 +59,7 @@ import {
 } from "../machine.ts";
 import { stateDir } from "../paths.ts";
 import { nativeProvider, type PresenceProvider } from "../presence/native.ts";
+import { pidAlive } from "../processes.ts";
 import { RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import { isAutoTag } from "../tags.ts";
@@ -531,9 +532,24 @@ export class PulsarService {
 		this.mailbox.rooms = this.rooms;
 		this.lanes = new LanesService({
 			store: this.store,
+			isOwnerAlive: (ownerId) => {
+				if (ownerId === OPERATOR_ID || ownerId.startsWith("user:")) return true;
+				const a = this.registry.find(ownerId);
+				if (!a || a.status === "gone") return false;
+				if (a.pid && !pidAlive(a.pid)) {
+					this.registry.markGone(a);
+					return false;
+				}
+				return true;
+			},
 			onEvent: (ev) => {
 				this.events.emit("lane", ev);
-				this.waiters.takeLane(ev.slug, ev.action, ev.taskId);
+				this.waiters.takeLane(
+					ev.slug,
+					ev.action,
+					ev.taskId,
+					this.lanes.laneWaitState(ev.slug),
+				);
 			},
 			onRoomNotice: (roomSlug, body) => {
 				void this.rooms
@@ -650,6 +666,9 @@ export class PulsarService {
 			this.waiters.resolveChildrenGone(agent.id);
 			this.subagents.parentGone(agent);
 			this.deliveries.gone(agent);
+			if (!this.stopped && !this.registry.closed) {
+				this.lanes.reclaimOwner(agent.id, "disconnected / gone");
+			}
 		};
 		this.registry.onBack = (agent) => {
 			void this.deliveries
@@ -2554,6 +2573,7 @@ export class PulsarService {
 			hitl: this.hitl,
 			guardrails: this.guardrails,
 			mailbox: this.mailbox,
+			waiters: this.waiters,
 			machine: this.machine,
 			serviceMode: this.serviceMode,
 			onShutdown: () => this.onShutdown(),
@@ -2994,7 +3014,8 @@ export class PulsarService {
 					p.goal !== undefined ||
 					p.kind !== undefined ||
 					p.members !== undefined ||
-					p.pinned !== undefined
+					p.pinned !== undefined ||
+					p.wake !== undefined
 						? {
 								room: {
 									...(typeof p.title === "string" ? { title: p.title } : {}),
@@ -3012,6 +3033,7 @@ export class PulsarService {
 									...(typeof p.pinned === "boolean"
 										? { pinned: p.pinned }
 										: {}),
+									...(p.wake === true ? { wake: true } : {}),
 								},
 							}
 						: {}),

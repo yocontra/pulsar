@@ -342,6 +342,10 @@
 									"type": "boolean",
 									"description": "room:<slug> only: pin this message/brief to the board."
 								},
+								"wake": {
+									"type": "boolean",
+									"description": "room:<slug> only: wake live room members even in swarm rooms."
+								},
 								"choices_json": {
 									"type": "string",
 									"description": "Optional HITL choices JSON array or {title?,options,multi?,allowCustom?}."
@@ -474,15 +478,24 @@
 					},
 					{
 						"name": "wait",
-						"title": "Wait for a message, room, or agent",
-						"description": "Block until an event, instead of sleep. for: 'message' (default), 'room:<slug>', 'idle:agent:<id>', or 'reply:<msg>'.",
+						"title": "Wait for a message, room, lane, or agent",
+						"description": "Block until an event, instead of sleep. for: 'message' (default), 'room:<slug>' (future posts by default), 'lane:<slug>[:ready|done]', 'idle:agent:<id>', or 'reply:<msg>'.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
 							"properties": {
 								"for": {
 									"type": "string",
-									"description": "'message' (default), 'room:<slug>', 'idle:agent:<name-or-id>', or 'reply:<message_id>'."
+									"description": "'message' (default), 'room:<slug>', 'lane:<slug>', 'lane:<slug>:ready', 'lane:<slug>:done', 'idle:agent:<name-or-id>', or 'reply:<message_id>'."
+								},
+								"since_seq": {
+									"type": "integer",
+									"minimum": 0,
+									"description": "With for='room:<slug>': return immediately if an unread message after this sequence number exists."
+								},
+								"after_now": {
+									"type": "boolean",
+									"description": "With for='room:<slug>': ignore messages posted before wait started (default true when since_seq is omitted)."
 								},
 								"timeout_seconds": {
 									"type": "integer",
@@ -655,7 +668,7 @@
 					{
 						"name": "lane",
 						"title": "Coordinate swarm task lanes and durable workflows",
-						"description": "SQLite task queues (lane:<slug>) with atomic claiming, dependency DAGs, leases, and durable workflows in ~/.local/state/pulsar/workflows/.",
+						"description": "SQLite task queues (lane:<slug>) with atomic claim (wait_seconds), DAGs, leases, get/status, complete(claim_next, commit_sha, branch), and workflows in ~/.local/state/pulsar/workflows/.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
@@ -665,6 +678,7 @@
 									"enum": [
 										"list",
 										"get",
+										"status",
 										"create",
 										"add_tasks",
 										"claim",
@@ -734,9 +748,23 @@
 									"minimum": 10,
 									"maximum": 86400
 								},
+								"wait_seconds": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 300,
+									"description": "With action=claim: block up to N seconds for a task to become ready (or return at once if lane completes)."
+								},
 								"result": {
 									"type": "string",
 									"description": "Completion summary / PR or commit ref."
+								},
+								"commit_sha": {
+									"type": "string",
+									"description": "With action=complete: optional git commit SHA passed cleanly to downstream dependents."
+								},
+								"branch": {
+									"type": "string",
+									"description": "With action=complete: optional git branch name passed cleanly to downstream dependents."
 								},
 								"error": {
 									"type": "string",
@@ -1014,6 +1042,10 @@
 									"type": "boolean",
 									"description": "room:<slug> only: pin this message/brief to the board."
 								},
+								"wake": {
+									"type": "boolean",
+									"description": "room:<slug> only: wake live room members even in swarm rooms."
+								},
 								"choices_json": {
 									"type": "string",
 									"description": "Optional HITL choices JSON array or {title?,options,multi?,allowCustom?}."
@@ -1146,15 +1178,24 @@
 					},
 					{
 						"name": "wait",
-						"title": "Wait for a message, room, or agent",
-						"description": "Block until an event, instead of sleep. for: 'message' (default), 'room:<slug>', 'idle:agent:<id>', or 'reply:<msg>'.",
+						"title": "Wait for a message, room, lane, or agent",
+						"description": "Block until an event, instead of sleep. for: 'message' (default), 'room:<slug>' (future posts by default), 'lane:<slug>[:ready|done]', 'idle:agent:<id>', or 'reply:<msg>'.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
 							"properties": {
 								"for": {
 									"type": "string",
-									"description": "'message' (default), 'room:<slug>', 'idle:agent:<name-or-id>', or 'reply:<message_id>'."
+									"description": "'message' (default), 'room:<slug>', 'lane:<slug>', 'lane:<slug>:ready', 'lane:<slug>:done', 'idle:agent:<name-or-id>', or 'reply:<message_id>'."
+								},
+								"since_seq": {
+									"type": "integer",
+									"minimum": 0,
+									"description": "With for='room:<slug>': return immediately if an unread message after this sequence number exists."
+								},
+								"after_now": {
+									"type": "boolean",
+									"description": "With for='room:<slug>': ignore messages posted before wait started (default true when since_seq is omitted)."
 								},
 								"timeout_seconds": {
 									"type": "integer",
@@ -1327,7 +1368,7 @@
 					{
 						"name": "lane",
 						"title": "Coordinate swarm task lanes and durable workflows",
-						"description": "SQLite task queues (lane:<slug>) with atomic claiming, dependency DAGs, leases, and durable workflows in ~/.local/state/pulsar/workflows/.",
+						"description": "SQLite task queues (lane:<slug>) with atomic claim (wait_seconds), DAGs, leases, get/status, complete(claim_next, commit_sha, branch), and workflows in ~/.local/state/pulsar/workflows/.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
@@ -1337,6 +1378,7 @@
 									"enum": [
 										"list",
 										"get",
+										"status",
 										"create",
 										"add_tasks",
 										"claim",
@@ -1406,9 +1448,23 @@
 									"minimum": 10,
 									"maximum": 86400
 								},
+								"wait_seconds": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 300,
+									"description": "With action=claim: block up to N seconds for a task to become ready (or return at once if lane completes)."
+								},
 								"result": {
 									"type": "string",
 									"description": "Completion summary / PR or commit ref."
+								},
+								"commit_sha": {
+									"type": "string",
+									"description": "With action=complete: optional git commit SHA passed cleanly to downstream dependents."
+								},
+								"branch": {
+									"type": "string",
+									"description": "With action=complete: optional git branch name passed cleanly to downstream dependents."
 								},
 								"error": {
 									"type": "string",

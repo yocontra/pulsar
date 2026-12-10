@@ -8,6 +8,7 @@ export type SendResult = {
 	message: Message;
 	receipts: Receipt[];
 	roomMessage?: RoomMessageInfo;
+	wokenWaiters?: number;
 };
 
 export type ToolMeta = Record<string, unknown> | undefined;

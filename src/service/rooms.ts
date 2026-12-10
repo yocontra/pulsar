@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { agentAddr, parseAddress, roomAddr } from "../address.ts";
 import type {
+	InboxRoomSummary,
 	RoomDetail,
 	RoomKind,
 	RoomMemberInfo,
@@ -68,6 +69,7 @@ export interface RoomPostInput {
 	pinned?: boolean;
 	replyTo?: string | null;
 	expectReply?: boolean;
+	wake?: boolean;
 }
 
 /** Persistent multi-agent rooms, Swarm Boards, and read-only Committee / Advisor rooms. */
@@ -174,6 +176,41 @@ export class RoomService {
 		const sinceSeq = member?.lastReadSeq ?? 0;
 		const recent = this.store.listRoomMessages(slug, { sinceSeq, limit: 20 });
 		return recent.find((m) => m.fromId !== readerId) ?? null;
+	}
+
+	inboxSummariesFor(readerId: string): InboxRoomSummary[] {
+		const rooms = this.store.listRooms(false);
+		const out: InboxRoomSummary[] = [];
+		for (const room of rooms) {
+			const member = this.store.getRoomMember(room.slug, readerId);
+			if (!member && room.kind !== "swarm") continue;
+			const sinceSeq = member?.lastReadSeq ?? 0;
+			const unread = this.store
+				.listRoomMessages(room.slug, { sinceSeq, limit: 50 })
+				.filter((m) => m.fromId !== readerId).length;
+			const pinned = this.store.listRoomMessages(room.slug, {
+				pinnedOnly: true,
+				limit: 10,
+			});
+			if (unread === 0 && pinned.length === 0) continue;
+			const latestPinned = pinned[pinned.length - 1];
+			out.push({
+				slug: room.slug,
+				title: room.title,
+				kind: room.kind,
+				unread,
+				pinnedCount: pinned.length,
+				...(latestPinned
+					? {
+							latestPinnedPreview: latestPinned.body
+								.replace(/\s+/g, " ")
+								.trim()
+								.slice(0, 160),
+						}
+					: {}),
+			});
+		}
+		return out;
 	}
 
 	private async resolveMemberTargets(
@@ -396,6 +433,7 @@ export class RoomService {
 		message: Message;
 		roomMessage: RoomMessageInfo;
 		receipts: Receipt[];
+		wokenWaiters?: number;
 	}> {
 		const slug = normalizeRoomSlug(rawSlug);
 		const body = input.body.trim();
@@ -476,7 +514,7 @@ export class RoomService {
 		if (created) {
 			this.events.emit("room", { slug, action: "created" });
 		}
-		this.waiters.takeRoom(slug, roomMessage);
+		const wokenWaiters = this.waiters.takeRoom(slug, roomMessage);
 		this.events.emit("room", {
 			slug,
 			action: "message",
@@ -486,7 +524,10 @@ export class RoomService {
 
 		// Determine who gets woken/notified on the bus.
 		const targetMap = new Map<string, Agent>();
-		const wantsAll = mentions.includes("all") || mentions.includes("everyone");
+		const wantsAll =
+			input.wake === true ||
+			mentions.includes("all") ||
+			mentions.includes("everyone");
 		if (wantsAll) {
 			for (const m of this.store.listRoomMembers(slug)) {
 				if (m.memberId === sender.id) continue;
@@ -525,6 +566,7 @@ export class RoomService {
 				},
 				roomMessage,
 				receipts: [],
+				wokenWaiters,
 			};
 		}
 
@@ -557,7 +599,7 @@ export class RoomService {
 			)),
 			...this.router.deliverRemote(message, sender, remote),
 		];
-		return { message, roomMessage, receipts };
+		return { message, roomMessage, receipts, wokenWaiters };
 	}
 
 	/** Pick contrasting harnesses (or explicit agents) and open a read-only debate room. */
