@@ -1,12 +1,7 @@
 import { access, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import {
-	agentAddr,
-	parseAddress,
-	parseWaitTarget,
-	stripAgentPrefix,
-} from "../address.ts";
+import { parseAddress, parseWaitTarget, stripAgentPrefix } from "../address.ts";
 import { ClientErrors } from "../diagnostics/client-errors.ts";
 import {
 	type LocalDiagnosticsDeps,
@@ -20,14 +15,9 @@ import { type TailnetStatus, TailscaleTailnet } from "../federation/tailnet.ts";
 import { laneDetailText } from "../format.ts";
 import { gitInfoAsync } from "../git.ts";
 import { runGit, worktreeRoot } from "../git-write.ts";
-import {
-	conversationTitle,
-	sessionNotice,
-} from "../harnesses/acp-session-info.ts";
-import { codexThreadIdentity } from "../harnesses/codex-child-ident.ts";
+import { conversationTitle } from "../harnesses/acp-session-info.ts";
 import { DRIVERS, driverFor } from "../harnesses/index.ts";
 import { KIMI_CHILD, KIMI_SESSION } from "../harnesses/kimi-state.ts";
-import { opencodeSessionIdentity } from "../harnesses/opencode-ident.ts";
 import { activeOmpKey } from "../harnesses/pi-sessions.ts";
 import type { LocalAnswerCheck, PromptRef } from "../harnesses/types.ts";
 import { HostedCatalog, hostedReport } from "../hosted/catalog.ts";
@@ -44,21 +34,15 @@ import type {
 	AskResponse,
 	DiagnosticsReport,
 	GitSuggestParams,
-	HitlAnswer,
 	HitlPayload,
 	HitlRequestInfo,
-	HitlStatus,
 	IntegrationsStatus,
-	LaneCreateParams,
-	LaneTaskInput,
 	MachineDiagnostics,
 	RoomDetail,
 	RoomKind,
 	RoomMessageInfo,
 	RoomRole,
 	RoomSummary,
-	ScheduleCreateParams,
-	ScheduleUpdateParams,
 	SendDone,
 	StopResult,
 	TerminalAttachInfo,
@@ -66,8 +50,6 @@ import type {
 	TerminalSessionInfo,
 	UsagePeriod,
 	UsageReport,
-	WorkflowInfo,
-	WorkflowRunInfo,
 } from "../http/wire.ts";
 import { daemonLog } from "../log.ts";
 import {
@@ -77,7 +59,6 @@ import {
 } from "../machine.ts";
 import { stateDir } from "../paths.ts";
 import { nativeProvider, type PresenceProvider } from "../presence/native.ts";
-import { processStart } from "../processes.ts";
 import { RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import { isAutoTag } from "../tags.ts";
@@ -95,7 +76,6 @@ import {
 	type Registration,
 } from "../types.ts";
 import { usesInlineImagePrompt } from "../upload-images.ts";
-import { storeAcpTurnUsage } from "../usage/acp-turn.ts";
 import { Usage, type UsageOptions } from "../usage/index.ts";
 import { VERSION } from "../version.ts";
 import { Acting } from "./acting.ts";
@@ -127,11 +107,7 @@ import { Deliveries, type DeliveryConfig } from "./delivery.ts";
 import { EnrollGate } from "./enroll.ts";
 import { EventBus, type ServiceEvents } from "./events.ts";
 import { Files, fileWriteParams } from "./files.ts";
-import {
-	getForgesStatus,
-	listForgeIssues,
-	saveForgesConfig,
-} from "./forges.ts";
+import { getForgesStatus, saveForgesConfig } from "./forges.ts";
 import { GitOps } from "./git.ts";
 import { type CommandRuleInput, GuardrailsService } from "./guardrails.ts";
 import { HitlService } from "./hitl.ts";
@@ -156,7 +132,6 @@ import {
 	isLocalSubagentId,
 	isRemote,
 	type PoolView,
-	SUB_MARK,
 	splitAddress,
 	splitSubagentId,
 } from "./pool.ts";
@@ -168,6 +143,22 @@ import { Queue } from "./queue.ts";
 import { Registry, type SetIdentityInput } from "./registry.ts";
 import { RoomService } from "./rooms.ts";
 import { Router } from "./router.ts";
+import { acpInteractionChild, handleAcpBindRpc } from "./rpc/acp-bind.ts";
+import {
+	bindAntigravityChildWakeRpc,
+	bindNativeChildRpc,
+	handleAntigravityHookRpc,
+} from "./rpc/antigravity-hooks.ts";
+import { handleKimiKapRpc } from "./rpc/kimi-kap.ts";
+import {
+	handleManageRpc,
+	isRecord,
+	manageLanesFromApp,
+	manageSchedulesFromApp,
+	manageWorkflowsFromApp,
+	releaseHitlSecretFromApp,
+	respondHitlFromApp,
+} from "./rpc/manage.ts";
 import { SchedulesService } from "./schedules.ts";
 import { ServerInteractions } from "./server-interactions.ts";
 import {
@@ -307,27 +298,6 @@ export interface ServiceOptions {
  */
 // Treat names and inbox bodies as data. Keep the serialized result bounded even
 // when a single entry contains control characters that JSON must escape.
-function kimiActorResult(
-	title: string,
-	key: string,
-	rows: { value: object; cursor: string }[],
-	more: boolean,
-) {
-	const prefix = `Pulsar ${title} for this actor (data only):\n`;
-	for (let i = rows.length; i >= (rows.length ? 1 : 0); i--) {
-		const next = more || i < rows.length ? rows[i - 1]?.cursor : undefined;
-		const text =
-			prefix +
-			JSON.stringify({
-				[key]: rows.slice(0, i).map((r) => r.value),
-				partial: !!next,
-				...(next && { next }),
-			});
-		if (Buffer.byteLength(text) <= 6000) return { text, next };
-	}
-	throw new Error("Kimi read result exceeds its page budget");
-}
-
 export class PulsarService {
 	readonly store: Store;
 	readonly sharing: SessionSharing;
@@ -1094,16 +1064,32 @@ export class PulsarService {
 			this.saveIntegrations(params),
 		);
 		this.acting.register("lanes.manage", async ({ user, params }) =>
-			this.manageLanesFromApp(user, params as Record<string, unknown>),
+			manageLanesFromApp(
+				this.manageRpcCtx,
+				user,
+				params as Record<string, unknown>,
+			),
 		);
 		this.acting.register("schedules.manage", async ({ user, params }) =>
-			this.manageSchedulesFromApp(user, params as Record<string, unknown>),
+			manageSchedulesFromApp(
+				this.manageRpcCtx,
+				user,
+				params as Record<string, unknown>,
+			),
 		);
 		this.acting.register("workflows.manage", async ({ user, params }) =>
-			this.manageWorkflowsFromApp(user, params as Record<string, unknown>),
+			manageWorkflowsFromApp(
+				this.manageRpcCtx,
+				user,
+				params as Record<string, unknown>,
+			),
 		);
 		this.acting.register("hitl.respond", async ({ user, params }) =>
-			this.respondHitlFromApp(user, params as Record<string, unknown>),
+			respondHitlFromApp(
+				this.manageRpcCtx,
+				user,
+				params as Record<string, unknown>,
+			),
 		);
 		this.acting.register("secrets.release", async ({ params }) => ({
 			verified: true,
@@ -2511,92 +2497,141 @@ export class PulsarService {
 	}
 
 	/** A relay inheriting a child's credentials owns only that child's target. */
+	private get hooksRpcCtx() {
+		return {
+			store: this.store,
+			registry: this.registry,
+			sessions: this.sessions,
+			events: this.events,
+			router: this.router,
+			deliveries: this.deliveries,
+			subagents: this.subagents,
+			waiters: this.waiters,
+			claudeChildHooks: this.claudeChildHooks,
+			interrupts: this.interrupts,
+			isStopped: this.stopped,
+			publicAgent: (agent: Agent) => this.publicAgent(agent),
+			registerAgent: (caller: Caller, reg: Registration) =>
+				this.registerAgent(caller, reg),
+		};
+	}
+
+	private get acpBindRpcCtx() {
+		return {
+			registry: this.registry,
+			sessions: this.sessions,
+			subagents: this.subagents,
+			claudeChildHooks: this.claudeChildHooks,
+			controls: this.controls,
+			deliveries: this.deliveries,
+			events: this.events,
+			piChildren: this.piChildren,
+			store: this.store,
+			publicAgent: (agent: Agent) => this.publicAgent(agent),
+		};
+	}
+
+	private get manageRpcCtx() {
+		return {
+			store: this.store,
+			registry: this.registry,
+			lanes: this.lanes,
+			schedules: this.schedules,
+			workflows: this.workflows,
+			hitl: this.hitl,
+			guardrails: this.guardrails,
+			mailbox: this.mailbox,
+			machine: this.machine,
+			serviceMode: this.serviceMode,
+			onShutdown: () => this.onShutdown(),
+			agentCheckpoints: (id: string, as: Principal) =>
+				this.agentCheckpoints(id, as),
+			gitWhy: (sha: string, root: string | undefined, as: Principal) =>
+				this.gitWhy(sha, root, as),
+			fleetStatus: (as: Principal) => this.fleetStatus(as),
+			listRooms: (as: Principal, includeArchived = false) =>
+				this.listRooms(as, includeArchived),
+			getRoom: (
+				as: Principal,
+				slug: string,
+				opts?: { sinceSeq?: number; limit?: number; markRead?: boolean },
+			) => this.getRoom(as, slug, opts),
+			createRoom: (
+				as: Principal,
+				params: {
+					slug: string;
+					title?: string;
+					goal?: string | null;
+					kind?: RoomKind;
+					members?: string[];
+				},
+			) => this.createRoom(as, params),
+			postRoomMessage: (
+				as: Principal,
+				slug: string,
+				params: {
+					body: string;
+					title?: string;
+					goal?: string | null;
+					kind?: RoomKind;
+					members?: string[];
+					role?: RoomRole;
+					targetIds?: string[];
+					priority?: "normal" | "urgent" | "fyi";
+					expectReply?: boolean;
+				},
+			) => this.postRoomMessage(as, slug, params),
+			joinRoom: (
+				as: Principal,
+				slug: string,
+				member: string,
+				role?: RoomRole,
+			) => this.joinRoom(as, slug, member, role),
+			leaveRoom: (as: Principal, slug: string, memberId: string) =>
+				this.leaveRoom(as, slug, memberId),
+			pinRoomMessage: (
+				as: Principal,
+				slug: string,
+				msgId: string,
+				pinned: boolean,
+			) => this.pinRoomMessage(as, slug, msgId, pinned),
+			archiveRoom: (as: Principal, slug: string, archived = true) =>
+				this.archiveRoom(as, slug, archived),
+			startCommittee: (
+				as: Principal,
+				params: {
+					topic: string;
+					slug?: string;
+					title?: string;
+					agentIds?: string[];
+				},
+			) => this.startCommittee(as, params),
+			startAdvisor: (
+				as: Principal,
+				params: {
+					question: string;
+					targetAgentId?: string;
+					advisorId?: string;
+					slug?: string;
+					title?: string;
+				},
+			) => this.startAdvisor(as, params),
+			attachInfo: (rawAgent: string, as: Principal) =>
+				this.attachInfo(rawAgent, as),
+			suggestGit: (as: Principal, agentId: string, params: GitSuggestParams) =>
+				this.suggestGit(as, agentId, params),
+			integrationsStatus: () => this.integrationsStatus(),
+			execRepoScript: (cwd: string, scriptId: string) =>
+				this.execRepoScript(cwd, scriptId),
+		};
+	}
+
+	/** A relay inheriting a child's credentials owns only that child's target. */
 	async bindAntigravityChildWake(
 		caller: Caller,
 		reg: Registration,
 	): Promise<Agent> {
-		const rootId = reg.meta?.nativeRootSessionId;
-		const birth = reg.meta?.nativeWakeBirth;
-		const sessionId = reg.sessionId;
-		const pid = reg.pid;
-		const refused = () =>
-			new RpcError(
-				"forbidden",
-				"Antigravity did not verify this child wake process.",
-			);
-		if (
-			reg.harness !== "antigravity" ||
-			reg.role !== "wake" ||
-			!caller.nativeWakeOnly ||
-			this.sessions.role(caller) !== "wake" ||
-			caller.principal.kind !== "terminal" ||
-			!rootId ||
-			!sessionId ||
-			!pid ||
-			rootId === sessionId ||
-			typeof birth !== "string" ||
-			!birth ||
-			birth.length > 100
-		)
-			throw refused();
-		const verify = driverFor("antigravity")?.verifyWakeHost;
-		if (!verify) throw refused();
-		const parentId = this.registry.agentId("antigravity", rootId, null);
-		const parent = this.registry.get(parentId);
-		if (
-			parent &&
-			(parent.pid !== pid ||
-				parent.status === "gone" ||
-				parent.meta.acp === "1")
-		)
-			throw refused();
-		if (parent) await this.subagents.refresh(parentId);
-		const [host, started] = await Promise.all([
-			verify(pid, rootId),
-			processStart(pid),
-		]);
-		if (!host || started !== birth || caller.closed.aborted) throw refused();
-		if (!parent)
-			throw new RpcError(
-				"native_wake_parent_pending",
-				"Antigravity root is not yet registered.",
-			);
-		const id = `${parentId}${SUB_MARK}${sessionId}`;
-		const child = this.subagents.agentFor(id);
-		const root = this.registry.get(parentId);
-		if (
-			!child ||
-			child.sessionId !== sessionId ||
-			child.status === "gone" ||
-			root?.pid !== pid ||
-			root.status === "gone" ||
-			root.meta.acp === "1"
-		)
-			throw refused();
-		if (this.sessions.wakeFor(id))
-			throw new RpcError(
-				"native_wake_bound",
-				"The Antigravity child already has a wake connection.",
-			);
-		// A refresh or an MCP connection may already have made a record for
-		// this child. The relay neither claims its inbox nor enables descendants.
-		const registered = this.registry.get(id) ?? child;
-		this.registry.registerSubagent(registered);
-		caller.principal = { kind: "agent", agentId: id };
-		this.sessions.bind(caller);
-		void this.subagents
-			.refresh(parentId)
-			.then(async () => {
-				if (caller.closed.aborted || this.registry.closed) return;
-				const target = this.subagents.localTarget(id);
-				if (target)
-					await this.router.flushQueued(
-						target,
-						this.deliveries.config.maxAttempts,
-					);
-			})
-			.catch(() => {});
-		return registered;
+		return bindAntigravityChildWakeRpc(this.hooksRpcCtx, caller, reg);
 	}
 
 	/** A native MCP connection speaks as a child after the harness verifies its lineage. */
@@ -2604,218 +2639,7 @@ export class PulsarService {
 		caller: Caller,
 		reg: Registration,
 	): Promise<Agent | null> {
-		if (
-			reg.harness === "antigravity" &&
-			reg.meta?.nativeRootSessionId &&
-			reg.meta.acp !== "1" &&
-			(reg.role === "cli" || reg.role === "mcp")
-		) {
-			const rootId = reg.meta.nativeRootSessionId;
-			const parent = this.registry.get(
-				this.registry.agentId(reg.harness, rootId, null),
-			);
-			if (
-				!parent ||
-				!reg.sessionId ||
-				!reg.pid ||
-				parent.pid !== reg.pid ||
-				(reg.role === "mcp" &&
-					!this.sessions.ownsNativeHost(parent.id, reg.nativeHostToken)) ||
-				parent.status === "gone" ||
-				!(await driverFor(reg.harness)?.verifyWakeHost?.(reg.pid, rootId))
-			)
-				throw new RpcError(
-					"forbidden",
-					"Antigravity did not verify the native root process.",
-				);
-			await this.subagents.refresh(parent.id);
-			const id = `${parent.id}${SUB_MARK}${reg.sessionId}`;
-			const target = this.subagents.agentFor(id);
-			if (
-				!target ||
-				target.sessionId !== reg.sessionId ||
-				target.status === "gone" ||
-				caller.closed.aborted
-			)
-				throw new RpcError(
-					"forbidden",
-					"Antigravity did not verify this child conversation.",
-				);
-			const previous = agentIdOf(caller.principal);
-			if (previous && previous !== id)
-				throw new RpcError(
-					"forbidden",
-					"The connection already belongs to a different conversation.",
-				);
-			if (
-				reg.role === "mcp" &&
-				this.sessions
-					.forAgent(id)
-					.some((c) => c !== caller && this.sessions.role(c) === "mcp")
-			)
-				throw new RpcError(
-					"session_claimed",
-					"The child already has an MCP connection.",
-				);
-			const child = this.registry.get(id) ?? target;
-			child.status = target.status;
-			if (reg.role === "mcp") child.registered = true;
-			if (reg.capabilities?.includes("acks")) child.meta.acks = "1";
-			child.meta.subagentNative = "1";
-			this.registry.registerSubagent(child);
-			caller.principal = { kind: "agent", agentId: id };
-			this.sessions.bind(caller, reg.capabilities);
-			return child;
-		}
-		if (
-			(reg.role !== "mcp" && reg.role !== "cli") ||
-			!reg.sessionId ||
-			reg.meta?.acp === "1"
-		)
-			return null;
-		const lookup =
-			reg.harness === "opencode"
-				? opencodeSessionIdentity
-				: reg.harness === "codex"
-					? codexThreadIdentity
-					: null;
-		if (!lookup) return null;
-		const child = await lookup(reg.sessionId);
-		if (!child?.parentId) {
-			if (
-				reg.role === "cli" ||
-				reg.harness !== "codex" ||
-				reg.meta?.nativeToolContext !== "1"
-			)
-				return null;
-			if (!child || caller.closed.aborted)
-				throw new RpcError(
-					"not_found",
-					"The invoking Codex thread could not be verified",
-				);
-			const git = await gitInfoAsync(child.cwd, { lane: "user" });
-			if (caller.closed.aborted)
-				throw new RpcError("closed", "The Codex MCP connection closed");
-			return this.registerAgent(caller, {
-				...reg,
-				cwd: child.cwd,
-				project: git.project,
-				branch: git.branch,
-			});
-		}
-		let parentSession = child;
-		const lineage = new Set([child.id]);
-		while (parentSession.parentId) {
-			const id = parentSession.parentId;
-			const parent =
-				lineage.has(id) || lineage.size >= 10 ? null : await lookup(id);
-			if (!parent)
-				throw new RpcError(
-					"not_found",
-					"The harness did not verify a supported root for this child",
-				);
-			lineage.add(id);
-			parentSession = parent;
-		}
-		if (caller.closed.aborted)
-			throw new RpcError("closed", "The child MCP connection closed");
-		const parentId = this.registry.agentId(reg.harness, parentSession.id, null);
-		let parent = this.registry.get(parentId);
-		if (!parent || parent.status === "gone")
-			parent = this.registry.upsert({
-				harness: reg.harness,
-				sessionId: parentSession.id,
-				pid: null,
-				cwd: parentSession.cwd,
-				project: null,
-				branch: null,
-				tags: [],
-				registered: false,
-				meta: parentSession.title
-					? { harnessName: parentSession.title, harnessNameSource: "auto" }
-					: {},
-			});
-		await this.subagents.refresh(parentId);
-		const id = `${parentId}${SUB_MARK}${child.id}`;
-		const discovered = this.subagents.agentFor(id);
-		const agent =
-			this.registry.get(id) ??
-			discovered ??
-			(reg.harness === "codex"
-				? ({
-						...parent,
-						id,
-						name: child.title ?? "Codex subagent",
-						sessionId: child.id,
-						pid: null,
-						tags: [],
-						activity: null,
-						inbound: "accept",
-						createdAt: Date.now(),
-						lastSeen: Date.now(),
-						meta: { subagentOf: parentId, subagentKey: child.id },
-					} satisfies Agent)
-				: null);
-		if (
-			caller.closed.aborted ||
-			!agent ||
-			agent.sessionId !== child.id ||
-			agent.harness !== reg.harness
-		)
-			throw new RpcError(
-				"not_found",
-				"The child could not be verified in its parent's session list",
-			);
-		const oldId = this.registry.agentId(reg.harness, child.id, null);
-		const currentId = agentIdOf(caller.principal);
-		if (currentId && currentId !== oldId && currentId !== id)
-			throw new RpcError(
-				"forbidden",
-				"The MCP connection already has a different session",
-			);
-		// A shell command borrows its verified thread identity. It can run while
-		// the child's MCP connection owns the inbox, including while idle.
-		if (reg.role === "cli") {
-			if (!this.registry.get(id)) {
-				agent.cwd = child.cwd;
-				agent.registered = false;
-				if (!discovered) agent.meta.subagentOutboundOnly = "1";
-				this.registry.registerSubagent(agent);
-			}
-			caller.principal = { kind: "agent", agentId: id };
-			this.sessions.bind(caller);
-			return agent;
-		}
-
-		if (
-			[id, oldId].some((key) =>
-				this.sessions
-					.forAgent(key)
-					.some((c) => c !== caller && this.sessions.role(c) === "mcp"),
-			)
-		)
-			throw new RpcError(
-				"session_claimed",
-				"The child already has an MCP connection",
-			);
-		agent.cwd = child.cwd;
-		agent.status = "busy";
-		agent.registered = true;
-		agent.meta.subagentNative = "1";
-		if (!discovered) agent.meta.subagentOutboundOnly = "1";
-		else delete agent.meta.subagentOutboundOnly;
-		if (reg.capabilities?.includes("acks")) agent.meta.acks = "1";
-		this.store.reassign(oldId, id);
-		this.waiters.reassign(oldId, id);
-		this.registry.delete(oldId);
-		this.registry.registerSubagent(agent);
-		caller.principal = { kind: "agent", agentId: id };
-		this.sessions.bind(caller);
-		agent.reach = this.registry.reachOf(agent);
-		this.events.emit("agent", { action: "join", agent: toPublic(agent) });
-		void this.deliveries.back(agent).catch(() => {});
-		void this.subagents.refresh(parentId);
-		return agent;
+		return bindNativeChildRpc(this.hooksRpcCtx, caller, reg);
 	}
 
 	registerAgent(caller: Caller, reg: Registration) {
@@ -3456,425 +3280,23 @@ export class PulsarService {
 					inspectInput(p),
 				);
 			}
-			case "kimi.send.confirm": {
-				const root = registry.self(caller);
-				if (
-					root.harness !== "kimi" ||
-					root.meta.acp !== "1" ||
-					root.meta.kimiKap !== "1" ||
-					caller !== this.sessions.extensionFor(root.id) ||
-					p.rootId !== root.sessionId ||
-					typeof p.ticket !== "string" ||
-					!/^[a-zA-Z0-9]{6}\.[a-f0-9]{32}$/.test(p.ticket) ||
-					typeof p.agent !== "string" ||
-					(p.kind !== "list" &&
-						p.kind !== "inbox" &&
-						p.kind !== "reply" &&
-						p.kind !== undefined)
-				)
-					throw new RpcError(
-						"forbidden",
-						"A verified command from the owning Kimi session is required.",
-					);
-				const sender =
-					p.agent === "main"
-						? root
-						: /^agent-\d{1,10}$/.test(p.agent)
-							? await this.acpInteractionChild(
-									caller,
-									`${root.sessionId}/agents/${p.agent}`,
-								)
-							: null;
-				if (!sender)
-					throw new RpcError("forbidden", "The Kimi actor is unavailable.");
-				if (
-					caller.closed.aborted ||
-					caller !== this.sessions.extensionFor(root.id)
-				)
-					throw new RpcError("forbidden", "The owning Kimi session closed.");
-				if (p.kind === "list" || p.kind === "inbox") {
-					const after = p.after;
-					if (
-						p.to !== undefined ||
-						p.body !== undefined ||
-						p.messageId !== undefined ||
-						(after !== undefined &&
-							(typeof after !== "string" ||
-								!/^[a-zA-Z0-9._+@:/-]{1,512}(?:~[0-9]{1,8})?$/.test(after)))
-					)
-						throw new RpcError("bad_request", "Invalid Kimi read arguments.");
-					if (p.kind === "list") {
-						const candidates = registry
-							.list("*", false, sender)
-							.filter(
-								(a) =>
-									a.id !== sender.id &&
-									a.id > (after ?? "") &&
-									/^[a-zA-Z0-9._+@:/-]{1,512}$/.test(a.id) &&
-									a.id.includes(":"),
-							)
-							.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-						const agents = candidates.slice(0, 30).map((a) => ({
-							cursor: a.id,
-							value: { id: a.id, name: a.name.slice(0, 100), status: a.status },
-						}));
-						return kimiActorResult(
-							"available recipients",
-							"agents",
-							agents,
-							candidates.length > agents.length,
-						);
-					}
-					const [id, rawOffset] = after?.split("~") ?? [];
-					const offset = Number(rawOffset ?? 0);
-					const previous =
-						id && this.store.receipt(id, sender.id)
-							? this.store.getMessage(id)
-							: null;
-					if (id && !previous)
-						throw new RpcError(
-							"bad_request",
-							"Inbox cursor is unavailable for this actor.",
-						);
-					const pending = this.store.unread(
-						sender.id,
-						11,
-						previous ?? undefined,
-					);
-					const active =
-						offset &&
-						previous &&
-						this.store.receipt(previous.id, sender.id)?.state === "queued"
-							? previous
-							: null;
-					const messages = active ? [active, ...pending] : pending;
-					const rows: { value: object; cursor: string }[] = [];
-					let split = false;
-					for (const message of messages.slice(0, 10)) {
-						const start = message === active ? offset : 0;
-						if (start >= message.body.length && start !== 0)
-							throw new RpcError(
-								"bad_request",
-								"Inbox cursor is outside the message.",
-							);
-						let end = Math.min(start + 800, message.body.length);
-						// Keep UTF-16 surrogate pairs together across page boundaries.
-						const last = message.body.charCodeAt(end - 1);
-						if (end < message.body.length && last >= 0xd800 && last <= 0xdbff)
-							end--;
-						split = end < message.body.length;
-						rows.push({
-							value: {
-								id: message.id,
-								from: registry.messageFor(message, sender).fromId,
-								body: message.body.slice(start, end),
-								offset: start,
-								bodyTruncated: split,
-							},
-							cursor: split ? `${message.id}~${end}` : message.id,
-						});
-						if (split) break;
-					}
-					return kimiActorResult(
-						"unread inbox",
-						"messages",
-						rows,
-						split || messages.length > rows.length,
-					);
-				}
-				if (p.kind === "reply") {
-					if (
-						p.to !== undefined ||
-						typeof p.messageId !== "string" ||
-						!/^m_[a-zA-Z0-9_-]{1,120}$/.test(p.messageId) ||
-						typeof p.body !== "string"
-					)
-						throw new RpcError(
-							"bad_request",
-							"A message ID and reply body are required.",
-						);
-					if (!this.store.receipt(p.messageId, sender.id))
-						throw new RpcError(
-							"forbidden",
-							"That message was not addressed to this Kimi actor.",
-						);
-					return await mailbox.reply(sender, p.messageId, p.body, "normal");
-				}
-				if (typeof p.to !== "string" || typeof p.body !== "string")
-					throw new RpcError(
-						"bad_request",
-						"A recipient and message body are required.",
-					);
-				const priority = p.priority ?? "normal";
-				if (
-					(priority !== "normal" &&
-						priority !== "urgent" &&
-						priority !== "fyi") ||
-					(p.expectReply !== undefined && typeof p.expectReply !== "boolean")
-				)
-					throw new RpcError("bad_request", "Invalid Kimi send flags.");
-				const targetId = stripAgentPrefix(p.to);
-				const target = registry.find(targetId);
-				if (!target || target.status === "gone" || target.id === sender.id)
-					throw new RpcError(
-						"no_recipients",
-						"No live recipient with that agent ID.",
-					);
-				return await mailbox.send(
-					sender,
-					{
-						to: agentAddr(target.id),
-						body: p.body,
-						expectReply: p.expectReply === true,
-						replyTo: null,
-						priority,
-					},
-					[target],
-					`m_ks${p.ticket.slice(7)}`,
-				);
-			}
-			case "acp.tool.bind": {
-				const parent = registry.self(caller),
-					owner = this.sessions.extensionFor(parent.id);
-				if (
-					!owner ||
-					parent.meta.acpToolScope !== "1" ||
-					this.sessions.role(caller) !== "cli" ||
-					typeof p.proof !== "string" ||
-					!/^[a-f0-9]{64}$/.test(p.proof) ||
-					typeof p.callId !== "string" ||
-					!/^[A-Za-z0-9_-]{1,160}$/.test(p.callId) ||
-					typeof p.tool !== "string" ||
-					!/^[a-z_]{1,50}$/.test(p.tool)
-				)
-					throw new RpcError("forbidden", "No managed MCP tool scope.");
-				const resolved = await this.controls.askExtension(parent, {
-					kind: "acp.tool.scope",
-					...(parent.harness === "kilo" && { lineage: p.lineage }),
-					callId: p.callId,
-					proof: p.proof,
-					tool: p.tool,
-				});
-				if (
-					resolved?.result !== "ok" ||
-					typeof resolved.sessionId !== "string" ||
-					caller.closed.aborted ||
-					owner !== this.sessions.extensionFor(parent.id)
-				)
-					throw new RpcError(
-						"forbidden",
-						"The provider did not verify the calling session.",
-					);
-				if (resolved.sessionId === parent.sessionId) {
-					if (parent.harness === "qwen")
-						this.claudeChildHooks.bindManagedRoot(
-							caller,
-							parent,
-							() => this.sessions.extensionFor(parent.id) === owner,
-							p.tool,
-						);
-					return { agent: this.publicAgent(parent) };
-				}
-				if (parent.harness === "antigravity") {
-					const { waitForAntigravityChild } = await import(
-						"../harnesses/antigravity-children.ts"
-					);
-					if (
-						!parent.sessionId ||
-						!(await waitForAntigravityChild(
-							parent.sessionId,
-							resolved.sessionId,
-							caller.closed,
-						))
-					) {
-						throw new RpcError(
-							"forbidden",
-							"Antigravity did not verify the active descendant.",
-						);
-					}
-				}
-				const target = await this.acpInteractionChild(
-					owner,
-					resolved.sessionId,
-				);
-				if (!target || caller.closed.aborted)
-					throw new RpcError("forbidden", "The managed child is unavailable.");
-				return {
-					agent: this.publicAgent(
-						this.claudeChildHooks.bindManaged(
-							caller,
-							owner,
-							() => {
-								const current = this.subagents.agentFor(target.id);
-								return (
-									owner === this.sessions.extensionFor(parent.id) &&
-									!!current &&
-									current.status !== "gone"
-								);
-							},
-							parent,
-							target,
-							p.tool,
-						),
-					),
-				};
-			}
+			case "kimi.send.confirm":
+				return handleKimiKapRpc(this, caller, p);
+			case "acp.tool.bind":
+			case "acp.pi.steer":
+			case "acp.steer":
+			case "acp.usage.turn":
+			case "acp.notice":
+			case "pi.child":
+			case "acp.children":
+				return handleAcpBindRpc(this.acpBindRpcCtx, method, caller, p);
 			case "claude.subagent.bind":
-				return {
-					agent: this.publicAgent(
-						await this.claudeChildHooks.bind(caller, p.proof, p.tool),
-					),
-				};
 			case "native.hook.continue":
-			case "native.hook.collect": {
-				const me = registry.self(caller);
-				const root = me.meta.subagentOf ? registry.get(me.meta.subagentOf) : me;
-				if (
-					this.sessions.role(caller) !== "cli" ||
-					!root?.pid ||
-					!root.sessionId ||
-					root.status === "gone" ||
-					!me.sessionId ||
-					root.pid !== p.pid ||
-					me.sessionId !== p.sessionId ||
-					me.status === "gone" ||
-					me.meta.acp === "1" ||
-					me.harness !== "antigravity"
-				)
-					throw new RpcError(
-						"forbidden",
-						"Hook does not match a native conversation.",
-					);
-				if (p.phase === "pre-tool" && !this.interrupts.hooks.has(me.id))
-					return { messages: [] };
-				if (
-					root === me &&
-					registry.hasNativeHook(me) &&
-					!this.interrupts.hooks.has(me.id) &&
-					!registry.needsNativeTurnStatus(me, p.status) &&
-					this.router.canSkipNativeHook(me.id, p.invocation === 0)
-				)
-					return { messages: [] };
-				const host = await driverFor(me.harness)?.verifyWakeHost?.(
-					root.pid,
-					root.sessionId,
-				);
-				if (!host || caller.closed.aborted)
-					throw new RpcError(
-						"forbidden",
-						"Native conversation is no longer active.",
-					);
-				const stop = method === "native.hook.continue";
-				if (
-					stop &&
-					(typeof p.stopExecution !== "number" ||
-						!Number.isSafeInteger(p.stopExecution) ||
-						p.stopExecution < 0)
-				)
-					return { messages: [] };
-				const pre =
-					typeof p.invocation === "number" &&
-					Number.isSafeInteger(p.invocation) &&
-					p.invocation >= 0;
-				const birth =
-					(root === me && typeof p.hookRevision === "string") ||
-					stop ||
-					(p.phase === "end" && p.interrupted === true) ||
-					pre ||
-					this.interrupts.hooks.has(me.id)
-						? await processStart(root.pid, "user")
-						: null;
-				if (root === me && birth && typeof p.hookRevision === "string")
-					await registry.refreshNativeHooks();
-				if (caller.closed.aborted || this.stopped) return { messages: [] };
-				const firstObservation = !registry.hasNativeHook(me);
-				if (root === me) registry.noteNativeHook(me, birth, p.hookRevision);
-				if (firstObservation) await this.subagents.refresh(root.id);
-				const current =
-					root === me ? registry.get(me.id) : this.subagents.localTarget(me.id);
-				const liveRoot = registry.get(root.id);
-				if (
-					!current ||
-					!liveRoot ||
-					liveRoot.status === "gone" ||
-					liveRoot.pid !== p.pid ||
-					liveRoot.sessionId !== root.sessionId ||
-					(birth &&
-						liveRoot.meta.processStart &&
-						birth !== liveRoot.meta.processStart) ||
-					current.sessionId !== p.sessionId ||
-					current.status === "gone" ||
-					current.meta.acp === "1"
-				)
-					return { messages: [] };
-				if (p.phase === "pre-tool") {
-					return {
-						messages: [],
-						denyTool: this.interrupts.hooks.shouldDenyTool(
-							current,
-							Number(p.pid),
-							birth,
-						),
-					};
-				}
-				if (
-					this.interrupts.hooks.consume(
-						current,
-						Number(p.pid),
-						birth,
-						p.phase,
-						p.initialNumSteps,
-						p.invocationNum,
-					)
-				)
-					return { messages: [], terminate: true };
-				if (stop || p.phase === "end") {
-					if (!stop && birth && p.status === "idle" && p.interrupted === true)
-						this.router.retainNativeNextTurn(current);
-					const continueTurn =
-						stop &&
-						!!birth &&
-						this.router.planNativeContinuation(
-							current,
-							birth,
-							Number(p.stopExecution),
-						);
-					if (!continueTurn && p.status === "idle") {
-						registry.noteNativeTurnStatus(current, "idle");
-						if (registry.wakeRelay(current))
-							void this.router.releaseNextTurn(current);
-					}
-					return stop ? { messages: [], continueTurn } : { messages: [] };
-				}
-				if (pre && p.status === "busy")
-					registry.noteNativeTurnStatus(current, "busy");
-				return {
-					messages: this.router.takeForHook(
-						caller,
-						current,
-						p.first === true,
-						pre && birth
-							? { birth, invocation: Number(p.invocation) }
-							: undefined,
-					),
-				};
-			}
-			case "claude.turn.observe": {
-				const id = agentIdOf(caller.principal);
-				const agent = id ? this.registry.get(id) : undefined;
-				const before = agent && this.registry.claudeTurnStops.can(agent);
-				const stop = await this.registry.claudeTurnStops.observe(agent, p);
-				if (agent && before !== this.registry.claudeTurnStops.can(agent))
-					this.events.emit("agent", {
-						action: "update",
-						agent: toPublic(agent),
-					});
-				return { stop };
-			}
+			case "native.hook.collect":
+			case "claude.turn.observe":
 			case "claude.subagent.collect":
-				return await this.claudeChildHooks.collect(caller, p);
 			case "claude.subagent.confirm":
-				return this.claudeChildHooks.confirm(caller);
+				return handleAntigravityHookRpc(this.hooksRpcCtx, method, caller, p);
 			case "approval.request": {
 				// Stopping (an upgrade, a restart): the hook asks the next daemon.
 				if (this.approvals.stopping) return { decision: null, retry: true };
@@ -3891,98 +3313,15 @@ export class PulsarService {
 					result: await this.approvals.ask(
 						caller,
 						interactionRequest(p),
-						await this.acpInteractionChild(caller, p.childSessionId),
+						await acpInteractionChild(this, caller, p.childSessionId),
 					),
 				};
-			case "acp.pi.steer":
-			case "acp.steer": {
-				const me = registry.self(caller);
-				const owner = me.meta.acpSteerOwner ?? me.meta.acpPiOwner;
-				if (
-					(me.harness !== "pi" &&
-						(me.harness !== "dirac" || method !== "acp.steer")) ||
-					me.meta.acp !== "1" ||
-					this.sessions.extensionFor(me.id) !== caller ||
-					!owner
-				)
-					throw new RpcError(
-						"forbidden",
-						"This connection does not own managed ACP steering",
-					);
-				const messageId = String(p.messageId ?? "");
-				if (p.phase === "reserve")
-					return {
-						ok: this.store.reserveAcpSteer(messageId, me.id, owner, me.harness),
-					};
-				if (
-					p.phase !== "injected" &&
-					p.phase !== "later" &&
-					p.phase !== "uncertain"
-				)
-					throw new RpcError(
-						"bad_request",
-						"Invalid managed ACP steering phase",
-					);
-				this.deliveries.finishAcpSteer(me, messageId, p.phase);
-				return { ok: true };
-			}
-			case "acp.usage.turn": {
-				const me = registry.self(caller);
-				if (
-					!me.sessionId ||
-					me.meta.acp !== "1" ||
-					caller !== this.sessions.extensionFor(me.id)
-				)
-					throw new RpcError(
-						"forbidden",
-						"Only the owning ACP connection can report turn usage.",
-					);
-				if (
-					storeAcpTurnUsage(
-						this.store,
-						{ ...me, sessionId: me.sessionId },
-						{
-							id: p.id,
-							at: p.at,
-							usage: p.usage,
-						},
-					)
-				)
-					this.events.emit("usage", { at: Date.now() });
-				return { ok: true };
-			}
-			case "acp.notice": {
-				const me = registry.self(caller);
-				if (me.meta.acp !== "1" || caller !== this.sessions.extensionFor(me.id))
-					throw new RpcError(
-						"forbidden",
-						"Only the owning ACP connection can send session notices.",
-					);
-				const target = await this.acpInteractionChild(caller, p.childSessionId);
-				const notice = sessionNotice(target?.id ?? me.id, p);
-				if (!notice)
-					throw new RpcError("bad_request", "A session notice needs a title.");
-				this.events.emit("sessionNotice", notice);
-				return { ok: true };
-			}
-			case "pi.child":
-				return this.piChildren.handle(caller, p);
-			case "acp.children": {
-				const me = registry.self(caller);
-				if (me.meta.acp !== "1" || caller !== this.sessions.extensionFor(me.id))
-					throw new RpcError(
-						"forbidden",
-						"only the owning ACP connection can update subagents",
-					);
-				void this.subagents.refresh(me.id);
-				return { ok: true };
-			}
 			case "interaction.local":
 				return {
 					ok: this.approvals.answeredLocally(
 						caller,
 						String(p.ref ?? ""),
-						await this.acpInteractionChild(caller, p.childSessionId),
+						await acpInteractionChild(this, caller, p.childSessionId),
 					),
 				};
 			case "passkeys.list":
@@ -4040,523 +3379,60 @@ export class PulsarService {
 			}
 			case "manage_agent":
 				return await this.agentControl.execute(caller, p);
-			case "checkpoints.list": {
-				const rawAgent = String(p.agent ?? "");
-				const addr = parseAddress(rawAgent);
-				if (addr.kind !== "agent")
-					throw new RpcError(
-						"bad_request",
-						`checkpoints.list requires an agent:<name-or-id> address, got "${rawAgent}".`,
-					);
-				const sender =
-					caller.principal.kind === "agent"
-						? registry.self(caller)
-						: registry.operator();
-				const found = registry.resolveAgentAddress(addr.target, sender)[0];
-				if (!found)
-					throw new RpcError("not_found", `No agent matches "${rawAgent}".`);
-				return this.agentCheckpoints(found.id, caller.principal);
-			}
+			case "checkpoints.list":
 			case "git.why":
-				return await this.gitWhy(
-					String(p.sha ?? ""),
-					typeof p.repoRoot === "string" ? p.repoRoot : undefined,
-					caller.principal,
-				);
 			case "fleet.status":
-				return await this.fleetStatus(caller.principal);
 			case "rooms.list":
-				return this.listRooms(caller.principal, p.includeArchived === true);
 			case "rooms.get":
-				return this.getRoom(caller.principal, String(p.slug ?? ""), {
-					...(typeof p.sinceSeq === "number"
-						? { sinceSeq: Math.trunc(p.sinceSeq) }
-						: {}),
-					limit: clampInt(p.limit, 100, 1, 200),
-					markRead: p.markRead !== false,
-				});
 			case "rooms.create":
-				return await this.createRoom(caller.principal, {
-					slug: String(p.slug ?? ""),
-					...(typeof p.title === "string" ? { title: p.title } : {}),
-					...(typeof p.goal === "string" || p.goal === null
-						? { goal: p.goal }
-						: {}),
-					...(p.kind === "room" || p.kind === "swarm" || p.kind === "committee"
-						? { kind: p.kind }
-						: {}),
-					...(Array.isArray(p.members)
-						? { members: p.members.map(String) }
-						: {}),
-				});
 			case "rooms.post":
-				return await this.postRoomMessage(
-					caller.principal,
-					String(p.slug ?? ""),
-					{
-						body: String(p.body ?? ""),
-						...(typeof p.title === "string" ? { title: p.title } : {}),
-						...(typeof p.goal === "string" || p.goal === null
-							? { goal: p.goal }
-							: {}),
-						...(p.kind === "room" ||
-						p.kind === "swarm" ||
-						p.kind === "committee"
-							? { kind: p.kind }
-							: {}),
-						...(Array.isArray(p.members)
-							? { members: p.members.map(String) }
-							: {}),
-						...(p.priority === "urgent" ||
-						p.priority === "normal" ||
-						p.priority === "fyi"
-							? { priority: p.priority }
-							: {}),
-						...(typeof p.pinned === "boolean" ? { pinned: p.pinned } : {}),
-						...(typeof p.replyTo === "string" || p.replyTo === null
-							? { replyTo: p.replyTo }
-							: {}),
-					},
-				);
 			case "rooms.join":
-				return await this.joinRoom(
-					caller.principal,
-					String(p.slug ?? ""),
-					String(p.member ?? ""),
-					(p.role as RoomRole) ?? "member",
-				);
 			case "rooms.leave":
-				return this.leaveRoom(
-					caller.principal,
-					String(p.slug ?? ""),
-					String(p.memberId ?? ""),
-				);
 			case "rooms.pin":
-				return this.pinRoomMessage(
-					caller.principal,
-					String(p.slug ?? ""),
-					String(p.msgId ?? ""),
-					p.pinned !== false,
-				);
 			case "rooms.archive":
-				return this.archiveRoom(
-					caller.principal,
-					String(p.slug ?? ""),
-					p.archived !== false,
-				);
 			case "rooms.committee":
-				return await this.startCommittee(caller.principal, {
-					topic: String(p.topic ?? ""),
-					...(typeof p.slug === "string" ? { slug: p.slug } : {}),
-					...(typeof p.title === "string" ? { title: p.title } : {}),
-					...(Array.isArray(p.agentIds)
-						? { agentIds: p.agentIds.map(String) }
-						: {}),
-				});
 			case "rooms.advisor":
-				return await this.startAdvisor(caller.principal, {
-					question: String(p.question ?? ""),
-					...(typeof p.targetAgentId === "string"
-						? { targetAgentId: p.targetAgentId }
-						: {}),
-					...(typeof p.advisorId === "string"
-						? { advisorId: p.advisorId }
-						: {}),
-					...(typeof p.slug === "string" ? { slug: p.slug } : {}),
-					...(typeof p.title === "string" ? { title: p.title } : {}),
-				});
 			case "agent.attach_info":
-				return await this.attachInfo(String(p.agent ?? ""), caller.principal);
 			case "git.suggest":
-				return await this.suggestGit(caller.principal, String(p.agent ?? ""), {
-					kind: p.kind === "pr" ? "pr" : "commit",
-					...(Array.isArray(p.files) ? { files: p.files.map(String) } : {}),
-				});
 			case "settings.integrations.read":
-				authorize(caller.principal, "settings.integrations.read");
-				return await this.integrationsStatus();
-			case "forges.issues": {
-				authorize(caller.principal, "forges.issues");
-				const prov =
-					p.provider === "github" ||
-					p.provider === "gitlab" ||
-					p.provider === "linear" ||
-					p.provider === "jira"
-						? p.provider
-						: "all";
-				return await listForgeIssues({
-					cwd: typeof p.cwd === "string" && p.cwd.trim() ? p.cwd.trim() : null,
-					provider: prov,
-					...(typeof p.query === "string" ? { query: p.query } : {}),
-					...(typeof p.limit === "number" ? { limit: p.limit } : {}),
-				});
-			}
-			case "scripts.list": {
-				const rawAgent = String(p.agent ?? "");
-				const addr = parseAddress(rawAgent);
-				if (addr.kind !== "agent")
-					throw new RpcError(
-						"bad_request",
-						`scripts.list requires an agent:<name-or-id> address, got "${rawAgent}".`,
-					);
-				const sender =
-					caller.principal.kind === "agent"
-						? registry.self(caller)
-						: registry.operator();
-				const found = registry.resolveAgentAddress(addr.target, sender)[0];
-				if (!found?.cwd) return { scripts: [] };
-				return { scripts: await detectRepoScripts(found.cwd) };
-			}
-			case "scripts.exec": {
-				if (caller.principal.kind === "agent")
-					throw new RpcError(
-						"forbidden",
-						"Agents cannot run arbitrary scripts directly over RPC.",
-					);
-				const rawAgent = String(p.agent ?? "");
-				const addr = parseAddress(rawAgent);
-				if (addr.kind !== "agent")
-					throw new RpcError(
-						"bad_request",
-						`scripts.exec requires an agent:<name-or-id> address, got "${rawAgent}".`,
-					);
-				const found = registry.resolveAgentAddress(
-					addr.target,
-					registry.operator(),
-				)[0];
-				if (!found?.cwd)
-					throw new RpcError("not_found", "Agent workspace folder is unknown.");
-				const scriptId = String(p.scriptId ?? "");
-				return await this.execRepoScript(found.cwd, scriptId);
-			}
+			case "forges.issues":
+			case "scripts.list":
+			case "scripts.exec":
 			case "profiles.list":
-				return { profiles: this.store.listProfiles() };
-			case "profiles.save": {
-				if (caller.principal.kind === "agent")
-					throw new RpcError(
-						"forbidden",
-						"Agents cannot modify saved profiles.",
-					);
-				const name = String(p.name ?? "").trim();
-				if (!name)
-					throw new RpcError("bad_request", "Profile name is required.");
-				return {
-					profile: this.store.upsertProfile({
-						...(typeof p.id === "string" && p.id ? { id: p.id } : {}),
-						name,
-						harness: typeof p.harness === "string" ? p.harness : null,
-						model: typeof p.model === "string" ? p.model : null,
-						effort: typeof p.effort === "string" ? p.effort : null,
-						mode: typeof p.mode === "string" ? p.mode : null,
-						worktree: p.worktree === true,
-						copyEnv: p.copyEnv !== false,
-						tags: Array.isArray(p.tags) ? p.tags.map(String) : [],
-						promptPrefix:
-							typeof p.promptPrefix === "string" ? p.promptPrefix : null,
-						setupCmd: typeof p.setupCmd === "string" ? p.setupCmd : null,
-					}),
-				};
-			}
-			case "profiles.delete": {
-				if (caller.principal.kind === "agent")
-					throw new RpcError(
-						"forbidden",
-						"Agents cannot delete saved profiles.",
-					);
-				const idOrName = String(p.id ?? p.name ?? "");
-				return { deleted: this.store.deleteProfile(idOrName) };
-			}
-			case "settings.control_policy": {
-				if (p.policy !== undefined) {
-					if (caller.principal.kind === "agent")
-						throw new RpcError(
-							"forbidden",
-							"Agents cannot change the control policy.",
-						);
-					if (
-						p.policy !== "confirm" &&
-						p.policy !== "auto-owned" &&
-						p.policy !== "deny"
-					)
-						throw new RpcError(
-							"bad_request",
-							'policy must be "confirm", "auto-owned", or "deny".',
-						);
-					this.store.setAgentControlPolicy(p.policy);
-				}
-				return { policy: this.store.getAgentControlPolicy() };
-			}
+			case "profiles.save":
+			case "profiles.delete":
+			case "settings.control_policy":
 			case "shutdown":
-				if (this.serviceMode)
-					throw new RpcError(
-						"service_mode",
-						"this daemon runs as a service; stop it with launchctl or systemctl",
-					);
-				this.onShutdown();
-				return { ok: true };
 			case "lanes.list":
-				return {
-					items: this.lanes.list({
-						includeArchived: p.includeArchived === true,
-					}),
-				};
-			case "lanes.get": {
-				const d = this.lanes.get(stripLane(String(p.slug ?? "")));
-				if (!d) throw new RpcError("not_found", `No lane ${p.slug}.`);
-				return d;
-			}
-			case "lanes.create": {
-				const c = callerIdent(caller, this.registry);
-				return this.lanes.create(
-					{
-						slug: stripLane(String(p.slug ?? "")),
-						title: String(p.title ?? ""),
-						...(p.goal !== undefined
-							? { goal: p.goal === null ? null : String(p.goal) }
-							: {}),
-						...(p.roomSlug !== undefined
-							? {
-									roomSlug:
-										p.roomSlug === null ? null : stripRoom(String(p.roomSlug)),
-								}
-							: {}),
-						...(Array.isArray(p.tasks) ? { tasks: asTaskInputs(p.tasks) } : {}),
-					},
-					c,
-				);
-			}
+			case "lanes.get":
+			case "lanes.create":
 			case "lanes.add_tasks":
-				return this.lanes.addTasks(
-					stripLane(String(p.slug ?? "")),
-					asTaskInputs(p.tasks),
-				);
-			case "lanes.claim": {
-				const c = callerIdent(caller, this.registry);
-				const task = this.lanes.claim(stripLane(String(p.slug ?? "")), c, {
-					...(typeof p.leaseSec === "number" ? { leaseSec: p.leaseSec } : {}),
-				});
-				return { task };
-			}
+			case "lanes.claim":
 			case "lanes.heartbeat":
-				return {
-					task: this.lanes.heartbeat(
-						String(p.taskId ?? ""),
-						caller.principal.kind === "agent" ? caller.principal.agentId : null,
-						typeof p.leaseSec === "number" ? p.leaseSec : undefined,
-					),
-				};
 			case "lanes.complete":
-				return {
-					task: this.lanes.complete(
-						String(p.taskId ?? ""),
-						caller.principal.kind === "agent" ? caller.principal.agentId : null,
-						typeof p.result === "string" ? p.result : null,
-					),
-				};
 			case "lanes.fail":
-				return {
-					task: this.lanes.fail(
-						String(p.taskId ?? ""),
-						caller.principal.kind === "agent" ? caller.principal.agentId : null,
-						typeof p.error === "string" ? p.error : null,
-					),
-				};
 			case "lanes.requeue":
-				return { task: this.lanes.requeue(String(p.taskId ?? "")) };
 			case "lanes.cancel":
-				return { task: this.lanes.cancel(String(p.taskId ?? "")) };
 			case "schedules.list":
-				return { items: this.schedules.list() };
-			case "schedules.get": {
-				const s = this.schedules.get(stripSchedule(String(p.id ?? "")));
-				if (!s) throw new RpcError("not_found", `No schedule ${p.id}.`);
-				return { schedule: s };
-			}
-			case "schedules.create": {
-				const c = callerIdent(caller, this.registry);
-				return {
-					schedule: this.schedules.create(
-						{
-							name: String(p.name ?? ""),
-							kind: p.kind === "heartbeat" ? "heartbeat" : "cron",
-							...(p.expr !== undefined
-								? { expr: p.expr === null ? null : String(p.expr) }
-								: {}),
-							...(typeof p.intervalSec === "number"
-								? { intervalSec: p.intervalSec }
-								: {}),
-							target: String(p.target ?? ""),
-							prompt: String(p.prompt ?? ""),
-							...(typeof p.skipIfBusy === "boolean"
-								? { skipIfBusy: p.skipIfBusy }
-								: {}),
-						},
-						c,
-					),
-				};
-			}
+			case "schedules.get":
+			case "schedules.create":
 			case "schedules.update":
-				return {
-					schedule: this.schedules.update(
-						stripSchedule(String(p.id ?? "")),
-						asSchedulePatch(p),
-					),
-				};
 			case "schedules.pause":
-				return {
-					schedule: this.schedules.pause(stripSchedule(String(p.id ?? ""))),
-				};
 			case "schedules.resume":
-				return {
-					schedule: this.schedules.resume(stripSchedule(String(p.id ?? ""))),
-				};
 			case "schedules.trigger":
-				return {
-					run: await this.schedules.trigger(stripSchedule(String(p.id ?? ""))),
-				};
 			case "schedules.delete":
-				this.schedules.delete(stripSchedule(String(p.id ?? "")));
-				return { ok: true };
 			case "schedules.runs":
-				return {
-					items: this.schedules.runs(
-						stripSchedule(String(p.id ?? "")),
-						clampInt(p.limit, 25, 1, 100),
-					),
-				};
 			case "workflows.list":
-				return { items: await this.workflows.list() };
 			case "workflows.save":
-				return {
-					workflow: await this.workflows.save(
-						String(p.name ?? ""),
-						String(p.code ?? ""),
-					),
-				};
-			case "workflows.run": {
-				const c = callerIdent(caller, this.registry);
-				return {
-					run: await this.workflows.run(
-						String(p.name ?? ""),
-						isRecord(p.args) ? p.args : {},
-						{ triggeredBy: c.id },
-					),
-				};
-			}
+			case "workflows.run":
 			case "workflows.runs":
-				return {
-					items: this.workflows.runs(
-						typeof p.name === "string" && p.name ? p.name : undefined,
-						clampInt(p.limit, 25, 1, 100),
-					),
-				};
 			case "hitl.list":
-				return {
-					items: this.hitl.list({
-						...(typeof p.status === "string"
-							? { status: p.status as HitlStatus }
-							: {}),
-						...(typeof p.agentId === "string" ? { agentId: p.agentId } : {}),
-						...(typeof p.limit === "number" ? { limit: p.limit } : {}),
-					}),
-				};
-			case "hitl.get": {
-				const h = this.hitl.get(String(p.id ?? ""));
-				if (!h) throw new RpcError("not_found", `No HITL request ${p.id}.`);
-				return { request: h };
-			}
+			case "hitl.get":
 			case "guardrails.list":
-				return { rules: this.guardrails.list() };
-			case "guardrails.add": {
-				if (caller.principal.kind === "agent") {
-					throw new RpcError(
-						"forbidden",
-						"Agents cannot modify command guardrails.",
-					);
-				}
-				return {
-					rule: this.guardrails.add({
-						pattern: String(p.pattern ?? ""),
-						match:
-							p.match === "contains" || p.match === "regex"
-								? p.match
-								: "prefix",
-						action:
-							p.action === "deny" || p.action === "allow"
-								? p.action
-								: "confirm",
-						reason: typeof p.reason === "string" ? p.reason : null,
-					}),
-				};
-			}
-			case "guardrails.remove": {
-				if (caller.principal.kind === "agent") {
-					throw new RpcError(
-						"forbidden",
-						"Agents cannot modify command guardrails.",
-					);
-				}
-				return { removed: this.guardrails.remove(String(p.id ?? "")) };
-			}
+			case "guardrails.add":
+			case "guardrails.remove":
+				return handleManageRpc(this.manageRpcCtx, method, caller, p);
 		}
-	}
-
-	private async respondHitlFromApp(
-		user: { login: string; name?: string },
-		p: Record<string, unknown>,
-	): Promise<{ request: HitlRequestInfo }> {
-		const id = String(p.id ?? "").trim();
-		const cur = this.hitl.get(id);
-		if (!cur) throw new RpcError("not_found", `No HITL request ${id}.`);
-		const dismiss = p.dismiss === true;
-		const choiceIds = Array.isArray(p.choiceIds)
-			? p.choiceIds.map(String).filter(Boolean)
-			: undefined;
-		const text = typeof p.text === "string" ? p.text.trim() : "";
-		if (!dismiss && !text && !choiceIds?.length) {
-			throw new RpcError("bad_request", "Answer requires choiceIds or text.");
-		}
-		const answer: HitlAnswer | null = dismiss
-			? null
-			: {
-					...(choiceIds?.length ? { choiceIds } : {}),
-					...(text ? { text: text.slice(0, 8000) } : {}),
-				};
-		const resolved = this.hitl.resolve(
-			id,
-			dismiss ? "dismissed" : "answered",
-			answer,
-		);
-		this.clearAskedIfDone(resolved.agentId);
-		const replyParts: string[] = [];
-		if (dismiss) replyParts.push("Dismissed by operator.");
-		else {
-			if (choiceIds?.length && cur.payload.kind === "choices") {
-				const labels = choiceIds.map((cid) =>
-					cur.payload.kind === "choices"
-						? (cur.payload.options.find((o) => o.id === cid)?.label ?? cid)
-						: cid,
-				);
-				replyParts.push(
-					`Selected: ${labels.join(", ")} (${choiceIds.join(", ")})`,
-				);
-			}
-			if (text) replyParts.push(text);
-		}
-		const sender = this.registry.user(
-			user.login,
-			this.machine,
-			true,
-			user.name,
-		);
-		await this.mailbox.send(sender, {
-			to: `agent:${resolved.agentId}`,
-			body: replyParts.join("\n\n") || "Answered.",
-			priority: "normal",
-			replyTo: resolved.messageId,
-			expectReply: false,
-		});
-		return { request: resolved };
 	}
 
 	async releaseHitlSecretFromApp(
@@ -4568,207 +3444,7 @@ export class PulsarService {
 		path: string;
 		expiresAt: number;
 	}> {
-		if (principal.kind !== "human") {
-			throw new RpcError(
-				"forbidden",
-				"Only the human operator may release secrets.",
-			);
-		}
-		const cur = this.hitl.get(id.trim());
-		if (!cur) throw new RpcError("not_found", `No HITL request ${id}.`);
-		if (cur.payload.kind !== "secret") {
-			throw new RpcError(
-				"bad_request",
-				`HITL request ${cur.id} is not a secret request.`,
-			);
-		}
-		const ttlSec = cur.payload.ttlSec ?? 300;
-		const { path, expiresAt } = await this.hitl.releaseSecretToFile(
-			cur.payload.name,
-			value,
-			ttlSec,
-		);
-		const resolved = this.hitl.resolve(cur.id, "answered", {
-			secretReleased: {
-				name: cur.payload.name,
-				path,
-				envVar: cur.payload.envVar ?? null,
-				expiresAt,
-			},
-		});
-		this.clearAskedIfDone(resolved.agentId);
-		const sender = this.registry.user(
-			principal.login,
-			this.machine,
-			true,
-			principal.name,
-		);
-		const envHint = cur.payload.envVar
-			? ` Export into ${cur.payload.envVar} if needed.`
-			: "";
-		await this.mailbox.send(sender, {
-			to: `agent:${resolved.agentId}`,
-			body: `Secret "${cur.payload.name}" released to 0600 file: ${path} (expires in ${ttlSec}s). Read directly from that path; do not echo its contents.${envHint}`,
-			priority: "normal",
-			replyTo: resolved.messageId,
-			expectReply: false,
-		});
-		return { request: resolved, path, expiresAt };
-	}
-
-	private clearAskedIfDone(agentId: string) {
-		if (this.hitl.latestPendingForAgent(agentId)) return;
-		if (this.registry.needsYou(agentId)?.reason === "asked") {
-			this.registry.setNeedsYou(agentId, null);
-		}
-	}
-
-	private async manageLanesFromApp(
-		user: { login: string },
-		p: Record<string, unknown>,
-	) {
-		const caller = { id: `user:${user.login}`, name: user.login };
-		const action = String(p.action ?? "");
-		switch (action) {
-			case "create":
-				return this.lanes.create(
-					{
-						slug: stripLane(String(p.slug ?? "")),
-						title: String(p.title ?? ""),
-						...(p.goal !== undefined
-							? { goal: p.goal === null ? null : String(p.goal) }
-							: {}),
-						...(p.roomSlug !== undefined
-							? {
-									roomSlug:
-										p.roomSlug === null ? null : stripRoom(String(p.roomSlug)),
-								}
-							: {}),
-						...(Array.isArray(p.tasks) ? { tasks: asTaskInputs(p.tasks) } : {}),
-					} satisfies LaneCreateParams,
-					caller,
-				);
-			case "add_tasks":
-				return this.lanes.addTasks(
-					stripLane(String(p.slug ?? "")),
-					asTaskInputs(p.tasks),
-				);
-			case "claim":
-				return {
-					task: this.lanes.claim(stripLane(String(p.slug ?? "")), caller, {
-						...(typeof p.leaseSec === "number" ? { leaseSec: p.leaseSec } : {}),
-					}),
-				};
-			case "heartbeat":
-				return {
-					task: this.lanes.heartbeat(
-						String(p.taskId ?? ""),
-						null,
-						typeof p.leaseSec === "number" ? p.leaseSec : undefined,
-					),
-				};
-			case "complete":
-				return {
-					task: this.lanes.complete(
-						String(p.taskId ?? ""),
-						null,
-						typeof p.result === "string" ? p.result : null,
-					),
-				};
-			case "fail":
-				return {
-					task: this.lanes.fail(
-						String(p.taskId ?? ""),
-						null,
-						typeof p.error === "string" ? p.error : null,
-					),
-				};
-			case "requeue":
-				return { task: this.lanes.requeue(String(p.taskId ?? "")) };
-			case "cancel":
-				return { task: this.lanes.cancel(String(p.taskId ?? "")) };
-			default:
-				throw new RpcError("bad_request", `Unknown lane action "${action}".`);
-		}
-	}
-
-	private async manageSchedulesFromApp(
-		user: { login: string },
-		p: Record<string, unknown>,
-	) {
-		const caller = { id: `user:${user.login}` };
-		const action = String(p.action ?? "");
-		switch (action) {
-			case "create":
-				return {
-					schedule: this.schedules.create(
-						{
-							name: String(p.name ?? ""),
-							kind: p.kind === "heartbeat" ? "heartbeat" : "cron",
-							...(p.expr !== undefined
-								? { expr: p.expr === null ? null : String(p.expr) }
-								: {}),
-							...(typeof p.intervalSec === "number"
-								? { intervalSec: p.intervalSec }
-								: {}),
-							target: String(p.target ?? ""),
-							prompt: String(p.prompt ?? ""),
-							...(typeof p.skipIfBusy === "boolean"
-								? { skipIfBusy: p.skipIfBusy }
-								: {}),
-						} satisfies ScheduleCreateParams,
-						caller,
-					),
-				};
-			case "update":
-				return {
-					schedule: this.schedules.update(
-						stripSchedule(String(p.id ?? "")),
-						asSchedulePatch(p),
-					),
-				};
-			case "pause":
-				return {
-					schedule: this.schedules.pause(stripSchedule(String(p.id ?? ""))),
-				};
-			case "resume":
-				return {
-					schedule: this.schedules.resume(stripSchedule(String(p.id ?? ""))),
-				};
-			case "trigger":
-				return {
-					run: await this.schedules.trigger(stripSchedule(String(p.id ?? ""))),
-				};
-			case "delete":
-				this.schedules.delete(stripSchedule(String(p.id ?? "")));
-				return { ok: true };
-			default:
-				throw new RpcError(
-					"bad_request",
-					`Unknown schedule action "${action}".`,
-				);
-		}
-	}
-
-	private async manageWorkflowsFromApp(
-		user: { login: string },
-		p: Record<string, unknown>,
-	): Promise<{ workflow?: WorkflowInfo; run?: WorkflowRunInfo }> {
-		if (p.action === "save") {
-			return {
-				workflow: await this.workflows.save(
-					String(p.name ?? ""),
-					String(p.code ?? ""),
-				),
-			};
-		}
-		return {
-			run: await this.workflows.run(
-				String(p.name ?? ""),
-				isRecord(p.args) ? p.args : {},
-				{ triggeredBy: `user:${user.login}` },
-			),
-		};
+		return releaseHitlSecretFromApp(this.manageRpcCtx, principal, id, value);
 	}
 
 	/**
@@ -4865,36 +3541,6 @@ export class PulsarService {
 	 * (`{agent, events}`) until it closes. Subscribing happens before the page
 	 * is read, so nothing falls between them (overlap replaces by id).
 	 */
-	private async acpInteractionChild(
-		caller: Caller,
-		sessionId: unknown,
-	): Promise<Agent | undefined> {
-		if (sessionId === undefined) return;
-		const parent = this.registry.self(caller);
-		if (
-			parent.meta.acp !== "1" ||
-			caller !== this.sessions.extensionFor(parent.id) ||
-			typeof sessionId !== "string" ||
-			!sessionId ||
-			sessionId === parent.sessionId ||
-			sessionId.length > 512
-		)
-			throw new RpcError(
-				"forbidden",
-				"the ACP child is not owned by this connection",
-			);
-		const child = await this.subagents.acpChildForSession(parent, sessionId);
-		if (
-			!child ||
-			caller.closed.aborted ||
-			caller !== this.sessions.extensionFor(parent.id)
-		)
-			throw new RpcError(
-				"forbidden",
-				"the ACP child is not owned by this connection",
-			);
-		return child;
-	}
 
 	/**
 	 * The agent `inspect_agent` names: an id or pool address as given (the
@@ -5094,69 +3740,5 @@ function approvalRequest(p: Record<string, unknown>): ApprovalRequest {
 		...(Number.isFinite(p.elapsedMs) && Number(p.elapsedMs) > 0
 			? { elapsedMs: Number(p.elapsedMs) }
 			: {}),
-	};
-}
-
-const stripLane = (s: string) => (s.startsWith("lane:") ? s.slice(5) : s);
-const stripRoom = (s: string) => (s.startsWith("room:") ? s.slice(5) : s);
-const stripSchedule = (s: string) =>
-	s.startsWith("schedule:") ? s.slice(9) : s;
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-	return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function callerIdent(
-	caller: Caller,
-	registry: Registry,
-): { id: string; name: string } {
-	if (caller.principal.kind === "agent") {
-		const self = registry.self(caller);
-		return { id: self.id, name: self.name };
-	}
-	if (caller.principal.kind === "human") {
-		return {
-			id: `user:${caller.principal.login}`,
-			name: caller.principal.login,
-		};
-	}
-	const op = registry.operator();
-	return { id: op.id, name: op.name };
-}
-
-function asTaskInputs(raw: unknown): LaneTaskInput[] {
-	if (!Array.isArray(raw))
-		throw new RpcError("bad_request", "tasks must be an array.");
-	return raw.map((item) => {
-		if (!isRecord(item))
-			throw new RpcError("bad_request", "each task must be an object.");
-		return {
-			...(typeof item.id === "string" && item.id ? { id: item.id } : {}),
-			title: String(item.title ?? ""),
-			...(typeof item.description === "string" || item.description === null
-				? { description: item.description }
-				: {}),
-			...(typeof item.priority === "number" ? { priority: item.priority } : {}),
-			...(Array.isArray(item.deps) ? { deps: item.deps.map(String) } : {}),
-			...(Array.isArray(item.files) ? { files: item.files.map(String) } : {}),
-			...(typeof item.maxAttempts === "number"
-				? { maxAttempts: item.maxAttempts }
-				: {}),
-		};
-	});
-}
-
-function asSchedulePatch(p: Record<string, unknown>): ScheduleUpdateParams {
-	return {
-		...(typeof p.name === "string" ? { name: p.name } : {}),
-		...(p.expr !== undefined
-			? { expr: p.expr === null ? null : String(p.expr) }
-			: {}),
-		...(typeof p.intervalSec === "number"
-			? { intervalSec: p.intervalSec }
-			: {}),
-		...(typeof p.target === "string" ? { target: p.target } : {}),
-		...(typeof p.prompt === "string" ? { prompt: p.prompt } : {}),
-		...(typeof p.skipIfBusy === "boolean" ? { skipIfBusy: p.skipIfBusy } : {}),
 	};
 }

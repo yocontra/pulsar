@@ -16,26 +16,12 @@ import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 
-const RoomsDesktop = lazy<PageProps>(() =>
-	import("./RoomsPages.tsx").then((m) => ({
-		default: m.RoomsDesktop,
-	})),
+const RoomsDesktop = lazy<PageProps>(() => import("./RoomsDesktop.tsx"));
+const RoomsPhone = lazy<PageProps>(() => import("./RoomsPhone.tsx"));
+const FlightDeckDesktop = lazy<PageProps>(
+	() => import("./FlightDeckDesktop.tsx"),
 );
-const RoomsPhone = lazy<PageProps>(() =>
-	import("./RoomsPages.tsx").then((m) => ({
-		default: m.RoomsPhone,
-	})),
-);
-const FlightDeckDesktop = lazy<PageProps>(() =>
-	import("./FlightDeckPages.tsx").then((m) => ({
-		default: m.FlightDeckDesktop,
-	})),
-);
-const FlightDeckPhone = lazy<PageProps>(() =>
-	import("./FlightDeckPages.tsx").then((m) => ({
-		default: m.FlightDeckPhone,
-	})),
-);
+const FlightDeckPhone = lazy<PageProps>(() => import("./FlightDeckPhone.tsx"));
 
 const offered = () => can("rooms");
 const offeredLanes = () => can("lanes");

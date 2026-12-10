@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
 import { agentAddr, parseWaitTarget, selectAddr } from "./address.ts";
 import type { DaemonClient } from "./client.ts";
@@ -7,7 +6,6 @@ import type { WaitAnswer } from "./format.ts";
 import type { AskResponse, StopResult } from "./http/wire.ts";
 import { neutralizeHumanTag } from "./human-tag.ts";
 import { INSPECT_FILES_TIMEOUT_MS } from "./inspect-views.ts";
-import { errStyle, style } from "./style.ts";
 import type {
 	DeliveredMessage,
 	Message,
@@ -15,7 +13,6 @@ import type {
 	Receipt,
 } from "./types.ts";
 import { MAX_BLOCK_SECONDS, PROTOCOL_VERSION } from "./types.ts";
-import { shQuote } from "./util.ts";
 import { VERSION } from "./version.ts";
 
 const SEND_FLAGS = {
@@ -88,44 +85,20 @@ Usage:
 
 https://github.com/yocontra/pulsar`;
 
-// Loaded on use: `pulsar hook` runs on every permission prompt and must start fast.
-const loadClient = async () => (await import("./client.ts")).DaemonClient;
-const loadFormat = () => import("./format.ts");
-
-async function operatorClient(autoStart = true) {
-	const client = new (await loadClient())();
-	await client.connect(autoStart);
-	await sayHello(client);
-	return client;
-}
-
-/** Run from a terminal, this is the operator. Run from an agent's shell, it is that agent. */
-async function sayHello(client: DaemonClient) {
-	const { detectRegistration } = await import("./identity.ts");
-	const registration = await detectRegistration("cli");
-	await client.call("hello", {
-		protocol: PROTOCOL_VERSION,
-		version: VERSION,
-		registration,
-	});
-	if (registration.meta?.acp !== "1") {
-		const { identFor } = await import("./harnesses/ident.ts");
-		await identFor(registration.harness)
-			?.onSessionReady?.(registration)
-			.catch(() => {});
-	}
-}
-
-/** Connects to a running daemon without starting one; null when none is running. */
-async function runningClient(): Promise<DaemonClient | null> {
-	const client = new (await loadClient())();
-	try {
-		await client.connect(false);
-	} catch {
-		return null;
-	}
-	return client;
-}
+import { runAttachCommand } from "./cli/attach.ts";
+import { runLaneCommand } from "./cli/lanes.ts";
+import { runRoomCommand, runRoomsCommand } from "./cli/rooms.ts";
+import { runScheduleCommand } from "./cli/schedules.ts";
+import {
+	fail,
+	loadFormat,
+	operatorClient,
+	runningClient,
+	sayHello,
+	style,
+	withOperatorClient,
+} from "./cli/shared.ts";
+import { runWorkflowCommand } from "./cli/workflows.ts";
 
 /**
  * What `pulsar handoff` hands off with no agent named: the agent whose shell
@@ -151,11 +124,6 @@ async function handoffSource(
 			`no session found in ${here}; name one: pulsar handoff <agent> (see pulsar ls)`,
 		);
 	return { id: latest.id, cwd: latest.cwd };
-}
-
-function fail(message: string): never {
-	process.stderr.write(`${errStyle.err("pulsar:")} ${message}\n`);
-	process.exit(1);
 }
 
 function formatHelp(text: string): string {
@@ -1317,133 +1285,17 @@ async function main(argv: string[]) {
 			}
 			return;
 		}
-		case "rooms": {
-			const { values } = parseArgs({
-				args: rest,
-				options: {
-					all: { type: "boolean" },
-					json: { type: "boolean" },
-				},
-				allowPositionals: true,
-			});
-			const client = await operatorClient();
-			try {
-				const r = await client.call<{
-					items: import("./http/wire.ts").RoomSummary[];
-				}>("rooms.list", { includeArchived: values.all === true });
-				if (values.json) {
-					console.log(JSON.stringify(r.items, null, 2));
-				} else {
-					const fmt = await loadFormat();
-					console.log(fmt.roomsText(r.items, style));
-				}
-			} finally {
-				client.close();
-			}
+		case "rooms":
+			await runRoomsCommand(rest);
 			return;
-		}
-		case "room": {
-			const { values, positionals } = parseArgs({
-				args: rest,
-				options: {
-					title: { type: "string" },
-					goal: { type: "string" },
-					kind: { type: "string" },
-					members: { type: "string" },
-					pin: { type: "boolean" },
-					limit: { type: "string" },
-					json: { type: "boolean" },
-				},
-				allowPositionals: true,
-			});
-			const [rawSlug, ...words] = positionals;
-			if (!rawSlug) {
-				fail(
-					"usage: pulsar room <slug> [message...] [--title ...] [--goal ...] [--kind room|swarm|committee] [--members a,b] [--pin]",
-				);
-			}
-			const slug = rawSlug.startsWith("room:") ? rawSlug.slice(5) : rawSlug;
-			const kind =
-				values.kind === "swarm" ||
-				values.kind === "committee" ||
-				values.kind === "room"
-					? values.kind
-					: undefined;
-			const members = values.members
-				? values.members
-						.split(",")
-						.map((m) => m.trim())
-						.filter(Boolean)
-				: undefined;
-			const client = await operatorClient();
-			try {
-				if (words.length > 0) {
-					const res = await client.call<{
-						roomMessage: import("./http/wire.ts").RoomMessageInfo;
-						receipts: Receipt[];
-					}>("rooms.post", {
-						slug,
-						body: words.join(" "),
-						...(values.title !== undefined ? { title: values.title } : {}),
-						...(values.goal !== undefined ? { goal: values.goal } : {}),
-						...(kind ? { kind } : {}),
-						...(members?.length ? { members } : {}),
-						...(values.pin ? { pinned: true } : {}),
-					});
-					if (values.json) {
-						console.log(JSON.stringify(res, null, 2));
-					} else {
-						const fmt = await loadFormat();
-						console.log(
-							`Posted #${res.roomMessage.seq} (${res.roomMessage.id}) to room:${slug}${
-								res.receipts.length
-									? `\n${fmt.receiptsText(res.receipts, style)}`
-									: ""
-							}`,
-						);
-					}
-					return;
-				}
-				const limitN = values.limit ? Number(values.limit) : undefined;
-				const detail = await client.call<import("./http/wire.ts").RoomDetail>(
-					"rooms.get",
-					{
-						slug,
-						...(limitN && Number.isFinite(limitN) ? { limit: limitN } : {}),
-					},
-				);
-				if (values.json) {
-					console.log(JSON.stringify(detail, null, 2));
-				} else {
-					const fmt = await loadFormat();
-					console.log(
-						`${style.bold(`room:${detail.room.slug}`)} · ${detail.room.title} [${detail.room.kind}]${detail.room.goal ? `\nGoal: ${detail.room.goal}` : ""}\nRoster: ${
-							detail.room.members
-								.map((m) => `${m.memberName} (${m.role})`)
-								.join(", ") || "none"
-						}\n${
-							detail.messages.length
-								? detail.messages
-										.map(
-											(m) =>
-												`- #${m.seq} ${style.bold(m.fromName)} ${style.dim(fmt.ago(m.createdAt))}${m.pinned ? " [pinned]" : ""}: ${m.body}`,
-										)
-										.join("\n")
-								: style.dim("No messages yet.")
-						}`,
-					);
-				}
-			} finally {
-				client.close();
-			}
+		case "room":
+			await runRoomCommand(rest);
 			return;
-		}
 		case "git": {
 			const [sub, sha, ...more] = rest;
 			if (sub !== "why" || !sha || more.length)
 				fail("usage: pulsar git why <sha>");
-			const client = await operatorClient();
-			try {
+			await withOperatorClient(async (client) => {
 				const r = await client.call<{
 					attribution: import("./http/wire.ts").CommitAttribution | null;
 				}>("git.why", { sha, repoRoot: process.cwd() });
@@ -1455,9 +1307,7 @@ async function main(argv: string[]) {
 				console.log(
 					`${a.shortSha}  ${agentAddr(a.agentName)} (${a.harness}${a.machine ? ` on ${a.machine}` : ""})${a.branch ? ` branch=${a.branch}` : ""}${a.summary ? `\n  ${a.summary}` : ""}`,
 				);
-			} finally {
-				client.close();
-			}
+			});
 			return;
 		}
 		case "issues": {
@@ -1478,8 +1328,7 @@ async function main(argv: string[]) {
 				);
 				return;
 			}
-			const client = await operatorClient();
-			try {
+			await withOperatorClient(async (client) => {
 				const r = await client.call<{
 					items: import("./http/wire.ts").ForgeIssueItem[];
 				}>("forges.issues", {
@@ -1498,320 +1347,18 @@ async function main(argv: string[]) {
 						);
 					}
 				}
-			} finally {
-				client.close();
-			}
-			return;
-		}
-		case "lane": {
-			const { values, positionals } = parseArgs({
-				args: rest,
-				options: {
-					title: { type: "string" },
-					goal: { type: "string" },
-					room: { type: "string" },
-					desc: { type: "string" },
-					deps: { type: "string" },
-					files: { type: "string" },
-					result: { type: "string" },
-					error: { type: "string" },
-					lease: { type: "string" },
-					json: { type: "boolean" },
-					help: { type: "boolean", short: "h" },
-				},
-				allowPositionals: true,
 			});
-			const sub = positionals[0] ?? "list";
-			if (values.help) {
-				console.log(
-					"usage: pulsar lane list | get <slug> | create <slug> --title <t> [--goal g] [--room r] | add <slug> --title <t> [--deps a,b] [--files x,y] | claim <slug> | done <taskId> [--result r] | fail <taskId> [--error e] | requeue <taskId> | cancel <taskId>",
-				);
-				return;
-			}
-			const client = await operatorClient();
-			const fmt = await loadFormat();
-			try {
-				if (sub === "list") {
-					const r = await client.call<{
-						items: import("./http/wire.ts").LaneSummary[];
-					}>("lanes.list", {});
-					console.log(
-						values.json
-							? JSON.stringify(r.items, null, 2)
-							: fmt.lanesText(r.items, style),
-					);
-				} else if (sub === "get") {
-					const d = await client.call<import("./http/wire.ts").LaneDetail>(
-						"lanes.get",
-						{ slug: positionals[1] },
-					);
-					console.log(
-						values.json
-							? JSON.stringify(d, null, 2)
-							: fmt.laneDetailText(d, style),
-					);
-				} else if (sub === "create") {
-					const d = await client.call<import("./http/wire.ts").LaneDetail>(
-						"lanes.create",
-						{
-							slug: positionals[1],
-							title: values.title ?? positionals[1],
-							...(values.goal ? { goal: values.goal } : {}),
-							...(values.room ? { roomSlug: values.room } : {}),
-						},
-					);
-					console.log(
-						values.json
-							? JSON.stringify(d, null, 2)
-							: fmt.laneDetailText(d, style),
-					);
-				} else if (sub === "add") {
-					const d = await client.call<import("./http/wire.ts").LaneDetail>(
-						"lanes.add_tasks",
-						{
-							slug: positionals[1],
-							tasks: [
-								{
-									title: values.title ?? positionals.slice(2).join(" "),
-									...(values.desc ? { description: values.desc } : {}),
-									...(values.deps
-										? { deps: values.deps.split(",").filter(Boolean) }
-										: {}),
-									...(values.files
-										? { files: values.files.split(",").filter(Boolean) }
-										: {}),
-								},
-							],
-						},
-					);
-					console.log(
-						values.json
-							? JSON.stringify(d, null, 2)
-							: fmt.laneDetailText(d, style),
-					);
-				} else if (sub === "claim") {
-					const r = await client.call<{
-						task: import("./http/wire.ts").LaneTaskInfo | null;
-					}>("lanes.claim", {
-						slug: positionals[1],
-						...(values.lease ? { leaseSec: Number(values.lease) } : {}),
-					});
-					console.log(
-						values.json
-							? JSON.stringify(r.task, null, 2)
-							: r.task
-								? `Claimed ${r.task.id}: ${r.task.title}`
-								: "No ready task to claim.",
-					);
-				} else if (sub === "done") {
-					const r = await client.call<{
-						task: import("./http/wire.ts").LaneTaskInfo;
-					}>("lanes.complete", {
-						taskId: positionals[1],
-						...(values.result ? { result: values.result } : {}),
-					});
-					console.log(
-						values.json
-							? JSON.stringify(r.task, null, 2)
-							: `Done ${r.task.id}: ${r.task.title}`,
-					);
-				} else if (sub === "fail") {
-					const r = await client.call<{
-						task: import("./http/wire.ts").LaneTaskInfo;
-					}>("lanes.fail", {
-						taskId: positionals[1],
-						...(values.error ? { error: values.error } : {}),
-					});
-					console.log(
-						values.json
-							? JSON.stringify(r.task, null, 2)
-							: `${r.task.id} -> ${r.task.status}`,
-					);
-				} else if (sub === "requeue" || sub === "cancel") {
-					const r = await client.call<{
-						task: import("./http/wire.ts").LaneTaskInfo;
-					}>(sub === "requeue" ? "lanes.requeue" : "lanes.cancel", {
-						taskId: positionals[1],
-					});
-					console.log(
-						values.json
-							? JSON.stringify(r.task, null, 2)
-							: `${r.task.id} -> ${r.task.status}`,
-					);
-				} else {
-					fail(`unknown lane subcommand "${sub}"`);
-				}
-			} finally {
-				client.close();
-			}
 			return;
 		}
-		case "schedule": {
-			const { values, positionals } = parseArgs({
-				args: rest,
-				options: {
-					name: { type: "string" },
-					kind: { type: "string" },
-					expr: { type: "string" },
-					interval: { type: "string" },
-					target: { type: "string" },
-					prompt: { type: "string" },
-					json: { type: "boolean" },
-					help: { type: "boolean", short: "h" },
-				},
-				allowPositionals: true,
-			});
-			const sub = positionals[0] ?? "list";
-			if (values.help) {
-				console.log(
-					"usage: pulsar schedule list | create --name <n> [--kind cron|heartbeat] [--expr '*/5 * * * *'] [--interval 60] --target <addr> --prompt <p> | pause <id> | resume <id> | trigger <id> | delete <id> | runs <id>",
-				);
-				return;
-			}
-			const client = await operatorClient();
-			const fmt = await loadFormat();
-			try {
-				if (sub === "list") {
-					const r = await client.call<{
-						items: import("./http/wire.ts").ScheduleInfo[];
-					}>("schedules.list", {});
-					console.log(
-						values.json
-							? JSON.stringify(r.items, null, 2)
-							: fmt.schedulesText(r.items, style),
-					);
-				} else if (sub === "create") {
-					const r = await client.call<{
-						schedule: import("./http/wire.ts").ScheduleInfo;
-					}>("schedules.create", {
-						name: values.name ?? positionals[1] ?? "schedule",
-						kind: values.kind === "heartbeat" ? "heartbeat" : "cron",
-						...(values.expr ? { expr: values.expr } : {}),
-						...(values.interval
-							? { intervalSec: Number(values.interval) }
-							: {}),
-						target: values.target ?? "",
-						prompt: values.prompt ?? "",
-					});
-					console.log(
-						values.json
-							? JSON.stringify(r.schedule, null, 2)
-							: fmt.schedulesText([r.schedule], style),
-					);
-				} else if (sub === "pause" || sub === "resume") {
-					const r = await client.call<{
-						schedule: import("./http/wire.ts").ScheduleInfo;
-					}>(sub === "pause" ? "schedules.pause" : "schedules.resume", {
-						id: positionals[1],
-					});
-					console.log(
-						values.json
-							? JSON.stringify(r.schedule, null, 2)
-							: fmt.schedulesText([r.schedule], style),
-					);
-				} else if (sub === "trigger") {
-					const r = await client.call<{
-						run: import("./http/wire.ts").ScheduleRunInfo;
-					}>("schedules.trigger", { id: positionals[1] });
-					console.log(
-						values.json
-							? JSON.stringify(r.run, null, 2)
-							: fmt.scheduleRunsText(positionals[1] ?? "", [r.run], style),
-					);
-				} else if (sub === "delete") {
-					await client.call("schedules.delete", { id: positionals[1] });
-					console.log(`Deleted ${positionals[1]}.`);
-				} else if (sub === "runs") {
-					const r = await client.call<{
-						items: import("./http/wire.ts").ScheduleRunInfo[];
-					}>("schedules.runs", { id: positionals[1] });
-					console.log(
-						values.json
-							? JSON.stringify(r.items, null, 2)
-							: fmt.scheduleRunsText(positionals[1] ?? "", r.items, style),
-					);
-				} else {
-					fail(`unknown schedule subcommand "${sub}"`);
-				}
-			} finally {
-				client.close();
-			}
+		case "lane":
+			await runLaneCommand(rest);
 			return;
-		}
-		case "workflow": {
-			const { values, positionals } = parseArgs({
-				args: rest,
-				options: {
-					args: { type: "string" },
-					json: { type: "boolean" },
-					help: { type: "boolean", short: "h" },
-				},
-				allowPositionals: true,
-			});
-			const sub = positionals[0] ?? "list";
-			if (values.help) {
-				console.log(
-					'usage: pulsar workflow list | run <name> [--args \'{"key":"val"}\'] | runs [name]',
-				);
-				return;
-			}
-			const client = await operatorClient();
-			const fmt = await loadFormat();
-			try {
-				if (sub === "list") {
-					const [list, runs] = await Promise.all([
-						client.call<{ items: import("./http/wire.ts").WorkflowInfo[] }>(
-							"workflows.list",
-							{},
-						),
-						client.call<{ items: import("./http/wire.ts").WorkflowRunInfo[] }>(
-							"workflows.runs",
-							{ limit: 10 },
-						),
-					]);
-					console.log(
-						values.json
-							? JSON.stringify(
-									{ workflows: list.items, runs: runs.items },
-									null,
-									2,
-								)
-							: fmt.workflowsText(list.items, runs.items, style),
-					);
-				} else if (sub === "run") {
-					const parsedArgs = values.args
-						? (JSON.parse(values.args) as Record<string, unknown>)
-						: {};
-					const r = await client.call<{
-						run: import("./http/wire.ts").WorkflowRunInfo;
-					}>("workflows.run", {
-						name: positionals[1],
-						args: parsedArgs,
-					});
-					console.log(
-						values.json
-							? JSON.stringify(r.run, null, 2)
-							: `${r.run.name} (${r.run.id}) -> ${r.run.status} (exit ${r.run.exitCode ?? "?"})\n${r.run.stdout}${r.run.stderr}`,
-					);
-				} else if (sub === "runs") {
-					const r = await client.call<{
-						items: import("./http/wire.ts").WorkflowRunInfo[];
-					}>("workflows.runs", {
-						...(positionals[1] ? { name: positionals[1] } : {}),
-					});
-					console.log(
-						values.json
-							? JSON.stringify(r.items, null, 2)
-							: fmt.workflowsText([], r.items, style),
-					);
-				} else {
-					fail(`unknown workflow subcommand "${sub}"`);
-				}
-			} finally {
-				client.close();
-			}
+		case "schedule":
+			await runScheduleCommand(rest);
 			return;
-		}
+		case "workflow":
+			await runWorkflowCommand(rest);
+			return;
 		case "guardrails": {
 			const { values, positionals } = parseArgs({
 				args: rest,
@@ -1831,8 +1378,7 @@ async function main(argv: string[]) {
 				return;
 			}
 			const sub = positionals[0] ?? "list";
-			const client = await operatorClient();
-			try {
+			await withOperatorClient(async (client) => {
 				if (sub === "list") {
 					const r = await client.call<{
 						rules: import("./http/wire.ts").CommandRule[];
@@ -1882,100 +1428,12 @@ async function main(argv: string[]) {
 				} else {
 					fail(usage);
 				}
-			} finally {
-				client.close();
-			}
+			});
 			return;
 		}
-		case "attach": {
-			const { values, positionals } = parseArgs({
-				args: rest,
-				options: {
-					shell: { type: "boolean" },
-					ssh: { type: "boolean" },
-					json: { type: "boolean" },
-					help: { type: "boolean", short: "h" },
-				},
-				allowPositionals: true,
-			});
-			const usage = "usage: pulsar attach <agent:...> [--shell] [--ssh]";
-			if (values.help) {
-				console.log(usage);
-				return;
-			}
-			const [target] = positionals;
-			if (!target) fail(usage);
-			const client = await operatorClient();
-			let info: import("./http/wire.ts").TerminalAttachInfo;
-			try {
-				info = await client.call<import("./http/wire.ts").TerminalAttachInfo>(
-					"agent.attach_info",
-					{ agent: target },
-				);
-			} finally {
-				client.close();
-			}
-			if (values.json) {
-				console.log(JSON.stringify(info));
-				return;
-			}
-			if (!info.local) {
-				if (info.machine.startsWith("-"))
-					fail(`Invalid machine name "${info.machine}".`);
-				const tmuxTarget = info.tmuxSession ?? info.tmuxPane;
-				const remoteCmd =
-					!values.shell && tmuxTarget
-						? info.tmuxSession && info.tmuxPane
-							? `tmux attach-session -t ${shQuote(info.tmuxSession)} \\; select-pane -t ${shQuote(info.tmuxPane)}`
-							: `tmux attach-session -t ${shQuote(tmuxTarget)}`
-						: info.cwd
-							? `cd ${shQuote(info.cwd)} && exec \${SHELL:-/bin/sh}`
-							: `exec \${SHELL:-/bin/sh}`;
-				if (values.ssh) {
-					const code = await new Promise<number>((resolve, reject) => {
-						const child = spawn("ssh", ["-t", "--", info.machine, remoteCmd], {
-							stdio: "inherit",
-						});
-						child.on("error", reject);
-						child.on("close", (c) => resolve(c ?? 0));
-					});
-					process.exitCode = code;
-					return;
-				}
-				console.log(
-					`Agent ${agentAddr(info.agentName)} is on ${info.machine}.\nRun:\n  ssh -t -- ${shQuote(info.machine)} ${shQuote(remoteCmd)}`,
-				);
-				return;
-			}
-			const cmd: [string, string[]] | null =
-				!values.shell && info.tmuxPane
-					? ["tmux", ["attach-session", "-t", info.tmuxPane]]
-					: info.cwd
-						? [
-								process.env.SHELL ||
-									(process.platform === "win32" ? "powershell.exe" : "/bin/sh"),
-								[],
-							]
-						: null;
-			if (!cmd) {
-				fail(
-					`Agent ${agentAddr(info.agentName)} has neither a tmux pane nor a working directory.`,
-				);
-			}
-			const [exe, args] = cmd;
-			const code = await new Promise<number>((resolve, reject) => {
-				const child = spawn(exe, args, {
-					...(values.shell || !info.tmuxPane
-						? { cwd: info.cwd ?? undefined }
-						: {}),
-					stdio: "inherit",
-				});
-				child.on("error", reject);
-				child.on("close", (c) => resolve(c ?? 0));
-			});
-			process.exitCode = code;
+		case "attach":
+			await runAttachCommand(rest);
 			return;
-		}
 		default:
 			fail(`unknown command "${command}". Run pulsar --help.`);
 	}

@@ -476,3 +476,7 @@ export function protocolRange(v: unknown): [number, number] | null {
 		? [a as number, b as number]
 		: null;
 }
+
+export function jitter(ms: number) {
+	return Math.round(ms * (0.8 + Math.random() * 0.4));
+}

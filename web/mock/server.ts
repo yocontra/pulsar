@@ -1,33 +1,12 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { canonicalJson } from "../../src/canonical.ts";
-import {
-	type ClientErrorReport,
-	ClientErrors,
-	clientErrorNote,
-} from "../../src/diagnostics/client-errors.ts";
-import {
-	CLIENT_ERROR_MAX_BYTES,
-	parseClientError,
-} from "../../src/diagnostics/client-errors-schema.ts";
+import { clientErrorNote } from "../../src/diagnostics/client-errors.ts";
 import type {
-	CommandRule,
 	FileWriteResult,
-	ForgeIssueItem,
-	ForgeProvider,
 	GitMergeResult,
 	GitSuggestResult,
-	HitlAnswer,
-	HitlRequestInfo,
-	IntegrationsStatus,
-	LaneDetail,
-	LaneSummary,
-	LaneTaskInfo,
-	ScheduleInfo,
-	ScheduleRunInfo,
-	WorkflowInfo,
-	WorkflowRunInfo,
 } from "../../src/http/wire.ts";
 import { generateVapidKeys } from "../../src/push/webpush.ts";
 import { RpcError } from "../../src/rpc.ts";
@@ -71,14 +50,11 @@ import {
  *   PULSAR_MOCK_STREAM=0             # open sessions stop growing
  */
 import { splitAddress } from "../../src/service/pool.ts";
-import { type TurnSummary, turnNotice } from "../../src/service/push-copy.ts";
 import { UserSessions } from "../../src/service/user-sessions.ts";
 import { isAutoTag } from "../../src/tags.ts";
 import { serveStatic } from "../../src/transport/static.ts";
 import { validImageRefs } from "../../src/upload-images.ts";
 import type {
-	AgentControlPolicy,
-	AgentProfile,
 	AgentRow,
 	AgentSort,
 	AgentsPage,
@@ -86,50 +62,28 @@ import type {
 	ApprovalDecision,
 	AttentionItem,
 	AttentionList,
-	CommitAttribution,
 	DeliveredMessage,
 	DryRun,
 	Facet,
 	FacetKey,
 	FacetsResponse,
-	Feature,
-	FleetStatus,
 	Hello,
 	InteractionAnswer,
-	LimitWarning,
-	ListUpdate,
 	MachineCount,
-	ManageAgentResult,
 	Message,
 	Page,
 	Priority,
-	Receipt,
 	ReceiptRow,
 	ReceiptState,
 	ReceiptsPage,
-	RepoScript,
 	Rollup,
-	RoomDetail,
-	RoomKind,
-	RoomMemberInfo,
-	RoomMessageInfo,
-	RoomRole,
-	RoomSummary,
-	ScriptRunResult,
 	SearchResponse,
 	SecurityNotice,
 	SendDone,
-	ServerEventName,
-	ServerEvents,
 	StopResult,
-	Subscription,
-	TerminalMode,
-	TerminalOpenParams,
-	TerminalSessionInfo,
 	TreeGroup,
 	TreeNode,
 	TreeSort,
-	TurnCheckpoint,
 	UsagePeriod,
 	UserSessionInfo,
 	Wake,
@@ -140,12 +94,8 @@ import {
 	putFile,
 	searchFiles,
 } from "./attachments.ts";
-import {
-	changeFile,
-	changesSummary,
-	editChanges,
-	resetChanges,
-} from "./changes.ts";
+import { handleBackdoorRoutes } from "./backdoors.ts";
+import { changeFile, changesSummary } from "./changes.ts";
 import {
 	mockCommands,
 	mockModes,
@@ -162,18 +112,11 @@ import {
 	machineByName,
 	machineReason,
 	machines,
-	makeAgent,
-	makeApproval,
-	makeInteraction,
 	OMP_BLOCKS,
-	rng,
 } from "./data.ts";
-import {
-	diagnosticsList,
-	machineDiagnostics,
-	mockDiagnostics,
-} from "./diagnostics.ts";
+import { diagnosticsList, machineDiagnostics } from "./diagnostics.ts";
 import { mockContent, mockImage, mockTree } from "./files.ts";
+import { handleFlightDeckRoutes, mockHitl } from "./flightdeck.ts";
 import {
 	GitMockError,
 	gitCommit,
@@ -182,28 +125,77 @@ import {
 	gitPrDetails,
 	gitPush,
 	gitStatus,
-	resetGit,
 } from "./git.ts";
+import {
+	ApiError,
+	address,
+	agentOr404,
+	apiError,
+	badRequest,
+	CONFIRM_ABOVE,
+	CSP,
+	canStop,
+	clientErrorState,
+	conversationTitles,
+	FEATURES,
+	faultError,
+	faultFor,
+	faultsState,
+	fileEdits,
+	HARNESS_NAMES,
+	has,
+	holdFor,
+	identityState,
+	intParam,
+	json,
+	jsonBody,
+	LOCAL,
+	LOGIN,
+	MAX_DRIFT,
+	mockRead,
+	notFound,
+	PORT,
+	rand,
+	rtTouch,
+	STEADY,
+	sentByClientId,
+	servedBuild,
+	sha256,
+	TOKEN_MS,
+	transcriptHolds,
+	turnRefs,
+	WAKES,
+	web,
+} from "./http.ts";
 import { CHART, SAMPLE_PDF, SCREENSHOT } from "./images.ts";
-import { issueControl, issueDetails } from "./issues.ts";
+import { issueDetails } from "./issues.ts";
 import { launchRoute } from "./launch.ts";
 import {
-	prReview,
-	prReviewAct,
-	prReviewControl,
-	prReviewFile,
-	resetPrReview,
-} from "./prreview.ts";
+	handleObservatoryRoutes,
+	mockIntegrationsState,
+} from "./observatory.ts";
+import { prReview, prReviewAct, prReviewFile } from "./prreview.ts";
 import {
 	enqueue,
 	QueueMockError,
 	queueAct,
 	queueList,
-	queueReset,
-	type SeedItem,
 	stateForWake,
 } from "./queue.ts";
+import { handleRoomsRoutes, setRoomsRowHelper } from "./rooms.ts";
 import { searchMessages, warmSearch } from "./search.ts";
+import {
+	broadcastAttention,
+	codexPlans,
+	frame,
+	openStream,
+	parseSubscription,
+	refresh,
+	setSseDeps,
+	setSubscription,
+	streams,
+	write,
+} from "./sse.ts";
 import {
 	forParentBody,
 	subagentById,
@@ -211,968 +203,20 @@ import {
 	subagentList,
 	subagentTranscript,
 } from "./subagents.ts";
+import { handleTerminalRoutes } from "./terminals.ts";
 import {
 	appendLine,
 	appendOperatorTurn,
 	findImage,
-	logFor,
 	page as transcriptPage,
-	step as transcriptStep,
 } from "./transcript.ts";
 import {
 	agentUsage,
-	mockUsage,
 	setLimitSettings,
 	setPrice,
 	usageLimits,
 	usageReport,
 } from "./usage.ts";
-
-/** How the app names each harness ("handed to Claude Code"). */
-const HARNESS_NAMES: Record<string, string> = {
-	claude: "Claude Code",
-	codex: "Codex",
-	opencode: "OpenCode",
-};
-
-const PORT = Number(process.env.PULSAR_MOCK_PORT ?? 47337);
-const STATIC = resolve(import.meta.dir, "../../dist/web");
-const LIVE = process.env.PULSAR_MOCK_LIVE !== "0";
-/** PULSAR_MOCK_STREAM=0: an open session does not grow (still screenshots). */
-const STREAM = process.env.PULSAR_MOCK_STREAM !== "0";
-/** The daemon's CSP (src/transport/http.ts). */
-const CSP =
-	process.env.PULSAR_MOCK_CSP ??
-	"default-src 'self'; script-src 'self'; img-src 'self' data: blob:; frame-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
-
-/** The daemon's features (src/service/app.ts), plus any from PULSAR_MOCK_FEATURES. */
-const mockRead = new Map<string, number>();
-const FEATURES: Feature[] = [
-	"catch-up",
-	...new Set<Feature>([
-		"tree",
-		"facets",
-		"send",
-		"events",
-		"transcripts",
-		"receipts",
-		"stop",
-		"approvals",
-		"push",
-		"usage",
-		"attachments",
-		"launch",
-		"git",
-		"issues",
-		"search",
-		"search-saved",
-		"prreview",
-		"diagnostics",
-		"rooms",
-		"lanes",
-		"hitl",
-		"guardrails",
-		...((process.env.PULSAR_MOCK_FEATURES ?? "")
-			.split(",")
-			.map((f) => f.trim())
-			.filter(Boolean) as Feature[]),
-	]),
-];
-const has = (f: Feature) => FEATURES.includes(f);
-
-/**
- * Like the daemon's drivers: never offline agents, and a Claude session only
- * inside tmux (about half of them here, picked by id).
- */
-function canStop(a: { id: string; harness: string; status: string }) {
-	if (!has("stop") || a.status === "offline") return false;
-	if (a.harness !== "claude") return true;
-	let h = 0;
-	for (const ch of a.id) h = (h + ch.charCodeAt(0)) % 997;
-	return h % 2 === 0;
-}
-
-const LOCAL = "studio";
-const LOGIN = "you@example.com";
-const CONFIRM_ABOVE = 25;
-const MAX_DRIFT = 0.05;
-const TOKEN_MS = 10 * 60_000;
-const WAKES: Wake[] = ["wakes", "inbox-only", "held", "refuses", "queued"];
-
-const rand = rng(77);
-/**
- * No random delivery failures (the e2e config sets it): which send draws the
- * 2% depends on test order and timing, so a test's own send could fail.
- */
-const STEADY = process.env.PULSAR_MOCK_STEADY === "1";
-
-class ApiError extends Error {
-	constructor(
-		readonly status: number,
-		readonly code: string,
-		message: string,
-		readonly extra: Record<string, unknown> = {},
-	) {
-		super(message);
-	}
-}
-const badRequest = (m: string) => new ApiError(400, "bad_request", m);
-const notFound = (m: string) => new ApiError(404, "not_found", m);
-
-// ------------------------------------------------------------------ rows
-
-function address(a: MockAgent) {
-	return `${a.machineId}/${a.id}`;
-}
-
-const conversationTitles = new Map<string, string | null>();
-let mockControlPolicy: AgentControlPolicy = "confirm";
-const fileEdits = new Map<string, string>();
-const sha256 = (text: string) =>
-	createHash("sha256").update(text, "utf8").digest("hex");
-
-function defaultMockIntegrations(): IntegrationsStatus {
-	return {
-		llm: {
-			configured: false,
-			baseUrl: "https://api.openai.com/v1",
-			model: "gpt-4o-mini",
-			source: "none",
-		},
-		forges: {
-			gh: { installed: true, loggedIn: true },
-			glab: { installed: true, loggedIn: true },
-			linear: { configured: false, source: "none" },
-			jira: { configured: false, baseUrl: null, email: null, source: "none" },
-		},
-	};
-}
-let mockIntegrations: IntegrationsStatus = defaultMockIntegrations();
-
-const MOCK_FORGE_ISSUES: ForgeIssueItem[] = [
-	{
-		id: "github:1378",
-		provider: "github",
-		key: "#1378",
-		number: 1378,
-		title: "Token refresh races with logout",
-		state: "open",
-		url: "https://github.com/acme/apparish/issues/1378",
-		labels: ["bug", "auth", "good first issue"],
-		branchSuggestion: "fix/1378-token-refresh-races-with-logout",
-		project: "acme/apparish",
-		body: "When a refresh is in flight and the user logs out, the old token is written back.",
-	},
-	{
-		id: "gitlab:42",
-		provider: "gitlab",
-		key: "!42",
-		number: 42,
-		title: "Preserve SSE cursor across reconnects",
-		state: "open",
-		url: "https://gitlab.com/acme/apparish/-/issues/42",
-		labels: ["reliability", "sse"],
-		branchSuggestion: "fix/42-preserve-sse-cursor-across-reconnects",
-		project: "acme/apparish",
-		body: "Reconnect resumes from last event sequence rather than re-streaming from byte 0.",
-	},
-	{
-		id: "linear:ENG-104",
-		provider: "linear",
-		key: "ENG-104",
-		title: "Zero-downtime passkey rotation",
-		state: "open",
-		url: "https://linear.app/acme/issue/ENG-104",
-		labels: ["security", "passkey"],
-		branchSuggestion: "feat/eng-104-zero-downtime-passkey-rotation",
-		project: "ENG",
-		body: "Allow enrolling a replacement passkey before removing the previous credential.",
-	},
-	{
-		id: "jira:OPS-88",
-		provider: "jira",
-		key: "OPS-88",
-		title: "Audit stale worktree prune metrics",
-		state: "open",
-		url: "https://acme.atlassian.net/browse/OPS-88",
-		labels: ["ops", "worktree"],
-		branchSuggestion: "chore/ops-88-audit-stale-worktree-prune-metrics",
-		project: "OPS",
-		body: "Emit counter when linked worktrees are cleaned up on PR merge.",
-	},
-];
-const SEED_PROFILES: AgentProfile[] = [
-	{
-		id: "prof_implementer",
-		name: "Implementer",
-		harness: "claude",
-		model: null,
-		effort: "high",
-		mode: null,
-		worktree: true,
-		copyEnv: true,
-		tags: ["role:implementer"],
-		promptPrefix: null,
-		setupCmd: "bun install --frozen-lockfile",
-		updatedAt: Date.now() - 86_400_000,
-	},
-	{
-		id: "prof_verifier",
-		name: "Adversarial Verifier",
-		harness: "codex",
-		model: null,
-		effort: "high",
-		mode: "plan",
-		worktree: true,
-		copyEnv: true,
-		tags: ["role:verifier"],
-		promptPrefix: "Review critically and verify edge cases.",
-		setupCmd: null,
-		updatedAt: Date.now() - 43_200_000,
-	},
-	{
-		id: "prof_quickfix",
-		name: "Quick Fix",
-		harness: "claude",
-		model: null,
-		effort: "medium",
-		mode: null,
-		worktree: false,
-		copyEnv: true,
-		tags: ["role:fixer"],
-		promptPrefix: null,
-		setupCmd: null,
-		updatedAt: Date.now() - 3_600_000,
-	},
-];
-const mockProfiles = new Map<string, AgentProfile>(
-	SEED_PROFILES.map((p) => [p.id, { ...p }]),
-);
-
-function mockScriptsFor(a: MockAgent): RepoScript[] {
-	if (!a.project || a.project.includes("plain-folder")) return [];
-	return [
-		{
-			id: "pkg:test",
-			source: "package.json",
-			name: "test",
-			command: "bun test",
-			runner: "bun",
-		},
-		{
-			id: "pkg:build",
-			source: "package.json",
-			name: "build",
-			command: "bun run build",
-			runner: "bun",
-		},
-		{
-			id: "pkg:check",
-			source: "package.json",
-			name: "check",
-			command: "bun run check",
-			runner: "bun",
-		},
-		{
-			id: "make:lint",
-			source: "Makefile",
-			name: "lint",
-			command: "biome check .",
-			runner: "make",
-		},
-	];
-}
-
-const mockCheckpoints = new Map<string, TurnCheckpoint[]>();
-const mockCommits = new Map<string, CommitAttribution[]>();
-let mockCpSeq = 10;
-
-interface MockTerminal {
-	info: TerminalSessionInfo;
-	buffer: string;
-	lineBuf: string;
-	lastWasCr: boolean;
-	listeners: Set<(event: string, data: unknown) => void>;
-}
-const mockTerminals = new Map<string, MockTerminal>();
-let mockTermSeq = 0;
-
-function emitTerminal(t: MockTerminal, event: string, data: unknown) {
-	for (const fn of [...t.listeners]) fn(event, data);
-}
-
-function appendTerminalChunk(t: MockTerminal, chunk: string) {
-	t.buffer = (t.buffer + chunk).slice(-16384);
-	emitTerminal(t, "data", { chunk });
-}
-
-function pickCommitEventId(a: MockAgent): string {
-	const evs = logFor(a).events;
-	const hit = [...evs]
-		.reverse()
-		.find((e) => e.kind === "text" && e.role === "assistant");
-	return hit?.id ?? `${a.id}#1`;
-}
-
-function seedObservatory() {
-	mockCheckpoints.clear();
-	mockCommits.clear();
-	mockCpSeq = 10;
-	for (const t of mockTerminals.values()) {
-		emitTerminal(t, "close", {});
-	}
-	mockTerminals.clear();
-	mockTermSeq = 0;
-	const now = Date.now();
-	const codexEvent = pickCommitEventId(FIX.codex);
-	const authEvent = pickCommitEventId(FIX.auth);
-	mockCheckpoints.set(FIX.codex.id, [
-		{
-			id: "cp_codex_2",
-			agentId: FIX.codex.id,
-			agentName: FIX.codex.name,
-			repoRoot: "~/Projects/apparish",
-			eventId: codexEvent,
-			label: "After webhook idempotency guard",
-			ref: `refs/pulsar/checkpoints/${FIX.codex.id.replace(/[:/]/g, "_")}/cp_codex_2`,
-			commitSha: "a4c91e27b3d80f12e9a411c6b78d0e3f5512a9b0",
-			treeSha: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
-			filesChanged: 3,
-			createdAt: now - 180_000,
-		},
-		{
-			id: "cp_codex_1",
-			agentId: FIX.codex.id,
-			agentName: FIX.codex.name,
-			repoRoot: "~/Projects/apparish",
-			label: "Initial billing audit snapshot",
-			ref: `refs/pulsar/checkpoints/${FIX.codex.id.replace(/[:/]/g, "_")}/cp_codex_1`,
-			commitSha: "7e21d049c5a18b34f012e9b8a6c4d2e1f0987654",
-			treeSha: "9e21d049c5a18b34f012e9b8a6c4d2e1f0987654",
-			filesChanged: 1,
-			createdAt: now - 600_000,
-		},
-	]);
-	mockCheckpoints.set(FIX.auth.id, [
-		{
-			id: "cp_auth_1",
-			agentId: FIX.auth.id,
-			agentName: FIX.auth.name,
-			repoRoot: "~/Projects/apparish",
-			eventId: authEvent,
-			label: "Before mutex refactor",
-			ref: `refs/pulsar/checkpoints/${FIX.auth.id.replace(/[:/]/g, "_")}/cp_auth_1`,
-			commitSha: "c81f3a90d2e41b67a09876543210fedcba987654",
-			treeSha: "d81f3a90d2e41b67a09876543210fedcba987654",
-			filesChanged: 2,
-			createdAt: now - 320_000,
-		},
-	]);
-	mockCommits.set(FIX.codex.id, [
-		{
-			sha: "a4c91e27b3d80f12e9a411c6b78d0e3f5512a9b0",
-			shortSha: "a4c91e2",
-			repoRoot: "~/Projects/apparish",
-			agentId: FIX.codex.id,
-			agentName: FIX.codex.name,
-			harness: FIX.codex.harness,
-			machine: FIX.codex.machine,
-			branch: FIX.codex.branch ?? undefined,
-			eventId: codexEvent,
-			summary: "Guard billing webhook retries with idempotency key",
-			recordedAt: now - 240_000,
-		},
-		{
-			sha: "7e21d049c5a18b34f012e9b8a6c4d2e1f0987654",
-			shortSha: "7e21d04",
-			repoRoot: "~/Projects/apparish",
-			agentId: FIX.codex.id,
-			agentName: FIX.codex.name,
-			harness: FIX.codex.harness,
-			machine: FIX.codex.machine,
-			branch: FIX.codex.branch ?? undefined,
-			summary: "Add invoice replay regression test",
-			recordedAt: now - 540_000,
-		},
-	]);
-	mockCommits.set(FIX.auth.id, [
-		{
-			sha: "c81f3a90d2e41b67a09876543210fedcba987654",
-			shortSha: "c81f3a9",
-			repoRoot: "~/Projects/apparish",
-			agentId: FIX.auth.id,
-			agentName: FIX.auth.name,
-			harness: FIX.auth.harness,
-			machine: FIX.auth.machine,
-			branch: FIX.auth.branch ?? undefined,
-			eventId: authEvent,
-			summary: "Serialize concurrent token refresh behind Mutex",
-			recordedAt: now - 300_000,
-		},
-	]);
-}
-seedObservatory();
-
-interface MockRoom {
-	slug: string;
-	title: string;
-	goal: string | null;
-	kind: RoomKind;
-	createdBy: string;
-	createdByName: string;
-	archived: boolean;
-	createdAt: number;
-	updatedAt: number;
-	members: Map<string, RoomMemberInfo>;
-	messages: RoomMessageInfo[];
-	seq: number;
-}
-
-const mockRooms = new Map<string, MockRoom>();
-let mockRoomMsgSeq = 0;
-
-function extractMockMentions(body: string): string[] {
-	const found = new Set<string>();
-	for (const m of body.matchAll(/(?:^|[\s(])@([a-zA-Z0-9._:@/-]{1,64})/g)) {
-		const raw = m[1]?.replace(/[.,!?;:)]+$/, "");
-		if (raw) found.add(raw.toLowerCase());
-	}
-	return [...found];
-}
-
-function normalizeMockSlug(raw: string): string {
-	const clean = raw
-		.trim()
-		.replace(/^room:/, "")
-		.toLowerCase()
-		.replace(/[^a-z0-9_-]+/g, "-")
-		.replace(/^-+|-+$/g, "");
-	if (!clean) throw badRequest("Invalid room slug.");
-	return clean;
-}
-
-function defaultMockRoomTitle(slug: string): string {
-	return slug
-		.split(/[-_]+/)
-		.filter(Boolean)
-		.map((w) => w.slice(0, 1).toUpperCase() + w.slice(1))
-		.join(" ");
-}
-
-function enrichMockMember(m: RoomMemberInfo): RoomMemberInfo {
-	const a = agentById.get(m.memberId);
-	if (!a) return m;
-	return {
-		...m,
-		memberName: a.name,
-		harness: a.harness,
-		status: a.status,
-		machine: a.machine,
-		activity: a.activity,
-	};
-}
-
-function summarizeMockRoom(r: MockRoom): RoomSummary {
-	const members = [...r.members.values()].map(enrichMockMember);
-	const pinnedCount = r.messages.filter((m) => m.pinned).length;
-	const latestMessage = r.messages[r.messages.length - 1] ?? null;
-	return {
-		slug: r.slug,
-		title: r.title,
-		goal: r.goal,
-		kind: r.kind,
-		createdBy: r.createdBy,
-		createdByName: r.createdByName,
-		archived: r.archived,
-		createdAt: r.createdAt,
-		updatedAt: r.updatedAt,
-		memberCount: members.length,
-		messageCount: r.messages.length,
-		pinnedCount,
-		latestMessage,
-		members,
-	};
-}
-
-function broadcastRoom(ev: ServerEvents["room"]) {
-	for (const st of streams.values()) write(st, "room", ev);
-}
-
-function resolveMockRoomAgents(spec: string): MockAgent[] {
-	const trimmed = spec.trim();
-	if (!trimmed) return [];
-	if (trimmed.startsWith("select:")) {
-		const sel = parseSelector(trimmed.slice(7));
-		return agents
-			.filter((a) => !a.softArchived && matches(row(a), sel))
-			.slice(0, 8);
-	}
-	const raw = trimmed.startsWith("agent:") ? trimmed.slice(6) : trimmed;
-	const byId = agentById.get(raw);
-	if (byId) return [byId];
-	const lower = raw.toLowerCase();
-	const byName = agents.find((a) => a.name.toLowerCase() === lower);
-	return byName ? [byName] : [];
-}
-
-function seedMockRooms() {
-	mockRooms.clear();
-	mockRoomMsgSeq = 0;
-	const now = Date.now();
-
-	const addRoom = (input: {
-		slug: string;
-		title: string;
-		goal: string | null;
-		kind: RoomKind;
-		createdAt: number;
-		members: { agent?: MockAgent; id: string; name: string; role: RoomRole }[];
-		messages: {
-			from?: MockAgent;
-			fromKind: "agent" | "operator";
-			body: string;
-			pinned: boolean;
-			at: number;
-		}[];
-	}) => {
-		const r: MockRoom = {
-			slug: input.slug,
-			title: input.title,
-			goal: input.goal,
-			kind: input.kind,
-			createdBy: "operator",
-			createdByName: "you",
-			archived: false,
-			createdAt: input.createdAt,
-			updatedAt: input.createdAt,
-			members: new Map(),
-			messages: [],
-			seq: 0,
-		};
-		for (const m of input.members) {
-			r.members.set(m.id, {
-				roomSlug: input.slug,
-				memberId: m.id,
-				memberName: m.name,
-				role: m.role,
-				joinedAt: input.createdAt,
-				lastReadSeq: 0,
-				...(m.agent
-					? {
-							harness: m.agent.harness,
-							status: m.agent.status,
-							machine: m.agent.machine,
-							activity: m.agent.activity,
-						}
-					: {}),
-			});
-		}
-		for (const msg of input.messages) {
-			r.seq += 1;
-			mockRoomMsgSeq += 1;
-			const rm: RoomMessageInfo = {
-				id: `rm_${mockRoomMsgSeq}`,
-				roomSlug: input.slug,
-				seq: r.seq,
-				fromId: msg.from?.id ?? "operator",
-				fromName: msg.from?.name ?? "you",
-				fromHarness: msg.from?.harness ?? null,
-				fromKind: msg.fromKind,
-				body: msg.body,
-				mentions: extractMockMentions(msg.body),
-				replyTo: null,
-				pinned: msg.pinned,
-				createdAt: msg.at,
-			};
-			r.messages.push(rm);
-			r.updatedAt = msg.at;
-		}
-		mockRooms.set(r.slug, r);
-	};
-
-	addRoom({
-		slug: "swarm-auth-migration",
-		title: "Auth Migration Swarm",
-		goal: "Coordinate JWT refresh mutex, session storage migration, and E2E coverage across auth + billing.",
-		kind: "swarm",
-		createdAt: now - 1_800_000,
-		members: [
-			{ id: "operator", name: "you", role: "operator" },
-			{
-				agent: FIX.auth,
-				id: FIX.auth.id,
-				name: FIX.auth.name,
-				role: "coordinator",
-			},
-			{
-				agent: FIX.codex,
-				id: FIX.codex.id,
-				name: FIX.codex.name,
-				role: "verifier",
-			},
-			{ agent: FIX.omp, id: FIX.omp.id, name: FIX.omp.name, role: "worker" },
-		],
-		messages: [
-			{
-				fromKind: "operator",
-				body: "@all Swarm kickoff: serialize token refresh behind Mutex and validate billing webhook idempotency.",
-				pinned: true,
-				at: now - 1_750_000,
-			},
-			{
-				from: FIX.auth,
-				fromKind: "agent",
-				body: `Serialized token refresh behind Mutex; 12 unit tests passing. @${FIX.codex.name} please verify PR #1402 edge cases.`,
-				pinned: false,
-				at: now - 920_000,
-			},
-			{
-				from: FIX.codex,
-				fromKind: "agent",
-				body: `Brief: Billing webhook idempotency holds under concurrent refresh; handing off main cleanup check to @${FIX.omp.name}.`,
-				pinned: true,
-				at: now - 420_000,
-			},
-		],
-	});
-
-	addRoom({
-		slug: "committee-storage-engine",
-		title: "Committee: Storage Engine",
-		goal: "Compare SQLite WAL vs append-only JSONL for room persistence, replay, and crash recovery.",
-		kind: "committee",
-		createdAt: now - 3_600_000,
-		members: [
-			{ id: "operator", name: "you", role: "operator" },
-			{ agent: FIX.auth, id: FIX.auth.id, name: FIX.auth.name, role: "member" },
-			{
-				agent: FIX.codex,
-				id: FIX.codex.id,
-				name: FIX.codex.name,
-				role: "member",
-			},
-			{ agent: FIX.omp, id: FIX.omp.id, name: FIX.omp.name, role: "member" },
-		],
-		messages: [
-			{
-				fromKind: "operator",
-				body: "@all Committee debate started. Topic: SQLite WAL vs append-only JSONL for bus room history. Read-only analysis only.",
-				pinned: true,
-				at: now - 3_500_000,
-			},
-			{
-				from: FIX.codex,
-				fromKind: "agent",
-				body: "SQLite WAL provides atomic sequence numbering and indexed sinceSeq queries without scanning entire logs.",
-				pinned: false,
-				at: now - 2_900_000,
-			},
-		],
-	});
-
-	addRoom({
-		slug: "ops-release",
-		title: "Ops Release",
-		goal: "Track release build budgets, check-dist metrics, and pre-ship smoke checks.",
-		kind: "room",
-		createdAt: now - 5_400_000,
-		members: [
-			{ id: "operator", name: "you", role: "operator" },
-			{ agent: FIX.auth, id: FIX.auth.id, name: FIX.auth.name, role: "member" },
-			{ agent: FIX.omp, id: FIX.omp.id, name: FIX.omp.name, role: "member" },
-		],
-		messages: [
-			{
-				from: FIX.omp,
-				fromKind: "agent",
-				body: "Session routing cleanup verified on main; ready for final smoke check.",
-				pinned: false,
-				at: now - 4_800_000,
-			},
-		],
-	});
-}
-seedMockRooms();
-
-interface MockLaneState {
-	lane: Omit<LaneSummary, "counts">;
-	tasks: LaneTaskInfo[];
-}
-
-const mockLanes = new Map<string, MockLaneState>();
-const mockSchedules = new Map<string, ScheduleInfo>();
-const mockScheduleRuns = new Map<string, ScheduleRunInfo[]>();
-const mockWorkflows = new Map<string, WorkflowInfo>();
-let mockWorkflowRuns: WorkflowRunInfo[] = [];
-let mockFdSeq = 0;
-
-function summarizeLane(state: MockLaneState): LaneSummary {
-	const counts: LaneSummary["counts"] = {
-		total: state.tasks.length,
-		pending: 0,
-		claimed: 0,
-		done: 0,
-		failed: 0,
-		cancelled: 0,
-	};
-	for (const t of state.tasks) counts[t.status]++;
-	return { ...state.lane, counts };
-}
-
-function seedMockFlightDeck() {
-	mockLanes.clear();
-	mockSchedules.clear();
-	mockScheduleRuns.clear();
-	mockWorkflows.clear();
-	mockWorkflowRuns = [];
-	mockFdSeq = 0;
-	const now = Date.now();
-	mockLanes.set("auth-rollout", {
-		lane: {
-			slug: "auth-rollout",
-			title: "Auth Migration Rollout",
-			goal: "Serialize token refresh behind Mutex and validate passkey renewal",
-			roomSlug: "swarm-auth-migration",
-			createdBy: "user:you",
-			createdAt: now - 3_600_000,
-			updatedAt: now - 120_000,
-			archivedAt: null,
-		},
-		tasks: [
-			{
-				id: "t_mutex",
-				laneSlug: "auth-rollout",
-				title: "Wrap refresh() in Mutex lock",
-				description:
-					"Prevent duplicate token refresh races across concurrent calls.",
-				status: "done",
-				priority: 20,
-				deps: [],
-				files: ["src/auth/refresh.ts"],
-				ownerId: "claude:auth-1",
-				ownerName: "apparish-auth",
-				leaseUntil: null,
-				attempts: 1,
-				maxAttempts: 3,
-				result: "Merged commit 9b7e4d2",
-				error: null,
-				createdAt: now - 3_500_000,
-				updatedAt: now - 900_000,
-			},
-			{
-				id: "t_verify",
-				laneSlug: "auth-rollout",
-				title: "Run adversarial concurrency check",
-				description: "Verify zero session revival during simultaneous logout.",
-				status: "claimed",
-				priority: 10,
-				deps: ["t_mutex"],
-				files: ["test/auth-refresh.test.ts"],
-				ownerId: "codex:app-1",
-				ownerName: "codex@apparish",
-				leaseUntil: now + 240_000,
-				attempts: 1,
-				maxAttempts: 3,
-				result: null,
-				error: null,
-				createdAt: now - 3_400_000,
-				updatedAt: now - 180_000,
-			},
-			{
-				id: "t_docs",
-				laneSlug: "auth-rollout",
-				title: "Update security runbook",
-				description: null,
-				status: "pending",
-				priority: 0,
-				deps: ["t_verify"],
-				files: ["docs/security.md"],
-				ownerId: null,
-				ownerName: null,
-				leaseUntil: null,
-				attempts: 0,
-				maxAttempts: 3,
-				result: null,
-				error: null,
-				createdAt: now - 3_300_000,
-				updatedAt: now - 3_300_000,
-			},
-		],
-	});
-	mockSchedules.set("sched_monitor", {
-		id: "sched_monitor",
-		name: "Swarm Monitor Heartbeat",
-		kind: "heartbeat",
-		expr: null,
-		intervalSec: 120,
-		target: "lane:auth-rollout",
-		prompt: "Reclaim expired leases and nudge stalled workers.",
-		skipIfBusy: true,
-		status: "active",
-		nextRunAt: now + 90_000,
-		lastRunAt: now - 30_000,
-		lastStatus: "ok",
-		lastError: null,
-		createdBy: "user:you",
-		createdAt: now - 1_800_000,
-		updatedAt: now - 30_000,
-	});
-	mockScheduleRuns.set("sched_monitor", [
-		{
-			id: "sr_1",
-			scheduleId: "sched_monitor",
-			startedAt: now - 30_000,
-			finishedAt: now - 29_950,
-			status: "ok",
-			detail: "pending=1, reclaimed=0",
-		},
-	]);
-	mockWorkflows.set("release-check", {
-		name: "release-check",
-		path: "~/.local/state/pulsar/workflows/release-check.ts",
-		description: "Verify clean git status, test matrix, and build budgets",
-		size: 842,
-		updatedAt: now - 7_200_000,
-	});
-	mockWorkflowRuns.push({
-		id: "wf_seed1",
-		name: "release-check",
-		args: {},
-		status: "ok",
-		exitCode: 0,
-		stdout: "release-check: all checks green (0 warnings)\n",
-		stderr: "",
-		startedAt: now - 600_000,
-		finishedAt: now - 598_000,
-		triggeredBy: "user:you",
-	});
-}
-seedMockFlightDeck();
-
-const mockHitl = new Map<string, HitlRequestInfo>();
-let mockGuardrails: CommandRule[] = [];
-
-function seedMockHitlAndGuardrails() {
-	mockHitl.clear();
-	const now = Date.now();
-	mockGuardrails = [
-		{
-			id: "gr_rm_rf",
-			pattern: "rm -rf /",
-			match: "prefix",
-			action: "deny",
-			reason: "Destructive root deletion blocked",
-			enabled: true,
-			createdAt: now - 7_200_000,
-			updatedAt: now - 7_200_000,
-		},
-		{
-			id: "gr_force_push",
-			pattern: "git push --force",
-			match: "contains",
-			action: "confirm",
-			reason: "Requires passkey confirmation before rewriting history",
-			enabled: true,
-			createdAt: now - 3_600_000,
-			updatedAt: now - 3_600_000,
-		},
-	];
-	const free = agents
-		.filter(
-			(a) =>
-				a.machineId === "studio" &&
-				a.status !== "offline" &&
-				!a.approval &&
-				!a.softArchived &&
-				!a.needs &&
-				!a.name.includes("<"),
-		)
-		.slice(0, 3);
-	const pick = (i: number) =>
-		free[i] ?? agents.find((a) => a.status !== "offline" && !a.softArchived)!;
-	const a0 = pick(0);
-	const a1 = pick(1);
-	const a2 = pick(2);
-	mockHitl.set("hitl_choices", {
-		id: "hitl_choices",
-		messageId: "m_hitl_1",
-		agentId: a0.id,
-		agentName: a0.name,
-		kind: "choices",
-		title: "Choose event store backend",
-		body: "Select the durable queue persistence engine for worker task replay.",
-		payload: {
-			kind: "choices",
-			title: "Choose event store backend",
-			options: [
-				{
-					id: "sqlite-wal",
-					label: "SQLite WAL",
-					description: "Single-file WAL with BEGIN IMMEDIATE atomic claims",
-					recommended: true,
-				},
-				{
-					id: "postgres",
-					label: "PostgreSQL",
-					description: "Requires external database daemon",
-				},
-				{
-					id: "jsonl",
-					label: "Append-only JSONL",
-					description: "Zero schema enforcement",
-				},
-			],
-			multi: false,
-			allowCustom: true,
-		},
-		status: "pending",
-		answer: null,
-		createdAt: now - 180_000,
-		answeredAt: null,
-	});
-	mockHitl.set("hitl_visual", {
-		id: "hitl_visual",
-		messageId: "m_hitl_2",
-		agentId: a1.id,
-		agentName: a1.name,
-		kind: "visual",
-		title: "Preview DAG Rollout Architecture",
-		body: "Review the proposed swarm lane flow before I create tasks.",
-		payload: {
-			kind: "visual",
-			title: "Preview DAG Rollout Architecture",
-			format: "html",
-			content:
-				"<h3>Swarm DAG Pipeline</h3><p>Schema migration -> API Mutex -> Web UI -> E2E Matrix</p><ul><li><strong>Zero overlaps:</strong> distinct owned files per worker</li><li><strong>Lease TTL:</strong> 300s auto-reclaim</li></ul>",
-		},
-		status: "pending",
-		answer: null,
-		createdAt: now - 120_000,
-		answeredAt: null,
-	});
-	mockHitl.set("hitl_secret", {
-		id: "hitl_secret",
-		messageId: "m_hitl_3",
-		agentId: a2.id,
-		agentName: a2.name,
-		kind: "secret",
-		title: "Secret: STRIPE_TEST_KEY",
-		body: "Need sandbox API key to run checkout integration tests.",
-		payload: {
-			kind: "secret",
-			title: "Secret: STRIPE_TEST_KEY",
-			name: "STRIPE_TEST_KEY",
-			envVar: "STRIPE_TEST_KEY",
-			reason: "Run checkout integration tests against Stripe sandbox",
-			ttlSec: 300,
-		},
-		status: "pending",
-		answer: null,
-		createdAt: now - 60_000,
-		answeredAt: null,
-	});
-}
-seedMockHitlAndGuardrails();
 
 /** A mock agent as the daemon's `AgentRow`. */
 function row(a: MockAgent): AgentRow {
@@ -1360,20 +404,6 @@ function page<T>(all: T[], cursor: string | null, limit: number): Page<T> {
 		total: all.length,
 		nextCursor: next < all.length ? encodeCursor(next) : null,
 	};
-}
-
-function intParam(
-	q: URLSearchParams,
-	name: string,
-	dflt: number,
-	max: number,
-): number {
-	const raw = q.get(name);
-	if (raw === null || raw === "") return dflt;
-	const n = Number(raw);
-	if (!Number.isInteger(n) || n < 1 || n > max)
-		throw badRequest(`${name}: expected an integer from 1 to ${max}`);
-	return n;
 }
 
 function enumParam<T extends string>(
@@ -2169,15 +1199,15 @@ function doSendOnce(input: SendInput): DryRun | SendDone {
 				if (st.push && st.sub.session === only.id)
 					write(st, "transcript", { agent: only.id, events: [e] });
 		};
-		if (faults.echoHold) {
+		if (faultsState.echoHold) {
 			// Held until the test releases it: lands after the response, always.
-			const h = holdFor(faults.echoHold);
+			const h = holdFor(faultsState.echoHold);
 			h.waiting++;
 			void h.gate.then(() => {
 				h.waiting--;
 				echo();
 			});
-		} else setTimeout(echo, faults.echoMs);
+		} else setTimeout(echo, faultsState.echoMs);
 	}
 	const receipts = [...s.receipts.values()];
 	return {
@@ -2270,800 +1300,6 @@ function advanceReceipts(now: number) {
 		}
 	}
 }
-
-// ------------------------------------------------------------------ SSE
-
-// A new one when the mock "restarts" (`POST /__mock/restart`).
-let BOOT_ID = `b${Date.now().toString(36)}`;
-const RETAIN_MS = 5 * 60_000;
-
-type TopicKind =
-	| "attention"
-	| "tree"
-	| "children"
-	| "agent"
-	| "query"
-	| "results"
-	| "receipts"
-	| "transcript"
-	| "queue";
-
-interface Computed {
-	event: ServerEventName;
-	full: Record<string, unknown>;
-	state: Map<string, string>;
-	diff: (prev: Map<string, string>) => Record<string, unknown> | null;
-}
-
-interface Stream {
-	id: string;
-	sub: Subscription;
-	/** Last sent comparison state per topic key. */
-	topics: Map<string, Map<string, string> | null>;
-	push: ((chunk: string) => void) | null;
-	detachedAt: number;
-	/** Ends the open response (mock only: a dropped connection). */
-	close?: () => void;
-}
-const streams = new Map<string, Stream>();
-let seq = 0;
-
-const EMPTY_SUB: Subscription = {
-	expanded: [],
-	window: null,
-	session: null,
-	query: null,
-	results: null,
-	receipts: [],
-};
-
-function topicKey(kind: TopicKind, ...args: string[]) {
-	return JSON.stringify([kind, ...args]);
-}
-
-function topicsOf(sub: Subscription): string[] {
-	const keys = [topicKey("attention")];
-	const filter = sub.window?.filter ?? "";
-	if (sub.window) keys.push(topicKey("tree", sub.window.group, filter));
-	for (const id of sub.expanded) keys.push(topicKey("children", id, filter));
-	if (sub.session)
-		keys.push(
-			topicKey("agent", sub.session),
-			topicKey("transcript", sub.session),
-		);
-	if (sub.query !== null) keys.push(topicKey("query", sub.query));
-	if (sub.results) {
-		const r = sub.results;
-		keys.push(
-			topicKey(
-				"results",
-				r.selector,
-				r.sort ?? "attention",
-				String(r.offset ?? 0),
-				String(r.limit ?? 50),
-			),
-		);
-	}
-	for (const id of sub.receipts) keys.push(topicKey("receipts", id));
-	for (const id of sub.queue ?? []) keys.push(topicKey("queue", id));
-	return keys;
-}
-
-/** JSON with `lastSeen`/`lastActive` cut to the minute (the daemon's rule). */
-function compareKey(value: unknown): string {
-	return JSON.stringify(value, (k, v) =>
-		(k === "lastSeen" || k === "lastActive") && typeof v === "number"
-			? Math.floor(v / 60_000)
-			: v,
-	);
-}
-
-/** `Omit` that keeps union members apart. */
-type WithoutFull<T> = T extends unknown ? Omit<T, "full"> : never;
-
-function whole<K extends ServerEventName>(
-	event: K,
-	payload: WithoutFull<ServerEvents[K]>,
-): Computed {
-	const state = new Map([["", compareKey(payload)]]);
-	return {
-		event,
-		full: payload as Record<string, unknown>,
-		state,
-		diff: (prev) => (prev.get("") === state.get("") ? null : payload),
-	};
-}
-
-function list(
-	event: "tree" | "children",
-	head: Record<string, unknown>,
-	items: TreeNode[],
-): Computed {
-	const state = new Map(items.map((n) => [n.id, compareKey(n)]));
-	const ids = items.map((n) => n.id);
-	state.set("", JSON.stringify(ids));
-	const full: ListUpdate<TreeNode> = { full: true, items, total: items.length };
-	return {
-		event,
-		full: { ...head, ...full },
-		state,
-		diff: (prev) => {
-			const changed = items.filter((n) => prev.get(n.id) !== state.get(n.id));
-			const removed = [...prev.keys()].filter(
-				(id) => id !== "" && !state.has(id),
-			);
-			if (!changed.length && !removed.length && prev.get("") === state.get(""))
-				return null;
-			return {
-				...head,
-				items: changed,
-				removed,
-				order: ids,
-				total: items.length,
-			};
-		},
-	};
-}
-
-function safe<T>(fn: () => T, fallback: T): T {
-	try {
-		return fn();
-	} catch {
-		return fallback;
-	}
-}
-
-function compute(key: string): Computed | null {
-	const [kind, a = "", b = "", c = "", d = ""] = JSON.parse(key) as [
-		TopicKind,
-		...string[],
-	];
-	switch (kind) {
-		case "attention":
-			return whole("attention", attention());
-		case "tree":
-			return list(
-				"tree",
-				{ group: a, filter: b },
-				treeNodes(a as TreeGroup, b || undefined),
-			);
-		case "children":
-			return list(
-				"children",
-				{ nodeId: a, filter: b },
-				safe(() => childNodes(a, b || undefined), []),
-			);
-		case "agent": {
-			const ag = agentById.get(a);
-			return whole("agent", {
-				id: a,
-				agent: ag && ag.status !== "offline" ? row(ag) : null,
-			});
-		}
-		case "query": {
-			const rows = matching(a);
-			return whole("query", {
-				selector: a,
-				total: rows.length,
-				machines: new Set(rows.map((r) => r.machineId)).size,
-				totals: wakeTotals(rows),
-			});
-		}
-		case "results": {
-			const offset = Number(c) || 0;
-			const limit = Number(d) || 50;
-			const all = sortAgents(matching(a), b as AgentSort);
-			return whole("results", {
-				selector: a,
-				sort: b as AgentSort,
-				offset,
-				limit,
-				items: all.slice(offset, offset + limit).map(row),
-				total: all.length,
-				machines: new Set(all.map((x) => x.machineId)).size,
-			});
-		}
-		case "receipts": {
-			const s = sent.get(a);
-			return whole(
-				"receipts",
-				s
-					? { messageId: a, ...receiptsOf(s) }
-					: { messageId: a, missing: true },
-			);
-		}
-		case "transcript":
-			return null;
-		case "queue":
-			return whole("queue", { ...queueList(a) });
-	}
-}
-
-function frame(stream: Stream, event: ServerEventName, data: unknown) {
-	return `id: ${BOOT_ID}.${stream.id}.${++seq}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-}
-
-function write<K extends ServerEventName>(
-	stream: Stream,
-	event: K,
-	data: ServerEvents[K],
-) {
-	if (event === "transcript") {
-		const agent = (data as { agent: string }).agent;
-		// A quiet transcript sends no live events: only its pages show it.
-		if (transcriptQuiet.has(agent)) return;
-		if (stream.push)
-			transcriptFrames.set(agent, (transcriptFrames.get(agent) ?? 0) + 1);
-	}
-	stream.push?.(frame(stream, event, data));
-}
-
-/** Sends one stream the current state of a topic (`full: true`). */
-function snapshot(stream: Stream, key: string, resuming = false) {
-	const c = compute(key);
-	if (!c) {
-		// A transcript has no snapshot (the app pages it); on a resume, say so.
-		const [, agent] = JSON.parse(key) as [string, string];
-		stream.topics.set(key, null);
-		if (resuming)
-			write(stream, "gap", { reason: "expired", topic: "transcript", agent });
-		return;
-	}
-	stream.topics.set(key, c.state);
-	stream.push?.(frame(stream, c.event, { ...c.full, full: true }));
-}
-
-function setSubscription(stream: Stream, sub: Subscription) {
-	const next = topicsOf(sub);
-	stream.sub = sub;
-	for (const key of [...stream.topics.keys()])
-		if (!next.includes(key)) stream.topics.delete(key);
-	for (const key of next) if (!stream.topics.has(key)) snapshot(stream, key);
-}
-
-/** Recomputes every topic of a stream and sends what changed. */
-function refresh(stream: Stream) {
-	for (const [key, prev] of stream.topics) {
-		if (prev === null) continue;
-		const c = compute(key);
-		if (!c) continue;
-		const diff = c.diff(prev);
-		stream.topics.set(key, c.state);
-		if (diff) stream.push?.(frame(stream, c.event, { ...diff, full: false }));
-	}
-}
-
-function openStream(req: Request): Response {
-	const last = req.headers.get("last-event-id");
-	const m = last ? /^([\w-]+)\.([\w-]+)\.(\d+)$/.exec(last.trim()) : null;
-	const existing = m && m[1] === BOOT_ID ? streams.get(m[2]!) : undefined;
-	const stream: Stream = existing ?? {
-		id: `s${Math.floor(rand() * 1e12).toString(36)}`,
-		sub: EMPTY_SUB,
-		topics: new Map(),
-		push: null,
-		detachedAt: 0,
-	};
-	streams.set(stream.id, stream);
-	const encoder = new TextEncoder();
-	let ping: ReturnType<typeof setInterval> | undefined;
-	const detach = () => {
-		clearInterval(ping);
-		if (stream.push === push) {
-			stream.push = null;
-			stream.detachedAt = Date.now();
-		}
-	};
-	let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
-	const push = (chunk: string) => {
-		try {
-			controllerRef?.enqueue(encoder.encode(chunk));
-		} catch {
-			detach();
-		}
-	};
-	const body = new ReadableStream<Uint8Array>({
-		start(controller) {
-			controllerRef = controller;
-			stream.push = push;
-			stream.close = () => {
-				detach();
-				try {
-					controller.close();
-				} catch {}
-			};
-			stream.detachedAt = 0;
-			write(stream, "ready", {
-				streamId: stream.id,
-				bootId: BOOT_ID,
-				resumed: Boolean(existing),
-			});
-			if (existing) {
-				// No replay log here: every topic gets a fresh snapshot (the
-				// daemon's path for topics whose events were pruned).
-				for (const key of [...stream.topics.keys()])
-					snapshot(stream, key, true);
-			} else {
-				if (last) write(stream, "gap", { reason: "expired" });
-				setSubscription(stream, EMPTY_SUB);
-			}
-			ping = setInterval(() => push(": keepalive\n\n"), 15_000);
-		},
-		cancel() {
-			detach();
-		},
-	});
-	req.signal.addEventListener("abort", detach);
-	return new Response(body, {
-		headers: {
-			"Content-Type": "text/event-stream; charset=utf-8",
-			"X-Accel-Buffering": "no",
-		},
-	});
-}
-
-const SUB_KEYS = new Set([
-	"expanded",
-	"window",
-	"session",
-	"query",
-	"results",
-	"receipts",
-	"changes",
-	"subagents",
-	"queue",
-	"git",
-]);
-
-function parseSubscription(raw: unknown): Subscription {
-	if (!raw || typeof raw !== "object" || Array.isArray(raw))
-		throw badRequest("the body must be a JSON object");
-	const o = raw as Record<string, unknown>;
-	for (const k of Object.keys(o))
-		if (!SUB_KEYS.has(k)) throw badRequest(`request: unrecognized key "${k}"`);
-	const strings = (k: string) => {
-		const v = o[k] ?? [];
-		if (!Array.isArray(v) || !v.every((x) => typeof x === "string"))
-			throw badRequest(`${k}: expected an array of strings`);
-		return v as string[];
-	};
-	const nullableString = (k: string) => {
-		const v = o[k] ?? null;
-		if (v !== null && typeof v !== "string")
-			throw badRequest(`${k}: expected a string or null`);
-		return v as string | null;
-	};
-	return {
-		expanded: strings("expanded"),
-		window: (o.window ?? null) as Subscription["window"],
-		session: nullableString("session"),
-		query: nullableString("query"),
-		results: (o.results ?? null) as Subscription["results"],
-		receipts: strings("receipts"),
-		changes: (o.changes ?? null) as Subscription["changes"],
-		subagents: strings("subagents"),
-		queue: strings("queue"),
-		git: strings("git"),
-	};
-}
-
-type RealtimeChange =
-	| { action: "status"; id: string; status: "busy" | "idle" }
-	/** A finished or failed turn the operator should hear about (`notify`). */
-	| {
-			action: "turn";
-			id: string;
-			kind: "finished" | "failed";
-			summary?: TurnSummary;
-	  }
-	/** A plan usage limit warning (`limit`), as the daemon sends it. */
-	| { action: "limit"; warning: LimitWarning }
-	/** This node holds a push subscription for `endpoint` (no passkey ceremony in tests). */
-	| { action: "push-subscription"; endpoint: string }
-	| {
-			action: "add-agent";
-			name: string;
-			machine?: string;
-			project?: string;
-			/** Random (weighted) when absent. */
-			harness?: string;
-	  }
-	/** A permission prompt for `tool` (Bash when absent). */
-	| { action: "needs-you"; id: string; tool?: string }
-	/** An interaction of one kind (question, plan, confirm, select, input). */
-	| { action: "interaction"; id: string; kind: string; summaryId?: string }
-	| { action: "codex-plan-proposal"; id: string; planId: string; text: string }
-	/** The agent's own screen answered its pending prompt first. */
-	| { action: "answered-locally"; id: string }
-	/**
-	 * A prompt only the terminal can answer; `expired`: the app's time to
-	 * answer its relayed Bash prompt ran out first.
-	 */
-	| { action: "terminal"; id: string; expired?: boolean }
-	| {
-			action: "transcript";
-			id: string;
-			text: string;
-			/** Default "assistant"; "user" or "peer" (with `from`) for bubbles. */
-			role?: "assistant" | "user" | "peer";
-			from?: string;
-	  }
-	/**
-	 * The agent's transcript page says no transcript was found (`missing`)
-	 * until set to null, as the daemon does before a session file is written
-	 * or located. `quiet: true` stops its live events (until `quiet: false`
-	 * or `restore`), so only the not-found poll can show it.
-	 */
-	| {
-			action: "transcript-missing";
-			id: string;
-			missing: "not_found" | "no_session" | "unsupported" | null;
-			quiet?: boolean;
-	  }
-	/** The agent edits a file in its worktree (the diff viewer goes live). */
-	| { action: "changes"; id: string; path: string; line: string }
-	/**
-	 * New session lines on this machine: token counts times `scale`, and a
-	 * `usage` notice to every stream (as the daemon's scanner sends it).
-	 */
-	| { action: "usage"; scale?: number }
-	/**
-	 * The agent's git state moved (`set`, as `POST /__mock/git` takes it): a
-	 * `git` notice to the streams watching its git status (`all`: to every
-	 * stream, as a branch or PR change goes).
-	 */
-	| {
-			action: "git";
-			id: string;
-			set?: Parameters<typeof gitControl>[1]["set"];
-			all?: boolean;
-	  }
-	/**
-	 * A machine joined, left or changed version: a `machines` notice to every
-	 * stream; `problem` is what this machine's next doctor run finds.
-	 */
-	| { action: "machines"; problem?: string | null }
-	| {
-			action: "receipt";
-			state: ReceiptState;
-			detail?: string;
-			reply?: string;
-			messageId?: string;
-	  }
-	| { action: "controls"; id: string; revision?: string }
-	| { action: "session-title"; id: string; title: string | null }
-	| { action: "session-rekey"; from: string; to: string }
-	| { action: "session-notice"; notice: ServerEvents["sessionNotice"] }
-	| { action: "restore" };
-
-/** Transcripts the `transcript-missing` change holds back, by agent id. */
-const transcriptHolds = new Map<
-	string,
-	"not_found" | "no_session" | "unsupported"
->();
-
-/** Agents whose transcript sends no live events (`transcript-missing` `quiet`). */
-const transcriptQuiet = new Set<string>();
-/** Live transcript frames sent to open streams, by agent (`GET /__mock/transcript-frames`). */
-const transcriptFrames = new Map<string, number>();
-
-/** What realtime changes touched, so `restore` puts the fixtures back. */
-const rtSaved = new Map<string, MockAgent>();
-const rtAdded = new Set<MockAgent>();
-function rtTouch(a: MockAgent) {
-	if (!rtSaved.has(a.id) && !rtAdded.has(a))
-		rtSaved.set(a.id, {
-			...a,
-			approval: a.approval ? { ...a.approval } : undefined,
-		});
-	return a;
-}
-
-/** Applies one change and pushes what it changed to every open stream now. */
-function realtime(raw: unknown) {
-	const c = raw as RealtimeChange;
-	const now = Date.now();
-	let out: Record<string, unknown> = { ok: true };
-	switch (c.action) {
-		case "controls": {
-			rtTouch(agentOr404(c.id)).controlsRevision = c.revision;
-			break;
-		}
-		case "status": {
-			const a = rtTouch(agentOr404(c.id));
-			a.status = c.status;
-			a.needs = undefined;
-			a.approval = undefined;
-			a.statusSince = now;
-			a.lastActive = now;
-			// Keep it where the test put it (no random churn).
-			a.fixed = true;
-			break;
-		}
-		case "turn": {
-			const a = agentOr404(c.id);
-			// The daemon's text (src/service/push-copy.ts), as the toast shows it.
-			const { title, body } = turnNotice(
-				c.kind,
-				a.id,
-				{ name: a.name, project: a.project ?? null, machine: null },
-				"",
-				c.summary,
-				now,
-			);
-			const n = { kind: c.kind, agentId: a.id, at: now, title, body };
-			for (const s of streams.values()) s.push?.(frame(s, "notify", n));
-			// The token a push would carry (sw.js resolves it on tap).
-			const ref = `ref-${turnRefs.size + 1}`;
-			turnRefs.set(ref, a.id);
-			out = { ok: true, ref };
-			break;
-		}
-		case "limit": {
-			for (const s of streams.values()) s.push?.(frame(s, "limit", c.warning));
-			break;
-		}
-		case "push-subscription": {
-			pushPrefs.set(c.endpoint, pushPrefs.get(c.endpoint) ?? {});
-			break;
-		}
-		case "add-agent": {
-			const m = machineByName.get(c.machine ?? "studio");
-			if (!m) throw notFound(`no machine ${c.machine}`);
-			const a = makeAgent(m, c.project ?? "apparish", {
-				name: c.name,
-				...(c.harness ? { harness: c.harness } : {}),
-				status: "idle",
-				fixed: true,
-				lastActive: now,
-				statusSince: now,
-			});
-			rtAdded.add(a);
-			out = { ok: true, id: a.id };
-			break;
-		}
-		case "needs-you": {
-			const a = rtTouch(agentOr404(c.id));
-			a.status = "needs-you";
-			a.needs = "approval";
-			a.approval = makeApproval(a, c.tool ?? "Bash");
-			a.statusSince = now;
-			a.fixed = true;
-			break;
-		}
-		case "interaction": {
-			const a = rtTouch(agentOr404(c.id));
-			a.status = "needs-you";
-			a.needs = "approval";
-			a.approval = makeInteraction(a, c.kind);
-			a.attentionSummaryId = c.summaryId;
-			a.statusSince = now;
-			a.fixed = true;
-			out = { ok: true, requestId: a.approval.requestId };
-			break;
-		}
-		case "codex-plan-proposal":
-			codexPlans.set(agentOr404(c.id).id, { id: c.planId, text: c.text });
-			break;
-		case "terminal": {
-			const a = rtTouch(agentOr404(c.id));
-			a.status = "needs-you";
-			a.needs = "terminal";
-			a.approval = undefined;
-			a.expiredApproval = c.expired
-				? {
-						...makeApproval(a, "Bash"),
-						createdAt: now - 540_000,
-						expiresAt: now,
-						state: "expired",
-						outcome: "Expired: the agent's own prompt decides",
-					}
-				: undefined;
-			a.statusSince = now;
-			a.fixed = true;
-			break;
-		}
-		case "answered-locally": {
-			const a = rtTouch(agentOr404(c.id));
-			if (!a.approval) throw notFound("no pending prompt");
-			const t = new Date().toLocaleTimeString([], {
-				hour: "2-digit",
-				minute: "2-digit",
-			});
-			a.approval = {
-				...a.approval,
-				state: "answered-locally",
-				outcome: `Answered on ${a.machine} · ${t}`,
-			};
-			a.needs = undefined;
-			a.status = "busy";
-			pushApproval(a.approval);
-			break;
-		}
-		case "transcript": {
-			const a = agentOr404(c.id);
-			const e = appendLine(a, c.text, c.role, c.from ? { from: c.from } : {});
-			for (const s of streams.values())
-				if (s.push && s.sub.session === a.id)
-					write(s, "transcript", { agent: a.id, events: [e] });
-			out = { ok: true, event: e.id };
-			break;
-		}
-		case "transcript-missing": {
-			const a = agentOr404(c.id);
-			if (c.missing === null) transcriptHolds.delete(a.id);
-			else transcriptHolds.set(a.id, c.missing);
-			if (c.quiet === true) transcriptQuiet.add(a.id);
-			else if (c.quiet === false) transcriptQuiet.delete(a.id);
-			break;
-		}
-		case "changes": {
-			const a = agentOr404(c.id);
-			if (!editChanges(a, c.path, c.line)) throw notFound("no repo");
-			for (const s of streams.values()) {
-				const w = s.sub.changes;
-				if (s.push && w?.agent === a.id)
-					write(s, "changes", changesSummary(a, w.mode));
-				// The worktree moved: its git status watchers hear it too.
-				if (s.push && s.sub.git?.includes(a.id))
-					write(s, "git", { agentId: a.id });
-			}
-			out = { ok: true };
-			break;
-		}
-		case "usage": {
-			if (c.scale !== undefined) mockUsage({ scale: c.scale });
-			for (const s of streams.values())
-				if (s.push) write(s, "usage", { at: now });
-			break;
-		}
-		case "git": {
-			const a = agentOr404(c.id);
-			if (c.set) gitControl(a, { set: c.set });
-			for (const s of streams.values())
-				if (s.push && (c.all || s.sub.git?.includes(a.id)))
-					write(s, "git", { agentId: a.id });
-			break;
-		}
-		case "machines": {
-			if (c.problem !== undefined) mockDiagnostics({ problem: c.problem });
-			for (const s of streams.values())
-				if (s.push) write(s, "machines", { at: now });
-			break;
-		}
-		case "receipt": {
-			const s = c.messageId ? sent.get(c.messageId) : [...sent.values()].at(-1);
-			if (!s) throw notFound("no sent message");
-			for (const [agentId, r] of s.receipts) {
-				s.plan.set(agentId, []);
-				r.state = c.state;
-				r.detail = c.detail ?? null;
-				r.updatedAt = now;
-				if (c.reply) r.reply = c.reply;
-			}
-			out = { ok: true, messageId: s.message.id };
-			break;
-		}
-		case "session-title":
-			conversationTitles.set(agentOr404(c.id).id, c.title);
-			break;
-		case "session-rekey":
-			for (const stream of streams.values())
-				write(stream, "sessionRekey", { from: c.from, to: c.to });
-			break;
-		case "session-notice":
-			// Simulate notices already in flight during a session switch.
-			for (const stream of streams.values())
-				write(stream, "sessionNotice", c.notice);
-			break;
-		case "restore": {
-			conversationTitles.clear();
-			codexPlans.clear();
-			transcriptHolds.clear();
-			transcriptQuiet.clear();
-			fileEdits.clear();
-			mockIntegrations = defaultMockIntegrations();
-			resetChanges();
-			resetGit();
-			resetPrReview();
-			seedObservatory();
-			seedMockRooms();
-			seedMockFlightDeck();
-			seedMockHitlAndGuardrails();
-			for (const a of rtAdded) {
-				agents.splice(agents.indexOf(a), 1);
-				agentById.delete(a.id);
-			}
-			rtAdded.clear();
-			for (const [id, saved] of rtSaved) {
-				const a = agentById.get(id);
-				if (a)
-					Object.assign(a, saved, {
-						approval: saved.approval,
-						attentionSummaryId: saved.attentionSummaryId,
-						needs: saved.needs,
-					});
-			}
-			rtSaved.clear();
-			break;
-		}
-		default:
-			throw badRequest("unknown action");
-	}
-	for (const s of streams.values()) if (s.push) refresh(s);
-	return out;
-}
-
-const STATUSES: MockAgent["status"][] = ["busy", "idle"];
-const codexPlans = new Map<string, { id: string; text: string }>();
-function mutate(now: number) {
-	if (!LIVE) return;
-	for (let i = 0; i < 12; i++) {
-		const a = agents[Math.floor(rand() * agents.length)]!;
-		if (a.fixed || a.status === "offline" || a.status === "needs-you") continue;
-		const s = STATUSES[Math.floor(rand() * 2)]!;
-		if (s !== a.status) {
-			a.status = s;
-			a.statusSince = now;
-		}
-		a.lastActive = now;
-	}
-}
-
-setInterval(() => {
-	const now = Date.now();
-	mutate(now);
-	advanceReceipts(now);
-	for (const [id, s] of streams) {
-		if (!s.push) {
-			if (now - s.detachedAt > RETAIN_MS) streams.delete(id);
-			continue;
-		}
-		refresh(s);
-		const session = s.sub.session;
-		if (session && STREAM) {
-			const a = agentById.get(session);
-			if (
-				a?.hasTranscript &&
-				!transcriptHolds.has(a.id) &&
-				// A page held back (a slow home node) has nothing to stream onto yet.
-				!faults.rules.some(
-					(f) => f.hold && f.path === `/agents/${a.id}/transcript`,
-				) &&
-				a.status !== "offline" &&
-				(a.fixed ? a !== FIX.xss : true)
-			) {
-				const events = transcriptStep(a);
-				if (events.length) write(s, "transcript", { agent: a.id, events });
-			}
-		}
-	}
-}, 700);
-
-function broadcastAttention() {
-	const c = compute(topicKey("attention"))!;
-	for (const s of streams.values()) {
-		if (!s.push) continue;
-		const prev = s.topics.get(topicKey("attention"));
-		if (!prev) continue;
-		const diff = c.diff(prev);
-		s.topics.set(topicKey("attention"), c.state);
-		if (diff) s.push(frame(s, "attention", { ...diff, full: false }));
-	}
-}
-
-// A new approval shows up now and then, so the needs-you path stays live.
-if (LIVE)
-	setInterval(() => {
-		const cand = agents.filter((a) => !a.fixed && a.status === "busy");
-		const a = cand[Math.floor(rand() * cand.length)];
-		if (!a) return;
-		a.status = "needs-you";
-		a.needs = "approval";
-		a.approval = makeApproval(a, "Bash");
-		a.statusSince = Date.now();
-		broadcastAttention();
-	}, 45000);
 
 // ------------------------------------------------------------- approvals
 
@@ -3201,8 +1437,6 @@ function security(kind: SecurityNotice["kind"], message: string) {
 }
 
 const vapid = generateVapidKeys();
-/** Agent tokens of finish/fail pushes (`GET /push/turns/:ref`). */
-const turnRefs = new Map<string, string>();
 /** Finish/fail settings by push endpoint (the daemon keeps them on the subscription row). */
 const pushPrefs = new Map<
 	string,
@@ -3446,114 +1680,30 @@ const SECURITY_HEADERS: Record<string, string> = {
 	"Cross-Origin-Opener-Policy": "same-origin",
 };
 
-function json(data: unknown, status = 200) {
-	return new Response(JSON.stringify(data), {
-		status,
-		headers: { "Content-Type": "application/json" },
-	});
-}
+setRoomsRowHelper(row);
+setSseDeps({
+	attention,
+	treeNodes,
+	childNodes,
+	row,
+	matching,
+	wakeTotals,
+	sortAgents,
+	sent,
+	receiptsOf: receiptsOf as never,
+	advanceReceipts,
+});
 
-function apiError(e: ApiError) {
-	return json(
-		{ error: { code: e.code, message: e.message }, ...e.extra },
-		e.status,
-	);
-}
-
-async function jsonBody(req: Request): Promise<unknown> {
-	try {
-		return await req.json();
-	} catch {
-		throw badRequest("the body must be JSON");
-	}
-}
-
-function agentOr404(id: string) {
-	const a = agentById.get(id);
-	if (!a) throw notFound(`no agent ${id}`);
-	return a;
-}
-
-const RECEIPT_STATES = Object.keys(RECEIPT_ORDER) as ReceiptState[];
-
-let identityOutage = { left: 0, eventsOnly: false };
-
-/** App load reports received, and how (`GET /__mock/client-errors`). */
-let clientErrors = new ClientErrors();
-const clientErrorLog: { report: ClientErrorReport; beacon: boolean }[] = [];
-
-/**
- * Mock only (`POST /__mock/faults`): a slow or failing network for the
- * optimistic-rendering tests. Each rule matches a method and a path prefix
- * (under /api/v1) and applies to its next `count` requests (default all);
- * the first rule with requests left wins:
- * `beforeMs` waits before handling, `afterMs` handles and then waits (the
- * echo can win the race), `fail` answers that status without handling,
- * `failAfter` handles and then answers that status (a lost response).
- * `hold` (a name) keeps the request waiting until the test releases that
- * name (`POST /__mock/release {hold}`); `GET /__mock/held?hold=` says how
- * many wait, so a test can check what shows while a request is pending,
- * with no timing budget.
- * `echoMs` delays the echo of a send to one live agent into its
- * transcript (as its harness records the push; at once by default).
- * `echoHold` (a name) keeps that echo back until the test releases the
- * name, like `hold`, so the echo surely lands after the send's response.
- * `{}` clears all.
- */
-interface FaultRule {
-	method?: string;
-	path: string;
-	count?: number;
-	beforeMs?: number;
-	afterMs?: number;
-	fail?: number;
-	failAfter?: number;
-	hold?: string;
-}
-/** Held requests by name: how many wait, and how to let them go. */
-const holds = new Map<
-	string,
-	{ waiting: number; release: () => void; gate: Promise<void> }
->();
-function holdFor(name: string) {
-	let h = holds.get(name);
-	if (!h) {
-		let release = () => {};
-		const gate = new Promise<void>((r) => {
-			release = r;
-		});
-		h = { waiting: 0, release, gate };
-		holds.set(name, h);
-	}
-	return h;
-}
-let faults: { rules: FaultRule[]; echoMs: number; echoHold?: string } = {
-	rules: [],
-	echoMs: 0,
+const backdoorDeps = {
+	requireActing,
+	deviceOf,
+	passkeys,
+	userSessions,
+	sessionMeta,
+	pushPrefs,
+	pushApproval,
+	sent,
 };
-/** Real sends by clientId (the daemon's idempotent retry). */
-const sentByClientId = new Map<string, SendDone>();
-
-function faultFor(req: Request, path: string): FaultRule | null {
-	// Rules name paths as written (`/agents/claude:abc/transcript`); the app
-	// sends ids percent-encoded.
-	let plain = path;
-	try {
-		plain = decodeURIComponent(path);
-	} catch {}
-	const r = faults.rules.find(
-		(f) =>
-			(f.count ?? 1) > 0 &&
-			(!f.method || f.method === req.method) &&
-			(path.startsWith(f.path) || plain.startsWith(f.path)),
-	);
-	if (!r) return null;
-	if (r.count !== undefined) r.count--;
-	return r;
-}
-
-const faultError = (status: number) =>
-	new ApiError(status, "mock_fault", `injected failure (${status})`);
 
 async function route(
 	req: Request,
@@ -3569,7 +1719,6 @@ async function route(
 					(path === "/events" ||
 						path === "/qr" ||
 						/^\/hitl\/[^/]+\/visual$/.test(path))))) ||
-		// A load report sent as a beacon (as src/transport/http.ts).
 		(req.method === "POST" && sameOrigin && path === "/client-errors");
 	if (req.headers.get("x-pulsar") !== "1" && !exempt)
 		throw new ApiError(
@@ -3582,52 +1731,29 @@ async function route(
 	const GET = req.method === "GET";
 	const POST = req.method === "POST";
 	const PUT = req.method === "PUT";
+	const PATCH = req.method === "PATCH";
+	const DELETE = req.method === "DELETE";
 
-	// Mock only: the next `count` requests (or only event streams) answer
-	// like a daemon whose Tailscale identity lookup is slow; `drop` closes
-	// the open streams so they reconnect into it.
-	if (POST && path === "/__mock/identity") {
-		const b = (await jsonBody(req)) as {
-			count: number;
-			eventsOnly?: boolean;
-			drop?: boolean;
-		};
-		identityOutage = { left: b.count, eventsOnly: b.eventsOnly === true };
-		if (b.drop) for (const s of streams.values()) s.close?.();
-		return json({ ok: true });
-	}
-	if (POST && path === "/__mock/faults") {
-		const b = (await jsonBody(req)) as Partial<typeof faults>;
-		faults = {
-			rules: b.rules ?? [],
-			echoMs: b.echoMs ?? 0,
-			...(b.echoHold ? { echoHold: b.echoHold } : {}),
-		};
-		// Clearing the rules lets every held request and echo go.
-		if (!faults.rules.length && !faults.echoHold) {
-			for (const h of holds.values()) h.release();
-			holds.clear();
+	if (path.startsWith("/__mock/") || path === "/client-errors") {
+		const mockEarly =
+			path === "/__mock/identity" ||
+			path === "/__mock/faults" ||
+			path === "/__mock/release" ||
+			path === "/__mock/transcript-frames" ||
+			path === "/__mock/held";
+		if (mockEarly) {
+			const res = await handleBackdoorRoutes({
+				req,
+				path,
+				q,
+				GET,
+				POST,
+				deps: backdoorDeps,
+			});
+			if (res) return res;
 		}
-		return json({ ok: true });
 	}
-	if (POST && path === "/__mock/release") {
-		const b = (await jsonBody(req)) as { hold: string };
-		holds.get(b.hold)?.release();
-		holds.delete(b.hold);
-		return json({ ok: true });
-	}
-	// Mock only: live transcript frames an agent's viewers were sent, and
-	// how many open streams follow it.
-	if (GET && path === "/__mock/transcript-frames")
-		return json({
-			frames: transcriptFrames.get(q.get("id") ?? "") ?? 0,
-			// Open streams following it (the app's query is then covered).
-			watching: [...streams.values()].filter(
-				(st) => st.push && st.sub.session === q.get("id"),
-			).length,
-		});
-	if (GET && path === "/__mock/held")
-		return json({ waiting: holds.get(q.get("hold") ?? "")?.waiting ?? 0 });
+
 	const fault =
 		faulted || path.startsWith("/__mock/") ? null : faultFor(req, path);
 	if (fault) {
@@ -3647,11 +1773,11 @@ async function route(
 		}
 	}
 	if (
-		identityOutage.left > 0 &&
+		identityState.left > 0 &&
 		!path.startsWith("/__mock/") &&
-		(!identityOutage.eventsOnly || path === "/events")
+		(!identityState.eventsOnly || path === "/events")
 	) {
-		identityOutage.left--;
+		identityState.left--;
 		return new Response(
 			JSON.stringify({
 				error: {
@@ -3666,13 +1792,21 @@ async function route(
 		);
 	}
 
+	const backdoorRes = await handleBackdoorRoutes({
+		req,
+		path,
+		q,
+		GET,
+		POST,
+		deps: backdoorDeps,
+	});
+	if (backdoorRes) return backdoorRes;
+
 	const buildMockHello = () => {
 		const rp = { rpId: url.hostname, origins: [url.origin] };
 		const me = deviceOf(req);
 		return {
 			...hello(),
-			// Which mock this is: the e2e worker that started it checks it
-			// (e2e/infra.ts), so a port collision fails loudly.
 			...(process.env.PULSAR_E2E_TOKEN
 				? { e2eToken: process.env.PULSAR_E2E_TOKEN }
 				: {}),
@@ -4145,15 +2279,6 @@ async function route(
 		}
 	}
 	// Mock only: the gh account wrote the PR or not; fail the next write.
-	if (POST && path === "/__mock/prreview") {
-		const b = (await jsonBody(req)) as { agent: string } & Parameters<
-			typeof prReviewControl
-		>[1];
-		const named = agents.filter((x) => x.name === b.agent);
-		const a = named.find((x) => x.fixed) ?? named[0];
-		if (!a) throw notFound(`no agent ${b.agent}`);
-		return json(prReviewControl(a, b));
-	}
 	// Git actions (web/mock/git.ts). An agent address (`<machine>/<id>`)
 	// stands for an agent on another machine: its acts need that machine's
 	// passkey check, like the daemon's home-node proof.
@@ -4172,18 +2297,22 @@ async function route(
 				const suggested: GitSuggestResult =
 					kind === "pr"
 						? {
-								source: mockIntegrations.llm.configured ? "llm" : "heuristic",
-								...(mockIntegrations.llm.configured
-									? { model: mockIntegrations.llm.model }
+								source: mockIntegrationsState.value.llm.configured
+									? "llm"
+									: "heuristic",
+								...(mockIntegrationsState.value.llm.configured
+									? { model: mockIntegrationsState.value.llm.model }
 									: {}),
 								title: "Fix token refresh race with logout",
 								body: "## Summary\n- Serialize token refresh with Mutex\n- Prevent stale session writes on logout",
 							}
 						: {
-								source: mockIntegrations.llm.configured ? "llm" : "heuristic",
-								...(mockIntegrations.llm.configured
+								source: mockIntegrationsState.value.llm.configured
+									? "llm"
+									: "heuristic",
+								...(mockIntegrationsState.value.llm.configured
 									? {
-											model: mockIntegrations.llm.model,
+											model: mockIntegrationsState.value.llm.model,
 											message:
 												"fix(auth): serialize token refresh to avoid logout race",
 										}
@@ -4361,8 +2490,6 @@ async function route(
 			);
 		}
 	}
-	if (GET && path === "/__mock/commands") return json(ranCommands);
-	// The issue card (web/mock/issues.ts); an address stands for a remote agent.
 	if (GET && seg[0] === "agents" && seg[2] === "issue" && seg.length === 3) {
 		const raw = seg[1]!;
 		const a = agentOr404(
@@ -4371,19 +2498,6 @@ async function route(
 		return json(issueDetails(a, raw));
 	}
 	// Mock only: how gh answers the issue card next.
-	if (POST && path === "/__mock/issue")
-		return json(issueControl((await jsonBody(req)) as { mode?: unknown }));
-	// Mock only: change an agent's git state, or fail its next action.
-	if (POST && path === "/__mock/git") {
-		const b = (await jsonBody(req)) as { agent: string } & Parameters<
-			typeof gitControl
-		>[1];
-		// By name; a fixed fixture first (random agents can share a name).
-		const named = agents.filter((x) => x.name === b.agent);
-		const a = named.find((x) => x.fixed) ?? named[0];
-		if (!a) throw notFound(`no agent ${b.agent}`);
-		return json(gitControl(a, b));
-	}
 	// The queue strip (web/mock/queue.ts). Someone else's message needs the
 	// acting check (Prove Human here, the home node's for an address).
 	if (seg[0] === "agents" && seg[2] === "queue") {
@@ -4418,74 +2532,13 @@ async function route(
 			throw e;
 		}
 	}
-	// Mock only: seed or clear queue strips (the e2e tests).
-	if (POST && path === "/__mock/queue") {
-		const b = (await jsonBody(req)) as {
-			reset?: boolean;
-			agent?: string;
-			items?: SeedItem[];
-		};
-		if (b.reset) queueReset();
-		let agentId: string | undefined;
-		if (b.agent) {
-			const named = agents.filter((x) => x.name === b.agent);
-			const a = subagentById(b.agent) ?? named.find((x) => x.fixed) ?? named[0];
-			if (!a) throw notFound(`no agent ${b.agent}`);
-			agentId = a.id;
-			for (const item of b.items ?? []) enqueue(a.id, item);
-		}
-		for (const st of streams.values()) if (st.push) refresh(st);
-		return json({ ok: true, agentId });
-	}
-	// Mock only: a stand-in acting op (the web client's api.acting flow).
-	if (POST && path === "/__mock/acting") {
-		const b = (await jsonBody(req)) as {
-			op: string;
-			agent?: string;
-			machine?: string;
-			params?: unknown;
-			assertion?: unknown;
-		};
-		await requireActing(
-			req,
-			b.op,
-			{
-				...(b.agent ? { agent: b.agent } : {}),
-				...(b.machine ? { machine: b.machine } : {}),
-			},
-			b.params ?? null,
-			b.assertion,
-		);
-		return json({ ok: true, op: b.op });
-	}
-	// App load reports (as src/transport/http.ts): kept for doctor's note
-	// and for the tests (`GET /__mock/client-errors`, `{reset}` clears).
-	if (POST && path === "/client-errors") {
-		const text = await req.text();
-		const report =
-			text.length <= CLIENT_ERROR_MAX_BYTES ? parseClientError(text) : null;
-		if (!report) throw badRequest("not a load report");
-		if (!clientErrors.add(report))
-			throw new ApiError(429, "rate_limited", "too many load reports");
-		clientErrorLog.push({
-			report,
-			beacon: req.headers.get("x-pulsar") !== "1",
-		});
-		return new Response(null, { status: 204 });
-	}
-	if (GET && path === "/__mock/client-errors") return json(clientErrorLog);
-	if (POST && path === "/__mock/client-errors") {
-		clientErrors = new ClientErrors();
-		clientErrorLog.length = 0;
-		return json({ ok: true });
-	}
 	// Diagnostics: the pool at once, then each machine (web/mock/diagnostics.ts).
 	if (GET && path === "/diagnostics") return json(diagnosticsList());
 	if (GET && seg[0] === "diagnostics" && seg.length === 2) {
 		const refresh = q.get("refresh");
 		if (refresh !== null && refresh !== "0" && refresh !== "1")
 			throw badRequest("refresh: 0 or 1");
-		const note = clientErrorNote(clientErrors.summary());
+		const note = clientErrorNote(clientErrorState.tracker.summary());
 		const m = await machineDiagnostics(
 			seg[1]!,
 			note ? [{ group: "daemon", level: "note", ...note }] : [],
@@ -4493,12 +2546,6 @@ async function route(
 		if (!m) throw notFound("no such machine in the pool");
 		return json(m);
 	}
-	if (POST && path === "/__mock/diagnostics")
-		return json(
-			mockDiagnostics(
-				(await jsonBody(req)) as Parameters<typeof mockDiagnostics>[0],
-			),
-		);
 	// Token usage (web/mock/usage.ts).
 	if (GET && path === "/usage") {
 		const period = q.get("period") ?? "7d";
@@ -4532,10 +2579,6 @@ async function route(
 		}
 	}
 	// Mock only: no usage at all, the defaults back, or other limit readings.
-	if (POST && path === "/__mock/usage")
-		return json(
-			mockUsage((await jsonBody(req)) as Parameters<typeof mockUsage>[0]),
-		);
 	// The home node's challenge for an acting op on another machine.
 	if (POST && path === "/acting/options") {
 		const body = (await jsonBody(req)) as {
@@ -4559,763 +2602,30 @@ async function route(
 			}),
 		);
 	}
-	// Observatory: Profiles, Control Policy, Scripts, Fork, Archive/Unarchive.
-	if (GET && path === "/profiles")
-		return json({ items: [...mockProfiles.values()] });
-	if (POST && path === "/profiles") {
-		const b = (await jsonBody(req)) as Partial<AgentProfile>;
-		const name = typeof b.name === "string" ? b.name.trim() : "";
-		if (!name) throw badRequest("name: required");
-		const id = b.id?.trim() || `prof_${Date.now().toString(36)}`;
-		const profile: AgentProfile = {
-			id,
-			name,
-			harness: b.harness ?? null,
-			model: b.model ?? null,
-			effort: b.effort ?? null,
-			mode: b.mode ?? null,
-			worktree: Boolean(b.worktree),
-			copyEnv: b.copyEnv ?? true,
-			tags: Array.isArray(b.tags) ? b.tags.map(String) : [],
-			promptPrefix: b.promptPrefix ?? null,
-			setupCmd: b.setupCmd ?? null,
-			updatedAt: Date.now(),
-		};
-		mockProfiles.set(id, profile);
-		return json({ profile });
-	}
-	if (req.method === "PATCH" && seg[0] === "profiles" && seg.length === 2) {
-		const existing = mockProfiles.get(seg[1]!);
-		if (!existing) throw notFound(`No profile ${seg[1]}`);
-		const b = (await jsonBody(req)) as Partial<AgentProfile>;
-		const name = typeof b.name === "string" ? b.name.trim() : existing.name;
-		if (!name) throw badRequest("name: required");
-		const profile: AgentProfile = {
-			id: existing.id,
-			name,
-			harness: b.harness === undefined ? existing.harness : b.harness,
-			model: b.model === undefined ? existing.model : b.model,
-			effort: b.effort === undefined ? existing.effort : b.effort,
-			mode: b.mode === undefined ? existing.mode : b.mode,
-			worktree: b.worktree === undefined ? existing.worktree : !!b.worktree,
-			copyEnv: b.copyEnv === undefined ? existing.copyEnv : !!b.copyEnv,
-			tags: b.tags === undefined ? existing.tags : b.tags.map(String),
-			promptPrefix:
-				b.promptPrefix === undefined ? existing.promptPrefix : b.promptPrefix,
-			setupCmd: b.setupCmd === undefined ? existing.setupCmd : b.setupCmd,
-			updatedAt: Date.now(),
-		};
-		mockProfiles.set(existing.id, profile);
-		return json({ profile });
-	}
-	if (req.method === "DELETE" && seg[0] === "profiles" && seg.length === 2) {
-		if (!mockProfiles.delete(seg[1]!)) throw notFound("No such profile");
-		return json({ ok: true });
-	}
-	if (GET && path === "/forges/issues") {
-		const provParam = q.get("provider") ?? "all";
-		const query = (q.get("query") ?? q.get("q") ?? "").trim().toLowerCase();
-		const validProv: ReadonlySet<string> = new Set([
-			"github",
-			"gitlab",
-			"linear",
-			"jira",
-		]);
-		const provider = validProv.has(provParam)
-			? (provParam as ForgeProvider)
-			: null;
-		const items = MOCK_FORGE_ISSUES.filter((item) => {
-			if (provider && item.provider !== provider) return false;
-			if (!query) return true;
-			return (
-				item.key.toLowerCase().includes(query) ||
-				item.title.toLowerCase().includes(query) ||
-				item.labels.some((l) => l.toLowerCase().includes(query))
-			);
-		});
-		return json({ items });
-	}
-	if (GET && path === "/settings/integrations") return json(mockIntegrations);
-	if (POST && path === "/settings/integrations") {
-		const body = await jsonBody(req);
-		if (!body || typeof body !== "object" || Array.isArray(body))
-			throw badRequest("the body must be an object");
-		const { assertion, ...params } = body as Record<string, unknown>;
-		await requireActing(req, "settings.integrations", {}, params, assertion);
-		const llm = params.llm as
-			| {
-					baseUrl?: string | null;
-					model?: string | null;
-					apiKey?: string | null;
-					clear?: boolean;
-			  }
-			| undefined;
-		if (llm) {
-			if (llm.clear || llm.apiKey === null) {
-				mockIntegrations = {
-					...mockIntegrations,
-					llm: defaultMockIntegrations().llm,
-				};
-			} else {
-				mockIntegrations = {
-					...mockIntegrations,
-					llm: {
-						configured: Boolean(llm.apiKey) || mockIntegrations.llm.configured,
-						baseUrl: llm.baseUrl ?? mockIntegrations.llm.baseUrl,
-						model: llm.model ?? mockIntegrations.llm.model,
-						source:
-							llm.apiKey || mockIntegrations.llm.configured ? "file" : "none",
-					},
-				};
-			}
-		}
-		const forges = params.forges as
-			| {
-					linearApiKey?: string | null;
-					jiraBaseUrl?: string | null;
-					jiraEmail?: string | null;
-					jiraApiToken?: string | null;
-			  }
-			| undefined;
-		if (forges) {
-			if ("linearApiKey" in forges) {
-				mockIntegrations = {
-					...mockIntegrations,
-					forges: {
-						...mockIntegrations.forges,
-						linear: forges.linearApiKey
-							? { configured: true, source: "file" }
-							: { configured: false, source: "none" },
-					},
-				};
-			}
-			if (
-				"jiraBaseUrl" in forges ||
-				"jiraEmail" in forges ||
-				"jiraApiToken" in forges
-			) {
-				const clearing =
-					forges.jiraBaseUrl === null || forges.jiraApiToken === null;
-				mockIntegrations = {
-					...mockIntegrations,
-					forges: {
-						...mockIntegrations.forges,
-						jira: clearing
-							? {
-									configured: false,
-									baseUrl: null,
-									email: null,
-									source: "none",
-								}
-							: {
-									configured:
-										Boolean(forges.jiraApiToken) ||
-										mockIntegrations.forges.jira.configured,
-									baseUrl:
-										forges.jiraBaseUrl ?? mockIntegrations.forges.jira.baseUrl,
-									email: forges.jiraEmail ?? mockIntegrations.forges.jira.email,
-									source:
-										forges.jiraApiToken ||
-										mockIntegrations.forges.jira.configured
-											? "file"
-											: "none",
-								},
-					},
-				};
-			}
-		}
-		return json(mockIntegrations);
-	}
-	if (GET && path === "/settings/control-policy")
-		return json({ policy: mockControlPolicy });
-	if (PUT && path === "/settings/control-policy") {
-		requireSession(req);
-		const b = (await jsonBody(req)) as { policy?: AgentControlPolicy };
-		if (
-			b.policy !== "confirm" &&
-			b.policy !== "auto-owned" &&
-			b.policy !== "deny"
-		)
-			throw badRequest("policy: confirm, auto-owned, or deny");
-		mockControlPolicy = b.policy;
-		return json({ policy: mockControlPolicy });
-	}
-	if (GET && seg[0] === "agents" && seg[2] === "scripts" && seg.length === 3) {
-		const a = agentOr404(seg[1]!);
-		return json({ scripts: mockScriptsFor(a) });
-	}
-	if (
-		POST &&
-		seg[0] === "agents" &&
-		seg[2] === "scripts" &&
-		seg[3] === "run" &&
-		seg.length === 4
-	) {
-		const raw = seg[1]!;
-		const a = agentOr404(raw);
-		const b = (await jsonBody(req)) as {
-			scriptId?: string;
-			assertion?: unknown;
-		};
-		if (!b.scriptId) throw badRequest("scriptId: required");
-		await requireActing(
-			req,
-			"scripts.run",
-			{ agent: raw },
-			{ scriptId: b.scriptId },
-			b.assertion,
-		);
-		const script = mockScriptsFor(a).find((s) => s.id === b.scriptId);
-		if (!script) throw notFound(`Unknown script ${b.scriptId}`);
-		const out: ScriptRunResult = {
-			ok: true,
-			exitCode: 0,
-			stdout: `$ ${script.command}\n✓ ${script.name} finished cleanly in 142ms\n`,
-			stderr: "",
-			durationMs: 142,
-		};
-		return json(out);
-	}
-	if (POST && seg[0] === "agents" && seg[2] === "fork" && seg.length === 3) {
-		const raw = seg[1]!;
-		const parent = agentOr404(raw);
-		const b = (await jsonBody(req)) as Record<string, unknown>;
-		const { assertion, ...params } = b;
-		await requireActing(req, "agents.fork", { agent: raw }, params, assertion);
-		const forkRef = typeof params.ref === "string" ? params.ref.trim() : "";
-		if (forkRef) {
-			if (params.worktree === false)
-				throw badRequest(
-					"Forking from a checkpoint requires an isolated worktree.",
-				);
-			const foundCp = (mockCheckpoints.get(parent.id) ?? []).find(
-				(c) => c.id === forkRef || c.ref === forkRef,
-			);
-			if (!foundCp)
-				throw notFound(
-					`Checkpoint "${forkRef}" not found for agent:${parent.name}.`,
-				);
-		}
-		const m = machineByName.get(parent.machineId) ?? machines[0]!;
-		const forkName =
-			(typeof params.name === "string" && params.name.trim()) ||
-			`${parent.name}-fork`;
-		const child = makeAgent(m, parent.project ?? "apparish", {
-			name: forkName,
-			harness:
-				(typeof params.harness === "string" && params.harness) ||
-				parent.harness,
-			model: parent.model,
-			branch:
-				(typeof params.branch === "string" && params.branch) || parent.branch,
-			worktree:
-				params.worktree === false ? null : (parent.worktree ?? "wt-fork"),
-			status: "idle",
-			activity: forkRef
-				? `forked from ${parent.name} (${forkRef})`
-				: `forked from ${parent.name}`,
-			...(forkRef
-				? { rollingSummary: `Forked from ${parent.name} at ${forkRef}` }
-				: {}),
-			lastActive: Date.now(),
-			statusSince: Date.now(),
-			hasTranscript: true,
-			lineage: {
-				parentId: parent.id,
-				parentName: parent.name,
-				kind: "fork",
-			},
-			fixed: true,
-		});
-		rtAdded.add(child);
-		for (const st of streams.values()) if (st.push) refresh(st);
-		const out: ManageAgentResult = {
-			ok: true,
-			action: "fork",
-			approvedBy: "operator",
-			launchId: `l_fork_${Date.now().toString(36)}`,
-			agentId: child.id,
-		};
-		return json(out);
-	}
-	if (
-		POST &&
-		seg[0] === "agents" &&
-		(seg[2] === "archive" || seg[2] === "unarchive") &&
-		seg.length === 3
-	) {
-		const raw = seg[1]!;
-		const unarchive = seg[2] === "unarchive";
-		const b = (await jsonBody(req).catch(() => ({}))) as {
-			assertion?: unknown;
-		};
-		await requireActing(
-			req,
-			"agents.archive",
-			{ agent: raw },
-			{ unarchive },
-			b?.assertion,
-		);
-		const a = rtTouch(agentOr404(raw));
-		a.softArchived = !unarchive;
-		for (const st of streams.values()) if (st.push) refresh(st);
-		const out: ManageAgentResult = {
-			ok: true,
-			action: unarchive ? "unarchive" : "archive",
-			approvedBy: "operator",
-			agentId: a.id,
-		};
-		return json(out);
-	}
-	// Observatory: Checkpoints, Commit Attribution, Git Why, Fleet Status.
-	if (
-		GET &&
-		seg[0] === "agents" &&
-		seg[2] === "checkpoints" &&
-		seg.length === 3
-	) {
-		const a = agentOr404(seg[1]!);
-		return json({
-			agentId: a.id,
-			items: mockCheckpoints.get(a.id) ?? [],
-		});
-	}
-	if (
-		POST &&
-		seg[0] === "agents" &&
-		seg[2] === "checkpoints" &&
-		seg.length === 3
-	) {
-		const raw = seg[1]!;
-		const a = agentOr404(raw);
-		const b = (await jsonBody(req).catch(() => ({}))) as {
-			label?: string;
-			turnId?: string;
-			eventId?: string;
-			assertion?: unknown;
-		};
-		const { assertion, ...params } = b;
-		await requireActing(
-			req,
-			"checkpoints.create",
-			{ agent: raw },
-			params,
-			assertion,
-		);
-		const cpId = `cp_${Date.now().toString(36)}_${++mockCpSeq}`;
-		const shaHex = createHash("sha1")
-			.update(`${a.id}:${cpId}:${Math.random()}`)
-			.digest("hex");
-		const cp: TurnCheckpoint = {
-			id: cpId,
-			agentId: a.id,
-			agentName: a.name,
-			repoRoot: a.project ? `~/Projects/${a.project}` : "~/Projects/apparish",
-			...(typeof params.turnId === "string" && params.turnId
-				? { turnId: params.turnId }
-				: {}),
-			...(typeof params.eventId === "string" && params.eventId
-				? { eventId: params.eventId }
-				: {}),
-			...(typeof params.label === "string" && params.label.trim()
-				? { label: params.label.trim() }
-				: {}),
-			ref: `refs/pulsar/checkpoints/${a.id.replace(/[:/]/g, "_")}/${cpId}`,
-			commitSha: shaHex,
-			treeSha: createHash("sha1").update(`tree:${shaHex}`).digest("hex"),
-			filesChanged: 2,
-			createdAt: Date.now(),
-		};
-		const list = mockCheckpoints.get(a.id) ?? [];
-		mockCheckpoints.set(a.id, [cp, ...list]);
-		const out: ManageAgentResult = {
-			ok: true,
-			action: "checkpoint",
-			agentId: a.id,
-			checkpoint: cp,
-			detail: `Saved checkpoint ${cp.id}${cp.label ? ` (${cp.label})` : ""} · ${cp.filesChanged} files`,
-			approvedBy: "operator",
-		};
-		return json(out);
-	}
-	if (
-		POST &&
-		seg[0] === "agents" &&
-		seg[2] === "checkpoints" &&
-		seg[4] === "restore" &&
-		seg.length === 5
-	) {
-		const raw = seg[1]!;
-		const cpId = seg[3]!;
-		const a = agentOr404(raw);
-		const b = (await jsonBody(req).catch(() => ({}))) as {
-			assertion?: unknown;
-		};
-		await requireActing(
-			req,
-			"checkpoints.restore",
-			{ agent: raw },
-			{ ref: cpId },
-			b?.assertion,
-		);
-		const list = mockCheckpoints.get(a.id) ?? [];
-		const target = list.find((c) => c.id === cpId || c.ref === cpId);
-		if (!target)
-			throw notFound(`Checkpoint "${cpId}" not found for agent ${a.name}.`);
-		const backupId = `cp_backup_${Date.now().toString(36)}_${++mockCpSeq}`;
-		const shaHex = createHash("sha1")
-			.update(`backup:${a.id}:${backupId}`)
-			.digest("hex");
-		const backupCheckpoint: TurnCheckpoint = {
-			id: backupId,
-			agentId: a.id,
-			agentName: a.name,
-			repoRoot: target.repoRoot,
-			label: `pre-restore backup (before ${target.id})`,
-			ref: `refs/pulsar/checkpoints/${a.id.replace(/[:/]/g, "_")}/${backupId}`,
-			commitSha: shaHex,
-			treeSha: createHash("sha1").update(`tree:${shaHex}`).digest("hex"),
-			filesChanged: target.filesChanged,
-			createdAt: Date.now(),
-		};
-		mockCheckpoints.set(a.id, [backupCheckpoint, ...list]);
-		const out: ManageAgentResult = {
-			ok: true,
-			action: "restore",
-			agentId: a.id,
-			checkpoint: target,
-			backupCheckpoint,
-			filesRestored: target.filesChanged,
-			detail: `Restored ${target.filesChanged} files to ${target.id} (backup ${backupCheckpoint.id})`,
-			approvedBy: "operator",
-		};
-		return json(out);
-	}
-	if (GET && seg[0] === "agents" && seg[2] === "commits" && seg.length === 3) {
-		const a = agentOr404(seg[1]!);
-		return json({
-			agentId: a.id,
-			items: mockCommits.get(a.id) ?? [],
-		});
-	}
-	if (
-		POST &&
-		seg[0] === "agents" &&
-		seg[2] === "terminals" &&
-		seg.length === 3
-	) {
-		const raw = seg[1]!;
-		const a = agentOr404(raw);
-		const b = (await jsonBody(req).catch(() => ({}))) as TerminalOpenParams & {
-			assertion?: unknown;
-		};
-		const mode: TerminalMode = b.mode === "attach" ? "attach" : "shell";
-		const cols =
-			typeof b.cols === "number" && Number.isFinite(b.cols) && b.cols > 0
-				? Math.round(b.cols)
-				: 80;
-		const rows =
-			typeof b.rows === "number" && Number.isFinite(b.rows) && b.rows > 0
-				? Math.round(b.rows)
-				: 24;
-		await requireActing(
-			req,
-			"terminal.open",
-			{ agent: raw },
-			{ mode, cols, rows },
-			b.assertion,
-		);
-		const id = `term_${Date.now().toString(36)}_${++mockTermSeq}`;
-		const info: TerminalSessionInfo = {
-			id,
-			agentId: a.id,
-			agentName: a.name,
-			machine: a.machine,
-			cwd: a.project ? `/workspace/${a.project}` : "/workspace/repo",
-			mode,
-			tmuxPane: mode === "attach" ? "%1" : null,
-			cols,
-			rows,
-			createdAt: Date.now(),
-			alive: true,
-			exitCode: null,
-		};
-		const banner = `\u001b[32mpulsar\u001b[0m terminal ready (${mode}) — ${a.name}\r\n$ `;
-		mockTerminals.set(id, {
-			info,
-			buffer: banner,
-			lineBuf: "",
-			lastWasCr: false,
-			listeners: new Set(),
-		});
-		return json({ terminal: info });
-	}
-	if (GET && seg[0] === "terminals" && seg.length === 1) {
-		return json({
-			items: [...mockTerminals.values()].map((t) => t.info),
-		});
-	}
-	if (
-		GET &&
-		seg[0] === "terminals" &&
-		seg[2] === "stream" &&
-		seg.length === 3
-	) {
-		const term = mockTerminals.get(seg[1]!);
-		if (!term) throw notFound("No such terminal session.");
-		const encoder = new TextEncoder();
-		let ping: ReturnType<typeof setInterval> | undefined;
-		let listener: ((event: string, data: unknown) => void) | undefined;
-		const cleanup = () => {
-			clearInterval(ping);
-			if (listener) term.listeners.delete(listener);
-			listener = undefined;
-		};
-		const body = new ReadableStream<Uint8Array>({
-			start(controller) {
-				const send = (ev: string, data: unknown) => {
-					try {
-						controller.enqueue(
-							encoder.encode(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`),
-						);
-					} catch {
-						cleanup();
-					}
-				};
-				listener = (ev, data) => {
-					if (ev === "close") {
-						cleanup();
-						try {
-							controller.close();
-						} catch {}
-						return;
-					}
-					send(ev, data);
-					if (ev === "exit") {
-						cleanup();
-						try {
-							controller.close();
-						} catch {}
-					}
-				};
-				term.listeners.add(listener);
-				send("ready", { terminal: term.info, snapshot: term.buffer });
-				if (!term.info.alive) {
-					send("exit", { exitCode: term.info.exitCode ?? 0 });
-					cleanup();
-					try {
-						controller.close();
-					} catch {}
-					return;
-				}
-				ping = setInterval(() => {
-					try {
-						controller.enqueue(encoder.encode(": keepalive\n\n"));
-					} catch {
-						cleanup();
-					}
-				}, 15_000);
-			},
-			cancel() {
-				cleanup();
-			},
-		});
-		req.signal.addEventListener("abort", cleanup);
-		return new Response(body, {
-			headers: {
-				"Content-Type": "text/event-stream; charset=utf-8",
-				"X-Accel-Buffering": "no",
-			},
-		});
-	}
-	if (
-		POST &&
-		seg[0] === "terminals" &&
-		seg[2] === "input" &&
-		seg.length === 3
-	) {
-		const term = mockTerminals.get(seg[1]!);
-		if (!term) throw notFound("No such terminal session.");
-		const b = (await jsonBody(req).catch(() => ({}))) as { data?: unknown };
-		if (typeof b.data !== "string") throw badRequest("data: string required");
-		let out = "";
-		const flushOut = () => {
-			if (out) {
-				appendTerminalChunk(term, out);
-				out = "";
-			}
-		};
-		for (const ch of b.data) {
-			if (!term.info.alive) break;
-			if (ch === "\n" && term.lastWasCr) {
-				term.lastWasCr = false;
-				continue;
-			}
-			term.lastWasCr = ch === "\r";
-			if (ch === "\x03") {
-				term.lineBuf = "";
-				out += "^C\r\n$ ";
-			} else if (ch === "\x04") {
-				if (term.lineBuf === "") {
-					out += "\r\nlogout\r\n";
-					flushOut();
-					term.info.alive = false;
-					term.info.exitCode = 0;
-					emitTerminal(term, "exit", { exitCode: 0 });
-					break;
-				}
-			} else if (ch === "\x0c") {
-				out += `\u001b[2J\u001b[H$ ${term.lineBuf}`;
-			} else if (ch === "\x7f" || ch === "\b") {
-				if (term.lineBuf.length > 0) {
-					term.lineBuf = term.lineBuf.slice(0, -1);
-					out += "\b\u001b[K";
-				}
-			} else if (ch === "\r" || ch === "\n") {
-				const cmd = term.lineBuf.trim();
-				term.lineBuf = "";
-				if (!cmd) {
-					out += "\r\n$ ";
-				} else if (cmd.startsWith("echo ")) {
-					out += `\r\n${cmd.slice(5)}\r\n$ `;
-				} else if (cmd === "pwd") {
-					out += `\r\n${term.info.cwd ?? "/workspace/repo"}\r\n$ `;
-				} else if (cmd === "clear") {
-					out += "\u001b[2J\u001b[H$ ";
-				} else if (cmd === "exit") {
-					out += "\r\nlogout\r\n";
-					flushOut();
-					term.info.alive = false;
-					term.info.exitCode = 0;
-					emitTerminal(term, "exit", { exitCode: 0 });
-					break;
-				} else {
-					out += `\r\n${cmd}\r\n$ `;
-				}
-			} else if (ch >= " " || ch === "\t") {
-				term.lineBuf += ch;
-				out += ch;
-			}
-		}
-		flushOut();
-		return json({ ok: true });
-	}
-	if (
-		POST &&
-		seg[0] === "terminals" &&
-		seg[2] === "resize" &&
-		seg.length === 3
-	) {
-		const term = mockTerminals.get(seg[1]!);
-		if (!term) throw notFound("No such terminal session.");
-		const b = (await jsonBody(req).catch(() => ({}))) as {
-			cols?: unknown;
-			rows?: unknown;
-		};
-		if (typeof b.cols === "number" && Number.isFinite(b.cols) && b.cols > 0)
-			term.info.cols = Math.round(b.cols);
-		if (typeof b.rows === "number" && Number.isFinite(b.rows) && b.rows > 0)
-			term.info.rows = Math.round(b.rows);
-		return json({ ok: true });
-	}
-	if (req.method === "DELETE" && seg[0] === "terminals" && seg.length === 2) {
-		const term = mockTerminals.get(seg[1]!);
-		if (!term) throw notFound("No such terminal session.");
-		term.info.alive = false;
-		emitTerminal(term, "close", {});
-		mockTerminals.delete(seg[1]!);
-		return json({ ok: true });
-	}
-	if (GET && path === "/git/why") {
-		const sha = (q.get("sha") ?? "").trim();
-		if (!sha) throw badRequest("Commit SHA is required.");
-		const repoRoot = q.get("repoRoot")?.trim();
-		let found: CommitAttribution | null = null;
-		for (const list of mockCommits.values()) {
-			const match = list.find(
-				(c) =>
-					(c.sha === sha || c.sha.startsWith(sha) || c.shortSha === sha) &&
-					(!repoRoot || c.repoRoot === repoRoot),
-			);
-			if (match) {
-				found = match;
-				break;
-			}
-		}
-		return json({ attribution: found });
-	}
-	if (GET && path === "/fleet") {
-		const visible = agents.filter((a) => !a.softArchived);
-		const fleet: FleetStatus = {
-			agents: visible.slice(0, 60).map((a) => ({
-				id: a.id,
-				name: a.name,
-				machine: a.machine,
-				...(a.project ? { project: a.project } : {}),
-				...(a.branch ? { branch: a.branch } : {}),
-				harness: a.harness,
-				state: a.status,
-				...(a.rollingSummary ? { rollingSummary: a.rollingSummary } : {}),
-			})),
-			machines: machines.slice(0, 20).map((m) => {
-				const on = visible.filter((a) => a.machineId === m.id);
-				const busy = on.filter((a) => a.status === "busy").length;
-				const needs = on.filter((a) => a.status === "needs-you").length;
-				return {
-					id: m.id,
-					name: m.name,
-					online: m.link === "local" || m.link === "tailnet",
-					totalAgents: on.length,
-					busyAgents: busy,
-					needsYou: needs,
-					loadRatio: on.length ? (busy + needs) / on.length : 0,
-				};
-			}),
-			overlaps: [],
-			limits: null,
-		};
-		return json(fleet);
-	}
-	if (POST && path === "/__mock/manage-agent-approval") {
-		const b = (await jsonBody(req).catch(() => ({}))) as {
-			agent?: string;
-			input?: Record<string, unknown>;
-		};
-		const a = rtTouch(
-			b.agent
-				? (agents.find((x) => x.id === b.agent || x.name === b.agent) ??
-						FIX.auth)
-				: FIX.auth,
-		);
-		const now = Date.now();
-		a.status = "needs-you";
-		a.needs = "approval";
-		a.statusSince = now;
-		const approval: Approval = {
-			requestId: `apr_m1_${now.toString(36)}`,
-			agentId: a.id,
-			machine: a.machine,
-			tool: "pulsar.manage_agent",
-			input: b.input ?? {
-				action: "fork",
-				target: `agent:${FIX.codex.name}`,
-				harness: "codex",
-				worktree: true,
-				copyEnv: true,
-				prompt: "Verify edge cases on a fresh branch",
-			},
-			inputHash: `sha256:m1${now.toString(16)}`,
-			cwd: a.project ? `~/Projects/${a.project}` : "~/Projects/apparish",
-			branch: a.branch,
-			createdAt: now,
-			expiresAt: now + 10 * 60_000,
-			state: "pending",
-			sessionRules: [],
-		};
-		a.approval = approval;
-		for (const st of streams.values()) if (st.push) refresh(st);
-		return json({ ok: true, agentId: a.id, requestId: approval.requestId });
-	}
+	const obsRes = await handleObservatoryRoutes({
+		req,
+		path,
+		seg,
+		q,
+		GET,
+		POST,
+		PUT,
+		PATCH,
+		DELETE,
+		requireSession,
+		requireActing,
+	});
+	if (obsRes) return obsRes;
+
+	const termRes = await handleTerminalRoutes({
+		req,
+		seg,
+		GET,
+		POST,
+		DELETE,
+		requireActing,
+	});
+	if (termRes) return termRes;
 	if (POST && seg[0] === "agents" && seg[2] === "stop" && seg.length === 3) {
 		if (!has("stop"))
 			throw new ApiError(
@@ -5336,59 +2646,6 @@ async function route(
 			via: "mock",
 		};
 		return json(r);
-	}
-	// Mock only: change server state and push it to every stream at once
-	// (not on the 700 ms tick), for the realtime end-to-end tests.
-	if (POST && path === "/__mock/realtime")
-		return json(realtime(await jsonBody(req)));
-	if (POST && path === "/__mock/file-edit") {
-		const b = (await jsonBody(req)) as {
-			agent?: string;
-			path?: string;
-			content?: string;
-		};
-		if (!b?.agent || !b?.path || typeof b.content !== "string")
-			throw badRequest("agent, path, content required");
-		fileEdits.set(`${b.agent}\0${b.path}`, b.content);
-		return json({ ok: true, hash: sha256(b.content) });
-	}
-	// Mock only: forget every passkey and passkey session (test isolation).
-	// Mock only: a passkey session without WebAuthn, for WebKit tests (no
-	// virtual authenticator there); the test hands the token to the app.
-	if (POST && path === "/__mock/session")
-		return json(userSessions.issue(LOGIN, "e2e", deviceOf(req)));
-	if (POST && path === "/__mock/reset-passkeys") {
-		for (const k of passkeys.list()) passkeys.remove(k.id);
-		for (const s of userSessions.list(LOGIN)) userSessions.revoke(LOGIN, s.id);
-		sessionMeta.clear();
-		return json({ ok: true });
-	}
-	// Mock only: serve the app from another folder (a staged deploy) and/or
-	// hold every HTML response (a slow network), for the service worker tests.
-	// `webBuild` overrides the build /hello reports: "none" for an older
-	// daemon (no build id), omitted for the served index.html's own.
-	// `previous`: older builds' folders, whose app files the daemon still
-	// serves (src/transport/static.ts).
-	if (POST && path === "/__mock/static") {
-		const body = (await jsonBody(req)) as {
-			root?: string;
-			htmlDelayMs?: number;
-			webBuild?: string;
-			previous?: string[];
-		};
-		web.root = body.root ? resolve(body.root) : STATIC;
-		web.previous = (body.previous ?? []).map((p) => resolve(p));
-		web.htmlDelayMs = body.htmlDelayMs ?? 0;
-		web.build = body.webBuild ?? null;
-		return json({ ok: true });
-	}
-	// Mock only: a daemon restart as the app sees it: every event stream
-	// ends, and the next one comes from a new boot.
-	if (POST && path === "/__mock/restart") {
-		BOOT_ID = `b${Date.now().toString(36)}${(++seq).toString(36)}`;
-		for (const s of [...streams.values()]) s.close?.();
-		streams.clear();
-		return json({ ok: true });
 	}
 	if (seg[0] === "push") {
 		if (GET && seg[1] === "key") return json({ publicKey: vapid.publicKey });
@@ -5497,7 +2754,11 @@ async function route(
 		if (!s) throw notFound(`no message ${seg[1]}`);
 		return json(
 			receiptsOf(s, {
-				state: enumParam(q, "state", RECEIPT_STATES),
+				state: enumParam(
+					q,
+					"state",
+					Object.keys(RECEIPT_ORDER) as ReceiptState[],
+				),
 				cursor: q.get("cursor"),
 				limit: intParam(q, "limit", 100, 500),
 			}),
@@ -5517,845 +2778,24 @@ async function route(
 		return new Response("<svg xmlns='http://www.w3.org/2000/svg'/>", {
 			headers: { "Content-Type": "image/svg+xml; charset=utf-8" },
 		});
-	if (POST && path === "/__mock/rooms/reset") {
-		seedMockRooms();
-		return json({ ok: true });
-	}
-	if (POST && path === "/__mock/flightdeck/reset") {
-		seedMockFlightDeck();
-		return json({ ok: true });
-	}
-	if (seg[0] === "lanes") {
-		if (GET && seg.length === 1) {
-			const includeArchived = q.get("archived") === "1";
-			const items = [...mockLanes.values()]
-				.filter((x) => includeArchived || !x.lane.archivedAt)
-				.map(summarizeLane);
-			return json({ items });
-		}
-		if (GET && seg.length === 2) {
-			const s = mockLanes.get(seg[1]!);
-			if (!s) throw notFound(`No lane lane:${seg[1]}.`);
-			const d: LaneDetail = { lane: summarizeLane(s), tasks: s.tasks };
-			return json(d);
-		}
-		if (POST && seg.length === 1) {
-			const body = (await jsonBody(req)) as Record<string, unknown>;
-			const { assertion, ...params } = body;
-			await requireActing(
-				req,
-				"lanes.manage",
-				{},
-				{ action: "create", ...params },
-				assertion,
-			);
-			const slug = String(params.slug ?? "")
-				.trim()
-				.toLowerCase();
-			if (!slug) throw badRequest("slug required");
-			const now = Date.now();
-			const state: MockLaneState = {
-				lane: {
-					slug,
-					title: String(params.title ?? slug),
-					goal: typeof params.goal === "string" ? params.goal : null,
-					roomSlug:
-						typeof params.roomSlug === "string" ? params.roomSlug : null,
-					createdBy: "user:you",
-					createdAt: now,
-					updatedAt: now,
-					archivedAt: null,
-				},
-				tasks: [],
-			};
-			mockLanes.set(slug, state);
-			return json({ lane: summarizeLane(state), tasks: state.tasks });
-		}
-		if (POST && seg.length === 3 && seg[2] === "tasks") {
-			const s = mockLanes.get(seg[1]!);
-			if (!s) throw notFound(`No lane lane:${seg[1]}.`);
-			const body = (await jsonBody(req)) as Record<string, unknown>;
-			const { assertion, ...params } = body;
-			await requireActing(
-				req,
-				"lanes.manage",
-				{},
-				{ action: "add_tasks", slug: seg[1], ...params },
-				assertion,
-			);
-			const rawTasks = Array.isArray(params.tasks) ? params.tasks : [];
-			const now = Date.now();
-			for (const rt of rawTasks as Record<string, unknown>[]) {
-				const id = `t_${(++mockFdSeq).toString(36)}`;
-				s.tasks.push({
-					id,
-					laneSlug: seg[1]!,
-					title: String(rt.title ?? "Task"),
-					description:
-						typeof rt.description === "string" ? rt.description : null,
-					status: "pending",
-					priority: typeof rt.priority === "number" ? rt.priority : 0,
-					deps: Array.isArray(rt.deps) ? rt.deps.map(String) : [],
-					files: Array.isArray(rt.files) ? rt.files.map(String) : [],
-					ownerId: null,
-					ownerName: null,
-					leaseUntil: null,
-					attempts: 0,
-					maxAttempts: 3,
-					result: null,
-					error: null,
-					createdAt: now,
-					updatedAt: now,
-				});
-			}
-			s.lane.updatedAt = now;
-			return json({ lane: summarizeLane(s), tasks: s.tasks });
-		}
-		if (POST && seg.length === 4 && seg[1] === "tasks" && seg[3] === "action") {
-			const taskId = seg[2]!;
-			const body = (await jsonBody(req)) as Record<string, unknown>;
-			const { assertion, ...params } = body;
-			await requireActing(
-				req,
-				"lanes.manage",
-				{},
-				{ taskId, ...params },
-				assertion,
-			);
-			for (const s of mockLanes.values()) {
-				const t = s.tasks.find((x) => x.id === taskId);
-				if (!t) continue;
-				const action = String(params.action ?? "");
-				const now = Date.now();
-				if (action === "complete") {
-					t.status = "done";
-					t.result = typeof params.result === "string" ? params.result : "Done";
-				} else if (action === "fail") {
-					t.status = "failed";
-					t.error = typeof params.error === "string" ? params.error : "Failed";
-				} else if (action === "requeue") {
-					t.status = "pending";
-					t.ownerId = null;
-					t.ownerName = null;
-					t.error = null;
-				} else if (action === "cancel") {
-					t.status = "cancelled";
-				}
-				t.updatedAt = now;
-				s.lane.updatedAt = now;
-				return json({ task: t });
-			}
-			throw notFound(`No task ${taskId}.`);
-		}
-	}
-	if (seg[0] === "schedules") {
-		if (GET && seg.length === 1)
-			return json({ items: [...mockSchedules.values()] });
-		if (GET && seg.length === 2) {
-			const s = mockSchedules.get(seg[1]!);
-			if (!s) throw notFound(`No schedule ${seg[1]}.`);
-			return json({ schedule: s });
-		}
-		if (GET && seg.length === 3 && seg[2] === "runs") {
-			return json({ items: mockScheduleRuns.get(seg[1]!) ?? [] });
-		}
-		if (POST && seg.length === 1) {
-			const body = (await jsonBody(req)) as Record<string, unknown>;
-			const { assertion, ...params } = body;
-			await requireActing(
-				req,
-				"schedules.manage",
-				{},
-				{ action: "create", ...params },
-				assertion,
-			);
-			const now = Date.now();
-			const id = `sched_${(++mockFdSeq).toString(36)}`;
-			const created: ScheduleInfo = {
-				id,
-				name: String(params.name ?? "Schedule"),
-				kind: params.kind === "cron" ? "cron" : "heartbeat",
-				expr: typeof params.expr === "string" ? params.expr : null,
-				intervalSec:
-					typeof params.intervalSec === "number" ? params.intervalSec : null,
-				target: String(params.target ?? "select:role=worker"),
-				prompt: String(params.prompt ?? ""),
-				skipIfBusy: params.skipIfBusy !== false,
-				status: "active",
-				nextRunAt: now + 60_000,
-				lastRunAt: null,
-				lastStatus: null,
-				lastError: null,
-				createdBy: "user:you",
-				createdAt: now,
-				updatedAt: now,
-			};
-			mockSchedules.set(id, created);
-			mockScheduleRuns.set(id, []);
-			return json({ schedule: created });
-		}
-		if (POST && seg.length === 3 && seg[2] === "action") {
-			const id = seg[1]!;
-			const s = mockSchedules.get(id);
-			if (!s) throw notFound(`No schedule ${id}.`);
-			const body = (await jsonBody(req)) as Record<string, unknown>;
-			const { assertion, ...params } = body;
-			await requireActing(
-				req,
-				"schedules.manage",
-				{},
-				{ id, ...params },
-				assertion,
-			);
-			const now = Date.now();
-			if (params.action === "pause") {
-				s.status = "paused";
-				s.nextRunAt = null;
-				s.updatedAt = now;
-				return json({ schedule: s });
-			}
-			if (params.action === "resume") {
-				s.status = "active";
-				s.nextRunAt = now + 60_000;
-				s.updatedAt = now;
-				return json({ schedule: s });
-			}
-			if (params.action === "trigger") {
-				const run: ScheduleRunInfo = {
-					id: `sr_${++mockFdSeq}`,
-					scheduleId: id,
-					startedAt: now,
-					finishedAt: now + 15,
-					status: "ok",
-					detail: `triggered ${s.target}`,
-				};
-				s.lastRunAt = now;
-				s.lastStatus = "ok";
-				s.updatedAt = now;
-				mockScheduleRuns.set(id, [run, ...(mockScheduleRuns.get(id) ?? [])]);
-				return json({ run });
-			}
-		}
-		if (req.method === "DELETE" && seg.length === 2) {
-			const id = seg[1]!;
-			const body = (await jsonBody(req).catch(() => ({}))) as Record<
-				string,
-				unknown
-			>;
-			await requireActing(
-				req,
-				"schedules.manage",
-				{},
-				{ action: "delete", id },
-				body?.assertion,
-			);
-			mockSchedules.delete(id);
-			mockScheduleRuns.delete(id);
-			return json({ ok: true });
-		}
-	}
-	if (seg[0] === "workflows") {
-		if (GET && seg.length === 1)
-			return json({ items: [...mockWorkflows.values()] });
-		if (GET && seg.length === 2 && seg[1] === "runs")
-			return json({ items: mockWorkflowRuns });
-		if (POST && seg.length === 3 && seg[2] === "run") {
-			const name = seg[1]!;
-			const w = mockWorkflows.get(name);
-			if (!w) throw notFound(`Workflow "${name}" not found.`);
-			const body = (await jsonBody(req).catch(() => ({}))) as Record<
-				string,
-				unknown
-			>;
-			const { assertion, ...params } = body;
-			await requireActing(
-				req,
-				"workflows.manage",
-				{},
-				{ name, ...params },
-				assertion,
-			);
-			const now = Date.now();
-			const run: WorkflowRunInfo = {
-				id: `wf_${++mockFdSeq}`,
-				name,
-				args: {},
-				status: "ok",
-				exitCode: 0,
-				stdout: `${name}: checks green (${new Date(now).toISOString()})\n`,
-				stderr: "",
-				startedAt: now,
-				finishedAt: now + 20,
-				triggeredBy: "user:you",
-			};
-			mockWorkflowRuns = [run, ...mockWorkflowRuns];
-			return json({ run });
-		}
-	}
-	if (seg[0] === "hitl") {
-		if (GET && seg.length === 1) {
-			return json({ items: [...mockHitl.values()] });
-		}
-		if (GET && seg.length === 3 && seg[2] === "visual") {
-			const h = mockHitl.get(seg[1]!);
-			if (!h) throw notFound(`No HITL request ${seg[1]}.`);
-			const content =
-				h.payload.kind === "visual" ? h.payload.content : `<p>${h.body}</p>`;
-			const html = `<!doctype html><html><head><meta charset="utf-8"><style>:root{color-scheme:light dark;font-family:-apple-system,sans-serif}body{margin:0;padding:12px;background:#fff;color:#111827}@media(prefers-color-scheme:dark){body{background:#0f172a;color:#e2e8f0}}</style></head><body>${content}</body></html>`;
-			return new Response(html, {
-				status: 200,
-				headers: {
-					"Content-Type": "text/html; charset=utf-8",
-					"Content-Security-Policy":
-						"sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:;",
-					"X-Content-Type-Options": "nosniff",
-					"Cache-Control": "no-store",
-				},
-			});
-		}
-		if (POST && seg.length === 3 && seg[2] === "respond") {
-			const h = mockHitl.get(seg[1]!);
-			if (!h) throw notFound(`No HITL request ${seg[1]}.`);
-			const b = (await jsonBody(req).catch(() => ({}))) as Record<
-				string,
-				unknown
-			>;
-			const { assertion, ...params } = b;
-			await requireActing(
-				req,
-				"hitl.respond",
-				{},
-				{ id: h.id, ...params },
-				assertion,
-			);
-			const answer: HitlAnswer = {
-				...(Array.isArray(params.choiceIds)
-					? { choiceIds: params.choiceIds.map(String) }
-					: {}),
-				...(typeof params.text === "string" && params.text.trim()
-					? { text: params.text.trim() }
-					: {}),
-			};
-			const updated: HitlRequestInfo = {
-				...h,
-				status: "answered",
-				answer,
-				answeredAt: Date.now(),
-			};
-			mockHitl.set(h.id, updated);
-			for (const s of streams.values()) if (s.push) refresh(s);
-			return json({ request: updated });
-		}
-		if (POST && seg.length === 3 && seg[2] === "secret") {
-			const h = mockHitl.get(seg[1]!);
-			if (!h) throw notFound(`No HITL request ${seg[1]}.`);
-			if (h.payload.kind !== "secret")
-				throw badRequest(`HITL request ${h.id} is not a secret request.`);
-			const b = (await jsonBody(req)) as Record<string, unknown>;
-			if (typeof b.value !== "string" || !b.value.trim())
-				throw badRequest("Secret value cannot be empty.");
-			await requireActing(
-				req,
-				"secrets.release",
-				{},
-				{ id: h.id },
-				b.assertion,
-			);
-			const expiresAt = Date.now() + (h.payload.ttlSec ?? 300) * 1000;
-			const pathOut = `~/.local/state/pulsar/secrets/sec_${h.id}.secret`;
-			const updated: HitlRequestInfo = {
-				...h,
-				status: "answered",
-				answer: {
-					secretReleased: {
-						name: h.payload.name,
-						path: pathOut,
-						envVar: h.payload.envVar ?? null,
-						expiresAt,
-					},
-				},
-				answeredAt: Date.now(),
-			};
-			mockHitl.set(h.id, updated);
-			for (const s of streams.values()) if (s.push) refresh(s);
-			return json({ request: updated, path: pathOut, expiresAt });
-		}
-	}
-	if (path === "/settings/guardrails") {
-		if (GET) return json({ rules: mockGuardrails });
-		if (PUT) {
-			const b = (await jsonBody(req)) as {
-				rules?: CommandRule[];
-				assertion?: unknown;
-			};
-			const rules = Array.isArray(b.rules) ? b.rules : [];
-			await requireActing(
-				req,
-				"settings.guardrails",
-				{},
-				{ rules },
-				b.assertion,
-			);
-			mockGuardrails = rules;
-			return json({ rules: mockGuardrails });
-		}
-	}
-	if (seg[0] === "rooms") {
-		if (GET && seg.length === 1) {
-			const includeArchived = q.get("archived") === "1";
-			const items = [...mockRooms.values()]
-				.filter((r) => includeArchived || !r.archived)
-				.sort((a, b) => b.updatedAt - a.updatedAt)
-				.map(summarizeMockRoom);
-			return json({ items });
-		}
-		if (POST && seg.length === 1) {
-			const b = (await jsonBody(req)) as {
-				slug?: string;
-				title?: string;
-				goal?: string | null;
-				kind?: RoomKind;
-				members?: string[];
-			};
-			if (!b.slug) throw badRequest("slug: required");
-			const slug = normalizeMockSlug(b.slug);
-			const now = Date.now();
-			const existing = mockRooms.get(slug);
-			const created = !existing;
-			const room: MockRoom = existing ?? {
-				slug,
-				title: b.title?.trim() || defaultMockRoomTitle(slug),
-				goal: b.goal ?? null,
-				kind: b.kind ?? "room",
-				createdBy: "operator",
-				createdByName: "you",
-				archived: false,
-				createdAt: now,
-				updatedAt: now,
-				members: new Map([
-					[
-						"operator",
-						{
-							roomSlug: slug,
-							memberId: "operator",
-							memberName: "you",
-							role: "operator",
-							joinedAt: now,
-							lastReadSeq: 0,
-						},
-					],
-				]),
-				messages: [],
-				seq: 0,
-			};
-			if (b.title !== undefined) room.title = b.title.trim() || room.title;
-			if (b.goal !== undefined) room.goal = b.goal;
-			if (b.kind !== undefined) room.kind = b.kind;
-			for (const spec of b.members ?? []) {
-				for (const a of resolveMockRoomAgents(spec)) {
-					if (!room.members.has(a.id)) {
-						room.members.set(a.id, {
-							roomSlug: slug,
-							memberId: a.id,
-							memberName: a.name,
-							role: "member",
-							joinedAt: now,
-							lastReadSeq: 0,
-						});
-					}
-				}
-			}
-			room.updatedAt = now;
-			mockRooms.set(slug, room);
-			const summary = summarizeMockRoom(room);
-			broadcastRoom({ slug, action: created ? "created" : "updated" });
-			return json({ room: summary });
-		}
-		if (POST && seg.length === 2 && seg[1] === "committee") {
-			const b = (await jsonBody(req)) as {
-				topic?: string;
-				slug?: string;
-				title?: string;
-				agentIds?: string[];
-			};
-			const topic = b.topic?.trim();
-			if (!topic) throw badRequest("Committee topic is required.");
-			const chosen: MockAgent[] = [];
-			const seen = new Set<string>();
-			if (b.agentIds?.length) {
-				for (const spec of b.agentIds) {
-					for (const a of resolveMockRoomAgents(spec)) {
-						if (!seen.has(a.id)) {
-							seen.add(a.id);
-							chosen.push(a);
-						}
-					}
-				}
-			} else {
-				const live = [
-					FIX.auth,
-					FIX.codex,
-					FIX.omp,
-					...agents.filter((a) => !a.softArchived && a.status !== "offline"),
-				];
-				const harnesses = new Set<string>();
-				for (const a of live) {
-					if (!harnesses.has(a.harness) && !seen.has(a.id)) {
-						harnesses.add(a.harness);
-						seen.add(a.id);
-						chosen.push(a);
-						if (chosen.length >= 3) break;
-					}
-				}
-			}
-			const now = Date.now();
-			const slug = b.slug
-				? normalizeMockSlug(b.slug)
-				: `committee-${normalizeMockSlug(topic.slice(0, 28))}-${(now % 10000).toString(16)}`;
-			const title = b.title?.trim() || `Committee: ${topic.slice(0, 64)}`;
-			const room: MockRoom = {
-				slug,
-				title,
-				goal: topic,
-				kind: "committee",
-				createdBy: "operator",
-				createdByName: "you",
-				archived: false,
-				createdAt: now,
-				updatedAt: now,
-				members: new Map([
-					[
-						"operator",
-						{
-							roomSlug: slug,
-							memberId: "operator",
-							memberName: "you",
-							role: "operator",
-							joinedAt: now,
-							lastReadSeq: 0,
-						},
-					],
-					...chosen.map((a): [string, RoomMemberInfo] => [
-						a.id,
-						{
-							roomSlug: slug,
-							memberId: a.id,
-							memberName: a.name,
-							role: "member",
-							joinedAt: now,
-							lastReadSeq: 0,
-						},
-					]),
-				]),
-				messages: [],
-				seq: 1,
-			};
-			mockRoomMsgSeq += 1;
-			const panel = chosen.map((a) => `@${a.name} (${a.harness})`).join(", ");
-			const opening = `@all Committee debate started.\nTopic: ${topic}\nPanel: ${panel}\n\nRules: Read-only analysis only (do not edit files).`;
-			const roomMessage: RoomMessageInfo = {
-				id: `rm_${mockRoomMsgSeq}`,
-				roomSlug: slug,
-				seq: 1,
-				fromId: "operator",
-				fromName: "you",
-				fromHarness: null,
-				fromKind: "operator",
-				body: opening,
-				mentions: extractMockMentions(opening),
-				replyTo: null,
-				pinned: true,
-				createdAt: now,
-			};
-			room.messages.push(roomMessage);
-			mockRooms.set(slug, room);
-			broadcastRoom({
-				slug,
-				action: "created",
-				message: roomMessage,
-				seq: 1,
-			});
-			return json({
-				room: summarizeMockRoom(room),
-				roomMessage,
-				receipts: [] as Receipt[],
-			});
-		}
-		if (POST && seg.length === 2 && seg[1] === "advisor") {
-			const b = (await jsonBody(req)) as {
-				question?: string;
-				targetAgentId?: string;
-				advisorId?: string;
-				slug?: string;
-				title?: string;
-			};
-			const question = b.question?.trim();
-			if (!question) throw badRequest("Advisor question is required.");
-			const target = b.targetAgentId
-				? (resolveMockRoomAgents(b.targetAgentId)[0] ?? null)
-				: null;
-			let advisor = b.advisorId
-				? (resolveMockRoomAgents(b.advisorId)[0] ?? null)
-				: null;
-			if (!advisor) {
-				const candidates = [
-					FIX.codex,
-					FIX.auth,
-					FIX.omp,
-					...agents.filter((a) => !a.softArchived && a.status !== "offline"),
-				].filter((a) => a.id !== target?.id);
-				advisor =
-					candidates.find((a) => !target || a.harness !== target.harness) ??
-					candidates[0] ??
-					FIX.codex;
-			}
-			const now = Date.now();
-			const slug = b.slug
-				? normalizeMockSlug(b.slug)
-				: `advisor-${normalizeMockSlug(question.slice(0, 28))}-${(now % 10000).toString(16)}`;
-			const title = b.title?.trim() || `Advisor: ${question.slice(0, 64)}`;
-			const members = new Map<string, RoomMemberInfo>([
-				[
-					"operator",
-					{
-						roomSlug: slug,
-						memberId: "operator",
-						memberName: "you",
-						role: "operator",
-						joinedAt: now,
-						lastReadSeq: 0,
-					},
-				],
-				[
-					advisor.id,
-					{
-						roomSlug: slug,
-						memberId: advisor.id,
-						memberName: advisor.name,
-						role: "verifier",
-						joinedAt: now,
-						lastReadSeq: 0,
-					},
-				],
-			]);
-			if (target && target.id !== advisor.id) {
-				members.set(target.id, {
-					roomSlug: slug,
-					memberId: target.id,
-					memberName: target.name,
-					role: "member",
-					joinedAt: now,
-					lastReadSeq: 0,
-				});
-			}
-			mockRoomMsgSeq += 1;
-			const targetLine = target
-				? `\nSubject session: agent:${target.name} (${target.harness}).`
-				: "";
-			const body = `@${advisor.name} Read-only second opinion requested.\nQuestion: ${question}${targetLine}\n\nProvide a concise critique, edge cases, and recommendation in room:${slug}. Do not modify files.`;
-			const roomMessage: RoomMessageInfo = {
-				id: `rm_${mockRoomMsgSeq}`,
-				roomSlug: slug,
-				seq: 1,
-				fromId: "operator",
-				fromName: "you",
-				fromHarness: null,
-				fromKind: "operator",
-				body,
-				mentions: extractMockMentions(body),
-				replyTo: null,
-				pinned: true,
-				createdAt: now,
-			};
-			const room: MockRoom = {
-				slug,
-				title,
-				goal: question,
-				kind: "committee",
-				createdBy: "operator",
-				createdByName: "you",
-				archived: false,
-				createdAt: now,
-				updatedAt: now,
-				members,
-				messages: [roomMessage],
-				seq: 1,
-			};
-			mockRooms.set(slug, room);
-			broadcastRoom({
-				slug,
-				action: "created",
-				message: roomMessage,
-				seq: 1,
-			});
-			return json({
-				room: summarizeMockRoom(room),
-				roomMessage,
-				receipts: [] as Receipt[],
-			});
-		}
-		const rawSlug = seg[1];
-		if (!rawSlug) throw notFound("room slug required");
-		const slug = normalizeMockSlug(rawSlug);
-		if (GET && seg.length === 2) {
-			const room = mockRooms.get(slug);
-			if (!room) throw notFound(`No room "room:${slug}".`);
-			const sinceSeq = q.get("sinceSeq") ? Number(q.get("sinceSeq")) : 0;
-			const limit = intParam(q, "limit", 100, 500);
-			const msgs = room.messages.filter((m) => m.seq > sinceSeq).slice(-limit);
-			const detail: RoomDetail = {
-				room: summarizeMockRoom(room),
-				messages: msgs,
-				pinned: room.messages.filter((m) => m.pinned),
-			};
-			return json(detail);
-		}
-		if (POST && seg.length === 3 && seg[2] === "messages") {
-			const b = (await jsonBody(req)) as {
-				body?: string;
-				title?: string;
-				goal?: string | null;
-				kind?: RoomKind;
-				members?: string[];
-				priority?: Priority;
-				pinned?: boolean;
-				replyTo?: string | null;
-			};
-			const body = b.body?.trim();
-			if (!body) throw badRequest("body: required");
-			const now = Date.now();
-			let room = mockRooms.get(slug);
-			if (!room) {
-				room = {
-					slug,
-					title: b.title?.trim() || defaultMockRoomTitle(slug),
-					goal: b.goal ?? null,
-					kind: b.kind ?? "room",
-					createdBy: "operator",
-					createdByName: "you",
-					archived: false,
-					createdAt: now,
-					updatedAt: now,
-					members: new Map([
-						[
-							"operator",
-							{
-								roomSlug: slug,
-								memberId: "operator",
-								memberName: "you",
-								role: "operator",
-								joinedAt: now,
-								lastReadSeq: 0,
-							},
-						],
-					]),
-					messages: [],
-					seq: 0,
-				};
-				mockRooms.set(slug, room);
-			}
-			room.seq += 1;
-			mockRoomMsgSeq += 1;
-			const roomMessage: RoomMessageInfo = {
-				id: `rm_${mockRoomMsgSeq}`,
-				roomSlug: slug,
-				seq: room.seq,
-				fromId: "operator",
-				fromName: "you",
-				fromHarness: null,
-				fromKind: "operator",
-				body,
-				mentions: extractMockMentions(body),
-				replyTo: b.replyTo ?? null,
-				pinned: Boolean(b.pinned),
-				createdAt: now,
-			};
-			room.messages.push(roomMessage);
-			room.updatedAt = now;
-			const message: Message = {
-				id: `m_${mockRoomMsgSeq}`,
-				threadId: `room:${slug}`,
-				fromId: "operator",
-				fromName: "you",
-				to: `room:${slug}`,
-				body,
-				priority: b.priority ?? "normal",
-				replyTo: b.replyTo ?? null,
-				expectReply: false,
-				createdAt: now,
-			};
-			broadcastRoom({
-				slug,
-				action: "message",
-				message: roomMessage,
-				seq: room.seq,
-			});
-			return json({ message, roomMessage, receipts: [] as Receipt[] });
-		}
-		if (POST && seg.length === 3 && seg[2] === "members") {
-			const room = mockRooms.get(slug);
-			if (!room) throw notFound(`No room "room:${slug}".`);
-			const b = (await jsonBody(req)) as {
-				member?: string;
-				role?: RoomRole;
-			};
-			if (!b.member?.trim()) throw badRequest("member: required");
-			const found = resolveMockRoomAgents(b.member);
-			if (found.length === 0) throw notFound(`No agent matched "${b.member}".`);
-			const now = Date.now();
-			for (const a of found) {
-				room.members.set(a.id, {
-					roomSlug: slug,
-					memberId: a.id,
-					memberName: a.name,
-					role: b.role ?? "member",
-					joinedAt: now,
-					lastReadSeq: 0,
-				});
-			}
-			room.updatedAt = now;
-			broadcastRoom({ slug, action: "member" });
-			return json({ room: summarizeMockRoom(room) });
-		}
-		if (req.method === "DELETE" && seg.length === 4 && seg[2] === "members") {
-			const room = mockRooms.get(slug);
-			if (!room) throw notFound(`No room "room:${slug}".`);
-			const memberId = seg[3]!;
-			room.members.delete(memberId);
-			room.updatedAt = Date.now();
-			broadcastRoom({ slug, action: "member" });
-			return json({ room: summarizeMockRoom(room) });
-		}
-		if (POST && seg.length === 5 && seg[2] === "messages" && seg[4] === "pin") {
-			const room = mockRooms.get(slug);
-			if (!room) throw notFound(`No room "room:${slug}".`);
-			const msgId = seg[3]!;
-			const msg = room.messages.find((m) => m.id === msgId);
-			if (!msg) throw notFound(`No message "${msgId}".`);
-			const b = (await jsonBody(req).catch(() => ({}))) as {
-				pinned?: boolean;
-			};
-			msg.pinned = b.pinned !== undefined ? Boolean(b.pinned) : !msg.pinned;
-			room.updatedAt = Date.now();
-			broadcastRoom({ slug, action: "updated", message: msg, seq: msg.seq });
-			return json({ roomMessage: msg });
-		}
-		if (POST && seg.length === 3 && seg[2] === "archive") {
-			const room = mockRooms.get(slug);
-			if (!room) throw notFound(`No room "room:${slug}".`);
-			const b = (await jsonBody(req).catch(() => ({}))) as {
-				archived?: boolean;
-			};
-			room.archived = b.archived !== undefined ? Boolean(b.archived) : true;
-			room.updatedAt = Date.now();
-			broadcastRoom({ slug, action: "archived" });
-			return json({ room: summarizeMockRoom(room) });
-		}
-	}
+	const fdRes = await handleFlightDeckRoutes({
+		req,
+		path,
+		seg,
+		q,
+		GET,
+		POST,
+		PUT,
+		requireActing,
+	});
+	if (fdRes) return fdRes;
+
+	const roomRes = await handleRoomsRoutes({ req, seg, q, GET, POST });
+	if (roomRes) return roomRes;
+
 	if (GET && path === "/events") return openStream(req);
 	throw notFound("no such endpoint");
 }
-
 async function api(req: Request, url: URL): Promise<Response> {
 	let res: Response;
 	try {
@@ -6374,28 +2814,6 @@ async function api(req: Request, url: URL): Promise<Response> {
 	return res;
 }
 
-/**
- * The built app with the daemon's static rules (src/transport/static.ts).
- * The root and an HTML delay can change at runtime (`/__mock/static`) so the
- * e2e tests can stage a deploy and a slow network for the service worker.
- */
-const web = {
-	root: STATIC,
-	htmlDelayMs: 0,
-	/** /hello's `webBuild` override; null: the served index.html's own. */
-	build: null as string | null,
-	previous: [] as string[],
-};
-/** The build id /hello reports (src/transport/http.ts `webBuild`). */
-function servedBuild(): string | undefined {
-	if (web.build) return web.build === "none" ? undefined : web.build;
-	try {
-		const html = readFileSync(join(web.root, "index.html"), "utf8");
-		return /<meta name="pulsar-build" content="([0-9a-f]+)">/.exec(html)?.[1];
-	} catch {
-		return undefined;
-	}
-}
 async function staticFile(req: Request, url: URL): Promise<Response> {
 	const r = await serveStatic(
 		web.root,

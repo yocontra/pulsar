@@ -1,17 +1,12 @@
 import { ArrowUpIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { receiptLabel } from "../../../src/receipt-label.ts";
 import { ApiError, api, ProveCancelled } from "../api/client.ts";
 import type {
 	AgentRow,
 	Priority,
-	ReceiptRow,
-	ReceiptState,
 	SendRequest,
 	SendResult,
-	Wake,
 } from "../api/types.ts";
-import { useReceipts } from "../data/hooks.ts";
 import { localId, newClientId, sendMessage } from "../data/mutations.ts";
 import { localSend } from "../data/pending.ts";
 import {
@@ -25,11 +20,10 @@ import {
 	useComposerActions,
 } from "../lib/composer-menu.tsx";
 import { takePendingDeepLink } from "../lib/deeplink.ts";
-import { num, plural, RECEIPT_WORDS, sentence } from "../lib/format.ts";
+import { num, plural } from "../lib/format.ts";
 import { useInFlight } from "../lib/inflight.ts";
 import { lazy } from "../lib/lazy.tsx";
 import { type ComposerSlotProps, Slot } from "../lib/registry.tsx";
-import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
 import { commandLine, composerCommandAgent } from "../lib/slash.ts";
 import { attention } from "../lib/store.ts";
@@ -42,7 +36,6 @@ import {
 	PromptInputTextarea,
 	PromptInputTools,
 } from "./ai-elements/prompt-input.tsx";
-import { Layer } from "./desktop/Layer.tsx";
 import { Kbd, withKeys } from "./ui/kbd.tsx";
 
 export type Target =
@@ -78,65 +71,17 @@ export function targetRequest(t: Target): Pick<SendRequest, "to" | "ids"> {
 	return { to: t.selector };
 }
 
-export const PRIORITY_HINT: Record<Priority, string> = {
-	urgent:
-		"Requests mid-turn delivery where supported. Other sessions queue the message.",
-	normal:
-		"Queues for the next turn. Wakes an idle session if it supports push.",
-	fyi: "Waits in the inbox without waking the session.",
-};
-
-const PRIORITIES: { value: Priority; label: string; hint: string }[] = [
-	{ value: "urgent", label: "Send now", hint: PRIORITY_HINT.urgent },
-	{
-		value: "normal",
-		label: "Next turn",
-		hint: PRIORITY_HINT.normal,
-	},
-	{ value: "fyi", label: "Don't wake", hint: PRIORITY_HINT.fyi },
-];
-
-function choicesFor(steer?: boolean) {
-	return steer === false
-		? PRIORITIES.map((p) =>
-				p.value === "urgent"
-					? {
-							...p,
-							label: "Urgent",
-							hint: "This session controls when it reads urgent messages.",
-						}
-					: p,
-			)
-		: PRIORITIES;
-}
-
-function PriorityPickerImpl({
-	choices = PRIORITIES,
-	value,
-	onChange,
-}: {
-	choices?: typeof PRIORITIES;
-	value: Priority;
-	onChange: (p: Priority) => void;
-}) {
-	return (
-		<div className="seg d-seg" role="radiogroup" aria-label="Priority">
-			{choices.map((p) => (
-				<button
-					type="button"
-					key={p.value}
-					role="radio"
-					aria-checked={value === p.value}
-					className={value === p.value ? "on" : ""}
-					title={p.hint}
-					onClick={() => onChange(p.value)}
-				>
-					{p.label}
-				</button>
-			))}
-		</div>
-	);
-}
+import {
+	ConfirmDialog,
+	reconfirmText,
+	WakeSummary,
+} from "./composer/ConfirmDialog.tsx";
+import {
+	choicesFor,
+	PRIORITY_HINT,
+	PriorityPicker,
+} from "./composer/PriorityPicker.tsx";
+import { Receipts } from "./composer/Receipts.tsx";
 
 /**
  * Send that was already confirmed by the operator (retry failed, message
@@ -153,15 +98,6 @@ export async function sendConfirmed(
 	if (r.reconfirm === "confirm" && r.resolveToken)
 		return send({ ...fresh, resolveToken: r.resolveToken });
 	return r;
-}
-
-/** Why the daemon asked to confirm again (a 409 from /send). */
-export function reconfirmText(r: SendResult) {
-	if (r.reconfirm === "stale_token")
-		return `The confirmation expired. Check the recipients again: ${plural(r.total, "agent")}.`;
-	if (r.reconfirm === "confirm")
-		return `The daemon wants a confirmation for ${plural(r.total, "agent")}.`;
-	return `The recipients changed by more than 5% since you checked: now ${plural(r.total, "agent")}.`;
 }
 
 export type Tier = "direct" | "inline" | "dialog";
@@ -860,280 +796,6 @@ function ComposerImpl({
 	);
 }
 
-function WakeSummaryImpl({
-	counts,
-}: {
-	counts: Partial<Record<Wake | ReceiptState, number>>;
-}) {
-	const order: Wake[] = ["wakes", "inbox-only", "held", "refuses", "queued"];
-	const words: Record<Wake, string> = {
-		wakes: "wake now",
-		"inbox-only": "to inbox",
-		held: "held",
-		refuses: "refuse",
-		queued: "queued",
-	};
-	const parts = order
-		.filter((k) => counts[k])
-		.map((k) => `${num(counts[k]!)} ${words[k]}`);
-	if (!parts.length) return null;
-	return <span className="wake-summary">{parts.join(" · ")}</span>;
-}
-
-function ConfirmDialogImpl({
-	result,
-	drift,
-	everyone,
-	onCancel,
-	onConfirm,
-}: {
-	result: SendResult;
-	drift: boolean;
-	everyone: boolean;
-	onCancel: () => void;
-	onConfirm: () => void;
-}) {
-	return (
-		<Layer
-			title="Confirm broadcast"
-			hideTitle
-			role="alertdialog"
-			onClose={onCancel}
-			className="d-confirm confirm-dialog"
-			initialFocus={() => {}}
-		>
-			<div className="d-confirm-body">
-				<h2>
-					Send to {plural(result.total, "agent")} on{" "}
-					{plural(result.machines, "machine")}?
-				</h2>
-				{drift && <p className="warn">{reconfirmText(result)}</p>}
-				{everyone && <p className="warn">This is everyone in the pool.</p>}
-				<p>
-					<WakeSummary counts={result.counts} />
-				</p>
-				<table className="breakdown">
-					<tbody>
-						{result.breakdown.slice(0, 8).map((b) => (
-							<tr key={b.machine}>
-								<td>{b.machine}</td>
-								<td className="num">{num(b.count)}</td>
-							</tr>
-						))}
-						{result.breakdown.length > 8 && (
-							<tr>
-								<td className="muted">
-									{plural(result.breakdown.length - 8, "more machine")}
-								</td>
-								<td className="num">
-									{num(
-										result.breakdown.slice(8).reduce((s, b) => s + b.count, 0),
-									)}
-								</td>
-							</tr>
-						)}
-					</tbody>
-				</table>
-			</div>
-			<div className="d-pop-foot">
-				<button type="button" className="d-btn" onClick={onCancel}>
-					Cancel
-				</button>
-				<button type="button" className="d-btn primary" onClick={onConfirm}>
-					Send to {num(result.total)}
-				</button>
-			</div>
-		</Layer>
-	);
-}
-
-const STATE_ORDER: ReceiptState[] = [
-	"replied",
-	"done",
-	"acked",
-	"read",
-	"delivered",
-	"sent",
-	"queued",
-	"held",
-	"refused",
-	"nacked",
-	"unknown",
-	"failed",
-	"expired",
-	"dead",
-	"withdrawn",
-];
-
-/** Receipts in plain words, live from the stream. */
-function ReceiptsImpl({
-	messageId,
-	total,
-	expectReply,
-	onResend,
-	full = false,
-	failuresOnly = false,
-}: {
-	messageId: string;
-	total: number;
-	expectReply: boolean;
-	onResend?: (ids: string[]) => void;
-	full?: boolean;
-	/** Show nothing unless the send failed (the bubble carries the rest). */
-	failuresOnly?: boolean;
-}) {
-	const { data: r } = useReceipts(messageId);
-	const counts = r?.totals ?? { queued: total };
-	const n = r?.total ?? total;
-	const items = r?.items ?? [];
-	const failed = items.filter((i) => i.state === "failed");
-	const nonRepliers = items.filter((i) => i.state !== "replied");
-	const replies = items.filter((i) => i.state === "replied" && i.reply);
-
-	if (n === 1 && !full && failuresOnly) {
-		const one = items[0];
-		if (one && receiptLabel(one) === "unconfirmed")
-			return (
-				<p className="send-failed" role="alert">
-					Pulsar could not confirm delivery to {one.agentName}.
-				</p>
-			);
-		if (one?.state !== "failed" && one?.state !== "refused") return null;
-		return (
-			<p className="send-failed" role="alert">
-				<span>Not delivered to {one.agentName}</span>
-				{one.state === "failed" && onResend && (
-					<button
-						type="button"
-						className="link"
-						onClick={() => onResend([one.agentId])}
-					>
-						Retry
-					</button>
-				)}
-			</p>
-		);
-	}
-	if (n === 1 && !full) {
-		const one = items[0];
-		return (
-			<p className="receipt-line" aria-live="polite">
-				<span className="r-name">{one?.agentName ?? "…"}</span>:{" "}
-				<ReceiptWords row={one} />
-				{one?.reply && <span className="reply">“{one.reply}”</span>}
-				{one?.state === "failed" && onResend && (
-					<button
-						type="button"
-						className="link"
-						onClick={() => onResend([one.agentId])}
-					>
-						Retry
-					</button>
-				)}
-			</p>
-		);
-	}
-	const delivered =
-		(counts.delivered ?? 0) + (counts.read ?? 0) + (counts.replied ?? 0);
-	const cantWake = (counts.held ?? 0) + (counts.refused ?? 0);
-	const nacked = items.filter((item) => item.state === "nacked");
-	const legacyUnconfirmed = nacked.filter(
-		(item) => receiptLabel(item) === "unconfirmed",
-	).length;
-	const declined = nacked.length - legacyUnconfirmed;
-	const otherClosed = Math.max(0, (counts.nacked ?? 0) - nacked.length);
-	const summary = [
-		delivered && `${num(delivered)} delivered`,
-		counts.sent && `${num(counts.sent)} handed over`,
-		counts.queued && `${num(counts.queued)} waiting`,
-		cantWake && `${num(cantWake)} can't be woken`,
-		counts.failed && `${num(counts.failed)} failed`,
-		(counts.unknown ?? 0) + legacyUnconfirmed > 0 &&
-			`${num((counts.unknown ?? 0) + legacyUnconfirmed)} delivery unknown`,
-		declined && `${num(declined)} declined`,
-		otherClosed && `${num(otherClosed)} closed`,
-		counts.withdrawn && `${num(counts.withdrawn)} withdrawn`,
-		counts.expired && `${num(counts.expired)} expired`,
-		counts.dead && `${num(counts.dead)} undeliverable`,
-		counts.done && `${num(counts.done)} done`,
-		counts.acked && `${num(counts.acked)} working`,
-		expectReply && `${num(counts.replied ?? 0)} replied`,
-	].filter(Boolean);
-	return (
-		<div className={`receipts${full ? " full" : ""}`} aria-live="polite">
-			<div className="progress" role="img" aria-label={summary.join(", ")}>
-				{STATE_ORDER.map((s) =>
-					counts[s] ? (
-						<span
-							key={s}
-							className={`seg-${s}`}
-							style={{ width: `${(counts[s]! / Math.max(1, n)) * 100}%` }}
-						/>
-					) : null,
-				)}
-			</div>
-			<p className="receipt-summary">{summary.join(" · ") || "Waiting…"}</p>
-			<div className="receipt-actions">
-				{failed.length > 0 && onResend && (
-					<button
-						type="button"
-						className="btn small d-btn sm"
-						onClick={() => onResend(failed.map((f) => f.agentId))}
-					>
-						Retry {num(failed.length)} failed
-					</button>
-				)}
-				{expectReply && nonRepliers.length > 0 && r && (
-					<button
-						type="button"
-						className="btn small d-btn sm"
-						onClick={() =>
-							navigate({ view: "ids", ids: nonRepliers.map((x) => x.agentId) })
-						}
-					>
-						Message {num(nonRepliers.length)} non-repliers
-					</button>
-				)}
-			</div>
-			{replies.length > 0 && (
-				<ul className="replies">
-					{replies.slice(0, full ? 50 : 5).map((x) => (
-						<li key={x.agentId}>
-							<span className="r-name">{x.agentName}</span>{" "}
-							<span className="muted r-machine">{x.machine}</span>
-							<div className="reply">{x.reply}</div>
-						</li>
-					))}
-				</ul>
-			)}
-			{full && (
-				<ul className="receipt-rows">
-					{items.slice(0, 100).map((x) => (
-						<li key={x.agentId}>
-							<span className="r-name">{x.agentName}</span>{" "}
-							<span className="muted r-machine">{x.machine}</span>{" "}
-							<ReceiptWords row={x} />
-						</li>
-					))}
-				</ul>
-			)}
-		</div>
-	);
-}
-
-function ReceiptWordsImpl({ row }: { row?: ReceiptRow }) {
-	if (!row) return <span className="muted">Waiting</span>;
-	const word =
-		(row.state === "queued" ||
-			row.state === "sent" ||
-			row.state === "nacked") &&
-		row.detail
-			? sentence(row.detail)
-			: RECEIPT_WORDS[row.state];
-	return <span className={`rstate r-${row.state}`}>{word}</span>;
-}
-
-export const PriorityPicker = PriorityPickerImpl;
 /** The phone's + button and menu (a phone-only chunk: Konsta's Menu). */
 const ComposerPlus = lazy(
 	() => import("../mobile/ComposerPlus.tsx"),
@@ -1150,8 +812,13 @@ const ComposerPlus = lazy(
 		</div>
 	),
 );
+
 export const Composer = observer(ComposerImpl);
-export const WakeSummary = WakeSummaryImpl;
-export const ConfirmDialog = ConfirmDialogImpl;
-export const Receipts = ReceiptsImpl;
-const ReceiptWords = ReceiptWordsImpl;
+export {
+	ConfirmDialog,
+	PRIORITY_HINT,
+	PriorityPicker,
+	Receipts,
+	reconfirmText,
+	WakeSummary,
+};

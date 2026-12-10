@@ -447,7 +447,7 @@ const RowView = memo(
 );
 
 const ArchivedMobileSection = lazy(() =>
-	import("../features/control/AgentControlPanels.tsx").then((m) => ({
+	import("../features/control/ArchivedMobileSection.tsx").then((m) => ({
 		default: m.ArchivedMobileSection,
 	})),
 );

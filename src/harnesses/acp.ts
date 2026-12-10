@@ -21,7 +21,6 @@ import {
 	type ContentBlock,
 	type CreateElicitationRequest,
 	type CreateElicitationResponse,
-	type InitializeResponse,
 	type LoadSessionResponse,
 	type McpServerStdio,
 	type NewSessionResponse,
@@ -69,11 +68,7 @@ import {
 	AcpSessionControls,
 	isAcpSelectorCommand,
 } from "./acp-controls.ts";
-import {
-	diracTaskJournal,
-	diracWhisperReceipt,
-	diracWhisperText,
-} from "./acp-dirac-steering.ts";
+import { diracWhisperText } from "./acp-dirac-steering.ts";
 import { ACP_IDENTITY_ENV, ACP_UNSCOPED_SHELL } from "./acp-identity.ts";
 import { type AcpMediaRef, AcpMediaWriter } from "./acp-media.ts";
 import {
@@ -85,12 +80,26 @@ import { PI_ACP_STEERING, PiAcpSteering } from "./acp-pi-steering.ts";
 import { AcpPlans, isPlanUpdate, planKey } from "./acp-plan.ts";
 import { acpPrompt } from "./acp-prompt.ts";
 import { antigravityQuestion, elicitationQuestions } from "./acp-questions.ts";
-import { QwenSteeringInput } from "./acp-qwen-steering.ts";
+import type { QwenSteeringInput } from "./acp-qwen-steering.ts";
 import {
 	AcpCompactions,
 	conversationTitle,
 	isCompactionUpdate,
 } from "./acp-session-info.ts";
+import {
+	type AcpSteerHost,
+	type AcpSteeringProtocol,
+	acpSteeringProtocol,
+	checkDiracWhisper,
+	finishDiracWhisper,
+	refusedPrompt,
+	steerAntigravity,
+	steerDirac,
+	steerPi,
+	steerProtocol,
+	steerQwen,
+	versionAtLeast,
+} from "./acp-steering.ts";
 import { AcpTurnStop } from "./acp-stop.ts";
 import { normalizeAcpToolMedia } from "./acp-tool-media.ts";
 import { AcpToolResults, acpToolMedia } from "./acp-tool-results.ts";
@@ -104,8 +113,6 @@ import { applyVibeChild } from "./acp-vibe-children.ts";
 import {
 	VIBE_CHILD_HISTORY,
 	VIBE_CHILD_RESTORE_METHOD,
-	VIBE_STEER_CAPABILITY,
-	VIBE_STEER_METHOD,
 	vibeSteeringCommand,
 } from "./acp-vibe-steering.ts";
 import {
@@ -165,77 +172,6 @@ type Prompt = {
 	command?: true;
 	urgent?: true;
 };
-
-function versionAtLeast(actual: string | undefined, minimum: number[]) {
-	const parts = actual
-		?.match(/^(\d+)\.(\d+)\.(\d+)$/)
-		?.slice(1)
-		.map(Number);
-	if (!parts) return false;
-	const difference = parts.findIndex((part, index) => part !== minimum[index]);
-	return difference === -1 || parts[difference]! > minimum[difference]!;
-}
-
-type AcpSteeringProtocol = "host-owned" | "omp" | "goose" | "vibe";
-
-function acpSteeringProtocol(
-	initialized: InitializeResponse,
-): AcpSteeringProtocol | undefined {
-	const info = initialized.agentInfo;
-	if (
-		info?.name === "@mistralai/mistral-vibe" &&
-		info.version === "3.1.5" &&
-		initialized._meta?.[VIBE_STEER_CAPABILITY] === true
-	)
-		return "vibe";
-	if (info?.name === "goose" && versionAtLeast(info.version, [1, 61, 1]))
-		return "goose";
-	const steering = initialized._meta?.steering as
-		| { supported?: unknown }
-		| undefined;
-	if (steering?.supported !== true) return undefined;
-	if (info?.name === "omp" && versionAtLeast(info.version, [19, 1, 1]))
-		return "omp";
-	// The general capability also exists in releases that start a detached
-	// turn when steering races with completion. Require a verified version.
-	const minimum =
-		info?.name === "@agentclientprotocol/codex-acp"
-			? [2, 12, 0]
-			: info?.name === "@agentclientprotocol/claude-agent-acp"
-				? [0, 110, 0]
-				: info?.name === "OpenCode"
-					? [2, 3, 0]
-					: undefined;
-	if (minimum && versionAtLeast(info?.version, minimum)) return "host-owned";
-}
-
-/** Standard ACP errors that explicitly refuse a prompt before a turn starts. */
-function refusedPrompt(error: unknown, sessionId: string) {
-	if (!error || typeof error !== "object") return false;
-	const { code, data } = error as {
-		code?: number;
-		data?: { sessionId?: unknown };
-	};
-	return (
-		[-32700, -32600, -32601, -32602, -32000].includes(code ?? 0) ||
-		(code === -32002 && data?.sessionId === sessionId)
-	);
-}
-
-/** Goose rejects a stale run before queuing the message. */
-function gooseRunRejected(error: unknown, run: string) {
-	if (!error || typeof error !== "object") return false;
-	const { code, data } = error as { code?: unknown; data?: unknown };
-	if (code !== -32602) return false;
-	if (data === "no active run to steer") return true;
-	if (!data || typeof data !== "object") return false;
-	const { expectedRunId, actualRunId } = data as Record<string, unknown>;
-	return (
-		expectedRunId === run &&
-		typeof actualRunId === "string" &&
-		actualRunId !== run
-	);
-}
 
 type ChildEditLocation = {
 	child: string;
@@ -1440,15 +1376,16 @@ class Bridge {
 						(!prompt.images?.length && diracWhisperText(prompt.text))),
 			);
 			if (index >= 0) {
+				const host = this.steerHost();
 				const delivery = this.diracSteering
-					? this.steerDirac(index, turn)
+					? steerDirac(host, index, turn)
 					: this.qwenSteering
-						? this.steerQwen(index, turn)
+						? steerQwen(host, index, turn)
 						: this.antigravityPromptSteering
-							? this.steerAntigravity(index, turn)
+							? steerAntigravity(host, index, turn)
 							: this.piSteering?.canSubmit
-								? this.steerPi(index, turn, this.piSteering)
-								: this.steer(index, turn);
+								? steerPi(host, index, turn, this.piSteering)
+								: steerProtocol(host, index, turn);
 				this.steering = delivery.finally(() => {
 					this.steering = undefined;
 					if (!this.turn && !this.queue.length)
@@ -1464,416 +1401,55 @@ class Bridge {
 		});
 	}
 
-	private async steerDirac(index: number, turn: Turn) {
-		const prompt = this.queue[index],
-			session = this.sessionId,
-			connection = this.connection;
-		if (!prompt?.messageId || !session || !connection) return;
-		const messageId = prompt.messageId;
-		this.queue.splice(index, 1);
-		const journal = await diracTaskJournal(session, this.options.cwd, {
-			...process.env,
-			...this.options.env,
-		});
-		if (
-			!journal ||
-			turn.cancelled ||
-			this.turn !== turn ||
-			!turn.providerPromptInFlight
-		) {
-			if (this.stopping) {
-				this.received.delete(messageId);
-				this.receipt(
-					messageId,
-					false,
-					"Session closed before whisper submission",
-				);
-			} else {
-				prompt.urgent = undefined;
-				this.queue.splice(index, 0, prompt);
-			}
-			return;
-		}
-
-		try {
-			const reservation = await this.daemon.call<{ ok: boolean }>(
-				"acp.steer",
-				{ messageId, phase: "reserve" },
-				4000,
-			);
-			if (!reservation.ok) {
-				this.received.delete(messageId);
-				return;
-			}
-		} catch {
-			prompt.urgent = undefined;
-			this.queue.splice(index, 0, prompt);
-			return;
-		}
-		if (this.stopping) {
-			this.received.delete(messageId);
-			this.receipt(
-				messageId,
-				false,
-				"Session closed before whisper submission",
-			);
-			return;
-		}
-		if (this.turn !== turn || turn.cancelled || !turn.providerPromptInFlight) {
-			prompt.urgent = undefined;
-			this.queue.splice(index, 0, prompt);
-			return;
-		}
-		this.diracInput = { turn, prompt, sent: new Map(), journal, checks: 0 };
-		try {
-			await connection.agent.notify("dev.dirac/whisper", {
-				sessionId: session,
-				text: prompt.text,
-			});
-		} catch {
-			this.finishDiracWhisper("uncertain");
-		}
-	}
-
 	private checkDiracWhisper() {
-		const input = this.diracInput,
-			session = this.sessionId;
-		if (!input || !session || !input.sent.size || input.checking)
-			return input?.checking;
-		input.checks++;
-		const text = input.prompt.text.trim();
-		const ids = new Set(input.sent.keys());
-		input.checking = (async () => {
-			const receipt = await diracWhisperReceipt(input.journal, text, ids);
-			if (receipt) return receipt;
-			// A later turn can have a new native task in the same ACP session.
-			const current = await diracTaskJournal(session, this.options.cwd, {
-				...process.env,
-				...this.options.env,
-			});
-			return current && current !== input.journal
-				? diracWhisperReceipt(current, text, ids)
-				: false;
-		})()
-			.then((proven) => {
-				if (this.diracInput !== input) return;
-				if (proven) this.finishDiracWhisper(input.sent.get(proven)!);
-				else if (input.checks < 5 && !input.timer)
-					input.timer = setTimeout(() => {
-						input.timer = undefined;
-						this.checkDiracWhisper();
-					}, 250);
-			})
-			.finally(() => {
-				input.checking = undefined;
-			});
-		return input.checking;
+		return checkDiracWhisper(this.steerHost());
 	}
 
 	private finishDiracWhisper(phase: "injected" | "later" | "uncertain") {
-		const input = this.diracInput;
-		if (!input) return;
-		this.diracInput = undefined;
-		clearTimeout(input.timer);
-		clearTimeout(input.deadline);
-		const { prompt } = input,
-			messageId = prompt.messageId!;
-		if (phase !== "uncertain") {
-			this.recordSteeredPrompt(input.turn, prompt);
-		}
-		this.received.delete(messageId);
-		this.saveReceipt(messageId, {
-			method: "acp.steer",
-			params: { messageId, phase },
-		});
-		this.drainQueue();
+		finishDiracWhisper(this.steerHost(), phase);
 	}
 
-	private async steerQwen(index: number, turn: Turn) {
-		const connection = this.connection;
-		const session = this.sessionId;
-		const prompt = this.queue[index];
-		if (!connection || !session || !prompt?.messageId) return;
-		const { messageId } = prompt;
-		this.queue.splice(index, 1);
-		let item: QwenSteeringInput | undefined;
-		let submitted = false;
-		let result: "recorded" | "unclaimed" | "unconfirmed" = "unclaimed";
-		try {
-			const content = await this.preparePrompt(prompt);
-			item = await QwenSteeringInput.prepare(
-				this.options.cwd,
-				session,
-				prompt.text,
-				content,
-				{ ...process.env, ...this.options.env },
-			);
-			if (
-				item &&
-				this.turn === turn &&
-				turn.providerPromptInFlight &&
-				!turn.cancelled &&
-				!this.stopping
-			) {
-				this.qwenInput = { item, prompt, turn };
-				submitted = true;
-				const pending = item;
-				const timer = setTimeout(() => void pending.finish(), SETUP_TIMEOUT_MS);
-				try {
-					void connection.agent
-						.request(
-							"craft/midTurnSendNow",
-							{ sessionId: session },
-							{
-								cancellationSignal: AbortSignal.timeout(SETUP_TIMEOUT_MS),
-								stopWaitingOnCancel: true,
-							},
-						)
-						.catch(() => pending.finish());
-					result = await pending.result;
-				} finally {
-					clearTimeout(timer);
-				}
-			}
-		} catch {
-			/* The regular prompt still owns input that was never drained. */
-		} finally {
-			if (this.qwenInput?.item === item) this.qwenInput = undefined;
-			await item?.close();
-		}
-		if (result === "unclaimed" && submitted) {
-			// A late drain carries no turn ID. Let it return empty even if a
-			// different turn starts with another urgent message.
-			this.qwenSteering = false;
-			this.refreshCapabilities();
-		}
-		if (result === "unclaimed" && !this.stopping) {
-			prompt.urgent = undefined;
-			this.queue.splice(index, 0, prompt);
-			return;
-		}
-		this.received.delete(messageId);
-		if (result === "unconfirmed")
-			this.unconfirmedHandoff(
-				messageId,
-				"Qwen did not confirm in-turn delivery",
-			);
-		else
-			this.receipt(
-				messageId,
-				result === "recorded",
-				result === "unclaimed" ? "Session closed before submission" : undefined,
-				true,
-			);
-	}
-
-	/** Reserve the receipt before Pi sees an input that could outlive this turn. */
-	private async steerPi(index: number, turn: Turn, host: PiAcpSteering) {
-		const prompt = this.queue[index];
-		if (!prompt?.messageId) return;
-		const { messageId } = prompt;
-		this.queue.splice(index, 1);
-		const resumeRegular = () => {
-			if (this.stopping) {
-				this.received.delete(messageId);
-				this.receipt(messageId, false, "ACP session closed before delivery");
-				return;
-			}
-			prompt.urgent = undefined;
-			this.queue.splice(index, 0, prompt);
-		};
-		try {
-			const reserved = await this.daemon.call<{ ok: boolean }>(
-				"acp.pi.steer",
-				{ messageId, phase: "reserve" },
-				4000,
-			);
-			if (!reserved.ok) {
-				this.received.delete(messageId);
-				return;
-			}
-			if (
-				this.turn !== turn ||
-				turn.cancelled ||
-				this.stopping ||
-				!host.canSubmit
-			) {
-				resumeRegular();
-				return;
-			}
-		} catch {
-			// No native submission was attempted. Even if the reservation
-			// reply was lost, this bridge still owns the regular fallback.
-			resumeRegular();
-			return;
-		}
-		const finish = (phase: "injected" | "later" | "uncertain") => {
-			if (phase !== "uncertain") {
-				this.recordSteeredPrompt(turn, prompt);
-			}
-			this.received.delete(messageId);
-			this.saveReceipt(messageId, {
-				method: "acp.pi.steer",
-				params: { messageId, phase },
-			});
-		};
-		const result = await host.steer(
-			prompt.providerText ?? prompt.text,
-			(result) => {
-				finish(result === "injected" ? "later" : "uncertain");
-				this.drainQueue();
+	private steerHost(): AcpSteerHost {
+		const self = this;
+		return {
+			connection: this.connection as AcpSteerHost["connection"],
+			sessionId: this.sessionId,
+			queue: this.queue,
+			received: this.received,
+			turn: this.turn,
+			stopping: this.stopping,
+			options: this.options,
+			steeringProtocol: this.steeringProtocol,
+			get diracInput() {
+				return self.diracInput;
 			},
-		);
-		if (result === "idle") resumeRegular();
-		else if (result !== "retained") finish(result);
-	}
-
-	private async steer(index: number, turn: Turn) {
-		const connection = this.connection;
-		const sessionId = this.sessionId;
-		const prompt = this.queue[index];
-		if (!connection || !sessionId || !prompt?.messageId) return;
-		const { messageId } = prompt;
-		this.queue.splice(index, 1);
-		let deferred = false;
-		const protocol = this.steeringProtocol;
-		const run = protocol === "goose" ? turn.gooseRunId : undefined;
-		const requeue = () => {
-			if (this.stopping) return false;
-			prompt.urgent = undefined;
-			delete prompt.verifiedImages;
-			this.queue.splice(index, 0, prompt);
-			deferred = true;
-			return true;
+			set diracInput(v) {
+				self.diracInput = v as Bridge["diracInput"];
+			},
+			get qwenInput() {
+				return self.qwenInput;
+			},
+			set qwenInput(v) {
+				self.qwenInput = v as Bridge["qwenInput"];
+			},
+			qwenSteering: this.qwenSteering,
+			daemon: this.daemon,
+			vibeUsage: this.vibeUsage,
+			preparePrompt: (prompt) => this.preparePrompt(prompt),
+			recordTurnPrompt: () => this.recordTurnPrompt(this.turn!),
+			writeBlock: () => this.writeBlock(this.turn!),
+			recordPrompt: (prompt) => this.recordPrompt(prompt),
+			recordSteeredPrompt: (owner, prompt) =>
+				this.recordSteeredPrompt(owner as Turn, prompt),
+			receipt: (id, ok, detail, steered, rejected) =>
+				this.receipt(id, ok, detail, steered, rejected),
+			saveReceipt: (id, update) => this.saveReceipt(id, update),
+			unconfirmedHandoff: (id, reason) => this.unconfirmedHandoff(id, reason),
+			refreshCapabilities: () => this.refreshCapabilities(),
+			drainQueue: () => this.drainQueue(),
+			checkDiracWhisper: () => this.checkDiracWhisper(),
+			finishDiracWhisper: (phase) => this.finishDiracWhisper(phase),
 		};
-		let submitted = false;
-		try {
-			const content = await this.preparePrompt(prompt);
-			if (this.stopping) throw new Error("ACP session is closing");
-			if (
-				this.turn !== turn ||
-				turn.cancelled ||
-				!turn.providerPromptInFlight
-			) {
-				requeue();
-				return;
-			}
-			const inputId = protocol === "vibe" ? randomUUID() : undefined;
-			const refuseUsageSteer = inputId
-				? this.vibeUsage?.expectSteer(inputId)
-				: undefined;
-			submitted = true;
-			const result = await connection.agent.request<{
-				outcome?: unknown;
-				reason?: unknown;
-				runId?: unknown;
-				messageId?: unknown;
-				queue?: unknown;
-			}>(
-				run
-					? "_goose/unstable/session/steer"
-					: protocol === "vibe"
-						? VIBE_STEER_METHOD
-						: "_session/steering",
-				{
-					sessionId,
-					prompt: content,
-					...(inputId && { inputId }),
-					...(run
-						? { expectedRunId: run }
-						: { _meta: { steering: { idleBehavior: "promptRequired" } } }),
-				},
-				{
-					cancellationSignal: AbortSignal.timeout(SETUP_TIMEOUT_MS),
-					stopWaitingOnCancel: true,
-				},
-			);
-			if (
-				run
-					? result?.runId === run &&
-						typeof result.messageId === "string" &&
-						/^steer_[0-9a-f-]{36}$/.test(result.messageId)
-					: result?.outcome === "injected"
-			) {
-				this.recordSteeredPrompt(turn, prompt);
-				this.receipt(messageId, true, undefined, true);
-			} else if (
-				!run &&
-				result?.outcome === "promptRequired" &&
-				(result.reason === "noRunningTurn" ||
-					(protocol === "omp" && result.queue === "steering")) &&
-				requeue()
-			) {
-				refuseUsageSteer?.();
-				return;
-			} else {
-				this.unconfirmedHandoff(
-					messageId,
-					"ACP did not confirm in-turn delivery",
-				);
-			}
-		} catch (error) {
-			if (run && gooseRunRejected(error, run) && requeue()) return;
-			// The request may already have been applied. Never replay it.
-			if (submitted) {
-				this.unconfirmedHandoff(
-					messageId,
-					"ACP did not confirm in-turn delivery",
-				);
-			} else
-				this.receipt(messageId, false, "ACP prompt was not submitted", true);
-		} finally {
-			if (!deferred) this.received.delete(messageId);
-		}
-	}
-
-	/** Antigravity documents concurrent prompts as steering. One request owns
-	 * the input even if the provider naturally crosses a turn boundary. */
-	private async steerAntigravity(index: number, turn: Turn) {
-		const connection = this.connection;
-		const sessionId = this.sessionId;
-		const prompt = this.queue[index];
-		if (!connection || !sessionId || !prompt?.messageId) return;
-		const { messageId } = prompt;
-		this.queue.splice(index, 1);
-		let submitted = false;
-		let deferred = false;
-		try {
-			const content = await this.preparePrompt(prompt);
-			if (this.stopping) throw new Error("ACP session is closing");
-			if (
-				this.turn !== turn ||
-				!turn.providerPromptInFlight ||
-				turn.cancelled
-			) {
-				prompt.urgent = undefined;
-				this.queue.splice(index, 0, prompt);
-				deferred = true;
-				return;
-			}
-			this.recordTurnPrompt(turn);
-			this.writeBlock(turn);
-			turn.block = undefined;
-			const response = connection.agent.request("session/prompt", {
-				sessionId,
-				prompt: content,
-			});
-			submitted = true;
-			this.recordPrompt(prompt);
-			const result = await response;
-			if (!result.stopReason || result.stopReason === "cancelled")
-				throw new Error("ACP did not confirm completion");
-			this.receipt(messageId, true, undefined, true);
-		} catch {
-			if (submitted)
-				this.unconfirmedHandoff(
-					messageId,
-					"ACP did not confirm the Antigravity prompt",
-				);
-			else this.receipt(messageId, false, "ACP prompt was not submitted", true);
-		} finally {
-			if (!deferred) this.received.delete(messageId);
-		}
 	}
 
 	private async drain() {
@@ -3403,10 +2979,7 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 
 	if (useKap) {
 		const controller = new AbortController();
-		const stop = () => controller.abort();
-		process.once("SIGTERM", stop);
-		process.once("SIGINT", stop);
-		process.once("SIGHUP", stop);
+		const unwatch = watchStopSignals(() => controller.abort());
 		let client: import("./kimi-kap-client.ts").KimiKapClient | undefined,
 			bridge: Bridge | undefined,
 			kap: KimiKapAgent | undefined;
@@ -3473,8 +3046,7 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 			await kap?.sender?.close();
 			await bridge?.close();
 			await client?.close();
-			for (const event of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
-				process.removeListener(event, stop);
+			unwatch();
 			if (!fallback) await rm(identityDir, { recursive: true, force: true });
 		}
 		if (!fallback) return;
@@ -3484,23 +3056,19 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 		? []
 		: [mcp];
 	let qwenScopes: QwenToolScopes | undefined;
-	if (options.harness === "qwen" && toolKey) {
-		const scope = new QwenToolScopes(identityDir, toolKey);
-		try {
-			if (await scope.start(env)) {
-				qwenScopes = scope;
-				mcpServers = [mcp];
-			}
-		} catch (error) {
-			scope.close();
-			await rm(identityDir, { recursive: true, force: true });
-			throw error;
-		}
-	}
 	let scopedKilo = false;
 	let kiloEvents: KiloEvents | undefined;
-	if (options.harness === "kilo" && toolKey) {
-		try {
+	let piSteering: PiAcpSteering | undefined;
+	let cleanupOwnedByBridge = false;
+	try {
+		if (options.harness === "qwen" && toolKey) {
+			const scope = new QwenToolScopes(identityDir, toolKey);
+			qwenScopes = scope;
+			if (await scope.start(env)) {
+				mcpServers = [mcp];
+			}
+		}
+		if (options.harness === "kilo" && toolKey) {
 			const eventsKey = randomUUID(),
 				eventsPath = join(identityDir, "kilo.sock");
 			scopedKilo = await prepareKiloPlugin(env, identityDir, toolKey, {
@@ -3510,16 +3078,10 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 			if (scopedKilo) {
 				kiloEvents = new KiloEvents(eventsPath, eventsKey);
 				await kiloEvents.listen();
+				mcpServers = [mcp];
 			}
-		} catch (error) {
-			kiloEvents?.close();
-			await rm(identityDir, { recursive: true, force: true });
-			throw error;
 		}
-		if (scopedKilo) mcpServers = [mcp];
-	}
-	if (options.harness === "codewhale") {
-		try {
+		if (options.harness === "codewhale") {
 			env.CODEWHALE_MCP_CONFIG = await codewhaleMcpConfig(
 				binary,
 				cwd,
@@ -3528,26 +3090,20 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 				mcp,
 			);
 			mcpServers = [];
-		} catch (error) {
-			kiloEvents?.close();
-			await rm(identityDir, { recursive: true, force: true });
-			throw error;
 		}
-	}
-	// dcode discovers its normal profile first and merges this explicit MCP
-	// layer. Keep the name stable over resume and separate from the user's servers.
-	if (
-		options.harness === "deepagents-code" &&
-		!args.some(
-			(arg) => arg === "--no-mcp" || arg.split("=")[0] === "--mcp-config",
-		)
-	) {
-		const name = `pulsar_managed_${createHash("sha256")
-			.update(resolve(stateDir()))
-			.digest("hex")
-			.slice(0, 12)}`;
-		const path = join(identityDir, "mcp.json");
-		try {
+		// dcode discovers its normal profile first and merges this explicit MCP
+		// layer. Keep the name stable over resume and separate from the user's servers.
+		if (
+			options.harness === "deepagents-code" &&
+			!args.some(
+				(arg) => arg === "--no-mcp" || arg.split("=")[0] === "--mcp-config",
+			)
+		) {
+			const name = `pulsar_managed_${createHash("sha256")
+				.update(resolve(stateDir()))
+				.digest("hex")
+				.slice(0, 12)}`;
+			const path = join(identityDir, "mcp.json");
 			await writeFile(
 				path,
 				JSON.stringify({
@@ -3565,142 +3121,152 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 			);
 			args.push("--mcp-config", path);
 			mcpServers = [];
-		} catch (error) {
-			kiloEvents?.close();
-			await rm(identityDir, { recursive: true, force: true });
-			throw error;
 		}
-	}
-	let piSteering: PiAcpSteering | undefined;
-	if (options.harness === "pi") {
-		const path = join(identityDir, "pi");
-		const candidate = new PiAcpSteering(path);
-		try {
-			await candidate.listen();
-			env[PI_ACP_STEERING] = path;
-			piSteering = candidate;
-		} catch {
-			candidate.close();
-		}
-	}
-	const [program, launchArgs] = (options.harness === "mistral-vibe"
-		? await vibeSteeringCommand(binary, args, cwd, env.PATH ?? "")
-		: undefined) ?? [binary, args];
-	// Windows: an npm-installed agent is a .cmd shim.
-	const run = await platformCommandAsync(program, launchArgs, { env, cwd });
-	const child = spawn(run.cmd, run.args, {
-		cwd,
-		env,
-		...(run.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
-		stdio: ["pipe", "pipe", "inherit"],
-	});
-	const ended = new Promise<{
-		code: number | null;
-		signal: NodeJS.Signals | null;
-	}>((done) => child.once("exit", (code, signal) => done({ code, signal })));
-	const bridge = new Bridge(
-		{ ...options, cwd },
-		identityPath,
-		toolKey && (options.harness !== "kilo" || scopedKilo)
-			? new AcpToolScopes(toolKey)
-			: undefined,
-		piSteering,
-		undefined,
-		kiloEvents,
-		qwenScopes,
-	);
-	const stopController = new AbortController();
-	let stopInput: (() => void) | undefined;
-	const stopOutput = () => bridge.stopTerminalOutput();
-	process.stdout.on("error", stopOutput);
-	let stop: () => void = () => {};
-	const stopped = new Promise<void>((done) => {
-		stop = () => {
-			stopController.abort();
-			done();
-		};
-	});
-	process.once("SIGTERM", stop);
-	process.once("SIGINT", stop);
-	process.once("SIGHUP", stop);
-	const spawnError = new Promise<never>((_resolve, reject) =>
-		child.once("error", reject),
-	);
-	try {
-		await Promise.race([
-			spawnError,
-			new Promise<void>((done) => child.once("spawn", done)),
-		]);
-		stopController.signal.throwIfAborted();
-		if (!child.pid) throw new Error("ACP agent did not start");
-		await piSteering?.own(child.pid);
-		const { connection, sessionId } = await bridge.start(
-			ndJsonStream(
-				Writable.toWeb(child.stdin),
-				Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
-				{ maxMessageBytes: 8 * 1024 * 1024 },
-			),
-			child.pid,
-			stopController.signal,
-			mcpServers,
-		);
-		if (connection.signal.aborted)
-			throw new Error("ACP connection closed during startup");
-		console.error(`ACP session ${sessionId}`);
-		if (options.initialPrompt) bridge.enqueue({ text: options.initialPrompt });
-		stopInput = readPromptLines((text) => bridge.enqueue({ text }));
-		await Promise.race([
-			stopped,
-			spawnError,
-			ended.then(({ code, signal }) => {
-				throw new Error(`ACP agent exited (${signal ?? code})`);
-			}),
-			connection.closed.then(() => {
-				throw new Error("ACP connection closed");
-			}),
-		]);
-	} catch (error) {
-		if (stopController.signal.aborted) return;
-		if (
-			error instanceof Error &&
-			"code" in error &&
-			error.code === -32000 &&
-			/auth|missing api key/i.test(error.message)
-		) {
-			await options.onAuthenticationRequired?.();
-			throw new Error(
-				`${options.harness} requires authentication. ${options.harness === "antigravity" ? "Run agy acp --login" : "Sign in with its CLI"}, then start the ACP session again.`,
-				{ cause: error },
-			);
-		}
-		throw error;
-	} finally {
-		process.removeListener("SIGTERM", stop);
-		process.removeListener("SIGINT", stop);
-		process.removeListener("SIGHUP", stop);
-		stopInput?.();
-		try {
-			await bridge.close();
-		} finally {
-			const killChild = (sig: NodeJS.Signals) => {
-				if (run.windowsVerbatimArguments && child.pid) {
-					killTree(child.pid, sig);
-				} else {
-					child.kill(sig);
-				}
-			};
-			killChild("SIGTERM");
-			const kill = setTimeout(() => killChild("SIGKILL"), 1000);
+		if (options.harness === "pi") {
+			const path = join(identityDir, "pi");
+			const candidate = new PiAcpSteering(path);
 			try {
-				if (child.pid) await ended;
-			} finally {
-				clearTimeout(kill);
-				await rm(identityDir, { recursive: true, force: true });
-				if (process.stdout.writableLength === 0)
-					process.stdout.off("error", stopOutput);
+				await candidate.listen();
+				env[PI_ACP_STEERING] = path;
+				piSteering = candidate;
+			} catch {
+				candidate.close();
 			}
 		}
+		const [program, launchArgs] = (options.harness === "mistral-vibe"
+			? await vibeSteeringCommand(binary, args, cwd, env.PATH ?? "")
+			: undefined) ?? [binary, args];
+		// Windows: an npm-installed agent is a .cmd shim.
+		const run = await platformCommandAsync(program, launchArgs, { env, cwd });
+		const child = spawn(run.cmd, run.args, {
+			cwd,
+			env,
+			...(run.windowsVerbatimArguments
+				? { windowsVerbatimArguments: true }
+				: {}),
+			stdio: ["pipe", "pipe", "inherit"],
+		});
+		const ended = new Promise<{
+			code: number | null;
+			signal: NodeJS.Signals | null;
+		}>((done) => child.once("exit", (code, signal) => done({ code, signal })));
+		const bridge = new Bridge(
+			{ ...options, cwd },
+			identityPath,
+			toolKey && (options.harness !== "kilo" || scopedKilo)
+				? new AcpToolScopes(toolKey)
+				: undefined,
+			piSteering,
+			undefined,
+			kiloEvents,
+			qwenScopes,
+		);
+		cleanupOwnedByBridge = true;
+		const stopController = new AbortController();
+		let stopInput: (() => void) | undefined;
+		const stopOutput = () => bridge.stopTerminalOutput();
+		process.stdout.on("error", stopOutput);
+		let stop: () => void = () => {};
+		const stopped = new Promise<void>((done) => {
+			stop = () => {
+				stopController.abort();
+				done();
+			};
+		});
+		const unwatch = watchStopSignals(stop);
+		const spawnError = new Promise<never>((_resolve, reject) =>
+			child.once("error", reject),
+		);
+		try {
+			await Promise.race([
+				spawnError,
+				new Promise<void>((done) => child.once("spawn", done)),
+			]);
+			stopController.signal.throwIfAborted();
+			if (!child.pid) throw new Error("ACP agent did not start");
+			await piSteering?.own(child.pid);
+			const { connection, sessionId } = await bridge.start(
+				ndJsonStream(
+					Writable.toWeb(child.stdin),
+					Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
+					{ maxMessageBytes: 8 * 1024 * 1024 },
+				),
+				child.pid,
+				stopController.signal,
+				mcpServers,
+			);
+			if (connection.signal.aborted)
+				throw new Error("ACP connection closed during startup");
+			console.error(`ACP session ${sessionId}`);
+			if (options.initialPrompt)
+				bridge.enqueue({ text: options.initialPrompt });
+			stopInput = readPromptLines((text) => bridge.enqueue({ text }));
+			await Promise.race([
+				stopped,
+				spawnError,
+				ended.then(({ code, signal }) => {
+					throw new Error(`ACP agent exited (${signal ?? code})`);
+				}),
+				connection.closed.then(() => {
+					throw new Error("ACP connection closed");
+				}),
+			]);
+		} catch (error) {
+			if (stopController.signal.aborted) return;
+			if (
+				error instanceof Error &&
+				"code" in error &&
+				error.code === -32000 &&
+				/auth|missing api key/i.test(error.message)
+			) {
+				await options.onAuthenticationRequired?.();
+				throw new Error(
+					`${options.harness} requires authentication. ${options.harness === "antigravity" ? "Run agy acp --login" : "Sign in with its CLI"}, then start the ACP session again.`,
+					{ cause: error },
+				);
+			}
+			throw error;
+		} finally {
+			unwatch();
+			stopInput?.();
+			try {
+				await bridge.close();
+			} finally {
+				const killChild = (sig: NodeJS.Signals) => {
+					if (run.windowsVerbatimArguments && child.pid) {
+						killTree(child.pid, sig);
+					} else {
+						child.kill(sig);
+					}
+				};
+				killChild("SIGTERM");
+				const kill = setTimeout(() => killChild("SIGKILL"), 1000);
+				try {
+					if (child.pid) await ended;
+				} finally {
+					clearTimeout(kill);
+					await rm(identityDir, { recursive: true, force: true });
+					if (process.stdout.writableLength === 0)
+						process.stdout.off("error", stopOutput);
+				}
+			}
+		}
+	} finally {
+		if (!cleanupOwnedByBridge) {
+			qwenScopes?.close();
+			kiloEvents?.close();
+			piSteering?.close();
+			await rm(identityDir, { recursive: true, force: true });
+		}
 	}
+}
+function watchStopSignals(stop: () => void): () => void {
+	for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
+		process.once(sig, stop);
+	return () => {
+		for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
+			process.removeListener(sig, stop);
+	};
 }
 
 /** Keep only a bounded partial line even when stdin is a pipe. */

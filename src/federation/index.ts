@@ -1,4 +1,3 @@
-import { createHmac, randomBytes } from "node:crypto";
 import type { Identity } from "../http/identity.ts";
 import type {
 	AgentRow,
@@ -16,22 +15,15 @@ import type {
 	SubagentList,
 	Wake,
 } from "../http/wire.ts";
-import { receiptLabel } from "../receipt-label.ts";
 import { RpcError } from "../rpc.ts";
 import type { RelayedAct } from "../service/acting.ts";
-import { ATTACH_LIMITS } from "../service/attachments.ts";
 import { authorize } from "../service/authorize.ts";
 import type { Principal } from "../service/caller.ts";
 import { principalLabel } from "../service/caller.ts";
-import { mayHavePendingPeerReply } from "../service/delivery.ts";
 import type { PulsarService } from "../service/index.ts";
-import {
-	type InspectInput,
-	inspectInput,
-	type RemoteAnswer,
-} from "../service/inspector.ts";
+import type { InspectInput, RemoteAnswer } from "../service/inspector.ts";
 import type { LaunchRead } from "../service/launch.ts";
-import { INTERVALS, LIMITS } from "../service/limits.ts";
+import { INTERVALS } from "../service/limits.ts";
 import {
 	isLocalSubagentId,
 	type PoolMachine,
@@ -41,20 +33,10 @@ import {
 	type SavedSearchPeer,
 	splitAddress,
 } from "../service/pool.ts";
-import {
-	delivered,
-	writeOfflineReceipt,
-	writeReceipt,
-} from "../service/util.ts";
 import { sharedAddress } from "../shared-address.ts";
-import type { Agent, Message, Receipt, ReceiptState } from "../types.ts";
-import {
-	RECEIPT_STATES as ALL_RECEIPT_STATES,
-	CLOSED_REQUEST_STATES,
-} from "../types.ts";
-import { validImageRefs, withUploadedImagePaths } from "../upload-images.ts";
-import { USAGE_PERIODS } from "../usage/index.ts";
+import type { Agent, Message, Receipt } from "../types.ts";
 import { VERSION } from "../version.ts";
+import { dispatchPerform } from "./actions.ts";
 import { RemoteAttachmentsRelay } from "./attachments.ts";
 import { RemoteChangesReader } from "./changes.ts";
 import { RemoteControlsRelay } from "./controls.ts";
@@ -62,6 +44,16 @@ import { RemoteDiagnostics } from "./diagnostics.ts";
 import { RemoteHosted } from "./hosted.ts";
 import { LocalFeed } from "./local.ts";
 import { isOwner, type PoolMembers } from "./members.ts";
+import {
+	applyReceipts,
+	flush,
+	flushSafe,
+	markWaiting,
+	outboxTick,
+	readyReceipt,
+	receiptTick,
+	returnAlias,
+} from "./outbox.ts";
 import {
 	clean,
 	DEFAULT_FED_PORT,
@@ -74,24 +66,21 @@ import {
 	type FedAgent,
 	type FedHello,
 	type FedOrigin,
-	type FedReceipt,
 	type FedSender,
 	type FrameResult,
-	fedReceipt,
+	jitter,
 	MAX_BATCH_BYTES,
 	MAX_BATCH_FRAMES,
 	negotiate,
 	PROJECT_OVERLAPS,
 	parseHello,
 	portOf,
-	RECEIPTS2,
 	REPLY_REFS,
 	SAVED_MESSAGE_SEARCH,
 	SHARED_SESSIONS,
-	UNKNOWN_RECEIPTS,
 	type UpFrame,
 } from "./protocol.ts";
-import { type ReceiptUpdate, sendReceiptBatches } from "./receipt-batches.ts";
+import { receiveFrame } from "./receive.ts";
 import { readSse, sseStream } from "./sse.ts";
 import { type Peer, PoolState, upgradeReason } from "./state.ts";
 import { cleanSubagentList } from "./subagents.ts";
@@ -209,19 +198,6 @@ async function readCapped(req: Request, max: number): Promise<string | null> {
 }
 
 /** Receipt states that end a delivery attempt (no retry). */
-const PERMANENT = new Set([
-	"rate_limited",
-	"forbidden",
-	"bad_request",
-	"unsupported",
-]);
-
-const RECEIPT_STATES = new Set<ReceiptState>(ALL_RECEIPT_STATES);
-
-function jitter(ms: number) {
-	return Math.round(ms * (0.8 + Math.random() * 0.4));
-}
-
 function json(body: unknown, status = 200) {
 	return new Response(JSON.stringify(body), {
 		status,
@@ -351,8 +327,6 @@ export class Federation implements PoolView {
 	private rate = new Map<string, number[]>();
 	/** Open `/fed` streams by `stream:<machineId>` / `transcript:<machineId>`. */
 	private openStreams = new Map<string, number>();
-	/** A receipt pass is running (`receiptTick`). */
-	private sendingReceipts = false;
 	/** Streams this node serves, re-checked when the pool changes. */
 	private served = new Set<ServedStream>();
 	/** Gaps in a row per peer (backoff before the next snapshot). */
@@ -1853,7 +1827,7 @@ export class Federation implements PoolView {
 		if (!this.state.setLink(peer, link)) return;
 		// Receipts of what waits for it now say why.
 		for (const e of this.service.store.outboxFor(peer.machineId))
-			this.markWaiting(peer, e.messageId, e.targetIds);
+			markWaiting(this.outboxCtx, peer, e.messageId, e.targetIds);
 	}
 
 	private failed(peer: Peer) {
@@ -2023,337 +1997,51 @@ export class Federation implements PoolView {
 
 	// --- Outbox ---
 
+	private readonly outboxState: {
+		sendingReceipts: boolean;
+		aliasSecret?: string;
+	} = { sendingReceipts: false };
+
+	private get outboxCtx() {
+		return {
+			service: this.service,
+			state: this.state,
+			stopped: this.stopped,
+			stateRef: this.outboxState,
+			log: (line: string) => this.log(line),
+			post: (peer: Peer, frames: UpFrame[], timeoutMs?: number) =>
+				this.post(peer, frames, timeoutMs),
+			heard: (peer: Peer) => this.heard(peer),
+			failed: (peer: Peer) => this.failed(peer),
+			sender: (id: string, fromName: string) => this.sender(id, fromName),
+			waiting: (peer: Peer | undefined, machineId: string) =>
+				this.waiting(peer, machineId),
+			personalPeer: (node: TailnetNode) => this.personalPeer(node),
+			teamPeer: (node: TailnetNode) => this.teamPeer(node),
+			teamOperator: (peer: Peer) => this.teamOperator(peer),
+			peerHas: (machineId: string, feature: string) =>
+				this.peerHas(machineId, feature),
+			readyReceipt: (peer: string, receipt: Receipt) =>
+				this.readyReceipt(peer, receipt),
+		};
+	}
+
 	private outboxTick() {
-		if (this.stopped) return;
-		const { store } = this.service;
-		const now = Date.now();
-		for (const e of store.outboxExpire(now)) {
-			const peer = this.state.peers.get(e.peer);
-			for (const id of e.targetIds) {
-				const address = `${e.peer}/${id}`;
-				const target =
-					this.service.registry.find(address) ?? this.sender(address, id);
-				if (target)
-					writeReceipt(
-						store,
-						e.messageId,
-						target,
-						"failed",
-						"pool",
-						`${peer?.name ?? e.peer} stayed offline; not delivered`,
-					);
-			}
-		}
-		// Every peer with something due: the oldest rows may all be a sleeper's.
-		for (const machineId of store.outboxDuePeers(now))
-			this.flushSafe(machineId);
+		outboxTick(this.outboxCtx);
 	}
 
-	/** `flush` from a timer: a failure is logged, never an unhandled rejection. */
 	private flushSafe(machineId: string) {
-		this.flush(machineId).catch((e) =>
-			this.log(`outbox for ${machineId} failed: ${(e as Error).message}`),
-		);
+		flushSafe(this.outboxCtx, machineId);
 	}
 
-	/** Sends what waits for one peer, in batches; failures back off per message. */
 	async flush(machineId: string) {
-		const peer = this.state.peers.get(machineId);
-		if (peer?.link !== "tailnet" || this.stopped) return;
-		if (peer.flushing) {
-			peer.flushAgain = true;
-			return;
-		}
-		peer.flushing = true;
-		const { store } = this.service;
-		try {
-			for (;;) {
-				const entries = store.outboxDue(machineId, Date.now(), 100);
-				if (entries.length === 0) break;
-				const batch: { entry: (typeof entries)[number]; message: Message }[] =
-					[];
-				for (const entry of entries) {
-					const message = store.getMessage(entry.messageId);
-					if (
-						(this.parseSender(entry.sender)?.teamOperator ?? null) !==
-						this.teamOperator(peer)
-					) {
-						for (const id of entry.targetIds)
-							this.writeRemoteReceipt(peer, entry.messageId, {
-								agentId: id,
-								agentName: id,
-								state: "refused",
-								via: "pool",
-								detail: "The destination operator changed",
-								updatedAt: Date.now(),
-							});
-						store.outboxDone(machineId, entry.messageId);
-						continue;
-					}
-					entry.targetIds = entry.targetIds.filter(
-						(id) =>
-							!store.deliveryRevoked(entry.messageId, `${machineId}/${id}`),
-					);
-					if (message && entry.targetIds.length) batch.push({ entry, message });
-					else store.outboxDone(machineId, entry.messageId);
-				}
-				if (batch.length === 0) continue;
-				// While the batch is on the wire, a withdraw or edit would race the
-				// peer's delivery: the queue refuses them until the answer is in.
-				const sending = batch.map(({ message }) => message.id);
-				store.outboxMarkSending(machineId, sending, true);
-				try {
-					let results: FrameResult[];
-					try {
-						results = await this.post(
-							peer,
-							batch.map(({ entry, message }) =>
-								this.deliveryFrame(
-									peer,
-									message,
-									entry.targetIds,
-									this.parseSender(entry.sender) ?? this.storedSender(message),
-								),
-							),
-						);
-					} catch (e) {
-						const error = (e as Error).message;
-						this.failed(peer);
-						for (const { entry } of batch) {
-							store.outboxRetry(
-								machineId,
-								entry.messageId,
-								Date.now() + this.backoff(entry.attempts),
-								error,
-							);
-							this.markWaiting(peer, entry.messageId, entry.targetIds);
-						}
-						break;
-					}
-					this.heard(peer);
-					for (const [i, { entry, message }] of batch.entries()) {
-						const r = results[i];
-						if (!r || typeof r !== "object") {
-							store.outboxRetry(
-								machineId,
-								message.id,
-								Date.now() + this.backoff(entry.attempts),
-								"no answer",
-							);
-						} else if (r.ok) {
-							store.outboxDone(machineId, message.id);
-							this.applyReceipts(peer, message.id, r.receipts);
-						} else if (PERMANENT.has(r.code)) {
-							store.outboxDone(machineId, message.id);
-							for (const id of entry.targetIds)
-								this.writeRemoteReceipt(peer, message.id, {
-									agentId: id,
-									agentName: id,
-									state: "refused",
-									via: "pool",
-									detail: `${peer.name} refused it: ${r.message}`,
-									updatedAt: Date.now(),
-								});
-						} else {
-							store.outboxRetry(
-								machineId,
-								message.id,
-								Date.now() + this.backoff(entry.attempts),
-								r.message,
-							);
-						}
-					}
-				} finally {
-					store.outboxMarkSending(machineId, sending, false);
-				}
-			}
-		} finally {
-			peer.flushing = false;
-			if (peer.flushAgain) {
-				peer.flushAgain = false;
-				setImmediate(() => this.flushSafe(machineId));
-			}
-		}
+		return flush(this.outboxCtx, machineId);
 	}
 
-	private backoff(attempts: number) {
-		return jitter(Math.min(1000 * 2 ** attempts, 60_000));
-	}
-
-	private aliasSecret?: string;
 	private returnAlias(peer: string, thread: string, sender: string) {
-		if (!this.aliasSecret) {
-			const store = this.service.store;
-			store.metaSetOnce("team_return_secret", randomBytes(32).toString("hex"));
-			this.aliasSecret = store.metaGet("team_return_secret")!;
-		}
-		return (
-			"return:" +
-			createHmac("sha256", this.aliasSecret)
-				.update(JSON.stringify([peer, thread, sender]))
-				.digest("hex")
-		);
+		return returnAlias(this.outboxCtx, peer, thread, sender);
 	}
 
-	private deliveryFrame(
-		peer: Peer,
-		message: Message,
-		targets: string[],
-		from: FedSender,
-	): UpFrame {
-		const {
-			targetRevisions,
-			teamOperator: _audience,
-			...wireSender
-		} = from as FedSender & {
-			targetRevisions?: Record<string, number>;
-			teamOperator?: string | null;
-		};
-		from = wireSender;
-		const common = {
-			type: "deliver" as const,
-			targets,
-			...(targetRevisions && { targetRevisions }),
-			...this.replyFields(peer.machineId, message, targets, targetRevisions),
-		};
-		if (this.personalPeer(peer.node)) return { ...common, message, from };
-		if (!this.teamPeer(peer.node))
-			throw new RpcError("forbidden", "Peer access changed");
-		const agent = this.service.registry.get(message.fromId);
-		if (from.kind !== "agent")
-			throw new RpcError("forbidden", "Team agents must send from a session");
-		if (agent && this.service.registry.isShared(agent))
-			return {
-				...common,
-				message: { ...message, to: targets.join(",") },
-				from,
-			};
-		const id = this.returnAlias(
-			peer.machineId,
-			message.threadId,
-			message.fromId,
-		);
-		return {
-			...common,
-			message: {
-				...message,
-				fromId: id,
-				fromName: "Personal agent",
-				to: targets.join(","),
-			},
-			from: {
-				kind: "agent",
-				id,
-				name: "Personal agent",
-				harness: "unknown",
-				project: null,
-			},
-		};
-	}
-
-	private replyFields(
-		machineId: string,
-		message: Message,
-		targets: string[],
-		revisions?: Record<string, number>,
-	) {
-		if (!this.peerHas(machineId, REPLY_REFS)) return {};
-		const store = this.service.store;
-		const refs = store.replyRefs(message.id);
-		const replyProof = message.replyTo
-			? store.replyRefs(message.replyTo)?.[message.fromId]
-			: undefined;
-		if (refs) {
-			for (const id of targets)
-				store.requireReplyProof(
-					message.id,
-					`${machineId}/${id}`,
-					revisions?.[id],
-					this.teamOperator(this.state.peers.get(machineId)!),
-				);
-		}
-		return {
-			...(refs && {
-				replyRefs: Object.fromEntries(
-					targets.map((id) => [id, refs[`${machineId}/${id}`]!]),
-				),
-			}),
-			...(replyProof && { replyProof }),
-		};
-	}
-
-	/** The sender frame stored with an outbox entry. */
-	private parseSender(
-		raw: string | null,
-	): (FedSender & { teamOperator?: string | null }) | null {
-		if (!raw) return null;
-		try {
-			const f = JSON.parse(raw) as FedSender;
-			return f && (f.kind === "user" || f.kind === "agent") ? f : null;
-		} catch {
-			return null;
-		}
-	}
-
-	/** Who sent an outbox message queued before senders were stored. */
-	private storedSender(message: Message): FedSender {
-		if (message.fromId.startsWith("user:"))
-			return {
-				kind: "user",
-				login: message.fromId.slice("user:".length),
-				node: this.service.machine,
-			};
-		const agent = this.service.registry.from(message.fromId, message.fromName);
-		return {
-			kind: "agent",
-			id: message.fromId,
-			name: message.fromName,
-			harness: agent?.harness ?? "unknown",
-			project: agent?.project ?? null,
-		};
-	}
-
-	/** Receipts still `queued` for a message say why it waits. */
-	private markWaiting(peer: Peer, messageId: string, localIds: string[]) {
-		const detail = this.waiting(peer, peer.machineId);
-		const current = new Map(
-			this.service.store.receiptsFor(messageId).map((r) => [r.agentId, r]),
-		);
-		for (const id of localIds) {
-			const address = `${peer.machineId}/${id}`;
-			const r = current.get(address);
-			if (r && r.state !== "queued") continue;
-			this.writeRemoteReceipt(peer, messageId, {
-				agentId: id,
-				agentName: r?.agentName ?? id,
-				state: "queued",
-				via: "pool",
-				detail,
-				updatedAt: Date.now(),
-			});
-		}
-	}
-
-	private writeRemoteReceipt(peer: Peer, messageId: string, r: FedReceipt) {
-		const address = `${peer.machineId}/${r.agentId}`;
-		const shown = this.service.registry.find(address);
-		const receipt: Receipt = {
-			messageId,
-			agentId: address,
-			agentName: shown?.name ?? r.agentName,
-			state: receiptLabel(r) === "unconfirmed" ? "unknown" : r.state,
-			...(r.orderedDone && { orderedDone: true }),
-			via: r.via,
-			detail: r.detail,
-			updatedAt: r.updatedAt,
-			...(r.attempt ? { attempt: r.attempt } : {}),
-			...(r.result !== undefined ? { result: r.result } : {}),
-		};
-		if (this.service.store.setReceipt(receipt))
-			this.service.deliveries.settle(messageId, receipt);
-	}
-
-	/** True when a linked peer announced `feature` in its hello. */
 	private peerHas(machineId: string, feature: string): boolean {
 		return (
 			this.state.peers.get(machineId)?.hello?.features.includes(feature) ??
@@ -2361,122 +2049,12 @@ export class Federation implements PoolView {
 		);
 	}
 
-	/** Receipts a peer reported for one of this node's messages. */
-	private applyReceipts(peer: Peer, messageId: string, raw: unknown) {
-		if (!Array.isArray(raw)) return;
-		// Only recipients this message was sent to on that machine.
-		const sentTo = this.service.store.receiptIdsWithPrefix(
-			messageId,
-			`${peer.machineId}/`,
-		);
-		for (const item of raw.slice(0, 10_000)) {
-			const r = item as FedReceipt;
-			if (
-				typeof r?.agentId !== "string" ||
-				(r.agentId.includes("/") && !isLocalSubagentId(r.agentId)) ||
-				!RECEIPT_STATES.has(r.state) ||
-				!sentTo.has(`${peer.machineId}/${r.agentId}`)
-			)
-				continue;
-			this.writeRemoteReceipt(peer, messageId, {
-				agentId: r.agentId,
-				agentName: clean(String(r.agentName ?? r.agentId), 200),
-				state: r.state,
-				...(r.state === "done" &&
-					r.orderedDone === true && { orderedDone: true }),
-				via: typeof r.via === "string" ? clean(r.via, 60) : null,
-				detail: typeof r.detail === "string" ? clean(r.detail, 500) : null,
-				updatedAt: Number(r.updatedAt) || Date.now(),
-				...(Number.isInteger(r.attempt) && Number(r.attempt) > 0
-					? { attempt: Math.min(Number(r.attempt), 1000) }
-					: {}),
-				...(typeof r.result === "string"
-					? { result: clean(r.result, 500) }
-					: {}),
-			});
-		}
-	}
-
 	private readyReceipt(peer: string, receipt: Receipt) {
-		return (
-			receipt.state !== "done" ||
-			!this.service.store.hasOutgoingReply(
-				peer,
-				receipt.messageId,
-				receipt.agentId,
-			)
-		);
+		return readyReceipt(this.outboxCtx, peer, receipt);
 	}
 
-	/** Sends changed receipts of delivered copies back to their senders. */
 	private async receiptTick() {
-		// One pass at a time: a slow peer must not get a copy of the batch per tick.
-		if (this.stopped || this.sendingReceipts) return;
-		this.sendingReceipts = true;
-		try {
-			await this.sendReceipts();
-		} finally {
-			this.sendingReceipts = false;
-		}
-	}
-
-	private async sendReceipts() {
-		const now = Date.now();
-		const tracked = this.service.store.tracked(now);
-		if (tracked.length === 0) return;
-		const byPeer = new Map<string, ReceiptUpdate[]>();
-		for (const t of tracked) {
-			const id = t.messageId;
-			const peer = this.state.peers.get(t.machineId);
-			if (
-				!peer ||
-				this.teamOperator(peer) !== this.service.store.originOperator(id)
-			)
-				continue;
-			const targets = new Set(t.targets);
-			const receipts = this.service.store
-				.receiptsFor(id)
-				.filter(
-					(r) =>
-						targets.has(r.agentId) &&
-						!this.service.store.deliveryRevoked(id, r.agentId) &&
-						this.readyReceipt(t.machineId, r),
-				);
-			const sig = receiptSig(receipts);
-			if (sig === t.sig) continue;
-			const receipts2 = this.peerHas(t.machineId, RECEIPTS2);
-			const list = byPeer.get(t.machineId) ?? [];
-			list.push({
-				sig,
-				frame: {
-					type: "receipts",
-					messageId: id,
-					receipts: receipts.map((r) =>
-						fedReceipt(
-							r,
-							receipts2,
-							this.peerHas(t.machineId, UNKNOWN_RECEIPTS),
-						),
-					),
-				},
-			});
-			byPeer.set(t.machineId, list);
-		}
-		await Promise.all(
-			[...byPeer].map(async ([machineId, items]) => {
-				const peer = this.state.peers.get(machineId);
-				if (peer?.link !== "tailnet") return;
-				try {
-					await sendReceiptBatches(
-						items,
-						(frames) => this.post(peer, frames),
-						(id, sig) => this.service.store.trackSig(id, sig),
-					);
-				} catch {
-					// Sent again on the next tick.
-				}
-			}),
-		);
+		return receiptTick(this.outboxCtx);
 	}
 
 	// --- Serving /fed/v1 ---
@@ -2908,7 +2486,7 @@ export class Federation implements PoolView {
 							"not_found",
 							`no message ${String(f.messageId)} sent here`,
 						);
-					this.applyReceipts(peer, message.id, f.receipts);
+					applyReceipts(this.outboxCtx, peer, message.id, f.receipts);
 					return { ok: true };
 				}
 				case "act":
@@ -2970,365 +2548,31 @@ export class Federation implements PoolView {
 	 * same id (a redelivery changes nothing and is not pushed again), checked
 	 * against inbound policy and rate limits, then delivered locally.
 	 */
+
 	private async receive(
 		peer: Peer,
 		f: Extract<UpFrame, { type: "deliver" }>,
 		userCapable: boolean,
 	): Promise<FrameResult> {
-		const { store, registry, router, waiters } = this.service;
-		const m = f.message as Partial<Message> | undefined;
-		if (
-			!m ||
-			typeof m.id !== "string" ||
-			typeof m.threadId !== "string" ||
-			typeof m.body !== "string" ||
-			typeof m.fromId !== "string" ||
-			(m.fromId.includes("/") && !isLocalSubagentId(m.fromId)) ||
-			!Array.isArray(f.targets) ||
-			f.targets.length > LIMITS.maxSendIds
-		)
-			return fail("bad_request", "malformed delivery");
-		if (m.body.length > LIMITS.maxBody)
-			return fail("too_large", "body too large");
-		const targets = [
-			...new Set(
-				f.targets.filter(
-					(t): t is string =>
-						typeof t === "string" && (!t.includes("/") || isLocalSubagentId(t)),
-				),
-			),
-		];
-
-		let sender: Agent;
-		const from = f.from;
-		if (from?.kind === "user") {
-			if (!userCapable)
-				return fail(
-					"forbidden",
-					"only your own nodes send as you; this node is allowed as a peer",
-				);
-			const user = this.forwardedUser(from);
-			authorize(user, "send");
-			sender = registry.remoteUser(
-				peer.machineId,
-				from.login,
-				clean(String(from.node), 100) || peer.name,
-			);
-		} else if (from?.kind === "agent") {
-			// A peer names only senders it shares: one of its agents (its
-			// registry stream), or the person at its terminal. Never a name
-			// it made up, never another machine's agent.
-			const address = `${peer.machineId}/${m.fromId}`;
-			if (this.teamPeer(peer.node) && /^return:[a-f0-9]{64}$/.test(m.fromId))
-				sender = this.sender(address, "Personal agent")!;
-			else if (m.fromId === "cli:operator" && !this.teamPeer(peer.node))
-				sender = {
-					...this.sender(address, `operator@${peer.name}`)!,
-					harness: "cli",
-				};
-			else {
-				const known = peer.fed.has(m.fromId)
-					? registry.find(address)
-					: undefined;
-				if (!known)
-					return fail(
-						"unknown_sender",
-						`${clean(m.fromId, 80)} is not an agent ${peer.name} shares (yet)`,
-					);
-				sender = known;
-			}
-		} else return fail("bad_request", "a delivery names its sender");
-
-		if (
-			m.imageRefs !== undefined &&
-			(from?.kind !== "user" ||
-				targets.length !== 1 ||
-				!validImageRefs(m.imageRefs))
-		)
-			return fail("bad_request", "invalid uploaded image references");
-		const copy: Message = {
-			...(m.imageRefs && { imageRefs: m.imageRefs }),
-			id: m.id.slice(0, 100),
-			threadId: m.threadId.slice(0, 100),
-			fromId: sender.id,
-			// The vouched sender's name, never the frame's free text.
-			fromName: sender.name,
-			to: String(m.to ?? "").slice(0, 4000),
-			body: m.body,
-			priority:
-				m.priority === "urgent" || m.priority === "fyi" ? m.priority : "normal",
-			replyTo: typeof m.replyTo === "string" ? m.replyTo : null,
-			expectReply: m.expectReply === true,
-			createdAt: Number(m.createdAt) || Date.now(),
-		};
-		// How the sender tracks it; an older sender's single-recipient ask gets the full treatment.
-		const tracked =
-			m.tracked === 1 || m.tracked === 2
-				? m.tracked
-				: copy.expectReply
-					? targets.length === 1
-						? 2
-						: 1
-					: 0;
-		if (copy.expectReply && tracked) copy.tracked = tracked;
-		const receipts2 = this.peerHas(peer.machineId, RECEIPTS2);
-		const now = Date.now();
-		const already = store.getMessage(copy.id) !== null;
-		if (!already) {
-			if (copy.imageRefs && from.kind === "user") {
-				const images = store.uploadedImages(
-					copy.imageRefs,
-					from.login,
-					targets[0]!,
-				);
-				if (!images)
-					return fail(
-						"bad_request",
-						"An uploaded image expired or belongs to a different session. Attach it again.",
-					);
-				copy.body = withUploadedImagePaths(copy.body, images);
-				if (copy.body.length > LIMITS.maxBody)
-					return fail("too_large", "body with attachments is too large");
-			}
-			if (
-				!this.checkRate(
-					`peer:${peer.machineId}`,
-					this.iv.peerSendsPerMinute,
-					now,
-				)
-			)
-				return fail(
-					"rate_limited",
-					`at most ${this.iv.peerSendsPerMinute} messages a minute from ${peer.name}`,
-				);
-			const broadcast = copy.to === "*";
-			if (
-				!this.checkRate(
-					broadcast ? `${sender.id}#*` : sender.id,
-					broadcast ? LIMITS.broadcastsPerMinute : LIMITS.sendsPerMinute,
-					now,
-				)
-			)
-				return fail(
-					"rate_limited",
-					broadcast
-						? `at most ${LIMITS.broadcastsPerMinute} broadcasts a minute`
-						: `at most ${LIMITS.sendsPerMinute} messages a minute`,
-				);
-		}
-		// A reply counts as one only from a recipient of the message it answers:
-		// a peer can't settle another agent's `ask` by naming any message id.
-		if (
-			!copy.replyTo &&
-			targets.some((id) => {
-				const team = this.teamPeer(peer.node);
-				const revision = f.targetRevisions?.[id];
-				if (!team && revision === undefined && !registry.sharedActor(sender))
-					return false;
-				const target = registry.get(id);
-				return (
-					!target ||
-					!registry.isShared(target) ||
-					((team || revision !== undefined) &&
-						revision !== registry.localShared(target))
-				);
-			})
-		)
-			return fail("no_recipients", "no eligible recipient");
-		const wireTargets = [...targets];
-		let privateRecipient: string | null = null;
-		if (this.teamPeer(peer.node) && !f.replyRefs)
-			return fail("forbidden", "Missing recipient reply paths");
-		if (copy.replyTo) {
-			const recipients = store.receiptIdsWithPrefix(copy.replyTo, sender.id);
-			const original = store.getMessage(copy.replyTo);
-			if (
-				original &&
-				this.teamPeer(peer.node) &&
-				targets.length === 1 &&
-				targets[0] ===
-					this.returnAlias(peer.machineId, original.threadId, original.fromId)
-			) {
-				privateRecipient = targets[0];
-				targets[0] = original.fromId;
-			}
-			const receipt = store.receipt(copy.replyTo, sender.id);
-			if (
-				!original ||
-				!recipients.has(sender.id) ||
-				store.deliveryRevoked(original.id, sender.id) ||
-				(!already &&
-					receipt &&
-					CLOSED_REQUEST_STATES.has(receipt.state) &&
-					!mayHavePendingPeerReply(receipt)) ||
-				targets.length !== 1 ||
-				targets[0] !== original.fromId
-			)
-				return fail("forbidden", "invalid reply destination or recipient");
-			if (this.teamPeer(peer.node) && !privateRecipient) {
-				const localSender = registry.get(original.fromId);
-				if (!localSender || !registry.isShared(localSender))
-					return fail("forbidden", "invalid reply destination");
-			}
-
-			const grant = store.replyGrant(original.id, sender.id);
-			if (
-				(grant.required && grant.operator !== this.teamOperator(peer)) ||
-				(grant.revision !== null && sender.sharedRevision !== grant.revision)
-			)
-				return fail("forbidden", "The reply path has expired");
-			const refs = store.replyRefs(original.id);
-			if (this.teamPeer(peer.node) && !refs)
-				return fail("forbidden", "No reply path");
-			if (
-				refs &&
-				(grant.required || this.peerHas(peer.machineId, REPLY_REFS)) &&
-				(!Object.hasOwn(refs, sender.id) || refs[sender.id] !== f.replyProof)
-			)
-				return fail("forbidden", "invalid reply proof");
-			if (
-				!already &&
-				store.repliesTo(original.id).some((reply) => reply.fromId === sender.id)
-			)
-				return fail("conflict", "this recipient already answered the message");
-			copy.threadId = original.threadId;
-		}
-		if (
-			f.replyRefs !== undefined &&
-			(!f.replyRefs ||
-				typeof f.replyRefs !== "object" ||
-				wireTargets.some(
-					(id) =>
-						!Object.hasOwn(f.replyRefs!, id) ||
-						typeof f.replyRefs![id] !== "string" ||
-						!/^[0-9a-f-]{36}$/.test(f.replyRefs![id]!),
-				))
-		)
-			return fail("bad_request", "invalid reply references");
-		const isNew = store.addMessage(copy, {
-			originMachine: peer.machineId,
-			originOperator: this.teamOperator(peer),
-			receivedAt: now,
-			...(f.replyRefs && {
-				replyRefs: Object.fromEntries(
-					targets.map((id, index) => [id, f.replyRefs![wireTargets[index]!]!]),
-				),
-			}),
-		});
-		const stored = store.getMessage(copy.id)!;
-		const wireReceipt = (r: Receipt) =>
-			fedReceipt(
-				privateRecipient
-					? {
-							...r,
-							agentId: privateRecipient,
-							agentName: "Personal agent",
-							detail: null,
-							result: null,
-							via: null,
-						}
-					: r,
-				receipts2,
-				this.peerHas(peer.machineId, UNKNOWN_RECEIPTS),
-			);
-		if (!isNew) {
-			// Only the peer that delivered it first may redeliver it: an id is
-			// no secret (broadcasts carry it pool-wide), its receipts are.
-			if (
-				store.originOf(stored.id) !== peer.machineId ||
-				store.originOperator(stored.id) !== this.teamOperator(peer)
-			)
-				return fail("conflict", `message id ${copy.id} is already taken`);
-			// A redelivery (our earlier answer was lost): report, never push again.
-			const wanted = new Set(targets);
-			return {
-				ok: true,
-				duplicate: true,
-				receipts: store
-					.receiptsFor(stored.id)
-					.filter(
-						(r) =>
-							wanted.has(r.agentId) && this.readyReceipt(peer.machineId, r),
-					)
-					.map(wireReceipt),
-			};
-		}
-
-		const parent = copy.replyTo ? store.getMessage(copy.replyTo) : null;
-		if (parent) store.markReplied(sender.id, parent.id, now);
-		const receipts: Receipt[] = [];
-		const names: string[] = [];
-		const aliases = registry.nativeSubagentAliases();
-		for (const id of targets) {
-			const agent = isLocalSubagentId(id)
-				? await this.subagentTarget(id)
-				: aliases.has(id)
-					? undefined
-					: registry.get(id);
-			if (agent && agent.status !== "gone") {
-				receipts.push(await router.deliver(copy, sender, agent));
-				names.push(agent.name);
-				continue;
-			}
-			const human = registry.human(id);
-			if (human) {
-				// A reply for the operator or the user: they read it later (inbox, the app).
-				receipts.push(
-					writeReceipt(store, copy.id, human, "queued", null, null),
-				);
-				names.push(human.name);
-				continue;
-			}
-			if (parent && parent.fromId === id && !id.startsWith("system:")) {
-				const saved = store.loadIdentity(id);
-				const offline: Agent = agent ?? {
-					...registry.senderOf({ fromId: id, fromName: parent.fromName }),
-					id,
-					name: saved?.name ?? parent.fromName,
-					inbound: saved?.inbound ?? "accept",
-					status: "gone",
-				};
-				receipts.push(writeOfflineReceipt(store, copy.id, offline));
-				names.push(offline.name);
-				continue;
-			}
-			receipts.push(
-				writeReceipt(
-					store,
-					copy.id,
-					{ ...this.sender(`${this.machineId}/${id}`, id)!, id },
-					"failed",
-					"pool",
-					`no live agent ${id} on ${this.service.machine}`,
-				),
-			);
-		}
-		this.service.events.emit("message", { message: copy, recipients: names });
-		if (parent) {
-			const target = registry.get(parent.fromId);
-			waiters.resolveReplies(
-				parent.id,
-				target
-					? registry.deliveredTo(copy, target, sender)
-					: delivered(copy, sender),
-			);
-		}
-		const ready = receipts.filter((r) => this.readyReceipt(peer.machineId, r));
-		if (!privateRecipient)
-			store.trackSet({
-				messageId: copy.id,
-				machineId: peer.machineId,
-				targets,
-				sig: receiptSig(ready),
-				// A tracked message's receipts go back until it can no longer change.
-				until: copy.tracked
-					? now + this.service.deliveries.config.ttlMs + 60_000
-					: now + 30 * 60_000,
-			});
-		return {
-			ok: true,
-			receipts: ready.map(wireReceipt),
-		};
+		return receiveFrame(
+			{
+				service: this.service,
+				iv: this.iv,
+				machineId: this.machineId,
+				checkRate: (key, cap, now) => this.checkRate(key, cap, now),
+				forwardedUser: (as) => this.forwardedUser(as),
+				peerHas: (machineId, feature) => this.peerHas(machineId, feature),
+				readyReceipt: (p, r) => this.readyReceipt(p, r),
+				returnAlias: (p, t, s) => this.returnAlias(p, t, s),
+				sender: (id, fromName) => this.sender(id, fromName),
+				subagentTarget: (id) => this.subagentTarget(id),
+				teamOperator: (p) => this.teamOperator(p),
+				teamPeer: (node) => this.teamPeer(node),
+			},
+			peer,
+			f,
+			userCapable,
+		);
 	}
 
 	/** A user action a peer forwarded, re-authorized here as that user. */
@@ -3341,7 +2585,16 @@ export class Federation implements PoolView {
 		const user = this.origin(peer, as);
 		let res: FrameResult = fail("internal", "action did not complete");
 		try {
-			res = await this.dispatchPerform(user, link, action);
+			res = await dispatchPerform(
+				{
+					service: this.service,
+					rpFor: (l) => this.rpFor(l),
+					hasStopTarget: (id) => this.hasStopTarget(id),
+				},
+				user,
+				link,
+				action,
+			);
 			return res;
 		} catch (e) {
 			if (e instanceof RpcError) {
@@ -3366,685 +2619,6 @@ export class Federation implements PoolView {
 			});
 		}
 	}
-
-	private async dispatchPerform(
-		user: Principal,
-		link: Peer,
-		action: FedAction,
-	): Promise<FrameResult> {
-		switch (action?.op) {
-			case "sessions.saved": {
-				authorize(user, "agents");
-				if (typeof action.q !== "string" || action.q.length > 200)
-					return fail("bad_request", "Invalid saved conversation query");
-				return {
-					ok: true,
-					...(await this.service.app.discoverSavedSessions(user, action.q)),
-				};
-			}
-			case "sessions.detail": {
-				authorize(user, "agents");
-				if (
-					typeof action.agent !== "string" ||
-					!action.agent ||
-					action.agent.length > 512 ||
-					action.agent.includes("/")
-				)
-					return fail("bad_request", "Expected a local conversation ID");
-				return {
-					ok: true,
-					row: await this.service.app.agent(user, action.agent),
-				};
-			}
-			case "transcript.page": {
-				authorize(user, "transcript.read", action.agent);
-				if (
-					typeof action.agent !== "string" ||
-					(!isLocalSubagentId(action.agent) && action.agent.includes("/"))
-				)
-					return fail("not_found", `no agent ${String(action.agent)}`);
-				const page = await this.service.transcripts.page(
-					String(action.agent),
-					typeof action.cursor === "string" ? action.cursor : null,
-				);
-				return { ok: true, page };
-			}
-			case "subagents.list": {
-				const agent = action.agent;
-				authorize(user, "agents");
-				if (
-					typeof agent !== "string" ||
-					!agent ||
-					agent.length > 512 ||
-					agent.includes("/")
-				)
-					return fail("not_found", `no local agent ${agent}`);
-				if (action.key !== undefined) {
-					if (
-						typeof action.key !== "string" ||
-						!/^[a-zA-Z0-9_.:-]{1,200}$/.test(action.key)
-					)
-						return fail("bad_request", "Invalid child key");
-					const row = await this.service.subagents.readRow(
-						`${agent}/sub:${action.key}`,
-					);
-					return {
-						ok: true,
-						list: {
-							agentId: agent,
-							items: row ? [row] : [],
-							total: row ? 1 : 0,
-							running: row?.state === "running" ? 1 : 0,
-						},
-					};
-				}
-				return {
-					ok: true,
-					list: await this.service.subagents.list(
-						agent,
-						undefined,
-						action.includeOlder === true,
-					),
-				};
-			}
-			case "transcript.image": {
-				authorize(user, "transcript.read", action.agent);
-				if (
-					typeof action.agent !== "string" ||
-					(!isLocalSubagentId(action.agent) && action.agent.includes("/"))
-				)
-					return fail("not_found", `no agent ${String(action.agent)}`);
-				const image = await this.service.transcripts.image(
-					String(action.agent),
-					String(action.imageId),
-				);
-				return {
-					ok: true,
-					mediaType: image.mediaType,
-					data: image.data.toString("base64"),
-				};
-			}
-			case "agents.inspect":
-			case "agents.inspect.part": {
-				const agent = String(action.agent);
-				authorize(user, "agents.inspect", agent);
-				if (!isLocalSubagentId(agent) && agent.includes("/"))
-					return fail("not_found", `no agent ${agent}`);
-				if (action.op === "agents.inspect.part")
-					return {
-						ok: true,
-						...(await this.service.inspector.part(
-							String(action.token).slice(0, 64),
-							String(action.name),
-							Number(action.offset),
-						)),
-					};
-				const input =
-					action.input && typeof action.input === "object" ? action.input : {};
-				return {
-					ok: true,
-					...(await this.service.inspector.forPeer(
-						user,
-						agent,
-						inspectInput(input),
-					)),
-				};
-			}
-			case "changes.summary": {
-				const agent = String(action.agent);
-				authorize(user, "transcript.read", agent);
-				if (
-					!isLocalSubagentId(agent) &&
-					(agent.includes("/") || !this.service.registry.get(agent))
-				)
-					return fail("not_found", `no agent ${agent}`);
-				const summary = await this.service.changes.summary(
-					agent,
-					action.mode === "base" ? "base" : "worktree",
-					undefined,
-					"user",
-					action.cursor,
-				);
-				return { ok: true, summary };
-			}
-			case "changes.file": {
-				const agent = String(action.agent);
-				authorize(user, "transcript.read", agent);
-				if (
-					!isLocalSubagentId(agent) &&
-					(agent.includes("/") || !this.service.registry.get(agent))
-				)
-					return fail("not_found", `no agent ${agent}`);
-				const diff = await this.service.changes.file(
-					agent,
-					action.mode === "base" ? "base" : "worktree",
-					String(action.path).slice(0, 4096),
-					undefined,
-					action.cursor,
-				);
-				return { ok: true, diff };
-			}
-			case "attachments.forward": {
-				if (user.kind !== "human")
-					return fail("forbidden", "Only the operator can forward attachments");
-				if (
-					typeof action.agent !== "string" ||
-					typeof action.child !== "string"
-				)
-					return fail(
-						"bad_request",
-						"Expected exact local parent and child IDs",
-					);
-				const lines = await this.service.attachments.forwardLines(
-					user.login,
-					action.agent,
-					action.child,
-					action.refs,
-					action.session,
-				);
-				return { ok: true, lines };
-			}
-			case "attachments.progress":
-			case "attachments.chunk": {
-				const agent = String(action.agent);
-				if (user.kind !== "human")
-					return fail(
-						"forbidden",
-						"only the human operator attaches files on other machines",
-					);
-				const upload = String(action.upload).slice(0, 100);
-				const index = Number(action.index);
-				if (action.op === "attachments.progress")
-					return {
-						ok: true,
-						...(await this.service.attachments.localProgress(
-							user.login,
-							agent,
-							upload,
-							index,
-						)),
-					};
-				const data = Buffer.from(String(action.data ?? ""), "base64");
-				if (data.length > ATTACH_LIMITS.chunkBytes)
-					return fail("too_large", "chunk over 1 MB");
-				// Only into this login's open upload, checked against its signed hashes.
-				const r = await this.service.attachments.write(
-					user.login,
-					agent,
-					upload,
-					index,
-					Number(action.offset),
-					data,
-					action.resume === true,
-				);
-				return { ok: true, ...r };
-			}
-			case "files.search":
-			case "files.tree":
-			case "files.read": {
-				const agent = action.agent;
-				authorize(user, "transcript.read", agent);
-				if (
-					typeof agent !== "string" ||
-					(!isLocalSubagentId(agent) && agent.includes("/"))
-				)
-					return fail("not_found", `no agent ${String(agent)}`);
-				if (action.op === "files.search")
-					return {
-						ok: true,
-						files: await this.service.files.search(
-							agent,
-							String(action.q ?? "").slice(0, 200),
-						),
-					};
-				const path = String(action.path ?? "").slice(0, 4096);
-				if (action.op === "files.tree")
-					return { ok: true, tree: await this.service.files.tree(agent, path) };
-				if (!action.raw)
-					return {
-						ok: true,
-						content: await this.service.files.read(
-							agent,
-							path,
-							undefined,
-							action.reveal === true,
-						),
-					};
-				const image = await this.service.files.image(agent, path);
-				return {
-					ok: true,
-					mediaType: image.mediaType,
-					data: image.data.toString("base64"),
-				};
-			}
-			case "controls.read": {
-				const agent = String(action.agent);
-				authorize(user, "transcript.read", agent);
-				if (
-					!this.service.registry.get(agent) &&
-					!(action.what === "commands" && isLocalSubagentId(agent))
-				)
-					return fail("not_found", `no agent ${agent}`);
-				return action.what === "commands"
-					? { ok: true, commands: await this.service.controls.commands(agent) }
-					: { ok: true, modes: await this.service.controls.modes(agent) };
-			}
-			case "git.read": {
-				const agent = String(action.agent);
-				authorize(user, "transcript.read", agent);
-				if (!this.service.registry.get(agent))
-					return fail("not_found", `no agent ${agent}`);
-				if (action.what === "pr")
-					return { ok: true, pr: await this.service.git.pr(agent) };
-				return { ok: true, status: await this.service.git.status(agent) };
-			}
-			case "issue.read": {
-				const agent = String(action.agent);
-				authorize(user, "transcript.read", agent);
-				if (!this.service.registry.get(agent))
-					return fail("not_found", `no agent ${agent}`);
-				return { ok: true, issue: await this.service.issues.details(agent) };
-			}
-			case "git.review": {
-				const agent = String(action.agent);
-				authorize(user, "transcript.read", agent);
-				if (!this.service.registry.get(agent))
-					return fail("not_found", `no agent ${agent}`);
-				if (typeof action.path === "string")
-					return {
-						ok: true,
-						patch: await this.service.prReview.file(
-							agent,
-							action.path.slice(0, 4096),
-						),
-					};
-				return { ok: true, review: await this.service.prReview.review(agent) };
-			}
-			case "stop.options": {
-				const agent = String(action.agent);
-				if (user.kind !== "human")
-					return fail(
-						"forbidden",
-						"only the human operator stops agents on other machines",
-					);
-				if (!(await this.hasStopTarget(agent)))
-					return fail("not_found", `no agent ${agent}`);
-				const options = await this.service.approvals.passkeys.stopOptions(
-					user.login,
-					this.rpFor(link),
-					agent,
-					`node:${link.node.nodeId}`,
-				);
-				return { ok: true, options };
-			}
-			case "stop": {
-				const agent = String(action.agent);
-				if (user.kind !== "human")
-					return fail(
-						"forbidden",
-						"only the human operator stops agents on other machines",
-					);
-				if (!(await this.hasStopTarget(agent)))
-					return fail("not_found", `no agent ${agent}`);
-				// This node's own challenge, credential and expected origin.
-				const signer = await this.service.approvals.passkeys.verifyStop(
-					user.login,
-					this.rpFor(link),
-					agent,
-					action.assertion,
-				);
-				const result = await this.service.stopAgent(
-					{ ...user, verified: true },
-					agent,
-				);
-				this.service.store.audit({
-					at: Date.now(),
-					principal: principalLabel(user),
-					op: "stop.relayed",
-					target: agent,
-					detail: JSON.stringify({ device: signer.device, via: link.name }),
-					ok: true,
-				});
-				return { ok: true, result };
-			}
-			case "queue.list": {
-				const agent = String(action.agent);
-				const items = (await this.service.queue.list(user, agent)).items;
-				return { ok: true, items };
-			}
-			case "queue.act": {
-				const agent = String(action.agent);
-				const verb = action.action;
-				if (verb !== "withdraw" && verb !== "promote" && verb !== "edit")
-					return fail("bad_request", "unknown queue action");
-				const receipt = await this.service.queue.relayed(user, agent, {
-					messageId: clean(String(action.messageId), 100),
-					action: verb,
-					...(typeof action.body === "string" ? { body: action.body } : {}),
-				});
-				return { ok: true, receipt };
-			}
-			case "acting.options": {
-				// This node's own challenge, bound to the op, target and params.
-				const options = await this.service.acting.optionsFor(
-					user,
-					this.rpFor(link),
-					relayedAct(action),
-					`node:${link.node.nodeId}`,
-				);
-				return { ok: true, options };
-			}
-			case "acting.run": {
-				// Verified here with this node's challenge and credentials; the
-				// frame itself grants nothing.
-				const result = await this.service.acting.runFor(
-					user,
-					this.rpFor(link),
-					{ ...relayedAct(action), assertion: action.assertion },
-					link.name,
-				);
-				return { ok: true, result };
-			}
-			case "launch.status":
-			case "launch.receipt":
-			case "launch.options":
-			case "launch.refs": {
-				// Reads for the human operator only (checked by the service).
-				const result = await this.service.launches.readHere(user, {
-					op: action.op,
-					id: String((action as { id?: unknown }).id ?? ""),
-					nonce: String((action as { nonce?: unknown }).nonce ?? "").slice(
-						0,
-						65,
-					),
-					cwd: String((action as { cwd?: unknown }).cwd ?? ""),
-				} as LaunchRead);
-				return { ok: true, result };
-			}
-			case "ask": {
-				authorize(user, "lookup");
-				const response = await this.service.ask.local(
-					{
-						question: String(action.question ?? "").slice(0, 2000),
-						...(typeof action.selector === "string"
-							? { selector: action.selector.slice(0, 4000) }
-							: {}),
-					},
-					{ localOnly: true },
-				);
-				return { ok: true, response };
-			}
-			case "project.overlaps": {
-				authorize(user, "transcript.read");
-				if (
-					typeof action.project !== "string" ||
-					!action.project ||
-					action.project.length > 512 ||
-					!Number.isInteger(action.limit) ||
-					action.limit < 1 ||
-					action.limit > 150
-				)
-					return fail("bad_request", "Invalid overlap scope");
-				const result = await this.service.ask.overlaps(
-					action.project,
-					undefined,
-					user,
-					{
-						localOnly: true,
-						limit: action.limit,
-					},
-				);
-				return { ok: true, result };
-			}
-			case "search.saved": {
-				authorize(user, "transcript.read");
-				if (
-					typeof action.q !== "string" ||
-					action.q.length > 200 ||
-					(action.cursor !== undefined &&
-						(typeof action.cursor !== "string" || action.cursor.length > 64))
-				)
-					return fail("bad_request", "Invalid saved message search");
-				return {
-					ok: true,
-					...(await this.service.messages.saved(
-						action.q,
-						user,
-						Number(action.limit) || 20,
-						undefined,
-						action.cursor,
-					)),
-				};
-			}
-			case "search.messages": {
-				// Transcript text: the transcript.read rule, like a page read.
-				if (action.agent !== undefined && typeof action.agent !== "string")
-					return fail("bad_request", "Expected a local conversation ID");
-				const agent = action.agent;
-				const cursor = action.cursor;
-				if (
-					cursor !== undefined &&
-					(typeof cursor !== "string" || !agent || cursor.length > 4096)
-				)
-					return fail("bad_cursor", "Invalid transcript search cursor");
-				authorize(user, "transcript.read", agent);
-				if (agent?.includes("/") && !isLocalSubagentId(agent))
-					return fail("not_found", `no agent ${agent}`);
-				const q = String(action.q ?? "").slice(0, 200);
-				const limit = Number(action.limit) || 20;
-				const found =
-					agent === undefined
-						? this.service.messages.local(q, { limit })
-						: await this.service.messages.scopedLocal(q, agent, limit, cursor);
-				return {
-					ok: true,
-					...found,
-					...(agent &&
-						(isLocalSubagentId(agent)
-							? { childRange: true }
-							: { rootRange: true })),
-				};
-			}
-			case "approval.options": {
-				// Only this node's own prompts: never relay on to a third node.
-				if (String(action.id).includes("/"))
-					return fail("not_found", "no such approval here");
-				const decision = action.decision;
-				if (
-					!["allow-once", "allow-session", "deny", "answer"].includes(decision)
-				)
-					return fail(
-						"bad_request",
-						"decision: allow-once, allow-session, deny or answer",
-					);
-				const r = await this.service.approvals.options(
-					user,
-					this.rpFor(link),
-					String(action.id),
-					decision,
-					{
-						note: typeof action.note === "string" ? action.note : null,
-						answer: action.answer,
-						// The relaying node's bucket, from the link (not the frame).
-						requester: `node:${link.node.nodeId}`,
-					},
-				);
-				// Credentials are enrolled per node, with this node's own code.
-				if ("register" in r)
-					return fail(
-						"no_passkey",
-						`no passkey on ${this.service.machine} yet: open Pulsar on ${this.service.machine} and prove you're human there`,
-					);
-				return { ok: true, ...r };
-			}
-			case "approval.decide": {
-				// The browser signed this node's challenge; verified here, like
-				// a decision from this node's own app (only the origin differs).
-				if (String(action.id).includes("/"))
-					return fail("not_found", "no such approval here");
-				const decision = action.decision;
-				if (
-					!["allow-once", "allow-session", "deny", "answer"].includes(decision)
-				)
-					return fail(
-						"bad_request",
-						"decision: allow-once, allow-session, deny or answer",
-					);
-				// No `session` is passed: a peer's word is never a passkey session
-				// here, so without an assertion this is refused (`session_required`).
-				const response = await this.service.approvals.decide(
-					user,
-					this.rpFor(link),
-					String(action.id),
-					{
-						decision,
-						...(typeof action.note === "string" ? { note: action.note } : {}),
-						...(action.answer !== undefined ? { answer: action.answer } : {}),
-						assertion: action.assertion,
-					},
-				);
-				return { ok: true, response };
-			}
-			case "hosted.list":
-				authorize(user, "hosted");
-				return {
-					ok: true,
-					providers: await this.service.hosted.observe(action.fresh === true),
-				};
-			case "hosted.detail":
-				return {
-					ok: true,
-					detail: await this.service.hostedTask(
-						user,
-						action.provider,
-						action.id,
-					),
-				};
-			case "hosted.older":
-				return {
-					ok: true,
-					page: await this.service.olderHostedTasks(user, {
-						provider: action.provider,
-						cursor: action.cursor,
-						machine: this.service.machineId,
-					}),
-				};
-			case "usage.rows": {
-				authorize(user, "usage");
-				const period = USAGE_PERIODS.includes(action.period)
-					? action.period
-					: "7d";
-				const tz = Math.max(-1440, Math.min(1440, Number(action.tz) || 0));
-				return { ok: true, usage: this.service.usage.local(period, tz) };
-			}
-			case "usage.agent":
-				return {
-					ok: true,
-					usage: await this.service.localAgentUsage(String(action.agent), user),
-				};
-			case "diag.read": {
-				authorize(user, "diagnostics");
-				return {
-					ok: true,
-					report: await this.service.diagnostics.local.read(
-						action.fresh === true,
-					),
-				};
-			}
-			case "terminal.list": {
-				authorize(user, "terminal.io");
-				if (user.kind !== "human")
-					return fail("forbidden", "Only the operator lists terminals.");
-				return {
-					ok: true,
-					items: await this.service.terminals.list(user.login),
-				};
-			}
-			case "terminal.poll": {
-				authorize(user, "terminal.io");
-				if (user.kind !== "human")
-					return fail("forbidden", "Only the operator reads terminals.");
-				return {
-					ok: true,
-					poll: this.service.terminals.pollLocal(
-						clean(String(action.termId), 120),
-						Math.max(0, Number(action.cursor) || 0),
-						user.login,
-					),
-				};
-			}
-			case "terminal.write": {
-				authorize(user, "terminal.io");
-				if (user.kind !== "human")
-					return fail("forbidden", "Only the operator writes to terminals.");
-				if (typeof action.data !== "string")
-					return fail("bad_request", "Terminal input must be a string.");
-				if (Buffer.byteLength(action.data, "utf8") > 16 * 1024)
-					return fail("too_large", "Terminal input exceeds 16 KB limit.");
-				await this.service.terminals.write(
-					clean(String(action.termId), 120),
-					user.login,
-					action.data,
-				);
-				return { ok: true };
-			}
-			case "terminal.resize": {
-				authorize(user, "terminal.io");
-				if (user.kind !== "human")
-					return fail("forbidden", "Only the operator resizes terminals.");
-				const cols = Math.max(
-					20,
-					Math.min(400, Math.floor(Number(action.cols) || 100)),
-				);
-				const rows = Math.max(
-					5,
-					Math.min(150, Math.floor(Number(action.rows) || 28)),
-				);
-				await this.service.terminals.resize(
-					clean(String(action.termId), 120),
-					user.login,
-					cols,
-					rows,
-				);
-				return { ok: true };
-			}
-			case "terminal.close": {
-				authorize(user, "terminal.io");
-				if (user.kind !== "human")
-					return fail("forbidden", "Only the operator closes terminals.");
-				await this.service.terminals.close(
-					clean(String(action.termId), 120),
-					user.login,
-				);
-				return { ok: true };
-			}
-			default:
-				return fail(
-					"unsupported",
-					`unknown action ${String((action as { op?: unknown })?.op).slice(0, 40)}`,
-				);
-		}
-	}
-}
-
-/** An acting frame's act, checked for shape (the op name by the service). */
-function relayedAct(action: {
-	name: unknown;
-	agent: unknown;
-	params: unknown;
-}): RelayedAct {
-	return {
-		op: String(action.name).slice(0, 40) as RelayedAct["op"],
-		agent: typeof action.agent === "string" ? action.agent.slice(0, 300) : null,
-		params: action.params ?? null,
-	};
-}
-
-/** What changed in a message's receipts, for the tracking signature. */
-function receiptSig(receipts: Receipt[]): string {
-	return JSON.stringify(
-		receipts.map((r) => [r.agentId, r.state, r.detail, r.attempt ?? 1]),
-	);
 }
 
 /**
