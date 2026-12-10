@@ -4559,7 +4559,7 @@ async function route(
 			}),
 		);
 	}
-	// M1 Observatory: Profiles, Control Policy, Scripts, Fork, Archive/Unarchive.
+	// Observatory: Profiles, Control Policy, Scripts, Fork, Archive/Unarchive.
 	if (GET && path === "/profiles")
 		return json({ items: [...mockProfiles.values()] });
 	if (POST && path === "/profiles") {
@@ -4867,7 +4867,7 @@ async function route(
 		};
 		return json(out);
 	}
-	// M2 Observatory: Checkpoints, Commit Attribution, Git Why, Fleet Status.
+	// Observatory: Checkpoints, Commit Attribution, Git Why, Fleet Status.
 	if (
 		GET &&
 		seg[0] === "agents" &&

@@ -1,4 +1,4 @@
-import { realpath, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { exec, type Lane } from "./exec.ts";
 
@@ -97,7 +97,55 @@ export async function gitInfoAsync(
 	return p;
 }
 
+async function fastReadGit(cwd: string): Promise<GitInfo | null> {
+	let dir = resolve(cwd);
+	for (let depth = 0; depth < 16; depth++) {
+		const dotGit = join(dir, ".git");
+		try {
+			const s = await stat(dotGit);
+			if (s.isDirectory()) {
+				const headPath = join(dotGit, "HEAD");
+				const [headStat, headRaw, configRaw] = await Promise.all([
+					stat(headPath),
+					readFile(headPath, "utf8"),
+					readFile(join(dotGit, "config"), "utf8").catch(() => ""),
+				]);
+				const trimmed = headRaw.trim();
+				if (!trimmed.startsWith("ref: refs/heads/")) return null;
+				const branch = trimmed.slice("ref: refs/heads/".length).trim();
+				if (!branch) return null;
+				// Custom push mappings (`@{push}`) fall back to `git` so worktrees/remotes stay exact.
+				if (
+					configRaw &&
+					(/(?:^|\n)\s*default\s*=/.test(configRaw) ||
+						configRaw.includes(`[branch "${branch}"]`))
+				) {
+					return null;
+				}
+				const info: GitInfo = {
+					project: slug(basename(dir)) || null,
+					branch,
+					worktree: null,
+				};
+				remember(cwd, info, headPath, headStat.mtimeMs, {
+					common: dotGit,
+					top: dir,
+				});
+				return info;
+			}
+			// Linked worktree (`.git` file): defer to `git` for common-dir + @{push}.
+			return null;
+		} catch {}
+		const parent = dirname(dir);
+		if (parent === dir) break;
+		dir = parent;
+	}
+	return null;
+}
+
 async function readGit(cwd: string, lane: Lane): Promise<GitInfo> {
+	const fast = await fastReadGit(cwd);
+	if (fast) return fast;
 	const git = (args: string[]) =>
 		exec("git", ["-C", cwd, ...args], { lane, timeoutMs: 4000 });
 	const [dirs, sym] = await Promise.all([

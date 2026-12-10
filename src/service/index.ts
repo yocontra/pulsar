@@ -3060,6 +3060,11 @@ export class PulsarService {
 		return this.registry.view(agent);
 	}
 
+	/** Unread inbox messages for `agent` in its active conversation scope. */
+	unreadFor(agent: Agent): number {
+		return this.store.unreadCount(agent.id, conversationScope(agent));
+	}
+
 	/** Runs one request for a caller. `hello` belongs to the transport. */
 	async handle(
 		caller: Caller,

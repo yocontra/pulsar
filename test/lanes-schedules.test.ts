@@ -29,7 +29,7 @@ function textOf(result: unknown): string {
 	return content.map((c) => c.text ?? "").join("\n");
 }
 
-describe("M6 lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
+describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 	const cleanups: Array<() => Promise<void> | void> = [];
 	const dirs: string[] = [];
 

@@ -3076,7 +3076,7 @@ html[data-platform="phone"] .prompt-next button {
 	font-variant-numeric: tabular-nums;
 	color: var(--d-fg-2);
 }
-/* ---------------------------------------------------------------- pass 2 */
+/* Avatar badges & focus polish */
 
 .d-av-wrap {
 	position: relative;
@@ -3251,7 +3251,7 @@ html[data-platform="phone"] .prompt-next button {
 	background: var(--ds-surface);
 }
 
-/* ---------------------------------------------------------------- pass 3 */
+/* Palette & screen polish */
 
 .d-pal-row.row,
 .d-pal-row.row.focused {

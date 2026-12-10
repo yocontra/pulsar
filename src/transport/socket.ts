@@ -460,10 +460,19 @@ export class SocketTransport {
 		}
 		if (reg.subagent !== undefined) {
 			const agent = await this.service.registerOmpChild(caller, reg);
-			return { ...none, agent: this.service.publicAgent(agent) };
+			return {
+				...none,
+				agent: this.service.publicAgent(agent),
+				unread: this.service.unreadFor(agent),
+			};
 		}
 		const child = await this.service.bindNativeChild(caller, reg);
-		if (child) return { ...none, agent: this.service.publicAgent(child) };
+		if (child)
+			return {
+				...none,
+				agent: this.service.publicAgent(child),
+				unread: this.service.unreadFor(child),
+			};
 		if (reg.role === "cli") {
 			// `pulsar send` run by an agent's shell speaks as that agent, never as the operator.
 			if (
@@ -477,6 +486,7 @@ export class SocketTransport {
 				version: VERSION,
 				protocol: PROTOCOL_VERSION,
 				agent: this.service.publicAgent(agent),
+				unread: this.service.unreadFor(agent),
 			};
 		}
 		if (reg.role === "wake") this.service.checkClaim(caller, reg);
@@ -485,6 +495,7 @@ export class SocketTransport {
 			version: VERSION,
 			protocol: PROTOCOL_VERSION,
 			agent: this.service.publicAgent(agent),
+			unread: this.service.unreadFor(agent),
 			...(reg.role === "wake" ? { nativeWake: true } : {}),
 		};
 	}

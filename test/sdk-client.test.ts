@@ -23,7 +23,7 @@ function dummyCaller(): { caller: Caller; abort: AbortController } {
 	return { caller, abort };
 }
 
-describe("M8 pulsar/client SDK", () => {
+describe("pulsar/client SDK", () => {
 	const cleanups: Array<() => Promise<void> | void> = [];
 	const dirs: string[] = [];
 

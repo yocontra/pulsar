@@ -3121,7 +3121,7 @@ export class HttpTransport {
 				}),
 			);
 		});
-		// Bus Task Lanes, Durable Workflows & Cron/Heartbeat Schedules (Milestone 6).
+		// Bus Task Lanes, Durable Workflows & Cron/Heartbeat Schedules.
 		api.get("/lanes", (c) => {
 			this.service.authorize(who(c), "lanes.list");
 			const includeArchived = c.req.query("archived") === "1";

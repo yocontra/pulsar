@@ -2889,7 +2889,7 @@ body > div[id^="dmermaid"] svg,
 	min-width: 44px;
 }
 
-/* ------------------------------------------------ M3 split workspace & PTY terminal */
+/* Split workspace & PTY terminal */
 
 .d-resizing-row,
 .d-resizing-row * {
@@ -3304,7 +3304,7 @@ body > div[id^="dmermaid"] svg,
 	margin-left: auto;
 }
 
-/* ---------------------------------------------------------------- rooms & swarm boards (Milestone 4) */
+/* Rooms & swarm boards */
 
 .ctrl-room-strip {
 	margin-top: var(--ds-space-4);

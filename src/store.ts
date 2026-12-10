@@ -415,7 +415,7 @@ CREATE TABLE IF NOT EXISTS search_state (
 );
 `),
 	},
-	// 11: the device that proved an app decision ("Mac (contra-m2-mbp)"),
+	// 11: the device that proved an app decision ("Mac (workstation)"),
 	// from the request's Tailscale node. `decided_device` held the passkey's
 	// label, which names the device it was registered on, not the one that
 	// used it (a synced passkey). Rows without it show no device.
@@ -622,7 +622,7 @@ CREATE INDEX IF NOT EXISTS usage_native_owner ON usage_native_responses(response
 				);
 		},
 	},
-	// Milestone 1: agent lineage (spawn/fork/handoff), soft-archive, profiles, and project prefs.
+	// Agent lineage (spawn/fork/handoff), soft-archive, profiles, and project prefs.
 	{
 		ensure: (db) => {
 			db.exec(`
@@ -756,7 +756,7 @@ CREATE TABLE IF NOT EXISTS room_messages (
 CREATE UNIQUE INDEX IF NOT EXISTS room_messages_slug_seq ON room_messages(room_slug, seq);
 `),
 	},
-	// Milestone 6: Bus task lanes, cron & heartbeat schedules, and workflow run logs.
+	// Bus task lanes, cron & heartbeat schedules, and workflow run logs.
 	{
 		ensure: (db) =>
 			db.exec(`
@@ -3135,7 +3135,7 @@ export class Store {
 		};
 	}
 
-	// ---- Bus Task Lanes (Milestone 6) ----
+	// Bus Task Lanes
 
 	createLane(input: {
 		slug: string;
@@ -3439,7 +3439,7 @@ export class Store {
 		return this.getLaneTask(id);
 	}
 
-	// ---- Schedules & Heartbeats (Milestone 6) ----
+	// Schedules & Heartbeats
 
 	createSchedule(input: {
 		id: string;
@@ -3589,7 +3589,7 @@ export class Store {
 		}));
 	}
 
-	// ---- Durable Workflows (Milestone 6) ----
+	// Durable Workflows
 
 	recordWorkflowRun(input: {
 		id: string;
@@ -3664,7 +3664,7 @@ export class Store {
 		return rows.map(toWorkflowRun);
 	}
 
-	// ---- Universal HITL & Command Guardrails (Milestone 7) ----
+	// Universal HITL & Command Guardrails
 
 	createHitlRequest(input: {
 		id: string;

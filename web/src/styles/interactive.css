@@ -31,8 +31,7 @@
 		[role="checkbox"],
 		[role="switch"],
 		[role="treeitem"],
-		[data-clickable],
-		[cmdk-item]
+		[data-clickable]
 	) {
 		cursor: pointer;
 	}

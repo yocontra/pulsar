@@ -15,10 +15,14 @@
  */
 import { execFile, execFileSync } from "node:child_process";
 
-const MAC =
-	process.env.MAC_URL ?? "https://contra-m2-mbp.taile9c930.ts.net:7337";
-const REMOTE =
-	process.env.REMOTE_URL ?? "https://pulsar-meshnode.taile9c930.ts.net:7337";
+const MAC = process.env.MAC_URL;
+const REMOTE = process.env.REMOTE_URL;
+if (!MAC || !REMOTE) {
+	console.error(
+		"Set MAC_URL and REMOTE_URL (e.g. https://<node>.<tailnet>.ts.net:7337)",
+	);
+	process.exit(2);
+}
 const REMOTE_MACHINE = process.env.REMOTE_MACHINE ?? "pulsar-meshnode";
 const CONTAINER = process.env.CONTAINER ?? "pulsar-meshnode";
 const FAKE = `machine=${REMOTE_MACHINE} live-test`;

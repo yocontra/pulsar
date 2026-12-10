@@ -24,7 +24,7 @@ import { SoftAuthenticator } from "./webauthn.ts";
 
 const OWNER = "me@example.com";
 
-describe("M7 Universal HITL payloads & Command Guardrails", () => {
+describe("Universal HITL payloads & Command Guardrails", () => {
 	const cleanups: Array<() => Promise<void> | void> = [];
 	const dirs: string[] = [];
 

@@ -51,7 +51,7 @@ const ENV_KEYS = [
 ];
 
 beforeAll(() => {
-	home = mkdtempSync(join(tmpdir(), "pulsar-m5-home-"));
+	home = mkdtempSync(join(tmpdir(), "pulsar-forges-home-"));
 	for (const k of ENV_KEYS) {
 		savedEnv[k] = process.env[k];
 		delete process.env[k];

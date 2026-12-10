@@ -4,9 +4,9 @@ Scripts for a live run of pulsar 2 on real Tailscale: this Mac, a Linux containe
 
 | Device | Name |
 | --- | --- |
-| Mac | `contra-m2-mbp.taile9c930.ts.net` |
-| Container | `pulsar-meshnode.taile9c930.ts.net` (Docker, Debian, Node 22, tailscaled, user `dev`, no systemd) |
-| Phone | `iphone-13-mini` |
+| Mac | `<mac>.<tailnet>.ts.net` |
+| Container | `<remote>.<tailnet>.ts.net` (Docker, Debian, Node 22, tailscaled, user `dev`, no systemd) |
+| Phone | `<phone>` |
 
 The app's port is 7337 on both nodes.
 
@@ -52,13 +52,13 @@ The app's port is 7337 on both nodes.
 
 ## Phone steps
 
-1. **Open the app.** Tailscale on. Scan the QR code from step 2 (or run `pulsar qr` on the Mac). It opens `https://contra-m2-mbp.taile9c930.ts.net:7337`. Both machines and their agents show.
+1. **Open the app.** Tailscale on. Scan the QR code from step 2 (or run `pulsar qr` on the Mac). It opens `https://<mac>.<tailnet>.ts.net:7337`. Both machines and their agents show.
 2. **Add to Home Screen.** Safari: Share → Add to Home Screen. Open pulsar from the home screen from now on (notifications only work there).
 3. **Get an enrollment code.** On the Mac, in your own terminal (not inside an agent): `pulsar passkeys add`, type back the word it shows, and note the code (valid 10 minutes). The app asks for it at the first approval (step 4).
 4. **Approve a real Claude prompt.** In a Claude Code session on the Mac (default permission mode), ask for something that needs permission, e.g. "run `ls ~/Desktop`". The prompt shows in the app under Needs you with the exact command. Tap Allow once; the card asks for the code from step 3, then Face ID creates the passkey and signs the answer. Settings now lists the passkey. The terminal prompt closes and Claude runs the command. The terminal prompt stays answerable too: whichever answer comes first wins.
 5. **Push.** In Settings, turn notifications on and allow them. Lock the phone, trigger another prompt on the Mac, and check that "Approval pending" arrives with no details in it. Tapping it opens the card.
 6. **Confirm it's you.** Open a Mac agent's session and send it a message. The app asks for Face ID once (a passkey session: 7 days on the phone, kept across reloads only in the home-screen app; a Safari tab keeps it in memory), and the agent gets it as from you, not "not verified as your user". Settings → Confirmed browsers lists the phone. A session works only from the device that started it.
-7. **Relayed ceremony check.** Open `https://pulsar-meshnode.taile9c930.ts.net:7337` in Safari on the phone and trigger a Claude prompt on the Mac. Its card shows here too (approvals span the pool). The relying party is the tailnet's domain, shared by every node, so the phone offers the Mac's passkey on this origin. Tap Allow once: the Mac issues the challenge for this page's exact origin, Face ID signs with the Mac's passkey, and the Mac verifies it and decides (first answer wins). Expected: no code is asked, the Mac's passkey signs, and the Mac's hook gets the answer.
+7. **Relayed ceremony check.** Open `https://<remote>.<tailnet>.ts.net:7337` in Safari on the phone and trigger a Claude prompt on the Mac. Its card shows here too (approvals span the pool). The relying party is the tailnet's domain, shared by every node, so the phone offers the Mac's passkey on this origin. Tap Allow once: the Mac issues the challenge for this page's exact origin, Face ID signs with the Mac's passkey, and the Mac verifies it and decides (first answer wins). Expected: no code is asked, the Mac's passkey signs, and the Mac's hook gets the answer.
 8. **The container's own passkey.** Prompts and Stops for a container agent are verified by the container, with a passkey enrolled there. Get a code inside it (`docker exec -it -u dev pulsar-meshnode bash -lc 'PULSAR_HOME=~/.pulsar-live pulsar passkeys add'`; `-it` gives it the terminal the check needs) and enroll from this page. The phone now holds two passkeys, labeled by machine. Then open `reviewer` and tap Stop: Face ID for that Stop, the container verifies it, and the app reports "Stopped reviewer's turn". Before this step, that Stop fails: the container has no passkey yet.
 
 ## Cleanup

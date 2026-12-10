@@ -170,7 +170,7 @@ const OS_NAMES: Record<string, string> = {
 
 /**
  * The device that proved a decision, from the request's Tailscale node and
- * OS: "Mac (contra-m2-mbp)", or the node alone when the OS is unknown. Never
+ * OS: "Mac (workstation)", or the node alone when the OS is unknown. Never
  * the passkey's label: a synced passkey (iCloud Keychain) keeps the name of
  * the device it was registered on, whichever device uses it.
  */

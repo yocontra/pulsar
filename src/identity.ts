@@ -33,6 +33,7 @@ export async function detectRegistration(
 	const managed = await acpRegistration(role);
 	if (managed) return managed;
 	const cwd = process.cwd();
+	const earlyGit = gitInfoAsync(cwd, { lane: "user" });
 	const forced = forcedHarness();
 	const argv = process.argv.join(" ");
 	const ancestor =
@@ -67,7 +68,10 @@ export async function detectRegistration(
 	Object.assign(meta, found?.meta);
 	if (process.env.PULSAR_NAME) name = process.env.PULSAR_NAME;
 
-	const git = await gitInfoAsync(sessionCwd, { lane: "user" });
+	const git =
+		sessionCwd === cwd
+			? await earlyGit
+			: await gitInfoAsync(sessionCwd, { lane: "user" });
 	return {
 		harness,
 		sessionId,

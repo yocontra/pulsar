@@ -581,7 +581,7 @@ describe("file modes", () => {
 	});
 });
 
-describe("M1 store tables (lineage, archives, profiles, prefs, policy)", () => {
+describe("store observatory tables (lineage, archives, profiles, prefs, policy)", () => {
 	test("stores and queries lineage, archives, profiles, project prefs, and control policy", () => {
 		const store = new Store(":memory:");
 		try {

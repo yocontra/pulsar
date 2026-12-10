@@ -78,6 +78,7 @@ export class Session implements PulsarToolSession {
 	unread: number | null = null;
 	unreadAt = 0;
 	private lastUsed = Date.now();
+	private lastRefreshAt = 0;
 	/** Calls still running (a long `wait` or `ask` keeps the session in use). */
 	private inflight = 0;
 	private connecting: Promise<void> | null = null;
@@ -96,7 +97,12 @@ export class Session implements PulsarToolSession {
 			registration.meta = { ...registration.meta, gen: PROCESS_GEN };
 		this.registration = registration;
 		this.client.on("message", (d) => {
-			this.unread = null;
+			if (this.unread !== null) {
+				this.unread++;
+				this.unreadAt = Date.now();
+			} else {
+				this.unread = null;
+			}
 			onMessage(d as DeliveredMessage, this);
 		});
 		// Reconnect when the daemon restarts (upgrade, crash), keeping the identity.
@@ -130,13 +136,17 @@ export class Session implements PulsarToolSession {
 
 	private async hello(): Promise<void> {
 		try {
-			const r = await this.client.call<{ agent: PublicAgent }>("hello", {
-				protocol: PROTOCOL_VERSION,
-				version: VERSION,
-				registration: this.registration,
-			});
+			const r = await this.client.call<{ agent: PublicAgent; unread?: number }>(
+				"hello",
+				{
+					protocol: PROTOCOL_VERSION,
+					version: VERSION,
+					registration: this.registration,
+				},
+			);
 			this.me = r.agent;
-			this.unread = null;
+			this.unread = typeof r.unread === "number" ? r.unread : null;
+			this.unreadAt = Date.now();
 			const reg = this.registration;
 			if (reg.meta?.acp !== "1")
 				void identFor(reg.harness)
@@ -204,6 +214,8 @@ export class Session implements PulsarToolSession {
 		const ident = identFor(reg.harness);
 		// The process moved to another session (Claude's /resume, /clear).
 		if (reg.sessionId && reg.role === "mcp" && ident?.currentSession) {
+			if (Date.now() - this.lastRefreshAt < 5_000) return;
+			this.lastRefreshAt = Date.now();
 			const now = await ident.currentSession(reg);
 			if (now && now !== reg.sessionId) {
 				debug(`session switched: ${reg.sessionId} -> ${now}`);
@@ -298,20 +310,23 @@ export async function runMcp() {
 	leanJit();
 	const active = idleCompactor(IDLE_GC_MS);
 	const managed = !!process.env[ACP_IDENTITY_ENV];
-	const base = managed ? null : await detectRegistration("mcp");
-	if (base?.harness === "antigravity")
-		base.nativeHostToken = crypto.randomUUID();
 	const server = new McpStdioServer(
 		{ name: "pulsar", version: VERSION },
 		PULSAR_TOOL_INSTRUCTIONS,
 	);
-	server.cliArgs = identFor(base?.harness ?? "unknown")?.cliArgs === true;
+	server.cliArgs = Boolean(
+		process.env.OMP_SESSION_ID || process.env.PI_SESSION_ID,
+	);
+
+	let baseReg: Registration | null = null;
+	let baseSession: Session | null = null;
+	let mcpClosing = false;
 
 	const onMessage = (m: DeliveredMessage, session: Session) => {
 		active();
 		server.sendResourceUpdated("pulsar://inbox");
 		// Antigravity shares one transport between a parent and its children.
-		if (base?.harness === "antigravity") return;
+		if (baseReg?.harness === "antigravity") return;
 		// Push-capable agents receive the message as a prompt; pull/fyi agents need the notice.
 		if ((m.pushed || session.me?.reach === "push") && m.priority !== "fyi")
 			return;
@@ -322,7 +337,30 @@ export async function runMcp() {
 		);
 	};
 
-	let baseSession = base ? new Session(base, onMessage) : null;
+	// Detect caller identity and dial the daemon concurrently while stdio serves initialize/tools/list immediately.
+	const basePromise: Promise<Registration | null> = managed
+		? Promise.resolve(null)
+		: detectRegistration("mcp").then((reg) => {
+				if (reg.harness === "antigravity")
+					reg.nativeHostToken = crypto.randomUUID();
+				baseReg = reg;
+				if (identFor(reg.harness)?.cliArgs === true) server.cliArgs = true;
+				baseSession = new Session(reg, onMessage);
+				if (
+					!mcpClosing &&
+					reg.harness !== "codex" &&
+					!identFor(reg.harness)?.toolSessions
+				) {
+					void baseSession.ensure().catch((e) => {
+						process.stderr.write(
+							`pulsar: could not reach the daemon yet (${(e as Error).message}); retrying on first use\n`,
+						);
+					});
+				}
+				return reg;
+			});
+	basePromise.catch(() => {});
+
 	const perSession = new Map<string, Session>();
 	// OpenCode keeps one MCP process for all its sessions (`toolSessions`). A session that has not
 	// called pulsar for a while lets go of its connection, so finished sessions
@@ -345,7 +383,6 @@ export async function runMcp() {
 	 * `scopedTool` calls skip socket dial + `hello` handshake.
 	 */
 	const warmScoped = new Map<string, Promise<DaemonClient> | DaemonClient>();
-	let mcpClosing = false;
 
 	function scopedKey(b: Registration): string {
 		return `${b.harness}:${b.sessionId ?? ""}:${b.pid ?? ""}:${b.cwd ?? ""}`;
@@ -447,6 +484,7 @@ export async function runMcp() {
 		args?: unknown,
 		tool?: string,
 	): Promise<PulsarToolSession> {
+		const base = await basePromise;
 		if (
 			args &&
 			typeof args === "object" &&
@@ -656,19 +694,6 @@ export async function runMcp() {
 				: "No unread messages.";
 		},
 	});
-
-	// A shared server (OpenCode) is not an agent itself; its sessions register on first use.
-	if (
-		base &&
-		base.harness !== "codex" &&
-		!identFor(base.harness)?.toolSessions
-	) {
-		await baseSession?.ensure().catch((e) => {
-			process.stderr.write(
-				`pulsar: could not reach the daemon yet (${(e as Error).message}); retrying on first use\n`,
-			);
-		});
-	}
 
 	// The harness owns this process: when it closes stdin, exit (the daemon keeps running).
 	const exit = () => {

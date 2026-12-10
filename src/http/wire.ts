@@ -538,7 +538,7 @@ export interface Approval {
 	sessionRules: string[] | null;
 	/**
 	 * Once decided: "Allowed once by Ada Lovelace · passkey session on Mac
-	 * (contra-m2-mbp) · 10:46". The device is the one that proved (its tailnet
+	 * (workstation) · 10:46". The device is the one that proved (its tailnet
 	 * node), never the passkey's label.
 	 */
 	outcome?: string;
@@ -2838,7 +2838,7 @@ export interface WorkflowRunInfo {
 	triggeredBy: string | null;
 }
 
-// ---- Universal HITL & Command Guardrails (Milestone 7) ----
+// Universal HITL & Command Guardrails
 
 export type HitlKind = "choices" | "visual" | "secret";
 

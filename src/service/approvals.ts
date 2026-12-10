@@ -1054,7 +1054,7 @@ export class Approvals {
 			answer?: InteractionAnswer | null;
 			by?: string;
 			signer?: Signer;
-			/** The device that proved it, shown as "on Mac (contra-m2-mbp)". */
+			/** The device that proved it, shown as "on Mac (workstation)". */
 			on?: string | null;
 		},
 		result: InteractionResult | null,
@@ -1653,7 +1653,7 @@ export class Approvals {
 
 /**
  * How a decided row shows its method and device: " · Touch ID", " on Mac
- * (contra-m2-mbp)". `decided_on` is the device that proved. App rows from
+ * (workstation)". `decided_on` is the device that proved. App rows from
  * before it stored the passkey's label in `decided_device` (wrong for a
  * synced passkey) and a method guessed from that label: they show neither,
  * except "passkey session", which was always right.
