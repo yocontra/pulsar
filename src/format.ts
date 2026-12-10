@@ -208,6 +208,10 @@ export function laneDetailText(
 			`- [${t.status}] ${s.bold(t.id)} ${t.title} (p${t.priority})${owner}${deps}${files}${extra}`,
 		);
 	}
+	if (detail.warnings?.length) {
+		lines.push(`Warnings (${detail.warnings.length}):`);
+		for (const w of detail.warnings) lines.push(`! ${w}`);
+	}
 	return lines.join("\n");
 }
 

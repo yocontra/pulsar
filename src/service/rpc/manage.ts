@@ -403,6 +403,11 @@ export async function handleManageRpc(
 									p.roomSlug === null ? null : stripRoom(String(p.roomSlug)),
 							}
 						: {}),
+					...(p.contract !== undefined
+						? {
+								contract: p.contract === null ? null : String(p.contract),
+							}
+						: {}),
 					...(Array.isArray(p.tasks) ? { tasks: asTaskInputs(p.tasks) } : {}),
 				},
 				c,
@@ -415,10 +420,9 @@ export async function handleManageRpc(
 			);
 		case "lanes.claim": {
 			const c = callerIdent(caller, ctx.registry);
-			const task = ctx.lanes.claim(stripLane(String(p.slug ?? "")), c, {
+			return ctx.lanes.claimWithContext(stripLane(String(p.slug ?? "")), c, {
 				...(typeof p.leaseSec === "number" ? { leaseSec: p.leaseSec } : {}),
 			});
-			return { task };
 		}
 		case "lanes.heartbeat":
 			return {
@@ -428,14 +432,19 @@ export async function handleManageRpc(
 					typeof p.leaseSec === "number" ? p.leaseSec : undefined,
 				),
 			};
-		case "lanes.complete":
-			return {
-				task: ctx.lanes.complete(
-					String(p.taskId ?? ""),
-					caller.principal.kind === "agent" ? caller.principal.agentId : null,
-					typeof p.result === "string" ? p.result : null,
-				),
-			};
+		case "lanes.complete": {
+			const c = callerIdent(caller, ctx.registry);
+			return ctx.lanes.completeWithResult(
+				String(p.taskId ?? ""),
+				caller.principal.kind === "agent" ? caller.principal.agentId : null,
+				typeof p.result === "string" ? p.result : null,
+				{
+					claimNext: p.claimNext === true,
+					ownerName: c.name,
+					...(typeof p.leaseSec === "number" ? { leaseSec: p.leaseSec } : {}),
+				},
+			);
+		}
 		case "lanes.fail":
 			return {
 				task: ctx.lanes.fail(
@@ -723,6 +732,11 @@ export async function manageLanesFromApp(
 									p.roomSlug === null ? null : stripRoom(String(p.roomSlug)),
 							}
 						: {}),
+					...(p.contract !== undefined
+						? {
+								contract: p.contract === null ? null : String(p.contract),
+							}
+						: {}),
 					...(Array.isArray(p.tasks) ? { tasks: asTaskInputs(p.tasks) } : {}),
 				} satisfies LaneCreateParams,
 				caller,
@@ -733,11 +747,13 @@ export async function manageLanesFromApp(
 				asTaskInputs(p.tasks),
 			);
 		case "claim":
-			return {
-				task: ctx.lanes.claim(stripLane(String(p.slug ?? "")), caller, {
+			return ctx.lanes.claimWithContext(
+				stripLane(String(p.slug ?? "")),
+				caller,
+				{
 					...(typeof p.leaseSec === "number" ? { leaseSec: p.leaseSec } : {}),
-				}),
-			};
+				},
+			);
 		case "heartbeat":
 			return {
 				task: ctx.lanes.heartbeat(
@@ -747,13 +763,16 @@ export async function manageLanesFromApp(
 				),
 			};
 		case "complete":
-			return {
-				task: ctx.lanes.complete(
-					String(p.taskId ?? ""),
-					null,
-					typeof p.result === "string" ? p.result : null,
-				),
-			};
+			return ctx.lanes.completeWithResult(
+				String(p.taskId ?? ""),
+				null,
+				typeof p.result === "string" ? p.result : null,
+				{
+					claimNext: p.claimNext === true,
+					ownerName: caller.name,
+					...(typeof p.leaseSec === "number" ? { leaseSec: p.leaseSec } : {}),
+				},
+			);
 		case "fail":
 			return {
 				task: ctx.lanes.fail(

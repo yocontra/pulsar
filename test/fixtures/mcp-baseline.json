@@ -742,6 +742,14 @@
 									"type": "string",
 									"description": "Failure reason when action=fail."
 								},
+								"contract": {
+									"type": "string",
+									"description": "Optional architectural contract to post & pin in the linked swarm room on create (delivered to workers on claim)."
+								},
+								"claim_next": {
+									"type": "boolean",
+									"description": "When true on complete, atomically claim the next ready task in the same lane."
+								},
 								"workflow": {
 									"type": "string",
 									"description": "Workflow name (for run_workflow, e.g. release-check)."
@@ -1405,6 +1413,14 @@
 								"error": {
 									"type": "string",
 									"description": "Failure reason when action=fail."
+								},
+								"contract": {
+									"type": "string",
+									"description": "Optional architectural contract to post & pin in the linked swarm room on create (delivered to workers on claim)."
+								},
+								"claim_next": {
+									"type": "boolean",
+									"description": "When true on complete, atomically claim the next ready task in the same lane."
 								},
 								"workflow": {
 									"type": "string",

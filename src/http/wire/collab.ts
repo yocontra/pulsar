@@ -110,6 +110,21 @@ export interface LaneSummary {
 export interface LaneDetail {
 	lane: LaneSummary;
 	tasks: LaneTaskInfo[];
+	warnings?: string[];
+}
+
+export interface LaneClaimDepResult {
+	id: string;
+	title: string;
+	result: string | null;
+}
+
+export interface LaneClaimContext {
+	goal: string | null;
+	roomSlug: string | null;
+	counts: LaneSummary["counts"];
+	pinnedContract: string[];
+	depResults: LaneClaimDepResult[];
 }
 
 export interface LaneTaskInput {
@@ -127,6 +142,7 @@ export interface LaneCreateParams {
 	title: string;
 	goal?: string | null;
 	roomSlug?: string | null;
+	contract?: string | null;
 	tasks?: LaneTaskInput[];
 }
 

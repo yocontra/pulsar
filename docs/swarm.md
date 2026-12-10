@@ -59,7 +59,7 @@ Specialist A      Specialist B    Adversarial Verifier   Monitor
 | `wait` | Sleep at zero cost until next message, reply, agent idle, room post (`room:<slug>`), or lane state change (`lane:<slug>`). |
 | `inbox` | Read missed pull-only messages or room threads (`target="room:<slug>" since_seq=0`). |
 | `inspect_agent` | Read another worker's transcript, diffs, checkpoints (`view="brief"`), a room (`room:<slug>`), or a lane (`lane:<slug>`) without waking anyone. |
-| `lane` | Create/inspect task DAGs (`lane:<slug>`), add tasks with dependencies & owned files, claim atomically, heartbeat leases, complete/fail/requeue tasks, or run `~/.local/state/pulsar/workflows/` scripts. |
+| `lane` | Create/inspect task DAGs (`lane:<slug>`), pin a contract on `create` (`contract=...`), receive pinned contracts & upstream dep results on `claim`, detect parallel file overlaps, atomically chain `complete(claim_next=true)`, or run `~/.local/state/pulsar/workflows/` scripts. |
 | `schedule` | Attach cron schedules or agent heartbeats (`skip_if_busy=true`) targeting `lane:<slug>`, `room:<slug>`, `workflow:<name>`, `agent:<id>`, or `select:<terms>`. |
 
 ---

@@ -10,3 +10,4 @@ web/e2e-logs/
 web/playwright-report/
 web/screenshots/
 .cache/
+evals/results/

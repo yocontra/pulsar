@@ -543,6 +543,19 @@ export class PulsarService {
 					})
 					.catch(() => {});
 			},
+			onPinContract: (roomSlug, body, title, caller) => {
+				const sender =
+					(caller.id ? this.registry.find(caller.id) : undefined) ??
+					this.registry.operator();
+				void this.rooms
+					.post(sender, roomSlug, {
+						title,
+						kind: "swarm",
+						body,
+						pinned: true,
+					})
+					.catch(() => {});
+			},
 		});
 		this.mailbox.lanes = this.lanes;
 		this.workflows = new WorkflowsService({ store: this.store });

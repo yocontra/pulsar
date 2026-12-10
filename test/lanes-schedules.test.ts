@@ -539,5 +539,119 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 			arguments: { action: "delete", id: schedId },
 		});
 		expect(textOf(schedDel)).toContain("Deleted");
+
+		// Round 2 swarm hill-climb features over MCP: single-call contract pinning,
+		// rich claim context (pinnedContract + depResults), claim_next on complete, and file overlap warnings.
+		const overlapCreate = await c1.callTool({
+			name: "lane",
+			arguments: {
+				action: "create",
+				slug: "rich-lane",
+				title: "Rich Swarm Lane",
+				goal: "Verify rich claim and overlap checks",
+				contract: "Contract: LedgerStore exports createAccount and post.",
+				tasks_json: JSON.stringify([
+					{
+						id: "base",
+						title: "Base module",
+						files: ["src/shared.ts"],
+						priority: 10,
+					},
+					{
+						id: "p1",
+						title: "Parallel collision A",
+						files: ["src/overlap.ts"],
+						priority: 5,
+					},
+					{
+						id: "p2",
+						title: "Parallel collision B",
+						files: ["src/overlap.ts"],
+						priority: 4,
+					},
+					{
+						id: "downstream",
+						title: "Consume base",
+						deps: ["base"],
+						files: ["src/index.ts"],
+						priority: 1,
+					},
+				]),
+			},
+		});
+		const createText = textOf(overlapCreate);
+		expect(createText).toContain("Warnings");
+		expect(createText).toContain('Parallel tasks "p1" and "p2"');
+		expect(createText).toContain("src/overlap.ts");
+
+		// Rich single-call claim returns pinned contract & goal without room history call
+		const firstClaim = await c2.callTool({
+			name: "lane",
+			arguments: { action: "claim", slug: "rich-lane" },
+		});
+		const firstText = textOf(firstClaim);
+		expect(firstText).toContain("Claimed base:");
+		expect(firstText).toContain("Goal: Verify rich claim and overlap checks");
+		expect(firstText).toContain(
+			"Contract: LedgerStore exports createAccount and post.",
+		);
+
+		// Atomic complete + claim_next chains into next ready task
+		const chained = await c2.callTool({
+			name: "lane",
+			arguments: {
+				action: "complete",
+				task_id: "base",
+				result: "Exported BaseApi",
+				claim_next: true,
+			},
+		});
+		const chainedText = textOf(chained);
+		expect(chainedText).toContain("Completed base:");
+		expect(chainedText).toContain("Claimed p1:");
+
+		// Finish p1 and p2 to unlock downstream and verify upstream depResults appear on claim
+		await c2.callTool({
+			name: "lane",
+			arguments: { action: "complete", task_id: "p1", result: "ok" },
+		});
+		await c2.callTool({
+			name: "lane",
+			arguments: { action: "claim", slug: "rich-lane" },
+		});
+		await c2.callTool({
+			name: "lane",
+			arguments: { action: "complete", task_id: "p2", result: "ok" },
+		});
+		const downClaim = await c2.callTool({
+			name: "lane",
+			arguments: { action: "claim", slug: "rich-lane" },
+		});
+		const downText = textOf(downClaim);
+		expect(downText).toContain("Claimed downstream:");
+		expect(downText).toContain("Upstream results:");
+		expect(downText).toContain("base (Base module): Exported BaseApi");
 	}, 25_000);
+
+	test("detectParallelFileOverlaps ignores sequential tasks with transitive deps", () => {
+		const store = new Store(":memory:");
+		cleanups.push(() => store.close());
+		const lanes = new LanesService({ store });
+
+		const seq = lanes.create({
+			slug: "seq-lane",
+			title: "Sequential",
+			tasks: [
+				{ id: "w0", title: "Contract", files: ["src/types.ts"], priority: 10 },
+				{
+					id: "w1",
+					title: "Extend",
+					deps: ["w0"],
+					files: ["src/types.ts"],
+					priority: 5,
+				},
+			],
+		});
+		expect(seq.warnings).toBeUndefined();
+	});
 });

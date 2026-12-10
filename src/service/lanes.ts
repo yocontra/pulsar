@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { SLUG_RE } from "../address.ts";
 import type {
+	LaneClaimContext,
 	LaneCreateParams,
 	LaneDetail,
 	LaneSummary,
@@ -27,6 +28,65 @@ export interface LanesOptions {
 	now?: () => number;
 	onEvent?: (ev: ServerEvents["lane"]) => void;
 	onRoomNotice?: (roomSlug: string, text: string) => void;
+	onPinContract?: (
+		roomSlug: string,
+		body: string,
+		title: string,
+		caller: { id?: string | null; name?: string | null },
+	) => void;
+}
+
+function normalizeFilePath(p: string): string {
+	return p.trim().replace(/^\.\//, "").replace(/\/+/g, "/");
+}
+
+/**
+ * Finds active (pending/claimed) tasks with overlapping owned files that lack
+ * any dependency path enforcing sequential execution.
+ */
+export function detectParallelFileOverlaps(tasks: LaneTaskInfo[]): string[] {
+	const active = tasks.filter(
+		(t) =>
+			(t.status === "pending" || t.status === "claimed") && t.files.length > 0,
+	);
+	if (active.length < 2) return [];
+	const depsById = new Map(tasks.map((t) => [t.id, t.deps]));
+	const memo = new Map<string, Set<string>>();
+	const ancestors = (id: string): Set<string> => {
+		const hit = memo.get(id);
+		if (hit) return hit;
+		const out = new Set<string>();
+		memo.set(id, out);
+		for (const d of depsById.get(id) ?? []) {
+			out.add(d);
+			for (const anc of ancestors(d)) out.add(anc);
+		}
+		return out;
+	};
+	const warnings: string[] = [];
+	const seen = new Set<string>();
+	for (let i = 0; i < active.length; i++) {
+		const a = active[i]!;
+		const ancA = ancestors(a.id);
+		const filesA = a.files.map(normalizeFilePath);
+		for (let j = i + 1; j < active.length; j++) {
+			const b = active[j]!;
+			const ancB = ancestors(b.id);
+			if (ancA.has(b.id) || ancB.has(a.id)) continue;
+			for (const fa of filesA) {
+				if (b.files.some((fb) => normalizeFilePath(fb) === fa)) {
+					const key = `${a.id}:${b.id}:${fa}`;
+					if (!seen.has(key)) {
+						seen.add(key);
+						warnings.push(
+							`Parallel tasks "${a.id}" and "${b.id}" both declare "${fa}" without a dependency edge.`,
+						);
+					}
+				}
+			}
+		}
+	}
+	return warnings;
 }
 
 export class LanesService {
@@ -34,12 +94,14 @@ export class LanesService {
 	private readonly now: () => number;
 	private readonly onEvent?: (ev: ServerEvents["lane"]) => void;
 	private readonly onRoomNotice?: (roomSlug: string, text: string) => void;
+	private readonly onPinContract?: LanesOptions["onPinContract"];
 
 	constructor(opts: LanesOptions) {
 		this.store = opts.store;
 		this.now = opts.now ?? Date.now;
 		this.onEvent = opts.onEvent;
 		this.onRoomNotice = opts.onRoomNotice;
+		this.onPinContract = opts.onPinContract;
 	}
 
 	list(opts: { includeArchived?: boolean } = {}): LaneSummary[] {
@@ -51,7 +113,8 @@ export class LanesService {
 		const lane = this.store.getLane(clean);
 		if (!lane) return null;
 		const tasks = this.store.listLaneTasks(clean);
-		return { lane, tasks };
+		const warnings = detectParallelFileOverlaps(tasks);
+		return warnings.length ? { lane, tasks, warnings } : { lane, tasks };
 	}
 
 	create(
@@ -70,7 +133,9 @@ export class LanesService {
 		if (this.store.getLane(slug)) {
 			throw new RpcError("conflict", `Lane lane:${slug} already exists.`);
 		}
-		const roomSlug = params.roomSlug?.trim().toLowerCase() || null;
+		const contract = params.contract?.trim() || null;
+		const roomSlug =
+			params.roomSlug?.trim().toLowerCase() || (contract ? slug : null);
 		if (roomSlug && !SLUG_RE.test(roomSlug)) {
 			throw new RpcError(
 				"bad_request",
@@ -102,6 +167,9 @@ export class LanesService {
 				});
 			}
 		});
+		if (contract && roomSlug) {
+			this.onPinContract?.(roomSlug, contract, title, caller);
+		}
 		this.onEvent?.({ slug, action: "created" });
 		return this.get(slug)!;
 	}
@@ -159,6 +227,46 @@ export class LanesService {
 			this.onEvent?.({ slug: clean, action: "task", taskId: task.id });
 		}
 		return task;
+	}
+
+	claimWithContext(
+		slug: string,
+		owner: { id: string; name: string },
+		opts: { leaseSec?: number } = {},
+	): { task: LaneTaskInfo | null; context: LaneClaimContext | null } {
+		const clean = slug.trim().toLowerCase();
+		const task = this.claim(clean, owner, opts);
+		const lane = this.store.getLane(clean);
+		if (!lane) return { task, context: null };
+		const pinnedContract =
+			task && lane.roomSlug
+				? this.store
+						.listRoomMessages(lane.roomSlug, { pinnedOnly: true, limit: 4 })
+						.map((m) => m.body.trim().slice(0, 4000))
+						.filter(Boolean)
+				: [];
+		const depResults = task
+			? task.deps
+					.map((depId) => this.store.getLaneTask(depId))
+					.filter((dep): dep is LaneTaskInfo =>
+						Boolean(dep && dep.status === "done"),
+					)
+					.map((dep) => ({
+						id: dep.id,
+						title: dep.title,
+						result: dep.result,
+					}))
+			: [];
+		return {
+			task,
+			context: {
+				goal: lane.goal,
+				roomSlug: lane.roomSlug,
+				counts: lane.counts,
+				pinnedContract,
+				depResults,
+			},
+		};
 	}
 
 	heartbeat(
@@ -242,6 +350,41 @@ export class LanesService {
 			);
 		}
 		return updated;
+	}
+
+	completeWithResult(
+		taskId: string,
+		ownerId: string | null,
+		result?: string | null,
+		opts: { claimNext?: boolean; ownerName?: string; leaseSec?: number } = {},
+	): {
+		task: LaneTaskInfo;
+		counts: LaneSummary["counts"] | null;
+		readyCount: number;
+		nextClaim?: { task: LaneTaskInfo | null; context: LaneClaimContext | null };
+	} {
+		const updated = this.complete(taskId, ownerId, result);
+		const detail = this.get(updated.laneSlug);
+		const doneIds = new Set(
+			(detail?.tasks ?? []).filter((t) => t.status === "done").map((t) => t.id),
+		);
+		const readyCount = (detail?.tasks ?? []).filter(
+			(t) =>
+				t.status === "pending" && t.deps.every((depId) => doneIds.has(depId)),
+		).length;
+		const nextClaim = opts.claimNext
+			? this.claimWithContext(
+					updated.laneSlug,
+					{ id: ownerId ?? "operator", name: opts.ownerName ?? "worker" },
+					{ leaseSec: opts.leaseSec },
+				)
+			: undefined;
+		return {
+			task: updated,
+			counts: detail?.lane.counts ?? null,
+			readyCount,
+			...(nextClaim ? { nextClaim } : {}),
+		};
 	}
 
 	fail(

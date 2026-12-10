@@ -16,10 +16,11 @@ See the full architecture and worked recipes in [docs/swarm.md](../../docs/swarm
    - Tag yourself:
      `set_identity activity="coordinating swarm <name>" tags_add=["role:coordinator", "workstream:<name>"]`
 
-2. **Open Swarm Board (`room:<slug>`) & Task Lane (`lane:<slug>`)**
-   - Post the architectural contract and pinned rules to `room:swarm-<name>` (`kind="swarm"`, `pinned=true`). In swarm rooms, unmentioned posts stay silent; use `@worker` or `@all` only when wakeups are needed.
+2. **Open Swarm Board (`room:<slug>`) & Task Lane (`lane:<slug>`) in One Call**
+   - Pass `contract="..."` directly to `lane action="create"` (optionally with `room="swarm-<name>"`). Pulsar auto-creates the `kind="swarm"` room, pins the architectural contract brief, and initializes the DAG in **one call**!
+   - Put Wave 0 interface/type/barrel tasks first (locked before branching workers), Wave 1 implementation tasks with strictly disjoint `files=[...]`, and Wave 2 integration/verification gates depending on Wave 1 (`deps=[...]`).
+   - Watch the `Warnings` section in `lane create`/`add_tasks`: Pulsar automatically warns if two independent tasks share any file path.
    - If architectural choices carry high blast radius, convene a 2-round read-only committee first (`/pulsar-committee`).
-   - Create `lane:<slug>` (`lane action="create"`) with Wave 0 interface/type tasks first, Wave 1 implementation tasks (`deps=["wave0_..."]`, strictly disjoint `files=[...]`), and Wave 2 adversarial verification / E2E tasks (`deps=[...]`).
    - **Rule:** No two concurrent tasks may share mutable files.
 
 3. **Maintain a Cleanup Ledger ("Created list")**
@@ -27,7 +28,9 @@ See the full architecture and worked recipes in [docs/swarm.md](../../docs/swarm
 
 4. **Spawn Isolated Workers (`manage_agent`)**
    - Spawn each specialist in its own worktree (`action="spawn" worktree=true copy_env=true machine="auto"` or target machine).
-   - Direct workers to pull from the queue (`lane action="claim" slug=<slug>`), extend leases on long runs (`heartbeat`), post progress to `room:swarm-<name>`, and never modify files outside their claimed task.
+   - Direct workers to pull from the queue (`lane action="claim" slug=<slug>`): one `claim` returns the task, owned `files`, lane `goal`, pinned room contract, and upstream `deps` results in a single turn.
+   - Workers extend leases on long runs (`heartbeat`), call `lane action="complete" claim_next=true` to chain directly into the next ready task, and never modify files outside their claimed task.
+   - Only run an LLM integration repair pass after branch merges if `tsc`/tests fail; when clean, close out the final task directly.
    - Do **not** commit `pulsar.json` or scratch config files into the project repository.
 
 5. **Attach Monitor Heartbeat & Avoid Polling (`schedule` + `wait`)**

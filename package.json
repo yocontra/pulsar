@@ -62,6 +62,7 @@
 		"typecheck": "bun scripts/typecheck.ts",
 		"lint": "biome check .",
 		"format": "biome check --write .",
+		"eval": "bun evals/runner.ts",
 		"test": "bun scripts/test.ts",
 		"test:mem": "bun run build && PULSAR_MEM_TEST=1 bun test test/memory.test.ts",
 		"mem": "bun run build && node scripts/mem-report.ts",

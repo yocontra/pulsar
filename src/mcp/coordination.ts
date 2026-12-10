@@ -6,7 +6,9 @@ import {
 	workflowsText,
 } from "../format.ts";
 import type {
+	LaneClaimContext,
 	LaneDetail,
+	LaneSummary,
 	LaneTaskInfo,
 	LaneTaskInput,
 	ScheduleInfo,
@@ -17,6 +19,43 @@ import type {
 import { schema as $ } from "../mcp-server.ts";
 import type { McpToolCtx } from "./shared.ts";
 
+function formatClaimResult(
+	slug: string,
+	task: LaneTaskInfo | null,
+	context?: LaneClaimContext | null,
+): string {
+	if (!task) {
+		const counts = context?.counts;
+		const progress = counts
+			? ` (${counts.done}/${counts.total} done, ${counts.claimed} claimed, ${counts.pending} pending)`
+			: "";
+		return `lane:${slug}: no ready task to claim.${progress}`;
+	}
+	const files = task.files.length ? ` · files: ${task.files.join(", ")}` : "";
+	const progress = context?.counts
+		? ` · progress: ${context.counts.done}/${context.counts.total}`
+		: "";
+	const lines = [
+		`Claimed ${task.id}: ${task.title} (attempt ${task.attempts}/${task.maxAttempts})${files}${progress}`,
+	];
+	if (context?.goal) lines.push(`Goal: ${context.goal}`);
+	if (context?.roomSlug) lines.push(`Room: room:${context.roomSlug}`);
+	if (context?.pinnedContract?.length) {
+		lines.push("Pinned contract:");
+		for (const body of context.pinnedContract) lines.push(body);
+	}
+	if (context?.depResults?.length) {
+		lines.push("Upstream results:");
+		for (const dep of context.depResults) {
+			lines.push(`- ${dep.id} (${dep.title}): ${dep.result ?? "done"}`);
+		}
+	}
+	if (task.description) {
+		lines.push(`Task:\n${task.description}`);
+	}
+	return lines.join("\n");
+}
+
 export function registerCoordinationTools(ctx: McpToolCtx) {
 	const { withInboxNote, tool } = ctx;
 	tool<{
@@ -25,6 +64,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 		title?: string;
 		goal?: string;
 		room?: string;
+		contract?: string;
 		task_id?: string;
 		description?: string;
 		deps?: string[];
@@ -34,6 +74,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 		tasks_json?: string;
 		lease_sec?: number;
 		result?: string;
+		claim_next?: boolean;
 		error?: string;
 		workflow?: string;
 		args_json?: string;
@@ -70,6 +111,10 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 						description:
 							"Optional linked room:<slug> for automatic task notifications.",
 					}),
+					contract: $.str({
+						description:
+							"Optional architectural contract to post & pin in the linked swarm room on create (delivered to workers on claim).",
+					}),
 					task_id: $.str({ description: "Task id (e.g. t_abc123)." }),
 					description: $.str({
 						description: "Single task instructions or details.",
@@ -86,6 +131,9 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 					result: $.str({
 						description: "Completion summary / PR or commit ref.",
 					}),
+					claim_next: $.bool(
+						"When true on complete, atomically claim the next ready task in the same lane.",
+					),
 					error: $.str({ description: "Failure reason when action=fail." }),
 					workflow: $.str({
 						description:
@@ -149,6 +197,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 						title: a.title ?? cleanSlug(a.slug),
 						...(a.goal !== undefined ? { goal: a.goal } : {}),
 						...(a.room !== undefined ? { roomSlug: a.room } : {}),
+						...(a.contract !== undefined ? { contract: a.contract } : {}),
 						...(tasks.length ? { tasks } : {}),
 					});
 					return withInboxNote(s, laneDetailText(d));
@@ -164,22 +213,15 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 					return withInboxNote(s, laneDetailText(d));
 				}
 				case "claim": {
-					const r = await s.call<{ task: LaneTaskInfo | null }>("lanes.claim", {
-						slug: cleanSlug(a.slug),
+					const slug = cleanSlug(a.slug);
+					const r = await s.call<{
+						task: LaneTaskInfo | null;
+						context?: LaneClaimContext | null;
+					}>("lanes.claim", {
+						slug,
 						...(a.lease_sec !== undefined ? { leaseSec: a.lease_sec } : {}),
 					});
-					if (!r.task)
-						return withInboxNote(
-							s,
-							`lane:${cleanSlug(a.slug)}: no ready task to claim.`,
-						);
-					const t = r.task;
-					const files = t.files.length ? ` · files: ${t.files.join(", ")}` : "";
-					const desc = t.description ? `\n${t.description}` : "";
-					return withInboxNote(
-						s,
-						`Claimed ${t.id}: ${t.title} (attempt ${t.attempts}/${t.maxAttempts})${files}${desc}`,
-					);
+					return withInboxNote(s, formatClaimResult(slug, r.task, r.context));
 				}
 				case "heartbeat": {
 					if (!a.task_id?.trim()) throw new Error("task_id is required.");
@@ -194,11 +236,31 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 				}
 				case "complete": {
 					if (!a.task_id?.trim()) throw new Error("task_id is required.");
-					const r = await s.call<{ task: LaneTaskInfo }>("lanes.complete", {
+					const r = await s.call<{
+						task: LaneTaskInfo;
+						counts?: LaneSummary["counts"] | null;
+						readyCount?: number;
+						nextClaim?: {
+							task: LaneTaskInfo | null;
+							context: LaneClaimContext | null;
+						};
+					}>("lanes.complete", {
 						taskId: a.task_id.trim(),
 						...(a.result ? { result: a.result } : {}),
+						...(a.claim_next ? { claimNext: true } : {}),
+						...(a.lease_sec !== undefined ? { leaseSec: a.lease_sec } : {}),
 					});
-					return withInboxNote(s, `Completed ${r.task.id}: ${r.task.title}.`);
+					const counts = r.counts
+						? ` (${r.counts.done}/${r.counts.total} done, ready=${r.readyCount ?? 0})`
+						: "";
+					const base = `Completed ${r.task.id}: ${r.task.title}.${counts}`;
+					if (!r.nextClaim) return withInboxNote(s, base);
+					const next = formatClaimResult(
+						r.task.laneSlug,
+						r.nextClaim.task,
+						r.nextClaim.context,
+					);
+					return withInboxNote(s, `${base}\n\n${next}`);
 				}
 				case "fail": {
 					if (!a.task_id?.trim()) throw new Error("task_id is required.");
