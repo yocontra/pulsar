@@ -78,19 +78,8 @@ for (const f of files) {
 const build = hash.digest("hex").slice(0, 12);
 
 const indexPath = join(DIST, "index.html");
-const rawIndex = readFileSync(indexPath, "utf8");
-if (!rawIndex.includes("<head>")) throw new Error("index.html has no <head>");
-// Keep only the primary entry stylesheet in <head>: Astro also emits <link rel="stylesheet">
-// for lazy route CSS (PhoneApp, SessionView, katex, etc.), which Vite's __vitePreload loads on demand.
-const entryCss = new Set(
-	entryStyles(DIST)
-		.slice(0, 1)
-		.map((f) => `/${relative(DIST, f)}`),
-);
-const index = rawIndex.replace(
-	/<link\b[^>]*\brel="stylesheet"[^>]*\bhref="([^"]+)"[^>]*>/g,
-	(tag, href: string) => (entryCss.has(href) ? tag : ""),
-);
+const index = readFileSync(indexPath, "utf8");
+if (!index.includes("<head>")) throw new Error("index.html has no <head>");
 const entries = entryScripts();
 const preloads = [...closure(entries)]
 	.filter((f) => !entries.includes(f))
@@ -107,7 +96,7 @@ writeFileSync(
 // (`UsageView`, `DiagnosticsView`, etc.) so `sw.js` installs ~40 files (~300 KB br)
 // instead of all 400+ Shiki/Mermaid/KaTeX/diagram vendor chunks (which cache lazily on fetch).
 const coreRoots = files.filter((f) =>
-	/_app\/(DesktopApp|PhoneApp|UsageView|DiagnosticsView|NeedsPage|SettingsPage|Settings|Screens|Palette|ArchiveTray|desktop-home|data|ios-eager|md-eager|ios-lazy|md-lazy|ionic-lazy)\.[^/]+\.js$/.test(
+	/_app\/(DesktopApp|PhoneApp|UsageView|DiagnosticsPages|data|ios-eager|md-eager)\.[^/]+\.js$/.test(
 		relative(DIST, f),
 	),
 );

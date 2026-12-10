@@ -108,10 +108,27 @@ export function useUnderGlass(content: RefObject<HTMLElement | null>) {
 		};
 		const heightOf = (entry: ResizeObserverEntry) =>
 			entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+		let raf = 0;
+		let nextTop: number | null = null;
+		let nextDock: number | null = null;
+		const flush = () => {
+			raf = 0;
+			if (nextTop !== null) {
+				setTop(nextTop);
+				nextTop = null;
+			}
+			if (nextDock !== null) {
+				setDock(nextDock);
+				nextDock = null;
+			}
+		};
 		const ro = new ResizeObserver((entries) => {
 			for (const entry of entries) {
-				if (entry.target === head) setTop(heightOf(entry));
-				else if (entry.target === dock) setDock(heightOf(entry));
+				if (entry.target === head) nextTop = heightOf(entry);
+				else if (entry.target === dock) nextDock = heightOf(entry);
+			}
+			if (!raf && (nextTop !== null || nextDock !== null)) {
+				raf = requestAnimationFrame(flush);
 			}
 		});
 		ro.observe(head);
@@ -134,6 +151,7 @@ export function useUnderGlass(content: RefObject<HTMLElement | null>) {
 		};
 		bind();
 		return () => {
+			if (raf) cancelAnimationFrame(raf);
 			ro.disconnect();
 			kids.disconnect();
 		};

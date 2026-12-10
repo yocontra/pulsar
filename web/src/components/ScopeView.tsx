@@ -1,4 +1,10 @@
-import { FolderIcon, LaptopIcon, MegaphoneIcon, UsersIcon } from "lucide-react";
+import {
+	ArrowLeftIcon,
+	FolderIcon,
+	LaptopIcon,
+	MegaphoneIcon,
+	UsersIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, request } from "../api/client.ts";
 import type {
@@ -23,7 +29,6 @@ import { observer } from "../lib/signals.ts";
 import { nodes, treeVersion } from "../lib/store.ts";
 import { CloseX } from "./CloseX.tsx";
 import { Composer, type Target } from "./Composer.tsx";
-import { Back } from "./icons.tsx";
 
 /**
  * Who a machine/project/selection reaches, with a short preview. A selector
@@ -426,7 +431,7 @@ function IdsViewImpl({ ids, mobile }: { ids: string[]; mobile: boolean }) {
 						onClick={back}
 						aria-label="Back"
 					>
-						<Back />
+						<ArrowLeftIcon />
 					</button>
 				)}
 				<span className="d-scope-icon" aria-hidden="true">

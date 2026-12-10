@@ -269,6 +269,7 @@ export default defineConfig({
 		},
 		build: {
 			assetsInlineLimit: 0,
+			cssCodeSplit: false,
 			modulePreload: { polyfill: false },
 			chunkSizeWarningLimit: 4000,
 			rolldownOptions: {
@@ -290,6 +291,7 @@ export default defineConfig({
 		environments: {
 			client: {
 				build: {
+					cssCodeSplit: false,
 					// One chunk for what every page load needs: React, the store and
 					// router, and the tree both layouts share. Rolldown's default
 					// splits these into many small shared chunks once lazy layouts

@@ -1,7 +1,6 @@
-import { ScanFaceIcon } from "lucide-react";
+import { ScanFaceIcon, ShieldIcon } from "lucide-react";
 import { Fragment, lazy, Suspense, useId, useState } from "react";
 import type { ApprovalDecision, AttentionItem } from "../api/types.ts";
-import { Shield } from "../components/icons.tsx";
 import { can } from "../lib/store.ts";
 import { ApprovalDetails, Exact } from "./ApprovalDetails.tsx";
 import { faceIdLabel, useAsksFaceId } from "./faceid.ts";
@@ -210,7 +209,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 			aria-label={`Approval: ${a.name} wants to run ${ap.tool}`}
 		>
 			<header>
-				<Shield size={16} />
+				<ShieldIcon size={16} />
 				<strong>Approval</strong>
 				<span
 					className={`countdown${s < 30 ? " soon" : ""}`}
