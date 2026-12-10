@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import type { ClientErrorReport } from "../../src/diagnostics/client-errors.ts";
 import { ClientErrors } from "../../src/diagnostics/client-errors.ts";
 import type { Feature, SendDone, Wake } from "../../src/http/wire.ts";
-import { agentById, type MockAgent, rng } from "./data.ts";
+import { agentById, agents, type MockAgent, rng } from "./data.ts";
 
 export const HARNESS_NAMES: Record<string, string> = {
 	claude: "Claude Code",
@@ -135,6 +135,44 @@ export function agentOr404(id: string) {
 	return a;
 }
 
+export function agentByNameOr404(name: string) {
+	const named = agents.filter((x) => x.name === name);
+	const a = named.find((x) => x.fixed) ?? named[0];
+	if (!a) throw notFound(`no agent ${name}`);
+	return a;
+}
+
+export type RequireActing = (
+	req: Request,
+	op: string,
+	target: { agent?: string; machine?: string },
+	params: unknown,
+	assertion: unknown,
+) => Promise<void>;
+
+export async function actingBody<T extends object = Record<string, unknown>>(
+	req: Request,
+	op: string,
+	target: { agent?: string; machine?: string },
+	requireActing: RequireActing,
+	opts?: { allowEmpty?: boolean; params?: (raw: T) => unknown },
+): Promise<T> {
+	const raw = opts?.allowEmpty
+		? await jsonBody(req).catch(() => ({}))
+		: await jsonBody(req);
+	if (!raw || typeof raw !== "object" || Array.isArray(raw))
+		throw badRequest("the body must be an object");
+	const { assertion, ...rest } = raw as Record<string, unknown>;
+	await requireActing(
+		req,
+		op,
+		target,
+		opts?.params ? opts.params(rest as T) : rest,
+		assertion,
+	);
+	return rest as T;
+}
+
 export const web = {
 	root: STATIC,
 	htmlDelayMs: 0,
@@ -163,7 +201,7 @@ export const clientErrorState = {
 	log: [] as { report: ClientErrorReport; beacon: boolean }[],
 };
 
-export interface FaultRule {
+interface FaultRule {
 	method?: string;
 	path: string;
 	count?: number;

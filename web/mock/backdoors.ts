@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import type { Hono } from "hono";
 import { ClientErrors } from "../../src/diagnostics/client-errors.ts";
 import {
 	CLIENT_ERROR_MAX_BYTES,
@@ -28,6 +29,7 @@ import { seedMockFlightDeck, seedMockHitlAndGuardrails } from "./flightdeck.ts";
 import { gitControl, resetGit } from "./git.ts";
 import {
 	ApiError,
+	agentByNameOr404,
 	agentOr404,
 	badRequest,
 	bootState,
@@ -37,10 +39,10 @@ import {
 	fileEdits,
 	holds,
 	identityState,
-	json,
 	jsonBody,
 	LOGIN,
 	notFound,
+	type RequireActing,
 	rtAdded,
 	rtSaved,
 	rtTouch,
@@ -61,19 +63,19 @@ import {
 import { prReviewControl, resetPrReview } from "./prreview.ts";
 import { enqueue, queueReset, type SeedItem } from "./queue.ts";
 import { seedMockRooms } from "./rooms.ts";
-import { codexPlans, frame, refresh, streams, write } from "./sse.ts";
+import {
+	broadcastEvent,
+	codexPlans,
+	refreshAllStreams,
+	streams,
+	write,
+} from "./sse.ts";
 import { subagentById } from "./subagents.ts";
 import { appendLine } from "./transcript.ts";
 import { mockUsage } from "./usage.ts";
 
-export interface BackdoorDeps {
-	requireActing: (
-		req: Request,
-		op: string,
-		target: { agent?: string; machine?: string },
-		params: unknown,
-		assertion: unknown,
-	) => Promise<void>;
+interface BackdoorDeps {
+	requireActing: RequireActing;
 	deviceOf: (req: Request) => {
 		node: string;
 		nodeId: string;
@@ -113,79 +115,47 @@ export interface BackdoorDeps {
 
 type RealtimeChange =
 	| { action: "status"; id: string; status: "busy" | "idle" }
-	/** A finished or failed turn the operator should hear about (`notify`). */
 	| {
 			action: "turn";
 			id: string;
 			kind: "finished" | "failed";
 			summary?: TurnSummary;
 	  }
-	/** A plan usage limit warning (`limit`), as the daemon sends it. */
 	| { action: "limit"; warning: LimitWarning }
-	/** This node holds a push subscription for `endpoint` (no passkey ceremony in tests). */
 	| { action: "push-subscription"; endpoint: string }
 	| {
 			action: "add-agent";
 			name: string;
 			machine?: string;
 			project?: string;
-			/** Random (weighted) when absent. */
 			harness?: string;
 	  }
-	/** A permission prompt for `tool` (Bash when absent). */
 	| { action: "needs-you"; id: string; tool?: string }
-	/** An interaction of one kind (question, plan, confirm, select, input). */
 	| { action: "interaction"; id: string; kind: string; summaryId?: string }
 	| { action: "codex-plan-proposal"; id: string; planId: string; text: string }
-	/** The agent's own screen answered its pending prompt first. */
 	| { action: "answered-locally"; id: string }
-	/**
-	 * A prompt only the terminal can answer; `expired`: the app's time to
-	 * answer its relayed Bash prompt ran out first.
-	 */
 	| { action: "terminal"; id: string; expired?: boolean }
 	| {
 			action: "transcript";
 			id: string;
 			text: string;
-			/** Default "assistant"; "user" or "peer" (with `from`) for bubbles. */
 			role?: "assistant" | "user" | "peer";
 			from?: string;
 	  }
-	/**
-	 * The agent's transcript page says no transcript was found (`missing`)
-	 * until set to null, as the daemon does before a session file is written
-	 * or located. `quiet: true` stops its live events (until `quiet: false`
-	 * or `restore`), so only the not-found poll can show it.
-	 */
 	| {
 			action: "transcript-missing";
 			id: string;
 			missing: "not_found" | "no_session" | "unsupported" | null;
 			quiet?: boolean;
 	  }
-	/** The agent edits a file in its worktree (the diff viewer goes live). */
 	| { action: "changes"; id: string; path: string; line: string }
-	/**
-	 * New session lines on this machine: token counts times `scale`, and a
-	 * `usage` notice to every stream (as the daemon's scanner sends it).
-	 */
 	| { action: "usage"; scale?: number }
-	/**
-	 * The agent's git state moved (`set`, as `POST /__mock/git` takes it): a
-	 * `git` notice to the streams watching its git status (`all`: to every
-	 * stream, as a branch or PR change goes).
-	 */
 	| {
 			action: "git";
 			id: string;
 			set?: Parameters<typeof gitControl>[1]["set"];
 			all?: boolean;
 	  }
-	/**
-	 * A machine joined, left or changed version: a `machines` notice to every
-	 * stream; `problem` is what this machine's next doctor run finds.
-	 */
 	| { action: "machines"; problem?: string | null }
 	| {
 			action: "receipt";
@@ -200,16 +170,14 @@ type RealtimeChange =
 	| { action: "session-notice"; notice: ServerEvents["sessionNotice"] }
 	| { action: "restore" };
 
-/** Applies one change and pushes what it changed to every open stream now. */
 function realtime(raw: unknown, deps: BackdoorDeps) {
 	const c = raw as RealtimeChange;
 	const now = Date.now();
 	let out: Record<string, unknown> = { ok: true };
 	switch (c.action) {
-		case "controls": {
+		case "controls":
 			rtTouch(agentOr404(c.id)).controlsRevision = c.revision;
 			break;
-		}
 		case "status": {
 			const a = rtTouch(agentOr404(c.id));
 			a.status = c.status;
@@ -217,13 +185,11 @@ function realtime(raw: unknown, deps: BackdoorDeps) {
 			a.approval = undefined;
 			a.statusSince = now;
 			a.lastActive = now;
-			// Keep it where the test put it (no random churn).
 			a.fixed = true;
 			break;
 		}
 		case "turn": {
 			const a = agentOr404(c.id);
-			// The daemon's text (src/service/push-copy.ts), as the toast shows it.
 			const { title, body } = turnNotice(
 				c.kind,
 				a.id,
@@ -232,22 +198,24 @@ function realtime(raw: unknown, deps: BackdoorDeps) {
 				c.summary,
 				now,
 			);
-			const n = { kind: c.kind, agentId: a.id, at: now, title, body };
-			for (const s of streams.values()) s.push?.(frame(s, "notify", n));
-			// The token a push would carry (sw.js resolves it on tap).
+			broadcastEvent("notify", {
+				kind: c.kind,
+				agentId: a.id,
+				at: now,
+				title,
+				body,
+			});
 			const ref = `ref-${turnRefs.size + 1}`;
 			turnRefs.set(ref, a.id);
 			out = { ok: true, ref };
 			break;
 		}
-		case "limit": {
-			for (const s of streams.values()) s.push?.(frame(s, "limit", c.warning));
+		case "limit":
+			broadcastEvent("limit", c.warning);
 			break;
-		}
-		case "push-subscription": {
+		case "push-subscription":
 			deps.pushPrefs.set(c.endpoint, deps.pushPrefs.get(c.endpoint) ?? {});
 			break;
-		}
 		case "add-agent": {
 			const m = machineByName.get(c.machine ?? "studio");
 			if (!m) throw notFound(`no machine ${c.machine}`);
@@ -345,19 +313,15 @@ function realtime(raw: unknown, deps: BackdoorDeps) {
 				const w = s.sub.changes;
 				if (s.push && w?.agent === a.id)
 					write(s, "changes", changesSummary(a, w.mode));
-				// The worktree moved: its git status watchers hear it too.
 				if (s.push && s.sub.git?.includes(a.id))
 					write(s, "git", { agentId: a.id });
 			}
-			out = { ok: true };
 			break;
 		}
-		case "usage": {
+		case "usage":
 			if (c.scale !== undefined) mockUsage({ scale: c.scale });
-			for (const s of streams.values())
-				if (s.push) write(s, "usage", { at: now });
+			broadcastEvent("usage", { at: now });
 			break;
-		}
 		case "git": {
 			const a = agentOr404(c.id);
 			if (c.set) gitControl(a, { set: c.set });
@@ -366,12 +330,10 @@ function realtime(raw: unknown, deps: BackdoorDeps) {
 					write(s, "git", { agentId: a.id });
 			break;
 		}
-		case "machines": {
+		case "machines":
 			if (c.problem !== undefined) mockDiagnostics({ problem: c.problem });
-			for (const s of streams.values())
-				if (s.push) write(s, "machines", { at: now });
+			broadcastEvent("machines", { at: now });
 			break;
-		}
 		case "receipt": {
 			const s = c.messageId
 				? deps.sent.get(c.messageId)
@@ -391,13 +353,10 @@ function realtime(raw: unknown, deps: BackdoorDeps) {
 			conversationTitles.set(agentOr404(c.id).id, c.title);
 			break;
 		case "session-rekey":
-			for (const stream of streams.values())
-				write(stream, "sessionRekey", { from: c.from, to: c.to });
+			broadcastEvent("sessionRekey", { from: c.from, to: c.to });
 			break;
 		case "session-notice":
-			// Simulate notices already in flight during a session switch.
-			for (const stream of streams.values())
-				write(stream, "sessionNotice", c.notice);
+			broadcastEvent("sessionNotice", c.notice);
 			break;
 		case "restore": {
 			conversationTitles.clear();
@@ -433,21 +392,13 @@ function realtime(raw: unknown, deps: BackdoorDeps) {
 		default:
 			throw badRequest("unknown action");
 	}
-	for (const s of streams.values()) if (s.push) refresh(s);
+	refreshAllStreams();
 	return out;
 }
 
-export async function handleBackdoorRoutes(ctx: {
-	req: Request;
-	path: string;
-	q: URLSearchParams;
-	GET: boolean;
-	POST: boolean;
-	deps: BackdoorDeps;
-}): Promise<Response | null> {
-	const { req, path, q, GET, POST, deps } = ctx;
-	if (POST && path === "/__mock/identity") {
-		const b = (await jsonBody(req)) as {
+export function mountEarlyBackdoorRoutes(app: Hono) {
+	app.post("/__mock/identity", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as {
 			count: number;
 			eventsOnly?: boolean;
 			drop?: boolean;
@@ -455,64 +406,66 @@ export async function handleBackdoorRoutes(ctx: {
 		identityState.left = b.count;
 		identityState.eventsOnly = b.eventsOnly === true;
 		if (b.drop) for (const s of streams.values()) s.close?.();
-		return json({ ok: true });
-	}
-	if (POST && path === "/__mock/faults") {
-		const b = (await jsonBody(req)) as Partial<typeof faultsState>;
+		return c.json({ ok: true });
+	});
+
+	app.post("/__mock/faults", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as Partial<typeof faultsState>;
 		faultsState.rules = b.rules ?? [];
 		faultsState.echoMs = b.echoMs ?? 0;
 		faultsState.echoHold = b.echoHold;
-		// Clearing the rules lets every held request and echo go.
 		if (!faultsState.rules.length && !faultsState.echoHold) {
 			for (const h of holds.values()) h.release();
 			holds.clear();
 		}
-		return json({ ok: true });
-	}
-	if (POST && path === "/__mock/release") {
-		const b = (await jsonBody(req)) as { hold: string };
+		return c.json({ ok: true });
+	});
+
+	app.post("/__mock/release", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as { hold: string };
 		holds.get(b.hold)?.release();
 		holds.delete(b.hold);
-		return json({ ok: true });
-	}
-	// Mock only: live transcript frames an agent's viewers were sent, and
-	// how many open streams follow it.
-	if (GET && path === "/__mock/transcript-frames")
-		return json({
-			frames: transcriptFrames.get(q.get("id") ?? "") ?? 0,
-			// Open streams following it (the app's query is then covered).
+		return c.json({ ok: true });
+	});
+
+	app.get("/__mock/transcript-frames", (c) => {
+		const id = c.req.query("id") ?? "";
+		return c.json({
+			frames: transcriptFrames.get(id) ?? 0,
 			watching: [...streams.values()].filter(
-				(st) => st.push && st.sub.session === q.get("id"),
+				(st) => st.push && st.sub.session === id,
 			).length,
 		});
-	if (GET && path === "/__mock/held")
-		return json({ waiting: holds.get(q.get("hold") ?? "")?.waiting ?? 0 });
-	if (POST && path === "/__mock/prreview") {
-		const b = (await jsonBody(req)) as { agent: string } & Parameters<
+	});
+
+	app.get("/__mock/held", (c) =>
+		c.json({ waiting: holds.get(c.req.query("hold") ?? "")?.waiting ?? 0 }),
+	);
+}
+
+export function mountBackdoorRoutes(app: Hono, deps: BackdoorDeps) {
+	app.post("/__mock/prreview", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as { agent: string } & Parameters<
 			typeof prReviewControl
 		>[1];
-		const named = agents.filter((x) => x.name === b.agent);
-		const a = named.find((x) => x.fixed) ?? named[0];
-		if (!a) throw notFound(`no agent ${b.agent}`);
-		return json(prReviewControl(a, b));
-	}
-	if (GET && path === "/__mock/commands") return json(ranCommands);
-	// The issue card (web/mock/issues.ts); an address stands for a remote agent.
-	if (POST && path === "/__mock/issue")
-		return json(issueControl((await jsonBody(req)) as { mode?: unknown }));
-	// Mock only: change an agent's git state, or fail its next action.
-	if (POST && path === "/__mock/git") {
-		const b = (await jsonBody(req)) as { agent: string } & Parameters<
+		return c.json(prReviewControl(agentByNameOr404(b.agent), b));
+	});
+
+	app.get("/__mock/commands", (c) => c.json(ranCommands));
+
+	app.post("/__mock/issue", async (c) =>
+		c.json(issueControl((await jsonBody(c.req.raw)) as { mode?: unknown })),
+	);
+
+	app.post("/__mock/git", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as { agent: string } & Parameters<
 			typeof gitControl
 		>[1];
-		// By name; a fixed fixture first (random agents can share a name).
-		const named = agents.filter((x) => x.name === b.agent);
-		const a = named.find((x) => x.fixed) ?? named[0];
-		if (!a) throw notFound(`no agent ${b.agent}`);
-		return json(gitControl(a, b));
-	}
-	if (POST && path === "/__mock/queue") {
-		const b = (await jsonBody(req)) as {
+		return c.json(gitControl(agentByNameOr404(b.agent), b));
+	});
+
+	app.post("/__mock/queue", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as {
 			reset?: boolean;
 			agent?: string;
 			items?: SeedItem[];
@@ -520,18 +473,16 @@ export async function handleBackdoorRoutes(ctx: {
 		if (b.reset) queueReset();
 		let agentId: string | undefined;
 		if (b.agent) {
-			const named = agents.filter((x) => x.name === b.agent);
-			const a = subagentById(b.agent) ?? named.find((x) => x.fixed) ?? named[0];
-			if (!a) throw notFound(`no agent ${b.agent}`);
+			const a = subagentById(b.agent) ?? agentByNameOr404(b.agent);
 			agentId = a.id;
 			for (const item of b.items ?? []) enqueue(a.id, item);
 		}
-		for (const st of streams.values()) if (st.push) refresh(st);
-		return json({ ok: true, agentId });
-	}
-	// Mock only: a stand-in acting op (the web client's api.acting flow).
-	if (POST && path === "/__mock/acting") {
-		const b = (await jsonBody(req)) as {
+		refreshAllStreams();
+		return c.json({ ok: true, agentId });
+	});
+
+	app.post("/__mock/acting", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as {
 			op: string;
 			agent?: string;
 			machine?: string;
@@ -539,7 +490,7 @@ export async function handleBackdoorRoutes(ctx: {
 			assertion?: unknown;
 		};
 		await deps.requireActing(
-			req,
+			c.req.raw,
 			b.op,
 			{
 				...(b.agent ? { agent: b.agent } : {}),
@@ -548,12 +499,11 @@ export async function handleBackdoorRoutes(ctx: {
 			b.params ?? null,
 			b.assertion,
 		);
-		return json({ ok: true, op: b.op });
-	}
-	// App load reports (as src/transport/http.ts): kept for doctor's note
-	// and for the tests (`GET /__mock/client-errors`, `{reset}` clears).
-	if (POST && path === "/client-errors") {
-		const text = await req.text();
+		return c.json({ ok: true, op: b.op });
+	});
+
+	app.post("/client-errors", async (c) => {
+		const text = await c.req.text();
 		const report =
 			text.length <= CLIENT_ERROR_MAX_BYTES ? parseClientError(text) : null;
 		if (!report) throw badRequest("not a load report");
@@ -561,29 +511,35 @@ export async function handleBackdoorRoutes(ctx: {
 			throw new ApiError(429, "rate_limited", "too many load reports");
 		clientErrorState.log.push({
 			report,
-			beacon: req.headers.get("x-pulsar") !== "1",
+			beacon: c.req.header("x-pulsar") !== "1",
 		});
 		return new Response(null, { status: 204 });
-	}
-	if (GET && path === "/__mock/client-errors")
-		return json(clientErrorState.log);
-	if (POST && path === "/__mock/client-errors") {
+	});
+
+	app.get("/__mock/client-errors", (c) => c.json(clientErrorState.log));
+
+	app.post("/__mock/client-errors", (c) => {
 		clientErrorState.tracker = new ClientErrors();
 		clientErrorState.log.length = 0;
-		return json({ ok: true });
-	}
-	if (POST && path === "/__mock/diagnostics")
-		return json(
+		return c.json({ ok: true });
+	});
+
+	app.post("/__mock/diagnostics", async (c) =>
+		c.json(
 			mockDiagnostics(
-				(await jsonBody(req)) as Parameters<typeof mockDiagnostics>[0],
+				(await jsonBody(c.req.raw)) as Parameters<typeof mockDiagnostics>[0],
 			),
-		);
-	if (POST && path === "/__mock/usage")
-		return json(
-			mockUsage((await jsonBody(req)) as Parameters<typeof mockUsage>[0]),
-		);
-	if (POST && path === "/__mock/manage-agent-approval") {
-		const b = (await jsonBody(req).catch(() => ({}))) as {
+		),
+	);
+
+	app.post("/__mock/usage", async (c) =>
+		c.json(
+			mockUsage((await jsonBody(c.req.raw)) as Parameters<typeof mockUsage>[0]),
+		),
+	);
+
+	app.post("/__mock/manage-agent-approval", async (c) => {
+		const b = (await jsonBody(c.req.raw).catch(() => ({}))) as {
 			agent?: string;
 			input?: Record<string, unknown>;
 		};
@@ -594,9 +550,6 @@ export async function handleBackdoorRoutes(ctx: {
 				: FIX.auth,
 		);
 		const now = Date.now();
-		a.status = "needs-you";
-		a.needs = "approval";
-		a.statusSince = now;
 		const approval: Approval = {
 			requestId: `apr_m1_${now.toString(36)}`,
 			agentId: a.id,
@@ -618,14 +571,20 @@ export async function handleBackdoorRoutes(ctx: {
 			state: "pending",
 			sessionRules: [],
 		};
+		a.status = "needs-you";
+		a.needs = "approval";
+		a.statusSince = now;
 		a.approval = approval;
-		for (const st of streams.values()) if (st.push) refresh(st);
-		return json({ ok: true, agentId: a.id, requestId: approval.requestId });
-	}
-	if (POST && path === "/__mock/realtime")
-		return json(realtime(await jsonBody(req), deps));
-	if (POST && path === "/__mock/file-edit") {
-		const b = (await jsonBody(req)) as {
+		refreshAllStreams();
+		return c.json({ ok: true, agentId: a.id, requestId: approval.requestId });
+	});
+
+	app.post("/__mock/realtime", async (c) =>
+		c.json(realtime(await jsonBody(c.req.raw), deps)),
+	);
+
+	app.post("/__mock/file-edit", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as {
 			agent?: string;
 			path?: string;
 			content?: string;
@@ -633,28 +592,23 @@ export async function handleBackdoorRoutes(ctx: {
 		if (!b?.agent || !b?.path || typeof b.content !== "string")
 			throw badRequest("agent, path, content required");
 		fileEdits.set(`${b.agent}\0${b.path}`, b.content);
-		return json({ ok: true, hash: sha256(b.content) });
-	}
-	// Mock only: forget every passkey and passkey session (test isolation).
-	// Mock only: a passkey session without WebAuthn, for WebKit tests (no
-	// virtual authenticator there); the test hands the token to the app.
-	if (POST && path === "/__mock/session")
-		return json(deps.userSessions.issue(LOGIN, "e2e", deps.deviceOf(req)));
-	if (POST && path === "/__mock/reset-passkeys") {
+		return c.json({ ok: true, hash: sha256(b.content) });
+	});
+
+	app.post("/__mock/session", (c) =>
+		c.json(deps.userSessions.issue(LOGIN, "e2e", deps.deviceOf(c.req.raw))),
+	);
+
+	app.post("/__mock/reset-passkeys", (c) => {
 		for (const k of deps.passkeys.list()) deps.passkeys.remove(k.id);
 		for (const s of deps.userSessions.list(LOGIN))
 			deps.userSessions.revoke(LOGIN, s.id);
 		deps.sessionMeta.clear();
-		return json({ ok: true });
-	}
-	// Mock only: serve the app from another folder (a staged deploy) and/or
-	// hold every HTML response (a slow network), for the service worker tests.
-	// `webBuild` overrides the build /hello reports: "none" for an older
-	// daemon (no build id), omitted for the served index.html's own.
-	// `previous`: older builds' folders, whose app files the daemon still
-	// serves (src/transport/static.ts).
-	if (POST && path === "/__mock/static") {
-		const body = (await jsonBody(req)) as {
+		return c.json({ ok: true });
+	});
+
+	app.post("/__mock/static", async (c) => {
+		const body = (await jsonBody(c.req.raw)) as {
 			root?: string;
 			htmlDelayMs?: number;
 			webBuild?: string;
@@ -664,23 +618,18 @@ export async function handleBackdoorRoutes(ctx: {
 		web.previous = (body.previous ?? []).map((p) => resolve(p));
 		web.htmlDelayMs = body.htmlDelayMs ?? 0;
 		web.build = body.webBuild ?? null;
-		return json({ ok: true });
-	}
-	// Mock only: a daemon restart as the app sees it: every event stream
-	// ends, and the next one comes from a new boot.
-	if (POST && path === "/__mock/restart") {
+		return c.json({ ok: true });
+	});
+
+	app.post("/__mock/restart", (c) => {
 		bootState.id = `b${Date.now().toString(36)}${(++bootState.seq).toString(36)}`;
 		for (const s of [...streams.values()]) s.close?.();
 		streams.clear();
-		return json({ ok: true });
-	}
-	if (POST && path === "/__mock/rooms/reset") {
+		return c.json({ ok: true });
+	});
+
+	app.post("/__mock/rooms/reset", (c) => {
 		seedMockRooms();
-		return json({ ok: true });
-	}
-	if (POST && path === "/__mock/flightdeck/reset") {
-		seedMockFlightDeck();
-		return json({ ok: true });
-	}
-	return null;
+		return c.json({ ok: true });
+	});
 }

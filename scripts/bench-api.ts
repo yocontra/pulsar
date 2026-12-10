@@ -11,6 +11,7 @@ import { PulsarService } from "../src/service/index.ts";
 import { Store } from "../src/store.ts";
 import { HttpTransport } from "../src/transport/http.ts";
 import { serveStatic } from "../src/transport/static.ts";
+import { seedBenchPool } from "./bench-pool.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "pulsar-bench-api-"));
 try {
@@ -23,24 +24,16 @@ try {
 			catalog: { home: () => join(dir, "home"), version: async () => null },
 		},
 	});
-	store.db.exec("BEGIN");
-	for (let i = 0; i < 2000; i++) {
-		service.registry.upsert({
-			harness: i % 3 === 0 ? "claude" : i % 3 === 1 ? "codex" : "omp",
-			sessionId: `s${i}`,
-			pid: null,
-			cwd: `/repo/proj-${i % 20}`,
-			project: `proj-${i % 20}`,
-			branch: `feat-${i % 50}`,
-			name: `agent-${i}`,
-			role: "mcp",
-			status: i % 5 === 0 ? "busy" : "idle",
-			tags: [`role:${i % 4 === 0 ? "reviewer" : "worker"}`],
-			meta: {},
-			capabilities: ["acks"],
-		});
-	}
-	store.db.exec("COMMIT");
+	seedBenchPool(store.db, service.registry, 2000, {
+		harnesses: ["claude", "codex", "omp"],
+		projects: 20,
+		branches: 50,
+		prefix: "agent",
+		idPrefix: "s",
+		busyEvery: 5,
+		roles: [4, "reviewer", "worker"],
+		capabilities: ["acks"],
+	});
 
 	const http = new HttpTransport(service, {
 		identity: new StaticIdentity("me@example.com", "studio"),

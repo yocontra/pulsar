@@ -1,8 +1,6 @@
 import type { APIRequestContext, Page, Route } from "@playwright/test";
-import type { Hello } from "../../src/api/types.ts";
 import { expect } from "../fixtures.ts";
-
-const H = { "X-Pulsar": "1" };
+import { realHello } from "./helpers.ts";
 
 /** Holds every API request until `release()`. */
 async function holdApi(page: Page) {
@@ -34,9 +32,7 @@ export async function revisitPaintsFromSnapshot(
 	request: APIRequestContext,
 	{ phone = false }: { phone?: boolean } = {},
 ) {
-	const h = (await (
-		await request.get("/api/v1/hello", { headers: H })
-	).json()) as Hello;
+	const h = await realHello(request);
 	const machine = page.locator(`[data-node="m:${h.machineId}"]`);
 	await page.goto("/");
 	await expect(machine).toBeVisible();

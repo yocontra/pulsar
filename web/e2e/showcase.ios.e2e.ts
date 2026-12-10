@@ -5,7 +5,7 @@ import {
 	scrollConversationUp,
 	test,
 } from "./fixtures.ts";
-import { realtime } from "./live.shared.ts";
+import { mockRealtime } from "./helpers.ts";
 
 /**
  * The showcase transcript on the phone, in WebKit: every Mermaid diagram
@@ -19,7 +19,7 @@ const KINDS = ["sequence", "flowchart-v2", "pie", "mindmap"];
 // The page subscribes to this agent until it closes. Restore the mock after
 // page teardown so the subscription cannot refetch an agent we just removed.
 test.afterAll(async ({ request }) => {
-	await realtime(request, { action: "restore" });
+	await mockRealtime(request, { action: "restore" });
 });
 
 test("every showcase diagram renders as it scrolls into view, with no console error (phone)", async ({
@@ -29,7 +29,7 @@ test("every showcase diagram renders as it scrolls into view, with no console er
 	await ready(page);
 	// Each fixed studio session starts with the showcase in its newest
 	// page. Earlier tests can stream it out of an existing agent's window.
-	await realtime(request, {
+	await mockRealtime(request, {
 		action: "add-agent",
 		machine: "studio",
 		name: "diagram-showcase",

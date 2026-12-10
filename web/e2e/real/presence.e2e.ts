@@ -1,5 +1,6 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
-import { expect, proveInSheet, test, withPasskey } from "../fixtures.ts";
+import { expect, proveInSheet, test } from "../fixtures.ts";
+import { REAL_CONTROL, REAL_LOCAL, realPasskey } from "./helpers.ts";
 
 /**
  * Presence checks (docs/presence.md) through the real daemon and the built
@@ -8,10 +9,6 @@ import { expect, proveInSheet, test, withPasskey } from "../fixtures.ts";
  * (virtual authenticator). The test daemon has no OS prompt
  * (PULSAR_NATIVE_PRESENCE=off), so the app is the only way to confirm.
  */
-
-const PORT = Number(process.env.PULSAR_REAL_PORT ?? 47392);
-const CONTROL = `http://127.0.0.1:${Number(process.env.PULSAR_REAL_CONTROL_PORT ?? PORT + 1)}`;
-const LOCAL = `http://localhost:${PORT}`;
 
 type Presence = {
 	agent: string;
@@ -26,15 +23,15 @@ async function presence(
 ) {
 	const r = start
 		? await request.post(
-				`${CONTROL}/presence?as=${as}&login=${encodeURIComponent(start)}`,
+				`${REAL_CONTROL}/presence?as=${as}&login=${encodeURIComponent(start)}`,
 			)
-		: await request.get(`${CONTROL}/presence`);
+		: await request.get(`${REAL_CONTROL}/presence`);
 	return (await r.json()) as Presence;
 }
 
 /** The agent's inline prompt card (in its conversation). */
 async function inlineCard(page: Page, agent: string): Promise<Locator> {
-	await page.goto(`${LOCAL}/#/approval/${encodeURIComponent(agent)}`);
+	await page.goto(`${REAL_LOCAL}/#/approval/${encodeURIComponent(agent)}`);
 	const card = page.locator(".prompt-inline .interaction-card");
 	await expect(card).toBeVisible({ timeout: 15_000 });
 	return card;
@@ -56,7 +53,7 @@ async function answer(page: Page, card: Locator, yes: boolean) {
 test.describe("presence checks @real", () => {
 	// A failed test hangs up its request, so its card never leaks into the next.
 	test.afterEach(async ({ request }) => {
-		await request.delete(`${CONTROL}/presence`);
+		await request.delete(`${REAL_CONTROL}/presence`);
 	});
 
 	test("an agent's pool change waits for Yes in the app; Prove Human once, then the session answers it @real", async ({
@@ -64,8 +61,7 @@ test.describe("presence checks @real", () => {
 		request,
 		context,
 	}) => {
-		await page.goto(`${LOCAL}/`);
-		await withPasskey(page, request, context, { mock: false });
+		await realPasskey(page, request, context);
 		const { agent } = await presence(request, "first@example.com");
 		const card = await inlineCard(page, agent);
 		await expect(card).toContainText(
@@ -88,8 +84,7 @@ test.describe("presence checks @real", () => {
 		request,
 		context,
 	}) => {
-		await page.goto(`${LOCAL}/`);
-		await withPasskey(page, request, context, { mock: false });
+		await realPasskey(page, request, context);
 		const { agent } = await presence(request, "second@example.com");
 		const card = await inlineCard(page, agent);
 		await expect(card).toContainText("second@example.com");
@@ -105,8 +100,7 @@ test.describe("presence checks @real", () => {
 		request,
 		context,
 	}) => {
-		await page.goto(`${LOCAL}/`);
-		await withPasskey(page, request, context, { mock: false });
+		await realPasskey(page, request, context);
 		await presence(request, "third@example.com", "terminal");
 		const needs = page.getByRole("button", {
 			name: /Confirm: make third@example\.com the pool owner.*operator on studio/,

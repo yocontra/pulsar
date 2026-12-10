@@ -12,8 +12,8 @@ import {
 	proveInSheet,
 	resetPasskeys,
 	test,
-	withPasskey,
 } from "./fixtures.ts";
+import { apiGet, H, mockRealtime, setupPasskey } from "./helpers.ts";
 import { softAuthenticator } from "./soft-webauthn.ts";
 
 /**
@@ -23,14 +23,7 @@ import { softAuthenticator } from "./soft-webauthn.ts";
  * Runs in the `interactions-desktop` and `interactions-phone` projects.
  */
 
-async function change(request: APIRequestContext, body: object) {
-	const res = await request.post("/api/v1/__mock/realtime", {
-		headers: { "X-Pulsar": "1" },
-		data: body,
-	});
-	expect(res.ok()).toBe(true);
-	return (await res.json()) as Record<string, string>;
-}
+const change = mockRealtime;
 
 /** Opens the agent's interaction card, inline in its conversation. */
 async function open(page: Page, agent: string): Promise<Locator> {
@@ -50,7 +43,7 @@ async function lateOptions(
 	const r = await request.post(
 		`/api/v1/approvals/${encodeURIComponent(requestId)}/options`,
 		{
-			headers: { "X-Pulsar": "1" },
+			headers: H,
 			data: { decision: "answer", answer },
 		},
 	);
@@ -77,15 +70,11 @@ test.describe("interactions", () => {
 			harness: "opencode",
 		});
 		if (!id) throw new Error("Mock server did not create the approval fixture");
-		await page.goto(localhostBase());
-		await withPasskey(page, request, context);
+		await setupPasskey(page, request, context);
 		await change(request, { action: "needs-you", id });
-		const response = await request.get("/api/v1/attention", {
-			headers: { "X-Pulsar": "1" },
-		});
-		const approval = ((await response.json()) as AttentionList).items.find(
-			(item) => item.approval?.agentId === id,
-		)!.approval!;
+		const { items } = await apiGet<AttentionList>(request, "/api/v1/attention");
+		const approval = items.find((item) => item.approval?.agentId === id)!
+			.approval!;
 		const path = `/api/v1/approvals/${encodeURIComponent(approval.requestId)}/decide`;
 		let decision:
 			| { data: unknown; headers: Record<string, string> }
@@ -154,12 +143,8 @@ test.describe("interactions", () => {
 			kind: "question",
 			summaryId: parent,
 		});
-		const first = await request.get("/api/v1/attention", {
-			headers: { "X-Pulsar": "1" },
-		});
-		const oldPlan = ((await first.json()) as AttentionList).items.find(
-			(item) => item.approval?.agentId === plan,
-		);
+		const first = await apiGet<AttentionList>(request, "/api/v1/attention");
+		const oldPlan = first.items.find((item) => item.approval?.agentId === plan);
 		let planAnswered = false;
 		await page.route("**/api/v1/attention", async (route) => {
 			const response = await route.fetch();
@@ -176,8 +161,7 @@ test.describe("interactions", () => {
 			await resetPasskeys(request);
 			await softAuthenticator(page);
 		} else {
-			await page.goto(localhostBase());
-			await withPasskey(page, request, context);
+			await setupPasskey(page, request, context);
 		}
 		await page.goto(`${localhostBase()}/#/needs`);
 		const needs = page.locator(".needs-list").or(page.getByTestId("needs"));
@@ -229,9 +213,8 @@ test.describe("interactions", () => {
 		context,
 	}) => {
 		const id = await agentId(request, "name=apparish-auth");
-		await page.goto(localhostBase());
-		await withPasskey(page, request, context);
-		const { requestId } = await change(request, {
+		await setupPasskey(page, request, context);
+		const { requestId } = await mockRealtime<{ requestId: string }>(request, {
 			action: "interaction",
 			id,
 			kind: "question",
@@ -283,8 +266,7 @@ test.describe("interactions", () => {
 			Object.assign(window, { __pulsarE2E: {} });
 		});
 		const id = await agentId(request, "name=apparish-auth");
-		await page.goto(localhostBase());
-		await withPasskey(page, request, context);
+		await setupPasskey(page, request, context);
 		await change(request, { action: "interaction", id, kind: "plan" });
 		const card = await open(page, id);
 		await expect(card).toContainText("Claude's plan");
@@ -327,8 +309,7 @@ test.describe("interactions", () => {
 		context,
 	}) => {
 		const id = await agentId(request, "name=omp@apparish");
-		await page.goto(localhostBase());
-		await withPasskey(page, request, context);
+		await setupPasskey(page, request, context);
 
 		await change(request, { action: "interaction", id, kind: "select" });
 		let card = await open(page, id);
@@ -365,8 +346,7 @@ test.describe("interactions", () => {
 		context,
 	}) => {
 		const id = await agentId(request, "name=apparish-auth");
-		await page.goto(localhostBase());
-		await withPasskey(page, request, context);
+		await setupPasskey(page, request, context);
 		await change(request, { action: "interaction", id, kind: "question" });
 		const card = await open(page, id);
 		await expect(card.getByRole("radio", { name: /OAuth/ })).toBeVisible();
@@ -383,8 +363,7 @@ test.describe("interactions", () => {
 		context,
 	}) => {
 		const id = await agentId(request, "name=codex@apparish");
-		await page.goto(localhostBase());
-		await withPasskey(page, request, context);
+		await setupPasskey(page, request, context);
 		await change(request, { action: "interaction", id, kind: "codex-live" });
 		const card = await open(page, id);
 		await expect(card).toContainText("Codex asks");
@@ -408,8 +387,7 @@ test.describe("interactions", () => {
 	] as const) {
 		test(`Codex plan review: ${label}`, async ({ page, request, context }) => {
 			const id = await agentId(request, "name=codex@apparish");
-			await page.goto(localhostBase());
-			await withPasskey(page, request, context);
+			await setupPasskey(page, request, context);
 			const { requestId } = await change(request, {
 				action: "interaction",
 				id,
@@ -435,11 +413,9 @@ test.describe("interactions", () => {
 			const outcome = page.locator(".prompt-outcome");
 			await expect(outcome).toContainText(`${label} by You`);
 			if (state === "denied") await expect(outcome).toHaveClass(/\bno\b/);
-			const response = await request.get(`/api/v1/approvals/${requestId}`, {
-				headers: { "X-Pulsar": "1" },
-			});
-			expect(response.ok()).toBe(true);
-			expect((await response.json()) as Approval).toMatchObject({
+			expect(
+				await apiGet<Approval>(request, `/api/v1/approvals/${requestId}`),
+			).toMatchObject({
 				state,
 				answer: { kind: "plan", choice },
 			});
@@ -457,8 +433,7 @@ test.describe("interactions", () => {
 		await change(request, { action: "status", id, status: "idle" });
 		await change(request, { action: "transcript", id, text });
 		await change(request, { action: "codex-plan-proposal", id, planId, text });
-		await page.goto(localhostBase());
-		await withPasskey(page, request, context);
+		await setupPasskey(page, request, context);
 		await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
 		const proposal = page.getByRole("region", { name: "Codex plan proposal" });
 		const action = proposal.getByRole("button", {
@@ -473,11 +448,8 @@ test.describe("interactions", () => {
 		await expect(proposal).toContainText(
 			"The terminal plan picker may stay open.",
 		);
-		const response = await request.get("/api/v1/attention", {
-			headers: { "X-Pulsar": "1" },
-		});
 		expect(
-			((await response.json()) as AttentionList).items.some(
+			(await apiGet<AttentionList>(request, "/api/v1/attention")).items.some(
 				(item) => item.agent.id === id,
 			),
 		).toBe(false);

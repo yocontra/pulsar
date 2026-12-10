@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { agentId, expect, test } from "./fixtures.ts";
-import { realtime } from "./live.shared.ts";
+import { mockRealtime, restoreMock } from "./helpers.ts";
 import { expandWorkGroupsForLayout } from "./work-groups.ts";
 
 /**
@@ -13,7 +13,7 @@ import { expandWorkGroupsForLayout } from "./work-groups.ts";
 const WIDTHS = [375, 320];
 
 test.afterAll(async ({ request }) => {
-	await realtime(request, { action: "restore" });
+	await restoreMock(request);
 });
 
 /**
@@ -177,15 +177,14 @@ for (const width of WIDTHS) {
 			request,
 		}) => {
 			// A new Claude fixture has a readable transcript and no prior wide turns.
-			const response = await realtime(request, {
+			const { id } = await mockRealtime(request, {
 				action: "add-agent",
 				name: `overflow-diagrams-${width}`,
 				harness: "claude",
 				machine: "edge-18",
 			});
-			const { id } = (await response.json()) as { id: string };
 			const tag = `wide${width}`;
-			await realtime(request, {
+			await mockRealtime(request, {
 				action: "transcript",
 				id,
 				text: diagrams(tag),
@@ -217,11 +216,12 @@ for (const width of WIDTHS) {
 					from: "codex@a-really-long-machine-name-without-breaks · m_0123456789abcdef",
 				},
 			]) {
-				const res = await request.post("/api/v1/__mock/realtime", {
-					headers: { "X-Pulsar": "1" },
-					data: { action: "transcript", id, text: wide(tag), ...extra },
+				await mockRealtime(request, {
+					action: "transcript",
+					id,
+					text: wide(tag),
+					...extra,
 				});
-				expect(res.ok()).toBe(true);
 			}
 			await page.goto(`/#/a/${encodeURIComponent(id)}`);
 			const conv = page.locator(".ds-conv").first();

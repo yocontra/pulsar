@@ -1,5 +1,6 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { agentId, expect, ready, test } from "./fixtures.ts";
+import { mockPost, mockRealtime } from "./helpers.ts";
 
 /**
  * The whole UI is live: a change on the server shows within 1 s, with no
@@ -7,15 +8,7 @@ import { agentId, expect, ready, test } from "./fixtures.ts";
  * The mock's `/__mock/realtime` changes state and pushes it at once.
  */
 const LIVE_MS = 1000;
-
-async function change(request: APIRequestContext, body: object) {
-	const res = await request.post("/api/v1/__mock/realtime", {
-		headers: { "X-Pulsar": "1" },
-		data: body,
-	});
-	expect(res.ok()).toBe(true);
-	return (await res.json()) as Record<string, string>;
-}
+const change = mockRealtime;
 
 /** The subscription follows what is mounted (debounced): let it land. */
 const settle = (page: Page) => page.waitForTimeout(800);
@@ -226,10 +219,7 @@ test("coming back to the tab refetches what is shown", async ({ page }) => {
 
 test.describe("slow identity lookup (503 identity_unavailable)", () => {
 	const outage = (request: APIRequestContext, body: object) =>
-		request.post("/api/v1/__mock/identity", {
-			headers: { "X-Pulsar": "1" },
-			data: body,
-		});
+		mockPost(request, "identity", body);
 
 	test("REST retries quietly: no wrong-account screen", async ({
 		page,

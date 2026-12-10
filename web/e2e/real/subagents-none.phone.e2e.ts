@@ -1,8 +1,6 @@
 import { devices } from "@playwright/test";
 import { expect, test } from "../fixtures.ts";
-
-const PORT = Number(process.env.PULSAR_REAL_PORT ?? 47392);
-const CONTROL = `http://127.0.0.1:${Number(process.env.PULSAR_REAL_CONTROL_PORT ?? PORT + 1)}`;
+import { realAgents } from "./helpers.ts";
 
 // The phone app in WebKit, as on the operator's iPhone 13 mini.
 const { defaultBrowserType: _, ...phone } = devices["iPhone 13 Mini"];
@@ -17,10 +15,7 @@ test("no Subagents bar for an agent with none listed (phone) @real", async ({
 	page,
 	request,
 }) => {
-	const ids = (await (await request.get(`${CONTROL}/agents`)).json()) as {
-		fixer: string;
-		reviewer: string;
-	};
+	const ids = await realAgents(request);
 	for (const [id, name] of [
 		[ids.fixer, "fixer"],
 		[ids.reviewer, "reviewer"],

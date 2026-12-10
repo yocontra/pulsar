@@ -119,115 +119,75 @@ index 1111111..2222222 100644
 
 `;
 
+function mockFile(
+	path: string,
+	status: ChangedFile["status"],
+	patch: string | null,
+	opts: {
+		oldPath?: string;
+		staged?: boolean;
+		unstaged?: boolean;
+		binary?: boolean;
+		added?: number | null;
+		removed?: number | null;
+		tooLarge?: boolean;
+		committed?: boolean;
+		rev?: number;
+	} = {},
+): MockFile {
+	return {
+		file: {
+			path,
+			...(opts.oldPath ? { oldPath: opts.oldPath } : {}),
+			status,
+			staged: opts.staged ?? false,
+			unstaged: opts.unstaged ?? true,
+			binary: opts.binary ?? false,
+			added: opts.added === undefined ? 0 : opts.added,
+			removed: opts.removed === undefined ? 0 : opts.removed,
+		},
+		patch,
+		...(opts.tooLarge ? { tooLarge: true } : {}),
+		...(opts.committed ? { committed: true } : {}),
+		rev: opts.rev ?? 0,
+	};
+}
+
 function authFiles(): MockFile[] {
 	return [
-		{
-			file: {
-				path: "src/auth/refresh.ts",
-				status: "modified",
-				staged: false,
-				unstaged: true,
-				binary: false,
-				added: 6,
-				removed: 4,
-			},
-			patch: AUTH_TS,
-			rev: 0,
-		},
-		{
-			file: {
-				path: "test/refresh.test.ts",
-				status: "added",
-				staged: true,
-				unstaged: false,
-				binary: false,
-				added: 12,
-				removed: 0,
-			},
-			patch: TEST_TS,
-			rev: 0,
-		},
-		{
-			file: {
-				path: "docs/old-auth.md",
-				status: "deleted",
-				staged: false,
-				unstaged: true,
-				binary: false,
-				added: 0,
-				removed: 3,
-			},
-			patch: OLD_MD,
-			rev: 0,
-		},
-		{
-			file: {
-				path: "src/util/mutex.ts",
-				oldPath: "src/util/lock.ts",
-				status: "renamed",
-				staged: true,
-				unstaged: false,
-				binary: false,
-				added: 1,
-				removed: 1,
-			},
-			patch: RENAME,
-			rev: 0,
-		},
-		{
-			file: {
-				path: "NOTES.md",
-				status: "untracked",
-				staged: false,
-				unstaged: true,
-				binary: false,
-				added: 3,
-				removed: 0,
-			},
-			patch: NOTES,
-			rev: 0,
-		},
-		{
-			file: {
-				path: "assets/logo.png",
-				status: "modified",
-				staged: false,
-				unstaged: true,
-				binary: true,
-				added: null,
-				removed: null,
-			},
-			patch: null,
-			rev: 0,
-		},
-		{
-			file: {
-				path: "fixtures/recording.json",
-				status: "modified",
-				staged: false,
-				unstaged: true,
-				binary: false,
-				added: 18_211,
-				removed: 17_904,
-			},
-			patch: null,
+		mockFile("src/auth/refresh.ts", "modified", AUTH_TS, {
+			added: 6,
+			removed: 4,
+		}),
+		mockFile("test/refresh.test.ts", "added", TEST_TS, {
+			staged: true,
+			unstaged: false,
+			added: 12,
+		}),
+		mockFile("docs/old-auth.md", "deleted", OLD_MD, { removed: 3 }),
+		mockFile("src/util/mutex.ts", "renamed", RENAME, {
+			oldPath: "src/util/lock.ts",
+			staged: true,
+			unstaged: false,
+			added: 1,
+			removed: 1,
+		}),
+		mockFile("NOTES.md", "untracked", NOTES, { added: 3 }),
+		mockFile("assets/logo.png", "modified", null, {
+			binary: true,
+			added: null,
+			removed: null,
+		}),
+		mockFile("fixtures/recording.json", "modified", null, {
+			added: 18_211,
+			removed: 17_904,
 			tooLarge: true,
-			rev: 0,
-		},
-		{
-			file: {
-				path: "CHANGELOG.md",
-				status: "modified",
-				staged: false,
-				unstaged: false,
-				binary: false,
-				added: 2,
-				removed: 0,
-			},
-			patch: CHANGELOG,
+		}),
+		mockFile("CHANGELOG.md", "modified", CHANGELOG, {
+			unstaged: false,
+			added: 2,
 			committed: true,
-			rev: 0,
-		},
+		}),
 	];
 }
 
@@ -238,20 +198,12 @@ function filesOf(a: MockAgent): MockFile[] | "not_a_repo" {
 	if (!s) {
 		s = a.id.endsWith("/sub:ses_mockkid")
 			? [
-					{
-						file: {
-							path: "src/auth/refresh.ts",
-							status: "modified",
-							staged: false,
-							unstaged: false,
-							binary: false,
-							added: 1,
-							removed: 1,
-						},
-						patch:
-							"--- a/src/auth/refresh.ts\n+++ b/src/auth/refresh.ts\n@@ -1 +1 @@\n-return stale;\n+return childResult;\n",
-						rev: 1,
-					},
+					mockFile(
+						"src/auth/refresh.ts",
+						"modified",
+						"--- a/src/auth/refresh.ts\n+++ b/src/auth/refresh.ts\n@@ -1 +1 @@\n-return stale;\n+return childResult;\n",
+						{ unstaged: false, added: 1, removed: 1, rev: 1 },
+					),
 				]
 			: a.name === "apparish-auth"
 				? // The README shots leave out the huge fixture file.
@@ -362,19 +314,14 @@ export function editChanges(a: MockAgent, path: string, line: string): boolean {
 		f.rev++;
 		return true;
 	}
-	s.push({
-		file: {
+	s.push(
+		mockFile(
 			path,
-			status: "untracked",
-			staged: false,
-			unstaged: true,
-			binary: false,
-			added: 1,
-			removed: 0,
-		},
-		patch: `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+${line}\n`,
-		rev: 0,
-	});
+			"untracked",
+			`diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+${line}\n`,
+			{ added: 1 },
+		),
+	);
 	s.sort((x, y) => (x.file.path < y.file.path ? -1 : 1));
 	return true;
 }

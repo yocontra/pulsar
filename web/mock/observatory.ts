@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { Hono } from "hono";
 import type {
 	AgentControlPolicy,
 	AgentProfile,
@@ -21,22 +22,22 @@ import {
 	makeAgent,
 } from "./data.ts";
 import {
+	actingBody,
 	agentOr404,
 	badRequest,
-	json,
 	jsonBody,
 	notFound,
+	type RequireActing,
 	rtAdded,
 	rtTouch,
 } from "./http.ts";
-import { refresh, streams } from "./sse.ts";
+import { refreshAllStreams } from "./sse.ts";
 import { resetMockTerminals } from "./terminals.ts";
 import { logFor } from "./transcript.ts";
 
-export const mockControlPolicyState = {
-	value: "confirm" as AgentControlPolicy,
-};
-function defaultMockIntegrations(): IntegrationsStatus {
+let controlPolicy: AgentControlPolicy = "confirm";
+
+export function defaultMockIntegrations(): IntegrationsStatus {
 	return {
 		llm: {
 			configured: false,
@@ -53,104 +54,134 @@ function defaultMockIntegrations(): IntegrationsStatus {
 	};
 }
 
-const MOCK_FORGE_ISSUES: ForgeIssueItem[] = [
-	{
-		id: "github:1378",
-		provider: "github",
-		key: "#1378",
-		number: 1378,
-		title: "Token refresh races with logout",
+export const mockIntegrationsState = { value: defaultMockIntegrations() };
+
+const MOCK_FORGE_ISSUES: ForgeIssueItem[] = (
+	[
+		[
+			"github:1378",
+			"github",
+			"#1378",
+			1378,
+			"Token refresh races with logout",
+			"https://github.com/acme/apparish/issues/1378",
+			["bug", "auth", "good first issue"],
+			"fix/1378-token-refresh-races-with-logout",
+			"acme/apparish",
+			"When a refresh is in flight and the user logs out, the old token is written back.",
+		],
+		[
+			"gitlab:42",
+			"gitlab",
+			"!42",
+			42,
+			"Preserve SSE cursor across reconnects",
+			"https://gitlab.com/acme/apparish/-/issues/42",
+			["reliability", "sse"],
+			"fix/42-preserve-sse-cursor-across-reconnects",
+			"acme/apparish",
+			"Reconnect resumes from last event sequence rather than re-streaming from byte 0.",
+		],
+		[
+			"linear:ENG-104",
+			"linear",
+			"ENG-104",
+			undefined,
+			"Zero-downtime passkey rotation",
+			"https://linear.app/acme/issue/ENG-104",
+			["security", "passkey"],
+			"feat/eng-104-zero-downtime-passkey-rotation",
+			"ENG",
+			"Allow enrolling a replacement passkey before removing the previous credential.",
+		],
+		[
+			"jira:OPS-88",
+			"jira",
+			"OPS-88",
+			undefined,
+			"Audit stale worktree prune metrics",
+			"https://acme.atlassian.net/browse/OPS-88",
+			["ops", "worktree"],
+			"chore/ops-88-audit-stale-worktree-prune-metrics",
+			"OPS",
+			"Emit counter when linked worktrees are cleaned up on PR merge.",
+		],
+	] as const
+).map(
+	([
+		id,
+		provider,
+		key,
+		number,
+		title,
+		url,
+		labels,
+		branchSuggestion,
+		project,
+		body,
+	]) => ({
+		id,
+		provider,
+		key,
+		...(number !== undefined ? { number } : {}),
+		title,
 		state: "open",
-		url: "https://github.com/acme/apparish/issues/1378",
-		labels: ["bug", "auth", "good first issue"],
-		branchSuggestion: "fix/1378-token-refresh-races-with-logout",
-		project: "acme/apparish",
-		body: "When a refresh is in flight and the user logs out, the old token is written back.",
-	},
-	{
-		id: "gitlab:42",
-		provider: "gitlab",
-		key: "!42",
-		number: 42,
-		title: "Preserve SSE cursor across reconnects",
-		state: "open",
-		url: "https://gitlab.com/acme/apparish/-/issues/42",
-		labels: ["reliability", "sse"],
-		branchSuggestion: "fix/42-preserve-sse-cursor-across-reconnects",
-		project: "acme/apparish",
-		body: "Reconnect resumes from last event sequence rather than re-streaming from byte 0.",
-	},
-	{
-		id: "linear:ENG-104",
-		provider: "linear",
-		key: "ENG-104",
-		title: "Zero-downtime passkey rotation",
-		state: "open",
-		url: "https://linear.app/acme/issue/ENG-104",
-		labels: ["security", "passkey"],
-		branchSuggestion: "feat/eng-104-zero-downtime-passkey-rotation",
-		project: "ENG",
-		body: "Allow enrolling a replacement passkey before removing the previous credential.",
-	},
-	{
-		id: "jira:OPS-88",
-		provider: "jira",
-		key: "OPS-88",
-		title: "Audit stale worktree prune metrics",
-		state: "open",
-		url: "https://acme.atlassian.net/browse/OPS-88",
-		labels: ["ops", "worktree"],
-		branchSuggestion: "chore/ops-88-audit-stale-worktree-prune-metrics",
-		project: "OPS",
-		body: "Emit counter when linked worktrees are cleaned up on PR merge.",
-	},
-];
-const SEED_PROFILES: AgentProfile[] = [
-	{
-		id: "prof_implementer",
-		name: "Implementer",
-		harness: "claude",
+		url,
+		labels: [...labels],
+		branchSuggestion,
+		project,
+		body,
+	}),
+);
+
+function makeProfile(
+	id: string,
+	name: string,
+	extra: Partial<AgentProfile> = {},
+): AgentProfile {
+	return {
+		id,
+		name,
+		harness: null,
 		model: null,
-		effort: "high",
-		mode: null,
-		worktree: true,
-		copyEnv: true,
-		tags: ["role:implementer"],
-		promptPrefix: null,
-		setupCmd: "bun install --frozen-lockfile",
-		updatedAt: Date.now() - 86_400_000,
-	},
-	{
-		id: "prof_verifier",
-		name: "Adversarial Verifier",
-		harness: "codex",
-		model: null,
-		effort: "high",
-		mode: "plan",
-		worktree: true,
-		copyEnv: true,
-		tags: ["role:verifier"],
-		promptPrefix: "Review critically and verify edge cases.",
-		setupCmd: null,
-		updatedAt: Date.now() - 43_200_000,
-	},
-	{
-		id: "prof_quickfix",
-		name: "Quick Fix",
-		harness: "claude",
-		model: null,
-		effort: "medium",
+		effort: null,
 		mode: null,
 		worktree: false,
 		copyEnv: true,
-		tags: ["role:fixer"],
+		tags: [],
 		promptPrefix: null,
 		setupCmd: null,
-		updatedAt: Date.now() - 3_600_000,
-	},
-];
+		updatedAt: Date.now(),
+		...extra,
+	};
+}
+
 const mockProfiles = new Map<string, AgentProfile>(
-	SEED_PROFILES.map((p) => [p.id, { ...p }]),
+	[
+		makeProfile("prof_implementer", "Implementer", {
+			harness: "claude",
+			effort: "high",
+			worktree: true,
+			tags: ["role:implementer"],
+			setupCmd: "bun install --frozen-lockfile",
+			updatedAt: Date.now() - 86_400_000,
+		}),
+		makeProfile("prof_verifier", "Adversarial Verifier", {
+			harness: "codex",
+			effort: "high",
+			mode: "plan",
+			worktree: true,
+			tags: ["role:verifier"],
+			promptPrefix: "Review critically and verify edge cases.",
+			updatedAt: Date.now() - 43_200_000,
+		}),
+		makeProfile("prof_quickfix", "Quick Fix", {
+			harness: "claude",
+			effort: "medium",
+			tags: ["role:fixer"],
+			updatedAt: Date.now() - 3_600_000,
+		}),
+	].map((p) => [p.id, p]),
 );
 
 function mockScriptsFor(a: MockAgent): RepoScript[] {
@@ -191,19 +222,54 @@ const mockCheckpoints = new Map<string, TurnCheckpoint[]>();
 const mockCommits = new Map<string, CommitAttribution[]>();
 let mockCpSeq = 10;
 
-export const mockIntegrationsState = { value: defaultMockIntegrations() };
-export {
-	defaultMockIntegrations,
-	MOCK_FORGE_ISSUES,
-	mockCheckpoints,
-	mockCommits,
-	mockProfiles,
-	mockScriptsFor,
-};
+const sha1 = (s: string) => createHash("sha1").update(s).digest("hex");
+
+function makeCheckpoint(
+	a: MockAgent,
+	id: string,
+	filesChanged: number,
+	createdAt: number,
+	extra: Partial<TurnCheckpoint> = {},
+): TurnCheckpoint {
+	const commitSha = extra.commitSha ?? sha1(`${a.id}:${id}`);
+	return {
+		id,
+		agentId: a.id,
+		agentName: a.name,
+		repoRoot: a.project ? `~/Projects/${a.project}` : "~/Projects/apparish",
+		ref: `refs/pulsar/checkpoints/${a.id.replace(/[:/]/g, "_")}/${id}`,
+		commitSha,
+		treeSha: sha1(`tree:${commitSha}`),
+		filesChanged,
+		createdAt,
+		...extra,
+	};
+}
+
+function makeCommit(
+	a: MockAgent,
+	sha: string,
+	summary: string,
+	recordedAt: number,
+	eventId?: string,
+): CommitAttribution {
+	return {
+		sha,
+		shortSha: sha.slice(0, 7),
+		repoRoot: "~/Projects/apparish",
+		agentId: a.id,
+		agentName: a.name,
+		harness: a.harness,
+		machine: a.machine,
+		branch: a.branch ?? undefined,
+		...(eventId ? { eventId } : {}),
+		summary,
+		recordedAt,
+	};
+}
 
 function pickCommitEventId(a: MockAgent): string {
-	const evs = logFor(a).events;
-	const hit = [...evs]
+	const hit = [...logFor(a).events]
 		.reverse()
 		.find((e) => e.kind === "text" && e.role === "assistant");
 	return hit?.id ?? `${a.id}#1`;
@@ -217,136 +283,70 @@ export function seedObservatory() {
 	const now = Date.now();
 	const codexEvent = pickCommitEventId(FIX.codex);
 	const authEvent = pickCommitEventId(FIX.auth);
+	const shaCodex2 = "a4c91e27b3d80f12e9a411c6b78d0e3f5512a9b0";
+	const shaCodex1 = "7e21d049c5a18b34f012e9b8a6c4d2e1f0987654";
+	const shaAuth1 = "c81f3a90d2e41b67a09876543210fedcba987654";
+
 	mockCheckpoints.set(FIX.codex.id, [
-		{
-			id: "cp_codex_2",
-			agentId: FIX.codex.id,
-			agentName: FIX.codex.name,
-			repoRoot: "~/Projects/apparish",
+		makeCheckpoint(FIX.codex, "cp_codex_2", 3, now - 180_000, {
 			eventId: codexEvent,
 			label: "After webhook idempotency guard",
-			ref: `refs/pulsar/checkpoints/${FIX.codex.id.replace(/[:/]/g, "_")}/cp_codex_2`,
-			commitSha: "a4c91e27b3d80f12e9a411c6b78d0e3f5512a9b0",
+			commitSha: shaCodex2,
 			treeSha: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
-			filesChanged: 3,
-			createdAt: now - 180_000,
-		},
-		{
-			id: "cp_codex_1",
-			agentId: FIX.codex.id,
-			agentName: FIX.codex.name,
-			repoRoot: "~/Projects/apparish",
+		}),
+		makeCheckpoint(FIX.codex, "cp_codex_1", 1, now - 600_000, {
 			label: "Initial billing audit snapshot",
-			ref: `refs/pulsar/checkpoints/${FIX.codex.id.replace(/[:/]/g, "_")}/cp_codex_1`,
-			commitSha: "7e21d049c5a18b34f012e9b8a6c4d2e1f0987654",
+			commitSha: shaCodex1,
 			treeSha: "9e21d049c5a18b34f012e9b8a6c4d2e1f0987654",
-			filesChanged: 1,
-			createdAt: now - 600_000,
-		},
+		}),
 	]);
 	mockCheckpoints.set(FIX.auth.id, [
-		{
-			id: "cp_auth_1",
-			agentId: FIX.auth.id,
-			agentName: FIX.auth.name,
-			repoRoot: "~/Projects/apparish",
+		makeCheckpoint(FIX.auth, "cp_auth_1", 2, now - 320_000, {
 			eventId: authEvent,
 			label: "Before mutex refactor",
-			ref: `refs/pulsar/checkpoints/${FIX.auth.id.replace(/[:/]/g, "_")}/cp_auth_1`,
-			commitSha: "c81f3a90d2e41b67a09876543210fedcba987654",
+			commitSha: shaAuth1,
 			treeSha: "d81f3a90d2e41b67a09876543210fedcba987654",
-			filesChanged: 2,
-			createdAt: now - 320_000,
-		},
+		}),
 	]);
 	mockCommits.set(FIX.codex.id, [
-		{
-			sha: "a4c91e27b3d80f12e9a411c6b78d0e3f5512a9b0",
-			shortSha: "a4c91e2",
-			repoRoot: "~/Projects/apparish",
-			agentId: FIX.codex.id,
-			agentName: FIX.codex.name,
-			harness: FIX.codex.harness,
-			machine: FIX.codex.machine,
-			branch: FIX.codex.branch ?? undefined,
-			eventId: codexEvent,
-			summary: "Guard billing webhook retries with idempotency key",
-			recordedAt: now - 240_000,
-		},
-		{
-			sha: "7e21d049c5a18b34f012e9b8a6c4d2e1f0987654",
-			shortSha: "7e21d04",
-			repoRoot: "~/Projects/apparish",
-			agentId: FIX.codex.id,
-			agentName: FIX.codex.name,
-			harness: FIX.codex.harness,
-			machine: FIX.codex.machine,
-			branch: FIX.codex.branch ?? undefined,
-			summary: "Add invoice replay regression test",
-			recordedAt: now - 540_000,
-		},
+		makeCommit(
+			FIX.codex,
+			shaCodex2,
+			"Guard billing webhook retries with idempotency key",
+			now - 240_000,
+			codexEvent,
+		),
+		makeCommit(
+			FIX.codex,
+			shaCodex1,
+			"Add invoice replay regression test",
+			now - 540_000,
+		),
 	]);
 	mockCommits.set(FIX.auth.id, [
-		{
-			sha: "c81f3a90d2e41b67a09876543210fedcba987654",
-			shortSha: "c81f3a9",
-			repoRoot: "~/Projects/apparish",
-			agentId: FIX.auth.id,
-			agentName: FIX.auth.name,
-			harness: FIX.auth.harness,
-			machine: FIX.auth.machine,
-			branch: FIX.auth.branch ?? undefined,
-			eventId: authEvent,
-			summary: "Serialize concurrent token refresh behind Mutex",
-			recordedAt: now - 300_000,
-		},
+		makeCommit(
+			FIX.auth,
+			shaAuth1,
+			"Serialize concurrent token refresh behind Mutex",
+			now - 300_000,
+			authEvent,
+		),
 	]);
 }
 
-seedObservatory();
+export function mountObservatoryRoutes(
+	app: Hono,
+	requireSession: (req: Request) => void,
+	requireActing: RequireActing,
+) {
+	app.get("/profiles", (c) => c.json({ items: [...mockProfiles.values()] }));
 
-export async function handleObservatoryRoutes(ctx: {
-	req: Request;
-	path: string;
-	seg: string[];
-	q: URLSearchParams;
-	GET: boolean;
-	POST: boolean;
-	PUT: boolean;
-	PATCH: boolean;
-	DELETE: boolean;
-	requireSession: (req: Request) => void;
-	requireActing: (
-		req: Request,
-		op: string,
-		target: { agent?: string; machine?: string },
-		params: unknown,
-		assertion: unknown,
-	) => Promise<void>;
-}): Promise<Response | null> {
-	const {
-		req,
-		path,
-		seg,
-		q,
-		GET,
-		POST,
-		PUT,
-		PATCH,
-		DELETE,
-		requireSession,
-		requireActing,
-	} = ctx;
-	if (GET && path === "/profiles")
-		return json({ items: [...mockProfiles.values()] });
-	if (POST && path === "/profiles") {
-		const b = (await jsonBody(req)) as Partial<AgentProfile>;
+	app.post("/profiles", async (c) => {
+		const b = (await jsonBody(c.req.raw)) as Partial<AgentProfile>;
 		const name = typeof b.name === "string" ? b.name.trim() : "";
 		if (!name) throw badRequest("name: required");
 		const id = b.id?.trim() || `prof_${Date.now().toString(36)}`;
-		const profile: AgentProfile = {
-			id,
-			name,
+		const profile = makeProfile(id, name, {
 			harness: b.harness ?? null,
 			model: b.model ?? null,
 			effort: b.effort ?? null,
@@ -356,42 +356,43 @@ export async function handleObservatoryRoutes(ctx: {
 			tags: Array.isArray(b.tags) ? b.tags.map(String) : [],
 			promptPrefix: b.promptPrefix ?? null,
 			setupCmd: b.setupCmd ?? null,
-			updatedAt: Date.now(),
-		};
+		});
 		mockProfiles.set(id, profile);
-		return json({ profile });
-	}
-	if (PATCH && seg[0] === "profiles" && seg.length === 2) {
-		const existing = mockProfiles.get(seg[1]!);
-		if (!existing) throw notFound(`No profile ${seg[1]}`);
-		const b = (await jsonBody(req)) as Partial<AgentProfile>;
+		return c.json({ profile });
+	});
+
+	app.patch("/profiles/:id", async (c) => {
+		const id = c.req.param("id");
+		const existing = mockProfiles.get(id);
+		if (!existing) throw notFound(`No profile ${id}`);
+		const b = (await jsonBody(c.req.raw)) as Partial<AgentProfile>;
 		const name = typeof b.name === "string" ? b.name.trim() : existing.name;
 		if (!name) throw badRequest("name: required");
 		const profile: AgentProfile = {
+			...existing,
+			...b,
 			id: existing.id,
 			name,
-			harness: b.harness === undefined ? existing.harness : b.harness,
-			model: b.model === undefined ? existing.model : b.model,
-			effort: b.effort === undefined ? existing.effort : b.effort,
-			mode: b.mode === undefined ? existing.mode : b.mode,
 			worktree: b.worktree === undefined ? existing.worktree : !!b.worktree,
 			copyEnv: b.copyEnv === undefined ? existing.copyEnv : !!b.copyEnv,
 			tags: b.tags === undefined ? existing.tags : b.tags.map(String),
-			promptPrefix:
-				b.promptPrefix === undefined ? existing.promptPrefix : b.promptPrefix,
-			setupCmd: b.setupCmd === undefined ? existing.setupCmd : b.setupCmd,
 			updatedAt: Date.now(),
 		};
 		mockProfiles.set(existing.id, profile);
-		return json({ profile });
-	}
-	if (DELETE && seg[0] === "profiles" && seg.length === 2) {
-		if (!mockProfiles.delete(seg[1]!)) throw notFound("No such profile");
-		return json({ ok: true });
-	}
-	if (GET && path === "/forges/issues") {
-		const provParam = q.get("provider") ?? "all";
-		const query = (q.get("query") ?? q.get("q") ?? "").trim().toLowerCase();
+		return c.json({ profile });
+	});
+
+	app.delete("/profiles/:id", (c) => {
+		if (!mockProfiles.delete(c.req.param("id")))
+			throw notFound("No such profile");
+		return c.json({ ok: true });
+	});
+
+	app.get("/forges/issues", (c) => {
+		const provParam = c.req.query("provider") ?? "all";
+		const query = (c.req.query("query") ?? c.req.query("q") ?? "")
+			.trim()
+			.toLowerCase();
 		const validProv: ReadonlySet<string> = new Set([
 			"github",
 			"gitlab",
@@ -410,16 +411,19 @@ export async function handleObservatoryRoutes(ctx: {
 				item.labels.some((l) => l.toLowerCase().includes(query))
 			);
 		});
-		return json({ items });
-	}
-	if (GET && path === "/settings/integrations")
-		return json(mockIntegrationsState.value);
-	if (POST && path === "/settings/integrations") {
-		const body = await jsonBody(req);
-		if (!body || typeof body !== "object" || Array.isArray(body))
-			throw badRequest("the body must be an object");
-		const { assertion, ...params } = body as Record<string, unknown>;
-		await requireActing(req, "settings.integrations", {}, params, assertion);
+		return c.json({ items });
+	});
+
+	app.get("/settings/integrations", (c) => c.json(mockIntegrationsState.value));
+
+	app.post("/settings/integrations", async (c) => {
+		const params = await actingBody(
+			c.req.raw,
+			"settings.integrations",
+			{},
+			requireActing,
+		);
+		const cur = mockIntegrationsState.value;
 		const llm = params.llm as
 			| {
 					baseUrl?: string | null;
@@ -429,26 +433,15 @@ export async function handleObservatoryRoutes(ctx: {
 			  }
 			| undefined;
 		if (llm) {
-			if (llm.clear || llm.apiKey === null) {
-				mockIntegrationsState.value = {
-					...mockIntegrationsState.value,
-					llm: defaultMockIntegrations().llm,
-				};
-			} else {
-				mockIntegrationsState.value = {
-					...mockIntegrationsState.value,
-					llm: {
-						configured:
-							Boolean(llm.apiKey) || mockIntegrationsState.value.llm.configured,
-						baseUrl: llm.baseUrl ?? mockIntegrationsState.value.llm.baseUrl,
-						model: llm.model ?? mockIntegrationsState.value.llm.model,
-						source:
-							llm.apiKey || mockIntegrationsState.value.llm.configured
-								? "file"
-								: "none",
-					},
-				};
-			}
+			cur.llm =
+				llm.clear || llm.apiKey === null
+					? defaultMockIntegrations().llm
+					: {
+							configured: Boolean(llm.apiKey) || cur.llm.configured,
+							baseUrl: llm.baseUrl ?? cur.llm.baseUrl,
+							model: llm.model ?? cur.llm.model,
+							source: llm.apiKey || cur.llm.configured ? "file" : "none",
+						};
 		}
 		const forges = params.forges as
 			| {
@@ -460,15 +453,9 @@ export async function handleObservatoryRoutes(ctx: {
 			| undefined;
 		if (forges) {
 			if ("linearApiKey" in forges) {
-				mockIntegrationsState.value = {
-					...mockIntegrationsState.value,
-					forges: {
-						...mockIntegrationsState.value.forges,
-						linear: forges.linearApiKey
-							? { configured: true, source: "file" }
-							: { configured: false, source: "none" },
-					},
-				};
+				cur.forges.linear = forges.linearApiKey
+					? { configured: true, source: "file" }
+					: { configured: false, source: "none" };
 			}
 			if (
 				"jiraBaseUrl" in forges ||
@@ -477,77 +464,55 @@ export async function handleObservatoryRoutes(ctx: {
 			) {
 				const clearing =
 					forges.jiraBaseUrl === null || forges.jiraApiToken === null;
-				mockIntegrationsState.value = {
-					...mockIntegrationsState.value,
-					forges: {
-						...mockIntegrationsState.value.forges,
-						jira: clearing
-							? {
-									configured: false,
-									baseUrl: null,
-									email: null,
-									source: "none",
-								}
-							: {
-									configured:
-										Boolean(forges.jiraApiToken) ||
-										mockIntegrationsState.value.forges.jira.configured,
-									baseUrl:
-										forges.jiraBaseUrl ??
-										mockIntegrationsState.value.forges.jira.baseUrl,
-									email:
-										forges.jiraEmail ??
-										mockIntegrationsState.value.forges.jira.email,
-									source:
-										forges.jiraApiToken ||
-										mockIntegrationsState.value.forges.jira.configured
-											? "file"
-											: "none",
-								},
-					},
-				};
+				cur.forges.jira = clearing
+					? { configured: false, baseUrl: null, email: null, source: "none" }
+					: {
+							configured:
+								Boolean(forges.jiraApiToken) || cur.forges.jira.configured,
+							baseUrl: forges.jiraBaseUrl ?? cur.forges.jira.baseUrl,
+							email: forges.jiraEmail ?? cur.forges.jira.email,
+							source:
+								forges.jiraApiToken || cur.forges.jira.configured
+									? "file"
+									: "none",
+						};
 			}
 		}
-		return json(mockIntegrationsState.value);
-	}
-	if (GET && path === "/settings/control-policy")
-		return json({ policy: mockControlPolicyState.value });
-	if (PUT && path === "/settings/control-policy") {
-		requireSession(req);
-		const b = (await jsonBody(req)) as { policy?: AgentControlPolicy };
+		return c.json(mockIntegrationsState.value);
+	});
+
+	app.get("/settings/control-policy", (c) => c.json({ policy: controlPolicy }));
+	app.put("/settings/control-policy", async (c) => {
+		requireSession(c.req.raw);
+		const b = (await jsonBody(c.req.raw)) as { policy?: AgentControlPolicy };
 		if (
 			b.policy !== "confirm" &&
 			b.policy !== "auto-owned" &&
 			b.policy !== "deny"
 		)
 			throw badRequest("policy: confirm, auto-owned, or deny");
-		mockControlPolicyState.value = b.policy;
-		return json({ policy: mockControlPolicyState.value });
-	}
-	if (GET && seg[0] === "agents" && seg[2] === "scripts" && seg.length === 3) {
-		const a = agentOr404(seg[1]!);
-		return json({ scripts: mockScriptsFor(a) });
-	}
-	if (
-		POST &&
-		seg[0] === "agents" &&
-		seg[2] === "scripts" &&
-		seg[3] === "run" &&
-		seg.length === 4
-	) {
-		const raw = seg[1]!;
+		controlPolicy = b.policy;
+		return c.json({ policy: controlPolicy });
+	});
+
+	app.get("/agents/:id/scripts", (c) =>
+		c.json({ scripts: mockScriptsFor(agentOr404(c.req.param("id"))) }),
+	);
+
+	app.post("/agents/:id/scripts/run", async (c) => {
+		const raw = c.req.param("id");
 		const a = agentOr404(raw);
-		const b = (await jsonBody(req)) as {
-			scriptId?: string;
-			assertion?: unknown;
-		};
-		if (!b.scriptId) throw badRequest("scriptId: required");
-		await requireActing(
-			req,
+		const b = await actingBody<{ scriptId?: string }>(
+			c.req.raw,
 			"scripts.run",
 			{ agent: raw },
-			{ scriptId: b.scriptId },
-			b.assertion,
+			requireActing,
+			{
+				params: (p) => {
+					if (!p.scriptId) throw badRequest("scriptId: required");
+					return { scriptId: p.scriptId };
+				},
+			},
 		);
 		const script = mockScriptsFor(a).find((s) => s.id === b.scriptId);
 		if (!script) throw notFound(`Unknown script ${b.scriptId}`);
@@ -558,14 +523,18 @@ export async function handleObservatoryRoutes(ctx: {
 			stderr: "",
 			durationMs: 142,
 		};
-		return json(out);
-	}
-	if (POST && seg[0] === "agents" && seg[2] === "fork" && seg.length === 3) {
-		const raw = seg[1]!;
+		return c.json(out);
+	});
+
+	app.post("/agents/:id/fork", async (c) => {
+		const raw = c.req.param("id");
 		const parent = agentOr404(raw);
-		const b = (await jsonBody(req)) as Record<string, unknown>;
-		const { assertion, ...params } = b;
-		await requireActing(req, "agents.fork", { agent: raw }, params, assertion);
+		const params = await actingBody(
+			c.req.raw,
+			"agents.fork",
+			{ agent: raw },
+			requireActing,
+		);
 		const forkRef = typeof params.ref === "string" ? params.ref.trim() : "";
 		if (forkRef) {
 			if (params.worktree === false)
@@ -573,7 +542,7 @@ export async function handleObservatoryRoutes(ctx: {
 					"Forking from a checkpoint requires an isolated worktree.",
 				);
 			const foundCp = (mockCheckpoints.get(parent.id) ?? []).find(
-				(c) => c.id === forkRef || c.ref === forkRef,
+				(cp) => cp.id === forkRef || cp.ref === forkRef,
 			);
 			if (!foundCp)
 				throw notFound(
@@ -612,7 +581,7 @@ export async function handleObservatoryRoutes(ctx: {
 			fixed: true,
 		});
 		rtAdded.add(child);
-		for (const st of streams.values()) if (st.push) refresh(st);
+		refreshAllStreams();
 		const out: ManageAgentResult = {
 			ok: true,
 			action: "fork",
@@ -620,81 +589,51 @@ export async function handleObservatoryRoutes(ctx: {
 			launchId: `l_fork_${Date.now().toString(36)}`,
 			agentId: child.id,
 		};
-		return json(out);
-	}
-	if (
-		POST &&
-		seg[0] === "agents" &&
-		(seg[2] === "archive" || seg[2] === "unarchive") &&
-		seg.length === 3
-	) {
-		const raw = seg[1]!;
-		const unarchive = seg[2] === "unarchive";
-		const b = (await jsonBody(req).catch(() => ({}))) as {
-			assertion?: unknown;
-		};
-		await requireActing(
-			req,
-			"agents.archive",
-			{ agent: raw },
-			{ unarchive },
-			b?.assertion,
-		);
-		const a = rtTouch(agentOr404(raw));
-		a.softArchived = !unarchive;
-		for (const st of streams.values()) if (st.push) refresh(st);
-		const out: ManageAgentResult = {
-			ok: true,
-			action: unarchive ? "unarchive" : "archive",
-			approvedBy: "operator",
-			agentId: a.id,
-		};
-		return json(out);
-	}
-	// Observatory: Checkpoints, Commit Attribution, Git Why, Fleet Status.
-	if (
-		GET &&
-		seg[0] === "agents" &&
-		seg[2] === "checkpoints" &&
-		seg.length === 3
-	) {
-		const a = agentOr404(seg[1]!);
-		return json({
-			agentId: a.id,
-			items: mockCheckpoints.get(a.id) ?? [],
+		return c.json(out);
+	});
+
+	for (const action of ["archive", "unarchive"] as const) {
+		app.post(`/agents/:id/${action}`, async (c) => {
+			const raw = c.req.param("id");
+			const unarchive = action === "unarchive";
+			await actingBody(
+				c.req.raw,
+				"agents.archive",
+				{ agent: raw },
+				requireActing,
+				{ allowEmpty: true, params: () => ({ unarchive }) },
+			);
+			const a = rtTouch(agentOr404(raw));
+			a.softArchived = !unarchive;
+			refreshAllStreams();
+			const out: ManageAgentResult = {
+				ok: true,
+				action,
+				approvedBy: "operator",
+				agentId: a.id,
+			};
+			return c.json(out);
 		});
 	}
-	if (
-		POST &&
-		seg[0] === "agents" &&
-		seg[2] === "checkpoints" &&
-		seg.length === 3
-	) {
-		const raw = seg[1]!;
+
+	app.get("/agents/:id/checkpoints", (c) => {
+		const a = agentOr404(c.req.param("id"));
+		return c.json({ agentId: a.id, items: mockCheckpoints.get(a.id) ?? [] });
+	});
+
+	app.post("/agents/:id/checkpoints", async (c) => {
+		const raw = c.req.param("id");
 		const a = agentOr404(raw);
-		const b = (await jsonBody(req).catch(() => ({}))) as {
+		const params = await actingBody<{
 			label?: string;
 			turnId?: string;
 			eventId?: string;
-			assertion?: unknown;
-		};
-		const { assertion, ...params } = b;
-		await requireActing(
-			req,
-			"checkpoints.create",
-			{ agent: raw },
-			params,
-			assertion,
-		);
+		}>(c.req.raw, "checkpoints.create", { agent: raw }, requireActing, {
+			allowEmpty: true,
+		});
 		const cpId = `cp_${Date.now().toString(36)}_${++mockCpSeq}`;
-		const shaHex = createHash("sha1")
-			.update(`${a.id}:${cpId}:${Math.random()}`)
-			.digest("hex");
-		const cp: TurnCheckpoint = {
-			id: cpId,
-			agentId: a.id,
-			agentName: a.name,
-			repoRoot: a.project ? `~/Projects/${a.project}` : "~/Projects/apparish",
+		const cp = makeCheckpoint(a, cpId, 2, Date.now(), {
+			commitSha: sha1(`${a.id}:${cpId}:${Math.random()}`),
 			...(typeof params.turnId === "string" && params.turnId
 				? { turnId: params.turnId }
 				: {}),
@@ -704,14 +643,8 @@ export async function handleObservatoryRoutes(ctx: {
 			...(typeof params.label === "string" && params.label.trim()
 				? { label: params.label.trim() }
 				: {}),
-			ref: `refs/pulsar/checkpoints/${a.id.replace(/[:/]/g, "_")}/${cpId}`,
-			commitSha: shaHex,
-			treeSha: createHash("sha1").update(`tree:${shaHex}`).digest("hex"),
-			filesChanged: 2,
-			createdAt: Date.now(),
-		};
-		const list = mockCheckpoints.get(a.id) ?? [];
-		mockCheckpoints.set(a.id, [cp, ...list]);
+		});
+		mockCheckpoints.set(a.id, [cp, ...(mockCheckpoints.get(a.id) ?? [])]);
 		const out: ManageAgentResult = {
 			ok: true,
 			action: "checkpoint",
@@ -720,48 +653,36 @@ export async function handleObservatoryRoutes(ctx: {
 			detail: `Saved checkpoint ${cp.id}${cp.label ? ` (${cp.label})` : ""} · ${cp.filesChanged} files`,
 			approvedBy: "operator",
 		};
-		return json(out);
-	}
-	if (
-		POST &&
-		seg[0] === "agents" &&
-		seg[2] === "checkpoints" &&
-		seg[4] === "restore" &&
-		seg.length === 5
-	) {
-		const raw = seg[1]!;
-		const cpId = seg[3]!;
+		return c.json(out);
+	});
+
+	app.post("/agents/:id/checkpoints/:cpId/restore", async (c) => {
+		const raw = c.req.param("id");
+		const cpId = c.req.param("cpId");
 		const a = agentOr404(raw);
-		const b = (await jsonBody(req).catch(() => ({}))) as {
-			assertion?: unknown;
-		};
-		await requireActing(
-			req,
+		await actingBody(
+			c.req.raw,
 			"checkpoints.restore",
 			{ agent: raw },
-			{ ref: cpId },
-			b?.assertion,
+			requireActing,
+			{ allowEmpty: true, params: () => ({ ref: cpId }) },
 		);
 		const list = mockCheckpoints.get(a.id) ?? [];
-		const target = list.find((c) => c.id === cpId || c.ref === cpId);
+		const target = list.find((cp) => cp.id === cpId || cp.ref === cpId);
 		if (!target)
 			throw notFound(`Checkpoint "${cpId}" not found for agent ${a.name}.`);
 		const backupId = `cp_backup_${Date.now().toString(36)}_${++mockCpSeq}`;
-		const shaHex = createHash("sha1")
-			.update(`backup:${a.id}:${backupId}`)
-			.digest("hex");
-		const backupCheckpoint: TurnCheckpoint = {
-			id: backupId,
-			agentId: a.id,
-			agentName: a.name,
-			repoRoot: target.repoRoot,
-			label: `pre-restore backup (before ${target.id})`,
-			ref: `refs/pulsar/checkpoints/${a.id.replace(/[:/]/g, "_")}/${backupId}`,
-			commitSha: shaHex,
-			treeSha: createHash("sha1").update(`tree:${shaHex}`).digest("hex"),
-			filesChanged: target.filesChanged,
-			createdAt: Date.now(),
-		};
+		const backupCheckpoint = makeCheckpoint(
+			a,
+			backupId,
+			target.filesChanged,
+			Date.now(),
+			{
+				repoRoot: target.repoRoot,
+				label: `pre-restore backup (before ${target.id})`,
+				commitSha: sha1(`backup:${a.id}:${backupId}`),
+			},
+		);
 		mockCheckpoints.set(a.id, [backupCheckpoint, ...list]);
 		const out: ManageAgentResult = {
 			ok: true,
@@ -773,34 +694,34 @@ export async function handleObservatoryRoutes(ctx: {
 			detail: `Restored ${target.filesChanged} files to ${target.id} (backup ${backupCheckpoint.id})`,
 			approvedBy: "operator",
 		};
-		return json(out);
-	}
-	if (GET && seg[0] === "agents" && seg[2] === "commits" && seg.length === 3) {
-		const a = agentOr404(seg[1]!);
-		return json({
-			agentId: a.id,
-			items: mockCommits.get(a.id) ?? [],
-		});
-	}
-	if (GET && path === "/git/why") {
-		const sha = (q.get("sha") ?? "").trim();
+		return c.json(out);
+	});
+
+	app.get("/agents/:id/commits", (c) => {
+		const a = agentOr404(c.req.param("id"));
+		return c.json({ agentId: a.id, items: mockCommits.get(a.id) ?? [] });
+	});
+
+	app.get("/git/why", (c) => {
+		const sha = (c.req.query("sha") ?? "").trim();
 		if (!sha) throw badRequest("Commit SHA is required.");
-		const repoRoot = q.get("repoRoot")?.trim();
+		const repoRoot = c.req.query("repoRoot")?.trim();
 		let found: CommitAttribution | null = null;
 		for (const list of mockCommits.values()) {
 			const match = list.find(
-				(c) =>
-					(c.sha === sha || c.sha.startsWith(sha) || c.shortSha === sha) &&
-					(!repoRoot || c.repoRoot === repoRoot),
+				(cm) =>
+					(cm.sha === sha || cm.sha.startsWith(sha) || cm.shortSha === sha) &&
+					(!repoRoot || cm.repoRoot === repoRoot),
 			);
 			if (match) {
 				found = match;
 				break;
 			}
 		}
-		return json({ attribution: found });
-	}
-	if (GET && path === "/fleet") {
+		return c.json({ attribution: found });
+	});
+
+	app.get("/fleet", (c) => {
 		const visible = agents.filter((a) => !a.softArchived);
 		const fleet: FleetStatus = {
 			agents: visible.slice(0, 60).map((a) => ({
@@ -830,7 +751,6 @@ export async function handleObservatoryRoutes(ctx: {
 			overlaps: [],
 			limits: null,
 		};
-		return json(fleet);
-	}
-	return null;
+		return c.json(fleet);
+	});
 }

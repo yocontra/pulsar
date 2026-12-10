@@ -8,7 +8,7 @@ import {
 	resetPasskeys,
 	test,
 } from "./fixtures.ts";
-import { realtime } from "./live.shared.ts";
+import { mockRealtime, restoreMock } from "./helpers.ts";
 import { softAuthenticator } from "./soft-webauthn.ts";
 
 /**
@@ -348,7 +348,7 @@ test.describe("ios gestures", () => {
 		await softAuthenticator(page);
 		const id = await agentId(request, "name=apparish-auth");
 		// The seeded request can expire while earlier files use this worker.
-		await realtime(request, { action: "needs-you", id, tool: "Bash" });
+		await mockRealtime(request, { action: "needs-you", id, tool: "Bash" });
 		try {
 			await page.goto(
 				`${localhostBase()}/#/approval/${encodeURIComponent(id)}`,
@@ -366,7 +366,7 @@ test.describe("ios gestures", () => {
 				/Allowed once by You · .+ on .+ · \d/,
 			);
 		} finally {
-			await realtime(request, { action: "restore" });
+			await restoreMock(request);
 		}
 	});
 });

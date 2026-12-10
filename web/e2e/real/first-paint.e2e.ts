@@ -1,6 +1,6 @@
-import type { Hello } from "../../src/api/types.ts";
 import { expect, test } from "../fixtures.ts";
 import { revisitPaintsFromSnapshot } from "./first-paint.shared.ts";
+import { realAgents, realHello } from "./helpers.ts";
 
 /**
  * The load path against the real daemon: the first reads start while the
@@ -9,7 +9,6 @@ import { revisitPaintsFromSnapshot } from "./first-paint.shared.ts";
  * (src/lib/snapshot.ts).
  */
 
-const H = { "X-Pulsar": "1" };
 const READS = ["/api/v1/bootstrap?"];
 
 test.describe("load path @real", () => {
@@ -17,9 +16,7 @@ test.describe("load path @real", () => {
 		page,
 		request,
 	}) => {
-		const h = (await (
-			await request.get("/api/v1/hello", { headers: H })
-		).json()) as Hello;
+		const h = await realHello(request);
 		// The app's JS is slow to arrive; the reads must not wait for it.
 		await page.route("**/_app/*.js", async (route) => {
 			await new Promise((ok) => setTimeout(ok, 400));
@@ -79,11 +76,7 @@ test.describe("session open @real", () => {
 		page,
 		request,
 	}) => {
-		const ids = (await (
-			await request.get(
-				`http://127.0.0.1:${Number(process.env.PULSAR_REAL_CONTROL_PORT ?? Number(process.env.PULSAR_REAL_PORT ?? 47392) + 1)}/agents`,
-			)
-		).json()) as { fixer: string };
+		const ids = await realAgents(request);
 		await page.goto("/");
 		await expect(page.locator(".d-card-row").first()).toBeVisible();
 		// Every subscription change answers 3 s late from here on.

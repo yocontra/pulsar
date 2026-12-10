@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 import { current, DIST, serve, stageBuild } from "./builds.ts";
 import { expect, test } from "./fixtures.ts";
+import { apiGet, H, mockPost } from "./helpers.ts";
 
 /**
  * First load on a slow network, failed chunk downloads, service worker
@@ -10,7 +11,6 @@ import { expect, test } from "./fixtures.ts";
  * through the daemon's src/transport/static.ts).
  */
 
-const H = { "X-Pulsar": "1" };
 const app = (page: Page) => page.locator('[data-node="m:studio"]');
 const errorScreen = (page: Page) => page.locator("#boot-error");
 
@@ -467,10 +467,7 @@ test.describe("service worker", () => {
 
 		// Upgrade and restart: the stream drops and /hello names the new build.
 		await serve(request);
-		const restart = await request.post("/api/v1/__mock/restart", {
-			headers: H,
-		});
-		expect(restart.ok()).toBe(true);
+		await mockPost(request, "restart");
 		// The worker installs the new build first, then the page reloads.
 		await expect
 			.poll(() => loadedEntry(page).catch(() => null), { timeout: 30_000 })
@@ -559,12 +556,10 @@ test.describe("load error reports", () => {
 		};
 	}
 	/** The reports the mock received (POST /api/v1/client-errors). */
-	const reports = async (request: APIRequestContext) =>
-		(await (
-			await request.get("/api/v1/__mock/client-errors", { headers: H })
-		).json()) as Received[];
+	const reports = (request: APIRequestContext) =>
+		apiGet<Received[]>(request, "/api/v1/__mock/client-errors");
 	const clear = async ({ request }: { request: APIRequestContext }) => {
-		await request.post("/api/v1/__mock/client-errors", { headers: H });
+		await mockPost(request, "client-errors");
 	};
 	test.beforeEach(clear);
 	// Diagnostics on the same mock would show them.

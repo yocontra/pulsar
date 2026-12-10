@@ -1,13 +1,14 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect } from "../fixtures.ts";
+import { apiGet } from "../helpers.ts";
+import { REAL_CONTROL } from "./helpers.ts";
 
 export async function reopenSavedConversation(
 	page: Page,
 	request: APIRequestContext,
 	header: string,
 ) {
-	const port = Number(process.env.PULSAR_REAL_PORT ?? 47392);
-	const control = `http://127.0.0.1:${process.env.PULSAR_REAL_CONTROL_PORT ?? port + 1}/archive-fixture`;
+	const control = `${REAL_CONTROL}/archive-fixture`;
 	const created = await request.post(control);
 	expect(created.ok()).toBe(true);
 	const { id, marker } = (await created.json()) as {
@@ -23,13 +24,15 @@ export async function reopenSavedConversation(
 	await page.goto("about:blank");
 	expect((await request.delete(control)).ok()).toBe(true);
 	await expect
-		.poll(async () => {
-			const detail = await request.get(
-				`/api/v1/agents/${encodeURIComponent(id)}`,
-				{ headers: { "X-Pulsar": "1" } },
-			);
-			return (await detail.json()).archived;
-		})
+		.poll(
+			async () =>
+				(
+					await apiGet<{ archived: boolean }>(
+						request,
+						`/api/v1/agents/${encodeURIComponent(id)}`,
+					)
+				).archived,
+		)
 		.toBe(true);
 	await page.goto(route);
 	await expect(page.locator(header)).toContainText("archive-reader");

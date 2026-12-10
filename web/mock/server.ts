@@ -1,6 +1,11 @@
+/**
+ * Development and e2e mock of the pulsar HTTP API (`/api/v1`), plus a static
+ * server for the built app in dist/web with the daemon's headers and CSP.
+ */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { Hono } from "hono";
 import { canonicalJson } from "../../src/canonical.ts";
 import { clientErrorNote } from "../../src/diagnostics/client-errors.ts";
 import type {
@@ -33,22 +38,6 @@ import {
 	proverLabel,
 	proverMethod,
 } from "../../src/service/passkeys.ts";
-/**
- * Development and e2e mock of the pulsar HTTP API (`/api/v1`), plus a static
- * server for the built app in dist/web with the daemon's headers and CSP.
- *
- * Every response is typed with the daemon's wire contract (src/http/wire.ts)
- * and follows the daemon's behavior (src/transport/http.ts,
- * src/service/views.ts, src/service/app.ts, src/http/events.ts). What the
- * mock adds is a simulated pool: ~200 machines (some asleep or down), live
- * status churn, streaming transcripts and receipts that move on their own.
- *
- *   bun web/mock/server.ts            # http://127.0.0.1:47337
- *   PULSAR_MOCK_PORT=4000 bun web/mock/server.ts
- *   PULSAR_MOCK_FEATURES=approvals   # later-phase features, for UI work
- *   PULSAR_MOCK_POOL=small           # four machines, ~80 agents (README shots)
- *   PULSAR_MOCK_STREAM=0             # open sessions stop growing
- */
 import { splitAddress } from "../../src/service/pool.ts";
 import { UserSessions } from "../../src/service/user-sessions.ts";
 import { isAutoTag } from "../../src/tags.ts";
@@ -94,7 +83,7 @@ import {
 	putFile,
 	searchFiles,
 } from "./attachments.ts";
-import { handleBackdoorRoutes } from "./backdoors.ts";
+import { mountBackdoorRoutes, mountEarlyBackdoorRoutes } from "./backdoors.ts";
 import { changeFile, changesSummary } from "./changes.ts";
 import {
 	mockCommands,
@@ -116,7 +105,7 @@ import {
 } from "./data.ts";
 import { diagnosticsList, machineDiagnostics } from "./diagnostics.ts";
 import { mockContent, mockImage, mockTree } from "./files.ts";
-import { handleFlightDeckRoutes, mockHitl } from "./flightdeck.ts";
+import { mockHitl, mountFlightDeckRoutes } from "./flightdeck.ts";
 import {
 	GitMockError,
 	gitCommit,
@@ -128,6 +117,7 @@ import {
 } from "./git.ts";
 import {
 	ApiError,
+	actingBody,
 	address,
 	agentOr404,
 	apiError,
@@ -169,10 +159,10 @@ import {
 } from "./http.ts";
 import { CHART, SAMPLE_PDF, SCREENSHOT } from "./images.ts";
 import { issueDetails } from "./issues.ts";
-import { launchRoute } from "./launch.ts";
+import { mountLaunchRoutes } from "./launch.ts";
 import {
-	handleObservatoryRoutes,
 	mockIntegrationsState,
+	mountObservatoryRoutes,
 } from "./observatory.ts";
 import { prReview, prReviewAct, prReviewFile } from "./prreview.ts";
 import {
@@ -182,15 +172,15 @@ import {
 	queueList,
 	stateForWake,
 } from "./queue.ts";
-import { handleRoomsRoutes, setRoomsRowHelper } from "./rooms.ts";
+import { mountRoomsRoutes, setRoomsRowHelper } from "./rooms.ts";
 import { searchMessages, warmSearch } from "./search.ts";
 import {
 	broadcastAttention,
+	broadcastEvent,
 	codexPlans,
-	frame,
 	openStream,
 	parseSubscription,
-	refresh,
+	refreshAllStreams,
 	setSseDeps,
 	setSubscription,
 	streams,
@@ -203,7 +193,7 @@ import {
 	subagentList,
 	subagentTranscript,
 } from "./subagents.ts";
-import { handleTerminalRoutes } from "./terminals.ts";
+import { mountTerminalRoutes } from "./terminals.ts";
 import {
 	appendLine,
 	appendOperatorTurn,
@@ -218,7 +208,6 @@ import {
 	usageReport,
 } from "./usage.ts";
 
-/** A mock agent as the daemon's `AgentRow`. */
 function row(a: MockAgent): AgentRow {
 	const needs = a.status === "needs-you";
 	const pid = a.id.startsWith("pi:pid:") ? Number(a.id.slice(7)) : null;
@@ -242,7 +231,6 @@ function row(a: MockAgent): AgentRow {
 		harness: a.harness,
 		sessionId: pid === null ? a.id.slice(a.id.indexOf(":") + 1) : null,
 		pid,
-		// The gallery's logs run in /work/demo (web/mock/blocks.ts).
 		cwd:
 			a === BLOCKS || a === OMP_BLOCKS
 				? "/work/demo"
@@ -254,7 +242,6 @@ function row(a: MockAgent): AgentRow {
 		...(a.repoUrl ? { repoUrl: a.repoUrl } : {}),
 		machine: a.machine,
 		tags: needs ? [...a.tags, "needs:you"] : a.tags,
-		// The harness status under the shown state.
 		status:
 			a.status === "offline" ? "gone" : a.status === "busy" ? "busy" : "idle",
 		model: a.model,
@@ -299,12 +286,10 @@ function needsDetail(a: MockAgent): string | null {
 	return a.question ?? null;
 }
 
-/** The tree filter box: a selector, or one plain word meaning `~word`. */
-function filterSelector(filter: string | null | undefined): string {
+const filterSelector = (filter: string | null | undefined) => {
 	const f = filter?.trim() ?? "";
-	if (!f) return "*";
-	return /[=~#*\s,]/.test(f) ? f : `~${f}`;
-}
+	return !f ? "*" : /[=~#*\s,]/.test(f) ? f : `~${f}`;
+};
 
 function matching(
 	selector: string | Selector | null | undefined,
@@ -321,16 +306,14 @@ function matching(
 	);
 }
 
-function emptyRollup(): Rollup {
-	return {
-		agents: 0,
-		needsYou: 0,
-		busy: 0,
-		idle: 0,
-		offline: 0,
-		lastActive: null,
-	};
-}
+const emptyRollup = (): Rollup => ({
+	agents: 0,
+	needsYou: 0,
+	busy: 0,
+	idle: 0,
+	offline: 0,
+	lastActive: null,
+});
 
 function rollup(list: MockAgent[]): Rollup {
 	const r = emptyRollup();
@@ -380,11 +363,8 @@ function wakeTotals(list: { wake: Wake }[]): Record<Wake, number> {
 	return t;
 }
 
-// ------------------------------------------------------------------ paging
-
-function encodeCursor(offset: number) {
-	return Buffer.from(`o${offset}`).toString("base64url");
-}
+const encodeCursor = (offset: number) =>
+	Buffer.from(`o${offset}`).toString("base64url");
 
 function decodeCursor(cursor: string | null | undefined): number {
 	if (!cursor) return 0;
@@ -427,8 +407,6 @@ const AGENT_SORT: Record<TreeSort, AgentSort> = {
 	name: "name",
 };
 
-// ------------------------------------------------------------------ tree
-
 const enc = encodeURIComponent;
 const machineNodeId = (machineId: string) => `m:${enc(machineId)}`;
 const projectNodeId = (project: string | null) => `p:${enc(project ?? "")}`;
@@ -451,13 +429,10 @@ function parseNodeId(id: string): { machineId?: string; project?: string } {
 	return out;
 }
 
-function term(key: string, value: string) {
-	return `${key}=${value.replace(/[\s,]+/g, "*")}`;
-}
-
-function idTerm(list: MockAgent[]) {
-	return list.length ? `id=${list.map((a) => a.id).join("|")}` : "id=";
-}
+const term = (key: string, value: string) =>
+	`${key}=${value.replace(/[\s,]+/g, "*")}`;
+const idTerm = (list: MockAgent[]) =>
+	list.length ? `id=${list.map((a) => a.id).join("|")}` : "id=";
 
 function machineNode(machineId: string, list: MockAgent[]): TreeNode {
 	const m = machineByName.get(machineId)!;
@@ -490,7 +465,7 @@ function projectNode(
 			: [within ? term("machine", within) : null, term("project", project)]
 					.filter(Boolean)
 					.join(" ");
-	const node: TreeNode = {
+	return {
 		id,
 		kind: "project",
 		label: project ?? "(no project)",
@@ -504,14 +479,16 @@ function projectNode(
 			? list.length
 			: new Set(list.map((a) => a.machineId)).size,
 		agent: null,
+		...(within
+			? {
+					elsewhere: new Set(
+						agents
+							.filter((a) => a.project === project && a.machineId !== within)
+							.map((a) => a.machineId),
+					).size,
+				}
+			: {}),
 	};
-	if (within)
-		node.elsewhere = new Set(
-			agents
-				.filter((a) => a.project === project && a.machineId !== within)
-				.map((a) => a.machineId),
-		).size;
-	return node;
 }
 
 function agentNode(a: MockAgent): TreeNode {
@@ -547,7 +524,6 @@ function sortNodes(
 	first: (a: TreeNode, b: TreeNode) => number = () => 0,
 ) {
 	const r = (n: TreeNode) => n.rollup ?? emptyRollup();
-	// Simulated federation: machines whose agents are all offline sort last.
 	const away = (n: TreeNode) =>
 		n.kind === "machine" && r(n).agents > 0 && r(n).offline === r(n).agents
 			? 1
@@ -588,7 +564,6 @@ function treeNodes(
 		);
 	const byMachine = groupBy(list, (a) => a.machineId);
 	const nodes = [...byMachine].map(([m, l]) => machineNode(m, l));
-	// Simulated federation: a known machine with no agents still shows.
 	if (!filter?.trim())
 		for (const m of machines)
 			if (!byMachine.has(m.id)) nodes.push(machineNode(m.id, []));
@@ -623,23 +598,18 @@ function childNodes(
 			noProjectLast,
 		);
 	return sortNodes(
-		[...groupBy(list, (a) => a.machineId)].map(([mid, l]) => {
-			const node = machineNode(mid, l);
-			return {
-				...node,
-				id: `${projectNodeId(project ?? null)}/${machineNodeId(mid)}`,
-				selector: project
-					? `${node.selector} ${term("project", project)}`
-					: idTerm(l),
-				project: project || null,
-				childCount: l.length,
-			};
-		}),
+		[...groupBy(list, (a) => a.machineId)].map(([mid, l]) => ({
+			...machineNode(mid, l),
+			id: `${projectNodeId(project ?? null)}/${machineNodeId(mid)}`,
+			selector: project
+				? `${machineNode(mid, l).selector} ${term("project", project)}`
+				: idTerm(l),
+			project: project || null,
+			childCount: l.length,
+		})),
 		sort,
 	);
 }
-
-// ------------------------------------------------------------------ views
 
 function hello(): Hello {
 	return {
@@ -659,7 +629,6 @@ function hello(): Hello {
 	};
 }
 
-/** Who waits on the user: approvals first, newest first (like the daemon). */
 function attention(): AttentionList {
 	const items: AttentionItem[] = agents
 		.filter((a) => a.status === "needs-you" && !a.softArchived)
@@ -880,10 +849,8 @@ const tokens = new Map<
 	{ key: string; ids: Set<string>; expiresAt: number }
 >();
 
-function wakeOf(a: MockAgent, priority: Priority): Wake {
-	if (a.wake === "wakes" && priority === "fyi") return "inbox-only";
-	return a.wake;
-}
+const wakeOf = (a: MockAgent, priority: Priority): Wake =>
+	a.wake === "wakes" && priority === "fyi" ? "inbox-only" : a.wake;
 
 const REPLIES = [
 	"on it",
@@ -904,7 +871,6 @@ interface SendInput {
 	resolveToken?: string;
 	viaParent?: boolean;
 	clientId?: string;
-	/** Not on the wire: the send came with a passkey session (the echo's framing). */
 	proven?: boolean;
 }
 
@@ -961,11 +927,6 @@ function parseSend(raw: unknown): SendInput {
 	};
 }
 
-/**
- * A send naming a subagent, as the daemon does it: one that takes messages
- * directly is a target of its own; one that can't is refused (409) unless
- * `viaParent`, which sends to its parent naming it.
- */
 function subagentSend(input: SendInput): SendInput {
 	const subId = input.ids?.find((id) => id.includes("/sub:"));
 	if (!subId) return input;
@@ -984,7 +945,6 @@ function subagentSend(input: SendInput): SendInput {
 	};
 }
 
-/** A direct subagent as a send target (its parent's record, renamed). */
 function subagentTarget(id: string): MockAgent | undefined {
 	const sub = subagentById(id);
 	const parent = sub && agentById.get(sub.parentId);
@@ -1172,10 +1132,7 @@ function doSendOnce(input: SendInput): DryRun | SendDone {
 		s.plan.set(a.id, steps);
 	}
 	sent.set(id, s);
-	// One live recipient: its transcript records the push as the operator's
-	// turn (like the daemon's frame), so the bubble shows its delivery state.
 	const only = targets.length === 1 ? targets[0]! : null;
-	// An agent that won't take it now: it waits in the queue strip.
 	const waits = only ? stateForWake(only.wake, priority) : null;
 	if (only && waits)
 		enqueue(only.id, {
@@ -1184,23 +1141,20 @@ function doSendOnce(input: SendInput): DryRun | SendDone {
 			state: waits,
 			priority,
 		});
-	// Like the daemon's frame: proven, the operator's own turn; unproven, the
-	// app's (a peer line). After `echoMs` (faults), so the echo can come late.
 	if (only && wakeOf(only, priority) !== "queued") {
-		const proven = input.proven === true;
 		const echo = () => {
-			const e = proven
-				? appendOperatorTurn(only, message.body, id)
-				: appendLine(only, message.body, "peer", {
-						from: "Pulsar app",
-						pulsar: { sender: "app", messageId: id, machine: "studio" },
-					});
+			const e =
+				input.proven === true
+					? appendOperatorTurn(only, message.body, id)
+					: appendLine(only, message.body, "peer", {
+							from: "Pulsar app",
+							pulsar: { sender: "app", messageId: id, machine: "studio" },
+						});
 			for (const st of streams.values())
 				if (st.push && st.sub.session === only.id)
 					write(st, "transcript", { agent: only.id, events: [e] });
 		};
 		if (faultsState.echoHold) {
-			// Held until the test releases it: lands after the response, always.
 			const h = holdFor(faultsState.echoHold);
 			h.waiting++;
 			void h.gate.then(() => {
@@ -1231,10 +1185,10 @@ const RECEIPT_ORDER: Record<ReceiptState, number> = {
 	acked: 8,
 	done: 9,
 	nacked: 10,
-	unknown: 14,
 	expired: 11,
-	withdrawn: 13,
 	dead: 12,
+	withdrawn: 13,
+	unknown: 14,
 };
 
 function receiptsOf(
@@ -1276,9 +1230,8 @@ function advanceReceipts(now: number) {
 				if (st.reply) {
 					r.reply = st.reply;
 					const a = agentById.get(agentId)!;
-					const replyId = `m_${now.toString(36)}${Math.floor(rand() * 0xffff).toString(16)}`;
 					s.replies.push({
-						id: replyId,
+						id: `m_${now.toString(36)}${Math.floor(rand() * 0xffff).toString(16)}`,
 						threadId: s.message.threadId,
 						fromId: a.id,
 						fromName: a.name,
@@ -1303,12 +1256,7 @@ function advanceReceipts(now: number) {
 
 // ------------------------------------------------------------- approvals
 
-// Real passkey checks (the daemon's own code), with passkeys in memory. The
-// relying party is the host the page was opened on: WebAuthn needs a name,
-// so open the mock on http://localhost:<port> to approve.
 const passkeys = new Passkeys(new MemoryPasskeyStore());
-
-// Passkey sessions with the daemon's own code; sessions kept in a Map.
 const sessionMeta = new Map<string, string>();
 const userSessions = new UserSessions({
 	passkeys,
@@ -1326,11 +1274,6 @@ const userSessions = new UserSessions({
 	},
 });
 
-/**
- * Mock only: which device a request comes from, by its user agent (the
- * daemon asks Tailscale). A phone or tablet runs no pulsar; anything else
- * is this computer ("studio"), which does.
- */
 type MockDevice = Extract<Principal, { kind: "human" }> & {
 	nodeId: string;
 	pulsarNode: boolean;
@@ -1349,7 +1292,6 @@ function deviceOf(req: Request): MockDevice {
 	};
 }
 
-/** The passkey session a request's bearer token names (like the daemon). */
 function sessionOf(req: Request): UserSessionInfo | null {
 	const token = /^Bearer\s+(\S+)$/i.exec(
 		req.headers.get("authorization") ?? "",
@@ -1365,13 +1307,10 @@ function requireSession(req: Request) {
 			"prove you're human first (Prove Human, Face ID / Touch ID)",
 		);
 }
-/**
- * Acting ops (src/service/acting.ts), as the daemon checks them: an agent
- * on this machine (no `/` in its id) or no `machine` needs the passkey
- * session; one on "another machine" (an address, or a `machine`) needs an
- * assertion over this mock's `/acting/options` challenge for exactly that
- * op, target and params. Feature routes call it before acting.
- */
+
+const actTarget = (t: { agent?: string }) =>
+	t.agent ? t.agent.slice(t.agent.indexOf("/") + 1) : "machine:";
+
 async function requireActing(
 	req: Request,
 	op: string,
@@ -1388,33 +1327,15 @@ async function requireActing(
 			"this action on another machine needs Face ID / Touch ID for that action",
 		);
 	const url = new URL(req.url);
-	try {
-		await passkeys.verifyAct(
-			LOGIN,
-			{ rpId: url.hostname, origins: [url.origin] },
-			{ op, target: actTarget(target), digest: actDigest(params) },
-			assertion,
-		);
-	} catch (e) {
-		if (e instanceof RpcError)
-			throw new ApiError(RPC_STATUS[e.code] ?? 400, e.code, e.message);
-		throw e;
-	}
+	await passkeys.verifyAct(
+		LOGIN,
+		{ rpId: url.hostname, origins: [url.origin] },
+		{ op, target: actTarget(target), digest: actDigest(params) },
+		assertion,
+	);
 }
 
-/** The target an acting challenge names (the home node's local id, or `machine:`). */
-const actTarget = (t: { agent?: string }) =>
-	t.agent ? t.agent.slice(t.agent.indexOf("/") + 1) : "machine:";
-
-const ATTACH_STATUS: Record<string, number> = {
-	not_found: 404,
-	gone: 410,
-	conflict: 409,
-	too_large: 413,
-	unreachable: 503,
-};
-
-const RPC_STATUS: Record<string, number> = {
+const ERROR_STATUS: Record<string, number> = {
 	bad_assertion: 403,
 	bad_request: 400,
 	conflict: 409,
@@ -1423,21 +1344,21 @@ const RPC_STATUS: Record<string, number> = {
 	not_found: 404,
 	rate_limited: 429,
 	decided: 409,
+	gone: 410,
+	too_large: 413,
+	unreachable: 503,
 };
 
-/** A security notice to every open stream (the daemon's `security` event). */
 function security(kind: SecurityNotice["kind"], message: string) {
-	const notice: SecurityNotice = {
+	broadcastEvent("security", {
 		kind,
 		message,
 		node: "studio",
 		at: Date.now(),
-	};
-	for (const st of streams.values()) st.push?.(frame(st, "security", notice));
+	});
 }
 
 const vapid = generateVapidKeys();
-/** Finish/fail settings by push endpoint (the daemon keeps them on the subscription row). */
 const pushPrefs = new Map<
 	string,
 	{
@@ -1455,12 +1376,8 @@ function findApproval(id: string) {
 }
 
 const DECISIONS = ["allow-once", "allow-session", "deny", "answer"] as const;
-
-/** An approval change to every open stream (the daemon's `approval` event). */
-function pushApproval(approval: Approval) {
-	for (const st of streams.values())
-		st.push?.(frame(st, "approval", { approval }));
-}
+const pushApproval = (approval: Approval) =>
+	broadcastEvent("approval", { approval });
 
 function binding(
 	approval: Approval,
@@ -1487,7 +1404,6 @@ function binding(
 	};
 }
 
-/** The daemon's session decision rule (see `Approvals.verifySessionDecision`). */
 function sessionSigner(
 	req: Request,
 	approval: Approval,
@@ -1500,8 +1416,7 @@ function sessionSigner(
 			"bad_assertion",
 			"a prompt on another machine needs that machine's passkey signature",
 		);
-	const s = sessionOf(req);
-	if (!s)
+	if (!sessionOf(req))
 		throw new ApiError(
 			401,
 			"session_required",
@@ -1526,39 +1441,985 @@ function sessionSigner(
 	return { method: "passkey session" };
 }
 
-async function approvalRoute(
-	req: Request,
-	url: URL,
-	seg: string[],
-	POST: boolean,
-): Promise<Response> {
+// ------------------------------------------------------------------ Hono app
+
+setRoomsRowHelper(row);
+setSseDeps({
+	attention,
+	treeNodes,
+	childNodes,
+	row,
+	matching,
+	wakeTotals,
+	sortAgents,
+	sent,
+	receiptsOf: receiptsOf as never,
+	advanceReceipts,
+});
+
+const app = new Hono().basePath("/api/v1");
+
+app.onError((err) => {
+	if (err instanceof ApiError) return apiError(err);
+	if (err instanceof GitMockError || err instanceof QueueMockError)
+		return json(
+			{ error: { code: err.code, message: err.message } },
+			err.status,
+		);
+	if (err instanceof RpcError)
+		return apiError(
+			new ApiError(
+				ERROR_STATUS[err.code] ?? 400,
+				err.code,
+				err.message,
+				(err.data as Record<string, unknown>) ?? {},
+			),
+		);
+	return json({ error: { code: "internal", message: err.message } }, 500);
+});
+
+app.notFound(() => apiError(notFound("no such endpoint")));
+
+app.use("*", async (c, next) => {
+	const subPath = c.req.path.slice("/api/v1".length);
+	const sameOrigin = c.req.header("sec-fetch-site") === "same-origin";
+	const exempt =
+		(c.req.method === "GET" &&
+			(subPath === "/hello" ||
+				(sameOrigin &&
+					(subPath === "/events" ||
+						subPath === "/qr" ||
+						/^\/hitl\/[^/]+\/visual$/.test(subPath))))) ||
+		(c.req.method === "POST" && sameOrigin && subPath === "/client-errors");
+	if (c.req.header("x-pulsar") !== "1" && !exempt)
+		throw new ApiError(
+			403,
+			"missing_header",
+			"API calls need the X-Pulsar: 1 header",
+		);
+	await next();
+});
+
+mountEarlyBackdoorRoutes(app);
+
+app.use("*", async (c, next) => {
+	const subPath = c.req.path.slice("/api/v1".length);
+	const fault = subPath.startsWith("/__mock/")
+		? null
+		: faultFor(c.req.raw, subPath);
+	if (fault) {
+		if (fault.hold) {
+			const h = holdFor(fault.hold);
+			h.waiting++;
+			await h.gate;
+			h.waiting--;
+		}
+		if (fault.beforeMs) await Bun.sleep(fault.beforeMs);
+		if (fault.fail) throw faultError(fault.fail);
+	}
+	if (
+		identityState.left > 0 &&
+		!subPath.startsWith("/__mock/") &&
+		(!identityState.eventsOnly || subPath === "/events")
+	) {
+		identityState.left--;
+		return c.json(
+			{
+				error: {
+					code: "identity_unavailable",
+					message: "the Tailscale identity lookup timed out; try again",
+				},
+			},
+			503,
+			{ "Retry-After": "1" },
+		);
+	}
+	await next();
+	if (fault?.afterMs) await Bun.sleep(fault.afterMs);
+	if (fault?.failAfter) throw faultError(fault.failAfter);
+});
+
+mountBackdoorRoutes(app, {
+	requireActing,
+	deviceOf,
+	passkeys,
+	userSessions,
+	sessionMeta,
+	pushPrefs,
+	pushApproval,
+	sent,
+});
+
+const buildMockHello = (req: Request) => {
+	const url = new URL(req.url);
 	const rp = { rpId: url.hostname, origins: [url.origin] };
 	const me = deviceOf(req);
-	if (POST && seg[1] === "register" && seg[2] === "options") {
-		const body = (await jsonBody(req)) as { label?: string };
-		const options = await passkeys.registrationOptions(LOGIN, rp, {
-			label: String(body.label ?? "browser"),
+	return {
+		...hello(),
+		...(process.env.PULSAR_E2E_TOKEN
+			? { e2eToken: process.env.PULSAR_E2E_TOKEN }
+			: {}),
+		you: { login: LOGIN, node: me.node, name: me.name },
+		session: sessionOf(req),
+		canSession: passkeys.has(LOGIN, rp),
+		persistSession: !me.pulsarNode,
+		...(servedBuild() ? { webBuild: servedBuild() } : {}),
+	};
+};
+
+const treePage = (q: URLSearchParams) =>
+	page(
+		treeNodes(
+			enumParam(q, "group", ["machines", "projects"] as const) ?? "machines",
+			q.get("filter"),
+			enumParam(q, "sort", TREE_SORTS),
+		),
+		q.get("cursor"),
+		intParam(q, "limit", 50, 500),
+	);
+
+const recentItems = (limit: number) => ({
+	items: sortAgents(
+		agents.filter((a) => a.status !== "offline" && !a.softArchived),
+		"recent",
+	)
+		.slice(0, limit)
+		.map(row),
+});
+
+app.get("/hello", (c) => c.json(buildMockHello(c.req.raw)));
+
+app.get("/bootstrap", (c) => {
+	const q = new URL(c.req.url).searchParams;
+	return c.json({
+		hello: buildMockHello(c.req.raw),
+		tree: treePage(q),
+		attention: attention(),
+		recent: recentItems(10),
+	});
+});
+
+for (const ep of ["options", "verify"] as const) {
+	app.post(`/session/${ep}`, async (c) => {
+		const url = new URL(c.req.url);
+		const rp = { rpId: url.hostname, origins: [url.origin] };
+		const body = (await jsonBody(c.req.raw)) as {
+			device?: string;
+			requestId?: string;
+			assertion?: unknown;
+		};
+		const me = deviceOf(c.req.raw);
+		return c.json(
+			ep === "options"
+				? await userSessions.options(LOGIN, rp, body.device, me.nodeId)
+				: await userSessions.verify(
+						LOGIN,
+						rp,
+						{ requestId: body.requestId, assertion: body.assertion },
+						me,
+					),
+		);
+	});
+}
+
+app.get("/sessions", (c) => c.json({ sessions: userSessions.list(LOGIN) }));
+app.post("/sessions/:id/revoke", (c) => {
+	if (!userSessions.revoke(LOGIN, c.req.param("id")))
+		throw notFound("no such session");
+	return c.json({ ok: true });
+});
+
+app.get("/tree", (c) => c.json(treePage(new URL(c.req.url).searchParams)));
+app.get("/tree/:id/children", (c) => {
+	const q = new URL(c.req.url).searchParams;
+	return c.json(
+		page(
+			childNodes(
+				c.req.param("id"),
+				q.get("filter"),
+				enumParam(q, "sort", TREE_SORTS),
+			),
+			q.get("cursor"),
+			intParam(q, "limit", 100, 1000),
+		),
+	);
+});
+
+app.get("/catch-up", (c) =>
+	c.json({
+		requests: attention().items,
+		items: agents
+			.filter(
+				(a) =>
+					a.status === "idle" &&
+					(a.rollingSummary || a.activity) &&
+					(mockRead.get(a.id) ?? 0) < a.lastActive,
+			)
+			.map((a) => ({
+				id: a.id,
+				name: a.name,
+				project: a.project,
+				machine: a.machine,
+				at: a.lastActive,
+				text: a.rollingSummary ?? a.activity,
+				files: 0,
+			})),
+	}),
+);
+
+app.post("/catch-up/read", async (c) => {
+	const { id, at } = (await c.req.json()) as { id: string; at: number };
+	mockRead.set(id, Math.max(at, mockRead.get(id) ?? 0));
+	return c.json({ ok: true });
+});
+
+app.get("/project-overlaps", (c) => c.json({ items: [], skipped: 0 }));
+app.get("/attention", (c) => c.json(attention()));
+app.get("/recent", (c) =>
+	c.json(
+		recentItems(intParam(new URL(c.req.url).searchParams, "limit", 10, 50)),
+	),
+);
+
+app.get("/agents", (c) => {
+	const q = new URL(c.req.url).searchParams;
+	const sort = enumParam(q, "sort", AGENT_SORTS) ?? "attention";
+	const archived =
+		enumParam(q, "archived", ["exclude", "include", "only"] as const) ??
+		"exclude";
+	let filtered = matching(q.get("selector"), archived !== "exclude");
+	if (archived === "exclude")
+		filtered = filtered.filter((a) => !a.softArchived);
+	else if (archived === "only")
+		filtered = filtered.filter((a) => !!a.softArchived);
+	const all = sortAgents(filtered, sort);
+	const p = page(all, q.get("cursor"), intParam(q, "limit", 50, 500));
+	const body: AgentsPage = {
+		...p,
+		items: p.items.map(row),
+		machines: new Set(all.map((a) => a.machineId)).size,
+		totals: wakeTotals(all),
+	};
+	return c.json(body);
+});
+
+mountLaunchRoutes(app, requireActing, LOCAL);
+
+app.get("/agents/:id/subagents", (c) => {
+	const a = agentOr404(c.req.param("id"));
+	return c.json(
+		subagentList(a.id) ?? { agentId: a.id, items: [], total: 0, running: 0 },
+	);
+});
+app.get("/subagents/:id", (c) => {
+	const id = c.req.param("id");
+	const sub = subagentById(id);
+	if (!sub) throw notFound(`no subagent ${id}`);
+	return c.json(sub);
+});
+app.get("/agents/:id", (c) => {
+	const id = c.req.param("id");
+	const a = agentOr404(id);
+	if (a.status === "offline") throw notFound(`no agent ${id}`);
+	return c.json(row(a));
+});
+
+app.get("/agents/:id/transcript/images/:imageId", (c) => {
+	const a = agentOr404(c.req.param("id"));
+	const imageId = c.req.param("imageId");
+	const owner = findImage(a, imageId);
+	if (!owner) throw notFound(`no image ${imageId}`);
+	if (imageId.endsWith("#img9"))
+		throw new ApiError(
+			415,
+			"unsupported_media",
+			"only PNG, JPEG, GIF and WebP images are served",
+		);
+	if (imageId.includes("#doc"))
+		return new Response(SAMPLE_PDF, {
+			headers: {
+				"Content-Type": "application/pdf",
+				"Content-Disposition": "inline",
+				"X-Content-Type-Options": "nosniff",
+				"Content-Security-Policy": "sandbox; default-src 'none'",
+			},
 		});
-		return json({ options });
+	return new Response(owner.role === "tool" ? SCREENSHOT : CHART, {
+		headers: {
+			"Content-Type": "image/png",
+			"Content-Disposition": "inline",
+			"Cache-Control": "private, max-age=3600",
+		},
+	});
+});
+
+app.get("/agents/:id/transcript", (c) => {
+	const id = c.req.param("id");
+	if (id.includes("/sub:")) {
+		const t = subagentTranscript(id);
+		if (!t) throw notFound(`no agent ${id}`);
+		return c.json(t);
 	}
-	if (POST && seg[1] === "register" && seg[2] === "verify") {
-		const body = (await jsonBody(req)) as { response?: unknown };
-		const info = await passkeys.verifyRegistration(LOGIN, rp, body.response);
-		security("passkey-added", `New passkey '${info.label}' added on studio`);
-		return json({ ...info, ...userSessions.issue(LOGIN, info.label, me) });
+	const a = agentOr404(id);
+	const held = transcriptHolds.get(a.id);
+	if (held)
+		return c.json({
+			events: [],
+			cursor: null,
+			available: false,
+			missing: held,
+		});
+	if (!a.hasTranscript)
+		return c.json({
+			events: [],
+			cursor: null,
+			available: false,
+			missing: "unsupported",
+		});
+	const m = machineByName.get(a.machineId)!;
+	if (m.link === "asleep" || m.link === "daemon-down")
+		throw new ApiError(504, "unreachable", `${a.machine} is unreachable`, {
+			machine: a.machine,
+		});
+	const cursor = c.req.query("cursor") ?? null;
+	if (cursor !== null && !/^\d+$/.test(cursor))
+		throw new ApiError(400, "bad_cursor", "bad cursor");
+	return c.json(transcriptPage(a, cursor));
+});
+
+const changesAgent = (id: string) => {
+	const child = subagentById(id);
+	const owner = agentOr404(child?.canReadChanges ? child.parentId : id);
+	return child ? { ...owner, id, name: child.name } : owner;
+};
+const changesMode = (raw: string | undefined) => {
+	const mode = raw ?? "worktree";
+	if (mode !== "worktree" && mode !== "base")
+		throw badRequest("mode: expected worktree or base");
+	return mode;
+};
+app.get("/agents/:id/changes", (c) =>
+	c.json(
+		changesSummary(
+			changesAgent(c.req.param("id")),
+			changesMode(c.req.query("mode")),
+		),
+	),
+);
+app.get("/agents/:id/changes/file", (c) => {
+	const path = c.req.query("path");
+	if (!path) throw badRequest("path: required");
+	const d = changeFile(
+		changesAgent(c.req.param("id")),
+		changesMode(c.req.query("mode")),
+		path,
+	);
+	if (!d) throw notFound(`no change to ${path}`);
+	return c.json(d);
+});
+
+const attachmentAgent = (id: string) => {
+	const child = subagentById(id);
+	if (child?.messaging.mode !== "direct" || child.state === "done")
+		agentOr404(id);
+	return id;
+};
+app.post("/agents/:id/attachments", async (c) => {
+	const id = attachmentAgent(c.req.param("id"));
+	const b = (await jsonBody(c.req.raw)) as {
+		manifest?: unknown;
+		assertion?: unknown;
+	};
+	await requireActing(
+		c.req.raw,
+		"attachments.upload",
+		{ agent: id },
+		b.manifest ?? null,
+		b.assertion,
+	);
+	return c.json(openUpload(id, b.manifest));
+});
+app.get("/agents/:id/attachments/:uploadId/:index", (c) =>
+	c.json(
+		fileProgress(
+			attachmentAgent(c.req.param("id")),
+			c.req.param("uploadId"),
+			Number(c.req.param("index")),
+		),
+	),
+);
+app.put("/agents/:id/attachments/:uploadId/:index", async (c) => {
+	const offset = c.req.header("Upload-Offset");
+	return c.json(
+		putFile(
+			attachmentAgent(c.req.param("id")),
+			c.req.param("uploadId"),
+			Number(c.req.param("index")),
+			new Uint8Array(await c.req.arrayBuffer()),
+			offset === undefined ? undefined : Number(offset),
+		),
+	);
+});
+
+app.get("/agents/:id/files", (c) => {
+	const id = c.req.param("id");
+	if (!subagentById(id)) agentOr404(id);
+	return c.json({
+		agent: id,
+		available: true,
+		items: searchFiles(c.req.query("q") ?? ""),
+	});
+});
+
+app.get("/agents/:id/files/tree", (c) => {
+	const id = c.req.param("id");
+	if (!subagentById(id)?.cwd) agentOr404(id);
+	return c.json(mockTree(id, c.req.query("path") ?? ""));
+});
+
+app.get("/agents/:id/files/content", (c) => {
+	const id = c.req.param("id");
+	if (!subagentById(id)?.cwd) agentOr404(id);
+	const path = c.req.query("path");
+	if (!path) throw badRequest("path: required");
+	if (c.req.query("raw") === "1") {
+		const image = mockImage(path);
+		if (!image)
+			throw new ApiError(415, "unsupported_media", "the file is not an image");
+		return new Response(image as Uint8Array<ArrayBuffer>, {
+			headers: {
+				"Content-Type": "image/png",
+				"Content-Disposition": "inline",
+				"X-Content-Type-Options": "nosniff",
+				"Content-Security-Policy": "sandbox; default-src 'none'",
+			},
+		});
 	}
-	if (seg[0] === "passkeys" && !POST && seg.length === 1)
-		return json({ items: passkeys.list() });
-	if (seg[0] === "passkeys" && POST && seg[2] === "remove") {
-		requireSession(req);
-		const label = passkeys.list().find((k) => k.id === seg[1])?.label;
-		if (!passkeys.remove(seg[1]!)) throw notFound("no such passkey");
-		security("passkey-removed", `Passkey '${label}' removed on studio`);
-		return json({ ok: true });
+	const edited = fileEdits.get(`${id}\0${path}`);
+	if (edited !== undefined && !looksSecret(path)) {
+		return c.json({
+			agent: id,
+			path,
+			available: true,
+			kind: "text" as const,
+			size: Buffer.byteLength(edited, "utf8"),
+			repoPath: path,
+			text: edited,
+			hash: sha256(edited),
+		});
 	}
-	if (seg[0] !== "approvals" || !seg[1]) throw notFound("no such endpoint");
-	const { agent, approval } = findApproval(seg[1]);
-	if (!POST && seg.length === 2) return json(approval);
+	const base = mockContent(id, path, c.req.query("reveal") === "1");
+	if (
+		base.available &&
+		base.kind === "text" &&
+		!base.truncated &&
+		typeof base.text === "string"
+	)
+		return c.json({ ...base, hash: sha256(base.text) });
+	return c.json(base);
+});
+
+app.post("/agents/:id/files/write", async (c) => {
+	const id = c.req.param("id");
+	if (!subagentById(id)?.cwd) agentOr404(id);
+	const params = await actingBody(
+		c.req.raw,
+		"files.write",
+		{ agent: id },
+		requireActing,
+		{
+			params: (p) => {
+				fileWriteParams(p);
+				return p;
+			},
+		},
+	);
+	const p = fileWriteParams(params);
+	if (p.path.split("/").includes(".git") || looksSecret(p.path))
+		throw new ApiError(
+			403,
+			"forbidden",
+			"Refusing to write to a protected or secret file.",
+		);
+	const key = `${id}\0${p.path}`;
+	const edited = fileEdits.get(key);
+	const existing =
+		edited !== undefined
+			? { kind: "text", text: edited }
+			: mockContent(id, p.path, true);
+	const currentHash =
+		existing.kind === "text" && typeof existing.text === "string"
+			? sha256(existing.text)
+			: null;
+	if (
+		p.expectedHash &&
+		currentHash &&
+		p.expectedHash !== currentHash &&
+		!p.force
+	)
+		throw new ApiError(
+			409,
+			"conflict",
+			"File changed on disk since you loaded it.",
+		);
+	fileEdits.set(key, p.content);
+	const res: FileWriteResult = {
+		path: p.path,
+		size: Buffer.byteLength(p.content, "utf8"),
+		hash: sha256(p.content),
+		savedAt: Date.now(),
+	};
+	return c.json(res);
+});
+
+const addrAgent = (raw: string) =>
+	agentOr404(raw.includes("/") ? raw.slice(raw.indexOf("/") + 1) : raw);
+
+app.get("/agents/:id/git/review", (c) =>
+	c.json(prReview(addrAgent(c.req.param("id")))),
+);
+app.get("/agents/:id/git/review/file", (c) => {
+	const path = c.req.query("path");
+	if (!path) throw badRequest("path: required");
+	return c.json(prReviewFile(addrAgent(c.req.param("id")), path));
+});
+for (const op of ["comment", "reply", "resolve", "review"] as const) {
+	app.post(`/agents/:id/git/${op}`, async (c) => {
+		const raw = c.req.param("id");
+		const a = addrAgent(raw);
+		const params = await actingBody(
+			c.req.raw,
+			`git.${op}`,
+			{ agent: raw },
+			requireActing,
+		);
+		return c.json(prReviewAct(a, op, params));
+	});
+}
+
+app.get("/agents/:id/git/status", (c) => {
+	const a = addrAgent(c.req.param("id"));
+	return c.json(gitStatus(a, changesSummary(a, "worktree")));
+});
+app.get("/agents/:id/git/pr", (c) =>
+	c.json(gitPrDetails(addrAgent(c.req.param("id")))),
+);
+app.post("/agents/:id/git/suggest", async (c) => {
+	addrAgent(c.req.param("id"));
+	const body = (await jsonBody(c.req.raw)) as { kind?: unknown } | null;
+	const kind = body?.kind === "pr" ? "pr" : "commit";
+	const llm = mockIntegrationsState.value.llm;
+	const suggested: GitSuggestResult =
+		kind === "pr"
+			? {
+					source: llm.configured ? "llm" : "heuristic",
+					...(llm.configured ? { model: llm.model } : {}),
+					title: "Fix token refresh race with logout",
+					body: "## Summary\n- Serialize token refresh with Mutex\n- Prevent stale session writes on logout",
+				}
+			: {
+					source: llm.configured ? "llm" : "heuristic",
+					...(llm.configured
+						? {
+								model: llm.model,
+								message:
+									"fix(auth): serialize token refresh to avoid logout race",
+							}
+						: { message: "Update auth refresh and tests" }),
+				};
+	return c.json(suggested);
+});
+
+app.post("/agents/:id/git/merge", async (c) => {
+	const raw = c.req.param("id");
+	const a = addrAgent(raw);
+	const params = await actingBody(
+		c.req.raw,
+		"git.merge",
+		{ agent: raw },
+		requireActing,
+	);
+	const method =
+		params.method === "merge" ||
+		params.method === "rebase" ||
+		params.method === "squash"
+			? params.method
+			: "squash";
+	const status = gitStatus(a, changesSummary(a, "worktree"));
+	const prd = gitPrDetails(a);
+	if (!status.branch || status.onDefault)
+		throw new GitMockError(
+			409,
+			"git_refused",
+			"Switch to a feature branch before merging.",
+		);
+	if (prd.pr) gitControl(a, { set: { pr: { ...prd.pr, state: "merged" } } });
+	const res: GitMergeResult = {
+		ok: true,
+		method,
+		via: "gh",
+		branch: status.branch,
+		target: status.defaultBranch ?? "main",
+		prNumber: prd.pr?.number ?? null,
+		branchDeleted: params.deleteBranch !== false,
+		worktreeRemoved: Boolean(params.removeWorktree),
+		message: prd.pr
+			? `Merged PR #${prd.pr.number} (${status.branch} -> ${status.defaultBranch ?? "main"})`
+			: `Merged ${status.branch} -> ${status.defaultBranch ?? "main"}`,
+	};
+	return c.json(res);
+});
+
+for (const op of ["commit", "push", "pr"] as const) {
+	app.post(`/agents/:id/git/${op}`, async (c) => {
+		const raw = c.req.param("id");
+		const a = addrAgent(raw);
+		const params = await actingBody(
+			c.req.raw,
+			`git.${op}`,
+			{ agent: raw },
+			requireActing,
+		);
+		const s = changesSummary(a, "worktree");
+		if (!s.available)
+			throw new ApiError(
+				409,
+				"git_refused",
+				"The agent's folder is not a git worktree.",
+			);
+		return c.json(
+			op === "commit"
+				? gitCommit(a, s, params)
+				: op === "push"
+					? gitPush(a, params)
+					: gitCreatePr(a, params),
+		);
+	});
+}
+
+app.post("/agents/:id/controls/plan", async (c) => {
+	const raw = c.req.param("id");
+	const a = agentOr404(splitAddress(raw)?.localId ?? raw);
+	const { planId } = await actingBody<{ planId?: unknown }>(
+		c.req.raw,
+		"agents.plan",
+		{ agent: raw },
+		requireActing,
+		{
+			params: (p) => {
+				if (typeof p.planId !== "string")
+					throw badRequest("planId must be a string");
+				return { planId: p.planId };
+			},
+		},
+	);
+	if (codexPlans.get(a.id)?.id !== planId || a.approval?.state === "pending")
+		return c.json({
+			agentId: raw,
+			result: "blocked",
+			via: "codex-app-server",
+			detail: "This plan is no longer available.",
+		});
+	codexPlans.delete(a.id);
+	return c.json({ agentId: raw, result: "ok", via: "codex-app-server" });
+});
+
+app.get("/agents/:id/modes", (c) => {
+	const path = splitAddress(c.req.param("id"))?.localId ?? c.req.param("id");
+	const a = agentOr404(path);
+	const codexPlan = a.approval?.state !== "pending" && codexPlans.get(path);
+	return c.json({ ...mockModes(a), ...(codexPlan ? { codexPlan } : {}) });
+});
+
+app.get("/agents/:id/commands", (c) => {
+	const raw = c.req.param("id");
+	const path = splitAddress(raw)?.localId ?? raw;
+	const child = subagentById(path);
+	if (child?.canCommands)
+		return c.json({
+			agentId: raw,
+			harness: child.harness,
+			runnable: true,
+			commands: [
+				{
+					name: "child-check",
+					source: "agent",
+					skill: true,
+					description: "Child-only test skill",
+				},
+			],
+		});
+	return c.json(mockCommands(agentOr404(path)));
+});
+
+for (const ep of ["mode", "command"] as const) {
+	app.post(`/agents/:id/${ep}`, async (c) => {
+		const raw = c.req.param("id");
+		const path = splitAddress(raw)?.localId ?? raw;
+		const child = subagentById(path);
+		const childCommand = child?.canCommands && ep === "command";
+		const a = childCommand ? null : agentOr404(path);
+		const key = ep === "mode" ? "mode" : "line";
+		const params = await actingBody(
+			c.req.raw,
+			`agents.${ep}`,
+			{ agent: raw },
+			requireActing,
+			{
+				params: (p) => {
+					if (typeof p[key] !== "string")
+						throw badRequest(`${key} must be a string`);
+					return { [key]: p[key] };
+				},
+			},
+		);
+		const value = params[key] as string;
+		if (childCommand) {
+			if (value.trim() !== "/child-check")
+				throw badRequest("unknown child command");
+			ranCommands.push({ agent: raw, line: value });
+			return c.json({ agentId: raw, result: "ok", via: "acp" });
+		}
+		return c.json(ep === "mode" ? mockSetMode(a!, value) : mockRun(a!, value));
+	});
+}
+
+app.get("/agents/:id/issue", (c) => {
+	const raw = c.req.param("id");
+	return c.json(issueDetails(addrAgent(raw), raw));
+});
+
+const queueAgent = (raw: string) => {
+	if (!subagentById(raw)) addrAgent(raw);
+	return raw;
+};
+app.get("/agents/:id/queue", (c) =>
+	c.json(queueList(queueAgent(c.req.param("id")))),
+);
+app.post("/agents/:id/queue/:msgId/:action", async (c) => {
+	const raw = queueAgent(c.req.param("id"));
+	const msgId = c.req.param("msgId");
+	const action = c.req.param("action") as "withdraw" | "promote" | "edit";
+	if (!["withdraw", "promote", "edit"].includes(action))
+		throw notFound("no such endpoint");
+	const b = (await jsonBody(c.req.raw)) as {
+		body?: unknown;
+		assertion?: unknown;
+	};
+	const r = await queueAct(raw, msgId, action, b?.body, () =>
+		requireActing(
+			c.req.raw,
+			`queue.${action}`,
+			{ agent: raw },
+			{ messageId: msgId },
+			b?.assertion,
+		),
+	);
+	refreshAllStreams();
+	return c.json(r);
+});
+
+app.get("/diagnostics", (c) => c.json(diagnosticsList()));
+app.get("/diagnostics/:id", async (c) => {
+	const refresh = c.req.query("refresh") ?? null;
+	if (refresh !== null && refresh !== "0" && refresh !== "1")
+		throw badRequest("refresh: 0 or 1");
+	const note = clientErrorNote(clientErrorState.tracker.summary());
+	const m = await machineDiagnostics(
+		c.req.param("id"),
+		note ? [{ group: "daemon", level: "note", ...note }] : [],
+	);
+	if (!m) throw notFound("no such machine in the pool");
+	return c.json(m);
+});
+
+app.get("/usage", (c) => {
+	const period = c.req.query("period") ?? "7d";
+	if (!["24h", "7d", "30d", "90d"].includes(period))
+		throw badRequest("period: 24h, 7d, 30d or 90d");
+	return c.json(
+		usageReport(period as UsagePeriod, Number(c.req.query("tz") ?? 0) || 0),
+	);
+});
+app.get("/agents/:id/usage", (c) =>
+	c.json(agentUsage(agentOr404(c.req.param("id")))),
+);
+app.put("/usage/prices", async (c) => {
+	const b = (await jsonBody(c.req.raw)) as {
+		model?: string;
+		price?: Record<string, number> | null;
+	};
+	if (!b.model || b.price === undefined) throw badRequest("model, price");
+	try {
+		return c.json(setPrice(b.model, b.price));
+	} catch (e) {
+		throw badRequest((e as Error).message);
+	}
+});
+app.get("/usage/limits", (c) => c.json(usageLimits()));
+app.put("/usage/limits", async (c) => {
+	try {
+		return c.json(setLimitSettings((await jsonBody(c.req.raw)) as object));
+	} catch (e) {
+		throw badRequest((e as Error).message);
+	}
+});
+
+app.post("/acting/options", async (c) => {
+	const body = (await jsonBody(c.req.raw)) as {
+		op?: string;
+		agent?: string;
+		machine?: string;
+		params?: unknown;
+	};
+	if (!body.op) throw badRequest("op: required");
+	const remote = body.agent ? !!splitAddress(body.agent) : !!body.machine;
+	if (!remote)
+		throw badRequest(
+			"an action on this machine uses your passkey session; no options needed",
+		);
+	const url = new URL(c.req.url);
+	return c.json(
+		await passkeys.actOptions(
+			LOGIN,
+			{ rpId: url.hostname, origins: [url.origin] },
+			{
+				op: body.op,
+				target: actTarget(body),
+				digest: actDigest(body.params ?? null),
+			},
+		),
+	);
+});
+
+mountObservatoryRoutes(app, requireSession, requireActing);
+mountTerminalRoutes(app, requireActing);
+
+app.post("/agents/:id/stop", (c) => {
+	if (!has("stop"))
+		throw new ApiError(
+			501,
+			"not_implemented",
+			"stopping agents is not available yet",
+		);
+	requireSession(c.req.raw);
+	const a = agentOr404(c.req.param("id"));
+	const running = a.status === "busy" || a.status === "needs-you";
+	if (running && !a.fixed) {
+		a.status = "idle";
+		a.statusSince = Date.now();
+	}
+	const r: StopResult = {
+		agentId: a.id,
+		result: running ? "interrupted" : "not-running",
+		via: "mock",
+	};
+	return c.json(r);
+});
+
+app.get("/push/key", (c) => c.json({ publicKey: vapid.publicKey }));
+for (const ep of ["subscribe", "unsubscribe"] as const) {
+	app.post(`/push/${ep}`, async (c) => {
+		requireSession(c.req.raw);
+		const b = (await jsonBody(c.req.raw)) as { endpoint?: string };
+		if (ep === "subscribe" && b.endpoint)
+			pushPrefs.set(b.endpoint, pushPrefs.get(b.endpoint) ?? {});
+		return c.json({ ok: true });
+	});
+}
+app.get("/push/turns/:token", (c) => {
+	const agentId = turnRefs.get(c.req.param("token"));
+	if (!agentId) throw notFound("that notification is too old");
+	return c.json({ agentId });
+});
+app.post("/push/settings", async (c) => {
+	const b = (await jsonBody(c.req.raw)) as {
+		endpoint?: string;
+		turns?: "off" | "errors" | "notify" | "sound" | "both";
+		inApp?: boolean;
+		previews?: boolean;
+		commandApprovals?: boolean;
+	};
+	if (typeof b.endpoint !== "string") throw badRequest("endpoint");
+	const held = pushPrefs.get(b.endpoint);
+	if (held) {
+		if (b.turns) held.turns = b.turns;
+		if (typeof b.inApp === "boolean") held.inApp = b.inApp;
+		if (typeof b.previews === "boolean") held.previews = b.previews;
+		if (typeof b.commandApprovals === "boolean")
+			held.commandApprovals = b.commandApprovals;
+	}
+	return c.json({
+		subscribed: !!held,
+		chosen: held?.turns !== undefined,
+		turns: held?.turns ?? b.turns ?? "errors",
+		inApp: held?.inApp ?? b.inApp ?? true,
+		previews: held?.previews ?? b.previews ?? true,
+		commandApprovals: held?.commandApprovals ?? b.commandApprovals ?? false,
+	});
+});
+
+// Approvals & passkeys
+const requireApprovals = () => {
+	if (!has("approvals"))
+		throw new ApiError(
+			501,
+			"not_implemented",
+			"approvals are not available yet",
+		);
+};
+app.post("/passkeys/register/options", async (c) => {
+	requireApprovals();
+	const url = new URL(c.req.url);
+	const body = (await jsonBody(c.req.raw)) as { label?: string };
+	return c.json({
+		options: await passkeys.registrationOptions(
+			LOGIN,
+			{ rpId: url.hostname, origins: [url.origin] },
+			{ label: String(body.label ?? "browser") },
+		),
+	});
+});
+app.post("/passkeys/register/verify", async (c) => {
+	requireApprovals();
+	const url = new URL(c.req.url);
+	const body = (await jsonBody(c.req.raw)) as { response?: unknown };
+	const info = await passkeys.verifyRegistration(
+		LOGIN,
+		{ rpId: url.hostname, origins: [url.origin] },
+		body.response,
+	);
+	security("passkey-added", `New passkey '${info.label}' added on studio`);
+	return c.json({
+		...info,
+		...userSessions.issue(LOGIN, info.label, deviceOf(c.req.raw)),
+	});
+});
+app.get("/passkeys", (c) => {
+	requireApprovals();
+	return c.json({ items: passkeys.list() });
+});
+app.post("/passkeys/:id/remove", (c) => {
+	requireApprovals();
+	requireSession(c.req.raw);
+	const id = c.req.param("id");
+	const label = passkeys.list().find((k) => k.id === id)?.label;
+	if (!passkeys.remove(id)) throw notFound("no such passkey");
+	security("passkey-removed", `Passkey '${label}' removed on studio`);
+	return c.json({ ok: true });
+});
+app.get("/approvals/:id", (c) => {
+	requireApprovals();
+	return c.json(findApproval(c.req.param("id")).approval);
+});
+
+async function handleApprovalAction(
+	req: Request,
+	id: string,
+	action: "options" | "decide",
+) {
+	requireApprovals();
+	const { agent, approval } = findApproval(id);
 	const body = (await jsonBody(req)) as {
 		decision?: ApprovalDecision;
 		note?: string;
@@ -1585,92 +2446,168 @@ async function approvalRoute(
 			throw badRequest((e as Error).message);
 		}
 	}
-	if (POST && seg[2] === "options") {
+	const url = new URL(req.url);
+	const rp = { rpId: url.hostname, origins: [url.origin] };
+	if (action === "options") {
 		if (approval.outcome)
 			throw new ApiError(409, "decided", approval.outcome, { approval });
 		if (!passkeys.has(LOGIN, rp)) return json({ register: true });
-		const options = await passkeys.assertionOptions(
-			LOGIN,
-			rp,
-			binding(approval, decision, body.note, answer),
-		);
-		return json({ options });
-	}
-	if (POST && seg[2] === "decide") {
-		if (approval.outcome) return json({ won: false, approval });
-		// Like the daemon: a local prompt may be decided with the request's
-		// passkey session, bound to the card's input hash (and listed rules).
-		const signed =
-			body.assertion === undefined
-				? sessionSigner(req, approval, decision, body)
-				: await passkeys.verifyAssertion(
-						LOGIN,
-						rp,
-						binding(approval, decision, body.note, answer),
-						body.assertion,
-					);
-		rtTouch(agent);
-		// Like the daemon: the device that proved (this request's node), not
-		// the passkey's label (a synced passkey keeps its first device's name).
-		const signer = {
-			method:
-				signed.method === "passkey session"
-					? signed.method
-					: proverMethod(me.os),
-			device: proverLabel(me) ?? "browser",
-		};
-		if (answer) {
-			const t = new Date().toLocaleTimeString([], {
-				hour: "2-digit",
-				minute: "2-digit",
-			});
-			const done: Approval = {
-				...approval,
-				answer,
-				state: answerApproves(answer, approval.prompt ?? null)
-					? "allowed"
-					: "denied",
-				outcome: `${answerLabel(answer, approval.prompt ?? null)} by You · ${signer.method} on ${signer.device} · ${t}`,
-			};
-			// Kept (decided) so a second answer from another device loses.
-			agent.approval = done;
-			agent.needs = undefined;
-			agent.status = "busy";
-			agent.statusSince = Date.now();
-			pushApproval(done);
-			broadcastAttention();
-			return json({ won: true, approval: done });
-		}
-		const t = new Date().toLocaleTimeString([], {
-			hour: "2-digit",
-			minute: "2-digit",
+		return json({
+			options: await passkeys.assertionOptions(
+				LOGIN,
+				rp,
+				binding(approval, decision, body.note, answer),
+			),
 		});
-		const what =
-			decision === "deny"
-				? "Denied"
-				: decision === "allow-session"
-					? "Allowed for session"
-					: "Allowed once";
+	}
+	if (approval.outcome) return json({ won: false, approval });
+	const me = deviceOf(req);
+	const signed =
+		body.assertion === undefined
+			? sessionSigner(req, approval, decision, body)
+			: await passkeys.verifyAssertion(
+					LOGIN,
+					rp,
+					binding(approval, decision, body.note, answer),
+					body.assertion,
+				);
+	rtTouch(agent);
+	const signer = {
+		method:
+			signed.method === "passkey session" ? signed.method : proverMethod(me.os),
+		device: proverLabel(me) ?? "browser",
+	};
+	const t = new Date().toLocaleTimeString([], {
+		hour: "2-digit",
+		minute: "2-digit",
+	});
+	if (answer) {
 		const done: Approval = {
 			...approval,
-			state: decision === "deny" ? "denied" : "allowed",
-			outcome: `${what} by You · ${signer.method} on ${signer.device} · ${t}`,
+			answer,
+			state: answerApproves(answer, approval.prompt ?? null)
+				? "allowed"
+				: "denied",
+			outcome: `${answerLabel(answer, approval.prompt ?? null)} by You · ${signer.method} on ${signer.device} · ${t}`,
 		};
-		// The studio fixture always needs you, so every run (and screenshot) sees it pending.
-		if (agent !== FIX.auth) {
-			agent.status = "busy";
-			agent.needs = undefined;
-			agent.approval = undefined;
-			agent.statusSince = Date.now();
-			pushApproval(done);
-		}
+		agent.approval = done;
+		agent.needs = undefined;
+		agent.status = "busy";
+		agent.statusSince = Date.now();
+		pushApproval(done);
 		broadcastAttention();
 		return json({ won: true, approval: done });
 	}
-	throw notFound("no such endpoint");
+	const what =
+		decision === "deny"
+			? "Denied"
+			: decision === "allow-session"
+				? "Allowed for session"
+				: "Allowed once";
+	const done: Approval = {
+		...approval,
+		state: decision === "deny" ? "denied" : "allowed",
+		outcome: `${what} by You · ${signer.method} on ${signer.device} · ${t}`,
+	};
+	if (agent !== FIX.auth) {
+		agent.status = "busy";
+		agent.needs = undefined;
+		agent.approval = undefined;
+		agent.statusSince = Date.now();
+		pushApproval(done);
+	}
+	broadcastAttention();
+	return json({ won: true, approval: done });
 }
 
-// ------------------------------------------------------------------ HTTP
+for (const action of ["options", "decide"] as const)
+	app.post(`/approvals/:id/${action}`, (c) =>
+		handleApprovalAction(c.req.raw, c.req.param("id"), action),
+	);
+
+app.get("/facets", (c) => {
+	const q = new URL(c.req.url).searchParams;
+	return c.json(
+		facets(
+			q.get("selector"),
+			enumParam(q, "facet", FACET_KEYS),
+			q.get("q"),
+			intParam(q, "top", 8, 100),
+		),
+	);
+});
+app.get("/search", (c) => c.json(search(c.req.query("q") ?? "")));
+app.get("/sessions/saved", (c) => c.json({ items: [] }));
+app.get("/search/messages", (c) => {
+	const text = c.req.query("q") ?? "";
+	if (text.length > 200) throw badRequest("q: too long");
+	if (c.req.query("saved") === "1")
+		return c.json({ q: text, hits: [], agents: [] });
+	const one = c.req.query("agent");
+	if (one) {
+		const a = agentOr404(subagentById(one)?.parentId ?? one);
+		const link = machineByName.get(a.machineId)?.link;
+		if (link === "asleep" || link === "daemon-down")
+			throw new ApiError(504, "unreachable", `${a.machine} is unreachable`, {
+				machine: a.machine,
+			});
+	}
+	return c.json(
+		searchMessages(text, agents, {
+			row,
+			...(one ? { agent: one } : {}),
+			unreachable: (a) => {
+				const link = machineByName.get(a.machineId)?.link;
+				return link === "asleep" || link === "daemon-down";
+			},
+		}),
+	);
+});
+
+app.post("/send", async (c) => {
+	const input = subagentSend(parseSend(await jsonBody(c.req.raw)));
+	return c.json(doSend({ ...input, proven: sessionOf(c.req.raw) !== null }));
+});
+
+app.get("/messages/:id/receipts", (c) => {
+	const id = c.req.param("id");
+	const s = sent.get(id);
+	if (!s) throw notFound(`no message ${id}`);
+	const q = new URL(c.req.url).searchParams;
+	return c.json(
+		receiptsOf(s, {
+			state: enumParam(
+				q,
+				"state",
+				Object.keys(RECEIPT_ORDER) as ReceiptState[],
+			),
+			cursor: q.get("cursor"),
+			limit: intParam(q, "limit", 100, 500),
+		}),
+	);
+});
+
+app.put("/subscriptions/:id", async (c) => {
+	const sub = parseSubscription(await jsonBody(c.req.raw));
+	const s = streams.get(c.req.param("id"));
+	if (!s) {
+		if (c.req.query("ifOpen") === "1") return c.json({ ok: false });
+		throw notFound("no such stream; open /events again");
+	}
+	setSubscription(s, sub);
+	return c.json({ ok: true });
+});
+
+app.get("/qr", () => {
+	return new Response("<svg xmlns='http://www.w3.org/2000/svg'/>", {
+		headers: { "Content-Type": "image/svg+xml; charset=utf-8" },
+	});
+});
+
+mountFlightDeckRoutes(app, requireActing);
+mountRoomsRoutes(app);
+
+app.get("/events", (c) => openStream(c.req.raw));
 
 const SECURITY_HEADERS: Record<string, string> = {
 	"Content-Security-Policy": CSP,
@@ -1680,1135 +2617,8 @@ const SECURITY_HEADERS: Record<string, string> = {
 	"Cross-Origin-Opener-Policy": "same-origin",
 };
 
-setRoomsRowHelper(row);
-setSseDeps({
-	attention,
-	treeNodes,
-	childNodes,
-	row,
-	matching,
-	wakeTotals,
-	sortAgents,
-	sent,
-	receiptsOf: receiptsOf as never,
-	advanceReceipts,
-});
-
-const backdoorDeps = {
-	requireActing,
-	deviceOf,
-	passkeys,
-	userSessions,
-	sessionMeta,
-	pushPrefs,
-	pushApproval,
-	sent,
-};
-
-async function route(
-	req: Request,
-	url: URL,
-	faulted = false,
-): Promise<Response> {
-	const path = url.pathname.slice("/api/v1".length);
-	const sameOrigin = req.headers.get("sec-fetch-site") === "same-origin";
-	const exempt =
-		(req.method === "GET" &&
-			(path === "/hello" ||
-				(sameOrigin &&
-					(path === "/events" ||
-						path === "/qr" ||
-						/^\/hitl\/[^/]+\/visual$/.test(path))))) ||
-		(req.method === "POST" && sameOrigin && path === "/client-errors");
-	if (req.headers.get("x-pulsar") !== "1" && !exempt)
-		throw new ApiError(
-			403,
-			"missing_header",
-			"API calls need the X-Pulsar: 1 header",
-		);
-	const q = url.searchParams;
-	const seg = path.split("/").filter(Boolean).map(decodeURIComponent);
-	const GET = req.method === "GET";
-	const POST = req.method === "POST";
-	const PUT = req.method === "PUT";
-	const PATCH = req.method === "PATCH";
-	const DELETE = req.method === "DELETE";
-
-	if (path.startsWith("/__mock/") || path === "/client-errors") {
-		const mockEarly =
-			path === "/__mock/identity" ||
-			path === "/__mock/faults" ||
-			path === "/__mock/release" ||
-			path === "/__mock/transcript-frames" ||
-			path === "/__mock/held";
-		if (mockEarly) {
-			const res = await handleBackdoorRoutes({
-				req,
-				path,
-				q,
-				GET,
-				POST,
-				deps: backdoorDeps,
-			});
-			if (res) return res;
-		}
-	}
-
-	const fault =
-		faulted || path.startsWith("/__mock/") ? null : faultFor(req, path);
-	if (fault) {
-		if (fault.hold) {
-			const h = holdFor(fault.hold);
-			h.waiting++;
-			await h.gate;
-			h.waiting--;
-		}
-		if (fault.beforeMs) await Bun.sleep(fault.beforeMs);
-		if (fault.fail) throw faultError(fault.fail);
-		if (fault.afterMs || fault.failAfter) {
-			const res = await route(req, url, true);
-			if (fault.afterMs) await Bun.sleep(fault.afterMs);
-			if (fault.failAfter) throw faultError(fault.failAfter);
-			return res;
-		}
-	}
-	if (
-		identityState.left > 0 &&
-		!path.startsWith("/__mock/") &&
-		(!identityState.eventsOnly || path === "/events")
-	) {
-		identityState.left--;
-		return new Response(
-			JSON.stringify({
-				error: {
-					code: "identity_unavailable",
-					message: "the Tailscale identity lookup timed out; try again",
-				},
-			}),
-			{
-				status: 503,
-				headers: { "Content-Type": "application/json", "Retry-After": "1" },
-			},
-		);
-	}
-
-	const backdoorRes = await handleBackdoorRoutes({
-		req,
-		path,
-		q,
-		GET,
-		POST,
-		deps: backdoorDeps,
-	});
-	if (backdoorRes) return backdoorRes;
-
-	const buildMockHello = () => {
-		const rp = { rpId: url.hostname, origins: [url.origin] };
-		const me = deviceOf(req);
-		return {
-			...hello(),
-			...(process.env.PULSAR_E2E_TOKEN
-				? { e2eToken: process.env.PULSAR_E2E_TOKEN }
-				: {}),
-			you: { login: LOGIN, node: me.node, name: me.name },
-			session: sessionOf(req),
-			canSession: passkeys.has(LOGIN, rp),
-			persistSession: !me.pulsarNode,
-			...(servedBuild() ? { webBuild: servedBuild() } : {}),
-		};
-	};
-	if (GET && path === "/hello") return json(buildMockHello());
-	if (GET && path === "/bootstrap") {
-		const group =
-			enumParam(q, "group", ["machines", "projects"] as const) ?? "machines";
-		const sort = enumParam(q, "sort", TREE_SORTS);
-		const tree = page(
-			treeNodes(group, q.get("filter"), sort),
-			q.get("cursor"),
-			intParam(q, "limit", 50, 500),
-		);
-		const recent = {
-			items: sortAgents(
-				agents.filter((a) => a.status !== "offline" && !a.softArchived),
-				"recent",
-			)
-				.slice(0, 10)
-				.map(row),
-		};
-		return json({
-			hello: buildMockHello(),
-			tree,
-			attention: attention(),
-			recent,
-		});
-	}
-	if (POST && (path === "/session/options" || path === "/session/verify")) {
-		const rp = { rpId: url.hostname, origins: [url.origin] };
-		const body = (await jsonBody(req)) as {
-			device?: string;
-			requestId?: string;
-			assertion?: unknown;
-		};
-		try {
-			const me = deviceOf(req);
-			return json(
-				path === "/session/options"
-					? await userSessions.options(LOGIN, rp, body.device, me.nodeId)
-					: await userSessions.verify(
-							LOGIN,
-							rp,
-							{ requestId: body.requestId, assertion: body.assertion },
-							me,
-						),
-			);
-		} catch (e) {
-			if (e instanceof RpcError)
-				throw new ApiError(RPC_STATUS[e.code] ?? 400, e.code, e.message);
-			throw e;
-		}
-	}
-	if (GET && path === "/sessions")
-		return json({ sessions: userSessions.list(LOGIN) });
-	if (POST && seg[0] === "sessions" && seg[2] === "revoke") {
-		if (!userSessions.revoke(LOGIN, seg[1]!)) throw notFound("no such session");
-		return json({ ok: true });
-	}
-	if (GET && path === "/tree") {
-		const group =
-			enumParam(q, "group", ["machines", "projects"] as const) ?? "machines";
-		const sort = enumParam(q, "sort", TREE_SORTS);
-		return json(
-			page(
-				treeNodes(group, q.get("filter"), sort),
-				q.get("cursor"),
-				intParam(q, "limit", 50, 500),
-			),
-		);
-	}
-	if (GET && seg[0] === "tree" && seg[2] === "children" && seg.length === 3) {
-		const sort = enumParam(q, "sort", TREE_SORTS);
-		return json(
-			page(
-				childNodes(seg[1]!, q.get("filter"), sort),
-				q.get("cursor"),
-				intParam(q, "limit", 100, 1000),
-			),
-		);
-	}
-	if (GET && path === "/catch-up")
-		return json({
-			requests: attention().items,
-			items: agents
-				.filter(
-					(a) =>
-						a.status === "idle" &&
-						(a.rollingSummary || a.activity) &&
-						(mockRead.get(a.id) ?? 0) < a.lastActive,
-				)
-				.map((a) => ({
-					id: a.id,
-					name: a.name,
-					project: a.project,
-					machine: a.machine,
-					at: a.lastActive,
-					text: a.rollingSummary ?? a.activity,
-					files: 0,
-				})),
-		});
-	if (POST && path === "/catch-up/read") {
-		const { id, at } = (await req.json()) as { id: string; at: number };
-		mockRead.set(id, Math.max(at, mockRead.get(id) ?? 0));
-		return json({ ok: true });
-	}
-	if (GET && path === "/project-overlaps")
-		return json({ items: [], skipped: 0 });
-	if (GET && path === "/attention") return json(attention());
-	if (GET && path === "/recent")
-		return json({
-			items: sortAgents(
-				agents.filter((a) => a.status !== "offline" && !a.softArchived),
-				"recent",
-			)
-				.slice(0, intParam(q, "limit", 10, 50))
-				.map(row),
-		});
-	if (GET && path === "/agents") {
-		const sort = enumParam(q, "sort", AGENT_SORTS) ?? "attention";
-		const archived =
-			enumParam(q, "archived", ["exclude", "include", "only"] as const) ??
-			"exclude";
-		let filtered = matching(q.get("selector"), archived !== "exclude");
-		if (archived === "exclude")
-			filtered = filtered.filter((a) => !a.softArchived);
-		else if (archived === "only")
-			filtered = filtered.filter((a) => !!a.softArchived);
-		const all = sortAgents(filtered, sort);
-		const p = page(all, q.get("cursor"), intParam(q, "limit", 50, 500));
-		const body: AgentsPage = {
-			...p,
-			items: p.items.map(row),
-			machines: new Set(all.map((a) => a.machineId)).size,
-			totals: wakeTotals(all),
-		};
-		return json(body);
-	}
-	// Subagents: never in /agents; their own list, page and transcript.
-	if (
-		GET &&
-		seg[0] === "agents" &&
-		seg[2] === "subagents" &&
-		seg.length === 3
-	) {
-		const a = agentOr404(seg[1]!);
-		return json(
-			subagentList(a.id) ?? { agentId: a.id, items: [], total: 0, running: 0 },
-		);
-	}
-	if (GET && seg[0] === "subagents" && seg.length === 2) {
-		const sub = subagentById(seg[1]!);
-		if (!sub) throw notFound(`no subagent ${seg[1]}`);
-		return json(sub);
-	}
-	if (
-		GET &&
-		seg[0] === "agents" &&
-		seg[2] === "transcript" &&
-		seg.length === 3 &&
-		seg[1]!.includes("/sub:")
-	) {
-		const t = subagentTranscript(seg[1]!);
-		if (!t) throw notFound(`no agent ${seg[1]}`);
-		return json(t);
-	}
-	if (GET && seg[0] === "agents" && seg.length === 2) {
-		const a = agentOr404(seg[1]!);
-		if (a.status === "offline") throw notFound(`no agent ${seg[1]}`);
-		return json(row(a));
-	}
-	// Images: same-origin, X-Pulsar required; 404 unknown id, 415 disallowed type.
-	if (
-		GET &&
-		seg[0] === "agents" &&
-		seg[2] === "transcript" &&
-		seg[3] === "images" &&
-		seg[4]
-	) {
-		const a = agentOr404(seg[1]!);
-		const owner = findImage(a, seg[4]);
-		if (!owner) throw notFound(`no image ${seg[4]}`);
-		if (seg[4].endsWith("#img9"))
-			throw new ApiError(
-				415,
-				"unsupported_media",
-				"only PNG, JPEG, GIF and WebP images are served",
-			);
-		if (seg[4].includes("#doc"))
-			return new Response(SAMPLE_PDF, {
-				headers: {
-					"Content-Type": "application/pdf",
-					"Content-Disposition": "inline",
-					"X-Content-Type-Options": "nosniff",
-					"Content-Security-Policy": "sandbox; default-src 'none'",
-				},
-			});
-		return new Response(owner.role === "tool" ? SCREENSHOT : CHART, {
-			headers: {
-				"Content-Type": "image/png",
-				"Content-Disposition": "inline",
-				"Cache-Control": "private, max-age=3600",
-			},
-		});
-	}
-	if (
-		GET &&
-		seg[0] === "agents" &&
-		seg[2] === "transcript" &&
-		seg.length === 3
-	) {
-		const a = agentOr404(seg[1]!);
-		const held = transcriptHolds.get(a.id);
-		if (held)
-			return json({
-				events: [],
-				cursor: null,
-				available: false,
-				missing: held,
-			});
-		if (!a.hasTranscript)
-			return json({
-				events: [],
-				cursor: null,
-				available: false,
-				missing: "unsupported",
-			});
-		const m = machineByName.get(a.machineId)!;
-		// Simulated federation: a sleeping machine can't serve its transcripts.
-		if (m.link === "asleep" || m.link === "daemon-down")
-			throw new ApiError(504, "unreachable", `${a.machine} is unreachable`, {
-				machine: a.machine,
-			});
-		const cursor = q.get("cursor");
-		if (cursor !== null && !/^\d+$/.test(cursor))
-			throw new ApiError(400, "bad_cursor", "bad cursor");
-		return json(transcriptPage(a, cursor));
-	}
-	if (GET && seg[0] === "agents" && seg[2] === "changes") {
-		const id = seg[1]!;
-		const child = subagentById(id);
-		const owner = agentOr404(child?.canReadChanges ? child.parentId : id);
-		const a = child ? { ...owner, id, name: child.name } : owner;
-		const mode = q.get("mode") ?? "worktree";
-		if (mode !== "worktree" && mode !== "base")
-			throw badRequest("mode: expected worktree or base");
-		if (seg.length === 3) return json(changesSummary(a, mode));
-		if (seg[3] === "file" && seg.length === 4) {
-			const path = q.get("path");
-			if (!path) throw badRequest("path: required");
-			const d = changeFile(a, mode, path);
-			if (!d) throw notFound(`no change to ${path}`);
-			return json(d);
-		}
-	}
-	// Attachments: the manifest is the acting op; then each file's bytes.
-	if (seg[0] === "agents" && seg[2] === "attachments") {
-		const id = seg[1]!;
-		const child = subagentById(id);
-		if (child?.messaging.mode !== "direct" || child.state === "done")
-			agentOr404(id);
-		try {
-			if (POST && seg.length === 3) {
-				const b = (await jsonBody(req)) as {
-					manifest?: unknown;
-					assertion?: unknown;
-				};
-				await requireActing(
-					req,
-					"attachments.upload",
-					{ agent: id },
-					b.manifest ?? null,
-					b.assertion,
-				);
-				return json(openUpload(id, b.manifest));
-			}
-			if (GET && seg.length === 5)
-				return json(fileProgress(id, seg[3]!, Number(seg[4])));
-			if (req.method === "PUT" && seg.length === 5) {
-				const offset = req.headers.get("Upload-Offset");
-				return json(
-					putFile(
-						id,
-						seg[3]!,
-						Number(seg[4]),
-						new Uint8Array(await req.arrayBuffer()),
-						offset === null ? undefined : Number(offset),
-					),
-				);
-			}
-		} catch (e) {
-			if (e instanceof RpcError)
-				throw new ApiError(ATTACH_STATUS[e.code] ?? 400, e.code, e.message);
-			throw e;
-		}
-	}
-	if (GET && seg[0] === "agents" && seg[2] === "files" && seg.length === 3) {
-		const id = seg[1]!;
-		const child = subagentById(id);
-		if (!child) agentOr404(id);
-		return json({
-			agent: id,
-			available: true,
-			items: searchFiles(q.get("q") ?? ""),
-		});
-	}
-	// The file viewer & editor (web/mock/files.ts): reads + optimistic hash-guarded writes.
-	if (GET && seg[0] === "agents" && seg[2] === "files" && seg.length === 4) {
-		const id = seg[1]!;
-		if (!subagentById(id)?.cwd) agentOr404(id);
-		if (seg[3] === "tree") return json(mockTree(id, q.get("path") ?? ""));
-		if (seg[3] === "content") {
-			const path = q.get("path");
-			if (!path) throw badRequest("path: required");
-			if (q.get("raw") !== "1") {
-				const base = mockContent(id, path, q.get("reveal") === "1");
-				const edited = fileEdits.get(`${id}\0${path}`);
-				if (edited !== undefined && !looksSecret(path)) {
-					return json({
-						agent: id,
-						path,
-						available: true,
-						kind: "text" as const,
-						size: Buffer.byteLength(edited, "utf8"),
-						repoPath: path,
-						text: edited,
-						hash: sha256(edited),
-					});
-				}
-				if (
-					base.available &&
-					base.kind === "text" &&
-					!base.truncated &&
-					typeof base.text === "string"
-				) {
-					return json({ ...base, hash: sha256(base.text) });
-				}
-				return json(base);
-			}
-			const image = mockImage(path);
-			if (!image)
-				throw new ApiError(
-					415,
-					"unsupported_media",
-					"the file is not an image",
-				);
-			return new Response(image as Uint8Array<ArrayBuffer>, {
-				headers: {
-					"Content-Type": "image/png",
-					"Content-Disposition": "inline",
-					"X-Content-Type-Options": "nosniff",
-					"Content-Security-Policy": "sandbox; default-src 'none'",
-				},
-			});
-		}
-	}
-	if (
-		POST &&
-		seg[0] === "agents" &&
-		seg[2] === "files" &&
-		seg[3] === "write" &&
-		seg.length === 4
-	) {
-		const id = seg[1]!;
-		if (!subagentById(id)?.cwd) agentOr404(id);
-		const body = await jsonBody(req);
-		if (!body || typeof body !== "object" || Array.isArray(body))
-			throw badRequest("the body must be an object");
-		const { assertion, ...rest } = body as Record<string, unknown>;
-		let p: ReturnType<typeof fileWriteParams>;
-		try {
-			p = fileWriteParams(rest);
-		} catch (e) {
-			if (e instanceof RpcError)
-				throw new ApiError(RPC_STATUS[e.code] ?? 400, e.code, e.message);
-			throw e;
-		}
-		await requireActing(req, "files.write", { agent: id }, rest, assertion);
-		if (p.path.split("/").includes(".git") || looksSecret(p.path))
-			throw new ApiError(
-				403,
-				"forbidden",
-				"Refusing to write to a protected or secret file.",
-			);
-		const key = `${id}\0${p.path}`;
-		const edited = fileEdits.get(key);
-		const existing =
-			edited !== undefined
-				? { kind: "text", text: edited }
-				: mockContent(id, p.path, true);
-		const currentHash =
-			existing.kind === "text" && typeof existing.text === "string"
-				? sha256(existing.text)
-				: null;
-		if (
-			p.expectedHash &&
-			currentHash &&
-			p.expectedHash !== currentHash &&
-			!p.force
-		)
-			throw new ApiError(
-				409,
-				"conflict",
-				"File changed on disk since you loaded it.",
-			);
-		fileEdits.set(key, p.content);
-		const res: FileWriteResult = {
-			path: p.path,
-			size: Buffer.byteLength(p.content, "utf8"),
-			hash: sha256(p.content),
-			savedAt: Date.now(),
-		};
-		return json(res);
-	}
-	// New agent (features/launch): web/mock/launch.ts.
-	const launched = await launchRoute(req, url, seg, {
-		requireActing,
-		broadcast: (s) => {
-			for (const st of streams.values()) write(st, "launch", s);
-		},
-		local: LOCAL,
-		error: (status, code, message) => new ApiError(status, code, message),
-		stepMs: Number(process.env.PULSAR_MOCK_LAUNCH_MS ?? 600),
-	});
-	if (launched !== null) return json(launched);
-	// PR review (web/mock/prreview.ts): reads, and the four acting ops.
-	if (
-		seg[0] === "agents" &&
-		seg[2] === "git" &&
-		(["review", "comment", "reply", "resolve"].includes(seg[3]!) ||
-			(seg[3] === "review" && seg[4] === "file"))
-	) {
-		const raw = seg[1]!;
-		const a = agentOr404(
-			raw.includes("/") ? raw.slice(raw.indexOf("/") + 1) : raw,
-		);
-		try {
-			if (GET && seg[3] === "review" && seg.length === 4)
-				return json(prReview(a));
-			if (GET && seg[3] === "review" && seg[4] === "file") {
-				const p = url.searchParams.get("path");
-				if (!p) throw badRequest("path: required");
-				return json(prReviewFile(a, p));
-			}
-			if (POST && seg.length === 4) {
-				const body = await jsonBody(req);
-				if (!body || typeof body !== "object" || Array.isArray(body))
-					throw badRequest("the body must be an object");
-				const { assertion, ...params } = body as Record<string, unknown>;
-				await requireActing(
-					req,
-					`git.${seg[3]}`,
-					{ agent: raw },
-					params,
-					assertion,
-				);
-				return json(prReviewAct(a, seg[3]!, params));
-			}
-		} catch (e) {
-			if (e instanceof GitMockError)
-				throw new ApiError(e.status, e.code, e.message);
-			throw e;
-		}
-	}
-	// Mock only: the gh account wrote the PR or not; fail the next write.
-	// Git actions (web/mock/git.ts). An agent address (`<machine>/<id>`)
-	// stands for an agent on another machine: its acts need that machine's
-	// passkey check, like the daemon's home-node proof.
-	if (seg[0] === "agents" && seg[2] === "git" && seg.length === 4) {
-		const raw = seg[1]!;
-		const a = agentOr404(
-			raw.includes("/") ? raw.slice(raw.indexOf("/") + 1) : raw,
-		);
-		try {
-			if (GET && seg[3] === "status")
-				return json(gitStatus(a, changesSummary(a, "worktree")));
-			if (GET && seg[3] === "pr") return json(gitPrDetails(a));
-			if (POST && seg[3] === "suggest") {
-				const body = (await jsonBody(req)) as { kind?: unknown } | null;
-				const kind = body?.kind === "pr" ? "pr" : "commit";
-				const suggested: GitSuggestResult =
-					kind === "pr"
-						? {
-								source: mockIntegrationsState.value.llm.configured
-									? "llm"
-									: "heuristic",
-								...(mockIntegrationsState.value.llm.configured
-									? { model: mockIntegrationsState.value.llm.model }
-									: {}),
-								title: "Fix token refresh race with logout",
-								body: "## Summary\n- Serialize token refresh with Mutex\n- Prevent stale session writes on logout",
-							}
-						: {
-								source: mockIntegrationsState.value.llm.configured
-									? "llm"
-									: "heuristic",
-								...(mockIntegrationsState.value.llm.configured
-									? {
-											model: mockIntegrationsState.value.llm.model,
-											message:
-												"fix(auth): serialize token refresh to avoid logout race",
-										}
-									: { message: "Update auth refresh and tests" }),
-							};
-				return json(suggested);
-			}
-			if (POST && seg[3] === "merge") {
-				const body = await jsonBody(req);
-				if (!body || typeof body !== "object" || Array.isArray(body))
-					throw badRequest("the body must be an object");
-				const { assertion, ...params } = body as Record<string, unknown>;
-				await requireActing(
-					req,
-					"git.merge",
-					{ agent: raw },
-					params,
-					assertion,
-				);
-				const method =
-					params.method === "merge" ||
-					params.method === "rebase" ||
-					params.method === "squash"
-						? params.method
-						: "squash";
-				const status = gitStatus(a, changesSummary(a, "worktree"));
-				const prd = gitPrDetails(a);
-				const branch = status.branch;
-				if (!branch || status.onDefault)
-					throw new GitMockError(
-						409,
-						"git_refused",
-						"Switch to a feature branch before merging.",
-					);
-				const deleteBranch = params.deleteBranch !== false;
-				const removeWorktree = Boolean(params.removeWorktree);
-				if (prd.pr) {
-					gitControl(a, {
-						set: {
-							pr: { ...prd.pr, state: "merged" },
-						},
-					});
-				}
-				const res: GitMergeResult = {
-					ok: true,
-					method,
-					via: "gh",
-					branch,
-					target: status.defaultBranch ?? "main",
-					prNumber: prd.pr?.number ?? null,
-					branchDeleted: deleteBranch,
-					worktreeRemoved: removeWorktree,
-					message: prd.pr
-						? `Merged PR #${prd.pr.number} (${branch} -> ${status.defaultBranch ?? "main"})`
-						: `Merged ${branch} -> ${status.defaultBranch ?? "main"}`,
-				};
-				return json(res);
-			}
-			if (POST && ["commit", "push", "pr"].includes(seg[3]!)) {
-				const body = await jsonBody(req);
-				if (!body || typeof body !== "object" || Array.isArray(body))
-					throw badRequest("the body must be an object");
-				const { assertion, ...params } = body as Record<string, unknown>;
-				await requireActing(
-					req,
-					`git.${seg[3]}`,
-					{ agent: raw },
-					params,
-					assertion,
-				);
-				const s = changesSummary(a, "worktree");
-				if (!s.available)
-					throw new ApiError(
-						409,
-						"git_refused",
-						"The agent's folder is not a git worktree.",
-					);
-				if (seg[3] === "commit") return json(gitCommit(a, s, params));
-				if (seg[3] === "push") return json(gitPush(a, params));
-				return json(gitCreatePr(a, params));
-			}
-		} catch (e) {
-			if (e instanceof GitMockError)
-				throw new ApiError(e.status, e.code, e.message);
-			throw e;
-		}
-	}
-	if (
-		POST &&
-		seg[0] === "agents" &&
-		seg[2] === "controls" &&
-		seg[3] === "plan"
-	) {
-		const raw = seg[1]!;
-		const a = agentOr404(splitAddress(raw)?.localId ?? raw);
-		const { assertion, planId } = (await jsonBody(req)) as {
-			assertion?: unknown;
-			planId?: unknown;
-		};
-		if (typeof planId !== "string") throw badRequest("planId must be a string");
-		await requireActing(
-			req,
-			"agents.plan",
-			{ agent: raw },
-			{ planId },
-			assertion,
-		);
-		if (codexPlans.get(a.id)?.id !== planId || a.approval?.state === "pending")
-			return json({
-				agentId: raw,
-				result: "blocked",
-				via: "codex-app-server",
-				detail: "This plan is no longer available.",
-			});
-		codexPlans.delete(a.id);
-		return json({ agentId: raw, result: "ok", via: "codex-app-server" });
-	}
-	// Modes and slash commands (web/mock/controls.ts): reads, and two acting
-	// ops (Prove Human here, the home node's check for an address).
-	if (
-		seg[0] === "agents" &&
-		seg.length === 3 &&
-		["modes", "commands", "mode", "command"].includes(seg[2]!)
-	) {
-		const raw = seg[1]!;
-		const path = splitAddress(raw)?.localId ?? raw;
-		const child = subagentById(path);
-		const childCommand =
-			child?.canCommands && (seg[2] === "commands" || seg[2] === "command");
-		const a = childCommand ? null : agentOr404(path);
-		if (childCommand && GET && seg[2] === "commands")
-			return json({
-				agentId: raw,
-				harness: child.harness,
-				runnable: true,
-				commands: [
-					{
-						name: "child-check",
-						source: "agent",
-						skill: true,
-						description: "Child-only test skill",
-					},
-				],
-			});
-		if (GET && seg[2] === "modes") {
-			const codexPlan =
-				a?.approval?.state !== "pending" && codexPlans.get(path);
-			return json({ ...mockModes(a!), ...(codexPlan ? { codexPlan } : {}) });
-		}
-		if (GET && seg[2] === "commands") return json(mockCommands(a!));
-		if (POST && (seg[2] === "mode" || seg[2] === "command")) {
-			const key = seg[2] === "mode" ? "mode" : "line";
-			const body = await jsonBody(req);
-			if (!body || typeof body !== "object" || Array.isArray(body))
-				throw badRequest("the body must be an object");
-			const { assertion, ...rest } = body as Record<string, unknown>;
-			const value = rest[key];
-			if (typeof value !== "string")
-				throw badRequest(`${key} must be a string`);
-			await requireActing(
-				req,
-				seg[2] === "mode" ? "agents.mode" : "agents.command",
-				{ agent: raw },
-				{ [key]: value },
-				assertion,
-			);
-			if (childCommand) {
-				if (value.trim() !== "/child-check")
-					throw badRequest("unknown child command");
-				ranCommands.push({ agent: raw, line: value });
-				return json({ agentId: raw, result: "ok", via: "acp" });
-			}
-			return json(
-				seg[2] === "mode" ? mockSetMode(a!, value) : mockRun(a!, value),
-			);
-		}
-	}
-	if (GET && seg[0] === "agents" && seg[2] === "issue" && seg.length === 3) {
-		const raw = seg[1]!;
-		const a = agentOr404(
-			raw.includes("/") ? raw.slice(raw.indexOf("/") + 1) : raw,
-		);
-		return json(issueDetails(a, raw));
-	}
-	// Mock only: how gh answers the issue card next.
-	// The queue strip (web/mock/queue.ts). Someone else's message needs the
-	// acting check (Prove Human here, the home node's for an address).
-	if (seg[0] === "agents" && seg[2] === "queue") {
-		const raw = seg[1]!;
-		if (!subagentById(raw))
-			agentOr404(raw.includes("/") ? raw.slice(raw.indexOf("/") + 1) : raw);
-		try {
-			if (GET && seg.length === 3) return json(queueList(raw));
-			if (POST && seg.length === 5) {
-				const action = seg[4] as "withdraw" | "promote" | "edit";
-				if (!["withdraw", "promote", "edit"].includes(action))
-					throw notFound("no such endpoint");
-				const b = (await jsonBody(req)) as {
-					body?: unknown;
-					assertion?: unknown;
-				};
-				const r = await queueAct(raw, seg[3]!, action, b?.body, () =>
-					requireActing(
-						req,
-						`queue.${action}`,
-						{ agent: raw },
-						{ messageId: seg[3] },
-						b?.assertion,
-					),
-				);
-				for (const st of streams.values()) if (st.push) refresh(st);
-				return json(r);
-			}
-		} catch (e) {
-			if (e instanceof QueueMockError)
-				throw new ApiError(e.status, e.code, e.message);
-			throw e;
-		}
-	}
-	// Diagnostics: the pool at once, then each machine (web/mock/diagnostics.ts).
-	if (GET && path === "/diagnostics") return json(diagnosticsList());
-	if (GET && seg[0] === "diagnostics" && seg.length === 2) {
-		const refresh = q.get("refresh");
-		if (refresh !== null && refresh !== "0" && refresh !== "1")
-			throw badRequest("refresh: 0 or 1");
-		const note = clientErrorNote(clientErrorState.tracker.summary());
-		const m = await machineDiagnostics(
-			seg[1]!,
-			note ? [{ group: "daemon", level: "note", ...note }] : [],
-		);
-		if (!m) throw notFound("no such machine in the pool");
-		return json(m);
-	}
-	// Token usage (web/mock/usage.ts).
-	if (GET && path === "/usage") {
-		const period = q.get("period") ?? "7d";
-		if (!["24h", "7d", "30d", "90d"].includes(period))
-			throw badRequest("period: 24h, 7d, 30d or 90d");
-		return json(
-			usageReport(period as UsagePeriod, Number(q.get("tz") ?? 0) || 0),
-		);
-	}
-	if (GET && seg[0] === "agents" && seg[2] === "usage" && seg.length === 3)
-		return json(agentUsage(agentOr404(seg[1]!)));
-	if (PUT && path === "/usage/prices") {
-		const b = (await jsonBody(req)) as {
-			model?: string;
-			price?: Record<string, number> | null;
-		};
-		if (!b.model || b.price === undefined) throw badRequest("model, price");
-		try {
-			return json(setPrice(b.model, b.price));
-		} catch (e) {
-			throw badRequest((e as Error).message);
-		}
-	}
-	// Plan usage limits and when to warn (web/mock/usage.ts).
-	if (GET && path === "/usage/limits") return json(usageLimits());
-	if (PUT && path === "/usage/limits") {
-		try {
-			return json(setLimitSettings((await jsonBody(req)) as object));
-		} catch (e) {
-			throw badRequest((e as Error).message);
-		}
-	}
-	// Mock only: no usage at all, the defaults back, or other limit readings.
-	// The home node's challenge for an acting op on another machine.
-	if (POST && path === "/acting/options") {
-		const body = (await jsonBody(req)) as {
-			op?: string;
-			agent?: string;
-			machine?: string;
-			params?: unknown;
-		};
-		if (!body.op) throw badRequest("op: required");
-		const remote = body.agent ? !!splitAddress(body.agent) : !!body.machine;
-		if (!remote)
-			throw badRequest(
-				"an action on this machine uses your passkey session; no options needed",
-			);
-		const rp = { rpId: url.hostname, origins: [url.origin] };
-		return json(
-			await passkeys.actOptions(LOGIN, rp, {
-				op: body.op,
-				target: actTarget(body),
-				digest: actDigest(body.params ?? null),
-			}),
-		);
-	}
-	const obsRes = await handleObservatoryRoutes({
-		req,
-		path,
-		seg,
-		q,
-		GET,
-		POST,
-		PUT,
-		PATCH,
-		DELETE,
-		requireSession,
-		requireActing,
-	});
-	if (obsRes) return obsRes;
-
-	const termRes = await handleTerminalRoutes({
-		req,
-		seg,
-		GET,
-		POST,
-		DELETE,
-		requireActing,
-	});
-	if (termRes) return termRes;
-	if (POST && seg[0] === "agents" && seg[2] === "stop" && seg.length === 3) {
-		if (!has("stop"))
-			throw new ApiError(
-				501,
-				"not_implemented",
-				"stopping agents is not available yet",
-			);
-		requireSession(req);
-		const a = agentOr404(seg[1]!);
-		const running = a.status === "busy" || a.status === "needs-you";
-		if (running && !a.fixed) {
-			a.status = "idle";
-			a.statusSince = Date.now();
-		}
-		const r: StopResult = {
-			agentId: a.id,
-			result: running ? "interrupted" : "not-running",
-			via: "mock",
-		};
-		return json(r);
-	}
-	if (seg[0] === "push") {
-		if (GET && seg[1] === "key") return json({ publicKey: vapid.publicKey });
-		if (POST && (seg[1] === "subscribe" || seg[1] === "unsubscribe")) {
-			// Like the daemon: notifications on or off take a passkey session.
-			requireSession(req);
-			const b = (await jsonBody(req)) as { endpoint?: string };
-			if (seg[1] === "subscribe" && b.endpoint)
-				pushPrefs.set(b.endpoint, pushPrefs.get(b.endpoint) ?? {});
-			return json({ ok: true });
-		}
-		// The agent a finish/fail push was about (its payload has only a token).
-		if (GET && seg[1] === "turns" && seg[2]) {
-			const agentId = turnRefs.get(seg[2]);
-			if (!agentId) throw notFound("that notification is too old");
-			return json({ agentId });
-		}
-		// This browser's finish/fail settings, kept with its subscription.
-		if (POST && seg[1] === "settings") {
-			const b = (await jsonBody(req)) as {
-				endpoint?: string;
-				turns?: "off" | "errors" | "notify" | "sound" | "both";
-				inApp?: boolean;
-				previews?: boolean;
-				commandApprovals?: boolean;
-			};
-			if (typeof b.endpoint !== "string") throw badRequest("endpoint");
-			const held = pushPrefs.get(b.endpoint);
-			if (held) {
-				if (b.turns) held.turns = b.turns;
-				if (typeof b.inApp === "boolean") held.inApp = b.inApp;
-				if (typeof b.previews === "boolean") held.previews = b.previews;
-				if (typeof b.commandApprovals === "boolean")
-					held.commandApprovals = b.commandApprovals;
-			}
-			return json({
-				subscribed: !!held,
-				chosen: held?.turns !== undefined,
-				turns: held?.turns ?? b.turns ?? "errors",
-				inApp: held?.inApp ?? b.inApp ?? true,
-				previews: held?.previews ?? b.previews ?? true,
-				commandApprovals: held?.commandApprovals ?? b.commandApprovals ?? false,
-			});
-		}
-	}
-	if (seg[0] === "approvals" || seg[0] === "passkeys") {
-		if (!has("approvals"))
-			throw new ApiError(
-				501,
-				"not_implemented",
-				"approvals are not available yet",
-			);
-		try {
-			return await approvalRoute(req, url, seg, POST);
-		} catch (e) {
-			if (e instanceof RpcError)
-				throw new ApiError(
-					RPC_STATUS[e.code] ?? 400,
-					e.code,
-					e.message,
-					(e.data as Record<string, unknown>) ?? {},
-				);
-			throw e;
-		}
-	}
-	if (GET && path === "/facets") {
-		const facet = enumParam(q, "facet", FACET_KEYS);
-		return json(
-			facets(q.get("selector"), facet, q.get("q"), intParam(q, "top", 8, 100)),
-		);
-	}
-	if (GET && path === "/search") return json(search(q.get("q") ?? ""));
-	if (GET && path === "/sessions/saved") return json({ items: [] });
-	if (GET && path === "/search/messages") {
-		const text = q.get("q") ?? "";
-		if (text.length > 200)
-			throw new ApiError(400, "bad_request", "q: too long");
-		if (q.get("saved") === "1") return json({ q: text, hits: [], agents: [] });
-		const one = q.get("agent");
-		if (one) {
-			// Scoped searches run on the parent or child session’s home machine.
-			const a = agentOr404(subagentById(one)?.parentId ?? one);
-			const link = machineByName.get(a.machineId)?.link;
-			if (link === "asleep" || link === "daemon-down")
-				throw new ApiError(504, "unreachable", `${a.machine} is unreachable`, {
-					machine: a.machine,
-				});
-		}
-		return json(
-			searchMessages(text, agents, {
-				row,
-				...(one ? { agent: one } : {}),
-				unreachable: (a) => {
-					const link = machineByName.get(a.machineId)?.link;
-					return link === "asleep" || link === "daemon-down";
-				},
-			}),
-		);
-	}
-	if (POST && path === "/send") {
-		const input = subagentSend(parseSend(await jsonBody(req)));
-		return json(doSend({ ...input, proven: sessionOf(req) !== null }));
-	}
-	if (GET && seg[0] === "messages" && seg[2] === "receipts") {
-		const s = sent.get(seg[1]!);
-		if (!s) throw notFound(`no message ${seg[1]}`);
-		return json(
-			receiptsOf(s, {
-				state: enumParam(
-					q,
-					"state",
-					Object.keys(RECEIPT_ORDER) as ReceiptState[],
-				),
-				cursor: q.get("cursor"),
-				limit: intParam(q, "limit", 100, 500),
-			}),
-		);
-	}
-	if (req.method === "PUT" && seg[0] === "subscriptions" && seg[1]) {
-		const sub = parseSubscription(await jsonBody(req));
-		const s = streams.get(seg[1]);
-		if (!s) {
-			if (q.get("ifOpen") === "1") return json({ ok: false });
-			throw notFound("no such stream; open /events again");
-		}
-		setSubscription(s, sub);
-		return json({ ok: true });
-	}
-	if (GET && path === "/qr")
-		return new Response("<svg xmlns='http://www.w3.org/2000/svg'/>", {
-			headers: { "Content-Type": "image/svg+xml; charset=utf-8" },
-		});
-	const fdRes = await handleFlightDeckRoutes({
-		req,
-		path,
-		seg,
-		q,
-		GET,
-		POST,
-		PUT,
-		requireActing,
-	});
-	if (fdRes) return fdRes;
-
-	const roomRes = await handleRoomsRoutes({ req, seg, q, GET, POST });
-	if (roomRes) return roomRes;
-
-	if (GET && path === "/events") return openStream(req);
-	throw notFound("no such endpoint");
-}
-async function api(req: Request, url: URL): Promise<Response> {
-	let res: Response;
-	try {
-		res = await route(req, url);
-	} catch (err) {
-		res =
-			err instanceof ApiError
-				? apiError(err)
-				: json(
-						{ error: { code: "internal", message: (err as Error).message } },
-						500,
-					);
-	}
+async function api(req: Request): Promise<Response> {
+	const res = await app.fetch(req);
 	if (!res.headers.has("Cache-Control") || res.status !== 200)
 		res.headers.set("Cache-Control", "no-store");
 	return res;
@@ -2833,7 +2643,6 @@ async function staticFile(req: Request, url: URL): Promise<Response> {
 	return new Response(r.body, { status: r.status, headers: r.headers });
 }
 
-// Message search parses every mock transcript once, before the first request.
 warmSearch(agents);
 const server = Bun.serve({
 	port: PORT,
@@ -2843,7 +2652,7 @@ const server = Bun.serve({
 		const url = new URL(req.url);
 		const res =
 			url.pathname.startsWith("/api/v1/") || url.pathname === "/api/v1"
-				? await api(req, url)
+				? await api(req)
 				: await staticFile(req, url);
 		const csp = res.headers.get("Content-Security-Policy");
 		for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
@@ -2863,8 +2672,6 @@ console.log(
 	`pulsar mock: http://${server.hostname}:${server.port} (${machines.length} machines, ${agents.length} agents; features ${FEATURES.join(",")})`,
 );
 
-// Started by an e2e worker (web/e2e/infra.ts): stdin is a pipe from it, and
-// it closes when the worker ends, even if the worker was killed.
 if (process.env.PULSAR_E2E_PIPE === "1") {
 	process.stdin.on("close", () => process.exit(0));
 	process.stdin.on("end", () => process.exit(0));

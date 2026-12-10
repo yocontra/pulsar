@@ -44,7 +44,7 @@ export default defineConfig<unknown, E2EWorkerOptions>({
 	projects: [
 		{
 			name: "desktop",
-			testMatch: /desktop(-skeleton)?\.e2e\.ts$/,
+			testMatch: /(?:desktop(?:-skeleton)?|\.(?:both|di|dm))\.e2e\.ts$/,
 			use: {
 				...devices["Desktop Chrome"],
 				viewport: { width: 1440, height: 900 },
@@ -79,7 +79,7 @@ export default defineConfig<unknown, E2EWorkerOptions>({
 		},
 		{
 			name: "mobile",
-			testMatch: /mobile\.e2e\.ts$/,
+			testMatch: /(?:^|\/|\.)mobile\.e2e\.ts$|\.dm\.e2e\.ts$/,
 			use: { ...devices["Pixel 7"] },
 		},
 		{
@@ -113,9 +113,9 @@ export default defineConfig<unknown, E2EWorkerOptions>({
 		},
 		{
 			// iOS gestures (swipe-back, swipe actions, sheets; no pull to refresh),
-			// and the phone specs both platforms run (*.phone.e2e.ts).
+			// and the phone specs both platforms run (*.phone.e2e.ts, *.both.e2e.ts).
 			name: "ios",
-			testMatch: /(ios|phone)\.e2e\.ts$/,
+			testMatch: /(?:ios|phone|\.(?:both|di))\.e2e\.ts$/,
 			// e2e/real/*.phone.e2e.ts run against a real daemon (playwright.real).
 			testIgnore: /\/real\//,
 			use: { ...devices["iPhone 13 Mini"] },
@@ -124,7 +124,7 @@ export default defineConfig<unknown, E2EWorkerOptions>({
 			// The phone on Android: Ionic's Material mode and Konsta's Material
 			// theme (mobile/platform.ts picks them from the user agent).
 			name: "android",
-			testMatch: /(android|phone)\.e2e\.ts$/,
+			testMatch: /(?:android|phone|\.both)\.e2e\.ts$/,
 			testIgnore: /\/real\//,
 			use: { ...devices["Pixel 7"] },
 		},

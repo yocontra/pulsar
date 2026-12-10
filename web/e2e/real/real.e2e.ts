@@ -1,47 +1,20 @@
 import { readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { APIRequestContext, Page } from "@playwright/test";
-import type { Hello } from "../../src/api/types.ts";
 import { expect, proveInSheet, test, withPasskey } from "../fixtures.ts";
+import { apiGet, H } from "../helpers.ts";
+import {
+	openRealHome,
+	REAL_CONTROL,
+	REAL_LOCAL,
+	realAgents,
+	realPasskey,
+} from "./helpers.ts";
 
-const CONTROL = `http://127.0.0.1:${Number(process.env.PULSAR_REAL_CONTROL_PORT ?? Number(process.env.PULSAR_REAL_PORT ?? 47392) + 1)}`;
-const H = { "X-Pulsar": "1" };
-
-async function hello(request: APIRequestContext): Promise<Hello> {
-	return (await (
-		await request.get("/api/v1/hello", { headers: H })
-	).json()) as Hello;
-}
-
-async function agents(request: APIRequestContext) {
-	return (await (await request.get(`${CONTROL}/agents`)).json()) as {
-		teammatePort: number;
-		fixer: string;
-		reviewer: string;
-		differ: string;
-		others: string[];
-	};
-}
-
-const LOCAL = `http://localhost:${Number(process.env.PULSAR_REAL_PORT ?? 47392)}`;
-
-/** A real passkey on the real daemon (virtual authenticator). */
-async function passkey(
-	page: Page,
-	request: APIRequestContext,
-	context: import("@playwright/test").BrowserContext,
-) {
-	await page.goto(`${LOCAL}/`);
-	await withPasskey(page, request, context, { mock: false });
-}
-
-async function open(page: Page, request: APIRequestContext, base = "") {
-	const h = await hello(request);
-	await page.goto(`${base}/`);
-	const machine = page.locator(`[data-node="m:${h.machineId}"]`);
-	await expect(machine).toBeVisible();
-	return h;
-}
+const open = openRealHome;
+const passkey = realPasskey;
+const agents = realAgents;
+const LOCAL = REAL_LOCAL;
+const CONTROL = REAL_CONTROL;
 
 test.describe("real daemon @real", () => {
 	for (const mobile of [false, true]) {
@@ -216,20 +189,18 @@ test.describe("real daemon @real", () => {
 		request,
 	}) => {
 		const { fixer } = await agents(request);
-		const list = (await (
-			await request.get(
-				`/api/v1/agents/${encodeURIComponent(fixer)}/subagents`,
-				{ headers: H },
-			)
-		).json()) as { items: { id: string; name: string; state: string }[] };
+		const list = await apiGet<{
+			items: { id: string; name: string; state: string }[];
+		}>(request, `/api/v1/agents/${encodeURIComponent(fixer)}/subagents`);
 		const sub = `${fixer}/sub:a0demo0subagent`;
 		expect(list.items).toMatchObject([
 			{ id: sub, name: "Find refresh callers", state: "done" },
 		]);
 		// Not an agent.
-		const all = (await (
-			await request.get("/api/v1/agents?limit=200", { headers: H })
-		).json()) as { items: { id: string }[] };
+		const all = await apiGet<{ items: { id: string }[] }>(
+			request,
+			"/api/v1/agents?limit=200",
+		);
 		expect(all.items.some((a) => a.id.includes("/sub:"))).toBe(false);
 
 		// It is finished: the sidebar lists it only with "Show finished subagents".
