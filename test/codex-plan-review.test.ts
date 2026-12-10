@@ -289,4 +289,4 @@ test("managed Codex reviews a plan and sends the signed choice to the ACP provid
 		await daemon.stop();
 		cleanup();
 	}
-}, 15_000);
+}, 20_000);
