@@ -237,6 +237,9 @@ export function startBridge(firstHello?: Promise<Hello>) {
 			store.securityVersion.value++;
 		});
 	});
+	live.on("room", (ev) => {
+		store.bumpRoomEvent(ev);
+	});
 
 	// boot() asked for /hello while this chunk loaded: seed it, then keep it live.
 	if (firstHello)

@@ -71,6 +71,7 @@ const FEATURES: Feature[] = [
 	"issues",
 	"prreview",
 	"diagnostics",
+	"rooms",
 ];
 
 interface ResolveToken {

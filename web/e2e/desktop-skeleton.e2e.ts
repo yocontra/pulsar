@@ -96,6 +96,7 @@ test.describe("desktop skeletons", () => {
 			).toEqual([
 				...(hosted ? ["Hosted agents"] : []),
 				"New agent",
+				"Rooms",
 				"Usage",
 				"Open on phone",
 			]);

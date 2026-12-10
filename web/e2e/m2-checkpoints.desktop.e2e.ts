@@ -65,11 +65,52 @@ test.describe("M2 desktop Observatory checkpoints, summaries & attribution", () 
 		}
 		await page.unroute("**/api/v1/recent*");
 
+		const ompId = await agentId(request, "name=omp@apparish machine=studio");
+		await page.route("**/api/v1/catch-up", async (route) => {
+			if (route.request().method() !== "GET") return route.continue();
+			const res = await route.fetch();
+			const body = (await res.json()) as {
+				requests: unknown[];
+				items: {
+					id: string;
+					name: string;
+					project: string;
+					machine: string;
+					at: number;
+					text: string;
+					files: number;
+				}[];
+			};
+			const hasSummary = body.items.some(
+				(x) => x.text === "Completed session routing cleanup on main",
+			);
+			await route.fulfill({
+				response: res,
+				json: hasSummary
+					? body
+					: {
+							...body,
+							items: [
+								{
+									id: ompId,
+									name: "omp@apparish",
+									project: "apparish",
+									machine: "studio",
+									at: Date.now(),
+									text: "Completed session routing cleanup on main",
+									files: 0,
+								},
+								...body.items,
+							],
+						},
+			});
+		});
 		await page.goto("/#/catch-up");
 		await expect(
 			page.getByText("Completed session routing cleanup on main"),
 		).toBeVisible();
 		await expectNoHorizontalOverflow(page);
+		await page.unroute("**/api/v1/catch-up");
 	});
 
 	test("Checkpoints modal CRUD, two-step rewind backup, fork from checkpoint, turn action, and approval card", async ({

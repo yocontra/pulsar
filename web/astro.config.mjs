@@ -331,6 +331,11 @@ export default defineConfig({
 										name: "navigation-icons",
 										test: /node_modules\/lucide-react\/dist\/esm\/icons\/(chevron-(down|left|right|up)|arrow-left|inbox|folder|laptop|settings|wifi-off|clock|check|megaphone|message-circle-question-mark|external-link|circle-slash)\.mjs$/,
 									},
+									// Lazy-only icons share one small request so dist/web stays well under the file budget.
+									{
+										name: "lazy-icons",
+										test: /node_modules\/lucide-react\/dist\/esm\/icons\/(file-text|file-diff|git-fork|git-pull-request|git-commit-horizontal|git-branch|sparkles|bell-ring|circle-check|circle-dot|circle-dashed|circle-x|clipboard|copy|reply|send|scan-face|eye|globe|gauge|columns-2|terminal|bookmark|undo-2|users|hash|loader-circle|plus)\.mjs$/,
+									},
 									// DOMPurify (Mermaid's only) under a stable name: the e2e
 									// fixture names it among Mermaid's sources of WebKit CSP
 									// reports (e2e/fixtures.ts). Loaded with Mermaid only.

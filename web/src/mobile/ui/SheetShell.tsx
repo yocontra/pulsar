@@ -22,7 +22,7 @@ import { IonContent } from "../ionic.ts";
 import { useIonicLazy } from "../lazyIonic.ts";
 import { isMaterial } from "../platform.ts";
 
-const SHORT_SCREEN = "(max-height: 700px)";
+const SHORT_SCREEN = "(max-height: 500px)";
 const SHORT_DETENT = 0.85;
 
 type CanDismiss =

@@ -63,10 +63,10 @@ import { useMessageMenu } from "./use-message-menu.ts";
 
 /**
  * The bar gives its title the room: at 400 px or less Find moves into More,
- * and at 380 px or less git does too. Changes stays in the bar when available.
+ * and at 360 px or less git does too. Changes stays in the bar when available.
  */
 const NARROW_FIND = "(max-width: 400px)";
-const NARROW_GIT = "(max-width: 380px)";
+const NARROW_GIT = "(max-width: 360px)";
 
 function useMedia(q: string) {
 	const [on, setOn] = useState(() => matchMedia(q).matches);

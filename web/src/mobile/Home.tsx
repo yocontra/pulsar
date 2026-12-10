@@ -7,6 +7,7 @@ import {
 	ChevronRightIcon,
 	ClockIcon,
 	CloudOffIcon,
+	MessagesSquareIcon,
 	SearchIcon,
 	SquarePenIcon,
 	XIcon,
@@ -27,6 +28,7 @@ import { observer, signal } from "../lib/signals.ts";
 import {
 	attention,
 	branches,
+	can,
 	expanded,
 	filter,
 	hello,
@@ -299,148 +301,150 @@ function autoLoad(el: HTMLDivElement | null) {
 	return () => io.disconnect();
 }
 
-const RowView = memo(function RowView({
-	row,
-	first,
-	last,
-	lz,
-}: {
-	row: Row;
-	first: boolean;
-	last: boolean;
-	lz: LazyIonic | null;
-}) {
-	const lines = last ? "none" : "inset";
-	switch (row.t) {
-		case "section":
-			return <SectionRow r={row} first={first} />;
-		case "pin": {
-			const p = row.pin;
-			const n = nodes.get(p.id);
-			const agent = n?.agent ?? null;
-			return (
-				<div className="p-cell">
-					<Swipe
-						lz={lz}
-						end={[
-							{
-								label: "Unpin",
-								color: "warning",
-								run: () => n && togglePin(n),
-							},
-						]}
+const RowView = memo(
+	observer(function RowView({
+		row,
+		first,
+		last,
+		lz,
+	}: {
+		row: Row;
+		first: boolean;
+		last: boolean;
+		lz: LazyIonic | null;
+	}) {
+		const lines = last ? "none" : "inset";
+		switch (row.t) {
+			case "section":
+				return <SectionRow r={row} first={first} />;
+			case "pin": {
+				const p = row.pin;
+				const n = nodes.get(p.id);
+				const agent = n?.agent ?? null;
+				return (
+					<div className="p-cell">
+						<Swipe
+							lz={lz}
+							end={[
+								{
+									label: "Unpin",
+									color: "warning",
+									run: () => n && togglePin(n),
+								},
+							]}
+						>
+							<IonItem
+								button
+								detail={!p.agentId}
+								lines={lines}
+								data-node={p.id}
+								aria-label={`${p.name}, pinned`}
+								onClick={() =>
+									p.agentId
+										? navigate({ view: "agent", id: p.agentId })
+										: navigate({ view: "node", id: p.id })
+								}
+							>
+								<PinRowView label={p.name} agent={agent} />
+							</IonItem>
+						</Swipe>
+					</div>
+				);
+			}
+			case "node":
+				return (
+					<div
+						className="p-cell"
+						data-tree-node={row.id}
+						data-expanded={
+							nodes.get(row.id)?.kind === "agent"
+								? undefined
+								: String(expanded.value.has(row.id))
+						}
+					>
+						<NodeCell
+							needsBadge={row.needsBadge}
+							id={row.id}
+							depth={row.depth}
+							last={last}
+							lz={lz}
+						/>
+					</div>
+				);
+			case "offline":
+				return (
+					<div className="p-cell" data-expanded={String(row.open)}>
+						<IonItem
+							button
+							detail={false}
+							lines={lines}
+							aria-expanded={row.open}
+							data-node={OFFLINE}
+							onClick={() => setExpanded(OFFLINE, !row.open)}
+						>
+							<RowShell
+								kind="group"
+								lead={
+									<span className="p-icon is-offline" aria-hidden="true">
+										<CloudOffIcon />
+									</span>
+								}
+								title={`${row.count} offline machines`}
+								trail={
+									<span className="p-disclose" aria-hidden="true">
+										<svg
+											viewBox="0 0 24 24"
+											fill="none"
+											stroke="currentColor"
+											strokeLinecap="round"
+											strokeLinejoin="round"
+										>
+											<path d="m9 18 6-6-6-6" />
+										</svg>
+									</span>
+								}
+							/>
+						</IonItem>
+					</div>
+				);
+			case "more":
+				return (
+					<div
+						className="p-cell"
+						ref={row.branch === "" && !row.loading ? autoLoad : undefined}
 					>
 						<IonItem
 							button
-							detail={!p.agentId}
+							detail={false}
 							lines={lines}
-							data-node={p.id}
-							aria-label={`${p.name}, pinned`}
-							onClick={() =>
-								p.agentId
-									? navigate({ view: "agent", id: p.agentId })
-									: navigate({ view: "node", id: p.id })
-							}
+							disabled={row.loading}
+							onClick={() => void loadMore(row.branch)}
 						>
-							<PinRowView label={p.name} agent={agent} />
+							<RowShell
+								kind="plain"
+								depth={row.depth}
+								title={
+									<span className="p-more">
+										{row.loading
+											? "Loading…"
+											: `Show ${row.remaining > 0 ? `${row.remaining} ` : ""}more`}
+									</span>
+								}
+							/>
 						</IonItem>
-					</Swipe>
-				</div>
-			);
+					</div>
+				);
+			case "loading":
+				return (
+					<div className="p-cell">
+						<SkeletonRows count={1} depth={row.depth} last={last} />
+					</div>
+				);
+			default:
+				return null;
 		}
-		case "node":
-			return (
-				<div
-					className="p-cell"
-					data-tree-node={row.id}
-					data-expanded={
-						nodes.get(row.id)?.kind === "agent"
-							? undefined
-							: String(expanded.value.has(row.id))
-					}
-				>
-					<NodeCell
-						needsBadge={row.needsBadge}
-						id={row.id}
-						depth={row.depth}
-						last={last}
-						lz={lz}
-					/>
-				</div>
-			);
-		case "offline":
-			return (
-				<div className="p-cell" data-expanded={String(row.open)}>
-					<IonItem
-						button
-						detail={false}
-						lines={lines}
-						aria-expanded={row.open}
-						data-node={OFFLINE}
-						onClick={() => setExpanded(OFFLINE, !row.open)}
-					>
-						<RowShell
-							kind="group"
-							lead={
-								<span className="p-icon is-offline" aria-hidden="true">
-									<CloudOffIcon />
-								</span>
-							}
-							title={`${row.count} offline machines`}
-							trail={
-								<span className="p-disclose" aria-hidden="true">
-									<svg
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										strokeLinecap="round"
-										strokeLinejoin="round"
-									>
-										<path d="m9 18 6-6-6-6" />
-									</svg>
-								</span>
-							}
-						/>
-					</IonItem>
-				</div>
-			);
-		case "more":
-			return (
-				<div
-					className="p-cell"
-					ref={row.branch === "" && !row.loading ? autoLoad : undefined}
-				>
-					<IonItem
-						button
-						detail={false}
-						lines={lines}
-						disabled={row.loading}
-						onClick={() => void loadMore(row.branch)}
-					>
-						<RowShell
-							kind="plain"
-							depth={row.depth}
-							title={
-								<span className="p-more">
-									{row.loading
-										? "Loading…"
-										: `Show ${row.remaining > 0 ? `${row.remaining} ` : ""}more`}
-								</span>
-							}
-						/>
-					</IonItem>
-				</div>
-			);
-		case "loading":
-			return (
-				<div className="p-cell">
-					<SkeletonRows count={1} depth={row.depth} last={last} />
-				</div>
-			);
-		default:
-			return null;
-	}
-});
+	}),
+);
 
 const ArchivedMobileSection = lazy(() =>
 	import("../features/control/AgentControlPanels.tsx").then((m) => ({
@@ -797,8 +801,18 @@ function HomeImpl() {
 			end={
 				<>
 					<Slot name="sidebar.header" mobile />
+					{can("rooms") && (
+						<IonButton
+							aria-label="Rooms"
+							title="Rooms & Swarm Boards"
+							onClick={() => navigate({ view: "page", name: "rooms" })}
+						>
+							<MessagesSquareIcon aria-hidden="true" />
+						</IonButton>
+					)}
 					<IonButton
 						aria-label="Broadcast…"
+						title="Broadcast"
 						onClick={() => navigate({ view: "broadcast", selector: "*" })}
 					>
 						<SquarePenIcon />

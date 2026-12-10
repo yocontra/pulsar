@@ -11,11 +11,19 @@ import {
 	fleetText,
 	messageText,
 	receiptsText,
+	roomsText,
 	terminalReplyText,
 	type WaitAnswer,
 	waitText,
 } from "./format.ts";
-import type { AskResponse, FleetStatus } from "./http/wire.ts";
+import type {
+	AskResponse,
+	FleetStatus,
+	RoomDetail,
+	RoomKind,
+	RoomMessageInfo,
+	RoomSummary,
+} from "./http/wire.ts";
 import {
 	INSPECT_FILES_TIMEOUT_MS,
 	INSPECT_VIEWS,
@@ -52,7 +60,11 @@ export const PULSAR_TOOL_INSTRUCTIONS = `Pulsar connects you to the other AI age
 /** `respond` states: ack, reply, done and nack in plain words. */
 const RESPOND_STATES = ["working", "reply", "done", "declined"] as const;
 
-type SendResult = { message: Message; receipts: Receipt[] };
+type SendResult = {
+	message: Message;
+	receipts: Receipt[];
+	roomMessage?: RoomMessageInfo;
+};
 export type ToolMeta = Record<string, unknown> | undefined;
 
 /** A sender or `to` that is the human operator in the app (`user:<login>`, `operator`, maybe a peer's). */
@@ -426,23 +438,25 @@ export function registerPulsarTools(
 		selector?: string;
 		include_gone?: boolean;
 		question?: string;
-		view?: "agents" | "fleet" | "overlaps" | "limits";
+		view?: "agents" | "fleet" | "overlaps" | "limits" | "rooms";
 	}>(
 		"list_agents",
 		{
 			title: "List agents",
 			description:
-				"List live agents or inspect fleet status. selector: 'select:*' (default), 'select:project=x', or 'agent:<id>'. view: 'agents' (default), 'fleet' (machines + summaries), 'overlaps' (file collisions), or 'limits' (quotas). question: plain-English lookup; wakes nobody.",
+				"List live agents, bus rooms, or fleet status. selector: 'select:*' (default), 'select:project=x', or 'agent:<id>'. view: agents, fleet, overlaps, limits, or rooms. question: lookup; wakes nobody.",
 			input: $.object({
 				selector: $.str({
 					description:
 						"'select:*' (default), 'select:<terms>', or 'agent:<name-or-id>'.",
 				}),
 				view: $.oneOf(
-					["agents", "fleet", "overlaps", "limits"] as const,
-					"agents (default), fleet (machine load & summaries), overlaps (active file collisions), or limits (quotas).",
+					["agents", "fleet", "overlaps", "limits", "rooms"] as const,
+					"agents (default), fleet (machine load & summaries), overlaps (active file collisions), limits (quotas), or rooms (bus rooms & swarm boards).",
 				),
-				include_gone: $.bool("Also show agents that left in the last hour."),
+				include_gone: $.bool(
+					"Also show agents that left in the last hour (or archived rooms when view=rooms).",
+				),
 				question: $.str({
 					description: "e.g. 'who is editing src/x.ts'.",
 				}),
@@ -452,6 +466,12 @@ export function registerPulsarTools(
 		},
 		async (s, { selector, view, include_gone, question }) => {
 			if (question?.trim()) return lookup(s, question, selector);
+			if (view === "rooms") {
+				const r = await s.call<{ items: RoomSummary[] }>("rooms.list", {
+					includeArchived: include_gone === true,
+				});
+				return withInboxNote(s, roomsText(r.items));
+			}
 			if (view === "fleet" || view === "overlaps" || view === "limits") {
 				const fleet = await s.call<FleetStatus>("fleet.status", {});
 				return withInboxNote(s, fleetText(fleet, view));
@@ -485,14 +505,15 @@ export function registerPulsarTools(
 	}>(
 		"inspect_agent",
 		{
-			title: "Inspect an agent",
+			title: "Inspect an agent or room",
 			description:
-				"What another agent on any machine is doing or did: state, request, result, tools, edits, git. target: 'agent:<name-or-id>'. view: summary (≤2 KB), turns (turns=1-10), brief (take over), files (paths), instructions (note=...). Use search/offset/limit (file=transcript|diff) to read via MCP, or since=<cursor>.",
+				"What an agent did/does, or inspect room:<slug>. target: 'agent:<id>' or 'room:<slug>'. view: summary, turns (1-10), brief, files, instructions (note=...). Use search/offset/limit (file=transcript|diff) or since=.",
 			input: $.object(
 				{
 					target: $.str({
 						min: 1,
-						description: "Canonical agent address: agent:<name-or-id>.",
+						description:
+							"Canonical address: agent:<name-or-id> or room:<slug>.",
 					}),
 					view: $.oneOf(INSPECT_VIEWS, "What to show (default summary)."),
 					turns: $.int({
@@ -550,9 +571,9 @@ export function registerPulsarTools(
 			},
 		) => {
 			const addr = parseAddress(target);
-			if (addr.kind !== "agent")
+			if (addr.kind !== "agent" && addr.kind !== "room")
 				throw new Error(
-					`inspect_agent expects agent:<name-or-id>, got "${target}".`,
+					`inspect_agent expects agent:<name-or-id> or room:<slug>, got "${target}".`,
 				);
 			const r = await s.call<InspectResult>(
 				"agents.inspect",
@@ -583,12 +604,17 @@ export function registerPulsarTools(
 		expect_reply?: boolean;
 		await_reply?: boolean;
 		timeout_seconds?: number;
+		title?: string;
+		goal?: string;
+		kind?: RoomKind;
+		members?: string[];
+		pinned?: boolean;
 	}>(
 		"send",
 		{
 			title: "Send a message",
 			description:
-				"Send a message. to: 'agent:<name-or-id>', 'operator', 'select:<terms>' (e.g. 'select:project=pulsar' or 'select:*'), or 'room:<slug>'. Returns a receipt per recipient. await_reply=true: block until the first reply or timeout_seconds.",
+				"Send to agent:<id>, operator, select:<terms>, or room:<slug>. Missing rooms auto-create (title, goal, kind, members, pinned). In swarm rooms, unmentioned posts wake nobody. await_reply=true waits for reply.",
 			input: $.object(
 				{
 					to: $.str({
@@ -609,6 +635,20 @@ export function registerPulsarTools(
 						max: MAX_BLOCK_SECONDS,
 						description: "With await_reply: how long to wait. Default 120.",
 					}),
+					title: $.str({ description: "room:<slug> only: optional title." }),
+					goal: $.str({
+						description: "room:<slug> only: shared goal shown on the board.",
+					}),
+					kind: $.oneOf(
+						["room", "swarm", "committee"] as const,
+						"room:<slug> only: 'room' (default), 'swarm' (mention-woken board), or 'committee'.",
+					),
+					members: $.strings(
+						"room:<slug> only: member addresses (agent:<...> or select:<...>) to join.",
+					),
+					pinned: $.bool(
+						"room:<slug> only: pin this message/brief to the board.",
+					),
 				},
 				["to", "body"],
 			),
@@ -616,9 +656,21 @@ export function registerPulsarTools(
 		},
 		async (
 			s,
-			{ to, body, priority: p, expect_reply, await_reply, timeout_seconds },
+			{
+				to,
+				body,
+				priority: p,
+				expect_reply,
+				await_reply,
+				timeout_seconds,
+				title,
+				goal,
+				kind,
+				members,
+				pinned,
+			},
 		) => {
-			parseAddress(to);
+			const parsedTo = parseAddress(to);
 			if (await_reply)
 				return askAndWait(s, { to, body, priority: p }, timeout_seconds ?? 120);
 			const r = await s.call<SendResult>("send", {
@@ -626,12 +678,26 @@ export function registerPulsarTools(
 				body,
 				priority: p,
 				expectReply: expect_reply,
+				...(title !== undefined ? { title } : {}),
+				...(goal !== undefined ? { goal } : {}),
+				...(kind !== undefined ? { kind } : {}),
+				...(members !== undefined ? { members } : {}),
+				...(pinned !== undefined ? { pinned } : {}),
 			});
 			if (
 				s.unread !== undefined &&
 				r.receipts.some((x) => x.agentId === s.me?.id)
 			) {
 				s.unread = null;
+			}
+			if (parsedTo.kind === "room" && r.roomMessage) {
+				const note = r.receipts.length
+					? `\n${receiptsText(r.receipts)}`
+					: " (saved silently to room board; no agents woken)";
+				return withInboxNote(
+					s,
+					`Posted #${r.roomMessage.seq} (${r.roomMessage.id}) to room:${r.roomMessage.roomSlug}${note}`,
+				);
 			}
 			if (toHuman(r.message.to))
 				return withInboxNote(
@@ -691,6 +757,8 @@ export function registerPulsarTools(
 	);
 
 	tool<{
+		target?: string;
+		since_seq?: number;
 		limit?: number;
 		mark_read?: boolean;
 		query?: string;
@@ -699,10 +767,18 @@ export function registerPulsarTools(
 	}>(
 		"inbox",
 		{
-			title: "Read inbox or history",
+			title: "Read inbox, history, or room",
 			description:
-				"Read unread messages not already shown to you (marks them read unless mark_read=false). query, message_id or thread_id: search your history or show a thread with receipts.",
+				"Read unread messages (marks read unless mark_read=false), or pass target='room:<slug>' for a room thread. query/message_id/thread_id: search history or show thread.",
 			input: $.object({
+				target: $.str({
+					description: "Optional room:<slug> to read messages from a bus room.",
+				}),
+				since_seq: $.int({
+					min: 0,
+					description:
+						"With target='room:<slug>': only messages after this sequence number.",
+				}),
 				limit: $.int({ min: 1, max: 100 }),
 				mark_read: $.bool(),
 				query: $.str({
@@ -714,7 +790,26 @@ export function registerPulsarTools(
 				thread_id: $.str({ description: "Show this whole thread." }),
 			}),
 		},
-		async (s, { limit, mark_read, query, message_id, thread_id }) => {
+		async (
+			s,
+			{ target, since_seq, limit, mark_read, query, message_id, thread_id },
+		) => {
+			if (target?.trim()) {
+				const addr = parseAddress(target.trim());
+				if (addr.kind !== "room") {
+					throw new Error(`inbox target expects room:<slug>, got "${target}".`);
+				}
+				const r = await s.call<RoomDetail & { text?: string }>("inbox", {
+					target: target.trim(),
+					...(since_seq !== undefined ? { sinceSeq: since_seq } : {}),
+					limit,
+					markRead: mark_read,
+				});
+				return withInboxNote(
+					s,
+					r.text ?? `room:${addr.slug}: ${r.messages.length} message(s)`,
+				);
+			}
 			if (query || message_id || thread_id)
 				return history(s, { query, message_id, thread_id, limit });
 			// Read: the next unread note is news again, even at the same count.
@@ -746,13 +841,13 @@ export function registerPulsarTools(
 	tool<{ for?: string; timeout_seconds?: number }>(
 		"wait",
 		{
-			title: "Wait for a message or an agent",
+			title: "Wait for a message, room, or agent",
 			description:
-				"Block until something happens, instead of sleep. for: 'message' (default), 'idle:agent:<name-or-id>' (it finishes its turn), or 'reply:<message id>'.",
+				"Block until an event, instead of sleep. for: 'message' (default), 'room:<slug>', 'idle:agent:<id>', or 'reply:<msg>'.",
 			input: $.object({
 				for: $.str({
 					description:
-						"'message' (default), 'idle:agent:<name-or-id>', or 'reply:<message_id>'.",
+						"'message' (default), 'room:<slug>', 'idle:agent:<name-or-id>', or 'reply:<message_id>'.",
 				}),
 				timeout_seconds: $.int({
 					min: 1,

@@ -40,6 +40,7 @@ import { splitAttached } from "../lib/attachments.ts";
 import { clock, duration, fullDate, plural } from "../lib/format.ts";
 import { linkPrs } from "../lib/links.ts";
 import { sentHere } from "../lib/sent.ts";
+import { observer } from "../lib/signals.ts";
 import { AttachedFiles } from "./AttachedFiles.tsx";
 import { Checklist } from "./Checklist.tsx";
 import { CodeBlock } from "./CodeBlock.tsx";
@@ -326,7 +327,13 @@ const sentKey = (ev: TranscriptEvent): string | undefined =>
  * Delivered → Read → Replied). The echo that replaces the optimistic line
  * keeps the same message id, so the note carries over.
  */
-function BubbleState({ ev, last }: { ev: TranscriptEvent; last: boolean }) {
+const BubbleState = observer(function BubbleState({
+	ev,
+	last,
+}: {
+	ev: TranscriptEvent;
+	last: boolean;
+}) {
 	const s = useLocalSend(ev.id);
 	if (s?.state === "sending")
 		return (
@@ -358,7 +365,7 @@ function BubbleState({ ev, last }: { ev: TranscriptEvent; last: boolean }) {
 			<DeliveryNote key={mid} messageId={mid} latest={last} />
 		</Suspense>
 	);
-}
+});
 
 function SentPlaceholder() {
 	return (

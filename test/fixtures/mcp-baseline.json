@@ -177,7 +177,7 @@
 					{
 						"name": "list_agents",
 						"title": "List agents",
-						"description": "List live agents or inspect fleet status. selector: 'select:*' (default), 'select:project=x', or 'agent:<id>'. view: 'agents' (default), 'fleet' (machines + summaries), 'overlaps' (file collisions), or 'limits' (quotas). question: plain-English lookup; wakes nobody.",
+						"description": "List live agents, bus rooms, or fleet status. selector: 'select:*' (default), 'select:project=x', or 'agent:<id>'. view: agents, fleet, overlaps, limits, or rooms. question: lookup; wakes nobody.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
@@ -188,12 +188,12 @@
 								},
 								"view": {
 									"type": "string",
-									"enum": ["agents", "fleet", "overlaps", "limits"],
-									"description": "agents (default), fleet (machine load & summaries), overlaps (active file collisions), or limits (quotas)."
+									"enum": ["agents", "fleet", "overlaps", "limits", "rooms"],
+									"description": "agents (default), fleet (machine load & summaries), overlaps (active file collisions), limits (quotas), or rooms (bus rooms & swarm boards)."
 								},
 								"include_gone": {
 									"type": "boolean",
-									"description": "Also show agents that left in the last hour."
+									"description": "Also show agents that left in the last hour (or archived rooms when view=rooms)."
 								},
 								"question": {
 									"type": "string",
@@ -210,8 +210,8 @@
 					},
 					{
 						"name": "inspect_agent",
-						"title": "Inspect an agent",
-						"description": "What another agent on any machine is doing or did: state, request, result, tools, edits, git. target: 'agent:<name-or-id>'. view: summary (≤2 KB), turns (turns=1-10), brief (take over), files (paths), instructions (note=...). Use search/offset/limit (file=transcript|diff) to read via MCP, or since=<cursor>.",
+						"title": "Inspect an agent or room",
+						"description": "What an agent did/does, or inspect room:<slug>. target: 'agent:<id>' or 'room:<slug>'. view: summary, turns (1-10), brief, files, instructions (note=...). Use search/offset/limit (file=transcript|diff) or since=.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
@@ -219,7 +219,7 @@
 								"target": {
 									"type": "string",
 									"minLength": 1,
-									"description": "Canonical agent address: agent:<name-or-id>."
+									"description": "Canonical address: agent:<name-or-id> or room:<slug>."
 								},
 								"view": {
 									"type": "string",
@@ -284,7 +284,7 @@
 					{
 						"name": "send",
 						"title": "Send a message",
-						"description": "Send a message. to: 'agent:<name-or-id>', 'operator', 'select:<terms>' (e.g. 'select:project=pulsar' or 'select:*'), or 'room:<slug>'. Returns a receipt per recipient. await_reply=true: block until the first reply or timeout_seconds.",
+						"description": "Send to agent:<id>, operator, select:<terms>, or room:<slug>. Missing rooms auto-create (title, goal, kind, members, pinned). In swarm rooms, unmentioned posts wake nobody. await_reply=true waits for reply.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
@@ -317,6 +317,30 @@
 									"minimum": 5,
 									"maximum": 1800,
 									"description": "With await_reply: how long to wait. Default 120."
+								},
+								"title": {
+									"type": "string",
+									"description": "room:<slug> only: optional title."
+								},
+								"goal": {
+									"type": "string",
+									"description": "room:<slug> only: shared goal shown on the board."
+								},
+								"kind": {
+									"type": "string",
+									"enum": ["room", "swarm", "committee"],
+									"description": "room:<slug> only: 'room' (default), 'swarm' (mention-woken board), or 'committee'."
+								},
+								"members": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									},
+									"description": "room:<slug> only: member addresses (agent:<...> or select:<...>) to join."
+								},
+								"pinned": {
+									"type": "boolean",
+									"description": "room:<slug> only: pin this message/brief to the board."
 								}
 							},
 							"required": ["to", "body"]
@@ -365,12 +389,21 @@
 					},
 					{
 						"name": "inbox",
-						"title": "Read inbox or history",
-						"description": "Read unread messages not already shown to you (marks them read unless mark_read=false). query, message_id or thread_id: search your history or show a thread with receipts.",
+						"title": "Read inbox, history, or room",
+						"description": "Read unread messages (marks read unless mark_read=false), or pass target='room:<slug>' for a room thread. query/message_id/thread_id: search history or show thread.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
 							"properties": {
+								"target": {
+									"type": "string",
+									"description": "Optional room:<slug> to read messages from a bus room."
+								},
+								"since_seq": {
+									"type": "integer",
+									"minimum": 0,
+									"description": "With target='room:<slug>': only messages after this sequence number."
+								},
 								"limit": {
 									"type": "integer",
 									"minimum": 1,
@@ -399,15 +432,15 @@
 					},
 					{
 						"name": "wait",
-						"title": "Wait for a message or an agent",
-						"description": "Block until something happens, instead of sleep. for: 'message' (default), 'idle:agent:<name-or-id>' (it finishes its turn), or 'reply:<message id>'.",
+						"title": "Wait for a message, room, or agent",
+						"description": "Block until an event, instead of sleep. for: 'message' (default), 'room:<slug>', 'idle:agent:<id>', or 'reply:<msg>'.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
 							"properties": {
 								"for": {
 									"type": "string",
-									"description": "'message' (default), 'idle:agent:<name-or-id>', or 'reply:<message_id>'."
+									"description": "'message' (default), 'room:<slug>', 'idle:agent:<name-or-id>', or 'reply:<message_id>'."
 								},
 								"timeout_seconds": {
 									"type": "integer",
@@ -590,7 +623,7 @@
 					{
 						"name": "list_agents",
 						"title": "List agents",
-						"description": "List live agents or inspect fleet status. selector: 'select:*' (default), 'select:project=x', or 'agent:<id>'. view: 'agents' (default), 'fleet' (machines + summaries), 'overlaps' (file collisions), or 'limits' (quotas). question: plain-English lookup; wakes nobody.",
+						"description": "List live agents, bus rooms, or fleet status. selector: 'select:*' (default), 'select:project=x', or 'agent:<id>'. view: agents, fleet, overlaps, limits, or rooms. question: lookup; wakes nobody.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
@@ -601,12 +634,12 @@
 								},
 								"view": {
 									"type": "string",
-									"enum": ["agents", "fleet", "overlaps", "limits"],
-									"description": "agents (default), fleet (machine load & summaries), overlaps (active file collisions), or limits (quotas)."
+									"enum": ["agents", "fleet", "overlaps", "limits", "rooms"],
+									"description": "agents (default), fleet (machine load & summaries), overlaps (active file collisions), limits (quotas), or rooms (bus rooms & swarm boards)."
 								},
 								"include_gone": {
 									"type": "boolean",
-									"description": "Also show agents that left in the last hour."
+									"description": "Also show agents that left in the last hour (or archived rooms when view=rooms)."
 								},
 								"question": {
 									"type": "string",
@@ -623,8 +656,8 @@
 					},
 					{
 						"name": "inspect_agent",
-						"title": "Inspect an agent",
-						"description": "What another agent on any machine is doing or did: state, request, result, tools, edits, git. target: 'agent:<name-or-id>'. view: summary (≤2 KB), turns (turns=1-10), brief (take over), files (paths), instructions (note=...). Use search/offset/limit (file=transcript|diff) to read via MCP, or since=<cursor>.",
+						"title": "Inspect an agent or room",
+						"description": "What an agent did/does, or inspect room:<slug>. target: 'agent:<id>' or 'room:<slug>'. view: summary, turns (1-10), brief, files, instructions (note=...). Use search/offset/limit (file=transcript|diff) or since=.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
@@ -632,7 +665,7 @@
 								"target": {
 									"type": "string",
 									"minLength": 1,
-									"description": "Canonical agent address: agent:<name-or-id>."
+									"description": "Canonical address: agent:<name-or-id> or room:<slug>."
 								},
 								"view": {
 									"type": "string",
@@ -697,7 +730,7 @@
 					{
 						"name": "send",
 						"title": "Send a message",
-						"description": "Send a message. to: 'agent:<name-or-id>', 'operator', 'select:<terms>' (e.g. 'select:project=pulsar' or 'select:*'), or 'room:<slug>'. Returns a receipt per recipient. await_reply=true: block until the first reply or timeout_seconds.",
+						"description": "Send to agent:<id>, operator, select:<terms>, or room:<slug>. Missing rooms auto-create (title, goal, kind, members, pinned). In swarm rooms, unmentioned posts wake nobody. await_reply=true waits for reply.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
@@ -730,6 +763,30 @@
 									"minimum": 5,
 									"maximum": 1800,
 									"description": "With await_reply: how long to wait. Default 120."
+								},
+								"title": {
+									"type": "string",
+									"description": "room:<slug> only: optional title."
+								},
+								"goal": {
+									"type": "string",
+									"description": "room:<slug> only: shared goal shown on the board."
+								},
+								"kind": {
+									"type": "string",
+									"enum": ["room", "swarm", "committee"],
+									"description": "room:<slug> only: 'room' (default), 'swarm' (mention-woken board), or 'committee'."
+								},
+								"members": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									},
+									"description": "room:<slug> only: member addresses (agent:<...> or select:<...>) to join."
+								},
+								"pinned": {
+									"type": "boolean",
+									"description": "room:<slug> only: pin this message/brief to the board."
 								}
 							},
 							"required": ["to", "body"]
@@ -778,12 +835,21 @@
 					},
 					{
 						"name": "inbox",
-						"title": "Read inbox or history",
-						"description": "Read unread messages not already shown to you (marks them read unless mark_read=false). query, message_id or thread_id: search your history or show a thread with receipts.",
+						"title": "Read inbox, history, or room",
+						"description": "Read unread messages (marks read unless mark_read=false), or pass target='room:<slug>' for a room thread. query/message_id/thread_id: search history or show thread.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
 							"properties": {
+								"target": {
+									"type": "string",
+									"description": "Optional room:<slug> to read messages from a bus room."
+								},
+								"since_seq": {
+									"type": "integer",
+									"minimum": 0,
+									"description": "With target='room:<slug>': only messages after this sequence number."
+								},
 								"limit": {
 									"type": "integer",
 									"minimum": 1,
@@ -812,15 +878,15 @@
 					},
 					{
 						"name": "wait",
-						"title": "Wait for a message or an agent",
-						"description": "Block until something happens, instead of sleep. for: 'message' (default), 'idle:agent:<name-or-id>' (it finishes its turn), or 'reply:<message id>'.",
+						"title": "Wait for a message, room, or agent",
+						"description": "Block until an event, instead of sleep. for: 'message' (default), 'room:<slug>', 'idle:agent:<id>', or 'reply:<msg>'.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
 							"properties": {
 								"for": {
 									"type": "string",
-									"description": "'message' (default), 'idle:agent:<name-or-id>', or 'reply:<message_id>'."
+									"description": "'message' (default), 'room:<slug>', 'idle:agent:<name-or-id>', or 'reply:<message_id>'."
 								},
 								"timeout_seconds": {
 									"type": "integer",

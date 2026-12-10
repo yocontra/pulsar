@@ -16,6 +16,10 @@ import type {
 	AgentLineage,
 	AgentProfile,
 	ProjectPrefs,
+	RoomKind,
+	RoomMemberInfo,
+	RoomMessageInfo,
+	RoomRole,
 } from "./http/wire.ts";
 import { daemonLog } from "./log.ts";
 import type { OutgoingPreview } from "./service/outgoing-previews.ts";
@@ -691,6 +695,48 @@ CREATE TABLE IF NOT EXISTS agent_summaries (
 	turn_id TEXT,
 	updated_at INTEGER NOT NULL
 );
+`),
+	},
+	// 33: multi-agent bus rooms, swarm board members, and room messages.
+	{
+		ensure: (db) =>
+			db.exec(`
+CREATE TABLE IF NOT EXISTS rooms (
+	slug TEXT PRIMARY KEY,
+	title TEXT NOT NULL,
+	goal TEXT,
+	kind TEXT NOT NULL DEFAULT 'room',
+	created_by TEXT NOT NULL,
+	created_by_name TEXT NOT NULL,
+	archived INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS room_members (
+	room_slug TEXT NOT NULL REFERENCES rooms(slug) ON DELETE CASCADE,
+	member_id TEXT NOT NULL,
+	member_name TEXT NOT NULL,
+	role TEXT NOT NULL DEFAULT 'member',
+	joined_at INTEGER NOT NULL,
+	last_read_seq INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (room_slug, member_id)
+);
+CREATE INDEX IF NOT EXISTS room_members_member ON room_members(member_id);
+CREATE TABLE IF NOT EXISTS room_messages (
+	id TEXT PRIMARY KEY,
+	room_slug TEXT NOT NULL REFERENCES rooms(slug) ON DELETE CASCADE,
+	seq INTEGER NOT NULL,
+	from_id TEXT NOT NULL,
+	from_name TEXT NOT NULL,
+	from_harness TEXT,
+	from_kind TEXT NOT NULL DEFAULT 'agent',
+	body TEXT NOT NULL,
+	mentions_json TEXT NOT NULL DEFAULT '[]',
+	reply_to TEXT,
+	pinned INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS room_messages_slug_seq ON room_messages(room_slug, seq);
 `),
 	},
 ];
@@ -2644,6 +2690,359 @@ export class Store {
 		}
 		return this.summariesCache;
 	}
+
+	// ------------------------------------------------------------ bus rooms
+
+	upsertRoom(input: {
+		slug: string;
+		title: string;
+		goal?: string | null;
+		kind?: RoomKind;
+		createdBy: string;
+		createdByName: string;
+		now?: number;
+	}): { room: StoredRoom; created: boolean } {
+		const now = input.now ?? Date.now();
+		const existing = this.getRoom(input.slug);
+		const created = !existing;
+		this.stmt(
+			`INSERT INTO rooms (slug, title, goal, kind, created_by, created_by_name, archived, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
+			 ON CONFLICT(slug) DO UPDATE SET
+			   title = CASE WHEN length(excluded.title) > 0 THEN excluded.title ELSE rooms.title END,
+			   goal = COALESCE(excluded.goal, rooms.goal),
+			   kind = COALESCE(excluded.kind, rooms.kind),
+			   archived = 0,
+			   updated_at = excluded.updated_at`,
+		).run(
+			input.slug,
+			input.title,
+			input.goal ?? null,
+			input.kind ?? "room",
+			input.createdBy,
+			input.createdByName,
+			now,
+			now,
+		);
+		return { room: this.getRoom(input.slug)!, created };
+	}
+
+	updateRoom(
+		slug: string,
+		patch: {
+			title?: string;
+			goal?: string | null;
+			kind?: RoomKind;
+			archived?: boolean;
+		},
+	): StoredRoom | null {
+		const existing = this.getRoom(slug);
+		if (!existing) return null;
+		const now = Date.now();
+		this.stmt(
+			`UPDATE rooms
+			 SET title = ?, goal = ?, kind = ?, archived = ?, updated_at = ?
+			 WHERE slug = ?`,
+		).run(
+			patch.title !== undefined ? patch.title : existing.title,
+			patch.goal !== undefined ? patch.goal : existing.goal,
+			patch.kind !== undefined ? patch.kind : existing.kind,
+			patch.archived !== undefined
+				? patch.archived
+					? 1
+					: 0
+				: existing.archived
+					? 1
+					: 0,
+			now,
+			slug,
+		);
+		return this.getRoom(slug);
+	}
+
+	archiveRoom(slug: string, archived = true): StoredRoom | null {
+		return this.updateRoom(slug, { archived });
+	}
+
+	getRoom(slug: string): StoredRoom | null {
+		const row = this.stmt(
+			`SELECT slug, title, goal, kind, created_by, created_by_name, archived, created_at, updated_at
+			 FROM rooms WHERE slug = ? LIMIT 1`,
+		).get(slug) as Row | undefined;
+		return row ? toRoom(row) : null;
+	}
+
+	listRooms(includeArchived = false): StoredRoom[] {
+		const rows = includeArchived
+			? (this.stmt(
+					`SELECT slug, title, goal, kind, created_by, created_by_name, archived, created_at, updated_at
+					 FROM rooms ORDER BY archived ASC, updated_at DESC`,
+				).all() as Row[])
+			: (this.stmt(
+					`SELECT slug, title, goal, kind, created_by, created_by_name, archived, created_at, updated_at
+					 FROM rooms WHERE archived = 0 ORDER BY updated_at DESC`,
+				).all() as Row[]);
+		return rows.map(toRoom);
+	}
+
+	upsertRoomMember(input: {
+		roomSlug: string;
+		memberId: string;
+		memberName: string;
+		role?: RoomRole;
+		joinedAt?: number;
+	}) {
+		const now = input.joinedAt ?? Date.now();
+		this.stmt(
+			`INSERT INTO room_members (room_slug, member_id, member_name, role, joined_at, last_read_seq)
+			 VALUES (?, ?, ?, ?, ?, 0)
+			 ON CONFLICT(room_slug, member_id) DO UPDATE SET
+			   member_name = excluded.member_name,
+			   role = COALESCE(excluded.role, room_members.role)`,
+		).run(
+			input.roomSlug,
+			input.memberId,
+			input.memberName,
+			input.role ?? "member",
+			now,
+		);
+	}
+
+	removeRoomMember(roomSlug: string, memberId: string): boolean {
+		const info = this.stmt(
+			"DELETE FROM room_members WHERE room_slug = ? AND member_id = ?",
+		).run(roomSlug, memberId);
+		return info.changes > 0;
+	}
+
+	getRoomMember(roomSlug: string, memberId: string): RoomMemberInfo | null {
+		const row = this.stmt(
+			`SELECT room_slug, member_id, member_name, role, joined_at, last_read_seq
+			 FROM room_members WHERE room_slug = ? AND member_id = ? LIMIT 1`,
+		).get(roomSlug, memberId) as Row | undefined;
+		return row ? toRoomMember(row) : null;
+	}
+
+	listRoomMembers(roomSlug: string): RoomMemberInfo[] {
+		const rows = this.stmt(
+			`SELECT room_slug, member_id, member_name, role, joined_at, last_read_seq
+			 FROM room_members WHERE room_slug = ? ORDER BY joined_at ASC`,
+		).all(roomSlug) as Row[];
+		return rows.map(toRoomMember);
+	}
+
+	updateRoomMemberReadSeq(roomSlug: string, memberId: string, seq: number) {
+		this.stmt(
+			`UPDATE room_members SET last_read_seq = MAX(last_read_seq, ?)
+			 WHERE room_slug = ? AND member_id = ?`,
+		).run(seq, roomSlug, memberId);
+	}
+
+	appendRoomMessage(input: {
+		id: string;
+		roomSlug: string;
+		fromId: string;
+		fromName: string;
+		fromHarness?: string | null;
+		fromKind?: "agent" | "operator" | "system";
+		body: string;
+		mentions?: string[];
+		replyTo?: string | null;
+		pinned?: boolean;
+		createdAt?: number;
+	}): RoomMessageInfo {
+		const now = input.createdAt ?? Date.now();
+		this.db.exec("BEGIN IMMEDIATE");
+		try {
+			const row = this.stmt(
+				"SELECT COALESCE(MAX(seq), 0) AS max_seq FROM room_messages WHERE room_slug = ?",
+			).get(input.roomSlug) as Row | undefined;
+			const seq = Number(row?.max_seq ?? 0) + 1;
+			const mentions = input.mentions ?? [];
+			this.stmt(
+				`INSERT INTO room_messages
+				 (id, room_slug, seq, from_id, from_name, from_harness, from_kind, body, mentions_json, reply_to, pinned, created_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			).run(
+				input.id,
+				input.roomSlug,
+				seq,
+				input.fromId,
+				input.fromName,
+				input.fromHarness ?? null,
+				input.fromKind ?? "agent",
+				input.body,
+				JSON.stringify(mentions),
+				input.replyTo ?? null,
+				input.pinned ? 1 : 0,
+				now,
+			);
+			this.stmt("UPDATE rooms SET updated_at = ? WHERE slug = ?").run(
+				now,
+				input.roomSlug,
+			);
+			this.db.exec("COMMIT");
+			return {
+				id: input.id,
+				roomSlug: input.roomSlug,
+				seq,
+				fromId: input.fromId,
+				fromName: input.fromName,
+				...(input.fromHarness ? { fromHarness: input.fromHarness } : {}),
+				fromKind: input.fromKind ?? "agent",
+				body: input.body,
+				mentions,
+				replyTo: input.replyTo ?? null,
+				pinned: Boolean(input.pinned),
+				createdAt: now,
+			};
+		} catch (e) {
+			this.db.exec("ROLLBACK");
+			throw e;
+		}
+	}
+
+	listRoomMessages(
+		roomSlug: string,
+		opts?: {
+			sinceSeq?: number;
+			beforeSeq?: number;
+			limit?: number;
+			pinnedOnly?: boolean;
+		},
+	): RoomMessageInfo[] {
+		const limit = opts?.limit ?? 100;
+		const where = ["room_slug = ?"];
+		const params: Array<string | number> = [roomSlug];
+		if (opts?.sinceSeq !== undefined) {
+			where.push("seq > ?");
+			params.push(opts.sinceSeq);
+		}
+		if (opts?.beforeSeq !== undefined) {
+			where.push("seq < ?");
+			params.push(opts.beforeSeq);
+		}
+		if (opts?.pinnedOnly) where.push("pinned = 1");
+		const sql = `SELECT id, room_slug, seq, from_id, from_name, from_harness, from_kind, body, mentions_json, reply_to, pinned, created_at
+			FROM room_messages WHERE ${where.join(" AND ")} ORDER BY seq DESC LIMIT ?`;
+		const rows = this.stmt(sql).all(...params, limit) as Row[];
+		return rows.reverse().map(toRoomMessage);
+	}
+
+	getRoomMessage(id: string): RoomMessageInfo | null {
+		const row = this.stmt(
+			`SELECT id, room_slug, seq, from_id, from_name, from_harness, from_kind, body, mentions_json, reply_to, pinned, created_at
+			 FROM room_messages WHERE id = ? LIMIT 1`,
+		).get(id) as Row | undefined;
+		return row ? toRoomMessage(row) : null;
+	}
+
+	setRoomMessagePinned(id: string, pinned: boolean): RoomMessageInfo | null {
+		const info = this.stmt(
+			"UPDATE room_messages SET pinned = ? WHERE id = ?",
+		).run(pinned ? 1 : 0, id);
+		if (info.changes === 0) return null;
+		const msg = this.getRoomMessage(id);
+		if (msg) {
+			this.stmt("UPDATE rooms SET updated_at = ? WHERE slug = ?").run(
+				Date.now(),
+				msg.roomSlug,
+			);
+		}
+		return msg;
+	}
+
+	roomCounts(roomSlug: string): {
+		memberCount: number;
+		messageCount: number;
+		pinnedCount: number;
+		latestMessage: RoomMessageInfo | null;
+	} {
+		const mRow = this.stmt(
+			"SELECT COUNT(*) AS n FROM room_members WHERE room_slug = ?",
+		).get(roomSlug) as Row | undefined;
+		const cRow = this.stmt(
+			"SELECT COUNT(*) AS n, COALESCE(SUM(pinned), 0) AS p FROM room_messages WHERE room_slug = ?",
+		).get(roomSlug) as Row | undefined;
+		const latest = this.listRoomMessages(roomSlug, { limit: 1 })[0] ?? null;
+		return {
+			memberCount: Number(mRow?.n ?? 0),
+			messageCount: Number(cRow?.n ?? 0),
+			pinnedCount: Number(cRow?.p ?? 0),
+			latestMessage: latest,
+		};
+	}
+}
+
+export interface StoredRoom {
+	slug: string;
+	title: string;
+	goal: string | null;
+	kind: RoomKind;
+	createdBy: string;
+	createdByName: string;
+	archived: boolean;
+	createdAt: number;
+	updatedAt: number;
+}
+
+function toRoom(r: Row): StoredRoom {
+	const rawKind = String(r.kind ?? "room");
+	const kind: RoomKind =
+		rawKind === "swarm" || rawKind === "committee" ? rawKind : "room";
+	return {
+		slug: String(r.slug),
+		title: String(r.title),
+		goal: r.goal !== null ? String(r.goal) : null,
+		kind,
+		createdBy: String(r.created_by),
+		createdByName: String(r.created_by_name),
+		archived: Number(r.archived) === 1,
+		createdAt: Number(r.created_at),
+		updatedAt: Number(r.updated_at),
+	};
+}
+
+function toRoomMember(r: Row): RoomMemberInfo {
+	const rawRole = String(r.role ?? "member");
+	const role: RoomRole =
+		rawRole === "coordinator" ||
+		rawRole === "worker" ||
+		rawRole === "verifier" ||
+		rawRole === "monitor" ||
+		rawRole === "operator"
+			? rawRole
+			: "member";
+	return {
+		roomSlug: String(r.room_slug),
+		memberId: String(r.member_id),
+		memberName: String(r.member_name),
+		role,
+		joinedAt: Number(r.joined_at),
+		lastReadSeq: Number(r.last_read_seq),
+	};
+}
+
+function toRoomMessage(r: Row): RoomMessageInfo {
+	const rawFromKind = String(r.from_kind ?? "agent");
+	const fromKind: "agent" | "operator" | "system" =
+		rawFromKind === "operator" || rawFromKind === "system"
+			? rawFromKind
+			: "agent";
+	return {
+		id: String(r.id),
+		roomSlug: String(r.room_slug),
+		seq: Number(r.seq),
+		fromId: String(r.from_id),
+		fromName: String(r.from_name),
+		fromHarness: r.from_harness !== null ? String(r.from_harness) : null,
+		fromKind,
+		body: String(r.body),
+		mentions: JSON.parse(String(r.mentions_json || "[]")) as string[],
+		replyTo: r.reply_to !== null ? String(r.reply_to) : null,
+		pinned: Number(r.pinned) === 1,
+		createdAt: Number(r.created_at),
+	};
 }
 
 export interface StoredCheckpoint {

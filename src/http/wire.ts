@@ -342,7 +342,9 @@ export type Feature =
 	/** Review an agent's PR: files, threads, comments, reviews (`/agents/:id/git/review`). */
 	| "prreview"
 	/** `pulsar doctor` for every machine (`GET /diagnostics`). */
-	| "diagnostics";
+	| "diagnostics"
+	/** Multi-agent bus rooms (`room:<slug>`), swarm boards, committees, and advisors. */
+	| "rooms";
 
 /** `GET /hello`. */
 export interface Hello {
@@ -1635,6 +1637,13 @@ export interface ServerEvents {
 	 * (sent at once to every stream): diagnostics run again.
 	 */
 	machines: { at: number };
+	/** A bus room (`room:<slug>`) or swarm board was created, updated, or received a message. */
+	room: {
+		slug: string;
+		action: "created" | "updated" | "message" | "member" | "archived";
+		message?: RoomMessageInfo;
+		seq?: number;
+	};
 }
 
 export type ServerEventName = keyof ServerEvents;
@@ -2489,4 +2498,65 @@ export interface TerminalAttachInfo {
 	cwd: string | null;
 	tmuxPane: string | null;
 	tmuxSession: string | null;
+}
+
+export type RoomKind = "room" | "swarm" | "committee";
+
+export type RoomRole =
+	| "coordinator"
+	| "worker"
+	| "verifier"
+	| "monitor"
+	| "member"
+	| "operator";
+
+export interface RoomMemberInfo {
+	roomSlug: string;
+	memberId: string;
+	memberName: string;
+	role: RoomRole;
+	joinedAt: number;
+	lastReadSeq: number;
+	harness?: string;
+	status?: AgentState;
+	machine?: string;
+	activity?: string | null;
+}
+
+export interface RoomMessageInfo {
+	id: string;
+	roomSlug: string;
+	seq: number;
+	fromId: string;
+	fromName: string;
+	fromHarness?: string | null;
+	fromKind: "agent" | "operator" | "system";
+	body: string;
+	mentions: string[];
+	replyTo: string | null;
+	pinned: boolean;
+	createdAt: number;
+}
+
+export interface RoomSummary {
+	slug: string;
+	title: string;
+	goal: string | null;
+	kind: RoomKind;
+	createdBy: string;
+	createdByName: string;
+	archived: boolean;
+	createdAt: number;
+	updatedAt: number;
+	memberCount: number;
+	messageCount: number;
+	pinnedCount: number;
+	latestMessage: RoomMessageInfo | null;
+	members: RoomMemberInfo[];
+}
+
+export interface RoomDetail {
+	room: RoomSummary;
+	messages: RoomMessageInfo[];
+	pinned: RoomMessageInfo[];
 }

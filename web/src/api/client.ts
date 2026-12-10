@@ -47,19 +47,27 @@ import {
 	type IssueDetails,
 	type LimitSettings,
 	type MachineDiagnostics,
+	type Message,
 	type Page,
 	type PasskeyList,
 	type PasskeyRegisterOptions,
 	type PasskeyRegisterOptionsRequest,
 	type PasskeyRegisterResponse,
+	type Priority,
 	type PushKey,
 	type PushSettings,
 	type PushSettingsRequest,
 	type PushSubscribeRequest,
 	type QueueActResult,
 	type QueueList,
+	type Receipt,
 	type ReceiptsPage,
 	type ReconfirmCode,
+	type RoomDetail,
+	type RoomKind,
+	type RoomMessageInfo,
+	type RoomRole,
+	type RoomSummary,
 	type SearchResponse,
 	type SendRequest,
 	type SendResponse,
@@ -896,6 +904,80 @@ export const api = {
 		request<{ ok: boolean }>(`/terminals/${enc(termId)}`, {
 			method: "DELETE",
 		}),
+	rooms: (archived = false) =>
+		request<{ items: RoomSummary[] }>(
+			`/rooms${query({ archived: archived ? "1" : null })}`,
+		),
+	room: (slug: string, opts?: { sinceSeq?: number; limit?: number }) =>
+		request<RoomDetail>(`/rooms/${enc(slug)}${query(opts ?? {})}`),
+	createRoom: (body: {
+		slug: string;
+		title?: string;
+		goal?: string | null;
+		kind?: RoomKind;
+		members?: string[];
+	}) => request<{ room: RoomSummary }>("/rooms", { method: "POST", body }),
+	postRoomMessage: (
+		slug: string,
+		body: {
+			body: string;
+			title?: string;
+			goal?: string | null;
+			kind?: RoomKind;
+			members?: string[];
+			priority?: Priority;
+			pinned?: boolean;
+			replyTo?: string | null;
+		},
+	) =>
+		request<{
+			message: Message;
+			roomMessage: RoomMessageInfo;
+			receipts: Receipt[];
+		}>(`/rooms/${enc(slug)}/messages`, { method: "POST", body }),
+	addRoomMember: (slug: string, member: string, role?: RoomRole) =>
+		request<{ room: RoomSummary }>(`/rooms/${enc(slug)}/members`, {
+			method: "POST",
+			body: { member, role },
+		}),
+	removeRoomMember: (slug: string, memberId: string) =>
+		request<{ room: RoomSummary }>(
+			`/rooms/${enc(slug)}/members/${enc(memberId)}`,
+			{ method: "DELETE" },
+		),
+	pinRoomMessage: (slug: string, msgId: string, pinned: boolean) =>
+		request<{ roomMessage: RoomMessageInfo }>(
+			`/rooms/${enc(slug)}/messages/${enc(msgId)}/pin`,
+			{ method: "POST", body: { pinned } },
+		),
+	archiveRoom: (slug: string, archived = true) =>
+		request<{ room: RoomSummary }>(`/rooms/${enc(slug)}/archive`, {
+			method: "POST",
+			body: { archived },
+		}),
+	startCommittee: (body: {
+		topic: string;
+		slug?: string;
+		title?: string;
+		agentIds?: string[];
+	}) =>
+		request<{
+			room: RoomSummary;
+			roomMessage: RoomMessageInfo;
+			receipts: Receipt[];
+		}>("/rooms/committee", { method: "POST", body }),
+	startAdvisor: (body: {
+		question: string;
+		targetAgentId?: string;
+		advisorId?: string;
+		slug?: string;
+		title?: string;
+	}) =>
+		request<{
+			room: RoomSummary;
+			roomMessage: RoomMessageInfo;
+			receipts: Receipt[];
+		}>("/rooms/advisor", { method: "POST", body }),
 };
 
 /**

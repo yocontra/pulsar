@@ -79,12 +79,21 @@ export function PhoneNav() {
 			const motionOn = motion.peek() !== "none" && actual.length > 0;
 			// Push a page whose chunk is in (briefly wait), so it animates in whole,
 			// with its transition (lazyIonic.ts) in too.
+			const ionicPromise = motionOn
+				? loadIonicLazy().then((lz) => {
+						if (lz && !nav.animation)
+							nav.animation = document.documentElement.classList.contains("md")
+								? lz.mdTransitionAnimation
+								: lz.iosTransitionAnimation;
+						return lz;
+					})
+				: null;
 			await Promise.race([
 				Promise.all([
 					...want.slice(p).map(preloadPage),
-					...(motionOn ? [loadIonicLazy()] : []),
+					...(ionicPromise ? [ionicPromise] : []),
 				]).catch(() => {}),
-				new Promise((r) => setTimeout(r, 100)),
+				new Promise((r) => setTimeout(r, 600)),
 			]);
 			// Not animated until the transition is in: a failed download inside
 			// IonNav would leave its pages out of step with history.

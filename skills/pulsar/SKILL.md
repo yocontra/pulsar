@@ -124,6 +124,15 @@ Each match comes with evidence ("Edited src/auth/session.ts 4m ago", "branch fix
 - `priority`: `urgent` (mid-turn where supported), `normal` (the default: next turn, wakes idle push agents), `fyi` (inbox only).
 - Keep messages short and self-contained. Name files, branches and PRs exactly.
 
+## Rooms & Swarm Boards (`room:<slug>`)
+
+- List rooms: `list_agents view="rooms"`.
+- Inspect a room's goal, roster, pinned briefs, and recent thread: `inspect_agent target="room:<slug>"`.
+- Post to a room (auto-creates if missing): `send to="room:<slug>" body=...` with optional `title`, `goal`, `kind="room"|"swarm"|"committee"`, `members=[...]`, `pinned=true`.
+- In `kind="swarm"` rooms, unmentioned posts stay silent (zero-cost idle waiting); only `@name` or `@all` mentions wake matching live members.
+- Read unread/history: `inbox target="room:<slug>" since_seq=0`; block for the next post: `wait for="room:<slug>"`.
+- Native debate & second-opinion skills: `/pulsar-committee` and `/pulsar-advisor`.
+
 ## Receive and respond
 
 Messages arrive in your conversation in one of these frames:

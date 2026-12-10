@@ -522,6 +522,63 @@ const TerminalResizeBody = z
 		rows: z.number().int().min(5).max(150),
 	})
 	.strict();
+const RoomCreateBody = z
+	.object({
+		slug: z.string().trim().min(1).max(64),
+		title: z.string().trim().max(200).optional(),
+		goal: z.string().max(4000).nullable().optional(),
+		kind: z.enum(["room", "swarm", "committee"]).optional(),
+		members: z.array(z.string().max(200)).max(64).optional(),
+	})
+	.strict();
+const RoomMessageBody = z
+	.object({
+		body: z.string().min(1).max(32000),
+		title: z.string().trim().max(200).optional(),
+		goal: z.string().max(4000).nullable().optional(),
+		kind: z.enum(["room", "swarm", "committee"]).optional(),
+		members: z.array(z.string().max(200)).max(64).optional(),
+		priority: z.enum(["urgent", "normal", "fyi"]).optional(),
+		pinned: z.boolean().optional(),
+		replyTo: z.string().max(120).nullable().optional(),
+	})
+	.strict();
+const RoomMemberBody = z
+	.object({
+		member: z.string().trim().min(1).max(200),
+		role: z
+			.enum([
+				"coordinator",
+				"worker",
+				"verifier",
+				"monitor",
+				"member",
+				"operator",
+			])
+			.optional(),
+	})
+	.strict();
+const RoomPinBody = z.object({ pinned: z.boolean().default(true) }).strict();
+const RoomArchiveBody = z
+	.object({ archived: z.boolean().default(true) })
+	.strict();
+const CommitteeBody = z
+	.object({
+		topic: z.string().trim().min(1).max(4000),
+		slug: z.string().trim().max(64).optional(),
+		title: z.string().trim().max(200).optional(),
+		agentIds: z.array(z.string().max(200)).max(16).optional(),
+	})
+	.strict();
+const AdvisorBody = z
+	.object({
+		question: z.string().trim().min(1).max(4000),
+		targetAgentId: z.string().max(200).optional(),
+		advisorId: z.string().max(200).optional(),
+		slug: z.string().trim().max(64).optional(),
+		title: z.string().trim().max(200).optional(),
+	})
+	.strict();
 const WhyQuery = z.object({
 	sha: z.string().min(4).max(64),
 	repoRoot: optionalText(4096),
@@ -2467,6 +2524,77 @@ export class HttpTransport {
 			const raw = c.req.param("termId");
 			const termId = raw.includes("%") ? decodeURIComponent(raw) : raw;
 			return c.json(await this.service.closeTerminal(who(c), termId));
+		});
+		api.get("/rooms", (c) => {
+			const all = c.req.query("archived") === "1";
+			return c.json(this.service.listRooms(who(c), all));
+		});
+		api.post("/rooms", async (c) => {
+			const body = parse(RoomCreateBody, await jsonBody(c));
+			return c.json(await this.service.createRoom(who(c), body));
+		});
+		api.post("/rooms/committee", async (c) => {
+			const body = parse(CommitteeBody, await jsonBody(c));
+			return c.json(await this.service.startCommittee(who(c), body));
+		});
+		api.post("/rooms/advisor", async (c) => {
+			const body = parse(AdvisorBody, await jsonBody(c));
+			return c.json(await this.service.startAdvisor(who(c), body));
+		});
+		api.get("/rooms/:slug", (c) => {
+			const sinceRaw = c.req.query("sinceSeq");
+			const limitRaw = c.req.query("limit");
+			const sinceSeq = sinceRaw !== undefined ? Number(sinceRaw) : undefined;
+			const limit = limitRaw !== undefined ? Number(limitRaw) : undefined;
+			return c.json(
+				this.service.getRoom(who(c), c.req.param("slug"), {
+					...(Number.isFinite(sinceSeq) ? { sinceSeq } : {}),
+					...(Number.isFinite(limit) ? { limit } : {}),
+				}),
+			);
+		});
+		api.post("/rooms/:slug/messages", async (c) => {
+			const body = parse(RoomMessageBody, await jsonBody(c));
+			return c.json(
+				await this.service.postRoomMessage(who(c), c.req.param("slug"), body),
+			);
+		});
+		api.post("/rooms/:slug/members", async (c) => {
+			const body = parse(RoomMemberBody, await jsonBody(c));
+			return c.json(
+				await this.service.joinRoom(
+					who(c),
+					c.req.param("slug"),
+					body.member,
+					body.role,
+				),
+			);
+		});
+		api.delete("/rooms/:slug/members/:memberId", (c) => {
+			const raw = c.req.param("memberId");
+			const memberId = raw.includes("%") ? decodeURIComponent(raw) : raw;
+			return c.json(
+				this.service.leaveRoom(who(c), c.req.param("slug"), memberId),
+			);
+		});
+		api.post("/rooms/:slug/messages/:msgId/pin", async (c) => {
+			const raw = await jsonBody(c).catch(() => ({}));
+			const body = parse(RoomPinBody, raw);
+			return c.json(
+				this.service.pinRoomMessage(
+					who(c),
+					c.req.param("slug"),
+					c.req.param("msgId"),
+					body.pinned,
+				),
+			);
+		});
+		api.post("/rooms/:slug/archive", async (c) => {
+			const raw = await jsonBody(c).catch(() => ({}));
+			const body = parse(RoomArchiveBody, raw);
+			return c.json(
+				this.service.archiveRoom(who(c), c.req.param("slug"), body.archived),
+			);
 		});
 		api.get("/agents/:id/issue", async (c) => {
 			const id = c.req.param("id");

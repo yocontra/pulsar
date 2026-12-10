@@ -86,6 +86,17 @@ export const OPS = [
 	/** Integrated PTY terminal I/O (`terminal.io`) and CLI `pulsar attach` metadata (`agent.attach_info`). */
 	"terminal.io",
 	"agent.attach_info",
+	/** Multi-agent bus rooms, Swarm Boards, committees, and read-only advisors. */
+	"rooms.list",
+	"rooms.get",
+	"rooms.create",
+	"rooms.post",
+	"rooms.join",
+	"rooms.leave",
+	"rooms.pin",
+	"rooms.archive",
+	"rooms.committee",
+	"rooms.advisor",
 ] as const;
 
 /**
@@ -266,6 +277,16 @@ const USER_OPS: ReadonlySet<Op> = new Set<Op>([
 	"fleet.status",
 	"terminal.io",
 	"agent.attach_info",
+	"rooms.list",
+	"rooms.get",
+	"rooms.create",
+	"rooms.post",
+	"rooms.join",
+	"rooms.leave",
+	"rooms.pin",
+	"rooms.archive",
+	"rooms.committee",
+	"rooms.advisor",
 ]);
 
 /** What the human operator may do only with a passkey session (`verified`, Prove Human). */

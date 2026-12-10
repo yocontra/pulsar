@@ -3,7 +3,7 @@ import type { Caller } from "./caller.ts";
 import { isLocalSubagentId, splitSubagentId } from "./pool.ts";
 import { toPublic } from "./util.ts";
 
-export type WaitKind = "message" | "idle" | "reply";
+export type WaitKind = "message" | "idle" | "reply" | "room";
 
 interface Waiter {
 	/** The caller blocked on this wait; its waiters are dropped when it closes. */
@@ -162,6 +162,30 @@ export class Waiters {
 			}
 		}
 		return false;
+	}
+
+	/** Wakes every live `wait` listening on `room:<slug>` (except the sender itself). */
+	takeRoom(
+		slug: string,
+		message: import("../http/wire.ts").RoomMessageInfo,
+	): number {
+		let count = 0;
+		for (const w of [...this.waiters]) {
+			if (
+				w.kind === "room" &&
+				w.target === slug &&
+				w.agentId !== message.fromId &&
+				!w.caller.closed.aborted
+			) {
+				this.settle(w, {
+					event: "room",
+					room: `room:${slug}`,
+					roomMessage: message,
+				});
+				count++;
+			}
+		}
+		return count;
 	}
 
 	/** Pending waits held by one caller. */

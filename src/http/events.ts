@@ -242,7 +242,8 @@ export class EventHub {
 				event !== "launch" &&
 				event !== "sessionNotice" &&
 				event !== "sessionRekey" &&
-				event !== "agent:turn"
+				event !== "agent:turn" &&
+				event !== "room"
 			) {
 				this.dirty = true;
 			}
@@ -295,6 +296,9 @@ export class EventHub {
 		const offGit = this.service.events.on("git", (data) =>
 			this.publish(topicKey("notify"), "git", data),
 		);
+		const offRoom = this.service.events.on("room", (data) =>
+			this.publish(topicKey("notify"), "room", data),
+		);
 		// A machine joined, left or changed version: the Diagnostics page runs again.
 		this.machinesKey = this.service.machinesKey();
 		const offPool = this.service.events.on("pool", () => {
@@ -313,6 +317,7 @@ export class EventHub {
 			offLimit();
 			offUsage();
 			offGit();
+			offRoom();
 			offPool();
 		};
 	}

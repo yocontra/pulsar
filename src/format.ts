@@ -1,5 +1,10 @@
-import { agentAddr, operatorAddr } from "./address.ts";
-import type { AskResponse, FleetStatus } from "./http/wire.ts";
+import { agentAddr, operatorAddr, roomAddr } from "./address.ts";
+import type {
+	AskResponse,
+	FleetStatus,
+	RoomMessageInfo,
+	RoomSummary,
+} from "./http/wire.ts";
 import { neutralizeHumanTag } from "./human-tag.ts";
 import { receiptLabel, summarizeReceipts } from "./receipt-label.ts";
 import { plainStyle, type Style } from "./style.ts";
@@ -138,6 +143,19 @@ export function fleetText(
 	return lines.join("\n");
 }
 
+export function roomsText(rooms: RoomSummary[], s: Style = plainStyle): string {
+	if (rooms.length === 0) return s.dim("No bus rooms.");
+	return `${s.heading(`${rooms.length} room${rooms.length === 1 ? "" : "s"}`)}\n${rooms
+		.map((r) => {
+			const tail = r.latestMessage
+				? ` · #${r.latestMessage.seq} ${r.latestMessage.fromName}: ${r.latestMessage.body.replace(/\n+/g, " ").slice(0, 80)}`
+				: "";
+			const goal = r.goal ? ` — ${r.goal.slice(0, 80)}` : "";
+			return `- ${s.bold(roomAddr(r.slug))} [${r.kind}] ${r.title} (${r.memberCount} members, ${r.messageCount} msgs)${goal}${tail}`;
+		})
+		.join("\n")}`;
+}
+
 function senderLabel(m: DeliveredMessage | Message): string {
 	if (m.fromId === "cli:operator" || m.fromId.startsWith("user:")) {
 		const login = m.fromId.startsWith("user:") ? m.fromId.slice(5) : undefined;
@@ -231,6 +249,8 @@ export function askText(r: AskResponse, s: Style = plainStyle): string {
 
 export type WaitAnswer = {
 	event: string;
+	room?: string;
+	roomMessage?: RoomMessageInfo;
 	message?: DeliveredMessage;
 	agent?: PublicAgent;
 	receipt?: Receipt;
@@ -298,6 +318,10 @@ export function waitText(
 				? receiptLabel(r.receipt)
 				: r.event;
 		return `${s.status(head)}${s.dim(":")}\n${receiptsText([r.receipt], s)}`;
+	}
+	if (r.roomMessage) {
+		const tag = r.room ? `${r.room} ` : "";
+		return `${s.heading(`room (${tag}#${r.roomMessage.seq})`)}${s.dim(":")}\n- ${s.bold(r.roomMessage.fromName)} ${s.dim(ago(r.roomMessage.createdAt))}\n  ${neutralizeHumanTag(r.roomMessage.body).replace(/\n/g, "\n  ")}`;
 	}
 	if (r.message)
 		return `${s.heading(r.event)}${s.dim(":")}\n${formatMessage(r.message, s)}`;

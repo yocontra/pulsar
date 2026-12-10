@@ -81,6 +81,13 @@ export interface ServiceEvents {
 	 * periodic git and PR reads saw it (not a `tail` frame).
 	 */
 	git: { agentId: string };
+	/** A bus room (`room:<slug>`) or swarm board changed (not a `tail` frame). */
+	room: {
+		slug: string;
+		action: "created" | "updated" | "message" | "member" | "archived";
+		message?: import("../http/wire.ts").RoomMessageInfo;
+		seq?: number;
+	};
 }
 
 export type ServiceEvent = keyof ServiceEvents;

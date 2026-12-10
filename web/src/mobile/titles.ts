@@ -20,6 +20,9 @@ export function pageTitle(r: Route): string {
 			return "Selected";
 		case "changes":
 			return r.file ? (r.file.split("/").pop() ?? "Diff") : "Changes";
+		case "page":
+			if (r.name === "rooms") return r.arg ? r.arg : "Rooms";
+			return TABS.find((t) => hrefFor(t.route) === hrefFor(r))?.label ?? "";
 		default:
 			// A tab's root page (Usage).
 			return TABS.find((t) => hrefFor(t.route) === hrefFor(r))?.label ?? "";

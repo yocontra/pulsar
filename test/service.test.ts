@@ -135,6 +135,16 @@ describe("authorize matrix", () => {
 		"fleet.status",
 		"terminal.io",
 		"agent.attach_info",
+		"rooms.list",
+		"rooms.get",
+		"rooms.create",
+		"rooms.post",
+		"rooms.join",
+		"rooms.leave",
+		"rooms.pin",
+		"rooms.archive",
+		"rooms.committee",
+		"rooms.advisor",
 	]);
 	// Acting ops (attachments, launch, git): the human operator only, with a session.
 	const acting = new Set<Op>(ACTING_OPS);

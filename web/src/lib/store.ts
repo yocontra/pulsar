@@ -18,6 +18,7 @@ import type {
 	AttentionItem,
 	Feature,
 	Hello,
+	ServerEvents,
 	Subscription,
 	TreeNode,
 } from "../api/types.ts";
@@ -92,6 +93,13 @@ export const streamState = signal<
 export const attention = signal<AttentionItem[]>([]);
 /** Bumped on every `security` notice: open settings refetch passkeys. */
 export const securityVersion = signal(0);
+/** Bumped on every `room` SSE event: open room views refresh live. */
+export const roomsVersion = signal(0);
+export const lastRoomEvent = signal<ServerEvents["room"] | null>(null);
+export function bumpRoomEvent(ev: ServerEvents["room"]) {
+	lastRoomEvent.value = ev;
+	roomsVersion.value++;
+}
 
 /** The installed app's icon badge: who waits on you (where the browser supports it). */
 export function setBadge(count: number) {

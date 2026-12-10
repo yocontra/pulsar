@@ -273,15 +273,20 @@ export function slashSuite(platform: "desktop" | "phone") {
 		await publish("1111111111111111");
 		try {
 			await page.route("**/api/v1/agents/*/commands", async (route) => {
-				const response = await route.fetch();
-				await route.fulfill({
-					response,
-					json: {
-						...(await response.json()),
-						runnable: true,
-						commands: [{ name, description: name, source: "agent" }],
-					},
-				});
+				try {
+					const response = await route.fetch();
+					const body = await response.json();
+					await route.fulfill({
+						response,
+						json: {
+							...body,
+							runnable: true,
+							commands: [{ name, description: name, source: "agent" }],
+						},
+					});
+				} catch {
+					await route.abort().catch(() => {});
+				}
 			});
 			const composer = await openAgent(page, request, "name=apparish-auth");
 			await composer.locator(".composer-input").fill("/");
@@ -292,6 +297,7 @@ export function slashSuite(platform: "desktop" | "phone") {
 			await expect(menu).toContainText("/second-provider-command");
 			await expect(menu).not.toContainText("/first-provider-command");
 		} finally {
+			await page.unroute("**/api/v1/agents/*/commands").catch(() => {});
 			await publish();
 		}
 	});

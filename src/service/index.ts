@@ -43,6 +43,11 @@ import type {
 	AskResponse,
 	DiagnosticsReport,
 	MachineDiagnostics,
+	RoomDetail,
+	RoomKind,
+	RoomMessageInfo,
+	RoomRole,
+	RoomSummary,
 	SendDone,
 	StopResult,
 	TerminalAttachInfo,
@@ -139,6 +144,7 @@ import { Push, type PushOptions } from "./push.ts";
 import { clean as cleanCopy, clip as clipCopy } from "./push-copy.ts";
 import { Queue } from "./queue.ts";
 import { Registry } from "./registry.ts";
+import { RoomService } from "./rooms.ts";
 import { Router } from "./router.ts";
 import { ServerInteractions } from "./server-interactions.ts";
 import {
@@ -346,6 +352,8 @@ export class PulsarService {
 	/** Passkey sessions: what the app shows to act as the user. */
 	readonly userSessions: UserSessions;
 
+	/** Persistent multi-agent bus rooms, Swarm Boards, committees, and advisors. */
+	readonly rooms: RoomService;
 	/** Ask without waking anyone: `ask.local({question, selector?})`. */
 	readonly ask: Lookup;
 	/** Token usage read from harness session files, and its API estimate. */
@@ -495,6 +503,15 @@ export class PulsarService {
 			events: this.events,
 			resolveSubagent: (id) => this.subagents.resolveLocalTarget(id),
 		});
+		this.rooms = new RoomService({
+			store: this.store,
+			registry: this.registry,
+			router: this.router,
+			waiters: this.waiters,
+			events: this.events,
+			resolveSubagent: (id) => this.subagents.resolveLocalTarget(id),
+		});
+		this.mailbox.rooms = this.rooms;
 		this.deliveries = new Deliveries({
 			store: this.store,
 			registry: this.registry,
@@ -1506,6 +1523,147 @@ export class PulsarService {
 			tmuxPane: pane,
 			tmuxSession,
 		};
+	}
+
+	private roomSender(as: Principal) {
+		if (as.kind === "agent")
+			return this.registry.get(as.agentId) ?? this.registry.operator();
+		if (as.kind === "human")
+			return this.registry.user(as.login, as.node, as.verified, as.name);
+		return this.registry.operator();
+	}
+
+	/** Lists bus rooms / swarm boards (`GET /rooms`). */
+	listRooms(as: Principal, includeArchived = false): { items: RoomSummary[] } {
+		authorize(as, "rooms.list");
+		return { items: this.rooms.list(includeArchived) };
+	}
+
+	/** Fetches a room detail and transcript (`GET /rooms/:slug`). */
+	getRoom(
+		as: Principal,
+		slug: string,
+		opts?: { sinceSeq?: number; limit?: number; markRead?: boolean },
+	): RoomDetail {
+		authorize(as, "rooms.get");
+		const reader = this.roomSender(as);
+		return this.rooms.get(slug, {
+			...opts,
+			readerId: reader.id,
+		});
+	}
+
+	/** Creates or updates a bus room (`POST /rooms`). */
+	async createRoom(
+		as: Principal,
+		params: {
+			slug: string;
+			title?: string;
+			goal?: string | null;
+			kind?: RoomKind;
+			members?: string[];
+		},
+	): Promise<{ room: RoomSummary }> {
+		authorize(as, "rooms.create");
+		return {
+			room: await this.rooms.createOrUpdate(this.roomSender(as), params),
+		};
+	}
+
+	/** Posts a message to a room (`POST /rooms/:slug/messages`). */
+	async postRoomMessage(
+		as: Principal,
+		slug: string,
+		params: {
+			body: string;
+			title?: string;
+			goal?: string | null;
+			kind?: RoomKind;
+			members?: string[];
+			priority?: Priority;
+			pinned?: boolean;
+			replyTo?: string | null;
+		},
+	): Promise<{
+		message: Message;
+		roomMessage: RoomMessageInfo;
+		receipts: Receipt[];
+	}> {
+		authorize(as, "rooms.post");
+		return await this.rooms.post(this.roomSender(as), slug, params);
+	}
+
+	/** Adds a member to a room (`POST /rooms/:slug/members`). */
+	async joinRoom(
+		as: Principal,
+		slug: string,
+		member: string,
+		role: RoomRole = "member",
+	): Promise<{ room: RoomSummary }> {
+		authorize(as, "rooms.join");
+		return {
+			room: await this.rooms.join(this.roomSender(as), slug, member, role),
+		};
+	}
+
+	/** Removes a member from a room (`DELETE /rooms/:slug/members/:memberId`). */
+	leaveRoom(
+		as: Principal,
+		slug: string,
+		memberId: string,
+	): { room: RoomSummary } {
+		authorize(as, "rooms.leave");
+		return { room: this.rooms.leave(slug, memberId) };
+	}
+
+	/** Pins or unpins a room brief/message (`POST /rooms/:slug/messages/:msgId/pin`). */
+	pinRoomMessage(
+		as: Principal,
+		slug: string,
+		msgId: string,
+		pinned: boolean,
+	): { roomMessage: RoomMessageInfo } {
+		authorize(as, "rooms.pin");
+		return { roomMessage: this.rooms.pin(slug, msgId, pinned) };
+	}
+
+	/** Archives or restores a room (`POST /rooms/:slug/archive`). */
+	archiveRoom(
+		as: Principal,
+		slug: string,
+		archived = true,
+	): { room: RoomSummary } {
+		authorize(as, "rooms.archive");
+		return { room: this.rooms.archive(slug, archived) };
+	}
+
+	/** Starts a read-only multi-harness committee debate (`POST /rooms/committee`). */
+	async startCommittee(
+		as: Principal,
+		params: {
+			topic: string;
+			slug?: string;
+			title?: string;
+			agentIds?: string[];
+		},
+	) {
+		authorize(as, "rooms.committee");
+		return await this.rooms.startCommittee(this.roomSender(as), params);
+	}
+
+	/** Starts a read-only second-opinion advisor room (`POST /rooms/advisor`). */
+	async startAdvisor(
+		as: Principal,
+		params: {
+			question: string;
+			targetAgentId?: string;
+			advisorId?: string;
+			slug?: string;
+			title?: string;
+		},
+	) {
+		authorize(as, "rooms.advisor");
+		return await this.rooms.startAdvisor(this.roomSender(as), params);
 	}
 
 	/** Every machine in the pool, at once, reports to come (`GET /diagnostics`). */
@@ -2731,6 +2889,31 @@ export class PulsarService {
 					priority: (p.priority as Priority) ?? "normal",
 					replyTo: null,
 					expectReply: Boolean(p.expectReply),
+					...(p.title !== undefined ||
+					p.goal !== undefined ||
+					p.kind !== undefined ||
+					p.members !== undefined ||
+					p.pinned !== undefined
+						? {
+								room: {
+									...(typeof p.title === "string" ? { title: p.title } : {}),
+									...(typeof p.goal === "string" || p.goal === null
+										? { goal: p.goal }
+										: {}),
+									...(p.kind === "room" ||
+									p.kind === "swarm" ||
+									p.kind === "committee"
+										? { kind: p.kind }
+										: {}),
+									...(Array.isArray(p.members)
+										? { members: p.members.map(String) }
+										: {}),
+									...(typeof p.pinned === "boolean"
+										? { pinned: p.pinned }
+										: {}),
+								},
+							}
+						: {}),
 				});
 			case "reply":
 				return await mailbox.reply(
@@ -2739,12 +2922,37 @@ export class PulsarService {
 					String(p.body ?? ""),
 					(p.priority as Priority) ?? "normal",
 				);
-			case "inbox":
+			case "inbox": {
+				const sender = claudeChild ?? registry.sender(caller);
+				if (typeof p.target === "string" && p.target.trim()) {
+					const rawTarget = p.target.trim();
+					const addr = parseAddress(rawTarget);
+					if (addr.kind !== "room") {
+						throw new RpcError(
+							"bad_request",
+							`inbox target expects room:<slug>, got "${rawTarget}".`,
+						);
+					}
+					const detail = this.rooms.get(addr.slug, {
+						sinceSeq:
+							typeof p.sinceSeq === "number"
+								? Math.trunc(p.sinceSeq)
+								: undefined,
+						limit: clampInt(p.limit, 50, 1, 200),
+						readerId: sender.id,
+						markRead: p.markRead !== false,
+					});
+					return {
+						...detail,
+						text: this.rooms.formatRoomOverview(detail),
+					};
+				}
 				return mailbox.inbox(
-					claudeChild ?? registry.sender(caller),
+					sender,
 					p.markRead !== false,
 					clampInt(p.limit, 20, 1, 100),
 				);
+			}
 			case "set_identity": {
 				const me = claudeChild ?? registry.self(caller);
 				const changeIdentity = (params: Record<string, unknown>) => {
@@ -2956,10 +3164,21 @@ export class PulsarService {
 			case "agents.inspect": {
 				const rawAgent = String(p.agent ?? "");
 				const addr = parseAddress(rawAgent);
+				if (addr.kind === "room") {
+					const detail = this.rooms.get(addr.slug, {
+						limit: clampInt(p.limit, 30, 1, 200),
+						readerId:
+							caller.principal.kind === "agent"
+								? caller.principal.agentId
+								: OPERATOR_ID,
+						markRead: false,
+					});
+					return { text: this.rooms.formatRoomOverview(detail), detail };
+				}
 				if (addr.kind !== "agent")
 					throw new RpcError(
 						"bad_request",
-						`inspect_agent requires an agent:<name-or-id> address, got "${rawAgent}".`,
+						`inspect_agent requires agent:<name-or-id> or room:<slug>, got "${rawAgent}".`,
 					);
 				return await this.inspector.inspect(
 					caller.principal,
@@ -3576,6 +3795,106 @@ export class PulsarService {
 				);
 			case "fleet.status":
 				return await this.fleetStatus(caller.principal);
+			case "rooms.list":
+				return this.listRooms(caller.principal, p.includeArchived === true);
+			case "rooms.get":
+				return this.getRoom(caller.principal, String(p.slug ?? ""), {
+					...(typeof p.sinceSeq === "number"
+						? { sinceSeq: Math.trunc(p.sinceSeq) }
+						: {}),
+					limit: clampInt(p.limit, 100, 1, 200),
+					markRead: p.markRead !== false,
+				});
+			case "rooms.create":
+				return await this.createRoom(caller.principal, {
+					slug: String(p.slug ?? ""),
+					...(typeof p.title === "string" ? { title: p.title } : {}),
+					...(typeof p.goal === "string" || p.goal === null
+						? { goal: p.goal }
+						: {}),
+					...(p.kind === "room" || p.kind === "swarm" || p.kind === "committee"
+						? { kind: p.kind }
+						: {}),
+					...(Array.isArray(p.members)
+						? { members: p.members.map(String) }
+						: {}),
+				});
+			case "rooms.post":
+				return await this.postRoomMessage(
+					caller.principal,
+					String(p.slug ?? ""),
+					{
+						body: String(p.body ?? ""),
+						...(typeof p.title === "string" ? { title: p.title } : {}),
+						...(typeof p.goal === "string" || p.goal === null
+							? { goal: p.goal }
+							: {}),
+						...(p.kind === "room" ||
+						p.kind === "swarm" ||
+						p.kind === "committee"
+							? { kind: p.kind }
+							: {}),
+						...(Array.isArray(p.members)
+							? { members: p.members.map(String) }
+							: {}),
+						...(p.priority === "urgent" ||
+						p.priority === "normal" ||
+						p.priority === "fyi"
+							? { priority: p.priority }
+							: {}),
+						...(typeof p.pinned === "boolean" ? { pinned: p.pinned } : {}),
+						...(typeof p.replyTo === "string" || p.replyTo === null
+							? { replyTo: p.replyTo }
+							: {}),
+					},
+				);
+			case "rooms.join":
+				return await this.joinRoom(
+					caller.principal,
+					String(p.slug ?? ""),
+					String(p.member ?? ""),
+					(p.role as RoomRole) ?? "member",
+				);
+			case "rooms.leave":
+				return this.leaveRoom(
+					caller.principal,
+					String(p.slug ?? ""),
+					String(p.memberId ?? ""),
+				);
+			case "rooms.pin":
+				return this.pinRoomMessage(
+					caller.principal,
+					String(p.slug ?? ""),
+					String(p.msgId ?? ""),
+					p.pinned !== false,
+				);
+			case "rooms.archive":
+				return this.archiveRoom(
+					caller.principal,
+					String(p.slug ?? ""),
+					p.archived !== false,
+				);
+			case "rooms.committee":
+				return await this.startCommittee(caller.principal, {
+					topic: String(p.topic ?? ""),
+					...(typeof p.slug === "string" ? { slug: p.slug } : {}),
+					...(typeof p.title === "string" ? { title: p.title } : {}),
+					...(Array.isArray(p.agentIds)
+						? { agentIds: p.agentIds.map(String) }
+						: {}),
+				});
+			case "rooms.advisor":
+				return await this.startAdvisor(caller.principal, {
+					question: String(p.question ?? ""),
+					...(typeof p.targetAgentId === "string"
+						? { targetAgentId: p.targetAgentId }
+						: {}),
+					...(typeof p.advisorId === "string"
+						? { advisorId: p.advisorId }
+						: {}),
+					...(typeof p.slug === "string" ? { slug: p.slug } : {}),
+					...(typeof p.title === "string" ? { title: p.title } : {}),
+				});
 			case "agent.attach_info":
 				return await this.attachInfo(String(p.agent ?? ""), caller.principal);
 			case "scripts.list": {

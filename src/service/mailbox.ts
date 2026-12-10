@@ -4,6 +4,7 @@ import {
 	parseAddress,
 	parseWaitTarget,
 } from "../address.ts";
+import type { RoomKind } from "../http/wire.ts";
 import { neutralizeHumanTag } from "../human-tag.ts";
 import { RpcError } from "../rpc.ts";
 import { isBroadcast, matches, parseSelector } from "../selector.ts";
@@ -21,6 +22,7 @@ import {
 	splitSubagentId,
 } from "./pool.ts";
 import { type Registry, USER_PREFIX } from "./registry.ts";
+import type { RoomService } from "./rooms.ts";
 import type { Router } from "./router.ts";
 import { conversationScope, inConversation } from "./session-history.ts";
 import {
@@ -41,6 +43,13 @@ export interface SendInput {
 	priority: Priority;
 	replyTo: string | null;
 	expectReply: boolean;
+	room?: {
+		title?: string;
+		goal?: string | null;
+		kind?: RoomKind;
+		members?: string[];
+		pinned?: boolean;
+	};
 }
 
 /** Words that name the human operator in a send's `to`, besides their own names. */
@@ -83,6 +92,8 @@ export class Mailbox {
 	private readonly resolveSubagent: (id: string) => Promise<Agent | undefined>;
 	/** Set by the service: tracked messages an inbox read or `wait` handed over. */
 	onRead: (agent: Agent, messages: Message[]) => void = () => {};
+	/** Set by the service: persistent bus room routing (`room:<slug>`). */
+	rooms?: RoomService;
 
 	constructor(deps: {
 		store: Store;
@@ -228,11 +239,23 @@ export class Mailbox {
 					);
 				return await this.toOperator(sender, input, addr.login);
 			}
-			if (addr.kind === "room")
-				throw new RpcError(
-					"bad_request",
-					`Shared rooms (${input.to}) are not available yet.`,
-				);
+			if (addr.kind === "room") {
+				if (!this.rooms) {
+					throw new RpcError(
+						"bad_request",
+						`Shared rooms (${input.to}) are not available yet.`,
+					);
+				}
+				this.checkRate(sender, false);
+				this.recordSend(sender, false);
+				return await this.rooms.post(sender, addr.slug, {
+					body,
+					priority,
+					replyTo: input.replyTo,
+					expectReply: input.expectReply,
+					...input.room,
+				});
+			}
 			if (addr.kind === "lane" || addr.kind === "schedule")
 				throw new RpcError(
 					"bad_request",
@@ -753,7 +776,25 @@ export class Mailbox {
 				const event = receipt && terminalReplyEvent(receipt);
 				if (event) return Promise.resolve({ event, receipt });
 			}
-		} else if (parsed.kind === "room" || parsed.kind === "lane") {
+		} else if (parsed.kind === "room") {
+			if (!this.rooms) {
+				throw new RpcError(
+					"bad_request",
+					`Wait target "${forWhat}" is not available yet.`,
+				);
+			}
+			kind = "room";
+			target = parsed.slug;
+			const existing = this.rooms.unreadSince(parsed.slug, me.id);
+			if (existing) {
+				this.store.updateRoomMemberReadSeq(parsed.slug, me.id, existing.seq);
+				return Promise.resolve({
+					event: "room",
+					room: `room:${parsed.slug}`,
+					roomMessage: existing,
+				});
+			}
+		} else if (parsed.kind === "lane") {
 			throw new RpcError(
 				"bad_request",
 				`Wait target "${forWhat}" is not available yet.`,
