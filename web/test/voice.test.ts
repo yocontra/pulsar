@@ -234,22 +234,16 @@ describe("dictation", () => {
 		expect(states).toEqual([]);
 	});
 
-	test("error wording", () => {
-		expect(errorText("aborted")).toBeNull();
-		expect(errorText("not-allowed")?.message).toBe(
-			"Microphone access was denied",
-		);
-		expect(errorText("service-not-allowed")?.message).toBe(
-			"Dictation is turned off",
-		);
-		expect(errorText("audio-capture")?.message).toBe("No microphone found");
-		expect(errorText("network")?.message).toBe(
-			"Dictation needs a network connection",
-		);
-		expect(errorText("language-not-supported")?.message).toBe(
-			"Dictation doesn't support this language",
-		);
-		expect(errorText("something-new")?.message).toBe("Dictation stopped");
+	test.each([
+		["aborted", null],
+		["not-allowed", "Microphone access was denied"],
+		["service-not-allowed", "Dictation is turned off"],
+		["audio-capture", "No microphone found"],
+		["network", "Dictation needs a network connection"],
+		["language-not-supported", "Dictation doesn't support this language"],
+		["something-new", "Dictation stopped"],
+	] as const)("error wording: %s", (err, want) => {
+		expect(errorText(err)?.message ?? null).toBe(want);
 	});
 });
 

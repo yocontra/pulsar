@@ -203,68 +203,48 @@ describe("pulsar code theme", () => {
 	});
 });
 
-describe("tokens", () => {
-	const css = readFileSync(
-		new URL("../src/styles/tokens.css", import.meta.url),
-		"utf8",
-	);
-	const block = (start: string) => {
-		const i = css.indexOf(start);
-		const body = css.slice(css.indexOf("{", i + start.length - 1) + 1);
-		const decls = new Map<string, string>();
-		let depth = 0;
-		let buf = "";
-		for (const ch of body) {
-			if (ch === "{") depth++;
-			if (ch === "}") {
-				if (depth === 0) break;
-				depth--;
-			}
-			buf += ch;
+const cssDecls = (css: string, start: string) => {
+	const i = css.indexOf(start);
+	const body = css.slice(css.indexOf("{", i + start.length - 1) + 1);
+	let depth = 0;
+	let buf = "";
+	for (const ch of body) {
+		if (ch === "{") depth++;
+		if (ch === "}") {
+			if (depth === 0) break;
+			depth--;
 		}
-		for (const m of buf.matchAll(/(--ds-[\w-]+):\s*([^;]+);/g))
-			decls.set(m[1]!, m[2]!.replace(/\s+/g, " ").trim());
-		return decls;
-	};
+		buf += ch;
+	}
+	const decls = new Map<string, string>();
+	for (const m of buf.matchAll(/(--ds-[\w-]+):\s*([^;]+);/g))
+		decls.set(m[1]!, m[2]!.replace(/\s+/g, " ").trim());
+	return decls;
+};
+const tokensCss = readFileSync(
+	new URL("../src/styles/tokens.css", import.meta.url),
+	"utf8",
+);
+describe("tokens", () => {
 	test("forced dark matches system dark", () => {
-		const media = block(':root:not([data-theme="light"]) {');
-		const forced = block(':root[data-theme="dark"] {');
+		const media = cssDecls(tokensCss, ':root:not([data-theme="light"]) {');
+		const forced = cssDecls(tokensCss, ':root[data-theme="dark"] {');
 		expect(media.size).toBeGreaterThan(50);
 		expect(Object.fromEntries(forced)).toEqual(Object.fromEntries(media));
 	});
 	test("every dark token has a light value", () => {
-		const light = block(":root {");
-		for (const k of block(':root[data-theme="dark"] {').keys())
+		const light = cssDecls(tokensCss, ":root {");
+		for (const k of cssDecls(tokensCss, ':root[data-theme="dark"] {').keys())
 			expect(light.has(k)).toBe(true);
 	});
 });
 
 describe("tokens: WCAG AA contrast", () => {
-	const css = readFileSync(
-		new URL("../src/styles/tokens.css", import.meta.url),
-		"utf8",
-	);
-	const decls = (start: string) => {
-		const i = css.indexOf(start);
-		let j = css.indexOf("{", i) + 1;
-		let depth = 0;
-		let body = "";
-		for (; j < css.length; j++) {
-			const ch = css[j]!;
-			if (ch === "{") depth++;
-			if (ch === "}") {
-				if (depth === 0) break;
-				depth--;
-			}
-			body += ch;
-		}
-		const m = new Map<string, string>();
-		for (const d of body.matchAll(/(--ds-[\w-]+):\s*([^;]+);/g))
-			m.set(d[1]!, d[2]!.replace(/\s+/g, " ").trim());
-		return m;
-	};
-	const light = decls(":root {");
-	const dark = new Map([...light, ...decls(':root[data-theme="dark"] {')]);
+	const light = cssDecls(tokensCss, ":root {");
+	const dark = new Map([
+		...light,
+		...cssDecls(tokensCss, ':root[data-theme="dark"] {'),
+	]);
 	type RGB = [number, number, number];
 	const color = (v: string, t: Map<string, string>, under: RGB): RGB => {
 		const ref = /^var\((--ds-[\w-]+)\)$/.exec(v);

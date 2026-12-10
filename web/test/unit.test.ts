@@ -7,7 +7,6 @@ import {
 	mobilePlatform,
 	normalizeSend,
 } from "../src/api/client.ts";
-import type { TranscriptEvent } from "../src/api/types.ts";
 import { visible } from "../src/approval/visible.ts";
 import { parseHash } from "../src/lib/hash.ts";
 import { parse, serialize, toggle } from "../src/lib/selector.ts";
@@ -20,19 +19,7 @@ import {
 	mergeLive,
 } from "../src/session/items.ts";
 import { isTranscriptMedia } from "../src/session/streamdown.tsx";
-
-const ev = (
-	id: string,
-	ts: number,
-	extra: Partial<TranscriptEvent> = {},
-): TranscriptEvent => ({
-	id,
-	ts,
-	role: "assistant",
-	kind: "text",
-	text: id,
-	...extra,
-});
+import { makeTranscriptEvent as ev } from "./helpers.tsx";
 
 describe("selector model", () => {
 	test("round-trips facets, alternatives, text and raw terms", () => {

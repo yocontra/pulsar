@@ -7,11 +7,11 @@ import { HARNESSES } from "../../src/harnesses/catalog.ts";
  */
 import "./window-shim.ts";
 import { describe, expect, mock, test } from "bun:test";
-import type { ReactElement, ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactNode } from "react";
 import { describeCall } from "../../src/transcripts/describe.ts";
 import { galleryEvents } from "../mock/blocks.ts";
 import { buildItems, type Item } from "../src/session/items.ts";
+import { html, text } from "./helpers.tsx";
 
 // Streamdown renders only in a browser; Markdown is the chat's own (tested
 // elsewhere), so here it is its source text in a marked box.
@@ -37,18 +37,6 @@ const { default: NotebookCells } = await import(
 	"../src/session/tools/Notebook.tsx"
 );
 const { readCells } = await import("../src/session/tools/notebook.ts");
-
-const html = (el: ReactElement) => renderToStaticMarkup(el);
-/** Visible text of rendered HTML. */
-const text = (h: string) =>
-	h
-		.replace(/<[^>]+>/g, " ")
-		.replace(/&quot;/g, '"')
-		.replace(/&#x27;/g, "'")
-		.replace(/&amp;/g, "&")
-		.replace(/&lt;/g, "<")
-		.replace(/&gt;/g, ">")
-		.replace(/\s+/g, " ");
 
 const events = galleryEvents((id) => `/img/${id}`);
 const items = buildItems(events);

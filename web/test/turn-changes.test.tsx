@@ -2,11 +2,16 @@ import "./window-shim.ts";
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { renderToStaticMarkup } from "react-dom/server";
 import { parseClaude } from "../../src/harnesses/claude-transcript.ts";
 import { parseCodex } from "../../src/harnesses/codex-transcript.ts";
 import { parsePi } from "../../src/harnesses/pi-transcript.ts";
 import { newParseState } from "../../src/transcripts/types.ts";
+import {
+	jsonl,
+	piEntry,
+	piToolCall,
+	piToolResult,
+} from "../../test/transcript-builders.ts";
 import { galleryEvents } from "../mock/blocks.ts";
 import type { TranscriptEvent } from "../src/api/types.ts";
 import { registerPage } from "../src/lib/registry.tsx";
@@ -19,6 +24,7 @@ import {
 	turnChanges,
 	turnSummaries,
 } from "../src/session/turn-changes.ts";
+import { html } from "./helpers.tsx";
 
 const CWD = "/work/demo";
 
@@ -107,23 +113,13 @@ describe("turn changes: transcript fixtures", () => {
 	const all = (maps: Map<string, Changes>[]) =>
 		maps.flatMap((m) => [...m.values()].map(rows));
 
-	test("Claude", () => {
-		expect(all(parse("claude", parseClaude))).toEqual([
-			["modified src/auth/session.ts +3 -1"],
-		]);
-	});
-	test("Codex", () => {
-		expect(all(parse("codex", parseCodex))).toEqual([
-			["modified src/net.ts +2 -1"],
-		]);
-	});
-	test("omp", () => {
-		expect(all(parse("omp", parsePi))).toEqual([
-			["modified src/auth/session.ts +1 -1"],
-		]);
-	});
-	test("pi: a turn with only shell commands has no summary", () => {
-		expect(all(parse("pi", parsePi))).toEqual([]);
+	test.each([
+		["Claude", "claude", parseClaude, [["modified src/auth/session.ts +3 -1"]]],
+		["Codex", "codex", parseCodex, [["modified src/net.ts +2 -1"]]],
+		["omp", "omp", parsePi, [["modified src/auth/session.ts +1 -1"]]],
+		["pi: a turn with only shell commands has no summary", "pi", parsePi, []],
+	] as const)("%s", (_label, harness, fn, want) => {
+		expect(all(parse(harness, fn))).toEqual(want);
 	});
 });
 
@@ -396,14 +392,12 @@ describe("turn changes: rules", () => {
 describe("turn changes: the summary row", () => {
 	test("says how many files and lines changed", () => {
 		const t = [...summaries(section("claude")).values()][0]!;
-		const html = renderToStaticMarkup(
-			<TurnChanges changes={t} layout="unified" />,
-		);
-		expect(html).toContain("Changed 4 files");
-		expect(html).toContain("+16");
-		expect(html).toContain("−3");
-		expect(html).toContain('data-turn-changes="4"');
-		expect(html).toContain('aria-expanded="false"');
+		const markup = html(<TurnChanges changes={t} layout="unified" />);
+		expect(markup).toContain("Changed 4 files");
+		expect(markup).toContain("+16");
+		expect(markup).toContain("−3");
+		expect(markup).toContain('data-turn-changes="4"');
+		expect(markup).toContain('aria-expanded="false"');
 	});
 });
 
@@ -427,16 +421,14 @@ describe("turn changes: caching", () => {
 
 describe("turn changes: the file viewer link", () => {
 	test("shows only while a file viewer page is registered", () => {
-		const link = () =>
-			renderToStaticMarkup(<TurnFileLink agentId="m:1" path="src/a.ts" />);
+		const link = (path = "src/a.ts") =>
+			html(<TurnFileLink agentId="m:1" path={path} />);
 		expect(link()).toBe("");
 		const off = registerPage({ name: "file", desktop: () => null });
 		try {
 			expect(link()).toContain('aria-label="Open src/a.ts"');
 			// Outside the agent's folder: the viewer can't open it.
-			expect(
-				renderToStaticMarkup(<TurnFileLink agentId="m:1" path="/etc/hosts" />),
-			).toBe("");
+			expect(link("/etc/hosts")).toBe("");
 		} finally {
 			off();
 		}
@@ -447,41 +439,22 @@ describe("turn changes: the file viewer link", () => {
 test("hashline edit cards and turn summaries retain native paths, counts, coordinates, and opaque fallback", async () => {
 	const { ToolCard } = await import("../src/session/ToolCard.tsx");
 	const events = parsePi(
-		[
-			{
-				type: "message",
-				id: "call",
-				message: {
-					role: "assistant",
-					content: [
-						{
-							type: "toolCall",
-							name: "edit",
-							id: "e",
-							arguments: { input: "opaque edit request" },
-						},
-					],
-				},
-			},
-			{
-				type: "message",
+		jsonl(
+			piEntry(
+				"assistant",
+				[piToolCall("e", "edit", { input: "opaque edit request" })],
+				{ id: "call" },
+			),
+			piToolResult("e", "edit", [], {
 				id: "result",
-				message: {
-					role: "toolResult",
-					toolName: "edit",
-					toolCallId: "e",
-					details: {
-						op: "update",
-						path: "src/sample.ts",
-						diff: " 29||context\n-30|before\n+30||after",
-						snapshotsPruned: true,
-					},
-					content: [],
+				details: {
+					op: "update",
+					path: "src/sample.ts",
+					diff: " 29||context\n-30|before\n+30||after",
+					snapshotsPruned: true,
 				},
-			},
-		]
-			.map((x) => JSON.stringify(x))
-			.join("\n"),
+			}),
+		),
 		newParseState({ cwd: CWD, atStart: true }),
 	);
 	const cards = buildItems(events);
@@ -501,8 +474,7 @@ test("hashline edit cards and turn summaries retain native paths, counts, coordi
 		oldLine: 30,
 		text: "before",
 	});
-	const html = renderToStaticMarkup(<ToolCard item={card} defaultOpen />);
-	expect(html).toContain("sample.ts");
+	expect(html(<ToolCard item={card} defaultOpen />)).toContain("sample.ts");
 	const { EditBody } = await import("../src/session/tools/bodies.tsx");
 	const props = {
 		done: true,
@@ -512,12 +484,10 @@ test("hashline edit cards and turn summaries retain native paths, counts, coordi
 		isError: false,
 		layout: "unified" as const,
 	};
-	const body = renderToStaticMarkup(
-		<EditBody {...props} detail={card.result?.tool?.detail} />,
-	);
+	const body = html(<EditBody {...props} detail={card.result?.tool?.detail} />);
 	expect(body).toContain("|after");
 	expect(body).toContain("@@ -29,2 +29,2 @@");
-	const pending = renderToStaticMarkup(<EditBody {...props} done={false} />);
+	const pending = html(<EditBody {...props} done={false} />);
 
 	expect(pending).toContain("opaque edit request");
 	expect(pending).not.toContain("ds-edit");
