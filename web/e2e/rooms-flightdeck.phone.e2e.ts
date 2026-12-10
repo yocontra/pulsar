@@ -9,6 +9,7 @@ import {
 	auditViewport,
 	mockPost,
 	restoreMock,
+	skipWithoutWebAuthn,
 	topPage,
 	VIEWPORTS,
 } from "./helpers.ts";
@@ -125,10 +126,7 @@ test.describe("Rooms & Flight Deck (phone, Duo & iPad)", () => {
 		browserName,
 		errors,
 	}) => {
-		test.skip(
-			process.platform === "linux" && browserName === "webkit",
-			"no WebAuthn in Linux WebKit",
-		);
+		skipWithoutWebAuthn(browserName);
 		await page.setViewportSize(VIEWPORTS.duoInner);
 		await resetPasskeys(request);
 		await softAuthenticator(page);
@@ -219,10 +217,7 @@ test.describe("Rooms & Flight Deck (phone, Duo & iPad)", () => {
 		browserName,
 		errors,
 	}) => {
-		test.skip(
-			process.platform === "linux" && browserName === "webkit",
-			"no WebAuthn in Linux WebKit",
-		);
+		skipWithoutWebAuthn(browserName);
 		await resetPasskeys(request);
 		await softAuthenticator(page);
 

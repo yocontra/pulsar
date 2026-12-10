@@ -6,17 +6,9 @@ import {
 	setDefaultTimeout,
 	test,
 } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { Federation } from "../src/federation/index.ts";
-import { PoolMembers } from "../src/federation/members.ts";
 import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
 import type { Message, Registration } from "../src/types.ts";
-import { FakeTailnet } from "./fake-tailnet.ts";
+import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { registration, until } from "./helpers.ts";
 import { SoftAuthenticator } from "./webauthn.ts";
 
@@ -29,69 +21,21 @@ import { SoftAuthenticator } from "./webauthn.ts";
 
 setDefaultTimeout(20_000);
 
-const OWNER = "me@example.com";
-const TAILNET_RP = "tail-fake.ts.net";
-const originOf = (name: string) => `https://${name}.tail-fake.ts.net:7337`;
-const rpOf = (name: string) => ({
-	rpId: TAILNET_RP,
-	origins: [originOf(name)],
-});
+const {
+	OWNER,
+	TAILNET_RP,
+	tailnet,
+	nodes,
+	originOf,
+	rpOf,
+	startNode: startFedNode,
+	stopAll,
+} = createFedHarness("queue");
 const USER = { kind: "human" as const, login: OWNER, node: "phone" };
-
-interface Node {
-	name: string;
-	dir: string;
-	store: Store;
-	service: PulsarService;
-	http: HttpTransport;
-	fed: Federation;
-}
-
-const tailnet = new FakeTailnet();
-const nodes: Node[] = [];
-
-async function startNode(name: string): Promise<Node> {
-	const dir = mkdtempSync(join(tmpdir(), `pulsar-queue-${name}-`));
-	const store = new Store(join(dir, "pulsar.db"));
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: name,
-		push: { keyFile: join(dir, "vapid.json") },
-		approvals: { probe: () => null },
+const startNode = (name: string) =>
+	startFedNode(name, {
+		intervals: { missed: 2, requestTimeoutMs: 1000 },
 	});
-	const http = new HttpTransport(service, {
-		identity: tailnet.identity,
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 30 },
-	});
-	await http.listen();
-	const fed = new Federation(service, {
-		tailnet: tailnet.view(name),
-		members: new PoolMembers(null),
-		intervals: {
-			discoverMs: 150,
-			heartbeatMs: 200,
-			missed: 2,
-			coalesceMs: 30,
-			linkIdleMs: 60_000,
-			outboxTickMs: 40,
-			receiptTickMs: 40,
-			requestTimeoutMs: 1000,
-		},
-	});
-	http.fed = fed;
-	tailnet.add(name);
-	tailnet.serve(name, http.app, http.port, 7337);
-	service.start();
-	await fed.start();
-	const node = { name, dir, store, service, http, fed };
-	nodes.push(node);
-	return node;
-}
 
 function agentOn(n: Node, over: Partial<Registration>) {
 	const controller = new AbortController();
@@ -158,13 +102,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	for (const n of nodes) {
-		n.fed.stop();
-		n.service.stop();
-		await n.http.close();
-		n.store.close();
-		rmSync(n.dir, { recursive: true, force: true });
-	}
+	await stopAll();
 });
 
 describe("a remote agent's queue", () => {

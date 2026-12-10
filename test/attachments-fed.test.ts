@@ -19,8 +19,6 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { attachedLine, attachedUploadId } from "../src/attached-text.ts";
-import { Federation } from "../src/federation/index.ts";
-import { PoolMembers } from "../src/federation/members.ts";
 import {
 	acpChildrenIndexPath,
 	acpTranscriptPath,
@@ -28,10 +26,7 @@ import {
 import type { AttachmentUpload } from "../src/http/wire.ts";
 import { ATTACH_LIMITS } from "../src/service/attachments.ts";
 import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
-import { FakeTailnet } from "./fake-tailnet.ts";
+import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { SAMPLE_PDF } from "./fixtures/sample-pdf.ts";
 import { g } from "./git-repo.ts";
 import { registration, until } from "./helpers.ts";
@@ -55,62 +50,19 @@ const rpOf = (name: string) => ({
 });
 const USER = { kind: "human" as const, login: OWNER, node: "phone" };
 
-interface Node {
-	name: string;
-	dir: string;
-	store: Store;
-	service: PulsarService;
-	http: HttpTransport;
-	fed: Federation;
-}
-
-const tailnet = new FakeTailnet();
-const nodes: Node[] = [];
+const {
+	tailnet,
+	nodes,
+	startNode: startFedNode,
+	stopAll,
+} = createFedHarness("attach-fed", OWNER);
 const pushed: unknown[] = [];
-
-async function startNode(name: string): Promise<Node> {
-	const dir = mkdtempSync(join(tmpdir(), `pulsar-attach-fed-${name}-`));
-	const store = new Store(join(dir, "pulsar.db"));
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: name,
-		push: { keyFile: join(dir, "vapid.json") },
-		approvals: { probe: () => null },
-		attachments: { dir: () => join(dir, "attachments") },
+const startNode = (name: string) =>
+	startFedNode(name, {
+		service: (dir) => ({
+			attachments: { dir: () => join(dir, "attachments") },
+		}),
 	});
-	const http = new HttpTransport(service, {
-		identity: tailnet.identity,
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 30 },
-	});
-	await http.listen();
-	const fed = new Federation(service, {
-		tailnet: tailnet.view(name),
-		members: new PoolMembers(null),
-		intervals: {
-			discoverMs: 150,
-			heartbeatMs: 200,
-			missed: 5,
-			coalesceMs: 30,
-			linkIdleMs: 60_000,
-			outboxTickMs: 40,
-			receiptTickMs: 40,
-			requestTimeoutMs: 2000,
-		},
-	});
-	http.fed = fed;
-	tailnet.add(name);
-	tailnet.serve(name, http.app, http.port, 7337);
-	service.start();
-	await fed.start();
-	const node = { name, dir, store, service, http, fed };
-	nodes.push(node);
-	return node;
-}
 
 function agentOn(n: Node, name: string) {
 	const controller = new AbortController();
@@ -167,13 +119,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	for (const n of nodes) {
-		n.fed.stop();
-		n.service.stop();
-		await n.http.close();
-		n.store.close();
-		rmSync(n.dir, { recursive: true, force: true });
-	}
+	await stopAll();
 });
 
 async function openRemote(manifest: unknown): Promise<AttachmentUpload> {

@@ -1302,10 +1302,6 @@ button.d-kpi-card:hover {
 	align-items: center;
 	flex-wrap: wrap;
 }
-.d-needs-text {
-	color: var(--d-needs-fg);
-	font-weight: 550;
-}
 .d-dot-sep {
 	display: inline-block;
 	width: 3px;
@@ -1536,23 +1532,6 @@ button.d-kpi-card:hover {
 	overflow: hidden;
 	animation: d-pop-in 180ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
-.d-pop-center {
-	top: 50%;
-	transform: translate(-50%, -50%);
-	animation-name: d-pop-in-center;
-}
-.d-pop-top {
-	top: max(14vh, calc(var(--sat, 0px) + 16px));
-	max-height: min(
-		560px,
-		calc(
-			100vh -
-			max(14vh, calc(var(--sat, 0px) + 16px)) -
-			48px -
-			var(--sab, 0px)
-		)
-	);
-}
 .d-pop-title {
 	margin: 0;
 	padding: 20px 56px 0 24px;
@@ -1589,12 +1568,6 @@ button.d-kpi-card:hover {
 	from {
 		opacity: 0;
 		transform: translateX(-50%) translateY(-6px) scale(0.985);
-	}
-}
-@keyframes d-pop-in-center {
-	from {
-		opacity: 0;
-		transform: translate(-50%, -48%) scale(0.985);
 	}
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2567,266 +2540,6 @@ button.d-kpi-card:hover {
 	font-size: 12.5px;
 }
 
-/* A prompt in the conversation (approval/PromptInline.tsx): the card with
-   its actions, then one outcome line once it's answered. Desktop sizes here;
-   the phone's below. */
-.prompt-inline {
-	margin: 4px 0 8px;
-	scroll-margin: 24px;
-}
-.d-approval-loading {
-	height: 240px;
-}
-.prompt-inline .approval-card {
-	border: 1px solid color-mix(in srgb, var(--ds-needs) 36%, var(--ds-border));
-	border-radius: var(--ds-radius-lg);
-	background: var(--ds-surface);
-	box-shadow: var(--ds-shadow-sm);
-	overflow: hidden;
-	padding: 16px 18px;
-	gap: 0;
-	color: var(--d-fg);
-	font-size: 14px;
-}
-/* A closing note (expired, read only, the outcome) under the details. */
-.prompt-inline .approval-card > :is(p.muted, p.outcome) {
-	margin-top: 12px;
-}
-.prompt-inline .approval-card > header {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	margin: -16px -18px 14px;
-	padding: 10px 18px;
-	border-bottom: 1px solid
-		color-mix(in srgb, var(--ds-needs) 24%, var(--d-line));
-	border-radius: 0;
-	background: color-mix(in srgb, var(--ds-needs-soft) 55%, var(--ds-surface));
-	color: var(--d-needs-fg);
-	font-size: 12.5px;
-	font-weight: 650;
-	letter-spacing: 0.02em;
-	text-transform: uppercase;
-}
-.prompt-inline .approval-card > header strong {
-	font-weight: 700;
-}
-.prompt-inline .countdown {
-	margin-left: auto;
-	padding: 2px 8px;
-	border: 1px solid var(--d-line);
-	border-radius: 999px;
-	background: var(--d-raised);
-	color: var(--d-fg-2);
-	font-family: var(--ds-font-mono);
-	font-size: 11px;
-	font-weight: 600;
-	text-transform: none;
-	letter-spacing: 0;
-}
-.prompt-inline .countdown.soon {
-	background: var(--ds-danger-soft);
-	color: var(--ds-danger-text);
-}
-.prompt-inline .approval-card > p {
-	margin: 0;
-	color: var(--d-fg-2);
-}
-.prompt-inline .approval-card > p .mono {
-	font-family: inherit;
-	color: var(--d-fg);
-	font-weight: 600;
-}
-.prompt-inline .args {
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
-	margin: 0 0 12px;
-}
-.prompt-inline .args dt {
-	margin-bottom: 5px;
-	color: var(--d-fg-3);
-	font-size: 12px;
-	font-weight: 600;
-	font-family: var(--d-font);
-	text-transform: none;
-}
-.prompt-inline .args dd {
-	margin: 0;
-}
-.prompt-inline .exact {
-	padding: 10px 14px;
-	border-radius: 10px;
-	border: 1px solid var(--ds-code-border);
-	background: var(--ds-code-bg);
-	font-family: ui-monospace, "SF Mono", Menlo, monospace;
-	font-size: 12.5px;
-	line-height: 19px;
-	color: var(--d-fg);
-}
-.prompt-inline .approval-card > p.muted.small {
-	color: var(--d-fg-3);
-	font-size: 12px;
-	line-height: 18px;
-}
-.prompt-inline .approval-card > p.mono.small {
-	font-family: ui-monospace, "SF Mono", Menlo, monospace;
-	font-size: 11.5px;
-}
-.prompt-inline .approval-actions {
-	gap: 8px;
-	margin-top: 18px;
-}
-.prompt-inline .approval-actions .btn {
-	height: 36px;
-	border-radius: 9px;
-	border: 1px solid var(--ds-control-border);
-	background: var(--ds-control);
-	color: var(--d-fg);
-	font-weight: 600;
-	font-size: 13.5px;
-	justify-content: center;
-}
-.prompt-inline .approval-actions .btn.primary {
-	height: 40px;
-	background: var(--ds-primary);
-	border-color: transparent;
-	box-shadow:
-		inset 0 1px 0 rgba(255, 255, 255, 0.2),
-		var(--ds-shadow-xs);
-	color: var(--ds-on-primary);
-	font-size: 14px;
-}
-.prompt-inline .approval-actions .btn.primary:hover:not(:disabled) {
-	background: var(--ds-primary-hover);
-}
-.prompt-inline .approval-actions .btn.danger-outline {
-	color: var(--ds-danger-text);
-}
-.prompt-inline .approval-actions .btn:disabled {
-	opacity: 0.45;
-}
-.prompt-inline .session-rules {
-	margin: 2px 0 0;
-	color: var(--d-fg-3);
-	font-size: 12px;
-}
-.prompt-inline .session-rules .exact {
-	display: inline;
-	border: 0;
-	background: var(--ds-surface-2);
-	padding: 2px 7px;
-	font-size: 11.5px;
-	border-radius: 6px;
-}
-.prompt-inline .warn,
-.prompt-inline [role="note"] {
-	margin: 14px 0 0 !important;
-	padding: 10px 12px;
-	border: 1px solid color-mix(in srgb, var(--ds-needs) 24%, transparent);
-	border-radius: 9px;
-	background: var(--d-needs-bg);
-	color: var(--d-needs-fg) !important;
-	font-size: 13px;
-	line-height: 19px;
-}
-.prompt-inline .outcome {
-	margin: 16px 0 0 !important;
-	padding: 12px 14px;
-	border-radius: 10px;
-	background: var(--d-success-bg);
-	color: var(--d-success-fg) !important;
-	font-weight: 600;
-}
-
-.prompt-inline .approval-card > .outcome {
-	margin-top: 12px !important;
-}
-/* Only the terminal answers it: read-only, no actions. */
-.prompt-inline .terminal-card > .terminal-why {
-	margin: -4px 0 12px;
-	color: var(--d-fg-2);
-}
-.prompt-inline .terminal-card > .terminal-what {
-	color: var(--d-fg);
-}
-.prompt-inline .terminal-actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	margin-top: 12px;
-}
-.prompt-inline .terminal-actions .btn {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-}
-/* Answered: one line where the card was. */
-.prompt-outcome {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	margin: 4px 0 8px;
-	padding: 8px 12px;
-	border-radius: var(--ds-radius-md);
-	background: var(--ds-success-soft);
-	color: var(--ds-success-text);
-	font-size: var(--ds-text-secondary);
-	font-weight: var(--ds-weight-medium);
-}
-.prompt-outcome.no {
-	background: var(--ds-surface-2);
-	color: var(--ds-text-2);
-}
-.prompt-outcome svg {
-	flex: none;
-	width: 16px;
-	height: 16px;
-}
-.prompt-next {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 8px;
-	color: var(--ds-text-2);
-}
-html[data-platform="phone"] .prompt-next button {
-	min-height: 44px;
-}
-/* Phone: the same card in the iOS scale; 44 pt controls. */
-.prompt-inline--phone .approval-card {
-	padding: 14px 16px;
-	border-radius: var(--ds-radius-xl);
-	font-size: var(--ds-text-body);
-}
-.prompt-inline--phone .approval-card > header {
-	margin: -14px -16px 14px;
-	padding: 10px 16px;
-	font-size: var(--ds-text-footnote);
-}
-.prompt-inline--phone .approval-actions .btn {
-	min-height: 44px;
-	border-radius: 12px;
-	font-size: var(--ds-text-body);
-}
-.prompt-inline--phone .approval-actions .btn.primary {
-	min-height: 50px;
-	background: var(--ds-primary);
-	color: var(--ds-on-primary);
-}
-.prompt-inline--phone .ix-actions .m-btn {
-	min-height: 44px;
-}
-/* Phone prompts lay out their buttons like the approval card: full width,
-   two side by side, a plan's choices (often three, long) one per row. */
-.prompt-inline--phone .ix-actions {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-}
-.prompt-inline--phone .ix-plan-choices {
-	grid-template-columns: 1fr;
-}
-
 .d-confirm {
 	width: min(420px, calc(100vw - 48px));
 }
@@ -2899,14 +2612,14 @@ html[data-platform="phone"] .prompt-next button {
 .d-scope-head .reason {
 	color: var(--d-needs-fg);
 }
-.d-main .scope-toggle {
+.d-main .scope > .scope-toggle {
 	margin-top: 24px;
 	align-self: auto;
-	width: max-content !important;
-	margin-left: max(32px, calc((100% - 736px) / 2)) !important;
+	width: max-content;
+	margin-left: max(32px, calc((100% - 736px) / 2));
 }
-.d-main .selector-line {
-	margin-top: 20px !important;
+.d-main .scope > .selector-line {
+	margin-top: 20px;
 	margin-bottom: 0;
 	color: var(--d-fg-3);
 	font-family: ui-monospace, "SF Mono", Menlo, monospace;
@@ -2991,10 +2704,10 @@ html[data-platform="phone"] .prompt-next button {
 	border-radius: 6px;
 	flex: none;
 }
-.d-main .scope .composer {
+.d-main .scope > .composer {
 	position: sticky;
 	bottom: 0;
-	margin-top: auto !important;
+	margin-top: auto;
 	padding: 16px 0 20px;
 	background: linear-gradient(to bottom, transparent, var(--d-bg) 24px);
 	max-width: 736px;

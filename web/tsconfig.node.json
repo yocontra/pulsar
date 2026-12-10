@@ -10,6 +10,7 @@
 		"src/api/**/*.ts",
 		"src/env.d.ts",
 		"test/**/*.ts",
-		"playwright.config.ts"
+		"playwright.config.ts",
+		"playwright.*.config.ts"
 	]
 }

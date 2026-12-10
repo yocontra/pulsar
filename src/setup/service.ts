@@ -567,17 +567,6 @@ async function stopDaemonHere(env: ServiceEnv) {
 	}
 }
 
-/** Restarts the installed service (an upgrade). False when none is installed here. */
-export async function restartService(env: ServiceEnv): Promise<boolean> {
-	const rec = readServiceRecord(env.stateDir);
-	if (!rec) return false;
-	if (rec.kind === "launchd")
-		await must(env, "launchctl", ["kickstart", "-k", launchdTarget(env)]);
-	else if (rec.kind === "schtasks") await restartTask(env);
-	else await must(env, "systemctl", ["--user", "restart", SYSTEMD_UNIT]);
-	return true;
-}
-
 /**
  * Starts the service if it is not running (what a client does instead of
  * spawning a daemon). `why` is the service manager's error when it refused.

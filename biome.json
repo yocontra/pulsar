@@ -10,6 +10,8 @@
 			"!**/*.md",
 			"!web/.astro",
 			"!web/test-results",
+			"!web/test-results-real",
+			"!web/e2e-logs",
 			"!web/playwright-report",
 			"!web/screenshots"
 		]
@@ -33,8 +35,6 @@
 			"linter": {
 				"rules": {
 					"a11y": {
-						"useKeyWithClickEvents": "off",
-						"noStaticElementInteractions": "off",
 						"noSvgWithoutTitle": "off",
 						"useSemanticElements": "off",
 						"useGenericFontNames": "off"
@@ -44,9 +44,6 @@
 					},
 					"complexity": {
 						"noImportantStyles": "off"
-					},
-					"suspicious": {
-						"noDuplicateProperties": "off"
 					}
 				}
 			}

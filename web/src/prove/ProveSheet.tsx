@@ -87,9 +87,21 @@ function ProveSheetImpl({ mobile }: { mobile: boolean }) {
 	const [noPasskeys, setNoPasskeys] = useState(false);
 	const first = useRef<HTMLButtonElement>(null);
 	const sheet = useRef<HTMLDivElement>(null);
+	const backdrop = useRef<HTMLDivElement>(null);
 	// A passkey ceremony in flight: the X, Esc and the backdrop wait for it.
 	const busy = step === "busy";
 	useInFlight(busy);
+
+	useEffect(() => {
+		const el = backdrop.current;
+		if (!el) return;
+		const onClick = (e: MouseEvent) => {
+			if (e.target === el && !busy)
+				closeProve(hasSessionToken() ? "proven" : "cancelled");
+		};
+		el.addEventListener("click", onClick);
+		return () => el.removeEventListener("click", onClick);
+	}, [busy]);
 
 	const btn = (primary = false) =>
 		mobile
@@ -279,13 +291,7 @@ function ProveSheetImpl({ mobile }: { mobile: boolean }) {
 			</Dialog.Root>
 		);
 	return (
-		<div
-			className="prove-backdrop mobile"
-			data-backdrop
-			onClick={(e) => {
-				if (e.target === e.currentTarget && !busy) cancel();
-			}}
-		>
+		<div ref={backdrop} className="prove-backdrop mobile" data-backdrop>
 			<div
 				ref={sheet}
 				className="prove-sheet p-kit"

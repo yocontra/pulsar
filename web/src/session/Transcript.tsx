@@ -390,11 +390,20 @@ function Actions({ msg }: { msg: MessageAction }) {
 function AuthorLine({ end, children }: { end?: boolean; children: ReactNode }) {
 	const { variant } = useContext(C);
 	const [open, setOpen] = useState(false);
-	const phone = variant === "phone";
+	const cls = `ds-author${end ? " ds-author--end" : ""}`;
+	if (variant !== "phone") return <div className={cls}>{children}</div>;
 	return (
 		<div
-			className={`ds-author${end ? " ds-author--end" : ""}${phone ? " has-detail" : ""}${open ? " is-open" : ""}`}
-			onClick={phone ? () => setOpen(!open) : undefined}
+			className={`${cls} has-detail${open ? " is-open" : ""}`}
+			role="button"
+			tabIndex={0}
+			onClick={() => setOpen(!open)}
+			onKeyDown={(e) => {
+				if (e.key === "Enter" || e.key === " ") {
+					e.preventDefault();
+					setOpen(!open);
+				}
+			}}
 		>
 			{children}
 		</div>

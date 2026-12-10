@@ -278,7 +278,12 @@ export function FileReader({
 	}
 
 	return (
-		<div className="fv-reader" onKeyDown={onKeyDown}>
+		<div
+			className="fv-reader"
+			role="region"
+			aria-label="File viewer"
+			onKeyDown={onKeyDown}
+		>
 			<div className="fv-reader-tools">
 				<div
 					className="fv-reader-top"

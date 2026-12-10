@@ -245,18 +245,32 @@ function DesktopConversation({
 		y: number;
 		message: MessageAction;
 	} | null>(null);
-	const onContextMenu = (e: React.MouseEvent) => {
-		// Leave the browser's menu for selected text and links.
-		if (
-			window.getSelection()?.toString() ||
-			(e.target as HTMLElement).closest("a")
-		)
-			return;
-		const message = messageAt(e.target)?.message;
-		if (!message) return;
-		e.preventDefault();
-		setMenu({ x: e.clientX, y: e.clientY, message });
-	};
+	const localRootRef = useRef<HTMLDivElement | null>(null);
+	const setRootRef = useCallback(
+		(el: HTMLDivElement | null) => {
+			localRootRef.current = el;
+			if (rootRef) rootRef.current = el;
+		},
+		[rootRef],
+	);
+	useEffect(() => {
+		const el = localRootRef.current;
+		if (!el) return;
+		const onCtx = (e: MouseEvent) => {
+			// Leave the browser's menu for selected text and links.
+			if (
+				window.getSelection()?.toString() ||
+				(e.target as HTMLElement).closest("a")
+			)
+				return;
+			const message = messageAt(e.target)?.message;
+			if (!message) return;
+			e.preventDefault();
+			setMenu({ x: e.clientX, y: e.clientY, message });
+		};
+		el.addEventListener("contextmenu", onCtx);
+		return () => el.removeEventListener("contextmenu", onCtx);
+	}, []);
 	useEffect(() => {
 		if (!menu) return;
 		const close = () => setMenu(null);
@@ -271,7 +285,7 @@ function DesktopConversation({
 		};
 	}, [menu]);
 	return (
-		<div className="d-session" ref={rootRef} onContextMenu={onContextMenu}>
+		<div className="d-session" ref={setRootRef}>
 			{children(messageActions)}
 			{menu && (
 				<div

@@ -169,7 +169,6 @@
 #app {
 	position: relative;
 	inline-size: 100%;
-	block-size: 100vh;
 	block-size: 100dvh;
 }
 /* A chunk that failed fills its pane; the whole app's chunk, the page. */
@@ -760,7 +759,6 @@
 .app.desktop {
 	display: grid;
 	grid-template-columns: var(--sidebar) 1fr;
-	height: 100vh;
 	height: 100dvh;
 }
 
@@ -807,23 +805,6 @@
 	min-width: 0;
 	min-height: 0;
 	background: var(--bg-2);
-}
-
-.topbar {
-	display: flex;
-	align-items: center;
-	padding: 6px 16px;
-	border-bottom: 1px solid var(--line);
-	font-size: 0.9rem;
-}
-
-.overview {
-	padding: 32px;
-	max-width: 640px;
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	align-items: flex-start;
 }
 
 /* ----------------------------------------------------------------- tree */
@@ -987,19 +968,6 @@ button.row:hover,
 	font-size: 0.9em;
 	flex: none;
 	margin-left: auto;
-}
-
-.c-total {
-	color: var(--fg-2);
-}
-
-.c-needs {
-	color: var(--needs);
-	font-weight: 600;
-}
-
-.c-busy {
-	color: var(--busy);
 }
 
 .hash {
@@ -1273,22 +1241,6 @@ button.row:hover,
 }
 
 /* -------------------------------------------------------------- modals */
-
-.modal-backdrop {
-	position: fixed;
-	inset: 0;
-	background: rgb(0 0 0 / 35%);
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	z-index: 40;
-	padding: 16px;
-}
-
-.modal-backdrop.top {
-	align-items: flex-start;
-	padding-top: 12vh;
-}
 
 .modal {
 	background: var(--bg-2);
@@ -1596,22 +1548,6 @@ button.row:hover,
 	font-size: 0.9em;
 }
 
-.prow {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	padding: 0 12px;
-	white-space: nowrap;
-}
-
-.prow .name {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	color: var(--fg);
-	flex: 1;
-	min-width: 0;
-}
-
 .advanced {
 	display: flex;
 	align-items: center;
@@ -1732,34 +1668,6 @@ button.row:hover,
 	justify-content: center;
 	gap: 16px;
 	padding: calc(24px + var(--sat)) 16px calc(24px + var(--sab));
-}
-
-.last-known {
-	width: min(520px, 100%);
-}
-
-.last-known h2 {
-	font-size: 0.8rem;
-	text-transform: uppercase;
-	color: var(--fg-3);
-}
-
-.last-known ul {
-	list-style: none;
-	padding: 0;
-	margin: 0;
-}
-
-.last-known li {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	padding: 4px 0;
-	border-bottom: 1px solid var(--line);
-}
-
-.last-known .muted {
-	margin-left: auto;
 }
 
 /* Compact and touch layout styles are in ios.css. */
@@ -1914,12 +1822,6 @@ body > div[id^="dmermaid"] svg,
 	font-size: 0.9rem;
 }
 .prove-actions,
-.prove-row {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: flex-end;
-	gap: 8px;
-}
 .prove-backdrop.mobile .prove-actions {
 	flex-direction: column-reverse;
 	align-items: stretch;
@@ -1939,49 +1841,6 @@ body > div[id^="dmermaid"] svg,
 }
 .prove-nav.ok svg {
 	color: var(--ds-success);
-}
-.prove-nav-badge {
-	min-width: 18px;
-	padding: 0 5px;
-	border-radius: var(--ds-radius-full);
-	background: var(--ds-needs-badge, var(--ds-needs));
-	color: var(--ds-on-needs);
-	font-size: 0.75rem;
-	font-weight: 700;
-	line-height: 18px;
-	text-align: center;
-}
-.prove-row-phone {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	width: 100%;
-	margin: 6px 0;
-	padding: 10px 12px;
-	border-radius: 12px;
-	background: var(--ds-surface-2);
-	color: var(--ds-text);
-	text-align: left;
-}
-.prove-row-phone:not(.ok) svg,
-.prove-row-phone.waiting svg {
-	color: var(--ds-needs);
-}
-.prove-row-phone.ok svg {
-	color: var(--ds-success);
-}
-.prove-row-phone.waiting {
-	background: var(--ds-needs-soft);
-}
-.prove-row-text {
-	display: grid;
-	flex: 1;
-	font-size: 0.85rem;
-	color: var(--ds-text-2);
-}
-.prove-row-text strong {
-	color: var(--ds-text);
-	font-size: 0.95rem;
 }
 
 /* ---------------------------------------------- interactions (questions, plans, dialogs) */
@@ -2282,15 +2141,6 @@ body > div[id^="dmermaid"] svg,
 .interaction-card.mobile .ix-actions .m-btn {
 	padding: 0 12px;
 	white-space: nowrap;
-}
-
-/* Phone Settings: Prove Human as the first row, aligned with the inset groups. */
-.p-set-prove {
-	padding: 0 var(--ds-gutter);
-}
-.p-set-prove .prove-row-phone {
-	margin: 0;
-	background: var(--m-cell, var(--ds-surface));
 }
 
 /* A send to one agent that didn't land (its bubble carries the other states). */

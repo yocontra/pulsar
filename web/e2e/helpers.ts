@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import type { APIRequestContext, Page } from "@playwright/test";
-import { expect, ready } from "./fixtures.ts";
+import { expect, ready, test } from "./fixtures.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
 export const H = { "X-Pulsar": "1" };
@@ -15,6 +15,13 @@ export const VIEWPORTS = {
 	duoCover: { width: 466, height: 678 },
 	mini: { width: 375, height: 812 },
 } as const;
+
+export function skipWithoutWebAuthn(browserName: string) {
+	test.skip(
+		process.platform === "linux" && browserName === "webkit",
+		"no WebAuthn in Linux WebKit",
+	);
+}
 
 export const topPage = (page: Page) =>
 	page.locator("ion-nav > .ion-page:not(.ion-page-hidden)").last();

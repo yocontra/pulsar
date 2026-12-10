@@ -646,6 +646,3 @@ export function builtinsFor(
 		stale: cmp !== null && cmp > 0,
 	};
 }
-
-/** Harnesses with a built-in list. */
-export const BUILTIN_HARNESSES = Object.keys(BUILTINS);

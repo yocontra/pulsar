@@ -1,15 +1,8 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
-import { Federation } from "../src/federation/index.ts";
-import { PoolMembers } from "../src/federation/members.ts";
+import { delimiter } from "node:path";
 import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
 import { fakeGh } from "./fake-gh.ts";
-import { FakeTailnet } from "./fake-tailnet.ts";
+import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { cleanupRepos, g, gitRepo } from "./git-repo.ts";
 import { registration, until } from "./helpers.ts";
 
@@ -27,61 +20,13 @@ const gh = fakeGh();
 process.env.FAKE_GH_DIR = gh.dir;
 process.env.PATH = `${gh.dir}${delimiter}${process.env.PATH ?? ""}`;
 
-const OWNER = "me@example.com";
-
-interface Node {
-	name: string;
-	dir: string;
-	store: Store;
-	service: PulsarService;
-	http: HttpTransport;
-	fed: Federation;
-}
-const tailnet = new FakeTailnet();
-const nodes: Node[] = [];
-
-async function startNode(name: string): Promise<Node> {
-	const dir = mkdtempSync(join(tmpdir(), `pulsar-issuefed-${name}-`));
-	const store = new Store(join(dir, "pulsar.db"));
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: name,
-		push: { keyFile: join(dir, "vapid.json") },
-		approvals: { probe: () => null },
-	});
-	const http = new HttpTransport(service, {
-		identity: tailnet.identity,
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 30 },
-	});
-	await http.listen();
-	const fed = new Federation(service, {
-		tailnet: tailnet.view(name),
-		members: new PoolMembers(null),
-		intervals: {
-			discoverMs: 150,
-			heartbeatMs: 200,
-			missed: 5,
-			coalesceMs: 30,
-			linkIdleMs: 60_000,
-			outboxTickMs: 40,
-			receiptTickMs: 40,
-			requestTimeoutMs: 2000,
-		},
-	});
-	http.fed = fed;
-	tailnet.add(name);
-	tailnet.serve(name, http.app, http.port, 7337);
-	service.start();
-	await fed.start();
-	const node = { name, dir, store, service, http, fed };
-	nodes.push(node);
-	return node;
-}
+const {
+	tailnet,
+	nodes,
+	startNode: startFedNode,
+	stopAll,
+} = createFedHarness("issuefed");
+const startNode = (name: string) => startFedNode(name);
 
 let home: Node;
 let relay: Node;
@@ -119,13 +64,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	for (const n of nodes) {
-		n.fed.stop();
-		n.service.stop();
-		await n.http.close();
-		n.store.close();
-		rmSync(n.dir, { recursive: true, force: true });
-	}
+	await stopAll();
 	cleanupRepos();
 });
 

@@ -10,6 +10,7 @@ import {
 	auditViewport,
 	H,
 	restoreMock,
+	skipWithoutWebAuthn,
 	topPage,
 	VIEWPORTS,
 } from "./helpers.ts";
@@ -36,10 +37,7 @@ test.describe("HITL cards & command guardrails (phone, Duo & iPad)", () => {
 		browserName,
 		errors,
 	}) => {
-		test.skip(
-			process.platform === "linux" && browserName === "webkit",
-			"no WebAuthn in Linux WebKit",
-		);
+		skipWithoutWebAuthn(browserName);
 		const hitls = await hitlMap(request);
 		const choices = hitls.hitl_choices!;
 		const visual = hitls.hitl_visual!;
@@ -134,10 +132,7 @@ test.describe("HITL cards & command guardrails (phone, Duo & iPad)", () => {
 		browserName,
 		errors,
 	}) => {
-		test.skip(
-			process.platform === "linux" && browserName === "webkit",
-			"no WebAuthn in Linux WebKit",
-		);
+		skipWithoutWebAuthn(browserName);
 		const hitls = await hitlMap(request);
 		const choices = hitls.hitl_choices!;
 

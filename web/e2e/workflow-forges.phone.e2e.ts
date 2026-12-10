@@ -11,6 +11,7 @@ import {
 	auditViewport,
 	mockPost,
 	restoreMock,
+	skipWithoutWebAuthn,
 	topPage,
 	VIEWPORTS,
 } from "./helpers.ts";
@@ -27,10 +28,7 @@ test.describe("Workflows, file editor & multi-forge issues (phone, Duo & iPad)",
 		browserName,
 		errors,
 	}) => {
-		test.skip(
-			process.platform === "linux" && browserName === "webkit",
-			"no WebAuthn in Linux WebKit",
-		);
+		skipWithoutWebAuthn(browserName);
 		await page.setViewportSize(VIEWPORTS.duoInner);
 		await resetPasskeys(request);
 		await softAuthenticator(page);
@@ -89,10 +87,7 @@ test.describe("Workflows, file editor & multi-forge issues (phone, Duo & iPad)",
 		browserName,
 		errors,
 	}) => {
-		test.skip(
-			process.platform === "linux" && browserName === "webkit",
-			"no WebAuthn in Linux WebKit",
-		);
+		skipWithoutWebAuthn(browserName);
 		await page.setViewportSize(VIEWPORTS.duoCover);
 		await resetPasskeys(request);
 		await softAuthenticator(page);
@@ -163,10 +158,7 @@ test.describe("Workflows, file editor & multi-forge issues (phone, Duo & iPad)",
 		browserName,
 		errors,
 	}) => {
-		test.skip(
-			process.platform === "linux" && browserName === "webkit",
-			"no WebAuthn in Linux WebKit",
-		);
+		skipWithoutWebAuthn(browserName);
 		await page.setViewportSize(VIEWPORTS.mini);
 		await resetPasskeys(request);
 		await softAuthenticator(page);

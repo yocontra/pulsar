@@ -221,6 +221,8 @@ export function Lightbox({
 					</Dialog.Title>
 					<div
 						className={`ds-lightbox-stage${z.scale > 1 ? " is-zoomed" : ""}`}
+						role="application"
+						aria-label={`Image ${at + 1} zoom and pan area`}
 						onPointerDown={down}
 						onPointerMove={move}
 						onPointerUp={up}

@@ -7,6 +7,7 @@ import {
 	resetPasskeys,
 	test,
 } from "./fixtures.ts";
+import { skipWithoutWebAuthn } from "./helpers.ts";
 import { softAuthenticator } from "./soft-webauthn.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
@@ -142,10 +143,7 @@ test.describe("git sheet", () => {
 		request,
 	}) => {
 		// Linux WebKit (CI) has no WebAuthn at all: Prove Human can't run.
-		test.skip(
-			process.platform === "linux" && browserName === "webkit",
-			"no WebAuthn in Linux WebKit",
-		);
+		skipWithoutWebAuthn(browserName);
 		const sheet = await sheetFor(page, request, "name=apparish-auth");
 		const rows = sheet.locator(".g-rows");
 		await expect(rows).toContainText("fix-1378");
@@ -186,10 +184,7 @@ test.describe("git sheet", () => {
 		request,
 	}) => {
 		// Linux WebKit (CI) has no WebAuthn at all: Prove Human can't run.
-		test.skip(
-			process.platform === "linux" && browserName === "webkit",
-			"no WebAuthn in Linux WebKit",
-		);
+		skipWithoutWebAuthn(browserName);
 		const sheet = await sheetFor(page, request, "name=apparish-auth");
 		await sheet.getByRole("button", { name: "Commit", exact: true }).click();
 		const form = await sheetNamed(page, "Commit changes");
