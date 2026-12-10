@@ -3,46 +3,15 @@ import { stat, writeFile } from "node:fs/promises";
 import { exec } from "../exec.ts";
 import { driverForProcess } from "../harnesses/index.ts";
 import { processSnapshot } from "../processes.ts";
-import { RpcError } from "../rpc.ts";
-
-/**
- * The last-resort presence check (src/service/presence.ts): used only for a
- * terminal, and only when this machine has neither a system prompt (Touch ID,
- * Windows Hello, polkit) nor a passkey in the app, e.g. a headless tagged
- * server reached over SSH before it has an owner.
- *
- * 1. `start(pid)`: the pid is only a hint for which terminal to use (Node
- *    can't read a Unix socket's peer credentials), so nothing about the
- *    caller is trusted. The daemon looks up that process's terminal and
- *    requires that the terminal device is owned by this user and that no
- *    process on it (`ps -t`) has an agent host (Claude Code, Codex, VS Code,
- *    Cursor, …) anywhere in its full ancestry, itself included. It then writes
- *    a random confirmation (10 characters, ~49 bits) straight to that
- *    terminal. The confirmation never travels over the socket.
- * 2. `confirm(ticket, word)`: the person typed what they saw (`presence.word`).
- *
- * One ticket is active at a time. New tickets and wrong answers back off
- * exponentially (nothing is wiped). Every ticket, wrong answer, refusal and
- * success is reported through `onEvent`.
- *
- * Not stopped (SECURITY.md): a same-user process that starts a detached
- * pseudo-terminal outside every agent's process tree and reads it back
- * (verified with `script`).
- */
+import { fail } from "../rpc.ts";
 
 type MaybeAsync<T> = T | Promise<T>;
 
-/** What the gate asks of the system; async in the daemon (it never blocks on `ps`). */
 export interface EnrollDeps {
-	/** The controlling terminal of a process, e.g. "/dev/ttys003"; null for none. */
 	ttyOf(pid: number): MaybeAsync<string | null>;
-	/** The terminal device belongs to the user the daemon runs as. */
 	ownedByUser(tty: string): MaybeAsync<boolean>;
-	/** Every process whose controlling terminal is `tty`. */
 	processesOn(tty: string): MaybeAsync<number[]>;
-	/** The agent host anywhere above (or at) `pid`, walking to pid 1; null for none. */
 	agentHost(pid: number): MaybeAsync<string | null>;
-	/** Writes a line to a terminal device. */
 	writeTty(tty: string, text: string): unknown;
 	now(): number;
 }
@@ -55,7 +24,6 @@ export type EnrollEvent =
 
 const TICKET_MS = 2 * 60_000;
 const MAX_TRIES = 3;
-/** Backoff window: counts reset after an hour without tickets or wrong answers. */
 const WINDOW_MS = 60 * 60_000;
 const TICKET_BACKOFF_MS = 15_000;
 const WRONG_BACKOFF_MS = 1_000;
@@ -63,7 +31,6 @@ const MAX_BACKOFF_MS = 30 * 60_000;
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const LENGTH = 10;
 
-/** Delay after the n-th event in the window: 0 for the first, then base, 2·base, 4·base… */
 const backoff = (n: number, base: number) =>
 	n <= 0 ? 0 : Math.min(base * 2 ** (n - 1), MAX_BACKOFF_MS);
 
@@ -73,7 +40,6 @@ async function ps(args: string[]): Promise<string> {
 	return r.stdout;
 }
 
-/** The harness at or above `pid`, walking every parent up to pid 1 (cycles end the walk). */
 export function hostInAncestry(
 	pid: number,
 	table: Map<number, { pid: number; ppid: number; args: string }>,
@@ -132,7 +98,9 @@ interface Ticket {
 	tries: number;
 }
 
-const refuse = (message: string) => new RpcError("not_a_terminal", message);
+function refuse(message: string): never {
+	fail("not_a_terminal", message);
+}
 
 export class EnrollGate {
 	private ticket: Ticket | null = null;
@@ -160,14 +128,9 @@ export class EnrollGate {
 
 	private refused(message: string): never {
 		this.onEvent({ kind: "refused", reason: message });
-		throw refuse(message);
+		refuse(message);
 	}
 
-	/**
-	 * Step 1: shows a confirmation on the hinted process's terminal; returns a
-	 * ticket. `purpose` names what it confirms ("allow ci (pulsar mesh)"),
-	 * `command` the command to run in a terminal.
-	 */
 	async start(
 		pid: number,
 		purpose = "change the pool",
@@ -175,7 +138,7 @@ export class EnrollGate {
 	): Promise<{ ticket: string; tty: string }> {
 		// One check at a time: the backoff below must count every attempt.
 		if (this.starting)
-			throw new RpcError(
+			fail(
 				"rate_limited",
 				"A confirmation is already running. Try again in a moment.",
 			);
@@ -197,7 +160,7 @@ export class EnrollGate {
 		const OWN_TERMINAL = `Run \`${command}\` in your own terminal app (not from an agent, and not in an editor's terminal).`;
 		const waitMs = this.wait(this.tickets, TICKET_BACKOFF_MS);
 		if (waitMs > 0)
-			throw new RpcError(
+			fail(
 				"rate_limited",
 				`Too many confirmation attempts. Try again in ${Math.ceil(waitMs / 1000)} s.`,
 			);
@@ -239,11 +202,11 @@ export class EnrollGate {
 		const t = this.ticket;
 		if (!t || t.id !== ticket || t.expiresAt <= this.deps.now()) {
 			if (t?.id === ticket) this.ticket = null;
-			throw refuse("That confirmation expired. Run the command again.");
+			refuse("That confirmation expired. Run the command again.");
 		}
 		const waitMs = this.wait(this.failures, WRONG_BACKOFF_MS);
 		if (waitMs > 0)
-			throw new RpcError(
+			fail(
 				"rate_limited",
 				`Wait ${Math.ceil(waitMs / 1000)} s before trying again.`,
 			);

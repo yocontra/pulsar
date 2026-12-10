@@ -23,74 +23,42 @@ export interface DaemonOptions {
 	socket?: string;
 	db?: string;
 	scan?: boolean;
-	/** Run under launchd/systemd: the socket `shutdown` RPC is refused. */
 	serviceMode?: boolean;
-	/** A fixed machine name; otherwise detected (Tailscale, else the host name). */
 	machine?: string;
-	/**
-	 * The socket's lock, already taken (the process entry takes it before
-	 * anything opens the database); otherwise `start` takes it.
-	 */
 	lock?: DaemonLock;
-	/** Whether and how to serve the app; read from the env and settings by default. */
 	remote?: RemoteConfig;
-	/** Approval timeouts and the local-answer probe (tests). */
 	approvals?: ServiceOptions["approvals"];
-	/** Redelivery timers (tests shorten them). */
 	delivery?: ServiceOptions["delivery"];
-	/** Presence checks: the OS prompt and timeout (tests fake them). */
 	presence?: ServiceOptions["presence"];
-	/** Poll harness servers for prompts (OpenCode); defaults to `scan`. */
 	serverInteractions?: boolean;
-	/** Starts the app's HTTP transport (tests fake Tailscale with it). */
 	startRemote?: (
 		service: PulsarService,
 		cfg: Exclude<RemoteConfig, { mode: "off" }>,
 		opts: RemoteOptions,
 	) => Promise<RemoteApp>;
-	/** The wait before retry `attempt` (0 first) to serve the app; tests shorten it. */
 	appRetryMs?: (attempt: number) => number;
 }
 
-/**
- * Waits between tries to serve the app: every 5 s six times (a slow
- * tailscaled at login, a restart), then 15 s doubling to 5 min.
- */
 export function appRetryMs(attempt: number): number {
 	return attempt < 6 ? 5_000 : Math.min(15_000 * 2 ** (attempt - 6), 300_000);
 }
 
-/**
- * One machine's daemon: the service (registry, mailbox, router, waiters)
- * behind the local socket transport, and the app's HTTP transport when
- * remote access is on.
- */
 export class Daemon {
 	readonly store: Store;
 	readonly service: PulsarService;
 	private readonly transport: SocketTransport;
-	/** Read in `start` (the settings file) unless given. */
 	private remote: RemoteConfig;
 	private readonly remoteGiven: boolean;
 	private http: RemoteApp | null = null;
-	/** The one try to serve the app in flight (tries never overlap on the port). */
 	private httpStarting: Promise<void> | null = null;
 	private readonly startRemoteFn: NonNullable<DaemonOptions["startRemote"]>;
 	private readonly retryMs: (attempt: number) => number;
-	/** Failed tries since the app was last served. */
 	private attempt = 0;
 	private app: AppStatus = { state: "off" };
 	private stopping: Promise<void> | null = null;
-	/** One daemon per socket (see DaemonLock). */
 	private readonly lock: DaemonLock;
 	private watch: ReturnType<typeof setInterval> | null = null;
-	/** Bound the socket (only then are its files ours to remove). */
 	private started = false;
-	/**
-	 * Called when this daemon finds its lock or socket taken by another
-	 * daemon (it lost a start race, or someone removed its files). It has
-	 * already stopped serving; the process should exit.
-	 */
 	onOrphan: () => void = () => {};
 	private readonly serviceMode: boolean;
 	private retryTimer: ReturnType<typeof setTimeout> | null = null;

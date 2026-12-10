@@ -3,6 +3,7 @@ import { access, mkdtemp, rm, stat } from "node:fs/promises";
 import { platform, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { exec } from "../exec.ts";
+import { defined } from "../service/util.ts";
 import { resolveCommandAsync } from "../win-command.ts";
 import {
 	type HostedPage,
@@ -400,7 +401,7 @@ const providers = {
 		credential: () => process.env.CURSOR_API_KEY ?? null,
 		list: (key, cursor) =>
 			readCursor(
-				`?${new URLSearchParams({ limit: "20", ...(cursor && { cursor }) })}`,
+				`?${new URLSearchParams({ limit: "20", ...defined({ cursor }) })}`,
 				key,
 			),
 		listItems: (value) => object(value)?.items,
@@ -472,7 +473,7 @@ const providers = {
 						state: "accepted",
 						id: id.data,
 						runId: runId.data,
-						...(url ? { url } : {}),
+						...defined({ url: url ?? undefined }),
 					}
 				: null;
 		},
@@ -526,7 +527,10 @@ export async function readHosted(
 			return {
 				state: "ready",
 				tasks,
-				...(next.success && next.data !== cursor && { nextCursor: next.data }),
+				...defined({
+					nextCursor:
+						next.success && next.data !== cursor ? next.data : undefined,
+				}),
 			};
 		}
 	} catch {

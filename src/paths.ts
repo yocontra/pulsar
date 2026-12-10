@@ -3,10 +3,6 @@ import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { lazyCrypto } from "./lazy.ts";
 
-/**
- * Root for all Pulsar state. Override with PULSAR_HOME (used by tests). Only
- * the path: `ensureStateDir` creates it.
- */
 export function stateDir(): string {
 	return (
 		process.env.PULSAR_HOME ??
@@ -17,58 +13,37 @@ export function stateDir(): string {
 	);
 }
 
-/** Recreate private state directories if they have been removed since the last use. */
 export async function ensureDir(dir: string): Promise<void> {
 	await mkdir(dir, { recursive: true, mode: 0o700 });
 }
 
-/** The state folder, created when missing. */
 export async function ensureStateDir(): Promise<string> {
 	const dir = stateDir();
 	await ensureDir(dir);
 	return dir;
 }
 
-/** Durable TypeScript/JavaScript workflow scripts directory (`<stateDir()>/workflows`). */
 export function workflowsDir(): string {
 	return join(stateDir(), "workflows");
 }
 
-/** Ephemeral 0600 secret files directory (`<stateDir()>/secrets`). */
 export function secretsDir(): string {
 	return join(stateDir(), "secrets");
 }
 
-/**
- * Longest unix socket path that binds everywhere: macOS's `sun_path` holds
- * 104 bytes with the NUL (Linux 108).
- */
+// macOS sun_path is 104 bytes including NUL (Linux 108).
 export const MAX_SOCKET_PATH = 103;
 
-/**
- * The daemon's socket: `<state>/bus.sock`, or, when that path is too long
- * to bind (a deep PULSAR_HOME), a short one derived from the state folder:
- * `<tmp>/pulsar-<uid>/<hash>.sock` in a 0700 folder this user owns. The
- * daemon and its clients compute the same path, so nothing is recorded.
- */
 export function socketPath(): string {
 	return socketPathFor(stateDir());
 }
 
-/** Windows' namespace for local IPC: Node can't listen on a file path there. */
 const PIPE_PREFIX = "\\\\.\\pipe\\";
 
-/** A Windows named pipe path (`\\.\pipe\...`), which has no folder or file. */
 export function isPipe(path: string): boolean {
 	return path.startsWith(PIPE_PREFIX);
 }
 
-/**
- * Where files kept beside the socket go (its lock, the service claim,
- * stamps): next to a Unix socket. A named pipe has no folder: they go in
- * a per-user temp folder, named after the pipe, so every process that
- * knows the pipe finds them (the pipe's name already hashes the state folder).
- */
 let pipeUser: string | null = null;
 
 function osUser(): string {

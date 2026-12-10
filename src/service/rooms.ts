@@ -8,16 +8,18 @@ import type {
 	RoomRole,
 	RoomSummary,
 } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
-import type { Store, StoredRoom } from "../store.ts";
+import { fail } from "../rpc.ts";
+import type { StoredRoom } from "../store.ts";
 import type { Agent, Message, Priority, Receipt } from "../types.ts";
-import type { EventBus } from "./events.ts";
 import { LIMITS } from "./limits.ts";
-import { isLocalSubagentId, isRemote, splitAddress } from "./pool.ts";
-import type { Registry } from "./registry.ts";
-import type { Router } from "./router.ts";
-import { newId, normalPriority } from "./util.ts";
-import type { Waiters } from "./waiters.ts";
+import {
+	type BusDeps,
+	defined,
+	deliverToTargets,
+	newId,
+	normalPriority,
+	resolveAgentOrSubagent,
+} from "./util.ts";
 
 const SLUG_SAFE_CLEAN = /[^a-z0-9_-]+/g;
 const MENTION_RE = /(?:^|[\s(])@([a-zA-Z0-9._:@/-]{1,64})/g;
@@ -31,30 +33,27 @@ export function extractMentions(body: string): string[] {
 	return [...found];
 }
 
-function slugify(text: string): string {
-	const cleaned = text
+const slugify = (text: string) =>
+	text
 		.toLowerCase()
 		.replace(SLUG_SAFE_CLEAN, "-")
 		.replace(/^-+|-+$/g, "")
-		.slice(0, 36);
-	return cleaned || "topic";
-}
+		.slice(0, 36) || "topic";
 
-function defaultTitle(slug: string): string {
-	return slug
+const defaultTitle = (slug: string) =>
+	slug
 		.split(/[-_]+/)
 		.filter(Boolean)
 		.map((w) => w.slice(0, 1).toUpperCase() + w.slice(1))
 		.join(" ");
-}
 
 function normalizeRoomSlug(raw: string): string {
 	const trimmed = raw.trim();
-	const prefixed = trimmed.startsWith("room:") ? trimmed : `room:${trimmed}`;
-	const parsed = parseAddress(prefixed);
-	if (parsed.kind !== "room") {
-		throw new RpcError("bad_request", `Invalid room slug "${raw}".`);
-	}
+	const parsed = parseAddress(
+		trimmed.startsWith("room:") ? trimmed : `room:${trimmed}`,
+	);
+	if (parsed.kind !== "room")
+		fail("bad_request", `Invalid room slug "${raw}".`);
 	return parsed.slug;
 }
 
@@ -72,40 +71,28 @@ export interface RoomPostInput {
 
 /** Persistent multi-agent rooms, Swarm Boards, and read-only Committee / Advisor rooms. */
 export class RoomService {
-	private readonly store: Store;
-	private readonly registry: Registry;
-	private readonly router: Router;
-	private readonly waiters: Waiters;
-	private readonly events: EventBus;
+	private readonly d: BusDeps;
 	private readonly resolveSubagent: (id: string) => Promise<Agent | undefined>;
 
-	constructor(deps: {
-		store: Store;
-		registry: Registry;
-		router: Router;
-		waiters: Waiters;
-		events: EventBus;
-		resolveSubagent?: (id: string) => Promise<Agent | undefined>;
-	}) {
-		this.store = deps.store;
-		this.registry = deps.registry;
-		this.router = deps.router;
-		this.waiters = deps.waiters;
-		this.events = deps.events;
-		this.resolveSubagent = deps.resolveSubagent ?? (async () => undefined);
+	constructor(d: BusDeps) {
+		this.d = d;
+		this.resolveSubagent = d.resolveSubagent ?? (async () => undefined);
 	}
 
-	private isHuman(agent: Agent): boolean {
-		return (
-			this.registry.human(agent.id) !== null || agent.id === "cli:operator"
-		);
+	private isHuman = (agent: Agent) =>
+		this.d.registry.human(agent.id) !== null || agent.id === "cli:operator";
+
+	private roleForSender(sender: Agent, asCoordinator: boolean): RoomRole {
+		return this.isHuman(sender)
+			? "operator"
+			: asCoordinator
+				? "coordinator"
+				: "member";
 	}
 
 	private enrichMember(m: RoomMemberInfo): RoomMemberInfo {
-		const live = this.registry.find(m.memberId);
-		if (!live) {
-			return m.role === "operator" ? m : { ...m, status: "offline" };
-		}
+		const live = this.d.registry.find(m.memberId);
+		if (!live) return m.role === "operator" ? m : { ...m, status: "offline" };
 		return {
 			...m,
 			memberName: live.name,
@@ -117,22 +104,39 @@ export class RoomService {
 	}
 
 	private summarize(room: StoredRoom): RoomSummary {
-		const counts = this.store.roomCounts(room.slug);
-		const members = this.store
-			.listRoomMembers(room.slug)
-			.map((m) => this.enrichMember(m));
+		const counts = this.d.store.roomCounts(room.slug);
 		return {
 			...room,
 			memberCount: counts.memberCount,
 			messageCount: counts.messageCount,
 			pinnedCount: counts.pinnedCount,
 			latestMessage: counts.latestMessage,
-			members,
+			members: this.d.store
+				.listRoomMembers(room.slug)
+				.map((m) => this.enrichMember(m)),
 		};
 	}
 
 	list(includeArchived = false): RoomSummary[] {
-		return this.store.listRooms(includeArchived).map((r) => this.summarize(r));
+		return this.d.store
+			.listRooms(includeArchived)
+			.map((r) => this.summarize(r));
+	}
+
+	private requireRoom(rawSlug: string) {
+		const slug = normalizeRoomSlug(rawSlug);
+		const room = this.d.store.getRoom(slug);
+		if (!room) fail("not_found", `No room "${roomAddr(slug)}".`);
+		return { slug, room };
+	}
+
+	private upsertMember(slug: string, a: Agent, role: RoomRole) {
+		this.d.store.upsertRoomMember({
+			roomSlug: slug,
+			memberId: a.id,
+			memberName: a.name,
+			role,
+		});
 	}
 
 	get(
@@ -144,36 +148,35 @@ export class RoomService {
 			markRead?: boolean;
 		},
 	): RoomDetail {
-		const slug = normalizeRoomSlug(rawSlug);
-		const room = this.store.getRoom(slug);
-		if (!room) throw new RpcError("not_found", `No room "${roomAddr(slug)}".`);
-		const messages = this.store.listRoomMessages(slug, {
+		const { slug, room } = this.requireRoom(rawSlug);
+		const messages = this.d.store.listRoomMessages(slug, {
 			sinceSeq: opts?.sinceSeq,
 			limit: opts?.limit ?? 100,
 		});
-		const pinned = this.store.listRoomMessages(slug, {
+		const pinned = this.d.store.listRoomMessages(slug, {
 			limit: 30,
 			pinnedOnly: true,
 		});
 		if (opts?.readerId && opts.markRead !== false && messages.length > 0) {
-			const maxSeq = messages[messages.length - 1]!.seq;
-			this.store.updateRoomMemberReadSeq(slug, opts.readerId, maxSeq);
+			this.d.store.updateRoomMemberReadSeq(
+				slug,
+				opts.readerId,
+				messages[messages.length - 1]!.seq,
+			);
 		}
-		return {
-			room: this.summarize(room),
-			messages,
-			pinned,
-		};
+		return { room: this.summarize(room), messages, pinned };
 	}
 
 	unreadSince(rawSlug: string, readerId: string): RoomMessageInfo | null {
 		const slug = normalizeRoomSlug(rawSlug);
-		const room = this.store.getRoom(slug);
-		if (!room) return null;
-		const member = this.store.getRoomMember(slug, readerId);
-		const sinceSeq = member?.lastReadSeq ?? 0;
-		const recent = this.store.listRoomMessages(slug, { sinceSeq, limit: 20 });
-		return recent.find((m) => m.fromId !== readerId) ?? null;
+		if (!this.d.store.getRoom(slug)) return null;
+		const sinceSeq =
+			this.d.store.getRoomMember(slug, readerId)?.lastReadSeq ?? 0;
+		return (
+			this.d.store
+				.listRoomMessages(slug, { sinceSeq, limit: 20 })
+				.find((m) => m.fromId !== readerId) ?? null
+		);
 	}
 
 	private async resolveMemberTargets(
@@ -182,31 +185,25 @@ export class RoomService {
 	): Promise<Agent[]> {
 		const trimmed = spec.trim();
 		if (!trimmed) return [];
-		const canonical =
+		const addr = parseAddress(
 			trimmed.includes(":") || trimmed === "operator"
 				? trimmed
-				: `agent:${trimmed}`;
-		const addr = parseAddress(canonical);
-		if (addr.kind === "agent") {
-			const matched = this.registry.resolveAgentAddress(addr.target, sender);
-			if (matched.length > 0) return [matched[0]!];
-			const parts = splitAddress(addr.target);
-			const local =
-				parts?.machineId === this.store.machineId()
-					? parts.localId
-					: addr.target;
-			if (local) {
-				const child = isLocalSubagentId(local)
-					? await this.resolveSubagent(local)
-					: this.registry.legacySubagentTarget(local);
-				if (child) return [child];
-			}
-			return [];
-		}
-		if (addr.kind === "select") {
-			return this.registry.resolvePool(addr.raw, sender);
-		}
-		return [];
+				: `agent:${trimmed}`,
+		);
+		if (addr.kind === "agent")
+			return (
+				await resolveAgentOrSubagent(
+					this.d.store,
+					this.d.registry,
+					this.resolveSubagent,
+					addr.target,
+					sender,
+					false,
+				)
+			).slice(0, 1);
+		return addr.kind === "select"
+			? this.d.registry.resolvePool(addr.raw, sender)
+			: [];
 	}
 
 	private async addSpecsToRoom(
@@ -219,24 +216,11 @@ export class RoomService {
 			const trimmed = raw.trim();
 			if (!trimmed) continue;
 			if (trimmed === "operator" || trimmed.startsWith("operator:")) {
-				const op = this.registry.operator();
-				this.store.upsertRoomMember({
-					roomSlug: slug,
-					memberId: op.id,
-					memberName: op.name,
-					role: "operator",
-				});
+				this.upsertMember(slug, this.d.registry.operator(), "operator");
 				continue;
 			}
-			const agents = await this.resolveMemberTargets(trimmed, sender);
-			for (const a of agents) {
-				this.store.upsertRoomMember({
-					roomSlug: slug,
-					memberId: a.id,
-					memberName: a.name,
-					role: this.isHuman(a) ? "operator" : defaultRole,
-				});
-			}
+			for (const a of await this.resolveMemberTargets(trimmed, sender))
+				this.upsertMember(slug, a, this.isHuman(a) ? "operator" : defaultRole);
 		}
 	}
 
@@ -252,7 +236,7 @@ export class RoomService {
 	): Promise<RoomSummary> {
 		const slug = normalizeRoomSlug(params.slug);
 		const kind: RoomKind = params.kind ?? "room";
-		const { room, created } = this.store.upsertRoom({
+		const { room, created } = this.d.store.upsertRoom({
 			slug,
 			title: params.title?.trim() || defaultTitle(slug),
 			goal: params.goal !== undefined ? params.goal?.trim() || null : null,
@@ -260,17 +244,11 @@ export class RoomService {
 			createdBy: sender.id,
 			createdByName: sender.name,
 		});
-		const creatorRole: RoomRole = this.isHuman(sender)
-			? "operator"
-			: kind === "swarm"
-				? "coordinator"
-				: "member";
-		this.store.upsertRoomMember({
-			roomSlug: slug,
-			memberId: sender.id,
-			memberName: sender.name,
-			role: creatorRole,
-		});
+		this.upsertMember(
+			slug,
+			sender,
+			this.roleForSender(sender, kind === "swarm"),
+		);
 		if (params.members?.length) {
 			await this.addSpecsToRoom(
 				slug,
@@ -279,7 +257,7 @@ export class RoomService {
 				kind === "swarm" ? "worker" : "member",
 			);
 		}
-		this.events.emit("room", {
+		this.d.events.emit("room", {
 			slug,
 			action: created ? "created" : "updated",
 		});
@@ -292,42 +270,34 @@ export class RoomService {
 		memberSpec: string,
 		role: RoomRole = "member",
 	): Promise<RoomSummary> {
-		const slug = normalizeRoomSlug(rawSlug);
-		const room = this.store.getRoom(slug);
-		if (!room) throw new RpcError("not_found", `No room "${roomAddr(slug)}".`);
+		const { slug } = this.requireRoom(rawSlug);
 		await this.addSpecsToRoom(slug, [memberSpec], sender, role);
-		this.events.emit("room", { slug, action: "member" });
-		return this.summarize(this.store.getRoom(slug)!);
+		this.d.events.emit("room", { slug, action: "member" });
+		return this.summarize(this.d.store.getRoom(slug)!);
 	}
 
 	leave(rawSlug: string, memberIdOrSpec: string): RoomSummary {
-		const slug = normalizeRoomSlug(rawSlug);
-		const room = this.store.getRoom(slug);
-		if (!room) throw new RpcError("not_found", `No room "${roomAddr(slug)}".`);
+		const { slug } = this.requireRoom(rawSlug);
 		const id = memberIdOrSpec.startsWith("agent:")
 			? memberIdOrSpec.slice(6)
 			: memberIdOrSpec;
 		const existing =
-			this.store.getRoomMember(slug, id) ??
-			this.store
+			this.d.store.getRoomMember(slug, id) ??
+			this.d.store
 				.listRoomMembers(slug)
 				.find((m) => m.memberId === id || m.memberName === id);
-		if (existing) this.store.removeRoomMember(slug, existing.memberId);
-		this.events.emit("room", { slug, action: "member" });
-		return this.summarize(this.store.getRoom(slug)!);
+		if (existing) this.d.store.removeRoomMember(slug, existing.memberId);
+		this.d.events.emit("room", { slug, action: "member" });
+		return this.summarize(this.d.store.getRoom(slug)!);
 	}
 
 	pin(rawSlug: string, msgId: string, pinned: boolean): RoomMessageInfo {
 		const slug = normalizeRoomSlug(rawSlug);
-		const msg = this.store.getRoomMessage(msgId);
-		if (!msg || msg.roomSlug !== slug) {
-			throw new RpcError(
-				"not_found",
-				`No message ${msgId} in ${roomAddr(slug)}.`,
-			);
-		}
-		const updated = this.store.setRoomMessagePinned(msgId, pinned)!;
-		this.events.emit("room", {
+		const msg = this.d.store.getRoomMessage(msgId);
+		if (!msg || msg.roomSlug !== slug)
+			fail("not_found", `No message ${msgId} in ${roomAddr(slug)}.`);
+		const updated = this.d.store.setRoomMessagePinned(msgId, pinned)!;
+		this.d.events.emit("room", {
 			slug,
 			action: "updated",
 			message: updated,
@@ -338,17 +308,17 @@ export class RoomService {
 
 	archive(rawSlug: string, archived = true): RoomSummary {
 		const slug = normalizeRoomSlug(rawSlug);
-		const updated = this.store.archiveRoom(slug, archived);
-		if (!updated)
-			throw new RpcError("not_found", `No room "${roomAddr(slug)}".`);
-		this.events.emit("room", { slug, action: "archived" });
+		const updated = this.d.store.archiveRoom(slug, archived);
+		if (!updated) fail("not_found", `No room "${roomAddr(slug)}".`);
+		this.d.events.emit("room", { slug, action: "archived" });
 		return this.summarize(updated);
 	}
 
 	private resolveLiveMember(memberId: string): Agent | null {
-		const found = this.registry.find(memberId);
-		if (!found || found.status === "gone" || this.isHuman(found)) return null;
-		return found;
+		const found = this.d.registry.find(memberId);
+		return found && found.status !== "gone" && !this.isHuman(found)
+			? found
+			: null;
 	}
 
 	private matchMentionToken(
@@ -357,9 +327,8 @@ export class RoomService {
 		sender: Agent,
 	): Agent[] {
 		const lower = token.toLowerCase();
-		const members = this.store.listRoomMembers(slug);
 		const matched = new Map<string, Agent>();
-		for (const m of members) {
+		for (const m of this.d.store.listRoomMembers(slug)) {
 			if (m.memberId === sender.id) continue;
 			const short = m.memberName.split("@")[0]?.toLowerCase() ?? "";
 			if (
@@ -372,16 +341,10 @@ export class RoomService {
 			}
 		}
 		if (matched.size === 0) {
-			const poolCandidates = this.registry.resolveAgentAddress(token, sender);
-			for (const a of poolCandidates) {
+			for (const a of this.d.registry.resolveAgentAddress(token, sender)) {
 				if (a.id !== sender.id && !this.isHuman(a)) {
 					matched.set(a.id, a);
-					this.store.upsertRoomMember({
-						roomSlug: slug,
-						memberId: a.id,
-						memberName: a.name,
-						role: "member",
-					});
+					this.upsertMember(slug, a, "member");
 				}
 			}
 		}
@@ -399,24 +362,19 @@ export class RoomService {
 	}> {
 		const slug = normalizeRoomSlug(rawSlug);
 		const body = input.body.trim();
-		if (!body) throw new RpcError("bad_request", "`body` is empty");
-		if (body.length > LIMITS.maxBody) {
-			throw new RpcError(
-				"too_large",
-				`body is over ${LIMITS.maxBody} characters`,
-			);
-		}
+		if (!body) fail("bad_request", "`body` is empty");
+		if (body.length > LIMITS.maxBody)
+			fail("too_large", `body is over ${LIMITS.maxBody} characters`);
 		const priority = normalPriority(input.priority ?? "normal");
 
-		let room = this.store.getRoom(slug);
+		let room = this.d.store.getRoom(slug);
 		let created = false;
 		if (!room) {
-			const kind: RoomKind = input.kind ?? "room";
-			const res = this.store.upsertRoom({
+			const res = this.d.store.upsertRoom({
 				slug,
 				title: input.title?.trim() || defaultTitle(slug),
 				goal: input.goal?.trim() || null,
-				kind,
+				kind: input.kind ?? "room",
 				createdBy: sender.id,
 				createdByName: sender.name,
 			});
@@ -427,28 +385,22 @@ export class RoomService {
 			input.goal !== undefined ||
 			input.kind !== undefined
 		) {
-			room = this.store.updateRoom(slug, {
-				...(input.title?.trim() ? { title: input.title.trim() } : {}),
-				...(input.goal !== undefined ? { goal: input.goal } : {}),
-				...(input.kind !== undefined ? { kind: input.kind } : {}),
-			})!;
+			room = this.d.store.updateRoom(
+				slug,
+				defined({
+					title: input.title?.trim() || undefined,
+					goal: input.goal,
+					kind: input.kind,
+				}),
+			)!;
 		}
 
-		const senderRole: RoomRole = this.isHuman(sender)
-			? "operator"
-			: created && room.kind === "swarm"
-				? "coordinator"
-				: "member";
-		const existingSender = this.store.getRoomMember(slug, sender.id);
-		if (!existingSender) {
-			this.store.upsertRoomMember({
-				roomSlug: slug,
-				memberId: sender.id,
-				memberName: sender.name,
-				role: senderRole,
-			});
-		}
-
+		if (!this.d.store.getRoomMember(slug, sender.id))
+			this.upsertMember(
+				slug,
+				sender,
+				this.roleForSender(sender, created && room.kind === "swarm"),
+			);
 		if (input.members?.length) {
 			await this.addSpecsToRoom(
 				slug,
@@ -459,7 +411,7 @@ export class RoomService {
 		}
 
 		const mentions = extractMentions(body);
-		const roomMessage = this.store.appendRoomMessage({
+		const roomMessage = this.d.store.appendRoomMessage({
 			id: newId("rm"),
 			roomSlug: slug,
 			fromId: sender.id,
@@ -471,41 +423,28 @@ export class RoomService {
 			replyTo: input.replyTo ?? null,
 			pinned: Boolean(input.pinned),
 		});
-		this.store.updateRoomMemberReadSeq(slug, sender.id, roomMessage.seq);
-
-		if (created) {
-			this.events.emit("room", { slug, action: "created" });
-		}
-		this.waiters.takeRoom(slug, roomMessage);
-		this.events.emit("room", {
+		this.d.store.updateRoomMemberReadSeq(slug, sender.id, roomMessage.seq);
+		if (created) this.d.events.emit("room", { slug, action: "created" });
+		this.d.waiters.takeRoom(slug, roomMessage);
+		this.d.events.emit("room", {
 			slug,
 			action: "message",
 			message: roomMessage,
 			seq: roomMessage.seq,
 		});
 
-		// Determine who gets woken/notified on the bus.
 		const targetMap = new Map<string, Agent>();
 		const wantsAll = mentions.includes("all") || mentions.includes("everyone");
-		if (wantsAll) {
-			for (const m of this.store.listRoomMembers(slug)) {
+		if (wantsAll || (mentions.length === 0 && room.kind !== "swarm")) {
+			for (const m of this.d.store.listRoomMembers(slug)) {
 				if (m.memberId === sender.id) continue;
 				const live = this.resolveLiveMember(m.memberId);
 				if (live) targetMap.set(live.id, live);
 			}
 		} else if (mentions.length > 0) {
-			for (const tok of mentions) {
-				for (const a of this.matchMentionToken(tok, slug, sender)) {
+			for (const tok of mentions)
+				for (const a of this.matchMentionToken(tok, slug, sender))
 					targetMap.set(a.id, a);
-				}
-			}
-		} else if (room.kind !== "swarm") {
-			// Regular rooms & committees notify active members unless swarm silent board mode applies.
-			for (const m of this.store.listRoomMembers(slug)) {
-				if (m.memberId === sender.id) continue;
-				const live = this.resolveLiveMember(m.memberId);
-				if (live) targetMap.set(live.id, live);
-			}
 		}
 
 		const targets = [...targetMap.values()];
@@ -540,27 +479,51 @@ export class RoomService {
 			expectReply: Boolean(input.expectReply),
 			createdAt: Date.now(),
 		};
-		this.store.addAddressedMessage(
+		this.d.store.addAddressedMessage(
 			message,
 			targets.map((t) => t.id),
 		);
-		this.events.emit("message", {
+		this.d.events.emit("message", {
 			message,
 			recipients: targets.map((t) => t.name),
 		});
-
-		const local = targets.filter((t) => !isRemote(t));
-		const remote = targets.filter(isRemote);
-		const receipts = [
-			...(await Promise.all(
-				local.map((t) => this.router.deliver(message, sender, t)),
-			)),
-			...this.router.deliverRemote(message, sender, remote),
-		];
+		const receipts = await deliverToTargets(
+			this.d.router,
+			message,
+			sender,
+			targets,
+		);
 		return { message, roomMessage, receipts };
 	}
 
-	/** Pick contrasting harnesses (or explicit agents) and open a read-only debate room. */
+	private async postCommitteeBrief(
+		sender: Agent,
+		slug: string,
+		title: string,
+		goal: string,
+		body: string,
+		members?: string[],
+	) {
+		const room = await this.createOrUpdate(sender, {
+			slug,
+			title,
+			goal,
+			kind: "committee",
+			...defined({ members }),
+		});
+		const posted = await this.post(sender, slug, {
+			body,
+			pinned: true,
+			priority: "normal",
+		});
+		const latest = this.d.store.getRoom(slug);
+		return {
+			room: latest ? this.summarize(latest) : room,
+			roomMessage: posted.roomMessage,
+			receipts: posted.receipts,
+		};
+	}
+
 	async startCommittee(
 		sender: Agent,
 		params: {
@@ -575,15 +538,12 @@ export class RoomService {
 		receipts: Receipt[];
 	}> {
 		const topic = params.topic.trim();
-		if (!topic)
-			throw new RpcError("bad_request", "Committee topic is required.");
-
+		if (!topic) fail("bad_request", "Committee topic is required.");
 		const chosen: Agent[] = [];
 		const seen = new Set<string>();
 		if (params.agentIds?.length) {
 			for (const spec of params.agentIds) {
-				const found = await this.resolveMemberTargets(spec, sender);
-				for (const a of found) {
+				for (const a of await this.resolveMemberTargets(spec, sender)) {
 					if (a.id !== sender.id && !this.isHuman(a) && !seen.has(a.id)) {
 						seen.add(a.id);
 						chosen.push(a);
@@ -591,67 +551,44 @@ export class RoomService {
 				}
 			}
 		} else {
-			const candidates = this.registry
+			const candidates = this.d.registry
 				.live()
 				.filter((a) => a.id !== sender.id && !this.isHuman(a));
-			const usedHarnesses = new Set<string>();
-			// First pass: pick one agent per distinct harness for genuine model diversity.
+			const used = new Set<string>();
 			for (const a of candidates) {
-				if (!usedHarnesses.has(a.harness)) {
-					usedHarnesses.add(a.harness);
+				if (!used.has(a.harness)) {
+					used.add(a.harness);
 					seen.add(a.id);
 					chosen.push(a);
 					if (chosen.length >= 3) break;
 				}
 			}
-			// Second pass: top up to at least 2 agents if only one harness is running.
-			if (chosen.length < 2) {
-				for (const a of candidates) {
-					if (!seen.has(a.id)) {
-						seen.add(a.id);
-						chosen.push(a);
-						if (chosen.length >= 2) break;
-					}
+			for (const a of candidates) {
+				if (chosen.length >= 2) break;
+				if (!seen.has(a.id)) {
+					seen.add(a.id);
+					chosen.push(a);
 				}
 			}
 		}
-		if (chosen.length === 0) {
-			throw new RpcError(
-				"no_recipients",
-				"No live agents available for a committee debate.",
-			);
-		}
-
+		if (chosen.length === 0)
+			fail("no_recipients", "No live agents available for a committee debate.");
 		const slug = params.slug
 			? normalizeRoomSlug(params.slug)
 			: `committee-${slugify(topic)}-${randomBytes(2).toString("hex")}`;
-		const title = params.title?.trim() || `Committee: ${topic.slice(0, 64)}`;
-		const room = await this.createOrUpdate(sender, {
-			slug,
-			title,
-			goal: topic,
-			kind: "committee",
-			members: chosen.map((a) => agentAddr(a.id)),
-		});
 		const panelNames = chosen
 			.map((a) => `@${a.name} (${a.harness})`)
 			.join(", ");
-		const opening = `@all Committee debate started.\nTopic: ${topic}\nPanel: ${panelNames}\n\nRules: Read-only analysis only (do not edit files). Reply directly in ${roomAddr(slug)} via send(to="${roomAddr(slug)}") citing concrete files, tradeoffs, and risks, then converge on a single consensus recommendation.`;
-		const posted = await this.post(sender, slug, {
-			body: opening,
-			pinned: true,
-			priority: "normal",
-		});
-		return {
-			room: this.store.getRoom(slug)
-				? this.summarize(this.store.getRoom(slug)!)
-				: room,
-			roomMessage: posted.roomMessage,
-			receipts: posted.receipts,
-		};
+		return this.postCommitteeBrief(
+			sender,
+			slug,
+			params.title?.trim() || `Committee: ${topic.slice(0, 64)}`,
+			topic,
+			`@all Committee debate started.\nTopic: ${topic}\nPanel: ${panelNames}\n\nRules: Read-only analysis only (do not edit files). Reply directly in ${roomAddr(slug)} via send(to="${roomAddr(slug)}") citing concrete files, tradeoffs, and risks, then converge on a single consensus recommendation.`,
+			chosen.map((a) => agentAddr(a.id)),
+		);
 	}
 
-	/** Ask a contrasting harness / advisor agent for a fast read-only second opinion. */
 	async startAdvisor(
 		sender: Agent,
 		params: {
@@ -667,9 +604,7 @@ export class RoomService {
 		receipts: Receipt[];
 	}> {
 		const question = params.question.trim();
-		if (!question)
-			throw new RpcError("bad_request", "Advisor question is required.");
-
+		if (!question) fail("bad_request", "Advisor question is required.");
 		const target = params.targetAgentId
 			? ((await this.resolveMemberTargets(params.targetAgentId, sender))[0] ??
 				null)
@@ -678,7 +613,7 @@ export class RoomService {
 			? ((await this.resolveMemberTargets(params.advisorId, sender))[0] ?? null)
 			: null;
 		if (!advisor) {
-			const candidates = this.registry
+			const candidates = this.d.registry
 				.live()
 				.filter(
 					(a) => a.id !== sender.id && a.id !== target?.id && !this.isHuman(a),
@@ -688,50 +623,29 @@ export class RoomService {
 				candidates[0] ??
 				null;
 		}
-		if (!advisor) {
-			throw new RpcError("no_recipients", "No live advisor agent available.");
-		}
-
+		if (!advisor) fail("no_recipients", "No live advisor agent available.");
 		const slug = params.slug
 			? normalizeRoomSlug(params.slug)
 			: `advisor-${slugify(question)}-${randomBytes(2).toString("hex")}`;
-		const title = params.title?.trim() || `Advisor: ${question.slice(0, 64)}`;
-		const room = await this.createOrUpdate(sender, {
+		await this.createOrUpdate(sender, {
 			slug,
-			title,
+			title: params.title?.trim() || `Advisor: ${question.slice(0, 64)}`,
 			goal: question,
 			kind: "committee",
 		});
-		this.store.upsertRoomMember({
-			roomSlug: slug,
-			memberId: advisor.id,
-			memberName: advisor.name,
-			role: "verifier",
-		});
-		if (target && target.id !== advisor.id) {
-			this.store.upsertRoomMember({
-				roomSlug: slug,
-				memberId: target.id,
-				memberName: target.name,
-				role: "member",
-			});
-		}
+		this.upsertMember(slug, advisor, "verifier");
+		if (target && target.id !== advisor.id)
+			this.upsertMember(slug, target, "member");
 		const targetRef = target
 			? `\nSubject session: ${agentAddr(target.name)} (${target.harness}) — use inspect_agent(target="${agentAddr(target.id)}", view="turns") if helpful.`
 			: "";
-		const prompt = `@${advisor.name} Read-only second opinion requested.\nQuestion: ${question}${targetRef}\n\nProvide a concise critique, edge cases, and recommendation in ${roomAddr(slug)} via send(to="${roomAddr(slug)}"). Do not modify files.`;
-		const posted = await this.post(sender, slug, {
-			body: prompt,
-			pinned: true,
-			priority: "normal",
-		});
-		return {
-			room: this.store.getRoom(slug)
-				? this.summarize(this.store.getRoom(slug)!)
-				: room,
-			roomMessage: posted.roomMessage,
-			receipts: posted.receipts,
-		};
+		return this.postCommitteeBrief(
+			sender,
+			slug,
+			params.title?.trim() || `Advisor: ${question.slice(0, 64)}`,
+			question,
+			`@${advisor.name} Read-only second opinion requested.\nQuestion: ${question}${targetRef}\n\nProvide a concise critique, edge cases, and recommendation in ${roomAddr(slug)} via send(to="${roomAddr(slug)}"). Do not modify files.`,
+		);
 	}
 
 	formatRoomOverview(detail: RoomDetail): string {
@@ -754,22 +668,20 @@ export class RoomService {
 		);
 		if (pinned.length > 0) {
 			lines.push(`Pinned briefs (${pinned.length}):`);
-			for (const p of pinned.slice(0, 5)) {
+			for (const p of pinned.slice(0, 5))
 				lines.push(
 					`- #${p.seq} ${p.fromName}: ${p.body.replace(/\n+/g, " ").slice(0, 240)}`,
 				);
-			}
 		}
-		if (messages.length === 0) {
-			lines.push("Messages: none yet.");
-		} else {
+		if (messages.length === 0) lines.push("Messages: none yet.");
+		else {
 			lines.push(
 				`Messages (${messages.length} shown of ${room.messageCount}):`,
 			);
-			for (const m of messages) {
-				const tag = m.pinned ? " [pinned]" : "";
-				lines.push(`- #${m.seq} (${m.id}) ${m.fromName}${tag}: ${m.body}`);
-			}
+			for (const m of messages)
+				lines.push(
+					`- #${m.seq} (${m.id}) ${m.fromName}${m.pinned ? " [pinned]" : ""}: ${m.body}`,
+				);
 		}
 		return lines.join("\n");
 	}

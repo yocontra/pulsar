@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { acpTranscript } from "../harnesses/acp-transcript.ts";
 import { driverFor } from "../harnesses/index.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import {
 	type ResolvedTranscript,
 	type TranscriptListener,
@@ -18,14 +18,6 @@ import { OPERATOR_ID } from "./caller.ts";
 import type { OutgoingPreviews } from "./outgoing-previews.ts";
 import { isLocalSubagentId, type RemoteTranscripts } from "./pool.ts";
 
-/**
- * Why a page has no transcript behind it:
- * - `unsupported`: the harness keeps none Pulsar can read (it never will).
- * - `no_session`: the harness keeps one per session, and the agent has no
- *   session id yet (a Codex app-server before it learns its thread).
- * - `not_found`: no file for the session yet (not written, or a lookup
- *   that missed); it shows once found.
- */
 export type TranscriptMissing = "unsupported" | "no_session" | "not_found";
 
 export const TRANSCRIPT_MISSING: readonly TranscriptMissing[] = [
@@ -35,13 +27,10 @@ export const TRANSCRIPT_MISSING: readonly TranscriptMissing[] = [
 ];
 
 export interface TranscriptPageResult extends TranscriptPage {
-	/** False when no transcript was found; `missing` says why. */
 	available: boolean;
-	/** Set when `available` is false. */
 	missing?: TranscriptMissing;
 }
 
-/** Why a local agent has no transcript, from its harness driver. */
 export function driverMissing(agent: Agent): TranscriptMissing {
 	const support =
 		agent.meta.acp === "1"
@@ -52,7 +41,6 @@ export function driverMissing(agent: Agent): TranscriptMissing {
 	return "not_found";
 }
 
-/** An agent's transcript through its harness driver. */
 export async function driverTranscript(
 	agent: Agent,
 ): Promise<ResolvedTranscript | null> {
@@ -73,7 +61,6 @@ export async function driverTranscript(
 		: null;
 }
 
-/** Why a local subagent has no transcript: its parent's harness keeps none, or not found yet. */
 export function subagentMissing(agent: Agent): TranscriptMissing {
 	const driver = driverFor(agent.harness);
 	return driver?.subagents?.transcript || driver?.transcript
@@ -81,11 +68,6 @@ export function subagentMissing(agent: Agent): TranscriptMissing {
 		: "unsupported";
 }
 
-/**
- * Live transcripts for the service: history pages and live subscriptions by
- * agent id, over one shared tailer. Callers authorize `transcript.read`
- * first; these methods do not check who is asking.
- */
 export class Transcripts {
 	readonly tailer: TranscriptTailer;
 	private readonly previews?: OutgoingPreviews;
@@ -169,7 +151,7 @@ export class Transcripts {
 
 	private agent(agentId: string): Agent {
 		const agent = this.lookup(agentId);
-		if (!agent) throw new RpcError("not_found", `no agent ${agentId}`);
+		if (!agent) fail("not_found", `no agent ${agentId}`);
 		return agent;
 	}
 
@@ -252,7 +234,7 @@ export class Transcripts {
 		try {
 			page = await this.tailer.read(agentId, cursor);
 		} catch (e) {
-			if (e instanceof RangeError) throw new RpcError("bad_cursor", e.message);
+			if (e instanceof RangeError) fail("bad_cursor", e.message);
 			throw e;
 		}
 		return page
@@ -285,21 +267,18 @@ export class Transcripts {
 		if (imageId.startsWith("outgoing:")) {
 			const media = await this.previews?.read(agent.id, imageId);
 			if (media) return media;
-			throw new RpcError("not_found", "No such outgoing attachment");
+			fail("not_found", "No such outgoing attachment");
 		}
 		const r = await this.tailer.image(agentId, imageId);
 		if (r.ok) return { mediaType: r.mediaType, data: r.data };
 		if (r.reason === "too_large")
-			throw new RpcError(
-				"too_large",
-				"the image is over 10 MB (a PDF: over 32 MB)",
-			);
+			fail("too_large", "the image is over 10 MB (a PDF: over 32 MB)");
 		if (r.reason === "unsupported")
-			throw new RpcError(
+			fail(
 				"unsupported_media",
 				"only PNG, JPEG, GIF and WebP images and PDFs are served",
 			);
-		throw new RpcError("not_found", `no image ${imageId}`);
+		fail("not_found", `no image ${imageId}`);
 	}
 
 	/** Live events for an agent; returns the unsubscribe function. */

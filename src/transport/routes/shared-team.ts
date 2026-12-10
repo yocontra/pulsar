@@ -1,7 +1,7 @@
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import type { AgentRow, Approval, AttentionItem } from "../../http/wire.ts";
-import { RpcError } from "../../rpc.ts";
+import { fail } from "../../rpc.ts";
 import { ACTING_OPS } from "../../service/authorize.ts";
 import { principalLabel } from "../../service/caller.ts";
 import type { PulsarService, RelyingParty } from "../../service/index.ts";
@@ -50,10 +50,13 @@ export function registerSharedTeamRoutes(opts: {
 	);
 
 	const sharing = service.sharing;
+	const requireTeam = (c: { env: { outer: Context<Env> } }) => {
+		requireSession(c.env.outer);
+		return who(c.env.outer);
+	};
 	const homeSession = (id: string) => {
 		const agent = service.registry.get(id);
-		if (!agent)
-			throw new RpcError("not_found", "No local session with that ID");
+		if (!agent) fail("not_found", "No local session with that ID");
 		return agent;
 	};
 	sharing.homeOperator = sharingOwner;
@@ -66,7 +69,7 @@ export function registerSharedTeamRoutes(opts: {
 			agent.status === "gone" ||
 			!sharing.visible(agent, sharingOwner, revision)
 		)
-			throw new RpcError("not_found", "No such shared session");
+			fail("not_found", "No such shared session");
 		return agent;
 	};
 	// The normal app reads the same tree and session shapes for a teammate.
@@ -124,7 +127,7 @@ export function registerSharedTeamRoutes(opts: {
 			parts.length !== (prompt ? 4 : 3) ||
 			!/^[1-9]\d*$/.test(parts[1]!)
 		)
-			throw new RpcError("not_found", "No such shared session");
+			fail("not_found", "No such shared session");
 		const agent = sharedSession(decodeParam(parts[2]!), Number(parts[1]));
 		return {
 			agent,
@@ -142,7 +145,7 @@ export function registerSharedTeamRoutes(opts: {
 		const approval = service.approvals
 			.recentFor(t.agent.id, 120000, t.agent)
 			.find((p) => p.requestId === t.prompt);
-		if (!approval) throw new RpcError("not_found", "No such approval");
+		if (!approval) fail("not_found", "No such approval");
 		return { ...t, approval };
 	};
 
@@ -175,7 +178,7 @@ export function registerSharedTeamRoutes(opts: {
 			agent.status === "gone" ||
 			!sharing.visible(agent, sharingOwner)
 		)
-			throw new RpcError("not_found", "No such shared session");
+			fail("not_found", "No such shared session");
 		return c.json(teamRow(agent));
 	});
 	team.get("/attention", (c) => {
@@ -214,7 +217,7 @@ export function registerSharedTeamRoutes(opts: {
 		return c.json(page);
 	});
 	team.post("/send", async (c) => {
-		requireSession(c.env.outer);
+		const user = requireTeam(c);
 		const body = parse(SendBody, await jsonBody(c.env.outer));
 		if (
 			body.ids?.length !== 1 ||
@@ -224,9 +227,9 @@ export function registerSharedTeamRoutes(opts: {
 			body.imageRefs ||
 			body.forwardRefs
 		)
-			throw new RpcError("forbidden", "Select one shared session");
+			fail("forbidden", "Select one shared session");
 		const t = target(body.ids[0]!);
-		const result = await svc.send(who(c.env.outer), {
+		const result = await svc.send(user, {
 			...body,
 			...(body.clientId && {
 				clientId: JSON.stringify([body.ids[0], body.clientId]),
@@ -242,36 +245,34 @@ export function registerSharedTeamRoutes(opts: {
 		});
 	});
 	team.post("/agents/:id/stop", async (c) => {
-		requireSession(c.env.outer);
+		const user = requireTeam(c);
 		const id = c.req.param("id");
 		return c.json({
-			...(await service.stopAgent(who(c.env.outer), target(id).agent.id)),
+			...(await service.stopAgent(user, target(id).agent.id)),
 			agentId: id,
 		});
 	});
 	team.get("/approvals/:id", (c) => {
-		requireSession(c.env.outer);
+		requireTeam(c);
 		const t = getPrompt(c.req.param("id"));
 		return c.json(teamPrompt(t.approval, t.revision));
 	});
 	team.post("/approvals/:id/decide", async (c) => {
-		requireSession(c.env.outer);
+		const user = requireTeam(c);
 		const session = c.env.outer.get("session");
 		const body = parse(DecideBody, await jsonBody(c.env.outer));
 		const t = getPrompt(c.req.param("id"));
-		const r = await service.approvals.decide(
-			who(c.env.outer),
-			relyingParty(),
-			t.prompt,
-			{ ...body, session },
-		);
+		const r = await service.approvals.decide(user, relyingParty(), t.prompt, {
+			...body,
+			session,
+		});
 		return c.json({ ...r, approval: teamPrompt(r.approval, t.revision) });
 	});
 	team.get("/agents/:id/queue", async (c) => {
-		requireSession(c.env.outer);
+		const user = requireTeam(c);
 		const id = c.req.param("id");
 		const a = target(id).agent;
-		const q = await service.queue.list(who(c.env.outer), a.id);
+		const q = await service.queue.list(user, a.id);
 		target(id);
 		return c.json({
 			agentId: id,
@@ -291,10 +292,10 @@ export function registerSharedTeamRoutes(opts: {
 	});
 	for (const action of ["withdraw", "promote"] as const)
 		team.post(`/agents/:id/queue/:messageId/${action}`, async (c) => {
-			requireSession(c.env.outer);
-			const id = c.req.param("id");
+			const user = requireTeam(c);
+			const id = c.req.param("id")!;
 			await service.acting.runShared(
-				who(c.env.outer),
+				user,
 				`queue.${action}`,
 				target(id).agent.id,
 				{ messageId: c.req.param("messageId") },
@@ -304,11 +305,11 @@ export function registerSharedTeamRoutes(opts: {
 		});
 	for (const resource of ["modes", "commands"] as const)
 		team.get(`/agents/:id/${resource}`, async (c) => {
-			requireSession(c.env.outer);
-			const id = c.req.param("id");
+			const user = requireTeam(c);
+			const id = c.req.param("id")!;
 			const result = await service.controls[resource](
 				target(id).agent.id,
-				who(c.env.outer),
+				user,
 			);
 			target(id);
 			return c.json(result);
@@ -319,17 +320,16 @@ export function registerSharedTeamRoutes(opts: {
 		["controls/plan", "agents.plan", "planId"],
 	] as const)
 		team.post(`/agents/:id/${path}`, async (c) => {
-			requireSession(c.env.outer);
-			const id = c.req.param("id");
+			const user = requireTeam(c);
+			const id = c.req.param("id")!;
 			const params = parse(
 				z.record(z.string(), z.string().max(4000)),
 				await jsonBody(c.env.outer),
 			);
-			if (!params[key])
-				throw new RpcError("bad_request", "Missing command parameter");
+			if (!params[key]) fail("bad_request", "Missing command parameter");
 			return c.json(
 				await service.acting.runShared(
-					who(c.env.outer),
+					user,
 					op,
 					target(id).agent.id,
 					{ [key]: params[key] },
@@ -356,15 +356,28 @@ export function registerSharedTeamRoutes(opts: {
 		}),
 	);
 	const rev = z.number().int().positive();
+	const revQuery = z.coerce.number().int().positive();
+	const sharedRead = (
+		path: string,
+		fn: (
+			c: Context<Env>,
+			id: string,
+			agent: ReturnType<typeof sharedSession>,
+		) => unknown | Promise<unknown>,
+	) =>
+		api.get(path, async (c) => {
+			requireSession(c);
+			const revision = parse(revQuery, c.req.query("revision"));
+			const id = c.req.param("id")!;
+			const agent = sharedSession(id, revision);
+			const res = await fn(c, id, agent);
+			sharedSession(id, revision);
+			return c.json(res);
+		});
 	api.get("/shared/:id/transcript", async (c) => {
 		requireSession(c);
 		const q = parse(
-			z
-				.object({
-					revision: z.coerce.number().int().positive(),
-					cursor: z.string().optional(),
-				})
-				.strict(),
+			z.object({ revision: revQuery, cursor: z.string().optional() }).strict(),
 			c.req.query(),
 		);
 		const id = c.req.param("id");
@@ -397,15 +410,9 @@ export function registerSharedTeamRoutes(opts: {
 			),
 		);
 	});
-	api.get("/shared/:id/approvals", (c) => {
-		requireSession(c);
-		const q = parse(
-			z.object({ revision: z.coerce.number().int().positive() }).strict(),
-			c.req.query(),
-		);
-		const agent = sharedSession(c.req.param("id"), q.revision);
-		return c.json(service.approvals.recentFor(agent.id, 120_000, agent));
-	});
+	sharedRead("/shared/:id/approvals", (_c, _id, agent) =>
+		service.approvals.recentFor(agent.id, 120_000, agent),
+	);
 	api.post("/shared/:id/approvals/:prompt", async (c) => {
 		requireSession(c);
 		const body = parse(DecideBody.extend({ revision: rev }), await jsonBody(c));
@@ -416,7 +423,7 @@ export function registerSharedTeamRoutes(opts: {
 				.recentFor(agent.id, 120_000, agent)
 				.some((a) => a.requestId === id)
 		)
-			throw new RpcError("not_found", "No such approval");
+			fail("not_found", "No such approval");
 		return c.json(
 			await service.approvals.decide(who(c), relyingParty(), id, {
 				decision: body.decision,
@@ -439,43 +446,24 @@ export function registerSharedTeamRoutes(opts: {
 				: { available: false },
 		);
 	});
-	api.get("/shared/:id/queue", async (c) => {
-		requireSession(c);
-		const id = c.req.param("id");
-		const revision = parse(
-			z.coerce.number().int().positive(),
-			c.req.query("revision"),
-		);
-		sharedSession(id, revision);
+	sharedRead("/shared/:id/queue", async (c, id, agent) => {
 		const result = await service.queue.list(who(c), id);
-		const agent = sharedSession(id, revision);
-		return c.json(
-			result.items.map((item) => {
-				const message = service.store.getMessage(item.messageId);
-				const view = message && service.registry.messageFor(message, agent);
-				return {
-					messageId: item.messageId,
-					name: item.mine ? "You" : view?.fromName,
-					body: item.body,
-					state: item.state,
-					canWithdraw: item.canWithdraw,
-					canPromote: item.canPromote,
-				};
-			}),
-		);
+		return result.items.map((item) => {
+			const message = service.store.getMessage(item.messageId);
+			const view = message && service.registry.messageFor(message, agent);
+			return {
+				messageId: item.messageId,
+				name: item.mine ? "You" : view?.fromName,
+				body: item.body,
+				state: item.state,
+				canWithdraw: item.canWithdraw,
+				canPromote: item.canPromote,
+			};
+		});
 	});
-	api.get("/shared/:id/modes", async (c) => {
-		requireSession(c);
-		const revision = parse(
-			z.coerce.number().int().positive(),
-			c.req.query("revision"),
-		);
-		const id = c.req.param("id");
-		sharedSession(id, revision);
-		const modes = await service.controls.modes(id, who(c));
-		sharedSession(id, revision);
-		return c.json(modes);
-	});
+	sharedRead("/shared/:id/modes", (c, id) =>
+		service.controls.modes(id, who(c)),
+	);
 	api.post("/shared/:id/act", async (c) => {
 		requireSession(c);
 		const body = parse(

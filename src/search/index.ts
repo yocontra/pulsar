@@ -79,16 +79,12 @@ interface Indexed {
 
 interface Engine {
 	readonly kind: "fts5" | "memory";
-	/** A row was added or its text changed (old values given when it had them). */
 	put(id: number, row: Indexed, old: Indexed | null): void;
 	drop(id: number, row: Indexed): void;
-	/** Every row went. */
 	reset(): void;
-	/** Ids of rows that may match (at most `RECENT`, recently indexed first); the caller checks each. */
 	find(query: Query, agentId: string | null): number[];
 }
 
-/** True when this runtime's SQLite has FTS5. */
 export function hasFts5(db: DatabaseSync): boolean {
 	try {
 		db.exec(
@@ -429,11 +425,19 @@ export class MessageIndex {
 			.sort((a, b) => b.ts - a.ts);
 	}
 
-	/**
-	 * Deletes rows matching `where` (on `search_docs`): a small chunk per
-	 * transaction, yielding to the event loop between chunks (each delete
-	 * re-reads the row's text for FTS5).
-	 */
+	private dropRows(rows: Row[], fixedAgentId?: string) {
+		this.tx(() => {
+			const del = this.db.prepare("DELETE FROM search_docs WHERE id = ?");
+			for (const r of rows) {
+				this.engine.drop(Number(r.id), {
+					text: String(r.text),
+					agentId: fixedAgentId ?? String(r.agent_id),
+				});
+				del.run(Number(r.id));
+			}
+		});
+	}
+
 	private async deleteWhere(
 		where: string,
 		...args: (string | number)[]
@@ -446,28 +450,17 @@ export class MessageIndex {
 				)
 				.all(...args) as Row[];
 			if (rows.length === 0) return n;
-			this.tx(() => {
-				const del = this.db.prepare("DELETE FROM search_docs WHERE id = ?");
-				for (const r of rows) {
-					this.engine.drop(Number(r.id), {
-						text: String(r.text),
-						agentId: String(r.agent_id),
-					});
-					del.run(Number(r.id));
-				}
-			});
+			this.dropRows(rows);
 			n += rows.length;
 			await new Promise<void>((r) => setImmediate(r));
 		}
 	}
 
-	/** Forgets one agent's events and where its backfill stopped. */
 	async forgetAgent(agentId: string): Promise<number> {
 		this.db.prepare("DELETE FROM search_state WHERE agent_id = ?").run(agentId);
 		return this.deleteWhere("agent_id = ?", agentId);
 	}
 
-	/** A complete provider snapshot can also remove deleted rows. */
 	removeAbsent(agentId: string, ids: string[]) {
 		return this.deleteWhere(
 			"agent_id=? AND event_id NOT IN (SELECT value FROM json_each(?))",
@@ -476,12 +469,10 @@ export class MessageIndex {
 		);
 	}
 
-	/** Forgets events older than `cutoff`. */
 	prune(cutoff: number): Promise<number> {
 		return this.deleteWhere("ts < ?", cutoff);
 	}
 
-	/** Forgets everything. */
 	clear() {
 		this.tx(() => {
 			this.db.exec("DELETE FROM search_docs");
@@ -490,7 +481,6 @@ export class MessageIndex {
 		});
 	}
 
-	/** Indexed events (all agents, or one). */
 	count(agentId?: string): number {
 		const r = (
 			agentId
@@ -525,21 +515,14 @@ export class MessageIndex {
         ON CONFLICT(agent_id) DO UPDATE SET path=NULL,top=0,updated_at=excluded.updated_at,poll=excluded.poll`)
 			.run(agentId, Date.now(), JSON.stringify(state));
 	}
-	/** A provider edit may turn a searchable event into private or empty content. */
 	removeEvents(agentId: string, ids: string[]) {
 		if (!ids.length) return;
-		this.tx(() => {
-			const rows = this.db
-				.prepare(
-					"SELECT id,text FROM search_docs WHERE agent_id=? AND event_id IN (SELECT value FROM json_each(?))",
-				)
-				.all(agentId, JSON.stringify(ids)) as Row[];
-			const del = this.db.prepare("DELETE FROM search_docs WHERE id=?");
-			for (const row of rows) {
-				this.engine.drop(Number(row.id), { agentId, text: String(row.text) });
-				del.run(Number(row.id));
-			}
-		});
+		const rows = this.db
+			.prepare(
+				"SELECT id,text FROM search_docs WHERE agent_id=? AND event_id IN (SELECT value FROM json_each(?))",
+			)
+			.all(agentId, JSON.stringify(ids)) as Row[];
+		if (rows.length) this.dropRows(rows, agentId);
 	}
 	setState(agentId: string, s: IndexState) {
 		this.db

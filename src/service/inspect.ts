@@ -1,22 +1,3 @@
-/**
- * `inspect_agent`: what another agent is doing or did, for any agent in the
- * pool, sized for a model's context. The operator chose open access: every
- * agent may read every other agent's (redacted) transcript and diff.
- *
- * Views (each inline answer has a hard size limit and ends with how to get
- * more):
- * - `summary` (default): state, latest request, last result, recent tool
- *   calls, edited files, git in one line.
- * - `turns`: the last few turns, compacted per-turn without splicing turns.
- * - `brief`: what a new agent needs to take the work over.
- * - `instructions`: the short text that asks another agent to take over
- *   (the app sends it; `pulsar handoff` prints it).
- * - `files`: the full transcript and the work as a git patch, written to
- *   files on the caller's machine; only their paths come back.
- *
- * `since` (an event cursor from an earlier answer) limits `summary` and
- * `turns` to newer events, so an agent can follow another one cheaply.
- */
 import { agentAddr } from "../address.ts";
 import { ago } from "../format.ts";
 import type {
@@ -34,45 +15,35 @@ export {
 	type InspectView,
 } from "../inspect-views.ts";
 
-/** Hard limits of each inline answer, in characters. */
 export const INSPECT_LIMITS = {
 	summary: 2048,
 	turns: 8192,
 	brief: 4096,
 	instructions: 1024,
 	read: 8192,
-	/** Most transcript text read for one answer (newest first). */
 	readChars: 2 * 1024 * 1024,
-	/** Most turns `view=turns` shows. */
 	maxTurns: 10,
 	defaultTurns: 3,
 } as const;
 
-/** The agent being inspected, as the caller's node sees it. */
 export interface InspectTarget {
 	id: string;
 	name: string;
 	harness: string;
 	machine: string;
 	cwd: string | null;
-	/** "busy", "idle", "needs-you", "offline", ... */
 	state: string;
-	/** Milliseconds since the state began, when known. */
 	stateSince?: number | null;
 	activity?: string | null;
-	/** The parent conversation of a subagent. */
 	parent?: string | null;
-	/** Agent id that claimed a handoff from this agent, if any. */
 	handedOffTo?: string | null;
 }
 
-/** Where the caller sits relative to the source, for the restore recipe. */
 export type Place = "same-folder" | "same-machine" | "other-machine";
 export type InspectSurface = "mcp" | "cli";
 
 const one = (s: string) => s.replace(/\s+/g, " ").trim();
 
-/** `text` cut to `max` characters in the middle, saying how much was cut. */
 export function cutMiddle(text: string, max: number): string {
 	if (text.length <= max) return text;
 	const note = (n: number) => ` … [${n} characters cut] … `;
@@ -82,16 +53,13 @@ export function cutMiddle(text: string, max: number): string {
 	return `${text.slice(0, head)}${note(text.length - head - tail)}${text.slice(text.length - tail)}`;
 }
 
-/** Redacted text on one line, cut in the middle to `max` characters. */
 const excerpt = (text: string, max: number) =>
 	cutMiddle(one(redactSecrets(text)), max);
 
-/** Joins sections, then enforces the view's hard limit (the footer always survives). */
 function fit(body: string, footer: string, max: number): string {
 	return `${cutMiddle(body, max - footer.length - 2)}\n\n${footer}`;
 }
 
-/** Harness UI/control slash commands that are not user task requests. */
 const CONTROL_COMMANDS = new Set([
 	"/clear",
 	"/reset",
@@ -923,7 +891,6 @@ export function searchInspectText(
 	);
 }
 
-/** Reads a 1-based line range of `transcript` or `diff`, capped at 8 KB. */
 export function sliceInspectLines(
 	targetId: string,
 	doc: "transcript" | "diff",
@@ -982,7 +949,6 @@ function checkpointSummaryLine(
 	return bits.length ? `Checkpoints: ${bits.join(" · ")}` : null;
 }
 
-/** `view=checkpoints`: turn checkpoints & attributed commits for this agent. */
 export function checkpointsText(
 	t: InspectTarget,
 	checkpoints: TurnCheckpoint[],

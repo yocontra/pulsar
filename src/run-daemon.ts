@@ -17,22 +17,15 @@ import { serviceInstalledAsync } from "./setup/service.ts";
 import { newer, writeFileAtomic } from "./util.ts";
 import { VERSION } from "./version.ts";
 
-/** How often the daemon runs a full GC (a few ms on its heap). */
 const GC_EVERY_MS = 5 * 60_000;
 
 const log = daemonLog;
 
-/** Exits once the log lines written so far are on disk. */
 async function exit(code: number): Promise<never> {
 	await flushLog();
 	process.exit(code);
 }
 
-/**
- * Runs the daemon until it is idle for a long time or told to stop. With
- * `service` (launchd/systemd own the process) it never exits on idle, never
- * hands off to a newer install, and refuses the socket `shutdown` call.
- */
 export async function runDaemon(opts: { service?: boolean } = {}) {
 	const service = opts.service ?? false;
 	await ensureStateDir();

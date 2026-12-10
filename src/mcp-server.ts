@@ -1,11 +1,4 @@
-/**
- * A minimal MCP server over stdio: newline-delimited JSON-RPC 2.0 with the
- * methods pulsar serves (tools, one resource, logging, ping).
- *
- * One of these runs per agent session, so it stays small on purpose: no SDK,
- * no schema library. Tool inputs are described with plain JSON Schema (the
- * subset `schema` below builds) and checked by `validate`.
- */
+import { defined } from "./util.ts";
 
 const LATEST_PROTOCOL_VERSION = "2025-11-25";
 const SUPPORTED_PROTOCOL_VERSIONS = [
@@ -45,47 +38,40 @@ export interface InputSchema {
 	required?: string[];
 }
 
-/** Builds input schemas: `schema.str({ min: 1 })`, then `object({...}, ["to"])`. */
 export const schema = {
-	str(o: { min?: number; description?: string } = {}): Prop {
-		return {
-			type: "string",
-			...(o.min !== undefined ? { minLength: o.min } : {}),
-			...(o.description ? { description: o.description } : {}),
-		};
-	},
-	bool(description?: string): Prop {
-		return { type: "boolean", ...(description ? { description } : {}) };
-	},
-	int(o: { min?: number; max?: number; description?: string } = {}): Prop {
-		return {
-			type: "integer",
-			...(o.min !== undefined ? { minimum: o.min } : {}),
-			...(o.max !== undefined ? { maximum: o.max } : {}),
-			...(o.description ? { description: o.description } : {}),
-		};
-	},
-	oneOf(values: readonly string[], description?: string): Prop {
-		return {
-			type: "string",
-			enum: values,
-			...(description ? { description } : {}),
-		};
-	},
-	strings(description?: string): Prop {
-		return {
-			type: "array",
-			items: { type: "string" },
-			...(description ? { description } : {}),
-		};
-	},
-	object(properties: Record<string, Prop>, required: string[] = []) {
-		return {
-			type: "object" as const,
-			properties,
-			...(required.length ? { required } : {}),
-		};
-	},
+	str: (o: { min?: number; description?: string } = {}): Prop => ({
+		type: "string",
+		...defined({ minLength: o.min, description: o.description || undefined }),
+	}),
+	bool: (description?: string): Prop => ({
+		type: "boolean",
+		...defined({ description: description || undefined }),
+	}),
+	int: (
+		o: { min?: number; max?: number; description?: string } = {},
+	): Prop => ({
+		type: "integer",
+		...defined({
+			minimum: o.min,
+			maximum: o.max,
+			description: o.description || undefined,
+		}),
+	}),
+	oneOf: (values: readonly string[], description?: string): Prop => ({
+		type: "string",
+		enum: values,
+		...defined({ description: description || undefined }),
+	}),
+	strings: (description?: string): Prop => ({
+		type: "array",
+		items: { type: "string" },
+		...defined({ description: description || undefined }),
+	}),
+	object: (properties: Record<string, Prop>, required: string[] = []) => ({
+		type: "object" as const,
+		properties,
+		...(required.length ? { required } : {}),
+	}),
 };
 
 function typeName(v: unknown): string {
@@ -124,17 +110,12 @@ function check(p: Prop, v: unknown): { text: string; at?: string } | null {
 	const bad = (text: string, at?: string) => ({ text, ...(at ? { at } : {}) });
 	switch (p.type) {
 		case "string":
-			// An enum refuses any other value, string or not, with one message.
 			if (p.enum && !p.enum.includes(v as string))
 				return bad(
 					`Invalid option: expected one of ${p.enum.map((e) => JSON.stringify(e)).join("|")}`,
 				);
 			if (typeof v !== "string")
 				return bad(`Invalid input: expected string, received ${typeName(v)}`);
-			if (p.enum && !p.enum.includes(v))
-				return bad(
-					`Invalid option: expected one of ${p.enum.map((e) => JSON.stringify(e)).join("|")}`,
-				);
 			if (p.minLength !== undefined && v.length < p.minLength)
 				return bad(
 					`Too small: expected string to have >=${p.minLength} characters`,

@@ -19,7 +19,7 @@ import type {
 	AttachmentSaved,
 	AttachmentUpload,
 } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail, RpcError } from "../rpc.ts";
 import { sniffImage } from "../transcripts/tailer.ts";
 import type { UploadedImage } from "../upload-images.ts";
 import { validImageRefs } from "../upload-images.ts";
@@ -31,41 +31,16 @@ import {
 	splitAddress,
 } from "./pool.ts";
 
-/**
- * Files the operator attaches to a message, saved on the agent's own
- * machine so the agent reads them by path (Claude Code's inbox takes text
- * only: the message names each file with an `Attached:` line).
- *
- * One upload is two steps:
- * 1. `attachments.upload`, an acting op (Prove Human here; on another
- *    machine the home node checks its own passkey assertion). Its params are
- *    the manifest: every file's name, type, size and SHA-256, plus a nonce.
- *    One proof covers the whole upload. The home node opens a short-lived
- *    upload bound to the operator's login.
- * 2. The bytes, per file, in order: streamed straight to disk here, or
- *    forwarded in chunks by the node the browser talks to. A chunk grants
- *    nothing: it lands only in an open upload of the same login, at the
- *    next offset, and the file is kept only when its size and SHA-256 match
- *    the signed manifest.
- *
- * Files are 0600 in `<state>/attachments/<agent>/<id>-<name>` (folders
- * 0700), removed after `keepMs`.
- */
-
 export const ATTACH_LIMITS = {
 	files: 10,
 	imageBytes: 10 * 1024 * 1024,
 	fileBytes: 25 * 1024 * 1024,
-	/** What a relaying node forwards per federation frame. */
 	chunkBytes: 1024 * 1024,
-	/** Saved files are removed after this long. */
 	keepMs: 7 * 24 * 60 * 60 * 1000,
-	/** An upload takes bytes this long after its proof, or after its last chunk. */
 	uploadMs: 15 * 60 * 1000,
 	nameChars: 120,
 } as const;
 
-/** A file name safe to keep: no folders, control or shell-special characters. */
 export function safeName(name: string): string {
 	const base = name.split(/[/\\]/).pop() ?? "";
 	const clean = base
@@ -103,19 +78,18 @@ const TYPE_RE =
 export function parseManifest(params: unknown): AttachmentManifest {
 	const p = params as Partial<AttachmentManifest> | null;
 	if (!p || typeof p !== "object" || Array.isArray(p))
-		throw new RpcError("bad_request", "attachments: a manifest is required");
+		fail("bad_request", "attachments: a manifest is required");
 	if (typeof p.nonce !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(p.nonce))
-		throw new RpcError("bad_request", "attachments: nonce");
+		fail("bad_request", "attachments: nonce");
 	if (!Array.isArray(p.files) || p.files.length === 0)
-		throw new RpcError("bad_request", "attachments: no files");
+		fail("bad_request", "attachments: no files");
 	if (p.files.length > ATTACH_LIMITS.files)
-		throw new RpcError(
+		fail(
 			"too_large",
 			`You can attach up to ${ATTACH_LIMITS.files} files per message.`,
 		);
 	const files = p.files.map((f: Partial<AttachmentFileSpec>) => {
-		if (!f || typeof f !== "object")
-			throw new RpcError("bad_request", "attachments: file");
+		if (!f || typeof f !== "object") fail("bad_request", "attachments: file");
 		const name = typeof f.name === "string" ? f.name.slice(0, 1000) : "";
 		const type =
 			typeof f.type === "string" && TYPE_RE.test(f.type.toLowerCase())
@@ -123,18 +97,15 @@ export function parseManifest(params: unknown): AttachmentManifest {
 				: "";
 		const size = f.size;
 		if (typeof size !== "number" || !Number.isInteger(size) || size < 0)
-			throw new RpcError("bad_request", "attachments: size");
+			fail("bad_request", "attachments: size");
 		if (size === 0)
-			throw new RpcError(
-				"bad_request",
-				`'${safeName(name)}' is empty or could not be read.`,
-			);
+			fail("bad_request", `'${safeName(name)}' is empty or could not be read.`);
 		const limit = type.startsWith("image/")
 			? ATTACH_LIMITS.imageBytes
 			: ATTACH_LIMITS.fileBytes;
 		if (size > limit) throw tooLarge(name, type.startsWith("image/"));
 		if (typeof f.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(f.sha256))
-			throw new RpcError("bad_request", "attachments: sha256");
+			fail("bad_request", "attachments: sha256");
 		return { name, type, size, sha256: f.sha256 };
 	});
 	if (
@@ -143,7 +114,7 @@ export function parseManifest(params: unknown): AttachmentManifest {
 			p.forwardTo.length > 300 ||
 			!isLocalSubagentId(p.forwardTo))
 	)
-		throw new RpcError("bad_request", "attachments: invalid forwarding child");
+		fail("bad_request", "attachments: invalid forwarding child");
 	return {
 		nonce: p.nonce,
 		files,
@@ -229,17 +200,13 @@ export class Attachments {
 
 	/** The `attachments.upload` acting handler: opens an upload for a checked manifest. */
 	readonly handler: ActingHandler = async ({ user, agent, params }) => {
-		if (!agent)
-			throw new RpcError("bad_request", "attachments: agent required");
+		if (!agent) fail("bad_request", "attachments: agent required");
 		const manifest = parseManifest(params);
 		const scope =
 			manifest.forwardTo &&
 			(await this.o.forwardScope?.(agent, manifest.forwardTo));
 		if (manifest.forwardTo && !scope)
-			throw new RpcError(
-				"not_found",
-				"Attachment forwarding is unavailable for this child",
-			);
+			fail("not_found", "Attachment forwarding is unavailable for this child");
 		return this.open(user.login, agent, manifest, scope);
 	};
 
@@ -296,13 +263,13 @@ export class Attachments {
 	) {
 		const upload = this.uploads.get(uploadId);
 		if (!upload || upload.login !== login || upload.agent !== agent)
-			throw new RpcError("not_found", "no such upload");
+			fail("not_found", "no such upload");
 		if (upload.expiresAt <= this.now()) {
 			if (!upload.files.some((file) => file.busy)) await this.drop(upload);
-			throw new RpcError("gone", "the upload expired; attach the files again");
+			fail("gone", "the upload expired; attach the files again");
 		}
 		const file = Number.isInteger(index) ? upload.files[index] : undefined;
-		if (!file) throw new RpcError("not_found", "no such file in the upload");
+		if (!file) fail("not_found", "no such file in the upload");
 		return { upload, file };
 	}
 
@@ -314,7 +281,7 @@ export class Attachments {
 		index: number,
 	): Promise<AttachmentProgress> {
 		const { file } = await this.uploadFile(login, agent, uploadId, index);
-		if (file.busy) throw new RpcError("conflict", "that file is being written");
+		if (file.busy) fail("conflict", "that file is being written");
 		return { received: file.received, file: file.saved };
 	}
 
@@ -334,7 +301,7 @@ export class Attachments {
 			uploadId,
 			index,
 		);
-		if (f.busy) throw new RpcError("conflict", "that file is being written");
+		if (f.busy) fail("conflict", "that file is being written");
 		if (f.saved) {
 			// A retry of a file already saved (its answer was lost): the saved
 			// file, checked against the signed hash already.
@@ -343,13 +310,13 @@ export class Attachments {
 				(offset === f.spec.size && data.length === 0)
 			)
 				return { received: f.received, file: f.saved };
-			throw new RpcError("bad_request", "that file is complete");
+			fail("bad_request", "that file is complete");
 		}
 		f.busy = true;
 		try {
 			if (!resume && offset === 0 && f.received > 0) await this.reset(f);
 			if (offset !== f.received)
-				throw new RpcError(
+				fail(
 					resume ? "conflict" : "bad_request",
 					`expected offset ${f.received}, got ${offset}`,
 				);
@@ -399,7 +366,7 @@ export class Attachments {
 			f.hash = null;
 			if (digest !== f.spec.sha256) {
 				await this.reset(f);
-				throw new RpcError(
+				fail(
 					"bad_request",
 					`'${safeName(f.spec.name)}' changed in transit; attach it again`,
 				);
@@ -466,7 +433,7 @@ export class Attachments {
 			expectedSession ?? null,
 		);
 		if (!scope || !validImageRefs(refs))
-			throw new RpcError(
+			fail(
 				"bad_request",
 				"Attachments can only be forwarded to their selected child",
 			);
@@ -475,7 +442,7 @@ export class Attachments {
 			!files ||
 			!(await Promise.all(files.map(checkForwardFile))).every(Boolean)
 		)
-			throw new RpcError(
+			fail(
 				"bad_request",
 				"A forwarded attachment expired or belongs to a different session. Attach it again.",
 			);
@@ -486,7 +453,7 @@ export class Attachments {
 
 	private transferTarget(as: Principal, agentId: string, uploadId: string) {
 		if (as.kind !== "human")
-			throw new RpcError("forbidden", "only the human operator attaches files");
+			fail("forbidden", "only the human operator attaches files");
 		const address = splitAddress(agentId);
 		const localAddress =
 			!!address && address.machineId === this.o.machineId?.();
@@ -495,7 +462,7 @@ export class Attachments {
 		const local = this.uploads.has(uploadId) && (!address || localAddress);
 		const remote = address && !localAddress ? this.remote : null;
 		if (!local && !remote && !this.o.isLocal(id))
-			throw new RpcError("not_found", `no agent ${agentId}`);
+			fail("not_found", `no agent ${agentId}`);
 		return { id, login: as.login, remote };
 	}
 
@@ -511,7 +478,6 @@ export class Attachments {
 			: this.localProgress(login, id, uploadId, index);
 	}
 
-	/** Streams a file, or its suffix when the caller has a confirmed offset. */
 	async receive(
 		as: Principal,
 		agentId: string,
@@ -526,7 +492,7 @@ export class Attachments {
 				start < 0 ||
 				start > ATTACH_LIMITS.fileBytes)
 		)
-			throw new RpcError("bad_request", "invalid upload offset");
+			fail("bad_request", "invalid upload offset");
 		const { id, login, remote } = this.transferTarget(as, agentId, uploadId);
 		const resume = start !== undefined;
 		const send = async (offset: number, data: Uint8Array) =>
@@ -562,7 +528,7 @@ export class Attachments {
 				if (done) break;
 				if (!value?.length) continue;
 				if (offset + pendingBytes + value.length > ATTACH_LIMITS.fileBytes)
-					throw new RpcError("too_large", "the file is over 25 MB");
+					fail("too_large", "the file is over 25 MB");
 				if (!remote) {
 					last = await send(offset, value);
 					offset = last.received;
@@ -590,14 +556,10 @@ export class Attachments {
 		if (!last.file && offset === (start ?? 0))
 			last = await send(offset, new Uint8Array(0));
 		if (!last.file)
-			throw new RpcError(
-				"bad_request",
-				"the upload ended before the whole file arrived",
-			);
+			fail("bad_request", "the upload ended before the whole file arrived");
 		return { received: last.received, file: last.file };
 	}
 
-	/** Removes saved files older than `keepMs` and forgets expired uploads. */
 	async gc(): Promise<number> {
 		await this.expire();
 		const root = this.o.dir();

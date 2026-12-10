@@ -11,7 +11,7 @@ import type {
 	ManageAgentResult,
 	StopResult,
 } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { Agent } from "../types.ts";
 import type { VerifiedUser } from "./acting.ts";
@@ -24,6 +24,7 @@ import type { Inspector } from "./inspector.ts";
 import { LAUNCH_HARNESSES } from "./launch.ts";
 import type { Registry } from "./registry.ts";
 import type { SessionHistory } from "./session-history.ts";
+import { defined, isRecord } from "./util.ts";
 
 const ACTIONS = new Set<ManageAgentAction>([
 	"spawn",
@@ -50,9 +51,16 @@ const TARGETED_ACTIONS = new Set<ManageAgentAction>([
 	"restore",
 ]);
 
-function isLaunchHarness(h: string): h is LaunchHarness {
-	return Object.hasOwn(LAUNCH_HARNESSES, h);
-}
+const isLaunchHarness = (h: string): h is LaunchHarness =>
+	Object.hasOwn(LAUNCH_HARNESSES, h);
+
+const harnessFor = (
+	...candidates: (string | null | undefined)[]
+): LaunchHarness =>
+	candidates.find((c): c is LaunchHarness => !!c && isLaunchHarness(c)) ??
+	"claude";
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export interface AgentControlDeps {
 	store: Store;
@@ -76,21 +84,19 @@ export interface AgentControlDeps {
 export class AgentControl {
 	private readonly d: AgentControlDeps;
 
-	constructor(deps: AgentControlDeps) {
-		this.d = deps;
+	constructor(d: AgentControlDeps) {
+		this.d = d;
 	}
 
 	async execute(caller: Caller, raw: unknown): Promise<ManageAgentResult> {
-		if (!raw || typeof raw !== "object" || Array.isArray(raw))
-			throw new RpcError("bad_request", "manage_agent expects an object");
+		if (!isRecord(raw)) fail("bad_request", "manage_agent expects an object");
 		const p = raw as Partial<ManageAgentParams>;
 		const action = p.action;
-		if (!action || !ACTIONS.has(action)) {
-			throw new RpcError(
+		if (!action || !ACTIONS.has(action))
+			fail(
 				"bad_request",
 				`Unsupported manage_agent action "${String(action ?? "")}". Expected spawn, fork, handoff, stop, mode, resume, archive, unarchive, checkpoint, or restore.`,
 			);
-		}
 
 		const callerAgent =
 			caller.principal.kind === "agent" ? this.d.registry.self(caller) : null;
@@ -99,77 +105,26 @@ export class AgentControl {
 		if (TARGETED_ACTIONS.has(action)) {
 			const rawTarget = typeof p.target === "string" ? p.target : "";
 			const parsed = parseAddress(rawTarget);
-			if (parsed.kind !== "agent") {
-				throw new RpcError(
+			if (parsed.kind !== "agent")
+				fail(
 					"bad_request",
 					`manage_agent ${action} requires an agent:<name-or-id> target, got "${rawTarget}".`,
 				);
-			}
 			target = this.resolveTarget(
 				parsed.target,
 				callerAgent ?? this.d.registry.operator(),
 				action === "archive" || action === "unarchive" || action === "resume",
 			);
-			if (!target) {
-				throw new RpcError("not_found", `No agent matches "${rawTarget}".`);
-			}
+			if (!target) fail("not_found", `No agent matches "${rawTarget}".`);
 		}
 
-		// Policy gate when an agent invokes manage_agent (humans / CLI operators are already authorized).
-		let approvedBy: "policy" | "operator" | "confirm" = "operator";
-		if (callerAgent) {
-			const policy = this.d.store.getAgentControlPolicy();
-			if (policy === "deny") {
-				throw new RpcError(
-					"forbidden",
-					"Agent control is disabled by operator policy (deny).",
-				);
-			}
-			const autoAllowed =
-				action !== "restore" &&
-				policy === "auto-owned" &&
-				(action === "spawn" ||
-					(target !== null &&
-						this.d.store.isDescendantAgent(callerAgent.id, target.id)));
-			if (autoAllowed) {
-				approvedBy = "policy";
-			} else {
-				const approvalInput: Record<string, unknown> = {
-					action,
-					requester: `agent:${callerAgent.name}`,
-					requesterId: callerAgent.id,
-					...(target
-						? { target: `agent:${target.name}`, targetId: target.id }
-						: {}),
-					...(p.profile ? { profile: p.profile } : {}),
-					...(p.machine ? { machine: p.machine } : {}),
-					...(p.cwd ? { cwd: p.cwd } : {}),
-					...(p.harness ? { harness: p.harness } : {}),
-					...(p.worktree !== undefined ? { worktree: p.worktree } : {}),
-					...(p.mode ? { mode: p.mode } : {}),
-					...(p.branch ? { branch: p.branch } : {}),
-					...(p.ref ? { ref: p.ref } : {}),
-					...(p.label ? { label: p.label } : {}),
-					...(p.prompt ? { prompt: p.prompt.slice(0, 240) } : {}),
-				};
-				const res = await this.d.approvals.askInternal(
-					callerAgent,
-					"pulsar.manage_agent",
-					approvalInput,
-					{ caller, timeoutMs: this.d.controlTimeoutMs },
-				);
-				if (res.decision !== "allow") {
-					throw new RpcError(
-						"forbidden",
-						res.note
-							? `Agent control denied by operator: ${res.note}`
-							: `Agent control "${action}" denied by operator.`,
-					);
-				}
-				approvedBy = "confirm";
-			}
-		}
-
+		const approvedBy = await this.authorizePolicy(
+			caller,
+			callerAgent,
+			action,
+			target,
+			p,
+		);
 		const ownerLogin = this.d.store.metaGet("pool_owner") ?? "operator";
 		const actor: VerifiedUser = {
 			kind: "human",
@@ -180,27 +135,16 @@ export class AgentControl {
 		};
 
 		switch (action) {
-			case "archive": {
-				const by =
-					callerAgent?.id ??
-					(caller.principal.kind === "human"
-						? caller.principal.login
-						: "terminal");
-				this.d.store.archiveAgent(target!.id, by);
-				this.d.events.emit("agent", {
-					action: "update",
-					agent: this.d.registry.view(target!),
-				});
-				return {
-					ok: true,
-					action,
-					agentId: target!.id,
-					detail: `Archived agent:${target!.name}`,
-					approvedBy,
-				};
-			}
+			case "archive":
 			case "unarchive": {
-				this.d.store.unarchiveAgent(target!.id);
+				if (action === "archive") {
+					const by =
+						callerAgent?.id ??
+						(caller.principal.kind === "human"
+							? caller.principal.login
+							: "terminal");
+					this.d.store.archiveAgent(target!.id, by);
+				} else this.d.store.unarchiveAgent(target!.id);
 				this.d.events.emit("agent", {
 					action: "update",
 					agent: this.d.registry.view(target!),
@@ -209,7 +153,7 @@ export class AgentControl {
 					ok: true,
 					action,
 					agentId: target!.id,
-					detail: `Unarchived agent:${target!.name}`,
+					detail: `${action === "archive" ? "Archived" : "Unarchived"} agent:${target!.name}`,
 					approvedBy,
 				};
 			}
@@ -224,232 +168,82 @@ export class AgentControl {
 				};
 			}
 			case "mode": {
-				if (!p.mode?.trim())
-					throw new RpcError("bad_request", "manage_agent mode requires mode.");
-				const res = await this.d.controls.setMode(target!, p.mode.trim());
+				const mode = p.mode?.trim();
+				if (!mode) fail("bad_request", "manage_agent mode requires mode.");
+				const res = await this.d.controls.setMode(target!, mode);
 				return {
 					ok: res.result === "ok",
 					action,
 					agentId: target!.id,
-					detail: `mode -> ${res.mode ?? p.mode.trim()} (${res.result})`,
+					detail: `mode -> ${res.mode ?? mode} (${res.result})`,
 					approvedBy,
 				};
 			}
 			case "spawn": {
 				const profile = p.profile ? this.d.store.getProfile(p.profile) : null;
 				if (p.profile && !profile)
-					throw new RpcError("not_found", `No launch profile "${p.profile}"`);
+					fail("not_found", `No launch profile "${p.profile}"`);
 				const cwd = p.cwd ?? callerAgent?.cwd ?? null;
 				if (!cwd)
-					throw new RpcError(
-						"bad_request",
-						"manage_agent spawn requires cwd (folder path).",
-					);
-				const harness: LaunchHarness =
-					p.harness && isLaunchHarness(p.harness)
-						? p.harness
-						: profile?.harness && isLaunchHarness(profile.harness)
-							? profile.harness
-							: callerAgent && isLaunchHarness(callerAgent.harness)
-								? callerAgent.harness
-								: "claude";
-				const launchParams: LaunchParams = {
-					nonce: randomUUID(),
-					cwd,
-					harness,
-					workspace: p.worktree || profile?.worktree ? "worktree" : "current",
-					...(p.profile ? { profile: p.profile } : {}),
-					...(p.copyEnv !== undefined ? { copyEnv: p.copyEnv } : {}),
-					...(p.branch ? { branch: p.branch } : {}),
-					...(p.base ? { base: p.base } : {}),
-					...(p.model ? { model: p.model } : {}),
-					...(p.effort ? { effort: p.effort } : {}),
-					...(p.name ? { name: p.name } : {}),
-					...(p.tags?.length ? { tags: p.tags } : {}),
-					...(p.prompt ? { prompt: p.prompt } : {}),
-					...(callerAgent
-						? { parentAgentId: callerAgent.id, lineageKind: "spawn" }
-						: {}),
-				};
-				const state = await this.d.launchStart(
-					actor,
-					p.machine ?? null,
-					launchParams,
+					fail("bad_request", "manage_agent spawn requires cwd (folder path).");
+				const harness = harnessFor(
+					p.harness,
+					profile?.harness,
+					callerAgent?.harness,
 				);
-				return {
-					ok: true,
-					action,
-					launchId: state.id,
-					...(state.agentId ? { agentId: state.agentId } : {}),
-					detail: `Launching ${harness} on ${state.machine} (${state.id})`,
-					approvedBy,
-				};
-			}
-			case "fork": {
-				const cwd = p.cwd ?? target!.cwd;
-				if (!cwd)
-					throw new RpcError(
-						"bad_request",
-						`Cannot fork agent:${target!.name}: workspace folder is unknown.`,
-					);
-				const harness: LaunchHarness =
-					p.harness && isLaunchHarness(p.harness)
-						? p.harness
-						: isLaunchHarness(target!.harness)
-							? target!.harness
-							: "claude";
-				let brief = "";
-				try {
-					const inspected = await this.d.inspector.inspect(actor, target!.id, {
-						view: "brief",
-					});
-					brief = inspected.text;
-				} catch {
-					// If no transcript exists yet, continue without briefing.
-				}
-				const forkRef = p.ref?.trim();
-				let resolvedForkCp: string | undefined;
-				if (forkRef) {
-					if (p.worktree === false) {
-						throw new RpcError(
-							"bad_request",
-							"Forking from a checkpoint requires an isolated worktree (omit worktree=false), or use action=restore.",
-						);
-					}
-					const cp = this.d.store.getCheckpoint(forkRef, target!.id);
-					if (!cp) {
-						throw new RpcError(
-							"not_found",
-							`Checkpoint "${forkRef}" not found for agent:${target!.name}.`,
-						);
-					}
-					resolvedForkCp = cp.id;
-				}
-				const forkHeader = `Forked from agent:${target!.name} (${target!.id}${target!.branch ? ` on ${target!.branch}` : ""}).`;
-				const prompt = [forkHeader, brief, p.prompt?.trim()]
-					.filter(Boolean)
-					.join("\n\n");
-				const launchParams: LaunchParams = {
-					nonce: randomUUID(),
-					cwd,
-					harness,
-					workspace: p.worktree === false ? "current" : "worktree",
-					copyEnv: p.copyEnv ?? true,
-					...(p.profile ? { profile: p.profile } : {}),
-					...(p.branch ? { branch: p.branch } : {}),
-					...(p.base || target!.branch
-						? { base: p.base ?? target!.branch! }
-						: {}),
-					...(p.model ? { model: p.model } : {}),
-					...(p.effort ? { effort: p.effort } : {}),
-					...(p.name ? { name: p.name } : {}),
-					...(resolvedForkCp ? { checkpointRef: resolvedForkCp } : {}),
-					prompt,
-					parentAgentId: target!.id,
-					lineageKind: "fork",
-				};
-				const state = await this.d.launchStart(
+				return this.startLaunch(
 					actor,
-					p.machine ?? null,
-					launchParams,
-				);
-				return {
-					ok: true,
 					action,
-					launchId: state.id,
-					...(state.agentId ? { agentId: state.agentId } : {}),
-					detail: `Forking agent:${target!.name} -> ${state.id}`,
+					p,
+					{
+						cwd,
+						harness,
+						workspace: p.worktree || profile?.worktree ? "worktree" : "current",
+						...defined({
+							profile: p.profile || undefined,
+							copyEnv: p.copyEnv,
+							branch: p.branch || undefined,
+							base: p.base || undefined,
+							model: p.model || undefined,
+							effort: p.effort || undefined,
+							name: p.name || undefined,
+							tags: p.tags?.length ? p.tags : undefined,
+							prompt: p.prompt || undefined,
+							parentAgentId: callerAgent?.id,
+							lineageKind: callerAgent ? ("spawn" as const) : undefined,
+						}),
+					},
+					(st) => `Launching ${harness} on ${st.machine} (${st.id})`,
 					approvedBy,
-				};
-			}
-			case "handoff": {
-				const cwd = p.cwd ?? target!.cwd;
-				if (!cwd)
-					throw new RpcError(
-						"bad_request",
-						`Cannot hand off agent:${target!.name}: workspace folder is unknown.`,
-					);
-				const harness: LaunchHarness =
-					p.harness && isLaunchHarness(p.harness)
-						? p.harness
-						: isLaunchHarness(target!.harness)
-							? target!.harness
-							: "claude";
-				let brief = "";
-				try {
-					const inspected = await this.d.inspector.inspect(actor, target!.id, {
-						view: "brief",
-					});
-					brief = inspected.text;
-				} catch {}
-				const prompt = [
-					`Taking over from agent:${target!.name} (${target!.id}).`,
-					brief,
-					p.prompt?.trim(),
-				]
-					.filter(Boolean)
-					.join("\n\n");
-				const launchParams: LaunchParams = {
-					nonce: randomUUID(),
-					cwd,
-					harness,
-					workspace: p.worktree ? "worktree" : "current",
-					...(p.profile ? { profile: p.profile } : {}),
-					...(p.copyEnv !== undefined ? { copyEnv: p.copyEnv } : {}),
-					...(p.branch ? { branch: p.branch } : {}),
-					...(p.base ? { base: p.base } : {}),
-					...(p.model ? { model: p.model } : {}),
-					...(p.effort ? { effort: p.effort } : {}),
-					...(p.name ? { name: p.name } : {}),
-					prompt,
-					parentAgentId: target!.id,
-					lineageKind: "handoff",
-				};
-				const state = await this.d.launchStart(
-					actor,
-					p.machine ?? null,
-					launchParams,
 				);
-				return {
-					ok: true,
-					action,
-					launchId: state.id,
-					...(state.agentId ? { agentId: state.agentId } : {}),
-					detail: `Handing off agent:${target!.name} -> ${state.id}`,
-					approvedBy,
-				};
 			}
+			case "fork":
+			case "handoff":
+				return this.forkOrHandoff(actor, action, target!, p, approvedBy);
 			case "resume": {
 				const sessionId = target!.sessionId;
 				const cwd = p.cwd ?? target!.cwd;
-				const targetHarness = target!.harness;
-				if (!sessionId || !cwd || !isLaunchHarness(targetHarness)) {
-					throw new RpcError(
+				if (!sessionId || !cwd || !isLaunchHarness(target!.harness))
+					fail(
 						"bad_request",
 						`agent:${target!.name} cannot be resumed automatically (missing sessionId, cwd, or launchable harness).`,
 					);
-				}
-				const launchParams: LaunchParams = {
-					nonce: randomUUID(),
-					cwd,
-					harness: targetHarness,
-					workspace: "current",
-					resumeSessionId: sessionId,
-				};
-				const state = await this.d.launchStart(
+				const out = await this.startLaunch(
 					actor,
-					p.machine ?? null,
-					launchParams,
+					action,
+					p,
+					{
+						cwd,
+						harness: target!.harness,
+						workspace: "current",
+						resumeSessionId: sessionId,
+					},
+					(st) => `Resuming agent:${target!.name} (${st.id})`,
+					approvedBy,
+					target!.id,
 				);
 				this.d.store.unarchiveAgent(target!.id);
-				return {
-					ok: true,
-					action,
-					agentId: target!.id,
-					launchId: state.id,
-					detail: `Resuming agent:${target!.name} (${state.id})`,
-					approvedBy,
-				};
+				return out;
 			}
 			case "checkpoint": {
 				const cp = await this.d.checkpoints.createCheckpoint(target!, {
@@ -464,9 +258,9 @@ export class AgentControl {
 					ok: Boolean(cp),
 					action,
 					agentId: target!.id,
-					...(cp ? { checkpoint: cp } : {}),
+					...defined({ checkpoint: cp ?? undefined }),
 					detail: cp
-						? `Saved checkpoint ${cp.id}${cp.label ? ` (${cp.label})` : ""} · ${cp.filesChanged} file${cp.filesChanged === 1 ? "" : "s"}`
+						? `Saved checkpoint ${cp.id}${cp.label ? ` (${cp.label})` : ""} · ${plural(cp.filesChanged, "file")}`
 						: "Checkpoint skipped",
 					approvedBy,
 				};
@@ -474,7 +268,7 @@ export class AgentControl {
 			case "restore": {
 				const ref = p.ref?.trim();
 				if (!ref)
-					throw new RpcError(
+					fail(
 						"bad_request",
 						"manage_agent restore requires ref (checkpoint id or git ref).",
 					);
@@ -484,15 +278,172 @@ export class AgentControl {
 					action,
 					agentId: target!.id,
 					checkpoint: res.checkpoint,
-					...(res.backupCheckpoint
-						? { backupCheckpoint: res.backupCheckpoint }
-						: {}),
+					...defined({ backupCheckpoint: res.backupCheckpoint ?? undefined }),
 					filesRestored: res.filesRestored,
-					detail: `Restored ${res.filesRestored} file${res.filesRestored === 1 ? "" : "s"} to ${res.checkpoint.id}${res.backupCheckpoint ? ` (backup ${res.backupCheckpoint.id})` : ""}`,
+					detail: `Restored ${plural(res.filesRestored, "file")} to ${res.checkpoint.id}${res.backupCheckpoint ? ` (backup ${res.backupCheckpoint.id})` : ""}`,
 					approvedBy,
 				};
 			}
 		}
+	}
+
+	private async startLaunch(
+		actor: VerifiedUser,
+		action: "spawn" | "fork" | "handoff" | "resume",
+		p: Partial<ManageAgentParams>,
+		fields: Omit<LaunchParams, "nonce">,
+		detail: (state: LaunchState) => string,
+		approvedBy: "policy" | "operator" | "confirm",
+		fixedAgentId?: string,
+	): Promise<ManageAgentResult> {
+		const state = await this.d.launchStart(actor, p.machine ?? null, {
+			nonce: randomUUID(),
+			...fields,
+		});
+		return {
+			ok: true,
+			action,
+			launchId: state.id,
+			...defined({ agentId: fixedAgentId ?? state.agentId ?? undefined }),
+			detail: detail(state),
+			approvedBy,
+		};
+	}
+
+	private async authorizePolicy(
+		caller: Caller,
+		callerAgent: Agent | null,
+		action: ManageAgentAction,
+		target: Agent | null,
+		p: Partial<ManageAgentParams>,
+	): Promise<"policy" | "operator" | "confirm"> {
+		if (!callerAgent) return "operator";
+		const policy = this.d.store.getAgentControlPolicy();
+		if (policy === "deny")
+			fail("forbidden", "Agent control is disabled by operator policy (deny).");
+		if (
+			action !== "restore" &&
+			policy === "auto-owned" &&
+			(action === "spawn" ||
+				(target !== null &&
+					this.d.store.isDescendantAgent(callerAgent.id, target.id)))
+		)
+			return "policy";
+		const approvalInput: Record<string, unknown> = {
+			action,
+			requester: `agent:${callerAgent.name}`,
+			requesterId: callerAgent.id,
+			...(target
+				? { target: `agent:${target.name}`, targetId: target.id }
+				: {}),
+			...defined({
+				profile: p.profile || undefined,
+				machine: p.machine || undefined,
+				cwd: p.cwd || undefined,
+				harness: p.harness || undefined,
+				worktree: p.worktree,
+				mode: p.mode || undefined,
+				branch: p.branch || undefined,
+				ref: p.ref || undefined,
+				label: p.label || undefined,
+				prompt: p.prompt ? p.prompt.slice(0, 240) : undefined,
+			}),
+		};
+		const res = await this.d.approvals.askInternal(
+			callerAgent,
+			"pulsar.manage_agent",
+			approvalInput,
+			{ caller, timeoutMs: this.d.controlTimeoutMs },
+		);
+		if (res.decision !== "allow")
+			fail(
+				"forbidden",
+				res.note
+					? `Agent control denied by operator: ${res.note}`
+					: `Agent control "${action}" denied by operator.`,
+			);
+		return "confirm";
+	}
+
+	private async forkOrHandoff(
+		actor: VerifiedUser,
+		action: "fork" | "handoff",
+		target: Agent,
+		p: Partial<ManageAgentParams>,
+		approvedBy: "policy" | "operator" | "confirm",
+	): Promise<ManageAgentResult> {
+		const cwd = p.cwd ?? target.cwd;
+		if (!cwd)
+			fail(
+				"bad_request",
+				`Cannot ${action === "fork" ? "fork" : "hand off"} agent:${target.name}: workspace folder is unknown.`,
+			);
+		const harness = harnessFor(p.harness, target.harness);
+		let brief = "";
+		try {
+			brief = (
+				await this.d.inspector.inspect(actor, target.id, { view: "brief" })
+			).text;
+		} catch {}
+		let checkpointRef: string | undefined;
+		if (action === "fork" && p.ref?.trim()) {
+			const forkRef = p.ref.trim();
+			if (p.worktree === false)
+				fail(
+					"bad_request",
+					"Forking from a checkpoint requires an isolated worktree (omit worktree=false), or use action=restore.",
+				);
+			const cp = this.d.store.getCheckpoint(forkRef, target.id);
+			if (!cp)
+				fail(
+					"not_found",
+					`Checkpoint "${forkRef}" not found for agent:${target.name}.`,
+				);
+			checkpointRef = cp.id;
+		}
+		const header =
+			action === "fork"
+				? `Forked from agent:${target.name} (${target.id}${target.branch ? ` on ${target.branch}` : ""}).`
+				: `Taking over from agent:${target.name} (${target.id}).`;
+		const workspace =
+			action === "fork"
+				? p.worktree === false
+					? "current"
+					: "worktree"
+				: p.worktree
+					? "worktree"
+					: "current";
+		return this.startLaunch(
+			actor,
+			action,
+			p,
+			{
+				cwd,
+				harness,
+				workspace,
+				...(action === "fork"
+					? { copyEnv: p.copyEnv ?? true }
+					: defined({ copyEnv: p.copyEnv })),
+				...defined({
+					profile: p.profile || undefined,
+					branch: p.branch || undefined,
+					base:
+						action === "fork"
+							? (p.base ?? target.branch ?? undefined)
+							: p.base || undefined,
+					model: p.model || undefined,
+					effort: p.effort || undefined,
+					name: p.name || undefined,
+					checkpointRef,
+				}),
+				prompt: [header, brief, p.prompt?.trim()].filter(Boolean).join("\n\n"),
+				parentAgentId: target.id,
+				lineageKind: action,
+			},
+			(st) =>
+				`${action === "fork" ? "Forking" : "Handing off"} agent:${target.name} -> ${st.id}`,
+			approvedBy,
+		);
 	}
 
 	private resolveTarget(
@@ -502,12 +453,11 @@ export class AgentControl {
 	): Agent | null {
 		const live = this.d.registry.resolveAgentAddress(target, as);
 		if (live.length === 1) return live[0]!;
-		if (live.length > 1) {
-			throw new RpcError(
+		if (live.length > 1)
+			fail(
 				"bad_request",
 				`Target "agent:${target}" matches multiple agents; use the exact agent id.`,
 			);
-		}
 		if (!includeSaved) return null;
 		const history = this.d.sessionHistory();
 		const byId = history.get(target);

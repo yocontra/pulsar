@@ -17,129 +17,96 @@ import {
 	SHA,
 	submitReview,
 } from "../pr-review.ts";
-import { RpcError } from "../rpc.ts";
-import type { Agent } from "../types.ts";
-import type { Acting } from "./acting.ts";
-import { OPERATOR_ID, type Principal } from "./caller.ts";
-import type { PoolView } from "./pool.ts";
-import { splitSubagentId } from "./pool.ts";
-import type { Registry } from "./registry.ts";
-
-/**
- * PR review in the app (src/pr-review.ts): the review read and one file's
- * patch (the diff viewer's rule, `transcript.read`; remote agents through
- * their home node, `git.review` frames), and the acting ops `git.comment`,
- * `git.reply`, `git.resolve`, `git.review` (Prove Human, audited, verified
- * by the home node; src/service/acting.ts). They run whether or not the
- * agent works: they change GitHub, not its worktree.
- */
-
-const bad = (msg: string): never => {
-	throw new RpcError("bad_request", msg);
-};
-
-function plain(v: unknown, keys: readonly string[], what: string) {
-	if (!v || typeof v !== "object" || Array.isArray(v))
-		bad(`${what}: expected an object`);
-	for (const k of Object.keys(v as object))
-		if (!keys.includes(k)) bad(`${what}: unknown field ${k}`);
-	return v as Record<string, unknown>;
-}
+import { fail } from "../rpc.ts";
+import type { Principal } from "./caller.ts";
+import {
+	gitBad,
+	gitPlain,
+	gitText,
+	RemoteGitBase,
+	type RemoteGitOptions,
+} from "./git-common.ts";
 
 function int(o: Record<string, unknown>, k: string): number {
 	const v = o[k];
 	if (!Number.isSafeInteger(v) || (v as number) < 1)
-		bad(`${k}: expected a positive whole number`);
+		gitBad(`${k}: expected a positive whole number`);
 	return v as number;
 }
 
-function str(o: Record<string, unknown>, k: string, max: number): string {
-	const v = o[k];
-	if (typeof v !== "string") bad(`${k}: expected text`);
-	const s = v as string;
-	if (s.length > max) bad(`${k}: at most ${max} characters`);
-	if (s.includes("\0")) bad(`${k}: no NUL characters`);
-	return s;
-}
-
 const body = (o: Record<string, unknown>, required: boolean) => {
-	const b = str(o, "body", 20_000);
-	if (required && !b.trim()) bad("body: write something");
+	const b = gitText(o, "body", 20_000, true)!;
+	if (required && !b.trim()) gitBad("body: write something");
 	return b;
 };
 
 const thread = (o: Record<string, unknown>) => {
-	const t = str(o, "thread", 200);
-	if (!NODE_ID.test(t)) bad("thread: expected a thread id");
+	const t = gitText(o, "thread", 200, true)!;
+	if (!NODE_ID.test(t)) gitBad("thread: expected a thread id");
 	return t;
 };
 
-/** Each op's params, checked exactly as sent (a remote proof covers these bytes). */
 export function commentParams(v: unknown): GitCommentParams {
-	const o = plain(
+	const o = gitPlain(
 		v,
 		["number", "head", "path", "line", "side", "body"],
 		"comment",
 	);
-	const head = str(o, "head", 40);
-	if (!SHA.test(head)) bad("head: expected a commit id");
-	const path = str(o, "path", 4096);
-	if (!path) bad("path: expected a path");
-	if (o.side !== "LEFT" && o.side !== "RIGHT") bad("side: LEFT or RIGHT");
+	const head = gitText(o, "head", 40, true)!;
+	if (!SHA.test(head)) gitBad("head: expected a commit id");
+	const path = gitText(o, "path", 4096, true)!;
+	if (!path) gitBad("path: expected a path");
+	const side = o.side;
+	if (side !== "LEFT" && side !== "RIGHT") gitBad("side: LEFT or RIGHT");
 	return {
 		number: int(o, "number"),
 		head,
 		path,
 		line: int(o, "line"),
-		side: o.side as "LEFT" | "RIGHT",
+		side: side as "LEFT" | "RIGHT",
 		body: body(o, true),
 	};
 }
 
 export function replyParams(v: unknown): GitReplyParams {
-	const o = plain(v, ["number", "thread", "body"], "reply");
+	const o = gitPlain(v, ["number", "thread", "body"], "reply");
 	return { number: int(o, "number"), thread: thread(o), body: body(o, true) };
 }
 
 export function resolveParams(v: unknown): GitResolveParams {
-	const o = plain(v, ["number", "thread", "resolved"], "resolve");
-	if (typeof o.resolved !== "boolean") bad("resolved: expected true or false");
+	const o = gitPlain(v, ["number", "thread", "resolved"], "resolve");
+	const resolved = o.resolved;
+	if (typeof resolved !== "boolean") gitBad("resolved: expected true or false");
 	return {
 		number: int(o, "number"),
 		thread: thread(o),
-		resolved: o.resolved as boolean,
+		resolved: resolved as boolean,
 	};
 }
 
 export function reviewParams(v: unknown): GitReviewParams {
-	const o = plain(v, ["number", "head", "event", "body"], "review");
-	const head = str(o, "head", 40);
-	if (!SHA.test(head)) bad("head: expected a commit id");
-	const event = o.event;
-	if (event !== "comment" && event !== "approve" && event !== "request_changes")
-		bad("event: comment, approve or request_changes");
-	// An approval may go without words; a comment or a change request may not.
-	const b = body(o, event !== "approve");
+	const o = gitPlain(v, ["number", "head", "event", "body"], "review");
+	const head = gitText(o, "head", 40, true)!;
+	if (!SHA.test(head)) gitBad("head: expected a commit id");
+	const rawEvent = o.event;
+	if (
+		rawEvent !== "comment" &&
+		rawEvent !== "approve" &&
+		rawEvent !== "request_changes"
+	)
+		gitBad("event: comment, approve or request_changes");
+	const event = rawEvent as GitReviewParams["event"];
 	return {
 		number: int(o, "number"),
 		head,
-		event: event as GitReviewParams["event"],
-		body: b,
+		event,
+		body: body(o, event !== "approve"),
 	};
 }
 
-interface PrReviewOptions {
-	registry: Registry;
-	acting: Acting;
-	pool: () => PoolView | null;
-}
-
-export class PrReviewOps {
-	private o: PrReviewOptions;
-	private offs: (() => void)[];
-
-	constructor(o: PrReviewOptions) {
-		this.o = o;
+export class PrReviewOps extends RemoteGitBase {
+	constructor(o: RemoteGitOptions) {
+		super(o);
 		this.offs = [
 			o.acting.register("git.comment", async ({ agent, params }) =>
 				addComment(this.local(agent!).cwd, commentParams(params)),
@@ -156,29 +123,6 @@ export class PrReviewOps {
 		];
 	}
 
-	/** Removes the acting handlers (tests that stand in their own). */
-	off() {
-		for (const f of this.offs.splice(0)) f();
-	}
-
-	private local(id: string): Agent {
-		const a =
-			this.o.registry.get(id) ??
-			(id === OPERATOR_ID ? this.o.registry.operator() : undefined);
-		if (!a) throw new RpcError("not_found", `no agent ${id}`);
-		return a;
-	}
-
-	/** A remote agent's address (another machine), or null for a local one. */
-	private remote(id: string): string | null {
-		if (splitSubagentId(id))
-			throw new RpcError("unsupported", "Child changes are read-only");
-		if (this.o.registry.get(id) || id === OPERATOR_ID) return null;
-		if (!id.includes("/") || !this.o.pool())
-			throw new RpcError("not_found", `no agent ${id}`);
-		return id;
-	}
-
 	async review(
 		id: string,
 		as?: Principal,
@@ -186,7 +130,9 @@ export class PrReviewOps {
 	): Promise<GitPrReview> {
 		const address = this.remote(id);
 		if (!address) return prReview(id, this.local(id).cwd, fresh);
-		const r = await this.read(address, null, as);
+		const r = await this.readRemote((pool) =>
+			pool.gitReview?.(address, null, as),
+		);
 		if (!r) return empty(id, "gh_error", "That machine runs an older Pulsar.");
 		return { ...(r as GitPrReview), agent: id };
 	}
@@ -198,25 +144,10 @@ export class PrReviewOps {
 	): Promise<GitReviewPatch> {
 		const address = this.remote(id);
 		if (!address) return prReviewFile(id, this.local(id).cwd, path);
-		const r = await this.read(address, path, as);
-		if (!r)
-			throw new RpcError("unsupported", "That machine runs an older Pulsar.");
+		const r = await this.readRemote((pool) =>
+			pool.gitReview?.(address, path, as),
+		);
+		if (!r) fail("unsupported", "That machine runs an older Pulsar.");
 		return { ...(r as GitReviewPatch), agent: id };
-	}
-
-	/** A read on the home node; null when it is too old to know it. */
-	private async read(
-		address: string,
-		path: string | null,
-		as?: Principal,
-	): Promise<unknown> {
-		const pool = this.o.pool();
-		if (!pool?.gitReview) return null;
-		try {
-			return (await pool.gitReview(address, path, as)) ?? null;
-		} catch (e) {
-			if (e instanceof RpcError && e.code === "unsupported") return null;
-			throw e;
-		}
 	}
 }

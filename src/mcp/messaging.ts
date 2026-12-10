@@ -11,6 +11,7 @@ import { isOfflineInboxDetail } from "../receipt-label.ts";
 import { RpcError } from "../rpc.ts";
 import type { DeliveredMessage, Message, Receipt } from "../types.ts";
 import { MAX_BLOCK_SECONDS } from "../types.ts";
+import { defined } from "../util.ts";
 import {
 	type McpToolCtx,
 	type PulsarToolSession,
@@ -317,7 +318,7 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 				payload = Array.isArray(parsed)
 					? {
 							kind: "choices",
-							...(visual_title ? { title: visual_title } : {}),
+							...defined({ title: visual_title || undefined }),
 							options: parsed as Extract<
 								HitlPayload,
 								{ kind: "choices" }
@@ -334,15 +335,17 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 					kind: "visual",
 					format: visual_kind,
 					content: visual_content,
-					...(visual_title ? { title: visual_title } : {}),
+					...defined({ title: visual_title || undefined }),
 				};
 			} else if (secret_name) {
 				payload = {
 					kind: "secret",
 					name: secret_name,
-					...(secret_reason ? { reason: secret_reason } : {}),
-					...(secret_env ? { envVar: secret_env } : {}),
-					...(secret_ttl_sec !== undefined ? { ttlSec: secret_ttl_sec } : {}),
+					...defined({
+						reason: secret_reason || undefined,
+						envVar: secret_env || undefined,
+						ttlSec: secret_ttl_sec,
+					}),
 				};
 			}
 			const parsedTo = parseAddress(to);
@@ -357,12 +360,7 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 				body,
 				priority: p,
 				expectReply: expect_reply,
-				...(payload ? { payload } : {}),
-				...(title !== undefined ? { title } : {}),
-				...(goal !== undefined ? { goal } : {}),
-				...(kind !== undefined ? { kind } : {}),
-				...(members !== undefined ? { members } : {}),
-				...(pinned !== undefined ? { pinned } : {}),
+				...defined({ payload, title, goal, kind, members, pinned }),
 			});
 			if (
 				s.unread !== undefined &&
@@ -496,7 +494,7 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 				}
 				const r = await s.call<RoomDetail & { text?: string }>("inbox", {
 					target: target.trim(),
-					...(since_seq !== undefined ? { sinceSeq: since_seq } : {}),
+					...defined({ sinceSeq: since_seq }),
 					limit,
 					markRead: mark_read,
 				});

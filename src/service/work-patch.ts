@@ -1,12 +1,3 @@
-/**
- * An agent's work as two git patches, for `inspect_agent view=files`: its
- * commits not on the upstream branch (`git format-patch`, for `git am`), and
- * everything uncommitted, untracked files included (for `git apply`). The
- * uncommitted part goes through a temporary index, so the agent's own index
- * and worktree are never touched. Paths that look like secrets are left out
- * of both patches and listed. The patch text itself is not redacted (a changed
- * line would not apply).
- */
 import { randomBytes } from "node:crypto";
 import { copyFile, stat, unlink, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,34 +6,23 @@ import { findBase } from "../changes/read.ts";
 import { type GitResult, runGit, worktreeRoot } from "../git-write.ts";
 import { looksSecret } from "./files.ts";
 
-/** Largest patch kept; a bigger one is refused, not cut (a cut patch does not apply). */
 export const WORK_PATCH_MAX = 20 * 1024 * 1024;
-/** Git's empty tree, the base of a repository with no commits yet. */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 export interface WorkPatch {
-	/** `git format-patch` of the commits not on the upstream ("" when none). */
 	commitsPatch: string;
-	/** `git diff --binary` of everything uncommitted, against HEAD ("" when none). */
 	uncommittedPatch: string;
 	root: string;
 	head: string | null;
-	/** The upstream branch, and the merge base the commits apply on. */
 	upstream: string | null;
 	base: string | null;
-	/** Commits in the patch (not on the upstream). */
 	commits: number;
-	/** Default branch (e.g. origin/main or main) and commits ahead of it. */
 	defaultBranch?: string | null;
 	commitsAheadOfDefault?: number;
 	defaultCommitSubjects?: string[];
-	/** Uncommitted paths in the patch. */
 	files: number;
-	/** Paths left out because they look like secrets. */
 	excluded: string[];
-	/** Set when the patches are over `WORK_PATCH_MAX` together (then both are empty). */
 	tooLarge?: true;
-	/** Set when git failed (then both patches are empty): what failed. */
 	failed?: string;
 }
 
@@ -58,7 +38,6 @@ type Facts = Pick<
 	| "defaultCommitSubjects"
 >;
 
-/** A result with no patches, because git failed at `step`. */
 const failed = (facts: Facts, step: string): WorkPatch => ({
 	...facts,
 	commitsPatch: "",
@@ -70,7 +49,6 @@ const failed = (facts: Facts, step: string): WorkPatch => ({
 
 const out = (r: GitResult) => (r.ok ? r.stdout.trim() : null);
 
-/** The work in `cwd`'s worktree as a patch; null when it is not a git worktree. */
 export async function workPatch(cwd: string): Promise<WorkPatch | null> {
 	const root = await worktreeRoot(cwd);
 	if (!root) return null;

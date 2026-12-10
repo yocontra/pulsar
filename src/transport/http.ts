@@ -5,6 +5,14 @@ import { createServer as createHttpsServer } from "node:https";
 import type { Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import {
+	brotliCompress,
+	brotliCompressSync,
+	gzip,
+	gzipSync,
+	constants as zlibConstants,
+} from "node:zlib";
 import { createAdaptorServer } from "@hono/node-server";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -18,7 +26,6 @@ import {
 import { isOwner } from "../federation/members.ts";
 import { tailnetRpId } from "../federation/tailnet.ts";
 import { hostedRequest } from "../hosted/wire.ts";
-import { compressJson } from "../http/compress.ts";
 import { EventHub, type HubOptions } from "../http/events.ts";
 import {
 	type Identity,
@@ -31,9 +38,10 @@ import {
 import type { Feature, UserSessionInfo } from "../http/wire.ts";
 import { daemonLog } from "../log.ts";
 import { installRoot, retainedBuilds } from "../paths.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import { principalLabel } from "../service/caller.ts";
 import type { PulsarService, RelyingParty } from "../service/index.ts";
+import { defined } from "../service/util.ts";
 import { decodeCursor, encodeCursor } from "../service/views.ts";
 import { installHttpMiddleware } from "./http-middleware.ts";
 import {
@@ -56,82 +64,36 @@ import { registerAgentRoutes } from "./routes/agents.ts";
 import { registerAuthPushRoutes } from "./routes/auth-push.ts";
 import { registerCollabRoutes } from "./routes/collab.ts";
 import { registerSharedTeamRoutes } from "./routes/shared-team.ts";
-import { serveStatic } from "./static.ts";
+import { negotiate, serveStatic } from "./static.ts";
 
 export type { FedHandler };
 
-/**
- * The app's HTTP transport: REST under `/api/v1`, live updates by SSE, and
- * the static app from `dist/web/`. Every request is the pool owner or is
- * refused:
- *
- * 1. Host must be one of this node's app hosts (blocks DNS rebinding), an
- *    `Origin`, when sent, one of the allowed origins, and a browser's
- *    `Sec-Fetch-Site` never `cross-site`.
- * 2. Identity comes from the TCP connection only: the IdentityProvider
- *    (`tailscale whois` on the remote address and port) names the login and
- *    node. A login other than the pool owner's is refused. No header can
- *    claim an identity.
- * 3. API calls carry `X-Pulsar: 1` (a page on another site cannot add it
- *    without a CORS preflight, which only allowed origins pass). Exceptions:
- *    `GET /api/v1/hello` (identity only), and `GET /events` and `GET /qr` from
- *    a same-origin browser context (`Sec-Fetch-Site: same-origin`, which
- *    pages cannot forge), so a native EventSource or `<img>` works.
- *
- * Plus strict CORS (allowed origins echoed, no wildcard, no credentials),
- * `Cache-Control: no-store` on the API, and CSP/nosniff/referrer headers on
- * everything. The daemon binds loopback (dev) or its Tailscale addresses
- * (TLS); never 0.0.0.0.
- */
 export interface HttpOptions {
 	identity: IdentityProvider;
-	/** The pool owner's login; every other login is refused. */
 	owner: string;
-	/** The owner's user id, when known: a caller must have it too. */
 	ownerId?: string;
-	/** Addresses to bind: loopback in dev, this node's Tailscale IPs with TLS. */
 	hosts: string[];
-	/** 0 picks a free port (tests). */
 	port: number;
-	/** Certificate and key files (`tailscale cert`'s or the operator's own); without them, loopback only. */
 	tls?: { cert: string; key: string };
-	/** This node's MagicDNS name: the app's origin with TLS. */
 	publicName?: string;
-	/** The WebAuthn RP id with TLS; the tailnet's MagicDNS suffix by default. */
 	rpId?: string;
-	/** More allowed origins (other pool nodes, later). */
 	extraOrigins?: string[];
-	/** Where the built app lives; null for none. Defaults to `dist/web/`. */
 	webRoot?: string | null;
 	hub?: HubOptions;
-	/**
-	 * Whether a device runs pulsar (tests). By default: this node or a linked
-	 * pool machine, and every loopback caller in development (no TLS).
-	 */
 	pulsarNode?: (node: string) => boolean;
-	/**
-	 * Tests and benchmarks only: TLS on loopback (with a test certificate)
-	 * and more accepted Host values (a latency proxy's port).
-	 */
 	testing?: {
 		loopbackTls?: boolean;
 		extraHosts?: string[];
-		/** HTTP/1.1 only over TLS (the benchmark's baseline). */
 		http1?: boolean;
 	};
 }
 
-/**
- * The connection a request came on: for HTTP/2 the session's TLS socket
- * (every stream of a connection shares it), else the request's socket.
- */
 export function connectionOf(incoming: unknown): Socket | undefined {
 	if (incoming instanceof Http2ServerRequest)
 		return (incoming.stream.session?.socket as Socket | undefined) ?? undefined;
 	return (incoming as { socket?: Socket } | undefined)?.socket;
 }
 
-/** Refuses any bind address that is not loopback or (with TLS) a Tailscale address. */
 export function checkBindAddress(host: string, tls: boolean) {
 	const a = normalizeAddr(host);
 	if (!a || a === "0.0.0.0" || a === "::")
@@ -497,16 +459,15 @@ export class HttpTransport {
 				recent: svc.recent(me, 10),
 			});
 		});
-		// Passkey sessions: Face ID / Touch ID once, then a bearer token for
-		// user-framed sends, Stop and removing passkeys.
-		api.get("/tree", (c) => {
-			const q = parse(Q.tree, c.req.query());
-			return c.json(svc.tree(who(c), q));
-		});
-		api.get("/tree/:nodeId/children", (c) => {
-			const q = parse(Q.children, c.req.query());
-			return c.json(svc.children(who(c), c.req.param("nodeId"), q));
-		});
+		const getQ = <T>(
+			path: string,
+			schema: z.ZodType<T>,
+			fn: (q: T, c: Context<Env>) => unknown,
+		) => api.get(path, (c) => c.json(fn(parse(schema, c.req.query()), c)));
+		getQ("/tree", Q.tree, (q, c) => svc.tree(who(c), q));
+		getQ("/tree/:nodeId/children", Q.children, (q, c) =>
+			svc.children(who(c), c.req.param("nodeId")!, q),
+		);
 		api.get("/project-overlaps", async (c) => {
 			const me = who(c);
 			this.service.authorize(me, "transcript.read");
@@ -570,7 +531,7 @@ export class HttpTransport {
 				me,
 				c.req.raw.signal,
 			);
-			if (!result) throw new RpcError("not_found", "no such result");
+			if (!result) fail("not_found", "no such result");
 			return c.json(result);
 		});
 		api.post("/catch-up/read", async (c) => {
@@ -593,33 +554,16 @@ export class HttpTransport {
 			const { q, scope } = parse(Q.saved, c.req.query());
 			return c.json(await svc.searchSavedSessions(who(c), q, scope));
 		});
-		api.get("/recent", (c) => {
-			const q = parse(Q.recent, c.req.query());
-			return c.json(svc.recent(who(c), q.limit));
-		});
-		api.get("/agents", (c) => {
-			const q = parse(Q.agents, c.req.query());
-			return c.json(svc.agents(who(c), q));
-		});
-		api.get("/facets", (c) => {
-			const q = parse(Q.facets, c.req.query());
-			return c.json(svc.facets(who(c), q));
-		});
-		api.get("/search", (c) => {
-			const q = parse(Q.search, c.req.query());
-			return c.json(svc.search(who(c), q.q));
-		});
-		// Message search: transcript text, so the transcript.read rule; the
-		// pool answers in parallel.
+		getQ("/recent", Q.recent, (q, c) => svc.recent(who(c), q.limit));
+		getQ("/agents", Q.agents, (q, c) => svc.agents(who(c), q));
+		getQ("/facets", Q.facets, (q, c) => svc.facets(who(c), q));
+		getQ("/search", Q.search, (q, c) => svc.search(who(c), q.q));
 		api.get("/search/messages", async (c) => {
 			const q = parse(Q.searchMessages, c.req.query());
 			this.service.authorize(who(c), "transcript.read", q.agent);
 			if (q.saved) {
 				if (q.agent)
-					throw new RpcError(
-						"bad_request",
-						"Search saved messages or one conversation",
-					);
+					fail("bad_request", "Search saved messages or one conversation");
 				return c.json(
 					await this.service.messages.savedAcrossPool(
 						q.q,
@@ -633,8 +577,7 @@ export class HttpTransport {
 			return c.json(
 				await this.service.messages.search(q.q, who(c), {
 					limit: q.limit,
-					...(q.agent ? { agent: q.agent } : {}),
-					...(q.cursor ? { cursor: q.cursor } : {}),
+					...defined({ agent: q.agent, cursor: q.cursor }),
 				}),
 			);
 		});
@@ -734,9 +677,9 @@ export class HttpTransport {
 			}),
 			async (c) => {
 				const report = parseClientError(await c.req.text());
-				if (!report) throw new RpcError("bad_request", "not a load report");
+				if (!report) fail("bad_request", "not a load report");
 				if (!this.service.clientErrors.add(report))
-					throw new RpcError("rate_limited", "too many load reports");
+					fail("rate_limited", "too many load reports");
 				daemonLog(clientErrorLine(report));
 				return c.body(null, 204);
 			},
@@ -747,7 +690,7 @@ export class HttpTransport {
 		api.get("/diagnostics/:machine", async (c) => {
 			const q = parse(Q.diagnostics, c.req.query());
 			const machine = c.req.param("machine");
-			if (machine.length > 200) throw new RpcError("bad_request", "machine");
+			if (machine.length > 200) fail("bad_request", "machine");
 			return c.json(
 				await this.service.machineDiagnostics(
 					who(c),
@@ -771,7 +714,7 @@ export class HttpTransport {
 			const q = parse(Q.receipts, c.req.query());
 			const offset = decodeCursor(q.cursor);
 			const r = svc.receipts(who(c), c.req.param("id"), {
-				...(q.state ? { state: q.state } : {}),
+				...defined({ state: q.state }),
 				offset,
 				limit: q.limit,
 			});
@@ -810,7 +753,7 @@ export class HttpTransport {
 			);
 			// A reconnect or deploy can retire the stream while this conditional PUT is in flight.
 			if (!ok && c.req.query("ifOpen") !== "1")
-				throw new RpcError("not_found", "no such stream; open /events again");
+				fail("not_found", "no such stream; open /events again");
 			return c.json({ ok });
 		});
 		registerAuthPushRoutes(routeCtx);
@@ -829,11 +772,6 @@ export class HttpTransport {
 
 	private builtApp: { mtime: number; build: string | undefined } | null = null;
 
-	/**
-	 * The served app's build id (`<meta name="pulsar-build">`, written by
-	 * web/scripts/finish-dist.ts): an open app that runs another build
-	 * updates itself. Undefined when no built app is served.
-	 */
 	private async webBuild(): Promise<string | undefined> {
 		const root = await this.webRoot;
 		if (!root) return undefined;
@@ -855,12 +793,6 @@ export class HttpTransport {
 
 	private olderApps: { at: number; roots: Promise<string[]> } | null = null;
 
-	/**
-	 * The app folders of the older builds `pulsar setup` keeps next to this
-	 * one (`<install root>/<version>/dist/web`, newest first), for pages that
-	 * still run one of them (./static.ts). None when this app is not an
-	 * installed build (a checkout, tests). Read again every 30 s.
-	 */
 	private olderWebRoots(root: string): Promise<string[]> {
 		const now = Date.now();
 		if (this.olderApps && now - this.olderApps.at < 30_000)
@@ -884,7 +816,6 @@ export class HttpTransport {
 		return roots;
 	}
 
-	/** The built app (see ./static.ts): precompressed, ETags, immutable `/_app/`. */
 	private async staticFile(c: Context<Env>) {
 		const root = await this.webRoot;
 		if (!root) return c.text("the Pulsar app is not built on this node", 404);
@@ -901,4 +832,45 @@ export class HttpTransport {
 		if (r.body === null) return c.body(null, 304, r.headers);
 		return c.body(r.body, r.status as 200, r.headers);
 	}
+}
+
+const br = promisify(brotliCompress);
+const gz = promisify(gzip);
+
+async function compressJson(c: Context, next: () => Promise<void>) {
+	await next();
+	const res = c.res;
+	if (
+		!res.body ||
+		res.headers.has("content-encoding") ||
+		!(res.headers.get("content-type") ?? "").startsWith("application/json")
+	)
+		return;
+	const enc = negotiate(c.req.header("accept-encoding"), ["br", "gzip"]);
+	if (!enc) return;
+	const raw = Buffer.from(await res.arrayBuffer());
+	const headers = new Headers(res.headers);
+	headers.append("vary", "Accept-Encoding");
+	if (raw.length < 1024) {
+		c.res = new Response(raw, { status: res.status, headers });
+		return;
+	}
+	const brOpts = {
+		params: {
+			[zlibConstants.BROTLI_PARAM_QUALITY]: 1,
+			[zlibConstants.BROTLI_PARAM_SIZE_HINT]: raw.length,
+		},
+	};
+	const sync = raw.length <= 64 * 1024;
+	const body =
+		enc === "br"
+			? sync
+				? brotliCompressSync(raw, brOpts)
+				: await br(raw, brOpts)
+			: sync
+				? gzipSync(raw, { level: 1 })
+				: await gz(raw, { level: 2 });
+	headers.set("content-encoding", enc);
+	headers.delete("content-length");
+	c.res = new Response(body, { status: res.status, headers });
 }

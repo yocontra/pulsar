@@ -11,20 +11,9 @@ import type { Registry } from "./registry.ts";
 type Source = NonNullable<HarnessDriver["serverInteractions"]>;
 type ChildBinding = { child: Agent; parent: Agent };
 
-/**
- * How long a card for a server prompt stays answerable: the harness waits
- * on its prompt with no limit of its own, so a day; a prompt still waiting
- * then opens a new card.
- */
 export const SERVER_PROMPT_TIMEOUT_MS = 86_400_000;
 
-/**
- * Relays prompts a harness keeps on its own server (OpenCode) into
- * interactions: a new pending prompt opens one (like an extension's
- * `interaction.ask`); the app's answer is sent back through the harness's
- * API; a prompt that leaves the list was answered on the agent's own
- * screen. Polls only while someone could answer from the app.
- */
+/** Relays prompts a harness keeps on its own server (OpenCode) into interactions while answerable. */
 export class ServerInteractions {
 	/** Per open prompt: aborted when it leaves the harness's list (answered there). */
 	private open = new Map<

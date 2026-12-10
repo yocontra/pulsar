@@ -4,32 +4,16 @@
  * transcript cards also parse; this module changes neither.
  */
 
-import { agentAddr, operatorAddr } from "./address.ts";
+import { agentAddr } from "./address.ts";
+import { recipientLabel as cliRecipient } from "./format.ts";
 import {
 	isOfflineInboxDetail,
 	receiptLabel,
 	summarizeReceipts,
 } from "./receipt-label.ts";
-import { OPERATOR_ID } from "./service/caller.ts";
 import type { Style } from "./style.ts";
 import { isAutoTag } from "./tags.ts";
 import type { PublicAgent, Receipt } from "./types.ts";
-
-/**
- * `✓ Sent m_x to codex@api · delivered`, or for many recipients
- * `✓ Sent m_x to 5 agents · 4 delivered, 1 queued`, then a line for each
- * recipient that did not get it (every recipient with `verbose`).
- */
-function cliRecipient(r: Receipt): string {
-	if (r.agentId === OPERATOR_ID || r.agentId.startsWith("user:")) {
-		const login = r.agentId.startsWith("user:")
-			? r.agentId.slice(5)
-			: undefined;
-		return operatorAddr(login);
-	}
-	if (r.agentName === "Personal agent") return r.agentName;
-	return agentAddr(r.agentName);
-}
 
 export function sentText(
 	verb: string,

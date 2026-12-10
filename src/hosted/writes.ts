@@ -1,5 +1,5 @@
 import { canonicalJson, sha256hex } from "../canonical.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import { hostedWriter } from "./providers.ts";
 import {
@@ -38,8 +38,7 @@ export class HostedWrites {
 
 	async run(login: string, raw: unknown): Promise<HostedWriteReceipt> {
 		const parsed = hostedRequest.safeParse(raw);
-		if (!parsed.success)
-			throw new RpcError("bad_request", "Invalid hosted task parameters");
+		if (!parsed.success) fail("bad_request", "Invalid hosted task parameters");
 		const write = parsed.data;
 		const owner = sha256hex(login.toLowerCase());
 		const prefix = `hosted:receipt:${owner}:`;
@@ -56,7 +55,7 @@ export class HostedWrites {
 			const stored = this.stored(key);
 			if (!stored) return null;
 			if (stored.digest !== digest)
-				throw new RpcError(
+				fail(
 					"conflict",
 					"This request ID belongs to a different hosted action",
 				);
@@ -85,10 +84,7 @@ export class HostedWrites {
 			return receiptOf(pending);
 		}
 		if (!submit)
-			throw new RpcError(
-				"unsupported",
-				"Set up this provider on the selected machine",
-			);
+			fail("unsupported", "Set up this provider on the selected machine");
 		const record = (receipt: HostedWriteReceipt) =>
 			this.store.metaSet(
 				key,

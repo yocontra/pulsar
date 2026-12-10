@@ -5,6 +5,7 @@ import type { SavedSessionHit } from "../http/wire.ts";
 import type { Store } from "../store.ts";
 import { type Agent, isFolderGuess } from "../types.ts";
 import { splitAddress } from "./pool.ts";
+import { defined } from "./util.ts";
 
 type Binding = Pick<
 	Agent,
@@ -93,23 +94,22 @@ export class SessionHistory {
 			model: agent.model,
 			createdAt: agent.createdAt,
 			lastSeen: agent.lastSeen,
-			meta: {
+			meta: defined({
 				...(agent.meta.acp === "1"
 					? {
 							acp: "1",
 							acpResume: agent.meta.acpResume === "1" ? "1" : "0",
-							...(agent.harness === "antigravity" &&
-							agent.meta.acpToolScope === "1"
-								? { acpToolScope: "1" }
-								: {}),
-							...(agent.meta.acpTitle ? { acpTitle: agent.meta.acpTitle } : {}),
+							acpToolScope:
+								agent.harness === "antigravity" &&
+								agent.meta.acpToolScope === "1"
+									? "1"
+									: undefined,
+							acpTitle: agent.meta.acpTitle || undefined,
 						}
 					: {}),
-				...(agent.meta.resumeKey ? { resumeKey: agent.meta.resumeKey } : {}),
-				...(agent.meta.ompVerifiedKey
-					? { ompVerifiedKey: agent.meta.ompVerifiedKey }
-					: {}),
-			},
+				resumeKey: agent.meta.resumeKey || undefined,
+				ompVerifiedKey: agent.meta.ompVerifiedKey || undefined,
+			}),
 		});
 	}
 
@@ -137,19 +137,22 @@ export class SessionHistory {
 		const id = key.slice(4);
 		const native = await driverFor("omp")?.readSession?.(id);
 		// A concurrent verified capture wins. Leave the provider's journal alone.
-		const removed = this.store.db
-			.prepare(
-				`DELETE FROM session_history WHERE id=? AND json_extract(binding,'$.meta.resumeKey')=? AND json_extract(binding,'$.meta.ompVerifiedKey') IS NULL`,
-			)
-			.run(key, key);
-		if (removed.changes && native) this.saveNative(key, "omp", id, native);
+		const removed = this.store.run(
+			`DELETE FROM session_history WHERE id=? AND json_extract(binding,'$.meta.resumeKey')=? AND json_extract(binding,'$.meta.ompVerifiedKey') IS NULL`,
+			key,
+			key,
+		);
+		if (removed && native) this.saveNative(key, "omp", id, native);
 	}
 
 	private save(id: string, binding: Binding, recovered = false) {
-		this.store.db
-			.prepare(`INSERT INTO session_history (id,binding) VALUES (?,?)
-			ON CONFLICT(id) DO UPDATE SET binding=excluded.binding WHERE ? = 0 AND binding != excluded.binding`)
-			.run(id, JSON.stringify(binding), Number(recovered));
+		this.store.run(
+			`INSERT INTO session_history (id,binding) VALUES (?,?)
+			ON CONFLICT(id) DO UPDATE SET binding=excluded.binding WHERE ? = 0 AND binding != excluded.binding`,
+			id,
+			JSON.stringify(binding),
+			Number(recovered),
+		);
 	}
 
 	async discover(query: string, live: Set<string>) {
@@ -179,9 +182,8 @@ export class SessionHistory {
 		limit = 30,
 		before?: Pick<SavedSessionHit, "lastSeen" | "id">,
 	): SavedSessionHit[] {
-		const rows = this.store.db
-			.prepare(`
-			SELECT id, coalesce(nullif(json_extract(binding,'$.meta.acpTitle'),''),json_extract(binding,'$.name')) AS name,
+		return this.store.all(
+			`SELECT id, coalesce(nullif(json_extract(binding,'$.meta.acpTitle'),''),json_extract(binding,'$.name')) AS name,
 				json_extract(binding,'$.harness') AS harness,
 				json_extract(binding,'$.project') AS project,
 				json_extract(binding,'$.lastSeen') AS lastSeen
@@ -189,26 +191,24 @@ export class SessionHistory {
 			WHERE id NOT IN (SELECT value FROM json_each(?))
 				AND NOT EXISTS (SELECT 1 FROM json_each(?) t WHERE instr(lower(json_extract(binding,'$.name') || ' ' || coalesce(json_extract(binding,'$.project'),'') || ' ' || coalesce(json_extract(binding,'$.meta.acpTitle'),'') || ' ' || session_history.id),t.value)=0)
 			AND (? IS NULL OR lastSeen < ? OR (lastSeen = ? AND id > ?))
-			ORDER BY lastSeen DESC, id LIMIT ?
-		`)
-			.all(
-				JSON.stringify(liveIds),
-				JSON.stringify(query.trim().toLowerCase().split(/\s+/)),
-				before?.lastSeen ?? null,
-				before?.lastSeen ?? null,
-				before?.lastSeen ?? null,
-				before?.id ?? null,
-				limit,
-			);
-		return rows as unknown as SavedSessionHit[];
+			ORDER BY lastSeen DESC, id LIMIT ?`,
+			JSON.stringify(liveIds),
+			JSON.stringify(query.trim().toLowerCase().split(/\s+/)),
+			before?.lastSeen ?? null,
+			before?.lastSeen ?? null,
+			before?.lastSeen ?? null,
+			before?.id ?? null,
+			limit,
+		) as unknown as SavedSessionHit[];
 	}
 
 	get(id: string): Agent | undefined {
 		const key = this.localId(id);
 		if (key.includes("/")) return;
-		const row = this.store.db
-			.prepare("SELECT binding FROM session_history WHERE id=?")
-			.get(key);
+		const row = this.store.one(
+			"SELECT binding FROM session_history WHERE id=?",
+			key,
+		);
 		if (!row) return;
 		return {
 			...JSON.parse(String(row.binding)),

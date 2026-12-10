@@ -13,7 +13,7 @@ import { ompWorkerKind } from "../harnesses/simple-ident.ts";
 import { daemonLog } from "../log.ts";
 import { isPipe } from "../paths.ts";
 import { freshProcessSnapshot, processStart } from "../processes.ts";
-import { type Frame, RpcError, readFrames, writeFrame } from "../rpc.ts";
+import { type Frame, fail, RpcError, readFrames, writeFrame } from "../rpc.ts";
 import type { Caller } from "../service/caller.ts";
 import type { PulsarService } from "../service/index.ts";
 import { autoTags } from "../tags.ts";
@@ -211,10 +211,7 @@ export class SocketTransport {
 		this.service.touch();
 		try {
 			if (caller.nativeWakeOnly && frame.method !== "wake_result")
-				throw new RpcError(
-					"forbidden",
-					"This connection only serves native wake requests.",
-				);
+				fail("forbidden", "This connection only serves native wake requests.");
 			const params = (frame.params ?? {}) as Record<string, unknown>;
 			const result =
 				frame.method === "hello"
@@ -245,7 +242,7 @@ export class SocketTransport {
 		this.service.authorize(caller.principal, "hello");
 		const protocol = Number(p.protocol ?? 0);
 		if (protocol > PROTOCOL_VERSION) {
-			throw new RpcError(
+			fail(
 				"protocol_too_new",
 				`client speaks protocol ${protocol}, daemon ${PROTOCOL_VERSION}`,
 			);
@@ -333,12 +330,12 @@ export class SocketTransport {
 				{ lane: "user" },
 			);
 			if (!processArgs.ok || !processArgs.stdout.trim())
-				throw new RpcError(
+				fail(
 					"unavailable",
 					"Cannot verify the OMP process; retry when its session is available.",
 				);
 			if (ompWorkerKind(processArgs.stdout))
-				throw new RpcError(
+				fail(
 					"unsupported",
 					"An OMP worker has no session identity. Use the local pulsar_ tools from the OMP extension.",
 				);
@@ -359,10 +356,7 @@ export class SocketTransport {
 					this.service.registry.agentId(reg.harness, reg.sessionId, reg.pid),
 				)?.meta.acp === "1"
 			)
-				throw new RpcError(
-					"forbidden",
-					"Native wake requires an attached conversation.",
-				);
+				fail("forbidden", "Native wake requires an attached conversation.");
 			if (reg.meta?.nativeRootSessionId !== undefined) {
 				this.service.setRole(caller, "wake");
 				const child = await this.service.bindAntigravityChildWake(caller, reg);
@@ -375,10 +369,7 @@ export class SocketTransport {
 			}
 			const host = await verify(reg.pid, reg.sessionId);
 			if (!host)
-				throw new RpcError(
-					"forbidden",
-					"The CLI is no longer running this conversation.",
-				);
+				fail("forbidden", "The CLI is no longer running this conversation.");
 			const git = await gitInfoAsync(host.cwd, { lane: "user" });
 			reg = {
 				role: "wake",
@@ -395,7 +386,7 @@ export class SocketTransport {
 			};
 		}
 		if (caller.closed.aborted)
-			throw new RpcError("closed", "Connection closed during identification");
+			fail("closed", "Connection closed during identification");
 		this.service.setRole(caller, reg?.role ?? "cli");
 		// One live MCP connection owns a session id; a second claimant (two Codex
 		// threads in one app-server) is told to pick another thread.

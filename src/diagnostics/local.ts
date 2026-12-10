@@ -9,7 +9,7 @@
 import { homedir } from "node:os";
 import { exec } from "../exec.ts";
 import type { LocalDiagnostics } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import { VERSION } from "../version.ts";
 import { cleanChecks, cleanFacts, redact, redactReport } from "./checks.ts";
 
@@ -116,7 +116,7 @@ export class LocalDiagnosticsRunner {
 		const home = this.deps.home ?? homedir();
 		if (!raw || !Array.isArray(raw.checks))
 			// The child's stderr names files and may repeat a secret: redacted too.
-			throw new RpcError(
+			fail(
 				"unreachable",
 				redact(
 					`doctor did not answer${out.error ? `: ${out.error}` : ""}`,

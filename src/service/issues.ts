@@ -6,7 +6,7 @@ import {
 	readIssue,
 } from "../issues.ts";
 import { githubSlug } from "../prs.ts";
-import { RpcError } from "../rpc.ts";
+import { fail, RpcError } from "../rpc.ts";
 import type { ResolvedTranscript } from "../transcripts/tailer.ts";
 import { newParseState, type TranscriptEvent } from "../transcripts/types.ts";
 import type { Agent } from "../types.ts";
@@ -20,34 +20,20 @@ import {
 import type { PoolView } from "./pool.ts";
 import type { Registry } from "./registry.ts";
 
-/**
- * GitHub issue awareness for the app: which issue each local agent works
- * on (tagged `issue:<n>`, so `issue=1378` selects it), and the issue's card,
- * read with gh on the agent's own machine (remote agents through their
- * home node, `issue.read`). Read-only.
- *
- * Detection, first hit wins: an `issue:` tag the agent set itself; its
- * branch name; the issue its PR closes (gh, cached for minutes); a `#N` in
- * the operator's first message of the session.
- */
+/** GitHub & forge issue detection (`issue:<n>` tags, branch, PR, or first message) and card details. */
 
-/** How much of the start of a transcript the first-message read parses. */
 const HEAD_BYTES = 256 * 1024;
 
 interface IssueOpsOptions {
 	registry: Registry;
 	pool: () => PoolView | null;
-	/** Where an agent's transcript is (the service's resolver). */
 	resolve: (
 		agent: Agent,
 	) => ResolvedTranscript | null | Promise<ResolvedTranscript | null>;
-	/** Ask gh which issue an agent's PR closes (off in tests unless asked). */
 	prLookup: boolean;
-	/** Read the operator's first message from the transcript. */
 	firstMessage: boolean;
 }
 
-/** The first text the operator typed in a transcript's events, if any. */
 export function firstOperatorText(events: TranscriptEvent[]): string | null {
 	for (const e of events)
 		if (e.role === "user" && e.kind === "text" && !e.subtype && e.text.trim())
@@ -75,7 +61,6 @@ export class IssueOps {
 		return null;
 	}
 
-	/** The agent's issue and where it came from, as its tags show it now. */
 	current(agent: Agent): { n: number; source: IssueSource } | null {
 		const own = this.own(agent);
 		if (own) return { n: own, source: "tag" };
@@ -88,8 +73,6 @@ export class IssueOps {
 		return null;
 	}
 
-	/** The operator's first message in the agent's session, read once. */
-	/** The first message the operator typed in the agent's session (cached). */
 	async firstMessage(agent: Agent): Promise<string | null> {
 		const key = `${agent.id}\0${agent.sessionId ?? ""}`;
 		const hit = this.first.get(key);
@@ -150,8 +133,7 @@ export class IssueOps {
 		const agent = this.o.registry.get(id);
 		if (!agent) {
 			const pool = this.o.pool();
-			if (!id.includes("/") || !pool)
-				throw new RpcError("not_found", `no agent ${id}`);
+			if (!id.includes("/") || !pool) fail("not_found", `no agent ${id}`);
 			const none: IssueDetails = {
 				agent: id,
 				number: null,

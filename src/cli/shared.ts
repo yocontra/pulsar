@@ -1,9 +1,25 @@
+import { parseArgs } from "node:util";
 import type { DaemonClient } from "../client.ts";
 import { errStyle, style } from "../style.ts";
 import { PROTOCOL_VERSION } from "../types.ts";
+import { defined } from "../util.ts";
 import { VERSION } from "../version.ts";
 
-export { style };
+export { defined, style };
+
+export function cliParse<
+	const T extends Record<
+		string,
+		{ readonly type: "string" | "boolean"; readonly short?: string }
+	>,
+>(args: string[], options: T, allowPositionals = true, strict = true) {
+	return parseArgs({ args, options, allowPositionals, strict }) as {
+		values: {
+			[K in keyof T]?: T[K]["type"] extends "string" ? string : boolean;
+		};
+		positionals: string[];
+	};
+}
 
 const loadClient = async () => (await import("../client.ts")).DaemonClient;
 export const loadFormat = () => import("../format.ts");

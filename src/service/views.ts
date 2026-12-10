@@ -19,7 +19,7 @@ import type {
 	TreeSort,
 	Wake,
 } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import {
 	matches,
 	parseSelector,
@@ -34,6 +34,7 @@ import { LIMITS } from "./limits.ts";
 import { isRemote } from "./pool.ts";
 import type { Registry } from "./registry.ts";
 import { conversationScope } from "./session-history.ts";
+import { defined } from "./util.ts";
 
 /**
  * The pool as the app sees it: lazily expanded trees with rollups, paged
@@ -77,7 +78,6 @@ export const FACET_KEYS = [
 	"tag",
 ] as const satisfies readonly FacetKey[];
 
-/** Offsets as opaque cursors. */
 export function encodeCursor(offset: number): string {
 	return Buffer.from(`o${offset}`).toString("base64url");
 }
@@ -86,7 +86,7 @@ export function decodeCursor(cursor: string | undefined | null): number {
 	if (!cursor) return 0;
 	const text = Buffer.from(cursor, "base64url").toString();
 	const n = /^o(\d{1,9})$/.exec(text)?.[1];
-	if (n === undefined) throw new RpcError("bad_request", "bad cursor");
+	if (n === undefined) fail("bad_request", "bad cursor");
 	return Number(n);
 }
 
@@ -102,30 +102,20 @@ function page<T>(all: T[], cursor: string | undefined, limit: number): Page<T> {
 }
 
 const enc = encodeURIComponent;
+const machineNodeId = (machineId: string) => `m:${enc(machineId)}`;
+const projectNodeId = (project: string | null) => `p:${enc(project ?? "")}`;
+const agentNodeId = (address: string) => `a:${enc(address)}`;
 
-function machineNodeId(machineId: string) {
-	return `m:${enc(machineId)}`;
-}
-
-function projectNodeId(project: string | null) {
-	return `p:${enc(project ?? "")}`;
-}
-
-function agentNodeId(address: string) {
-	return `a:${enc(address)}`;
-}
-
-/** Parses a tree node id into its machine and project parts. */
 function parseNodeId(id: string): { machineId?: string; project?: string } {
 	const out: { machineId?: string; project?: string } = {};
 	for (const part of id.split("/")) {
 		const m = /^([mp]):(.*)$/.exec(part);
-		if (!m) throw new RpcError("bad_request", `bad node id ${id}`);
+		if (!m) fail("bad_request", `bad node id ${id}`);
 		let value: string;
 		try {
 			value = decodeURIComponent(m[2]!);
 		} catch {
-			throw new RpcError("bad_request", `bad node id ${id}`);
+			fail("bad_request", `bad node id ${id}`);
 		}
 		if (m[1] === "m") out.machineId = value;
 		else out.project = value;
@@ -208,20 +198,21 @@ export function wakeTotals(rows: Iterable<{ wake: Wake }>) {
 	return totals;
 }
 
+type ViewsDeps = {
+	scopedRows?: () => AgentRow[];
+	registry: Registry;
+	store: Store;
+	machineId: () => string;
+	approvalFor?: (agentId: string) => Approval | null;
+	hitlFor?: (agentId: string) => HitlRequestInfo | null;
+	expiredBefore?: (agent: Agent, since: number) => Approval | null;
+	canStop?: (agent: Agent) => boolean;
+	subagents?: (agentId: string) => SubagentCounts | undefined;
+	version?: () => number;
+};
+
 export class Views {
-	private readonly scopedRows?: () => AgentRow[];
-	private readonly registry: Registry;
-	private readonly store: Store;
-	private readonly machineId: () => string;
-	private readonly approvalFor: (agentId: string) => Approval | null;
-	private readonly hitlFor: (agentId: string) => HitlRequestInfo | null;
-	private readonly expiredBefore: (
-		agent: Agent,
-		since: number,
-	) => Approval | null;
-	private readonly canStop: (agent: Agent) => boolean;
-	private readonly subagents: (agentId: string) => SubagentCounts | undefined;
-	private readonly extraVersion: () => number;
+	private readonly d: ViewsDeps;
 	private cacheKey = "";
 	private rowsCache = new Map<
 		string,
@@ -229,38 +220,13 @@ export class Views {
 	>();
 	private queryCache = new Map<string, unknown>();
 
-	constructor(deps: {
-		scopedRows?: () => AgentRow[];
-		registry: Registry;
-		store: Store;
-		machineId: () => string;
-		/** The agent's oldest pending permission prompt (attention items). */
-		approvalFor?: (agentId: string) => Approval | null;
-		/** The agent's latest pending HITL card (choices, visual, secret). */
-		hitlFor?: (agentId: string) => HitlRequestInfo | null;
-		/** The relayed prompt a terminal wait is left over from (Approvals.expiredBefore). */
-		expiredBefore?: (agent: Agent, since: number) => Approval | null;
-		canStop?: (agent: Agent) => boolean;
-		/** A local agent's subagent counts, once found. */
-		subagents?: (agentId: string) => SubagentCounts | undefined;
-		/** Monotonic version for non-registry state shown on rows (subagent counts, sharing). */
-		version?: () => number;
-	}) {
-		this.scopedRows = deps.scopedRows;
-		this.registry = deps.registry;
-		this.store = deps.store;
-		this.machineId = deps.machineId;
-		this.approvalFor = deps.approvalFor ?? (() => null);
-		this.hitlFor = deps.hitlFor ?? (() => null);
-		this.expiredBefore = deps.expiredBefore ?? (() => null);
-		this.canStop = deps.canStop ?? (() => false);
-		this.subagents = deps.subagents ?? (() => undefined);
-		this.extraVersion = deps.version ?? (() => 0);
+	constructor(deps: ViewsDeps) {
+		this.d = deps;
 	}
 
 	private currentVersion(): string {
-		this.registry.settleIdle();
-		const key = `${this.registry.stateVersion}:${this.store.viewVersion}:${this.extraVersion()}`;
+		this.d.registry.settleIdle();
+		const key = `${this.d.registry.stateVersion}:${this.d.store.viewVersion}:${this.d.version?.() ?? 0}`;
 		if (key !== this.cacheKey) {
 			this.cacheKey = key;
 			this.rowsCache.clear();
@@ -270,7 +236,7 @@ export class Views {
 	}
 
 	private cachedQuery<T>(key: string, compute: () => T): T {
-		if (this.scopedRows) return compute();
+		if (this.d.scopedRows) return compute();
 		this.rows();
 		if (this.queryCache.has(key)) return this.queryCache.get(key) as T;
 		const val = compute();
@@ -294,7 +260,7 @@ export class Views {
 		if (agent.inbound === "hold") return "held";
 		const inboxFull = full
 			? full.has(agent.id)
-			: this.store.unreadCount(agent.id, conversationScope(agent)) >=
+			: this.d.store.unreadCount(agent.id, conversationScope(agent)) >=
 				LIMITS.inboxCap;
 		if (inboxFull) return "refuses";
 		if (priority === "fyi") return "inbox-only";
@@ -304,48 +270,72 @@ export class Views {
 	stateOf(agent: Agent): AgentState {
 		if (agent.status === "gone") return "offline";
 		if (isRemote(agent) && !this.reachable(agent)) return "offline";
-		if (this.registry.needsYou(agent.id)) return "needs-you";
+		if (this.d.registry.needsYou(agent.id)) return "needs-you";
 		return agent.status;
 	}
 
-	/** A remote agent's machine answers its link now. */
 	private reachable(agent: Agent): boolean {
-		const m = this.registry.pool?.machine(agent.meta.machineId ?? "");
+		const m = this.d.registry.pool?.machine(agent.meta.machineId ?? "");
 		return m?.link === "tailnet";
 	}
 
-	/** A remote agent's row: what its home node said, with this node's view of the link. */
-	private remoteRow(agent: Agent, priority: Priority): AgentRow {
-		const pool = this.registry.pool!;
+	private buildRow(
+		agent: Agent,
+		machineId: string,
+		address: string,
+		wake: Wake,
+		hasTranscript: boolean,
+		canStop: boolean,
+		subagentCounts: SubagentCounts | undefined | null,
+		tmux?: string,
+	): AgentRow {
 		const state = this.stateOf(agent);
-		let wake: Wake = pool.wake(agent.id) ?? "inbox-only";
-		if (!this.reachable(agent)) wake = "queued";
-		else if (priority === "fyi" && wake === "wakes") wake = "inbox-only";
 		const lineage = this.lineageOf(agent.id);
-		const softArchived = this.store.isArchived(agent.id);
 		return {
-			...this.registry.view(agent),
-			machineId: agent.meta.machineId!,
-			address: agent.id,
+			...this.d.registry.view(agent),
+			machineId,
+			address,
 			state,
 			stateSince: this.stateSince(agent, state),
-			needsYou: this.registry.needsYou(agent.id),
+			needsYou: this.d.registry.needsYou(agent.id),
 			wake,
-			hasTranscript: pool.hasTranscript(agent.id),
-			canStop: this.reachable(agent) && pool.canStop(agent.id),
-			...subagentField(pool.subagentCounts?.(agent.id)),
-			...(lineage ? { lineage } : {}),
-			...(softArchived ? { softArchived: true } : {}),
+			hasTranscript,
+			canStop,
+			...defined({
+				tmux,
+				subagents:
+					subagentCounts && subagentCounts.total > 0
+						? subagentCounts
+						: undefined,
+				lineage: lineage ?? undefined,
+				softArchived: this.d.store.isArchived(agent.id) || undefined,
+			}),
 		};
 	}
 
+	private remoteRow(agent: Agent, priority: Priority): AgentRow {
+		const pool = this.d.registry.pool!;
+		let wake: Wake = pool.wake(agent.id) ?? "inbox-only";
+		if (!this.reachable(agent)) wake = "queued";
+		else if (priority === "fyi" && wake === "wakes") wake = "inbox-only";
+		return this.buildRow(
+			agent,
+			agent.meta.machineId!,
+			agent.id,
+			wake,
+			pool.hasTranscript(agent.id),
+			this.reachable(agent) && pool.canStop(agent.id),
+			pool.subagentCounts?.(agent.id),
+		);
+	}
+
 	private lineageOf(agentId: string) {
-		const entry = this.store.getLineage(agentId);
+		const entry = this.d.store.getLineage(agentId);
 		if (!entry) return null;
-		const parent = this.registry.find(entry.parentId);
+		const parent = this.d.registry.find(entry.parentId);
 		return {
 			...entry,
-			...(parent ? { parentName: parent.name } : {}),
+			...defined({ parentName: parent?.name }),
 		};
 	}
 
@@ -354,26 +344,17 @@ export class Views {
 		priority: Priority = "normal",
 		full?: Set<string>,
 	): AgentRow {
-		const machineId = this.machineId();
-		const state = this.stateOf(agent);
-		const lineage = this.lineageOf(agent.id);
-		const softArchived = this.store.isArchived(agent.id);
-		return {
-			...this.registry.view(agent),
+		const machineId = this.d.machineId();
+		return this.buildRow(
+			agent,
 			machineId,
-			address: `${machineId}/${agent.id}`,
-			state,
-			stateSince: this.stateSince(agent, state),
-			needsYou: this.registry.needsYou(agent.id),
-			wake: this.wakeOf(agent, priority, full),
-			hasTranscript:
-				agent.meta.acp === "1" || Boolean(driverFor(agent.harness)?.transcript),
-			canStop: this.canStop(agent),
-			...(isPane(agent.meta.tmux) ? { tmux: agent.meta.tmux } : {}),
-			...subagentField(this.subagents(agent.id)),
-			...(lineage ? { lineage } : {}),
-			...(softArchived ? { softArchived: true } : {}),
-		};
+			`${machineId}/${agent.id}`,
+			this.wakeOf(agent, priority, full),
+			agent.meta.acp === "1" || Boolean(driverFor(agent.harness)?.transcript),
+			this.d.canStop?.(agent) ?? false,
+			this.d.subagents?.(agent.id),
+			isPane(agent.meta.tmux) ? agent.meta.tmux : undefined,
+		);
 	}
 
 	row(
@@ -382,7 +363,7 @@ export class Views {
 		full?: Set<string>,
 	): AgentRow {
 		if (isRemote(agent)) return this.remoteRow(agent, priority);
-		this.registry.settleIdle();
+		this.d.registry.settleIdle();
 		return this.localRow(agent, priority, full);
 	}
 
@@ -394,10 +375,11 @@ export class Views {
 	private stateSince(agent: Agent, state: AgentState): number {
 		if (state === "needs-you")
 			return (
-				this.registry.needsYou(agent.id)?.since ?? this.noticed(agent.id, state)
+				this.d.registry.needsYou(agent.id)?.since ??
+				this.noticed(agent.id, state)
 			);
-		if (!isRemote(agent)) return this.registry.statusSince(agent);
-		const pool = this.registry.pool;
+		if (!isRemote(agent)) return this.d.registry.statusSince(agent);
+		const pool = this.d.registry.pool;
 		if (state === "offline" && agent.status !== "gone") {
 			const since = pool?.machine(agent.meta.machineId ?? "")?.linkSince;
 			if (since) return since;
@@ -405,7 +387,6 @@ export class Views {
 		return pool?.statusSince(agent.id) ?? this.noticed(agent.id, state);
 	}
 
-	/** Remote agents from nodes that don't send `statusSince`: noticed as rows are built. */
 	private since = new Map<string, { state: AgentState; at: number }>();
 
 	private noticed(id: string, state: AgentState): number {
@@ -417,13 +398,12 @@ export class Views {
 		return at;
 	}
 
-	/** Rows for every live agent in the pool, each computed once (one inbox query for all). */
 	rows(priority: Priority = "normal", includeSubagents = false): AgentRow[] {
-		if (this.scopedRows) return this.scopedRows();
+		if (this.d.scopedRows) return this.d.scopedRows();
 		// An idle whose settle time passed shows even if its timer has not run yet.
 		this.currentVersion();
 		const rKey = `${priority}:${includeSubagents ? 1 : 0}`;
-		const live = this.registry
+		const live = this.d.registry
 			.live(includeSubagents)
 			.filter((a) => a.status !== "gone");
 		const hit = this.rowsCache.get(rKey);
@@ -441,7 +421,7 @@ export class Views {
 					r.tags.length < a.tags.length
 				) {
 					if (hit.live[i] === a) {
-						const full = this.store.fullInboxes(LIMITS.inboxCap);
+						const full = this.d.store.fullInboxes(LIMITS.inboxCap);
 						const updated = this.localRow(a, priority, full);
 						hit.rows[i] = updated;
 						hit.combined[i] = updated;
@@ -457,9 +437,9 @@ export class Views {
 			if (mutated) this.queryCache.clear();
 			if (this.rowsCache.has(rKey)) return hit.combined;
 		}
-		const full = this.store.fullInboxes(LIMITS.inboxCap);
+		const full = this.d.store.fullInboxes(LIMITS.inboxCap);
 		const localRows = live.map((a) => this.localRow(a, priority, full));
-		const remote = this.registry.remoteAgents(includeSubagents);
+		const remote = this.d.registry.remoteAgents(includeSubagents);
 		const combined = [...localRows];
 		if (remote.length > 0) {
 			for (const a of remote)
@@ -469,7 +449,6 @@ export class Views {
 		return combined;
 	}
 
-	/** Live rows a selector matches. */
 	matching(selector: string | Selector, rows = this.rows()): AgentRow[] {
 		const sel =
 			typeof selector === "string" ? parseSelector(selector) : selector;
@@ -543,8 +522,8 @@ export class Views {
 			addToRollup(rollup, r);
 			projects.add(r.project);
 		}
-		const local = machineId === this.machineId();
-		const remote = local ? undefined : this.registry.pool?.machine(machineId);
+		const local = machineId === this.d.machineId();
+		const remote = local ? undefined : this.d.registry.pool?.machine(machineId);
 		const machine = rows[0]?.machine ?? remote?.name ?? null;
 		return {
 			id: machineNodeId(machineId),
@@ -627,13 +606,13 @@ export class Views {
 		const rows = alreadyMatched
 			? (sourceRows ?? [])
 			: this.matching(filterSelector(filter), sourceRows);
-		const local = this.machineId();
+		const local = this.d.machineId();
 		if (group === "machines") {
 			const byMachine = groupBy(rows, (r) => r.machineId);
 			// Pool machines with nothing to show (no agents, asleep before a
 			// snapshot, a version to upgrade) still appear, unfiltered.
-			if (!this.scopedRows && filterSelector(filter) === "*")
-				for (const m of this.registry.pool?.machines() ?? [])
+			if (!this.d.scopedRows && filterSelector(filter) === "*")
+				for (const m of this.d.registry.pool?.machines() ?? [])
 					if (!byMachine.has(m.machineId)) byMachine.set(m.machineId, []);
 			return sortNodes(
 				[...byMachine.entries()].map(([id, list]) =>
@@ -686,7 +665,7 @@ export class Views {
 						);
 						const small = machines.length <= 3 || agents <= 30;
 						for (const n of machines)
-							if (small || n.machineId === this.machineId()) ids.add(n.id);
+							if (small || n.machineId === this.d.machineId()) ids.add(n.id);
 					}
 				}
 				const expanded: Record<string, Page<TreeNode>> = {};
@@ -772,20 +751,18 @@ export class Views {
 		);
 	}
 
-	/** `GET /attention`: agents waiting on the user, approvals first, newest first. */
 	attention(): AttentionList {
-		this.registry.settleIdle();
-		const full = this.store.fullInboxes(LIMITS.inboxCap);
-		// Agents anywhere in the pool; a remote one only while its machine answers.
-		const remote = this.registry
+		this.d.registry.settleIdle();
+		const full = this.d.store.fullInboxes(LIMITS.inboxCap);
+		const remote = this.d.registry
 			.remoteAgents()
 			.filter(
 				(a) =>
 					a.status !== "gone" &&
-					this.registry.needsYou(a.id) !== null &&
+					this.d.registry.needsYou(a.id) !== null &&
 					this.reachable(a),
 			);
-		const items = [...this.registry.needingYou(), ...remote].flatMap((a) => {
+		const items = [...this.d.registry.needingYou(), ...remote].flatMap((a) => {
 			const agent = isRemote(a)
 				? this.remoteRow(a, "normal")
 				: this.localRow(a, "normal", full);
@@ -795,18 +772,18 @@ export class Views {
 			// prompt. The live request is the authority for the available action.
 			const approval =
 				needs.reason === "approval" || needs.reason === "terminal"
-					? this.approvalFor(a.id)
+					? (this.d.approvalFor?.(a.id) ?? null)
 					: null;
 			const local = !isRemote(a);
-			const hitl = !local || approval ? null : this.hitlFor(a.id);
+			const hitl = !local || approval ? null : (this.d.hitlFor?.(a.id) ?? null);
 			const reason = approval ? "approval" : hitl ? "asked" : needs.reason;
 			const commands =
 				reason === "terminal" && local
-					? this.registry.terminalCommands(a.id)
+					? this.d.registry.terminalCommands(a.id)
 					: undefined;
 			const expired =
 				reason === "terminal" && local && !commands
-					? this.expiredBefore(a, needs.since)
+					? (this.d.expiredBefore?.(a, needs.since) ?? null)
 					: null;
 			return [
 				{
@@ -819,15 +796,19 @@ export class Views {
 							: (hitl?.title ?? needs.detail)) ??
 						(reason === "approval" ? "Approval" : "Asked you"),
 					createdAt: needs.since,
-					...(approval ? { approval } : {}),
-					...(hitl ? { hitl } : {}),
-					...(reason === "terminal" && local
-						? {
-								terminal: expired
+					...defined({
+						approval: approval ?? undefined,
+						hitl: hitl ?? undefined,
+						terminal:
+							reason === "terminal" && local
+								? expired
 									? { why: "expired" as const, approval: expired }
-									: { why: "not-sent" as const, ...(commands && { commands }) },
-							}
-						: {}),
+									: {
+											why: "not-sent" as const,
+											...defined({ commands }),
+										}
+								: undefined,
+					}),
 				},
 			];
 		});
@@ -1034,15 +1015,6 @@ function sortNodes(
 	return nodes.sort(
 		(a, b) => first(a, b) || by[sort](a, b) || a.label.localeCompare(b.label),
 	);
-}
-
-/**
- * The tree's filter box: a selector, or one plain word meaning `~word`
- * (text anywhere), so typing "auth" finds agents on auth branches.
- */
-/** `AgentRow.subagents`: only when there are some. */
-function subagentField(c: SubagentCounts | undefined | null) {
-	return c && c.total > 0 ? { subagents: c } : {};
 }
 
 export function filterSelector(filter: string | undefined): string {

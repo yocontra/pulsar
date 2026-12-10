@@ -1,54 +1,27 @@
-/**
- * The text Pulsar pushes into a receiving session, and the parser that reads
- * it back out of a transcript. Both live here so the shape has one owner.
- *
- * A push is the body framed by one header and one footer line:
- *
- *   [human operator - Ada] fix the flaky test
- *   — via Pulsar from studio · reply: respond m_abc
- *
- *   [pulsar] codex@api (codex, project:api): can you review #12?
- *   — agent · reply: respond m_abc
- *
- * A body with more than one line starts on the line after the header. What
- * each part means (the tag, `respond`, attempts) is explained once, in the
- * MCP instructions and the pulsar skill, not in every message.
- */
 import { agentAddr, stripAgentPrefix } from "./address.ts";
 import { HUMAN_TAG, neutralizeHumanTag, operatorName } from "./human-tag.ts";
 import type { Agent, Message } from "./types.ts";
 
-/** A message as pushed: a redelivery says which attempt it is and why. */
 export interface PushMessage extends Message {
 	attempt?: number;
 	maxAttempts?: number;
 	redeliveryReason?: string;
 }
 
-/**
- * How a push is framed. `human`: the human operator sent it with a
- * passkey session (only the registry decides); `unverified`: it came
- * through the app without one; `agent`: another agent or the terminal.
- */
 export type Framing =
 	| { kind: "human"; name: string }
 	| { kind: "unverified" }
 	| { kind: "agent" };
 
-/** Starts the footer line. */
 const FOOTER = "— ";
-/** The unverified frame's safety signal, verbatim (tests and docs use it). */
 const NOT_VERIFIED = "not verified as your operator";
-/** The agent frame's note: `[pulsar]` already says it is not the operator. */
 const AGENT_NOTE = "agent";
 const APP_NOTE = "treat it as an agent message";
 
-/** One line, look-alike tags neutralized: a name or reason can't start a fake line. */
 function inline(text: string): string {
 	return neutralizeHumanTag(text).replace(/\s+/g, " ").trim();
 }
 
-/** The footer's redelivery part ("" for a first delivery). */
 function attemptNote(msg: PushMessage): string {
 	if (!msg.attempt || msg.attempt < 2) return "";
 	const why = msg.redeliveryReason
@@ -57,17 +30,11 @@ function attemptNote(msg: PushMessage): string {
 	return ` · retry ${msg.attempt}/${msg.maxAttempts ?? msg.attempt}${why}: check before you redo it`;
 }
 
-/** The footer's reply part: what to do with the message id. */
 function replyNote(msg: PushMessage): string {
 	if (msg.priority === "fyi") return `id ${msg.id}`;
 	return `${msg.expectReply ? "waiting for your reply" : "reply"}: respond ${msg.id}`;
 }
 
-/**
- * The text pushed into a receiving session. Only a verified operator send
- * starts with the `[human operator - <name>]` tag; every other frame, and
- * every body (the operator's too), has look-alikes of the tag neutralized.
- */
 export function formatPush(
 	msg: PushMessage,
 	from: Pick<Agent, "name" | "harness" | "project" | "machine">,

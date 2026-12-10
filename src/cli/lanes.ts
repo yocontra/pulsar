@@ -1,23 +1,25 @@
-import { parseArgs } from "node:util";
-import { fail, loadFormat, operatorClient, style } from "./shared.ts";
+import {
+	cliParse,
+	defined,
+	fail,
+	loadFormat,
+	style,
+	withOperatorClient,
+} from "./shared.ts";
 
 export async function runLaneCommand(rest: string[]) {
-	const { values, positionals } = parseArgs({
-		args: rest,
-		options: {
-			title: { type: "string" },
-			goal: { type: "string" },
-			room: { type: "string" },
-			desc: { type: "string" },
-			deps: { type: "string" },
-			files: { type: "string" },
-			result: { type: "string" },
-			error: { type: "string" },
-			lease: { type: "string" },
-			json: { type: "boolean" },
-			help: { type: "boolean", short: "h" },
-		},
-		allowPositionals: true,
+	const { values, positionals } = cliParse(rest, {
+		title: { type: "string" },
+		goal: { type: "string" },
+		room: { type: "string" },
+		desc: { type: "string" },
+		deps: { type: "string" },
+		files: { type: "string" },
+		result: { type: "string" },
+		error: { type: "string" },
+		lease: { type: "string" },
+		json: { type: "boolean" },
+		help: { type: "boolean", short: "h" },
 	});
 	const sub = positionals[0] ?? "list";
 	if (values.help) {
@@ -26,40 +28,37 @@ export async function runLaneCommand(rest: string[]) {
 		);
 		return;
 	}
-	const client = await operatorClient();
-	const fmt = await loadFormat();
-	try {
+	await withOperatorClient(async (client) => {
+		const fmt = await loadFormat();
+		const print = (raw: unknown, formatted: string) =>
+			console.log(values.json ? JSON.stringify(raw, null, 2) : formatted);
 		if (sub === "list") {
 			const r = await client.call<{
 				items: import("../http/wire.ts").LaneSummary[];
 			}>("lanes.list", {});
-			console.log(
-				values.json
-					? JSON.stringify(r.items, null, 2)
-					: fmt.lanesText(r.items, style),
-			);
+			print(r.items, fmt.lanesText(r.items, style));
 		} else if (sub === "get") {
 			const d = await client.call<import("../http/wire.ts").LaneDetail>(
 				"lanes.get",
 				{ slug: positionals[1] },
 			);
-			console.log(
-				values.json ? JSON.stringify(d, null, 2) : fmt.laneDetailText(d, style),
-			);
+			print(d, fmt.laneDetailText(d, style));
 		} else if (sub === "create") {
 			const d = await client.call<import("../http/wire.ts").LaneDetail>(
 				"lanes.create",
 				{
 					slug: positionals[1],
 					title: values.title ?? positionals[1],
-					...(values.goal ? { goal: values.goal } : {}),
-					...(values.room ? { roomSlug: values.room } : {}),
+					...defined({
+						goal: values.goal || undefined,
+						roomSlug: values.room || undefined,
+					}),
 				},
 			);
-			console.log(
-				values.json ? JSON.stringify(d, null, 2) : fmt.laneDetailText(d, style),
-			);
+			print(d, fmt.laneDetailText(d, style));
 		} else if (sub === "add") {
+			const split = (s?: string) =>
+				s ? s.split(",").filter(Boolean) : undefined;
 			const d = await client.call<import("../http/wire.ts").LaneDetail>(
 				"lanes.add_tasks",
 				{
@@ -67,73 +66,55 @@ export async function runLaneCommand(rest: string[]) {
 					tasks: [
 						{
 							title: values.title ?? positionals.slice(2).join(" "),
-							...(values.desc ? { description: values.desc } : {}),
-							...(values.deps
-								? { deps: values.deps.split(",").filter(Boolean) }
-								: {}),
-							...(values.files
-								? { files: values.files.split(",").filter(Boolean) }
-								: {}),
+							...defined({
+								description: values.desc || undefined,
+								deps: split(values.deps),
+								files: split(values.files),
+							}),
 						},
 					],
 				},
 			);
-			console.log(
-				values.json ? JSON.stringify(d, null, 2) : fmt.laneDetailText(d, style),
-			);
+			print(d, fmt.laneDetailText(d, style));
 		} else if (sub === "claim") {
 			const r = await client.call<{
 				task: import("../http/wire.ts").LaneTaskInfo | null;
 			}>("lanes.claim", {
 				slug: positionals[1],
-				...(values.lease ? { leaseSec: Number(values.lease) } : {}),
+				...defined({
+					leaseSec: values.lease ? Number(values.lease) : undefined,
+				}),
 			});
-			console.log(
-				values.json
-					? JSON.stringify(r.task, null, 2)
-					: r.task
-						? `Claimed ${r.task.id}: ${r.task.title}`
-						: "No ready task to claim.",
+			print(
+				r.task,
+				r.task
+					? `Claimed ${r.task.id}: ${r.task.title}`
+					: "No ready task to claim.",
 			);
-		} else if (sub === "done") {
+		} else if (
+			sub === "done" ||
+			sub === "fail" ||
+			sub === "requeue" ||
+			sub === "cancel"
+		) {
+			const method = sub === "done" ? "lanes.complete" : `lanes.${sub}`;
 			const r = await client.call<{
 				task: import("../http/wire.ts").LaneTaskInfo;
-			}>("lanes.complete", {
+			}>(method, {
 				taskId: positionals[1],
-				...(values.result ? { result: values.result } : {}),
+				...defined({
+					result: sub === "done" ? values.result || undefined : undefined,
+					error: sub === "fail" ? values.error || undefined : undefined,
+				}),
 			});
-			console.log(
-				values.json
-					? JSON.stringify(r.task, null, 2)
-					: `Done ${r.task.id}: ${r.task.title}`,
-			);
-		} else if (sub === "fail") {
-			const r = await client.call<{
-				task: import("../http/wire.ts").LaneTaskInfo;
-			}>("lanes.fail", {
-				taskId: positionals[1],
-				...(values.error ? { error: values.error } : {}),
-			});
-			console.log(
-				values.json
-					? JSON.stringify(r.task, null, 2)
-					: `${r.task.id} -> ${r.task.status}`,
-			);
-		} else if (sub === "requeue" || sub === "cancel") {
-			const r = await client.call<{
-				task: import("../http/wire.ts").LaneTaskInfo;
-			}>(sub === "requeue" ? "lanes.requeue" : "lanes.cancel", {
-				taskId: positionals[1],
-			});
-			console.log(
-				values.json
-					? JSON.stringify(r.task, null, 2)
+			print(
+				r.task,
+				sub === "done"
+					? `Done ${r.task.id}: ${r.task.title}`
 					: `${r.task.id} -> ${r.task.status}`,
 			);
 		} else {
 			fail(`unknown lane subcommand "${sub}"`);
 		}
-	} finally {
-		client.close();
-	}
+	});
 }

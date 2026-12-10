@@ -8,15 +8,9 @@ import type {
 	LlmConfigStatus,
 } from "../http/wire.ts";
 import { stateDir } from "../paths.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import { writeFileAtomic } from "../util.ts";
-
-/**
- * Optional fast OpenAI-compatible commit message and PR description suggestions
- * plus `<stateDir()>/llm.json` configuration (0600, never stored inside any
- * project repo, never echoed back over HTTP). Falls back deterministically to
- * local change heuristics when unconfigured or offline.
- */
+import { defined } from "./util.ts";
 
 export const DEFAULT_LLM_BASE_URL = "https://api.openai.com/v1";
 export const DEFAULT_LLM_MODEL = "gpt-4o-mini";
@@ -38,17 +32,16 @@ async function readStoredLlm(): Promise<StoredLlmConfig | null> {
 		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
 			return null;
 		const rec = parsed as Record<string, unknown>;
-		return {
-			...(typeof rec.baseUrl === "string" && rec.baseUrl.trim()
-				? { baseUrl: rec.baseUrl.trim().replace(/\/+$/, "") }
-				: {}),
-			...(typeof rec.apiKey === "string" && rec.apiKey.trim()
-				? { apiKey: rec.apiKey.trim() }
-				: {}),
-			...(typeof rec.model === "string" && rec.model.trim()
-				? { model: rec.model.trim() }
-				: {}),
+		const trimOpt = (v: unknown, stripSlash = false) => {
+			if (typeof v !== "string") return undefined;
+			const t = stripSlash ? v.trim().replace(/\/+$/, "") : v.trim();
+			return t || undefined;
 		};
+		return defined({
+			baseUrl: trimOpt(rec.baseUrl, true),
+			apiKey: trimOpt(rec.apiKey),
+			model: trimOpt(rec.model),
+		});
 	} catch {
 		return null;
 	}
@@ -112,15 +105,15 @@ export async function saveLlmConfig(
 			? input.baseUrl.trim().replace(/\/+$/, "")
 			: prev.baseUrl;
 	if (nextBase && !/^https?:\/\/[^\s/]+/i.test(nextBase))
-		throw new RpcError("bad_request", "baseUrl: expected http(s) URL");
+		fail("bad_request", "baseUrl: expected http(s) URL");
 	const nextModel = input.model !== undefined ? input.model.trim() : prev.model;
 	const nextKey =
 		input.apiKey !== undefined ? input.apiKey.trim() : prev.apiKey;
-	const out: StoredLlmConfig = {
-		...(nextBase ? { baseUrl: nextBase } : {}),
-		...(nextModel ? { model: nextModel } : {}),
-		...(nextKey ? { apiKey: nextKey } : {}),
-	};
+	const out: StoredLlmConfig = defined({
+		baseUrl: nextBase || undefined,
+		model: nextModel || undefined,
+		apiKey: nextKey || undefined,
+	});
 	await writeFileAtomic(path, `${JSON.stringify(out, null, 2)}\n`, {
 		mode: 0o600,
 		dirMode: 0o700,
@@ -206,7 +199,7 @@ export async function suggestGitText(
 	params: GitSuggestParams,
 	opts: { fetchImpl?: typeof fetch } = {},
 ): Promise<GitSuggestResult> {
-	if (!cwd) throw new RpcError("bad_request", "Agent has no workspace.");
+	if (!cwd) fail("bad_request", "Agent has no workspace.");
 	const files = (params.files ?? []).filter(Boolean).slice(0, 200);
 	const diffArgs = files.length
 		? ["diff", "--stat", "HEAD", "--", ...files]

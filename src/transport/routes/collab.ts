@@ -1,12 +1,16 @@
-import { RpcError } from "../../rpc.ts";
+import { fail } from "../../rpc.ts";
 import { listForgeIssues } from "../../service/forges.ts";
+import { defined } from "../../service/util.ts";
 import {
 	AdvisorBody,
 	AssertionOnlyBody,
+	actingPost,
+	actingSchemaPost,
 	CommitteeBody,
 	decodeParam,
 	type HttpRouteContext,
 	jsonBody,
+	jsonObject,
 	LaneCreateBody,
 	LaneTasksBody,
 	optionalJsonBody,
@@ -64,108 +68,93 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 		return c.json(await service.closeTerminal(who(c), termId));
 	});
 	api.get("/rooms", (c) => {
-		const all = c.req.query("archived") === "1";
-		return c.json(service.listRooms(who(c), all));
+		service.authorize(who(c), "rooms.list");
+		return c.json({
+			items: service.rooms.list(c.req.query("archived") === "1"),
+		});
 	});
 	api.post("/rooms", async (c) => {
+		const sender = service.roomSender(who(c), "rooms.create");
 		const body = parse(RoomCreateBody, await jsonBody(c));
-		return c.json(await service.createRoom(who(c), body));
+		return c.json({ room: await service.rooms.createOrUpdate(sender, body) });
 	});
 	api.post("/rooms/committee", async (c) => {
+		const sender = service.roomSender(who(c), "rooms.committee");
 		const body = parse(CommitteeBody, await jsonBody(c));
-		return c.json(await service.startCommittee(who(c), body));
+		return c.json(await service.rooms.startCommittee(sender, body));
 	});
 	api.post("/rooms/advisor", async (c) => {
+		const sender = service.roomSender(who(c), "rooms.advisor");
 		const body = parse(AdvisorBody, await jsonBody(c));
-		return c.json(await service.startAdvisor(who(c), body));
+		return c.json(await service.rooms.startAdvisor(sender, body));
 	});
 	api.get("/rooms/:slug", (c) => {
+		const sender = service.roomSender(who(c), "rooms.get");
 		const sinceRaw = c.req.query("sinceSeq");
 		const limitRaw = c.req.query("limit");
 		const sinceSeq = sinceRaw !== undefined ? Number(sinceRaw) : undefined;
 		const limit = limitRaw !== undefined ? Number(limitRaw) : undefined;
 		return c.json(
-			service.getRoom(who(c), c.req.param("slug"), {
+			service.rooms.get(c.req.param("slug"), {
 				...(Number.isFinite(sinceSeq) ? { sinceSeq } : {}),
 				...(Number.isFinite(limit) ? { limit } : {}),
+				readerId: sender.id,
 			}),
 		);
 	});
 	api.post("/rooms/:slug/messages", async (c) => {
+		const sender = service.roomSender(who(c), "rooms.post");
 		const body = parse(RoomMessageBody, await jsonBody(c));
-		return c.json(
-			await service.postRoomMessage(who(c), c.req.param("slug"), body),
-		);
+		return c.json(await service.rooms.post(sender, c.req.param("slug"), body));
 	});
 	api.post("/rooms/:slug/members", async (c) => {
+		const sender = service.roomSender(who(c), "rooms.join");
 		const body = parse(RoomMemberBody, await jsonBody(c));
-		return c.json(
-			await service.joinRoom(
-				who(c),
+		return c.json({
+			room: await service.rooms.join(
+				sender,
 				c.req.param("slug"),
 				body.member,
 				body.role,
 			),
-		);
+		});
 	});
 	api.delete("/rooms/:slug/members/:memberId", (c) => {
+		service.authorize(who(c), "rooms.leave");
 		const memberId = decodeParam(c.req.param("memberId"));
-		return c.json(service.leaveRoom(who(c), c.req.param("slug"), memberId));
+		return c.json({
+			room: service.rooms.leave(c.req.param("slug"), memberId),
+		});
 	});
 	api.post("/rooms/:slug/messages/:msgId/pin", async (c) => {
+		service.authorize(who(c), "rooms.pin");
 		const body = parse(RoomPinBody, await optionalJsonBody(c));
-		return c.json(
-			service.pinRoomMessage(
-				who(c),
+		return c.json({
+			roomMessage: service.rooms.pin(
 				c.req.param("slug"),
 				c.req.param("msgId"),
 				body.pinned,
 			),
-		);
+		});
 	});
 	api.post("/rooms/:slug/archive", async (c) => {
+		service.authorize(who(c), "rooms.archive");
 		const body = parse(RoomArchiveBody, await optionalJsonBody(c));
-		return c.json(
-			service.archiveRoom(who(c), c.req.param("slug"), body.archived),
-		);
+		return c.json({
+			room: service.rooms.archive(c.req.param("slug"), body.archived),
+		});
 	});
 	api.get("/settings/integrations", async (c) => {
 		service.authorize(who(c), "settings.integrations.read");
 		return c.json(await service.integrationsStatus());
 	});
-	api.post("/settings/integrations", async (c) => {
-		const raw = await jsonBody(c);
-		if (!raw || typeof raw !== "object" || Array.isArray(raw))
-			throw new RpcError("bad_request", "the body must be an object");
-		const { assertion, ...params } = raw as Record<string, unknown>;
-		return c.json(
-			await service.acting.run(
-				who(c),
-				"settings.integrations",
-				{},
-				params,
-				assertion,
-			),
-		);
-	});
+	actingPost(ctx, "/settings/integrations", "settings.integrations");
 	api.get("/settings/guardrails", (c) => {
 		service.authorize(who(c), "guardrails.list");
 		return c.json({ rules: service.guardrails.list() });
 	});
-	api.put("/settings/guardrails", async (c) => {
-		const raw = await jsonBody(c);
-		if (!raw || typeof raw !== "object" || Array.isArray(raw))
-			throw new RpcError("bad_request", "the body must be an object");
-		const { assertion, ...params } = raw as Record<string, unknown>;
-		return c.json(
-			await service.acting.run(
-				who(c),
-				"settings.guardrails",
-				{},
-				params,
-				assertion,
-			),
-		);
+	actingPost(ctx, "/settings/guardrails", "settings.guardrails", {
+		method: "put",
 	});
 	api.get("/hitl", (c) => {
 		service.authorize(who(c), "hitl.list");
@@ -184,7 +173,7 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 		service.authorize(who(c), "hitl.get");
 		const id = c.req.param("id");
 		const req = service.hitl.get(id);
-		if (!req) throw new RpcError("not_found", `No HITL request ${id}.`);
+		if (!req) fail("not_found", `No HITL request ${id}.`);
 		const html = service.hitl.renderVisualHtml(req);
 		return new Response(html, {
 			status: 200,
@@ -197,30 +186,14 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 			},
 		});
 	});
-	api.post("/hitl/:id/respond", async (c) => {
-		const raw = await optionalJsonBody(c);
-		if (!raw || typeof raw !== "object" || Array.isArray(raw))
-			throw new RpcError("bad_request", "the body must be an object");
-		const { assertion, ...params } = raw as Record<string, unknown>;
-		return c.json(
-			await service.acting.run(
-				who(c),
-				"hitl.respond",
-				{},
-				{ id: c.req.param("id"), ...params },
-				assertion,
-			),
-		);
+	actingPost(ctx, "/hitl/:id/respond", "hitl.respond", {
+		optional: true,
+		params: (c, p) => ({ id: c.req.param("id"), ...p }),
 	});
 	api.post("/hitl/:id/secret", async (c) => {
-		const raw = await jsonBody(c);
-		if (!raw || typeof raw !== "object" || Array.isArray(raw))
-			throw new RpcError("bad_request", "the body must be an object");
-		const body = raw as Record<string, unknown>;
+		const body = await jsonObject(c);
 		const value = typeof body.value === "string" ? body.value : "";
-		if (!value.trim()) {
-			throw new RpcError("bad_request", "Secret value cannot be empty.");
-		}
+		if (!value.trim()) fail("bad_request", "Secret value cannot be empty.");
 		const id = c.req.param("id");
 		// Passkey verification & audit receive ONLY { id } — never the plaintext secret.
 		await service.acting.run(
@@ -244,9 +217,8 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 				: "all";
 		return c.json(
 			await listForgeIssues({
-				...(q.cwd ? { cwd: q.cwd } : {}),
+				...defined({ cwd: q.cwd || undefined, query: q.query || undefined }),
 				provider: prov,
-				...(q.query ? { query: q.query } : {}),
 				...(q.limit ? { limit: Number(q.limit) || 20 } : {}),
 			}),
 		);
@@ -260,63 +232,25 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 	api.get("/lanes/:slug", (c) => {
 		service.authorize(who(c), "lanes.get");
 		const d = service.lanes.get(c.req.param("slug"));
-		if (!d)
-			throw new RpcError("not_found", `No lane lane:${c.req.param("slug")}.`);
+		if (!d) fail("not_found", `No lane lane:${c.req.param("slug")}.`);
 		return c.json(d);
 	});
-	api.post("/lanes", async (c) => {
-		const { assertion, ...params } = parse(LaneCreateBody, await jsonBody(c));
-		return c.json(
-			await service.acting.run(
-				who(c),
-				"lanes.manage",
-				{},
-				{ ...params, action: "create" },
-				assertion,
-			),
-		);
+	actingSchemaPost(ctx, "/lanes", "lanes.manage", LaneCreateBody, {
+		params: (_c, p) => ({ ...p, action: "create" }),
 	});
-	api.post("/lanes/:slug/tasks", async (c) => {
-		const { assertion, ...params } = parse(LaneTasksBody, await jsonBody(c));
-		return c.json(
-			await service.acting.run(
-				who(c),
-				"lanes.manage",
-				{},
-				{ ...params, action: "add_tasks", slug: c.req.param("slug") },
-				assertion,
-			),
-		);
+	actingSchemaPost(ctx, "/lanes/:slug/tasks", "lanes.manage", LaneTasksBody, {
+		params: (c, p) => ({
+			...p,
+			action: "add_tasks",
+			slug: c.req.param("slug"),
+		}),
 	});
-	api.post("/lanes/:slug/claim", async (c) => {
-		const raw = await optionalJsonBody(c);
-		if (!raw || typeof raw !== "object" || Array.isArray(raw))
-			throw new RpcError("bad_request", "the body must be an object");
-		const { assertion, ...params } = raw as Record<string, unknown>;
-		return c.json(
-			await service.acting.run(
-				who(c),
-				"lanes.manage",
-				{},
-				{ ...params, action: "claim", slug: c.req.param("slug") },
-				assertion,
-			),
-		);
+	actingPost(ctx, "/lanes/:slug/claim", "lanes.manage", {
+		optional: true,
+		params: (c, p) => ({ ...p, action: "claim", slug: c.req.param("slug") }),
 	});
-	api.post("/lanes/tasks/:taskId/action", async (c) => {
-		const raw = (await jsonBody(c)) as Record<string, unknown>;
-		if (!raw || typeof raw !== "object" || Array.isArray(raw))
-			throw new RpcError("bad_request", "body must be an object");
-		const { assertion, ...params } = raw;
-		return c.json(
-			await service.acting.run(
-				who(c),
-				"lanes.manage",
-				{},
-				{ taskId: c.req.param("taskId"), ...params },
-				assertion,
-			),
-		);
+	actingPost(ctx, "/lanes/tasks/:taskId/action", "lanes.manage", {
+		params: (c, p) => ({ taskId: c.req.param("taskId"), ...p }),
 	});
 	api.get("/schedules", (c) => {
 		service.authorize(who(c), "schedules.list");
@@ -325,71 +259,40 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 	api.get("/schedules/:id", (c) => {
 		service.authorize(who(c), "schedules.get");
 		const s = service.schedules.get(c.req.param("id"));
-		if (!s)
-			throw new RpcError("not_found", `No schedule ${c.req.param("id")}.`);
+		if (!s) fail("not_found", `No schedule ${c.req.param("id")}.`);
 		return c.json({ schedule: s });
 	});
 	api.get("/schedules/:id/runs", (c) => {
 		service.authorize(who(c), "schedules.runs");
 		return c.json({ items: service.schedules.runs(c.req.param("id")) });
 	});
-	api.post("/schedules", async (c) => {
-		const { assertion, ...params } = parse(
-			ScheduleCreateBody,
-			await jsonBody(c),
-		);
-		return c.json(
-			await service.acting.run(
-				who(c),
-				"schedules.manage",
-				{},
-				{ ...params, action: "create" },
-				assertion,
-			),
-		);
+	actingSchemaPost(ctx, "/schedules", "schedules.manage", ScheduleCreateBody, {
+		params: (_c, p) => ({ ...p, action: "create" }),
 	});
-	api.patch("/schedules/:id", async (c) => {
-		const { assertion, ...params } = parse(
-			ScheduleUpdateBody,
-			await jsonBody(c),
-		);
-		return c.json(
-			await service.acting.run(
-				who(c),
-				"schedules.manage",
-				{},
-				{ action: "update", id: c.req.param("id"), ...params },
-				assertion,
-			),
-		);
+	actingSchemaPost(
+		ctx,
+		"/schedules/:id",
+		"schedules.manage",
+		ScheduleUpdateBody,
+		{
+			method: "patch",
+			params: (c, p) => ({ action: "update", id: c.req.param("id"), ...p }),
+		},
+	);
+	actingPost(ctx, "/schedules/:id/action", "schedules.manage", {
+		params: (c, p) => ({ id: c.req.param("id"), ...p }),
 	});
-	api.post("/schedules/:id/action", async (c) => {
-		const raw = (await jsonBody(c)) as Record<string, unknown>;
-		if (!raw || typeof raw !== "object" || Array.isArray(raw))
-			throw new RpcError("bad_request", "body must be an object");
-		const { assertion, ...params } = raw;
-		return c.json(
-			await service.acting.run(
-				who(c),
-				"schedules.manage",
-				{},
-				{ id: c.req.param("id"), ...params },
-				assertion,
-			),
-		);
-	});
-	api.delete("/schedules/:id", async (c) => {
-		const body = parse(AssertionOnlyBody, await optionalJsonBody(c));
-		return c.json(
-			await service.acting.run(
-				who(c),
-				"schedules.manage",
-				{},
-				{ action: "delete", id: c.req.param("id") },
-				body.assertion,
-			),
-		);
-	});
+	actingSchemaPost(
+		ctx,
+		"/schedules/:id",
+		"schedules.manage",
+		AssertionOnlyBody,
+		{
+			method: "delete",
+			optional: true,
+			params: (c) => ({ action: "delete", id: c.req.param("id") }),
+		},
+	);
 	api.get("/workflows", async (c) => {
 		service.authorize(who(c), "workflows.list");
 		return c.json({ items: await service.workflows.list() });
@@ -399,34 +302,11 @@ export function registerCollabRoutes(ctx: HttpRouteContext) {
 		const name = c.req.query("name") || undefined;
 		return c.json({ items: service.workflows.runs(name) });
 	});
-	api.post("/workflows", async (c) => {
-		const raw = await jsonBody(c);
-		if (!raw || typeof raw !== "object" || Array.isArray(raw))
-			throw new RpcError("bad_request", "the body must be an object");
-		const { assertion, ...params } = raw as Record<string, unknown>;
-		return c.json(
-			await service.acting.run(
-				who(c),
-				"workflows.manage",
-				{},
-				{ action: "save", ...params },
-				assertion,
-			),
-		);
+	actingPost(ctx, "/workflows", "workflows.manage", {
+		params: (_c, p) => ({ action: "save", ...p }),
 	});
-	api.post("/workflows/:name/run", async (c) => {
-		const raw = await optionalJsonBody(c);
-		if (!raw || typeof raw !== "object" || Array.isArray(raw))
-			throw new RpcError("bad_request", "the body must be an object");
-		const { assertion, ...params } = raw as Record<string, unknown>;
-		return c.json(
-			await service.acting.run(
-				who(c),
-				"workflows.manage",
-				{},
-				{ name: c.req.param("name"), ...params },
-				assertion,
-			),
-		);
+	actingPost(ctx, "/workflows/:name/run", "workflows.manage", {
+		optional: true,
+		params: (c, p) => ({ name: c.req.param("name"), ...p }),
 	});
 }

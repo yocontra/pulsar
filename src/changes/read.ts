@@ -11,28 +11,13 @@ import type {
 	ChangesSummary,
 	FileDiff,
 } from "../http/wire.ts";
+import { defined } from "../service/util.ts";
 import { BoundedMap } from "../util.ts";
 
-/**
- * What an agent's worktree has dirty, read with git. Read-only and safe to
- * run under a working agent: every git runs asynchronously (src/exec.ts),
- * with `GIT_OPTIONAL_LOCKS=0` (never the index lock), no pager, no colors,
- * no external diff tools or textconv, no fsmonitor hook, literal pathspecs.
- * Untracked files are read here, never through a symbolic link and never
- * outside the repo. Summaries are cached per worktree and recomputed only
- * when `git status`, the listed files' sizes and mtimes, HEAD or the base
- * moved.
- */
-
-/** Files listed in a summary; the rest are counted (`total`, `truncated`). */
 const MAX_FILES = 500;
-/** Files remembered per summary (so a diff can be served for any listed path). */
 const MAX_KNOWN = 5000;
-/** A file's diff over this is "too large"; also the largest untracked file read. */
 export const MAX_DIFF_BYTES = 512 * 1024;
-/** Untracked bytes read per summary to count lines; past it counts are null. */
 const COUNT_BUDGET = 8 * 1024 * 1024;
-/** Summaries kept (per worktree and mode). */
 const MAX_CACHED = 64;
 const SNIFF = 8000;
 
@@ -106,7 +91,6 @@ export interface StatusInfo {
 	entries: StatusEntry[];
 }
 
-/** Parses `git status --porcelain=v2 -z --branch`. */
 export function parseStatus(out: string): StatusInfo {
 	const info: StatusInfo = {
 		oid: null,
@@ -178,7 +162,6 @@ export function parseStatus(out: string): StatusInfo {
 	return info;
 }
 
-/** A status record whose HEAD, index or worktree mode is a symbolic link. */
 function isLink(raw: string): boolean {
 	const parts = raw.split(" ");
 	return parts.slice(3, 6).includes("120000");
@@ -435,41 +418,29 @@ async function readUntracked(
 ): Promise<Untracked | null> {
 	if (!entry) return null;
 	const { abs, st } = entry;
+	const res = (
+		mode: string,
+		opts: {
+			symlink?: boolean;
+			binary?: boolean;
+			tooLarge?: boolean;
+			text?: string | null;
+		} = {},
+	): Untracked => ({
+		symlink: opts.symlink ?? false,
+		binary: opts.binary ?? false,
+		tooLarge: opts.tooLarge ?? false,
+		text: opts.text ?? null,
+		mode,
+	});
 	try {
 		if (st.isSymbolicLink())
-			return {
-				symlink: true,
-				binary: false,
-				tooLarge: false,
-				text: await readlink(abs),
-				mode: "120000",
-			};
+			return res("120000", { symlink: true, text: await readlink(abs) });
 		const mode = st.mode & 0o111 ? "100755" : "100644";
-		if (!st.isFile())
-			return {
-				symlink: false,
-				binary: true,
-				tooLarge: false,
-				text: null,
-				mode,
-			};
-		if (st.size > MAX_DIFF_BYTES)
-			return {
-				symlink: false,
-				binary: false,
-				tooLarge: true,
-				text: null,
-				mode,
-			};
+		if (!st.isFile()) return res(mode, { binary: true });
+		if (st.size > MAX_DIFF_BYTES) return res(mode, { tooLarge: true });
 		if (budget) {
-			if (budget.left < st.size)
-				return {
-					symlink: false,
-					binary: false,
-					tooLarge: true,
-					text: null,
-					mode,
-				};
+			if (budget.left < st.size) return res(mode, { tooLarge: true });
 			budget.left -= st.size;
 		}
 		const fh = await open(abs, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -479,29 +450,9 @@ async function readUntracked(
 		} finally {
 			await fh.close();
 		}
-		if (buf.length > MAX_DIFF_BYTES)
-			return {
-				symlink: false,
-				binary: false,
-				tooLarge: true,
-				text: null,
-				mode,
-			};
-		if (buf.subarray(0, SNIFF).includes(0))
-			return {
-				symlink: false,
-				binary: true,
-				tooLarge: false,
-				text: null,
-				mode,
-			};
-		return {
-			symlink: false,
-			binary: false,
-			tooLarge: false,
-			text: buf.toString("utf8"),
-			mode,
-		};
+		if (buf.length > MAX_DIFF_BYTES) return res(mode, { tooLarge: true });
+		if (buf.subarray(0, SNIFF).includes(0)) return res(mode, { binary: true });
+		return res(mode, { text: buf.toString("utf8") });
 	} catch {
 		return null;
 	}
@@ -723,14 +674,16 @@ async function summarize(
 		const status: ChangeStatus = conflicted ? "conflicted" : n.status;
 		known.set(n.path, {
 			path: n.path,
-			...(n.oldPath ? { oldPath: n.oldPath } : {}),
+			...defined({
+				oldPath: n.oldPath,
+				symlink: s && isLink(s.raw) ? true : undefined,
+			}),
 			status,
 			staged: mode === "worktree" && !!s && s.xy[0] !== ".",
 			unstaged: mode === "worktree" && !!s && s.xy[1] !== ".",
 			binary: c?.binary ?? false,
 			added: c?.added ?? null,
 			removed: c?.removed ?? null,
-			...(s && isLink(s.raw) ? { symlink: true } : {}),
 			// HEAD too: in base mode a new commit changes a diff the status never shows.
 			key: sha1(
 				ref,
@@ -817,11 +770,6 @@ function remember(key: string, c: Cached) {
 	if (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value!);
 }
 
-/**
- * One file's diff. The path must be one the current summary lists (so no
- * path outside the repo, and nothing `git status` hides, is ever read).
- * Returns null when the file is not (or no longer) changed.
- */
 export async function readFileDiff(
 	cwd: string,
 	mode: ChangesMode,
@@ -834,7 +782,7 @@ export async function readFileDiff(
 	const root = cached.summary.root;
 	const base = {
 		path: f.path,
-		...(f.oldPath ? { oldPath: f.oldPath } : {}),
+		...defined({ oldPath: f.oldPath }),
 		status: f.status,
 		key: f.key,
 	};

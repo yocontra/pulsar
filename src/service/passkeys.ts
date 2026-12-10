@@ -1,26 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { canonicalJson } from "../canonical.ts";
 import type { ApprovalDecision, PasskeyInfo } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
-
-/**
- * Passkeys for approvals (WebAuthn). Every approve or deny is signed by a
- * platform authenticator with user verification (Face ID / Touch ID); the
- * challenge is derived from the exact prompt and answer, used once, and short
- * lived, so a signature can't be replayed or moved to another prompt.
- *
- * Registration: any request from the operator's Tailscale identity may
- * register a platform passkey; user verification is required. The UV flag
- * is the authenticator's own claim (no attestation), so a process that
- * scripts a software authenticator on a device signed in to the tailnet as
- * the operator could register one: an accepted residual (SECURITY.md).
- *
- * Relying party: the tailnet's MagicDNS suffix, shared by every node
- * (`tailnetRpId`); credentials stay per node.
- *
- * `@simplewebauthn/server` loads on first use, so the daemon's startup and
- * the CLI never pay for it.
- */
+import { fail } from "../rpc.ts";
+import type { Store } from "../store.ts";
+import { safeJsonParse } from "./util.ts";
 
 export interface StoredPasskey {
 	id: string;
@@ -34,46 +17,33 @@ export interface StoredPasskey {
 	lastUsedAt: number | null;
 }
 
-/** Where passkeys live: SQLite in the daemon, memory in the mock and tests. */
 export interface PasskeyStore {
 	list(login: string, rpId: string): StoredPasskey[];
 	add(p: StoredPasskey): void;
-	/** Records a use: the authenticator's new counter and the time. */
 	touch(id: string, counter: number, at: number): void;
 	remove(id: string): boolean;
 	all(): StoredPasskey[];
-	/** A stable random WebAuthn user handle per login (base64url). */
 	userHandle(login: string): string;
 }
 
-/** The relying party a request is served under: its RP id and allowed origins. */
 export interface RelyingParty {
 	rpId: string;
 	origins: string[];
-	/**
-	 * The node that enrolls (its machine name). The RP id is shared by the
-	 * tailnet, so the passkey's user name says which machine it is for.
-	 */
 	node?: string;
 }
 
-/** Everything one signature covers. */
 export interface ApprovalBinding {
 	requestId: string;
 	inputHash: string;
 	agentId: string;
 	decision: ApprovalDecision;
-	/** sha256 of the canonical session grant (allow-session), else "". */
 	grantHash: string;
-	/** sha256 of the note sent with a deny, else "": a relay can't change it. */
 	noteHash: string;
 	expiresAt: number;
 }
 
-/** Which passkey signed. How a decision is shown comes from the request, not from here (see `proverLabel`). */
 export interface Signer {
 	credentialId: string;
-	/** The passkey's label: the device it was registered on, not always the one that used it. */
 	device: string;
 	method: string;
 }
@@ -85,17 +55,12 @@ interface Pending<T> {
 	data: T;
 }
 
-/** How long `any()` trusts its last read of the store. */
 const ANY_TTL_MS = 30_000;
-/** How long a challenge stays usable. */
 const CHALLENGE_MS = 2 * 60_000;
-/** Open challenges per login, requester and prompt (or kind); a full bucket drops its own oldest. */
 const MAX_PER_BUCKET = 5;
-/** Open challenges one requester may hold in all (well under MAX_PENDING). */
 const MAX_PER_REQUESTER = 20;
 const MAX_PENDING = 200;
 
-/** sha256 of the canonical `payload`, then the nonce: the challenge bytes. */
 function challengeBytes(payload: unknown, nonce: string): Buffer {
 	return createHash("sha256")
 		.update(canonicalJson(payload))
@@ -103,7 +68,6 @@ function challengeBytes(payload: unknown, nonce: string): Buffer {
 		.digest();
 }
 
-/** The challenge bytes for a binding and a fresh nonce. */
 function bindingChallenge(b: ApprovalBinding, nonce: string): Buffer {
 	// Fields listed one by one: extra keys on `b` must not change the hash.
 	return challengeBytes(
@@ -202,7 +166,9 @@ function challengeOf(response: unknown): string | null {
 	}
 }
 
-const bad = (message: string) => new RpcError("bad_assertion", message);
+function bad(message: string): never {
+	fail("bad_assertion", message);
+}
 type Lib = typeof import("@simplewebauthn/server");
 let lib: Promise<Lib> | null = null;
 const webauthn = () => {
@@ -228,11 +194,7 @@ export class Passkeys {
 		this.now = now;
 	}
 
-	/**
-	 * Whether any passkey is enrolled. Polled every second or two (can the
-	 * app answer?), so the database read is kept for `ANY_TTL_MS`; this
-	 * class's own add and remove clear it at once.
-	 */
+	/** Whether any passkey is enrolled (cached for `ANY_TTL_MS`). */
 	any(): boolean {
 		const at = this.now();
 		if (!this.anyCache || at - this.anyCache.at >= ANY_TTL_MS)
@@ -381,10 +343,6 @@ export class Passkeys {
 		);
 	}
 
-	/**
-	 * Verifies a signature over `binding` (the prompt as it is now, and the
-	 * answer being sent). The challenge is spent whether or not this succeeds.
-	 */
 	verifyAssertion(
 		login: string,
 		rp: RelyingParty,
@@ -394,13 +352,6 @@ export class Passkeys {
 		return this.check(login, rp, { kind: "approval", binding }, assertion);
 	}
 
-	/**
-	 * Request options for a passkey session (the app's signed-in state, for
-	 * actions that need a recent Face ID / Touch ID but not one prompt).
-	 * `context` is bound into the challenge, e.g. a session id the caller
-	 * created; pass the same one to `verifySession`. One WebAuthn
-	 * implementation for approvals and sessions.
-	 */
 	sessionOptions(
 		login: string,
 		rp: RelyingParty,
@@ -416,7 +367,6 @@ export class Passkeys {
 		);
 	}
 
-	/** Verifies a session sign-in for `context` (single use, two minutes, user verification required). */
 	verifySession(
 		login: string,
 		rp: RelyingParty,
@@ -426,7 +376,6 @@ export class Passkeys {
 		return this.check(login, rp, { kind: "session", context }, assertion);
 	}
 
-	/** Request options for interrupting one agent (single use, two minutes). */
 	stopOptions(
 		login: string,
 		rp: RelyingParty,
@@ -442,7 +391,6 @@ export class Passkeys {
 		);
 	}
 
-	/** Verifies a signature for stopping `agent`. */
 	verifyStop(
 		login: string,
 		rp: RelyingParty,
@@ -452,10 +400,6 @@ export class Passkeys {
 		return this.check(login, rp, { kind: "stop", agent }, assertion);
 	}
 
-	/**
-	 * Request options for one acting op (single use, two minutes). The
-	 * challenge covers the op, its target and `digest` (its parameters).
-	 */
 	actOptions(
 		login: string,
 		rp: RelyingParty,
@@ -471,7 +415,6 @@ export class Passkeys {
 		);
 	}
 
-	/** Verifies a signature for exactly this op, target and parameter digest. */
 	verifyAct(
 		login: string,
 		rp: RelyingParty,
@@ -490,10 +433,7 @@ export class Passkeys {
 	) {
 		const creds = this.store.list(login, rp.rpId);
 		if (creds.length === 0)
-			throw new RpcError(
-				"no_passkey",
-				"Register a passkey for this browser first",
-			);
+			fail("no_passkey", "Register a passkey for this browser first");
 		this.gc();
 		// Bounded per requester: at most 5 open challenges of one kind (per
 		// prompt for approvals) per login *and* requesting node, and 20 in all.
@@ -547,21 +487,21 @@ export class Passkeys {
 		const challenge = challengeOf(assertion);
 		const pending = challenge ? this.assertions.get(challenge) : undefined;
 		if (challenge) this.assertions.delete(challenge);
-		if (!challenge || !pending) throw bad("unknown or used challenge");
+		if (!challenge || !pending) bad("unknown or used challenge");
 		if (
 			pending.login.toLowerCase() !== login.toLowerCase() ||
 			pending.rpId !== rp.rpId
 		)
-			throw bad("the challenge belongs to someone else");
-		if (pending.expiresAt <= this.now()) throw bad("the challenge expired");
+			bad("the challenge belongs to someone else");
+		if (pending.expiresAt <= this.now()) bad("the challenge expired");
 		const signed = purposeChallenge(purpose, pending.data.nonce).toString(
 			"base64url",
 		);
 		if (signed !== challenge)
-			throw bad("the signature covers a different prompt, answer or purpose");
+			bad("the signature covers a different prompt, answer or purpose");
 		const id = (assertion as { id?: unknown }).id;
 		const cred = this.store.list(login, rp.rpId).find((p) => p.id === id);
-		if (!cred) throw bad("unknown passkey");
+		if (!cred) bad("unknown passkey");
 		const { verifyAuthenticationResponse } = await webauthn();
 		let result: Awaited<ReturnType<Lib["verifyAuthenticationResponse"]>>;
 		try {
@@ -583,10 +523,10 @@ export class Passkeys {
 				},
 			});
 		} catch (e) {
-			throw bad((e as Error).message);
+			bad((e as Error).message);
 		}
 		if (!result.verified || !result.authenticationInfo.userVerified)
-			throw bad("Face ID / Touch ID did not verify");
+			bad("Face ID / Touch ID did not verify");
 		this.store.touch(cred.id, result.authenticationInfo.newCounter, this.now());
 		return {
 			credentialId: cred.id,
@@ -595,7 +535,7 @@ export class Passkeys {
 		};
 	}
 
-	/** Remembers a challenge. When full, new ones are refused: nobody can evict the user's open sign-in. */
+	/** Refuses when full so open sign-in challenges cannot be evicted. */
 	private remember<T>(
 		map: Map<string, Pending<T>>,
 		key: string,
@@ -603,7 +543,7 @@ export class Passkeys {
 	) {
 		this.gc();
 		if (map.size >= MAX_PENDING)
-			throw new RpcError(
+			fail(
 				"rate_limited",
 				"Too many sign-ins are open. Wait a minute and try again.",
 			);
@@ -617,7 +557,6 @@ export class Passkeys {
 	}
 }
 
-/** Deletes the oldest matching entries (insertion order) so one more fits under `max`. */
 function dropOldest<T>(
 	map: Map<string, T>,
 	matches: (v: T) => boolean,
@@ -628,7 +567,6 @@ function dropOldest<T>(
 		map.delete(key);
 }
 
-/** A device name as shown ("iPhone"): no control characters, at most 40, else "browser". */
 export function cleanLabel(label: unknown): string {
 	const s = typeof label === "string" ? label : "";
 	// biome-ignore lint/suspicious/noControlCharactersInRegex: strip control characters
@@ -636,7 +574,6 @@ export function cleanLabel(label: unknown): string {
 	return clean.slice(0, 40) || "browser";
 }
 
-/** Passkeys in memory (tests and the development mock). */
 export class MemoryPasskeyStore implements PasskeyStore {
 	private keys = new Map<string, StoredPasskey>();
 	private handles = new Map<string, string>();
@@ -670,5 +607,89 @@ export class MemoryPasskeyStore implements PasskeyStore {
 			this.handles.set(low, h);
 		}
 		return h;
+	}
+}
+
+function toPasskey(r: Record<string, unknown>): StoredPasskey {
+	const t = safeJsonParse(r.transports);
+	return {
+		id: String(r.credential_id),
+		publicKey: new Uint8Array(r.public_key as Uint8Array),
+		login: String(r.login),
+		rpId: String(r.rp_id),
+		counter: Number(r.sign_count),
+		transports: Array.isArray(t)
+			? t.filter((x): x is string => typeof x === "string")
+			: [],
+		label: String(r.label ?? "browser"),
+		createdAt: Number(r.created_at),
+		lastUsedAt: r.last_used_at === null ? null : Number(r.last_used_at),
+	};
+}
+
+export class SqlitePasskeyStore implements PasskeyStore {
+	private readonly store: Store;
+	constructor(store: Store) {
+		this.store = store;
+	}
+
+	list(login: string, rpId: string): StoredPasskey[] {
+		return this.store.mapAll(
+			"SELECT * FROM passkeys WHERE lower(login) = lower(?) AND rp_id = ? ORDER BY created_at",
+			toPasskey,
+			login,
+			rpId,
+		);
+	}
+
+	all(): StoredPasskey[] {
+		return this.store.mapAll(
+			"SELECT * FROM passkeys ORDER BY created_at",
+			toPasskey,
+		);
+	}
+
+	add(p: StoredPasskey) {
+		this.store.run(
+			`INSERT INTO passkeys (credential_id, public_key, login, rp_id, sign_count, transports, label, created_at, last_used_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.id,
+			p.publicKey,
+			p.login,
+			p.rpId,
+			p.counter,
+			JSON.stringify(p.transports),
+			p.label,
+			p.createdAt,
+			p.lastUsedAt,
+		);
+	}
+
+	touch(id: string, counter: number, at: number) {
+		this.store.run(
+			"UPDATE passkeys SET sign_count = ?, last_used_at = ? WHERE credential_id = ?",
+			counter,
+			at,
+			id,
+		);
+	}
+
+	remove(id: string): boolean {
+		return this.store.changes(
+			"DELETE FROM passkeys WHERE credential_id = ?",
+			id,
+		);
+	}
+
+	userHandle(login: string): string {
+		const key = `webauthn_user:${login.toLowerCase()}`;
+		this.store.run(
+			"INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)",
+			key,
+			randomBytes(16).toString("base64url"),
+		);
+		return String(
+			this.store.one("SELECT value FROM meta WHERE key = ?", key)!.value,
+		);
 	}
 }

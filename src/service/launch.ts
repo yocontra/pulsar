@@ -11,6 +11,7 @@ import {
 } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
 import { canonicalJson, sha256hex } from "../canonical.ts";
 import { bundledCliEntry } from "../client.ts";
 import { exec } from "../exec.ts";
@@ -32,7 +33,7 @@ import type {
 	LaunchState,
 } from "../http/wire.ts";
 import { execLsof, processSnapshot } from "../processes.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import { getPath } from "../setup/files.ts";
 import type { Store } from "../store.ts";
 import { capture, newSession, panePid, type TmuxOptions } from "../tmux.ts";
@@ -44,36 +45,14 @@ import type { EventBus } from "./events.ts";
 import { LIMITS } from "./limits.ts";
 import type { Registry } from "./registry.ts";
 import { archiveAddress } from "./session-history.ts";
+import { defined } from "./util.ts";
 import {
 	copyDetectedEnvFiles,
 	detectEnvFiles,
 	runConfiguredSetupCommand,
 } from "./workspace-detect.ts";
 
-/**
- * Starting agents from the app (`agents.launch`, an acting op).
- *
- * The home node starts the harness in a new detached tmux session through
- * the operator's login shell (`$SHELL -lic "exec <harness>"`), so it gets
- * the PATH and environment of a terminal, not the daemon's (launchd and
- * systemd give the daemon a bare one). The app can request provider settings
- * through the managed bridge. The launcher passes no permission bypass flags.
- *
- * The op returns as soon as the request checks out (federation gives a
- * relayed act a few seconds); the launch then goes on here and reports each
- * step as a `launch` event: worktree, starting, waiting, sending, done or
- * failed. The first message goes out only once the agent registered with
- * Pulsar and is ready: typed earlier, a TUI drops it. A dialog in the new
- * terminal (Claude's and Codex's folder trust) is shown as "Waiting in the
- * terminal" and the message waits until the operator answers it on that
- * machine. Nothing is sent on a timeout.
- *
- * A launch on another machine runs on its home node; this node follows it
- * there (`launch.status` reads) and repeats its steps as local events, with
- * pool addresses.
- */
-
-/** What the app can start, and the fixed command that starts it. */
+/** Login-shell command in a new tmux pane; ACP when both pulsar and the binary are in PATH. */
 export const LAUNCH_HARNESSES = Object.fromEntries(
 	launchable.map((h) => [h.id, h]),
 ) as Record<LaunchHarness, (typeof launchable)[number]>;
@@ -159,7 +138,6 @@ function piLocalPath(dir: string, source: string): string {
 	);
 }
 
-/** Respect exact package installs and explicit resource filters in both pi scopes. */
 export async function piExtensionConfigured(dirs: string[], extension: string) {
 	const bundle = await realpath(extension);
 	for (const dir of dirs) {
@@ -195,10 +173,6 @@ export async function piExtensionConfigured(dirs: string[], extension: string) {
 	return false;
 }
 
-/**
- * Dialogs a harness shows in its terminal before it takes a prompt. While
- * one shows, the launch waits for the operator to answer it there.
- */
 const DIALOGS: { re: RegExp; what: string }[] = [
 	{
 		re: /trust (the files in |the contents of )?this (folder|directory)/i,
@@ -209,22 +183,13 @@ const DIALOGS: { re: RegExp; what: string }[] = [
 	{ re: /Yes, I trust this folder/i, what: "folder trust" },
 ];
 
-/** The dialog a pane shows, if any. */
 export function terminalDialog(text: string): string | null {
-	// Only what is on screen now: the last lines, not old scrollback.
 	const tail = text.trimEnd().split("\n").slice(-25).join("\n");
 	return DIALOGS.find((d) => d.re.test(tail))?.what ?? null;
 }
 
-/** The operator's home folder (`~`): HOME, as their shell sees it. */
 const homedir = () => process.env.HOME || osHome();
 
-/**
- * Lists the harnesses a login shell finds, one marked line each
- * (`PULSAR_BIN:<executable>:<path>`), so what rc files print (a banner, a
- * terminal's escape codes on the same line) can't hide one. Constant: no
- * input goes in.
- */
 const PROBE_BINARIES = new Set([
 	"pulsar",
 	...HARNESS_IDS.map((h) => LAUNCH_HARNESSES[h].bin),
@@ -232,12 +197,10 @@ const PROBE_BINARIES = new Set([
 ]);
 const PROBE_SCRIPT = `exec /bin/sh -c 'for c in ${[...PROBE_BINARIES].join(" ")}; do p=$(command -v "$c" 2>/dev/null) && printf "\\nPULSAR_BIN:%s:%s\\n" "$c" "$p"; done; exit 0'`;
 
-/** Terminal escapes: OSC (`ESC ] ... BEL` or `ESC \\`) and CSI sequences. */
 const ESCAPES =
 	// biome-ignore lint/suspicious/noControlCharactersInRegex: escape codes are control characters
 	/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-_]/g;
 
-/** The executables a probe's output lists with an absolute path. */
 export function parseProbe(stdout: string): Set<string> {
 	const ids = new Set<string>();
 	const text = stdout.replace(ESCAPES, "");
@@ -248,7 +211,6 @@ export function parseProbe(stdout: string): Set<string> {
 	return ids;
 }
 
-/** Folder names safe in a path: a branch `feat/x` becomes `feat-x`. */
 function slug(s: string): string {
 	return (
 		s
@@ -262,186 +224,166 @@ const NONCE = /^[A-Za-z0-9_-]{8,64}$/;
 const MAX_PATH = 4096;
 const MAX_REF = 250;
 
-function str(o: Record<string, unknown>, key: string, max: number) {
-	const v = o[key];
-	if (v === undefined) return undefined;
-	if (typeof v !== "string" || v.length > max)
-		throw new RpcError("bad_request", `launch: bad ${key}`);
-	return v;
-}
+const optLaunchStr = (key: string, max: number) =>
+	z
+		.string({ error: `launch: bad ${key}` })
+		.max(max, `launch: bad ${key}`)
+		.optional();
 
-/**
- * Checks launch params as they arrive (a relayed act reaches the home node
- * unchecked). Unknown keys are refused: the challenge covers all of them.
- */
+const LaunchSchema = z.strictObject({
+	nonce: z
+		.string({ error: "launch: bad nonce" })
+		.max(64, "launch: bad nonce")
+		.regex(NONCE, "launch: bad nonce"),
+	cwd: z
+		.string({ error: "launch: bad cwd" })
+		.max(MAX_PATH, "launch: bad cwd")
+		.transform((s) => s.trim())
+		.refine(
+			(s) => !!s && (isAbsolute(s) || s === "~" || s.startsWith("~/")),
+			"launch: the folder must be an absolute path",
+		),
+	harness: z.enum(HARNESS_IDS as [LaunchHarness, ...LaunchHarness[]], {
+		error: "launch: unknown harness",
+	}),
+	workspace: z.enum(["current", "worktree"], {
+		error: "launch: bad workspace",
+	}),
+	shared: z.boolean({ error: "shared must be a boolean" }).optional(),
+	resumeSessionId: optLaunchStr("resumeSessionId", 200),
+	branch: optLaunchStr("branch", MAX_REF),
+	base: optLaunchStr("base", MAX_REF),
+	prompt: optLaunchStr("prompt", LIMITS.maxBody),
+	name: optLaunchStr("name", 80),
+	tags: z
+		.array(z.unknown(), { error: "launch: bad tags" })
+		.max(32, "launch: bad tags")
+		.optional(),
+	native: z
+		.boolean({
+			error: "Native fallback needs a native harness without managed settings",
+		})
+		.optional(),
+	model: optLaunchStr("model", 128),
+	effort: optLaunchStr("effort", 128),
+	profile: optLaunchStr("profile", 128),
+	copyEnv: z.boolean({ error: "copyEnv must be a boolean" }).optional(),
+	parentAgentId: optLaunchStr("parentAgentId", 256),
+	lineageKind: z
+		.enum(["spawn", "fork", "handoff"], { error: "launch: bad lineageKind" })
+		.optional(),
+	checkpointRef: optLaunchStr("checkpointRef", 256),
+});
+
+/** Unknown keys are refused: the WebAuthn challenge signs all of them. */
 export function parseLaunchParams(raw: unknown): LaunchParams {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw))
-		throw new RpcError("bad_request", "launch: params must be an object");
-	const o = raw as Record<string, unknown>;
-	const allowed = new Set([
-		"nonce",
-		"cwd",
-		"harness",
-		"workspace",
-		"shared",
-		"resumeSessionId",
-		"branch",
-		"base",
-		"prompt",
-		"name",
-		"tags",
-		"native",
-		"model",
-		"effort",
-		"profile",
-		"copyEnv",
-		"parentAgentId",
-		"lineageKind",
-		"checkpointRef",
-	]);
-	for (const k of Object.keys(o))
-		if (!allowed.has(k))
-			throw new RpcError("bad_request", `launch: unknown ${k}`);
-	const nonce = str(o, "nonce", 64);
-	if (!nonce || !NONCE.test(nonce))
-		throw new RpcError("bad_request", "launch: bad nonce");
-	const cwd = str(o, "cwd", MAX_PATH)?.trim();
-	if (!cwd || !(isAbsolute(cwd) || cwd === "~" || cwd.startsWith("~/")))
-		throw new RpcError(
+		fail("bad_request", "launch: params must be an object");
+	const res = LaunchSchema.safeParse(raw);
+	if (!res.success) {
+		const issue = res.error.issues[0]!;
+		fail(
 			"bad_request",
-			"launch: the folder must be an absolute path",
+			issue.code === "unrecognized_keys"
+				? `launch: unknown ${issue.keys[0]}`
+				: issue.message,
 		);
-	const harness = o.harness;
-	if (
-		typeof harness !== "string" ||
-		!HARNESS_IDS.includes(harness as LaunchHarness)
-	)
-		throw new RpcError("bad_request", "launch: unknown harness");
-	if (o.shared !== undefined && typeof o.shared !== "boolean")
-		throw new RpcError("bad_request", "shared must be a boolean");
-	const workspace = o.workspace;
-	if (workspace !== "current" && workspace !== "worktree")
-		throw new RpcError("bad_request", "launch: bad workspace");
-	const branch = str(o, "branch", MAX_REF)?.trim() || undefined;
-	const base = str(o, "base", MAX_REF)?.trim() || undefined;
-	if (workspace === "current" && (branch || base))
-		throw new RpcError("bad_request", "launch: a branch needs a new worktree");
+	}
+	const d = res.data;
+	const branch = d.branch?.trim() || undefined;
+	const base = d.base?.trim() || undefined;
+	if (d.workspace === "current" && (branch || base))
+		fail("bad_request", "launch: a branch needs a new worktree");
 	for (const ref of [branch, base])
 		if (ref !== undefined && (ref.startsWith("-") || /[\s\0]/.test(ref)))
-			throw new RpcError("bad_request", `launch: bad branch name ${ref}`);
-	const prompt = str(o, "prompt", LIMITS.maxBody);
-	const name = str(o, "name", 80)?.trim() || undefined;
+			fail("bad_request", `launch: bad branch name ${ref}`);
+	const name = d.name?.trim() || undefined;
 	let tags: string[] | undefined;
-	if (o.tags !== undefined) {
-		if (!Array.isArray(o.tags) || o.tags.length > 32)
-			throw new RpcError("bad_request", "launch: bad tags");
-		const cleaned = o.tags
+	if (d.tags !== undefined) {
+		const cleaned = d.tags
 			.map((t) => (typeof t === "string" ? t.trim().slice(0, 80) : ""))
 			.filter(Boolean);
-		if (cleaned.length !== o.tags.length)
-			throw new RpcError(
-				"bad_request",
-				"launch: tags must be non-empty strings",
-			);
+		if (cleaned.length !== d.tags.length)
+			fail("bad_request", "launch: tags must be non-empty strings");
 		if (cleaned.length) tags = [...new Set(cleaned)];
 	}
-	const model = str(o, "model", 128);
-	const effort = str(o, "effort", 128);
-	const native = o.native === true;
 	if (
-		o.native !== undefined &&
-		(!native ||
-			"managed" in LAUNCH_HARNESSES[harness as LaunchHarness] ||
-			o.resumeSessionId !== undefined ||
-			model ||
-			effort)
+		d.native !== undefined &&
+		(!d.native ||
+			"managed" in LAUNCH_HARNESSES[d.harness] ||
+			d.resumeSessionId !== undefined ||
+			d.model ||
+			d.effort)
 	)
-		throw new RpcError(
+		fail(
 			"bad_request",
 			"Native fallback needs a native harness without managed settings",
 		);
-	for (const [key, value] of Object.entries({ model, effort })) {
+	for (const [key, value] of [
+		["model", d.model],
+		["effort", d.effort],
+	] as const) {
 		if (
 			value !== undefined &&
 			(!validAcpModeId(value) || value !== value.trim())
 		)
-			throw new RpcError("bad_request", `launch: bad ${key}`);
+			fail("bad_request", `launch: bad ${key}`);
 	}
-	if ((model || effort) && !preferredAcpBinary(harness as LaunchHarness))
-		throw new RpcError(
-			"bad_request",
-			"First-turn settings require a managed ACP launch",
-		);
-	if (o.copyEnv !== undefined && typeof o.copyEnv !== "boolean")
-		throw new RpcError("bad_request", "copyEnv must be a boolean");
-	const profile = str(o, "profile", 128)?.trim() || undefined;
-	const parentAgentId = str(o, "parentAgentId", 256)?.trim() || undefined;
-	const rawLineageKind = str(o, "lineageKind", 32);
-	const checkpointRef = str(o, "checkpointRef", 256)?.trim() || undefined;
+	if ((d.model || d.effort) && !preferredAcpBinary(d.harness))
+		fail("bad_request", "First-turn settings require a managed ACP launch");
+	const profile = d.profile?.trim() || undefined;
+	const parentAgentId = d.parentAgentId?.trim() || undefined;
+	const checkpointRef = d.checkpointRef?.trim() || undefined;
 	if (
-		rawLineageKind !== undefined &&
-		rawLineageKind !== "spawn" &&
-		rawLineageKind !== "fork" &&
-		rawLineageKind !== "handoff"
-	)
-		throw new RpcError("bad_request", "launch: bad lineageKind");
-	const resumeSessionId = str(o, "resumeSessionId", 200);
-	if (
-		resumeSessionId !== undefined &&
-		(workspace !== "current" ||
-			prompt ||
+		d.resumeSessionId !== undefined &&
+		(d.workspace !== "current" ||
+			d.prompt ||
 			name ||
-			model ||
-			effort ||
-			!resumeSessionId ||
-			resumeSessionId.includes("%2F") ||
-			/\p{Cc}/u.test(resumeSessionId) ||
-			(!ACP_BINARIES.has(harness as LaunchHarness) &&
-				!driverFor(harness)?.nativeResume?.valid(resumeSessionId)))
+			d.model ||
+			d.effort ||
+			!d.resumeSessionId ||
+			d.resumeSessionId.includes("%2F") ||
+			/\p{Cc}/u.test(d.resumeSessionId) ||
+			(!ACP_BINARIES.has(d.harness) &&
+				!driverFor(d.harness)?.nativeResume?.valid(d.resumeSessionId)))
 	)
-		throw new RpcError(
+		fail(
 			"bad_request",
 			"Cannot resume this session with the requested launch options",
 		);
 	return {
-		nonce,
-		cwd,
-		harness: harness as LaunchHarness,
-		workspace,
-		...(o.shared === true && { shared: true }),
-		...(native && { native: true }),
-		...(resumeSessionId ? { resumeSessionId } : {}),
-		...(branch ? { branch } : {}),
-		...(base ? { base } : {}),
-		...(prompt?.trim() ? { prompt } : {}),
-		...(name ? { name } : {}),
-		...(tags ? { tags } : {}),
-		...(model ? { model } : {}),
-		...(effort ? { effort } : {}),
-		...(profile ? { profile } : {}),
-		...(o.copyEnv !== undefined ? { copyEnv: o.copyEnv as boolean } : {}),
-		...(parentAgentId ? { parentAgentId } : {}),
-		...(rawLineageKind ? { lineageKind: rawLineageKind } : {}),
-		...(checkpointRef ? { checkpointRef } : {}),
+		nonce: d.nonce,
+		cwd: d.cwd,
+		harness: d.harness,
+		workspace: d.workspace,
+		...defined({
+			shared: d.shared === true ? true : undefined,
+			native: d.native === true ? (true as const) : undefined,
+			resumeSessionId: d.resumeSessionId || undefined,
+			branch,
+			base,
+			prompt: d.prompt?.trim() ? d.prompt : undefined,
+			name,
+			tags,
+			model: d.model || undefined,
+			effort: d.effort || undefined,
+			profile,
+			copyEnv: d.copyEnv,
+			parentAgentId,
+			lineageKind: d.lineageKind,
+			checkpointRef,
+		}),
 	};
 }
 
-/** What the launcher reads and how long it waits (tests shorten them). */
 export interface LaunchTiming {
 	pollMs: number;
-	/** From start until the agent must be ready (no dialog showing). */
 	readyMs: number;
-	/** How long a dialog in the terminal may wait for the operator. */
 	terminalMs: number;
-	/** Unchanged pane reads before an agent with no status counts as ready. */
 	quietPolls: number;
-	/** A finished launch stays readable this long. */
 	keepMs: number;
-	/** How often a launch on another machine is read there. */
 	followMs: number;
-	/** How long the login shell may take to list installed harnesses. */
 	probeMs: number;
-	/** How long a read waits for it (under a relayed read's time limit). */
 	probeWaitMs: number;
 }
 
@@ -456,7 +398,6 @@ const TIMING: LaunchTiming = {
 	probeWaitMs: 5000,
 };
 
-/** A read the home node answers for another node (federation `launch.*`). */
 export type LaunchRead =
 	| { op: "launch.status"; id: string }
 	| { op: "launch.receipt"; nonce: string }
@@ -470,7 +411,6 @@ export interface LaunchDeps {
 	acting: Acting;
 	machineId: () => string;
 	machine: () => string;
-	/** Sends the first message as the operator; the receipt state it got. */
 	send: (
 		user: VerifiedUser,
 		agentId: string,
@@ -478,22 +418,14 @@ export interface LaunchDeps {
 		confirm?: boolean,
 	) => Promise<ReceiptState | null>;
 	commands?: (id: string) => Promise<CommandCatalog>;
-	/**
-	 * The launched agent showed up (a local id here; a pool address for a
-	 * launch followed on another machine): the operator started it, so its
-	 * finished and failed turns are worth a notification.
-	 */
 	onAgent?: (agentId: string) => void;
 	shareAgent?: (agent: Agent, user: VerifiedUser) => void;
 	onWorktreeCreated?: (
 		worktreePath: string,
 		checkpointRef: string,
 	) => Promise<void>;
-	/** Tests: a private tmux server (`-L`). */
 	tmux?: TmuxOptions;
-	/** Tests: the login shell (default: the operator's, from the passwd entry). */
 	shell?: string;
-	/** Tests: the command a harness starts with (default `exec <bin>`). */
 	command?: (h: LaunchHarness, resumeArgs?: string[]) => string;
 	savedSession?: (id: string) => Agent | undefined;
 	timing?: Partial<LaunchTiming>;
@@ -727,10 +659,7 @@ export class Launches {
 		const busy = this.starting.get(id);
 		const previousDigest = held?.digest ?? busy?.digest;
 		if (previousDigest && previousDigest !== digest)
-			throw new RpcError(
-				"conflict",
-				"This request ID belongs to a different launch",
-			);
+			fail("conflict", "This request ID belongs to a different launch");
 		if (held) return Promise.resolve({ ...this.get(id)! });
 		if (busy) return busy.promise;
 		const { params: p, profileTags, setupCmd } = this.applyProfile(parsed);
@@ -753,7 +682,7 @@ export class Launches {
 	} {
 		const profile = p.profile ? this.d.store.getProfile(p.profile) : null;
 		if (p.profile && !profile)
-			throw new RpcError("not_found", `No launch profile "${p.profile}"`);
+			fail("not_found", `No launch profile "${p.profile}"`);
 		if (!profile) return { params: p, profileTags: [], setupCmd: null };
 		const workspace =
 			p.workspace === "worktree" || profile.worktree ? "worktree" : "current";
@@ -766,14 +695,18 @@ export class Launches {
 			params: {
 				...p,
 				workspace,
-				...(p.copyEnv === undefined ? { copyEnv: profile.copyEnv } : {}),
-				...(canSettings && !p.model && profile.model
-					? { model: profile.model }
-					: {}),
-				...(canSettings && !p.effort && profile.effort
-					? { effort: profile.effort }
-					: {}),
-				...(mergedPrompt ? { prompt: mergedPrompt } : {}),
+				...defined({
+					copyEnv: p.copyEnv === undefined ? profile.copyEnv : undefined,
+					model:
+						canSettings && !p.model && profile.model
+							? profile.model
+							: undefined,
+					effort:
+						canSettings && !p.effort && profile.effort
+							? profile.effort
+							: undefined,
+					prompt: mergedPrompt || undefined,
+				}),
 			},
 			profileTags: profile.tags,
 			setupCmd: profile.setupCmd,
@@ -789,7 +722,7 @@ export class Launches {
 		const active = this.d.registry
 			.all()
 			.some((a) => a.status !== "gone" && archiveAddress(a) === key);
-		if (active) throw new RpcError("conflict", "This session is already open");
+		if (active) fail("conflict", "This session is already open");
 		const known = this.d.savedSession?.(key);
 		let original = known?.cwd;
 		let resume: Resume;
@@ -800,7 +733,7 @@ export class Launches {
 				known.meta.acpResume !== "1" ||
 				!ACP_BINARIES.has(harness)
 			)
-				throw new RpcError(
+				fail(
 					"bad_request",
 					"This provider did not advertise ACP resume or load",
 				);
@@ -808,22 +741,13 @@ export class Launches {
 		} else {
 			const driver = driverFor(harness);
 			if (!driver?.nativeResume?.valid(id))
-				throw new RpcError(
-					"bad_request",
-					"This session cannot resume with its native CLI",
-				);
+				fail("bad_request", "This session cannot resume with its native CLI");
 			const saved = await driver.readSession?.(id);
 			if (!saved)
-				throw new RpcError(
-					"not_found",
-					"The native session is no longer available",
-				);
+				fail("not_found", "The native session is no longer available");
 			const args = driver.nativeResume.args(id, saved);
 			if (!args)
-				throw new RpcError(
-					"bad_request",
-					"No exact native session file is available",
-				);
+				fail("bad_request", "No exact native session file is available");
 			original = saved.cwd ?? original;
 			let loaded: "busy" | "idle" | null | undefined;
 			try {
@@ -831,13 +755,12 @@ export class Launches {
 					? await driver.nativeResume.loaded?.(id, original)
 					: undefined;
 			} catch {
-				throw new RpcError(
+				fail(
 					"unavailable",
 					"Could not check whether the native session is already open",
 				);
 			}
-			if (loaded)
-				throw new RpcError("conflict", "This session is already open");
+			if (loaded) fail("conflict", "This session is already open");
 			const scanned = (await driver.scan?.sessions()) ?? [];
 			const rows = Array.isArray(scanned) ? scanned : scanned.sessions;
 			if (!driver.scan && saved.sessionFile) {
@@ -846,20 +769,17 @@ export class Launches {
 					lane: "user",
 				});
 				if (open.stdout.trim())
-					throw new RpcError(
-						"conflict",
-						"The native session file is still open",
-					);
+					fail("conflict", "The native session file is still open");
 				if (open.code !== 1 || open.timedOut)
-					throw new RpcError(
+					fail(
 						"unavailable",
 						"Could not check whether the native session file is open",
 					);
 			}
 			if (rows.some((row) => row.sessionId === id))
-				throw new RpcError("conflict", "This session is already open");
+				fail("conflict", "This session is already open");
 			if (!Array.isArray(scanned))
-				throw new RpcError(
+				fail(
 					"unavailable",
 					"Could not check whether the native session is already open",
 				);
@@ -874,17 +794,14 @@ export class Launches {
 						(row.meta.sessionFrom === "folder" && row.cwd === original),
 				)
 			)
-				throw new RpcError(
+				fail(
 					"conflict",
 					"The harness has an open session whose identity is still unknown",
 				);
 			resume = { args, acp: false, sessionFile: saved.sessionFile };
 		}
 		if (!original || (await this.folder(original)) !== cwd)
-			throw new RpcError(
-				"bad_request",
-				"Resume this session in its original folder",
-			);
+			fail("bad_request", "Resume this session in its original folder");
 		return resume;
 	}
 
@@ -900,10 +817,7 @@ export class Launches {
 
 		const cwd = await this.folder(p.cwd);
 		if (p.native && !(await this.verifyNative(p.harness, cwd)))
-			throw new RpcError(
-				"bad_request",
-				"The native harness is unavailable in this folder",
-			);
+			fail("bad_request", "The native harness is unavailable in this folder");
 		const resume = p.resumeSessionId
 			? await this.prepareResume(p.harness, p.resumeSessionId, cwd)
 			: undefined;
@@ -916,21 +830,18 @@ export class Launches {
 		} | null = null;
 		if (p.workspace === "worktree") {
 			const root = await worktreeRoot(cwd);
-			if (!root)
-				throw new RpcError("bad_request", `${cwd} is not in a git repo`);
+			if (!root) fail("bad_request", `${cwd} is not in a git repo`);
 			const branch = p.branch ?? `pulsar/${p.harness}-${id}`;
 			const fmt = await runGit(root, ["check-ref-format", "--branch", branch], {
 				mode: "read",
 			});
-			if (!fmt.ok)
-				throw new RpcError("bad_request", `not a valid branch name: ${branch}`);
+			if (!fmt.ok) fail("bad_request", `not a valid branch name: ${branch}`);
 			const exists = await runGit(
 				root,
 				["show-ref", "--verify", "--quiet", `refs/heads/${branch}`],
 				{ mode: "read" },
 			);
-			if (exists.ok)
-				throw new RpcError("bad_request", `branch ${branch} already exists`);
+			if (exists.ok) fail("bad_request", `branch ${branch} already exists`);
 			const base = p.base ?? "HEAD";
 			const ok = await runGit(
 				root,
@@ -943,11 +854,9 @@ export class Launches {
 				],
 				{ mode: "read" },
 			);
-			if (!ok.ok)
-				throw new RpcError("bad_request", `no branch or commit ${base}`);
+			if (!ok.ok) fail("bad_request", `no branch or commit ${base}`);
 			const path = join(dirname(root), `${basename(root)}-${slug(branch)}`);
-			if (await exists_(path))
-				throw new RpcError("bad_request", `${path} already exists`);
+			if (await exists_(path)) fail("bad_request", `${path} already exists`);
 			worktree = { root, path, branch, base };
 			dir = join(path, relative(root, cwd));
 		}
@@ -996,7 +905,6 @@ export class Launches {
 		return { ...state };
 	}
 
-	/** `~` and `~/x` on this machine; must be an existing folder. */
 	private async folder(raw: string): Promise<string> {
 		const cwd =
 			raw === "~"
@@ -1008,14 +916,9 @@ export class Launches {
 		try {
 			s = await stat(cwd);
 		} catch {
-			throw new RpcError(
-				"not_found",
-				`no folder ${cwd} on ${this.d.machine()}`,
-			);
+			fail("not_found", `no folder ${cwd} on ${this.d.machine()}`);
 		}
-		if (!s.isDirectory())
-			throw new RpcError("bad_request", `${cwd} is not a folder`);
-		// Real path: git's worktree root is one, and agents report theirs.
+		if (!s.isDirectory()) fail("bad_request", `${cwd} is not a folder`);
 		return realpath(cwd).catch(() => cwd);
 	}
 
@@ -1182,10 +1085,13 @@ export class Launches {
 					agent.meta.tmux = pane;
 				if (agent.id !== s.agentId) this.d.onAgent?.(agent.id);
 				if (!named && (run.params.name || launchTags.length > 0)) {
-					this.d.registry.setIdentity(agent, {
-						...(run.params.name ? { name: run.params.name } : {}),
-						...(launchTags.length > 0 ? { tagsAdd: launchTags } : {}),
-					});
+					this.d.registry.setIdentity(
+						agent,
+						defined({
+							name: run.params.name || undefined,
+							tagsAdd: launchTags.length > 0 ? launchTags : undefined,
+						}),
+					);
 					named = true;
 				}
 				if (!lineageRecorded && run.params.parentAgentId) {
@@ -1291,11 +1197,6 @@ export class Launches {
 		this.audit(user, run, true, null);
 	}
 
-	/**
-	 * The new agent: its process is the pane's (the login shell exec'd into
-	 * the harness) or under it; else, with no pid, one that registered in
-	 * that folder since the launch started.
-	 */
 	private async match(
 		s: LaunchState,
 		shellPid: number | null,
@@ -1463,7 +1364,7 @@ export class Launches {
 				harness: s.harness,
 				cwd: s.cwd,
 				session: s.session,
-				...(error ? { error } : {}),
+				...defined({ error: error || undefined }),
 			}),
 			ok,
 		});
@@ -1600,14 +1501,13 @@ export class Launches {
 		req: LaunchRead,
 	): Promise<unknown> {
 		if (principal.kind !== "human")
-			throw new RpcError("forbidden", "only the human operator starts agents");
+			fail("forbidden", "only the human operator starts agents");
 		const m = machine ?? "";
 		if (this.isHere(m)) return this.readHere(principal, req);
 		const pool = this.d.registry.pool;
 		const id = this.peerId(m);
-		if (!pool || !id) throw new RpcError("not_found", `no machine ${m}`);
-		if (!pool.launchRead)
-			throw new RpcError("unreachable", "no other machines are linked");
+		if (!pool || !id) fail("not_found", `no machine ${m}`);
+		if (!pool.launchRead) fail("unreachable", "no other machines are linked");
 		const r = await pool.launchRead(id, req, principal);
 		if (req.op === "launch.status" || req.op === "launch.receipt") {
 			if (r === null) return null;
@@ -1619,28 +1519,25 @@ export class Launches {
 	/** The home node's answer to a read (federation receiver, and here). */
 	async readHere(principal: Principal, req: LaunchRead): Promise<unknown> {
 		if (principal.kind !== "human")
-			throw new RpcError("forbidden", "only the human operator starts agents");
+			fail("forbidden", "only the human operator starts agents");
 		switch (req.op) {
 			case "launch.status": {
 				const s = this.get(String(req.id));
-				if (!s || s.id.includes("/"))
-					throw new RpcError("not_found", `no launch ${req.id}`);
+				if (!s || s.id.includes("/")) fail("not_found", `no launch ${req.id}`);
 				return s;
 			}
 			case "launch.receipt":
-				if (!NONCE.test(req.nonce))
-					throw new RpcError("bad_request", "launch: bad nonce");
+				if (!NONCE.test(req.nonce)) fail("bad_request", "launch: bad nonce");
 				return this.get(launchId(principal.login, req.nonce));
 			case "launch.options":
 				return this.options();
 			case "launch.refs":
 				return this.refs(String(req.cwd).slice(0, MAX_PATH));
 			default:
-				throw new RpcError("bad_request", "unknown launch read");
+				fail("bad_request", "unknown launch read");
 		}
 	}
 
-	/** Folders agents ran in here, and which harnesses are installed. */
 	async options(cwd?: string): Promise<LaunchOptions> {
 		const by = new Map<string, LaunchProject>();
 		const note = (path: string, live: boolean, at: number) => {
@@ -1670,13 +1567,11 @@ export class Launches {
 			home: homedir(),
 			projects,
 			checked: installed !== null,
-			...(cwd
-				? {
-						envFiles: await detectEnvFiles(
-							await this.folder(cwd).catch(() => cwd),
-						),
-					}
-				: {}),
+			...defined({
+				envFiles: cwd
+					? await detectEnvFiles(await this.folder(cwd).catch(() => cwd))
+					: undefined,
+			}),
 			harnesses: await Promise.all(
 				HARNESS_IDS.map(async (id) => {
 					const entry = LAUNCH_HARNESSES[id];
@@ -1691,8 +1586,10 @@ export class Launches {
 						id,
 						label: entry.label,
 						installed: mode !== undefined,
-						...(mode ? { mode } : {}),
-						...(acp ? { settings: await this.settingHints(id) } : {}),
+						...defined({
+							mode,
+							settings: acp ? await this.settingHints(id) : undefined,
+						}),
 					};
 				}),
 			),
@@ -1732,15 +1629,6 @@ export class Launches {
 		return hints;
 	}
 
-	/**
-	 * Harnesses a login shell finds (the daemon's own PATH is not the
-	 * operator's). Cached for a few minutes.
-	 */
-	/**
-	 * What a login shell finds, or null while it is still looking. A read
-	 * waits up to `probeWaitMs`; the shell itself may take `probeMs` (a
-	 * cold rc file), and its answer is kept once it finishes.
-	 */
 	private async installed(): Promise<Set<string> | null> {
 		const c = this.harnessCache;
 		if (c && Date.now() - c.at < 5 * 60_000) return c.ids;
@@ -1788,7 +1676,6 @@ export class Launches {
 		return parseProbe(r.stdout);
 	}
 
-	/** Branches of the repo that holds `cwd` (newest first). */
 	async refs(raw: string): Promise<LaunchRefs> {
 		let cwd: string;
 		try {

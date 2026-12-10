@@ -1,11 +1,3 @@
-/**
- * Runs `agents.inspect` (the `inspect_agent` tool, `pulsar inspect`,
- * `GET /agents/:id/inspect`): reads the source agent's transcript and git on
- * its home node, and renders one view (src/service/inspect.ts). A remote
- * source is read on its own node (fed action `agents.inspect`); its files
- * travel back in 1 MB parts (`agents.inspect.part`) and are written on the
- * caller's machine.
- */
 import { createHash, randomBytes } from "node:crypto";
 import {
 	mkdir,
@@ -25,7 +17,7 @@ import type {
 	CommitAttribution,
 	TurnCheckpoint,
 } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail, RpcError } from "../rpc.ts";
 import { todos } from "../transcripts/describe.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
 import type { Principal } from "./caller.ts";
@@ -54,53 +46,40 @@ import {
 	transcriptMarkdown,
 	turnsText,
 } from "./inspect.ts";
+import { defined, safeJsonParse } from "./util.ts";
 import { WORK_PATCH_MAX, type WorkPatch } from "./work-patch.ts";
 
-/** What a caller asks for (the op's params, checked). */
 export interface InspectInput {
 	view: InspectView;
 	turns?: number;
 	since?: string;
 	refresh?: boolean;
 	note?: string;
-	/** A terminal caller's folder (the CLI's cwd), for the restore recipe. */
 	cwd?: string;
-	/** Explicit surface override (the CLI sends `"cli"` even when run under an agent shell). */
 	surface?: InspectSurface;
-	/** Document to search/read inline without touching files on disk. */
 	file?: "transcript" | "diff";
 	search?: string;
 	offset?: number;
 	limit?: number;
 }
 
-/** Files of one `view=files` answer, by name. */
 const PARTS = ["transcript.md", "commits.patch", "uncommitted.patch"] as const;
 type PartName = (typeof PARTS)[number];
-/** Bytes of one part frame between nodes. */
 export const INSPECT_PART_BYTES = 1024 * 1024;
-/** Files younger than this are reused without `refresh`. */
 const REUSE_MS = 30_000;
-/** Inspect folders older than this are deleted. */
 const KEEP_MS = 7 * 24 * 3600_000;
-/** A home node keeps files it serves to a peer this long. */
 const SERVED_MS = 10 * 60_000;
 
-/** A built `view=files` answer on the source's home node. */
 interface Built {
 	transcript: string;
 	complete: boolean;
 	work: WorkPatch | null;
-	/** Set when git failed: the patch is missing for that reason, not for lack of a repository. */
 	workFailed?: string;
 }
 
 export interface InspectorDeps {
-	/** This machine's name. */
 	machine: () => string;
-	/** Whether an address is another machine's agent. */
 	isRemote: (id: string) => boolean;
-	/** An agent by id or name, as `as` may see it; undefined when none. */
 	resolve: (ref: string, as: Principal) => string | undefined;
 	row: (as: Principal, id: string) => Promise<AgentRow>;
 	page: (
@@ -108,24 +87,18 @@ export interface InspectorDeps {
 		cursor: string | null,
 	) => Promise<{ events: TranscriptEvent[]; cursor: string | null }>;
 	changes: (id: string) => Promise<ChangesSummary | null>;
-	/** The first request in the agent's transcript, read from its start. */
 	firstRequest?: (id: string) => Promise<string | null>;
-	/** Commit summaries between merge-base with the default branch and HEAD. */
 	branchCommits?: (cwd: string, mergeBase: string) => Promise<string[]>;
-	/** Other live agents working in the same repository/worktree root. */
 	sameFolderPeers?: (
 		as: Principal,
 		row: AgentRow,
 	) => Promise<Array<{ id: string; name: string; state: string }>>;
 	workPatch: (cwd: string) => Promise<WorkPatch | null>;
-	/** The caller's own folder (an agent's cwd), for the restore recipe. */
 	callerCwd: (as: Principal) => string | null;
-	/** Turn checkpoints & attributed commits recorded for an agent. */
 	checkpoints?: (id: string) => {
 		checkpoints: TurnCheckpoint[];
 		commits: CommitAttribution[];
 	};
-	/** `<tmpdir>/pulsar-inspect-<uid>` (or test override). */
 	dir: () => string;
 	remote?: {
 		inspect(
@@ -143,55 +116,52 @@ export interface InspectorDeps {
 	};
 }
 
-/** What a home node sends back for a peer's `agents.inspect`. */
 export interface RemoteAnswer {
 	result: InspectResult;
-	/** `view=files`: the parts to fetch with this token. */
 	token?: string;
 	parts?: { name: PartName; bytes: number; lines: number }[];
 	note?: string;
 }
 
-/** Checks the op's raw params. */
 export function inspectInput(p: Record<string, unknown>): InspectInput {
+	const numOpt = (v: unknown, name: string) => {
+		if (v === undefined) return undefined;
+		const n = Number(v);
+		if (!Number.isFinite(n)) fail("bad_request", `${name} must be a number`);
+		return n;
+	};
 	const view = p.view ?? "summary";
 	if (!INSPECT_VIEWS.includes(view as InspectView))
-		throw new RpcError(
-			"bad_request",
-			`view must be one of ${INSPECT_VIEWS.join(", ")}`,
-		);
-	const turns = p.turns === undefined ? undefined : Number(p.turns);
-	if (turns !== undefined && !Number.isFinite(turns))
-		throw new RpcError("bad_request", "turns must be a number");
+		fail("bad_request", `view must be one of ${INSPECT_VIEWS.join(", ")}`);
 	const file = p.file;
 	if (file !== undefined && file !== "transcript" && file !== "diff")
-		throw new RpcError("bad_request", "file must be transcript or diff");
-	const offset = p.offset === undefined ? undefined : Number(p.offset);
-	if (offset !== undefined && !Number.isFinite(offset))
-		throw new RpcError("bad_request", "offset must be a number");
-	const limit = p.limit === undefined ? undefined : Number(p.limit);
-	if (limit !== undefined && !Number.isFinite(limit))
-		throw new RpcError("bad_request", "limit must be a number");
+		fail("bad_request", "file must be transcript or diff");
 	return {
 		view: view as InspectView,
-		...(turns !== undefined ? { turns } : {}),
-		...(typeof p.since === "string" && p.since
-			? { since: p.since.slice(0, 600) }
-			: {}),
-		...(p.refresh === true ? { refresh: true } : {}),
-		...(typeof p.note === "string" && p.note.trim()
-			? { note: p.note.slice(0, 600) }
-			: {}),
-		...(typeof p.cwd === "string" && isAbsolute(p.cwd) && p.cwd.length < 4096
-			? { cwd: p.cwd }
-			: {}),
-		...(p.surface === "cli" ? { surface: "cli" as const } : {}),
-		...(file ? { file } : {}),
-		...(typeof p.search === "string" && p.search.trim()
-			? { search: p.search.trim().slice(0, 200) }
-			: {}),
-		...(offset !== undefined ? { offset } : {}),
-		...(limit !== undefined ? { limit } : {}),
+		...defined({
+			turns: numOpt(p.turns, "turns"),
+			since:
+				typeof p.since === "string" && p.since
+					? p.since.slice(0, 600)
+					: undefined,
+			refresh: p.refresh === true ? true : undefined,
+			note:
+				typeof p.note === "string" && p.note.trim()
+					? p.note.slice(0, 600)
+					: undefined,
+			cwd:
+				typeof p.cwd === "string" && isAbsolute(p.cwd) && p.cwd.length < 4096
+					? p.cwd
+					: undefined,
+			surface: p.surface === "cli" ? ("cli" as const) : undefined,
+			file: file as InspectInput["file"],
+			search:
+				typeof p.search === "string" && p.search.trim()
+					? p.search.trim().slice(0, 200)
+					: undefined,
+			offset: numOpt(p.offset, "offset"),
+			limit: numOpt(p.limit, "limit"),
+		}),
 	};
 }
 
@@ -215,8 +185,27 @@ async function clearParts(dir: string) {
 	for (const name of PARTS) await rm(join(dir, name), { force: true });
 }
 
+const isInline = (input: InspectInput) =>
+	input.view !== "files" ||
+	input.search !== undefined ||
+	input.offset !== undefined;
+
+async function pruneOldDirs(
+	root: string,
+	maxAgeMs: number,
+	skip?: Set<string>,
+) {
+	const now = Date.now();
+	for (const name of await readdir(root).catch(() => [] as string[])) {
+		if (skip?.has(name)) continue;
+		const dir = join(root, name);
+		const s = await stat(dir).catch(() => null);
+		if (s && now - s.mtimeMs > maxAgeMs)
+			await rm(dir, { recursive: true, force: true });
+	}
+}
+
 export class Inspector {
-	/** Files built for peers, by token, with the parts not yet read to the end. */
 	private served = new Map<
 		string,
 		{ dir: string; at: number; left: Set<string> }
@@ -228,28 +217,22 @@ export class Inspector {
 		this.d = deps;
 	}
 
-	/** `agents.inspect {agent, view?, turns?, since?, refresh?, note?}` for a local caller. */
 	async inspect(
 		as: Principal,
 		ref: string,
 		input: InspectInput,
 	): Promise<InspectResult> {
 		const id = this.d.resolve(ref, as);
-		if (!id) throw new RpcError("not_found", `no agent ${ref}`);
+		if (!id) fail("not_found", `no agent ${ref}`);
 		if (this.d.isRemote(id)) return this.remoteInspect(as, id, input);
 		const row = await this.d.row(as, id);
 		const place = await this.place(as, row, input);
 		const surface = surfaceOf(as, input);
-		if (
-			input.view !== "files" ||
-			input.search !== undefined ||
-			input.offset !== undefined
-		)
+		if (isInline(input))
 			return this.render(as, row, input, place, false, surface);
 		return this.localFiles(as, row, input, place, surface);
 	}
 
-	/** A peer's `agents.inspect` for one of this node's agents. */
 	async forPeer(
 		as: Principal,
 		id: string,
@@ -257,11 +240,7 @@ export class Inspector {
 	): Promise<RemoteAnswer> {
 		const row = await this.d.row(as, id);
 		const surface = surfaceOf(as, input);
-		if (
-			input.view !== "files" ||
-			input.search !== undefined ||
-			input.offset !== undefined
-		)
+		if (isInline(input))
 			return {
 				result: await this.render(
 					as,
@@ -300,7 +279,6 @@ export class Inspector {
 		};
 	}
 
-	/** One part frame of files built for a peer. */
 	async part(
 		token: string,
 		name: string,
@@ -308,9 +286,9 @@ export class Inspector {
 	): Promise<{ data: string; bytes: number }> {
 		const served = this.served.get(token);
 		if (!served || !PARTS.includes(name as PartName))
-			throw new RpcError("not_found", "those inspect files expired; ask again");
+			fail("not_found", "those inspect files expired; ask again");
 		const file = await open(join(served.dir, name)).catch(() => null);
-		if (!file) throw new RpcError("not_found", `no ${name}`);
+		if (!file) fail("not_found", `no ${name}`);
 		const start = Math.max(0, Math.floor(offset) || 0);
 		const end = start + INSPECT_PART_BYTES;
 		let size: number;
@@ -348,7 +326,7 @@ export class Inspector {
 			stateSince: row.stateSince,
 			activity: row.activity,
 			parent: row.id.includes("/sub:") ? row.id.split("/sub:")[0] : null,
-			...(handedOffTo ? { handedOffTo } : {}),
+			...defined({ handedOffTo: handedOffTo || undefined }),
 		};
 	}
 
@@ -368,10 +346,6 @@ export class Inspector {
 		return a && a === b ? "same-folder" : "same-machine";
 	}
 
-	/**
-	 * Transcript events, oldest first: pages newest-first until `chars` of text
-	 * or (for summary and turns) enough requests to fill the view.
-	 */
 	private async events(
 		id: string,
 		o: { chars: number; requests?: number; since?: string },
@@ -573,7 +547,6 @@ export class Inspector {
 		};
 	}
 
-	/** The transcript and the work, built on the source's home node. */
 	private async build(row: AgentRow, remote: boolean): Promise<Built> {
 		const { events, complete } = row.hasTranscript
 			? await this.events(row.id, { chars: INSPECT_LIMITS.readChars })
@@ -616,7 +589,6 @@ export class Inspector {
 		return out;
 	}
 
-	/** What the files are and how to use the patches. */
 	private filesNote(t: InspectTarget, b: Built, place: Place): string {
 		const w = b.work;
 		const parts: string[] = [];
@@ -683,7 +655,6 @@ export class Inspector {
 		);
 	}
 
-	/** A `view=files` answer for files already in the caller's folder. */
 	private filesResult(
 		agent: string,
 		name: string,
@@ -701,7 +672,7 @@ export class Inspector {
 			files,
 			text: this.filesText(agent, name, files, note, at, reused, surface),
 			cursor: null,
-			...(cwd !== undefined ? { cwd } : {}),
+			...defined({ cwd }),
 		};
 	}
 
@@ -748,13 +719,10 @@ export class Inspector {
 		input: InspectInput,
 	): Promise<InspectResult> {
 		const remote = this.d.remote;
-		if (!remote) throw new RpcError("not_found", `no agent ${address}`);
+		if (!remote) fail("not_found", `no agent ${address}`);
 		const machine = address.slice(0, address.indexOf("/"));
 		const surface = surfaceOf(as, input);
-		const wantsFiles =
-			input.view === "files" &&
-			input.search === undefined &&
-			input.offset === undefined;
+		const wantsFiles = !isInline(input);
 		let dir: string | undefined;
 		if (wantsFiles) {
 			dir = await this.callerDir(as, address);
@@ -779,7 +747,7 @@ export class Inspector {
 				e.code === "unsupported" &&
 				e.message.includes("agents.inspect")
 			)
-				throw new RpcError(
+				fail(
 					"unsupported",
 					`the Pulsar on ${machine} is too old to inspect its agents; update it there (pulsar update)`,
 				);
@@ -799,7 +767,7 @@ export class Inspector {
 				got += data.length;
 			}
 			if (got !== part.bytes)
-				throw new RpcError(
+				fail(
 					"unreachable",
 					`${part.name} from ${machine} arrived incomplete (${got} of ${part.bytes} bytes); ask again`,
 				);
@@ -824,7 +792,6 @@ export class Inspector {
 		};
 	}
 
-	/** `<inspectDir>/<caller>/<source>/`, made private; old folders are swept first. */
 	private async callerDir(as: Principal, source: string): Promise<string> {
 		await this.sweep();
 		const dir = join(this.d.dir(), callerKey(as), safe(source));
@@ -851,16 +818,21 @@ export class Inspector {
 		note: string;
 		name?: string;
 	} | null> {
-		try {
-			const m = JSON.parse(await readFile(join(dir, "manifest.json"), "utf8"));
-			if (typeof m.at !== "number" || Date.now() - m.at > REUSE_MS) return null;
-			return m;
-		} catch {
-			return null;
-		}
+		const m = await readFile(join(dir, "manifest.json"), "utf8")
+			.then((s) =>
+				safeJsonParse<{
+					at?: unknown;
+					files: InspectFile[];
+					note: string;
+					name?: string;
+				}>(s),
+			)
+			.catch(() => null);
+		return m && typeof m.at === "number" && Date.now() - m.at <= REUSE_MS
+			? (m as { at: number; files: InspectFile[]; note: string; name?: string })
+			: null;
 	}
 
-	/** Deletes caller folders older than a week (once an hour at most). */
 	private sweptAt = 0;
 	private async sweep() {
 		if (Date.now() - this.sweptAt < 3600_000) return;
@@ -868,32 +840,17 @@ export class Inspector {
 		await this.sweepServed();
 		const root = this.d.dir();
 		for (const caller of await readdir(root).catch(() => [] as string[])) {
-			if (caller === "served") continue;
-			for (const source of await readdir(join(root, caller)).catch(
-				() => [] as string[],
-			)) {
-				const dir = join(root, caller, source);
-				const s = await stat(dir).catch(() => null);
-				if (s && Date.now() - s.mtimeMs > KEEP_MS)
-					await rm(dir, { recursive: true, force: true });
-			}
+			if (caller !== "served") await pruneOldDirs(join(root, caller), KEEP_MS);
 		}
 	}
 
-	/**
-	 * Deletes files built for peers that were not read to the end in time,
-	 * also ones a daemon that restarted left on disk.
-	 */
 	private async sweepServed() {
 		for (const [token, s] of this.served)
 			if (Date.now() - s.at > SERVED_MS) this.served.delete(token);
-		const root = join(this.d.dir(), "served");
-		for (const token of await readdir(root).catch(() => [] as string[])) {
-			if (this.served.has(token)) continue;
-			const dir = join(root, token);
-			const s = await stat(dir).catch(() => null);
-			if (s && Date.now() - s.mtimeMs > SERVED_MS)
-				await rm(dir, { recursive: true, force: true });
-		}
+		await pruneOldDirs(
+			join(this.d.dir(), "served"),
+			SERVED_MS,
+			new Set(this.served.keys()),
+		);
 	}
 }

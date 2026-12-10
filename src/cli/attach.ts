@@ -1,19 +1,14 @@
 import { spawn } from "node:child_process";
-import { parseArgs } from "node:util";
 import { agentAddr } from "../address.ts";
 import { shQuote } from "../util.ts";
-import { fail, operatorClient } from "./shared.ts";
+import { cliParse, fail, withOperatorClient } from "./shared.ts";
 
 export async function runAttachCommand(rest: string[]) {
-	const { values, positionals } = parseArgs({
-		args: rest,
-		options: {
-			shell: { type: "boolean" },
-			ssh: { type: "boolean" },
-			json: { type: "boolean" },
-			help: { type: "boolean", short: "h" },
-		},
-		allowPositionals: true,
+	const { values, positionals } = cliParse(rest, {
+		shell: { type: "boolean" },
+		ssh: { type: "boolean" },
+		json: { type: "boolean" },
+		help: { type: "boolean", short: "h" },
 	});
 	const usage = "usage: pulsar attach <agent:...> [--shell] [--ssh]";
 	if (values.help) {
@@ -22,16 +17,12 @@ export async function runAttachCommand(rest: string[]) {
 	}
 	const [target] = positionals;
 	if (!target) fail(usage);
-	const client = await operatorClient();
-	let info: import("../http/wire.ts").TerminalAttachInfo;
-	try {
-		info = await client.call<import("../http/wire.ts").TerminalAttachInfo>(
+	const info = await withOperatorClient((client) =>
+		client.call<import("../http/wire.ts").TerminalAttachInfo>(
 			"agent.attach_info",
 			{ agent: target },
-		);
-	} finally {
-		client.close();
-	}
+		),
+	);
 	if (values.json) {
 		console.log(JSON.stringify(info));
 		return;

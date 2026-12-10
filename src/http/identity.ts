@@ -12,49 +12,21 @@ import {
 	localApiGet,
 } from "./localapi.ts";
 
-/**
- * Who is on the other end of a TCP connection. The HTTP transport asks with
- * the socket's remote address and port (from the kernel), never with
- * anything inside the request.
- */
 export interface Identity {
-	/** Provider-scoped identity admitted for shared sessions. */
 	sharedOperator?: string;
-	/**
-	 * The user's login: `me@example.com` on tailscale.com; on Headscale the
-	 * user's email, else its bare name (`ada`). `tagged-devices` for tagged nodes.
-	 */
 	login: string;
-	/** The user's numeric id (`UserProfile.ID`), unique on the control server. */
 	userId?: string;
-	/** The calling node's short name (`iphone`). */
 	node: string;
-	/** The calling node's stable id. */
 	nodeId: string;
-	/** The Tailscale user's display name (`Ada Lovelace`), when whois gives one. */
 	displayName?: string;
-	/** The calling node's OS as Tailscale reports it (`iOS`, `android`, `macOS`, …). */
 	os?: string;
 }
 
 export interface IdentityProvider {
-	/**
-	 * Who is calling: an identity, or null when that is definitely unknown.
-	 * Rejects with `IdentityUnavailable` when it could not find out in time.
-	 */
 	identify(remoteAddr: string, remotePort: number): Promise<Identity | null>;
-	/**
-	 * Whether the last answer for this address came from a lookup within the
-	 * TTL, not a stale or persisted one served while a lookup runs. Only a
-	 * confirmed answer may be kept for a connection's lifetime.
-	 */
 	confirmed?(remoteAddr: string): boolean;
 }
 
-/**
- * Every loopback connection is one fixed user: tests and local dev
- * (`PULSAR_DEV_IDENTITY`). Anything else is not identified.
- */
 export class StaticIdentity implements IdentityProvider {
 	private readonly identity: Identity;
 	constructor(
@@ -71,7 +43,6 @@ export class StaticIdentity implements IdentityProvider {
 	}
 }
 
-/** `::ffff:100.1.2.3` → `100.1.2.3`; drops brackets and an IPv6 zone. */
 export function normalizeAddr(addr: string): string {
 	let a = addr.trim().replace(/^\[|\]$/g, "");
 	const zone = a.indexOf("%");
@@ -80,13 +51,11 @@ export function normalizeAddr(addr: string): string {
 	return (mapped ? mapped[1]! : a).toLowerCase();
 }
 
-/** `addr:port` as `tailscale whois` takes it (IPv6 in brackets). */
 export function whoisTarget(addr: string, port: number): string {
 	const a = normalizeAddr(addr);
 	return isIP(a) === 6 ? `[${a}]:${port}` : `${a}:${port}`;
 }
 
-/** True for Tailscale's CGNAT range 100.64.0.0/10 or its ULA fd7a:115c:a1e0::/48. */
 export function isTailscaleAddr(addr: string): boolean {
 	const a = normalizeAddr(addr);
 	if (isIP(a) === 4) {
@@ -359,12 +328,6 @@ function parseJson(text: string): unknown {
 	}
 }
 
-/**
- * A lookup that could not finish (tailscaled slow or busy, the whois queue
- * full): the caller answers 503 `identity_unavailable` and the client tries
- * again. Never a 403: only a definite answer about who is calling is.
- */
-/** How long a known address may answer from cache while it is re-checked. */
 const STALE_MS = 60 * 60_000;
 
 export class IdentityUnavailable extends Error {
@@ -374,20 +337,9 @@ export class IdentityUnavailable extends Error {
 	}
 }
 
-/** whois's answer for an address it knows nothing about: definite, not slow. */
 const WHOIS_NO_MATCH = /no match|not found|unknown (peer|ip)/i;
 
-/**
- * Identity from `tailscale whois --json <addr>`. A Tailscale address is one
- * node, so answers are cached per address (not port) for a short time;
- * concurrent connections share one lookup, at most `maxConcurrent` whois
- * processes run and a full queue refuses. A failed or slow whois is tried
- * again with backoff for up to `waitMs`, then the lookup rejects with
- * `IdentityUnavailable`; failures are never cached. Null is a definite
- * answer: not a Tailscale address, or whois knows no user for it.
- */
 export class TailscaleIdentity implements IdentityProvider {
-	/** By Tailscale address: an address is one node whatever the port. */
 	private cache = new Map<
 		string,
 		{ at: number; value: Identity; verified: boolean }
@@ -404,9 +356,7 @@ export class TailscaleIdentity implements IdentityProvider {
 	private readonly retryMs: number;
 	private readonly file: string | null;
 	private saveTimer: ReturnType<typeof setTimeout> | null = null;
-	/** The persisted cache, read once before the first answer. */
 	private loading: Promise<void> | null = null;
-	/** `tailscale whois` processes started (tests check the cap and the cache). */
 	lookups = 0;
 
 	constructor(
@@ -416,15 +366,8 @@ export class TailscaleIdentity implements IdentityProvider {
 			run?: TailscaleRunner;
 			maxConcurrent?: number;
 			maxQueued?: number;
-			/** How long one lookup keeps retrying a failed or slow whois. */
 			waitMs?: number;
-			/** The first retry's delay; it doubles. */
 			retryMs?: number;
-			/**
-			 * Keeps known addresses across daemon restarts (JSON, mode 0600).
-			 * Loaded entries answer within STALE_MS of their lookup, and each
-			 * is re-checked with whois on its first use.
-			 */
 			file?: string | null;
 		} = {},
 	) {
@@ -617,17 +560,12 @@ export class TailscaleIdentity implements IdentityProvider {
 	}
 }
 
-/** This node as Tailscale sees it; null when Tailscale is missing, stopped or slow. */
 export async function tailscaleSelf(
 	run: TailscaleRunner = runTailscale,
 ): Promise<TailscaleSelf | null> {
 	return (await tailscaleSelfOrWhy(run)).self;
 }
 
-/**
- * `tailscaleSelf`, and when there is no self node, why: the CLI's error
- * (missing, refused, timed out) or the backend state it reported.
- */
 export async function tailscaleSelfOrWhy(
 	run: TailscaleRunner = runTailscale,
 ): Promise<{ self: TailscaleSelf | null; why: string }> {
@@ -647,7 +585,6 @@ export async function tailscaleSelfOrWhy(
 	};
 }
 
-/** Where pulsar keeps the node certificate for `domain`. */
 export function tailscaleCertPaths(
 	domain: string,
 	dir = join(stateDir(), "tls"),
@@ -656,11 +593,6 @@ export function tailscaleCertPaths(
 	return { cert: join(dir, `${safe}.crt`), key: join(dir, `${safe}.key`) };
 }
 
-/**
- * Fetches (or renews; tailscaled reuses a valid one) the node certificate
- * with `tailscale cert`. Throws with Tailscale's message when HTTPS
- * certificates are off for the tailnet or the CLI may not write the files.
- */
 export async function fetchCert(
 	domain: string,
 	opts: { dir?: string; run?: TailscaleRunner } = {},
@@ -672,25 +604,20 @@ export async function fetchCert(
 		60_000,
 	);
 	if (!r.ok) throw new Error(certError(domain, r.stderr));
-	// Only this user reads the private key.
 	await chmod(paths.key, 0o600).catch(() => {});
 	return paths;
 }
 
-/** The fix to show when the tailnet has HTTPS certificates turned off. */
 export const ENABLE_HTTPS_HINT =
 	"Enable HTTPS Certificates in the Tailscale admin console (DNS page): https://login.tailscale.com/admin/dns";
 
-/** The fix to show on a self-hosted control server, where `tailscale cert` cannot work. */
 export const BRING_CERT_HINT =
 	"This tailnet's control server is self-hosted (Headscale), which cannot issue certificates. Bring one: pulsar mesh on --cert <file> --key <file> --ca <root> (see docs/headscale.md)";
 
-/** True for tailscaled's answer when the tailnet has HTTPS certificates off. */
 export function certsDisabled(stderr: string): boolean {
 	return /does not support getting TLS certs/i.test(stderr);
 }
 
-/** A readable `tailscale cert` failure; names the admin-console fix when certs are off. */
 function certError(domain: string, stderr: string): string {
 	if (certsDisabled(stderr)) return ENABLE_HTTPS_HINT;
 	return `tailscale cert ${domain} failed: ${stderr.trim() || "unknown error"}`;

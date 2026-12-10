@@ -27,7 +27,7 @@ import type {
 	UserSessionInfo,
 } from "../http/wire.ts";
 import { operatorName } from "../human-tag.ts";
-import { RpcError } from "../rpc.ts";
+import { fail, RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { Agent } from "../types.ts";
 import { authorize } from "./authorize.ts";
@@ -60,56 +60,26 @@ import { isAddress, type RemoteApprovals } from "./pool.ts";
 import { type Confirmed, spendConfirmed } from "./presence.ts";
 import type { Registry } from "./registry.ts";
 import { archiveAddress } from "./session-history.ts";
-
-/**
- * Permission prompts relayed from harness hooks, decided in the app; first
- * answer wins.
- *
- * A hook (`pulsar hook claude-permission`) asks `approval.request` over the
- * socket and blocks. The prompt is stored, the agent gets the needs-you
- * status, and every app tab hears about it at once. It ends exactly once,
- * by compare-and-set on `state = 'pending'`:
- *
- * - a passkey-signed decision from the app (the hook prints it);
- * - an answer on the agent's own screen: the hook's connection closes (the
- *   harness killed it), or the driver's probe sees the local prompt gone (the
- *   hook is released with no decision);
- * - the daemon's timeout, shorter than the hook's (the hook prints nothing
- *   and the local prompt decides).
- *
- * Every decision and refusal goes to the `audit` table.
- */
+import { defined, safeJsonParse } from "./util.ts";
 
 export type { HookDecision };
 
 /** The provider confirmed that its prompt left the pending list. */
 export const NATIVE_PROMPT_CLOSED = Symbol("native-prompt-closed");
 
-/** A harness's interactive-tool adapter (the driver's `interactions`). */
 export type InteractionAdapter = NonNullable<HarnessDriver["interactions"]>;
 
-/**
- * `interaction.ask` from the pi/omp extension: a host dialog (or omp's own
- * ask, approval or plan review) raced against the app. `ref` is the
- * extension's own id for it, so it can say the local dialog answered first.
- */
 export interface InteractionRequest {
 	ref: string;
 	kind: InteractionKind;
-	/** What asks: a tool name, or the dialog method (`ui.select`). */
 	tool: string;
-	/** Permission only: what is asked about (shown exactly). */
 	input: Record<string, unknown>;
 	prompt: InteractionPrompt | null;
-	/** Permission only: what "Allow for session" covers; null offers Allow once only. */
 	sessionRules: string[] | null;
-	/** How long to wait for the app; the local dialog may time out first. */
 	timeoutMs: number | null;
-	/** Shown in the app, answered only on the agent's own screen (Codex). */
 	readOnly?: boolean;
 }
 
-/** How an interaction ended in the app, as the extension hears it. */
 export interface InteractionResult {
 	decision: ApprovalDecision;
 	answer: InteractionAnswer | null;
@@ -124,12 +94,7 @@ export interface ApprovalRequest {
 	suggestions: unknown[];
 	cwd: string | null;
 	transcriptPath: string | null;
-	/** Claude's timeout for the hook (its `--timeout`); null from hooks installed before it. */
 	hookTimeoutS?: number | null;
-	/**
-	 * Set when the hook asks again after a daemon restart: how long ago Claude
-	 * started it, so the deadline stays where it was.
-	 */
 	elapsedMs?: number;
 }
 
@@ -139,45 +104,23 @@ export interface ApprovalsOptions {
 	events: EventBus;
 	passkeys: Passkeys;
 	guardrails?: GuardrailsService;
-	/** How long the daemon waits before letting the local prompt decide. */
 	timeoutMs?: number;
-	/** How often pending prompts are checked for a local answer. */
 	pollMs?: number;
-	/**
-	 * Whether anyone could answer from the app: the app is served here and
-	 * this node has enrolled a passkey (its prompts are approved only with
-	 * its own credentials, through any pool node's app).
-	 */
 	answerable?: () => boolean;
-	/** Whether the app currently accepts connections on this node. */
 	appServed?: () => boolean;
-	/** The local-answer probe for an agent; the harness driver's by default. */
 	probe?: (agent: Agent, prompt: PromptRef) => LocalAnswerCheck | null;
-	/** The harness's interactive-tool adapter for an agent (the driver's by default). */
 	adapter?: (agent: Agent) => InteractionAdapter | null;
 	now?: () => number;
 }
 
-/**
- * A permission prompt from a hook that doesn't say its timeout (installed
- * before `--timeout`): answered before Claude's old 600 s hook timeout.
- */
+/** Pre-`--timeout` Claude hook permission timeout: under Claude's 600 s limit. */
 export const APPROVAL_TIMEOUT_MS = 540_000;
-/**
- * Questions and plans from such a hook: the operator may be away from the
- * terminal. Under the hook's own 3600 s limit (src/hook.ts).
- */
+/** Interactive prompts from pre-`--timeout` hooks: under hook's 3600 s limit. */
 export const INTERACTION_TIMEOUT_MS = 3_540_000;
 
-/** The longest timer Node holds (~24.8 days). */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
-/**
- * How long the app may answer a hook's prompt: until a minute (a tenth, for
- * short timeouts) before Claude gives up on the hook, so the hook (which
- * gives up 20 s before Claude does) can still print the app's answer.
- * `fallback` when the hook didn't say its timeout.
- */
+/** Deadline before Claude kills the hook so the hook can print the app's answer. */
 export function approvalDeadlineMs(
 	hookTimeoutS: number | null | undefined,
 	fallback: number,
@@ -187,15 +130,11 @@ export function approvalDeadlineMs(
 	return Math.min(MAX_TIMER_MS, Math.max(ms - 60_000, ms * 0.9));
 }
 
-/** The longest an extension or harness-server prompt waits for the app: a day. */
 const MAX_ASK_MS = 86_400_000;
-
-/** A prompt asked again with less than this left goes to the terminal at once. */
 const MIN_LEFT_MS = 5_000;
 
 type Row = Record<string, string | number | null>;
 
-/** A terminal wait shows within a scan or two of the relayed prompt expiring. */
 const TERMINAL_GAP_MS = 60_000;
 
 type ProviderReply = (result: InteractionResult) => Promise<boolean>;
@@ -289,11 +228,6 @@ function hhmm(at: number) {
 }
 
 export class Approvals {
-	/**
-	 * Prompts of agents on other machines (federation). Their ids are pool
-	 * addresses (`<machineId>/<id>`); the home node issues the passkey
-	 * challenge, verifies the assertion and decides (relayed ceremony).
-	 */
 	remote: RemoteApprovals | null = null;
 	private waiting = new Map<string, Waiting>();
 	private readonly providerReplies = new Set<string>();
@@ -307,21 +241,10 @@ export class Approvals {
 	private readonly now: () => number;
 	private readonly answerable: () => boolean;
 	private checking = false;
-	/**
-	 * The daemon is stopping: a hook's prompt ends without a decision and the
-	 * hook asks the next daemon again (`approval.request` answers `retry`).
-	 */
 	stopping = false;
-	/**
-	 * Claude sessions whose hook didn't say its timeout: started before
-	 * `pulsar setup` added `--timeout`, so the app has 540 s (doctor).
-	 */
 	private oldHooks = new Map<string, string>();
-	/** Session-scoped Antigravity rules approved via Allow for session. */
 	private antigravityGrants = new Map<string, Set<string>>();
-	/** User command guardrails (deny/confirm/allow). */
 	private readonly guardrails?: GuardrailsService;
-	/** Guardrail matches attached to pending approvals. */
 	private guardrailHits = new Map<string, GuardrailHit>();
 
 	constructor(opts: ApprovalsOptions) {
@@ -332,18 +255,13 @@ export class Approvals {
 		this.now = opts.now ?? Date.now;
 		this.answerable =
 			opts.answerable ??
-			(() =>
-				// Only this node's own credentials can approve its prompts (the
-				// home node verifies every assertion, relayed or not).
-				(opts.appServed?.() ?? true) && this.o.passkeys.any());
+			(() => (opts.appServed?.() ?? true) && this.o.passkeys.any());
 	}
 
-	/** Whether anyone could answer from the app now (else prompts stay local). */
 	canAnswer(): boolean {
 		return this.answerable();
 	}
 
-	/** Tells every open app tab about a passkey change. */
 	notice(kind: SecurityNotice["kind"], message: string) {
 		this.o.events.emit("security", {
 			kind,
@@ -353,7 +271,6 @@ export class Approvals {
 		});
 	}
 
-	/** Records a new passkey: audit row and a notice in every tab. */
 	passkeyAdded(p: Principal, info: PasskeyInfo) {
 		this.audit(p, "passkeys.register", info.id, { label: info.label });
 		this.notice(
@@ -362,15 +279,11 @@ export class Approvals {
 		);
 	}
 
-	/**
-	 * Removes a passkey: the user from the app (with a passkey session), or
-	 * anyone on this machine with a presence check that passed for it.
-	 */
 	removePasskey(p: Principal, id: string, confirmed?: Confirmed): boolean {
 		try {
 			authorize(p, "passkeys.remove");
 			if (p.kind !== "human" && !spendConfirmed(confirmed, "passkeys.remove"))
-				throw new RpcError(
+				fail(
 					"forbidden",
 					"removing a passkey needs you to confirm it (Touch ID or the app)",
 				);
@@ -389,33 +302,29 @@ export class Approvals {
 		return removed;
 	}
 
-	/** `GET /passkeys`, `pulsar passkeys`. */
 	listPasskeys(p: Principal): PasskeyInfo[] {
 		authorize(p, "passkeys.list");
 		return this.o.passkeys.list();
 	}
 
-	/**
-	 * Prompts from before a restart have no hook waiting any more. Runs from
-	 * `PulsarService.start`, once this daemon owns the socket: a second
-	 * process that lost the race must not touch the live daemon's prompts.
-	 */
+	/** Expire leftover pending/awaiting-provider rows once this daemon owns the socket. */
 	expireStale() {
-		const stale = (
-			this.o.store.db
-				.prepare("SELECT id FROM approvals WHERE state = 'pending'")
-				.all() as Row[]
-		)
-			.map((r) => String(r.id))
-			.filter((id) => !this.waiting.has(id));
-		const expire = this.o.store.db.prepare(
-			"UPDATE approvals SET state = 'expired', answered_by = 'restart', decided_at = ? WHERE id = ? AND state = 'pending'",
-		);
-		for (const id of stale) expire.run(this.now(), id);
-		for (const row of this.o.store.db
-			.prepare("SELECT id FROM approvals WHERE state = 'awaiting-provider'")
-			.all()) {
-			const id = String(row.id);
+		const now = this.now();
+		for (const r of this.o.store.all(
+			"SELECT id FROM approvals WHERE state = 'pending'",
+		)) {
+			const id = String(r.id);
+			if (!this.waiting.has(id))
+				this.o.store.run(
+					"UPDATE approvals SET state = 'expired', answered_by = 'restart', decided_at = ? WHERE id = ? AND state = 'pending'",
+					now,
+					id,
+				);
+		}
+		for (const r of this.o.store.all(
+			"SELECT id FROM approvals WHERE state = 'awaiting-provider'",
+		)) {
+			const id = String(r.id);
 			if (!this.providerReplies.has(id))
 				this.providerFinished(id, "provider-unconfirmed");
 		}
@@ -565,7 +474,6 @@ export class Approvals {
 			promptId: req.promptId,
 			cwd: req.cwd,
 			grant,
-			sessionRules: null,
 			source: "hook",
 			timeoutMs,
 			transcriptPath: req.transcriptPath,
@@ -609,22 +517,15 @@ export class Approvals {
 		return { behavior: "allow" };
 	}
 
-	/**
-	 * `interaction.ask` from the pi/omp extension: resolves with the app's
-	 * answer, or null when the local dialog should decide (it answered
-	 * first, the daemon gave up, or nobody could answer from the app).
-	 */
 	ask(
 		caller: Caller,
 		req: InteractionRequest,
 		child?: Agent,
 		providerReply?: ProviderReply,
 	): Promise<InteractionResult | null> {
-		const parent = this.caller(caller, "interaction.ask");
-		const agent = child ?? parent;
+		const agent = child ?? this.caller(caller, "interaction.ask");
 		if (!this.answerable()) return Promise.resolve(null);
-		// The passkey signs this hash: it must cover what the card shows (the
-		// question, the plan), not only the (empty) tool input.
+		// Sign over both input and prompt so questions/plans cover what the card shows.
 		const inputHash = sha256hex(
 			canonicalJson(
 				req.kind === "permission"
@@ -638,24 +539,16 @@ export class Approvals {
 			tool: req.tool,
 			input: req.input,
 			prompt: req.kind === "permission" ? null : req.prompt,
-			sessionId: agent.sessionId,
-			promptId: null,
-			cwd: agent.cwd,
-			grant: null,
 			sessionRules: req.kind === "permission" ? req.sessionRules : null,
 			source: req.readOnly ? "readonly" : "extension",
-			// No limit of its own (the local dialog waits): a day.
 			timeoutMs: Math.min(req.timeoutMs ?? MAX_ASK_MS, MAX_ASK_MS),
-			transcriptPath: null,
 			inputHash,
 			providerReply,
 		});
 	}
 
-	/** `interaction.local {ref}`: the extension's local dialog answered first. */
 	answeredLocally(caller: Caller, ref: string, child?: Agent): boolean {
-		const parent = this.caller(caller, "interaction.ask");
-		const agent = child ?? parent;
+		const agent = child ?? this.caller(caller, "interaction.ask");
 		return this.finish(
 			this.extensionId(agent.id, ref),
 			"answered-locally",
@@ -664,11 +557,6 @@ export class Approvals {
 		);
 	}
 
-	/**
-	 * Daemon-internal approval prompt (e.g. agent-to-agent `manage_agent`):
-	 * creates a Needs You card under `tool`, waits for a Prove Human decision,
-	 * and resolves with `allow` or `deny` (never falling back to terminal auto-allow).
-	 */
 	async askInternal(
 		agent: Agent,
 		tool: string,
@@ -681,50 +569,26 @@ export class Approvals {
 				note: "No passkey is registered to confirm agent control actions.",
 			};
 		}
-		const fallbackAc = opts.caller ? null : new AbortController();
 		const caller: Caller = opts.caller ?? {
 			principal: { kind: "agent", agentId: agent.id },
-			closed: fallbackAc!.signal,
+			closed: new AbortController().signal,
 			emit: () => {},
 		};
-		const id = `internal.${randomUUID()}`;
 		const res = await this.open(caller, agent, {
-			id,
+			id: `internal.${randomUUID()}`,
 			kind: "permission",
 			tool,
 			input,
-			prompt: null,
-			sessionId: agent.sessionId,
-			promptId: null,
-			cwd: agent.cwd,
-			grant: null,
-			sessionRules: null,
 			source: "internal",
 			timeoutMs: Math.min(opts.timeoutMs ?? this.timeoutMs, MAX_ASK_MS),
-			transcriptPath: null,
 		});
-		if (!res || res.decision === "deny") {
-			return {
-				decision: "deny",
-				...(res?.note ? { note: res.note } : {}),
-			};
-		}
 		return {
-			decision: "allow",
-			...(res.note ? { note: res.note } : {}),
+			decision: !res || res.decision === "deny" ? "deny" : "allow",
+			...defined({ note: res?.note || undefined }),
 		};
 	}
 
-	/**
-	 * A presence check's card (src/service/presence.ts): "confirm" with the
-	 * exact action, on the requesting agent (or the operator, for a terminal).
-	 * Only the daemon opens one, never a socket op: an agent's own
-	 * `interaction.ask` confirm can't stand in for it, because the daemon acts
-	 * only on the promise this returns. The passkey signs the hash of the
-	 * action and the card text. Ends like any card: a passkey-signed answer in
-	 * the app, the native prompt (`endPresence`), the caller going away, or the
-	 * timeout.
-	 */
+	/** Presence check card: only the daemon opens one, never a socket op. */
 	presenceCard(
 		caller: Caller,
 		agent: Agent,
@@ -747,23 +611,13 @@ export class Approvals {
 			tool: "Pulsar",
 			input: card.input,
 			prompt,
-			sessionId: agent.sessionId,
-			promptId: null,
-			cwd: agent.cwd,
-			grant: null,
-			sessionRules: null,
 			source: "presence",
 			timeoutMs: card.timeoutMs,
-			transcriptPath: null,
 			inputHash: sha256hex(canonicalJson({ input: card.input, prompt })),
 		});
 		return { id, result };
 	}
 
-	/**
-	 * The native prompt answered a presence card first (compare-and-set with
-	 * the app). False when the app (or the timeout) ended it already.
-	 */
 	endPresence(id: string, confirmed: boolean, method: string): boolean {
 		if (this.row(id)?.source !== "presence") return false;
 		const answer: InteractionAnswer = { kind: "confirm", confirmed };
@@ -786,34 +640,25 @@ export class Approvals {
 		);
 	}
 
-	/** How a card was decided ("passkey session", "Touch ID", …); null if not by the app or native. */
 	decidedMethod(id: string): string | null {
 		return (this.row(id)?.decided_method as string | null) ?? null;
 	}
 
-	/** Takes a presence card down once the check is over (no-op if it ended). */
 	cancelPresence(id: string) {
 		if (this.row(id)?.source !== "presence") return;
 		this.finish(id, "expired", { answeredBy: "cancelled" }, null);
 	}
 
-	/** The registered agent behind a hook or extension call. */
 	private caller(caller: Caller, op: string): Agent {
 		authorize(caller.principal, "approval.request");
 		if (caller.principal.kind !== "agent")
-			throw new RpcError("forbidden", `only a harness asks (${op})`);
+			fail("forbidden", `only a harness asks (${op})`);
 		const agent = this.o.registry.get(caller.principal.agentId);
-		if (!agent) throw new RpcError("not_registered", "unknown agent");
+		if (!agent) fail("not_registered", "unknown agent");
 		return agent;
 	}
 
-	/**
-	 * The ref a relayed server prompt asks under: its own, else with a `-N`
-	 * suffix once an earlier interaction under it has ended (expired by a
-	 * restart, or answered in the app but the reply failed), so the prompt
-	 * can be shown again. A ref still pending keeps its id, and `ask` refuses
-	 * it: there are never two live cards for one prompt.
-	 */
+	/** Keep pending refs stable; allocate `-N` suffix once an earlier interaction ended. */
 	relayRef(agentId: string, ref: string): string {
 		const base = ref.replace(/[^\w-]/g, "").slice(0, 56);
 		for (let n = 1; ; n++) {
@@ -825,12 +670,10 @@ export class Approvals {
 		}
 	}
 
-	/** An extension interaction's id: the agent's, plus the extension's own ref. */
 	private extensionId(agentId: string, ref: string): string {
 		return `${agentId}.x.${ref.replace(/[^\w-]/g, "").slice(0, 64)}`;
 	}
 
-	/** Stores a prompt, tells the app, and waits for the first answer. */
 	private open(
 		caller: Caller,
 		agent: Agent,
@@ -839,15 +682,15 @@ export class Approvals {
 			kind: InteractionKind;
 			tool: string;
 			input: Record<string, unknown>;
-			prompt: InteractionPrompt | null;
-			sessionId: string | null;
-			promptId: string | null;
-			cwd: string | null;
-			grant: unknown[] | null;
-			sessionRules: string[] | null;
+			prompt?: InteractionPrompt | null;
+			sessionId?: string | null;
+			promptId?: string | null;
+			cwd?: string | null;
+			grant?: unknown[] | null;
+			sessionRules?: string[] | null;
 			source: "hook" | "extension" | "readonly" | "presence" | "internal";
 			timeoutMs: number;
-			transcriptPath: string | null;
+			transcriptPath?: string | null;
 			inputHash?: string;
 			providerReply?: ProviderReply;
 		},
@@ -856,39 +699,35 @@ export class Approvals {
 		const inputHash = rec.inputHash ?? sha256hex(canonicalJson(rec.input));
 		const id = rec.id;
 		if (this.waiting.has(id) || this.row(id))
-			throw new RpcError("bad_request", "this interaction was already asked");
+			fail("bad_request", "this interaction was already asked");
 		const expiresAt = now + rec.timeoutMs;
-		// A session grant is stored as Claude's rules; an extension's rules as labels.
 		const grantJson = rec.grant
 			? JSON.stringify(rec.grant)
 			: rec.sessionRules?.length
 				? JSON.stringify({ labels: rec.sessionRules })
 				: null;
-		this.o.store.db
-			.prepare(
-				`INSERT INTO approvals (id, agent_id, tool, input, input_hash, state, created_at, expires_at,
-				   harness, session_id, prompt_id, cwd, branch, session_grant, kind, prompt, source, conversation_key)
-				 VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			)
-			.run(
-				id,
-				agent.id,
-				rec.tool,
-				JSON.stringify(rec.input),
-				inputHash,
-				now,
-				expiresAt,
-				agent.harness,
-				rec.sessionId,
-				rec.promptId,
-				rec.cwd ?? agent.cwd,
-				agent.branch,
-				grantJson,
-				rec.kind,
-				rec.prompt ? JSON.stringify(rec.prompt) : null,
-				rec.source,
-				archiveAddress(agent),
-			);
+		this.o.store.run(
+			`INSERT INTO approvals (id, agent_id, tool, input, input_hash, state, created_at, expires_at,
+			   harness, session_id, prompt_id, cwd, branch, session_grant, kind, prompt, source, conversation_key)
+			 VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id,
+			agent.id,
+			rec.tool,
+			JSON.stringify(rec.input),
+			inputHash,
+			now,
+			expiresAt,
+			agent.harness,
+			rec.sessionId ?? agent.sessionId,
+			rec.promptId ?? null,
+			rec.cwd ?? agent.cwd,
+			agent.branch,
+			grantJson,
+			rec.kind,
+			rec.prompt ? JSON.stringify(rec.prompt) : null,
+			rec.source,
+			archiveAddress(agent),
+		);
 		this.audit(
 			caller.principal,
 			`${rec.source === "hook" ? "approval" : rec.source === "presence" ? "presence" : rec.source === "internal" ? "internal" : "interaction"}.request`,
@@ -897,7 +736,7 @@ export class Approvals {
 				tool: rec.tool,
 				kind: rec.kind,
 				inputHash,
-				...(rec.source === "readonly" ? { readOnly: true } : {}),
+				...defined({ readOnly: rec.source === "readonly" || undefined }),
 			},
 		);
 		return new Promise<InteractionResult | null>((resolve) => {
@@ -906,9 +745,6 @@ export class Approvals {
 				rec.timeoutMs,
 			);
 			timer.unref();
-			// The harness killed the hook (Escape or "No" in the terminal), or
-			// the extension's connection went away.
-			// A presence check's caller going away (Ctrl-C) just ends it.
 			const onClose = () => {
 				if (caller.closed.reason === NATIVE_PROMPT_CLOSED)
 					return this.finish(
@@ -934,17 +770,17 @@ export class Approvals {
 					check =
 						this.o.probe?.(agent, {
 							tool: rec.tool,
-							promptId: rec.promptId,
+							promptId: rec.promptId ?? null,
 							input: rec.input,
 							createdAt: now,
-							transcriptPath: rec.transcriptPath,
+							transcriptPath: rec.transcriptPath ?? null,
 						}) ?? null;
 				} catch {}
 			const hook =
 				rec.source === "hook"
 					? {
 							agentId: agent.id,
-							promptId: rec.promptId,
+							promptId: rec.promptId ?? null,
 							tool: rec.tool,
 							inputHash,
 							overlap: false,
@@ -981,18 +817,16 @@ export class Approvals {
 		});
 	}
 
-	/** Ids are per prompt: `prompt_id` names the user's turn, not the call. */
 	private newId(promptId: string | null, inputHash: string): string {
 		const base = promptId
 			? `${promptId}.${inputHash.slice(0, 8)}`
 			: randomUUID();
-		const exists = this.o.store.db.prepare(
-			"SELECT 1 FROM approvals WHERE id = ?",
-		);
-		if (!exists.get(base)) return base;
+		const exists = (id: string) =>
+			this.o.store.one("SELECT 1 FROM approvals WHERE id = ?", id);
+		if (!exists(base)) return base;
 		for (let n = 2; ; n++) {
 			const id = `${base}.${n}`;
-			if (!exists.get(id)) return id;
+			if (!exists(id)) return id;
 		}
 	}
 
@@ -1002,9 +836,7 @@ export class Approvals {
 		this.poll.unref();
 	}
 
-	/** Asks each pending prompt's probe whether the terminal answered it. */
 	async checkLocal() {
-		// One round at a time: a slow disk must not stack rounds up.
 		if (this.checking) return;
 		this.checking = true;
 		try {
@@ -1030,11 +862,6 @@ export class Approvals {
 		}
 	}
 
-	/**
-	 * Ends a pending prompt once (compare-and-set). Releases the hook with
-	 * `hook`, updates needs-you and tells the app. False when it had already
-	 * ended.
-	 */
 	private finish(
 		id: string,
 		state: Exclude<ApprovalState, "pending">,
@@ -1045,30 +872,26 @@ export class Approvals {
 			answer?: InteractionAnswer | null;
 			by?: string;
 			signer?: Signer;
-			/** The device that proved it, shown as "on Mac (workstation)". */
 			on?: string | null;
 		},
 		result: InteractionResult | null,
 	): boolean {
-		const r = this.o.store.db
-			.prepare(
-				`UPDATE approvals SET state = ?, answered_by = ?, decision = ?, note = ?, answer = ?, decided_by = ?,
-				   decided_device = ?, decided_method = ?, decided_on = ?, decided_at = ?
-				 WHERE id = ? AND state = 'pending'`,
-			)
-			.run(
-				state,
-				f.answeredBy,
-				f.decision ?? null,
-				f.note ?? null,
-				f.answer ? JSON.stringify(f.answer) : null,
-				f.by ?? null,
-				f.signer?.device ?? null,
-				f.signer?.method ?? null,
-				f.on ?? null,
-				this.now(),
-				id,
-			);
+		const r = this.o.store.run(
+			`UPDATE approvals SET state = ?, answered_by = ?, decision = ?, note = ?, answer = ?, decided_by = ?,
+			   decided_device = ?, decided_method = ?, decided_on = ?, decided_at = ?
+			 WHERE id = ? AND state = 'pending'`,
+			state,
+			f.answeredBy,
+			f.decision ?? null,
+			f.note ?? null,
+			f.answer ? JSON.stringify(f.answer) : null,
+			f.by ?? null,
+			f.signer?.device ?? null,
+			f.signer?.method ?? null,
+			f.on ?? null,
+			this.now(),
+			id,
+		);
 		const w = this.waiting.get(id);
 		this.waiting.delete(id);
 		this.guardrailHits.delete(id);
@@ -1095,7 +918,6 @@ export class Approvals {
 		return true;
 	}
 
-	/** Needs-you follows the agent's oldest pending prompt. */
 	private refreshNeeds(agentId: string) {
 		const next = this.pendingFor(agentId)[0];
 		const current = this.o.registry.needsYou(agentId);
@@ -1119,42 +941,31 @@ export class Approvals {
 	}
 
 	private row(id: string): Row | null {
-		return (
-			(this.o.store.db
-				.prepare("SELECT * FROM approvals WHERE id = ?")
-				.get(id) as Row | undefined) ?? null
-		);
+		return this.o.store.one("SELECT * FROM approvals WHERE id = ?", id) ?? null;
 	}
 
 	private toWire(r: Row): Approval {
-		let input: Record<string, unknown> = {};
-		try {
-			input = JSON.parse(String(r.input));
-		} catch {}
-		let grant: unknown = null;
-		try {
-			grant = r.session_grant ? JSON.parse(String(r.session_grant)) : null;
-		} catch {}
+		const input = safeJsonParse<Record<string, unknown>>(r.input) ?? {};
+		const grant = safeJsonParse(r.session_grant);
 		const kind = (r.kind as InteractionKind | null) ?? "permission";
 		let prompt: InteractionPrompt | null = null;
-		let answer: InteractionAnswer | null = null;
 		try {
-			prompt = r.prompt ? cleanPrompt(JSON.parse(String(r.prompt))) : null;
-			answer = r.answer ? JSON.parse(String(r.answer)) : null;
+			const raw = safeJsonParse(r.prompt);
+			if (raw) prompt = cleanPrompt(raw);
 		} catch {}
+		const answer = safeJsonParse<InteractionAnswer>(r.answer);
 		const state = r.state as ApprovalState;
 		const agent = this.o.registry.get(String(r.agent_id));
 		const machine = agent?.machine ?? this.o.registry.machine;
 		const a: Approval = {
 			requestId: String(r.id),
 			kind,
-			...(r.source === "readonly" ? { readOnly: true as const } : {}),
-			...(prompt ? { prompt } : {}),
-			...(answer ? { answer } : {}),
-			...(() => {
-				const hit = this.guardrailHits.get(String(r.id));
-				return hit ? { guardrail: hit } : {};
-			})(),
+			...defined({
+				readOnly: r.source === "readonly" ? (true as const) : undefined,
+				prompt: prompt ?? undefined,
+				answer: answer ?? undefined,
+				guardrail: this.guardrailHits.get(String(r.id)),
+			}),
 			agentId: String(r.agent_id),
 			machine,
 			tool: String(r.tool),
@@ -1184,26 +995,20 @@ export class Approvals {
 			a.outcome = `${what} by ${who}${method}${device} · ${hhmm(at)}`;
 		} else if (state === "answered-locally")
 			a.outcome = `Answered on ${machine} · ${hhmm(at)}`;
-		else if (state === "expired" && r.answered_by === "disconnected")
-			a.outcome = `Connection closed. No decision confirmed · ${hhmm(at)}`;
-		else if (
-			state === "expired" &&
-			(r.source === "presence" || r.source === "internal")
-		)
+		else if (state === "expired") {
 			a.outcome =
-				r.answered_by === "timeout"
-					? "Expired: nobody confirmed in time"
-					: `Closed: the request ended · ${hhmm(at)}`;
-		else if (
-			state === "expired" &&
-			(r.answered_by === "stopped" || r.answered_by === "restart")
-		)
-			a.outcome = `Closed: Pulsar restarted · ${hhmm(at)}`;
-		else if (state === "expired")
-			a.outcome =
-				kind === "permission"
-					? "Expired: the agent's own prompt decides"
-					: "Expired: answer on the agent's own screen";
+				r.answered_by === "disconnected"
+					? `Connection closed. No decision confirmed · ${hhmm(at)}`
+					: r.source === "presence" || r.source === "internal"
+						? r.answered_by === "timeout"
+							? "Expired: nobody confirmed in time"
+							: `Closed: the request ended · ${hhmm(at)}`
+						: r.answered_by === "stopped" || r.answered_by === "restart"
+							? `Closed: Pulsar restarted · ${hhmm(at)}`
+							: kind === "permission"
+								? "Expired: the agent's own prompt decides"
+								: "Expired: answer on the agent's own screen";
+		}
 		return a;
 	}
 
@@ -1214,41 +1019,28 @@ export class Approvals {
 		return null;
 	}
 
-	/** An agent's pending prompts, and those decided in the last `recentMs` (federation). */
 	recentFor(
 		agentId: string,
 		recentMs: number,
 		conversation?: Agent,
 	): Approval[] {
 		const since = this.now() - recentMs;
-		return (
-			this.o.store.db
-				.prepare(
-					`SELECT id FROM approvals WHERE agent_id = ? AND (state = 'pending' OR decided_at >= ?) AND (? = 0 OR (conversation_key = ? AND source != 'presence'))
-					 ORDER BY created_at, rowid`,
-				)
-				.all(
-					agentId,
-					since,
-					Number(!!conversation),
-					conversation ? archiveAddress(conversation) : null,
-				) as Row[]
-		).flatMap((r) => {
-			const a = this.get(String(r.id));
-			return a ? [a] : [];
-		});
+		return this.o.store
+			.all(
+				`SELECT id FROM approvals WHERE agent_id = ? AND (state = 'pending' OR decided_at >= ?) AND (? = 0 OR (conversation_key = ? AND source != 'presence'))
+				 ORDER BY created_at, rowid`,
+				agentId,
+				since,
+				Number(!!conversation),
+				conversation ? archiveAddress(conversation) : null,
+			)
+			.flatMap((r) => {
+				const a = this.get(String(r.id));
+				return a ? [a] : [];
+			});
 	}
 
-	/**
-	 * The relayed prompt a terminal wait (needs-you `terminal` since `since`)
-	 * is left over from: the session's newest hook prompt, ended by the app's
-	 * timeout just before the wait began. Anything else (answered, a newer
-	 * prompt, a wait that began long after) is null: a card must never show
-	 * a command other than the one on the terminal.
-	 */
 	expiredBefore(agent: Agent, since: number): Approval | null {
-		// The hook may have asked under another id of the same process (a
-		// session it switched from): its session, or a sibling by pid.
 		const ids = [
 			agent.id,
 			...(agent.pid
@@ -1258,19 +1050,19 @@ export class Approvals {
 						.map((a) => a.id)
 				: []),
 		].slice(0, 20);
-		const r = this.o.store.db
-			.prepare(
-				`SELECT * FROM approvals WHERE source = 'hook'
-				   AND (agent_id IN (${ids.map(() => "?").join(", ")}) OR (? IS NOT NULL AND session_id = ?))
-				 ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-			)
-			.get(...ids, agent.sessionId, agent.sessionId) as Row | undefined;
+		const r = this.o.store.one(
+			`SELECT * FROM approvals WHERE source = 'hook'
+			   AND (agent_id IN (${ids.map(() => "?").join(", ")}) OR (? IS NOT NULL AND session_id = ?))
+			 ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+			...ids,
+			agent.sessionId,
+			agent.sessionId,
+		);
 		if (r?.state !== "expired" || r.answered_by !== "timeout") return null;
 		const gap = since - Number(r.decided_at ?? 0);
 		return gap >= -5_000 && gap <= TERMINAL_GAP_MS ? this.toWire(r) : null;
 	}
 
-	/** Live sessions whose hook predates `--timeout` (seen on their last prompt). */
 	oldHookSessions(): { name: string; pid: number | null }[] {
 		const out: { name: string; pid: number | null }[] = [];
 		for (const [session, agentId] of this.oldHooks) {
@@ -1283,24 +1075,20 @@ export class Approvals {
 		return out;
 	}
 
-	/** The agent's oldest pending prompt, here or (for a pool address) on its home node. */
 	current(agentId: string): Approval | null {
 		return this.pendingFor(agentId)[0] ?? null;
 	}
 
-	/** An agent's pending prompts, oldest first. */
 	pendingFor(agentId: string): Approval[] {
 		if (isAddress(agentId)) return this.remote?.pendingFor(agentId) ?? [];
-		return (
-			this.o.store.db
-				.prepare(
-					"SELECT * FROM approvals WHERE agent_id = ? AND state = 'pending' ORDER BY created_at, rowid",
-				)
-				.all(agentId) as Row[]
-		).map((r) => this.toWire(r));
+		return this.o.store
+			.all(
+				"SELECT * FROM approvals WHERE agent_id = ? AND state = 'pending' ORDER BY created_at, rowid",
+				agentId,
+			)
+			.map((r) => this.toWire(r));
 	}
 
-	/** What a signature for `decision` on this prompt (with its deny note) must cover. */
 	binding(
 		a: Approval,
 		decision: ApprovalDecision,
@@ -1312,12 +1100,10 @@ export class Approvals {
 			inputHash: a.inputHash,
 			agentId: a.agentId,
 			decision,
-			// The rules the card showed: any node computes this from the wire shape.
 			grantHash:
 				decision === "allow-session" && a.sessionRules
 					? sha256hex(canonicalJson(a.sessionRules))
 					: "",
-			// An interaction's answer is signed in the note's place.
 			noteHash:
 				decision === "answer" && answer
 					? answerHash(answer)
@@ -1330,36 +1116,30 @@ export class Approvals {
 
 	private pendingOrThrow(id: string, decision: ApprovalDecision): Approval {
 		const a = this.get(id);
-		if (!a) throw new RpcError("not_found", "no such approval");
+		if (!a) fail("not_found", "no such approval");
 		if (a.state !== "pending")
-			throw new RpcError("decided", a.outcome ?? "already decided", {
-				approval: a,
-			});
+			fail("decided", a.outcome ?? "already decided", { approval: a });
 		if (a.readOnly)
-			throw new RpcError(
+			fail(
 				"bad_request",
 				`answer this on ${a.machine}'s screen: ${a.tool} can't be answered from the app`,
 			);
 		const permission = (a.kind ?? "permission") === "permission";
 		if (permission === (decision === "answer"))
-			throw new RpcError(
+			fail(
 				"bad_request",
 				permission
 					? "a permission prompt takes allow-once, allow-session or deny"
 					: `this ${a.kind} takes decision "answer" with an answer`,
 			);
 		if (decision === "allow-session" && !a.sessionRules)
-			throw new RpcError(
+			fail(
 				"bad_request",
 				"this prompt can't be allowed for the session; allow once instead",
 			);
 		return a;
 	}
 
-	/**
-	 * `POST /approvals/:id/options`: passkey request options for this answer,
-	 * or `register` when the pool has no passkey yet.
-	 */
 	async options(
 		p: Principal,
 		rp: RelyingParty,
@@ -1377,8 +1157,6 @@ export class Approvals {
 		const remote = isAddress(id) && !this.row(id) ? this.remote : null;
 		const a = this.pendingOrThrow(id, decision);
 		const answer = this.answerFor(a, decision, opts.answer);
-		// Another machine's prompt: its home node issues the challenge, over
-		// its own credentials, for this node's exact origin.
 		if (remote) return remote.options(p, id, decision, note, answer);
 		if (!this.o.passkeys.has(login, rp)) return { register: true as const };
 		return {
@@ -1391,22 +1169,16 @@ export class Approvals {
 		};
 	}
 
-	/** The checked answer for `decision: "answer"`, else null. Throws `bad_request`. */
 	private answerFor(
 		a: Approval,
 		decision: ApprovalDecision,
 		raw: unknown,
 	): InteractionAnswer | null {
 		if (decision !== "answer") return null;
-		if (!a.prompt)
-			throw new RpcError("bad_request", "this prompt can't take an answer");
+		if (!a.prompt) fail("bad_request", "this prompt can't take an answer");
 		return cleanAnswer(raw, a.prompt);
 	}
 
-	/**
-	 * Checks a passkey assertion for `decision` on prompt `id`. The home node
-	 * runs this itself for a decision a peer forwards (federation).
-	 */
 	async verifyDecision(
 		login: string,
 		rp: RelyingParty,
@@ -1426,13 +1198,7 @@ export class Approvals {
 		);
 	}
 
-	/**
-	 * A decision on a prompt on this machine that carries the request's
-	 * passkey session in place of a per-answer signature. The session proved
-	 * the operator (user verification) and is bound to the browser's node;
-	 * the card's input hash (and listed rules) must match the prompt exactly,
-	 * so the answer applies only to what the card showed.
-	 */
+	/** Session-backed decision: input hash (and session rules) must match what the card showed. */
 	private verifySessionDecision(
 		id: string,
 		body: {
@@ -1444,13 +1210,13 @@ export class Approvals {
 	): Signer {
 		const s = body.session;
 		if (!s)
-			throw new RpcError(
+			fail(
 				"session_required",
 				"answering needs a passkey session or a passkey signature",
 			);
 		const a = this.pendingOrThrow(id, body.decision);
 		if (typeof body.inputHash !== "string" || body.inputHash !== a.inputHash)
-			throw new RpcError(
+			fail(
 				"bad_assertion",
 				"the prompt's input differs from the card that was answered",
 			);
@@ -1459,10 +1225,7 @@ export class Approvals {
 			canonicalJson(body.sessionRules ?? null) !==
 				canonicalJson(a.sessionRules ?? null)
 		)
-			throw new RpcError(
-				"bad_assertion",
-				"the rules differ from the ones the card listed",
-			);
+			fail("bad_assertion", "the rules differ from the ones the card listed");
 		return {
 			credentialId: `session:${s.id}`,
 			device: s.device,
@@ -1470,15 +1233,6 @@ export class Approvals {
 		};
 	}
 
-	/**
-	 * `POST /approvals/:id/decide`: only the user, and only with either a
-	 * valid passkey assertion over this prompt and answer, or (a prompt on
-	 * this machine, from the app's HTTP route) a live passkey session on the
-	 * request plus the input hash, and for "allow-session" the rules, of the
-	 * card the operator answered. First answer wins; a later one gets
-	 * `won: false` and the outcome. A forwarded decision (federation) never
-	 * passes `session`: another machine's word is never a session here.
-	 */
 	async decide(
 		p: Principal,
 		rp: RelyingParty,
@@ -1501,21 +1255,18 @@ export class Approvals {
 		}
 		const login = (p as { login: string }).login;
 		const before = this.get(id);
-		if (!before) throw new RpcError("not_found", "no such approval");
+		if (!before) fail("not_found", "no such approval");
 		if (before.state !== "pending") return { won: false, approval: before };
 		const remote = isAddress(id) && !this.row(id) ? this.remote : null;
 		const note = cleanNote(body.note);
 		if (remote) {
-			// This machine's session says nothing on the prompt's home machine.
 			if (body.assertion === undefined)
-				throw new RpcError(
+				fail(
 					"bad_assertion",
 					"a prompt on another machine needs that machine's passkey signature",
 				);
 			const a = this.pendingOrThrow(id, body.decision);
 			const answer = this.answerFor(a, body.decision, body.answer);
-			// The browser signed the home node's challenge: the assertion goes
-			// there untouched, and the home node verifies and decides.
 			const r = await remote.decide(
 				p,
 				id,
@@ -1563,19 +1314,20 @@ export class Approvals {
 		return this.settle(p, login, id, body.decision, note, answer, signer);
 	}
 
-	/** Update the same card only when the provider's reply settles. */
 	private providerFinished(
 		id: string,
 		state: "allowed" | "denied" | "provider-unconfirmed",
 	) {
 		if (!this.providerReplies.delete(id) && this.stopping) return;
-		const updated = this.o.store.db
-			.prepare(`
-			UPDATE approvals SET state = ?, decided_at = ?
-			WHERE id = ? AND state = 'awaiting-provider'
-		`)
-			.run(state, this.now(), id);
-		if (Number(updated.changes)) this.emit(id);
+		if (
+			this.o.store.changes(
+				"UPDATE approvals SET state = ?, decided_at = ? WHERE id = ? AND state = 'awaiting-provider'",
+				state,
+				this.now(),
+				id,
+			)
+		)
+			this.emit(id);
 	}
 
 	/** Ends a pending prompt with a verified app decision (first answer wins). */
@@ -1633,7 +1385,7 @@ export class Approvals {
 		this.audit(p, "approval.decide", id, {
 			decision,
 			won,
-			...(answer ? { answerHash: answerHash(answer) } : {}),
+			...defined({ answerHash: answer ? answerHash(answer) : undefined }),
 			device: signer.device,
 			on,
 			credential: signer.credentialId,

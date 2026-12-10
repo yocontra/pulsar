@@ -1,10 +1,4 @@
-/**
- * What an ended turn did, for its notification: the agent's last message,
- * when the turn started, how many files it changed, and (failed turns) the
- * harness's error. Read from the parsed end of the session log. Text is
- * cleaned (secrets redacted) and cut to `SUMMARY_MAX` here, since the turn
- * record goes to the other machines of the pool.
- */
+/** Summarizes the last turn in transcript events (used for notifications and pool records). */
 import type { TranscriptEvent } from "../transcripts/types.ts";
 import { confirmedTouches } from "./ask-core.ts";
 import { clean, clip, SUMMARY_MAX, type TurnSummary } from "./push-copy.ts";
@@ -84,23 +78,4 @@ export function summarizeTurn(
 		}
 	} else if (last) out.text = clip(clean(last), SUMMARY_MAX);
 	return out;
-}
-
-/** Turn windows for transcript-based backfill. An active tail is still in progress. */
-export function transcriptTurns(
-	events: TranscriptEvent[],
-	includeTail: boolean,
-): TurnSummary[] {
-	const turns: TurnSummary[] = [];
-	let from = 0;
-	for (let at = 1; at < events.length; at++) {
-		if (!startsTurn(events[at]!)) continue;
-		turns.push(summarizeTurn(events.slice(from, at)));
-		from = at;
-	}
-	if (includeTail) turns.push(summarizeTurn(events.slice(from)));
-	return turns.filter(
-		(turn) =>
-			turn.resultAt !== undefined && (turn.text || turn.files || turn.error),
-	);
 }

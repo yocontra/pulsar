@@ -3,12 +3,7 @@ import { agentIdOf, type Caller, type Role } from "./caller.ts";
 /** Replaced extension connections one agent keeps open (see `retire`). */
 export const MAX_RETIRED = 4;
 
-/**
- * Callers attached to the service, with the role each one said hello as.
- * An agent's live sessions are the callers whose principal is that agent;
- * they are indexed by agent id (`bind` after a principal changes), so
- * lookups stay cheap however many connections are open.
- */
+/** Callers attached to the service, indexed by bound agent id. */
 export class Sessions {
 	private readonly nativeHosts = new WeakMap<Caller, string>();
 	private readonly capabilities = new WeakMap<Caller, readonly string[]>();
@@ -19,7 +14,6 @@ export class Sessions {
 	private retired = new Map<string, Caller[]>();
 	private _version = 0;
 
-	/** Monotonic version incremented whenever bound sessions or roles change. */
 	get version(): number {
 		return this._version;
 	}
@@ -96,7 +90,6 @@ export class Sessions {
 		this._version++;
 	}
 
-	/** Fast allocation-free check for whether `agentId` has a caller with `role`. */
 	hasRole(agentId: string, role: Role): boolean {
 		const set = this.byAgent.get(agentId);
 		if (!set) return false;
@@ -104,12 +97,10 @@ export class Sessions {
 		return false;
 	}
 
-	/** Every caller speaking as this agent (MCP, extension, borrowing CLI). */
 	forAgent(agentId: string): Caller[] {
 		return [...(this.byAgent.get(agentId) ?? [])];
 	}
 
-	/** The agent's extension connection, which can push into its session. */
 	extensionFor(agentId: string): Caller | undefined {
 		for (const c of this.byAgent.get(agentId) ?? [])
 			if (this.roles.get(c) === "extension") return c;

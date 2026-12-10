@@ -10,9 +10,10 @@ import type {
 	ServerEvents,
 } from "../http/wire.ts";
 import { secretsDir } from "../paths.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import { writeFileAtomic } from "../util.ts";
+import { clampInt, defined } from "./util.ts";
 
 /**
  * Universal structured HITL requests (`choices`, sandboxed `visual`, and
@@ -44,9 +45,8 @@ export class HitlService {
 	}
 
 	validatePayload(raw: unknown): HitlPayload {
-		if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-			throw new RpcError("bad_request", "HITL payload must be an object.");
-		}
+		if (!raw || typeof raw !== "object" || Array.isArray(raw))
+			fail("bad_request", "HITL payload must be an object.");
 		const p = raw as Record<string, unknown>;
 		const title =
 			typeof p.title === "string" && p.title.trim()
@@ -54,116 +54,104 @@ export class HitlService {
 				: undefined;
 
 		if (p.kind === "choices") {
-			if (!Array.isArray(p.options) || p.options.length === 0) {
-				throw new RpcError(
-					"bad_request",
-					"HITL choices payload requires 1 to 20 options.",
-				);
-			}
-			if (p.options.length > 20) {
-				throw new RpcError(
+			if (!Array.isArray(p.options) || p.options.length === 0)
+				fail("bad_request", "HITL choices payload requires 1 to 20 options.");
+			if (p.options.length > 20)
+				fail(
 					"bad_request",
 					"HITL choices payload supports at most 20 options.",
 				);
-			}
 			const seen = new Set<string>();
 			const options: HitlChoiceOption[] = p.options.map((item, idx) => {
-				if (!item || typeof item !== "object") {
-					throw new RpcError("bad_request", `Invalid option #${idx + 1}.`);
-				}
+				if (!item || typeof item !== "object")
+					fail("bad_request", `Invalid option #${idx + 1}.`);
 				const o = item as Record<string, unknown>;
 				const id = String(o.id ?? `opt_${idx + 1}`).trim();
 				const label = String(o.label ?? "").trim();
-				if (!id || !label) {
-					throw new RpcError(
-						"bad_request",
-						`Option #${idx + 1} needs id and label.`,
-					);
-				}
-				if (seen.has(id)) {
-					throw new RpcError(
-						"bad_request",
-						`Duplicate choice option id "${id}".`,
-					);
-				}
+				if (!id || !label)
+					fail("bad_request", `Option #${idx + 1} needs id and label.`);
+				if (seen.has(id))
+					fail("bad_request", `Duplicate choice option id "${id}".`);
 				seen.add(id);
 				return {
 					id: id.slice(0, 80),
 					label: label.slice(0, 200),
-					...(typeof o.description === "string" && o.description.trim()
-						? { description: o.description.trim().slice(0, 400) }
-						: {}),
-					...(o.recommended === true ? { recommended: true } : {}),
+					...defined({
+						description:
+							typeof o.description === "string" && o.description.trim()
+								? o.description.trim().slice(0, 400)
+								: undefined,
+						recommended: o.recommended === true ? true : undefined,
+					}),
 				};
 			});
 			return {
 				kind: "choices",
-				...(title ? { title } : {}),
 				options,
-				...(p.multi === true ? { multi: true } : {}),
-				...(p.allowCustom !== false ? { allowCustom: true } : {}),
+				...defined({
+					title,
+					multi: p.multi === true ? true : undefined,
+					allowCustom: p.allowCustom !== false ? true : undefined,
+				}),
 			};
 		}
 
 		if (p.kind === "visual") {
 			const fmt = p.format;
-			if (fmt !== "html" && fmt !== "svg" && fmt !== "markdown") {
-				throw new RpcError(
+			if (fmt !== "html" && fmt !== "svg" && fmt !== "markdown")
+				fail(
 					"bad_request",
 					'HITL visual format must be "html", "svg", or "markdown".',
 				);
-			}
 			const content = typeof p.content === "string" ? p.content.trim() : "";
-			if (!content) {
-				throw new RpcError("bad_request", "HITL visual content is empty.");
-			}
-			if (Buffer.byteLength(content, "utf8") > MAX_VISUAL_BYTES) {
-				throw new RpcError(
+			if (!content) fail("bad_request", "HITL visual content is empty.");
+			if (Buffer.byteLength(content, "utf8") > MAX_VISUAL_BYTES)
+				fail(
 					"bad_request",
 					`HITL visual content exceeds ${MAX_VISUAL_BYTES / 1024} KB.`,
 				);
-			}
 			return {
 				kind: "visual",
-				...(title ? { title } : {}),
 				format: fmt,
 				content,
+				...defined({ title }),
 			};
 		}
 
 		if (p.kind === "secret") {
 			const name = typeof p.name === "string" ? p.name.trim() : "";
-			if (!name) {
-				throw new RpcError("bad_request", "HITL secret request needs name.");
-			}
+			if (!name) fail("bad_request", "HITL secret request needs name.");
 			const envVar =
 				typeof p.envVar === "string" && p.envVar.trim()
 					? p.envVar.trim()
 					: undefined;
-			if (envVar && !ENV_VAR_RE.test(envVar)) {
-				throw new RpcError(
+			if (envVar && !ENV_VAR_RE.test(envVar))
+				fail(
 					"bad_request",
 					`Invalid envVar "${envVar}": use uppercase POSIX identifier.`,
 				);
-			}
-			const rawTtl =
-				typeof p.ttlSec === "number" && Number.isFinite(p.ttlSec)
-					? Math.round(p.ttlSec)
-					: DEFAULT_SECRET_TTL;
-			const ttlSec = Math.min(Math.max(rawTtl, MIN_SECRET_TTL), MAX_SECRET_TTL);
+			const ttlSec = clampInt(
+				p.ttlSec,
+				DEFAULT_SECRET_TTL,
+				MIN_SECRET_TTL,
+				MAX_SECRET_TTL,
+			);
 			return {
 				kind: "secret",
-				...(title ? { title } : {}),
 				name: name.slice(0, 120),
-				...(typeof p.reason === "string" && p.reason.trim()
-					? { reason: p.reason.trim().slice(0, 400) }
-					: {}),
-				...(envVar ? { envVar } : {}),
 				ttlSec,
+				...defined({
+					title,
+					reason:
+						typeof p.reason === "string" && p.reason.trim()
+							? p.reason.trim().slice(0, 400)
+							: undefined,
+					envVar,
+				}),
 			};
 		}
 
-		throw new RpcError(
+		fail(
 			"bad_request",
 			'Unsupported HITL payload kind (expected "choices", "visual", or "secret").',
 		);
@@ -227,22 +215,16 @@ export class HitlService {
 		answer: HitlAnswer | null,
 	): HitlRequestInfo {
 		const cur = this.store.getHitlRequest(id);
-		if (!cur) throw new RpcError("not_found", `No HITL request ${id}.`);
-		if (cur.status !== "pending") {
-			throw new RpcError(
-				"conflict",
-				`HITL request ${id} is already ${cur.status}.`,
-			);
-		}
+		if (!cur) fail("not_found", `No HITL request ${id}.`);
+		if (cur.status !== "pending")
+			fail("conflict", `HITL request ${id} is already ${cur.status}.`);
 		const updated = this.store.resolveHitlRequest(
 			id,
 			status,
 			answer,
 			this.now(),
 		);
-		if (!updated) {
-			throw new RpcError("conflict", `HITL request ${id} is already resolved.`);
-		}
+		if (!updated) fail("conflict", `HITL request ${id} is already resolved.`);
 		this.onEvent?.({
 			id: updated.id,
 			agentId: updated.agentId,
@@ -256,12 +238,8 @@ export class HitlService {
 	 * served with a strict `sandbox allow-scripts; default-src 'none'` CSP.
 	 */
 	renderVisualHtml(req: HitlRequestInfo): string {
-		if (req.payload.kind !== "visual") {
-			throw new RpcError(
-				"bad_request",
-				`HITL request ${req.id} is not a visual payload.`,
-			);
-		}
+		if (req.payload.kind !== "visual")
+			fail("bad_request", `HITL request ${req.id} is not a visual payload.`);
 		const { format, content, title } = req.payload;
 		const trimmed = content.trim();
 		if (
@@ -311,11 +289,11 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 		value: string,
 		ttlSec = DEFAULT_SECRET_TTL,
 	): Promise<{ path: string; expiresAt: number }> {
-		if (!value) {
-			throw new RpcError("bad_request", "Secret value cannot be empty.");
-		}
-		const sec = Math.min(
-			Math.max(Math.round(ttlSec), MIN_SECRET_TTL),
+		if (!value) fail("bad_request", "Secret value cannot be empty.");
+		const sec = clampInt(
+			ttlSec,
+			DEFAULT_SECRET_TTL,
+			MIN_SECRET_TTL,
 			MAX_SECRET_TTL,
 		);
 		const dir = secretsDir();

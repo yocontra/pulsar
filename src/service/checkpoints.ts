@@ -12,10 +12,11 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { exec, type Lane } from "../exec.ts";
 import type { CommitAttribution, TurnCheckpoint } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { Agent } from "../types.ts";
 import { BoundedMap } from "../util.ts";
+import { defined } from "./util.ts";
 
 const MAX_CHECKPOINTS_PER_AGENT = 30;
 const MAX_REV_LIST = 10;
@@ -180,36 +181,28 @@ export class CheckpointService {
 		} = {},
 	): Promise<TurnCheckpoint | null> {
 		const lane = opts.lane ?? "background";
-		if (!agent.cwd) {
-			if (opts.strict)
-				throw new RpcError(
-					"bad_request",
-					`Agent ${agent.name} has no workspace folder.`,
-				);
+		const bail = (code: "bad_request" | "internal", msg: string): null => {
+			if (opts.strict) fail(code, msg);
 			return null;
-		}
+		};
+		if (!agent.cwd)
+			return bail(
+				"bad_request",
+				`Agent ${agent.name} has no workspace folder.`,
+			);
 		if ((this.inFlight.get(agent.id) ?? 0) > 0 && !opts.strict) return null;
 		this.inFlight.set(agent.id, (this.inFlight.get(agent.id) ?? 0) + 1);
 		try {
 			const repoRoot = await resolveRepoRoot(agent.cwd, lane);
-			if (!repoRoot) {
-				if (opts.strict)
-					throw new RpcError(
-						"bad_request",
-						`Workspace "${agent.cwd}" is not inside a Git repository.`,
-					);
-				return null;
-			}
+			if (!repoRoot)
+				return bail(
+					"bad_request",
+					`Workspace "${agent.cwd}" is not inside a Git repository.`,
+				);
 			const headSha = await resolveHead(repoRoot, lane);
 			const treeSha = await captureTree(repoRoot, headSha, lane);
-			if (!treeSha) {
-				if (opts.strict)
-					throw new RpcError(
-						"internal",
-						`Failed to capture Git tree in "${repoRoot}".`,
-					);
-				return null;
-			}
+			if (!treeSha)
+				return bail("internal", `Failed to capture Git tree in "${repoRoot}".`);
 			if (opts.dedupe) {
 				const latest = this.store.listCheckpoints(agent.id, 1)[0];
 				if (
@@ -233,42 +226,37 @@ export class CheckpointService {
 			if (headSha) commitArgs.push("-p", headSha);
 			commitArgs.push("-m", msg);
 			const commitRes = await git(repoRoot, commitArgs, { lane });
-			if (!commitRes.ok) {
-				if (opts.strict)
-					throw new RpcError(
-						"internal",
-						`Failed to create checkpoint commit: ${commitRes.error ?? commitRes.stderr ?? "git error"}`,
-					);
-				return null;
-			}
+			if (!commitRes.ok)
+				return bail(
+					"internal",
+					`Failed to create checkpoint commit: ${commitRes.error ?? commitRes.stderr ?? "git error"}`,
+				);
 			const commitSha = commitRes.stdout.trim();
 			const ref = `refs/pulsar/checkpoints/${sanitizeSegment(agent.id)}/${id}`;
 			const upd = await git(repoRoot, ["update-ref", ref, commitSha], { lane });
-			if (!upd.ok) {
-				if (opts.strict)
-					throw new RpcError(
-						"internal",
-						`Failed to store checkpoint ref: ${upd.error ?? upd.stderr ?? "git error"}`,
-					);
-				return null;
-			}
-			const cp: TurnCheckpoint & { cwd: string } = {
+			if (!upd.ok)
+				return bail(
+					"internal",
+					`Failed to store checkpoint ref: ${upd.error ?? upd.stderr ?? "git error"}`,
+				);
+			const cp: TurnCheckpoint = {
 				id,
 				agentId: agent.id,
 				agentName: agent.name,
-				cwd: agent.cwd,
 				repoRoot,
-				...(opts.turnId ? { turnId: opts.turnId } : {}),
-				...(opts.eventId ? { eventId: opts.eventId } : {}),
-				...(opts.label ? { label: opts.label } : {}),
+				...defined({
+					turnId: opts.turnId,
+					eventId: opts.eventId,
+					label: opts.label,
+					headSha: headSha || undefined,
+				}),
 				ref,
 				commitSha,
 				treeSha,
-				...(headSha ? { headSha } : {}),
 				filesChanged,
 				createdAt: Date.now(),
 			};
-			this.store.saveCheckpoint(cp);
+			this.store.saveCheckpoint({ ...cp, cwd: agent.cwd });
 			const pruned = this.store.pruneCheckpoints(
 				agent.id,
 				MAX_CHECKPOINTS_PER_AGENT,
@@ -278,21 +266,7 @@ export class CheckpointService {
 					() => {},
 				);
 			}
-			return {
-				id: cp.id,
-				agentId: cp.agentId,
-				agentName: cp.agentName,
-				repoRoot: cp.repoRoot,
-				...(cp.turnId ? { turnId: cp.turnId } : {}),
-				...(cp.eventId ? { eventId: cp.eventId } : {}),
-				...(cp.label ? { label: cp.label } : {}),
-				ref: cp.ref,
-				commitSha: cp.commitSha,
-				treeSha: cp.treeSha,
-				...(cp.headSha ? { headSha: cp.headSha } : {}),
-				filesChanged: cp.filesChanged,
-				createdAt: cp.createdAt,
-			};
+			return cp;
 		} finally {
 			const next = (this.inFlight.get(agent.id) ?? 1) - 1;
 			if (next <= 0) this.inFlight.delete(agent.id);
@@ -310,26 +284,20 @@ export class CheckpointService {
 		filesRestored: number;
 	}> {
 		const target = this.store.getCheckpoint(idOrRef, agent.id);
-		if (!target) {
-			throw new RpcError(
+		if (!target)
+			fail(
 				"not_found",
 				`Checkpoint "${idOrRef}" not found for agent ${agent.name}.`,
 			);
-		}
-		if (!agent.cwd) {
-			throw new RpcError(
-				"bad_request",
-				`Agent ${agent.name} has no workspace folder.`,
-			);
-		}
+		if (!agent.cwd)
+			fail("bad_request", `Agent ${agent.name} has no workspace folder.`);
 		const lane: Lane = "user";
 		const repoRoot = await resolveRepoRoot(agent.cwd, lane);
-		if (!repoRoot || repoRoot !== target.repoRoot) {
-			throw new RpcError(
+		if (!repoRoot || repoRoot !== target.repoRoot)
+			fail(
 				"bad_request",
 				`Checkpoint belongs to repo "${target.repoRoot}", not "${repoRoot ?? agent.cwd}".`,
 			);
-		}
 		// Always save a reversible backup snapshot before modifying working files.
 		const backupCheckpoint = await this.createCheckpoint(agent, {
 			label: `pre-restore backup (before ${target.id})`,
@@ -339,12 +307,11 @@ export class CheckpointService {
 		});
 		const headSha = await resolveHead(repoRoot, lane);
 		const currentTree = await captureTree(repoRoot, headSha, lane);
-		if (!currentTree) {
-			throw new RpcError(
+		if (!currentTree)
+			fail(
 				"internal",
 				`Failed to snapshot current working tree in "${repoRoot}".`,
 			);
-		}
 		let filesRestored = 0;
 		if (currentTree !== target.treeSha) {
 			filesRestored = await this.applyTreeDiff(
@@ -364,17 +331,14 @@ export class CheckpointService {
 		agentId?: string,
 	): Promise<TurnCheckpoint> {
 		const target = this.store.getCheckpoint(idOrRef, agentId);
-		if (!target) {
-			throw new RpcError("not_found", `Checkpoint "${idOrRef}" not found.`);
-		}
+		if (!target) fail("not_found", `Checkpoint "${idOrRef}" not found.`);
 		const lane: Lane = "user";
 		const root = await resolveRepoRoot(worktreePath, lane);
-		if (!root) {
-			throw new RpcError(
+		if (!root)
+			fail(
 				"bad_request",
 				`Worktree "${worktreePath}" is not a valid Git checkout.`,
 			);
-		}
 		const headSha = await resolveHead(root, lane);
 		await this.applyTreeDiff(root, headSha, target.treeSha, lane);
 		return target;
@@ -435,22 +399,20 @@ export class CheckpointService {
 		await withTempIndex(async (indexFile) => {
 			const env = { GIT_INDEX_FILE: indexFile };
 			const rd = await git(repoRoot, ["read-tree", targetTree], { env, lane });
-			if (!rd.ok) {
-				throw new RpcError(
+			if (!rd.ok)
+				fail(
 					"internal",
 					`Failed to read checkpoint tree: ${rd.error ?? rd.stderr ?? "git error"}`,
 				);
-			}
 			const co = await git(repoRoot, ["checkout-index", "-a", "-f"], {
 				env: { ...env, GIT_WORK_TREE: repoRoot },
 				lane,
 			});
-			if (!co.ok) {
-				throw new RpcError(
+			if (!co.ok)
+				fail(
 					"internal",
 					`Failed to materialize checkpoint files: ${co.error ?? co.stderr ?? "git error"}`,
 				);
-			}
 		});
 		return total;
 	}
@@ -495,12 +457,12 @@ export class CheckpointService {
 				agentName: agent.name,
 				harness: agent.harness,
 				machine: agent.machine ?? "",
-				...(agent.branch ? { branch: agent.branch } : {}),
-				...(opts.turnId ? { turnId: opts.turnId } : {}),
-				...(opts.eventId ? { eventId: opts.eventId } : {}),
-				...(commitMsg || opts.summary
-					? { summary: commitMsg || opts.summary }
-					: {}),
+				...defined({
+					branch: agent.branch || undefined,
+					turnId: opts.turnId,
+					eventId: opts.eventId,
+					summary: commitMsg || opts.summary || undefined,
+				}),
 				recordedAt: now,
 			};
 			this.store.recordCommitAttribution(attr);
@@ -528,8 +490,7 @@ export class CheckpointService {
 			agentName: agent.name,
 			harness: agent.harness,
 			machine: agent.machine ?? "",
-			...(agent.branch ? { branch: agent.branch } : {}),
-			...(summary ? { summary } : {}),
+			...defined({ branch: agent.branch || undefined, summary }),
 			recordedAt: Date.now(),
 		});
 	}

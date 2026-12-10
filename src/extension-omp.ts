@@ -210,6 +210,25 @@ export function registerHostTools(
 	return names;
 }
 
+export function deliverExtensionMessage(
+	api: Pick<OmpChildApi, "sendMessage">,
+	message: Pick<DeliveredMessage, "id" | "from" | "priority">,
+	text: string,
+) {
+	return api.sendMessage(
+		{
+			customType: "pulsar",
+			content: text,
+			display: true,
+			details: { id: message.id, from: message.from.name },
+		},
+		{
+			triggerTurn: true,
+			deliverAs: message.priority === "urgent" ? "steer" : "followUp",
+		},
+	);
+}
+
 export function ompChildMessaging(
 	api: OmpChildApi,
 	client: Client = new DaemonClient(),
@@ -352,18 +371,7 @@ export function ompChildMessaging(
 		if (pendingAcks.has(message.id)) return ack(message.id);
 		try {
 			if (!ownsRoute(current)) throw new Error("OMP child session changed");
-			await api.sendMessage(
-				{
-					customType: "pulsar",
-					content: text,
-					display: true,
-					details: { id: message.id, from: message.from.name },
-				},
-				{
-					triggerTurn: true,
-					deliverAs: message.priority === "urgent" ? "steer" : "followUp",
-				},
-			);
+			await deliverExtensionMessage(api, message, text);
 		} catch (e) {
 			await client
 				.call("nack", { messageId: message.id, reason: (e as Error).message })

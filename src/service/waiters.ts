@@ -1,12 +1,11 @@
 import type { Agent, DeliveredMessage } from "../types.ts";
 import type { Caller } from "./caller.ts";
 import { isLocalSubagentId, splitSubagentId } from "./pool.ts";
-import { toPublic } from "./util.ts";
+import { defined, toPublic } from "./util.ts";
 
 export type WaitKind = "message" | "idle" | "reply" | "room" | "lane";
 
 interface Waiter {
-	/** The caller blocked on this wait; its waiters are dropped when it closes. */
 	caller: Caller;
 	agentId: string;
 	kind: WaitKind;
@@ -18,20 +17,15 @@ interface Waiter {
 	onClose: () => void;
 }
 
-/** A child's stable conversation address can differ from its live parent's id. */
 function childParent(child: Agent) {
 	return child.meta.subagentOf ?? splitSubagentId(child.id)?.parentId;
 }
 
-/** Blocked `wait` calls: for the next message, an agent going idle, or a reply. */
+/** Blocked `wait` calls: next message, agent idle/gone, reply, room, or lane. */
 export class Waiters {
 	private readonly waiters = new Set<Waiter>();
 	private closed = false;
 
-	/**
-	 * Blocks until a matching event, the timeout (`{event:"timeout"}`), or the
-	 * caller closing (`{event:"closed"}`).
-	 */
 	add(
 		caller: Caller,
 		agentId: string,
@@ -48,8 +42,7 @@ export class Waiters {
 				caller,
 				agentId,
 				kind,
-				...(target ? { target } : {}),
-				...(child ? { child } : {}),
+				...defined({ target, child }),
 				scope,
 				resolve,
 				timer: setTimeout(
@@ -75,7 +68,6 @@ export class Waiters {
 		return parents;
 	}
 
-	/** Moves waits by or on one agent to another (a session its process left). */
 	reassign(fromId: string, toId: string) {
 		for (const w of this.waiters) {
 			if (w.agentId === fromId) w.agentId = toId;
@@ -83,19 +75,19 @@ export class Waiters {
 		}
 	}
 
-	/** Wakes anyone waiting for this agent to finish its turn. */
-	resolveIdle(agent: Agent) {
-		if (agent.status !== "idle") return;
+	private resolveIdleEvent(agent: Agent, event: "idle" | "gone") {
+		const pub = toPublic(agent);
 		for (const w of [...this.waiters])
 			if (w.kind === "idle" && w.target === agent.id)
-				this.settle(w, { event: "idle", agent: toPublic(agent) });
+				this.settle(w, { event, agent: pub });
 	}
 
-	/** Ends the idle waits on an agent whose session ended (`{event:"gone"}`). */
+	resolveIdle(agent: Agent) {
+		if (agent.status === "idle") this.resolveIdleEvent(agent, "idle");
+	}
+
 	resolveGone(agent: Agent) {
-		for (const w of [...this.waiters])
-			if (w.kind === "idle" && w.target === agent.id)
-				this.settle(w, { event: "gone", agent: toPublic(agent) });
+		this.resolveIdleEvent(agent, "gone");
 	}
 
 	/** A confirmed parent shutdown ends waits even for temporarily missing children. */

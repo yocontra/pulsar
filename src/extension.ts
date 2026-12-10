@@ -1,11 +1,3 @@
-/**
- * Pulsar extension for pi and omp.
- *
- * pi and omp have no outside door into a running session, so this extension
- * opens one: it keeps a connection to the pulsar daemon and injects messages
- * with `sendMessage`, waking an idle session. It also reports busy/idle, and
- * on pi it registers the pulsar MCP server so the agent gets the tools too.
- */
 import { fileURLToPath } from "node:url";
 import { DaemonClient } from "./client.ts";
 import { registerExtensionControls } from "./extension-controls.ts";
@@ -17,6 +9,7 @@ import {
 	relayUi,
 } from "./extension-interactions.ts";
 import {
+	deliverExtensionMessage,
 	isOmpChild,
 	type OmpChildApi,
 	type OmpChildContext,
@@ -38,31 +31,22 @@ import { daemonLog } from "./log.ts";
 import { autoTags, envTags } from "./tags.ts";
 import type { DeliveredMessage, PublicAgent, Registration } from "./types.ts";
 import { PROTOCOL_VERSION } from "./types.ts";
+import { defined } from "./util.ts";
 import { VERSION } from "./version.ts";
 
-/** The part of the context pi and omp pass to event handlers that Stop uses. */
 interface HostContext extends OmpChildContext {
-	/** omp: the session's background jobs (subagents, evals, bash). */
 	getAsyncJobSnapshot?(): {
 		running?: Array<{ type?: string }>;
 	} | null;
-	/**
-	 * pi 1.5 and omp: the session's own id, stable across a restart (resume),
-	 * and its name (`/name`, `/rename`, omp's generated title). omp's header
-	 * says who set the name (`titleSource`).
-	 */
 	sessionManager?: {
 		getSessionId?(): string | undefined;
 		getSessionFile?(): string | undefined;
 		getSessionName?(): string | undefined;
 		getHeader?(): { titleSource?: string } | null | undefined;
 	};
-	/** The host's dialogs (shared with its own tools on omp); relayed to the app. */
 	ui?: Record<string, unknown>;
 	hasUI?: boolean;
-	/** omp: which agent this session runs; subagents share the host process. */
 	agent?: { kind?: string };
-	/** omp: answers the open plan review as if picked in it. */
 	resolvePlanReview?(
 		reviewId: string,
 		choice: string,
@@ -70,11 +54,6 @@ interface HostContext extends OmpChildContext {
 	): boolean;
 }
 
-/**
- * Background work still running after a turn ends: omp `task` (subagent) and
- * `eval` jobs. Background bash jobs (a dev server) are not work: they could
- * keep the agent busy forever.
- */
 export function backgroundWork(ctx: HostContext | undefined): number {
 	try {
 		const running = ctx?.getAsyncJobSnapshot?.()?.running ?? [];
@@ -85,11 +64,6 @@ export function backgroundWork(ctx: HostContext | undefined): number {
 	}
 }
 
-/**
- * The host session's name and who set it: omp's header says (`titleSource`;
- * none means its generated title), pi names a session only on `/name`.
- * An empty name: the session has none. null: the host could not say.
- */
 export function hostSessionName(
 	harness: string,
 	ctx: HostContext | undefined,
@@ -114,25 +88,16 @@ export function hostSessionName(
 	}
 }
 
-/**
- * How a host's "turn ended" event ends the run. omp sends extensions one
- * `agent_end` per stopped model loop: `willContinue` marks a loop whose run
- * goes on (a retry, compaction or reminder turn, queued input), plus
- * `awaitingAsyncWork` when only background work can resume it. Only an
- * `agent_end` without `willContinue` (or pi's `agent_settled`) ends the run.
- */
 export function endKind(event: unknown): "continues" | "awaits" | "ends" {
 	const e = event as { willContinue?: boolean; awaitingAsyncWork?: boolean };
 	if (e?.willContinue !== true) return "ends";
 	return e.awaitingAsyncWork === true ? "awaits" : "continues";
 }
 
-/** Status tracing for debugging busy/idle (PULSAR_DEBUG_STATUS=1). */
 const traceStatus = (line: string) => {
 	if (process.env.PULSAR_DEBUG_STATUS === "1") daemonLog(`status: ${line}`);
 };
 
-/** The subset of the pi / omp ExtensionAPI this extension uses. */
 interface HostApi extends OmpChildApi {
 	events?: PiChildEvents;
 	on(
@@ -148,7 +113,6 @@ interface HostApi extends OmpChildApi {
 		},
 		options?: { triggerTurn?: boolean; deliverAs?: string },
 	): unknown;
-	/** pi and omp: the session's display name. */
 	getSessionName?(): string | undefined;
 	registerMcpServer?: (
 		name: string,
@@ -268,20 +232,16 @@ export default function pulsarExtension(
 			tags: [...autoTags(harness, git), ...envTags()],
 			role: "extension",
 			capabilities: hostToolsRegistered ? ["steer", "inbox"] : ["steer"],
-			...(resumeKey ? { resumeKey } : {}),
-			...(sessionFile ? { sessionFile } : {}),
-			...(named
-				? {
-						meta: {
-							harnessName: named.name,
-							harnessNameSource: named.source,
-						},
-					}
-				: {}),
+			...defined({
+				resumeKey,
+				sessionFile,
+				meta: named
+					? { harnessName: named.name, harnessNameSource: named.source }
+					: undefined,
+			}),
 		};
 	};
 
-	/** Best effort: skipped while the daemon is away; a failed call is ignored. */
 	const notify = (method: string, params: unknown) => {
 		if (client.connected) client.call(method, params).catch(() => {});
 	};
@@ -387,18 +347,7 @@ export default function pulsarExtension(
 			noteSession(ctx);
 			if (targetKey && targetKey !== resumeKey)
 				throw new Error("the addressed conversation is no longer active");
-			await pi.sendMessage(
-				{
-					customType: "pulsar",
-					content: text,
-					display: true,
-					details: { id: message.id, from: message.from.name },
-				},
-				{
-					triggerTurn: true,
-					deliverAs: message.priority === "urgent" ? "steer" : "followUp",
-				},
-			);
+			await deliverExtensionMessage(pi, message, text);
 			ack(message.id, true);
 		} catch (e) {
 			// The daemon puts it back in the inbox.
@@ -487,7 +436,6 @@ export default function pulsarExtension(
 			}
 		});
 
-	/** Reports the host session's name once it is known or changes. */
 	function noteName(c: HostContext | undefined) {
 		const next = hostSessionName(harness, c, pi);
 		if (!next) return;
@@ -501,7 +449,6 @@ export default function pulsarExtension(
 		notify("harness_name", next);
 	}
 
-	/** Reports the host's session id once it is known or changes (new, resume, fork). */
 	function noteSession(c: HostContext | undefined) {
 		let id: string | undefined;
 		let file: string | undefined;
@@ -514,7 +461,7 @@ export default function pulsarExtension(
 		if (!key || (key === resumeKey && file === sessionFile)) return;
 		sessionFile = file;
 		resumeKey = key;
-		notify("resume_key", { key: resumeKey, ...(file ? { file } : {}) });
+		notify("resume_key", { key: resumeKey, ...defined({ file }) });
 	}
 
 	registerExtensionControls(client, harness, pi, () => ctx);

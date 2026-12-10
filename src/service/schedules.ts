@@ -8,15 +8,12 @@ import type {
 	ScheduleUpdateParams,
 	ServerEvents,
 } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import { nextCronRun, validateCronExpr } from "./cron.ts";
+import { defined } from "./util.ts";
 
-/**
- * Cron schedules & session heartbeats (`schedule:<id>`). Runs periodic checks
- * or prompts targeting `agent:*`, `select:*`, `room:*`, `lane:*`, or
- * `workflow:*`, with `skipIfBusy` protection on live agent heartbeats.
- */
+/** Cron schedules & session heartbeats (`schedule:<id>`). */
 
 export interface ScheduleExecutionResult {
 	status: ScheduleRunStatus;
@@ -55,10 +52,14 @@ export class SchedulesService {
 		return this.store.getSchedule(id);
 	}
 
+	private requireSchedule(id: string): ScheduleInfo {
+		const s = this.store.getSchedule(id);
+		if (!s) fail("not_found", `No schedule ${id}.`);
+		return s;
+	}
+
 	runs(id: string, limit = 25): ScheduleRunInfo[] {
-		if (!this.store.getSchedule(id)) {
-			throw new RpcError("not_found", `No schedule ${id}.`);
-		}
+		this.requireSchedule(id);
 		return this.store.listScheduleRuns(id, limit);
 	}
 
@@ -67,7 +68,7 @@ export class SchedulesService {
 		caller: { id?: string | null } = {},
 	): ScheduleInfo {
 		const name = params.name.trim();
-		if (!name) throw new RpcError("bad_request", "Schedule name is required.");
+		if (!name) fail("bad_request", "Schedule name is required.");
 		const target = validateTarget(params.target);
 		const prompt = params.prompt.trim();
 		if (
@@ -75,28 +76,20 @@ export class SchedulesService {
 			!target.startsWith("workflow:") &&
 			!target.startsWith("lane:")
 		) {
-			throw new RpcError("bad_request", "Schedule prompt is required.");
+			fail("bad_request", "Schedule prompt is required.");
 		}
 		const ts = this.now();
 		let expr: string | null = null;
 		let intervalSec: number | null = null;
 		let nextRunAt: number;
 		if (params.kind === "cron") {
-			if (!params.expr?.trim()) {
-				throw new RpcError("bad_request", "Cron schedule requires expr.");
-			}
+			if (!params.expr?.trim())
+				fail("bad_request", "Cron schedule requires expr.");
 			expr = params.expr.trim();
 			validateCronExpr(expr);
 			nextRunAt = nextCronRun(expr, ts);
 		} else {
-			const rawSec = Number(params.intervalSec ?? 0);
-			if (!Number.isFinite(rawSec) || rawSec < 10 || rawSec > 86_400) {
-				throw new RpcError(
-					"bad_request",
-					"Heartbeat intervalSec must be between 10 and 86400 seconds.",
-				);
-			}
-			intervalSec = Math.round(rawSec);
+			intervalSec = parseHeartbeatSec(params.intervalSec ?? 0);
 			nextRunAt = ts + intervalSec * 1000;
 		}
 		const id = `sched_${randomUUID().slice(0, 8)}`;
@@ -118,28 +111,20 @@ export class SchedulesService {
 	}
 
 	update(id: string, patch: ScheduleUpdateParams): ScheduleInfo {
-		const cur = this.store.getSchedule(id);
-		if (!cur) throw new RpcError("not_found", `No schedule ${id}.`);
+		const cur = this.requireSchedule(id);
 		const ts = this.now();
 		let nextRunAt = cur.nextRunAt;
 		let expr = cur.expr;
 		let intervalSec = cur.intervalSec;
 		if (patch.expr !== undefined && cur.kind === "cron") {
 			if (!patch.expr?.trim())
-				throw new RpcError("bad_request", "Cron expr cannot be empty.");
+				fail("bad_request", "Cron expr cannot be empty.");
 			expr = patch.expr.trim();
 			validateCronExpr(expr);
 			if (cur.status === "active") nextRunAt = nextCronRun(expr, ts);
 		}
 		if (patch.intervalSec !== undefined && cur.kind === "heartbeat") {
-			const sec = Number(patch.intervalSec);
-			if (!Number.isFinite(sec) || sec < 10 || sec > 86_400) {
-				throw new RpcError(
-					"bad_request",
-					"Heartbeat intervalSec must be between 10 and 86400 seconds.",
-				);
-			}
-			intervalSec = Math.round(sec);
+			intervalSec = parseHeartbeatSec(patch.intervalSec);
 			if (cur.status === "active") nextRunAt = ts + intervalSec * 1000;
 		}
 		const target =
@@ -147,18 +132,20 @@ export class SchedulesService {
 		const updated = this.store.updateSchedule(
 			id,
 			{
-				...(patch.name !== undefined
-					? { name: patch.name.trim().slice(0, 120) || cur.name }
-					: {}),
+				...defined({
+					name:
+						patch.name !== undefined
+							? patch.name.trim().slice(0, 120) || cur.name
+							: undefined,
+					prompt:
+						patch.prompt !== undefined
+							? patch.prompt.trim().slice(0, 8000)
+							: undefined,
+					skipIfBusy: patch.skipIfBusy,
+				}),
 				expr,
 				intervalSec,
 				target,
-				...(patch.prompt !== undefined
-					? { prompt: patch.prompt.trim().slice(0, 8000) }
-					: {}),
-				...(patch.skipIfBusy !== undefined
-					? { skipIfBusy: patch.skipIfBusy }
-					: {}),
 				nextRunAt,
 			},
 			ts,
@@ -173,19 +160,17 @@ export class SchedulesService {
 			{ status: "paused", nextRunAt: null },
 			this.now(),
 		);
-		if (!updated) throw new RpcError("not_found", `No schedule ${id}.`);
+		if (!updated) fail("not_found", `No schedule ${id}.`);
 		this.onEvent?.({ id: updated.id, action: "paused" });
 		return updated;
 	}
 
 	resume(id: string): ScheduleInfo {
-		const cur = this.store.getSchedule(id);
-		if (!cur) throw new RpcError("not_found", `No schedule ${id}.`);
+		const cur = this.requireSchedule(id);
 		const ts = this.now();
-		const nextRunAt = computeNext(cur, ts);
 		const updated = this.store.updateSchedule(
 			id,
-			{ status: "active", nextRunAt },
+			{ status: "active", nextRunAt: computeNext(cur, ts) },
 			ts,
 		)!;
 		this.onEvent?.({ id: updated.id, action: "resumed" });
@@ -193,16 +178,12 @@ export class SchedulesService {
 	}
 
 	delete(id: string): void {
-		if (!this.store.deleteSchedule(id)) {
-			throw new RpcError("not_found", `No schedule ${id}.`);
-		}
+		if (!this.store.deleteSchedule(id)) fail("not_found", `No schedule ${id}.`);
 		this.onEvent?.({ id, action: "deleted" });
 	}
 
 	async trigger(id: string, at = this.now()): Promise<ScheduleRunInfo> {
-		const s = this.store.getSchedule(id);
-		if (!s) throw new RpcError("not_found", `No schedule ${id}.`);
-		return await this.runSchedule(s, at, false);
+		return await this.runSchedule(this.requireSchedule(id), at, false);
 	}
 
 	async tick(at = this.now()): Promise<ScheduleRunInfo[]> {
@@ -291,12 +272,23 @@ function computeNext(s: ScheduleInfo, afterMs: number): number {
 	return afterMs + sec * 1000;
 }
 
+function parseHeartbeatSec(raw: unknown): number {
+	const sec = Number(raw);
+	if (!Number.isFinite(sec) || sec < 10 || sec > 86_400) {
+		fail(
+			"bad_request",
+			"Heartbeat intervalSec must be between 10 and 86400 seconds.",
+		);
+	}
+	return Math.round(sec);
+}
+
 function validateTarget(raw: string): string {
 	const t = raw.trim();
 	if (t.startsWith("workflow:")) {
 		const name = t.slice(9).trim().toLowerCase();
 		if (!SLUG_RE.test(name)) {
-			throw new RpcError(
+			fail(
 				"bad_request",
 				`Invalid workflow target "${raw}": use workflow:<slug>.`,
 			);
@@ -305,7 +297,7 @@ function validateTarget(raw: string): string {
 	}
 	const addr = parseAddress(t);
 	if (addr.kind === "operator" || addr.kind === "schedule") {
-		throw new RpcError(
+		fail(
 			"bad_request",
 			`Schedule target cannot be "${addr.kind}": use agent:<id>, select:<terms>, room:<slug>, lane:<slug>, or workflow:<name>.`,
 		);

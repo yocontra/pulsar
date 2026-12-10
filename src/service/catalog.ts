@@ -19,21 +19,7 @@ import {
 
 export { frontmatter } from "./catalog-files.ts";
 
-/**
- * The composer's `/` menu for one agent: its harness's built-in commands
- * (src/harnesses/builtins.ts), custom commands and prompts, and skills,
- * read where each harness reads them (read-only; nothing here writes):
- *
- * - Claude Code: `~/.claude/commands`, `<project>/.claude/commands`,
- *   `~/.claude/skills`, `<project>/.claude/skills`, and the skills and
- *   commands of enabled plugins (`plugin:name`).
- * - Codex: `~/.codex/prompts` (`prompts:name`), skills in `~/.codex/skills`,
- *   `~/.agents/skills` and `<project>/.agents/skills` (run as `$name`).
- * - OpenCode: its service's `GET /api/command` and `GET /api/skill`.
- * - pi, omp: what the pulsar extension reports (`pi.getCommands()`).
- *
- * Lists are cached per harness and folder for CACHE_MS.
- */
+import { defined } from "./util.ts";
 
 const CACHE_MS = 30_000;
 const VERSION_MS = 10 * 60_000;
@@ -45,9 +31,7 @@ export interface CatalogPorts {
 		path: string,
 		body?: unknown,
 	) => Promise<ApiResult>;
-	/** The pulsar extension's `pi.getCommands()` answer; null without one. */
 	extension: (agent: Agent) => Promise<Record<string, unknown> | null>;
-	/** The installed CLI's version. */
 	version: (harness: string) => Promise<string | null>;
 	now: () => number;
 }
@@ -94,7 +78,6 @@ export async function skillsIn(
 	return (await skillFilesIn(...args)).map(({ path: _, ...entry }) => entry);
 }
 
-/** Every `*.md` under `dir` (one level of subfolders too), as commands. */
 export async function commandsIn(
 	dir: string,
 	source: CommandSource,
@@ -112,8 +95,10 @@ export async function commandsIn(
 				fm.description || body.split("\n").find((l) => l.trim()),
 			),
 			source,
-			...(fm["argument-hint"] ? { args: oneLine(fm["argument-hint"]) } : {}),
-			...(opts.plugin ? { plugin: opts.plugin } : {}),
+			...defined({
+				args: fm["argument-hint"] ? oneLine(fm["argument-hint"]) : undefined,
+				plugin: opts.plugin,
+			}),
 		});
 	};
 	for (const entry of await entries(dir)) {
@@ -266,9 +251,11 @@ export class Catalogs {
 			name: b.name,
 			description: b.description,
 			source: "builtin",
-			...(b.args ? { args: b.args } : {}),
-			...(b.terminalOnly ? { terminalOnly: true } : {}),
-			...(b.dialog ? { dialog: true } : {}),
+			...defined({
+				args: b.args || undefined,
+				terminalOnly: b.terminalOnly || undefined,
+				dialog: b.dialog || undefined,
+			}),
 		}));
 		const home = this.ports.home();
 		const native =
@@ -278,8 +265,10 @@ export class Catalogs {
 			native?.entries ?? (await this.custom(agent, home, claudeUserOnly));
 		return {
 			commands: unique([...own, ...extra]),
-			...(agent.harness === "claude" && { claudeUserOnly }),
-			...(native && { openCodeActions: native.actions }),
+			...defined({
+				claudeUserOnly: agent.harness === "claude" ? claudeUserOnly : undefined,
+				openCodeActions: native?.actions,
+			}),
 			stale: builtins?.stale ?? false,
 		};
 	}
@@ -297,24 +286,18 @@ export class Catalogs {
 		switch (agent.harness) {
 			case "claude": {
 				const out: CommandEntry[] = [];
-				for (const p of projects) {
+				const roots: Array<[string, CommandSource]> = [
+					...projects.map((p): [string, CommandSource] => [p, "project"]),
+					[home, "user"],
+				];
+				for (const [root, src] of roots) {
 					out.push(
-						...(await commandsIn(join(p, ".claude", "commands"), "project")),
-					);
-					out.push(
-						...(await skillsIn(join(p, ".claude", "skills"), "project", {
+						...(await commandsIn(join(root, ".claude", "commands"), src)),
+						...(await skillsIn(join(root, ".claude", "skills"), src, {
 							userOnlySkills,
 						})),
 					);
 				}
-				out.push(
-					...(await commandsIn(join(home, ".claude", "commands"), "user")),
-				);
-				out.push(
-					...(await skillsIn(join(home, ".claude", "skills"), "user", {
-						userOnlySkills,
-					})),
-				);
 				const settings = await Promise.all(
 					[
 						join(home, ".claude", "settings.json"),
@@ -327,14 +310,14 @@ export class Catalogs {
 							]),
 					].map(readJson),
 				);
-				const enabledPlugins = Object.assign(
-					{},
-					...settings.map(
-						(value) =>
-							(value as { enabledPlugins?: Record<string, unknown> } | null)
-								?.enabledPlugins,
-					),
-				);
+				const mergeSetting = (key: "enabledPlugins" | "skillOverrides") =>
+					Object.assign(
+						{},
+						...settings.map(
+							(v) => (v as Record<string, unknown> | null)?.[key],
+						),
+					);
+				const enabledPlugins = mergeSetting("enabledPlugins");
 				for (const plugin of await claudePlugins(
 					home,
 					agent.cwd,
@@ -351,19 +334,10 @@ export class Catalogs {
 							"plugin",
 							opts,
 						)),
-					);
-					out.push(
 						...(await skillsIn(join(plugin.path, "skills"), "plugin", opts)),
 					);
 				}
-				const visibility = Object.assign(
-					{},
-					...settings.map(
-						(value) =>
-							(value as { skillOverrides?: Record<string, unknown> } | null)
-								?.skillOverrides,
-					),
-				);
+				const visibility = mergeSetting("skillOverrides");
 				return out.filter((entry) => {
 					if (!entry.skill || entry.plugin) return true;
 					const state = visibility[entry.name];
@@ -470,8 +444,11 @@ export class Catalogs {
 							typeof c.description === "string" ? c.description : "",
 						),
 						argumentChoices,
-						...(typeof c.currentArgument === "string" && {
-							currentArgument: c.currentArgument,
+						...defined({
+							currentArgument:
+								typeof c.currentArgument === "string"
+									? c.currentArgument
+									: undefined,
 						}),
 					});
 				continue;
@@ -486,19 +463,19 @@ export class Catalogs {
 					path && agent.cwd && !relative(agent.cwd, path).startsWith("..")
 						? "project"
 						: "user",
-				...(c.source === "skill"
-					? {
-							skill: true,
-							...(c.terminalOnly === true && { terminalOnly: true }),
-						}
-					: {}),
+				...defined({
+					skill: c.source === "skill" ? (true as const) : undefined,
+					terminalOnly:
+						c.source === "skill" && c.terminalOnly === true
+							? (true as const)
+							: undefined,
+				}),
 			});
 		}
 		return out;
 	}
 }
 
-/** The rows of an OpenCode list answer (`{data: [...]}` or a bare array). */
 function listOf(r: ApiResult): Array<Record<string, unknown>> {
 	if (!r.ok) return [];
 	const b = r.body as { data?: unknown } | unknown[] | null;

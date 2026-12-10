@@ -20,16 +20,11 @@ import type {
 	GitStatus,
 } from "./http/wire.ts";
 import { githubSlug } from "./prs.ts";
-import { RpcError } from "./rpc.ts";
+import { fail as rpcFail } from "./rpc.ts";
+import { defined } from "./service/util.ts";
 import { BoundedMap } from "./util.ts";
 
-/**
- * Commit, push and PR in an agent's worktree, for the operator (the app's
- * git actions; src/service/git.ts wires them to acting ops and routes).
- * Everything runs through the foundation runner (src/git-write.ts): argv
- * only, no prompts, hooks with a timeout. Reads use `mode: "read"`, so they
- * never take a lock next to a working agent.
- */
+/** Commit, push, PR, and merge in an agent's worktree via `src/git-write.ts` (reads use `mode: "read"`). */
 
 const COMMIT_TIMEOUT_MS = 120_000;
 const PUSH_TIMEOUT_MS = 150_000;
@@ -266,6 +261,32 @@ export async function prRepos(
 
 // ------------------------------------------------------------------ gh
 
+export function ghReason(r: Extract<GitResult, { ok: false }>) {
+	const f = ghFailure(r);
+	if (f === "none") return null;
+	return f === "missing"
+		? "gh_missing"
+		: f === "logged_out"
+			? "gh_logged_out"
+			: "gh_error";
+}
+
+export function ghJson<T>(r: GitResult): T | null {
+	if (!r.ok) return null;
+	try {
+		return JSON.parse(r.stdout) as T;
+	} catch {
+		return null;
+	}
+}
+
+export const runGhRead = (cwd: string, args: string[], root?: string) =>
+	runGh(cwd, args, {
+		mode: "read",
+		timeoutMs: GH_TIMEOUT_MS,
+		...defined({ root }),
+	});
+
 export type GhState = NonNullable<GitStatus["gh"]>;
 
 /** How a failed `gh` reads: not installed, logged out, no PR, or another error. */
@@ -331,7 +352,24 @@ export function forgetPr(root: string) {
 		for (const k of m.keys()) if (k.startsWith(`${root}\0`)) m.delete(k);
 }
 
-const prKey = (root: string, repos: PrRepos) =>
+export interface PrLocated {
+	cwd: string;
+	root: string;
+	repos: PrRepos;
+}
+
+export async function locatePr(cwd: string | null): Promise<PrLocated | null> {
+	if (!cwd) return null;
+	const read = reader(cwd);
+	const head = await read(["symbolic-ref", "-q", "--short", "HEAD"]);
+	if (!head.ok) return null;
+	const branch = head.stdout.trim();
+	if (!branch) return null;
+	const repos = await prRepos(read, await pushRemote(read, branch), branch);
+	return repos ? { cwd, root: head.root, repos } : null;
+}
+
+export const prKey = (root: string, repos: PrRepos) =>
 	`${root}\0${repos.base}\0${repos.headRef}`;
 
 async function lookupPr(
@@ -476,7 +514,49 @@ export function checkOf(c: RawCheck): GitCheck {
 
 const clip = (s: unknown) => String(s ?? "").slice(0, MAX_COMMENT_CHARS);
 
-/** The branch's PR with its checks, review verdict and review comments. */
+export const REVIEW_VERDICT = {
+	APPROVED: "approved",
+	CHANGES_REQUESTED: "changes_requested",
+} as const;
+export const REVIEW_DECISION = {
+	...REVIEW_VERDICT,
+	REVIEW_REQUIRED: "review_required",
+} as const;
+
+export interface RawReview {
+	author?: { login?: string };
+	body?: string;
+	state?: string;
+	submittedAt?: string;
+}
+
+export function parseReviews(
+	raw: RawReview[],
+	max: number,
+	includeEmptyApproved = false,
+): GitReviewComment[] {
+	const out: GitReviewComment[] = [];
+	for (const rv of raw) {
+		const s = String(rv.state ?? "").toUpperCase();
+		if (
+			!rv.body?.trim() &&
+			s !== "CHANGES_REQUESTED" &&
+			(!includeEmptyApproved || s !== "APPROVED")
+		)
+			continue;
+		out.push({
+			author: String(rv.author?.login ?? "someone"),
+			body: clip(rv.body),
+			path: null,
+			line: null,
+			verdict: REVIEW_VERDICT[s as keyof typeof REVIEW_VERDICT] ?? "commented",
+			url: null,
+			at: rv.submittedAt ?? null,
+		});
+	}
+	return out.slice(-max);
+}
+
 export async function prDetails(
 	agent: string,
 	cwd: string | null,
@@ -487,97 +567,57 @@ export async function prDetails(
 	): GitPrDetails => ({
 		agent,
 		pr: null,
-		...(reason ? { reason } : {}),
-		...(message ? { message } : {}),
+		...defined({ reason, message }),
 		checks: [],
 		review: null,
 		comments: [],
 	});
-	if (!cwd) return empty("no_github");
-	const read = reader(cwd);
-	const head = await read(["symbolic-ref", "-q", "--short", "HEAD"]);
-	if (!head.ok) return empty();
-	const branch = head.stdout.trim();
-	if (!branch) return empty();
-	const repos = await prRepos(read, await pushRemote(read, branch), branch);
-	if (!repos) return empty("no_github");
-	const key = `${head.root}\0${repos.base}\0${repos.headRef}`;
+	const at = await locatePr(cwd);
+	if (!at) return empty(cwd ? undefined : "no_github");
+	const key = prKey(at.root, at.repos);
 	const hit = detailsCache.get(key);
 	if (hit && Date.now() - hit.at < DETAILS_TTL_MS)
 		return { agent, ...hit.details };
-	const r = await runGh(
-		cwd,
+	const r = await runGhRead(
+		at.cwd,
 		[
 			"pr",
 			"view",
-			repos.headRef,
+			at.repos.headRef,
 			"--repo",
-			repos.base,
+			at.repos.base,
 			"--json",
 			`${PR_FIELDS},reviewDecision,statusCheckRollup,reviews`,
 		],
-		{ mode: "read", timeoutMs: GH_TIMEOUT_MS, root: head.root },
+		at.root,
 	);
 	if (!r.ok) {
-		const f = ghFailure(r);
-		if (f === "none") return empty();
-		return empty(
-			f === "missing"
-				? "gh_missing"
-				: f === "logged_out"
-					? "gh_logged_out"
-					: "gh_error",
-			r.message,
-		);
+		const reason = ghReason(r);
+		return reason ? empty(reason, r.message) : empty();
 	}
-	let raw: RawPr & {
-		reviewDecision?: string;
-		statusCheckRollup?: RawCheck[];
-		reviews?: {
-			author?: { login?: string };
-			body?: string;
-			state?: string;
-			submittedAt?: string;
-		}[];
-	};
-	try {
-		raw = JSON.parse(r.stdout);
-	} catch {
-		return empty("gh_error", "gh sent something unreadable");
-	}
+	const raw = ghJson<
+		RawPr & {
+			reviewDecision?: string;
+			statusCheckRollup?: RawCheck[];
+			reviews?: RawReview[];
+		}
+	>(r);
+	if (!raw) return empty("gh_error", "gh sent something unreadable");
 	const pr = toPr(raw);
 	const d = String(raw.reviewDecision ?? "").toUpperCase();
-	const comments: GitReviewComment[] = [];
-	for (const rv of raw.reviews ?? []) {
-		const s = String(rv.state ?? "").toUpperCase();
-		if (!rv.body?.trim() && s !== "CHANGES_REQUESTED") continue;
-		comments.push({
-			author: String(rv.author?.login ?? "someone"),
-			body: clip(rv.body),
-			path: null,
-			line: null,
-			verdict:
-				s === "APPROVED"
-					? "approved"
-					: s === "CHANGES_REQUESTED"
-						? "changes_requested"
-						: "commented",
-			url: null,
-			at: rv.submittedAt ?? null,
-		});
-	}
+	const comments = parseReviews(raw.reviews ?? [], MAX_COMMENTS);
 	// Inline review comments (not in `gh pr view`'s fields).
 	const inline = await runGh(
-		cwd,
+		at.cwd,
 		[
 			"api",
 			"-X",
 			"GET",
-			`repos/${repos.base}/pulls/${pr.number}/comments`,
+			`repos/${at.repos.base}/pulls/${pr.number}/comments`,
 			"-f",
 			"per_page=100",
 		],
-		{ mode: "read", timeoutMs: GH_TIMEOUT_MS, root: head.root },
+		{ mode: "read", timeoutMs: GH_TIMEOUT_MS, root: at.root },
 	);
 	if (inline.ok)
 		try {
@@ -603,14 +643,7 @@ export async function prDetails(
 	const details: Omit<GitPrDetails, "agent"> = {
 		pr,
 		checks: (raw.statusCheckRollup ?? []).map(checkOf),
-		review:
-			d === "APPROVED"
-				? "approved"
-				: d === "CHANGES_REQUESTED"
-					? "changes_requested"
-					: d === "REVIEW_REQUIRED"
-						? "review_required"
-						: null,
+		review: REVIEW_DECISION[d as keyof typeof REVIEW_DECISION] ?? null,
 		comments: comments.slice(-MAX_COMMENTS),
 	};
 	detailsCache.set(key, { at: Date.now(), details });
@@ -621,12 +654,12 @@ export async function prDetails(
 
 function fail(r: Extract<GitResult, { ok: false }>, what: string): never {
 	if (r.code === "not_a_worktree")
-		throw new RpcError("not_found", "the agent's folder is not a git worktree");
-	throw new RpcError("git_failed", r.message || `${what} failed`);
+		rpcFail("not_found", "the agent's folder is not a git worktree");
+	rpcFail("git_failed", r.message || `${what} failed`);
 }
 
 function refuse(message: string): never {
-	throw new RpcError("git_refused", message);
+	rpcFail("git_refused", message);
 }
 
 /** Guards every write shares: an operation in progress, conflicts. */
@@ -663,7 +696,7 @@ export async function commit(
 	if (!p.newBranch && !s.branch)
 		refuse("Detached HEAD: commit on a new branch.");
 	if (!p.newBranch && s.onDefault && !p.confirmDefault)
-		throw new RpcError(
+		rpcFail(
 			"confirm_default",
 			`This commits on the default branch (${s.branch}).`,
 		);
@@ -673,14 +706,14 @@ export async function commit(
 	for (const f of summary.files) {
 		known.set(f.path, {
 			staged: f.staged,
-			...(f.oldPath ? { oldPath: f.oldPath } : {}),
+			...defined({ oldPath: f.oldPath }),
 		});
 		if (f.oldPath) known.set(f.oldPath, { staged: f.staged });
 	}
 	const paths = new Set<string>();
 	for (const f of p.files) {
 		const k = known.get(f);
-		if (!k) throw new RpcError("not_found", `no change to ${f}`);
+		if (!k) rpcFail("not_found", `no change to ${f}`);
 		paths.add(f);
 		if (k.oldPath) paths.add(k.oldPath);
 	}
@@ -769,10 +802,7 @@ export async function push(
 	// The target is the same-named branch: the default branch only when
 	// this is it.
 	if (s.onDefault && !p.confirmDefault)
-		throw new RpcError(
-			"confirm_default",
-			`This pushes the default branch (${branch}).`,
-		);
+		rpcFail("confirm_default", `This pushes the default branch (${branch}).`);
 	// Never to an upstream with another name: to `<remote>/<branch>`, which
 	// becomes the upstream (also when the old upstream's branch is gone).
 	const target = `HEAD:refs/heads/${branch}`;
@@ -785,7 +815,7 @@ export async function push(
 	});
 	if (!r.ok) {
 		if (r.code !== "failed") fail(r, "push");
-		throw new RpcError("git_failed", pushError(r.stdout, r.stderr, r.message));
+		rpcFail("git_failed", pushError(r.stdout, r.stderr, r.message));
 	}
 	if (s.root) forgetPr(s.root);
 	return {
@@ -881,7 +911,7 @@ export async function createPr(
 	if (after.pr) return { pr: after.pr, created: true };
 	// gh printed the URL but the lookup lags: build the PR from the URL.
 	const url = /https:\/\/\S+\/pull\/(\d+)/.exec(r.stdout);
-	if (!url) throw new RpcError("git_failed", "gh created no PR");
+	if (!url) rpcFail("git_failed", "gh created no PR");
 	return {
 		pr: {
 			number: Number(url[1]),
@@ -1051,49 +1081,36 @@ export async function mergeBranchOrPr(
 				fail(rb, "rebase onto target branch");
 			}
 		}
-		const sw = await runGit(targetTree, ["checkout", target], {
-			root: targetTree,
-		});
+		const targetGit = (args: string[], timeoutMs = COMMIT_TIMEOUT_MS) =>
+			runGit(targetTree, args, { timeoutMs, root: targetTree });
+		const sw = await targetGit(["checkout", target], undefined);
 		if (!sw.ok) fail(sw, `checkout ${target}`);
 		if (targetTree === resolvedRoot) localSwitched = true;
+		const abortMerge = async (
+			res: Extract<GitResult, { ok: false }>,
+			abortArgs: string[],
+			what: string,
+		): Promise<never> => {
+			await targetGit(abortArgs, undefined);
+			if (localSwitched) await targetGit(["checkout", branch], undefined);
+			fail(res, what);
+		};
 		if (method === "squash") {
-			const mg = await runGit(targetTree, ["merge", "--squash", branch], {
-				timeoutMs: COMMIT_TIMEOUT_MS,
-				root: targetTree,
-			});
-			if (!mg.ok) {
-				await runGit(targetTree, ["reset", "--merge"], { root: targetTree });
-				if (localSwitched)
-					await runGit(targetTree, ["checkout", branch], { root: targetTree });
-				fail(mg, "squash merge");
-			}
-			const cm = await runGit(
-				targetTree,
-				["commit", "--no-edit", "-m", `Merge ${branch} (squash)`],
-				{ timeoutMs: COMMIT_TIMEOUT_MS, root: targetTree },
-			);
+			const mg = await targetGit(["merge", "--squash", branch]);
+			if (!mg.ok) await abortMerge(mg, ["reset", "--merge"], "squash merge");
+			const cm = await targetGit([
+				"commit",
+				"--no-edit",
+				"-m",
+				`Merge ${branch} (squash)`,
+			]);
 			if (!cm.ok) fail(cm, "commit squash merge");
 		} else if (method === "rebase") {
-			const ff = await runGit(targetTree, ["merge", "--ff-only", branch], {
-				timeoutMs: COMMIT_TIMEOUT_MS,
-				root: targetTree,
-			});
+			const ff = await targetGit(["merge", "--ff-only", branch]);
 			if (!ff.ok) fail(ff, "fast-forward merge");
 		} else {
-			const mg = await runGit(
-				targetTree,
-				["merge", "--no-ff", "--no-edit", branch],
-				{
-					timeoutMs: COMMIT_TIMEOUT_MS,
-					root: targetTree,
-				},
-			);
-			if (!mg.ok) {
-				await runGit(targetTree, ["merge", "--abort"], { root: targetTree });
-				if (localSwitched)
-					await runGit(targetTree, ["checkout", branch], { root: targetTree });
-				fail(mg, "merge");
-			}
+			const mg = await targetGit(["merge", "--no-ff", "--no-edit", branch]);
+			if (!mg.ok) await abortMerge(mg, ["merge", "--abort"], "merge");
 		}
 	}
 

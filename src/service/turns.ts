@@ -19,42 +19,17 @@ import {
 import type { Registry } from "./registry.ts";
 import { summarizeTurn } from "./turn-summary.ts";
 
-/**
- * Finish and fail notifications, from `agent:status`.
- *
- * A local agent's turn ended when it went busy → idle (the registry has
- * already held the idle for its settle time) and stayed idle for a further
- * grace period. It "failed" when the harness ended the turn with an error
- * (src/transcripts/turn-outcome.ts), else it "finished". A new agent's first
- * status, busy → unknown (status lost, not a finished turn) and busy → gone
- * are not turns.
- *
- * Every node decides this for its own agents and shares the last turn in its
- * agent feed (`FedAgent.turn`); other nodes announce a remote agent's new
- * turn as the same `agent:turn` event, with its pool address. Each node then
- * notifies (`notify`: the app's SSE stream and Web Push) only for agents the
- * operator recently acted on through it (`Interest`), since only that node
- * saw it. So a finish on one machine reaches a phone subscribed on another.
- */
-
 export type { TurnKind };
 
-/** One agent's last ended turn, as its home node decided it. */
 export interface TurnRecord {
 	kind: TurnKind;
-	/** When the agent went idle (home node's clock, ms). */
 	at: number;
-	/** The transcript address for a native process that can switch conversations. */
 	conversation?: string;
-	/** What the turn did (its notification's text); absent when the log can't say. */
 	summary?: TurnSummary;
 }
 
-/** Idle this long after the settle time before a turn counts as ended. */
 export const GRACE_MS = 5000;
-/** How much of the log's end is read to find how the turn ended. */
 const TAIL_BYTES = 256 * 1024;
-/** Notified turns remembered for de-duplication. */
 const SEEN_MAX = 500;
 
 export interface TurnsOptions {

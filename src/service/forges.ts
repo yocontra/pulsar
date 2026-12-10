@@ -12,62 +12,71 @@ import type {
 } from "../http/wire.ts";
 import { excerpt, issueRepo } from "../issues.ts";
 import { stateDir } from "../paths.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import { writeFileAtomic } from "../util.ts";
-
-/**
- * Multi-forge issue adapters (GitHub via `gh`, GitLab via `glab`, Linear
- * GraphQL, and Jira Cloud REST). Credentials live strictly in
- * `<stateDir()>/forges.json` (0600) or environment variables—never in any
- * project repository—and secrets are never returned over HTTP.
- */
+import { defined, isRecord, safeJsonParse } from "./util.ts";
 
 interface StoredForgesConfig {
 	linear?: { apiKey?: string };
 	jira?: { baseUrl?: string; email?: string; apiToken?: string };
 }
 
-function forgesPath(): string {
-	return join(stateDir(), "forges.json");
-}
+type ForgeReadResult = Pick<
+	IssueDetails,
+	"provider" | "key" | "number" | "issue" | "reason" | "message"
+>;
+
+const forgesPath = () => join(stateDir(), "forges.json");
+const trimSlash = (s: string) => s.trim().replace(/\/+$/, "");
+const httpsUrl = (u: unknown): string | null =>
+	typeof u === "string" && /^https:\/\/[^\s]+$/i.test(u) ? u : null;
+
+const forgeErr = (
+	provider: ForgeProvider,
+	key: string,
+	number: number | null,
+	reason: NonNullable<IssueDetails["reason"]>,
+	message: string,
+): ForgeReadResult => ({ provider, key, number, issue: null, reason, message });
+
+const forgeIssue = (
+	provider: ForgeProvider,
+	key: string,
+	number: number | null,
+	issue: Omit<IssueInfo, "provider" | "key" | "number">,
+): ForgeReadResult => ({
+	provider,
+	key,
+	number,
+	issue: { provider, key, number: number ?? 0, ...issue },
+});
+
+const isClosedState = (v: unknown) =>
+	String(v ?? "").toLowerCase() === "closed";
+
+const trimStr = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 async function readStoredForges(): Promise<StoredForgesConfig> {
-	try {
-		const raw = await readFile(forgesPath(), "utf8");
-		const parsed = JSON.parse(raw) as unknown;
-		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-			return {};
-		const rec = parsed as Record<string, unknown>;
-		const out: StoredForgesConfig = {};
-		if (
-			rec.linear &&
-			typeof rec.linear === "object" &&
-			!Array.isArray(rec.linear)
-		) {
-			const l = rec.linear as Record<string, unknown>;
-			if (typeof l.apiKey === "string" && l.apiKey.trim())
-				out.linear = { apiKey: l.apiKey.trim() };
+	const rec = await readFile(forgesPath(), "utf8")
+		.then((s) => safeJsonParse(s))
+		.catch(() => null);
+	if (!isRecord(rec)) return {};
+	const out: StoredForgesConfig = {};
+	const apiKey = isRecord(rec.linear) ? trimStr(rec.linear.apiKey) : "";
+	if (apiKey) out.linear = { apiKey };
+	if (isRecord(rec.jira)) {
+		const baseUrl = trimSlash(trimStr(rec.jira.baseUrl));
+		const email = trimStr(rec.jira.email);
+		const apiToken = trimStr(rec.jira.apiToken);
+		if (baseUrl || email || apiToken) {
+			out.jira = defined({
+				baseUrl: baseUrl || undefined,
+				email: email || undefined,
+				apiToken: apiToken || undefined,
+			});
 		}
-		if (rec.jira && typeof rec.jira === "object" && !Array.isArray(rec.jira)) {
-			const j = rec.jira as Record<string, unknown>;
-			const baseUrl =
-				typeof j.baseUrl === "string"
-					? j.baseUrl.trim().replace(/\/+$/, "")
-					: "";
-			const email = typeof j.email === "string" ? j.email.trim() : "";
-			const apiToken = typeof j.apiToken === "string" ? j.apiToken.trim() : "";
-			if (baseUrl || email || apiToken) {
-				out.jira = {
-					...(baseUrl ? { baseUrl } : {}),
-					...(email ? { email } : {}),
-					...(apiToken ? { apiToken } : {}),
-				};
-			}
-		}
-		return out;
-	} catch {
-		return {};
 	}
+	return out;
 }
 
 async function resolveLinearKey(): Promise<{
@@ -76,8 +85,7 @@ async function resolveLinearKey(): Promise<{
 }> {
 	const env = process.env.LINEAR_API_KEY?.trim() || "";
 	if (env) return { apiKey: env, source: "env" };
-	const file = await readStoredForges();
-	const key = file.linear?.apiKey?.trim() || "";
+	const key = (await readStoredForges()).linear?.apiKey?.trim() || "";
 	return key
 		? { apiKey: key, source: "file" }
 		: { apiKey: null, source: "none" };
@@ -90,7 +98,7 @@ async function resolveJiraConfig(): Promise<{
 	apiToken: string | null;
 	source: "env" | "file" | "none";
 }> {
-	const envUrl = process.env.JIRA_BASE_URL?.trim().replace(/\/+$/, "") || "";
+	const envUrl = trimSlash(process.env.JIRA_BASE_URL ?? "");
 	const envEmail = process.env.JIRA_EMAIL?.trim() || "";
 	const envToken = process.env.JIRA_API_TOKEN?.trim() || "";
 	if (envUrl && envEmail && envToken)
@@ -101,10 +109,10 @@ async function resolveJiraConfig(): Promise<{
 			apiToken: envToken,
 			source: "env",
 		};
-	const file = await readStoredForges();
-	const baseUrl = file.jira?.baseUrl?.trim().replace(/\/+$/, "") || null;
-	const email = file.jira?.email?.trim() || null;
-	const apiToken = file.jira?.apiToken?.trim() || null;
+	const j = (await readStoredForges()).jira;
+	const baseUrl = j?.baseUrl ? trimSlash(j.baseUrl) : null;
+	const email = j?.email?.trim() || null;
+	const apiToken = j?.apiToken?.trim() || null;
 	const configured = Boolean(baseUrl && email && apiToken);
 	return {
 		configured,
@@ -125,10 +133,13 @@ const CLI_STATUS_TTL_MS = 60_000;
 async function probeCli(
 	cmd: "gh" | "glab",
 ): Promise<{ installed: boolean; loggedIn: boolean }> {
-	const r = await execText(cmd, ["auth", "status"], { timeoutMs: 3000 });
-	if (r !== null) return { installed: true, loggedIn: true };
-	const ver = await execText(cmd, ["--version"], { timeoutMs: 3000 });
-	return { installed: ver !== null, loggedIn: false };
+	if ((await execText(cmd, ["auth", "status"], { timeoutMs: 3000 })) !== null)
+		return { installed: true, loggedIn: true };
+	return {
+		installed:
+			(await execText(cmd, ["--version"], { timeoutMs: 3000 })) !== null,
+		loggedIn: false,
+	};
 }
 
 export async function getForgesStatus(opts?: {
@@ -172,6 +183,12 @@ export interface SaveForgesInput {
 	jiraApiToken?: string | null;
 }
 
+const nextStr = (
+	val: string | null | undefined,
+	prev: string | undefined,
+	norm = (s: string) => s.trim(),
+) => (val === null ? "" : val !== undefined ? norm(val) : (prev ?? ""));
+
 export async function saveForgesConfig(
 	input: SaveForgesInput,
 ): Promise<ForgesStatus> {
@@ -179,9 +196,8 @@ export async function saveForgesConfig(
 	const prev = await readStoredForges();
 	const next: StoredForgesConfig = { ...prev };
 
-	if (input.linearApiKey === null) {
-		delete next.linear;
-	} else if (typeof input.linearApiKey === "string") {
+	if (input.linearApiKey === null) delete next.linear;
+	else if (typeof input.linearApiKey === "string") {
 		const k = input.linearApiKey.trim();
 		if (k) next.linear = { apiKey: k };
 		else delete next.linear;
@@ -192,45 +208,28 @@ export async function saveForgesConfig(
 		input.jiraEmail !== undefined ||
 		input.jiraApiToken !== undefined
 	) {
-		const url =
-			input.jiraBaseUrl === null
-				? ""
-				: input.jiraBaseUrl !== undefined
-					? input.jiraBaseUrl.trim().replace(/\/+$/, "")
-					: (prev.jira?.baseUrl ?? "");
-		if (url && !/^https:\/\/[^\s/]+/i.test(url))
-			throw new RpcError("bad_request", "jiraBaseUrl: expected https URL");
-		const email =
-			input.jiraEmail === null
-				? ""
-				: input.jiraEmail !== undefined
-					? input.jiraEmail.trim()
-					: (prev.jira?.email ?? "");
-		const token =
-			input.jiraApiToken === null
-				? ""
-				: input.jiraApiToken !== undefined
-					? input.jiraApiToken.trim()
-					: (prev.jira?.apiToken ?? "");
-		if (url || email || token) {
-			next.jira = {
-				...(url ? { baseUrl: url } : {}),
-				...(email ? { email } : {}),
-				...(token ? { apiToken: token } : {}),
-			};
+		const baseUrl = nextStr(input.jiraBaseUrl, prev.jira?.baseUrl, trimSlash);
+		if (baseUrl && !/^https:\/\/[^\s/]+/i.test(baseUrl))
+			fail("bad_request", "jiraBaseUrl: expected https URL");
+		const email = nextStr(input.jiraEmail, prev.jira?.email);
+		const apiToken = nextStr(input.jiraApiToken, prev.jira?.apiToken);
+		if (baseUrl || email || apiToken) {
+			next.jira = defined({
+				baseUrl: baseUrl || undefined,
+				email: email || undefined,
+				apiToken: apiToken || undefined,
+			});
 		} else {
 			delete next.jira;
 		}
 	}
 
-	if (!next.linear && !next.jira) {
-		await unlink(path).catch(() => {});
-	} else {
+	if (!next.linear && !next.jira) await unlink(path).catch(() => {});
+	else
 		await writeFileAtomic(path, `${JSON.stringify(next, null, 2)}\n`, {
 			mode: 0o600,
 			dirMode: 0o700,
 		});
-	}
 	return getForgesStatus();
 }
 
@@ -251,10 +250,10 @@ export function gitlabSlug(url: string | null): string | null {
 		raw = scp[1]!;
 	}
 	const slug = raw
-		.replace(/^\/+/, "")
-		.replace(/\/+$/, "")
-		.replace(/\.git$/i, "");
-	return slug.includes("/") ? slug.toLowerCase() : null;
+		.replace(/^\/+|\/+$/g, "")
+		.replace(/\.git$/i, "")
+		.toLowerCase();
+	return slug.includes("/") ? slug : null;
 }
 
 const TRACKER_KEY_STOPWORDS = new Set([
@@ -273,30 +272,27 @@ const TRACKER_KEY_STOPWORDS = new Set([
 	"PRJ",
 ]);
 
-/** Matches alphanumeric Linear/Jira keys like `ENG-123` (uppercase prefix, 2-8 chars). */
-export function externalKeyFromBranch(
-	branch: string | null | undefined,
-): string | null {
-	if (!branch || branch.length > 250) return null;
-	const m = /(?:^|[/_-])([A-Z][A-Z0-9]{1,7}-\d{1,6})(?=$|[/_.-])/.exec(branch);
+function extractTrackerKey(text: string | null | undefined, re: RegExp) {
+	if (!text) return null;
+	const m = re.exec(text);
 	if (!m) return null;
 	const key = m[1]!;
-	const prefix = key.split("-")[0]!;
-	return TRACKER_KEY_STOPWORDS.has(prefix) ? null : key;
+	return TRACKER_KEY_STOPWORDS.has(key.split("-")[0]!) ? null : key;
 }
 
-export function externalKeyFromText(
-	text: string | null | undefined,
-): string | null {
-	if (!text) return null;
-	const m = /(?:^|[\s([,;:])([A-Z][A-Z0-9]{1,7}-\d{1,6})\b/.exec(
-		text.slice(0, 20_000),
+export const externalKeyFromBranch = (branch: string | null | undefined) =>
+	branch && branch.length <= 250
+		? extractTrackerKey(
+				branch,
+				/(?:^|[/_-])([A-Z][A-Z0-9]{1,7}-\d{1,6})(?=$|[/_.-])/,
+			)
+		: null;
+
+export const externalKeyFromText = (text: string | null | undefined) =>
+	extractTrackerKey(
+		text?.slice(0, 20_000),
+		/(?:^|[\s([,;:])([A-Z][A-Z0-9]{1,7}-\d{1,6})\b/,
 	);
-	if (!m) return null;
-	const key = m[1]!;
-	const prefix = key.split("-")[0]!;
-	return TRACKER_KEY_STOPWORDS.has(prefix) ? null : key;
-}
 
 export function toBranchSuggestion(
 	keyOrNum: string | number,
@@ -317,9 +313,6 @@ export function toBranchSuggestion(
 	return slug ? `feat/${prefix}-${slug}` : `feat/${prefix}`;
 }
 
-const httpsUrl = (u: unknown): string | null =>
-	typeof u === "string" && /^https:\/\/[^\s]+$/i.test(u) ? u : null;
-
 async function readGitLabSlug(cwd: string): Promise<string | null> {
 	const r = await runGit(cwd, ["remote", "get-url", "origin"], {
 		mode: "read",
@@ -331,58 +324,35 @@ async function readGitLabSlug(cwd: string): Promise<string | null> {
 async function readGitLabIssue(
 	cwd: string,
 	n: number,
-): Promise<
-	Pick<
-		IssueDetails,
-		"provider" | "key" | "number" | "issue" | "reason" | "message"
-	>
-> {
+): Promise<ForgeReadResult> {
 	const r = await runGlab(
 		cwd,
 		["issue", "view", String(n), "--output", "json"],
-		{
-			mode: "read",
-			timeoutMs: GH_TIMEOUT_MS,
-		},
+		{ mode: "read", timeoutMs: GH_TIMEOUT_MS },
 	);
-	if (!r.ok) {
-		if (r.code === "spawn")
-			return {
-				provider: "gitlab",
-				key: `#${n}`,
-				number: n,
-				issue: null,
-				reason: "gh_missing",
-				message: "glab is not installed on the agent's machine.",
-			};
-		return {
-			provider: "gitlab",
-			key: `#${n}`,
-			number: n,
-			issue: null,
-			reason: "gh_error",
-			message: r.message.slice(0, 300),
-		};
-	}
+	if (!r.ok)
+		return forgeErr(
+			"gitlab",
+			`#${n}`,
+			n,
+			r.code === "spawn" ? "gh_missing" : "gh_error",
+			r.code === "spawn"
+				? "glab is not installed on the agent's machine."
+				: r.message.slice(0, 300),
+		);
 	try {
 		const raw = JSON.parse(r.stdout) as Record<string, unknown>;
 		const { body, truncated } = excerpt(
 			typeof raw.description === "string" ? raw.description : "",
 		);
-		const labelsRaw = Array.isArray(raw.labels) ? raw.labels : [];
-		const assigneesRaw = Array.isArray(raw.assignees) ? raw.assignees : [];
-		const author = raw.author as { username?: unknown } | undefined;
 		const iid = Number(raw.iid ?? n);
-		const issue: IssueInfo = {
-			provider: "gitlab",
-			key: `#${iid}`,
-			number: iid,
+		const author = raw.author as { username?: unknown } | undefined;
+		return forgeIssue("gitlab", `#${iid}`, iid, {
 			title: String(raw.title ?? ""),
-			state:
-				String(raw.state ?? "").toLowerCase() === "closed" ? "closed" : "open",
+			state: isClosedState(raw.state) ? "closed" : "open",
 			stateReason: null,
 			url: httpsUrl(raw.web_url),
-			labels: labelsRaw
+			labels: (Array.isArray(raw.labels) ? raw.labels : [])
 				.map((l) => ({
 					name:
 						typeof l === "string"
@@ -391,34 +361,70 @@ async function readGitLabIssue(
 					color: null,
 				}))
 				.filter((l) => l.name),
-			assignees: assigneesRaw
+			assignees: (Array.isArray(raw.assignees) ? raw.assignees : [])
 				.map((a) => String((a as { username?: unknown })?.username ?? ""))
 				.filter(Boolean),
 			author: typeof author?.username === "string" ? author.username : null,
 			body,
 			truncated,
 			updatedAt: typeof raw.updated_at === "string" ? raw.updated_at : null,
-		};
-		return { provider: "gitlab", key: `#${iid}`, number: iid, issue };
+		});
 	} catch {
-		return {
-			provider: "gitlab",
-			key: `#${n}`,
-			number: n,
-			issue: null,
-			reason: "gh_error",
-			message: "Unreadable reply from glab.",
-		};
+		return forgeErr(
+			"gitlab",
+			`#${n}`,
+			n,
+			"gh_error",
+			"Unreadable reply from glab.",
+		);
 	}
+}
+
+async function forgeFetch<T>(
+	fetchImpl: typeof fetch,
+	url: string,
+	init: RequestInit,
+): Promise<{ ok: true; data: T } | { ok: false; status: number }> {
+	const res = await fetchImpl(url, {
+		...init,
+		signal: AbortSignal.timeout(8000),
+	});
+	if (!res.ok) return { ok: false, status: res.status };
+	return { ok: true, data: (await res.json()) as T };
+}
+
+function linearGraphql<T>(
+	apiKey: string,
+	fetchImpl: typeof fetch,
+	query: string,
+	variables: Record<string, unknown>,
+) {
+	return forgeFetch<{ data?: T }>(fetchImpl, "https://api.linear.app/graphql", {
+		method: "POST",
+		headers: { "Content-Type": "application/json", Authorization: apiKey },
+		body: JSON.stringify({ query, variables }),
+	}).then((r) =>
+		r.ok ? { ok: true as const, data: (r.data.data ?? {}) as T } : r,
+	);
+}
+
+function jiraFetch<T>(
+	cfg: { baseUrl: string; email: string; apiToken: string },
+	fetchImpl: typeof fetch,
+	path: string,
+) {
+	const auth = Buffer.from(`${cfg.email}:${cfg.apiToken}`, "utf8").toString(
+		"base64",
+	);
+	return forgeFetch<T>(fetchImpl, `${cfg.baseUrl}${path}`, {
+		headers: { Authorization: `Basic ${auth}`, Accept: "application/json" },
+	});
 }
 
 async function readLinearIssue(
 	key: string,
 	fetchImpl: typeof fetch,
-): Promise<Pick<
-	IssueDetails,
-	"provider" | "key" | "number" | "issue" | "reason" | "message"
-> | null> {
+): Promise<ForgeReadResult | null> {
 	const { apiKey } = await resolveLinearKey();
 	if (!apiKey) return null;
 	const query = `query($id: String!) {
@@ -431,125 +437,79 @@ async function readLinearIssue(
 		}
 	}`;
 	try {
-		const res = await fetchImpl("https://api.linear.app/graphql", {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: apiKey,
-			},
-			body: JSON.stringify({ query, variables: { id: key } }),
-			signal: AbortSignal.timeout(8000),
-		});
+		const res = await linearGraphql<{
+			issue?: {
+				identifier?: string;
+				title?: string;
+				url?: string;
+				updatedAt?: string;
+				description?: string;
+				state?: { type?: string };
+				assignee?: { name?: string; displayName?: string } | null;
+				creator?: { name?: string; displayName?: string } | null;
+				labels?: { nodes?: { name?: string; color?: string }[] };
+			} | null;
+		}>(apiKey, fetchImpl, query, { id: key });
 		if (!res.ok)
-			return {
-				provider: "linear",
+			return forgeErr(
+				"linear",
 				key,
-				number: null,
-				issue: null,
-				reason: res.status === 404 ? "not_found" : "gh_error",
-				message: `Linear API returned HTTP ${res.status}.`,
-			};
-		const json = (await res.json()) as {
-			data?: {
-				issue?: {
-					identifier?: string;
-					title?: string;
-					url?: string;
-					updatedAt?: string;
-					description?: string;
-					state?: { type?: string };
-					assignee?: { name?: string; displayName?: string } | null;
-					creator?: { name?: string; displayName?: string } | null;
-					labels?: { nodes?: { name?: string; color?: string }[] };
-				} | null;
-			};
-		};
-		const item = json.data?.issue;
+				null,
+				res.status === 404 ? "not_found" : "gh_error",
+				`Linear API returned HTTP ${res.status}.`,
+			);
+		const item = res.data.issue;
 		if (!item)
-			return {
-				provider: "linear",
+			return forgeErr(
+				"linear",
 				key,
-				number: null,
-				issue: null,
-				reason: "not_found",
-				message: `${key} was not found in Linear.`,
-			};
+				null,
+				"not_found",
+				`${key} was not found in Linear.`,
+			);
 		const st = String(item.state?.type ?? "").toLowerCase();
 		const closed = st === "completed" || st === "canceled";
 		const { body, truncated } = excerpt(item.description ?? "");
-		return {
-			provider: "linear",
-			key: item.identifier ?? key,
-			number: null,
-			issue: {
-				provider: "linear",
-				key: item.identifier ?? key,
-				number: 0,
-				title: item.title ?? key,
-				state: closed ? "closed" : "open",
-				stateReason:
-					st === "canceled" ? "not_planned" : closed ? "completed" : null,
-				url: httpsUrl(item.url),
-				labels: (item.labels?.nodes ?? []).slice(0, 20).map((l) => ({
-					name: String(l.name ?? ""),
-					color: l.color ? l.color.replace(/^#/, "").toLowerCase() : null,
-				})),
-				assignees:
-					item.assignee?.displayName || item.assignee?.name
-						? [item.assignee.displayName || item.assignee.name!]
-						: [],
-				author: item.creator?.displayName || item.creator?.name || null,
-				body,
-				truncated,
-				updatedAt: item.updatedAt ?? null,
-			},
-		};
+		const id = item.identifier ?? key;
+		return forgeIssue("linear", id, null, {
+			title: item.title ?? key,
+			state: closed ? "closed" : "open",
+			stateReason:
+				st === "canceled" ? "not_planned" : closed ? "completed" : null,
+			url: httpsUrl(item.url),
+			labels: (item.labels?.nodes ?? []).slice(0, 20).map((l) => ({
+				name: String(l.name ?? ""),
+				color: l.color ? l.color.replace(/^#/, "").toLowerCase() : null,
+			})),
+			assignees:
+				item.assignee?.displayName || item.assignee?.name
+					? [item.assignee.displayName || item.assignee.name!]
+					: [],
+			author: item.creator?.displayName || item.creator?.name || null,
+			body,
+			truncated,
+			updatedAt: item.updatedAt ?? null,
+		});
 	} catch (e) {
-		return {
-			provider: "linear",
+		return forgeErr(
+			"linear",
 			key,
-			number: null,
-			issue: null,
-			reason: "gh_error",
-			message: e instanceof Error ? e.message : "Linear request failed.",
-		};
+			null,
+			"gh_error",
+			e instanceof Error ? e.message : "Linear request failed.",
+		);
 	}
 }
 
 async function readJiraIssue(
 	key: string,
 	fetchImpl: typeof fetch,
-): Promise<Pick<
-	IssueDetails,
-	"provider" | "key" | "number" | "issue" | "reason" | "message"
-> | null> {
+): Promise<ForgeReadResult | null> {
 	const cfg = await resolveJiraConfig();
 	if (!cfg.configured || !cfg.baseUrl || !cfg.email || !cfg.apiToken)
 		return null;
-	const auth = Buffer.from(`${cfg.email}:${cfg.apiToken}`, "utf8").toString(
-		"base64",
-	);
 	try {
-		const res = await fetchImpl(
-			`${cfg.baseUrl}/rest/api/3/issue/${encodeURIComponent(key)}`,
-			{
-				headers: {
-					Authorization: `Basic ${auth}`,
-					Accept: "application/json",
-				},
-				signal: AbortSignal.timeout(8000),
-			},
-		);
-		if (!res.ok)
-			return {
-				provider: "jira",
-				key,
-				number: null,
-				issue: null,
-				reason: res.status === 404 ? "not_found" : "gh_error",
-				message: `Jira API returned HTTP ${res.status}.`,
-			};
-		const json = (await res.json()) as {
+		const res = await jiraFetch<{
 			key?: string;
 			fields?: {
 				summary?: string;
@@ -560,47 +520,50 @@ async function readJiraIssue(
 				updated?: string;
 				description?: unknown;
 			};
-		};
-		const f = json.fields ?? {};
+		}>(
+			{ baseUrl: cfg.baseUrl, email: cfg.email, apiToken: cfg.apiToken },
+			fetchImpl,
+			`/rest/api/3/issue/${encodeURIComponent(key)}`,
+		);
+		if (!res.ok)
+			return forgeErr(
+				"jira",
+				key,
+				null,
+				res.status === 404 ? "not_found" : "gh_error",
+				`Jira API returned HTTP ${res.status}.`,
+			);
+		const f = res.data.fields ?? {};
 		const done = f.status?.statusCategory?.key === "done";
 		const desc =
 			typeof f.description === "string"
 				? f.description
 				: extractAdfText(f.description);
 		const { body, truncated } = excerpt(desc);
-		const k = json.key ?? key;
-		return {
-			provider: "jira",
-			key: k,
-			number: null,
-			issue: {
-				provider: "jira",
-				key: k,
-				number: 0,
-				title: f.summary ?? k,
-				state: done ? "closed" : "open",
-				stateReason: done ? "completed" : null,
-				url: httpsUrl(`${cfg.baseUrl}/browse/${encodeURIComponent(k)}`),
-				labels: (f.labels ?? []).slice(0, 20).map((name) => ({
-					name,
-					color: null,
-				})),
-				assignees: f.assignee?.displayName ? [f.assignee.displayName] : [],
-				author: f.reporter?.displayName ?? null,
-				body,
-				truncated,
-				updatedAt: f.updated ?? null,
-			},
-		};
+		const k = res.data.key ?? key;
+		return forgeIssue("jira", k, null, {
+			title: f.summary ?? k,
+			state: done ? "closed" : "open",
+			stateReason: done ? "completed" : null,
+			url: httpsUrl(`${cfg.baseUrl}/browse/${encodeURIComponent(k)}`),
+			labels: (f.labels ?? []).slice(0, 20).map((name) => ({
+				name,
+				color: null,
+			})),
+			assignees: f.assignee?.displayName ? [f.assignee.displayName] : [],
+			author: f.reporter?.displayName ?? null,
+			body,
+			truncated,
+			updatedAt: f.updated ?? null,
+		});
 	} catch (e) {
-		return {
-			provider: "jira",
+		return forgeErr(
+			"jira",
 			key,
-			number: null,
-			issue: null,
-			reason: "gh_error",
-			message: e instanceof Error ? e.message : "Jira request failed.",
-		};
+			null,
+			"gh_error",
+			e instanceof Error ? e.message : "Jira request failed.",
+		);
 	}
 }
 
@@ -618,19 +581,11 @@ function extractAdfText(node: unknown): string {
 	return parts.join(Array.isArray(rec.content) ? "\n" : "");
 }
 
-/**
- * Resolves an alphanumeric key (`ENG-123`) via Linear/Jira, or numeric issue via
- * GitLab when the repo remote is on GitLab. Returns null when standard GitHub
- * handling should run instead.
- */
 export async function readForgeIssue(
 	cwd: string | null,
 	ref: { number?: number | null; key?: string | null },
 	opts: { fetchImpl?: typeof fetch } = {},
-): Promise<Pick<
-	IssueDetails,
-	"provider" | "key" | "number" | "issue" | "reason" | "message"
-> | null> {
+): Promise<ForgeReadResult | null> {
 	const fetchImpl = opts.fetchImpl ?? fetch;
 	if (ref.key) {
 		const lin = await readLinearIssue(ref.key, fetchImpl);
@@ -638,18 +593,16 @@ export async function readForgeIssue(
 		const jira = await readJiraIssue(ref.key, fetchImpl);
 		if (jira) return jira;
 		if (lin) return lin;
-		return {
-			provider: "linear",
-			key: ref.key,
-			number: null,
-			issue: null,
-			reason: "no_github",
-			message: `Configure Linear or Jira in Settings to view ${ref.key}.`,
-		};
+		return forgeErr(
+			"linear",
+			ref.key,
+			null,
+			"no_github",
+			`Configure Linear or Jira in Settings to view ${ref.key}.`,
+		);
 	}
 	if (ref.number && cwd) {
-		const gl = await readGitLabSlug(cwd);
-		if (gl) return readGitLabIssue(cwd, ref.number);
+		if (await readGitLabSlug(cwd)) return readGitLabIssue(cwd, ref.number);
 	}
 	return null;
 }
@@ -668,236 +621,212 @@ export async function listForgeIssues(opts: {
 	const providers = await getForgesStatus({ probe: true });
 	const items: ForgeIssueItem[] = [];
 	const q = (opts.query ?? "").trim();
-
-	const tasks: Promise<void>[] = [];
-
-	if (want === "all" || want === "github") {
-		tasks.push(
-			(async () => {
+	const pushItem = (
+		provider: ForgeProvider,
+		id: string,
+		key: string,
+		title: string,
+		extra: Partial<ForgeIssueItem> & { branchKey?: string | number },
+	) => {
+		items.push({
+			id,
+			provider,
+			key,
+			title,
+			state: extra.state ?? "open",
+			url: extra.url ?? null,
+			labels: extra.labels ?? [],
+			branchSuggestion: toBranchSuggestion(extra.branchKey ?? key, title),
+			...defined({ number: extra.number, project: extra.project }),
+		});
+	};
+	const collectors: Array<[ForgeProvider, () => Promise<void>]> = [
+		[
+			"github",
+			async () => {
 				const repo = cwd ? await issueRepo(cwd).catch(() => null) : null;
 				if (!repo || !providers.gh.installed) return;
-				const args = [
-					"issue",
-					"list",
-					"--repo",
-					repo,
-					"--state",
-					"open",
-					"--limit",
-					String(limit),
-					"--json",
-					"number,title,state,url,labels",
-				];
-				if (q) args.push("--search", q);
-				const r = await runGh(cwd, args, { mode: "read", timeoutMs: 8000 });
+				const r = await runGh(
+					cwd,
+					[
+						"issue",
+						"list",
+						"--repo",
+						repo,
+						"--state",
+						"open",
+						"--limit",
+						String(limit),
+						"--json",
+						"number,title,state,url,labels",
+						...(q ? ["--search", q] : []),
+					],
+					{ mode: "read", timeoutMs: 8000 },
+				);
 				if (!r.ok) return;
-				try {
-					const rows = JSON.parse(r.stdout) as {
+				for (const row of safeJsonParse<
+					{
 						number: number;
 						title: string;
 						state: string;
 						url?: string;
 						labels?: { name?: string }[];
-					}[];
-					for (const row of rows) {
-						items.push({
-							id: `github:${repo}#${row.number}`,
-							provider: "github",
-							key: `#${row.number}`,
+					}[]
+				>(r.stdout) ?? [])
+					pushItem(
+						"github",
+						`github:${repo}#${row.number}`,
+						`#${row.number}`,
+						row.title,
+						{
 							number: row.number,
-							title: row.title,
-							state:
-								String(row.state).toLowerCase() === "closed"
-									? "closed"
-									: "open",
+							branchKey: row.number,
+							state: isClosedState(row.state) ? "closed" : "open",
 							url: httpsUrl(row.url),
 							labels: (row.labels ?? [])
 								.map((l) => String(l.name ?? ""))
 								.filter(Boolean),
-							branchSuggestion: toBranchSuggestion(row.number, row.title),
 							project: repo,
-						});
-					}
-				} catch {}
-			})(),
-		);
-	}
-
-	if (want === "all" || want === "gitlab") {
-		tasks.push(
-			(async () => {
+						},
+					);
+			},
+		],
+		[
+			"gitlab",
+			async () => {
 				const slug = cwd ? await readGitLabSlug(cwd).catch(() => null) : null;
 				if (!slug || !providers.glab.installed) return;
-				const args = [
-					"issue",
-					"list",
-					"--output",
-					"json",
-					"--per-page",
-					String(limit),
-				];
-				if (q) args.push("--search", q);
-				const r = await runGlab(cwd, args, { mode: "read", timeoutMs: 8000 });
+				const r = await runGlab(
+					cwd,
+					[
+						"issue",
+						"list",
+						"--output",
+						"json",
+						"--per-page",
+						String(limit),
+						...(q ? ["--search", q] : []),
+					],
+					{ mode: "read", timeoutMs: 8000 },
+				);
 				if (!r.ok) return;
-				try {
-					const rows = JSON.parse(r.stdout) as {
+				for (const row of safeJsonParse<
+					{
 						iid: number;
 						title: string;
 						state?: string;
 						web_url?: string;
 						labels?: string[];
-					}[];
-					for (const row of rows) {
-						items.push({
-							id: `gitlab:${slug}#${row.iid}`,
-							provider: "gitlab",
-							key: `!#${row.iid}`,
+					}[]
+				>(r.stdout) ?? [])
+					pushItem(
+						"gitlab",
+						`gitlab:${slug}#${row.iid}`,
+						`!#${row.iid}`,
+						row.title,
+						{
 							number: row.iid,
-							title: row.title,
-							state:
-								String(row.state).toLowerCase() === "closed"
-									? "closed"
-									: "open",
+							branchKey: `gl-${row.iid}`,
+							state: isClosedState(row.state) ? "closed" : "open",
 							url: httpsUrl(row.web_url),
 							labels: Array.isArray(row.labels) ? row.labels.map(String) : [],
-							branchSuggestion: toBranchSuggestion(`gl-${row.iid}`, row.title),
 							project: slug,
-						});
-					}
-				} catch {}
-			})(),
-		);
-	}
-
-	if (want === "all" || want === "linear") {
-		tasks.push(
-			(async () => {
+						},
+					);
+			},
+		],
+		[
+			"linear",
+			async () => {
 				const { apiKey } = await resolveLinearKey();
 				if (!apiKey) return;
 				const gql = `query($first: Int!, $filter: IssueFilter) {
 					issues(first: $first, filter: $filter, orderBy: updatedAt) {
-						nodes {
-							identifier title url
-							state { type }
-							labels { nodes { name } }
-							team { key }
-						}
+						nodes { identifier title url state { type } labels { nodes { name } } team { key } }
 					}
 				}`;
 				const filter: Record<string, unknown> = {
 					state: { type: { nin: ["completed", "canceled"] } },
+					...(q ? { title: { containsIgnoreCase: q } } : {}),
 				};
-				if (q) filter.title = { containsIgnoreCase: q };
-				try {
-					const res = await fetchImpl("https://api.linear.app/graphql", {
-						method: "POST",
-						headers: {
-							"Content-Type": "application/json",
-							Authorization: apiKey,
-						},
-						body: JSON.stringify({
-							query: gql,
-							variables: { first: limit, filter },
-						}),
-						signal: AbortSignal.timeout(8000),
-					});
-					if (!res.ok) return;
-					const json = (await res.json()) as {
-						data?: {
-							issues?: {
-								nodes?: {
-									identifier: string;
-									title: string;
-									url?: string;
-									state?: { type?: string };
-									labels?: { nodes?: { name?: string }[] };
-									team?: { key?: string };
-								}[];
-							};
-						};
+				const res = await linearGraphql<{
+					issues?: {
+						nodes?: {
+							identifier: string;
+							title: string;
+							url?: string;
+							labels?: { nodes?: { name?: string }[] };
+							team?: { key?: string };
+						}[];
 					};
-					for (const node of json.data?.issues?.nodes ?? []) {
-						items.push({
-							id: `linear:${node.identifier}`,
-							provider: "linear",
-							key: node.identifier,
-							title: node.title,
-							state: "open",
+				}>(apiKey, fetchImpl, gql, { first: limit, filter }).catch(() => null);
+				if (!res?.ok) return;
+				for (const node of res.data.issues?.nodes ?? [])
+					pushItem(
+						"linear",
+						`linear:${node.identifier}`,
+						node.identifier,
+						node.title,
+						{
 							url: httpsUrl(node.url),
 							labels: (node.labels?.nodes ?? [])
 								.map((l) => String(l.name ?? ""))
 								.filter(Boolean),
-							branchSuggestion: toBranchSuggestion(node.identifier, node.title),
-							...(node.team?.key ? { project: node.team.key } : {}),
-						});
-					}
-				} catch {}
-			})(),
-		);
-	}
-
-	if (want === "all" || want === "jira") {
-		tasks.push(
-			(async () => {
+							project: node.team?.key,
+						},
+					);
+			},
+		],
+		[
+			"jira",
+			async () => {
 				const cfg = await resolveJiraConfig();
 				if (!cfg.configured || !cfg.baseUrl || !cfg.email || !cfg.apiToken)
 					return;
-				const auth = Buffer.from(
-					`${cfg.email}:${cfg.apiToken}`,
-					"utf8",
-				).toString("base64");
 				const jql = q
 					? `statusCategory != Done AND summary ~ "${q.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" ORDER BY updated DESC`
 					: "statusCategory != Done ORDER BY updated DESC";
-				try {
-					const res = await fetchImpl(
-						`${cfg.baseUrl}/rest/api/3/search/jql?${new URLSearchParams({
-							jql,
-							maxResults: String(limit),
-							fields: "summary,status,labels,project",
-						})}`,
+				const res = await jiraFetch<{
+					issues?: {
+						key: string;
+						fields?: {
+							summary?: string;
+							labels?: string[];
+							project?: { key?: string };
+						};
+					}[];
+				}>(
+					{ baseUrl: cfg.baseUrl, email: cfg.email, apiToken: cfg.apiToken },
+					fetchImpl,
+					`/rest/api/3/search/jql?${new URLSearchParams({
+						jql,
+						maxResults: String(limit),
+						fields: "summary,status,labels,project",
+					})}`,
+				).catch(() => null);
+				if (!res?.ok) return;
+				for (const row of res.data.issues ?? [])
+					pushItem(
+						"jira",
+						`jira:${row.key}`,
+						row.key,
+						row.fields?.summary ?? row.key,
 						{
-							headers: {
-								Authorization: `Basic ${auth}`,
-								Accept: "application/json",
-							},
-							signal: AbortSignal.timeout(8000),
-						},
-					);
-					if (!res.ok) return;
-					const json = (await res.json()) as {
-						issues?: {
-							key: string;
-							fields?: {
-								summary?: string;
-								labels?: string[];
-								project?: { key?: string };
-							};
-						}[];
-					};
-					for (const row of json.issues ?? []) {
-						const title = row.fields?.summary ?? row.key;
-						items.push({
-							id: `jira:${row.key}`,
-							provider: "jira",
-							key: row.key,
-							title,
-							state: "open",
 							url: httpsUrl(
 								`${cfg.baseUrl}/browse/${encodeURIComponent(row.key)}`,
 							),
 							labels: (row.fields?.labels ?? []).map(String),
-							branchSuggestion: toBranchSuggestion(row.key, title),
-							...(row.fields?.project?.key
-								? { project: row.fields.project.key }
-								: {}),
-						});
-					}
-				} catch {}
-			})(),
-		);
-	}
+							project: row.fields?.project?.key,
+						},
+					);
+			},
+		],
+	];
 
-	await Promise.all(tasks);
+	await Promise.all(
+		collectors
+			.filter(([p]) => want === "all" || want === p)
+			.map(([, fn]) => fn()),
+	);
 	return { items: items.slice(0, limit), providers };
 }

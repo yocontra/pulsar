@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { RpcError } from "../../rpc.ts";
+import { fail } from "../../rpc.ts";
 import { principalLabel, requesterOf } from "../../service/caller.ts";
 import {
 	ApprovalOptionsBody,
@@ -60,7 +60,7 @@ export function registerAuthPushRoutes(ctx: HttpRouteContext) {
 			detail: null,
 			ok,
 		});
-		if (!ok) throw new RpcError("not_found", "no such session");
+		if (!ok) fail("not_found", "no such session");
 		return c.json({ ok: true });
 	});
 	const auditRegisterFailure = (c: Context<Env>, e: unknown) =>
@@ -74,7 +74,7 @@ export function registerAuthPushRoutes(ctx: HttpRouteContext) {
 	api.get("/approvals/:id", (c) => {
 		service.authorize(who(c), "attention");
 		const a = approvals.get(c.req.param("id"));
-		if (!a) throw new RpcError("not_found", "no such approval");
+		if (!a) fail("not_found", "no such approval");
 		return c.json(a);
 	});
 	api.post("/approvals/:id/options", async (c) => {
@@ -181,7 +181,7 @@ export function registerAuthPushRoutes(ctx: HttpRouteContext) {
 	);
 	api.post("/passkeys/:id/remove", (c) => {
 		if (!approvals.removePasskey(who(c), c.req.param("id")))
-			throw new RpcError("not_found", "no such passkey");
+			fail("not_found", "no such passkey");
 		return c.json({ ok: true });
 	});
 }

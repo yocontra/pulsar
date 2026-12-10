@@ -7,13 +7,9 @@ import type {
 	InteractionQuestion,
 	PlanChoice,
 } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 
-/**
- * Interactions: prompts that need the operator.
- * Shapes are checked here, once, for every source: a harness hook, the
- * pi/omp extension, a peer's records and the app's answers.
- */
+/** Prompts needing the operator, validated identically for hooks, extensions, peers, and app answers. */
 
 export const KINDS: readonly InteractionKind[] = [
 	"permission",
@@ -150,27 +146,24 @@ export function cleanPrompt(raw: unknown): InteractionPrompt | null {
 	}
 }
 
-const bad = (m: string) => new RpcError("bad_request", m);
+function bad(m: string): never {
+	fail("bad_request", m);
+}
 
-/**
- * The app's answer, checked against the prompt it answers: picked labels
- * must be options unless free text is allowed, a plan choice must be one
- * of the plan's. Throws `bad_request`.
- */
+/** Answer checked against the prompt; throws `bad_request`. */
 export function cleanAnswer(
 	raw: unknown,
 	prompt: InteractionPrompt,
 ): InteractionAnswer {
-	if (!raw || typeof raw !== "object") throw bad("an answer object is needed");
+	if (!raw || typeof raw !== "object") bad("an answer object is needed");
 	const a = raw as Record<string, unknown>;
 	if (a.kind === "cancel") return { kind: "cancel" };
-	if (a.kind !== prompt.kind)
-		throw bad(`this prompt takes a ${prompt.kind} answer`);
+	if (a.kind !== prompt.kind) bad(`this prompt takes a ${prompt.kind} answer`);
 	switch (prompt.kind) {
 		case "question": {
 			const given = a.answers;
 			if (!given || typeof given !== "object" || Array.isArray(given))
-				throw bad("answers: an object of question id to strings");
+				bad("answers: an object of question id to strings");
 			const answers: Record<string, string[]> = {};
 			for (const q of prompt.questions) {
 				const v = (given as Record<string, unknown>)[q.id];
@@ -178,20 +171,20 @@ export function cleanAnswer(
 				const list = (Array.isArray(v) ? v : [v])
 					.map((x) => str(x, MAX_TEXT))
 					.filter((x): x is string => x !== null && x.length > 0);
-				if (!list.length) throw bad(`no answer for "${q.question}"`);
+				if (!list.length) bad(`no answer for "${q.question}"`);
 				if (!q.multiSelect && list.length > 1)
-					throw bad(`"${q.question}" takes one answer`);
+					bad(`"${q.question}" takes one answer`);
 				const labels = new Set(q.options.map((o) => o.label));
 				const free = list.filter((x) => !labels.has(x));
 				if (free.length > (q.allowOther ? 1 : 0))
-					throw bad(`"${q.question}": pick from the options`);
+					bad(`"${q.question}": pick from the options`);
 				answers[q.id] = list;
 			}
 			return { kind: "question", answers };
 		}
 		case "plan": {
 			const c = prompt.choices.find((x) => x.id === a.choice);
-			if (!c) throw bad("choice: one of the plan's choices");
+			if (!c) bad("choice: one of the plan's choices");
 			const feedback = str(a.feedback, MAX_TEXT)?.trim();
 			return {
 				kind: "plan",
@@ -200,28 +193,26 @@ export function cleanAnswer(
 			};
 		}
 		case "confirm":
-			if (typeof a.confirmed !== "boolean") throw bad("confirmed: a boolean");
+			if (typeof a.confirmed !== "boolean") bad("confirmed: a boolean");
 			return { kind: "confirm", confirmed: a.confirmed };
 		case "select": {
 			const value = str(a.value, 500);
 			if (!value || !prompt.options.some((o) => o.label === value))
-				throw bad("value: one of the options");
+				bad("value: one of the options");
 			return { kind: "select", value };
 		}
 		case "input": {
 			const value = str(a.value, MAX_TEXT);
-			if (value === null) throw bad("value: a string");
+			if (value === null) bad("value: a string");
 			return { kind: "input", value };
 		}
 	}
 }
 
-/** What a passkey signature over an answer covers (in the binding's note hash). */
 export function answerHash(answer: InteractionAnswer): string {
 	return sha256hex(canonicalJson({ v: 1, answer }));
 }
 
-/** The needs-you line for a pending interaction. */
 export function needsDetail(
 	kind: InteractionKind,
 	tool: string,
@@ -237,14 +228,12 @@ export function needsDetail(
 		case "plan":
 			return "Review plan";
 		case "confirm":
-			// A yes/no reads as itself ("Delete file?", "Confirm: forget ci").
 			return prompt.title.slice(0, 120);
 		default:
 			return `Answer: ${prompt.title}`.slice(0, 120);
 	}
 }
 
-/** "Answered: Green", "Plan approved": the first half of an outcome line. */
 export function answerLabel(
 	answer: InteractionAnswer,
 	prompt: InteractionPrompt | null,

@@ -1,7 +1,7 @@
 import { ownsSteering } from "../harnesses/acp-steer-receipt.ts";
 import { codexInputPosition } from "../harnesses/codex-queue.ts";
 import { pidAlive } from "../processes.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { PendingDelivery, Store } from "../store.ts";
 import type { Agent, Message, Receipt, ReceiptState } from "../types.ts";
 import { CLOSED_REQUEST_STATES, FINAL_STATES } from "../types.ts";
@@ -13,12 +13,10 @@ import { conversationScope, inConversation } from "./session-history.ts";
 import { newId } from "./util.ts";
 import type { Waiters } from "./waiters.ts";
 
-/** Older peers can deliver their reply after reporting done. */
 export function mayHavePendingPeerReply(r: Receipt) {
 	return r.state === "done" && isAddress(r.agentId) && !r.orderedDone;
 }
 
-/** The reply wait outcome for a tracked message that ended without a reply. */
 export function terminalReplyEvent(receipt: Receipt) {
 	if (mayHavePendingPeerReply(receipt)) return null;
 	const { state } = receipt;
@@ -34,18 +32,12 @@ export function terminalReplyEvent(receipt: Receipt) {
 	return null;
 }
 
-/** Redelivery timers. */
 export interface DeliveryConfig {
-	/** How often the scheduler looks for due receipts. */
 	tickMs: number;
-	/** An acks-capable, idle recipient that has not acked by then gets it again. */
 	ackTimeoutMs: number;
-	/** An acked message with no `done`/`reply` by then gets delivered again. */
 	leaseMs: number;
-	/** Base delay before a retry the agent asked for (`nack retry`). */
 	backoffMs: number;
 	maxAttempts: number;
-	/** A tracked message not done by then expires. */
 	ttlMs: number;
 }
 
@@ -58,10 +50,7 @@ const DELIVERY_DEFAULTS: DeliveryConfig = {
 	ttlMs: 24 * 3600_000,
 };
 
-/** The sender of dead-letter notices. */
 const NOTICE_SENDER_ID = "system:pulsar";
-
-/** States in which the message reached the recipient's session. */
 const HANDED: ReadonlySet<ReceiptState> = new Set([
 	"sent",
 	"delivered",
@@ -69,25 +58,15 @@ const HANDED: ReadonlySet<ReceiptState> = new Set([
 	"acked",
 ]);
 
-/**
- * Which session of an agent a message reached: its process, or the client
- * process's nonce (`meta.gen`) when the harness gives no pid (OpenCode). With
- * neither, a return is never taken for a restart.
- */
 export function generationOf(agent: Agent): string | null {
 	if (agent.pid) return `pid:${agent.pid}`;
 	return agent.meta.gen ? `gen:${agent.meta.gen}` : null;
 }
 
-/** True when the agent's client has the `ack`/`done`/`nack` tools. */
 export function canAck(agent: Agent): boolean {
 	return agent.meta.acks === "1";
 }
 
-/**
- * How a new message is tracked: a single-recipient ask fully (2), a group
- * ask for restarts only (1), anything else not at all (0).
- */
 export function trackLevel(
 	expectReply: boolean,
 	recipients: number,
@@ -97,11 +76,6 @@ export function trackLevel(
 	return recipients === 1 && !broadcast ? 2 : 1;
 }
 
-/**
- * At-least-once delivery for tracked messages: redelivery after a session
- * restart, ack timeouts, leases, retries the agent asked for, dead letters,
- * and the agent-level `ack`/`done`/`nack`.
- */
 export class Deliveries {
 	readonly config: DeliveryConfig;
 	private readonly store: Store;
@@ -109,7 +83,6 @@ export class Deliveries {
 	private readonly router: Router;
 	private readonly waiters: Waiters;
 	private readonly events: EventBus;
-	/** Messages being pushed again right now (no second concurrent push). */
 	private inFlight = new Set<string>();
 
 	constructor(deps: {
@@ -134,7 +107,6 @@ export class Deliveries {
 		return Math.round(capped * (0.8 + Math.random() * 0.4));
 	}
 
-	/** The first deadline after a hand-off. */
 	private dueAfterHandoff(
 		tracked: 1 | 2,
 		createdAt: number,
@@ -146,10 +118,6 @@ export class Deliveries {
 		return createdAt + this.config.ttlMs;
 	}
 
-	/**
-	 * Records that a tracked message reached `agent`'s session (a push, an
-	 * `ask`/`wait`, an inbox read): which session, and the next deadline.
-	 */
 	handedOff(message: Message, agent: Agent, receipt: Receipt) {
 		if (
 			!message.tracked ||
@@ -192,7 +160,6 @@ export class Deliveries {
 		});
 	}
 
-	/** Called when inbox reads hand tracked messages to an agent. */
 	readFromInbox(agent: Agent, messages: Message[]) {
 		for (const m of messages) {
 			if (!m.tracked) continue;
@@ -201,7 +168,6 @@ export class Deliveries {
 		}
 	}
 
-	/** The agent's session ended: its handed-off tracked messages wait for it. */
 	gone(agent: Agent) {
 		// The daemon is stopping: every connection closes, no session ended.
 		if (this.registry.closed || isRemote(agent)) return;
@@ -223,12 +189,6 @@ export class Deliveries {
 		}
 	}
 
-	/**
-	 * An agent registered or was scanned (new to this daemon, or back from
-	 * gone). Tracked messages a previous session of it got (same id, or the
-	 * same resume key under a new pid) are delivered again; a reconnect of
-	 * the same process changes nothing.
-	 */
 	async back(agent: Agent) {
 		if (this.registry.closed || isRemote(agent)) return;
 		const scope = conversationScope(agent);
@@ -271,12 +231,10 @@ export class Deliveries {
 		}
 	}
 
-	/** The receipt as stored now, or null once it is final or gone. */
 	private fresh(p: PendingDelivery): PendingDelivery | null {
 		return this.store.pendingDelivery(p.receipt.messageId, p.receipt.agentId);
 	}
 
-	/** A session that kept the message came back: its timers run again. */
 	private restore(p: PendingDelivery, agent: Agent) {
 		const { messageId } = p.receipt;
 		if (p.receipt.detail?.includes("to come back"))
@@ -296,7 +254,6 @@ export class Deliveries {
 		this.store.setDelivery(messageId, agent.id, { dueAt });
 	}
 
-	/** Starts the next attempt, or gives up after the last one. */
 	private async redeliver(p: PendingDelivery, agent: Agent, why: string) {
 		const { messageId } = p.receipt;
 		// Act only on the receipt as it is now: a reply may have landed while
@@ -336,7 +293,6 @@ export class Deliveries {
 		await this.pushAttempt(messageId, agent, attempt, why);
 	}
 
-	/** Pushes one attempt of a tracked message. */
 	private async pushAttempt(
 		messageId: string,
 		agent: Agent,
@@ -454,7 +410,6 @@ export class Deliveries {
 		}
 	}
 
-	/** One scheduler pass: timeouts, leases, retries after backoff, expiry. */
 	async tick(now = Date.now()) {
 		if (this.registry.closed) return;
 		void this.reconcileProviderDeliveries(now).catch(() => {});
@@ -543,7 +498,6 @@ export class Deliveries {
 		this.store.clearFinalDue();
 	}
 
-	/** Moves a receipt to a final state and settles whoever waits on it. */
 	private finish(
 		messageId: string,
 		agent: Pick<Agent, "id" | "name">,
@@ -568,11 +522,6 @@ export class Deliveries {
 		this.settle(messageId, r);
 	}
 
-	/**
-	 * A tracked message ended without an answer: the sender's `ask` stops waiting, and on a
-	 * dead letter or a withdrawal the sender gets a notice. Also runs for
-	 * receipts a peer sends back.
-	 */
 	settle(messageId: string, receipt: Receipt) {
 		const event = terminalReplyEvent(receipt);
 		if (!event) return;
@@ -618,7 +567,6 @@ export class Deliveries {
 		await this.router.deliver(note, from, sender);
 	}
 
-	/** The receipt of `me` for a message, or not_found. */
 	private mine(me: Agent, messageId: string): Receipt {
 		const r = this.store.receipt(messageId, me.id);
 		if (
@@ -626,11 +574,10 @@ export class Deliveries {
 			this.store.deliveryRevoked(messageId, me.id) ||
 			!inConversation(me, this.store.receiptResumeKey(messageId, me.id))
 		)
-			throw new RpcError("not_found", `no message ${messageId} for you`);
+			fail("not_found", `no message ${messageId} for you`);
 		return r;
 	}
 
-	/** `ack`: the agent took the message on; starts or renews its lease. */
 	ack(me: Agent, messageId: string) {
 		const r = this.mine(me, messageId);
 		if (FINAL_STATES.has(r.state) && r.state !== "unknown")
@@ -656,12 +603,11 @@ export class Deliveries {
 		return { ok: true, state: "acked" as const };
 	}
 
-	/** `done`: finished. A result is sent to the sender as the reply. */
 	markDone(me: Agent, messageId: string) {
 		const r = this.mine(me, messageId);
 		if (r.state === "done") return { ok: true, state: r.state };
 		if (CLOSED_REQUEST_STATES.has(r.state))
-			throw new RpcError("conflict", "this request is closed");
+			fail("conflict", "this request is closed");
 		const receipt: Receipt = {
 			...r,
 			state: "done",
@@ -683,7 +629,6 @@ export class Deliveries {
 		return { ok: true, state: "unknown" as const };
 	}
 
-	/** `nack`: declined; with `retry`, delivered again after a backoff. */
 	async nack(me: Agent, messageId: string, reason: string, retry: boolean) {
 		const r = this.mine(me, messageId);
 		if (FINAL_STATES.has(r.state)) return { ok: true, state: r.state };

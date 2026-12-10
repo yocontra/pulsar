@@ -110,3 +110,7 @@ export class RpcError extends Error {
 		this.name = "RpcError";
 	}
 }
+
+export function fail(code: string, message: string, data?: unknown): never {
+	throw new RpcError(code, message, data);
+}
