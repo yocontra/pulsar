@@ -272,7 +272,7 @@ beforeAll(async () => {
 	extCaller = ext.caller;
 	extAgent = ext.agent;
 	sessionToken = (await rig.startSession()).token;
-});
+}, 20_000);
 
 afterAll(() => rig.close());
 

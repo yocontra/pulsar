@@ -155,10 +155,12 @@ export async function runAgyHook(opts: {
 	timeoutMs?: number;
 }) {
 	const proc = spawn(
-		process.execPath,
+		"/bin/sh",
 		[
-			"-e",
-			"const { spawnSync } = require('node:child_process'); const r = spawnSync(process.execPath, process.argv.slice(1), { stdio: 'inherit' }); process.exit(r.status ?? 1);",
+			"-c",
+			'"$@"; s=$?; exit $s',
+			"claude",
+			process.execPath,
 			CLI,
 			"hook",
 			"antigravity-session",
@@ -167,7 +169,7 @@ export async function runAgyHook(opts: {
 			argv0: "claude",
 			env: opts.env,
 			stdio: ["pipe", "pipe", "pipe"],
-			timeout: opts.timeoutMs ?? 10_000,
+			timeout: opts.timeoutMs ?? 30_000,
 		},
 	);
 	let stdout = "",

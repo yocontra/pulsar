@@ -37,13 +37,13 @@ Specialist A      Specialist B    Adversarial Verifier   Monitor
    In `kind="swarm"` rooms, regular posts are passive history and wake nobody. Only explicit `@agent-name` or `@all` mentions wake idle push-capable agents. Shared contracts, API schemas, and decisions live as **pinned briefs** (`pinned=true`) so every new worker reads the exact truth immediately without polluting direct messages.
 3. **Strict file ownership & interface-first DAGs (`lane:<slug>`):**
    Merge chaos happens when parallel workers edit the same files or guess unstable types. Before spawning implementers:
-   - Put shared interface/type/schema tasks at **Wave 0** (`deps=[]`).
+   - Put shared interface/type/schema tasks at **Wave 0** (`deps=[]`), and launch Coordinator + Workers concurrently at `t=0` so workers block in `lane action="claim" wait_seconds=120` while the Coordinator locks interfaces and opens the lane (eliminating serial Wave 0 startup latency).
    - Assign downstream feature workers explicit `deps=["wave0_types"]` and disjoint `files=[...]` lists in `lane:<slug>`.
-   - Workers claim one task atomically via `lane action="claim"` (SQLite `BEGIN IMMEDIATE` guarantees two workers never claim the same task) and renew long leases with `heartbeat`.
+   - Workers claim one task atomically via `lane action="claim"` (SQLite `BEGIN IMMEDIATE` guarantees two workers never claim the same task), renew long leases with `heartbeat`, and pass `commit_sha`/`branch` on `complete`. Live agent disconnects automatically reclaim leases.
 4. **Worktree isolation without repository clutter:**
    Workers always run inside isolated Git worktrees (`manage_agent action="spawn" worktree=true copy_env=true`) so builds, indexers, and git status never collide. Credentials, workflow scripts (`~/.local/state/pulsar/workflows/`), and queues stay on Pulsar's host state dir—**never** commit orchestrator config files into user repositories.
 5. **Event-driven waiting, never polling loops:**
-   Never run `sleep` loops. Use `wait` (`for="message"`, `for="room:<slug>"`, `for="lane:<slug>"`, `for="idle:agent:<id>"`, or `send ... await_reply=true`) so idle agents consume zero tokens until an event wakes them.
+   Never run `sleep` loops. Use `lane action="claim" wait_seconds=120` or `wait` (`for="message"`, `for="room:<slug>"` with `after_now=true` default, `for="lane:<slug>:ready"`, `for="lane:<slug>:done"`, `for="idle:agent:<id>"`, or `send ... await_reply=true`; `wake=true` on room posts) so idle agents consume zero tokens until an event wakes them.
 
 ---
 
@@ -54,12 +54,12 @@ Specialist A      Specialist B    Adversarial Verifier   Monitor
 | `list_agents` | Discover live agents, inspect fleet load (`view="fleet"`), catch overlapping edits (`view="overlaps"`), check rate limits (`view="limits"`), list rooms (`view="rooms"`), or ask read-only questions (`question=...`). |
 | `set_identity` | Tag yourself with `activity` and swarm tags (`role:coordinator`, `role:worker`, `role:verifier`, `workstream:<name>`). |
 | `manage_agent` | Spawn workers in worktrees on `"auto"`/`<machine>` (`action="spawn"`), fork checkpoints (`action="fork"`), switch mode, pause/stop, archive (`action="archive"`), or checkpoint/rewind cleanly. |
-| `send` | Address `agent:<name-or-id>`, `select:<terms>`, `room:<slug>`, or `operator`. Create `kind="swarm"` boards, pin briefs (`pinned=true`), `@mention` to wake selectively. |
+| `send` | Address `agent:<name-or-id>`, `select:<terms>`, `room:<slug>`, or `operator`. Create `kind="swarm"` boards, pin briefs (`pinned=true`), `@mention` or pass `wake=true` to wake live members. |
 | `respond` | Report `working`, `reply`, `done`, or `declined` with clear outcomes (`state="working"` keeps long tasks alive). |
-| `wait` | Sleep at zero cost until next message, reply, agent idle, room post (`room:<slug>`), or lane state change (`lane:<slug>`). |
-| `inbox` | Read missed pull-only messages or room threads (`target="room:<slug>" since_seq=0`). |
+| `wait` | Sleep at zero cost until next message, reply, agent idle, new room post (`room:<slug>`, future-only by default via `after_now=true`), or lane state/readiness change (`lane:<slug>`, `lane:<slug>:ready`, `lane:<slug>:done`). |
+| `inbox` | Read missed pull-only messages (plus unread/pinned room summaries) or room threads (`target="room:<slug>" since_seq=0`). |
 | `inspect_agent` | Read another worker's transcript, diffs, checkpoints (`view="brief"`), a room (`room:<slug>`), or a lane (`lane:<slug>`) without waking anyone. |
-| `lane` | Create/inspect task DAGs (`lane:<slug>`), pin a contract on `create` (`contract=...`), receive pinned contracts & upstream dep results on `claim`, detect parallel file overlaps, atomically chain `complete(claim_next=true)`, or run `~/.local/state/pulsar/workflows/` scripts. |
+| `lane` | Create/inspect task DAGs (`lane:<slug>`, `get`/`status`), pin a contract on `create` (`contract=...`), block on `claim(wait_seconds=...)` and receive pinned contracts & upstream dep results + structured claim diagnostics on miss, detect parallel file overlaps, atomically chain `complete(claim_next=true, commit_sha=..., branch=...)`, or run `~/.local/state/pulsar/workflows/` scripts. |
 | `schedule` | Attach cron schedules or agent heartbeats (`skip_if_busy=true`) targeting `lane:<slug>`, `room:<slug>`, `workflow:<name>`, `agent:<id>`, or `select:<terms>`. |
 
 ---

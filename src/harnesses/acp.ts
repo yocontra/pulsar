@@ -2943,6 +2943,7 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 				: owner.newKimiKapOwner(options.command, cwd, {
 						...process.env,
 						...options.env,
+						[ACP_IDENTITY_ENV]: ACP_UNSCOPED_SHELL,
 					}),
 		));
 	const identityDir = await mkdtemp(join(tmpdir(), "pulsar-acp-"));

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.2 - 2026-12-10
+
+- Eliminated Wave 0 swarm startup serialization and lane polling friction: added blocking `lane(action="claim", wait_seconds)` and `wait(for="lane:<slug>:ready" | "lane:<slug>:done")`, structured claim diagnostics (`lane_status`, `active_claims`, `blocked_tasks`), automatic task lease reclamation when claimers disconnect or exit, future-only default waits on rooms (`after_now: true`, `since_seq`, and `wake: true` on `send`), room pin/unread summaries in bare `inbox()`, single-call `contract=` room pinning on `create`, inline pinned contracts and upstream `depResults` (with `commit_sha`/`branch` metadata) on `claim`, non-truncated `lane(action="status" | "get")` output, empty `0/0` lane creation without placeholder rows, and cancelled tasks excluded from lane totals.
+- Added persistent bus rooms (`room:<slug>`, Swarm Boards, read-only Committees & Advisors), SQLite task lanes (`lane:<slug>`), durable host workflows, cron/heartbeat schedules (`schedule:<id>`), Universal HITL (`choices`, `visual`, `secret`) and Command Guardrails, desktop multi-pane splits with an integrated PTY terminal and `pulsar attach`, in-app file editing, Git merge/worktree cleanup, LLM commit/PR suggestions, turn checkpoints and rewind, and the `pulsar/client` SDK.
+- Optimized daemon API projections, static asset caching (`/api/v1/bootstrap`, zero-syscall immutable `/_app/` hits), MCP stdio startup and tool round-trips, and web UI bundle/service worker load times; added the multi-agent DeepSeek swarm evaluation harness (`bun run eval`, `docs/evals.md`) and `/pulsar-swarm` guide (`docs/swarm.md`).
+- Fixed Antigravity MCP root-conversation verification when subagent logs or conversation switches occur, plus Antigravity PreToolUse approval relays and native wake delivery.
+- Completed full Windows support (`install.ps1` / Windows service management), mobile/desktop HIG responsiveness and sibling alignment polish, and `@real` daemon Playwright E2E coverage.
+
 ## 2.4.1 - 2026-12-08
 
 - `inspect_agent` can now read and search an agent's transcript or git diff directly over MCP (`search`, `offset`, `limit`, `file=transcript|diff`), works on recently exited agents, and drops unused `handoff/` summary clutter from brief and instructions views.

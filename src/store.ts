@@ -962,6 +962,7 @@ interface SavedIdentity {
 export class Store {
 	readonly db: DatabaseSyncType;
 
+	private closed = false;
 	private machine: string | null = null;
 	private writes = 0;
 	private viewVersionCounter = 0;
@@ -1147,6 +1148,7 @@ export class Store {
 	}
 
 	close() {
+		this.closed = true;
 		this.stmts.clear();
 		this.lineageCache = null;
 		this.archivesCache = null;
@@ -3203,7 +3205,7 @@ export class Store {
 			const n = Number(r.n ?? 0);
 			const st = String(r.status) as LaneTaskStatus;
 			if (st in counts) counts[st] = n;
-			counts.total += n;
+			if (st !== "cancelled") counts.total += n;
 		}
 		return counts;
 	}
@@ -3254,6 +3256,80 @@ export class Store {
 			"SELECT * FROM lane_tasks WHERE lane_slug = ? ORDER BY priority DESC, created_at ASC, id ASC",
 		).all(laneSlug) as Row[];
 		return rows.map(toLaneTask);
+	}
+
+	listClaimedLaneTasks(laneSlug?: string): LaneTaskInfo[] {
+		const rows = (
+			laneSlug
+				? this.stmt(
+						"SELECT * FROM lane_tasks WHERE lane_slug = ? AND status = 'claimed'",
+					).all(laneSlug)
+				: this.stmt("SELECT * FROM lane_tasks WHERE status = 'claimed'").all()
+		) as Row[];
+		return rows.map(toLaneTask);
+	}
+
+	reclaimTasksForOwner(
+		ownerId: string,
+		now: number,
+		reason = "owner disconnected",
+	): Array<{
+		id: string;
+		laneSlug: string;
+		title: string;
+		ownerName: string | null;
+		status: LaneTaskStatus;
+	}> {
+		if (this.closed) return [];
+		const out: Array<{
+			id: string;
+			laneSlug: string;
+			title: string;
+			ownerName: string | null;
+			status: LaneTaskStatus;
+		}> = [];
+		this.db.exec("BEGIN IMMEDIATE");
+		try {
+			const rows = this.stmt(
+				`SELECT id, lane_slug, title, owner_name, attempts, max_attempts FROM lane_tasks
+				 WHERE status = 'claimed' AND owner_id = ?`,
+			).all(ownerId) as Row[];
+			for (const r of rows) {
+				const id = String(r.id);
+				const laneSlug = String(r.lane_slug);
+				const title = String(r.title);
+				const ownerName = r.owner_name == null ? null : String(r.owner_name);
+				const attempts = Number(r.attempts);
+				const maxAttempts = Number(r.max_attempts);
+				const note = `reclaimed: ${ownerName ?? ownerId} ${reason}`;
+				if (attempts < maxAttempts) {
+					this.stmt(
+						`UPDATE lane_tasks
+						 SET status = 'pending', owner_id = NULL, owner_name = NULL, lease_until = NULL,
+						     error = ?, updated_at = ?
+						 WHERE id = ? AND status = 'claimed'`,
+					).run(note, now, id);
+					out.push({ id, laneSlug, title, ownerName, status: "pending" });
+				} else {
+					this.stmt(
+						`UPDATE lane_tasks
+						 SET status = 'failed', owner_id = NULL, owner_name = NULL, lease_until = NULL,
+						     error = ?, updated_at = ?
+						 WHERE id = ? AND status = 'claimed'`,
+					).run(note, now, id);
+					out.push({ id, laneSlug, title, ownerName, status: "failed" });
+				}
+				this.stmt("UPDATE lanes SET updated_at = ? WHERE slug = ?").run(
+					now,
+					laneSlug,
+				);
+			}
+			this.db.exec("COMMIT");
+		} catch (e) {
+			this.db.exec("ROLLBACK");
+			throw e;
+		}
+		return out;
 	}
 
 	reclaimExpiredLaneTasks(

@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { SLUG_RE } from "../address.ts";
 import type {
+	LaneActiveClaimInfo,
+	LaneBlockedTaskInfo,
 	LaneClaimContext,
+	LaneClaimStatus,
 	LaneCreateParams,
 	LaneDetail,
 	LaneSummary,
@@ -26,6 +29,7 @@ const MAX_LEASE_SEC = 86_400;
 export interface LanesOptions {
 	store: Store;
 	now?: () => number;
+	isOwnerAlive?: (ownerId: string) => boolean;
 	onEvent?: (ev: ServerEvents["lane"]) => void;
 	onRoomNotice?: (roomSlug: string, text: string) => void;
 	onPinContract?: (
@@ -92,6 +96,7 @@ export function detectParallelFileOverlaps(tasks: LaneTaskInfo[]): string[] {
 export class LanesService {
 	private readonly store: Store;
 	private readonly now: () => number;
+	private readonly isOwnerAlive?: (ownerId: string) => boolean;
 	private readonly onEvent?: (ev: ServerEvents["lane"]) => void;
 	private readonly onRoomNotice?: (roomSlug: string, text: string) => void;
 	private readonly onPinContract?: LanesOptions["onPinContract"];
@@ -99,9 +104,81 @@ export class LanesService {
 	constructor(opts: LanesOptions) {
 		this.store = opts.store;
 		this.now = opts.now ?? Date.now;
+		this.isOwnerAlive = opts.isOwnerAlive;
 		this.onEvent = opts.onEvent;
 		this.onRoomNotice = opts.onRoomNotice;
 		this.onPinContract = opts.onPinContract;
+	}
+
+	/** Summarizes readiness & terminal completion (excluding cancelled tasks). */
+	laneWaitState(slug: string): { readyCount: number; terminal: boolean } {
+		const clean = slug.trim().toLowerCase();
+		const tasks = this.store.listLaneTasks(clean);
+		const active = tasks.filter((t) => t.status !== "cancelled");
+		if (active.length === 0) return { readyCount: 0, terminal: false };
+		const doneIds = new Set(
+			tasks.filter((t) => t.status === "done").map((t) => t.id),
+		);
+		let pending = 0;
+		let claimed = 0;
+		let readyCount = 0;
+		for (const t of active) {
+			if (t.status === "claimed") claimed++;
+			else if (t.status === "pending") {
+				pending++;
+				if (t.deps.every((d) => doneIds.has(d))) readyCount++;
+			}
+		}
+		return { readyCount, terminal: pending === 0 && claimed === 0 };
+	}
+
+	/** Auto-requeues or fails tasks held by an agent that disconnected/died. */
+	reclaimOwner(
+		ownerId: string,
+		reason = "disconnected / gone",
+		now = this.now(),
+	) {
+		const reclaimed = this.store.reclaimTasksForOwner(ownerId, now, reason);
+		if (reclaimed.length === 0) return reclaimed;
+		const seenSlugs = new Set<string>();
+		for (const t of reclaimed) {
+			seenSlugs.add(t.laneSlug);
+			this.onEvent?.({ slug: t.laneSlug, action: "task", taskId: t.id });
+			const lane = this.store.getLane(t.laneSlug);
+			if (lane?.roomSlug) {
+				const who = t.ownerName ?? ownerId;
+				const msg =
+					t.status === "pending"
+						? `[lane:${lane.slug}] Auto-requeued ${t.id} (${t.title}): claimer ${who} ${reason}.`
+						: `[lane:${lane.slug}] Failed ${t.id} (${t.title}) after max attempts: claimer ${who} ${reason}.`;
+				this.onRoomNotice?.(lane.roomSlug, msg);
+			}
+		}
+		return reclaimed;
+	}
+
+	/** Checks claimed leases against live agent state and reclaims dead owners. */
+	reclaimDeadOwners(laneSlug?: string, now = this.now()) {
+		if (!this.isOwnerAlive) return [];
+		const claimed = this.store.listClaimedLaneTasks(laneSlug);
+		const deadOwners = new Set<string>();
+		for (const t of claimed) {
+			if (
+				t.ownerId &&
+				t.ownerId !== "operator" &&
+				!t.ownerId.startsWith("user:") &&
+				!this.isOwnerAlive(t.ownerId)
+			) {
+				deadOwners.add(t.ownerId);
+			}
+		}
+		const reclaimed: ReturnType<LanesService["reclaimOwner"]> = [];
+		for (const ownerId of deadOwners) {
+			reclaimed.push(
+				...this.reclaimOwner(ownerId, "is gone / disconnected", now),
+			);
+		}
+		return reclaimed;
 	}
 
 	list(opts: { includeArchived?: boolean } = {}): LaneSummary[] {
@@ -212,6 +289,7 @@ export class LanesService {
 		const clean = slug.trim().toLowerCase();
 		const lane = this.store.getLane(clean);
 		if (!lane) throw new RpcError("not_found", `No lane lane:${clean}.`);
+		this.reclaimDeadOwners(clean);
 		const sec = Math.min(
 			Math.max(Math.round(opts.leaseSec ?? DEFAULT_LEASE_SEC), MIN_LEASE_SEC),
 			MAX_LEASE_SEC,
@@ -232,17 +310,88 @@ export class LanesService {
 	claimWithContext(
 		slug: string,
 		owner: { id: string; name: string },
-		opts: { leaseSec?: number } = {},
+		opts: { leaseSec?: number; allowMissing?: boolean } = {},
 	): { task: LaneTaskInfo | null; context: LaneClaimContext | null } {
 		const clean = slug.trim().toLowerCase();
+		const existingLane = this.store.getLane(clean);
+		if (!existingLane) {
+			if (!opts.allowMissing) {
+				throw new RpcError("not_found", `No lane lane:${clean}.`);
+			}
+			return {
+				task: null,
+				context: {
+					goal: null,
+					roomSlug: null,
+					counts: {
+						total: 0,
+						pending: 0,
+						claimed: 0,
+						done: 0,
+						failed: 0,
+						cancelled: 0,
+						ready: 0,
+						blocked: 0,
+					},
+					laneStatus: "not_created",
+					activeClaims: [],
+					blockedTasks: [],
+					pinnedContract: [],
+					depResults: [],
+				},
+			};
+		}
 		const task = this.claim(clean, owner, opts);
 		const lane = this.store.getLane(clean);
 		if (!lane) return { task, context: null };
+		const ts = this.now();
+		const tasks = this.store.listLaneTasks(clean);
+		const activeTasks = tasks.filter((t) => t.status !== "cancelled");
+		const doneIds = new Set(
+			tasks.filter((t) => t.status === "done").map((t) => t.id),
+		);
+		let ready = 0;
+		const blockedTasks: LaneBlockedTaskInfo[] = [];
+		const activeClaims: LaneActiveClaimInfo[] = [];
+		for (const t of activeTasks) {
+			if (t.status === "claimed") {
+				activeClaims.push({
+					taskId: t.id,
+					title: t.title,
+					ownerId: t.ownerId,
+					ownerName: t.ownerName,
+					claimedAt: t.updatedAt,
+					heartbeatAgeSec: Math.max(0, Math.round((ts - t.updatedAt) / 1000)),
+					ownerAlive: t.ownerId
+						? (this.isOwnerAlive?.(t.ownerId) ?? true)
+						: false,
+				});
+			} else if (t.status === "pending") {
+				const missingDeps = t.deps.filter((d) => !doneIds.has(d));
+				if (missingDeps.length === 0) ready++;
+				else {
+					blockedTasks.push({
+						taskId: t.id,
+						title: t.title,
+						waitingOnDeps: missingDeps,
+					});
+				}
+			}
+		}
+		let laneStatus: LaneClaimStatus;
+		if (task) laneStatus = "claimed";
+		else if (activeTasks.length === 0) laneStatus = "empty";
+		else if (lane.counts.pending === 0 && lane.counts.claimed === 0)
+			laneStatus = "completed";
+		else if (blockedTasks.length > 0 && lane.counts.claimed === 0)
+			laneStatus = "dependency_blocked";
+		else laneStatus = "all_claimed";
+
 		const pinnedContract =
 			task && lane.roomSlug
 				? this.store
-						.listRoomMessages(lane.roomSlug, { pinnedOnly: true, limit: 4 })
-						.map((m) => m.body.trim().slice(0, 4000))
+						.listRoomMessages(lane.roomSlug, { pinnedOnly: true, limit: 10 })
+						.map((m) => m.body.trim().slice(0, 8000))
 						.filter(Boolean)
 				: [];
 		const depResults = task
@@ -262,7 +411,10 @@ export class LanesService {
 			context: {
 				goal: lane.goal,
 				roomSlug: lane.roomSlug,
-				counts: lane.counts,
+				counts: { ...lane.counts, ready, blocked: blockedTasks.length },
+				laneStatus,
+				activeClaims,
+				blockedTasks,
 				pinnedContract,
 				depResults,
 			},
@@ -307,6 +459,7 @@ export class LanesService {
 		taskId: string,
 		ownerId: string | null,
 		result?: string | null,
+		meta?: { commitSha?: string | null; branch?: string | null },
 	): LaneTaskInfo {
 		const task = this.store.getLaneTask(taskId);
 		if (!task) throw new RpcError("not_found", `No task ${taskId}.`);
@@ -327,9 +480,18 @@ export class LanesService {
 				`Task ${taskId} is already ${task.status}.`,
 			);
 		}
+		const gitTags = [
+			meta?.branch?.trim() ? `branch=${meta.branch.trim()}` : "",
+			meta?.commitSha?.trim() ? `commit=${meta.commitSha.trim()}` : "",
+		].filter(Boolean);
+		const trimmedResult = result?.trim() ?? "";
+		const formattedResult =
+			gitTags.length > 0
+				? `${trimmedResult ? `${trimmedResult} ` : ""}[${gitTags.join(" ")}]`
+				: trimmedResult;
 		const updated = this.store.completeLaneTask(
 			taskId,
-			result?.trim().slice(0, 8000) || null,
+			formattedResult.slice(0, 8000) || null,
 			this.now(),
 		);
 		if (!updated)
@@ -356,14 +518,23 @@ export class LanesService {
 		taskId: string,
 		ownerId: string | null,
 		result?: string | null,
-		opts: { claimNext?: boolean; ownerName?: string; leaseSec?: number } = {},
+		opts: {
+			claimNext?: boolean;
+			ownerName?: string;
+			leaseSec?: number;
+			commitSha?: string | null;
+			branch?: string | null;
+		} = {},
 	): {
 		task: LaneTaskInfo;
 		counts: LaneSummary["counts"] | null;
 		readyCount: number;
 		nextClaim?: { task: LaneTaskInfo | null; context: LaneClaimContext | null };
 	} {
-		const updated = this.complete(taskId, ownerId, result);
+		const updated = this.complete(taskId, ownerId, result, {
+			commitSha: opts.commitSha,
+			branch: opts.branch,
+		});
 		const detail = this.get(updated.laneSlug);
 		const doneIds = new Set(
 			(detail?.tasks ?? []).filter((t) => t.status === "done").map((t) => t.id),
@@ -464,6 +635,7 @@ export class LanesService {
 	}
 
 	reclaimExpired(now = this.now()): { requeued: string[]; failed: string[] } {
+		this.reclaimDeadOwners(undefined, now);
 		const res = this.store.reclaimExpiredLaneTasks(now);
 		const touched = new Set<string>();
 		for (const id of [...res.requeued, ...res.failed]) {
