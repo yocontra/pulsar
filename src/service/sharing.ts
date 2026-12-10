@@ -17,6 +17,12 @@ export class SessionSharing {
 		string,
 		{ operator: string; revision: number }
 	>();
+	private _version = 0;
+
+	/** Monotonic version incremented when session sharing changes. */
+	get version(): number {
+		return this._version;
+	}
 	constructor(store: Store) {
 		this.store = store;
 		for (const row of store.db
@@ -139,6 +145,7 @@ export class SessionSharing {
 			if (current.shared)
 				this.published.set(key, { operator, revision: current.revision });
 			else this.published.delete(key);
+			this._version++;
 			return current;
 		} catch (error) {
 			db.exec("ROLLBACK");

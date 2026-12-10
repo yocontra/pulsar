@@ -381,6 +381,12 @@ export class Subagents {
 	private readonly registry: Registry;
 	private readonly events: EventBus;
 	private entries = new Map<string, Entry>();
+	private _version = 0;
+
+	/** Monotonic version incremented whenever any agent's subagent counts update. */
+	get version(): number {
+		return this._version;
+	}
 	private readonly archives = new Map<string, ArchivedLookup>();
 	private readonly resolveArchive: (id: string) => Promise<Agent | undefined>;
 	private readonly archivedPi = new Map<
@@ -719,6 +725,7 @@ export class Subagents {
 		const changed = key !== e.key;
 		e.key = key;
 		e.counts = counts;
+		if (changed) this._version++;
 		const before = new Map(
 			previousStatuses.map((sub) => [sub.key, sub.status]),
 		);

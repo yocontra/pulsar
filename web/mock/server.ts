@@ -3666,10 +3666,10 @@ async function route(
 		);
 	}
 
-	if (GET && path === "/hello") {
+	const buildMockHello = () => {
 		const rp = { rpId: url.hostname, origins: [url.origin] };
 		const me = deviceOf(req);
-		return json({
+		return {
 			...hello(),
 			// Which mock this is: the e2e worker that started it checks it
 			// (e2e/infra.ts), so a port collision fails loudly.
@@ -3681,6 +3681,31 @@ async function route(
 			canSession: passkeys.has(LOGIN, rp),
 			persistSession: !me.pulsarNode,
 			...(servedBuild() ? { webBuild: servedBuild() } : {}),
+		};
+	};
+	if (GET && path === "/hello") return json(buildMockHello());
+	if (GET && path === "/bootstrap") {
+		const group =
+			enumParam(q, "group", ["machines", "projects"] as const) ?? "machines";
+		const sort = enumParam(q, "sort", TREE_SORTS);
+		const tree = page(
+			treeNodes(group, q.get("filter"), sort),
+			q.get("cursor"),
+			intParam(q, "limit", 50, 500),
+		);
+		const recent = {
+			items: sortAgents(
+				agents.filter((a) => a.status !== "offline" && !a.softArchived),
+				"recent",
+			)
+				.slice(0, 10)
+				.map(row),
+		};
+		return json({
+			hello: buildMockHello(),
+			tree,
+			attention: attention(),
+			recent,
 		});
 	}
 	if (POST && (path === "/session/options" || path === "/session/verify")) {

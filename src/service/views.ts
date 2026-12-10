@@ -221,6 +221,13 @@ export class Views {
 	) => Approval | null;
 	private readonly canStop: (agent: Agent) => boolean;
 	private readonly subagents: (agentId: string) => SubagentCounts | undefined;
+	private readonly extraVersion: () => number;
+	private cacheKey = "";
+	private rowsCache = new Map<
+		string,
+		{ live: Agent[]; rows: AgentRow[]; combined: AgentRow[] }
+	>();
+	private queryCache = new Map<string, unknown>();
 
 	constructor(deps: {
 		scopedRows?: () => AgentRow[];
@@ -236,6 +243,8 @@ export class Views {
 		canStop?: (agent: Agent) => boolean;
 		/** A local agent's subagent counts, once found. */
 		subagents?: (agentId: string) => SubagentCounts | undefined;
+		/** Monotonic version for non-registry state shown on rows (subagent counts, sharing). */
+		version?: () => number;
 	}) {
 		this.scopedRows = deps.scopedRows;
 		this.registry = deps.registry;
@@ -246,6 +255,28 @@ export class Views {
 		this.expiredBefore = deps.expiredBefore ?? (() => null);
 		this.canStop = deps.canStop ?? (() => false);
 		this.subagents = deps.subagents ?? (() => undefined);
+		this.extraVersion = deps.version ?? (() => 0);
+	}
+
+	private currentVersion(): string {
+		this.registry.settleIdle();
+		const key = `${this.registry.stateVersion}:${this.store.viewVersion}:${this.extraVersion()}`;
+		if (key !== this.cacheKey) {
+			this.cacheKey = key;
+			this.rowsCache.clear();
+			this.queryCache.clear();
+		}
+		return key;
+	}
+
+	private cachedQuery<T>(key: string, compute: () => T): T {
+		if (this.scopedRows) return compute();
+		this.rows();
+		if (this.queryCache.has(key)) return this.queryCache.get(key) as T;
+		const val = compute();
+		if (this.queryCache.size >= 128) this.queryCache.clear();
+		this.queryCache.set(key, val);
+		return val;
 	}
 
 	/**
@@ -390,17 +421,52 @@ export class Views {
 	rows(priority: Priority = "normal", includeSubagents = false): AgentRow[] {
 		if (this.scopedRows) return this.scopedRows();
 		// An idle whose settle time passed shows even if its timer has not run yet.
-		this.registry.settleIdle();
-		const full = this.store.fullInboxes(LIMITS.inboxCap);
-		const local = this.registry
+		this.currentVersion();
+		const rKey = `${priority}:${includeSubagents ? 1 : 0}`;
+		const live = this.registry
 			.live(includeSubagents)
-			.filter((a) => a.status !== "gone")
-			.map((a) => this.localRow(a, priority, full));
+			.filter((a) => a.status !== "gone");
+		const hit = this.rowsCache.get(rKey);
+		if (hit && hit.live.length === live.length) {
+			let mutated = false;
+			for (let i = 0; i < live.length; i++) {
+				const a = live[i]!;
+				const r = hit.rows[i]!;
+				if (
+					hit.live[i] !== a ||
+					r.status !== a.status ||
+					r.inbound !== a.inbound ||
+					r.lastSeen !== a.lastSeen ||
+					r.name !== a.name ||
+					r.tags.length < a.tags.length
+				) {
+					if (hit.live[i] === a) {
+						const full = this.store.fullInboxes(LIMITS.inboxCap);
+						const updated = this.localRow(a, priority, full);
+						hit.rows[i] = updated;
+						hit.combined[i] = updated;
+						mutated = true;
+					} else {
+						this.rowsCache.delete(rKey);
+						this.queryCache.clear();
+						mutated = true;
+						break;
+					}
+				}
+			}
+			if (mutated) this.queryCache.clear();
+			if (this.rowsCache.has(rKey)) return hit.combined;
+		}
+		const full = this.store.fullInboxes(LIMITS.inboxCap);
+		const localRows = live.map((a) => this.localRow(a, priority, full));
 		const remote = this.registry.remoteAgents(includeSubagents);
-		if (remote.length === 0) return local;
-		for (const a of remote)
-			if (a.status !== "gone") local.push(this.remoteRow(a, priority));
-		return local;
+		const combined = [...localRows];
+		if (remote.length > 0) {
+			for (const a of remote)
+				if (a.status !== "gone") combined.push(this.remoteRow(a, priority));
+		}
+		this.rowsCache.set(rKey, { live, rows: localRows, combined });
+		return combined;
 	}
 
 	/** Live rows a selector matches. */
@@ -446,21 +512,28 @@ export class Views {
 		},
 		rows?: AgentRow[],
 	): AgentsPage {
-		let matched = this.sortRows(
-			this.matching(q.selector ?? "*", rows),
-			q.sort ?? "attention",
-		);
-		const archived = q.archived ?? "exclude";
-		if (archived === "exclude")
-			matched = matched.filter((r) => !r.softArchived);
-		else if (archived === "only")
-			matched = matched.filter((r) => r.softArchived);
-		const machines = new Set(matched.map((r) => r.machineId)).size;
-		return {
-			...page(matched, q.cursor, q.limit ?? 50),
-			machines,
-			totals: wakeTotals(matched),
+		const compute = (source?: AgentRow[]): AgentsPage => {
+			let matched = this.sortRows(
+				this.matching(q.selector ?? "*", source),
+				q.sort ?? "attention",
+			);
+			const archived = q.archived ?? "exclude";
+			if (archived === "exclude")
+				matched = matched.filter((r) => !r.softArchived);
+			else if (archived === "only")
+				matched = matched.filter((r) => r.softArchived);
+			const machines = new Set(matched.map((r) => r.machineId)).size;
+			return {
+				...page(matched, q.cursor, q.limit ?? 50),
+				machines,
+				totals: wakeTotals(matched),
+			};
 		};
+		if (rows) return compute(rows);
+		return this.cachedQuery(
+			`agents:${q.selector ?? "*"}:${q.sort ?? "attention"}:${q.cursor ?? ""}:${q.limit ?? 50}:${q.archived ?? "exclude"}`,
+			() => compute(),
+		);
 	}
 
 	private machineNode(machineId: string, rows: AgentRow[]): TreeNode {
@@ -589,41 +662,46 @@ export class Views {
 		limit?: number;
 		expand?: string;
 	}): TreePage {
-		const group = q.group ?? "machines";
-		const matched = this.matching(filterSelector(q.filter));
-		const top = page(
-			this.treeNodes(group, q.filter, q.sort, matched, true),
-			q.cursor,
-			q.limit ?? 50,
+		return this.cachedQuery(
+			`tree:${q.group ?? "machines"}:${q.filter ?? ""}:${q.sort ?? "name"}:${q.cursor ?? ""}:${q.limit ?? 50}:${q.expand ?? ""}`,
+			() => {
+				const group = q.group ?? "machines";
+				const matched = this.matching(filterSelector(q.filter));
+				const top = page(
+					this.treeNodes(group, q.filter, q.sort, matched, true),
+					q.cursor,
+					q.limit ?? 50,
+				);
+				if (!q.expand) return top;
+				const ids = new Set<string>();
+				for (const id of q.expand.split(",").slice(0, 20)) {
+					if (id !== "default") ids.add(id);
+					else if (group === "machines") {
+						// As the app's first-visit expansion (web/src/lib/store.ts):
+						// this machine, or every machine when the pool is small.
+						const machines = top.items.filter((n) => n.kind === "machine");
+						const agents = machines.reduce(
+							(s, n) => s + (n.rollup?.agents ?? 0),
+							0,
+						);
+						const small = machines.length <= 3 || agents <= 30;
+						for (const n of machines)
+							if (small || n.machineId === this.machineId()) ids.add(n.id);
+					}
+				}
+				const expanded: Record<string, Page<TreeNode>> = {};
+				for (const id of [...ids].slice(0, 10)) {
+					try {
+						expanded[id] = page(
+							this.childNodes(id, q.filter, q.sort, matched, true),
+							undefined,
+							100,
+						);
+					} catch {}
+				}
+				return { ...top, expanded };
+			},
 		);
-		if (!q.expand) return top;
-		const ids = new Set<string>();
-		for (const id of q.expand.split(",").slice(0, 20)) {
-			if (id !== "default") ids.add(id);
-			else if (group === "machines") {
-				// As the app's first-visit expansion (web/src/lib/store.ts):
-				// this machine, or every machine when the pool is small.
-				const machines = top.items.filter((n) => n.kind === "machine");
-				const agents = machines.reduce(
-					(s, n) => s + (n.rollup?.agents ?? 0),
-					0,
-				);
-				const small = machines.length <= 3 || agents <= 30;
-				for (const n of machines)
-					if (small || n.machineId === this.machineId()) ids.add(n.id);
-			}
-		}
-		const expanded: Record<string, Page<TreeNode>> = {};
-		for (const id of [...ids].slice(0, 10)) {
-			try {
-				expanded[id] = page(
-					this.childNodes(id, q.filter, q.sort, matched, true),
-					undefined,
-					100,
-				);
-			} catch {}
-		}
-		return { ...top, expanded };
 	}
 
 	/** Every child of a node (no paging), sorted. */
@@ -764,7 +842,9 @@ export class Views {
 
 	/** `GET /recent`: the most recently active agents. */
 	recent(limit = 10): { items: AgentRow[] } {
-		return { items: this.sortRows(this.rows(), "recent").slice(0, limit) };
+		return this.cachedQuery(`recent:${limit}`, () => ({
+			items: this.sortRows(this.rows(), "recent").slice(0, limit),
+		}));
 	}
 
 	/**
@@ -772,37 +852,74 @@ export class Views {
 	 * facet ignoring its own terms (so `machine=a` still shows machine b).
 	 */
 	facets(q: { selector?: string; facet?: FacetKey; q?: string; top?: number }) {
-		const selector = parseSelector(q.selector ?? "*");
-		const rows = this.rows();
-		const total = this.matching(selector, rows).length;
-		const top = q.top ?? 8;
-		const needle = q.q?.toLowerCase() ?? "";
-		const one = (key: FacetKey): Facet => {
-			const counts = new Map<string, number>();
-			for (const r of this.matching(withoutKey(selector, key), rows))
-				for (const v of new Set(facetValues(r, key)))
-					if (!needle || v.toLowerCase().includes(needle))
-						counts.set(v, (counts.get(v) ?? 0) + 1);
-			const sorted = [...counts.entries()].sort(
-				(a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
-			);
-			return {
-				values: sorted.slice(0, top).map(([value, count]) => ({
-					value,
-					count,
-					term: facetTerm(key, value),
-				})),
-				more: Math.max(0, sorted.length - top),
-			};
-		};
-		if (q.facet) return { total, facet: q.facet, ...one(q.facet) };
-		return {
-			total,
-			facets: Object.fromEntries(FACET_KEYS.map((k) => [k, one(k)])) as Record<
-				FacetKey,
-				Facet
-			>,
-		};
+		return this.cachedQuery(
+			`facets:${q.selector ?? "*"}:${q.facet ?? ""}:${q.q ?? ""}:${q.top ?? 8}`,
+			() => {
+				const selector = parseSelector(q.selector ?? "*");
+				const rows = this.rows();
+				const top = q.top ?? 8;
+				const needle = q.q?.toLowerCase() ?? "";
+				const finishFacet = (
+					counts: Map<string, number>,
+					key: FacetKey,
+				): Facet => {
+					const sorted = [...counts.entries()].sort(
+						(a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
+					);
+					return {
+						values: sorted.slice(0, top).map(([value, count]) => ({
+							value,
+							count,
+							term: facetTerm(key, value),
+						})),
+						more: Math.max(0, sorted.length - top),
+					};
+				};
+				if (selector.kind === "all" && !q.facet && !needle) {
+					const maps = Object.fromEntries(
+						FACET_KEYS.map((k) => [k, new Map<string, number>()]),
+					) as Record<FacetKey, Map<string, number>>;
+					const inc = (
+						m: Map<string, number>,
+						v: string | null | undefined,
+					) => {
+						if (v) m.set(v, (m.get(v) ?? 0) + 1);
+					};
+					for (const r of rows) {
+						inc(maps.machine, r.machine);
+						inc(maps.project, r.project);
+						inc(maps.harness, r.harness);
+						inc(maps.model, r.model);
+						inc(maps.branch, r.branch);
+						inc(maps.status, r.status);
+						for (const k of ["pr", "role", "tag"] as const)
+							for (const v of new Set(facetValues(r, k))) inc(maps[k], v);
+					}
+					return {
+						total: rows.length,
+						facets: Object.fromEntries(
+							FACET_KEYS.map((k) => [k, finishFacet(maps[k], k)]),
+						) as Record<FacetKey, Facet>,
+					};
+				}
+				const total = this.matching(selector, rows).length;
+				const one = (key: FacetKey): Facet => {
+					const counts = new Map<string, number>();
+					for (const r of this.matching(withoutKey(selector, key), rows))
+						for (const v of new Set(facetValues(r, key)))
+							if (!needle || v.toLowerCase().includes(needle))
+								counts.set(v, (counts.get(v) ?? 0) + 1);
+					return finishFacet(counts, key);
+				};
+				if (q.facet) return { total, facet: q.facet, ...one(q.facet) };
+				return {
+					total,
+					facets: Object.fromEntries(
+						FACET_KEYS.map((k) => [k, one(k)]),
+					) as Record<FacetKey, Facet>,
+				};
+			},
+		);
 	}
 
 	/** `GET /search`: machines, projects, agents and tags matching `q`, at most `max` each. */

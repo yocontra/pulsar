@@ -792,6 +792,8 @@ export class PulsarService {
 		const history = new SessionHistory(this.store, this.registry.machine);
 		this.history = history;
 		this.registry.onSessionClosed = (agent) => history.remember(agent);
+		const sharing = this.sharing;
+		this.registry.sharedVersion = () => sharing.version;
 		this.app = new AppApi({
 			history,
 			archivedModel: (agent) =>
@@ -809,6 +811,7 @@ export class PulsarService {
 					this.approvals.expiredBefore(agent, since),
 				canStop: (agent) => this.interrupts.can(agent),
 				subagents: (id) => this.subagents.counts(id),
+				version: () => this.subagents.version + sharing.version,
 			}),
 			machine: () => ({ id: this.machineId, name: this.machine }),
 			subagents: this.subagents,

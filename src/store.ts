@@ -972,10 +972,16 @@ export class Store {
 
 	private machine: string | null = null;
 	private writes = 0;
+	private viewVersionCounter = 0;
 	private stmts = new Map<string, StatementSync>();
 	private lineageCache: Map<string, AgentLineage> | null = null;
 	private archivesCache: Set<string> | null = null;
 	private summariesCache: Map<string, string> | null = null;
+	private fullInboxesCache: {
+		writes: number;
+		cap: number;
+		result: Set<string>;
+	} | null = null;
 
 	private stmt(sql: string): StatementSync {
 		let s = this.stmts.get(sql);
@@ -993,6 +999,11 @@ export class Store {
 	 */
 	get messageWrites(): number {
 		return this.writes;
+	}
+
+	/** Monotonic version for cached view state (receipts, archives, lineage, summaries). */
+	get viewVersion(): number {
+		return this.writes + this.viewVersionCounter;
 	}
 
 	/** The database file (`:memory:` for none). */
@@ -1148,6 +1159,8 @@ export class Store {
 		this.lineageCache = null;
 		this.archivesCache = null;
 		this.summariesCache = null;
+		this.fullInboxesCache = null;
+		this.viewVersionCounter++;
 		this.db.close();
 	}
 
@@ -1719,11 +1732,19 @@ export class Store {
 
 	/** Agents with at least `cap` unread messages (one query for a whole page or send). */
 	fullInboxes(cap: number): Set<string> {
+		if (
+			this.fullInboxesCache &&
+			this.fullInboxesCache.writes === this.writes &&
+			this.fullInboxesCache.cap === cap
+		)
+			return this.fullInboxesCache.result;
 		const rows = this.stmt(
 			`SELECT agent_id FROM receipts WHERE state = 'queued'
 			 GROUP BY agent_id HAVING COUNT(*) >= ?`,
 		).all(cap) as Row[];
-		return new Set(rows.map((r) => String(r.agent_id)));
+		const result = new Set(rows.map((r) => String(r.agent_id)));
+		this.fullInboxesCache = { writes: this.writes, cap, result };
+		return result;
 	}
 
 	/** Small daemon state in the `meta` table, by key prefix (`session:`). */
@@ -2451,6 +2472,7 @@ export class Store {
 			   created_at = excluded.created_at`,
 		).run(agentId, parentId, kind, now);
 		this.lineageCache?.set(agentId, { parentId, kind });
+		this.viewVersionCounter++;
 	}
 
 	getLineage(agentId: string): AgentLineage | null {
@@ -2499,13 +2521,17 @@ export class Store {
 			   archived_by = excluded.archived_by`,
 		).run(agentId, now, archivedBy);
 		this.archivesCache?.add(agentId);
+		this.viewVersionCounter++;
 	}
 
 	unarchiveAgent(agentId: string): boolean {
 		const changed =
 			this.stmt("DELETE FROM agent_archives WHERE agent_id = ?").run(agentId)
 				.changes > 0;
-		if (changed) this.archivesCache?.delete(agentId);
+		if (changed) {
+			this.archivesCache?.delete(agentId);
+			this.viewVersionCounter++;
+		}
 		return changed;
 	}
 
@@ -2796,6 +2822,7 @@ export class Store {
 		const cleanSummary = summary.trim();
 		if (!cleanSummary) return;
 		this.loadSummariesCache().set(agentId, cleanSummary);
+		this.viewVersionCounter++;
 		this.stmt(
 			`INSERT INTO agent_summaries (agent_id, summary, turn_id, updated_at)
 			 VALUES (?, ?, ?, ?)

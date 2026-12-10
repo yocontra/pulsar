@@ -1237,9 +1237,9 @@ export class HttpTransport {
 		api.use("*", async (c, next) =>
 			c.get("teamApp") ? team.fetch(c.req.raw, { outer: c }) : next(),
 		);
-		api.get("/hello", async (c) => {
+		const buildHello = async (c: Context<Env>) => {
 			const hello = svc.hello(who(c));
-			return c.json({
+			return {
 				...(c.get("teamIdentity")
 					? {
 							version: hello.version,
@@ -1272,6 +1272,18 @@ export class HttpTransport {
 					who(c).login,
 					this.relyingParty(),
 				),
+			};
+		};
+		api.get("/hello", async (c) => c.json(await buildHello(c)));
+		api.get("/bootstrap", async (c) => {
+			const q = parse(Q.tree, c.req.query());
+			const me = who(c);
+			const [hello] = await Promise.all([buildHello(c)]);
+			return c.json({
+				hello,
+				tree: svc.tree(me, q),
+				attention: svc.attention(me),
+				recent: svc.recent(me, 10),
 			});
 		});
 		// Passkey sessions: Face ID / Touch ID once, then a bearer token for

@@ -17,6 +17,12 @@ export class Sessions {
 	private agentOf = new Map<Caller, string>();
 	/** Old extension connections a same-process reconnect replaced, oldest first. */
 	private retired = new Map<string, Caller[]>();
+	private _version = 0;
+
+	/** Monotonic version incremented whenever bound sessions or roles change. */
+	get version(): number {
+		return this._version;
+	}
 
 	add(caller: Caller) {
 		this.roles.set(caller, null);
@@ -32,6 +38,7 @@ export class Sessions {
 			if (list?.length) this.retired.set(id, list);
 			else this.retired.delete(id);
 		}
+		this._version++;
 	}
 
 	has(caller: Caller) {
@@ -43,7 +50,10 @@ export class Sessions {
 	}
 
 	setRole(caller: Caller, role: Role) {
-		if (this.roles.has(caller)) this.roles.set(caller, role);
+		if (this.roles.has(caller)) {
+			this.roles.set(caller, role);
+			this._version++;
+		}
 	}
 
 	/** Re-files a caller under its current principal's agent (after hello). */
@@ -73,6 +83,7 @@ export class Sessions {
 			this.byAgent.set(id, set);
 		}
 		set.add(caller);
+		this._version++;
 	}
 
 	private unindex(caller: Caller) {
@@ -82,6 +93,15 @@ export class Sessions {
 		const set = this.byAgent.get(old);
 		set?.delete(caller);
 		if (set?.size === 0) this.byAgent.delete(old);
+		this._version++;
+	}
+
+	/** Fast allocation-free check for whether `agentId` has a caller with `role`. */
+	hasRole(agentId: string, role: Role): boolean {
+		const set = this.byAgent.get(agentId);
+		if (!set) return false;
+		for (const c of set) if (this.roles.get(c) === role) return true;
+		return false;
 	}
 
 	/** Every caller speaking as this agent (MCP, extension, borrowing CLI). */

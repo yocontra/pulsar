@@ -114,6 +114,9 @@ export class Registry {
 	private repoUrls = new Map<string, string | null>();
 	/** Pool-owner senders seen this run, by id. */
 	private users = new Map<string, Agent>();
+	/** Optional version of sharing state (for cached `view()` outputs). */
+	sharedVersion: () => number = () => 0;
+	private viewCache = new WeakMap<Agent, { key: string; pub: PublicAgent }>();
 	/** Agents waiting on the user; empty until approvals exist. */
 	private needs = new Map<string, NeedsYou>();
 	/** The terminal wait each agent's last scan saw (applyTerminalWait). */
@@ -136,6 +139,17 @@ export class Registry {
 		Agent,
 		{ label: string; resumeKey: string | undefined }
 	>();
+	/** Monotonic version bumped on every agent, status, tag, or attention change. */
+	private _version = 1;
+	private bumpVersion() {
+		this._version++;
+	}
+
+	/** Combined cache version across local registry, sessions, sharing, store, and federation pool. */
+	get stateVersion(): string {
+		return `${this._version}:${this.sessions.version}:${this.sharedVersion()}:${this.pool?.version() ?? 0}`;
+	}
+
 	/** Set when the service stops: a scan or refresh still in flight changes nothing. */
 	closed = false;
 	/** This machine's name; every agent carries it and the `machine:` tag. */
@@ -181,6 +195,7 @@ export class Registry {
 				apply();
 				for (const [index, agent] of agents.entries()) {
 					if (previous[index] === this.hasNativeHook(agent)) continue;
+					this.bumpVersion();
 					this.events.emit("agent", {
 						action: "update",
 						agent: this.view(agent),
@@ -212,6 +227,7 @@ export class Registry {
 	/** A verified child has its own mailbox and connection, outside the top-level tree. */
 	registerSubagent(agent: Agent) {
 		this.agents.set(agent.id, agent);
+		this.bumpVersion();
 	}
 
 	connectedSubagent(id: string): Agent | undefined {
@@ -287,14 +303,14 @@ export class Registry {
 	remoteAgents(includeSubagents = false): Agent[] {
 		const pool = this.pool;
 		if (!pool) return [];
-		const localNames = new Set<string>();
-		for (const a of this.agents.values())
-			if (a.status !== "gone") localNames.add(a.name);
-		const key = `${pool.version()}\u0000${[...localNames].sort().join("\u0000")}`;
-		if (this.remoteCache?.key === key)
+		const quickKey = `${pool.version()}\u0001${this._version}`;
+		if (this.remoteCache?.key === quickKey)
 			return includeSubagents
 				? this.remoteCache.list
 				: this.remoteCache.topLevel;
+		const localNames = new Set<string>();
+		for (const a of this.agents.values())
+			if (a.status !== "gone") localNames.add(a.name);
 		const remotes = pool.agents();
 		const counts = new Map<string, number>();
 		for (const a of remotes) counts.set(a.name, (counts.get(a.name) ?? 0) + 1);
@@ -307,7 +323,7 @@ export class Registry {
 			(agent) => !isLocalSubagentId(agent.meta.localId ?? ""),
 		);
 		this.remoteCache = {
-			key,
+			key: quickKey,
 			list,
 			topLevel,
 			byId: new Map(list.map((a) => [a.id, a])),
@@ -323,6 +339,7 @@ export class Registry {
 		this.terminalUnconfirmed.delete(id);
 		this.cancelIdle(id);
 		this.clearNeedsYou(id);
+		this.bumpVersion();
 	}
 
 	/**
@@ -381,6 +398,7 @@ export class Registry {
 		if (agent?.status !== "busy" || this.closed) return;
 		agent.status = held.status;
 		this.noteStatus(agent, "busy", held.at);
+		this.bumpVersion();
 		traceStatus(`${id} -> ${held.status} (since ${held.at})`);
 		this.waiters.resolveIdle(agent);
 		this.events.emit("agent", { action: "update", agent: toPublic(agent) });
@@ -441,12 +459,14 @@ export class Registry {
 			return;
 		const value: NeedsYou = { ...needs, since: Date.now() };
 		this.needs.set(agentId, value);
+		this.bumpVersion();
 		this.events.emit("attention", { agentId, needsYou: value });
 		this.onAttentionChange(agentId);
 	}
 
 	private clearNeedsYou(agentId: string) {
 		if (!this.needs.delete(agentId)) return;
+		this.bumpVersion();
 		this.events.emit("attention", { agentId, needsYou: null });
 		this.onAttentionChange(agentId);
 	}
@@ -504,11 +524,13 @@ export class Registry {
 		const existed = this.nativeHooks.has(current);
 		if (birth) current.meta.processStart ??= birth;
 		this.nativeHooks.observe(current, birth, revision);
-		if (!existed)
+		if (!existed) {
+			this.bumpVersion();
 			this.events.emit("agent", {
 				action: "update",
 				agent: this.view(current),
 			});
+		}
 	}
 
 	wakeRelay(agent: Agent) {
@@ -656,6 +678,24 @@ export class Registry {
 	 * `needs:you` tag while it waits on the user.
 	 */
 	view(agent: Agent): PublicAgent {
+		const cacheKey = `${this.stateVersion}:${this.store.viewVersion}`;
+		const cached = this.viewCache.get(agent);
+		if (
+			cached &&
+			cached.key === cacheKey &&
+			cached.pub.status === agent.status &&
+			cached.pub.inbound === agent.inbound &&
+			cached.pub.lastSeen === agent.lastSeen &&
+			cached.pub.name === agent.name &&
+			cached.pub.activity === (agent.activity ?? cached.pub.activity)
+		)
+			return cached.pub;
+		const out = this.computeView(agent);
+		this.viewCache.set(agent, { key: cacheKey, pub: out });
+		return out;
+	}
+
+	private computeView(agent: Agent): PublicAgent {
 		const pub = toPublic(agent);
 		if (this.isShared(agent)) {
 			pub.shared = true;
@@ -691,9 +731,7 @@ export class Registry {
 					(ext &&
 						(this.sessions.supports(ext, "inbox") ||
 							(child && agent.meta.acks === "1"))) ||
-					this.sessions
-						.forAgent(agent.id)
-						.some((c) => this.sessions.role(c) === "mcp"));
+					this.sessions.hasRole(agent.id, "mcp"));
 			const relay = this.sessions.wakeFor(agent.id);
 			const wake =
 				active && agent.inbound === "accept" && agent.reach === "push";
@@ -906,6 +944,7 @@ export class Registry {
 		if (name === agent.name) return;
 		if (agent.status !== "gone") this.rememberName(agent.name, agent.id);
 		agent.name = name;
+		this.bumpVersion();
 		this.events.emit("agent", { action: "update", agent: toPublic(agent) });
 	}
 
@@ -1055,6 +1094,7 @@ export class Registry {
 			} else this.cancelIdle(id);
 		}
 		this.agents.set(id, agent);
+		this.bumpVersion();
 		if (agent.harness === "claude")
 			void this.claudeTurnStops.recover(agent).then((recovered) => {
 				const current = this.get(id);
@@ -1063,11 +1103,13 @@ export class Registry {
 					!this.closed &&
 					current &&
 					this.claudeTurnStops.can(current)
-				)
+				) {
+					this.bumpVersion();
 					this.events.emit("agent", {
 						action: "update",
 						agent: toPublic(current),
 					});
+				}
 			});
 		this.noteStatus(agent, previousStatus);
 		if (previousStatus !== "idle" && agent.status === "idle")
@@ -1435,6 +1477,7 @@ export class Registry {
 		agent.status = "gone";
 		this.noteStatus(agent, was);
 		agent.lastSeen = Date.now();
+		this.bumpVersion();
 		this.events.emit("agent", { action: "gone", agent: toPublic(agent) });
 		// A child transport can close while its provider continues running the task.
 		if (!isLocalSubagentId(agent.id)) this.waiters.resolveGone(agent);
@@ -1464,8 +1507,10 @@ export class Registry {
 			...before.filter((t) => !isAutoTag(t)),
 		];
 		this.finishTags(agent);
-		if (changed || agent.tags.join() !== before.join())
+		if (changed || agent.tags.join() !== before.join()) {
+			this.bumpVersion();
 			this.events.emit("agent", { action: "update", agent: toPublic(agent) });
+		}
 		if (changed) this.events.emit("git", { agentId: agent.id });
 	}
 
@@ -1497,6 +1542,7 @@ export class Registry {
 			if (agent.status !== "gone")
 				this.events.emit("agent", { action: "update", agent: toPublic(agent) });
 		}
+		this.bumpVersion();
 	}
 
 	/**
@@ -1544,6 +1590,7 @@ export class Registry {
 				changed = true;
 			}
 			if (changed) {
+				this.bumpVersion();
 				this.events.emit("agent", { action: "update", agent: toPublic(agent) });
 				this.events.emit("git", { agentId: agent.id });
 			}
@@ -1570,8 +1617,10 @@ export class Registry {
 			agent.tags.push(`issue:${next}`);
 		agent.meta.autoIssue = next;
 		agent.meta.issueFrom = source;
-		if (agent.status !== "gone")
+		if (agent.status !== "gone") {
+			this.bumpVersion();
 			this.events.emit("agent", { action: "update", agent: toPublic(agent) });
+		}
 	}
 
 	/**
@@ -1614,6 +1663,7 @@ export class Registry {
 			if (label === null && !previous) continue;
 			if (label) this.activity.set(agent, { label, resumeKey });
 			else this.activity.delete(agent);
+			this.bumpVersion();
 			this.events.emit("agent", { action: "update", agent: this.view(agent) });
 		}
 	}
@@ -1640,6 +1690,7 @@ export class Registry {
 			) {
 				agent.model = model;
 				this.finishTags(agent);
+				this.bumpVersion();
 				this.events.emit("agent", {
 					action: "update",
 					agent: this.view(agent),
@@ -2277,6 +2328,7 @@ export class Registry {
 		source.meta.handedOffTo = toId;
 		source.meta.handedOffAt = String(Date.now());
 		if (!source.tags.includes("handed-off")) source.tags.push("handed-off");
+		this.bumpVersion();
 		this.events.emit("agent", { action: "update", agent: this.view(source) });
 	}
 
@@ -2344,6 +2396,7 @@ export class Registry {
 			},
 			Date.now(),
 		);
+		this.bumpVersion();
 		this.events.emit("agent", { action: "update", agent: toPublic(me) });
 		return { agent: toPublic(me) };
 	}
@@ -2357,6 +2410,7 @@ export class Registry {
 		} else this.cancelIdle(agent.id);
 		agent.status = status;
 		this.noteStatus(agent, was);
+		this.bumpVersion();
 		if (status === "idle" && was !== "idle") this.waiters.resolveIdle(agent);
 	}
 
@@ -2375,6 +2429,7 @@ export class Registry {
 			// A turn that ended and a new one that began between two readings.
 			if (at > this.statusSince(agent)) {
 				this.statusAt.set(agent.id, at);
+				this.bumpVersion();
 				this.events.emit("agent", { action: "update", agent: toPublic(agent) });
 			}
 			return;
@@ -2385,6 +2440,7 @@ export class Registry {
 			this.statusAt.set(agent.id, at);
 			if (status === "busy") this.emitStatus(agent, was, at);
 		} else this.noteStatus(agent, was, at);
+		this.bumpVersion();
 		if (status === "idle") this.waiters.resolveIdle(agent);
 		this.events.emit("agent", { action: "update", agent: toPublic(agent) });
 	}

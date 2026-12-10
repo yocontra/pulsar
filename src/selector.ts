@@ -38,21 +38,42 @@ function textTerm(part: string): Term | null {
 	return null;
 }
 
+const SELECTOR_CACHE_MAX = 512;
+const selectorCache = new Map<string, Selector>();
+const ALL_SELECTOR: Selector = { kind: "all" };
+
 export function parseSelector(input: string): Selector {
+	const cached = selectorCache.get(input);
+	if (cached) return cached;
 	const text = input.trim();
-	if (text === "" || text === "*") return { kind: "all" };
-	const parts = text.split(/[\s,]+/).filter(Boolean);
-	if (parts.length === 1 && !parts[0]!.includes("=") && !textTerm(parts[0]!)) {
-		return { kind: "name", value: parts[0]!.replace(/^@/, "") };
+	let parsed: Selector;
+	if (text === "" || text === "*") {
+		parsed = ALL_SELECTOR;
+	} else {
+		const parts = text.split(/[\s,]+/).filter(Boolean);
+		if (
+			parts.length === 1 &&
+			!parts[0]!.includes("=") &&
+			!textTerm(parts[0]!)
+		) {
+			parsed = { kind: "name", value: parts[0]!.replace(/^@/, "") };
+		} else {
+			const terms = parts.map((part): Term => {
+				const t = textTerm(part);
+				if (t) return t;
+				const eq = part.indexOf("=");
+				if (eq <= 0) return { key: "tag", value: part };
+				return {
+					key: part.slice(0, eq).toLowerCase(),
+					value: part.slice(eq + 1),
+				};
+			});
+			parsed = { kind: "terms", terms };
+		}
 	}
-	const terms = parts.map((part): Term => {
-		const t = textTerm(part);
-		if (t) return t;
-		const eq = part.indexOf("=");
-		if (eq <= 0) return { key: "tag", value: part };
-		return { key: part.slice(0, eq).toLowerCase(), value: part.slice(eq + 1) };
-	});
-	return { kind: "terms", terms };
+	if (selectorCache.size >= SELECTOR_CACHE_MAX) selectorCache.clear();
+	selectorCache.set(input, parsed);
+	return parsed;
 }
 
 function valueMatches(actual: string | null | undefined, wanted: string) {
