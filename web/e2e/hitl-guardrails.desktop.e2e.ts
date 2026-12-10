@@ -7,7 +7,11 @@ import {
 	withPasskey,
 } from "./fixtures.ts";
 import { auditViewport, H, restoreMock, VIEWPORTS } from "./helpers.ts";
-import { contrastFailures, untitledIconControls } from "./ui-audit.ts";
+import {
+	contrastFailures,
+	siblingAlignmentFailures,
+	untitledIconControls,
+} from "./ui-audit.ts";
 
 async function hitlMap(request: APIRequestContext) {
 	const res = await request.get("/api/v1/hitl", { headers: H });
@@ -59,6 +63,12 @@ test.describe("HITL cards & command guardrails (desktop)", () => {
 			.getByLabel("Custom reply note")
 			.fill("Needs read replicas");
 		expect(await untitledIconControls(page)).toEqual([]);
+		expect(
+			await siblingAlignmentFailures(page, [".hitl-head", ".hitl-actions"], {
+				tolerance: 1.5,
+				sameHeight: true,
+			}),
+		).toEqual([]);
 		await choicesCard.getByRole("button", { name: "Send answer" }).click();
 		await proveInSheet(page);
 		await expect(
@@ -165,6 +175,15 @@ test.describe("HITL cards & command guardrails (desktop)", () => {
 		await page.emulateMedia({ colorScheme: "light" });
 		expect(
 			await contrastFailures(page, '[data-testid="guardrails-section"] *'),
+		).toEqual([]);
+		expect(
+			await siblingAlignmentFailures(
+				page,
+				[
+					'[data-testid="guardrails-section"] div:has(> input[aria-label="Guardrail reason"])',
+				],
+				{ tolerance: 1.5, sameHeight: true },
+			),
 		).toEqual([]);
 
 		await gr.getByRole("button", { name: "Delete rule drop table" }).click();

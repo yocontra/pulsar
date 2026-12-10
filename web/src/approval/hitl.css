@@ -35,7 +35,10 @@
 .hitl-pill {
 	display: inline-flex;
 	align-items: center;
-	padding: 2px 8px;
+	min-height: 24px;
+	padding: 2px 9px;
+	box-sizing: border-box;
+	line-height: 1.25;
 	border-radius: var(--ds-radius-full);
 	border: 1px solid var(--ds-border);
 	background: var(--ds-surface-2);
@@ -144,7 +147,10 @@
 	align-items: center;
 	justify-content: center;
 	gap: 6px;
-	padding: 7px 14px;
+	height: 32px;
+	padding: 0 14px;
+	box-sizing: border-box;
+	line-height: 1;
 	border-radius: var(--ds-radius-md);
 	border: 1px solid var(--ds-border);
 	background: var(--ds-surface-2);
@@ -152,6 +158,12 @@
 	font-size: var(--ds-text-secondary);
 	font-weight: var(--ds-weight-medium);
 	cursor: pointer;
+}
+@media (max-width: 767px) {
+	.hitl-btn {
+		min-height: 44px;
+		height: auto;
+	}
 }
 
 .hitl-btn.is-primary {

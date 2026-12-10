@@ -384,8 +384,18 @@
 .g-pr-foot {
 	display: flex;
 	flex-wrap: wrap;
+	align-items: center;
 	gap: 8px;
 	justify-content: flex-end;
+}
+.g-pop .g-pr-foot {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+}
+.g-pop .g-pr-foot > .d-btn {
+	width: 100%;
+	justify-content: center;
 }
 
 /* Commit form */
@@ -698,6 +708,7 @@ html.md .p-sheet .g-progress {
 }
 .g-merge-actions {
 	display: flex;
+	align-items: center;
 	justify-content: flex-end;
 	gap: 8px;
 	flex-wrap: wrap;

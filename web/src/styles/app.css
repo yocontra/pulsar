@@ -1704,12 +1704,18 @@ button.row:hover,
 	flex-shrink: 0;
 }
 .composer-deeplink-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 26px;
 	background: var(--ds-surface, var(--d-surface));
 	border: 1px solid var(--ds-border, var(--d-line));
-	padding: 3px 8px;
+	padding: 0 9px;
+	box-sizing: border-box;
 	border-radius: 7px;
 	font: inherit;
 	font-weight: 600;
+	line-height: 1;
 	color: var(--ds-text, var(--d-fg));
 	cursor: pointer;
 }
@@ -3414,8 +3420,10 @@ body > div[id^="dmermaid"] svg,
 .rooms-tab {
 	display: inline-flex;
 	align-items: center;
-	min-height: 30px;
+	height: 30px;
 	padding: 0 11px;
+	box-sizing: border-box;
+	line-height: 1;
 	border-radius: var(--ds-radius-full);
 	border: 1px solid var(--ds-border);
 	background: var(--ds-surface);
@@ -3631,7 +3639,7 @@ body > div[id^="dmermaid"] svg,
 
 .rooms-board-title-row {
 	display: flex;
-	align-items: flex-start;
+	align-items: center;
 	justify-content: space-between;
 	gap: var(--ds-space-2);
 	flex-wrap: wrap;
@@ -3728,8 +3736,9 @@ body > div[id^="dmermaid"] svg,
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
-	min-height: 28px;
-	padding: 2px 8px 2px 4px;
+	height: 28px;
+	padding: 0 8px 0 4px;
+	box-sizing: border-box;
 	border-radius: var(--ds-radius-full);
 	background: var(--ds-surface-2);
 	border: 1px solid var(--ds-border);
@@ -3774,8 +3783,9 @@ body > div[id^="dmermaid"] svg,
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
-	min-height: 28px;
+	height: 28px;
 	padding: 0 10px;
+	box-sizing: border-box;
 	border-radius: var(--ds-radius-full);
 	border: 1px dashed var(--ds-border-strong);
 	background: transparent;

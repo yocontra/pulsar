@@ -13,7 +13,11 @@ import {
 	restoreMock,
 	VIEWPORTS,
 } from "./helpers.ts";
-import { contrastFailures } from "./ui-audit.ts";
+import {
+	columnAlignmentFailures,
+	contrastFailures,
+	siblingAlignmentFailures,
+} from "./ui-audit.ts";
 
 test.describe("Workflows, file editor & multi-forge issues (desktop)", () => {
 	test.afterEach(async ({ request }) => {
@@ -37,6 +41,12 @@ test.describe("Workflows, file editor & multi-forge issues (desktop)", () => {
 		const main = page.getByRole("main", { name: "Files" });
 		const editBtn = main.getByRole("button", { name: "Edit" });
 		await expect(editBtn).toBeVisible();
+		expect(
+			await siblingAlignmentFailures(page, [".fv-reader-top"], {
+				tolerance: 1.5,
+				sameHeight: true,
+			}),
+		).toEqual([]);
 
 		await editBtn.click();
 		const editor = main.getByRole("textbox", { name: "Edit refresh.ts" });
@@ -118,6 +128,12 @@ test.describe("Workflows, file editor & multi-forge issues (desktop)", () => {
 		await prDialog.getByRole("button", { name: "Merge…" }).click();
 		const mergeRegion = prDialog.getByRole("region", { name: "Merge options" });
 		await expect(mergeRegion).toBeVisible();
+		expect(
+			await siblingAlignmentFailures(page, [".g-pr-foot", ".g-merge-actions"], {
+				tolerance: 1.5,
+				sameHeight: true,
+			}),
+		).toEqual([]);
 		await mergeRegion.getByLabel("Method").selectOption("squash");
 		await mergeRegion.getByLabel("Remove linked worktree").check();
 
@@ -168,6 +184,20 @@ test.describe("Workflows, file editor & multi-forge issues (desktop)", () => {
 		await draft.getByRole("button", { name: /From issue/ }).click();
 		const picker = draft.getByRole("region", { name: "Start from issue" });
 		await expect(picker).toBeVisible();
+		expect(
+			await columnAlignmentFailures(
+				page,
+				".ld-issue-row .ld-issue-title",
+				"left",
+				1.5,
+			),
+		).toEqual([]);
+		expect(
+			await siblingAlignmentFailures(page, [".ld-issue-filters"], {
+				tolerance: 1.5,
+				sameHeight: true,
+			}),
+		).toEqual([]);
 
 		await auditViewport(page, "desktop-1440x900-draft-issues", {
 			scheme: "light",

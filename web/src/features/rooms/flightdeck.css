@@ -46,9 +46,13 @@
 .fd-tab {
 	display: inline-flex;
 	align-items: center;
+	justify-content: center;
 	gap: 6px;
-	padding: 6px 12px;
-	border-radius: var(--ds-radius-full);
+	height: 30px;
+	padding: 0 11px;
+	box-sizing: border-box;
+	line-height: 1;
+	border-radius: 8px;
 	border: 1px solid var(--ds-border);
 	background: var(--ds-surface-2);
 	color: var(--ds-text-2);
@@ -102,6 +106,7 @@
 	.fd-tab,
 	.fd-btn {
 		min-height: 44px;
+		height: auto;
 	}
 }
 
@@ -137,7 +142,7 @@
 
 .fd-card-head {
 	display: flex;
-	align-items: flex-start;
+	align-items: center;
 	justify-content: space-between;
 	gap: var(--ds-space-2);
 	flex-wrap: wrap;
@@ -163,6 +168,7 @@
 
 .fd-pills {
 	display: flex;
+	align-items: center;
 	flex-wrap: wrap;
 	gap: 6px;
 }
@@ -170,7 +176,10 @@
 .fd-pill {
 	display: inline-flex;
 	align-items: center;
-	padding: 2px 8px;
+	height: 22px;
+	padding: 0 8px;
+	box-sizing: border-box;
+	line-height: 1;
 	border-radius: var(--ds-radius-full);
 	background: var(--ds-surface-2);
 	border: 1px solid var(--ds-border);
@@ -221,6 +230,7 @@
 
 .fd-actions {
 	display: flex;
+	align-items: center;
 	flex-wrap: wrap;
 	gap: 6px;
 }
@@ -230,8 +240,11 @@
 	align-items: center;
 	justify-content: center;
 	gap: 6px;
-	padding: 5px 11px;
-	border-radius: var(--ds-radius-md);
+	height: 30px;
+	padding: 0 11px;
+	box-sizing: border-box;
+	line-height: 1;
+	border-radius: 8px;
 	border: 1px solid var(--ds-border);
 	background: var(--ds-surface);
 	color: var(--ds-text);

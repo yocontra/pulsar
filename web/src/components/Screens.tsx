@@ -409,37 +409,41 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 											<div key={s.id} className="d-help-row">
 												<dt>{s.label}</dt>
 												<dd>
-													{active ? (
-														<span className="d-help-capture" role="status">
-															Press keys…
-														</span>
-													) : keys.length > 0 ? (
-														<Kbd keys={keys} spoken />
-													) : (
-														<span className="d-help-unbound">Unbound</span>
-													)}
-													<button
-														type="button"
-														className={`d-btn sm d-help-remap${active ? " is-active" : ""}`}
-														aria-label={
-															active
-																? `Cancel remap for ${s.label}`
-																: `Remap ${s.label}`
-														}
-														onClick={() => setCapturing(active ? null : s.id)}
-													>
-														{active ? "Cancel" : "Remap"}
-													</button>
-													{custom && !active && (
+													<span className="d-help-keys">
+														{active ? (
+															<span className="d-help-capture" role="status">
+																Press keys…
+															</span>
+														) : keys.length > 0 ? (
+															<Kbd keys={keys} spoken />
+														) : (
+															<span className="d-help-unbound">Unbound</span>
+														)}
+													</span>
+													<span className="d-help-slot">
 														<button
 															type="button"
-															className="d-btn sm d-help-reset"
-															aria-label={`Reset ${s.label} shortcut`}
-															onClick={() => resetBinding(s.id)}
+															className={`d-btn sm d-help-remap${active ? " is-active" : ""}`}
+															aria-label={
+																active
+																	? `Cancel remap for ${s.label}`
+																	: `Remap ${s.label}`
+															}
+															onClick={() => setCapturing(active ? null : s.id)}
 														>
-															Reset
+															{active ? "Cancel" : "Remap"}
 														</button>
-													)}
+														{custom && !active && (
+															<button
+																type="button"
+																className="d-btn sm d-help-reset"
+																aria-label={`Reset ${s.label} shortcut`}
+																onClick={() => resetBinding(s.id)}
+															>
+																Reset
+															</button>
+														)}
+													</span>
 												</dd>
 											</div>
 										);
@@ -448,9 +452,12 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 										<div key={d} className="d-help-row">
 											<dt>{d}</dt>
 											<dd>
-												{combos.map((c) => (
-													<Kbd key={c.join("+")} keys={c} spoken />
-												))}
+												<span className="d-help-keys">
+													{combos.map((c) => (
+														<Kbd key={c.join("+")} keys={c} spoken />
+													))}
+												</span>
+												<span className="d-help-slot" aria-hidden="true" />
 											</dd>
 										</div>
 									))}

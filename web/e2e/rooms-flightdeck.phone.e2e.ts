@@ -13,7 +13,7 @@ import {
 	VIEWPORTS,
 } from "./helpers.ts";
 import { softAuthenticator } from "./soft-webauthn.ts";
-import { contrastFailures } from "./ui-audit.ts";
+import { contrastFailures, siblingAlignmentFailures } from "./ui-audit.ts";
 
 test.describe("Rooms & Flight Deck (phone, Duo & iPad)", () => {
 	test.beforeEach(async ({ request }) => {
@@ -159,6 +159,13 @@ test.describe("Rooms & Flight Deck (phone, Duo & iPad)", () => {
 		await verifyCard.getByRole("button", { name: "Done" }).click();
 		await expect(verifyCard).toContainText("done");
 		expect(await contrastFailures(page, ".fd-phone-body *")).toEqual([]);
+		expect(
+			await siblingAlignmentFailures(
+				page,
+				[".fd-tabs", ".fd-actions", ".fd-pills"],
+				{ tolerance: 1.5, sameHeight: true },
+			),
+		).toEqual([]);
 
 		// Schedules tab
 		await view.getByRole("tab", { name: /^Schedules/ }).click();

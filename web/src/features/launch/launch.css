@@ -611,17 +611,24 @@ html.md .lp-page .lp-opt {
 }
 .ld-issue-filters {
 	display: flex;
+	align-items: center;
 	flex-wrap: wrap;
 	gap: 6px;
 }
 .ld-issue-tab {
-	padding: 3px 9px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 26px;
+	padding: 0 10px;
+	box-sizing: border-box;
 	border: 1px solid var(--ds-border);
 	border-radius: 999px;
 	background: var(--ds-surface-2);
 	color: var(--ds-text-2);
 	font: inherit;
 	font-size: 12px;
+	line-height: 1;
 	cursor: pointer;
 }
 .ld-issue-tab.is-active {
@@ -640,7 +647,8 @@ html.md .lp-page .lp-opt {
 }
 .ld-issue-row {
 	width: 100%;
-	display: flex;
+	display: grid;
+	grid-template-columns: 58px 72px minmax(0, 1fr);
 	align-items: center;
 	gap: 8px;
 	padding: 6px 8px;
@@ -657,23 +665,29 @@ html.md .lp-page .lp-opt {
 	background: var(--ds-surface-hover);
 }
 .ld-issue-prov {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 20px;
+	line-height: 1;
 	text-transform: uppercase;
 	font-size: 10px;
 	font-weight: 600;
-	padding: 1px 6px;
+	padding: 0 6px;
 	border-radius: 999px;
 	background: var(--ds-surface-2);
 	color: var(--ds-text-2);
-	flex: none;
 }
 .ld-issue-key {
 	font-family: var(--ds-font-mono);
 	font-size: 11.5px;
+	font-variant-numeric: tabular-nums;
 	color: var(--ds-accent-text);
-	flex: none;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .ld-issue-title {
-	flex: 1;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;

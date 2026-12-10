@@ -426,13 +426,17 @@
 .d-input {
 	height: 32px;
 	width: 100%;
+	box-sizing: border-box;
 	border-radius: 7px;
 	border: 1px solid var(--d-line);
 	background: var(--d-bg);
-	padding: 0 10px 0 32px;
+	padding: 0 10px;
 	color: var(--d-fg);
 	font-size: 13px;
 	outline: none;
+}
+select.d-input {
+	padding-right: 26px;
 }
 .d-input::placeholder {
 	color: var(--d-fg-3);
@@ -579,6 +583,10 @@
 	margin-top: -7.5px;
 	color: var(--d-fg-3);
 	pointer-events: none;
+}
+.d-filter .d-input,
+svg + .d-input {
+	padding-left: 32px;
 }
 .d-filter .d-input {
 	background: var(--d-raised);
@@ -1212,7 +1220,8 @@ button.d-kpi-card:hover {
 }
 .d-kpi-val.is-word {
 	font-size: 18px;
-	line-height: 24px;
+	line-height: 30px;
+	min-height: 30px;
 	font-weight: 650;
 	letter-spacing: -0.015em;
 }
@@ -1439,6 +1448,10 @@ button.d-kpi-card:hover {
 .d-card-row > .d-card-chev {
 	align-self: flex-start;
 	margin-top: 2px;
+}
+.d-card-row.attn > .d-card-age {
+	align-self: center;
+	top: 0;
 }
 .d-allclear {
 	display: flex;
@@ -1971,10 +1984,24 @@ button.d-kpi-card:hover {
 }
 .d-help-row dd {
 	margin: 0;
-	display: flex;
+	display: grid;
+	grid-template-columns: auto minmax(64px, auto);
 	align-items: center;
-	gap: 6px;
+	justify-items: end;
+	gap: 8px;
 	flex-shrink: 0;
+}
+.d-help-keys {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+.d-help-slot {
+	display: inline-flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 4px;
+	min-width: 64px;
 }
 .d-help-capture {
 	font-size: 12px;

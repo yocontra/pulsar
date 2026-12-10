@@ -548,3 +548,126 @@ export async function animationsDone(page: Page) {
 			),
 	);
 }
+
+/**
+ * Checks visible containers for sibling alignment on the same horizontal row:
+ * every sibling sharing a visual row must align vertically within `tolerance` px,
+ * and interactive control siblings must share height when `sameHeight` is set.
+ */
+export async function siblingAlignmentFailures(
+	page: Page,
+	containers: string[],
+	opts: { tolerance?: number; sameHeight?: boolean } = {},
+): Promise<string[]> {
+	const tolerance = opts.tolerance ?? 1.5;
+	const sameHeight = opts.sameHeight ?? false;
+	return page.evaluate(
+		({ containers, tolerance, sameHeight }) => {
+			const INTERACTIVE = new Set(["BUTTON", "INPUT", "SELECT"]);
+			const desc = (el: Element) => {
+				const cls =
+					typeof el.className === "string"
+						? `.${el.className.trim().split(/\s+/).slice(0, 2).join(".")}`
+						: "";
+				const txt = (el.getAttribute("aria-label") || el.textContent || "")
+					.trim()
+					.replace(/\s+/g, " ")
+					.slice(0, 24);
+				return `${el.tagName.toLowerCase()}${cls === "." ? "" : cls}${txt ? ` "${txt}"` : ""}`;
+			};
+			const visible = (el: Element) => {
+				if (el.closest("[aria-hidden=true],[inert],.ion-page-hidden")) {
+					return false;
+				}
+				const r = el.getBoundingClientRect();
+				if (r.width < 2 || r.height < 2) return false;
+				const s = getComputedStyle(el);
+				return s.visibility !== "hidden" && s.display !== "none";
+			};
+			const out: string[] = [];
+			for (const sel of containers) {
+				for (const box of document.querySelectorAll(sel)) {
+					if (!visible(box)) continue;
+					const kids = [...box.children]
+						.filter(visible)
+						.map((el) => ({ el, r: el.getBoundingClientRect() }));
+					if (kids.length < 2) continue;
+					const rows: Array<typeof kids> = [];
+					for (const item of kids) {
+						const row = rows.find((g) => {
+							const a = g[0]!.r;
+							return (
+								Math.min(a.bottom, item.r.bottom) -
+									Math.max(a.top, item.r.top) >
+								2
+							);
+						});
+						if (row) row.push(item);
+						else rows.push([item]);
+					}
+					for (const row of rows) {
+						if (row.length < 2) continue;
+						const base = row[0]!;
+						const baseMid = base.r.top + base.r.height / 2;
+						for (const item of row.slice(1)) {
+							const mid = item.r.top + item.r.height / 2;
+							if (Math.abs(mid - baseMid) > tolerance) {
+								out.push(
+									`${sel}: midpoint drift ${Math.abs(mid - baseMid).toFixed(1)}px (${desc(base.el)} vs ${desc(item.el)})`,
+								);
+							}
+							if (
+								sameHeight &&
+								INTERACTIVE.has(base.el.tagName) &&
+								INTERACTIVE.has(item.el.tagName) &&
+								Math.abs(item.r.height - base.r.height) > tolerance
+							) {
+								out.push(
+									`${sel}: height mismatch ${base.r.height.toFixed(1)}px vs ${item.r.height.toFixed(1)}px (${desc(base.el)} vs ${desc(item.el)})`,
+								);
+							}
+						}
+					}
+				}
+			}
+			return out;
+		},
+		{ containers, tolerance, sameHeight },
+	);
+}
+
+/**
+ * Checks that all visible elements matching `selector` align along `edge`
+ * within `tolerance` px.
+ */
+export async function columnAlignmentFailures(
+	page: Page,
+	selector: string,
+	edge: "left" | "right" | "top" = "left",
+	tolerance = 1.5,
+): Promise<string[]> {
+	return page.evaluate(
+		({ selector, edge, tolerance }) => {
+			const els = [...document.querySelectorAll(selector)].filter((el) => {
+				if (el.closest("[aria-hidden=true],[inert],.ion-page-hidden")) {
+					return false;
+				}
+				const r = el.getBoundingClientRect();
+				return r.width >= 2 && r.height >= 2;
+			});
+			if (els.length < 2) return [];
+			const ref = els[0]!.getBoundingClientRect()[edge];
+			const out: string[] = [];
+			for (const el of els.slice(1)) {
+				const v = el.getBoundingClientRect()[edge];
+				if (Math.abs(v - ref) > tolerance) {
+					out.push(
+						`${selector} ${edge}: ${v.toFixed(1)}px vs ${ref.toFixed(1)}px ("${(el.textContent ?? "").trim().slice(0, 28)}")`,
+					);
+				}
+			}
+			return out;
+		},
+		{ selector, edge, tolerance },
+	);
+}

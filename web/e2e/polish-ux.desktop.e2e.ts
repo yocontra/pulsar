@@ -6,7 +6,11 @@ import {
 	restoreMock,
 	VIEWPORTS,
 } from "./helpers.ts";
-import { untitledIconControls } from "./ui-audit.ts";
+import {
+	columnAlignmentFailures,
+	siblingAlignmentFailures,
+	untitledIconControls,
+} from "./ui-audit.ts";
 
 test.describe("Polish, shortcuts, deep links & voice (desktop)", () => {
 	test.afterEach(async ({ request }) => {
@@ -27,6 +31,16 @@ test.describe("Polish, shortcuts, deep links & voice (desktop)", () => {
 		await expect(
 			welcome.getByRole("button", { name: "Start a session" }),
 		).toBeVisible();
+		expect(
+			await columnAlignmentFailures(page, ".d-kpi-grid .d-kpi-sub", "top", 1.5),
+		).toEqual([]);
+		expect(
+			await siblingAlignmentFailures(
+				page,
+				[".d-welcome-actions", ".d-welcome-cli", ".d-card-row.attn"],
+				{ tolerance: 2 },
+			),
+		).toEqual([]);
 		await auditViewport(page, "desktop-1440x900-welcome", {
 			scheme: "light",
 			contrastSelector: "[data-welcome-card] *",
@@ -50,6 +64,14 @@ test.describe("Polish, shortcuts, deep links & voice (desktop)", () => {
 		await welcome.getByRole("button", { name: "Keyboard shortcuts" }).click();
 		const help = page.locator(".d-help");
 		await expect(help).toBeVisible();
+		expect(
+			await columnAlignmentFailures(
+				page,
+				".d-help-group:first-child .d-help-keys .ds-kbd",
+				"right",
+				1.5,
+			),
+		).toEqual([]);
 		await auditViewport(page, "desktop-1440x900-shortcuts", {
 			scheme: "light",
 		});
@@ -136,6 +158,13 @@ test.describe("Polish, shortcuts, deep links & voice (desktop)", () => {
 		await expect(page.locator(".composer-input")).toHaveValue(promptText);
 		expect(page.url()).not.toContain("prompt=");
 		expect(autoSendCount).toBe(0);
+		expect(
+			await siblingAlignmentFailures(
+				page,
+				[".composer-deeplink", ".composer-deeplink-actions"],
+				{ sameHeight: true },
+			),
+		).toEqual([]);
 
 		await auditViewport(page, "desktop-1440x900-deeplink-voice", {
 			scheme: "light",

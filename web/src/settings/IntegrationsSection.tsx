@@ -186,7 +186,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 						onChange={(e) => setLlmKey(e.target.value)}
 					/>
 				</label>
-				<div className="flex flex-wrap justify-end gap-2">
+				<div className="flex flex-wrap items-center justify-end gap-2">
 					{status?.llm.configured && status.llm.source === "file" && (
 						<button
 							type="button"
@@ -271,7 +271,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 						}
 						onChange={(e) => setLinearKey(e.target.value)}
 					/>
-					<div className="flex flex-wrap justify-end gap-2">
+					<div className="flex flex-wrap items-center justify-end gap-2">
 						{status?.forges.linear.source === "file" && (
 							<button
 								type="button"
@@ -345,7 +345,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 						}
 						onChange={(e) => setJiraToken(e.target.value)}
 					/>
-					<div className="flex flex-wrap justify-end gap-2">
+					<div className="flex flex-wrap items-center justify-end gap-2">
 						{status?.forges.jira.source === "file" && (
 							<button
 								type="button"
@@ -504,7 +504,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 							<option value="allow">Allow</option>
 						</select>
 					</div>
-					<div className="flex flex-wrap gap-2">
+					<div className="flex flex-wrap items-center gap-2">
 						<input
 							type="text"
 							className={`${inputCls} flex-1`}
@@ -515,7 +515,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 						/>
 						<button
 							type="button"
-							className={primaryCls}
+							className={mobile ? "m-btn" : "d-btn primary"}
 							disabled={busy || !rulePat.trim()}
 							onClick={() => {
 								const now = Date.now();

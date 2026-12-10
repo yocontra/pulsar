@@ -12,6 +12,7 @@ import { auditViewport, mockPost, restoreMock, VIEWPORTS } from "./helpers.ts";
 import {
 	contrastFailures,
 	expectPointerCursors,
+	siblingAlignmentFailures,
 	untitledIconControls,
 	untitledRelativeTimes,
 } from "./ui-audit.ts";
@@ -65,6 +66,13 @@ test.describe("Rooms, Swarm Boards & Flight Deck (desktop)", () => {
 		expect(await untitledRelativeTimes(page)).toEqual([]);
 		await expectPointerCursors(page, "rooms desktop");
 		expect(await contrastFailures(page, ".rooms-page *")).toEqual([]);
+		expect(
+			await siblingAlignmentFailures(
+				page,
+				[".rooms-head-top", ".rooms-head-actions", ".rooms-roster"],
+				{ tolerance: 2, sameHeight: true },
+			),
+		).toEqual([]);
 		await auditViewport(page, "desktop-1440x900-rooms", {
 			scheme: "light",
 			contrastSelector: ".rooms-page *",
@@ -221,6 +229,13 @@ test.describe("Rooms, Swarm Boards & Flight Deck (desktop)", () => {
 
 		expect(await untitledIconControls(page)).toEqual([]);
 		expect(await contrastFailures(page, ".fd-page *")).toEqual([]);
+		expect(
+			await siblingAlignmentFailures(
+				page,
+				[".fd-head-top", ".fd-tabs", ".fd-actions"],
+				{ tolerance: 1.5, sameHeight: true },
+			),
+		).toEqual([]);
 
 		await page.setViewportSize(VIEWPORTS.laptop);
 		await auditViewport(page, "desktop-1280x800-lanes", { scheme: "light" });
