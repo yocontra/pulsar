@@ -6,17 +6,8 @@ import {
 	TOOL_OUTPUT_CAP,
 	type TranscriptEvent,
 } from "../src/transcripts/types.ts";
+import { pbField as field } from "./antigravity-harness.ts";
 
-function varint(value: number): number[] {
-	return value < 128
-		? [value]
-		: [(value & 127) | 128, ...varint(Math.floor(value / 128))];
-}
-function field(id: number, content: string | number[]): number[] {
-	const bytes =
-		typeof content === "string" ? [...Buffer.from(content)] : content;
-	return [...varint(id * 8 + 2), ...varint(bytes.length), ...bytes];
-}
 const base = { id: "session#4", ts: 123 };
 const sessionId = "a0000000-0000-4000-8000-000000000001";
 function read(type: number, bytes: number[]) {

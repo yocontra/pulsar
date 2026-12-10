@@ -1,14 +1,13 @@
 import { expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 import { cleanSubagentList } from "../src/federation/subagents.ts";
-import { hash, indexFile } from "../src/harnesses/acp-child-index.ts";
+import { hash } from "../src/harnesses/acp-child-index.ts";
 import {
 	codexChildRecipient,
 	codexParentMessage,
 } from "../src/harnesses/codex-child-message.ts";
-import { startDaemon } from "./helpers.ts";
+import { withDaemon } from "./helpers.ts";
+import { acpChildRecord, seedAcpChildren } from "./transcript-builders.ts";
 
 test("Codex parent forwarding binds the exact managed root, child session and public row key", () => {
 	const root = randomUUID(),
@@ -36,9 +35,8 @@ test("Codex parent forwarding binds the exact managed root, child session and pu
 	);
 });
 
-test("managed Codex parent forwarding keeps one root receipt across retries and verifies the recipient over mesh", async () => {
-	const { daemon, cleanup } = await startDaemon();
-	try {
+test("managed Codex parent forwarding keeps one root receipt across retries and verifies the recipient over mesh", () =>
+	withDaemon(async ({ daemon }) => {
 		const { service } = daemon;
 		const root = randomUUID(),
 			thread = randomUUID(),
@@ -56,20 +54,17 @@ test("managed Codex parent forwarding keeps one root receipt across retries and 
 			meta: { acp: "1" },
 		});
 		const ids = [thread, sibling].map((v) => `${root}:subagent:${v}`);
-		const path = indexFile("codex", root);
-		await mkdir(dirname(path), { recursive: true });
-		await writeFile(
-			path,
-			JSON.stringify(
-				ids.map((sessionId) => ({
-					key: hash(sessionId),
-					sessionId,
+		seedAcpChildren(
+			"codex",
+			root,
+			ids.map((sessionId) =>
+				acpChildRecord(sessionId, {
 					name: "Duplicated title",
-					kind: "session",
 					state: "idle",
 					startedAt: 12,
 					updatedAt: 12,
-				})),
+					finishedAt: undefined,
+				}),
 			),
 		);
 		const user = {
@@ -117,8 +112,4 @@ test("managed Codex parent forwarding keeps one root receipt across retries and 
 			`${codexParentMessage(thread)}\n\nforward probe`,
 		);
 		expect(first.receipts.map((r) => r.agentId)).toEqual([parent.id]);
-	} finally {
-		await daemon.stop();
-		cleanup();
-	}
-});
+	}));

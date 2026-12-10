@@ -16,6 +16,16 @@ import {
 	type TranscriptEvent,
 } from "../src/transcripts/types.ts";
 
+import {
+	claudeAssistant,
+	claudeToolUse,
+	codexResponse,
+	jsonl,
+	piEntry,
+	piToolResult,
+	claudeUser as tbClaudeUser,
+} from "./transcript-builders.ts";
+
 /** A 1×1 PNG. */
 const PNG =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -38,8 +48,7 @@ const parse = (harness: string) =>
 
 function parseLines(harness: string, records: object[]) {
 	const state = newParseState({ atStart: false, cwd: "/work/demo" });
-	const text = records.map((r) => `${JSON.stringify(r)}\n`).join("");
-	return { events: dedupe(parse(harness)(text, state)), state };
+	return { events: dedupe(parse(harness)(jsonl(...records), state)), state };
 }
 
 const withImages = (events: TranscriptEvent[]) =>
@@ -47,47 +56,22 @@ const withImages = (events: TranscriptEvent[]) =>
 
 const TS = "2026-11-10T12:00:00.000Z";
 
-// Claude records.
 const claudeImage = (data: string, mediaType = "image/png") => ({
 	type: "image",
 	source: { type: "base64", media_type: mediaType, data },
 });
-const claudeUser = (uuid: string, content: unknown[]) => ({
-	type: "user",
-	uuid,
-	timestamp: TS,
-	message: { role: "user", content },
-});
-const claudeCall = (uuid: string, callId: string) => ({
-	type: "assistant",
-	uuid,
-	timestamp: TS,
-	message: {
-		id: `msg-${uuid}`,
-		model: "claude-test",
-		content: [{ type: "tool_use", id: callId, name: "Screenshot", input: {} }],
-	},
-});
-
-// Codex records.
-const codexItem = (payload: object) => ({
-	timestamp: TS,
-	type: "response_item",
-	payload,
-});
-
-// pi records.
-const piResult = (id: string, callId: string, content: unknown[]) => ({
-	type: "message",
-	id,
-	timestamp: TS,
-	message: {
-		role: "toolResult",
-		toolCallId: callId,
-		toolName: "shot",
-		content,
-	},
-});
+const claudeUser = (uuid: string, content: unknown[]) =>
+	tbClaudeUser(content, { uuid, timestamp: TS });
+const claudeCall = (uuid: string, callId: string) =>
+	claudeAssistant([claudeToolUse("Screenshot", {}, callId)], {
+		uuid,
+		timestamp: TS,
+		message: { id: `msg-${uuid}`, model: "claude-test" },
+	});
+const codexItem = (payload: Record<string, unknown>) =>
+	codexResponse(payload, { timestamp: TS });
+const piResult = (id: string, callId: string, content: unknown[]) =>
+	piToolResult(callId, "shot", content, { id, timestamp: TS });
 
 describe("parsers: images", () => {
 	test("claude: pasted images, tool_result screenshots; no data in events", () => {
@@ -218,15 +202,10 @@ describe("parsers: images", () => {
 				{ type: "image", data: "blob:sha256:../../etc", mimeType: "image/png" },
 				{ type: "image", data: SVG, mimeType: "image/svg+xml" },
 			]),
-			{
-				type: "message",
+			piEntry("user", [{ type: "image", data: PNG, mimeType: "image/png" }], {
 				id: "u1",
 				timestamp: TS,
-				message: {
-					role: "user",
-					content: [{ type: "image", data: PNG, mimeType: "image/png" }],
-				},
-			},
+			}),
 		]);
 		const result = events.find((e) => e.id === "r1")!;
 		expect(result.images).toEqual([
