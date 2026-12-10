@@ -34,8 +34,8 @@ const STDIN_MS = 5_000;
 export const SESSION_HOOK_TIMEOUT_MS = 3_500;
 const MAX_INPUT = 1024 * 1024;
 /** Waits between attempts to reach a restarted daemon. */
-const RETRY_MS = [250, 500, 1000, 2000];
-/** How often the hook checks that Claude (its parent) is still there. */
+export const APPROVAL_RETRY_MS = [250, 500, 1000, 2000];
+/** How often the hook checks that the host process (its parent) is still there. */
 const PARENT_CHECK_MS = 10_000;
 
 /** How long the hook may keep a prompt open, from its `--timeout`. */
@@ -132,7 +132,7 @@ export function hookTimeoutArg(args: readonly string[]): number | null {
 }
 
 /** How one attempt ended: the daemon's answer (maybe none), or the daemon went away. */
-type Attempt =
+export type ApprovalAttempt =
 	| { kind: "answer"; decision: unknown }
 	| { kind: "lost"; connected: boolean };
 
@@ -141,12 +141,12 @@ type Attempt =
  * can't be reached, closes the connection before it answers (a restart, a
  * crash), or says it is stopping (`retry`): the prompt should be asked again.
  */
-async function attempt(
+export async function approvalAttempt(
 	sock: string,
 	registration: Registration,
 	params: Record<string, unknown>,
 	retrying: boolean,
-): Promise<Attempt> {
+): Promise<ApprovalAttempt> {
 	const socket = await open(sock);
 	if (!socket) return { kind: "lost", connected: false };
 	const lost = { kind: "lost", connected: true } as const;
@@ -253,7 +253,7 @@ export async function claudePermission(
 	let connected = false;
 	for (let tries = 0; ; tries++) {
 		const elapsedMs = now() - started;
-		const r = await attempt(
+		const r = await approvalAttempt(
 			sock,
 			registration,
 			// Asked again after a restart: the daemon's deadline keeps the time spent.
@@ -271,7 +271,8 @@ export async function claudePermission(
 		// replaced. Allow a brief startup window even on the first connection.
 		connected ||= r.connected;
 		if (!connected && tries >= 3) return "";
-		const wait = RETRY_MS[Math.min(tries, RETRY_MS.length - 1)]!;
+		const wait =
+			APPROVAL_RETRY_MS[Math.min(tries, APPROVAL_RETRY_MS.length - 1)]!;
 		if (now() + wait >= deadline) return "";
 		await new Promise((r) => setTimeout(r, wait));
 	}
@@ -490,6 +491,21 @@ export async function runHook(
 	setInterval(() => {
 		if (process.ppid !== parent) quit();
 	}, PARENT_CHECK_MS).unref();
+	if (name === "antigravity-permission") {
+		try {
+			const { antigravityPermissionHook } = await import(
+				"./harnesses/antigravity-permission-hook.ts"
+			);
+			const out = await antigravityPermissionHook(await readStdin(), {
+				hookTimeoutS,
+			});
+			if (out) process.stdout.write(`${out}\n`, quit);
+			else quit();
+		} catch {
+			quit();
+		}
+		return;
+	}
 	if (name !== "claude-permission" && !sessionHook) quit();
 	try {
 		if (sessionHook) {

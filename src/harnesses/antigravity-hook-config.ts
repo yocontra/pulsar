@@ -10,13 +10,16 @@ export const ANTIGRAVITY_HOOK_EVENTS = [
 	"SessionStart",
 	"PreInvocation",
 ] as const;
+export const ANTIGRAVITY_APPROVAL_HOOK_GROUP = "pulsar-approvals";
+export const ANTIGRAVITY_APPROVAL_HOOK_MARKER = " hook antigravity-permission";
+export const ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S = 300;
 // Covers parent discovery, the hook and daemon's independent descriptor checks,
 // child registration and the final delivery acknowledgement.
 export const ANTIGRAVITY_HOOK_TIMEOUT_SECONDS = 40;
 const MAX_CONFIG_BYTES = 256 * 1024;
 
-export function antigravityHookPath() {
-	return join(homedir(), ".gemini", "config", "hooks.json");
+export function antigravityHookPath(home = homedir()) {
+	return join(home, ".gemini", "config", "hooks.json");
 }
 
 const shellQuote = (text: string) =>
@@ -24,6 +27,14 @@ const shellQuote = (text: string) =>
 
 export function antigravityHookCommand(node: string, cli: string) {
 	return `exec ${shellQuote(node)} ${shellQuote(cli)}${ANTIGRAVITY_HOOK_MARKER}`;
+}
+
+export function antigravityApprovalHookCommand(
+	node: string,
+	cli: string,
+	timeoutS = ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S,
+) {
+	return `exec ${shellQuote(node)} ${shellQuote(cli)}${ANTIGRAVITY_APPROVAL_HOOK_MARKER} --timeout ${timeoutS}`;
 }
 
 type HookConfig = {

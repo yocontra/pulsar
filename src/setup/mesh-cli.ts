@@ -10,6 +10,7 @@ import { VERSION } from "../version.ts";
 import { loadJsonc } from "./jsonc.ts";
 import { loadState, type SetupState, saveState } from "./state.ts";
 import {
+	antigravityApprovalsStep,
 	claudeApprovalsStep,
 	confirm,
 	runSetupStep,
@@ -32,7 +33,7 @@ serves the app (remote control from your phone). It is off until you turn it on.
   pulsar mesh [status]          on or off, the app's URL, linked machines (read-only)
   pulsar mesh on [options]      check Tailscale, get this machine's HTTPS certificate,
                                 turn the app on, install the background service,
-                                relay Claude Code permission prompts to the app;
+                                relay Claude Code / Antigravity permission prompts;
                                 ends with the app's QR code
       -y, --yes                 apply without asking (skips the passkey step)
       --cert <file>             your own certificate for this machine's MagicDNS name
@@ -41,10 +42,10 @@ serves the app (remote control from your phone). It is off until you turn it on.
       --key <file>              its private key (with --cert)
       --ca <file>               the root that issued it, when not a public CA
       --rp-id <domain>          the passkey RP id (default: the tailnet's MagicDNS suffix)
-      --no-approvals            don't relay Claude Code permission prompts to the app
-                                (removes the hook if an earlier run added it)
+      --no-approvals            don't relay Claude Code or Antigravity permission prompts
+                                (removes the hooks if an earlier run added them)
       --prove                   end with the passkey step, even with --yes
-  pulsar mesh off [--dry-run]   remove the background service and the approvals hook,
+  pulsar mesh off [--dry-run]   remove the background service and the approvals hooks,
                                 turn the app off; agent configs stay
   pulsar mesh list              which tagged nodes may join the pool, the pool owner
   pulsar mesh allow|deny|forget <node>
@@ -68,10 +69,12 @@ export interface MeshOnOptions {
 	confirmed?: boolean;
 	tls?: TlsFiles;
 	rpId?: string;
-	/** Relay Claude Code permission prompts to the app (when Claude Code is here). */
+	/** Relay permission prompts to the app (when Claude Code or Antigravity is here). */
 	approvals: boolean;
 	/** Claude Code is configured here (default: detected). */
 	claude?: boolean;
+	/** Antigravity is configured here (default: detected). */
+	antigravity?: boolean;
 	prove: boolean;
 }
 
@@ -156,10 +159,20 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 	const { CLIENTS } = await import("../harnesses/index.ts");
 	const { installedApprovalHook, removeApprovalHook, approvalHookUndo } =
 		await import("../harnesses/claude.ts");
+	const {
+		antigravityApprovalHookUndo,
+		installedAntigravityApprovalHook,
+		removeAntigravityApprovalHook,
+	} = await import("./antigravity.ts");
 	const claude =
 		opts.claude ?? CLIENTS.some((c) => c.id === "claude" && c.detect());
-	const approvals = opts.approvals && claude;
-	const dropHook = !opts.approvals && !!installedApprovalHook();
+	const antigravity =
+		opts.antigravity ??
+		CLIENTS.some((c) => c.id === "antigravity" && c.detect());
+	const claudeApprovals = opts.approvals && claude;
+	const agApprovals = opts.approvals && antigravity;
+	const dropClaudeHook = !opts.approvals && !!installedApprovalHook();
+	const dropAgHook = !opts.approvals && !!installedAntigravityApprovalHook();
 
 	// The plan is shown only when it is asked about (setup asked already).
 	const ask = !opts.yes && !opts.confirmed;
@@ -172,20 +185,34 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 			: "  - get this machine's HTTPS certificate (`tailscale cert`)",
 	);
 	plan("  - turn the app on and install the background service");
-	const approvalsStatus = approvals
+	const claudeApprovalsStatus = claudeApprovals
 		? await stepStatus(claudeApprovalsStep, {
 				paths: { node: process.execPath, cli },
 			})
 		: null;
-	if (approvals && approvalsStatus !== "current")
+	if (claudeApprovals && claudeApprovalsStatus !== "current")
 		plan(
 			`  - [claude] ${
-				approvalsStatus === "stale"
+				claudeApprovalsStatus === "stale"
 					? "update the approvals hook"
 					: claudeApprovalsStep.summary
 			}`,
 		);
-	if (dropHook) plan("  - [claude] remove the approvals hook");
+	const agApprovalsStatus = agApprovals
+		? await stepStatus(antigravityApprovalsStep, {
+				paths: { node: process.execPath, cli },
+			})
+		: null;
+	if (agApprovals && agApprovalsStatus !== "current")
+		plan(
+			`  - [antigravity] ${
+				agApprovalsStatus === "stale"
+					? "update the approvals hook"
+					: antigravityApprovalsStep.summary
+			}`,
+		);
+	if (dropClaudeHook) plan("  - [claude] remove the approvals hook");
+	if (dropAgHook) plan("  - [antigravity] remove the approvals hook");
 	if (!opts.yes && !opts.confirmed) {
 		if (!process.stdin.isTTY) {
 			console.log("\nRun again with --yes to apply (no terminal to ask in).");
@@ -241,25 +268,43 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 	}
 
 	let failures = 0;
-	if (approvals) {
-		if (approvalsStatus !== "current") console.log("");
+	for (const item of [
+		claudeApprovals
+			? { step: claudeApprovalsStep, status: claudeApprovalsStatus }
+			: null,
+		agApprovals
+			? { step: antigravityApprovalsStep, status: agApprovalsStatus }
+			: null,
+	]) {
+		if (!item) continue;
+		if (item.status !== "current") console.log("");
 		// Turning the mesh on was the yes (--yes, setup's question, or the
 		// plan above, which lists the hook): the step doesn't ask again.
-		if (
-			!(await runSetupStep(
-				claudeApprovalsStep,
-				{ ...ctx, yes: true },
-				approvalsStatus,
-			))
-		)
+		if (!(await runSetupStep(item.step, { ...ctx, yes: true }, item.status)))
 			failures++;
 	}
-	if (dropHook) {
-		removeApprovalHook();
-		const undo = JSON.stringify(approvalHookUndo());
+	for (const drop of [
+		dropClaudeHook
+			? {
+					client: "claude",
+					remove: removeApprovalHook,
+					undo: approvalHookUndo(),
+				}
+			: null,
+		dropAgHook
+			? {
+					client: "antigravity",
+					remove: removeAntigravityApprovalHook,
+					undo: antigravityApprovalHookUndo(),
+				}
+			: null,
+	]) {
+		if (!drop) continue;
+		drop.remove();
+		const undo = JSON.stringify(drop.undo);
 		state.undo = state.undo.filter((u) => JSON.stringify(u.undo) !== undo);
 		console.log(
-			`  ${style.sym.ok} ${style.harness("claude")} removed the approvals hook`,
+			`  ${style.sym.ok} ${style.harness(drop.client)} removed the approvals hook`,
 		);
 	}
 	saveState(state);
@@ -293,16 +338,23 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 	const service = readServiceRecord();
 	const { approvalHookUndo, installedApprovalHook, removeApprovalHook } =
 		await import("../harnesses/claude.ts");
+	const {
+		antigravityApprovalHookUndo,
+		installedAntigravityApprovalHook,
+		removeAntigravityApprovalHook,
+	} = await import("./antigravity.ts");
 	await loadJsonc();
-	const hook = Boolean(installedApprovalHook());
+	const claudeHook = Boolean(installedApprovalHook());
+	const agHook = Boolean(installedAntigravityApprovalHook());
 	const remote = readSettings().remote === true;
-	if (!hook && !service && !remote) {
+	if (!claudeHook && !agHook && !service && !remote) {
 		console.log("The agent mesh is already off on this machine.");
 		return 0;
 	}
 	if (dryRun) {
 		console.log("pulsar mesh off will:");
-		if (hook) console.log("  - remove the Claude Code approvals hook");
+		if (claudeHook) console.log("  - remove the Claude Code approvals hook");
+		if (agHook) console.log("  - remove the Antigravity approvals hook");
 		if (service)
 			console.log(
 				`  - stop and remove the background service (${tilde(service.file)})`,
@@ -319,17 +371,30 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 		return 1;
 	}
 	writeSettings({ remote: false });
-	if (hook) {
+	const removedUndos = new Set<string>();
+	if (claudeHook) {
 		removeApprovalHook();
+		removedUndos.add(JSON.stringify(approvalHookUndo()));
+	}
+	if (agHook) {
+		removeAntigravityApprovalHook();
+		removedUndos.add(JSON.stringify(antigravityApprovalHookUndo()));
+	}
+	if (removedUndos.size) {
 		const state = loadState();
 		if (state) {
-			const undo = JSON.stringify(approvalHookUndo());
-			state.undo = state.undo.filter((u) => JSON.stringify(u.undo) !== undo);
+			state.undo = state.undo.filter(
+				(u) => !removedUndos.has(JSON.stringify(u.undo)),
+			);
 			saveState(state);
 		}
 	}
 	const gone = [
-		hook ? "approvals hook" : null,
+		claudeHook || agHook
+			? claudeHook && agHook
+				? "approvals hooks"
+				: "approvals hook"
+			: null,
 		service ? "background service" : null,
 		"app",
 	].filter(Boolean);

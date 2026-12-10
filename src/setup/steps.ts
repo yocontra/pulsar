@@ -151,10 +151,65 @@ export const claudeApprovalsStep: SetupStep = {
 };
 
 /**
+ * Google Antigravity permission prompts relayed to the app (approvals) via `PreToolUse`.
+ * Only in the mesh: `--no-approvals` skips it and removes an earlier hook.
+ */
+export const antigravityApprovalsStep: SetupStep = {
+	id: "antigravity-approvals",
+	summary: "relay Google Antigravity permission prompts to the app",
+	describe:
+		"Google Antigravity: add a PreToolUse hook to ~/.gemini/config/hooks.json, so permission prompts also show in the app (answered with Face ID / Touch ID; unanswered prompts fall back to the terminal)",
+	question: "Relay Google Antigravity permission prompts to the Pulsar app?",
+	skipped: (flags, selected) =>
+		flags["no-approvals"] === true ||
+		!selected.includes("antigravity") ||
+		!meshIsOn(),
+	status: async (paths) => {
+		const {
+			antigravityApprovalHookIsCurrent,
+			installedAntigravityApprovalHook,
+		} = await import("./antigravity.ts");
+		if (!installedAntigravityApprovalHook()) return null;
+		return antigravityApprovalHookIsCurrent(paths) ? "current" : "stale";
+	},
+	run: async (ctx) => {
+		const {
+			antigravityApprovalHookIsCurrent,
+			antigravityApprovalHookUndo,
+			installAntigravityApprovalHook,
+			installedAntigravityApprovalHook,
+		} = await import("./antigravity.ts");
+		if (antigravityApprovalHookIsCurrent(ctx.paths)) {
+			ctx.recordUndo("antigravity", antigravityApprovalHookUndo());
+			return true;
+		}
+		const had = Boolean(installedAntigravityApprovalHook());
+		const undo = installAntigravityApprovalHook(ctx.paths);
+		ctx.recordUndo("antigravity", undo);
+		ctx.log(
+			`  ${style.sym.ok} ${stepLabel("antigravity-approvals", ctx)} ${
+				had
+					? "updated the PreToolUse approvals hook"
+					: "PreToolUse approvals hook added"
+			}`,
+		);
+		const { localPasskeyCount, NO_LOCAL_PASSKEY } = await import(
+			"./passkey-hint.ts"
+		);
+		if (!(await localPasskeyCount()))
+			ctx.log(`  ${style.sym.warn} ${style.dim(NO_LOCAL_PASSKEY)}`);
+		return true;
+	},
+};
+
+/**
  * The steps `pulsar setup` runs, in order, after configuring the agents. The
  * mesh is not one of them: setup asks about it at the end (`pulsar mesh on`).
  */
-export const SETUP_STEPS: SetupStep[] = [claudeApprovalsStep];
+export const SETUP_STEPS: SetupStep[] = [
+	claudeApprovalsStep,
+	antigravityApprovalsStep,
+];
 
 /** Asks a yes/no question at the terminal; Enter gives `byDefault`. */
 export async function confirm(

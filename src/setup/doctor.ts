@@ -548,6 +548,56 @@ async function doctorChecks(
 			"run `pulsar mesh on` to answer permission prompts from the app",
 		);
 
+	const {
+		installedAntigravityApprovalHook,
+		installedAntigravityApprovalHookTimeout,
+	} = await import("./antigravity.ts");
+	const { ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S } = await import(
+		"../harnesses/antigravity-hook-config.ts"
+	);
+	const agApprovalHook = installedAntigravityApprovalHook();
+	if (agApprovalHook) {
+		const body = agApprovalHook.replace(/^exec\s+/, "");
+		const parts = body.match(/'(?:\\'|[^'])*'|\S+/g) ?? [];
+		const missing = parts
+			.slice(0, 2)
+			.map((p) => p.replace(/^'|'$/g, "").replaceAll("'\\''", "'"))
+			.filter((p) => p.startsWith("/") && !existsSync(p));
+		if (missing.length)
+			bad(
+				`Google Antigravity approvals: the hook runs ${missing.join(", ")}, which is missing`,
+				"re-run `pulsar setup --client antigravity`",
+			);
+		else {
+			const { remoteConfig } = await import("../http/config.ts");
+			const { localPasskeyCount, NO_LOCAL_PASSKEY } = await import(
+				"./passkey-hint.ts"
+			);
+			if (remoteConfig().mode === "off")
+				note(
+					"Google Antigravity approvals: hook installed, but the agent mesh is off, so prompts stay in the terminal",
+					"run `pulsar mesh on`",
+				);
+			else if ((await localPasskeyCount()) === 0)
+				note(`Google Antigravity approvals: ${NO_LOCAL_PASSKEY}`);
+			else
+				ok("Google Antigravity approvals: permission prompts relay to the app");
+			const timeout = installedAntigravityApprovalHookTimeout();
+			if (timeout !== null && timeout < ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S)
+				note(
+					`Google Antigravity approvals: the hook times out after ${timeout} s, then falls back to the terminal`,
+					`re-run \`pulsar setup --client antigravity\` (${ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S} s)`,
+				);
+		}
+	} else if (
+		CLIENTS.some((c) => c.id === "antigravity" && c.detect()) &&
+		(await import("../http/config.ts")).meshIsOn()
+	)
+		note(
+			"Google Antigravity approvals: off",
+			"run `pulsar mesh on` to answer permission prompts from the app",
+		);
+
 	const { readSettings, remoteConfig, tailnetUrl, tlsSetting } = await import(
 		"../http/config.ts"
 	);

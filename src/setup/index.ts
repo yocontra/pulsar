@@ -150,8 +150,8 @@ machines); the answer defaults to no.
   --dry-run             show the full plan (every file), change nothing
   --no-mcp              skip MCP server entries
   --skills-dir <path>   install the skill into one shared folder
-  --no-approvals        don't relay Claude Code permission prompts to the app
-                        (removes the hook if an earlier run added it)
+  --no-approvals        don't relay Claude Code or Antigravity permission prompts
+                        (removes the hooks if an earlier run added them)
   --mesh                turn the agent mesh on without asking; takes the
                         \`pulsar mesh on\` options: --cert, --key, --ca, --rp-id, --prove
   --uninstall           undo everything setup did
@@ -261,10 +261,19 @@ export async function runSetup(argv: string[]): Promise<number> {
 				selected.map((c) => c.id),
 			),
 	);
-	// `--no-approvals` also takes back the hook an earlier setup added.
+	// `--no-approvals` also takes back the hooks an earlier setup added.
 	const { approvalHookUndo, installedApprovalHook, removeApprovalHook } =
 		await import("../harnesses/claude.ts");
-	const dropHook = Boolean(values["no-approvals"]) && !!installedApprovalHook();
+	const {
+		antigravityApprovalHookUndo,
+		installedAntigravityApprovalHook,
+		removeAntigravityApprovalHook,
+	} = await import("./antigravity.ts");
+	const dropClaudeHook =
+		Boolean(values["no-approvals"]) && !!installedApprovalHook();
+	const dropAgHook =
+		Boolean(values["no-approvals"]) && !!installedAntigravityApprovalHook();
+	const dropHook = dropClaudeHook || dropAgHook;
 	if (skillsDir) {
 		// An older `--skills-dir <dir>/pulsar` names the skill's own folder.
 		const dir = skillsDir.endsWith("/pulsar") ? dirname(skillsDir) : skillsDir;
@@ -359,8 +368,10 @@ export async function runSetup(argv: string[]): Promise<number> {
 			...(tag ? { note: tag } : {}),
 		});
 	}
-	if (dropHook)
+	if (dropClaudeHook)
 		plan.push({ client: "claude", text: "remove the approvals hook" });
+	if (dropAgHook)
+		plan.push({ client: "antigravity", text: "remove the approvals hook" });
 	for (const step of [...staleSteps, ...newSteps])
 		plan.push({
 			client: step.id,
@@ -404,9 +415,13 @@ export async function runSetup(argv: string[]): Promise<number> {
 					!existing ? "" : isRepair(a) ? " (out of date)" : " (new)",
 				)}`,
 			);
-		if (dropHook)
+		if (dropClaudeHook)
 			console.log(
 				`  ${s.dim("-")} ${s.harness("claude")} remove ${describeUndo(approvalHookUndo())}`,
+			);
+		if (dropAgHook)
+			console.log(
+				`  ${s.dim("-")} ${s.harness("antigravity")} remove ${describeUndo(antigravityApprovalHookUndo())}`,
 			);
 		for (const step of [...staleSteps, ...newSteps])
 			console.log(`  ${s.dim("-")} ${s.harness(step.id)} ${step.describe}`);
@@ -456,8 +471,9 @@ export async function runSetup(argv: string[]): Promise<number> {
 			(await confirm(
 				`${nothingToDo ? "\n" : ""}Turn on the agent mesh? ${s.dim(
 					`(phone remote control${
-						selected.some((c) => c.id === "claude") && !values["no-approvals"]
-							? ", Claude Code approvals in the app"
+						selected.some((c) => c.id === "claude" || c.id === "antigravity") &&
+						!values["no-approvals"]
+							? ", approvals in the app"
 							: ""
 					}, agents on your other machines)`,
 				)}`,
@@ -517,14 +533,30 @@ export async function runSetup(argv: string[]): Promise<number> {
 		);
 		for (const err of errors) console.log(`      ${s.err(err)}`);
 	}
-	if (dropHook) {
+	for (const item of [
+		dropClaudeHook
+			? {
+					client: "claude",
+					remove: removeApprovalHook,
+					undo: approvalHookUndo(),
+				}
+			: null,
+		dropAgHook
+			? {
+					client: "antigravity",
+					remove: removeAntigravityApprovalHook,
+					undo: antigravityApprovalHookUndo(),
+				}
+			: null,
+	]) {
+		if (!item) continue;
 		try {
-			removeApprovalHook();
+			item.remove();
 			console.log(
 				rows(
 					[
 						{
-							client: "claude",
+							client: item.client,
 							mark: s.sym.ok,
 							text: "approvals hook removed",
 						},
@@ -535,12 +567,15 @@ export async function runSetup(argv: string[]): Promise<number> {
 		} catch (e) {
 			failures++;
 			console.log(
-				`  ${s.sym.err} ${s.harness("claude")} remove: ${s.err((e as Error).message)}`,
+				`  ${s.sym.err} ${s.harness(item.client)} remove: ${s.err((e as Error).message)}`,
 			);
 		}
 	}
 	// Keep undo entries from earlier runs for clients not touched this time.
-	const removed = new Set(dropHook ? [JSON.stringify(approvalHookUndo())] : []);
+	const removed = new Set([
+		...(dropClaudeHook ? [JSON.stringify(approvalHookUndo())] : []),
+		...(dropAgHook ? [JSON.stringify(antigravityApprovalHookUndo())] : []),
+	]);
 	for (const old of previous?.undo ?? []) {
 		if (
 			!removed.has(JSON.stringify(old)) &&
@@ -605,8 +640,9 @@ export async function runSetup(argv: string[]): Promise<number> {
 	const { meshOn } = await import("./mesh-cli.ts");
 	const mesh = await meshOn({
 		...meshOpts,
-		// The approvals hook only when this run configures Claude Code.
+		// The approvals hooks only when this run configures the client.
 		claude: selected.some((c) => c.id === "claude"),
+		antigravity: selected.some((c) => c.id === "antigravity"),
 		confirmed: true,
 	});
 	return failures || mesh ? 1 : 0;

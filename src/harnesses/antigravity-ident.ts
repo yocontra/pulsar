@@ -61,11 +61,19 @@ export function antigravityFiles(output: string, directory: string) {
 		if (path.endsWith(".db") && ANTIGRAVITY_SESSION_ID.test(id))
 			sessions.add(id);
 	}
+	const latestLog =
+		logs.size === 0
+			? null
+			: logs.size === 1
+				? [...logs][0]!
+				: [...logs]
+						.sort((a, b) => posix.basename(a).localeCompare(posix.basename(b)))
+						.at(-1)!;
 	return {
 		cwd,
 		sessions: [...sessions],
 		presence: [...presence],
-		log: logs.size === 1 ? [...logs][0]! : null,
+		log: latestLog,
 		...(stores.size === 1 && !stores.has(root) && logs.size === 0
 			? { foreignStore: true }
 			: {}),
@@ -383,32 +391,36 @@ export const antigravityIdent: HarnessIdent = {
 		)
 			return;
 		const { startNativeWake } = await import("../native-wake.ts");
-		await startNativeWake("antigravity", sessionId);
+		await startNativeWake("antigravity", sessionId, undefined, true);
 	},
 	async identify({ pid, sessionId, cwd, env }) {
 		const found = await antigravityProcess(pid);
 		const invoked = env.ANTIGRAVITY_CONVERSATION_ID;
-		if (
-			!sessionId &&
-			invoked &&
-			invoked !== found.sessionId &&
-			ANTIGRAVITY_SESSION_ID.test(invoked) &&
-			found.sessionId
-		) {
-			const { antigravityChildOf } = await import("./antigravity-children.ts");
-			if (
-				!antigravityChildOf(
-					antigravityConversations(),
-					found.sessionId,
-					invoked,
-				)
-			)
-				throw new Error("Antigravity did not verify this child conversation.");
-			return {
-				sessionId: invoked,
-				cwd: found.cwd ?? cwd,
-				meta: { nativeRootSessionId: found.sessionId },
-			};
+		if (!sessionId && invoked && ANTIGRAVITY_SESSION_ID.test(invoked)) {
+			if (found.sessionId && invoked !== found.sessionId) {
+				const { antigravityChildOf } = await import(
+					"./antigravity-children.ts"
+				);
+				const dir = antigravityConversations();
+				if (antigravityChildOf(dir, invoked, found.sessionId))
+					return { sessionId: invoked, cwd: found.cwd ?? cwd };
+				if (!antigravityChildOf(dir, found.sessionId, invoked))
+					throw new Error(
+						"Antigravity did not verify this child conversation.",
+					);
+				return {
+					sessionId: invoked,
+					cwd: found.cwd ?? cwd,
+					meta: { nativeRootSessionId: found.sessionId },
+				};
+			}
+			if (!found.sessionId && env.ANTIGRAVITY_LS_ADDRESS && pid) {
+				const file = await lstat(
+					join(antigravityConversations(), `${invoked}.db`),
+				).catch(() => null);
+				if (file?.isFile())
+					return { sessionId: invoked, cwd: found.cwd ?? cwd };
+			}
 		}
 		return { sessionId: sessionId ?? found.sessionId, cwd: found.cwd ?? cwd };
 	},

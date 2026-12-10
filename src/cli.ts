@@ -945,8 +945,11 @@ async function main(argv: string[]) {
 			try {
 				client = await operatorClient();
 				console.log("Registered Antigravity wake.");
-			} catch {
-				// Registration fails quietly when the daemon or host is unavailable.
+			} catch (err) {
+				if (process.env.PULSAR_DEBUG)
+					console.error(
+						`pulsar wake failed: ${err instanceof Error ? err.message : String(err)}`,
+					);
 			} finally {
 				client?.close();
 			}

@@ -52,7 +52,7 @@ The pi and OMP extensions and managed ACP bridge can confirm delivery to the con
 
 ### Antigravity terminal setup
 
-Run `pulsar setup` to install the native hooks (`SessionStart`, `PreInvocation`, `PostInvocation`, `PreToolUse`, and `Stop`), auto-allow `mcp(pulsar/*)` and `command(pulsar wake)` in `~/.gemini/antigravity-cli/settings.json`, install the Pulsar skill into `~/.gemini/config/skills/pulsar`, and install the rule that asks Antigravity to run `pulsar wake` on its first ordinary turn (outside the terminal sandbox when sandboxing is enabled). The `PreToolUse` hook prints nothing unless the operator stopped the agent, so Antigravity's own permission rules decide as usual (agy treats a reply with no `decision`, such as `{}`, as a deny). An existing idle terminal can remain inbox-only until it loads the rule and runs `pulsar wake`. For tmux wake, start the CLI as the process that owns its pane. Pulsar requires pane synchronization to be off.
+Run `pulsar setup` to install the native hooks (`SessionStart`, `PreInvocation`, `PostInvocation`, `PreToolUse`, and `Stop`), auto-allow `mcp(pulsar/*)` and `command(pulsar wake)` in `~/.gemini/antigravity-cli/settings.json`, install the Pulsar skill into `~/.gemini/config/skills/pulsar`, and install the rule that asks Antigravity to run `pulsar wake` on its first ordinary turn (outside the terminal sandbox when sandboxing is enabled). When the agent mesh is on, `pulsar setup` (and `pulsar mesh on`, unless `--no-approvals` is passed) also installs a `pulsar-approvals` `PreToolUse` hook that relays non-allowlisted tool calls (`run_command`, edits, external reads, MCP calls) to Pulsar **Needs You** approval cards with **Allow Once**, **Allow for Session**, and **Deny**. If the mesh is off, no passkey is enrolled, or a card expires without an answer, the hook prints nothing and fails open into Antigravity's normal terminal prompt (agy treats a reply with no `decision`, such as `{}`, as a deny). An existing idle terminal can remain inbox-only until it loads the rule and runs `pulsar wake`. For tmux wake, start the CLI as the process that owns its pane. Pulsar requires pane synchronization to be off.
 
 ```sh
 tmux new-window 'exec agy'
@@ -73,8 +73,8 @@ For a disposable managed check, run `bun scripts/live/acp-smoke.ts <provider>` f
 | OMP | `ask` forms, tool approvals, plan review, and extension dialogs. |
 | pi | Extension dialogs for selection, confirmation, and input. |
 | Codex | App-server approvals and questions. A native plan picker in a connected tmux pane or a managed ACP plan review shows the provider's choices. |
-| Native Antigravity | **Needs You** shows the command, file access, or question. Answer on the original terminal or in its enabled Remote Control session. The app can show a tmux attach command for a verified pane. |
-| Managed ACP | Permissions and supported question forms for the requesting provider session, including addressed children. |
+| Native Antigravity | Relayed permissions (`PreToolUse` approval hook when mesh is on) with **Allow Once**, **Allow for Session**, and **Deny**, falling back to the terminal when unanswered; questions and non-relayed prompts show **Needs You** with terminal/tmux info. |
+| Managed ACP | Permissions (**Allow Once** and **Allow for Session** when supported) and supported question forms for the requesting provider session, including addressed children. |
 
 **Allow for session** appears when the provider offers a known approval scope. For Codex network requests, check the host, protocol, port, and environment shown on the card. Codex approvals and questions on a `--no-daemon` session are read-only in the app.
 
@@ -82,7 +82,7 @@ A native Codex plan picker can offer **Yes, implement this plan**, **Yes, clear 
 
 When Pulsar cannot reach the native picker, the latest completed proposal in an eligible idle Codex app-server thread can show **Implement in this thread**. The action starts a new turn in the same thread. The terminal picker may stay visible. Once Pulsar confirms the new turn, you can dismiss the picker with Escape.
 
-Use the harness for unsupported MCP elicitation or pi `custom()` dialogs. App cards expire after 9 minutes for permissions and 59 minutes for questions or plans. The terminal prompt stays open. Use `pulsar setup --no-approvals` to keep Claude Code prompts in the harness.
+Use the harness for unsupported MCP elicitation or pi `custom()` dialogs. App cards expire after 9 minutes for permissions and 59 minutes for questions or plans. The terminal prompt stays open. Use `pulsar setup --no-approvals` to keep Claude Code and native Antigravity permission prompts in the harness.
 
 ## Stop
 
@@ -125,7 +125,7 @@ Pulsar types into a terminal only when its pane owns the agent process and there
 | `--yes --all-detected` | No questions (scripts, dotfiles) |
 | `--client claude,codex` | Only these harnesses (`--client none`: only the `pulsar` command, e.g. on a server) |
 | `--dry-run` | Show the plan, change nothing |
-| `--no-approvals` | Don't relay Claude Code prompts to the app |
+| `--no-approvals` | Don't relay Claude Code or Antigravity prompts to the app |
 | `--mesh` | Turn the agent mesh on without asking; takes the `pulsar mesh on` options (`--cert`, `--key`, `--ca`, `--rp-id`, `--prove`) |
 | `--uninstall` | Undo everything setup did |
 

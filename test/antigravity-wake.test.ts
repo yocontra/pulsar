@@ -1035,3 +1035,214 @@ test.skipIf(process.platform === "win32")(
 		}
 	},
 );
+
+test.skipIf(process.platform === "win32")(
+	"handles protojson omitted defaults on PreInvocation/Stop, identifies root over child DB, and releases queued messages on idle",
+	async () => {
+		const { daemon, home, cleanup } = await startDaemon();
+		const realHome = process.env.HOME;
+		process.env.HOME = home;
+		const cli = join(import.meta.dir, "../src/cli.ts");
+		const convDir = join(home, ".gemini", "antigravity-cli", "conversations");
+		mkdirSync(convDir, { recursive: true });
+		const childId = other;
+		const childDb = join(convDir, `${childId}.db`);
+		new DatabaseSync(join(convDir, `${sessionId}.db`)).close();
+		new DatabaseSync(childDb).close();
+		const summaryDb = new DatabaseSync(
+			join(home, ".gemini", "antigravity-cli", "conversation_summaries.db"),
+		);
+		summaryDb.exec(
+			"CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, status TEXT, title TEXT, workspaces_json TEXT, parent_conversation_id TEXT, last_modified_time INTEGER)",
+		);
+		summaryDb
+			.prepare(
+				"INSERT INTO conversation_summaries (conversation_id, status, parent_conversation_id, last_modified_time) VALUES (?, ?, ?, ?)",
+			)
+			.run(childId, "CASCADE_RUN_STATUS_RUNNING", sessionId, Date.now());
+		summaryDb.close();
+
+		const helper = join(home, "agentapi-protojson.js");
+		const calls = join(home, "calls-protojson.jsonl");
+		writeFileSync(
+			helper,
+			`#!${process.execPath}
+const fs = require("node:fs");
+const [command, operation, recipient, text] = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + "\\n");
+if (command !== "agentapi") process.exit(1);
+if (operation === "get-conversation-metadata") {
+	console.log(JSON.stringify({response: {conversationMetadata: {metadata: {conversationId: recipient}}}}));
+} else {
+	console.log(JSON.stringify({response: {sendMessage: {recipientId: recipient, content: text}}}));
+}
+`,
+			{ mode: 0o700 },
+		);
+
+		const host = spawn(
+			process.execPath,
+			[
+				"-e",
+				"const fs=require('node:fs');fs.openSync(process.argv[1],'r');fs.openSync(process.argv[2],'w');process.stdin.resume();process.stdout.write('ready')",
+				childDb,
+				(() => {
+					const dir = join(home, ".gemini", "antigravity-cli", "presence");
+					mkdirSync(dir, { recursive: true });
+					return join(dir, `${sessionId}.lock`);
+				})(),
+			],
+			{ argv0: "agy", cwd: home, stdio: ["pipe", "pipe", "ignore"] },
+		);
+		const wake = new DaemonClient();
+		const op = await operator();
+		let mcp: DaemonClient | undefined;
+		try {
+			await once(host.stdout, "data");
+			const { antigravityIdent } = await import(
+				"../src/harnesses/antigravity-ident.ts"
+			);
+			const identified = await antigravityIdent.identify!({
+				pid: host.pid!,
+				sessionId: null,
+				cwd: home,
+				env: {
+					...process.env,
+					ANTIGRAVITY_CONVERSATION_ID: sessionId,
+					ANTIGRAVITY_LS_ADDRESS: "fixture",
+				},
+			});
+			expect(identified.sessionId).toBe(sessionId);
+			expect(identified.meta).toBeUndefined();
+
+			const connected = await agentClient(
+				registration({
+					nativeHostToken: crypto.randomUUID(),
+					harness: "antigravity",
+					role: "mcp",
+					pid: host.pid!,
+					sessionId,
+					cwd: home,
+				}),
+			);
+			mcp = connected.client;
+			const id = connected.agent.id;
+
+			const runProtoHook = async (
+				payload: Record<string, unknown>,
+				extraEnv: NodeJS.ProcessEnv = {},
+			) => {
+				const proc = spawn(
+					process.execPath,
+					[
+						"-e",
+						"const { spawnSync } = require('node:child_process'); const r = spawnSync(process.execPath, process.argv.slice(1), { stdio: 'inherit' }); process.exit(r.status ?? 1);",
+						cli,
+						"hook",
+						"antigravity-session",
+					],
+					{
+						argv0: "claude",
+						env: {
+							...process.env,
+							ANTIGRAVITY_CONVERSATION_ID: sessionId,
+							ANTIGRAVITY_LS_ADDRESS: "",
+							ANTIGRAVITY_AGENTAPI_EXE: helper,
+							...extraEnv,
+						},
+						stdio: ["pipe", "pipe", "pipe"],
+						timeout: 10_000,
+					},
+				);
+				let stdout = "";
+				proc.stdout.on("data", (c) => (stdout += c));
+				const finished = once(proc, "close");
+				proc.stdin.end(
+					JSON.stringify({ conversationId: sessionId, ...payload }),
+				);
+				const [code] = await finished;
+				expect(code).toBe(0);
+				return stdout ? JSON.parse(stdout) : null;
+			};
+
+			// Protojson omits invocationNum: 0 -> should still mark agent busy.
+			await runProtoHook({ hookEventName: "PreInvocation" });
+			expect(daemon.service.registry.get(id)?.status).toBe("busy");
+
+			// Queue a normal message while busy, then Stop with omitted continuationActive/error/executionNum.
+			const queued = await op.call<{
+				message: { id: string };
+				receipts: Receipt[];
+			}>("send", {
+				to: `agent:${id}`,
+				body: "wake via stop continuation",
+			});
+			expect(queued.receipts[0]?.via).toBe("pulsar-next-turn");
+
+			const stopOut = await runProtoHook({
+				hookEventName: "Stop",
+				terminationReason: "NO_TOOL_CALL",
+				fullyIdle: true,
+			});
+			expect(stopOut).toMatchObject({ decision: "continue" });
+
+			// When a wake relay is attached and Stop settles to idle, queued message releases via native-wake.
+			await wake.connect(false);
+			await wake.call("hello", {
+				protocol: PROTOCOL_VERSION,
+				registration: registration({
+					harness: "antigravity",
+					role: "wake",
+					pid: host.pid!,
+					sessionId,
+					cwd: home,
+				}),
+			});
+			const wakeTexts: string[] = [];
+			wake.on("wake", async (evt) => {
+				const req = evt as { requestId: string; text: string };
+				wakeTexts.push(req.text);
+				await wake.call("wake_result", { requestId: req.requestId, ok: true });
+			});
+
+			await runProtoHook({ hookEventName: "PreInvocation" });
+			const queuedRelay = await op.call<{
+				message: { id: string };
+				receipts: Receipt[];
+			}>("send", {
+				to: `agent:${id}`,
+				body: "wake via relay on stop",
+			});
+			expect(queuedRelay.receipts[0]?.via).toBe("pulsar-next-turn");
+			// Even if agent status was already settled idle before Stop hook arrives:
+			daemon.service.registry.applyLiveStatus(
+				daemon.service.registry.get(id)!,
+				"idle",
+				Date.now(),
+			);
+			const relayStop = await runProtoHook({
+				hookEventName: "Stop",
+				terminationReason: "NO_TOOL_CALL",
+				fullyIdle: true,
+			});
+			expect(relayStop).toEqual({});
+			await until(
+				() =>
+					daemon.service.store.receipt(queuedRelay.message.id, id)?.state ===
+					"delivered",
+			);
+			expect(wakeTexts.some((t) => t.includes("wake via relay on stop"))).toBe(
+				true,
+			);
+		} finally {
+			mcp?.close();
+			op.close();
+			wake.close();
+			host.kill();
+			await daemon.stop();
+			restoreEnv("HOME", realHome);
+			cleanup();
+		}
+	},
+	20_000,
+);

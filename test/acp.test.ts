@@ -791,6 +791,27 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			).won,
 		).toBe(true);
 		await until(() => Boolean(bridge?.output().includes("Permission allow")));
+		await prompt("fixture-permission-always");
+		await until(() => pending()?.kind === "permission");
+		const alwaysReq = pending()!;
+		expect(alwaysReq.sessionRules).toEqual(["Always allow in session"]);
+		const alwaysOptions = (await approvals.options(
+			user,
+			rp,
+			alwaysReq.requestId,
+			"allow-session",
+		)) as { options: { challenge: string } };
+		expect(
+			(
+				await approvals.decide(user, rp, alwaysReq.requestId, {
+					decision: "allow-session",
+					assertion: authenticator.assert(alwaysOptions.options),
+				})
+			).won,
+		).toBe(true);
+		await until(() =>
+			Boolean(bridge?.output().includes("Permission allow-session")),
+		);
 		const answerQuestion = async (answer: InteractionAnswer) => {
 			await until(() => pending()?.kind === "question");
 			const requestId = pending()!.requestId;

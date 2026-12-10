@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { canonicalJson, sha256hex } from "../canonical.ts";
+import { recordedAntigravityMode } from "../harnesses/antigravity-mode.ts";
+import {
+	ANTIGRAVITY_EDIT_TOOLS,
+	antigravityToolPath,
+	isPathInsideWorkspaces,
+	matchesAntigravityRule,
+} from "../harnesses/antigravity-permission.ts";
 import type {
 	HarnessDriver,
 	HookDecision,
@@ -220,8 +227,19 @@ export function sessionGrant(
 	suggestions: unknown[],
 	tool = "",
 ): unknown[] | null {
-	const out = suggestions.flatMap((s) => {
+	const out = suggestions.flatMap<unknown>((s) => {
 		const t = (s as { type?: unknown })?.type;
+		if (t === "antigravityRules") {
+			const rules = Array.isArray((s as { rules?: unknown }).rules)
+				? (s as { rules: unknown[] }).rules
+						.filter(
+							(r): r is string =>
+								typeof r === "string" && r.length > 0 && r.length <= 200,
+						)
+						.slice(0, 10)
+				: [];
+			return rules.length ? [{ type: "antigravityRules", rules }] : [];
+		}
 		return (t === "addRules" &&
 			(s as { behavior?: unknown }).behavior === "allow") ||
 			t === "addDirectories" ||
@@ -244,14 +262,19 @@ export function grantRules(grant: unknown[] | null): string[] | null {
 	return grant.flatMap((g) => {
 		const e = g as {
 			type?: string;
-			rules?: { toolName?: string; ruleContent?: string }[];
+			rules?: unknown[];
 			directories?: string[];
 			mode?: string;
 		};
+		if (e.type === "antigravityRules")
+			return (e.rules ?? []).filter((r): r is string => typeof r === "string");
 		if (e.type === "setMode") return [`all edits (${e.mode})`];
 		if (e.type === "addDirectories")
 			return (e.directories ?? []).map((d) => `directory ${d}`);
-		return (e.rules ?? []).map((r) =>
+		return (
+			(e.rules as { toolName?: string; ruleContent?: string }[] | undefined) ??
+			[]
+		).map((r) =>
 			r.ruleContent ? `${r.toolName}(${r.ruleContent})` : String(r.toolName),
 		);
 	});
@@ -291,6 +314,8 @@ export class Approvals {
 	 * `pulsar setup` added `--timeout`, so the app has 540 s (doctor).
 	 */
 	private oldHooks = new Map<string, string>();
+	/** Session-scoped Antigravity rules approved via Allow for session. */
+	private antigravityGrants = new Map<string, Set<string>>();
 
 	constructor(opts: ApprovalsOptions) {
 		this.o = opts;
@@ -427,18 +452,46 @@ export class Approvals {
 	 * are stored with their kind and typed prompt, and the app's answer goes
 	 * back as the hook decision the driver builds.
 	 */
-	request(caller: Caller, req: ApprovalRequest): Promise<HookDecision | null> {
+	async request(
+		caller: Caller,
+		req: ApprovalRequest,
+	): Promise<HookDecision | null> {
 		const agent = this.caller(caller, "approval.request");
 		if (req.hookTimeoutS) this.oldHooks.delete(req.sessionId);
-		else {
+		else if (agent.harness === "claude") {
 			this.oldHooks.delete(req.sessionId);
 			this.oldHooks.set(req.sessionId, agent.id);
 			// Bounded: the oldest session goes first.
 			if (this.oldHooks.size > 500)
 				this.oldHooks.delete(this.oldHooks.keys().next().value!);
 		}
+		if (agent.harness === "antigravity") {
+			const mode =
+				agent.meta.mode ??
+				(agent.meta.acp === "1"
+					? null
+					: await recordedAntigravityMode(agent).catch(() => null));
+			if (mode === "auto") return null;
+			if (mode === "accept-edits" && ANTIGRAVITY_EDIT_TOOLS.has(req.tool)) {
+				const path = antigravityToolPath(req.input);
+				const root = req.cwd ?? agent.cwd;
+				if (path && root && isPathInsideWorkspaces(path, [root], root))
+					return null;
+			}
+			const cached = this.antigravityGrants.get(agent.id);
+			if (cached) {
+				for (const rule of cached) {
+					if (matchesAntigravityRule(rule, req.tool, req.input)) {
+						return {
+							behavior: "allow",
+							updatedPermissions: [{ type: "antigravityRules", rules: [rule] }],
+						};
+					}
+				}
+			}
+		}
 		// Nobody could answer from the app: let the terminal prompt decide at once.
-		if (!this.answerable()) return Promise.resolve(null);
+		if (!this.answerable()) return null;
 		const adapter = this.o.adapter?.(agent) ?? null;
 		let prompt: InteractionPrompt | null = null;
 		try {
@@ -453,8 +506,8 @@ export class Approvals {
 					? INTERACTION_TIMEOUT_MS
 					: this.timeoutMs) - Math.max(0, req.elapsedMs ?? 0);
 		// Asked again after a restart with too little time left to answer.
-		if (req.elapsedMs && timeoutMs < MIN_LEFT_MS) return Promise.resolve(null);
-		return this.open(caller, agent, {
+		if (req.elapsedMs && timeoutMs < MIN_LEFT_MS) return null;
+		const r = await this.open(caller, agent, {
 			id: this.newId(req.promptId, inputHash),
 			kind: prompt?.kind ?? "permission",
 			tool: req.tool,
@@ -468,21 +521,41 @@ export class Approvals {
 			source: "hook",
 			timeoutMs,
 			transcriptPath: req.transcriptPath,
-		}).then((r) => {
-			if (!r) return null;
-			if (r.decision === "answer" && r.answer && prompt && adapter)
-				return adapter.decide(prompt, req.input, r.answer);
-			if (r.decision === "deny")
-				return {
-					behavior: "deny",
-					message: r.note
-						? `Denied from the Pulsar app: ${r.note}`
-						: "Denied from the Pulsar app",
-				};
-			return r.decision === "allow-session" && grant
-				? { behavior: "allow", updatedPermissions: grant }
-				: { behavior: "allow" };
 		});
+		if (!r) return null;
+		if (r.decision === "answer" && r.answer && prompt && adapter)
+			return adapter.decide(prompt, req.input, r.answer);
+		if (r.decision === "deny")
+			return {
+				behavior: "deny",
+				message: r.note
+					? `Denied from the Pulsar app: ${r.note}`
+					: "Denied from the Pulsar app",
+			};
+		if (r.decision === "allow-session" && grant) {
+			if (agent.harness === "antigravity") {
+				const rules = grantRules(grant);
+				if (rules?.length) {
+					if (this.antigravityGrants.size > 500) {
+						const liveIds = new Set(this.o.registry.live().map((a) => a.id));
+						for (const id of this.antigravityGrants.keys())
+							if (!liveIds.has(id)) this.antigravityGrants.delete(id);
+						if (this.antigravityGrants.size > 500)
+							this.antigravityGrants.delete(
+								this.antigravityGrants.keys().next().value!,
+							);
+					}
+					let set = this.antigravityGrants.get(agent.id);
+					if (!set) {
+						set = new Set();
+						this.antigravityGrants.set(agent.id, set);
+					}
+					for (const rule of rules) set.add(rule);
+				}
+			}
+			return { behavior: "allow", updatedPermissions: grant };
+		}
+		return { behavior: "allow" };
 	}
 
 	/**

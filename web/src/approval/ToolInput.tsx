@@ -66,7 +66,13 @@ function DiffView({
 }
 
 function viewFor(tool: string, input: Input): View | null {
-	const path = str(input.file_path) ?? str(input.notebook_path);
+	const path =
+		str(input.file_path) ??
+		str(input.notebook_path) ??
+		str(input.Path) ??
+		str(input.TargetFile) ??
+		str(input.AbsolutePath) ??
+		str(input.path);
 	switch (tool) {
 		case "Bash": {
 			const command = str(input.command);
@@ -75,6 +81,21 @@ function viewFor(tool: string, input: Input): View | null {
 				lead: str(input.description),
 				body: <Code code={command} lang="bash" />,
 				used: ["command", "description"],
+			};
+		}
+		case "run_command": {
+			const command = str(input.CommandLine);
+			if (command === null) return null;
+			const cwd = str(input.Cwd);
+			return {
+				lead: str(input.toolSummary),
+				body: (
+					<>
+						<Code code={command} lang="bash" />
+						{cwd && <PathLine label="In" value={cwd} />}
+					</>
+				),
+				used: ["CommandLine", "toolSummary", "Cwd"],
 			};
 		}
 		case "Edit": {
@@ -91,6 +112,55 @@ function viewFor(tool: string, input: Input): View | null {
 				used: ["file_path", "old_string", "new_string"],
 			};
 		}
+		case "edit_file":
+		case "replace_file_content":
+		case "multi_replace_file_content": {
+			if (!path) return null;
+			const singleBefore = str(input.Target) ?? str(input.TargetContent);
+			const singleAfter =
+				str(input.Replacement) ?? str(input.ReplacementContent);
+			const rawList = Array.isArray(input.Edits)
+				? input.Edits
+				: Array.isArray(input.ReplacementChunks)
+					? input.ReplacementChunks
+					: null;
+			const chunks = rawList
+				?.map((item) => {
+					const obj =
+						item && typeof item === "object"
+							? (item as Record<string, unknown>)
+							: null;
+					const before = str(obj?.Target) ?? str(obj?.TargetContent);
+					const after = str(obj?.Replacement) ?? str(obj?.ReplacementContent);
+					return before !== null && after !== null ? { before, after } : null;
+				})
+				.filter((c): c is { before: string; after: string } => c !== null);
+			const diffs =
+				singleBefore !== null && singleAfter !== null
+					? [{ before: singleBefore, after: singleAfter }]
+					: chunks?.length && chunks.length === rawList?.length
+						? chunks
+						: null;
+			if (!diffs) return null;
+			return {
+				body: (
+					<>
+						<PathLine label="File" value={path} />
+						{diffs.map((d, i) => (
+							<DiffView key={i} path={path} before={d.before} after={d.after} />
+						))}
+					</>
+				),
+				used: [
+					"Path",
+					"TargetFile",
+					"path",
+					...(singleBefore !== null
+						? ["Target", "Replacement", "TargetContent", "ReplacementContent"]
+						: [Array.isArray(input.Edits) ? "Edits" : "ReplacementChunks"]),
+				],
+			};
+		}
 		case "Write": {
 			const content = str(input.content);
 			if (!path || content === null) return null;
@@ -102,6 +172,20 @@ function viewFor(tool: string, input: Input): View | null {
 					</>
 				),
 				used: ["file_path", "content"],
+			};
+		}
+		case "write_file":
+		case "write_to_file": {
+			const content = str(input.Content) ?? str(input.CodeContent);
+			if (!path || content === null) return null;
+			return {
+				body: (
+					<>
+						<PathLine label="New file" value={path} />
+						<DiffView path={path} before="" after={content} />
+					</>
+				),
+				used: ["Path", "TargetFile", "path", "Content", "CodeContent"],
 			};
 		}
 		case "MultiEdit": {
@@ -143,6 +227,14 @@ function viewFor(tool: string, input: Input): View | null {
 			return {
 				body: <PathLine label="File" value={path} />,
 				used: ["file_path", "notebook_path"],
+			};
+		}
+		case "read_file":
+		case "view_file": {
+			if (!path) return null;
+			return {
+				body: <PathLine label="File" value={path} />,
+				used: ["Path", "AbsolutePath", "path"],
 			};
 		}
 		case "WebFetch": {

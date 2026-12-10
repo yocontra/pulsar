@@ -3350,8 +3350,11 @@ export class PulsarService {
 							birth,
 							Number(p.stopExecution),
 						);
-					if (!continueTurn && p.status === "idle")
+					if (!continueTurn && p.status === "idle") {
 						registry.noteNativeTurnStatus(current, "idle");
+						if (registry.wakeRelay(current))
+							void this.router.releaseNextTurn(current);
+					}
 					return stop ? { messages: [], continueTurn } : { messages: [] };
 				}
 				if (pre && p.status === "busy")

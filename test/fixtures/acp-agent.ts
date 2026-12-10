@@ -1124,6 +1124,15 @@ for await (const line of lines) {
 						},
 						options: [
 							{ optionId: "allow", kind: "allow_once", name: "Allow" },
+							...(text.includes("fixture-permission-always")
+								? [
+										{
+											optionId: "allow-session",
+											kind: "allow_always" as const,
+											name: "Always allow in session",
+										},
+									]
+								: []),
 							{ optionId: "deny", kind: "reject_once", name: "Deny" },
 						],
 					},

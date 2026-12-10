@@ -393,6 +393,13 @@ const endsWithMarker = (handler: unknown, marker: string) => {
 	return typeof command === "string" && command.trimEnd().endsWith(marker);
 };
 
+const hasHookMarker = (handler: unknown, marker: string) => {
+	const command = getPath(handler, ["command"]);
+	if (typeof command !== "string") return false;
+	const trimmed = command.trimEnd();
+	return trimmed.endsWith(marker) || trimmed.includes(`${marker} `);
+};
+
 /**
  * Read-only: true when `<group>.<event>` holds exactly one handler with
  * `marker` and it equals `hook`, so `updateNamedHook` has nothing to fix.
@@ -428,7 +435,7 @@ export function namedToolHookIsCurrent(
 		const list = getPath(g, ["hooks"]);
 		return Array.isArray(list)
 			? list
-					.filter((h) => endsWithMarker(h, marker))
+					.filter((h) => hasHookMarker(h, marker))
 					.map((h) => ({ h, matcher: getPath(g, ["matcher"]) }))
 			: [];
 	});
@@ -462,10 +469,7 @@ export function updateNamedToolHook(
 		throw new Error(`Expected a group list for ${group}.${event} in ${file}`);
 	const groups: unknown[] = existing ? [...existing] : [];
 	let changed = false;
-	const matchesMarker = (handler: unknown) => {
-		const command = getPath(handler, ["command"]);
-		return typeof command === "string" && command.trimEnd().endsWith(marker);
-	};
+	const matchesMarker = (handler: unknown) => hasHookMarker(handler, marker);
 	for (let gi = groups.length - 1; gi >= 0; gi--) {
 		const g = groups[gi];
 		if (!record(g)) continue;
@@ -495,7 +499,14 @@ export function updateNamedToolHook(
 	if (!changed) return;
 	// Avoid writing if the serialized event list matches the original (e.g. idempotent setup).
 	if (JSON.stringify(existing ?? []) === JSON.stringify(groups)) return;
-	editJson(file, path, groups.length ? groups : undefined);
+	if (groups.length) {
+		editJson(file, path, groups);
+		return;
+	}
+	const otherEvents = entry
+		? Object.keys(entry as Record<string, unknown>).filter((k) => k !== event)
+		: [];
+	editJson(file, otherEvents.length ? path : [group], undefined);
 }
 
 export function undoAction(undo: Undo) {

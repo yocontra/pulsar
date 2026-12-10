@@ -71,21 +71,36 @@ export async function antigravityBinding(
 			return null;
 		pid = matches[0]![0];
 	}
-	const [actual, birth] = await Promise.all([
+	const [presence, birth] = await Promise.all([
 		antigravityProcess(pid, true, "user"),
 		processStart(pid),
 	]);
-	if (!actual.sessionId || !actual.cwd || !birth || !owns(actual.sessionId))
-		return null;
-	return {
-		pid,
-		birth,
-		sessionId,
-		cwd: actual.cwd,
-		...(actual.sessionId !== sessionId
-			? { rootSessionId: actual.sessionId }
-			: {}),
-	};
+	const actual = presence.sessionId
+		? presence
+		: await antigravityProcess(pid, false, "user");
+	if (!actual.sessionId || !actual.cwd || !birth) return null;
+	if (owns(actual.sessionId)) {
+		return {
+			pid,
+			birth,
+			sessionId,
+			cwd: actual.cwd,
+			...(actual.sessionId !== sessionId
+				? { rootSessionId: actual.sessionId }
+				: {}),
+		};
+	}
+	if (
+		antigravityChildOf(antigravityConversations(), sessionId, actual.sessionId)
+	) {
+		return {
+			pid,
+			birth,
+			sessionId,
+			cwd: actual.cwd,
+		};
+	}
+	return null;
 }
 
 /** The host supplies agentapi and its credentials. They stay in this process tree. */
@@ -256,18 +271,24 @@ function handleAntigravityWake(
 	});
 }
 
-export async function serveAntigravityWake(b: NativeBinding) {
+export async function serveAntigravityWake(
+	b: NativeBinding,
+	onReady?: (ok: boolean, error?: string) => void,
+) {
 	const client = new DaemonClient();
 	const root = b.rootSessionId ?? b.sessionId;
 	if (
 		b.rootSessionId &&
 		process.env.ANTIGRAVITY_CONVERSATION_ID !== b.sessionId
-	)
+	) {
+		onReady?.(true);
 		return;
+	}
 	let cachedProcess: {
 		at: number;
 		status: "active" | "unavailable";
 	} | null = null;
+	let goneStreak = 0;
 	let pendingState: Promise<"active" | "gone" | "unavailable"> | null = null;
 	const probe = async (): Promise<"active" | "gone" | "unavailable"> => {
 		if (!pidAlive(b.pid)) {
@@ -279,6 +300,7 @@ export async function serveAntigravityWake(b: NativeBinding) {
 			return cachedProcess.status;
 		const birth = await processStart(b.pid);
 		if (!birth) {
+			goneStreak = 0;
 			cachedProcess = { at: Date.now(), status: "unavailable" };
 			return "unavailable";
 		}
@@ -286,15 +308,26 @@ export async function serveAntigravityWake(b: NativeBinding) {
 			cachedProcess = null;
 			return "gone";
 		}
-		const { sessionId } = await antigravityProcess(b.pid, !!b.rootSessionId);
+		const primary = await antigravityProcess(b.pid, !!b.rootSessionId);
+		const { sessionId } =
+			primary.sessionId || b.rootSessionId
+				? primary
+				: await antigravityProcess(b.pid, false);
 		if (!sessionId) {
+			goneStreak = 0;
 			cachedProcess = { at: Date.now(), status: "unavailable" };
 			return "unavailable";
 		}
-		if (sessionId !== root) {
+		if (
+			sessionId !== root &&
+			!antigravityChildOf(antigravityConversations(), root, sessionId)
+		) {
+			goneStreak++;
 			cachedProcess = null;
-			return "gone";
+			if (goneStreak >= 3) return "gone";
+			return "unavailable";
 		}
+		goneStreak = 0;
 		cachedProcess = { at: Date.now(), status: "active" };
 		return "active";
 	};
@@ -320,14 +353,18 @@ export async function serveAntigravityWake(b: NativeBinding) {
 	const connect = () => connectAntigravityRelay(client, b, current);
 	try {
 		await connect();
+		onReady?.(true);
 	} catch (error) {
 		// The first hello may race daemon scanning. Existing root behavior is
 		// unchanged and duplicate workers always relinquish the connection.
 		if (
 			!b.rootSessionId ||
 			(error as { code?: string }).code !== "native_wake_parent_pending"
-		)
+		) {
+			onReady?.(false, error instanceof Error ? error.message : String(error));
 			throw error;
+		}
+		onReady?.(true);
 	}
 	// The relay lives exactly as long as this conversation and reconnects after daemon upgrades.
 	let checking = false;

@@ -7,39 +7,30 @@ import {
 } from "./harnesses/antigravity-wake.ts";
 import type { PublicAgent } from "./types.ts";
 
+function detachWorker(worker: ReturnType<typeof fork>) {
+	if (worker.connected) {
+		try {
+			worker.disconnect();
+		} catch {}
+	}
+	const channel = worker.channel as { unref?: () => void } | undefined;
+	if (typeof channel?.unref === "function") channel.unref();
+	worker.unref();
+}
+
 /** Only the session that owns a native host connection starts a wake worker. */
 export async function startNativeWake(
 	harness: string,
 	sessionId: string | null,
 	existing?: NativeBinding,
-): Promise<void> {
+	waitReady = false,
+): Promise<boolean> {
 	if (
 		harness !== "antigravity" ||
 		!sessionId ||
 		!process.env.ANTIGRAVITY_LS_ADDRESS
 	)
-		return;
-	const client = new DaemonClient();
-	try {
-		await client.connect(false);
-		const agents = await client.call<PublicAgent[]>(
-			"list",
-			{ selector: `${harness}:${sessionId}` },
-			500,
-		);
-		if (
-			agents.some(
-				(a) =>
-					a.id === `${harness}:${sessionId}` &&
-					a.capabilities?.childWake === true,
-			)
-		)
-			return;
-	} catch {
-		/* The worker can reconnect to a restarting daemon. */
-	} finally {
-		client.close();
-	}
+		return false;
 	const binding = existing ?? (await antigravityBinding(sessionId));
 	if (
 		!binding ||
@@ -47,30 +38,113 @@ export async function startNativeWake(
 		(binding.rootSessionId &&
 			process.env.ANTIGRAVITY_CONVERSATION_ID !== sessionId)
 	)
-		return;
+		return false;
+	const expectedId = binding.rootSessionId
+		? `${harness}:${binding.rootSessionId}/sub:${sessionId}`
+		: `${harness}:${sessionId}`;
+	const client = new DaemonClient();
+	try {
+		await client.connect(false);
+		const agents = await client.call<PublicAgent[]>(
+			"list",
+			{ selector: expectedId },
+			500,
+		);
+		if (
+			agents.some(
+				(a) =>
+					a.id === expectedId &&
+					(binding.rootSessionId
+						? a.capabilities?.wake === true
+						: a.capabilities?.childWake === true),
+			)
+		)
+			return true;
+	} catch {
+		/* The worker can reconnect to a restarting daemon. */
+	} finally {
+		client.close();
+	}
 	const worker = fork(process.argv[1]!, ["worker", "native-wake"], {
 		detached: true,
 		stdio: ["ignore", "ignore", "ignore", "ipc"],
 		execArgv: [],
 	});
 	worker.on("error", () => {});
-	await new Promise<void>((resolve, reject) =>
-		worker.send({ harness, binding }, (err) => (err ? reject(err) : resolve())),
-	);
-	worker.channel?.unref();
-	worker.unref();
+	if (!waitReady) {
+		const sent = await new Promise<boolean>((resolve) =>
+			worker.send({ harness, binding, waitReady: false }, (err) =>
+				resolve(!err),
+			),
+		);
+		detachWorker(worker);
+		return sent;
+	}
+	let settled = false;
+	const connected = await new Promise<boolean>((resolve) => {
+		const timer = setTimeout(() => finish(false), 3_000);
+		timer.unref();
+		const finish = (ok: boolean) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			resolve(ok);
+		};
+		worker.once("error", () => finish(false));
+		worker.once("exit", () => finish(false));
+		worker.once("message", (msg: unknown) => {
+			const ok =
+				msg !== null &&
+				typeof msg === "object" &&
+				(msg as { ok?: unknown }).ok === true;
+			finish(ok);
+		});
+		worker.send({ harness, binding, waitReady: true }, (err) => {
+			if (err) finish(false);
+		});
+	});
+	detachWorker(worker);
+	return connected;
 }
 
 export async function runNativeWakeWorker(): Promise<void> {
-	const packet = await new Promise<{ harness: string; binding: NativeBinding }>(
-		(resolve, reject) => {
-			process.once("message", resolve);
-			process.once("disconnect", () =>
-				reject(new Error("Native wake session closed.")),
-			);
-		},
-	);
-	process.disconnect?.();
-	if (packet?.harness !== "antigravity" || !packet.binding) return;
-	await serveAntigravityWake(packet.binding);
+	const packet = await new Promise<{
+		harness: string;
+		binding: NativeBinding;
+		waitReady?: boolean;
+	}>((resolve, reject) => {
+		process.once("message", resolve);
+		process.once("disconnect", () =>
+			reject(new Error("Native wake session closed.")),
+		);
+	});
+	if (packet?.harness !== "antigravity" || !packet.binding) {
+		if (process.connected) {
+			try {
+				process.disconnect();
+			} catch {}
+		}
+		return;
+	}
+	if (!packet.waitReady) {
+		if (process.connected) {
+			try {
+				process.disconnect();
+			} catch {}
+		}
+		await serveAntigravityWake(packet.binding);
+		return;
+	}
+	await serveAntigravityWake(packet.binding, (ok, error) => {
+		if (process.connected) {
+			try {
+				process.send?.({ ok, ...(error ? { error } : {}) });
+			} catch {}
+		}
+		if (process.connected) {
+			try {
+				process.disconnect();
+			} catch {}
+		}
+	});
 }

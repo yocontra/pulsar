@@ -614,13 +614,27 @@ export const antigravity: HarnessDriver = {
 			pid <= 1
 		)
 			return null;
-		const [native, actual] = await Promise.all([
+		const [native, presence] = await Promise.all([
 			nativeAntigravityPid(pid),
 			antigravityProcess(pid, true, "user"),
 		]);
-		return native && actual.sessionId === sessionId
-			? { cwd: actual.cwd }
-			: null;
+		if (!native) return null;
+		const actual = presence.sessionId
+			? presence
+			: await antigravityProcess(pid, false, "user");
+		if (actual.sessionId === sessionId) return { cwd: actual.cwd };
+		if (actual.sessionId) {
+			const { antigravityChildOf } = await import("./antigravity-children.ts");
+			if (
+				antigravityChildOf(
+					antigravityConversations(),
+					sessionId,
+					actual.sessionId,
+				)
+			)
+				return { cwd: actual.cwd };
+		}
+		return null;
 	},
 	scan: {
 		intervalMs: 20_000,

@@ -48,12 +48,19 @@ export async function antigravitySessionHook(
 		pre = input.hookEventName === "PreInvocation";
 		preTool = input?.hookEventName === "PreToolUse";
 		const end = input.hookEventName === "Stop";
+		// Protojson omits default proto3 values (`0`, `false`, `""`).
+		const invocationNum =
+			pre && input.invocationNum === undefined ? 0 : input.invocationNum;
+		const executionNum =
+			end && input.executionNum === undefined ? 0 : input.executionNum;
+		const continuationInactive =
+			input.continuationActive === false ||
+			input.continuationActive === undefined;
+		const noError = input.error === "" || input.error === undefined;
 		const status =
-			pre &&
-			Number.isSafeInteger(input.invocationNum) &&
-			input.invocationNum >= 0
+			pre && Number.isSafeInteger(invocationNum) && invocationNum >= 0
 				? "busy"
-				: end && input.fullyIdle === true && input.continuationActive === false
+				: end && input.fullyIdle === true && continuationInactive
 					? "idle"
 					: undefined;
 		const interrupted =
@@ -64,13 +71,13 @@ export async function antigravitySessionHook(
 				input.terminationReason !== "NO_TOOL_CALL") ||
 				(typeof input.error === "string" && input.error !== ""));
 		const stop =
-			input.hookEventName === "Stop" &&
+			end &&
 			input.terminationReason === "NO_TOOL_CALL" &&
 			input.fullyIdle === true &&
-			input.continuationActive === false &&
-			input.error === "" &&
-			Number.isSafeInteger(input.executionNum) &&
-			input.executionNum >= 0;
+			continuationInactive &&
+			noError &&
+			Number.isSafeInteger(executionNum) &&
+			executionNum >= 0;
 		if (
 			(start || afterInvocation || pre || end || preTool) &&
 			typeof input.conversationId === "string" &&
@@ -86,7 +93,7 @@ export async function antigravitySessionHook(
 							{
 								protocol: PROTOCOL_VERSION,
 								nativeHookIdle: {
-									startsTurn: pre && input.invocationNum === 0,
+									startsTurn: pre && invocationNum === 0,
 									preTool: preTool || undefined,
 									status,
 									pid: parent,
@@ -106,7 +113,12 @@ export async function antigravitySessionHook(
 				binding.rootSessionId !== input.rootConversationId;
 			if (binding && !rootMismatch) {
 				if (!end && !preTool)
-					await startNativeWake("antigravity", binding.sessionId, binding);
+					await startNativeWake(
+						"antigravity",
+						binding.sessionId,
+						binding,
+						start,
+					);
 				const { agent } = await client.call<{ agent: { id: string } }>(
 					"hello",
 					{
@@ -159,14 +171,14 @@ export async function antigravitySessionHook(
 							status,
 							...(interrupted && { interrupted: true }),
 							initialNumSteps: input.initialNumSteps,
-							invocationNum: input.invocationNum,
-							first: start || (pre && input.invocationNum === 0),
+							invocationNum,
+							first: pre && invocationNum === 0,
 							...(pre &&
-							Number.isSafeInteger(input.invocationNum) &&
-							input.invocationNum >= 0
-								? { invocation: input.invocationNum }
+							Number.isSafeInteger(invocationNum) &&
+							invocationNum >= 0
+								? { invocation: invocationNum }
 								: {}),
-							...(stop ? { stopExecution: input.executionNum } : {}),
+							...(stop ? { stopExecution: executionNum } : {}),
 							hookRevision: config?.installed ? config.revision : undefined,
 						},
 						remaining(),

@@ -2059,9 +2059,13 @@ class Bridge {
 		const cancelled = { outcome: { outcome: "cancelled" } } as const;
 		const ids = new Set(request.options.map((option) => option.optionId));
 		if (signal.aborted || ids.size !== request.options.length) return cancelled;
-		const allow = request.options.find(
+		const allowOnce = request.options.find(
 			(option) => option.kind === "allow_once",
 		);
+		const allowAlways = request.options.find(
+			(option) => option.kind === "allow_always",
+		);
+		const allow = allowOnce ?? allowAlways;
 		const deny = request.options.find(
 			(option) => option.kind === "reject_once",
 		);
@@ -2134,6 +2138,7 @@ class Bridge {
 				pending?.title ??
 				request.toolCall.kind ??
 				"ACP tool",
+			sessionRules: allowAlways ? [allowAlways.name] : null,
 			input: {
 				arguments: args,
 				option: allow.name,
@@ -2141,6 +2146,8 @@ class Bridge {
 			},
 		});
 		if (signal.aborted || turn.cancelled) return cancelled;
+		if (result?.decision === "allow-session" && allowAlways)
+			return select(allowAlways.optionId);
 		if (result?.decision === "allow-once") return select(allow.optionId);
 		return deny ? select(deny.optionId) : cancelled;
 	}
@@ -2172,7 +2179,7 @@ class Bridge {
 		turn: Turn,
 		signal: AbortSignal,
 		request: Pick<InteractionRequest, "kind" | "tool"> &
-			Partial<Pick<InteractionRequest, "input" | "prompt">>,
+			Partial<Pick<InteractionRequest, "input" | "prompt" | "sessionRules">>,
 	): Promise<InteractionResult | null> {
 		if (
 			signal.aborted ||
