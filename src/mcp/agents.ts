@@ -24,8 +24,8 @@ import type { PublicAgent } from "../types.ts";
 import { MAX_BLOCK_SECONDS } from "../types.ts";
 import { type McpToolCtx, type PulsarToolSession, text } from "./shared.ts";
 
-export function registerAgentTools(ctx: McpToolCtx) {
-	const { withInboxNote, waitReply, tool } = ctx;
+export function registerAgentReadTools(ctx: McpToolCtx) {
+	const { withInboxNote, tool } = ctx;
 	/** `who`: answers from the registry and session logs; wakes nobody. */
 	async function lookup(
 		s: PulsarToolSession,
@@ -46,44 +46,6 @@ export function registerAgentTools(ctx: McpToolCtx) {
 			...(sel ? { selector: sel } : {}),
 		});
 		return withInboxNote(s, askText(r));
-	}
-
-	/** Sends a question and blocks for the first reply (`ask`). */
-
-	function formatIdentity(a: PublicAgent, unread: number) {
-		// Only what is set, and the defaults (accept, push) left out.
-		const explicitActivity = a.activitySource === "tool" ? null : a.activity;
-		const liveDoing = a.activitySource === "tool" ? a.activity : null;
-		const fields: [string, string | null | undefined][] = [
-			["harness", a.harness],
-			["model", a.model],
-			["activity", explicitActivity],
-			["doing", liveDoing],
-			["project", a.project],
-			["branch", a.branch],
-			["tags", a.tags.join(", ")],
-			["handed-off", a.handedOffTo ? `to ${a.handedOffTo}` : null],
-			["inbound", a.inbound === "accept" ? null : a.inbound],
-			["reach", a.reach === "push" ? null : a.reach],
-			["unread", String(unread)],
-		];
-		return text(
-			[
-				`You are ${agentAddr(a.name)} (${agentAddr(a.id)})`,
-				...fields.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`),
-			].join("\n"),
-		);
-	}
-
-	/** Your identity: name, id, tags, unread count. */
-	async function identity(s: PulsarToolSession) {
-		const r = await s.call<{ agent: PublicAgent; unread: number }>("whoami");
-		s.me = r.agent;
-		if (s.unread !== undefined) {
-			s.unread = r.unread;
-			s.unreadAt = Date.now();
-		}
-		return formatIdentity(r.agent, r.unread);
 	}
 
 	tool<{
@@ -248,6 +210,46 @@ export function registerAgentTools(ctx: McpToolCtx) {
 			return withInboxNote(s, r.text);
 		},
 	);
+}
+
+export function registerAgentSessionTools(ctx: McpToolCtx) {
+	const { waitReply, tool } = ctx;
+
+	function formatIdentity(a: PublicAgent, unread: number) {
+		// Only what is set, and the defaults (accept, push) left out.
+		const explicitActivity = a.activitySource === "tool" ? null : a.activity;
+		const liveDoing = a.activitySource === "tool" ? a.activity : null;
+		const fields: [string, string | null | undefined][] = [
+			["harness", a.harness],
+			["model", a.model],
+			["activity", explicitActivity],
+			["doing", liveDoing],
+			["project", a.project],
+			["branch", a.branch],
+			["tags", a.tags.join(", ")],
+			["handed-off", a.handedOffTo ? `to ${a.handedOffTo}` : null],
+			["inbound", a.inbound === "accept" ? null : a.inbound],
+			["reach", a.reach === "push" ? null : a.reach],
+			["unread", String(unread)],
+		];
+		return text(
+			[
+				`You are ${agentAddr(a.name)} (${agentAddr(a.id)})`,
+				...fields.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`),
+			].join("\n"),
+		);
+	}
+
+	/** Your identity: name, id, tags, unread count. */
+	async function identity(s: PulsarToolSession) {
+		const r = await s.call<{ agent: PublicAgent; unread: number }>("whoami");
+		s.me = r.agent;
+		if (s.unread !== undefined) {
+			s.unread = r.unread;
+			s.unreadAt = Date.now();
+		}
+		return formatIdentity(r.agent, r.unread);
+	}
 
 	tool<{ for?: string; timeout_seconds?: number }>(
 		"wait",

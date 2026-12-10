@@ -2631,7 +2631,7 @@ export class PulsarService {
 		caller: Caller,
 		reg: Registration,
 	): Promise<Agent> {
-		return bindAntigravityChildWakeRpc(this.hooksRpcCtx, caller, reg);
+		return await bindAntigravityChildWakeRpc(this.hooksRpcCtx, caller, reg);
 	}
 
 	/** A native MCP connection speaks as a child after the harness verifies its lineage. */
@@ -2639,7 +2639,7 @@ export class PulsarService {
 		caller: Caller,
 		reg: Registration,
 	): Promise<Agent | null> {
-		return bindNativeChildRpc(this.hooksRpcCtx, caller, reg);
+		return await bindNativeChildRpc(this.hooksRpcCtx, caller, reg);
 	}
 
 	registerAgent(caller: Caller, reg: Registration) {
@@ -3281,7 +3281,7 @@ export class PulsarService {
 				);
 			}
 			case "kimi.send.confirm":
-				return handleKimiKapRpc(this, caller, p);
+				return await handleKimiKapRpc(this, caller, p);
 			case "acp.tool.bind":
 			case "acp.pi.steer":
 			case "acp.steer":
@@ -3289,14 +3289,19 @@ export class PulsarService {
 			case "acp.notice":
 			case "pi.child":
 			case "acp.children":
-				return handleAcpBindRpc(this.acpBindRpcCtx, method, caller, p);
+				return await handleAcpBindRpc(this.acpBindRpcCtx, method, caller, p);
 			case "claude.subagent.bind":
 			case "native.hook.continue":
 			case "native.hook.collect":
 			case "claude.turn.observe":
 			case "claude.subagent.collect":
 			case "claude.subagent.confirm":
-				return handleAntigravityHookRpc(this.hooksRpcCtx, method, caller, p);
+				return await handleAntigravityHookRpc(
+					this.hooksRpcCtx,
+					method,
+					caller,
+					p,
+				);
 			case "approval.request": {
 				// Stopping (an upgrade, a restart): the hook asks the next daemon.
 				if (this.approvals.stopping) return { decision: null, retry: true };
@@ -3431,7 +3436,7 @@ export class PulsarService {
 			case "guardrails.list":
 			case "guardrails.add":
 			case "guardrails.remove":
-				return handleManageRpc(this.manageRpcCtx, method, caller, p);
+				return await handleManageRpc(this.manageRpcCtx, method, caller, p);
 		}
 	}
 
@@ -3444,7 +3449,12 @@ export class PulsarService {
 		path: string;
 		expiresAt: number;
 	}> {
-		return releaseHitlSecretFromApp(this.manageRpcCtx, principal, id, value);
+		return await releaseHitlSecretFromApp(
+			this.manageRpcCtx,
+			principal,
+			id,
+			value,
+		);
 	}
 
 	/**

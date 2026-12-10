@@ -1,5 +1,8 @@
 import type { WaitAnswer } from "./format.ts";
-import { registerAgentTools } from "./mcp/agents.ts";
+import {
+	registerAgentReadTools,
+	registerAgentSessionTools,
+} from "./mcp/agents.ts";
 import { registerControlTools } from "./mcp/control.ts";
 import { registerCoordinationTools } from "./mcp/coordination.ts";
 import { registerMessagingTools } from "./mcp/messaging.ts";
@@ -155,8 +158,9 @@ export function registerPulsarTools(
 		waitReply,
 		priority,
 	};
-	registerAgentTools(ctx);
+	registerAgentReadTools(ctx);
 	registerMessagingTools(ctx);
+	registerAgentSessionTools(ctx);
 	registerControlTools(ctx);
 	registerCoordinationTools(ctx);
 }

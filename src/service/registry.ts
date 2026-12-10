@@ -159,7 +159,7 @@ export class Registry {
 
 	/** Combined cache version across local registry, sessions, sharing, store, and federation pool. */
 	get stateVersion(): string {
-		return `${this._version}:${this.sessions.version}:${this.sharedVersion()}:${this.pool?.version() ?? 0}`;
+		return `${this._version}:${this.sessions.version}:${this.sharedVersion()}:${this.pool?.version?.() ?? 0}`;
 	}
 
 	/** Set when the service stops: a scan or refresh still in flight changes nothing. */

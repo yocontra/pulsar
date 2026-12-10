@@ -78,7 +78,6 @@ export class Session implements PulsarToolSession {
 	unread: number | null = null;
 	unreadAt = 0;
 	private lastUsed = Date.now();
-	private lastRefreshAt = 0;
 	/** Calls still running (a long `wait` or `ask` keeps the session in use). */
 	private inflight = 0;
 	private connecting: Promise<void> | null = null;
@@ -214,8 +213,6 @@ export class Session implements PulsarToolSession {
 		const ident = identFor(reg.harness);
 		// The process moved to another session (Claude's /resume, /clear).
 		if (reg.sessionId && reg.role === "mcp" && ident?.currentSession) {
-			if (Date.now() - this.lastRefreshAt < 5_000) return;
-			this.lastRefreshAt = Date.now();
 			const now = await ident.currentSession(reg);
 			if (now && now !== reg.sessionId) {
 				debug(`session switched: ${reg.sessionId} -> ${now}`);

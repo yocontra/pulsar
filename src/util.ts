@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
 	chmod,
 	mkdir,
@@ -177,7 +176,7 @@ export async function writeFileAtomic(
 			: { recursive: true },
 	);
 	const mode = opts?.mode ?? 0o600;
-	const tmp = `${path}.tmp-${process.pid}-${randomUUID()}`;
+	const tmp = `${path}.tmp-${process.pid}-${crypto.randomUUID()}`;
 	try {
 		await writeFile(tmp, data, {
 			mode,
