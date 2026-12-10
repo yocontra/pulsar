@@ -30,6 +30,7 @@ import type { Mailbox } from "../mailbox.ts";
 import type { Registry } from "../registry.ts";
 import type { SchedulesService } from "../schedules.ts";
 import { clampInt } from "../util.ts";
+import type { Waiters } from "../waiters.ts";
 import type { WorkflowsService } from "../workflows.ts";
 import { detectRepoScripts } from "../workspace-detect.ts";
 
@@ -42,6 +43,7 @@ export interface ManageRpcCtx {
 	hitl: HitlService;
 	guardrails: GuardrailsService;
 	mailbox: Mailbox;
+	waiters: Waiters;
 	machine: string;
 	serviceMode: boolean;
 	onShutdown(): void;
@@ -420,9 +422,44 @@ export async function handleManageRpc(
 			);
 		case "lanes.claim": {
 			const c = callerIdent(caller, ctx.registry);
-			return ctx.lanes.claimWithContext(stripLane(String(p.slug ?? "")), c, {
-				...(typeof p.leaseSec === "number" ? { leaseSec: p.leaseSec } : {}),
-			});
+			const slug = stripLane(String(p.slug ?? ""));
+			const leaseSec = typeof p.leaseSec === "number" ? p.leaseSec : undefined;
+			const waitSeconds =
+				typeof p.waitSeconds === "number"
+					? clampInt(p.waitSeconds, 0, 0, 300)
+					: 0;
+			if (waitSeconds <= 0) {
+				return ctx.lanes.claimWithContext(slug, c, {
+					...(leaseSec !== undefined ? { leaseSec } : {}),
+				});
+			}
+			const deadline = Date.now() + waitSeconds * 1000;
+			while (true) {
+				const res = ctx.lanes.claimWithContext(slug, c, {
+					...(leaseSec !== undefined ? { leaseSec } : {}),
+					allowMissing: true,
+				});
+				if (res.task || res.context?.laneStatus === "completed") return res;
+				const remainingMs = deadline - Date.now();
+				if (remainingMs <= 0 || caller.closed.aborted) return res;
+				const ev = (await ctx.waiters.add(
+					caller,
+					c.id,
+					"lane",
+					slug,
+					remainingMs,
+					undefined,
+					undefined,
+					"ready",
+				)) as { event?: string };
+				if (ev.event === "closed") return res;
+				if (ev.event === "timeout") {
+					return ctx.lanes.claimWithContext(slug, c, {
+						...(leaseSec !== undefined ? { leaseSec } : {}),
+						allowMissing: true,
+					});
+				}
+			}
 		}
 		case "lanes.heartbeat":
 			return {
@@ -442,6 +479,10 @@ export async function handleManageRpc(
 					claimNext: p.claimNext === true,
 					ownerName: c.name,
 					...(typeof p.leaseSec === "number" ? { leaseSec: p.leaseSec } : {}),
+					...(typeof p.commitSha === "string"
+						? { commitSha: p.commitSha }
+						: {}),
+					...(typeof p.branch === "string" ? { branch: p.branch } : {}),
 				},
 			);
 		}
@@ -771,6 +812,10 @@ export async function manageLanesFromApp(
 					claimNext: p.claimNext === true,
 					ownerName: caller.name,
 					...(typeof p.leaseSec === "number" ? { leaseSec: p.leaseSec } : {}),
+					...(typeof p.commitSha === "string"
+						? { commitSha: p.commitSha }
+						: {}),
+					...(typeof p.branch === "string" ? { branch: p.branch } : {}),
 				},
 			);
 		case "fail":

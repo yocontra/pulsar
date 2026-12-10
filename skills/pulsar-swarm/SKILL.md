@@ -27,16 +27,16 @@ See the full architecture and worked recipes in [docs/swarm.md](../../docs/swarm
    Record every worktree path, branch name, spawned agent id (`agent:<id>`), room slug, lane slug, and schedule id created so every temporary resource is archived/cleaned up on exit.
 
 4. **Spawn Isolated Workers (`manage_agent`)**
-   - Spawn each specialist in its own worktree (`action="spawn" worktree=true copy_env=true machine="auto"` or target machine).
-   - Direct workers to pull from the queue (`lane action="claim" slug=<slug>`): one `claim` returns the task, owned `files`, lane `goal`, pinned room contract, and upstream `deps` results in a single turn.
-   - Workers extend leases on long runs (`heartbeat`), call `lane action="complete" claim_next=true` to chain directly into the next ready task, and never modify files outside their claimed task.
+   - Spawn Coordinator and workers concurrently at `t=0` when running Wave 0 interfaces in parallel, with each specialist in its own worktree (`action="spawn" worktree=true copy_env=true machine="auto"` or target machine).
+   - Direct workers to pull from the queue (`lane action="claim" slug=<slug> wait_seconds=120`): one blocking `claim` waits if Wave 0 isn't ready yet, returns immediately with `lane_status="completed"` if no work remains, or returns the task, owned `files`, lane `goal`, pinned room contract, and upstream `deps` results in a single turn.
+   - Workers extend leases on long runs (`heartbeat`), call `lane action="complete" claim_next=true commit_sha=<sha> branch=<branch>` to chain directly into the next ready task, and never modify files outside their claimed task. Dead/disconnected agents auto-requeue their leases.
    - Only run an LLM integration repair pass after branch merges if `tsc`/tests fail; when clean, close out the final task directly.
    - Do **not** commit `pulsar.json` or scratch config files into the project repository.
 
 5. **Attach Monitor Heartbeat & Avoid Polling (`schedule` + `wait`)**
    - Create a lane heartbeat so crashed workers release expired leases automatically:
      `schedule action="create" kind="heartbeat" interval_sec=120 target="lane:<slug>" prompt="Reclaim expired leases and report stalled tasks."`
-   - Never run `sleep` loops. Block with `wait` (`for="lane:<slug>"`, `for="room:swarm-<name>"`, `for="idle:agent:<id>"`, or `send ... await_reply=true`).
+   - Never run `sleep` loops. Block with `lane action="claim" wait_seconds=120` or `wait` (`for="lane:<slug>:ready"`, `for="lane:<slug>:done"`, `for="room:swarm-<name>"` which defaults to future posts `after_now=true`, `for="idle:agent:<id>"`, or `send ... await_reply=true`; pass `wake=true` on room posts when sleepers/members should wake).
    - Check `list_agents view="overlaps"` before opening or merging PRs.
 
 6. **Adversarial Cross-Harness Review & GitHub Landing**

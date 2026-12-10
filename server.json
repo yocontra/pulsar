@@ -8,12 +8,12 @@
 		"source": "github",
 		"id": "1460848622"
 	},
-	"version": "2.4.1",
+	"version": "2.4.2",
 	"packages": [
 		{
 			"registryType": "npm",
 			"identifier": "pulsar",
-			"version": "2.4.1",
+			"version": "2.4.2",
 			"transport": {
 				"type": "stdio"
 			},
