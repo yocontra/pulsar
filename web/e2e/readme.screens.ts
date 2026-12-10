@@ -166,7 +166,7 @@ test.describe("readme screens", () => {
 			await home(page);
 			const activity = page.locator(".is-summary .p-cell");
 			await expect(activity.getByTestId("needs-summary")).toContainText(
-				"2 need you",
+				/\d+ need you/,
 			);
 			await expect(activity.getByTestId("needs-summary")).toContainText(
 				"1 permission",

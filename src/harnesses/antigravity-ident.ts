@@ -36,14 +36,13 @@ export function antigravityFiles(output: string, directory: string) {
 		if (!/^n(?:\/|[A-Za-z]:[\\/])/.test(line)) continue;
 		const path = norm(line.slice(1));
 		if (fd === "cwd") cwd = path;
+		if (!/^\d+$/.test(fd)) continue;
+		const folder = posix.dirname(path);
 		if (
-			(fd === "1" || fd === "2") &&
-			posix.dirname(path) === logDir &&
+			folder === logDir &&
 			/^cli-\d{8}_\d{6}\.log$/.test(posix.basename(path))
 		)
 			logs.add(path);
-		if (!/^\d+$/.test(fd)) continue;
-		const folder = posix.dirname(path);
 		const store = posix.dirname(folder);
 		// A conversation database or presence lock scopes the process to its native store.
 		if (
@@ -79,6 +78,43 @@ export function antigravityFiles(output: string, directory: string) {
 			!stores.has(root) &&
 			logs.size === 0 && { foreignStore: true }),
 	};
+}
+
+/** Prioritizes FD 1/2 stdio logs ahead of higher-FD logs opened later. */
+export function antigravityLogCandidates(
+	output: string,
+	directory: string,
+): string[] {
+	const norm = (p: string) => p.replaceAll("\\", "/");
+	const logDir = posix.join(posix.dirname(norm(directory)), "log");
+	let fd = "";
+	const stdioLogs = new Set<string>();
+	const otherLogs = new Set<string>();
+	for (const line of output.split("\n")) {
+		if (line.startsWith("f")) fd = line.slice(1);
+		if (!/^n(?:\/|[A-Za-z]:[\\/])/.test(line)) continue;
+		if (!/^\d+$/.test(fd)) continue;
+		const path = norm(line.slice(1));
+		if (
+			posix.dirname(path) === logDir &&
+			/^cli-\d{8}_\d{6}\.log$/.test(posix.basename(path))
+		) {
+			if (fd === "1" || fd === "2") stdioLogs.add(path);
+			else otherLogs.add(path);
+		}
+	}
+	const sortNewest = (items: Set<string>) =>
+		[...items].sort((a, b) =>
+			posix.basename(b).localeCompare(posix.basename(a)),
+		);
+	const out: string[] = [];
+	const seen = new Set<string>();
+	for (const path of [...sortNewest(stdioLogs), ...sortNewest(otherLogs)]) {
+		if (seen.has(path)) continue;
+		seen.add(path);
+		out.push(path);
+	}
+	return out;
 }
 
 export async function antigravityProcess(
@@ -132,8 +168,20 @@ export async function antigravitySession(
 			await tailAsync(log, 512 * 1024).catch(() => ""),
 		);
 	if (hint) {
-		if (sessions.length)
+		if (sessions.length) {
+			const { antigravityChildOf, antigravityChildParents } = await import(
+				"./antigravity-children.ts"
+			);
+			const parents = sessions.filter(
+				(s) =>
+					s !== hint &&
+					(antigravityChildOf(directory, s, hint) ||
+						antigravityChildParents(directory, s).has(hint)),
+			);
+			if (parents.length === 1) return { cwd, sessionId: parents[0]! };
+			if (parents.length > 1) return { cwd, sessionId: null };
 			return { cwd, sessionId: sessions.includes(hint) ? hint : null };
+		}
 		// Idle CLI sessions can close every database but keep their own log open.
 		const file = await lstat(join(directory, `${hint}.db`)).catch(() => null);
 		return { cwd, sessionId: file?.isFile() ? hint : null };
@@ -374,11 +422,83 @@ function processListError(stage: string, result: ExecResult) {
 	);
 }
 
+export async function verifyAntigravityRoot(
+	pid: number | null | undefined,
+	root: string,
+): Promise<boolean> {
+	if (!ANTIGRAVITY_SESSION_ID.test(root)) return false;
+	const directory = antigravityConversations();
+	const dbExists = async () =>
+		Boolean(
+			(await lstat(join(directory, `${root}.db`)).catch(() => null))?.isFile(),
+		);
+	if (!pid || process.platform === "win32") {
+		if (
+			process.env.ANTIGRAVITY_CONVERSATION_ID === root &&
+			process.env.ANTIGRAVITY_LS_ADDRESS
+		)
+			return await dbExists();
+		return false;
+	}
+	const result = await execLsof(["-n", "-P", "-w", "-Ffn", "-p", String(pid)], {
+		timeoutMs: 7_500,
+		maxBuffer: 4 * 1024 * 1024,
+		lane: "user",
+	});
+	const canonical = await realpath(dirname(directory)).catch(() =>
+		dirname(directory),
+	);
+	const canonicalDir = join(canonical, basename(directory));
+	if (result.ok || result.code === 1) {
+		const { sessions, log, presence } = antigravityFiles(
+			result.stdout,
+			canonicalDir,
+		);
+		if (presence.includes(root)) return true;
+		if (presence.length === 0 && sessions.includes(root)) return true;
+		const { antigravityChildOf, antigravityChildParents } = await import(
+			"./antigravity-children.ts"
+		);
+		if (
+			presence.length === 1 &&
+			(antigravityChildOf(canonicalDir, root, presence[0]!) ||
+				antigravityChildParents(canonicalDir, root).has(presence[0]!))
+		)
+			return true;
+		if (presence.length === 0 && sessions.length === 0 && log) {
+			const hint = antigravityActiveConversation(
+				await tailAsync(log, 512 * 1024).catch(() => ""),
+			);
+			if (
+				hint &&
+				(hint === root ||
+					antigravityChildOf(canonicalDir, root, hint) ||
+					antigravityChildParents(canonicalDir, root).has(hint))
+			)
+				return await dbExists();
+		}
+	}
+	if (
+		process.env.ANTIGRAVITY_CONVERSATION_ID === root &&
+		process.env.ANTIGRAVITY_LS_ADDRESS
+	)
+		return await dbExists();
+	return false;
+}
+
 export const antigravityIdent: HarnessIdent = {
 	id: "antigravity",
 	label: "Google Antigravity",
 	matchProcess: (args) =>
 		/(?:^|\/)agy(?=\s|$)/.test(args.split(/\s/, 1)[0] ?? ""),
+	async currentSession(registration) {
+		const { sessionId } = await antigravityProcess(
+			registration.pid,
+			false,
+			"user",
+		);
+		return sessionId;
+	},
 	async onSessionReady({ sessionId }) {
 		if (
 			!sessionId ||
@@ -422,7 +542,11 @@ export const antigravityIdent: HarnessIdent = {
 	},
 	lateSession: {
 		async find(registration, exclude) {
-			const { sessionId } = await antigravityProcess(registration.pid);
+			const { sessionId } = await antigravityProcess(
+				registration.pid,
+				false,
+				"user",
+			);
 			return sessionId && !exclude.has(sessionId) ? sessionId : null;
 		},
 		async adopt(registration, sessionId) {

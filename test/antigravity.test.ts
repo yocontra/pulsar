@@ -20,6 +20,7 @@ import {
 	antigravityActiveConversation,
 	antigravityFiles,
 	antigravityIdent,
+	antigravityLogCandidates,
 	antigravitySession,
 	legacyMcpGeneration,
 	legacyMcpMatchesBirth,
@@ -813,4 +814,79 @@ test("native attention follows the selected session's pending terminal dialog", 
 		db.close();
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("antigravitySession resolves root DB when log hints at a verified subagent and collects higher-FD logs", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pulsar-agy-subhint-"));
+	try {
+		const { DatabaseSync } = createRequire(import.meta.url)(
+			"node:sqlite",
+		) as typeof import("node:sqlite");
+		const conversations = join(dir, "conversations");
+		const logDir = join(dir, "log");
+		mkdirSync(conversations);
+		mkdirSync(logDir);
+		const oldLog = join(logDir, "cli-20261209_100000.log");
+		const newLog = join(logDir, "cli-20261210_110000.log");
+		writeFileSync(oldLog, logLine(first));
+		writeFileSync(newLog, logLine(second));
+
+		// Higher FD (f7) newer log still wins over f1 older log.
+		const files = antigravityFiles(
+			`fcwd\nn/work\nf1\nn${oldLog}\nf7\nn${newLog}\nf8\nn${conversations}/${first}.db`,
+			conversations,
+		);
+		expect(files.log).toBe(newLog);
+
+		// Link `second` as a child of `first` in conversation_summaries.db.
+		const sumDb = new DatabaseSync(join(dir, "conversation_summaries.db"));
+		sumDb.exec(
+			"CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, parent_conversation_id TEXT, title TEXT, last_modified_time INTEGER, status TEXT, killed INTEGER)",
+		);
+		sumDb
+			.prepare(
+				"INSERT INTO conversation_summaries VALUES (?, ?, 'Sub', 0, 'CASCADE_RUN_STATUS_IDLE', 0)",
+			)
+			.run(second, first);
+		sumDb.close();
+
+		writeFileSync(join(conversations, `${first}.db`), "");
+		writeFileSync(join(conversations, `${second}.db`), "");
+
+		// Even with only root DB open and subagent hint in log, resolves back to root.
+		expect(
+			(
+				await antigravitySession(
+					`fcwd\nn/work\nf7\nn${newLog}\nf8\nn${conversations}/${first}.db`,
+					conversations,
+				)
+			).sessionId,
+		).toBe(first);
+
+		// Even when both root and child DBs are open and log tracks child, resolves to root.
+		expect(
+			(
+				await antigravitySession(
+					`fcwd\nn/work\nf7\nn${newLog}\nf8\nn${conversations}/${first}.db\nf9\nn${conversations}/${second}.db`,
+					conversations,
+				)
+			).sessionId,
+		).toBe(first);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("antigravityLogCandidates prioritizes FD 1/2 stdio logs over higher-FD newer logs", () => {
+	const root = "/home/.gemini/antigravity-cli";
+	const conversations = `${root}/conversations`;
+	const ownLog = `${root}/log/cli-20261209_120010.log`;
+	const secondStdioLog = `${root}/log/cli-20261209_125458.log`;
+	const newerSharedLog = `${root}/log/cli-20261210_131555.log`;
+	expect(
+		antigravityLogCandidates(
+			`f1\nn${ownLog}\nf2\nn${secondStdioLog}\nf105\nn${newerSharedLog}`,
+			conversations,
+		),
+	).toEqual([secondStdioLog, ownLog, newerSharedLog]);
 });

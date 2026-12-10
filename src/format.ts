@@ -175,7 +175,13 @@ export function lanesText(lanes: LaneSummary[], s: Style = plainStyle): string {
 			const c = l.counts;
 			const room = l.roomSlug ? ` · ${roomAddr(l.roomSlug)}` : "";
 			const goal = l.goal ? ` — ${l.goal.slice(0, 80)}` : "";
-			return `- ${s.bold(laneAddr(l.slug))} ${l.title} (${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${c.failed ? `, ${c.failed} failed` : ""})${room}${goal}`;
+			const extraCounts = [
+				c.failed ? `${c.failed} failed` : "",
+				c.cancelled ? `${c.cancelled} cancelled` : "",
+			]
+				.filter(Boolean)
+				.join(", ");
+			return `- ${s.bold(laneAddr(l.slug))} ${l.title} (${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${extraCounts ? `, ${extraCounts}` : ""})${room}${goal}`;
 		})
 		.join("\n")}`;
 }
@@ -186,8 +192,14 @@ export function laneDetailText(
 ): string {
 	const { lane, tasks } = detail;
 	const c = lane.counts;
+	const extraCounts = [
+		c.failed ? `${c.failed} failed` : "",
+		c.cancelled ? `${c.cancelled} cancelled` : "",
+	]
+		.filter(Boolean)
+		.join(", ");
 	const lines = [
-		`${s.heading(`${laneAddr(lane.slug)} — ${lane.title}`)} (${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${c.failed ? `, ${c.failed} failed` : ""})`,
+		`${s.heading(`${laneAddr(lane.slug)} — ${lane.title}`)} (${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${extraCounts ? `, ${extraCounts}` : ""})`,
 	];
 	if (lane.goal) lines.push(`Goal: ${lane.goal}`);
 	if (lane.roomSlug) lines.push(`Room: ${roomAddr(lane.roomSlug)}`);
@@ -199,14 +211,18 @@ export function laneDetailText(
 		const owner = t.ownerName ? ` @${t.ownerName}` : "";
 		const deps = t.deps.length ? ` deps=[${t.deps.join(",")}]` : "";
 		const files = t.files.length ? ` files=[${t.files.join(",")}]` : "";
+		const updated = ` updated=${ago(t.updatedAt)}`;
 		const extra = t.error
-			? ` err="${t.error.slice(0, 80)}"`
+			? ` err="${t.error.slice(0, 4000)}"`
 			: t.result
-				? ` result="${t.result.slice(0, 80)}"`
+				? ` result="${t.result.slice(0, 4000)}"`
 				: "";
 		lines.push(
-			`- [${t.status}] ${s.bold(t.id)} ${t.title} (p${t.priority})${owner}${deps}${files}${extra}`,
+			`- [${t.status}] ${s.bold(t.id)} ${t.title} (p${t.priority})${owner}${deps}${files}${updated}${extra}`,
 		);
+		if (t.description) {
+			lines.push(`  desc: ${t.description.slice(0, 4000)}`);
+		}
 	}
 	if (detail.warnings?.length) {
 		lines.push(`Warnings (${detail.warnings.length}):`);

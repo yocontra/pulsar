@@ -95,6 +95,16 @@ describe("canonical bus addresses", () => {
 			kind: "lane",
 			slug: "fixes",
 		});
+		expect(parseWaitTarget("lane:fixes:ready")).toEqual({
+			kind: "lane",
+			slug: "fixes",
+			mode: "ready",
+		});
+		expect(parseWaitTarget("lane:fixes:done")).toEqual({
+			kind: "lane",
+			slug: "fixes",
+			mode: "done",
+		});
 		expect(() => parseWaitTarget("idle:claude@pulsar")).toThrow(RpcError);
 		expect(() => parseWaitTarget("reply:")).toThrow(RpcError);
 		expect(() => parseWaitTarget("nope")).toThrow(RpcError);

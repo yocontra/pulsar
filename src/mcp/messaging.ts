@@ -5,7 +5,12 @@ import {
 	receiptsText,
 	terminalReplyText,
 } from "../format.ts";
-import type { HitlPayload, RoomDetail, RoomKind } from "../http/wire.ts";
+import type {
+	HitlPayload,
+	InboxRoomSummary,
+	RoomDetail,
+	RoomKind,
+} from "../http/wire.ts";
 import { schema as $ } from "../mcp-server.ts";
 import { isOfflineInboxDetail } from "../receipt-label.ts";
 import { RpcError } from "../rpc.ts";
@@ -197,6 +202,7 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 		kind?: RoomKind;
 		members?: string[];
 		pinned?: boolean;
+		wake?: boolean;
 		choices_json?: string;
 		visual_kind?: "html" | "svg" | "markdown";
 		visual_content?: string;
@@ -245,6 +251,9 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 					pinned: $.bool(
 						"room:<slug> only: pin this message/brief to the board.",
 					),
+					wake: $.bool(
+						"room:<slug> only: wake live room members even in swarm rooms.",
+					),
 					choices_json: $.str({
 						description:
 							"Optional HITL choices JSON array or {title?,options,multi?,allowCustom?}.",
@@ -291,6 +300,7 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 				kind,
 				members,
 				pinned,
+				wake,
 				choices_json,
 				visual_kind,
 				visual_content,
@@ -363,6 +373,7 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 				...(kind !== undefined ? { kind } : {}),
 				...(members !== undefined ? { members } : {}),
 				...(pinned !== undefined ? { pinned } : {}),
+				...(wake !== undefined ? { wake } : {}),
 			});
 			if (
 				s.unread !== undefined &&
@@ -373,7 +384,9 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 			if (parsedTo.kind === "room" && r.roomMessage) {
 				const note = r.receipts.length
 					? `\n${receiptsText(r.receipts)}`
-					: " (saved silently to room board; no agents woken)";
+					: (r.wokenWaiters ?? 0) > 0
+						? ` (woke ${r.wokenWaiters} waiting agent${r.wokenWaiters === 1 ? "" : "s"})`
+						: " (saved silently to room board; no agents woken)";
 				return withInboxNote(
 					s,
 					`Posted #${r.roomMessage.seq} (${r.roomMessage.id}) to room:${r.roomMessage.roomSlug}${note}`,
@@ -513,6 +526,7 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 				messages: DeliveredMessage[];
 				held: number;
 				acked?: string[];
+				rooms?: InboxRoomSummary[];
 			}>("inbox", { limit, markRead: mark_read });
 			if (s.unread !== undefined && mark_read !== false) {
 				if (r.messages.length < (limit ?? 20)) {
@@ -525,7 +539,17 @@ export function registerMessagingTools(ctx: McpToolCtx) {
 			const acked = r.acked?.length
 				? `\nStill open (respond done or reply): ${r.acked.join(", ")}.`
 				: "";
-			const held = `${r.held ? `\n${r.held} held by your inbound policy (set_identity inbound=accept releases them).` : ""}${acked}`;
+			const roomSummaries = r.rooms?.length
+				? `\nRooms with updates/pins:\n${r.rooms
+						.map((rm) => {
+							const preview = rm.latestPinnedPreview
+								? ` · pin: ${rm.latestPinnedPreview}`
+								: "";
+							return `- room:${rm.slug} [${rm.kind}] (${rm.unread} unread, ${rm.pinnedCount} pinned)${preview} — read via inbox target="room:${rm.slug}"`;
+						})
+						.join("\n")}`
+				: "";
+			const held = `${r.held ? `\n${r.held} held by your inbound policy (set_identity inbound=accept releases them).` : ""}${acked}${roomSummaries}`;
 			if (r.messages.length === 0) return text(`No unread messages.${held}`);
 			return text(
 				`${r.messages.length} message(s):\n${r.messages.map(messageText).join("\n")}${held}`,

@@ -239,3 +239,130 @@ test("long native logs resume at a complete record and discard a previous conver
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+test("native mode reads admin_controls_manager, conversation_manager, subagent streams, and skip-permissions", async () => {
+	const pid = 4242;
+	const root = "9418b371-bcd6-4902-b7c8-3b38cc2efc28";
+	const root2 = "38bed7d5-f44d-48f9-b07e-514ac5e4b559";
+	const sub = "0dd329c0-3e66-463e-a96c-ddf61b5f2258";
+	const stamp = "I1210 12:00:00.123456      49 ";
+	const line = (file: string, msg: string) =>
+		`${stamp}${file}.go:100] ${msg}\n`;
+	const resolver = line("resolver", "Model ID gemini not in local config");
+	const start = line(
+		"server",
+		`Starting language server process with pid ${pid}`,
+	);
+	const setAdmin = (mode: string) =>
+		line("admin_controls_manager", `SetCycleMode called: ${mode}`);
+	const convMgr = (id: string) =>
+		line("conversation_manager", `Streaming conversation ${id}`);
+	const subStream = (id: string) =>
+		line("server", `Starting conversation update stream for ${id}`);
+	const model = (label: string) =>
+		line(
+			"model_config_manager",
+			`Propagating selected model override to backend: label="${label}"`,
+		);
+
+	// 1. admin_controls_manager persists across conversation_manager root switches,
+	// and subsequent server.go update streams for subagents do not clobber state.
+	const log =
+		resolver +
+		start +
+		setAdmin("auto") +
+		convMgr(root) +
+		model("Orchestrator (High)") +
+		subStream(sub) +
+		convMgr(root2) +
+		subStream(sub);
+	expect(antigravitySettingsFromLog(log, root2, pid)).toEqual({
+		mode: "auto",
+		model: null,
+		effort: null,
+	});
+	expect(
+		antigravitySettingsFromLog(
+			resolver +
+				start +
+				setAdmin("auto") +
+				convMgr(root) +
+				model("Model (High)") +
+				subStream(sub),
+			root,
+			pid,
+		),
+	).toEqual({
+		mode: "auto",
+		model: "Model (High)",
+		effort: "high",
+	});
+
+	// 2. childIds suppresses subagent server.go stream switches even without conversation_manager.go.
+	expect(
+		antigravitySettingsFromLog(
+			start +
+				setAdmin("auto") +
+				subStream(root) +
+				model("Model (Low)") +
+				subStream(sub),
+			root,
+			pid,
+			{ childIds: new Set([sub]) },
+		),
+	).toEqual({
+		mode: "auto",
+		model: "Model (Low)",
+		effort: "low",
+	});
+
+	// 3. overrides.go and session.go --dangerously-skip-permissions force mode = "auto".
+	expect(
+		antigravitySettingsFromLog(
+			start +
+				line(
+					"overrides",
+					"--dangerously-skip-permissions: auto-approving all tool permissions",
+				) +
+				convMgr(root),
+			root,
+			pid,
+		)?.mode,
+	).toBe("auto");
+	expect(
+		antigravitySettingsFromLog(
+			start +
+				line(
+					"session",
+					"Print mode: --dangerously-skip-permissions set, auto-approving all tool permissions",
+				) +
+				subStream(root),
+			root,
+			pid,
+		)?.mode,
+	).toBe("auto");
+
+	// 4. readAntigravitySettings handles resolver preamble before PID header and >8 MB logs.
+	const directory = await mkdtemp(join(tmpdir(), "pulsar-ag-large-"));
+	try {
+		const file = join(directory, "cli-large.log");
+		const preamble =
+			resolver.repeat(3) +
+			start +
+			line(
+				"overrides",
+				"--dangerously-skip-permissions: auto-approving all tool permissions",
+			) +
+			setAdmin("auto") +
+			convMgr(root);
+		const filler = `${stamp}debug.go:1] ${"x".repeat(200)}\n`.repeat(45_000);
+		await writeFile(file, preamble + filler + model("LargeLog (High)"));
+		expect(await readAntigravitySettings(file, root, pid)).toEqual({
+			mode: "auto",
+			model: "LargeLog (High)",
+			effort: "high",
+		});
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
