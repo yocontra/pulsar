@@ -307,7 +307,7 @@ describe("pulsar setup", () => {
 		]);
 		// One result row per agent, not one per file.
 		expect(r.out).toMatch(/✓ \[cursor\] +MCP server\n/);
-		expect(r.out).toMatch(/✓ \[opencode\] +MCP server · 4 skills\n/);
+		expect(r.out).toMatch(/✓ \[opencode\] +MCP server · 5 skills\n/);
 		expect(r.out).not.toContain("set mcpServers.pulsar");
 		// The mesh stays off and setup says how to turn it on.
 		expect(r.out).toContain("Mesh  off · `pulsar mesh on`");
@@ -902,7 +902,7 @@ describe("Claude approvals hook", () => {
 		expect(ours(home).length).toBe(0);
 		expect(r.out).toContain("Mesh  off · `pulsar mesh on`");
 		// A single setting is counted, the MCP server is not.
-		expect(r.out).toMatch(/\[claude\] +\d+ hooks · 4 skills · 1 setting/);
+		expect(r.out).toMatch(/\[claude\] +\d+ hooks · 5 skills · 1 setting/);
 	}, 60_000);
 
 	test("an existing install never asks about the approvals hook again, and repairs a drifted one", () => {

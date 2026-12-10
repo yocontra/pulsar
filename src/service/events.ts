@@ -88,6 +88,10 @@ export interface ServiceEvents {
 		message?: import("../http/wire.ts").RoomMessageInfo;
 		seq?: number;
 	};
+	/** A task lane (`lane:<slug>`) or one of its tasks changed (not a `tail` frame). */
+	lane: ServerEvents["lane"];
+	/** A cron or heartbeat schedule changed or ran (not a `tail` frame). */
+	schedule: ServerEvents["schedule"];
 }
 
 export type ServiceEvent = keyof ServiceEvents;

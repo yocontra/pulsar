@@ -54,6 +54,9 @@ export const ACTING_SCOPE: Record<ActingOp, "agent" | "machine"> = {
 	"checkpoints.create": "agent",
 	"checkpoints.restore": "agent",
 	"terminal.open": "agent",
+	"lanes.manage": "machine",
+	"schedules.manage": "machine",
+	"workflows.manage": "machine",
 };
 
 /** The operator, verified: a passkey session here, or an assertion the home node checked. */

@@ -586,6 +586,54 @@ const AdvisorBody = z
 		title: z.string().trim().max(200).optional(),
 	})
 	.strict();
+const LaneTaskInputSchema = z.object({
+	id: z.string().max(64).optional(),
+	title: z.string().trim().min(1).max(240),
+	description: z.string().max(8000).nullable().optional(),
+	priority: z.number().int().min(-100).max(100).optional(),
+	deps: z.array(z.string().max(64)).max(32).optional(),
+	files: z.array(z.string().max(500)).max(64).optional(),
+	maxAttempts: z.number().int().min(1).max(20).optional(),
+});
+const LaneCreateBody = z
+	.object({
+		slug: z.string().trim().min(1).max(64),
+		title: z.string().trim().min(1).max(200),
+		goal: z.string().max(2000).nullable().optional(),
+		roomSlug: z.string().trim().max(64).nullable().optional(),
+		tasks: z.array(LaneTaskInputSchema).max(200).optional(),
+		assertion: z.unknown().optional(),
+	})
+	.strict();
+const LaneTasksBody = z
+	.object({
+		tasks: z.array(LaneTaskInputSchema).min(1).max(200),
+		assertion: z.unknown().optional(),
+	})
+	.strict();
+const ScheduleCreateBody = z
+	.object({
+		name: z.string().trim().min(1).max(120),
+		kind: z.enum(["cron", "heartbeat"]),
+		expr: z.string().max(120).nullable().optional(),
+		intervalSec: z.number().int().min(10).max(86_400).optional(),
+		target: z.string().trim().min(1).max(200),
+		prompt: z.string().max(8000).default(""),
+		skipIfBusy: z.boolean().optional(),
+		assertion: z.unknown().optional(),
+	})
+	.strict();
+const ScheduleUpdateBody = z
+	.object({
+		name: z.string().trim().min(1).max(120).optional(),
+		expr: z.string().max(120).nullable().optional(),
+		intervalSec: z.number().int().min(10).max(86_400).optional(),
+		target: z.string().trim().min(1).max(200).optional(),
+		prompt: z.string().max(8000).optional(),
+		skipIfBusy: z.boolean().optional(),
+		assertion: z.unknown().optional(),
+	})
+	.strict();
 const WhyQuery = z.object({
 	sha: z.string().min(4).max(64),
 	repoRoot: optionalText(4096),
@@ -2963,6 +3011,172 @@ export class HttpTransport {
 					...(q.query ? { query: q.query } : {}),
 					...(q.limit ? { limit: Number(q.limit) || 20 } : {}),
 				}),
+			);
+		});
+		// Bus Task Lanes, Durable Workflows & Cron/Heartbeat Schedules (Milestone 6).
+		api.get("/lanes", (c) => {
+			this.service.authorize(who(c), "lanes.list");
+			const includeArchived = c.req.query("archived") === "1";
+			return c.json({ items: this.service.lanes.list({ includeArchived }) });
+		});
+		api.get("/lanes/:slug", (c) => {
+			this.service.authorize(who(c), "lanes.get");
+			const d = this.service.lanes.get(c.req.param("slug"));
+			if (!d)
+				throw new RpcError("not_found", `No lane lane:${c.req.param("slug")}.`);
+			return c.json(d);
+		});
+		api.post("/lanes", async (c) => {
+			const { assertion, ...params } = parse(LaneCreateBody, await jsonBody(c));
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"lanes.manage",
+					{},
+					{ action: "create", ...params },
+					assertion,
+				),
+			);
+		});
+		api.post("/lanes/:slug/tasks", async (c) => {
+			const { assertion, ...params } = parse(LaneTasksBody, await jsonBody(c));
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"lanes.manage",
+					{},
+					{ action: "add_tasks", slug: c.req.param("slug"), ...params },
+					assertion,
+				),
+			);
+		});
+		api.post("/lanes/tasks/:taskId/action", async (c) => {
+			const raw = (await jsonBody(c)) as Record<string, unknown>;
+			if (!raw || typeof raw !== "object" || Array.isArray(raw))
+				throw new RpcError("bad_request", "body must be an object");
+			const { assertion, ...params } = raw;
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"lanes.manage",
+					{},
+					{ taskId: c.req.param("taskId"), ...params },
+					assertion,
+				),
+			);
+		});
+		api.get("/schedules", (c) => {
+			this.service.authorize(who(c), "schedules.list");
+			return c.json({ items: this.service.schedules.list() });
+		});
+		api.get("/schedules/:id", (c) => {
+			this.service.authorize(who(c), "schedules.get");
+			const s = this.service.schedules.get(c.req.param("id"));
+			if (!s)
+				throw new RpcError("not_found", `No schedule ${c.req.param("id")}.`);
+			return c.json({ schedule: s });
+		});
+		api.get("/schedules/:id/runs", (c) => {
+			this.service.authorize(who(c), "schedules.runs");
+			return c.json({ items: this.service.schedules.runs(c.req.param("id")) });
+		});
+		api.post("/schedules", async (c) => {
+			const { assertion, ...params } = parse(
+				ScheduleCreateBody,
+				await jsonBody(c),
+			);
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"schedules.manage",
+					{},
+					{ action: "create", ...params },
+					assertion,
+				),
+			);
+		});
+		api.patch("/schedules/:id", async (c) => {
+			const { assertion, ...params } = parse(
+				ScheduleUpdateBody,
+				await jsonBody(c),
+			);
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"schedules.manage",
+					{},
+					{ action: "update", id: c.req.param("id"), ...params },
+					assertion,
+				),
+			);
+		});
+		api.post("/schedules/:id/action", async (c) => {
+			const raw = (await jsonBody(c)) as Record<string, unknown>;
+			if (!raw || typeof raw !== "object" || Array.isArray(raw))
+				throw new RpcError("bad_request", "body must be an object");
+			const { assertion, ...params } = raw;
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"schedules.manage",
+					{},
+					{ id: c.req.param("id"), ...params },
+					assertion,
+				),
+			);
+		});
+		api.delete("/schedules/:id", async (c) => {
+			const raw = (await jsonBody(c).catch(() => ({}))) as Record<
+				string,
+				unknown
+			>;
+			const assertion = raw?.assertion;
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"schedules.manage",
+					{},
+					{ action: "delete", id: c.req.param("id") },
+					assertion,
+				),
+			);
+		});
+		api.get("/workflows", async (c) => {
+			this.service.authorize(who(c), "workflows.list");
+			return c.json({ items: await this.service.workflows.list() });
+		});
+		api.get("/workflows/runs", (c) => {
+			this.service.authorize(who(c), "workflows.runs");
+			const name = c.req.query("name") || undefined;
+			return c.json({ items: this.service.workflows.runs(name) });
+		});
+		api.post("/workflows", async (c) => {
+			const raw = (await jsonBody(c)) as Record<string, unknown>;
+			const { assertion, ...params } = raw ?? {};
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"workflows.manage",
+					{},
+					{ action: "save", ...params },
+					assertion,
+				),
+			);
+		});
+		api.post("/workflows/:name/run", async (c) => {
+			const raw = (await jsonBody(c).catch(() => ({}))) as Record<
+				string,
+				unknown
+			>;
+			const { assertion, ...params } = raw ?? {};
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"workflows.manage",
+					{},
+					{ name: c.req.param("name"), ...params },
+					assertion,
+				),
 			);
 		});
 		api.get("/qr", (c) =>

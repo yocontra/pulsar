@@ -240,6 +240,12 @@ export function startBridge(firstHello?: Promise<Hello>) {
 	live.on("room", (ev) => {
 		store.bumpRoomEvent(ev);
 	});
+	live.on("lane", () => {
+		store.roomsVersion.value++;
+	});
+	live.on("schedule", () => {
+		store.roomsVersion.value++;
+	});
 
 	// boot() asked for /hello while this chunk loaded: seed it, then keep it live.
 	if (firstHello)

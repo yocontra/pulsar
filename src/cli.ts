@@ -55,6 +55,9 @@ Usage:
   pulsar fleet [--view fleet|overlaps|limits]     machine load, file overlaps, and limits
   pulsar rooms [--all]            list active bus rooms and swarm boards
   pulsar room <slug> [msg...]     read or post to a bus room (--title, --goal, --kind room|swarm|committee, --members a,b, --pin)
+  pulsar lane [list|get|create|add|claim|done|fail|requeue|cancel] ...   manage task lanes (lane:<slug>)
+  pulsar schedule [list|create|pause|resume|trigger|delete|runs] ...    manage cron & heartbeat schedules
+  pulsar workflow [list|run|runs] [name]                                inspect or run ~/.local/state/pulsar/workflows/ scripts
   pulsar git why <sha>            attribute a commit SHA back to its Pulsar agent session
   pulsar issues [--cwd dir] [--provider github|gitlab|linear|jira] [--query q]   list issues across forges
   pulsar attach <agent:...> [--shell] [--ssh]     attach to an agent's tmux pane or workspace shell
@@ -1492,6 +1495,315 @@ async function main(argv: string[]) {
 							`${item.provider.padEnd(7)} ${item.key.padEnd(10)} ${item.title}${item.project ? style.dim(` (${item.project})`) : ""}`,
 						);
 					}
+				}
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "lane": {
+			const { values, positionals } = parseArgs({
+				args: rest,
+				options: {
+					title: { type: "string" },
+					goal: { type: "string" },
+					room: { type: "string" },
+					desc: { type: "string" },
+					deps: { type: "string" },
+					files: { type: "string" },
+					result: { type: "string" },
+					error: { type: "string" },
+					lease: { type: "string" },
+					json: { type: "boolean" },
+					help: { type: "boolean", short: "h" },
+				},
+				allowPositionals: true,
+			});
+			const sub = positionals[0] ?? "list";
+			if (values.help) {
+				console.log(
+					"usage: pulsar lane list | get <slug> | create <slug> --title <t> [--goal g] [--room r] | add <slug> --title <t> [--deps a,b] [--files x,y] | claim <slug> | done <taskId> [--result r] | fail <taskId> [--error e] | requeue <taskId> | cancel <taskId>",
+				);
+				return;
+			}
+			const client = await operatorClient();
+			const fmt = await loadFormat();
+			try {
+				if (sub === "list") {
+					const r = await client.call<{
+						items: import("./http/wire.ts").LaneSummary[];
+					}>("lanes.list", {});
+					console.log(
+						values.json
+							? JSON.stringify(r.items, null, 2)
+							: fmt.lanesText(r.items, style),
+					);
+				} else if (sub === "get") {
+					const d = await client.call<import("./http/wire.ts").LaneDetail>(
+						"lanes.get",
+						{ slug: positionals[1] },
+					);
+					console.log(
+						values.json
+							? JSON.stringify(d, null, 2)
+							: fmt.laneDetailText(d, style),
+					);
+				} else if (sub === "create") {
+					const d = await client.call<import("./http/wire.ts").LaneDetail>(
+						"lanes.create",
+						{
+							slug: positionals[1],
+							title: values.title ?? positionals[1],
+							...(values.goal ? { goal: values.goal } : {}),
+							...(values.room ? { roomSlug: values.room } : {}),
+						},
+					);
+					console.log(
+						values.json
+							? JSON.stringify(d, null, 2)
+							: fmt.laneDetailText(d, style),
+					);
+				} else if (sub === "add") {
+					const d = await client.call<import("./http/wire.ts").LaneDetail>(
+						"lanes.add_tasks",
+						{
+							slug: positionals[1],
+							tasks: [
+								{
+									title: values.title ?? positionals.slice(2).join(" "),
+									...(values.desc ? { description: values.desc } : {}),
+									...(values.deps
+										? { deps: values.deps.split(",").filter(Boolean) }
+										: {}),
+									...(values.files
+										? { files: values.files.split(",").filter(Boolean) }
+										: {}),
+								},
+							],
+						},
+					);
+					console.log(
+						values.json
+							? JSON.stringify(d, null, 2)
+							: fmt.laneDetailText(d, style),
+					);
+				} else if (sub === "claim") {
+					const r = await client.call<{
+						task: import("./http/wire.ts").LaneTaskInfo | null;
+					}>("lanes.claim", {
+						slug: positionals[1],
+						...(values.lease ? { leaseSec: Number(values.lease) } : {}),
+					});
+					console.log(
+						values.json
+							? JSON.stringify(r.task, null, 2)
+							: r.task
+								? `Claimed ${r.task.id}: ${r.task.title}`
+								: "No ready task to claim.",
+					);
+				} else if (sub === "done") {
+					const r = await client.call<{
+						task: import("./http/wire.ts").LaneTaskInfo;
+					}>("lanes.complete", {
+						taskId: positionals[1],
+						...(values.result ? { result: values.result } : {}),
+					});
+					console.log(
+						values.json
+							? JSON.stringify(r.task, null, 2)
+							: `Done ${r.task.id}: ${r.task.title}`,
+					);
+				} else if (sub === "fail") {
+					const r = await client.call<{
+						task: import("./http/wire.ts").LaneTaskInfo;
+					}>("lanes.fail", {
+						taskId: positionals[1],
+						...(values.error ? { error: values.error } : {}),
+					});
+					console.log(
+						values.json
+							? JSON.stringify(r.task, null, 2)
+							: `${r.task.id} -> ${r.task.status}`,
+					);
+				} else if (sub === "requeue" || sub === "cancel") {
+					const r = await client.call<{
+						task: import("./http/wire.ts").LaneTaskInfo;
+					}>(sub === "requeue" ? "lanes.requeue" : "lanes.cancel", {
+						taskId: positionals[1],
+					});
+					console.log(
+						values.json
+							? JSON.stringify(r.task, null, 2)
+							: `${r.task.id} -> ${r.task.status}`,
+					);
+				} else {
+					fail(`unknown lane subcommand "${sub}"`);
+				}
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "schedule": {
+			const { values, positionals } = parseArgs({
+				args: rest,
+				options: {
+					name: { type: "string" },
+					kind: { type: "string" },
+					expr: { type: "string" },
+					interval: { type: "string" },
+					target: { type: "string" },
+					prompt: { type: "string" },
+					json: { type: "boolean" },
+					help: { type: "boolean", short: "h" },
+				},
+				allowPositionals: true,
+			});
+			const sub = positionals[0] ?? "list";
+			if (values.help) {
+				console.log(
+					"usage: pulsar schedule list | create --name <n> [--kind cron|heartbeat] [--expr '*/5 * * * *'] [--interval 60] --target <addr> --prompt <p> | pause <id> | resume <id> | trigger <id> | delete <id> | runs <id>",
+				);
+				return;
+			}
+			const client = await operatorClient();
+			const fmt = await loadFormat();
+			try {
+				if (sub === "list") {
+					const r = await client.call<{
+						items: import("./http/wire.ts").ScheduleInfo[];
+					}>("schedules.list", {});
+					console.log(
+						values.json
+							? JSON.stringify(r.items, null, 2)
+							: fmt.schedulesText(r.items, style),
+					);
+				} else if (sub === "create") {
+					const r = await client.call<{
+						schedule: import("./http/wire.ts").ScheduleInfo;
+					}>("schedules.create", {
+						name: values.name ?? positionals[1] ?? "schedule",
+						kind: values.kind === "heartbeat" ? "heartbeat" : "cron",
+						...(values.expr ? { expr: values.expr } : {}),
+						...(values.interval
+							? { intervalSec: Number(values.interval) }
+							: {}),
+						target: values.target ?? "",
+						prompt: values.prompt ?? "",
+					});
+					console.log(
+						values.json
+							? JSON.stringify(r.schedule, null, 2)
+							: fmt.schedulesText([r.schedule], style),
+					);
+				} else if (sub === "pause" || sub === "resume") {
+					const r = await client.call<{
+						schedule: import("./http/wire.ts").ScheduleInfo;
+					}>(sub === "pause" ? "schedules.pause" : "schedules.resume", {
+						id: positionals[1],
+					});
+					console.log(
+						values.json
+							? JSON.stringify(r.schedule, null, 2)
+							: fmt.schedulesText([r.schedule], style),
+					);
+				} else if (sub === "trigger") {
+					const r = await client.call<{
+						run: import("./http/wire.ts").ScheduleRunInfo;
+					}>("schedules.trigger", { id: positionals[1] });
+					console.log(
+						values.json
+							? JSON.stringify(r.run, null, 2)
+							: fmt.scheduleRunsText(positionals[1] ?? "", [r.run], style),
+					);
+				} else if (sub === "delete") {
+					await client.call("schedules.delete", { id: positionals[1] });
+					console.log(`Deleted ${positionals[1]}.`);
+				} else if (sub === "runs") {
+					const r = await client.call<{
+						items: import("./http/wire.ts").ScheduleRunInfo[];
+					}>("schedules.runs", { id: positionals[1] });
+					console.log(
+						values.json
+							? JSON.stringify(r.items, null, 2)
+							: fmt.scheduleRunsText(positionals[1] ?? "", r.items, style),
+					);
+				} else {
+					fail(`unknown schedule subcommand "${sub}"`);
+				}
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "workflow": {
+			const { values, positionals } = parseArgs({
+				args: rest,
+				options: {
+					args: { type: "string" },
+					json: { type: "boolean" },
+					help: { type: "boolean", short: "h" },
+				},
+				allowPositionals: true,
+			});
+			const sub = positionals[0] ?? "list";
+			if (values.help) {
+				console.log(
+					'usage: pulsar workflow list | run <name> [--args \'{"key":"val"}\'] | runs [name]',
+				);
+				return;
+			}
+			const client = await operatorClient();
+			const fmt = await loadFormat();
+			try {
+				if (sub === "list") {
+					const [list, runs] = await Promise.all([
+						client.call<{ items: import("./http/wire.ts").WorkflowInfo[] }>(
+							"workflows.list",
+							{},
+						),
+						client.call<{ items: import("./http/wire.ts").WorkflowRunInfo[] }>(
+							"workflows.runs",
+							{ limit: 10 },
+						),
+					]);
+					console.log(
+						values.json
+							? JSON.stringify(
+									{ workflows: list.items, runs: runs.items },
+									null,
+									2,
+								)
+							: fmt.workflowsText(list.items, runs.items, style),
+					);
+				} else if (sub === "run") {
+					const parsedArgs = values.args
+						? (JSON.parse(values.args) as Record<string, unknown>)
+						: {};
+					const r = await client.call<{
+						run: import("./http/wire.ts").WorkflowRunInfo;
+					}>("workflows.run", {
+						name: positionals[1],
+						args: parsedArgs,
+					});
+					console.log(
+						values.json
+							? JSON.stringify(r.run, null, 2)
+							: `${r.run.name} (${r.run.id}) -> ${r.run.status} (exit ${r.run.exitCode ?? "?"})\n${r.run.stdout}${r.run.stderr}`,
+					);
+				} else if (sub === "runs") {
+					const r = await client.call<{
+						items: import("./http/wire.ts").WorkflowRunInfo[];
+					}>("workflows.runs", {
+						...(positionals[1] ? { name: positionals[1] } : {}),
+					});
+					console.log(
+						values.json
+							? JSON.stringify(r.items, null, 2)
+							: fmt.workflowsText([], r.items, style),
+					);
+				} else {
+					fail(`unknown workflow subcommand "${sub}"`);
 				}
 			} finally {
 				client.close();

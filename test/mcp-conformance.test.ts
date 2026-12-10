@@ -492,9 +492,11 @@ describe.skipIf(RECORD)("the SDK client", () => {
 				[
 					"inbox",
 					"inspect_agent",
+					"lane",
 					"list_agents",
 					"manage_agent",
 					"respond",
+					"schedule",
 					"send",
 					"set_identity",
 					"wait",
@@ -503,9 +505,11 @@ describe.skipIf(RECORD)("the SDK client", () => {
 			const args: Record<string, Record<string, unknown>> = {
 				inbox: {},
 				inspect_agent: { target: "agent:nobody-here" },
+				lane: { action: "list" },
 				list_agents: {},
 				manage_agent: { action: "stop", target: "agent:nobody-here" },
 				respond: { message_id: "m_x", state: "working" },
+				schedule: { action: "list" },
 				send: { to: "agent:nobody-here", body: "x" },
 				set_identity: { activity: "sdk" },
 				wait: { timeout_seconds: 1 },

@@ -3,7 +3,7 @@ import type { Caller } from "./caller.ts";
 import { isLocalSubagentId, splitSubagentId } from "./pool.ts";
 import { toPublic } from "./util.ts";
 
-export type WaitKind = "message" | "idle" | "reply" | "room";
+export type WaitKind = "message" | "idle" | "reply" | "room" | "lane";
 
 interface Waiter {
 	/** The caller blocked on this wait; its waiters are dropped when it closes. */
@@ -181,6 +181,23 @@ export class Waiters {
 					event: "room",
 					room: `room:${slug}`,
 					roomMessage: message,
+				});
+				count++;
+			}
+		}
+		return count;
+	}
+
+	/** Wakes every live `wait` listening on `lane:<slug>`. */
+	takeLane(slug: string, action: string, taskId?: string): number {
+		let count = 0;
+		for (const w of [...this.waiters]) {
+			if (w.kind === "lane" && w.target === slug && !w.caller.closed.aborted) {
+				this.settle(w, {
+					event: "lane",
+					lane: `lane:${slug}`,
+					action,
+					...(taskId ? { taskId } : {}),
 				});
 				count++;
 			}

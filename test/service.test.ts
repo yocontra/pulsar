@@ -148,6 +148,13 @@ describe("authorize matrix", () => {
 		"forges.issues",
 		"git.suggest",
 		"settings.integrations.read",
+		"lanes.list",
+		"lanes.get",
+		"schedules.list",
+		"schedules.get",
+		"schedules.runs",
+		"workflows.list",
+		"workflows.runs",
 	]);
 	// Acting ops (attachments, launch, git): the human operator only, with a session.
 	const acting = new Set<Op>(ACTING_OPS);

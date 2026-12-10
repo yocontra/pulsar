@@ -1,9 +1,21 @@
-import { agentAddr, operatorAddr, roomAddr } from "./address.ts";
+import {
+	agentAddr,
+	laneAddr,
+	operatorAddr,
+	roomAddr,
+	scheduleAddr,
+} from "./address.ts";
 import type {
 	AskResponse,
 	FleetStatus,
+	LaneDetail,
+	LaneSummary,
 	RoomMessageInfo,
 	RoomSummary,
+	ScheduleInfo,
+	ScheduleRunInfo,
+	WorkflowInfo,
+	WorkflowRunInfo,
 } from "./http/wire.ts";
 import { neutralizeHumanTag } from "./human-tag.ts";
 import { receiptLabel, summarizeReceipts } from "./receipt-label.ts";
@@ -156,6 +168,107 @@ export function roomsText(rooms: RoomSummary[], s: Style = plainStyle): string {
 		.join("\n")}`;
 }
 
+export function lanesText(lanes: LaneSummary[], s: Style = plainStyle): string {
+	if (lanes.length === 0) return s.dim("No task lanes.");
+	return `${s.heading(`${lanes.length} lane${lanes.length === 1 ? "" : "s"}`)}\n${lanes
+		.map((l) => {
+			const c = l.counts;
+			const room = l.roomSlug ? ` · ${roomAddr(l.roomSlug)}` : "";
+			const goal = l.goal ? ` — ${l.goal.slice(0, 80)}` : "";
+			return `- ${s.bold(laneAddr(l.slug))} ${l.title} (${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${c.failed ? `, ${c.failed} failed` : ""})${room}${goal}`;
+		})
+		.join("\n")}`;
+}
+
+export function laneDetailText(
+	detail: LaneDetail,
+	s: Style = plainStyle,
+): string {
+	const { lane, tasks } = detail;
+	const c = lane.counts;
+	const lines = [
+		`${s.heading(`${laneAddr(lane.slug)} — ${lane.title}`)} (${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${c.failed ? `, ${c.failed} failed` : ""})`,
+	];
+	if (lane.goal) lines.push(`Goal: ${lane.goal}`);
+	if (lane.roomSlug) lines.push(`Room: ${roomAddr(lane.roomSlug)}`);
+	if (tasks.length === 0) {
+		lines.push(s.dim("No tasks yet."));
+		return lines.join("\n");
+	}
+	for (const t of tasks) {
+		const owner = t.ownerName ? ` @${t.ownerName}` : "";
+		const deps = t.deps.length ? ` deps=[${t.deps.join(",")}]` : "";
+		const files = t.files.length ? ` files=[${t.files.join(",")}]` : "";
+		const extra = t.error
+			? ` err="${t.error.slice(0, 80)}"`
+			: t.result
+				? ` result="${t.result.slice(0, 80)}"`
+				: "";
+		lines.push(
+			`- [${t.status}] ${s.bold(t.id)} ${t.title} (p${t.priority})${owner}${deps}${files}${extra}`,
+		);
+	}
+	return lines.join("\n");
+}
+
+export function workflowsText(
+	items: WorkflowInfo[],
+	runs: WorkflowRunInfo[] = [],
+	s: Style = plainStyle,
+): string {
+	const out: string[] = [];
+	if (items.length === 0) out.push(s.dim("No workflows found."));
+	else {
+		out.push(
+			s.heading(`${items.length} workflow${items.length === 1 ? "" : "s"}`),
+		);
+		for (const w of items) {
+			out.push(
+				`- ${s.bold(`workflow:${w.name}`)}${w.description ? ` — ${w.description}` : ""}`,
+			);
+		}
+	}
+	if (runs.length > 0) {
+		out.push(s.heading(`Recent runs (${runs.length})`));
+		for (const r of runs.slice(0, 10)) {
+			out.push(
+				`- [${r.status}] ${r.id} workflow:${r.name} (${ago(r.startedAt)})`,
+			);
+		}
+	}
+	return out.join("\n");
+}
+
+export function schedulesText(
+	schedules: ScheduleInfo[],
+	s: Style = plainStyle,
+): string {
+	if (schedules.length === 0) return s.dim("No schedules.");
+	return `${s.heading(`${schedules.length} schedule${schedules.length === 1 ? "" : "s"}`)}\n${schedules
+		.map((x) => {
+			const cadence =
+				x.kind === "cron" ? `cron "${x.expr}"` : `every ${x.intervalSec}s`;
+			const last = x.lastStatus ? ` · last=${x.lastStatus}` : "";
+			return `- [${x.status}] ${s.bold(scheduleAddr(x.id))} ${x.name} (${cadence} -> ${x.target}${last})`;
+		})
+		.join("\n")}`;
+}
+
+export function scheduleRunsText(
+	id: string,
+	runs: ScheduleRunInfo[],
+	s: Style = plainStyle,
+): string {
+	if (runs.length === 0)
+		return s.dim(`No runs recorded for ${scheduleAddr(id)}.`);
+	return `${s.heading(`Runs for ${scheduleAddr(id)} (${runs.length})`)}\n${runs
+		.map(
+			(r) =>
+				`- [${r.status}] ${r.id} (${ago(r.startedAt)})${r.detail ? ` · ${r.detail.slice(0, 120)}` : ""}`,
+		)
+		.join("\n")}`;
+}
+
 function senderLabel(m: DeliveredMessage | Message): string {
 	if (m.fromId === "cli:operator" || m.fromId.startsWith("user:")) {
 		const login = m.fromId.startsWith("user:") ? m.fromId.slice(5) : undefined;
@@ -251,6 +364,9 @@ export type WaitAnswer = {
 	event: string;
 	room?: string;
 	roomMessage?: RoomMessageInfo;
+	lane?: string;
+	action?: string;
+	taskId?: string;
 	message?: DeliveredMessage;
 	agent?: PublicAgent;
 	receipt?: Receipt;
@@ -322,6 +438,10 @@ export function waitText(
 	if (r.roomMessage) {
 		const tag = r.room ? `${r.room} ` : "";
 		return `${s.heading(`room (${tag}#${r.roomMessage.seq})`)}${s.dim(":")}\n- ${s.bold(r.roomMessage.fromName)} ${s.dim(ago(r.roomMessage.createdAt))}\n  ${neutralizeHumanTag(r.roomMessage.body).replace(/\n/g, "\n  ")}`;
+	}
+	if (r.event === "lane") {
+		const id = r.taskId ? ` task ${r.taskId}` : "";
+		return `${s.heading("lane")}${s.dim(":")} ${s.bold(r.lane ?? "lane")} (${r.action ?? "updated"}${id})`;
 	}
 	if (r.message)
 		return `${s.heading(r.event)}${s.dim(":")}\n${formatMessage(r.message, s)}`;

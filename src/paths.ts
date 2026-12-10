@@ -29,6 +29,11 @@ export async function ensureStateDir(): Promise<string> {
 	return dir;
 }
 
+/** Durable TypeScript/JavaScript workflow scripts directory (`<stateDir()>/workflows`). */
+export function workflowsDir(): string {
+	return join(stateDir(), "workflows");
+}
+
 /**
  * Longest unix socket path that binds everywhere: macOS's `sun_path` holds
  * 104 bytes with the NUL (Linux 108).

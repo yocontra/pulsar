@@ -262,16 +262,18 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 				call: (m, p) => c1.client.call(m, p),
 			}),
 		);
-		// Strictly 8 visible tools (rooms integrated cleanly without adding tool sprawl).
+		// Expose expected consolidated tool set cleanly.
 		const visible = [...tools.values()]
 			.filter((t) => !t.hidden)
 			.map((t) => t.name);
 		expect(visible.sort()).toEqual([
 			"inbox",
 			"inspect_agent",
+			"lane",
 			"list_agents",
 			"manage_agent",
 			"respond",
+			"schedule",
 			"send",
 			"set_identity",
 			"wait",

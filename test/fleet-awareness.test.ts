@@ -171,7 +171,7 @@ describe("Rolling summaries, Inspector checkpoints view & Fleet awareness", () =
 			async () => session,
 		);
 
-		expect(tools.size).toBe(8);
+		expect(tools.size).toBe(10);
 		const listTool = tools.get("list_agents")!;
 		const callTool = (args: Record<string, unknown>) =>
 			listTool.handler(args as never, undefined);

@@ -344,7 +344,9 @@ export type Feature =
 	/** `pulsar doctor` for every machine (`GET /diagnostics`). */
 	| "diagnostics"
 	/** Multi-agent bus rooms (`room:<slug>`), swarm boards, committees, and advisors. */
-	| "rooms";
+	| "rooms"
+	/** Bus task lanes, durable workflows, and cron/heartbeat schedules (Flight Deck). */
+	| "lanes";
 
 /** `GET /hello`. */
 export interface Hello {
@@ -1725,6 +1727,18 @@ export interface ServerEvents {
 		message?: RoomMessageInfo;
 		seq?: number;
 	};
+	/** A task lane (`lane:<slug>`) or one of its tasks changed. */
+	lane: {
+		slug: string;
+		action: "created" | "updated" | "task" | "archived";
+		taskId?: string;
+	};
+	/** A cron or heartbeat schedule changed or ran. */
+	schedule: {
+		id: string;
+		action: "created" | "updated" | "paused" | "resumed" | "deleted" | "ran";
+		status?: ScheduleRunStatus;
+	};
 }
 
 export type ServerEventName = keyof ServerEvents;
@@ -2659,4 +2673,145 @@ export interface RoomDetail {
 	room: RoomSummary;
 	messages: RoomMessageInfo[];
 	pinned: RoomMessageInfo[];
+}
+
+export type LaneTaskStatus =
+	| "pending"
+	| "claimed"
+	| "done"
+	| "failed"
+	| "cancelled";
+
+export interface LaneTaskInfo {
+	id: string;
+	laneSlug: string;
+	title: string;
+	description: string | null;
+	status: LaneTaskStatus;
+	priority: number;
+	deps: string[];
+	files: string[];
+	ownerId: string | null;
+	ownerName: string | null;
+	leaseUntil: number | null;
+	attempts: number;
+	maxAttempts: number;
+	result: string | null;
+	error: string | null;
+	createdAt: number;
+	updatedAt: number;
+}
+
+export interface LaneSummary {
+	slug: string;
+	title: string;
+	goal: string | null;
+	roomSlug: string | null;
+	createdBy: string | null;
+	createdAt: number;
+	updatedAt: number;
+	archivedAt: number | null;
+	counts: {
+		total: number;
+		pending: number;
+		claimed: number;
+		done: number;
+		failed: number;
+		cancelled: number;
+	};
+}
+
+export interface LaneDetail {
+	lane: LaneSummary;
+	tasks: LaneTaskInfo[];
+}
+
+export interface LaneTaskInput {
+	id?: string;
+	title: string;
+	description?: string | null;
+	priority?: number;
+	deps?: string[];
+	files?: string[];
+	maxAttempts?: number;
+}
+
+export interface LaneCreateParams {
+	slug: string;
+	title: string;
+	goal?: string | null;
+	roomSlug?: string | null;
+	tasks?: LaneTaskInput[];
+}
+
+export type ScheduleKind = "cron" | "heartbeat";
+export type ScheduleStatus = "active" | "paused";
+export type ScheduleRunStatus = "ok" | "skipped" | "error";
+
+export interface ScheduleInfo {
+	id: string;
+	name: string;
+	kind: ScheduleKind;
+	expr: string | null;
+	intervalSec: number | null;
+	target: string;
+	prompt: string;
+	skipIfBusy: boolean;
+	status: ScheduleStatus;
+	nextRunAt: number | null;
+	lastRunAt: number | null;
+	lastStatus: ScheduleRunStatus | null;
+	lastError: string | null;
+	createdBy: string | null;
+	createdAt: number;
+	updatedAt: number;
+}
+
+export interface ScheduleRunInfo {
+	id: string;
+	scheduleId: string;
+	startedAt: number;
+	finishedAt: number | null;
+	status: ScheduleRunStatus;
+	detail: string | null;
+}
+
+export interface ScheduleCreateParams {
+	name: string;
+	kind: ScheduleKind;
+	expr?: string | null;
+	intervalSec?: number | null;
+	target: string;
+	prompt: string;
+	skipIfBusy?: boolean;
+}
+
+export interface ScheduleUpdateParams {
+	name?: string;
+	expr?: string | null;
+	intervalSec?: number | null;
+	target?: string;
+	prompt?: string;
+	skipIfBusy?: boolean;
+}
+
+export interface WorkflowInfo {
+	name: string;
+	path: string;
+	description: string | null;
+	size: number;
+	updatedAt: number;
+}
+
+export interface WorkflowRunInfo {
+	id: string;
+	name: string;
+	args: Record<string, unknown>;
+	status: "running" | "ok" | "error" | "timeout";
+	exitCode: number | null;
+	stdout: string;
+	stderr: string;
+	startedAt: number;
+	finishedAt: number | null;
+	triggeredBy: string | null;
 }

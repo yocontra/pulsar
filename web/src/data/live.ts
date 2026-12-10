@@ -61,6 +61,8 @@ type Listeners = {
 	machines: ServerEvents["machines"];
 	git: ServerEvents["git"];
 	room: ServerEvents["room"];
+	lane: ServerEvents["lane"];
+	schedule: ServerEvents["schedule"];
 };
 
 export interface LiveOptions {
@@ -115,6 +117,8 @@ export class LiveSync {
 		machines: new Set(),
 		git: new Set(),
 		room: new Set(),
+		lane: new Set(),
+		schedule: new Set(),
 	};
 	private transcriptBatch = new Map<string, TranscriptEvent[]>();
 	private frameQueued = false;
@@ -497,6 +501,12 @@ export class LiveSync {
 				break;
 			case "room":
 				this.emit("room", e.data);
+				break;
+			case "lane":
+				this.emit("lane", e.data);
+				break;
+			case "schedule":
+				this.emit("schedule", e.data);
 				break;
 			case "security":
 				void c.invalidateQueries({ queryKey: keys.passkeys() });

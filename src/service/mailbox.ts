@@ -94,6 +94,8 @@ export class Mailbox {
 	onRead: (agent: Agent, messages: Message[]) => void = () => {};
 	/** Set by the service: persistent bus room routing (`room:<slug>`). */
 	rooms?: RoomService;
+	/** Set by the service: SQLite-backed task lanes (`lane:<slug>`). */
+	lanes?: import("./lanes.ts").LanesService;
 
 	constructor(deps: {
 		store: Store;
@@ -795,10 +797,18 @@ export class Mailbox {
 				});
 			}
 		} else if (parsed.kind === "lane") {
-			throw new RpcError(
-				"bad_request",
-				`Wait target "${forWhat}" is not available yet.`,
-			);
+			if (!this.lanes) {
+				throw new RpcError(
+					"bad_request",
+					`Wait target "${forWhat}" is not available yet.`,
+				);
+			}
+			const existing = this.lanes.get(parsed.slug);
+			if (!existing) {
+				throw new RpcError("not_found", `No lane lane:${parsed.slug}.`);
+			}
+			kind = "lane";
+			target = parsed.slug;
 		} else {
 			const queued = this.store.unread(
 				me.id,

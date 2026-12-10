@@ -18,6 +18,13 @@ import type {
 	GitMergeResult,
 	GitSuggestResult,
 	IntegrationsStatus,
+	LaneDetail,
+	LaneSummary,
+	LaneTaskInfo,
+	ScheduleInfo,
+	ScheduleRunInfo,
+	WorkflowInfo,
+	WorkflowRunInfo,
 } from "../../src/http/wire.ts";
 import { generateVapidKeys } from "../../src/push/webpush.ts";
 import { RpcError } from "../../src/rpc.ts";
@@ -259,6 +266,7 @@ const FEATURES: Feature[] = [
 		"prreview",
 		"diagnostics",
 		"rooms",
+		"lanes",
 		...((process.env.PULSAR_MOCK_FEATURES ?? "")
 			.split(",")
 			.map((f) => f.trim())
@@ -880,6 +888,161 @@ function seedMockRooms() {
 	});
 }
 seedMockRooms();
+
+interface MockLaneState {
+	lane: Omit<LaneSummary, "counts">;
+	tasks: LaneTaskInfo[];
+}
+
+const mockLanes = new Map<string, MockLaneState>();
+const mockSchedules = new Map<string, ScheduleInfo>();
+const mockScheduleRuns = new Map<string, ScheduleRunInfo[]>();
+const mockWorkflows = new Map<string, WorkflowInfo>();
+let mockWorkflowRuns: WorkflowRunInfo[] = [];
+let mockFdSeq = 0;
+
+function summarizeLane(state: MockLaneState): LaneSummary {
+	const counts: LaneSummary["counts"] = {
+		total: state.tasks.length,
+		pending: 0,
+		claimed: 0,
+		done: 0,
+		failed: 0,
+		cancelled: 0,
+	};
+	for (const t of state.tasks) counts[t.status]++;
+	return { ...state.lane, counts };
+}
+
+function seedMockFlightDeck() {
+	mockLanes.clear();
+	mockSchedules.clear();
+	mockScheduleRuns.clear();
+	mockWorkflows.clear();
+	mockWorkflowRuns = [];
+	mockFdSeq = 0;
+	const now = Date.now();
+	mockLanes.set("auth-rollout", {
+		lane: {
+			slug: "auth-rollout",
+			title: "Auth Migration Rollout",
+			goal: "Serialize token refresh behind Mutex and validate passkey renewal",
+			roomSlug: "swarm-auth-migration",
+			createdBy: "user:you",
+			createdAt: now - 3_600_000,
+			updatedAt: now - 120_000,
+			archivedAt: null,
+		},
+		tasks: [
+			{
+				id: "t_mutex",
+				laneSlug: "auth-rollout",
+				title: "Wrap refresh() in Mutex lock",
+				description:
+					"Prevent duplicate token refresh races across concurrent calls.",
+				status: "done",
+				priority: 20,
+				deps: [],
+				files: ["src/auth/refresh.ts"],
+				ownerId: "claude:auth-1",
+				ownerName: "apparish-auth",
+				leaseUntil: null,
+				attempts: 1,
+				maxAttempts: 3,
+				result: "Merged commit 9b7e4d2",
+				error: null,
+				createdAt: now - 3_500_000,
+				updatedAt: now - 900_000,
+			},
+			{
+				id: "t_verify",
+				laneSlug: "auth-rollout",
+				title: "Run adversarial concurrency check",
+				description: "Verify zero session revival during simultaneous logout.",
+				status: "claimed",
+				priority: 10,
+				deps: ["t_mutex"],
+				files: ["test/auth-refresh.test.ts"],
+				ownerId: "codex:app-1",
+				ownerName: "codex@apparish",
+				leaseUntil: now + 240_000,
+				attempts: 1,
+				maxAttempts: 3,
+				result: null,
+				error: null,
+				createdAt: now - 3_400_000,
+				updatedAt: now - 180_000,
+			},
+			{
+				id: "t_docs",
+				laneSlug: "auth-rollout",
+				title: "Update security runbook",
+				description: null,
+				status: "pending",
+				priority: 0,
+				deps: ["t_verify"],
+				files: ["docs/security.md"],
+				ownerId: null,
+				ownerName: null,
+				leaseUntil: null,
+				attempts: 0,
+				maxAttempts: 3,
+				result: null,
+				error: null,
+				createdAt: now - 3_300_000,
+				updatedAt: now - 3_300_000,
+			},
+		],
+	});
+	mockSchedules.set("sched_monitor", {
+		id: "sched_monitor",
+		name: "Swarm Monitor Heartbeat",
+		kind: "heartbeat",
+		expr: null,
+		intervalSec: 120,
+		target: "lane:auth-rollout",
+		prompt: "Reclaim expired leases and nudge stalled workers.",
+		skipIfBusy: true,
+		status: "active",
+		nextRunAt: now + 90_000,
+		lastRunAt: now - 30_000,
+		lastStatus: "ok",
+		lastError: null,
+		createdBy: "user:you",
+		createdAt: now - 1_800_000,
+		updatedAt: now - 30_000,
+	});
+	mockScheduleRuns.set("sched_monitor", [
+		{
+			id: "sr_1",
+			scheduleId: "sched_monitor",
+			startedAt: now - 30_000,
+			finishedAt: now - 29_950,
+			status: "ok",
+			detail: "pending=1, reclaimed=0",
+		},
+	]);
+	mockWorkflows.set("release-check", {
+		name: "release-check",
+		path: "~/.local/state/pulsar/workflows/release-check.ts",
+		description: "Verify clean git status, test matrix, and build budgets",
+		size: 842,
+		updatedAt: now - 7_200_000,
+	});
+	mockWorkflowRuns.push({
+		id: "wf_seed1",
+		name: "release-check",
+		args: {},
+		status: "ok",
+		exitCode: 0,
+		stdout: "release-check: all checks green (0 warnings)\n",
+		stderr: "",
+		startedAt: now - 600_000,
+		finishedAt: now - 598_000,
+		triggeredBy: "user:you",
+	});
+}
+seedMockFlightDeck();
 
 /** A mock agent as the daemon's `AgentRow`. */
 function row(a: MockAgent): AgentRow {
@@ -2648,6 +2811,7 @@ function realtime(raw: unknown) {
 			resetPrReview();
 			seedObservatory();
 			seedMockRooms();
+			seedMockFlightDeck();
 			for (const a of rtAdded) {
 				agents.splice(agents.indexOf(a), 1);
 				agentById.delete(a.id);
@@ -5170,6 +5334,277 @@ async function route(
 	if (POST && path === "/__mock/rooms/reset") {
 		seedMockRooms();
 		return json({ ok: true });
+	}
+	if (POST && path === "/__mock/flightdeck/reset") {
+		seedMockFlightDeck();
+		return json({ ok: true });
+	}
+	if (seg[0] === "lanes") {
+		if (GET && seg.length === 1) {
+			const includeArchived = q.get("archived") === "1";
+			const items = [...mockLanes.values()]
+				.filter((x) => includeArchived || !x.lane.archivedAt)
+				.map(summarizeLane);
+			return json({ items });
+		}
+		if (GET && seg.length === 2) {
+			const s = mockLanes.get(seg[1]!);
+			if (!s) throw notFound(`No lane lane:${seg[1]}.`);
+			const d: LaneDetail = { lane: summarizeLane(s), tasks: s.tasks };
+			return json(d);
+		}
+		if (POST && seg.length === 1) {
+			const body = (await jsonBody(req)) as Record<string, unknown>;
+			const { assertion, ...params } = body;
+			await requireActing(
+				req,
+				"lanes.manage",
+				{},
+				{ action: "create", ...params },
+				assertion,
+			);
+			const slug = String(params.slug ?? "")
+				.trim()
+				.toLowerCase();
+			if (!slug) throw badRequest("slug required");
+			const now = Date.now();
+			const state: MockLaneState = {
+				lane: {
+					slug,
+					title: String(params.title ?? slug),
+					goal: typeof params.goal === "string" ? params.goal : null,
+					roomSlug:
+						typeof params.roomSlug === "string" ? params.roomSlug : null,
+					createdBy: "user:you",
+					createdAt: now,
+					updatedAt: now,
+					archivedAt: null,
+				},
+				tasks: [],
+			};
+			mockLanes.set(slug, state);
+			return json({ lane: summarizeLane(state), tasks: state.tasks });
+		}
+		if (POST && seg.length === 3 && seg[2] === "tasks") {
+			const s = mockLanes.get(seg[1]!);
+			if (!s) throw notFound(`No lane lane:${seg[1]}.`);
+			const body = (await jsonBody(req)) as Record<string, unknown>;
+			const { assertion, ...params } = body;
+			await requireActing(
+				req,
+				"lanes.manage",
+				{},
+				{ action: "add_tasks", slug: seg[1], ...params },
+				assertion,
+			);
+			const rawTasks = Array.isArray(params.tasks) ? params.tasks : [];
+			const now = Date.now();
+			for (const rt of rawTasks as Record<string, unknown>[]) {
+				const id = `t_${(++mockFdSeq).toString(36)}`;
+				s.tasks.push({
+					id,
+					laneSlug: seg[1]!,
+					title: String(rt.title ?? "Task"),
+					description:
+						typeof rt.description === "string" ? rt.description : null,
+					status: "pending",
+					priority: typeof rt.priority === "number" ? rt.priority : 0,
+					deps: Array.isArray(rt.deps) ? rt.deps.map(String) : [],
+					files: Array.isArray(rt.files) ? rt.files.map(String) : [],
+					ownerId: null,
+					ownerName: null,
+					leaseUntil: null,
+					attempts: 0,
+					maxAttempts: 3,
+					result: null,
+					error: null,
+					createdAt: now,
+					updatedAt: now,
+				});
+			}
+			s.lane.updatedAt = now;
+			return json({ lane: summarizeLane(s), tasks: s.tasks });
+		}
+		if (POST && seg.length === 4 && seg[1] === "tasks" && seg[3] === "action") {
+			const taskId = seg[2]!;
+			const body = (await jsonBody(req)) as Record<string, unknown>;
+			const { assertion, ...params } = body;
+			await requireActing(
+				req,
+				"lanes.manage",
+				{},
+				{ taskId, ...params },
+				assertion,
+			);
+			for (const s of mockLanes.values()) {
+				const t = s.tasks.find((x) => x.id === taskId);
+				if (!t) continue;
+				const action = String(params.action ?? "");
+				const now = Date.now();
+				if (action === "complete") {
+					t.status = "done";
+					t.result = typeof params.result === "string" ? params.result : "Done";
+				} else if (action === "fail") {
+					t.status = "failed";
+					t.error = typeof params.error === "string" ? params.error : "Failed";
+				} else if (action === "requeue") {
+					t.status = "pending";
+					t.ownerId = null;
+					t.ownerName = null;
+					t.error = null;
+				} else if (action === "cancel") {
+					t.status = "cancelled";
+				}
+				t.updatedAt = now;
+				s.lane.updatedAt = now;
+				return json({ task: t });
+			}
+			throw notFound(`No task ${taskId}.`);
+		}
+	}
+	if (seg[0] === "schedules") {
+		if (GET && seg.length === 1)
+			return json({ items: [...mockSchedules.values()] });
+		if (GET && seg.length === 2) {
+			const s = mockSchedules.get(seg[1]!);
+			if (!s) throw notFound(`No schedule ${seg[1]}.`);
+			return json({ schedule: s });
+		}
+		if (GET && seg.length === 3 && seg[2] === "runs") {
+			return json({ items: mockScheduleRuns.get(seg[1]!) ?? [] });
+		}
+		if (POST && seg.length === 1) {
+			const body = (await jsonBody(req)) as Record<string, unknown>;
+			const { assertion, ...params } = body;
+			await requireActing(
+				req,
+				"schedules.manage",
+				{},
+				{ action: "create", ...params },
+				assertion,
+			);
+			const now = Date.now();
+			const id = `sched_${(++mockFdSeq).toString(36)}`;
+			const created: ScheduleInfo = {
+				id,
+				name: String(params.name ?? "Schedule"),
+				kind: params.kind === "cron" ? "cron" : "heartbeat",
+				expr: typeof params.expr === "string" ? params.expr : null,
+				intervalSec:
+					typeof params.intervalSec === "number" ? params.intervalSec : null,
+				target: String(params.target ?? "select:role=worker"),
+				prompt: String(params.prompt ?? ""),
+				skipIfBusy: params.skipIfBusy !== false,
+				status: "active",
+				nextRunAt: now + 60_000,
+				lastRunAt: null,
+				lastStatus: null,
+				lastError: null,
+				createdBy: "user:you",
+				createdAt: now,
+				updatedAt: now,
+			};
+			mockSchedules.set(id, created);
+			mockScheduleRuns.set(id, []);
+			return json({ schedule: created });
+		}
+		if (POST && seg.length === 3 && seg[2] === "action") {
+			const id = seg[1]!;
+			const s = mockSchedules.get(id);
+			if (!s) throw notFound(`No schedule ${id}.`);
+			const body = (await jsonBody(req)) as Record<string, unknown>;
+			const { assertion, ...params } = body;
+			await requireActing(
+				req,
+				"schedules.manage",
+				{},
+				{ id, ...params },
+				assertion,
+			);
+			const now = Date.now();
+			if (params.action === "pause") {
+				s.status = "paused";
+				s.nextRunAt = null;
+				s.updatedAt = now;
+				return json({ schedule: s });
+			}
+			if (params.action === "resume") {
+				s.status = "active";
+				s.nextRunAt = now + 60_000;
+				s.updatedAt = now;
+				return json({ schedule: s });
+			}
+			if (params.action === "trigger") {
+				const run: ScheduleRunInfo = {
+					id: `sr_${++mockFdSeq}`,
+					scheduleId: id,
+					startedAt: now,
+					finishedAt: now + 15,
+					status: "ok",
+					detail: `triggered ${s.target}`,
+				};
+				s.lastRunAt = now;
+				s.lastStatus = "ok";
+				s.updatedAt = now;
+				mockScheduleRuns.set(id, [run, ...(mockScheduleRuns.get(id) ?? [])]);
+				return json({ run });
+			}
+		}
+		if (req.method === "DELETE" && seg.length === 2) {
+			const id = seg[1]!;
+			const body = (await jsonBody(req).catch(() => ({}))) as Record<
+				string,
+				unknown
+			>;
+			await requireActing(
+				req,
+				"schedules.manage",
+				{},
+				{ action: "delete", id },
+				body?.assertion,
+			);
+			mockSchedules.delete(id);
+			mockScheduleRuns.delete(id);
+			return json({ ok: true });
+		}
+	}
+	if (seg[0] === "workflows") {
+		if (GET && seg.length === 1)
+			return json({ items: [...mockWorkflows.values()] });
+		if (GET && seg.length === 2 && seg[1] === "runs")
+			return json({ items: mockWorkflowRuns });
+		if (POST && seg.length === 3 && seg[2] === "run") {
+			const name = seg[1]!;
+			const w = mockWorkflows.get(name);
+			if (!w) throw notFound(`Workflow "${name}" not found.`);
+			const body = (await jsonBody(req).catch(() => ({}))) as Record<
+				string,
+				unknown
+			>;
+			const { assertion, ...params } = body;
+			await requireActing(
+				req,
+				"workflows.manage",
+				{},
+				{ name, ...params },
+				assertion,
+			);
+			const now = Date.now();
+			const run: WorkflowRunInfo = {
+				id: `wf_${++mockFdSeq}`,
+				name,
+				args: {},
+				status: "ok",
+				exitCode: 0,
+				stdout: `${name}: checks green (${new Date(now).toISOString()})\n`,
+				stderr: "",
+				startedAt: now,
+				finishedAt: now + 20,
+				triggeredBy: "user:you",
+			};
+			mockWorkflowRuns = [run, ...mockWorkflowRuns];
+			return json({ run });
+		}
 	}
 	if (seg[0] === "rooms") {
 		if (GET && seg.length === 1) {

@@ -15,6 +15,8 @@ Every target on the bus has an explicit prefix:
 - `operator` or `operator:<login>` — your human operator
 - `select:<terms>` — selector match or broadcast (e.g. `select:project=apparish harness=codex`, `select:*`)
 - `room:<slug>` — shared multi-agent room (when enabled)
+- `lane:<slug>` — shared DAG task lane for parallel workers
+- `schedule:<id>` — recurring cron job or session heartbeat
 
 ## Find agents
 
@@ -131,6 +133,7 @@ Each match comes with evidence ("Edited src/auth/session.ts 4m ago", "branch fix
 - Post to a room (auto-creates if missing): `send to="room:<slug>" body=...` with optional `title`, `goal`, `kind="room"|"swarm"|"committee"`, `members=[...]`, `pinned=true`.
 - In `kind="swarm"` rooms, unmentioned posts stay silent (zero-cost idle waiting); only `@name` or `@all` mentions wake matching live members.
 - Read unread/history: `inbox target="room:<slug>" since_seq=0`; block for the next post: `wait for="room:<slug>"`.
+- Claim queued work across a swarm with `lane` (`create`, `claim`, `heartbeat`, `complete`, `fail`, `requeue`, `cancel`) and schedule recurring checks or workflows with `schedule` (`create`, `list`, `pause`, `resume`, `trigger`, `runs`). See `docs/swarm.md` and `/pulsar-swarm` for multi-agent orchestration patterns.
 - Native debate & second-opinion skills: `/pulsar-committee` and `/pulsar-advisor`.
 
 ## Receive and respond
@@ -171,6 +174,8 @@ If you go quiet or your session ends first, the message comes again with the sam
 - `send ... await_reply=true` sends a question and blocks until the first reply.
 - `wait` blocks until something happens:
   - `wait` (default `for="message"`): the next message to you
+  - `wait for="room:<slug>"`: the next post in a shared room
+  - `wait for="lane:<slug>"`: task updates on a shared lane
   - `wait for="idle:agent:codex@apparish"`: until that agent finishes its turn
   - `wait for="reply:m_..."`: a reply to one message
 

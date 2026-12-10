@@ -12,5 +12,6 @@
 | Connect my phone or another machine | [Set up the mesh](federation.md) |
 | Use my own Tailscale control server | [Set up Headscale](headscale.md) |
 | Confirm a sensitive change on a machine | [Human presence checks](presence.md) |
+| Orchestrate multi-machine AI swarms, lanes & schedules | [Multi-machine Agent Swarms](swarm.md) |
 
 For the trust model and vulnerability reporting, see [Security](../SECURITY.md). To develop or test Pulsar, see [Contributing](../CONTRIBUTING.md) and the [live harness tests](../scripts/live/README.md).

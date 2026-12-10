@@ -17,6 +17,7 @@ import { execStats } from "../exec.ts";
 import { PoolAdmin, type PoolVerb } from "../federation/admin.ts";
 import { PoolMembers } from "../federation/members.ts";
 import { type TailnetStatus, TailscaleTailnet } from "../federation/tailnet.ts";
+import { laneDetailText } from "../format.ts";
 import { gitInfoAsync } from "../git.ts";
 import { runGit, worktreeRoot } from "../git-write.ts";
 import {
@@ -44,12 +45,16 @@ import type {
 	DiagnosticsReport,
 	GitSuggestParams,
 	IntegrationsStatus,
+	LaneCreateParams,
+	LaneTaskInput,
 	MachineDiagnostics,
 	RoomDetail,
 	RoomKind,
 	RoomMessageInfo,
 	RoomRole,
 	RoomSummary,
+	ScheduleCreateParams,
+	ScheduleUpdateParams,
 	SendDone,
 	StopResult,
 	TerminalAttachInfo,
@@ -57,6 +62,8 @@ import type {
 	TerminalSessionInfo,
 	UsagePeriod,
 	UsageReport,
+	WorkflowInfo,
+	WorkflowRunInfo,
 } from "../http/wire.ts";
 import { daemonLog } from "../log.ts";
 import {
@@ -128,6 +135,7 @@ import { Interest } from "./interest.ts";
 import { Interrupts } from "./interrupts.ts";
 import { IssueOps } from "./issues.ts";
 import { Jobs, LagMonitor } from "./jobs.ts";
+import { LanesService } from "./lanes.ts";
 import { type LaunchDeps, Launches } from "./launch.ts";
 import { INTERVALS, LIMITS } from "./limits.ts";
 import { getLlmStatus, saveLlmConfig, suggestGitText } from "./llm.ts";
@@ -154,6 +162,7 @@ import { Queue } from "./queue.ts";
 import { Registry } from "./registry.ts";
 import { RoomService } from "./rooms.ts";
 import { Router } from "./router.ts";
+import { SchedulesService } from "./schedules.ts";
 import { ServerInteractions } from "./server-interactions.ts";
 import {
 	archiveAddress,
@@ -177,6 +186,7 @@ import { clampInt, toPublic } from "./util.ts";
 import { Views } from "./views.ts";
 import { Waiters } from "./waiters.ts";
 import { workPatch } from "./work-patch.ts";
+import { WorkflowsService } from "./workflows.ts";
 import {
 	detectEnvFiles,
 	detectRepoScripts,
@@ -281,6 +291,8 @@ export interface ServiceOptions {
 	diagnostics?: Pick<LocalDiagnosticsDeps, "doctor" | "home" | "now">;
 	/** Integrated PTY terminals: tmux socket override and session limits (tests). */
 	terminals?: TerminalManagerOptions;
+	/** Interval (ms) for background cron & heartbeat ticks when explicitly set (tests). */
+	schedulerIntervalMs?: number;
 }
 
 /**
@@ -362,6 +374,12 @@ export class PulsarService {
 
 	/** Persistent multi-agent bus rooms, Swarm Boards, committees, and advisors. */
 	readonly rooms: RoomService;
+	/** SQLite-backed task lanes (`lane:<slug>`). */
+	readonly lanes: LanesService;
+	/** Durable workflows in `<stateDir()>/workflows/`. */
+	readonly workflows: WorkflowsService;
+	/** Cron schedules & session heartbeats (`schedule:<id>`). */
+	readonly schedules: SchedulesService;
 	/** Ask without waking anyone: `ask.local({question, selector?})`. */
 	readonly ask: Lookup;
 	/** Token usage read from harness session files, and its API estimate. */
@@ -407,6 +425,7 @@ export class PulsarService {
 	private readonly appStatus: () => AppStatus;
 	private readonly scan: boolean;
 	private readonly searchBackfillMs: number;
+	private readonly schedulerIntervalMs?: number;
 	/** Relays prompts kept on harness servers (OpenCode); null when off. */
 	private readonly serverPrompts: ServerInteractions | null;
 	private readonly onShutdown: () => void;
@@ -427,6 +446,7 @@ export class PulsarService {
 		this.checkpoints = new CheckpointService(this.store);
 		this.sharing = new SessionSharing(this.store);
 		this.scan = opts.scan ?? true;
+		this.schedulerIntervalMs = opts.schedulerIntervalMs;
 		this.searchBackfillMs = opts.search?.backfillMs ?? BACKFILL_MS;
 		this.serviceMode = opts.serviceMode ?? false;
 		this.appStatus = opts.appStatus ?? (() => ({ state: "off" }));
@@ -520,6 +540,92 @@ export class PulsarService {
 			resolveSubagent: (id) => this.subagents.resolveLocalTarget(id),
 		});
 		this.mailbox.rooms = this.rooms;
+		this.lanes = new LanesService({
+			store: this.store,
+			onEvent: (ev) => {
+				this.events.emit("lane", ev);
+				this.waiters.takeLane(ev.slug, ev.action, ev.taskId);
+			},
+			onRoomNotice: (roomSlug, body) => {
+				void this.rooms
+					.post(this.registry.operator(), roomSlug, {
+						body,
+						priority: "fyi",
+					})
+					.catch(() => {});
+			},
+		});
+		this.mailbox.lanes = this.lanes;
+		this.workflows = new WorkflowsService({ store: this.store });
+		this.schedules = new SchedulesService({
+			store: this.store,
+			onEvent: (ev) => this.events.emit("schedule", ev),
+			execute: async (s) => {
+				if (s.target.startsWith("workflow:")) {
+					const r = await this.workflows.run(
+						s.target.slice(9),
+						{ scheduleId: s.id, prompt: s.prompt },
+						{ triggeredBy: s.createdBy ?? "schedule" },
+					);
+					return {
+						status: r.status === "ok" ? "ok" : "error",
+						detail:
+							(r.status === "ok"
+								? r.stdout.trim() || `exit ${r.exitCode ?? 0}`
+								: r.stderr.trim() || `status=${r.status}`
+							).slice(0, 500) || null,
+					};
+				}
+				if (s.target.startsWith("lane:")) {
+					const slug = s.target.slice(5);
+					const { requeued, failed } = this.store.reclaimExpiredLaneTasks(
+						Date.now(),
+						slug,
+					);
+					const d = this.lanes.get(slug);
+					if (
+						d?.lane.roomSlug &&
+						(requeued.length || failed.length || d.lane.counts.pending > 0)
+					) {
+						void this.rooms
+							.post(this.registry.operator(), d.lane.roomSlug, {
+								body: `[schedule:${s.id}] ${s.prompt} (pending=${d.lane.counts.pending}, claimed=${d.lane.counts.claimed}, reclaimed=${requeued.length})`,
+								priority: "normal",
+							})
+							.catch(() => {});
+					}
+					return {
+						status: "ok",
+						detail: `pending=${d?.lane.counts.pending ?? 0}, reclaimed=${requeued.length}`,
+					};
+				}
+				if (s.skipIfBusy && s.target.startsWith("agent:")) {
+					const matches = this.registry.resolveAgentAddress(
+						s.target.slice(6),
+						this.registry.operator(),
+					);
+					if (
+						matches.some(
+							(a) =>
+								a.status === "busy" || Boolean(this.registry.needsYou(a.id)),
+						)
+					) {
+						return { status: "skipped", detail: "target agent busy" };
+					}
+				}
+				const res = await this.mailbox.send(this.registry.operator(), {
+					to: s.target,
+					body: `[schedule:${s.name}] ${s.prompt}`,
+					priority: "normal",
+					replyTo: null,
+					expectReply: false,
+				});
+				return {
+					status: "ok",
+					detail: `sent ${res.message.id} (${res.receipts.length} recipient${res.receipts.length === 1 ? "" : "s"})`,
+				};
+			},
+		});
 		this.deliveries = new Deliveries({
 			store: this.store,
 			registry: this.registry,
@@ -962,6 +1068,15 @@ export class PulsarService {
 		);
 		this.acting.register("settings.integrations", async ({ params }) =>
 			this.saveIntegrations(params),
+		);
+		this.acting.register("lanes.manage", async ({ user, params }) =>
+			this.manageLanesFromApp(user, params as Record<string, unknown>),
+		);
+		this.acting.register("schedules.manage", async ({ user, params }) =>
+			this.manageSchedulesFromApp(user, params as Record<string, unknown>),
+		);
+		this.acting.register("workflows.manage", async ({ user, params }) =>
+			this.manageWorkflowsFromApp(user, params as Record<string, unknown>),
 		);
 		this.inspector = new Inspector({
 			machine: () => this.machine,
@@ -2145,6 +2260,16 @@ export class PulsarService {
 				this.messages.backfill(),
 			);
 		jobs.every("search:prune", INTERVALS.pruneMs, () => this.messages.prune());
+		if (this.scan || (this.schedulerIntervalMs ?? 0) > 0) {
+			jobs.every(
+				"schedules:tick",
+				this.schedulerIntervalMs ?? 5000,
+				async () => {
+					await this.schedules.tick();
+					this.lanes.reclaimExpired();
+				},
+			);
+		}
 		if (!this.fixedMachine) {
 			// The host name serves until Tailscale answers; startup never waits for it.
 			this.refreshMachine();
@@ -3257,6 +3382,12 @@ export class PulsarService {
 					});
 					return { text: this.rooms.formatRoomOverview(detail), detail };
 				}
+				if (addr.kind === "lane") {
+					const detail = this.lanes.get(addr.slug);
+					if (!detail)
+						throw new RpcError("not_found", `No lane lane:${addr.slug}.`);
+					return { text: laneDetailText(detail), detail };
+				}
 				if (addr.kind !== "agent")
 					throw new RpcError(
 						"bad_request",
@@ -4108,7 +4239,311 @@ export class PulsarService {
 					);
 				this.onShutdown();
 				return { ok: true };
+			case "lanes.list":
+				return {
+					items: this.lanes.list({
+						includeArchived: p.includeArchived === true,
+					}),
+				};
+			case "lanes.get": {
+				const d = this.lanes.get(stripLane(String(p.slug ?? "")));
+				if (!d) throw new RpcError("not_found", `No lane ${p.slug}.`);
+				return d;
+			}
+			case "lanes.create": {
+				const c = callerIdent(caller, this.registry);
+				return this.lanes.create(
+					{
+						slug: stripLane(String(p.slug ?? "")),
+						title: String(p.title ?? ""),
+						...(p.goal !== undefined
+							? { goal: p.goal === null ? null : String(p.goal) }
+							: {}),
+						...(p.roomSlug !== undefined
+							? {
+									roomSlug:
+										p.roomSlug === null ? null : stripRoom(String(p.roomSlug)),
+								}
+							: {}),
+						...(Array.isArray(p.tasks) ? { tasks: asTaskInputs(p.tasks) } : {}),
+					},
+					c,
+				);
+			}
+			case "lanes.add_tasks":
+				return this.lanes.addTasks(
+					stripLane(String(p.slug ?? "")),
+					asTaskInputs(p.tasks),
+				);
+			case "lanes.claim": {
+				const c = callerIdent(caller, this.registry);
+				const task = this.lanes.claim(stripLane(String(p.slug ?? "")), c, {
+					...(typeof p.leaseSec === "number" ? { leaseSec: p.leaseSec } : {}),
+				});
+				return { task };
+			}
+			case "lanes.heartbeat":
+				return {
+					task: this.lanes.heartbeat(
+						String(p.taskId ?? ""),
+						caller.principal.kind === "agent" ? caller.principal.agentId : null,
+						typeof p.leaseSec === "number" ? p.leaseSec : undefined,
+					),
+				};
+			case "lanes.complete":
+				return {
+					task: this.lanes.complete(
+						String(p.taskId ?? ""),
+						caller.principal.kind === "agent" ? caller.principal.agentId : null,
+						typeof p.result === "string" ? p.result : null,
+					),
+				};
+			case "lanes.fail":
+				return {
+					task: this.lanes.fail(
+						String(p.taskId ?? ""),
+						caller.principal.kind === "agent" ? caller.principal.agentId : null,
+						typeof p.error === "string" ? p.error : null,
+					),
+				};
+			case "lanes.requeue":
+				return { task: this.lanes.requeue(String(p.taskId ?? "")) };
+			case "lanes.cancel":
+				return { task: this.lanes.cancel(String(p.taskId ?? "")) };
+			case "schedules.list":
+				return { items: this.schedules.list() };
+			case "schedules.get": {
+				const s = this.schedules.get(stripSchedule(String(p.id ?? "")));
+				if (!s) throw new RpcError("not_found", `No schedule ${p.id}.`);
+				return { schedule: s };
+			}
+			case "schedules.create": {
+				const c = callerIdent(caller, this.registry);
+				return {
+					schedule: this.schedules.create(
+						{
+							name: String(p.name ?? ""),
+							kind: p.kind === "heartbeat" ? "heartbeat" : "cron",
+							...(p.expr !== undefined
+								? { expr: p.expr === null ? null : String(p.expr) }
+								: {}),
+							...(typeof p.intervalSec === "number"
+								? { intervalSec: p.intervalSec }
+								: {}),
+							target: String(p.target ?? ""),
+							prompt: String(p.prompt ?? ""),
+							...(typeof p.skipIfBusy === "boolean"
+								? { skipIfBusy: p.skipIfBusy }
+								: {}),
+						},
+						c,
+					),
+				};
+			}
+			case "schedules.update":
+				return {
+					schedule: this.schedules.update(
+						stripSchedule(String(p.id ?? "")),
+						asSchedulePatch(p),
+					),
+				};
+			case "schedules.pause":
+				return {
+					schedule: this.schedules.pause(stripSchedule(String(p.id ?? ""))),
+				};
+			case "schedules.resume":
+				return {
+					schedule: this.schedules.resume(stripSchedule(String(p.id ?? ""))),
+				};
+			case "schedules.trigger":
+				return {
+					run: await this.schedules.trigger(stripSchedule(String(p.id ?? ""))),
+				};
+			case "schedules.delete":
+				this.schedules.delete(stripSchedule(String(p.id ?? "")));
+				return { ok: true };
+			case "schedules.runs":
+				return {
+					items: this.schedules.runs(
+						stripSchedule(String(p.id ?? "")),
+						clampInt(p.limit, 25, 1, 100),
+					),
+				};
+			case "workflows.list":
+				return { items: await this.workflows.list() };
+			case "workflows.save":
+				return {
+					workflow: await this.workflows.save(
+						String(p.name ?? ""),
+						String(p.code ?? ""),
+					),
+				};
+			case "workflows.run": {
+				const c = callerIdent(caller, this.registry);
+				return {
+					run: await this.workflows.run(
+						String(p.name ?? ""),
+						isRecord(p.args) ? p.args : {},
+						{ triggeredBy: c.id },
+					),
+				};
+			}
+			case "workflows.runs":
+				return {
+					items: this.workflows.runs(
+						typeof p.name === "string" && p.name ? p.name : undefined,
+						clampInt(p.limit, 25, 1, 100),
+					),
+				};
 		}
+	}
+
+	private async manageLanesFromApp(
+		user: { login: string },
+		p: Record<string, unknown>,
+	) {
+		const caller = { id: `user:${user.login}`, name: user.login };
+		const action = String(p.action ?? "");
+		switch (action) {
+			case "create":
+				return this.lanes.create(
+					{
+						slug: stripLane(String(p.slug ?? "")),
+						title: String(p.title ?? ""),
+						...(p.goal !== undefined
+							? { goal: p.goal === null ? null : String(p.goal) }
+							: {}),
+						...(p.roomSlug !== undefined
+							? {
+									roomSlug:
+										p.roomSlug === null ? null : stripRoom(String(p.roomSlug)),
+								}
+							: {}),
+						...(Array.isArray(p.tasks) ? { tasks: asTaskInputs(p.tasks) } : {}),
+					} satisfies LaneCreateParams,
+					caller,
+				);
+			case "add_tasks":
+				return this.lanes.addTasks(
+					stripLane(String(p.slug ?? "")),
+					asTaskInputs(p.tasks),
+				);
+			case "claim":
+				return {
+					task: this.lanes.claim(stripLane(String(p.slug ?? "")), caller, {
+						...(typeof p.leaseSec === "number" ? { leaseSec: p.leaseSec } : {}),
+					}),
+				};
+			case "heartbeat":
+				return {
+					task: this.lanes.heartbeat(
+						String(p.taskId ?? ""),
+						null,
+						typeof p.leaseSec === "number" ? p.leaseSec : undefined,
+					),
+				};
+			case "complete":
+				return {
+					task: this.lanes.complete(
+						String(p.taskId ?? ""),
+						null,
+						typeof p.result === "string" ? p.result : null,
+					),
+				};
+			case "fail":
+				return {
+					task: this.lanes.fail(
+						String(p.taskId ?? ""),
+						null,
+						typeof p.error === "string" ? p.error : null,
+					),
+				};
+			case "requeue":
+				return { task: this.lanes.requeue(String(p.taskId ?? "")) };
+			case "cancel":
+				return { task: this.lanes.cancel(String(p.taskId ?? "")) };
+			default:
+				throw new RpcError("bad_request", `Unknown lane action "${action}".`);
+		}
+	}
+
+	private async manageSchedulesFromApp(
+		user: { login: string },
+		p: Record<string, unknown>,
+	) {
+		const caller = { id: `user:${user.login}` };
+		const action = String(p.action ?? "");
+		switch (action) {
+			case "create":
+				return {
+					schedule: this.schedules.create(
+						{
+							name: String(p.name ?? ""),
+							kind: p.kind === "heartbeat" ? "heartbeat" : "cron",
+							...(p.expr !== undefined
+								? { expr: p.expr === null ? null : String(p.expr) }
+								: {}),
+							...(typeof p.intervalSec === "number"
+								? { intervalSec: p.intervalSec }
+								: {}),
+							target: String(p.target ?? ""),
+							prompt: String(p.prompt ?? ""),
+							...(typeof p.skipIfBusy === "boolean"
+								? { skipIfBusy: p.skipIfBusy }
+								: {}),
+						} satisfies ScheduleCreateParams,
+						caller,
+					),
+				};
+			case "update":
+				return {
+					schedule: this.schedules.update(
+						stripSchedule(String(p.id ?? "")),
+						asSchedulePatch(p),
+					),
+				};
+			case "pause":
+				return {
+					schedule: this.schedules.pause(stripSchedule(String(p.id ?? ""))),
+				};
+			case "resume":
+				return {
+					schedule: this.schedules.resume(stripSchedule(String(p.id ?? ""))),
+				};
+			case "trigger":
+				return {
+					run: await this.schedules.trigger(stripSchedule(String(p.id ?? ""))),
+				};
+			case "delete":
+				this.schedules.delete(stripSchedule(String(p.id ?? "")));
+				return { ok: true };
+			default:
+				throw new RpcError(
+					"bad_request",
+					`Unknown schedule action "${action}".`,
+				);
+		}
+	}
+
+	private async manageWorkflowsFromApp(
+		user: { login: string },
+		p: Record<string, unknown>,
+	): Promise<{ workflow?: WorkflowInfo; run?: WorkflowRunInfo }> {
+		if (p.action === "save") {
+			return {
+				workflow: await this.workflows.save(
+					String(p.name ?? ""),
+					String(p.code ?? ""),
+				),
+			};
+		}
+		return {
+			run: await this.workflows.run(
+				String(p.name ?? ""),
+				isRecord(p.args) ? p.args : {},
+				{ triggeredBy: `user:${user.login}` },
+			),
+		};
 	}
 
 	/**
@@ -4434,5 +4869,69 @@ function approvalRequest(p: Record<string, unknown>): ApprovalRequest {
 		...(Number.isFinite(p.elapsedMs) && Number(p.elapsedMs) > 0
 			? { elapsedMs: Number(p.elapsedMs) }
 			: {}),
+	};
+}
+
+const stripLane = (s: string) => (s.startsWith("lane:") ? s.slice(5) : s);
+const stripRoom = (s: string) => (s.startsWith("room:") ? s.slice(5) : s);
+const stripSchedule = (s: string) =>
+	s.startsWith("schedule:") ? s.slice(9) : s;
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+	return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
+function callerIdent(
+	caller: Caller,
+	registry: Registry,
+): { id: string; name: string } {
+	if (caller.principal.kind === "agent") {
+		const self = registry.self(caller);
+		return { id: self.id, name: self.name };
+	}
+	if (caller.principal.kind === "human") {
+		return {
+			id: `user:${caller.principal.login}`,
+			name: caller.principal.login,
+		};
+	}
+	const op = registry.operator();
+	return { id: op.id, name: op.name };
+}
+
+function asTaskInputs(raw: unknown): LaneTaskInput[] {
+	if (!Array.isArray(raw))
+		throw new RpcError("bad_request", "tasks must be an array.");
+	return raw.map((item) => {
+		if (!isRecord(item))
+			throw new RpcError("bad_request", "each task must be an object.");
+		return {
+			...(typeof item.id === "string" && item.id ? { id: item.id } : {}),
+			title: String(item.title ?? ""),
+			...(typeof item.description === "string" || item.description === null
+				? { description: item.description }
+				: {}),
+			...(typeof item.priority === "number" ? { priority: item.priority } : {}),
+			...(Array.isArray(item.deps) ? { deps: item.deps.map(String) } : {}),
+			...(Array.isArray(item.files) ? { files: item.files.map(String) } : {}),
+			...(typeof item.maxAttempts === "number"
+				? { maxAttempts: item.maxAttempts }
+				: {}),
+		};
+	});
+}
+
+function asSchedulePatch(p: Record<string, unknown>): ScheduleUpdateParams {
+	return {
+		...(typeof p.name === "string" ? { name: p.name } : {}),
+		...(p.expr !== undefined
+			? { expr: p.expr === null ? null : String(p.expr) }
+			: {}),
+		...(typeof p.intervalSec === "number"
+			? { intervalSec: p.intervalSec }
+			: {}),
+		...(typeof p.target === "string" ? { target: p.target } : {}),
+		...(typeof p.prompt === "string" ? { prompt: p.prompt } : {}),
+		...(typeof p.skipIfBusy === "boolean" ? { skipIfBusy: p.skipIfBusy } : {}),
 	};
 }

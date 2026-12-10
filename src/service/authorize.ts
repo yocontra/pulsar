@@ -101,6 +101,30 @@ export const OPS = [
 	"forges.issues",
 	"git.suggest",
 	"settings.integrations.read",
+	/** Bus task lanes (`lane:<slug>`), durable workflows, and cron/heartbeat schedules. */
+	"lanes.list",
+	"lanes.get",
+	"lanes.create",
+	"lanes.add_tasks",
+	"lanes.claim",
+	"lanes.heartbeat",
+	"lanes.complete",
+	"lanes.fail",
+	"lanes.requeue",
+	"lanes.cancel",
+	"schedules.list",
+	"schedules.get",
+	"schedules.create",
+	"schedules.update",
+	"schedules.pause",
+	"schedules.resume",
+	"schedules.trigger",
+	"schedules.delete",
+	"schedules.runs",
+	"workflows.list",
+	"workflows.save",
+	"workflows.run",
+	"workflows.runs",
 ] as const;
 
 /**
@@ -144,6 +168,10 @@ export const ACTING_OPS = [
 	"checkpoints.restore",
 	/** Open an interactive PTY terminal attached to an agent pane or workspace shell. */
 	"terminal.open",
+	/** Operator Flight Deck mutations for lanes, schedules, and durable workflows. */
+	"lanes.manage",
+	"schedules.manage",
+	"workflows.manage",
 ] as const;
 
 /**
@@ -298,6 +326,13 @@ const USER_OPS: ReadonlySet<Op> = new Set<Op>([
 	"forges.issues",
 	"git.suggest",
 	"settings.integrations.read",
+	"lanes.list",
+	"lanes.get",
+	"schedules.list",
+	"schedules.get",
+	"schedules.runs",
+	"workflows.list",
+	"workflows.runs",
 ]);
 
 /** What the human operator may do only with a passkey session (`verified`, Prove Human). */

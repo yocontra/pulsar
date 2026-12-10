@@ -105,7 +105,7 @@ async function asker() {
 }
 
 describe("tool list", () => {
-	test("eight tools listed; legacy aliases removed", async () => {
+	test("ten tools listed; legacy aliases removed", async () => {
 		const { client, call } = await mcp("tools-list");
 		const listed = (await client.listTools()).tools.map((t) => t.name);
 		expect(listed).toEqual([
@@ -117,6 +117,8 @@ describe("tool list", () => {
 			"wait",
 			"set_identity",
 			"manage_agent",
+			"lane",
+			"schedule",
 		]);
 		const respond = (await client.listTools()).tools.find(
 			(t) => t.name === "respond",

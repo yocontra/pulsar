@@ -1410,6 +1410,14 @@ export const RoomsDesktop = observer(function RoomsDesktop({
 							<EyeIcon className="size-3.5" aria-hidden="true" />
 							<span>Advisor</span>
 						</button>
+						<button
+							type="button"
+							className="ctrl-btn is-sm"
+							title="Open Flight Deck (Lanes, Schedules & Workflows)"
+							onClick={() => navigate({ view: "page", name: "flightdeck" })}
+						>
+							<span>Flight Deck</span>
+						</button>
 					</div>
 				</div>
 				<RoomFilterBar
@@ -1635,6 +1643,14 @@ export const RoomsPhone = observer(function RoomsPhone({
 						>
 							<EyeIcon className="size-3.5" aria-hidden="true" />
 							<span>Advisor</span>
+						</button>
+						<button
+							type="button"
+							className="ctrl-btn is-sm"
+							title="Open Flight Deck (Lanes, Schedules & Workflows)"
+							onClick={() => navigate({ view: "page", name: "flightdeck" })}
+						>
+							<span>Flight Deck</span>
 						</button>
 					</div>
 

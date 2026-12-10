@@ -82,9 +82,11 @@ describe("MCP server", () => {
 		expect(tools).toEqual([
 			"inbox",
 			"inspect_agent",
+			"lane",
 			"list_agents",
 			"manage_agent",
 			"respond",
+			"schedule",
 			"send",
 			"set_identity",
 			"wait",

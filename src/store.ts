@@ -15,11 +15,20 @@ import type {
 	AgentControlPolicy,
 	AgentLineage,
 	AgentProfile,
+	LaneSummary,
+	LaneTaskInfo,
+	LaneTaskStatus,
 	ProjectPrefs,
 	RoomKind,
 	RoomMemberInfo,
 	RoomMessageInfo,
 	RoomRole,
+	ScheduleInfo,
+	ScheduleKind,
+	ScheduleRunInfo,
+	ScheduleRunStatus,
+	ScheduleStatus,
+	WorkflowRunInfo,
 } from "./http/wire.ts";
 import { daemonLog } from "./log.ts";
 import type { OutgoingPreview } from "./service/outgoing-previews.ts";
@@ -737,6 +746,83 @@ CREATE TABLE IF NOT EXISTS room_messages (
 	created_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS room_messages_slug_seq ON room_messages(room_slug, seq);
+`),
+	},
+	// Milestone 6: Bus task lanes, cron & heartbeat schedules, and workflow run logs.
+	{
+		ensure: (db) =>
+			db.exec(`
+CREATE TABLE IF NOT EXISTS lanes (
+	slug TEXT PRIMARY KEY,
+	title TEXT NOT NULL,
+	goal TEXT,
+	room_slug TEXT,
+	created_by TEXT,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL,
+	archived_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS lane_tasks (
+	id TEXT PRIMARY KEY,
+	lane_slug TEXT NOT NULL REFERENCES lanes(slug) ON DELETE CASCADE,
+	title TEXT NOT NULL,
+	description TEXT,
+	status TEXT NOT NULL DEFAULT 'pending',
+	priority INTEGER NOT NULL DEFAULT 0,
+	deps TEXT NOT NULL DEFAULT '[]',
+	files TEXT NOT NULL DEFAULT '[]',
+	owner_id TEXT,
+	owner_name TEXT,
+	lease_until INTEGER,
+	attempts INTEGER NOT NULL DEFAULT 0,
+	max_attempts INTEGER NOT NULL DEFAULT 3,
+	result TEXT,
+	error TEXT,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lane_tasks_claim ON lane_tasks(lane_slug, status, priority DESC, created_at ASC);
+CREATE TABLE IF NOT EXISTS schedules (
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	expr TEXT,
+	interval_sec INTEGER,
+	target TEXT NOT NULL,
+	prompt TEXT NOT NULL,
+	skip_if_busy INTEGER NOT NULL DEFAULT 1,
+	status TEXT NOT NULL DEFAULT 'active',
+	next_run_at INTEGER,
+	last_run_at INTEGER,
+	last_status TEXT,
+	last_error TEXT,
+	created_by TEXT,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS schedules_due ON schedules(status, next_run_at);
+CREATE TABLE IF NOT EXISTS schedule_runs (
+	id TEXT PRIMARY KEY,
+	schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+	started_at INTEGER NOT NULL,
+	finished_at INTEGER,
+	status TEXT NOT NULL,
+	detail TEXT
+);
+CREATE INDEX IF NOT EXISTS schedule_runs_sched ON schedule_runs(schedule_id, started_at DESC);
+CREATE TABLE IF NOT EXISTS workflow_runs (
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL,
+	args TEXT NOT NULL DEFAULT '{}',
+	status TEXT NOT NULL,
+	exit_code INTEGER,
+	stdout TEXT NOT NULL DEFAULT '',
+	stderr TEXT NOT NULL DEFAULT '',
+	started_at INTEGER NOT NULL,
+	finished_at INTEGER,
+	triggered_by TEXT
+);
+CREATE INDEX IF NOT EXISTS workflow_runs_at ON workflow_runs(started_at DESC);
 `),
 	},
 ];
@@ -2972,6 +3058,535 @@ export class Store {
 			latestMessage: latest,
 		};
 	}
+
+	// ---- Bus Task Lanes (Milestone 6) ----
+
+	createLane(input: {
+		slug: string;
+		title: string;
+		goal: string | null;
+		roomSlug: string | null;
+		createdBy: string | null;
+		now: number;
+	}): LaneSummary {
+		this.stmt(
+			`INSERT INTO lanes (slug, title, goal, room_slug, created_by, created_at, updated_at, archived_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
+		).run(
+			input.slug,
+			input.title,
+			input.goal,
+			input.roomSlug,
+			input.createdBy,
+			input.now,
+			input.now,
+		);
+		return this.getLane(input.slug)!;
+	}
+
+	getLane(slug: string): LaneSummary | null {
+		const r = this.stmt("SELECT * FROM lanes WHERE slug = ? LIMIT 1").get(
+			slug,
+		) as Row | undefined;
+		if (!r) return null;
+		const counts = this.laneCounts(slug);
+		return toLaneSummary(r, counts);
+	}
+
+	listLanes(opts: { includeArchived?: boolean } = {}): LaneSummary[] {
+		const rows = (
+			opts.includeArchived
+				? this.stmt("SELECT * FROM lanes ORDER BY updated_at DESC").all()
+				: this.stmt(
+						"SELECT * FROM lanes WHERE archived_at IS NULL ORDER BY updated_at DESC",
+					).all()
+		) as Row[];
+		return rows.map((r) => toLaneSummary(r, this.laneCounts(String(r.slug))));
+	}
+
+	private laneCounts(slug: string): LaneSummary["counts"] {
+		const rows = this.stmt(
+			"SELECT status, COUNT(*) AS n FROM lane_tasks WHERE lane_slug = ? GROUP BY status",
+		).all(slug) as Row[];
+		const counts: LaneSummary["counts"] = {
+			total: 0,
+			pending: 0,
+			claimed: 0,
+			done: 0,
+			failed: 0,
+			cancelled: 0,
+		};
+		for (const r of rows) {
+			const n = Number(r.n ?? 0);
+			const st = String(r.status) as LaneTaskStatus;
+			if (st in counts) counts[st] = n;
+			counts.total += n;
+		}
+		return counts;
+	}
+
+	addLaneTask(input: {
+		id: string;
+		laneSlug: string;
+		title: string;
+		description: string | null;
+		priority: number;
+		deps: string[];
+		files: string[];
+		maxAttempts: number;
+		now: number;
+	}): LaneTaskInfo {
+		this.stmt(
+			`INSERT INTO lane_tasks
+			 (id, lane_slug, title, description, status, priority, deps, files, owner_id, owner_name, lease_until, attempts, max_attempts, result, error, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, NULL, NULL, NULL, 0, ?, NULL, NULL, ?, ?)`,
+		).run(
+			input.id,
+			input.laneSlug,
+			input.title,
+			input.description,
+			input.priority,
+			JSON.stringify(input.deps),
+			JSON.stringify(input.files),
+			input.maxAttempts,
+			input.now,
+			input.now,
+		);
+		this.stmt("UPDATE lanes SET updated_at = ? WHERE slug = ?").run(
+			input.now,
+			input.laneSlug,
+		);
+		return this.getLaneTask(input.id)!;
+	}
+
+	getLaneTask(id: string): LaneTaskInfo | null {
+		const r = this.stmt("SELECT * FROM lane_tasks WHERE id = ? LIMIT 1").get(
+			id,
+		) as Row | undefined;
+		return r ? toLaneTask(r) : null;
+	}
+
+	listLaneTasks(laneSlug: string): LaneTaskInfo[] {
+		const rows = this.stmt(
+			"SELECT * FROM lane_tasks WHERE lane_slug = ? ORDER BY priority DESC, created_at ASC, id ASC",
+		).all(laneSlug) as Row[];
+		return rows.map(toLaneTask);
+	}
+
+	reclaimExpiredLaneTasks(
+		now: number,
+		laneSlug?: string,
+	): { requeued: string[]; failed: string[] } {
+		const requeued: string[] = [];
+		const failed: string[] = [];
+		this.db.exec("BEGIN IMMEDIATE");
+		try {
+			const rows = (
+				laneSlug
+					? this.stmt(
+							`SELECT id, lane_slug, attempts, max_attempts FROM lane_tasks
+							 WHERE lane_slug = ? AND status = 'claimed' AND lease_until IS NOT NULL AND lease_until <= ?`,
+						).all(laneSlug, now)
+					: this.stmt(
+							`SELECT id, lane_slug, attempts, max_attempts FROM lane_tasks
+							 WHERE status = 'claimed' AND lease_until IS NOT NULL AND lease_until <= ?`,
+						).all(now)
+			) as Row[];
+			for (const r of rows) {
+				const id = String(r.id);
+				const slug = String(r.lane_slug);
+				const attempts = Number(r.attempts);
+				const maxAttempts = Number(r.max_attempts);
+				if (attempts < maxAttempts) {
+					this.stmt(
+						`UPDATE lane_tasks
+						 SET status = 'pending', owner_id = NULL, owner_name = NULL, lease_until = NULL, updated_at = ?
+						 WHERE id = ? AND status = 'claimed'`,
+					).run(now, id);
+					requeued.push(id);
+				} else {
+					this.stmt(
+						`UPDATE lane_tasks
+						 SET status = 'failed', owner_id = NULL, owner_name = NULL, lease_until = NULL,
+						     error = COALESCE(error, 'lease expired after max attempts'), updated_at = ?
+						 WHERE id = ? AND status = 'claimed'`,
+					).run(now, id);
+					failed.push(id);
+				}
+				this.stmt("UPDATE lanes SET updated_at = ? WHERE slug = ?").run(
+					now,
+					slug,
+				);
+			}
+			this.db.exec("COMMIT");
+		} catch (e) {
+			this.db.exec("ROLLBACK");
+			throw e;
+		}
+		return { requeued, failed };
+	}
+
+	claimNextLaneTask(input: {
+		laneSlug: string;
+		ownerId: string;
+		ownerName: string;
+		leaseMs: number;
+		now: number;
+	}): LaneTaskInfo | null {
+		this.reclaimExpiredLaneTasks(input.now, input.laneSlug);
+		this.db.exec("BEGIN IMMEDIATE");
+		try {
+			const doneRows = this.stmt(
+				"SELECT id FROM lane_tasks WHERE lane_slug = ? AND status = 'done'",
+			).all(input.laneSlug) as Row[];
+			const doneIds = new Set(doneRows.map((r) => String(r.id)));
+			const pending = this.stmt(
+				"SELECT * FROM lane_tasks WHERE lane_slug = ? AND status = 'pending' ORDER BY priority DESC, created_at ASC, id ASC",
+			).all(input.laneSlug) as Row[];
+			const ready = pending.find((r) => {
+				const deps = JSON.parse(String(r.deps || "[]")) as string[];
+				return deps.every((d) => doneIds.has(d));
+			});
+			if (!ready) {
+				this.db.exec("COMMIT");
+				return null;
+			}
+			const id = String(ready.id);
+			const leaseUntil = input.now + input.leaseMs;
+			const res = this.stmt(
+				`UPDATE lane_tasks
+				 SET status = 'claimed', owner_id = ?, owner_name = ?, lease_until = ?,
+				     attempts = attempts + 1, updated_at = ?
+				 WHERE id = ? AND status = 'pending'`,
+			).run(input.ownerId, input.ownerName, leaseUntil, input.now, id);
+			this.stmt("UPDATE lanes SET updated_at = ? WHERE slug = ?").run(
+				input.now,
+				input.laneSlug,
+			);
+			this.db.exec("COMMIT");
+			return res.changes > 0 ? this.getLaneTask(id) : null;
+		} catch (e) {
+			this.db.exec("ROLLBACK");
+			throw e;
+		}
+	}
+
+	heartbeatLaneTask(
+		id: string,
+		leaseUntil: number,
+		now: number,
+	): LaneTaskInfo | null {
+		const res = this.stmt(
+			"UPDATE lane_tasks SET lease_until = ?, updated_at = ? WHERE id = ? AND status = 'claimed'",
+		).run(leaseUntil, now, id);
+		if (res.changes === 0) return null;
+		return this.getLaneTask(id);
+	}
+
+	completeLaneTask(
+		id: string,
+		result: string | null,
+		now: number,
+	): LaneTaskInfo | null {
+		const t = this.getLaneTask(id);
+		if (!t) return null;
+		const res = this.stmt(
+			`UPDATE lane_tasks
+			 SET status = 'done', lease_until = NULL, result = ?, error = NULL, updated_at = ?
+			 WHERE id = ? AND status IN ('claimed', 'pending')`,
+		).run(result, now, id);
+		if (res.changes === 0) return null;
+		this.stmt("UPDATE lanes SET updated_at = ? WHERE slug = ?").run(
+			now,
+			t.laneSlug,
+		);
+		return this.getLaneTask(id);
+	}
+
+	failLaneTask(
+		id: string,
+		error: string | null,
+		now: number,
+	): LaneTaskInfo | null {
+		const t = this.getLaneTask(id);
+		if (!t) return null;
+		const nextStatus: LaneTaskStatus =
+			t.attempts < t.maxAttempts ? "pending" : "failed";
+		const res = this.stmt(
+			`UPDATE lane_tasks
+			 SET status = ?, owner_id = ?, owner_name = ?, lease_until = NULL, error = ?, updated_at = ?
+			 WHERE id = ? AND status IN ('claimed', 'pending')`,
+		).run(
+			nextStatus,
+			nextStatus === "pending" ? null : t.ownerId,
+			nextStatus === "pending" ? null : t.ownerName,
+			error,
+			now,
+			id,
+		);
+		if (res.changes === 0) return null;
+		this.stmt("UPDATE lanes SET updated_at = ? WHERE slug = ?").run(
+			now,
+			t.laneSlug,
+		);
+		return this.getLaneTask(id);
+	}
+
+	requeueLaneTask(id: string, now: number): LaneTaskInfo | null {
+		const t = this.getLaneTask(id);
+		if (!t) return null;
+		this.stmt(
+			`UPDATE lane_tasks
+			 SET status = 'pending', owner_id = NULL, owner_name = NULL, lease_until = NULL,
+			     attempts = 0, error = NULL, updated_at = ?
+			 WHERE id = ?`,
+		).run(now, id);
+		this.stmt("UPDATE lanes SET updated_at = ? WHERE slug = ?").run(
+			now,
+			t.laneSlug,
+		);
+		return this.getLaneTask(id);
+	}
+
+	cancelLaneTask(id: string, now: number): LaneTaskInfo | null {
+		const t = this.getLaneTask(id);
+		if (!t) return null;
+		this.stmt(
+			`UPDATE lane_tasks
+			 SET status = 'cancelled', lease_until = NULL, updated_at = ?
+			 WHERE id = ? AND status != 'done'`,
+		).run(now, id);
+		this.stmt("UPDATE lanes SET updated_at = ? WHERE slug = ?").run(
+			now,
+			t.laneSlug,
+		);
+		return this.getLaneTask(id);
+	}
+
+	// ---- Schedules & Heartbeats (Milestone 6) ----
+
+	createSchedule(input: {
+		id: string;
+		name: string;
+		kind: ScheduleKind;
+		expr: string | null;
+		intervalSec: number | null;
+		target: string;
+		prompt: string;
+		skipIfBusy: boolean;
+		nextRunAt: number | null;
+		createdBy: string | null;
+		now: number;
+	}): ScheduleInfo {
+		this.stmt(
+			`INSERT INTO schedules
+			 (id, name, kind, expr, interval_sec, target, prompt, skip_if_busy, status, next_run_at, last_run_at, last_status, last_error, created_by, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, NULL, NULL, NULL, ?, ?, ?)`,
+		).run(
+			input.id,
+			input.name,
+			input.kind,
+			input.expr,
+			input.intervalSec,
+			input.target,
+			input.prompt,
+			input.skipIfBusy ? 1 : 0,
+			input.nextRunAt,
+			input.createdBy,
+			input.now,
+			input.now,
+		);
+		return this.getSchedule(input.id)!;
+	}
+
+	getSchedule(id: string): ScheduleInfo | null {
+		const r = this.stmt("SELECT * FROM schedules WHERE id = ? LIMIT 1").get(
+			id,
+		) as Row | undefined;
+		return r ? toSchedule(r) : null;
+	}
+
+	listSchedules(): ScheduleInfo[] {
+		const rows = this.stmt(
+			"SELECT * FROM schedules ORDER BY created_at DESC, id ASC",
+		).all() as Row[];
+		return rows.map(toSchedule);
+	}
+
+	listDueSchedules(now: number): ScheduleInfo[] {
+		const rows = this.stmt(
+			"SELECT * FROM schedules WHERE status = 'active' AND next_run_at IS NOT NULL AND next_run_at <= ? ORDER BY next_run_at ASC",
+		).all(now) as Row[];
+		return rows.map(toSchedule);
+	}
+
+	updateSchedule(
+		id: string,
+		patch: Partial<{
+			name: string;
+			expr: string | null;
+			intervalSec: number | null;
+			target: string;
+			prompt: string;
+			skipIfBusy: boolean;
+			status: ScheduleStatus;
+			nextRunAt: number | null;
+			lastRunAt: number | null;
+			lastStatus: ScheduleRunStatus | null;
+			lastError: string | null;
+		}>,
+		now: number,
+	): ScheduleInfo | null {
+		const existing = this.getSchedule(id);
+		if (!existing) return null;
+		this.stmt(
+			`UPDATE schedules SET
+			 name = ?, expr = ?, interval_sec = ?, target = ?, prompt = ?,
+			 skip_if_busy = ?, status = ?, next_run_at = ?, last_run_at = ?,
+			 last_status = ?, last_error = ?, updated_at = ?
+			 WHERE id = ?`,
+		).run(
+			patch.name ?? existing.name,
+			patch.expr !== undefined ? patch.expr : existing.expr,
+			patch.intervalSec !== undefined
+				? patch.intervalSec
+				: existing.intervalSec,
+			patch.target ?? existing.target,
+			patch.prompt ?? existing.prompt,
+			(patch.skipIfBusy ?? existing.skipIfBusy) ? 1 : 0,
+			patch.status ?? existing.status,
+			patch.nextRunAt !== undefined ? patch.nextRunAt : existing.nextRunAt,
+			patch.lastRunAt !== undefined ? patch.lastRunAt : existing.lastRunAt,
+			patch.lastStatus !== undefined ? patch.lastStatus : existing.lastStatus,
+			patch.lastError !== undefined ? patch.lastError : existing.lastError,
+			now,
+			id,
+		);
+		return this.getSchedule(id);
+	}
+
+	deleteSchedule(id: string): boolean {
+		const res = this.stmt("DELETE FROM schedules WHERE id = ?").run(id);
+		return res.changes > 0;
+	}
+
+	recordScheduleRun(input: {
+		id: string;
+		scheduleId: string;
+		startedAt: number;
+		finishedAt: number | null;
+		status: ScheduleRunStatus;
+		detail: string | null;
+	}): ScheduleRunInfo {
+		this.stmt(
+			`INSERT INTO schedule_runs (id, schedule_id, started_at, finished_at, status, detail)
+			 VALUES (?, ?, ?, ?, ?, ?)`,
+		).run(
+			input.id,
+			input.scheduleId,
+			input.startedAt,
+			input.finishedAt,
+			input.status,
+			input.detail,
+		);
+		return {
+			id: input.id,
+			scheduleId: input.scheduleId,
+			startedAt: input.startedAt,
+			finishedAt: input.finishedAt,
+			status: input.status,
+			detail: input.detail,
+		};
+	}
+
+	listScheduleRuns(scheduleId: string, limit = 25): ScheduleRunInfo[] {
+		const rows = this.stmt(
+			"SELECT * FROM schedule_runs WHERE schedule_id = ? ORDER BY started_at DESC LIMIT ?",
+		).all(scheduleId, limit) as Row[];
+		return rows.map((r) => ({
+			id: String(r.id),
+			scheduleId: String(r.schedule_id),
+			startedAt: Number(r.started_at),
+			finishedAt: r.finished_at !== null ? Number(r.finished_at) : null,
+			status: String(r.status) as ScheduleRunStatus,
+			detail: r.detail !== null ? String(r.detail) : null,
+		}));
+	}
+
+	// ---- Durable Workflows (Milestone 6) ----
+
+	recordWorkflowRun(input: {
+		id: string;
+		name: string;
+		args: Record<string, unknown>;
+		status: WorkflowRunInfo["status"];
+		exitCode: number | null;
+		stdout: string;
+		stderr: string;
+		startedAt: number;
+		finishedAt: number | null;
+		triggeredBy: string | null;
+	}): WorkflowRunInfo {
+		this.stmt(
+			`INSERT INTO workflow_runs (id, name, args, status, exit_code, stdout, stderr, started_at, finished_at, triggered_by)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		).run(
+			input.id,
+			input.name,
+			JSON.stringify(input.args),
+			input.status,
+			input.exitCode,
+			input.stdout,
+			input.stderr,
+			input.startedAt,
+			input.finishedAt,
+			input.triggeredBy,
+		);
+		return { ...input };
+	}
+
+	updateWorkflowRun(
+		id: string,
+		patch: Partial<
+			Pick<
+				WorkflowRunInfo,
+				"status" | "exitCode" | "stdout" | "stderr" | "finishedAt"
+			>
+		>,
+	): WorkflowRunInfo | null {
+		const cur = this.stmt(
+			"SELECT * FROM workflow_runs WHERE id = ? LIMIT 1",
+		).get(id) as Row | undefined;
+		if (!cur) return null;
+		const parsed = toWorkflowRun(cur);
+		this.stmt(
+			`UPDATE workflow_runs SET status = ?, exit_code = ?, stdout = ?, stderr = ?, finished_at = ? WHERE id = ?`,
+		).run(
+			patch.status ?? parsed.status,
+			patch.exitCode !== undefined ? patch.exitCode : parsed.exitCode,
+			patch.stdout !== undefined ? patch.stdout : parsed.stdout,
+			patch.stderr !== undefined ? patch.stderr : parsed.stderr,
+			patch.finishedAt !== undefined ? patch.finishedAt : parsed.finishedAt,
+			id,
+		);
+		const next = this.stmt(
+			"SELECT * FROM workflow_runs WHERE id = ? LIMIT 1",
+		).get(id) as Row;
+		return toWorkflowRun(next);
+	}
+
+	listWorkflowRuns(name?: string, limit = 25): WorkflowRunInfo[] {
+		const rows = (
+			name
+				? this.stmt(
+						"SELECT * FROM workflow_runs WHERE name = ? ORDER BY started_at DESC LIMIT ?",
+					).all(name, limit)
+				: this.stmt(
+						"SELECT * FROM workflow_runs ORDER BY started_at DESC LIMIT ?",
+					).all(limit)
+		) as Row[];
+		return rows.map(toWorkflowRun);
+	}
 }
 
 export interface StoredRoom {
@@ -3176,4 +3791,104 @@ export interface PoolMemberRow {
 	login: string | null;
 	verdict: "allow" | "deny";
 	at: number;
+}
+
+function toLaneSummary(r: Row, counts: LaneSummary["counts"]): LaneSummary {
+	return {
+		slug: String(r.slug),
+		title: String(r.title),
+		goal: r.goal !== null ? String(r.goal) : null,
+		roomSlug: r.room_slug !== null ? String(r.room_slug) : null,
+		createdBy: r.created_by !== null ? String(r.created_by) : null,
+		createdAt: Number(r.created_at),
+		updatedAt: Number(r.updated_at),
+		archivedAt: r.archived_at !== null ? Number(r.archived_at) : null,
+		counts,
+	};
+}
+
+function toLaneTask(r: Row): LaneTaskInfo {
+	const raw = String(r.status ?? "pending");
+	const status: LaneTaskStatus =
+		raw === "claimed" ||
+		raw === "done" ||
+		raw === "failed" ||
+		raw === "cancelled"
+			? raw
+			: "pending";
+	return {
+		id: String(r.id),
+		laneSlug: String(r.lane_slug),
+		title: String(r.title),
+		description: r.description !== null ? String(r.description) : null,
+		status,
+		priority: Number(r.priority ?? 0),
+		deps: JSON.parse(String(r.deps || "[]")) as string[],
+		files: JSON.parse(String(r.files || "[]")) as string[],
+		ownerId: r.owner_id !== null ? String(r.owner_id) : null,
+		ownerName: r.owner_name !== null ? String(r.owner_name) : null,
+		leaseUntil: r.lease_until !== null ? Number(r.lease_until) : null,
+		attempts: Number(r.attempts ?? 0),
+		maxAttempts: Number(r.max_attempts ?? 3),
+		result: r.result !== null ? String(r.result) : null,
+		error: r.error !== null ? String(r.error) : null,
+		createdAt: Number(r.created_at),
+		updatedAt: Number(r.updated_at),
+	};
+}
+
+function toSchedule(r: Row): ScheduleInfo {
+	const rawKind = String(r.kind ?? "cron");
+	const kind: ScheduleKind = rawKind === "heartbeat" ? "heartbeat" : "cron";
+	const rawStatus = String(r.status ?? "active");
+	const status: ScheduleStatus = rawStatus === "paused" ? "paused" : "active";
+	const rawLast = r.last_status !== null ? String(r.last_status) : null;
+	const lastStatus: ScheduleRunStatus | null =
+		rawLast === "ok" || rawLast === "skipped" || rawLast === "error"
+			? rawLast
+			: null;
+	return {
+		id: String(r.id),
+		name: String(r.name),
+		kind,
+		expr: r.expr !== null ? String(r.expr) : null,
+		intervalSec: r.interval_sec !== null ? Number(r.interval_sec) : null,
+		target: String(r.target),
+		prompt: String(r.prompt),
+		skipIfBusy: Number(r.skip_if_busy ?? 1) === 1,
+		status,
+		nextRunAt: r.next_run_at !== null ? Number(r.next_run_at) : null,
+		lastRunAt: r.last_run_at !== null ? Number(r.last_run_at) : null,
+		lastStatus,
+		lastError: r.last_error !== null ? String(r.last_error) : null,
+		createdBy: r.created_by !== null ? String(r.created_by) : null,
+		createdAt: Number(r.created_at),
+		updatedAt: Number(r.updated_at),
+	};
+}
+
+function toWorkflowRun(r: Row): WorkflowRunInfo {
+	const rawStatus = String(r.status ?? "running");
+	const status: WorkflowRunInfo["status"] =
+		rawStatus === "ok" || rawStatus === "error" || rawStatus === "timeout"
+			? rawStatus
+			: "running";
+	let args: Record<string, unknown> = {};
+	try {
+		const parsed = JSON.parse(String(r.args || "{}")) as unknown;
+		if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+			args = parsed as Record<string, unknown>;
+	} catch {}
+	return {
+		id: String(r.id),
+		name: String(r.name),
+		args,
+		status,
+		exitCode: r.exit_code !== null ? Number(r.exit_code) : null,
+		stdout: String(r.stdout ?? ""),
+		stderr: String(r.stderr ?? ""),
+		startedAt: Number(r.started_at),
+		finishedAt: r.finished_at !== null ? Number(r.finished_at) : null,
+		triggeredBy: r.triggered_by !== null ? String(r.triggered_by) : null,
+	};
 }

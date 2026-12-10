@@ -1033,7 +1033,10 @@ export type ActingOp =
 	| "agents.archive"
 	| "checkpoints.create"
 	| "checkpoints.restore"
-	| "terminal.open";
+	| "terminal.open"
+	| "lanes.manage"
+	| "schedules.manage"
+	| "workflows.manage";
 
 function attachmentPath(agentId: string, upload: string, index: number) {
 	return `/agents/${enc(agentId)}/attachments/${enc(upload)}/${index}`;
