@@ -1011,6 +1011,7 @@ export class SendCancelled extends ProveCancelled {}
 /** Ops that change something on an agent's machine (src/service/authorize.ts ACTING_OPS). */
 export type ActingOp =
 	| "attachments.upload"
+	| "files.write"
 	| "agents.launch"
 	| "hosted.write"
 	| "git.commit"
@@ -1020,8 +1021,10 @@ export type ActingOp =
 	| "git.reply"
 	| "git.resolve"
 	| "git.review"
+	| "git.merge"
 	| "queue.withdraw"
 	| "queue.promote"
+	| "settings.integrations"
 	| "agents.mode"
 	| "agents.command"
 	| "agents.plan"

@@ -11,6 +11,14 @@ import {
 	CLIENT_ERROR_MAX_BYTES,
 	parseClientError,
 } from "../../src/diagnostics/client-errors-schema.ts";
+import type {
+	FileWriteResult,
+	ForgeIssueItem,
+	ForgeProvider,
+	GitMergeResult,
+	GitSuggestResult,
+	IntegrationsStatus,
+} from "../../src/http/wire.ts";
 import { generateVapidKeys } from "../../src/push/webpush.ts";
 import { RpcError } from "../../src/rpc.ts";
 import {
@@ -21,6 +29,7 @@ import {
 } from "../../src/selector.ts";
 import { actDigest } from "../../src/service/acting.ts";
 import type { Principal } from "../../src/service/caller.ts";
+import { fileWriteParams, looksSecret } from "../../src/service/files.ts";
 import {
 	answerApproves,
 	answerHash,
@@ -305,6 +314,80 @@ function address(a: MockAgent) {
 
 const conversationTitles = new Map<string, string | null>();
 let mockControlPolicy: AgentControlPolicy = "confirm";
+const fileEdits = new Map<string, string>();
+const sha256 = (text: string) =>
+	createHash("sha256").update(text, "utf8").digest("hex");
+
+function defaultMockIntegrations(): IntegrationsStatus {
+	return {
+		llm: {
+			configured: false,
+			baseUrl: "https://api.openai.com/v1",
+			model: "gpt-4o-mini",
+			source: "none",
+		},
+		forges: {
+			gh: { installed: true, loggedIn: true },
+			glab: { installed: true, loggedIn: true },
+			linear: { configured: false, source: "none" },
+			jira: { configured: false, baseUrl: null, email: null, source: "none" },
+		},
+	};
+}
+let mockIntegrations: IntegrationsStatus = defaultMockIntegrations();
+
+const MOCK_FORGE_ISSUES: ForgeIssueItem[] = [
+	{
+		id: "github:1378",
+		provider: "github",
+		key: "#1378",
+		number: 1378,
+		title: "Token refresh races with logout",
+		state: "open",
+		url: "https://github.com/acme/apparish/issues/1378",
+		labels: ["bug", "auth", "good first issue"],
+		branchSuggestion: "fix/1378-token-refresh-races-with-logout",
+		project: "acme/apparish",
+		body: "When a refresh is in flight and the user logs out, the old token is written back.",
+	},
+	{
+		id: "gitlab:42",
+		provider: "gitlab",
+		key: "!42",
+		number: 42,
+		title: "Preserve SSE cursor across reconnects",
+		state: "open",
+		url: "https://gitlab.com/acme/apparish/-/issues/42",
+		labels: ["reliability", "sse"],
+		branchSuggestion: "fix/42-preserve-sse-cursor-across-reconnects",
+		project: "acme/apparish",
+		body: "Reconnect resumes from last event sequence rather than re-streaming from byte 0.",
+	},
+	{
+		id: "linear:ENG-104",
+		provider: "linear",
+		key: "ENG-104",
+		title: "Zero-downtime passkey rotation",
+		state: "open",
+		url: "https://linear.app/acme/issue/ENG-104",
+		labels: ["security", "passkey"],
+		branchSuggestion: "feat/eng-104-zero-downtime-passkey-rotation",
+		project: "ENG",
+		body: "Allow enrolling a replacement passkey before removing the previous credential.",
+	},
+	{
+		id: "jira:OPS-88",
+		provider: "jira",
+		key: "OPS-88",
+		title: "Audit stale worktree prune metrics",
+		state: "open",
+		url: "https://acme.atlassian.net/browse/OPS-88",
+		labels: ["ops", "worktree"],
+		branchSuggestion: "chore/ops-88-audit-stale-worktree-prune-metrics",
+		project: "OPS",
+		body: "Emit counter when linked worktrees are cleaned up on PR merge.",
+	},
+];
 const SEED_PROFILES: AgentProfile[] = [
 	{
 		id: "prof_implementer",
@@ -2558,6 +2641,8 @@ function realtime(raw: unknown) {
 			codexPlans.clear();
 			transcriptHolds.clear();
 			transcriptQuiet.clear();
+			fileEdits.clear();
+			mockIntegrations = defaultMockIntegrations();
 			resetChanges();
 			resetGit();
 			resetPrReview();
@@ -2773,6 +2858,8 @@ const ATTACH_STATUS: Record<string, number> = {
 
 const RPC_STATUS: Record<string, number> = {
 	bad_assertion: 403,
+	bad_request: 400,
+	conflict: 409,
 	no_passkey: 409,
 	forbidden: 403,
 	not_found: 404,
@@ -3549,7 +3636,7 @@ async function route(
 			items: searchFiles(q.get("q") ?? ""),
 		});
 	}
-	// The file viewer (web/mock/files.ts): one folder, one file, image bytes.
+	// The file viewer & editor (web/mock/files.ts): reads + optimistic hash-guarded writes.
 	if (GET && seg[0] === "agents" && seg[2] === "files" && seg.length === 4) {
 		const id = seg[1]!;
 		if (!subagentById(id)?.cwd) agentOr404(id);
@@ -3557,8 +3644,31 @@ async function route(
 		if (seg[3] === "content") {
 			const path = q.get("path");
 			if (!path) throw badRequest("path: required");
-			if (q.get("raw") !== "1")
-				return json(mockContent(id, path, q.get("reveal") === "1"));
+			if (q.get("raw") !== "1") {
+				const base = mockContent(id, path, q.get("reveal") === "1");
+				const edited = fileEdits.get(`${id}\0${path}`);
+				if (edited !== undefined && !looksSecret(path)) {
+					return json({
+						agent: id,
+						path,
+						available: true,
+						kind: "text" as const,
+						size: Buffer.byteLength(edited, "utf8"),
+						repoPath: path,
+						text: edited,
+						hash: sha256(edited),
+					});
+				}
+				if (
+					base.available &&
+					base.kind === "text" &&
+					!base.truncated &&
+					typeof base.text === "string"
+				) {
+					return json({ ...base, hash: sha256(base.text) });
+				}
+				return json(base);
+			}
 			const image = mockImage(path);
 			if (!image)
 				throw new ApiError(
@@ -3575,6 +3685,64 @@ async function route(
 				},
 			});
 		}
+	}
+	if (
+		POST &&
+		seg[0] === "agents" &&
+		seg[2] === "files" &&
+		seg[3] === "write" &&
+		seg.length === 4
+	) {
+		const id = seg[1]!;
+		if (!subagentById(id)?.cwd) agentOr404(id);
+		const body = await jsonBody(req);
+		if (!body || typeof body !== "object" || Array.isArray(body))
+			throw badRequest("the body must be an object");
+		const { assertion, ...rest } = body as Record<string, unknown>;
+		let p: ReturnType<typeof fileWriteParams>;
+		try {
+			p = fileWriteParams(rest);
+		} catch (e) {
+			if (e instanceof RpcError)
+				throw new ApiError(RPC_STATUS[e.code] ?? 400, e.code, e.message);
+			throw e;
+		}
+		await requireActing(req, "files.write", { agent: id }, rest, assertion);
+		if (p.path.split("/").includes(".git") || looksSecret(p.path))
+			throw new ApiError(
+				403,
+				"forbidden",
+				"Refusing to write to a protected or secret file.",
+			);
+		const key = `${id}\0${p.path}`;
+		const edited = fileEdits.get(key);
+		const existing =
+			edited !== undefined
+				? { kind: "text", text: edited }
+				: mockContent(id, p.path, true);
+		const currentHash =
+			existing.kind === "text" && typeof existing.text === "string"
+				? sha256(existing.text)
+				: null;
+		if (
+			p.expectedHash &&
+			currentHash &&
+			p.expectedHash !== currentHash &&
+			!p.force
+		)
+			throw new ApiError(
+				409,
+				"conflict",
+				"File changed on disk since you loaded it.",
+			);
+		fileEdits.set(key, p.content);
+		const res: FileWriteResult = {
+			path: p.path,
+			size: Buffer.byteLength(p.content, "utf8"),
+			hash: sha256(p.content),
+			savedAt: Date.now(),
+		};
+		return json(res);
 	}
 	// New agent (features/launch): web/mock/launch.ts.
 	const launched = await launchRoute(req, url, seg, {
@@ -3648,6 +3816,82 @@ async function route(
 			if (GET && seg[3] === "status")
 				return json(gitStatus(a, changesSummary(a, "worktree")));
 			if (GET && seg[3] === "pr") return json(gitPrDetails(a));
+			if (POST && seg[3] === "suggest") {
+				const body = (await jsonBody(req)) as { kind?: unknown } | null;
+				const kind = body?.kind === "pr" ? "pr" : "commit";
+				const suggested: GitSuggestResult =
+					kind === "pr"
+						? {
+								source: mockIntegrations.llm.configured ? "llm" : "heuristic",
+								...(mockIntegrations.llm.configured
+									? { model: mockIntegrations.llm.model }
+									: {}),
+								title: "Fix token refresh race with logout",
+								body: "## Summary\n- Serialize token refresh with Mutex\n- Prevent stale session writes on logout",
+							}
+						: {
+								source: mockIntegrations.llm.configured ? "llm" : "heuristic",
+								...(mockIntegrations.llm.configured
+									? {
+											model: mockIntegrations.llm.model,
+											message:
+												"fix(auth): serialize token refresh to avoid logout race",
+										}
+									: { message: "Update auth refresh and tests" }),
+							};
+				return json(suggested);
+			}
+			if (POST && seg[3] === "merge") {
+				const body = await jsonBody(req);
+				if (!body || typeof body !== "object" || Array.isArray(body))
+					throw badRequest("the body must be an object");
+				const { assertion, ...params } = body as Record<string, unknown>;
+				await requireActing(
+					req,
+					"git.merge",
+					{ agent: raw },
+					params,
+					assertion,
+				);
+				const method =
+					params.method === "merge" ||
+					params.method === "rebase" ||
+					params.method === "squash"
+						? params.method
+						: "squash";
+				const status = gitStatus(a, changesSummary(a, "worktree"));
+				const prd = gitPrDetails(a);
+				const branch = status.branch;
+				if (!branch || status.onDefault)
+					throw new GitMockError(
+						409,
+						"git_refused",
+						"Switch to a feature branch before merging.",
+					);
+				const deleteBranch = params.deleteBranch !== false;
+				const removeWorktree = Boolean(params.removeWorktree);
+				if (prd.pr) {
+					gitControl(a, {
+						set: {
+							pr: { ...prd.pr, state: "merged" },
+						},
+					});
+				}
+				const res: GitMergeResult = {
+					ok: true,
+					method,
+					via: "gh",
+					branch,
+					target: status.defaultBranch ?? "main",
+					prNumber: prd.pr?.number ?? null,
+					branchDeleted: deleteBranch,
+					worktreeRemoved: removeWorktree,
+					message: prd.pr
+						? `Merged PR #${prd.pr.number} (${branch} -> ${status.defaultBranch ?? "main"})`
+						: `Merged ${branch} -> ${status.defaultBranch ?? "main"}`,
+				};
+				return json(res);
+			}
 			if (POST && ["commit", "push", "pr"].includes(seg[3]!)) {
 				const body = await jsonBody(req);
 				if (!body || typeof body !== "object" || Array.isArray(body))
@@ -4017,6 +4261,120 @@ async function route(
 	if (req.method === "DELETE" && seg[0] === "profiles" && seg.length === 2) {
 		if (!mockProfiles.delete(seg[1]!)) throw notFound("No such profile");
 		return json({ ok: true });
+	}
+	if (GET && path === "/forges/issues") {
+		const provParam = q.get("provider") ?? "all";
+		const query = (q.get("query") ?? q.get("q") ?? "").trim().toLowerCase();
+		const validProv: ReadonlySet<string> = new Set([
+			"github",
+			"gitlab",
+			"linear",
+			"jira",
+		]);
+		const provider = validProv.has(provParam)
+			? (provParam as ForgeProvider)
+			: null;
+		const items = MOCK_FORGE_ISSUES.filter((item) => {
+			if (provider && item.provider !== provider) return false;
+			if (!query) return true;
+			return (
+				item.key.toLowerCase().includes(query) ||
+				item.title.toLowerCase().includes(query) ||
+				item.labels.some((l) => l.toLowerCase().includes(query))
+			);
+		});
+		return json({ items });
+	}
+	if (GET && path === "/settings/integrations") return json(mockIntegrations);
+	if (POST && path === "/settings/integrations") {
+		const body = await jsonBody(req);
+		if (!body || typeof body !== "object" || Array.isArray(body))
+			throw badRequest("the body must be an object");
+		const { assertion, ...params } = body as Record<string, unknown>;
+		await requireActing(req, "settings.integrations", {}, params, assertion);
+		const llm = params.llm as
+			| {
+					baseUrl?: string | null;
+					model?: string | null;
+					apiKey?: string | null;
+					clear?: boolean;
+			  }
+			| undefined;
+		if (llm) {
+			if (llm.clear || llm.apiKey === null) {
+				mockIntegrations = {
+					...mockIntegrations,
+					llm: defaultMockIntegrations().llm,
+				};
+			} else {
+				mockIntegrations = {
+					...mockIntegrations,
+					llm: {
+						configured: Boolean(llm.apiKey) || mockIntegrations.llm.configured,
+						baseUrl: llm.baseUrl ?? mockIntegrations.llm.baseUrl,
+						model: llm.model ?? mockIntegrations.llm.model,
+						source:
+							llm.apiKey || mockIntegrations.llm.configured ? "file" : "none",
+					},
+				};
+			}
+		}
+		const forges = params.forges as
+			| {
+					linearApiKey?: string | null;
+					jiraBaseUrl?: string | null;
+					jiraEmail?: string | null;
+					jiraApiToken?: string | null;
+			  }
+			| undefined;
+		if (forges) {
+			if ("linearApiKey" in forges) {
+				mockIntegrations = {
+					...mockIntegrations,
+					forges: {
+						...mockIntegrations.forges,
+						linear: forges.linearApiKey
+							? { configured: true, source: "file" }
+							: { configured: false, source: "none" },
+					},
+				};
+			}
+			if (
+				"jiraBaseUrl" in forges ||
+				"jiraEmail" in forges ||
+				"jiraApiToken" in forges
+			) {
+				const clearing =
+					forges.jiraBaseUrl === null || forges.jiraApiToken === null;
+				mockIntegrations = {
+					...mockIntegrations,
+					forges: {
+						...mockIntegrations.forges,
+						jira: clearing
+							? {
+									configured: false,
+									baseUrl: null,
+									email: null,
+									source: "none",
+								}
+							: {
+									configured:
+										Boolean(forges.jiraApiToken) ||
+										mockIntegrations.forges.jira.configured,
+									baseUrl:
+										forges.jiraBaseUrl ?? mockIntegrations.forges.jira.baseUrl,
+									email: forges.jiraEmail ?? mockIntegrations.forges.jira.email,
+									source:
+										forges.jiraApiToken ||
+										mockIntegrations.forges.jira.configured
+											? "file"
+											: "none",
+								},
+					},
+				};
+			}
+		}
+		return json(mockIntegrations);
 	}
 	if (GET && path === "/settings/control-policy")
 		return json({ policy: mockControlPolicy });
@@ -4633,6 +4991,17 @@ async function route(
 	// (not on the 700 ms tick), for the realtime end-to-end tests.
 	if (POST && path === "/__mock/realtime")
 		return json(realtime(await jsonBody(req)));
+	if (POST && path === "/__mock/file-edit") {
+		const b = (await jsonBody(req)) as {
+			agent?: string;
+			path?: string;
+			content?: string;
+		};
+		if (!b?.agent || !b?.path || typeof b.content !== "string")
+			throw badRequest("agent, path, content required");
+		fileEdits.set(`${b.agent}\0${b.path}`, b.content);
+		return json({ ok: true, hash: sha256(b.content) });
+	}
 	// Mock only: forget every passkey and passkey session (test isolation).
 	// Mock only: a passkey session without WebAuthn, for WebKit tests (no
 	// virtual authenticator there); the test hands the token to the app.

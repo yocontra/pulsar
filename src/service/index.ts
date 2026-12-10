@@ -42,6 +42,8 @@ import type {
 	AskRequest,
 	AskResponse,
 	DiagnosticsReport,
+	GitSuggestParams,
+	IntegrationsStatus,
 	MachineDiagnostics,
 	RoomDetail,
 	RoomKind,
@@ -113,7 +115,12 @@ import { type ControlPorts, Controls } from "./controls.ts";
 import { Deliveries, type DeliveryConfig } from "./delivery.ts";
 import { EnrollGate } from "./enroll.ts";
 import { EventBus, type ServiceEvents } from "./events.ts";
-import { Files } from "./files.ts";
+import { Files, fileWriteParams } from "./files.ts";
+import {
+	getForgesStatus,
+	listForgeIssues,
+	saveForgesConfig,
+} from "./forges.ts";
 import { GitOps } from "./git.ts";
 import { Inspector, inspectInput } from "./inspector.ts";
 import { cleanPrompt, KINDS } from "./interactions.ts";
@@ -123,6 +130,7 @@ import { IssueOps } from "./issues.ts";
 import { Jobs, LagMonitor } from "./jobs.ts";
 import { type LaunchDeps, Launches } from "./launch.ts";
 import { INTERVALS, LIMITS } from "./limits.ts";
+import { getLlmStatus, saveLlmConfig, suggestGitText } from "./llm.ts";
 import { Lookup } from "./lookup.ts";
 import { Mailbox } from "./mailbox.ts";
 import { BACKFILL_MS, MessageSearch } from "./message-search.ts";
@@ -949,6 +957,12 @@ export class PulsarService {
 			if (owner?.id === localId)
 				return { cwd: owner.cwd && isAbsolute(owner.cwd) ? owner.cwd : null };
 		});
+		this.acting.register("files.write", async ({ agent, params }) =>
+			this.files.write(agent!, fileWriteParams(params)),
+		);
+		this.acting.register("settings.integrations", async ({ params }) =>
+			this.saveIntegrations(params),
+		);
 		this.inspector = new Inspector({
 			machine: () => this.machine,
 			isRemote: (id) => {
@@ -1523,6 +1537,74 @@ export class PulsarService {
 			tmuxPane: pane,
 			tmuxSession,
 		};
+	}
+
+	async suggestGit(as: Principal, agentId: string, params: GitSuggestParams) {
+		authorize(as, "transcript.read", agentId);
+		const agent = this.registry.get(agentId) ?? this.registry.find(agentId);
+		if (!agent) throw new RpcError("not_found", `no agent ${agentId}`);
+		return suggestGitText(agent.cwd ?? null, params);
+	}
+
+	async integrationsStatus(): Promise<IntegrationsStatus> {
+		const [llm, forges] = await Promise.all([
+			getLlmStatus(),
+			getForgesStatus(),
+		]);
+		return { llm, forges };
+	}
+
+	async saveIntegrations(params: unknown): Promise<IntegrationsStatus> {
+		if (!params || typeof params !== "object" || Array.isArray(params))
+			throw new RpcError("bad_request", "integrations: expected an object");
+		const o = params as Record<string, unknown>;
+		const llmInput =
+			o.llm && typeof o.llm === "object" && !Array.isArray(o.llm)
+				? (o.llm as Record<string, unknown>)
+				: null;
+		const forgesInput =
+			o.forges && typeof o.forges === "object" && !Array.isArray(o.forges)
+				? (o.forges as Record<string, unknown>)
+				: null;
+		const [llm, forges] = await Promise.all([
+			llmInput
+				? saveLlmConfig({
+						...(typeof llmInput.baseUrl === "string"
+							? { baseUrl: llmInput.baseUrl }
+							: {}),
+						...(typeof llmInput.model === "string"
+							? { model: llmInput.model }
+							: {}),
+						...(typeof llmInput.apiKey === "string"
+							? { apiKey: llmInput.apiKey }
+							: {}),
+						...(llmInput.clear === true ? { clear: true } : {}),
+					})
+				: getLlmStatus(),
+			forgesInput
+				? saveForgesConfig({
+						...(forgesInput.linearApiKey === null ||
+						typeof forgesInput.linearApiKey === "string"
+							? {
+									linearApiKey: forgesInput.linearApiKey as string | null,
+								}
+							: {}),
+						...(forgesInput.jiraBaseUrl === null ||
+						typeof forgesInput.jiraBaseUrl === "string"
+							? { jiraBaseUrl: forgesInput.jiraBaseUrl as string | null }
+							: {}),
+						...(forgesInput.jiraEmail === null ||
+						typeof forgesInput.jiraEmail === "string"
+							? { jiraEmail: forgesInput.jiraEmail as string | null }
+							: {}),
+						...(forgesInput.jiraApiToken === null ||
+						typeof forgesInput.jiraApiToken === "string"
+							? { jiraApiToken: forgesInput.jiraApiToken as string | null }
+							: {}),
+					})
+				: getForgesStatus(),
+		]);
+		return { llm, forges };
 	}
 
 	private roomSender(as: Principal) {
@@ -3897,6 +3979,30 @@ export class PulsarService {
 				});
 			case "agent.attach_info":
 				return await this.attachInfo(String(p.agent ?? ""), caller.principal);
+			case "git.suggest":
+				return await this.suggestGit(caller.principal, String(p.agent ?? ""), {
+					kind: p.kind === "pr" ? "pr" : "commit",
+					...(Array.isArray(p.files) ? { files: p.files.map(String) } : {}),
+				});
+			case "settings.integrations.read":
+				authorize(caller.principal, "settings.integrations.read");
+				return await this.integrationsStatus();
+			case "forges.issues": {
+				authorize(caller.principal, "forges.issues");
+				const prov =
+					p.provider === "github" ||
+					p.provider === "gitlab" ||
+					p.provider === "linear" ||
+					p.provider === "jira"
+						? p.provider
+						: "all";
+				return await listForgeIssues({
+					cwd: typeof p.cwd === "string" && p.cwd.trim() ? p.cwd.trim() : null,
+					provider: prov,
+					...(typeof p.query === "string" ? { query: p.query } : {}),
+					...(typeof p.limit === "number" ? { limit: p.limit } : {}),
+				});
+			}
 			case "scripts.list": {
 				const rawAgent = String(p.agent ?? "");
 				const addr = parseAddress(rawAgent);

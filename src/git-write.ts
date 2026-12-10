@@ -189,11 +189,20 @@ export function runGh(
 	return run("gh", cwd, args, opts);
 }
 
+/** Runs `glab <args>` in the worktree that holds `cwd`, with the same safe env. Never throws. */
+export function runGlab(
+	cwd: string,
+	args: string[],
+	opts: GitRunOptions = {},
+): Promise<GitResult> {
+	return run("glab", cwd, args, opts);
+}
+
 /** The write running (or last queued) per worktree root. */
 const queues = new Map<string, Promise<unknown>>();
 
 async function run(
-	cmd: "git" | "gh",
+	cmd: "git" | "gh" | "glab",
 	cwd: string,
 	args: string[],
 	opts: GitRunOptions,

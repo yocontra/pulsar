@@ -2,6 +2,7 @@ import {
 	ChevronDownIcon,
 	ChevronUpIcon,
 	HashIcon,
+	PencilIcon,
 	SearchIcon,
 	XIcon,
 } from "lucide-react";
@@ -14,7 +15,11 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { ApiError, api, ProveCancelled, request } from "../../api/client.ts";
+import type { FileWriteResult } from "../../api/types.ts";
 import { ReviewLines } from "../../changes/ReviewLines.tsx";
+import { keys, queryClient } from "../../data/hooks.ts";
+import { toast } from "../../lib/toast.ts";
 import { CodeBlock } from "../../session/CodeBlock.tsx";
 import { langForPath } from "../../session/highlight.tsx";
 
@@ -29,14 +34,28 @@ export function FileReader({
 	text,
 	size,
 	line,
+	hash,
+	truncated,
 }: {
 	agentId: string;
 	path: string;
 	text: string;
 	size: number;
 	line?: number;
+	hash?: string;
+	truncated?: boolean;
 }) {
-	const lines = useMemo(() => text.replace(/\n$/, "").split("\n"), [text]);
+	const [editing, setEditing] = useState(false);
+	const [draft, setDraft] = useState(text);
+	const [saving, setSaving] = useState(false);
+	const [saveError, setSaveError] = useState<string | null>(null);
+	const [conflict, setConflict] = useState(false);
+	const [currentHash, setCurrentHash] = useState(hash);
+	const [displayText, setDisplayText] = useState(text);
+	const lines = useMemo(
+		() => displayText.replace(/\n$/, "").split("\n"),
+		[displayText],
+	);
 	const clamp = (n: number) => Math.min(lines.length, Math.max(1, n));
 	const [activeLine, setActiveLine] = useState(line ?? 1);
 	const selected = clamp(activeLine);
@@ -45,9 +64,21 @@ export function FileReader({
 	const [query, setQuery] = useState("");
 	const [lineInput, setLineInput] = useState("");
 	const input = useRef<HTMLInputElement>(null);
+	const editorRef = useRef<HTMLTextAreaElement>(null);
 	const code = useRef<HTMLDivElement>(null);
 	const helpId = useId();
 	const title = path.split("/").at(-1) ?? path;
+	const dirty = editing && draft !== displayText;
+
+	useEffect(() => {
+		setDisplayText(text);
+		setCurrentHash(hash);
+		if (!editing) setDraft(text);
+	}, [text, hash]);
+
+	useEffect(() => {
+		if (editing) editorRef.current?.focus();
+	}, [editing]);
 
 	const matches = useMemo(() => {
 		if (!query) return [];
@@ -73,7 +104,7 @@ export function FileReader({
 		if (!row) return;
 		row.classList.add("fv-hl");
 		return () => row.classList.remove("fv-hl");
-	}, [selected, text]);
+	}, [selected, displayText, editing]);
 	useEffect(() => {
 		const row = code.current?.querySelector("code")?.children[selected - 1];
 		if (!row) return;
@@ -126,6 +157,71 @@ export function FileReader({
 		code.current?.querySelector("pre")?.focus({ preventScroll: true });
 	}
 
+	async function saveFile(force = false) {
+		if (saving) return;
+		setSaving(true);
+		setSaveError(null);
+		setConflict(false);
+		const body = {
+			path,
+			content: draft,
+			...(!force && currentHash ? { expectedHash: currentHash } : {}),
+			...(force ? { force: true } : {}),
+		};
+		try {
+			const res = await api.acting(
+				"files.write",
+				{ agent: agentId },
+				body,
+				(assertion) =>
+					request<FileWriteResult>(
+						`/agents/${encodeURIComponent(agentId)}/files/write`,
+						{
+							method: "POST",
+							body: {
+								...body,
+								...(assertion !== undefined ? { assertion } : {}),
+							},
+						},
+					),
+			);
+			setDisplayText(draft);
+			setCurrentHash(res.hash);
+			setEditing(false);
+			void queryClient.invalidateQueries({
+				queryKey: ["files", "content", agentId, path],
+			});
+			void queryClient.invalidateQueries({
+				queryKey: keys.changesPeek(agentId),
+			});
+			void queryClient.invalidateQueries({
+				queryKey: keys.changes(agentId, "worktree"),
+			});
+			void toast(`Saved ${title}`, { tone: "success" });
+		} catch (e) {
+			if (e instanceof ProveCancelled) return;
+			if (
+				e instanceof ApiError &&
+				(e.status === 409 || e.code === "conflict")
+			) {
+				setConflict(true);
+				return;
+			}
+			setSaveError(e instanceof Error ? e.message : "Couldn't save file.");
+		} finally {
+			setSaving(false);
+		}
+	}
+
+	async function reloadLatest() {
+		setConflict(false);
+		setSaveError(null);
+		await queryClient.invalidateQueries({
+			queryKey: ["files", "content", agentId, path],
+		});
+		setEditing(false);
+	}
+
 	function nextMatch(direction: 1 | -1) {
 		if (!matches.length) return;
 		const next =
@@ -137,6 +233,16 @@ export function FileReader({
 
 	function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
 		if (e.defaultPrevented || e.altKey || e.nativeEvent.isComposing) return;
+		if (editing) {
+			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+				e.preventDefault();
+				void saveFile(false);
+			} else if (e.key === "Escape" && !dirty && !saving) {
+				e.preventDefault();
+				setEditing(false);
+			}
+			return;
+		}
 		if ((e.metaKey || e.ctrlKey) && !e.shiftKey) {
 			const k = e.key.toLowerCase();
 			if (k !== "f" && k !== "g") return;
@@ -201,10 +307,57 @@ export function FileReader({
 						type="button"
 						className="fv-btn"
 						aria-expanded={review !== null}
+						disabled={editing}
 						onClick={() => (review === null ? chooseLines() : setReview(null))}
 					>
 						Review lines
 					</button>
+					{!truncated && !editing && (
+						<button
+							type="button"
+							className="fv-btn"
+							onClick={() => {
+								setDraft(displayText);
+								setConflict(false);
+								setSaveError(null);
+								setTool(null);
+								setReview(null);
+								setEditing(true);
+							}}
+						>
+							<PencilIcon aria-hidden="true" /> Edit
+						</button>
+					)}
+					{editing && (
+						<>
+							<button
+								type="button"
+								className="fv-btn is-primary"
+								disabled={saving}
+								onClick={() => void saveFile(false)}
+							>
+								{saving ? "Saving…" : "Save"}
+							</button>
+							<button
+								type="button"
+								className="fv-btn"
+								disabled={saving}
+								onClick={() => {
+									setDraft(displayText);
+									setConflict(false);
+									setSaveError(null);
+									setEditing(false);
+								}}
+							>
+								Cancel
+							</button>
+							{dirty && (
+								<span className="fv-dirty" role="status">
+									Unsaved changes
+								</span>
+							)}
+						</>
+					)}
 					<span className="fv-line-position" role="status">
 						Line {selected} of {lines.length}
 					</span>
@@ -311,23 +464,75 @@ export function FileReader({
 				)}
 			</div>
 			<p id={helpId} className="fv-sr">
-				Read-only. Use Up and Down to move by line, Home and End to move to the
-				first or last line, and Control or Command with F or G to find text or
-				go to a line.
+				{editing
+					? "Editing file. Press Control or Command with S to save."
+					: "Read-only. Use Up and Down to move by line, Home and End to move to the first or last line, and Control or Command with F or G to find text or go to a line."}
 			</p>
-			<div
-				ref={code}
-				role="region"
-				aria-label={`File contents: ${title}`}
-				aria-describedby={helpId}
-			>
-				<FileCode
-					code={text}
-					lang={size > HIGHLIGHT_MAX ? null : langForPath(path)}
-					title={title}
-					lineNumbers
+			{conflict && (
+				<div className="fv-conflict" role="alert">
+					<span>File changed on disk since you opened it.</span>
+					<div className="fv-conflict-actions">
+						<button
+							type="button"
+							className="fv-btn"
+							disabled={saving}
+							onClick={() => void reloadLatest()}
+						>
+							Reload latest
+						</button>
+						<button
+							type="button"
+							className="fv-btn is-primary"
+							disabled={saving}
+							onClick={() => void saveFile(true)}
+						>
+							Overwrite anyway
+						</button>
+					</div>
+				</div>
+			)}
+			{saveError && (
+				<p className="fv-conflict" role="alert">
+					{saveError}
+				</p>
+			)}
+			{editing ? (
+				<textarea
+					ref={editorRef}
+					className="fv-editor"
+					aria-label={`Edit ${title}`}
+					value={draft}
+					spellCheck={false}
+					onChange={(e) => setDraft(e.target.value)}
+					onKeyDown={(e) => {
+						if (e.key === "Tab") {
+							e.preventDefault();
+							const el = e.currentTarget;
+							const start = el.selectionStart;
+							const end = el.selectionEnd;
+							const next = `${draft.slice(0, start)}  ${draft.slice(end)}`;
+							setDraft(next);
+							requestAnimationFrame(() => {
+								el.selectionStart = el.selectionEnd = start + 2;
+							});
+						}
+					}}
 				/>
-			</div>
+			) : (
+				<div
+					ref={code}
+					role="region"
+					aria-label={`File contents: ${title}`}
+					aria-describedby={helpId}
+				>
+					<FileCode
+						code={displayText}
+						lang={size > HIGHLIGHT_MAX ? null : langForPath(path)}
+						title={title}
+						lineNumbers
+					/>
+				</div>
+			)}
 		</div>
 	);
 }

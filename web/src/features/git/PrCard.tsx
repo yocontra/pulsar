@@ -9,15 +9,20 @@ import {
 	CircleIcon,
 	ExternalLinkIcon,
 	FileDiffIcon,
+	FolderGitIcon,
+	GitMergeIcon,
 	GitPullRequestIcon,
 	LoaderIcon,
 	MessageSquareIcon,
 	XIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { api, ProveCancelled, request } from "../../api/client.ts";
 import type {
 	AgentRow,
 	GitCheck,
+	GitMergeParams,
+	GitMergeResult,
 	GitPr,
 	GitPrDetails,
 } from "../../api/types.ts";
@@ -25,8 +30,9 @@ import { ExtLink } from "../../components/ExtLink.tsx";
 import { navigate } from "../../lib/router.ts";
 import { can } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
+import { openDraft } from "../launch/open.ts";
 import { fixRequest } from "./model.ts";
-import { usePrDetails } from "./run.ts";
+import { refreshGit, usePrDetails } from "./run.ts";
 
 export const PR_STATE: Record<GitPr["state"], string> = {
 	open: "Open",
@@ -83,6 +89,11 @@ export function PrCard({
 	const q = usePrDetails(agent.id, true);
 	const d = q.data;
 	const pr = d?.pr ?? fallback;
+	const [mergeOpen, setMergeOpen] = useState(false);
+	const [method, setMethod] = useState<"squash" | "merge" | "rebase">("squash");
+	const [deleteBranch, setDeleteBranch] = useState(true);
+	const [removeWorktree, setRemoveWorktree] = useState(false);
+	const [merging, setMerging] = useState(false);
 	if (!pr)
 		return (
 			<div className="g-pr-card">
@@ -95,6 +106,46 @@ export function PrCard({
 	const text = d ? fixRequest(d) : "";
 	const canAsk =
 		!!d && (d.checks.some((c) => c.state === "fail") || d.comments.length > 0);
+	const canMerge = pr.state === "open" && can("git");
+
+	async function runMerge() {
+		if (merging) return;
+		setMerging(true);
+		const params: GitMergeParams = {
+			method,
+			deleteBranch,
+			removeWorktree,
+		};
+		try {
+			const res = await api.acting(
+				"git.merge",
+				{ agent: agent.id },
+				params,
+				(assertion) =>
+					request<GitMergeResult>(
+						`/agents/${encodeURIComponent(agent.id)}/git/merge`,
+						{
+							method: "POST",
+							body: {
+								...params,
+								...(assertion !== undefined ? { assertion } : {}),
+							},
+						},
+					),
+			);
+			setMergeOpen(false);
+			refreshGit(agent.id);
+			void toast(res.message, { tone: "success" });
+		} catch (e) {
+			if (e instanceof ProveCancelled) return;
+			void toast("Merge failed", {
+				tone: "error",
+				description: e instanceof Error ? e.message : String(e),
+			});
+		} finally {
+			setMerging(false);
+		}
+	}
 	return (
 		<div className={`g-pr-card${mobile ? " mobile" : ""}`}>
 			<div className="g-pr-head">
@@ -174,7 +225,89 @@ export function PrCard({
 					</ul>
 				</section>
 			)}
+			{mergeOpen && (
+				<div className="g-merge-box" role="region" aria-label="Merge options">
+					<div className="g-merge-row">
+						<label htmlFor={`g-merge-m-${mobile ? "p" : "d"}`}>Method</label>
+						<select
+							id={`g-merge-m-${mobile ? "p" : "d"}`}
+							className={mobile ? "g-input" : "d-input"}
+							value={method}
+							onChange={(e) =>
+								setMethod(e.target.value as "squash" | "merge" | "rebase")
+							}
+						>
+							<option value="squash">Squash &amp; merge</option>
+							<option value="merge">Merge commit</option>
+							<option value="rebase">Rebase &amp; merge</option>
+						</select>
+					</div>
+					<label className="g-merge-check">
+						<input
+							type="checkbox"
+							checked={deleteBranch}
+							onChange={(e) => setDeleteBranch(e.target.checked)}
+						/>{" "}
+						Delete branch after merge
+					</label>
+					<label className="g-merge-check">
+						<input
+							type="checkbox"
+							checked={removeWorktree}
+							onChange={(e) => setRemoveWorktree(e.target.checked)}
+						/>{" "}
+						Remove linked worktree
+					</label>
+					<div className="g-merge-actions">
+						<button
+							type="button"
+							className={mobile ? "m-btn gray" : "d-btn sm"}
+							disabled={merging}
+							onClick={() => setMergeOpen(false)}
+						>
+							Cancel
+						</button>
+						<button
+							type="button"
+							className={mobile ? "m-btn" : "d-btn sm primary"}
+							disabled={merging}
+							onClick={() => void runMerge()}
+						>
+							{merging ? "Merging…" : "Confirm merge"}
+						</button>
+					</div>
+				</div>
+			)}
 			<div className="g-pr-foot">
+				{canMerge && (
+					<button
+						type="button"
+						className={mobile ? "m-btn gray wide" : "d-btn sm"}
+						aria-expanded={mergeOpen}
+						onClick={() => setMergeOpen((v) => !v)}
+					>
+						<GitMergeIcon aria-hidden="true" />
+						Merge…
+					</button>
+				)}
+				{can("launch") && (
+					<button
+						type="button"
+						className={mobile ? "m-btn gray wide" : "d-btn sm"}
+						onClick={() => {
+							onReview?.();
+							openDraft({
+								machine: agent.machine,
+								cwd: agent.cwd ?? undefined,
+								workspace: "worktree",
+								prompt: `Follow up on PR #${pr.number}: ${pr.title}${pr.url ? `\n${pr.url}` : ""}`,
+							});
+						}}
+					>
+						<FolderGitIcon aria-hidden="true" />
+						Start agent in worktree
+					</button>
+				)}
 				{can("prreview") && (
 					<button
 						type="button"

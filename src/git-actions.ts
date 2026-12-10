@@ -1,10 +1,18 @@
-import { access } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { access, realpath } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
 import { readChanges } from "./changes/read.ts";
-import { type GitResult, runGh, runGit, worktreeRoot } from "./git-write.ts";
+import {
+	type GitResult,
+	runGh,
+	runGit,
+	runGlab,
+	worktreeRoot,
+} from "./git-write.ts";
 import type {
 	GitCheck,
 	GitCommitResult,
+	GitMergeParams,
+	GitMergeResult,
 	GitPr,
 	GitPrDetails,
 	GitPushResult,
@@ -883,5 +891,265 @@ export async function createPr(
 			head: branch,
 		},
 		created: true,
+	};
+}
+
+async function resolveWorktreeOrigin(root: string): Promise<{
+	linked: boolean;
+	mainRoot: string | null;
+}> {
+	const [gd, wt] = await Promise.all([
+		runGit(root, ["rev-parse", "--git-dir"], { mode: "read", root }),
+		runGit(root, ["worktree", "list", "--porcelain"], { mode: "read", root }),
+	]);
+	const resolvedRoot = await realpath(root).catch(() => root);
+	let mainRoot: string | null = null;
+	if (wt.ok) {
+		const first = wt.stdout
+			.split("\n")
+			.find((l) => l.startsWith("worktree "))
+			?.slice("worktree ".length)
+			.trim();
+		if (first) mainRoot = await realpath(first).catch(() => first);
+	}
+	if (gd.ok && gd.stdout.trim()) {
+		const gitDir = resolve(root, gd.stdout.trim());
+		const commonRes = await runGit(root, ["rev-parse", "--git-common-dir"], {
+			mode: "read",
+			root,
+		});
+		if (commonRes.ok && commonRes.stdout.trim()) {
+			const commonDir = resolve(root, commonRes.stdout.trim());
+			const linked = gitDir !== commonDir;
+			return { linked, mainRoot };
+		}
+	}
+	return {
+		linked: !!mainRoot && mainRoot !== resolvedRoot,
+		mainRoot,
+	};
+}
+
+function isGitLabRemoteUrl(url: string | null): boolean {
+	if (!url) return false;
+	return /(?:^|[@/])([^/:]*gitlab[^/:]*|gitlab\.com)[:/]/i.test(url.trim());
+}
+
+/**
+ * Merges the current branch/PR via GitHub (`gh`), GitLab (`glab`), or local
+ * git merge into the default branch, and optionally removes a linked worktree
+ * and deletes the merged branch.
+ */
+export async function mergeBranchOrPr(
+	cwd: string | null,
+	p: GitMergeParams,
+): Promise<GitMergeResult> {
+	const s = await gitStatus("", cwd, { pr: true });
+	writable(s);
+	const dir = cwd as string;
+	const root = s.root as string;
+	const branch = s.branch;
+	if (!branch) refuse("Detached HEAD: check out a branch before merging.");
+	if (s.onDefault) refuse("Cannot merge the default branch into itself.");
+	const method = p.method ?? "squash";
+	const target = s.defaultBranch ?? "main";
+	const { linked, mainRoot } = await resolveWorktreeOrigin(root);
+	const resolvedRoot = await realpath(root).catch(() => root);
+	const deleteBranch = p.deleteBranch === true;
+	const removeWorktree = p.removeWorktree === true;
+	if (removeWorktree && (!linked || !mainRoot || mainRoot === resolvedRoot)) {
+		refuse(
+			"Cannot remove the primary repository checkout; only linked worktrees can be removed.",
+		);
+	}
+	if (removeWorktree && s.dirty > 0) {
+		refuse(
+			"Worktree has uncommitted changes. Commit or discard them before removing.",
+		);
+	}
+
+	let via: "gh" | "glab" | "local" = "local";
+	let prNumber: number | null = null;
+	let mergedRemote = false;
+
+	if (s.pr && (s.pr.state === "open" || s.pr.state === "draft")) {
+		if (s.pr.state === "draft")
+			refuse("PR is a draft. Mark it ready for review before merging.");
+		const repos = await prRepos(reader(dir, root), s.remote, branch);
+		const args = ["pr", "merge", String(s.pr.number), `--${method}`];
+		if (repos) args.push("--repo", repos.base);
+		// Let our post-merge cleanup handle branch deletion safely for linked worktrees.
+		if (deleteBranch && !linked && !removeWorktree)
+			args.push("--delete-branch");
+		const res = await runGh(dir, args, {
+			timeoutMs: GH_TIMEOUT_MS * 2,
+			root,
+		});
+		if (!res.ok) fail(res, "gh pr merge");
+		via = "gh";
+		prNumber = s.pr.number;
+		mergedRemote = true;
+	} else {
+		const rUrl = s.remote
+			? await runGit(dir, ["remote", "get-url", s.remote], {
+					mode: "read",
+					root,
+				})
+			: null;
+		if (rUrl?.ok && isGitLabRemoteUrl(rUrl.stdout)) {
+			const mrView = await runGlab(dir, ["mr", "view", "--output", "json"], {
+				mode: "read",
+				timeoutMs: GH_TIMEOUT_MS,
+				root,
+			});
+			if (mrView.ok) {
+				let mrIid: number | null = null;
+				try {
+					const parsed = JSON.parse(mrView.stdout) as { iid?: number };
+					if (typeof parsed.iid === "number") mrIid = parsed.iid;
+				} catch {}
+				const args = ["mr", "merge", "--yes"];
+				if (method === "squash") args.push("--squash");
+				else if (method === "rebase") args.push("--rebase");
+				if (deleteBranch && !linked && !removeWorktree)
+					args.push("--remove-source-branch");
+				const mrMerge = await runGlab(dir, args, {
+					timeoutMs: GH_TIMEOUT_MS * 2,
+					root,
+				});
+				if (!mrMerge.ok) fail(mrMerge, "glab mr merge");
+				via = "glab";
+				prNumber = mrIid;
+				mergedRemote = true;
+			}
+		}
+	}
+
+	let localSwitched = false;
+	if (!mergedRemote) {
+		if (s.dirty > 0)
+			refuse("Commit or discard uncommitted changes before merging locally.");
+		const targetTree = linked && mainRoot ? mainRoot : root;
+		if (targetTree !== resolvedRoot) {
+			const mainSt = await runGit(targetTree, ["status", "--porcelain"], {
+				mode: "read",
+				root: targetTree,
+			});
+			if (mainSt.ok && mainSt.stdout.trim())
+				refuse(
+					"Main worktree has uncommitted changes. Clean it before merging locally.",
+				);
+		}
+		if (method === "rebase") {
+			const rb = await runGit(dir, ["rebase", target], {
+				timeoutMs: COMMIT_TIMEOUT_MS,
+				root,
+			});
+			if (!rb.ok) {
+				await runGit(dir, ["rebase", "--abort"], { root });
+				fail(rb, "rebase onto target branch");
+			}
+		}
+		const sw = await runGit(targetTree, ["checkout", target], {
+			root: targetTree,
+		});
+		if (!sw.ok) fail(sw, `checkout ${target}`);
+		if (targetTree === resolvedRoot) localSwitched = true;
+		if (method === "squash") {
+			const mg = await runGit(targetTree, ["merge", "--squash", branch], {
+				timeoutMs: COMMIT_TIMEOUT_MS,
+				root: targetTree,
+			});
+			if (!mg.ok) {
+				await runGit(targetTree, ["reset", "--merge"], { root: targetTree });
+				if (localSwitched)
+					await runGit(targetTree, ["checkout", branch], { root: targetTree });
+				fail(mg, "squash merge");
+			}
+			const cm = await runGit(
+				targetTree,
+				["commit", "--no-edit", "-m", `Merge ${branch} (squash)`],
+				{ timeoutMs: COMMIT_TIMEOUT_MS, root: targetTree },
+			);
+			if (!cm.ok) fail(cm, "commit squash merge");
+		} else if (method === "rebase") {
+			const ff = await runGit(targetTree, ["merge", "--ff-only", branch], {
+				timeoutMs: COMMIT_TIMEOUT_MS,
+				root: targetTree,
+			});
+			if (!ff.ok) fail(ff, "fast-forward merge");
+		} else {
+			const mg = await runGit(
+				targetTree,
+				["merge", "--no-ff", "--no-edit", branch],
+				{
+					timeoutMs: COMMIT_TIMEOUT_MS,
+					root: targetTree,
+				},
+			);
+			if (!mg.ok) {
+				await runGit(targetTree, ["merge", "--abort"], { root: targetTree });
+				if (localSwitched)
+					await runGit(targetTree, ["checkout", branch], { root: targetTree });
+				fail(mg, "merge");
+			}
+		}
+	}
+
+	let worktreeRemoved = false;
+	if (removeWorktree && linked && mainRoot) {
+		const rm = await runGit(mainRoot, ["worktree", "remove", resolvedRoot], {
+			root: mainRoot,
+		});
+		if (!rm.ok) fail(rm, "removing worktree");
+		worktreeRemoved = true;
+	}
+
+	let branchDeleted = false;
+	if (deleteBranch) {
+		const branchHost = linked && mainRoot ? mainRoot : root;
+		// When merging via gh/glab in the same primary worktree without switching,
+		// switch to target first so git allows deleting the feature branch.
+		if (
+			branchHost === resolvedRoot &&
+			!localSwitched &&
+			!worktreeRemoved &&
+			s.dirty === 0
+		) {
+			await runGit(branchHost, ["checkout", target], { root: branchHost });
+		}
+		if (
+			worktreeRemoved ||
+			branchHost !== resolvedRoot ||
+			localSwitched ||
+			s.dirty === 0
+		) {
+			const del = await runGit(branchHost, ["branch", "-D", branch], {
+				root: branchHost,
+			});
+			branchDeleted = del.ok;
+		}
+	}
+
+	forgetPr(root);
+	const parts = [
+		via === "gh"
+			? `Merged PR #${prNumber} (${method})`
+			: via === "glab"
+				? `Merged MR !${prNumber ?? ""} (${method})`
+				: `Merged ${branch} into ${target} (${method})`,
+	];
+	if (worktreeRemoved) parts.push("removed worktree");
+	if (branchDeleted) parts.push(`deleted ${branch}`);
+	return {
+		ok: true,
+		method,
+		via,
+		branch,
+		target,
+		...(prNumber !== null ? { prNumber } : {}),
+		branchDeleted,
+		worktreeRemoved,
+		message: parts.join(" · "),
 	};
 }

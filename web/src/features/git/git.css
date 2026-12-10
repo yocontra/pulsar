@@ -675,3 +675,30 @@ html.md .p-sheet .g-progress {
 .g-ask-layer .d-pop-foot {
 	margin: 0 -24px;
 }
+.g-merge-box {
+	display: grid;
+	gap: 8px;
+	padding: 10px 12px;
+	border: 1px solid var(--ds-border);
+	border-radius: 10px;
+	background: var(--ds-surface-2);
+	font-size: 12.5px;
+}
+.g-merge-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+.g-merge-check {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--ds-text-2);
+}
+.g-merge-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	flex-wrap: wrap;
+}

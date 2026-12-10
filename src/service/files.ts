@@ -1,6 +1,18 @@
+import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, open, readdir, realpath, stat } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import {
+	chmod,
+	lstat,
+	open,
+	readdir,
+	readFile,
+	realpath,
+	rename,
+	stat,
+	unlink,
+	writeFile,
+} from "node:fs/promises";
+import { dirname, join, relative, sep } from "node:path";
 import { insideRepo } from "../changes/read.ts";
 import { runGit } from "../git-write.ts";
 import type {
@@ -9,6 +21,8 @@ import type {
 	FileHit,
 	FileSearch,
 	FileTree,
+	FileWriteParams,
+	FileWriteResult,
 } from "../http/wire.ts";
 import { RpcError } from "../rpc.ts";
 import { sniffImage } from "../transcripts/tailer.ts";
@@ -263,7 +277,73 @@ export class Files {
 		} catch {
 			return { ...out, kind: "binary" };
 		}
-		return { ...out, kind: "text", text, ...(truncated ? { truncated } : {}) };
+		return {
+			...out,
+			kind: "text",
+			text,
+			...(truncated
+				? { truncated }
+				: { hash: createHash("sha256").update(head).digest("hex") }),
+		};
+	}
+
+	/**
+	 * Writes updated UTF-8 text to an existing regular file in the agent's
+	 * workspace. Refuses `.git` paths, secret-looking files, links outside the
+	 * workspace, NUL bytes, oversized text, and (unless `force`) disk conflicts.
+	 */
+	async write(
+		agentId: string,
+		params: FileWriteParams,
+	): Promise<FileWriteResult> {
+		const agent = await this.lookup(agentId);
+		if (!agent) throw new RpcError("not_found", `no agent ${agentId}`);
+		const p = fileWriteParams(params);
+		const opened = await this.openFile(agent, p.path);
+		if (!opened.ok) {
+			if (opened.reason === "refused")
+				throw new RpcError("forbidden", "Cannot edit files in .git.");
+			if (opened.reason === "no_cwd" || opened.reason === "workspace_missing")
+				throw new RpcError("bad_request", "Agent has no active workspace.");
+			if (opened.reason === "not_found")
+				throw new RpcError("not_found", `File not found: ${p.path}`);
+			throw new RpcError("bad_request", `Cannot edit path: ${opened.reason}`);
+		}
+		if (looksSecret(opened.rel) || looksSecret(opened.file))
+			throw new RpcError(
+				"forbidden",
+				"Editing secret files from the app is disabled.",
+			);
+		const [disk, st] = await Promise.all([
+			readFile(opened.file),
+			stat(opened.file),
+		]);
+		const currentHash = createHash("sha256").update(disk).digest("hex");
+		if (!p.force && p.expectedHash && p.expectedHash !== currentHash) {
+			throw new RpcError(
+				"conflict",
+				"File changed on disk since you opened it.",
+			);
+		}
+		const buf = Buffer.from(p.content, "utf8");
+		const nextHash = createHash("sha256").update(buf).digest("hex");
+		const mode = st.mode & 0o777;
+		const tmp = join(dirname(opened.file), `.pulsar-edit-${randomUUID()}.tmp`);
+		try {
+			await writeFile(tmp, buf, { mode, flag: "wx" });
+			await chmod(tmp, mode).catch(() => {});
+			await rename(tmp, opened.file);
+		} catch (e) {
+			await unlink(tmp).catch(() => {});
+			throw e;
+		}
+		this.cache.delete(opened.base);
+		return {
+			path: opened.rel,
+			size: buf.length,
+			hash: nextHash,
+			savedAt: this.now(),
+		};
 	}
 
 	/** An image file's bytes (png, jpeg, gif, webp, by their first bytes). */
@@ -415,6 +495,45 @@ export const TREE_MAX = 2000;
 export const TEXT_MAX = 1024 * 1024;
 /** Images the viewer shows at most (the same limit as transcript images). */
 export const IMAGE_MAX = 10 * 1024 * 1024;
+
+const ALLOWED_WRITE_KEYS = new Set([
+	"path",
+	"content",
+	"expectedHash",
+	"force",
+]);
+
+/** Validates `POST /agents/:id/files/write` / `files.write` parameters strictly. */
+export function fileWriteParams(v: unknown): FileWriteParams {
+	if (!v || typeof v !== "object" || Array.isArray(v))
+		throw new RpcError("bad_request", "file write: expected an object");
+	const o = v as Record<string, unknown>;
+	for (const k of Object.keys(o))
+		if (!ALLOWED_WRITE_KEYS.has(k))
+			throw new RpcError("bad_request", `file write: unknown field ${k}`);
+	if (typeof o.path !== "string" || cleanPath(o.path, false) === null)
+		throw new RpcError("bad_request", "path: invalid file path");
+	if (typeof o.content !== "string")
+		throw new RpcError("bad_request", "content: expected text");
+	if (o.content.includes("\0"))
+		throw new RpcError("bad_request", "content: NUL bytes are not allowed");
+	if (Buffer.byteLength(o.content, "utf8") > TEXT_MAX)
+		throw new RpcError("too_large", "content: exceeds 1 MB edit limit");
+	if (
+		o.expectedHash !== undefined &&
+		(typeof o.expectedHash !== "string" ||
+			!/^[a-f0-9]{64}$/i.test(o.expectedHash))
+	)
+		throw new RpcError("bad_request", "expectedHash: expected SHA-256 hex");
+	if (o.force !== undefined && typeof o.force !== "boolean")
+		throw new RpcError("bad_request", "force: expected true or false");
+	return {
+		path: o.path,
+		content: o.content,
+		...(o.expectedHash !== undefined ? { expectedHash: o.expectedHash } : {}),
+		...(o.force !== undefined ? { force: o.force } : {}),
+	};
+}
 
 /**
  * A viewer path, checked: relative, `/`-separated, no empty, `.` or `..`

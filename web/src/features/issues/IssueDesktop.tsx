@@ -36,7 +36,14 @@ function IssueDesktop({ agent, number }: Props) {
 					sideOffset={6}
 					aria-label={`Issue #${number}`}
 				>
-					{open && <IssueCard agent={agent} number={number} mobile={false} />}
+					{open && (
+						<IssueCard
+							agent={agent}
+							number={number}
+							mobile={false}
+							onClose={() => setOpen(false)}
+						/>
+					)}
 				</Popover.Content>
 			</Popover.Portal>
 		</Popover.Root>

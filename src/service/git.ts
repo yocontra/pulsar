@@ -2,11 +2,13 @@ import {
 	commit,
 	createPr,
 	gitStatus,
+	mergeBranchOrPr,
 	prDetails,
 	push,
 } from "../git-actions.ts";
 import type {
 	GitCommitParams,
+	GitMergeParams,
 	GitPrDetails,
 	GitPrParams,
 	GitPushParams,
@@ -111,6 +113,28 @@ export function prParams(v: unknown): GitPrParams {
 	};
 }
 
+export function mergeParams(v: unknown): GitMergeParams {
+	const o = plain(
+		v,
+		["method", "deleteBranch", "removeWorktree", "confirmBusy"],
+		"merge",
+	);
+	const method = o.method;
+	if (
+		method !== undefined &&
+		method !== "merge" &&
+		method !== "squash" &&
+		method !== "rebase"
+	)
+		bad("method: expected merge, squash, or rebase");
+	return {
+		...(method !== undefined ? { method } : {}),
+		deleteBranch: flag(o, "deleteBranch"),
+		removeWorktree: flag(o, "removeWorktree"),
+		confirmBusy: flag(o, "confirmBusy"),
+	};
+}
+
 interface GitOpsOptions {
 	registry: Registry;
 	acting: Acting;
@@ -153,6 +177,11 @@ export class GitOps {
 			acting.register("git.pr", async ({ agent, params }) => {
 				const p = prParams(params);
 				return createPr(this.local(agent!).cwd, p);
+			}),
+			acting.register("git.merge", async ({ agent, params }) => {
+				const p = mergeParams(params);
+				const a = this.working(agent!, p.confirmBusy);
+				return mergeBranchOrPr(a.cwd, p);
 			}),
 		];
 	}

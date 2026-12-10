@@ -128,6 +128,8 @@ const ControlSettings = lazy(() =>
 	})),
 );
 
+const IntegrationsSection = lazy(() => import("./IntegrationsSection.tsx"));
+
 const SECTIONS = [
 	["set-general", "General"],
 	["set-appearance", "Appearance"],
@@ -136,6 +138,7 @@ const SECTIONS = [
 	["set-sessions", "Signed-in browsers"],
 	["set-machines", "Machines"],
 	["set-control", "Agent control"],
+	["set-integrations", "Integrations"],
 ] as const;
 
 /**
@@ -474,6 +477,12 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 						<h3 id="set-control">Agent control</h3>
 						<Suspense fallback={<p className="d-set-desc">Loading…</p>}>
 							<ControlSettings />
+						</Suspense>
+					</section>
+					<section className="d-set-sec" aria-labelledby="set-integrations">
+						<h3 id="set-integrations">Integrations &amp; AI</h3>
+						<Suspense fallback={<p className="d-set-desc">Loading…</p>}>
+							<IntegrationsSection />
 						</Suspense>
 					</section>
 					{extra.map((x) => {

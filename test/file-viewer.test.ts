@@ -169,6 +169,7 @@ describe("content", () => {
 			repoPath: "src/main.ts",
 			kind: "text",
 			text: "export const x = 1;\n",
+			hash: expect.stringMatching(/^[a-f0-9]{64}$/),
 		});
 	});
 

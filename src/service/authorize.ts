@@ -97,6 +97,10 @@ export const OPS = [
 	"rooms.archive",
 	"rooms.committee",
 	"rooms.advisor",
+	/** Multi-forge issue listing, fast commit/PR suggestions, and integrations status. */
+	"forges.issues",
+	"git.suggest",
+	"settings.integrations.read",
 ] as const;
 
 /**
@@ -107,6 +111,7 @@ export const OPS = [
  */
 export const ACTING_OPS = [
 	"attachments.upload",
+	"files.write",
 	"agents.launch",
 	"hosted.write",
 	"git.commit",
@@ -117,9 +122,12 @@ export const ACTING_OPS = [
 	"git.reply",
 	"git.resolve",
 	"git.review",
+	"git.merge",
 	/** The queue strip: withdraw or send now someone else's waiting message. */
 	"queue.withdraw",
 	"queue.promote",
+	/** Integrations settings (optional LLM commit/PR helper + Linear/Jira tokens). */
+	"settings.integrations",
 	/** Switch an agent's mode (src/service/controls.ts). */
 	"agents.mode",
 	"agents.plan",
@@ -287,6 +295,9 @@ const USER_OPS: ReadonlySet<Op> = new Set<Op>([
 	"rooms.archive",
 	"rooms.committee",
 	"rooms.advisor",
+	"forges.issues",
+	"git.suggest",
+	"settings.integrations.read",
 ]);
 
 /** What the human operator may do only with a passkey session (`verified`, Prove Human). */

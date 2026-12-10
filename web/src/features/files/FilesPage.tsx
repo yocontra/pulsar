@@ -524,6 +524,8 @@ export function FileBody({
 				text={content.text ?? ""}
 				size={content.size ?? 0}
 				line={line}
+				hash={content.hash}
+				truncated={content.truncated}
 			/>
 		</div>
 	);

@@ -18,6 +18,7 @@ export default function DraftDesktop({ params }: PageProps) {
 					params.project,
 					params.cwd,
 					params.handoff,
+					params.seed,
 				])}
 				params={params}
 				mobile={false}

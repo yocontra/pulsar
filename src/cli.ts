@@ -56,6 +56,7 @@ Usage:
   pulsar rooms [--all]            list active bus rooms and swarm boards
   pulsar room <slug> [msg...]     read or post to a bus room (--title, --goal, --kind room|swarm|committee, --members a,b, --pin)
   pulsar git why <sha>            attribute a commit SHA back to its Pulsar agent session
+  pulsar issues [--cwd dir] [--provider github|gitlab|linear|jira] [--query q]   list issues across forges
   pulsar attach <agent:...> [--shell] [--ssh]     attach to an agent's tmux pane or workspace shell
   pulsar profiles [list|save|delete]   manage saved launch profiles
   pulsar scripts [list|run] <agent:...> [scriptId]   inspect or run auto-detected repo scripts
@@ -1449,6 +1450,49 @@ async function main(argv: string[]) {
 				console.log(
 					`${a.shortSha}  ${agentAddr(a.agentName)} (${a.harness}${a.machine ? ` on ${a.machine}` : ""})${a.branch ? ` branch=${a.branch}` : ""}${a.summary ? `\n  ${a.summary}` : ""}`,
 				);
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "issues": {
+			const { values } = parseArgs({
+				args: rest,
+				options: {
+					cwd: { type: "string" },
+					provider: { type: "string" },
+					query: { type: "string" },
+					json: { type: "boolean" },
+					help: { type: "boolean", short: "h" },
+				},
+				allowPositionals: true,
+			});
+			if (values.help) {
+				console.log(
+					"usage: pulsar issues [--cwd <dir>] [--provider github|gitlab|linear|jira] [--query <text>] [--json]",
+				);
+				return;
+			}
+			const client = await operatorClient();
+			try {
+				const r = await client.call<{
+					items: import("./http/wire.ts").ForgeIssueItem[];
+				}>("forges.issues", {
+					cwd: values.cwd ?? process.cwd(),
+					...(values.provider ? { provider: values.provider } : {}),
+					...(values.query ? { query: values.query } : {}),
+				});
+				if (values.json) {
+					console.log(JSON.stringify(r.items, null, 2));
+				} else if (r.items.length === 0) {
+					console.log("No open issues found.");
+				} else {
+					for (const item of r.items) {
+						console.log(
+							`${item.provider.padEnd(7)} ${item.key.padEnd(10)} ${item.title}${item.project ? style.dim(` (${item.project})`) : ""}`,
+						);
+					}
+				}
 			} finally {
 				client.close();
 			}

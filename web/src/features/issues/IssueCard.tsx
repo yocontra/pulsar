@@ -9,12 +9,14 @@ import {
 	CircleDotIcon,
 	CircleSlashIcon,
 	ExternalLinkIcon,
+	FolderGitIcon,
 	LoaderCircleIcon,
 } from "lucide-react";
 import { useEffect } from "react";
 import { api } from "../../api/client.ts";
 import type {
 	AgentRow,
+	ForgeProvider,
 	IssueDetails,
 	IssueInfo,
 	IssueSource,
@@ -23,7 +25,16 @@ import { MessageResponse } from "../../components/ai-elements/message.tsx";
 import { ExtLink } from "../../components/ExtLink.tsx";
 import { queryClient } from "../../data/hooks.ts";
 import { ago } from "../../lib/format.ts";
+import { can } from "../../lib/store.ts";
+import { openDraft } from "../launch/open.ts";
 import { issueAsk } from "./open.ts";
+
+const PROVIDER_NAME: Record<ForgeProvider, string> = {
+	github: "GitHub",
+	gitlab: "GitLab",
+	linear: "Linear",
+	jira: "Jira",
+};
 
 /**
  * The card's data, only while it is open. Read again on `git` notices; the
@@ -108,10 +119,12 @@ export function IssueCard({
 	agent,
 	number,
 	mobile,
+	onClose,
 }: {
 	agent: AgentRow;
 	number: string;
 	mobile: boolean;
+	onClose?: () => void;
 }) {
 	const q = useIssue(agent.id, number, true);
 	const d = q.data;
@@ -136,16 +149,19 @@ export function IssueCard({
 	const key = stateKey(i);
 	const Icon = STATE_ICON[key];
 	const updated = i.updatedAt ? Date.parse(i.updatedAt) : Number.NaN;
+	const providerLabel = i.provider ? PROVIDER_NAME[i.provider] : "GitHub";
+	const issueRef = i.key ?? `#${i.number}`;
 	return (
 		<div className={`i-card${mobile ? " mobile" : ""}`}>
 			<div className="i-head">
 				<Icon aria-hidden="true" className={`i-ico ${key}`} />
 				<div className="i-title">
 					<ExtLink href={i.url}>
-						<span className="i-num">#{i.number}</span> {i.title}
+						<span className="i-num">{issueRef}</span> {i.title}
 					</ExtLink>
 					<span className="i-sub">
 						<span className={`i-state ${key}`}>{stateText(i)}</span>
+						<span> · {providerLabel}</span>
 						{i.author && <> · Opened by {i.author}</>}
 						{Number.isFinite(updated) && <> · Updated {ago(updated)}</>}
 					</span>
@@ -183,9 +199,27 @@ export function IssueCard({
 			)}
 			<div className="i-foot">
 				{d?.source && <span className="i-source">{SOURCE[d.source]}</span>}
+				{can("launch") && (
+					<button
+						type="button"
+						className={mobile ? "m-btn tinted" : "d-btn sm"}
+						onClick={() => {
+							onClose?.();
+							openDraft({
+								machine: agent.machine,
+								cwd: agent.cwd ?? undefined,
+								workspace: "worktree",
+								prompt: `Work on ${providerLabel} ${issueRef}: ${i.title}${i.url ? `\n${i.url}` : ""}`,
+							});
+						}}
+					>
+						<FolderGitIcon aria-hidden="true" />
+						Start agent in worktree
+					</button>
+				)}
 				{i.url && (
 					<ExtLink href={i.url} className="i-open">
-						Open on GitHub
+						Open on {providerLabel}
 						<ExternalLinkIcon aria-hidden="true" />
 					</ExtLink>
 				)}

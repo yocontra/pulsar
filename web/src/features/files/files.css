@@ -358,3 +358,54 @@
 .fv-phone .fv-reader-form input {
 	font-size: 16px;
 }
+.fv-btn.is-primary {
+	background: var(--ds-accent);
+	border-color: var(--ds-accent);
+	color: var(--ds-accent-ink);
+}
+.fv-dirty {
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: var(--ds-needs-soft);
+	color: var(--ds-needs-text);
+	font-size: 11px;
+	font-weight: 600;
+}
+.fv-conflict {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin: 10px 0;
+	padding: 10px 12px;
+	border: 1px solid var(--ds-danger-border);
+	border-radius: 8px;
+	background: var(--ds-danger-soft);
+	color: var(--ds-danger-text);
+	font-size: 13px;
+}
+.fv-conflict-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.fv-editor {
+	display: block;
+	width: 100%;
+	min-height: 60vh;
+	margin-top: 10px;
+	padding: 12px;
+	border: 1px solid var(--ds-border);
+	border-radius: 8px;
+	background: var(--ds-surface);
+	color: var(--ds-text);
+	font-family: var(--ds-font-mono);
+	font-size: 13px;
+	line-height: 1.55;
+	tab-size: 2;
+	resize: vertical;
+}
+.fv-phone .fv-editor {
+	font-size: 16px;
+}

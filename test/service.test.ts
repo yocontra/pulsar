@@ -145,6 +145,9 @@ describe("authorize matrix", () => {
 		"rooms.archive",
 		"rooms.committee",
 		"rooms.advisor",
+		"forges.issues",
+		"git.suggest",
+		"settings.integrations.read",
 	]);
 	// Acting ops (attachments, launch, git): the human operator only, with a session.
 	const acting = new Set<Op>(ACTING_OPS);

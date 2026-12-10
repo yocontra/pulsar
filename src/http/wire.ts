@@ -1211,18 +1211,24 @@ export interface GitPrDetails {
 	comments: GitReviewComment[];
 }
 
+/** Supported issue tracker / forge backends. */
+export type ForgeProvider = "github" | "gitlab" | "linear" | "jira";
+
 /** Where pulsar found the issue an agent works on. */
 export type IssueSource = "tag" | "branch" | "pr" | "message";
 
-/** One GitHub issue, as the issue card shows it (bounded; body is Markdown). */
+/** One GitHub, GitLab, Linear, or Jira issue, as the issue card shows it (bounded; body is Markdown). */
 export interface IssueInfo {
+	provider?: ForgeProvider;
+	/** Native key (`#1378`, `!42`, or `ENG-123`). */
+	key?: string;
 	number: number;
 	title: string;
 	state: "open" | "closed";
 	stateReason: "completed" | "not_planned" | null;
 	/** The issue's page (https only). */
 	url: string | null;
-	/** Label names with their hex color (no `#`), when GitHub gave one. */
+	/** Label names with their hex color (no `#`), when provided. */
 	labels: { name: string; color: string | null }[];
 	assignees: string[];
 	author: string | null;
@@ -1234,12 +1240,15 @@ export interface IssueInfo {
 
 /**
  * `GET /agents/:id/issue`: the issue the agent works on (its `issue:` tag),
- * read with gh on the agent's machine. Always 200: `reason` says why there
+ * read on the agent's machine. Always 200: `reason` says why there
  * is no card.
  */
 export interface IssueDetails {
 	agent: string;
-	/** The issue number the agent's tags name; null when none. */
+	provider?: ForgeProvider;
+	/** Alphanumeric key when tracking Linear or Jira (`ENG-123`). */
+	key?: string;
+	/** The issue number the agent's tags name; null when none or non-numeric. */
 	number: number | null;
 	/** How it was found (absent for an older home node). */
 	source?: IssueSource;
@@ -1300,6 +1309,78 @@ export interface GitPrResult {
 	pr: GitPr;
 	/** False: the branch already had this PR. */
 	created: boolean;
+}
+
+/** `POST /agents/:id/git/merge`: merge a PR/MR or local branch and optionally clean up linked worktree. */
+export interface GitMergeParams {
+	method?: "merge" | "squash" | "rebase";
+	deleteBranch?: boolean;
+	removeWorktree?: boolean;
+	confirmBusy?: boolean;
+}
+
+export interface GitMergeResult {
+	ok: true;
+	method: "merge" | "squash" | "rebase";
+	via: "gh" | "glab" | "local";
+	branch: string | null;
+	target: string | null;
+	prNumber?: number | null;
+	branchDeleted: boolean;
+	worktreeRemoved: boolean;
+	message: string;
+}
+
+/** `POST /agents/:id/git/suggest`: suggest commit or PR title/body from changes. */
+export interface GitSuggestParams {
+	kind: "commit" | "pr";
+	files?: string[];
+}
+
+export interface GitSuggestResult {
+	source: "llm" | "heuristic";
+	model?: string;
+	message?: string;
+	title?: string;
+	body?: string;
+}
+
+export interface LlmConfigStatus {
+	configured: boolean;
+	baseUrl: string;
+	model: string;
+	source: "env" | "file" | "none";
+}
+
+export interface ForgesStatus {
+	gh: { installed: boolean; loggedIn: boolean };
+	glab: { installed: boolean; loggedIn: boolean };
+	linear: { configured: boolean; source: "env" | "file" | "none" };
+	jira: {
+		configured: boolean;
+		baseUrl: string | null;
+		email?: string | null;
+		source: "env" | "file" | "none";
+	};
+}
+
+export interface IntegrationsStatus {
+	llm: LlmConfigStatus;
+	forges: ForgesStatus;
+}
+
+export interface ForgeIssueItem {
+	id: string;
+	provider: ForgeProvider;
+	key: string;
+	number?: number;
+	title: string;
+	state: "open" | "closed";
+	url: string | null;
+	labels: string[];
+	branchSuggestion: string;
+	project?: string;
+	body?: string;
 }
 
 /** One file of a PR's diff, as GitHub has it at the PR's head. */
@@ -1926,11 +2007,30 @@ export interface FileContent {
 	/** Bytes on disk. */
 	size?: number;
 	text?: string;
+	/** SHA-256 hex digest of the file's UTF-8 bytes when read untruncated. */
+	hash?: string;
 	truncated?: boolean;
 	/** An image's type: png, jpeg, gif or webp. */
 	mediaType?: string;
 	/** The path from the git worktree's top (what Changes lists); null outside a repo. */
 	repoPath?: string | null;
+}
+
+/** `POST /agents/:id/files/write` body (besides `assertion`). */
+export interface FileWriteParams {
+	path: string;
+	content: string;
+	/** SHA-256 hex digest from `GET /files/content` to detect concurrent edits. */
+	expectedHash?: string;
+	/** Overwrite even if `expectedHash` no longer matches disk. */
+	force?: boolean;
+}
+
+export interface FileWriteResult {
+	path: string;
+	size: number;
+	hash: string;
+	savedAt: number;
 }
 
 // ------------------------------------------------------------------ launch

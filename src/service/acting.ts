@@ -31,6 +31,7 @@ import type { Registry } from "./registry.ts";
 /** What an acting op runs against: one agent, or a machine itself. */
 export const ACTING_SCOPE: Record<ActingOp, "agent" | "machine"> = {
 	"attachments.upload": "agent",
+	"files.write": "agent",
 	"agents.launch": "machine",
 	"hosted.write": "machine",
 	"git.commit": "agent",
@@ -40,8 +41,10 @@ export const ACTING_SCOPE: Record<ActingOp, "agent" | "machine"> = {
 	"git.reply": "agent",
 	"git.resolve": "agent",
 	"git.review": "agent",
+	"git.merge": "agent",
 	"queue.withdraw": "agent",
 	"queue.promote": "agent",
+	"settings.integrations": "machine",
 	"agents.mode": "agent",
 	"agents.plan": "agent",
 	"agents.command": "agent",

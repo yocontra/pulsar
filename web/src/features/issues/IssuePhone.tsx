@@ -35,7 +35,12 @@ function IssuePhone({ agent, number }: Props) {
 			testId="issue-sheet"
 		>
 			<div className="p-sheet-pad">
-				<IssueCard agent={agent} number={number} mobile />
+				<IssueCard
+					agent={agent}
+					number={number}
+					mobile
+					onClose={() => setOpen(false)}
+				/>
 			</div>
 		</SheetShell>
 	) : null;

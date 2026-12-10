@@ -46,7 +46,14 @@ import {
 	principalLabel,
 	requesterOf,
 } from "../service/caller.ts";
-import { commitParams, prParams, pushParams } from "../service/git.ts";
+import { fileWriteParams } from "../service/files.ts";
+import { listForgeIssues } from "../service/forges.ts";
+import {
+	commitParams,
+	mergeParams,
+	prParams,
+	pushParams,
+} from "../service/git.ts";
 import type { PulsarService, RelyingParty } from "../service/index.ts";
 import { inspectInput } from "../service/inspector.ts";
 import { LIMITS } from "../service/limits.ts";
@@ -1992,6 +1999,22 @@ export class HttpTransport {
 				"Content-Security-Policy": "sandbox; default-src 'none'",
 			});
 		});
+		api.post("/agents/:id/files/write", async (c) => {
+			const raw = await jsonBody(c);
+			if (!raw || typeof raw !== "object" || Array.isArray(raw))
+				throw new RpcError("bad_request", "the body must be an object");
+			const { assertion, ...params } = raw as Record<string, unknown>;
+			fileWriteParams(params);
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"files.write",
+					{ agent: c.req.param("id") },
+					params,
+					assertion,
+				),
+			);
+		});
 		// Acting ops on another machine (attachments, launch, git): its home
 		// node's challenge for this exact act. The op's own route then sends
 		// the assertion, which the home node verifies (src/service/acting.ts).
@@ -2280,6 +2303,22 @@ export class HttpTransport {
 				// Never active content, even if opened directly.
 				"Content-Security-Policy": "sandbox; default-src 'none'",
 			});
+		});
+		api.post("/agents/:id/files/write", async (c) => {
+			const raw = await jsonBody(c);
+			if (!raw || typeof raw !== "object" || Array.isArray(raw))
+				throw new RpcError("bad_request", "the body must be an object");
+			const { assertion, ...params } = raw as Record<string, unknown>;
+			fileWriteParams(params);
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"files.write",
+					{ agent: c.req.param("id") },
+					params,
+					assertion,
+				),
+			);
 		});
 		// What the agent's git worktree has dirty (same rule as its transcript).
 		api.get("/agents/:id/changes", async (c) => {
@@ -2605,6 +2644,7 @@ export class HttpTransport {
 			["commit", "git.commit", commitParams],
 			["push", "git.push", pushParams],
 			["pr", "git.pr", prParams],
+			["merge", "git.merge", mergeParams],
 		] as const)
 			api.post(`/agents/:id/git/${path}`, async (c) => {
 				const raw = await jsonBody(c);
@@ -2623,6 +2663,18 @@ export class HttpTransport {
 					),
 				);
 			});
+		api.post("/agents/:id/git/suggest", async (c) => {
+			const id = c.req.param("id");
+			this.service.authorize(who(c), "transcript.read", id);
+			const body = parse(
+				z.object({
+					kind: z.enum(["commit", "pr"]),
+					files: z.array(z.string().max(4096)).max(500).optional(),
+				}),
+				await jsonBody(c),
+			);
+			return c.json(await this.service.suggestGit(who(c), id, body));
+		});
 		// PR review (src/service/pr-review.ts): reads follow the diff viewer's
 		// rule; a line comment, reply, resolve and review are acting ops.
 		api.get("/agents/:id/git/review", async (c) => {
@@ -2874,6 +2926,44 @@ export class HttpTransport {
 				...r,
 				nextCursor: next < r.total ? encodeCursor(next) : null,
 			});
+		});
+		api.get("/settings/integrations", async (c) => {
+			this.service.authorize(who(c), "settings.integrations.read");
+			return c.json(await this.service.integrationsStatus());
+		});
+		api.post("/settings/integrations", async (c) => {
+			const raw = await jsonBody(c);
+			if (!raw || typeof raw !== "object" || Array.isArray(raw))
+				throw new RpcError("bad_request", "the body must be an object");
+			const { assertion, ...params } = raw as Record<string, unknown>;
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"settings.integrations",
+					{},
+					params,
+					assertion,
+				),
+			);
+		});
+		api.get("/forges/issues", async (c) => {
+			this.service.authorize(who(c), "forges.issues");
+			const q = c.req.query();
+			const prov =
+				q.provider === "github" ||
+				q.provider === "gitlab" ||
+				q.provider === "linear" ||
+				q.provider === "jira"
+					? q.provider
+					: "all";
+			return c.json(
+				await listForgeIssues({
+					...(q.cwd ? { cwd: q.cwd } : {}),
+					provider: prov,
+					...(q.query ? { query: q.query } : {}),
+					...(q.limit ? { limit: Number(q.limit) || 20 } : {}),
+				}),
+			);
 		});
 		api.get("/qr", (c) =>
 			c.body(renderSVG(this.url, { border: 2 }), 200, {

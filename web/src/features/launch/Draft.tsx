@@ -1,5 +1,6 @@
 import {
 	ArrowUpIcon,
+	CircleDotIcon,
 	FolderGitIcon,
 	FolderIcon,
 	GitBranchIcon,
@@ -11,6 +12,8 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, request } from "../../api/client.ts";
 import type {
 	AgentProfile,
+	ForgeIssueItem,
+	ForgeProvider,
 	LaunchHarness,
 	LaunchOptions,
 	LaunchParams,
@@ -37,6 +40,7 @@ import {
 	recordHandoff,
 	saveHandoff,
 } from "../handoff/model.ts";
+import { consumeDraftSeed } from "./open.ts";
 import { Picker, type PickerOption } from "./Picker.tsx";
 import {
 	HARNESS_LABEL,
@@ -85,6 +89,7 @@ export interface DraftParams {
 	project?: string;
 	cwd?: string;
 	handoff?: string;
+	seed?: string;
 }
 
 interface SavedDraft {
@@ -130,12 +135,14 @@ function DraftImpl({
 }) {
 	const h = hello.value;
 	const [handoff] = useState(() => loadHandoff(params.handoff));
+	const [seed] = useState(() => consumeDraftSeed(params.seed));
 	const draftKey = JSON.stringify([
 		"new",
 		params.machine,
 		params.project,
 		params.cwd,
 		...(params.handoff ? [params.handoff] : []),
+		...(params.seed ? [params.seed] : []),
 	]);
 	const draftStorageKey = `pulsar:draft:${draftKey}`;
 	const run = useLaunchAttempt(draftKey);
@@ -167,8 +174,18 @@ function DraftImpl({
 		initial?.params.shared ?? savedDraft?.shared ?? false,
 	);
 	const [workspace, setWorkspace] = useState<"current" | "worktree">(
-		initial?.params.workspace ?? savedDraft?.workspace ?? "current",
+		initial?.params.workspace ??
+			seed?.workspace ??
+			savedDraft?.workspace ??
+			"current",
 	);
+	const [issuePickerOpen, setIssuePickerOpen] = useState(false);
+	const [issueProvider, setIssueProvider] = useState<ForgeProvider | "all">(
+		"all",
+	);
+	const [issues, setIssues] = useState<ForgeIssueItem[]>([]);
+	const [issuesLoading, setIssuesLoading] = useState(false);
+	const [issueBranch] = useState<string | null>(seed?.branch ?? null);
 	const [copyEnv, setCopyEnv] = useState(
 		initial?.params.copyEnv ?? savedDraft?.copyEnv ?? true,
 	);
@@ -184,7 +201,11 @@ function DraftImpl({
 		initial?.params.base ?? savedDraft?.base ?? null,
 	);
 	const initialPrompt =
-		initial?.params.prompt ?? savedDraft?.prompt ?? handoff?.body ?? "";
+		initial?.params.prompt ??
+		seed?.prompt ??
+		savedDraft?.prompt ??
+		handoff?.body ??
+		"";
 	const promptRef = useRef(initialPrompt);
 	const [hasText, setHasText] = useState(!!initialPrompt.trim());
 	const ta = useRef<HTMLTextAreaElement>(null);
@@ -233,6 +254,28 @@ function DraftImpl({
 			.catch(() => {});
 		return () => ac.abort();
 	}, []);
+
+	// Load open issues across configured forges when the picker opens.
+	useEffect(() => {
+		if (!issuePickerOpen) return;
+		const ac = new AbortController();
+		setIssuesLoading(true);
+		const qs = new URLSearchParams({ provider: issueProvider });
+		if (cwd) qs.set("cwd", cwd);
+		request<{ items: ForgeIssueItem[] }>(`/forges/issues?${qs.toString()}`, {
+			signal: ac.signal,
+		})
+			.then((res) => {
+				if (!ac.signal.aborted) setIssues(res.items);
+			})
+			.catch(() => {
+				if (!ac.signal.aborted) setIssues([]);
+			})
+			.finally(() => {
+				if (!ac.signal.aborted) setIssuesLoading(false);
+			});
+		return () => ac.abort();
+	}, [issuePickerOpen, issueProvider, cwd]);
 
 	// Detect `.env*` files when creating a worktree.
 	useEffect(() => {
@@ -481,6 +524,9 @@ function DraftImpl({
 			cwd,
 			harness,
 			workspace,
+			...(workspace === "worktree" && issueBranch
+				? { branch: issueBranch }
+				: {}),
 			...(workspace === "worktree" && base ? { base } : {}),
 			...(workspace === "worktree" ? { copyEnv } : {}),
 			...(profileId ? { profile: profileId } : {}),
@@ -647,6 +693,16 @@ function DraftImpl({
 					Copy .env files
 				</label>
 			)}
+			<button
+				type="button"
+				className="lp-chip"
+				aria-expanded={issuePickerOpen}
+				style={{ minHeight: mobile ? 44 : 26, height: "auto" }}
+				onClick={() => setIssuePickerOpen((v) => !v)}
+			>
+				<CircleDotIcon aria-hidden="true" />
+				<span className="lp-btn-text">From issue…</span>
+			</button>
 		</>
 	);
 
@@ -774,6 +830,66 @@ function DraftImpl({
 					</p>
 				)}
 				{mobile && <div className="ld-chips">{controls}</div>}
+				{issuePickerOpen && (
+					<div
+						className="ld-issues"
+						role="region"
+						aria-label="Start from issue"
+					>
+						<div className="ld-issue-filters" role="group" aria-label="Forge">
+							{(
+								[
+									["all", "All"],
+									["github", "GitHub"],
+									["gitlab", "GitLab"],
+									["linear", "Linear"],
+									["jira", "Jira"],
+								] as const
+							).map(([p, label]) => (
+								<button
+									key={p}
+									type="button"
+									className={`ld-issue-tab${issueProvider === p ? " is-active" : ""}`}
+									aria-pressed={issueProvider === p}
+									onClick={() => setIssueProvider(p)}
+								>
+									{label}
+								</button>
+							))}
+						</div>
+						{issuesLoading ? (
+							<p className="ld-issue-empty">Loading issues…</p>
+						) : issues.length === 0 ? (
+							<p className="ld-issue-empty">
+								No open issues found for this workspace.
+							</p>
+						) : (
+							<ul className="ld-issue-list">
+								{issues.map((item) => (
+									<li key={item.id}>
+										<button
+											type="button"
+											className="ld-issue-row"
+											onClick={() => {
+												const text = `Work on ${item.provider.toUpperCase()} ${item.key}: ${item.title}${item.url ? `\n${item.url}` : ""}`;
+												setWorkspace("worktree");
+												promptRef.current = text;
+												if (ta.current) ta.current.value = text;
+												setHasText(true);
+												setIssuePickerOpen(false);
+												persistDraft();
+											}}
+										>
+											<span className="ld-issue-prov">{item.provider}</span>
+											<span className="ld-issue-key">{item.key}</span>
+											<span className="ld-issue-title">{item.title}</span>
+										</button>
+									</li>
+								))}
+							</ul>
+						)}
+					</div>
+				)}
 				{envHint}
 				{shareWarning}
 				{settingsOptions && !busy && (

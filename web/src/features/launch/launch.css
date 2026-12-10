@@ -599,3 +599,88 @@ html.md .lp-page .lp-opt {
 	color: var(--ds-text-2);
 	font-size: var(--ds-text-secondary);
 }
+.ld-issues {
+	width: min(560px, 100%);
+	margin: 4px auto 0;
+	padding: 10px 12px;
+	border: 1px solid var(--ds-border);
+	border-radius: 12px;
+	background: var(--ds-surface);
+	display: grid;
+	gap: 8px;
+}
+.ld-issue-filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.ld-issue-tab {
+	padding: 3px 9px;
+	border: 1px solid var(--ds-border);
+	border-radius: 999px;
+	background: var(--ds-surface-2);
+	color: var(--ds-text-2);
+	font: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+.ld-issue-tab.is-active {
+	background: var(--ds-accent);
+	border-color: var(--ds-accent);
+	color: var(--ds-accent-ink);
+}
+.ld-issue-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	max-height: 200px;
+	overflow-y: auto;
+	display: grid;
+	gap: 4px;
+}
+.ld-issue-row {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 8px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--ds-text);
+	font: inherit;
+	font-size: 12.5px;
+	text-align: left;
+	cursor: pointer;
+}
+.ld-issue-row:hover {
+	background: var(--ds-surface-hover);
+}
+.ld-issue-prov {
+	text-transform: uppercase;
+	font-size: 10px;
+	font-weight: 600;
+	padding: 1px 6px;
+	border-radius: 999px;
+	background: var(--ds-surface-2);
+	color: var(--ds-text-2);
+	flex: none;
+}
+.ld-issue-key {
+	font-family: var(--ds-font-mono);
+	font-size: 11.5px;
+	color: var(--ds-accent-text);
+	flex: none;
+}
+.ld-issue-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ld-issue-empty {
+	margin: 0;
+	font-size: 12.5px;
+	color: var(--ds-text-3);
+}

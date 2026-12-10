@@ -44,6 +44,10 @@ const ControlSettings = lazy(() =>
 	})),
 );
 
+const IntegrationsSection = lazy(
+	() => import("../settings/IntegrationsSection.tsx"),
+);
+
 async function confirm(
 	header: string,
 	sub: string,
@@ -330,6 +334,20 @@ function SettingsPageImpl() {
 				>
 					<div className="p-3">
 						<ControlSettings mobile />
+					</div>
+				</Suspense>
+			</GroupedList>
+
+			<GroupedList title="Integrations & AI">
+				<Suspense
+					fallback={
+						<ValueRow
+							title={<span className="p-li-muted">Loading integrations…</span>}
+						/>
+					}
+				>
+					<div className="p-3">
+						<IntegrationsSection mobile />
 					</div>
 				</Suspense>
 			</GroupedList>

@@ -6,7 +6,13 @@
  */
 import { GitBranchIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { AgentRow, ChangedFile, GitStatus } from "../../api/types.ts";
+import { request } from "../../api/client.ts";
+import type {
+	AgentRow,
+	ChangedFile,
+	GitStatus,
+	GitSuggestResult,
+} from "../../api/types.ts";
 import { useChanges } from "../../changes/data.ts";
 import { branchFrom, draftMessage } from "./model.ts";
 import type { CommitChoice } from "./run.ts";
@@ -93,7 +99,33 @@ export function CommitForm({
 	const [branchMode, setBranchMode] = useState(detached);
 	const [branch, setBranch] = useState("");
 	const [askDefault, setAskDefault] = useState(false);
+	const [suggesting, setSuggesting] = useState(false);
+	const [suggestSource, setSuggestSource] = useState<
+		"llm" | "heuristic" | null
+	>(null);
 	const branchInput = useRef<HTMLInputElement>(null);
+
+	async function suggestMessage() {
+		if (chosen.length === 0 || suggesting) return;
+		setSuggesting(true);
+		setSuggestSource(null);
+		try {
+			const res = await request<GitSuggestResult>(
+				`/agents/${encodeURIComponent(agent.id)}/git/suggest`,
+				{
+					method: "POST",
+					body: { kind: "commit", files: chosen.map((f) => f.path) },
+				},
+			);
+			setMessage(res.message || draftMessage(chosen));
+			setSuggestSource(res.source);
+		} catch {
+			setMessage(draftMessage(chosen));
+			setSuggestSource("heuristic");
+		} finally {
+			setSuggesting(false);
+		}
+	}
 	const chosen = useMemo(
 		() => files.filter((f) => !excluded.has(f.path)),
 		[files, excluded],
@@ -277,14 +309,19 @@ export function CommitForm({
 			</ul>
 			<div className="g-msg-head">
 				<label htmlFor={`g-msg-${mobile ? "m" : "d"}`}>Commit message</label>
+				{suggestSource === "llm" && (
+					<span className="g-chip" title="Generated with fast LLM">
+						AI
+					</span>
+				)}
 				<button
 					type="button"
 					className={mobile ? "g-link" : "d-btn ghost sm"}
-					disabled={chosen.length === 0}
-					onClick={() => setMessage(draftMessage(chosen))}
+					disabled={chosen.length === 0 || suggesting}
+					onClick={() => void suggestMessage()}
 				>
 					<SparklesIcon aria-hidden="true" />
-					Draft from changes
+					{suggesting ? "Drafting…" : "Draft from changes"}
 				</button>
 			</div>
 			<textarea
