@@ -8,6 +8,7 @@ import type {
 	AttentionList,
 	Facet,
 	FacetKey,
+	HitlRequestInfo,
 	Page,
 	Rollup,
 	SearchResponse,
@@ -213,6 +214,7 @@ export class Views {
 	private readonly store: Store;
 	private readonly machineId: () => string;
 	private readonly approvalFor: (agentId: string) => Approval | null;
+	private readonly hitlFor: (agentId: string) => HitlRequestInfo | null;
 	private readonly expiredBefore: (
 		agent: Agent,
 		since: number,
@@ -227,6 +229,8 @@ export class Views {
 		machineId: () => string;
 		/** The agent's oldest pending permission prompt (attention items). */
 		approvalFor?: (agentId: string) => Approval | null;
+		/** The agent's latest pending HITL card (choices, visual, secret). */
+		hitlFor?: (agentId: string) => HitlRequestInfo | null;
 		/** The relayed prompt a terminal wait is left over from (Approvals.expiredBefore). */
 		expiredBefore?: (agent: Agent, since: number) => Approval | null;
 		canStop?: (agent: Agent) => boolean;
@@ -238,6 +242,7 @@ export class Views {
 		this.store = deps.store;
 		this.machineId = deps.machineId;
 		this.approvalFor = deps.approvalFor ?? (() => null);
+		this.hitlFor = deps.hitlFor ?? (() => null);
 		this.expiredBefore = deps.expiredBefore ?? (() => null);
 		this.canStop = deps.canStop ?? (() => false);
 		this.subagents = deps.subagents ?? (() => undefined);
@@ -714,8 +719,9 @@ export class Views {
 				needs.reason === "approval" || needs.reason === "terminal"
 					? this.approvalFor(a.id)
 					: null;
-			const reason = approval ? "approval" : needs.reason;
 			const local = !isRemote(a);
+			const hitl = !local || approval ? null : this.hitlFor(a.id);
+			const reason = approval ? "approval" : hitl ? "asked" : needs.reason;
 			const commands =
 				reason === "terminal" && local
 					? this.registry.terminalCommands(a.id)
@@ -732,10 +738,11 @@ export class Views {
 					title:
 						(needs.reason === "terminal" && approval
 							? approval.tool
-							: needs.detail) ??
+							: (hitl?.title ?? needs.detail)) ??
 						(reason === "approval" ? "Approval" : "Asked you"),
 					createdAt: needs.since,
 					...(approval ? { approval } : {}),
+					...(hitl ? { hitl } : {}),
 					...(reason === "terminal" && local
 						? {
 								terminal: expired

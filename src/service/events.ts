@@ -92,6 +92,10 @@ export interface ServiceEvents {
 	lane: ServerEvents["lane"];
 	/** A cron or heartbeat schedule changed or ran (not a `tail` frame). */
 	schedule: ServerEvents["schedule"];
+	/** A structured HITL card was created or resolved (not a `tail` frame). */
+	hitl: ServerEvents["hitl"];
+	/** Command guardrail rules changed (not a `tail` frame). */
+	guardrails: ServerEvents["guardrails"];
 }
 
 export type ServiceEvent = keyof ServiceEvents;

@@ -44,6 +44,10 @@ import type {
 	AskResponse,
 	DiagnosticsReport,
 	GitSuggestParams,
+	HitlAnswer,
+	HitlPayload,
+	HitlRequestInfo,
+	HitlStatus,
 	IntegrationsStatus,
 	LaneCreateParams,
 	LaneTaskInput,
@@ -129,6 +133,8 @@ import {
 	saveForgesConfig,
 } from "./forges.ts";
 import { GitOps } from "./git.ts";
+import { type CommandRuleInput, GuardrailsService } from "./guardrails.ts";
+import { HitlService } from "./hitl.ts";
 import { Inspector, inspectInput } from "./inspector.ts";
 import { cleanPrompt, KINDS } from "./interactions.ts";
 import { Interest } from "./interest.ts";
@@ -380,6 +386,10 @@ export class PulsarService {
 	readonly workflows: WorkflowsService;
 	/** Cron schedules & session heartbeats (`schedule:<id>`). */
 	readonly schedules: SchedulesService;
+	/** Universal structured HITL cards & ephemeral 0600 secret files. */
+	readonly hitl: HitlService;
+	/** User command deny/confirm/allow guardrails. */
+	readonly guardrails: GuardrailsService;
 	/** Ask without waking anyone: `ask.local({question, selector?})`. */
 	readonly ask: Lookup;
 	/** Token usage read from harness session files, and its API estimate. */
@@ -531,6 +541,15 @@ export class PulsarService {
 			events: this.events,
 			resolveSubagent: (id) => this.subagents.resolveLocalTarget(id),
 		});
+		this.guardrails = new GuardrailsService({
+			store: this.store,
+			onEvent: (ev) => this.events.emit("guardrails", ev),
+		});
+		this.hitl = new HitlService({
+			store: this.store,
+			onEvent: (ev) => this.events.emit("hitl", ev),
+		});
+		this.mailbox.hitl = this.hitl;
 		this.rooms = new RoomService({
 			store: this.store,
 			registry: this.registry,
@@ -673,6 +692,7 @@ export class PulsarService {
 			events: this.events,
 			...opts.approvals,
 			passkeys: this.passkeys,
+			guardrails: this.guardrails,
 			probe:
 				opts.approvals?.probe ??
 				((agent, prompt) =>
@@ -784,6 +804,7 @@ export class PulsarService {
 				store: this.store,
 				machineId: () => this.machineId,
 				approvalFor: (id) => this.approvals.current(id),
+				hitlFor: (id) => this.hitl.latestPendingForAgent(id),
 				expiredBefore: (agent, since) =>
 					this.approvals.expiredBefore(agent, since),
 				canStop: (agent) => this.interrupts.can(agent),
@@ -1078,6 +1099,18 @@ export class PulsarService {
 		this.acting.register("workflows.manage", async ({ user, params }) =>
 			this.manageWorkflowsFromApp(user, params as Record<string, unknown>),
 		);
+		this.acting.register("hitl.respond", async ({ user, params }) =>
+			this.respondHitlFromApp(user, params as Record<string, unknown>),
+		);
+		this.acting.register("secrets.release", async ({ params }) => ({
+			verified: true,
+			id: String((params as { id?: unknown } | null)?.id ?? ""),
+		}));
+		this.acting.register("settings.guardrails", async ({ params }) => {
+			const raw = (params as { rules?: unknown } | null)?.rules;
+			const list = Array.isArray(raw) ? (raw as CommandRuleInput[]) : [];
+			return { rules: this.guardrails.saveAll(list) };
+		});
 		this.inspector = new Inspector({
 			machine: () => this.machine,
 			isRemote: (id) => {
@@ -1157,6 +1190,7 @@ export class PulsarService {
 		this.controls = new Controls({
 			store: this.store,
 			hasAntigravityHook: (agent) => this.registry.hasNativeHook(agent),
+			checkGuardrail: (cmd) => this.guardrails.evaluate(cmd),
 			invokeSkill: (agent, prompt, user) =>
 				this.app.invokeSkill(agent, prompt, user),
 			lookup: localAgent,
@@ -1198,6 +1232,15 @@ export class PulsarService {
 					? (params as { scriptId: string }).scriptId
 					: "";
 			if (!scriptId) throw new RpcError("bad_request", "scriptId is required.");
+			const hit = this.guardrails.evaluate(scriptId);
+			if (hit?.action === "deny") {
+				throw new RpcError(
+					"forbidden",
+					hit.reason
+						? `Blocked by Pulsar guardrail (${hit.pattern}): ${hit.reason}`
+						: `Blocked by Pulsar guardrail (${hit.pattern})`,
+				);
+			}
 			return await runRepoScript(agent.cwd, scriptId);
 		});
 		this.acting.register(
@@ -2112,6 +2155,7 @@ export class PulsarService {
 	start() {
 		this.store.recoverNativeHookReceipts();
 		this.approvals.expireStale();
+		void this.hitl.sweepExpired();
 		this.push.start();
 		this.turns.start();
 		this.queue.start();
@@ -2321,6 +2365,7 @@ export class PulsarService {
 		this.push.stop();
 		this.turns.stop();
 		this.queue.stop();
+		this.hitl.stop();
 		void this.terminals.stop();
 	}
 
@@ -3096,6 +3141,9 @@ export class PulsarService {
 					priority: (p.priority as Priority) ?? "normal",
 					replyTo: null,
 					expectReply: Boolean(p.expectReply),
+					...(isRecord(p.payload)
+						? { payload: p.payload as unknown as HitlPayload }
+						: {}),
 					...(p.title !== undefined ||
 					p.goal !== undefined ||
 					p.kind !== undefined ||
@@ -4395,6 +4443,176 @@ export class PulsarService {
 						clampInt(p.limit, 25, 1, 100),
 					),
 				};
+			case "hitl.list":
+				return {
+					items: this.hitl.list({
+						...(typeof p.status === "string"
+							? { status: p.status as HitlStatus }
+							: {}),
+						...(typeof p.agentId === "string" ? { agentId: p.agentId } : {}),
+						...(typeof p.limit === "number" ? { limit: p.limit } : {}),
+					}),
+				};
+			case "hitl.get": {
+				const h = this.hitl.get(String(p.id ?? ""));
+				if (!h) throw new RpcError("not_found", `No HITL request ${p.id}.`);
+				return { request: h };
+			}
+			case "guardrails.list":
+				return { rules: this.guardrails.list() };
+			case "guardrails.add": {
+				if (caller.principal.kind === "agent") {
+					throw new RpcError(
+						"forbidden",
+						"Agents cannot modify command guardrails.",
+					);
+				}
+				return {
+					rule: this.guardrails.add({
+						pattern: String(p.pattern ?? ""),
+						match:
+							p.match === "contains" || p.match === "regex"
+								? p.match
+								: "prefix",
+						action:
+							p.action === "deny" || p.action === "allow"
+								? p.action
+								: "confirm",
+						reason: typeof p.reason === "string" ? p.reason : null,
+					}),
+				};
+			}
+			case "guardrails.remove": {
+				if (caller.principal.kind === "agent") {
+					throw new RpcError(
+						"forbidden",
+						"Agents cannot modify command guardrails.",
+					);
+				}
+				return { removed: this.guardrails.remove(String(p.id ?? "")) };
+			}
+		}
+	}
+
+	private async respondHitlFromApp(
+		user: { login: string; name?: string },
+		p: Record<string, unknown>,
+	): Promise<{ request: HitlRequestInfo }> {
+		const id = String(p.id ?? "").trim();
+		const cur = this.hitl.get(id);
+		if (!cur) throw new RpcError("not_found", `No HITL request ${id}.`);
+		const dismiss = p.dismiss === true;
+		const choiceIds = Array.isArray(p.choiceIds)
+			? p.choiceIds.map(String).filter(Boolean)
+			: undefined;
+		const text = typeof p.text === "string" ? p.text.trim() : "";
+		if (!dismiss && !text && !choiceIds?.length) {
+			throw new RpcError("bad_request", "Answer requires choiceIds or text.");
+		}
+		const answer: HitlAnswer | null = dismiss
+			? null
+			: {
+					...(choiceIds?.length ? { choiceIds } : {}),
+					...(text ? { text: text.slice(0, 8000) } : {}),
+				};
+		const resolved = this.hitl.resolve(
+			id,
+			dismiss ? "dismissed" : "answered",
+			answer,
+		);
+		this.clearAskedIfDone(resolved.agentId);
+		const replyParts: string[] = [];
+		if (dismiss) replyParts.push("Dismissed by operator.");
+		else {
+			if (choiceIds?.length && cur.payload.kind === "choices") {
+				const labels = choiceIds.map((cid) =>
+					cur.payload.kind === "choices"
+						? (cur.payload.options.find((o) => o.id === cid)?.label ?? cid)
+						: cid,
+				);
+				replyParts.push(
+					`Selected: ${labels.join(", ")} (${choiceIds.join(", ")})`,
+				);
+			}
+			if (text) replyParts.push(text);
+		}
+		const sender = this.registry.user(
+			user.login,
+			this.machine,
+			true,
+			user.name,
+		);
+		await this.mailbox.send(sender, {
+			to: `agent:${resolved.agentId}`,
+			body: replyParts.join("\n\n") || "Answered.",
+			priority: "normal",
+			replyTo: resolved.messageId,
+			expectReply: false,
+		});
+		return { request: resolved };
+	}
+
+	async releaseHitlSecretFromApp(
+		principal: Principal,
+		id: string,
+		value: string,
+	): Promise<{
+		request: HitlRequestInfo;
+		path: string;
+		expiresAt: number;
+	}> {
+		if (principal.kind !== "human") {
+			throw new RpcError(
+				"forbidden",
+				"Only the human operator may release secrets.",
+			);
+		}
+		const cur = this.hitl.get(id.trim());
+		if (!cur) throw new RpcError("not_found", `No HITL request ${id}.`);
+		if (cur.payload.kind !== "secret") {
+			throw new RpcError(
+				"bad_request",
+				`HITL request ${cur.id} is not a secret request.`,
+			);
+		}
+		const ttlSec = cur.payload.ttlSec ?? 300;
+		const { path, expiresAt } = await this.hitl.releaseSecretToFile(
+			cur.payload.name,
+			value,
+			ttlSec,
+		);
+		const resolved = this.hitl.resolve(cur.id, "answered", {
+			secretReleased: {
+				name: cur.payload.name,
+				path,
+				envVar: cur.payload.envVar ?? null,
+				expiresAt,
+			},
+		});
+		this.clearAskedIfDone(resolved.agentId);
+		const sender = this.registry.user(
+			principal.login,
+			this.machine,
+			true,
+			principal.name,
+		);
+		const envHint = cur.payload.envVar
+			? ` Export into ${cur.payload.envVar} if needed.`
+			: "";
+		await this.mailbox.send(sender, {
+			to: `agent:${resolved.agentId}`,
+			body: `Secret "${cur.payload.name}" released to 0600 file: ${path} (expires in ${ttlSec}s). Read directly from that path; do not echo its contents.${envHint}`,
+			priority: "normal",
+			replyTo: resolved.messageId,
+			expectReply: false,
+		});
+		return { request: resolved, path, expiresAt };
+	}
+
+	private clearAskedIfDone(agentId: string) {
+		if (this.hitl.latestPendingForAgent(agentId)) return;
+		if (this.registry.needsYou(agentId)?.reason === "asked") {
+			this.registry.setNeedsYou(agentId, null);
 		}
 	}
 

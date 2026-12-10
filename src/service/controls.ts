@@ -302,6 +302,9 @@ export class Controls {
 	>();
 
 	private readonly codexPlans: CodexPlanAction | undefined;
+	private readonly checkGuardrail?: (
+		cmd: string,
+	) => import("../http/wire.ts").GuardrailHit | null;
 
 	constructor(deps: {
 		lookup: (id: string) => Agent | undefined;
@@ -312,6 +315,9 @@ export class Controls {
 		store?: Store;
 		invokeSkill?: InvokeSkill;
 		hasAntigravityHook?: (agent: Agent) => boolean;
+		checkGuardrail?: (
+			cmd: string,
+		) => import("../http/wire.ts").GuardrailHit | null;
 		ports?: Partial<ControlPorts>;
 		catalog?: Partial<CatalogPorts>;
 	}) {
@@ -320,6 +326,7 @@ export class Controls {
 		this.machineId = deps.machineId;
 		this.invokeSkill = deps.invokeSkill;
 		this.hasAntigravityHook = deps.hasAntigravityHook;
+		this.checkGuardrail = deps.checkGuardrail;
 		this.sessions = deps.sessions;
 		this.ports = { ...realControlPorts, ...deps.ports };
 		if (deps.store) {
@@ -351,9 +358,19 @@ export class Controls {
 			const local = this.local(agent!);
 			return this.setMode(local, modeParam(params, local.meta.acp === "1"));
 		});
-		deps.acting?.register("agents.command", async ({ agent, params, user }) =>
-			this.run(await this.localCommand(agent!), lineParam(params), user),
-		);
+		deps.acting?.register("agents.command", async ({ agent, params, user }) => {
+			const line = lineParam(params);
+			const hit = this.checkGuardrail?.(line);
+			if (hit?.action === "deny") {
+				throw new RpcError(
+					"forbidden",
+					hit.reason
+						? `Blocked by Pulsar guardrail (${hit.pattern}): ${hit.reason}`
+						: `Blocked by Pulsar guardrail (${hit.pattern})`,
+				);
+			}
+			return this.run(await this.localCommand(agent!), line, user);
+		});
 	}
 
 	private local(id: string): Agent {

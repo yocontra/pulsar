@@ -84,7 +84,10 @@ function SessionViewImpl({
 		() => (ap ? promptCallId(windowed, ap) : null),
 		[windowed, ap?.requestId],
 	);
-	const prompt = att && ap ? <PromptInline item={att} mobile={mobile} /> : null;
+	const prompt =
+		att && (ap || att.hitl) ? (
+			<PromptInline item={att} mobile={mobile} />
+		) : null;
 	// A prompt only the terminal answers: read-only, after the last turn.
 	const term = prompt ? undefined : terminalItem(id);
 	const promptAt = useMemo(

@@ -24,6 +24,7 @@ import {
 import type {
 	AskResponse,
 	FleetStatus,
+	HitlPayload,
 	LaneDetail,
 	LaneTaskInfo,
 	LaneTaskInput,
@@ -266,7 +267,12 @@ export function registerPulsarTools(
 	/** Sends a question and blocks for the first reply (`ask`). */
 	async function askAndWait(
 		s: PulsarToolSession,
-		args: { to: string; body: string; priority?: string },
+		args: {
+			to: string;
+			body: string;
+			priority?: string;
+			payload?: HitlPayload;
+		},
 		timeout: number,
 	) {
 		const sent = await s.call<SendResult>("send", {
@@ -274,6 +280,7 @@ export function registerPulsarTools(
 			body: args.body,
 			priority: args.priority ?? "urgent",
 			expectReply: true,
+			...(args.payload ? { payload: args.payload } : {}),
 		});
 		const r = await waitReply(s, sent.message.id, timeout);
 		const ended = terminalReplyText(sent.message.id, r, sent.receipts);
@@ -620,12 +627,20 @@ export function registerPulsarTools(
 		kind?: RoomKind;
 		members?: string[];
 		pinned?: boolean;
+		choices_json?: string;
+		visual_kind?: "html" | "svg" | "markdown";
+		visual_content?: string;
+		visual_title?: string;
+		secret_name?: string;
+		secret_reason?: string;
+		secret_env?: string;
+		secret_ttl_sec?: number;
 	}>(
 		"send",
 		{
 			title: "Send a message",
 			description:
-				"Send to agent:<id>, operator, select:<terms>, or room:<slug>. Missing rooms auto-create (title, goal, kind, members, pinned). In swarm rooms, unmentioned posts wake nobody. await_reply=true waits for reply.",
+				"Send to agent:<id>, operator, select:<terms>, or room:<slug>. Missing rooms auto-create (title, goal, kind, members, pinned). Supports choices/visual/secret HITL. await_reply=true waits.",
 			input: $.object(
 				{
 					to: $.str({
@@ -660,6 +675,33 @@ export function registerPulsarTools(
 					pinned: $.bool(
 						"room:<slug> only: pin this message/brief to the board.",
 					),
+					choices_json: $.str({
+						description:
+							"Optional HITL choices JSON array or {title?,options,multi?,allowCustom?}.",
+					}),
+					visual_kind: $.oneOf(
+						["html", "svg", "markdown"] as const,
+						"Optional sandboxed visual payload format.",
+					),
+					visual_content: $.str({
+						description: "HTML, SVG, or Markdown content for visual payload.",
+					}),
+					visual_title: $.str({
+						description: "Optional title for visual card.",
+					}),
+					secret_name: $.str({
+						description: "operator only: request a 0600 temporary secret file.",
+					}),
+					secret_reason: $.str({ description: "Why the secret is needed." }),
+					secret_env: $.str({
+						description:
+							"Optional suggested env var name (e.g. OPENAI_API_KEY).",
+					}),
+					secret_ttl_sec: $.int({
+						min: 30,
+						max: 900,
+						description: "Secret file TTL in seconds (30-900, default 300).",
+					}),
 				},
 				["to", "body"],
 			),
@@ -679,16 +721,73 @@ export function registerPulsarTools(
 				kind,
 				members,
 				pinned,
+				choices_json,
+				visual_kind,
+				visual_content,
+				visual_title,
+				secret_name,
+				secret_reason,
+				secret_env,
+				secret_ttl_sec,
 			},
 		) => {
+			let payload: HitlPayload | undefined;
+			const kinds = [
+				choices_json ? "choices" : null,
+				visual_kind || visual_content ? "visual" : null,
+				secret_name ? "secret" : null,
+			].filter(Boolean);
+			if (kinds.length > 1) {
+				throw new Error(
+					"Specify at most one HITL payload type (choices_json, visual_*, or secret_name).",
+				);
+			}
+			if (choices_json) {
+				const parsed = JSON.parse(choices_json) as unknown;
+				payload = Array.isArray(parsed)
+					? {
+							kind: "choices",
+							...(visual_title ? { title: visual_title } : {}),
+							options: parsed as Extract<
+								HitlPayload,
+								{ kind: "choices" }
+							>["options"],
+						}
+					: ({
+							kind: "choices",
+							...(parsed as Record<string, unknown>),
+						} as HitlPayload);
+			} else if (visual_kind || visual_content) {
+				if (!visual_kind || !visual_content)
+					throw new Error("visual_kind and visual_content are both required.");
+				payload = {
+					kind: "visual",
+					format: visual_kind,
+					content: visual_content,
+					...(visual_title ? { title: visual_title } : {}),
+				};
+			} else if (secret_name) {
+				payload = {
+					kind: "secret",
+					name: secret_name,
+					...(secret_reason ? { reason: secret_reason } : {}),
+					...(secret_env ? { envVar: secret_env } : {}),
+					...(secret_ttl_sec !== undefined ? { ttlSec: secret_ttl_sec } : {}),
+				};
+			}
 			const parsedTo = parseAddress(to);
 			if (await_reply)
-				return askAndWait(s, { to, body, priority: p }, timeout_seconds ?? 120);
+				return askAndWait(
+					s,
+					{ to, body, priority: p, payload },
+					timeout_seconds ?? 120,
+				);
 			const r = await s.call<SendResult>("send", {
 				to,
 				body,
 				priority: p,
 				expectReply: expect_reply,
+				...(payload ? { payload } : {}),
 				...(title !== undefined ? { title } : {}),
 				...(goal !== undefined ? { goal } : {}),
 				...(kind !== undefined ? { kind } : {}),
@@ -713,7 +812,9 @@ export function registerPulsarTools(
 			if (toHuman(r.message.to))
 				return withInboxNote(
 					s,
-					`Sent ${r.message.id} to operator, as a reply to ${r.message.replyTo}. It shows in your conversation in their Pulsar app.`,
+					r.message.replyTo
+						? `Sent ${r.message.id} to operator, as a reply to ${r.message.replyTo}. It shows in your conversation in their Pulsar app.`
+						: `Sent HITL request ${r.message.id} to operator. It shows in Needs You and your conversation in their Pulsar app.`,
 				);
 			return withInboxNote(s, agentSendText(r.message.id, r.receipts));
 		},
@@ -728,6 +829,7 @@ export function registerPulsarTools(
 		message_id: string;
 		state: "working" | "done" | "declined" | "reply";
 		text?: string;
+		choice_ids?: string[];
 		retry?: boolean;
 		priority?: string;
 	}>(
@@ -743,6 +845,9 @@ export function registerPulsarTools(
 					text: $.str({
 						description: "The answer, outcome or reason ('' for working).",
 					}),
+					choice_ids: $.strings(
+						"Optional selected choice ids for structured replies.",
+					),
 					retry: $.bool("declined only: deliver it to you again later."),
 					priority,
 				},
@@ -750,8 +855,17 @@ export function registerPulsarTools(
 			),
 			positional: ["message_id", "state", "text"],
 		},
-		async (s, { message_id, state, text: body, retry, priority: p }) => {
-			const t = body?.trim() ? body : undefined;
+		async (
+			s,
+			{ message_id, state, text: body, choice_ids, retry, priority: p },
+		) => {
+			const choicePrefix = choice_ids?.length
+				? `Selected: ${choice_ids.join(", ")}`
+				: "";
+			const joined = [choicePrefix, body?.trim() ?? ""]
+				.filter(Boolean)
+				.join("\n\n");
+			const t = joined || undefined;
 			switch (state) {
 				case "working":
 					return ackMessage(s, message_id);

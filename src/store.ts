@@ -15,6 +15,14 @@ import type {
 	AgentControlPolicy,
 	AgentLineage,
 	AgentProfile,
+	CommandRule,
+	CommandRuleAction,
+	CommandRuleMatch,
+	HitlAnswer,
+	HitlKind,
+	HitlPayload,
+	HitlRequestInfo,
+	HitlStatus,
 	LaneSummary,
 	LaneTaskInfo,
 	LaneTaskStatus,
@@ -825,6 +833,42 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
 CREATE INDEX IF NOT EXISTS workflow_runs_at ON workflow_runs(started_at DESC);
 `),
 	},
+	// 35 (M7): Universal HITL payloads & command deny/confirm guardrails.
+	{
+		ensure: (db) => {
+			if (!hasColumn(db, "messages", "payload_json"))
+				db.exec("ALTER TABLE messages ADD COLUMN payload_json TEXT");
+			db.exec(`
+CREATE TABLE IF NOT EXISTS hitl_requests (
+	id TEXT PRIMARY KEY,
+	message_id TEXT NOT NULL,
+	agent_id TEXT NOT NULL,
+	agent_name TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	title TEXT,
+	body TEXT NOT NULL,
+	payload_json TEXT NOT NULL,
+	status TEXT NOT NULL DEFAULT 'pending',
+	answer_json TEXT,
+	created_at INTEGER NOT NULL,
+	answered_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS hitl_agent_status ON hitl_requests(agent_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS hitl_message ON hitl_requests(message_id);
+CREATE TABLE IF NOT EXISTS command_rules (
+	id TEXT PRIMARY KEY,
+	pattern TEXT NOT NULL,
+	match_type TEXT NOT NULL DEFAULT 'prefix',
+	action TEXT NOT NULL,
+	reason TEXT,
+	enabled INTEGER NOT NULL DEFAULT 1,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS command_rules_enabled ON command_rules(enabled, created_at);
+`);
+		},
+	},
 ];
 
 /** The schema version this pulsar writes. */
@@ -843,6 +887,10 @@ function toMessage(r: Row): Message {
 		...(typeof r.image_refs === "string" && {
 			imageRefs: JSON.parse(r.image_refs) as string[],
 		}),
+		...(typeof r.payload_json === "string" &&
+			r.payload_json && {
+				payload: JSON.parse(r.payload_json) as HitlPayload,
+			}),
 		priority: r.priority as Message["priority"],
 		replyTo: (r.reply_to as string | null) ?? null,
 		expectReply: Number(r.expect_reply) === 1,
@@ -1119,8 +1167,8 @@ export class Store {
 	): boolean {
 		this.writes++;
 		const r = this.stmt(
-			`INSERT OR IGNORE INTO messages (id, thread_id, from_id, from_name, to_spec, body, priority, reply_to, expect_reply, created_at, origin_machine, received_at, tracked, image_refs, reply_refs, origin_operator)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT OR IGNORE INTO messages (id, thread_id, from_id, from_name, to_spec, body, priority, reply_to, expect_reply, created_at, origin_machine, received_at, tracked, image_refs, reply_refs, origin_operator, payload_json)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		).run(
 			m.id,
 			m.threadId,
@@ -1138,6 +1186,7 @@ export class Store {
 			m.imageRefs ? JSON.stringify(m.imageRefs) : null,
 			opts.replyRefs ? JSON.stringify(opts.replyRefs) : null,
 			opts.originOperator ?? null,
+			m.payload ? JSON.stringify(m.payload) : null,
 		);
 		return Number(r.changes) > 0;
 	}
@@ -3587,6 +3636,162 @@ export class Store {
 		) as Row[];
 		return rows.map(toWorkflowRun);
 	}
+
+	// ---- Universal HITL & Command Guardrails (Milestone 7) ----
+
+	createHitlRequest(input: {
+		id: string;
+		messageId: string;
+		agentId: string;
+		agentName: string;
+		kind: HitlKind;
+		title: string | null;
+		body: string;
+		payload: HitlPayload;
+		createdAt: number;
+	}): HitlRequestInfo {
+		this.writes++;
+		this.stmt(
+			`INSERT INTO hitl_requests (id, message_id, agent_id, agent_name, kind, title, body, payload_json, status, answer_json, created_at, answered_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, ?, NULL)`,
+		).run(
+			input.id,
+			input.messageId,
+			input.agentId,
+			input.agentName,
+			input.kind,
+			input.title,
+			input.body,
+			JSON.stringify(input.payload),
+			input.createdAt,
+		);
+		return this.getHitlRequest(input.id)!;
+	}
+
+	getHitlRequest(id: string): HitlRequestInfo | null {
+		const r = this.stmt("SELECT * FROM hitl_requests WHERE id = ? LIMIT 1").get(
+			id,
+		) as Row | undefined;
+		return r ? toHitlRequest(r) : null;
+	}
+
+	getHitlByMessage(messageId: string): HitlRequestInfo | null {
+		const r = this.stmt(
+			"SELECT * FROM hitl_requests WHERE message_id = ? LIMIT 1",
+		).get(messageId) as Row | undefined;
+		return r ? toHitlRequest(r) : null;
+	}
+
+	listHitlRequests(
+		opts: { status?: HitlStatus; agentId?: string; limit?: number } = {},
+	): HitlRequestInfo[] {
+		const clauses: string[] = [];
+		const params: (string | number)[] = [];
+		if (opts.status) {
+			clauses.push("status = ?");
+			params.push(opts.status);
+		}
+		if (opts.agentId) {
+			clauses.push("agent_id = ?");
+			params.push(opts.agentId);
+		}
+		const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+		const lim = Math.min(Math.max(opts.limit ?? 100, 1), 500);
+		params.push(lim);
+		const rows = this.stmt(
+			`SELECT * FROM hitl_requests ${where} ORDER BY created_at DESC LIMIT ?`,
+		).all(...params) as Row[];
+		return rows.map(toHitlRequest);
+	}
+
+	latestPendingHitlForAgent(agentId: string): HitlRequestInfo | null {
+		const r = this.stmt(
+			"SELECT * FROM hitl_requests WHERE agent_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1",
+		).get(agentId) as Row | undefined;
+		return r ? toHitlRequest(r) : null;
+	}
+
+	resolveHitlRequest(
+		id: string,
+		status: Exclude<HitlStatus, "pending">,
+		answer: HitlAnswer | null,
+		answeredAt: number,
+	): HitlRequestInfo | null {
+		this.writes++;
+		this.stmt(
+			"UPDATE hitl_requests SET status = ?, answer_json = ?, answered_at = ? WHERE id = ? AND status = 'pending'",
+		).run(status, answer ? JSON.stringify(answer) : null, answeredAt, id);
+		return this.getHitlRequest(id);
+	}
+
+	listCommandRules(): CommandRule[] {
+		const rows = this.stmt(
+			"SELECT * FROM command_rules ORDER BY created_at ASC, id ASC",
+		).all() as Row[];
+		return rows.map(toCommandRule);
+	}
+
+	upsertCommandRule(rule: CommandRule): CommandRule {
+		this.writes++;
+		this.stmt(
+			`INSERT INTO command_rules (id, pattern, match_type, action, reason, enabled, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			 ON CONFLICT(id) DO UPDATE SET
+			   pattern = excluded.pattern,
+			   match_type = excluded.match_type,
+			   action = excluded.action,
+			   reason = excluded.reason,
+			   enabled = excluded.enabled,
+			   updated_at = excluded.updated_at`,
+		).run(
+			rule.id,
+			rule.pattern,
+			rule.match,
+			rule.action,
+			rule.reason,
+			rule.enabled ? 1 : 0,
+			rule.createdAt,
+			rule.updatedAt,
+		);
+		return rule;
+	}
+
+	replaceCommandRules(rules: CommandRule[]): CommandRule[] {
+		this.writes++;
+		this.db.exec("BEGIN IMMEDIATE");
+		try {
+			this.stmt("DELETE FROM command_rules").run();
+			const ins = this.stmt(
+				`INSERT INTO command_rules (id, pattern, match_type, action, reason, enabled, created_at, updated_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			);
+			for (const r of rules) {
+				ins.run(
+					r.id,
+					r.pattern,
+					r.match,
+					r.action,
+					r.reason,
+					r.enabled ? 1 : 0,
+					r.createdAt,
+					r.updatedAt,
+				);
+			}
+			this.db.exec("COMMIT");
+		} catch (e) {
+			try {
+				this.db.exec("ROLLBACK");
+			} catch {}
+			throw e;
+		}
+		return this.listCommandRules();
+	}
+
+	deleteCommandRule(id: string): boolean {
+		this.writes++;
+		const r = this.stmt("DELETE FROM command_rules WHERE id = ?").run(id);
+		return Number(r.changes) > 0;
+	}
 }
 
 export interface StoredRoom {
@@ -3890,5 +4095,56 @@ function toWorkflowRun(r: Row): WorkflowRunInfo {
 		startedAt: Number(r.started_at),
 		finishedAt: r.finished_at !== null ? Number(r.finished_at) : null,
 		triggeredBy: r.triggered_by !== null ? String(r.triggered_by) : null,
+	};
+}
+
+function toHitlRequest(r: Row): HitlRequestInfo {
+	const rawKind = String(r.kind ?? "choices");
+	const kind: HitlKind =
+		rawKind === "visual" || rawKind === "secret" ? rawKind : "choices";
+	const rawStatus = String(r.status ?? "pending");
+	const status: HitlStatus =
+		rawStatus === "answered" ||
+		rawStatus === "dismissed" ||
+		rawStatus === "expired"
+			? rawStatus
+			: "pending";
+	const payload = JSON.parse(String(r.payload_json)) as HitlPayload;
+	const answer =
+		typeof r.answer_json === "string" && r.answer_json
+			? (JSON.parse(r.answer_json) as HitlAnswer)
+			: null;
+	return {
+		id: String(r.id),
+		messageId: String(r.message_id),
+		agentId: String(r.agent_id),
+		agentName: String(r.agent_name),
+		kind,
+		title: r.title !== null ? String(r.title) : null,
+		body: String(r.body),
+		payload,
+		status,
+		answer,
+		createdAt: Number(r.created_at),
+		answeredAt: r.answered_at !== null ? Number(r.answered_at) : null,
+	};
+}
+
+function toCommandRule(r: Row): CommandRule {
+	const rawMatch = String(r.match_type ?? "prefix");
+	const match: CommandRuleMatch =
+		rawMatch === "regex" || rawMatch === "contains" ? rawMatch : "prefix";
+	const rawAction = String(r.action ?? "confirm");
+	const action: CommandRuleAction =
+		rawAction === "deny" || rawAction === "allow" ? rawAction : "confirm";
+	return {
+		id: String(r.id),
+		pattern: String(r.pattern),
+		match,
+		action,
+		reason: r.reason !== null ? String(r.reason) : null,
+		enabled: Number(r.enabled ?? 1) === 1,
+		createdAt: Number(r.created_at),
+		updatedAt: Number(r.updated_at),
 	};
 }

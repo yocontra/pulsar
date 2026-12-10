@@ -1036,7 +1036,10 @@ export type ActingOp =
 	| "terminal.open"
 	| "lanes.manage"
 	| "schedules.manage"
-	| "workflows.manage";
+	| "workflows.manage"
+	| "hitl.respond"
+	| "secrets.release"
+	| "settings.guardrails";
 
 function attachmentPath(agentId: string, upload: string, index: number) {
 	return `/agents/${enc(agentId)}/attachments/${enc(upload)}/${index}`;

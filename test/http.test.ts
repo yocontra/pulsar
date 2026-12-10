@@ -462,7 +462,7 @@ describe("identity and browser checks", () => {
 			await fetch(`${base}/api/v1/agents`),
 		]) {
 			expect(res.headers.get("content-security-policy")).toBe(
-				"default-src 'self'; script-src 'self'; img-src 'self' data: blob:; frame-src blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'",
+				"default-src 'self'; script-src 'self'; img-src 'self' data: blob:; frame-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'",
 			);
 			expect(res.headers.get("x-content-type-options")).toBe("nosniff");
 			expect(res.headers.get("referrer-policy")).toBe("no-referrer");

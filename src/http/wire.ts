@@ -346,7 +346,11 @@ export type Feature =
 	/** Multi-agent bus rooms (`room:<slug>`), swarm boards, committees, and advisors. */
 	| "rooms"
 	/** Bus task lanes, durable workflows, and cron/heartbeat schedules (Flight Deck). */
-	| "lanes";
+	| "lanes"
+	/** Universal HITL payloads (choices, sandboxed visual, secret release). */
+	| "hitl"
+	/** User command deny/confirm/allow guardrails. */
+	| "guardrails";
 
 /** `GET /hello`. */
 export interface Hello {
@@ -538,6 +542,8 @@ export interface Approval {
 	 * node), never the passkey's label.
 	 */
 	outcome?: string;
+	/** Guardrail rule match that forced confirmation or suppressed session grant. */
+	guardrail?: GuardrailHit | null;
 }
 
 /** `POST /approvals/:id/options` body: the answer the passkey will sign. */
@@ -642,7 +648,9 @@ export interface SecurityNotice {
 		 * The app's answer to a relayed prompt (OpenCode) did not reach the
 		 * harness: it still waits, and the card is shown again.
 		 */
-		| "reply-failed";
+		| "reply-failed"
+		/** A user command guardrail rule blocked a tool invocation. */
+		| "guardrail";
 	/** "New passkey 'iPhone' added on studio". */
 	message: string;
 	node: string;
@@ -789,6 +797,8 @@ export interface AttentionItem {
 	createdAt: number;
 	/** The prompt's details; only with the `approvals` feature. */
 	approval?: Approval;
+	/** Pending structured HITL card (choices, visual, secret) when `kind === "asked"`. */
+	hitl?: HitlRequestInfo;
 	/**
 	 * `terminal` items of this machine's agents: why the prompt is answered
 	 * only in the terminal. Absent for agents on other machines.
@@ -806,6 +816,8 @@ export interface TerminalPrompt {
 	/** Exact command targets from the native permission dialog. Read-only. */
 	commands?: string[];
 	approval?: Approval;
+	/** Pending structured HITL card (choices, visual, secret) when `kind === "asked"`. */
+	hitl?: HitlRequestInfo;
 }
 
 export interface AttentionList {
@@ -1738,6 +1750,16 @@ export interface ServerEvents {
 		id: string;
 		action: "created" | "updated" | "paused" | "resumed" | "deleted" | "ran";
 		status?: ScheduleRunStatus;
+	};
+	/** A structured HITL card (choices, visual, secret) was created or resolved. */
+	hitl: {
+		id: string;
+		agentId: string;
+		action: "created" | "answered" | "dismissed";
+	};
+	/** User command guardrails changed. */
+	guardrails: {
+		action: "updated";
 	};
 }
 
@@ -2814,4 +2836,94 @@ export interface WorkflowRunInfo {
 	startedAt: number;
 	finishedAt: number | null;
 	triggeredBy: string | null;
+}
+
+// ---- Universal HITL & Command Guardrails (Milestone 7) ----
+
+export type HitlKind = "choices" | "visual" | "secret";
+
+export interface HitlChoiceOption {
+	id: string;
+	label: string;
+	description?: string;
+	recommended?: boolean;
+}
+
+export interface HitlChoicesPayload {
+	kind: "choices";
+	title?: string;
+	options: HitlChoiceOption[];
+	multi?: boolean;
+	allowCustom?: boolean;
+}
+
+export interface HitlVisualPayload {
+	kind: "visual";
+	title?: string;
+	format: "html" | "svg" | "markdown";
+	content: string;
+}
+
+export interface HitlSecretPayload {
+	kind: "secret";
+	title?: string;
+	name: string;
+	reason?: string;
+	envVar?: string;
+	ttlSec?: number;
+}
+
+export type HitlPayload =
+	| HitlChoicesPayload
+	| HitlVisualPayload
+	| HitlSecretPayload;
+
+export type HitlStatus = "pending" | "answered" | "dismissed" | "expired";
+
+export interface HitlAnswer {
+	text?: string;
+	choiceIds?: string[];
+	/** Metadata only — plaintext secret values are NEVER persisted in SQLite. */
+	secretReleased?: {
+		name: string;
+		path: string;
+		envVar?: string | null;
+		expiresAt: number;
+	};
+}
+
+export interface HitlRequestInfo {
+	id: string;
+	messageId: string;
+	agentId: string;
+	agentName: string;
+	kind: HitlKind;
+	title: string | null;
+	body: string;
+	payload: HitlPayload;
+	status: HitlStatus;
+	answer: HitlAnswer | null;
+	createdAt: number;
+	answeredAt: number | null;
+}
+
+export type CommandRuleAction = "deny" | "confirm" | "allow";
+export type CommandRuleMatch = "prefix" | "contains" | "regex";
+
+export interface CommandRule {
+	id: string;
+	pattern: string;
+	match: CommandRuleMatch;
+	action: CommandRuleAction;
+	reason: string | null;
+	enabled: boolean;
+	createdAt: number;
+	updatedAt: number;
+}
+
+export interface GuardrailHit {
+	ruleId: string;
+	pattern: string;
+	action: CommandRuleAction;
+	reason: string | null;
 }

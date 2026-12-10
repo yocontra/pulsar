@@ -54,7 +54,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 		sign(decision, decision === "deny" && note ? { note } : {}, "Decided");
 
 	const expired = s === 0 && !outcome;
-	const canSession = Boolean(ap.sessionRules?.length);
+	const canSession = Boolean(ap.sessionRules?.length) && !ap.guardrail;
 	const noRuleId = useId();
 	const asks = useAsksFaceId(ap);
 	const canApprove = sup === "platform";
@@ -77,6 +77,12 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 					expired={expired}
 				/>
 				<div className="m-sheet-scroll m-ap-body">
+					{ap.guardrail && (
+						<p className="m-ap-note warn" role="note">
+							Guardrail requires confirmation ({ap.guardrail.pattern})
+							{ap.guardrail.reason ? `: ${ap.guardrail.reason}` : ""}
+						</p>
+					)}
 					<ApprovalDetails
 						approval={ap}
 						agent={a}
@@ -214,6 +220,12 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 					{outcome ? "" : expired ? "Expired" : `Expires ${label}`}
 				</span>
 			</header>
+			{ap.guardrail && (
+				<p className="warn" role="note">
+					Guardrail requires confirmation ({ap.guardrail.pattern})
+					{ap.guardrail.reason ? `: ${ap.guardrail.reason}` : ""}
+				</p>
+			)}
 			<ApprovalDetails
 				approval={ap}
 				agent={a}

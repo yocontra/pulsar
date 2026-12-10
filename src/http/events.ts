@@ -307,6 +307,12 @@ export class EventHub {
 		const offSchedule = this.service.events.on("schedule", (data) =>
 			this.publish(topicKey("notify"), "schedule", data),
 		);
+		const offHitl = this.service.events.on("hitl", (data) =>
+			this.publish(topicKey("notify"), "hitl", data),
+		);
+		const offGuardrails = this.service.events.on("guardrails", (data) =>
+			this.publish(topicKey("notify"), "guardrails", data),
+		);
 		// A machine joined, left or changed version: the Diagnostics page runs again.
 		this.machinesKey = this.service.machinesKey();
 		const offPool = this.service.events.on("pool", () => {
@@ -328,6 +334,8 @@ export class EventHub {
 			offRoom();
 			offLane();
 			offSchedule();
+			offHitl();
+			offGuardrails();
 			offPool();
 		};
 	}

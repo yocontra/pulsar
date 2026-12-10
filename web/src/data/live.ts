@@ -508,6 +508,11 @@ export class LiveSync {
 			case "schedule":
 				this.emit("schedule", e.data);
 				break;
+			case "hitl":
+				void c.invalidateQueries({ queryKey: keys.attention() });
+				break;
+			case "guardrails":
+				break;
 			case "security":
 				void c.invalidateQueries({ queryKey: keys.passkeys() });
 				void c.invalidateQueries({ queryKey: keys.sessions() });

@@ -12,11 +12,14 @@ import {
 	parseClientError,
 } from "../../src/diagnostics/client-errors-schema.ts";
 import type {
+	CommandRule,
 	FileWriteResult,
 	ForgeIssueItem,
 	ForgeProvider,
 	GitMergeResult,
 	GitSuggestResult,
+	HitlAnswer,
+	HitlRequestInfo,
 	IntegrationsStatus,
 	LaneDetail,
 	LaneSummary,
@@ -240,7 +243,7 @@ const STREAM = process.env.PULSAR_MOCK_STREAM !== "0";
 /** The daemon's CSP (src/transport/http.ts). */
 const CSP =
 	process.env.PULSAR_MOCK_CSP ??
-	"default-src 'self'; script-src 'self'; img-src 'self' data: blob:; frame-src blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
+	"default-src 'self'; script-src 'self'; img-src 'self' data: blob:; frame-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
 
 /** The daemon's features (src/service/app.ts), plus any from PULSAR_MOCK_FEATURES. */
 const mockRead = new Map<string, number>();
@@ -267,6 +270,8 @@ const FEATURES: Feature[] = [
 		"diagnostics",
 		"rooms",
 		"lanes",
+		"hitl",
+		"guardrails",
 		...((process.env.PULSAR_MOCK_FEATURES ?? "")
 			.split(",")
 			.map((f) => f.trim())
@@ -1044,6 +1049,131 @@ function seedMockFlightDeck() {
 }
 seedMockFlightDeck();
 
+const mockHitl = new Map<string, HitlRequestInfo>();
+let mockGuardrails: CommandRule[] = [];
+
+function seedMockHitlAndGuardrails() {
+	mockHitl.clear();
+	const now = Date.now();
+	mockGuardrails = [
+		{
+			id: "gr_rm_rf",
+			pattern: "rm -rf /",
+			match: "prefix",
+			action: "deny",
+			reason: "Destructive root deletion blocked",
+			enabled: true,
+			createdAt: now - 7_200_000,
+			updatedAt: now - 7_200_000,
+		},
+		{
+			id: "gr_force_push",
+			pattern: "git push --force",
+			match: "contains",
+			action: "confirm",
+			reason: "Requires passkey confirmation before rewriting history",
+			enabled: true,
+			createdAt: now - 3_600_000,
+			updatedAt: now - 3_600_000,
+		},
+	];
+	const free = agents
+		.filter(
+			(a) =>
+				a.machineId === "studio" &&
+				a.status !== "offline" &&
+				!a.approval &&
+				!a.softArchived &&
+				!a.needs &&
+				!a.name.includes("<"),
+		)
+		.slice(0, 3);
+	const pick = (i: number) =>
+		free[i] ?? agents.find((a) => a.status !== "offline" && !a.softArchived)!;
+	const a0 = pick(0);
+	const a1 = pick(1);
+	const a2 = pick(2);
+	mockHitl.set("hitl_choices", {
+		id: "hitl_choices",
+		messageId: "m_hitl_1",
+		agentId: a0.id,
+		agentName: a0.name,
+		kind: "choices",
+		title: "Choose event store backend",
+		body: "Select the durable queue persistence engine for worker task replay.",
+		payload: {
+			kind: "choices",
+			title: "Choose event store backend",
+			options: [
+				{
+					id: "sqlite-wal",
+					label: "SQLite WAL",
+					description: "Single-file WAL with BEGIN IMMEDIATE atomic claims",
+					recommended: true,
+				},
+				{
+					id: "postgres",
+					label: "PostgreSQL",
+					description: "Requires external database daemon",
+				},
+				{
+					id: "jsonl",
+					label: "Append-only JSONL",
+					description: "Zero schema enforcement",
+				},
+			],
+			multi: false,
+			allowCustom: true,
+		},
+		status: "pending",
+		answer: null,
+		createdAt: now - 180_000,
+		answeredAt: null,
+	});
+	mockHitl.set("hitl_visual", {
+		id: "hitl_visual",
+		messageId: "m_hitl_2",
+		agentId: a1.id,
+		agentName: a1.name,
+		kind: "visual",
+		title: "Preview DAG Rollout Architecture",
+		body: "Review the proposed swarm lane flow before I create tasks.",
+		payload: {
+			kind: "visual",
+			title: "Preview DAG Rollout Architecture",
+			format: "html",
+			content:
+				"<h3>Swarm DAG Pipeline</h3><p>Schema migration -> API Mutex -> Web UI -> E2E Matrix</p><ul><li><strong>Zero overlaps:</strong> distinct owned files per worker</li><li><strong>Lease TTL:</strong> 300s auto-reclaim</li></ul>",
+		},
+		status: "pending",
+		answer: null,
+		createdAt: now - 120_000,
+		answeredAt: null,
+	});
+	mockHitl.set("hitl_secret", {
+		id: "hitl_secret",
+		messageId: "m_hitl_3",
+		agentId: a2.id,
+		agentName: a2.name,
+		kind: "secret",
+		title: "Secret: STRIPE_TEST_KEY",
+		body: "Need sandbox API key to run checkout integration tests.",
+		payload: {
+			kind: "secret",
+			title: "Secret: STRIPE_TEST_KEY",
+			name: "STRIPE_TEST_KEY",
+			envVar: "STRIPE_TEST_KEY",
+			reason: "Run checkout integration tests against Stripe sandbox",
+			ttlSec: 300,
+		},
+		status: "pending",
+		answer: null,
+		createdAt: now - 60_000,
+		answeredAt: null,
+	});
+}
+seedMockHitlAndGuardrails();
+
 /** A mock agent as the daemon's `AgentRow`. */
 function row(a: MockAgent): AgentRow {
 	const needs = a.status === "needs-you";
@@ -1531,6 +1661,28 @@ function attention(): AttentionList {
 					: {}),
 			};
 		});
+	const covered = new Set(items.map((i) => i.agent.id));
+	for (const h of mockHitl.values()) {
+		if (h.status !== "pending") continue;
+		const a = agentById.get(h.agentId);
+		if (!a || a.status === "offline" || a.softArchived) continue;
+		const existing = items.find((i) => i.agent.id === a.id);
+		if (existing && !existing.approval) {
+			existing.hitl = h;
+			existing.title = h.title ?? existing.title;
+		} else if (!covered.has(a.id)) {
+			const r = row(a);
+			items.unshift({
+				id: `${r.address}@${h.createdAt}`,
+				kind: "asked",
+				agent: r,
+				title: h.title ?? "Asked you",
+				createdAt: h.createdAt,
+				hitl: h,
+			});
+			covered.add(a.id);
+		}
+	}
 	return { items, total: items.length };
 }
 
@@ -2812,6 +2964,7 @@ function realtime(raw: unknown) {
 			seedObservatory();
 			seedMockRooms();
 			seedMockFlightDeck();
+			seedMockHitlAndGuardrails();
 			for (const a of rtAdded) {
 				agents.splice(agents.indexOf(a), 1);
 				agentById.delete(a.id);
@@ -3407,7 +3560,10 @@ async function route(
 	const exempt =
 		(req.method === "GET" &&
 			(path === "/hello" ||
-				(sameOrigin && (path === "/events" || path === "/qr")))) ||
+				(sameOrigin &&
+					(path === "/events" ||
+						path === "/qr" ||
+						/^\/hitl\/[^/]+\/visual$/.test(path))))) ||
 		// A load report sent as a beacon (as src/transport/http.ts).
 		(req.method === "POST" && sameOrigin && path === "/client-errors");
 	if (req.headers.get("x-pulsar") !== "1" && !exempt)
@@ -5606,6 +5762,114 @@ async function route(
 			return json({ run });
 		}
 	}
+	if (seg[0] === "hitl") {
+		if (GET && seg.length === 1) {
+			return json({ items: [...mockHitl.values()] });
+		}
+		if (GET && seg.length === 3 && seg[2] === "visual") {
+			const h = mockHitl.get(seg[1]!);
+			if (!h) throw notFound(`No HITL request ${seg[1]}.`);
+			const content =
+				h.payload.kind === "visual" ? h.payload.content : `<p>${h.body}</p>`;
+			const html = `<!doctype html><html><head><meta charset="utf-8"><style>:root{color-scheme:light dark;font-family:-apple-system,sans-serif}body{margin:0;padding:12px;background:#fff;color:#111827}@media(prefers-color-scheme:dark){body{background:#0f172a;color:#e2e8f0}}</style></head><body>${content}</body></html>`;
+			return new Response(html, {
+				status: 200,
+				headers: {
+					"Content-Type": "text/html; charset=utf-8",
+					"Content-Security-Policy":
+						"sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:;",
+					"X-Content-Type-Options": "nosniff",
+					"Cache-Control": "no-store",
+				},
+			});
+		}
+		if (POST && seg.length === 3 && seg[2] === "respond") {
+			const h = mockHitl.get(seg[1]!);
+			if (!h) throw notFound(`No HITL request ${seg[1]}.`);
+			const b = (await jsonBody(req).catch(() => ({}))) as Record<
+				string,
+				unknown
+			>;
+			const { assertion, ...params } = b;
+			await requireActing(
+				req,
+				"hitl.respond",
+				{},
+				{ id: h.id, ...params },
+				assertion,
+			);
+			const answer: HitlAnswer = {
+				...(Array.isArray(params.choiceIds)
+					? { choiceIds: params.choiceIds.map(String) }
+					: {}),
+				...(typeof params.text === "string" && params.text.trim()
+					? { text: params.text.trim() }
+					: {}),
+			};
+			const updated: HitlRequestInfo = {
+				...h,
+				status: "answered",
+				answer,
+				answeredAt: Date.now(),
+			};
+			mockHitl.set(h.id, updated);
+			for (const s of streams.values()) if (s.push) refresh(s);
+			return json({ request: updated });
+		}
+		if (POST && seg.length === 3 && seg[2] === "secret") {
+			const h = mockHitl.get(seg[1]!);
+			if (!h) throw notFound(`No HITL request ${seg[1]}.`);
+			if (h.payload.kind !== "secret")
+				throw badRequest(`HITL request ${h.id} is not a secret request.`);
+			const b = (await jsonBody(req)) as Record<string, unknown>;
+			if (typeof b.value !== "string" || !b.value.trim())
+				throw badRequest("Secret value cannot be empty.");
+			await requireActing(
+				req,
+				"secrets.release",
+				{},
+				{ id: h.id },
+				b.assertion,
+			);
+			const expiresAt = Date.now() + (h.payload.ttlSec ?? 300) * 1000;
+			const pathOut = `~/.local/state/pulsar/secrets/sec_${h.id}.secret`;
+			const updated: HitlRequestInfo = {
+				...h,
+				status: "answered",
+				answer: {
+					secretReleased: {
+						name: h.payload.name,
+						path: pathOut,
+						envVar: h.payload.envVar ?? null,
+						expiresAt,
+					},
+				},
+				answeredAt: Date.now(),
+			};
+			mockHitl.set(h.id, updated);
+			for (const s of streams.values()) if (s.push) refresh(s);
+			return json({ request: updated, path: pathOut, expiresAt });
+		}
+	}
+	if (path === "/settings/guardrails") {
+		if (GET) return json({ rules: mockGuardrails });
+		if (PUT) {
+			const b = (await jsonBody(req)) as {
+				rules?: CommandRule[];
+				assertion?: unknown;
+			};
+			const rules = Array.isArray(b.rules) ? b.rules : [];
+			await requireActing(
+				req,
+				"settings.guardrails",
+				{},
+				{ rules },
+				b.assertion,
+			);
+			mockGuardrails = rules;
+			return json({ rules: mockGuardrails });
+		}
+	}
 	if (seg[0] === "rooms") {
 		if (GET && seg.length === 1) {
 			const includeArchived = q.get("archived") === "1";
@@ -6133,8 +6397,16 @@ const server = Bun.serve({
 			url.pathname.startsWith("/api/v1/") || url.pathname === "/api/v1"
 				? await api(req, url)
 				: await staticFile(req, url);
-		for (const [k, v] of Object.entries(SECURITY_HEADERS))
+		const csp = res.headers.get("Content-Security-Policy");
+		for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+			if (k === "Content-Security-Policy" && csp?.startsWith("sandbox"))
+				continue;
+			if (k === "X-Frame-Options" && csp?.startsWith("sandbox allow-scripts")) {
+				res.headers.set(k, "SAMEORIGIN");
+				continue;
+			}
 			res.headers.set(k, v);
+		}
 		return res;
 	},
 });

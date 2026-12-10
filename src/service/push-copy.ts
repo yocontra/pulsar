@@ -359,6 +359,7 @@ const SECURITY_TITLES: Record<SecurityNotice["kind"], string> = {
 	"pool-conflict": "A machine was refused",
 	"pool-reinstall": "A machine was reinstalled",
 	"reply-failed": "An answer did not reach the agent",
+	guardrail: "A command guardrail blocked a tool",
 };
 
 /** A passkey, enrollment or pool change; the body is the notice's own line. */

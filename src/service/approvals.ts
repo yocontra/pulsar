@@ -18,6 +18,7 @@ import type {
 	ApprovalDecision,
 	ApprovalState,
 	DecideResponse,
+	GuardrailHit,
 	InteractionAnswer,
 	InteractionKind,
 	InteractionPrompt,
@@ -37,6 +38,7 @@ import {
 	requesterOf,
 } from "./caller.ts";
 import type { EventBus } from "./events.ts";
+import { extractCommandText, type GuardrailsService } from "./guardrails.ts";
 import {
 	answerApproves,
 	answerHash,
@@ -136,6 +138,7 @@ export interface ApprovalsOptions {
 	registry: Registry;
 	events: EventBus;
 	passkeys: Passkeys;
+	guardrails?: GuardrailsService;
 	/** How long the daemon waits before letting the local prompt decide. */
 	timeoutMs?: number;
 	/** How often pending prompts are checked for a local answer. */
@@ -316,9 +319,14 @@ export class Approvals {
 	private oldHooks = new Map<string, string>();
 	/** Session-scoped Antigravity rules approved via Allow for session. */
 	private antigravityGrants = new Map<string, Set<string>>();
+	/** User command guardrails (deny/confirm/allow). */
+	private readonly guardrails?: GuardrailsService;
+	/** Guardrail matches attached to pending approvals. */
+	private guardrailHits = new Map<string, GuardrailHit>();
 
 	constructor(opts: ApprovalsOptions) {
 		this.o = opts;
+		this.guardrails = opts.guardrails;
 		this.timeoutMs = opts.timeoutMs ?? APPROVAL_TIMEOUT_MS;
 		this.pollMs = opts.pollMs ?? 500;
 		this.now = opts.now ?? Date.now;
@@ -465,7 +473,31 @@ export class Approvals {
 			if (this.oldHooks.size > 500)
 				this.oldHooks.delete(this.oldHooks.keys().next().value!);
 		}
-		if (agent.harness === "antigravity") {
+		const cmd = this.guardrails
+			? extractCommandText(req.tool, req.input)
+			: null;
+		const guardrailHit =
+			cmd && this.guardrails ? this.guardrails.evaluate(cmd) : null;
+		if (guardrailHit?.action === "deny") {
+			this.audit(caller.principal, "guardrail.deny", agent.id, {
+				tool: req.tool,
+				ruleId: guardrailHit.ruleId,
+				pattern: guardrailHit.pattern,
+				command: cmd,
+			});
+			this.notice(
+				"guardrail",
+				`Blocked ${agent.name} command matching guardrail "${guardrailHit.pattern}"`,
+			);
+			return {
+				behavior: "deny",
+				message: guardrailHit.reason
+					? `Blocked by Pulsar guardrail (${guardrailHit.pattern}): ${guardrailHit.reason}`
+					: `Blocked by Pulsar guardrail (${guardrailHit.pattern})`,
+			};
+		}
+		const forceConfirm = guardrailHit?.action === "confirm";
+		if (agent.harness === "antigravity" && !forceConfirm) {
 			const mode =
 				agent.meta.mode ??
 				(agent.meta.acp === "1"
@@ -498,7 +530,8 @@ export class Approvals {
 			prompt = adapter?.classify(req.tool, req.input) ?? null;
 		} catch {}
 		const inputHash = sha256hex(canonicalJson(req.input));
-		const grant = prompt ? null : sessionGrant(req.suggestions, req.tool);
+		const grant =
+			prompt || forceConfirm ? null : sessionGrant(req.suggestions, req.tool);
 		const timeoutMs =
 			(req.hookTimeoutS
 				? approvalDeadlineMs(req.hookTimeoutS, this.timeoutMs)
@@ -507,8 +540,11 @@ export class Approvals {
 					: this.timeoutMs) - Math.max(0, req.elapsedMs ?? 0);
 		// Asked again after a restart with too little time left to answer.
 		if (req.elapsedMs && timeoutMs < MIN_LEFT_MS) return null;
+		const reqId = this.newId(req.promptId, inputHash);
+		if (forceConfirm && guardrailHit)
+			this.guardrailHits.set(reqId, guardrailHit);
 		const r = await this.open(caller, agent, {
-			id: this.newId(req.promptId, inputHash),
+			id: reqId,
 			kind: prompt?.kind ?? "permission",
 			tool: req.tool,
 			input: req.input,
@@ -533,7 +569,31 @@ export class Approvals {
 					: "Denied from the Pulsar app",
 			};
 		if (r.decision === "allow-session" && grant) {
-			if (agent.harness === "antigravity") {
+			const cmd = this.guardrails
+				? extractCommandText(req.tool, req.input)
+				: null;
+			const guardrailHit =
+				cmd && this.guardrails ? this.guardrails.evaluate(cmd) : null;
+			if (guardrailHit?.action === "deny") {
+				this.audit(caller.principal, "guardrail.deny", agent.id, {
+					tool: req.tool,
+					ruleId: guardrailHit.ruleId,
+					pattern: guardrailHit.pattern,
+					command: cmd,
+				});
+				this.notice(
+					"guardrail",
+					`Blocked ${agent.name} command matching guardrail "${guardrailHit.pattern}"`,
+				);
+				return {
+					behavior: "deny",
+					message: guardrailHit.reason
+						? `Blocked by Pulsar guardrail (${guardrailHit.pattern}): ${guardrailHit.reason}`
+						: `Blocked by Pulsar guardrail (${guardrailHit.pattern})`,
+				};
+			}
+			const forceConfirm = guardrailHit?.action === "confirm";
+			if (agent.harness === "antigravity" && !forceConfirm) {
 				const rules = grantRules(grant);
 				if (rules?.length) {
 					if (this.antigravityGrants.size > 500) {
@@ -1020,6 +1080,7 @@ export class Approvals {
 			);
 		const w = this.waiting.get(id);
 		this.waiting.delete(id);
+		this.guardrailHits.delete(id);
 		if (w) {
 			clearTimeout(w.timer);
 			w.off();
@@ -1099,6 +1160,10 @@ export class Approvals {
 			...(r.source === "readonly" ? { readOnly: true as const } : {}),
 			...(prompt ? { prompt } : {}),
 			...(answer ? { answer } : {}),
+			...(() => {
+				const hit = this.guardrailHits.get(String(r.id));
+				return hit ? { guardrail: hit } : {};
+			})(),
 			agentId: String(r.agent_id),
 			machine,
 			tool: String(r.tool),

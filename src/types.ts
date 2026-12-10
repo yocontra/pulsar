@@ -13,6 +13,7 @@ export const MAX_BLOCK_SECONDS = 1800;
 export type AgentStatus = "busy" | "idle" | "unknown" | "gone";
 export type InboundPolicy = "accept" | "hold" | "refuse";
 export type Priority = "urgent" | "normal" | "fyi";
+export type HitlPayload = import("./http/wire.ts").HitlPayload;
 
 /** How a message can reach the agent without it asking. */
 type Reach = "push" | "pull";
@@ -138,6 +139,8 @@ export type PublicAgent = Omit<Agent, "meta"> & {
 export interface Message {
 	/** Opaque operator-uploaded image references at the recipient’s home node. */
 	imageRefs?: string[];
+	/** Optional structured HITL payload (`choices`, `visual`, or `secret` request). */
+	payload?: HitlPayload;
 	id: string;
 	threadId: string;
 	fromId: string;

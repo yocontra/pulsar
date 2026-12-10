@@ -171,7 +171,7 @@ type Env = {
 // frame-ancestors 'self': WebKit applies this CSP to that blob: document too,
 // so 'none' would refuse it; other origins still can't frame the app.
 const CSP =
-	"default-src 'self'; script-src 'self'; img-src 'self' data: blob:; frame-src blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
+	"default-src 'self'; script-src 'self'; img-src 'self' data: blob:; frame-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
 
 const STATUS: Record<string, number> = {
 	bad_request: 400,
@@ -978,12 +978,15 @@ export class HttpTransport {
 		app.use("*", async (c, next) => {
 			await next();
 			const h = c.res.headers;
-			// A route's own sandbox CSP (transcript media bytes) is stricter: keep it.
-			if (!h.get("Content-Security-Policy")?.startsWith("sandbox"))
-				h.set("Content-Security-Policy", CSP);
+			const csp = h.get("Content-Security-Policy");
+			// A route's own sandbox CSP (transcript media / visual preview) is stricter: keep it.
+			if (!csp?.startsWith("sandbox")) h.set("Content-Security-Policy", CSP);
 			h.set("X-Content-Type-Options", "nosniff");
 			h.set("Referrer-Policy", "no-referrer");
-			h.set("X-Frame-Options", "DENY");
+			h.set(
+				"X-Frame-Options",
+				csp?.startsWith("sandbox allow-scripts") ? "SAMEORIGIN" : "DENY",
+			);
 			h.set("Cross-Origin-Opener-Policy", "same-origin");
 			const cacheable = c.get("cacheControl");
 			if (cacheable && c.res.status === 200) h.set("Cache-Control", cacheable);
@@ -1134,7 +1137,9 @@ export class HttpTransport {
 				(c.req.method === "GET" &&
 					(path === "/api/v1/hello" ||
 						(sameOrigin &&
-							(path === "/api/v1/events" || path === "/api/v1/qr")))) ||
+							(path === "/api/v1/events" ||
+								path === "/api/v1/qr" ||
+								/^\/api\/v1\/hitl\/[^/]+\/visual$/.test(path))))) ||
 				// An app load error sent by `navigator.sendBeacon`, which can't
 				// add headers; same-origin only (pages can't forge that header).
 				(c.req.method === "POST" && sameOrigin && path === CLIENT_ERRORS);
@@ -2992,6 +2997,93 @@ export class HttpTransport {
 					params,
 					assertion,
 				),
+			);
+		});
+		api.get("/settings/guardrails", (c) => {
+			this.service.authorize(who(c), "guardrails.list");
+			return c.json({ rules: this.service.guardrails.list() });
+		});
+		api.put("/settings/guardrails", async (c) => {
+			const raw = await jsonBody(c);
+			if (!raw || typeof raw !== "object" || Array.isArray(raw))
+				throw new RpcError("bad_request", "the body must be an object");
+			const { assertion, ...params } = raw as Record<string, unknown>;
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"settings.guardrails",
+					{},
+					params,
+					assertion,
+				),
+			);
+		});
+		api.get("/hitl", (c) => {
+			this.service.authorize(who(c), "hitl.list");
+			const statusRaw = c.req.query("status");
+			const status =
+				statusRaw === "pending" ||
+				statusRaw === "answered" ||
+				statusRaw === "dismissed" ||
+				statusRaw === "expired"
+					? statusRaw
+					: undefined;
+			const agentId = c.req.query("agentId") || undefined;
+			return c.json({ items: this.service.hitl.list({ status, agentId }) });
+		});
+		api.get("/hitl/:id/visual", (c) => {
+			this.service.authorize(who(c), "hitl.get");
+			const id = c.req.param("id");
+			const req = this.service.hitl.get(id);
+			if (!req) throw new RpcError("not_found", `No HITL request ${id}.`);
+			const html = this.service.hitl.renderVisualHtml(req);
+			return new Response(html, {
+				status: 200,
+				headers: {
+					"Content-Type": "text/html; charset=utf-8",
+					"Content-Security-Policy":
+						"sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:;",
+					"X-Content-Type-Options": "nosniff",
+					"Cache-Control": "no-store",
+				},
+			});
+		});
+		api.post("/hitl/:id/respond", async (c) => {
+			const raw = (await jsonBody(c).catch(() => ({}))) as Record<
+				string,
+				unknown
+			>;
+			const { assertion, ...params } = raw ?? {};
+			return c.json(
+				await this.service.acting.run(
+					who(c),
+					"hitl.respond",
+					{},
+					{ id: c.req.param("id"), ...params },
+					assertion,
+				),
+			);
+		});
+		api.post("/hitl/:id/secret", async (c) => {
+			const raw = await jsonBody(c);
+			if (!raw || typeof raw !== "object" || Array.isArray(raw))
+				throw new RpcError("bad_request", "the body must be an object");
+			const body = raw as Record<string, unknown>;
+			const value = typeof body.value === "string" ? body.value : "";
+			if (!value.trim()) {
+				throw new RpcError("bad_request", "Secret value cannot be empty.");
+			}
+			const id = c.req.param("id");
+			// Passkey verification & audit receive ONLY { id } — never the plaintext secret.
+			await this.service.acting.run(
+				who(c),
+				"secrets.release",
+				{},
+				{ id },
+				body.assertion,
+			);
+			return c.json(
+				await this.service.releaseHitlSecretFromApp(who(c), id, value),
 			);
 		});
 		api.get("/forges/issues", async (c) => {

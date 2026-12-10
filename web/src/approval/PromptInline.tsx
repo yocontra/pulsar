@@ -14,6 +14,7 @@ import { promptFocus, promptOnScreen } from "./focus.ts";
 import { OutcomeLine } from "./OutcomeLine.tsx";
 
 const ApprovalCard = lazy(() => import("./ApprovalCard.tsx"));
+const HitlCard = lazy(() => import("./HitlCard.tsx"));
 
 function PromptInlineImpl({
 	item,
@@ -22,11 +23,15 @@ function PromptInlineImpl({
 	item: AttentionItem;
 	mobile: boolean;
 }) {
-	const ap = item.approval!;
+	const ap = item.approval ?? null;
+	const hitl = item.hitl ?? null;
 	const ref = useRef<HTMLDivElement>(null);
 	const focus = promptFocus.value;
+	const targetAgentId = ap?.agentId ?? hitl?.agentId ?? item.agent.id;
 	const want =
-		focus?.agentId === ap.agentId && focus.route === route.value ? focus : null;
+		focus?.agentId === targetAgentId && focus.route === route.value
+			? focus
+			: null;
 	useEffect(() => {
 		if (!want || want.handled) return;
 		let tries = 0;
@@ -79,8 +84,8 @@ function PromptInlineImpl({
 	}, [want]);
 
 	// Tell the page whether the card is on screen (the phone's banner).
-	const agentId = ap.agentId;
-	const pending = ap.state === "pending";
+	const agentId = targetAgentId;
+	const pending = ap ? ap.state === "pending" : hitl?.status === "pending";
 	useEffect(() => {
 		const el = ref.current;
 		if (!el || !pending || typeof IntersectionObserver === "undefined") return;
@@ -95,7 +100,7 @@ function PromptInlineImpl({
 		};
 	}, [agentId, pending]);
 
-	if (ap.state !== "pending" && ap.outcome)
+	if (ap && ap.state !== "pending" && ap.outcome)
 		return (
 			<OutcomeLine
 				outcome={ap.outcome}
@@ -111,7 +116,11 @@ function PromptInlineImpl({
 			className={`prompt-inline${mobile ? " prompt-inline--phone" : ""}`}
 		>
 			<Suspense fallback={<div className="d-approval-loading" />}>
-				<ApprovalCard item={item} mobile={mobile} inline />
+				{ap ? (
+					<ApprovalCard item={item} mobile={mobile} inline />
+				) : hitl ? (
+					<HitlCard item={item} mobile={mobile} />
+				) : null}
 			</Suspense>
 		</div>
 	);

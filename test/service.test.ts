@@ -155,6 +155,9 @@ describe("authorize matrix", () => {
 		"schedules.runs",
 		"workflows.list",
 		"workflows.runs",
+		"hitl.list",
+		"hitl.get",
+		"guardrails.list",
 	]);
 	// Acting ops (attachments, launch, git): the human operator only, with a session.
 	const acting = new Set<Op>(ACTING_OPS);

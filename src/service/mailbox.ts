@@ -4,7 +4,7 @@ import {
 	parseAddress,
 	parseWaitTarget,
 } from "../address.ts";
-import type { RoomKind } from "../http/wire.ts";
+import type { HitlPayload, RoomKind } from "../http/wire.ts";
 import { neutralizeHumanTag } from "../human-tag.ts";
 import { RpcError } from "../rpc.ts";
 import { isBroadcast, matches, parseSelector } from "../selector.ts";
@@ -38,6 +38,7 @@ import type { Waiters, WaitKind } from "./waiters.ts";
 
 export interface SendInput {
 	imageRefs?: string[];
+	payload?: HitlPayload;
 	to: string;
 	body: string;
 	priority: Priority;
@@ -96,6 +97,8 @@ export class Mailbox {
 	rooms?: RoomService;
 	/** Set by the service: SQLite-backed task lanes (`lane:<slug>`). */
 	lanes?: import("./lanes.ts").LanesService;
+	/** Set by the service: universal structured HITL requests. */
+	hitl?: import("./hitl.ts").HitlService;
 
 	constructor(deps: {
 		store: Store;
@@ -221,6 +224,21 @@ export class Mailbox {
 			}
 		}
 		const priority = normalPriority(input.priority);
+		const validatedPayload =
+			input.payload !== undefined
+				? this.hitl
+					? this.hitl.validatePayload(input.payload)
+					: input.payload
+				: undefined;
+		if (validatedPayload) {
+			const addr = parseAddress(input.to);
+			if (validatedPayload.kind === "secret" && addr.kind !== "operator") {
+				throw new RpcError(
+					"bad_request",
+					"Secret release requests can only be sent to operator.",
+				);
+			}
+		}
 		let broadcast = false;
 		let targets: Agent[] = [];
 		if (resolved) {
@@ -239,7 +257,11 @@ export class Mailbox {
 						"no_recipients",
 						`no live agent matches "${input.to}".`,
 					);
-				return await this.toOperator(sender, input, addr.login);
+				return await this.toOperator(
+					sender,
+					validatedPayload ? { ...input, payload: validatedPayload } : input,
+					addr.login,
+				);
 			}
 			if (addr.kind === "room") {
 				if (!this.rooms) {
@@ -340,7 +362,9 @@ export class Mailbox {
 		const parent = input.replyTo ? this.store.getMessage(input.replyTo) : null;
 		if (input.replyTo) {
 			if (!parent) throw new RpcError("not_found", "unknown parent message");
-			this.recipient(sender, parent.id);
+			if (!(sender.id.startsWith(USER_PREFIX) && parent.to === "operator")) {
+				this.recipient(sender, parent.id);
+			}
 			if (targets.length !== 1 || targets[0]?.id !== parent.fromId)
 				throw new RpcError(
 					"forbidden",
@@ -355,6 +379,7 @@ export class Mailbox {
 		const tracked = trackLevel(input.expectReply, targets.length, broadcast);
 		const message: Message = {
 			...(input.imageRefs && { imageRefs: input.imageRefs }),
+			...(validatedPayload && { payload: validatedPayload }),
 			id: confirmedId ?? newId("m"),
 			threadId: parent?.threadId ?? newId("t"),
 			fromId: sender.id,
@@ -432,6 +457,48 @@ export class Mailbox {
 				"Several operators sent messages. Reply with the original message ID.",
 			);
 		const latest = matching[0];
+		if (input.payload && this.hitl) {
+			const checked = this.checkBody(input.body);
+			this.checkRate(sender, false);
+			this.recordSend(sender, false);
+			const op = this.registry.operator();
+			const message: Message = {
+				id: newId("m"),
+				threadId: latest?.threadId ?? newId("t"),
+				fromId: sender.id,
+				fromName: sender.name,
+				to: operatorAddr(),
+				body: checked,
+				priority: normalPriority(input.priority),
+				replyTo: latest?.id ?? null,
+				expectReply: true,
+				createdAt: Date.now(),
+				payload: input.payload,
+			};
+			this.store.addAddressedMessage(message, [OPERATOR_ID]);
+			if (latest) this.store.markReplied(sender.id, latest.id, Date.now());
+			const req = this.hitl.createRequest({
+				messageId: message.id,
+				agentId: sender.id,
+				agentName: sender.name,
+				body: message.body,
+				payload: input.payload,
+			});
+			this.registry.setNeedsYou(sender.id, {
+				reason: "asked",
+				detail: req.title ?? message.body.slice(0, 120),
+			});
+			const r = writeReceipt(
+				this.store,
+				message.id,
+				op,
+				"delivered",
+				"hitl",
+				req.id,
+			);
+			this.events.emit("message", { message, recipients: ["operator"] });
+			return { message, receipts: [r] };
+		}
 		if (!latest)
 			throw new RpcError(
 				"no_recipients",

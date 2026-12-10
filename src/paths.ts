@@ -34,6 +34,11 @@ export function workflowsDir(): string {
 	return join(stateDir(), "workflows");
 }
 
+/** Ephemeral 0600 secret files directory (`<stateDir()>/secrets`). */
+export function secretsDir(): string {
+	return join(stateDir(), "secrets");
+}
+
 /**
  * Longest unix socket path that binds everywhere: macOS's `sun_path` holds
  * 104 bytes with the NUL (Linux 108).

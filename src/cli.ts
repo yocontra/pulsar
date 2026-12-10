@@ -58,6 +58,7 @@ Usage:
   pulsar lane [list|get|create|add|claim|done|fail|requeue|cancel] ...   manage task lanes (lane:<slug>)
   pulsar schedule [list|create|pause|resume|trigger|delete|runs] ...    manage cron & heartbeat schedules
   pulsar workflow [list|run|runs] [name]                                inspect or run ~/.local/state/pulsar/workflows/ scripts
+  pulsar guardrails [list|add|remove] ...                               manage command deny/confirm guardrails
   pulsar git why <sha>            attribute a commit SHA back to its Pulsar agent session
   pulsar issues [--cwd dir] [--provider github|gitlab|linear|jira] [--query q]   list issues across forges
   pulsar attach <agent:...> [--shell] [--ssh]     attach to an agent's tmux pane or workspace shell
@@ -1804,6 +1805,81 @@ async function main(argv: string[]) {
 					);
 				} else {
 					fail(`unknown workflow subcommand "${sub}"`);
+				}
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "guardrails": {
+			const { values, positionals } = parseArgs({
+				args: rest,
+				options: {
+					action: { type: "string" },
+					match: { type: "string" },
+					reason: { type: "string" },
+					json: { type: "boolean" },
+					help: { type: "boolean", short: "h" },
+				},
+				allowPositionals: true,
+			});
+			const usage =
+				"usage: pulsar guardrails [list | add <pattern> --action deny|confirm|allow [--match prefix|contains|regex] [--reason text] | remove <id>] [--json]";
+			if (values.help) {
+				console.log(usage);
+				return;
+			}
+			const sub = positionals[0] ?? "list";
+			const client = await operatorClient();
+			try {
+				if (sub === "list") {
+					const r = await client.call<{
+						rules: import("./http/wire.ts").CommandRule[];
+					}>("guardrails.list", {});
+					console.log(
+						values.json
+							? JSON.stringify(r.rules, null, 2)
+							: r.rules.length
+								? r.rules
+										.map(
+											(x) =>
+												`${x.id} [${x.enabled ? "on" : "off"}] ${x.action} (${x.match}) ${x.pattern}${x.reason ? ` — ${x.reason}` : ""}`,
+										)
+										.join("\n")
+								: "No command guardrails configured.",
+					);
+				} else if (sub === "add") {
+					const pattern = positionals.slice(1).join(" ").trim();
+					if (!pattern) fail(usage);
+					const r = await client.call<{
+						rule: import("./http/wire.ts").CommandRule;
+					}>("guardrails.add", {
+						pattern,
+						...(values.action ? { action: values.action } : {}),
+						...(values.match ? { match: values.match } : {}),
+						...(values.reason ? { reason: values.reason } : {}),
+					});
+					console.log(
+						values.json
+							? JSON.stringify(r.rule, null, 2)
+							: `Added guardrail ${r.rule.id}: ${r.rule.action} (${r.rule.match}) "${r.rule.pattern}"`,
+					);
+				} else if (sub === "remove") {
+					const id = positionals[1];
+					if (!id) fail(usage);
+					const r = await client.call<{ removed: boolean }>(
+						"guardrails.remove",
+						{ id },
+					);
+					console.log(
+						values.json
+							? JSON.stringify(r)
+							: r.removed
+								? `Removed ${id}`
+								: `No guardrail ${id}`,
+					);
+				} else {
+					fail(usage);
 				}
 			} finally {
 				client.close();

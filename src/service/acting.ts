@@ -57,6 +57,9 @@ export const ACTING_SCOPE: Record<ActingOp, "agent" | "machine"> = {
 	"lanes.manage": "machine",
 	"schedules.manage": "machine",
 	"workflows.manage": "machine",
+	"hitl.respond": "machine",
+	"secrets.release": "machine",
+	"settings.guardrails": "machine",
 };
 
 /** The operator, verified: a passkey session here, or an assertion the home node checked. */

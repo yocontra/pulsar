@@ -284,7 +284,7 @@
 					{
 						"name": "send",
 						"title": "Send a message",
-						"description": "Send to agent:<id>, operator, select:<terms>, or room:<slug>. Missing rooms auto-create (title, goal, kind, members, pinned). In swarm rooms, unmentioned posts wake nobody. await_reply=true waits for reply.",
+						"description": "Send to agent:<id>, operator, select:<terms>, or room:<slug>. Missing rooms auto-create (title, goal, kind, members, pinned). Supports choices/visual/secret HITL. await_reply=true waits.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
@@ -341,6 +341,41 @@
 								"pinned": {
 									"type": "boolean",
 									"description": "room:<slug> only: pin this message/brief to the board."
+								},
+								"choices_json": {
+									"type": "string",
+									"description": "Optional HITL choices JSON array or {title?,options,multi?,allowCustom?}."
+								},
+								"visual_kind": {
+									"type": "string",
+									"enum": ["html", "svg", "markdown"],
+									"description": "Optional sandboxed visual payload format."
+								},
+								"visual_content": {
+									"type": "string",
+									"description": "HTML, SVG, or Markdown content for visual payload."
+								},
+								"visual_title": {
+									"type": "string",
+									"description": "Optional title for visual card."
+								},
+								"secret_name": {
+									"type": "string",
+									"description": "operator only: request a 0600 temporary secret file."
+								},
+								"secret_reason": {
+									"type": "string",
+									"description": "Why the secret is needed."
+								},
+								"secret_env": {
+									"type": "string",
+									"description": "Optional suggested env var name (e.g. OPENAI_API_KEY)."
+								},
+								"secret_ttl_sec": {
+									"type": "integer",
+									"minimum": 30,
+									"maximum": 900,
+									"description": "Secret file TTL in seconds (30-900, default 300)."
 								}
 							},
 							"required": ["to", "body"]
@@ -370,6 +405,13 @@
 								"text": {
 									"type": "string",
 									"description": "The answer, outcome or reason ('' for working)."
+								},
+								"choice_ids": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									},
+									"description": "Optional selected choice ids for structured replies."
 								},
 								"retry": {
 									"type": "boolean",
@@ -906,7 +948,7 @@
 					{
 						"name": "send",
 						"title": "Send a message",
-						"description": "Send to agent:<id>, operator, select:<terms>, or room:<slug>. Missing rooms auto-create (title, goal, kind, members, pinned). In swarm rooms, unmentioned posts wake nobody. await_reply=true waits for reply.",
+						"description": "Send to agent:<id>, operator, select:<terms>, or room:<slug>. Missing rooms auto-create (title, goal, kind, members, pinned). Supports choices/visual/secret HITL. await_reply=true waits.",
 						"inputSchema": {
 							"$schema": "http://json-schema.org/draft-07/schema#",
 							"type": "object",
@@ -963,6 +1005,41 @@
 								"pinned": {
 									"type": "boolean",
 									"description": "room:<slug> only: pin this message/brief to the board."
+								},
+								"choices_json": {
+									"type": "string",
+									"description": "Optional HITL choices JSON array or {title?,options,multi?,allowCustom?}."
+								},
+								"visual_kind": {
+									"type": "string",
+									"enum": ["html", "svg", "markdown"],
+									"description": "Optional sandboxed visual payload format."
+								},
+								"visual_content": {
+									"type": "string",
+									"description": "HTML, SVG, or Markdown content for visual payload."
+								},
+								"visual_title": {
+									"type": "string",
+									"description": "Optional title for visual card."
+								},
+								"secret_name": {
+									"type": "string",
+									"description": "operator only: request a 0600 temporary secret file."
+								},
+								"secret_reason": {
+									"type": "string",
+									"description": "Why the secret is needed."
+								},
+								"secret_env": {
+									"type": "string",
+									"description": "Optional suggested env var name (e.g. OPENAI_API_KEY)."
+								},
+								"secret_ttl_sec": {
+									"type": "integer",
+									"minimum": 30,
+									"maximum": 900,
+									"description": "Secret file TTL in seconds (30-900, default 300)."
 								}
 							},
 							"required": ["to", "body"]
@@ -992,6 +1069,13 @@
 								"text": {
 									"type": "string",
 									"description": "The answer, outcome or reason ('' for working)."
+								},
+								"choice_ids": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									},
+									"description": "Optional selected choice ids for structured replies."
 								},
 								"retry": {
 									"type": "boolean",

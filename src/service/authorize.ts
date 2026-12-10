@@ -125,6 +125,12 @@ export const OPS = [
 	"workflows.save",
 	"workflows.run",
 	"workflows.runs",
+	/** Universal HITL requests and command guardrails. */
+	"hitl.list",
+	"hitl.get",
+	"guardrails.list",
+	"guardrails.add",
+	"guardrails.remove",
 ] as const;
 
 /**
@@ -172,6 +178,10 @@ export const ACTING_OPS = [
 	"lanes.manage",
 	"schedules.manage",
 	"workflows.manage",
+	/** Universal HITL responses, passkey-gated secret release, and command guardrails. */
+	"hitl.respond",
+	"secrets.release",
+	"settings.guardrails",
 ] as const;
 
 /**
@@ -333,6 +343,9 @@ const USER_OPS: ReadonlySet<Op> = new Set<Op>([
 	"schedules.runs",
 	"workflows.list",
 	"workflows.runs",
+	"hitl.list",
+	"hitl.get",
+	"guardrails.list",
 ]);
 
 /** What the human operator may do only with a passkey session (`verified`, Prove Human). */

@@ -126,7 +126,9 @@ const OUTCOME_MS = 60_000;
  * it ended, the outcome ("Answered on studio", "Allowed once by you…").
  */
 export function approvalItem(agentId: string): AttentionItem | undefined {
-	const pending = attention.value.find((a) => a.approval?.agentId === agentId);
+	const pending = attention.value.find(
+		(a) => a.approval?.agentId === agentId || a.hitl?.agentId === agentId,
+	);
 	if (pending) return pending;
 	const now = Date.now();
 	let ended: Approval | undefined;
