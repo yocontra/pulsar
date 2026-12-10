@@ -102,6 +102,8 @@ list_agents view="overlaps"   # files currently edited across live sessions
 list_agents view="limits"     # harness rate-limit telemetry
 ```
 
+For interactive terminal access on a live session or its workspace shell, operators can run `pulsar attach <agent:...> [--shell]` in the CLI or open the desktop split / integrated terminal drawer in the Web UI.
+
 ## Who works on what (no messages sent)
 
 `list_agents question=...` answers from what Pulsar already knows, the registry and each agent's session log, and wakes nobody. Use it before you message anyone:

@@ -1,12 +1,14 @@
 import {
 	ArrowUpRightIcon,
 	BookmarkIcon,
+	Columns2Icon,
 	FolderIcon,
 	GitBranchIcon,
 	GitForkIcon,
 	GitPullRequestIcon,
 	LaptopIcon,
 	SquareIcon,
+	SquareTerminalIcon,
 	TerminalIcon,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
@@ -30,6 +32,11 @@ import { branchLink, prLink, repoLink } from "../../lib/links.ts";
 import { Slot } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
+import {
+	openInSplit,
+	terminalDrawer,
+	toggleTerminalDrawer,
+} from "../../lib/splits.ts";
 import { can } from "../../lib/store.ts";
 
 import { ExtLink } from "../ExtLink.tsx";
@@ -137,6 +144,7 @@ function DesktopSessionHeaderImpl({
 	const worktree = tagValue(agent.tags, "worktree");
 	const model = shortModel(agent.model);
 	const isSub = agent.id.includes("/sub:");
+	const termOpen = terminalDrawer.value?.agentId === agent.id;
 	const toggleArchive = async () => {
 		if (archiving) return;
 		setArchiving(true);
@@ -179,6 +187,37 @@ function DesktopSessionHeaderImpl({
 						agent={agent}
 						mobile={false}
 					/>
+					{!agent.archived && !isSub && (
+						<button
+							type="button"
+							className="d-btn sm"
+							title="Open in split pane"
+							onClick={() =>
+								openInSplit({ view: "agent", id: agent.id }, agent.name)
+							}
+						>
+							<Columns2Icon aria-hidden="true" />
+							<span className="d-btn-label">Split</span>
+						</button>
+					)}
+					{!agent.archived && !isSub && (
+						<button
+							type="button"
+							className={`d-btn sm${termOpen ? " is-active" : ""}`}
+							aria-pressed={termOpen}
+							title="Open integrated terminal (Ctrl+`)"
+							onClick={(e) => {
+								const paneId =
+									e.currentTarget
+										.closest("[data-pane-id]")
+										?.getAttribute("data-pane-id") ?? null;
+								toggleTerminalDrawer(agent.id, undefined, paneId);
+							}}
+						>
+							<SquareTerminalIcon aria-hidden="true" />
+							<span className="d-btn-label">Terminal</span>
+						</button>
+					)}
 					{!agent.archived && !isSub && agent.cwd && (
 						<button
 							type="button"

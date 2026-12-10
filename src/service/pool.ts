@@ -24,6 +24,7 @@ import type {
 	SavedSessionHit,
 	SubagentCounts,
 	SubagentList,
+	TerminalSessionInfo,
 	Wake,
 } from "../http/wire.ts";
 import type { TranscriptListener } from "../transcripts/tailer.ts";
@@ -220,11 +221,49 @@ export interface PoolView extends ActingRelay {
 		Partial<Pick<RemoteHosted, "older">>;
 	/** Other machines' doctor reports (absent before Diagnostics existed). */
 	readonly diagnostics?: PoolDiagnostics;
+	/** Federated PTY terminals running on peer machines. */
+	readonly terminals?: RemoteTerminals;
 	/**
 	 * The sender of a message that came from a peer (`<machineId>/<id>`), or
 	 * null when the id is not such an address.
 	 */
 	sender(id: string, fromName: string): Agent | null;
+}
+
+export interface RemoteTerminalPoll {
+	terminal: TerminalSessionInfo;
+	chunk: string;
+	cursor: number;
+	alive: boolean;
+	exitCode: number | null;
+}
+
+export interface RemoteTerminals {
+	list(ownerLogin: string): Promise<TerminalSessionInfo[]>;
+	poll(
+		machineId: string,
+		localTermId: string,
+		cursor: number,
+		ownerLogin: string,
+	): Promise<RemoteTerminalPoll>;
+	write(
+		machineId: string,
+		localTermId: string,
+		data: string,
+		ownerLogin: string,
+	): Promise<void>;
+	resize(
+		machineId: string,
+		localTermId: string,
+		cols: number,
+		rows: number,
+		ownerLogin: string,
+	): Promise<void>;
+	close(
+		machineId: string,
+		localTermId: string,
+		ownerLogin: string,
+	): Promise<void>;
 }
 
 export interface PoolMachine {

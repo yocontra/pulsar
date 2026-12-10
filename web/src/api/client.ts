@@ -71,6 +71,9 @@ import {
 	type SubagentList,
 	type SubagentRow,
 	type Subscription,
+	type TerminalMode,
+	type TerminalOpenParams,
+	type TerminalSessionInfo,
 	type TranscriptPage,
 	type TreeNode,
 	type TreePage,
@@ -246,6 +249,17 @@ export function hasSessionToken() {
 	return Boolean(sessionToken);
 }
 
+/** Headers for authenticated API requests and SSE streams. */
+export function authHeaders(
+	extra?: Record<string, string>,
+): Record<string, string> {
+	return {
+		[API_HEADER]: "1",
+		...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
+		...extra,
+	};
+}
+
 /**
  * How long to wait before trying again after a 503 (`Retry-After` in
  * seconds, else `fallback`), capped at `cap` ms.
@@ -329,15 +343,11 @@ export async function request<T>(
 			res = await (preloaded ??
 				fetch(API_BASE + path, {
 					method: init.method ?? "GET",
-					headers: {
-						[API_HEADER]: "1",
-						...(sessionToken
-							? { Authorization: `Bearer ${sessionToken}` }
-							: {}),
-						...(init.body !== undefined
+					headers: authHeaders(
+						init.body !== undefined
 							? { "Content-Type": "application/json" }
-							: {}),
-					},
+							: undefined,
+					),
 					body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
 					credentials: "omit",
 					cache: "no-store",
@@ -666,10 +676,7 @@ export const api = {
 		const res = await fetch(
 			`${API_BASE}/agents/${enc(agentId)}/files/content${query({ path, raw: 1 })}`,
 			{
-				headers: {
-					[API_HEADER]: "1",
-					...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
-				},
+				headers: authHeaders(),
 				credentials: "omit",
 				cache: "no-store",
 				signal,
@@ -853,6 +860,42 @@ export const api = {
 			method: "PUT",
 			body: sub,
 		}),
+	/** Open an interactive PTY terminal (attach or shell) for an agent. */
+	openTerminal: (agentId: string, params: TerminalOpenParams = {}) => {
+		const mode: TerminalMode = params.mode ?? "shell";
+		const cols = params.cols ?? 80;
+		const rows = params.rows ?? 24;
+		const body = { mode, cols, rows };
+		return api.acting<{ terminal: TerminalSessionInfo }>(
+			"terminal.open",
+			{ agent: agentId },
+			body,
+			(assertion) =>
+				request<{ terminal: TerminalSessionInfo }>(
+					`/agents/${enc(agentId)}/terminals`,
+					{
+						method: "POST",
+						body: assertion === undefined ? body : { ...body, assertion },
+					},
+				),
+			"act",
+		);
+	},
+	terminals: () => request<{ items: TerminalSessionInfo[] }>("/terminals"),
+	terminalInput: (termId: string, data: string) =>
+		request<{ ok: boolean }>(`/terminals/${enc(termId)}/input`, {
+			method: "POST",
+			body: { data },
+		}),
+	terminalResize: (termId: string, cols: number, rows: number) =>
+		request<{ ok: boolean }>(`/terminals/${enc(termId)}/resize`, {
+			method: "POST",
+			body: { cols, rows },
+		}),
+	closeTerminal: (termId: string) =>
+		request<{ ok: boolean }>(`/terminals/${enc(termId)}`, {
+			method: "DELETE",
+		}),
 };
 
 /**
@@ -904,7 +947,8 @@ export type ActingOp =
 	| "agents.fork"
 	| "agents.archive"
 	| "checkpoints.create"
-	| "checkpoints.restore";
+	| "checkpoints.restore"
+	| "terminal.open";
 
 function attachmentPath(agentId: string, upload: string, index: number) {
 	return `/agents/${enc(agentId)}/attachments/${enc(upload)}/${index}`;

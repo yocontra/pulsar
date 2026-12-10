@@ -2,6 +2,7 @@ import {
 	ArrowUpRightIcon,
 	CircleDotIcon,
 	CodeIcon,
+	Columns2Icon,
 	CopyIcon,
 	FolderIcon,
 	MegaphoneIcon,
@@ -10,6 +11,7 @@ import {
 	SendIcon,
 	SquareIcon,
 	SquarePenIcon,
+	SquareTerminalIcon,
 } from "lucide-react";
 import { useEffect } from "react";
 import type { TreeNode } from "../api/types.ts";
@@ -20,6 +22,7 @@ import { openDraft } from "../features/launch/open.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { back, navigate, route } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
+import { openInSplit, openTerminalDrawer } from "../lib/splits.ts";
 import {
 	attention,
 	can,
@@ -104,6 +107,33 @@ function ContextMenuImpl({
 				"",
 				n.kind === "agent" ? MessageSquareIcon : SendIcon,
 			)}
+			{n.kind === "agent" &&
+				n.agent &&
+				!n.agent.archived &&
+				!n.agent.id.includes("/sub:") &&
+				item(
+					"Open in split pane",
+					() => {
+						onClose();
+						openInSplit({ view: "agent", id: n.agent!.id }, n.agent!.name);
+					},
+					"",
+					Columns2Icon,
+				)}
+			{n.kind === "agent" &&
+				n.agent &&
+				!n.agent.archived &&
+				!n.agent.id.includes("/sub:") &&
+				item(
+					"Open terminal",
+					() => {
+						onClose();
+						navigate({ view: "agent", id: n.agent!.id });
+						openTerminalDrawer(n.agent!.id);
+					},
+					"",
+					SquareTerminalIcon,
+				)}
 			{n.kind !== "agent" &&
 				item(
 					"Open in Broadcast",
@@ -227,6 +257,7 @@ export function installDesktopKeys(
 				dispatchEvent(new Event("pulsar:stop"));
 				return;
 			}
+			if (t.closest(".d-term-screen")) return;
 			if (e.key === "Escape") {
 				if (t.closest(".msr-find")) return;
 				if (showPalette.value || showHelp.value || showQr.value) {

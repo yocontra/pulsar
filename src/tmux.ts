@@ -296,3 +296,83 @@ export async function killSession(
 	const r = await tmux(["kill-session", "-t", `=${name}`], opts);
 	return r.ok ? { ok: true } : { ok: false, error: r.error ?? "tmux failed" };
 }
+
+/** Sends raw UTF-8 bytes into a tmux pane using `send-keys -H` in bounded chunks. */
+export async function sendRawBytes(
+	pane: string,
+	data: string,
+	opts: TmuxOptions = {},
+): Promise<TmuxResult> {
+	if (!isPane(pane)) return { ok: false, error: `not a tmux pane: ${pane}` };
+	const buf = Buffer.from(data, "utf8");
+	if (buf.length === 0) return { ok: true };
+	const CHUNK = 128;
+	for (let i = 0; i < buf.length; i += CHUNK) {
+		const hex: string[] = [];
+		const end = Math.min(buf.length, i + CHUNK);
+		for (let j = i; j < end; j++) {
+			hex.push(buf[j]!.toString(16).padStart(2, "0"));
+		}
+		const r = await tmux(["send-keys", "-H", "-t", pane, ...hex], opts);
+		if (!r.ok) return { ok: false, error: r.error ?? "tmux failed" };
+	}
+	return { ok: true };
+}
+
+/** Resizes a tmux pane's window to bounded column/row dimensions. */
+export async function resizePane(
+	pane: string,
+	cols: number,
+	rows: number,
+	opts: TmuxOptions = {},
+): Promise<TmuxResult> {
+	if (!isPane(pane)) return { ok: false, error: `not a tmux pane: ${pane}` };
+	const c = Math.max(20, Math.min(400, Math.floor(cols)));
+	const r = Math.max(5, Math.min(150, Math.floor(rows)));
+	const res = await tmux(
+		["resize-window", "-t", pane, "-x", String(c), "-y", String(r)],
+		opts,
+	);
+	return res.ok
+		? { ok: true }
+		: { ok: false, error: res.error ?? "tmux failed" };
+}
+
+/** Returns the tmux session name owning `pane`, or null when gone. */
+export async function sessionOfPane(
+	pane: string,
+	opts: TmuxOptions = {},
+): Promise<string | null> {
+	if (!isPane(pane)) return null;
+	const r = await tmux(
+		["display-message", "-p", "-t", pane, "#{session_name}"],
+		opts,
+	);
+	const name = r.stdout.trim();
+	return r.ok && name ? name : null;
+}
+
+/** Starts streaming raw pane output to `logPath` via `tmux pipe-pane -o`. */
+export async function pipePaneStart(
+	pane: string,
+	logPath: string,
+	opts: TmuxOptions = {},
+): Promise<TmuxResult> {
+	if (!isPane(pane)) return { ok: false, error: `not a tmux pane: ${pane}` };
+	const safe = logPath.replaceAll("'", "'\\''");
+	const r = await tmux(
+		["pipe-pane", "-o", "-t", pane, `cat >> '${safe}'`],
+		opts,
+	);
+	return r.ok ? { ok: true } : { ok: false, error: r.error ?? "tmux failed" };
+}
+
+/** Stops any active `tmux pipe-pane` capture on `pane`. */
+export async function pipePaneStop(
+	pane: string,
+	opts: TmuxOptions = {},
+): Promise<TmuxResult> {
+	if (!isPane(pane)) return { ok: false, error: `not a tmux pane: ${pane}` };
+	const r = await tmux(["pipe-pane", "-t", pane], opts);
+	return r.ok ? { ok: true } : { ok: false, error: r.error ?? "tmux failed" };
+}

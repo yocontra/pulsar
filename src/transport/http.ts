@@ -503,6 +503,25 @@ const CheckpointRestoreBody = z
 		assertion: z.unknown().optional(),
 	})
 	.strict();
+const TerminalOpenBody = z
+	.object({
+		mode: z.enum(["attach", "shell"]).optional(),
+		cols: z.number().int().min(20).max(400).optional(),
+		rows: z.number().int().min(5).max(150).optional(),
+		assertion: z.unknown().optional(),
+	})
+	.strict();
+const TerminalInputBody = z
+	.object({
+		data: z.string().min(1).max(16384),
+	})
+	.strict();
+const TerminalResizeBody = z
+	.object({
+		cols: z.number().int().min(20).max(400),
+		rows: z.number().int().min(5).max(150),
+	})
+	.strict();
 const WhyQuery = z.object({
 	sha: z.string().min(4).max(64),
 	repoRoot: optionalText(4096),
@@ -2396,6 +2415,59 @@ export class HttpTransport {
 		api.get("/fleet", async (c) =>
 			c.json(await this.service.fleetStatus(who(c))),
 		);
+		api.post("/agents/:id/terminals", async (c) => {
+			const raw = await jsonBody(c).catch(() => ({}));
+			const body = parse(TerminalOpenBody, raw);
+			const { assertion, ...params } = body;
+			return c.json(
+				await this.service.openTerminal(
+					who(c),
+					c.req.param("id"),
+					params,
+					assertion,
+				),
+			);
+		});
+		api.get("/terminals", async (c) =>
+			c.json({ items: await this.service.listTerminals(who(c)) }),
+		);
+		api.get("/terminals/:termId/stream", (c) => {
+			const raw = c.req.param("termId");
+			const termId = raw.includes("%") ? decodeURIComponent(raw) : raw;
+			const body = this.service.streamTerminal(
+				who(c),
+				termId,
+				c.req.raw.signal,
+			);
+			return new Response(body, {
+				headers: {
+					"Content-Type": "text/event-stream; charset=utf-8",
+					"Cache-Control": "no-cache",
+					"X-Accel-Buffering": "no",
+				},
+			});
+		});
+		api.post("/terminals/:termId/input", async (c) => {
+			const raw = c.req.param("termId");
+			const termId = raw.includes("%") ? decodeURIComponent(raw) : raw;
+			const body = parse(TerminalInputBody, await jsonBody(c));
+			return c.json(
+				await this.service.writeTerminal(who(c), termId, body.data),
+			);
+		});
+		api.post("/terminals/:termId/resize", async (c) => {
+			const raw = c.req.param("termId");
+			const termId = raw.includes("%") ? decodeURIComponent(raw) : raw;
+			const body = parse(TerminalResizeBody, await jsonBody(c));
+			return c.json(
+				await this.service.resizeTerminal(who(c), termId, body.cols, body.rows),
+			);
+		});
+		api.delete("/terminals/:termId", async (c) => {
+			const raw = c.req.param("termId");
+			const termId = raw.includes("%") ? decodeURIComponent(raw) : raw;
+			return c.json(await this.service.closeTerminal(who(c), termId));
+		});
 		api.get("/agents/:id/issue", async (c) => {
 			const id = c.req.param("id");
 			this.service.authorize(who(c), "transcript.read", id);

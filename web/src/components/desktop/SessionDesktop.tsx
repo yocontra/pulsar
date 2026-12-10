@@ -5,9 +5,11 @@ import {
 	Suspense,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
+	useRef,
 	useState,
 } from "react";
-import type { AgentRow } from "../../api/types.ts";
+import type { AgentRow, TerminalMode } from "../../api/types.ts";
 import { focusPrompt } from "../../approval/focus.ts";
 import {
 	ChangesSplit,
@@ -25,8 +27,15 @@ import { CopyButton, type MessageAction } from "../../ds/conversation.ts";
 import { openHandoff } from "../../features/handoff/model.ts";
 import { copyText } from "../../lib/clipboard.ts";
 import { turnLink } from "../../lib/hash.ts";
+import { lazy as lazyChunk } from "../../lib/lazy.tsx";
 import { route } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
+import {
+	activePaneId,
+	splitPanes,
+	terminalDrawer,
+	toggleTerminalDrawer,
+} from "../../lib/splits.ts";
 import { can, findAgent } from "../../lib/store.ts";
 import { orderSubagents, subagentsLabel } from "../../lib/subagents.ts";
 import { messageAt } from "../../session/message-action.ts";
@@ -38,6 +47,12 @@ import { DesktopSessionHeader } from "./SessionHeader.tsx";
 const AgentControlPanels = lazy(
 	() => import("../../features/control/AgentControlPanels.tsx"),
 );
+
+const TerminalDrawer = lazyChunk<{
+	agentId: string;
+	mode: TerminalMode;
+	nonce: number;
+}>(() => import("../../features/terminal/TerminalDrawer.tsx"));
 
 /**
  * The desktop agent screen: its own chrome (header with live status and
@@ -66,8 +81,51 @@ function SessionDesktopImpl({
 	useEffect(() => {
 		if (approval && pending) focusPrompt(id, route.peek());
 	}, [approval, id, pending]);
+	const sessionRef = useRef<HTMLDivElement>(null);
+	const [paneId, setPaneId] = useState<string | null>(null);
+	const paneCount = splitPanes.value.length;
+	useLayoutEffect(() => {
+		setPaneId(
+			sessionRef.current
+				?.closest("[data-pane-id]")
+				?.getAttribute("data-pane-id") ?? null,
+		);
+	}, [paneCount]);
+	const isLiveAgent = Boolean(
+		agent && !agent.archived && !id.includes("/sub:"),
+	);
+	useEffect(() => {
+		if (!isLiveAgent) return;
+		const onKey = (e: KeyboardEvent) => {
+			if (
+				e.ctrlKey &&
+				!e.metaKey &&
+				!e.altKey &&
+				!e.shiftKey &&
+				(e.key === "`" || e.code === "Backquote")
+			) {
+				if (
+					splitPanes.peek().length > 1 &&
+					paneId &&
+					paneId !== activePaneId.peek()
+				)
+					return;
+				e.preventDefault();
+				toggleTerminalDrawer(id, undefined, paneId);
+			}
+		};
+		addEventListener("keydown", onKey);
+		return () => removeEventListener("keydown", onKey);
+	}, [id, isLiveAgent, paneId]);
+	const td = terminalDrawer.value;
+	const showTerminal = Boolean(
+		isLiveAgent &&
+			td &&
+			td.agentId === id &&
+			(paneCount <= 1 || !td.paneId || td.paneId === paneId),
+	);
 	return (
-		<DesktopConversation key={id} id={id} agent={agent}>
+		<DesktopConversation key={id} id={id} agent={agent} rootRef={sessionRef}>
 			{(messageActions) => (
 				<>
 					<DesktopSessionHeader
@@ -90,6 +148,9 @@ function SessionDesktopImpl({
 							messageActions={messageActions}
 						/>
 					</ChangesSplit>
+					{showTerminal && td && (
+						<TerminalDrawer agentId={id} mode={td.mode} nonce={td.nonce} />
+					)}
 				</>
 			)}
 		</DesktopConversation>
@@ -130,10 +191,12 @@ function SavedChildren({ id, label }: { id: string; label: string }) {
 function DesktopConversation({
 	id,
 	agent,
+	rootRef,
 	children,
 }: {
 	id: string;
 	agent?: AgentRow | null;
+	rootRef?: React.RefObject<HTMLDivElement | null>;
 	children: (actions: (message: MessageAction) => ReactNode) => ReactNode;
 }) {
 	const [checkpointsOpen, setCheckpointsOpen] = useState(false);
@@ -208,7 +271,7 @@ function DesktopConversation({
 		};
 	}, [menu]);
 	return (
-		<div className="d-session" onContextMenu={onContextMenu}>
+		<div className="d-session" ref={rootRef} onContextMenu={onContextMenu}>
 			{children(messageActions)}
 			{menu && (
 				<div

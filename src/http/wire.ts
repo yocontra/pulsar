@@ -2457,3 +2457,36 @@ export interface ManageAgentResult {
 	backupCheckpoint?: TurnCheckpoint;
 	filesRestored?: number;
 }
+
+export type TerminalMode = "attach" | "shell";
+
+export interface TerminalOpenParams {
+	mode?: TerminalMode;
+	cols?: number;
+	rows?: number;
+}
+
+export interface TerminalSessionInfo {
+	id: string;
+	agentId: string;
+	agentName: string;
+	machine: string;
+	cwd: string | null;
+	mode: TerminalMode;
+	tmuxPane?: string | null;
+	cols: number;
+	rows: number;
+	createdAt: number;
+	alive: boolean;
+	exitCode?: number | null;
+}
+
+export interface TerminalAttachInfo {
+	agentId: string;
+	agentName: string;
+	machine: string;
+	local: boolean;
+	cwd: string | null;
+	tmuxPane: string | null;
+	tmuxSession: string | null;
+}

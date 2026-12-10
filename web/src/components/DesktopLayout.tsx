@@ -12,8 +12,9 @@ import { sessionless } from "../approval/sessionless.ts";
 import { Kbd } from "../ds/index.ts";
 import { lazy } from "../lib/lazy.tsx";
 import { pageFor, pageProps, Slot } from "../lib/registry.tsx";
-import { navigate, type Route, route } from "../lib/router.ts";
+import { hrefFor, navigate, type Route, route } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
+import { activePaneId, setPaneRoute, splitPanes } from "../lib/splits.ts";
 import {
 	filter,
 	hello,
@@ -86,6 +87,10 @@ const ContextMenu = lazy<{
 	() => import("./desktopKeys.tsx").then((m) => ({ default: m.ContextMenu })),
 	undefined,
 	{ layer: true },
+);
+
+const SplitWorkspace = lazy<{ renderPane: (r: Route) => React.ReactNode }>(
+	() => import("../features/splits/SplitWorkspace.tsx"),
 );
 
 function MainPaneImpl({ r }: { r: Route }) {
@@ -229,6 +234,17 @@ function DesktopImpl() {
 		};
 	}, []);
 	const sel = selection.value;
+	const panes = splitPanes.value;
+	const inSplit = panes.length > 1;
+	const lastRouteHref = useRef(hrefFor(r));
+	useEffect(() => {
+		const href = hrefFor(r);
+		if (href === lastRouteHref.current) return;
+		lastRouteHref.current = href;
+		if (splitPanes.peek().length > 1 && r.view !== "broadcast") {
+			setPaneRoute(activePaneId.peek(), r);
+		}
+	}, [r]);
 	return (
 		<div className="d-app">
 			<aside className="d-side" aria-label="Pool">
@@ -321,7 +337,15 @@ function DesktopImpl() {
 				<SideResizer />
 			</aside>
 			<main className="d-main">
-				<MainPane r={r.view === "broadcast" ? { view: "home" } : r} />
+				{inSplit ? (
+					<SplitWorkspace
+						renderPane={(pr) => (
+							<MainPane r={pr.view === "broadcast" ? { view: "home" } : pr} />
+						)}
+					/>
+				) : (
+					<MainPane r={r.view === "broadcast" ? { view: "home" } : r} />
+				)}
 			</main>
 			{r.view === "broadcast" && (
 				<Builder key={r.selector} selector={r.selector} mobile={false} />

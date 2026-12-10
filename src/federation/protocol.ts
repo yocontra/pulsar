@@ -419,7 +419,13 @@ export type FedAction =
 	| { op: "launch.options" }
 	| { op: "launch.refs"; cwd: string }
 	/** The receiver's own `pulsar doctor` report, redacted (src/diagnostics/local.ts). */
-	| { op: "diag.read"; fresh?: boolean };
+	| { op: "diag.read"; fresh?: boolean }
+	/** Integrated PTY terminals on the receiver (opened via `acting.run: terminal.open`). */
+	| { op: "terminal.list" }
+	| { op: "terminal.poll"; termId: string; cursor: number }
+	| { op: "terminal.write"; termId: string; data: string }
+	| { op: "terminal.resize"; termId: string; cols: number; rows: number }
+	| { op: "terminal.close"; termId: string };
 
 /** Up frames, batched in `POST /fed/v1/frames`. */
 export type UpFrame =

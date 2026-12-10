@@ -45,6 +45,9 @@ import type {
 	MachineDiagnostics,
 	SendDone,
 	StopResult,
+	TerminalAttachInfo,
+	TerminalOpenParams,
+	TerminalSessionInfo,
 	UsagePeriod,
 	UsageReport,
 } from "../http/wire.ts";
@@ -60,6 +63,7 @@ import { processStart } from "../processes.ts";
 import { RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import { isAutoTag } from "../tags.ts";
+import { paneOf, sessionOfPane, type TmuxOptions } from "../tmux.ts";
 import type { ResolvedTranscript } from "../transcripts/tailer.ts";
 import {
 	type Agent,
@@ -145,6 +149,7 @@ import {
 import { Sessions } from "./sessions.ts";
 import { SessionSharing } from "./sharing.ts";
 import { Subagents } from "./subagents.ts";
+import { TerminalManager, type TerminalManagerOptions } from "./terminals.ts";
 import {
 	driverMissing,
 	driverTranscript,
@@ -260,6 +265,8 @@ export interface ServiceOptions {
 	serverInteractions?: boolean;
 	/** Diagnostics: how doctor runs (the daemon's own CLI by default; tests fake it). */
 	diagnostics?: Pick<LocalDiagnosticsDeps, "doctor" | "home" | "now">;
+	/** Integrated PTY terminals: tmux socket override and session limits (tests). */
+	terminals?: TerminalManagerOptions;
 }
 
 /**
@@ -325,6 +332,9 @@ export class PulsarService {
 	readonly agentControl: AgentControl;
 	/** Lock-free Git turn checkpoints, rewind, and commit attribution. */
 	readonly checkpoints: CheckpointService;
+	/** Daemon-owned PTY / tmux terminal sessions streamed to desktop UI. */
+	readonly terminals: TerminalManager;
+	private readonly tmuxOpts: TmuxOptions | undefined;
 	/** Git actions on agents' worktrees: status, PR, and the git.* acting ops. */
 	readonly git: GitOps;
 	readonly issues: IssueOps;
@@ -1138,6 +1148,26 @@ export class PulsarService {
 			},
 		);
 		this.usageOpts = opts.usage;
+		this.tmuxOpts = opts.launch?.tmux;
+		this.terminals = new TerminalManager({
+			tmux: opts.launch?.tmux,
+			...opts.terminals,
+		});
+		this.acting.register(
+			"terminal.open",
+			async ({ user, agent: agentId, params }) => {
+				if (!agentId)
+					throw new RpcError("bad_request", "Agent id is required.");
+				const agent =
+					this.registry.get(agentId) ?? (await history.resolve(agentId));
+				if (!agent) throw new RpcError("not_found", `no agent ${agentId}`);
+				const p =
+					params && typeof params === "object"
+						? (params as TerminalOpenParams)
+						: {};
+				return { terminal: await this.terminals.open(user, agent, p) };
+			},
+		);
 		this.usage = new Usage(this.store, opts.usage);
 		// New session lines: the app's Usage page and usage lines re-read.
 		this.usage.scanner.onStored = () =>
@@ -1341,6 +1371,140 @@ export class PulsarService {
 			machines,
 			overlaps,
 			limits,
+		};
+	}
+
+	private terminalOwner(as: Principal, requireVerified = false): string {
+		authorize(as, "terminal.io");
+		if (as.kind !== "human")
+			throw new RpcError(
+				"forbidden",
+				"Only the human operator may control interactive terminals.",
+			);
+		if (requireVerified && !as.verified)
+			throw new RpcError(
+				"session_required",
+				"Terminal input requires Prove Human session.",
+			);
+		return as.login;
+	}
+
+	/** Opens a daemon-owned PTY/tmux terminal attached to an agent pane or workspace shell. */
+	async openTerminal(
+		as: Principal,
+		agentId: string,
+		params: TerminalOpenParams,
+		assertion?: unknown,
+	): Promise<{ terminal: TerminalSessionInfo }> {
+		const res = (await this.acting.run(
+			as,
+			"terminal.open",
+			{ agent: agentId },
+			params,
+			assertion,
+		)) as { terminal: TerminalSessionInfo };
+		const addr = splitAddress(agentId);
+		if (addr && addr.machineId !== this.machineId) {
+			return {
+				terminal: {
+					...res.terminal,
+					id: `${addr.machineId}/${res.terminal.id}`,
+					agentId: `${addr.machineId}/${res.terminal.agentId}`,
+				},
+			};
+		}
+		return res;
+	}
+
+	/** Lists open terminal sessions visible to the operator across the pool. */
+	async listTerminals(as: Principal): Promise<TerminalSessionInfo[]> {
+		const login = this.terminalOwner(as, false);
+		return await this.terminals.list(login);
+	}
+
+	/** Streams SSE terminal snapshots, live chunks, and exit notices. */
+	streamTerminal(
+		as: Principal,
+		termId: string,
+		signal?: AbortSignal,
+	): ReadableStream<Uint8Array> {
+		const login = this.terminalOwner(as, false);
+		return this.terminals.subscribe(termId, login, signal);
+	}
+
+	/** Writes keyboard or paste bytes into a terminal session. */
+	async writeTerminal(
+		as: Principal,
+		termId: string,
+		data: string,
+	): Promise<{ ok: true }> {
+		const isRemote = !!splitAddress(termId);
+		const login = this.terminalOwner(as, !isRemote);
+		await this.terminals.write(termId, login, data);
+		return { ok: true };
+	}
+
+	/** Resizes a terminal session's PTY/tmux dimensions. */
+	async resizeTerminal(
+		as: Principal,
+		termId: string,
+		cols: number,
+		rows: number,
+	): Promise<{ ok: true }> {
+		const isRemote = !!splitAddress(termId);
+		const login = this.terminalOwner(as, !isRemote);
+		await this.terminals.resize(termId, login, cols, rows);
+		return { ok: true };
+	}
+
+	/** Closes and cleans up an owned terminal session. */
+	async closeTerminal(as: Principal, termId: string): Promise<{ ok: true }> {
+		const isRemote = !!splitAddress(termId);
+		const login = this.terminalOwner(as, !isRemote);
+		await this.terminals.close(termId, login);
+		return { ok: true };
+	}
+
+	/** Resolves local/remote tmux pane and cwd metadata for `pulsar attach`. */
+	async attachInfo(
+		rawAgent: string,
+		as: Principal,
+	): Promise<TerminalAttachInfo> {
+		authorize(as, "agent.attach_info");
+		const trimmed = rawAgent.trim();
+		if (!trimmed)
+			throw new RpcError("bad_request", "Agent name or id is required.");
+		const addr = parseAddress(trimmed);
+		const query =
+			addr.kind === "agent" ? addr.target : stripAgentPrefix(trimmed);
+		const selfAgent =
+			as.kind === "agent" ? this.registry.get(as.agentId) : undefined;
+		const sender = selfAgent ?? this.registry.operator();
+		const agent =
+			this.registry.find(query) ??
+			(selfAgent && (selfAgent.id === query || selfAgent.name === query)
+				? selfAgent
+				: undefined) ??
+			this.registry.resolveAgentAddress(query, sender)[0];
+		if (!agent)
+			throw new RpcError("not_found", `No agent matches "${rawAgent}".`);
+		const remote = splitAddress(agent.id);
+		const local = !remote || remote.machineId === this.machineId;
+		const pane = local
+			? await paneOf(agent, this.tmuxOpts)
+			: typeof agent.meta.tmux === "string"
+				? agent.meta.tmux
+				: null;
+		const tmuxSession =
+			local && pane ? await sessionOfPane(pane, this.tmuxOpts) : null;
+		return {
+			agentId: agent.id,
+			agentName: agent.name,
+			machine: agent.machine ?? this.machine,
+			local,
+			cwd: agent.cwd ?? null,
+			tmuxPane: pane,
+			tmuxSession,
 		};
 	}
 
@@ -1585,6 +1749,7 @@ export class PulsarService {
 		this.files.remote = pool?.attachments ?? null;
 		this.controls.remote = pool?.controls ?? null;
 		this.approvals.remote = pool?.approvals ?? null;
+		this.terminals.remote = pool?.terminals ?? null;
 		this.events.emit("pool", { machineId: null });
 	}
 
@@ -1791,6 +1956,7 @@ export class PulsarService {
 		this.push.stop();
 		this.turns.stop();
 		this.queue.stop();
+		void this.terminals.stop();
 	}
 
 	/** Tracks a new caller until its `closed` signal aborts. */
@@ -3407,6 +3573,8 @@ export class PulsarService {
 				);
 			case "fleet.status":
 				return await this.fleetStatus(caller.principal);
+			case "agent.attach_info":
+				return await this.attachInfo(String(p.agent ?? ""), caller.principal);
 			case "scripts.list": {
 				const rawAgent = String(p.agent ?? "");
 				const addr = parseAddress(rawAgent);

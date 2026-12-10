@@ -101,6 +101,7 @@ import {
 	type TailnetStatus,
 	tailnetRpId,
 } from "./tailnet.ts";
+import { RemoteTerminalsRelay } from "./terminals.ts";
 import { RemoteTranscriptReader } from "./transcripts.ts";
 import { RemoteUsage } from "./usage.ts";
 
@@ -272,6 +273,7 @@ export class Federation implements PoolView {
 	readonly diagnostics: RemoteDiagnostics;
 	readonly attachments: RemoteAttachmentsRelay;
 	readonly controls: RemoteControlsRelay;
+	readonly terminals: RemoteTerminalsRelay;
 	/** Prompts of remote agents: shared in their records, decided by their home node. */
 	readonly approvals: RemoteApprovals = {
 		approval: (id) => this.state.approval(id),
@@ -390,6 +392,7 @@ export class Federation implements PoolView {
 		this.diagnostics = new RemoteDiagnostics(this);
 		this.attachments = new RemoteAttachmentsRelay(this);
 		this.controls = new RemoteControlsRelay(this);
+		this.terminals = new RemoteTerminalsRelay(this);
 		this.state.selfProtocol = this.protocol;
 		this.state.onApproval = (approval) =>
 			this.service.events.emit("approval", { approval });
@@ -3920,6 +3923,56 @@ export class Federation implements PoolView {
 						action.fresh === true,
 					),
 				};
+			}
+			case "terminal.list": {
+				if (user.kind !== "human")
+					return fail("forbidden", "Only the operator lists terminals.");
+				return {
+					ok: true,
+					items: await this.service.terminals.list(user.login),
+				};
+			}
+			case "terminal.poll": {
+				if (user.kind !== "human")
+					return fail("forbidden", "Only the operator reads terminals.");
+				return {
+					ok: true,
+					poll: this.service.terminals.pollLocal(
+						clean(String(action.termId), 120),
+						Math.max(0, Number(action.cursor) || 0),
+						user.login,
+					),
+				};
+			}
+			case "terminal.write": {
+				if (user.kind !== "human")
+					return fail("forbidden", "Only the operator writes to terminals.");
+				await this.service.terminals.write(
+					clean(String(action.termId), 120),
+					user.login,
+					String(action.data ?? ""),
+				);
+				return { ok: true };
+			}
+			case "terminal.resize": {
+				if (user.kind !== "human")
+					return fail("forbidden", "Only the operator resizes terminals.");
+				await this.service.terminals.resize(
+					clean(String(action.termId), 120),
+					user.login,
+					Number(action.cols) || 100,
+					Number(action.rows) || 28,
+				);
+				return { ok: true };
+			}
+			case "terminal.close": {
+				if (user.kind !== "human")
+					return fail("forbidden", "Only the operator closes terminals.");
+				await this.service.terminals.close(
+					clean(String(action.termId), 120),
+					user.login,
+				);
+				return { ok: true };
 			}
 			default:
 				return fail(
