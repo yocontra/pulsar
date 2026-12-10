@@ -18,7 +18,6 @@ import {
 	agentById,
 	agents,
 	FIX,
-	type MockAgent,
 	machineByName,
 	makeAgent,
 	makeApproval,
@@ -42,6 +41,9 @@ import {
 	jsonBody,
 	LOGIN,
 	notFound,
+	rtAdded,
+	rtSaved,
+	rtTouch,
 	STATIC,
 	sha256,
 	transcriptFrames,
@@ -197,18 +199,6 @@ type RealtimeChange =
 	| { action: "session-rekey"; from: string; to: string }
 	| { action: "session-notice"; notice: ServerEvents["sessionNotice"] }
 	| { action: "restore" };
-
-/** What realtime changes touched, so `restore` puts the fixtures back. */
-const rtSaved = new Map<string, MockAgent>();
-const rtAdded = new Set<MockAgent>();
-function rtTouch(a: MockAgent) {
-	if (!rtSaved.has(a.id) && !rtAdded.has(a))
-		rtSaved.set(a.id, {
-			...a,
-			approval: a.approval ? { ...a.approval } : undefined,
-		});
-	return a;
-}
 
 /** Applies one change and pushes what it changed to every open stream now. */
 function realtime(raw: unknown, deps: BackdoorDeps) {

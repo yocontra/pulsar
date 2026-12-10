@@ -96,7 +96,7 @@ writeFileSync(
 // (`UsageView`, `DiagnosticsView`, etc.) so `sw.js` installs ~40 files (~300 KB br)
 // instead of all 400+ Shiki/Mermaid/KaTeX/diagram vendor chunks (which cache lazily on fetch).
 const coreRoots = files.filter((f) =>
-	/_app\/(DesktopApp|PhoneApp|UsageView|DiagnosticsPages|data|ios-eager|md-eager)\.[^/]+\.js$/.test(
+	/_app\/(DesktopApp|PhoneApp|UsagePages|UsagePhone|UsageView|DiagnosticsPages|Screens|data|ios-eager|md-eager)\.[^/]+\.js$/.test(
 		relative(DIST, f),
 	),
 );

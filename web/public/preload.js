@@ -45,9 +45,14 @@
 		},
 		credentials: "omit",
 		cache: "no-store",
-	}).then(async (r) =>
-		r.ok ? { ok: true, data: await r.json() } : { ok: false, res: r },
-	);
+	}).then(async (r) => {
+		if (r.status !== 200) return { ok: false };
+		try {
+			return { ok: true, data: await r.json() };
+		} catch {
+			return { ok: false };
+		}
+	});
 	boot.catch(() => {});
 	const part = (pick) => {
 		const res = boot.then((b) =>
@@ -56,7 +61,7 @@
 						status: 200,
 						headers: { "Content-Type": "application/json" },
 					})
-				: b.res.clone(),
+				: null,
 		);
 		res.catch(() => {});
 		return { res, at, token };

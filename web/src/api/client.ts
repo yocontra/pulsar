@@ -327,7 +327,11 @@ export function failureKind(
 /** How long a response public/preload.js started stays usable. */
 const PRELOAD_MS = 10_000;
 
-type Preloaded = { res: Promise<Response>; at: number; token: string | null };
+type Preloaded = {
+	res: Promise<Response | null>;
+	at: number;
+	token: string | null;
+};
 
 /**
  * The response public/preload.js started for exactly this path, once: only
@@ -337,7 +341,7 @@ export function takePreload(
 	path: string,
 	token: string | null,
 	now = Date.now(),
-): Promise<Response> | null {
+): Promise<Response | null> | null {
 	const pending = (globalThis as { __pulsarPreload?: Map<string, Preloaded> })
 		.__pulsarPreload;
 	const p = pending?.get(path);
@@ -360,8 +364,10 @@ export async function request<T>(
 					takePreload(path.replace(/\?stream=[^&]*$/, ""), sessionToken)
 				: null;
 		try {
-			res = await (preloaded ??
-				fetch(API_BASE + path, {
+			const hit = preloaded ? await preloaded : null;
+			res =
+				hit ??
+				(await fetch(API_BASE + path, {
 					method: init.method ?? "GET",
 					headers: authHeaders(
 						init.body !== undefined

@@ -258,7 +258,7 @@ function NodeCell({
 					lines={lines}
 					role="treeitem"
 					aria-level={depth + 1}
-					aria-expanded={open}
+					aria-expanded={open ? "true" : "false"}
 					aria-label={groupLabel(n, open, needsBadge)}
 					data-node={n.id}
 					onClick={() => {
@@ -378,7 +378,7 @@ const RowView = memo(
 							button
 							detail={false}
 							lines={lines}
-							aria-expanded={row.open}
+							aria-expanded={row.open ? "true" : "false"}
 							data-node={OFFLINE}
 							onClick={() => setExpanded(OFFLINE, !row.open)}
 						>

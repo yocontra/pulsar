@@ -303,7 +303,7 @@ html.ios .p-home .p-banner {
 	box-shadow: inset 0 0 0 1px var(--ds-border);
 }
 
-.p-recent-heading {
+.p-section.p-recent-heading {
 	padding-inline: 16px;
 }
 .p-recent-empty {

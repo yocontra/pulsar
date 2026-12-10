@@ -47,6 +47,37 @@ export const test = base.extend<
 					sessionStorage.setItem("pulsar.sendUnproven", "1");
 				} catch {}
 			});
+		// Bypass /api/v1/bootstrap when a test intercepts hello/tree/attention/recent
+		// so test-specific route handlers receive the fallback requests directly.
+		const origRoute = page.route.bind(page);
+		let bootstrapBypassed = false;
+		let explicitBootstrap = false;
+		page.route = (async (
+			url: Parameters<typeof page.route>[0],
+			handler: Parameters<typeof page.route>[1],
+			options?: Parameters<typeof page.route>[2],
+		) => {
+			if (typeof url === "string" && url.includes("bootstrap")) {
+				explicitBootstrap = true;
+			} else if (url instanceof RegExp && url.test("/api/v1/bootstrap")) {
+				explicitBootstrap = true;
+			}
+			const touchesBootPart =
+				typeof url === "string"
+					? /api\/v1\/(hello|tree|attention|recent)|\*\/api\/v1\/\*/.test(url)
+					: url instanceof RegExp
+						? ["hello", "tree", "attention", "recent"].some((p) =>
+								url.test(`/api/v1/${p}`),
+							)
+						: false;
+			if (touchesBootPart && !bootstrapBypassed && !explicitBootstrap) {
+				bootstrapBypassed = true;
+				await origRoute("**/api/v1/bootstrap*", (r) =>
+					r.fulfill({ status: 204, body: "" }),
+				);
+			}
+			return origRoute(url, handler, options);
+		}) as typeof page.route;
 		await use(page);
 	},
 	errors: [

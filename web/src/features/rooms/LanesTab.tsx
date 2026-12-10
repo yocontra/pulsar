@@ -109,6 +109,8 @@ export function LanesTab({
 			.replace(/[^a-z0-9_-]+/g, "-")
 			.replace(/^-+|-+$/g, "");
 		if (!cleanSlug || !laneTitle.trim()) return;
+		activeSlugRef.current = cleanSlug;
+		setActiveSlug(cleanSlug);
 		await actLane(
 			{
 				action: "create",
@@ -120,7 +122,6 @@ export function LanesTab({
 			"/lanes",
 			`Created lane:${cleanSlug}`,
 		);
-		setActiveSlug(cleanSlug);
 		setLaneSlug("");
 		setLaneTitle("");
 		setLaneGoal("");

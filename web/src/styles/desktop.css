@@ -1532,6 +1532,23 @@ button.d-kpi-card:hover {
 	overflow: hidden;
 	animation: d-pop-in 180ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
+.d-pop-center {
+	top: 50%;
+	transform: translate(-50%, -50%);
+	animation-name: d-pop-in-center;
+}
+.d-pop-top {
+	top: max(14vh, calc(var(--sat, 0px) + 16px));
+	max-height: min(
+		560px,
+		calc(
+			100vh -
+			max(14vh, calc(var(--sat, 0px) + 16px)) -
+			48px -
+			var(--sab, 0px)
+		)
+	);
+}
 .d-pop-title {
 	margin: 0;
 	padding: 20px 56px 0 24px;
@@ -1568,6 +1585,12 @@ button.d-kpi-card:hover {
 	from {
 		opacity: 0;
 		transform: translateX(-50%) translateY(-6px) scale(0.985);
+	}
+}
+@keyframes d-pop-in-center {
+	from {
+		opacity: 0;
+		transform: translate(-50%, -48%) scale(0.985);
 	}
 }
 @media (prefers-reduced-motion: reduce) {

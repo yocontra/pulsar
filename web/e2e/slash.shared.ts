@@ -190,11 +190,6 @@ export function slashSuite(platform: "desktop" | "phone") {
 	}) => {
 		const id = await agentId(request, "name=apparish-auth");
 		const headers = { "X-Pulsar": "1" };
-		const snapshot = await request.get(
-			`/api/v1/agents/${encodeURIComponent(id)}`,
-			{ headers },
-		);
-		const previous = (await snapshot.json()).status;
 		let busy = true;
 		const setStatus = async (status: string) => {
 			const response = await request.post("/api/v1/__mock/realtime", {
@@ -225,7 +220,10 @@ export function slashSuite(platform: "desktop" | "phone") {
 			await expect(menu).not.toContainText("Wait for the current turn");
 			await expect(menu).toContainText("/compact");
 		} finally {
-			await setStatus(previous);
+			await request.post("/api/v1/__mock/realtime", {
+				headers,
+				data: { action: "restore" },
+			});
 		}
 	});
 

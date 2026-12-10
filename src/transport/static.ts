@@ -214,7 +214,10 @@ export async function serveStatic(
 	let file = under(base, rel);
 	if (!file) return text(404, "not found");
 
-	const cacheKey = `${base}\u0000${rel}`;
+	const cacheKey =
+		previous.length > 0
+			? `${base}\u0000${previous.join("\u0001")}\u0000${rel}`
+			: `${base}\u0000${rel}`;
 	const cached = staticCache.get(cacheKey);
 	if (cached) {
 		// Immutable build assets (`/_app/`) under the same build root need zero syscalls on hit.

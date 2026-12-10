@@ -10,6 +10,7 @@ import type {
 import type { RpcError } from "../../src/rpc.ts";
 import { parseLaunchParams } from "../../src/service/launch.ts";
 import { agentById, agents, machineByName, makeAgent } from "./data.ts";
+import { rtAdded } from "./http.ts";
 
 /**
  * The mock's launches (features/launch, src/service/launch.ts): the same
@@ -178,6 +179,7 @@ function advance(id: string, ctx: LaunchCtx) {
 				worktree: null,
 				...(lineage ? { lineage } : {}),
 			});
+			rtAdded.add(a);
 			set(id, { agentId: a.id, detail: null }, ctx);
 			if (r.params.prompt) return next("sending");
 			return next("done");

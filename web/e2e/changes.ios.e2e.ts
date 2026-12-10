@@ -117,6 +117,7 @@ test.describe("changes pages", () => {
 		await top(page).getByRole("radio", { name: "Branch vs base" }).click();
 		await expect(top(page).locator(".cv-file")).toHaveCount(8);
 		await top(page).getByRole("radio", { name: "Working tree" }).click();
+		await expect(top(page).locator(".cv-file")).toHaveCount(7);
 	});
 
 	test("a shared comparison preserves review progress until the file changes", async ({
