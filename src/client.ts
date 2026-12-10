@@ -105,8 +105,11 @@ export async function maySpawn(
 let deciding = false;
 
 /** Connects to the daemon, starting it first when no daemon answers. */
-async function connectDaemon(autoStart = true): Promise<Socket> {
-	const path = await checkedSocketPath();
+async function connectDaemon(
+	autoStart = true,
+	socketPath?: string,
+): Promise<Socket> {
+	const path = socketPath ?? (await checkedSocketPath());
 	try {
 		return await tryConnect(path);
 	} catch (err) {
@@ -134,9 +137,9 @@ export class DaemonClient {
 	private listeners = new Map<string, Set<(data: unknown) => void>>();
 	private closeHandlers = new Set<() => void>();
 
-	connect(autoStart = true): Promise<this> {
+	connect(autoStart = true, socketPath?: string): Promise<this> {
 		if (this.connecting) return this.connecting;
-		const attempt = connectDaemon(autoStart)
+		const attempt = connectDaemon(autoStart, socketPath)
 			.then((socket) => {
 				if (this.connecting !== attempt) {
 					socket.destroy();

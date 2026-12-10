@@ -17,6 +17,7 @@ import {
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { FailureKind } from "../api/client.ts";
+import { copyText } from "../lib/clipboard.ts";
 import { offlineCopy } from "../lib/reach.ts";
 import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
@@ -183,6 +184,12 @@ function FirstRun() {
 				<LinkRow
 					title="Search sessions"
 					onClick={() => navigate({ view: "page", name: "search" })}
+				/>
+				<LinkRow
+					title="Copy setup command"
+					onClick={() =>
+						void copyText("npx pulsar setup", "Copied setup command")
+					}
 				/>
 				<LinkRow
 					title="Settings"

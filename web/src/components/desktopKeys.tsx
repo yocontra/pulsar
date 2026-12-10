@@ -20,9 +20,17 @@ import { askStop } from "../data/pending.ts";
 import { issueOf, showIssue } from "../features/issues/open.ts";
 import { openDraft } from "../features/launch/open.ts";
 import { copyText } from "../lib/clipboard.ts";
+import { bindingFor, matchesBinding } from "../lib/keybindings.ts";
 import { back, navigate, route } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
-import { openInSplit, openTerminalDrawer } from "../lib/splits.ts";
+import {
+	openInSplit,
+	openTerminalDrawer,
+	setActivePane,
+	splitPanes,
+	terminalDrawer,
+	toggleTerminalDrawer,
+} from "../lib/splits.ts";
 import {
 	attention,
 	can,
@@ -217,6 +225,111 @@ const FOCUS_KEYS = new Set([
 	"ArrowRight",
 ]);
 
+const FOCUS_TARGET =
+	'textarea, input:not([type="hidden"]), button:not(:disabled), a[href], select:not(:disabled), [tabindex="0"]';
+
+function focusRegion(region: HTMLElement) {
+	const paneId = region.dataset.paneId;
+	if (paneId) setActivePane(paneId);
+	if (region.classList.contains("d-side")) {
+		const filter = region.querySelector<HTMLElement>("#filter");
+		if (filter) {
+			filter.focus();
+			return;
+		}
+	}
+	const composer = region.querySelector<HTMLElement>(
+		".composer textarea, textarea",
+	);
+	if (composer) {
+		composer.focus();
+		return;
+	}
+	const first = region.querySelector<HTMLElement>(FOCUS_TARGET);
+	if (first) {
+		first.focus();
+		return;
+	}
+	if (!region.hasAttribute("tabindex")) region.tabIndex = -1;
+	region.focus();
+}
+
+function cycleDesktopRegion(backward: boolean) {
+	const regions: HTMLElement[] = [];
+	const side = document.querySelector<HTMLElement>(".d-side");
+	if (side) regions.push(side);
+	if (splitPanes.peek().length > 1) {
+		for (const pane of document.querySelectorAll<HTMLElement>(
+			".d-split-pane[data-pane-id]",
+		)) {
+			regions.push(pane);
+		}
+	} else {
+		const main = document.querySelector<HTMLElement>(".d-main");
+		if (main) regions.push(main);
+	}
+	const term = document.querySelector<HTMLElement>(".d-term-drawer");
+	if (term) regions.push(term);
+	if (regions.length === 0) return;
+
+	const active = document.activeElement as HTMLElement | null;
+	const cur = active ? regions.findIndex((r) => r.contains(active)) : -1;
+	const nextIdx =
+		cur < 0
+			? backward
+				? regions.length - 1
+				: 0
+			: (cur + (backward ? -1 : 1) + regions.length) % regions.length;
+	focusRegion(regions[nextIdx]!);
+}
+
+function activeAgentIdForTerminal(): string | null {
+	const open = terminalDrawer.peek();
+	if (open) return open.agentId;
+	const r = route.value;
+	if (
+		(r.view === "agent" || r.view === "approval" || r.view === "changes") &&
+		!r.id.includes("/sub:")
+	) {
+		return r.id;
+	}
+	return null;
+}
+
+function jumpByNumber(num: number) {
+	if (num === 0) {
+		navigate({ view: "home" });
+		return;
+	}
+	const idx = num - 1;
+	const panes = splitPanes.peek();
+	if (panes.length > 1 && idx < panes.length) {
+		const pane = panes[idx]!;
+		setActivePane(pane.id);
+		const el = document.querySelector<HTMLElement>(
+			`.d-split-pane[data-pane-id="${pane.id}"]`,
+		);
+		if (el) focusRegion(el);
+		return;
+	}
+	const seen = new Set<string>();
+	const unique: Row[] = [];
+	for (const r of desktopRows.value) {
+		let id: string | null = null;
+		if (r.t === "recent") id = r.agent.id;
+		else if (r.t === "pin" && r.pin.kind === "agent") id = r.pin.id;
+		else if (r.t === "node") {
+			const n = nodes.get(r.id);
+			if (n?.kind === "agent") id = n.agent?.id ?? r.id;
+		}
+		if (!id || seen.has(id)) continue;
+		seen.add(id);
+		unique.push(r);
+	}
+	const target = unique[idx];
+	if (target) openRow(target);
+}
+
 export function installDesktopKeys(
 	filterRef: {
 		current: HTMLElement | null;
@@ -234,7 +347,10 @@ export function installDesktopKeys(
 				t.tagName === "TEXTAREA" ||
 				t.isContentEditable;
 			const mod = e.metaKey || e.ctrlKey;
-			if (mod && e.key.toLowerCase() === "k") {
+			if (document.querySelector(".d-help-capture") && e.key !== "Escape") {
+				return;
+			}
+			if (matchesBinding(e, bindingFor("palette"))) {
 				e.preventDefault();
 				showPalette.value = !showPalette.value;
 				return;
@@ -247,12 +363,38 @@ export function installDesktopKeys(
 				)
 			)
 				return;
-			if (mod && e.shiftKey && e.key.toLowerCase() === "b") {
+			if (
+				matchesBinding(e, bindingFor("cycleRegion")) ||
+				(e.key === "F6" && e.shiftKey && !mod && !e.altKey)
+			) {
+				e.preventDefault();
+				cycleDesktopRegion(e.shiftKey);
+				return;
+			}
+			if (mod && !e.shiftKey && !e.altKey && /^[0-9]$/.test(e.key)) {
+				e.preventDefault();
+				jumpByNumber(Number(e.key));
+				return;
+			}
+			if (matchesBinding(e, bindingFor("broadcast"))) {
 				e.preventDefault();
 				navigate({ view: "broadcast", selector: "*" });
 				return;
 			}
-			if (mod && e.key === ".") {
+			if (matchesBinding(e, bindingFor("newAgent"))) {
+				e.preventDefault();
+				openDraft();
+				return;
+			}
+			if (matchesBinding(e, bindingFor("toggleTerminal"))) {
+				const agentId = activeAgentIdForTerminal();
+				if (agentId) {
+					e.preventDefault();
+					toggleTerminalDrawer(agentId);
+				}
+				return;
+			}
+			if (matchesBinding(e, bindingFor("stopTurn"))) {
 				e.preventDefault();
 				dispatchEvent(new Event("pulsar:stop"));
 				return;
@@ -272,7 +414,27 @@ export function installDesktopKeys(
 					back();
 				return;
 			}
-			if (typing || mod || e.altKey) return;
+			if (typing) return;
+			if (matchesBinding(e, bindingFor("focusFilter"))) {
+				e.preventDefault();
+				filterRef.current?.querySelector("input")?.focus();
+				return;
+			}
+			if (matchesBinding(e, bindingFor("nextWaiting"))) {
+				const items = attention.value;
+				if (items.length) {
+					e.preventDefault();
+					needsIdx = (needsIdx + 1) % items.length;
+					void openAttention(items[needsIdx]!);
+				}
+				return;
+			}
+			if (matchesBinding(e, bindingFor("help"))) {
+				e.preventDefault();
+				showHelp.value = true;
+				return;
+			}
+			if (mod || e.altKey) return;
 			// A focused button, the diff or a resizer keeps its own Enter, Space
 			// and arrows.
 			const onTree =
@@ -285,10 +447,6 @@ export function installDesktopKeys(
 			const focused = rows[cur];
 			const node = focused?.t === "node" ? nodes.get(focused.id) : undefined;
 			switch (e.key) {
-				case "/":
-					e.preventDefault();
-					filterRef.current?.querySelector("input")?.focus();
-					break;
 				case "j":
 				case "ArrowDown":
 					e.preventDefault();
@@ -315,13 +473,6 @@ export function installDesktopKeys(
 					e.preventDefault();
 					openRow(focused);
 					break;
-				case "n": {
-					const items = attention.value;
-					if (!items.length) break;
-					needsIdx = (needsIdx + 1) % items.length;
-					void openAttention(items[needsIdx]!);
-					break;
-				}
 				case "x":
 				case " ":
 					if (node?.agent) {
@@ -335,9 +486,6 @@ export function installDesktopKeys(
 				case "b":
 					if (selection.value.size)
 						navigate({ view: "ids", ids: [...selection.value] });
-					break;
-				case "?":
-					showHelp.value = true;
 					break;
 			}
 		};

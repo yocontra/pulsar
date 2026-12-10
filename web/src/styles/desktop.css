@@ -1922,12 +1922,30 @@ button.d-kpi-card:hover {
 /* ---------------------------------------------------------------- help, qr */
 
 .d-help {
-	width: min(620px, calc(100vw - 48px));
+	width: min(720px, calc(100vw - 48px));
+}
+.d-help-headbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-bottom: 12px;
+	padding-bottom: 10px;
+	border-bottom: 1px solid var(--d-line);
+}
+.d-help-note {
+	color: var(--d-fg-2);
+	font-size: 12px;
 }
 .d-help-body {
 	display: grid;
 	grid-template-columns: 1fr 1fr;
-	gap: 8px 32px;
+	gap: 12px 28px;
+}
+@media (max-width: 720px) {
+	.d-help-body {
+		grid-template-columns: 1fr;
+	}
 }
 .d-help-group h3 {
 	margin: 4px 0 6px;
@@ -1942,8 +1960,9 @@ button.d-kpi-card:hover {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 12px;
-	height: 32px;
+	gap: 8px;
+	min-height: 34px;
+	padding: 4px 0;
 	border-bottom: 1px solid var(--d-line);
 }
 .d-help-row dt {
@@ -1953,7 +1972,94 @@ button.d-kpi-card:hover {
 .d-help-row dd {
 	margin: 0;
 	display: flex;
-	gap: 4px;
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 0;
+}
+.d-help-capture {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--d-accent);
+	padding: 2px 6px;
+	border-radius: 6px;
+	background: color-mix(in srgb, var(--d-accent) 12%, transparent);
+}
+.d-help-unbound {
+	font-size: 12px;
+	color: var(--d-fg-3);
+}
+.d-help-remap.is-active {
+	color: var(--d-accent);
+}
+.d-set-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-shrink: 0;
+}
+
+.d-welcome {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 16px 18px;
+	margin-bottom: 16px;
+}
+.d-welcome-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px;
+}
+.d-welcome-id {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+}
+.d-welcome-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--d-accent) 14%, transparent);
+	color: var(--d-accent);
+	flex-shrink: 0;
+}
+.d-welcome-badge svg {
+	width: 18px;
+	height: 18px;
+}
+.d-welcome-title {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 600;
+	color: var(--d-fg);
+}
+.d-welcome-sub {
+	margin: 3px 0 0;
+	font-size: 13px;
+	color: var(--d-fg-2);
+}
+.d-welcome-cli {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 8px 10px;
+	border-radius: 10px;
+	background: var(--d-surface-2, rgba(128, 128, 128, 0.08));
+}
+.d-welcome-cli-label {
+	font-size: 12px;
+	color: var(--d-fg-2);
+}
+.d-welcome-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
 }
 
 .d-qr {

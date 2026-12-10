@@ -43,6 +43,7 @@ import { Layer } from "../components/desktop/Layer.tsx";
 import { useReceipts } from "../data/hooks.ts";
 import { newClientId, sendMessage } from "../data/mutations.ts";
 import { AgentAvatar, harnessName } from "../ds/index.ts";
+import { takePendingDeepLink } from "../lib/deeplink.ts";
 import {
 	num,
 	plural,
@@ -197,6 +198,7 @@ function BuilderImpl({
 	const [preview, setPreview] = useState<AgentsPage | null>(null);
 	const [items, setItems] = useState<AgentRow[]>([]);
 	const [body, setBody] = useState(saved?.body ?? "");
+	const [deepLinkNotice, setDeepLinkNotice] = useState(false);
 	const [priority, setPriority] = useState<Priority>(saved?.priority ?? "fyi");
 	const [expectReply, setExpectReply] = useState(saved?.expectReply ?? true);
 	const [sendState, setSendState] = useState<SendState>(IDLE);
@@ -204,6 +206,20 @@ function BuilderImpl({
 	useInFlight(phase === "sending" && !proveAsk.value);
 	const [sent, setSent] = useState<BroadcastResult | null>(saved?.sent ?? null);
 	const selector = serialize(query);
+	useEffect(() => {
+		const applyDeepLink = () => {
+			const staged = takePendingDeepLink({
+				keys: [`selector:${initial}`, `selector:${selector}`],
+				selector: initial,
+			});
+			if (!staged) return;
+			setBody(staged);
+			setDeepLinkNotice(true);
+		};
+		applyDeepLink();
+		addEventListener("pulsar:deeplink", applyDeepLink);
+		return () => removeEventListener("pulsar:deeplink", applyDeepLink);
+	}, [initial, selector]);
 	useEffect(() => {
 		try {
 			sessionStorage.setItem(
@@ -317,6 +333,7 @@ function BuilderImpl({
 				return;
 			}
 			setSent({ id: r.messageId!, total: r.total, req: request });
+			setDeepLinkNotice(false);
 			setSendState(IDLE);
 		} catch (err) {
 			if (
@@ -647,6 +664,30 @@ function BuilderImpl({
 
 	const composeEl = (
 		<footer className="bc-compose">
+			{deepLinkNotice && (
+				<div className="composer-deeplink" role="status" data-deeplink-banner>
+					<span>Prefilled from link — review before sending</span>
+					<span className="composer-deeplink-actions">
+						<button
+							type="button"
+							className="composer-deeplink-btn"
+							onClick={() => {
+								setBody("");
+								setDeepLinkNotice(false);
+							}}
+						>
+							Clear
+						</button>
+						<button
+							type="button"
+							className="composer-deeplink-btn"
+							onClick={() => setDeepLinkNotice(false)}
+						>
+							Dismiss
+						</button>
+					</span>
+				</div>
+			)}
 			<textarea
 				id="bc-body"
 				rows={mobile ? 2 : 3}

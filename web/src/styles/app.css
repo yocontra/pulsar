@@ -1682,6 +1682,41 @@ button.row:hover,
 
 /* ---------------------------------------------------- failure / first run */
 
+.composer-deeplink {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 7px 11px;
+	margin-bottom: 6px;
+	border-radius: 12px;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 1.35;
+	color: var(--ds-text, var(--d-fg));
+	background: var(--ds-surface-2, var(--d-surface-2));
+	border: 1px solid var(--ds-border-strong, var(--d-line));
+}
+.composer-deeplink-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 0;
+}
+.composer-deeplink-btn {
+	background: var(--ds-surface, var(--d-surface));
+	border: 1px solid var(--ds-border, var(--d-line));
+	padding: 3px 8px;
+	border-radius: 7px;
+	font: inherit;
+	font-weight: 600;
+	color: var(--ds-text, var(--d-fg));
+	cursor: pointer;
+}
+.composer-deeplink-btn:hover {
+	background: var(--ds-surface-hover, rgba(128, 128, 128, 0.14));
+}
+
 .failure,
 .first-run {
 	min-height: 100dvh;

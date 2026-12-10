@@ -30,6 +30,10 @@
 	},
 	"exports": {
 		"./extension": "./dist/extension.js",
+		"./client": {
+			"types": "./dist/types/sdk.d.ts",
+			"import": "./dist/sdk.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"files": [
@@ -51,7 +55,7 @@
 		"node": ">=22.13"
 	},
 	"scripts": {
-		"build": "rm -rf dist && bun build src/cli.ts src/extension.ts --target=node --format=esm --splitting --outdir dist && chmod +x dist/cli.js && bun run build:web",
+		"build": "rm -rf dist && bun build src/cli.ts src/extension.ts src/sdk.ts --target=node --format=esm --splitting --outdir dist && tsc -p tsconfig.sdk.json && chmod +x dist/cli.js && bun run build:web",
 		"build:web": "ASTRO_TELEMETRY_DISABLED=1 astro build --root web --silent && bun web/scripts/finish-dist.ts && bun web/scripts/check-dist.ts",
 		"dev:web": "cd web && ASTRO_TELEMETRY_DISABLED=1 astro dev",
 		"mock": "bun web/mock/server.ts",

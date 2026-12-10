@@ -23,11 +23,17 @@ import { terminalWhy } from "../../approval/terminal.ts";
 import { useNow } from "../../data/clock.ts";
 import { AgentAvatar, AgentStatus, Kbd } from "../../ds/index.ts";
 import { activityLine, age, fullDate, num } from "../../lib/format.ts";
+import { lazy } from "../../lib/lazy.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { attention, hello, recent } from "../../lib/store.ts";
 import { showHelp, showPalette } from "../chrome.tsx";
 import { needsLine } from "../TreeDesktop.tsx";
+
+const WelcomeCard = lazy<object>(
+	() => import("../WelcomeCard.tsx"),
+	() => <></>,
+);
 
 export function NeedsRow({ item }: { item: AttentionItem }) {
 	const now = useNow();
@@ -160,6 +166,8 @@ function HomeImpl() {
 						</button>
 					</div>
 				</header>
+
+				<WelcomeCard />
 
 				<div className="d-kpi-grid" role="region" aria-label="Fleet telemetry">
 					<button

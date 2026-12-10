@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ApiError, ProveCancelled, setSessionToken } from "../api/client.ts";
 import type { PasskeyInfo, UserSessionInfo } from "../api/types.ts";
-import { showQr } from "../components/chrome.tsx";
+import { showHelp, showQr } from "../components/chrome.tsx";
 import { Layer } from "../components/desktop/Layer.tsx";
+import { restoreWelcome } from "../components/WelcomeCard.tsx";
 import {
 	usePasskeys,
 	useRemovePasskey,
@@ -10,6 +11,11 @@ import {
 	useSessions,
 } from "../data/index.ts";
 import { clock, plural } from "../lib/format.ts";
+import {
+	customKeybindings,
+	hasCustomBindings,
+	resetAllBindings,
+} from "../lib/keybindings.ts";
 import { shownSettingsSections } from "../lib/registry.tsx";
 import { observer } from "../lib/signals.ts";
 import { can, hello, securityVersion, showToast } from "../lib/store.ts";
@@ -129,10 +135,17 @@ const ControlSettings = lazy(() =>
 );
 
 const IntegrationsSection = lazy(() => import("./IntegrationsSection.tsx"));
+const VoiceSettingsDesktop = lazy(() =>
+	import("../features/voice/voice.tsx").then((m) => ({
+		default: m.VoiceSettingsDesktop,
+	})),
+);
 
 const SECTIONS = [
 	["set-general", "General"],
 	["set-appearance", "Appearance"],
+	["set-shortcuts", "Shortcuts"],
+	["set-voice", "Voice"],
 	["set-push", "Notifications"],
 	["set-keys", "Proven devices"],
 	["set-sessions", "Signed-in browsers"],
@@ -265,6 +278,24 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 									Show code
 								</button>
 							</li>
+							<li className="d-set-row">
+								<span className="d-set-text">
+									<span className="d-set-label">Welcome guide</span>
+									<span className="d-set-help">
+										Show the onboarding card on the desktop Flight Deck again.
+									</span>
+								</span>
+								<button
+									type="button"
+									className="d-btn sm"
+									onClick={() => {
+										restoreWelcome();
+										showToast("Welcome card restored");
+									}}
+								>
+									Show welcome card
+								</button>
+							</li>
 						</ul>
 					</section>
 					<section className="d-set-sec" aria-labelledby="set-appearance">
@@ -319,6 +350,51 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 								/>
 							</li>
 						</ul>
+					</section>
+					<section className="d-set-sec" aria-labelledby="set-shortcuts">
+						<h3 id="set-shortcuts">Shortcuts</h3>
+						<ul className="d-card d-set-card">
+							<li className="d-set-row">
+								<span className="d-set-text">
+									<span className="d-set-label">Keyboard shortcuts</span>
+									<span className="d-set-help">
+										Remap global hotkeys, or use F6 / Cmd+1..9 to focus split
+										panes and sessions.
+									</span>
+								</span>
+								<div className="d-set-actions">
+									{hasCustomBindings() && (
+										<button
+											type="button"
+											className="d-btn sm"
+											onClick={() => {
+												resetAllBindings();
+												showToast("Shortcuts reset to defaults");
+											}}
+										>
+											Reset defaults
+										</button>
+									)}
+									<button
+										type="button"
+										className="d-btn sm"
+										onClick={() => {
+											void customKeybindings.value;
+											onClose();
+											showHelp.value = true;
+										}}
+									>
+										Customize…
+									</button>
+								</div>
+							</li>
+						</ul>
+					</section>
+					<section className="d-set-sec" aria-labelledby="set-voice">
+						<h3 id="set-voice">Voice</h3>
+						<Suspense fallback={<p className="d-set-desc">Loading…</p>}>
+							<VoiceSettingsDesktop />
+						</Suspense>
 					</section>
 					{can("push") && (
 						<section className="d-set-sec" aria-labelledby="set-push">

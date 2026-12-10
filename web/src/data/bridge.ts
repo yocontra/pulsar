@@ -349,6 +349,13 @@ export function startBridge(firstHello?: Promise<Hello>) {
 			() => startLive(),
 		);
 	else startLive();
+
+	if (
+		typeof location !== "undefined" &&
+		(/[?&]prompt=/.test(location.search) || /[?&]prompt=/.test(location.hash))
+	) {
+		void import("../lib/deeplink.ts").then((m) => m.consumeUrlDeepLink());
+	}
 }
 
 function mountAgents(selector: string, sort: AgentSort, limit: number) {

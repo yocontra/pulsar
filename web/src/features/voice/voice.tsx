@@ -4,9 +4,10 @@
  * start, tap again to stop; Esc puts the draft back; typing or sending keeps
  * what is there and stops.
  */
-import { MicIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { MicIcon, SquareIcon, Volume2Icon, VolumeXIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ComposerSlotProps } from "../../lib/registry.tsx";
+import { observer } from "../../lib/signals.ts";
 import { toast } from "../../lib/toast.ts";
 import {
 	Dictation,
@@ -14,6 +15,13 @@ import {
 	type DraftField,
 	recognitionCtor,
 } from "./dictation.ts";
+import {
+	type SpeechVoiceLike,
+	setVoicePrefs,
+	speechPlayer,
+	speechSupported,
+	voicePrefs,
+} from "./speech.ts";
 import "./voice.css";
 
 /** The draft's textarea as dictation's field (React sees an input event). */
@@ -150,3 +158,328 @@ export function MicButton(p: ComposerSlotProps) {
 		</button>
 	);
 }
+
+const RATES = [0.85, 1, 1.25, 1.5] as const;
+
+export interface VoiceTranscriptEvent {
+	id: string;
+	role: string;
+	kind: string;
+	text?: string;
+}
+
+function latestAssistantText(
+	events: readonly VoiceTranscriptEvent[],
+): { id: string; text: string } | null {
+	for (let i = events.length - 1; i >= 0; i--) {
+		const ev = events[i];
+		if (
+			ev &&
+			ev.role === "assistant" &&
+			ev.kind === "text" &&
+			typeof ev.text === "string" &&
+			ev.text.trim().length > 0
+		) {
+			return { id: ev.id, text: ev.text };
+		}
+	}
+	return null;
+}
+
+function VoiceReplyControlsImpl({
+	events,
+	streamingIds,
+	mobile,
+	agentId,
+}: {
+	events: readonly VoiceTranscriptEvent[];
+	streamingIds: ReadonlySet<string>;
+	mobile: boolean;
+	agentId: string;
+}) {
+	const supported = speechSupported();
+	const prefs = voicePrefs.value;
+	const speaking = speechPlayer.speaking.value;
+	const latest = useMemo(() => latestAssistantText(events), [events]);
+	const latestId = latest?.id ?? null;
+	const isLatestStreaming = latestId ? streamingIds.has(latestId) : false;
+
+	const seenId = useRef<string | null>(null);
+	const initializedAgent = useRef<string | null>(null);
+
+	useEffect(() => {
+		if (initializedAgent.current !== agentId) {
+			initializedAgent.current = agentId;
+			seenId.current = latestId;
+			speechPlayer.stop();
+		}
+	}, [agentId, latestId]);
+
+	useEffect(() => () => speechPlayer.stop(), []);
+
+	useEffect(() => {
+		if (!latest || isLatestStreaming) return;
+		if (seenId.current === latest.id) return;
+		seenId.current = latest.id;
+		if (prefs.autoSpeak && supported) {
+			speechPlayer.speak(latest.text);
+		}
+	}, [latest, isLatestStreaming, prefs.autoSpeak, supported]);
+
+	if (!supported) return null;
+
+	return (
+		<div
+			className={`voice-bar${mobile ? " is-mobile" : ""}`}
+			role="group"
+			aria-label="Voice replies"
+		>
+			<button
+				type="button"
+				className={`voice-pill${prefs.autoSpeak ? " is-on" : ""}`}
+				data-voice-tts
+				aria-pressed={prefs.autoSpeak}
+				aria-label={prefs.autoSpeak ? "Auto-speak replies on" : "Speak replies"}
+				onClick={() => {
+					const next = !prefs.autoSpeak;
+					setVoicePrefs({ autoSpeak: next });
+					if (!next) speechPlayer.stop();
+				}}
+			>
+				{prefs.autoSpeak ? (
+					<Volume2Icon aria-hidden="true" />
+				) : (
+					<VolumeXIcon aria-hidden="true" />
+				)}
+				<span>{mobile ? "Auto-speak" : "Speak replies"}</span>
+			</button>
+			{speaking ? (
+				<button
+					type="button"
+					className="voice-pill is-speaking"
+					aria-label="Stop speaking"
+					onClick={() => speechPlayer.stop()}
+				>
+					<SquareIcon aria-hidden="true" />
+					<span>Stop speaking</span>
+				</button>
+			) : (
+				latest && (
+					<button
+						type="button"
+						className="voice-pill"
+						aria-label="Read last reply"
+						onClick={() => speechPlayer.speak(latest.text)}
+					>
+						<Volume2Icon aria-hidden="true" />
+						<span>{mobile ? "Read reply" : "Read last reply"}</span>
+					</button>
+				)
+			)}
+		</div>
+	);
+}
+
+export const VoiceReplyControls = observer(VoiceReplyControlsImpl);
+
+function useAvailableVoices(): SpeechVoiceLike[] {
+	const [voices, setVoices] = useState<SpeechVoiceLike[]>(() =>
+		speechPlayer.listVoices(),
+	);
+	useEffect(() => {
+		const synth = globalThis.speechSynthesis;
+		if (!synth || typeof synth.addEventListener !== "function") return;
+		const refresh = () => setVoices(speechPlayer.listVoices());
+		refresh();
+		synth.addEventListener("voiceschanged", refresh);
+		return () => synth.removeEventListener("voiceschanged", refresh);
+	}, []);
+	return voices;
+}
+
+function VoiceSettingsDesktopImpl() {
+	const supported = speechSupported();
+	const prefs = voicePrefs.value;
+	const speaking = speechPlayer.speaking.value;
+	const voices = useAvailableVoices();
+
+	if (!supported) {
+		return (
+			<p className="d-set-desc">
+				Speech synthesis is unavailable in this browser. Composer microphone
+				dictation still works wherever speech recognition is supported.
+			</p>
+		);
+	}
+
+	return (
+		<ul className="d-card d-set-card">
+			<li className="d-set-row">
+				<span className="d-set-text">
+					<span className="d-set-label">Speak replies aloud</span>
+					<span className="d-set-help">
+						Automatically read new completed agent replies using browser speech
+						synthesis. Saved on this device.
+					</span>
+				</span>
+				<input
+					type="checkbox"
+					role="switch"
+					className="d-switch"
+					aria-label="Speak replies aloud"
+					aria-checked={prefs.autoSpeak}
+					checked={prefs.autoSpeak}
+					onChange={(e) => {
+						const checked = e.currentTarget.checked;
+						setVoicePrefs({ autoSpeak: checked });
+						if (!checked) speechPlayer.stop();
+					}}
+				/>
+			</li>
+			<li className="d-set-row">
+				<span className="d-set-label">Speech speed</span>
+				<div className="d-seg" role="radiogroup" aria-label="Speech speed">
+					{RATES.map((rate) => (
+						<button
+							type="button"
+							key={rate}
+							role="radio"
+							aria-checked={prefs.rate === rate}
+							onClick={() => setVoicePrefs({ rate })}
+						>
+							{rate}×
+						</button>
+					))}
+				</div>
+			</li>
+			{voices.length > 0 && (
+				<li className="d-set-row">
+					<span className="d-set-label">Voice</span>
+					<select
+						className="d-input voice-select"
+						aria-label="Voice"
+						value={prefs.voiceURI}
+						onChange={(e) => setVoicePrefs({ voiceURI: e.currentTarget.value })}
+					>
+						<option value="">System default</option>
+						{voices.map((v) => (
+							<option key={v.voiceURI} value={v.voiceURI}>
+								{v.name} ({v.lang})
+							</option>
+						))}
+					</select>
+				</li>
+			)}
+			<li className="d-set-row">
+				<span className="d-set-text">
+					<span className="d-set-label">Voice playback</span>
+					<span className="d-set-help">
+						Preview your current speed and voice selection.
+					</span>
+				</span>
+				<button
+					type="button"
+					className="d-btn sm"
+					onClick={() =>
+						speaking
+							? speechPlayer.stop()
+							: void speechPlayer.speak("Pulsar voice is ready.")
+					}
+				>
+					{speaking ? "Stop" : "Test voice"}
+				</button>
+			</li>
+		</ul>
+	);
+}
+
+function VoiceSettingsPhoneImpl() {
+	const supported = speechSupported();
+	const prefs = voicePrefs.value;
+	const speaking = speechPlayer.speaking.value;
+	const voices = useAvailableVoices();
+
+	if (!supported) {
+		return (
+			<p className="voice-set-note">
+				Speech synthesis is unavailable in this browser.
+			</p>
+		);
+	}
+
+	return (
+		<div className="voice-set-phone">
+			<label className="voice-set-row">
+				<span>Speak replies aloud</span>
+				<input
+					type="checkbox"
+					role="switch"
+					aria-label="Speak replies aloud"
+					aria-checked={prefs.autoSpeak}
+					checked={prefs.autoSpeak}
+					onChange={(e) => {
+						const checked = e.currentTarget.checked;
+						setVoicePrefs({ autoSpeak: checked });
+						if (!checked) speechPlayer.stop();
+					}}
+				/>
+			</label>
+			<div className="voice-set-row">
+				<span>Speed</span>
+				<div
+					className="voice-rate-row"
+					role="radiogroup"
+					aria-label="Speech speed"
+				>
+					{RATES.map((rate) => (
+						<button
+							type="button"
+							key={rate}
+							role="radio"
+							aria-checked={prefs.rate === rate}
+							className={`voice-pill${prefs.rate === rate ? " is-on" : ""}`}
+							onClick={() => setVoicePrefs({ rate })}
+						>
+							{rate}×
+						</button>
+					))}
+				</div>
+			</div>
+			{voices.length > 0 && (
+				<label className="voice-set-row">
+					<span>Voice</span>
+					<select
+						className="voice-select"
+						aria-label="Voice"
+						value={prefs.voiceURI}
+						onChange={(e) => setVoicePrefs({ voiceURI: e.currentTarget.value })}
+					>
+						<option value="">System default</option>
+						{voices.map((v) => (
+							<option key={v.voiceURI} value={v.voiceURI}>
+								{v.name} ({v.lang})
+							</option>
+						))}
+					</select>
+				</label>
+			)}
+			<div className="voice-set-row">
+				<span>Preview</span>
+				<button
+					type="button"
+					className="voice-pill"
+					onClick={() =>
+						speaking
+							? speechPlayer.stop()
+							: void speechPlayer.speak("Pulsar voice is ready.")
+					}
+				>
+					{speaking ? "Stop" : "Test voice"}
+				</button>
+			</div>
+		</div>
+	);
+}
+
+export const VoiceSettingsDesktop = observer(VoiceSettingsDesktopImpl);
+export const VoiceSettingsPhone = observer(VoiceSettingsPhoneImpl);

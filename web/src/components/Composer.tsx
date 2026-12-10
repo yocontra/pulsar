@@ -1,5 +1,5 @@
 import { ArrowUpIcon, PlusIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { receiptLabel } from "../../../src/receipt-label.ts";
 import { ApiError, api, ProveCancelled } from "../api/client.ts";
 import type {
@@ -22,6 +22,7 @@ import {
 	ComposerActionsProvider,
 	useComposerActions,
 } from "../lib/composer-menu.tsx";
+import { takePendingDeepLink } from "../lib/deeplink.ts";
 import { num, plural, RECEIPT_WORDS, sentence } from "../lib/format.ts";
 import { useInFlight } from "../lib/inflight.ts";
 import { lazy } from "../lib/lazy.tsx";
@@ -219,6 +220,8 @@ interface ComposerProps {
 	 * carries Delivered / Read / Replied, and the composer only failures.
 	 */
 	bubbleReceipts?: boolean;
+	/** Optional controls rendered at the top edge inside the composer dock. */
+	header?: ReactNode;
 }
 
 function ComposerImpl({
@@ -235,6 +238,7 @@ function ComposerImpl({
 	viaParent = false,
 	busySteer,
 	bubbleReceipts = false,
+	header,
 }: ComposerProps) {
 	const [hasText, setHasText] = useState(false);
 	const [priority, setPriority] = useState<Priority>(defaultPriority);
@@ -252,6 +256,7 @@ function ComposerImpl({
 	const [ran, setRan] = useState<{ command: string; detail?: string } | null>(
 		null,
 	);
+	const [deepLinkNotice, setDeepLinkNotice] = useState(false);
 	/** The send that failed (same client id), for Retry. */
 	const [failed, setFailed] = useState<SendRequest | null>(null);
 	const [last, setLast] = useState<{
@@ -275,7 +280,23 @@ function ComposerImpl({
 		() => ComposerDraft.open(key, target.kind === "ids" ? null : legacyKey),
 		[key, legacyKey, target.kind],
 	);
+	const targetAgentId = target.kind === "agent" ? target.agent.id : null;
+	const targetSelector = target.kind === "selector" ? target.selector : null;
+	const prevResetKey = useRef(key);
 	const active = useRef<ComposerDraft | null>(null);
+	useEffect(() => {
+		if (prevResetKey.current !== key) {
+			prevResetKey.current = key;
+			setDeepLinkNotice(false);
+		}
+		setPhase("idle");
+		setDry(null);
+		setLast(null);
+		setError(null);
+		setFailed(null);
+		setRan(null);
+		setPriority(defaultPriority);
+	}, [key]);
 	useEffect(() => {
 		const field = ta.current;
 		if (!field) return;
@@ -301,30 +322,38 @@ function ComposerImpl({
 		openComposers.set(key, open);
 		field.value = draft.text;
 		field.addEventListener("input", sync);
+		const applyPendingDeepLink = () => {
+			const staged = takePendingDeepLink({
+				keys: [key, legacyKey],
+				agentId: targetAgentId,
+				selector: targetSelector,
+			});
+			if (!staged) return;
+			field.value = staged;
+			draft.text = staged;
+			draft.checkpoint();
+			setDeepLinkNotice(true);
+			field.focus();
+		};
+		applyPendingDeepLink();
 		field.dispatchEvent(new Event("input", { bubbles: true }));
+		addEventListener("pulsar:deeplink", applyPendingDeepLink);
 		const unwatch = draft.watch(() => draft.checkpoint());
 		return () => {
+			removeEventListener("pulsar:deeplink", applyPendingDeepLink);
 			field.removeEventListener("input", sync);
 			unwatch();
 			if (active.current === draft) active.current = null;
 			if (openComposers.get(key) === open) openComposers.delete(key);
 		};
-	}, [draft, key, target.kind]);
+	}, [draft, key, legacyKey, target.kind, targetAgentId, targetSelector]);
 
 	const accept = (revision: string) => {
+		setDeepLinkNotice(false);
 		openComposers.get(key)?.accept(revision);
 		draft.accept(revision);
 	};
 
-	useEffect(() => {
-		setPhase("idle");
-		setDry(null);
-		setLast(null);
-		setError(null);
-		setFailed(null);
-		setRan(null);
-		setPriority(defaultPriority);
-	}, [key]);
 	useEffect(() => {
 		if (autofocus) ta.current?.focus();
 	}, [key, autofocus]);
@@ -629,8 +658,43 @@ function ComposerImpl({
 		</ComposerActionsProvider>
 	) : null;
 
+	const clearDeepLinkDraft = () => {
+		setDeepLinkNotice(false);
+		const field = ta.current;
+		if (field) {
+			field.value = "";
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+		}
+		draft.text = "";
+		draft.clear();
+	};
+
+	const deepLinkBanner = deepLinkNotice ? (
+		<div className="composer-deeplink" role="status" data-deeplink-banner>
+			<span>Prefilled from link — review before sending</span>
+			<span className="composer-deeplink-actions">
+				<button
+					type="button"
+					className="composer-deeplink-btn"
+					onClick={clearDeepLinkDraft}
+				>
+					Clear
+				</button>
+				<button
+					type="button"
+					className="composer-deeplink-btn"
+					onClick={() => setDeepLinkNotice(false)}
+				>
+					Dismiss
+				</button>
+			</span>
+		</div>
+	) : null;
+
 	return (
 		<div className={`composer${compact ? " m-composer" : ""}`}>
+			{header}
+			{deepLinkBanner}
 			{compact && showTiming && (
 				<PriorityPicker
 					value={priority}

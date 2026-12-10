@@ -45,11 +45,11 @@ const BUDGETS: Record<string, number> = {
 	PhoneApp: 185 * 1024,
 	DesktopApp: 130 * 1024,
 };
-// All of dist/web, uncompressed (measured 9.00 MB with M1 control + styles).
-const PACKAGE_BYTES = 9.2 * 1024 * 1024;
-// Measured 434 unpacked files with lazy AgentControlPanels chunk and M1 additions.
-const PACKAGE_FILES = 440;
-const SIDECAR_BYTES = 4.1 * 1024 * 1024;
+// All of dist/web, uncompressed (measured ~9.18 MB with M8 lazy chunks & styles).
+const PACKAGE_BYTES = 9.3 * 1024 * 1024;
+// Measured ~432 unpacked files with lazy WelcomeCard, keybindings, voice, and deeplink chunks.
+const PACKAGE_FILES = 445;
+const SIDECAR_BYTES = 4.2 * 1024 * 1024;
 const problems: string[] = [];
 
 const all = walk(DIST);

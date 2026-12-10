@@ -33,6 +33,11 @@ import { useSessionNotice } from "./use-session-notice.ts";
 import { useTranscriptWindow } from "./use-transcript-window.tsx";
 
 const TerminalCard = lazy(() => import("../approval/TerminalCard.tsx"));
+const VoiceReplyControls = lazy(() =>
+	import("../features/voice/voice.tsx").then((m) => ({
+		default: m.VoiceReplyControls,
+	})),
+);
 
 function SessionViewImpl({
 	id,
@@ -247,6 +252,16 @@ function SessionViewImpl({
 					placeholder={mobile ? "Message" : `Message ${agent.name}…`}
 					autofocus={!mobile}
 					bubbleReceipts={agent.hasTranscript && available}
+					header={
+						<Suspense fallback={null}>
+							<VoiceReplyControls
+								events={windowed}
+								streamingIds={streaming}
+								mobile={mobile}
+								agentId={agent.id}
+							/>
+						</Suspense>
+					}
 				/>
 			)}
 		</section>

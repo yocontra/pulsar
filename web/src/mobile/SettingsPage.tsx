@@ -48,6 +48,12 @@ const IntegrationsSection = lazy(
 	() => import("../settings/IntegrationsSection.tsx"),
 );
 
+const VoiceSettingsPhone = lazy(() =>
+	import("../features/voice/voice.tsx").then((m) => ({
+		default: m.VoiceSettingsPhone,
+	})),
+);
+
 async function confirm(
 	header: string,
 	sub: string,
@@ -321,6 +327,22 @@ function SettingsPageImpl() {
 					</GroupedList>
 				);
 			})}
+
+			<GroupedList title="Voice">
+				<Suspense
+					fallback={
+						<ValueRow
+							title={
+								<span className="p-li-muted">Loading voice settings…</span>
+							}
+						/>
+					}
+				>
+					<div className="p-3">
+						<VoiceSettingsPhone />
+					</div>
+				</Suspense>
+			</GroupedList>
 
 			<GroupedList title="Agent Control">
 				<Suspense

@@ -12,6 +12,17 @@ import {
 	type RecognitionResultEvent,
 	recognitionCtor,
 } from "../src/features/voice/dictation.ts";
+import {
+	clampSpeechRate,
+	MAX_SPEECH_CHARS,
+	type SpeechHost,
+	SpeechPlayer,
+	type SpeechUtteranceLike,
+	setVoicePrefs,
+	speechSupported,
+	stripMarkdownForSpeech,
+	voicePrefs,
+} from "../src/features/voice/speech.ts";
 
 class FakeRecognition implements Recognition {
 	static last: FakeRecognition | null = null;
@@ -235,7 +246,83 @@ describe("dictation", () => {
 		expect(errorText("network")?.message).toBe(
 			"Dictation needs a network connection",
 		);
-		expect(errorText("no-speech")?.message).toBe("Didn't hear anything");
+		expect(errorText("language-not-supported")?.message).toBe(
+			"Dictation doesn't support this language",
+		);
 		expect(errorText("something-new")?.message).toBe("Dictation stopped");
+	});
+});
+
+describe("TTS spoken replies", () => {
+	test("strips markdown syntax and caps overly long replies", () => {
+		const raw = [
+			"## Summary",
+			"Fixed [the router](https://example.com) & `auth.ts`.",
+			"```ts",
+			"const secret = 42;",
+			"```",
+			"- **Done**: all tests pass.",
+		].join("\n");
+		const spoken = stripMarkdownForSpeech(raw);
+		expect(spoken).toBe(
+			"Summary Fixed the router & auth.ts. code block Done: all tests pass.",
+		);
+		const huge = "word ".repeat(1000);
+		expect(stripMarkdownForSpeech(huge).length).toBeLessThanOrEqual(
+			MAX_SPEECH_CHARS,
+		);
+	});
+
+	test("SpeechPlayer speaks, updates speaking signal, clamps rate, and stops", () => {
+		const spoken: SpeechUtteranceLike[] = [];
+		let cancelled = 0;
+		class FakeUtterance implements SpeechUtteranceLike {
+			rate = 1;
+			voice = null;
+			onstart: (() => void) | null = null;
+			onend: (() => void) | null = null;
+			onerror: (() => void) | null = null;
+			constructor(public text: string) {}
+		}
+		const host: SpeechHost = {
+			SpeechSynthesisUtterance: FakeUtterance,
+			speechSynthesis: {
+				speak: (u) => {
+					spoken.push(u);
+				},
+				cancel: () => {
+					cancelled++;
+				},
+				getVoices: () => [
+					{ voiceURI: "en-US-samantha", name: "Samantha", lang: "en-US" },
+				],
+			},
+		};
+
+		expect(speechSupported(host)).toBe(true);
+		expect(speechSupported({})).toBe(false);
+		expect(clampSpeechRate(3)).toBe(1.75);
+		expect(clampSpeechRate(0.2)).toBe(0.75);
+
+		setVoicePrefs({ autoSpeak: true, rate: 1.25, voiceURI: "en-US-samantha" });
+		expect(voicePrefs.value.autoSpeak).toBe(true);
+
+		const player = new SpeechPlayer(() => host);
+		expect(player.speaking.value).toBe(false);
+		expect(player.speak("**Hello** `world`")).toBe(true);
+		expect(player.speaking.value).toBe(true);
+		expect(spoken).toHaveLength(1);
+		expect(spoken[0]!.text).toBe("Hello world");
+		expect(spoken[0]!.rate).toBe(1.25);
+		expect(spoken[0]!.voice?.voiceURI).toBe("en-US-samantha");
+
+		spoken[0]!.onend?.();
+		expect(player.speaking.value).toBe(false);
+
+		expect(player.speak("Second reply")).toBe(true);
+		expect(player.speaking.value).toBe(true);
+		player.stop();
+		expect(player.speaking.value).toBe(false);
+		expect(cancelled).toBeGreaterThanOrEqual(2);
 	});
 });

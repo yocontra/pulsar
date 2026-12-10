@@ -7,16 +7,29 @@ import {
 	WifiOffIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FailureKind } from "../api/client.ts";
 import { groupAttention } from "../approval/attention.ts";
 import { Kbd } from "../ds/index.ts";
+import { copyText } from "../lib/clipboard.ts";
 import { age, plural, rollupOf } from "../lib/format.ts";
+import {
+	bindingFor,
+	customKeybindings,
+	eventToBinding,
+	hasCustomBindings,
+	isCustomBinding,
+	resetAllBindings,
+	resetBinding,
+	SHORTCUTS,
+	type ShortcutActionId,
+	setBinding,
+} from "../lib/keybindings.ts";
 import { offlineCopy } from "../lib/reach.ts";
 import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
 import { attention, hello, lastKnown, retry } from "../lib/store.ts";
-import { showPalette, showSettings } from "./chrome.tsx";
+import { showHelp, showPalette, showSettings } from "./chrome.tsx";
 import { NeedsRow } from "./desktop/Home.tsx";
 import { Layer } from "./desktop/Layer.tsx";
 
@@ -179,6 +192,24 @@ function FirstRunImpl({ onQr }: { onQr: () => void }) {
 					<button
 						className="d-btn"
 						type="button"
+						onClick={() =>
+							void copyText("npx pulsar setup", "Copied setup command")
+						}
+					>
+						Copy setup command
+					</button>
+					<button
+						className="d-btn"
+						type="button"
+						onClick={() => {
+							showHelp.value = true;
+						}}
+					>
+						Shortcuts
+					</button>
+					<button
+						className="d-btn"
+						type="button"
 						onClick={() => {
 							showSettings.value = true;
 						}}
@@ -281,23 +312,20 @@ function NeedsListImpl(_: { mobile: boolean }) {
 	);
 }
 
-/** Shortcut groups: each entry is the key combos (alternatives) and what it does. */
-const KEYS: [string, [string[][], string][]][] = [
+/** Fixed navigation/tree shortcuts not customized per-action. */
+const STATIC_SHORTCUTS: [string, [string[][], string][]][] = [
 	[
 		"Anywhere",
 		[
-			[[["mod", "K"]], "Search or ask"],
-			[[["mod", "shift", "B"]], "Broadcast"],
-			[[["mod", "alt", "N"]], "New agent"],
-			[[["N"]], "Next agent waiting on you"],
-			[[["?"]], "Keyboard shortcuts"],
+			[[["mod", "1..9"]], "Jump to pane or agent"],
+			[[["mod", "0"]], "Go to Home"],
+			[[["shift", "F6"]], "Cycle focus backward"],
 			[[["esc"]], "Close or go back"],
 		],
 	],
 	[
 		"Sidebar",
 		[
-			[[["/"]], "Filter"],
 			[[["J"], ["K"]], "Move down, up"],
 			[[["H"], ["L"]], "Collapse, expand"],
 			[[["enter"]], "Open"],
@@ -305,36 +333,132 @@ const KEYS: [string, [string[][], string][]][] = [
 			[[["B"]], "Message the selection"],
 		],
 	],
-	[
-		"Agent",
-		[
-			[[["mod", "enter"]], "Send"],
-			[[["mod", "."]], "Stop the current turn"],
-		],
-	],
+	["Agent & Panes", [[[["mod", "enter"]], "Send message"]]],
 ];
 
 function HelpImpl({ onClose }: { onClose: () => void }) {
+	const [capturing, setCapturing] = useState<ShortcutActionId | null>(null);
+	// Touch reactive signal so remapped keys re-render immediately.
+	void customKeybindings.value;
+	const hasCustom = hasCustomBindings();
+	const groups: Array<"Anywhere" | "Sidebar" | "Agent & Panes"> = [
+		"Anywhere",
+		"Sidebar",
+		"Agent & Panes",
+	];
+
+	useEffect(() => {
+		if (!capturing) return;
+		const onKey = (e: KeyboardEvent) => {
+			e.preventDefault();
+			e.stopPropagation();
+			if (e.key === "Escape") {
+				setCapturing(null);
+				return;
+			}
+			const combo = eventToBinding(e);
+			if (!combo) return;
+			setBinding(capturing, combo);
+			setCapturing(null);
+		};
+		addEventListener("keydown", onKey, true);
+		return () => removeEventListener("keydown", onKey, true);
+	}, [capturing]);
+
 	return (
-		<Layer title="Keyboard shortcuts" onClose={onClose} className="d-help">
-			<div className="d-pop-body d-help-body">
-				{KEYS.map(([group, keys]) => (
-					<section key={group} className="d-help-group">
-						<h3>{group}</h3>
-						<dl>
-							{keys.map(([combos, d]) => (
-								<div key={d} className="d-help-row">
-									<dt>{d}</dt>
-									<dd>
-										{combos.map((c) => (
-											<Kbd key={c.join("+")} keys={c} spoken />
-										))}
-									</dd>
-								</div>
-							))}
-						</dl>
-					</section>
-				))}
+		<Layer
+			title="Keyboard shortcuts"
+			onClose={onClose}
+			className="d-help"
+			onEscape={() => {
+				if (!capturing) return false;
+				setCapturing(null);
+				return true;
+			}}
+		>
+			<div className="d-pop-body">
+				<div className="d-help-headbar">
+					<span className="d-help-note">
+						Click <strong>Remap</strong> on an action, then press your new key
+						combo.
+					</span>
+					{hasCustom && (
+						<button
+							type="button"
+							className="d-btn sm"
+							onClick={() => resetAllBindings()}
+						>
+							Reset defaults
+						</button>
+					)}
+				</div>
+				<div className="d-help-body">
+					{groups.map((group) => {
+						const remappable = SHORTCUTS.filter((s) => s.group === group);
+						const staticRows =
+							STATIC_SHORTCUTS.find(([g]) => g === group)?.[1] ?? [];
+						return (
+							<section key={group} className="d-help-group">
+								<h3>{group}</h3>
+								<dl>
+									{remappable.map((s) => {
+										const keys = bindingFor(s.id);
+										const active = capturing === s.id;
+										const custom = isCustomBinding(s.id);
+										return (
+											<div key={s.id} className="d-help-row">
+												<dt>{s.label}</dt>
+												<dd>
+													{active ? (
+														<span className="d-help-capture" role="status">
+															Press keys…
+														</span>
+													) : keys.length > 0 ? (
+														<Kbd keys={keys} spoken />
+													) : (
+														<span className="d-help-unbound">Unbound</span>
+													)}
+													<button
+														type="button"
+														className={`d-btn ghost sm d-help-remap${active ? " is-active" : ""}`}
+														aria-label={
+															active
+																? `Cancel remap for ${s.label}`
+																: `Remap ${s.label}`
+														}
+														onClick={() => setCapturing(active ? null : s.id)}
+													>
+														{active ? "Cancel" : "Remap"}
+													</button>
+													{custom && !active && (
+														<button
+															type="button"
+															className="d-btn ghost sm d-help-reset"
+															aria-label={`Reset ${s.label} shortcut`}
+															onClick={() => resetBinding(s.id)}
+														>
+															Reset
+														</button>
+													)}
+												</dd>
+											</div>
+										);
+									})}
+									{staticRows.map(([combos, d]) => (
+										<div key={d} className="d-help-row">
+											<dt>{d}</dt>
+											<dd>
+												{combos.map((c) => (
+													<Kbd key={c.join("+")} keys={c} spoken />
+												))}
+											</dd>
+										</div>
+									))}
+								</dl>
+							</section>
+						);
+					})}
+				</div>
 			</div>
 		</Layer>
 	);
