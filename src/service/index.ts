@@ -54,6 +54,7 @@ import {
 } from "../machine.ts";
 import { stateDir } from "../paths.ts";
 import { nativeProvider, type PresenceProvider } from "../presence/native.ts";
+import { pidAlive } from "../processes.ts";
 import { fail, RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import { isAutoTag } from "../tags.ts";
@@ -458,9 +459,24 @@ export class PulsarService {
 		this.mailbox.rooms = this.rooms;
 		this.lanes = new LanesService({
 			store: this.store,
+			isOwnerAlive: (ownerId) => {
+				if (ownerId === OPERATOR_ID || ownerId.startsWith("user:")) return true;
+				const a = this.registry.find(ownerId);
+				if (!a || a.status === "gone") return false;
+				if (a.pid && !pidAlive(a.pid)) {
+					this.registry.markGone(a);
+					return false;
+				}
+				return true;
+			},
 			onEvent: (ev) => {
 				this.events.emit("lane", ev);
-				this.waiters.takeLane(ev.slug, ev.action, ev.taskId);
+				this.waiters.takeLane(
+					ev.slug,
+					ev.action,
+					ev.taskId,
+					this.lanes.laneWaitState(ev.slug),
+				);
 			},
 			onRoomNotice: (roomSlug, body) => {
 				void this.rooms
@@ -575,6 +591,9 @@ export class PulsarService {
 			this.waiters.resolveChildrenGone(agent.id);
 			this.subagents.parentGone(agent);
 			this.deliveries.gone(agent);
+			if (!this.stopped && !this.registry.closed) {
+				this.lanes.reclaimOwner(agent.id, "disconnected / gone");
+			}
 		};
 		const onRelayBack = (label: string, run: () => Promise<unknown>) => {
 			void run().catch((error) => {
@@ -2761,7 +2780,8 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 			p.goal !== undefined ||
 			p.kind !== undefined ||
 			p.members !== undefined ||
-			p.pinned !== undefined;
+			p.pinned !== undefined ||
+			p.wake !== undefined;
 		return s.mailbox.send(claudeChild ?? s.registry.sender(caller), {
 			to: String(p.to ?? ""),
 			body: String(p.body ?? ""),
@@ -2784,6 +2804,7 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 									: undefined,
 							members: optStrs(p.members),
 							pinned: optBool(p.pinned),
+							wake: p.wake === true ? true : undefined,
 						}),
 					}
 				: {}),

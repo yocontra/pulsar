@@ -12,6 +12,7 @@ interface Waiter {
 	target?: string;
 	child?: Agent;
 	scope?: string | null;
+	laneMode?: "any" | "ready" | "done";
 	resolve: (value: unknown) => void;
 	timer: NodeJS.Timeout;
 	onClose: () => void;
@@ -34,6 +35,7 @@ export class Waiters {
 		timeoutMs: number,
 		child?: Agent,
 		scope?: string | null,
+		laneMode?: "any" | "ready" | "done",
 	): Promise<unknown> {
 		if (this.closed || caller.closed.aborted)
 			return Promise.resolve({ event: "closed" });
@@ -44,6 +46,7 @@ export class Waiters {
 				kind,
 				...defined({ target, child }),
 				scope,
+				...(laneMode ? { laneMode } : {}),
 				resolve,
 				timer: setTimeout(
 					() => this.settle(waiter, { event: "timeout" }),
@@ -180,19 +183,36 @@ export class Waiters {
 		return count;
 	}
 
-	/** Wakes every live `wait` listening on `lane:<slug>`. */
-	takeLane(slug: string, action: string, taskId?: string): number {
+	/** Wakes every live `wait` listening on `lane:<slug>` matching its readiness mode. */
+	takeLane(
+		slug: string,
+		action: string,
+		taskId?: string,
+		state?: { readyCount: number; terminal: boolean },
+	): number {
 		let count = 0;
 		for (const w of [...this.waiters]) {
-			if (w.kind === "lane" && w.target === slug && !w.caller.closed.aborted) {
-				this.settle(w, {
-					event: "lane",
-					lane: `lane:${slug}`,
-					action,
-					...(taskId ? { taskId } : {}),
-				});
-				count++;
+			if (w.kind !== "lane" || w.target !== slug || w.caller.closed.aborted)
+				continue;
+			const mode = w.laneMode ?? "any";
+			let wakeAction = action;
+			if (mode === "done") {
+				if (!state?.terminal) continue;
+				wakeAction = "completed";
+			} else if (mode === "ready") {
+				if (state) {
+					if (state.readyCount > 0) wakeAction = "ready";
+					else if (state.terminal) wakeAction = "completed";
+					else continue;
+				}
 			}
+			this.settle(w, {
+				event: "lane",
+				lane: `lane:${slug}`,
+				action: wakeAction,
+				...(taskId ? { taskId } : {}),
+			});
+			count++;
 		}
 		return count;
 	}

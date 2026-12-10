@@ -449,4 +449,116 @@ describe("Bus rooms, swarm boards, committee & advisor", () => {
 			listAll.items.some((r) => r.slug === comm.room.slug && r.archived),
 		).toBe(true);
 	});
+
+	test("room wait defaults to after_now=true, supports since_seq and wake=true, and bare inbox summarizes rooms", async () => {
+		const { daemon, cleanup } = await startDaemon();
+		cleanups.push(async () => {
+			await daemon.stop();
+			cleanup();
+		});
+
+		const coord = await agentClient(
+			registration({ sessionId: "rm-coord", name: "coord", harness: "claude" }),
+		);
+		const sleeper = await agentClient(
+			registration({
+				sessionId: "rm-sleeper",
+				name: "sleeper",
+				harness: "codex",
+			}),
+		);
+		const newcomer = await agentClient(
+			registration({
+				sessionId: "rm-newcomer",
+				name: "newcomer",
+				harness: "opencode",
+			}),
+		);
+		cleanups.push(() => {
+			coord.client.close();
+			sleeper.client.close();
+			newcomer.client.close();
+		});
+
+		const toolsFor = (c: typeof coord) => {
+			const tools = new Map<string, Tool>();
+			registerPulsarTools(
+				(t) => tools.set(t.name, t),
+				async () => ({
+					me: c.agent,
+					call: (m, p) => c.client.call(m, p),
+				}),
+			);
+			return tools;
+		};
+		const coordTools = toolsFor(coord);
+		const sleeperTools = toolsFor(sleeper);
+		const newcomerTools = toolsFor(newcomer);
+
+		// Post stale pinned contract BEFORE wait starts
+		const pinRes = await coordTools.get("send")!.handler(
+			{
+				to: "room:wave0-board",
+				kind: "swarm",
+				title: "Wave 0 Board",
+				pinned: true,
+				body: "CONTRACT v1: stale historical pin",
+			} as never,
+			undefined,
+		);
+		expect(pinRes.content[0]!.text).toContain("Posted #1");
+
+		// Bare inbox() includes room pinned contract summary even with zero direct DMs
+		const newcomerInbox = await newcomerTools
+			.get("inbox")!
+			.handler({} as never, undefined);
+		const inboxText = newcomerInbox.content[0]!.text;
+		expect(inboxText).toContain("Rooms with updates/pins:");
+		expect(inboxText).toContain("room:wave0-board");
+		expect(inboxText).toContain("1 pinned");
+		expect(inboxText).toContain("CONTRACT v1: stale historical pin");
+
+		// Default wait(for="room:...") ignores pre-existing message #1 and blocks for future post #2
+		let settledEarly = false;
+		const waitFuture = sleeperTools
+			.get("wait")!
+			.handler(
+				{ for: "room:wave0-board", timeout_seconds: 10 } as never,
+				undefined,
+			)
+			.then((res) => {
+				settledEarly = true;
+				return res;
+			});
+		await new Promise((r) => setTimeout(r, 80));
+		expect(settledEarly).toBe(false);
+
+		// Post #2 with wake=true -> reports waking waiting agent and resolves waitFuture with #2
+		const livePost = await coordTools.get("send")!.handler(
+			{
+				to: "room:wave0-board",
+				body: "Live update #2",
+				wake: true,
+			} as never,
+			undefined,
+		);
+		expect(livePost.content[0]!.text).toContain("woke 1 waiting agent");
+
+		const waited = await waitFuture;
+		expect(waited.content[0]!.text).toContain("#2");
+		expect(waited.content[0]!.text).toContain("Live update #2");
+
+		// Explicit since_seq=0 still returns unread history #1 immediately
+		const replay = await newcomerTools.get("wait")!.handler(
+			{
+				for: "room:wave0-board",
+				since_seq: 0,
+				timeout_seconds: 2,
+			} as never,
+			undefined,
+		);
+		expect(replay.content[0]!.text).toContain(
+			"CONTRACT v1: stale historical pin",
+		);
+	}, 20_000);
 });

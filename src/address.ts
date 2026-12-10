@@ -40,7 +40,7 @@ export type WaitTarget =
 	| { kind: "idle"; target: string }
 	| { kind: "reply"; messageId: string }
 	| { kind: "room"; slug: string }
-	| { kind: "lane"; slug: string };
+	| { kind: "lane"; slug: string; mode?: "any" | "ready" | "done" };
 
 const ADDRESS_USAGE =
 	"Use a prefixed address: agent:<name-or-id>, room:<slug>, operator, select:<terms>, lane:<slug>, or schedule:<id>.";
@@ -111,7 +111,7 @@ export function parseAddress(raw: string): BusAddress {
  * - `"message"` (default)
  * - `"idle:agent:<name-or-id>"`
  * - `"reply:<message_id>"`
- * - `"room:<slug>"` / `"lane:<slug>"`
+ * - `"room:<slug>"` / `"lane:<slug>"` / `"lane:<slug>:ready"` / `"lane:<slug>:done"`
  */
 export function parseWaitTarget(raw: string): WaitTarget {
 	const text = raw.trim() || "message";
@@ -131,13 +131,28 @@ export function parseWaitTarget(raw: string): WaitTarget {
 			badAddress(`Invalid wait target "${text}". Use idle:agent:<name-or-id>.`);
 		return { kind: "idle", target: addr.target };
 	}
-	if (text.startsWith("room:") || text.startsWith("lane:")) {
+	if (text.startsWith("room:")) {
 		const addr = parseAddress(text);
 		if (addr.kind === "room") return { kind: "room", slug: addr.slug };
+	}
+	if (text.startsWith("lane:")) {
+		const rest = text.slice(5).trim();
+		const sep = rest.indexOf(":");
+		if (sep > 0) {
+			const slug = rest.slice(0, sep).trim();
+			const suffix = rest.slice(sep + 1).trim();
+			if (SLUG_RE.test(slug) && (suffix === "ready" || suffix === "done")) {
+				return { kind: "lane", slug, mode: suffix };
+			}
+			badAddress(
+				`Invalid lane wait target "${text}". Use lane:<slug>, lane:<slug>:ready, or lane:<slug>:done.`,
+			);
+		}
+		const addr = parseAddress(text);
 		if (addr.kind === "lane") return { kind: "lane", slug: addr.slug };
 	}
 	badAddress(
-		`Invalid wait target "${text}". Use "message", "idle:agent:<name-or-id>", "reply:<message_id>", "room:<slug>", or "lane:<slug>".`,
+		`Invalid wait target "${text}". Use "message", "idle:agent:<name-or-id>", "reply:<message_id>", "room:<slug>", "lane:<slug>", "lane:<slug>:ready", or "lane:<slug>:done".`,
 	);
 }
 

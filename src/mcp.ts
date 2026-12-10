@@ -11,7 +11,10 @@ import {
 	antigravityToolClaim,
 	hostToolClaim,
 } from "./harnesses/acp-tool-scope.ts";
-import { ANTIGRAVITY_SESSION_ID } from "./harnesses/antigravity-ident.ts";
+import {
+	ANTIGRAVITY_SESSION_ID,
+	verifyAntigravityRoot,
+} from "./harnesses/antigravity-ident.ts";
 import { codexToolThreadId } from "./harnesses/codex-ident.ts";
 import { IDENTS, identFor } from "./harnesses/ident.ts";
 import { kiloToolClaim } from "./harnesses/kilo-tool-scope.ts";
@@ -207,6 +210,12 @@ export class Session implements PulsarToolSession {
 	 * its thread later). Once the id appears, say hello again: the daemon moves
 	 * this agent to it, which the harness's push path can reach.
 	 */
+	async adoptSession(sessionId: string) {
+		if (this.registration.sessionId === sessionId) return;
+		this.registration.sessionId = sessionId;
+		await this.hello();
+	}
+
 	async refresh() {
 		const reg = this.registration;
 		if (reg.meta?.acp === "1" || reg.meta?.nativeToolContext === "1") return;
@@ -590,8 +599,19 @@ export async function runMcp() {
 				);
 			if (agy) {
 				await baseSession?.ensure();
-				if (baseSession && !baseSession.registration.sessionId) {
+				if (baseSession && baseSession.registration.sessionId !== root) {
 					await baseSession.refresh();
+				}
+				if (
+					baseSession &&
+					typeof root === "string" &&
+					baseSession.registration.sessionId !== root &&
+					(await verifyAntigravityRoot(
+						baseSession.registration.pid ?? base.pid,
+						root,
+					))
+				) {
+					await baseSession.adoptSession(root);
 				}
 				if (baseSession?.registration.sessionId !== root)
 					throw new Error("Antigravity did not verify the root conversation.");

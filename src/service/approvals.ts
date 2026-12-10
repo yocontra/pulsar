@@ -419,20 +419,30 @@ export class Approvals {
 		const guardrailHit = guardrail.hit;
 		const forceConfirm = guardrailHit?.action === "confirm";
 		if (agent.harness === "antigravity" && !forceConfirm) {
+			let root = agent;
+			const seen = new Set<string>([agent.id]);
+			while (root.meta.subagentOf && !seen.has(root.meta.subagentOf)) {
+				seen.add(root.meta.subagentOf);
+				const next = this.o.registry.get(root.meta.subagentOf);
+				if (!next) break;
+				root = next;
+			}
 			const mode =
 				agent.meta.mode ??
-				(agent.meta.acp === "1"
+				(root !== agent ? root.meta.mode : undefined) ??
+				(root.meta.acp === "1"
 					? null
-					: await recordedAntigravityMode(agent).catch(() => null));
+					: await recordedAntigravityMode(root).catch(() => null));
 			if (mode === "auto") return null;
 			if (mode === "accept-edits" && ANTIGRAVITY_EDIT_TOOLS.has(req.tool)) {
 				const path = antigravityToolPath(req.input);
-				const root = req.cwd ?? agent.cwd;
-				if (path && root && isPathInsideWorkspaces(path, [root], root))
+				const rootCwd = req.cwd ?? agent.cwd;
+				if (path && rootCwd && isPathInsideWorkspaces(path, [rootCwd], rootCwd))
 					return null;
 			}
-			const cached = this.antigravityGrants.get(agent.id);
-			if (cached) {
+			for (const id of seen) {
+				const cached = this.antigravityGrants.get(id);
+				if (!cached) continue;
 				for (const rule of cached) {
 					if (matchesAntigravityRule(rule, req.tool, req.input)) {
 						return {

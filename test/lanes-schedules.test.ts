@@ -654,4 +654,240 @@ describe("lanes, workflows, schedules, HTTP auth, and MCP tools", () => {
 		});
 		expect(seq.warnings).toBeUndefined();
 	});
+
+	test("Wave 0 blocking claim(wait_seconds), no empty-create placeholder, cancelled excluded, status alias, and disconnect auto-requeue", async () => {
+		const { daemon, home, cleanup } = await startDaemon();
+		const clients: Client[] = [];
+		cleanups.push(async () => {
+			for (const c of clients) await c.close().catch(() => {});
+			await daemon.stop();
+			cleanup();
+		});
+
+		const spawnMcp = async (sessionId: string) => {
+			const clientTransport = new StdioClientTransport({
+				command: "node",
+				args: [CLI, "mcp"],
+				cwd: tmpdir(),
+				env: {
+					...(process.env as Record<string, string>),
+					PULSAR_HOME: home,
+					PULSAR_HARNESS: "codex",
+					PULSAR_SESSION_ID: sessionId,
+				},
+				stderr: "ignore",
+			});
+			const client = new Client({ name: "wave0-test", version: "0.0.0" });
+			await client.connect(clientTransport);
+			clients.push(client);
+			return client;
+		};
+
+		const coord = await spawnMcp("w0-coord");
+		const worker1 = await spawnMcp("w0-worker1");
+		const worker2 = await spawnMcp("w0-worker2");
+		await coord.callTool({
+			name: "set_identity",
+			arguments: { name: "coord" },
+		});
+		await worker1.callTool({
+			name: "set_identity",
+			arguments: { name: "worker-1" },
+		});
+		await worker2.callTool({
+			name: "set_identity",
+			arguments: { name: "worker-2" },
+		});
+
+		// P1-4: create without tasks_json leaves an empty 0/0 lane (no placeholder row).
+		const emptyCreate = await coord.callTool({
+			name: "lane",
+			arguments: {
+				action: "create",
+				slug: "wave0-lane",
+				title: "Wave 0 Empty Start",
+				contract: "Contract: Foo interface v1",
+			},
+		});
+		const emptyText = textOf(emptyCreate);
+		expect(emptyText).toContain("0/0 done");
+		expect(emptyText).toContain("No tasks yet.");
+
+		// P0-1: worker-1 blocks in claim(wait_seconds=10) before tasks are added.
+		const blockedClaimPromise = worker1.callTool({
+			name: "lane",
+			arguments: { action: "claim", slug: "wave0-lane", wait_seconds: 10 },
+		});
+		await new Promise((r) => setTimeout(r, 40));
+
+		const added = await coord.callTool({
+			name: "lane",
+			arguments: {
+				action: "add_tasks",
+				slug: "wave0-lane",
+				tasks_json: JSON.stringify([
+					{ id: "types", title: "Lock shared types", priority: 10 },
+					{
+						id: "impl",
+						title: "Implement core",
+						deps: ["types"],
+						priority: 5,
+					},
+					{ id: "drop", title: "Obsolete slice", priority: 1 },
+				]),
+			},
+		});
+		expect(textOf(added)).toContain("0/3 done");
+
+		const firstClaim = await blockedClaimPromise;
+		expect(textOf(firstClaim)).toContain("Claimed types: Lock shared types");
+		expect(textOf(firstClaim)).toContain("Contract: Foo interface v1");
+
+		// Cancel obsolete task and verify status alias excludes it from total denominator.
+		await coord.callTool({
+			name: "lane",
+			arguments: { action: "cancel", task_id: "drop" },
+		});
+		const statusRes = await coord.callTool({
+			name: "lane",
+			arguments: { action: "status", slug: "wave0-lane" },
+		});
+		const statusText = textOf(statusRes);
+		expect(statusText).toContain("0/2 done, 1 claimed, 1 pending, 1 cancelled");
+
+		// P0-2: immediate claim while all ready work is leased returns structured diagnostics.
+		const miss = await worker2.callTool({
+			name: "lane",
+			arguments: { action: "claim", slug: "wave0-lane" },
+		});
+		const missText = textOf(miss);
+		expect(missText).toContain("[lane_status=all_claimed]");
+		expect(missText).toContain("Active claims:");
+		expect(missText).toContain("types (Lock shared types): owner=worker-1");
+		expect(missText).toContain("Blocked tasks:");
+		expect(missText).toContain("impl (Implement core): waiting on [types]");
+
+		// P0-3 + P0-1: worker-2 waits in blocking claim; closing worker-1 auto-requeues and wakes worker-2.
+		const waitRequeuePromise = worker2.callTool({
+			name: "lane",
+			arguments: { action: "claim", slug: "wave0-lane", wait_seconds: 10 },
+		});
+		await new Promise((r) => setTimeout(r, 50));
+		await worker1.close();
+
+		const rescuedClaim = await waitRequeuePromise;
+		const rescuedText = textOf(rescuedClaim);
+		expect(rescuedText).toContain(
+			"Claimed types: Lock shared types (attempt 2/3)",
+		);
+
+		// Complete with commit_sha + branch + long result + claim_next=true.
+		const longSummary =
+			"Exported shared Foo types and verified strict tsc compilation cleanly across downstream dependents without any errors.";
+		const completedTypes = await worker2.callTool({
+			name: "lane",
+			arguments: {
+				action: "complete",
+				task_id: "types",
+				result: longSummary,
+				commit_sha: "abc1234def",
+				branch: "feat/wave0",
+				claim_next: true,
+			},
+		});
+		const compText = textOf(completedTypes);
+		expect(compText).toContain("Completed types:");
+		expect(compText).toContain("Claimed impl:");
+		expect(compText).toContain("[branch=feat/wave0 commit=abc1234def]");
+
+		// Non-truncated result in status output (P1-6).
+		const fullStatus = textOf(
+			await coord.callTool({
+				name: "lane",
+				arguments: { action: "status", slug: "wave0-lane" },
+			}),
+		);
+		expect(fullStatus).toContain(longSummary);
+		expect(fullStatus).toContain("updated=");
+
+		// Finish last task, then verify claim(wait_seconds=10) returns immediately with lane_status=completed.
+		await worker2.callTool({
+			name: "lane",
+			arguments: { action: "complete", task_id: "impl", result: "Done!" },
+		});
+		const start = Date.now();
+		const finishedClaim = textOf(
+			await worker2.callTool({
+				name: "lane",
+				arguments: { action: "claim", slug: "wave0-lane", wait_seconds: 10 },
+			}),
+		);
+		expect(Date.now() - start).toBeLessThan(3000);
+		expect(finishedClaim).toContain("[lane_status=completed]");
+		expect(finishedClaim).toContain("Lane completed:");
+	}, 25_000);
+
+	test("wait for=lane:<slug>:ready and lane:<slug>:done resolve on lifecycle transitions", async () => {
+		const { daemon, home, cleanup } = await startDaemon();
+		const clients: Client[] = [];
+		cleanups.push(async () => {
+			for (const c of clients) await c.close().catch(() => {});
+			await daemon.stop();
+			cleanup();
+		});
+
+		const spawnMcp = async (sessionId: string) => {
+			const clientTransport = new StdioClientTransport({
+				command: "node",
+				args: [CLI, "mcp"],
+				cwd: tmpdir(),
+				env: {
+					...(process.env as Record<string, string>),
+					PULSAR_HOME: home,
+					PULSAR_HARNESS: "codex",
+					PULSAR_SESSION_ID: sessionId,
+				},
+				stderr: "ignore",
+			});
+			const client = new Client({ name: "wait-lane-test", version: "0.0.0" });
+			await client.connect(clientTransport);
+			clients.push(client);
+			return client;
+		};
+
+		const coord = await spawnMcp("wl-coord");
+		const observer = await spawnMcp("wl-obs");
+
+		const readyPromise = observer.callTool({
+			name: "wait",
+			arguments: { for: "lane:wait-demo:ready", timeout_seconds: 10 },
+		});
+		await new Promise((r) => setTimeout(r, 40));
+
+		await coord.callTool({
+			name: "lane",
+			arguments: {
+				action: "create",
+				slug: "wait-demo",
+				title: "Wait Demo",
+				tasks_json: JSON.stringify([{ id: "step1", title: "Step 1" }]),
+			},
+		});
+		const readyRes = textOf(await readyPromise);
+		expect(readyRes).toContain("lane:wait-demo");
+		expect(readyRes).toContain("ready");
+
+		const donePromise = observer.callTool({
+			name: "wait",
+			arguments: { for: "lane:wait-demo:done", timeout_seconds: 10 },
+		});
+		await new Promise((r) => setTimeout(r, 40));
+		await coord.callTool({
+			name: "lane",
+			arguments: { action: "complete", task_id: "step1", result: "all good" },
+		});
+		const doneRes = textOf(await donePromise);
+		expect(doneRes).toContain("lane:wait-demo");
+		expect(doneRes).toContain("completed");
+	}, 25_000);
 });

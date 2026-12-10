@@ -254,17 +254,30 @@ export function registerAgentSessionTools(ctx: McpToolCtx) {
 		return formatIdentity(r.agent, r.unread);
 	}
 
-	tool<{ for?: string; timeout_seconds?: number }>(
+	tool<{
+		for?: string;
+		since_seq?: number;
+		after_now?: boolean;
+		timeout_seconds?: number;
+	}>(
 		"wait",
 		{
-			title: "Wait for a message, room, or agent",
+			title: "Wait for a message, room, lane, or agent",
 			description:
-				"Block until an event, instead of sleep. for: 'message' (default), 'room:<slug>', 'idle:agent:<id>', or 'reply:<msg>'.",
+				"Block until an event, instead of sleep. for: 'message' (default), 'room:<slug>' (future posts by default), 'lane:<slug>[:ready|done]', 'idle:agent:<id>', or 'reply:<msg>'.",
 			input: $.object({
 				for: $.str({
 					description:
-						"'message' (default), 'room:<slug>', 'idle:agent:<name-or-id>', or 'reply:<message_id>'.",
+						"'message' (default), 'room:<slug>', 'lane:<slug>', 'lane:<slug>:ready', 'lane:<slug>:done', 'idle:agent:<name-or-id>', or 'reply:<message_id>'.",
 				}),
+				since_seq: $.int({
+					min: 0,
+					description:
+						"With for='room:<slug>': return immediately if an unread message after this sequence number exists.",
+				}),
+				after_now: $.bool(
+					"With for='room:<slug>': ignore messages posted before wait started (default true when since_seq is omitted).",
+				),
 				timeout_seconds: $.int({
 					min: 1,
 					max: MAX_BLOCK_SECONDS,
@@ -272,7 +285,7 @@ export function registerAgentSessionTools(ctx: McpToolCtx) {
 				}),
 			}),
 		},
-		async (s, { for: what, timeout_seconds }) => {
+		async (s, { for: what, since_seq, after_now, timeout_seconds }) => {
 			const timeout = timeout_seconds ?? 60;
 			const forWhat = what ?? "message";
 			const parsed = parseWaitTarget(forWhat);
@@ -281,7 +294,12 @@ export function registerAgentSessionTools(ctx: McpToolCtx) {
 					? await waitReply(s, parsed.messageId, timeout)
 					: await s.call<WaitAnswer>(
 							"wait",
-							{ for: forWhat, timeoutSeconds: timeout },
+							{
+								for: forWhat,
+								...(since_seq !== undefined ? { sinceSeq: since_seq } : {}),
+								...(after_now !== undefined ? { afterNow: after_now } : {}),
+								timeoutSeconds: timeout,
+							},
 							(timeout + 10) * 1000,
 						);
 			if (

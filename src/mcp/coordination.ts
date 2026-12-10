@@ -26,11 +26,42 @@ function formatClaimResult(
 	context?: LaneClaimContext | null,
 ): string {
 	if (!task) {
-		const counts = context?.counts;
-		const progress = counts
-			? ` (${counts.done}/${counts.total} done, ${counts.claimed} claimed, ${counts.pending} pending)`
+		const c = context?.counts;
+		const readyPart = c?.ready !== undefined ? `, ${c.ready} ready` : "";
+		const blockedPart =
+			c?.blocked !== undefined ? `, ${c.blocked} blocked` : "";
+		const cancelledPart = c?.cancelled ? `, ${c.cancelled} cancelled` : "";
+		const progress = c
+			? ` (${c.done}/${c.total} done, ${c.claimed} claimed, ${c.pending} pending${readyPart}${blockedPart}${cancelledPart})`
 			: "";
-		return `lane:${slug}: no ready task to claim.${progress}`;
+		const statusLabel = context?.laneStatus
+			? ` [lane_status=${context.laneStatus}]`
+			: "";
+		const lines = [
+			`lane:${slug}: no ready task to claim.${statusLabel}${progress}`,
+		];
+		if (context?.laneStatus === "completed") {
+			lines.push(
+				"Lane completed: all active tasks are done; no further work remains.",
+			);
+		}
+		if (context?.activeClaims?.length) {
+			lines.push("Active claims:");
+			for (const cl of context.activeClaims) {
+				lines.push(
+					`- ${cl.taskId} (${cl.title}): owner=${cl.ownerName ?? cl.ownerId ?? "unknown"} (${cl.ownerAlive ? "alive" : "gone"}, heartbeat ${cl.heartbeatAgeSec}s ago)`,
+				);
+			}
+		}
+		if (context?.blockedTasks?.length) {
+			lines.push("Blocked tasks:");
+			for (const b of context.blockedTasks) {
+				lines.push(
+					`- ${b.taskId} (${b.title}): waiting on [${b.waitingOnDeps.join(", ")}]`,
+				);
+			}
+		}
+		return lines.join("\n");
 	}
 	const files = task.files.length ? ` · files: ${task.files.join(", ")}` : "";
 	const progress = context?.counts
@@ -74,7 +105,10 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 		max_attempts?: number;
 		tasks_json?: string;
 		lease_sec?: number;
+		wait_seconds?: number;
 		result?: string;
+		commit_sha?: string;
+		branch?: string;
 		claim_next?: boolean;
 		error?: string;
 		workflow?: string;
@@ -85,12 +119,13 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 		{
 			title: "Coordinate swarm task lanes and durable workflows",
 			description:
-				"SQLite task queues (lane:<slug>) with atomic claiming, dependency DAGs, leases, and durable workflows in ~/.local/state/pulsar/workflows/.",
+				"SQLite task queues (lane:<slug>) with atomic claim (wait_seconds), DAGs, leases, get/status, complete(claim_next, commit_sha, branch), and workflows in ~/.local/state/pulsar/workflows/.",
 			input: $.object(
 				{
 					action: $.oneOf([
 						"list",
 						"get",
+						"status",
 						"create",
 						"add_tasks",
 						"claim",
@@ -129,8 +164,22 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 							'Optional JSON array of tasks: [{"id":"t1","title":"...","deps":[],"files":[],"priority":10}]',
 					}),
 					lease_sec: $.int({ min: 10, max: 86_400 }),
+					wait_seconds: $.int({
+						min: 0,
+						max: 300,
+						description:
+							"With action=claim: block up to N seconds for a task to become ready (or return at once if lane completes).",
+					}),
 					result: $.str({
 						description: "Completion summary / PR or commit ref.",
+					}),
+					commit_sha: $.str({
+						description:
+							"With action=complete: optional git commit SHA passed cleanly to downstream dependents.",
+					}),
+					branch: $.str({
+						description:
+							"With action=complete: optional git branch name passed cleanly to downstream dependents.",
 					}),
 					claim_next: $.bool(
 						"When true on complete, atomically claim the next ready task in the same lane.",
@@ -154,14 +203,14 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 				if (!v?.trim()) throw new Error("slug is required.");
 				return v.trim().startsWith("lane:") ? v.trim().slice(5) : v.trim();
 			};
-			const parseTasks = (): LaneTaskInput[] => {
+			const parseTasks = (allowTitleFallback: boolean): LaneTaskInput[] => {
 				if (a.tasks_json?.trim()) {
 					const parsed = JSON.parse(a.tasks_json) as unknown;
 					if (!Array.isArray(parsed))
 						throw new Error("tasks_json must be a JSON array.");
 					return parsed as LaneTaskInput[];
 				}
-				if (a.title?.trim()) {
+				if (allowTitleFallback && a.title?.trim()) {
 					return [
 						{
 							...defined({
@@ -185,14 +234,15 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 					}>("lanes.list", { includeArchived: a.include_archived === true });
 					return withInboxNote(s, lanesText(r.items));
 				}
-				case "get": {
+				case "get":
+				case "status": {
 					const d = await s.call<LaneDetail>("lanes.get", {
 						slug: cleanSlug(a.slug),
 					});
 					return withInboxNote(s, laneDetailText(d));
 				}
 				case "create": {
-					const tasks = parseTasks();
+					const tasks = parseTasks(false);
 					const d = await s.call<LaneDetail>("lanes.create", {
 						slug: cleanSlug(a.slug),
 						title: a.title ?? cleanSlug(a.slug),
@@ -206,7 +256,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 					return withInboxNote(s, laneDetailText(d));
 				}
 				case "add_tasks": {
-					const tasks = parseTasks();
+					const tasks = parseTasks(true);
 					if (!tasks.length)
 						throw new Error("add_tasks needs title or tasks_json.");
 					const d = await s.call<LaneDetail>("lanes.add_tasks", {
@@ -217,13 +267,19 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 				}
 				case "claim": {
 					const slug = cleanSlug(a.slug);
+					const waitSec = a.wait_seconds ?? 0;
 					const r = await s.call<{
 						task: LaneTaskInfo | null;
 						context?: LaneClaimContext | null;
-					}>("lanes.claim", {
-						slug,
-						...defined({ leaseSec: a.lease_sec }),
-					});
+					}>(
+						"lanes.claim",
+						{
+							slug,
+							...defined({ leaseSec: a.lease_sec }),
+							...(waitSec > 0 ? { waitSeconds: waitSec } : {}),
+						},
+						waitSec > 0 ? (waitSec + 15) * 1000 : undefined,
+					);
 					return withInboxNote(s, formatClaimResult(slug, r.task, r.context));
 				}
 				case "heartbeat": {
@@ -251,6 +307,8 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 						taskId: a.task_id.trim(),
 						...defined({
 							result: a.result || undefined,
+							commitSha: a.commit_sha || undefined,
+							branch: a.branch || undefined,
 							claimNext: a.claim_next ? true : undefined,
 							leaseSec: a.lease_sec,
 						}),

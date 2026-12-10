@@ -328,12 +328,45 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 		),
 	"lanes.add_tasks": (s, _c, p) =>
 		s.lanes.addTasks(stripLane(String(p.slug ?? "")), asTaskInputs(p.tasks)),
-	"lanes.claim": (s, c, p) =>
-		s.lanes.claimWithContext(
-			stripLane(String(p.slug ?? "")),
-			callerIdent(c, s.registry),
-			defined({ leaseSec: optNum(p.leaseSec) }),
-		),
+	"lanes.claim": async (s, c, p) => {
+		const ident = callerIdent(c, s.registry);
+		const slug = stripLane(String(p.slug ?? ""));
+		const leaseSec = optNum(p.leaseSec);
+		const waitSeconds =
+			typeof p.waitSeconds === "number"
+				? clampInt(p.waitSeconds, 0, 0, 300)
+				: 0;
+		if (waitSeconds <= 0) {
+			return s.lanes.claimWithContext(slug, ident, defined({ leaseSec }));
+		}
+		const deadline = Date.now() + waitSeconds * 1000;
+		while (true) {
+			const res = s.lanes.claimWithContext(slug, ident, {
+				...defined({ leaseSec }),
+				allowMissing: true,
+			});
+			if (res.task || res.context?.laneStatus === "completed") return res;
+			const remainingMs = deadline - Date.now();
+			if (remainingMs <= 0 || c.closed.aborted) return res;
+			const ev = (await s.waiters.add(
+				c,
+				ident.id,
+				"lane",
+				slug,
+				remainingMs,
+				undefined,
+				undefined,
+				"ready",
+			)) as { event?: string };
+			if (ev.event === "closed") return res;
+			if (ev.event === "timeout") {
+				return s.lanes.claimWithContext(slug, ident, {
+					...defined({ leaseSec }),
+					allowMissing: true,
+				});
+			}
+		}
+	},
 	"lanes.heartbeat": (s, c, p) => ({
 		task: s.lanes.heartbeat(
 			String(p.taskId ?? ""),
@@ -350,7 +383,11 @@ const MANAGE_HANDLERS: Record<string, ManageHandler> = {
 			{
 				claimNext: p.claimNext === true,
 				ownerName: ident.name,
-				...defined({ leaseSec: optNum(p.leaseSec) }),
+				...defined({
+					leaseSec: optNum(p.leaseSec),
+					commitSha: optStr(p.commitSha),
+					branch: optStr(p.branch),
+				}),
 			},
 		);
 	},

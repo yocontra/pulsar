@@ -47,6 +47,7 @@ export interface SendInput {
 		kind?: RoomKind;
 		members?: string[];
 		pinned?: boolean;
+		wake?: boolean;
 	};
 }
 
@@ -643,6 +644,7 @@ export class Mailbox {
 					(p) => p.receipt.state === "acked" && inConversation(me, p.resumeKey),
 				)
 				.map((p) => p.receipt.messageId),
+			rooms: this.rooms ? this.rooms.inboxSummariesFor(me.id) : [],
 		};
 	}
 
@@ -701,6 +703,7 @@ export class Mailbox {
 		let kind: WaitKind = "message";
 		let target: string | undefined;
 		let child: Agent | undefined;
+		let laneMode: "any" | "ready" | "done" | undefined;
 		if (parsed.kind === "idle") {
 			kind = "idle";
 			const name = parsed.target;
@@ -744,22 +747,68 @@ export class Mailbox {
 				fail("bad_request", `Wait target "${forWhat}" is not available yet.`);
 			kind = "room";
 			target = parsed.slug;
-			const existing = this.rooms.unreadSince(parsed.slug, me.id);
-			if (existing) {
-				this.d.store.updateRoomMemberReadSeq(parsed.slug, me.id, existing.seq);
-				return Promise.resolve({
-					event: "room",
-					room: `room:${parsed.slug}`,
-					roomMessage: existing,
-				});
+			if (typeof p.sinceSeq === "number") {
+				const sinceSeq = Math.max(0, Math.trunc(p.sinceSeq));
+				const existing = this.d.store
+					.listRoomMessages(parsed.slug, { sinceSeq, limit: 20 })
+					.find((m) => m.fromId !== me.id);
+				if (existing) {
+					this.d.store.updateRoomMemberReadSeq(
+						parsed.slug,
+						me.id,
+						existing.seq,
+					);
+					return Promise.resolve({
+						event: "room",
+						room: `room:${parsed.slug}`,
+						roomMessage: existing,
+					});
+				}
+			} else if (p.afterNow === false) {
+				const existing = this.rooms.unreadSince(parsed.slug, me.id);
+				if (existing) {
+					this.d.store.updateRoomMemberReadSeq(
+						parsed.slug,
+						me.id,
+						existing.seq,
+					);
+					return Promise.resolve({
+						event: "room",
+						room: `room:${parsed.slug}`,
+						roomMessage: existing,
+					});
+				}
 			}
 		} else if (parsed.kind === "lane") {
 			if (!this.lanes)
 				fail("bad_request", `Wait target "${forWhat}" is not available yet.`);
-			if (!this.lanes.get(parsed.slug))
+			const mode = parsed.mode ?? "any";
+			const existing = this.lanes.get(parsed.slug);
+			if (existing) {
+				this.lanes.reclaimDeadOwners(parsed.slug);
+			} else if (mode === "any") {
 				fail("not_found", `No lane lane:${parsed.slug}.`);
+			}
+			if (existing && (mode === "ready" || mode === "done")) {
+				const state = this.lanes.laneWaitState(parsed.slug);
+				if (state.terminal) {
+					return Promise.resolve({
+						event: "lane",
+						lane: `lane:${parsed.slug}`,
+						action: "completed",
+					});
+				}
+				if (mode === "ready" && state.readyCount > 0) {
+					return Promise.resolve({
+						event: "lane",
+						lane: `lane:${parsed.slug}`,
+						action: "ready",
+					});
+				}
+			}
 			kind = "lane";
 			target = parsed.slug;
+			laneMode = mode;
 		} else {
 			const queued = this.d.store.unread(
 				me.id,
@@ -784,6 +833,7 @@ export class Mailbox {
 			timeoutMs,
 			child,
 			conversationScope(me),
+			laneMode,
 		);
 	}
 }
