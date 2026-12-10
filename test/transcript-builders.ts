@@ -199,6 +199,7 @@ export function acpChildRecord(
 	over: Partial<StoredAcpChild> & Record<string, unknown> = {},
 ): StoredAcpChild {
 	return {
+		...over,
 		key: over.key ?? hash(keyOrSessionId),
 		sessionId: over.sessionId ?? keyOrSessionId,
 		parentKey: over.parentKey ?? null,

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readPoolConfig } from "../src/federation/config.ts";
 import { Federation } from "../src/federation/index.ts";
@@ -22,10 +21,12 @@ import {
 	TailscaleTailnet,
 	tailnetRpId,
 } from "../src/federation/tailnet.ts";
+import { RemoteTranscriptReader } from "../src/federation/transcripts.ts";
 import { parseWhois } from "../src/http/identity.ts";
 import { authorize, PulsarService } from "../src/service/index.ts";
 import { probePeerPulsar, probePeers } from "../src/setup/mesh.ts";
 import { Store } from "../src/store.ts";
+import { withTempDir } from "./helpers.ts";
 import { FakePresence, fakeCaller } from "./presence-fake.ts";
 
 const STATUS = {
@@ -65,6 +66,30 @@ const STATUS = {
 		"99": { LoginName: "tagged-devices" },
 	},
 };
+
+function makePoolPeer(name = "b", dnsName = `${name}.x.ts.net`) {
+	const state = new PoolState();
+	const peer = state.upsert(
+		{
+			nodeId: "n",
+			name,
+			dnsName,
+			userId: "u",
+			login: "me",
+			tags: [],
+			online: true,
+		},
+		{
+			fedProtocol: [1, 1],
+			features: [],
+			pulsarVersion: "x",
+			machineId: "mb",
+			name,
+		},
+		1,
+	);
+	return { state, peer };
+}
 
 test("stopping discovery cancels pending probes and ignores late replies", async () => {
 	const store = new Store(":memory:");
@@ -128,15 +153,12 @@ describe("tailnet status", () => {
 	});
 
 	test("status node ids join whois node ids (the shapes the real CLI prints)", () => {
-		// Real `tailscale status --json` has a string `ID` and no `StableID`;
-		// `tailscale whois --json` has a numeric `ID` and `StableID` equal to it.
 		const status = parseStatus({
 			BackendState: "Running",
 			Self: {
 				ID: "nAbC123CNTRL",
-				DNSName: "laptop.tail0000.ts.net.",
+				DNSName: "mac.tail0000.ts.net.",
 				UserID: 6643400182934621,
-				TailscaleIPs: ["100.91.0.1"],
 				Tags: null,
 			},
 			Peer: {
@@ -161,9 +183,11 @@ describe("tailnet status", () => {
 		})!;
 		expect(status.self.nodeId).toBe("nAbC123CNTRL");
 		expect(status.self.ownerLogin).toBe("me@example.com");
-		expect(status.peers[0]!.nodeId).toBe(whois.nodeId);
-		expect(status.peers[0]!.login).toBe(whois.login);
-		expect(status.peers[0]!.tags).toEqual([]);
+		expect(status.peers[0]!).toMatchObject({
+			nodeId: whois.nodeId,
+			login: whois.login,
+			tags: [],
+		});
 	});
 
 	test("a tagged self has no owner", () => {
@@ -176,19 +200,21 @@ describe("tailnet status", () => {
 
 	test("requests go only to this tailnet's MagicDNS names, only under /fed/v1", async () => {
 		const ts = "tail1234.ts.net";
-		expect(isTailnetName("studio.tail1234.ts.net", ts)).toBe(true);
-		expect(isTailnetName("evil.com", ts)).toBe(false);
-		expect(isTailnetName("studio.ts.net.evil.com", ts)).toBe(false);
-		expect(isTailnetName("a.b.tail1234.ts.net", ts)).toBe(false);
-		expect(isTailnetName("studio.tail9999.ts.net", ts)).toBe(false);
-		expect(isTailnetName("studio.tail1234.ts.net", null)).toBe(false);
-		// Headscale: any base domain.
 		const hs = "mesh.corp.example";
-		expect(isTailnetName("pulsar-hs-a.mesh.corp.example", hs)).toBe(true);
-		expect(isTailnetName("PULSAR-HS-A.Mesh.Corp.Example.", hs)).toBe(true);
-		expect(isTailnetName("mesh.corp.example", hs)).toBe(false);
-		expect(isTailnetName("x.corp.example", hs)).toBe(false);
-		expect(isTailnetName("bad_name.mesh.corp.example", hs)).toBe(false);
+		for (const [host, domain, ok] of [
+			["studio.tail1234.ts.net", ts, true],
+			["evil.com", ts, false],
+			["studio.ts.net.evil.com", ts, false],
+			["a.b.tail1234.ts.net", ts, false],
+			["studio.tail9999.ts.net", ts, false],
+			["studio.tail1234.ts.net", null, false],
+			["pulsar-hs-a.mesh.corp.example", hs, true],
+			["PULSAR-HS-A.Mesh.Corp.Example.", hs, true],
+			["mesh.corp.example", hs, false],
+			["x.corp.example", hs, false],
+			["bad_name.mesh.corp.example", hs, false],
+		] as const)
+			expect(isTailnetName(host, domain)).toBe(ok);
 		expect(magicDnsSuffix("studio.mesh.corp.example.")).toBe(hs);
 		expect(magicDnsSuffix("studio")).toBeNull();
 		const t = new TailscaleTailnet(7337, async () => ({
@@ -255,33 +281,13 @@ describe("pool membership (by Tailscale node id; changed only through the daemon
 			verdict: "allow",
 			at: 0,
 		});
-		// The denied node renamed itself: same node id, still denied.
-		expect(
-			m.admitsCaller(
-				{ login: OWNER, node: "old-laptop-2", nodeId: "n-old" },
-				OWNER,
-			),
-		).toBe(false);
-		// Another user's node took the allowed name: different node id, refused.
-		expect(
-			m.admitsCaller(
-				{ login: "eve@example.com", node: "ci-runner", nodeId: "n-eve" },
-				OWNER,
-			),
-		).toBe(false);
-		// The allowed node changed owner (no longer tagged as before): refused.
-		expect(
-			m.admitsCaller(
-				{ login: "eve@example.com", node: "ci-runner", nodeId: "n-ci" },
-				OWNER,
-			),
-		).toBe(false);
-		expect(
-			m.admitsCaller(
-				{ login: "tagged-devices", node: "renamed", nodeId: "n-ci" },
-				OWNER,
-			),
-		).toBe(true);
+		for (const [caller, ok] of [
+			[{ login: OWNER, node: "old-laptop-2", nodeId: "n-old" }, false],
+			[{ login: "eve@example.com", node: "ci-runner", nodeId: "n-eve" }, false],
+			[{ login: "eve@example.com", node: "ci-runner", nodeId: "n-ci" }, false],
+			[{ login: "tagged-devices", node: "renamed", nodeId: "n-ci" }, true],
+		] as const)
+			expect(m.admitsCaller(caller, OWNER)).toBe(ok);
 	});
 
 	test("`pulsar mesh` pool changes: agents may ask, the person confirms (OS prompt), denials apply nothing; audited and announced (F5)", async () => {
@@ -308,52 +314,48 @@ describe("pool membership (by Tailscale node id; changed only through the daemon
 			registered: true,
 		});
 		const agentP = { kind: "agent" as const, agentId: agent.id };
-		// Agents may ask now: the authorize matrix lets them through.
 		expect(() => authorize(agentP, "pool.change")).not.toThrow();
 		const a = fakeCaller(agentP);
-		// The person says no: nothing changes.
-		await expect(
-			service.poolAdmin.change(a.caller, "allow", "CI"),
-		).rejects.toMatchObject({ code: "denied" });
-		expect(service.poolMembers.admits(ci, OWNER)).toBe(false);
-		// The prompt named the exact change and the agent that asked.
-		expect(native.shown[0]).toContain("allow ci");
-		expect(native.shown[0]).toContain("node nCi");
-		expect(native.shown[0]).toContain(`agent ${agent.name} (claude)`);
-		// The person confirms: applied.
-		const r = await service.poolAdmin.change(a.caller, "allow", "CI");
-		expect(r).toMatchObject({ ok: true, method: "Touch ID" });
-		expect(r.change).toContain("node nCi");
-		expect(service.poolMembers.admits(ci, OWNER)).toBe(true);
-		expect(notices).toContain("pool-changed");
-		expect(a.events.map((e) => e.event)).toEqual(["presence", "presence"]);
-		const ops = (
-			store.db.prepare("SELECT op, ok FROM audit ORDER BY id").all() as {
-				op: string;
-				ok: number;
-			}[]
-		).map((r) => `${r.op}:${r.ok}`);
-		expect(ops).toContain("presence.denied:0");
-		expect(ops).toContain("presence.granted:1");
-		expect(ops).toContain("pool.change:1");
-		// It is in the store: a new service on the same store still admits it.
-		expect(new PoolMembers(store).admits(ci, OWNER)).toBe(true);
-		// An unknown node name is refused before anyone is asked.
-		const shown = native.shown.length;
-		await expect(
-			service.poolAdmin.change(a.caller, "allow", "nope"),
-		).rejects.toMatchObject({ code: "not_found" });
-		expect(native.shown.length).toBe(shown);
-		// A linked peer or the app's user can't change the pool here.
-		await expect(
-			service.poolAdmin.change(
-				fakeCaller({ kind: "peer", machineId: "x", node: "y" }).caller,
-				"allow",
-				"CI",
-			),
-		).rejects.toMatchObject({ code: "forbidden" });
-		service.stop();
-		store.close();
+		try {
+			await expect(
+				service.poolAdmin.change(a.caller, "allow", "CI"),
+			).rejects.toMatchObject({ code: "denied" });
+			expect(service.poolMembers.admits(ci, OWNER)).toBe(false);
+			expect(native.shown[0]).toContain("allow ci");
+			expect(native.shown[0]).toContain("node nCi");
+			expect(native.shown[0]).toContain(`agent ${agent.name} (claude)`);
+			const r = await service.poolAdmin.change(a.caller, "allow", "CI");
+			expect(r).toMatchObject({ ok: true, method: "Touch ID" });
+			expect(r.change).toContain("node nCi");
+			expect(service.poolMembers.admits(ci, OWNER)).toBe(true);
+			expect(notices).toContain("pool-changed");
+			expect(a.events.map((e) => e.event)).toEqual(["presence", "presence"]);
+			const ops = (
+				store.db.prepare("SELECT op, ok FROM audit ORDER BY id").all() as {
+					op: string;
+					ok: number;
+				}[]
+			).map((x) => `${x.op}:${x.ok}`);
+			expect(ops).toContain("presence.denied:0");
+			expect(ops).toContain("presence.granted:1");
+			expect(ops).toContain("pool.change:1");
+			expect(new PoolMembers(store).admits(ci, OWNER)).toBe(true);
+			const shown = native.shown.length;
+			await expect(
+				service.poolAdmin.change(a.caller, "allow", "nope"),
+			).rejects.toMatchObject({ code: "not_found" });
+			expect(native.shown.length).toBe(shown);
+			await expect(
+				service.poolAdmin.change(
+					fakeCaller({ kind: "peer", machineId: "x", node: "y" }).caller,
+					"allow",
+					"CI",
+				),
+			).rejects.toMatchObject({ code: "forbidden" });
+		} finally {
+			service.stop();
+			store.close();
+		}
 	});
 
 	test("`pulsar mesh forget` drops the member row and the peer binding; `owner` checks the login", async () => {
@@ -383,38 +385,37 @@ describe("pool membership (by Tailscale node id; changed only through the daemon
 		store.savePeer(peer("mid-ci", ci.name, ci.nodeId), clock);
 		store.savePeer(peer("mid-other", "other", "n-other"), clock);
 		service.poolMembers.set(row(ci, "allow"));
-		// By its MagicDNS name, trailing dot and all.
-		const f = await service.poolAdmin.change(
-			operator,
-			"forget",
-			`${ci.name}.tailnet.ts.net.`,
-		);
-		expect(f.change).toContain("and its machine id");
-		expect(native.shown[0]).toContain("asked by a terminal on m");
-		expect(
-			service.poolMembers.entries().some((e) => e.nodeId === ci.nodeId),
-		).toBe(false);
-		expect(store.peers().map((p) => p.machineId)).toEqual(["mid-other"]);
-		expect(forgotten).toEqual(["mid-ci"]);
-		// Nothing matches: refused before anyone is asked.
-		await expect(
-			service.poolAdmin.change(operator, "forget", "nobody"),
-		).rejects.toMatchObject({ code: "not_found" });
-		// `owner` needs a login.
-		await expect(
-			service.poolAdmin.change(operator, "owner", "not-a-login"),
-		).rejects.toMatchObject({ code: "bad_request" });
-		await service.poolAdmin.change(operator, "owner", "me@example.com");
-		expect(service.poolMembers.owner).toBe("me@example.com");
-		expect(native.shown.length).toBe(2);
-		service.stop();
-		store.close();
+		try {
+			const f = await service.poolAdmin.change(
+				operator,
+				"forget",
+				`${ci.name}.tailnet.ts.net.`,
+			);
+			expect(f.change).toContain("and its machine id");
+			expect(native.shown[0]).toContain("asked by a terminal on m");
+			expect(
+				service.poolMembers.entries().some((e) => e.nodeId === ci.nodeId),
+			).toBe(false);
+			expect(store.peers().map((p) => p.machineId)).toEqual(["mid-other"]);
+			expect(forgotten).toEqual(["mid-ci"]);
+			await expect(
+				service.poolAdmin.change(operator, "forget", "nobody"),
+			).rejects.toMatchObject({ code: "not_found" });
+			await expect(
+				service.poolAdmin.change(operator, "owner", "not-a-login"),
+			).rejects.toMatchObject({ code: "bad_request" });
+			await service.poolAdmin.change(operator, "owner", "me@example.com");
+			expect(service.poolMembers.owner).toBe("me@example.com");
+			expect(native.shown.length).toBe(2);
+		} finally {
+			service.stop();
+			store.close();
+		}
 	});
 
-	test("pool.json is only a display copy: editing it changes nothing", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "pulsar-pool-"));
-		const path = join(dir, "pool.json");
-		try {
+	test("pool.json is only a display copy: editing it changes nothing", () =>
+		withTempDir("pulsar-pool-", async (dir) => {
+			const path = join(dir, "pool.json");
 			const m = new PoolMembers(null, path);
 			m.set(row(ci, "allow"));
 			await m.flushMirror();
@@ -422,10 +423,7 @@ describe("pool membership (by Tailscale node id; changed only through the daemon
 			writeFileSync(path, JSON.stringify({ allow: ["eve-laptop"] }));
 			expect(m.admits(eve, OWNER)).toBe(false);
 			expect(readFileSync(path, "utf8")).toContain("eve-laptop");
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
+		}));
 });
 
 describe("protocol", () => {
@@ -446,7 +444,7 @@ describe("protocol", () => {
 		});
 		const got: [string, unknown][] = [];
 		const ac = new AbortController();
-		const done = readSse(
+		await readSse(
 			body,
 			(e, d) => {
 				got.push([e, JSON.parse(d)]);
@@ -454,12 +452,12 @@ describe("protocol", () => {
 			},
 			ac.signal,
 		);
-		await done;
 		expect(got).toEqual([
 			["delta", { seq: 1, text: "a\nb" }],
 			["snapshot", { seq: 2 }],
 		]);
 	});
+
 	test("SSE enforces the frame limit across chunk boundaries", async () => {
 		const frame = "data: 1234";
 		const read = (chunks: string[]) => {
@@ -554,7 +552,7 @@ describe("registry gossip", () => {
 			});
 		add(0);
 		expect(feed.tick()?.seq).toBe(1);
-		expect(feed.tick()).toBeNull(); // nothing changed
+		expect(feed.tick()).toBeNull();
 		add(1);
 		feed.tick();
 		add(2);
@@ -562,12 +560,10 @@ describe("registry gossip", () => {
 		expect(feed.digest("m")).toMatchObject({ seq: 3, agentCount: 3 });
 		expect(feed.since(feed.bootId, 3)).toEqual([]);
 		expect(feed.since(feed.bootId, 1)?.map((d) => d.seq)).toEqual([2, 3]);
-		expect(feed.since(feed.bootId, 0)).toBeNull(); // trimmed
+		expect(feed.since(feed.bootId, 0)).toBeNull();
 		expect(feed.since("other-boot", 3)).toBeNull();
 		expect(feed.snapshot().agents).toHaveLength(3);
-		// A presence-only change (lastSeen within the minute) sends nothing.
 		const one = service.registry.get("x:s0")!;
-		// Within the same minute bucket (+1 s could cross into the next one).
 		const minute = Math.floor(one.lastSeen / 60_000) * 60_000;
 		one.lastSeen = one.lastSeen === minute ? minute + 1000 : minute;
 		expect(feed.tick()).toBeNull();
@@ -576,26 +572,7 @@ describe("registry gossip", () => {
 	});
 
 	test("PoolState applies deltas in order and reports gaps", () => {
-		const state = new PoolState();
-		const peer = state.upsert(
-			{
-				nodeId: "n",
-				name: "b",
-				dnsName: "b.x.ts.net",
-				userId: "u",
-				login: "me",
-				tags: [],
-				online: true,
-			},
-			{
-				fedProtocol: [1, 1],
-				features: [],
-				pulsarVersion: "x",
-				machineId: "mb",
-				name: "b",
-			},
-			1,
-		);
+		const { state, peer } = makePoolPeer();
 		const rec = (id: string, extra: Record<string, unknown> = {}) => ({
 			id,
 			name: id,
@@ -646,26 +623,7 @@ describe("registry gossip", () => {
 	});
 
 	test("child observations are bounded, distinct, and unavailable until a reconnect receives a snapshot", () => {
-		const state = new PoolState();
-		const peer = state.upsert(
-			{
-				nodeId: "n",
-				name: "b",
-				dnsName: "b.test",
-				userId: "u",
-				login: "me",
-				tags: [],
-				online: true,
-			},
-			{
-				fedProtocol: [1, 1],
-				features: [],
-				pulsarVersion: "x",
-				machineId: "mb",
-				name: "b",
-			},
-			1,
-		);
+		const { state, peer } = makePoolPeer("b", "b.test");
 		const child = (key: string, status = "busy") => ({
 			key,
 			status,
@@ -738,31 +696,10 @@ describe("registry gossip", () => {
 			null,
 		])
 			expect(rec(bad)?.repoUrl).toBeUndefined();
-		// Older peers never send it: the record still fits.
 		const old = cleanFedAgent({ id: "a", name: "a", harness: "h" });
 		expect(old).not.toBeNull();
 		expect("repoUrl" in old!).toBe(false);
-		// It reaches the agent this node shows.
-		const state = new PoolState();
-		const peer = state.upsert(
-			{
-				nodeId: "n",
-				name: "b",
-				dnsName: "b.x.ts.net",
-				userId: "u",
-				login: "me",
-				tags: [],
-				online: true,
-			},
-			{
-				fedProtocol: [1, 1],
-				features: [],
-				pulsarVersion: "x",
-				machineId: "mb",
-				name: "b",
-			},
-			1,
-		);
+		const { state, peer } = makePoolPeer();
 		state.snapshot(peer, "boot1", 1, [
 			{ id: "x", name: "x", harness: "h", repoUrl: "https://gitlab.com/g/r" },
 		]);
@@ -770,36 +707,17 @@ describe("registry gossip", () => {
 	});
 
 	test("a snapshot doesn't announce prompts again, and still sees busy→idle", async () => {
-		const state = new PoolState();
-		const peer = state.upsert(
-			{
-				nodeId: "n",
-				name: "b",
-				dnsName: "b.x.ts.net",
-				userId: "u",
-				login: "me",
-				tags: [],
-				online: true,
-			},
-			{
-				fedProtocol: [1, 1],
-				features: [],
-				pulsarVersion: "x",
-				machineId: "mb",
-				name: "b",
-			},
-			1,
-		);
+		const { state, peer } = makePoolPeer();
 		const announced: string[] = [];
 		const idle: string[] = [];
 		state.onApproval = (a) => announced.push(`${a.requestId}:${a.state}`);
 		state.onIdle = (address) => idle.push(address);
-		const prompt = (state: string) => ({
+		const prompt = (s: string) => ({
 			requestId: "q1",
 			tool: "Bash",
 			input: { command: "ls" },
 			inputHash: "h",
-			state,
+			state: s,
 			createdAt: 1,
 			expiresAt: 2,
 		});
@@ -814,12 +732,10 @@ describe("registry gossip", () => {
 		state.snapshot(peer, "boot", 1, [rec("busy", [prompt("pending")])]);
 		await Promise.resolve();
 		expect(announced).toEqual(["mb/q1:pending"]);
-		// A fresh snapshot (after a gap) with the same pending prompt: no new push.
 		state.snapshot(peer, "boot", 9, [rec("idle", [prompt("pending")])]);
 		await Promise.resolve();
 		expect(announced).toEqual(["mb/q1:pending"]);
 		expect(idle).toEqual(["mb/x1"]);
-		// A change still announces.
 		state.snapshot(peer, "boot", 12, [rec("idle", [prompt("allowed")])]);
 		await Promise.resolve();
 		expect(announced).toEqual(["mb/q1:pending", "mb/q1:allowed"]);
@@ -850,26 +766,7 @@ describe("local ids", () => {
 
 describe("security regressions (units)", () => {
 	test("F7: peer strings lose control characters; reserved names and other machines are refused", () => {
-		const state = new PoolState();
-		const peer = state.upsert(
-			{
-				nodeId: "n",
-				name: "b",
-				dnsName: "b.x.ts.net",
-				userId: "u",
-				login: "me",
-				tags: [],
-				online: true,
-			},
-			{
-				fedProtocol: [1, 1],
-				features: [],
-				pulsarVersion: "x",
-				machineId: "mb",
-				name: "b",
-			},
-			1,
-		);
+		const { state, peer } = makePoolPeer();
 		state.snapshot(peer, "boot", 1, [
 			{
 				id: "x1",
@@ -881,22 +778,23 @@ describe("security regressions (units)", () => {
 				tags: ["machine:studio", "role:x"],
 			},
 		]);
-		const a = state.get("mb/x1")!;
-		expect(a.name).toBe("operator-agent");
-		expect(a.machine).toBe("b");
-		expect(a.tags).toEqual(["role:x", "machine:b"]);
-		expect(a.activity).toBe("hi]52;c;ZXZpbA== there");
-		const h = parseHello(
-			{
-				fedProtocol: [1, 1],
-				machineId: "m",
-				name: "x\u001b[2J",
-				pulsarVersion: "\u001b[2J9.9.9",
-			},
-			"fallback",
-		)!;
-		expect(h.name).toBe("x[2J");
-		expect(h.pulsarVersion).toBe("[2J9.9.9");
+		expect(state.get("mb/x1")!).toMatchObject({
+			name: "operator-agent",
+			machine: "b",
+			tags: ["role:x", "machine:b"],
+			activity: "hi]52;c;ZXZpbA== there",
+		});
+		expect(
+			parseHello(
+				{
+					fedProtocol: [1, 1],
+					machineId: "m",
+					name: "x\u001b[2J",
+					pulsarVersion: "\u001b[2J9.9.9",
+				},
+				"fallback",
+			),
+		).toMatchObject({ name: "x[2J", pulsarVersion: "[2J9.9.9" });
 	});
 
 	test("F6: setup probes only pool nodes, by MagicDNS name, without redirects", async () => {
@@ -961,42 +859,37 @@ describe("security regressions (units)", () => {
 });
 
 describe("tailnet RP id: the MagicDNS suffix unless it is a public suffix", () => {
-	test("tailscale.com names keep their RP id", () => {
-		expect(tailnetRpId("node.tail1234.ts.net")).toBe("tail1234.ts.net");
-		expect(tailnetRpId("Node.Tail1234.TS.NET.")).toBe("tail1234.ts.net");
-		expect(tailnetRpId("node.foo.c.ts.net")).toBe("node.foo.c.ts.net");
-		expect(tailnetRpId("foo.c.ts.net")).toBe("foo.c.ts.net");
-		expect(tailnetRpId("ts.net")).toBe("ts.net");
+	test.each([
+		["node.tail1234.ts.net", undefined, "tail1234.ts.net"],
+		["Node.Tail1234.TS.NET.", undefined, "tail1234.ts.net"],
+		["node.foo.c.ts.net", undefined, "node.foo.c.ts.net"],
+		["foo.c.ts.net", undefined, "foo.c.ts.net"],
+		["ts.net", undefined, "ts.net"],
+		["studio.mesh.corp.example", undefined, "mesh.corp.example"],
+		["studio.tail.corp.example.com", undefined, "tail.corp.example.com"],
+		["studio.example.com", undefined, "example.com"],
+		["studio.vpn.example.co.uk", undefined, "vpn.example.co.uk"],
+		["studio.corp.local", undefined, "corp.local"],
+		["studio.lan.internal.example", undefined, "lan.internal.example"],
+		["studio.example", undefined, "studio.example"],
+		["studio.internal", undefined, "studio.internal"],
+		["studio.local", undefined, "studio.local"],
+		["studio.lan", undefined, "studio.lan"],
+		["studio.home.arpa", undefined, "studio.home.arpa"],
+		["studio.co.uk", undefined, "studio.co.uk"],
+		["studio.github.io", undefined, "studio.github.io"],
+		["studio", undefined, "studio"],
+		["studio.mesh.corp.example", "corp.example", "corp.example"],
+		[
+			"studio.mesh.corp.example",
+			"Studio.Mesh.Corp.Example.",
+			"studio.mesh.corp.example",
+		],
+	] as const)("tailnetRpId(%s, %s) -> %s", (name, override, expected) => {
+		expect(tailnetRpId(name, override)).toBe(expected);
 	});
-	test("Headscale base domains", () => {
-		const cases: [string, string][] = [
-			// The base domain, never the broader registrable domain.
-			["studio.mesh.corp.example", "mesh.corp.example"],
-			["studio.tail.corp.example.com", "tail.corp.example.com"],
-			["studio.example.com", "example.com"],
-			["studio.vpn.example.co.uk", "vpn.example.co.uk"],
-			["studio.corp.local", "corp.local"],
-			["studio.lan.internal.example", "lan.internal.example"],
-			// Public suffixes and one-label bases: browsers refuse them, so per node.
-			["studio.example", "studio.example"],
-			["studio.internal", "studio.internal"],
-			["studio.local", "studio.local"],
-			["studio.lan", "studio.lan"],
-			["studio.home.arpa", "studio.home.arpa"],
-			["studio.co.uk", "studio.co.uk"],
-			["studio.github.io", "studio.github.io"],
-			["studio", "studio"],
-		];
-		for (const [name, rp] of cases)
-			expect([name, tailnetRpId(name)]).toEqual([name, rp]);
-	});
+
 	test("an override must cover the name and not be a public suffix", () => {
-		expect(tailnetRpId("studio.mesh.corp.example", "corp.example")).toBe(
-			"corp.example",
-		);
-		expect(
-			tailnetRpId("studio.mesh.corp.example", "Studio.Mesh.Corp.Example."),
-		).toBe("studio.mesh.corp.example");
 		expect(() => tailnetRpId("studio.mesh.corp.example", "example")).toThrow(
 			"public suffix",
 		);
@@ -1014,9 +907,6 @@ describe("tailnet RP id: the MagicDNS suffix unless it is a public suffix", () =
 
 describe("remote transcripts", () => {
 	test("image and document URLs point at this node with the pool address", async () => {
-		const { RemoteTranscriptReader } = await import(
-			"../src/federation/transcripts.ts"
-		);
 		const home = (id: string) =>
 			`/api/v1/agents/a1/transcript/images/${encodeURIComponent(id)}`;
 		const fed = {
@@ -1087,9 +977,6 @@ describe("remote transcripts", () => {
 	});
 
 	test("a reconnect after a drop starts with a gap marker (nothing replays the outage)", async () => {
-		const { RemoteTranscriptReader } = await import(
-			"../src/federation/transcripts.ts"
-		);
 		const enc = new TextEncoder();
 		const frame = (id: string) =>
 			enc.encode(
@@ -1109,7 +996,6 @@ describe("remote transcripts", () => {
 				const body = new ReadableStream<Uint8Array>({
 					start(c) {
 						c.enqueue(frame(`e${n}`));
-						// The first stream drops; the second stays open.
 						if (n === 1) c.close();
 					},
 				});
@@ -1134,26 +1020,7 @@ describe("remote transcripts", () => {
 
 describe("remote turns: only a newer, fresh turn of a known agent is announced", () => {
 	function pool() {
-		const state = new PoolState();
-		const peer = state.upsert(
-			{
-				nodeId: "n",
-				name: "b",
-				dnsName: "b.x.ts.net",
-				userId: "u",
-				login: "me",
-				tags: [],
-				online: true,
-			},
-			{
-				fedProtocol: [1, 1],
-				features: [],
-				pulsarVersion: "x",
-				machineId: "mb",
-				name: "b",
-			},
-			1,
-		);
+		const { state, peer } = makePoolPeer();
 		const turns: Array<
 			{ address: string } & Parameters<PoolState["onTurn"]>[1]
 		> = [];
@@ -1189,8 +1056,8 @@ describe("remote turns: only a newer, fresh turn of a known agent is announced",
 		p.send({ kind: "failed", at });
 		await p.flush();
 		expect(p.turns).toEqual([{ address: "mb/x", kind: "failed", at }]);
-		p.send({ kind: "failed", at }); // the same turn again
-		p.send({ kind: "finished", at: at - 1000 }); // older than the one held
+		p.send({ kind: "failed", at });
+		p.send({ kind: "finished", at: at - 1000 });
 		await p.flush();
 		expect(p.turns).toHaveLength(1);
 	});

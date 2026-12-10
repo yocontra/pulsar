@@ -19,20 +19,13 @@ import type { TranscriptEvent } from "../src/transcripts/types.ts";
 import type { Agent } from "../src/types.ts";
 import { g } from "./git-repo.ts";
 import { restoreEnv, until } from "./helpers.ts";
-import { createHttpRig } from "./http-harness.ts";
+import { createHttpRig, openSse } from "./http-harness.ts";
 import {
 	agentRecord,
 	rec,
 	writeClaudeSub,
 	writeClaudeTeam,
 } from "./subagent-fixtures.ts";
-
-/**
- * Subagents through the service and the app's API: kept apart from the
- * registry (never in /agents, selectors, `*`, counts), listed lazily, their
- * transcripts read with the parent's driver, live over SSE, and messaging
- * that never claims a delivery the harness can't make.
- */
 
 const SESSION = "0000cccc-1111-4222-8333-444455556666";
 const CWD = "/work/subs";
@@ -41,12 +34,13 @@ let rig: Awaited<ReturnType<typeof createHttpRig>>;
 let dir: string;
 let store: Store;
 let service: PulsarService;
-let base: string;
 let lead: Agent;
 let sessionDir: string;
 
-const api = (path: string, init?: RequestInit) => rig.api(path, init);
 const enc = encodeURIComponent;
+const getJson = <T>(path: string) => rig.json<T>(path);
+const postJson = <T = unknown>(path: string, body: unknown) =>
+	rig.post<T>(path, body);
 
 beforeAll(async () => {
 	rig = await createHttpRig({
@@ -61,7 +55,6 @@ beforeAll(async () => {
 	dir = rig.dir!;
 	store = rig.store;
 	service = rig.service;
-	base = rig.base;
 	service.start();
 	lead = rig.seedAgent({
 		harness: "claude",
@@ -156,6 +149,7 @@ describe("subagents are not agents", () => {
 			scratch.close();
 		}
 	});
+
 	test("not in /agents, selectors, `*`, broadcasts or counts", async () => {
 		await service.subagents.refresh(lead.id);
 		expect(service.subagents.counts(lead.id)).toEqual({
@@ -163,53 +157,47 @@ describe("subagents are not agents", () => {
 			running: 1,
 			done: 1,
 		});
-		const page = (await (await api("/api/v1/agents")).json()) as AgentsPage;
-		expect(page.items.map((a) => a.id)).toEqual([lead.id]);
-		expect(page.total).toBe(1);
-		const all = service.registry.resolvePool("*", lead);
-		expect(all.some((a) => a.id.includes("/sub:"))).toBe(false);
+		const page = await getJson<AgentsPage>("/api/v1/agents");
+		expect(page.body.items.map((a) => a.id)).toEqual([lead.id]);
+		expect(page.body.total).toBe(1);
+		expect(
+			service.registry
+				.resolvePool("*", lead)
+				.some((a) => a.id.includes("/sub:")),
+		).toBe(false);
 		expect(
 			service.app.views.matching("harness=claude").map((r) => r.id),
 		).toEqual([lead.id]);
-		const tree = (await (await api("/api/v1/tree")).json()) as {
-			items: TreeNode[];
-		};
-		expect(tree.items[0]?.rollup?.agents).toBe(1);
-		const hello = (await (await api("/api/v1/hello")).json()) as {
-			agents: number;
-			features: string[];
-		};
-		expect(hello.agents).toBe(1);
-		expect(hello.features).toContain("subagents");
-		// A subagent id is not an agent.
-		const sub = `${lead.id}/sub:a1`;
-		expect((await api(`/api/v1/agents/${enc(sub)}`)).status).toBe(404);
-		// A broadcast reaches the lead only.
-		const sent = (await (
-			await api("/api/v1/send", {
-				method: "POST",
-				body: JSON.stringify({ to: "select:*", body: "hello all" }),
-			})
-		).json()) as { receipts: Array<{ agentId: string }> };
-		expect(sent.receipts.map((r) => r.agentId)).toEqual([lead.id]);
+		const tree = await getJson<{ items: TreeNode[] }>("/api/v1/tree");
+		expect(tree.body.items[0]?.rollup?.agents).toBe(1);
+		const hello = await getJson<{ agents: number; features: string[] }>(
+			"/api/v1/hello",
+		);
+		expect(hello.body.agents).toBe(1);
+		expect(hello.body.features).toContain("subagents");
+		expect(
+			(await rig.api(`/api/v1/agents/${enc(`${lead.id}/sub:a1`)}`)).status,
+		).toBe(404);
+		const sent = await postJson<{ receipts: Array<{ agentId: string }> }>(
+			"/api/v1/send",
+			{ to: "select:*", body: "hello all" },
+		);
+		expect(sent.body.receipts.map((r) => r.agentId)).toEqual([lead.id]);
 	});
 
 	test("the agent row carries counts once found", async () => {
-		const row = (await (
-			await api(`/api/v1/agents/${enc(lead.id)}`)
-		).json()) as AgentRow;
-		expect(row.subagents).toEqual({ total: 2, running: 1, done: 1 });
+		const row = await getJson<AgentRow>(`/api/v1/agents/${enc(lead.id)}`);
+		expect(row.body.subagents).toEqual({ total: 2, running: 1, done: 1 });
 	});
 });
 
 describe("listing", () => {
 	test("GET /agents/:id/subagents lists newest first, with messaging", async () => {
-		const res = await api(`/api/v1/agents/${enc(lead.id)}/subagents`);
-		expect(res.status).toBe(200);
-		const list = (await res.json()) as SubagentList;
-		expect(list.agentId).toBe(lead.id);
-		expect(list.total).toBe(2);
-		expect(list.running).toBe(1);
+		const { status, body: list } = await getJson<SubagentList>(
+			`/api/v1/agents/${enc(lead.id)}/subagents`,
+		);
+		expect(status).toBe(200);
+		expect(list).toMatchObject({ agentId: lead.id, total: 2, running: 1 });
 		const a1 = list.items.find((i) => i.id === `${lead.id}/sub:a1`)!;
 		expect(a1).toMatchObject({
 			parentId: lead.id,
@@ -219,7 +207,6 @@ describe("listing", () => {
 			state: "done",
 			callId: "toolu_a1",
 			hasTranscript: true,
-			// A task has no color of its own: the app hashes its name.
 			color: null,
 		});
 		expect(a1.messaging.mode).toBe("parent");
@@ -230,16 +217,16 @@ describe("listing", () => {
 	});
 
 	test("GET /subagents/:id; unknown ids are 404", async () => {
-		const one = (await (
-			await api(`/api/v1/subagents/${enc(`${lead.id}/sub:a2`)}`)
-		).json()) as SubagentRow;
-		expect(one.name).toBe("Write tests");
-		expect(
-			(await api(`/api/v1/subagents/${enc(`${lead.id}/sub:nope`)}`)).status,
-		).toBe(404);
-		expect((await api("/api/v1/agents/claude%3Anobody/subagents")).status).toBe(
-			404,
+		const one = await getJson<SubagentRow>(
+			`/api/v1/subagents/${enc(`${lead.id}/sub:a2`)}`,
 		);
+		expect(one.body.name).toBe("Write tests");
+		expect(
+			(await rig.api(`/api/v1/subagents/${enc(`${lead.id}/sub:nope`)}`)).status,
+		).toBe(404);
+		expect(
+			(await rig.api("/api/v1/agents/claude%3Anobody/subagents")).status,
+		).toBe(404);
 	});
 
 	test("the sweep lists again only when the folder moved", async () => {
@@ -251,7 +238,6 @@ describe("listing", () => {
 			return real(a);
 		};
 		try {
-			// a2 still runs: listed every sweep. Mark it finished first.
 			writeClaudeSub(sessionDir, "a2", {
 				agentType: "general-purpose",
 				description: "Write tests",
@@ -263,7 +249,6 @@ describe("listing", () => {
 			calls = 0;
 			await service.subagents.sweep();
 			expect(calls).toBe(0);
-			// A new subagent: the folder's mtime moves, the next sweep lists.
 			writeClaudeSub(sessionDir, "a3", {
 				agentType: "Plan",
 				description: "Plan the work",
@@ -287,12 +272,11 @@ describe("listing", () => {
 test("unvisited API parents publish counts on the first sweep and discover children after an empty list", async () => {
 	const isolatedStore = new Store(":memory:");
 	const svc = new PulsarService({ store: isolatedStore, scan: false });
-	const sessionId = "unvisited";
 	const parent = svc.registry.upsert(
 		agentRecord({
-			id: `codex:${sessionId}`,
+			id: "codex:unvisited",
 			harness: "codex",
-			sessionId,
+			sessionId: "unvisited",
 			status: "idle",
 		}),
 	);
@@ -354,17 +338,12 @@ describe("dead subagents", () => {
 	let dir2: string;
 
 	beforeAll(() => {
-		lead2 = service.registry.upsert({
+		lead2 = rig.seedAgent({
 			harness: "claude",
 			sessionId: SESSION2,
-			pid: null,
 			cwd: CWD,
 			project: "subs",
-			branch: "main",
-			tags: [],
 			name: "lead2",
-			meta: {},
-			registered: false,
 			status: "busy",
 		});
 		dir2 = claudeSessionDir(CWD, SESSION2)!;
@@ -388,7 +367,6 @@ describe("dead subagents", () => {
 				started: new Date(now - 50 * 60_000).toISOString(),
 			},
 		);
-		// Finished two days ago: never listed or counted, still reachable.
 		writeClaudeSub(
 			dir2,
 			"old1",
@@ -403,7 +381,6 @@ describe("dead subagents", () => {
 				started: new Date(now - DONE_KEEP_MS - 25 * 3600_000).toISOString(),
 			},
 		);
-		// Finished an hour ago: listed (with "Show finished") and counted as done.
 		writeClaudeSub(
 			dir2,
 			"new1",
@@ -427,22 +404,20 @@ describe("dead subagents", () => {
 			running: 0,
 			done: 1,
 		});
-		const list = (await (
-			await api(`/api/v1/agents/${enc(lead2.id)}/subagents`)
-		).json()) as SubagentList;
-		expect(list.items.map((i) => i.id.split("/sub:")[1]).sort()).toEqual([
+		const list = await getJson<SubagentList>(
+			`/api/v1/agents/${enc(lead2.id)}/subagents`,
+		);
+		expect(list.body.items.map((i) => i.id.split("/sub:")[1]).sort()).toEqual([
 			"m1",
 			"new1",
 		]);
-		// A teammate's row carries the color Claude gave it.
-		expect(list.items.find((i) => i.id.endsWith("/sub:m1"))?.color).toBe(
+		expect(list.body.items.find((i) => i.id.endsWith("/sub:m1"))?.color).toBe(
 			"orange",
 		);
-		// Its transcript card still opens it.
-		const old = (await (
-			await api(`/api/v1/subagents/${enc(`${lead2.id}/sub:old1`)}`)
-		).json()) as SubagentRow;
-		expect(old).toMatchObject({ name: "Long ago", state: "done" });
+		const old = await getJson<SubagentRow>(
+			`/api/v1/subagents/${enc(`${lead2.id}/sub:old1`)}`,
+		);
+		expect(old.body).toMatchObject({ name: "Long ago", state: "done" });
 		expect(service.subagents.agentFor(`${lead2.id}/sub:old1`)).toBeTruthy();
 	});
 
@@ -452,8 +427,6 @@ describe("dead subagents", () => {
 			service.subagents.cached(lead2.id).find((r) => r.id.endsWith(":m1"))
 				?.state,
 		).toBe("idle");
-		// The lead stops it: Claude drops it from the team config. The
-		// subagents folder does not change.
 		writeClaudeTeam(join(dir, "claude"), "team2", SESSION2, [], {
 			mtime: Date.now() + 5000,
 		});
@@ -472,7 +445,6 @@ describe("dead subagents", () => {
 	});
 
 	test("a gone parent's subagents are all done on the next sweep", async () => {
-		// Alive again in its team, then the parent session ends.
 		writeClaudeTeam(
 			join(dir, "claude"),
 			"team2",
@@ -490,7 +462,6 @@ describe("dead subagents", () => {
 				running: 0,
 				done: 2,
 			});
-			// Listing it again (someone opens it) keeps them done.
 			await service.subagents.refresh(lead2.id);
 			expect(service.subagents.counts(lead2.id)?.done).toBe(2);
 		} finally {
@@ -502,17 +473,12 @@ describe("dead subagents", () => {
 describe("the per-parent cap", () => {
 	test("keeps a live subagent even under 200 newer finished ones", async () => {
 		const SESSION3 = "0000eeee-1111-4222-8333-444455556666";
-		const lead3 = service.registry.upsert({
+		const lead3 = rig.seedAgent({
 			harness: "claude",
 			sessionId: SESSION3,
-			pid: null,
 			cwd: CWD,
 			project: "subs",
-			branch: "main",
-			tags: [],
 			name: "lead3",
-			meta: {},
-			registered: false,
 			status: "busy",
 		});
 		const dir3 = claudeSessionDir(CWD, SESSION3)!;
@@ -541,17 +507,14 @@ describe("the per-parent cap", () => {
 
 describe("transcripts", () => {
 	test("a subagent's own log, without the sidechain mark", async () => {
-		const res = await api(
-			`/api/v1/agents/${enc(`${lead.id}/sub:a1`)}/transcript`,
-		);
-		expect(res.status).toBe(200);
-		const page = (await res.json()) as {
+		const { status, body } = await getJson<{
 			events: TranscriptEvent[];
 			available: boolean;
-		};
-		expect(page.available).toBe(true);
-		expect(page.events.map((e) => e.text)).toContain("done by a1");
-		expect(page.events.some((e) => e.sidechain)).toBe(false);
+		}>(`/api/v1/agents/${enc(`${lead.id}/sub:a1`)}/transcript`);
+		expect(status).toBe(200);
+		expect(body.available).toBe(true);
+		expect(body.events.map((e) => e.text)).toContain("done by a1");
+		expect(body.events.some((e) => e.sidechain)).toBe(false);
 	});
 
 	test("a fresh daemon finds a subagent it has not listed yet", async () => {
@@ -588,50 +551,17 @@ describe("transcripts", () => {
 
 describe("live over SSE", () => {
 	test("a `subagents` topic sends the list, then what changed", async () => {
-		const ac = new AbortController();
-		const res = await fetch(`${base}/api/v1/events`, {
-			headers: { "X-Pulsar": "1" },
-			signal: ac.signal,
-		});
-		const events: Array<{ event: string; data: Record<string, unknown> }> = [];
-		const reader = res.body!.getReader();
-		const decoder = new TextDecoder();
-		let buffer = "";
-		void (async () => {
-			try {
-				for (;;) {
-					const { value, done } = await reader.read();
-					if (done) return;
-					buffer += decoder.decode(value, { stream: true });
-					let end = buffer.indexOf("\n\n");
-					while (end !== -1) {
-						let event = "";
-						let data: Record<string, unknown> = {};
-						for (const l of buffer.slice(0, end).split("\n")) {
-							if (l.startsWith("event: ")) event = l.slice(7);
-							else if (l.startsWith("data: ")) data = JSON.parse(l.slice(6));
-						}
-						if (event) events.push({ event, data });
-						buffer = buffer.slice(end + 2);
-						end = buffer.indexOf("\n\n");
-					}
-				}
-			} catch {}
-		})();
+		const sse = await openSse(rig.base);
 		try {
-			await until(() => events.some((e) => e.event === "ready"), 15_000);
-			const streamId = events.find((e) => e.event === "ready")!.data
-				.streamId as string;
-			await api(`/api/v1/subscriptions/${streamId}`, {
-				method: "PUT",
-				body: JSON.stringify({ subagents: [lead.id] }),
-			});
+			await sse.subscribe({ subagents: [lead.id] });
 			await until(
 				() =>
-					events.some((e) => e.event === "subagents" && e.data.full === true),
+					sse.events.some(
+						(e) => e.event === "subagents" && e.data.full === true,
+					),
 				15_000,
 			);
-			const full = events.find((e) => e.event === "subagents")!.data;
+			const full = sse.events.find((e) => e.event === "subagents")!.data;
 			expect(full.agentId).toBe(lead.id);
 			expect((full.items as SubagentRow[]).length).toBe(3);
 			writeClaudeSub(sessionDir, "a4", {
@@ -642,7 +572,7 @@ describe("live over SSE", () => {
 			await service.subagents.refresh(lead.id);
 			await until(
 				() =>
-					events.some(
+					sse.events.some(
 						(e) =>
 							e.event === "subagents" &&
 							e.data.full === false &&
@@ -653,7 +583,7 @@ describe("live over SSE", () => {
 				15_000,
 			);
 		} finally {
-			ac.abort();
+			await sse.close();
 		}
 	}, 30_000);
 });
@@ -693,34 +623,26 @@ describe("messaging", () => {
 	});
 
 	test("a Claude subagent can't take a message: refused with where it would go", async () => {
-		const res = await api("/api/v1/send", {
-			method: "POST",
-			body: JSON.stringify({ ids: [`${lead.id}/sub:a1`], body: "status?" }),
-		});
-		expect(res.status).toBe(409);
-		const body = (await res.json()) as {
+		const { status, body } = await postJson<{
 			error: { code: string; message: string };
 			parentId: string;
-		};
+		}>("/api/v1/send", { ids: [`${lead.id}/sub:a1`], body: "status?" });
+		expect(status).toBe(409);
 		expect(body.error.code).toBe("subagent_unreachable");
 		expect(body.error.message).toContain("Send via parent delivers it to lead");
 		expect(body.parentId).toBe(lead.id);
 	});
 
 	test("viaParent sends it to the parent, naming the subagent", async () => {
-		const res = await api("/api/v1/send", {
-			method: "POST",
-			body: JSON.stringify({
-				ids: [`${lead.id}/sub:a1`],
-				body: "status?",
-				viaParent: true,
-			}),
-		});
-		expect(res.status).toBe(200);
-		const sent = (await res.json()) as {
+		const { status, body: sent } = await postJson<{
 			message: { body: string };
 			receipts: Array<{ agentId: string }>;
-		};
+		}>("/api/v1/send", {
+			ids: [`${lead.id}/sub:a1`],
+			body: "status?",
+			viaParent: true,
+		});
+		expect(status).toBe(200);
 		expect(sent.receipts.map((r) => r.agentId)).toEqual([lead.id]);
 		expect(sent.message.body).toBe(
 			'For your subagent "Map the code" (a1): status?',
@@ -734,7 +656,6 @@ describe("messaging", () => {
 		const realDeliver = oc.push!.deliver;
 		const realCanPush = oc.push!.canPush;
 		const realNow = service.subagents.now;
-		const closed = new AbortController();
 		const delivered: Array<{ sessionId: string | null; text: string }> = [];
 		const kid: FoundSubagent = {
 			key: "ses_kid",
@@ -756,22 +677,18 @@ describe("messaging", () => {
 			delivered.push({ sessionId: agent.sessionId, text });
 			return { ok: true, via: "opencode-api" };
 		};
+		const closed = new AbortController();
 		try {
-			const parent = service.registry.upsert({
+			const parent = rig.seedAgent({
 				harness: "opencode",
 				sessionId: "ses_parent",
-				pid: null,
 				cwd: "/work/oc",
 				project: "oc",
-				branch: null,
-				tags: [],
 				name: "oc-lead",
-				meta: {},
-				registered: false,
 				status: "busy",
 			});
 			const id = `${parent.id}/sub:ses_kid`;
-			const standalone = service.registry.upsert({
+			const standalone = rig.seedAgent({
 				...parent,
 				sessionId: "ses_kid",
 				name: "explore",
@@ -785,7 +702,6 @@ describe("messaging", () => {
 					replyTo: null,
 					expectReply: false,
 				});
-			// An exact address discovers the child before anyone opens its page.
 			expect((await send(id)).receipts).toMatchObject([
 				{ agentId: id, state: "sent" },
 			]);
@@ -801,32 +717,23 @@ describe("messaging", () => {
 			expect(
 				(await send(`id=${standalone.id} project=oc`)).receipts,
 			).toMatchObject([{ agentId: id, state: "sent" }]);
-			const row = (await (
-				await api(`/api/v1/subagents/${enc(id)}`)
-			).json()) as SubagentRow;
-			expect(row.messaging.mode).toBe("direct");
-			const res = await api("/api/v1/send", {
-				method: "POST",
-				body: JSON.stringify({
-					ids: [id, standalone.id],
-					body: "look at src/",
-				}),
-			});
-			expect(res.status).toBe(200);
-			const sent = (await res.json()) as {
+			expect(
+				(await getJson<SubagentRow>(`/api/v1/subagents/${enc(id)}`)).body
+					.messaging.mode,
+			).toBe("direct");
+			const sent = await postJson<{
 				receipts: Array<{ agentId: string; state: string; via: string }>;
-			};
-			expect(sent.receipts[0]?.agentId).toBe(id);
-			expect(sent.receipts).toHaveLength(1);
+			}>("/api/v1/send", { ids: [id, standalone.id], body: "look at src/" });
+			expect(sent.status).toBe(200);
+			expect(sent.body.receipts[0]?.agentId).toBe(id);
+			expect(sent.body.receipts).toHaveLength(1);
 			await until(() => delivered.length === 4, 15_000);
 			expect(delivered.every((push) => push.sessionId === "ses_kid")).toBe(
 				true,
 			);
 			expect(delivered[3]?.text).toContain("look at src/");
-			// Still not an agent.
 			expect(service.registry.get(id)).toBeUndefined();
 
-			// A verified MCP child keeps its own inbox if provider injection is absent.
 			const bound = service.subagents.agentFor(id)!;
 			bound.registered = true;
 			bound.meta.subagentNative = "1";
@@ -870,7 +777,6 @@ describe("messaging", () => {
 				service.registry.resolvePool("*", sender).map((target) => target.id),
 			).not.toContain(id);
 
-			// A finished one offers explicit parent fallback only.
 			sub.list = async () => [{ ...kid, state: "done" }];
 			service.subagents.now = () => realNow() + 3_000;
 			const expired = await service.mailbox.send(
@@ -888,20 +794,22 @@ describe("messaging", () => {
 				{ agentId: id, state: "refused" },
 			]);
 			expect(delivered).toHaveLength(4);
-			const gone = await api("/api/v1/send", {
-				method: "POST",
-				body: JSON.stringify({ ids: [id], body: "again" }),
-			});
-			expect(gone.status).toBe(409);
-			const rowAfter = (await (
-				await api(`/api/v1/subagents/${enc(id)}`)
-			).json()) as SubagentRow;
-			expect(rowAfter.messaging.mode).toBe("parent");
-			const fallback = await api("/api/v1/send", {
-				method: "POST",
-				body: JSON.stringify({ ids: [id], viaParent: true, body: "again" }),
-			});
-			expect(fallback.status).toBe(200);
+			expect(
+				(await postJson("/api/v1/send", { ids: [id], body: "again" })).status,
+			).toBe(409);
+			expect(
+				(await getJson<SubagentRow>(`/api/v1/subagents/${enc(id)}`)).body
+					.messaging.mode,
+			).toBe("parent");
+			expect(
+				(
+					await postJson("/api/v1/send", {
+						ids: [id],
+						viaParent: true,
+						body: "again",
+					})
+				).status,
+			).toBe(200);
 		} finally {
 			closed.abort();
 			sub.list = realList;

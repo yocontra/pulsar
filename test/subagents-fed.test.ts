@@ -7,8 +7,6 @@ import {
 	spyOn,
 	test,
 } from "bun:test";
-import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import {
 	appendFileSync,
 	mkdirSync,
@@ -47,15 +45,17 @@ import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { PNG_BASE64 } from "./fixtures/acp-image-samples.ts";
 import { SAMPLE_PDF } from "./fixtures/sample-pdf.ts";
 import { g } from "./git-repo.ts";
-import { registration, restoreEnv, until } from "./helpers.ts";
+import { registration, restoreEnv, until, withEnv } from "./helpers.ts";
 import { agentRecord, writeClaudeSub } from "./subagent-fixtures.ts";
-import { SoftAuthenticator } from "./webauthn.ts";
-
-/**
- * Subagents across the pool, on an in-process fake tailnet: counts ride on
- * the home node's agent records, the list and transcripts are read through
- * the home node, ids become pool addresses, and a peer's answer is checked.
- */
+import {
+	claudeAssistant,
+	claudeToolResult,
+	claudeToolUse,
+	claudeUser,
+	jsonl,
+	piEntry,
+	piSession,
+} from "./transcript-builders.ts";
 
 setDefaultTimeout(20_000);
 
@@ -64,14 +64,13 @@ const CWD = "/work/fed-subs";
 
 const {
 	OWNER,
-	TAILNET_RP,
 	tailnet,
 	originOf,
-	rpOf,
 	startNode: startFedNode,
 	stopAll,
 	discoverAll,
 	api,
+	enrollOn,
 } = createFedHarness("subagents-fed");
 const root = mkdtempSync(join(tmpdir(), "pulsar-subagents-fed-"));
 const savedConfig = process.env.CLAUDE_CONFIG_DIR;
@@ -149,13 +148,17 @@ describe("subagents across the pool", () => {
 		);
 		expect(r.status).toBe(200);
 		expect(r.body.agentId).toBe(address);
-		const ids = r.body.items.map((i) => i.id).sort();
-		expect(ids).toEqual([`${address}/sub:f1`, `${address}/sub:f2`]);
+		expect(r.body.items.map((i) => i.id).sort()).toEqual([
+			`${address}/sub:f1`,
+			`${address}/sub:f2`,
+		]);
 		const f2 = r.body.items.find((i) => i.id.endsWith("f2"))!;
-		expect(f2.parentId).toBe(address);
-		expect(f2.cwd).toBe(CWD);
-		expect(f2.parentSubId).toBe(`${address}/sub:f1`);
-		expect(f2.messaging.mode).toBe("parent");
+		expect(f2).toMatchObject({
+			parentId: address,
+			cwd: CWD,
+			parentSubId: `${address}/sub:f1`,
+			messaging: { mode: "parent" },
+		});
 		const one = await api<SubagentRow>(
 			"viewer",
 			`/subagents/${enc(`${address}/sub:f1`)}`,
@@ -178,16 +181,19 @@ describe("subagents across the pool", () => {
 		);
 		await home.service.subagents.refresh(lead.id);
 		const id = `${address}/sub:${key}`;
-		const list = await api<SubagentList>(
-			"viewer",
-			`/agents/${enc(address)}/subagents`,
-		);
-		expect(list.body.items.some((row) => row.id === id)).toBe(false);
-		const history = await api<SubagentList>(
-			"viewer",
-			`/agents/${enc(address)}/subagents?includeOlder=1`,
-		);
-		expect(history.body.items.some((row) => row.id === id)).toBe(true);
+		expect(
+			(
+				await api<SubagentList>("viewer", `/agents/${enc(address)}/subagents`)
+			).body.items.some((row) => row.id === id),
+		).toBe(false);
+		expect(
+			(
+				await api<SubagentList>(
+					"viewer",
+					`/agents/${enc(address)}/subagents?includeOlder=1`,
+				)
+			).body.items.some((row) => row.id === id),
+		).toBe(true);
 		const detail = await api<SubagentRow>("viewer", `/subagents/${enc(id)}`);
 		expect(detail.status).toBe(200);
 		expect(detail.body).toMatchObject({
@@ -198,56 +204,44 @@ describe("subagents across the pool", () => {
 		});
 	});
 
-	test("a qualified exact pi link opens an archived child omitted from the home list", async () => {
-		const previous = process.env.PI_CODING_AGENT_DIR;
-		process.env.PI_CODING_AGENT_DIR = join(root, "pi-archive");
-		try {
-			const sid = crypto.randomUUID(),
-				childId = crypto.randomUUID(),
-				key = "abcd1234-1234-456";
+	test("a qualified exact pi link opens an archived child omitted from the home list", () =>
+		withEnv({ PI_CODING_AGENT_DIR: join(root, "pi-archive") }, async () => {
+			const sid = crypto.randomUUID();
+			const childId = crypto.randomUUID();
+			const key = "abcd1234-1234-456";
 			const dir = join(
-				process.env.PI_CODING_AGENT_DIR,
+				process.env.PI_CODING_AGENT_DIR!,
 				"sessions",
 				"--history--",
 			);
 			mkdirSync(dir, { recursive: true });
-			const parentFile = join(dir, `native_${sid}.jsonl`),
-				childFile = join(dir, `native_${childId}.jsonl`);
+			const parentFile = join(dir, `native_${sid}.jsonl`);
+			const childFile = join(dir, `native_${childId}.jsonl`);
 			const old = Date.now() - 3 * 86400_000;
-			const rows = (values: unknown[]) =>
-				`${values.map((x) => JSON.stringify(x)).join("\n")}\n`;
 			writeFileSync(
 				parentFile,
-				rows([
-					{ type: "session", id: sid, cwd: CWD },
-					{
-						type: "custom",
-						customType: "subagents:record",
-						data: {
-							id: key,
-							type: "reviewer",
-							status: "completed",
-							startedAt: old,
-							completedAt: old + 1,
-							sessionFile: childFile,
-						},
+				jsonl(piSession(sid, { cwd: CWD }), {
+					type: "custom",
+					customType: "subagents:record",
+					data: {
+						id: key,
+						type: "reviewer",
+						status: "completed",
+						startedAt: old,
+						completedAt: old + 1,
+						sessionFile: childFile,
 					},
-				]),
+				}),
 			);
 			writeFileSync(
 				childFile,
-				rows([
-					{ type: "session", id: childId, parentSession: parentFile, cwd: CWD },
-					{
-						type: "message",
+				jsonl(
+					piSession(childId, { cwd: CWD, parentSession: parentFile }),
+					piEntry("user", [{ type: "text", text: "Remote archived pi turn" }], {
 						id: "private",
 						timestamp: new Date(old).toISOString(),
-						message: {
-							role: "user",
-							content: [{ type: "text", text: "Remote archived pi turn" }],
-						},
-					},
-				]),
+					}),
+				),
 			);
 			const parent = home.service.registry.upsert({
 				harness: "pi",
@@ -262,8 +256,8 @@ describe("subagents across the pool", () => {
 				registered: false,
 				status: "idle",
 			});
-			const owner = `${home.service.machineId}/${parent.id}`,
-				id = `${owner}/sub:${key}`;
+			const owner = `${home.service.machineId}/${parent.id}`;
+			const id = `${owner}/sub:${key}`;
 			await home.service.subagents.refresh(parent.id);
 			await viewer.fed.discover();
 			await until(() => Boolean(viewer.service.registry.find(owner)), 5000);
@@ -273,8 +267,7 @@ describe("subagents across the pool", () => {
 			).toEqual([]);
 			const one = await api<SubagentRow>("viewer", `/subagents/${enc(id)}`);
 			expect(one.status).toBe(200);
-			expect(one.body.id).toBe(id);
-			expect(one.body.piResumeSessionId).toBe(childId);
+			expect(one.body).toMatchObject({ id, piResumeSessionId: childId });
 			const page = await api<{ events: TranscriptEvent[] }>(
 				"viewer",
 				`/agents/${enc(id)}/transcript`,
@@ -284,10 +277,7 @@ describe("subagents across the pool", () => {
 					e.text.includes("Remote archived pi turn"),
 				),
 			).toBe(true);
-		} finally {
-			restoreEnv("PI_CODING_AGENT_DIR", previous);
-		}
-	});
+		}));
 
 	test("a remote subagent's transcript is read through its home node", async () => {
 		const r = await api<{ events: TranscriptEvent[]; available: boolean }>(
@@ -297,11 +287,10 @@ describe("subagents across the pool", () => {
 		expect(r.status).toBe(200);
 		expect(r.body.available).toBe(true);
 		expect(r.body.events.map((e) => e.text)).toContain("done by f1");
-		const missing = await api(
-			"viewer",
-			`/agents/${enc(`${address}/sub:nope`)}/transcript`,
-		);
-		expect(missing.status).toBe(404);
+		expect(
+			(await api("viewer", `/agents/${enc(`${address}/sub:nope`)}/transcript`))
+				.status,
+		).toBe(404);
 	});
 
 	test("local and federated child changes use its recorded edits only, including in shared files", async () => {
@@ -323,41 +312,24 @@ describe("subagents across the pool", () => {
 		});
 		const dir = claudeSessionDir(cwd, sessionId)!;
 		const edit = (id: string, path: string, content: string, error = false) =>
-			[
-				{
-					type: "assistant",
-					uuid: `${id}call`,
-					message: {
-						role: "assistant",
-						id: `msg_${id}`,
-						content: [
-							{
-								type: "tool_use",
-								id,
-								name: "Write",
-								input: { file_path: path, content },
-							},
-						],
+			jsonl(
+				claudeAssistant(
+					[claudeToolUse("Write", { file_path: path, content }, id)],
+					{
+						uuid: `${id}call`,
 					},
-				},
-				{
-					type: "user",
-					uuid: `${id}result`,
-					message: {
-						role: "user",
-						content: [
-							{
-								type: "tool_result",
-								tool_use_id: id,
-								is_error: error,
-								content: error ? "Failed" : "File created successfully",
-							},
-						],
-					},
-				},
-			]
-				.map((x) => `${JSON.stringify(x)}\n`)
-				.join("");
+				),
+				claudeUser(
+					[
+						claudeToolResult(
+							id,
+							error ? "Failed" : "File created successfully",
+							error,
+						),
+					],
+					{ uuid: `${id}result` },
+				),
+			);
 		writeClaudeSub(
 			dir,
 			"ea",
@@ -387,10 +359,8 @@ describe("subagents across the pool", () => {
 			{
 				trailer:
 					edit("old-write", "old.ts", "early selected child edit") +
-					Array.from(
-						{ length: 1700 },
-						(_, i) =>
-							`${JSON.stringify({ type: "user", uuid: `old-${i}`, message: { role: "user", content: "Later activity" } })}\n`,
+					Array.from({ length: 1700 }, (_, i) =>
+						jsonl(claudeUser("Later activity", { uuid: `old-${i}` })),
 					).join(""),
 			},
 		);
@@ -470,10 +440,7 @@ describe("subagents across the pool", () => {
 				cursor,
 			),
 		).rejects.toMatchObject({ code: "bad_cursor" });
-		appendFileSync(
-			olderLog,
-			`${JSON.stringify({ type: "user", uuid: "changed", message: { role: "user", content: "Updated" } })}\n`,
-		);
+		appendFileSync(olderLog, jsonl(claudeUser("Updated", { uuid: "changed" })));
 		await expect(
 			home.service.changes.file(
 				historyId,
@@ -501,10 +468,10 @@ describe("subagents across the pool", () => {
 		});
 		expect(watched.recordedChild).toBe(child);
 		expect(watched.files.map((f) => f.path)).toEqual(["shared.ts"]);
-		const fakeWholeRepo = { ...watched, recordedChild: undefined };
-		const legacy = spyOn(home.service.changes, "summary").mockResolvedValue(
-			fakeWholeRepo,
-		);
+		const legacy = spyOn(home.service.changes, "summary").mockResolvedValue({
+			...watched,
+			recordedChild: undefined,
+		});
 		try {
 			const result = await viewer.service.changes.summary(
 				`${home.service.machineId}/${child}`,
@@ -542,10 +509,9 @@ describe("subagents across the pool", () => {
 		expect(outside.available).toBe(false);
 		expect(outside.files).toEqual([]);
 	});
-	test("ACP child images and PDFs use the exact child's protected URL on both machines", async () => {
-		const previous = process.env.PULSAR_HOME;
-		process.env.PULSAR_HOME = home.dir;
-		try {
+
+	test("ACP child images and PDFs use the exact child's protected URL on both machines", () =>
+		withEnv({ PULSAR_HOME: home.dir }, async () => {
 			const rootSession = "image-test-root";
 			const rootLog = acpTranscriptPath("antigravity", rootSession);
 			mkdirSync(dirname(rootLog), { recursive: true });
@@ -656,8 +622,6 @@ describe("subagents across the pool", () => {
 				messageId: "root-peer-test",
 				recipientSessionId: rootSession,
 			});
-			// Replacing only the recipient would put this conversation outside
-			// both endpoints. Keep the last update addressed to this transcript.
 			update(rootSession, {
 				sessionUpdate: "session_message",
 				messageId: "root-peer-test",
@@ -692,8 +656,9 @@ describe("subagents across the pool", () => {
 					`/agents/${enc(target)}/transcript`,
 				);
 				expect(page.status).toBe(200);
-				expect(JSON.stringify(page.body)).not.toContain("acpImages");
-				expect(JSON.stringify(page.body)).not.toContain(PNG_BASE64);
+				expect(JSON.stringify(page.body)).not.toMatch(
+					new RegExp(`acpImages|${PNG_BASE64.slice(0, 20)}`),
+				);
 				expect(JSON.stringify(page.body)).not.toContain(pdf.resource.blob);
 				expect(
 					page.body.events.find(
@@ -715,9 +680,7 @@ describe("subagents across the pool", () => {
 						(e) => e.text.includes("[image]") && !e.images?.length,
 					),
 				).toBe(true);
-				const documents = page.body.events.flatMap(
-					(event) => event.documents ?? [],
-				);
+				const documents = page.body.events.flatMap((e) => e.documents ?? []);
 				expect(documents).toHaveLength(3);
 				for (const image of [...images, ...documents]) {
 					expect(image.url).toBe(
@@ -749,9 +712,11 @@ describe("subagents across the pool", () => {
 			const rootPeer = (
 				await home.service.transcripts.page(parent.id)
 			).events.find((e) => e.kind === "peer")!;
-			expect(rootPeer.from).toBe("draw");
-			expect(rootPeer.senderAddress).toBe(hash("draw"));
-			expect(rootPeer.relatedChildKey).toBe(hash("draw"));
+			expect(rootPeer).toMatchObject({
+				from: "draw",
+				senderAddress: hash("draw"),
+				relatedChildKey: hash("draw"),
+			});
 			const rootImage = rootPeer.images![0]!;
 			update(rootSession, {
 				sessionUpdate: "session_message",
@@ -769,9 +734,9 @@ describe("subagents across the pool", () => {
 					await home.service.transcripts.image(parent.id, rootImage.id)
 				).data.toString("base64"),
 			).toBe(PNG_BASE64);
-			const previousPage = await home.service.transcripts.page(child.id);
-			const oldImage = previousPage.events.find((e) => e.kind === "peer")!
-				.images![0]!;
+			const oldImage = (
+				await home.service.transcripts.page(child.id)
+			).events.find((e) => e.kind === "peer")!.images![0]!;
 			const replacement = "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 			update("draw", {
 				sessionUpdate: "session_message",
@@ -779,19 +744,16 @@ describe("subagents across the pool", () => {
 				content: [{ type: "image", mimeType: "image/gif", data: replacement }],
 			});
 			await children.flush();
-			const updated = await home.service.transcripts.page(child.id);
-			const newImage = updated.events.find((e) => e.kind === "peer")!
-				.images![0]!;
+			const newImage = (
+				await home.service.transcripts.page(child.id)
+			).events.find((e) => e.kind === "peer")!.images![0]!;
 			expect(newImage.url).not.toBe(oldImage.url);
 			expect(
 				(
 					await home.service.transcripts.image(child.id, newImage.id)
 				).data.toString("base64"),
 			).toBe(replacement);
-		} finally {
-			restoreEnv("PULSAR_HOME", previous);
-		}
-	});
+		}));
 
 	test("a message to a remote direct subagent reaches it through its home node", async () => {
 		const oc = driverFor("opencode") as HarnessDriver;
@@ -851,8 +813,6 @@ describe("subagents across the pool", () => {
 					`${home.service.machineId}/${duplicate.id}`,
 				),
 			).toBeUndefined();
-			// Native server prompts use the provider session ID. Project it only
-			// onto the matching child and remove it when the prompt closes.
 			const projection = () => viewer.service.subagents.get(id);
 			home.service.registry.setNeedsYou(duplicate.id, {
 				reason: "approval",
@@ -874,7 +834,7 @@ describe("subagents across the pool", () => {
 			expect(
 				viewer.service.registry
 					.list("name=explore project=oc")
-					.map((agent) => agent.id),
+					.map((a) => a.id),
 			).toEqual([id]);
 			const peerSend = await viewer.service.mailbox.send(sender, {
 				to: "select:name=explore project=oc",
@@ -883,19 +843,21 @@ describe("subagents across the pool", () => {
 				replyTo: null,
 				expectReply: false,
 			});
-			expect(peerSend.receipts.map((receipt) => receipt.agentId)).toEqual([id]);
+			expect(peerSend.receipts.map((r) => r.agentId)).toEqual([id]);
 			await until(() => delivered.length === 1, 5000);
 			const row = await api<SubagentRow>("viewer", `/subagents/${enc(id)}`);
 			expect(row.body.messaging.mode).toBe("direct");
 			expect(row.body.canSteer).toBe(true);
-			const quiet = await tailnet.request("phone", "viewer", "/api/v1/send", {
-				method: "POST",
-				headers: { "X-Pulsar": "1", "content-type": "application/json" },
-				body: JSON.stringify({
-					ids: [id],
-					body: "private child queue",
-					priority: "fyi",
-				}),
+			const postJson = (path: string, body: unknown) =>
+				tailnet.request("phone", "viewer", `/api/v1${path}`, {
+					method: "POST",
+					headers: { "X-Pulsar": "1", "content-type": "application/json" },
+					body: JSON.stringify(body),
+				});
+			const quiet = await postJson("/send", {
+				ids: [id],
+				body: "private child queue",
+				priority: "fyi",
 			});
 			expect(quiet.status).toBe(200);
 			const quietId = ((await quiet.json()) as { message: { id: string } })
@@ -906,38 +868,26 @@ describe("subagents across the pool", () => {
 					(item) => item.messageId === quietId,
 				),
 			);
-			for (const action of ["edit", "withdraw"]) {
-				const res = await tailnet.request(
-					"phone",
-					"viewer",
-					`/api/v1${queuePath}/${quietId}/${action}`,
-					{
-						method: "POST",
-						headers: { "X-Pulsar": "1", "content-type": "application/json" },
-						body: JSON.stringify(
-							action === "edit" ? { body: "revised child queue" } : {},
-						),
-					},
-				);
-				expect(res.status).toBe(200);
+			for (const [action, body] of [
+				["edit", { body: "revised child queue" }],
+				["withdraw", {}],
+			] as const) {
+				expect(
+					(await postJson(`${queuePath}/${quietId}/${action}`, body)).status,
+				).toBe(200);
 			}
 			expect(
 				(await api<QueueList>("viewer", queuePath)).body.items.some(
 					(item) => item.messageId === quietId,
 				),
 			).toBe(false);
-			const res = await tailnet.request("phone", "viewer", "/api/v1/send", {
-				method: "POST",
-				headers: { "X-Pulsar": "1", "content-type": "application/json" },
-				body: JSON.stringify({ ids: [id], body: "look at src/" }),
-			});
+			const res = await postJson("/send", { ids: [id], body: "look at src/" });
 			expect(res.status).toBe(200);
 			const sent = (await res.json()) as { message: { id: string } };
 			await until(() => delivered.length === 2, 5000);
 			expect(delivered.every((push) => push.sessionId === "ses_kid")).toBe(
 				true,
 			);
-			// The sender learns it landed.
 			await until(
 				() =>
 					viewer.store
@@ -951,292 +901,292 @@ describe("subagents across the pool", () => {
 		}
 	});
 
-	test("OMP child addresses support peer messages, signed commands and Stop on the child extension", async () => {
-		const oldHome = process.env.HOME;
-		process.env.HOME = root;
-		const closing = new AbortController();
-		const push: Message[] = [];
-		let childBusy = true;
-		let childStops = 0;
-		let parentStops = 0;
-		const childCommands: string[] = [];
-		let parentCommands = 0;
-		const parentCaller: Caller = {
-			principal: { kind: "terminal" },
-			closed: closing.signal,
-			emit(event) {
-				if (event === "interrupt") parentStops++;
-				if (event === "control") parentCommands++;
-			},
-		};
-		const childCaller: Caller = {
-			principal: { kind: "terminal" },
-			closed: closing.signal,
-			emit(event, data) {
-				if (event === "control") {
-					const req = data as {
-						requestId: string;
-						kind: string;
-						line?: string;
-					};
-					if (req.line) childCommands.push(req.line);
-					queueMicrotask(() => {
-						void home.service.handle(childCaller, "control_result", {
-							requestId: req.requestId,
-							result: "ok",
-							commands: [
-								{
-									name: "model",
-									source: "agent",
-									argumentChoices: [{ value: "fixture/a", label: "Fixture" }],
-								},
-								{
-									name: "skill:review",
-									source: "skill",
-									path: "/work/skills/review/SKILL.md",
-								},
-								{ name: "parent-terminal-only", source: "extension" },
-							],
-						});
-					});
-				}
-				if (event === "interrupt") {
-					childStops++;
-					queueMicrotask(() => {
-						void home.service.handle(childCaller, "interrupt_result", {
-							requestId: (data as { requestId: string }).requestId,
-							result: childBusy ? "interrupted" : "not-running",
-						});
-					});
-				}
-				if (event === "push") push.push((data as { message: Message }).message);
-			},
-		};
-		try {
-			const cwd = join(root, "omp-work");
-			const parentLog = join(
-				root,
-				".omp",
-				"agent",
-				"sessions",
-				"-omp-work",
-				`2026-11-10T10-00-00-000Z_${SESSION}.jsonl`,
-			);
-			const childDir = parentLog.slice(0, -".jsonl".length);
-			const childLog = join(childDir, "Review.jsonl");
-			mkdirSync(childDir, { recursive: true });
-			writeFileSync(
-				parentLog,
-				`{}\n${JSON.stringify({ type: "session", id: SESSION, cwd })}\n`,
-			);
-			writeFileSync(
-				childLog,
-				`${JSON.stringify({ type: "session", id: "child-uuid", parentSession: parentLog })}\n`,
-			);
-			const pid = process.pid;
-			const reg = registration({
-				harness: "omp",
-				pid,
-				cwd,
-				project: "omp-peer",
-				resumeKey: `omp:${SESSION}`,
-				sessionFile: parentLog,
-				capabilities: ["stop"],
-			});
-			home.service.attach(parentCaller);
-			home.service.setRole(parentCaller, "extension");
-			const parent = home.service.registerAgent(parentCaller, reg);
-			home.service.attach(childCaller);
-			home.service.setRole(childCaller, "extension");
-			const child = await home.service.registerOmpChild(childCaller, {
-				...reg,
-				capabilities: ["stop", "commands"],
-				subagent: { file: childLog, key: "Review", sessionId: "child-uuid" },
-			});
-			const sender = viewer.service.registry.upsert({
-				...registration({ name: "review-sender" }),
-				meta: {},
-				registered: true,
-				status: "idle",
-			});
-			const remoteChild = `${home.service.machineId}/${child.id}`;
-			await until(
-				() => Boolean(viewer.service.registry.find(remoteChild)),
-				5000,
-			);
-			await until(
-				() =>
-					Boolean(
-						home.service.registry.find(
-							`${viewer.service.machineId}/${sender.id}`,
-						),
-					),
-				5000,
-			);
-			expect(
-				viewer.service.registry
-					.remoteAgents()
-					.some((a) => a.id === remoteChild),
-			).toBe(false);
-			expect(
-				viewer.service.registry
-					.resolvePool("name=Review project=omp-peer", sender)
-					.map((a) => a.id),
-			).toEqual([remoteChild]);
-			const sent = await viewer.service.mailbox.send(sender, {
-				to: `agent:${remoteChild}`,
-				body: "fixture peer request",
-				priority: "normal",
-				replyTo: null,
-				expectReply: true,
-			});
-			await until(() => push.length === 1, 5000);
-			expect(push[0]?.id).toBe(sent.message.id);
-			expect(push[0]?.fromId).toBe(`${viewer.service.machineId}/${sender.id}`);
-			const reply = await home.service.mailbox.reply(
-				child,
-				sent.message.id,
-				"fixture peer reply",
-				"normal",
-			);
-			await until(
-				() => Boolean(viewer.store.getMessage(reply.message.id)),
-				5000,
-			);
-			expect(viewer.store.getMessage(reply.message.id)).toMatchObject({
-				fromId: remoteChild,
-				replyTo: sent.message.id,
-			});
-			const origin = "https://home.tail-fake.ts.net:7337";
-			const rp = { rpId: home.fed.rpId(), origins: [origin] };
-			const auth = new SoftAuthenticator({ origin, rpId: rp.rpId });
-			const keys = home.service.approvals.passkeys;
-			const registrationOptions = await keys.registrationOptions(OWNER, rp, {
-				label: "test phone",
-			});
-			await keys.verifyRegistration(
-				OWNER,
-				rp,
-				auth.register(registrationOptions),
-			);
-			const operator = { kind: "human" as const, login: OWNER, node: "phone" };
-			const catalog = await viewer.service.controls.commands(
-				remoteChild,
-				operator,
-			);
-			expect(catalog.runnable).toBe(true);
-			expect(catalog.commands.map((c) => c.name)).toEqual([
-				"model",
-				"skill:review",
-			]);
-			expect(
-				(await viewer.service.subagents.get(remoteChild, operator)).canCommands,
-			).toBe(true);
-			const target = { agent: remoteChild };
-			for (const line of ["/model fixture/a", "/skill:review src"]) {
-				const params = { line };
-				const options = (await viewer.service.acting.options(
-					operator,
-					"agents.command",
-					target,
-					params,
-				)) as { challenge: string };
-				const assertion = auth.assert(options, {
-					origin: "https://viewer.tail-fake.ts.net:7337",
-				});
-				expect(
-					await viewer.service.acting.run(
-						operator,
-						"agents.command",
-						target,
-						params,
-						assertion,
-					),
-				).toMatchObject({ agentId: child.id, result: "ok" });
-			}
-			expect(childCommands).toEqual(["/model fixture/a", "/skill:review src"]);
-			expect(parentCommands).toBe(0);
-			const quiet = await home.service.mailbox.send(parent, {
-				to: `agent:${child.id}`,
-				body: "waiting for the child",
-				priority: "fyi",
-				replyTo: null,
-				expectReply: false,
-			});
-			const messageId = quiet.message.id;
-			await expect(
-				viewer.service.queue.act(operator, remoteChild, messageId, "withdraw"),
-			).rejects.toThrow();
-			const challenge = (await viewer.service.acting.options(
-				operator,
-				"queue.withdraw",
-				{ agent: remoteChild },
-				{ messageId },
-			)) as { challenge: string };
-			const cancelled = await viewer.service.queue.act(
-				operator,
-				remoteChild,
-				messageId,
-				"withdraw",
-				{
-					assertion: auth.assert(challenge, {
-						origin: "https://viewer.tail-fake.ts.net:7337",
-					}),
+	test("OMP child addresses support peer messages, signed commands and Stop on the child extension", () =>
+		withEnv({ HOME: root }, async () => {
+			const closing = new AbortController();
+			const push: Message[] = [];
+			let childBusy = true;
+			let childStops = 0;
+			let parentStops = 0;
+			const childCommands: string[] = [];
+			let parentCommands = 0;
+			const parentCaller: Caller = {
+				principal: { kind: "terminal" },
+				closed: closing.signal,
+				emit(event) {
+					if (event === "interrupt") parentStops++;
+					if (event === "control") parentCommands++;
 				},
-			);
-			expect(cancelled.receipt?.state).toBe("withdrawn");
-			expect(home.store.receipt(messageId, child.id)?.state).toBe("withdrawn");
-			const sign = async () => {
-				const options = (await viewer.service.stopOptions(
+			};
+			const childCaller: Caller = {
+				principal: { kind: "terminal" },
+				closed: closing.signal,
+				emit(event, data) {
+					if (event === "control") {
+						const req = data as { requestId: string; line?: string };
+						if (req.line) childCommands.push(req.line);
+						queueMicrotask(() => {
+							void home.service.handle(childCaller, "control_result", {
+								requestId: req.requestId,
+								result: "ok",
+								commands: [
+									{
+										name: "model",
+										source: "agent",
+										argumentChoices: [{ value: "fixture/a", label: "Fixture" }],
+									},
+									{
+										name: "skill:review",
+										source: "skill",
+										path: "/work/skills/review/SKILL.md",
+									},
+									{ name: "parent-terminal-only", source: "extension" },
+								],
+							});
+						});
+					}
+					if (event === "interrupt") {
+						childStops++;
+						queueMicrotask(() => {
+							void home.service.handle(childCaller, "interrupt_result", {
+								requestId: (data as { requestId: string }).requestId,
+								result: childBusy ? "interrupted" : "not-running",
+							});
+						});
+					}
+					if (event === "push")
+						push.push((data as { message: Message }).message);
+				},
+			};
+			try {
+				const cwd = join(root, "omp-work");
+				const parentLog = join(
+					root,
+					".omp",
+					"agent",
+					"sessions",
+					"-omp-work",
+					`2026-11-10T10-00-00-000Z_${SESSION}.jsonl`,
+				);
+				const childLog = join(
+					parentLog.slice(0, -".jsonl".length),
+					"Review.jsonl",
+				);
+				mkdirSync(dirname(childLog), { recursive: true });
+				writeFileSync(parentLog, `{}\n${jsonl(piSession(SESSION, { cwd }))}`);
+				writeFileSync(
+					childLog,
+					jsonl(piSession("child-uuid", { parentSession: parentLog })),
+				);
+				const reg = registration({
+					harness: "omp",
+					pid: process.pid,
+					cwd,
+					project: "omp-peer",
+					resumeKey: `omp:${SESSION}`,
+					sessionFile: parentLog,
+					capabilities: ["stop"],
+				});
+				home.service.attach(parentCaller);
+				home.service.setRole(parentCaller, "extension");
+				const parent = home.service.registerAgent(parentCaller, reg);
+				home.service.attach(childCaller);
+				home.service.setRole(childCaller, "extension");
+				const child = await home.service.registerOmpChild(childCaller, {
+					...reg,
+					capabilities: ["stop", "commands"],
+					subagent: { file: childLog, key: "Review", sessionId: "child-uuid" },
+				});
+				const sender = viewer.service.registry.upsert({
+					...registration({ name: "review-sender" }),
+					meta: {},
+					registered: true,
+					status: "idle",
+				});
+				const remoteChild = `${home.service.machineId}/${child.id}`;
+				await until(
+					() =>
+						Boolean(viewer.service.registry.find(remoteChild)) &&
+						Boolean(
+							home.service.registry.find(
+								`${viewer.service.machineId}/${sender.id}`,
+							),
+						),
+					5000,
+				);
+				expect(
+					viewer.service.registry
+						.remoteAgents()
+						.some((a) => a.id === remoteChild),
+				).toBe(false);
+				expect(
+					viewer.service.registry
+						.resolvePool("name=Review project=omp-peer", sender)
+						.map((a) => a.id),
+				).toEqual([remoteChild]);
+				const sent = await viewer.service.mailbox.send(sender, {
+					to: `agent:${remoteChild}`,
+					body: "fixture peer request",
+					priority: "normal",
+					replyTo: null,
+					expectReply: true,
+				});
+				await until(() => push.length === 1, 5000);
+				expect(push[0]).toMatchObject({
+					id: sent.message.id,
+					fromId: `${viewer.service.machineId}/${sender.id}`,
+				});
+				const reply = await home.service.mailbox.reply(
+					child,
+					sent.message.id,
+					"fixture peer reply",
+					"normal",
+				);
+				await until(
+					() => Boolean(viewer.store.getMessage(reply.message.id)),
+					5000,
+				);
+				expect(viewer.store.getMessage(reply.message.id)).toMatchObject({
+					fromId: remoteChild,
+					replyTo: sent.message.id,
+				});
+				const auth = await enrollOn(home);
+				const operator = {
+					kind: "human" as const,
+					login: OWNER,
+					node: "phone",
+				};
+				const catalog = await viewer.service.controls.commands(
+					remoteChild,
+					operator,
+				);
+				expect(catalog.runnable).toBe(true);
+				expect(catalog.commands.map((c) => c.name)).toEqual([
+					"model",
+					"skill:review",
+				]);
+				expect(
+					(await viewer.service.subagents.get(remoteChild, operator))
+						.canCommands,
+				).toBe(true);
+				const signAct = async (
+					op: "agents.command" | "queue.withdraw",
+					params: Record<string, unknown>,
+				) => {
+					const opts = (await viewer.service.acting.options(
+						operator,
+						op,
+						{ agent: remoteChild },
+						params,
+					)) as { challenge: string };
+					return auth.assert(opts, { origin: originOf("viewer") });
+				};
+				for (const line of ["/model fixture/a", "/skill:review src"]) {
+					const assertion = await signAct("agents.command", { line });
+					expect(
+						await viewer.service.acting.run(
+							operator,
+							"agents.command",
+							{ agent: remoteChild },
+							{ line },
+							assertion,
+						),
+					).toMatchObject({ agentId: child.id, result: "ok" });
+				}
+				expect(childCommands).toEqual([
+					"/model fixture/a",
+					"/skill:review src",
+				]);
+				expect(parentCommands).toBe(0);
+				const quiet = await home.service.mailbox.send(parent, {
+					to: `agent:${child.id}`,
+					body: "waiting for the child",
+					priority: "fyi",
+					replyTo: null,
+					expectReply: false,
+				});
+				const messageId = quiet.message.id;
+				await expect(
+					viewer.service.queue.act(
+						operator,
+						remoteChild,
+						messageId,
+						"withdraw",
+					),
+				).rejects.toThrow();
+				const cancelled = await viewer.service.queue.act(
 					operator,
 					remoteChild,
-				)) as { challenge: string };
-				return auth.assert(options, {
-					origin: "https://viewer.tail-fake.ts.net:7337",
-				});
-			};
-			const row = await viewer.service.subagents.get(remoteChild, operator);
-			expect(row.canStop).toBe(true);
-			expect(
-				await viewer.service.stopAgent(operator, remoteChild, await sign()),
-			).toMatchObject({
-				agentId: child.id,
-				result: "interrupted",
-				via: "extension",
-			});
-			// An asynchronous home driver returns its receipt through the signed mesh call.
-			const stop = spyOn(
-				home.service.interrupts,
-				"stop",
-			).mockImplementationOnce(async (_principal, id) => ({
-				agentId: id,
-				result: "pending",
-				via: "native-hook",
-			}));
-			try {
+					messageId,
+					"withdraw",
+					{ assertion: await signAct("queue.withdraw", { messageId }) },
+				);
+				expect(cancelled.receipt?.state).toBe("withdrawn");
+				expect(home.store.receipt(messageId, child.id)?.state).toBe(
+					"withdrawn",
+				);
+				const signStop = async () => {
+					const opts = (await viewer.service.stopOptions(
+						operator,
+						remoteChild,
+					)) as { challenge: string };
+					return auth.assert(opts, { origin: originOf("viewer") });
+				};
 				expect(
-					await viewer.service.stopAgent(operator, remoteChild, await sign()),
-				).toEqual({ agentId: child.id, result: "pending", via: "native-hook" });
+					(await viewer.service.subagents.get(remoteChild, operator)).canStop,
+				).toBe(true);
+				expect(
+					await viewer.service.stopAgent(
+						operator,
+						remoteChild,
+						await signStop(),
+					),
+				).toMatchObject({
+					agentId: child.id,
+					result: "interrupted",
+					via: "extension",
+				});
+				const stop = spyOn(
+					home.service.interrupts,
+					"stop",
+				).mockImplementationOnce(async (_principal, id) => ({
+					agentId: id,
+					result: "pending",
+					via: "native-hook",
+				}));
+				try {
+					expect(
+						await viewer.service.stopAgent(
+							operator,
+							remoteChild,
+							await signStop(),
+						),
+					).toEqual({
+						agentId: child.id,
+						result: "pending",
+						via: "native-hook",
+					});
+				} finally {
+					stop.mockRestore();
+				}
+				const pending = await signStop();
+				childBusy = false;
+				await home.service.handle(childCaller, "set_status", {
+					status: "idle",
+				});
+				await home.service.subagents.refresh(parent.id);
+				expect(
+					await viewer.service.subagents.get(remoteChild, operator),
+				).toMatchObject({ state: "idle", canStop: false });
+				expect(
+					await viewer.service.stopAgent(operator, remoteChild, pending),
+				).toMatchObject({ agentId: child.id, result: "not-running" });
+				expect(childStops).toBe(2);
+				expect(parentStops).toBe(0);
 			} finally {
-				stop.mockRestore();
+				closing.abort();
 			}
-			const pending = await sign();
-			childBusy = false;
-			await home.service.handle(childCaller, "set_status", { status: "idle" });
-			await home.service.subagents.refresh(parent.id);
-			expect(
-				await viewer.service.subagents.get(remoteChild, operator),
-			).toMatchObject({ state: "idle", canStop: false });
-			expect(
-				await viewer.service.stopAgent(operator, remoteChild, pending),
-			).toMatchObject({ agentId: child.id, result: "not-running" });
-			expect(childStops).toBe(2);
-			expect(parentStops).toBe(0);
-		} finally {
-			closing.abort();
-			restoreEnv("HOME", oldHome);
-		}
-	});
+		}));
 
 	test("a peer preserves complete absolute child paths and the older missing field", () => {
 		const cwd = (value?: string | null) =>
@@ -1290,243 +1240,235 @@ describe("subagents across the pool", () => {
 			"m1/claude:x/sub:k1",
 			"m1/claude:x/sub:k3",
 		]);
-		// Peer strings are cleaned like every other: no control or bidi characters.
-		expect(list.items[0]!.name).toBe("ok");
-		expect(list.items[0]!.model).toBe("child-model");
+		expect(list.items[0]).toMatchObject({
+			name: "ok",
+			model: "child-model",
+			color: "cyan",
+		});
+		expect(list.items[1]).toMatchObject({
+			state: "done",
+			kind: "task",
+			color: null,
+		});
 		expect(list.items[1]!.model).toBeUndefined();
 		expect(list.items[1]!.name.length).toBe(80);
-		expect(list.items[1]!.state).toBe("done");
-		expect(list.items[1]!.kind).toBe("task");
-		// A color is one of the teammate names, or none.
-		expect(list.items[0]!.color).toBe("cyan");
-		expect(list.items[1]!.color).toBeNull();
 		expect(list.running).toBe(1);
 	});
 });
 
 test.each(["native", "managed"] as const)(
 	"saved %s parent exposes its exact read-only children locally and across mesh",
-	checkSavedChildren,
-);
-
-async function checkSavedChildren(mode: "native" | "managed") {
-	const previous = process.env.PULSAR_HOME;
-	process.env.PULSAR_HOME = home.dir;
-	const native = mode === "native";
-	const sessionId = randomUUID(),
-		decoyId = randomUUID();
-	const parentId = `claude:${sessionId}`,
-		otherId = `claude:${decoyId}`;
-	const cwd = join(home.dir, sessionId, "parent"),
-		childCwd = native ? cwd : join(home.dir, sessionId, "child"),
-		siblingCwd = join(home.dir, decoyId, "child");
-	for (const dir of new Set([cwd, childCwd, siblingCwd])) {
-		mkdirSync(dir, { recursive: true });
-		writeFileSync(join(dir, "README.md"), dir);
-		g(dir, "init", "-q");
-	}
-	symlinkSync(join(siblingCwd, "README.md"), join(childCwd, "outside.md"));
-	writeFileSync(join(childCwd, ".env"), "PRIVATE=fixture");
-	const nativeKey = "owned",
-		decoyKey = "other";
-	const key = native ? nativeKey : hash(nativeKey);
-	const foreignKey = native ? decoyKey : hash(decoyKey);
-	const childId = `${parentId}/sub:${key}`,
-		falseId = `${parentId}/sub:${foreignKey}`;
-	const history = new SessionHistory(home.store, home.name);
-	const user = {
-		kind: "human",
-		login: OWNER,
-		node: "phone",
-		verified: true,
-	} as const;
-	try {
-		for (const [id, session, child] of [
-			[parentId, sessionId, nativeKey],
-			[otherId, decoyId, decoyKey],
-		] as const) {
-			history.remember(
-				agentRecord({
-					id,
-					sessionId: session,
-					cwd,
-					name: "Same title",
-					status: "gone",
-					meta: native ? {} : { acp: "1", acpResume: "1" },
-				}),
-			);
-			if (native) {
-				writeClaudeSub(claudeSessionDir(cwd, session)!, child, {
-					finished: true,
-					description: "Same title",
-				});
-			} else {
-				const path = indexFile("claude", session);
-				mkdirSync(dirname(path), { recursive: true });
-				writeFileSync(
-					path,
-					JSON.stringify([
-						{
-							key: hash(child),
-							sessionId: child,
-							cwd: id === parentId ? childCwd : siblingCwd,
-							name: "Same title",
-							kind: "session",
-							state: "running",
-							startedAt: 123,
-							updatedAt: 456,
-						},
-					]),
-				);
-				writeFileSync(
-					logFile("claude", session, hash(child)),
-					`${JSON.stringify({
-						id: `fixture-${child}`,
-						role: "assistant",
-						kind: "message",
-						ts: 456,
-						text: `task for ${child}`,
-					})}\n`,
-				);
+	(mode) =>
+		withEnv({ PULSAR_HOME: home.dir }, async () => {
+			const native = mode === "native";
+			const sessionId = crypto.randomUUID();
+			const decoyId = crypto.randomUUID();
+			const parentId = `claude:${sessionId}`;
+			const otherId = `claude:${decoyId}`;
+			const cwd = join(home.dir, sessionId, "parent");
+			const childCwd = native ? cwd : join(home.dir, sessionId, "child");
+			const siblingCwd = join(home.dir, decoyId, "child");
+			for (const dir of new Set([cwd, childCwd, siblingCwd])) {
+				mkdirSync(dir, { recursive: true });
+				writeFileSync(join(dir, "README.md"), dir);
+				g(dir, "init", "-q");
 			}
-		}
-		expect(home.service.registry.get(parentId)).toBeUndefined();
-		expect(
-			viewer.service.registry.find(`${home.service.machineId}/${parentId}`),
-		).toBeUndefined();
-		for (const [machine, prefix] of [
-			["home", ""],
-			["viewer", `${home.service.machineId}/`],
-		]) {
-			// A file can be the first read after the parent leaves the registry.
-			const files = `/agents/${enc(prefix + childId)}/files`;
-			const content = await api<FileContent>(
-				machine!,
-				`${files}/content?path=README.md`,
-			);
-			expect(content.body).toMatchObject({ available: true, text: childCwd });
-			const search = await api<{ items: { path: string }[] }>(
-				machine!,
-				`${files}?q=README`,
-			);
-			expect(search.body.items.map((item) => item.path)).toEqual(["README.md"]);
-			const hidden = await api<FileContent>(
-				machine!,
-				`${files}/content?path=.env`,
-			);
-			expect(hidden.body.kind).toBe("sensitive");
-			expect(hidden.body.text).toBeUndefined();
-			const tree = await api<FileTree>(machine!, `${files}/tree`);
-			expect(tree.body.available).toBeTrue();
-			expect(tree.body.entries.map((e) => e.name)).toContain("README.md");
-			expect(tree.body.entries.map((e) => e.name)).not.toContain("outside.md");
+			symlinkSync(join(siblingCwd, "README.md"), join(childCwd, "outside.md"));
+			writeFileSync(join(childCwd, ".env"), "PRIVATE=fixture");
+			const nativeKey = "owned";
+			const decoyKey = "other";
+			const key = native ? nativeKey : hash(nativeKey);
+			const foreignKey = native ? decoyKey : hash(decoyKey);
+			const childId = `${parentId}/sub:${key}`;
+			const falseId = `${parentId}/sub:${foreignKey}`;
+			const history = new SessionHistory(home.store, home.name);
+			const user = {
+				kind: "human",
+				login: OWNER,
+				node: "phone",
+				verified: true,
+			} as const;
+			for (const [id, session, child] of [
+				[parentId, sessionId, nativeKey],
+				[otherId, decoyId, decoyKey],
+			] as const) {
+				history.remember(
+					agentRecord({
+						id,
+						sessionId: session,
+						cwd,
+						name: "Same title",
+						status: "gone",
+						meta: native ? {} : { acp: "1", acpResume: "1" },
+					}),
+				);
+				if (native) {
+					writeClaudeSub(claudeSessionDir(cwd, session)!, child, {
+						finished: true,
+						description: "Same title",
+					});
+				} else {
+					const path = indexFile("claude", session);
+					mkdirSync(dirname(path), { recursive: true });
+					writeFileSync(
+						path,
+						JSON.stringify([
+							{
+								key: hash(child),
+								sessionId: child,
+								cwd: id === parentId ? childCwd : siblingCwd,
+								name: "Same title",
+								kind: "session",
+								state: "running",
+								startedAt: 123,
+								updatedAt: 456,
+							},
+						]),
+					);
+					writeFileSync(
+						logFile("claude", session, hash(child)),
+						jsonl({
+							id: `fixture-${child}`,
+							role: "assistant",
+							kind: "message",
+							ts: 456,
+							text: `task for ${child}`,
+						}),
+					);
+				}
+			}
+			expect(home.service.registry.get(parentId)).toBeUndefined();
 			expect(
-				(await api<FileContent>(machine!, `${files}/content?path=outside.md`))
-					.body.available,
-			).toBeFalse();
+				viewer.service.registry.find(`${home.service.machineId}/${parentId}`),
+			).toBeUndefined();
+			for (const [machine, prefix] of [
+				["home", ""],
+				["viewer", `${home.service.machineId}/`],
+			]) {
+				const files = `/agents/${enc(prefix + childId)}/files`;
+				expect(
+					(await api<FileContent>(machine!, `${files}/content?path=README.md`))
+						.body,
+				).toMatchObject({ available: true, text: childCwd });
+				expect(
+					(
+						await api<{ items: { path: string }[] }>(
+							machine!,
+							`${files}?q=README`,
+						)
+					).body.items.map((item) => item.path),
+				).toEqual(["README.md"]);
+				const hidden = await api<FileContent>(
+					machine!,
+					`${files}/content?path=.env`,
+				);
+				expect(hidden.body.kind).toBe("sensitive");
+				expect(hidden.body.text).toBeUndefined();
+				const tree = await api<FileTree>(machine!, `${files}/tree`);
+				expect(tree.body.available).toBeTrue();
+				expect(tree.body.entries.map((e) => e.name)).toContain("README.md");
+				expect(tree.body.entries.map((e) => e.name)).not.toContain(
+					"outside.md",
+				);
+				for (const bad of ["outside.md", "../parent/README.md"])
+					expect(
+						(await api<FileContent>(machine!, `${files}/content?path=${bad}`))
+							.body.available,
+					).toBeFalse();
+				expect(
+					(
+						await api<FileContent>(
+							machine!,
+							`/agents/${enc(prefix + parentId)}/files/content?path=README.md`,
+						)
+					).body.text,
+				).toBe(cwd);
+				const foreign = await api<FileContent>(
+					machine!,
+					`/agents/${enc(prefix + falseId)}/files/content?path=README.md`,
+				);
+				expect(foreign.body.available).not.toBe(true);
+				expect(foreign.body.text).toBeUndefined();
+				const page = await api<{
+					available: boolean;
+					events: TranscriptEvent[];
+				}>(machine!, `/agents/${enc(prefix + childId)}/transcript`);
+				expect(page.status).toBe(200);
+				expect(page.body.available).toBe(true);
+				expect(
+					page.body.events.some((e) => e.text.includes("task for owned")),
+				).toBe(true);
+				expect(
+					page.body.events.some((e) => e.text.includes("task for other")),
+				).toBe(false);
+				expect(
+					(await api<AgentRow>(machine!, `/agents/${enc(prefix + parentId)}`))
+						.body,
+				).toMatchObject({
+					archived: true,
+					subagents: { total: 1, running: 0, done: 1 },
+				});
+				const row = await api<SubagentRow>(
+					machine!,
+					`/subagents/${enc(prefix + childId)}`,
+				);
+				expect(row.body).toMatchObject({
+					id: prefix + childId,
+					archived: true,
+					state: "done",
+					cwd: childCwd,
+					canStop: false,
+					hasTranscript: true,
+				});
+				expect(row.body.parentMessageRecipient).toBeUndefined();
+				expect(
+					(
+						await api<SubagentList>(
+							machine!,
+							`/agents/${enc(prefix + parentId)}/subagents`,
+						)
+					).body,
+				).toMatchObject({
+					items: [{ id: prefix + childId }],
+					total: 1,
+					running: 0,
+				});
+				expect(
+					(await api(machine!, `/subagents/${enc(prefix + falseId)}`)).status,
+				).toBe(404);
+			}
+			await expect(
+				viewer.fed.act(
+					`${home.service.machineId}/${childId}`,
+					{ op: "files.read", agent: childId, path: "README.md" },
+					{ kind: "agent", agentId: otherId },
+				),
+			).rejects.toMatchObject({ code: "forbidden" });
+			rmSync(childCwd, { recursive: true });
+			for (const [machine, prefix] of [
+				["home", ""],
+				["viewer", `${home.service.machineId}/`],
+			]) {
+				expect(
+					(
+						await api<FileContent>(
+							machine!,
+							`/agents/${enc(prefix + childId)}/files/content?path=README.md`,
+						)
+					).body,
+				).toMatchObject({ available: false, reason: "workspace_missing" });
+			}
+			expect(home.service.subagents.agentFor(childId)).toBeUndefined();
+			expect(await home.service.subagents.row(childId)).toBeUndefined();
 			expect(
-				(
-					await api<FileContent>(
-						machine!,
-						`${files}/content?path=../parent/README.md`,
-					)
-				).body.available,
-			).toBeFalse();
-			expect(
-				(
-					await api<FileContent>(
-						machine!,
-						`/agents/${enc(prefix + parentId)}/files/content?path=README.md`,
-					)
-				).body.text,
-			).toBe(cwd);
-			const foreign = await api<FileContent>(
-				machine!,
-				`/agents/${enc(prefix + falseId)}/files/content?path=README.md`,
-			);
-			expect(foreign.body.available).not.toBe(true);
-			expect(foreign.body.text).toBeUndefined();
-			// The transcript deep link works before either child list is loaded.
-			const page = await api<{ available: boolean; events: TranscriptEvent[] }>(
-				machine!,
-				`/agents/${enc(prefix + childId)}/transcript`,
-			);
-			expect(page.status).toBe(200);
-			expect(page.body.available).toBe(true);
-			expect(
-				page.body.events.some((event) => event.text.includes("task for owned")),
-			).toBe(true);
-			expect(
-				page.body.events.some((event) => event.text.includes("task for other")),
-			).toBe(false);
-			const details = await api<AgentRow>(
-				machine!,
-				`/agents/${enc(prefix + parentId)}`,
-			);
-			expect(details.body).toMatchObject({
-				archived: true,
-				subagents: { total: 1, running: 0, done: 1 },
-			});
-			const row = await api<SubagentRow>(
-				machine!,
-				`/subagents/${enc(prefix + childId)}`,
-			);
-			expect(row.body).toMatchObject({
-				id: prefix + childId,
-				archived: true,
-				state: "done",
-				cwd: childCwd,
-				canStop: false,
-				hasTranscript: true,
-			});
-			expect(row.body.parentMessageRecipient).toBeUndefined();
-			const list = await api<SubagentList>(
-				machine!,
-				`/agents/${enc(prefix + parentId)}/subagents`,
-			);
-			expect(list.body).toMatchObject({
-				items: [{ id: prefix + childId }],
-				total: 1,
-				running: 0,
-			});
-			expect(
-				(await api(machine!, `/subagents/${enc(prefix + falseId)}`)).status,
-			).toBe(404);
-		}
-		await expect(
-			viewer.fed.act(
-				`${home.service.machineId}/${childId}`,
-				{ op: "files.read", agent: childId, path: "README.md" },
-				{ kind: "agent", agentId: otherId },
-			),
-		).rejects.toMatchObject({ code: "forbidden" });
-		rmSync(childCwd, { recursive: true });
-		for (const [machine, prefix] of [
-			["home", ""],
-			["viewer", `${home.service.machineId}/`],
-		]) {
-			const removed = await api<FileContent>(
-				machine!,
-				`/agents/${enc(prefix + childId)}/files/content?path=README.md`,
-			);
-			expect(removed.body).toMatchObject({
-				available: false,
-				reason: "workspace_missing",
-			});
-		}
-		expect(home.service.subagents.agentFor(childId)).toBeUndefined();
-		expect(await home.service.subagents.row(childId)).toBeUndefined();
-		expect(
-			await home.service.subagents.resolveLocalTarget(childId),
-		).toBeUndefined();
-		await expect(
-			viewer.service.app.send(user, {
-				ids: [`${home.service.machineId}/${childId}`],
-				viaParent: true,
-				body: "must remain read only",
-			}),
-		).rejects.toMatchObject({ code: "gone" });
-	} finally {
-		restoreEnv("PULSAR_HOME", previous);
-	}
-}
+				await home.service.subagents.resolveLocalTarget(childId),
+			).toBeUndefined();
+			await expect(
+				viewer.service.app.send(user, {
+					ids: [`${home.service.machineId}/${childId}`],
+					viaParent: true,
+					body: "must remain read only",
+				}),
+			).rejects.toMatchObject({ code: "gone" });
+		}),
+);
