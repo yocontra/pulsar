@@ -1,6 +1,13 @@
 import { createHash } from "node:crypto";
 import type { Store } from "../store.ts";
 import { ACP_UNATTRIBUTED_MODEL } from "./prices.ts";
+import {
+	count,
+	obj,
+	prepareUpsertUsageHourly,
+	runUpsertUsageHourly,
+	withTransaction,
+} from "./shared.ts";
 
 // Only verified prompt totals reach this common validator. Vibe normalizes its
 // cumulative counters in the bridge first.
@@ -18,11 +25,8 @@ export function supportsAcpTurnUsage(harness: string, providerName?: string) {
 }
 
 export function acpTurnUsage(harness: string, value: unknown) {
-	if (!supportsAcpTurnUsage(harness) || !value || typeof value !== "object")
-		return null;
-	const row = value as Record<string, unknown>;
-	const count = (v: unknown) =>
-		typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
+	const row = supportsAcpTurnUsage(harness) ? obj(value) : null;
+	if (!row) return null;
 	const input = count(row.inputTokens);
 	const output = count(row.outputTokens);
 	const total = count(row.totalTokens);
@@ -75,36 +79,23 @@ export function storeAcpTurnUsage(
 		.update(JSON.stringify(["acp-turn", agent.harness, agent.sessionId, id]))
 		.digest();
 	const key = hash.readUIntBE(0, 6) * 16 + (hash[6]! >> 4);
-	const db = store.db;
-	db.exec("BEGIN IMMEDIATE");
-	try {
+	return withTransaction(store, (db) => {
 		const first = db
 			.prepare("INSERT OR IGNORE INTO usage_seen (key, at) VALUES (?, ?)")
 			.run(key, at).changes;
 		if (first)
-			db.prepare(
-				`INSERT INTO usage_hourly (hour,harness,model,project,session,input,cache_read,cache_write_unspecified,output,records)
-				VALUES (?,?,?,?,?,?,?,?,?,1)
-				ON CONFLICT (hour,harness,model,project,session) DO UPDATE SET
-				input = input + excluded.input, cache_read = cache_read + excluded.cache_read,
-				cache_write_unspecified = cache_write_unspecified + excluded.cache_write_unspecified,
-				output = output + excluded.output,
-				records = records + 1`,
-			).run(
-				Math.floor(at / hourMs) * hourMs,
-				agent.harness,
-				ACP_UNATTRIBUTED_MODEL,
-				agent.project ?? "",
-				agent.sessionId,
-				usage.inputTokens,
-				usage.cachedReadTokens,
-				usage.cachedWriteTokens,
-				usage.outputTokens + usage.thoughtTokens,
-			);
-		db.exec("COMMIT");
+			runUpsertUsageHourly(prepareUpsertUsageHourly(db), {
+				hour: Math.floor(at / hourMs) * hourMs,
+				harness: agent.harness,
+				model: ACP_UNATTRIBUTED_MODEL,
+				project: agent.project ?? "",
+				session: agent.sessionId,
+				input: usage.inputTokens,
+				cacheRead: usage.cachedReadTokens,
+				cacheWriteUnspecified: usage.cachedWriteTokens,
+				output: usage.outputTokens + usage.thoughtTokens,
+				records: 1,
+			});
 		return Boolean(first);
-	} catch (error) {
-		db.exec("ROLLBACK");
-		throw error;
-	}
+	});
 }

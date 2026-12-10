@@ -8,6 +8,7 @@ import {
 	type PoolUsage,
 } from "../usage/index.ts";
 import type { Federation } from "./index.ts";
+import { parseAddress, peerAct } from "./shared.ts";
 
 /** A peer reads its own database; this is plenty, even mid-scan. */
 const USAGE_TIMEOUT_MS = 5000;
@@ -35,8 +36,9 @@ export class RemoteUsage implements PoolUsage {
 						error: m.reason ?? `${m.name} is offline`,
 					};
 				try {
-					const r = await this.fed.act(
-						`${m.machineId}/`,
+					const r = await peerAct(
+						this.fed,
+						m.machineId,
 						{ op: "usage.rows", period, tz: tzMinutes },
 						as,
 						USAGE_TIMEOUT_MS,
@@ -61,10 +63,10 @@ export class RemoteUsage implements PoolUsage {
 	}
 
 	async agentUsage(address: string, as?: Principal): Promise<LocalAgentUsage> {
-		const slash = address.indexOf("/");
+		const { localId } = parseAddress(address);
 		const r = await this.fed.act(
 			address,
-			{ op: "usage.agent", agent: address.slice(slash + 1) },
+			{ op: "usage.agent", agent: localId },
 			as,
 			USAGE_TIMEOUT_MS,
 		);

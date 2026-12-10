@@ -8,6 +8,12 @@ import { installRoot } from "../paths.ts";
 import { style } from "../style.ts";
 import { VERSION } from "../version.ts";
 import { loadJsonc } from "./jsonc.ts";
+import {
+	APPROVAL_HOOKS,
+	installedApprovalHooks,
+	recordUndo,
+	tilde,
+} from "./shared.ts";
 import { loadState, type SetupState, saveState } from "./state.ts";
 import {
 	antigravityApprovalsStep,
@@ -19,7 +25,6 @@ import {
 } from "./steps.ts";
 
 const home = homedir();
-const tilde = (p: string) => p.replace(home, "~");
 
 /** The line setup, doctor and status print while the mesh is off. */
 export const MESH_OFF_HINT =
@@ -157,22 +162,24 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 		return 1;
 	}
 	const { CLIENTS } = await import("../harnesses/index.ts");
-	const { installedApprovalHook, removeApprovalHook, approvalHookUndo } =
-		await import("../harnesses/claude.ts");
-	const {
-		antigravityApprovalHookUndo,
-		installedAntigravityApprovalHook,
-		removeAntigravityApprovalHook,
-	} = await import("./antigravity.ts");
-	const claude =
-		opts.claude ?? CLIENTS.some((c) => c.id === "claude" && c.detect());
-	const antigravity =
-		opts.antigravity ??
-		CLIENTS.some((c) => c.id === "antigravity" && c.detect());
-	const claudeApprovals = opts.approvals && claude;
-	const agApprovals = opts.approvals && antigravity;
-	const dropClaudeHook = !opts.approvals && !!installedApprovalHook();
-	const dropAgHook = !opts.approvals && !!installedAntigravityApprovalHook();
+	const stepByClient = {
+		claude: claudeApprovalsStep,
+		antigravity: antigravityApprovalsStep,
+	};
+	const enabledByClient = {
+		claude: opts.claude ?? CLIENTS.some((c) => c.id === "claude" && c.detect()),
+		antigravity:
+			opts.antigravity ??
+			CLIENTS.some((c) => c.id === "antigravity" && c.detect()),
+	};
+	const hookItems = await Promise.all(
+		APPROVAL_HOOKS.map(async (spec) => ({
+			spec,
+			step: stepByClient[spec.client],
+			ops: await spec.load(),
+			add: opts.approvals && enabledByClient[spec.client],
+		})),
+	);
 
 	// The plan is shown only when it is asked about (setup asked already).
 	const ask = !opts.yes && !opts.confirmed;
@@ -185,34 +192,29 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 			: "  - get this machine's HTTPS certificate (`tailscale cert`)",
 	);
 	plan("  - turn the app on and install the background service");
-	const claudeApprovalsStatus = claudeApprovals
-		? await stepStatus(claudeApprovalsStep, {
-				paths: { node: process.execPath, cli },
-			})
-		: null;
-	if (claudeApprovals && claudeApprovalsStatus !== "current")
-		plan(
-			`  - [claude] ${
-				claudeApprovalsStatus === "stale"
-					? "update the approvals hook"
-					: claudeApprovalsStep.summary
-			}`,
-		);
-	const agApprovalsStatus = agApprovals
-		? await stepStatus(antigravityApprovalsStep, {
-				paths: { node: process.execPath, cli },
-			})
-		: null;
-	if (agApprovals && agApprovalsStatus !== "current")
-		plan(
-			`  - [antigravity] ${
-				agApprovalsStatus === "stale"
-					? "update the approvals hook"
-					: antigravityApprovalsStep.summary
-			}`,
-		);
-	if (dropClaudeHook) plan("  - [claude] remove the approvals hook");
-	if (dropAgHook) plan("  - [antigravity] remove the approvals hook");
+	const planned = await Promise.all(
+		hookItems.map(async (item) => ({
+			...item,
+			status: item.add
+				? await stepStatus(item.step, {
+						paths: { node: process.execPath, cli },
+					})
+				: null,
+			drop: !opts.approvals && !!item.ops.installed(),
+		})),
+	);
+	for (const item of planned) {
+		if (item.add && item.status !== "current")
+			plan(
+				`  - [${item.spec.client}] ${
+					item.status === "stale"
+						? "update the approvals hook"
+						: item.step.summary
+				}`,
+			);
+	}
+	for (const item of planned)
+		if (item.drop) plan(`  - [${item.spec.client}] remove the approvals hook`);
 	if (!opts.yes && !opts.confirmed) {
 		if (!process.stdin.isTTY) {
 			console.log("\nRun again with --yes to apply (no terminal to ask in).");
@@ -231,12 +233,7 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 	const ctx = stepContext(
 		opts.yes,
 		(fn) => outro.push(fn),
-		(client, undo) => {
-			if (
-				!state.undo.some((u) => JSON.stringify(u.undo) === JSON.stringify(undo))
-			)
-				state.undo.push({ client, undo });
-		},
+		(client, undo) => recordUndo(state, client, undo),
 		{ node: process.execPath, cli },
 	);
 
@@ -268,43 +265,21 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 	}
 
 	let failures = 0;
-	for (const item of [
-		claudeApprovals
-			? { step: claudeApprovalsStep, status: claudeApprovalsStatus }
-			: null,
-		agApprovals
-			? { step: antigravityApprovalsStep, status: agApprovalsStatus }
-			: null,
-	]) {
-		if (!item) continue;
+	for (const item of planned) {
+		if (!item.add) continue;
 		if (item.status !== "current") console.log("");
 		// Turning the mesh on was the yes (--yes, setup's question, or the
 		// plan above, which lists the hook): the step doesn't ask again.
 		if (!(await runSetupStep(item.step, { ...ctx, yes: true }, item.status)))
 			failures++;
 	}
-	for (const drop of [
-		dropClaudeHook
-			? {
-					client: "claude",
-					remove: removeApprovalHook,
-					undo: approvalHookUndo(),
-				}
-			: null,
-		dropAgHook
-			? {
-					client: "antigravity",
-					remove: removeAntigravityApprovalHook,
-					undo: antigravityApprovalHookUndo(),
-				}
-			: null,
-	]) {
-		if (!drop) continue;
-		drop.remove();
-		const undo = JSON.stringify(drop.undo);
+	for (const item of planned) {
+		if (!item.drop) continue;
+		item.ops.remove();
+		const undo = JSON.stringify(item.ops.undo());
 		state.undo = state.undo.filter((u) => JSON.stringify(u.undo) !== undo);
 		console.log(
-			`  ${style.sym.ok} ${style.harness(drop.client)} removed the approvals hook`,
+			`  ${style.sym.ok} ${style.harness(item.spec.client)} removed the approvals hook`,
 		);
 	}
 	saveState(state);
@@ -336,25 +311,17 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 	);
 	const { readSettings, writeSettings } = await import("../http/config.ts");
 	const service = readServiceRecord();
-	const { approvalHookUndo, installedApprovalHook, removeApprovalHook } =
-		await import("../harnesses/claude.ts");
-	const {
-		antigravityApprovalHookUndo,
-		installedAntigravityApprovalHook,
-		removeAntigravityApprovalHook,
-	} = await import("./antigravity.ts");
 	await loadJsonc();
-	const claudeHook = Boolean(installedApprovalHook());
-	const agHook = Boolean(installedAntigravityApprovalHook());
+	const installedHooks = await installedApprovalHooks();
 	const remote = readSettings().remote === true;
-	if (!claudeHook && !agHook && !service && !remote) {
+	if (!installedHooks.length && !service && !remote) {
 		console.log("The agent mesh is already off on this machine.");
 		return 0;
 	}
 	if (dryRun) {
 		console.log("pulsar mesh off will:");
-		if (claudeHook) console.log("  - remove the Claude Code approvals hook");
-		if (agHook) console.log("  - remove the Antigravity approvals hook");
+		for (const item of installedHooks)
+			console.log(`  - remove the ${item.spec.offLabel}`);
 		if (service)
 			console.log(
 				`  - stop and remove the background service (${tilde(service.file)})`,
@@ -372,13 +339,9 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 	}
 	writeSettings({ remote: false });
 	const removedUndos = new Set<string>();
-	if (claudeHook) {
-		removeApprovalHook();
-		removedUndos.add(JSON.stringify(approvalHookUndo()));
-	}
-	if (agHook) {
-		removeAntigravityApprovalHook();
-		removedUndos.add(JSON.stringify(antigravityApprovalHookUndo()));
+	for (const item of installedHooks) {
+		item.ops.remove();
+		removedUndos.add(JSON.stringify(item.ops.undo()));
 	}
 	if (removedUndos.size) {
 		const state = loadState();
@@ -390,11 +353,11 @@ export async function meshOff(dryRun: boolean): Promise<number> {
 		}
 	}
 	const gone = [
-		claudeHook || agHook
-			? claudeHook && agHook
-				? "approvals hooks"
-				: "approvals hook"
-			: null,
+		installedHooks.length > 1
+			? "approvals hooks"
+			: installedHooks.length === 1
+				? "approvals hook"
+				: null,
 		service ? "background service" : null,
 		"app",
 	].filter(Boolean);

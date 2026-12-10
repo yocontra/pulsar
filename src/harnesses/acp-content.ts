@@ -84,6 +84,14 @@ export function acpMessageChunk(block: ContentBlock): string {
 	return block.type === "text" || !text ? text : `\n\n${text}\n\n`;
 }
 
+/** Slice end inside `text` at `offset + capacity` without splitting a surrogate pair. */
+export function nextChunkEnd(text: string, offset: number, capacity: number) {
+	const end = Math.min(text.length, offset + capacity);
+	return end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1] ?? "")
+		? end - 1
+		: end;
+}
+
 /** Keep the same visible content in replay without buffering encoded media. */
 export function acpTranscriptUpdate(
 	update: SessionUpdate,

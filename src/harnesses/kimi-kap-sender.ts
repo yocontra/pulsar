@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { ContentBlock } from "@agentclientprotocol/sdk";
@@ -13,6 +12,7 @@ import {
 } from "./kimi-kap-send-cli.ts";
 import { kimiKapSendHint } from "./kimi-kap-visible.ts";
 import { KIMI_CHILD, KIMI_SESSION } from "./kimi-state.ts";
+import { type IpcServerHandle, listenIpcServer } from "./shared.ts";
 
 interface KimiSendTurn {
 	items: {
@@ -125,8 +125,7 @@ function commandMatches(
 export class KimiKapSender {
 	private readonly commit: (request: KimiSendConfirmation) => Promise<unknown>;
 	private readonly tickets = new Map<string, Ticket>();
-	private readonly sockets = new Set<Socket>();
-	private server?: Server;
+	private ipc?: IpcServerHandle;
 	private opening?: Promise<string>;
 	private directory?: string;
 	private closed = false;
@@ -138,41 +137,32 @@ export class KimiKapSender {
 		this.directory = directory;
 		if (this.closed) throw new Error("Kimi session closed");
 		const instance = basename(directory).slice(4);
-		const server = createServer((socket) => {
-			this.sockets.add(socket);
-			socket.setTimeout(2000, () => socket.destroy());
-			socket.on("error", () => {});
-			socket.once("close", () => this.sockets.delete(socket));
-			let used = false;
-			readFrames(socket, (frame) => {
-				if (used) return;
-				used = true;
-				if (!("method" in frame) || frame.method !== "prepare") {
-					socket.destroy();
-					return;
-				}
-				const result = this.stage(frame.params);
-				writeFrame(
-					socket,
-					result
-						? { id: frame.id, result }
-						: {
-								id: frame.id,
-								error: { code: "unavailable", message: "Ticket unavailable" },
-							},
-				);
-				socket.end();
-			});
-		});
-		this.server = server;
-		server.maxConnections = 8;
-		await new Promise<void>((ok, bad) => {
-			server.once("error", bad);
-			server.listen(kapSendSocket(instance), () => {
-				server.off("error", bad);
-				ok();
-			});
-		});
+		this.ipc = await listenIpcServer(
+			kapSendSocket(instance),
+			(socket) => {
+				let used = false;
+				readFrames(socket, (frame) => {
+					if (used) return;
+					used = true;
+					if (!("method" in frame) || frame.method !== "prepare") {
+						socket.destroy();
+						return;
+					}
+					const result = this.stage(frame.params);
+					writeFrame(
+						socket,
+						result
+							? { id: frame.id, result }
+							: {
+									id: frame.id,
+									error: { code: "unavailable", message: "Ticket unavailable" },
+								},
+					);
+					socket.end();
+				});
+			},
+			{ maxConnections: 8, timeoutMs: 2000 },
+		);
 		return instance;
 	}
 	async prepare(
@@ -365,10 +355,8 @@ export class KimiKapSender {
 	async close() {
 		this.closed = true;
 		this.tickets.clear();
-		for (const socket of this.sockets) socket.destroy();
 		await this.opening?.catch(() => {});
-		if (this.server?.listening)
-			await new Promise<void>((ok) => this.server!.close(() => ok()));
+		await this.ipc?.close();
 		if (this.directory)
 			await rm(this.directory, { recursive: true, force: true });
 	}

@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
-import { DaemonClient } from "../client.ts";
 import {
 	type Checks as CheckList,
 	Checks,
@@ -20,12 +19,12 @@ import type { DiagFacts, DiagHarness } from "../http/wire.ts";
 import type { LagStats } from "../service/jobs.ts";
 import type { PoolMachine } from "../service/pool.ts";
 import type { AppStatus } from "../types.ts";
-import { PROTOCOL_VERSION } from "../types.ts";
 import { newer } from "../util.ts";
 import { VERSION } from "../version.ts";
 import { getPath, readJsonc, which } from "./files.ts";
 import { loadJsonc } from "./jsonc.ts";
 import { appWaitingLine, type MeshFacts } from "./mesh-doctor.ts";
+import { APPROVAL_HOOKS, withDaemonClient } from "./shared.ts";
 
 interface Status {
 	version: string;
@@ -56,13 +55,7 @@ async function latestVersion(): Promise<string | null> {
 	}
 }
 
-/**
- * The PATH to check the `pulsar` command against. In a terminal, this
- * process's. With `json` (the service daemon's child), the operator's
- * login shell's: the service's own PATH lacks ~/.local/bin and the like,
- * so checking it would report a problem the operator doesn't have. Null
- * when that shell couldn't be read (the check is skipped, not failed).
- */
+/** Daemon's PATH vs login shell's PATH (`json` runs under the service). */
 export function commandPath(
 	json: boolean,
 	shellPath: string | null,
@@ -71,21 +64,16 @@ export function commandPath(
 	return json ? shellPath : envPath;
 }
 
-/**
- * The harnesses on this machine. In a terminal, found on this process's
- * PATH. With `json` (the service daemon's child), on the login shell's
- * PATH: the service's own PATH misses harnesses in ~/.local/bin and the
- * like. Without that PATH, the service's own still finds some, and
- * `partial` says the list may be short (never a false "not installed").
- */
+/** Detected harnesses (`partial` when login shell PATH couldn't be read). */
 export function detectHarnesses<C extends { detect(path?: string): boolean }>(
 	clients: readonly C[],
 	json: boolean,
 	shellPath: string | null,
 ): { detected: C[]; partial: boolean } {
-	const path = json ? (shellPath ?? undefined) : undefined;
 	return {
-		detected: clients.filter((c) => c.detect(path)),
+		detected: clients.filter((c) =>
+			c.detect(json ? (shellPath ?? undefined) : undefined),
+		),
 		partial: json && shellPath === null,
 	};
 }
@@ -143,18 +131,25 @@ async function harnessVersion(
 	return r.ok ? parseVersion(r.stdout || r.stderr || "") : null;
 }
 
-/**
- * Checks the daemon and every harness integration. Returns an exit code.
- * Prints each check as it runs; with `json` (the daemon's Diagnostics,
- * src/diagnostics/local.ts) prints one `DoctorJson` instead and asks npm
- * for nothing.
- */
+function missingHookBins(commands: string[]): string[] {
+	const out = new Set<string>();
+	for (const cmd of commands) {
+		const parts =
+			cmd.replace(/^exec\s+/, "").match(/'(?:\\'|[^'])*'|\S+/g) ?? [];
+		for (const p of parts.slice(0, 2)) {
+			const bin = p.replace(/^'|'$/g, "").replaceAll("'\\''", "'");
+			if (bin.startsWith("/") && !existsSync(bin)) out.add(bin);
+		}
+	}
+	return [...out];
+}
+
+/** Checks daemon and harness integrations; with `json`, writes `DoctorJson` and skips npm. */
 export async function runDoctor(
 	opts: {
 		quiet?: boolean;
 		meshOnly?: boolean;
 		json?: boolean;
-		/** Print only the checks that need attention, with no heading (setup). */
 		problemsOnly?: boolean;
 	} = {},
 ): Promise<number> {
@@ -165,11 +160,8 @@ export async function runDoctor(
 		opts.json
 			? undefined
 			: (c) => {
-					// Only what is printed is filtered: the list stays whole.
 					if (opts.problemsOnly && c.level !== "bad") return;
 					if (opts.problemsOnly && !printed++) console.log("");
-					// The mesh checks under their own heading, unless the mesh is
-					// off (one note says so).
 					if (
 						c.group === "mesh" &&
 						c.level !== "note" &&
@@ -182,12 +174,15 @@ export async function runDoctor(
 					console.log(`  ${checkLine(c)}`);
 				},
 	);
-
 	const facts = await doctorChecks(checks, opts);
-	if (opts.json) {
-		const out: DoctorJson = { version: VERSION, checks: checks.list, facts };
-		console.log(JSON.stringify(out));
-	}
+	if (opts.json)
+		console.log(
+			JSON.stringify({
+				version: VERSION,
+				checks: checks.list,
+				facts,
+			} satisfies DoctorJson),
+		);
 	return checks.problems ? 1 : 0;
 }
 
@@ -213,65 +208,59 @@ async function doctorChecks(
 	}
 	checks.group = "daemon";
 	let oldHooks: Status["oldHookSessions"] = [];
-	const client = new DaemonClient();
 	try {
-		await client.connect(true);
-		await client.call("hello", {
-			protocol: PROTOCOL_VERSION,
-			version: VERSION,
-			registration: { role: "cli" },
-		});
-		const s = await client.call<Status>("status");
-		oldHooks = s.oldHookSessions ?? [];
-		const mode =
-			s.service === undefined
-				? ""
-				: s.service
-					? ", background service"
-					: ", on demand";
-		// A healthy event loop is part of the daemon line; a stalling one gets its own.
-		const loop =
-			s.eventLoop && !s.eventLoop.lastStall
-				? `, event loop p99 ${s.eventLoop.p99} ms`
-				: "";
-		ok(
-			`daemon ${s.version} running (pid ${s.pid}${mode}), ${s.agents} live agent${s.agents === 1 ? "" : "s"}${loop}`,
-		);
-		const waiting = s.app ? appWaitingLine(s.app) : null;
-		if (waiting)
-			bad(
-				`app: ${waiting}`,
-				s.app?.state === "retrying" && s.app.tailscale
-					? "check `tailscale status`; the app comes up on the next try once Tailscale is up"
-					: undefined,
+		await withDaemonClient(async (client) => {
+			const s = await client.call<Status>("status");
+			oldHooks = s.oldHookSessions ?? [];
+			const mode =
+				s.service === undefined
+					? ""
+					: s.service
+						? ", background service"
+						: ", on demand";
+			// A healthy event loop is part of the daemon line; a stalling one gets its own.
+			const loop =
+				s.eventLoop && !s.eventLoop.lastStall
+					? `, event loop p99 ${s.eventLoop.p99} ms`
+					: "";
+			ok(
+				`daemon ${s.version} running (pid ${s.pid}${mode}), ${s.agents} live agent${s.agents === 1 ? "" : "s"}${loop}`,
 			);
-		const lag = s.eventLoop;
-		if (lag) {
-			const line = `event loop: p99 ${lag.p99} ms, max ${lag.max} ms`;
-			if (lag.lastStall) {
-				const c = lag.causes;
-				const causes = c
-					? ` (${c.busy} JS, ${c.gc} GC, ${c.starved} starved of CPU)`
-					: "";
-				const top = lag.lastStall.cause?.top.length
-					? `; top: ${lag.lastStall.cause.top.join(", ")}`
-					: "";
-				note(
-					`${line}; ${lag.stalls} stall(s) over 200 ms${causes}, last ${lag.lastStall.ms} ms at ${lag.lastStall.at} (running: ${lag.lastStall.culprit}${top})`,
+			const waiting = s.app ? appWaitingLine(s.app) : null;
+			if (waiting)
+				bad(
+					`app: ${waiting}`,
+					s.app?.state === "retrying" && s.app.tailscale
+						? "check `tailscale status`; the app comes up on the next try once Tailscale is up"
+						: undefined,
 				);
+			const lag = s.eventLoop;
+			if (lag) {
+				const line = `event loop: p99 ${lag.p99} ms, max ${lag.max} ms`;
+				if (lag.lastStall) {
+					const c = lag.causes;
+					const causes = c
+						? ` (${c.busy} JS, ${c.gc} GC, ${c.starved} starved of CPU)`
+						: "";
+					const top = lag.lastStall.cause?.top.length
+						? `; top: ${lag.lastStall.cause.top.join(", ")}`
+						: "";
+					note(
+						`${line}; ${lag.stalls} stall(s) over 200 ms${causes}, last ${lag.lastStall.ms} ms at ${lag.lastStall.at} (running: ${lag.lastStall.culprit}${top})`,
+					);
+				}
+				if (lag.gc?.long)
+					note(
+						`garbage collection: ${lag.gc.long} pause(s) of 50 ms or more, longest ${lag.gc.maxMs} ms`,
+					);
 			}
-			if (lag.gc?.long)
+			const loadErrors = clientErrorNote(s.clientErrors);
+			if (loadErrors) note(loadErrors.text, loadErrors.fix);
+			if (s.version !== VERSION)
 				note(
-					`garbage collection: ${lag.gc.long} pause(s) of 50 ms or more, longest ${lag.gc.maxMs} ms`,
+					`daemon runs ${s.version}; it switches to ${VERSION} after \`pulsar stop\``,
 				);
-		}
-		const loadErrors = clientErrorNote(s.clientErrors);
-		if (loadErrors) note(loadErrors.text, loadErrors.fix);
-		if (s.version !== VERSION)
-			note(
-				`daemon runs ${s.version}; it switches to ${VERSION} after \`pulsar stop\``,
-			);
-		client.close();
+		}, true);
 	} catch (e) {
 		bad(`daemon: ${(e as Error).message}`);
 	}
@@ -383,10 +372,9 @@ async function doctorChecks(
 		const hookFile = antigravityHookPath();
 		const hooksGroup = getPath(readJsonc(hookFile), [ANTIGRAVITY_HOOK_GROUP]);
 		const commands: string[] = [];
-		const flatCommand = (event: string): string | null => {
-			const list = getPath(hooksGroup, [event]);
-			if (!Array.isArray(list)) return null;
-			for (const row of list) {
+		const findAgCmd = (rows: unknown): string | null => {
+			if (!Array.isArray(rows)) return null;
+			for (const row of rows) {
 				const cmd = getPath(row, ["command"]);
 				if (
 					typeof cmd === "string" &&
@@ -396,49 +384,27 @@ async function doctorChecks(
 			}
 			return null;
 		};
-		const toolCommand = (): string | null => {
-			const list = getPath(hooksGroup, ["PreToolUse"]);
-			if (!Array.isArray(list)) return null;
-			for (const g of list) {
-				const handlers = getPath(g, ["hooks"]);
-				if (!Array.isArray(handlers)) continue;
-				for (const row of handlers) {
-					const cmd = getPath(row, ["command"]);
-					if (
-						typeof cmd === "string" &&
-						cmd.trimEnd().endsWith(ANTIGRAVITY_HOOK_MARKER)
-					)
-						return cmd;
-				}
-			}
-			return null;
-		};
 		const missingEvents: string[] = [];
 		for (const event of [
 			...ANTIGRAVITY_HOOK_EVENTS,
 			"PostInvocation",
 			"Stop",
 		]) {
-			const cmd = flatCommand(event);
+			const cmd = findAgCmd(getPath(hooksGroup, [event]));
 			if (cmd) commands.push(cmd);
 			else missingEvents.push(event);
 		}
-		const preToolCmd = toolCommand();
+		const preTools = getPath(hooksGroup, ["PreToolUse"]);
+		const preToolCmd = Array.isArray(preTools)
+			? (preTools.map((g) => findAgCmd(getPath(g, ["hooks"]))).find(Boolean) ??
+				null)
+			: null;
 		if (preToolCmd) commands.push(preToolCmd);
 		else missingEvents.push("PreToolUse");
-		const missingBins = new Set<string>();
-		for (const cmd of commands) {
-			const body = cmd.replace(/^exec\s+/, "");
-			const parts = body.match(/'(?:\\'|[^'])*'|\S+/g) ?? [];
-			for (const p of parts.slice(0, 2)) {
-				const unquoted = p.replace(/^'|'$/g, "").replaceAll("'\\''", "'");
-				if (unquoted.startsWith("/") && !existsSync(unquoted))
-					missingBins.add(unquoted);
-			}
-		}
-		if (missingBins.size)
+		const missingBins = missingHookBins(commands);
+		if (missingBins.length)
 			bad(
-				`Google Antigravity hooks: configured binary missing (${[...missingBins].join(", ")})`,
+				`Google Antigravity hooks: configured binary missing (${missingBins.join(", ")})`,
 				"re-run `pulsar setup --client antigravity`",
 			);
 		else if (missingEvents.length)
@@ -456,9 +422,7 @@ async function doctorChecks(
 				? allowList.filter((item): item is string => typeof item === "string")
 				: [],
 		);
-		const missingAllow = ANTIGRAVITY_ALLOW_RULES.filter(
-			(rule) => !allowed.has(rule),
-		);
+		const missingAllow = ANTIGRAVITY_ALLOW_RULES.filter((r) => !allowed.has(r));
 		if (missingAllow.length)
 			note(
 				`Google Antigravity: Pulsar MCP tools or wake registration are not auto-allowed in settings.json (${missingAllow.join(", ")})`,
@@ -486,8 +450,7 @@ async function doctorChecks(
 		);
 	else {
 		const shim = shimStatus(homedir(), operatorPath);
-		if (shim.ok) ok(shim.message);
-		else bad(shim.message);
+		(shim.ok ? ok : bad)(shim.message);
 	}
 
 	checks.group = "approvals";
@@ -496,50 +459,28 @@ async function doctorChecks(
 	const { localPasskeyCount, NO_LOCAL_PASSKEY } = await import(
 		"./passkey-hint.ts"
 	);
-	const {
-		APPROVAL_HOOK_TIMEOUT_S,
-		installedApprovalHook,
-		installedApprovalHookTimeout,
-	} = await import("../harnesses/claude.ts");
-	const {
-		installedAntigravityApprovalHook,
-		installedAntigravityApprovalHookTimeout,
-	} = await import("./antigravity.ts");
-	const { ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S } = await import(
-		"../harnesses/antigravity-hook-config.ts"
-	);
+	const remote = remoteConfig();
 
-	async function checkApprovalHook(spec: {
-		clientId: string;
-		label: string;
-		hook: string | null;
-		parseMissingBins: (hook: string) => string[];
-		rerunCmd: string;
-		timeout: number | null;
-		expectedTimeoutS: number;
-		fallbackLabel: string;
-		extra?: (hook: string) => void;
-	}) {
-		if (!spec.hook) {
-			if (
-				CLIENTS.some((c) => c.id === spec.clientId && c.detect()) &&
-				meshIsOn()
-			)
+	for (const spec of APPROVAL_HOOKS) {
+		const ops = await spec.load();
+		const hook = ops.installed();
+		if (!hook) {
+			if (CLIENTS.some((c) => c.id === spec.client && c.detect()) && meshIsOn())
 				note(
 					`${spec.label} approvals: off`,
 					"run `pulsar mesh on` to answer permission prompts from the app",
 				);
-			return;
+			continue;
 		}
-		const missing = spec.parseMissingBins(spec.hook);
+		const missing = missingHookBins([hook]);
 		if (missing.length) {
 			bad(
 				`${spec.label} approvals: the hook runs ${missing.join(", ")}, which is missing`,
 				`re-run \`${spec.rerunCmd}\``,
 			);
-			return;
+			continue;
 		}
-		if (remoteConfig().mode === "off")
+		if (remote.mode === "off")
 			note(
 				`${spec.label} approvals: hook installed, but the agent mesh is off, so prompts stay in the terminal`,
 				"run `pulsar mesh on`",
@@ -547,32 +488,15 @@ async function doctorChecks(
 		else if ((await localPasskeyCount()) === 0)
 			note(`${spec.label} approvals: ${NO_LOCAL_PASSKEY}`);
 		else ok(`${spec.label} approvals: permission prompts relay to the app`);
-		if (spec.timeout !== null && spec.timeout < spec.expectedTimeoutS)
+		const timeout = ops.installedTimeout();
+		if (timeout !== null && timeout < ops.expectedTimeoutS)
 			note(
-				`${spec.label} approvals: the hook times out after ${spec.timeout} s, then ${spec.fallbackLabel}`,
-				`re-run \`${spec.rerunCmd}\` (${spec.expectedTimeoutS} s)`,
+				`${spec.label} approvals: the hook times out after ${timeout} s, then ${spec.fallbackLabel}`,
+				`re-run \`${spec.rerunCmd}\` (${ops.expectedTimeoutS} s)`,
 			);
-		spec.extra?.(spec.hook);
-	}
-
-	await checkApprovalHook({
-		clientId: "claude",
-		label: "Claude Code",
-		hook: installedApprovalHook(),
-		parseMissingBins: (hook) =>
-			hook
-				.split(/\s+/)
-				.slice(0, 2)
-				.map((p) => p.replace(/^'|'$/g, ""))
-				.filter((p) => p.startsWith("/") && !existsSync(p)),
-		rerunCmd: "pulsar setup",
-		timeout: installedApprovalHookTimeout(),
-		expectedTimeoutS: APPROVAL_HOOK_TIMEOUT_S,
-		fallbackLabel: "the prompt falls back to the terminal",
-		extra: (hook) => {
+		if (spec.client === "claude") {
 			if (
-				(installedApprovalHookTimeout() === null ||
-					installedApprovalHookTimeout()! >= APPROVAL_HOOK_TIMEOUT_S) &&
+				(timeout === null || timeout >= ops.expectedTimeoutS) &&
 				!hook.includes("--timeout")
 			)
 				note(
@@ -586,28 +510,9 @@ async function doctorChecks(
 						.join("; ")}); the app has 9 minutes to answer their prompts`,
 					"restart these sessions to give the app a day to answer",
 				);
-		},
-	});
+		}
+	}
 
-	await checkApprovalHook({
-		clientId: "antigravity",
-		label: "Google Antigravity",
-		hook: installedAntigravityApprovalHook(),
-		parseMissingBins: (hook) => {
-			const body = hook.replace(/^exec\s+/, "");
-			const parts = body.match(/'(?:\\'|[^'])*'|\S+/g) ?? [];
-			return parts
-				.slice(0, 2)
-				.map((p) => p.replace(/^'|'$/g, "").replaceAll("'\\''", "'"))
-				.filter((p) => p.startsWith("/") && !existsSync(p));
-		},
-		rerunCmd: "pulsar setup --client antigravity",
-		timeout: installedAntigravityApprovalHookTimeout(),
-		expectedTimeoutS: ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S,
-		fallbackLabel: "falls back to the terminal",
-	});
-
-	const remote = remoteConfig();
 	checks.group = "remote access";
 	if (remote.mode === "tailscale") {
 		const { BRING_CERT_HINT, ENABLE_HTTPS_HINT, runTailscale, tailscaleSelf } =
@@ -662,18 +567,18 @@ async function doctorChecks(
 async function queryDaemonStatus<T>(
 	pick: (s: { pool?: PoolMachine[]; app?: AppStatus }) => T | undefined,
 ): Promise<T | null> {
-	const client = new DaemonClient();
 	try {
-		await client.connect(false);
-		const s = await client.call<{ pool?: PoolMachine[]; app?: AppStatus }>(
-			"status",
-			{},
+		return await withDaemonClient(
+			async (client) =>
+				pick(
+					await client.call<{ pool?: PoolMachine[]; app?: AppStatus }>(
+						"status",
+						{},
+					),
+				) ?? null,
 		);
-		return pick(s) ?? null;
 	} catch {
 		return null;
-	} finally {
-		client.close?.();
 	}
 }
 

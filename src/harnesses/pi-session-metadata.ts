@@ -1,4 +1,4 @@
-import { toolAction } from "../transcripts/activity.ts";
+import { toolAction } from "../transcripts/describe.ts";
 import { jsonLines, obj } from "../transcripts/summary.ts";
 import { statAsync, tailAsync } from "../util.ts";
 import { hostSessionId, locatePiStyle } from "./pi-sessions.ts";

@@ -1,11 +1,34 @@
 import { createHash } from "node:crypto";
-import { antigravityChildRecipient } from "./antigravity-child-message.ts";
+import { ANTIGRAVITY_SESSION_ID } from "./antigravity-ident.ts";
 import {
 	codexChildRecipient,
 	codexParentMessage,
 } from "./codex-child-message.ts";
 import { KIMI_CHILD, KIMI_SESSION } from "./kimi-state.ts";
 import { VIBE_CHILD_ID } from "./vibe-child-address.ts";
+
+/** The attached driver uses the UUID as its key. Managed ACP hashes it. */
+function antigravityChildRecipient(
+	parentId: string,
+	key: string,
+	recipient: unknown,
+): string | undefined {
+	const localParent = parentId.slice(parentId.lastIndexOf("/") + 1);
+	if (
+		!localParent.startsWith("antigravity:") ||
+		typeof recipient !== "string" ||
+		recipient.length !== 36 ||
+		!ANTIGRAVITY_SESSION_ID.test(recipient) ||
+		localParent.slice("antigravity:".length).toLowerCase() ===
+			recipient.toLowerCase()
+	)
+		return;
+	if (
+		key === recipient ||
+		key === createHash("sha256").update(recipient).digest("hex")
+	)
+		return recipient;
+}
 
 function harnessOf(parentId: string) {
 	return parentId.slice(parentId.lastIndexOf("/") + 1).split(":", 1)[0];

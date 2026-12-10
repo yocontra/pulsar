@@ -36,6 +36,7 @@ import {
 	processed,
 } from "./prices.ts";
 import { type ScanTuning, type UsageRoots, UsageScanner } from "./scan.ts";
+import { metaJson, obj } from "./shared.ts";
 import { usageSources } from "./sources.ts";
 
 export const USAGE_PERIODS: readonly UsagePeriod[] = [
@@ -144,6 +145,11 @@ function addTokens(a: UsageTokens, b: UsageTokens): UsageTokens {
 		records: a.records + b.records,
 	};
 }
+
+const USAGE_SUM_COLS = `SUM(input) AS input, SUM(input_unspecified) AS input_unspecified, SUM(cache_read) AS cache_read,
+	SUM(cache_write_5m) AS cache_write_5m, SUM(cache_write_1h) AS cache_write_1h,
+	SUM(cache_write_unspecified) AS cache_write_unspecified,
+	SUM(output) AS output, SUM(records) AS records`;
 
 function contextTotals(
 	store: Store,
@@ -334,12 +340,12 @@ export class Usage {
 	// --- Prices ---
 
 	private custom(): Record<string, Price | null> {
-		try {
-			const v = JSON.parse(this.store.metaGet(PRICES_KEY) ?? "{}");
-			return v && typeof v === "object" ? v : {};
-		} catch {
-			return {};
-		}
+		return (
+			(obj(metaJson<unknown>(this.store, PRICES_KEY, null)) as Record<
+				string,
+				Price | null
+			>) ?? {}
+		);
 	}
 
 	prices(): UsagePrice[] {
@@ -399,11 +405,7 @@ export class Usage {
 				: `((hour + ${off}) / ${DAY}) * ${DAY} - ${off}`;
 		const rows = this.store.db
 			.prepare(
-				`SELECT ${t} AS t, harness, model,
-	SUM(input) AS input, SUM(input_unspecified) AS input_unspecified, SUM(cache_read) AS cache_read,
-	SUM(cache_write_5m) AS cache_write_5m, SUM(cache_write_1h) AS cache_write_1h,
-	SUM(cache_write_unspecified) AS cache_write_unspecified,
-	SUM(output) AS output, SUM(records) AS records
+				`SELECT ${t} AS t, harness, model, ${USAGE_SUM_COLS}
 FROM usage_hourly WHERE hour >= ? GROUP BY 1, harness, model ORDER BY 1`,
 			)
 			.all(from) as Row[];
@@ -495,10 +497,7 @@ WHERE hour >= ? GROUP BY harness`,
 		const family = harness === "kimi" && KIMI_SESSION.test(sessionId);
 		const rows = this.store.db
 			.prepare(
-				`SELECT model, MIN(hour) AS firstHour, MAX(hour) AS lastHour, SUM(input) AS input, SUM(input_unspecified) AS input_unspecified, SUM(cache_read) AS cache_read,
-	SUM(cache_write_5m) AS cache_write_5m, SUM(cache_write_1h) AS cache_write_1h,
-	SUM(cache_write_unspecified) AS cache_write_unspecified,
-	SUM(output) AS output, SUM(records) AS records
+				`SELECT model, MIN(hour) AS firstHour, MAX(hour) AS lastHour, ${USAGE_SUM_COLS}
 FROM usage_hourly WHERE harness = ? AND ${family ? "(session = ? OR session GLOB ?)" : "session = ?"} GROUP BY model`,
 			)
 			.all(
@@ -615,18 +614,7 @@ ORDER BY (path LIKE '%' || ? || '.jsonl') DESC, last_at DESC LIMIT 1`,
 		for (const { machine, usage } of parts) {
 			for (const r of usage.rows) {
 				const cost = price(r.model, r, r.harness);
-				const local = isLocalModel(r.model);
-				rows.push({
-					...r,
-					machine,
-					cost,
-					tokenSource: local ? "local" : "reported",
-					costSource: local
-						? "local"
-						: cost === null
-							? "unavailable"
-							: "estimated",
-				});
+				rows.push({ ...r, machine, cost, ...rowSources(r.model, cost) });
 			}
 			for (const s of usage.sessions) sessions.push({ machine, ...s });
 		}
@@ -657,17 +645,15 @@ ORDER BY (path LIKE '%' || ? || '.jsonl') DESC, last_at DESC LIMIT 1`,
 		const costSources = new Set<UsageCostSource>();
 		for (const m of u.models) {
 			const c = price(m.model, m, harness);
+			const src = rowSources(m.model, c);
 			byModel.push({
 				model: m.model,
 				cost: c,
 				records: m.records,
 				totalTokens: processed(m),
 			});
-			const local = isLocalModel(m.model);
-			tokenSources.add(local ? "local" : "reported");
-			costSources.add(
-				local ? "local" : c === null ? "unavailable" : "estimated",
-			);
+			tokenSources.add(src.tokenSource);
+			costSources.add(src.costSource);
 			cost += c ?? 0;
 		}
 		if (!tokenSources.size)
@@ -727,4 +713,15 @@ export function range(
 	const off = tzMinutes * 60_000;
 	const today = Math.floor((now + off) / DAY) * DAY - off;
 	return { from: today - (PERIOD_MS[period] - DAY), bucket: "day" };
+}
+
+function rowSources(
+	model: string,
+	cost: number | null,
+): { tokenSource: UsageTokenSource; costSource: UsageCostSource } {
+	const local = isLocalModel(model);
+	return {
+		tokenSource: local ? "local" : "reported",
+		costSource: local ? "local" : cost === null ? "unavailable" : "estimated",
+	};
 }

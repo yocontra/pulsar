@@ -1,6 +1,4 @@
-import { DaemonClient } from "../client.ts";
-import { PROTOCOL_VERSION } from "../types.ts";
-import { VERSION } from "../version.ts";
+import { withDaemonClient } from "./shared.ts";
 
 /** What doctor and setup say when this machine's prompts can't be approved from the app yet. */
 export const NO_LOCAL_PASSKEY =
@@ -12,19 +10,13 @@ export const NO_LOCAL_PASSKEY =
  * passkeys). Only this machine's own passkeys approve its prompts.
  */
 export async function localPasskeyCount(): Promise<number | null> {
-	const client = new DaemonClient();
 	try {
-		await client.connect(false);
-		await client.call("hello", {
-			protocol: PROTOCOL_VERSION,
-			version: VERSION,
-			registration: { role: "cli" },
-		});
-		const r = await client.call<{ passkeys: unknown[] }>("passkeys.list");
-		return r.passkeys.length;
+		return await withDaemonClient(
+			async (client) =>
+				(await client.call<{ passkeys: unknown[] }>("passkeys.list")).passkeys
+					.length,
+		);
 	} catch {
 		return null;
-	} finally {
-		client.close();
 	}
 }

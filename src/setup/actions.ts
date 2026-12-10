@@ -9,11 +9,11 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { editJson, getPath, readJsonc, tryCli } from "./files.ts";
 import { dirFingerprint } from "./fingerprint.ts";
+import { tilde } from "./shared.ts";
 import { removeShim } from "./shim.ts";
 
 /** What setup knows when it plans: where the stable copy lives and which node runs it. */
@@ -108,8 +108,6 @@ export function isCurrent(action: Action): boolean {
 	}
 }
 
-const home = homedir();
-
 /** The stdio command that runs pulsar's MCP server from the stable copy. */
 export const mcpCommand = (ctx: SetupContext) => ({
 	command: ctx.node,
@@ -127,7 +125,7 @@ export function jsonAction(
 	return {
 		client,
 		kind,
-		describe: `set ${path.join(".")} in ${file.replace(home, "~")}`,
+		describe: `set ${path.join(".")} in ${tilde(file)}`,
 		apply: () => editJson(file, path, value),
 		undo: { type: "json", file, path },
 		check: () => isDeepStrictEqual(getPath(readJsonc(file, true), path), value),
@@ -140,7 +138,7 @@ export function jsonArrayItemsAction(
 	file: string,
 	path: string[],
 	items: string[],
-	describe = `add ${items.join(", ")} to ${path.join(".")} in ${file.replace(home, "~")}`,
+	describe = `add ${items.join(", ")} to ${path.join(".")} in ${tilde(file)}`,
 ): Action {
 	return {
 		client,
@@ -150,8 +148,7 @@ export function jsonArrayItemsAction(
 			const current = getPath(readJsonc(file, true), path);
 			if (
 				current !== undefined &&
-				(!Array.isArray(current) ||
-					current.some((item) => typeof item !== "string"))
+				(!Array.isArray(current) || current.some((x) => typeof x !== "string"))
 			)
 				throw new Error(
 					`Expected a string list for ${path.join(".")} in ${file}`,
@@ -165,9 +162,7 @@ export function jsonArrayItemsAction(
 		undo: { type: "json-array-items", file, path, items },
 		check: () => {
 			const current = getPath(readJsonc(file, true), path);
-			return (
-				Array.isArray(current) && items.every((item) => current.includes(item))
-			);
+			return Array.isArray(current) && items.every((x) => current.includes(x));
 		},
 	};
 }
@@ -234,7 +229,7 @@ export function skillAction(
 	return {
 		client,
 		kind: "skill",
-		describe: `install skill to ${dest.replace(home, "~")}`,
+		describe: `install skill to ${tilde(dest)}`,
 		apply: () => {
 			rmSync(dest, { recursive: true, force: true });
 			mkdirSync(dir, { recursive: true });
@@ -297,20 +292,27 @@ export function skillFor(
 }
 
 type HookGroup = { matcher?: string; hooks?: { command?: string }[] };
+type CommandHook = { type: "command"; command: string; timeout: number };
 
-/** The hook groups under `hooks.<event>`, without those whose command has `marker`. */
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+	v !== null && typeof v === "object" && !Array.isArray(v);
+
+const matchCommand = (handler: unknown, marker: string, exact = false) => {
+	const cmd = getPath(handler, ["command"]);
+	if (typeof cmd !== "string") return false;
+	if (!exact) return cmd.includes(marker);
+	const t = cmd.trimEnd();
+	return t.endsWith(marker) || t.includes(`${marker} `);
+};
+
 function otherHooks(file: string, event: string, marker: string): HookGroup[] {
 	const list = getPath(readJsonc(file), ["hooks", event]);
 	return (Array.isArray(list) ? (list as HookGroup[]) : []).filter(
-		(g) => !g?.hooks?.some((h) => h?.command?.includes(marker)),
+		(g) => !g?.hooks?.some((h) => matchCommand(h, marker)),
 	);
 }
 
-/**
- * Adds one command hook to a Claude-style settings file (`hooks.<event>`),
- * replacing an older copy of the same hook and keeping every other hook.
- * Idempotent.
- */
+/** Adds one command hook to a Claude-style settings file (`hooks.<event>`), replacing older copies. */
 export function addHook(
 	file: string,
 	event: string,
@@ -320,10 +322,7 @@ export function addHook(
 	editJson(file, ["hooks", event], [...otherHooks(file, event, marker), group]);
 }
 
-/**
- * Read-only: true when `hooks.<event>` holds exactly one group with `marker`
- * and it equals `group`, so `addHook` has nothing to fix.
- */
+/** Read-only: true when `hooks.<event>` holds exactly one matching group equal to `group`. */
 export function hookIsCurrent(
 	file: string,
 	event: string,
@@ -333,7 +332,7 @@ export function hookIsCurrent(
 	const list = getPath(readJsonc(file, true), ["hooks", event]);
 	if (!Array.isArray(list)) return false;
 	const ours = (list as HookGroup[]).filter((g) =>
-		g?.hooks?.some((h) => h?.command?.includes(marker)),
+		g?.hooks?.some((h) => matchCommand(h, marker)),
 	);
 	return ours.length === 1 && isDeepStrictEqual(ours[0], group);
 }
@@ -346,64 +345,53 @@ export function removeHook(file: string, event: string, marker: string) {
 	editJson(file, ["hooks", event], rest.length ? rest : undefined);
 }
 
+function validateHookSection(
+	file: string,
+	group: string,
+	event: string,
+	kindLabel: string,
+) {
+	const settings = readJsonc(file, true);
+	if (settings !== undefined && !isRecord(settings))
+		throw new Error(`Expected an object in ${file}`);
+	const entry = getPath(settings, [group]);
+	if (entry !== undefined && !isRecord(entry))
+		throw new Error(`Expected an object for ${group} in ${file}`);
+	const path = [group, event];
+	const existing = getPath(settings, path);
+	if (existing !== undefined && !Array.isArray(existing))
+		throw new Error(
+			`Expected a ${kindLabel} list for ${group}.${event} in ${file}`,
+		);
+	return { entry, existing, path };
+}
+
 /** Edits one flat handler array in a named hooks.json group. */
 export function updateNamedHook(
 	file: string,
 	group: string,
 	event: string,
 	marker: string,
-	hook?: { type: "command"; command: string; timeout: number },
+	hook?: CommandHook,
 ) {
-	const settings = readJsonc(file, true);
-	const record = (value: unknown) =>
-		value !== null && typeof value === "object" && !Array.isArray(value);
-	if (settings !== undefined && !record(settings))
-		throw new Error(`Expected an object in ${file}`);
-	const entry = getPath(settings, [group]);
-	if (entry !== undefined && !record(entry))
-		throw new Error(`Expected an object for ${group} in ${file}`);
-	const path = [group, event];
-	const existing = getPath(settings, path);
-	if (existing !== undefined && !Array.isArray(existing))
-		throw new Error(`Expected a handler list for ${group}.${event} in ${file}`);
+	const { existing, path } = validateHookSection(file, group, event, "handler");
 	const handlers: unknown[] = existing ?? [];
 	const installed: number[] = [];
-	for (const [index, handler] of handlers.entries()) {
-		const command = getPath(handler, ["command"]);
-		if (typeof command === "string" && command.trimEnd().endsWith(marker))
-			installed.push(index);
+	for (const [i, h] of handlers.entries()) {
+		const cmd = getPath(h, ["command"]);
+		if (typeof cmd === "string" && cmd.trimEnd().endsWith(marker))
+			installed.push(i);
 	}
 	if (hook) {
 		const primary = installed.shift();
-		if (primary === undefined) {
-			if (existing) editJson(file, [...path, -1], hook);
-			else editJson(file, path, [hook]);
-		} else if (JSON.stringify(handlers[primary]) !== JSON.stringify(hook)) {
+		if (primary === undefined)
+			editJson(file, existing ? [...path, -1] : path, existing ? hook : [hook]);
+		else if (JSON.stringify(handlers[primary]) !== JSON.stringify(hook))
 			editJson(file, [...path, primary], hook);
-		}
 	}
-	for (const index of installed.reverse())
-		editJson(file, [...path, index], undefined);
+	for (const i of installed.reverse()) editJson(file, [...path, i], undefined);
 }
 
-type CommandHook = { type: "command"; command: string; timeout: number };
-
-const endsWithMarker = (handler: unknown, marker: string) => {
-	const command = getPath(handler, ["command"]);
-	return typeof command === "string" && command.trimEnd().endsWith(marker);
-};
-
-const hasHookMarker = (handler: unknown, marker: string) => {
-	const command = getPath(handler, ["command"]);
-	if (typeof command !== "string") return false;
-	const trimmed = command.trimEnd();
-	return trimmed.endsWith(marker) || trimmed.includes(`${marker} `);
-};
-
-/**
- * Read-only: true when `<group>.<event>` holds exactly one handler with
- * `marker` and it equals `hook`, so `updateNamedHook` has nothing to fix.
- */
 export function namedHookIsCurrent(
 	file: string,
 	group: string,
@@ -413,14 +401,13 @@ export function namedHookIsCurrent(
 ): boolean {
 	const list = getPath(readJsonc(file, true), [group, event]);
 	if (!Array.isArray(list)) return false;
-	const ours = list.filter((h) => endsWithMarker(h, marker));
+	const ours = list.filter((h) => {
+		const cmd = getPath(h, ["command"]);
+		return typeof cmd === "string" && cmd.trimEnd().endsWith(marker);
+	});
 	return ours.length === 1 && isDeepStrictEqual(ours[0], hook);
 }
 
-/**
- * Read-only: true when exactly one handler with `marker` sits in
- * `<group>.<event>`, in the group for `matcher`, and equals `hook`.
- */
 export function namedToolHookIsCurrent(
 	file: string,
 	group: string,
@@ -435,7 +422,7 @@ export function namedToolHookIsCurrent(
 		const list = getPath(g, ["hooks"]);
 		return Array.isArray(list)
 			? list
-					.filter((h) => hasHookMarker(h, marker))
+					.filter((h) => matchCommand(h, marker, true))
 					.map((h) => ({ h, matcher: getPath(g, ["matcher"]) }))
 			: [];
 	});
@@ -453,58 +440,44 @@ export function updateNamedToolHook(
 	event: string,
 	matcher: string,
 	marker: string,
-	hook?: { type: "command"; command: string; timeout: number },
+	hook?: CommandHook,
 ) {
-	const settings = readJsonc(file, true);
-	const record = (value: unknown) =>
-		value !== null && typeof value === "object" && !Array.isArray(value);
-	if (settings !== undefined && !record(settings))
-		throw new Error(`Expected an object in ${file}`);
-	const entry = getPath(settings, [group]);
-	if (entry !== undefined && !record(entry))
-		throw new Error(`Expected an object for ${group} in ${file}`);
-	const path = [group, event];
-	const existing = getPath(settings, path);
-	if (existing !== undefined && !Array.isArray(existing))
-		throw new Error(`Expected a group list for ${group}.${event} in ${file}`);
+	const { entry, existing, path } = validateHookSection(
+		file,
+		group,
+		event,
+		"group",
+	);
 	const groups: unknown[] = existing ? [...existing] : [];
 	let changed = false;
-	const matchesMarker = (handler: unknown) => hasHookMarker(handler, marker);
 	for (let gi = groups.length - 1; gi >= 0; gi--) {
 		const g = groups[gi];
-		if (!record(g)) continue;
-		const list = (g as { hooks?: unknown }).hooks;
-		if (!Array.isArray(list)) continue;
-		const filtered = list.filter((h) => !matchesMarker(h));
-		if (filtered.length === list.length) continue;
+		if (!isRecord(g) || !Array.isArray(g.hooks)) continue;
+		const filtered = g.hooks.filter((h) => !matchCommand(h, marker, true));
+		if (filtered.length === g.hooks.length) continue;
 		changed = true;
-		if (filtered.length)
-			groups[gi] = { ...(g as Record<string, unknown>), hooks: filtered };
+		if (filtered.length) groups[gi] = { ...g, hooks: filtered };
 		else groups.splice(gi, 1);
 	}
 	if (hook) {
-		const targetIdx = groups.findIndex(
-			(g) => record(g) && (g as { matcher?: unknown }).matcher === matcher,
-		);
-		if (targetIdx >= 0) {
-			const target = groups[targetIdx] as Record<string, unknown>;
-			const list = Array.isArray(target.hooks) ? [...target.hooks] : [];
-			list.push(hook);
-			groups[targetIdx] = { ...target, hooks: list };
-		} else {
-			groups.push({ matcher, hooks: [hook] });
-		}
+		const idx = groups.findIndex((g) => isRecord(g) && g.matcher === matcher);
+		if (idx >= 0) {
+			const target = groups[idx] as Record<string, unknown>;
+			groups[idx] = {
+				...target,
+				hooks: [...(Array.isArray(target.hooks) ? target.hooks : []), hook],
+			};
+		} else groups.push({ matcher, hooks: [hook] });
 		changed = true;
 	}
-	if (!changed) return;
-	// Avoid writing if the serialized event list matches the original (e.g. idempotent setup).
-	if (JSON.stringify(existing ?? []) === JSON.stringify(groups)) return;
+	if (!changed || JSON.stringify(existing ?? []) === JSON.stringify(groups))
+		return;
 	if (groups.length) {
 		editJson(file, path, groups);
 		return;
 	}
 	const otherEvents = entry
-		? Object.keys(entry as Record<string, unknown>).filter((k) => k !== event)
+		? Object.keys(entry).filter((k) => k !== event)
 		: [];
 	editJson(file, otherEvents.length ? path : [group], undefined);
 }

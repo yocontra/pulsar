@@ -1,14 +1,12 @@
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { openReadOnlyDb } from "../sqlite.ts";
 import type { FileState, UsageRecord } from "../usage/parse.ts";
 import {
 	ANTIGRAVITY_SESSION_ID,
 	antigravityConversations,
 } from "./antigravity-ident.ts";
 import { message, utf8 } from "./antigravity-proto.ts";
-
-const open = openReadOnlyDb;
+import { withReadOnlyDb, withReadOnlyDbAsync } from "./shared.ts";
 
 function varint(bytes: Uint8Array, offset: number) {
 	let value = 0;
@@ -105,35 +103,33 @@ export function antigravityModel(
 	directory = antigravityConversations(),
 ) {
 	if (!sessionId || !ANTIGRAVITY_SESSION_ID.test(sessionId)) return null;
-	let db: DatabaseSync | undefined;
 	try {
-		db = open(join(directory, `${sessionId}.db`));
-		if (
-			!db
-				.prepare("SELECT 1 FROM trajectory_meta WHERE cascade_id=? LIMIT 1")
-				.get(sessionId)
-		)
-			return null;
-		for (const r of db
-			.prepare(
-				"SELECT idx,length(data) AS size FROM gen_metadata ORDER BY idx DESC LIMIT 8",
+		return withReadOnlyDb(join(directory, `${sessionId}.db`), (db) => {
+			if (
+				!db
+					.prepare("SELECT 1 FROM trajectory_meta WHERE cascade_id=? LIMIT 1")
+					.get(sessionId)
 			)
-			.all()) {
-			const gen = generation(db, Number(r.idx), Number(r.size));
-			if (gen?.model) return gen.model;
-		}
+				return null;
+			for (const r of db
+				.prepare(
+					"SELECT idx,length(data) AS size FROM gen_metadata ORDER BY idx DESC LIMIT 8",
+				)
+				.all()) {
+				const gen = generation(db, Number(r.idx), Number(r.size));
+				if (gen?.model) return gen.model;
+			}
+			return null;
+		});
 	} catch {
 		/* A session may have no completed calls. */
-	} finally {
-		db?.close();
+		return null;
 	}
-	return null;
 }
 
 /** Read one provider response per generation. A single response can produce many steps. */
-export async function antigravityUsage(path: string, session: string) {
-	const db = open(path);
-	try {
+export function antigravityUsage(path: string, session: string) {
+	return withReadOnlyDbAsync(path, async (db) => {
 		db.exec("BEGIN");
 		if (
 			!db
@@ -191,7 +187,5 @@ export async function antigravityUsage(path: string, session: string) {
 			}
 		}
 		return { records, state };
-	} finally {
-		db.close();
-	}
+	});
 }

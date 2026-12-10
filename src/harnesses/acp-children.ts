@@ -6,7 +6,7 @@ import type {
 	SessionUpdate,
 	SubagentUpdate,
 } from "@agentclientprotocol/sdk";
-import type { CommandEntry } from "../http/wire.ts";
+import type { CommandEntry, InterruptResult } from "../http/wire.ts";
 import { parsePush } from "../push-frame.ts";
 import { pushEvent } from "../transcripts/summary.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
@@ -18,15 +18,52 @@ import {
 	type Metadata,
 	validId,
 } from "./acp-child-index.ts";
-import { acpContentText, acpMessageChunk } from "./acp-content.ts";
+import {
+	acpContentText,
+	acpMessageChunk,
+	nextChunkEnd,
+} from "./acp-content.ts";
 import { acpCommandEntries, acpReportedModel } from "./acp-controls.ts";
 import { type AcpMediaRef, AcpMediaWriter } from "./acp-media.ts";
 import { AcpPlans, isPlanUpdate } from "./acp-plan.ts";
 import { AcpCompactions, conversationTitle } from "./acp-session-info.ts";
-import { AcpTurnStop } from "./acp-stop.ts";
 import { AcpToolResults, acpToolMedia } from "./acp-tool-results.ts";
 import { acpTranscriptPath } from "./acp-transcript.ts";
 import { vibeSpawnId } from "./acp-vibe-children.ts";
+
+/** One Stop request per observed turn. Sending session/cancel has no ACP reply. */
+export class AcpTurnStop {
+	private request?: Promise<InterruptResult>;
+	private resolve?: (result: InterruptResult) => void;
+
+	send(cancel: () => Promise<void>): Promise<InterruptResult> {
+		if (this.request) return this.request;
+		this.request = new Promise<InterruptResult>((resolve, reject) => {
+			// Reply before the daemon's three-second extension deadline.
+			const timer = setTimeout(() => resolve("pending"), 1500);
+			timer.unref();
+			this.resolve = (result) => {
+				clearTimeout(timer);
+				resolve(result);
+			};
+			void cancel().catch((error) => {
+				clearTimeout(timer);
+				reject(error);
+			});
+		});
+		return this.request;
+	}
+
+	ended(reason?: unknown) {
+		this.resolve?.(
+			reason === "cancelled"
+				? "interrupted"
+				: typeof reason === "string" && reason
+					? "not-running"
+					: "pending",
+		);
+	}
+}
 
 const MAX_TEXT = 16 * 1024;
 const MAX_MESSAGES = 12;
@@ -333,9 +370,7 @@ export class AcpChildren {
 						...(attachments?.length ? { acpImages: attachments } : {}),
 					});
 				while (text.length > MAX_TEXT) {
-					const end = /[\uD800-\uDBFF]/.test(text[MAX_TEXT - 1] ?? "")
-						? MAX_TEXT - 1
-						: MAX_TEXT;
+					const end = nextChunkEnd(text, 0, MAX_TEXT);
 					emitChunk(text.slice(0, end));
 					text = text.slice(end);
 					id = randomUUID();
@@ -577,8 +612,8 @@ export class AcpChildren {
 				child.lastChunk = undefined;
 				this.finishPrompt(
 					id,
-					update.state?.state === "idle"
-						? (update.state.stopReason ?? undefined)
+					state === "idle"
+						? (update.state?.stopReason ?? undefined)
 						: undefined,
 				);
 			}

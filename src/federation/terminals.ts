@@ -1,17 +1,9 @@
 import type { TerminalSessionInfo } from "../http/wire.ts";
 import { RpcError } from "../rpc.ts";
-import type { Principal } from "../service/caller.ts";
 import type { RemoteTerminalPoll, RemoteTerminals } from "../service/pool.ts";
 import type { Federation } from "./index.ts";
+import { peerAct } from "./shared.ts";
 
-function ownerPrincipal(ownerLogin: string): Principal {
-	return { kind: "human", login: ownerLogin, node: "local" };
-}
-
-/**
- * Federated PTY terminal relay: forwards terminal list, poll, input write,
- * resize, and close calls to the home machine running the session over `/fed/v1/frames`.
- */
 export class RemoteTerminalsRelay implements RemoteTerminals {
 	private readonly fed: Federation;
 
@@ -19,23 +11,34 @@ export class RemoteTerminalsRelay implements RemoteTerminals {
 		this.fed = fed;
 	}
 
+	private call<T = Record<string, unknown>>(
+		machineId: string,
+		action: Parameters<typeof peerAct>[2],
+		ownerLogin: string,
+	) {
+		return peerAct<T>(this.fed, machineId, action, {
+			kind: "human",
+			login: ownerLogin,
+			node: "local",
+		});
+	}
+
 	async list(ownerLogin: string): Promise<TerminalSessionInfo[]> {
 		const machines = this.fed.machines().filter((m) => !m.reason);
 		const results = await Promise.all(
 			machines.map(async (m) => {
 				try {
-					const r = await this.fed.act(
-						`${m.machineId}/`,
+					const r = await this.call<{ items?: unknown }>(
+						m.machineId,
 						{ op: "terminal.list" },
-						ownerPrincipal(ownerLogin),
+						ownerLogin,
 					);
-					const items = Array.isArray(r.items)
-						? (r.items as TerminalSessionInfo[])
+					return Array.isArray(r.items)
+						? (r.items as TerminalSessionInfo[]).map((item) => ({
+								...item,
+								id: `${m.machineId}/${item.id}`,
+							}))
 						: [];
-					return items.map((item) => ({
-						...item,
-						id: `${m.machineId}/${item.id}`,
-					}));
 				} catch {
 					return [];
 				}
@@ -50,18 +53,16 @@ export class RemoteTerminalsRelay implements RemoteTerminals {
 		cursor: number,
 		ownerLogin: string,
 	): Promise<RemoteTerminalPoll> {
-		const r = await this.fed.act(
-			`${machineId}/`,
+		const { poll } = await this.call<{ poll?: RemoteTerminalPoll }>(
+			machineId,
 			{ op: "terminal.poll", termId: localTermId, cursor },
-			ownerPrincipal(ownerLogin),
+			ownerLogin,
 		);
-		const poll = r.poll as RemoteTerminalPoll | undefined;
-		if (!poll || typeof poll !== "object" || !poll.terminal) {
+		if (!poll || typeof poll !== "object" || !poll.terminal)
 			throw new RpcError(
 				"unreachable",
 				"Invalid remote terminal poll response.",
 			);
-		}
 		return poll;
 	}
 
@@ -71,10 +72,10 @@ export class RemoteTerminalsRelay implements RemoteTerminals {
 		data: string,
 		ownerLogin: string,
 	): Promise<void> {
-		await this.fed.act(
-			`${machineId}/`,
+		await this.call(
+			machineId,
 			{ op: "terminal.write", termId: localTermId, data },
-			ownerPrincipal(ownerLogin),
+			ownerLogin,
 		);
 	}
 
@@ -85,10 +86,10 @@ export class RemoteTerminalsRelay implements RemoteTerminals {
 		rows: number,
 		ownerLogin: string,
 	): Promise<void> {
-		await this.fed.act(
-			`${machineId}/`,
+		await this.call(
+			machineId,
 			{ op: "terminal.resize", termId: localTermId, cols, rows },
-			ownerPrincipal(ownerLogin),
+			ownerLogin,
 		);
 	}
 
@@ -97,10 +98,10 @@ export class RemoteTerminalsRelay implements RemoteTerminals {
 		localTermId: string,
 		ownerLogin: string,
 	): Promise<void> {
-		await this.fed.act(
-			`${machineId}/`,
+		await this.call(
+			machineId,
 			{ op: "terminal.close", termId: localTermId },
-			ownerPrincipal(ownerLogin),
+			ownerLogin,
 		);
 	}
 }

@@ -1,6 +1,5 @@
 import { APPROVAL_RETRY_MS, approvalAttempt, giveUpMs } from "../hook.ts";
 import { checkedSocketPath } from "../paths.ts";
-import type { Registration } from "../types.ts";
 import {
 	loadAntigravityPermissionSettings,
 	normalizeAntigravityApprovalTool,
@@ -8,10 +7,13 @@ import {
 } from "./antigravity-permission.ts";
 import {
 	antigravityBinding,
+	antigravityCliRegistration,
 	antigravityParent,
+	antigravityRootMismatch,
 	type NativeBinding,
 	validHookSession,
 } from "./antigravity-wake.ts";
+import { str as rawStr, rec } from "./shared.ts";
 
 interface PreToolHookInput {
 	hookEventName?: unknown;
@@ -28,33 +30,24 @@ interface PreToolHookInput {
 	};
 }
 
-const str = (v: unknown) => (typeof v === "string" && v ? v : null);
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-	return v !== null && typeof v === "object" && !Array.isArray(v);
-}
+const str = (v: unknown) => rawStr(v) || null;
 
 function antigravityPreToolOutput(decision: unknown): string {
-	if (!isPlainObject(decision)) return "";
-	if (decision.behavior === "deny") {
-		const reason =
-			typeof decision.message === "string" && decision.message
-				? decision.message
-				: "Denied from the Pulsar app";
+	const d = rec(decision);
+	if (!d) return "";
+	if (d.behavior === "deny") {
+		const reason = str(d.message) ?? "Denied from the Pulsar app";
 		return JSON.stringify({ decision: "deny", reason });
 	}
-	if (decision.behavior === "allow") {
+	if (d.behavior === "allow") {
 		const permissionOverrides: string[] = [];
-		if (Array.isArray(decision.updatedPermissions)) {
-			for (const item of decision.updatedPermissions) {
-				if (
-					isPlainObject(item) &&
-					item.type === "antigravityRules" &&
-					Array.isArray(item.rules)
-				) {
-					for (const rule of item.rules) {
-						if (typeof rule === "string" && rule)
-							permissionOverrides.push(rule);
+		if (Array.isArray(d.updatedPermissions)) {
+			for (const item of d.updatedPermissions) {
+				const obj = rec(item);
+				if (obj?.type === "antigravityRules" && Array.isArray(obj.rules)) {
+					for (const rule of obj.rules) {
+						const r = str(rule);
+						if (r) permissionOverrides.push(r);
 					}
 				}
 			}
@@ -97,7 +90,7 @@ export async function antigravityPermissionHook(
 	const toolName = str(input.toolCall?.name);
 	if (!conversationId || !toolName || !validHookSession(conversationId))
 		return "";
-	const args = isPlainObject(input.toolCall?.args) ? input.toolCall.args : {};
+	const args = rec(input.toolCall?.args) ?? {};
 	const cwd = str(input.cwd);
 	const workspacePaths = Array.isArray(input.workspacePaths)
 		? input.workspacePaths.filter(
@@ -124,13 +117,11 @@ export async function antigravityPermissionHook(
 	const binding = opts.resolveBinding
 		? await opts.resolveBinding(conversationId)
 		: await antigravityBinding(conversationId, await antigravityParent());
-	if (!binding) return "";
-	const rootMismatch =
-		rootConversationId &&
-		rootConversationId !== conversationId &&
-		binding.rootSessionId &&
-		binding.rootSessionId !== rootConversationId;
-	if (rootMismatch) return "";
+	if (
+		!binding ||
+		antigravityRootMismatch(rootConversationId, conversationId, binding)
+	)
+		return "";
 
 	let sock: string;
 	try {
@@ -143,19 +134,7 @@ export async function antigravityPermissionHook(
 		cwd: cwd ?? binding.cwd,
 		workspacePaths,
 	});
-	const registration: Registration = {
-		role: "cli",
-		harness: "antigravity",
-		sessionId: binding.sessionId,
-		pid: binding.pid,
-		...(binding.rootSessionId
-			? { meta: { nativeRootSessionId: binding.rootSessionId } }
-			: {}),
-		cwd: binding.cwd,
-		project: null,
-		branch: null,
-		tags: [],
-	};
+	const registration = antigravityCliRegistration(binding);
 	const promptId =
 		str(input.toolCall?.id) ??
 		(Number.isSafeInteger(input.stepIdx) ? `step:${input.stepIdx}` : null);

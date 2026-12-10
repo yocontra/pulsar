@@ -20,8 +20,7 @@ export interface StepContext {
 	width?: number;
 }
 
-/** `[id]` padded to the context's client column. */
-export function stepLabel(id: string, ctx: Pick<StepContext, "width">): string {
+function stepLabel(id: string, ctx: Pick<StepContext, "width">): string {
 	if (ctx.width === undefined) return style.harness(id);
 	// The pad, plus one space: with the caller's own space, the 2-space gap `rows` uses.
 	return `${style.harness(id)}${" ".repeat(Math.max(0, ctx.width - id.length - 2) + 1)}`;
@@ -95,22 +94,9 @@ export async function stepStatus(
 	}
 }
 
-interface ApprovalHooksModule {
-	isCurrent: (paths: Pick<SetupContext, "node" | "cli">) => boolean;
-	installed: () => string | null;
-	install: (paths: Pick<SetupContext, "node" | "cli">) => Undo;
-	undo: () => Undo;
-}
+import { APPROVAL_HOOKS, type ApprovalHookSpec } from "./shared.ts";
 
-function approvalsStep(spec: {
-	id: string;
-	client: string;
-	eventLabel: string;
-	summary: string;
-	describe: string;
-	question: string;
-	load: () => Promise<ApprovalHooksModule>;
-}): SetupStep {
+function approvalsStep(spec: ApprovalHookSpec): SetupStep {
 	return {
 		id: spec.id,
 		summary: spec.summary,
@@ -159,47 +145,15 @@ function approvalsStep(spec: {
  * mesh is on, and `pulsar mesh on` runs it too. `--no-approvals` skips it
  * and removes an earlier hook; `pulsar mesh off` and `--uninstall` remove it.
  */
-export const claudeApprovalsStep: SetupStep = approvalsStep({
-	id: "claude-approvals",
-	client: "claude",
-	eventLabel: "PermissionRequest",
-	summary: "relay Claude Code permission prompts to the app",
-	describe:
-		"Claude Code: add a PermissionRequest hook to ~/.claude/settings.json, so permission prompts also show in the app (answered with Face ID / Touch ID; the terminal prompt still works and the first answer wins)",
-	question: "Relay Claude Code permission prompts to the Pulsar app?",
-	load: async () => {
-		const m = await import("../harnesses/claude.ts");
-		return {
-			isCurrent: m.approvalHookIsCurrent,
-			installed: m.installedApprovalHook,
-			install: m.installApprovalHook,
-			undo: m.approvalHookUndo,
-		};
-	},
-});
+export const claudeApprovalsStep: SetupStep = approvalsStep(APPROVAL_HOOKS[0]!);
 
 /**
  * Google Antigravity permission prompts relayed to the app (approvals) via `PreToolUse`.
  * Only in the mesh: `--no-approvals` skips it and removes an earlier hook.
  */
-export const antigravityApprovalsStep: SetupStep = approvalsStep({
-	id: "antigravity-approvals",
-	client: "antigravity",
-	eventLabel: "PreToolUse approvals",
-	summary: "relay Google Antigravity permission prompts to the app",
-	describe:
-		"Google Antigravity: add a PreToolUse hook to ~/.gemini/config/hooks.json, so permission prompts also show in the app (answered with Face ID / Touch ID; unanswered prompts fall back to the terminal)",
-	question: "Relay Google Antigravity permission prompts to the Pulsar app?",
-	load: async () => {
-		const m = await import("./antigravity.ts");
-		return {
-			isCurrent: m.antigravityApprovalHookIsCurrent,
-			installed: m.installedAntigravityApprovalHook,
-			install: m.installAntigravityApprovalHook,
-			undo: m.antigravityApprovalHookUndo,
-		};
-	},
-});
+export const antigravityApprovalsStep: SetupStep = approvalsStep(
+	APPROVAL_HOOKS[1]!,
+);
 
 /**
  * The steps `pulsar setup` runs, in order, after configuring the agents. The

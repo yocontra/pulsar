@@ -1,5 +1,6 @@
 import type { Store } from "../store.ts";
 import type { FileState, UsageRecord } from "./parse.ts";
+import { upsertUsageFile, withTransaction } from "./shared.ts";
 
 /** Native history is mutable. Replace its contribution atomically, including shared responses in copied conversations. */
 export function replaceAntigravityUsage(
@@ -8,10 +9,8 @@ export function replaceAntigravityUsage(
 	records: UsageRecord[],
 	state: FileState,
 ) {
-	const db = store.db;
 	const responseIds = JSON.stringify(records.map((r) => r.dedupeId));
-	db.exec("BEGIN IMMEDIATE");
-	try {
+	withTransaction(store, (db) => {
 		const sessions = db
 			.prepare(`SELECT DISTINCT session FROM usage_native_responses WHERE response IN (
 			SELECT response FROM usage_native_responses WHERE session=? UNION SELECT value FROM json_each(?))`)
@@ -37,17 +36,10 @@ export function replaceAntigravityUsage(
 			latest = Math.max(latest ?? 0, r.t);
 		}
 		// A negative offset distinguishes a complete native snapshot from older append cursors.
-		db.prepare(`INSERT OR REPLACE INTO usage_files
-			(path, harness,session,offset,size,mtime,state,model,context_used,context_window,last_at) VALUES (?,'antigravity',?,-1,?,?,?,?,?,?,?)`).run(
-			file.path,
-			file.session,
-			file.size,
-			file.mtime,
-			JSON.stringify(state),
-			state.model ?? null,
-			state.context?.used ?? null,
-			state.context?.window ?? null,
-			latest,
+		upsertUsageFile(
+			db,
+			{ ...file, harness: "antigravity", offset: -1, state, lastAt: latest },
+			false,
 		);
 		const clear = db.prepare(
 			"DELETE FROM usage_hourly WHERE harness='antigravity' AND session=?",
@@ -65,10 +57,5 @@ export function replaceAntigravityUsage(
 			clear.run(session);
 			rebuild.run(session);
 		}
-
-		db.exec("COMMIT");
-	} catch (error) {
-		db.exec("ROLLBACK");
-		throw error;
-	}
+	});
 }

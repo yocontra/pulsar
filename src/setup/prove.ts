@@ -1,9 +1,8 @@
 import { createInterface } from "node:readline";
-import { createInterface as createPrompt } from "node:readline/promises";
-import { DaemonClient } from "../client.ts";
+import type { DaemonClient } from "../client.ts";
 import { style } from "../style.ts";
-import { PROTOCOL_VERSION } from "../types.ts";
-import { VERSION } from "../version.ts";
+import { withDaemonClient } from "./shared.ts";
+import { confirm } from "./steps.ts";
 
 /** How long setup waits for the passkey before it moves on. */
 const WAIT_MS = 5 * 60_000;
@@ -12,17 +11,6 @@ const POLL_MS = 2000;
 /** The line printed when the step is skipped. */
 const PROVE_LATER =
 	"You can prove you're human anytime from Prove Human in the app.";
-
-async function ask(question: string): Promise<boolean> {
-	const rl = createPrompt({ input: process.stdin, output: process.stdout });
-	const answer = (
-		await rl.question(`${style.bold(question)} ${style.dim("[Y/n]")} `)
-	)
-		.trim()
-		.toLowerCase();
-	rl.close();
-	return answer === "" || answer === "y" || answer === "yes";
-}
 
 /** Minimal passkey metadata returned by `passkeys.list`. */
 export interface PasskeyRow {
@@ -76,51 +64,45 @@ export async function offerProveHuman(opts: {
 	const r = await appUrlOrReason();
 	if ("reason" in r) return false;
 	const url = `${r.url.replace(/\/?$/, "/")}#/prove`;
-	const client = new DaemonClient();
 	try {
-		await client.connect(true);
-		await client.call("hello", {
-			protocol: PROTOCOL_VERSION,
-			version: VERSION,
-			registration: { role: "cli" },
-		});
-		const existing = await listPasskeys(client);
-		if (!opts.prove && existing.length > 0) return false;
-		const { loadState, saveDeclined } = await import("./state.ts");
-		// Turned down before: setup doesn't ask again (`--prove` still does).
-		if (!opts.prove && loadState()?.declined?.includes("passkey")) return false;
-		if (
-			!opts.prove &&
-			!(await ask(
-				`\nSet up a passkey for approvals? ${style.dim("(Face ID, Touch ID, Windows Hello or a PIN proves it's you)")}`,
-			))
-		) {
-			saveDeclined("passkey");
-			console.log(style.dim(PROVE_LATER));
-			return false;
-		}
-		const before = snapshotPasskeys(existing);
-		const opened = await openUrl(url);
-		const { terminalQr } = await import("./mesh.ts");
-		console.log(
-			`\n${style.dim(opened ? "Opened" : "Open")} ${style.url(url)}\n${style.dim("or scan it on a device in your tailnet:")}\n${await terminalQr(url)}`,
-		);
-		const proof = await waitForPasskey(() => listPasskeys(client), before);
-		console.log(
-			proof?.kind === "added"
-				? `${style.sym.ok} ${style.ok("Proven:")} passkey '${proof.label}' is set up on this machine.`
-				: proof?.kind === "verified"
-					? `${style.sym.ok} ${style.ok("Proven:")} passkey '${proof.label}' verified on this machine.`
-					: `Skipped. ${PROVE_LATER}`,
-		);
-		return true;
+		return await withDaemonClient(async (client) => {
+			const existing = await listPasskeys(client);
+			if (!opts.prove && existing.length > 0) return false;
+			const { loadState, saveDeclined } = await import("./state.ts");
+			// Turned down before: setup doesn't ask again (`--prove` still does).
+			if (!opts.prove && loadState()?.declined?.includes("passkey"))
+				return false;
+			if (
+				!opts.prove &&
+				!(await confirm(
+					`\nSet up a passkey for approvals? ${style.dim("(Face ID, Touch ID, Windows Hello or a PIN proves it's you)")}`,
+				))
+			) {
+				saveDeclined("passkey");
+				console.log(style.dim(PROVE_LATER));
+				return false;
+			}
+			const before = snapshotPasskeys(existing);
+			const opened = await openUrl(url);
+			const { terminalQr } = await import("./mesh.ts");
+			console.log(
+				`\n${style.dim(opened ? "Opened" : "Open")} ${style.url(url)}\n${style.dim("or scan it on a device in your tailnet:")}\n${await terminalQr(url)}`,
+			);
+			const proof = await waitForPasskey(() => listPasskeys(client), before);
+			console.log(
+				proof?.kind === "added"
+					? `${style.sym.ok} ${style.ok("Proven:")} passkey '${proof.label}' is set up on this machine.`
+					: proof?.kind === "verified"
+						? `${style.sym.ok} ${style.ok("Proven:")} passkey '${proof.label}' verified on this machine.`
+						: `Skipped. ${PROVE_LATER}`,
+			);
+			return true;
+		}, true);
 	} catch (e) {
 		console.log(
 			`Could not check for a passkey: ${(e as Error).message}. ${PROVE_LATER}`,
 		);
 		return false;
-	} finally {
-		client.close();
 	}
 }
 

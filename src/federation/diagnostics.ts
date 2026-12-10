@@ -4,30 +4,24 @@ import { RpcError } from "../rpc.ts";
 import type { Principal } from "../service/caller.ts";
 import type { Federation } from "./index.ts";
 import { clean } from "./protocol.ts";
+import { peerAct } from "./shared.ts";
 
-/** A peer runs `pulsar doctor --json` itself (up to 30 s), plus the trip. */
 export const DIAG_TIMEOUT_MS = 35_000;
 
-/** A peer as Diagnostics lists it, before asking it anything. */
 export interface RemoteDiagnosticsPeer {
 	machineId: string;
 	name: string;
-	/** Its Pulsar version from its last hello, when it said. */
 	helloVersion: string | null;
-	/** Why it can't be asked now (asleep, offline); null when linked. */
 	away: string | null;
 }
 
-/** A peer's answer; `error` when it did not answer. */
 export interface RemoteDiagnosticsRow extends RemoteDiagnosticsPeer {
 	report: LocalDiagnostics | null;
 	error: string | null;
 }
 
 export interface PoolDiagnostics {
-	/** Every peer, now (no request). */
 	peers(): RemoteDiagnosticsPeer[];
-	/** One peer's report (by id or name), asked now; null for a machine not in the pool. */
 	one(
 		machineId: string,
 		fresh: boolean,
@@ -35,12 +29,7 @@ export interface PoolDiagnostics {
 	): Promise<RemoteDiagnosticsRow | null>;
 }
 
-/**
- * Diagnostics of other machines: each peer's daemon runs its own checks
- * (`act: diag.read`, as the original user) and redacts them before they
- * leave; this node checks and bounds what comes back. A machine that is
- * offline, slow or too old is reported with why.
- */
+/** Relayed `diag.read` diagnostics across federation peers, bounded and redacted locally. */
 export class RemoteDiagnostics implements PoolDiagnostics {
 	private readonly fed: Federation;
 
@@ -77,8 +66,9 @@ export class RemoteDiagnostics implements PoolDiagnostics {
 		if (!peer) return null;
 		if (peer.away) return { ...peer, report: null, error: peer.away };
 		try {
-			const r = await this.fed.act(
-				`${peer.machineId}/`,
+			const r = await peerAct(
+				this.fed,
+				peer.machineId,
 				{ op: "diag.read", fresh },
 				as,
 				DIAG_TIMEOUT_MS,

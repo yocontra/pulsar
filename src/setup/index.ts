@@ -20,6 +20,12 @@ import {
 import { buildIsCurrent, installBuild } from "./build.ts";
 import { loadJsonc } from "./jsonc.ts";
 import { MESH_ON_FLAGS, meshOnOptions } from "./mesh-cli.ts";
+import {
+	installedApprovalHooks,
+	recordUndo,
+	tilde,
+	withDaemonClient,
+} from "./shared.ts";
 import { binDir, shimIsCurrent, shimPath, writeShim } from "./shim.ts";
 import { loadState, type SetupState, saveState, stateFile } from "./state.ts";
 import {
@@ -33,10 +39,8 @@ import {
 import { byClient, kindSummary, type Row, rows } from "./ui.ts";
 
 const home = homedir();
-const tilde = (p: string) => p.replace(home, "~");
 
-/** True when an earlier setup left state or an installed copy (even a broken one). */
-export function hasExistingInstall(): boolean {
+function hasExistingInstall(): boolean {
 	if (loadState()) return true;
 	try {
 		lstatSync(join(installRoot(), "current"));
@@ -114,22 +118,21 @@ async function uninstall(yes: boolean, dryRun: boolean): Promise<number> {
 	return (await confirm("Continue?")) ? run() : 1;
 }
 
+const UNDO_DESC: {
+	[K in Undo["type"]]: (u: Extract<Undo, { type: K }>) => string;
+} = {
+	json: (u) => `${u.path.join(".")} in ${tilde(u.file)}`,
+	"json-array-items": (u) =>
+		`remove ${u.items.join(", ")} from ${u.path.join(".")} in ${tilde(u.file)}`,
+	cli: (u) => `\`${u.cmd} ${u.args.join(" ")}\``,
+	"owned-text": (u) => `remove ${tilde(u.path)}`,
+	dir: (u) => `remove ${tilde(u.path)}`,
+	hook: (u) => `the ${u.event} hook in ${tilde(u.file)}`,
+	shim: (u) => `remove the \`pulsar\` command (${tilde(u.path)})`,
+};
+
 function describeUndo(u: Undo): string {
-	switch (u.type) {
-		case "json":
-			return `${u.path.join(".")} in ${tilde(u.file)}`;
-		case "json-array-items":
-			return `remove ${u.items.join(", ")} from ${u.path.join(".")} in ${tilde(u.file)}`;
-		case "cli":
-			return `\`${u.cmd} ${u.args.join(" ")}\``;
-		case "owned-text":
-		case "dir":
-			return `remove ${tilde(u.path)}`;
-		case "hook":
-			return `the ${u.event} hook in ${tilde(u.file)}`;
-		case "shim":
-			return `remove the \`pulsar\` command (${tilde(u.path)})`;
-	}
+	return (UNDO_DESC[u.type] as (u: Undo) => string)(u);
 }
 
 const SETUP_HELP = `Usage: pulsar setup [options]
@@ -261,19 +264,14 @@ export async function runSetup(argv: string[]): Promise<number> {
 				selected.map((c) => c.id),
 			),
 	);
-	// `--no-approvals` also takes back the hooks an earlier setup added.
-	const { approvalHookUndo, installedApprovalHook, removeApprovalHook } =
-		await import("../harnesses/claude.ts");
-	const {
-		antigravityApprovalHookUndo,
-		installedAntigravityApprovalHook,
-		removeAntigravityApprovalHook,
-	} = await import("./antigravity.ts");
-	const dropClaudeHook =
-		Boolean(values["no-approvals"]) && !!installedApprovalHook();
-	const dropAgHook =
-		Boolean(values["no-approvals"]) && !!installedAntigravityApprovalHook();
-	const dropHook = dropClaudeHook || dropAgHook;
+	const dropHooks = values["no-approvals"]
+		? (await installedApprovalHooks()).map(({ spec, ops }) => ({
+				client: spec.client,
+				remove: ops.remove,
+				undo: ops.undo(),
+			}))
+		: [];
+	const dropHook = dropHooks.length > 0;
 	if (skillsDir) {
 		// An older `--skills-dir <dir>/pulsar` names the skill's own folder.
 		const dir = skillsDir.endsWith("/pulsar") ? dirname(skillsDir) : skillsDir;
@@ -368,10 +366,8 @@ export async function runSetup(argv: string[]): Promise<number> {
 			...(tag ? { note: tag } : {}),
 		});
 	}
-	if (dropClaudeHook)
-		plan.push({ client: "claude", text: "remove the approvals hook" });
-	if (dropAgHook)
-		plan.push({ client: "antigravity", text: "remove the approvals hook" });
+	for (const item of dropHooks)
+		plan.push({ client: item.client, text: "remove the approvals hook" });
 	for (const step of [...staleSteps, ...newSteps])
 		plan.push({
 			client: step.id,
@@ -415,13 +411,9 @@ export async function runSetup(argv: string[]): Promise<number> {
 					!existing ? "" : isRepair(a) ? " (out of date)" : " (new)",
 				)}`,
 			);
-		if (dropClaudeHook)
+		for (const item of dropHooks)
 			console.log(
-				`  ${s.dim("-")} ${s.harness("claude")} remove ${describeUndo(approvalHookUndo())}`,
-			);
-		if (dropAgHook)
-			console.log(
-				`  ${s.dim("-")} ${s.harness("antigravity")} remove ${describeUndo(antigravityApprovalHookUndo())}`,
+				`  ${s.dim("-")} ${s.harness(item.client)} remove ${describeUndo(item.undo)}`,
 			);
 		for (const step of [...staleSteps, ...newSteps])
 			console.log(`  ${s.dim("-")} ${s.harness(step.id)} ${step.describe}`);
@@ -481,15 +473,15 @@ export async function runSetup(argv: string[]): Promise<number> {
 			)));
 	if (plan.length) console.log("");
 
+	const printRow = (client: string, mark: string, text: string) =>
+		console.log(rows([{ client, mark, text }], width)[0]);
+
 	let buildChanged = false;
 	if (!buildCurrent) {
 		if (!source) packageRoot();
 		buildChanged = (await installBuild(source!, installRoot(), VERSION))
 			.changed;
-		if (!groups.has("pulsar"))
-			console.log(
-				rows([{ client: "pulsar", mark: s.sym.ok, text: "build" }], width)[0],
-			);
+		if (!groups.has("pulsar")) printRow("pulsar", s.sym.ok, "build");
 	}
 	const state: SetupState = {
 		version: VERSION,
@@ -506,7 +498,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 		const errors: string[] = [];
 		for (const a of list) {
 			try {
-				// Checked again: the build may have changed since the plan.
+				// Re-check because an updated build can change check().
 				if (!isCurrent(a)) a.apply();
 				state.undo.push({ client: a.client, undo: a.undo });
 			} catch (e) {
@@ -516,54 +508,19 @@ export async function runSetup(argv: string[]): Promise<number> {
 				);
 			}
 		}
-		// A failure is shown even for an action that went stale after the plan.
 		if (!todo.length && !errors.length) continue;
 		if (live && todo.length) process.stdout.write("\r\x1b[2K");
-		console.log(
-			rows(
-				[
-					{
-						client,
-						mark: errors.length ? s.sym.err : s.sym.ok,
-						text: withBuild(client, kindSummary(todo)),
-					},
-				],
-				width,
-			)[0],
+		printRow(
+			client,
+			errors.length ? s.sym.err : s.sym.ok,
+			withBuild(client, kindSummary(todo)),
 		);
 		for (const err of errors) console.log(`      ${s.err(err)}`);
 	}
-	for (const item of [
-		dropClaudeHook
-			? {
-					client: "claude",
-					remove: removeApprovalHook,
-					undo: approvalHookUndo(),
-				}
-			: null,
-		dropAgHook
-			? {
-					client: "antigravity",
-					remove: removeAntigravityApprovalHook,
-					undo: antigravityApprovalHookUndo(),
-				}
-			: null,
-	]) {
-		if (!item) continue;
+	for (const item of dropHooks) {
 		try {
 			item.remove();
-			console.log(
-				rows(
-					[
-						{
-							client: item.client,
-							mark: s.sym.ok,
-							text: "approvals hook removed",
-						},
-					],
-					width,
-				)[0],
-			);
+			printRow(item.client, s.sym.ok, "approvals hook removed");
 		} catch (e) {
 			failures++;
 			console.log(
@@ -572,30 +529,18 @@ export async function runSetup(argv: string[]): Promise<number> {
 		}
 	}
 	// Keep undo entries from earlier runs for clients not touched this time.
-	const removed = new Set([
-		...(dropClaudeHook ? [JSON.stringify(approvalHookUndo())] : []),
-		...(dropAgHook ? [JSON.stringify(antigravityApprovalHookUndo())] : []),
-	]);
+	const removed = new Set(dropHooks.map((item) => JSON.stringify(item.undo)));
 	for (const old of previous?.undo ?? []) {
-		if (
-			!removed.has(JSON.stringify(old)) &&
-			!state.undo.some((u) => JSON.stringify(u) === JSON.stringify(old))
-		)
-			state.undo.push(old);
+		if (!removed.has(JSON.stringify(old)))
+			recordUndo(state, old.client, old.undo);
 	}
 	saveState(state);
 
 	const outro: Array<() => Promise<void> | void> = [];
-	// A step not set up yet was in the plan the user said yes to.
 	const stepCtx = stepContext(
 		approved,
 		(fn) => outro.push(fn),
-		(client, undo) => {
-			if (
-				!state.undo.some((u) => JSON.stringify(u.undo) === JSON.stringify(undo))
-			)
-				state.undo.push({ client, undo });
-		},
+		(client, undo) => recordUndo(state, client, undo),
 		{ node: ctx.node, cli: ctx.cli },
 	);
 	stepCtx.width = width;
@@ -662,13 +607,7 @@ async function waitForExit(pid: number | undefined, ms: number) {
 	}
 }
 
-/**
- * Moves the daemon to this build. The service is reinstalled (file rewritten,
- * then restarted) when the build changed or the service is missing, outdated
- * or stopped; a healthy service on an unchanged build is left alone. An
- * on-demand daemon from another version or build is stopped and started
- * again from `current`. Agents reconnect on their own.
- */
+/** Moves the daemon or service to this build when outdated or unhealthy. */
 async function restartOutdatedDaemon(buildChanged: boolean) {
 	const {
 		installService,
@@ -697,31 +636,18 @@ async function restartOutdatedDaemon(buildChanged: boolean) {
 		}
 		return;
 	}
-	const { DaemonClient } = await import("../client.ts");
-	const { PROTOCOL_VERSION } = await import("../types.ts");
-	const client = new DaemonClient();
+	const { DaemonClient, SPAWN_GAP_MS } = await import("../client.ts");
 	try {
-		await client.connect(false);
-	} catch {
-		// No daemon running: nothing to restart.
-		return;
-	}
-	try {
-		await client.call("hello", {
-			protocol: PROTOCOL_VERSION,
-			version: VERSION,
-			registration: { role: "cli" },
+		const status = await withDaemonClient(async (client) => {
+			const s = await client.call<{ version: string; pid?: number }>("status");
+			if (s.version === VERSION && !buildChanged) return null;
+			await client.call("shutdown");
+			return s;
 		});
-		const status = await client.call<{ version: string; pid?: number }>(
-			"status",
-		);
-		if (status.version === VERSION && !buildChanged) return;
-		await client.call("shutdown");
-		client.close();
+		if (!status) return;
 		// Start the new daemon (from `current`) as soon as the old one is gone:
 		// while it still holds its lock, no client starts another.
 		await waitForExit(status.pid, 10_000);
-		const { SPAWN_GAP_MS } = await import("../client.ts");
 		let error: unknown;
 		for (let attempt = 0; attempt < 2; attempt++) {
 			// A daemon started moments ago (by any client) blocks a new start for SPAWN_GAP_MS.
@@ -748,10 +674,9 @@ async function restartOutdatedDaemon(buildChanged: boolean) {
 					: `Restarted the pulsar daemon (${status.version} → ${VERSION}).`,
 			);
 	} catch (e) {
-		console.error(
-			`Could not check the running pulsar daemon: ${(e as Error).message}`,
-		);
-	} finally {
-		client.close();
+		if ((e as Error).message)
+			console.error(
+				`Could not check the running pulsar daemon: ${(e as Error).message}`,
+			);
 	}
 }

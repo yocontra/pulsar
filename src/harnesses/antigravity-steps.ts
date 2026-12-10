@@ -1,5 +1,5 @@
-import { backgroundJob } from "../transcripts/background-job.ts";
 import {
+	backgroundJob,
 	callEvent,
 	obj,
 	parseArgs,

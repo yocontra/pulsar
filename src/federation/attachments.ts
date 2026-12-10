@@ -12,12 +12,11 @@ import { ATTACH_LIMITS } from "../service/attachments.ts";
 import type { Principal } from "../service/caller.ts";
 // The viewer's own caps, so a peer can't send more.
 import { IMAGE_MAX, TEXT_MAX, TREE_MAX } from "../service/files.ts";
-import { type RemoteAttachments, splitAddress } from "../service/pool.ts";
+import type { RemoteAttachments } from "../service/pool.ts";
 import { UPLOAD_IMAGE_ID } from "../upload-images.ts";
 import type { Federation } from "./index.ts";
-import { OLD_NODE } from "./protocol.ts";
+import { actOrNull, parseAddress } from "./shared.ts";
 
-/** Image types the viewer shows (what the home node sniffed). */
 const VIEW_IMAGES = new Set([
 	"image/png",
 	"image/jpeg",
@@ -32,15 +31,9 @@ const CONTENT_KINDS = new Set([
 	"too_large",
 	"sensitive",
 ]);
-
 const str = (v: unknown, max: number) =>
 	typeof v === "string" ? v.slice(0, max) : undefined;
 
-/**
- * The file viewer of agents on other machines: reads forwarded to the
- * home node (it checks `transcript.read` for the user), replies checked
- * for shape and clamped to this node's own limits.
- */
 export class RemoteFilesRelay {
 	protected readonly fed: Federation;
 
@@ -102,6 +95,7 @@ export class RemoteFilesRelay {
 		const kind = CONTENT_KINDS.has(String(c.kind))
 			? (c.kind as FileContent["kind"])
 			: undefined;
+		const media = String(c.mediaType);
 		return {
 			agent: address,
 			path: str(c.path, 4096) ?? path,
@@ -113,9 +107,9 @@ export class RemoteFilesRelay {
 				? { text: c.text.slice(0, TEXT_MAX) }
 				: {}),
 			...(c.truncated === true ? { truncated: true } : {}),
-			...((kind === "image" && VIEW_IMAGES.has(String(c.mediaType))) ||
-			(kind === "pdf" && c.mediaType === "application/pdf")
-				? { mediaType: String(c.mediaType) }
+			...((kind === "image" && VIEW_IMAGES.has(media)) ||
+			(kind === "pdf" && media === "application/pdf")
+				? { mediaType: media }
 				: {}),
 			repoPath: str(c.repoPath, 4096) ?? null,
 		};
@@ -135,34 +129,29 @@ export class RemoteFilesRelay {
 			throw new RpcError("unsupported", "that machine runs an older pulsar");
 		const data =
 			typeof r.data === "string" ? Buffer.from(r.data, "base64") : null;
+		const media = String(r.mediaType);
 		if (
 			!data ||
-			(!VIEW_IMAGES.has(String(r.mediaType)) &&
-				r.mediaType !== "application/pdf") ||
+			(!VIEW_IMAGES.has(media) && media !== "application/pdf") ||
 			data.length > IMAGE_MAX
 		)
 			throw new RpcError("unsupported_media", "the home node sent no image");
-		return { mediaType: String(r.mediaType), data };
+		return { mediaType: media, data };
 	}
 
-	/** The home node's reply; null when it is too old for these ops. */
-	private async ask(
+	private ask(
 		address: string,
 		action:
 			| { op: "files.tree"; path: string }
 			| { op: "files.read"; path: string; raw?: boolean; reveal?: boolean },
 		as?: Principal,
-	): Promise<Record<string, unknown> | null> {
-		try {
-			return await this.fed.act(
-				address,
-				{ ...action, agent: localId(address) },
-				as,
-			);
-		} catch (e) {
-			if (e instanceof RpcError && OLD_NODE.has(e.code)) return null;
-			throw e;
-		}
+	) {
+		return actOrNull(
+			this.fed,
+			address,
+			{ ...action, agent: localId(address) },
+			as,
+		);
 	}
 }
 
@@ -261,48 +250,41 @@ export class RemoteAttachmentsRelay
 	}
 
 	async files(address: string, q: string, as?: Principal): Promise<FileSearch> {
-		try {
-			const r = await this.fed.act(
-				address,
-				{ op: "files.search", agent: localId(address), q },
-				as,
-			);
-			const f = r.files as FileSearch | undefined;
+		const r = await actOrNull(
+			this.fed,
+			address,
+			{ op: "files.search", agent: localId(address), q },
+			as,
+		);
+		if (!r)
 			return {
 				agent: address,
-				available: f?.available === true,
-				...(f?.reason ? { reason: String(f.reason) } : {}),
-				...(f?.truncated === true ? { truncated: true } : {}),
-				items: Array.isArray(f?.items)
-					? f.items
-							.filter(
-								(h) =>
-									h &&
-									typeof h.path === "string" &&
-									(h.kind === "file" || h.kind === "dir"),
-							)
-							.slice(0, 50)
-							.map((h) => ({ path: h.path.slice(0, 4096), kind: h.kind }))
-					: [],
+				available: false,
+				reason: "unsupported",
+				items: [],
 			};
-		} catch (e) {
-			if (e instanceof RpcError && OLD_NODE.has(e.code))
-				return {
-					agent: address,
-					available: false,
-					reason: "unsupported",
-					items: [],
-				};
-			throw e;
-		}
+		const f = r.files as FileSearch | undefined;
+		return {
+			agent: address,
+			available: f?.available === true,
+			...(f?.reason ? { reason: String(f.reason) } : {}),
+			...(f?.truncated === true ? { truncated: true } : {}),
+			items: Array.isArray(f?.items)
+				? f.items
+						.filter(
+							(h) =>
+								h &&
+								typeof h.path === "string" &&
+								(h.kind === "file" || h.kind === "dir"),
+						)
+						.slice(0, 50)
+						.map((h) => ({ path: h.path.slice(0, 4096), kind: h.kind }))
+				: [],
+		};
 	}
 }
 
-function localId(address: string): string {
-	const target = splitAddress(address);
-	if (!target) throw new RpcError("not_found", `no agent ${address}`);
-	return target.localId;
-}
+const localId = (address: string) => parseAddress(address).localId;
 
 /** Checks the offset and saved-file metadata from the home node. */
 function progressOf(reply: Record<string, unknown>): AttachmentProgress {

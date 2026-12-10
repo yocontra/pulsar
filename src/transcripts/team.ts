@@ -1,3 +1,4 @@
+import { trimStr as str } from "./shared.ts";
 import {
 	NOTICE_COLORS,
 	NOTICE_TEXT_CAP,
@@ -138,8 +139,6 @@ export function taskNotice(
 
 const tagText = (text: string, tag: string) =>
 	new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(text)?.[1];
-
-const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
 
 /** `[a-z][a-z0-9_]*`, at most 40 characters, else undefined. */
 function token(v: unknown): string | undefined {

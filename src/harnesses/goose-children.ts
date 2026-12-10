@@ -1,8 +1,7 @@
 import { realpath } from "node:fs/promises";
-import { isAbsolute, relative, sep } from "node:path";
+import { isAbsolute } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parsePush } from "../push-frame.ts";
-import { openReadOnlyDb } from "../sqlite.ts";
 import {
 	callEvent,
 	contentText,
@@ -23,6 +22,7 @@ import {
 	MAX_CHILDREN,
 	managedAcpSubagentDriver,
 } from "./acp-child-index.ts";
+import { isPathInside, subagentRow, withReadOnlyDbAsync } from "./shared.ts";
 import type { FoundSubagent } from "./types.ts";
 
 export const GOOSE_SESSION = /^\d{8}_\d{1,16}$/;
@@ -43,10 +43,6 @@ const cols = `s.id,s.parent_session_id,s.working_dir,s.name,s.user_set_name,s.de
 		AND json_valid(metadata_json) AND json_extract(metadata_json,'$.userVisible')=1
 		THEN substr(json_extract(content_json,'$[0].text'),1,256) END
 	 FROM messages WHERE session_id=s.id AND role='user' ORDER BY id LIMIT 1) AS first_text`;
-function inside(root: string, path: string) {
-	const rel = relative(root, path);
-	return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-}
 async function read<T>(
 	parent: Pick<Agent, "cwd" | "sessionId">,
 	fn: (db: DatabaseSync, cwd: string) => T | Promise<T>,
@@ -54,26 +50,24 @@ async function read<T>(
 ): Promise<T> {
 	if (!parent.sessionId || !GOOSE_SESSION.test(parent.sessionId) || !parent.cwd)
 		return fallback;
-	let db: DatabaseSync | undefined;
 	try {
-		db = openReadOnlyDb(gooseUsagePath());
-		db.exec("BEGIN");
-		const root = db
-			.prepare(
-				"SELECT working_dir FROM sessions WHERE id=? AND session_type='acp' AND parent_session_id IS NULL",
+		return await withReadOnlyDbAsync(gooseUsagePath(), async (db) => {
+			db.exec("BEGIN");
+			const root = db
+				.prepare(
+					"SELECT working_dir FROM sessions WHERE id=? AND session_type='acp' AND parent_session_id IS NULL",
+				)
+				.get(parent.sessionId);
+			if (
+				typeof root?.working_dir !== "string" ||
+				!isAbsolute(root.working_dir) ||
+				(await realpath(root.working_dir)) !== (await realpath(parent.cwd!))
 			)
-			.get(parent.sessionId);
-		if (
-			typeof root?.working_dir !== "string" ||
-			!isAbsolute(root.working_dir) ||
-			(await realpath(root.working_dir)) !== (await realpath(parent.cwd))
-		)
-			return fallback;
-		return await fn(db, root.working_dir);
+				return fallback;
+			return await fn(db, root.working_dir);
+		});
 	} catch {
 		return fallback;
-	} finally {
-		db?.close();
 	}
 }
 async function rows(
@@ -95,7 +89,7 @@ async function rows(
 				!GOOSE_SESSION.test(String(r.id))
 			)
 				return false;
-			return inside(cwd, r.working_dir);
+			return isPathInside(cwd, r.working_dir);
 		}) as unknown as Row[];
 	const root = await realpath(cwd);
 	const dirs = new Map(
@@ -113,7 +107,7 @@ async function rows(
 	return candidates.filter((row) => {
 		if (!owners.has(row.parent_session_id) || owners.has(row.id)) return false;
 		const actual = dirs.get(row.working_dir);
-		if (!actual || !inside(root, actual)) return false;
+		if (!actual || !isPathInside(root, actual)) return false;
 		row.working_dir = actual;
 		owners.add(row.id);
 		const prefix = `Subagent ID: ${row.id}\n\n`;
@@ -159,7 +153,7 @@ export function gooseFinishedDelegates(
 	);
 }
 function task(parent: string, r: Row): FoundSubagent {
-	return {
+	return subagentRow({
 		key: hash(r.id),
 		sessionId: r.id,
 		parentKey:
@@ -172,12 +166,10 @@ function task(parent: string, r: Row): FoundSubagent {
 		startedAt: r.created_at,
 		updatedAt: r.updated_at,
 		finishedAt: null,
-		callId: null,
-		file: null,
 		fileAvailable: true,
 		cwd: r.working_dir,
 		historyOnly: true,
-	};
+	});
 }
 function page(db: DatabaseSync, child: string, before: number): TranscriptPage {
 	const result = db

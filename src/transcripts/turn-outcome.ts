@@ -9,6 +9,8 @@
  * read from real logs: Claude Code 2.x, Codex 0.169, pi and omp.
  */
 
+import { obj } from "./shared.ts";
+
 /** Records of `tail`, newest first; lines that are not JSON are skipped. */
 function* newestFirst(tail: string): Generator<Record<string, unknown>> {
 	const lines = tail.split("\n");
@@ -16,14 +18,11 @@ function* newestFirst(tail: string): Generator<Record<string, unknown>> {
 		const line = lines[i]?.trim();
 		if (!line?.startsWith("{")) continue;
 		try {
-			const v = JSON.parse(line) as unknown;
-			if (v && typeof v === "object") yield v as Record<string, unknown>;
+			const v = obj(JSON.parse(line));
+			if (v) yield v;
 		} catch {}
 	}
 }
-
-const obj = (v: unknown): Record<string, unknown> | null =>
-	v && typeof v === "object" ? (v as Record<string, unknown>) : null;
 
 /** A Claude `user` record the person typed (not a tool result or a meta note). */
 function claudePrompt(r: Record<string, unknown>): boolean {

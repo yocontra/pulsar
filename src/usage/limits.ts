@@ -23,21 +23,7 @@ import type { LimitSettings, LimitState, LimitWarning } from "../http/wire.ts";
 import { RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { UsageHarness } from "./parse.ts";
-
-type Json = Record<string, unknown>;
-
-const obj = (v: unknown): Json | null =>
-	v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : null;
-const str = (v: unknown) => (typeof v === "string" && v ? v : null);
-const fin = (v: unknown) =>
-	typeof v === "number" && Number.isFinite(v) ? v : null;
-
-function time(v: unknown): number | null {
-	if (typeof v === "number" && Number.isFinite(v)) return v;
-	if (typeof v !== "string") return null;
-	const t = Date.parse(v);
-	return Number.isFinite(t) ? t : null;
-}
+import { fin, type Json, metaJson, obj, str, time } from "./shared.ts";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -239,7 +225,7 @@ export function current(s: LimitState, now: number): boolean {
 	return s.resetsAt !== null ? s.resetsAt > now : now - s.at < NO_RESET_MS;
 }
 
-/** A peer's limit readings, checked (never trust a frame's shape). */
+/** Peer limit readings, sanitized. */
 export function cleanLimits(v: unknown): LimitState[] {
 	if (!Array.isArray(v)) return [];
 	const text = (x: unknown, max: number) => String(x ?? "").slice(0, max);
@@ -249,7 +235,6 @@ export function cleanLimits(v: unknown): LimitState[] {
 		const at = fin(o?.at);
 		if (!o || at === null) continue;
 		const used = fin(o.usedPercent);
-		const resetsAt = fin(o.resetsAt);
 		out.push({
 			harness: text(o.harness, 40),
 			account: text(o.account, 80),
@@ -258,7 +243,7 @@ export function cleanLimits(v: unknown): LimitState[] {
 			usedPercent: used === null ? null : Math.max(0, Math.min(100, used)),
 			reached: o.reached === true,
 			...(o.cached === true && { cached: true as const }),
-			resetsAt,
+			resetsAt: fin(o.resetsAt),
 			at,
 			plan: typeof o.plan === "string" ? text(o.plan, 40) : null,
 		});
@@ -276,25 +261,18 @@ export const DEFAULT_LIMIT_SETTINGS: LimitSettings = {
 	thresholds: [80, 95],
 };
 
-/** What has been warned about: the level reached in one window. */
 interface Warned {
 	base: string;
 	resetsAt: number | null;
-	/** Highest threshold warned (101: the hard limit). */
 	level: number;
 	at: number;
 }
 
-/** Harness and account of a model answer (`saveLimits`' `answered`). */
+/** Key for a model answer in `saveLimits`. */
 export const answeredKey = (harness: string, account: string) =>
 	`${harness}\0${account}`;
 
-/**
- * Saves a commit's readings and the newest model answer per harness and
- * account (call inside the scanner's transaction). A hard stop is a moment,
- * not a state: an answer after it means the agent works again (extra
- * usage, another model), so it no longer shows as reached.
- */
+/** Saves a commit's readings and newest model answers inside the scanner transaction. */
 export function saveLimits(
 	store: Store,
 	states: Iterable<LimitState>,
@@ -305,62 +283,45 @@ export function saveLimits(
 	let changed = false;
 	for (const s of states) {
 		const prev = all.get(limitKey(s));
-		if (!prev || s.at >= prev.at) {
-			// A source read again with nothing new (same reading) is no change.
-			if (prev && JSON.stringify(prev) === JSON.stringify(s)) continue;
-			all.set(limitKey(s), s);
-			changed = true;
-		}
+		if (prev && s.at < prev.at) continue;
+		if (prev && JSON.stringify(prev) === JSON.stringify(s)) continue;
+		all.set(limitKey(s), s);
+		changed = true;
 	}
 	if (changed) store.metaSet(STATE_KEY, JSON.stringify([...all.values()]));
 	if (!answered.size) return changed;
 	const ok = readAnswered(store);
 	let moved = false;
-	for (const [k, t] of answered)
+	for (const [k, t] of answered) {
 		if (t > (ok[k] ?? 0)) {
 			ok[k] = t;
 			moved = true;
 		}
+	}
 	if (moved) store.metaSet(ANSWERED_KEY, JSON.stringify(ok));
 	return changed || moved;
 }
 
 function readAnswered(store: Store): Record<string, number> {
-	try {
-		const v = obj(JSON.parse(store.metaGet(ANSWERED_KEY) ?? "{}"));
-		const out: Record<string, number> = {};
-		for (const [k, t] of Object.entries(v ?? {}))
-			if (typeof t === "number" && Number.isFinite(t)) out[k] = t;
-		return out;
-	} catch {
-		return {};
-	}
+	const out: Record<string, number> = {};
+	for (const [k, t] of Object.entries(
+		obj(metaJson<unknown>(store, ANSWERED_KEY, null)) ?? {},
+	))
+		if (typeof t === "number" && Number.isFinite(t)) out[k] = t;
+	return out;
 }
 
-function readStates(store: Store): LimitState[] {
-	try {
-		return cleanLimits(JSON.parse(store.metaGet(STATE_KEY) ?? "[]"));
-	} catch {
-		return [];
-	}
-}
+const readStates = (store: Store): LimitState[] =>
+	cleanLimits(metaJson<unknown>(store, STATE_KEY, []));
 
-/**
- * This node's limits and warnings: readings from the scanner, the
- * operator's thresholds, and which warnings were sent (all in `meta`, so a
- * restart does not warn again).
- */
+/** Local limit readings, thresholds, and persisted warning state. */
 export class Limits {
 	private readonly store: Store;
-
 	constructor(store: Store) {
 		this.store = store;
 	}
 
-	/**
-	 * This machine's current readings, newest first. A hard stop the harness
-	 * answered after (for its account) is over.
-	 */
+	/** Current readings, newest first, filtering out cleared hard stops. */
 	local(now = Date.now()): LimitState[] {
 		const ok = readAnswered(this.store);
 		return readStates(this.store)
@@ -376,11 +337,7 @@ export class Limits {
 			.sort((a, b) => b.at - a.at);
 	}
 
-	/**
-	 * Current readings of one harness (the session header). A percentage
-	 * read long ago (Claude Code's cached `/usage`) is left out: the header
-	 * says how the agent stands now.
-	 */
+	/** Current readings for one harness (excluding stale cached percentages). */
 	forHarness(harness: string, now = Date.now()): LimitState[] {
 		return this.local(now).filter(
 			(s) =>
@@ -390,17 +347,13 @@ export class Limits {
 	}
 
 	settings(): LimitSettings {
-		try {
-			const v = obj(JSON.parse(this.store.metaGet(SETTINGS_KEY) ?? "null"));
-			if (!v) return DEFAULT_LIMIT_SETTINGS;
-			return {
-				enabled: v.enabled !== false,
-				thresholds:
-					cleanThresholds(v.thresholds) ?? DEFAULT_LIMIT_SETTINGS.thresholds,
-			};
-		} catch {
-			return DEFAULT_LIMIT_SETTINGS;
-		}
+		const v = obj(metaJson<unknown>(this.store, SETTINGS_KEY, null));
+		if (!v) return DEFAULT_LIMIT_SETTINGS;
+		return {
+			enabled: v.enabled !== false,
+			thresholds:
+				cleanThresholds(v.thresholds) ?? DEFAULT_LIMIT_SETTINGS.thresholds,
+		};
 	}
 
 	setSettings(change: Partial<LimitSettings>): LimitSettings {
@@ -420,22 +373,11 @@ export class Limits {
 	}
 
 	private warned(): Warned[] {
-		try {
-			const v = JSON.parse(this.store.metaGet(WARNED_KEY) ?? "[]");
-			return Array.isArray(v) ? (v as Warned[]) : [];
-		} catch {
-			return [];
-		}
+		const v = metaJson<unknown>(this.store, WARNED_KEY, []);
+		return Array.isArray(v) ? (v as Warned[]) : [];
 	}
 
-	/**
-	 * Warnings due for these readings (this machine's and the peers'):
-	 * a limit that passed a threshold or was reached, once per window per
-	 * level. A jump past two thresholds is one warning; lowering a
-	 * threshold does not repeat one. A new window (another reset time)
-	 * starts over. The same account on two machines has the same window, so
-	 * it warns once.
-	 */
+	/** Warnings due once per window per crossed threshold or reached limit. */
 	check(states: LimitState[], now = Date.now()): LimitWarning[] {
 		const settings = this.settings();
 		const saved = this.warned();
@@ -481,14 +423,13 @@ export class Limits {
 	}
 }
 
-/** 1 to 3 whole percents from 1 to 99, sorted, no repeats; null when bad. */
 function cleanThresholds(v: unknown): number[] | null {
-	if (!Array.isArray(v) || v.length < 1 || v.length > 3) return null;
-	const out = new Set<number>();
-	for (const x of v) {
-		if (typeof x !== "number" || !Number.isInteger(x) || x < 1 || x > 99)
-			return null;
-		out.add(x);
-	}
-	return [...out].sort((a, b) => a - b);
+	return Array.isArray(v) &&
+		v.length >= 1 &&
+		v.length <= 3 &&
+		v.every(
+			(x) => typeof x === "number" && Number.isInteger(x) && x >= 1 && x <= 99,
+		)
+		? [...new Set(v)].sort((a, b) => a - b)
+		: null;
 }

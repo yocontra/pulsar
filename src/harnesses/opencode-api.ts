@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { basename, delimiter, isAbsolute, join } from "node:path";
 import { exec, type Lane } from "../exec.ts";
 import type { ProcessInfo } from "../processes.ts";
+import { StatCache } from "./shared.ts";
 
 /**
  * Talking to OpenCode's background service (OpenCode 2.2.5).
@@ -52,22 +53,17 @@ export const OPENCODE_HOME_BIN = () =>
 const MIN_MAJOR = 2;
 
 /** `opencode --version` by executable, kept while the file is unchanged. */
-const versions = new Map<string, { mtimeMs: number; version: string | null }>();
+const versions = new StatCache<string | null>(50);
 
 /** An executable's version ("2.2.5"), or null when it does not say. */
 async function opencodeVersion(bin: string): Promise<string | null> {
 	const path = isAbsolute(bin) ? bin : await whichAsync(bin);
-	if (!path) return null;
-	const st = await stat(path).catch(() => null);
-	if (!st) return null;
-	const hit = versions.get(path);
-	if (hit && hit.mtimeMs === st.mtimeMs) return hit.version;
-	const r = await exec(path, ["--version"], { timeoutMs: 4000 });
-	const m = /(\d+)\.(\d+)\.(\d+)/.exec(r.ok ? r.stdout : "");
-	const version = m ? m[0] : null;
-	if (versions.size > 50) versions.clear();
-	versions.set(path, { mtimeMs: st.mtimeMs, version });
-	return version;
+	const st = path ? await stat(path).catch(() => null) : null;
+	if (!path || !st) return null;
+	return versions.getOrLoad(path, st, async () => {
+		const r = await exec(path, ["--version"], { timeoutMs: 4000 });
+		return /(\d+)\.(\d+)\.(\d+)/.exec(r.ok ? r.stdout : "")?.[0] ?? null;
+	});
 }
 
 /** True unless the version is known and too old for `opencode api`. */

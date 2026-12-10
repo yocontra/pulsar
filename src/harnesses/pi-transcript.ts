@@ -1,9 +1,9 @@
 import { parsePush } from "../push-frame.ts";
-import { backgroundJob } from "../transcripts/background-job.ts";
 import { toolPath } from "../transcripts/describe.ts";
 import { recordedEdits } from "../transcripts/recorded-edits.ts";
 import {
 	attachImages,
+	backgroundJob,
 	callEvent,
 	contentImages,
 	contentText,

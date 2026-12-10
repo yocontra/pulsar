@@ -78,14 +78,31 @@ export function outboxTick(ctx: FedOutboxCtx) {
 	for (const machineId of store.outboxDuePeers(now)) flushSafe(ctx, machineId);
 }
 
-/** `flush` from a timer: a failure is logged, never an unhandled rejection. */
 export function flushSafe(ctx: FedOutboxCtx, machineId: string) {
 	flush(ctx, machineId).catch((e) =>
 		ctx.log(`outbox for ${machineId} failed: ${(e as Error).message}`),
 	);
 }
 
-/** Sends what waits for one peer, in batches; failures back off per message. */
+function refuseEntries(
+	ctx: FedOutboxCtx,
+	peer: Peer,
+	messageId: string,
+	ids: string[],
+	detail: string,
+) {
+	ctx.service.store.outboxDone(peer.machineId, messageId);
+	for (const id of ids)
+		writeRemoteReceipt(ctx, peer, messageId, {
+			agentId: id,
+			agentName: id,
+			state: "refused",
+			via: "pool",
+			detail,
+			updatedAt: Date.now(),
+		});
+}
+
 export async function flush(ctx: FedOutboxCtx, machineId: string) {
 	const peer = ctx.state.peers.get(machineId);
 	if (peer?.link !== "tailnet" || ctx.stopped) return;
@@ -95,6 +112,13 @@ export async function flush(ctx: FedOutboxCtx, machineId: string) {
 	}
 	peer.flushing = true;
 	const { store } = ctx.service;
+	const retry = (id: string, attempts: number, err: string) =>
+		store.outboxRetry(
+			machineId,
+			id,
+			Date.now() + jitter(Math.min(1000 * 2 ** attempts, 60_000)),
+			err,
+		);
 	try {
 		for (;;) {
 			const entries = store.outboxDue(machineId, Date.now(), 100);
@@ -103,19 +127,16 @@ export async function flush(ctx: FedOutboxCtx, machineId: string) {
 			for (const entry of entries) {
 				const message = store.getMessage(entry.messageId);
 				if (
-					(parseSender(ctx, entry.sender)?.teamOperator ?? null) !==
+					(parseSender(entry.sender)?.teamOperator ?? null) !==
 					ctx.teamOperator(peer)
 				) {
-					for (const id of entry.targetIds)
-						writeRemoteReceipt(ctx, peer, entry.messageId, {
-							agentId: id,
-							agentName: id,
-							state: "refused",
-							via: "pool",
-							detail: "The destination operator changed",
-							updatedAt: Date.now(),
-						});
-					store.outboxDone(machineId, entry.messageId);
+					refuseEntries(
+						ctx,
+						peer,
+						entry.messageId,
+						entry.targetIds,
+						"The destination operator changed",
+					);
 					continue;
 				}
 				entry.targetIds = entry.targetIds.filter(
@@ -125,8 +146,6 @@ export async function flush(ctx: FedOutboxCtx, machineId: string) {
 				else store.outboxDone(machineId, entry.messageId);
 			}
 			if (batch.length === 0) continue;
-			// While the batch is on the wire, a withdraw or edit would race the
-			// peer's delivery: the queue refuses them until the answer is in.
 			const sending = batch.map(({ message }) => message.id);
 			store.outboxMarkSending(machineId, sending, true);
 			try {
@@ -140,7 +159,7 @@ export async function flush(ctx: FedOutboxCtx, machineId: string) {
 								peer,
 								message,
 								entry.targetIds,
-								parseSender(ctx, entry.sender) ?? storedSender(ctx, message),
+								parseSender(entry.sender) ?? storedSender(ctx, message),
 							),
 						),
 					);
@@ -148,12 +167,7 @@ export async function flush(ctx: FedOutboxCtx, machineId: string) {
 					const error = (e as Error).message;
 					ctx.failed(peer);
 					for (const { entry } of batch) {
-						store.outboxRetry(
-							machineId,
-							entry.messageId,
-							Date.now() + backoff(ctx, entry.attempts),
-							error,
-						);
+						retry(entry.messageId, entry.attempts, error);
 						markWaiting(ctx, peer, entry.messageId, entry.targetIds);
 					}
 					break;
@@ -161,35 +175,20 @@ export async function flush(ctx: FedOutboxCtx, machineId: string) {
 				ctx.heard(peer);
 				for (const [i, { entry, message }] of batch.entries()) {
 					const r = results[i];
-					if (!r || typeof r !== "object") {
-						store.outboxRetry(
-							machineId,
-							message.id,
-							Date.now() + backoff(ctx, entry.attempts),
-							"no answer",
-						);
-					} else if (r.ok) {
+					if (!r || typeof r !== "object")
+						retry(message.id, entry.attempts, "no answer");
+					else if (r.ok) {
 						store.outboxDone(machineId, message.id);
 						applyReceipts(ctx, peer, message.id, r.receipts);
-					} else if (PERMANENT.has(r.code)) {
-						store.outboxDone(machineId, message.id);
-						for (const id of entry.targetIds)
-							writeRemoteReceipt(ctx, peer, message.id, {
-								agentId: id,
-								agentName: id,
-								state: "refused",
-								via: "pool",
-								detail: `${peer.name} refused it: ${r.message}`,
-								updatedAt: Date.now(),
-							});
-					} else {
-						store.outboxRetry(
-							machineId,
+					} else if (PERMANENT.has(r.code))
+						refuseEntries(
+							ctx,
+							peer,
 							message.id,
-							Date.now() + backoff(ctx, entry.attempts),
-							r.message,
+							entry.targetIds,
+							`${peer.name} refused it: ${r.message}`,
 						);
-					}
+					else retry(message.id, entry.attempts, r.message);
 				}
 			} finally {
 				store.outboxMarkSending(machineId, sending, false);
@@ -202,10 +201,6 @@ export async function flush(ctx: FedOutboxCtx, machineId: string) {
 			setImmediate(() => flushSafe(ctx, machineId));
 		}
 	}
-}
-
-function backoff(_ctx: FedOutboxCtx, attempts: number) {
-	return jitter(Math.min(1000 * 2 ** attempts, 60_000));
 }
 
 export function returnAlias(
@@ -312,9 +307,7 @@ function replyFields(
 	};
 }
 
-/** The sender frame stored with an outbox entry. */
 function parseSender(
-	_ctx: FedOutboxCtx,
 	raw: string | null,
 ): (FedSender & { teamOperator?: string | null }) | null {
 	if (!raw) return null;

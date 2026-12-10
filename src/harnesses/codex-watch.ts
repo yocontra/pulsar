@@ -342,9 +342,14 @@ export class CodexWatch {
 	async reply(p: ServerPrompt, r: ServerReply): Promise<boolean> {
 		const data = p.data as ReplyData | undefined;
 		const req = data ? this.requests.get(data.key) : undefined;
-		// Gone, or not (yet) replayed on this connection: never answer blind.
-		if (!req || !data || req.gen !== this.gen || !this.sock) return false;
-		if (itemOf(req.params) !== data.itemId) return false;
+		if (
+			!req ||
+			!data ||
+			req.gen !== this.gen ||
+			!this.sock ||
+			itemOf(req.params) !== data.itemId
+		)
+			return false;
 		const current = codexPrompt(req.method, req.params);
 		if (
 			!current ||
@@ -382,7 +387,6 @@ export class CodexWatch {
 		this.sock = null;
 	}
 
-	/** Requests from an earlier connection: dropped after a few syncs without a replay. */
 	private age() {
 		for (const [key, r] of this.requests)
 			if (r.gen !== this.gen && ++r.misses > MAX_MISSES)
@@ -399,18 +403,12 @@ export class CodexWatch {
 		if (this.connecting) return this.connecting;
 		if (this.now() - this.failedAt < RECONNECT_MS)
 			return Promise.resolve(false);
-		this.connecting = this.open().then(
-			(ok) => {
-				this.connecting = null;
-				if (!ok) this.failedAt = this.now();
-				return ok;
-			},
-			() => {
-				this.connecting = null;
-				this.failedAt = this.now();
-				return false;
-			},
-		);
+		const done = (ok: boolean) => {
+			this.connecting = null;
+			if (!ok) this.failedAt = this.now();
+			return ok;
+		};
+		this.connecting = this.open().then(done, () => done(false));
 		return this.connecting;
 	}
 

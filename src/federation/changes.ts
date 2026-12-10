@@ -4,9 +4,8 @@ import type { Principal } from "../service/caller.ts";
 import type { RemoteChanges } from "../service/pool.ts";
 import { isLocalSubagentId } from "../service/pool.ts";
 import type { Federation } from "./index.ts";
-import { readSse } from "./sse.ts";
+import { parseAddress, RemoteSseWatch } from "./shared.ts";
 
-/** What an older home node (no changes ops) looks like to the app. */
 function unsupported(address: string, mode: ChangesMode): ChangesSummary {
 	return {
 		agent: address,
@@ -28,33 +27,12 @@ function unsupported(address: string, mode: ChangesMode): ChangesSummary {
 	};
 }
 
-interface Watch {
-	fns: Set<(s: ChangesSummary) => void>;
-	ac: AbortController;
-	last: ChangesSummary | null;
-}
-
-/**
- * Worktree changes of agents on other machines: the summary and a file's
- * diff are forwarded actions (`act` frames, carrying the user), live
- * summaries one `/fed/v1/changes` stream per watched agent and mode,
- * shared by every viewer on this node and closed with the last one.
- */
 export class RemoteChangesReader implements RemoteChanges {
 	private readonly fed: Federation;
-	private watches = new Map<string, Watch>();
+	private readonly watches = new RemoteSseWatch<ChangesSummary>();
 
 	constructor(fed: Federation) {
 		this.fed = fed;
-	}
-
-	private parts(address: string) {
-		const slash = address.indexOf("/");
-		if (slash <= 0) throw new RpcError("not_found", `no agent ${address}`);
-		return {
-			machineId: address.slice(0, slash),
-			localId: address.slice(slash + 1),
-		};
 	}
 
 	async summary(
@@ -63,19 +41,14 @@ export class RemoteChangesReader implements RemoteChanges {
 		as?: Principal,
 		cursor?: string,
 	): Promise<ChangesSummary> {
-		const { localId } = this.parts(address);
-		let r: Record<string, unknown>;
-		try {
-			r = await this.fed.act(
-				address,
-				{ op: "changes.summary", agent: localId, mode, cursor },
-				as,
-			);
-		} catch (e) {
-			if (e instanceof RpcError && e.code === "unsupported")
-				return unsupported(address, mode);
-			throw e;
-		}
+		const { localId } = parseAddress(address);
+		const r = await this.fed
+			.act(address, { op: "changes.summary", agent: localId, mode, cursor }, as)
+			.catch((e) => {
+				if (e instanceof RpcError && e.code === "unsupported") return null;
+				throw e;
+			});
+		if (!r) return unsupported(address, mode);
 		const s = r.summary as ChangesSummary | undefined;
 		if (!s || !Array.isArray(s.files))
 			throw new RpcError("unreachable", "the home node sent no summary");
@@ -84,9 +57,9 @@ export class RemoteChangesReader implements RemoteChanges {
 				"bad_cursor",
 				"The home did not return that history window",
 			);
-		if (isLocalSubagentId(localId) && s.recordedChild !== localId)
-			return unsupported(address, mode);
-		return { ...s, agent: address };
+		return isLocalSubagentId(localId) && s.recordedChild !== localId
+			? unsupported(address, mode)
+			: { ...s, agent: address };
 	}
 
 	async file(
@@ -96,7 +69,7 @@ export class RemoteChangesReader implements RemoteChanges {
 		as?: Principal,
 		cursor?: string,
 	): Promise<FileDiff> {
-		const { localId } = this.parts(address);
+		const { localId } = parseAddress(address);
 		const r = await this.fed.act(
 			address,
 			{ op: "changes.file", agent: localId, mode, path, cursor },
@@ -126,90 +99,43 @@ export class RemoteChangesReader implements RemoteChanges {
 		mode: ChangesMode,
 		fn: (s: ChangesSummary) => void,
 	): () => void {
-		const key = `${address}\u0000${mode}`;
-		let w = this.watches.get(key);
-		if (!w) {
-			w = { fns: new Set(), ac: new AbortController(), last: null };
-			this.watches.set(key, w);
-			this.follow(address, mode, w);
-		} else if (w.last) fn(w.last);
-		w.fns.add(fn);
-		return () => {
-			const cur = this.watches.get(key);
-			if (!cur) return;
-			cur.fns.delete(fn);
-			if (cur.fns.size === 0) {
-				cur.ac.abort();
-				this.watches.delete(key);
-			}
-		};
-	}
-
-	/** One live stream from the home node while anyone watches; reconnects after a drop. */
-	private follow(address: string, mode: ChangesMode, w: Watch) {
-		const { machineId, localId } = this.parts(address);
-		const emit = (s: ChangesSummary) => {
-			w.last = s;
-			for (const fn of [...w.fns]) fn(s);
-		};
-		void (async () => {
-			while (!w.ac.signal.aborted) {
-				const peer = this.fed.state.peers.get(machineId);
-				if (peer && peer.link === "tailnet") {
+		const { localId } = parseAddress(address);
+		return this.watches.watch(
+			`${address}\u0000${mode}`,
+			() => ({
+				fed: this.fed,
+				path: "/fed/v1/changes",
+				query: { agentAddress: address, mode },
+				retryMs: 2000,
+				replayLast: true,
+				onEvent: (event, data, emit) => {
+					if (event !== "changes") return;
 					try {
-						const q = new URLSearchParams({
-							agent: localId,
-							mode,
-							login: this.fed.ownerLogin ?? "",
-							node: this.fed.nodeName,
-						});
-						const res = await this.fed.request(
-							peer.node,
-							`/fed/v1/changes?${q}`,
-							{
-								signal: w.ac.signal,
-								stream: true,
-								version: peer.version,
-							},
+						const s = JSON.parse(data) as ChangesSummary;
+						if (!Array.isArray(s.files)) return;
+						emit(
+							isLocalSubagentId(localId) && s.recordedChild !== localId
+								? unsupported(address, mode)
+								: { ...s, agent: address },
 						);
-						if (res.ok && res.body)
-							await readSse(
-								res.body,
-								(event, data) => {
-									if (event !== "changes") return;
-									try {
-										const s = JSON.parse(data) as ChangesSummary;
-										if (!Array.isArray(s.files)) return;
-										emit(
-											isLocalSubagentId(localId) && s.recordedChild !== localId
-												? unsupported(address, mode)
-												: { ...s, agent: address },
-										);
-									} catch {}
-								},
-								w.ac.signal,
-							);
-						else {
-							const code = await res
-								.json()
-								.then((b) => (b as { error?: { code?: string } }).error?.code)
-								.catch(() => null);
-							// An older home node: say so once, and stop asking.
-							if (code === "unsupported") {
-								emit(unsupported(address, mode));
-								return;
-							}
-						}
 					} catch {}
-				}
-				if (w.ac.signal.aborted) return;
-				await new Promise((r) => setTimeout(r, 2000).unref?.());
-			}
-		})();
+				},
+				onHttpError: async (res, emit) => {
+					const code = await res
+						.json()
+						.then((b) => (b as { error?: { code?: string } }).error?.code)
+						.catch(() => null);
+					if (code === "unsupported") {
+						emit(unsupported(address, mode));
+						return true;
+					}
+				},
+			}),
+			fn,
+		);
 	}
 
 	close() {
-		for (const w of this.watches.values()) w.ac.abort();
-		this.watches.clear();
+		this.watches.close();
 	}
 }

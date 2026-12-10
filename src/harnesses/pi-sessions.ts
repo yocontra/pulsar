@@ -6,6 +6,7 @@ import { jsonLines } from "../transcripts/summary.ts";
 import type { TranscriptSource } from "../transcripts/types.ts";
 import { BoundedMap, headAsync, statAsync, tailAsync } from "../util.ts";
 import { piAgentDir } from "./pi-paths.ts";
+import { TtlMissCache } from "./shared.ts";
 import type { HarnessDriver, SessionRef } from "./types.ts";
 
 /**
@@ -51,20 +52,16 @@ const lsofOpenFiles: OpenFiles = async (pid) => {
 export const openFilesSource: { fn: OpenFiles } = { fn: lsofOpenFiles };
 
 /** A process's open files, briefly (a watcher's tick must not run lsof each time). */
-const openByPid = new BoundedMap<
-	number,
-	{ at: number; list: OpenFiles; files: Promise<string[]> }
->(1000);
 const PID_CACHE_MS = 5000;
+const openByPid = new TtlMissCache<
+	number,
+	{ list: OpenFiles; files: Promise<string[]> }
+>(PID_CACHE_MS, 1000);
 
 function cachedOpenFiles(pid: number, openFiles: OpenFiles): Promise<string[]> {
 	let hit = openByPid.get(pid);
-	if (!hit || Date.now() - hit.at >= PID_CACHE_MS || hit.list !== openFiles) {
-		hit = {
-			at: Date.now(),
-			list: openFiles,
-			files: openFiles(pid).catch(() => []),
-		};
+	if (!hit || hit.list !== openFiles) {
+		hit = { list: openFiles, files: openFiles(pid).catch(() => []) };
 		openByPid.set(pid, hit);
 	}
 	return hit.files;

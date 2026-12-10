@@ -1,6 +1,8 @@
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { parseJsonSafe } from "../util.ts";
 import type { UsageRecord } from "./parse.ts";
+import { count, obj, validModel } from "./shared.ts";
 
 export function qwenUsageDir() {
 	const home = homedir();
@@ -15,17 +17,10 @@ export function qwenUsageDir() {
 }
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const count = (v: unknown) =>
-	typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
 
 /** One API response from Qwen Code's schema-v1 monthly token ledger. */
 export function qwenUsageLine(line: string): UsageRecord | null {
-	let row: Record<string, unknown>;
-	try {
-		row = JSON.parse(line);
-	} catch {
-		return null;
-	}
+	const row = obj(parseJsonSafe(line));
 	if (row?.schemaVersion !== 1) return null;
 	const { sessionId, model, timestamp, id, executionId, authType } = row;
 	if (
@@ -33,11 +28,8 @@ export function qwenUsageLine(line: string): UsageRecord | null {
 		!UUID.test(sessionId) ||
 		typeof id !== "string" ||
 		!UUID.test(id) ||
-		typeof model !== "string" ||
-		!model ||
+		!validModel(model) ||
 		model === "unknown" ||
-		model.length > 200 ||
-		/\p{Cc}/u.test(model) ||
 		typeof timestamp !== "string"
 	)
 		return null;

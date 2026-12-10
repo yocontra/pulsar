@@ -17,7 +17,6 @@ import { kimiUsageDir } from "../usage/kimi.ts";
 import { tailAsync } from "../util.ts";
 import {
 	listAcpAndNativeChildren,
-	MAX_CHILDREN,
 	managedAcpSubagentDriver,
 } from "./acp-child-index.ts";
 import {
@@ -26,6 +25,7 @@ import {
 	kimiTaskTitle,
 	readKimiAgents,
 } from "./kimi-state.ts";
+import { sortSubagentRows, subagentRow } from "./shared.ts";
 import type { FoundSubagent } from "./types.ts";
 
 async function sessionDir(agent: Agent) {
@@ -200,30 +200,25 @@ async function nativeChildren(agent: Agent, onlyKey?: string) {
 		const finished = turn?.type === "turn.ended";
 		const profile = tail.findLast((r) => r.type === "profile.bind");
 		const start = starts.get(key);
-		rows.push({
-			key,
-			name: titles.get(key) ?? child.profileName ?? key,
-			agentType: child.profileName ?? null,
-			kind: "task",
-			description: str(start?.description)?.slice(0, 512) ?? null,
-			state: finished ? "done" : turn ? "running" : "unknown",
-			startedAt: toMs(start?.time, info.birthtimeMs),
-			updatedAt: info.mtimeMs,
-			finishedAt: finished ? toMs(turn.time, info.mtimeMs) : null,
-			callId: str(start?.parentToolCallId) ?? null,
-			parentKey: child.parentAgentId === "main" ? null : child.parentAgentId,
-			file,
-			sessionId: null,
-			model: str(profile?.modelAlias) ?? str(start?.model) ?? null,
-		});
+		rows.push(
+			subagentRow({
+				key,
+				name: titles.get(key) ?? child.profileName ?? key,
+				agentType: child.profileName ?? null,
+				kind: "task",
+				description: str(start?.description)?.slice(0, 512) ?? null,
+				state: finished ? "done" : turn ? "running" : "unknown",
+				startedAt: toMs(start?.time, info.birthtimeMs),
+				updatedAt: info.mtimeMs,
+				finishedAt: finished ? toMs(turn.time, info.mtimeMs) : null,
+				callId: str(start?.parentToolCallId) ?? null,
+				parentKey: child.parentAgentId === "main" ? null : child.parentAgentId,
+				file,
+				model: str(profile?.modelAlias) ?? str(start?.model) ?? null,
+			}),
+		);
 	}
-	return rows
-		.sort(
-			(a, b) =>
-				Number(a.state === "done") - Number(b.state === "done") ||
-				b.updatedAt - a.updatedAt,
-		)
-		.slice(0, MAX_CHILDREN);
+	return sortSubagentRows(rows);
 }
 
 export const kimiManagedChildren: typeof managedAcpSubagentDriver = {
