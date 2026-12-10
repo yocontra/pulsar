@@ -55,6 +55,15 @@ export interface RoomSummary {
 	members: RoomMemberInfo[];
 }
 
+export interface InboxRoomSummary {
+	slug: string;
+	title: string;
+	kind: RoomKind;
+	unread: number;
+	pinnedCount: number;
+	latestPinnedPreview?: string;
+}
+
 export interface RoomDetail {
 	room: RoomSummary;
 	messages: RoomMessageInfo[];
@@ -119,10 +128,37 @@ export interface LaneClaimDepResult {
 	result: string | null;
 }
 
+export type LaneClaimStatus =
+	| "claimed"
+	| "completed"
+	| "all_claimed"
+	| "dependency_blocked"
+	| "empty"
+	| "not_created";
+
+export interface LaneActiveClaimInfo {
+	taskId: string;
+	title: string;
+	ownerId: string | null;
+	ownerName: string | null;
+	claimedAt: number;
+	heartbeatAgeSec: number;
+	ownerAlive: boolean;
+}
+
+export interface LaneBlockedTaskInfo {
+	taskId: string;
+	title: string;
+	waitingOnDeps: string[];
+}
+
 export interface LaneClaimContext {
 	goal: string | null;
 	roomSlug: string | null;
-	counts: LaneSummary["counts"];
+	counts: LaneSummary["counts"] & { ready?: number; blocked?: number };
+	laneStatus?: LaneClaimStatus;
+	activeClaims?: LaneActiveClaimInfo[];
+	blockedTasks?: LaneBlockedTaskInfo[];
 	pinnedContract: string[];
 	depResults: LaneClaimDepResult[];
 }

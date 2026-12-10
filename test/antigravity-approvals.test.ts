@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -493,4 +494,201 @@ describe("antigravity approval hook setup & cleanup", () => {
 		expect(removeAntigravityApprovalHook(file)).toBe(true);
 		expect(removeAntigravityApprovalHook(file)).toBe(false);
 	});
+});
+
+describe("antigravity subagent mode & grant inheritance", () => {
+	afterEach(runCleanups);
+
+	test("native subagent inherits parent auto mode and parent antigravityGrants", async () => {
+		const { daemon, cleanup } = await startDaemon({
+			approvals: { probe: () => null, answerable: () => true },
+		});
+		cleanups.push(async () => {
+			await daemon.stop();
+			cleanup();
+		});
+		const auth = await enroll(daemon.service);
+
+		const rootId = "9418b371-bcd6-4902-b7c8-3b38cc2efc28";
+		const subId = "0dd329c0-3e66-463e-a96c-ddf61b5f2258";
+		const rootAgent = daemon.service.registry.upsert({
+			harness: "antigravity",
+			sessionId: rootId,
+			pid: process.pid,
+			cwd: "/tmp/repo",
+			project: null,
+			branch: null,
+			tags: [],
+			registered: true,
+			meta: { mode: "auto" },
+		});
+		const subAgent = daemon.service.registry.upsert({
+			harness: "antigravity",
+			sessionId: subId,
+			pid: null,
+			cwd: "/tmp/repo",
+			project: null,
+			branch: null,
+			tags: [],
+			registered: true,
+			meta: {
+				subagentOf: rootAgent.id,
+				nativeRootSessionId: rootId,
+			},
+		});
+
+		const emitted: Approval[] = [];
+		const off = daemon.service.events.on("approval", ({ approval }) => {
+			emitted.push(approval);
+		});
+		cleanups.push(off);
+
+		const fakeCaller = {
+			principal: { kind: "agent" as const, agentId: subAgent.id },
+			closed: new AbortController().signal,
+			emit: () => {},
+		};
+		const autoResult = await daemon.service.approvals.request(fakeCaller, {
+			sessionId: subId,
+			promptId: "call_sub_auto",
+			tool: "run_command",
+			input: { CommandLine: "bun test" },
+			suggestions: [],
+			cwd: "/tmp/repo",
+			transcriptPath: null,
+			hookTimeoutS: 300,
+		});
+		expect(autoResult).toBeNull();
+		expect(daemon.service.approvals.pendingFor(subAgent.id)).toEqual([]);
+		expect(daemon.service.approvals.pendingFor(rootAgent.id)).toEqual([]);
+		expect(emitted).toEqual([]);
+
+		// Switch root to default mode and grant "command(bun test)" via allow-session on root;
+		// the child must also reuse the parent's grant without opening a prompt.
+		rootAgent.meta.mode = "default";
+		const rootCaller = {
+			principal: { kind: "agent" as const, agentId: rootAgent.id },
+			closed: new AbortController().signal,
+			emit: () => {},
+		};
+		const pendingPromise = nextPending(daemon.service);
+		const rootPrompt = daemon.service.approvals.request(rootCaller, {
+			sessionId: rootId,
+			promptId: "call_root_grant",
+			tool: "run_command",
+			input: { CommandLine: "bun test" },
+			suggestions: [{ type: "antigravityRules", rules: ["command(bun test)"] }],
+			cwd: "/tmp/repo",
+			transcriptPath: null,
+			hookTimeoutS: 300,
+		});
+		const pending = await pendingPromise;
+		await decide(daemon.service, auth, pending.requestId, "allow-session");
+		expect(await rootPrompt).toEqual({
+			behavior: "allow",
+			updatedPermissions: [
+				{ type: "antigravityRules", rules: ["command(bun test)"] },
+			],
+		});
+
+		const countBeforeChild = emitted.length;
+		const subGranted = await daemon.service.approvals.request(fakeCaller, {
+			sessionId: subId,
+			promptId: "call_sub_grant",
+			tool: "run_command",
+			input: { CommandLine: "bun test" },
+			suggestions: [],
+			cwd: "/tmp/repo",
+			transcriptPath: null,
+			hookTimeoutS: 300,
+		});
+		expect(subGranted).toEqual({
+			behavior: "allow",
+			updatedPermissions: [
+				{ type: "antigravityRules", rules: ["command(bun test)"] },
+			],
+		});
+		expect(emitted.length).toBe(countBeforeChild);
+	});
+
+	if (process.platform !== "win32") {
+		test("pid-null subagent resolves parent process --dangerously-skip-permissions without meta.mode", async () => {
+			const { daemon, cleanup } = await startDaemon({
+				approvals: { probe: () => null, answerable: () => true },
+			});
+			cleanups.push(async () => {
+				await daemon.stop();
+				cleanup();
+			});
+			await enroll(daemon.service);
+
+			const childProc = spawn(
+				process.execPath,
+				[
+					"-e",
+					"setTimeout(() => {}, 15000)",
+					"--",
+					"--dangerously-skip-permissions",
+				],
+				{ stdio: "ignore" },
+			);
+			cleanups.push(() => {
+				childProc.kill("SIGKILL");
+			});
+
+			const rootId = "ab528d2c-c0f8-45f7-8a29-1275fa5a8c18";
+			const subId = "e88a3f0b-15f0-4c56-9e30-955acb530187";
+			const rootAgent = daemon.service.registry.upsert({
+				harness: "antigravity",
+				sessionId: rootId,
+				pid: childProc.pid ?? null,
+				cwd: "/tmp/repo",
+				project: null,
+				branch: null,
+				tags: [],
+				registered: true,
+				meta: {},
+			});
+			const subAgent = daemon.service.registry.upsert({
+				harness: "antigravity",
+				sessionId: subId,
+				pid: null,
+				cwd: "/tmp/repo",
+				project: null,
+				branch: null,
+				tags: [],
+				registered: false,
+				meta: {
+					subagentOf: rootAgent.id,
+					nativeRootSessionId: rootId,
+				},
+			});
+
+			const emitted: Approval[] = [];
+			const off = daemon.service.events.on("approval", ({ approval }) => {
+				emitted.push(approval);
+			});
+			cleanups.push(off);
+
+			const subCaller = {
+				principal: { kind: "agent" as const, agentId: subAgent.id },
+				closed: new AbortController().signal,
+				emit: () => {},
+			};
+			const result = await daemon.service.approvals.request(subCaller, {
+				sessionId: subId,
+				promptId: "call_sub_pid_null_skip",
+				tool: "run_command",
+				input: { CommandLine: "bun test" },
+				suggestions: [],
+				cwd: "/tmp/repo",
+				transcriptPath: null,
+				hookTimeoutS: 300,
+			});
+			expect(result).toBeNull();
+			expect(daemon.service.approvals.pendingFor(subAgent.id)).toEqual([]);
+			expect(daemon.service.approvals.pendingFor(rootAgent.id)).toEqual([]);
+			expect(emitted).toEqual([]);
+		});
+	}
 });
