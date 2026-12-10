@@ -167,8 +167,6 @@ function HomeImpl() {
 					</div>
 				</header>
 
-				<WelcomeCard />
-
 				<div className="d-kpi-grid" role="region" aria-label="Fleet telemetry">
 					<button
 						type="button"
@@ -316,6 +314,8 @@ function HomeImpl() {
 						</section>
 					)}
 				</div>
+
+				<WelcomeCard />
 
 				<section className="d-hints" aria-label="Keyboard shortcuts">
 					<button type="button" onClick={() => (showPalette.value = true)}>

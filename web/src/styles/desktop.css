@@ -2003,7 +2003,7 @@ button.d-kpi-card:hover {
 	flex-direction: column;
 	gap: 12px;
 	padding: 16px 18px;
-	margin-bottom: 16px;
+	margin: 16px 0 0;
 }
 .d-welcome-head {
 	display: flex;

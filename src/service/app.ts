@@ -87,6 +87,18 @@ interface ResolveToken {
 const PREVIEW = 20;
 const RECEIPTS_INLINE = 50;
 
+/** Accept bare UI selectors like `"project=api"` by normalizing to `select:...`. */
+function normalizeSendTarget(to: string): string {
+	const trimmed = to.trim();
+	if (!trimmed) return to;
+	if (
+		/^(?:select|agent|room|lane|schedule|operator):|^operator$/.test(trimmed)
+	) {
+		return trimmed;
+	}
+	return selectAddr(trimmed);
+}
+
 /**
  * The app's operations for a tailnet user principal: pool views, dry-run
  * and real sends as the user, receipts. Each checks `authorize` itself.
@@ -558,9 +570,7 @@ export class AppApi {
 				: ids.length <= 10
 					? selectAddr(`id=${ids.join("|")}`)
 					: `select:ids:${ids.length}`
-			: to!.startsWith("select:") || to!.startsWith("agent:")
-				? to!
-				: selectAddr(to!);
+			: normalizeSendTarget(to!);
 		const r = await this.mailbox.send(
 			sender,
 			{
@@ -675,7 +685,7 @@ export class AppApi {
 
 	private resolve(ids: string[] | null, to: string, sender: Agent): Agent[] {
 		if (!ids) {
-			const addr = parseAddress(to);
+			const addr = parseAddress(normalizeSendTarget(to));
 			if (addr.kind === "select")
 				return this.registry.resolvePool(addr.raw, sender);
 			if (addr.kind === "agent")

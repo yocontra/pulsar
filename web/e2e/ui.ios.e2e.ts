@@ -409,7 +409,9 @@ test.describe("phone UI", () => {
 					page,
 					box
 						? { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-						: undefined,
+						: name === "approval"
+							? { x: 4, y: 406 }
+							: undefined,
 				);
 
 				if (scheme === "dark") expect(lum, name).toBeLessThan(0.05);

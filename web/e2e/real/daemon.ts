@@ -95,6 +95,7 @@ writeFileSync(
 // Imported after the env is set: paths resolve from PULSAR_HOME and HOME.
 const { Daemon } = await import("../../../src/daemon.ts");
 const { DaemonClient } = await import("../../../src/client.ts");
+const { socketPath } = await import("../../../src/paths.ts");
 const { PROTOCOL_VERSION } = await import("../../../src/types.ts");
 const { HttpTransport } = await import("../../../src/transport/http.ts");
 const { StaticIdentity } = await import("../../../src/http/identity.ts");
@@ -557,6 +558,65 @@ const control = createServer(async (req, res) => {
 		res.end(JSON.stringify({ text, agent: fixer.id }));
 		return;
 	}
+	if (req.method === "POST" && url.pathname === "/hitl") {
+		try {
+			const chunks: Buffer[] = [];
+			for await (const chunk of req) chunks.push(chunk as Buffer);
+			const body = JSON.parse(
+				Buffer.concat(chunks).toString("utf8") || "{}",
+			) as {
+				agentId: string;
+				kind: "choices" | "visual" | "secret";
+				title?: string;
+				body?: string;
+				options?: unknown[];
+				format?: "html" | "svg" | "markdown";
+				content?: string;
+				html?: string;
+				name?: string;
+			};
+			const rawPayload =
+				body.kind === "choices"
+					? { kind: "choices", title: body.title, options: body.options ?? [] }
+					: body.kind === "visual"
+						? {
+								kind: "visual",
+								title: body.title,
+								format: body.format ?? "html",
+								content: body.content ?? body.html ?? "",
+							}
+						: {
+								kind: "secret",
+								title: body.title,
+								name: body.name ?? "API_KEY",
+							};
+			const payload = daemon.service.hitl.validatePayload(rawPayload);
+			const sender =
+				[fixer, reviewer, differ, ...others].find(
+					(a) => a.id === body.agentId,
+				) ?? fixer;
+			const sent = await sender.client.call<{ message: { id: string } }>(
+				"send",
+				{
+					to: "operator",
+					body: body.body || body.title || "HITL request",
+					expectReply: true,
+					payload,
+				},
+			);
+			const created = daemon.service.hitl.byMessage(sent.message.id);
+			res.writeHead(200, { "content-type": "application/json" });
+			res.end(JSON.stringify(created));
+		} catch (err) {
+			res.writeHead(400, { "content-type": "application/json" });
+			res.end(
+				JSON.stringify({
+					error: err instanceof Error ? err.message : String(err),
+				}),
+			);
+		}
+		return;
+	}
 	if (url.pathname === "/agents") {
 		res.writeHead(200, { "content-type": "application/json" });
 		res.end(
@@ -565,6 +625,8 @@ const control = createServer(async (req, res) => {
 				fixer: fixer.id,
 				reviewer: reviewer.id,
 				differ: differ.id,
+				differCwd: repo,
+				socketPath: socketPath(),
 				others: others.map((o) => o.id),
 				...(bigchat ? { bigchat: bigchat.id } : {}),
 			}),

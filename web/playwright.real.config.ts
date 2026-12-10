@@ -24,7 +24,7 @@ export default defineConfig<unknown, E2EWorkerOptions>({
 	testDir: "./e2e/real",
 	testMatch: /.*\.e2e\.ts$/,
 	grep: /@real/,
-	outputDir: "./test-results/real",
+	outputDir: "./test-results-real",
 	fullyParallel: false,
 	workers: e2eWorkers(),
 	retries: 0,

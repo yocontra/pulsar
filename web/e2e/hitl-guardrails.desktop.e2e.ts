@@ -1,5 +1,4 @@
-import { mkdirSync } from "node:fs";
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
 import {
 	expect,
 	localhostBase,
@@ -7,23 +6,8 @@ import {
 	test,
 	withPasskey,
 } from "./fixtures.ts";
+import { auditViewport, H, restoreMock, VIEWPORTS } from "./helpers.ts";
 import { contrastFailures, untitledIconControls } from "./ui-audit.ts";
-
-const SHOTS =
-	"/Users/contra/.gemini/antigravity-cli/brain/d11f3f3e-9472-437f-8445-59c8b80b98bf/scratch/m7-shots";
-const H = { "X-Pulsar": "1" };
-
-async function mockPost(
-	request: APIRequestContext,
-	path: string,
-	body: object,
-) {
-	const res = await request.post(`/api/v1/__mock/${path}`, {
-		headers: H,
-		data: body,
-	});
-	expect(res.ok()).toBe(true);
-}
 
 async function hitlMap(request: APIRequestContext) {
 	const res = await request.get("/api/v1/hitl", { headers: H });
@@ -34,21 +18,9 @@ async function hitlMap(request: APIRequestContext) {
 	return Object.fromEntries(body.items.map((x) => [x.id, x]));
 }
 
-async function shot(page: Page, name: string, scheme: "light" | "dark") {
-	mkdirSync(SHOTS, { recursive: true });
-	await page.emulateMedia({ colorScheme: scheme });
-	const overflow = await page.evaluate(
-		() =>
-			document.documentElement.scrollWidth -
-			document.documentElement.clientWidth,
-	);
-	expect(overflow).toBeLessThanOrEqual(0);
-	await page.screenshot({ path: `${SHOTS}/${name}-${scheme}.png` });
-}
-
-test.describe("Milestone 7 HITL & Guardrails (desktop)", () => {
+test.describe("HITL cards & command guardrails (desktop)", () => {
 	test.afterEach(async ({ request }) => {
-		await mockPost(request, "realtime", { action: "restore" });
+		await restoreMock(request);
 	});
 
 	test("handles choices, sandboxed visual preview, secret release, and guardrails across 1440x900 and 1280x800", async ({
@@ -61,7 +33,7 @@ test.describe("Milestone 7 HITL & Guardrails (desktop)", () => {
 		const visual = hitls.hitl_visual!;
 		const secret = hitls.hitl_secret!;
 
-		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.setViewportSize(VIEWPORTS.desktop);
 		await page.goto(`${localhostBase()}/`);
 		await withPasskey(page, request, context);
 
@@ -73,15 +45,19 @@ test.describe("Milestone 7 HITL & Guardrails (desktop)", () => {
 		await expect(choicesCard).toBeVisible();
 		await expect(choicesCard).toContainText("Recommended");
 
-		await shot(page, "desktop-1440x900-hitl-choices", "light");
-		await shot(page, "desktop-1440x900-hitl-choices", "dark");
+		await auditViewport(page, "desktop-1440x900-hitl-choices", {
+			scheme: "light",
+			contrastSelector: ".hitl-card *",
+		});
+		await auditViewport(page, "desktop-1440x900-hitl-choices", {
+			scheme: "dark",
+		});
 		await page.emulateMedia({ colorScheme: "light" });
 
 		await choicesCard.getByRole("button", { name: /PostgreSQL/ }).click();
 		await choicesCard
 			.getByLabel("Custom reply note")
 			.fill("Needs read replicas");
-		expect(await contrastFailures(page, ".hitl-card *")).toEqual([]);
 		expect(await untitledIconControls(page)).toEqual([]);
 		await choicesCard.getByRole("button", { name: "Send answer" }).click();
 		await proveInSheet(page);
@@ -110,8 +86,12 @@ test.describe("Milestone 7 HITL & Guardrails (desktop)", () => {
 
 		await visualCard.getByRole("button", { name: "Expand preview" }).click();
 		await expect(frame).toHaveClass(/is-tall/);
-		await shot(page, "desktop-1440x900-hitl-visual", "light");
-		await shot(page, "desktop-1440x900-hitl-visual", "dark");
+		await auditViewport(page, "desktop-1440x900-hitl-visual", {
+			scheme: "light",
+		});
+		await auditViewport(page, "desktop-1440x900-hitl-visual", {
+			scheme: "dark",
+		});
 		await page.emulateMedia({ colorScheme: "light" });
 
 		await visualCard.getByLabel("Feedback on visual").fill("Ship it");
@@ -129,8 +109,12 @@ test.describe("Milestone 7 HITL & Guardrails (desktop)", () => {
 		const secretCard = page.locator('[data-hitl-id="hitl_secret"]');
 		await expect(secretCard).toBeVisible();
 		await expect(secretCard).toContainText("STRIPE_TEST_KEY");
-		await shot(page, "desktop-1440x900-hitl-secret", "light");
-		await shot(page, "desktop-1440x900-hitl-secret", "dark");
+		await auditViewport(page, "desktop-1440x900-hitl-secret", {
+			scheme: "light",
+		});
+		await auditViewport(page, "desktop-1440x900-hitl-secret", {
+			scheme: "dark",
+		});
 		await page.emulateMedia({ colorScheme: "light" });
 
 		const secretInput = secretCard.getByLabel(
@@ -153,7 +137,7 @@ test.describe("Milestone 7 HITL & Guardrails (desktop)", () => {
 		});
 
 		// 4. Settings -> Integrations -> Command Guardrails at 1280x800
-		await page.setViewportSize({ width: 1280, height: 800 });
+		await page.setViewportSize(VIEWPORTS.laptop);
 		await page.getByRole("button", { name: "Settings", exact: true }).click();
 		await page
 			.getByRole("navigation", { name: "Settings sections" })
@@ -172,8 +156,12 @@ test.describe("Milestone 7 HITL & Guardrails (desktop)", () => {
 		await gr.getByRole("button", { name: "Add guardrail" }).click();
 		await expect(gr).toContainText("drop table");
 
-		await shot(page, "desktop-1280x800-guardrails", "light");
-		await shot(page, "desktop-1280x800-guardrails", "dark");
+		await auditViewport(page, "desktop-1280x800-guardrails", {
+			scheme: "light",
+		});
+		await auditViewport(page, "desktop-1280x800-guardrails", {
+			scheme: "dark",
+		});
 		await page.emulateMedia({ colorScheme: "light" });
 		expect(
 			await contrastFailures(page, '[data-testid="guardrails-section"] *'),

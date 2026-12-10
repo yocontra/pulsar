@@ -1778,6 +1778,23 @@ describe("send as the user", () => {
 		expect((other.body.error as { code: string }).code).toBe("stale_token");
 	});
 
+	test("unprefixed pool selectors resolve in dryRun and real sends", async () => {
+		const dry = await post("/api/v1/send", {
+			to: "project=p06",
+			body: "ping",
+			dryRun: true,
+		});
+		expect(dry.status).toBe(200);
+		expect(dry.body.count).toBe(PER_PROJECT);
+		const sent = await post("/api/v1/send", {
+			to: "project=p06",
+			body: "ping",
+			resolveToken: dry.body.resolveToken,
+		});
+		expect(sent.status).toBe(200);
+		expect(sent.body.count).toBe(PER_PROJECT);
+	});
+
 	test("bad sends are 400/404s", async () => {
 		expect((await post("/api/v1/send", { body: "x" })).status).toBe(400);
 		expect(

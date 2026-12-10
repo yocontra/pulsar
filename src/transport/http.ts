@@ -597,6 +597,7 @@ const LaneTaskInputSchema = z.object({
 });
 const LaneCreateBody = z
 	.object({
+		action: z.literal("create").optional(),
 		slug: z.string().trim().min(1).max(64),
 		title: z.string().trim().min(1).max(200),
 		goal: z.string().max(2000).nullable().optional(),
@@ -607,12 +608,15 @@ const LaneCreateBody = z
 	.strict();
 const LaneTasksBody = z
 	.object({
+		action: z.literal("add_tasks").optional(),
+		slug: z.string().trim().min(1).max(64).optional(),
 		tasks: z.array(LaneTaskInputSchema).min(1).max(200),
 		assertion: z.unknown().optional(),
 	})
 	.strict();
 const ScheduleCreateBody = z
 	.object({
+		action: z.literal("create").optional(),
 		name: z.string().trim().min(1).max(120),
 		kind: z.enum(["cron", "heartbeat"]),
 		expr: z.string().max(120).nullable().optional(),
@@ -3125,7 +3129,7 @@ export class HttpTransport {
 					who(c),
 					"lanes.manage",
 					{},
-					{ action: "create", ...params },
+					{ ...params, action: "create" },
 					assertion,
 				),
 			);
@@ -3137,7 +3141,7 @@ export class HttpTransport {
 					who(c),
 					"lanes.manage",
 					{},
-					{ action: "add_tasks", slug: c.req.param("slug"), ...params },
+					{ ...params, action: "add_tasks", slug: c.req.param("slug") },
 					assertion,
 				),
 			);
@@ -3182,7 +3186,7 @@ export class HttpTransport {
 					who(c),
 					"schedules.manage",
 					{},
-					{ action: "create", ...params },
+					{ ...params, action: "create" },
 					assertion,
 				),
 			);

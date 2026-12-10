@@ -145,11 +145,11 @@ const SECTIONS = [
 	["set-general", "General"],
 	["set-appearance", "Appearance"],
 	["set-shortcuts", "Shortcuts"],
-	["set-voice", "Voice"],
 	["set-push", "Notifications"],
 	["set-keys", "Proven devices"],
 	["set-sessions", "Signed-in browsers"],
 	["set-machines", "Machines"],
+	["set-voice", "Voice"],
 	["set-control", "Agent control"],
 	["set-integrations", "Integrations"],
 ] as const;
@@ -390,12 +390,6 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 							</li>
 						</ul>
 					</section>
-					<section className="d-set-sec" aria-labelledby="set-voice">
-						<h3 id="set-voice">Voice</h3>
-						<Suspense fallback={<p className="d-set-desc">Loading…</p>}>
-							<VoiceSettingsDesktop />
-						</Suspense>
-					</section>
 					{can("push") && (
 						<section className="d-set-sec" aria-labelledby="set-push">
 							<h3 id="set-push">Notifications</h3>
@@ -548,6 +542,12 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 								</span>
 							</li>
 						</ul>
+					</section>
+					<section className="d-set-sec" aria-labelledby="set-voice">
+						<h3 id="set-voice">Voice</h3>
+						<Suspense fallback={<p className="d-set-desc">Loading…</p>}>
+							<VoiceSettingsDesktop />
+						</Suspense>
 					</section>
 					<section className="d-set-sec" aria-labelledby="set-control">
 						<h3 id="set-control">Agent control</h3>

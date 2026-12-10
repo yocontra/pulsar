@@ -98,7 +98,7 @@ function WelcomeCardImpl() {
 						onClick={() => openDraft()}
 					>
 						<SquarePenIcon aria-hidden="true" />
-						New agent
+						Start a session
 					</button>
 				)}
 				<button

@@ -1672,7 +1672,7 @@ function attention(): AttentionList {
 			existing.title = h.title ?? existing.title;
 		} else if (!covered.has(a.id)) {
 			const r = row(a);
-			items.unshift({
+			items.push({
 				id: `${r.address}@${h.createdAt}`,
 				kind: "asked",
 				agent: r,
@@ -1683,6 +1683,11 @@ function attention(): AttentionList {
 			covered.add(a.id);
 		}
 	}
+	items.sort(
+		(a, b) =>
+			Number(b.kind === "approval") - Number(a.kind === "approval") ||
+			b.createdAt - a.createdAt,
+	);
 	return { items, total: items.length };
 }
 

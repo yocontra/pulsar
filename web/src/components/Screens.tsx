@@ -420,7 +420,7 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 													)}
 													<button
 														type="button"
-														className={`d-btn ghost sm d-help-remap${active ? " is-active" : ""}`}
+														className={`d-btn sm d-help-remap${active ? " is-active" : ""}`}
 														aria-label={
 															active
 																? `Cancel remap for ${s.label}`
@@ -433,7 +433,7 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 													{custom && !active && (
 														<button
 															type="button"
-															className="d-btn ghost sm d-help-reset"
+															className="d-btn sm d-help-reset"
 															aria-label={`Reset ${s.label} shortcut`}
 															onClick={() => resetBinding(s.id)}
 														>

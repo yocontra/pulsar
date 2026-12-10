@@ -97,6 +97,7 @@ test.describe("desktop skeletons", () => {
 				...(hosted ? ["Hosted agents"] : []),
 				"New agent",
 				"Rooms",
+				"Flight Deck",
 				"Usage",
 				"Open on phone",
 			]);

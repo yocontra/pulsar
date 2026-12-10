@@ -1,5 +1,3 @@
-import { mkdirSync } from "node:fs";
-import type { APIRequestContext, Page } from "@playwright/test";
 import {
 	agentId,
 	expect,
@@ -8,68 +6,19 @@ import {
 	resetPasskeys,
 	test,
 } from "./fixtures.ts";
+import {
+	allow409,
+	auditViewport,
+	mockPost,
+	restoreMock,
+	topPage,
+	VIEWPORTS,
+} from "./helpers.ts";
 import { softAuthenticator } from "./soft-webauthn.ts";
-import { contrastFailures } from "./ui-audit.ts";
 
-const SHOTS =
-	"/Users/contra/.gemini/antigravity-cli/brain/d11f3f3e-9472-437f-8445-59c8b80b98bf/scratch/m5-shots";
-const H = { "X-Pulsar": "1" };
-
-const top = (page: Page) =>
-	page.locator("ion-nav > .ion-page:not(.ion-page-hidden)").last();
-
-function allow409(errors: string[]) {
-	errors.splice(
-		0,
-		errors.length,
-		...errors.filter((e) => !/status of 409/.test(e)),
-	);
-}
-
-async function mockPost(
-	request: APIRequestContext,
-	path: string,
-	body: object,
-) {
-	const res = await request.post(`/api/v1/__mock/${path}`, {
-		headers: H,
-		data: body,
-	});
-	expect(res.ok()).toBe(true);
-}
-
-async function shotAndCheckOverflow(
-	page: Page,
-	width: number,
-	name: string,
-	scheme: "light" | "dark",
-	errors: string[],
-) {
-	mkdirSync(SHOTS, { recursive: true });
-	await page.emulateMedia({ colorScheme: scheme });
-	const scrollWidth = await page.evaluate(
-		() => document.documentElement.scrollWidth,
-	);
-	expect(scrollWidth).toBeLessThanOrEqual(width);
-	const before = errors.filter((e) =>
-		/^Refused to apply a stylesheet/.test(e),
-	).length;
-	await page.screenshot({ path: `${SHOTS}/${name}-${scheme}.png` });
-	// WebKit screenshots inject Playwright's own stylesheet, which the CSP refuses.
-	let drop =
-		errors.filter((e) => /^Refused to apply a stylesheet/.test(e)).length -
-		before;
-	for (let i = errors.length - 1; i >= 0 && drop > 0; i--) {
-		if (/^Refused to apply a stylesheet/.test(errors[i] ?? "")) {
-			errors.splice(i, 1);
-			drop--;
-		}
-	}
-}
-
-test.describe("Milestone 5 workflows (phone, Duo & iPad)", () => {
+test.describe("Workflows, file editor & multi-forge issues (phone, Duo & iPad)", () => {
 	test.afterEach(async ({ request }) => {
-		await mockPost(request, "realtime", { action: "restore" });
+		await restoreMock(request);
 	});
 
 	test("edits file & resolves 409 conflict on iPhone Duo unfolded (626x890)", async ({
@@ -82,7 +31,7 @@ test.describe("Milestone 5 workflows (phone, Duo & iPad)", () => {
 			process.platform === "linux" && browserName === "webkit",
 			"no WebAuthn in Linux WebKit",
 		);
-		await page.setViewportSize({ width: 626, height: 890 });
+		await page.setViewportSize(VIEWPORTS.duoInner);
 		await resetPasskeys(request);
 		await softAuthenticator(page);
 
@@ -90,27 +39,23 @@ test.describe("Milestone 5 workflows (phone, Duo & iPad)", () => {
 		await page.goto(
 			`${localhostBase()}/#/file/${encodeURIComponent(id)}?path=src%2Fauth%2Frefresh.ts`,
 		);
-		const view = top(page).getByTestId("files-page");
+		const view = topPage(page).getByTestId("files-page");
 		const editBtn = view.getByRole("button", { name: "Edit" });
 		await expect(editBtn).toBeVisible();
 
 		await editBtn.click();
 		const editor = view.getByRole("textbox", { name: "Edit refresh.ts" });
 		await expect(editor).toBeVisible();
-		await shotAndCheckOverflow(
-			page,
-			626,
-			"duo-626x890-file-editor",
-			"light",
+		await auditViewport(page, "duo-626x890-file-editor", {
+			width: VIEWPORTS.duoInner.width,
+			scheme: "light",
 			errors,
-		);
-		await shotAndCheckOverflow(
-			page,
-			626,
-			"duo-626x890-file-editor",
-			"dark",
+		});
+		await auditViewport(page, "duo-626x890-file-editor", {
+			width: VIEWPORTS.duoInner.width,
+			scheme: "dark",
 			errors,
-		);
+		});
 		await page.emulateMedia({ colorScheme: "light" });
 
 		await editor.fill("// phone edit\nexport const mobileEdited = true;\n");
@@ -148,7 +93,7 @@ test.describe("Milestone 5 workflows (phone, Duo & iPad)", () => {
 			process.platform === "linux" && browserName === "webkit",
 			"no WebAuthn in Linux WebKit",
 		);
-		await page.setViewportSize({ width: 466, height: 678 });
+		await page.setViewportSize(VIEWPORTS.duoCover);
 		await resetPasskeys(request);
 		await softAuthenticator(page);
 
@@ -165,14 +110,16 @@ test.describe("Milestone 5 workflows (phone, Duo & iPad)", () => {
 		await sheet.getByRole("button", { name: "Merge…" }).click();
 		const mergeRegion = sheet.getByRole("region", { name: "Merge options" });
 		await expect(mergeRegion).toBeVisible();
-		await shotAndCheckOverflow(
-			page,
-			466,
-			"duo-466x678-git-pr",
-			"light",
+		await auditViewport(page, "duo-466x678-git-pr", {
+			width: VIEWPORTS.duoCover.width,
+			scheme: "light",
 			errors,
-		);
-		await shotAndCheckOverflow(page, 466, "duo-466x678-git-pr", "dark", errors);
+		});
+		await auditViewport(page, "duo-466x678-git-pr", {
+			width: VIEWPORTS.duoCover.width,
+			scheme: "dark",
+			errors,
+		});
 		await page.emulateMedia({ colorScheme: "light" });
 
 		await mergeRegion.getByRole("button", { name: "Confirm merge" }).click();
@@ -183,28 +130,23 @@ test.describe("Milestone 5 workflows (phone, Duo & iPad)", () => {
 				.filter({ hasText: /Merged PR #1402/ }),
 		).toBeVisible();
 
-		// Multi-forge issue picker in New agent draft at iPad viewport.
-		await page.setViewportSize({ width: 820, height: 1180 });
+		await page.setViewportSize(VIEWPORTS.ipad);
 		await page.goto(`${localhostBase()}/#/new`);
-		const draft = top(page).getByTestId("launch-draft");
+		const draft = topPage(page).getByTestId("launch-draft");
 		await draft.getByRole("button", { name: /From issue/ }).click();
 		const picker = draft.getByRole("region", { name: "Start from issue" });
 		await expect(picker).toBeVisible();
 
-		await shotAndCheckOverflow(
-			page,
-			820,
-			"ipad-820x1180-draft-issues",
-			"light",
+		await auditViewport(page, "ipad-820x1180-draft-issues", {
+			width: VIEWPORTS.ipad.width,
+			scheme: "light",
 			errors,
-		);
-		await shotAndCheckOverflow(
-			page,
-			820,
-			"ipad-820x1180-draft-issues",
-			"dark",
+		});
+		await auditViewport(page, "ipad-820x1180-draft-issues", {
+			width: VIEWPORTS.ipad.width,
+			scheme: "dark",
 			errors,
-		);
+		});
 		await page.emulateMedia({ colorScheme: "light" });
 
 		await picker.getByRole("button", { name: "Jira", exact: true }).click();
@@ -225,42 +167,36 @@ test.describe("Milestone 5 workflows (phone, Duo & iPad)", () => {
 			process.platform === "linux" && browserName === "webkit",
 			"no WebAuthn in Linux WebKit",
 		);
-		await page.setViewportSize({ width: 375, height: 812 });
+		await page.setViewportSize(VIEWPORTS.mini);
 		await resetPasskeys(request);
 		await softAuthenticator(page);
 
 		await page.goto(`${localhostBase()}/#/settings`);
-		const p = top(page);
+		const p = topPage(page);
 		const llmInput = p.getByLabel("API key", { exact: true });
 		await llmInput.scrollIntoViewIfNeeded();
 		await expect(llmInput).toBeVisible();
 
-		await llmInput.fill("sk-mini-m5");
+		await llmInput.fill("sk-mini-forges");
 		await p.getByRole("button", { name: "Save LLM" }).click();
 		await proveInSheet(page);
 		await expect(p.getByText("Saved (file)")).toBeVisible();
 
-		await p.getByLabel("Linear API key").fill("lin_api_mini_m5");
+		await p.getByLabel("Linear API key").fill("lin_api_mini_forges");
 		await p.getByRole("button", { name: "Save Linear" }).click();
 		await expect(p.getByText("Configured (file)")).toBeVisible();
 
-		await shotAndCheckOverflow(
-			page,
-			375,
-			"mini-375x812-settings-integrations",
-			"light",
+		await auditViewport(page, "mini-375x812-settings-integrations", {
+			width: VIEWPORTS.mini.width,
+			scheme: "light",
 			errors,
-		);
-		await shotAndCheckOverflow(
-			page,
-			375,
-			"mini-375x812-settings-integrations",
-			"dark",
+			contrastSelector: ".ion-page:not(.ion-page-hidden) *",
+		});
+		await auditViewport(page, "mini-375x812-settings-integrations", {
+			width: VIEWPORTS.mini.width,
+			scheme: "dark",
 			errors,
-		);
+		});
 		await page.emulateMedia({ colorScheme: "light" });
-		expect(
-			await contrastFailures(page, ".ion-page:not(.ion-page-hidden) *"),
-		).toEqual([]);
 	});
 });

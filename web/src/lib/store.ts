@@ -373,13 +373,13 @@ effect(() => {
 	}
 	if (!h || filter.value || !liveTree || !parts) return;
 	clearTimeout(snapTimer);
-	snapTimer = setTimeout(saveSnapshot, 5000);
+	snapTimer = setTimeout(saveSnapshot, 1200);
 });
 
 function saveSnapshot() {
-	if (Date.now() - lastInteraction < 2000) {
+	if (Date.now() - lastInteraction < 1000) {
 		clearTimeout(snapTimer);
-		snapTimer = setTimeout(saveSnapshot, 2000);
+		snapTimer = setTimeout(saveSnapshot, 1000);
 		return;
 	}
 	const h = hello.peek();

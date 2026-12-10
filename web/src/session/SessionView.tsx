@@ -56,6 +56,8 @@ function SessionViewImpl({
 	/** Per-message actions (copy...); see Transcript's `messageActions`. */
 	messageActions?: TranscriptProps["messageActions"];
 }) {
+	const hasSpeech =
+		typeof window !== "undefined" && "speechSynthesis" in window;
 	// The transcript lives in the query cache (data/hooks.ts useTranscript):
 	// a revisit or a hover prefetch shows it at once, refetching behind it,
 	// and an optimistic send lands in it.
@@ -253,14 +255,23 @@ function SessionViewImpl({
 					autofocus={!mobile}
 					bubbleReceipts={agent.hasTranscript && available}
 					header={
-						<Suspense fallback={null}>
-							<VoiceReplyControls
-								events={windowed}
-								streamingIds={streaming}
-								mobile={mobile}
-								agentId={agent.id}
-							/>
-						</Suspense>
+						hasSpeech ? (
+							<Suspense
+								fallback={
+									<div
+										style={{ height: mobile ? 40 : 34 }}
+										aria-hidden="true"
+									/>
+								}
+							>
+								<VoiceReplyControls
+									events={windowed}
+									streamingIds={streaming}
+									mobile={mobile}
+									agentId={agent.id}
+								/>
+							</Suspense>
+						) : undefined
 					}
 				/>
 			)}

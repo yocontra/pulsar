@@ -1,41 +1,16 @@
-import type { APIRequestContext, Page } from "@playwright/test";
-import { agentId, expect, ready, test } from "./fixtures.ts";
+import { agentId, expect, test } from "./fixtures.ts";
+import {
+	expectNoHorizontalOverflow,
+	restoreMock,
+	VIEWPORTS,
+	withMockSession,
+} from "./helpers.ts";
 import { refreshControls } from "./live.shared.ts";
 import { untitledIconControls } from "./ui-audit.ts";
 
-async function withMockSession(page: Page, request: APIRequestContext) {
-	await page.addInitScript(() => {
-		(window as { __pulsarE2E?: object }).__pulsarE2E = {};
-	});
-	await ready(page);
-	const res = await request.post("/api/v1/__mock/session", {
-		headers: { "X-Pulsar": "1" },
-	});
-	expect(res.ok()).toBe(true);
-	const { token } = (await res.json()) as { token: string };
-	await page.evaluate((t) => {
-		(
-			window as unknown as {
-				__pulsarE2E: { setSessionToken: (token: string) => void };
-			}
-		).__pulsarE2E.setSessionToken(t);
-	}, token);
-}
-
-async function expectNoHorizontalOverflow(page: Page) {
-	const dims = await page.evaluate(() => ({
-		scroll: document.documentElement.scrollWidth,
-		client: document.documentElement.clientWidth,
-	}));
-	expect(dims.scroll).toBeLessThanOrEqual(dims.client);
-}
-
-test.describe("M3 desktop multi-pane splits & integrated PTY terminal", () => {
+test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 	test.afterEach(async ({ request }) => {
-		await request.post("/api/v1/__mock/realtime", {
-			headers: { "X-Pulsar": "1" },
-			data: { action: "restore" },
-		});
+		await restoreMock(request);
 	});
 
 	test("multi-pane split open, layouts, resize, add, maximize/restore, reload persistence, and viewport overflow", async ({
@@ -43,7 +18,7 @@ test.describe("M3 desktop multi-pane splits & integrated PTY terminal", () => {
 		request,
 	}) => {
 		const authId = await agentId(request, "name=apparish-auth machine=studio");
-		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.setViewportSize(VIEWPORTS.desktop);
 		await page.goto(`/#/a/${encodeURIComponent(authId)}`);
 		await expect(page.locator(".session-header h1")).toHaveText(
 			"apparish-auth",
@@ -100,7 +75,6 @@ test.describe("M3 desktop multi-pane splits & integrated PTY terminal", () => {
 		await page.getByRole("button", { name: "Restore pane" }).click();
 		await expect(page.locator(".d-split-pane")).toHaveCount(3);
 
-		// Verify title & refresh-control audits while split workspace is open.
 		expect(await untitledIconControls(page)).toEqual([]);
 		expect(await refreshControls(page)).toEqual([]);
 
@@ -109,18 +83,17 @@ test.describe("M3 desktop multi-pane splits & integrated PTY terminal", () => {
 		await expect(page.locator(".d-split-pane")).toHaveCount(3);
 		await expect(page.locator(".d-split-row")).toHaveCount(2);
 
-		// Check zero horizontal overflow at 1440x900, 1280x800, 1180x820.
-		for (const [w, h] of [
-			[1440, 900],
-			[1280, 800],
-			[1180, 820],
-		] as const) {
-			await page.setViewportSize({ width: w, height: h });
+		for (const vp of [
+			VIEWPORTS.desktop,
+			VIEWPORTS.laptop,
+			{ width: 1180, height: 820 },
+		]) {
+			await page.setViewportSize(vp);
 			await expectNoHorizontalOverflow(page);
 		}
 
-		// Right-click agent in tree to open in split (when 3 panes -> adds 4th), then exit split.
-		await page.setViewportSize({ width: 1440, height: 900 });
+		// Right-click agent in tree to open in split (adds 4th), then exit split.
+		await page.setViewportSize(VIEWPORTS.desktop);
 		await page.locator('[data-node="m:studio/p:apparish"] .chev').click();
 		const treeAgent = page
 			.locator(".d-row.agent")
@@ -134,13 +107,13 @@ test.describe("M3 desktop multi-pane splits & integrated PTY terminal", () => {
 		await expect(page.locator(".d-split-bar")).toHaveCount(0);
 	});
 
-	test("integrated PTY terminal open, ANSI output, interactive commands, Ctrl+C, clear, resize, close, and Ctrl+` toggle", async ({
+	test("integrated PTY terminal open, ANSI output, commands, Ctrl+C, clear, resize, close, and Ctrl+` toggle", async ({
 		page,
 		request,
 	}) => {
 		await withMockSession(page, request);
 		const authId = await agentId(request, "name=apparish-auth machine=studio");
-		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.setViewportSize(VIEWPORTS.desktop);
 		await page.evaluate((id) => {
 			location.hash = `#/a/${encodeURIComponent(id)}`;
 		}, authId);
@@ -148,7 +121,6 @@ test.describe("M3 desktop multi-pane splits & integrated PTY terminal", () => {
 			"apparish-auth",
 		);
 
-		// Open Terminal from SessionHeader.
 		await page
 			.locator(".session-header")
 			.getByRole("button", { name: "Terminal" })
@@ -160,25 +132,21 @@ test.describe("M3 desktop multi-pane splits & integrated PTY terminal", () => {
 		);
 		await expect(drawer.locator(".ansi-fg-2").first()).toHaveText("pulsar");
 
-		// Type interactive command and observe live streamed output.
 		await drawer.locator(".d-term-screen").click();
-		await page.keyboard.type("echo pulsar-m3-pty");
+		await page.keyboard.type("echo pulsar-splits-pty", { delay: 15 });
 		await page.keyboard.press("Enter");
 		await expect(drawer.locator(".d-term-lines")).toContainText(
-			"pulsar-m3-pty",
+			"pulsar-splits-pty",
 		);
 
-		// Ctrl+C toolbar button sends \x03 and renders ^C.
 		await drawer.getByRole("button", { name: "Ctrl+C" }).click();
 		await expect(drawer.locator(".d-term-lines")).toContainText("^C");
 
-		// Clear toolbar button clears buffer.
 		await drawer.getByRole("button", { name: "Clear" }).click();
 		await expect(drawer.locator(".d-term-lines")).not.toContainText(
-			"pulsar-m3-pty",
+			"pulsar-splits-pty",
 		);
 
-		// Drag height resizer upward to increase terminal height.
 		const beforeH = (await drawer.boundingBox())!.height;
 		const termResizer = drawer.getByRole("separator", {
 			name: "Resize terminal",
@@ -196,11 +164,9 @@ test.describe("M3 desktop multi-pane splits & integrated PTY terminal", () => {
 		const afterH = (await drawer.boundingBox())!.height;
 		expect(afterH).toBeGreaterThan(beforeH + 50);
 
-		// Audit icon controls and refresh controls while terminal is open.
 		expect(await untitledIconControls(page)).toEqual([]);
 		expect(await refreshControls(page)).toEqual([]);
 
-		// Close drawer and verify DELETE /api/v1/terminals/:termId is called.
 		const delReq = page.waitForRequest(
 			(req) =>
 				req.method() === "DELETE" &&
@@ -210,7 +176,6 @@ test.describe("M3 desktop multi-pane splits & integrated PTY terminal", () => {
 		await delReq;
 		await expect(drawer).toHaveCount(0);
 
-		// Ctrl+` toggles terminal drawer open and closed.
 		await page.keyboard.press("Control+Backquote");
 		await expect(drawer).toBeVisible();
 		await expect(drawer.locator(".d-term-lines")).toContainText(
