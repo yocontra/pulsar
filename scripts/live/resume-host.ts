@@ -20,7 +20,7 @@ export async function resumeHost(root: string) {
 		launch: {
 			tmux: { socket: "qualification" },
 			shell: "/bin/sh",
-			timing: { pollMs: 200, readyMs: 45000 },
+			timing: { pollMs: 200, readyMs: 45_000 },
 		},
 	});
 	const socket = new SocketTransport(service, socketPath());
@@ -42,8 +42,10 @@ export async function resumeHost(root: string) {
 		if (!(await socket.listen())) throw Error("Fixture socket unavailable");
 		await http.listen();
 		service.start();
-		const base = `http://127.0.0.1:${http.port}`;
-		const origin = `http://localhost:${http.port}`;
+		const [base, origin] = [
+			`http://127.0.0.1:${http.port}`,
+			`http://localhost:${http.port}`,
+		];
 		async function post<T>(path: string, body: unknown): Promise<T> {
 			const res = await fetch(`${base}/api/v1${path}`, {
 				method: "POST",

@@ -3,9 +3,11 @@ import { connect } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const N = Number(process.argv[2] ?? 6);
-const STATE = process.env.PULSAR_HOME ?? "";
-const realState = join(homedir(), ".local", "state", "pulsar");
+const [N, STATE, realState] = [
+	Number(process.argv[2] ?? 6),
+	process.env.PULSAR_HOME ?? "",
+	join(homedir(), ".local", "state", "pulsar"),
+];
 if (!STATE || resolve(STATE) === resolve(realState)) {
 	console.error(`set PULSAR_HOME to a test state folder (not ${realState})`);
 	process.exit(2);
@@ -23,8 +25,7 @@ if (
 const SOCKET = join(STATE, "bus.sock");
 function connectClient(path: string) {
 	const sock = connect(path);
-	let buf = "";
-	let next = 1;
+	let [buf, next] = ["", 1];
 	const pending = new Map<number, [(v: unknown) => void, (e: Error) => void]>();
 	const handlers = new Map<string, (data: unknown) => void>();
 	sock.setEncoding("utf8");

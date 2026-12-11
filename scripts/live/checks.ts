@@ -5,10 +5,16 @@ if (!MAC || !REMOTE) {
 	console.error("Set MAC_URL and REMOTE_URL");
 	process.exit(2);
 }
-const REMOTE_MACHINE = process.env.REMOTE_MACHINE ?? "pulsar-meshnode";
-const CONTAINER = process.env.CONTAINER ?? "pulsar-meshnode";
-const FAKE = `machine=${REMOTE_MACHINE} live-test`;
-const pause = !process.argv.includes("--no-pause");
+const [REMOTE_MACHINE, CONTAINER] = [
+	process.env.REMOTE_MACHINE ?? "pulsar-meshnode",
+	process.env.CONTAINER ?? "pulsar-meshnode",
+];
+const [FAKE, pause, VIA] = [
+	`machine=${REMOTE_MACHINE} live-test`,
+	!process.argv.includes("--no-pause"),
+	process.env.VIA_CONTAINER,
+];
+const VIA_SCRIPT = `let s="";process.stdin.on("data",d=>s+=d).on("end",async()=>{const r=JSON.parse(s);const res=await fetch(r.url,r.init);process.stdout.write(JSON.stringify({status:res.status,text:await res.text()}));});`;
 let failed = 0;
 const result = (ok: boolean, name: string, detail = "") => {
 	if (!ok) failed++;
@@ -16,18 +22,16 @@ const result = (ok: boolean, name: string, detail = "") => {
 		`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`,
 	);
 };
-const VIA = process.env.VIA_CONTAINER;
-const VIA_SCRIPT = `let s="";process.stdin.on("data",d=>s+=d).on("end",async()=>{const r=JSON.parse(s);const res=await fetch(r.url,r.init);process.stdout.write(JSON.stringify({status:res.status,text:await res.text()}));});`;
 
-function viaFetch(url: string, init: RequestInit) {
-	return new Promise<{ status: number; text: string }>((resolve, reject) => {
+const viaFetch = (url: string, init: RequestInit) =>
+	new Promise<{ status: number; text: string }>((resolve, reject) => {
 		const args = [
 			"exec",
 			"-i",
 			"-u",
 			"dev",
 			...(process.env.VIA_CA
-				? ["-e", `NODE_EXTRA_CA_CERTS=${process.env.VIA_CA}`]
+				? [`-e`, `NODE_EXTRA_CA_CERTS=${process.env.VIA_CA}`]
 				: []),
 			VIA!,
 			"node",
@@ -39,7 +43,6 @@ function viaFetch(url: string, init: RequestInit) {
 		);
 		p.stdin?.end(JSON.stringify({ url, init }));
 	});
-}
 
 async function api<T = Record<string, unknown>>(
 	base: string,
@@ -121,8 +124,10 @@ result(
 	"Mac lists the remote fake agents",
 	`${remote?.length ?? 0}`,
 );
-const reviewer = remote?.find((a) => a.name === "reviewer");
-const fixer = remote?.find((a) => a.name === "fixer");
+const [reviewer, fixer] = [
+	remote?.find((a) => a.name === "reviewer"),
+	remote?.find((a) => a.name === "fixer"),
+];
 if (!reviewer || !fixer) {
 	console.log(
 		"fake agents missing on the remote node; run fake-agents.ts there",

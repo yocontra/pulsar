@@ -9,8 +9,7 @@ import { steeringFixture } from "./codex-acp-steering.ts";
 
 const exec = promisify(execFile);
 const root = await mkdtemp(join(tmpdir(), "pulsar-codex-resume-"));
-const cwd = join(root, "work");
-const home = join(root, "home");
+const [cwd, home] = [join(root, "work"), join(root, "home")];
 const codexHome = join(home, ".codex");
 let host:
 	| Awaited<ReturnType<typeof import("./resume-host.ts").resumeHost>>
@@ -23,21 +22,25 @@ const env = {
 	SHELL: "/bin/sh",
 	TMUX_TMPDIR: root,
 };
+
 async function run(cmd: string, args: string[]) {
 	const result = exec(cmd, args, {
 		env,
 		cwd,
-		timeout: 45000,
+		timeout: 45_000,
 		maxBuffer: 4 * 1024 * 1024,
 	});
 	result.child.stdin?.end();
 	return (await result).stdout;
 }
-const first = "PULSAR_SELECTED_CONVERSATION";
-const decoy = "PULSAR_OTHER_CONVERSATION";
-const followup = "PULSAR_CONTINUATION";
-const reply = "PULSAR_MODEL_ANSWER";
-const resumedReply = "PULSAR_CONFIRMED_RESUME";
+
+const [first, decoy, followup, reply, resumedReply] = [
+	"PULSAR_SELECTED_CONVERSATION",
+	"PULSAR_OTHER_CONVERSATION",
+	"PULSAR_CONTINUATION",
+	"PULSAR_MODEL_ANSWER",
+	"PULSAR_CONFIRMED_RESUME",
+];
 const requests: {
 	selected: boolean;
 	other: boolean;
@@ -57,20 +60,16 @@ const server = Bun.serve({
 			!new URL(req.url).pathname.endsWith("/responses")
 		)
 			return new NativeResponse(null, { status: 404 });
-		const { input } = (await req.json()) as { input: unknown };
-		const turns = JSON.stringify(input);
-		const evidence = {
+		const turns = JSON.stringify(
+			((await req.json()) as { input: unknown }).input,
+		);
+		const ev = {
 			selected: turns.includes(first),
 			other: turns.includes(decoy),
 			previousReply: turns.includes(reply),
 			followup: turns.includes(followup),
 		};
-		requests.push(evidence);
-		const continued =
-			evidence.followup &&
-			evidence.selected &&
-			evidence.previousReply &&
-			!evidence.other;
+		requests.push(ev);
 		const id = `resp_${++count}`;
 		const item = (await steering.intercept(turns)) ?? {
 			type: "message",
@@ -80,7 +79,10 @@ const server = Bun.serve({
 			content: [
 				{
 					type: "output_text",
-					text: continued ? resumedReply : reply,
+					text:
+						ev.followup && ev.selected && ev.previousReply && !ev.other
+							? resumedReply
+							: reply,
 					annotations: [],
 				},
 			],
@@ -102,28 +104,20 @@ const server = Bun.serve({
 			events
 				.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`)
 				.join(""),
-			{ headers: { "Content-Type": "text/event-stream" } },
+			{
+				headers: { "Content-Type": "text/event-stream" },
+			},
 		);
 	},
 });
+
 async function qualify() {
 	await mkdir(codexHome, { recursive: true });
 	await mkdir(cwd);
 	await run("git", ["init", "-q"]);
 	await writeFile(
 		join(codexHome, "config.toml"),
-		`model_provider = "fixture"
-model = "gpt-5.5"
-[model_providers.fixture]
-name = "Local fixture"
-base_url = "http://127.0.0.1:${server.port}/v1"
-wire_api = "responses"
-requires_openai_auth = false
-[projects.${JSON.stringify(cwd)}]
-trust_level = "trusted"
-[analytics]
-enabled = false
-`,
+		`model_provider = "fixture"\nmodel = "gpt-5.5"\n[model_providers.fixture]\nname = "Local fixture"\nbase_url = "http://127.0.0.1:${server.port}/v1"\nwire_api = "responses"\nrequires_openai_auth = false\n[projects.${JSON.stringify(cwd)}]\ntrust_level = "trusted"\n[analytics]\nenabled = false\n`,
 	);
 	Object.assign(process.env, env, {
 		PULSAR_HOME: join(root, "state"),
@@ -144,7 +138,7 @@ enabled = false
 		);
 		return;
 	}
-	async function start(prompt: string) {
+	const start = async (prompt: string) => {
 		const output = await run("codex", [
 			"exec",
 			"--json",
@@ -152,15 +146,15 @@ enabled = false
 			"read-only",
 			prompt,
 		]);
-		const lines = output
+		const id = output
 			.trim()
 			.split("\n")
-			.map((s) => JSON.parse(s));
-		const id = lines.find((e) => e.type === "thread.started")?.thread_id;
+			.map((s) => JSON.parse(s))
+			.find((e) => e.type === "thread.started")?.thread_id;
 		if (typeof id !== "string" || !output.includes(reply))
 			throw new Error("Codex did not save the fixture turn");
 		return id;
-	}
+	};
 	const selected = await start(first);
 	if ((await start(decoy)) === selected)
 		throw new Error("Codex reused a thread ID");
@@ -168,8 +162,7 @@ enabled = false
 		join(home, ".profile"),
 		`export PATH='${(env.PATH ?? "").replaceAll("'", "'\\''")}'\n`,
 	);
-	const saved = await codex.readSession?.(selected);
-	if (saved?.cwd !== cwd)
+	if ((await codex.readSession?.(selected))?.cwd !== cwd)
 		throw new Error(
 			"Pulsar did not find the selected session in its original workspace",
 		);
@@ -181,8 +174,7 @@ enabled = false
 	const pane = `${launch.session}:`;
 	let screen = "";
 	let lastPickerInput = 0;
-	const deadline = Date.now() + 30000;
-	do {
+	for (const deadline = Date.now() + 30_000; Date.now() < deadline; ) {
 		screen = await tmux("capture-pane", "-pJ", "-S", "-1000", "-t", pane).catch(
 			() => "",
 		);
@@ -198,7 +190,7 @@ enabled = false
 			lastPickerInput = Date.now();
 		}
 		await delay(150);
-	} while (Date.now() < deadline);
+	}
 	if (
 		!screen.includes(first) ||
 		!screen.includes(reply) ||
@@ -207,7 +199,7 @@ enabled = false
 		throw new Error(
 			`Resumed terminal did not show selected history: ${screen.slice(-2500)}`,
 		);
-	const readyBy = Date.now() + 46000;
+	const readyBy = Date.now() + 46_000;
 	let state = host.service.launches.get(launch.id);
 	while (
 		state &&
@@ -223,19 +215,18 @@ enabled = false
 			`Pulsar did not confirm the resumed thread: ${JSON.stringify(state)}`,
 		);
 	await tmux("send-keys", "-t", pane, "-l", followup);
-	const typedUntil = Date.now() + 5000;
-	while (
+	for (
+		const typedUntil = Date.now() + 5000;
 		!(await tmux("capture-pane", "-p", "-t", pane)).includes(followup) &&
-		Date.now() < typedUntil
+		Date.now() < typedUntil;
 	)
 		await delay(100);
 	await tmux("send-keys", "-t", pane, "Enter");
-	const until = Date.now() + 20000;
-	do {
+	for (const until = Date.now() + 20_000; Date.now() < until; ) {
 		screen = await tmux("capture-pane", "-pJ", "-t", pane);
 		if (screen.includes(resumedReply)) break;
 		await delay(150);
-	} while (Date.now() < until);
+	}
 	if (!screen.includes(resumedReply))
 		throw new Error(
 			`Incomplete continuation: ${JSON.stringify(requests)}\n${screen.trim().slice(-2200)}`,
