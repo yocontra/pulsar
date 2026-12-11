@@ -22,20 +22,18 @@ function choices(entries: Choice[]): Map<string, string> | null {
 	return mapped;
 }
 
-function question(
+const question = (
 	id: string,
 	title: string,
 	options: Map<string, string> | null,
 	multiSelect = false,
-): InteractionQuestion {
-	return {
-		id,
-		question: title.trim().slice(0, 1000) || id,
-		options: [...(options?.keys() ?? [])].map((label) => ({ label })),
-		multiSelect,
-		allowOther: options === null,
-	};
-}
+): InteractionQuestion => ({
+	id,
+	question: title.trim().slice(0, 1000) || id,
+	options: [...(options?.keys() ?? [])].map((label) => ({ label })),
+	multiSelect,
+	allowOther: options === null,
+});
 
 export function antigravityQuestion(request: RequestPermissionRequest) {
 	const ids = request.options.map(({ optionId }) => optionId);
@@ -48,21 +46,21 @@ export function antigravityQuestion(request: RequestPermissionRequest) {
 		})),
 	);
 	if (!options) return null;
-	const field = question(
-		"choice",
-		request.toolCall.title ?? "Choose an option",
-		options,
-	);
 	return {
 		prompt: {
 			kind: "question",
-			questions: [field],
+			questions: [
+				question(
+					"choice",
+					request.toolCall.title ?? "Choose an option",
+					options,
+				),
+			],
 		} satisfies InteractionPrompt,
-		answer(answers: Record<string, string[]>) {
-			return answers.choice?.length === 1
+		answer: (answers: Record<string, string[]>) =>
+			answers.choice?.length === 1
 				? options.get(answers.choice[0]!)
-				: undefined;
-		},
+				: undefined,
 	};
 }
 
@@ -70,6 +68,18 @@ type Field = {
 	prompt: InteractionQuestion;
 	convert: (values: string[]) => ElicitationContentValue | undefined;
 };
+
+const toChoices = (oneOf: unknown, enums: unknown) =>
+	Array.isArray(oneOf)
+		? choices(
+				(oneOf as { title: string; const: string }[]).map((o) => ({
+					label: o.title,
+					value: o.const,
+				})),
+			)
+		: Array.isArray(enums)
+			? choices((enums as string[]).map((v) => ({ label: v, value: v })))
+			: null;
 
 function formField(
 	id: string,
@@ -79,37 +89,25 @@ function formField(
 		(typeof schema.description === "string" && schema.description.trim()) ||
 		(typeof schema.title === "string" && schema.title.trim()) ||
 		id;
-	const textChoices = (values: string[]) =>
-		values.map((value) => ({ label: value, value }));
-	const titledChoices = (values: { title: string; const: string }[]) =>
-		values.map((option) => ({ label: option.title, value: option.const }));
 	if (schema.type === "string") {
-		const options = Array.isArray(schema.oneOf)
-			? choices(titledChoices(schema.oneOf))
-			: Array.isArray(schema.enum)
-				? choices(textChoices(schema.enum))
-				: null;
+		const options = toChoices(schema.oneOf, schema.enum);
 		if ((schema.oneOf != null || schema.enum != null) && !options) return null;
-		// The question UI does not validate arbitrary patterns or string formats.
 		if (!options && (schema.pattern != null || schema.format != null))
 			return null;
 		return {
 			prompt: question(id, title, options),
 			convert(values) {
 				if (values.length !== 1) return;
-				const value = options ? options.get(values[0]!) : values[0];
-				if (value === undefined || value.length > 4000) return;
+				const v = options ? options.get(values[0]!) : values[0];
 				if (
-					typeof schema.minLength === "number" &&
-					value.length < schema.minLength
+					v === undefined ||
+					v.length > 4000 ||
+					(typeof schema.minLength === "number" &&
+						v.length < schema.minLength) ||
+					(typeof schema.maxLength === "number" && v.length > schema.maxLength)
 				)
 					return;
-				if (
-					typeof schema.maxLength === "number" &&
-					value.length > schema.maxLength
-				)
-					return;
-				return value;
+				return v;
 			},
 		};
 	}
@@ -118,13 +116,8 @@ function formField(
 		typeof schema.items === "object" &&
 		schema.items !== null
 	) {
-		const items = schema.items;
-		const options =
-			"anyOf" in items && Array.isArray(items.anyOf)
-				? choices(titledChoices(items.anyOf))
-				: "enum" in items && Array.isArray(items.enum)
-					? choices(textChoices(items.enum))
-					: null;
+		const items = schema.items as { anyOf?: unknown; enum?: unknown };
+		const options = toChoices(items.anyOf, items.enum);
 		if (!options) return null;
 		return {
 			prompt: question(id, title, options, true),
@@ -137,8 +130,8 @@ function formField(
 						values.length > schema.maxItems)
 				)
 					return;
-				const selected = values.map((value) => options.get(value));
-				if (selected.every((value) => value !== undefined)) return selected;
+				const selected = values.map((v) => options.get(v));
+				if (selected.every((v) => v !== undefined)) return selected;
 			},
 		};
 	}
@@ -149,10 +142,10 @@ function formField(
 		]);
 		return {
 			prompt: question(id, title, options),
-			convert(values) {
-				if (values.length !== 1 || !options.has(values[0]!)) return;
-				return values[0] === "Yes";
-			},
+			convert: (values) =>
+				values.length === 1 && options.has(values[0]!)
+					? values[0] === "Yes"
+					: undefined,
 		};
 	}
 	if (schema.type === "number" || schema.type === "integer") {
@@ -163,17 +156,15 @@ function formField(
 				const plain = values[0]!.trim();
 				if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(plain))
 					return;
-				const value = Number(plain);
+				const v = Number(plain);
 				if (
-					!Number.isFinite(value) ||
-					(schema.type === "integer" && !Number.isSafeInteger(value))
+					!Number.isFinite(v) ||
+					(schema.type === "integer" && !Number.isSafeInteger(v)) ||
+					(typeof schema.minimum === "number" && v < schema.minimum) ||
+					(typeof schema.maximum === "number" && v > schema.maximum)
 				)
 					return;
-				if (typeof schema.minimum === "number" && value < schema.minimum)
-					return;
-				if (typeof schema.maximum === "number" && value > schema.maximum)
-					return;
-				return value;
+				return v;
 			},
 		};
 	}
@@ -224,7 +215,7 @@ export function elicitationQuestions(request: CreateElicitationRequest) {
 		prompt: {
 			kind: "question",
 			title: (title?.trim() || request.message.trim()).slice(0, 300),
-			questions: [...fields.values()].map((field) => field.prompt),
+			questions: [...fields.values()].map((f) => f.prompt),
 		} satisfies InteractionPrompt,
 		answer(answers: Record<string, string[]>) {
 			const content: Array<[string, ElicitationContentValue]> = [];
@@ -236,9 +227,9 @@ export function elicitationQuestions(request: CreateElicitationRequest) {
 				)
 					continue;
 				if (field.skip && values.includes(field.skip)) return;
-				const value = field.convert(values);
-				if (value === undefined) return;
-				content.push([id, value]);
+				const v = field.convert(values);
+				if (v === undefined) return;
+				content.push([id, v]);
 			}
 			return Object.fromEntries(content);
 		},

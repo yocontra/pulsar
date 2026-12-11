@@ -37,8 +37,7 @@ export class AcpTurnStop {
 	private resolve?: (result: InterruptResult) => void;
 
 	send(cancel: () => Promise<void>): Promise<InterruptResult> {
-		if (this.request) return this.request;
-		this.request = new Promise<InterruptResult>((resolve, reject) => {
+		this.request ??= new Promise<InterruptResult>((resolve, reject) => {
 			// Reply before the daemon's three-second extension deadline.
 			const timer = setTimeout(() => resolve("pending"), 1500);
 			timer.unref();
@@ -46,9 +45,9 @@ export class AcpTurnStop {
 				clearTimeout(timer);
 				resolve(result);
 			};
-			void cancel().catch((error) => {
+			void cancel().catch((err) => {
 				clearTimeout(timer);
-				reject(error);
+				reject(err);
 			});
 		});
 		return this.request;
@@ -67,9 +66,9 @@ export class AcpTurnStop {
 
 const MAX_TEXT = 16 * 1024;
 const MAX_MESSAGES = 12;
-const MAX_EVENT_MEDIA = 32;
+const MAX_MEDIA = 32;
 const MAX_PENDING_TOOLS = 8;
-const MAX_QUEUED_TRANSCRIPT_BYTES = 2 * 1024 * 1024;
+const MAX_QUEUED_BYTES = 2 * 1024 * 1024;
 type ChildEvent = Omit<TranscriptEvent, "ts"> & { acpImages?: AcpMediaRef[] };
 type Message = {
 	sender?: string | null;
@@ -139,15 +138,12 @@ export class AcpChildren {
 	get observed() {
 		return this.children.size > 0 || this.history.size > 0;
 	}
-
 	announced(id: string) {
 		return this.children.has(id);
 	}
-
-	ownedBy(id: string, parent: string): boolean {
+	ownedBy(id: string, parent: string) {
 		return this.children.get(id)?.parent === parent;
 	}
-
 	setParentMessagePath(id: string, path: string | undefined) {
 		const row = this.children.get(id)?.row;
 		if (!row || row.parentMessagePath === path) return;
@@ -183,52 +179,51 @@ export class AcpChildren {
 		if (!child) return;
 		const base = { id: `acp:delivery:${messageId}`, ts: Date.now() };
 		const frame = parsePush(text);
-		const event: ChildEvent =
+		const ev: ChildEvent =
 			frame?.messageId === messageId
 				? pushEvent(base, frame)
 				: { ...base, role: "user", kind: "text", text };
-		const media = content.flatMap((block) =>
-			block.type === "image" ? (child.media.save(block) ?? []) : [],
+		const media = content.flatMap((b) =>
+			b.type === "image" ? (child.media.save(b) ?? []) : [],
 		);
 		this.recordChild(child, {
-			...event,
+			...ev,
 			...(media.length && { acpImages: media }),
 		});
 		child.lastChunk = undefined;
 	}
 
 	setPromptable(id: string, steer = false) {
-		const row = this.children.get(id)?.row;
-		if (row && !row.acpPrompt) {
-			row.acpPrompt = true;
-			row.acpSteer = steer;
-			row.acpCommands = !!this.children.get(id)?.commands?.length;
-			this.persist();
-		}
+		const child = this.children.get(id);
+		if (!child || child.row.acpPrompt) return;
+		child.row.acpPrompt = true;
+		child.row.acpSteer = steer;
+		child.row.acpCommands = !!child.commands?.length;
+		this.persist();
 	}
 
 	permissionInput(session: string, callId: string) {
-		const child = this.children.get(session);
-		return child?.tools.permissionInput(callId, child.permissionScope);
+		const c = this.children.get(session);
+		return c?.tools.permissionInput(callId, c.permissionScope);
 	}
 
 	commands(id: string): CommandEntry[] {
-		const child = this.children.get(id);
-		return child?.row.acpPrompt ? (child.commands ?? []) : [];
+		const c = this.children.get(id);
+		return c?.row.acpPrompt ? (c.commands ?? []) : [];
 	}
 
 	cancel(id: string, send: () => Promise<void>) {
-		const child = this.children.get(id);
-		if (!child?.canCancel || child.row.state !== "running")
+		const c = this.children.get(id);
+		if (!c?.canCancel || c.row.state !== "running")
 			return "not-running" as const;
-		child.stop ??= new AcpTurnStop();
-		return child.stop.send(send);
+		c.stop ??= new AcpTurnStop();
+		return c.stop.send(send);
 	}
 
 	finishPrompt(id: string, reason?: unknown) {
-		const child = this.children.get(id);
-		child?.stop?.ended(reason);
-		if (child) delete child.stop;
+		const c = this.children.get(id);
+		c?.stop?.ended(reason);
+		if (c) delete c.stop;
 	}
 
 	update(
@@ -271,9 +266,7 @@ export class AcpChildren {
 		if (update.sessionUpdate === "subagent_update") {
 			const discovered = this.announce(session, update);
 			if (discovered && this.harness === "codex") {
-				// With ACP subagent sessions, Codex can omit the corresponding spawn
-				// tool call and its result. Record the declared parent-child edge.
-				const event: ChildEvent = {
+				const ev: ChildEvent = {
 					id: `acp:child-session:${discovered}`,
 					role: "system",
 					kind: "system",
@@ -281,8 +274,8 @@ export class AcpChildren {
 					text: "Subagent conversation",
 					relatedChildKey: discovered,
 				};
-				if (child) this.recordChild(child, event);
-				else recordRoot(event);
+				if (child) this.recordChild(child, ev);
+				else recordRoot(ev);
 			}
 			return true;
 		}
@@ -295,103 +288,91 @@ export class AcpChildren {
 				child?.media ?? this.rootMedia,
 				session,
 				update,
-				child ? (event) => this.recordChild(child, event) : recordRoot,
+				child ? (ev) => this.recordChild(child, ev) : recordRoot,
 			);
 			return true;
 		}
 		if (!child) return false;
-		const record = (event: ChildEvent) => {
-			if (native?.include?.(event.id) !== false)
-				this.recordChild(child, event, native?.at);
+		const record = (ev: ChildEvent) => {
+			if (native?.include?.(ev.id) !== false)
+				this.recordChild(child, ev, native?.at);
 		};
 		if (isPlanUpdate(update)) {
-			const event = this.plans.apply(session, update);
-			if (event) {
+			const ev = this.plans.apply(session, update);
+			if (ev) {
 				child.lastChunk = undefined;
-				record(event);
+				record(ev);
 			}
 			return true;
 		}
-		const type = update.sessionUpdate;
-		switch (type) {
-			case "session_info_update":
-				if (update.title !== undefined) {
-					child.row.conversationTitle =
-						conversationTitle(update.title) || undefined;
-					this.persist();
-				}
-				break;
-			case "config_option_update": {
-				const model = acpReportedModel(update.configOptions);
-				if (child.row.model !== model) {
-					child.row.model = model;
-					this.persist();
-				}
-				break;
+		const t = update.sessionUpdate;
+		if (t === "session_info_update" && update.title !== undefined) {
+			child.row.conversationTitle =
+				conversationTitle(update.title) || undefined;
+			this.persist();
+		} else if (t === "config_option_update") {
+			const model = acpReportedModel(update.configOptions);
+			if (child.row.model !== model) {
+				child.row.model = model;
+				this.persist();
 			}
-			case "compaction_update":
-			case "compaction_summary_chunk": {
-				const event = this.compactions.apply(session, update);
-				if (event) {
-					child.lastChunk = undefined;
-					record(event);
-				}
-				break;
+		} else if (t === "compaction_update" || t === "compaction_summary_chunk") {
+			const ev = this.compactions.apply(session, update);
+			if (ev) {
+				child.lastChunk = undefined;
+				record(ev);
 			}
-			case "agent_message_chunk":
-			case "agent_thought_chunk":
-			case "user_message_chunk": {
-				const content = acpMessageChunk(update.content);
-				if (!content) return true;
-				const kind = type === "agent_thought_chunk" ? "thinking" : "text";
-				const role = type === "user_message_chunk" ? "user" : "assistant";
-				const attachment = child.media.save(update.content);
-				const key = hash(
-					JSON.stringify([role, kind, update.messageId ?? null]),
-				);
-				const previous = child.lastChunk;
-				const piece =
-					previous?.key === key &&
-					(!attachment ||
-						((previous.attachments?.length ?? 0) < MAX_EVENT_MEDIA &&
-							previous.text.length + content.length <= MAX_TEXT))
-						? previous
-						: undefined;
-				let id = piece?.id ?? randomUUID();
-				let attachments = piece?.attachments;
-				if (attachment) attachments = [...(attachments ?? []), attachment];
-				let text = (piece?.text ?? "") + content;
-				const emitChunk = (value: string) =>
-					record({
-						id: `acp:child:${id}`,
-						role,
-						kind,
-						text: value,
-						...(attachments?.length ? { acpImages: attachments } : {}),
-					});
-				while (text.length > MAX_TEXT) {
-					const end = nextChunkEnd(text, 0, MAX_TEXT);
-					emitChunk(text.slice(0, end));
-					text = text.slice(end);
-					id = randomUUID();
-					attachments = undefined;
-				}
-				child.lastChunk = { key, id, text, attachments };
-				emitChunk(text);
-				break;
+		} else if (
+			t === "agent_message_chunk" ||
+			t === "agent_thought_chunk" ||
+			t === "user_message_chunk"
+		) {
+			const content = acpMessageChunk(update.content);
+			if (!content) return true;
+			const kind = t === "agent_thought_chunk" ? "thinking" : "text";
+			const role = t === "user_message_chunk" ? "user" : "assistant";
+			const att = child.media.save(update.content);
+			const key = hash(JSON.stringify([role, kind, update.messageId ?? null]));
+			const prev = child.lastChunk;
+			const piece =
+				prev?.key === key &&
+				(!att ||
+					((prev.attachments?.length ?? 0) < MAX_MEDIA &&
+						prev.text.length + content.length <= MAX_TEXT))
+					? prev
+					: undefined;
+			let id = piece?.id ?? randomUUID();
+			let attachments = att
+				? [...(piece?.attachments ?? []), att]
+				: piece?.attachments;
+			let text = (piece?.text ?? "") + content;
+			const emit = (value: string) =>
+				record({
+					id: `acp:child:${id}`,
+					role,
+					kind,
+					text: value,
+					...(attachments?.length && { acpImages: attachments }),
+				});
+			while (text.length > MAX_TEXT) {
+				const end = nextChunkEnd(text, 0, MAX_TEXT);
+				emit(text.slice(0, end));
+				text = text.slice(end);
+				id = randomUUID();
+				attachments = undefined;
 			}
-			case "tool_call":
-			case "tool_call_update":
-				if (update.sessionUpdate === "tool_call") child.lastChunk = undefined;
-				for (const event of child.tools.apply(
-					update,
-					this.harness,
-					true,
-					child.permissionScope,
-					acpToolMedia(update, child.media),
-				))
-					record(event);
-				break;
+			child.lastChunk = { key, id, text, attachments };
+			emit(text);
+		} else if (t === "tool_call" || t === "tool_call_update") {
+			if (t === "tool_call") child.lastChunk = undefined;
+			for (const ev of child.tools.apply(
+				update,
+				this.harness,
+				true,
+				child.permissionScope,
+				acpToolMedia(update, child.media),
+			))
+				record(ev);
 		}
 		return true;
 	}
@@ -411,7 +392,7 @@ export class AcpChildren {
 		const path = logFile(this.harness, this.root, child.row.key);
 		const line = `${JSON.stringify({ ...event, ts: at })}\n`;
 		const bytes = Buffer.byteLength(line);
-		if (this.queuedBytes + bytes > MAX_QUEUED_TRANSCRIPT_BYTES) {
+		if (this.queuedBytes + bytes > MAX_QUEUED_BYTES) {
 			if (!this.overflowReported)
 				console.error("ACP child transcript writes fell behind");
 			this.overflowReported = true;
@@ -429,9 +410,11 @@ export class AcpChildren {
 	}
 
 	private write(action: () => Promise<void>) {
-		this.writes = this.writes.then(action).catch((error) => {
-			console.error("ACP child records could not be written", error);
-		});
+		this.writes = this.writes
+			.then(action)
+			.catch((err) =>
+				console.error("ACP child records could not be written", err),
+			);
 	}
 
 	async flush() {
@@ -460,9 +443,6 @@ export class AcpChildren {
 				update.recipientSessionId === undefined
 					? state.recipient
 					: update.recipientSessionId;
-			// A complete peer update may appear in either participant's view,
-			// but it cannot belong to a third transcript. Partial updates can
-			// leave one or both IDs out, including chunks before metadata arrives.
 			if (sender && recipient && session !== sender && session !== recipient)
 				return;
 			for (const peer of [sender, recipient])
@@ -472,34 +452,33 @@ export class AcpChildren {
 			if (update.content !== undefined) {
 				state.text = "";
 				state.attachments = [];
-				for (const block of update.content ?? []) {
-					if (state.attachments.length < MAX_EVENT_MEDIA) {
-						const attachment = media.save(block);
-						if (attachment) {
-							state.attachments.push(attachment);
+				for (const b of update.content ?? []) {
+					if (state.attachments.length < MAX_MEDIA) {
+						const att = media.save(b);
+						if (att) {
+							state.attachments.push(att);
 							continue;
 						}
 					}
-					const content = acpContentText(block);
-					if (!content) continue;
-					if (state.text.length < MAX_TEXT)
+					const content = acpContentText(b);
+					if (content && state.text.length < MAX_TEXT)
 						state.text += ((state.text ? "\n" : "") + content).slice(
 							0,
 							MAX_TEXT - state.text.length,
 						);
 					if (
 						state.text.length >= MAX_TEXT &&
-						state.attachments.length >= MAX_EVENT_MEDIA
+						state.attachments.length >= MAX_MEDIA
 					)
 						break;
 				}
 			}
 		} else {
-			const attachment =
-				state.attachments.length < MAX_EVENT_MEDIA
+			const att =
+				state.attachments.length < MAX_MEDIA
 					? media.save(update.content)
 					: null;
-			if (attachment) state.attachments.push(attachment);
+			if (att) state.attachments.push(att);
 			else
 				state.text = (state.text + acpMessageChunk(update.content)).slice(
 					0,
@@ -509,36 +488,35 @@ export class AcpChildren {
 		messages.set(id, state);
 		if (messages.size > MAX_MESSAGES)
 			messages.delete(messages.keys().next().value!);
-		if (known || state.text || state.attachments.length) {
-			const { sender, recipient } = state;
-			const peer =
-				sender === session
-					? recipient
-					: recipient === session
-						? sender
-						: undefined;
-			const child = peer ? this.children.get(peer) : undefined;
-			const from =
-				sender === this.root
-					? this.children.get(session)?.parent === this.root
-						? "Parent session"
-						: "Root session"
-					: sender
-						? this.children.get(sender)?.row.name
-						: undefined;
-			record({
-				id,
-				role: "peer",
-				kind: "peer",
-				text: state.text.slice(0, MAX_TEXT),
-				from,
-				senderAddress: sender
-					? (this.children.get(sender)?.row.key ?? sender)
-					: undefined,
-				...(child?.parent === session && { relatedChildKey: child.row.key }),
-				...(state.attachments.length ? { acpImages: state.attachments } : {}),
-			});
-		}
+		if (!known && !state.text && !state.attachments.length) return;
+		const { sender, recipient } = state;
+		const peer =
+			sender === session
+				? recipient
+				: recipient === session
+					? sender
+					: undefined;
+		const child = peer ? this.children.get(peer) : undefined;
+		const from =
+			sender === this.root
+				? this.children.get(session)?.parent === this.root
+					? "Parent session"
+					: "Root session"
+				: sender
+					? this.children.get(sender)?.row.name
+					: undefined;
+		record({
+			id,
+			role: "peer",
+			kind: "peer",
+			text: state.text.slice(0, MAX_TEXT),
+			from,
+			senderAddress: sender
+				? (this.children.get(sender)?.row.key ?? sender)
+				: undefined,
+			...(child?.parent === session && { relatedChildKey: child.row.key }),
+			...(state.attachments.length && { acpImages: state.attachments }),
+		});
 	}
 
 	private announce(parent: string, update: SubagentUpdate) {
@@ -547,9 +525,9 @@ export class AcpChildren {
 		let child = this.children.get(id);
 		const discovered = !child;
 		if (child && child.parent !== parent) return;
-		const now = Date.now();
-		const key = hash(id);
-		const parentKey = this.children.get(parent)?.row.key ?? null;
+		const now = Date.now(),
+			key = hash(id),
+			parentKey = this.children.get(parent)?.row.key ?? null;
 		const previous = this.history.get(key);
 		if (previous && previous.parentKey !== parentKey) return;
 		if (!child) {
@@ -580,8 +558,9 @@ export class AcpChildren {
 			};
 			this.children.set(id, child);
 			this.history.delete(key);
-			const log = logFile(this.harness, this.root, child.row.key);
-			this.write(() => appendFile(log, "", { mode: 0o600 }));
+			this.write(() =>
+				appendFile(logFile(this.harness, this.root, key), "", { mode: 0o600 }),
+			);
 		}
 		const row = child.row;
 		if (update.title !== undefined)
@@ -599,12 +578,12 @@ export class AcpChildren {
 		if (update.capabilities !== undefined)
 			child.canCancel = update.capabilities?.cancel != null;
 		if (update.state !== undefined) {
-			const state = update.state?.state;
-			row.requiresAction = state === "requires_action";
+			const s = update.state?.state;
+			row.requiresAction = s === "requires_action";
 			row.state =
-				state === "running" || state === "requires_action"
+				s === "running" || s === "requires_action"
 					? "running"
-					: state === "idle"
+					: s === "idle"
 						? "idle"
 						: "unknown";
 			if (row.state !== "running") {
@@ -612,9 +591,7 @@ export class AcpChildren {
 				child.lastChunk = undefined;
 				this.finishPrompt(
 					id,
-					state === "idle"
-						? (update.state?.stopReason ?? undefined)
-						: undefined,
+					s === "idle" ? (update.state?.stopReason ?? undefined) : undefined,
 				);
 			}
 		}

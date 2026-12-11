@@ -14,49 +14,47 @@ import type { CommandEntry, ModeOption } from "../http/wire.ts";
 
 const CALL_TIMEOUT_MS = 4000;
 
-export function validAcpModeId(id: unknown): id is string {
-	return (
-		typeof id === "string" &&
-		id.length <= 128 &&
-		!!id.trim() &&
-		!/\p{Cc}/u.test(id)
-	);
-}
+export const validAcpModeId = (id: unknown): id is string =>
+	typeof id === "string" &&
+	id.length <= 128 &&
+	!!id.trim() &&
+	!/\p{Cc}/u.test(id);
 
-function modeOption(
+const modeOption = (
 	id: string,
 	label: string,
 	hint?: string | null,
-): ModeOption[] {
-	if (!validAcpModeId(id)) return [];
-	return [
-		{
-			id,
-			label: label.slice(0, 120),
-			...(hint ? { hint: hint.slice(0, 300) } : {}),
-		},
-	];
-}
-
-function commandEntry(command: AvailableCommand): CommandEntry[] {
-	if (!/^[A-Za-z0-9][A-Za-z0-9:_.-]{0,127}$/.test(command.name)) return [];
-	return [
-		{
-			name: command.name,
-			source: "agent",
-			...(command.name.startsWith("skill:") ? { skill: true } : {}),
-			description: command.description.slice(0, 300),
-			...(command.input
-				? { args: command.input.hint.trim().slice(0, 160) || "<input>" }
-				: {}),
-		},
-	];
-}
+): ModeOption[] =>
+	validAcpModeId(id)
+		? [
+				{
+					id,
+					label: label.slice(0, 120),
+					...(hint ? { hint: hint.slice(0, 300) } : {}),
+				},
+			]
+		: [];
 
 export function acpCommandEntries(
 	commands: AvailableCommand[],
 ): CommandEntry[] {
-	return boundedCommands(commands.flatMap(commandEntry));
+	return boundedCommands(
+		commands.flatMap((c) =>
+			/^[A-Za-z0-9][A-Za-z0-9:_.-]{0,127}$/.test(c.name)
+				? [
+						{
+							name: c.name,
+							source: "agent",
+							...(c.name.startsWith("skill:") && { skill: true }),
+							description: c.description.slice(0, 300),
+							...(c.input && {
+								args: c.input.hint.trim().slice(0, 160) || "<input>",
+							}),
+						},
+					]
+				: [],
+		),
+	);
 }
 
 const ACP_SELECTORS = {
@@ -74,18 +72,18 @@ const ACP_SELECTORS = {
 } as const;
 
 export type AcpSelectorCommand = keyof typeof ACP_SELECTORS;
-export function isAcpSelectorCommand(name: string): name is AcpSelectorCommand {
-	return Object.hasOwn(ACP_SELECTORS, name);
-}
+export const isAcpSelectorCommand = (
+	name: string,
+): name is AcpSelectorCommand => Object.hasOwn(ACP_SELECTORS, name);
 
 type Category = "mode" | (typeof ACP_SELECTORS)[AcpSelectorCommand]["category"];
 type Selection = { current: string; modes: ModeOption[]; configId?: string };
 
 function selectOption(options: SessionConfigOption[], category: Category) {
-	const option = options.find(
+	const opt = options.find(
 		(item) => item.category === category && item.type === "select",
 	);
-	return option?.type === "select" && validAcpModeId(option.id) ? option : null;
+	return opt?.type === "select" && validAcpModeId(opt.id) ? opt : null;
 }
 
 export function acpReportedModel(options: SessionConfigOption[]) {
@@ -97,14 +95,14 @@ function configSelection(
 	options: SessionConfigOption[],
 	category: Category,
 ): Selection | null {
-	const option = selectOption(options, category);
-	if (!option) return null;
-	const values = option.options.flatMap((item) =>
+	const opt = selectOption(options, category);
+	if (!opt) return null;
+	const values = opt.options.flatMap((item) =>
 		"options" in item ? item.options : [item],
 	);
 	return {
-		configId: option.id,
-		current: option.currentValue,
+		configId: opt.id,
+		current: opt.currentValue,
 		modes: values.flatMap((item) =>
 			modeOption(item.value, item.name, item.description),
 		),
@@ -127,9 +125,9 @@ export class AcpSessionControls {
 	}
 
 	modeChoices(): ModeOption[] {
-		const selection = this.selection;
-		return selection
-			? boundedCatalog(selection.modes, (item) => item.id === selection.current)
+		const sel = this.selection;
+		return sel
+			? boundedCatalog(sel.modes, (item) => item.id === sel.current)
 			: [];
 	}
 
@@ -138,14 +136,13 @@ export class AcpSessionControls {
 		configOptions?: SessionConfigOption[] | null;
 	}) {
 		const { modes, configOptions } = response ?? {};
-		if (modes) {
+		if (modes)
 			this.legacy = {
 				current: modes.currentModeId,
 				modes: modes.availableModes.flatMap((item) =>
 					modeOption(item.id, item.name, item.description),
 				),
 			};
-		}
 		if (configOptions) this.config(configOptions);
 	}
 
@@ -162,13 +159,13 @@ export class AcpSessionControls {
 	commandChoices(
 		command: AcpSelectorCommand,
 	): { value: string; label: string }[] {
-		const selection = this.selectors[command];
-		if (!selection) return [];
+		const sel = this.selectors[command];
+		if (!sel) return [];
 		return boundedArgumentChoices(
-			selection.modes.flatMap(({ id, label }) =>
+			sel.modes.flatMap(({ id, label }) =>
 				id === id.trim() ? [{ value: id, label }] : [],
 			),
-			selection.current,
+			sel.current,
 		);
 	}
 
@@ -193,7 +190,7 @@ export class AcpSessionControls {
 				source: "agent",
 				args,
 				argumentChoices,
-				...(selected ? { currentArgument: selected.value } : {}),
+				...(selected && { currentArgument: selected.value }),
 				description: selected
 					? `${detail} Current: ${selected.label}.`
 					: detail,
@@ -203,18 +200,17 @@ export class AcpSessionControls {
 	}
 
 	private config(options: SessionConfigOption[]) {
-		this.selectors.model = configSelection(options, "model");
-		this.selectors.effort = configSelection(options, "thought_level");
-		this.selectors.collaboration = configSelection(
-			options,
-			"collaboration_mode",
-		);
+		for (const [k, { category }] of Object.entries(ACP_SELECTORS) as [
+			AcpSelectorCommand,
+			(typeof ACP_SELECTORS)[AcpSelectorCommand],
+		][])
+			this.selectors[k] = configSelection(options, category);
 		this.model = acpReportedModel(options);
 		this.configured = configSelection(options, "mode");
-		// Some adapters publish reasoning effort twice for compatibility.
-		// The typed selector gives those choices their actual meaning.
-		const legacy = this.legacy;
-		const effort = this.selectors.effort;
+		const {
+			legacy,
+			selectors: { effort },
+		} = this;
 		if (legacy?.modes.length && legacy.modes.length === effort?.modes.length) {
 			const labels = new Map(effort.modes.map(({ id, label }) => [id, label]));
 			if (legacy.modes.every(({ id, label }) => labels.get(id) === label))
@@ -224,25 +220,24 @@ export class AcpSessionControls {
 
 	commandHelp(command: AcpSelectorCommand): string {
 		const ids = this.commandChoices(command).map(({ value }) => value);
-		const listed = ids.slice(0, 8).join(", ");
-		return `Use /${command} <id>. Available: ${listed}${ids.length > 8 ? `, and ${ids.length - 8} more` : ""}`;
+		return `Use /${command} <id>. Available: ${ids.slice(0, 8).join(", ")}${ids.length > 8 ? `, and ${ids.length - 8} more` : ""}`;
 	}
 
 	update(update: SessionUpdate): boolean {
-		switch (update.sessionUpdate) {
-			case "available_commands_update":
-				this.commands = acpCommandEntries(update.availableCommands);
-				return true;
-			case "config_option_update":
-				this.config(update.configOptions);
-				return true;
-			case "current_mode_update":
-				if (this.legacy)
-					this.legacy = { ...this.legacy, current: update.currentModeId };
-				return true;
-			default:
-				return false;
+		if (update.sessionUpdate === "available_commands_update") {
+			this.commands = acpCommandEntries(update.availableCommands);
+			return true;
 		}
+		if (update.sessionUpdate === "config_option_update") {
+			this.config(update.configOptions);
+			return true;
+		}
+		if (update.sessionUpdate === "current_mode_update") {
+			if (this.legacy)
+				this.legacy = { ...this.legacy, current: update.currentModeId };
+			return true;
+		}
+		return false;
 	}
 
 	async select(
@@ -251,8 +246,8 @@ export class AcpSessionControls {
 		target: string,
 		kind: "mode" | AcpSelectorCommand = "mode",
 	) {
-		const selection = kind === "mode" ? this.selection : this.selectors[kind];
-		if (!selection?.modes.some((item) => item.id === target)) {
+		const sel = kind === "mode" ? this.selection : this.selectors[kind];
+		if (!sel?.modes.some((item) => item.id === target)) {
 			return {
 				result: "unsupported",
 				detail:
@@ -261,33 +256,28 @@ export class AcpSessionControls {
 						: "The agent did not advertise this ACP mode.",
 			};
 		}
-		if (selection.current === target)
+		if (sel.current === target)
 			return kind !== "mode"
 				? { result: "ok" }
 				: { result: "ok", mode: target };
-		const options = {
+		const opts = {
 			cancellationSignal: AbortSignal.timeout(CALL_TIMEOUT_MS),
 			stopWaitingOnCancel: true,
 		};
-		if (selection.configId) {
-			const result = await agent.request(
+		if (sel.configId) {
+			const res = await agent.request(
 				"session/set_config_option",
-				{
-					sessionId,
-					configId: selection.configId,
-					value: target,
-				},
-				options,
+				{ sessionId, configId: sel.configId, value: target },
+				opts,
 			);
-			this.config(result.configOptions);
+			this.config(res.configOptions);
 		} else {
 			await agent.request(
 				"session/set_mode",
 				{ sessionId, modeId: target },
-				options,
+				opts,
 			);
-			if (this.legacy === selection)
-				this.legacy = { ...selection, current: target };
+			if (this.legacy === sel) this.legacy = { ...sel, current: target };
 		}
 		if (kind !== "mode") {
 			return this.selectors[kind]?.current === target

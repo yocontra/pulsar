@@ -1,30 +1,17 @@
-import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import {
-	closeSync,
-	fstatSync,
-	mkdirSync,
-	openSync,
-	renameSync,
-	writeFileSync,
-	writeSync,
-} from "node:fs";
-import { link, lstat, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { closeSync } from "node:fs";
+import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { Readable, Writable } from "node:stream";
 import {
-	PROTOCOL_VERSION as ACP_PROTOCOL_VERSION,
+	PROTOCOL_VERSION as ACP_VER,
 	type AgentCapabilities,
 	ClientApp,
 	type ClientConnection,
-	type ContentBlock,
 	type CreateElicitationRequest,
 	type CreateElicitationResponse,
-	type LoadSessionResponse,
+	type InitializeResponse,
 	type McpServerStdio,
-	type NewSessionResponse,
-	ndJsonStream,
 	type RequestPermissionRequest,
 	type RequestPermissionResponse,
 	type SessionUpdate,
@@ -32,28 +19,23 @@ import {
 } from "@agentclientprotocol/sdk";
 import { DaemonClient } from "../client.ts";
 import { gitInfoAsync } from "../git.ts";
-import type { InterruptResult, LaunchSettings } from "../http/wire.ts";
+import type { InterruptResult } from "../http/wire.ts";
 import { ensureDir, stateDir } from "../paths.ts";
 import { parsePush } from "../push-frame.ts";
-import { RpcError } from "../rpc.ts";
 import type {
 	InteractionRequest,
 	InteractionResult,
 } from "../service/approvals.ts";
 import { autoTags, envTags } from "../tags.ts";
 import { acpImageDirectory } from "../transcripts/acp-images.ts";
+import { pushEvent } from "../transcripts/summary.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
-import {
-	PROTOCOL_VERSION,
-	type PublicAgent,
-	type Registration,
-} from "../types.ts";
+import { PROTOCOL_VERSION, type Registration } from "../types.ts";
 import type { UploadedImage } from "../upload-images.ts";
 import { AcpUsageWriter, loadAcpUsage } from "../usage/acp.ts";
 import { acpTurnUsage, supportsAcpTurnUsage } from "../usage/acp-turn.ts";
 import { VibeAcpUsage } from "../usage/acp-vibe.ts";
 import { VERSION } from "../version.ts";
-import { killTree, platformCommandAsync } from "../win-command.ts";
 import {
 	AcpAddressedChildren,
 	OPENCODE_CHILD_UPDATES,
@@ -62,11 +44,7 @@ import { readAcpChildren } from "./acp-child-index.ts";
 import type { AcpChildReplay } from "./acp-child-replay.ts";
 import { AcpChildren, AcpTurnStop } from "./acp-children.ts";
 import { AcpCommandCatalog } from "./acp-commands.ts";
-import {
-	acpMessageChunk,
-	acpTranscriptUpdate,
-	nextChunkEnd,
-} from "./acp-content.ts";
+import { acpMessageChunk, nextChunkEnd } from "./acp-content.ts";
 import {
 	type AcpSelectorCommand,
 	AcpSessionControls,
@@ -74,14 +52,34 @@ import {
 } from "./acp-controls.ts";
 import { diracWhisperText } from "./acp-dirac-steering.ts";
 import { ACP_IDENTITY_ENV, ACP_UNSCOPED_SHELL } from "./acp-identity.ts";
+import {
+	type AcpBridgeOptions,
+	type BridgeHost,
+	cancelSig,
+	checkArchivePaths,
+	claimTranscript,
+	discardRootReplay,
+	isErrno,
+	MAX_PROMPT,
+	MAX_TEXT,
+	openAcpSession,
+	openLoadedTranscript,
+	type ReplayTurn,
+	type RootReplay,
+	recordRow,
+	runKapSession,
+	runStdioSession,
+	SETUP_MS,
+	SetupBuffer,
+} from "./acp-launch.ts";
 import { type AcpMediaRef, AcpMediaWriter } from "./acp-media.ts";
 import {
 	antigravityPermissionChild,
 	codexAcpPlan,
 	permissionArguments,
 } from "./acp-permission.ts";
-import { PI_ACP_STEERING, PiAcpSteering } from "./acp-pi-steering.ts";
-import { AcpPlans, isPlanUpdate, planKey } from "./acp-plan.ts";
+import type { PiAcpSteering } from "./acp-pi-steering.ts";
+import { AcpPlans, isPlanUpdate } from "./acp-plan.ts";
 import { acpPrompt } from "./acp-prompt.ts";
 import { antigravityQuestion, elicitationQuestions } from "./acp-questions.ts";
 import type { QwenSteeringInput } from "./acp-qwen-steering.ts";
@@ -93,8 +91,11 @@ import {
 import {
 	type AcpSteerHost,
 	type AcpSteeringProtocol,
+	type AcpSteerPrompt,
+	type AcpSteerTurn,
 	acpSteeringProtocol,
 	checkDiracWhisper,
+	type DiracInput,
 	finishDiracWhisper,
 	refusedPrompt,
 	steerAntigravity,
@@ -106,7 +107,7 @@ import {
 } from "./acp-steering.ts";
 import { normalizeAcpToolMedia } from "./acp-tool-media.ts";
 import { AcpToolResults, acpToolMedia } from "./acp-tool-results.ts";
-import { ACP_TOOL_KEY, AcpToolScopes } from "./acp-tool-scope.ts";
+import { ACP_TOOL_KEY, type AcpToolScopes } from "./acp-tool-scope.ts";
 import {
 	acpChildrenIndexPath,
 	acpTranscriptPath,
@@ -116,165 +117,66 @@ import { applyVibeChild } from "./acp-vibe-children.ts";
 import {
 	VIBE_CHILD_HISTORY,
 	VIBE_CHILD_RESTORE_METHOD,
-	vibeSteeringCommand,
 } from "./acp-vibe-steering.ts";
-import {
-	childEditDirectory,
-	namespacedChild,
-} from "./antigravity-child-edits.ts";
 import { antigravitySkillPrompt } from "./antigravity-commands.ts";
 import {
 	confirmedToolMedia,
 	recoverAntigravityToolMedia,
 } from "./antigravity-tool-media.ts";
-import { codewhaleMcpConfig } from "./codewhale-mcp.ts";
-import { KiloEvents } from "./kilo-events.ts";
-import { prepareKiloPlugin } from "./kilo-plugin.ts";
+import type { KiloEvents } from "./kilo-events.ts";
 import { kiloLineage } from "./kilo-tool-scope.ts";
 import type { KimiKapAgent } from "./kimi-kap-agent.ts";
+import type { KimiSendConfirmation } from "./kimi-kap-sender.ts";
 import { OPENCODE_SESSION_ID } from "./opencode-ident.ts";
-import { QwenToolScopes } from "./qwen-tool-scope.ts";
+import type { QwenToolScopes } from "./qwen-tool-scope.ts";
 
-export interface AcpBridgeOptions {
-	onAuthenticationRequired?: () => Promise<void>;
-	command: string[];
-	env?: Readonly<Record<string, string>>;
-	harness: string;
-	cwd: string;
-	name?: string;
-	sessionId?: string;
-	initialPrompt?: string;
-	settings?: LaunchSettings;
-}
+export type { AcpBridgeOptions } from "./acp-launch.ts";
 
-const SETUP_TIMEOUT_MS = 30_000;
-const PERMISSION_TIMEOUT_MS = 120_000;
+const PERM_MS = 120_000;
 const MAX_QUEUE = 64;
 const MAX_RECEIPTS = MAX_QUEUE * 4;
-const MAX_PROMPT_BYTES = 256 * 1024;
-const MAX_OUTPUT_BACKLOG = 256 * 1024;
-const MAX_SETUP_NOTIFICATION_BYTES = 1024 * 1024;
-const MAX_REPLAY_ARCHIVE_BYTES = 16 * 1024 * 1024;
-const REPLAY_NOTICE_BYTES = 1024;
-const MAX_PERMISSION_REQUESTS = 16;
-const MAX_TEXT = 64 * 1024;
-const TRANSCRIPT_UPDATE_MS = 250;
-const DETACHED_QUIET_MS = 30_000;
+const MAX_PERMS = 16;
 
-type ReceiptUpdate = {
+type Receipt = {
 	method: "ack" | "nack" | "msg.nack" | "acp.pi.steer" | "acp.steer";
 	params: unknown;
 };
-
-type Prompt = {
-	text: string;
-	images?: UploadedImage[];
-	verifiedImages?: ContentBlock[];
-	providerText?: string;
-	messageId?: string;
-	command?: true;
-	urgent?: true;
-};
-
-type ChildEditLocation = {
-	child: string;
-	call: string;
-	offset: number;
-	length: number;
-};
-const onAbort = (signal: AbortSignal) =>
-	new Promise<void>((done) => {
-		if (signal.aborted) done();
-		else signal.addEventListener("abort", () => done(), { once: true });
-	});
-
-function replayError(error: unknown) {
-	return new Error("ACP history replay write failed", { cause: error });
-}
-
-type RootReplay = {
-	childEditLocations?: ChildEditLocation[];
-	media: AcpMediaWriter;
-	published?: boolean;
-	path: string;
-	fd: number;
-	bytes: number;
-	partial: boolean;
-	partialChildren?: boolean;
-	full: boolean;
-	error?: Error;
-	tools: AcpToolResults;
-};
-
-type Turn = {
+type Turn = ReplayTurn & {
 	stop?: AcpTurnStop;
-	replay?: RootReplay;
 	confirmLaunch?: boolean;
-	prompt?: Prompt;
-	promptRecorded?: true;
-	providerPromptInFlight?: boolean;
-	gooseRunId?: string;
 	childSessionId?: string;
-	cancelled: boolean;
-	delivered: boolean;
-	printed: boolean;
-	permissions: Map<string, () => void>;
 	permissionScope?: symbol;
-	block?: {
-		id: string;
-		messageId?: string | null;
-		kind: "text" | "thinking" | "user";
-		text: string;
-		lastWrite: number;
-		written: number;
-		attachments?: AcpMediaRef[];
-	};
+	block?: NonNullable<AcpSteerTurn["block"]> & { attachments?: AcpMediaRef[] };
 };
 
-const ACP_TOOL_KEY_HARNESSES = new Set([
-	"claude",
-	"antigravity",
-	"opencode",
-	"kilo",
-	"qwen",
-]);
-const ACP_UNSCOPED_HARNESSES = new Set(["dirac", "kimi", "kilo", "qwen"]);
-const ACP_DEFERRED_MCP_HARNESSES = new Set(["kimi", "kilo", "qwen"]);
-
-function indexChildEdit(archive: string, location: ChildEditLocation) {
-	// Optional index: never fail replay publication or healthy registration.
-	try {
-		const dir = childEditDirectory(archive, location.child);
-		mkdirSync(dir, { recursive: true, mode: 0o700 });
-		const temp = join(dir, `${randomUUID()}.tmp`);
-		writeFileSync(temp, `${location.offset}:${location.length}`, {
-			mode: 0o600,
-			flag: "wx",
-		});
-		renameSync(temp, join(dir, location.call));
-	} catch (error) {
-		console.error("ACP child edit index unavailable", error);
-	}
-}
-
-type AcpAgentInfo = { name?: string; version?: string };
+const words = (s: string) => new Set(s.split(" "));
+const TOOL_KEY_HARNESSES = words("claude antigravity opencode kilo qwen");
+const UNSCOPED_HARNESSES = words("dirac kimi kilo qwen");
+const bit = (v: unknown) => (v ? "1" : "0");
 
 interface AcpProviderAdapter {
-	initCapabilities?(
-		bridge: {
-			antigravityPromptSteering: boolean;
-			diracSteering: boolean;
-			qwenSteering: boolean;
-			detachedActivity?: "usage-settled" | "quiet";
-		},
-		info: AcpAgentInfo | null | undefined,
-		capabilities: AgentCapabilities | undefined,
+	init?(
+		b: Bridge,
+		info: InitializeResponse["agentInfo"],
+		caps?: AgentCapabilities,
 	): void;
+	bind?(
+		b: Bridge,
+		ctx: {
+			init: InitializeResponse;
+			sid: string;
+			reqId?: string;
+			cwd: string;
+			mcp: McpServerStdio[];
+			canResume: boolean;
+			signal: AbortSignal;
+		},
+	): Promise<boolean | undefined> | boolean | undefined;
 }
 
-const PROVIDER_ADAPTERS: Record<string, AcpProviderAdapter> = {
+const ADAPTERS: Record<string, AcpProviderAdapter> = {
 	antigravity: {
-		initCapabilities(b, info) {
+		init(b, info) {
 			b.antigravityPromptSteering =
 				info?.name === "Antigravity ACP Server" &&
 				versionAtLeast(info.version, [1, 5, 18]);
@@ -282,7 +184,7 @@ const PROVIDER_ADAPTERS: Record<string, AcpProviderAdapter> = {
 		},
 	},
 	dirac: {
-		initCapabilities(b, info, caps) {
+		init(b, info, caps) {
 			b.diracSteering =
 				info?.name === "dirac" &&
 				info.version === "0.6.3" &&
@@ -291,111 +193,160 @@ const PROVIDER_ADAPTERS: Record<string, AcpProviderAdapter> = {
 		},
 	},
 	qwen: {
-		initCapabilities(b, info) {
+		init(b, info) {
 			b.qwenSteering = info?.name === "qwen-code" && info.version === "0.29.1";
+		},
+		async bind(b, { init, sid }) {
+			if (!b.qwenScopes) return false;
+			if (
+				init.agentInfo?.name === "qwen-code" &&
+				versionAtLeast(init.agentInfo.version, [0, 29, 1])
+			) {
+				await b.qwenScopes.bind(sid, b.children!);
+				return true;
+			}
+			await b.qwenScopes.retireBootstrap();
+			b.qwenScopes.close();
+			b.qwenScopes = undefined;
+			return false;
+		},
+	},
+	opencode: {
+		bind(b, { init, mcp, canResume }) {
+			if (
+				init.agentInfo?.name === "OpenCode" &&
+				b.capabilities?._meta?.[OPENCODE_CHILD_UPDATES] === true &&
+				canResume
+			) {
+				b.bindAddressed(mcp, b.steeringProtocol === "host-owned", false);
+				return true;
+			}
+		},
+	},
+	goose: {
+		async bind(b, { init, sid, cwd }) {
+			const v = init.agentInfo?.version;
+			if (
+				init.agentInfo?.name === "goose" &&
+				(v === "1.61.0" || v === "1.61.1")
+			) {
+				const { GooseDelegates } = await import("./goose-delegates.ts");
+				const add = b.bindAddressed([], false, true);
+				b.gooseDelegates = new GooseDelegates(sid, cwd, (p, id, t) =>
+					add.registerResident(p, id, t),
+				);
+			}
+			return false;
 		},
 	},
 	"mistral-vibe": {
-		initCapabilities(b, info) {
+		init(b, info) {
 			if (info?.name === "@mistralai/mistral-vibe")
 				b.detachedActivity = "quiet";
+		},
+		async bind(b, { init, sid, reqId, signal }) {
+			b.providerTurnUsage &&= init.agentInfo?.version === "3.1.5";
+			if (b.providerTurnUsage) b.vibeUsage = new VibeAcpUsage();
+			if (b.providerTurnUsage && init._meta?.[VIBE_CHILD_HISTORY] === true) {
+				const { AcpChildReplay } = await import("./acp-child-replay.ts");
+				b.vibeChildren = new AcpChildReplay(
+					join(dirname(b.identityPath), "vibe-child-history.db"),
+				);
+				if (reqId) await b.vibeChildren.index("mistral-vibe", sid, signal);
+			}
+			return false;
+		},
+	},
+	kilo: {
+		async bind(b, { init, mcp, canResume }) {
+			const ok =
+				!!b.toolScopes &&
+				(await rm(join(dirname(b.identityPath), "plugin-key")).then(
+					() => false,
+					(e) => isErrno(e, "ENOENT"),
+				));
+			if (
+				ok &&
+				canResume &&
+				init.agentInfo?.name === "Kilo" &&
+				init.agentInfo.version === "7.8.38"
+			)
+				b.bindAddressed(mcp, false, true);
+			return ok && init.agentInfo?.name === "Kilo";
 		},
 	},
 };
 
-class Bridge {
-	private readonly daemon = new DaemonClient();
+class Bridge implements AcpSteerHost, BridgeHost {
+	readonly daemon = new DaemonClient();
 	private readonly controls = new AcpSessionControls();
 	private readonly commands: AcpCommandCatalog;
 	private readonly plans = new AcpPlans();
 	private readonly compactions = new AcpCompactions();
-	private readonly partialSetup = new Set<string>();
 	private readonly tools = new AcpToolResults(MAX_TEXT);
-	private readonly setupUpdates: Array<{
-		sessionId: string;
-		update: SessionUpdate;
-		plan?: { key: string; bytes: number };
-	}> = [];
-	// Provider replay and session metadata arrive on the same stream. Keep
-	// separate limits so a long transcript cannot displace the controls.
-	private readonly setupBudget = {
-		history: { count: 0, bytes: 0 },
-		metadata: { count: 0, bytes: 0 },
-		plans: { count: 0, bytes: 0 },
-	};
+	private readonly setup = new SetupBuffer();
 	private rootReplay?: Turn & { replay: RootReplay };
 	private readingRootReplay = false;
 	private switchingConfig = false;
 	private usageObserved = false;
-	private providerTurnUsage = false;
-	private vibeUsage?: VibeAcpUsage;
-	private vibeChildren?: AcpChildReplay;
+	providerTurnUsage = false;
+	vibeUsage?: VibeAcpUsage;
+	vibeChildren?: AcpChildReplay;
 	private readonly usageTurns: Array<{
 		id: string;
 		at: number;
 		usage: NonNullable<ReturnType<typeof acpTurnUsage>>;
 	}> = [];
 	private sendingUsage?: Promise<void>;
-	private usageConnectionReady = false;
+	private usageReady = false;
 	private conversationTitle: string | undefined;
 	private usageWriter?: AcpUsageWriter;
-	private readonly options: AcpBridgeOptions;
-	private readonly identityPath: string;
-	private readonly queue: Prompt[] = [];
-	private readonly received = new Set<string>();
-	private readonly receipts = new Map<string, ReceiptUpdate>();
+	readonly options: AcpBridgeOptions;
+	readonly identityPath: string;
+	readonly queue: AcpSteerPrompt[] = [];
+	readonly received = new Set<string>();
+	private readonly receipts = new Map<string, Receipt>();
 	private readonly app: ClientApp;
 	private readonly flushingReceipts = new Set<string>();
 	private terminalOutput = true;
-	private connection?: ClientConnection;
-	private sessionId?: string;
+	connection?: ClientConnection;
+	sessionId?: string;
 	private transcript?: number;
-	private turn?: Turn;
-	private children?: AcpChildren;
+	turn?: Turn;
+	children?: AcpChildren;
 	private media?: AcpMediaWriter;
-	private bufferedMediaBytes = 0;
 	private readonly pendingToolMedia = new Map<string, TranscriptEvent>();
 	private nativeMediaFlush?: Promise<void>;
 	private readonly childInteractions = new Map<string, Turn>();
-	private detachedActivity?: "usage-settled" | "quiet";
+	detachedActivity?: "usage-settled" | "quiet";
 	private detachedTimeout?: ReturnType<typeof setTimeout>;
 	private detachedSettled = false;
 	private draining?: Promise<void>;
 	private steering?: Promise<void>;
-	private steeringProtocol?: AcpSteeringProtocol;
-	private antigravityPromptSteering = false;
-	private diracSteering = false;
-	private diracInput?: {
-		turn: Turn;
-		prompt: Prompt;
-		sent: Map<string, "injected" | "later">;
-		checks: number;
-		journal: string;
-		deadline?: ReturnType<typeof setTimeout>;
-		timer?: ReturnType<typeof setTimeout>;
-		checking?: Promise<void>;
-	};
-	private qwenSteering = false;
-	private qwenInput?: { item: QwenSteeringInput; prompt: Prompt; turn: Turn };
+	steeringProtocol?: AcpSteeringProtocol;
+	antigravityPromptSteering = false;
+	diracSteering = false;
+	diracInput?: DiracInput;
+	qwenSteering = false;
+	qwenInput?: { item: QwenSteeringInput; prompt: AcpSteerPrompt; turn: Turn };
 	private reconnect?: ReturnType<typeof setTimeout>;
 	private retryMs = 500;
-	private stopping = false;
+	stopping = false;
 	private ready = false;
-	private gooseDelegates?: import("./goose-delegates.ts").GooseDelegates;
+	gooseDelegates?: import("./goose-delegates.ts").GooseDelegates;
 	private addressedChildren?: AcpAddressedChildren;
 	private finishStartup!: () => void;
-	private readonly startupFinished = new Promise<void>((resolve) => {
-		this.finishStartup = resolve;
-	});
+	private readonly startupFinished = new Promise<void>(
+		(r) => (this.finishStartup = r),
+	);
 	private startupConfig = false;
 	private firstPrompt = true;
-	private capabilities?: AgentCapabilities;
+	capabilities?: AgentCapabilities;
 	private registration?: Registration;
 	private ownsSession = false;
-
-	private readonly toolScopes?: AcpToolScopes;
+	readonly toolScopes?: AcpToolScopes;
 	private readonly kiloEvents?: KiloEvents;
-	private qwenScopes?: QwenToolScopes;
+	qwenScopes?: QwenToolScopes;
 	private readonly piSteering?: PiAcpSteering;
 	private readonly kap?: KimiKapAgent;
 	private readonly steerOwner?: string;
@@ -409,21 +360,24 @@ class Bridge {
 		kiloEvents?: KiloEvents,
 		qwenScopes?: QwenToolScopes,
 	) {
-		this.qwenScopes = qwenScopes;
+		this.options = options;
+		this.identityPath = identityPath;
+		this.toolScopes = toolScopes;
+		this.piSteering = piSteering;
 		this.kap = kap;
+		this.kiloEvents = kiloEvents;
+		this.qwenScopes = qwenScopes;
 		if (kap) {
 			this.detachedActivity = "quiet";
 			kap.onRootIdle = () => {
 				if (this.turn && !this.turn.prompt) this.settleDetached(this.turn);
 			};
 		}
-		this.kiloEvents = kiloEvents;
 		if (kiloEvents) {
-			kiloEvents.onStatus = (parent, id, status, title) =>
-				this.kiloChildStatus(parent, id, status, title);
-			kiloEvents.deliveryEcho = (id, text) => this.kiloDeliveryEcho(id, text);
+			kiloEvents.onStatus = (p, id, s, t) => this.kiloChildStatus(p, id, s, t);
+			kiloEvents.deliveryEcho = (id, t) =>
+				this.addressedChildren?.deliveryEcho(id, t) === true;
 		}
-		this.piSteering = piSteering;
 		if (piSteering || options.harness === "dirac")
 			this.steerOwner = `${process.pid}.${randomUUID()}`;
 		if (piSteering)
@@ -431,239 +385,261 @@ class Bridge {
 				this.refreshCapabilities();
 				this.drainQueue();
 			};
-		this.options = options;
-		this.toolScopes = toolScopes;
-		this.identityPath = identityPath;
 		this.commands = new AcpCommandCatalog({
 			harness: options.harness,
 			cwd: options.cwd,
 			home: options.env?.HOME,
 		});
+		const idFn = (v: unknown) => v;
 		this.app = new ClientApp()
-			.onNotification(
-				"opencode/session/child_update",
-				(raw: unknown) => raw,
-				({ params }) => {
-					if (options.harness === "opencode" && this.ready && !this.stopping)
-						this.addressedChildren?.observe(params);
-				},
-			)
+			.onNotification("opencode/session/child_update", idFn, ({ params }) => {
+				if (options.harness === "opencode" && this.ready && !this.stopping)
+					this.addressedChildren?.observe(params);
+			})
 			.onRequest("session/request_permission", ({ params, signal }) =>
 				this.permission(params, signal),
 			)
 			.onRequest("elicitation/create", ({ params, signal }) =>
 				this.elicitation(params, signal),
 			)
-			.onNotification(
-				"session/update",
-				({ params: { sessionId, update: incoming } }) => {
-					if (this.stopping) return;
-					const update = normalizeAcpToolMedia(incoming);
-					if (!this.ready) {
-						if (
-							this.startupConfig &&
-							sessionId === this.sessionId &&
-							update.sessionUpdate === "config_option_update"
-						) {
-							this.controls.update(update);
-							return;
-						}
-						this.bufferSetupUpdate(sessionId, update);
-						return;
-					}
-					const mine =
-						sessionId === this.sessionId || this.children?.announced(sessionId);
-					if (mine) {
-						this.toolScopes?.observe(sessionId, update);
-						if (this.gooseDelegates)
-							void this.gooseDelegates.observe(sessionId, update);
-					}
-					if (this.addressedChildren?.directUpdate(sessionId, update)) return;
-					if (this.childUpdate(sessionId, update)) return;
-					if (sessionId === this.sessionId) this.sessionUpdate(update);
-				},
+			.onNotification("session/update", ({ params: { sessionId, update } }) =>
+				this.onSessionUpdate(sessionId, normalizeAcpToolMedia(update)),
 			);
-		if (options.harness === "dirac")
+		this.registerHandlers(options.harness, idFn);
+		this.bindDaemon();
+	}
+
+	bindAddressed(
+		servers: McpServerStdio[],
+		hostOwned: boolean,
+		resident: boolean,
+	) {
+		const added = new AcpAddressedChildren(
+			this.sessionId!,
+			this.children!,
+			this.connection!,
+			this.options.cwd,
+			servers,
+			hostOwned,
+			resident,
+		);
+		this.addressedChildren = added;
+		return added;
+	}
+
+	private registerHandlers(harness: string, idFn: (v: unknown) => unknown) {
+		if (harness === "dirac") {
 			this.app.onNotification(
 				"dev.dirac/steering_status",
-				(raw: unknown) => raw,
+				idFn,
 				({ params }) => {
 					const p = params as {
 						sessionId?: unknown;
 						status?: unknown;
 						steeringMessageId?: unknown;
 					} | null;
-					const input = this.diracInput;
+					const inp = this.diracInput;
 					if (
-						!input ||
+						!inp ||
 						p?.sessionId !== this.sessionId ||
 						p?.status !== "sent" ||
 						typeof p.steeringMessageId !== "string" ||
 						!/^\d{1,20}-\d{1,12}$/.test(p.steeringMessageId) ||
-						input.sent.size >= 32
+						inp.sent.size >= 32
 					)
 						return;
-					if (!input.sent.has(p.steeringMessageId))
-						input.sent.set(
+					if (!inp.sent.has(p.steeringMessageId))
+						inp.sent.set(
 							p.steeringMessageId,
-							this.turn === input.turn ? "injected" : "later",
+							this.turn === inp.turn ? "injected" : "later",
 						);
-					void checkDiracWhisper(this.steerHost());
+					void checkDiracWhisper(this);
 				},
 			);
-		if (options.harness === "qwen")
-			this.app.onRequest(
-				"craft/drainMidTurnQueue",
-				(params: unknown) => params,
-				({ params }) => {
-					const active = this.qwenInput;
-					const turn = this.turn;
-					if (
-						!active ||
-						active.turn !== turn ||
-						!turn.providerPromptInFlight ||
-						turn.cancelled ||
-						this.stopping
-					)
-						return { items: [] };
-					const reply = active.item.drain(params);
-					if (reply.items.length) {
-						this.recordTurnPrompt(turn);
-						this.flushBlock(turn);
-						// Qwen took this input; the journal separately proves delivery.
-						this.recordPrompt(active.prompt);
-					}
-					return reply;
-				},
-			);
+		} else if (harness === "qwen") {
+			this.app.onRequest("craft/drainMidTurnQueue", idFn, ({ params }) => {
+				const a = this.qwenInput;
+				const t = this.turn;
+				if (
+					!a ||
+					a.turn !== t ||
+					!t.providerPromptInFlight ||
+					t.cancelled ||
+					this.stopping
+				)
+					return { items: [] };
+				const reply = a.item.drain(params);
+				if (reply.items.length) {
+					this.recordTurnPrompt(t);
+					this.flushBlock(t);
+					this.recordPrompt(a.prompt);
+				}
+				return reply;
+			});
+		}
+	}
 
-		this.daemon.on("control", (data) => {
-			const { requestId, ...request } = data as {
+	private bindDaemon() {
+		const d = this.daemon;
+		const replyAsync = (
+			ev: string,
+			requestId: string,
+			work: Promise<Record<string, unknown>>,
+			errRes: string,
+		) =>
+			void work.then(
+				(res) => this.notify(ev, { requestId, ...res }),
+				(err) =>
+					this.notify(ev, { requestId, result: errRes, detail: String(err) }),
+			);
+		d.on("control", (raw) => {
+			const { requestId, ...req } = raw as {
 				requestId: string;
 				kind?: string;
 				line?: string;
 				mode?: string;
 			};
-			void this.control(request).then(
-				(result) => this.notify("control_result", { requestId, ...result }),
-				(error) =>
-					this.notify("control_result", {
-						requestId,
-						result: "failed",
-						detail: String(error),
-					}),
-			);
+			replyAsync("control_result", requestId, this.control(req), "failed");
 		});
-		this.daemon.on("push", (data) => {
-			const { message, text, images } = data as {
+		d.on("interrupt", (raw) => {
+			const { requestId, childSessionId } = raw as {
+				requestId: string;
+				childSessionId?: string;
+			};
+			const work = this.cancel(childSessionId).then((result) => ({
+				result,
+				...(result === "pending" && {
+					detail:
+						"The provider has not confirmed that the turn was interrupted.",
+				}),
+			}));
+			replyAsync("interrupt_result", requestId, work, "unsupported");
+		});
+		d.on("push", (raw) => {
+			const { message, text, images } = raw as {
 				images?: UploadedImage[];
 				message?: { id?: string; priority?: string };
 				text?: string;
 			};
-			const messageId = message?.id;
-			if (typeof messageId !== "string" || typeof text !== "string") return;
-			// FYI messages stay in inbox and must never start a provider turn.
-			if (message?.priority === "fyi" || this.received.has(messageId)) return;
-			if (this.receipts.has(messageId)) {
-				void this.flushReceipt(messageId);
+			const id = message?.id;
+			if (
+				typeof id !== "string" ||
+				typeof text !== "string" ||
+				message?.priority === "fyi" ||
+				this.received.has(id)
+			)
 				return;
-			}
+			if (this.receipts.has(id)) return void this.flushReceipt(id);
 			this.enqueue({
 				text,
-				...(this.capabilities?.promptCapabilities?.image && images?.length
-					? { images }
-					: {}),
-				messageId,
-				...(message?.priority === "urgent" ? { urgent: true } : {}),
+				...(this.capabilities?.promptCapabilities?.image &&
+					images?.length && { images }),
+				messageId: id,
+				...(message?.priority === "urgent" && { urgent: true }),
 			});
 		});
-		this.daemon.on("wake", (data) => {
-			const { requestId, sessionId, messageId, text, images, urgent } =
-				data as {
-					requestId: string;
-					sessionId: string;
-					messageId: string;
-					text: string;
-					images?: UploadedImage[];
-					urgent?: boolean;
-				};
+		d.on("wake", (raw) => {
+			const r = raw as {
+				requestId: string;
+				sessionId: string;
+				messageId: string;
+				text: string;
+				images?: UploadedImage[];
+				urgent?: boolean;
+			};
 			const reply = (ok: boolean, uncertain = false, busy = false) =>
-				this.notify("wake_result", { requestId, ok, uncertain, busy });
+				this.notify("wake_result", {
+					requestId: r.requestId,
+					ok,
+					uncertain,
+					busy,
+				});
 			if (
 				!this.ready ||
 				this.stopping ||
-				typeof sessionId !== "string" ||
-				typeof text !== "string"
+				typeof r.sessionId !== "string" ||
+				typeof r.text !== "string"
 			)
 				return reply(false);
-			if (this.kap && this.children?.announced(sessionId)) {
-				const transport = this.kap;
-				let started = false,
-					confirmed = false;
-				void acpPrompt(text, images)
+			const started = () =>
+				this.notify("wake_result", { requestId: r.requestId, started: true });
+			if (this.kap && this.children?.announced(r.sessionId)) {
+				let began = false;
+				let confirmed = false;
+				void acpPrompt(r.text, r.images)
 					.then(async (content) => {
-						started = true;
-						this.notify("wake_result", { requestId, started: true });
-						const outcome = await transport.child(
-							sessionId,
+						began = true;
+						started();
+						const out = await this.kap!.child(
+							r.sessionId,
 							content,
-							urgent === true,
+							r.urgent === true,
 							() => {
 								confirmed = true;
 								reply(true);
 							},
 						);
-						if (outcome === "busy") return reply(false, false, true);
+						if (out === "busy") return reply(false, false, true);
 						this.children?.finishPrompt(
-							sessionId,
-							outcome === "cancelled" ? "cancelled" : "end_turn",
+							r.sessionId,
+							out === "cancelled" ? "cancelled" : "end_turn",
 						);
 						if (!confirmed) reply(false, true);
 					})
-					.catch(() => {
-						if (!confirmed) reply(false, started);
-					});
-				return;
-			}
-			if (this.addressedChildren)
+					.catch(() => !confirmed && reply(false, began));
+			} else if (this.addressedChildren) {
 				void this.addressedChildren.prompt(
-					sessionId,
-					messageId,
-					text,
-					images,
+					r.sessionId,
+					r.messageId,
+					r.text,
+					r.images,
 					reply,
-					() => this.notify("wake_result", { requestId, started: true }),
-					{ urgent: urgent === true },
+					started,
+					{
+						urgent: r.urgent === true,
+					},
 				);
-			else reply(false);
+			} else reply(false);
 		});
-		this.daemon.on("interrupt", (data) => {
-			const { requestId, childSessionId } = data as {
-				requestId: string;
-				childSessionId?: string;
-			};
-			void this.cancel(childSessionId).then(
-				(result) =>
-					this.notify("interrupt_result", {
-						requestId,
-						result,
-						...(result === "pending" && {
-							detail:
-								"The provider has not confirmed that the turn was interrupted.",
-						}),
-					}),
-				(error) =>
-					this.notify("interrupt_result", {
-						requestId,
-						result: "unsupported",
-						detail: String(error),
-					}),
-			);
-		});
-		this.daemon.onClose(() => {
-			this.usageConnectionReady = false;
+		d.onClose(() => {
+			this.usageReady = false;
 			this.reconnectLater();
 		});
+	}
+
+	private onSessionUpdate(sid: string, update: SessionUpdate) {
+		if (this.stopping) return;
+		if (!this.ready) {
+			if (
+				this.startupConfig &&
+				sid === this.sessionId &&
+				update.sessionUpdate === "config_option_update"
+			)
+				this.controls.update(update);
+			else
+				this.setup.buffer(
+					sid,
+					update,
+					this.options.sessionId,
+					this.readingRootReplay,
+					this.rootReplay,
+					(t, _raw, u, att, toolMedia) =>
+						this.update(t as Turn, u, att, toolMedia),
+					(s, u, t) => this.recordCompaction(s, u, t as Turn),
+					(t) => this.flushBlock(t as Turn),
+				);
+			return;
+		}
+		if (sid === this.sessionId || this.children?.announced(sid)) {
+			this.toolScopes?.observe(sid, update);
+			void this.gooseDelegates?.observe(sid, update);
+		}
+		if (
+			this.addressedChildren?.directUpdate(sid, update) ||
+			this.childUpdate(sid, update)
+		)
+			return;
+		if (sid === this.sessionId) this.sessionUpdate(update);
 	}
 
 	private flushBlock(turn: Turn) {
@@ -671,141 +647,27 @@ class Bridge {
 		turn.block = undefined;
 	}
 
-	private initCapabilities(
-		info: AcpAgentInfo | null | undefined,
-		capabilities: AgentCapabilities | undefined,
-	) {
-		const adapterState = {
-			antigravityPromptSteering: false,
-			diracSteering: false,
-			qwenSteering: false,
-			detachedActivity: this.detachedActivity,
-		};
-		PROVIDER_ADAPTERS[this.options.harness]?.initCapabilities?.(
-			adapterState,
-			info,
-			capabilities,
-		);
-		Object.assign(this, adapterState);
-	}
-
-	private async openSession(
-		connection: ClientConnection,
-		requestedId: string | undefined,
-		session: { cwd: string; mcpServers: McpServerStdio[] },
-		startup: { cancellationSignal: AbortSignal; stopWaitingOnCancel: boolean },
-		agentInfo: AcpAgentInfo | null | undefined,
-	) {
-		const { harness } = this.options;
-		const existingArchive = requestedId
-			? await this.hasTranscript(acpTranscriptPath(harness, requestedId))
-			: false;
-		const canResume = this.capabilities?.sessionCapabilities?.resume != null;
-		// This adapter keeps loadable sessions in the current process only.
-		const processLocalLoad =
-			agentInfo?.name === "deepagents-acp" && agentInfo.version === "0.0.1";
-		const canLoad =
-			this.capabilities?.loadSession === true && !processLocalLoad;
-		startup.cancellationSignal.throwIfAborted();
-		let state: LoadSessionResponse | undefined;
-		let sessionId: unknown = requestedId;
-		if (!requestedId) {
-			const opened = await connection.agent.request<NewSessionResponse>(
-				"session/new",
-				session,
-				startup,
-			);
-			sessionId = opened?.sessionId;
-			state = opened;
-		} else {
-			if (!canResume && processLocalLoad)
-				throw new Error(
-					"This DeepAgents adapter keeps sessions in memory and cannot reopen them after restart",
-				);
-			if (!canResume && !canLoad)
-				throw new Error(
-					`${harness} does not advertise ACP session resume or load`,
-				);
-			const loads = canLoad && (!existingArchive || !canResume);
-			if (loads && !existingArchive) {
-				const path = acpTranscriptPath(harness, requestedId);
-				await ensureDir(dirname(path));
-				const staged = `${path}.${randomUUID()}.tmp`;
-				this.rootReplay = {
-					replay: {
-						path: staged,
-						media: new AcpMediaWriter(path, "replay", MAX_REPLAY_ARCHIVE_BYTES),
-						fd: openSync(staged, "ax", 0o600),
-						bytes: 0,
-						partial: false,
-						full: false,
-						tools: new AcpToolResults(MAX_TEXT),
-					},
-					cancelled: false,
-					delivered: true,
-					printed: false,
-					permissions: new Map(),
-				};
-				this.readingRootReplay = true;
-			}
-			try {
-				state = await connection.agent.request<LoadSessionResponse>(
-					loads ? "session/load" : "session/resume",
-					{ ...session, sessionId: requestedId },
-					startup,
-				);
-			} finally {
-				this.readingRootReplay = false;
-			}
-			if (
-				state &&
-				typeof state === "object" &&
-				"sessionId" in state &&
-				state.sessionId !== requestedId
-			)
-				throw new Error(
-					`${harness} returned a different session ID while reopening the conversation`,
-				);
-		}
-		if (
-			typeof sessionId !== "string" ||
-			!sessionId ||
-			sessionId.length > 200 ||
-			// Registry escapes "/" as "%2F"; block pre-escaped IDs from aliasing another session.
-			sessionId.includes("%2F") ||
-			/\p{Cc}/u.test(sessionId)
-		)
-			throw new Error("ACP returned an invalid session ID");
-		return { sessionId, state, canResume, canLoad };
-	}
-
 	async start(
 		stream: Stream | { open(app: ClientApp): ClientConnection },
 		pid: number,
 		stopSignal: AbortSignal,
-		mcpServers: McpServerStdio[],
+		mcp: McpServerStdio[],
 	) {
-		const {
-			harness,
-			cwd,
-			sessionId: requestedId,
-			settings,
-			name,
-		} = this.options;
-		const connection =
+		const { harness, cwd, sessionId: reqId, settings, name } = this.options;
+		const conn =
 			"open" in stream ? stream.open(this.app) : this.app.connect(stream);
-		this.connection = connection;
+		this.connection = conn;
 		const startup = {
 			cancellationSignal: AbortSignal.any([
 				stopSignal,
-				AbortSignal.timeout(SETUP_TIMEOUT_MS),
+				AbortSignal.timeout(SETUP_MS),
 			]),
 			stopWaitingOnCancel: true,
 		};
-		const initialized = await connection.agent.request(
+		const init = await conn.agent.request(
 			"initialize",
 			{
-				protocolVersion: ACP_PROTOCOL_VERSION,
+				protocolVersion: ACP_VER,
 				clientCapabilities: {
 					session: { compaction: {}, notices: {} },
 					plan: {},
@@ -819,162 +681,120 @@ class Bridge {
 			},
 			startup,
 		);
-		if (initialized.protocolVersion !== ACP_PROTOCOL_VERSION)
+		if (init.protocolVersion !== ACP_VER)
 			throw new Error(
-				`Unsupported ACP protocol version ${initialized.protocolVersion}`,
+				`Unsupported ACP protocol version ${init.protocolVersion}`,
 			);
-		this.capabilities = initialized.agentCapabilities;
-		this.initCapabilities(initialized.agentInfo, this.capabilities);
-		this.steeringProtocol = this.kap
-			? "host-owned"
-			: acpSteeringProtocol(initialized);
-		const { sessionId, state, canResume, canLoad } = await this.openSession(
-			connection,
-			requestedId,
-			{ cwd, mcpServers },
+		this.capabilities = init.agentCapabilities;
+		ADAPTERS[harness]?.init?.(this, init.agentInfo, this.capabilities);
+		this.steeringProtocol = this.kap ? "host-owned" : acpSteeringProtocol(init);
+
+		const opened = await openAcpSession(
+			conn,
+			harness,
+			reqId,
+			this.capabilities,
+			{ cwd, mcpServers: mcp },
 			startup,
-			initialized.agentInfo,
+			init.agentInfo,
 		);
-		const path = acpTranscriptPath(harness, sessionId);
-		if (!requestedId && settings)
-			await this.checkArchivePaths(
-				[
-					path,
-					acpUsagePath(path),
-					acpChildrenIndexPath(path),
-					acpImageDirectory(path),
-				],
-				sessionId,
-			);
-		this.sessionId = sessionId;
-		if (initialized.agentInfo?.name === "pi-acp")
-			this.piSteering?.bind(sessionId);
+		const { sessionId: sid, state, canResume, canLoad } = opened;
+		if (opened.rootReplay) {
+			this.rootReplay = opened.rootReplay;
+			this.readingRootReplay = true;
+		}
+		const path = acpTranscriptPath(harness, sid);
+		const clearId = () => {
+			this.sessionId = undefined;
+		};
+		if (!reqId && settings) {
+			const archive = [
+				path,
+				acpUsagePath(path),
+				acpChildrenIndexPath(path),
+				acpImageDirectory(path),
+			];
+			await checkArchivePaths(harness, archive, sid, clearId);
+		}
+		this.sessionId = sid;
+		if (init.agentInfo?.name === "pi-acp") this.piSteering?.bind(sid);
 
 		this.controls.install(state);
-		await this.configureStartup(
-			connection,
-			sessionId,
-			startup.cancellationSignal,
-		);
+		if (settings) {
+			this.setup.consumeStartupConfig(sid, (u) => this.controls.update(u));
+			this.startupConfig = true;
+			for (const kind of ["model", "effort"] as const) {
+				const target = settings[kind];
+				if (target === undefined) continue;
+				startup.cancellationSignal.throwIfAborted();
+				const res = await this.controls.select(conn.agent, sid, target, kind);
+				if (res.result !== "ok")
+					throw new Error(
+						`Could not confirm launch ${kind}: ${res.detail ?? "provider refused the setting"}`,
+					);
+			}
+			this.checkLaunchSettings();
+		}
 		const git = await gitInfoAsync(cwd, { lane: "user" });
 		this.checkLaunchSettings();
 		await ensureDir(dirname(path));
 		stopSignal.throwIfAborted();
-		if (!requestedId)
-			this.transcript = await this.claimTranscript(path, sessionId, stopSignal);
+		if (!reqId)
+			this.transcript = await claimTranscript(
+				harness,
+				path,
+				sid,
+				stopSignal,
+				() => this.checkLaunchSettings(),
+				clearId,
+			);
 		this.media = new AcpMediaWriter(path);
 		this.children = new AcpChildren(
 			harness,
-			sessionId,
+			sid,
 			() => {
 				if (!this.ready || this.stopping) return;
 				this.refreshCapabilities();
 				this.notify("acp.children", {});
 			},
-			requestedId ? await readAcpChildren(harness, sessionId) : undefined,
+			reqId ? await readAcpChildren(harness, sid) : undefined,
 			this.media,
 		);
-		const agentName = initialized.agentInfo?.name;
-		const agentVersion = initialized.agentInfo?.version;
-		const bindAddressed = (
-			servers: McpServerStdio[],
-			hostOwned: boolean,
-			resident: boolean,
-		) =>
-			(this.addressedChildren = new AcpAddressedChildren(
-				sessionId,
-				this.children!,
-				connection,
-				cwd,
-				servers,
-				hostOwned,
-				resident,
-			));
-		if (
-			harness === "opencode" &&
-			agentName === "OpenCode" &&
-			this.capabilities?._meta?.[OPENCODE_CHILD_UPDATES] === true &&
-			canResume
-		)
-			bindAddressed(mcpServers, this.steeringProtocol === "host-owned", false);
-		if (
-			harness === "goose" &&
-			agentName === "goose" &&
-			(agentVersion === "1.61.0" || agentVersion === "1.61.1")
-		) {
-			const { GooseDelegates } = await import("./goose-delegates.ts");
-			const addressed = bindAddressed([], false, true);
-			this.gooseDelegates = new GooseDelegates(
-				sessionId,
-				cwd,
-				(parent, id, title) => addressed.registerResident(parent, id, title),
-			);
-		}
-		this.providerTurnUsage = supportsAcpTurnUsage(harness, agentName ?? "");
-		if (harness === "mistral-vibe") {
-			this.providerTurnUsage &&= agentVersion === "3.1.5";
-			if (this.providerTurnUsage) this.vibeUsage = new VibeAcpUsage();
-			if (
-				this.providerTurnUsage &&
-				initialized._meta?.[VIBE_CHILD_HISTORY] === true
-			) {
-				const { AcpChildReplay } = await import("./acp-child-replay.ts");
-				this.vibeChildren = new AcpChildReplay(
-					join(dirname(this.identityPath), "vibe-child-history.db"),
-				);
-				if (requestedId)
-					await this.vibeChildren.index("mistral-vibe", sessionId, stopSignal);
-			}
-		}
-		const usageSession = { harness, sessionId };
-		const previousUsage = requestedId ? await loadAcpUsage(usageSession) : null;
-		this.usageObserved = !!(previousUsage?.context || previousUsage?.cost);
-		this.usageWriter = new AcpUsageWriter(usageSession, () => {
+		const agentName = init.agentInfo?.name ?? "";
+		this.providerTurnUsage = supportsAcpTurnUsage(harness, agentName);
+		const bound = await ADAPTERS[harness]?.bind?.(this, {
+			init,
+			sid,
+			reqId,
+			cwd,
+			mcp,
+			canResume,
+			signal: stopSignal,
+		});
+		const prevUsage = reqId
+			? await loadAcpUsage({ harness, sessionId: sid })
+			: null;
+		this.usageObserved = !!(prevUsage?.context || prevUsage?.cost);
+		this.usageWriter = new AcpUsageWriter({ harness, sessionId: sid }, () => {
 			if (this.usageObserved || this.stopping) return;
 			this.usageObserved = true;
 			this.refreshCapabilities();
 		});
-		if (requestedId) this.checkLaunchSettings();
-		// A disabled or unrecognized Kilo plugin cannot retain a bootstrap secret once models can run.
-		const kiloScoped =
-			harness === "kilo" &&
-			!!this.toolScopes &&
-			(await rm(join(dirname(this.identityPath), "plugin-key")).then(
-				() => false,
-				(e: NodeJS.ErrnoException) => e.code === "ENOENT",
-			));
-		if (
-			kiloScoped &&
-			canResume &&
-			agentName === "Kilo" &&
-			agentVersion === "7.8.38"
-		)
-			bindAddressed(mcpServers, false, true);
-		if (this.qwenScopes) {
-			if (agentName === "qwen-code" && versionAtLeast(agentVersion, [0, 29, 1]))
-				await this.qwenScopes.bind(sessionId, this.children);
-			else {
-				await this.qwenScopes.retireBootstrap();
-				this.qwenScopes.close();
-				this.qwenScopes = undefined;
-			}
-		}
+		if (reqId) this.checkLaunchSettings();
 		const hasToolScope =
 			!!this.toolScopes &&
-			(agentName === "@agentclientprotocol/claude-agent-acp" ||
-				this.antigravityPromptSteering ||
-				!!this.qwenScopes ||
-				(kiloScoped && agentName === "Kilo") ||
-				(!!this.addressedChildren && !this.gooseDelegates));
+			(bound === true ||
+				agentName === "@agentclientprotocol/claude-agent-acp" ||
+				this.antigravityPromptSteering);
 		this.registration = {
 			harness,
-			sessionId,
+			sessionId: sid,
 			pid,
 			cwd,
 			project: git.project,
 			branch: git.branch,
 			tags: [...autoTags(harness, git), ...envTags()],
-			...(name ? { name } : {}),
+			...(name && { name }),
 			role: "extension",
 			model: this.controls.model,
 			meta: {
@@ -984,10 +804,10 @@ class Bridge {
 					(harness === "pi"
 						? { acpPiOwner: this.steerOwner }
 						: { acpSteerOwner: this.steerOwner })),
-				acpResume: canResume || canLoad ? "1" : "0",
+				acpResume: bit(canResume || canLoad),
 				...(hasToolScope && { acpToolScope: "1" }),
 				acpQuestions: "1",
-				acpImage: this.capabilities?.promptCapabilities?.image ? "1" : "0",
+				acpImage: bit(this.capabilities?.promptCapabilities?.image),
 				...this.runtimeMeta(),
 			},
 		};
@@ -995,247 +815,73 @@ class Bridge {
 		await this.connectDaemon();
 		delete this.registration.name;
 		stopSignal.throwIfAborted();
-		if (requestedId) await this.openLoadedTranscript(path, stopSignal);
-		const pendingPath = `${this.identityPath}.tmp`;
-		await writeFile(pendingPath, JSON.stringify(this.registration), {
-			mode: 0o600,
-		});
-		await rename(pendingPath, this.identityPath);
+		if (reqId) {
+			if (this.rootReplay) this.writeBlock(this.rootReplay);
+			this.transcript = await openLoadedTranscript(
+				this.options,
+				path,
+				stopSignal,
+				this.rootReplay?.replay,
+			);
+			await this.dropReplay();
+		}
+		const tmp = `${this.identityPath}.tmp`;
+		await writeFile(tmp, JSON.stringify(this.registration), { mode: 0o600 });
+		await rename(tmp, this.identityPath);
 		this.ready = true;
-		await this.kiloEvents?.bind(sessionId, this.children, !!requestedId);
+		await this.kiloEvents?.bind(sid, this.children, !!reqId);
 		this.children.persist();
-		this.applySetupUpdates(sessionId);
-		if (requestedId && this.vibeChildren) {
-			void connection.agent
+		this.applySetupUpdates(sid);
+		if (reqId && this.vibeChildren) {
+			void conn.agent
 				.request(
 					VIBE_CHILD_RESTORE_METHOD,
-					{ sessionId },
+					{ sessionId: sid },
 					{ cancellationSignal: stopSignal, stopWaitingOnCancel: true },
 				)
-				.catch((error) => {
-					if (!this.stopping)
-						console.error("Could not restore Vibe child history", error);
-				});
+				.catch(
+					(e) =>
+						!this.stopping &&
+						console.error("Could not restore Vibe child history", e),
+				);
 		}
 		this.finishStartup();
 		this.refreshCapabilities();
 		void this.commands.refresh().then(() => this.refreshCapabilities());
 		this.drainQueue();
-		return { sessionId, connection };
+		return { sessionId: sid, connection: conn };
 	}
 
-	private async hasTranscript(path: string) {
-		const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
-			if (error.code === "ENOENT") return null;
-			throw error;
-		});
-		if (info && !info.isFile()) throw new Error("Invalid ACP transcript file");
-		return info !== null;
-	}
-
-	private async openLoadedTranscript(path: string, signal: AbortSignal) {
-		const turn = this.rootReplay;
-		if (turn) {
-			const { replay } = turn;
-			if (replay.error) throw replay.error;
-			this.writeBlock(turn);
-			if (replay.partial || replay.partialChildren)
-				this.record(
-					{
-						role: "system",
-						kind: "system",
-						text: "Provider history is partial. Some entries exceeded Pulsar’s replay size limits.",
-					},
-					replay,
-					true,
-				);
-			if (
-				!replay.partial &&
-				this.options.harness === "antigravity" &&
-				this.options.sessionId
-			) {
-				const { restoreAntigravityReplayMedia } = await import(
-					"./antigravity-replay-media.ts"
-				);
-				await restoreAntigravityReplayMedia(
-					this.options.sessionId,
-					replay.path,
-					replay.bytes,
-					MAX_REPLAY_ARCHIVE_BYTES,
-					replay.media,
-					this.options.env?.HOME,
-				);
-			}
-			// Never replace an archive that appeared during provider startup.
-			signal.throwIfAborted();
-			try {
-				await link(replay.path, path);
-				replay.published = true;
-				for (const location of replay.childEditLocations ?? [])
-					indexChildEdit(path, location);
-			} catch (error) {
-				if (
-					(error as NodeJS.ErrnoException).code !== "EEXIST" ||
-					!(await this.hasTranscript(path))
-				)
-					throw error;
-			}
-			await this.discardRootReplay();
-		}
-		this.transcript = openSync(path, "a", 0o600);
-	}
-
-	private async discardRootReplay() {
-		const replay = this.rootReplay?.replay;
+	private async dropReplay() {
+		const r = this.rootReplay?.replay;
 		this.rootReplay = undefined;
-		if (!replay) return;
-		try {
-			closeSync(replay.fd);
-		} finally {
-			try {
-				if (!replay.published) replay.media.discardStage();
-			} finally {
-				await rm(replay.path, { force: true });
-			}
-		}
-	}
-
-	private async claimTranscript(
-		path: string,
-		sessionId: string,
-		stopSignal: AbortSignal,
-	) {
-		await this.checkArchivePaths(
-			[acpUsagePath(path), acpChildrenIndexPath(path), acpImageDirectory(path)],
-			sessionId,
-		);
-		stopSignal.throwIfAborted();
-		this.checkLaunchSettings();
-		// The transcript reserves the identity before registration. A failed
-		// registration can have an uncertain outcome, so keep the claim.
-		try {
-			return openSync(path, "ax", 0o600);
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-			throw await this.reusedSessionId(sessionId);
-		}
-	}
-
-	private async checkArchivePaths(paths: string[], sessionId: string) {
-		for (const path of paths) {
-			try {
-				await lstat(path);
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-				throw error;
-			}
-			throw await this.reusedSessionId(sessionId);
-		}
-	}
-
-	private async reusedSessionId(sessionId: string) {
-		this.sessionId = undefined;
-		const { harness } = this.options;
-		const client = new DaemonClient();
-		try {
-			await client.connect(false);
-			await client.call(
-				"hello",
-				{ protocol: PROTOCOL_VERSION, registration: { role: "cli" } },
-				1000,
-			);
-			const live = (
-				await client.call<PublicAgent[]>(
-					"list",
-					{ selector: `harness=${harness}` },
-					1000,
-				)
-			).find(
-				(agent) => agent.harness === harness && agent.sessionId === sessionId,
-			);
-			if (live)
-				return new RpcError(
-					"session_claimed",
-					`${live.id} is live in another process; a client may only speak as its own session`,
-				);
-		} catch {
-		} finally {
-			client.close();
-		}
-		return new RpcError(
-			"session_claimed",
-			`ACP returned a session ID that Pulsar has already recorded for ${harness}: ${sessionId}. Reopen the saved conversation with --resume if intended.`,
-		);
-	}
-
-	private async configureStartup(
-		connection: ClientConnection,
-		sessionId: string,
-		signal: AbortSignal,
-	) {
-		const settings = this.options.settings;
-		if (!settings) return;
-		for (const pending of this.setupUpdates.splice(0)) {
-			if (
-				pending.sessionId === sessionId &&
-				pending.update.sessionUpdate === "config_option_update"
-			) {
-				this.setupBudget.metadata.count = Math.max(
-					0,
-					this.setupBudget.metadata.count - 1,
-				);
-				this.setupBudget.metadata.bytes = Math.max(
-					0,
-					this.setupBudget.metadata.bytes -
-						Buffer.byteLength(JSON.stringify(pending.update)),
-				);
-				this.controls.update(pending.update);
-			} else this.setupUpdates.push(pending);
-		}
-		this.startupConfig = true;
-		for (const kind of ["model", "effort"] as const) {
-			const target = settings[kind];
-			if (target === undefined) continue;
-			signal.throwIfAborted();
-			const result = await this.controls.select(
-				connection.agent,
-				sessionId,
-				target,
-				kind,
-			);
-			if (result.result !== "ok")
-				throw new Error(
-					`Could not confirm launch ${kind}: ${result.detail ?? "provider refused the setting"}`,
-				);
-		}
-		this.checkLaunchSettings();
+		this.readingRootReplay = false;
+		await discardRootReplay(r);
 	}
 
 	private async connectDaemon() {
-		await this.daemon.connect(true);
-		if (this.stopping) {
-			this.daemon.close();
-			return;
-		}
+		const d = this.daemon;
+		await d.connect(true);
+		if (this.stopping) return d.close();
 		try {
-			await this.daemon.call("hello", {
+			await d.call("hello", {
 				protocol: PROTOCOL_VERSION,
 				version: VERSION,
 				registration: this.registration,
 			});
 			this.ownsSession = true;
-			await this.daemon.call("set_status", {
+			await d.call("set_status", {
 				status: this.turn || this.steering ? "busy" : "idle",
 			});
 			await this.sendingUsage;
-			this.usageConnectionReady = true;
+			this.usageReady = true;
 			this.flushTurnUsage();
 			await Promise.all(
 				[...this.receipts.keys()].map((id) => this.flushReceipt(id)),
 			);
-		} catch (error) {
-			this.daemon.close();
-			throw error;
+		} catch (e) {
+			d.close();
+			throw e;
 		}
 		this.retryMs = 500;
 	}
@@ -1259,13 +905,14 @@ class Bridge {
 			void this.daemon.call(method, params).catch(() => {});
 	}
 
+	private setStatus(busy: boolean) {
+		this.notify("set_status", { status: busy ? "busy" : "idle" });
+	}
+
 	private recordTurnUsage(value: unknown) {
 		if (!this.providerTurnUsage) return;
 		const usage = acpTurnUsage(this.options.harness, value);
-		if (!usage) return;
-		// Keep a bounded backlog across a daemon reconnect. Delivery is
-		// idempotent if the daemon committed before its reply was lost.
-		if (this.usageTurns.length >= 256) return;
+		if (!usage || this.usageTurns.length >= 256) return;
 		this.usageTurns.push({ id: randomUUID(), at: Date.now(), usage });
 		this.flushTurnUsage();
 	}
@@ -1274,10 +921,8 @@ class Bridge {
 		if (this.sendingUsage || !this.daemon.connected || !this.usageTurns.length)
 			return;
 		this.sendingUsage = (async () => {
-			while (this.usageConnectionReady) {
-				const next = this.usageTurns[0];
-				if (!next) break;
-				await this.daemon.call("acp.usage.turn", next, 4000);
+			while (this.usageReady && this.usageTurns[0]) {
+				await this.daemon.call("acp.usage.turn", this.usageTurns[0], 4000);
 				this.usageTurns.shift();
 				if (!this.usageObserved) {
 					this.usageObserved = true;
@@ -1286,12 +931,10 @@ class Bridge {
 			}
 		})()
 			.catch(() => {})
-			.finally(() => {
-				this.sendingUsage = undefined;
-			});
+			.finally(() => (this.sendingUsage = undefined));
 	}
 
-	private receipt(
+	receipt(
 		messageId: string,
 		accepted: boolean,
 		reason?: string,
@@ -1312,14 +955,14 @@ class Bridge {
 		);
 	}
 
-	private unconfirmedHandoff(messageId: string, reason: string) {
+	unconfirmedHandoff(messageId: string, reason: string) {
 		this.saveReceipt(messageId, {
 			method: "msg.nack",
 			params: { messageId, reason, unconfirmed: true },
 		});
 	}
 
-	private saveReceipt(messageId: string, receipt: ReceiptUpdate) {
+	saveReceipt(messageId: string, receipt: Receipt) {
 		if (this.receipts.size >= MAX_RECEIPTS) {
 			const oldest = this.receipts.keys().next().value;
 			if (oldest) this.receipts.delete(oldest);
@@ -1329,9 +972,9 @@ class Bridge {
 	}
 
 	private async flushReceipt(id: string) {
-		const receipt = this.receipts.get(id);
+		const r = this.receipts.get(id);
 		if (
-			!receipt ||
+			!r ||
 			!this.daemon.connected ||
 			this.flushingReceipts.has(id) ||
 			this.flushingReceipts.size >= MAX_RECEIPTS
@@ -1339,25 +982,24 @@ class Bridge {
 			return;
 		this.flushingReceipts.add(id);
 		try {
-			await this.daemon.call(receipt.method, receipt.params, 4000);
-			if (this.receipts.get(id) === receipt) this.receipts.delete(id);
+			await this.daemon.call(r.method, r.params, 4000);
+			if (this.receipts.get(id) === r) this.receipts.delete(id);
 		} catch {
-			// A reconnect retries the receipt if the socket closed before the reply.
 		} finally {
 			this.flushingReceipts.delete(id);
-			if (this.receipts.get(id) !== receipt) {
+			if (this.receipts.get(id) !== r) {
 				const next = [...this.receipts.keys()].find(
-					(key) => !this.flushingReceipts.has(key),
+					(k) => !this.flushingReceipts.has(k),
 				);
 				if (next) void this.flushReceipt(next);
 			}
 		}
 	}
 
-	enqueue(prompt: Prompt) {
+	enqueue(prompt: AcpSteerPrompt) {
 		if (
 			!prompt.text.trim() ||
-			Buffer.byteLength(prompt.text) > MAX_PROMPT_BYTES ||
+			Buffer.byteLength(prompt.text) > MAX_PROMPT ||
 			this.stopping ||
 			this.queue.length >= MAX_QUEUE
 		) {
@@ -1376,7 +1018,7 @@ class Bridge {
 		this.drainQueue();
 	}
 
-	private drainQueue() {
+	drainQueue() {
 		if (
 			!this.ready ||
 			this.stopping ||
@@ -1387,40 +1029,46 @@ class Bridge {
 		)
 			return;
 		const turn = this.turn;
+		const canSteer =
+			this.steeringProtocol ||
+			this.antigravityPromptSteering ||
+			this.piSteering?.canSubmit ||
+			(this.diracSteering && !this.diracInput) ||
+			this.qwenSteering;
 		if (
 			turn?.providerPromptInFlight &&
 			!turn.cancelled &&
-			(this.steeringProtocol ||
-				this.antigravityPromptSteering ||
-				this.piSteering?.canSubmit ||
-				(this.diracSteering && !this.diracInput) ||
-				this.qwenSteering) &&
+			canSteer &&
 			(this.steeringProtocol !== "goose" || turn.gooseRunId)
 		) {
-			const index = this.queue.findIndex(
-				(prompt) =>
-					prompt.urgent &&
-					!(this.piSteering?.ready && prompt.images?.length) &&
+			const idx = this.queue.findIndex(
+				(p) =>
+					p.urgent &&
+					!(this.piSteering?.ready && p.images?.length) &&
 					(!this.diracSteering ||
-						(!prompt.images?.length && diracWhisperText(prompt.text))),
+						(!p.images?.length && diracWhisperText(p.text))),
 			);
-			if (index >= 0) {
-				const host = this.steerHost();
-				const delivery = this.diracSteering
-					? steerDirac(host, index, turn)
-					: this.qwenSteering
-						? steerQwen(host, index, turn)
-						: this.antigravityPromptSteering
-							? steerAntigravity(host, index, turn)
-							: this.piSteering?.canSubmit
-								? steerPi(host, index, turn, this.piSteering)
-								: steerProtocol(host, index, turn);
-				this.steering = delivery.finally(() => {
-					this.steering = undefined;
-					if (!this.turn && !this.queue.length)
-						this.notify("set_status", { status: "idle" });
-					this.drainQueue();
-				});
+			if (idx >= 0) {
+				const routes: Array<[unknown, () => Promise<void>]> = [
+					[this.diracSteering, () => steerDirac(this, idx, turn)],
+					[this.qwenSteering, () => steerQwen(this, idx, turn)],
+					[
+						this.antigravityPromptSteering,
+						() => steerAntigravity(this, idx, turn),
+					],
+					[
+						this.piSteering?.canSubmit,
+						() => steerPi(this, idx, turn, this.piSteering!),
+					],
+					[true, () => steerProtocol(this, idx, turn)],
+				];
+				this.steering = routes
+					.find(([ok]) => ok)![1]()
+					.finally(() => {
+						this.steering = undefined;
+						if (!this.turn && !this.queue.length) this.setStatus(false);
+						this.drainQueue();
+					});
 				return;
 			}
 		}
@@ -1430,71 +1078,9 @@ class Bridge {
 		});
 	}
 
-	private _steerHost?: AcpSteerHost;
-	private steerHost(): AcpSteerHost {
-		if (this._steerHost) return this._steerHost;
-		const self = this;
-		this._steerHost = {
-			get connection() {
-				return self.connection as AcpSteerHost["connection"];
-			},
-			get sessionId() {
-				return self.sessionId;
-			},
-			queue: this.queue,
-			received: this.received,
-			get turn() {
-				return self.turn;
-			},
-			get stopping() {
-				return self.stopping;
-			},
-			options: this.options,
-			get steeringProtocol() {
-				return self.steeringProtocol;
-			},
-			get diracInput() {
-				return self.diracInput;
-			},
-			set diracInput(v) {
-				self.diracInput = v as Bridge["diracInput"];
-			},
-			get qwenInput() {
-				return self.qwenInput;
-			},
-			set qwenInput(v) {
-				self.qwenInput = v as Bridge["qwenInput"];
-			},
-			get qwenSteering() {
-				return self.qwenSteering;
-			},
-			daemon: this.daemon,
-			get vibeUsage() {
-				return self.vibeUsage;
-			},
-			preparePrompt: (prompt) => this.preparePrompt(prompt),
-			recordTurnPrompt: () => this.recordTurnPrompt(this.turn!),
-			writeBlock: () => this.writeBlock(this.turn!),
-			recordPrompt: (prompt) => this.recordPrompt(prompt),
-			recordSteeredPrompt: (owner, prompt) =>
-				this.recordSteeredPrompt(owner as Turn, prompt),
-			receipt: (id, ok, detail, steered, rejected) =>
-				this.receipt(id, ok, detail, steered, rejected),
-			saveReceipt: (id, update) => this.saveReceipt(id, update),
-			unconfirmedHandoff: (id, reason) => this.unconfirmedHandoff(id, reason),
-			refreshCapabilities: () => this.refreshCapabilities(),
-			drainQueue: () => this.drainQueue(),
-			checkDiracWhisper: () => checkDiracWhisper(this.steerHost()),
-			finishDiracWhisper: (phase) =>
-				finishDiracWhisper(this.steerHost(), phase),
-		};
-		return this._steerHost;
-	}
-
 	private async drain() {
-		const connection = this.connection;
-		const sessionId = this.sessionId;
-		if (!connection || !sessionId) return;
+		const { connection: conn, sessionId: sid } = this;
+		if (!conn || !sid) return;
 		while (!this.stopping && !this.steering) {
 			const prompt = this.queue.shift();
 			if (!prompt) return;
@@ -1502,8 +1088,8 @@ class Bridge {
 			if (confirmLaunch) {
 				try {
 					this.checkLaunchSettings();
-				} catch (error) {
-					const detail = (error as Error).message;
+				} catch (err) {
+					const detail = (err as Error).message;
 					console.error(detail);
 					if (prompt.messageId) {
 						this.receipt(prompt.messageId, false, detail, false, true);
@@ -1522,14 +1108,14 @@ class Bridge {
 				permissions: new Map(),
 			};
 			this.turn = turn;
-			this.notify("set_status", { status: "busy" });
+			this.setStatus(true);
 			try {
 				const content = await this.preparePrompt(prompt);
 				if (!prompt.messageId) this.recordTurnPrompt(turn);
 				this.vibeUsage?.begin();
 				turn.providerPromptInFlight = true;
-				const response = connection.agent.request("session/prompt", {
-					sessionId,
+				const response = conn.agent.request("session/prompt", {
+					sessionId: sid,
 					prompt: content,
 				});
 				this.drainQueue();
@@ -1557,27 +1143,24 @@ class Bridge {
 						this.receipt(prompt.messageId, true);
 				}
 				this.writeBlock(turn);
-				if (result.stopReason === "cancelled") {
+				if (result.stopReason === "cancelled")
 					this.record({
 						role: "system",
 						kind: "system",
 						subtype: "interrupted",
 						text: "Turn stopped",
 					});
-				}
-			} catch (error) {
+			} catch (err) {
 				if (turn.providerPromptInFlight) this.vibeUsage?.finish(null);
 				this.writeBlock(turn);
-				const detail = String(error).slice(0, MAX_TEXT);
+				const detail = String(err).slice(0, MAX_TEXT);
 				console.error(detail);
 				this.record({ role: "system", kind: "system", text: detail });
-				// A transport loss or internal provider error can follow acceptance
-				// before the first observable session update. Replaying can send twice.
 				if (
 					prompt.messageId &&
 					turn.providerPromptInFlight &&
 					!turn.delivered &&
-					!refusedPrompt(error, sessionId)
+					!refusedPrompt(err, sid)
 				)
 					this.unconfirmedHandoff(prompt.messageId, detail);
 				else if (prompt.messageId && !(turn.confirmLaunch && turn.delivered))
@@ -1589,41 +1172,43 @@ class Bridge {
 						turn.confirmLaunch,
 					);
 			} finally {
-				turn.providerPromptInFlight = false;
-				turn.stop?.ended();
-				const retained = this.diracInput;
-				if (retained?.turn === turn) {
-					await checkDiracWhisper(this.steerHost());
-					if (this.diracInput === retained) {
-						retained.deadline = setTimeout(async () => {
-							if (this.diracInput !== retained) return;
-							await checkDiracWhisper(this.steerHost());
-							if (this.diracInput === retained)
-								finishDiracWhisper(this.steerHost(), "uncertain");
-						}, SETUP_TIMEOUT_MS);
-						retained.deadline.unref?.();
-					}
-				}
-				if (this.qwenInput) await this.qwenInput.item.finish();
-				this.piSteering?.turnSettled();
-				if (this.antigravityPromptSteering && this.steering) {
-					await this.steering;
-					this.writeBlock(turn);
-				}
-				this.finishPermissions(turn);
-				if (prompt.messageId) this.received.delete(prompt.messageId);
-				this.turn = undefined;
-				if (turn.printed) this.print("\n");
-				if ((!this.queue.length && !this.steering) || this.stopping)
-					this.notify("set_status", { status: "idle" });
-				await this.flushNativeToolMedia();
+				await this.settleTurn(turn, prompt);
 			}
 		}
 	}
 
-	async confirmKimiSend(
-		request: import("./kimi-kap-sender.ts").KimiSendConfirmation,
-	) {
+	private async settleTurn(turn: Turn, prompt: AcpSteerPrompt) {
+		turn.providerPromptInFlight = false;
+		turn.stop?.ended();
+		const retained = this.diracInput;
+		if (retained?.turn === turn) {
+			await checkDiracWhisper(this);
+			if (this.diracInput === retained) {
+				retained.deadline = setTimeout(async () => {
+					if (this.diracInput !== retained) return;
+					await checkDiracWhisper(this);
+					if (this.diracInput === retained)
+						finishDiracWhisper(this, "uncertain");
+				}, SETUP_MS);
+				retained.deadline.unref?.();
+			}
+		}
+		if (this.qwenInput) await this.qwenInput.item.finish();
+		this.piSteering?.turnSettled();
+		if (this.antigravityPromptSteering && this.steering) {
+			await this.steering;
+			this.writeBlock(turn);
+		}
+		for (const c of turn.permissions.values()) c();
+		if (prompt.messageId) this.received.delete(prompt.messageId);
+		this.turn = undefined;
+		if (turn.printed) this.print("\n");
+		if ((!this.queue.length && !this.steering) || this.stopping)
+			this.setStatus(false);
+		await this.flushNativeToolMedia();
+	}
+
+	async confirmKimiSend(request: KimiSendConfirmation) {
 		if (
 			!this.ready ||
 			this.stopping ||
@@ -1634,49 +1219,41 @@ class Bridge {
 		return this.daemon.call("kimi.send.confirm", request);
 	}
 
-	private finishPermissions(turn: Turn) {
-		for (const cancel of turn.permissions.values()) cancel();
-	}
-
-	async cancel(childSessionId?: string): Promise<InterruptResult> {
-		const connection = this.connection;
-		if (!connection) return "not-running";
-		if (childSessionId !== undefined) {
+	async cancel(childId?: string): Promise<InterruptResult> {
+		const conn = this.connection;
+		if (!conn) return "not-running";
+		if (childId !== undefined) {
 			if (this.qwenScopes)
-				return this.qwenScopes.stop(childSessionId, (method, params) =>
-					connection.agent.request(method, params, {
-						cancellationSignal: AbortSignal.timeout(3000),
-						stopWaitingOnCancel: true,
-					}),
+				return this.qwenScopes.stop(childId, (m, p) =>
+					conn.agent.request(m, p, cancelSig(3000)),
 				);
-			if (this.kap && this.children?.announced(childSessionId))
-				return this.kap.stopChild(childSessionId);
+			if (this.kap && this.children?.announced(childId))
+				return this.kap.stopChild(childId);
 			return (
-				this.children?.cancel(childSessionId, async () => {
-					const sent = connection.agent.notify("session/cancel", {
-						sessionId: childSessionId,
+				this.children?.cancel(childId, async () => {
+					const sent = conn.agent.notify("session/cancel", {
+						sessionId: childId,
 					});
-					this.cancelChildInteractions(childSessionId);
+					this.cancelChildInteractions(childId);
 					await sent;
 				}) ?? "not-running"
 			);
 		}
-		const turn = this.turn;
-		const sessionId = this.sessionId;
-		if (!turn || !sessionId || (turn.prompt && !turn.providerPromptInFlight))
+		const { turn, sessionId: sid } = this;
+		if (!turn || !sid || (turn.prompt && !turn.providerPromptInFlight))
 			return "not-running";
 		turn.stop ??= new AcpTurnStop();
 		return turn.stop.send(async () => {
 			turn.cancelled = true;
-			const sent = connection.agent.notify("session/cancel", { sessionId });
+			const sent = conn.agent.notify("session/cancel", { sessionId: sid });
 			void this.qwenInput?.item.finish();
-			this.finishPermissions(turn);
+			for (const c of turn.permissions.values()) c();
 			await sent;
 		});
 	}
 
 	private async permission(
-		request: RequestPermissionRequest,
+		req: RequestPermissionRequest,
 		signal: AbortSignal,
 	): Promise<RequestPermissionResponse> {
 		const cancelled = { outcome: { outcome: "cancelled" } } as const;
@@ -1685,79 +1262,73 @@ class Bridge {
 		});
 		if (
 			signal.aborted ||
-			new Set(request.options.map((o) => o.optionId)).size !==
-				request.options.length
+			new Set(req.options.map((o) => o.optionId)).size !== req.options.length
 		)
 			return cancelled;
-		const allowOnce = request.options.find((o) => o.kind === "allow_once");
-		const allowAlways = request.options.find((o) => o.kind === "allow_always");
-		const allow = allowOnce ?? allowAlways;
-		const deny = request.options.find((o) => o.kind === "reject_once");
+		const opt = (k: string) => req.options.find((o) => o.kind === k);
+		const allowAlways = opt("allow_always");
+		const allow = opt("allow_once") ?? allowAlways;
+		const deny = opt("reject_once");
 		const { harness } = this.options;
 		const owner =
-			harness === "antigravity" && request.sessionId === this.sessionId
-				? antigravityPermissionChild(request.toolCall.toolCallId)
+			harness === "antigravity" && req.sessionId === this.sessionId
+				? antigravityPermissionChild(req.toolCall.toolCallId)
 				: undefined;
 		const child = owner !== this.sessionId ? owner : undefined;
-		// Daemon rechecks child against live parent before issuing an approval.
 		const turn = this.turnForInteraction(
-			child ?? request.sessionId,
+			child ?? req.sessionId,
 			child !== undefined,
 		);
 		if (!turn) return cancelled;
 		this.confirmDelivery(turn);
 		if (
 			harness === "antigravity" &&
-			request.toolCall.toolCallId.startsWith("interaction_")
+			req.toolCall.toolCallId.startsWith("interaction_")
 		) {
-			const question = antigravityQuestion(request);
-			if (!question) return cancelled;
-			const answer = await this.interaction(turn, signal, {
+			const q = antigravityQuestion(req);
+			if (!q) return cancelled;
+			const ans = await this.interaction(turn, signal, {
 				kind: "question",
 				tool: "Antigravity question",
-				prompt: question.prompt,
+				prompt: q.prompt,
 			});
-			const selected =
-				answer?.answer?.kind === "question"
-					? question.answer(answer.answer.answers)
+			const chosen =
+				ans?.answer?.kind === "question"
+					? q.answer(ans.answer.answers)
 					: undefined;
-			return selected ? select(selected) : cancelled;
+			return chosen ? select(chosen) : cancelled;
 		}
 		if (
 			harness === "codex" &&
-			request.toolCall.toolCallId.startsWith("plan-review:")
+			req.toolCall.toolCallId.startsWith("plan-review:")
 		) {
-			const prompt = codexAcpPlan(request);
+			const prompt = codexAcpPlan(req);
 			if (!prompt) return cancelled;
-			const result = await this.interaction(turn, signal, {
+			const res = await this.interaction(turn, signal, {
 				kind: "plan",
 				tool: "plan_review",
 				prompt,
 			});
-			if (signal.aborted || turn.cancelled) return cancelled;
-			return result?.answer?.kind === "plan"
-				? select(result.answer.choice)
+			return !signal.aborted && !turn.cancelled && res?.answer?.kind === "plan"
+				? select(res.answer.choice)
 				: cancelled;
 		}
 		const pending = turn.childSessionId
 			? this.children?.permissionInput(
 					turn.childSessionId,
-					request.toolCall.toolCallId,
+					req.toolCall.toolCallId,
 				)
 			: this.tools.permissionInput(
-					request.toolCall.toolCallId,
+					req.toolCall.toolCallId,
 					turn.permissionScope,
 				);
-		const args = permissionArguments(request.toolCall) ?? pending?.input;
-		const protocolKind = request.toolCall.kind ?? pending?.kind;
+		const args = permissionArguments(req.toolCall) ?? pending?.input;
+		const protocolKind = req.toolCall.kind ?? pending?.kind;
 		if (!allow || args == null) return deny ? select(deny.optionId) : cancelled;
-		const result = await this.interaction(turn, signal, {
+		const res = await this.interaction(turn, signal, {
 			kind: "permission",
 			tool:
-				request.toolCall.title ??
-				pending?.title ??
-				request.toolCall.kind ??
-				"ACP tool",
+				req.toolCall.title ?? pending?.title ?? req.toolCall.kind ?? "ACP tool",
 			sessionRules: allowAlways ? [allowAlways.name] : null,
 			input: {
 				arguments: args,
@@ -1766,31 +1337,30 @@ class Bridge {
 			},
 		});
 		if (signal.aborted || turn.cancelled) return cancelled;
-		if (result?.decision === "allow-session" && allowAlways)
+		if (res?.decision === "allow-session" && allowAlways)
 			return select(allowAlways.optionId);
-		if (result?.decision === "allow-once") return select(allow.optionId);
+		if (res?.decision === "allow-once") return select(allow.optionId);
 		return deny ? select(deny.optionId) : cancelled;
 	}
 
 	private async elicitation(
-		request: CreateElicitationRequest,
+		req: CreateElicitationRequest,
 		signal: AbortSignal,
 	): Promise<CreateElicitationResponse> {
-		if (!("sessionId" in request)) return { action: "cancel" };
-		const form = elicitationQuestions(request);
-		if (!form) return { action: "cancel" };
-		const turn = this.turnForInteraction(request.sessionId);
-		if (!turn) return { action: "cancel" };
+		if (!("sessionId" in req)) return { action: "cancel" };
+		const form = elicitationQuestions(req);
+		const turn = form ? this.turnForInteraction(req.sessionId) : undefined;
+		if (!form || !turn) return { action: "cancel" };
 		this.confirmDelivery(turn);
-		const answer = await this.interaction(turn, signal, {
+		const ans = await this.interaction(turn, signal, {
 			kind: "question",
 			tool: "ACP question",
 			prompt: form.prompt,
 		});
-		if (answer?.answer?.kind === "cancel") return { action: "decline" };
+		if (ans?.answer?.kind === "cancel") return { action: "decline" };
 		const content =
-			answer?.answer?.kind === "question"
-				? form.answer(answer.answer.answers)
+			ans?.answer?.kind === "question"
+				? form.answer(ans.answer.answers)
 				: undefined;
 		return content ? { action: "accept", content } : { action: "cancel" };
 	}
@@ -1801,12 +1371,15 @@ class Bridge {
 		request: Pick<InteractionRequest, "kind" | "tool"> &
 			Partial<Pick<InteractionRequest, "input" | "prompt" | "sessionRules">>,
 	): Promise<InteractionResult | null> {
+		const childCount = [...this.childInteractions.values()].reduce(
+			(n, t) => n + t.permissions.size,
+			0,
+		);
 		if (
 			signal.aborted ||
 			!this.daemon.connected ||
-			turn.permissions.size >= MAX_PERMISSION_REQUESTS ||
-			(turn.childSessionId &&
-				this.childPermissionCount() >= MAX_PERMISSION_REQUESTS)
+			turn.permissions.size >= MAX_PERMS ||
+			(turn.childSessionId && childCount >= MAX_PERMS)
 		)
 			return null;
 		const ref = randomUUID();
@@ -1826,22 +1399,17 @@ class Bridge {
 		try {
 			if (turn.childSessionId) await this.children?.flush();
 			if (signal.aborted || turn.cancelled || this.stopping) return null;
-			const result = await Promise.race([
+			const res = await Promise.race([
 				stopped,
 				this.daemon
 					.call<{ result: InteractionResult | null }>(
 						"interaction.ask",
-						{
-							ref,
-							...scope,
-							...request,
-							timeoutMs: PERMISSION_TIMEOUT_MS,
-						},
-						PERMISSION_TIMEOUT_MS + 1000,
+						{ ref, ...scope, ...request, timeoutMs: PERM_MS },
+						PERM_MS + 1000,
 					)
 					.catch(() => null),
 			]);
-			return turn.cancelled ? null : (result?.result ?? null);
+			return turn.cancelled ? null : (res?.result ?? null);
 		} finally {
 			signal.removeEventListener("abort", cancel);
 			turn.permissions.delete(ref);
@@ -1852,166 +1420,35 @@ class Bridge {
 				)
 					this.childInteractions.delete(turn.childSessionId);
 			} else if (!turn.prompt && this.detachedSettled && !turn.permissions.size)
-				setImmediate(() => {
-					if (this.detachedSettled && !turn.permissions.size)
-						this.finishDetached(turn);
-				});
-		}
-	}
-
-	private bufferSetupUpdate(sessionId: string, raw: SessionUpdate) {
-		let pendingMediaBytes = 0;
-		const update = acpTranscriptUpdate(raw, (encoded) => {
-			// Only bounded child and peer payloads wait in memory for ownership checks.
-			// Root replay stages media directly beside the verified transcript.
-			if (
-				(sessionId === this.options.sessionId &&
-					raw.sessionUpdate !== "session_message" &&
-					raw.sessionUpdate !== "session_message_chunk") ||
-				encoded.length + pendingMediaBytes + this.bufferedMediaBytes >
-					MAX_SETUP_NOTIFICATION_BYTES / 2
-			)
-				return false;
-			pendingMediaBytes += encoded.length;
-			return true;
-		});
-		let budget = this.setupBudget.history;
-		let key: string | undefined;
-		switch (update.sessionUpdate) {
-			case "available_commands_update":
-			case "config_option_update":
-			case "current_mode_update":
-			case "session_info_update":
-			case "usage_update":
-				budget = this.setupBudget.metadata;
-				break;
-			case "agent_message_chunk":
-			case "agent_thought_chunk":
-			case "user_message_chunk":
-			case "tool_call":
-			case "tool_call_update":
-				if (sessionId === this.options.sessionId) {
-					const turn = this.rootReplay;
-					if (!this.readingRootReplay || !turn) return;
-					const { replay } = turn;
-					if (replay.error || replay.full) return;
-					try {
-						if (
-							Buffer.byteLength(JSON.stringify(update)) >
-							MAX_SETUP_NOTIFICATION_BYTES
-						) {
-							this.flushBlock(turn);
-							replay.partial = true;
-						} else {
-							const attachment =
-								"content" in raw &&
-								(raw.sessionUpdate === "user_message_chunk" ||
-									raw.sessionUpdate === "agent_thought_chunk" ||
-									raw.sessionUpdate === "agent_message_chunk")
-									? replay.media.save(raw.content)
-									: null;
-							const toolMedia =
-								raw.sessionUpdate === "tool_call" ||
-								raw.sessionUpdate === "tool_call_update"
-									? acpToolMedia(raw, replay.media)
-									: undefined;
-							this.update(turn, update, attachment, toolMedia);
-						}
-					} catch (error) {
-						replay.error = replayError(error);
-					}
-					return;
-				}
-				break;
-			case "plan":
-			case "plan_update":
-			case "plan_removed": {
-				budget = this.setupBudget.plans;
-				key = planKey(sessionId, update);
-				const index = this.setupUpdates.findIndex(
-					(item) => item.plan?.key === key,
+				setImmediate(
+					() =>
+						this.detachedSettled &&
+						!turn.permissions.size &&
+						this.finishDetached(turn),
 				);
-				if (index >= 0) {
-					budget.count--;
-					budget.bytes -= this.setupUpdates[index]!.plan!.bytes;
-					this.setupUpdates.splice(index, 1);
-				}
-				break;
-			}
-			case "compaction_update":
-			case "compaction_summary_chunk": {
-				const turn = this.rootReplay;
-				if (sessionId !== this.options.sessionId) break;
-				if (
-					this.readingRootReplay &&
-					turn &&
-					!turn.replay.error &&
-					!turn.replay.full
-				) {
-					try {
-						this.recordCompaction(sessionId, update, turn);
-					} catch (error) {
-						turn.replay.error = replayError(error);
-					}
-				}
-				return;
-			}
-			case "notice":
-			case "subagent_update":
-			case "session_message":
-			case "session_message_chunk":
-				break;
-			default:
-				return;
 		}
-		const bytes = Buffer.byteLength(JSON.stringify(update));
-		if (
-			budget.count >= 200 ||
-			budget.bytes + bytes > MAX_SETUP_NOTIFICATION_BYTES
-		) {
-			if (budget === this.setupBudget.history && this.readingRootReplay) {
-				const owner =
-					update.sessionUpdate === "subagent_update"
-						? update.sessionId
-						: sessionId;
-				if (this.partialSetup.size < 200) this.partialSetup.add(owner);
-				if (this.rootReplay) {
-					if (owner === this.options.sessionId)
-						this.rootReplay.replay.partial = true;
-					else this.rootReplay.replay.partialChildren = true;
-				}
-			}
-			return;
-		}
-		budget.count++;
-		budget.bytes += bytes;
-		this.bufferedMediaBytes += pendingMediaBytes;
-		this.setupUpdates.push({
-			sessionId,
-			update,
-			...(key && { plan: { key, bytes } }),
-		});
 	}
 
-	private applySetupUpdates(sessionId: string) {
-		for (const pending of this.setupUpdates.splice(0)) {
-			if (this.childUpdate(pending.sessionId, pending.update)) continue;
-			if (pending.sessionId === sessionId) {
-				if (
-					pending.update.sessionUpdate === "session_info_update" ||
-					pending.update.sessionUpdate === "compaction_update" ||
-					pending.update.sessionUpdate === "usage_update" ||
-					isPlanUpdate(pending.update)
-				)
-					this.sessionUpdate(pending.update);
-				else this.controls.update(pending.update);
-			}
+	private applySetupUpdates(sid: string) {
+		for (const p of this.setup.updates.splice(0)) {
+			if (this.childUpdate(p.sessionId, p.update) || p.sessionId !== sid)
+				continue;
+			const t = p.update.sessionUpdate;
+			if (
+				t === "session_info_update" ||
+				t === "compaction_update" ||
+				t === "usage_update" ||
+				isPlanUpdate(p.update)
+			)
+				this.sessionUpdate(p.update);
+			else this.controls.update(p.update);
 		}
-		for (const id of this.partialSetup) this.children?.markReplayPartial(id);
-		this.partialSetup.clear();
+		for (const id of this.setup.partialSetup)
+			this.children?.markReplayPartial(id);
+		this.setup.partialSetup.clear();
 	}
 
-	private childUpdate(sessionId: string, update: SessionUpdate): boolean {
+	private childUpdate(sid: string, update: SessionUpdate): boolean {
 		try {
 			if (
 				this.sessionId &&
@@ -2019,7 +1456,7 @@ class Bridge {
 				this.vibeChildren &&
 				applyVibeChild(
 					this.sessionId,
-					sessionId,
+					sid,
 					update,
 					this.children,
 					this.vibeChildren,
@@ -2027,15 +1464,15 @@ class Bridge {
 			)
 				return true;
 			if (update.sessionUpdate === "notice") {
-				const root = sessionId === this.sessionId;
-				if (root || this.children?.announced(sessionId)) {
+				const root = sid === this.sessionId;
+				if (root || this.children?.announced(sid)) {
 					const title = conversationTitle(update.title);
 					if (title)
 						this.notify("acp.notice", {
 							title,
 							description: conversationTitle(update.description),
 							severity: update.severity,
-							...(root ? {} : { childSessionId: sessionId }),
+							...(!root && { childSessionId: sid }),
 						});
 				}
 				return true;
@@ -2043,91 +1480,85 @@ class Bridge {
 			if (
 				update.sessionUpdate === "subagent_update" &&
 				update.state?.state === "idle" &&
-				this.children?.ownedBy(update.sessionId, sessionId)
+				this.children?.ownedBy(update.sessionId, sid)
 			)
 				this.cancelChildInteractions(update.sessionId);
 			const used =
-				this.children?.update(sessionId, update, (event) =>
-					this.record(event),
-				) ?? false;
+				this.children?.update(sid, update, (ev) => this.record(ev)) ?? false;
 			if (
 				this.kap &&
 				update.sessionUpdate === "subagent_update" &&
-				this.children?.ownedBy(update.sessionId, sessionId)
+				this.children?.ownedBy(update.sessionId, sid)
 			)
 				this.children.setPromptable(update.sessionId, true);
 			return used;
-		} catch (error) {
-			console.error("ACP child update could not be recorded", error);
+		} catch (e) {
+			console.error("ACP child update could not be recorded", e);
 			return (
-				sessionId !== this.sessionId ||
-				update.sessionUpdate === "subagent_update"
+				sid !== this.sessionId || update.sessionUpdate === "subagent_update"
 			);
 		}
 	}
 
 	private runtimeMeta() {
 		const commands = this.commands.list(this.controls.catalog());
+		const entries = [...commands.values()];
+		const digest = createHash("sha256")
+			.update(
+				JSON.stringify([
+					entries.map(({ entry }) => entry),
+					this.controls.selection?.current,
+					this.controls.modeChoices(),
+				]),
+			)
+			.digest("hex")
+			.slice(0, 16);
+		const steer =
+			this.steeringProtocol ||
+			this.antigravityPromptSteering ||
+			this.qwenSteering ||
+			this.diracSteering ||
+			this.piSteering?.ready;
 		return {
-			...(this.conversationTitle !== undefined
-				? { acpTitle: this.conversationTitle }
-				: {}),
-			acpControlsRevision: createHash("sha256")
-				.update(
-					JSON.stringify([
-						[...commands.values()].map(({ entry }) => entry),
-						this.controls.selection?.current,
-						this.controls.modeChoices(),
-					]),
-				)
-				.digest("hex")
-				.slice(0, 16),
+			...(this.conversationTitle !== undefined && {
+				acpTitle: this.conversationTitle,
+			}),
+			acpControlsRevision: digest,
 			acpEffort: this.controls.current("effort") ?? "",
-			acpModes: this.controls.selection?.modes.length ? "1" : "0",
-			acpCommands: commands.size ? "1" : "0",
-			acpSubagents:
-				this.children?.observed || this.options.harness === "kimi" ? "1" : "0",
-			acpSkills: [...commands.values()].some(({ entry }) => entry.skill)
-				? "1"
-				: "0",
-			acpUsage: this.usageObserved ? "1" : "0",
-			acpSteer:
-				this.steeringProtocol ||
-				this.antigravityPromptSteering ||
-				this.qwenSteering ||
-				this.diracSteering ||
-				this.piSteering?.ready
-					? "1"
-					: "0",
+			acpModes: bit(this.controls.selection?.modes.length),
+			acpCommands: bit(commands.size),
+			acpSubagents: bit(
+				this.children?.observed || this.options.harness === "kimi",
+			),
+			acpSkills: bit(entries.some(({ entry }) => entry.skill)),
+			acpUsage: bit(this.usageObserved),
+			acpSteer: bit(steer),
 		};
 	}
 
-	private refreshCapabilities() {
-		const registration = this.registration;
-		if (!registration || this.stopping) return;
+	refreshCapabilities() {
+		const reg = this.registration;
+		if (!reg || this.stopping) return;
 		const next = this.runtimeMeta();
 		if (
-			registration.model === this.controls.model &&
-			Object.entries(next).every(
-				([key, value]) => registration.meta?.[key] === value,
-			)
+			reg.model === this.controls.model &&
+			Object.entries(next).every(([k, v]) => reg.meta?.[k] === v)
 		)
 			return;
-		registration.model = this.controls.model;
-		registration.meta = { ...registration.meta, ...next };
-		// A repeated hello on this socket refreshes the public session without
-		// creating a second extension registration.
+		reg.model = this.controls.model;
+		reg.meta = { ...reg.meta, ...next };
 		this.notify("hello", {
 			protocol: PROTOCOL_VERSION,
 			version: VERSION,
-			registration,
+			registration: reg,
 		});
 	}
 
 	private sessionUpdate(update: SessionUpdate) {
-		if (update.sessionUpdate === "user_message_chunk")
+		const t = update.sessionUpdate;
+		if (t === "user_message_chunk")
 			this.vibeUsage?.userMessage(update.messageId);
-		if (update.sessionUpdate === "session_info_update") {
+		if (t === "session_info_update") {
 			if (this.steeringProtocol === "goose" && this.turn?.prompt) {
 				const meta = update._meta?.goose as
 					| { activeRunId?: unknown }
@@ -2149,18 +1580,18 @@ class Bridge {
 				}
 			}
 		} else if (isPlanUpdate(update) && this.sessionId) {
-			const event = this.plans.apply(this.sessionId, update);
-			if (!event) return;
+			const ev = this.plans.apply(this.sessionId, update);
+			if (!ev) return;
 			if (this.turn) {
 				this.confirmDelivery(this.turn);
 				this.flushBlock(this.turn);
 			}
-			this.record(event);
+			this.record(ev);
 		} else if (isCompactionUpdate(update) && this.sessionId) {
 			this.recordCompaction(this.sessionId, update, this.turn);
 		} else if (this.controls.update(update)) {
 			this.refreshCapabilities();
-		} else if (update.sessionUpdate === "usage_update") {
+		} else if (t === "usage_update") {
 			this.usageWriter?.add(update);
 			this.vibeUsage?.observe(update._meta);
 			if (this.turn && !this.turn.prompt) {
@@ -2173,23 +1604,21 @@ class Bridge {
 			this.update(this.turn, update);
 		} else if (this.detachedActivity) {
 			if (
-				update.sessionUpdate === "agent_message_chunk" ||
-				update.sessionUpdate === "agent_thought_chunk" ||
-				(update.sessionUpdate === "user_message_chunk" &&
-					this.detachedActivity === "quiet")
+				t === "agent_message_chunk" ||
+				t === "agent_thought_chunk" ||
+				(t === "user_message_chunk" && this.detachedActivity === "quiet")
 			) {
 				if (acpMessageChunk(update.content))
 					this.update(this.detachedTurn(), update);
 			} else if (
 				this.detachedActivity === "quiet" &&
-				update.sessionUpdate === "tool_call" &&
+				t === "tool_call" &&
 				(update.status === "pending" || update.status === "in_progress")
 			) {
 				this.update(this.detachedTurn(), update);
 			} else if (
-				update.sessionUpdate === "tool_call" ||
-				(update.sessionUpdate === "tool_call_update" &&
-					this.tools.has(update.toolCallId))
+				t === "tool_call" ||
+				(t === "tool_call_update" && this.tools.has(update.toolCallId))
 			) {
 				this.updateTool(update);
 			}
@@ -2197,58 +1626,52 @@ class Bridge {
 	}
 
 	private recordCompaction(
-		sessionId: string,
+		sid: string,
 		update: Extract<
 			SessionUpdate,
 			{ sessionUpdate: "compaction_update" | "compaction_summary_chunk" }
 		>,
 		turn?: Turn,
 	) {
-		const event = this.compactions.apply(sessionId, update);
-		if (!event) return;
+		const ev = this.compactions.apply(sid, update);
+		if (!ev) return;
 		if (turn) this.flushBlock(turn);
-		this.record(event, turn?.replay);
+		this.record(ev, turn?.replay);
 	}
 
 	private turnForInteraction(
-		sessionId: unknown,
+		sid: unknown,
 		providerChild = false,
 	): Turn | undefined {
 		if (!this.ready || this.stopping) return;
 		if (
-			typeof sessionId === "string" &&
-			(providerChild || this.children?.announced(sessionId))
+			typeof sid === "string" &&
+			(providerChild || this.children?.announced(sid))
 		) {
-			let turn = this.childInteractions.get(sessionId);
-			if (!turn && this.childInteractions.size < MAX_PERMISSION_REQUESTS) {
-				turn = {
-					childSessionId: sessionId,
-					cancelled: false,
-					delivered: true,
-					printed: false,
-					permissions: new Map(),
-				};
-			}
+			const turn =
+				this.childInteractions.get(sid) ??
+				(this.childInteractions.size < MAX_PERMS
+					? {
+							childSessionId: sid,
+							cancelled: false,
+							delivered: true,
+							printed: false,
+							permissions: new Map(),
+						}
+					: undefined);
 			return turn?.cancelled ? undefined : turn;
 		}
-		if (sessionId !== this.sessionId || this.turn?.cancelled) return;
+		if (sid !== this.sessionId || this.turn?.cancelled) return;
 		return (
 			this.turn ?? (this.detachedActivity ? this.detachedTurn() : undefined)
 		);
 	}
 
-	private childPermissionCount() {
-		return [...this.childInteractions.values()].reduce(
-			(count, turn) => count + turn.permissions.size,
-			0,
-		);
-	}
-
-	private cancelChildInteractions(sessionId: string) {
-		const turn = this.childInteractions.get(sessionId);
+	private cancelChildInteractions(sid: string) {
+		const turn = this.childInteractions.get(sid);
 		if (!turn) return;
 		turn.cancelled = true;
-		this.finishPermissions(turn);
+		for (const c of turn.permissions.values()) c();
 	}
 
 	private detachedTurn(): Turn {
@@ -2260,7 +1683,7 @@ class Bridge {
 			permissions: new Map(),
 		};
 		this.turn = turn;
-		this.notify("set_status", { status: "busy" });
+		this.setStatus(true);
 		this.refreshDetached(turn);
 		return turn;
 	}
@@ -2268,10 +1691,7 @@ class Bridge {
 	private refreshDetached(turn: Turn) {
 		this.detachedSettled = false;
 		clearTimeout(this.detachedTimeout);
-		this.detachedTimeout = setTimeout(
-			() => this.settleDetached(turn),
-			DETACHED_QUIET_MS,
-		);
+		this.detachedTimeout = setTimeout(() => this.settleDetached(turn), 30_000);
 		this.detachedTimeout.unref();
 	}
 
@@ -2289,11 +1709,10 @@ class Bridge {
 		if (turn.printed) this.print("\n");
 		this.turn = undefined;
 		void this.flushNativeToolMedia();
-		this.notify("set_status", { status: "idle" });
+		this.setStatus(false);
 		this.drainQueue();
 	}
 
-	/** Feed only lifecycle events whose native parent chain the Kilo plugin verified. */
 	kiloChildStatus(
 		parent: string,
 		id: string,
@@ -2311,47 +1730,42 @@ class Bridge {
 			});
 	}
 
-	kiloDeliveryEcho(id: string, text: string) {
-		return this.addressedChildren?.deliveryEcho(id, text) === true;
-	}
-
-	private async resolveToolScope(request: {
+	private async resolveToolScope(req: {
 		lineage?: unknown;
 		callId?: unknown;
 		proof?: unknown;
 		tool?: unknown;
 	}) {
-		const unsupported = { result: "unsupported" } as const;
+		const fail = { result: "unsupported" } as const;
 		const { harness } = this.options;
 		if (harness === "qwen") {
-			const sessionId = await this.qwenScopes?.consume(
-				request.callId,
-				request.proof,
-				request.tool,
+			const sid = await this.qwenScopes?.consume(
+				req.callId,
+				req.proof,
+				req.tool,
 			);
-			return sessionId ? { result: "ok", sessionId } : unsupported;
+			return sid ? { result: "ok", sessionId: sid } : fail;
 		}
 		if (harness === "kilo") {
-			const path = request.lineage;
+			const path = req.lineage;
+			if (!kiloLineage(path) || path[0] !== this.sessionId || !this.children)
+				return fail;
 			if (
-				!kiloLineage(path) ||
-				path[0] !== this.sessionId ||
-				!this.children ||
 				this.toolScopes?.consumeHostClaim(
 					JSON.stringify(path),
-					request.callId,
-					request.proof,
-					request.tool,
+					req.callId,
+					req.proof,
+					req.tool,
 					OPENCODE_SESSION_ID,
 				) !== path.at(-1)
 			)
-				return unsupported;
+				return fail;
 			for (let i = 1; i < path.length; i++) {
-				const parent = path[i - 1]!,
-					id = path[i]!;
+				const p = path[i - 1]!;
+				const id = path[i]!;
 				if (!this.children.announced(id))
 					this.children.update(
-						parent,
+						p,
 						{
 							sessionUpdate: "subagent_update",
 							sessionId: id,
@@ -2359,7 +1773,7 @@ class Bridge {
 						},
 						() => {},
 					);
-				if (!this.children.ownedBy(id, parent)) return unsupported;
+				if (!this.children.ownedBy(id, p)) return fail;
 			}
 			if (path.length > 1) await this.children.flush();
 			return { result: "ok", sessionId: path.at(-1) };
@@ -2368,34 +1782,29 @@ class Bridge {
 			harness === "antigravity" ||
 			(this.addressedChildren && !this.gooseDelegates)
 		) {
-			const sessionId = this.toolScopes?.consumeHostClaim(
+			const sid = this.toolScopes?.consumeHostClaim(
 				this.sessionId!,
-				request.callId,
-				request.proof,
-				request.tool,
+				req.callId,
+				req.proof,
+				req.tool,
 				this.addressedChildren ? OPENCODE_SESSION_ID : undefined,
 			);
-			if (this.addressedChildren && sessionId !== this.sessionId) {
-				if (!sessionId || !this.children?.announced(sessionId))
-					return unsupported;
+			if (this.addressedChildren && sid !== this.sessionId) {
+				if (!sid || !this.children?.announced(sid)) return fail;
 				await this.children.flush();
 			}
-			return sessionId ? { result: "ok", sessionId } : unsupported;
+			return sid ? { result: "ok", sessionId: sid } : fail;
 		}
-		const sessionId = this.toolScopes?.consume(
-			request.callId,
-			request.proof,
-			request.tool,
-		);
-		if (sessionId === this.sessionId) return { result: "ok", sessionId };
-		if (sessionId && this.children?.announced(sessionId)) {
+		const sid = this.toolScopes?.consume(req.callId, req.proof, req.tool);
+		if (sid === this.sessionId) return { result: "ok", sessionId: sid };
+		if (sid && this.children?.announced(sid)) {
 			await this.children.flush();
-			return { result: "ok", sessionId };
+			return { result: "ok", sessionId: sid };
 		}
-		return unsupported;
+		return fail;
 	}
 
-	private async control(request: {
+	private async control(req: {
 		lineage?: unknown;
 		callId?: unknown;
 		proof?: unknown;
@@ -2405,51 +1814,47 @@ class Bridge {
 		line?: string;
 		mode?: string;
 	}) {
+		const fail = (detail: string) => ({
+			result: "unsupported" as const,
+			detail,
+		});
 		if (!this.ready && !this.stopping) {
-			if (request.kind === "mode.get" || request.kind === "commands")
+			if (req.kind === "mode.get" || req.kind === "commands")
 				await this.startupFinished;
 			else return { result: "busy", detail: "The ACP session is starting." };
 		}
-		const unavailable = {
-			result: "unsupported",
-			detail: "The ACP session is unavailable.",
-		} as const;
 		if (!this.ready || !this.connection || !this.sessionId || this.stopping)
-			return unavailable;
-		if (request.childSessionId !== undefined) {
+			return fail("The ACP session is unavailable.");
+		if (req.childSessionId !== undefined) {
 			if (
-				typeof request.childSessionId !== "string" ||
-				!this.children?.announced(request.childSessionId) ||
-				(request.kind !== "commands" &&
-					!(request.kind === "command" && typeof request.line === "string"))
+				typeof req.childSessionId !== "string" ||
+				!this.children?.announced(req.childSessionId) ||
+				(req.kind !== "commands" &&
+					!(req.kind === "command" && typeof req.line === "string"))
 			)
 				return { result: "unsupported" };
-			const lineArg = request.kind === "commands" ? undefined : request.line;
+			const arg = req.kind === "commands" ? undefined : req.line;
 			return (
 				(this.kap
-					? this.kap.childCommand(request.childSessionId, lineArg)
-					: this.addressedChildren?.command(
-							request.childSessionId,
-							lineArg,
-						)) ?? { result: "unsupported" }
+					? this.kap.childCommand(req.childSessionId, arg)
+					: this.addressedChildren?.command(req.childSessionId, arg)) ?? {
+					result: "unsupported",
+				}
 			);
 		}
-		if (request.kind === "acp.tool.scope")
-			return this.resolveToolScope(request);
+		if (req.kind === "acp.tool.scope") return this.resolveToolScope(req);
 		const line =
-			request.kind === "command" && typeof request.line === "string"
-				? request.line
-				: null;
+			req.kind === "command" && typeof req.line === "string" ? req.line : null;
 		const name =
 			line && /^\/([A-Za-z0-9][A-Za-z0-9:_.-]{0,127})(?: |$)/.exec(line)?.[1];
-		if (request.kind === "commands" || request.kind === "command") {
+		if (req.kind === "commands" || req.kind === "command") {
 			await this.commands.refresh(
 				!!(
 					name &&
 					this.commands.list(this.controls.catalog()).get(name)?.revalidateSkill
 				),
 			);
-			if (this.stopping) return unavailable;
+			if (this.stopping) return fail("The ACP session is unavailable.");
 			this.refreshCapabilities();
 		}
 		const modes = this.controls.selection;
@@ -2458,14 +1863,10 @@ class Bridge {
 			!!this.steering ||
 			this.switchingConfig ||
 			this.queue.length > 0;
-		const busyDetail = busy
-			? { detail: "Wait for the current ACP operation to finish." }
-			: {};
-		const busyResult = {
-			result: "busy" as const,
-			detail: "Wait for the current ACP operation to finish.",
-		};
-		if (request.kind === "mode.get")
+		const busyMsg = "Wait for the current ACP operation to finish.";
+		const busyDetail = busy ? { detail: busyMsg } : {};
+		const busyRes = { result: "busy" as const, detail: busyMsg };
+		if (req.kind === "mode.get")
 			return {
 				result: "ok",
 				mode: modes?.current ?? null,
@@ -2473,7 +1874,7 @@ class Bridge {
 				canSwitch: !busy && !!modes?.modes.length,
 				...busyDetail,
 			};
-		if (request.kind === "commands") {
+		if (req.kind === "commands") {
 			const entries = [...this.commands.list(this.controls.catalog()).values()];
 			return {
 				result: "ok",
@@ -2482,44 +1883,34 @@ class Bridge {
 				...busyDetail,
 			};
 		}
-		if (request.kind === "mode.set" && typeof request.mode === "string")
-			return busy ? busyResult : this.selectConfig(request.mode, "mode");
-		if (line !== null) {
-			if (!name || line.length > 4000 || /\p{Cc}/u.test(line))
-				return { result: "unsupported", detail: "Invalid ACP command." };
-			const args = line.slice(name.length + 1).trim();
-			if (isAcpSelectorCommand(name)) {
-				const choices = this.controls.commandChoices(name);
-				const native = this.controls.commands.find(
-					(entry) => entry.name === name,
-				);
-				if (choices.length) {
-					if (args && this.controls.hasChoice(name, args))
-						return busy ? busyResult : this.selectConfig(args, name);
-					if (!native || (args && !(name === "effort" && native.args)))
-						return {
-							result: "unsupported",
-							detail: this.controls.commandHelp(name),
-						};
-				}
+		if (req.kind === "mode.set" && typeof req.mode === "string")
+			return busy ? busyRes : this.selectConfig(req.mode, "mode");
+		if (line === null) return fail("Unknown ACP control request.");
+		if (!name || line.length > 4000 || /\p{Cc}/u.test(line))
+			return fail("Invalid ACP command.");
+		const args = line.slice(name.length + 1).trim();
+		if (isAcpSelectorCommand(name)) {
+			const choices = this.controls.commandChoices(name);
+			const native = this.controls.commands.find((e) => e.name === name);
+			if (choices.length) {
+				if (args && this.controls.hasChoice(name, args))
+					return busy ? busyRes : this.selectConfig(args, name);
+				if (!native || (args && !(name === "effort" && native.args)))
+					return fail(this.controls.commandHelp(name));
 			}
-			const command = this.commands.list(this.controls.catalog()).get(name);
-			if (!command)
-				return {
-					result: "unsupported",
-					detail: "The session does not have this ACP command or skill.",
-				};
-			if (busy) return busyResult;
-			this.enqueue({
-				text: line,
-				command: true,
-				...(command.skillPath && {
-					providerText: antigravitySkillPrompt(command.skillPath, args),
-				}),
-			});
-			return { result: "ok" };
 		}
-		return { result: "unsupported", detail: "Unknown ACP control request." };
+		const cmd = this.commands.list(this.controls.catalog()).get(name);
+		if (!cmd)
+			return fail("The session does not have this ACP command or skill.");
+		if (busy) return busyRes;
+		this.enqueue({
+			text: line,
+			command: true,
+			...(cmd.skillPath && {
+				providerText: antigravitySkillPrompt(cmd.skillPath, args),
+			}),
+		});
+		return { result: "ok" };
 	}
 
 	private async selectConfig(
@@ -2551,16 +1942,15 @@ class Bridge {
 		}
 	}
 
-	private recordSteeredPrompt(owner: Turn, prompt: Prompt) {
-		// Pi and Dirac can confirm this input after a different prompt starts.
+	recordSteeredPrompt(owner: AcpSteerTurn, prompt: AcpSteerPrompt) {
 		if (this.turn === owner && owner.providerPromptInFlight) {
-			this.confirmDelivery(owner);
-			this.flushBlock(owner);
+			this.confirmDelivery(owner as Turn);
+			this.flushBlock(owner as Turn);
 		}
 		this.recordPrompt(prompt);
 	}
 
-	private recordTurnPrompt(turn: Turn) {
+	recordTurnPrompt(turn: AcpSteerTurn) {
 		if (!turn.prompt || turn.promptRecorded) return;
 		this.recordPrompt(turn.prompt);
 		turn.promptRecorded = true;
@@ -2571,46 +1961,37 @@ class Bridge {
 	}
 
 	private print(text: string) {
-		if (
-			this.terminalOutput &&
-			process.stdout.writableLength < MAX_OUTPUT_BACKLOG
-		)
+		if (this.terminalOutput && process.stdout.writableLength < 256 * 1024)
 			process.stdout.write(text.slice(0, MAX_TEXT));
 	}
 
-	private async preparePrompt(prompt: Prompt) {
+	async preparePrompt(prompt: AcpSteerPrompt) {
 		const content = await acpPrompt(
 			prompt.providerText ?? prompt.text,
 			prompt.images,
 		);
 		if (prompt.images?.length)
-			prompt.verifiedImages = content.filter((block) => block.type === "image");
+			prompt.verifiedImages = content.filter((b) => b.type === "image");
 		return content;
 	}
 
-	private recordPrompt(prompt: Prompt) {
+	recordPrompt(prompt: AcpSteerPrompt) {
 		const acpImages = prompt.verifiedImages?.flatMap(
-			(block) => this.media?.save(block) ?? [],
+			(b) => this.media?.save(b) ?? [],
 		);
 		delete prompt.verifiedImages;
 		const parsed = prompt.messageId ? parsePush(prompt.text) : null;
+		const media = acpImages?.length ? { acpImages } : undefined;
 		if (parsed) {
-			const { sender, from, body, messageId, machine, attempt } = parsed;
-			this.record({
-				role: sender === "operator" ? "user" : "peer",
-				kind: sender === "operator" ? "text" : "peer",
-				text: body,
-				...(acpImages?.length && { acpImages }),
-				from,
-				pulsar: { sender, messageId, machine, attempt },
-			});
+			const { id: _, ts: __, ...event } = pushEvent({ id: "", ts: 0 }, parsed);
+			this.record({ ...event, ...media });
 		} else {
 			this.record({
 				role: "user",
 				kind: "text",
 				text: prompt.text,
-				...(acpImages?.length && { acpImages }),
-				...(prompt.command ? { subtype: "command" } : {}),
+				...media,
+				...(prompt.command && { subtype: "command" }),
 			});
 		}
 	}
@@ -2621,35 +2002,33 @@ class Bridge {
 		preparedMedia?: AcpMediaRef | null,
 		replayToolMedia?: AcpMediaRef[],
 	) {
-		const type = update.sessionUpdate;
+		const t = update.sessionUpdate;
 		if (
-			type === "agent_message_chunk" ||
-			type === "agent_thought_chunk" ||
-			(type === "user_message_chunk" &&
+			t === "agent_message_chunk" ||
+			t === "agent_thought_chunk" ||
+			(t === "user_message_chunk" &&
 				!turn.prompt &&
 				(turn.replay || this.detachedActivity === "quiet"))
 		) {
 			this.confirmDelivery(turn);
 			const text = acpMessageChunk(update.content);
-			const attachment = turn.replay
+			const att = turn.replay
 				? preparedMedia
 				: this.media?.save(update.content);
 			if (!text) return;
 			const kind =
-				type === "user_message_chunk"
+				t === "user_message_chunk"
 					? "user"
-					: type === "agent_thought_chunk"
+					: t === "agent_thought_chunk"
 						? "thinking"
 						: "text";
 			if (kind === "text" && !turn.replay) turn.printed = true;
 			if (
 				turn.block?.kind !== kind ||
 				turn.block.messageId !== update.messageId ||
-				(attachment && (turn.block.attachments?.length ?? 0) >= 32)
+				(att && (turn.block.attachments?.length ?? 0) >= 32)
 			)
 				this.flushBlock(turn);
-			// Keep streaming replacements bounded while retaining the whole reply.
-			// A JSON character may need six bytes when escaped in the transcript.
 			const limit = MAX_TEXT / 2;
 			let offset = 0;
 			while (offset < text.length) {
@@ -2662,9 +2041,9 @@ class Bridge {
 					written: 0,
 				};
 				const block = turn.block;
-				if (attachment && offset === 0) {
+				if (att && offset === 0) {
 					block.attachments ??= [];
-					block.attachments.push(attachment);
+					block.attachments.push(att);
 				}
 				const end = nextChunkEnd(text, offset, limit - block.text.length);
 				const part = text.slice(offset, end);
@@ -2673,27 +2052,23 @@ class Bridge {
 				offset = end;
 				if (offset < text.length || block.text.length === limit)
 					this.flushBlock(turn);
-				else if (
-					!turn.replay &&
-					Date.now() - block.lastWrite >= TRANSCRIPT_UPDATE_MS
-				) {
+				else if (!turn.replay && Date.now() - block.lastWrite >= 250)
 					this.writeBlock(turn);
-				}
 			}
 			return;
 		}
-		if (type !== "tool_call" && type !== "tool_call_update") return;
+		if (t !== "tool_call" && t !== "tool_call_update") return;
 		this.confirmDelivery(turn);
-		if (type === "tool_call" || turn.replay) this.flushBlock(turn);
+		if (t === "tool_call" || turn.replay) this.flushBlock(turn);
 		if (turn.replay) {
-			for (const event of turn.replay.tools.apply(
+			for (const ev of turn.replay.tools.apply(
 				update,
 				this.options.harness,
 				false,
 				undefined,
 				replayToolMedia,
 			))
-				this.record(event, turn.replay);
+				this.record(ev, turn.replay);
 			return;
 		}
 		turn.permissionScope ??= Symbol();
@@ -2705,43 +2080,42 @@ class Bridge {
 			SessionUpdate,
 			{ sessionUpdate: "tool_call" | "tool_call_update" }
 		>,
-		permissionScope?: symbol,
+		scope?: symbol,
 	) {
-		for (const event of this.tools.apply(
+		const media = this.media ? acpToolMedia(update, this.media) : undefined;
+		for (const ev of this.tools.apply(
 			update,
 			this.options.harness,
 			false,
-			permissionScope,
-			this.media ? acpToolMedia(update, this.media) : undefined,
+			scope,
+			media,
 		)) {
-			const row = { ...event, ts: Date.now() };
+			const row = { ...ev, ts: Date.now() };
 			this.record(row);
 			if (
 				this.options.harness !== "antigravity" ||
-				event.kind !== "tool_result" ||
-				!event.tool
+				ev.kind !== "tool_result" ||
+				!ev.tool
 			)
 				continue;
-			const id = event.tool.callId;
+			const id = ev.tool.callId;
 			this.pendingToolMedia.delete(id);
-			if (this.pendingToolMedia.size < 256 && confirmedToolMedia(event))
+			if (this.pendingToolMedia.size < 256 && confirmedToolMedia(ev))
 				this.pendingToolMedia.set(id, row);
 		}
 		if (!this.turn) void this.flushNativeToolMedia();
 	}
 
-	/** Reuse the live transcript's stable event ID and original timestamp when
-	 * the native store confirms a completed read. Look up one batch per turn. */
 	private flushNativeToolMedia(): Promise<void> | undefined {
 		if (this.nativeMediaFlush) return this.nativeMediaFlush;
-		const session = this.sessionId;
+		const sid = this.sessionId;
 		const writer = this.media;
-		if (!session || !writer || !this.pendingToolMedia.size) return;
+		if (!sid || !writer || !this.pendingToolMedia.size) return;
 		this.nativeMediaFlush = (async () => {
 			while (this.pendingToolMedia.size) {
 				const rows = new Map(this.pendingToolMedia);
 				const refs = await recoverAntigravityToolMedia(
-					session,
+					sid,
 					rows,
 					writer,
 					this.options.env?.HOME,
@@ -2753,27 +2127,25 @@ class Bridge {
 					if (acpImages) this.record({ ...row, acpImages });
 				}
 			}
-		})().finally(() => {
-			this.nativeMediaFlush = undefined;
-		});
+		})().finally(() => (this.nativeMediaFlush = undefined));
 		return this.nativeMediaFlush;
 	}
 
-	private writeBlock(turn: Turn) {
-		const block = turn.block;
-		if (!block || block.written === block.text.length) return;
+	writeBlock(turn: AcpSteerTurn) {
+		const b = (turn as Turn).block;
+		if (!b || b.written === b.text.length) return;
 		this.record(
 			{
-				role: block.kind === "user" ? "user" : "assistant",
-				kind: block.kind === "user" ? "text" : block.kind,
-				text: block.text,
-				id: block.id,
-				...(block.attachments?.length && { acpImages: block.attachments }),
+				role: b.kind === "user" ? "user" : "assistant",
+				kind: b.kind === "user" ? "text" : b.kind,
+				text: b.text,
+				id: b.id,
+				...(b.attachments?.length && { acpImages: b.attachments }),
 			},
-			turn.replay,
+			(turn as Turn).replay,
 		);
-		block.written = block.text.length;
-		block.lastWrite = Date.now();
+		b.written = b.text.length;
+		b.lastWrite = Date.now();
 	}
 
 	private checkLaunchSettings() {
@@ -2794,67 +2166,14 @@ class Bridge {
 		replay?: RootReplay,
 		notice = false,
 	) {
-		const file = replay?.fd ?? this.transcript;
-		if (file === undefined) return;
-		try {
-			const { text, ...rest } = event;
-			const { harness, sessionId: optSessionId } = this.options;
-			const session = this.sessionId ?? optSessionId;
-			const scope =
-				harness === "antigravity"
-					? namespacedChild(session, rest.tool?.callId)
-					: undefined;
-			const row = {
-				...(scope && { sidechain: scope.child }),
-				id: randomUUID(),
-				ts: Date.now(),
-				...rest,
-				text: text.slice(0, MAX_TEXT),
-			};
-			let line = JSON.stringify(row);
-			if (Buffer.byteLength(line) > MAX_TEXT * 4) {
-				row.text = row.text.slice(0, MAX_TEXT / 4);
-				if (row.tool)
-					row.tool = { ...row.tool, input: undefined, truncated: true };
-				line = JSON.stringify(row);
-			}
-			const length = Buffer.byteLength(line) + 1;
-			if (length > MAX_TEXT * 4 + 1) {
-				if (replay) replay.partial = true;
-				return;
-			}
-			if (
-				replay &&
-				replay.bytes + length >
-					MAX_REPLAY_ARCHIVE_BYTES - (notice ? 0 : REPLAY_NOTICE_BYTES)
-			) {
-				replay.partial = true;
-				replay.full = true;
-				return;
-			}
-			const indexed =
-				scope &&
-				row.kind === "tool_result" &&
-				row.tool?.isError === false &&
-				row.tool?.detail?.edits !== undefined;
-			const offset = indexed ? (replay?.bytes ?? fstatSync(file).size) : 0;
-			const bytes = writeSync(file, `${line}\n`);
-			if (indexed && scope && session && bytes === length) {
-				const location = { ...scope, offset, length };
-				if (replay) {
-					replay.childEditLocations ??= [];
-					replay.childEditLocations.push(location);
-				} else indexChildEdit(acpTranscriptPath(harness, session), location);
-			}
-			if (replay) {
-				if (bytes !== length)
-					throw new Error("Incomplete ACP transcript write");
-				replay.bytes += bytes;
-			}
-		} catch (error) {
-			if (replay) throw error;
-			console.error("ACP transcript write failed", error);
-		}
+		recordRow(
+			this.options,
+			this.sessionId,
+			event,
+			replay,
+			notice,
+			this.transcript,
+		);
 	}
 
 	async close() {
@@ -2864,47 +2183,40 @@ class Bridge {
 		this.qwenScopes?.close();
 		this.vibeChildren?.close();
 		this.vibeChildren = undefined;
-		await checkDiracWhisper(this.steerHost());
-		finishDiracWhisper(this.steerHost(), "uncertain");
+		await checkDiracWhisper(this);
+		finishDiracWhisper(this, "uncertain");
 		void this.qwenInput?.item.finish();
 		this.finishStartup();
 		for (const id of this.childInteractions.keys())
 			this.cancelChildInteractions(id);
 		clearTimeout(this.reconnect);
 		clearTimeout(this.detachedTimeout);
-		for (const prompt of this.queue)
-			if (prompt.messageId)
-				this.receipt(
-					prompt.messageId,
-					false,
-					"ACP session closed before delivery",
-				);
+		for (const p of this.queue)
+			if (p.messageId)
+				this.receipt(p.messageId, false, "ACP session closed before delivery");
 		if (this.turn) {
 			this.turn.cancelled = true;
-			this.finishPermissions(this.turn);
+			for (const c of this.turn.permissions.values()) c();
 			if (!this.turn.prompt) this.writeBlock(this.turn);
 		}
-		const connection = this.connection;
+		const conn = this.connection;
 		if (
-			connection &&
-			!connection.signal.aborted &&
+			conn &&
+			!conn.signal.aborted &&
 			this.sessionId &&
 			(!this.options.sessionId || this.ownsSession)
 		) {
-			if (this.capabilities?.sessionCapabilities?.close != null) {
-				await connection.agent
+			if (this.capabilities?.sessionCapabilities?.close != null)
+				await conn.agent
 					.request(
 						"session/close",
 						{ sessionId: this.sessionId },
-						{
-							cancellationSignal: AbortSignal.timeout(1000),
-							stopWaitingOnCancel: true,
-						},
+						cancelSig(1000),
 					)
 					.catch(() => {});
-			} else if (this.turn) void this.cancel().catch(() => {});
+			else if (this.turn) void this.cancel().catch(() => {});
 		}
-		connection?.close();
+		conn?.close();
 		await this.draining;
 		await this.children?.flush();
 		await this.steering;
@@ -2913,33 +2225,28 @@ class Bridge {
 		await this.flushNativeToolMedia();
 		this.daemon.close();
 		if (this.transcript !== undefined) closeSync(this.transcript);
-		await this.discardRootReplay();
+		await this.dropReplay();
 	}
-}
-
-function feedBridgePrompts(bridge: Bridge, initialPrompt?: string): () => void {
-	if (initialPrompt) bridge.enqueue({ text: initialPrompt });
-	return readPromptLines((text) => bridge.enqueue({ text }));
 }
 
 export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 	const [binary, ...args] = options.command;
 	if (!binary) throw new Error("An ACP command is required");
 	const cwd = resolve(options.cwd);
+	const baseEnv: NodeJS.ProcessEnv = { ...process.env, ...options.env };
 	const useKap =
 		options.harness === "kimi" &&
-		(await import("./kimi-kap-owner.ts").then((owner) =>
+		(await import("./kimi-kap-owner.ts").then((o) =>
 			options.sessionId
-				? owner.isKimiKapOwner(options.sessionId)
-				: owner.newKimiKapOwner(options.command, cwd, {
-						...process.env,
-						...options.env,
+				? o.isKimiKapOwner(options.sessionId)
+				: o.newKimiKapOwner(options.command, cwd, {
+						...baseEnv,
 						[ACP_IDENTITY_ENV]: ACP_UNSCOPED_SHELL,
 					}),
 		));
-	const identityDir = await mkdtemp(join(tmpdir(), "pulsar-acp-"));
-	const identityPath = join(identityDir, "session.json");
-	const toolKey = ACP_TOOL_KEY_HARNESSES.has(options.harness)
+	const idDir = await mkdtemp(join(tmpdir(), "pulsar-acp-"));
+	const identityPath = join(idDir, "session.json");
+	const toolKey = TOOL_KEY_HARNESSES.has(options.harness)
 		? randomUUID()
 		: undefined;
 	const mcp: McpServerStdio = {
@@ -2953,309 +2260,41 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 		],
 	};
 	const env: NodeJS.ProcessEnv = {
-		...process.env,
-		...options.env,
-		// These providers share their root shell environment with their children.
-		[ACP_IDENTITY_ENV]: ACP_UNSCOPED_HARNESSES.has(options.harness)
+		...baseEnv,
+		[ACP_IDENTITY_ENV]: UNSCOPED_HARNESSES.has(options.harness)
 			? ACP_UNSCOPED_SHELL
 			: identityPath,
 	};
-
+	const opts = { ...options, cwd };
 	if (useKap) {
-		const controller = new AbortController();
-		const unwatch = watchStopSignals(() => controller.abort());
-		let client: import("./kimi-kap-client.ts").KimiKapClient | undefined,
-			bridge: Bridge | undefined,
-			kap: KimiKapAgent | undefined;
-		let stopInput: (() => void) | undefined;
-		let fallback = false;
-		try {
-			const [{ KimiKapClient }, { KimiKapAgent }] = await Promise.all([
-				import("./kimi-kap-client.ts"),
-				import("./kimi-kap-agent.ts"),
-			]);
-			const { kimiKapPath, markKimiKapOwner } = await import(
-				"./kimi-kap-owner.ts"
-			);
-			const hostPath = await kimiKapPath(identityDir, env.PATH);
-			client = await KimiKapClient.start(
-				binary,
-				cwd,
-				{ ...env, PATH: hostPath, [ACP_IDENTITY_ENV]: ACP_UNSCOPED_SHELL },
-				controller.signal,
-			);
-			kap = new KimiKapAgent(client, cwd, markKimiKapOwner);
-			bridge = new Bridge(
-				{ ...options, cwd },
-				identityPath,
-				undefined,
-				undefined,
-				kap,
-			);
-			const { connection, sessionId } = await bridge.start(
-				{ open: (app) => app.connect(kap!.app) },
-				client.pid,
-				controller.signal,
-				[],
-			);
-			const { KimiKapSender } = await import("./kimi-kap-sender.ts");
-			const owner = bridge;
-			kap.sender = new KimiKapSender((req) => owner.confirmKimiSend(req));
-			console.error(`Kimi KAP session ${sessionId}`);
-			stopInput = feedBridgePrompts(owner, options.initialPrompt);
-			if (!controller.signal.aborted)
-				await Promise.race([
-					client.closed,
-					connection.closed,
-					onAbort(controller.signal),
-				]);
-			if (!controller.signal.aborted)
-				throw new Error("Kimi managed owner closed");
-		} catch (error) {
-			if (client || options.sessionId || controller.signal.aborted) throw error;
-			// No KAP session could have been created before handshake; stock ACP remains available.
-			fallback = true;
-		} finally {
-			stopInput?.();
-			kap?.close();
-			await kap?.sender?.close();
-			await bridge?.close();
-			await client?.close();
-			unwatch();
-			if (!fallback) await rm(identityDir, { recursive: true, force: true });
-		}
-		if (!fallback) return;
-	}
-
-	let mcpServers = ACP_DEFERRED_MCP_HARNESSES.has(options.harness) ? [] : [mcp];
-	let qwenScopes: QwenToolScopes | undefined;
-	let scopedKilo = false;
-	let kiloEvents: KiloEvents | undefined;
-	let piSteering: PiAcpSteering | undefined;
-	let cleanupOwnedByBridge = false;
-	try {
-		if (options.harness === "qwen" && toolKey) {
-			qwenScopes = new QwenToolScopes(identityDir, toolKey);
-			if (await qwenScopes.start(env)) mcpServers = [mcp];
-		}
-		if (options.harness === "kilo" && toolKey) {
-			const eventsKey = randomUUID(),
-				eventsPath = join(identityDir, "kilo.sock");
-			scopedKilo = await prepareKiloPlugin(env, identityDir, toolKey, {
-				path: eventsPath,
-				key: eventsKey,
-			});
-			if (scopedKilo) {
-				kiloEvents = new KiloEvents(eventsPath, eventsKey);
-				await kiloEvents.listen();
-				mcpServers = [mcp];
-			}
-		}
-		if (options.harness === "codewhale") {
-			env.CODEWHALE_MCP_CONFIG = await codewhaleMcpConfig(
-				binary,
-				cwd,
-				env,
-				identityDir,
-				mcp,
-			);
-			mcpServers = [];
-		}
-		if (
-			options.harness === "deepagents-code" &&
-			!args.some(
-				(arg) => arg === "--no-mcp" || arg.split("=")[0] === "--mcp-config",
-			)
-		) {
-			const name = `pulsar_managed_${createHash("sha256")
-				.update(resolve(stateDir()))
-				.digest("hex")
-				.slice(0, 12)}`;
-			const path = join(identityDir, "mcp.json");
-			await writeFile(
-				path,
-				JSON.stringify({
-					mcpServers: {
-						[name]: {
-							command: mcp.command,
-							args: mcp.args,
-							env: Object.fromEntries(mcp.env.map((e) => [e.name, e.value])),
-						},
-					},
-				}),
-				{ mode: 0o600, flag: "wx" },
-			);
-			args.push("--mcp-config", path);
-			mcpServers = [];
-		}
-		if (options.harness === "pi") {
-			const path = join(identityDir, "pi");
-			const candidate = new PiAcpSteering(path);
-			try {
-				await candidate.listen();
-				env[PI_ACP_STEERING] = path;
-				piSteering = candidate;
-			} catch {
-				candidate.close();
-			}
-		}
-		const [program, launchArgs] = (options.harness === "mistral-vibe"
-			? await vibeSteeringCommand(binary, args, cwd, env.PATH ?? "")
-			: undefined) ?? [binary, args];
-		const run = await platformCommandAsync(program, launchArgs, { env, cwd });
-		const child = spawn(run.cmd, run.args, {
+		const done = await runKapSession(
+			opts,
+			binary,
 			cwd,
 			env,
-			...(run.windowsVerbatimArguments && { windowsVerbatimArguments: true }),
-			stdio: ["pipe", "pipe", "inherit"],
-		});
-		const ended = new Promise<{
-			code: number | null;
-			signal: NodeJS.Signals | null;
-		}>((done) => child.once("exit", (code, signal) => done({ code, signal })));
-		const bridge = new Bridge(
-			{ ...options, cwd },
-			identityPath,
-			toolKey && (options.harness !== "kilo" || scopedKilo)
-				? new AcpToolScopes(toolKey)
-				: undefined,
-			piSteering,
-			undefined,
-			kiloEvents,
-			qwenScopes,
+			idDir,
+			(kap) => new Bridge(opts, identityPath, undefined, undefined, kap),
 		);
-		cleanupOwnedByBridge = true;
-		const stopController = new AbortController();
-		let stopInput: (() => void) | undefined;
-		const stopOutput = () => bridge.stopTerminalOutput();
-		process.stdout.on("error", stopOutput);
-		const unwatch = watchStopSignals(() => stopController.abort());
-		const spawnError = new Promise<never>((_resolve, reject) =>
-			child.once("error", reject),
-		);
-		try {
-			await Promise.race([
-				spawnError,
-				new Promise<void>((done) => child.once("spawn", done)),
-			]);
-			stopController.signal.throwIfAborted();
-			if (!child.pid) throw new Error("ACP agent did not start");
-			await piSteering?.own(child.pid);
-			const { connection, sessionId } = await bridge.start(
-				ndJsonStream(
-					Writable.toWeb(child.stdin),
-					Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
-					{ maxMessageBytes: 8 * 1024 * 1024 },
-				),
-				child.pid,
-				stopController.signal,
-				mcpServers,
-			);
-			if (connection.signal.aborted)
-				throw new Error("ACP connection closed during startup");
-			console.error(`ACP session ${sessionId}`);
-			stopInput = feedBridgePrompts(bridge, options.initialPrompt);
-			await Promise.race([
-				onAbort(stopController.signal),
-				spawnError,
-				ended.then(({ code, signal }) => {
-					throw new Error(`ACP agent exited (${signal ?? code})`);
-				}),
-				connection.closed.then(() => {
-					throw new Error("ACP connection closed");
-				}),
-			]);
-		} catch (error) {
-			if (stopController.signal.aborted) return;
-			if (
-				error instanceof Error &&
-				"code" in error &&
-				error.code === -32000 &&
-				/auth|missing api key/i.test(error.message)
-			) {
-				await options.onAuthenticationRequired?.();
-				throw new Error(
-					`${options.harness} requires authentication. ${options.harness === "antigravity" ? "Run agy acp --login" : "Sign in with its CLI"}, then start the ACP session again.`,
-					{ cause: error },
-				);
-			}
-			throw error;
-		} finally {
-			unwatch();
-			stopInput?.();
-			try {
-				await bridge.close();
-			} finally {
-				const killChild = (sig: NodeJS.Signals) =>
-					run.windowsVerbatimArguments && child.pid
-						? killTree(child.pid, sig)
-						: child.kill(sig);
-				killChild("SIGTERM");
-				const kill = setTimeout(() => killChild("SIGKILL"), 1000);
-				try {
-					if (child.pid) await ended;
-				} finally {
-					clearTimeout(kill);
-					await rm(identityDir, { recursive: true, force: true });
-					if (process.stdout.writableLength === 0)
-						process.stdout.off("error", stopOutput);
-				}
-			}
-		}
-	} finally {
-		if (!cleanupOwnedByBridge) {
-			qwenScopes?.close();
-			kiloEvents?.close();
-			piSteering?.close();
-			await rm(identityDir, { recursive: true, force: true });
-		}
+		if (done) return;
 	}
-}
-function watchStopSignals(stop: () => void): () => void {
-	for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
-		process.once(sig, stop);
-	return () => {
-		for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
-			process.removeListener(sig, stop);
-	};
-}
-
-/** Keep only a bounded partial line even when stdin is a pipe. */
-function readPromptLines(line: (text: string) => void): () => void {
-	let fragments: Buffer[] = [];
-	let bytes = 0;
-	let oversized = false;
-	const finish = () => {
-		if (oversized) console.error("ACP prompt exceeds the size limit");
-		else if (bytes)
-			line(Buffer.concat(fragments, bytes).toString("utf8").replace(/\r$/, ""));
-		fragments = [];
-		bytes = 0;
-		oversized = false;
-	};
-	const read = (chunk: Buffer) => {
-		let start = 0;
-		while (start < chunk.length) {
-			const newline = chunk.indexOf(10, start);
-			const end = newline === -1 ? chunk.length : newline;
-			const length = end - start;
-			if (!oversized && bytes + length <= MAX_PROMPT_BYTES) {
-				if (length) fragments.push(Buffer.from(chunk.subarray(start, end)));
-				bytes += length;
-			} else {
-				oversized = true;
-				fragments = [];
-			}
-			if (newline === -1) break;
-			finish();
-			start = newline + 1;
-		}
-	};
-	process.stdin.on("data", read);
-	process.stdin.on("end", finish);
-	return () => {
-		process.stdin.off("data", read);
-		process.stdin.off("end", finish);
-		process.stdin.pause();
-	};
+	await runStdioSession(
+		opts,
+		binary,
+		args,
+		cwd,
+		env,
+		idDir,
+		mcp,
+		toolKey,
+		(d) =>
+			new Bridge(
+				opts,
+				identityPath,
+				d.toolScopes,
+				d.piSteering,
+				undefined,
+				d.kiloEvents,
+				d.qwenScopes,
+			),
+	);
 }

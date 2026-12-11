@@ -18,12 +18,29 @@ export function antigravityConversations(home = process.env.HOME || homedir()) {
 	return join(home, ".gemini", "antigravity-cli", "conversations");
 }
 
+const norm = (p: string) => p.replaceAll("\\", "/");
+const psBin = () => (process.platform === "darwin" ? "/bin/ps" : "ps");
+const childrenMod = () => import("./antigravity-children.ts");
+const isDbFile = async (dir: string, id: string) =>
+	Boolean((await lstat(join(dir, `${id}.db`)).catch(() => null))?.isFile());
+
+function* lsofEntries(output: string) {
+	let fd = "";
+	for (const line of output.split("\n")) {
+		if (line.startsWith("f")) fd = line.slice(1);
+		else if (/^n(?:\/|[A-Za-z]:[\\/])/.test(line))
+			yield { fd, path: norm(line.slice(1)) };
+	}
+}
+
+const isLogPath = (path: string, logDir: string) =>
+	posix.dirname(path) === logDir &&
+	/^cli-\d{8}_\d{6}\.log$/.test(posix.basename(path));
+
 /** lsof can report several open history databases. Only bind an unambiguous one. */
 export function antigravityFiles(output: string, directory: string) {
-	const norm = (p: string) => p.replaceAll("\\", "/");
 	const dir = norm(directory);
 	const root = posix.dirname(dir);
-	let fd = "";
 	let cwd: string | null = null;
 	const sessions = new Set<string>();
 	const logs = new Set<string>();
@@ -31,38 +48,32 @@ export function antigravityFiles(output: string, directory: string) {
 	const stores = new Set<string>();
 	const presenceDir = posix.join(root, "presence");
 	const logDir = posix.join(root, "log");
-	for (const line of output.split("\n")) {
-		if (line.startsWith("f")) fd = line.slice(1);
-		if (!/^n(?:\/|[A-Za-z]:[\\/])/.test(line)) continue;
-		const path = norm(line.slice(1));
+	for (const { fd, path } of lsofEntries(output)) {
 		if (fd === "cwd") cwd = path;
 		if (!/^\d+$/.test(fd)) continue;
+		if (isLogPath(path, logDir)) logs.add(path);
 		const folder = posix.dirname(path);
-		if (
-			folder === logDir &&
-			/^cli-\d{8}_\d{6}\.log$/.test(posix.basename(path))
-		)
-			logs.add(path);
 		const store = posix.dirname(folder);
+		const base = posix.basename(folder);
 		// A conversation database or presence lock scopes the process to its native store.
 		if (
 			store.endsWith("/.gemini/antigravity-cli") &&
-			((posix.basename(folder) === "presence" &&
+			((base === "presence" &&
 				path.endsWith(".lock") &&
 				ANTIGRAVITY_SESSION_ID.test(posix.basename(path, ".lock"))) ||
-				(posix.basename(folder) === "conversations" &&
+				(base === "conversations" &&
 					path.endsWith(".db") &&
 					ANTIGRAVITY_SESSION_ID.test(posix.basename(path, ".db"))))
 		)
 			stores.add(store);
-		if (posix.dirname(path) === presenceDir && path.endsWith(".lock")) {
+		if (folder === presenceDir && path.endsWith(".lock")) {
 			const id = posix.basename(path, ".lock");
 			if (ANTIGRAVITY_SESSION_ID.test(id)) presence.add(id);
 		}
-		if (posix.dirname(path) !== dir) continue;
-		const id = posix.basename(path, ".db");
-		if (path.endsWith(".db") && ANTIGRAVITY_SESSION_ID.test(id))
-			sessions.add(id);
+		if (folder === dir && path.endsWith(".db")) {
+			const id = posix.basename(path, ".db");
+			if (ANTIGRAVITY_SESSION_ID.test(id)) sessions.add(id);
+		}
 	}
 	return {
 		cwd,
@@ -85,36 +96,30 @@ export function antigravityLogCandidates(
 	output: string,
 	directory: string,
 ): string[] {
-	const norm = (p: string) => p.replaceAll("\\", "/");
 	const logDir = posix.join(posix.dirname(norm(directory)), "log");
-	let fd = "";
 	const stdioLogs = new Set<string>();
 	const otherLogs = new Set<string>();
-	for (const line of output.split("\n")) {
-		if (line.startsWith("f")) fd = line.slice(1);
-		if (!/^n(?:\/|[A-Za-z]:[\\/])/.test(line)) continue;
-		if (!/^\d+$/.test(fd)) continue;
-		const path = norm(line.slice(1));
-		if (
-			posix.dirname(path) === logDir &&
-			/^cli-\d{8}_\d{6}\.log$/.test(posix.basename(path))
-		) {
-			if (fd === "1" || fd === "2") stdioLogs.add(path);
-			else otherLogs.add(path);
-		}
+	for (const { fd, path } of lsofEntries(output)) {
+		if (/^\d+$/.test(fd) && isLogPath(path, logDir))
+			(fd === "1" || fd === "2" ? stdioLogs : otherLogs).add(path);
 	}
-	const sortNewest = (items: Set<string>) =>
-		[...items].sort((a, b) =>
-			posix.basename(b).localeCompare(posix.basename(a)),
-		);
-	const out: string[] = [];
-	const seen = new Set<string>();
-	for (const path of [...sortNewest(stdioLogs), ...sortNewest(otherLogs)]) {
-		if (seen.has(path)) continue;
-		seen.add(path);
-		out.push(path);
-	}
-	return out;
+	const sortNew = (s: Set<string>) =>
+		[...s].sort((a, b) => posix.basename(b).localeCompare(posix.basename(a)));
+	return [...new Set([...sortNew(stdioLogs), ...sortNew(otherLogs)])];
+}
+
+async function canonicalDirectory() {
+	const d = antigravityConversations();
+	const c = await realpath(dirname(d)).catch(() => dirname(d));
+	return join(c, basename(d));
+}
+
+function runLsof(pid: number, timeoutMs: number, lane: Lane) {
+	return execLsof(["-n", "-P", "-w", "-Ffn", "-p", String(pid)], {
+		timeoutMs,
+		maxBuffer: 4 * 1024 * 1024,
+		lane,
+	});
 }
 
 export async function antigravityProcess(
@@ -124,24 +129,16 @@ export async function antigravityProcess(
 ) {
 	if (!pid || process.platform === "win32")
 		return { cwd: null, sessionId: null };
-	const result = await execLsof(["-n", "-P", "-w", "-Ffn", "-p", String(pid)], {
-		timeoutMs: requirePresence ? 7_500 : 3000,
-		maxBuffer: 4 * 1024 * 1024,
-		lane,
-	});
+	const res = await runLsof(pid, requirePresence ? 7_500 : 3000, lane);
 	if (
 		(requirePresence || lane === "user") &&
-		(result.timedOut || result.overflow || (!result.ok && result.code !== 1))
+		(res.timedOut || res.overflow || (!res.ok && res.code !== 1))
 	)
 		return { cwd: null, sessionId: null };
 	// lsof uses canonical paths even when HOME points through a symlink.
-	const directory = antigravityConversations();
-	const canonical = await realpath(dirname(directory)).catch(() =>
-		dirname(directory),
-	);
 	return antigravitySession(
-		result.stdout,
-		join(canonical, basename(directory)),
+		res.stdout,
+		await canonicalDirectory(),
 		requirePresence,
 	);
 }
@@ -157,8 +154,7 @@ export async function antigravitySession(
 	);
 	if (foreignStore && !sessions.length && !presence.length)
 		return { cwd, sessionId: null, foreignStore };
-	// The CLI holds the active conversation's lock even when it opens a child's
-	// database or subscribes to that child's updates in the same process.
+	// The CLI holds the active conversation's lock even when reading a child DB.
 	if (presence.length)
 		return { cwd, sessionId: presence.length === 1 ? presence[0]! : null };
 	if (requirePresence) return { cwd, sessionId: null };
@@ -169,9 +165,8 @@ export async function antigravitySession(
 		);
 	if (hint) {
 		if (sessions.length) {
-			const { antigravityChildOf, antigravityChildParents } = await import(
-				"./antigravity-children.ts"
-			);
+			const { antigravityChildOf, antigravityChildParents } =
+				await childrenMod();
 			const parents = sessions.filter(
 				(s) =>
 					s !== hint &&
@@ -182,35 +177,31 @@ export async function antigravitySession(
 			if (parents.length > 1) return { cwd, sessionId: null };
 			return { cwd, sessionId: sessions.includes(hint) ? hint : null };
 		}
-		// Idle CLI sessions can close every database but keep their own log open.
-		const file = await lstat(join(directory, `${hint}.db`)).catch(() => null);
-		return { cwd, sessionId: file?.isFile() ? hint : null };
+		// Idle CLI sessions can close every DB while keeping their own log open.
+		return { cwd, sessionId: (await isDbFile(directory, hint)) ? hint : null };
 	}
 	return { cwd, sessionId: sessions.length === 1 ? sessions[0]! : null };
 }
 
 export function antigravityActiveConversation(log: string) {
 	let id: string | null = null;
+	const re =
+		/^I\d{4} \d{2}:\d{2}:\d{2}\.\d+\s+\d+\s+server\.go:\d+\] Starting conversation update stream for ([0-9a-f-]+)\s*$/i;
 	for (const line of log.split("\n")) {
-		const match =
-			/^[I]\d{4} \d{2}:\d{2}:\d{2}\.\d+\s+\d+\s+server\.go:\d+\] Starting conversation update stream for ([0-9a-f-]+)\s*$/i.exec(
-				line,
-			);
-		if (match?.[1] && ANTIGRAVITY_SESSION_ID.test(match[1])) id = match[1];
+		const m = re.exec(line);
+		if (m?.[1] && ANTIGRAVITY_SESSION_ID.test(m[1])) id = m[1];
 	}
 	return id;
 }
+
+const NON_INTERACTIVE =
+	/^(?:acp|agentapi|agents?|changelog|help|install|mcp|mic-serve|models|plugins?|remote-control|update|--help|-h|--version)$/;
 
 /** Only interactive and print sessions own a native conversation. */
 export function nativeAntigravityProcess(args: string) {
 	if (!antigravityIdent.matchProcess(args)) return false;
 	const first = args.trim().split(/\s+/, 2)[1];
-	return (
-		!first ||
-		!/^(?:acp|agentapi|agents?|changelog|help|install|mcp|mic-serve|models|plugins?|remote-control|update|--help|-h|--version)$/.test(
-			first,
-		)
-	);
+	return !first || !NON_INTERACTIVE.test(first);
 }
 
 /** Verify an already-addressed host without enumerating unrelated processes. */
@@ -221,12 +212,12 @@ export async function nativeAntigravityPid(pid: number, run = exec) {
 		(process.platform === "win32" && run === exec)
 	)
 		return false;
-	const result = await run(
-		process.platform === "darwin" ? "/bin/ps" : "ps",
-		["-p", String(pid), "-o", "args="],
-		{ timeoutMs: 2_000, maxBuffer: 128 * 1024, lane: "user" },
-	);
-	return result.ok && nativeAntigravityProcess(result.stdout.trim());
+	const r = await run(psBin(), ["-p", String(pid), "-o", "args="], {
+		timeoutMs: 2_000,
+		maxBuffer: 128 * 1024,
+		lane: "user",
+	});
+	return r.ok && nativeAntigravityProcess(r.stdout.trim());
 }
 
 type PresenceOwner = { sessionId: string; observedAt: number };
@@ -248,23 +239,20 @@ export async function nativeAntigravityProcesses(
 				nativeAntigravityProcess(p.args),
 			),
 		};
-	const command = process.platform === "darwin" ? "/bin/ps" : "ps";
-	const options = { timeoutMs: 5_000, maxBuffer: 4 * 1024 * 1024 };
+	const cmd = psBin();
+	const opts = { timeoutMs: 5_000, maxBuffer: 4 * 1024 * 1024 };
 	const exact = async (
 		candidates: readonly string[],
 		owners?: Map<number, PresenceOwner>,
 	): Promise<NativeProcess[]> => {
+		const hasOwners = Boolean(owners?.size);
+		const cols = hasOwners ? "pid=,ppid=,lstart=,args=" : "pid=,ppid=,args=";
 		const rows = await run(
-			command,
-			[
-				"-p",
-				candidates.join(","),
-				"-o",
-				owners?.size ? "pid=,ppid=,lstart=,args=" : "pid=,ppid=,args=",
-			],
-			owners?.size
+			cmd,
+			["-p", candidates.join(","), "-o", cols],
+			hasOwners
 				? {
-						...options,
+						...opts,
 						timeoutMs: 7_500,
 						env: {
 							PATH: process.env.PATH ?? "/usr/bin:/bin",
@@ -272,30 +260,28 @@ export async function nativeAntigravityProcesses(
 							LC_ALL: "C",
 						},
 					}
-				: options,
+				: opts,
 		);
 		if (!rows.ok || !rows.stdout.trim()) throw processListError("argv", rows);
+		const re = hasOwners
+			? /^\s*(\d+)\s+(\d+)\s+(\w{3} \w{3}\s+\d+ \d\d:\d\d:\d\d \d{4})\s+(.+)$/
+			: /^\s*(\d+)\s+(\d+)\s+(.+)$/;
 		return rows.stdout.split("\n").flatMap((line) => {
-			const match = (
-				owners?.size
-					? /^\s*(\d+)\s+(\d+)\s+(\w{3} \w{3}\s+\d+ \d\d:\d\d:\d\d \d{4})\s+(.+)$/
-					: /^\s*(\d+)\s+(\d+)\s+(.+)$/
-			).exec(line);
-			if (!match) return [];
-			const args = match[4] ?? match[3]!;
+			const m = re.exec(line);
+			if (!m) return [];
+			const args = m[4] ?? m[3]!;
 			if (!nativeAntigravityProcess(args)) return [];
-			const pid = Number(match[1]);
+			const pid = Number(m[1]);
 			const owner = owners?.get(pid);
-			const birth = match[4] ? match[3]!.replace(/\s+/g, " ") : null;
-			// If the PID was reused after the lock read began, the new process
-			// cannot inherit the old lock. ps timestamps have one-second precision.
+			const birth = m[4] ? m[3]!.replace(/\s+/g, " ") : null;
+			// Reject reused PIDs (ps timestamps have 1-second precision).
 			const startedAt = birth ? Date.parse(`${birth} UTC`) : NaN;
 			if (owner && !(startedAt < Math.floor(owner.observedAt / 1000) * 1000))
 				return [];
 			return [
 				{
 					pid,
-					ppid: Number(match[2]),
+					ppid: Number(m[2]),
 					args,
 					...(owner && birth
 						? { presence: { sessionId: owner.sessionId, birth } }
@@ -312,11 +298,11 @@ export async function nativeAntigravityProcesses(
 		const processes = await exact(narrow, owners).catch(() => []);
 		if (processes.length) return { processes, partial: true };
 	}
-	const names = await run(command, ["-axo", "pid=,comm="], options);
+	const names = await run(cmd, ["-axo", "pid=,comm="], opts);
 	if (!names.ok || !names.stdout.trim()) throw processListError("names", names);
 	const candidates = names.stdout.split("\n").flatMap((line) => {
-		const match = /^\s*(\d+)\s+(.+?)\s*$/.exec(line);
-		return match && basename(match[2]!) === "agy" ? [match[1]!] : [];
+		const m = /^\s*(\d+)\s+(.+?)\s*$/.exec(line);
+		return m && basename(m[2]!) === "agy" ? [m[1]!] : [];
 	});
 	if (!candidates.length) return { processes: [] };
 	if (candidates.length > 256)
@@ -329,26 +315,24 @@ export async function antigravityPresenceOwners(
 	knownPids: readonly number[],
 	lane: Lane = "background",
 ): Promise<Map<number, PresenceOwner>> {
-	const directory = await realpath(
+	const dir = await realpath(
 		join(dirname(antigravityConversations()), "presence"),
 	).catch(() => null);
-	if (!directory) return new Map();
-	const entries = await readdir(directory, { withFileTypes: true }).catch(
-		() => [],
-	);
+	if (!dir) return new Map();
+	const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
 	const files = entries
 		.filter(
-			(entry) =>
-				entry.isFile() &&
-				entry.name.endsWith(".lock") &&
-				ANTIGRAVITY_SESSION_ID.test(basename(entry.name, ".lock")),
+			(e) =>
+				e.isFile() &&
+				e.name.endsWith(".lock") &&
+				ANTIGRAVITY_SESSION_ID.test(basename(e.name, ".lock")),
 		)
 		.slice(0, 256)
-		.map((entry) => join(directory, entry.name));
+		.map((e) => join(dir, e.name));
 	if (!files.length) return new Map();
 	const look = async (pids: readonly number[]) => {
 		const observedAt = Date.now();
-		const result = await run(
+		const r = await run(
 			"lsof",
 			[
 				"-n",
@@ -361,16 +345,15 @@ export async function antigravityPresenceOwners(
 			],
 			{ timeoutMs: 7_500, maxBuffer: 64 * 1024, lane },
 		);
-		if (result.timedOut || result.overflow)
-			return new Map<number, PresenceOwner>();
-		const owners = parseAntigravityPresenceOwners(result.stdout, files);
+		if (r.timedOut || r.overflow) return new Map<number, PresenceOwner>();
+		const owners = parseAntigravityPresenceOwners(r.stdout, files);
 		return new Map(
 			[...owners].map(([pid, sessionId]) => [pid, { sessionId, observedAt }]),
 		);
 	};
 	if (knownPids.length) {
-		const targeted = await look(knownPids);
-		if (targeted.size) return targeted;
+		const hit = await look(knownPids);
+		if (hit.size) return hit;
 	}
 	return look([]);
 }
@@ -389,101 +372,66 @@ export function parseAntigravityPresenceOwners(
 			continue;
 		}
 		if (!pid || !line.startsWith("n") || !allowed.has(line.slice(1))) continue;
-		const sessionId = basename(line.slice(1), ".lock");
-		const previous = owners.get(pid);
-		owners.set(
-			pid,
-			previous === undefined || previous === sessionId ? sessionId : null,
-		);
+		const id = basename(line.slice(1), ".lock");
+		const prev = owners.get(pid);
+		owners.set(pid, prev === undefined || prev === id ? id : null);
 	}
 	return new Map(
-		[...owners].flatMap(([pid, id]) => (id ? [[pid, id] as const] : [])),
+		[...owners].flatMap(([p, id]) => (id ? [[p, id] as const] : [])),
 	);
 }
 
-function processListError(stage: string, result: ExecResult) {
-	// Bounded error diagnostics without leaking process argv.
-	const err = result.error ?? "";
-	const reason = result.ok
+function processListError(stage: string, res: ExecResult) {
+	const err = res.error ?? "";
+	const reason = res.ok
 		? "no rows"
-		: result.timedOut
+		: res.timedOut
 			? "timed out"
-			: result.overflow
+			: res.overflow
 				? "output exceeded limit"
 				: /permission denied|operation not permitted|EACCES|EPERM/i.test(err)
 					? "permission denied"
 					: /resource temporarily unavailable|EAGAIN/i.test(err)
 						? "resource unavailable"
-						: result.code === null
+						: res.code === null
 							? "could not start or was killed"
-							: `exit ${result.code}`;
+							: `exit ${res.code}`;
 	return new Error(
 		`Antigravity process snapshot failed; targeted ps ${stage}: ${reason}`,
 	);
 }
+
+const hasEnvRoot = (root: string) =>
+	process.env.ANTIGRAVITY_CONVERSATION_ID === root &&
+	Boolean(process.env.ANTIGRAVITY_LS_ADDRESS);
 
 export async function verifyAntigravityRoot(
 	pid: number | null | undefined,
 	root: string,
 ): Promise<boolean> {
 	if (!ANTIGRAVITY_SESSION_ID.test(root)) return false;
-	const directory = antigravityConversations();
-	const dbExists = async () =>
-		Boolean(
-			(await lstat(join(directory, `${root}.db`)).catch(() => null))?.isFile(),
-		);
-	if (!pid || process.platform === "win32") {
-		if (
-			process.env.ANTIGRAVITY_CONVERSATION_ID === root &&
-			process.env.ANTIGRAVITY_LS_ADDRESS
-		)
-			return await dbExists();
-		return false;
-	}
-	const result = await execLsof(["-n", "-P", "-w", "-Ffn", "-p", String(pid)], {
-		timeoutMs: 7_500,
-		maxBuffer: 4 * 1024 * 1024,
-		lane: "user",
-	});
-	const canonical = await realpath(dirname(directory)).catch(() =>
-		dirname(directory),
-	);
-	const canonicalDir = join(canonical, basename(directory));
-	if (result.ok || result.code === 1) {
-		const { sessions, log, presence } = antigravityFiles(
-			result.stdout,
-			canonicalDir,
-		);
+	const dir = antigravityConversations();
+	if (!pid || process.platform === "win32")
+		return hasEnvRoot(root) ? isDbFile(dir, root) : false;
+	const res = await runLsof(pid, 7_500, "user");
+	const canon = await canonicalDirectory();
+	if (res.ok || res.code === 1) {
+		const { sessions, log, presence } = antigravityFiles(res.stdout, canon);
 		if (presence.includes(root)) return true;
-		if (presence.length === 0 && sessions.includes(root)) return true;
-		const { antigravityChildOf, antigravityChildParents } = await import(
-			"./antigravity-children.ts"
-		);
-		if (
-			presence.length === 1 &&
-			(antigravityChildOf(canonicalDir, root, presence[0]!) ||
-				antigravityChildParents(canonicalDir, root).has(presence[0]!))
-		)
-			return true;
-		if (presence.length === 0 && sessions.length === 0 && log) {
+		if (!presence.length && sessions.includes(root)) return true;
+		const { antigravityChildOf, antigravityChildParents } = await childrenMod();
+		const related = (id: string) =>
+			antigravityChildOf(canon, root, id) ||
+			antigravityChildParents(canon, root).has(id);
+		if (presence.length === 1 && related(presence[0]!)) return true;
+		if (!presence.length && !sessions.length && log) {
 			const hint = antigravityActiveConversation(
 				await tailAsync(log, 512 * 1024).catch(() => ""),
 			);
-			if (
-				hint &&
-				(hint === root ||
-					antigravityChildOf(canonicalDir, root, hint) ||
-					antigravityChildParents(canonicalDir, root).has(hint))
-			)
-				return await dbExists();
+			if (hint && (hint === root || related(hint))) return isDbFile(dir, root);
 		}
 	}
-	if (
-		process.env.ANTIGRAVITY_CONVERSATION_ID === root &&
-		process.env.ANTIGRAVITY_LS_ADDRESS
-	)
-		return await dbExists();
-	return false;
+	return hasEnvRoot(root) ? isDbFile(dir, root) : false;
 }
 
 export const antigravityIdent: HarnessIdent = {
@@ -491,21 +439,11 @@ export const antigravityIdent: HarnessIdent = {
 	label: "Google Antigravity",
 	matchProcess: (args) =>
 		/(?:^|\/)agy(?=\s|$)/.test(args.split(/\s/, 1)[0] ?? ""),
-	async currentSession(registration) {
-		const { sessionId } = await antigravityProcess(
-			registration.pid,
-			false,
-			"user",
-		);
-		return sessionId;
+	async currentSession(reg) {
+		return (await antigravityProcess(reg.pid, false, "user")).sessionId;
 	},
 	async onSessionReady({ sessionId }) {
-		if (
-			!sessionId ||
-			process.env.ANTIGRAVITY_CONVERSATION_ID !== sessionId ||
-			!process.env.ANTIGRAVITY_LS_ADDRESS
-		)
-			return;
+		if (!sessionId || !hasEnvRoot(sessionId)) return;
 		const { startNativeWake } = await import("../native-wake.ts");
 		await startNativeWake("antigravity", sessionId, undefined, true);
 	},
@@ -514,9 +452,7 @@ export const antigravityIdent: HarnessIdent = {
 		const invoked = env.ANTIGRAVITY_CONVERSATION_ID;
 		if (!sessionId && invoked && ANTIGRAVITY_SESSION_ID.test(invoked)) {
 			if (found.sessionId && invoked !== found.sessionId) {
-				const { antigravityChildOf } = await import(
-					"./antigravity-children.ts"
-				);
+				const { antigravityChildOf } = await childrenMod();
 				const dir = antigravityConversations();
 				if (antigravityChildOf(dir, invoked, found.sessionId))
 					return { sessionId: invoked, cwd: found.cwd ?? cwd };
@@ -530,36 +466,32 @@ export const antigravityIdent: HarnessIdent = {
 					meta: { nativeRootSessionId: found.sessionId },
 				};
 			}
-			if (!found.sessionId && env.ANTIGRAVITY_LS_ADDRESS && pid) {
-				const file = await lstat(
-					join(antigravityConversations(), `${invoked}.db`),
-				).catch(() => null);
-				if (file?.isFile())
-					return { sessionId: invoked, cwd: found.cwd ?? cwd };
-			}
+			if (
+				!found.sessionId &&
+				env.ANTIGRAVITY_LS_ADDRESS &&
+				pid &&
+				(await isDbFile(antigravityConversations(), invoked))
+			)
+				return { sessionId: invoked, cwd: found.cwd ?? cwd };
 		}
 		return { sessionId: sessionId ?? found.sessionId, cwd: found.cwd ?? cwd };
 	},
 	lateSession: {
-		async find(registration, exclude) {
-			const { sessionId } = await antigravityProcess(
-				registration.pid,
-				false,
-				"user",
-			);
+		async find(reg, exclude) {
+			const { sessionId } = await antigravityProcess(reg.pid, false, "user");
 			return sessionId && !exclude.has(sessionId) ? sessionId : null;
 		},
-		async adopt(registration, sessionId) {
-			registration.sessionId = sessionId;
+		async adopt(reg, sessionId) {
+			reg.sessionId = sessionId;
 		},
 	},
 };
 
 /** A legacy MCP registered without a host PID. Its generation names the MCP client. */
 export function legacyMcpGeneration(generation: string | undefined) {
-	const match = /^(\d{1,9})\.([0-9a-z]{6,12})$/.exec(generation ?? "");
-	const pid = Number(match?.[1]);
-	const time = Number.parseInt(match?.[2] ?? "", 36);
+	const m = /^(\d{1,9})\.([0-9a-z]{6,12})$/.exec(generation ?? "");
+	const pid = Number(m?.[1]);
+	const time = Number.parseInt(m?.[2] ?? "", 36);
 	return pid > 1 && Number.isSafeInteger(time) ? { pid, time } : null;
 }
 
@@ -579,14 +511,14 @@ export async function antigravityMcpHost(
 	const parsed = legacyMcpGeneration(generation);
 	if (!parsed) return null;
 	const child = table.get(parsed.pid);
-	const command = child?.args.trim() ?? "";
-	const newline = command.indexOf(" ");
+	const cmd = child?.args.trim() ?? "";
+	const sp = cmd.indexOf(" ");
 	if (
-		newline < 0 ||
-		!/^(?:node|bun)(?:\.exe)?$/.test(basename(command.slice(0, newline)))
+		sp < 0 ||
+		!/^(?:node|bun)(?:\.exe)?$/.test(basename(cmd.slice(0, sp))) ||
+		cmd.slice(sp + 1) !== `${currentCli()} mcp`
 	)
 		return null;
-	if (command.slice(newline + 1) !== `${currentCli()} mcp`) return null;
 	let parent = child;
 	for (let depth = 0; depth < 16 && parent; depth++) {
 		parent = table.get(parent.ppid);

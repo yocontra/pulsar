@@ -1,3 +1,4 @@
+import { lstat, realpath, stat } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { isAbsolute, relative, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -38,6 +39,29 @@ export const num = (v: unknown): number => fin(v) ?? 0;
 export const oneLine = (text: string): string =>
 	text.replace(/\s+/g, " ").trim();
 
+export const textTrimmed = (v: unknown, max: number): string | null =>
+	typeof v === "string" ? oneLine(v).slice(0, max) || null : null;
+
+export function epochMs(v: unknown): number {
+	const n = Number(v);
+	return !Number.isFinite(n) || n <= 0 ? 0 : n < 1e12 ? n * 1000 : n;
+}
+
+export const statOrNull = (path: string) => stat(path).catch(() => null);
+export const lstatOrNull = (path: string) => lstat(path).catch(() => null);
+export const realpathOrNull = (path: string) =>
+	realpath(path).catch(() => null);
+export const isFile = async (path: string) =>
+	(await statOrNull(path))?.isFile() ?? false;
+
+export function parseJsonRec(raw: string): Record<string, unknown> | null {
+	try {
+		return rec(JSON.parse(raw));
+	} catch {
+		return null;
+	}
+}
+
 export function isPathInside(root: string, target: string): boolean {
 	const rel = relative(root, target);
 	return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
@@ -71,9 +95,7 @@ export class StatCache<T> {
 		st: { size: number; mtimeMs: number },
 		load: () => Promise<T>,
 	): Promise<T> {
-		const cached = this.get(file, st);
-		if (cached !== undefined) return cached;
-		return this.set(file, st, await load());
+		return this.get(file, st) ?? this.set(file, st, await load());
 	}
 }
 
