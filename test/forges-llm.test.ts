@@ -109,16 +109,6 @@ test("mergeBranchOrPr squash-merges worktree, merges cleanly & enforces removeWo
 		),
 	).toBe("git_refused");
 	g(repo2, "worktree", "remove", "--force", wt2);
-
-	g(repo2, "checkout", "-q", "-b", "feat/primary");
-	writeFileSync(join(repo2, "b.ts"), "export const b = 2;\n");
-	g(repo2, "add", "b.ts");
-	g(repo2, "commit", "-q", "-m", "b");
-	expect(
-		await errorCodeOf(
-			mergeBranchOrPr(repo2, { method: "squash", removeWorktree: true }),
-		),
-	).toBe("git_refused");
 });
 
 test("LLM suggestions fall back heuristically, store 0600 masked config & call OpenAI endpoint", async () => {

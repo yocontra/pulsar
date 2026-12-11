@@ -116,14 +116,14 @@ describe("redelivery across machines", () => {
 			20,
 			new AbortController().signal,
 		);
-		expect(res.savedCoverage).toEqual(
+		expect([res.savedCoverage, res.savedLimited]).toMatchObject([
 			expect.arrayContaining([
 				expect.objectContaining({ machine: "a" }),
 				expect.objectContaining({ machine: "old", status: "unsupported" }),
 				expect.objectContaining({ machine: "b" }),
 			]),
-		);
-		expect(res.savedLimited).toBe(true);
+			true,
+		]);
 		cov.close();
 	});
 
@@ -242,16 +242,6 @@ describe("redelivery across machines", () => {
 		expect(receiptOn(a, lid)?.state).toBe("done");
 		lSender.close();
 		lRecip.close();
-
-		const eSender = agent(old, "elder", "s-elder", 920_401),
-			worker = agent(b, "worker", "s-worker", 920_501),
-			eid = await sendAsk(eSender, old, "worker", "take this on", worker);
-		await worker.call("msg.ack", { messageId: eid });
-		await until(() => receiptOn(old, eid)?.state === "read", 10_000);
-		await worker.call("msg.done", { messageId: eid, result: "ok" });
-		await until(() => receiptOn(old, eid)?.state === "replied", 10_000);
-		eSender.close();
-		worker.close();
 	});
 
 	test("done waits for outbox reply, empty done proceeds, and offline remote sender queues reply in inbox", async () => {

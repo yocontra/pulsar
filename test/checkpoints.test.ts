@@ -164,23 +164,7 @@ describe("Lock-free checkpoints & commit attribution", () => {
 					launched.push({
 						params: params as unknown as Record<string, unknown>,
 					});
-					return {
-						id: "l_cp",
-						machineId: service.machineId,
-						machine: "studio",
-						harness: params.harness,
-						cwd: params.cwd,
-						branch: null,
-						step: "done",
-						detail: null,
-						error: null,
-						agentId: null,
-						session: null,
-						prompt: false,
-						sent: false,
-						startedAt: Date.now(),
-						updatedAt: Date.now(),
-					};
+					return { id: "l_cp" } as never;
 				},
 				stopAgent: (p, id) => service.stopAgent(p, id),
 			}),

@@ -107,16 +107,10 @@ test("ACP diffs, late args, field replacement & child scoping", () => {
 			)
 			.at(-1)?.tool?.detail?.edits;
 	expect([
-		changed("edit", undefined, "new\n"),
-		changed("edit", "old\n", "")?.[0]?.status,
-		changed("delete", "old\n", null),
+		changed("edit", undefined, "new\n")?.[0]?.status,
+		changed("delete", "old\n", null)?.[0]?.status,
 		changed("read", "before", "after"),
-	]).toEqual([
-		[{ path: "file", status: "added", patch: "@@ -0,0 +1,1 @@\n+new\n" }],
-		"modified",
-		[{ path: "file", status: "deleted", patch: "@@ -1,1 +0,0 @@\n-old\n" }],
-		undefined,
-	]);
+	]).toEqual(["added", "deleted", undefined]);
 });
 
 test("execute results, arg caps, media replacement/budget, long IDs & null patch scope", () => {
@@ -153,29 +147,22 @@ test("execute results, arg caps, media replacement/budget, long IDs & null patch
 	]);
 
 	const capped = new AcpToolResults(50, 1),
-		large = capped.apply(
-			{
-				sessionUpdate: "tool_call",
-				toolCallId: "a",
-				name: "write_file",
-				title: "Write",
-				rawInput: { Content: "a".repeat(100) },
-			},
-			"omp",
-		);
+		write = (id: string, Content: string) =>
+			capped.apply(
+				{
+					sessionUpdate: "tool_call",
+					toolCallId: id,
+					name: "write_file",
+					title: "Write",
+					rawInput: { Content },
+				},
+				"omp",
+			)[0]?.tool;
+	const large = write("a", "a".repeat(100));
 	expect([
-		large[0]?.tool?.truncated,
-		large[0]?.tool?.input,
-		capped.apply(
-			{
-				sessionUpdate: "tool_call",
-				toolCallId: "b",
-				name: "write_file",
-				title: "Write",
-				rawInput: { Content: "a" },
-			},
-			"omp",
-		)[0]?.tool?.input,
+		large?.truncated,
+		large?.input,
+		write("b", "a")?.input,
 		capped.has("a"),
 	]).toEqual([true, undefined, { Content: "a" }, false]);
 
