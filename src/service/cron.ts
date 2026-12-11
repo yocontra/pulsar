@@ -1,10 +1,6 @@
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 
-/**
- * Pure TypeScript 5-field cron parser + interval shorthands (`@hourly`, `@daily`,
- * `@weekly`, `@monthly`, `@yearly`, `@every 30s|5m|2h`). Computes next run times
- * in local wall clock time with bounded search (<= 366 days).
- */
+/** 5-field cron parser + `@hourly`/`@daily`/`@weekly`/`@monthly`/`@yearly`/`@every` shorthands. */
 
 interface FieldMatcher {
 	wildcard: boolean;
@@ -37,7 +33,7 @@ export function parseEveryMs(expr: string): number | null {
 				: 86_400_000;
 	const ms = n * mult;
 	if (!Number.isSafeInteger(ms) || ms < 5_000 || ms > 365 * 86_400_000) {
-		throw new RpcError(
+		fail(
 			"bad_request",
 			`Invalid @every interval "${expr}" (must be between 5s and 365d).`,
 		);
@@ -53,7 +49,7 @@ function parseField(
 	wrap7 = false,
 ): FieldMatcher {
 	const text = raw.trim();
-	if (!text) throw new RpcError("bad_request", `Empty cron ${label} field.`);
+	if (!text) fail("bad_request", `Empty cron ${label} field.`);
 	if (text === "*") {
 		const values = new Set<number>();
 		for (let v = min; v <= max; v++) values.add(wrap7 && v === 7 ? 0 : v);
@@ -61,27 +57,17 @@ function parseField(
 	}
 	const values = new Set<number>();
 	for (const part of text.split(",")) {
-		if (!part) {
-			throw new RpcError(
-				"bad_request",
-				`Empty token in cron "${raw}" for ${label}.`,
-			);
-		}
+		if (!part)
+			fail("bad_request", `Empty token in cron "${raw}" for ${label}.`);
 		const slashIdx = part.indexOf("/");
 		const rangePart = slashIdx === -1 ? part : part.slice(0, slashIdx);
 		const stepStr = slashIdx === -1 ? "" : part.slice(slashIdx + 1);
 		if (!rangePart || (slashIdx !== -1 && !stepStr)) {
-			throw new RpcError(
-				"bad_request",
-				`Invalid cron token "${part}" for ${label}.`,
-			);
+			fail("bad_request", `Invalid cron token "${part}" for ${label}.`);
 		}
 		const step = slashIdx === -1 ? 1 : Number(stepStr);
 		if (!Number.isInteger(step) || step <= 0) {
-			throw new RpcError(
-				"bad_request",
-				`Invalid cron step in "${part}" for ${label}.`,
-			);
+			fail("bad_request", `Invalid cron step in "${part}" for ${label}.`);
 		}
 		let start: number;
 		let end: number;
@@ -91,10 +77,7 @@ function parseField(
 		} else if (rangePart.includes("-")) {
 			const [aRaw, bRaw, extra] = rangePart.split("-");
 			if (extra !== undefined || !aRaw || !bRaw) {
-				throw new RpcError(
-					"bad_request",
-					`Invalid cron range "${part}" for ${label}.`,
-				);
+				fail("bad_request", `Invalid cron range "${part}" for ${label}.`);
 			}
 			start = Number(aRaw);
 			end = Number(bRaw);
@@ -109,7 +92,7 @@ function parseField(
 			end > max ||
 			start > end
 		) {
-			throw new RpcError(
+			fail(
 				"bad_request",
 				`Cron value "${part}" out of bounds [${min}..${max}] for ${label}.`,
 			);
@@ -134,7 +117,7 @@ function parseCron(raw: string): ParsedCron {
 	const expanded = ALIASES[trimmed] ?? raw.trim();
 	const parts = expanded.split(/\s+/);
 	if (parts.length !== 5) {
-		throw new RpcError(
+		fail(
 			"bad_request",
 			`Invalid cron expression "${raw}": expected 5 fields (min hour dom mon dow), @hourly/@daily/@weekly, or @every <interval>.`,
 		);
@@ -194,7 +177,7 @@ export function nextCronRun(expr: string, afterMs: number): number {
 		}
 		return d.getTime();
 	}
-	throw new RpcError(
+	fail(
 		"bad_request",
 		`Cron expression "${expr}" has no upcoming occurrence within 366 days.`,
 	);

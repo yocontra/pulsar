@@ -2,34 +2,15 @@ import { exec } from "./exec.ts";
 import { lazyCrypto } from "./lazy.ts";
 import type { Agent } from "./types.ts";
 
-/**
- * tmux for agents that run in a tmux pane: find the pane, type into it,
- * read it. Everything is argv through src/exec.ts (never a shell), in the
- * `user` lane, with a short timeout. A pane is tmux's own id (`%12`),
- * which stays the same while the pane lives, whatever its session or
- * window is renamed to.
- *
- * Where an agent's pane comes from: `agent.meta.tmux` (set by whoever
- * started it in tmux, and shown to the app as `AgentRow.tmux`), else its
- * harness driver's `tmuxPane` (Claude Code's session record says it).
- *
- * This module imports no harness code (they import it); `paneOf` reaches
- * the drivers through a dynamic import.
- */
-
-/** tmux's pane id: `%` and digits. */
 const PANE = /^%\d{1,9}$/;
 
-/** True for a tmux pane id (`%12`). */
 export function isPane(s: unknown): s is string {
 	return typeof s === "string" && PANE.test(s);
 }
 
-/** Key names `sendKeys` passes on: `Enter`, `Escape`, `C-c`, `Up`, `F5`... */
 const KEY = /^[A-Za-z0-9][A-Za-z0-9-]{0,15}$/;
 
 export interface TmuxOptions {
-	/** A tmux server by socket name (`tmux -L <name>`); the default server otherwise. */
 	socket?: string;
 	timeoutMs?: number;
 }
@@ -44,10 +25,6 @@ function tmux(args: string[], opts: TmuxOptions = {}, stdin?: string) {
 	});
 }
 
-/**
- * The pane an agent runs in, or null: `agent.meta.tmux`, else what its
- * harness knows (Claude Code's session record).
- */
 export async function paneOf(
 	agent: Agent,
 	opts: TmuxOptions = {},
@@ -64,10 +41,8 @@ export async function paneOf(
 	return paneOfPid(agent.pid, (p) => table.get(p)?.ppid, opts);
 }
 
-/** Hops up the process tree `paneOfPid` takes (harness, wrapper, shell...). */
 const PANE_HOPS = 6;
 
-/** The process tmux started in each pane of this server. */
 export async function paneRoots(opts: TmuxOptions = {}) {
 	const r = await tmux(
 		["list-panes", "-a", "-F", "#{pane_id} #{pane_pid}"],

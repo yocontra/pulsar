@@ -1,5 +1,5 @@
 import { canonicalJson, sha256hex } from "../canonical.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import { type ActingOp, authorize, isActingOp } from "./authorize.ts";
 import { type Principal, principalLabel } from "./caller.ts";
@@ -7,28 +7,6 @@ import type { Passkeys, RelyingParty } from "./passkeys.ts";
 import { isLocalSubagentId, splitAddress, splitSubagentId } from "./pool.ts";
 import type { Registry } from "./registry.ts";
 
-/**
- * Acting ops: the operator changes something on an agent's machine
- * (attachments, launching an agent, git commit/push/PR). One rule for all:
- *
- * - Only the human operator, from the app (`authorize`).
- * - Here, on this node: a passkey session (Prove Human) on this node.
- * - On another machine: that machine (the home node) issues a challenge
- *   bound to the op, its target and a digest of its parameters; the browser
- *   signs it; the home node verifies the assertion itself, then runs the op
- *   as a verified user. A /fed frame never carries user authority: the
- *   relaying node's word, its session, or a `verified` flag count for
- *   nothing at the home node. Same as a relayed Stop.
- * - Every run leaves an audit row on the node that ran it (`<op>`), and a
- *   relayed one also `<op>.relayed` (device and relaying node).
- *
- * A feature registers its handler once (`register`); HTTP routes call
- * `run` (and `options` for the relayed ceremony, `POST /acting/options`);
- * federation calls `optionsFor` / `runFor` on the home node. Feature code
- * never touches the federation protocol.
- */
-
-/** What an acting op runs against: one agent, or a machine itself. */
 export const ACTING_SCOPE: Record<ActingOp, "agent" | "machine"> = {
 	"attachments.upload": "agent",
 	"files.write": "agent",
@@ -104,16 +82,13 @@ export interface ActingRelay {
 		act: RelayedAct & { assertion: unknown },
 		as: Principal,
 	): Promise<unknown>;
-	/** A machine of the pool by id or name, if known. */
 	machineIdOf(machine: string): string | null;
 }
 
-/** The digest of an act's parameters that its challenge covers. */
 export function actDigest(params: unknown): string {
 	return sha256hex(canonicalJson(params ?? null));
 }
 
-/** The target a challenge names: the agent's local id, or `machine:`. */
 const bindTarget = (agent: string | null) => agent ?? "machine:";
 
 interface ActingOptions {
@@ -122,7 +97,6 @@ interface ActingOptions {
 	passkeys: Passkeys;
 	machineId: () => string;
 	machine: () => string;
-	/** Federation; null on a node with no pool links. */
 	relay: () => ActingRelay | null;
 	attachmentChild?: (id: string) => Promise<boolean>;
 	commandChild?: (id: string) => Promise<boolean>;
@@ -135,18 +109,12 @@ type Resolved =
 export class Acting {
 	private handlers = new Map<ActingOp, ActingHandler>();
 	private o: ActingOptions;
-	/**
-	 * An op the operator ran from this node's app succeeded: its target (as
-	 * the app named it), or the agent a launch reports (`agentId`), else null.
-	 * Finish/fail notifications follow these agents (src/service/interest.ts).
-	 */
 	onActed: (agentId: string | null) => void = () => {};
 
 	constructor(o: ActingOptions) {
 		this.o = o;
 	}
 
-	/** Registers the handler for an op on this node; returns the unregister. */
 	register(op: ActingOp, handler: ActingHandler): () => void {
 		if (this.handlers.has(op))
 			throw new Error(`acting op ${op} already has a handler`);
@@ -190,7 +158,7 @@ export class Acting {
 		const where = await this.resolve(principal, op, target);
 		if (!where.remote) return this.runHere(principal, op, where.agent, params);
 		if (assertion === undefined)
-			throw new RpcError(
+			fail(
 				"session_required",
 				"this action on another machine needs Face ID / Touch ID for that action",
 			);
@@ -210,13 +178,10 @@ export class Acting {
 		check: () => void,
 	) {
 		if (ACTING_SCOPE[op] !== "agent")
-			throw new RpcError("forbidden", "This action requires machine access");
+			fail("forbidden", "This action requires machine access");
 		const where = await this.resolve(principal, op, { agent: id });
 		if (where.remote || where.agent !== id)
-			throw new RpcError(
-				"forbidden",
-				"Shared actions require the local session",
-			);
+			fail("forbidden", "Shared actions require the local session");
 		check();
 		return this.runHere(principal, op, id, params);
 	}
@@ -231,7 +196,7 @@ export class Acting {
 		authorize(principal, "acting.options");
 		const where = await this.resolve(principal, op, target);
 		if (!where.remote)
-			throw new RpcError(
+			fail(
 				"bad_request",
 				"an action on this machine uses your passkey session; no options needed",
 			);
@@ -316,10 +281,7 @@ export class Acting {
 			});
 		try {
 			if (!handler)
-				throw new RpcError(
-					"unsupported",
-					`${op} is not available on ${this.o.machine()}`,
-				);
+				fail("unsupported", `${op} is not available on ${this.o.machine()}`);
 			const result = await handler({
 				user: principal as VerifiedUser,
 				agent,
@@ -346,27 +308,23 @@ export class Acting {
 	/** The home node's own checks of a relayed act, before any passkey work. */
 	private async homeCheck(user: Principal, act: RelayedAct): Promise<string> {
 		if (user.kind !== "human")
-			throw new RpcError(
+			fail(
 				"forbidden",
 				"only the human operator acts on agents of other machines",
 			);
-		if (!isActingOp(act.op))
-			throw new RpcError("bad_request", "unknown acting op");
+		if (!isActingOp(act.op)) fail("bad_request", "unknown acting op");
 		if (!this.handlers.has(act.op))
-			throw new RpcError(
-				"unsupported",
-				`${act.op} is not available on ${this.o.machine()}`,
-			);
+			fail("unsupported", `${act.op} is not available on ${this.o.machine()}`);
 		const scope = ACTING_SCOPE[act.op];
 		if (scope === "machine" ? act.agent !== null : !act.agent)
-			throw new RpcError("bad_request", `${act.op}: wrong target`);
+			fail("bad_request", `${act.op}: wrong target`);
 		// Only this node's own agents: never relayed on to a third node.
 		if (
 			act.agent !== null &&
 			(splitAddress(act.agent) ||
 				!(await this.hasLocalTarget(act.op, act.agent)))
 		)
-			throw new RpcError("not_found", `no agent ${act.agent}`);
+			fail("not_found", `no agent ${act.agent}`);
 		return user.login;
 	}
 
@@ -386,7 +344,7 @@ export class Acting {
 		op: ActingOp,
 		target: ActTarget,
 	): Promise<Resolved> {
-		if (!isActingOp(op)) throw new RpcError("bad_request", "unknown acting op");
+		if (!isActingOp(op)) fail("bad_request", "unknown acting op");
 		// Agents and the terminal never act through here (before any lookup).
 		if (principal.kind !== "human") authorize(principal, op);
 		if (ACTING_SCOPE[op] === "machine") {
@@ -394,15 +352,15 @@ export class Acting {
 			if (!m || m === this.o.machineId() || m === this.o.machine())
 				return { remote: false, agent: null };
 			const id = this.o.relay()?.machineIdOf(m) ?? null;
-			if (!id) throw new RpcError("not_found", `no machine ${m}`);
+			if (!id) fail("not_found", `no machine ${m}`);
 			return { remote: true, machineId: id, agent: null };
 		}
 		const address = splitAddress(target.agent ?? "");
 		const localAddress = address?.machineId === this.o.machineId();
 		const id = (localAddress ? address.localId : target.agent) ?? "";
 		if (op.startsWith("git.") && splitSubagentId(id))
-			throw new RpcError("unsupported", "Child changes are read-only");
-		if (!id) throw new RpcError("bad_request", `${op}: agent required`);
+			fail("unsupported", "Child changes are read-only");
+		if (!id) fail("bad_request", `${op}: agent required`);
 		if ((!address || localAddress) && (await this.hasLocalTarget(op, id)))
 			return { remote: false, agent: id };
 		const child = splitSubagentId(id);
@@ -424,12 +382,12 @@ export class Acting {
 				agent: address.localId,
 			};
 		}
-		throw new RpcError("not_found", `no agent ${id}`);
+		fail("not_found", `no agent ${id}`);
 	}
 
 	private relay(): ActingRelay {
 		const r = this.o.relay();
-		if (!r) throw new RpcError("unreachable", "no other machines are linked");
+		if (!r) fail("unreachable", "no other machines are linked");
 		return r;
 	}
 }

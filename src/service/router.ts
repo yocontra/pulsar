@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { pushFor } from "../harnesses/index.ts";
 import { neutralizeHumanTag } from "../human-tag.ts";
 import { daemonLog } from "../log.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { QueuedDeliveryAction, Store } from "../store.ts";
 import type { Agent, Message, Receipt } from "../types.ts";
 import { type UploadedImage, usesInlineImagePrompt } from "../upload-images.ts";
@@ -257,15 +257,9 @@ export class Router {
 		// held or queued copy is pushed later, when the sender object differs.
 		this.registry.noteMessageFraming(message.id, sender);
 		if (isRemote(target))
-			throw new RpcError("internal", `${target.id} is not on this machine`);
+			fail("internal", `${target.id} is not on this machine`);
 		if (target.inbound === "refuse")
-			return this.receipt(
-				message.id,
-				target,
-				"refused",
-				null,
-				"recipient refuses messages",
-			);
+			return this.refused(message.id, target, "recipient refuses messages");
 		if (target.inbound === "hold")
 			return this.receipt(
 				message.id,
@@ -277,15 +271,12 @@ export class Router {
 		if (
 			this.store.unreadCount(target.id, conversationScope(target)) >=
 			LIMITS.inboxCap
-		) {
-			return this.receipt(
+		)
+			return this.refused(
 				message.id,
 				target,
-				"refused",
-				null,
 				`recipient inbox is full (${LIMITS.inboxCap} unread)`,
 			);
-		}
 		this.receipt(message.id, target, "queued", null, null);
 		const msg = this.registry.deliveredTo(message, target, sender);
 
@@ -307,13 +298,7 @@ export class Router {
 			return this.receipt(message.id, target, "read", "wait", null);
 		}
 		if (message.priority === "fyi")
-			return this.receipt(
-				message.id,
-				target,
-				"queued",
-				null,
-				"fyi: waits in the inbox",
-			);
+			return this.queued(message.id, target, "fyi: waits in the inbox");
 		return this.pushCurrent(message, sender, target);
 	}
 
@@ -330,8 +315,7 @@ export class Router {
 	deliverRemote(message: Message, sender: Agent, targets: Agent[]): Receipt[] {
 		if (targets.length === 0) return [];
 		const pool = this.registry.pool;
-		if (!pool)
-			throw new RpcError("unsupported", "this daemon has no pool links");
+		if (!pool) fail("unsupported", "this daemon has no pool links");
 		const byMachine = new Map<string, Agent[]>();
 		for (const t of targets) {
 			const id = t.meta.machineId!;
@@ -371,6 +355,19 @@ export class Router {
 		return this.pushing.has(JSON.stringify([agentId, messageId]));
 	}
 
+	private queued(
+		messageId: string,
+		target: Agent,
+		detail: string,
+		via: string | null = null,
+	) {
+		return this.receipt(messageId, target, "queued", via, detail);
+	}
+
+	private refused(messageId: string, target: Agent, detail: string) {
+		return this.receipt(messageId, target, "refused", null, detail);
+	}
+
 	private async pushCurrent(
 		message: PushMessage,
 		sender: Agent,
@@ -384,12 +381,11 @@ export class Router {
 			target.status === "busy" &&
 			(message.priority !== "urgent" || !this.registry.canSteer(target))
 		)
-			return this.receipt(
+			return this.queued(
 				message.id,
 				target,
-				"queued",
-				NEXT_TURN,
 				"Waiting for the child’s current turn to finish",
+				NEXT_TURN,
 			);
 		if (
 			message.priority === "normal" &&
@@ -397,16 +393,15 @@ export class Router {
 			this.registry.canSteer(target) &&
 			(target.status === "busy" || !this.extensionReadyForTurn(target))
 		) {
-			return this.receipt(
+			return this.queued(
 				message.id,
 				target,
-				"queued",
-				NEXT_TURN,
 				target.harness === "antigravity" &&
 					target.status === "idle" &&
 					!this.canPush(target)
 					? "Waiting for the next prompt in Antigravity"
 					: "Waiting for the current turn to finish",
+				NEXT_TURN,
 			);
 		}
 		const handoff = Promise.resolve().then(() =>
@@ -740,47 +735,38 @@ export class Router {
 			this.registry.hasNativeHook(target) &&
 			(target.status === "busy" || (!relay && !adapter))
 		)
-			return this.receipt(
+			return this.queued(
 				message.id,
 				target,
-				"queued",
-				NATIVE_STEER,
 				"Waiting for the session’s next message hook",
+				NATIVE_STEER,
 			);
 		if (relay) return this.wake(relay, target, message, text, images);
 		if (
 			target.meta.subagentPull === "1" ||
 			target.meta.subagentPull === "native-hook"
 		)
-			return this.receipt(
+			return this.queued(
 				message.id,
 				target,
-				"queued",
-				null,
 				"waiting for this subagent's next supported hook",
 			);
 		if (target.meta.subagentPull === "inbox")
-			return this.receipt(
+			return this.queued(
 				message.id,
 				target,
-				"queued",
-				null,
 				"waiting in this subagent's own inbox",
 			);
 		if (isLocalSubagentId(target.id) && target.meta.subagentNative !== "1")
-			return this.receipt(
+			return this.refused(
 				message.id,
 				target,
-				"refused",
-				null,
 				"subagent is no longer connected",
 			);
 		if (!adapter)
-			return this.receipt(
+			return this.queued(
 				message.id,
 				target,
-				"queued",
-				null,
 				"no push path: waits in the inbox",
 			);
 		const result = await adapter.deliver(

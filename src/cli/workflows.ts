@@ -1,15 +1,17 @@
-import { parseArgs } from "node:util";
-import { fail, loadFormat, operatorClient, style } from "./shared.ts";
+import {
+	cliParse,
+	defined,
+	fail,
+	loadFormat,
+	style,
+	withOperatorClient,
+} from "./shared.ts";
 
 export async function runWorkflowCommand(rest: string[]) {
-	const { values, positionals } = parseArgs({
-		args: rest,
-		options: {
-			args: { type: "string" },
-			json: { type: "boolean" },
-			help: { type: "boolean", short: "h" },
-		},
-		allowPositionals: true,
+	const { values, positionals } = cliParse(rest, {
+		args: { type: "string" },
+		json: { type: "boolean" },
+		help: { type: "boolean", short: "h" },
 	});
 	const sub = positionals[0] ?? "list";
 	if (values.help) {
@@ -18,9 +20,8 @@ export async function runWorkflowCommand(rest: string[]) {
 		);
 		return;
 	}
-	const client = await operatorClient();
-	const fmt = await loadFormat();
-	try {
+	await withOperatorClient(async (client) => {
+		const fmt = await loadFormat();
 		if (sub === "list") {
 			const [list, runs] = await Promise.all([
 				client.call<{ items: import("../http/wire.ts").WorkflowInfo[] }>(
@@ -43,10 +44,7 @@ export async function runWorkflowCommand(rest: string[]) {
 				: {};
 			const r = await client.call<{
 				run: import("../http/wire.ts").WorkflowRunInfo;
-			}>("workflows.run", {
-				name: positionals[1],
-				args: parsedArgs,
-			});
+			}>("workflows.run", { name: positionals[1], args: parsedArgs });
 			console.log(
 				values.json
 					? JSON.stringify(r.run, null, 2)
@@ -55,9 +53,7 @@ export async function runWorkflowCommand(rest: string[]) {
 		} else if (sub === "runs") {
 			const r = await client.call<{
 				items: import("../http/wire.ts").WorkflowRunInfo[];
-			}>("workflows.runs", {
-				...(positionals[1] ? { name: positionals[1] } : {}),
-			});
+			}>("workflows.runs", defined({ name: positionals[1] }));
 			console.log(
 				values.json
 					? JSON.stringify(r.items, null, 2)
@@ -66,7 +62,5 @@ export async function runWorkflowCommand(rest: string[]) {
 		} else {
 			fail(`unknown workflow subcommand "${sub}"`);
 		}
-	} finally {
-		client.close();
-	}
+	});
 }

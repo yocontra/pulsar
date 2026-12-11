@@ -17,7 +17,7 @@ import {
 	type VapidKeys,
 	vapidAuthorization,
 } from "../push/webpush.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import { shellCommand, toolKind } from "../transcripts/describe.ts";
 import { authorize } from "./authorize.ts";
@@ -33,28 +33,7 @@ import {
 } from "./push-copy.ts";
 import type { Registry } from "./registry.ts";
 
-/**
- * Web Push for approvals, security notices, finished or failed turns and
- * usage limits. Each node has its own VAPID key pair (a 0600 file in the
- * state folder) and sends for its own approvals to the subscriptions it
- * knows: those made by app tabs it served. Syncing subscriptions across the
- * pool is a later step.
- *
- * Each payload carries the notification's text (src/service/push-copy.ts:
- * redacted, short), encrypted for the browser (RFC 8291), so the push
- * service sees no names or text. A subscription with "Show previews on the
- * lock screen" off gets the generic copy instead. The `Topic` header is
- * plaintext: an agent's opaque token, or the kind.
- *
- * Finished and failed turns (`notify`, src/service/turns.ts) go only to
- * subscriptions whose "Agent activity" setting includes notifications
- * (`turns` notify or both). A prompt and the turn's end share the agent's
- * tag and topic: a newer one replaces the older one, and never another
- * agent's.
- *
- * Usage limit warnings (`limit`) go to every subscription.
- */
-
+/** Web Push notifications for approvals, turns, security notices, and limits. */
 export interface PushOptions {
 	store: Store;
 	events: EventBus;
@@ -77,13 +56,6 @@ const MODES = new Set<TurnNotifyMode>(TURN_NOTIFY_MODES);
 /** Agent tokens remembered for `GET /push/turns/:ref`. */
 const MAX_REFS = 1000;
 
-/**
- * The `Topic` header: plaintext to the push service, so never a name or an
- * id. A prompt or turn uses the agent's opaque token (22 base64url
- * characters; at most 32 allowed), so a newer push for that agent replaces
- * an undelivered one and another agent's never does. A turn that ended
- * while a prompt still waits has its own (`turn:` tag, `t` topic).
- */
 function topicOf(p: PushPayload): string {
 	const m = /^(agent|turn):([\w-]{1,30})$/.exec(p.tag ?? "");
 	if (m) return m[1] === "agent" ? m[2]! : `t${m[2]}`;
@@ -263,21 +235,14 @@ export class Push {
 	turnAgent(p: Principal, ref: string): { agentId: string } {
 		authorize(p, "push.subscribe");
 		const agentId = this.refs.get(ref);
-		if (!agentId)
-			throw new RpcError("not_found", "that notification is too old");
+		if (!agentId) fail("not_found", "that notification is too old");
 		return { agentId };
 	}
 
-	/** True when some browser subscribed to this node's pushes. */
 	hasSubscriptions(): boolean {
-		return (
-			this.o.store.db
-				.prepare("SELECT 1 FROM push_subscriptions LIMIT 1")
-				.get() != null
-		);
+		return this.o.store.one("SELECT 1 FROM push_subscriptions LIMIT 1") != null;
 	}
 
-	/** `notify` in the background; a failure (no key file) is logged while running. */
 	private send(payload: PushPayload, per?: PerSubscription) {
 		this.notify(payload, per).catch((e) => {
 			if (this.off) daemonLog(`push failed: ${(e as Error).message}`);
@@ -327,17 +292,14 @@ export class Push {
 		}
 	}
 
-	/** `GET /push/key`. */
 	async publicKey(p: Principal): Promise<string> {
 		authorize(p, "push.subscribe");
 		return (await this.vapid()).publicKey;
 	}
 
 	/**
-	 * `POST /push/subscribe`: remembers the browser's subscription on this
-	 * node. A full table refuses new subscriptions after dropping failing
-	 * ones; working subscriptions are never evicted. `passkeySession`: made
-	 * from a passkey-signed session (those will be required once sessions land).
+	 * A full table refuses new subscriptions after dropping failing ones;
+	 * working subscriptions are never evicted.
 	 */
 	subscribe(
 		p: Principal,
@@ -346,34 +308,34 @@ export class Push {
 	) {
 		authorize(p, "push.subscribe");
 		if (!allowedEndpoint(sub.endpoint))
-			throw new RpcError(
+			fail(
 				"bad_request",
 				"not a known push service (Apple, Google, Mozilla, Microsoft)",
 			);
 		const login = p.kind === "human" ? p.login : "terminal";
-		const db = this.o.store.db;
-		const known = db
-			.prepare("SELECT 1 FROM push_subscriptions WHERE endpoint = ?")
-			.get(sub.endpoint);
+		const store = this.o.store;
+		const known = store.one(
+			"SELECT 1 FROM push_subscriptions WHERE endpoint = ?",
+			sub.endpoint,
+		);
 		if (!known && this.count() >= MAX_SUBSCRIPTIONS) {
 			// Make room only from subscriptions the push service keeps refusing.
-			db.prepare(
+			store.run(
 				`DELETE FROM push_subscriptions WHERE endpoint IN
 				 (SELECT endpoint FROM push_subscriptions WHERE failures > 0 AND passkey_session = 0
 				  ORDER BY failures DESC, created_at LIMIT 1)`,
-			).run();
+			);
 			if (this.count() >= MAX_SUBSCRIPTIONS)
-				throw new RpcError(
+				fail(
 					"rate_limited",
 					"This machine already has too many notification subscriptions.",
 				);
 		}
-		db.prepare(
+		store.run(
 			`INSERT INTO push_subscriptions (endpoint, p256dh, auth, login, created_at, passkey_session)
 			 VALUES (?, ?, ?, ?, ?, ?)
 			 ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, failures = 0,
 			   passkey_session = MAX(passkey_session, excluded.passkey_session)`,
-		).run(
 			sub.endpoint,
 			sub.keys.p256dh,
 			sub.keys.auth,
@@ -390,21 +352,17 @@ export class Push {
 			});
 	}
 
-	/** `POST /push/unsubscribe`. */
 	unsubscribe(p: Principal, endpoint: string) {
 		authorize(p, "push.subscribe");
-		this.o.store.db
-			.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?")
-			.run(endpoint);
+		this.o.store.run(
+			"DELETE FROM push_subscriptions WHERE endpoint = ?",
+			endpoint,
+		);
 	}
 
-	/**
-	 * `POST /push/settings`: this browser's finish/fail settings, changed
-	 * when given. Only a subscription this node holds keeps them.
-	 */
 	settings(p: Principal, req: PushSettingsRequest): PushSettings {
 		authorize(p, "push.subscribe");
-		const db = this.o.store.db;
+		const store = this.o.store;
 		const turns =
 			req.turns !== undefined && MODES.has(req.turns) ? req.turns : undefined;
 		const sets: string[] = [];
@@ -413,28 +371,26 @@ export class Push {
 			sets.push("turns = ?");
 			vals.push(turns);
 		}
-		if (typeof req.inApp === "boolean") {
-			sets.push("in_app = ?");
-			vals.push(req.inApp ? 1 : 0);
+		for (const [col, val] of [
+			["in_app", req.inApp],
+			["previews", req.previews],
+			["command_approvals", req.commandApprovals],
+		] as const) {
+			if (typeof val === "boolean") {
+				sets.push(`${col} = ?`);
+				vals.push(val ? 1 : 0);
+			}
 		}
-		if (typeof req.previews === "boolean") {
-			sets.push("previews = ?");
-			vals.push(req.previews ? 1 : 0);
-		}
-		if (typeof req.commandApprovals === "boolean") {
-			sets.push("command_approvals = ?");
-			vals.push(req.commandApprovals ? 1 : 0);
-		}
-		if (sets.length > 0) {
-			db.prepare(
+		if (sets.length > 0)
+			store.run(
 				`UPDATE push_subscriptions SET ${sets.join(", ")} WHERE endpoint = ?`,
-			).run(...vals, req.endpoint);
-		}
-		const r = db
-			.prepare(
-				"SELECT turns, in_app, previews, command_approvals FROM push_subscriptions WHERE endpoint = ?",
-			)
-			.get(req.endpoint) as Row | undefined;
+				...vals,
+				req.endpoint,
+			);
+		const r = store.one(
+			"SELECT turns, in_app, previews, command_approvals FROM push_subscriptions WHERE endpoint = ?",
+			req.endpoint,
+		);
 		if (!r)
 			return {
 				subscribed: false,
@@ -456,10 +412,9 @@ export class Push {
 	}
 
 	count(): number {
-		const r = this.o.store.db
-			.prepare("SELECT COUNT(*) AS n FROM push_subscriptions")
-			.get() as Row;
-		return Number(r.n);
+		return Number(
+			this.o.store.one("SELECT COUNT(*) AS n FROM push_subscriptions")!.n,
+		);
 	}
 
 	/**

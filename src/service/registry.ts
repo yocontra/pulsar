@@ -1,5 +1,7 @@
-import { basename } from "node:path";
+import { lstat, readFile } from "node:fs/promises";
+import { basename, dirname } from "node:path";
 import { RESERVED_ADDRESS_NAMES, stripAgentPrefix } from "../address.ts";
+import { exec } from "../exec.ts";
 import { cachedGitInfo, type GitInfo, gitInfoAsync, slug } from "../git.ts";
 import {
 	ANTIGRAVITY_SESSION_ID,
@@ -21,9 +23,14 @@ import type {
 import type { NeedsYou } from "../http/wire.ts";
 import { neutralizeHumanTag, operatorName } from "../human-tag.ts";
 import { daemonLog, debugLog } from "../log.ts";
-import { freshProcessSnapshot, pidAlive } from "../processes.ts";
+import {
+	execLsof,
+	freshProcessSnapshot,
+	pidAlive,
+	processStart,
+} from "../processes.ts";
 import { prFromRefs, prFromText, repoOf } from "../prs.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import { matches, parseSelector } from "../selector.ts";
 import type { Store } from "../store.ts";
 import { autoTags, isAutoTag } from "../tags.ts";
@@ -37,7 +44,6 @@ import type {
 } from "../types.ts";
 import { agentIdOf, type Caller, OPERATOR_ID } from "./caller.ts";
 import { ClaudeTurnStops } from "./claude-turn-stops.ts";
-import { foreignDiscoveryPids } from "./discovery-scope.ts";
 import type { EventBus } from "./events.ts";
 import { LIMITS } from "./limits.ts";
 import { NativeHookProofs } from "./native-hook-proofs.ts";
@@ -50,12 +56,17 @@ import {
 	splitSubagentId,
 } from "./pool.ts";
 import type { Sessions } from "./sessions.ts";
-import { delivered, newId, storedSenderHarness, toPublic } from "./util.ts";
+import {
+	defined,
+	delivered,
+	newId,
+	storedSenderHarness,
+	toPublic,
+} from "./util.ts";
 import type { Waiters } from "./waiters.ts";
 
 const RESERVED_NAMES = RESERVED_ADDRESS_NAMES;
 
-/** How long a renamed agent still answers to its former name. */
 export const FORMER_NAME_MS = 15 * 60_000;
 
 export interface SetIdentityInput {
@@ -72,7 +83,6 @@ export interface SetIdentityInput {
 
 const NO_GIT: GitInfo = { project: null, branch: null, worktree: null };
 
-/** Git info for each distinct folder, looked up concurrently (the exec lane bounds it). */
 async function gitFor(
 	cwds: Array<string | null>,
 ): Promise<Map<string, GitInfo>> {
@@ -81,13 +91,9 @@ async function gitFor(
 	return new Map(unique.map((c, i) => [c, infos[i]!]));
 }
 
-/** Sender ids of the pool owner: `user:<login>`. */
 export const USER_PREFIX = "user:";
-
-/** The virtual tag every agent that needs the user carries in selectors and views. */
 const NEEDS_YOU_TAG = "needs:you";
 
-/** Tags pulsar owns: an agent can neither claim nor drop them. */
 function reservedTag(tag: string) {
 	return tag.startsWith("machine:") || tag.startsWith("needs:");
 }
@@ -111,29 +117,17 @@ export interface UpsertInput {
 	model?: string | null;
 }
 
-/** Scans in a row that may miss a terminal wait before it is cleared. */
 const UNCONFIRMED_TERMINAL_SCANS = 2;
 
-/**
- * Live presence: every agent on this machine, kept in memory because it is
- * only true while the daemon runs. Scans, git/PR/model refreshes and the
- * sweep keep it current.
- */
 export class Registry {
 	readonly claudeTurnStops: ClaudeTurnStops;
 	private agents = new Map<string, Agent>();
-	/** Each folder's repo web page, as the last `refreshPrs` read it (null: none). */
 	private repoUrls = new Map<string, string | null>();
-	/** Pool-owner senders seen this run, by id. */
 	private users = new Map<string, Agent>();
-	/** Optional version of sharing state (for cached `view()` outputs). */
 	sharedVersion: () => number = () => 0;
 	private viewCache = new WeakMap<Agent, { key: string; pub: PublicAgent }>();
-	/** Agents waiting on the user; empty until approvals exist. */
 	private needs = new Map<string, NeedsYou>();
-	/** The terminal wait each agent's last scan saw (applyTerminalWait). */
 	private terminalSeen = new Map<string, string | TerminalCommandWait>();
-	/** Scans in a row that could not confirm an agent's terminal wait. */
 	private terminalUnconfirmed = new Map<string, number>();
 
 	terminalCommands(id: string): string[] | undefined {
@@ -151,32 +145,46 @@ export class Registry {
 		Agent,
 		{ label: string; resumeKey: string | undefined }
 	>();
-	/** Monotonic version bumped on every agent, status, tag, or attention change. */
 	private _version = 1;
 	private bumpVersion() {
 		this._version++;
 	}
 
-	/** Combined cache version across local registry, sessions, sharing, store, and federation pool. */
+	private emitAgent(
+		agent: Agent,
+		action: "update" | "gone" = "update",
+		useView = false,
+	) {
+		this.bumpVersion();
+		this.events.emit("agent", {
+			action,
+			agent: useView ? this.view(agent) : toPublic(agent),
+		});
+	}
+
+	private replacePrefixedTag(
+		agent: Agent,
+		prefix: string,
+		prev: string,
+		next: string,
+	) {
+		agent.tags = agent.tags.filter((t) => !prev || t !== `${prefix}:${prev}`);
+		if (next && !agent.tags.includes(`${prefix}:${next}`))
+			agent.tags.push(`${prefix}:${next}`);
+	}
+
 	get stateVersion(): string {
 		return `${this._version}:${this.sessions.version}:${this.sharedVersion()}:${this.pool?.version?.() ?? 0}`;
 	}
 
-	/** Set when the service stops: a scan or refresh still in flight changes nothing. */
 	closed = false;
-	/** This machine's name; every agent carries it and the `machine:` tag. */
 	machine: string;
-	/** Set by the service: pushes held messages once an agent accepts again. */
 	onRelease: (agent: Agent) => void = () => {};
-	/** Set by the service: an agent's session ended (tracked messages wait for it). */
 	onGone?: (agent: Agent) => void;
 	onSessionClosed?: (agent: Agent) => void;
-	/** Set by the service: a scan discovered an agent, its return, or a new wake route. */
 	onBack?: (agent: Agent) => void;
 	onNativeHookChange?: (agent: Agent) => void;
-	/** The rest of the pool (federation); null on a node with no pool links. */
 	pool: PoolView | null = null;
-	/** Remote agents with display names, rebuilt when the pool or local names change. */
 	private remoteCache: {
 		key: string;
 		list: Agent[];
@@ -207,11 +215,7 @@ export class Registry {
 				apply();
 				for (const [index, agent] of agents.entries()) {
 					if (previous[index] === this.hasNativeHook(agent)) continue;
-					this.bumpVersion();
-					this.events.emit("agent", {
-						action: "update",
-						agent: this.view(agent),
-					});
+					this.emitAgent(agent, "update", true);
 					this.onNativeHookChange?.(agent);
 				}
 			},
@@ -223,12 +227,10 @@ export class Registry {
 		return this.agents.get(id);
 	}
 
-	/** Child status for waits, independent of delivery or presence. */
 	observedSubagents: () => Agent[] = () => [];
 	readonly childReportsStatus = new WeakSet<Agent>();
 	hasNativePiChildren: (parent: Agent) => boolean = () => false;
 	observedSubagent: (id: string) => Agent | undefined = () => undefined;
-	/** Set by the service to include native addressed child sessions without adding presence. */
 	discoveredSubagents: () => Agent[] = () => [];
 	discoveredSubagent: (id: string) => Agent | undefined = () => undefined;
 	onAttentionChange: (id: string) => void = () => {};
@@ -236,7 +238,6 @@ export class Registry {
 	nativeSubagentAliases: () => Set<string> = () => new Set();
 	nativeSubagentTarget: (id: string) => Agent | undefined = () => undefined;
 
-	/** A verified child has its own mailbox and connection, outside the top-level tree. */
 	registerSubagent(agent: Agent) {
 		this.agents.set(agent.id, agent);
 		this.bumpVersion();
@@ -251,7 +252,6 @@ export class Registry {
 			: undefined;
 	}
 
-	/** Native child MCP bindings own an inbox even when the harness cannot inject. */
 	verifiedChildInbox(id: string): Agent | undefined {
 		const child = this.agents.get(id);
 		if (
@@ -270,10 +270,6 @@ export class Registry {
 		};
 	}
 
-	/**
-	 * A local agent by id, or any pool agent by pool address (this machine's
-	 * own addresses resolve to the local agent).
-	 */
 	find(id: string): Agent | undefined {
 		const registered = this.agents.get(id);
 		const local = isLocalSubagentId(id)
@@ -307,11 +303,6 @@ export class Registry {
 		return this.find(id);
 	}
 
-	/**
-	 * Agents on other machines, as `PoolView` holds them, with `@machine`
-	 * added to a name another agent in the pool also has (a local agent
-	 * keeps its name).
-	 */
 	remoteAgents(includeSubagents = false): Agent[] {
 		const pool = this.pool;
 		if (!pool) return [];
@@ -354,24 +345,14 @@ export class Registry {
 		this.bumpVersion();
 	}
 
-	/**
-	 * How long a reported idle must hold before it shows; busy shows at once.
-	 * A turn that pauses between steps (or a status source that flaps) never
-	 * reads as idle. PULSAR_IDLE_SETTLE_MS overrides it (tests use 0).
-	 */
 	idleSettleMs = idleSettleDefault();
 
-	/** Idle reported after busy, not shown yet: since when, and what to show. */
 	private heldIdle = new Map<
 		string,
 		{ at: number; status: AgentStatus; timer: ReturnType<typeof setTimeout> }
 	>();
 
-	/**
-	 * Holds an idle (or unknown) reading for a busy agent until it has lasted
-	 * `idleSettleMs` from `at`. True while held (the agent stays busy); false
-	 * when it should apply now. A repeated reading keeps the first time.
-	 */
+	/** Hold idle/unknown readings for a busy agent until `idleSettleMs` passes so mid-turn pauses don't flap. */
 	private holdIdle(agent: Agent, status: AgentStatus, at: number): boolean {
 		const settle = this.idleSettleMs;
 		if (agent.status !== "busy" || settle <= 0 || this.closed) {
@@ -392,7 +373,6 @@ export class Registry {
 		return true;
 	}
 
-	/** Drops a held idle: the agent is busy again (or gone). */
 	private cancelIdle(id: string) {
 		const held = this.heldIdle.get(id);
 		if (!held) return;
@@ -401,7 +381,6 @@ export class Registry {
 		traceStatus(`${id} idle dropped`);
 	}
 
-	/** A held idle lasted: shown now, dated from when the agent went idle. */
 	private showIdle(id: string) {
 		const held = this.heldIdle.get(id);
 		if (!held) return;
@@ -410,24 +389,20 @@ export class Registry {
 		if (agent?.status !== "busy" || this.closed) return;
 		agent.status = held.status;
 		this.noteStatus(agent, "busy", held.at);
-		this.bumpVersion();
 		traceStatus(`${id} -> ${held.status} (since ${held.at})`);
 		this.waiters.resolveIdle(agent);
-		this.events.emit("agent", { action: "update", agent: toPublic(agent) });
+		this.emitAgent(agent);
 	}
 
-	/** Shows every held idle whose settle time passed (a row built before its timer ran). */
 	settleIdle(now = Date.now()) {
 		for (const [id, held] of [...this.heldIdle])
 			if (now - held.at >= this.idleSettleMs) this.showIdle(id);
 	}
 
-	/** Stops the settle timers (the service stopped). */
 	clearHeld() {
 		for (const id of [...this.heldIdle.keys()]) this.cancelIdle(id);
 	}
 
-	/** When each local agent's status last changed (ms); `unknown` counts as idle. */
 	private statusAt = new Map<string, number>();
 
 	private noteStatus(
@@ -440,7 +415,6 @@ export class Registry {
 		if (was !== undefined) this.emitStatus(agent, was, at);
 	}
 
-	/** Announces a status change (`agent:status`); see ServiceEvents. */
 	private emitStatus(agent: Agent, from: AgentStatus, at: number) {
 		this.events.emit("agent:status", {
 			agentId: agent.id,
@@ -450,16 +424,10 @@ export class Registry {
 		});
 	}
 
-	/** When a local agent's status last changed: true even when no view was built in between. */
 	statusSince(agent: Agent): number {
 		return this.statusAt.get(agent.id) ?? agent.createdAt;
 	}
 
-	/**
-	 * Marks (or, with null, clears) an agent as waiting on the user. The hook
-	 * later phases call when an approval is pending or an agent asked the user.
-	 * Announced at once as an `attention` event.
-	 */
 	setNeedsYou(agentId: string, needs: Omit<NeedsYou, "since"> | null) {
 		if (!needs) return this.clearNeedsYou(agentId);
 		// The operator isn't registered; a presence check from a terminal waits on it.
@@ -488,7 +456,6 @@ export class Registry {
 		return this.needs.get(agentId) ?? null;
 	}
 
-	/** Agents that need the user, oldest first. */
 	needingYou(): Agent[] {
 		return [...this.needs.entries()]
 			.sort((a, b) => a[1].since - b[1].since)
@@ -502,7 +469,6 @@ export class Registry {
 			});
 	}
 
-	/** A verified invocation hook can accept input while the model is working. */
 	hasNativeHook(agent: Agent) {
 		if (!agent.meta.subagentOf) return this.nativeHooks.has(agent);
 		const parent = this.get(agent.meta.subagentOf);
@@ -536,13 +502,7 @@ export class Registry {
 		const existed = this.nativeHooks.has(current);
 		if (birth) current.meta.processStart ??= birth;
 		this.nativeHooks.observe(current, birth, revision);
-		if (!existed) {
-			this.bumpVersion();
-			this.events.emit("agent", {
-				action: "update",
-				agent: this.view(current),
-			});
-		}
+		if (!existed) this.emitAgent(current, "update", true);
 	}
 
 	wakeRelay(agent: Agent) {
@@ -747,15 +707,19 @@ export class Registry {
 			const relay = this.sessions.wakeFor(agent.id);
 			const wake =
 				active && agent.inbound === "accept" && agent.reach === "push";
-			pub.capabilities = {
+			const activeExt = active && extension;
+			const caps: NonNullable<PublicAgent["capabilities"]> = {
 				surface: acp ? "managed-acp" : "attached",
-				...(agent.meta.host ? { host: agent.meta.host } : {}),
+				...defined({
+					host: agent.meta.host || undefined,
+					childWake:
+						relay && this.sessions.supports(relay, "wake-children")
+							? true
+							: undefined,
+				}),
 				inbox,
 				steer: active && this.canSteer(agent),
 				wake,
-				...(relay && this.sessions.supports(relay, "wake-children")
-					? { childWake: true }
-					: {}),
 				stop: this.canStop(agent),
 				status:
 					active &&
@@ -776,23 +740,24 @@ export class Registry {
 							: !!driver?.subagents),
 				...(acp
 					? {
-							...(active &&
-								extension &&
-								agent.meta.acpControlsRevision && {
-									controlsRevision: agent.meta.acpControlsRevision,
-								}),
+							...defined({
+								controlsRevision: activeExt
+									? agent.meta.acpControlsRevision || undefined
+									: undefined,
+							}),
 							resume: agent.meta.acpResume === "1",
-							modes: active && extension && agent.meta.acpModes === "1",
-							commands: active && extension && agent.meta.acpCommands === "1",
-							skills: active && extension && agent.meta.acpSkills === "1",
-							approvals: active && extension,
-							questions: active && extension && agent.meta.acpQuestions === "1",
+							modes: activeExt && agent.meta.acpModes === "1",
+							commands: activeExt && agent.meta.acpCommands === "1",
+							skills: activeExt && agent.meta.acpSkills === "1",
+							approvals: activeExt,
+							questions: activeExt && agent.meta.acpQuestions === "1",
 							// Uploads are delivered as local file paths in an ordinary prompt.
-							attachments: active && extension,
+							attachments: activeExt,
 							usage: agent.meta.acpUsage === "1",
 						}
 					: {}),
 			};
+			pub.capabilities = caps;
 			if (
 				child &&
 				!acp &&
@@ -875,26 +840,16 @@ export class Registry {
 		return `${harness}@${project ?? (cwd ? slug(basename(cwd)) : "unknown")}`;
 	}
 
-	/** The pulsar name an agent's harness name (in meta) gives, or null. */
 	private harnessNameFor(meta: Record<string, string>): string | null {
 		return pulsarNameFor(meta);
 	}
 
-	/**
-	 * True when a saved name is one the agent chose. Older daemons saved
-	 * every name: a default (`<harness>@<project>`, which no chosen name can
-	 * be: `set_identity` slugs away the `@`) or the harness name it had does
-	 * not count.
-	 */
+	// Older daemons saved every name; defaults (`<harness>@...`) and harness names don't count as self-chosen.
 	private savedSelfName(saved: string | null, fromHarness: string | null) {
 		if (!saved || saved.includes("@")) return false;
 		return !fromHarness || saved.replace(/-\d+$/, "") !== fromHarness;
 	}
 
-	/**
-	 * Names agents had until a rename: a `to` that names nobody live resolves
-	 * through them for `FORMER_NAME_MS`, so a send to the old name still lands.
-	 */
 	private formerNames = new Map<string, { id: string; until: number }>();
 
 	private rememberName(name: string, id: string) {
@@ -904,7 +859,6 @@ export class Registry {
 		this.formerNames.set(name, { id, until: now + FORMER_NAME_MS });
 	}
 
-	/** The live agent a former name points at, if still within its grace period. */
 	private byFormerName(name: string): Agent | undefined {
 		const e = this.formerNames.get(name);
 		if (!e) return undefined;
@@ -916,11 +870,6 @@ export class Registry {
 		return agent && agent.status !== "gone" ? agent : undefined;
 	}
 
-	/**
-	 * A harness reported its session's name (the pi/omp extension, the Codex
-	 * index): kept in meta, and the agent follows it unless it chose its own
-	 * name. Announces a rename.
-	 */
 	applyHarnessName(agent: Agent, raw: string, source: NameSource) {
 		if (this.agents.get(agent.id) !== agent) return;
 		const text = raw.trim().slice(0, 200);
@@ -954,20 +903,14 @@ export class Registry {
 		this.rename(agent, this.uniqueName(wanted, agent.id));
 	}
 
-	/** Renames a live agent: the old name stays an alias for a while; announced. */
 	private rename(agent: Agent, name: string) {
 		if (name === agent.name) return;
 		if (agent.status !== "gone") this.rememberName(agent.name, agent.id);
 		agent.name = name;
-		this.bumpVersion();
-		this.events.emit("agent", { action: "update", agent: toPublic(agent) });
+		this.emitAgent(agent);
 	}
 
-	/**
-	 * A local agent id. Never contains `/`: an id with one is a pool address
-	 * (`<machineId>/<localId>`), so a registration cannot pose as a remote
-	 * agent or a remote user.
-	 */
+	/** Local agent IDs never contain `/` so registrations cannot spoof pool addresses. */
 	agentId(harness: string, sessionId: string | null, pid: number | null) {
 		const h = harness.replaceAll("/", "%2F");
 		if (sessionId) return `${h}:${sessionId.replaceAll("/", "%2F")}`;
@@ -978,7 +921,7 @@ export class Registry {
 	upsert(input: UpsertInput): Agent {
 		// `user:<login>` is the pool owner's sender id; no session may take it.
 		if (input.harness === "user")
-			throw new RpcError("bad_request", "the harness name `user` is reserved");
+			fail("bad_request", "the harness name `user` is reserved");
 		const id = this.agentId(input.harness, input.sessionId, input.pid);
 		const now = Date.now();
 		const existing = this.agents.get(id);
@@ -1118,13 +1061,8 @@ export class Registry {
 					!this.closed &&
 					current &&
 					this.claudeTurnStops.can(current)
-				) {
-					this.bumpVersion();
-					this.events.emit("agent", {
-						action: "update",
-						agent: toPublic(current),
-					});
-				}
+				)
+					this.emitAgent(current);
 			});
 		this.noteStatus(agent, previousStatus);
 		if (previousStatus !== "idle" && agent.status === "idle")
@@ -1411,7 +1349,6 @@ export class Registry {
 		this.setNeedsYou(agent.id, { reason: "terminal", detail });
 	}
 
-	/** Runs and applies one driver's scan; never throws. */
 	async runScan(harness: string, scan: NonNullable<HarnessDriver["scan"]>) {
 		const startedAt = Date.now();
 		const pids = [...this.agents.values()]
@@ -1433,16 +1370,6 @@ export class Registry {
 		);
 	}
 
-	/**
-	 * A session its process left for another (Claude Code's /resume, /clear,
-	 * a session switch): one live process is one agent. Everything that
-	 * spoke as or waited on the old session moves to the one the process runs
-	 * now: its connections (an MCP server started before the switch keeps
-	 * the old id), receipts and blocked waits. The old agent leaves the
-	 * list. (Needs-you belongs to an approval keyed by agent id: the scan
-	 * leaves an agent with a pending prompt alone until it is answered.) Its name, tags and activity stay behind: they
-	 * describe the conversation it was (a /clear starts a new one).
-	 */
 	retireSession(old: Agent, current: Agent) {
 		if (old.id === current.id) return;
 		for (const c of this.sessions.forAgent(old.id)) {
@@ -1475,7 +1402,6 @@ export class Registry {
 		if (current.status === "idle") this.waiters.resolveIdle(current);
 	}
 
-	/** Drivers with a scanner, for the service's timers. */
 	scanners() {
 		return DRIVERS.flatMap((d) => (d.scan ? [{ id: d.id, scan: d.scan }] : []));
 	}
@@ -1492,15 +1418,13 @@ export class Registry {
 		agent.status = "gone";
 		this.noteStatus(agent, was);
 		agent.lastSeen = Date.now();
-		this.bumpVersion();
-		this.events.emit("agent", { action: "gone", agent: toPublic(agent) });
+		this.emitAgent(agent, "gone");
 		// A child transport can close while its provider continues running the task.
 		if (!isLocalSubagentId(agent.id)) this.waiters.resolveGone(agent);
 		this.onSessionClosed?.(agent);
 		this.onGone?.(agent);
 	}
 
-	/** Re-reads project, branch and worktree for every live agent, one git lookup per folder. */
 	async refreshGit() {
 		const gits = await gitFor(this.live().map((a) => a.cwd));
 		if (this.closed) return;
@@ -1510,7 +1434,6 @@ export class Registry {
 		}
 	}
 
-	/** Sets an agent's git fields and auto-tags; self-tags are kept. */
 	private applyGit(agent: Agent, git: GitInfo) {
 		const before = agent.tags;
 		const changed =
@@ -1522,10 +1445,7 @@ export class Registry {
 			...before.filter((t) => !isAutoTag(t)),
 		];
 		this.finishTags(agent);
-		if (changed || agent.tags.join() !== before.join()) {
-			this.bumpVersion();
-			this.events.emit("agent", { action: "update", agent: toPublic(agent) });
-		}
+		if (changed || agent.tags.join() !== before.join()) this.emitAgent(agent);
 		if (changed) this.events.emit("git", { agentId: agent.id });
 	}
 
@@ -1547,7 +1467,6 @@ export class Registry {
 		];
 	}
 
-	/** Renames this machine: every agent's `machine` field and tag follow. */
 	setMachine(name: string) {
 		if (!name || name === this.machine) return;
 		this.machine = name;
@@ -1598,15 +1517,12 @@ export class Registry {
 			const next = pr ? String(pr) : "";
 			const prev = agent.meta.autoPr ?? "";
 			if (next !== prev) {
-				agent.tags = agent.tags.filter((t) => !prev || t !== `pr:${prev}`);
-				if (next && !agent.tags.includes(`pr:${next}`))
-					agent.tags.push(`pr:${next}`);
+				this.replacePrefixedTag(agent, "pr", prev, next);
 				agent.meta.autoPr = next;
 				changed = true;
 			}
 			if (changed) {
-				this.bumpVersion();
-				this.events.emit("agent", { action: "update", agent: toPublic(agent) });
+				this.emitAgent(agent);
 				this.events.emit("git", { agentId: agent.id });
 			}
 		}
@@ -1615,11 +1531,6 @@ export class Registry {
 			if (!byCwd.has(cwd)) this.repoUrls.delete(cwd);
 	}
 
-	/**
-	 * Sets the issue pulsar detected for an agent (src/service/issues.ts):
-	 * replaces only the `issue:` tag pulsar added, like the PR tag, and
-	 * announces a change. `from` says where it was found.
-	 */
 	setAutoIssue(agent: Agent, n: number | null, from: string | null) {
 		const next = n ? String(n) : "";
 		const prev = agent.meta.autoIssue ?? "";
@@ -1627,15 +1538,10 @@ export class Registry {
 		const hasTag = !next || agent.tags.includes(`issue:${next}`);
 		if (next === prev && hasTag && (agent.meta.issueFrom ?? "") === source)
 			return;
-		agent.tags = agent.tags.filter((t) => !prev || t !== `issue:${prev}`);
-		if (next && !agent.tags.includes(`issue:${next}`))
-			agent.tags.push(`issue:${next}`);
+		this.replacePrefixedTag(agent, "issue", prev, next);
 		agent.meta.autoIssue = next;
 		agent.meta.issueFrom = source;
-		if (agent.status !== "gone") {
-			this.bumpVersion();
-			this.events.emit("agent", { action: "update", agent: toPublic(agent) });
-		}
+		if (agent.status !== "gone") this.emitAgent(agent);
 	}
 
 	/**
@@ -1653,7 +1559,6 @@ export class Registry {
 		return url === undefined ? {} : { repoUrl: url };
 	}
 
-	/** Fallback activity for sessions with no agent-written summary. */
 	async refreshActivity() {
 		for (const agent of this.live()) {
 			const read = attachedDriver(agent)?.activity;
@@ -1678,12 +1583,10 @@ export class Registry {
 			if (label === null && !previous) continue;
 			if (label) this.activity.set(agent, { label, resumeKey });
 			else this.activity.delete(agent);
-			this.bumpVersion();
-			this.events.emit("agent", { action: "update", agent: this.view(agent) });
+			this.emitAgent(agent, "update", true);
 		}
 	}
 
-	/** Model for harnesses whose scanner does not report it (drivers with a `model` hook). */
 	async refreshModels() {
 		for (const agent of this.live()) {
 			if (
@@ -1705,13 +1608,18 @@ export class Registry {
 			) {
 				agent.model = model;
 				this.finishTags(agent);
-				this.bumpVersion();
-				this.events.emit("agent", {
-					action: "update",
-					agent: this.view(agent),
-				});
+				this.emitAgent(agent, "update", true);
 			}
 		}
+	}
+
+	private deadProcess(a: Agent): boolean {
+		return (
+			a.status !== "gone" &&
+			!!a.pid &&
+			!pidAlive(a.pid) &&
+			this.sessions.forAgent(a.id).length === 0
+		);
 	}
 
 	sweep() {
@@ -1734,20 +1642,12 @@ export class Registry {
 			this.initialNamesUntil = 0;
 		}
 		for (const agent of [...this.agents.values()]) {
-			if (
-				agent.status !== "gone" &&
-				agent.pid &&
-				!pidAlive(agent.pid) &&
-				this.sessions.forAgent(agent.id).length === 0
-			) {
-				this.markGone(agent);
-			}
+			if (this.deadProcess(agent)) this.markGone(agent);
 			if (agent.status === "gone" && now - agent.lastSeen > LIMITS.goneGraceMs)
 				this.delete(agent.id);
 		}
 	}
 
-	/** Live agents. A session whose process died is dropped here, before the sweep catches it. */
 	live(includeSubagents = false): Agent[] {
 		const alive = [...this.agents.values()].filter((a) => {
 			if (
@@ -1756,11 +1656,7 @@ export class Registry {
 			)
 				return false;
 			if (a.status === "gone") return false;
-			if (
-				a.pid &&
-				!pidAlive(a.pid) &&
-				this.sessions.forAgent(a.id).length === 0
-			) {
+			if (this.deadProcess(a)) {
 				this.markGone(a);
 				return false;
 			}
@@ -1873,66 +1769,49 @@ export class Registry {
 			);
 	}
 
-	/**
-	 * Resolves a single `agent:<target>` address across local and remote agents
-	 * without wildcard or selector fallback. Exact id wins, then exact name or
-	 * recent former name.
-	 */
-	resolveAgentAddress(target: string, sender: Agent): Agent[] {
+	private visibleTargets(
+		sender: Agent,
+		includeSubagents: boolean,
+		includeRemote: boolean,
+	): Agent[] {
 		const pool = [
-			...this.live(true),
-			...(this.pool ? this.remoteAgents(true) : []),
-		].filter(
+			...this.live(includeSubagents),
+			...(includeRemote ? this.remoteAgents(includeSubagents) : []),
+		];
+		return pool.filter(
 			(a) =>
 				a.id !== sender.id &&
 				this.canDiscover(sender, a) &&
 				a.status !== "gone",
 		);
+	}
+
+	resolveAgentAddress(target: string, sender: Agent): Agent[] {
+		const pool = this.visibleTargets(sender, true, !!this.pool);
 		const byId = pool.find((a) => a.id === target);
-		if (byId) return [byId];
-		return this.byName(
-			target,
-			pool.filter((a) => a.name === target),
+		return byId
+			? [byId]
+			: this.byName(
+					target,
+					pool.filter((a) => a.name === target),
+					sender,
+				);
+	}
+
+	resolveTargets(to: string, sender: Agent, includeRemote = false): Agent[] {
+		const selector = parseSelector(to);
+		const targets = this.visibleTargets(
 			sender,
-		);
-	}
-
-	/** Live agents a `to` selects, never the sender; an exact name wins over a prefix. */
-	resolveTargets(to: string, sender: Agent): Agent[] {
-		const selector = parseSelector(to);
-		const targets = this.live(selector.kind !== "all").filter(
-			(a) =>
-				a.id !== sender.id &&
-				this.canDiscover(sender, a) &&
-				matches(this.view(a), selector),
-		);
+			selector.kind !== "all",
+			includeRemote,
+		).filter((a) => matches(this.view(a), selector));
 		return selector.kind === "name"
 			? this.byName(selector.value, targets, sender)
 			: targets;
 	}
 
-	/**
-	 * Live agents anywhere in the pool a `to` selects, never the sender; an
-	 * exact name wins over a prefix. Remote agents (see `PoolView`) go to the
-	 * outbox, never to `Router.deliver`.
-	 */
 	resolvePool(to: string, sender: Agent): Agent[] {
-		if (!this.pool) return this.resolveTargets(to, sender);
-		const selector = parseSelector(to);
-		const includeSubagents = selector.kind !== "all";
-		const targets = [
-			...this.live(includeSubagents),
-			...this.remoteAgents(includeSubagents),
-		].filter(
-			(a) =>
-				a.id !== sender.id &&
-				this.canDiscover(sender, a) &&
-				a.status !== "gone" &&
-				matches(this.view(a), selector),
-		);
-		return selector.kind === "name"
-			? this.byName(selector.value, targets, sender)
-			: targets;
+		return this.resolveTargets(to, sender, !!this.pool);
 	}
 
 	localWaitId(to: string) {
@@ -2016,30 +1895,42 @@ export class Registry {
 		return targets;
 	}
 
+	private baseAgent(
+		overrides: Partial<Agent> &
+			Pick<Agent, "id" | "name" | "harness" | "machine">,
+	): Agent {
+		const now = Date.now();
+		return {
+			sessionId: null,
+			pid: null,
+			cwd: null,
+			project: null,
+			branch: null,
+			tags: [`harness:${overrides.harness}`],
+			status: "idle",
+			model: null,
+			activity: null,
+			inbound: "accept",
+			registered: false,
+			reach: "pull",
+			lastSeen: now,
+			createdAt: now,
+			meta: {},
+			...overrides,
+		};
+	}
+
 	/** The human at the terminal, as a sender. */
 	operator(): Agent {
 		return (
-			this.agents.get(OPERATOR_ID) ?? {
+			this.agents.get(OPERATOR_ID) ??
+			this.baseAgent({
 				id: OPERATOR_ID,
 				name: "operator",
 				harness: "cli",
-				sessionId: null,
-				pid: null,
-				cwd: null,
-				project: null,
-				branch: null,
 				machine: this.machine,
-				tags: ["harness:cli"],
-				status: "idle",
-				model: null,
 				activity: "the human at the terminal",
-				inbound: "accept",
-				registered: false,
-				reach: "pull",
-				lastSeen: Date.now(),
-				createdAt: Date.now(),
-				meta: {},
-			}
+			})
 		);
 	}
 
@@ -2104,47 +1995,31 @@ export class Registry {
 		return delivered(view, view.fromId === message.fromId ? sender : undefined);
 	}
 
-	/**
-	 * The human operator as a sender: `user:<login>`, named "user" (a reserved
-	 * name), on the node the request came from. `verified`: the request
-	 * carried a passkey session; only then is a send framed as the human
-	 * operator's (`[human operator - <name>]`). `name`: from Tailscale.
-	 */
-	user(login: string, node: string, verified = false, name?: string): Agent {
-		const now = Date.now();
-		const id = `${USER_PREFIX}${login}`;
-		const agent: Agent = {
+	private setUser(
+		id: string,
+		node: string,
+		meta: Record<string, string>,
+	): Agent {
+		const agent = this.baseAgent({
 			id,
 			name: "user",
 			harness: "user",
-			sessionId: null,
-			pid: null,
-			cwd: null,
-			project: null,
-			branch: null,
 			machine: node,
-			tags: ["harness:user"],
-			status: "idle",
-			model: null,
 			activity: `your human operator via Pulsar (${node})`,
-			inbound: "accept",
-			registered: false,
-			reach: "pull",
-			lastSeen: now,
-			createdAt: this.users.get(id)?.createdAt ?? now,
-			meta: {
-				operatorName: operatorName(name, login),
-				...(verified ? { verified: "1" } : {}),
-			},
-		};
+			createdAt: this.users.get(id)?.createdAt ?? Date.now(),
+			meta,
+		});
 		this.users.set(id, agent);
 		return agent;
 	}
 
-	/**
-	 * A human sender by id: the operator, or the pool owner (known from an
-	 * earlier send, else rebuilt with an unknown node). Null for agent ids.
-	 */
+	user(login: string, node: string, verified = false, name?: string): Agent {
+		return this.setUser(`${USER_PREFIX}${login}`, node, {
+			operatorName: operatorName(name, login),
+			...(verified ? { verified: "1" } : {}),
+		});
+	}
+
 	human(id: string): Agent | null {
 		if (id === OPERATOR_ID) return this.operator();
 		if (!id.startsWith(USER_PREFIX)) return null;
@@ -2153,18 +2028,10 @@ export class Registry {
 		);
 	}
 
-	/**
-	 * True only for a pool-owner sender this registry made (from an HTTP user
-	 * principal); nothing a socket client registers can pass.
-	 */
 	isUserSender(agent: Agent): boolean {
 		return this.userFraming(agent) === "verified";
 	}
 
-	/**
-	 * How a send from `agent` is framed: as the user's (a passkey session
-	 * backed it), as the app's but unverified, or as an agent's (null).
-	 */
 	userFraming(agent: Agent): "verified" | "unverified" | null {
 		// Only sender objects this registry made for the user (local or a
 		// peer's `remoteUser`); nothing an agent registers can be one.
@@ -2196,7 +2063,6 @@ export class Registry {
 		this.verifiedMessages.delete(messageId);
 	}
 
-	/** The name a verified operator send is tagged with (Tailscale display name, else login). */
 	operatorNameOf(sender: Agent): string {
 		const login = sender.id.startsWith(USER_PREFIX)
 			? sender.id.slice(USER_PREFIX.length)
@@ -2204,7 +2070,6 @@ export class Registry {
 		return operatorName(sender.meta.operatorName, login);
 	}
 
-	/** How a message is framed: by its own flag, never by the sender's current state. */
 	messageFraming(
 		messageId: string,
 		sender: Agent,
@@ -2214,10 +2079,6 @@ export class Registry {
 		return this.verifiedMessages.has(messageId) ? "verified" : "unverified";
 	}
 
-	/**
-	 * Whoever sent a stored message: an agent, a human, a sender on another
-	 * machine (a copy a peer delivered: `<machineId>/<id>`), or undefined.
-	 */
 	from(id: string, fromName = "unknown"): Agent | undefined {
 		const local =
 			(isLocalSubagentId(id) ? this.find(id) : this.agents.get(id)) ??
@@ -2240,61 +2101,26 @@ export class Registry {
 		return this.find(id) ?? this.pool.sender(id, fromName) ?? undefined;
 	}
 
-	/**
-	 * The pool owner as a sender on another node (`<machineId>/user:<login>`).
-	 * Only federation makes one, after the home node checked the login; like
-	 * `user`, it frames pushes as the user's.
-	 */
 	remoteUser(machineId: string, login: string, node: string): Agent {
-		const id = `${machineId}/${USER_PREFIX}${login}`;
-		const now = Date.now();
-		const agent: Agent = {
-			id,
-			name: "user",
-			harness: "user",
-			sessionId: null,
-			pid: null,
-			cwd: null,
-			project: null,
-			branch: null,
-			machine: node,
-			tags: ["harness:user"],
-			status: "idle",
-			model: null,
-			activity: `your human operator via Pulsar (${node})`,
-			inbound: "accept",
-			registered: false,
-			reach: "pull",
-			lastSeen: now,
-			createdAt: this.users.get(id)?.createdAt ?? now,
-			meta: {
-				machineId,
-				localId: `${USER_PREFIX}${login}`,
-			},
-		};
-		this.users.set(id, agent);
-		return agent;
+		const localId = `${USER_PREFIX}${login}`;
+		return this.setUser(`${machineId}/${localId}`, node, {
+			machineId,
+			localId,
+		});
 	}
 
-	/** The agent a caller speaks as; `not_registered` when it has none. */
 	self(caller: Caller): Agent {
 		const id = agentIdOf(caller.principal);
 		const agent = id ? this.agents.get(id) : undefined;
-		if (!agent)
-			throw new RpcError(
-				"not_registered",
-				"this connection has not said hello",
-			);
+		if (!agent) fail("not_registered", "this connection has not said hello");
 		return agent;
 	}
 
-	/** Who sends: the caller's agent, or the operator for a plain CLI connection. */
 	sender(caller: Caller): Agent {
 		if (agentIdOf(caller.principal)) return this.self(caller);
 		return this.operator();
 	}
 
-	/** One MCP connection owns a session id; a second claimant is refused. */
 	checkClaim(caller: Caller, reg: Registration) {
 		if ((reg.role !== "mcp" && reg.role !== "wake") || !reg.sessionId) return;
 		const id = this.agentId(reg.harness, reg.sessionId, reg.pid);
@@ -2302,15 +2128,13 @@ export class Registry {
 			this.sessions
 				.forAgent(id)
 				.some((c) => c !== caller && this.sessions.role(c) === reg.role)
-		) {
-			throw new RpcError(
+		)
+			fail(
 				reg.role === "wake" ? "native_wake_bound" : "session_claimed",
 				`${id} is already served by another connection`,
 			);
-		}
 	}
 
-	/** A connection closed: the agent it served may be gone now. */
 	detach(caller: Caller, role: Registration["role"] | null) {
 		// A CLI call made from inside an agent borrows its identity; it never owns presence.
 		const id = agentIdOf(caller.principal);
@@ -2343,8 +2167,7 @@ export class Registry {
 		source.meta.handedOffTo = toId;
 		source.meta.handedOffAt = String(Date.now());
 		if (!source.tags.includes("handed-off")) source.tags.push("handed-off");
-		this.bumpVersion();
-		this.events.emit("agent", { action: "update", agent: this.view(source) });
+		this.emitAgent(source, "update", true);
 	}
 
 	setIdentity(me: Agent, p: SetIdentityInput) {
@@ -2411,8 +2234,7 @@ export class Registry {
 			},
 			Date.now(),
 		);
-		this.bumpVersion();
-		this.events.emit("agent", { action: "update", agent: toPublic(me) });
+		this.emitAgent(me);
 		return { agent: toPublic(me) };
 	}
 
@@ -2444,20 +2266,17 @@ export class Registry {
 			// A turn that ended and a new one that began between two readings.
 			if (at > this.statusSince(agent)) {
 				this.statusAt.set(agent.id, at);
-				this.bumpVersion();
-				this.events.emit("agent", { action: "update", agent: toPublic(agent) });
+				this.emitAgent(agent);
 			}
 			return;
 		}
 		agent.status = status;
-		// `unknown` shows as idle, but now we know when it went idle.
 		if (was === "unknown") {
 			this.statusAt.set(agent.id, at);
 			if (status === "busy") this.emitStatus(agent, was, at);
 		} else this.noteStatus(agent, was, at);
-		this.bumpVersion();
 		if (status === "idle") this.waiters.resolveIdle(agent);
-		this.events.emit("agent", { action: "update", agent: toPublic(agent) });
+		this.emitAgent(agent);
 	}
 }
 
@@ -2474,4 +2293,93 @@ function idleSettleDefault(): number {
 /** Status tracing for debugging busy/idle (PULSAR_DEBUG_STATUS=1). */
 function traceStatus(line: string) {
 	if (process.env.PULSAR_DEBUG_STATUS === "1") daemonLog(`status: ${line}`);
+}
+
+async function foreignDiscoveryPids(pids: number[], socket: string) {
+	const foreign = new Set<number>();
+	if (!pids.length || process.platform === "win32") return foreign;
+	const snapshot = await exec("ps", ["-axo", "pid=,ppid="], {
+		timeoutMs: 2500,
+		maxBuffer: 2 * 1024 * 1024,
+	});
+	if (!snapshot.ok) return foreign;
+	const table = new Map<number, number>();
+	for (const line of snapshot.stdout.split("\n")) {
+		const pair = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+		if (pair) table.set(Number(pair[1]), Number(pair[2]));
+	}
+	const chains = new Map<number, number[]>();
+	const ancestors = new Set<number>();
+	for (const pid of pids) {
+		const parents: number[] = [];
+		for (let p = pid; p > 1 && !parents.includes(p) && parents.length < 32; ) {
+			parents.push(p);
+			ancestors.add(p);
+			p = table.get(p) ?? 0;
+		}
+		chains.set(pid, parents);
+	}
+	if (!ancestors.size || ancestors.size > 512) return foreign;
+	const own = await lstat(socket).catch(() => null);
+	if (!own?.isSocket()) return foreign;
+	const sockets = await execLsof(
+		["-nP", "-w", "-a", "-p", [...ancestors].join(","), "-U", "-Fpn"],
+		{ timeoutMs: 2500, maxBuffer: 512 * 1024 },
+	);
+	if (
+		sockets.overflow ||
+		sockets.timedOut ||
+		(!sockets.ok && sockets.code !== 1)
+	)
+		return foreign;
+	const owners = new Map<number, boolean>();
+	let holder = 0;
+	for (const field of sockets.stdout.split("\n")) {
+		if (field.startsWith("p")) {
+			holder = Number(field.slice(1));
+			continue;
+		}
+		if (!ancestors.has(holder) || !field.startsWith("n/")) continue;
+		const path = field.slice(1).replace(/ type=STREAM(?: \(LISTEN\))?$/, "");
+		const name = basename(path);
+		if (
+			path !== socket &&
+			name !== "bus.sock" &&
+			!(
+				basename(dirname(path)) === `pulsar-${process.getuid?.()}` &&
+				/^[0-9a-f]{16}\.sock$/.test(name)
+			)
+		)
+			continue;
+		const lock = `${path}.lock`;
+		try {
+			const st = await lstat(lock);
+			if (
+				!st.isFile() ||
+				st.uid !== process.getuid?.() ||
+				st.mode & 0o077 ||
+				st.size > 128
+			)
+				continue;
+			const [pid, start] = (await readFile(lock, "utf8")).trimEnd().split("\n");
+			if (
+				!start ||
+				Number(pid) !== holder ||
+				(await processStart(holder, "background")) !== start
+			)
+				continue;
+			const current = await lstat(path);
+			if (current.isSocket())
+				owners.set(
+					holder,
+					owners.get(holder) === true ||
+						(current.ino === own.ino && current.dev === own.dev),
+				);
+		} catch {}
+	}
+	for (const [pid, parents] of chains) {
+		const owner = parents.find((p) => owners.has(p));
+		if (owner !== undefined && owners.get(owner) === false) foreign.add(pid);
+	}
+	return foreign;
 }

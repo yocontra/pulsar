@@ -6,13 +6,10 @@ import type {
 	GuardrailHit,
 	ServerEvents,
 } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 
-/**
- * User-defined command deny/confirm/allow guardrails stored in SQLite (`command_rules`).
- * Evaluates shell tool invocations in priority order: deny -> confirm -> allow.
- */
+/** Command deny/confirm/allow guardrails evaluated in priority order: deny -> confirm -> allow. */
 
 const SHELL_TOOLS = new Set([
 	"bash",
@@ -58,8 +55,7 @@ function directCommandText(
 		typeof input.command === "string" ||
 		typeof input.CommandLine === "string"
 	) {
-		const trimmed = raw.trim();
-		return trimmed || null;
+		return raw.trim() || null;
 	}
 	return null;
 }
@@ -78,11 +74,9 @@ export function extractCommandText(
 
 function validateRuleInput(input: CommandRuleInput, now: number): CommandRule {
 	const pattern = String(input.pattern ?? "").trim();
-	if (!pattern) {
-		throw new RpcError("bad_request", "Guardrail pattern cannot be empty.");
-	}
+	if (!pattern) fail("bad_request", "Guardrail pattern cannot be empty.");
 	if (pattern.length > MAX_PATTERN_LEN) {
-		throw new RpcError(
+		fail(
 			"bad_request",
 			`Guardrail pattern exceeds ${MAX_PATTERN_LEN} characters.`,
 		);
@@ -93,7 +87,7 @@ function validateRuleInput(input: CommandRuleInput, now: number): CommandRule {
 		rawMatch !== "contains" &&
 		rawMatch !== "regex"
 	) {
-		throw new RpcError(
+		fail(
 			"bad_request",
 			`Invalid guardrail match "${String(input.match)}": use prefix, contains, or regex.`,
 		);
@@ -103,7 +97,7 @@ function validateRuleInput(input: CommandRuleInput, now: number): CommandRule {
 		try {
 			new RegExp(pattern, "i");
 		} catch (e) {
-			throw new RpcError(
+			fail(
 				"bad_request",
 				`Invalid guardrail regex "${pattern}": ${(e as Error).message}`,
 			);
@@ -115,17 +109,16 @@ function validateRuleInput(input: CommandRuleInput, now: number): CommandRule {
 		rawAction !== "confirm" &&
 		rawAction !== "allow"
 	) {
-		throw new RpcError(
+		fail(
 			"bad_request",
 			`Invalid guardrail action "${String(input.action)}": use deny, confirm, or allow.`,
 		);
 	}
-	const action: CommandRuleAction = rawAction;
 	return {
 		id: input.id?.trim() || `gr_${randomUUID().slice(0, 8)}`,
 		pattern,
 		match,
-		action,
+		action: rawAction,
 		reason: input.reason?.trim().slice(0, 500) || null,
 		enabled: input.enabled ?? true,
 		createdAt: now,

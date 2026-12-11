@@ -1,45 +1,36 @@
-import { parseArgs } from "node:util";
 import type { Receipt } from "../types.ts";
-import { fail, loadFormat, operatorClient, style } from "./shared.ts";
+import {
+	cliParse,
+	defined,
+	fail,
+	loadFormat,
+	style,
+	withOperatorClient,
+} from "./shared.ts";
 
 export async function runRoomsCommand(rest: string[]) {
-	const { values } = parseArgs({
-		args: rest,
-		options: {
-			all: { type: "boolean" },
-			json: { type: "boolean" },
-		},
-		allowPositionals: true,
+	const { values } = cliParse(rest, {
+		all: { type: "boolean" },
+		json: { type: "boolean" },
 	});
-	const client = await operatorClient();
-	try {
+	await withOperatorClient(async (client) => {
 		const r = await client.call<{
 			items: import("../http/wire.ts").RoomSummary[];
 		}>("rooms.list", { includeArchived: values.all === true });
-		if (values.json) {
-			console.log(JSON.stringify(r.items, null, 2));
-		} else {
-			const fmt = await loadFormat();
-			console.log(fmt.roomsText(r.items, style));
-		}
-	} finally {
-		client.close();
-	}
+		if (values.json) console.log(JSON.stringify(r.items, null, 2));
+		else console.log((await loadFormat()).roomsText(r.items, style));
+	});
 }
 
 export async function runRoomCommand(rest: string[]) {
-	const { values, positionals } = parseArgs({
-		args: rest,
-		options: {
-			title: { type: "string" },
-			goal: { type: "string" },
-			kind: { type: "string" },
-			members: { type: "string" },
-			pin: { type: "boolean" },
-			limit: { type: "string" },
-			json: { type: "boolean" },
-		},
-		allowPositionals: true,
+	const { values, positionals } = cliParse(rest, {
+		title: { type: "string" },
+		goal: { type: "string" },
+		kind: { type: "string" },
+		members: { type: "string" },
+		pin: { type: "boolean" },
+		limit: { type: "string" },
+		json: { type: "boolean" },
 	});
 	const [rawSlug, ...words] = positionals;
 	if (!rawSlug) {
@@ -55,13 +46,10 @@ export async function runRoomCommand(rest: string[]) {
 			? values.kind
 			: undefined;
 	const members = values.members
-		? values.members
-				.split(",")
-				.map((m) => m.trim())
-				.filter(Boolean)
-		: undefined;
-	const client = await operatorClient();
-	try {
+		?.split(",")
+		.map((m) => m.trim())
+		.filter(Boolean);
+	await withOperatorClient(async (client) => {
 		if (words.length > 0) {
 			const res = await client.call<{
 				roomMessage: import("../http/wire.ts").RoomMessageInfo;
@@ -69,11 +57,13 @@ export async function runRoomCommand(rest: string[]) {
 			}>("rooms.post", {
 				slug,
 				body: words.join(" "),
-				...(values.title !== undefined ? { title: values.title } : {}),
-				...(values.goal !== undefined ? { goal: values.goal } : {}),
-				...(kind ? { kind } : {}),
-				...(members?.length ? { members } : {}),
-				...(values.pin ? { pinned: true } : {}),
+				...defined({
+					title: values.title,
+					goal: values.goal,
+					kind,
+					members: members?.length ? members : undefined,
+					pinned: values.pin ? true : undefined,
+				}),
 			});
 			if (values.json) {
 				console.log(JSON.stringify(res, null, 2));
@@ -94,7 +84,9 @@ export async function runRoomCommand(rest: string[]) {
 			"rooms.get",
 			{
 				slug,
-				...(limitN && Number.isFinite(limitN) ? { limit: limitN } : {}),
+				...defined({
+					limit: limitN && Number.isFinite(limitN) ? limitN : undefined,
+				}),
 			},
 		);
 		if (values.json) {
@@ -118,7 +110,5 @@ export async function runRoomCommand(rest: string[]) {
 				}`,
 			);
 		}
-	} finally {
-		client.close();
-	}
+	});
 }

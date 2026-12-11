@@ -16,31 +16,6 @@ import type {
 	Subscription,
 } from "./wire.ts";
 
-/**
- * Live updates for the app over Server-Sent Events.
- *
- * A browser tab holds one stream and replaces its subscription set with
- * `PUT /subscriptions/:streamId`. Each subscription maps to topics shared
- * by every stream that wants them; a topic's state is recomputed on a
- * coalescing tick (registry changes are not all announced on the event bus)
- * and only differences go out. Attention changes go out at once.
- *
- * Event ids are `<bootId>.<streamId>.<seq>`, so a reconnect with
- * `Last-Event-ID` finds its stream (kept for `retainMs` after a disconnect)
- * and gets the topic events it missed, or a fresh snapshot of a topic whose
- * events were pruned. A restarted daemon or an expired stream answers with
- * `gap` and a new stream; so does a stream whose client fell too far behind.
- *
- * The open session (`session`) also streams its live transcript as
- * `transcript {agent, events}` events: sent promptly (not on the tick), one
- * batch per turn, through the same bounded queue. Clients subscribe first,
- * then page `GET /agents/:id/transcript`, and merge by event id (a live
- * event replaces its id; a page never overwrites an id the client holds).
- *
- * The open changes viewer (`changes`) streams that agent's worktree summary
- * as `changes` events whenever it moves (git runs only while a connected
- * stream wants it); a new subscriber gets the last summary at once.
- */
 export type { Subscription } from "./wire.ts";
 
 export const EMPTY_SUBSCRIPTION: Subscription = {
@@ -54,19 +29,11 @@ export const EMPTY_SUBSCRIPTION: Subscription = {
 };
 
 export interface HubOptions {
-	/** How often registry changes are coalesced into events. */
 	coalesceMs?: number;
-	/** How long topic events and disconnected streams are kept for resume. */
 	retainMs?: number;
-	/** Events a stream may have unsent before it gets a `gap`. */
 	queueMax?: number;
-	/** Streams one login may hold (tabs, reconnects); the oldest goes first. */
 	maxStreamsPerLogin?: number;
 	keepaliveMs?: number;
-	/**
-	 * How often a watched git status re-reads the worktree with no agent
-	 * activity (ms); activity re-reads it at once.
-	 */
 	gitPollMs?: number;
 }
 
@@ -87,6 +54,19 @@ type TopicKind =
 	| "subagents"
 	| "queue"
 	| "git";
+
+const PASS_THROUGH = new Set<TopicKind>([
+	"approvals",
+	"security",
+	"notify",
+	"launches",
+]);
+const NO_REFRESH = new Set<TopicKind>([
+	...PASS_THROUGH,
+	"transcript",
+	"changes",
+	"git",
+]);
 
 interface TopicEvent {
 	seq: number;
@@ -233,113 +213,87 @@ export class EventHub {
 		const gc = setInterval(() => this.gc(), Math.min(this.retainMs, 30_000));
 		for (const t of [tick, keepalive, gc]) t.unref();
 		this.timers = [tick, keepalive, gc];
+		const notifyEvents = new Set([
+			"usage",
+			"git",
+			"notify",
+			"limit",
+			"security",
+			"launch",
+			"sessionNotice",
+			"sessionRekey",
+			"agent:turn",
+			"room",
+			"lane",
+			"schedule",
+			"hitl",
+			"guardrails",
+		]);
 		this.offBus = this.service.events.onAny((event) => {
-			if (
-				event !== "usage" &&
-				event !== "git" &&
-				event !== "notify" &&
-				event !== "limit" &&
-				event !== "security" &&
-				event !== "launch" &&
-				event !== "sessionNotice" &&
-				event !== "sessionRekey" &&
-				event !== "agent:turn" &&
-				event !== "room" &&
-				event !== "lane" &&
-				event !== "schedule" &&
-				event !== "hitl" &&
-				event !== "guardrails"
-			) {
-				this.dirty = true;
-			}
-			// Someone waits on the user: tell every tab now, not on the next tick.
+			if (!notifyEvents.has(event)) this.dirty = true;
 			if (event === "attention") this.refresh(topicKey("attention"));
 		});
-		const offApproval = this.service.events.on("approval", (data) =>
-			this.publish(topicKey("approvals"), "approval", data),
-		);
-		const offSecurity = this.service.events.on("security", (data) =>
-			this.publish(topicKey("security"), "security", data),
-		);
-		const offRekey = this.service.events.on("sessionRekey", ({ from, to }) => {
-			for (const prefix of ["", `${this.service.machineId}/`]) {
-				this.publish(
-					topicKey("agent", prefix + from),
-					"sessionRekey",
-					{ from: prefix + from, to: prefix + to },
-					false,
-				);
-			}
-		});
-		const offSessionNotice = this.service.events.on("sessionNotice", (data) => {
-			const addresses = isAddress(data.agentId)
-				? [data.agentId]
-				: [data.agentId, `${this.service.machineId}/${data.agentId}`];
-			for (const id of addresses)
-				this.publish(
-					topicKey("transcript", id),
-					"sessionNotice",
-					{ ...data, agentId: id },
-					false,
-				);
-		});
-		const offNotify = this.service.events.on("notify", (data) =>
-			this.publish(topicKey("notify"), "notify", data),
-		);
-		const offLaunch = this.service.events.on("launch", (data) =>
-			this.publish(topicKey("launches"), "launch", data),
-		);
-		// Usage limit warnings ride the notify topic (every stream hears them).
-		const offLimit = this.service.events.on("limit", (data) =>
-			this.publish(topicKey("notify"), "limit", data),
-		);
-		// So do new usage rows and a branch or PR that moved: small notices
-		// that tell the app what to read again.
-		const offUsage = this.service.events.on("usage", (data) =>
-			this.publish(topicKey("notify"), "usage", data),
-		);
-		const offGit = this.service.events.on("git", (data) =>
-			this.publish(topicKey("notify"), "git", data),
-		);
-		const offRoom = this.service.events.on("room", (data) =>
-			this.publish(topicKey("notify"), "room", data),
-		);
-		const offLane = this.service.events.on("lane", (data) =>
-			this.publish(topicKey("notify"), "lane", data),
-		);
-		const offSchedule = this.service.events.on("schedule", (data) =>
-			this.publish(topicKey("notify"), "schedule", data),
-		);
-		const offHitl = this.service.events.on("hitl", (data) =>
-			this.publish(topicKey("notify"), "hitl", data),
-		);
-		const offGuardrails = this.service.events.on("guardrails", (data) =>
-			this.publish(topicKey("notify"), "guardrails", data),
-		);
-		// A machine joined, left or changed version: the Diagnostics page runs again.
+		const offs: Array<() => void> = [
+			this.service.events.on("approval", (d) =>
+				this.publish(topicKey("approvals"), "approval", d),
+			),
+			this.service.events.on("security", (d) =>
+				this.publish(topicKey("security"), "security", d),
+			),
+			this.service.events.on("launch", (d) =>
+				this.publish(topicKey("launches"), "launch", d),
+			),
+			this.service.events.on("sessionRekey", ({ from, to }) => {
+				for (const prefix of ["", `${this.service.machineId}/`]) {
+					this.publish(
+						topicKey("agent", prefix + from),
+						"sessionRekey",
+						{ from: prefix + from, to: prefix + to },
+						false,
+					);
+				}
+			}),
+			this.service.events.on("sessionNotice", (data) => {
+				const addresses = isAddress(data.agentId)
+					? [data.agentId]
+					: [data.agentId, `${this.service.machineId}/${data.agentId}`];
+				for (const id of addresses)
+					this.publish(
+						topicKey("transcript", id),
+						"sessionNotice",
+						{ ...data, agentId: id },
+						false,
+					);
+			}),
+		];
+		for (const ev of [
+			"notify",
+			"limit",
+			"usage",
+			"git",
+			"room",
+			"lane",
+			"schedule",
+			"hitl",
+			"guardrails",
+		] as const) {
+			offs.push(
+				this.service.events.on(ev, (d) =>
+					this.publish(topicKey("notify"), ev, d),
+				),
+			);
+		}
 		this.machinesKey = this.service.machinesKey();
-		const offPool = this.service.events.on("pool", () => {
-			const key = this.service.machinesKey();
-			if (key === this.machinesKey) return;
-			this.machinesKey = key;
-			this.publish(topicKey("notify"), "machines", { at: Date.now() });
-		});
+		offs.push(
+			this.service.events.on("pool", () => {
+				const key = this.service.machinesKey();
+				if (key === this.machinesKey) return;
+				this.machinesKey = key;
+				this.publish(topicKey("notify"), "machines", { at: Date.now() });
+			}),
+		);
 		this.offApprovals = () => {
-			offApproval();
-			offSecurity();
-			offNotify();
-			offSessionNotice();
-			offRekey();
-			offLaunch();
-			offLimit();
-			offUsage();
-			offGit();
-			offRoom();
-			offLane();
-			offSchedule();
-			offHitl();
-			offGuardrails();
-			offPool();
+			for (const off of offs) off();
 		};
 	}
 
@@ -360,10 +314,6 @@ export class EventHub {
 		return this.streams.size;
 	}
 
-	/**
-	 * Opens (or, with a matching `Last-Event-ID`, resumes) a stream for
-	 * `login`. Returns the response body.
-	 */
 	open(login: string, lastEventId: string | null): ReadableStream<Uint8Array> {
 		const parsed = this.parseEventId(lastEventId);
 		const existing = parsed ? this.streams.get(parsed.streamId) : undefined;
@@ -405,11 +355,7 @@ export class EventHub {
 		return body;
 	}
 
-	/**
-	 * Keeps one login under its stream cap before it opens another: detached
-	 * streams go first, then the oldest connected one (its tab reconnects
-	 * with a gap). Map order is creation order.
-	 */
+	// Detached streams drop before connected ones (Map order is creation order).
 	private limitStreams(login: string) {
 		const mine = [...this.streams.values()].filter((s) => s.login === login);
 		const excess = mine.length - this.maxStreamsPerLogin + 1;
@@ -425,12 +371,6 @@ export class EventHub {
 		this.gcTopics();
 	}
 
-	/**
-	 * Replaces a stream's subscription set; new topics start with a snapshot.
-	 * False if unknown. `opened`: the app's own subscription (what is on
-	 * screen), not a prefetch's `watchSession`, so its open session counts as
-	 * the operator opening that agent (finish/fail notifications follow it).
-	 */
 	setSubscription(
 		streamId: string,
 		login: string,
@@ -451,13 +391,6 @@ export class EventHub {
 		return true;
 	}
 
-	/**
-	 * Makes `agentId` the stream's open session (its row and live transcript),
-	 * keeping the rest of its subscription: `GET /agents/:id/transcript?stream=`
-	 * follows the transcript before it reads the page, so the app need not
-	 * wait for its subscription round trip first. False if the stream is
-	 * unknown or another login's.
-	 */
 	watchSession(streamId: string, login: string, agentId: string): boolean {
 		const stream = this.streams.get(streamId);
 		if (!stream || stream.login !== login) return false;
@@ -535,11 +468,6 @@ export class EventHub {
 		stream.conn?.push(this.frame(stream, event, data, seq));
 	}
 
-	/**
-	 * Missed topic events after `seq`, in seq order across topics (so a drop
-	 * mid-replay resumes correctly), then fresh snapshots of topics whose
-	 * events were pruned or that started after `seq`.
-	 */
 	private replay(stream: Stream, seq: number) {
 		const missed: TopicEvent[] = [];
 		const stale: string[] = [];
@@ -570,32 +498,34 @@ export class EventHub {
 		return topic;
 	}
 
-	/** One tailer subscription per watched transcript, shared by every stream. */
-	private tailTranscript(topic: Topic) {
-		const agentId = topic.args[0] ?? "";
-		topic.pending = [];
+	private bindTopic(topic: Topic, attach: () => (() => void) | null) {
 		try {
-			topic.off = this.service.transcripts.subscribe(agentId, (events) => {
-				// A subagent call or sidechain record: its children changed.
-				this.service.subagents.noteEvents(agentId, events);
-				topic.pending!.push(...events);
-				if (topic.flushing) return;
-				topic.flushing = true;
-				// Prompt, not on the coalescing tick; batched within one turn.
-				setImmediate(() => this.flushTranscript(topic));
-			});
+			topic.off = attach();
 		} catch {
-			// An unknown agent: nothing to tail; the app pages and gets a 404.
 			topic.off = null;
 		}
 	}
 
-	/**
-	 * A subagent list someone shows: local ones are listed now and kept
-	 * current by the service (its `subagents` bus event makes the tick
-	 * recompute); remote ones are fetched from the home node on each pool
-	 * change.
-	 */
+	private watchPool(topic: Topic, load: () => void) {
+		load();
+		topic.off = this.service.events.on("pool", load);
+	}
+
+	/** One tailer subscription per watched transcript, shared by every stream. */
+	private tailTranscript(topic: Topic) {
+		const agentId = topic.args[0] ?? "";
+		topic.pending = [];
+		this.bindTopic(topic, () =>
+			this.service.transcripts.subscribe(agentId, (events) => {
+				this.service.subagents.noteEvents(agentId, events);
+				topic.pending!.push(...events);
+				if (topic.flushing) return;
+				topic.flushing = true;
+				setImmediate(() => this.flushTranscript(topic));
+			}),
+		);
+	}
+
 	private watchSubagents(topic: Topic) {
 		const id = topic.args[0] ?? "";
 		const subs = this.service.subagents;
@@ -609,24 +539,20 @@ export class EventHub {
 				.catch(() => {});
 			return;
 		}
-		const load = () =>
-			void subs.list(id).then(
-				(list) => {
-					if (this.topics.get(topic.key) !== topic) return;
-					topic.remote = list.items;
-					this.refresh(topic.key);
-				},
-				() => {},
-			);
-		load();
-		topic.off = this.service.events.on("pool", load);
+		this.watchPool(
+			topic,
+			() =>
+				void subs.list(id).then(
+					(list) => {
+						if (this.topics.get(topic.key) !== topic) return;
+						topic.remote = list.items;
+						this.refresh(topic.key);
+					},
+					() => {},
+				),
+		);
 	}
 
-	/**
-	 * A queue strip on screen. A local agent's queue is computed from the
-	 * store on each tick; a remote agent's home-node part is fetched when the
-	 * topic opens, on each pool change and after this node's messages change.
-	 */
 	private watchQueue(topic: Topic) {
 		const [login = "", id = ""] = topic.args;
 		const agent = this.service.registry.find(id);
@@ -663,22 +589,14 @@ export class EventHub {
 				});
 		};
 		topic.reloadQueue = load;
-		load();
-		topic.off = this.service.events.on("pool", load);
+		this.watchPool(topic, load);
 	}
 
-	/**
-	 * Git status on screen: the agent's worktree summary is watched (git
-	 * runs only while a connected stream wants it, on agent activity and
-	 * every `gitPollMs`; a remote agent through its home node), and each time its
-	 * stamp moves (status, branch, HEAD, upstream) a `git` notice goes out.
-	 * The first summary sets the baseline: the app reads git status itself.
-	 */
 	private watchGit(topic: Topic) {
 		const agentId = topic.args[0] ?? "";
 		let stamp: string | null = null;
-		try {
-			topic.off = this.service.changes.watch(
+		this.bindTopic(topic, () =>
+			this.service.changes.watch(
 				agentId,
 				"worktree",
 				(s) => {
@@ -689,31 +607,20 @@ export class EventHub {
 					if (!first) this.publish(topic.key, "git", { agentId });
 				},
 				{ pollMs: this.gitPollMs },
-			);
-		} catch {
-			// An unknown agent: nothing to watch; the app's fetch gets a 404.
-			topic.off = null;
-		}
+			),
+		);
 	}
 
-	/** One worktree watch per open changes viewer, shared by every stream. */
 	private watchChanges(topic: Topic) {
 		const [agentId = "", mode = "worktree"] = topic.args;
 		topic.last = null;
-		try {
-			topic.off = this.service.changes.watch(
-				agentId,
-				mode as ChangesMode,
-				(summary) => {
-					if (this.topics.get(topic.key) !== topic) return;
-					topic.last = summary;
-					this.publish(topic.key, "changes", summary);
-				},
-			);
-		} catch {
-			// An unknown agent: nothing to watch; the app's fetch gets a 404.
-			topic.off = null;
-		}
+		this.bindTopic(topic, () =>
+			this.service.changes.watch(agentId, mode as ChangesMode, (summary) => {
+				if (this.topics.get(topic.key) !== topic) return;
+				topic.last = summary;
+				this.publish(topic.key, "changes", summary);
+			}),
+		);
 	}
 
 	private flushTranscript(topic: Topic) {
@@ -727,31 +634,17 @@ export class EventHub {
 			byId.delete(e.id);
 			byId.set(e.id, e);
 		}
-		const e: TopicEvent = {
-			seq: ++this.seq,
-			at: Date.now(),
-			event: "transcript",
-			data: { agent: topic.args[0], events: [...byId.values()] },
-		};
-		this.pushTopicEvent(topic, e);
-		for (const stream of this.streams.values())
-			if (stream.topics.has(topic.key))
-				this.write(stream, e.event, e.data, e.seq);
+		this.emitTopic(
+			topic,
+			"transcript",
+			{ agent: topic.args[0], events: [...byId.values()] },
+			true,
+		);
 	}
 
-	/**
-	 * Sends one stream the whole current state of a topic. A transcript has no
-	 * snapshot here (the app pages it over REST after subscribing); on a resume
-	 * that cannot replay it, the stream gets a `gap` for it instead.
-	 */
 	private snapshot(stream: Stream, key: string, resuming = false) {
 		const topic = this.topic(key);
-		if (
-			topic.kind === "approvals" ||
-			topic.kind === "security" ||
-			topic.kind === "notify" ||
-			topic.kind === "launches"
-		) {
+		if (PASS_THROUGH.has(topic.kind)) {
 			stream.since.set(key, ++this.seq);
 			return;
 		}
@@ -778,55 +671,32 @@ export class EventHub {
 		}
 		const current = this.compute(topic);
 		if (topic.state === null) topic.state = current.state;
-		this.seq++;
-		stream.since.set(key, this.seq);
+		stream.since.set(key, ++this.seq);
 		this.write(stream, current.event, { ...current.full, full: true });
 	}
 
-	/** Sends one event to a topic's streams at once (kept for resume). */
-	private publish(key: string, event: string, data: unknown, retain = true) {
-		const topic = this.topics.get(key);
-		if (!topic) return;
+	private emitTopic(topic: Topic, event: string, data: unknown, retain = true) {
 		const e: TopicEvent = { seq: ++this.seq, at: Date.now(), event, data };
 		if (retain) this.pushTopicEvent(topic, e);
 		for (const stream of this.streams.values())
-			if (stream.topics.has(key)) this.write(stream, e.event, e.data, e.seq);
+			if (stream.topics.has(topic.key))
+				this.write(stream, e.event, e.data, e.seq);
 	}
 
-	/** Recomputes one topic and sends what changed to its streams. */
+	private publish(key: string, event: string, data: unknown, retain = true) {
+		const topic = this.topics.get(key);
+		if (topic) this.emitTopic(topic, event, data, retain);
+	}
+
 	private refresh(key: string, getRows?: () => AgentRow[]) {
 		const topic = this.topics.get(key);
-		if (
-			!topic ||
-			topic.kind === "transcript" ||
-			topic.kind === "changes" ||
-			topic.kind === "approvals" ||
-			topic.kind === "security" ||
-			topic.kind === "notify" ||
-			topic.kind === "launches" ||
-			topic.kind === "git"
-		)
-			return;
+		if (!topic || NO_REFRESH.has(topic.kind)) return;
 		const next = this.compute(topic, getRows);
 		const diff = next.diff(topic.state ?? new Map());
 		topic.state = next.state;
-		if (!diff) return;
-		const e: TopicEvent = {
-			seq: ++this.seq,
-			at: Date.now(),
-			event: next.event,
-			data: { ...diff, full: false },
-		};
-		this.pushTopicEvent(topic, e);
-		for (const stream of this.streams.values())
-			if (stream.topics.has(key)) this.write(stream, e.event, e.data, e.seq);
+		if (diff) this.emitTopic(topic, next.event, { ...diff, full: false });
 	}
 
-	/**
-	 * A topic's current state: the event name, its full payload, comparison
-	 * keys, and a function giving the payload for what changed since `prev`
-	 * (null when nothing did).
-	 */
 	private compute(
 		topic: Topic,
 		getRows?: () => AgentRow[],
@@ -1097,11 +967,6 @@ export class EventHub {
 		}
 	}
 
-	/**
-	 * Drops topics no stream wants. A transcript topic also goes once no
-	 * connected stream wants it (a detached stream gets a `gap` for it on
-	 * resume), so a closed tab never keeps a file watched.
-	 */
 	private gcTopics() {
 		const used = new Set<string>();
 		const live = new Set<string>();

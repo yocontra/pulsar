@@ -9,7 +9,7 @@ import type {
 	ChangesSummary,
 	FileDiff,
 } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import { isFileEdit, pieces } from "../transcripts/edit-pieces.ts";
 import { type TranscriptEvent, toolSucceeded } from "../transcripts/types.ts";
 import type { Agent } from "../types.ts";
@@ -48,7 +48,7 @@ export class ChildHistoryWindows {
 	get(token: string, revision: string) {
 		const window = this.windows.get(token);
 		if (!window || window.revision !== revision)
-			throw new RpcError(
+			fail(
 				"bad_cursor",
 				"Child history changed. Open the latest recorded edits.",
 			);

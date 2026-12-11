@@ -233,51 +233,63 @@ export class PulsarClient {
 		return parsed as T;
 	}
 
+	private qs(
+		params: Record<string, string | number | boolean | undefined>,
+	): string {
+		const q = new URLSearchParams();
+		for (const [k, v] of Object.entries(params))
+			if (v !== undefined && v !== false && v !== "") q.set(k, String(v));
+		const s = q.toString();
+		return s ? `?${s}` : "";
+	}
+
+	private dual<T>(
+		httpPath: string | (() => Promise<T>),
+		rpcMethod: string,
+		rpcParams?: unknown,
+		httpBody?: unknown,
+		method = "POST",
+	): Promise<T> {
+		if (this.mode !== "http") return this.call<T>(rpcMethod, rpcParams);
+		if (typeof httpPath === "function") return httpPath();
+		return this.http<T>(
+			httpPath,
+			httpBody !== undefined ? { method, body: JSON.stringify(httpBody) } : {},
+		);
+	}
+
 	async hello(): Promise<Hello> {
-		if (this.mode === "http") return this.http<Hello>("/hello");
-		return this.call<Hello>("hello");
+		return this.dual<Hello>("/hello", "hello");
 	}
 
 	async listAgents(opts?: {
 		selector?: string;
 		includeGone?: boolean;
 	}): Promise<PublicAgent[] | AgentsPage> {
-		if (this.mode === "http") {
-			const q = new URLSearchParams();
-			if (opts?.selector) q.set("selector", opts.selector);
-			if (opts?.includeGone) q.set("archived", "1");
-			const suffix = q.toString() ? `?${q.toString()}` : "";
-			return this.http<AgentsPage>(`/agents${suffix}`);
-		}
-		return this.call<PublicAgent[]>("list", {
-			selector: opts?.selector ?? "*",
-			includeGone: opts?.includeGone ?? false,
-		});
+		return this.dual(
+			`/agents${this.qs({ selector: opts?.selector, archived: opts?.includeGone ? "1" : undefined })}`,
+			"list",
+			{
+				selector: opts?.selector ?? "*",
+				includeGone: opts?.includeGone ?? false,
+			},
+		);
 	}
 
 	async getAgent(idOrAddress: string): Promise<Record<string, unknown>> {
-		if (this.mode === "http") {
-			return this.http<Record<string, unknown>>(
-				`/agents/${encodeURIComponent(idOrAddress)}`,
-			);
-		}
-		return this.call<Record<string, unknown>>("agents.inspect", {
-			agent: idOrAddress,
-		});
+		return this.dual<Record<string, unknown>>(
+			`/agents/${encodeURIComponent(idOrAddress)}`,
+			"agents.inspect",
+			{ agent: idOrAddress },
+		);
 	}
 
 	async send(input: SendMessageInput): Promise<SdkSendResult> {
-		if (this.mode === "http") {
-			return this.http<SdkSendResult>("/send", {
-				method: "POST",
-				body: JSON.stringify({
-					...input,
-					priority: input.priority ?? "normal",
-					expectReply: input.expectReply ?? false,
-				}),
-			});
-		}
-		return this.call<SdkSendResult>("send", input);
+		return this.dual<SdkSendResult>("/send", "send", input, {
+			...input,
+			priority: input.priority ?? "normal",
+			expectReply: input.expectReply ?? false,
+		});
 	}
 
 	async inbox(opts?: {
@@ -290,30 +302,22 @@ export class PulsarClient {
 	}
 
 	async listRooms(includeArchived = false): Promise<{ items: RoomSummary[] }> {
-		if (this.mode === "http") {
-			const suffix = includeArchived ? "?archived=1" : "";
-			return this.http<{ items: RoomSummary[] }>(`/rooms${suffix}`);
-		}
-		return this.call<{ items: RoomSummary[] }>("rooms.list", {
-			includeArchived,
-		});
+		return this.dual<{ items: RoomSummary[] }>(
+			`/rooms${this.qs({ archived: includeArchived ? "1" : undefined })}`,
+			"rooms.list",
+			{ includeArchived },
+		);
 	}
 
 	async getRoom(
 		slug: string,
 		opts?: { sinceSeq?: number; limit?: number; markRead?: boolean },
 	): Promise<RoomDetail> {
-		if (this.mode === "http") {
-			const q = new URLSearchParams();
-			if (opts?.sinceSeq !== undefined)
-				q.set("sinceSeq", String(opts.sinceSeq));
-			if (opts?.limit !== undefined) q.set("limit", String(opts.limit));
-			const suffix = q.toString() ? `?${q.toString()}` : "";
-			return this.http<RoomDetail>(
-				`/rooms/${encodeURIComponent(slug)}${suffix}`,
-			);
-		}
-		return this.call<RoomDetail>("rooms.get", { slug, ...opts });
+		return this.dual<RoomDetail>(
+			`/rooms/${encodeURIComponent(slug)}${this.qs({ sinceSeq: opts?.sinceSeq, limit: opts?.limit })}`,
+			"rooms.get",
+			{ slug, ...opts },
+		);
 	}
 
 	async createRoom(input: {
@@ -323,13 +327,7 @@ export class PulsarClient {
 		kind?: RoomKind;
 		members?: string[];
 	}): Promise<RoomDetail> {
-		if (this.mode === "http") {
-			return this.http<RoomDetail>("/rooms", {
-				method: "POST",
-				body: JSON.stringify(input),
-			});
-		}
-		return this.call<RoomDetail>("rooms.create", input);
+		return this.dual<RoomDetail>("/rooms", "rooms.create", input, input);
 	}
 
 	async postRoom(
@@ -341,82 +339,58 @@ export class PulsarClient {
 			replyTo?: string | null;
 		},
 	): Promise<{ room: RoomSummary; message: RoomMessageInfo }> {
-		if (this.mode === "http") {
-			return this.http<{ room: RoomSummary; message: RoomMessageInfo }>(
-				`/rooms/${encodeURIComponent(slug)}/messages`,
-				{
-					method: "POST",
-					body: JSON.stringify(input),
-				},
-			);
-		}
-		return this.call<{ room: RoomSummary; message: RoomMessageInfo }>(
+		return this.dual<{ room: RoomSummary; message: RoomMessageInfo }>(
+			`/rooms/${encodeURIComponent(slug)}/messages`,
 			"rooms.post",
 			{ slug, ...input },
+			input,
 		);
 	}
 
 	async listLanes(includeArchived = false): Promise<{ items: LaneSummary[] }> {
-		if (this.mode === "http") {
-			const suffix = includeArchived ? "?archived=1" : "";
-			return this.http<{ items: LaneSummary[] }>(`/lanes${suffix}`);
-		}
-		return this.call<{ items: LaneSummary[] }>("lanes.list", {
-			includeArchived,
-		});
+		return this.dual<{ items: LaneSummary[] }>(
+			`/lanes${this.qs({ archived: includeArchived ? "1" : undefined })}`,
+			"lanes.list",
+			{ includeArchived },
+		);
 	}
 
 	async getLane(slug: string): Promise<LaneDetail> {
-		if (this.mode === "http") {
-			return this.http<LaneDetail>(`/lanes/${encodeURIComponent(slug)}`);
-		}
-		return this.call<LaneDetail>("lanes.get", { slug });
+		return this.dual<LaneDetail>(
+			`/lanes/${encodeURIComponent(slug)}`,
+			"lanes.get",
+			{
+				slug,
+			},
+		);
 	}
 
 	async createLane(input: LaneCreateParams): Promise<LaneDetail> {
-		if (this.mode === "http") {
-			return this.http<LaneDetail>("/lanes", {
-				method: "POST",
-				body: JSON.stringify(input),
-			});
-		}
-		return this.call<LaneDetail>("lanes.create", input);
+		return this.dual<LaneDetail>("/lanes", "lanes.create", input, input);
 	}
 
 	async addLaneTasks(
 		slug: string,
 		tasks: LaneTaskInput[],
 	): Promise<LaneDetail> {
-		if (this.mode === "http") {
-			return this.http<LaneDetail>(`/lanes/${encodeURIComponent(slug)}/tasks`, {
-				method: "POST",
-				body: JSON.stringify({ tasks }),
-			});
-		}
-		return this.call<LaneDetail>("lanes.add_tasks", { slug, tasks });
+		return this.dual<LaneDetail>(
+			`/lanes/${encodeURIComponent(slug)}/tasks`,
+			"lanes.add_tasks",
+			{ slug, tasks },
+			{ tasks },
+		);
 	}
 
 	async claimLaneTask(
 		slug: string,
 		opts?: { leaseSec?: number },
 	): Promise<{ task: LaneTaskInfo | null }> {
-		if (this.mode === "http") {
-			return this.http<{ task: LaneTaskInfo | null }>(
-				`/lanes/${encodeURIComponent(slug)}/claim`,
-				{
-					method: "POST",
-					body: JSON.stringify({
-						...(opts?.leaseSec !== undefined
-							? { leaseSec: opts.leaseSec }
-							: {}),
-					}),
-				},
-			);
-		}
-		return this.call<{ task: LaneTaskInfo | null }>("lanes.claim", {
-			slug,
-			...(opts ?? {}),
-		});
+		return this.dual<{ task: LaneTaskInfo | null }>(
+			`/lanes/${encodeURIComponent(slug)}/claim`,
+			"lanes.claim",
+			{ slug, ...(opts ?? {}) },
+			opts?.leaseSec !== undefined ? { leaseSec: opts.leaseSec } : {},
+		);
 	}
 
 	async listHitl(opts?: {
@@ -424,116 +398,115 @@ export class PulsarClient {
 		agentId?: string;
 		limit?: number;
 	}): Promise<{ items: HitlRequestInfo[] }> {
-		if (this.mode === "http") {
-			const q = new URLSearchParams();
-			if (opts?.status) q.set("status", opts.status);
-			if (opts?.agentId) q.set("agentId", opts.agentId);
-			const suffix = q.toString() ? `?${q.toString()}` : "";
-			return this.http<{ items: HitlRequestInfo[] }>(`/hitl${suffix}`);
-		}
-		return this.call<{ items: HitlRequestInfo[] }>("hitl.list", opts ?? {});
+		return this.dual<{ items: HitlRequestInfo[] }>(
+			`/hitl${this.qs({ status: opts?.status, agentId: opts?.agentId })}`,
+			"hitl.list",
+			opts ?? {},
+		);
 	}
 
 	async getHitl(id: string): Promise<{ request: HitlRequestInfo }> {
-		if (this.mode === "http") {
-			const list = await this.listHitl();
-			const hit = list.items.find((r) => r.id === id);
-			if (!hit) {
-				throw new PulsarSdkHttpError(
-					404,
-					"not_found",
-					`No HITL request ${id}.`,
-				);
-			}
-			return { request: hit };
-		}
-		return this.call<{ request: HitlRequestInfo }>("hitl.get", { id });
+		return this.dual<{ request: HitlRequestInfo }>(
+			async () => {
+				const list = await this.listHitl();
+				const hit = list.items.find((r) => r.id === id);
+				if (!hit)
+					throw new PulsarSdkHttpError(
+						404,
+						"not_found",
+						`No HITL request ${id}.`,
+					);
+				return { request: hit };
+			},
+			"hitl.get",
+			{ id },
+		);
 	}
 
 	async respondHitl(
 		id: string,
 		body: { choiceIds?: string[]; text?: string; dismiss?: boolean },
 	): Promise<{ request: HitlRequestInfo }> {
-		if (this.mode !== "http") {
+		if (this.mode !== "http")
 			throw new Error("respondHitl requires HTTP mode with operator session.");
-		}
 		return this.http<{ request: HitlRequestInfo }>(
 			`/hitl/${encodeURIComponent(id)}/respond`,
-			{
-				method: "POST",
-				body: JSON.stringify(body),
-			},
+			{ method: "POST", body: JSON.stringify(body) },
 		);
 	}
 
+	private guardrailPayload(r: CommandRule) {
+		return {
+			id: r.id,
+			pattern: r.pattern,
+			match: r.match,
+			action: r.action,
+			reason: r.reason,
+			enabled: r.enabled,
+		};
+	}
+
 	async listGuardrails(): Promise<{ rules: CommandRule[] }> {
-		if (this.mode === "http") {
-			return this.http<{ rules: CommandRule[] }>("/settings/guardrails");
-		}
-		return this.call<{ rules: CommandRule[] }>("guardrails.list");
+		return this.dual<{ rules: CommandRule[] }>(
+			"/settings/guardrails",
+			"guardrails.list",
+		);
 	}
 
 	async addGuardrail(
 		input: GuardrailRuleInput,
 	): Promise<{ rule: CommandRule }> {
-		if (this.mode === "http") {
-			const existing = (await this.listGuardrails()).rules.map((r) => ({
-				id: r.id,
-				pattern: r.pattern,
-				match: r.match,
-				action: r.action,
-				reason: r.reason,
-				enabled: r.enabled,
-			}));
-			const id = `gr_${randomUUID().slice(0, 8)}`;
-			const res = await this.http<{ rules: CommandRule[] }>(
-				"/settings/guardrails",
-				{
-					method: "PUT",
-					body: JSON.stringify({
-						rules: [
-							...existing,
-							{
-								id,
-								pattern: input.pattern,
-								match: input.match ?? "prefix",
-								action: input.action ?? "confirm",
-								reason: input.reason ?? null,
-								enabled: true,
-							},
-						],
-					}),
-				},
-			);
-			const created = res.rules.find((r) => r.id === id);
-			if (!created) {
-				throw new Error("Guardrail rule was not returned after save.");
-			}
-			return { rule: created };
-		}
-		return this.call<{ rule: CommandRule }>("guardrails.add", input);
+		return this.dual<{ rule: CommandRule }>(
+			async () => {
+				const existing = (await this.listGuardrails()).rules.map((r) =>
+					this.guardrailPayload(r),
+				);
+				const id = `gr_${randomUUID().slice(0, 8)}`;
+				const res = await this.http<{ rules: CommandRule[] }>(
+					"/settings/guardrails",
+					{
+						method: "PUT",
+						body: JSON.stringify({
+							rules: [
+								...existing,
+								{
+									id,
+									pattern: input.pattern,
+									match: input.match ?? "prefix",
+									action: input.action ?? "confirm",
+									reason: input.reason ?? null,
+									enabled: true,
+								},
+							],
+						}),
+					},
+				);
+				const created = res.rules.find((r) => r.id === id);
+				if (!created)
+					throw new Error("Guardrail rule was not returned after save.");
+				return { rule: created };
+			},
+			"guardrails.add",
+			input,
+		);
 	}
 
 	async removeGuardrail(id: string): Promise<{ removed: boolean }> {
-		if (this.mode === "http") {
-			const existing = (await this.listGuardrails()).rules;
-			const next = existing
-				.filter((r) => r.id !== id)
-				.map((r) => ({
-					id: r.id,
-					pattern: r.pattern,
-					match: r.match,
-					action: r.action,
-					reason: r.reason,
-					enabled: r.enabled,
-				}));
-			await this.http<{ rules: CommandRule[] }>("/settings/guardrails", {
-				method: "PUT",
-				body: JSON.stringify({ rules: next }),
-			});
-			return { removed: next.length !== existing.length };
-		}
-		return this.call<{ removed: boolean }>("guardrails.remove", { id });
+		return this.dual<{ removed: boolean }>(
+			async () => {
+				const existing = (await this.listGuardrails()).rules;
+				const next = existing
+					.filter((r) => r.id !== id)
+					.map((r) => this.guardrailPayload(r));
+				await this.http<{ rules: CommandRule[] }>("/settings/guardrails", {
+					method: "PUT",
+					body: JSON.stringify({ rules: next }),
+				});
+				return { removed: next.length !== existing.length };
+			},
+			"guardrails.remove",
+			{ id },
+		);
 	}
 
 	/**

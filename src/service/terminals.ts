@@ -11,7 +11,7 @@ import type {
 	TerminalSessionInfo,
 } from "../http/wire.ts";
 import { daemonLog } from "../log.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import {
 	capture,
 	killSession,
@@ -27,6 +27,7 @@ import {
 import type { Agent } from "../types.ts";
 import type { VerifiedUser } from "./acting.ts";
 import { type RemoteTerminals, splitAddress } from "./pool.ts";
+import { clampInt } from "./util.ts";
 
 const DEFAULT_MAX_SESSIONS = 12;
 const DEFAULT_IDLE_TTL_MS = 30 * 60_000;
@@ -88,19 +89,10 @@ interface ManagedTerminal {
 	closeInternal: (exitCode?: number | null) => Promise<void>;
 }
 
-function clampCols(n: unknown): number {
-	if (typeof n !== "number" || !Number.isFinite(n)) return DEFAULT_COLS;
-	return Math.max(20, Math.min(400, Math.floor(n)));
-}
-
-function clampRows(n: unknown): number {
-	if (typeof n !== "number" || !Number.isFinite(n)) return DEFAULT_ROWS;
-	return Math.max(5, Math.min(150, Math.floor(n)));
-}
-
 function defaultShell(): string {
-	if (process.platform === "win32") return process.env.ComSpec || "cmd.exe";
-	return process.env.SHELL || "/bin/sh";
+	return process.platform === "win32"
+		? process.env.ComSpec || "cmd.exe"
+		: process.env.SHELL || "/bin/sh";
 }
 
 function toPublic(s: ManagedTerminal): TerminalSessionInfo {
@@ -120,10 +112,22 @@ function toPublic(s: ManagedTerminal): TerminalSessionInfo {
 	};
 }
 
-/**
- * Daemon-owned PTY / tmux terminal sessions streamed over HTTP SSE and typed
- * over HTTP POST, with transparent tailnet federation via `RemoteTerminals`.
- */
+function cleanupMedia(s: ManagedTerminal) {
+	if (s.pollTimer) {
+		clearInterval(s.pollTimer);
+		s.pollTimer = undefined;
+	}
+	if (s.watcher) {
+		s.watcher.close();
+		s.watcher = undefined;
+	}
+	if (s.tempDir) {
+		const dir = s.tempDir;
+		s.tempDir = undefined;
+		void rm(dir, { recursive: true, force: true }).catch(() => {});
+	}
+}
+
 export class TerminalManager {
 	private readonly sessions = new Map<string, ManagedTerminal>();
 	private readonly maxSessions: number;
@@ -179,19 +183,7 @@ export class TerminalManager {
 		if (!s.alive) return;
 		s.alive = false;
 		s.exitCode = exitCode;
-		if (s.pollTimer) {
-			clearInterval(s.pollTimer);
-			s.pollTimer = undefined;
-		}
-		if (s.watcher) {
-			s.watcher.close();
-			s.watcher = undefined;
-		}
-		if (s.tempDir) {
-			const dir = s.tempDir;
-			s.tempDir = undefined;
-			void rm(dir, { recursive: true, force: true }).catch(() => {});
-		}
+		cleanupMedia(s);
 		for (const sub of s.subscribers) {
 			try {
 				sub({ type: "exit", exitCode });
@@ -201,12 +193,9 @@ export class TerminalManager {
 
 	private getOwned(termId: string, ownerLogin: string): ManagedTerminal {
 		const s = this.sessions.get(termId);
-		if (!s) throw new RpcError("not_found", `No terminal session "${termId}".`);
+		if (!s) fail("not_found", `No terminal session "${termId}".`);
 		if (s.ownerLogin !== ownerLogin)
-			throw new RpcError(
-				"forbidden",
-				"This terminal belongs to a different operator.",
-			);
+			fail("forbidden", "This terminal belongs to a different operator.");
 		return s;
 	}
 
@@ -231,42 +220,34 @@ export class TerminalManager {
 		const aliveCount = [...this.sessions.values()].filter(
 			(x) => x.alive,
 		).length;
-		if (aliveCount >= this.maxSessions) {
-			throw new RpcError(
+		if (aliveCount >= this.maxSessions)
+			fail(
 				"bad_request",
 				`Maximum concurrent terminals (${this.maxSessions}) reached. Close an existing terminal first.`,
 			);
-		}
-
-		const cols = clampCols(params.cols);
-		const rows = clampRows(params.rows);
+		const cols = clampInt(params.cols, DEFAULT_COLS, 20, 400);
+		const rows = clampInt(params.rows, DEFAULT_ROWS, 5, 150);
 		const pane = this.useTmux ? await paneOf(agent, this.tmuxOpts) : null;
 		let mode: TerminalMode;
 		if (params.mode === "attach") {
-			if (!pane) {
-				throw new RpcError(
+			if (!pane)
+				fail(
 					"failed_precondition",
 					"Agent is not running in a tmux pane; open a workspace shell instead.",
 				);
-			}
 			mode = "attach";
 		} else if (params.mode === "shell") {
-			if (!agent.cwd) {
-				throw new RpcError(
-					"failed_precondition",
-					"Agent has no working directory.",
-				);
-			}
+			if (!agent.cwd)
+				fail("failed_precondition", "Agent has no working directory.");
 			mode = "shell";
 		} else {
 			if (pane) mode = "attach";
 			else if (agent.cwd) mode = "shell";
-			else {
-				throw new RpcError(
+			else
+				fail(
 					"failed_precondition",
 					"Agent has neither a tmux pane nor a working directory.",
 				);
-			}
 		}
 
 		const id = `term_${randomUUID().slice(0, 12)}`;
@@ -336,9 +317,8 @@ export class TerminalManager {
 			lines: 400,
 			ansi: true,
 		});
-		if (initial === null) {
-			throw new RpcError("gone", "Target tmux pane is no longer running.");
-		}
+		if (initial === null)
+			fail("gone", "Target tmux pane is no longer running.");
 		if (initial) {
 			const normalized = initial.replace(/\r?\n/g, "\r\n");
 			s.buffer = normalized.slice(-this.maxScrollbackBytes);
@@ -357,10 +337,7 @@ export class TerminalManager {
 			if (ownsSession && s.tmuxSession) {
 				await killSession(s.tmuxSession, this.tmuxOpts);
 			}
-			throw new RpcError(
-				"unreachable",
-				`Could not stream pane: ${piped.error}`,
-			);
+			fail("unreachable", `Could not stream pane: ${piped.error}`);
 		}
 
 		let aliveTicks = 0;
@@ -406,23 +383,10 @@ export class TerminalManager {
 		s.pollTimer.unref?.();
 
 		s.closeInternal = async () => {
-			if (s.pollTimer) {
-				clearInterval(s.pollTimer);
-				s.pollTimer = undefined;
-			}
-			if (s.watcher) {
-				s.watcher.close();
-				s.watcher = undefined;
-			}
 			await pipePaneStop(pane, this.tmuxOpts).catch(() => {});
-			if (ownsSession && s.tmuxSession) {
+			if (ownsSession && s.tmuxSession)
 				await killSession(s.tmuxSession, this.tmuxOpts).catch(() => {});
-			}
-			if (s.tempDir) {
-				const d = s.tempDir;
-				s.tempDir = undefined;
-				await rm(d, { recursive: true, force: true }).catch(() => {});
-			}
+			cleanupMedia(s);
 		};
 	}
 
@@ -507,24 +471,21 @@ export class TerminalManager {
 	}
 
 	async write(termId: string, ownerLogin: string, data: string): Promise<void> {
-		if (Buffer.byteLength(data, "utf8") > MAX_INPUT_BYTES) {
-			throw new RpcError("too_large", "Terminal input exceeds 16 KB limit.");
-		}
+		if (Buffer.byteLength(data, "utf8") > MAX_INPUT_BYTES)
+			fail("too_large", "Terminal input exceeds 16 KB limit.");
 		const addr = splitAddress(termId);
 		if (addr && this.remote) {
 			await this.remote.write(addr.machineId, addr.localId, data, ownerLogin);
 			return;
 		}
 		const s = this.getOwned(termId, ownerLogin);
-		if (!s.alive) {
-			throw new RpcError("gone", "Terminal session has already exited.");
-		}
+		if (!s.alive) fail("gone", "Terminal session has already exited.");
 		s.lastActivityAt = Date.now();
 		if (s.tmuxPane) {
 			const res = await sendRawBytes(s.tmuxPane, data, this.tmuxOpts);
 			if (!res.ok) {
 				this.markExit(s, 1);
-				throw new RpcError("gone", res.error);
+				fail("gone", res.error);
 			}
 			return;
 		}
@@ -535,7 +496,7 @@ export class TerminalManager {
 			if (normalized === "\x03") s.child.kill("SIGINT");
 			return;
 		}
-		throw new RpcError("gone", "Terminal input stream is closed.");
+		fail("gone", "Terminal input stream is closed.");
 	}
 
 	async resize(
@@ -544,8 +505,8 @@ export class TerminalManager {
 		cols: number,
 		rows: number,
 	): Promise<void> {
-		const c = clampCols(cols);
-		const r = clampRows(rows);
+		const c = clampInt(cols, DEFAULT_COLS, 20, 400);
+		const r = clampInt(rows, DEFAULT_ROWS, 5, 150);
 		const addr = splitAddress(termId);
 		if (addr && this.remote) {
 			await this.remote.resize(addr.machineId, addr.localId, c, r, ownerLogin);
@@ -555,9 +516,8 @@ export class TerminalManager {
 		s.cols = c;
 		s.rows = r;
 		s.lastActivityAt = Date.now();
-		if (s.tmuxPane && s.alive) {
+		if (s.tmuxPane && s.alive)
 			await resizePane(s.tmuxPane, c, r, this.tmuxOpts);
-		}
 	}
 
 	async close(termId: string, ownerLogin: string): Promise<void> {
@@ -577,9 +537,7 @@ export class TerminalManager {
 	): ReadableStream<Uint8Array> {
 		const addr = splitAddress(termId);
 		if (addr) {
-			if (!this.remote) {
-				throw new RpcError("unreachable", "Federation is not connected.");
-			}
+			if (!this.remote) fail("unreachable", "Federation is not connected.");
 			return this.subscribeRemote(
 				addr.machineId,
 				addr.localId,
@@ -588,70 +546,32 @@ export class TerminalManager {
 			);
 		}
 		const s = this.getOwned(termId, ownerLogin);
-		const enc = new TextEncoder();
 		let sub: Subscriber | null = null;
 		let ping: ReturnType<typeof setInterval> | null = null;
-
-		const cleanup = () => {
-			if (sub) {
-				s.subscribers.delete(sub);
-				sub = null;
-			}
-			if (ping) {
-				clearInterval(ping);
-				ping = null;
-			}
-		};
-
-		return new ReadableStream<Uint8Array>({
-			start: (controller) => {
-				const frame = (event: string, payload: unknown) => {
-					try {
-						controller.enqueue(
-							enc.encode(
-								`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`,
-							),
-						);
-					} catch {
-						cleanup();
-					}
-				};
-				frame("ready", {
-					terminal: toPublic(s),
-					snapshot: s.buffer,
-				});
-				if (!s.alive) {
-					frame("exit", { exitCode: s.exitCode });
-					cleanup();
-					try {
-						controller.close();
-					} catch {}
-					return;
+		return sseStream(
+			signal,
+			() => {
+				if (sub) {
+					s.subscribers.delete(sub);
+					sub = null;
 				}
+				if (ping) {
+					clearInterval(ping);
+					ping = null;
+				}
+			},
+			(frame, finish, raw) => {
+				frame("ready", { terminal: toPublic(s), snapshot: s.buffer });
+				if (!s.alive) return finish("exit", { exitCode: s.exitCode });
 				sub = (ev) => {
-					if (ev.type === "data") {
-						frame("data", { chunk: ev.chunk ?? "" });
-					} else {
-						frame("exit", { exitCode: ev.exitCode ?? null });
-						cleanup();
-						try {
-							controller.close();
-						} catch {}
-					}
+					if (ev.type === "data") frame("data", { chunk: ev.chunk ?? "" });
+					else finish("exit", { exitCode: ev.exitCode ?? null });
 				};
 				s.subscribers.add(sub);
-				ping = setInterval(() => {
-					try {
-						controller.enqueue(enc.encode(": ping\n\n"));
-					} catch {
-						cleanup();
-					}
-				}, SSE_PING_MS);
+				ping = setInterval(() => raw(": ping\n\n"), SSE_PING_MS);
 				ping.unref?.();
-				signal?.addEventListener("abort", cleanup, { once: true });
 			},
-			cancel: cleanup,
-		});
+		);
 	}
 
 	private subscribeRemote(
@@ -661,33 +581,17 @@ export class TerminalManager {
 		signal?: AbortSignal,
 	): ReadableStream<Uint8Array> {
 		const remote = this.remote!;
-		const enc = new TextEncoder();
-		let closed = false;
 		let timer: ReturnType<typeof setInterval> | null = null;
 		let cursor = 0;
-
-		const stop = () => {
-			closed = true;
-			if (timer) {
-				clearInterval(timer);
-				timer = null;
-			}
-		};
-
-		return new ReadableStream<Uint8Array>({
-			start: async (controller) => {
-				const frame = (event: string, payload: unknown) => {
-					if (closed) return;
-					try {
-						controller.enqueue(
-							enc.encode(
-								`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`,
-							),
-						);
-					} catch {
-						stop();
-					}
-				};
+		return sseStream(
+			signal,
+			() => {
+				if (timer) {
+					clearInterval(timer);
+					timer = null;
+				}
+			},
+			async (frame, finish, _raw, isClosed) => {
 				try {
 					const first = await remote.poll(machineId, localId, 0, ownerLogin);
 					cursor = first.cursor;
@@ -698,65 +602,32 @@ export class TerminalManager {
 						},
 						snapshot: first.chunk,
 					});
-					if (!first.alive) {
-						frame("exit", { exitCode: first.exitCode });
-						const wasClosed = closed;
-						stop();
-						if (!wasClosed) {
-							try {
-								controller.close();
-							} catch {}
-						}
-						return;
-					}
+					if (!first.alive) return finish("exit", { exitCode: first.exitCode });
 				} catch (err) {
-					frame("exit", {
+					return finish("exit", {
 						exitCode: 1,
 						error: err instanceof Error ? err.message : String(err),
 					});
-					const wasClosed = closed;
-					stop();
-					if (!wasClosed) {
-						try {
-							controller.close();
-						} catch {}
-					}
-					return;
 				}
-
 				let polling = false;
 				timer = setInterval(() => {
-					if (closed || polling) return;
+					if (isClosed() || polling) return;
 					polling = true;
 					void remote
 						.poll(machineId, localId, cursor, ownerLogin)
 						.then((res) => {
 							cursor = res.cursor;
 							if (res.chunk) frame("data", { chunk: res.chunk });
-							if (!res.alive) {
-								frame("exit", { exitCode: res.exitCode });
-								stop();
-								try {
-									controller.close();
-								} catch {}
-							}
+							if (!res.alive) finish("exit", { exitCode: res.exitCode });
 						})
-						.catch(() => {
-							frame("exit", { exitCode: 1 });
-							stop();
-							try {
-								controller.close();
-							} catch {}
-						})
+						.catch(() => finish("exit", { exitCode: 1 }))
 						.finally(() => {
 							polling = false;
 						});
 				}, 150);
 				timer.unref?.();
-				signal?.addEventListener("abort", stop, { once: true });
 			},
-			cancel: stop,
-		});
+		);
 	}
 
 	async stop(): Promise<void> {
@@ -768,4 +639,50 @@ export class TerminalManager {
 			[...this.sessions.keys()].map((id) => this.disposeSession(id, null)),
 		);
 	}
+}
+
+function sseStream(
+	signal: AbortSignal | undefined,
+	onCleanup: () => void,
+	run: (
+		frame: (event: string, payload: unknown) => void,
+		finish: (event: string, payload: unknown) => void,
+		raw: (text: string) => void,
+		isClosed: () => boolean,
+	) => void | Promise<void>,
+): ReadableStream<Uint8Array> {
+	const enc = new TextEncoder();
+	let closed = false;
+	const stop = () => {
+		if (closed) return;
+		closed = true;
+		onCleanup();
+	};
+	return new ReadableStream<Uint8Array>({
+		start: (controller) => {
+			const raw = (text: string) => {
+				if (closed) return;
+				try {
+					controller.enqueue(enc.encode(text));
+				} catch {
+					stop();
+				}
+			};
+			const frame = (event: string, payload: unknown) =>
+				raw(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+			const finish = (event: string, payload: unknown) => {
+				frame(event, payload);
+				const wasClosed = closed;
+				stop();
+				if (!wasClosed) {
+					try {
+						controller.close();
+					} catch {}
+				}
+			};
+			signal?.addEventListener("abort", stop, { once: true });
+			return run(frame, finish, raw, () => closed);
+		},
+		cancel: stop,
+	});
 }

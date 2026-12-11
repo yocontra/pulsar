@@ -1,4 +1,4 @@
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import { type Agent, isFolderGuess } from "../types.ts";
 import { archiveAddress } from "./session-history.ts";
@@ -19,17 +19,14 @@ export class SessionSharing {
 	>();
 	private _version = 0;
 
-	/** Monotonic version incremented when session sharing changes. */
 	get version(): number {
 		return this._version;
 	}
 	constructor(store: Store) {
 		this.store = store;
-		for (const row of store.db
-			.prepare(
-				"SELECT session,operator,revision FROM session_sharing WHERE shared=1",
-			)
-			.all())
+		for (const row of store.all(
+			"SELECT session,operator,revision FROM session_sharing WHERE shared=1",
+		))
 			this.published.set(String(row.session), {
 				operator: String(row.operator),
 				revision: Number(row.revision),
@@ -45,7 +42,7 @@ export class SessionSharing {
 	private key(agent: Agent) {
 		const key = archiveAddress(agent);
 		if (!key || agent.meta.machineId || isFolderGuess(agent))
-			throw new RpcError(
+			fail(
 				"unsupported",
 				"Sharing requires a local session with a confirmed conversation ID",
 			);
@@ -53,20 +50,19 @@ export class SessionSharing {
 	}
 
 	get(agent: Agent, operator: string): SharingState {
-		const row = this.store.db
-			.prepare(
-				"SELECT shared, revision FROM session_sharing WHERE session=? AND operator=?",
-			)
-			.get(this.key(agent), operator);
+		const row = this.store.one(
+			"SELECT shared, revision FROM session_sharing WHERE session=? AND operator=?",
+			this.key(agent),
+			operator,
+		);
 		return { shared: row?.shared === 1, revision: Number(row?.revision ?? 0) };
 	}
 
 	any(operator: string): boolean {
-		return !!this.store.db
-			.prepare(
-				"SELECT 1 FROM session_sharing WHERE operator=? AND shared=1 LIMIT 1",
-			)
-			.get(operator);
+		return !!this.store.one(
+			"SELECT 1 FROM session_sharing WHERE operator=? AND shared=1 LIMIT 1",
+			operator,
+		);
 	}
 
 	marked(agent: Agent): boolean {
@@ -94,62 +90,49 @@ export class SessionSharing {
 		actor: string,
 	): SharingState {
 		const key = this.key(agent);
-		const db = this.store.db;
-		db.exec("BEGIN IMMEDIATE");
-		try {
-			const prior = db
-				.prepare(
-					"SELECT operator, shared, revision FROM session_sharing WHERE session=?",
-				)
-				.get(key);
+		const current = this.store.transaction(() => {
+			const prior = this.store.one(
+				"SELECT operator, shared, revision FROM session_sharing WHERE session=?",
+				key,
+			);
 			if (prior && prior.operator !== operator)
-				throw new RpcError(
-					"forbidden",
-					"Only the session owner can change sharing",
-				);
-			const current = {
+				fail("forbidden", "Only the session owner can change sharing");
+			const state = {
 				shared: prior?.shared === 1,
 				revision: Number(prior?.revision ?? 0),
 			};
-			if (current.revision !== revision)
-				throw new RpcError(
-					"conflict",
-					"The sharing setting changed. Refresh and try again.",
-				);
-			if (current.shared !== requested) {
+			if (state.revision !== revision)
+				fail("conflict", "The sharing setting changed. Refresh and try again.");
+			if (state.shared !== requested) {
 				this.store.revokeSessionDeliveries(agent.id);
-				current.shared = requested;
-				current.revision = Number(
-					db
-						.prepare(
-							"SELECT COALESCE(MAX(revision), 0) + 1 AS next FROM session_sharing",
-						)
-						.get()!.next,
+				state.shared = requested;
+				state.revision = Number(
+					this.store.one(
+						"SELECT COALESCE(MAX(revision), 0) + 1 AS next FROM session_sharing",
+					)!.next,
 				);
-				db.prepare(`INSERT INTO session_sharing(session, operator, shared, revision) VALUES(?,?,?,?)
-					ON CONFLICT(session) DO UPDATE SET shared=excluded.shared, revision=excluded.revision`).run(
+				this.store.run(
+					`INSERT INTO session_sharing(session, operator, shared, revision) VALUES(?,?,?,?)
+					ON CONFLICT(session) DO UPDATE SET shared=excluded.shared, revision=excluded.revision`,
 					key,
 					operator,
 					Number(requested),
-					current.revision,
+					state.revision,
 				);
 				this.store.audit({
 					principal: actor,
 					op: "agents.sharing",
 					target: key,
-					detail: JSON.stringify(current),
+					detail: JSON.stringify(state),
 					ok: true,
 				});
 			}
-			db.exec("COMMIT");
-			if (current.shared)
-				this.published.set(key, { operator, revision: current.revision });
-			else this.published.delete(key);
-			this._version++;
-			return current;
-		} catch (error) {
-			db.exec("ROLLBACK");
-			throw error;
-		}
+			return state;
+		});
+		if (current.shared)
+			this.published.set(key, { operator, revision: current.revision });
+		else this.published.delete(key);
+		this._version++;
+		return current;
 	}
 }

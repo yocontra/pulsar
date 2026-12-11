@@ -17,6 +17,7 @@ import type {
 	WorkflowRunInfo,
 } from "../http/wire.ts";
 import { schema as $ } from "../mcp-server.ts";
+import { defined } from "../util.ts";
 import type { McpToolCtx } from "./shared.ts";
 
 function formatClaimResult(
@@ -212,15 +213,15 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 				if (allowTitleFallback && a.title?.trim()) {
 					return [
 						{
-							...(a.task_id?.trim() ? { id: a.task_id.trim() } : {}),
+							...defined({
+								id: a.task_id?.trim() || undefined,
+								description: a.description || undefined,
+								priority: a.priority,
+								deps: a.deps,
+								files: a.files,
+								maxAttempts: a.max_attempts,
+							}),
 							title: a.title.trim(),
-							...(a.description ? { description: a.description } : {}),
-							...(a.priority !== undefined ? { priority: a.priority } : {}),
-							...(a.deps ? { deps: a.deps } : {}),
-							...(a.files ? { files: a.files } : {}),
-							...(a.max_attempts !== undefined
-								? { maxAttempts: a.max_attempts }
-								: {}),
 						},
 					];
 				}
@@ -245,10 +246,12 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 					const d = await s.call<LaneDetail>("lanes.create", {
 						slug: cleanSlug(a.slug),
 						title: a.title ?? cleanSlug(a.slug),
-						...(a.goal !== undefined ? { goal: a.goal } : {}),
-						...(a.room !== undefined ? { roomSlug: a.room } : {}),
-						...(a.contract !== undefined ? { contract: a.contract } : {}),
-						...(tasks.length ? { tasks } : {}),
+						...defined({
+							goal: a.goal,
+							roomSlug: a.room,
+							contract: a.contract,
+							tasks: tasks.length ? tasks : undefined,
+						}),
 					});
 					return withInboxNote(s, laneDetailText(d));
 				}
@@ -272,7 +275,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 						"lanes.claim",
 						{
 							slug,
-							...(a.lease_sec !== undefined ? { leaseSec: a.lease_sec } : {}),
+							...defined({ leaseSec: a.lease_sec }),
 							...(waitSec > 0 ? { waitSeconds: waitSec } : {}),
 						},
 						waitSec > 0 ? (waitSec + 15) * 1000 : undefined,
@@ -283,7 +286,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 					if (!a.task_id?.trim()) throw new Error("task_id is required.");
 					const r = await s.call<{ task: LaneTaskInfo }>("lanes.heartbeat", {
 						taskId: a.task_id.trim(),
-						...(a.lease_sec !== undefined ? { leaseSec: a.lease_sec } : {}),
+						...defined({ leaseSec: a.lease_sec }),
 					});
 					return withInboxNote(
 						s,
@@ -302,11 +305,13 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 						};
 					}>("lanes.complete", {
 						taskId: a.task_id.trim(),
-						...(a.result ? { result: a.result } : {}),
-						...(a.commit_sha ? { commitSha: a.commit_sha } : {}),
-						...(a.branch ? { branch: a.branch } : {}),
-						...(a.claim_next ? { claimNext: true } : {}),
-						...(a.lease_sec !== undefined ? { leaseSec: a.lease_sec } : {}),
+						...defined({
+							result: a.result || undefined,
+							commitSha: a.commit_sha || undefined,
+							branch: a.branch || undefined,
+							claimNext: a.claim_next ? true : undefined,
+							leaseSec: a.lease_sec,
+						}),
 					});
 					const counts = r.counts
 						? ` (${r.counts.done}/${r.counts.total} done, ready=${r.readyCount ?? 0})`
@@ -324,7 +329,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 					if (!a.task_id?.trim()) throw new Error("task_id is required.");
 					const r = await s.call<{ task: LaneTaskInfo }>("lanes.fail", {
 						taskId: a.task_id.trim(),
-						...(a.error ? { error: a.error } : {}),
+						...defined({ error: a.error || undefined }),
 					});
 					return withInboxNote(
 						s,
@@ -454,15 +459,13 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 						{
 							name: a.name.trim(),
 							kind: a.kind === "heartbeat" ? "heartbeat" : "cron",
-							...(a.expr !== undefined ? { expr: a.expr } : {}),
-							...(a.interval_sec !== undefined
-								? { intervalSec: a.interval_sec }
-								: {}),
 							target: a.target.trim(),
 							prompt: a.prompt ?? "",
-							...(a.skip_if_busy !== undefined
-								? { skipIfBusy: a.skip_if_busy }
-								: {}),
+							...defined({
+								expr: a.expr,
+								intervalSec: a.interval_sec,
+								skipIfBusy: a.skip_if_busy,
+							}),
 						},
 					);
 					return withInboxNote(s, schedulesText([r.schedule]));
@@ -472,16 +475,14 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 						"schedules.update",
 						{
 							id: cleanId(a.id),
-							...(a.name !== undefined ? { name: a.name } : {}),
-							...(a.expr !== undefined ? { expr: a.expr } : {}),
-							...(a.interval_sec !== undefined
-								? { intervalSec: a.interval_sec }
-								: {}),
-							...(a.target !== undefined ? { target: a.target } : {}),
-							...(a.prompt !== undefined ? { prompt: a.prompt } : {}),
-							...(a.skip_if_busy !== undefined
-								? { skipIfBusy: a.skip_if_busy }
-								: {}),
+							...defined({
+								name: a.name,
+								expr: a.expr,
+								intervalSec: a.interval_sec,
+								target: a.target,
+								prompt: a.prompt,
+								skipIfBusy: a.skip_if_busy,
+							}),
 						},
 					);
 					return withInboxNote(s, schedulesText([r.schedule]));
@@ -525,7 +526,7 @@ export function registerCoordinationTools(ctx: McpToolCtx) {
 						"schedules.runs",
 						{
 							id,
-							...(a.limit !== undefined ? { limit: a.limit } : {}),
+							...defined({ limit: a.limit }),
 						},
 					);
 					return withInboxNote(s, scheduleRunsText(id, r.items));

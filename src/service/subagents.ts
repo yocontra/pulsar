@@ -25,7 +25,7 @@ import type {
 	SubagentMessaging,
 	SubagentRow,
 } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { ResolvedTranscript } from "../transcripts/tailer.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
 import type { Agent } from "../types.ts";
@@ -46,36 +46,14 @@ import {
 } from "./pool.ts";
 import type { Registry } from "./registry.ts";
 import { archiveAddress } from "./session-history.ts";
+import { defined } from "./util.ts";
 
-/**
- * Subagents: children an agent's harness runs for it
- * (Claude Task calls and teammates, Codex spawned threads, omp tasks,
- * OpenCode child sessions). They are not agents: they live here, never in
- * the registry, so selectors, `*`, broadcasts, counts and `list_agents`
- * never see them. Only their own id (`<parent>/sub:<key>`) reaches one.
- *
- * File-backed drivers report a cheap change stamp. API-backed drivers are
- * queried on the first sweep, then less often for quiet parents. Opening a
- * child list or receiving a spawn event refreshes it on demand.
- */
-
-/** A listed parent is listed again on demand at most this often. */
 const FRESH_MS = 2000;
-/** Harnesses with no cheap stamp (API-backed) are swept at most this often per parent. */
 const API_SWEEP_MS = 30_000;
-/** A parent someone looked at stays watched (swept even without a stamp) this long. */
 const WATCH_MS = 5 * 60_000;
-/** Most subagents kept per parent (live ones first, then newest). */
 const MAX_PER_PARENT = 200;
-/** A parent with a running or idle subagent is listed again at least this often (idle ends without a file change). */
 const LIVE_SWEEP_MS = 15_000;
-/** A parent with any subagents is listed again at least this often, so old finished ones age out. */
 const STALE_SWEEP_MS = 10 * 60_000;
-/**
- * A subagent that finished longer ago than this is left out of lists and
- * counts (even with "Show finished subagents"). Its id still resolves, so
- * a parent's transcript card can open it.
- */
 export const DONE_KEEP_MS = 24 * 60 * 60_000;
 type ChildDriver = Pick<HarnessDriver, "label" | "subagents" | "transcript">;
 
@@ -143,26 +121,20 @@ function childDriver(agent: Agent): ChildDriver | null {
 interface Entry {
 	stamp: string | null;
 	found: FoundSubagent[];
-	/** Every found subagent's row (lookups by id). */
 	rows: SubagentRow[];
-	/** Native direct targets verified by the latest discovery pass. */
 	direct: Map<string, Agent>;
 	aliases: Set<string>;
-	/** The rows lists and counts show: without long-finished ones. */
 	listed: SubagentRow[];
-	/** Found ones still running or idle. */
 	live: number;
 	counts: SubagentCounts | undefined;
 	listedAt: number;
 	statuses: Map<string, ChildStatus>;
 	inflight: Promise<void> | null;
-	/** One more listing, asked for while `inflight` ran (it may miss a new file). */
 	again: Promise<void> | null;
 	watchedAt: number;
 	key: string;
 }
 
-/** Where a message to a subagent of this harness goes. */
 function messagingFor(
 	driver: ChildDriver | null | undefined,
 	parentName: string,
@@ -191,7 +163,6 @@ function messagingFor(
 	};
 }
 
-/** The text a redirected message carries, so the parent knows who it is for. */
 export function forParentBody(
 	sub: SubagentRow,
 	body: string,
@@ -249,51 +220,57 @@ function childRow(
 	name?: string,
 	archived = false,
 ): SubagentRow {
+	const vibeRecipient =
+		!archived &&
+		agent.harness === "mistral-vibe" &&
+		agent.meta.acp === "1" &&
+		!f.parentKey &&
+		vibeAgentPath(f.parentMessagePath)
+			? parentMessageRecipient(agent.id, f.key, f.sessionId)
+			: undefined;
+	const directRecipient =
+		!archived &&
+		(agent.harness === "antigravity" ||
+			(agent.harness === "goose" && !f.parentKey && agent.meta.acp === "1") ||
+			(agent.harness === "qwen" &&
+				f.qwenBackgroundTask &&
+				agent.meta.acp === "1") ||
+			((agent.harness === "claude" || agent.harness === "codex") &&
+				agent.meta.acp === "1"))
+			? parentMessageRecipient(agent.id, f.key, f.sessionId)
+			: undefined;
+	const kimiRecipient =
+		!archived &&
+		agent.harness === "kimi" &&
+		agent.meta.acp === "1" &&
+		f.state === "done" &&
+		!f.parentKey &&
+		f.file &&
+		!f.sessionId
+			? parentMessageRecipient(agent.id, f.key, f.key)
+			: undefined;
+	const piResume =
+		!archived &&
+		agent.harness === "pi" &&
+		agent.meta.acp !== "1" &&
+		f.state === "done" &&
+		!f.parentKey &&
+		f.file
+			? piResumeSession(agent.id, f.key, f.sessionId)
+			: undefined;
 	const row: SubagentRow = {
 		id: (f.ompRootId ?? agent.id) + SUB_MARK + f.key,
-		...(f.codexTaskAddress && { codexTaskAddress: f.codexTaskAddress }),
-		...(archived && { archived: true as const }),
-		...(!archived &&
-			agent.harness === "mistral-vibe" &&
-			agent.meta.acp === "1" &&
-			!f.parentKey &&
-			vibeAgentPath(f.parentMessagePath) &&
-			parentMessageRecipient(agent.id, f.key, f.sessionId) && {
-				parentMessagePath: f.parentMessagePath,
-				parentMessageRecipient: f.sessionId!,
-			}),
-		...(!archived &&
-			(agent.harness === "antigravity" ||
-				(agent.harness === "goose" && !f.parentKey && agent.meta.acp === "1") ||
-				(agent.harness === "qwen" &&
-					f.qwenBackgroundTask &&
-					agent.meta.acp === "1") ||
-				((agent.harness === "claude" || agent.harness === "codex") &&
-					agent.meta.acp === "1")) && {
-				parentMessageRecipient: parentMessageRecipient(
-					agent.id,
-					f.key,
-					f.sessionId,
-				),
-			}),
-
-		...(!archived &&
-			agent.harness === "kimi" &&
-			agent.meta.acp === "1" &&
-			f.state === "done" &&
-			!f.parentKey &&
-			f.file &&
-			!f.sessionId && {
-				parentMessageRecipient: parentMessageRecipient(agent.id, f.key, f.key),
-			}),
-		...(!archived &&
-			agent.harness === "pi" &&
-			agent.meta.acp !== "1" &&
-			f.state === "done" &&
-			!f.parentKey &&
-			f.file && {
-				piResumeSessionId: piResumeSession(agent.id, f.key, f.sessionId),
-			}),
+		...defined({
+			codexTaskAddress: f.codexTaskAddress,
+			archived: archived ? (true as const) : undefined,
+			model: f.model || undefined,
+			conversationTitle: f.conversationTitle,
+			parentMessagePath: vibeRecipient ? f.parentMessagePath : undefined,
+			parentMessageRecipient: vibeRecipient
+				? f.sessionId!
+				: (directRecipient ?? kimiRecipient),
+			piResumeSessionId: piResume || undefined,
+		}),
 		parentId: agent.id,
 		cwd: f.cwd ?? agent.cwd,
 		name: name ?? f.name,
@@ -301,16 +278,14 @@ function childRow(
 		kind: f.kind,
 		color: f.color ?? null,
 		agentType: f.agentType,
-		...(f.model ? { model: f.model } : {}),
 		description: f.description,
-		...(f.conversationTitle ? { conversationTitle: f.conversationTitle } : {}),
 		state: f.state,
 		startedAt: f.startedAt,
 		updatedAt: f.updatedAt,
 		finishedAt: f.finishedAt,
 		callId: f.callId,
-		parentSubId: parentSubId,
-		hasTranscript: hasTranscript,
+		parentSubId,
+		hasTranscript,
 		messaging,
 		canStop: false,
 	};
@@ -383,7 +358,6 @@ export class Subagents {
 	private entries = new Map<string, Entry>();
 	private _version = 0;
 
-	/** Monotonic version incremented whenever any agent's subagent counts update. */
 	get version(): number {
 		return this._version;
 	}
@@ -395,16 +369,13 @@ export class Subagents {
 	>();
 	piHostRows: (parent: Agent, key?: string) => Promise<FoundSubagent[]> =
 		async () => [];
-	/** Set by the service when the node joins a pool. */
 	pool: PoolView | null = null;
-	/** A verified Claude hook can collect mail for this exact child. */
 	managedInbox: (parent: Agent, key: string) => boolean = () => false;
 	hookCanDeliver: (parent: Agent, key: string) => boolean = () => false;
 	onObserved: (child: Agent) => void = () => {};
 	onTurnEnded: (child: Agent) => void = () => {};
 	onNativeHookIdle: (child: Agent) => void = () => {};
 	hookIdentity: (child: Agent) => Agent = (child) => child;
-	/** Set by tests: the clock. */
 	now: () => number = Date.now;
 
 	constructor(deps: {
@@ -463,12 +434,10 @@ export class Subagents {
 		return e;
 	}
 
-	/** A local agent's counts, once found (undefined: none or not looked yet). */
 	counts(agentId: string): SubagentCounts | undefined {
 		return this.entries.get(agentId)?.counts;
 	}
 
-	/** A local agent's subagents as last listed (no I/O). */
 	cached(agentId: string): SubagentRow[] {
 		return this.entries.get(agentId)?.listed ?? [];
 	}
@@ -599,32 +568,31 @@ export class Subagents {
 			}
 			e.direct.set(target.id, target);
 		}
-		e.rows = found.map((f) =>
-			childRow(
+		e.rows = found.map((f) => {
+			const id = idOf(f.key);
+			const direct = e.direct.get(id);
+			const pull = direct?.meta.subagentPull;
+			const mode =
+				f.state === "done"
+					? "parent"
+					: pull === "inbox"
+						? "inbox"
+						: pull
+							? "pull"
+							: direct || this.registry.connectedSubagent(id)
+								? "native"
+								: this.registry.verifiedChildInbox(id)
+									? "inbox"
+									: "parent";
+			return childRow(
 				agent,
 				f,
-				messagingFor(
-					driver,
-					agent.name,
-					f,
-					f.state === "done"
-						? "parent"
-						: e.direct.get(idOf(f.key))?.meta.subagentPull === "inbox"
-							? "inbox"
-							: e.direct.get(idOf(f.key))?.meta.subagentPull
-								? "pull"
-								: e.direct.has(idOf(f.key)) ||
-										this.registry.connectedSubagent(idOf(f.key))
-									? "native"
-									: this.registry.verifiedChildInbox(idOf(f.key))
-										? "inbox"
-										: "parent",
-				),
+				messagingFor(driver, agent.name, f, mode),
 				hasTranscript && Boolean(f.file || f.sessionId) && hasSource(driver, f),
 				f.parentKey && keys.has(f.parentKey) ? idOf(f.parentKey) : null,
-				e.direct.get(idOf(f.key))?.name,
-			),
-		);
+				direct?.name,
+			);
+		});
 		// Resolve native child targets only after publishing their current rows.
 		// Stop and the UI must use the same verified child connection or session.
 		for (const [index, row] of e.rows.entries()) {
@@ -753,13 +721,6 @@ export class Subagents {
 					this.onNativeHookIdle(child);
 	}
 
-	/**
-	 * The sweep: one cheap check per live agent; lists again only where the
-	 * stamp moved, a child still runs, a child is idle (every LIVE_SWEEP_MS),
-	 * finished ones may age out (every STALE_SWEEP_MS), or an API-backed
-	 * parent needs its first, active, or quiet refresh. A known parent that is gone has all its children done.
-	 * Sequential, so it never floods the disk or a harness server.
-	 */
 	async sweep(waitedParents: ReadonlySet<string> = new Set()) {
 		const now = this.now();
 		for (const agent of this.registry.live()) {
@@ -826,7 +787,6 @@ export class Subagents {
 		if (id) await this.refresh(splitSubagentId(id)!.parentId);
 	}
 
-	/** Someone looks at this parent: keep it current. */
 	watch(parentId: string) {
 		const e =
 			this.entries.get(parentId) ??
@@ -834,10 +794,6 @@ export class Subagents {
 		if (e) e.watchedAt = this.now();
 	}
 
-	/**
-	 * Live transcript events of a parent: a subagent call or sidechain
-	 * record means its children changed; list again soon.
-	 */
 	noteEvents(parentId: string, events: TranscriptEvent[]) {
 		if (!this.parent(parentId)) return;
 		const busy = events.some(
@@ -993,7 +949,7 @@ export class Subagents {
 			const archived = await this.archive(agentId);
 			if (this.registry.get(agentId))
 				return this.list(agentId, as, includeOlder);
-			if (!archived) throw new RpcError("not_found", `no agent ${agentId}`);
+			if (!archived) fail("not_found", `no agent ${agentId}`);
 			const items = await historicalSubagentRows(
 				archived.parent,
 				archived.found,
@@ -1035,7 +991,7 @@ export class Subagents {
 			const hit = await this.readRow(id);
 			if (hit) return hit;
 		}
-		throw new RpcError("not_found", `no subagent ${id}`);
+		fail("not_found", `no subagent ${id}`);
 	}
 
 	/** Only the home can grant attachments for this verified child/parent pair. */
@@ -1191,6 +1147,11 @@ export class Subagents {
 	}
 
 	private record(id: string, parent: Agent, sub: FoundSubagent): Agent {
+		const statusMap = {
+			running: "busy",
+			idle: "idle",
+			unknown: "unknown",
+		} as const;
 		return {
 			id,
 			name: sub.name,
@@ -1203,16 +1164,9 @@ export class Subagents {
 				sub.cwd && sub.cwd !== parent.cwd
 					? (cachedGitInfo(sub.cwd)?.branch ?? null)
 					: parent.branch,
-			...(parent.machine ? { machine: parent.machine } : {}),
+			...defined({ machine: parent.machine }),
 			tags: [],
-			status:
-				sub.state === "running"
-					? "busy"
-					: sub.state === "idle"
-						? "idle"
-						: sub.state === "unknown"
-							? "unknown"
-							: "gone",
+			status: statusMap[sub.state as keyof typeof statusMap] ?? "gone",
 			model: sub.model ?? null,
 			activity: sub.description,
 			inbound: "accept",
@@ -1223,7 +1177,7 @@ export class Subagents {
 			meta: {
 				subagentOf: parent.id,
 				subagentKey: sub.key,
-				...(sub.ompRootId && { ompChildRoot: sub.ompRootId }),
+				...defined({ ompChildRoot: sub.ompRootId }),
 				...(parent.harness === "opencode" &&
 					parent.meta.acp !== "1" &&
 					sub.sessionId === sub.key &&
@@ -1236,8 +1190,10 @@ export class Subagents {
 							acpChildCancel: sub.acpCancel ? "1" : "0",
 							...(sub.acpPrompt && {
 								acpChildPrompt: "1",
-								...(sub.acpSteer && { acpChildSteer: "1" }),
-								...(sub.acpCommands === true && { acpChildCommands: "1" }),
+								...defined({
+									acpChildSteer: sub.acpSteer ? "1" : undefined,
+									acpChildCommands: sub.acpCommands === true ? "1" : undefined,
+								}),
 								acpImage: parent.meta.acpImage ?? "0",
 							}),
 						}

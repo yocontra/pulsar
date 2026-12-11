@@ -98,56 +98,34 @@ export interface ServerEvents {
 	changes: ChangesSummary;
 	/** An approval appeared or changed (sent at once; also in `attention`). */
 	approval: { approval: Approval };
-	/** A passkey was added or removed, or an enrollment code was created. */
 	security: SecurityNotice;
-	/** An agent's subagents (a `subagents` subscription), as list updates. */
 	subagents: ListUpdate<SubagentRow> & { agentId: string };
-	/** A launch started from the app moved on (sent at once to every stream). */
 	launch: LaunchState;
-	/** An agent's queue (a `queue` subscription): messages not yet in its conversation. */
 	queue: QueueList;
-	/**
-	 * This machine's usage scanner stored new session lines (sent at once
-	 * to every stream): re-read `GET /usage` and agents' usage.
-	 */
 	usage: { at: number };
-	/**
-	 * An agent's git state moved: its branch or PR (every stream), or its
-	 * worktree, HEAD or upstream (a `git` subscription). Re-read its git
-	 * status, PR and review.
-	 */
 	git: { agentId: string };
-	/**
-	 * A machine joined or left the pool, or changed its Pulsar version
-	 * (sent at once to every stream): diagnostics run again.
-	 */
 	machines: { at: number };
-	/** A bus room (`room:<slug>`) or swarm board was created, updated, or received a message. */
 	room: {
 		slug: string;
 		action: "created" | "updated" | "message" | "member" | "archived";
 		message?: RoomMessageInfo;
 		seq?: number;
 	};
-	/** A task lane (`lane:<slug>`) or one of its tasks changed. */
 	lane: {
 		slug: string;
 		action: "created" | "updated" | "task" | "archived";
 		taskId?: string;
 	};
-	/** A cron or heartbeat schedule changed or ran. */
 	schedule: {
 		id: string;
 		action: "created" | "updated" | "paused" | "resumed" | "deleted" | "ran";
 		status?: ScheduleRunStatus;
 	};
-	/** A structured HITL card (choices, visual, secret) was created or resolved. */
 	hitl: {
 		id: string;
 		agentId: string;
 		action: "created" | "answered" | "dismissed";
 	};
-	/** User command guardrails changed. */
 	guardrails: {
 		action: "updated";
 	};
@@ -155,7 +133,6 @@ export interface ServerEvents {
 
 export type ServerEventName = keyof ServerEvents;
 
-/** A parsed SSE event: its name as `type`, its payload as `data`. */
 export type ServerEvent = {
 	[K in ServerEventName]: { type: K; data: ServerEvents[K] };
 }[ServerEventName];

@@ -1,6 +1,6 @@
 import type { PoolDiagnostics } from "../federation/diagnostics.ts";
 import type { DiagnosticsReport, MachineDiagnostics } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Principal } from "../service/caller.ts";
 import { VERSION } from "../version.ts";
 import { versionSkew } from "./checks.ts";
@@ -84,7 +84,7 @@ export async function machineDiagnostics(
 		};
 	} else {
 		const p = await pool?.one(machineId, fresh, as);
-		if (!p) throw new RpcError("not_found", "no such machine in the pool");
+		if (!p) fail("not_found", "no such machine in the pool");
 		row = {
 			machineId: p.machineId,
 			name: p.name,

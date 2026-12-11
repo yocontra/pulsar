@@ -44,54 +44,31 @@ export interface SavedSearchPeer extends SavedSearchCoverage {
 	agents?: AgentRow[];
 }
 
-/**
- * The rest of the pool as this node's service sees it. Federation
- * (`src/federation/`) implements it; without it every view is local only.
- *
- * Remote agents are `Agent` records whose `id` is the pool address
- * `<machineId>/<localId>` and whose `meta` holds `machineId` and `localId`.
- * Local agent ids never contain `/`, so an id with one is never a local
- * agent. A local subagent id (`<agent id>/sub:<key>`) has one, but its
- * first part is a local agent id (`harness:…`, never a bare machine id).
- */
 export interface PoolView extends ActingRelay {
 	sharedSessionUrl?(address: string): string | null;
-	/** This node's machine id. */
 	readonly machineId: string;
-	/** Remote agents, including those on machines that can't be reached now. */
 	agents(): Agent[];
 	observedSubagents?(): Agent[];
 	observedSubagent?(address: string): Agent | undefined;
 	hasFreshStatus?(machineId: string): boolean;
 	get(address: string): Agent | undefined;
 	needsYou(address: string): NeedsYou | null;
-	/** What a normal message would do, as the home node last said. */
 	wake(address: string): Wake | null;
 	hasTranscript(address: string): boolean;
-	/** Its subagent counts, as the home node last said (absent from older nodes). */
 	subagentCounts?(address: string): SubagentCounts | null;
-	/** When its status last changed, as the home node said; null from older nodes. */
 	statusSince(address: string): number | null;
-	/** The home node can interrupt it, and it is reachable now. */
 	canStop(address: string): boolean;
-	/** Relayed Stop: request options from the agent's home node (a challenge for this Stop). */
 	stopOptions(address: string, as: Principal): Promise<unknown>;
-	/** Relayed Stop: the browser's assertion, which the home node verifies before it stops. */
 	stopAgent(
 		address: string,
 		as: Principal,
 		assertion?: unknown,
 	): Promise<unknown>;
-	/**
-	 * A launch read on another machine's home node (`launch.*`: a launch's
-	 * state, the folders and harnesses it offers, a repo's branches).
-	 */
 	launchRead?(
 		machineId: string,
 		req: LaunchRead,
 		as: Principal,
 	): Promise<unknown>;
-	/** `agents.inspect` read on the agent's home node (src/service/inspector.ts). */
 	inspect?(
 		address: string,
 		input: InspectInput,
@@ -185,48 +162,27 @@ export interface PoolView extends ActingRelay {
 		as?: Principal,
 		lookup?: { key?: string; includeOlder?: boolean },
 	): Promise<SubagentList>;
-	/** Worktree changes of remote agents, read through their home node. */
 	readonly changes?: RemoteChanges;
-	/** Attachment bytes and the `@` file list of remote agents, through their home node. */
 	readonly attachments?: RemoteAttachments;
-	/** Modes and the `/` menu of remote agents, read on their home node. */
 	readonly controls?: RemoteControls;
-	/** A remote agent's git status or PR, read on its home node (src/service/git.ts). */
 	gitRead?(
 		address: string,
 		what: "status" | "pr",
 		as?: Principal,
 	): Promise<unknown>;
-	/**
-	 * A remote agent's issue card, read on its home node (src/service/issues.ts).
-	 * Older peers answer unsupported.
-	 */
 	issueRead?(address: string, as?: Principal): Promise<unknown>;
-	/**
-	 * A remote agent's PR review (`path` null), or one file's patch, read on
-	 * its home node (src/service/pr-review.ts). Older peers answer unsupported.
-	 */
 	gitReview?(
 		address: string,
 		path: string | null,
 		as?: Principal,
 	): Promise<unknown>;
-	/** Permission prompts of remote agents, decided by their home node. */
 	readonly approvals: RemoteApprovals;
-	/** Queues of remote agents, through their home node (absent before queues existed). */
 	readonly queue?: RemoteQueue;
-	/** Token usage of other machines and their agents (absent before usage existed). */
 	readonly usage?: PoolUsage;
 	readonly hosted?: Pick<RemoteHosted, "observe" | "detail"> &
 		Partial<Pick<RemoteHosted, "older">>;
-	/** Other machines' doctor reports (absent before Diagnostics existed). */
 	readonly diagnostics?: PoolDiagnostics;
-	/** Federated PTY terminals running on peer machines. */
 	readonly terminals?: RemoteTerminals;
-	/**
-	 * The sender of a message that came from a peer (`<machineId>/<id>`), or
-	 * null when the id is not such an address.
-	 */
 	sender(id: string, fromName: string): Agent | null;
 }
 
@@ -270,25 +226,14 @@ export interface PoolMachine {
 	machineId: string;
 	name: string;
 	link: Link;
-	/** When `link` last changed (ms). */
 	linkSince?: number;
-	/** Why it can't be reached: "asleep 14m", "upgrade pulsar on studio". */
 	reason?: string;
 	agents: number;
 }
 
-/**
- * Prompts of agents on other machines, as their home nodes share them.
- * Ids and agent ids are pool addresses.
- */
 export interface RemoteApprovals {
 	approval(id: string): Approval | null;
 	pendingFor(address: string): Approval[];
-	/**
-	 * The relayed ceremony: the prompt's home node issues request options
-	 * (its own credentials, a challenge bound to the prompt and answer, for
-	 * this node's exact origin)...
-	 */
 	options(
 		as: Principal,
 		id: string,
@@ -296,7 +241,6 @@ export interface RemoteApprovals {
 		note: string | null,
 		answer: InteractionAnswer | null,
 	): Promise<{ options: unknown } | { register: true }>;
-	/** ...and verifies the browser's assertion itself, then decides (first answer wins). */
 	decide(
 		as: Principal,
 		id: string,
@@ -307,7 +251,6 @@ export interface RemoteApprovals {
 	): Promise<DecideResponse>;
 }
 
-/** Transcript reads forwarded to the agent's home node, as the original user. */
 export interface RemoteTranscripts {
 	page(
 		address: string,
@@ -322,7 +265,6 @@ export interface RemoteTranscripts {
 	subscribe(address: string, fn: TranscriptListener): () => void;
 }
 
-/** Worktree changes read through the agent's home node, as the original user. */
 export interface RemoteChanges {
 	summary(
 		address: string,
@@ -337,7 +279,6 @@ export interface RemoteChanges {
 		as?: Principal,
 		cursor?: string,
 	): Promise<FileDiff>;
-	/** Live summaries while watched; returns the unsubscribe function. */
 	watch(
 		address: string,
 		mode: ChangesMode,
@@ -345,15 +286,12 @@ export interface RemoteChanges {
 	): () => void;
 }
 
-/** True for a pool address (a remote agent's id). */
 export function isAddress(id: string): boolean {
 	return id.includes("/") && !isLocalSubagentId(id);
 }
 
-/** Marks a subagent id: `<parent id>/sub:<key>`. */
 export const SUB_MARK = "/sub:";
 
-/** `<parent>/sub:<key>` → its parts (the parent may be a pool address); null otherwise. */
 export function splitSubagentId(
 	id: string,
 ): { parentId: string; key: string } | null {
@@ -364,11 +302,7 @@ export function splitSubagentId(
 	return { parentId: id.slice(0, at), key };
 }
 
-/**
- * A local subagent id: its parent part has no `/` and names a harness
- * (`claude:…`). Machine ids are UUIDs, so a pool address's first part never
- * has a `:`.
- */
+/** Local subagent IDs have a `harness:` prefix (no `/`); pool machine IDs are UUIDs without `:`. */
 export function isLocalSubagentId(id: string): boolean {
 	const parts = splitSubagentId(id);
 	return Boolean(
@@ -376,12 +310,10 @@ export function isLocalSubagentId(id: string): boolean {
 	);
 }
 
-/** True for a remote agent record (see `PoolView`). */
 export function isRemote(agent: Agent): boolean {
 	return Boolean(agent.meta.machineId) && isAddress(agent.id);
 }
 
-/** `<machineId>/<localId>` → its parts; null for a local id. */
 export function splitAddress(
 	id: string,
 ): { machineId: string; localId: string } | null {
@@ -391,12 +323,7 @@ export function splitAddress(
 	return { machineId: id.slice(0, slash), localId: id.slice(slash + 1) };
 }
 
-/**
- * Attachments and the `@` file list of agents on other machines (forwarded
- * actions to the home node, carrying the user). A chunk carries no
- * authority: it writes into an upload the home node opened after its own
- * passkey check, and must match the hashes that check signed.
- */
+/** Chunks carry no authority; they write into uploads verified by the home node's passkey check. */
 export interface RemoteAttachments {
 	forwardLines?(
 		parent: string,
@@ -422,7 +349,6 @@ export interface RemoteAttachments {
 		as: Principal,
 	): Promise<AttachmentProgress>;
 	files(address: string, q: string, as?: Principal): Promise<FileSearch>;
-	/** The file viewer's reads (src/service/files.ts), by the home node. */
 	tree(address: string, path: string, as?: Principal): Promise<FileTree>;
 	read(
 		address: string,
@@ -437,23 +363,18 @@ export interface RemoteAttachments {
 	): Promise<{ mediaType: string; data: Buffer }>;
 }
 
-/** A queue action on a remote agent's home node (the operator's own message). */
 export interface RemoteQueueAct {
 	messageId: string;
 	action: "withdraw" | "promote" | "edit";
 	body?: string;
 }
 
-/** Remote agents' queues (src/service/queue.ts); addresses are pool addresses. */
 export interface RemoteQueue {
-	/** What waits on the home node for the agent, as `as` sees it. */
 	list(address: string, as: Principal): Promise<QueueItem[]>;
-	/** Withdraw, send now or edit one of the operator's own messages there. */
 	act(
 		address: string,
 		req: RemoteQueueAct,
 		as: Principal,
 	): Promise<Receipt | null>;
-	/** Sends what waits in this node's outbox for that machine now. */
 	wake(machineId: string): void;
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PresenceProvider } from "../presence/native.ts";
 import { promptText } from "../presence/native.ts";
-import { RpcError } from "../rpc.ts";
+import { fail, type RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { Agent } from "../types.ts";
 import type { Approvals } from "./approvals.ts";
@@ -9,61 +9,31 @@ import { type Caller, principalLabel } from "./caller.ts";
 import type { EnrollGate } from "./enroll.ts";
 import type { Registry } from "./registry.ts";
 
-/**
- * Human-presence checks for sensitive commands (`pulsar mesh allow|deny|forget|owner`, `pulsar
- * passkeys remove`). Anyone may run them, agents included; the daemon then
- * asks the person, two ways at once, and the first answer wins:
- *
- * - the operating system's own prompt (Touch ID / password on macOS, Windows
- *   Hello, polkit), which the daemon runs itself as a child process;
- * - a "confirm" card in the Pulsar app (Needs You, and a push to the phone),
- *   answered with a passkey (user verification), verified by this daemon.
- *
- * Both name the exact action and who asked. The client never says how the
- * check went: the op runs in one call, and the daemon applies the change only
- * when its own check passes. One check at a time; prompts that end without a
- * yes (no, timeout, hang-up) back off, so an
- * agent can't keep prompting until a reflexive yes. Every request and outcome
- * is audited.
- */
-
 export interface PresenceOptions {
 	native: PresenceProvider | null;
-	/**
-	 * The last resort, for a terminal only, when there is neither a system
-	 * prompt nor the app: a word written to the caller's own terminal (a
-	 * headless tagged server reached over SSH, before it has an owner).
-	 */
+	/** Last-resort terminal typed-word gate when no native/app prompt is available. */
 	terminal?: EnrollGate | null;
 	approvals: Approvals;
 	registry: Registry;
 	store: Store;
-	/** How long the person has to answer. */
 	timeoutMs?: number;
 	now?: () => number;
 }
 
-/** What the person is asked to confirm. */
 export interface PresenceAction {
-	/** The op, for the audit and the proof (`pool.allow`, `passkeys.remove`). */
 	op: string;
-	/** What happens, as the prompt shows it: "forget pulsar-meshnode". */
 	text: string;
 	target: string | null;
-	/** The caller's pid: only a hint for which terminal the last-resort word goes to. */
 	pid?: number;
-	/** The command, for the last resort's "run it in your own terminal". */
 	command?: string;
 }
 
-/** What `confirm` resolves with; spent once by the op it was for. */
 export interface Confirmed {
 	readonly op: string;
 	readonly method: string;
 }
 
 const PRESENCE_TIMEOUT_MS = 3 * 60_000;
-/** Denials in this window count toward the backoff. */
 const WINDOW_MS = 60 * 60_000;
 const BACKOFF_MS = 15_000;
 const MAX_BACKOFF_MS = 30 * 60_000;
@@ -74,11 +44,7 @@ type Raced =
 
 const proofs = new WeakMap<Confirmed, { used: boolean }>();
 
-/**
- * True once for a `Confirmed` this module issued for `op`; spends it.
- * Service code that applies a sensitive change asks this, so a change can't
- * be applied without a check that passed (a plain object never passes).
- */
+/** True once for a `Confirmed` issued by this module for `op`; consumes it. */
 export function spendConfirmed(c: unknown, op: string): boolean {
 	if (!c || typeof c !== "object") return false;
 	const state = proofs.get(c as Confirmed);
@@ -113,16 +79,13 @@ export class Presence {
 		const p = caller.principal;
 		if (p.kind === "agent") {
 			const agent = this.o.registry.get(p.agentId);
-			if (!agent) throw new RpcError("not_registered", "unknown agent");
+			if (!agent) fail("not_registered", "unknown agent");
 			const label = promptText(`agent ${agent.name} (${agent.harness})`, 80);
 			return { agent, label };
 		}
 		if (p.kind === "terminal")
 			return { agent: this.o.registry.operator(), label: "a terminal" };
-		throw new RpcError(
-			"forbidden",
-			"this check is for commands run on this machine",
-		);
+		fail("forbidden", "this check is for commands run on this machine");
 	}
 
 	private recentDenials(): number[] {
@@ -160,10 +123,6 @@ export class Presence {
 		});
 	}
 
-	/**
-	 * Why nobody can be asked, and what to do: each way to confirm and why it
-	 * isn't there, then the fixes.
-	 */
 	private unavailable(
 		text: string,
 		caller: Caller,
@@ -190,20 +149,16 @@ export class Presence {
 		].join("\n");
 	}
 
-	/**
-	 * Asks the person to confirm `action`; resolves once they did, throws
-	 * `denied`, `timeout` or `presence_unavailable` otherwise.
-	 */
 	async confirm(caller: Caller, action: PresenceAction): Promise<Confirmed> {
 		const { agent, label } = this.requester(caller);
 		if (this.busy)
-			throw new RpcError(
+			fail(
 				"rate_limited",
 				"Another confirmation is waiting. Answer or cancel it first.",
 			);
 		const wait = this.backoffMs();
 		if (wait > 0)
-			throw new RpcError(
+			fail(
 				"rate_limited",
 				`Too many confirmations ended without a yes. Try again in ${Math.ceil(wait / 1000)} s.`,
 			);
@@ -225,6 +180,54 @@ export class Presence {
 		}
 	}
 
+	private finish(
+		caller: Caller,
+		action: PresenceAction,
+		text: string,
+		outcome: "granted" | "denied" | "timeout" | "cancelled",
+		method?: string,
+	): Confirmed {
+		const granted = outcome === "granted";
+		this.audit(
+			caller,
+			`presence.${outcome}`,
+			action.target,
+			{ op: action.op, ...(method ? { method } : {}) },
+			granted,
+		);
+		if (outcome === "denied") fail("denied", `Not confirmed: ${text}.`);
+		if (outcome === "timeout")
+			fail("timeout", `Nobody confirmed "${text}" in time.`);
+		if (outcome === "cancelled") fail("cancelled", `"${text}" was cancelled.`);
+		const proof: Confirmed = Object.freeze({ op: action.op, method: method! });
+		proofs.set(proof, { used: false });
+		return proof;
+	}
+
+	private beginCheck(
+		caller: Caller,
+		action: PresenceAction,
+		text: string,
+		label: string,
+		methods: string[],
+		timeoutMs: number,
+		ticket?: string,
+	) {
+		this.audit(caller, "presence.request", action.target, {
+			op: action.op,
+			text,
+			requester: label,
+			methods,
+		});
+		caller.emit("presence", {
+			action: text,
+			requester: label,
+			methods,
+			timeoutMs,
+			...(ticket ? { ticket } : {}),
+		});
+	}
+
 	private async check(
 		caller: Caller,
 		agent: Agent,
@@ -242,12 +245,9 @@ export class Presence {
 			...(nativeOk && native ? [native.method] : []),
 			...(appOk ? ["the Pulsar app"] : []),
 		];
-		if (
-			methods.length === 0 &&
-			caller.principal.kind === "terminal" &&
-			this.o.terminal &&
-			action.pid
-		)
+		const canTerminalWord =
+			caller.principal.kind === "terminal" && this.o.terminal && action.pid;
+		if (methods.length === 0 && canTerminalWord)
 			return this.typedWord(caller, label, action, text);
 		if (methods.length === 0) {
 			this.audit(
@@ -257,30 +257,18 @@ export class Presence {
 				{ op: action.op, text },
 				false,
 			);
-			throw new RpcError(
+			fail(
 				"presence_unavailable",
 				this.unavailable(text, caller, nativeOk ? null : "not here"),
 			);
 		}
 		const timeoutMs = this.o.timeoutMs ?? PRESENCE_TIMEOUT_MS;
 		const nonce = randomUUID();
-		this.audit(caller, "presence.request", action.target, {
-			op: action.op,
-			text,
-			requester: label,
-			methods,
-		});
-		caller.emit("presence", {
-			action: text,
-			requester: label,
-			methods,
-			timeoutMs,
-		});
+		this.beginCheck(caller, action, text, label, methods, timeoutMs);
 		const ac = new AbortController();
 		this.active = ac;
 		const onClosed = () => ac.abort();
 		caller.closed.addEventListener("abort", onClosed, { once: true });
-		// A hang-up while `native.available()` ran: the listener came too late.
 		if (caller.closed.aborted) ac.abort();
 		const card = appOk
 			? this.o.approvals.presenceCard(caller, agent, {
@@ -310,69 +298,41 @@ export class Presence {
 			this.active = null;
 			try {
 				if (card) this.o.approvals.cancelPresence(card.id);
-			} catch {
-				// The daemon stopped and closed the store; the card expired with it.
-			}
+			} catch {}
 		}
-		// The system prompt couldn't be shown after all (a Mac over SSH with
-		// no GUI login) and there is no card: a person at a real terminal
-		// still gets the last resort.
 		if (
 			"none" in outcome &&
 			outcome.none === "unavailable" &&
 			!card &&
-			caller.principal.kind === "terminal" &&
-			this.o.terminal &&
-			action.pid
+			canTerminalWord
 		)
 			return this.typedWord(caller, label, action, text);
 		if ("none" in outcome) {
+			if (outcome.none !== "unavailable")
+				return this.finish(caller, action, text, outcome.none);
 			this.audit(
 				caller,
-				`presence.${outcome.none}`,
+				"presence.unavailable",
 				action.target,
 				{ op: action.op },
 				false,
 			);
-			if (outcome.none === "timeout")
-				throw new RpcError("timeout", `Nobody confirmed "${text}" in time.`);
-			if (outcome.none === "cancelled")
-				throw new RpcError("cancelled", `"${text}" was cancelled.`);
-			throw new RpcError(
+			fail(
 				"presence_unavailable",
 				this.unavailable(text, caller, "couldn't be shown"),
 			);
 		}
-		this.audit(
+		return this.finish(
 			caller,
-			outcome.granted ? "presence.granted" : "presence.denied",
-			action.target,
-			{
-				op: action.op,
-				method: outcome.method,
-			},
-			outcome.granted,
+			action,
+			text,
+			outcome.granted ? "granted" : "denied",
+			outcome.method,
 		);
-		if (!outcome.granted) {
-			throw new RpcError("denied", `Not confirmed: ${text}.`);
-		}
-		const proof: Confirmed = Object.freeze({
-			op: action.op,
-			method: outcome.method,
-		});
-		proofs.set(proof, { used: false });
-		return proof;
 	}
 
-	/** Typed-word answers waiting for `presence.word`, by ticket. */
 	private words = new Map<string, (word: string) => boolean>();
 
-	/**
-	 * The last resort (no system prompt, no app): the daemon writes a word to
-	 * the caller's terminal (EnrollGate: refused without a terminal, or with
-	 * one under an agent harness) and the person types it back. The CLI sends
-	 * it with `presence.word` on a second connection.
-	 */
 	private async typedWord(
 		caller: Caller,
 		label: string,
@@ -391,37 +351,20 @@ export class Presence {
 				caller,
 				"presence.unavailable",
 				action.target,
-				{
-					op: action.op,
-					text,
-					error: (e as Error).message,
-				},
+				{ op: action.op, text, error: (e as Error).message },
 				false,
 			);
-			throw new RpcError(
+			fail(
 				"presence_unavailable",
 				this.unavailable(text, caller, "not here", (e as Error).message),
 			);
 		}
 		const timeoutMs = this.o.timeoutMs ?? PRESENCE_TIMEOUT_MS;
-		this.audit(caller, "presence.request", action.target, {
-			op: action.op,
-			text,
-			requester: label,
-			methods: [method],
-		});
-		caller.emit("presence", {
-			action: text,
-			requester: label,
-			methods: [method],
-			ticket,
-			timeoutMs,
-		});
+		this.beginCheck(caller, action, text, label, [method], timeoutMs, ticket);
 		let tries = 0;
 		const outcome = await new Promise<
 			"granted" | "denied" | "timeout" | "cancelled"
 		>((resolve) => {
-			// Every way out goes through `done`, so the timer and listener go too.
 			const done = (o: "granted" | "denied" | "timeout" | "cancelled") => {
 				clearTimeout(timer);
 				caller.closed.removeEventListener("abort", onClosed);
@@ -444,43 +387,18 @@ export class Presence {
 			});
 			if (caller.closed.aborted) done("cancelled");
 		}).finally(() => this.words.delete(ticket));
-		const granted = outcome === "granted";
-		this.audit(
-			caller,
-			`presence.${outcome}`,
-			action.target,
-			{ op: action.op, method },
-			granted,
-		);
-		if (outcome === "denied") {
-			throw new RpcError("denied", `Not confirmed: ${text}.`);
-		}
-		if (outcome === "timeout")
-			throw new RpcError("timeout", `Nobody confirmed "${text}" in time.`);
-		if (outcome === "cancelled")
-			throw new RpcError("cancelled", `"${text}" was cancelled.`);
-		const proof: Confirmed = Object.freeze({ op: action.op, method });
-		proofs.set(proof, { used: false });
-		return proof;
+		return this.finish(caller, action, text, outcome, method);
 	}
 
-	/** `presence.word {ticket, word}`: the word typed for a last-resort check. */
 	word(caller: Caller, ticket: string, word: string): { ok: boolean } {
 		if (caller.principal.kind !== "terminal")
-			throw new RpcError("forbidden", "the word is typed at a terminal");
+			fail("forbidden", "the word is typed at a terminal");
 		const answer = this.words.get(ticket);
 		if (!answer)
-			throw new RpcError(
-				"not_found",
-				"no such confirmation; run the command again",
-			);
+			fail("not_found", "no such confirmation; run the command again");
 		return { ok: answer(word) };
 	}
 
-	/**
-	 * The race. With a card, the card is the one record: a native answer ends
-	 * it by compare-and-set (`endPresence`), so exactly one answer counts.
-	 */
 	private race(
 		native: PresenceProvider | null,
 		card: {

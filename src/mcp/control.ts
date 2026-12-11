@@ -1,5 +1,6 @@
 import { parseAddress } from "../address.ts";
 import { schema as $ } from "../mcp-server.ts";
+import { defined } from "../util.ts";
 import type { McpToolCtx } from "./shared.ts";
 
 export function registerControlTools(ctx: McpToolCtx) {
@@ -128,23 +129,25 @@ export function registerControlTools(ctx: McpToolCtx) {
 				approvedBy?: string;
 			}>("manage_agent", {
 				action,
-				...(target !== undefined ? { target } : {}),
-				...(harness !== undefined ? { harness } : {}),
-				...(profile !== undefined ? { profile } : {}),
-				...(machine !== undefined ? { machine } : {}),
-				...(cwd !== undefined ? { cwd } : {}),
-				...(branch !== undefined ? { branch } : {}),
-				...(base !== undefined ? { base } : {}),
-				...(worktree !== undefined ? { worktree } : {}),
-				...(copy_env !== undefined ? { copyEnv: copy_env } : {}),
-				...(model !== undefined ? { model } : {}),
-				...(effort !== undefined ? { effort } : {}),
-				...(mode !== undefined ? { mode } : {}),
-				...(prompt !== undefined ? { prompt } : {}),
-				...(name !== undefined ? { name } : {}),
-				...(tags !== undefined ? { tags } : {}),
-				...(ref !== undefined ? { ref } : {}),
-				...(label !== undefined ? { label } : {}),
+				...defined({
+					target,
+					harness,
+					profile,
+					machine,
+					cwd,
+					branch,
+					base,
+					worktree,
+					copyEnv: copy_env,
+					model,
+					effort,
+					mode,
+					prompt,
+					name,
+					tags,
+					ref,
+					label,
+				}),
 			});
 			const parts = [
 				`${r.action}: ${r.detail ?? (r.ok ? "ok" : "failed")}`,

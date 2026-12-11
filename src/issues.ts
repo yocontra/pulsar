@@ -2,25 +2,11 @@ import { runGh, runGit } from "./git-write.ts";
 import type { IssueDetails, IssueInfo } from "./http/wire.ts";
 import { githubSlug } from "./prs.ts";
 
-/**
- * GitHub issue awareness: which issue an agent works on, from its branch
- * name, its PR's body, or the operator's first message, and the issue's
- * card from `gh issue view`. The detectors are pure; the gh reads are
- * async, bounded and cached.
- */
-
-/** Issue numbers pulsar accepts: plain digits, at most 7. */
 const NUM = /^\d{1,7}$/;
 
 const asNumber = (s: string | undefined): number | null =>
 	s && NUM.test(s) && Number(s) > 0 ? Number(s) : null;
 
-/**
- * The issue a branch name points at: `fix-1378`, `issue-1378`, `issues/1378`,
- * `gh-12`, `bug/7-crash`, `1378-foo`, `me/1378-foo`. The number must be a
- * whole segment of 1 to 6 digits, so `pool-polish4`, `int2`, a date like
- * `x-20261114` or `2026-11-14-notes` do not count.
- */
 export function issueFromBranch(
 	branch: string | null | undefined,
 ): number | null {
@@ -37,18 +23,12 @@ export function issueFromBranch(
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Markdown without fenced and inline code (an example `#12` is not a reference). */
 function prose(md: string): string {
 	return md
 		.replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g, " ")
 		.replace(/`[^`\n]*`/g, " ");
 }
 
-/**
- * The first issue a PR body closes in its own repo: "Fixes #12",
- * "closes acme/demo#12", "Resolves https://github.com/acme/demo/issues/12".
- * References to other repos are skipped.
- */
 export function issueFromPrBody(
 	body: string | null | undefined,
 	slug: string | null,
@@ -66,11 +46,6 @@ export function issueFromPrBody(
 	return null;
 }
 
-/**
- * The issue the operator's first message names: a link to an issue of the
- * agent's repo first, else the first `#1378` in prose. `skip` (the agent's
- * own PR) never counts.
- */
 export function issueFromText(
 	text: string | null | undefined,
 	slug: string | null,

@@ -2,19 +2,10 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 import { daemonLog } from "../log.ts";
 import { type GcStats, LagProbe, type StallCause } from "./lag-probe.ts";
 
-/**
- * The daemon's background jobs (scans, git/PR/model refreshes, the sweep).
- * Each runs on a self-rescheduling timer: never two runs of one job at once
- * (a tick that comes while the previous run is busy is skipped), and a job
- * that ran long waits longer before the next run, so a loaded machine gets
- * fewer scans, not a pile of overlapping ones. Request handlers never await
- * a job: they read the registry as it is.
- */
+/** Self-rescheduling background job runner with load-based backoff. */
 
 export interface JobOptions {
-	/** Run once at start instead of after the first interval. */
 	runNow?: boolean;
-	/** Longest wait between runs when backing off. */
 	maxIntervalMs?: number;
 }
 
@@ -27,9 +18,7 @@ interface JobState {
 	nextMs: number;
 }
 
-/** A run this long blocked the loop synchronously, before its first await. */
 const SYNC_WARN_MS = 200;
-/** A job's next wait: at least its interval, or this many times its last run. */
 const BACKOFF_FACTOR = 4;
 
 export class Jobs {

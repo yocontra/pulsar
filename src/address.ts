@@ -1,4 +1,4 @@
-import { RpcError } from "./rpc.ts";
+import { fail } from "./rpc.ts";
 import { parseSelector, type Selector } from "./selector.ts";
 
 /** Canonical address prefixes across the Pulsar bus. */
@@ -10,8 +10,6 @@ export const ADDRESS_KINDS = [
 	"lane",
 	"schedule",
 ] as const;
-
-export type AddressKind = (typeof ADDRESS_KINDS)[number];
 
 /** Reserved names that an agent cannot claim as its own slug/name. */
 export const RESERVED_ADDRESS_NAMES = new Set<string>([
@@ -47,6 +45,10 @@ export type WaitTarget =
 const ADDRESS_USAGE =
 	"Use a prefixed address: agent:<name-or-id>, room:<slug>, operator, select:<terms>, lane:<slug>, or schedule:<id>.";
 
+function badAddress(message: string): never {
+	fail("bad_request", message);
+}
+
 /**
  * Parses a strict canonical bus address (`<kind>:<target>`, or `operator`).
  * Splits only on the first `:` so colon-bearing agent ids like
@@ -54,63 +56,51 @@ const ADDRESS_USAGE =
  */
 export function parseAddress(raw: string): BusAddress {
 	const text = raw.trim();
-	if (!text)
-		throw new RpcError("bad_request", `Address is required. ${ADDRESS_USAGE}`);
+	if (!text) badAddress(`Address is required. ${ADDRESS_USAGE}`);
 	if (text === "operator") return { kind: "operator" };
 	const colon = text.indexOf(":");
-	if (colon <= 0)
-		throw new RpcError(
-			"bad_request",
-			`Invalid address "${text}". ${ADDRESS_USAGE}`,
-		);
+	if (colon <= 0) badAddress(`Invalid address "${text}". ${ADDRESS_USAGE}`);
 	const kind = text.slice(0, colon).toLowerCase();
 	const rest = text.slice(colon + 1).trim();
 	switch (kind) {
 		case "agent":
 			if (!rest)
-				throw new RpcError(
-					"bad_request",
+				badAddress(
 					`Invalid address "${text}": missing agent name or id after "agent:".`,
 				);
 			return { kind: "agent", target: rest };
 		case "operator":
 			if (!rest)
-				throw new RpcError(
-					"bad_request",
+				badAddress(
 					'Invalid address "operator:": omit ":" for operator or pass operator:<login>.',
 				);
 			return { kind: "operator", login: rest };
 		case "room":
 			if (!SLUG_RE.test(rest))
-				throw new RpcError(
-					"bad_request",
+				badAddress(
 					`Invalid room address "${text}": use lowercase letters, digits, hyphens, or underscores after "room:".`,
 				);
 			return { kind: "room", slug: rest };
 		case "lane":
 			if (!SLUG_RE.test(rest))
-				throw new RpcError(
-					"bad_request",
+				badAddress(
 					`Invalid lane address "${text}": use lowercase letters, digits, hyphens, or underscores after "lane:".`,
 				);
 			return { kind: "lane", slug: rest };
 		case "schedule":
 			if (!rest)
-				throw new RpcError(
-					"bad_request",
+				badAddress(
 					`Invalid schedule address "${text}": missing schedule id after "schedule:".`,
 				);
 			return { kind: "schedule", id: rest };
 		case "select":
 			if (!rest)
-				throw new RpcError(
-					"bad_request",
+				badAddress(
 					`Invalid selector address "${text}": pass terms or "*" after "select:", e.g. select:* or select:project=pulsar.`,
 				);
 			return { kind: "select", raw: rest, selector: parseSelector(rest) };
 		default:
-			throw new RpcError(
-				"bad_request",
+			badAddress(
 				`Unknown address prefix "${kind}:" in "${text}". ${ADDRESS_USAGE}`,
 			);
 	}
@@ -129,25 +119,16 @@ export function parseWaitTarget(raw: string): WaitTarget {
 	if (text.startsWith("reply:")) {
 		const messageId = text.slice(6).trim();
 		if (!messageId)
-			throw new RpcError(
-				"bad_request",
-				'Invalid wait target "reply:": pass reply:<message_id>.',
-			);
+			badAddress('Invalid wait target "reply:": pass reply:<message_id>.');
 		return { kind: "reply", messageId };
 	}
 	if (text.startsWith("idle:")) {
 		const inner = text.slice(5).trim();
 		if (!inner.startsWith("agent:"))
-			throw new RpcError(
-				"bad_request",
-				`Invalid wait target "${text}". Use idle:agent:<name-or-id>.`,
-			);
+			badAddress(`Invalid wait target "${text}". Use idle:agent:<name-or-id>.`);
 		const addr = parseAddress(inner);
 		if (addr.kind !== "agent")
-			throw new RpcError(
-				"bad_request",
-				`Invalid wait target "${text}". Use idle:agent:<name-or-id>.`,
-			);
+			badAddress(`Invalid wait target "${text}". Use idle:agent:<name-or-id>.`);
 		return { kind: "idle", target: addr.target };
 	}
 	if (text.startsWith("room:")) {
@@ -163,16 +144,14 @@ export function parseWaitTarget(raw: string): WaitTarget {
 			if (SLUG_RE.test(slug) && (suffix === "ready" || suffix === "done")) {
 				return { kind: "lane", slug, mode: suffix };
 			}
-			throw new RpcError(
-				"bad_request",
+			badAddress(
 				`Invalid lane wait target "${text}". Use lane:<slug>, lane:<slug>:ready, or lane:<slug>:done.`,
 			);
 		}
 		const addr = parseAddress(text);
 		if (addr.kind === "lane") return { kind: "lane", slug: addr.slug };
 	}
-	throw new RpcError(
-		"bad_request",
+	badAddress(
 		`Invalid wait target "${text}". Use "message", "idle:agent:<name-or-id>", "reply:<message_id>", "room:<slug>", "lane:<slug>", "lane:<slug>:ready", or "lane:<slug>:done".`,
 	);
 }

@@ -1,7 +1,7 @@
 import { readChanges, readFileDiff } from "../changes/read.ts";
 import type { Lane } from "../exec.ts";
 import type { ChangesMode, ChangesSummary, FileDiff } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { ResolvedTranscript } from "../transcripts/tailer.ts";
 import type { Agent } from "../types.ts";
@@ -21,29 +21,15 @@ export interface ChangesOptions {
 		stamp(id: string): Promise<string | null>;
 	};
 	store: Pick<Store, "metaGet" | "metaSet">;
-	/** How often a watched worktree is re-read without activity (ms). */
 	pollMs?: number;
-	/** Quiet time after agent activity before a re-read (ms). */
 	debounceMs?: number;
-	/**
-	 * Calls `fn` when the agent does something (a transcript event: an edit,
-	 * a command); returns the unsubscribe function.
-	 */
 	activity?: (agentId: string, fn: () => void) => () => void;
 	transcript?: (
 		agent: Agent,
 	) => ResolvedTranscript | null | Promise<ResolvedTranscript | null>;
 }
 
-/**
- * Worktree changes of agents, for the app's diff viewer: a summary of what
- * the agent's git worktree has dirty and one file's diff at a time, read
- * from the agent's folder (src/changes/read.ts). Remote agents are read
- * through their home node. Callers authorize `transcript.read` first (the
- * same rule as transcripts); these methods do not check who is asking.
- */
 export class Changes {
-	/** Agents on other machines, read through their home node. */
 	remote: RemoteChanges | null = null;
 	private readonly store: ChangesOptions["store"];
 	private readonly lookup: (agentId: string) => Agent | undefined;
@@ -128,8 +114,7 @@ export class Changes {
 		cursor?: string,
 	) {
 		const agent = await this.child?.resolve(id);
-		if (!agent || !this.child)
-			throw new RpcError("not_found", `no child ${id}`);
+		if (!agent || !this.child) fail("not_found", `no child ${id}`);
 		const { childChanges, ChildHistoryWindows, pollRevision } = await import(
 			"./child-changes.ts"
 		);
@@ -195,7 +180,7 @@ export class Changes {
 
 	private agent(agentId: string): Agent {
 		const agent = this.lookup(agentId);
-		if (!agent) throw new RpcError("not_found", `no agent ${agentId}`);
+		if (!agent) fail("not_found", `no agent ${agentId}`);
 		return agent;
 	}
 
@@ -217,8 +202,7 @@ export class Changes {
 		if (isLocalSubagentId(agentId))
 			return (await this.childRead(agentId, mode, lane, undefined, cursor))
 				.summary;
-		if (cursor)
-			throw new RpcError("bad_cursor", "Only child changes have older windows");
+		if (cursor) fail("bad_cursor", "Only child changes have older windows");
 		const agent = this.agent(agentId);
 		if (!agent.cwd)
 			return {
@@ -293,17 +277,15 @@ export class Changes {
 				path,
 				cursor,
 			);
-			if (!diff)
-				throw new RpcError("not_found", `no recorded child edit to ${path}`);
+			if (!diff) fail("not_found", `no recorded child edit to ${path}`);
 			return diff;
 		}
-		if (cursor)
-			throw new RpcError("bad_cursor", "Only child changes have older windows");
+		if (cursor) fail("bad_cursor", "Only child changes have older windows");
 		const agent = this.agent(agentId);
 		const diff = agent.cwd
 			? await readFileDiff(agent.cwd, mode, path, "user")
 			: null;
-		if (!diff) throw new RpcError("not_found", `no change to ${path}`);
+		if (!diff) fail("not_found", `no change to ${path}`);
 		return diff;
 	}
 

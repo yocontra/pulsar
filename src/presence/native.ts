@@ -1,30 +1,11 @@
 import { execFile } from "node:child_process";
+import { defined } from "../service/util.ts";
 
-/**
- * The operating system's own check that the person at this computer is here:
- * Touch ID, Apple Watch or the login password on macOS; Windows Hello on
- * Windows; a polkit agent on a Linux desktop (only with Pulsar's polkit action
- * installed). The daemon runs it itself, as a child process, so nothing a
- * client sends can say "the check passed".
- *
- * Outcomes:
- * - `granted`: the person verified.
- * - `denied`: the person said no (cancelled the dialog or failed it).
- * - `unavailable`: no way to ask here (no sensor and no password set, no GUI
- *   session, the system dismissed the dialog). The caller tries another way.
- * - `timeout`: nobody answered in time (or the caller gave up).
- */
 export type PresenceOutcome = "granted" | "denied" | "unavailable" | "timeout";
 
 export interface PresenceProvider {
-	/** "Touch ID", "Windows Hello", "polkit": shown in the CLI and audited. */
 	readonly method: string;
-	/** True when this machine can show the prompt now (cheap, no UI). */
 	available(): Promise<boolean>;
-	/**
-	 * Shows the prompt with `reason` (the exact action) and waits. Aborting
-	 * `signal` ends the child, which takes the dialog down.
-	 */
 	verify(
 		reason: string,
 		opts: { signal: AbortSignal; timeoutMs: number },
@@ -37,7 +18,7 @@ interface Run {
 	aborted: boolean;
 }
 
-/** Runs a child without a shell; never throws. The action text goes in argv or env, never in code. */
+// Keep action text in argv or env, never interpolated into script code.
 function run(
 	file: string,
 	args: string[],
@@ -52,8 +33,7 @@ function run(
 					timeout: opts.timeoutMs,
 					maxBuffer: 64 * 1024,
 					windowsHide: true,
-					...(opts.signal ? { signal: opts.signal } : {}),
-					...(opts.env ? { env: opts.env } : {}),
+					...defined({ signal: opts.signal, env: opts.env }),
 				},
 				(err, stdout) => {
 					const e = err as (NodeJS.ErrnoException & { code?: unknown }) | null;
@@ -72,7 +52,6 @@ function run(
 	});
 }
 
-/** Keeps the prompt readable: one line, no control characters, bounded. */
 export function promptText(text: string, max = 300): string {
 	const clean = [...text.replace(/\s+/g, " ")]
 		.filter((c) => {
@@ -86,15 +65,6 @@ export function promptText(text: string, max = 300): string {
 
 // ---------------------------------------------------------------- macOS
 
-/**
- * LocalAuthentication through osascript's JavaScript bridge (JXA): no
- * compiled helper and no npm dependency. Policy 2 is
- * LAPolicyDeviceOwnerAuthentication: Touch ID or Apple Watch, with the login
- * password as the fallback. argv[0] is the reason, argv[1] the timeout (ms),
- * argv[2] "probe" for the no-UI availability check. The reply block fires on
- * another queue; the main thread spins the run loop until it does. Prints
- * one JSON line: {ok, code}.
- */
 export const MAC_SCRIPT = `ObjC.import('LocalAuthentication');
 ObjC.import('Foundation');
 function run(argv) {

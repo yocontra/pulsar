@@ -1,15 +1,12 @@
-/** Zero-config workspace detection: `.env*`, package manager, scripts, and safe script execution. */
-
 import { spawn } from "node:child_process";
 import { chmod, lstat, readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import type { RepoScript, ScriptRunResult } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 
 export type PackageManager = "bun" | "pnpm" | "yarn" | "npm";
 
-/** Allowed `.env*` candidates copied into fresh worktrees (excludes `.env.production*` / `.env.prod*`). */
 const ENV_CANDIDATES = [
 	".env",
 	".env.local",
@@ -38,10 +35,6 @@ async function isSafeRegularFile(
 	return st.size <= maxBytes;
 }
 
-/**
- * Detects top-level local `.env*` files safe to copy into new worktrees.
- * Rejects symlinks, files larger than 256 KB, and production env files.
- */
 export async function detectEnvFiles(root: string): Promise<string[]> {
 	const found: string[] = [];
 	for (const name of ENV_CANDIDATES) {
@@ -51,10 +44,6 @@ export async function detectEnvFiles(root: string): Promise<string[]> {
 	return found;
 }
 
-/**
- * Copies detected top-level `.env*` files from `srcRoot` to `dstRoot`.
- * Skips existing destination files, rejects symlinks and files > 256 KB, and sets mode 0600.
- */
 export async function copyDetectedEnvFiles(
 	srcRoot: string,
 	dstRoot: string,
@@ -77,7 +66,6 @@ export async function copyDetectedEnvFiles(
 	return copied;
 }
 
-/** Detects the project's package manager from lockfiles (falling back to `packageManager` or `npm`). */
 export async function detectPackageManager(
 	root: string,
 ): Promise<PackageManager> {
@@ -218,7 +206,7 @@ export async function runRepoScript(
 	const scripts = await detectRepoScripts(root);
 	const script = scripts.find((s) => s.id === scriptId);
 	if (!script) {
-		throw new RpcError(
+		fail(
 			"not_found",
 			`Script "${scriptId}" was not found in package.json, Makefile, or justfile.`,
 		);
@@ -295,18 +283,14 @@ function runBoundedCommand(
 			stdio: ["ignore", "pipe", "pipe"],
 			env: process.env,
 		});
-		const out = {
+		const makeBuf = () => ({
 			text: "",
 			bytes: 0,
 			truncated: false,
 			decoder: new StringDecoder("utf8"),
-		};
-		const err = {
-			text: "",
-			bytes: 0,
-			truncated: false,
-			decoder: new StringDecoder("utf8"),
-		};
+		});
+		const out = makeBuf();
+		const err = makeBuf();
 		let timedOut = false;
 		let settled = false;
 

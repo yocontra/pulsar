@@ -18,7 +18,7 @@ import type {
 	TreeGroup,
 	TreeSort,
 } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail, RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import {
 	type Agent,
@@ -38,7 +38,7 @@ import { isRemote, splitAddress, splitSubagentId } from "./pool.ts";
 import type { Registry } from "./registry.ts";
 import { archiveAddress, type SessionHistory } from "./session-history.ts";
 import { forParentBody, type Subagents } from "./subagents.ts";
-import { delivered, normalPriority } from "./util.ts";
+import { defined, delivered, normalPriority } from "./util.ts";
 import { type Views, wakeTotals } from "./views.ts";
 
 export type UserSendInput = SendRequest;
@@ -99,10 +99,14 @@ function normalizeSendTarget(to: string): string {
 	return selectAddr(trimmed);
 }
 
-/**
- * The app's operations for a tailnet user principal: pool views, dry-run
- * and real sends as the user, receipts. Each checks `authorize` itself.
- */
+function trimMap<K, V>(map: Map<K, V>, max: number) {
+	while (map.size > max) {
+		const first = map.keys().next().value;
+		if (first === undefined) break;
+		map.delete(first);
+	}
+}
+
 export class AppApi {
 	private readonly history: SessionHistory;
 	private readonly archivedModel: (agent: Agent) => string | null;
@@ -165,15 +169,12 @@ export class AppApi {
 			machine: name,
 			fedProtocol: FED_PROTOCOL,
 			features: [...FEATURES, ...this.extraFeatures()],
-			...(p.kind === "human"
-				? {
-						you: {
-							login: p.login,
-							node: p.node,
-							...(p.name ? { name: p.name } : {}),
-						},
-					}
-				: {}),
+			...defined({
+				you:
+					p.kind === "human"
+						? { login: p.login, node: p.node, ...defined({ name: p.name }) }
+						: undefined,
+			}),
 			workers,
 			machines: workers.length,
 			agents:
@@ -220,7 +221,7 @@ export class AppApi {
 		if (agent && agent.status !== "gone") return this.views.row(agent);
 		if (!saved) {
 			if (agent) return this.views.row(agent);
-			throw new RpcError("not_found", `no agent ${id}`);
+			fail("not_found", `no agent ${id}`);
 		}
 		const live = this.registry.live();
 		const alreadyOpen = live.some((a) => archiveAddress(a) === saved.id);
@@ -391,11 +392,7 @@ export class AppApi {
 			if (held) return held.result;
 			const result = this.sendOnce(p, input) as Promise<SendResult>;
 			this.sent.set(key, { at: now, result });
-			while (this.sent.size > MAX_CLIENT_IDS) {
-				const first = this.sent.keys().next().value;
-				if (first === undefined) break;
-				this.sent.delete(first);
-			}
+			trimMap(this.sent, MAX_CLIENT_IDS);
 			// A refused send is not remembered: a retry tries again.
 			result.catch(() => {
 				if (this.sent.get(key)?.result === result) this.sent.delete(key);
@@ -459,7 +456,7 @@ export class AppApi {
 		input: UserSendInput,
 	): Promise<DryRunResult | SendResult> {
 		if (p.kind !== "human")
-			throw new RpcError("forbidden", "only the tailnet user sends this way");
+			fail("forbidden", "only the tailnet user sends this way");
 		const sender = this.registry.user(
 			p.login,
 			p.node,
@@ -472,7 +469,7 @@ export class AppApi {
 			input.imageRefs !== undefined &&
 			(!validImageRefs(input.imageRefs) || ids?.length !== 1 || input.viaParent)
 		)
-			throw new RpcError(
+			fail(
 				"bad_request",
 				"Inline image uploads require valid references and one direct recipient",
 			);
@@ -484,19 +481,14 @@ export class AppApi {
 				ids?.length !== 1 ||
 				!splitSubagentId(ids[0]!))
 		)
-			throw new RpcError(
+			fail(
 				"bad_request",
 				"Forwarded attachments require one exact child and Send via parent",
 			);
-		if (!ids && !to)
-			throw new RpcError("bad_request", "give `to` (a selector) or `ids`");
-		if (ids && to)
-			throw new RpcError("bad_request", "give `to` or `ids`, not both");
+		if (!ids && !to) fail("bad_request", "give `to` (a selector) or `ids`");
+		if (ids && to) fail("bad_request", "give `to` or `ids`, not both");
 		if (ids && ids.length > LIMITS.maxSendIds)
-			throw new RpcError(
-				"too_large",
-				`at most ${LIMITS.maxSendIds} ids in one send`,
-			);
+			fail("too_large", `at most ${LIMITS.maxSendIds} ids in one send`);
 		const key = ids ? `ids:${[...ids].sort().join(",")}` : `to:${to}`;
 		const priority = normalPriority(input.priority ?? "normal");
 		let body = input.body ?? "";
@@ -515,7 +507,7 @@ export class AppApi {
 
 		if (input.dryRun) return this.dryRun(p.login, key, targets, priority);
 		if (targets.length === 0)
-			throw new RpcError(
+			fail(
 				"no_recipients",
 				ids ? "none of those agents is live" : `no live agent matches "${to}"`,
 			);
@@ -527,7 +519,7 @@ export class AppApi {
 				target.id,
 			);
 			if (!images)
-				throw new RpcError(
+				fail(
 					"bad_request",
 					"An uploaded image expired or belongs to a different session. Attach it again.",
 				);
@@ -541,7 +533,7 @@ export class AppApi {
 		if (input.resolveToken) {
 			const token = this.takeToken(input.resolveToken);
 			if (!token || token.login !== p.login || token.key !== key)
-				throw new RpcError(
+				fail(
 					"stale_token",
 					"the resolve token expired or belongs to another send; confirm again",
 					this.dryRun(p.login, key, targets, priority),
@@ -551,13 +543,13 @@ export class AppApi {
 			for (const id of now) if (!token.ids.has(id)) diff++;
 			for (const id of token.ids) if (!now.has(id)) diff++;
 			if (diff / Math.max(token.ids.size, 1) > LIMITS.maxDrift)
-				throw new RpcError(
+				fail(
 					"drift",
 					`the recipients changed since the dry run (${token.ids.size} → ${targets.length}); confirm again`,
 					this.dryRun(p.login, key, targets, priority),
 				);
 		} else if (targets.length > LIMITS.confirmAbove) {
-			throw new RpcError(
+			fail(
 				"confirm",
 				`a send to ${targets.length} agents needs a dry run first; confirm with its resolveToken`,
 				this.dryRun(p.login, key, targets, priority),
@@ -616,33 +608,30 @@ export class AppApi {
 			}
 			const row = await this.subagents.get(id, p);
 			if (row.archived)
-				throw new RpcError(
-					"gone",
-					"The archived child cannot receive messages.",
-				);
+				fail("gone", "The archived child cannot receive messages.");
 			const direct = this.subagents.deliveryTarget(row);
 			if (direct && !viaParent) {
 				targets.push(direct);
 				continue;
 			}
 			if (!viaParent && row.messaging.mode === "direct" && row.state === "done")
-				throw new RpcError("gone", `subagent ${row.name} has finished`);
+				fail("gone", `subagent ${row.name} has finished`);
 			if (
 				!viaParent ||
 				ids.length !== 1 ||
 				((row.harness === "kimi" || row.harness === "mistral-vibe") &&
 					!row.parentMessageRecipient)
 			)
-				throw new RpcError("subagent_unreachable", row.messaging.note, {
+				fail("subagent_unreachable", row.messaging.note, {
 					parentId: row.parentId,
 					note: row.messaging.note,
 				});
 			const parent = this.registry.find(row.parentId);
 			if (!parent || parent.status === "gone")
-				throw new RpcError("no_recipients", "the parent agent is not live");
+				fail("no_recipients", "the parent agent is not live");
 			if (forwardRefs) {
 				if (row.canForwardAttachments !== true)
-					throw new RpcError(
+					fail(
 						"unsupported",
 						"Attachment forwarding is unavailable for this child",
 					);
@@ -664,7 +653,7 @@ export class AppApi {
 							row.piResumeSessionId,
 						);
 				if (!lines?.length)
-					throw new RpcError(
+					fail(
 						"unsupported",
 						"The home machine can't verify forwarded attachments",
 					);
@@ -690,7 +679,7 @@ export class AppApi {
 				return this.registry.resolvePool(addr.raw, sender);
 			if (addr.kind === "agent")
 				return this.registry.resolveAgentAddress(addr.target, sender);
-			throw new RpcError(
+			fail(
 				"bad_request",
 				`Unsupported target address "${addr.kind}:" for send.`,
 			);
@@ -755,17 +744,9 @@ export class AppApi {
 		for (const [id, t] of this.tokens)
 			if (t.expiresAt <= now) this.tokens.delete(id);
 		// Oldest first (Map order); a flood of dry runs only drops old tokens.
-		while (this.tokens.size >= LIMITS.maxResolveTokens) {
-			const first = this.tokens.keys().next().value;
-			if (first === undefined) break;
-			this.tokens.delete(first);
-		}
+		trimMap(this.tokens, LIMITS.maxResolveTokens - 1);
 	}
 
-	/**
-	 * Receipts with where each recipient runs (a remote recipient's id is its
-	 * pool address) and, once it answered, the text of its latest reply.
-	 */
 	private receiptRows(
 		receipts: Receipt[],
 		replies: { fromId: string; body: string }[],
@@ -773,19 +754,18 @@ export class AppApi {
 		const { id, name } = this.machine();
 		const reply = new Map(replies.map((m) => [m.fromId, m.body]));
 		return receipts.map((r) => {
-			const text = reply.get(r.agentId);
 			const remote = splitAddress(r.agentId);
-			const machine = remote
-				? (this.registry.pool?.machine(remote.machineId)?.name ??
-					remote.machineId)
-				: name;
-			const harness = this.registry.find(r.agentId)?.harness;
 			return {
 				...r,
 				machineId: remote?.machineId ?? id,
-				machine,
-				...(harness ? { harness } : {}),
-				...(text !== undefined ? { reply: text } : {}),
+				machine: remote
+					? (this.registry.pool?.machine(remote.machineId)?.name ??
+						remote.machineId)
+					: name,
+				...defined({
+					harness: this.registry.find(r.agentId)?.harness || undefined,
+					reply: reply.get(r.agentId),
+				}),
 			};
 		});
 	}
@@ -803,7 +783,7 @@ export class AppApi {
 			!message ||
 			(p.kind === "human" && message.fromId !== `user:${p.login}`)
 		)
-			throw new RpcError("not_found", `no message ${messageId}`);
+			fail("not_found", `no message ${messageId}`);
 		const totals = this.store.receiptTotals(messageId);
 		const total = q.state
 			? (totals[q.state] ?? 0)

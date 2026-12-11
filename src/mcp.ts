@@ -252,7 +252,8 @@ export class Session implements PulsarToolSession {
 		await this.hello();
 	}
 
-	async call<T>(
+	private async callInner<T>(
+		refresh: boolean,
 		method: string,
 		params?: unknown,
 		timeoutMs?: number,
@@ -260,7 +261,7 @@ export class Session implements PulsarToolSession {
 		this.inflight++;
 		try {
 			await this.ensure();
-			await this.refresh();
+			if (refresh) await this.refresh();
 			return await this.client.call<T>(method, params, timeoutMs);
 		} finally {
 			this.inflight--;
@@ -268,19 +269,16 @@ export class Session implements PulsarToolSession {
 		}
 	}
 
-	async callQuiet<T>(
+	call<T>(method: string, params?: unknown, timeoutMs?: number): Promise<T> {
+		return this.callInner(true, method, params, timeoutMs);
+	}
+
+	callQuiet<T>(
 		method: string,
 		params?: unknown,
 		timeoutMs?: number,
 	): Promise<T> {
-		this.inflight++;
-		try {
-			await this.ensure();
-			return await this.client.call<T>(method, params, timeoutMs);
-		} finally {
-			this.inflight--;
-			this.lastUsed = Date.now();
-		}
+		return this.callInner(false, method, params, timeoutMs);
 	}
 
 	/** No call running and none for `idleMs`. */
@@ -384,42 +382,48 @@ export async function runMcp() {
 	/** Sessions being created, so concurrent first calls share one. */
 	const creating = new Map<string, Promise<Session>>();
 
-	/**
-	 * Warm unbound `DaemonClient` connections keyed by scope so subsequent
-	 * `scopedTool` calls skip socket dial + `hello` handshake.
-	 */
 	const warmScoped = new Map<string, Promise<DaemonClient> | DaemonClient>();
 
 	function scopedKey(b: Registration): string {
 		return `${b.harness}:${b.sessionId ?? ""}:${b.pid ?? ""}:${b.cwd ?? ""}`;
 	}
 
-	function warmNextScoped(b: Registration) {
-		if (mcpClosing) return;
-		const key = scopedKey(b);
-		if (warmScoped.has(key) || warmScoped.size >= 8) return;
+	async function dialScopedClient(b: Registration): Promise<DaemonClient> {
 		const client = new DaemonClient();
-		const pending = (async () => {
+		try {
 			await client.connect(true);
 			await client.call("hello", {
 				protocol: PROTOCOL_VERSION,
 				version: VERSION,
 				registration: { ...b, role: "cli", capabilities: [] },
 			});
-			if (mcpClosing) {
-				client.close();
-				throw new Error("closing");
-			}
-			warmScoped.set(key, client);
-			client.onClose(() => {
-				if (warmScoped.get(key) === client) warmScoped.delete(key);
-			});
 			return client;
-		})().catch((e) => {
+		} catch (e) {
 			client.close();
-			if (warmScoped.get(key) === pending) warmScoped.delete(key);
 			throw e;
-		});
+		}
+	}
+
+	function warmNextScoped(b: Registration) {
+		if (mcpClosing) return;
+		const key = scopedKey(b);
+		if (warmScoped.has(key) || warmScoped.size >= 8) return;
+		const pending = dialScopedClient(b)
+			.then((client) => {
+				if (mcpClosing) {
+					client.close();
+					throw new Error("closing");
+				}
+				warmScoped.set(key, client);
+				client.onClose(() => {
+					if (warmScoped.get(key) === client) warmScoped.delete(key);
+				});
+				return client;
+			})
+			.catch((e) => {
+				if (warmScoped.get(key) === pending) warmScoped.delete(key);
+				throw e;
+			});
 		pending.catch(() => {});
 		warmScoped.set(key, pending);
 	}
@@ -438,20 +442,9 @@ export async function runMcp() {
 				client.close();
 			} catch {}
 		}
-		const client = new DaemonClient();
-		try {
-			await client.connect(true);
-			await client.call("hello", {
-				protocol: PROTOCOL_VERSION,
-				version: VERSION,
-				registration: { ...b, role: "cli", capabilities: [] },
-			});
-			warmNextScoped(b);
-			return client;
-		} catch (e) {
-			client.close();
-			throw e;
-		}
+		const client = await dialScopedClient(b);
+		warmNextScoped(b);
+		return client;
 	}
 
 	async function scopedTool(

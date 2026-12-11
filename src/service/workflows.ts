@@ -5,15 +5,11 @@ import { join, sep } from "node:path";
 import { SLUG_RE } from "../address.ts";
 import type { WorkflowInfo, WorkflowRunInfo } from "../http/wire.ts";
 import { workflowsDir } from "../paths.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import { writeFileAtomic } from "../util.ts";
 
-/**
- * Durable user-owned workflow scripts living outside project repositories in
- * `<stateDir()>/workflows/` (typically `~/.local/state/pulsar/workflows/`).
- * All FS and subprocess calls are strictly async to honor `sync-guard.test.ts`.
- */
+/** Durable user-owned workflow scripts in `<stateDir()>/workflows/` (async-only for sync-guard). */
 
 const EXTS = [".ts", ".mts", ".js", ".mjs"] as const;
 const MAX_OUTPUT_BYTES = 64 * 1024;
@@ -63,17 +59,13 @@ export class WorkflowsService {
 	async save(name: string, code: string): Promise<WorkflowInfo> {
 		const clean = name.trim().toLowerCase();
 		if (!SLUG_RE.test(clean)) {
-			throw new RpcError(
+			fail(
 				"bad_request",
 				`Invalid workflow name "${name}": use lowercase letters, digits, hyphens, or underscores.`,
 			);
 		}
-		if (!code.trim()) {
-			throw new RpcError(
-				"bad_request",
-				"Workflow script body cannot be empty.",
-			);
-		}
+		if (!code.trim())
+			fail("bad_request", "Workflow script body cannot be empty.");
 		const dir = workflowsDir();
 		const target = join(dir, `${clean}.ts`);
 		await writeFileAtomic(target, code, { mode: 0o600, dirMode: 0o700 });
@@ -95,14 +87,11 @@ export class WorkflowsService {
 		opts: { triggeredBy?: string | null; timeoutMs?: number } = {},
 	): Promise<WorkflowRunInfo> {
 		const clean = name.trim().toLowerCase();
-		if (!SLUG_RE.test(clean)) {
-			throw new RpcError("bad_request", `Invalid workflow name "${name}".`);
-		}
+		if (!SLUG_RE.test(clean))
+			fail("bad_request", `Invalid workflow name "${name}".`);
 		const dir = workflowsDir();
 		const realDir = await realpath(dir).catch(() => null);
-		if (!realDir) {
-			throw new RpcError("not_found", `Workflow "${clean}" not found.`);
-		}
+		if (!realDir) fail("not_found", `Workflow "${clean}" not found.`);
 		let scriptPath: string | null = null;
 		for (const ext of EXTS) {
 			const candidate = join(dir, `${clean}${ext}`);
@@ -117,9 +106,7 @@ export class WorkflowsService {
 				}
 			} catch {}
 		}
-		if (!scriptPath) {
-			throw new RpcError("not_found", `Workflow "${clean}" not found.`);
-		}
+		if (!scriptPath) fail("not_found", `Workflow "${clean}" not found.`);
 
 		const id = `wf_${randomUUID().slice(0, 12)}`;
 		const startedAt = this.now();

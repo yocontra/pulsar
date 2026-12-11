@@ -35,9 +35,9 @@ export class ClaudeTurnStops {
 	constructor(store: Store, closed: () => boolean) {
 		this.store = store;
 		this.closed = closed;
-		for (const row of store.db
-			.prepare("SELECT key, value FROM meta WHERE key GLOB 'claude-turn:*'")
-			.all()) {
+		for (const row of store.all(
+			"SELECT key, value FROM meta WHERE key GLOB 'claude-turn:*'",
+		)) {
 			try {
 				const turn = JSON.parse(String(row.value)) as Turn;
 				if (

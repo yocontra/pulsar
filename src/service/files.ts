@@ -20,17 +20,15 @@ import type {
 	FileWriteParams,
 	FileWriteResult,
 } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import { sniffImage } from "../transcripts/tailer.ts";
 import { writeFileAtomic } from "../util.ts";
 import type { Principal } from "./caller.ts";
 import { type RemoteAttachments, splitAddress } from "./pool.ts";
+import { defined } from "./util.ts";
 
-/** Results per query. */
 export const FILES_MAX = 50;
-/** A listing is reused this long (typing a query asks once per keystroke). */
 const CACHE_MS = 10_000;
-/** Paths read from one worktree at most. */
 export const MAX_PATHS = 200_000;
 
 interface Listing {
@@ -53,14 +51,6 @@ type Listed =
 	/** `not_git`: no worktree here; `unavailable`: git timed out, overflowed, or is missing. */
 	| { ok: false; reason: "not_git" | "unavailable" };
 
-/**
- * The `@` menu's files: what git tracks plus untracked files it doesn't
- * ignore, in the agent's folder (`git ls-files` through the read-only git
- * runner), with their folders, ranked for a query. Paths are relative to
- * the agent's folder; any path that leaves it (`..`, a link out of the
- * repo) is dropped. Remote agents are listed by their home node. Callers
- * authorize `transcript.read` first.
- */
 type Workspace = { cwd: string | null };
 
 async function workspaceFolder(
@@ -119,7 +109,7 @@ export class Files {
 		if (!agent) {
 			if (this.remote && splitAddress(agentId))
 				return this.remote.files(agentId, q, as);
-			throw new RpcError("not_found", `no agent ${agentId}`);
+			fail("not_found", `no agent ${agentId}`);
 		}
 		const folder = await workspaceFolder(agent.cwd);
 		if (!folder.ok)
@@ -152,17 +142,12 @@ export class Files {
 		};
 	}
 
-	/**
-	 * One folder for the file viewer: what git lists (ignored files left
-	 * out); a folder git doesn't list (ignored, or no repo) is read from
-	 * disk. Never `.git`, never through a link that leaves the folder.
-	 */
 	async tree(agentId: string, path: string, as?: Principal): Promise<FileTree> {
 		const agent = await this.lookup(agentId);
 		if (!agent) {
 			if (this.remote && splitAddress(agentId))
 				return this.remote.tree(agentId, path, as);
-			throw new RpcError("not_found", `no agent ${agentId}`);
+			fail("not_found", `no agent ${agentId}`);
 		}
 		const none = (reason: string): FileTree => ({
 			agent: agentId,
@@ -216,12 +201,6 @@ export class Files {
 		};
 	}
 
-	/**
-	 * One file for the viewer: text (up to `TEXT_MAX`), or what it is
-	 * (image, binary, too large). Any file in the agent's folder, ignored
-	 * ones too (an agent's report links to its own output), but never in
-	 * `.git` and never through a link that leaves the folder.
-	 */
 	async read(
 		agentId: string,
 		path: string,
@@ -233,7 +212,7 @@ export class Files {
 		if (!agent) {
 			if (this.remote && splitAddress(agentId))
 				return this.remote.read(agentId, path, as, reveal);
-			throw new RpcError("not_found", `no agent ${agentId}`);
+			fail("not_found", `no agent ${agentId}`);
 		}
 		const opened = await this.openFile(agent, path);
 		if (!opened.ok)
@@ -284,44 +263,32 @@ export class Files {
 		};
 	}
 
-	/**
-	 * Writes updated UTF-8 text to an existing regular file in the agent's
-	 * workspace. Refuses `.git` paths, secret-looking files, links outside the
-	 * workspace, NUL bytes, oversized text, and (unless `force`) disk conflicts.
-	 */
 	async write(
 		agentId: string,
 		params: FileWriteParams,
 	): Promise<FileWriteResult> {
 		const agent = await this.lookup(agentId);
-		if (!agent) throw new RpcError("not_found", `no agent ${agentId}`);
+		if (!agent) fail("not_found", `no agent ${agentId}`);
 		const p = fileWriteParams(params);
 		const opened = await this.openFile(agent, p.path);
 		if (!opened.ok) {
 			if (opened.reason === "refused")
-				throw new RpcError("forbidden", "Cannot edit files in .git.");
+				fail("forbidden", "Cannot edit files in .git.");
 			if (opened.reason === "no_cwd" || opened.reason === "workspace_missing")
-				throw new RpcError("bad_request", "Agent has no active workspace.");
+				fail("bad_request", "Agent has no active workspace.");
 			if (opened.reason === "not_found")
-				throw new RpcError("not_found", `File not found: ${p.path}`);
-			throw new RpcError("bad_request", `Cannot edit path: ${opened.reason}`);
+				fail("not_found", `File not found: ${p.path}`);
+			fail("bad_request", `Cannot edit path: ${opened.reason}`);
 		}
 		if (looksSecret(opened.rel) || looksSecret(opened.file))
-			throw new RpcError(
-				"forbidden",
-				"Editing secret files from the app is disabled.",
-			);
+			fail("forbidden", "Editing secret files from the app is disabled.");
 		const [disk, st] = await Promise.all([
 			readFile(opened.file),
 			stat(opened.file),
 		]);
 		const currentHash = createHash("sha256").update(disk).digest("hex");
-		if (!p.force && p.expectedHash && p.expectedHash !== currentHash) {
-			throw new RpcError(
-				"conflict",
-				"File changed on disk since you opened it.",
-			);
-		}
+		if (!p.force && p.expectedHash && p.expectedHash !== currentHash)
+			fail("conflict", "File changed on disk since you opened it.");
 		const buf = Buffer.from(p.content, "utf8");
 		const nextHash = createHash("sha256").update(buf).digest("hex");
 		const mode = st.mode & 0o777;
@@ -345,16 +312,14 @@ export class Files {
 		if (!agent) {
 			if (this.remote && splitAddress(agentId))
 				return this.remote.image(agentId, path, as);
-			throw new RpcError("not_found", `no agent ${agentId}`);
+			fail("not_found", `no agent ${agentId}`);
 		}
 		const opened = await this.openFile(agent, path);
-		if (!opened.ok) throw new RpcError("not_found", "no such file");
-		if (opened.size > IMAGE_MAX)
-			throw new RpcError("too_large", "the file is over 10 MB");
+		if (!opened.ok) fail("not_found", "no such file");
+		if (opened.size > IMAGE_MAX) fail("too_large", "the file is over 10 MB");
 		const data = await readHead(opened.file, opened.size);
 		const mediaType = viewerMediaType(data);
-		if (!mediaType)
-			throw new RpcError("unsupported_media", "unsupported preview format");
+		if (!mediaType) fail("unsupported_media", "unsupported preview format");
 		return { mediaType, data };
 	}
 
@@ -441,10 +406,7 @@ export class Files {
 	}
 }
 
-/**
- * True when the path stays in `base`: its folders (insideRepo) and, for a
- * symbolic link, what the link itself resolves to (a link to ~/.ssh is dropped).
- */
+/** True when path and any symlink target stay inside `base`. */
 async function staysIn(base: string, path: string): Promise<boolean> {
 	const abs = await insideRepo(base, path);
 	if (!abs) return false;
@@ -458,12 +420,7 @@ async function staysIn(base: string, path: string): Promise<boolean> {
 	}
 }
 
-/**
- * A file name that usually holds secrets: `.env` files (not their
- * `.example` / `.sample` / `.template` copies), private keys and
- * certificates, ssh keys (not `.pub`), package-manager and other
- * credential files.
- */
+/** File names that commonly hold secrets or credentials. */
 export function looksSecret(path: string): boolean {
 	const name = (path.split(/[/\\]/).pop() ?? "").toLowerCase();
 	if (/\.(example|sample|template|dist|pub)$/.test(name)) return false;
@@ -478,11 +435,8 @@ export function looksSecret(path: string): boolean {
 	);
 }
 
-/** Entries per folder listing. */
 export const TREE_MAX = 2000;
-/** Text the viewer shows at most. */
 export const TEXT_MAX = 1024 * 1024;
-/** Images the viewer shows at most (the same limit as transcript images). */
 export const IMAGE_MAX = 10 * 1024 * 1024;
 
 const ALLOWED_WRITE_KEYS = new Set([
@@ -492,42 +446,37 @@ const ALLOWED_WRITE_KEYS = new Set([
 	"force",
 ]);
 
-/** Validates `POST /agents/:id/files/write` / `files.write` parameters strictly. */
 export function fileWriteParams(v: unknown): FileWriteParams {
 	if (!v || typeof v !== "object" || Array.isArray(v))
-		throw new RpcError("bad_request", "file write: expected an object");
+		fail("bad_request", "file write: expected an object");
 	const o = v as Record<string, unknown>;
 	for (const k of Object.keys(o))
 		if (!ALLOWED_WRITE_KEYS.has(k))
-			throw new RpcError("bad_request", `file write: unknown field ${k}`);
+			fail("bad_request", `file write: unknown field ${k}`);
 	if (typeof o.path !== "string" || cleanPath(o.path, false) === null)
-		throw new RpcError("bad_request", "path: invalid file path");
+		fail("bad_request", "path: invalid file path");
 	if (typeof o.content !== "string")
-		throw new RpcError("bad_request", "content: expected text");
+		fail("bad_request", "content: expected text");
 	if (o.content.includes("\0"))
-		throw new RpcError("bad_request", "content: NUL bytes are not allowed");
+		fail("bad_request", "content: NUL bytes are not allowed");
 	if (Buffer.byteLength(o.content, "utf8") > TEXT_MAX)
-		throw new RpcError("too_large", "content: exceeds 1 MB edit limit");
+		fail("too_large", "content: exceeds 1 MB edit limit");
 	if (
 		o.expectedHash !== undefined &&
 		(typeof o.expectedHash !== "string" ||
 			!/^[a-f0-9]{64}$/i.test(o.expectedHash))
 	)
-		throw new RpcError("bad_request", "expectedHash: expected SHA-256 hex");
+		fail("bad_request", "expectedHash: expected SHA-256 hex");
 	if (o.force !== undefined && typeof o.force !== "boolean")
-		throw new RpcError("bad_request", "force: expected true or false");
+		fail("bad_request", "force: expected true or false");
 	return {
 		path: o.path,
 		content: o.content,
-		...(o.expectedHash !== undefined ? { expectedHash: o.expectedHash } : {}),
-		...(o.force !== undefined ? { force: o.force } : {}),
+		...defined({ expectedHash: o.expectedHash, force: o.force }),
 	};
 }
 
-/**
- * A viewer path, checked: relative, `/`-separated, no empty, `.` or `..`
- * segment, no control characters. "" is the top (only for a folder).
- */
+/** Validated relative viewer path ("" allowed only for folders). */
 function cleanPath(path: string, folder: boolean): string | null {
 	const p = path.replace(/\/+$/, "");
 	if (!p) return folder ? "" : null;
@@ -546,11 +495,7 @@ function cleanPath(path: string, folder: boolean): string | null {
 const isGitPath = (p: string) =>
 	p.toLowerCase().split(/[/\\]/).includes(".git");
 
-/**
- * A folder read from disk (ignored, or not in a repo): its entries, never
- * `.git`, and a link only when it resolves inside `base`. Null when the
- * folder is not there or leaves `base`.
- */
+/** Folder entries read from disk, excluding `.git` and escaping symlinks. */
 async function readFolder(
 	base: string,
 	dir: string,
@@ -606,12 +551,6 @@ async function readHead(file: string, n: number): Promise<Buffer> {
 	}
 }
 
-/**
- * Ranks paths for a query: every word must appear in order (a fuzzy
- * subsequence); a match in the file name beats one in its folders, a
- * contiguous match beats a scattered one, and shorter paths win ties. An
- * empty query lists the shallowest paths first.
- */
 export function rankFiles(items: FileHit[], q: string): FileHit[] {
 	const words = q.toLowerCase().trim().split(/\s+/).filter(Boolean);
 	if (!words.length)

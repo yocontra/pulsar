@@ -1,5 +1,5 @@
 import type { CatchUpItem, TurnSummary } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail, RpcError } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
 import { type Agent, isFolderGuess } from "../types.ts";
@@ -78,6 +78,8 @@ export function catchUpConversation(agent: Agent): string {
 
 type StoredTurn = CatchUpItem & { resultAt?: number };
 
+const parseTurn = (v: unknown) => JSON.parse(String(v)) as StoredTurn;
+
 export class CatchUp {
 	private seeding: Promise<void> | null = null;
 	private readonly refreshed = new Map<string, number>();
@@ -142,25 +144,26 @@ export class CatchUp {
 		seeded: boolean,
 	) {
 		if (!summary.error && !summary.text && !summary.files && !failed) return;
-		const db = this.store.db;
-		const matching = db
-			.prepare(`
-			SELECT at, value FROM catch_up_turn WHERE agent=? AND (
+		const matching = this.store.one(
+			`SELECT at, value FROM catch_up_turn WHERE agent=? AND (
 				json_extract(value, '$.turnId')=? OR json_extract(value, '$.event')=?
-			) ORDER BY at LIMIT 1
-		`)
-			.get(id, summary.turnId ?? null, summary.event ?? null);
-		const base = Math.max(0, Math.trunc(summary.resultAt || at));
-		const occupied = db.prepare(
-			"SELECT 1 FROM catch_up_turn WHERE agent=? AND at=?",
+			) ORDER BY at LIMIT 1`,
+			id,
+			summary.turnId ?? null,
+			summary.event ?? null,
 		);
+		const base = Math.max(0, Math.trunc(summary.resultAt || at));
 		let position = matching ? Number(matching.at) : base;
 		if (!matching && (summary.turnId || summary.event))
-			while (occupied.get(id, position)) position++;
-
-		const prior = matching
-			? (JSON.parse(String(matching.value)) as StoredTurn)
-			: undefined;
+			while (
+				this.store.one(
+					"SELECT 1 FROM catch_up_turn WHERE agent=? AND at=?",
+					id,
+					position,
+				)
+			)
+				position++;
+		const prior = matching ? parseTurn(matching.value) : undefined;
 		const item: StoredTurn =
 			seeded && prior
 				? {
@@ -188,7 +191,8 @@ export class CatchUp {
 					};
 		if (seeded && prior && JSON.stringify(prior) === JSON.stringify(item))
 			return position;
-		db.prepare("INSERT OR REPLACE INTO catch_up_turn VALUES (?, ?, ?)").run(
+		this.store.run(
+			"INSERT OR REPLACE INTO catch_up_turn VALUES (?, ?, ?)",
 			id,
 			position,
 			JSON.stringify(item),
@@ -197,28 +201,25 @@ export class CatchUp {
 	}
 
 	private checkpoint(id: string): Checkpoint {
-		const row = this.store.db
-			.prepare("SELECT state FROM catch_up_checkpoint WHERE agent=?")
-			.get(id);
+		const row = this.store.one(
+			"SELECT state FROM catch_up_checkpoint WHERE agent=?",
+			id,
+		);
 		return row ? (JSON.parse(String(row.state)) as Checkpoint) : {};
 	}
 
 	private writeCheckpoint(id: string, agent: Candidate, state: Checkpoint) {
-		this.store.db
-			.prepare(`
-			INSERT INTO catch_up_checkpoint VALUES (?,?,?,?)
+		this.store.run(
+			`INSERT INTO catch_up_checkpoint VALUES (?,?,?,?)
 			ON CONFLICT(agent) DO UPDATE SET machine=excluded.machine,
-				state=excluded.state, barrier=excluded.barrier
-		`)
-			.run(
-				id,
-				agent.machine ?? "",
-				JSON.stringify(state),
-				state.scan?.floor.at ?? null,
-			);
+				state=excluded.state, barrier=excluded.barrier`,
+			id,
+			agent.machine ?? "",
+			JSON.stringify(state),
+			state.scan?.floor.at ?? null,
+		);
 	}
 
-	/** Backfill results already in the transcript and sessions with only polling. */
 	async seed(
 		agents: Agent[],
 		transcripts: Pick<Transcripts, "page">,
@@ -236,18 +237,15 @@ export class CatchUp {
 		}
 		// Resume a known conversation even if it closed while this daemon
 		// was offline. The transcript route verifies the saved address.
-		const known = this.store.db
-			.prepare(`
-			SELECT c.agent, c.machine,
+		for (const row of this.store.all(
+			`SELECT c.agent, c.machine,
 				(SELECT value FROM catch_up_turn t WHERE t.agent=c.agent ORDER BY t.at DESC LIMIT 1) AS item
 			FROM catch_up_checkpoint c WHERE json_extract(c.state, '$.covered') IS NOT NULL
-			ORDER BY (c.barrier IS NULL), c.rowid DESC
-		`)
-			.iterate();
-		for (const row of known) {
+			ORDER BY (c.barrier IS NULL), c.rowid DESC`,
+		)) {
 			const id = String(row.agent);
 			if (candidates.has(id) || !row.item) continue;
-			const item = JSON.parse(String(row.item)) as StoredTurn;
+			const item = parseTurn(row.item);
 			candidates.set(id, {
 				id,
 				name: item.name,
@@ -291,14 +289,11 @@ export class CatchUp {
 		const state = this.checkpoint(id);
 		const firstKnown = state.covered
 			? undefined
-			: this.store.db
-					.prepare(
-						"SELECT value FROM catch_up_turn WHERE agent=? ORDER BY at LIMIT 1",
-					)
-					.get(id);
-		const first = firstKnown
-			? (JSON.parse(String(firstKnown.value)) as StoredTurn)
-			: null;
+			: this.store.one(
+					"SELECT value FROM catch_up_turn WHERE agent=? ORDER BY at LIMIT 1",
+					id,
+				);
+		const first = firstKnown ? parseTurn(firstKnown.value) : null;
 		const floor =
 			state.covered ??
 			(first && {
@@ -405,11 +400,11 @@ export class CatchUp {
 					// that interval before it can advance an operator's cursor.
 					const newer =
 						covered &&
-						this.store.db
-							.prepare(
-								"SELECT 1 FROM catch_up_turn WHERE agent=? AND at>? LIMIT 1",
-							)
-							.get(id, covered.at);
+						this.store.one(
+							"SELECT 1 FROM catch_up_turn WHERE agent=? AND at>? LIMIT 1",
+							id,
+							covered.at,
+						);
 					const next =
 						newer &&
 						covered &&
@@ -427,7 +422,7 @@ export class CatchUp {
 					return next ? "more" : "done";
 				}
 				if (scan.seen.includes(page.cursor) || scan.cursor === page.cursor)
-					throw new RpcError("bad_cursor", "Transcript cursor repeated");
+					fail("bad_cursor", "Transcript cursor repeated");
 				scan.seen = [...scan.seen.slice(-15), page.cursor];
 				scan.cursor = page.cursor;
 				this.writeCheckpoint(id, agent, { ...state, scan });
@@ -450,12 +445,10 @@ export class CatchUp {
 	}
 
 	get coverage() {
-		const rows = this.store.db
-			.prepare(`
-			SELECT agent, machine, barrier, json_extract(state, '$.incomplete') AS incomplete
-			FROM catch_up_checkpoint WHERE barrier IS NOT NULL OR json_extract(state, '$.incomplete')
-		`)
-			.all();
+		const rows = this.store.all(
+			`SELECT agent, machine, barrier, json_extract(state, '$.incomplete') AS incomplete
+			FROM catch_up_checkpoint WHERE barrier IS NOT NULL OR json_extract(state, '$.incomplete')`,
+		);
 		return {
 			recovering: rows.filter(
 				(row) =>
@@ -473,33 +466,35 @@ export class CatchUp {
 	}
 
 	list(login: string): CatchUpItem[] {
-		const db = this.store.db;
 		// A shown row is fixed until a read advances that operator's cursor.
-		db.prepare(`DELETE FROM catch_up_shown WHERE login=? AND at<=(
-			SELECT at FROM catch_up_read r WHERE r.login=catch_up_shown.login AND r.agent=catch_up_shown.agent
-		)`).run(login);
-		db.prepare(`INSERT OR IGNORE INTO catch_up_shown
+		this.store.run(
+			`DELETE FROM catch_up_shown WHERE login=? AND at<=(
+				SELECT at FROM catch_up_read r WHERE r.login=catch_up_shown.login AND r.agent=catch_up_shown.agent
+			)`,
+			login,
+		);
+		this.store.run(
+			`INSERT OR IGNORE INTO catch_up_shown
 			SELECT ?,t.agent,CASE WHEN r.at IS NULL THEN MAX(t.at) ELSE MIN(t.at) END
 			FROM catch_up_turn t LEFT JOIN catch_up_read r ON r.agent=t.agent AND r.login=?
 			LEFT JOIN catch_up_checkpoint c ON c.agent=t.agent
 			WHERE (r.at IS NULL OR t.at>r.at)
-			AND (c.barrier IS NULL OR t.at<=c.barrier) GROUP BY t.agent
-		`).run(login, login);
-		return db
-			.prepare(`
-			SELECT t.value FROM catch_up_shown s JOIN catch_up_turn t
-			ON t.agent=s.agent AND t.at=s.at WHERE s.login=? ORDER BY t.at DESC,t.agent
-		`)
-			.all(login)
+			AND (c.barrier IS NULL OR t.at<=c.barrier) GROUP BY t.agent`,
+			login,
+			login,
+		);
+		return this.store
+			.all(
+				`SELECT t.value FROM catch_up_shown s JOIN catch_up_turn t
+				ON t.agent=s.agent AND t.at=s.at WHERE s.login=? ORDER BY t.at DESC,t.agent`,
+				login,
+			)
 			.map((row) => {
-				const { resultAt: _resultAt, ...item } = JSON.parse(
-					String(row.value),
-				) as StoredTurn;
+				const { resultAt: _resultAt, ...item } = parseTurn(row.value);
 				return item;
 			});
 	}
 
-	/** Read a pinned result, even if another device has marked it read. */
 	async review(
 		id: string,
 		at: number,
@@ -507,13 +502,13 @@ export class CatchUp {
 		as: Principal,
 		signal?: AbortSignal,
 	) {
-		const row = this.store.db
-			.prepare("SELECT value FROM catch_up_turn WHERE agent=? AND at=?")
-			.get(id, at);
+		const row = this.store.one(
+			"SELECT value FROM catch_up_turn WHERE agent=? AND at=?",
+			id,
+			at,
+		);
 		if (!row) return null;
-		const { resultAt: _resultAt, ...item } = JSON.parse(
-			String(row.value),
-		) as StoredTurn;
+		const { resultAt: _resultAt, ...item } = parseTurn(row.value);
 		if (!item.event) return { item, events: null };
 		const pages: TranscriptEvent[][] = [];
 		const visited = new Set<string>();
@@ -559,16 +554,21 @@ export class CatchUp {
 	}
 
 	read(login: string, agent: string, at: number) {
-		this.store.db
-			.prepare(`INSERT INTO catch_up_read
+		this.store.run(
+			`INSERT INTO catch_up_read
 			SELECT ?,agent,at FROM catch_up_turn WHERE agent=? AND at=?
-			ON CONFLICT(login,agent) DO UPDATE SET at=MAX(at,excluded.at)
-		`)
-			.run(login, agent, at);
-		this.store.db
-			.prepare(`DELETE FROM catch_up_shown WHERE login=? AND agent=?
-			AND at<=(SELECT at FROM catch_up_read WHERE login=? AND agent=?)
-		`)
-			.run(login, agent, login, agent);
+			ON CONFLICT(login,agent) DO UPDATE SET at=MAX(at,excluded.at)`,
+			login,
+			agent,
+			at,
+		);
+		this.store.run(
+			`DELETE FROM catch_up_shown WHERE login=? AND agent=?
+			AND at<=(SELECT at FROM catch_up_read WHERE login=? AND agent=?)`,
+			login,
+			agent,
+			login,
+			agent,
+		);
 	}
 }

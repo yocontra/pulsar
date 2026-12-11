@@ -22,6 +22,7 @@ import {
 import { schema as $ } from "../mcp-server.ts";
 import type { PublicAgent } from "../types.ts";
 import { MAX_BLOCK_SECONDS } from "../types.ts";
+import { defined } from "../util.ts";
 import { type McpToolCtx, type PulsarToolSession, text } from "./shared.ts";
 
 export function registerAgentReadTools(ctx: McpToolCtx) {
@@ -43,7 +44,7 @@ export function registerAgentReadTools(ctx: McpToolCtx) {
 		}
 		const r = await s.call<AskResponse>("lookup", {
 			question,
-			...(sel ? { selector: sel } : {}),
+			...defined({ selector: sel || undefined }),
 		});
 		return withInboxNote(s, askText(r));
 	}
@@ -193,15 +194,17 @@ export function registerAgentReadTools(ctx: McpToolCtx) {
 				"agents.inspect",
 				{
 					agent: target,
-					...(view ? { view } : {}),
-					...(turns ? { turns } : {}),
-					...(since ? { since } : {}),
-					...(refresh ? { refresh } : {}),
-					...(note ? { note } : {}),
-					...(file ? { file } : {}),
-					...(search ? { search } : {}),
-					...(offset !== undefined ? { offset } : {}),
-					...(limit !== undefined ? { limit } : {}),
+					...defined({
+						view,
+						turns: turns || undefined,
+						since: since || undefined,
+						refresh: refresh || undefined,
+						note: note || undefined,
+						file,
+						search: search || undefined,
+						offset,
+						limit,
+					}),
 				},
 				view === "files" || file === "diff" || search || offset
 					? INSPECT_FILES_TIMEOUT_MS

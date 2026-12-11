@@ -31,31 +31,6 @@ export function newer(a: string, b: string): boolean {
 	return x.pre > y.pre;
 }
 
-/** Runs a command and parses its stdout as JSON; null when it fails or prints no JSON. */
-export async function runJson(
-	cmd: string,
-	args: string[],
-	opts: {
-		cwd?: string;
-		timeout?: number;
-		maxBuffer?: number;
-		lane?: Lane;
-	} = {},
-): Promise<unknown> {
-	const r = await exec(cmd, args, {
-		timeoutMs: opts.timeout ?? 8000,
-		maxBuffer: opts.maxBuffer ?? 8 * 1024 * 1024,
-		lane: opts.lane ?? "background",
-		...(opts.cwd ? { cwd: opts.cwd } : {}),
-	});
-	if (!r.ok) return null;
-	try {
-		return JSON.parse(r.stdout);
-	} catch {
-		return null;
-	}
-}
-
 /** `len` bytes at `from` (or the end when `from` is "end"); "" on any error. */
 async function sliceAsync(
 	file: string,
@@ -189,6 +164,17 @@ export async function writeFileAtomic(
 		await rm(tmp, { force: true }).catch(() => {});
 		throw err;
 	}
+}
+
+/** Returns a shallow copy of `obj` with all `undefined` properties omitted. */
+export function defined<T extends Record<string, unknown>>(
+	obj: T,
+): { [K in keyof T]?: Exclude<T[K], undefined> } {
+	const out: Record<string, unknown> = {};
+	for (const [k, v] of Object.entries(obj)) {
+		if (v !== undefined) out[k] = v;
+	}
+	return out as { [K in keyof T]?: Exclude<T[K], undefined> };
 }
 
 /** Insertion-ordered LRU Map that caps stored entries at `maxEntries`. */

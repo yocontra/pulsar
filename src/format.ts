@@ -29,11 +29,7 @@ import type {
 
 /** "5s ago", "3m ago", "2h ago", "4d ago". */
 export function ago(ms: number, now = Date.now()): string {
-	const s = Math.max(0, Math.round((now - ms) / 1000));
-	if (s < 60) return `${s}s ago`;
-	if (s < 3600) return `${Math.round(s / 60)}m ago`;
-	if (s < 86400) return `${Math.round(s / 3600)}h ago`;
-	return `${Math.round(s / 86400)}d ago`;
+	return `${span(ms, now)} ago`;
 }
 
 /** Compact duration without "ago": "5s", "3m", "2h", "4d". */
@@ -289,24 +285,23 @@ export function scheduleRunsText(
 		.join("\n")}`;
 }
 
-function senderLabel(m: DeliveredMessage | Message): string {
-	if (m.fromId === "cli:operator" || m.fromId.startsWith("user:")) {
-		const login = m.fromId.startsWith("user:") ? m.fromId.slice(5) : undefined;
-		return operatorAddr(login);
-	}
-	const name = "from" in m ? m.from.name : m.fromName;
-	return agentAddr(neutralizeHumanTag(name));
+function userAddrLabel(id: string): string | undefined {
+	if (id !== "cli:operator" && !id.startsWith("user:")) return undefined;
+	return operatorAddr(id.startsWith("user:") ? id.slice(5) : undefined);
 }
 
-function recipientLabel(r: Receipt): string {
-	if (r.agentId === "cli:operator" || r.agentId.startsWith("user:")) {
-		const login = r.agentId.startsWith("user:")
-			? r.agentId.slice(5)
-			: undefined;
-		return operatorAddr(login);
-	}
-	if (r.agentName === "Personal agent") return r.agentName;
-	return agentAddr(r.agentName);
+function senderLabel(m: DeliveredMessage | Message): string {
+	return (
+		userAddrLabel(m.fromId) ??
+		agentAddr(neutralizeHumanTag("from" in m ? m.from.name : m.fromName))
+	);
+}
+
+export function recipientLabel(r: Receipt): string {
+	return (
+		userAddrLabel(r.agentId) ??
+		(r.agentName === "Personal agent" ? r.agentName : agentAddr(r.agentName))
+	);
 }
 
 export function formatMessage(

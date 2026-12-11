@@ -20,9 +20,9 @@ import { type AgentWork, parseQuestion, rank, workFrom } from "./ask-core.ts";
 import type { Principal } from "./caller.ts";
 import { type PoolView, splitAddress } from "./pool.ts";
 import type { Transcripts } from "./transcripts.ts";
+import { defined } from "./util.ts";
 import type { Views } from "./views.ts";
 
-/** Anonymous pull-only `unknown:anon_*` entries with no task context. */
 function isGhostUnknown(r: AgentRow): boolean {
 	return (
 		r.harness === "unknown" &&
@@ -33,11 +33,8 @@ function isGhostUnknown(r: AgentRow): boolean {
 	);
 }
 
-/** Agents whose logs one question may read. */
 const MAX_READ = 150;
-/** Transcript pages read per agent (newest first). */
 const PAGES = 2;
-/** Agents kept in the index. */
 const MAX_CACHED = 300;
 const CONCURRENCY = 8;
 
@@ -48,20 +45,11 @@ function inside(root: string, path: string) {
 		: rel;
 }
 
-/**
- * Ask, answered locally: who works on a file, a PR, a branch or a project,
- * from the registry and a touched-files index built from session logs.
- * Nobody is woken. The index is lazy: an agent's log is read only when a
- * question needs it, and re-read only when its fingerprint (size + mtime)
- * changed. Local agents only; federation serves `local()` to peers and merges.
- */
 export class Lookup {
 	private readonly views: Views;
 	private readonly transcripts: Transcripts;
 	private readonly pool?: () => PoolView | null;
-	/** Agent id → its work at a transcript fingerprint; Map order is LRU. */
 	private cache = new Map<string, { stamp: string; work: AgentWork }>();
-	/** Log reads done so far (tests check the cache). */
 	reads = 0;
 
 	constructor(deps: {
@@ -74,7 +62,6 @@ export class Lookup {
 		this.pool = deps.pool;
 	}
 
-	/** Answers a question from this node's agents. */
 	async local(
 		q: AskRequest,
 		opts: {
@@ -300,13 +287,14 @@ export class Lookup {
 			),
 			skipped:
 				skipped + peerResults.reduce((sum, result) => sum + result.skipped, 0),
-			...(linkedUnavailable.length && {
-				linkedUnavailable: linkedUnavailable.sort(),
+			...defined({
+				linkedUnavailable: linkedUnavailable.length
+					? linkedUnavailable.sort()
+					: undefined,
 			}),
 		};
 	}
 
-	/** What an agent's recent log says it touched; cached by fingerprint. */
 	async workFor(row: AgentRow, as?: Principal): Promise<AgentWork | null> {
 		const stamp =
 			as && row.id.includes("/")

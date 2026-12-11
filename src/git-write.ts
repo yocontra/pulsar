@@ -2,34 +2,11 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute, win32 } from "node:path";
 import { type ExecResult, exec, type Lane } from "./exec.ts";
 
-/**
- * Git (and `gh`) for actions the operator takes on an agent's worktree:
- * commit, push, `worktree add`, a PR. Unlike the read-only diff viewer
- * (src/changes/read.ts) these take git's locks and run hooks, but never
- * wait on a person: no terminal or GUI credential prompt, no editor, no
- * pager, ssh in batch mode. A missing credential or passphrase fails at
- * once with git's own message. Everything runs asynchronously
- * (src/exec.ts), argv only (never a shell), with a timeout; on timeout git
- * gets SIGTERM first so it removes its lock files.
- *
- *   const r = await runGit(agent.cwd, ["commit", "-m", message, "--", ...files]);
- *   if (!r.ok) throw new RpcError("git_failed", r.message);
- *
- * Writes to one worktree run one at a time (in this process). `mode: "read"`
- * is for reads next to a working agent (`ls-files`, `status`): no optional
- * locks, no queue. Paths after `--` are literal (GIT_LITERAL_PATHSPECS).
- */
-
 export type GitErrorCode =
-	/** `cwd` is not an absolute path inside a git worktree. */
 	| "not_a_worktree"
-	/** The command ran past its timeout (a hook, the network, a lock). */
 	| "timeout"
-	/** It wrote more than `maxBuffer`. */
 	| "overflow"
-	/** It could not start (`git` or `gh` not installed). */
 	| "spawn"
-	/** It exited non-zero: see `exitCode` and `stderr`. */
 	| "failed";
 
 export type GitResult =
@@ -37,7 +14,6 @@ export type GitResult =
 	| {
 			ok: false;
 			code: GitErrorCode;
-			/** One line for the operator: git's own message when there is one. */
 			message: string;
 			exitCode: number | null;
 			stdout: string;
@@ -45,24 +21,14 @@ export type GitResult =
 	  };
 
 export interface GitRunOptions {
-	/** Default `write`: locks taken, one write per worktree at a time. */
 	mode?: "write" | "read";
-	/** Default 60 s for writes (hooks, the network), 10 s for reads. */
 	timeoutMs?: number;
-	/** Default `user`: an operator's action, not background work. */
 	lane?: Lane;
 	maxBuffer?: number;
-	/** Extra environment (e.g. GIT_AUTHOR_NAME), on top of the safe one. */
 	env?: Record<string, string>;
-	/**
-	 * The worktree root of `cwd` when the caller already has it (from
-	 * `worktreeRoot` or an earlier result's `root`): skips the lookup, one
-	 * git process fewer. Steps of one operation share it.
-	 */
 	root?: string;
 }
 
-/** Git options for every run: no pager, colors or fsmonitor hook; paths as UTF-8. */
 export const GIT_SAFE_CONFIG = [
 	"--no-pager",
 	"-c",

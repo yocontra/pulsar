@@ -1,7 +1,7 @@
 import { readClaudeSession } from "../harnesses/claude-ident.ts";
 import { lazyCrypto } from "../lazy.ts";
 import { pidAlive } from "../processes.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { Agent } from "../types.ts";
 import { agentIdOf, type Caller } from "./caller.ts";
@@ -126,20 +126,14 @@ export class ClaudeChildHooks {
 			typeof event !== "string" ||
 			!EVENTS.has(event)
 		)
-			throw new RpcError(
-				"forbidden",
-				"hook has no matching Claude parent session",
-			);
+			fail("forbidden", "hook has no matching Claude parent session");
 		const record = await readClaudeSession(pid);
 		if (
 			record?.pid !== pid ||
 			record.sessionId !== sessionId ||
 			caller.closed.aborted
 		)
-			throw new RpcError(
-				"forbidden",
-				"hook's Claude parent session record changed",
-			);
+			fail("forbidden", "hook's Claude parent session record changed");
 		const id = parent.id + SUB_MARK + key;
 		const known = this.isActive(parent, key);
 		if (event === "SubagentStop") {
@@ -253,7 +247,7 @@ export class ClaudeChildHooks {
 			proof.parentId !== agentIdOf(caller.principal) ||
 			this.bound.has(caller)
 		)
-			throw new RpcError("forbidden", "no valid Claude subagent proof");
+			fail("forbidden", "no valid Claude subagent proof");
 		// Consume before any asynchronous validation.
 		this.sourceProofs.delete(raw as string);
 		const parent = this.registry.get(proof.parentId);
@@ -269,7 +263,7 @@ export class ClaudeChildHooks {
 			recordChild.status === "gone" ||
 			caller.closed.aborted
 		)
-			throw new RpcError("forbidden", "Claude subagent is no longer live");
+			fail("forbidden", "Claude subagent is no longer live");
 		const child = this.applyIdentity({
 			...recordChild,
 			reach: "pull",
@@ -288,30 +282,42 @@ export class ClaudeChildHooks {
 	hasBinding(caller: Caller) {
 		return this.bound.has(caller);
 	}
-	bindManagedRoot(
+	private bindProof(
 		caller: Caller,
 		parent: Agent,
-		managedActive: () => boolean,
 		tool: unknown,
-	) {
+		key = "",
+	): SourceProof {
 		if (
 			!parent.pid ||
 			typeof tool !== "string" ||
 			!Object.hasOwn(PULSAR_TOOLS, tool) ||
 			this.bound.has(caller)
 		)
-			throw new RpcError("forbidden", "Invalid managed tool call.");
+			fail(
+				"forbidden",
+				key ? "Invalid managed child tool call." : "Invalid managed tool call.",
+			);
+		return {
+			parentId: parent.id,
+			key,
+			pid: parent.pid,
+			tool,
+			operations: PULSAR_TOOLS[tool as keyof typeof PULSAR_TOOLS],
+			until: Date.now() + LIVE_MS,
+		};
+	}
+
+	bindManagedRoot(
+		caller: Caller,
+		parent: Agent,
+		managedActive: () => boolean,
+		tool: unknown,
+	) {
 		this.bound.set(caller, {
 			root: true,
 			managedActive,
-			proof: {
-				parentId: parent.id,
-				key: "",
-				pid: parent.pid,
-				tool,
-				operations: PULSAR_TOOLS[tool as keyof typeof PULSAR_TOOLS],
-				until: Date.now() + LIVE_MS,
-			},
+			proof: this.bindProof(caller, parent, tool),
 			child: parent,
 			wrote: false,
 		});
@@ -325,23 +331,9 @@ export class ClaudeChildHooks {
 		child: Agent,
 		tool: unknown,
 	) {
-		if (
-			!parent.pid ||
-			!child.meta.subagentKey ||
-			child.meta.subagentOf !== parent.id ||
-			typeof tool !== "string" ||
-			!Object.hasOwn(PULSAR_TOOLS, tool) ||
-			this.bound.has(caller)
-		)
-			throw new RpcError("forbidden", "Invalid managed child tool call.");
-		const proof: SourceProof = {
-			parentId: parent.id,
-			key: child.meta.subagentKey,
-			pid: parent.pid,
-			tool,
-			operations: PULSAR_TOOLS[tool as keyof typeof PULSAR_TOOLS],
-			until: Date.now() + LIVE_MS,
-		};
+		if (!child.meta.subagentKey || child.meta.subagentOf !== parent.id)
+			fail("forbidden", "Invalid managed child tool call.");
+		const proof = this.bindProof(caller, parent, tool, child.meta.subagentKey);
 		const known = this.managedInboxes.get(owner) ?? new Set<string>();
 		if (!known.has(proof.key) && known.size < MAX_CHILDREN) {
 			known.add(proof.key);
@@ -376,7 +368,7 @@ export class ClaudeChildHooks {
 				: !this.isActive(parent, bound.proof.key)) ||
 			!bound.proof.operations.includes(method)
 		)
-			throw new RpcError(
+			fail(
 				"forbidden",
 				bound.managedActive
 					? "operation is outside this session tool proof"
@@ -393,7 +385,7 @@ export class ClaudeChildHooks {
 			].includes(method)
 		) {
 			if (bound.wrote)
-				throw new RpcError(
+				fail(
 					"forbidden",
 					bound.managedActive
 						? "this session tool already sent its update"

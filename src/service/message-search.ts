@@ -7,7 +7,7 @@ import type {
 	SavedSessionHit,
 } from "../http/wire.ts";
 import { debugLog } from "../log.ts";
-import { RpcError } from "../rpc.ts";
+import { fail, RpcError } from "../rpc.ts";
 import {
 	type Doc,
 	type DocRole,
@@ -35,27 +35,18 @@ import {
 } from "./pool.ts";
 import type { Registry } from "./registry.ts";
 import type { TranscriptPageResult, Transcripts } from "./transcripts.ts";
+import { defined } from "./util.ts";
 import type { Views } from "./views.ts";
 
-/** How often the backfill looks for what live tails missed. */
 export const BACKFILL_MS = 60_000;
-/** Events older than this are not kept (nor backfilled). */
 export const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-/** Pages read back the first time an agent is indexed (about 200 events each). */
 export const FIRST_PASS_PAGES = 25;
-/** Older provider pages processed per agent per scheduled pass. */
 const POLL_HISTORY_PAGES = 6;
-/** Rows the backfill writes per transaction. */
 const WRITE_CHUNK = 25;
-/** Longest text kept for one event. */
 const TEXT_CAP = 8000;
-/** Hits one search returns. */
 export const MAX_HITS = 20;
-/** Hits one agent may take of them. */
 const PER_AGENT = 5;
-/** Hits a search in one agent's transcript returns (the find bar). */
 export const AGENT_HITS = 200;
-/** Upper bound on transcript IO for one scoped search request. */
 const SCOPED_SEARCH_PAGES = 6;
 const SAVED_SESSIONS = 12;
 const SAVED_PAGES = 2;
@@ -83,10 +74,7 @@ class SavedCursors<T> {
 	read(token: string, scope: string): T {
 		const entry = this.entries.get(token);
 		if (!entry || entry.scope !== scope || entry.until < Date.now())
-			throw new RpcError(
-				"bad_cursor",
-				"Saved search expired. Start the search again.",
-			);
+			fail("bad_cursor", "Saved search expired. Start the search again.");
 		return entry.position;
 	}
 
@@ -110,7 +98,6 @@ const SCOPED_CACHE_PAGES = 24;
 type ScopedPage = { docs: Doc[]; older: string | null; bytes: number };
 type SearchPosition = { page: string | null; after?: string };
 
-/** What one machine found (agent ids are its own). */
 export interface LocalHits {
 	hits: MessageHit[];
 	nextCursor?: string;
@@ -118,13 +105,6 @@ export interface LocalHits {
 
 const yieldLoop = () => new Promise<void>((r) => setImmediate(r));
 
-/**
- * Full-text search over transcripts. Indexes what people and agents wrote
- * (prompts, replies, peer messages, tool call and system notice titles; never tool output or
- * thinking), redacted, from two feeds: every live batch the transcript tailer
- * reads, and a low-priority backfill that reads each local agent's log from
- * where it stopped. Answers for this machine; the service merges the pool.
- */
 export class MessageSearch {
 	readonly index: MessageIndex;
 	/** `PULSAR_NO_SEARCH`: nothing is indexed and every search finds nothing. */
@@ -478,7 +458,7 @@ export class MessageSearch {
 			const archived = await this.archivedId?.(agentId);
 			if (!archived) {
 				if (range.includeOlder)
-					throw new RpcError("unreachable", "Saved transcript is unavailable");
+					fail("unreachable", "Saved transcript is unavailable");
 				return { hits: [] };
 			}
 			sourceId = archived;
@@ -487,13 +467,12 @@ export class MessageSearch {
 		const source = await this.transcripts.source(sourceId, true);
 		// Search native history immediately, including older pages still being indexed.
 		if (live && source?.kind !== "poll") {
-			if (continuation)
-				throw new RpcError("bad_cursor", "Invalid live search cursor");
+			if (continuation) fail("bad_cursor", "Invalid live search cursor");
 			return this.local(q, { agentId, limit });
 		}
 		if (!source) {
 			if (range.includeOlder)
-				throw new RpcError("unreachable", "Saved transcript is unavailable");
+				fail("unreachable", "Saved transcript is unavailable");
 			return { hits: [] };
 		}
 		const scope = createHash("sha256")
@@ -533,17 +512,13 @@ export class MessageSearch {
 				key,
 				cutoff,
 			);
-			if (!page)
-				throw new RpcError(
-					"unreachable",
-					"The transcript changed during search",
-				);
+			if (!page) fail("unreachable", "The transcript changed during search");
 			const { docs, older } = page;
 			const offset = pos.after
 				? docs.findIndex((d) => searchAnchor(d.eventId) === pos.after) + 1
 				: 0;
 			if (pos.after && !offset)
-				throw new RpcError("bad_cursor", "The transcript search page changed");
+				fail("bad_cursor", "The transcript search page changed");
 			for (let n = offset; n < docs.length; n++) {
 				const doc = docs[n]!;
 				if (seen.has(doc.eventId) || doc.ts < cutoff) continue;
@@ -612,10 +587,7 @@ export class MessageSearch {
 
 	private savedScope(q: string, as: Principal) {
 		if (as.kind !== "human" && as.kind !== "terminal")
-			throw new RpcError(
-				"forbidden",
-				"Only the operator may search saved messages",
-			);
+			fail("forbidden", "Only the operator may search saved messages");
 		return JSON.stringify([principalLabel(as), q]);
 	}
 
@@ -638,10 +610,7 @@ export class MessageSearch {
 				savedCoverage: [{ ...local, status: "disabled" }],
 			};
 		if (this.savedScanning)
-			throw new RpcError(
-				"unreachable",
-				"A saved message search is in progress",
-			);
+			fail("unreachable", "A saved message search is in progress");
 		const position = cursor ? { ...this.savedCursors.read(cursor, scope) } : {};
 		this.savedScanning = true;
 		try {
@@ -714,8 +683,10 @@ export class MessageSearch {
 						status: more ? "more" : position.partial ? "partial" : "complete",
 					},
 				],
-				...(more || position.partial ? { savedLimited: true } : {}),
-				...(more && { nextCursor: this.savedCursors.put(scope, position) }),
+				...defined({
+					savedLimited: more || position.partial ? (true as const) : undefined,
+					nextCursor: more ? this.savedCursors.put(scope, position) : undefined,
+				}),
 			};
 		} finally {
 			this.savedScanning = false;
@@ -788,19 +759,15 @@ export class MessageSearch {
 			hits: hits.sort((a, b) => b.score - a.score || b.ts - a.ts),
 			agents: rows,
 			savedCoverage,
-			...(savedCoverage.some(({ status }) => status !== "complete") && {
-				savedLimited: true,
+			...defined({
+				savedLimited: savedCoverage.some(({ status }) => status !== "complete")
+					? (true as const)
+					: undefined,
+				nextCursor: more ? this.poolSavedCursors.put(scope, next) : undefined,
 			}),
-			...(more && { nextCursor: this.poolSavedCursors.put(scope, next) }),
 		};
 	}
 
-	/**
-	 * Search for the app: this machine's hits and every reachable peer's
-	 * (their ids made pool addresses), merged by score. With `agent`: that
-	 * agent's hits, oldest first, from its home node. An agent finds only its
-	 * own transcript's events, like `transcript.read`.
-	 */
 	async search(
 		q: string,
 		as: Principal,
@@ -810,7 +777,7 @@ export class MessageSearch {
 		const pool = this.registry.pool;
 		if (this.off) return { q, hits: [], agents: [] };
 		if (opts.cursor && !agent)
-			throw new RpcError("bad_cursor", "Invalid transcript search cursor");
+			fail("bad_cursor", "Invalid transcript search cursor");
 		let hits: MessageHit[] = [];
 		let missing: string[] = [];
 		let nextCursor: string | undefined;
@@ -878,9 +845,12 @@ export class MessageSearch {
 		return {
 			q,
 			hits,
-			...(nextCursor && { nextCursor }),
 			agents: [...agents.values()],
-			...(missing.length ? { partial: true as const, missing } : {}),
+			...defined({
+				nextCursor,
+				partial: missing.length ? (true as const) : undefined,
+				missing: missing.length ? missing : undefined,
+			}),
 		};
 	}
 }
@@ -937,7 +907,7 @@ function readPosition(token: string, scope: string): SearchPosition {
 			throw new Error();
 		return { page, ...(after && { after }) };
 	} catch {
-		throw new RpcError("bad_cursor", "Invalid transcript search cursor");
+		fail("bad_cursor", "Invalid transcript search cursor");
 	}
 }
 

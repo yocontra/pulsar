@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { attachedDriver } from "../harnesses/index.ts";
 import type { InterruptOutcome } from "../harnesses/types.ts";
 import type { StopResult } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { Agent } from "../types.ts";
 import { type Principal, principalLabel } from "./caller.ts";
@@ -48,7 +48,7 @@ export class Interrupts {
 	): Promise<StopResult> {
 		const agent = child ?? this.registry.deliveryAgent(agentId);
 		if (!agent || agent.status === "gone")
-			throw new RpcError("not_found", `no agent ${agentId}`);
+			fail("not_found", `no agent ${agentId}`);
 		let outcome: InterruptOutcome;
 		try {
 			outcome = await this.run(agent);

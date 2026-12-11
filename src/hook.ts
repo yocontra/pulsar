@@ -3,42 +3,14 @@ import { checkedSocketPath } from "./paths.ts";
 import { type Frame, readFrames, writeFrame } from "./rpc.ts";
 import { PROTOCOL_VERSION, type Registration } from "./types.ts";
 
-/**
- * `pulsar hook claude-permission`: Claude Code's `PermissionRequest` hook.
- *
- * Reads the hook input on stdin, asks the running daemon
- * (`approval.request`) and blocks until the app decides, the prompt is
- * answered in the terminal, or the daemon's timeout (shorter than the hook's)
- * passes. Prints Claude's decision JSON, or nothing: no output means no
- * decision, and Claude's own prompt (already on screen) carries on.
- *
- * A daemon restart (an upgrade, a crash) doesn't end the prompt in the app:
- * the hook connects again and asks the same prompt once more, with the time
- * already spent, until the daemon answers or the hook's time runs out.
- *
- * Never in Claude's way: no daemon, bad input or any error exits 0 silently
- * at once. It never starts a daemon. Imports stay tiny (startup time is paid
- * on every permission prompt).
- */
-
-/**
- * The hook's own limit when its command doesn't say its timeout (installed
- * before `--timeout`): an hour, past the daemon's waits for such a hook.
- * Claude kills a hook with a shorter timeout (600 s) itself.
- */
 const DEFAULT_HOOK_TIMEOUT_S = 3600;
-/** The hook stops this long before Claude would kill it. */
 const GIVE_UP_MARGIN_MS = 20_000;
 const STDIN_MS = 5_000;
-/** Total budget for fast session hooks (`claude-turn` / `claude-subagent`) inside Claude's 10 s limit. */
 export const SESSION_HOOK_TIMEOUT_MS = 3_500;
 const MAX_INPUT = 1024 * 1024;
-/** Waits between attempts to reach a restarted daemon. */
 export const APPROVAL_RETRY_MS = [250, 500, 1000, 2000];
-/** How often the hook checks that the host process (its parent) is still there. */
 const PARENT_CHECK_MS = 10_000;
 
-/** How long the hook may keep a prompt open, from its `--timeout`. */
 export function giveUpMs(hookTimeoutS: number | null): number {
 	const ms = (hookTimeoutS ?? DEFAULT_HOOK_TIMEOUT_S) * 1000;
 	// Node timers hold at most 2^31-1 ms (~24.8 days).
@@ -136,6 +108,48 @@ export type ApprovalAttempt =
 	| { kind: "answer"; decision: unknown }
 	| { kind: "lost"; connected: boolean };
 
+function hookSocketClient(
+	socket: NonNullable<Awaited<ReturnType<typeof open>>>,
+) {
+	socket.on("error", () => {});
+	let seq = 0;
+	const pending = new Map<number, (f: Frame | null) => void>();
+	readFrames(socket, (f) => {
+		if ("id" in f && !("method" in f)) {
+			pending.get(f.id)?.(f);
+			pending.delete(f.id);
+		}
+	});
+	socket.on("close", () => {
+		for (const p of pending.values()) p(null);
+		pending.clear();
+	});
+	return (method: string, params: unknown) =>
+		new Promise<Frame | null>((resolve) => {
+			if (socket.destroyed) return resolve(null);
+			const id = ++seq;
+			pending.set(id, resolve);
+			writeFrame(socket, { id, method, params });
+		});
+}
+
+function claudeRegistration(
+	sessionId: string,
+	pid: number,
+	cwd: string | null,
+): Registration {
+	return {
+		role: "cli",
+		harness: "claude",
+		sessionId,
+		pid,
+		cwd,
+		project: null,
+		branch: null,
+		tags: [],
+	};
+}
+
 /**
  * One connection: `hello`, then `approval.request`. "lost" when the daemon
  * can't be reached, closes the connection before it answers (a restart, a
@@ -150,26 +164,7 @@ export async function approvalAttempt(
 	const socket = await open(sock);
 	if (!socket) return { kind: "lost", connected: false };
 	const lost = { kind: "lost", connected: true } as const;
-	socket.on("error", () => {});
-	let nextId = 1;
-	const pending = new Map<number, (f: Frame | null) => void>();
-	readFrames(socket, (f) => {
-		if ("id" in f && !("method" in f)) {
-			pending.get(f.id)?.(f);
-			pending.delete(f.id);
-		}
-	});
-	socket.on("close", () => {
-		for (const p of pending.values()) p(null);
-		pending.clear();
-	});
-	/** The reply frame, or null once the connection closed. */
-	const call = (method: string, params: unknown) =>
-		new Promise<Frame | null>((resolve) => {
-			const id = nextId++;
-			pending.set(id, resolve);
-			writeFrame(socket, { id, method, params });
-		});
+	const call = hookSocketClient(socket);
 	try {
 		const hello = await call("hello", {
 			protocol: PROTOCOL_VERSION,
@@ -225,17 +220,7 @@ export async function claudePermission(
 		return "";
 	}
 	const cwd = str(input.cwd);
-	const registration: Registration = {
-		role: "cli",
-		harness: "claude",
-		sessionId,
-		// Claude runs hooks as its own children.
-		pid: process.ppid,
-		cwd,
-		project: null,
-		branch: null,
-		tags: [],
-	};
+	const registration = claudeRegistration(sessionId, process.ppid, cwd);
 	const request = {
 		sessionId,
 		promptId: str(input.prompt_id),
@@ -345,39 +330,12 @@ export async function claudeSessionHook(
 	const deadlineTimer = setTimeout(() => socket.destroy(), remaining());
 	deadlineTimer.unref();
 	socket.setTimeout(Math.min(1500, remaining()), () => socket.destroy());
-	socket.on("error", () => {});
-	let seq = 0;
-	const pending = new Map<number, (frame: Frame | null) => void>();
-	socket.on("close", () => {
-		for (const done of pending.values()) done(null);
-		pending.clear();
-	});
-	readFrames(socket, (frame) => {
-		if (!("id" in frame) || "method" in frame) return;
-		pending.get(frame.id)?.(frame);
-		pending.delete(frame.id);
-	});
-	const request = (method: string, params: unknown) =>
-		new Promise<Frame | null>((resolve) => {
-			if (socket.destroyed) return resolve(null);
-			const id = ++seq;
-			pending.set(id, resolve);
-			writeFrame(socket, { id, method, params });
-		});
+	const request = hookSocketClient(socket);
 	try {
 		const hello = await request("hello", {
 			protocol: PROTOCOL_VERSION,
 			version: "hook",
-			registration: {
-				role: "cli",
-				harness: "claude",
-				sessionId,
-				pid,
-				cwd: str(input.cwd),
-				project: null,
-				branch: null,
-				tags: [],
-			} satisfies Registration,
+			registration: claudeRegistration(sessionId, pid, str(input.cwd)),
 		});
 		if (!hello || !("result" in hello)) {
 			if (pulseTool) await deny();

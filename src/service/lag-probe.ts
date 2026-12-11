@@ -1,23 +1,3 @@
-/**
- * What a stall was made of, so the log says why the event loop stopped
- * instead of guessing: the JS that ran (a rolling CPU profile), the garbage
- * collector, and whether the process had the CPU at all.
- *
- * - CPU profile: a stall starts V8's sampling profiler for the next
- *   `WATCH_MS`. Stalls rarely come alone: the next one inside that window
- *   cuts the profile, and the samples of its window give the top self-time
- *   frames (`(garbage collector)` and `(program)` show up as such). Not
- *   always on: stopping a long profile serializes it on the main thread,
- *   a stall of its own.
- * - GC: a PerformanceObserver on `gc` entries; pauses overlapping the stall.
- * - CPU: process.cpuUsage over the stall. Far less CPU than wall time means
- *   the process was not running: the OS starved it (load far past the
- *   cores) or it waited in a blocking call, not JS work.
- *
- * Node only (the daemon's runtime). The CPU profile only with
- * PULSAR_LAG_PROFILE=1; GC and CPU-vs-wall always.
- */
-
 interface ProfileNode {
 	id: number;
 	children?: number[];
@@ -37,21 +17,14 @@ interface Profile {
 
 type Post = (method: string, params?: object) => Promise<unknown>;
 
-/** Sampling interval of the rolling profile (µs). */
 const SAMPLE_US = 5000;
-/** How long the profiler watches after a stall, waiting for the next one. */
 const WATCH_MS = 10_000;
-/** A GC pause this long is logged on its own. */
 const LONG_GC_MS = 50;
 
 export interface StallCause {
-	/** CPU time the process got during the stall, in ms. */
 	cpuMs: number;
-	/** GC pause time inside the stall, in ms. */
 	gcMs: number;
-	/** Top self-time frames in the stall's window: "name (file:line) N ms". */
 	top: string[];
-	/** busy: JS (or GC) ran; starved: the process barely had the CPU. */
 	kind: "busy" | "gc" | "starved";
 }
 
@@ -59,7 +32,6 @@ export interface GcStats {
 	count: number;
 	totalMs: number;
 	maxMs: number;
-	/** Pauses of LONG_GC_MS and more. */
 	long: number;
 }
 

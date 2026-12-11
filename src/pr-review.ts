@@ -3,14 +3,19 @@ import {
 	forgetPr,
 	GH_TIMEOUT_MS,
 	ghFailure,
+	ghJson,
+	ghReason,
 	httpsUrl,
+	locatePr,
 	PR_FIELDS,
-	type PrRepos,
-	prRepos,
-	pushRemote,
+	type PrLocated,
+	parseReviews,
+	prKey,
 	type RawCheck,
 	type RawPr,
-	reader,
+	type RawReview,
+	REVIEW_DECISION,
+	runGhRead,
 	toPr,
 } from "./git-actions.ts";
 import { type GitResult, runGh } from "./git-write.ts";
@@ -19,25 +24,15 @@ import type {
 	GitPrReview,
 	GitReplyParams,
 	GitResolveParams,
-	GitReviewComment,
 	GitReviewFile,
 	GitReviewParams,
 	GitReviewPatch,
 	GitReviewThread,
 } from "./http/wire.ts";
-import { RpcError } from "./rpc.ts";
+import { fail } from "./rpc.ts";
+import { defined } from "./service/util.ts";
 
-/**
- * Reviewing an agent's PR from the app: the PR's description, its files
- * and patches as GitHub has them at the PR's head (comments anchor there,
- * not to the worktree), review threads with their resolved state (GraphQL
- * only), checks and reviews; and the writes: a line comment, a reply, a
- * resolve, a review. Everything runs through `gh` on the foundation runner
- * (argv only, no stdin, no prompt). Operator text travels as `-f` raw
- * fields only (`-F` reads `@file` and coerces types); `-F` carries only
- * integers checked here. src/service/pr-review.ts wires these to routes
- * and acting ops.
- */
+/** PR review reads (files, GraphQL threads, checks, reviews) and writes via `gh`. Operator text uses `-f` only. */
 
 const REVIEW_TTL_MS = 15_000;
 const FILE_PAGES = 3;
@@ -45,21 +40,13 @@ const PAGE = 100;
 const MAX_PATCH = 512 * 1024;
 const MAX_BODY_CHARS = 20_000;
 const MAX_REVIEWS = 50;
-/** Head commits whose patches stay in memory (a few PRs open at once). */
 const PATCH_SETS = 8;
 
-/** GitHub's node ids: `PRRT_kwDO…`. */
 export const NODE_ID = /^[A-Za-z0-9_=-]{1,200}$/;
 export const SHA = /^[0-9a-f]{40}$/;
 
 const clip = (s: unknown, max = MAX_BODY_CHARS) =>
 	String(s ?? "").slice(0, max);
-
-interface Located {
-	cwd: string;
-	root: string;
-	repos: PrRepos;
-}
 
 type Patches = Map<string, { patch: string | null; tooLarge: boolean }>;
 
@@ -67,54 +54,18 @@ const reviewCache = new Map<
 	string,
 	{ at: number; review: Omit<GitPrReview, "agent"> }
 >();
-/** Patches by `<key>\0<head sha>`, oldest first. */
 const patchCache = new Map<string, Patches>();
 
-const keyOf = (l: Located) => `${l.root}\0${l.repos.base}\0${l.repos.headRef}`;
+const keyOf = (l: PrLocated) => prKey(l.root, l.repos);
 
-/** Forget cached review reads for a worktree, and the PR card's (after a write). */
 export function forgetReview(root: string) {
 	for (const m of [reviewCache, patchCache])
 		for (const k of m.keys()) if (k.startsWith(`${root}\0`)) m.delete(k);
 	forgetPr(root);
 }
 
-/** The worktree's branch and the repos its PR involves; null without them. */
-async function locate(cwd: string | null): Promise<Located | null> {
-	if (!cwd) return null;
-	const read = reader(cwd);
-	const head = await read(["symbolic-ref", "-q", "--short", "HEAD"]);
-	if (!head.ok) return null;
-	const branch = head.stdout.trim();
-	if (!branch) return null;
-	const repos = await prRepos(read, await pushRemote(read, branch), branch);
-	return repos ? { cwd, root: head.root, repos } : null;
-}
-
-function ghReason(r: Extract<GitResult, { ok: false }>) {
-	const f = ghFailure(r);
-	if (f === "none") return null;
-	return f === "missing"
-		? "gh_missing"
-		: f === "logged_out"
-			? "gh_logged_out"
-			: "gh_error";
-}
-
 const gh = (cwd: string, args: string[], write = false) =>
-	runGh(cwd, args, {
-		...(write ? {} : { mode: "read" as const }),
-		timeoutMs: GH_TIMEOUT_MS,
-	});
-
-function json<T>(r: GitResult): T | null {
-	if (!r.ok) return null;
-	try {
-		return JSON.parse(r.stdout) as T;
-	} catch {
-		return null;
-	}
-}
+	write ? runGh(cwd, args, { timeoutMs: GH_TIMEOUT_MS }) : runGhRead(cwd, args);
 
 const THREADS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){viewerDidAuthor reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id isResolved isOutdated viewerCanResolve viewerCanUnresolve viewerCanReply path line startLine originalLine diffSide comments(first:100){totalCount nodes{databaseId author{login} body createdAt url}}}}}}}`;
 /** Pages of 100 review threads read at most; past that, `threadsTruncated`. */
@@ -178,26 +129,33 @@ export function threadOf(t: RawThread): GitReviewThread | null {
  * Every review thread, a page of 100 at a time, up to THREAD_PAGES pages:
  * a thread left unread would hide feedback, so `more` says some were.
  */
-async function readThreads(at: Located, number: number) {
+const graphqlArgs = (query: string, fields: string[]) => [
+	"api",
+	"graphql",
+	"-f",
+	`query=${query}`,
+	...fields,
+];
+
+async function readThreads(at: PrLocated, number: number) {
 	const [owner, name] = at.repos.base.split("/") as [string, string];
 	const threads: GitReviewThread[] = [];
 	let after: string | null = null;
 	let own = false;
 	for (let page = 0; page < THREAD_PAGES; page++) {
-		const r = await gh(at.cwd, [
-			"api",
-			"graphql",
-			"-f",
-			`query=${THREADS_QUERY}`,
-			"-f",
-			`owner=${owner}`,
-			"-f",
-			`name=${name}`,
-			"-F",
-			`number=${number}`,
-			...(after ? ["-f", `after=${after}`] : []),
-		]);
-		const pr = json<{
+		const r = await gh(
+			at.cwd,
+			graphqlArgs(THREADS_QUERY, [
+				"-f",
+				`owner=${owner}`,
+				"-f",
+				`name=${name}`,
+				"-F",
+				`number=${number}`,
+				...(after ? ["-f", `after=${after}`] : []),
+			]),
+		);
+		const pr = ghJson<{
 			data?: {
 				repository?: {
 					pullRequest?: {
@@ -275,37 +233,6 @@ export function fileOf(f: RawFile): {
 	};
 }
 
-function reviewsOf(
-	raw: {
-		author?: { login?: string };
-		body?: string;
-		state?: string;
-		submittedAt?: string;
-	}[],
-): GitReviewComment[] {
-	const out: GitReviewComment[] = [];
-	for (const rv of raw) {
-		const s = String(rv.state ?? "").toUpperCase();
-		if (!rv.body?.trim() && s !== "CHANGES_REQUESTED" && s !== "APPROVED")
-			continue;
-		out.push({
-			author: String(rv.author?.login ?? "someone"),
-			body: clip(rv.body),
-			path: null,
-			line: null,
-			verdict:
-				s === "APPROVED"
-					? "approved"
-					: s === "CHANGES_REQUESTED"
-						? "changes_requested"
-						: "commented",
-			url: null,
-			at: rv.submittedAt ?? null,
-		});
-	}
-	return out.slice(-MAX_REVIEWS);
-}
-
 /** A review with no PR: why, if known. */
 export const empty = (
 	agent: string,
@@ -314,8 +241,7 @@ export const empty = (
 ): GitPrReview => ({
 	agent,
 	pr: null,
-	...(reason ? { reason } : {}),
-	...(message ? { message } : {}),
+	...defined({ reason, message }),
 	head: null,
 	body: "",
 	author: null,
@@ -329,13 +255,12 @@ export const empty = (
 	threadsTruncated: false,
 });
 
-/** The branch's PR for review (cached briefly; `fresh` reads again). */
 export async function prReview(
 	agent: string,
 	cwd: string | null,
 	fresh = false,
 ): Promise<GitPrReview> {
-	const at = await locate(cwd);
+	const at = await locatePr(cwd);
 	if (!at) return empty(agent, cwd ? undefined : "no_github");
 	const key = keyOf(at);
 	const hit = reviewCache.get(key);
@@ -355,14 +280,14 @@ export async function prReview(
 		const reason = ghReason(view);
 		return reason ? empty(agent, reason, view.message) : empty(agent);
 	}
-	const raw = json<
+	const raw = ghJson<
 		RawPr & {
 			body?: string;
 			headRefOid?: string;
 			author?: { login?: string };
 			reviewDecision?: string;
 			statusCheckRollup?: RawCheck[];
-			reviews?: Parameters<typeof reviewsOf>[0];
+			reviews?: RawReview[];
 			changedFiles?: number;
 		}
 	>(view);
@@ -385,15 +310,8 @@ export async function prReview(
 		author: raw.author?.login ? String(raw.author.login) : null,
 		ownPr: threadsRes.own,
 		checks: (raw.statusCheckRollup ?? []).map(checkOf),
-		review:
-			d === "APPROVED"
-				? "approved"
-				: d === "CHANGES_REQUESTED"
-					? "changes_requested"
-					: d === "REVIEW_REQUIRED"
-						? "review_required"
-						: null,
-		reviews: reviewsOf(raw.reviews ?? []),
+		review: REVIEW_DECISION[d as keyof typeof REVIEW_DECISION] ?? null,
+		reviews: parseReviews(raw.reviews ?? [], MAX_REVIEWS, true),
 		files: filesRes.files,
 		truncated:
 			filesRes.more || Number(raw.changedFiles ?? 0) > filesRes.files.length,
@@ -419,7 +337,7 @@ export async function prReview(
 	return { agent, ...review };
 }
 
-async function readFiles(at: Located, number: number) {
+async function readFiles(at: PrLocated, number: number) {
 	const files: GitReviewFile[] = [];
 	const patches: Patches = new Map();
 	for (let page = 1; page <= FILE_PAGES; page++) {
@@ -433,7 +351,7 @@ async function readFiles(at: Located, number: number) {
 			"-f",
 			`page=${page}`,
 		]);
-		const list = json<RawFile[]>(r);
+		const list = ghJson<RawFile[]>(r);
 		if (!Array.isArray(list)) return { ok: false, files, patches, more: false };
 		for (const raw of list) {
 			const f = fileOf(raw);
@@ -446,14 +364,13 @@ async function readFiles(at: Located, number: number) {
 	return { ok: true, files, patches, more: true };
 }
 
-/** One listed file's patch at the PR's head; only paths the review lists. */
 export async function prReviewFile(
 	agent: string,
 	cwd: string | null,
 	path: string,
 ): Promise<GitReviewPatch> {
-	const at = await locate(cwd);
-	if (!at) throw new RpcError("not_found", "this branch has no PR");
+	const at = await locatePr(cwd);
+	if (!at) fail("not_found", "this branch has no PR");
 	const key = keyOf(at);
 	let r = reviewCache.get(key)?.review;
 	let set = r?.head ? patchCache.get(`${key}\0${r.head}`) : undefined;
@@ -462,7 +379,7 @@ export async function prReviewFile(
 		set = r.head ? patchCache.get(`${key}\0${r.head}`) : undefined;
 	}
 	const file = r?.files.find((f) => f.path === path);
-	if (!file || !set) throw new RpcError("not_found", "the PR has no such file");
+	if (!file || !set) fail("not_found", "the PR has no such file");
 	const p = set.get(path);
 	return {
 		agent,
@@ -476,7 +393,7 @@ export async function prReviewFile(
 // ------------------------------------------------------------------ writes
 
 function refuse(message: string): never {
-	throw new RpcError("git_refused", message);
+	fail("git_refused", message);
 }
 
 function failed(r: Extract<GitResult, { ok: false }>, what: string): never {
@@ -485,18 +402,15 @@ function failed(r: Extract<GitResult, { ok: false }>, what: string): never {
 		refuse("gh is not installed on the agent's machine.");
 	if (reason === "gh_logged_out")
 		refuse("gh is not logged in on the agent's machine. Run gh auth login.");
-	throw new RpcError(
-		"git_failed",
-		(r.message || `${what} failed`).slice(0, 500),
-	);
+	fail("git_failed", (r.message || `${what} failed`).slice(0, 500));
 }
 
 /** The branch's PR now: it must still be the one the operator reviewed. */
 async function current(
 	cwd: string | null,
 	number: number,
-): Promise<Located & { head: string | null }> {
-	const at = await locate(cwd);
+): Promise<PrLocated & { head: string | null }> {
+	const at = await locatePr(cwd);
 	if (!at) refuse("This branch has no PR on GitHub.");
 	const r = await gh(at.cwd, [
 		"pr",
@@ -511,8 +425,8 @@ async function current(
 		if (ghFailure(r) === "none") refuse("This branch has no PR any more.");
 		failed(r, "gh pr view");
 	}
-	const pr = json<{ number?: number; headRefOid?: string }>(r);
-	if (!pr) throw new RpcError("git_failed", "gh sent something unreadable");
+	const pr = ghJson<{ number?: number; headRefOid?: string }>(r);
+	if (!pr) fail("git_failed", "gh sent something unreadable");
 	if (Number(pr.number) !== number) {
 		// The reload that follows must read the PR as it is now.
 		forgetReview(at.root);
@@ -522,17 +436,16 @@ async function current(
 }
 
 /** A thread id names a thread of this PR (not one elsewhere the account sees). */
-async function ownThread(at: Located, number: number, thread: string) {
-	const r = await gh(at.cwd, [
-		"api",
-		"graphql",
-		"-f",
-		"query=query($id:ID!){node(id:$id){... on PullRequestReviewThread{pullRequest{number repository{nameWithOwner}}}}}",
-		"-f",
-		`id=${thread}`,
-	]);
+async function ownThread(at: PrLocated, number: number, thread: string) {
+	const r = await gh(
+		at.cwd,
+		graphqlArgs(
+			"query($id:ID!){node(id:$id){... on PullRequestReviewThread{pullRequest{number repository{nameWithOwner}}}}}",
+			["-f", `id=${thread}`],
+		),
+	);
 	if (!r.ok) failed(r, "gh api graphql");
-	const pr = json<{
+	const pr = ghJson<{
 		data?: {
 			node?: {
 				pullRequest?: {
@@ -551,6 +464,12 @@ async function ownThread(at: Located, number: number, thread: string) {
 		refuse("That thread is not on this PR.");
 }
 
+async function ghWrite(at: PrLocated, args: string[], what: string) {
+	const r = await gh(at.cwd, args, true);
+	if (!r.ok) failed(r, what);
+	forgetReview(at.root);
+}
+
 export async function addComment(
 	cwd: string | null,
 	p: GitCommentParams,
@@ -560,8 +479,8 @@ export async function addComment(
 		forgetReview(at.root);
 		refuse("The PR has new commits. Reload to comment on the latest code.");
 	}
-	const r = await gh(
-		at.cwd,
+	await ghWrite(
+		at,
 		[
 			"api",
 			"-X",
@@ -578,10 +497,8 @@ export async function addComment(
 			"-f",
 			`side=${p.side}`,
 		],
-		true,
+		"gh api",
 	);
-	if (!r.ok) failed(r, "gh api");
-	forgetReview(at.root);
 	return { ok: true };
 }
 
@@ -591,22 +508,14 @@ export async function replyThread(
 ): Promise<{ ok: true }> {
 	const at = await current(cwd, p.number);
 	await ownThread(at, p.number, p.thread);
-	const r = await gh(
-		at.cwd,
-		[
-			"api",
-			"graphql",
-			"-f",
-			"query=mutation($thread:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$thread,body:$body}){comment{id}}}",
-			"-f",
-			`thread=${p.thread}`,
-			"-f",
-			`body=${p.body}`,
-		],
-		true,
+	await ghWrite(
+		at,
+		graphqlArgs(
+			"mutation($thread:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$thread,body:$body}){comment{id}}}",
+			["-f", `thread=${p.thread}`, "-f", `body=${p.body}`],
+		),
+		"gh api graphql",
 	);
-	if (!r.ok) failed(r, "gh api graphql");
-	forgetReview(at.root);
 	return { ok: true };
 }
 
@@ -617,20 +526,14 @@ export async function resolveThread(
 	const at = await current(cwd, p.number);
 	await ownThread(at, p.number, p.thread);
 	const m = p.resolved ? "resolveReviewThread" : "unresolveReviewThread";
-	const r = await gh(
-		at.cwd,
-		[
-			"api",
-			"graphql",
-			"-f",
-			`query=mutation($thread:ID!){${m}(input:{threadId:$thread}){thread{id isResolved}}}`,
-			"-f",
-			`thread=${p.thread}`,
-		],
-		true,
+	await ghWrite(
+		at,
+		graphqlArgs(
+			`mutation($thread:ID!){${m}(input:{threadId:$thread}){thread{id isResolved}}}`,
+			["-f", `thread=${p.thread}`],
+		),
+		"gh api graphql",
 	);
-	if (!r.ok) failed(r, "gh api graphql");
-	forgetReview(at.root);
 	return { ok: true, resolved: p.resolved };
 }
 
@@ -649,8 +552,8 @@ export async function submitReview(
 		forgetReview(at.root);
 		refuse("The PR has new commits. Review the latest code before submitting.");
 	}
-	const r = await gh(
-		at.cwd,
+	await ghWrite(
+		at,
 		[
 			"api",
 			"-X",
@@ -663,9 +566,7 @@ export async function submitReview(
 			"-f",
 			`body=${p.body}`,
 		],
-		true,
+		"gh api",
 	);
-	if (!r.ok) failed(r, "gh api");
-	forgetReview(at.root);
 	return { ok: true };
 }

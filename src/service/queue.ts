@@ -5,7 +5,7 @@ import type {
 	QueueList,
 	QueueState,
 } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
 import type { Agent, Message, Receipt } from "../types.ts";
 import type { Acting } from "./acting.ts";
@@ -31,6 +31,7 @@ import {
 } from "./router.ts";
 import { conversationScope, inConversation } from "./session-history.ts";
 import type { PushMessage } from "./util.ts";
+import { defined } from "./util.ts";
 
 export type QueueAction = RemoteQueueAct["action"];
 
@@ -49,23 +50,6 @@ const WHY = {
 	elsewhere: "It already reached another recipient",
 } as const;
 
-/**
- * The queue strip: messages to one agent that are not in its conversation
- * yet, from the operator and from other agents, and what the operator can
- * do about each one before it lands.
- *
- * - Withdraw: a message still waiting (inbox, held, a retry, this node's
- *   outbox) gets the final receipt `withdrawn`; a sender blocked on an
- *   `ask` stops waiting and gets a notice. Never once the harness has it.
- * - Send now: pushed at once as urgent (a held one too); for the outbox, the
- *   machine is tried now.
- * - Edit: the operator's own message, while no recipient has it yet.
- *
- * The operator's own messages follow the rule for sending (the app's user,
- * no proof needed). Anyone else's need Prove Human: the acting ops
- * `queue.withdraw` / `queue.promote`, so for a remote agent its home node
- * verifies the passkey itself.
- */
 export class Queue {
 	private readonly store: Store;
 	private readonly registry: Registry;
@@ -134,11 +118,10 @@ export class Queue {
 		);
 	}
 
-	/** `GET /agents/:id/queue`: what waits for an agent, here and on its home node. */
 	async list(p: Principal, agentId: string): Promise<QueueList> {
 		authorize(p, "transcript.read", agentId);
 		const agent = await this.target(agentId, p);
-		if (!agent) throw new RpcError("not_found", `no agent ${agentId}`);
+		if (!agent) fail("not_found", `no agent ${agentId}`);
 		if (!isRemote(agent))
 			return { agentId: agent.id, items: this.local(p, agent) };
 		const items = this.outbox(p, agent);
@@ -157,11 +140,6 @@ export class Queue {
 		}
 	}
 
-	/**
-	 * Withdraw, send now or edit one message waiting for `agentId`. The
-	 * operator's own: as a send. Anyone else's: Prove Human (here, or the
-	 * home node's check with `assertion`). Edit: own messages only.
-	 */
 	async act(
 		p: Principal,
 		agentId: string,
@@ -170,17 +148,16 @@ export class Queue {
 		opts: { body?: string; assertion?: unknown } = {},
 	): Promise<QueueActResult> {
 		const agent = await this.target(agentId, p);
-		if (!agent) throw new RpcError("not_found", `no agent ${agentId}`);
+		if (!agent) fail("not_found", `no agent ${agentId}`);
 		if (action === "edit") checkBody(opts.body);
 		// This node's outbox: the message has not left for the agent's machine.
 		const parts = isRemote(agent) ? splitAddress(agent.id) : null;
 		if (parts && this.store.outboxIsSending(parts.machineId, messageId))
-			throw new RpcError("conflict", "It already left for that machine");
+			fail("conflict", "It already left for that machine");
 		if (parts && this.inOutbox(parts.machineId, messageId, parts.localId)) {
 			const message = this.message(messageId);
 			if (isMine(p, message)) authorize(p, "send");
-			else if (action === "edit") throw new RpcError("forbidden", WHY.notMine);
-			// Someone else's message waiting here: Prove Human on this node.
+			else if (action === "edit") fail("forbidden", WHY.notMine);
 			else authorize(p, `queue.${action}`, agent.id);
 			return {
 				ok: true,
@@ -199,38 +176,24 @@ export class Queue {
 					}),
 				};
 			}
-			if (action === "edit") throw new RpcError("forbidden", WHY.notMine);
-			const receipt = (await this.acting.run(
-				p,
-				`queue.${action}`,
-				{ agent: agent.id },
-				{ messageId },
-				opts.assertion,
-			)) as Receipt | null;
-			return { ok: true, receipt };
-		}
-		// On the agent's machine. The operator's own: forwarded as a send is;
-		// that node checks the message is theirs.
-		if (opts.assertion === undefined) {
+		} else if (opts.assertion === undefined) {
 			authorize(p, "send");
 			const remote = this.registry.pool?.queue;
-			if (!remote)
-				throw new RpcError("unsupported", "this daemon has no pool links");
+			if (!remote) fail("unsupported", "this daemon has no pool links");
 			const receipt = await remote.act(
 				agent.id,
 				{
 					messageId,
 					action,
-					...(opts.body !== undefined ? { body: opts.body } : {}),
+					...defined({ body: opts.body }),
 				},
 				p,
 			);
-			// Keep this node's copy of an edited send in step.
 			if (action === "edit" && this.store.getMessage(messageId))
 				this.store.setMessageBody(messageId, opts.body!.trim());
 			return { ok: true, receipt };
 		}
-		if (action === "edit") throw new RpcError("forbidden", WHY.notMine);
+		if (action === "edit") fail("forbidden", WHY.notMine);
 		const receipt = (await this.acting.run(
 			p,
 			`queue.${action}`,
@@ -241,11 +204,7 @@ export class Queue {
 		return { ok: true, receipt };
 	}
 
-	/**
-	 * Home node, for a peer: a queue action on one of the operator's own
-	 * messages, forwarded like a send (`act: queue.act`). Anyone else's
-	 * message needs the acting ops and their passkey check instead.
-	 */
+	/** Home-node handler for relayed own-message queue actions from a peer. */
 	async relayed(
 		user: Principal,
 		agentId: string,
@@ -255,10 +214,10 @@ export class Queue {
 			splitAddress(agentId) ||
 			(!isLocalSubagentId(agentId) && !this.registry.get(agentId))
 		)
-			throw new RpcError("not_found", `no agent ${agentId}`);
+			fail("not_found", `no agent ${agentId}`);
 		const message = this.message(req.messageId);
 		if (!isMine(user, message))
-			throw new RpcError(
+			fail(
 				"forbidden",
 				"someone else's message: prove you're human for this action",
 			);
@@ -357,11 +316,6 @@ export class Queue {
 		return items;
 	}
 
-	/**
-	 * Runs one action on a local agent's receipt. Callers authorized it.
-	 * `verified`: the caller proved they're human (an edit keeps the
-	 * message's operator tag only then).
-	 */
 	async apply(
 		user: Principal,
 		agentId: string,
@@ -372,21 +326,17 @@ export class Queue {
 		const agent = isLocalSubagentId(agentId)
 			? await this.target(agentId, user)
 			: this.registry.get(agentId);
-		if (!agent || isRemote(agent))
-			throw new RpcError("not_found", `no agent ${agentId}`);
+		if (!agent || isRemote(agent)) fail("not_found", `no agent ${agentId}`);
 		const message = this.message(messageId);
 		const current = this.store.receipt(messageId, agent.id);
 		if (this.router.activeHandoff(agentId, messageId))
-			throw new RpcError("conflict", WHY.handed);
+			fail("conflict", WHY.handed);
 		if (
 			!inConversation(agent, this.store.receiptResumeKey(messageId, agent.id))
 		)
-			throw new RpcError(
-				"conflict",
-				"The message is waiting for a different conversation",
-			);
+			fail("conflict", "The message is waiting for a different conversation");
 		if (!current || !WAITING.has(current.state))
-			throw new RpcError(
+			fail(
 				"conflict",
 				current?.state === "sent"
 					? ownsSteering(current.via)
@@ -405,17 +355,14 @@ export class Queue {
 						Date.now(),
 					)
 				)
-					throw new RpcError("conflict", "It is no longer waiting");
+					fail("conflict", "It is no longer waiting");
 				const r = this.store.receipt(messageId, agent.id);
 				if (r) this.deliveries.settle(messageId, r);
 				return r;
 			}
 			case "promote": {
 				if (!this.canPromote(agent))
-					throw new RpcError(
-						"unsupported",
-						agent.status === "gone" ? WHY.gone : WHY.noPush,
-					);
+					fail("unsupported", agent.status === "gone" ? WHY.gone : WHY.noPush);
 				const sender = this.registry.senderOf(message);
 				const attempt = current.attempt ?? 1;
 				const push: PushMessage = {
@@ -433,10 +380,8 @@ export class Queue {
 				return r;
 			}
 			case "edit": {
-				if (!isMine(user, message))
-					throw new RpcError("forbidden", WHY.notMine);
-				if (!this.editable(message))
-					throw new RpcError("conflict", WHY.elsewhere);
+				if (!isMine(user, message)) fail("forbidden", WHY.notMine);
+				if (!this.editable(message)) fail("conflict", WHY.elsewhere);
 				this.store.setMessageBody(messageId, opts.body!.trim());
 				if (!opts.verified) this.registry.unverifyMessage(messageId);
 				return this.store.receipt(messageId, agent.id);
@@ -463,7 +408,7 @@ export class Queue {
 						parts.localId,
 					)
 				)
-					throw new RpcError("conflict", "It already left for that machine");
+					fail("conflict", "It already left for that machine");
 				const r: Receipt = {
 					messageId: message.id,
 					agentId: agent.id,
@@ -479,13 +424,12 @@ export class Queue {
 			}
 			case "promote": {
 				const link = this.registry.pool?.machine(parts.machineId)?.link;
-				if (link !== "tailnet") throw new RpcError("unreachable", WHY.offline);
+				if (link !== "tailnet") fail("unreachable", WHY.offline);
 				this.registry.pool?.queue?.wake(parts.machineId);
 				return this.store.receipt(message.id, agent.id);
 			}
 			case "edit": {
-				if (!this.editable(message))
-					throw new RpcError("conflict", WHY.elsewhere);
+				if (!this.editable(message)) fail("conflict", WHY.elsewhere);
 				this.store.setMessageBody(message.id, body!.trim());
 				if (!(user.kind === "human" && user.verified === true))
 					this.registry.unverifyMessage(message.id);
@@ -494,11 +438,7 @@ export class Queue {
 		}
 	}
 
-	/**
-	 * True while a message the harness has waits for the current turn to
-	 * end. A native queue receipt or an ACP prompt awaiting a bridge ACK
-	 * can still be pending even when the sender requested urgent delivery.
-	 */
+	/** True while a harness-held message waits for the current turn to end. */
 	private waitsForIdle(agent: Agent, message: Message, r: Receipt): boolean {
 		if (
 			agent.status !== "busy" ||
@@ -518,10 +458,6 @@ export class Queue {
 		return r.updatedAt >= since;
 	}
 
-	/**
-	 * True while no recipient has the message: every local receipt waits or
-	 * is held, and every remote one is still in this node's outbox.
-	 */
 	private editable(message: Message): boolean {
 		for (const r of this.store.receiptsFor(message.id)) {
 			if (this.router.activeHandoff(r.agentId, message.id)) return false;
@@ -544,7 +480,7 @@ export class Queue {
 
 	private message(messageId: string): Message {
 		const m = this.store.getMessage(messageId);
-		if (!m) throw new RpcError("not_found", `no message ${messageId}`);
+		if (!m) fail("not_found", `no message ${messageId}`);
 		return m;
 	}
 
@@ -570,10 +506,6 @@ export class Queue {
 			edit?: string;
 		},
 	): QueueItem {
-		const why: QueueItem["why"] = {};
-		if (o.withdraw) why.withdraw = o.withdraw;
-		if (o.promote) why.promote = o.promote;
-		if (o.edit) why.edit = o.edit;
 		return {
 			messageId: message.id,
 			agentId,
@@ -593,7 +525,11 @@ export class Queue {
 			canWithdraw: !o.withdraw,
 			canPromote: !o.promote,
 			canEdit: !o.edit,
-			why,
+			why: defined({
+				withdraw: o.withdraw,
+				promote: o.promote,
+				edit: o.edit,
+			}),
 		};
 	}
 
@@ -628,18 +564,15 @@ function sortItems(items: QueueItem[]): QueueItem[] {
 function messageIdOf(params: unknown): string {
 	const id = (params as { messageId?: unknown } | null)?.messageId;
 	if (typeof id !== "string" || !id)
-		throw new RpcError("bad_request", "`messageId` is required");
+		fail("bad_request", "`messageId` is required");
 	return id;
 }
 
 function checkBody(body: unknown): asserts body is string {
 	if (typeof body !== "string" || !body.trim())
-		throw new RpcError("bad_request", "`body` is empty");
+		fail("bad_request", "`body` is empty");
 	if (body.trim().length > LIMITS.maxBody)
-		throw new RpcError(
-			"too_large",
-			`body is over ${LIMITS.maxBody} characters`,
-		);
+		fail("too_large", `body is over ${LIMITS.maxBody} characters`);
 }
 
 function operatorName(p: Principal): string {

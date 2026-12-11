@@ -12,15 +12,9 @@ import type {
 	LaneTaskInput,
 	ServerEvents,
 } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Store } from "../store.ts";
-
-/**
- * SQLite-backed task lanes (`lane:<slug>`) with dependency DAG validation,
- * atomic first-ready task claiming, heartbeated leases, and automatic retry /
- * expired-lease reclamation so swarm workers can pull work without polling loops
- * or file-level collisions.
- */
+import { clampInt } from "./util.ts";
 
 const DEFAULT_LEASE_SEC = 300;
 const MIN_LEASE_SEC = 10;
@@ -40,9 +34,11 @@ export interface LanesOptions {
 	) => void;
 }
 
-function normalizeFilePath(p: string): string {
-	return p.trim().replace(/^\.\//, "").replace(/\/+/g, "/");
-}
+const normalizeFilePath = (p: string) =>
+	p.trim().replace(/^\.\//, "").replace(/\/+/g, "/");
+
+const clampLeaseSec = (sec = DEFAULT_LEASE_SEC) =>
+	Math.min(Math.max(Math.round(sec), MIN_LEASE_SEC), MAX_LEASE_SEC);
 
 /**
  * Finds active (pending/claimed) tasks with overlapping owned files that lack
@@ -94,20 +90,59 @@ export function detectParallelFileOverlaps(tasks: LaneTaskInfo[]): string[] {
 }
 
 export class LanesService {
+	private readonly opts: LanesOptions;
 	private readonly store: Store;
 	private readonly now: () => number;
-	private readonly isOwnerAlive?: (ownerId: string) => boolean;
-	private readonly onEvent?: (ev: ServerEvents["lane"]) => void;
-	private readonly onRoomNotice?: (roomSlug: string, text: string) => void;
-	private readonly onPinContract?: LanesOptions["onPinContract"];
 
 	constructor(opts: LanesOptions) {
+		this.opts = opts;
 		this.store = opts.store;
 		this.now = opts.now ?? Date.now;
-		this.isOwnerAlive = opts.isOwnerAlive;
-		this.onEvent = opts.onEvent;
-		this.onRoomNotice = opts.onRoomNotice;
-		this.onPinContract = opts.onPinContract;
+	}
+
+	private emitTask(task: LaneTaskInfo) {
+		this.opts.onEvent?.({
+			slug: task.laneSlug,
+			action: "task",
+			taskId: task.id,
+		});
+	}
+
+	private requireOwnedTask(
+		taskId: string,
+		ownerId: string | null,
+		requireClaimed = false,
+	): LaneTaskInfo {
+		const task = this.store.getLaneTask(taskId);
+		if (!task) fail("not_found", `No task ${taskId}.`);
+		if (requireClaimed && task.status !== "claimed")
+			fail(
+				"conflict",
+				`Task ${taskId} is ${task.status} and cannot be heartbeated.`,
+			);
+		if (
+			ownerId &&
+			task.status === "claimed" &&
+			task.ownerId &&
+			task.ownerId !== ownerId
+		)
+			fail(
+				"forbidden",
+				`Task ${taskId} is claimed by ${task.ownerName ?? task.ownerId}.`,
+			);
+		if (
+			!requireClaimed &&
+			task.status !== "claimed" &&
+			task.status !== "pending"
+		)
+			fail("conflict", `Task ${taskId} is already ${task.status}.`);
+		return task;
+	}
+
+	private requireLane(slug: string) {
+		const clean = slug.trim().toLowerCase();
+		if (!this.store.getLane(clean)) fail("not_found", `No lane lane:${clean}.`);
+		return clean;
 	}
 
 	/** Summarizes readiness & terminal completion (excluding cancelled tasks). */
@@ -143,7 +178,7 @@ export class LanesService {
 		const seenSlugs = new Set<string>();
 		for (const t of reclaimed) {
 			seenSlugs.add(t.laneSlug);
-			this.onEvent?.({ slug: t.laneSlug, action: "task", taskId: t.id });
+			this.opts.onEvent?.({ slug: t.laneSlug, action: "task", taskId: t.id });
 			const lane = this.store.getLane(t.laneSlug);
 			if (lane?.roomSlug) {
 				const who = t.ownerName ?? ownerId;
@@ -151,7 +186,7 @@ export class LanesService {
 					t.status === "pending"
 						? `[lane:${lane.slug}] Auto-requeued ${t.id} (${t.title}): claimer ${who} ${reason}.`
 						: `[lane:${lane.slug}] Failed ${t.id} (${t.title}) after max attempts: claimer ${who} ${reason}.`;
-				this.onRoomNotice?.(lane.roomSlug, msg);
+				this.opts.onRoomNotice?.(lane.roomSlug, msg);
 			}
 		}
 		return reclaimed;
@@ -159,7 +194,7 @@ export class LanesService {
 
 	/** Checks claimed leases against live agent state and reclaims dead owners. */
 	reclaimDeadOwners(laneSlug?: string, now = this.now()) {
-		if (!this.isOwnerAlive) return [];
+		if (!this.opts.isOwnerAlive) return [];
 		const claimed = this.store.listClaimedLaneTasks(laneSlug);
 		const deadOwners = new Set<string>();
 		for (const t of claimed) {
@@ -167,7 +202,7 @@ export class LanesService {
 				t.ownerId &&
 				t.ownerId !== "operator" &&
 				!t.ownerId.startsWith("user:") &&
-				!this.isOwnerAlive(t.ownerId)
+				!this.opts.isOwnerAlive(t.ownerId)
 			) {
 				deadOwners.add(t.ownerId);
 			}
@@ -199,26 +234,20 @@ export class LanesService {
 		caller: { id?: string | null; name?: string | null } = {},
 	): LaneDetail {
 		const slug = params.slug.trim().toLowerCase();
-		if (!SLUG_RE.test(slug)) {
-			throw new RpcError(
+		if (!SLUG_RE.test(slug))
+			fail(
 				"bad_request",
 				`Invalid lane slug "${params.slug}": use lowercase letters, digits, hyphens, or underscores.`,
 			);
-		}
 		const title = params.title.trim();
-		if (!title) throw new RpcError("bad_request", "Lane title is required.");
-		if (this.store.getLane(slug)) {
-			throw new RpcError("conflict", `Lane lane:${slug} already exists.`);
-		}
+		if (!title) fail("bad_request", "Lane title is required.");
+		if (this.store.getLane(slug))
+			fail("conflict", `Lane lane:${slug} already exists.`);
 		const contract = params.contract?.trim() || null;
 		const roomSlug =
 			params.roomSlug?.trim().toLowerCase() || (contract ? slug : null);
-		if (roomSlug && !SLUG_RE.test(roomSlug)) {
-			throw new RpcError(
-				"bad_request",
-				`Invalid linked room slug "${params.roomSlug}".`,
-			);
-		}
+		if (roomSlug && !SLUG_RE.test(roomSlug))
+			fail("bad_request", `Invalid linked room slug "${params.roomSlug}".`);
 		const staged = this.prepareTaskBatch([], params.tasks ?? []);
 		const ts = this.now();
 		this.store.transaction(() => {
@@ -230,54 +259,32 @@ export class LanesService {
 				createdBy: caller.id ?? null,
 				now: ts,
 			});
-			for (const item of staged) {
-				this.store.addLaneTask({
-					id: item.id,
-					laneSlug: slug,
-					title: item.title,
-					description: item.description,
-					priority: item.priority,
-					deps: item.deps,
-					files: item.files,
-					maxAttempts: item.maxAttempts,
-					now: ts,
-				});
-			}
+			for (const item of staged)
+				this.store.addLaneTask({ ...item, laneSlug: slug, now: ts });
 		});
-		if (contract && roomSlug) {
-			this.onPinContract?.(roomSlug, contract, title, caller);
-		}
-		this.onEvent?.({ slug, action: "created" });
+		if (contract && roomSlug)
+			this.opts.onPinContract?.(roomSlug, contract, title, caller);
+		this.opts.onEvent?.({ slug, action: "created" });
 		return this.get(slug)!;
 	}
 
 	addTasks(slug: string, inputs: LaneTaskInput[]): LaneDetail {
-		const clean = slug.trim().toLowerCase();
-		const lane = this.store.getLane(clean);
-		if (!lane) throw new RpcError("not_found", `No lane lane:${clean}.`);
-		if (!inputs.length)
-			throw new RpcError("bad_request", "Provide at least one task.");
-		const existing = this.store.listLaneTasks(clean);
-		const staged = this.prepareTaskBatch(existing, inputs);
+		const clean = this.requireLane(slug);
+		if (!inputs.length) fail("bad_request", "Provide at least one task.");
+		const staged = this.prepareTaskBatch(
+			this.store.listLaneTasks(clean),
+			inputs,
+		);
 		const ts = this.now();
-		let lastId: string | undefined;
 		this.store.transaction(() => {
-			for (const item of staged) {
-				this.store.addLaneTask({
-					id: item.id,
-					laneSlug: clean,
-					title: item.title,
-					description: item.description,
-					priority: item.priority,
-					deps: item.deps,
-					files: item.files,
-					maxAttempts: item.maxAttempts,
-					now: ts,
-				});
-				lastId = item.id;
-			}
+			for (const item of staged)
+				this.store.addLaneTask({ ...item, laneSlug: clean, now: ts });
 		});
-		this.onEvent?.({ slug: clean, action: "updated", taskId: lastId });
+		this.opts.onEvent?.({
+			slug: clean,
+			action: "updated",
+			taskId: staged.at(-1)?.id,
+		});
 		return this.get(clean)!;
 	}
 
@@ -286,24 +293,16 @@ export class LanesService {
 		owner: { id: string; name: string },
 		opts: { leaseSec?: number } = {},
 	): LaneTaskInfo | null {
-		const clean = slug.trim().toLowerCase();
-		const lane = this.store.getLane(clean);
-		if (!lane) throw new RpcError("not_found", `No lane lane:${clean}.`);
+		const clean = this.requireLane(slug);
 		this.reclaimDeadOwners(clean);
-		const sec = Math.min(
-			Math.max(Math.round(opts.leaseSec ?? DEFAULT_LEASE_SEC), MIN_LEASE_SEC),
-			MAX_LEASE_SEC,
-		);
 		const task = this.store.claimNextLaneTask({
 			laneSlug: clean,
 			ownerId: owner.id,
 			ownerName: owner.name,
-			leaseMs: sec * 1000,
+			leaseMs: clampLeaseSec(opts.leaseSec) * 1000,
 			now: this.now(),
 		});
-		if (task) {
-			this.onEvent?.({ slug: clean, action: "task", taskId: task.id });
-		}
+		if (task) this.emitTask(task);
 		return task;
 	}
 
@@ -316,7 +315,7 @@ export class LanesService {
 		const existingLane = this.store.getLane(clean);
 		if (!existingLane) {
 			if (!opts.allowMissing) {
-				throw new RpcError("not_found", `No lane lane:${clean}.`);
+				fail("not_found", `No lane lane:${clean}.`);
 			}
 			return {
 				task: null,
@@ -363,7 +362,7 @@ export class LanesService {
 					claimedAt: t.updatedAt,
 					heartbeatAgeSec: Math.max(0, Math.round((ts - t.updatedAt) / 1000)),
 					ownerAlive: t.ownerId
-						? (this.isOwnerAlive?.(t.ownerId) ?? true)
+						? (this.opts.isOwnerAlive?.(t.ownerId) ?? true)
 						: false,
 				});
 			} else if (t.status === "pending") {
@@ -426,32 +425,15 @@ export class LanesService {
 		ownerId: string | null,
 		leaseSec = DEFAULT_LEASE_SEC,
 	): LaneTaskInfo {
-		const task = this.store.getLaneTask(taskId);
-		if (!task) throw new RpcError("not_found", `No task ${taskId}.`);
-		if (task.status !== "claimed") {
-			throw new RpcError(
-				"conflict",
-				`Task ${taskId} is ${task.status} and cannot be heartbeated.`,
-			);
-		}
-		if (ownerId && task.ownerId && task.ownerId !== ownerId) {
-			throw new RpcError(
-				"forbidden",
-				`Task ${taskId} is claimed by ${task.ownerName ?? task.ownerId}.`,
-			);
-		}
-		const sec = Math.min(
-			Math.max(Math.round(leaseSec), MIN_LEASE_SEC),
-			MAX_LEASE_SEC,
-		);
+		this.requireOwnedTask(taskId, ownerId, true);
 		const ts = this.now();
-		const updated = this.store.heartbeatLaneTask(taskId, ts + sec * 1000, ts);
-		if (!updated) throw new RpcError("conflict", `Task ${taskId} changed.`);
-		this.onEvent?.({
-			slug: updated.laneSlug,
-			action: "task",
-			taskId: updated.id,
-		});
+		const updated = this.store.heartbeatLaneTask(
+			taskId,
+			ts + clampLeaseSec(leaseSec) * 1000,
+			ts,
+		);
+		if (!updated) fail("conflict", `Task ${taskId} changed.`);
+		this.emitTask(updated);
 		return updated;
 	}
 
@@ -461,25 +443,7 @@ export class LanesService {
 		result?: string | null,
 		meta?: { commitSha?: string | null; branch?: string | null },
 	): LaneTaskInfo {
-		const task = this.store.getLaneTask(taskId);
-		if (!task) throw new RpcError("not_found", `No task ${taskId}.`);
-		if (
-			ownerId &&
-			task.status === "claimed" &&
-			task.ownerId &&
-			task.ownerId !== ownerId
-		) {
-			throw new RpcError(
-				"forbidden",
-				`Task ${taskId} is claimed by ${task.ownerName ?? task.ownerId}.`,
-			);
-		}
-		if (task.status !== "claimed" && task.status !== "pending") {
-			throw new RpcError(
-				"conflict",
-				`Task ${taskId} is already ${task.status}.`,
-			);
-		}
+		this.requireOwnedTask(taskId, ownerId);
 		const gitTags = [
 			meta?.branch?.trim() ? `branch=${meta.branch.trim()}` : "",
 			meta?.commitSha?.trim() ? `commit=${meta.commitSha.trim()}` : "",
@@ -494,17 +458,12 @@ export class LanesService {
 			formattedResult.slice(0, 8000) || null,
 			this.now(),
 		);
-		if (!updated)
-			throw new RpcError("conflict", `Could not complete ${taskId}.`);
-		this.onEvent?.({
-			slug: updated.laneSlug,
-			action: "task",
-			taskId: updated.id,
-		});
+		if (!updated) fail("conflict", `Could not complete ${taskId}.`);
+		this.emitTask(updated);
 		const detail = this.store.getLane(updated.laneSlug);
 		if (detail?.roomSlug) {
 			const remaining = detail.counts.pending + detail.counts.claimed;
-			this.onRoomNotice?.(
+			this.opts.onRoomNotice?.(
 				detail.roomSlug,
 				remaining === 0
 					? `[lane:${detail.slug}] All ${detail.counts.done}/${detail.counts.total} tasks complete (${updated.id}: ${updated.title}).`
@@ -563,40 +522,18 @@ export class LanesService {
 		ownerId: string | null,
 		error?: string | null,
 	): LaneTaskInfo {
-		const task = this.store.getLaneTask(taskId);
-		if (!task) throw new RpcError("not_found", `No task ${taskId}.`);
-		if (
-			ownerId &&
-			task.status === "claimed" &&
-			task.ownerId &&
-			task.ownerId !== ownerId
-		) {
-			throw new RpcError(
-				"forbidden",
-				`Task ${taskId} is claimed by ${task.ownerName ?? task.ownerId}.`,
-			);
-		}
-		if (task.status !== "claimed" && task.status !== "pending") {
-			throw new RpcError(
-				"conflict",
-				`Task ${taskId} is already ${task.status}.`,
-			);
-		}
+		this.requireOwnedTask(taskId, ownerId);
 		const updated = this.store.failLaneTask(
 			taskId,
 			error?.trim().slice(0, 2000) || "failed",
 			this.now(),
 		);
-		if (!updated) throw new RpcError("conflict", `Could not fail ${taskId}.`);
-		this.onEvent?.({
-			slug: updated.laneSlug,
-			action: "task",
-			taskId: updated.id,
-		});
+		if (!updated) fail("conflict", `Could not fail ${taskId}.`);
+		this.emitTask(updated);
 		if (updated.status === "failed") {
 			const lane = this.store.getLane(updated.laneSlug);
 			if (lane?.roomSlug) {
-				this.onRoomNotice?.(
+				this.opts.onRoomNotice?.(
 					lane.roomSlug,
 					`[lane:${lane.slug}] Task ${updated.id} failed after ${updated.attempts} attempt(s): ${updated.error ?? "unknown error"}`,
 				);
@@ -607,30 +544,18 @@ export class LanesService {
 
 	requeue(taskId: string): LaneTaskInfo {
 		const updated = this.store.requeueLaneTask(taskId, this.now());
-		if (!updated) throw new RpcError("not_found", `No task ${taskId}.`);
-		this.onEvent?.({
-			slug: updated.laneSlug,
-			action: "task",
-			taskId: updated.id,
-		});
+		if (!updated) fail("not_found", `No task ${taskId}.`);
+		this.emitTask(updated);
 		return updated;
 	}
 
 	cancel(taskId: string): LaneTaskInfo {
 		const existing = this.store.getLaneTask(taskId);
-		if (!existing) throw new RpcError("not_found", `No task ${taskId}.`);
+		if (!existing) fail("not_found", `No task ${taskId}.`);
 		const updated = this.store.cancelLaneTask(taskId, this.now());
-		if (!updated) {
-			throw new RpcError(
-				"conflict",
-				`Task ${taskId} is already ${existing.status}.`,
-			);
-		}
-		this.onEvent?.({
-			slug: updated.laneSlug,
-			action: "task",
-			taskId: updated.id,
-		});
+		if (!updated)
+			fail("conflict", `Task ${taskId} is already ${existing.status}.`);
+		this.emitTask(updated);
 		return updated;
 	}
 
@@ -642,13 +567,11 @@ export class LanesService {
 			const t = this.store.getLaneTask(id);
 			if (t) touched.add(t.laneSlug);
 		}
-		for (const slug of touched) {
-			this.onEvent?.({ slug, action: "updated" });
-		}
+		for (const slug of touched)
+			this.opts.onEvent?.({ slug, action: "updated" });
 		return res;
 	}
 
-	/** Validates IDs, missing deps, and cycles before mutating SQLite. */
 	private prepareTaskBatch(
 		existing: LaneTaskInfo[],
 		inputs: LaneTaskInput[],
@@ -664,31 +587,24 @@ export class LanesService {
 		const knownIds = new Set(existing.map((t) => t.id));
 		const batch = inputs.map((raw) => {
 			const title = raw.title.trim();
-			if (!title)
-				throw new RpcError("bad_request", "Every lane task requires a title.");
+			if (!title) fail("bad_request", "Every lane task requires a title.");
 			const id = raw.id?.trim() || `t_${randomUUID().slice(0, 8)}`;
-			if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)) {
-				throw new RpcError("bad_request", `Invalid task id "${id}".`);
-			}
-			if (knownIds.has(id)) {
-				throw new RpcError("conflict", `Duplicate task id "${id}".`);
-			}
+			if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id))
+				fail("bad_request", `Invalid task id "${id}".`);
+			if (knownIds.has(id)) fail("conflict", `Duplicate task id "${id}".`);
 			knownIds.add(id);
 			return {
 				id,
 				title: title.slice(0, 240),
 				description: raw.description?.trim().slice(0, 8000) || null,
-				priority: Math.min(Math.max(Math.round(raw.priority ?? 0), -100), 100),
+				priority: clampInt(raw.priority, 0, -100, 100),
 				deps: [
 					...new Set((raw.deps ?? []).map((d) => d.trim()).filter(Boolean)),
 				],
 				files: [
 					...new Set((raw.files ?? []).map((f) => f.trim()).filter(Boolean)),
 				].slice(0, 64),
-				maxAttempts: Math.min(
-					Math.max(Math.round(raw.maxAttempts ?? 3), 1),
-					20,
-				),
+				maxAttempts: clampInt(raw.maxAttempts, 3, 1, 20),
 			};
 		});
 
@@ -698,32 +614,25 @@ export class LanesService {
 
 		for (const t of batch) {
 			for (const dep of t.deps) {
-				if (dep === t.id) {
-					throw new RpcError(
-						"bad_request",
-						`Task "${t.id}" cannot depend on itself.`,
-					);
-				}
-				if (!graph.has(dep)) {
-					throw new RpcError(
+				if (dep === t.id)
+					fail("bad_request", `Task "${t.id}" cannot depend on itself.`);
+				if (!graph.has(dep))
+					fail(
 						"bad_request",
 						`Task "${t.id}" depends on unknown task "${dep}".`,
 					);
-				}
 			}
 		}
 
-		// DFS cycle detection.
 		const state = new Map<string, 1 | 2>();
 		const visit = (id: string): void => {
 			const s = state.get(id);
 			if (s === 2) return;
-			if (s === 1) {
-				throw new RpcError(
+			if (s === 1)
+				fail(
 					"bad_request",
 					`Dependency cycle detected involving task "${id}".`,
 				);
-			}
 			state.set(id, 1);
 			for (const dep of graph.get(id) ?? []) visit(dep);
 			state.set(id, 2);

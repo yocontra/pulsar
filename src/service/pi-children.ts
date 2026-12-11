@@ -5,7 +5,7 @@ import {
 } from "../harnesses/pi-child-transcript.ts";
 import { hostSessionId } from "../harnesses/pi-sessions.ts";
 import type { FoundSubagent } from "../harnesses/types.ts";
-import { RpcError } from "../rpc.ts";
+import { fail } from "../rpc.ts";
 import type { Agent } from "../types.ts";
 import type { Caller } from "./caller.ts";
 import type { PulsarService } from "./index.ts";
@@ -112,17 +112,16 @@ export class PiChildren {
 			owner !== sessions.extensionFor(parent.id) ||
 			owner.closed.aborted
 		)
-			throw new RpcError(
+			fail(
 				"forbidden",
 				"Only the active native pi extension owns its children.",
 			);
 		const key = p.key;
 		if (typeof key !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(key))
-			throw new RpcError("bad_request", "Invalid pi child ID.");
+			fail("bad_request", "Invalid pi child ID.");
 		let host = this.hosts.get(parent.id);
 		if (host?.owner !== owner) {
-			if (p.action !== "started")
-				throw new RpcError("not_found", "Unknown pi child.");
+			if (p.action !== "started") fail("not_found", "Unknown pi child.");
 			for (const child of host?.children.values() ?? []) child.close();
 			host = { owner, children: new Map() };
 			this.hosts.set(parent.id, host);
@@ -181,8 +180,7 @@ export class PiChildren {
 			}
 			if (children.size >= 200 && !child) {
 				const done = [...children].find(([, c]) => c.row.state === "done");
-				if (!done)
-					throw new RpcError("unavailable", "Too many active pi children.");
+				if (!done) fail("unavailable", "Too many active pi children.");
 				children.delete(done[0]);
 			}
 			const name =
@@ -225,10 +223,7 @@ export class PiChildren {
 							const messageId = (data as { message: { id: string } }).message
 								.id;
 							if (pending.size >= 256)
-								throw new RpcError(
-									"unavailable",
-									"Too many unconfirmed pi child messages.",
-								);
+								fail("unavailable", "Too many unconfirmed pi child messages.");
 							pending.add(messageId);
 						}
 						owner.emit("pi.child", { key, event, data });
@@ -275,12 +270,12 @@ export class PiChildren {
 			!child ||
 			(child.rootSessionId && child.rootSessionId !== hostSessionId(parent))
 		)
-			throw new RpcError("not_found", "Unknown pi child.");
+			fail("not_found", "Unknown pi child.");
 		if (p.action === "tool") {
 			if (child.caller.closed.aborted || child.row.state !== "running")
-				throw new RpcError("not_found", "Pi child session ended.");
+				fail("not_found", "Pi child session ended.");
 			if (typeof p.method !== "string" || !childMethods.has(p.method))
-				throw new RpcError("forbidden", "Unsupported pi child tool.");
+				fail("forbidden", "Unsupported pi child tool.");
 			return this.service.handle(
 				child.caller,
 				p.method,
@@ -309,7 +304,7 @@ export class PiChildren {
 			typeof p.messageId !== "string" ||
 			!child.pending.delete(p.messageId)
 		)
-			throw new RpcError("bad_request", "Invalid pi child reply.");
+			fail("bad_request", "Invalid pi child reply.");
 		// A child can finish before its final provider acknowledgement reaches us.
 		if (p.action === "ack")
 			this.service.mailbox.ack(child.agent, p.messageId, "extension");
