@@ -18,47 +18,56 @@ export async function cursorOffenders(page: Page): Promise<string[]> {
 			}
 			return false;
 		};
-		const desc = (el: Element) => {
-			const cls =
-				typeof el.className === "string"
-					? `.${el.className.trim().split(/\s+/).slice(0, 3).join(".")}`
-					: "";
-			const label =
-				el.getAttribute("aria-label") ||
-				(el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 30);
-			return `${el.tagName.toLowerCase()}${cls === "." ? "" : cls} "${label}"`;
-		};
 		const visible = (el: Element) => {
 			const r = el.getBoundingClientRect();
-			if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0)
-				return false;
-			if (r.top > innerHeight || r.left > innerWidth) return false;
-			if (el.closest("[aria-hidden=true],[inert],.ion-page-hidden"))
+			if (
+				r.width < 2 ||
+				r.height < 2 ||
+				r.bottom < 0 ||
+				r.right < 0 ||
+				r.top > innerHeight ||
+				r.left > innerWidth ||
+				el.closest("[aria-hidden=true],[inert],.ion-page-hidden")
+			)
 				return false;
 			const s = getComputedStyle(el);
 			if (s.visibility === "hidden" || s.pointerEvents === "none") return false;
-			const x = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2));
-			const y = Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2));
-			const hit = document.elementFromPoint(x, y);
+			const hit = document.elementFromPoint(
+				Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)),
+				Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)),
+			);
 			return !!hit && (el.contains(hit) || hit.contains(el) || hit === el);
 		};
-		const disabled = (el: Element) =>
-			(el as HTMLButtonElement).disabled === true ||
-			el.hasAttribute("disabled") ||
-			el.getAttribute("aria-disabled") === "true" ||
-			!!el.closest("fieldset:disabled");
 		const check = (el: Element) => {
 			if (seen.has(el)) return;
 			seen.add(el);
 			if (el.matches(IGNORE) || !visible(el)) return;
-			const native = el.shadowRoot?.querySelector(
+			const nat = el.shadowRoot?.querySelector(
 				".item-native, .button-native, .segment-button-native, [part=native]",
 			);
-			const cur = getComputedStyle(native ?? el).cursor;
-			const want = disabled(el) ? "not-allowed" : "pointer";
-			if (cur === want || (want === "not-allowed" && cur === "default")) return;
-			if (want === "pointer" && cur === "zoom-in") return;
-			out.push(`${desc(el)}: cursor ${cur}, want ${want}`);
+			const cur = getComputedStyle(nat ?? el).cursor;
+			const dis =
+				(el as HTMLButtonElement).disabled === true ||
+				el.hasAttribute("disabled") ||
+				el.getAttribute("aria-disabled") === "true" ||
+				!!el.closest("fieldset:disabled");
+			const want = dis ? "not-allowed" : "pointer";
+			if (
+				cur === want ||
+				(want === "not-allowed" && cur === "default") ||
+				(want === "pointer" && cur === "zoom-in")
+			)
+				return;
+			const cls =
+				typeof el.className === "string"
+					? `.${el.className.trim().split(/\s+/).slice(0, 3).join(".")}`
+					: "";
+			const lbl =
+				el.getAttribute("aria-label") ||
+				(el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 30);
+			out.push(
+				`${el.tagName.toLowerCase()}${cls === "." ? "" : cls} "${lbl}": cursor ${cur}, want ${want}`,
+			);
 		};
 		for (const el of document.querySelectorAll(ROLES)) check(el);
 		for (const el of document.querySelectorAll("*"))
@@ -81,20 +90,17 @@ export async function expectBarInside(
 		const box = el.getBoundingClientRect();
 		const vw = document.documentElement.clientWidth;
 		const vh = innerHeight;
-		const problems: string[] = [];
+		const errs: string[] = [];
 		if (box.left < -0.5 || box.right > vw + 0.5)
-			problems.push(
-				`horizontally outside the viewport (${box.left}..${box.right} of ${vw})`,
-			);
+			errs.push(`horizontally outside viewport (${box.left}..${box.right})`);
 		if (box.top < -0.5 || box.bottom > vh + 0.5)
-			problems.push(
-				`vertically outside the viewport (${box.top}..${box.bottom} of ${vh})`,
-			);
+			errs.push(`vertically outside viewport (${box.top}..${box.bottom})`);
 		for (const c of el.querySelectorAll<HTMLElement>("*")) {
 			const cr = c.getBoundingClientRect();
-			if (cr.width < 1 || cr.height < 1) continue;
 			const s = getComputedStyle(c);
 			if (
+				cr.width < 1 ||
+				cr.height < 1 ||
 				s.visibility === "hidden" ||
 				s.display === "none" ||
 				c.closest("textarea,input")
@@ -102,128 +108,32 @@ export async function expectBarInside(
 				continue;
 			const name = `${c.tagName.toLowerCase()}.${String(c.className).split(" ")[0]}`;
 			if (cr.right > box.right + 1 || cr.left < box.left - 1)
-				problems.push(`${name} spills out sideways (${cr.left}..${cr.right})`);
-			if (cr.right > vw + 0.5)
-				problems.push(`${name} is cut off at the right edge`);
+				errs.push(`${name} spills sideways (${cr.left}..${cr.right})`);
+			if (cr.right > vw + 0.5) errs.push(`${name} clipped at right edge`);
 			if (cr.bottom > vh - (ins.bottom ?? 0) + 0.5 && !c.children.length)
-				problems.push(`${name} sits under the bottom inset`);
+				errs.push(`${name} under bottom inset`);
 			if (cr.top < (ins.top ?? 0) - 0.5 && !c.children.length)
-				problems.push(`${name} sits under the top inset`);
-			const text = [...c.childNodes].some(
+				errs.push(`${name} under top inset`);
+			const txt = [...c.childNodes].some(
 				(n) => n.nodeType === 3 && (n.textContent ?? "").trim(),
 			);
-			if (text && c.scrollWidth > c.clientWidth + 1 && s.overflow !== "visible")
-				problems.push(`${name} truncates "${c.textContent?.trim()}"`);
+			if (txt && c.scrollWidth > c.clientWidth + 1 && s.overflow !== "visible")
+				errs.push(`${name} truncates "${c.textContent?.trim()}"`);
 		}
-		return problems;
+		return errs;
 	}, insets);
 	expect(r, `${what} fits`).toEqual([]);
 }
 
-export async function contrastFailures(
-	page: Page,
-	selector: string,
-	min = 4.5,
-): Promise<string[]> {
-	return page.evaluate(
-		({ selector, min }) => {
-			const cv = document.createElement("canvas");
-			cv.width = cv.height = 1;
-			const cx = cv.getContext("2d", { willReadFrequently: true })!;
-			type RGBA = [number, number, number, number];
-			const rgba = (c: string): RGBA => {
-				cx.clearRect(0, 0, 1, 1);
-				cx.fillStyle = "#000";
-				cx.fillStyle = c;
-				cx.fillRect(0, 0, 1, 1);
-				const d = cx.getImageData(0, 0, 1, 1).data;
-				return [d[0]!, d[1]!, d[2]!, d[3]! / 255];
-			};
-			const over = (t: RGBA, u: number[]) =>
-				[0, 1, 2].map((i) => t[i]! * t[3] + u[i]! * (1 - t[3]));
-			const lum = (c: number[]) => {
-				const f = (v: number) => {
-					const s = v / 255;
-					return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-				};
-				return 0.2126 * f(c[0]!) + 0.7152 * f(c[1]!) + 0.0722 * f(c[2]!);
-			};
-			const bgOf = (el: Element): number[] | null => {
-				const stack: RGBA[] = [];
-				for (let n: Element | null = el; n; n = n.parentElement) {
-					const inner = n.shadowRoot?.querySelector(
-						"[part=content], .modal-wrapper, .popover-content",
-					);
-					const s = getComputedStyle(inner ?? n);
-					if (
-						s.backgroundImage !== "none" &&
-						!/gradient/.test(s.backgroundImage)
-					)
-						return null;
-					const c = rgba(s.backgroundColor);
-					if (c[3] > 0) stack.push(c);
-					if (c[3] >= 1) break;
-				}
-				const root = rgba(getComputedStyle(document.body).backgroundColor);
-				let base = root[3] > 0 ? [root[0], root[1], root[2]] : [255, 255, 255];
-				for (let i = stack.length - 1; i >= 0; i--)
-					base = over(stack[i]!, base);
-				return base;
-			};
-			const out: string[] = [];
-			for (const el of document.querySelectorAll(selector)) {
-				const r = el.getBoundingClientRect();
-				if (r.width < 1 || r.height < 1 || r.top > innerHeight || r.bottom < 0)
-					continue;
-				if (
-					![...el.childNodes].some(
-						(n) => n.nodeType === 3 && (n.textContent ?? "").trim(),
-					)
-				)
-					continue;
-				const hx = Math.min(
-					innerWidth - 1,
-					Math.max(0, r.left + Math.min(r.width / 2, 8)),
-				);
-				const hy = Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2));
-				const hit = document.elementFromPoint(hx, hy);
-				if (hit && !el.contains(hit) && !hit.contains(el)) continue;
-				if (/^[·•|]$/.test((el.textContent ?? "").trim())) continue;
-				if (
-					el.closest(
-						".sr-only,svg,[data-skip-contrast],[aria-hidden=true],[disabled],[aria-disabled=true]",
-					)
-				)
-					continue;
-				const s = getComputedStyle(el);
-				if (s.visibility === "hidden" || Number(s.opacity) < 0.99) continue;
-				const bg = bgOf(el);
-				if (!bg) continue;
-				const [a, b] = [lum(over(rgba(s.color), bg)), lum(bg)].sort(
-					(x, y) => y - x,
-				);
-				const ratio = (a! + 0.05) / (b! + 0.05);
-				const size = Number.parseFloat(s.fontSize);
-				const need =
-					size >= 24 || (size >= 18.66 && Number(s.fontWeight) >= 700)
-						? Math.min(min, 3)
-						: min;
-				if (ratio + 0.01 < need)
-					out.push(
-						`"${(el.textContent ?? "").trim().slice(0, 30)}" ${ratio.toFixed(2)}:1 (${s.color} on rgb(${bg.map(Math.round).join(",")}))`,
-					);
-			}
-			return out;
-		},
-		{ selector, min },
-	);
-}
+type ColorArgs = {
+	mode: "contrast" | "flat" | "lum";
+	selector?: string;
+	min?: number;
+	at?: { x: number; y: number };
+};
 
-export async function flatButtons(
-	page: Page,
-	selector = ":is([role=dialog],[role=alertdialog],[role=menu],ion-modal) :is(.d-btn,.btn,.m-btn,[data-slot=button]):not([data-variant=link])",
-): Promise<string[]> {
-	return page.evaluate((selector) => {
+async function runColorAudit<T>(page: Page, args: ColorArgs): Promise<T> {
+	return page.evaluate((a) => {
 		const cv = document.createElement("canvas");
 		cv.width = cv.height = 1;
 		const cx = cv.getContext("2d", { willReadFrequently: true })!;
@@ -240,102 +150,143 @@ export async function flatButtons(
 			[0, 1, 2].map((i) => t[i]! * t[3] + u[i]! * (1 - t[3]));
 		const lum = (c: number[]) => {
 			const f = (v: number) => {
-				const x = v / 255;
-				return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+				const s = v / 255;
+				return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
 			};
 			return 0.2126 * f(c[0]!) + 0.7152 * f(c[1]!) + 0.0722 * f(c[2]!);
 		};
-		const painted = (from: Element | null) => {
+		const ratioOf = (c1: number[], c2: number[]) => {
+			const [x, y] = [lum(c1), lum(c2)].sort((p, q) => q - p);
+			return (x! + 0.05) / (y! + 0.05);
+		};
+		const paint = (
+			from: Element | null,
+			opts: { imgGuard?: boolean; bodyBase?: boolean; slots?: boolean },
+		): number[] | null => {
 			const stack: RGBA[] = [];
-			for (let n = from; n; n = n.parentElement) {
-				const inner = n.shadowRoot?.querySelector(
-					"[part=content], .modal-wrapper, .popover-content",
-				);
-				const c = rgba(getComputedStyle(inner ?? n).backgroundColor);
-				if (c[3] > 0) stack.push(c);
-				if (c[3] >= 1) break;
+			for (let n: Node | null = from; n; ) {
+				if (n instanceof Element) {
+					const inner = n.shadowRoot?.querySelector(
+						"[part=content], .modal-wrapper, .popover-content",
+					);
+					const s = getComputedStyle(inner ?? n);
+					if (
+						opts.imgGuard &&
+						s.backgroundImage !== "none" &&
+						!/gradient/.test(s.backgroundImage)
+					)
+						return null;
+					const c = rgba(s.backgroundColor);
+					if (c[3] > 0) stack.push(c);
+					if (c[3] >= 1) break;
+				}
+				n = opts.slots
+					? ((n as Element).assignedSlot ??
+						n.parentNode ??
+						((n as ShadowRoot).host || null))
+					: (n as Element).parentElement;
+				if (n instanceof ShadowRoot) n = n.host;
 			}
-			let base = [255, 255, 255];
+			const root = opts.bodyBase
+				? rgba(getComputedStyle(document.body).backgroundColor)
+				: ([0, 0, 0, 0] as RGBA);
+			let base = root[3] > 0 ? [root[0], root[1], root[2]] : [255, 255, 255];
 			for (let i = stack.length - 1; i >= 0; i--) base = over(stack[i]!, base);
 			return base;
 		};
+		if (a.mode === "lum") {
+			const x = a.at?.x ?? innerWidth / 2;
+			const y = a.at?.y ?? innerHeight / 2;
+			let el: Element | null = document.elementFromPoint(x, y);
+			while (el?.shadowRoot) {
+				const inner = el.shadowRoot.elementFromPoint(x, y);
+				if (!inner || inner === el) break;
+				el = inner;
+			}
+			return lum(paint(el, { slots: true })!) as unknown;
+		}
 		const out: string[] = [];
-		for (const el of document.querySelectorAll(selector)) {
+		if (a.mode === "flat") {
+			for (const el of document.querySelectorAll(a.selector!)) {
+				const r = el.getBoundingClientRect();
+				if (
+					r.width < 2 ||
+					r.height < 2 ||
+					el.closest("[aria-hidden=true],[inert]") ||
+					!(el.textContent ?? "").trim()
+				)
+					continue;
+				const surf = paint(el.parentElement, {})!;
+				const rat = ratioOf(paint(el, {})!, surf);
+				if (rat < 1.05)
+					out.push(
+						`"${(el.textContent ?? "").trim().slice(0, 30)}" fill ${rat.toFixed(3)}:1 against rgb(${surf.map(Math.round).join(",")})`,
+					);
+			}
+			return out as unknown;
+		}
+		const min = a.min ?? 4.5;
+		for (const el of document.querySelectorAll(a.selector!)) {
 			const r = el.getBoundingClientRect();
+			if (r.width < 1 || r.height < 1 || r.top > innerHeight || r.bottom < 0)
+				continue;
 			if (
-				r.width < 2 ||
-				r.height < 2 ||
-				el.closest("[aria-hidden=true],[inert]")
+				![...el.childNodes].some(
+					(n) => n.nodeType === 3 && (n.textContent ?? "").trim(),
+				)
 			)
 				continue;
-			if (!(el.textContent ?? "").trim()) continue;
-			const surface = painted(el.parentElement);
-			const [a, b] = [lum(painted(el)), lum(surface)].sort((x, y) => y - x);
-			const ratio = (a! + 0.05) / (b! + 0.05);
-			if (ratio < 1.05)
+			const hit = document.elementFromPoint(
+				Math.min(
+					innerWidth - 1,
+					Math.max(0, r.left + Math.min(r.width / 2, 8)),
+				),
+				Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)),
+			);
+			if (hit && !el.contains(hit) && !hit.contains(el)) continue;
+			const txt = (el.textContent ?? "").trim();
+			if (/^[·•|]$/.test(txt)) continue;
+			if (
+				el.closest(
+					".sr-only,svg,[data-skip-contrast],[aria-hidden=true],[disabled],[aria-disabled=true]",
+				)
+			)
+				continue;
+			const s = getComputedStyle(el);
+			if (s.visibility === "hidden" || Number(s.opacity) < 0.99) continue;
+			const bg = paint(el, { imgGuard: true, bodyBase: true });
+			if (!bg) continue;
+			const rat = ratioOf(over(rgba(s.color), bg), bg);
+			const sz = Number.parseFloat(s.fontSize);
+			const need =
+				sz >= 24 || (sz >= 18.66 && Number(s.fontWeight) >= 700)
+					? Math.min(min, 3)
+					: min;
+			if (rat + 0.01 < need)
 				out.push(
-					`"${(el.textContent ?? "").trim().slice(0, 30)}" fill ${ratio.toFixed(3)}:1 against its surface rgb(${surface.map(Math.round).join(",")})`,
+					`"${txt.slice(0, 30)}" ${rat.toFixed(2)}:1 (${s.color} on rgb(${bg.map(Math.round).join(",")}))`,
 				);
 		}
-		return out;
-	}, selector);
+		return out as unknown;
+	}, args) as Promise<T>;
 }
 
-export async function pageLuminance(
+export const contrastFailures = (page: Page, selector: string, min = 4.5) =>
+	runColorAudit<string[]>(page, { mode: "contrast", selector, min });
+
+export const flatButtons = (
 	page: Page,
-	at?: { x: number; y: number },
-): Promise<number> {
-	return page.evaluate((at) => {
-		const cv = document.createElement("canvas");
-		cv.width = cv.height = 1;
-		const cx = cv.getContext("2d", { willReadFrequently: true })!;
-		const rgba = (c: string) => {
-			cx.clearRect(0, 0, 1, 1);
-			cx.fillStyle = "#000";
-			cx.fillStyle = c;
-			cx.fillRect(0, 0, 1, 1);
-			const d = cx.getImageData(0, 0, 1, 1).data;
-			return [d[0]!, d[1]!, d[2]!, d[3]! / 255] as const;
-		};
-		const x = at?.x ?? innerWidth / 2;
-		const y = at?.y ?? innerHeight / 2;
-		let el: Element | null = document.elementFromPoint(x, y);
-		while (el?.shadowRoot) {
-			const inner = el.shadowRoot.elementFromPoint(x, y);
-			if (!inner || inner === el) break;
-			el = inner;
-		}
-		const layers: (readonly [number, number, number, number])[] = [];
-		for (let n: Node | null = el; n; ) {
-			if (n instanceof Element) {
-				const c = rgba(getComputedStyle(n).backgroundColor);
-				if (c[3] > 0) layers.push(c);
-				if (c[3] >= 1) break;
-			}
-			n =
-				(n as Element).assignedSlot ??
-				n.parentNode ??
-				((n as ShadowRoot).host || null);
-			if (n instanceof ShadowRoot) n = n.host;
-		}
-		let base = [255, 255, 255];
-		for (let i = layers.length - 1; i >= 0; i--) {
-			const t = layers[i]!;
-			base = base.map((u, k) => t[k]! * t[3] + u * (1 - t[3]));
-		}
-		const f = (v: number) => {
-			const s = v / 255;
-			return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-		};
-		return 0.2126 * f(base[0]!) + 0.7152 * f(base[1]!) + 0.0722 * f(base[2]!);
-	}, at);
-}
+	selector = ":is([role=dialog],[role=alertdialog],[role=menu],ion-modal) :is(.d-btn,.btn,.m-btn,[data-slot=button]):not([data-variant=link])",
+) => runColorAudit<string[]>(page, { mode: "flat", selector });
+
+export const pageLuminance = (page: Page, at?: { x: number; y: number }) =>
+	runColorAudit<number>(page, { mode: "lum", at });
 
 export async function settled(page: Page) {
 	let last = -1;
-	let stableSince = Date.now();
-	const deadline = Date.now() + 10_000;
-	while (Date.now() < deadline) {
+	let stable = Date.now();
+	const end = Date.now() + 10_000;
+	while (Date.now() < end) {
 		const n = await page.evaluate(
 			() =>
 				performance
@@ -344,8 +295,8 @@ export async function settled(page: Page) {
 		);
 		if (n !== last) {
 			last = n;
-			stableSince = Date.now();
-		} else if (Date.now() - stableSince >= 600) return;
+			stable = Date.now();
+		} else if (Date.now() - stable >= 600) return;
 		await page.waitForTimeout(100);
 	}
 }
@@ -398,10 +349,10 @@ export async function untitledIconControls(page: Page): Promise<string[]> {
 			const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
 			for (let n = walk.nextNode(); n; n = walk.nextNode()) {
 				if (!(n.textContent ?? "").trim()) continue;
-				const p = n.parentElement;
-				if (!p || p.closest(".sr-only")) continue;
-				const r = p.getBoundingClientRect();
-				if (r.width > 2 && r.height > 2) return true;
+				const r = n.parentElement?.closest(".sr-only")
+					? null
+					: n.parentElement?.getBoundingClientRect();
+				if (r && r.width > 2 && r.height > 2) return true;
 			}
 			return !!el.querySelector("img[alt]:not([alt=''])");
 		};
@@ -409,8 +360,9 @@ export async function untitledIconControls(page: Page): Promise<string[]> {
 		for (const el of document.querySelectorAll(
 			"button,a[href],[role=button],[role=link],[role=tab],[role=menuitem],summary",
 		)) {
-			if (!shown(el) || hasText(el)) continue;
 			if (
+				!shown(el) ||
+				hasText(el) ||
 				(
 					el.getAttribute("title") || el.parentElement?.getAttribute("title")
 				)?.trim()
@@ -436,13 +388,18 @@ export async function untitledRelativeTimes(page: Page): Promise<string[]> {
 		const out: string[] = [];
 		const check = (el: Element, text: string) => {
 			const r = el.getBoundingClientRect();
-			if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.top > innerHeight)
+			if (
+				r.width < 2 ||
+				r.height < 2 ||
+				r.bottom < 0 ||
+				r.top > innerHeight ||
+				el.closest("[aria-hidden=true],[inert]")
+			)
 				return;
-			if (el.closest("[aria-hidden=true],[inert]")) return;
 			const t =
 				el.getAttribute("title") || el.parentElement?.getAttribute("title");
-			if (t && DATE.test(t)) return;
-			out.push(`${el.tagName.toLowerCase()}.${el.className} "${text}"`);
+			if (!t || !DATE.test(t))
+				out.push(`${el.tagName.toLowerCase()}.${el.className} "${text}"`);
 		};
 		for (const el of document.querySelectorAll("time"))
 			check(el, (el.textContent ?? "").trim());
@@ -482,7 +439,7 @@ export async function siblingAlignmentFailures(
 ): Promise<string[]> {
 	return page.evaluate(
 		({ containers, tolerance, sameHeight }) => {
-			const INTERACTIVE = new Set(["BUTTON", "INPUT", "SELECT"]);
+			const INTER = new Set(["BUTTON", "INPUT", "SELECT"]);
 			const desc = (el: Element) => {
 				const cls =
 					typeof el.className === "string"
@@ -494,7 +451,7 @@ export async function siblingAlignmentFailures(
 					.slice(0, 24);
 				return `${el.tagName.toLowerCase()}${cls === "." ? "" : cls}${txt ? ` "${txt}"` : ""}`;
 			};
-			const visible = (el: Element) => {
+			const vis = (el: Element) => {
 				if (el.closest("[aria-hidden=true],[inert],.ion-page-hidden"))
 					return false;
 				const r = el.getBoundingClientRect();
@@ -509,9 +466,9 @@ export async function siblingAlignmentFailures(
 			const out: string[] = [];
 			for (const sel of containers) {
 				for (const box of document.querySelectorAll(sel)) {
-					if (!visible(box)) continue;
+					if (!vis(box)) continue;
 					const kids = [...box.children]
-						.filter(visible)
+						.filter(vis)
 						.map((el) => ({ el, r: el.getBoundingClientRect() }));
 					if (kids.length < 2) continue;
 					const rows: Array<typeof kids> = [];
@@ -528,17 +485,17 @@ export async function siblingAlignmentFailures(
 					for (const row of rows) {
 						if (row.length < 2) continue;
 						const base = row[0]!;
-						const baseMid = base.r.top + base.r.height / 2;
+						const mid = base.r.top + base.r.height / 2;
 						for (const item of row.slice(1)) {
-							const diff = Math.abs(item.r.top + item.r.height / 2 - baseMid);
+							const diff = Math.abs(item.r.top + item.r.height / 2 - mid);
 							if (diff > tolerance)
 								out.push(
 									`${sel}: midpoint drift ${diff.toFixed(1)}px (${desc(base.el)} vs ${desc(item.el)})`,
 								);
 							if (
 								sameHeight &&
-								INTERACTIVE.has(base.el.tagName) &&
-								INTERACTIVE.has(item.el.tagName) &&
+								INTER.has(base.el.tagName) &&
+								INTER.has(item.el.tagName) &&
 								Math.abs(item.r.height - base.r.height) > tolerance
 							)
 								out.push(

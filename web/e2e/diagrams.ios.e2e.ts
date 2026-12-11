@@ -1,34 +1,22 @@
-import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, ready, test } from "./fixtures.ts";
 import { mockRealtime, restoreMock } from "./helpers.ts";
 
 const REPLY = [
 	"The fixed path:",
 	"",
-	"```mermaid",
-	"flowchart LR",
-	"  A[request A] --> L{lock free?}",
-	"  B[request B] --> L",
-	"  L -- yes --> R[refresh once]",
-	"  L -- no --> W[await the same refresh]",
-	"  R --> T((token))",
-	"  W --> T",
-	"```",
+	"```mermaid\nflowchart LR\n  A[request A] --> L{lock free?}\n  B[request B] --> L\n  L -- yes --> R[refresh once]\n  R --> T((token))\n```",
 	"",
-	"```mermaid",
-	"pie title refresh time",
-	'  "network" : 70',
-	'  "lock wait" : 30',
-	"```",
+	'```mermaid\npie title refresh time\n  "network" : 70\n  "lock wait" : 30\n```',
 ].join("\n");
-
-const KINDS = ["flowchart-v2", "pie"];
 
 test.afterAll(async ({ request }) => {
 	await restoreMock(request);
 });
 
-async function diagramReply(page: Page, request: APIRequestContext) {
+test("mermaid diagrams fit the phone column under CSP while inline HTML styles remain blocked", async ({
+	page,
+	request,
+}) => {
 	const { id } = await mockRealtime(request, {
 		action: "add-agent",
 		name: "diagram-reply",
@@ -37,58 +25,37 @@ async function diagramReply(page: Page, request: APIRequestContext) {
 	});
 	await mockRealtime(request, { action: "transcript", id: id!, text: REPLY });
 	await ready(page);
-	await page.evaluate((id) => {
-		location.hash = `#/a/${encodeURIComponent(id)}`;
-	}, id);
+	await page.evaluate((a) => {
+		location.hash = `#/a/${encodeURIComponent(a)}`;
+	}, id!);
 	const turn = page.locator(".ds-turn--assistant", {
 		hasText: "The fixed path:",
 	});
-	const blocks = turn.locator('[data-streamdown="mermaid-block"]');
-	for (const [i, kind] of KINDS.entries()) {
-		const block = blocks.nth(i);
+	for (const [i, kind] of (["flowchart-v2", "pie"] as const).entries()) {
+		const block = turn.locator('[data-streamdown="mermaid-block"]').nth(i);
 		await block.scrollIntoViewIfNeeded();
-		await expect(
-			block.locator(`svg[aria-roledescription="${kind}"]`),
-		).toBeVisible({ timeout: 15_000 });
-	}
-	return turn;
-}
-
-test("a flowchart and a pie render at the column's width with no stray refused style (phone)", async ({
-	page,
-	request,
-}) => {
-	const turn = await diagramReply(page, request);
-	for (const kind of KINDS) {
-		const fit = await turn
-			.locator(`svg[aria-roledescription="${kind}"]`)
-			.evaluate((el) => {
-				const frame = el.closest('[data-streamdown="mermaid"]')!;
-				const pad = Number.parseFloat(getComputedStyle(frame).paddingLeft) || 0;
-				return {
-					natural: Number(el.getAttribute("width")),
-					shown: el.getBoundingClientRect().width,
-					column: frame.getBoundingClientRect().width - 2 * pad,
-					themed: document.adoptedStyleSheets.some((sheet) =>
-						Array.from(sheet.cssRules).some(
-							(r) =>
-								r instanceof CSSStyleRule &&
-								r.selectorText.startsWith(`#${el.id} `),
-						),
+		const svg = block.locator(`svg[aria-roledescription="${kind}"]`);
+		await expect(svg).toBeVisible({ timeout: 15_000 });
+		const fit = await svg.evaluate((el) => {
+			const frame = el.closest('[data-streamdown="mermaid"]')!;
+			const pad = Number.parseFloat(getComputedStyle(frame).paddingLeft) || 0;
+			return {
+				natural: Number(el.getAttribute("width")),
+				shown: el.getBoundingClientRect().width,
+				column: frame.getBoundingClientRect().width - 2 * pad,
+				themed: document.adoptedStyleSheets.some((sheet) =>
+					Array.from(sheet.cssRules).some(
+						(r) =>
+							r instanceof CSSStyleRule &&
+							r.selectorText.startsWith(`#${el.id} `),
 					),
-				};
-			});
+				),
+			};
+		});
 		expect(fit.themed, kind).toBe(true);
 		expect(fit.natural, kind).toBeGreaterThan(fit.column);
 		expect(Math.abs(fit.shown - fit.column), kind).toBeLessThan(2);
 	}
-});
-
-test("an inline style from app code still fails, next to Mermaid's (phone)", async ({
-	page,
-	request,
-}) => {
-	await diagramReply(page, request);
 	await page.evaluate(() => {
 		const el = document.createElement("div");
 		el.innerHTML = '<span style="color: red">x</span>';

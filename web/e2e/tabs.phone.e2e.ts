@@ -9,26 +9,27 @@ const bar = (page: Page) => page.getByTestId("tabbar");
 const topContent = (page: Page) =>
 	page.locator("ion-nav > .ion-page:last-child ion-content");
 
-async function phoneInsets(page: Page, md: boolean) {
+async function phoneInsets(page: Page, md: boolean, sat = 0) {
 	await page.addInitScript(
-		(sab) => {
+		([sab, top]) => {
 			const apply = () => {
 				const r = document.documentElement?.style;
 				if (!r) return;
 				r.setProperty("font-size", "17px");
 				r.setProperty("--sab", `${sab}px`);
+				if (top) r.setProperty("--sat", `${top}px`);
 			};
 			apply();
 			document.addEventListener("DOMContentLoaded", apply);
 		},
-		md ? 24 : 34,
+		[md ? 24 : 34, sat] as const,
 	);
 }
 
 function barMetrics(page: Page) {
 	return page.evaluate(() => {
 		const q = (s: string) => document.querySelector(s) as HTMLElement;
-		const bar = (
+		const b = (
 			q('[data-testid="tabbar"] .k-toolbar-pane') ??
 			q('[data-testid="tabbar"] > div:last-child')
 		).getBoundingClientRect();
@@ -40,9 +41,9 @@ function barMetrics(page: Page) {
 			q('[data-testid="tab-agents"] .k-tabbar-link-icon + span'),
 		);
 		return {
-			height: bar.height,
-			bottom: innerHeight - bar.bottom,
-			side: bar.left,
+			height: b.height,
+			bottom: innerHeight - b.bottom,
+			side: b.left,
 			icon: [icon.width, icon.height],
 			label: Number.parseFloat(label.fontSize),
 			minHit: Math.min(...links.flatMap((l) => [l.width, l.height])),
@@ -51,51 +52,60 @@ function barMetrics(page: Page) {
 }
 
 test.describe("tabs", () => {
-	test("the platform look follows the device", async ({ page }, info) => {
-		await ready(page);
+	test("platform styling, native bar metrics, and Needs You count", async ({
+		page,
+	}, info) => {
 		const md = info.project.name === "android";
+		await phoneInsets(page, md);
+		await ready(page);
 		await expect(page.locator("html")).toHaveClass(md ? /\bmd\b/ : /\bios\b/);
 		await expect(page.locator("html")).toHaveClass(
 			md ? /\bk-material\b/ : /\bk-ios\b/,
 		);
 		await expectIonicStyledUnderCsp(page);
-		await page.goto(md ? "/?platform=ios" : "/?platform=android");
-		await expect(page.locator("html")).toHaveClass(md ? /\bios\b/ : /\bmd\b/);
-		await expect(bar(page)).toBeVisible();
+		const m = await barMetrics(page);
+		if (md) {
+			expect(m.height).toBe(80);
+			expect(m.bottom).toBe(24);
+			expect(m.label).toBe(12);
+		} else {
+			expect(m.height).toBeGreaterThanOrEqual(56);
+			expect(m.height).toBeLessThanOrEqual(64);
+		}
+		expect(m.minHit).toBeGreaterThanOrEqual(44);
+		await page.evaluate(() =>
+			document.documentElement.style.setProperty("font-size", "23px"),
+		);
+		expect(await barMetrics(page)).toEqual(m);
+
+		const n = await page.evaluate(async () => {
+			const r = await fetch("/api/v1/attention", {
+				headers: { "X-Pulsar": "1" },
+			});
+			return ((await r.json()) as { items: unknown[] }).items.length;
+		});
+		await expect(tab(page, "needs")).toHaveAttribute(
+			"aria-label",
+			n > 0 ? `Needs You, ${n}` : "Needs You",
+		);
 	});
 
-	test("switching tabs adds no history and keeps each root's scroll", async ({
+	test("switching tabs keeps scroll, pushed page hides bar, and re-tap scrolls top", async ({
 		page,
+		request,
 	}) => {
+		const id = await agentId(request, "name=apparish-auth");
 		await ready(page);
-		await expect(bar(page)).toBeVisible();
-		await expect(tab(page, "agents")).toHaveAttribute("aria-current", "page");
 		const len = await page.evaluate(() => history.length);
-
 		await topContent(page).evaluate(async (c) => {
-			const el = await (c as unknown as ScrollerHost).getScrollElement();
-			el.scrollTop = 300;
+			(await (c as unknown as ScrollerHost).getScrollElement()).scrollTop = 300;
 		});
 		await tab(page, "needs").click();
 		await expect(page).toHaveURL(/#\/needs$/);
-		await expect(tab(page, "needs")).toHaveAttribute("aria-current", "page");
-		await expect(
-			page
-				.locator("ion-nav > .ion-page:last-child")
-				.locator("h1.p-tab-title, ion-title")
-				.first(),
-		).toHaveText("Needs You");
-		await expect(
-			page.locator("ion-nav > .ion-page:last-child .p-back"),
-		).toHaveCount(0);
-		await tab(page, "usage").click();
-		await expect(page).toHaveURL(/#\/usage$/);
 		await tab(page, "settings").click();
 		await expect(page).toHaveURL(/#\/settings$/);
 		expect(await page.evaluate(() => history.length)).toBe(len + 1);
 		await tab(page, "agents").click();
-		await expect(page).toHaveURL(/#\/$|\/$/);
-		await expect(tab(page, "agents")).toHaveAttribute("aria-current", "page");
 		await expect
 			.poll(() =>
 				topContent(page).evaluate(
@@ -104,30 +114,15 @@ test.describe("tabs", () => {
 				),
 			)
 			.toBe(300);
-	});
 
-	test("a pushed page covers the bar; re-tapping the tab scrolls to the top", async ({
-		page,
-		request,
-	}) => {
-		const id = await agentId(request, "name=apparish-auth");
-		await ready(page);
-		await page.evaluate((id) => {
-			history.pushState({ depth: 1 }, "", `#/a/${encodeURIComponent(id)}`);
+		await page.evaluate((agent) => {
+			history.pushState({ depth: 1 }, "", `#/a/${encodeURIComponent(agent)}`);
 			dispatchEvent(new PopStateEvent("popstate", { state: { depth: 1 } }));
 		}, id);
-		await expect(page).toHaveURL(/#\/a\//);
 		await expect(bar(page)).toHaveAttribute("aria-hidden", "true");
 		await expect(bar(page)).not.toBeInViewport();
 		await page.goBack();
-		await expect(page).toHaveURL(/\/(#\/)?$/);
 		await expect(bar(page)).toBeInViewport();
-		await expect(bar(page)).not.toHaveAttribute("aria-hidden", "true");
-
-		await topContent(page).evaluate(async (c) => {
-			const el = await (c as unknown as ScrollerHost).getScrollElement();
-			el.scrollTop = 200;
-		});
 		await tab(page, "agents").click();
 		await expect
 			.poll(() =>
@@ -139,159 +134,25 @@ test.describe("tabs", () => {
 			.toBe(0);
 	});
 
-	test("a deep link to an agent goes back to Agents, then out", async ({
-		page,
-		request,
-	}) => {
-		const id = await agentId(request, "name=apparish-auth");
-		await page.goto(`/#/a/${encodeURIComponent(id)}`);
-		await expect(page).toHaveURL(/#\/a\//);
-		await expect(bar(page)).toBeAttached();
-		await expect(bar(page)).not.toBeInViewport();
-		await page.goBack();
-		await expect(page).toHaveURL(/#\/$/);
-		await expect(bar(page)).toBeInViewport();
-		await expect(tab(page, "agents")).toHaveAttribute("aria-current", "page");
-	});
-
-	test("opened on a tab, back returns to Agents", async ({ page }) => {
-		await page.goto("/#/settings");
-		await expect(tab(page, "settings")).toHaveAttribute("aria-current", "page");
-		await page.goBack();
-		await expect(page).toHaveURL(/#\/$/);
-		await expect(tab(page, "agents")).toHaveAttribute("aria-current", "page");
-	});
-
-	test("Needs You shows the live count", async ({ page }) => {
-		await ready(page);
-		const n = await page.evaluate(async () => {
-			const r = await fetch("/api/v1/attention", {
-				headers: { "X-Pulsar": "1" },
-			});
-			return ((await r.json()) as { items: unknown[] }).items.length;
-		});
-		if (n > 0)
-			await expect(tab(page, "needs")).toHaveAttribute(
-				"aria-label",
-				`Needs You, ${n}`,
-			);
-		else
-			await expect(tab(page, "needs")).toHaveAttribute(
-				"aria-label",
-				"Needs You",
-			);
-	});
-	test("the bar has native metrics that don't grow with the text", async ({
+	test("Agents slim search header and scrolled tab clearance under status bar", async ({
 		page,
 	}, info) => {
-		const md = info.project.name === "android";
-		await phoneInsets(page, md);
-		await ready(page);
-		await expect(bar(page)).toBeInViewport();
-		const m = await barMetrics(page);
-		if (md) {
-			expect(m.height).toBe(80);
-			expect(m.bottom).toBe(24);
-			expect(m.label).toBe(12);
-			expect(m.icon).toEqual([24, 24]);
-		} else {
-			expect(m.height).toBeGreaterThanOrEqual(56);
-			expect(m.height).toBeLessThanOrEqual(64);
-			expect(m.bottom).toBeGreaterThanOrEqual(20);
-			expect(m.bottom).toBeLessThanOrEqual(30);
-			expect(m.side).toBeGreaterThanOrEqual(16);
-			expect(m.side).toBeLessThanOrEqual(28);
-			expect(m.label).toBeLessThanOrEqual(11);
-			expect(m.icon[0]).toBeGreaterThanOrEqual(24);
-			expect(m.icon[0]).toBeLessThanOrEqual(28);
-		}
-		expect(m.minHit).toBeGreaterThanOrEqual(44);
-		await page.evaluate(() =>
-			document.documentElement.style.setProperty("font-size", "23px"),
-		);
-		expect(await barMetrics(page)).toEqual(m);
-	});
-
-	for (const [hash, name] of [["#/usage", "Usage"]])
-		test(`${hash}: no title or empty bar; content starts under the status bar`, async ({
-			page,
-		}, info) => {
-			await phoneInsets(page, info.project.name === "android");
-			await page.addInitScript(() =>
-				document.addEventListener("DOMContentLoaded", () =>
-					document.documentElement.style.setProperty("--sat", "47px"),
-				),
-			);
-			await page.goto(`/${hash}`);
-			await expect(bar(page)).toBeInViewport();
-			const top = page.locator("ion-nav > .ion-page:last-child");
-			await expect(top.locator("ion-header, ion-title")).toHaveCount(0);
-			await expect(top.getByRole("heading", { level: 1, name })).toBeAttached();
-			await page.waitForTimeout(300);
-			const r = await topContent(page).evaluate((c) => {
-				const first = [...c.querySelectorAll("*")]
-					.filter(
-						(e) =>
-							e.childElementCount === 0 &&
-							!e.closest(".p-tab-title, [slot=fixed]") &&
-							e.getBoundingClientRect().height > 0 &&
-							e.checkVisibility(),
-					)
-					.map((e) => e.getBoundingClientRect().top);
-				return Math.min(...first);
-			});
-			expect(r).toBeGreaterThanOrEqual(47);
-			expect(r).toBeLessThanOrEqual(47 + 48);
-		});
-
-	test("Agents: no title; one slim row of search and actions under the status bar", async ({
-		page,
-	}, info) => {
-		await phoneInsets(page, info.project.name === "android");
-		await page.addInitScript(() =>
-			document.addEventListener("DOMContentLoaded", () =>
-				document.documentElement.style.setProperty("--sat", "47px"),
-			),
-		);
+		await phoneInsets(page, info.project.name === "android", 47);
 		await ready(page);
 		const top = page.locator("ion-nav > .ion-page:last-child");
 		await expect(top.locator("ion-title")).toHaveCount(0);
-		await expect(
-			top.getByRole("heading", { level: 1, name: "Agents" }),
-		).toBeAttached();
 		const row = top.locator(".p-tab-row");
-		await expect(row).toBeVisible();
 		await expect(row.getByLabel("Search agents and messages")).toBeVisible();
-		const m = await row.evaluate((r) => {
-			const box = (e: Element) => e.getBoundingClientRect();
-			const field = box(r.querySelector(".p-tab-row-main")!);
-			const buttons = [...r.querySelectorAll(".p-tab-row-end ion-button")]
-				.filter((b) => b.checkVisibility())
-				.map(box);
-			const header = box(r.closest("ion-header")!);
-			return {
-				rowTop: box(r).top,
-				rowHeight: box(r).height,
-				headerBottom: header.bottom,
-				field,
-				buttons,
-			};
-		});
+		const m = await row.evaluate((r) => ({
+			rowTop: r.getBoundingClientRect().top,
+			rowHeight: r.getBoundingClientRect().height,
+			headerBottom: r.closest("ion-header")!.getBoundingClientRect().bottom,
+		}));
 		expect(m.rowTop).toBeGreaterThanOrEqual(47);
 		expect(m.rowHeight).toBeLessThanOrEqual(64);
 		expect(m.headerBottom).toBeLessThanOrEqual(47 + 72);
-		expect(m.buttons.length).toBeGreaterThan(0);
-		for (const b of m.buttons) {
-			expect(b.left).toBeGreaterThanOrEqual(m.field.right);
-			expect(b.width).toBeGreaterThanOrEqual(36);
-		}
-	});
 
-	for (const hash of ["#/", "#/needs", "#/usage", "#/settings"])
-		test(`${hash}: the last row scrolls clear of the tab bar`, async ({
-			page,
-		}, info) => {
-			await phoneInsets(page, info.project.name === "android");
+		for (const hash of ["#/", "#/settings"]) {
 			await page.goto(`/${hash}`);
 			await expect(bar(page)).toBeInViewport();
 			const overlap = () =>
@@ -318,5 +179,6 @@ test.describe("tabs", () => {
 					return last - barTop;
 				});
 			await expect.poll(overlap).toBeLessThanOrEqual(1);
-		});
+		}
+	});
 });

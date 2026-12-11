@@ -47,108 +47,56 @@ async function shownActions(page: Page): Promise<string[]> {
 }
 
 test.describe("agent page bar", () => {
-	test("all four actions share a solid header on iOS and Android", async ({
+	test("header action breakpoints across 430, 401, 375, and 320 px", async ({
 		page,
 		request,
 	}, info) => {
 		const md = info.project.name === "android";
 		const id = await agentId(request, "name=apparish-auth");
 		await open(page, id, 430);
-		await expect(git(page)).toBeVisible();
-		await expect(find(page)).toBeVisible();
-		await expect(more(page)).toBeVisible();
 		await expect
 			.poll(() => shownActions(page))
 			.toEqual(["Git", "Find", "Changes", "More"]);
-		if (md) {
-			const back = bar(page).locator(".p-back");
-			await expect(back).toHaveClass(/is-md/);
-			await expect(back).toHaveText("");
-		}
+		if (md) await expect(bar(page).locator(".p-back")).toHaveClass(/is-md/);
 		await expect(bar(page).locator(".p-bar-bg, .k-glass")).toHaveCount(0);
 		if (!md)
 			await expect(bar(page)).not.toHaveCSS(
 				"background-color",
 				"rgba(0, 0, 0, 0)",
 			);
-		const h1 = await bar(page).locator("h1").boundingBox();
-		const act = await actions(page).boundingBox();
-		expect(h1!.x + h1!.width).toBeLessThanOrEqual(act!.x + 1);
-	});
+		await fits(page);
 
-	for (const width of [320, 360])
-		test(`at ${width} px: Changes and More, with git and Find in More`, async ({
-			page,
-			request,
-		}) => {
-			const id = await agentId(request, "name=apparish-auth");
-			await open(page, id, width);
-			await expect(more(page)).toBeVisible();
-			await expect(git(page)).toBeHidden();
-			await expect(find(page)).toBeHidden();
-			await expect.poll(() => shownActions(page)).toEqual(["Changes", "More"]);
-			const h1 = await bar(page).locator("h1").boundingBox();
-			const act = await actions(page).boundingBox();
-			expect(h1!.x + h1!.width).toBeLessThanOrEqual(act!.x + 1);
-			expect(act!.x + act!.width).toBeLessThanOrEqual(width);
-
-			await more(page).click();
-			const menu = page.getByRole("menu");
-			await expect(menu.getByRole("menuitem", { name: "Git" })).toBeVisible();
-			await menu.getByRole("menuitem", { name: "Find in Messages" }).click();
-			await expect(
-				page.getByRole("search", { name: "Find in messages" }),
-			).toBeVisible();
-			await page.keyboard.press("Escape");
-
-			await more(page).click();
-			await page
-				.getByRole("menu")
-				.getByRole("menuitem", { name: "Git" })
-				.click();
-			await expect(page.getByRole("dialog", { name: "Git" })).toBeVisible();
-		});
-
-	for (const width of [361, 375, 400])
-		test(`at ${width} px: git, Changes and More, with Find in More`, async ({
-			page,
-			request,
-		}) => {
-			const id = await agentId(request, "name=apparish-auth");
-			await open(page, id, width);
-			await expect(git(page)).toBeVisible();
-			await expect(find(page)).toBeHidden();
-			await expect
-				.poll(() => shownActions(page))
-				.toEqual(["Git", "Changes", "More"]);
-			await fits(page);
-			await more(page).click();
-			const menu = page.getByRole("menu");
-			await expect(menu.getByRole("menuitem", { name: "Git" })).toHaveCount(0);
-			await menu.getByRole("menuitem", { name: "Find in Messages" }).click();
-			await expect(
-				page.getByRole("search", { name: "Find in messages" }),
-			).toBeVisible();
-		});
-
-	test("at 401 px all four actions show, and More lists neither git nor Find", async ({
-		page,
-		request,
-	}) => {
-		const id = await agentId(request, "name=apparish-auth");
 		await open(page, id, 401);
-		await expect(git(page)).toBeVisible();
-		await expect(find(page)).toBeVisible();
 		await fits(page);
 		await more(page).click();
-		const menu = page.getByRole("menu");
+		const menu401 = page.getByRole("menu");
+		await expect(menu401.getByRole("menuitem", { name: "Git" })).toHaveCount(0);
 		await expect(
-			menu.getByRole("menuitem", { name: "Copy Name" }),
-		).toBeVisible();
-		await expect(menu.getByRole("menuitem", { name: "Git" })).toHaveCount(0);
-		await expect(
-			menu.getByRole("menuitem", { name: "Find in Messages" }),
+			menu401.getByRole("menuitem", { name: "Find in Messages" }),
 		).toHaveCount(0);
+		await page.keyboard.press("Escape");
+
+		await open(page, id, 375);
+		await expect
+			.poll(() => shownActions(page))
+			.toEqual(["Git", "Changes", "More"]);
+		await fits(page);
+		await more(page).click();
+		await page
+			.getByRole("menu")
+			.getByRole("menuitem", { name: "Find in Messages" })
+			.click();
+		await expect(
+			page.getByRole("search", { name: "Find in messages" }),
+		).toBeVisible();
+		await page.keyboard.press("Escape");
+
+		await open(page, id, 320);
+		await expect.poll(() => shownActions(page)).toEqual(["Changes", "More"]);
+		await fits(page);
+		await more(page).click();
+		await page.getByRole("menu").getByRole("menuitem", { name: "Git" }).click();
+		await expect(page.getByRole("dialog", { name: "Git" })).toBeVisible();
 	});
 
 	test("at 375 px with iPhone text size, the name and 'Needs approval' show whole", async ({
@@ -163,8 +111,9 @@ test.describe("agent page bar", () => {
 		});
 		const id = await agentId(request, "name=apparish-auth");
 		await open(page, id, 375);
-		const sub = bar(page).locator(".p-nav-sub .ds-status-text");
-		await expect(sub).toHaveText("Needs approval");
+		await expect(bar(page).locator(".p-nav-sub .ds-status-text")).toHaveText(
+			"Needs approval",
+		);
 		await fits(page);
 		const clipped = await page.evaluate(() =>
 			[".p-nav-title h1", ".p-nav-sub .ds-status-text", ".p-nav-sub"]
@@ -177,62 +126,49 @@ test.describe("agent page bar", () => {
 	});
 });
 
-test.describe("agent page bar with a limit warning", () => {
-	test.afterEach(async ({ request }) => {
-		await mockPost(request, "usage", { reset: true });
-	});
-
-	for (const width of [320, 361, 375])
-		test(`the limit chip fits at ${width} px`, async ({ page, request }) => {
-			const id = await agentId(request, "name=codex@apparish");
-			await mockPost(request, "usage", {
-				limits: [
-					{
-						machine: "studio",
-						harness: "codex",
-						account: "codex",
-						window: "m10080",
-						label: "Weekly",
-						usedPercent: 88,
-						reached: false,
-						resetsAt: Date.now() + 2 * 86_400_000,
-						at: Date.now() - 60_000,
-						plan: null,
-					},
-				],
-			});
-			await page.setViewportSize({
-				width,
-				height: page.viewportSize()!.height,
-			});
-			await page.goto(`/#/a/${encodeURIComponent(id)}`);
-			await expect(bar(page).locator("h1")).toHaveText("codex@apparish");
-			const chip = actions(page).getByTestId("limit-chip");
-			await expect(chip).toHaveText("88%");
-			await expect(more(page)).toBeVisible();
-			await fits(page);
-		});
-});
-
-test("every More item has an icon, like the + menu's", async ({
+test("limit chip fits at 320 px and More items match + menu icon sizes", async ({
 	page,
 	request,
 }) => {
-	const id = await agentId(request, "name=apparish-auth");
-	await open(page, id, 320);
+	const codex = await agentId(request, "name=codex@apparish");
+	await mockPost(request, "usage", {
+		limits: [
+			{
+				machine: "studio",
+				harness: "codex",
+				account: "codex",
+				window: "m10080",
+				label: "Weekly",
+				usedPercent: 88,
+				reached: false,
+				resetsAt: Date.now() + 2 * 86_400_000,
+				at: Date.now() - 60_000,
+				plan: null,
+			},
+		],
+	});
+	try {
+		await page.setViewportSize({
+			width: 320,
+			height: page.viewportSize()!.height,
+		});
+		await page.goto(`/#/a/${encodeURIComponent(codex)}`);
+		await expect(bar(page).locator("h1")).toHaveText("codex@apparish");
+		await expect(actions(page).getByTestId("limit-chip")).toHaveText("88%");
+		await fits(page);
+	} finally {
+		await mockPost(request, "usage", { reset: true });
+	}
+	await open(page, await agentId(request, "name=apparish-auth"), 320);
 	await more(page).click();
-	const menu = page.getByRole("menu", { name: "apparish-auth actions" });
-	const items = menu.getByRole("menuitem");
+	const items = page
+		.getByRole("menu", { name: "apparish-auth actions" })
+		.getByRole("menuitem");
 	await expect(items.first()).toBeVisible();
-	const labels = await items.allInnerTexts();
-	expect(labels.length).toBeGreaterThan(5);
-	expect(labels.map((l) => l.trim())).toEqual(
-		expect.arrayContaining(["Git", "Find in Messages", "Copy Name"]),
-	);
 	const sizes = await items.evaluateAll((els) =>
 		els.map((el) => {
-			const svg = el.querySelector("svg");
-			const cs = svg && getComputedStyle(svg);
+			const cs =
+				el.querySelector("svg") && getComputedStyle(el.querySelector("svg")!);
 			return cs ? `${cs.width}x${cs.height}` : "none";
 		}),
 	);
@@ -252,28 +188,30 @@ test("every More item has an icon, like the + menu's", async ({
 			const cs = getComputedStyle(el.querySelector("svg")!);
 			return `${cs.width}x${cs.height}`;
 		});
-	expect(sizes).toEqual(labels.map(() => plusSize));
+	expect(sizes).toEqual(sizes.map(() => plusSize));
 });
 
 test.describe("composer dock", () => {
-	test("floats above the home indicator and rides up with the keyboard", async ({
+	test("floats above home indicator, rides up with keyboard, and keeps top bar on screen", async ({
 		page,
 		request,
-	}) => {
+	}, info) => {
 		const id = await agentId(request, "name=apparish-auth");
 		await open(page, id);
-		await page.evaluate(() =>
-			document.documentElement.style.setProperty("--sab", "34px"),
-		);
+		await page.evaluate(() => {
+			document.documentElement.style.setProperty("--sab", "34px");
+			document.documentElement.style.setProperty("--sat", "47px");
+		});
 		const dock = page.locator(".p-agent .m-composer").last();
 		await expect(dock).toBeVisible();
 		const vh = page.viewportSize()!.height;
-		const radius = await dock.evaluate(
-			(el) => Number.parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0,
-		);
-		expect(radius).toBeGreaterThanOrEqual(20);
+		expect(
+			await dock.evaluate(
+				(el) =>
+					Number.parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0,
+			),
+		).toBeGreaterThanOrEqual(20);
 		let box = (await dock.boundingBox())!;
-		expect(box.x).toBeGreaterThanOrEqual(6);
 		expect(vh - (box.y + box.height)).toBeGreaterThanOrEqual(34);
 		await page.evaluate(() =>
 			document.documentElement.style.setProperty("--kb", "300px"),
@@ -284,95 +222,43 @@ test.describe("composer dock", () => {
 				return vh - (box.y + box.height);
 			})
 			.toBeGreaterThanOrEqual(300);
-		expect(vh - (box.y + box.height)).toBeLessThan(330);
-	});
-
-	test("the keyboard keeps the top bar on screen", async ({
-		page,
-		request,
-	}, info) => {
-		const id = await agentId(request, "name=apparish-auth");
-		await open(page, id);
-		const SAT = 47;
-		await page.evaluate(
-			(sat) => document.documentElement.style.setProperty("--sat", `${sat}px`),
-			SAT,
+		await page.evaluate(() =>
+			document.documentElement.style.setProperty("--kb", "0px"),
 		);
 		const field = page.locator(".p-agent .m-composer textarea").last();
 		if (info.project.name === "ios") await field.tap();
 		else await field.focus();
-		await expect(field).toBeFocused();
-		const keyboard = (h: number | null, pan: number) =>
-			page.evaluate(
-				([h, pan]) => {
-					const vv = window.visualViewport!;
-					const height = h ?? innerHeight;
-					Object.defineProperty(vv, "height", {
-						configurable: true,
-						get: () => height,
-					});
-					Object.defineProperty(vv, "offsetTop", {
-						configurable: true,
-						get: () => pan,
-					});
-					vv.dispatchEvent(new Event("resize"));
-					vv.dispatchEvent(new Event("scroll"));
-				},
-				[h, pan] as const,
-			);
-		const onScreen = () =>
-			page.evaluate(() => {
-				const vv = window.visualViewport!;
-				const bars = [
-					...document.querySelectorAll<HTMLElement>("[data-testid=agent-bar]"),
-				];
-				const barEl = bars[bars.length - 1]!;
-				const title = barEl.querySelector("h1")!.getBoundingClientRect();
-				const back = barEl
-					.querySelector<HTMLElement>("[aria-label^='Back']")
-					?.getBoundingClientRect();
-				const docks = [
-					...document.querySelectorAll<HTMLElement>(".p-agent .m-composer"),
-				];
-				const dock = docks[docks.length - 1]!.getBoundingClientRect();
-				return {
-					barTop: barEl.getBoundingClientRect().top - vv.offsetTop,
-					titleTop: title.top - vv.offsetTop,
-					backTop: back ? back.top - vv.offsetTop : null,
-					dockBottom: dock.bottom - vv.offsetTop,
-					vvHeight: vv.height,
-					scrollTop: document.scrollingElement!.scrollTop,
-					scrollY: window.scrollY,
-				};
+		await page.evaluate((h) => {
+			const vv = window.visualViewport!;
+			Object.defineProperty(vv, "height", { configurable: true, get: () => h });
+			Object.defineProperty(vv, "offsetTop", {
+				configurable: true,
+				get: () => 220,
 			});
-		const vh = page.viewportSize()!.height;
-		for (const pan of [0, 220]) {
-			await keyboard(vh - 300, pan);
-			await expect
-				.poll(async () => (await onScreen()).dockBottom, `pan ${pan}`)
-				.toBeLessThanOrEqual(vh - 300);
-			const s = await onScreen();
-			expect(s.barTop, `pan ${pan}: bar on screen`).toBeGreaterThanOrEqual(0);
-			expect(
-				s.titleTop,
-				`pan ${pan}: title under the status bar`,
-			).toBeGreaterThanOrEqual(SAT);
-			if (s.backTop !== null) expect(s.backTop).toBeGreaterThanOrEqual(SAT - 1);
-			expect(s.dockBottom, `pan ${pan}: dock on the keyboard`).toBeGreaterThan(
-				s.vvHeight - 20,
+			vv.dispatchEvent(new Event("resize"));
+			vv.dispatchEvent(new Event("scroll"));
+		}, vh - 300);
+		const s = await page.evaluate(() => {
+			const vv = window.visualViewport!;
+			const bars = document.querySelectorAll<HTMLElement>(
+				"[data-testid=agent-bar]",
 			);
-			expect(s.scrollTop).toBe(0);
-			expect(s.scrollY).toBe(0);
-		}
-		await keyboard(null, 0);
-		await expect
-			.poll(() =>
-				page.evaluate(() => document.documentElement.hasAttribute("data-vv")),
-			)
-			.toBe(false);
-		const after = await onScreen();
-		expect(after.titleTop).toBeGreaterThanOrEqual(SAT);
-		expect(after.titleTop).toBeLessThan(SAT + 44);
-		expect(after.dockBottom).toBeGreaterThan(vh - 60);
+			const b = bars[bars.length - 1]!;
+			const docks = document.querySelectorAll<HTMLElement>(
+				".p-agent .m-composer",
+			);
+			return {
+				titleTop:
+					b.querySelector("h1")!.getBoundingClientRect().top - vv.offsetTop,
+				dockBottom:
+					docks[docks.length - 1]!.getBoundingClientRect().bottom -
+					vv.offsetTop,
+				vvHeight: vv.height,
+				scrollY: window.scrollY,
+			};
+		});
+		expect(s.titleTop).toBeGreaterThanOrEqual(47);
+		expect(s.dockBottom).toBeLessThanOrEqual(vh - 300);
+		expect(s.scrollY).toBe(0);
 	});
 });

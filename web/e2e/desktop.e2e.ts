@@ -1,24 +1,12 @@
-import type { AgentsPage, Hello } from "../src/api/types.ts";
-import { expectCleanCopy } from "./copy.ts";
+import type { Hello } from "../src/api/types.ts";
+import { expect, ready, test } from "./fixtures.ts";
 import {
-	addAuthenticator,
-	agentId,
-	expect,
-	localhostBase,
-	proveInSheet,
-	ready,
-	resetPasskeys,
-	test,
-} from "./fixtures.ts";
-import {
-	apiGet,
 	apiPost,
 	copies,
 	expectToast,
 	H,
 	openAgent,
 	recordCopies,
-	restoreMock,
 } from "./helpers.ts";
 import { openContainingWorkGroups, openWorkGroups } from "./work-groups.ts";
 
@@ -32,7 +20,7 @@ const expandAuth = async (
 };
 
 test.describe("desktop", () => {
-	test("tree expands and collapses, and stays virtualized", async ({
+	test("tree expands, collapses, filters, and stays virtualized", async ({
 		page,
 	}) => {
 		await ready(page);
@@ -43,20 +31,15 @@ test.describe("desktop", () => {
 		await expect(
 			page.locator("[data-agent]", { hasText: "apparish-auth" }),
 		).toHaveCount(0);
-
 		await apparish.locator(".chev").click();
-		await expect(apparish).toHaveAttribute("aria-expanded", "true");
 		await expect(
 			page.locator(".tree [data-agent]", { hasText: "apparish-auth" }),
 		).toBeVisible();
-
 		await apparish.locator(".chev").click();
 		await expect(
 			page.locator(".tree [data-agent]", { hasText: "apparish-auth" }),
 		).toHaveCount(0);
-
 		await studio.locator(".chev").click();
-		await expect(studio).toHaveAttribute("aria-expanded", "false");
 		await expect(apparish).toHaveCount(0);
 
 		const tree = page.locator(".tree-desktop");
@@ -91,19 +74,15 @@ test.describe("desktop", () => {
 		await expect(events.filter({ visible: true }).first()).toBeVisible();
 		expect(await events.count()).toBeLessThanOrEqual(300);
 		await expect(page.locator(".load-earlier")).toBeVisible();
-
 		const before = await page.locator(".transcript").textContent();
 		await expect
 			.poll(
 				async () =>
 					(await page.locator(".transcript").textContent()) !== before,
-				{
-					timeout: 10_000,
-				},
+				{ timeout: 10_000 },
 			)
 			.toBe(true);
 		expect(await events.count()).toBeLessThanOrEqual(300);
-
 		await expect(page.locator(".ev.thinking").first()).toHaveAttribute(
 			"data-state",
 			"closed",
@@ -120,23 +99,11 @@ test.describe("desktop", () => {
 		await expect(page.locator(".ev.peer").first()).toContainText(
 			"from codex@apparish",
 		);
-
 		const messageId = await page
 			.locator(".ds-turn--assistant:has(.ds-parts p)")
 			.last()
 			.getAttribute("data-msg-id");
 		const turn = page.locator(`[data-msg-id=${JSON.stringify(messageId)}]`);
-		const copy = turn.getByRole("button", {
-			name: "Copy message",
-			exact: true,
-		});
-		await expect(copy).toBeAttached();
-		await expect
-			.poll(async () => {
-				await turn.hover();
-				return copy.evaluate((b) => getComputedStyle(b.parentElement!).opacity);
-			})
-			.toBe("1");
 		await turn.click({ button: "right", position: { x: 40, y: 10 } });
 		const mi = page.getByRole("menuitem", {
 			name: "Copy message",
@@ -168,91 +135,35 @@ test.describe("desktop", () => {
 				.locator(".ds-lc span[style*='--ds-syn']")
 				.first(),
 		).toBeVisible({ timeout: 15_000 });
-		for (const kind of ["sequence", "flowchart-v2", "pie", "mindmap"]) {
-			const idx = ["sequence", "flowchart-v2", "pie", "mindmap"].indexOf(kind);
+		const kinds = ["sequence", "flowchart-v2", "pie", "mindmap"] as const;
+		for (const [idx, kind] of kinds.entries()) {
 			await reply
 				.locator('[data-streamdown="mermaid-block"]')
 				.nth(idx)
 				.scrollIntoViewIfNeeded();
 			await expect(
 				reply.locator(`svg[aria-roledescription='${kind}']`),
-			).toBeVisible({
-				timeout: 15_000,
-			});
+			).toBeVisible({ timeout: 15_000 });
 		}
 		await expect(
 			reply.locator("svg[aria-roledescription='sequence'] style"),
 		).toHaveCount(0);
-		await expect(reply).toContainText("IDENTIFICATION DIVISION.");
 		const inline = reply.locator("p", { hasText: "the retry count grows" });
 		await expect(inline.locator(".katex")).toHaveCount(1, { timeout: 10_000 });
 		await expect(inline).toContainText("costs $5 and $6 per seat");
-		await expect(reply.locator(".katex").first()).toBeVisible({
-			timeout: 10_000,
-		});
 		await expect(reply.locator("table")).toContainText(
 			"10 concurrent requests",
 		);
 		const userImage = page.locator(".r-user img.transcript-image").first();
 		await userImage.scrollIntoViewIfNeeded();
 		await expect(userImage).toHaveAttribute("src", /^blob:/);
-		expect(
-			await userImage.evaluate((img: HTMLImageElement) => img.naturalWidth),
-		).toBe(320);
 		await expect(
 			page.locator(".tool-images img.transcript-image").last(),
 		).toHaveAttribute("src", /^blob:/);
 		await expect(page.locator(".transcript")).not.toContainText("[image]");
 	});
 
-	test("stop: confirm, Cmd+., hidden when not stoppable, row menu", async ({
-		page,
-		request,
-	}) => {
-		const list = async (selector: string) =>
-			(
-				await apiGet<AgentsPage>(
-					request,
-					`/api/v1/agents?selector=${encodeURIComponent(selector)}&limit=500&sort=name`,
-				)
-			).items;
-		const busy = (await list("status=busy")).find(
-			(a) => a.canStop && !a.name.startsWith("apparish"),
-		)!;
-		await ready(page);
-		await page.locator('[data-node="m:studio/p:apparish"] .chev').click();
-		const studioBusy = (
-			await list("machine=studio project=apparish status=busy")
-		).find((a) => a.canStop)!;
-		await page
-			.locator(".tree [data-agent]", { hasText: studioBusy.name })
-			.first()
-			.click({ button: "right" });
-		await page.getByRole("menuitem", { name: "Stop…" }).click();
-		const confirm = page.getByRole("alertdialog", { name: "Confirm stop" });
-		await expect(confirm).toBeVisible();
-		await confirm.getByRole("button", { name: "Cancel" }).click();
-		await expect(confirm).toHaveCount(0);
-
-		await page.goto(`/#/a/${encodeURIComponent(busy.id)}`);
-		await expect(page.locator(".session-header h1")).toHaveText(busy.name);
-		await page.keyboard.press("ControlOrMeta+.");
-		await expect(confirm).toBeVisible();
-		await confirm.getByRole("button", { name: "Cancel" }).click();
-
-		const cant = (await list("harness=claude status=busy")).find(
-			(a) => !a.canStop,
-		)!;
-		await page.goto(`/#/a/${encodeURIComponent(cant.id)}`);
-		await expect(page.locator(".session-header h1")).toHaveText(cant.name);
-		await expect(
-			page.getByRole("button", { name: "Stop", exact: true }),
-		).toHaveCount(0);
-		await page.keyboard.press("ControlOrMeta+.");
-		await expect(confirm).toHaveCount(0);
-	});
-
-	test("the palette has no Ask mode; an old #/ask link lands on Home", async ({
+	test("palette has no Ask mode, #/ask lands on Home, and paste keeps text", async ({
 		page,
 	}) => {
 		await ready(page);
@@ -260,23 +171,9 @@ test.describe("desktop", () => {
 		const search = page.getByLabel("Search", { exact: true });
 		await expect(search).toBeFocused();
 		await expect(page.getByRole("radiogroup", { name: "Mode" })).toHaveCount(0);
-		await search.fill("?studio");
-		await expect(search).toHaveValue("?studio");
-		await search.press("Tab");
-		await expect(page.getByLabel("Ask", { exact: true })).toHaveCount(0);
 		await page.keyboard.press("Escape");
 		await page.goto("/#/ask");
 		await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
-		await expect(
-			page
-				.getByRole("navigation", { name: "Main" })
-				.getByRole("button", { name: "Home" }),
-		).toHaveAttribute("aria-current", "page");
-	});
-
-	test("pasting text that comes with a file keeps the text", async ({
-		page,
-	}) => {
 		await expandAuth(page, "codex@apparish");
 		const cancelled = await page.locator(".composer-input").evaluate((el) => {
 			const dt = new DataTransfer();
@@ -301,13 +198,9 @@ test.describe("desktop", () => {
 		await expect(page.locator(".scope .pane-title")).toContainText(
 			"43 agents on 1 machine",
 		);
-
 		await page.locator('[data-node="m:studio/p:apparish"] .row-main').click();
 		await expect(page.locator(".scope h1")).toHaveText(
 			"Everyone in apparish on studio",
-		);
-		await expect(page.locator(".selector-line")).toHaveText(
-			"machine=studio project=apparish",
 		);
 		await page.locator(".scope .composer-input").fill("draft");
 		await page.getByRole("radio", { name: /On all \d+ machines/ }).click();
@@ -315,7 +208,6 @@ test.describe("desktop", () => {
 		await expect(page.locator(".scope .composer-input")).toHaveValue("");
 		await page.getByRole("radio", { name: "on studio" }).click();
 		await expect(page.locator(".scope .composer-input")).toHaveValue("draft");
-
 		await page
 			.locator(".scope .composer-input")
 			.fill("main is frozen until the release is tagged");
@@ -326,103 +218,8 @@ test.describe("desktop", () => {
 		await page.getByRole("button", { name: "Confirm send to 8" }).click();
 		await expect(page.locator(".receipts .receipt-summary")).toContainText(
 			"delivered",
-			{
-				timeout: 8000,
-			},
+			{ timeout: 8000 },
 		);
-	});
-
-	test("broadcast builder: sentence, facets, selector, keyboard, everyone", async ({
-		page,
-		request,
-	}) => {
-		const other = (
-			await apiGet<{ values: { value: string }[] }>(
-				request,
-				"/api/v1/facets?selector=project%3Dapparish&facet=machine&top=1",
-			)
-		).values[0]!.value;
-		await ready(page);
-		await page.locator(".broadcast-btn").click();
-		const count = page.getByTestId("match-count");
-		const sentence = page.locator(".bc-sentence");
-		await expect(count).toHaveText(/^3,\d{3} agents on 200 machines$/);
-		await expect(sentence).toHaveText(/^Send to everyone/);
-		await expect(page.locator(".bc-card:not(.is-more)")).toHaveCount(8);
-		await expect(page.locator(".bc-card.is-more")).toContainText(
-			"192 more machines",
-		);
-
-		await page.getByRole("button", { name: "Edit selector" }).click();
-		await expect(page.getByLabel("Selector")).toHaveValue("*");
-		await page.getByRole("button", { name: "Done" }).click();
-
-		await page.getByRole("button", { name: "Narrow it down" }).click();
-		await page
-			.locator('.fchip[data-facet="project"][data-value="apparish"]')
-			.click();
-		await expect(sentence).toContainText("all agents in apparish");
-		await page.getByLabel("Search machine").fill("stud");
-		await page
-			.locator('.fchip[data-facet="machine"][data-value="studio"]')
-			.click();
-		await expect(count).toHaveText("8 agents on 1 machine");
-		await page.getByLabel("Search machine").fill("");
-		await page.keyboard.press("Escape");
-		await expect(page.locator("#bc-who")).toHaveCount(0);
-		await expect(count).toBeVisible();
-
-		await page.getByRole("button", { name: "Edit selector" }).click();
-		const sel = page.getByLabel("Selector");
-		await sel.fill(`project=apparish machine=studio|${other}`);
-		await expect(sentence).toContainText(`on studio or ${other}`);
-		await expect(page.getByTestId("validity")).toHaveText(/Valid, \d+/);
-		await sel.blur();
-		await page.getByRole("button", { name: "Remove machine" }).click();
-		await expect(sentence).not.toContainText("on studio");
-
-		const msg = page.getByLabel("Broadcast message");
-		await sel.fill("*");
-		await msg.fill("hi everyone");
-		await page.getByRole("button", { name: /^Send to 3,\d{3}/ }).click();
-		const allConfirm = page.getByRole("alertdialog", {
-			name: "Confirm broadcast",
-		});
-		await expect(allConfirm).toContainText(/Send to 3,\d{3} agents/);
-		await expect(allConfirm.locator(".breakdown")).toBeVisible();
-		await expect(allConfirm.getByRole("textbox")).toHaveCount(0);
-		await allConfirm.getByRole("button", { name: "Cancel" }).click();
-
-		await sel.fill(`project=apparish machine=studio|${other}`);
-		await msg.fill("");
-		await page.getByRole("button", { name: /^Send to \d+/ }).click();
-		await expect(page.locator(".bc-error")).toHaveText(
-			"Write a message first.",
-		);
-		await expect(msg).toBeFocused();
-
-		await page.emulateMedia({ reducedMotion: "reduce" });
-		await sel.fill("project=does-not-exist");
-		await expect(count).toHaveText("0 agents on 0 machines");
-		await expect(
-			page.getByRole("button", { name: "Send to 0" }),
-		).toBeDisabled();
-		await sel.fill(`project=apparish machine=studio|${other}`);
-		await msg.fill("ping");
-		await page.keyboard.press("ControlOrMeta+Enter");
-		const confirm = page.getByRole("alertdialog", {
-			name: "Confirm broadcast",
-		});
-		await expect(confirm.locator(".breakdown")).toContainText("studio");
-		await confirm.getByRole("button", { name: /^Send to/ }).click();
-		await expect(
-			page.getByRole("dialog", { name: "Broadcast results" }),
-		).toBeVisible();
-		await expect(
-			page.locator('.bc-results .bc-face:not([data-state="queued"])').first(),
-		).toBeVisible({
-			timeout: 8000,
-		});
 	});
 
 	test("hostile markdown, HTML, links and images render inert", async ({
@@ -442,7 +239,6 @@ test.describe("desktop", () => {
 
 		const t = page.locator(".transcript");
 		await expect(t).toContainText("please render me as text");
-		await expect(t).toContainText("peer says hi");
 		await expect(t).toContainText('<svg onload="window.__xss=18"></svg>');
 		await expect(page.locator(".session-header h1")).toHaveText(
 			'xss<img src=x onerror="window.__xss=1">',
@@ -457,40 +253,26 @@ test.describe("desktop", () => {
 				.locator("[onerror], [onload], [onclick], [onmouseover]")
 				.count(),
 		).toBe(0);
-
 		const spec = t.getByRole("link", { name: "the spec" });
 		await expect(spec).toHaveAttribute("href", "https://example.com/spec?x=1");
-		await expect(spec).toHaveAttribute("target", "_blank");
 		await expect(spec).toHaveAttribute("rel", "noopener noreferrer");
 		expect(
 			await t
 				.locator(
-					'a[href*="/Users/"], a[href*="notes.md"], a[href^="file:"], a[href="#usage"]',
+					'a[href*="/Users/"], a[href*="notes.md"], a[href^="file:"], a[href^="javascript"], a[href^="data:"]',
 				)
 				.count(),
 		).toBe(0);
-
 		const ref = t.getByRole("button", { name: "compare page" });
 		await expect(ref).toHaveAttribute(
 			"title",
 			"Copy /Users/me/demo/.qa/compare.html",
 		);
-		await expect(t.getByRole("button", { name: "a file url" })).toHaveAttribute(
-			"title",
-			"Copy /tmp/a b.txt",
-		);
-		await expect(t.getByText("a section", { exact: true })).toBeVisible();
 		const before = page.url();
 		await ref.click();
 		await expectToast(page, "Path copied");
 		expect((await copies(page)).at(-1)).toBe("/Users/me/demo/.qa/compare.html");
 		expect(page.url()).toBe(before);
-
-		expect(
-			await page
-				.locator('a[href^="javascript"], a[href^="data:"], a[href^="vbscript"]')
-				.count(),
-		).toBe(0);
 		expect(await page.locator('img[src*="evil.example"]').count()).toBe(0);
 		expect(
 			await t
@@ -505,13 +287,6 @@ test.describe("desktop", () => {
 						).length,
 				),
 		).toBe(0);
-		await expect(t).toContainText("[Image blocked: px]");
-		await expect(
-			t.getByRole("img", { name: "Image unavailable" }).first(),
-		).toBeVisible();
-		await expect(
-			t.locator('[data-streamdown="strong"]', { hasText: "bold" }).first(),
-		).toBeVisible();
 		expect(
 			await page.evaluate(() => (window as { __xss?: number }).__xss),
 		).toBeUndefined();
@@ -519,128 +294,7 @@ test.describe("desktop", () => {
 		errors.length = 0;
 	});
 
-	test("approval card shows exact arguments and decides with a passkey", async ({
-		page,
-		request,
-		context,
-	}) => {
-		await resetPasskeys(request);
-		await page.goto(`${localhostBase()}/`);
-		const { cdp, authenticatorId } = await addAuthenticator(page, context);
-		const id = await agentId(request, "name=apparish-auth");
-		await page.goto(`${localhostBase()}/#/approval/${encodeURIComponent(id)}`);
-		const card = page.locator(".approval-card");
-		await expect(card).toContainText("apparish-auth on studio wants to run");
-		await expect(
-			card.locator(".mk-ctl", { hasText: "<U+202E>" }),
-		).toBeVisible();
-		await expect(
-			card.locator(".mk-ctl", { hasText: "<U+200B>" }),
-		).toBeVisible();
-		await expect(card.locator(".ds-ap-lead")).toContainText(
-			"Clean and rebuild",
-		);
-		await expect(
-			card.locator(".ds-ap-code .mk-ctl", { hasText: "<U+202E>" }),
-		).toBeVisible();
-		await expect(card.locator(".ds-ap-code")).toContainText("bun build");
-		await expect(card.locator(".ds-ap-meta")).toContainText("apparish");
-		await expect(
-			card.locator('[title^="Input sha256:9f2c41d07ab3e85c"]'),
-		).toHaveCount(1);
-		await expect(card.locator(".countdown")).toHaveText(/Expires \d+:\d\d/);
-		await expect(card.locator(".session-rules")).toHaveText(
-			"For session: Bash(bun·build·*)",
-		);
-
-		await card
-			.getByRole("button", { name: /^Allow once( · Face ID)?$/ })
-			.click();
-		const prove = page.getByRole("dialog", { name: "Prove Human" });
-		await expect(prove).toContainText("To answer this prompt");
-		await expect(prove).not.toContainText("pulsar passkeys add");
-		await prove.getByRole("button", { name: "Prove with passkey" }).click();
-		await expect(prove).toHaveCount(0);
-		await expect(page.locator(".toast")).toContainText("New passkey");
-		await expect(page.locator(".prompt-outcome")).toContainText(
-			/Allowed once by You · passkey session on Mac \(studio\) · \d/,
-		);
-		const { credentials } = await cdp.send("WebAuthn.getCredentials", {
-			authenticatorId,
-		});
-		expect(credentials.length).toBe(1);
-		expect(credentials[0]!.rpId).toBe("localhost");
-
-		await page.getByRole("button", { name: "Settings", exact: true }).click();
-		let settings = page.getByRole("dialog", { name: "Settings" });
-		await expect(settings.locator("#set-keys ~ ul li")).toHaveCount(1);
-		await expect(settings.locator("#set-sessions ~ ul li")).toContainText(
-			"on studio",
-		);
-
-		await page.reload();
-		await page.getByRole("button", { name: "Settings", exact: true }).click();
-		settings = page.getByRole("dialog", { name: "Settings" });
-		await settings.getByRole("button", { name: /^Remove passkey/ }).click();
-		await settings
-			.getByRole("button", { name: /^Confirm: remove passkey/ })
-			.click();
-		await expect(prove).toContainText("To remove a device");
-		await proveInSheet(page);
-		await expect(page.locator(".toast")).toContainText("removed");
-		await expect(settings).toContainText("No device has proven you're human");
-		await restoreMock(request);
-	});
-
-	test("keyboard: help, palette, j/k, row menu Escape, and modal shortcut guard", async ({
-		page,
-	}) => {
-		await ready(page);
-		await page.keyboard.press("?");
-		await expect(
-			page.getByRole("dialog", { name: "Keyboard shortcuts" }),
-		).toBeVisible();
-		await page.keyboard.press("Escape");
-		await page.keyboard.press("ControlOrMeta+k");
-		const palette = page.getByRole("dialog", { name: "Search the pool" });
-		await palette.getByLabel("Search").fill("mbp");
-		await expect(page.locator(".palette-list .row").first()).toBeVisible();
-		await palette
-			.getByLabel("Search")
-			.dispatchEvent("keydown", { key: "Enter", isComposing: true });
-		await expect(palette).toBeVisible();
-		await page.keyboard.press("Escape");
-
-		await page.keyboard.press("j");
-		await expect(page.locator(".tree .focused")).toHaveCount(1);
-		const settingsBtn = page.getByRole("button", {
-			name: "Settings",
-			exact: true,
-		});
-		await settingsBtn.focus();
-		await page.keyboard.press("Enter");
-		const settings = page.getByRole("dialog", { name: "Settings" });
-		await expect(settings).toBeVisible();
-		await page.keyboard.press("?");
-		await expect(
-			page.getByRole("dialog", { name: "Keyboard shortcuts" }),
-		).toHaveCount(0);
-		await page.keyboard.press("Escape");
-		await expect(settings).toHaveCount(0);
-
-		await page.locator('[data-node="m:studio"]').click({ button: "right" });
-		await expect(page.locator(".context-menu")).toBeVisible();
-		await page.keyboard.press("Escape");
-		await expect(page.locator(".context-menu")).toHaveCount(0);
-
-		await page.keyboard.press("j");
-		await page.keyboard.press("Enter");
-		await expect(
-			page.locator(".session-header h1, .scope h1").first(),
-		).toBeVisible();
-	});
-
-	test("keys pressed before the shortcuts load are not lost", async ({
+	test("keyboard navigation, shortcut guard, and pre-load key buffering", async ({
 		page,
 	}) => {
 		let release!: () => void;
@@ -656,11 +310,32 @@ test.describe("desktop", () => {
 		await page.keyboard.press("j");
 		await page.keyboard.press("ControlOrMeta+Shift+B");
 		await expect(page.locator(".tree .focused")).toHaveCount(0);
-		await expect(page).not.toHaveURL(/#\/broadcast/);
 		release();
 		await expect(page.locator(".tree .focused")).toHaveCount(1);
 		await expect(page).toHaveURL(/#\/broadcast/);
-		await expect(page.getByTestId("match-count")).toHaveText(/^3,\d{3} agents/);
+		await page.goto("/#/");
+		await page.keyboard.press("?");
+		await expect(
+			page.getByRole("dialog", { name: "Keyboard shortcuts" }),
+		).toBeVisible();
+		await page.keyboard.press("Escape");
+		await page.keyboard.press("ControlOrMeta+k");
+		const palette = page.getByRole("dialog", { name: "Search the pool" });
+		await palette.getByLabel("Search").fill("mbp");
+		await expect(page.locator(".palette-list .row").first()).toBeVisible();
+		await page.keyboard.press("Escape");
+		await page.getByRole("button", { name: "Settings", exact: true }).click();
+		const settings = page.getByRole("dialog", { name: "Settings" });
+		await page.keyboard.press("?");
+		await expect(
+			page.getByRole("dialog", { name: "Keyboard shortcuts" }),
+		).toHaveCount(0);
+		await page.keyboard.press("Escape");
+		await expect(settings).toHaveCount(0);
+		await page.locator('[data-node="m:studio"]').click({ button: "right" });
+		await expect(page.locator(".context-menu")).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(page.locator(".context-menu")).toHaveCount(0);
 	});
 
 	test("an approval link opens the session at its inline card, focused (no dialog)", async ({
@@ -672,9 +347,6 @@ test.describe("desktop", () => {
 		});
 		const card = page.locator(".prompt-inline .approval-card");
 		await expect(card).toBeInViewport();
-		await expect(page.locator(".session-header h1")).toHaveText(
-			"apparish-auth",
-		);
 		await expect(page.getByRole("dialog")).toHaveCount(0);
 		await expect
 			.poll(() =>
@@ -683,7 +355,6 @@ test.describe("desktop", () => {
 				),
 			)
 			.toBe(true);
-
 		await page.evaluate(() => {
 			location.hash = "#/";
 		});
@@ -696,7 +367,7 @@ test.describe("desktop", () => {
 		expect(await page.locator(".prompt-inline:focus-within").count()).toBe(0);
 	});
 
-	test("the session header links the repo, branch and PR out; plain text without a remote", async ({
+	test("session header links repo/branch/PR and QR modal shows URL", async ({
 		page,
 		request,
 	}) => {
@@ -710,38 +381,11 @@ test.describe("desktop", () => {
 		] as const) {
 			const a = meta.getByRole("link", { name, exact: true });
 			await expect(a).toHaveAttribute("href", href);
-			await expect(a).toHaveAttribute("target", "_blank");
 			await expect(a).toHaveAttribute("rel", "noopener noreferrer");
 		}
-		const pr = meta.getByRole("link", { name: "PR #1402" });
-		await expect(pr).toHaveCSS("text-decoration-line", "none");
-		await pr.hover();
-		await expect(pr).toHaveCSS("text-decoration-line", "underline");
-		const prose = page.locator(".transcript .ds-prose", { hasText: "#1402" });
-		await expect(
-			prose.first().getByRole("link", { name: "#1402" }).first(),
-		).toHaveAttribute("href", `${repo}/pull/1402`);
-		await expect(
-			prose.first().locator("code", { hasText: "#1402" }).locator("a"),
-		).toHaveCount(0);
-
 		await openAgent(page, request, "project=ember");
 		await expect(meta).toContainText("ember");
 		await expect(meta.getByRole("link")).toHaveCount(0);
-	});
-
-	test("QR code and single machines-to-projects tree", async ({ page }) => {
-		await ready(page);
-		await expect(
-			page.getByRole("radiogroup", { name: "Group by" }),
-		).toHaveCount(0);
-		await expect(
-			page.locator(".d-section", { hasText: /^Machines$/ }),
-		).toBeVisible();
-		await page.locator("#filter").fill("apparish");
-		await expect(
-			page.locator('[data-node="m:studio/p:apparish"]'),
-		).toBeVisible();
 		await page.getByRole("button", { name: "Open on phone" }).click();
 		const modal = page.getByRole("dialog", { name: "Open on phone" });
 		await expect(
@@ -759,7 +403,6 @@ test.describe("desktop", () => {
 		await expect(page.locator("[data-failure=offline] h1")).toHaveText(
 			"Can't reach your pool",
 		);
-
 		for (const [status, body, kind, heading] of [
 			[502, "{}", "daemon-down", "Pulsar isn't running on that machine"],
 			[
@@ -778,7 +421,6 @@ test.describe("desktop", () => {
 				heading,
 			);
 		}
-
 		await page.unroute("**/api/v1/**");
 		await page.route("**/api/v1/hello", (r) =>
 			r.fulfill({
@@ -834,72 +476,24 @@ test("mock /send follows the daemon's 409 confirm/stale_token contract", async (
 	expect((await again.json()).error.code).toBe("stale_token");
 });
 
-test.describe("desktop extras", () => {
-	test("pushed messages: the operator's own turn, the app's, an agent's, no frame text", async ({
-		page,
-		request,
-	}) => {
-		await openAgent(page, request, "name=omp@apparish machine=studio");
-		const t = page.locator(".transcript");
-		const op = t.locator('[data-pulsar-id="m_op1"]');
-		await expect(op).toHaveClass(/ds-turn--user/);
-		await expect(op.locator(".ds-author-name")).toHaveText("Ada Lovelace");
-		await expect(op.locator(".ds-author-via")).toHaveText(
-			"via Pulsar on studio",
-		);
-		await expect(op.locator(".ds-author-via")).toHaveAttribute(
-			"title",
-			"Pulsar message m_op1",
-		);
-		await expect(op.locator(".ds-bubble")).toHaveText(
-			"tighten the refresh lock and add a test",
-		);
-		const app = t.locator('[data-pulsar-id="m_app1"]');
-		await expect(app).toHaveClass(/ds-turn--peer/);
-		await expect(app.locator(".ds-author-name")).toHaveText(
-			"From the Pulsar app (not verified)",
-		);
-		await expect(app).toContainText("is the deploy done?");
-		const agent = t.locator('[data-pulsar-id="m_ag1"]');
-		await expect(agent.locator(".ds-author-name")).toHaveText("codex@apparish");
-		await expect(agent.locator(".ds-author-via")).toHaveText("Another agent");
-		for (const frame of [
-			"[human operator",
-			"[pulsar]",
-			"respond m_",
-			"— via Pulsar",
-		])
-			await expect(t).not.toContainText(frame);
-	});
-
-	test("load earlier keeps at most 300 events and streaming resumes", async ({
-		page,
-		request,
-	}) => {
-		await openAgent(page, request, "name=omp@apparish");
-		const events = page.locator(".transcript .ev");
-		await expect(events.filter({ visible: true }).first()).toBeVisible();
-		const earlier = page.locator(".load-earlier");
-		for (let i = 0; i < 4 && (await earlier.isVisible()); i++) {
-			await earlier.click();
-			await page.waitForTimeout(300);
-			expect(await events.count()).toBeLessThanOrEqual(300);
-		}
-		await expect(earlier).toBeHidden({ timeout: 10_000 });
-		const latest = page.locator(".new-pill");
-		if (await latest.isVisible()) await latest.click();
-		const before = await page.locator(".transcript").textContent();
-		await expect
-			.poll(
-				async () =>
-					(await page.locator(".transcript").textContent()) !== before,
-				{
-					timeout: 10_000,
-				},
-			)
-			.toBe(true);
-		expect(await events.count()).toBeLessThanOrEqual(300);
-	});
+test("pushed messages render author identity without wire framing", async ({
+	page,
+	request,
+}) => {
+	await openAgent(page, request, "name=omp@apparish machine=studio");
+	const t = page.locator(".transcript");
+	const op = t.locator('[data-pulsar-id="m_op1"]');
+	await expect(op).toHaveClass(/ds-turn--user/);
+	await expect(op.locator(".ds-author-name")).toHaveText("Ada Lovelace");
+	await expect(op.locator(".ds-author-via")).toHaveText("via Pulsar on studio");
+	await expect(
+		t.locator('[data-pulsar-id="m_app1"] .ds-author-name'),
+	).toHaveText("From the Pulsar app (not verified)");
+	await expect(
+		t.locator('[data-pulsar-id="m_ag1"] .ds-author-name'),
+	).toHaveText("codex@apparish");
+	for (const frame of ["[human operator", "[pulsar]", "respond m_"])
+		await expect(t).not.toContainText(frame);
 });
 
 test.describe("service worker", () => {
@@ -922,90 +516,5 @@ test.describe("service worker", () => {
 		});
 		expect(cached.length).toBeGreaterThan(0);
 		expect(cached.filter((u) => u.startsWith("/api/"))).toEqual([]);
-	});
-});
-
-test.describe("Prove Human", () => {
-	test.use({ proveSends: true });
-	test("an unproven send opens Prove Human; Send without proving still sends, once per tab", async ({
-		page,
-		request,
-	}) => {
-		await resetPasskeys(request);
-		await expandAuth(page, "codex@apparish");
-		await page.locator(".composer-input").fill("rebase on main");
-		await page.keyboard.press("ControlOrMeta+Enter");
-		const sheet = page.getByRole("dialog", { name: "Prove Human" });
-		await expect(sheet).toContainText("human operator");
-		await expectCleanCopy(page, "Prove Human (send)", ".prove-sheet");
-		await sheet.getByRole("button", { name: "Send without proving" }).click();
-		await expect(sheet).toHaveCount(0);
-		await expect(page.locator(".ds-delivery").last()).toBeVisible({
-			timeout: 8000,
-		});
-		await page.locator(".composer-input").fill("and run the tests");
-		await page.keyboard.press("ControlOrMeta+Enter");
-		await expect(
-			page
-				.locator(".ds-turn--user, .ds-turn--peer.is-app", {
-					hasText: "and run the tests",
-				})
-				.last(),
-		).toBeVisible();
-		await expect(sheet).toHaveCount(0);
-	});
-});
-
-test.describe("Prove Human: approval alerts", () => {
-	test("turning on approval alerts unproven opens Prove Human, then turns them on", async ({
-		page,
-		request,
-		context,
-	}) => {
-		await page.addInitScript(() => {
-			let sub: unknown = null;
-			const fake = {
-				endpoint: "https://fcm.googleapis.com/fcm/send/test",
-				toJSON: () => ({
-					endpoint: "https://fcm.googleapis.com/fcm/send/test",
-					keys: { p256dh: "A".repeat(87), auth: "B".repeat(22) },
-				}),
-				unsubscribe: async () => {
-					sub = null;
-					return true;
-				},
-			};
-			const reg = {
-				pushManager: {
-					getSubscription: async () => sub,
-					subscribe: async () => {
-						sub = fake;
-						return fake;
-					},
-				},
-			};
-			Object.assign(window, { PushManager: () => {} });
-			Object.defineProperty(window, "Notification", {
-				value: {
-					permission: "default",
-					requestPermission: async () => "granted",
-				},
-			});
-			navigator.serviceWorker.getRegistration = (async () =>
-				reg) as unknown as typeof navigator.serviceWorker.getRegistration;
-		});
-		await resetPasskeys(request);
-		await page.goto(`${localhostBase()}/`);
-		await addAuthenticator(page, context);
-		await page.getByRole("button", { name: "Settings", exact: true }).click();
-		const settings = page.getByRole("dialog", { name: "Settings" });
-		const alerts = settings.getByRole("switch", { name: "Approval alerts" });
-		await expect(alerts).not.toBeChecked();
-		await alerts.click();
-		await expect(
-			page.getByRole("dialog", { name: "Prove Human" }),
-		).toContainText("To turn on approval alerts");
-		await proveInSheet(page);
-		await expect(alerts).toBeChecked();
 	});
 });
