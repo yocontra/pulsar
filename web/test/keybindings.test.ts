@@ -11,41 +11,32 @@ import {
 	setBinding,
 } from "../src/lib/keybindings.ts";
 
-function installMemoryStorage() {
-	const map = new Map<string, string>();
-	const storage = {
-		getItem: (k: string) => map.get(k) ?? null,
-		setItem: (k: string, v: string) => void map.set(k, v),
-		removeItem: (k: string) => void map.delete(k),
-		clear: () => void map.clear(),
-	};
-	Object.defineProperty(globalThis, "localStorage", {
-		value: storage,
-		configurable: true,
-	});
-	return map;
-}
-
 describe("M8 keybindings registry", () => {
 	let prevStorage: PropertyDescriptor | undefined;
 	let mem: Map<string, string>;
 
 	beforeEach(() => {
 		prevStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-		mem = installMemoryStorage();
+		mem = new Map<string, string>();
+		Object.defineProperty(globalThis, "localStorage", {
+			value: {
+				getItem: (k: string) => mem.get(k) ?? null,
+				setItem: (k: string, v: string) => void mem.set(k, v),
+				removeItem: (k: string) => void mem.delete(k),
+				clear: () => void mem.clear(),
+			},
+			configurable: true,
+		});
 		resetAllBindings();
 	});
-
 	afterEach(() => {
 		resetAllBindings();
-		if (prevStorage) {
+		if (prevStorage)
 			Object.defineProperty(globalThis, "localStorage", prevStorage);
-		} else {
-			delete (globalThis as { localStorage?: unknown }).localStorage;
-		}
+		else delete (globalThis as { localStorage?: unknown }).localStorage;
 	});
 
-	test("normalizes combinations into canonical modifier order", () => {
+	test("normalization, event matching, capture, persistence, conflict clearing, and reset", () => {
 		expect(normalizeCombo(["k", "Shift", "Cmd"])).toEqual([
 			"mod",
 			"shift",
@@ -53,9 +44,7 @@ describe("M8 keybindings registry", () => {
 		]);
 		expect(normalizeCombo(["option", "alt", "n"])).toEqual(["alt", "N"]);
 		expect(normalizeCombo(["Shift"])).toEqual([]);
-	});
 
-	test("matches events including macOS Option+letter code fallback and shifted symbols", () => {
 		expect(matchesBinding({ key: "k", metaKey: true }, ["mod", "K"])).toBe(
 			true,
 		);
@@ -74,9 +63,7 @@ describe("M8 keybindings registry", () => {
 		).toBe(true);
 		expect(matchesBinding({ key: "?", shiftKey: true }, ["?"])).toBe(true);
 		expect(matchesBinding({ key: "F6" }, ["F6"])).toBe(true);
-	});
 
-	test("eventToBinding captures real combos and ignores lone modifiers", () => {
 		expect(eventToBinding({ key: "Shift", shiftKey: true })).toBeNull();
 		expect(eventToBinding({ key: "Meta", metaKey: true })).toBeNull();
 		expect(eventToBinding({ key: "m", altKey: true, shiftKey: true })).toEqual([
@@ -87,12 +74,9 @@ describe("M8 keybindings registry", () => {
 		expect(eventToBinding({ key: "Dead", code: "KeyN", altKey: true })).toEqual(
 			["alt", "N"],
 		);
-	});
 
-	test("remapping persists, clears conflicting actions, and resets cleanly", () => {
 		expect(hasCustomBindings()).toBe(false);
 		expect(bindingFor("broadcast")).toEqual(["mod", "shift", "B"]);
-
 		setBinding("broadcast", ["mod", "K"]);
 		expect(hasCustomBindings()).toBe(true);
 		expect(bindingFor("broadcast")).toEqual(["mod", "K"]);
@@ -101,10 +85,8 @@ describe("M8 keybindings registry", () => {
 			broadcast: ["mod", "K"],
 			palette: [],
 		});
-
 		resetBinding("palette");
 		expect(bindingFor("palette")).toEqual(["mod", "K"]);
-
 		resetAllBindings();
 		expect(hasCustomBindings()).toBe(false);
 		expect(mem.has(KEYBINDINGS_KEY)).toBe(false);

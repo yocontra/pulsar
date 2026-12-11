@@ -24,33 +24,32 @@ const render = (limits: LimitState[], busy: boolean, mobile = false) => {
 		<LimitNudge agentId={id} busy={busy} mobile={mobile} />,
 	);
 };
-
 afterEach(() => queryClient.removeQueries({ queryKey: ["agentUsage", id] }));
 
-describe("limit nudge", () => {
-	test("a reached limit offers a handoff when the agent is not working", () => {
+describe("limit nudge & chip", () => {
+	test("shows handoff when reached & idle, hides when busy/unreached/reset, gates chip nudge", () => {
 		const h = render([limit({})], false);
-		expect(h).toContain('data-testid="limit-nudge"');
-		expect(h).toContain("Limit reached · Hand off");
-		expect(h).toContain("reached its weekly limit");
+		expect(h).toMatch(
+			/data-testid="limit-nudge"[\s\S]*reached its weekly limit[\s\S]*Limit reached · Hand off/,
+		);
 		expect(render([limit({})], false, true)).toContain(">Hand off<");
-	});
-	test("nothing for a working agent, a limit not reached, or one already reset", () => {
 		expect(render([limit({})], true)).toBe("");
 		expect(render([limit({ reached: false, usedPercent: 99 })], false)).toBe(
 			"",
 		);
 		expect(render([limit({ resetsAt: Date.now() - 1000 })], false)).toBe("");
-	});
-	test("the limit chip offers the handoff only when asked to", () => {
+
 		queryClient.setQueryData(["agentUsage", id], { limits: [limit({})] });
-		const chip = (handoff: boolean) =>
-			renderToStaticMarkup(
-				<LimitChip agentId={id} mobile={false} handoff={handoff} />,
-			);
-		expect(chip(true)).toContain('data-testid="limit-chip"');
-		expect(chip(true)).toContain('data-testid="limit-nudge"');
-		expect(chip(false)).toContain('data-testid="limit-chip"');
-		expect(chip(false)).not.toContain("limit-nudge");
+		const on = renderToStaticMarkup(
+			<LimitChip agentId={id} mobile={false} handoff />,
+		);
+		const off = renderToStaticMarkup(
+			<LimitChip agentId={id} mobile={false} handoff={false} />,
+		);
+		expect(on).toMatch(
+			/data-testid="limit-chip"[\s\S]*data-testid="limit-nudge"/,
+		);
+		expect(off).toContain('data-testid="limit-chip"');
+		expect(off).not.toContain("limit-nudge");
 	});
 });

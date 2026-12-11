@@ -7,15 +7,16 @@ import {
 	stepContext,
 } from "../src/setup/steps.ts";
 
-function stub(status: StepStatus, result = true) {
+function stub(status: StepStatus, result = true, fail = false) {
 	const runs: string[] = [];
 	const step: SetupStep = {
 		id: "stub",
 		summary: "stub",
 		describe: "a stub step",
-		question: "Run the stub?",
+		question: "Run?",
 		status: async () => status,
 		run: async () => {
+			if (fail) throw new Error("boom\nmore");
 			runs.push("run");
 			return result;
 		},
@@ -32,39 +33,29 @@ function ctx(yes: boolean): StepContext & { lines: string[] } {
 			() => {},
 			{ node: "node", cli: "cli" },
 		),
-		log: (line) => lines.push(line),
+		log: (l) => lines.push(l),
 		lines,
 	};
 }
 
 describe("runSetupStep", () => {
-	test("a step set up on an earlier run keeps or repairs itself without asking", async () => {
+	test("runs current/stale without asking, accepts --yes, respects override, catches failure", async () => {
 		for (const status of ["current", "stale"] as const) {
 			const { step, runs } = stub(status);
 			expect(await runSetupStep(step, ctx(false))).toBe(true);
 			expect(runs).toEqual(["run"]);
 		}
-	});
+		const y = stub(null);
+		expect(await runSetupStep(y.step, ctx(true))).toBe(true);
+		expect(y.runs).toEqual(["run"]);
 
-	test("a step not set up yet asks first; --yes accepts", async () => {
-		const { step, runs } = stub(null);
-		expect(await runSetupStep(step, ctx(true))).toBe(true);
-		expect(runs).toEqual(["run"]);
-	});
-
-	test("a status passed in wins over the step's own, and failures report false", async () => {
-		const { step, runs } = stub(null, false);
+		const ov = stub(null, false);
 		const c = ctx(false);
-		expect(await runSetupStep(step, c, "current")).toBe(false);
-		expect(runs).toEqual(["run"]);
-		const broken: SetupStep = {
-			...step,
-			status: async () => "stale",
-			run: async () => {
-				throw new Error("boom\nmore");
-			},
-		};
-		expect(await runSetupStep(broken, c)).toBe(false);
+		expect(await runSetupStep(ov.step, c, "current")).toBe(false);
+		expect(ov.runs).toEqual(["run"]);
+
+		const br = stub("stale", false, true);
+		expect(await runSetupStep(br.step, c)).toBe(false);
 		expect(c.lines.at(-1)).toContain("boom");
 		expect(c.lines.at(-1)).not.toContain("more");
 	});

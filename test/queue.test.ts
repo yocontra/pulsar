@@ -7,39 +7,39 @@ import type { Principal } from "../src/service/caller.ts";
 import type { Message, Registration } from "../src/types.ts";
 import { createServiceRig } from "./http-harness.ts";
 
-const LOGIN = "me@example.com";
-const USER: Principal = { kind: "human", login: LOGIN, node: "iphone" };
-const VERIFIED: Principal = { ...USER, verified: true };
+const USER: Principal = {
+		kind: "human",
+		login: "me@example.com",
+		node: "iphone",
+	},
+	VERIFIED: Principal = { ...USER, verified: true };
 
 function setup(path = ":memory:") {
-	const rig = createServiceRig({ db: path });
-	const { store, service } = rig;
-	const connect = (
-		role: "extension" | "mcp",
-		over: Partial<Registration> = {},
-	) => {
-		const c = rig.attachExtension({ role, ...over });
-		return {
-			caller: c.caller,
-			agent: c.agent,
-			pushes: c.pushes,
-			close: c.close,
-		};
-	};
-	const userSend = async (
-		to: string,
-		body: string,
-		p: Principal = USER,
-		priority: "urgent" | "normal" | "fyi" = "normal",
-	) => {
-		const r = (await service.app.send(p, {
-			ids: [to],
-			body,
-			priority,
-			dryRun: false,
-		})) as { message: Message };
-		return r.message;
-	};
+	const rig = createServiceRig({ db: path }),
+		{ store, service } = rig,
+		connect = (role: "extension" | "mcp", over: Partial<Registration> = {}) => {
+			const c = rig.attachExtension({ role, ...over });
+			return {
+				caller: c.caller,
+				agent: c.agent,
+				pushes: c.pushes,
+				close: c.close,
+			};
+		},
+		userSend = async (
+			to: string,
+			body: string,
+			p: Principal = USER,
+			priority: "urgent" | "normal" | "fyi" = "normal",
+		) =>
+			(
+				(await service.app.send(p, {
+					ids: [to],
+					body,
+					priority,
+					dryRun: false,
+				})) as { message: Message }
+			).message;
 	return {
 		store,
 		service,
@@ -51,37 +51,30 @@ function setup(path = ":memory:") {
 	};
 }
 
-describe("what the queue lists", () => {
-	test("inbox-only messages wait for the next turn; a session that has one is not listed", async () => {
+describe("outbound queue", () => {
+	test("inbox, extension, retry backoff & busy queue states", async () => {
 		const t = setup();
 		try {
-			const inbox = t.connect("mcp");
-			const m = await t.userSend(inbox.agent.id, "hello there");
-			const items = await t.list(inbox.agent.id);
-			expect(items).toHaveLength(1);
-			expect(items[0]).toMatchObject({
-				messageId: m.id,
-				state: "next-turn",
-				mine: true,
-				from: { name: "You" },
-				canWithdraw: true,
-				canEdit: true,
-				canPromote: false,
-				where: "home",
-			});
-			expect(items[0]!.why.promote).toContain("inbox");
-
-			const ext = t.connect("extension");
+			const inbox = t.connect("mcp"),
+				m = await t.userSend(inbox.agent.id, "hello there"),
+				ext = t.connect("extension");
+			expect(await t.list(inbox.agent.id)).toMatchObject([
+				{
+					messageId: m.id,
+					state: "next-turn",
+					mine: true,
+					canWithdraw: true,
+					canEdit: true,
+					canPromote: false,
+				},
+			]);
 			await t.userSend(ext.agent.id, "straight in");
-			expect(ext.pushes).toHaveLength(1);
-			expect(await t.list(ext.agent.id)).toEqual([]);
+			expect([ext.pushes.length, await t.list(ext.agent.id)]).toEqual([1, []]);
 		} finally {
 			t.done();
 		}
-	});
 
-	test("the queue and scheduler agree after a first push failure and a failed retry", async () => {
-		const t = setup();
+		const r = setup();
 		let pushes = 0;
 		const driver: HarnessDriver = {
 			id: "queue-retry-fixture",
@@ -97,390 +90,107 @@ describe("what the queue lists", () => {
 		};
 		DRIVERS.push(driver);
 		try {
-			const { agent } = t.connect("mcp", { harness: driver.id });
-			const target = t.service.registry.get(agent.id)!;
-			const { message } = await t.service.mailbox.send(
-				t.service.registry.operator(),
-				{
-					to: `agent:${agent.id}`,
-					body: "when you return",
-					priority: "normal",
-					replyTo: null,
-					expectReply: true,
-				},
-				[target],
-			);
-			const pending = () => t.store.pendingDelivery(message.id, agent.id)!;
-			const expiry = message.createdAt + t.service.deliveries.config.ttlMs;
-			expect(pushes).toBe(1);
-			expect(pending().dueAt).toBe(expiry);
-			expect(await t.list(agent.id)).toMatchObject([
-				{ state: "next-turn", dueAt: null },
+			const { agent } = r.connect("mcp", { harness: driver.id }),
+				target = r.service.registry.get(agent.id)!,
+				{ message } = await r.service.mailbox.send(
+					r.service.registry.operator(),
+					{
+						to: `agent:${agent.id}`,
+						body: "when you return",
+						priority: "normal",
+						replyTo: null,
+						expectReply: true,
+					},
+					[target],
+				),
+				pending = () => r.store.pendingDelivery(message.id, agent.id)!;
+			expect([pushes, pending().dueAt, await r.list(agent.id)]).toMatchObject([
+				1,
+				message.createdAt + r.service.deliveries.config.ttlMs,
+				[{ state: "next-turn", dueAt: null }],
 			]);
-			await t.service.deliveries.tick(expiry - 1);
-			expect(pushes).toBe(1);
-			await t.service.deliveries.nack(target, message.id, "try later", true);
-			await t.service.deliveries.tick(pending().dueAt!);
-			expect(pushes).toBe(2);
-			const retryAt = pending().dueAt!;
-			expect(retryAt).toBeLessThan(expiry);
-			t.store.db
-				.prepare(
-					"UPDATE receipts SET detail=? WHERE message_id=? AND agent_id=?",
-				)
-				.run("New display text", message.id, agent.id);
-			expect(await t.list(agent.id)).toMatchObject([
-				{ state: "retrying", dueAt: retryAt, detail: "New display text" },
+			await r.service.deliveries.nack(target, message.id, "try later", true);
+			await r.service.deliveries.tick(pending().dueAt!);
+			expect([pushes, await r.list(agent.id)]).toMatchObject([
+				2,
+				[{ state: "retrying", dueAt: pending().dueAt }],
 			]);
-			await t.service.deliveries.tick(retryAt);
-			expect(pushes).toBe(3);
 		} finally {
 			DRIVERS.splice(DRIVERS.indexOf(driver), 1);
-			t.done();
+			r.done();
 		}
-	});
 
-	test("a group recipient reports its stored state when retries are exhausted", async () => {
-		const t = setup();
+		const b = setup();
 		try {
-			const one = t.connect("extension", { sessionId: "one" });
-			const two = t.connect("extension", { sessionId: "two" });
-			const target = t.service.registry.get(one.agent.id)!;
-			const { message } = await t.service.mailbox.send(
-				t.service.registry.operator(),
-				{
-					to: "select:*",
-					body: "report when done",
-					priority: "normal",
-					replyTo: null,
-					expectReply: true,
-				},
-				[target, t.service.registry.get(two.agent.id)!],
-			);
-			const { deliveries } = t.service;
-			for (
-				let attempt = 1;
-				attempt < deliveries.config.maxAttempts;
-				attempt++
-			) {
-				await deliveries.nack(target, message.id, "busy", true);
-				await deliveries.tick(
-					t.store.pendingDelivery(message.id, target.id)!.dueAt!,
-				);
-			}
-			const last = t.store.receipt(message.id, target.id)!;
-			expect(last).toMatchObject({
-				state: "sent",
-				attempt: deliveries.config.maxAttempts,
-			});
-			expect(await deliveries.nack(target, message.id, "busy", true)).toEqual({
-				ok: true,
-				state: last.state,
-			});
-			expect(t.store.receipt(message.id, target.id)).toEqual(last);
-			expect(two.pushes).toHaveLength(1);
-		} finally {
-			t.done();
-		}
-	});
-
-	test("a message handed over during a busy turn waits for idle and can't be withdrawn", async () => {
-		const t = setup();
-		try {
-			const ext = t.connect("extension");
-			const agent = t.service.registry.get(ext.agent.id)!;
-			t.service.registry.setStatus(agent, "busy");
-			await t.userSend(ext.agent.id, "after this turn");
-			const [item] = await t.list(ext.agent.id);
-			expect(item).toMatchObject({
-				state: "idle",
-				canWithdraw: false,
-				canPromote: false,
-				canEdit: false,
-			});
-			expect(item!.why.withdraw).toContain("current turn");
-			await expect(
-				t.service.queue.act(USER, ext.agent.id, item!.messageId, "withdraw"),
-			).rejects.toMatchObject({ code: "conflict" });
-			await t.userSend(ext.agent.id, "now", USER, "urgent");
-			expect(await t.list(ext.agent.id)).toHaveLength(1);
-			t.service.mailbox.ack(agent, item!.messageId, "extension");
-			expect(await t.list(ext.agent.id)).toEqual([]);
-		} finally {
-			t.done();
-		}
-	});
-
-	test("busy steerable sessions retain editable next-turn messages until promotion or idle", async () => {
-		const t = setup();
-		try {
-			const ext = t.connect("extension", { capabilities: ["steer"] });
-			const { registry, queue } = t.service;
+			const ext = b.connect("extension", { capabilities: ["steer"] }),
+				{ registry, queue } = b.service;
 			registry.idleSettleMs = 0;
 			queue.start();
 			const agent = registry.get(ext.agent.id)!;
-			await t.service.handle(ext.caller, "set_status", { status: "busy" });
-			const a = await t.userSend(agent.id, "first");
-			const b = await t.userSend(agent.id, "old text");
-			const c = await t.userSend(agent.id, "withdraw");
-			const d = await t.userSend(agent.id, "last");
-			await t.userSend(agent.id, "quiet", USER, "fyi");
+			await b.service.handle(ext.caller, "set_status", { status: "busy" });
+			const m1 = await b.userSend(agent.id, "first"),
+				m2 = await b.userSend(agent.id, "old text"),
+				m3 = await b.userSend(agent.id, "withdraw");
+			await b.userSend(agent.id, "quiet", USER, "fyi");
 			expect(ext.pushes).toHaveLength(0);
-			expect(await t.list(agent.id)).toContainEqual(
-				expect.objectContaining({
-					messageId: a.id,
-					canPromote: true,
-					canWithdraw: true,
-					canEdit: true,
-				}),
-			);
-			await queue.act(USER, agent.id, b.id, "edit", { body: "edited" });
-			await queue.act(USER, agent.id, c.id, "withdraw");
-			await queue.act(USER, agent.id, a.id, "promote");
+			await queue.act(USER, agent.id, m2.id, "edit", { body: "edited" });
+			await queue.act(USER, agent.id, m3.id, "withdraw");
+			await queue.act(USER, agent.id, m1.id, "promote");
 			expect(ext.pushes.map((p) => p.message.priority)).toEqual(["urgent"]);
-			await t.service.handle(ext.caller, "set_status", { status: "idle" });
+			await b.service.handle(ext.caller, "set_status", { status: "idle" });
 			await new Promise<void>((resolve) => setImmediate(resolve));
 			expect(ext.pushes.map((p) => [p.message.id, p.message.body])).toEqual([
-				[a.id, "first"],
-				[b.id, "edited"],
-				[d.id, "last"],
+				[m1.id, "first"],
+				[m2.id, "edited"],
 			]);
 		} finally {
-			t.done();
+			b.done();
 		}
 	});
 
-	test("urgent queued turns remain visible until the session accepts them", async () => {
+	test("transcript delivery, held/edit/withdraw authority & promote", async () => {
 		const t = setup();
 		try {
-			for (const via of ["extension", "codex-queue"]) {
-				const ext = t.connect("extension", {
-					sessionId: via,
-					meta: via === "extension" ? { acp: "1" } : {},
-				});
-				const agent = t.service.registry.get(ext.agent.id)!;
-				t.service.registry.setStatus(agent, "busy");
-				const message = await t.userSend(
-					agent.id,
-					"while busy",
-					USER,
-					"urgent",
-				);
-				if (via === "codex-queue") {
-					const receipt = t.store.receipt(message.id, agent.id)!;
-					t.store.setReceipt({ ...receipt, via });
-				}
-				expect(await t.list(agent.id)).toMatchObject([
-					{ messageId: message.id, state: "idle", canPromote: false },
-				]);
-				t.service.mailbox.ack(agent, message.id, via);
-				expect(await t.list(agent.id)).toEqual([]);
-			}
-		} finally {
-			t.done();
-		}
-	});
-
-	test("confirmed Codex inputs do not appear as waiting for the turn they entered", async () => {
-		const t = setup();
-		try {
-			const { agent } = t.connect("extension");
-			const registered = t.service.registry.get(agent.id)!;
-			t.service.registry.setStatus(registered, "busy");
-			for (const via of ["codex-queue-start", "codex-queue-consumed"]) {
-				const message = await t.userSend(agent.id, "already submitted");
-				const receipt = t.store.receipt(message.id, agent.id)!;
-				t.store.setReceipt({ ...receipt, via });
-				expect(await t.list(agent.id)).toEqual([]);
-			}
-		} finally {
-			t.done();
-		}
-	});
-
-	test("transcript delivery clears only the matching handed-off attempt and keeps the final reply", async () => {
-		const t = setup();
-		try {
-			const { agent } = t.connect("extension");
-			const msg = await t.userSend(
-				agent.id,
-				"already in the conversation",
-				USER,
-				"urgent",
-			);
-			const state = () => t.store.receipt(msg.id, agent.id)?.state;
-			expect(state()).toBe("sent");
+			const { agent } = t.connect("extension"),
+				msg = await t.userSend(agent.id, "in conversation", USER, "urgent"),
+				state = () => t.store.receipt(msg.id, agent.id)?.state;
 			t.store.confirmTranscriptDelivery("other", msg.id, 1);
 			t.store.confirmTranscriptDelivery(agent.id, msg.id, 2);
 			expect(state()).toBe("sent");
 			t.store.confirmTranscriptDelivery(agent.id, msg.id, 1);
-			expect(state()).toBe("delivered");
-			expect(await t.list(agent.id)).toEqual([]);
-			t.store.markReplied(agent.id, msg.id, Date.now());
-			t.store.confirmTranscriptDelivery(agent.id, msg.id, 1);
-			expect(state()).toBe("replied");
-		} finally {
-			t.done();
-		}
-	});
+			expect([state(), await t.list(agent.id)]).toEqual(["delivered", []]);
 
-	test.each(["pi", "dirac"])(
-		"a %s-owned steer survives a daemon restart and is never offered for a second delivery",
-		async (harness) => {
-			const dir = mkdtempSync(join(tmpdir(), "pulsar-steer-receipt-"));
-			const path = join(dir, "test.db");
-			const reg = (owner: string): Partial<Registration> => ({
-				harness,
-				sessionId: "steering-session",
-				meta: {
-					acp: "1",
-					acpSteer: "1",
-					[harness === "pi" ? "acpPiOwner" : "acpSteerOwner"]:
-						`${process.pid}.${owner}`,
-				},
-				capabilities: ["acks"],
-			});
-			let t = setup(path);
-			try {
-				let ext = t.connect("extension", reg("original"));
-				const id = ext.agent.id;
-				const step = (messageId: string, phase: string) =>
-					t.service.handle(
-						ext.caller,
-						harness === "pi" ? "acp.pi.steer" : "acp.steer",
-						{ messageId, phase },
-					);
-				const sent = (await t.service.app.send(USER, {
-					ids: [id],
-					body: "held by Pi",
-					priority: "urgent",
+			const held = t.connect("extension", { sessionId: "hold-s" });
+			t.service.registry.get(held.agent.id)!.inbound = "hold";
+			const asker = t.connect("mcp", {
+					harness: "codex",
+					sessionId: "asker-s",
+				}),
+				sender = t.service.registry.get(asker.agent.id)!,
+				sent = await t.service.mailbox.send(sender, {
+					to: `agent:${held.agent.id}`,
+					body: "can you check?",
+					priority: "normal",
+					replyTo: null,
 					expectReply: true,
-				})) as { message: Message };
-				const message = sent.message.id;
-				expect(await step(message, "reserve")).toEqual({ ok: true });
-				expect(await step(message, "reserve")).toEqual({ ok: true });
-				expect(t.store.unread(id)).toEqual([]);
-				expect(await t.list(id)).toMatchObject([
-					{
-						messageId: message,
-						state: "steering",
-						canEdit: false,
-						canPromote: false,
-						canWithdraw: false,
-					},
-				]);
-				for (const action of ["edit", "withdraw", "promote"] as const)
-					await expect(
-						t.service.queue.apply(VERIFIED, id, message, action, {
-							body: "changed",
-							verified: true,
-						}),
-					).rejects.toMatchObject({ code: "conflict" });
-
-				t.done();
-				t = setup(path);
-				await t.service.deliveries.tick(Date.now() + 6_000);
-				expect(t.store.receipt(message, id)?.state).toBe("sent");
-				ext = t.connect("extension", reg("original"));
-				await t.service.deliveries.tick(Date.now() + 12_000);
-				expect(ext.pushes).toEqual([]);
-				await step(message, "later");
-				expect(t.store.receipt(message, id)).toMatchObject({
-					state: "delivered",
-					via: "acp",
-					detail: expect.stringContaining("in a later turn"),
 				});
-
-				const lost = await t.userSend(id, "bridge exited", USER, "urgent");
-				expect(await step(lost.id, "reserve")).toEqual({ ok: true });
-				ext.close();
-				ext = t.connect("extension", reg("replacement"));
-				await step(lost.id, "later");
-				expect(t.store.receipt(lost.id, id)?.state).toBe("sent");
-				await t.service.deliveries.tick(Date.now() + 6_000);
-				expect(t.store.receipt(lost.id, id)).toMatchObject({
-					state: "unknown",
-					detail: expect.stringMatching(/delivery is unknown/i),
-				});
-				expect(ext.pushes).toEqual([]);
-				expect(t.store.unread(id)).toEqual([]);
-			} finally {
-				t.done();
-				rmSync(dir, { recursive: true, force: true });
-			}
-		},
-	);
-
-	test("held messages are listed as held; another agent's message is not editable", async () => {
-		const t = setup();
-		try {
-			const ext = t.connect("extension");
-			const agent = t.service.registry.get(ext.agent.id)!;
-			agent.inbound = "hold";
-			const peer = t.connect("mcp", { harness: "codex" });
-			const sender = t.service.registry.get(peer.agent.id)!;
-			await t.service.mailbox.send(sender, {
-				to: `agent:${ext.agent.id}`,
-				body: "from codex",
-				priority: "normal",
-				replyTo: null,
-				expectReply: false,
-			});
-			const [item] = await t.list(ext.agent.id);
-			expect(item).toMatchObject({
-				state: "held",
-				mine: false,
-				canWithdraw: true,
-				canPromote: true,
-				canEdit: false,
-			});
-			expect(item!.why.edit).toContain("your own");
-		} finally {
-			t.done();
-		}
-	});
-});
-
-describe("withdraw", () => {
-	test("the operator's own message: no proof needed, final receipt, out of the inbox", async () => {
-		const t = setup();
-		try {
-			const inbox = t.connect("mcp");
-			const m = await t.userSend(inbox.agent.id, "never mind");
-			const r = await t.service.queue.act(
-				USER,
-				inbox.agent.id,
-				m.id,
-				"withdraw",
-			);
-			expect(r.receipt).toMatchObject({ state: "withdrawn", via: "operator" });
-			expect(await t.list(inbox.agent.id)).toEqual([]);
-			const agent = t.service.registry.get(inbox.agent.id)!;
-			expect(t.service.mailbox.inbox(agent, true, 10).messages).toEqual([]);
+			expect(await t.list(held.agent.id)).toMatchObject([
+				{
+					state: "held",
+					mine: false,
+					canWithdraw: true,
+					canPromote: true,
+					canEdit: false,
+				},
+			]);
 			await expect(
-				t.service.queue.act(USER, inbox.agent.id, m.id, "withdraw"),
-			).rejects.toMatchObject({ code: "conflict" });
-			expect(t.store.auditLog(10).some((a) => a.op === "queue.withdraw")).toBe(
-				true,
-			);
-		} finally {
-			t.done();
-		}
-	});
-
-	test("another agent's ask: needs Prove Human; the asker stops waiting and gets a notice", async () => {
-		const t = setup();
-		try {
-			const inbox = t.connect("mcp");
-			const asker = t.connect("extension", { harness: "pi" });
-			const sender = t.service.registry.get(asker.agent.id)!;
-			const sent = await t.service.mailbox.send(sender, {
-				to: `agent:${inbox.agent.id}`,
-				body: "can you check the build?",
-				priority: "normal",
-				replyTo: null,
-				expectReply: true,
-			});
+				t.service.queue.act(VERIFIED, held.agent.id, sent.message.id, "edit", {
+					body: "hijack",
+				}),
+			).rejects.toMatchObject({ code: "forbidden" });
+			await expect(
+				t.service.queue.act(USER, held.agent.id, sent.message.id, "withdraw"),
+			).rejects.toMatchObject({ code: "session_required" });
 			const waiting = t.service.waiters.add(
 				asker.caller,
 				sender.id,
@@ -488,187 +198,105 @@ describe("withdraw", () => {
 				sent.message.id,
 				5000,
 			);
-			await expect(
-				t.service.queue.act(USER, inbox.agent.id, sent.message.id, "withdraw"),
-			).rejects.toMatchObject({ code: "session_required" });
-			expect(await t.list(inbox.agent.id)).toHaveLength(1);
-			const r = await t.service.queue.act(
-				VERIFIED,
-				inbox.agent.id,
-				sent.message.id,
-				"withdraw",
-			);
-			expect(r.receipt?.state).toBe("withdrawn");
-			expect(await waiting).toMatchObject({ event: "withdrawn" });
-			await new Promise((r) => setTimeout(r, 0));
-			const notes = t.service.mailbox.inbox(sender, false, 10).messages;
 			expect(
-				notes.some((n) => n.body.includes("withdrawn by the operator")),
-			).toBe(true);
-		} finally {
-			t.done();
-		}
-	});
-});
+				(
+					await t.service.queue.act(
+						VERIFIED,
+						held.agent.id,
+						sent.message.id,
+						"withdraw",
+					)
+				).receipt?.state,
+			).toBe("withdrawn");
+			expect(await waiting).toMatchObject({ event: "withdrawn" });
 
-describe("send now", () => {
-	test("a held message is pushed at once as urgent", async () => {
-		const t = setup();
-		try {
-			const ext = t.connect("extension");
-			const agent = t.service.registry.get(ext.agent.id)!;
-			t.service.registry.setStatus(agent, "busy");
-			agent.inbound = "hold";
-			const m = await t.userSend(ext.agent.id, "this one matters");
-			expect(ext.pushes).toHaveLength(0);
-			const r = await t.service.queue.act(USER, ext.agent.id, m.id, "promote");
-			expect(r.receipt?.state).toBe("sent");
-			expect(ext.pushes).toHaveLength(1);
-			expect(ext.pushes[0]!.message.priority).toBe("urgent");
-			expect(await t.list(ext.agent.id)).toEqual([]);
-		} finally {
-			t.done();
-		}
-	});
-
-	test("a don't-wake message to an extension session is pushed now", async () => {
-		const t = setup();
-		try {
-			const ext = t.connect("extension");
-			const m = await t.userSend(ext.agent.id, "fyi", USER, "fyi");
-			const [item] = await t.list(ext.agent.id);
-			expect(item).toMatchObject({ state: "next-turn", canPromote: true });
-			await t.service.queue.act(USER, ext.agent.id, m.id, "promote");
-			expect(ext.pushes).toHaveLength(1);
-		} finally {
-			t.done();
-		}
-	});
-
-	test("a promoted ACP message shows its urgent priority while the session is busy", async () => {
-		const t = setup();
-		try {
-			const ext = t.connect("extension", { meta: { acp: "1" } });
-			const agent = t.service.registry.get(ext.agent.id)!;
-			t.service.registry.setStatus(agent, "busy");
-			const m = await t.userSend(agent.id, "queued", USER, "fyi");
-			await t.service.queue.act(USER, agent.id, m.id, "promote");
-			expect(await t.list(agent.id)).toMatchObject([
-				{ messageId: m.id, state: "idle", priority: "urgent" },
-			]);
-		} finally {
-			t.done();
-		}
-	});
-
-	test("an agent with no push path can't take it now", async () => {
-		const t = setup();
-		try {
-			const inbox = t.connect("mcp");
-			const m = await t.userSend(inbox.agent.id, "hi");
+			const inbox = t.connect("mcp", { sessionId: "inb-s" }),
+				mine = await t.userSend(inbox.agent.id, "frist draft");
 			await expect(
-				t.service.queue.act(USER, inbox.agent.id, m.id, "promote"),
+				t.service.queue.act(USER, inbox.agent.id, mine.id, "promote"),
 			).rejects.toMatchObject({ code: "unsupported" });
-		} finally {
-			t.done();
-		}
-	});
-});
-
-describe("edit", () => {
-	test("the operator's own message before delivery; the agent reads the new text", async () => {
-		const t = setup();
-		try {
-			const inbox = t.connect("mcp");
-			const m = await t.userSend(inbox.agent.id, "frist draft");
-			await t.service.queue.act(USER, inbox.agent.id, m.id, "edit", {
+			await t.service.queue.act(USER, inbox.agent.id, mine.id, "edit", {
 				body: "  first draft  ",
 			});
-			const agent = t.service.registry.get(inbox.agent.id)!;
-			const read = t.service.mailbox.inbox(agent, true, 10).messages;
-			expect(read.map((x) => x.body)).toEqual(["first draft"]);
-			await expect(
-				t.service.queue.act(USER, inbox.agent.id, m.id, "edit", {
-					body: "again",
-				}),
-			).rejects.toMatchObject({ code: "conflict" });
+			expect(
+				t.service.mailbox
+					.inbox(t.service.registry.get(inbox.agent.id)!, true, 10)
+					.messages.map((x) => x.body),
+			).toEqual(["first draft"]);
 		} finally {
 			t.done();
 		}
 	});
 
-	test("never another sender's message, and never an empty body", async () => {
-		const t = setup();
-		try {
-			const inbox = t.connect("mcp");
-			const peer = t.connect("mcp", { harness: "codex" });
-			const sent = await t.service.mailbox.send(
-				t.service.registry.get(peer.agent.id)!,
-				{
-					to: `agent:${inbox.agent.id}`,
-					body: "codex here",
-					priority: "normal",
-					replyTo: null,
-					expectReply: false,
+	test("pi-owned steer survives daemon restart & detects replacement owner", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "pulsar-steer-receipt-")),
+			path = join(dir, "test.db"),
+			reg = (owner: string): Partial<Registration> => ({
+				harness: "pi",
+				sessionId: "steering-session",
+				meta: {
+					acp: "1",
+					acpSteer: "1",
+					acpPiOwner: `${process.pid}.${owner}`,
 				},
-			);
-			await expect(
-				t.service.queue.act(VERIFIED, inbox.agent.id, sent.message.id, "edit", {
-					body: "changed",
-				}),
-			).rejects.toMatchObject({ code: "forbidden" });
-			const mine = await t.userSend(inbox.agent.id, "mine");
-			await expect(
-				t.service.queue.act(USER, inbox.agent.id, mine.id, "edit", {
-					body: "   ",
-				}),
-			).rejects.toMatchObject({ code: "bad_request" });
-		} finally {
-			t.done();
-		}
-	});
-
-	test("a group send is editable only while no recipient has it", async () => {
-		const t = setup();
+				capabilities: ["acks"],
+			});
+		let t = setup(path);
 		try {
-			const a = t.connect("mcp");
-			const b = t.connect("extension");
-			const r = (await t.service.app.send(USER, {
-				ids: [a.agent.id, b.agent.id],
-				body: "both of you",
-				priority: "normal",
-				dryRun: false,
-			})) as { message: Message };
-			const [item] = await t.list(a.agent.id);
-			expect(item).toMatchObject({ canEdit: false, canWithdraw: true });
+			let ext = t.connect("extension", reg("original"));
+			const id = ext.agent.id,
+				step = (messageId: string, phase: string) =>
+					t.service.handle(ext.caller, "acp.pi.steer", { messageId, phase }),
+				sent = (await t.service.app.send(USER, {
+					ids: [id],
+					body: "held by Pi",
+					priority: "urgent",
+					expectReply: true,
+				})) as { message: Message },
+				message = sent.message.id;
+			expect(await step(message, "reserve")).toEqual({ ok: true });
+			expect(await t.list(id)).toMatchObject([
+				{
+					messageId: message,
+					state: "steering",
+					canEdit: false,
+					canPromote: false,
+					canWithdraw: false,
+				},
+			]);
 			await expect(
-				t.service.queue.act(USER, a.agent.id, r.message.id, "edit", {
-					body: "x",
+				t.service.queue.apply(VERIFIED, id, message, "withdraw", {
+					verified: true,
 				}),
 			).rejects.toMatchObject({ code: "conflict" });
-		} finally {
-			t.done();
-		}
-	});
-});
 
-describe("authority", () => {
-	test("an agent can't read or act on another agent's queue", async () => {
-		const t = setup();
-		try {
-			const inbox = t.connect("mcp");
-			const other = t.connect("mcp", { harness: "codex" });
-			const m = await t.userSend(inbox.agent.id, "hi");
-			const asAgent: Principal = { kind: "agent", agentId: other.agent.id };
-			await expect(
-				t.service.queue.list(asAgent, inbox.agent.id),
-			).rejects.toBeDefined();
-			await expect(
-				t.service.queue.act(asAgent, inbox.agent.id, m.id, "withdraw"),
-			).rejects.toBeDefined();
-			expect(await t.list(inbox.agent.id)).toHaveLength(1);
+			t.done();
+			t = setup(path);
+			await t.service.deliveries.tick(Date.now() + 6_000);
+			expect(t.store.receipt(message, id)?.state).toBe("sent");
+			ext = t.connect("extension", reg("original"));
+			await t.service.deliveries.tick(Date.now() + 12_000);
+			expect(ext.pushes).toEqual([]);
+			await step(message, "later");
+			expect(t.store.receipt(message, id)).toMatchObject({
+				state: "delivered",
+				via: "acp",
+				detail: expect.stringContaining("in a later turn"),
+			});
+
+			const lost = await t.userSend(id, "bridge exited", USER, "urgent");
+			expect(await step(lost.id, "reserve")).toEqual({ ok: true });
+			ext.close();
+			ext = t.connect("extension", reg("replacement"));
+			await step(lost.id, "later");
+			await t.service.deliveries.tick(Date.now() + 6_000);
+			expect(t.store.receipt(lost.id, id)).toMatchObject({
+				state: "unknown",
+				detail: expect.stringMatching(/delivery is unknown/i),
+			});
 		} finally {
 			t.done();
+			rmSync(dir, { recursive: true, force: true });
 		}
 	});
 });

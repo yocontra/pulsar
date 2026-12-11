@@ -32,57 +32,43 @@ const props = (it: ToolItem) => ({
 	done: true,
 });
 
-describe("omp: the card line per tool", () => {
-	const CASES: Array<[string, number, RegExp]> = [
-		["bash", 0, /Ran hyperfine 'bun parse\.ts'/],
-		["bash", 1, /Ran bun bench --watch in background/i],
-		["read", 0, /Read \S*src\/ parse\.ts lines 12–14/],
-		["read", 1, /Read docs for issue_desk_label_issue/],
-		["read", 3, /Read output of bg_2/],
-		["read", 4, /Fetched docs\.example\.org \/json/],
-		["edit", 0, /Edited \S*src\/ parse\.ts \+1 −1/],
-		["write", 0, /Wrote \S*src\/ fast\.ts \+1/],
-		["write", 1, /Sent input to bg_2/],
-		["eval", 0, /Ran Python Plot latency/],
-		["grep", 0, /Searched for JSON\.parse in \S*src 2 matches/],
-		["glob", 0, /Listed \S*src\/\*\*\/ \*\.ts 3 files/],
-		["todo", 0, /Checked off Benchmark parse/],
-		["web_fetch", 0, /Fetch.*bench\.example\.org.*Failed/i],
-		["goal", 0, /Goal complete/],
-		["mcp__issue-desk__label_issue", 0, /Called issue-desk\.label_issue/],
-	];
-	for (const [name, nth, re] of CASES)
-		test(`${name}${nth ? ` #${nth + 1}` : ""}`, () => {
-			const it = named(name, nth);
-			expect(it).toBeDefined();
-			expect(head(it)).toMatch(re);
-		});
+describe("omp tools", () => {
+	test("card lines, error styling, and read/grep/glob bodies", () => {
+		for (const [name, nth, re] of [
+			["bash", 0, /Ran hyperfine 'bun parse\.ts'/],
+			["bash", 1, /Ran bun bench --watch in background/i],
+			["read", 0, /Read \S*src\/ parse\.ts lines 12–14/],
+			["read", 1, /Read docs for issue_desk_label_issue/],
+			["read", 3, /Read output of bg_2/],
+			["read", 4, /Fetched docs\.example\.org \/json/],
+			["edit", 0, /Edited \S*src\/ parse\.ts \+1 −1/],
+			["write", 0, /Wrote \S*src\/ fast\.ts \+1/],
+			["write", 1, /Sent input to bg_2/],
+			["eval", 0, /Ran Python Plot latency/],
+			["grep", 0, /Searched for JSON\.parse in \S*src 2 matches/],
+			["glob", 0, /Listed \S*src\/\*\*\/ \*\.ts 3 files/],
+			["todo", 0, /Checked off Benchmark parse/],
+			["web_fetch", 0, /Fetch.*bench\.example\.org.*Failed/i],
+			["goal", 0, /Goal complete/],
+			["mcp__issue-desk__label_issue", 0, /Called issue-desk\.label_issue/],
+		] as Array<[string, number, RegExp]>)
+			expect(head(named(name, nth))).toMatch(re);
 
-	test("no omp card claims a file write to a device or a job", () => {
 		const all = omp.map(head).join("\n");
-		expect(all).not.toMatch(/Wrote\s+(xd|proc):\/\//);
-		expect(all).not.toMatch(/\[object Object\]|\bundefined\b/);
-	});
-
-	test("a failed omp call reads red", () => {
+		expect(all).not.toMatch(
+			/Wrote\s+(xd|proc):\/\/|\[object Object\]|\bundefined\b/,
+		);
 		expect(
 			html(<ToolCard item={named("web_fetch")} harness="omp" />),
 		).toContain("is-error");
-	});
-});
 
-describe("omp: result formats in the shared bodies", () => {
-	test("a read selector numbers the excerpt from its first line", () => {
-		const p = ompRead(props(named("read")));
-		expect((p.input as { path: string }).path).toBe("/work/demo/src/parse.ts");
-		expect(p.output.split("\n")[0]).toMatch(/^12\t/);
-		const h = html(<OmpReadBody {...props(named("read"))} />);
-		expect(h).toMatch(/ds-ln[^>]*>12</);
-		expect(h).toContain("parse.ts");
-		expect(h).not.toContain("parse.ts:12-14");
-	});
+		const r = ompRead(props(named("read")));
+		expect((r.input as { path: string }).path).toBe("/work/demo/src/parse.ts");
+		expect(r.output.split("\n")[0]).toMatch(/^12\t/);
+		const rh = html(<OmpReadBody {...props(named("read"))} />);
+		expect(rh).toMatch(/parse\.ts[\s\S]*ds-ln[^>]*>12</);
+		expect(rh).not.toContain("parse.ts:12-14");
 
-	test("grep's grouped matches become files with their match lines", () => {
 		expect(
 			ompGrepRows(
 				"# /r/\n## a.ts\n 1|ctx\n*2|hit\n...\n## sub/\n### b.ts (1 match)\n*9|x",
@@ -93,17 +79,13 @@ describe("omp: result formats in the shared bodies", () => {
 			"c.ts:4:hit\nc.ts:7:again",
 		);
 		expect(ompGrepRows("No matches", "c.ts")).toBeNull();
-		const h = html(<OmpGrepBody {...props(named("grep"))} />);
-		expect(h).toMatch(/ds-match-file[\s\S]*parse\.ts[\s\S]*13/);
-		expect(text(h)).toContain("config/load.ts");
-		expect(text(h)).not.toContain("*13|");
-	});
+		const gh = html(<OmpGrepBody {...props(named("grep"))} />);
+		expect(gh).toMatch(/ds-match-file[\s\S]*parse\.ts[\s\S]*13/);
+		expect(text(gh)).toContain("config/load.ts");
+		expect(text(gh)).not.toContain("*13|");
 
-	test("glob's grouped listing becomes paths", () => {
-		const t = text(html(<OmpGlobBody {...props(named("glob"))} />));
-		expect(t).toContain("parse.ts");
-		expect(t).toContain("config/load.ts");
-		expect(t).not.toContain("# /work");
-		expect(t).not.toContain("## config");
+		const gl = text(html(<OmpGlobBody {...props(named("glob"))} />));
+		expect(gl).toMatch(/parse\.ts[\s\S]*config\/load\.ts/);
+		expect(gl).not.toMatch(/# \/work|## config/);
 	});
 });

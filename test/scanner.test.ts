@@ -15,6 +15,7 @@ import {
 } from "./helpers.ts";
 
 const claudeDir = mkdtempSync(join(tmpdir(), "pulsar-claude-"));
+const home = mkdtempSync(join(tmpdir(), "pulsar-test-"));
 const sessions = join(claudeDir, "sessions");
 mkdirSync(sessions);
 const record = (status: string, name = "sweep-apparish") =>
@@ -30,8 +31,7 @@ const record = (status: string, name = "sweep-apparish") =>
 	);
 
 let daemon: Daemon;
-const home = mkdtempSync(join(tmpdir(), "pulsar-test-"));
-const previousEnv = {
+const prev = {
 	CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
 	PULSAR_HOME: process.env.PULSAR_HOME,
 };
@@ -48,31 +48,29 @@ beforeAll(async () => {
 	});
 	await daemon.start();
 });
-
 afterAll(async () => {
 	for (const c of closers) c.close();
 	await daemon.stop();
-	for (const [name, value] of Object.entries(previousEnv))
-		restoreEnv(name, value);
+	for (const [k, v] of Object.entries(prev)) restoreEnv(k, v);
 	rmSync(claudeDir, { recursive: true, force: true });
 	rmSync(home, { recursive: true, force: true });
 });
 
 describe("Claude scanner", () => {
-	test("lists the session under the name Claude shows", async () => {
+	test("discovers named session, fires wait idle:<agent>, and follows renames", async () => {
 		await until(
 			() => daemon.live().some((a) => a.id === "claude:fake-claude-1"),
 			6000,
 		);
 		const op = await operator();
-		closers.push(op);
-		const found = await op.call<PublicAgent[]>("list", { selector: "sweep*" });
-		expect(found.map((a) => a.name)).toEqual(["sweep-apparish"]);
-	});
-
-	test("wait idle:<agent> fires when the scanner sees the session go idle", async () => {
 		const waiter = await agentClient(registration());
-		closers.push(waiter.client);
+		closers.push(op, waiter.client);
+		expect(
+			(await op.call<PublicAgent[]>("list", { selector: "sweep*" })).map(
+				(a) => a.name,
+			),
+		).toEqual(["sweep-apparish"]);
+
 		const pending = waiter.client.call<{ event: string }>(
 			"wait",
 			{ for: "idle:agent:sweep-apparish", timeoutSeconds: 15 },
@@ -81,13 +79,11 @@ describe("Claude scanner", () => {
 		await roundTrip(waiter.client);
 		record("idle");
 		expect((await pending).event).toBe("idle");
-	}, 20_000);
 
-	test("follows a rename in Claude until the agent names itself", async () => {
 		record("idle", "sweep-renamed");
 		await until(
 			() => daemon.live().some((a) => a.name === "sweep-renamed"),
 			6000,
 		);
-	}, 10_000);
+	}, 20_000);
 });

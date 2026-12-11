@@ -8,10 +8,10 @@ import {
 } from "../src/approval/attention.ts";
 
 const agent = { id: "summary" } as AgentRow;
-const request = (
+const req = (
 	requestId: string,
 	kind: Approval["kind"],
-	overrides?: Partial<Approval>,
+	over?: Partial<Approval>,
 ): AttentionItem => ({
 	id: requestId,
 	kind: "approval",
@@ -32,36 +32,35 @@ const request = (
 		expiresAt: 300,
 		state: "pending",
 		sessionRules: null,
-		...overrides,
+		...over,
 	},
 });
 
-test("Needs You uses the actual prompt type, action, and target", () => {
-	const question = request("question", "question");
-	const plan = request("plan", "plan");
-	const permission = request("permission", undefined);
-	const terminal = request("terminal", "question", { readOnly: true });
+test("groupAttention, attentionAction/Target, and nextAttention", () => {
+	const q = req("question", "question");
+	const p = req("plan", "plan");
+	const perm = req("permission", undefined);
+	const term = req("terminal", "question", { readOnly: true });
 	expect(
-		groupAttention([question, plan, terminal, permission]).map(
-			({ label, items }) => [label, attentionAction(items[0]!)],
-		),
+		groupAttention([q, p, term, perm]).map(({ label, items }) => [
+			label,
+			attentionAction(items[0]!),
+		]),
 	).toEqual([
 		["Permissions", "Review permission"],
 		["Plans", "Review plan"],
 		["Questions", "Answer"],
 		["In the terminal", "View terminal"],
 	]);
-	expect(attentionTarget(question)).toBe("actual");
-});
+	expect(attentionTarget(q)).toBe("actual");
 
-test("Next request skips the current, answered, expired, and read-only prompts", () => {
 	const skipped = [
-		request("current", "question"),
-		request("answered", "plan", { state: "answered-locally" }),
-		request("expired", "permission", { expiresAt: 150 }),
-		request("terminal", "question", { readOnly: true }),
+		req("current", "question"),
+		req("answered", "plan", { state: "answered-locally" }),
+		req("expired", "permission", { expiresAt: 150 }),
+		term,
 	];
-	const pending = request("pending", "permission");
+	const pending = req("pending", "permission");
 	const asked: AttentionItem = {
 		id: "asked",
 		kind: "asked",

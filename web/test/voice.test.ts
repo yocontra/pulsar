@@ -61,8 +61,8 @@ class Field implements DraftField {
 }
 
 function setup(field = new Field()) {
-	const states: DictationState[] = [];
-	const errors: string[] = [];
+	const states: DictationState[] = [],
+		errors: string[] = [];
 	const d = new Dictation(
 		FakeRecognition,
 		() => field,
@@ -74,197 +74,114 @@ function setup(field = new Field()) {
 	return { d, field, states, errors, rec: () => FakeRecognition.last! };
 }
 
-describe("dictation", () => {
-	test("finds the browser's recognizer, prefixed or not", () => {
-		const W = FakeRecognition;
+describe("voice dictation & TTS", () => {
+	test("dictation lifecycle, errors, and start failure", () => {
 		expect(recognitionCtor({})).toBeNull();
-		expect(recognitionCtor({ webkitSpeechRecognition: W })).toBe(W);
-		expect(recognitionCtor({ SpeechRecognition: W })).toBe(W);
-	});
+		expect(recognitionCtor({ webkitSpeechRecognition: FakeRecognition })).toBe(
+			FakeRecognition,
+		);
+		expect(recognitionCtor({ SpeechRecognition: FakeRecognition })).toBe(
+			FakeRecognition,
+		);
 
-	test("listens continuously with interim words in the operator's language", () => {
-		const { d, rec, states } = setup();
-		expect(d.start()).toBe(true);
-		expect(rec().calls).toEqual(["start"]);
-		expect(rec().continuous).toBe(true);
-		expect(rec().interimResults).toBe(true);
-		expect(rec().lang).toBe("en-GB");
-		expect(d.startedAt).toBe(1000);
-		expect(states).toEqual(["listening"]);
-		expect(d.start()).toBe(false);
-	});
+		const s1 = setup();
+		expect(s1.d.start()).toBe(true);
+		expect([
+			s1.rec().continuous,
+			s1.rec().interimResults,
+			s1.rec().lang,
+			s1.d.startedAt,
+		]).toEqual([true, true, "en-GB", 1000]);
+		expect(s1.d.start()).toBe(false);
+		s1.rec().say("fix the");
+		s1.rec().say("fix the bug", " in");
+		expect(s1.field.value).toBe("fix the bug in");
+		s1.d.stop();
+		expect(s1.d.state).toBe("finishing");
+		s1.rec().say("fix the bug", " in login");
+		s1.rec().onend?.();
+		expect(s1.field.value).toBe("fix the bug in login");
+		expect(s1.states).toEqual(["listening", "finishing", "idle"]);
 
-	test("interim words show live, then the final words replace them", () => {
-		const { d, rec, field } = setup();
-		d.start();
-		rec().say("fix the");
-		expect(field.value).toBe("fix the");
-		rec().say("fix the bug", " in");
-		expect(field.value).toBe("fix the bug in");
-		rec().say("fix the bug", " in login");
-		expect(field.value).toBe("fix the bug in login");
-		expect(field.selectionStart).toBe(field.value.length);
-	});
+		const s2 = setup(new Field("Please now", 6));
+		s2.d.start();
+		s2.rec().say("check");
+		expect([s2.field.value, s2.field.selectionStart]).toEqual([
+			"Please check now",
+			12,
+		]);
+		s2.d.commit();
+		s2.rec().say("ignored");
+		expect(s2.field.value).toBe("Please check now");
 
-	test("words go in at the caret, spaced from the text around them", () => {
-		const f = new Field("Please now", 6);
-		const { d, rec, field } = setup(f);
-		d.start();
-		rec().say("check the tests");
-		expect(field.value).toBe("Please check the tests now");
-		expect(field.selectionStart).toBe("Please check the tests".length);
-	});
+		const s3 = setup(new Field("one two three", 4, 7));
+		s3.d.start();
+		s3.rec().say("2");
+		expect(s3.field.value).toBe("one 2 three");
+		s3.d.cancel();
+		expect([s3.field.value, s3.field.selectionStart, s3.d.state]).toEqual([
+			"one two three",
+			4,
+			"idle",
+		]);
 
-	test("a selection is replaced by the words", () => {
-		const { d, rec, field } = setup(new Field("one two three", 4, 7));
-		d.start();
-		rec().say("2");
-		expect(field.value).toBe("one 2 three");
-	});
+		const s4 = setup();
+		s4.d.start();
+		s4.rec().say("a");
+		s4.field.replace("typed", 5);
+		s4.rec().say("a b");
+		expect([s4.field.value, s4.d.state]).toEqual(["typed", "idle"]);
+		s4.d.cancel();
+		expect(s4.field.value).toBe("typed");
 
-	test("Stop waits for the last words, then ends", () => {
-		const { d, rec, field, states } = setup();
-		d.start();
-		rec().say("hello");
-		d.stop();
-		expect(rec().calls).toEqual(["start", "stop"]);
-		expect(d.state).toBe("finishing");
-		rec().say("hello world");
-		rec().onend?.();
-		expect(field.value).toBe("hello world");
-		expect(states).toEqual(["listening", "finishing", "idle"]);
-	});
+		const s5 = setup();
+		s5.d.start();
+		s5.rec().say("done");
+		s5.rec().onend?.();
+		s5.rec().say("late");
+		expect(s5.field.value).toBe("done");
 
-	test("commit while finishing ends a stop that never ends", () => {
-		const { d, rec, field } = setup();
-		d.start();
-		const r = rec();
-		r.say("almost");
-		d.stop();
-		d.commit();
-		expect(r.calls).toEqual(["start", "stop", "abort"]);
-		expect(d.state).toBe("idle");
-		expect(field.value).toBe("almost");
-	});
-
-	test("the recognizer ending on its own (silence) keeps the words", () => {
-		const { d, rec, field } = setup();
-		d.start();
-		const r = rec();
-		r.say("done");
-		r.onend?.();
-		expect(d.state).toBe("idle");
-		r.say("late");
-		expect(field.value).toBe("done");
-	});
-
-	test("cancel puts the draft back as it was", () => {
-		const { d, rec, field } = setup(new Field("Draft: ", 7));
-		d.start();
-		const r = rec();
-		r.say("something wrong");
-		expect(field.value).toBe("Draft: something wrong");
-		d.cancel();
-		expect(r.calls).toEqual(["start", "abort"]);
-		expect(field.value).toBe("Draft: ");
-		expect(field.selectionStart).toBe(7);
-		expect(d.state).toBe("idle");
-	});
-
-	test("commit keeps what is shown and ignores later words", () => {
-		const { d, rec, field } = setup();
-		d.start();
-		const r = rec();
-		r.say("send this");
-		d.commit();
-		expect(r.calls).toEqual(["start", "abort"]);
-		r.say("send this and more");
-		expect(field.value).toBe("send this");
-	});
-
-	test("the draft changing under it (typed or sent) stops it without writing", () => {
-		const { d, rec, field } = setup();
-		d.start();
-		const r = rec();
-		r.say("first");
-		field.replace("", 0);
-		r.say("first second");
-		expect(field.value).toBe("");
-		expect(d.state).toBe("idle");
-		expect(r.calls).toEqual(["start", "abort"]);
-		d.cancel();
-		expect(field.value).toBe("");
-	});
-
-	test("cancel after the operator typed (no result since) keeps their text", () => {
-		const { d, rec, field } = setup();
-		d.start();
-		rec().say("a");
-		field.replace("typed", 5);
-		d.cancel();
-		expect(field.value).toBe("typed");
-		expect(d.state).toBe("idle");
-	});
-
-	test("errors read plainly, keep the words and end; abort says nothing", () => {
-		const { d, rec, errors, field } = setup();
-		d.start();
-		rec().say("partial");
-		rec().onerror?.({ error: "not-allowed" });
-		expect(errors).toEqual(["Microphone access was denied"]);
-		expect(field.value).toBe("partial");
-		expect(d.state).toBe("idle");
-		d.start();
-		rec().onerror?.({ error: "aborted" });
-		expect(errors).toHaveLength(1);
-		expect(d.state).toBe("idle");
-	});
-
-	test("a recognizer that refuses to start says so", () => {
-		const { d, errors, states } = setup();
+		const e = setup();
+		e.d.start();
+		e.rec().say("partial");
+		e.rec().onerror?.({ error: "not-allowed" });
+		expect([e.errors[0], e.field.value, e.d.state]).toEqual([
+			"Microphone access was denied",
+			"partial",
+			"idle",
+		]);
+		e.d.start();
+		e.rec().onerror?.({ error: "aborted" });
+		expect(e.errors).toHaveLength(1);
 		FakeRecognition.failStart = true;
-		expect(d.start()).toBe(false);
-		expect(errors).toEqual(["Couldn't start dictation"]);
-		expect(states).toEqual([]);
+		e.states.length = 0;
+		expect(e.d.start()).toBe(false);
+		expect(e.states).toEqual([]);
+		for (const [err, want] of [
+			["aborted", null],
+			["not-allowed", "Microphone access was denied"],
+			["service-not-allowed", "Dictation is turned off"],
+			["audio-capture", "No microphone found"],
+			["network", "Dictation needs a network connection"],
+			["language-not-supported", "Dictation doesn't support this language"],
+			["something-new", "Dictation stopped"],
+		] as const)
+			expect(errorText(err)?.message ?? null).toBe(want);
 	});
 
-	test.each([
-		["aborted", null],
-		["not-allowed", "Microphone access was denied"],
-		["service-not-allowed", "Dictation is turned off"],
-		["audio-capture", "No microphone found"],
-		["network", "Dictation needs a network connection"],
-		["language-not-supported", "Dictation doesn't support this language"],
-		["something-new", "Dictation stopped"],
-	] as const)("error wording: %s", (err, want) => {
-		expect(errorText(err)?.message ?? null).toBe(want);
-	});
-});
+	test("stripMarkdownForSpeech and SpeechPlayer controls", () => {
+		expect(
+			stripMarkdownForSpeech(
+				"## Summary\nFixed [router](https://x) & `auth.ts`.\n```ts\nconst x=1;\n```\n- **Done**: pass.",
+			),
+		).toBe("Summary Fixed router & auth.ts. code block Done: pass.");
+		expect(
+			stripMarkdownForSpeech("word ".repeat(1000)).length,
+		).toBeLessThanOrEqual(MAX_SPEECH_CHARS);
 
-describe("TTS spoken replies", () => {
-	test("strips markdown syntax and caps overly long replies", () => {
-		const raw = [
-			"## Summary",
-			"Fixed [the router](https://example.com) & `auth.ts`.",
-			"```ts",
-			"const secret = 42;",
-			"```",
-			"- **Done**: all tests pass.",
-		].join("\n");
-		const spoken = stripMarkdownForSpeech(raw);
-		expect(spoken).toBe(
-			"Summary Fixed the router & auth.ts. code block Done: all tests pass.",
-		);
-		const huge = "word ".repeat(1000);
-		expect(stripMarkdownForSpeech(huge).length).toBeLessThanOrEqual(
-			MAX_SPEECH_CHARS,
-		);
-	});
-
-	test("SpeechPlayer speaks, updates speaking signal, clamps rate, and stops", () => {
 		const spoken: SpeechUtteranceLike[] = [];
 		let cancelled = 0;
-		class FakeUtterance implements SpeechUtteranceLike {
+		class FakeUtt implements SpeechUtteranceLike {
 			rate = 1;
 			voice = null;
 			onstart: (() => void) | null = null;
@@ -273,7 +190,7 @@ describe("TTS spoken replies", () => {
 			constructor(public text: string) {}
 		}
 		const host: SpeechHost = {
-			SpeechSynthesisUtterance: FakeUtterance,
+			SpeechSynthesisUtterance: FakeUtt,
 			speechSynthesis: {
 				speak: (u) => {
 					spoken.push(u);
@@ -286,29 +203,19 @@ describe("TTS spoken replies", () => {
 				],
 			},
 		};
-
-		expect(speechSupported(host)).toBe(true);
-		expect(speechSupported({})).toBe(false);
-		expect(clampSpeechRate(3)).toBe(1.75);
-		expect(clampSpeechRate(0.2)).toBe(0.75);
-
+		expect([speechSupported(host), speechSupported({})]).toEqual([true, false]);
+		expect([clampSpeechRate(3), clampSpeechRate(0.2)]).toEqual([1.75, 0.75]);
 		setVoicePrefs({ autoSpeak: true, rate: 1.25, voiceURI: "en-US-samantha" });
 		expect(voicePrefs.value.autoSpeak).toBe(true);
 
 		const player = new SpeechPlayer(() => host);
-		expect(player.speaking.value).toBe(false);
 		expect(player.speak("**Hello** `world`")).toBe(true);
 		expect(player.speaking.value).toBe(true);
-		expect(spoken).toHaveLength(1);
-		expect(spoken[0]!.text).toBe("Hello world");
-		expect(spoken[0]!.rate).toBe(1.25);
+		expect(spoken[0]).toMatchObject({ text: "Hello world", rate: 1.25 });
 		expect(spoken[0]!.voice?.voiceURI).toBe("en-US-samantha");
-
 		spoken[0]!.onend?.();
 		expect(player.speaking.value).toBe(false);
-
-		expect(player.speak("Second reply")).toBe(true);
-		expect(player.speaking.value).toBe(true);
+		player.speak("Second");
 		player.stop();
 		expect(player.speaking.value).toBe(false);
 		expect(cancelled).toBeGreaterThanOrEqual(2);

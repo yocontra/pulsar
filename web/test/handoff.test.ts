@@ -14,9 +14,9 @@ const source = {
 	needsYou: null,
 };
 
-test("the app sends the same instructions as pulsar handoff and inspect_agent view=instructions", () => {
-	const text = handoffMessage(source);
-	expect(text).toBe(
+test("handoffMessage matches backend instructions and appends redacted question and diff quote", () => {
+	const base = handoffMessage(source);
+	expect(base).toBe(
 		handoffInstructions({
 			id: "m1/codex:source",
 			name: "Release check",
@@ -26,19 +26,16 @@ test("the app sends the same instructions as pulsar handoff and inspect_agent vi
 			state: "idle",
 		}),
 	);
-	expect(text).toContain("inspect_agent");
-	expect(text).toContain("m1/codex:source");
-	expect(text).not.toMatch(/https?:/);
-	expect(text.length).toBeLessThanOrEqual(1024);
-});
+	expect(base).toMatch(/inspect_agent[\s\S]*m1\/codex:source/);
+	expect(base).not.toMatch(/https?:/);
+	expect(base.length).toBeLessThanOrEqual(1024);
 
-test("an open question and a selected diff quote go after the instructions, redacted", () => {
-	const text = handoffMessage(source, {
+	const extra = handoffMessage(source, {
 		outstanding: "Use token ghp_abcdefghijklmnopqrstuvwxyz0123456789?",
 		quote: "+return proof;",
 	});
-	expect(text.startsWith(handoffMessage(source))).toBe(true);
-	expect(text).toContain("It is waiting for an answer: Use token");
-	expect(text).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123456789");
-	expect(text).toContain("Selected historical diff quote:\n\n+return proof;");
+	expect(extra.startsWith(base)).toBe(true);
+	expect(extra).toContain("It is waiting for an answer: Use token");
+	expect(extra).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123456789");
+	expect(extra).toContain("Selected historical diff quote:\n\n+return proof;");
 });

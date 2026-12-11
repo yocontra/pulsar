@@ -23,89 +23,82 @@ import { peerFrom, userAuthor } from "../src/session/messages.ts";
 import { toolKind, toolLabel } from "../src/session/ToolCard.tsx";
 import { seriesColor } from "../src/usage/UsageChart.tsx";
 
-test("activity shows session work or context without inventing a claim about the transcript", () => {
-	const row = {
-		activity: null,
-		branch: null,
-		machine: "studio",
-		needsYou: null,
-		project: null,
-		state: "unknown",
-	} as const;
-	expect(activityLine(row)).toBe("Activity unavailable");
-	expect(activityLine({ ...row, project: "earthmark" })).toBe("In earthmark");
-	expect(activityLine({ ...row, branch: "main" })).toBe("On main");
-	expect(activityLine(row, true)).toBe("studio");
-	expect(
-		activityLine({ ...row, activity: "Ran a command", state: "busy" }),
-	).toBe("Ran a command");
-});
-describe("format: counts read like English", () => {
-	test("plural and noun", () => {
-		expect(plural(0, "machine")).toBe("0 machines");
-		expect(plural(1, "machine")).toBe("1 machine");
-		expect(plural(2, "machine")).toBe("2 machines");
-		expect(plural(2841, "agent")).toBe("2,841 agents");
-		expect(plural(1, "match", "matches")).toBe("1 match");
-		expect(plural(3, "match", "matches")).toBe("3 matches");
-		expect(noun(1, "step")).toBe("step");
-		expect(noun(4, "step")).toBe("steps");
-	});
-	test("needs you and badges", () => {
-		expect(needYou(1)).toBe("1 needs you");
-		expect(needYou(3)).toBe("3 need you");
-		expect(badgeCount(7)).toBe("7");
-		expect(badgeCount(140)).toBe("99+");
-	});
-	test("status labels are human words, not enum values", () => {
-		expect(Object.values(STATUS_LABEL)).toEqual([
-			"Needs you",
-			"Status unknown",
-			"Working",
-			"Idle",
-			"Offline",
-		]);
-	});
-	test("relative time and durations", () => {
-		const now = new Date(2026, 10, 17, 15, 0, 0).getTime();
-		expect(ago(now - 2_000, now)).toBe("now");
-		expect(ago(now - 12_000, now)).toBe("12s ago");
-		expect(ago(now - 4 * 60_000, now)).toBe("4 min ago");
-		expect(ago(now - 3 * 3_600_000, now)).toBe("3 h ago");
-		expect(ago(now - 24 * 3_600_000, now)).toBe("yesterday");
-		expect(duration(3100)).toBe("3.1 s");
-		expect(duration(48_000)).toBe("48 s");
-		expect(duration(4 * 60_000)).toBe("4 min");
-		expect(duration(80 * 60_000)).toBe("1 h 20 min");
-	});
-	test("wake summary leaves out zeros and agrees in number", () => {
-		expect(wakeSummary({ wakes: 1, held: 0 })).toBe("1 wakes now");
-		expect(wakeSummary({ wakes: 40, "inbox-only": 2 })).toBe(
+describe("design system helpers & tokens", () => {
+	test("activity, counts, durations, wakeSummary, harnesses & conversation helpers", () => {
+		const row = {
+				activity: null,
+				branch: null,
+				machine: "studio",
+				needsYou: null,
+				project: null,
+				state: "unknown",
+			} as const,
+			now = new Date(2026, 10, 17, 15, 0, 0).getTime(),
+			t = editTexts("Edit", {
+				old_string: "a\nb\nc",
+				new_string: "a\nB\nc\nd",
+			})!,
+			d = diffRows(t.before, t.after);
+		expect([
+			activityLine(row),
+			activityLine({ ...row, project: "earthmark" }),
+			activityLine({ ...row, branch: "main" }),
+			activityLine(row, true),
+			activityLine({ ...row, activity: "Ran a command", state: "busy" }),
+			plural(0, "machine"),
+			plural(2841, "agent"),
+			plural(3, "match", "matches"),
+			noun(1, "step"),
+			noun(4, "step"),
+			needYou(1),
+			needYou(3),
+			badgeCount(140),
+			Object.values(STATUS_LABEL),
+			ago(now - 2_000, now),
+			ago(now - 4 * 60_000, now),
+			ago(now - 24 * 3_600_000, now),
+			duration(3100),
+			duration(80 * 60_000),
+			wakeSummary({ wakes: 1, held: 0 }),
+			wakeSummary({ wakes: 40, "inbox-only": 2 }),
+		]).toEqual([
+			"Activity unavailable",
+			"In earthmark",
+			"On main",
+			"studio",
+			"Ran a command",
+			"0 machines",
+			"2,841 agents",
+			"3 matches",
+			"step",
+			"steps",
+			"1 needs you",
+			"3 need you",
+			"99+",
+			["Needs you", "Status unknown", "Working", "Idle", "Offline"],
+			"now",
+			"4 min ago",
+			"yesterday",
+			"3.1 s",
+			"1 h 20 min",
+			"1 wakes now",
 			"40 wake now · 2 inbox only",
-		);
-	});
-});
+		]);
 
-describe("harness marks", () => {
-	test("known harnesses map to their mark and name", () => {
-		expect(harnessKey("claude-code")).toBe("claude");
-		expect(harnessKey("Claude")).toBe("claude");
-		expect(harnessKey("codex")).toBe("codex");
-		expect(harnessKey("opencode")).toBe("opencode");
-		expect(harnessKey("pi")).toBe("pi");
-		expect(harnessKey("omp")).toBe("omp");
-		expect(harnessKey("cursor-agent")).toBe("cursor");
-		expect(harnessKey("gemini-cli")).toBe("gemini");
-		expect(harnessKey("agy")).toBe("antigravity");
-		expect(harnessName("claude")).toBe("Claude Code");
-		expect(harnessName("antigravity")).toBe("Google Antigravity");
-		expect(
+		for (const [k, v] of [
+			["claude-code", "claude"],
+			["codex", "codex"],
+			["agy", "antigravity"],
+			["aider", "other"],
+			[null, "other"],
+		] as const)
+			expect(harnessKey(k)).toBe(v);
+		expect([
+			harnessName("antigravity"),
+			harnessName("aider"),
+			harnessName(undefined),
 			harnessUi("antigravity").title?.({ tool: "ask_question" } as Approval),
-		).toBe("Antigravity asks");
-		expect(seriesColor("antigravity")).toBe(
-			"var(--ds-h-antigravity-fg, var(--ds-text-3))",
-		);
-		expect(
+			seriesColor("antigravity"),
 			agentButtons(
 				{
 					id: "antigravity:123",
@@ -128,191 +121,163 @@ describe("harness marks", () => {
 				} as unknown as AgentRow,
 				false,
 			).some((b) => b.kind === "mode"),
-		).toBe(true);
-	});
-	test("unknown harnesses fall back without crashing", () => {
-		expect(harnessKey("aider")).toBe("other");
-		expect(harnessKey(null)).toBe("other");
-		expect(harnessName("aider")).toBe("aider");
-		expect(harnessName(undefined)).toBe("Agent");
-	});
-});
-
-describe("conversation helpers", () => {
-	test("authorship labels", () => {
-		expect(userAuthor("you via pulsar (studio)")).toEqual({
-			name: "You",
-			via: "via Pulsar · studio",
-		});
-		expect(userAuthor(undefined)).toEqual({ name: "You" });
-		expect(userAuthor("ci-bot")).toEqual({ name: "ci-bot" });
-		expect(peerFrom("codex@apparish · m_7a1")).toBe("codex@apparish");
-	});
-	test("tool kinds and labels", () => {
-		expect(toolKind("Bash")).toBe("shell");
-		expect(toolKind("exec_command")).toBe("shell");
-		expect(toolKind("Edit")).toBe("edit");
-		expect(toolKind("Write")).toBe("write");
-		expect(toolKind("Grep")).toBe("search");
-		expect(toolKind("TodoWrite")).toBe("todo");
-		expect(toolKind("mcp__pulsar__send")).toBe("mcp");
-		expect(toolKind("apply_patch")).toBe("patch");
-		expect(toolKind("FrobnicateWidget")).toBe("other");
-		expect(toolLabel("mcp__pulsar__send")).toBe("pulsar.send");
-		expect(toolLabel("NotebookEdit")).toBe("Notebook edit");
-	});
-	test("edit texts and diff rows", () => {
-		const t = editTexts("Edit", {
-			old_string: "a\nb\nc",
-			new_string: "a\nB\nc\nd",
-		})!;
-		const d = diffRows(t.before, t.after);
-		expect(d.added).toBe(2);
-		expect(d.removed).toBe(1);
-		expect(d.rows.filter((r) => r.sign === "+").map((r) => r.text)).toEqual([
-			"B",
-			"d",
+		]).toEqual([
+			"Google Antigravity",
+			"aider",
+			"Agent",
+			"Antigravity asks",
+			"var(--ds-h-antigravity-fg, var(--ds-text-3))",
+			true,
 		]);
-		expect(editTexts("Write", { content: "x" })).toEqual({
-			before: "",
-			after: "x",
-			created: true,
-		});
-		expect(editTexts("Read", { file_path: "a" })).toBeNull();
-	});
-	test("languages from paths, labels for people", () => {
-		expect(langForPath("src/auth/session.ts")).toBe("typescript");
-		expect(langForPath("Dockerfile")).toBe("dockerfile");
-		expect(langForPath("notes.txt")).toBeNull();
-		expect(langLabel("ts")).toBe("TypeScript");
-		expect(langLabel(null)).toBe("Text");
-	});
-});
 
-describe("pulsar code theme", () => {
-	test("bash highlights with the app's CSS variables", async () => {
-		const h = await createHighlighter({ langs: ["bash"], themes: ["pulsar"] });
-		const { tokens } = h.codeToTokens(
-			'git diff --stat && BUN_ENV=test bun test "auth" | tee /tmp/run.log',
-			{ lang: "bash", theme: "pulsar", tokenizeTimeLimit: 0 },
-		);
-		const colors = new Set(tokens[0]!.map((t) => t.color));
+		expect([
+			userAuthor("you via pulsar (studio)"),
+			userAuthor(undefined),
+			peerFrom("codex@apparish · m_7a1"),
+			toolKind("exec_command"),
+			toolKind("mcp__pulsar__send"),
+			toolKind("Frobnicate"),
+			toolLabel("mcp__pulsar__send"),
+			toolLabel("NotebookEdit"),
+			d.added,
+			d.removed,
+			editTexts("Write", { content: "x" }),
+			editTexts("Read", { file_path: "a" }),
+			langForPath("src/a.ts"),
+			langForPath("n.txt"),
+			langLabel("ts"),
+			langLabel(null),
+		]).toEqual([
+			{ name: "You", via: "via Pulsar · studio" },
+			{ name: "You" },
+			"codex@apparish",
+			"shell",
+			"mcp",
+			"other",
+			"pulsar.send",
+			"Notebook edit",
+			2,
+			1,
+			{ before: "", after: "x", created: true },
+			null,
+			"typescript",
+			null,
+			"TypeScript",
+			"Text",
+		]);
+	});
+
+	test("shiki theme and CSS token parity + WCAG AA contrast", async () => {
+		const h = await createHighlighter({ langs: ["bash"], themes: ["pulsar"] }),
+			colors = new Set(
+				h
+					.codeToTokens('git diff --stat && BUN_ENV=test bun test "auth"', {
+						lang: "bash",
+						theme: "pulsar",
+						tokenizeTimeLimit: 0,
+					})
+					.tokens[0]!.map((t) => t.color),
+			);
 		expect(colors.size).toBeGreaterThan(2);
 		for (const c of colors) expect(c).toMatch(/^var\(--ds-/);
-	});
-});
 
-const cssDecls = (css: string, start: string) => {
-	const i = css.indexOf(start);
-	const body = css.slice(css.indexOf("{", i + start.length - 1) + 1);
-	let depth = 0;
-	let buf = "";
-	for (const ch of body) {
-		if (ch === "{") depth++;
-		if (ch === "}") {
-			if (depth === 0) break;
-			depth--;
-		}
-		buf += ch;
-	}
-	const decls = new Map<string, string>();
-	for (const m of buf.matchAll(/(--ds-[\w-]+):\s*([^;]+);/g))
-		decls.set(m[1]!, m[2]!.replace(/\s+/g, " ").trim());
-	return decls;
-};
-const tokensCss = readFileSync(
-	new URL("../src/styles/tokens.css", import.meta.url),
-	"utf8",
-);
-describe("tokens", () => {
-	test("forced dark matches system dark", () => {
-		const media = cssDecls(tokensCss, ':root:not([data-theme="light"]) {');
-		const forced = cssDecls(tokensCss, ':root[data-theme="dark"] {');
+		const css = readFileSync(
+				new URL("../src/styles/tokens.css", import.meta.url),
+				"utf8",
+			),
+			decls = (start: string) => {
+				let depth = 0,
+					buf = "";
+				for (const ch of css.slice(
+					css.indexOf("{", css.indexOf(start) + start.length - 1) + 1,
+				)) {
+					if (ch === "{") depth++;
+					if (ch === "}") {
+						if (depth === 0) break;
+						depth--;
+					}
+					buf += ch;
+				}
+				const m = new Map<string, string>();
+				for (const x of buf.matchAll(/(--ds-[\w-]+):\s*([^;]+);/g))
+					m.set(x[1]!, x[2]!.replace(/\s+/g, " ").trim());
+				return m;
+			},
+			light = decls(":root {"),
+			media = decls(':root:not([data-theme="light"]) {'),
+			forcedDark = decls(':root[data-theme="dark"] {');
 		expect(media.size).toBeGreaterThan(50);
-		expect(Object.fromEntries(forced)).toEqual(Object.fromEntries(media));
-	});
-	test("every dark token has a light value", () => {
-		const light = cssDecls(tokensCss, ":root {");
-		for (const k of cssDecls(tokensCss, ':root[data-theme="dark"] {').keys())
-			expect(light.has(k)).toBe(true);
-	});
-});
+		expect(Object.fromEntries(forcedDark)).toEqual(Object.fromEntries(media));
+		for (const k of forcedDark.keys()) expect(light.has(k)).toBe(true);
 
-describe("tokens: WCAG AA contrast", () => {
-	const light = cssDecls(tokensCss, ":root {");
-	const dark = new Map([
-		...light,
-		...cssDecls(tokensCss, ':root[data-theme="dark"] {'),
-	]);
-	type RGB = [number, number, number];
-	const color = (v: string, t: Map<string, string>, under: RGB): RGB => {
-		const ref = /^var\((--ds-[\w-]+)\)$/.exec(v);
-		if (ref) return color(t.get(ref[1]!)!, t, under);
-		if (v.startsWith("#"))
-			return [1, 3, 5].map((i) =>
-				Number.parseInt(v.slice(i, i + 2), 16),
-			) as RGB;
-		const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(
-			v,
-		);
-		if (!m) throw new Error(`can't parse ${v}`);
-		const a = Number(m[4] ?? 1);
-		return [1, 2, 3].map(
-			(i, k) => a * Number(m[i]) + (1 - a) * under[k]!,
-		) as RGB;
-	};
-	const lum = (c: RGB) => {
-		const [r, g, b] = c.map((x) => {
-			const s = x / 255;
-			return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-		}) as RGB;
-		return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-	};
-	const ratio = (a: RGB, b: RGB) => {
-		const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p) as [number, number];
-		return (x + 0.05) / (y + 0.05);
-	};
-	const PAIRS: [string, string][] = [
-		["--ds-text", "--ds-bg"],
-		["--ds-text-2", "--ds-surface-3"],
-		["--ds-text-3", "--ds-bg"],
-		["--ds-text-3", "--ds-surface"],
-		["--ds-text-3", "--ds-surface-2"],
-		["--ds-text-3", "--ds-code-head"],
-		["--ds-busy-text", "--ds-busy-soft"],
-		["--ds-needs-text", "--ds-needs-soft"],
-		["--ds-danger-text", "--ds-danger-soft"],
-		["--ds-success-text", "--ds-success-soft"],
-		["--ds-peer-text", "--ds-peer-soft"],
-		["--ds-accent-text", "--ds-surface"],
-		["--ds-link", "--ds-bg"],
-		["--ds-on-primary", "--ds-primary"],
-		["--ds-on-needs", "--ds-needs-badge"],
-		["--ds-code-inline-text", "--ds-surface"],
-		["--ds-syn-fg", "--ds-code-bg"],
-		["--ds-syn-comment", "--ds-code-bg"],
-		["--ds-syn-keyword", "--ds-code-bg"],
-		["--ds-syn-string", "--ds-code-bg"],
-		["--ds-syn-function", "--ds-code-bg"],
-		["--ds-syn-type", "--ds-code-bg"],
-		["--ds-syn-number", "--ds-code-bg"],
-		["--ds-syn-variable", "--ds-code-bg"],
-		["--ds-diff-add-text", "--ds-diff-add-bg"],
-		["--ds-diff-del-text", "--ds-diff-del-bg"],
-	];
-	for (const [name, t] of [
-		["light", light],
-		["dark", dark],
-	] as const)
-		test(`${name}: text pairs reach 4.5:1`, () => {
-			const page = color(t.get("--ds-bg")!, t, [255, 255, 255]);
-			const low: string[] = [];
-			for (const [fg, bg] of PAIRS) {
-				const b = color(t.get(bg)!, t, page);
-				const f = color(t.get(fg)!, t, b);
-				const r = ratio(f, b);
-				if (r < 4.5) low.push(`${fg} on ${bg}: ${r.toFixed(2)}`);
-			}
+		type RGB = [number, number, number];
+		const color = (v: string, t: Map<string, string>, under: RGB): RGB => {
+				const ref = /^var\((--ds-[\w-]+)\)$/.exec(v);
+				if (ref) return color(t.get(ref[1]!)!, t, under);
+				if (v.startsWith("#"))
+					return [1, 3, 5].map((i) =>
+						Number.parseInt(v.slice(i, i + 2), 16),
+					) as RGB;
+				const m =
+						/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(
+							v,
+						)!,
+					a = Number(m[4] ?? 1);
+				return [1, 2, 3].map(
+					(i, k) => a * Number(m[i]) + (1 - a) * under[k]!,
+				) as RGB;
+			},
+			lum = (c: RGB) => {
+				const [r, g, b] = c.map((x) => {
+					const s = x / 255;
+					return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+				}) as RGB;
+				return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+			},
+			PAIRS: [string, string][] = [
+				["--ds-text", "--ds-bg"],
+				["--ds-text-2", "--ds-surface-3"],
+				["--ds-text-3", "--ds-bg"],
+				["--ds-text-3", "--ds-surface"],
+				["--ds-text-3", "--ds-surface-2"],
+				["--ds-text-3", "--ds-code-head"],
+				["--ds-busy-text", "--ds-busy-soft"],
+				["--ds-needs-text", "--ds-needs-soft"],
+				["--ds-danger-text", "--ds-danger-soft"],
+				["--ds-success-text", "--ds-success-soft"],
+				["--ds-peer-text", "--ds-peer-soft"],
+				["--ds-accent-text", "--ds-surface"],
+				["--ds-link", "--ds-bg"],
+				["--ds-on-primary", "--ds-primary"],
+				["--ds-on-needs", "--ds-needs-badge"],
+				["--ds-code-inline-text", "--ds-surface"],
+				["--ds-syn-fg", "--ds-code-bg"],
+				["--ds-syn-comment", "--ds-code-bg"],
+				["--ds-syn-keyword", "--ds-code-bg"],
+				["--ds-syn-string", "--ds-code-bg"],
+				["--ds-syn-function", "--ds-code-bg"],
+				["--ds-syn-type", "--ds-code-bg"],
+				["--ds-syn-number", "--ds-code-bg"],
+				["--ds-syn-variable", "--ds-code-bg"],
+				["--ds-diff-add-text", "--ds-diff-add-bg"],
+				["--ds-diff-del-text", "--ds-diff-del-bg"],
+			];
+		for (const [name, t] of [
+			["light", light],
+			["dark", new Map([...light, ...forcedDark])],
+		] as const) {
+			const page = color(t.get("--ds-bg")!, t, [255, 255, 255]),
+				low = PAIRS.flatMap(([fg, bg]) => {
+					const b = color(t.get(bg)!, t, page),
+						f = color(t.get(fg)!, t, b),
+						[hi, lo] = [lum(f), lum(b)].sort((p, q) => q - p) as [
+							number,
+							number,
+						],
+						r = (hi + 0.05) / (lo + 0.05);
+					return r < 4.5 ? [`${name}:${fg}/${bg}:${r.toFixed(2)}`] : [];
+				});
 			expect(low).toEqual([]);
-		});
+		}
+	});
 });

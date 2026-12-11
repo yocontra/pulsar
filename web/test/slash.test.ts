@@ -15,23 +15,22 @@ const c = (name: string, extra: Partial<CommandEntry> = {}): CommandEntry => ({
 	...extra,
 });
 
-describe("slash commands in the composer", () => {
-	test("a command line is one line: / and a name, then arguments", () => {
+describe("slash commands", () => {
+	test("parsing, token detection, ranking, and one-tap gating", () => {
 		expect(commandLine(" /compact keep notes ")).toBe("/compact keep notes");
 		expect(commandLine("/gh:review 12")).toBe("/gh:review 12");
-		expect(commandLine("/etc/hosts is a file")).toBeNull();
-		expect(commandLine("/compact\nmore")).toBeNull();
-		expect(commandLine("compact")).toBeNull();
-		expect(commandLine("/")).toBeNull();
-	});
+		for (const bad of [
+			"/etc/hosts is a file",
+			"/compact\nmore",
+			"compact",
+			"/",
+		])
+			expect(commandLine(bad)).toBeNull();
 
-	test("the / token the caret is in", () => {
 		expect(slashToken("/comp", 5)).toEqual({ q: "comp", end: 5 });
 		expect(slashToken("/comp args", 9)).toBeNull();
 		expect(slashToken("hi /comp", 8)).toBeNull();
-	});
 
-	test("ranking: prefix, after a plugin prefix, letters in order; dialogs last; recent first", () => {
 		const list = [
 			c("compact"),
 			c("context"),
@@ -51,9 +50,7 @@ describe("slash commands in the composer", () => {
 				.at(-1),
 		).toBe("config");
 		expect(rankCommands(list, "", ["review"])[0]!.name).toBe("review");
-	});
 
-	test("one tap runs only what keeps the session and needs nothing typed", () => {
 		expect(runsInOneTap(c("recap"))).toBe(true);
 		expect(
 			needsTerminal(c("compact", { args: "[focus]", terminalOnly: true })),

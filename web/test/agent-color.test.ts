@@ -9,70 +9,45 @@ import {
 	resolveColor,
 } from "../src/lib/agent-color.ts";
 
-describe("agentColor", () => {
-	test("the palette is Claude Code's teammate colors", () => {
+describe("agentColor, resolveColor, and palette contrast", () => {
+	test("palette parity, hashing, resolution precedence, and empty fallbacks", () => {
 		expect([...AGENT_COLORS].sort()).toEqual([...NOTICE_COLORS].sort());
-	});
-
-	test("the harness's color wins over the hash", () => {
 		for (const c of AGENT_COLORS)
 			expect(agentColor({ color: c, name: "parser" })).toBe(c);
-	});
-
-	test("an unknown color is ignored, the name decides", () => {
 		expect(agentColor({ color: "chartreuse", name: "parser" })).toBe(
 			hashedColor("parser"),
 		);
 		expect(agentColor({ color: null, name: "parser" })).toBe(
 			hashedColor("parser"),
 		);
-	});
-
-	test("stable: pinned values, and case and spacing do not change it", () => {
 		expect(hashedColor("Reviewer ")).toBe(hashedColor("reviewer"));
 		expect(hashedColor("Find  other refresh callers")).toBe(
 			hashedColor("find other refresh callers"),
 		);
-		expect(hashedColor("reviewer")).toBe("green");
-		expect(hashedColor("Find other refresh callers")).toBe("yellow");
-		expect(hashedColor("tester")).toBe("pink");
-		expect(hashedColor("a")).toBe("purple");
-	});
+		expect([
+			hashedColor("reviewer"),
+			hashedColor("Find other refresh callers"),
+			hashedColor("tester"),
+			hashedColor("a"),
+		]).toEqual(["green", "yellow", "pink", "purple"]);
+		expect(
+			new Set(Array.from({ length: 200 }, (_, i) => hashedColor(`agent-${i}`)))
+				.size,
+		).toBe(AGENT_COLORS.length);
+		expect([agentColor({ name: "  " }), agentColor({})]).toEqual([null, null]);
 
-	test("names spread over the whole palette", () => {
-		const seen = new Set(
-			Array.from({ length: 200 }, (_, i) => hashedColor(`agent-${i}`)),
-		);
-		expect(seen.size).toBe(AGENT_COLORS.length);
-	});
-
-	test("no name and no color: nothing to mark", () => {
-		expect(agentColor({ name: "  " })).toBeNull();
-		expect(agentColor({})).toBeNull();
-	});
-});
-
-describe("resolveColor", () => {
-	const rows = [
-		{ name: "parser", color: "blue", callId: "toolu_1" },
-		{ name: "Find other refresh callers", color: null, callId: "toolu_2" },
-		{ name: "old-mate", color: null, callId: null },
-	];
-
-	test("a card finds its row by the call that started it", () => {
+		const rows = [
+			{ name: "parser", color: "blue", callId: "toolu_1" },
+			{ name: "Find other refresh callers", color: null, callId: "toolu_2" },
+			{ name: "old-mate", color: null, callId: null },
+		];
 		expect(
 			resolveColor({ rows }, { name: "Parse tags", callId: "toolu_1" }),
 		).toBe("blue");
-	});
-
-	test("a message names its row", () => {
 		expect(resolveColor({ rows }, { name: "Parser" })).toBe("blue");
 		expect(resolveColor({ rows }, { name: "Find other refresh callers" })).toBe(
 			hashedColor("Find other refresh callers"),
 		);
-	});
-
-	test("a name spawned again means the live spawn, else the newest", () => {
 		const again = [
 			{ name: "mate", color: "red", state: "done", startedAt: 1 },
 			{ name: "mate", color: "cyan", state: "idle", startedAt: 2 },
@@ -85,75 +60,67 @@ describe("resolveColor", () => {
 				{ name: "mate" },
 			),
 		).toBe("pink");
-	});
-
-	test("a teammate message's color fills in for a row with none", () => {
-		const senders = new Map([["old-mate", "pink" as const]]);
-		expect(resolveColor({ rows, senders }, { name: "old-mate" })).toBe("pink");
-	});
-
-	test("the same subagent resolves the same from every source", () => {
-		const list = agentColor(rows[0]!);
-		const card = resolveColor({ rows }, { callId: "toolu_1", name: "x" });
-		const msg = resolveColor({ rows }, { name: "parser" });
-		const notice = agentColor({ color: "blue", name: "parser" });
-		expect(new Set([list, card, msg, notice])).toEqual(new Set(["blue"]));
-	});
-
-	test("without a list, the name alone gives the list's hashed color", () => {
+		expect(
+			resolveColor(
+				{ rows, senders: new Map([["old-mate", "pink" as const]]) },
+				{ name: "old-mate" },
+			),
+		).toBe("pink");
+		expect(
+			new Set([
+				agentColor(rows[0]!),
+				resolveColor({ rows }, { callId: "toolu_1", name: "x" }),
+				resolveColor({ rows }, { name: "parser" }),
+				agentColor({ color: "blue", name: "parser" }),
+			]),
+		).toEqual(new Set(["blue"]));
 		expect(resolveColor({}, { name: "reviewer" })).toBe(
 			agentColor({ name: "reviewer", color: null }),
 		);
 	});
-});
 
-describe("palette contrast", () => {
-	const css = readFileSync(
-		join(import.meta.dir, "../src/styles/tokens.css"),
-		"utf8",
-	);
-	const block = (start: string) => {
-		const i = css.indexOf(start);
-		expect(i).toBeGreaterThanOrEqual(0);
-		return css.slice(i, css.indexOf("\n}", i));
-	};
-	const hex = (src: string, name: string) => {
-		const m = new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i").exec(src);
-		if (!m) throw new Error(`no ${name}`);
-		return m[1]!;
-	};
-	const lum = (h: string) => {
-		const [r, g, b] = [1, 3, 5].map((i) => {
-			const c = Number.parseInt(h.slice(i, i + 2), 16) / 255;
-			return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-		}) as [number, number, number];
-		return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-	};
-	const ratio = (a: string, b: string) => {
-		const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number];
-		return (hi + 0.05) / (lo + 0.05);
-	};
-	const SURFACES = [
-		"ds-bg",
-		"ds-surface",
-		"ds-surface-2",
-		"ds-surface-3",
-		"ds-surface-selected",
-	];
-	const themes = {
-		light: block(":root {"),
-		"dark (system)": block("@media (prefers-color-scheme: dark)"),
-		"dark (forced)": block(':root[data-theme="dark"] {'),
-	};
-
-	for (const [theme, src] of Object.entries(themes))
-		test(`every color is at least 3:1 on every surface, ${theme}`, () => {
+	test("every agent color has >= 3:1 contrast on light and dark surfaces", () => {
+		const css = readFileSync(
+			join(import.meta.dir, "../src/styles/tokens.css"),
+			"utf8",
+		);
+		const block = (s: string) => {
+			const i = css.indexOf(s);
+			expect(i).toBeGreaterThanOrEqual(0);
+			return css.slice(i, css.indexOf("\n}", i));
+		};
+		const hex = (src: string, name: string) =>
+			new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i").exec(src)![1]!;
+		const lum = (h: string) => {
+			const [r, g, b] = [1, 3, 5].map((i) => {
+				const c = Number.parseInt(h.slice(i, i + 2), 16) / 255;
+				return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+			}) as [number, number, number];
+			return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+		};
+		const SURFACES = [
+			"ds-bg",
+			"ds-surface",
+			"ds-surface-2",
+			"ds-surface-3",
+			"ds-surface-selected",
+		];
+		for (const [theme, src] of Object.entries({
+			light: block(":root {"),
+			"dark (system)": block("@media (prefers-color-scheme: dark)"),
+			"dark (forced)": block(':root[data-theme="dark"] {'),
+		})) {
 			const low: string[] = [];
 			for (const c of AGENT_COLORS)
 				for (const s of SURFACES) {
-					const r = ratio(hex(src, `ds-agent-${c}`), hex(src, s));
-					if (r < 3) low.push(`${c} on ${s}: ${r.toFixed(2)}`);
+					const [hi, lo] = [
+						lum(hex(src, `ds-agent-${c}`)),
+						lum(hex(src, s)),
+					].sort((x, y) => y - x) as [number, number];
+					const r = (hi + 0.05) / (lo + 0.05);
+					if (r < 3) low.push(`${theme}:${c}/${s}:${r.toFixed(2)}`);
 				}
 			expect(low).toEqual([]);
-		});
+		}
+	});
 });

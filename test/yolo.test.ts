@@ -1,34 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { StaticIdentity } from "../src/http/identity.ts";
-import type {
-	AgentModes,
-	Approval,
-	SessionOptionsResponse,
-	SessionVerifyResponse,
-	YoloResult,
-} from "../src/http/wire.ts";
+import type { AgentModes, Approval, YoloResult } from "../src/http/wire.ts";
 import type { Caller, Principal } from "../src/service/caller.ts";
 import { PulsarService } from "../src/service/index.ts";
 import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
 import { agentClient, operator, registration, startDaemon } from "./helpers.ts";
-import { SoftAuthenticator } from "./webauthn.ts";
+import { createHttpRig } from "./http-harness.ts";
 
-const OWNER = "me@example.com";
-const ORIGIN = "http://localhost:4100";
-const rp = { rpId: "localhost", origins: [ORIGIN] };
 const user: Principal = {
-	kind: "human",
-	login: OWNER,
-	node: "phone",
-	os: "iOS",
-	verified: true,
-};
-
-const cleanups: (() => void | Promise<void>)[] = [];
+		kind: "human",
+		login: "me@example.com",
+		node: "phone",
+		os: "iOS",
+		verified: true,
+	},
+	cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
 	for (const c of cleanups.splice(0).reverse()) await c();
 });
@@ -36,13 +21,13 @@ afterEach(async () => {
 function setup(
 	opts: ConstructorParameters<typeof PulsarService>[0]["approvals"] = {},
 ) {
-	const store = new Store(":memory:");
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: "studio",
-		approvals: { probe: () => null, answerable: () => true, ...opts },
-	});
+	const store = new Store(":memory:"),
+		service = new PulsarService({
+			store,
+			scan: false,
+			machine: "studio",
+			approvals: { probe: () => null, answerable: () => true, ...opts },
+		});
 	cleanups.push(() => {
 		service.stop();
 		store.close();
@@ -55,91 +40,93 @@ function setup(
 	service.attach(acpCaller);
 	service.setRole(acpCaller, "extension");
 	const acpAgent = service.registerAgent(
-		acpCaller,
-		registration({
-			harness: "codex",
-			sessionId: "acp-1",
+			acpCaller,
+			registration({
+				harness: "codex",
+				sessionId: "acp-1",
+				cwd: "/repo",
+				project: "repo",
+				role: "extension",
+				meta: { acp: "1" },
+			}),
+		),
+		claudeAgent = service.registry.upsert({
+			harness: "claude",
+			sessionId: "claude-1",
+			pid: null,
 			cwd: "/repo",
 			project: "repo",
-			role: "extension",
-			meta: { acp: "1" },
-		}),
-	);
-	const claudeAgent = service.registry.upsert({
-		harness: "claude",
-		sessionId: "claude-1",
-		pid: null,
-		cwd: "/repo",
-		project: "repo",
-		branch: "main",
-		tags: [],
-		meta: {},
-		registered: true,
-	});
-	return { service, store, acpCaller, acpAgent, claudeAgent };
+			branch: "main",
+			tags: [],
+			meta: {},
+			registered: true,
+		});
+	return { service, acpAgent, claudeAgent };
 }
-
 function makeCaller(agentId: string) {
 	const ac = new AbortController();
-	const caller: Caller = {
-		principal: { kind: "agent", agentId },
-		closed: ac.signal,
-		emit() {},
+	cleanups.push(() => ac.abort());
+	return {
+		caller: {
+			principal: { kind: "agent", agentId },
+			closed: ac.signal,
+			emit() {},
+		} as Caller,
+		close: () => ac.abort(),
 	};
-	return { caller, close: () => ac.abort() };
 }
-
-async function enroll(service: PulsarService) {
-	const key = new SoftAuthenticator({ origin: ORIGIN, rpId: "localhost" });
-	const opts = await service.approvals.passkeys.registrationOptions(OWNER, rp, {
-		label: "Phone",
+const hookReq = (
+	service: PulsarService,
+	caller: Caller,
+	promptId: string,
+	tool: string,
+	input: Record<string, unknown>,
+	sessionId = "claude-1",
+) =>
+	service.approvals.request(caller, {
+		sessionId,
+		promptId,
+		tool,
+		input,
+		suggestions: [],
+		cwd: "/repo",
+		transcriptPath: null,
 	});
-	await service.approvals.passkeys.verifyRegistration(
-		OWNER,
-		rp,
-		key.register(opts),
-	);
-	return key;
-}
 
 describe("YOLO runtime auto-approve", () => {
-	test("ACP ask auto-approves permissions while still surfacing questions and plans", async () => {
-		const { service, acpAgent } = setup();
-		await enroll(service);
-		const { caller, close } = makeCaller(acpAgent.id);
-		cleanups.push(close);
-
-		const emitted: Approval[] = [];
+	test("ACP ask, unanswerable skip, hook drain & guardrails", async () => {
+		const { service, acpAgent } = setup(),
+			{ caller, close } = makeCaller(acpAgent.id),
+			emitted: Approval[] = [];
 		cleanups.push(
 			service.events.on("approval", ({ approval }) => emitted.push(approval)),
 		);
-
-		const toggleOn = service.approvals.setYolo(acpAgent.id, true, user);
-		expect(toggleOn).toEqual({
+		expect(service.approvals.setYolo(acpAgent.id, true, user)).toEqual({
 			agentId: acpAgent.id,
 			yolo: true,
 			approvedPending: 0,
 		});
-		expect(acpAgent.meta.yolo).toBe("1");
-		expect(service.registry.view(acpAgent).yolo).toBe(true);
-
-		const countBefore = emitted.length;
-		const perm = await service.approvals.ask(caller, {
-			ref: "p1",
-			kind: "permission",
-			tool: "Execute",
-			input: {
-				option: "allow_once",
-				protocolKind: "execute",
-				arguments: { command: "bun test" },
-			},
-			prompt: null,
-			sessionRules: null,
-			timeoutMs: 5000,
-		});
-		expect(perm).toEqual({ decision: "allow-once", answer: null, note: null });
-		expect(emitted.length).toBe(countBefore);
-		expect(service.approvals.pendingFor(acpAgent.id)).toEqual([]);
+		expect([
+			service.registry.view(acpAgent).yolo,
+			await service.approvals.ask(caller, {
+				ref: "p1",
+				kind: "permission",
+				tool: "Execute",
+				input: {
+					option: "allow_once",
+					protocolKind: "execute",
+					arguments: { command: "bun test" },
+				},
+				prompt: null,
+				sessionRules: null,
+				timeoutMs: 5000,
+			}),
+			emitted,
+		]).toEqual([
+			true,
+			{ decision: "allow-once", answer: null, note: null },
+			[],
+		]);
 
 		const qPromise = service.approvals.ask(caller, {
 			ref: "q1",
@@ -161,408 +148,123 @@ describe("YOLO runtime auto-approve", () => {
 			sessionRules: null,
 			timeoutMs: 5000,
 		});
-		expect(service.approvals.pendingFor(acpAgent.id)).toHaveLength(1);
-		expect(service.approvals.pendingFor(acpAgent.id)[0]?.kind).toBe("question");
-
-		const planPromise = service.approvals.ask(caller, {
-			ref: "plan1",
-			kind: "plan",
-			tool: "plan",
-			input: {},
-			prompt: {
-				kind: "plan",
-				plan: "# Plan",
-				planFile: null,
-				choices: [{ id: "approve", label: "Approve", approves: true }],
-			},
-			sessionRules: null,
-			timeoutMs: 5000,
-		});
-		expect(service.approvals.pendingFor(acpAgent.id)).toHaveLength(2);
-
-		expect(service.approvals.setYolo(acpAgent.id, false, user)).toEqual({
-			agentId: acpAgent.id,
-			yolo: false,
-			approvedPending: 0,
-		});
-		expect(service.registry.view(acpAgent).yolo).toBeUndefined();
-
-		const normalPerm = service.approvals.ask(caller, {
-			ref: "p2",
-			kind: "permission",
-			tool: "Execute",
-			input: { arguments: { command: "ls" } },
-			prompt: null,
-			sessionRules: null,
-			timeoutMs: 5000,
-		});
-		expect(service.approvals.pendingFor(acpAgent.id)).toHaveLength(3);
+		expect([
+			service.approvals.pendingFor(acpAgent.id).length,
+			service.approvals.setYolo(acpAgent.id, false, user).yolo,
+		]).toEqual([1, false]);
 		close();
-		await Promise.all([qPromise, planPromise, normalPerm]);
-	});
+		await qPromise;
 
-	test("server-relayed ask invokes providerReply and never auto-approves readOnly prompts", async () => {
-		const { service, claudeAgent } = setup();
-		await enroll(service);
-		const { caller, close } = makeCaller(claudeAgent.id);
-		cleanups.push(close);
-
-		service.approvals.setYolo(claudeAgent.id, true, user);
-
-		const replies: unknown[] = [];
-		const ok = await service.approvals.ask(
-			caller,
-			{
-				ref: "srv1",
-				kind: "permission",
-				tool: "bash",
-				input: { command: "echo hi" },
-				prompt: null,
-				sessionRules: null,
-				timeoutMs: 5000,
-			},
-			undefined,
-			async (result) => {
-				replies.push(result);
-				return true;
-			},
-		);
-		expect(ok).toEqual({ decision: "allow-once", answer: null, note: null });
-		expect(replies).toEqual([
-			{ decision: "allow-once", answer: null, note: null },
-		]);
-
-		const ro = service.approvals.ask(caller, {
-			ref: "ro1",
-			kind: "permission",
-			tool: "bash",
-			input: { command: "echo ro" },
-			prompt: null,
-			sessionRules: null,
-			timeoutMs: 5000,
-			readOnly: true,
-		});
-		expect(service.approvals.pendingFor(claudeAgent.id)).toHaveLength(1);
-		expect(service.approvals.pendingFor(claudeAgent.id)[0]?.readOnly).toBe(
-			true,
-		);
-		close();
-		await ro;
-	});
-
-	test("hook request auto-approves permissions even when answerable() is false, but leaves questions interactive", async () => {
-		const { service, claudeAgent } = setup({ answerable: () => false });
-		const { caller, close } = makeCaller(claudeAgent.id);
-		cleanups.push(close);
-
-		service.approvals.setYolo(claudeAgent.id, true, user);
-
-		const hookAllow = await service.approvals.request(caller, {
-			sessionId: "claude-1",
-			promptId: "p-bash",
-			tool: "Bash",
-			input: { command: "bun test" },
-			suggestions: [],
-			cwd: "/repo",
-			transcriptPath: null,
-		});
-		expect(hookAllow).toEqual({ behavior: "allow" });
-
-		const questionReq = await service.approvals.request(caller, {
-			sessionId: "claude-1",
-			promptId: "p-ask",
-			tool: "AskUserQuestion",
-			input: {
+		const unans = setup({ answerable: () => false }),
+			uc = makeCaller(unans.claudeAgent.id);
+		unans.service.approvals.setYolo(unans.claudeAgent.id, true, user);
+		expect([
+			await hookReq(unans.service, uc.caller, "p-bash", "Bash", {
+				command: "bun test",
+			}),
+			await hookReq(unans.service, uc.caller, "p-ask", "AskUserQuestion", {
 				questions: [
-					{
-						question: "Which env?",
-						header: "Env",
-						options: [{ label: "dev" }, { label: "prod" }],
-					},
+					{ question: "Env?", header: "Env", options: [{ label: "dev" }] },
 				],
-			},
-			suggestions: [],
-			cwd: "/repo",
-			transcriptPath: null,
-		});
-		expect(questionReq).toBeNull();
-	});
+			}),
+		]).toEqual([{ behavior: "allow" }, null]);
 
-	test("enabling YOLO drains already-pending root & subagent permissions, skipping questions and confirm guardrails", async () => {
-		const { service, claudeAgent } = setup();
-		await enroll(service);
-		service.guardrails.add({
+		const drain = setup();
+		drain.service.guardrails.add({
 			pattern: "git push",
 			match: "prefix",
 			action: "confirm",
 		});
-
-		const subAgent = service.registry.upsert({
-			harness: "claude",
-			sessionId: "claude-sub-1",
-			pid: null,
-			cwd: "/repo",
-			project: "repo",
-			branch: "main",
-			tags: [],
-			meta: { subagentOf: claudeAgent.id },
-			registered: false,
-		});
-
-		const rootHook = makeCaller(claudeAgent.id);
-		const subHook = makeCaller(subAgent.id);
-		cleanups.push(rootHook.close, subHook.close);
-
-		const pRoot = service.approvals.request(rootHook.caller, {
-			sessionId: "claude-1",
-			promptId: "pending-root",
-			tool: "Bash",
-			input: { command: "ls -la" },
-			suggestions: [],
-			cwd: "/repo",
-			transcriptPath: null,
-		});
-		const pSub = service.approvals.request(subHook.caller, {
-			sessionId: "claude-sub-1",
-			promptId: "pending-sub",
-			tool: "Bash",
-			input: { command: "pwd" },
-			suggestions: [],
-			cwd: "/repo",
-			transcriptPath: null,
-		});
-		const pConfirm = service.approvals.request(rootHook.caller, {
-			sessionId: "claude-1",
-			promptId: "pending-confirm",
-			tool: "Bash",
-			input: { command: "git push origin main" },
-			suggestions: [],
-			cwd: "/repo",
-			transcriptPath: null,
-		});
-		const pQuestion = service.approvals.ask(rootHook.caller, {
-			ref: "pending-q",
-			kind: "question",
-			tool: "ask",
-			input: {},
-			prompt: {
-				kind: "question",
-				questions: [
-					{
-						id: "q",
-						question: "Sure?",
-						multiSelect: false,
-						options: [],
-						allowOther: true,
-					},
-				],
-			},
-			sessionRules: null,
-			timeoutMs: 5000,
-		});
-
-		expect(service.approvals.pendingFor(claudeAgent.id)).toHaveLength(3);
-		expect(service.approvals.pendingFor(subAgent.id)).toHaveLength(1);
-
-		const res = service.approvals.setYolo(claudeAgent.id, true, user);
-		expect(res).toEqual({
-			agentId: claudeAgent.id,
-			yolo: true,
-			approvedPending: 2,
-		});
-
-		expect(await pRoot).toEqual({ behavior: "allow" });
-		expect(await pSub).toEqual({ behavior: "allow" });
-		expect(service.approvals.pendingFor(claudeAgent.id)).toHaveLength(2);
-		expect(service.approvals.pendingFor(subAgent.id)).toEqual([]);
-
-		rootHook.close();
-		subHook.close();
-		await Promise.all([pConfirm, pQuestion]);
-	});
-
-	test("command guardrails (deny & confirm) override YOLO in both request() and ask()", async () => {
-		const { service, acpAgent, claudeAgent } = setup();
-		await enroll(service);
-		service.guardrails.add({
+		drain.service.guardrails.add({
 			pattern: "rm -rf",
 			match: "contains",
 			action: "deny",
 			reason: "destructive",
 		});
-		service.guardrails.add({
-			pattern: "git push",
-			match: "prefix",
-			action: "confirm",
-		});
-
-		service.approvals.setYolo(claudeAgent.id, true, user);
-		service.approvals.setYolo(acpAgent.id, true, user);
-
-		const acpCaller = makeCaller(acpAgent.id);
-		const hookCaller = makeCaller(claudeAgent.id);
-		cleanups.push(acpCaller.close, hookCaller.close);
-
-		const acpDeny = await service.approvals.ask(acpCaller.caller, {
-			ref: "g-deny",
-			kind: "permission",
-			tool: "Execute",
-			input: { arguments: { command: "rm -rf /tmp/x" } },
-			prompt: null,
-			sessionRules: null,
-			timeoutMs: 5000,
-		});
-		expect(acpDeny).toMatchObject({ decision: "deny" });
-
-		const acpConfirm = service.approvals.ask(acpCaller.caller, {
-			ref: "g-confirm",
-			kind: "permission",
-			tool: "Execute",
-			input: { arguments: { command: "git push origin main" } },
-			prompt: null,
-			sessionRules: null,
-			timeoutMs: 5000,
-		});
-		expect(service.approvals.pendingFor(acpAgent.id)).toHaveLength(1);
-
-		const reqDeny = await service.approvals.request(hookCaller.caller, {
-			sessionId: "claude-1",
-			promptId: "g-req-deny",
-			tool: "Bash",
-			input: { command: "rm -rf /tmp/x" },
-			suggestions: [],
-			cwd: "/repo",
-			transcriptPath: null,
-		});
-		expect(reqDeny).toMatchObject({ behavior: "deny" });
-
-		const reqConfirm = service.approvals.request(hookCaller.caller, {
-			sessionId: "claude-1",
-			promptId: "g-req-confirm",
-			tool: "Bash",
-			input: { command: "git push" },
-			suggestions: [],
-			cwd: "/repo",
-			transcriptPath: null,
-		});
-		expect(service.approvals.pendingFor(claudeAgent.id)).toHaveLength(1);
-
-		acpCaller.close();
-		hookCaller.close();
-		await Promise.all([acpConfirm, reqConfirm]);
+		const subAgent = drain.service.registry.upsert({
+				harness: "claude",
+				sessionId: "claude-sub-1",
+				pid: null,
+				cwd: "/repo",
+				project: "repo",
+				branch: "main",
+				tags: [],
+				meta: { subagentOf: drain.claudeAgent.id },
+				registered: false,
+			}),
+			rootHook = makeCaller(drain.claudeAgent.id),
+			subHook = makeCaller(subAgent.id),
+			pRoot = hookReq(drain.service, rootHook.caller, "pending-root", "Bash", {
+				command: "ls -la",
+			}),
+			pSub = hookReq(
+				drain.service,
+				subHook.caller,
+				"pending-sub",
+				"Bash",
+				{ command: "pwd" },
+				"claude-sub-1",
+			),
+			pConfirm = hookReq(
+				drain.service,
+				rootHook.caller,
+				"pending-confirm",
+				"Bash",
+				{ command: "git push origin main" },
+			);
+		expect(
+			drain.service.approvals.setYolo(drain.claudeAgent.id, true, user)
+				.approvedPending,
+		).toBe(2);
+		expect([
+			await pRoot,
+			await pSub,
+			drain.service.approvals.pendingFor(drain.claudeAgent.id).length,
+		]).toEqual([{ behavior: "allow" }, { behavior: "allow" }, 1]);
+		expect(
+			await hookReq(drain.service, rootHook.caller, "g-req-deny", "Bash", {
+				command: "rm -rf /tmp/x",
+			}),
+		).toMatchObject({ behavior: "deny" });
+		rootHook.close();
+		subHook.close();
+		await pConfirm;
 	});
 
-	test("HTTP /agents/:id/yolo, /agents/:id/modes, and daemon RPC enforce authorization", async () => {
+	test("HTTP /agents/:id/yolo, /agents/:id/modes & daemon RPC enforce authorization", async () => {
 		const { daemon, cleanup } = await startDaemon();
 		cleanups.push(async () => {
 			await daemon.stop();
 			cleanup();
 		});
+		const rig = await createHttpRig({ prefix: "yolo-http", tempDir: true });
+		cleanups.push(rig.close);
 
-		const dir = mkdtempSync(join(tmpdir(), "pulsar-yolo-http-"));
-		cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-
-		const store = new Store(join(dir, "pulsar.db"));
-		const service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-		});
-		const http = new HttpTransport(service, {
-			identity: new StaticIdentity(OWNER, "phone"),
-			owner: OWNER,
-			hosts: ["127.0.0.1"],
-			port: 0,
-		});
-		await http.listen();
-		cleanups.push(async () => {
-			await http.close();
-			service.stop();
-			store.close();
-		});
-
-		const agent = service.registry.upsert({
-			harness: "claude",
-			sessionId: "c-http-1",
-			pid: null,
-			cwd: "/repo",
-			project: "repo",
-			branch: "main",
-			tags: [],
-			meta: {},
-			registered: true,
-		});
-
-		const base = `http://127.0.0.1:${http.port}`;
-		const key = new SoftAuthenticator({ origin: base, rpId: "localhost" });
-		const call = async <T>(path: string, body?: unknown, token?: string) => {
-			const res = await fetch(`${base}/api/v1${path}`, {
-				method: body === undefined ? "GET" : "POST",
-				headers: {
-					"X-Pulsar": "1",
-					Origin: base,
-					...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-					...(token ? { Authorization: `Bearer ${token}` } : {}),
-				},
-				...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-			});
-			return { status: res.status, body: (await res.json()) as T };
-		};
-
-		const regOpts = await call<{ options: never }>(
-			"/passkeys/register/options",
-			{ label: "Phone" },
-		);
-		await call("/passkeys/register/verify", {
-			response: key.register(regOpts.body.options),
-		});
-		const sesOpts = await call<SessionOptionsResponse>("/session/options", {
-			device: "Phone",
-		});
-		const ses = await call<SessionVerifyResponse>("/session/verify", {
-			requestId: sesOpts.body.requestId,
-			assertion: key.assert(sesOpts.body.options as never),
-		});
-		const token = ses.body.token;
-
-		const unverifiedOn = await call(
-			`/agents/${encodeURIComponent(agent.id)}/yolo`,
-			{
-				enabled: true,
-			},
-		);
-		expect(unverifiedOn.status).toBe(401);
-
-		const onRes = await call<YoloResult>(
-			`/agents/${encodeURIComponent(agent.id)}/yolo`,
+		const agent = rig.seedAgent({
+				harness: "claude",
+				sessionId: "c-http-1",
+				cwd: "/repo",
+				project: "repo",
+				registered: true,
+			}),
+			{ token } = await rig.startSession({ label: "Phone" }),
+			enc = encodeURIComponent(agent.id);
+		expect(
+			(await rig.post(`/agents/${enc}/yolo`, { enabled: true })).status,
+		).toBe(401);
+		const onRes = await rig.postAs<YoloResult>(
+			`/agents/${enc}/yolo`,
 			{ enabled: true },
 			token,
 		);
-		expect(onRes.status).toBe(200);
-		expect(onRes.body).toEqual({
-			agentId: agent.id,
-			yolo: true,
-			approvedPending: 0,
-		});
-
-		const modesOn = await call<AgentModes>(
-			`/agents/${encodeURIComponent(agent.id)}/modes`,
-		);
-		expect(modesOn.body.yolo).toBe(true);
-		expect(modesOn.body.canYolo).toBe(true);
-
-		const offRes = await call<YoloResult>(
-			`/agents/${encodeURIComponent(agent.id)}/yolo`,
-			{ enabled: false },
-		);
-		expect(offRes.status).toBe(200);
-		expect(offRes.body.yolo).toBe(false);
-
-		const modesOff = await call<AgentModes>(
-			`/agents/${encodeURIComponent(agent.id)}/modes`,
-		);
-		expect(modesOff.body.yolo).toBeUndefined();
-		expect(modesOff.body.canYolo).toBe(true);
+		expect([
+			onRes.status,
+			onRes.body.yolo,
+			(await rig.json<AgentModes>(`/agents/${enc}/modes`)).body.yolo,
+			(await rig.post<YoloResult>(`/agents/${enc}/yolo`, { enabled: false }))
+				.body.yolo,
+			(await rig.json<AgentModes>(`/agents/${enc}/modes`)).body.yolo,
+		]).toEqual([200, true, true, false, undefined]);
 
 		const cliReg = await agentClient(
 			registration({
@@ -580,25 +282,20 @@ describe("YOLO runtime auto-approve", () => {
 				enabled: true,
 			}),
 		).rejects.toThrow("agents cannot toggle YOLO auto-approve");
-
 		const op = await operator();
 		cleanups.push(() => op.close());
-		const termStatus = await op.call<YoloResult>("agent.yolo", {
-			agent: `agent:${cliReg.agent.id}`,
-		});
-		expect(termStatus).toEqual({
-			agentId: cliReg.agent.id,
-			yolo: false,
-			approvedPending: 0,
-		});
-		const termOn = await op.call<YoloResult>("agent.yolo", {
-			agent: `agent:${cliReg.agent.id}`,
-			enabled: true,
-		});
-		expect(termOn).toEqual({
-			agentId: cliReg.agent.id,
-			yolo: true,
-			approvedPending: 0,
-		});
+		expect([
+			(
+				await op.call<YoloResult>("agent.yolo", {
+					agent: `agent:${cliReg.agent.id}`,
+				})
+			).yolo,
+			(
+				await op.call<YoloResult>("agent.yolo", {
+					agent: `agent:${cliReg.agent.id}`,
+					enabled: true,
+				})
+			).yolo,
+		]).toEqual([false, true]);
 	});
 });

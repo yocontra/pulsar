@@ -19,7 +19,6 @@ const agent = {
 		detail: "Waiting in the terminal: permission prompt",
 	},
 } as unknown as AgentRow;
-
 const expired = makeApproval({
 	agentId: agent.id,
 	input: { command: "psql -c 'vacuum'​", description: "Vacuum the db" },
@@ -30,49 +29,34 @@ const expired = makeApproval({
 	sessionRules: ["Bash(psql *)"],
 	outcome: "Expired: the agent's own prompt decides",
 });
-
 const item = (over: Partial<AttentionItem>) =>
 	makeAttentionItem({ agent, ...over });
-
 const html = (i: AttentionItem, mobile = false) =>
 	renderHtml(<TerminalCard item={i} mobile={mobile} />);
-
-function noAnswer(h: string) {
-	for (const word of ["Allow", "Deny", "Expires", "first answer wins"])
-		expect(h).not.toContain(word);
-	expect(h).not.toContain('role="timer"');
-}
+const noAnswer = (h: string) => {
+	expect(h).not.toMatch(/Allow|Deny|Expires|first answer wins|role="timer"/);
+};
 
 describe("terminal card", () => {
-	test("the app's time ran out: the expired prompt, highlighted, read-only, with Copy command", () => {
-		const h = html(item({ terminal: { why: "expired", approval: expired } }));
-		expect(h).toContain("Answer in the terminal on studio");
-		expect(h).toContain("The app&#x27;s time to answer ran out.");
-		expect(h).toContain("Vacuum the db");
-		expect(h).toContain("psql");
-		expect(h).toContain('class="mk mk-ctl">&lt;U+200B&gt;');
-		expect(h).toContain("asks to run");
-		expect(h).toContain("Copy command");
-		expect(h).not.toContain("Bash(psql *)");
-		noAnswer(h);
-		expect(h.match(/<button/g)?.length).toBe(1);
-	});
+	test("expired, not-sent, phone commands, and remote terminal cards stay read-only", () => {
+		const exp = html(item({ terminal: { why: "expired", approval: expired } }));
+		expect(exp).toMatch(
+			/Answer in the terminal on studio[\s\S]*The app&#x27;s time to answer ran out\.[\s\S]*asks to run[\s\S]*Vacuum the db[\s\S]*psql[\s\S]*mk-ctl">&lt;U\+200B&gt;[\s\S]*Copy command/,
+		);
+		expect(exp).not.toContain("Bash(psql *)");
+		noAnswer(exp);
+		expect(exp.match(/<button/g)?.length).toBe(1);
 
-	test("never sent to the app: Claude's own line, no command to copy", () => {
 		for (const mobile of [false, true]) {
 			const h = html(item({ terminal: { why: "not-sent" } }), mobile);
-			expect(h).toContain("Answer in the terminal on studio");
-			expect(h).toContain("This prompt wasn&#x27;t sent to the app.");
-			expect(h).toContain(
-				"pg-accel-2a is waiting in its terminal: permission prompt.",
+			expect(h).toMatch(
+				/Answer in the terminal on studio[\s\S]*This prompt wasn&#x27;t sent to the app\.[\s\S]*pg-accel-2a is waiting in its terminal: permission prompt\./,
 			);
 			expect(h).not.toContain("<button");
 			noAnswer(h);
 		}
-	});
 
-	test("shows each exact terminal command on the phone, with no handoff offer", () => {
-		const h = html(
+		const cmds = html(
 			item({
 				agent: { ...agent, hasTranscript: true, cwd: "/repo" },
 				terminal: {
@@ -82,17 +66,14 @@ describe("terminal card", () => {
 			}),
 			true,
 		);
-		expect(h).toContain("first");
-		expect(h).toContain("second");
-		expect(h).toContain("&lt;U+200B&gt;");
-		expect(h).toContain("/repo");
-		expect(h).not.toContain("Hand off");
-		noAnswer(h);
-	});
-	test("an agent on another machine: no reason claimed", () => {
-		const h = html(item({}));
-		expect(h).toContain("Answer in the terminal on studio");
-		expect(h).not.toContain("ran out");
-		expect(h).not.toContain("wasn&#x27;t sent");
+		expect(cmds).toMatch(
+			/\/repo[\s\S]*first[\s\S]*second[\s\S]*&lt;U\+200B&gt;/,
+		);
+		expect(cmds).not.toContain("Hand off");
+		noAnswer(cmds);
+
+		const plain = html(item({}));
+		expect(plain).toContain("Answer in the terminal on studio");
+		expect(plain).not.toMatch(/ran out|wasn&#x27;t sent/);
 	});
 });

@@ -7,7 +7,7 @@ import {
 	readableToolText,
 } from "../src/transcripts/tool-text.ts";
 
-test("encrypted tool fields and JSON results keep their surrounding readable content", () => {
+test("encrypted tool fields and JSON results keep readable surrounding content", () => {
 	const sealed = Buffer.concat([Buffer.from([128]), Buffer.alloc(72)]).toString(
 		"base64url",
 	);

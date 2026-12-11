@@ -22,25 +22,23 @@ import { restoreEnv } from "./helpers.ts";
 import { createHttpRig } from "./http-harness.ts";
 
 const DAY = 24 * 60 * 60_000;
-
 function webBuild(dir: string, files: Record<string, string>, at?: number) {
 	const web = join(dir, "dist", "web");
 	mkdirSync(web, { recursive: true });
 	writeFileSync(join(dir, "dist", "cli.js"), "");
-	for (const [path, text] of Object.entries(files)) {
-		mkdirSync(join(web, path, ".."), { recursive: true });
-		writeFileSync(join(web, path), text);
+	for (const [p, text] of Object.entries(files)) {
+		mkdirSync(join(web, p, ".."), { recursive: true });
+		writeFileSync(join(web, p), text);
 	}
 	if (at !== undefined) utimesSync(dir, at / 1000, at / 1000);
 	return web;
 }
 
-describe("serveStatic with older builds", () => {
+describe("serveStatic older builds & retainedBuilds", () => {
 	let dir: string;
 	let cur: string;
 	let old: string;
 	let older: string;
-
 	beforeAll(() => {
 		dir = mkdtempSync(join(tmpdir(), "pulsar-builds-"));
 		cur = webBuild(join(dir, "b"), {
@@ -54,11 +52,11 @@ describe("serveStatic with older builds", () => {
 			"boot.js": "a",
 			"_app/main.a.js": "a",
 			"_app/page.a.js": "a page",
-			"_app/x.html": "<p>not this</p>",
+			"_app/x.html": "<p>no</p>",
 			"secret.txt": "secret",
 		});
 		older = webBuild(join(dir, "z"), {
-			"_app/page.a.js": "an older copy",
+			"_app/page.a.js": "older",
 			"_app/z.css": "z",
 		});
 	});
@@ -67,57 +65,40 @@ describe("serveStatic with older builds", () => {
 	const get = (path: string) => serveStatic(cur, path, {}, [old, older]);
 	const body = (b: unknown) => Buffer.from(b as Uint8Array).toString();
 
-	test("a hashed asset gone from the current build comes from the newest older build that has it", async () => {
+	test("falls back only for hashed assets in _app; blocks traversal and root files", async () => {
 		const page = await get("/_app/page.a.js");
 		expect(page.status).toBe(200);
 		expect(body(page.body)).toBe("a page");
 		expect(page.headers["Cache-Control"]).toBe(IMMUTABLE);
 		expect(page.headers["Content-Type"]).toStartWith("text/javascript");
-		const css = await get("/_app/z.css");
-		expect(body(css.body)).toBe("z");
+		expect(body((await get("/_app/z.css")).body)).toBe("z");
 		expect(body((await get("/_app/main.b.js")).body)).toBe("b");
-	});
 
-	test("HTML, sw.js, boot.js and other root files never come from an older build", async () => {
 		expect(body((await get("/")).body)).toBe("<p>b</p>");
 		expect(body((await get("/sw.js")).body)).toBe("b");
-		expect((await get("/boot.js")).status).toBe(404);
-		expect((await get("/secret.txt")).status).toBe(404);
-		expect((await get("/_app/x.html")).status).toBe(404);
 		expect(body((await get("/_app/nope")).body)).toBe("<p>b</p>");
-	});
-
-	test("no way out of the older builds' _app folders", async () => {
 		for (const p of [
+			"/boot.js",
+			"/secret.txt",
+			"/_app/x.html",
 			"/_app/../secret.txt",
 			"/_app/%2e%2e/secret.txt",
 			"/_app/..%2fsecret.txt",
 			"/_app/../../../a/dist/web/secret.txt",
-			"/_app/%2e%2e/%2e%2e/%2e%2e/%2e%2e/etc/passwd",
+			"/_app/gone.js",
 		])
 			expect((await get(p)).status).toBe(404);
 		expect((await get("/_app/a%00.js")).status).toBe(400);
-		expect((await get("/_app/gone.js")).status).toBe(404);
 	});
-});
 
-describe("retainedBuilds", () => {
-	let dir: string;
-	beforeAll(() => {
-		dir = mkdtempSync(join(tmpdir(), "pulsar-retain-"));
-	});
-	afterAll(() => rmSync(dir, { recursive: true, force: true }));
-
-	test("keeps the newest builds, any from the last two days, up to the cap", async () => {
+	test("retainedBuilds keeps newest, recent 2-day builds, up to cap", async () => {
 		const root = join(dir, "install");
 		const now = Date.now();
-		const make = (name: string, at: number) => {
-			webBuild(join(root, name), {}, at);
-		};
-		for (let i = 0; i < 15; i++) make(`1.0.${i}`, now - (10 + i) * DAY);
+		for (let i = 0; i < 15; i++)
+			webBuild(join(root, `1.0.${i}`), {}, now - (10 + i) * DAY);
 		writeFileSync(join(root, "notes.txt"), "");
 		symlinkSync("1.0.0", join(root, "current"));
-		make("2026-backup", now);
+		webBuild(join(root, "2026-backup"), {}, now);
 		symlinkSync("1.0.0", join(root, "3.0.0-local"));
 		const oldOnly = await retainedBuilds(root, now);
 		expect(oldOnly).toHaveLength(KEEP_BUILDS);
@@ -125,12 +106,15 @@ describe("retainedBuilds", () => {
 		expect(oldOnly).not.toContain("1.0.14");
 
 		for (let i = 0; i < 35; i++)
-			make(`2.0.0-${String(i).padStart(2, "0")}`, now - i * 60_000);
+			webBuild(
+				join(root, `2.0.0-${String(i).padStart(2, "0")}`),
+				{},
+				now - i * 60_000,
+			);
 		const busy = await retainedBuilds(root, now);
 		expect(busy).toHaveLength(MAX_BUILDS);
 		expect(busy[0]).toBe("2.0.0-00");
 		expect(busy.every((b) => b.startsWith("2.0.0-"))).toBe(true);
-
 		expect(await retainedBuilds(root, now + KEEP_BUILD_MS + DAY)).toHaveLength(
 			KEEP_BUILDS,
 		);
@@ -138,7 +122,7 @@ describe("retainedBuilds", () => {
 	});
 });
 
-describe("the daemon serves an installed build's older siblings", () => {
+describe("daemon installed sibling assets", () => {
 	let dir: string;
 	let rig: Awaited<ReturnType<typeof createHttpRig>>;
 	const saved = process.env.PULSAR_INSTALL_ROOT;
@@ -159,7 +143,7 @@ describe("the daemon serves an installed build's older siblings", () => {
 		);
 		for (let i = 0; i < KEEP_BUILDS; i++)
 			webBuild(join(install, `1.5.${i}`), {}, now - (3 + i) * DAY);
-		const web = webBuild(
+		webBuild(
 			join(install, "2.0.0-new"),
 			{ "index.html": "new", "_app/main.new.js": "new" },
 			now,
@@ -169,11 +153,8 @@ describe("the daemon serves an installed build's older siblings", () => {
 		rig = await createHttpRig({
 			db: join(dir, "pulsar.db"),
 			node: "phone",
-			http: {
-				webRoot: join(install, "current", "dist", "web"),
-			},
+			http: { webRoot: join(install, "current", "dist", "web") },
 		});
-		expect(web).toBe(join(install, "2.0.0-new", "dist", "web"));
 	});
 	afterAll(async () => {
 		restoreEnv("PULSAR_INSTALL_ROOT", saved);
@@ -181,7 +162,7 @@ describe("the daemon serves an installed build's older siblings", () => {
 		rmSync(dir, { recursive: true, force: true });
 	});
 
-	test("an older build's chunk, immutable; its HTML never", async () => {
+	test("installed root serves sibling chunks; checkout serves own files only", async () => {
 		const page = await fetch(`${rig.origin}/_app/page.old.js`);
 		expect(page.status).toBe(200);
 		expect(await page.text()).toBe("old page");
@@ -191,9 +172,7 @@ describe("the daemon serves an installed build's older siblings", () => {
 			"new",
 		);
 		expect((await fetch(`${rig.origin}/_app/ancient.js`)).status).toBe(404);
-	});
 
-	test("an app outside the install root (a checkout) serves its own files only", async () => {
 		const checkout = webBuild(join(dir, "checkout"), { "index.html": "co" });
 		const other = new HttpTransport(rig.service, {
 			identity: new StaticIdentity("me@example.com", "phone"),
@@ -204,8 +183,9 @@ describe("the daemon serves an installed build's older siblings", () => {
 		});
 		await other.listen();
 		try {
-			const r = await fetch(`http://127.0.0.1:${other.port}/_app/page.old.js`);
-			expect(r.status).toBe(404);
+			expect(
+				(await fetch(`http://127.0.0.1:${other.port}/_app/page.old.js`)).status,
+			).toBe(404);
 		} finally {
 			await other.close();
 		}

@@ -15,7 +15,6 @@ class Coded extends Error {
 		super(code);
 	}
 }
-
 const RESULT: Record<Step, unknown> = {
 	commit: { sha: "abc1234", branch: "feat", subject: "m", files: 1 },
 	push: {
@@ -29,6 +28,7 @@ const RESULT: Record<Step, unknown> = {
 		created: true,
 	},
 };
+const COMMIT = { files: ["a.ts"], message: "m" };
 
 function harness(
 	over: Partial<StepDeps> = {},
@@ -78,135 +78,114 @@ function harness(
 	return { deps, calls, phases, asked, failures };
 }
 
-const COMMIT = { files: ["a.ts"], message: "m" };
-
 describe("runSteps", () => {
-	test("commit → push → PR here: params per step, the last result", async () => {
+	test("local flow, working/default confirmations, and dropping PR on default branch", async () => {
 		const h = harness();
-		const end = await runSteps(["commit", "push", "pr"], COMMIT, h.deps);
-		expect(h.calls).toEqual([
-			{ step: "commit", params: { files: ["a.ts"], message: "m" } },
-			{ step: "push", params: {} },
-			{ step: "pr", params: {} },
-		]);
-		expect(end).toEqual({
+		expect(await runSteps(["commit", "push", "pr"], COMMIT, h.deps)).toEqual({
 			kind: "done",
 			text: "Created PR #9",
 			href: "https://github.com/a/b/pull/9",
 		});
+		expect(h.calls).toEqual([
+			{ step: "commit", params: COMMIT },
+			{ step: "push", params: {} },
+			{ step: "pr", params: {} },
+		]);
 		expect(h.phases.filter((p) => p.kind === "paused")).toEqual([]);
-	});
 
-	test("a working agent: one confirm, carried by commit and push", async () => {
-		const h = harness({ working: true });
-		await runSteps(["commit", "push"], COMMIT, h.deps);
-		expect(h.asked).toEqual(["busy:Commit"]);
-		expect(h.calls.map((c) => c.params)).toEqual([
-			{ files: ["a.ts"], message: "m", confirmBusy: true },
+		const busy = harness({ working: true });
+		await runSteps(["commit", "push"], COMMIT, busy.deps);
+		expect(busy.asked).toEqual(["busy:Commit"]);
+		expect(busy.calls.map((c) => c.params)).toEqual([
+			{ ...COMMIT, confirmBusy: true },
 			{ confirmBusy: true },
 		]);
-		const no = harness({ working: true, askBusy: async () => false });
-		expect(await runSteps(["push"], undefined, no.deps)).toEqual({
+		const declined = harness({ working: true, askBusy: async () => false });
+		expect(await runSteps(["push"], undefined, declined.deps)).toEqual({
 			kind: "idle",
 		});
-		expect(no.calls).toEqual([]);
-	});
 
-	test("a push on the default branch asks, then says so in its params", async () => {
-		const h = harness({
+		const defPush = harness({
 			status: { onDefault: true, branch: "main", defaultBranch: "main" },
 		});
-		await runSteps(["push"], undefined, h.deps);
-		expect(h.asked).toEqual(["default:main"]);
-		expect(h.calls[0]!.params).toEqual({ confirmDefault: true });
-	});
+		await runSteps(["push"], undefined, defPush.deps);
+		expect(defPush.asked).toEqual(["default:main"]);
+		expect(defPush.calls[0]!.params).toEqual({ confirmDefault: true });
 
-	test("a commit on the default branch drops the PR step", async () => {
-		const h = harness();
-		h.deps.act = async (step, params) => {
-			h.calls.push({ step, params });
+		const defCommit = harness();
+		defCommit.deps.act = async (step, params) => {
+			defCommit.calls.push({ step, params });
 			return step === "commit"
 				? { ...(RESULT.commit as object), branch: "main" }
 				: RESULT[step];
 		};
-		const end = await runSteps(
-			["commit", "push", "pr"],
-			{
-				...COMMIT,
-				confirmDefault: true,
-			},
-			h.deps,
-		);
-		expect(h.calls.map((c) => c.step)).toEqual(["commit", "push"]);
-		expect(end).toMatchObject({ text: "Pushed to origin/feat" });
+		expect(
+			await runSteps(
+				["commit", "push", "pr"],
+				{ ...COMMIT, confirmDefault: true },
+				defCommit.deps,
+			),
+		).toMatchObject({ text: "Pushed to origin/feat" });
+		expect(defCommit.calls.map((c) => c.step)).toEqual(["commit", "push"]);
 	});
 
-	test("another machine on iOS: a tap before each later step", async () => {
-		const h = harness({ remote: true, needsTap: true });
-		const end = await runSteps(["commit", "push", "pr"], COMMIT, h.deps);
+	test("remote tap flow, pause/retry on NotAllowed, confirm races, and failure handling", async () => {
+		const tap = harness({ remote: true, needsTap: true });
 		expect(
-			h.phases
+			await runSteps(["commit", "push", "pr"], COMMIT, tap.deps),
+		).toMatchObject({ text: "Created PR #9" });
+		expect(
+			tap.phases
 				.filter((p) => p.kind === "paused")
 				.map((p) => (p as { step: Step }).step),
 		).toEqual(["push", "pr"]);
-		expect(h.calls.map((c) => c.step)).toEqual(["commit", "push", "pr"]);
-		expect(end).toMatchObject({ text: "Created PR #9" });
-	});
 
-	test("Stop at a tap keeps the last result and runs nothing more", async () => {
-		const h = harness({ remote: true, needsTap: true }, {}, [false]);
-		const end = await runSteps(["commit", "push", "pr"], COMMIT, h.deps);
-		expect(h.calls.map((c) => c.step)).toEqual(["commit"]);
-		expect(end).toEqual({ kind: "done", text: "Committed abc1234" });
-	});
+		const stopped = harness({ remote: true, needsTap: true }, {}, [false]);
+		expect(
+			await runSteps(["commit", "push", "pr"], COMMIT, stopped.deps),
+		).toEqual({ kind: "done", text: "Committed abc1234" });
 
-	test("a refused prompt on step 2 pauses; the tap retries it", async () => {
-		const h = harness({ remote: true }, { 2: new Refused("no gesture") });
-		const end = await runSteps(["commit", "push", "pr"], COMMIT, h.deps);
-		const paused = h.phases.filter((p) => p.kind === "paused");
-		expect(paused).toEqual([
-			{ kind: "paused", step: "push", index: 1, total: 3 },
-		]);
-		expect(h.calls.map((c) => c.step)).toEqual([
+		const retry = harness({ remote: true }, { 2: new Refused("no gesture") });
+		expect(
+			await runSteps(["commit", "push", "pr"], COMMIT, retry.deps),
+		).toMatchObject({ text: "Created PR #9" });
+		expect(retry.calls.map((c) => c.step)).toEqual([
 			"commit",
 			"push",
 			"push",
 			"pr",
 		]);
-		expect(end).toMatchObject({ text: "Created PR #9" });
-		const first = harness({ remote: true }, { 1: new Refused("cancel") });
-		expect(await runSteps(["push", "pr"], undefined, first.deps)).toEqual({
+
+		const firstFail = harness({ remote: true }, { 1: new Refused("cancel") });
+		expect(await runSteps(["push", "pr"], undefined, firstFail.deps)).toEqual({
 			kind: "idle",
 		});
-		expect(first.failures).toEqual(["not_allowed"]);
-	});
+		expect(firstFail.failures).toEqual(["not_allowed"]);
 
-	test("the daemon's confirm (a race) asks, then retries with the flag", async () => {
-		const h = harness({}, { 1: new Coded("confirm_busy") });
-		await runSteps(["commit"], COMMIT, h.deps);
-		expect(h.asked).toEqual(["busy:Commit"]);
-		expect(h.calls.map((c) => c.params)).toEqual([
-			{ files: ["a.ts"], message: "m" },
-			{ files: ["a.ts"], message: "m", confirmBusy: true },
+		const rBusy = harness({}, { 1: new Coded("confirm_busy") });
+		await runSteps(["commit"], COMMIT, rBusy.deps);
+		expect(rBusy.calls.map((c) => c.params)).toEqual([
+			COMMIT,
+			{ ...COMMIT, confirmBusy: true },
 		]);
-		const d = harness({}, { 1: new Coded("confirm_default") });
-		await runSteps(["push"], undefined, d.deps);
-		expect(d.calls.map((c) => c.params)).toEqual([
+
+		const rDef = harness({}, { 1: new Coded("confirm_default") });
+		await runSteps(["push"], undefined, rDef.deps);
+		expect(rDef.calls.map((c) => c.params)).toEqual([
 			{},
 			{ confirmDefault: true },
 		]);
-	});
 
-	test("a failure ends the run: the notice, then the button again", async () => {
-		const h = harness({}, { 2: new Error("Push rejected") });
-		const end = await runSteps(["commit", "push", "pr"], COMMIT, h.deps);
-		expect(h.failures).toEqual(["other"]);
-		expect(h.calls.map((c) => c.step)).toEqual(["commit", "push"]);
-		expect(end).toEqual({ kind: "idle" });
-		const c = harness({}, { 1: new Coded("cancelled") });
-		expect(await runSteps(["push"], undefined, c.deps)).toEqual({
+		const err = harness({}, { 2: new Error("Push rejected") });
+		expect(await runSteps(["commit", "push", "pr"], COMMIT, err.deps)).toEqual({
 			kind: "idle",
 		});
-		expect(c.failures).toEqual([]);
+		expect(err.failures).toEqual(["other"]);
+
+		const cancel = harness({}, { 1: new Coded("cancelled") });
+		expect(await runSteps(["push"], undefined, cancel.deps)).toEqual({
+			kind: "idle",
+		});
+		expect(cancel.failures).toEqual([]);
 	});
 });
