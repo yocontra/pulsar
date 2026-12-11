@@ -5,6 +5,7 @@
  * (Chromium, Material).
  */
 import { expect, ready, test } from "./fixtures.ts";
+import { topPage as top } from "./helpers.ts";
 
 /** Chromium logs each request the test aborts on purpose. */
 function dropNetErrors(errors: string[]) {
@@ -12,9 +13,6 @@ function dropNetErrors(errors: string[]) {
 		if (/^Failed to load resource: net::/.test(errors[i] ?? ""))
 			errors.splice(i, 1);
 }
-
-const top = (page: import("@playwright/test").Page) =>
-	page.locator("ion-nav > .ion-page:not(.ion-page-hidden)").last();
 
 test.describe("tab pages", () => {
 	test("Needs You: groups as inset lists; a row opens the approval", async ({

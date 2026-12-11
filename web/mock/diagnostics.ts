@@ -13,12 +13,13 @@ import type {
 	MachineDiagnostics,
 } from "../../src/http/wire.ts";
 
-const ok = (group: string, text: string): DiagCheck => ({
-	group,
-	level: "ok",
-	text,
-	fix: null,
-});
+const check = (
+	level: DiagCheck["level"],
+	group: string,
+	text: string,
+	fix: string | null = null,
+): DiagCheck => ({ group, level, text, fix });
+const ok = (group: string, text: string) => check("ok", group, text);
 
 function report(
 	version: string,

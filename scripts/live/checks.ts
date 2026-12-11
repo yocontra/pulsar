@@ -75,24 +75,8 @@ async function api<T = Record<string, unknown>>(
 	path: string,
 	init: { method?: string; body?: unknown } = {},
 ): Promise<{ status: number; body: T }> {
-	if (VIA) {
-		const r = await viaFetch(`${base}/api/v1${path}`, {
-			method: init.method ?? "GET",
-			headers: {
-				"X-Pulsar": "1",
-				...(init.body !== undefined
-					? { "Content-Type": "application/json" }
-					: {}),
-			},
-			...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-		});
-		let body: unknown = r.text;
-		try {
-			body = JSON.parse(r.text);
-		} catch {}
-		return { status: r.status, body: body as T };
-	}
-	const res = await fetch(`${base}/api/v1${path}`, {
+	const url = `${base}/api/v1${path}`;
+	const reqInit: RequestInit = {
 		method: init.method ?? "GET",
 		headers: {
 			"X-Pulsar": "1",
@@ -101,11 +85,16 @@ async function api<T = Record<string, unknown>>(
 				: {}),
 		},
 		...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-	});
-	const text = await res.text();
-	let body: unknown = text;
+	};
+	const res = VIA
+		? await viaFetch(url, reqInit)
+		: await fetch(url, reqInit).then(async (r) => ({
+				status: r.status,
+				text: await r.text(),
+			}));
+	let body: unknown = res.text;
 	try {
-		body = JSON.parse(text);
+		body = JSON.parse(res.text);
 	} catch {}
 	return { status: res.status, body: body as T };
 }
@@ -191,6 +180,15 @@ if (!reviewer || !fixer) {
 }
 
 // 3. Cross-machine send, receipt and reply.
+const waitReply = (id: string, ms: number) =>
+	until(async () => {
+		const r = await api<{ items: { reply?: string }[] }>(
+			MAC,
+			`/messages/${encodeURIComponent(id)}/receipts`,
+		);
+		return r.body.items?.find((i) => i.reply)?.reply ?? null;
+	}, ms);
+
 async function sendAndWaitReply(body: string, ms: number) {
 	const s = await api<{ message: { id: string } }>(MAC, "/send", {
 		method: "POST",
@@ -198,13 +196,7 @@ async function sendAndWaitReply(body: string, ms: number) {
 	});
 	if (s.status !== 200) return { status: s.status, id: null, reply: null };
 	const id = s.body.message.id;
-	const reply = await until(async () => {
-		const r = await api<{
-			items: { state: string; reply?: string }[];
-		}>(MAC, `/messages/${encodeURIComponent(id)}/receipts`);
-		return r.body.items?.find((i) => i.reply)?.reply ?? null;
-	}, ms);
-	return { status: s.status, id, reply };
+	return { status: s.status, id, reply: await waitReply(id, ms) };
 }
 const sent = await sendAndWaitReply(`live check ${Date.now()}`, 30_000);
 result(
@@ -290,15 +282,7 @@ if (pause) {
 		console.log(`… ${CONTAINER} unpaused`);
 	}
 	const id = sentWhilePaused?.id;
-	const reply = id
-		? await until(async () => {
-				const r = await api<{ items: { reply?: string }[] }>(
-					MAC,
-					`/messages/${encodeURIComponent(id)}/receipts`,
-				);
-				return r.body.items?.find((i) => i.reply)?.reply ?? null;
-			}, 120_000)
-		: null;
+	const reply = id ? await waitReply(id, 120_000) : null;
 	result(
 		Boolean(reply),
 		"after unpause the outbox delivers and the reply comes back",

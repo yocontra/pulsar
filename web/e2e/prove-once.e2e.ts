@@ -8,6 +8,7 @@ import {
 	resetPasskeys,
 	test,
 } from "./fixtures.ts";
+import { apiGet, mockRealtime } from "./helpers.ts";
 
 /**
  * Prove Human once per session (SECURITY.md, docs/app.md): one passkey
@@ -45,17 +46,7 @@ const ceremonies = (page: Page) =>
 		() => (window as unknown as { __ceremonies: number }).__ceremonies,
 	);
 
-async function realtime(
-	request: import("@playwright/test").APIRequestContext,
-	body: object,
-) {
-	const res = await request.post("/api/v1/__mock/realtime", {
-		headers: { "X-Pulsar": "1" },
-		data: body,
-	});
-	expect(res.ok()).toBe(true);
-	return (await res.json()) as Record<string, string>;
-}
+const realtime = mockRealtime;
 
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Prove Human" });
 
@@ -180,12 +171,10 @@ test.describe("Prove Human once", () => {
 
 			// 5. Stop a busy agent on this machine: no Prove Human.
 			const busy = (
-				(await (
-					await request.get(
-						`/api/v1/agents?selector=${encodeURIComponent("status=busy")}&limit=500&sort=name`,
-						{ headers: { "X-Pulsar": "1" } },
-					)
-				).json()) as AgentsPage
+				await apiGet<AgentsPage>(
+					request,
+					`/api/v1/agents?selector=${encodeURIComponent("status=busy")}&limit=500&sort=name`,
+				)
 			).items.find((a) => a.canStop && !a.name.startsWith("apparish"))!;
 			await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(busy.id)}`);
 			await expect(page.locator(".session-header h1")).toHaveText(busy.name);

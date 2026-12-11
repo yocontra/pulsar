@@ -1,24 +1,25 @@
 import type { APIRequestContext } from "@playwright/test";
 import { agentId, expect, test } from "./fixtures.ts";
+import { apiGet, isPhone } from "./helpers.ts";
 
 async function openCodeChild(request: APIRequestContext) {
-	const list = await request.get(
-		"/api/v1/agents?selector=harness=opencode%20machine=studio&limit=50",
-		{ headers: { "X-Pulsar": "1" } },
-	);
-	const { items } = (await list.json()) as {
+	const { items } = await apiGet<{
 		items: { id: string; subagents?: { total: number } }[];
-	};
+	}>(
+		request,
+		"/api/v1/agents?selector=harness=opencode%20machine=studio&limit=50",
+	);
 	const parent = items.find((agent) => agent.subagents?.total)!.id;
 	return `${parent}/sub:ses_mockkid`;
 }
 
-export function childChangesTest(phone: boolean) {
+export function childChangesTest(phoneOverride?: boolean) {
 	for (const separate of [false, true]) {
 		test(`review lines keep the explicit child route in a ${separate ? "separate" : "shared"} worktree`, async ({
 			page,
 			request,
 		}) => {
+			const phone = phoneOverride ?? isPhone();
 			const id = separate
 				? await openCodeChild(request)
 				: `${await agentId(request, "name=apparish-auth")}/sub:a2fix`;
@@ -127,6 +128,7 @@ export function childChangesTest(phone: boolean) {
 		page,
 		request,
 	}) => {
+		const phone = phoneOverride ?? isPhone();
 		const child = await openCodeChild(request);
 		const address = encodeURIComponent(child),
 			file = "src/auth/refresh.ts";

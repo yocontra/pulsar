@@ -1,11 +1,12 @@
 import { expect, test } from "./fixtures.ts";
+import { H } from "./helpers.ts";
 
 test("wide Home opens a recent session beside the agent tree", async ({
 	page,
 	request,
 }) => {
 	const response = await request.get("/api/v1/recent", {
-		headers: { "X-Pulsar": "1" },
+		headers: H,
 	});
 	expect(response.ok()).toBe(true);
 	const { items } = (await response.json()) as {

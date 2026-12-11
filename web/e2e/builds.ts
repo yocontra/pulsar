@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { APIRequestContext } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
+import { mockPost } from "./helpers.ts";
 
 /**
  * Builds and deploys as the app sees them: staged copies of dist/web standing
@@ -20,7 +21,6 @@ import { expect, test } from "./fixtures.ts";
  */
 
 export const DIST = resolve(import.meta.dirname, "../../dist/web");
-const H = { "X-Pulsar": "1" };
 
 /** The built app's build id and entry script. */
 export function current() {
@@ -41,11 +41,7 @@ export async function serve(
 		previous?: string[];
 	} = {},
 ) {
-	const res = await request.post("/api/v1/__mock/static", {
-		headers: H,
-		data: body,
-	});
-	expect(res.ok()).toBe(true);
+	await mockPost(request, "static", body);
 }
 
 const staged: string[] = [];

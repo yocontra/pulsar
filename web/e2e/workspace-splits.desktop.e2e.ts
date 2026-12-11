@@ -1,11 +1,11 @@
 import { agentId, expect, test } from "./fixtures.ts";
 import {
 	expectNoHorizontalOverflow,
+	refreshControls,
 	restoreMock,
 	VIEWPORTS,
 	withMockSession,
 } from "./helpers.ts";
-import { refreshControls } from "./live.shared.ts";
 import { untitledIconControls } from "./ui-audit.ts";
 
 test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {

@@ -1,38 +1,17 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 import { PulsarClient } from "../../../src/sdk.ts";
 import { expect, proveInSheet, test, withPasskey } from "../fixtures.ts";
-import { allow409 } from "../helpers.ts";
+import { allow409, apiGet } from "../helpers.ts";
+import {
+	REAL_CONTROL,
+	REAL_LOCAL,
+	REAL_PORT,
+	realAgents,
+	realPasskey,
+} from "./helpers.ts";
 
-const PORT = Number(process.env.PULSAR_REAL_PORT ?? 47392);
-const LOCAL = `http://localhost:${PORT}`;
-const BASE = `http://127.0.0.1:${PORT}`;
-const CONTROL = `http://127.0.0.1:${Number(process.env.PULSAR_REAL_CONTROL_PORT ?? PORT + 1)}`;
-const H = { "X-Pulsar": "1" };
-
-interface RealAgents {
-	fixer: string;
-	reviewer: string;
-	differ: string;
-	differCwd: string;
-	socketPath: string;
-}
-
-async function realAgents(request: APIRequestContext): Promise<RealAgents> {
-	const res = await request.get(`${CONTROL}/agents`);
-	expect(res.ok()).toBe(true);
-	return (await res.json()) as RealAgents;
-}
-
-async function passkey(
-	page: Page,
-	request: APIRequestContext,
-	context: BrowserContext,
-) {
-	await page.goto(`${LOCAL}/`);
-	await withPasskey(page, request, context, { mock: false });
-}
+const BASE = `http://127.0.0.1:${REAL_PORT}`;
 
 test.describe("real daemon platform features @real", () => {
 	test("Rooms + pinned brief and Flight Deck Task Lanes persist in SQLite across reload @real", async ({
@@ -40,10 +19,10 @@ test.describe("real daemon platform features @real", () => {
 		request,
 		context,
 	}) => {
-		await passkey(page, request, context);
+		await realPasskey(page, request, context);
 
 		// 1. Rooms UI: create room, post pinned brief, reload and confirm persistence
-		await page.goto(`${LOCAL}/#/rooms`);
+		await page.goto(`${REAL_LOCAL}/#/rooms`);
 		const roomsMain = page.getByRole("main", {
 			name: "Rooms and Swarm Boards",
 		});
@@ -88,7 +67,7 @@ test.describe("real daemon platform features @real", () => {
 		);
 
 		// 2. Flight Deck UI: create lane, add task, mark done, reload and confirm persistence
-		await page.goto(`${LOCAL}/#/flightdeck`);
+		await page.goto(`${REAL_LOCAL}/#/flightdeck`);
 		const fdMain = page.getByRole("main", { name: "Flight Deck" });
 		await expect(fdMain.locator("h1")).toHaveText("Flight Deck");
 
@@ -141,7 +120,7 @@ test.describe("real daemon platform features @real", () => {
 		context,
 	}) => {
 		const { fixer } = await realAgents(request);
-		const choicesRes = await request.post(`${CONTROL}/hitl`, {
+		const choicesRes = await request.post(`${REAL_CONTROL}/hitl`, {
 			data: {
 				agentId: fixer,
 				kind: "choices",
@@ -156,8 +135,8 @@ test.describe("real daemon platform features @real", () => {
 		expect(choicesRes.ok()).toBe(true);
 		const choicesHitl = (await choicesRes.json()) as { id: string };
 
-		await passkey(page, request, context);
-		await page.goto(`${LOCAL}/#/a/${encodeURIComponent(fixer)}`);
+		await realPasskey(page, request, context);
+		await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(fixer)}`);
 
 		// Answer choices card (with Prove Human)
 		const choicesCard = page.locator(`[data-hitl-id="${choicesHitl.id}"]`);
@@ -169,7 +148,7 @@ test.describe("real daemon platform features @real", () => {
 		await expect(choicesCard).toHaveCount(0);
 
 		// Send visual HITL after choices is answered and verify live SSE arrival
-		const visualRes = await request.post(`${CONTROL}/hitl`, {
+		const visualRes = await request.post(`${REAL_CONTROL}/hitl`, {
 			data: {
 				agentId: fixer,
 				kind: "visual",
@@ -195,13 +174,9 @@ test.describe("real daemon platform features @real", () => {
 		await visualCard.getByRole("button", { name: "Approve" }).click();
 		await expect(visualCard).toHaveCount(0);
 
-		const listRes = await request.get(`${LOCAL}/api/v1/hitl`, { headers: H });
-		expect(listRes.ok()).toBe(true);
-		const hitlItems = (
-			(await listRes.json()) as {
-				items: Array<{ id: string; status: string; answer?: unknown }>;
-			}
-		).items;
+		const { items: hitlItems } = await apiGet<{
+			items: Array<{ id: string; status: string; answer?: unknown }>;
+		}>(request, `${REAL_LOCAL}/api/v1/hitl`);
 		expect(hitlItems.find((x) => x.id === choicesHitl.id)).toMatchObject({
 			status: "answered",
 			answer: { choiceIds: ["sqlite"], text: "Verified @real" },
@@ -226,15 +201,13 @@ test.describe("real daemon platform features @real", () => {
 		await gr.getByRole("button", { name: "Add guardrail" }).click();
 		await expect(gr).toContainText("rm -rf /tmp/prod");
 
-		const grRes1 = await request.get(`${LOCAL}/api/v1/settings/guardrails`, {
-			headers: H,
-		});
-		expect(grRes1.ok()).toBe(true);
-		expect(
-			(
-				(await grRes1.json()) as { rules: Array<{ pattern: string }> }
-			).rules.some((r) => r.pattern === "rm -rf /tmp/prod"),
-		).toBe(true);
+		const grRes1 = await apiGet<{ rules: Array<{ pattern: string }> }>(
+			request,
+			`${REAL_LOCAL}/api/v1/settings/guardrails`,
+		);
+		expect(grRes1.rules.some((r) => r.pattern === "rm -rf /tmp/prod")).toBe(
+			true,
+		);
 
 		await gr
 			.getByRole("button", { name: "Delete rule rm -rf /tmp/prod" })
@@ -259,7 +232,7 @@ test.describe("real daemon platform features @real", () => {
 		});
 		const deepPrompt = "Review lock ordering without auto-sending";
 		await page.goto(
-			`${LOCAL}/?prompt=${encodeURIComponent(deepPrompt)}&agent=${encodeURIComponent(differ)}`,
+			`${REAL_LOCAL}/?prompt=${encodeURIComponent(deepPrompt)}&agent=${encodeURIComponent(differ)}`,
 		);
 		const banner = page.locator("[data-deeplink-banner]");
 		await expect(banner).toBeVisible();
@@ -271,7 +244,7 @@ test.describe("real daemon platform features @real", () => {
 		// 2. In-app file editor writes to disk and enforces 409 conflict guard
 		await withPasskey(page, request, context, { mock: false });
 		await page.goto(
-			`${LOCAL}/#/file/${encodeURIComponent(differ)}?path=NOTES.md`,
+			`${REAL_LOCAL}/#/file/${encodeURIComponent(differ)}?path=NOTES.md`,
 		);
 		const filesMain = page.getByRole("main", { name: "Files" });
 		await expect(filesMain.getByRole("button", { name: "Edit" })).toBeVisible();
@@ -289,7 +262,7 @@ test.describe("real daemon platform features @real", () => {
 
 		// External write on disk -> 409 conflict guard
 		const extRes = await request.post(
-			`${CONTROL}/edit?path=NOTES.md&text=${encodeURIComponent("- external change")}`,
+			`${REAL_CONTROL}/edit?path=NOTES.md&text=${encodeURIComponent("- external change")}`,
 		);
 		expect(extRes.ok()).toBe(true);
 		await filesMain.getByRole("button", { name: "Edit" }).click();

@@ -14,6 +14,7 @@ import {
 	scrollConversationUp,
 	test,
 } from "./fixtures.ts";
+import { mockRealtime } from "./helpers.ts";
 import { animationsDone } from "./ui-audit.ts";
 import { expandWorkGroupsForLayout } from "./work-groups.ts";
 
@@ -424,11 +425,11 @@ test.describe("notch and home indicator", () => {
 					// stays listed): late in a full run its banner never shows. Each
 					// approval screen gets a fresh one.
 					if (name === "agent with approval" || name === "approval") {
-						const res = await request.post("/api/v1/__mock/realtime", {
-							headers: { "X-Pulsar": "1" },
-							data: { action: "needs-you", id: ids.auth, tool: "Bash" },
+						await mockRealtime(request, {
+							action: "needs-you",
+							id: ids.auth,
+							tool: "Bash",
 						});
-						expect(res.ok()).toBe(true);
 					}
 					// A fresh document: an open sheet would cover the next screen.
 					await page.goto("about:blank");

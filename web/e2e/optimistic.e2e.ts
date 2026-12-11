@@ -6,8 +6,8 @@ import {
 	localhostBase,
 	proveInSheet,
 	test,
-	withPasskey,
 } from "./fixtures.ts";
+import { apiGet, mockPost, mockRealtime, setupPasskey } from "./helpers.ts";
 
 /**
  * Optimistic rendering on a slow, failing network:
@@ -33,29 +33,22 @@ async function faults(
 	request: APIRequestContext,
 	body: { rules?: Rule[]; echoMs?: number; echoHold?: string } = {},
 ) {
-	const res = await request.post("/api/v1/__mock/faults", {
-		headers: { "X-Pulsar": "1" },
-		data: body,
-	});
-	expect(res.ok()).toBe(true);
+	await mockPost(request, "faults", body);
 }
 
 /** How many requests wait on a `hold` rule now (they are still pending). */
 async function held(request: APIRequestContext, name: string) {
-	const res = await request.get(
-		`/api/v1/__mock/held?hold=${encodeURIComponent(name)}`,
-		{ headers: { "X-Pulsar": "1" } },
-	);
-	return ((await res.json()) as { waiting: number }).waiting;
+	return (
+		await apiGet<{ waiting: number }>(
+			request,
+			`/api/v1/__mock/held?hold=${encodeURIComponent(name)}`,
+		)
+	).waiting;
 }
 
 /** Lets the requests a `hold` rule keeps waiting go. */
 async function release(request: APIRequestContext, name: string) {
-	const res = await request.post("/api/v1/__mock/release", {
-		headers: { "X-Pulsar": "1" },
-		data: { hold: name },
-	});
-	expect(res.ok()).toBe(true);
+	await mockPost(request, "release", { hold: name });
 }
 
 test.afterEach(async ({ request, errors }) => {
@@ -209,11 +202,11 @@ test.describe("optimistic sends", () => {
 		await expect(echoed(page, first)).toHaveCount(1);
 		await send(page, second);
 		await expect(echoed(page, second)).toHaveCount(1);
-		const fail = await request.post("/api/v1/__mock/realtime", {
-			headers: { "X-Pulsar": "1" },
-			data: { action: "receipt", messageId, state: "failed" },
+		await mockRealtime(request, {
+			action: "receipt",
+			messageId,
+			state: "failed",
 		});
-		expect(fail.ok()).toBe(true);
 		await expect(
 			echoed(page, first).getByRole("button", { name: "Retry" }),
 		).toBeVisible();
@@ -336,14 +329,7 @@ test.describe("optimistic sends", () => {
 	});
 });
 
-async function change(request: APIRequestContext, body: object) {
-	const res = await request.post("/api/v1/__mock/realtime", {
-		headers: { "X-Pulsar": "1" },
-		data: body,
-	});
-	expect(res.ok()).toBe(true);
-	return (await res.json()) as Record<string, string>;
-}
+const change = mockRealtime;
 
 test.describe("broadcast builder", () => {
 	test("a reconfirmed broadcast gets a new client ID and a network retry keeps it", async ({
@@ -436,8 +422,7 @@ test.describe("answers are never optimistic", () => {
 		context,
 	}) => {
 		const id = await agentId(request, "name=omp@apparish");
-		await page.goto(localhostBase());
-		await withPasskey(page, request, context);
+		await setupPasskey(page, request, context);
 		await change(request, { action: "interaction", id, kind: "confirm" });
 		await page.goto(`${localhostBase()}/#/approval/${encodeURIComponent(id)}`);
 		const card = page.locator(".prompt-inline .interaction-card");
@@ -461,8 +446,7 @@ test.describe("answers are never optimistic", () => {
 		context,
 	}) => {
 		const id = await agentId(request, "name=omp@apparish");
-		await page.goto(localhostBase());
-		await withPasskey(page, request, context);
+		await setupPasskey(page, request, context);
 		await change(request, { action: "interaction", id, kind: "confirm" });
 		await page.goto(`${localhostBase()}/#/approval/${encodeURIComponent(id)}`);
 		const card = page.locator(".prompt-inline .interaction-card");
@@ -490,16 +474,13 @@ test.describe("Stop and navigation", () => {
 		context,
 	}) => {
 		const list = (
-			(await (
-				await request.get(
-					`/api/v1/agents?selector=${encodeURIComponent("status=busy")}&limit=500&sort=name`,
-					{ headers: { "X-Pulsar": "1" } },
-				)
-			).json()) as AgentsPage
+			await apiGet<AgentsPage>(
+				request,
+				`/api/v1/agents?selector=${encodeURIComponent("status=busy")}&limit=500&sort=name`,
+			)
 		).items;
 		const busy = list.find((a) => a.canStop && !a.name.startsWith("apparish"))!;
-		await page.goto(`${localhostBase()}/`);
-		await withPasskey(page, request, context);
+		await setupPasskey(page, request, context);
 		await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(busy.id)}`);
 		await expect(page.locator(".session-header h1")).toHaveText(busy.name);
 		// The stop request waits until the test lets it go: what shows while

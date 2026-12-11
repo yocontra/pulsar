@@ -9,6 +9,7 @@
  */
 import type { Page } from "@playwright/test";
 import { agentId, expect, test } from "./fixtures.ts";
+import { mockPost } from "./helpers.ts";
 
 const bar = (page: Page) => page.getByTestId("agent-bar").last();
 const actions = (page: Page) => bar(page).getByTestId("agent-actions");
@@ -199,35 +200,28 @@ test.describe("agent page bar", () => {
 
 test.describe("agent page bar with a limit warning", () => {
 	test.afterEach(async ({ request }) => {
-		await request.post("/api/v1/__mock/usage", {
-			headers: { "X-Pulsar": "1" },
-			data: { reset: true },
-		});
+		await mockPost(request, "usage", { reset: true });
 	});
 
 	for (const width of [320, 361, 375])
 		test(`the limit chip fits at ${width} px`, async ({ page, request }) => {
 			const id = await agentId(request, "name=codex@apparish");
-			const res = await request.post("/api/v1/__mock/usage", {
-				headers: { "X-Pulsar": "1" },
-				data: {
-					limits: [
-						{
-							machine: "studio",
-							harness: "codex",
-							account: "codex",
-							window: "m10080",
-							label: "Weekly",
-							usedPercent: 88,
-							reached: false,
-							resetsAt: Date.now() + 2 * 86_400_000,
-							at: Date.now() - 60_000,
-							plan: null,
-						},
-					],
-				},
+			await mockPost(request, "usage", {
+				limits: [
+					{
+						machine: "studio",
+						harness: "codex",
+						account: "codex",
+						window: "m10080",
+						label: "Weekly",
+						usedPercent: 88,
+						reached: false,
+						resetsAt: Date.now() + 2 * 86_400_000,
+						at: Date.now() - 60_000,
+						plan: null,
+					},
+				],
 			});
-			expect(res.ok()).toBe(true);
 			await page.setViewportSize({
 				width,
 				height: page.viewportSize()!.height,

@@ -1,6 +1,6 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, ready, test } from "./fixtures.ts";
-import { realtime } from "./live.shared.ts";
+import { mockRealtime, restoreMock } from "./helpers.ts";
 
 /**
  * Mermaid diagrams on the phone (session/streamdown.tsx) under the
@@ -35,18 +35,17 @@ const REPLY = [
 const KINDS = ["flowchart-v2", "pie"];
 
 test.afterAll(async ({ request }) => {
-	await realtime(request, { action: "restore" });
+	await restoreMock(request);
 });
 
 async function diagramReply(page: Page, request: APIRequestContext) {
-	const response = await realtime(request, {
+	const { id } = await mockRealtime(request, {
 		action: "add-agent",
 		name: "diagram-reply",
 		harness: "claude",
 		machine: "edge-19",
 	});
-	const { id } = (await response.json()) as { id: string };
-	await realtime(request, { action: "transcript", id, text: REPLY });
+	await mockRealtime(request, { action: "transcript", id: id!, text: REPLY });
 	await ready(page);
 	await page.evaluate((id) => {
 		location.hash = `#/a/${encodeURIComponent(id)}`;

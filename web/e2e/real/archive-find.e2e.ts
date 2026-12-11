@@ -1,5 +1,7 @@
 import { devices } from "@playwright/test";
 import { expect, test } from "../fixtures.ts";
+import { apiGet } from "../helpers.ts";
+import { REAL_CONTROL } from "./helpers.ts";
 
 for (const mobile of [false, true]) {
 	test.describe(mobile ? "phone archive" : "desktop archive", () => {
@@ -14,8 +16,7 @@ for (const mobile of [false, true]) {
 			page,
 			request,
 		}) => {
-			const port = Number(process.env.PULSAR_REAL_PORT ?? 47392);
-			const fixture = `http://127.0.0.1:${process.env.PULSAR_REAL_CONTROL_PORT ?? port + 1}/archive-fixture`;
+			const fixture = `${REAL_CONTROL}/archive-fixture`;
 			const created = await request.post(fixture);
 			expect(created.ok()).toBe(true);
 			const { id, marker } = await created.json();
@@ -28,11 +29,10 @@ for (const mobile of [false, true]) {
 				.poll(
 					async () =>
 						(
-							await (
-								await request.get(`/api/v1/agents/${encodeURIComponent(id)}`, {
-									headers: { "X-Pulsar": "1" },
-								})
-							).json()
+							await apiGet<{ archived: boolean }>(
+								request,
+								`/api/v1/agents/${encodeURIComponent(id)}`,
+							)
 						).archived,
 				)
 				.toBe(true);

@@ -8,13 +8,12 @@
 import type { Page } from "@playwright/test";
 import { current, serve, stageBuild } from "./builds.ts";
 import { expect, test } from "./fixtures.ts";
+import { topPage as top } from "./helpers.ts";
 
 // /hello reports no build id: the app does not reload itself into the new
 // build (src/data/update.ts) mid-test.
 const NO_UPDATE = "none";
 
-const top = (page: Page) =>
-	page.locator("ion-nav > .ion-page:not(.ion-page-hidden)").last();
 const usageTotal = (page: Page) => top(page).getByTestId("usage-total");
 const loadedEntry = (page: Page) =>
 	page.evaluate(() =>

@@ -1,11 +1,6 @@
 import type { Page } from "@playwright/test";
-import {
-	expect,
-	localhostBase,
-	proveInSheet,
-	test,
-	withPasskey,
-} from "./fixtures.ts";
+import { expect, proveInSheet, test } from "./fixtures.ts";
+import { setupPasskey } from "./helpers.ts";
 
 /**
  * The web side of acting ops (api.acting, src/service/acting.ts): an agent
@@ -65,8 +60,7 @@ test("acting ops: Prove Human here, the home node's challenge elsewhere", async 
 	await page.addInitScript(() => {
 		(window as { __pulsarE2E?: object }).__pulsarE2E = {};
 	});
-	await page.goto(`${localhostBase()}/`);
-	await withPasskey(page, request, context);
+	await setupPasskey(page, request, context);
 
 	// Another machine: one passkey check over that machine's challenge.
 	const remote = { agent: "m-other/pi:fixer" };

@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Daemon } from "../src/daemon.ts";
+import { seedBenchPool } from "./bench-pool.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "pulsar-bench-mcp-"));
 try {
@@ -21,25 +22,16 @@ try {
 	});
 	await daemon.start();
 
-	const seedPool = (count: number) => {
-		daemon.store.db.exec("BEGIN");
-		for (let i = 0; i < count; i++) {
-			daemon.service.registry.upsert({
-				harness: i % 2 === 0 ? "omp" : "claude",
-				sessionId: `seed-${i}`,
-				pid: null,
-				cwd: `/repo/proj-${i % 10}`,
-				project: `proj-${i % 10}`,
-				branch: `feat-${i % 20}`,
-				name: `worker-${i}`,
-				role: "mcp",
-				status: i % 4 === 0 ? "busy" : "idle",
-				tags: [`role:${i % 3 === 0 ? "reviewer" : "builder"}`],
-				meta: {},
-			});
-		}
-		daemon.store.db.exec("COMMIT");
-	};
+	const seedPool = (count: number) =>
+		seedBenchPool(daemon.store.db, daemon.service.registry, count, {
+			harnesses: ["omp", "claude"],
+			projects: 10,
+			branches: 20,
+			prefix: "worker",
+			idPrefix: "seed-",
+			busyEvery: 4,
+			roles: [3, "reviewer", "builder"],
+		});
 
 	const benchRuntime = async (label: string, runtime: string) => {
 		const env = { ...process.env, PULSAR_HOME: dir, PULSAR_SOCKET: sock };

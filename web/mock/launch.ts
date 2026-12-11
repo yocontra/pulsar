@@ -1,3 +1,4 @@
+import type { Hono } from "hono";
 import type {
 	AgentLineage,
 	LaunchHarness,
@@ -7,35 +8,21 @@ import type {
 	LaunchState,
 	LaunchStep,
 } from "../../src/http/wire.ts";
-import type { RpcError } from "../../src/rpc.ts";
 import { parseLaunchParams } from "../../src/service/launch.ts";
 import { agentById, agents, machineByName, makeAgent } from "./data.ts";
-import { rtAdded } from "./http.ts";
+import {
+	actingBody,
+	badRequest,
+	notFound,
+	type RequireActing,
+	rtAdded,
+} from "./http.ts";
+import { broadcastEvent } from "./sse.ts";
 
 /**
  * The mock's launches (features/launch, src/service/launch.ts): the same
- * routes and params checks, with steps on timers instead of tmux. A folder
- * with `trust` in it stops at a folder-trust dialog until
- * `POST /__mock/launch/answer`; one with `fail` fails while starting. Once
- * up, the agent joins the pool like any other.
+ * routes and params checks, with steps on timers instead of tmux.
  */
-
-export interface LaunchCtx {
-	/** Throws unless the passkey session (here) or that machine's assertion checks out. */
-	requireActing: (
-		req: Request,
-		op: string,
-		target: { machine?: string },
-		params: unknown,
-		assertion: unknown,
-	) => Promise<void>;
-	/** Sends a `launch` event to every stream. */
-	broadcast: (s: LaunchState) => void;
-	local: string;
-	error: (status: number, code: string, message: string) => Error;
-	/** Mock speed: each step's time (ms). */
-	stepMs: number;
-}
 
 const HARNESSES: { id: LaunchHarness; label: string }[] = [
 	{ id: "claude", label: "Claude Code" },
@@ -51,32 +38,32 @@ let seq = 0;
 let resumedPid = 40_000;
 
 const baseName = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
-
-function home(machine: string) {
-	return machine === "studio" ? "/Users/you" : `/home/${machine}`;
-}
+const home = (machine: string) =>
+	machine === "studio" ? "/Users/you" : `/home/${machine}`;
 
 function options(machine: string): LaunchOptions {
 	const h = home(machine);
-	const names = new Set<string>();
-	for (const a of agents)
-		if (a.machine === machine && a.project) names.add(a.project);
-	const projects = [...names].sort().map((name, i) => ({
-		path: `${h}/Projects/${name}`,
-		name,
-		agents: agents.filter((a) => a.machine === machine && a.project === name)
-			.length,
-		lastSeen: Date.now() - i * 60_000,
-	}));
+	const names = [
+		...new Set(
+			agents
+				.filter((a) => a.machine === machine && a.project)
+				.map((a) => a.project!),
+		),
+	].sort();
 	return {
 		machineId: machine,
 		machine,
 		home: h,
-		projects,
+		projects: names.map((name, i) => ({
+			path: `${h}/Projects/${name}`,
+			name,
+			agents: agents.filter((a) => a.machine === machine && a.project === name)
+				.length,
+			lastSeen: Date.now() - i * 60_000,
+		})),
 		checked: true,
 		harnesses: HARNESSES.map((x) => ({
 			...x,
-			// The mock's machines lack omp, to show the mark.
 			installed: x.id !== "omp",
 			...(x.id === "codex"
 				? {
@@ -108,22 +95,22 @@ function refs(cwd: string): LaunchRefs {
 	};
 }
 
-function set(id: string, patch: Partial<LaunchState>, ctx: LaunchCtx) {
+function setState(id: string, patch: Partial<LaunchState>) {
 	const r = runs.get(id);
 	if (!r || r.state.step === "done" || r.state.step === "failed") return;
 	r.state = { ...r.state, ...patch, updatedAt: Date.now() };
-	ctx.broadcast(r.state);
+	broadcastEvent("launch", r.state);
 }
 
-function advance(id: string, ctx: LaunchCtx) {
+function advance(id: string, stepMs: number) {
 	const r = runs.get(id);
 	if (!r) return;
 	const s = r.state;
 	const next = (step: LaunchStep, patch: Partial<LaunchState> = {}) =>
 		setTimeout(() => {
-			set(id, { step, ...patch }, ctx);
-			advance(id, ctx);
-		}, ctx.stepMs);
+			setState(id, { step, ...patch });
+			advance(id, stepMs);
+		}, stepMs);
 	switch (s.step) {
 		case "worktree":
 			return next("starting");
@@ -180,103 +167,95 @@ function advance(id: string, ctx: LaunchCtx) {
 				...(lineage ? { lineage } : {}),
 			});
 			rtAdded.add(a);
-			set(id, { agentId: a.id, detail: null }, ctx);
-			if (r.params.prompt) return next("sending");
-			return next("done");
+			setState(id, { agentId: a.id, detail: null });
+			return next(r.params.prompt ? "sending" : "done");
 		}
 		case "sending":
 			return next("done", { sent: true });
-		default:
-			return;
 	}
 }
 
-/** Handles a launch route; null when the request is not one. */
-export async function launchRoute(
-	req: Request,
-	url: URL,
-	seg: string[],
-	ctx: LaunchCtx,
-): Promise<unknown | null> {
-	const GET = req.method === "GET";
-	const POST = req.method === "POST";
+export function mountLaunchRoutes(
+	app: Hono,
+	requireActing: RequireActing,
+	local: string,
+	stepMs = Number(process.env.PULSAR_MOCK_LAUNCH_MS ?? 600),
+) {
 	const machineOf = (m: string) => {
-		const name = m === "local" || m === "auto" ? ctx.local : m;
-		if (!machineByName.get(name))
-			throw ctx.error(404, "not_found", `no machine ${m}`);
+		const name = m === "local" || m === "auto" ? local : m;
+		if (!machineByName.get(name)) throw notFound(`no machine ${m}`);
 		return name;
 	};
-	if (
-		GET &&
-		seg[0] === "launch" &&
-		seg[1] === "env-files" &&
-		seg.length === 2
-	) {
-		const cwd = url.searchParams.get("cwd") ?? "";
-		return {
+
+	app.get("/launch/env-files", (c) => {
+		const cwd = c.req.query("cwd") ?? "";
+		return c.json({
 			envFiles:
 				!cwd || cwd.includes("plain-folder") ? [] : [".env", ".env.local"],
-		};
-	}
-	if (GET && seg[0] === "machines" && seg[2] === "projects" && seg.length === 3)
-		return options(machineOf(seg[1]!));
-	if (GET && seg[0] === "machines" && seg[2] === "refs" && seg.length === 3) {
-		machineOf(seg[1]!);
-		const cwd = url.searchParams.get("cwd");
-		if (!cwd) throw ctx.error(400, "bad_request", "cwd: required");
-		return refs(cwd);
-	}
-	if (GET && seg[0] === "launches" && seg[1] === "receipt") {
-		const id = nonces.get(url.searchParams.get("nonce") ?? "");
-		return { launch: (id && runs.get(id)?.state) || null };
-	}
-	if (GET && seg[0] === "launches" && seg.length >= 2) {
-		const r = runs.get(seg.slice(1).join("/"));
-		if (!r) throw ctx.error(404, "not_found", "no such launch");
-		return r.state;
-	}
-	if (POST && url.pathname.endsWith("/__mock/launch/answer")) {
+		});
+	});
+
+	app.get("/machines/:m/projects", (c) =>
+		c.json(options(machineOf(c.req.param("m")))),
+	);
+
+	app.get("/machines/:m/refs", (c) => {
+		machineOf(c.req.param("m"));
+		const cwd = c.req.query("cwd");
+		if (!cwd) throw badRequest("cwd: required");
+		return c.json(refs(cwd));
+	});
+
+	app.get("/launches/receipt", (c) => {
+		const id = nonces.get(c.req.query("nonce") ?? "");
+		return c.json({ launch: (id && runs.get(id)?.state) || null });
+	});
+
+	app.get("/launches/*", (c) => {
+		const id = decodeURIComponent(c.req.path.slice("/api/v1/launches/".length));
+		const r = runs.get(id);
+		if (!r) throw notFound("no such launch");
+		return c.json(r.state);
+	});
+
+	app.post("/__mock/launch/answer", (c) => {
 		for (const r of runs.values())
 			if (r.state.step === "terminal") {
-				set(r.state.id, { step: "waiting", detail: "answered" }, ctx);
-				advance(r.state.id, ctx);
+				setState(r.state.id, { step: "waiting", detail: "answered" });
+				advance(r.state.id, stepMs);
 			}
-		return { ok: true };
-	}
-	if (POST && seg[0] === "agents" && seg[1] === "launch" && seg.length === 2) {
-		const b = (await req.json()) as {
+		return c.json({ ok: true });
+	});
+
+	app.post("/agents/launch", async (c) => {
+		const body = (await c.req.json().catch(() => null)) as {
 			machine?: string;
 			params?: unknown;
 			assertion?: unknown;
-		};
-		const machine = b.machine ? machineOf(b.machine) : ctx.local;
-		await ctx.requireActing(
-			req,
+		} | null;
+		if (!body || typeof body !== "object" || Array.isArray(body))
+			throw badRequest("the body must be an object");
+		const machine = body.machine ? machineOf(body.machine) : local;
+		await requireActing(
+			c.req.raw,
 			"agents.launch",
-			machine === ctx.local ? {} : { machine },
-			b.params ?? null,
-			b.assertion,
+			machine === local ? {} : { machine },
+			body.params ?? null,
+			body.assertion,
 		);
-		let p: LaunchParams;
-		try {
-			p = parseLaunchParams(b.params);
-		} catch (e) {
-			throw ctx.error(
-				400,
-				(e as RpcError).code ?? "bad_request",
-				(e as Error).message,
-			);
-		}
+		// Acting check passes before validating params if using actingBody; handle explicitly above.
+		void actingBody;
+		const p = parseLaunchParams(body.params);
 		const held = nonces.get(p.nonce);
-		if (held && runs.has(held)) return runs.get(held)!.state;
+		if (held && runs.has(held)) return c.json(runs.get(held)!.state);
 		if (p.cwd.includes("missing"))
-			throw ctx.error(404, "not_found", `no folder ${p.cwd} on ${machine}`);
-		const local = `l${(seq++).toString(36)}`;
-		const id = machine === ctx.local ? local : `${machine}/${local}`;
+			throw notFound(`no folder ${p.cwd} on ${machine}`);
+		const localId = `l${(seq++).toString(36)}`;
+		const id = machine === local ? localId : `${machine}/${localId}`;
 		const cwd = p.cwd.startsWith("~") ? home(machine) + p.cwd.slice(1) : p.cwd;
 		const branch =
 			p.workspace === "worktree"
-				? (p.branch ?? `pulsar/${p.harness}-${local}`)
+				? (p.branch ?? `pulsar/${p.harness}-${localId}`)
 				: null;
 		const now = Date.now();
 		const state: LaunchState = {
@@ -290,7 +269,7 @@ export async function launchRoute(
 			detail: null,
 			error: null,
 			agentId: null,
-			session: `pulsar-${local}`,
+			session: `pulsar-${localId}`,
 			prompt: !!p.prompt,
 			sent: false,
 			startedAt: now,
@@ -298,15 +277,8 @@ export async function launchRoute(
 		};
 		runs.set(id, { state, params: p });
 		nonces.set(p.nonce, id);
-		ctx.broadcast(state);
-		advance(id, ctx);
-		return state;
-	}
-	return null;
-}
-
-/** Tests: forget every launch. */
-export function resetLaunches() {
-	runs.clear();
-	nonces.clear();
+		broadcastEvent("launch", state);
+		advance(id, stepMs);
+		return c.json(state);
+	});
 }

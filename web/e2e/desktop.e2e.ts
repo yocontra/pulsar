@@ -8,8 +8,8 @@ import {
 	ready,
 	resetPasskeys,
 	test,
-	withPasskey,
 } from "./fixtures.ts";
+import { apiGet, H, restoreMock, setupPasskey } from "./helpers.ts";
 import { openContainingWorkGroups, openWorkGroups } from "./work-groups.ts";
 
 test.describe("desktop", () => {
@@ -234,19 +234,15 @@ test.describe("desktop", () => {
 	}) => {
 		const list = async (selector: string) =>
 			(
-				(await (
-					await request.get(
-						`/api/v1/agents?selector=${encodeURIComponent(selector)}&limit=500&sort=name`,
-						{ headers: { "X-Pulsar": "1" } },
-					)
-				).json()) as AgentsPage
+				await apiGet<AgentsPage>(
+					request,
+					`/api/v1/agents?selector=${encodeURIComponent(selector)}&limit=500&sort=name`,
+				)
 			).items;
 		const busy = (await list("status=busy")).find(
 			(a) => a.canStop && !a.name.startsWith("apparish"),
 		)!;
-		// Stop needs a passkey session (one Face ID / Touch ID).
-		await page.goto(`${localhostBase()}/`);
-		await withPasskey(page, request, context);
+		await setupPasskey(page, request, context);
 		await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(busy.id)}`);
 		await expect(page.locator(".session-header h1")).toHaveText(busy.name);
 		// ⌘. asks first; Cancel leaves the agent alone.
@@ -289,13 +285,12 @@ test.describe("desktop", () => {
 		page,
 		request,
 	}) => {
-		const res = await request.get(
-			`/api/v1/agents?selector=${encodeURIComponent("machine=studio project=apparish status=busy")}&limit=50&sort=name`,
-			{ headers: { "X-Pulsar": "1" } },
-		);
-		const busy = ((await res.json()) as AgentsPage).items.find(
-			(a) => a.canStop,
-		)!;
+		const busy = (
+			await apiGet<AgentsPage>(
+				request,
+				`/api/v1/agents?selector=${encodeURIComponent("machine=studio project=apparish status=busy")}&limit=50&sort=name`,
+			)
+		).items.find((a) => a.canStop)!;
 		// Home first: the session chunk has not loaded yet.
 		await ready(page);
 		await page.locator('[data-node="m:studio/p:apparish"] .chev').click();
@@ -442,12 +437,12 @@ test.describe("desktop", () => {
 		page,
 		request,
 	}) => {
-		const facet = await request.get(
-			"/api/v1/facets?selector=project%3Dapparish&facet=machine&top=1",
-			{ headers: { "X-Pulsar": "1" } },
-		);
-		const other = ((await facet.json()) as { values: { value: string }[] })
-			.values[0]!.value;
+		const other = (
+			await apiGet<{ values: { value: string }[] }>(
+				request,
+				"/api/v1/facets?selector=project%3Dapparish&facet=machine&top=1",
+			)
+		).values[0]!.value;
 		await ready(page);
 		await page.locator(".broadcast-btn").click();
 		const count = page.getByTestId("match-count");
@@ -818,10 +813,7 @@ test.describe("desktop", () => {
 		await proveInSheet(page);
 		await expect(page.locator(".toast")).toContainText("removed");
 		await expect(settings).toContainText("No device has proven you're human");
-		await request.post("/api/v1/__mock/realtime", {
-			headers: { "X-Pulsar": "1" },
-			data: { action: "restore" },
-		});
+		await restoreMock(request);
 	});
 
 	test("keyboard: help, palette, j/k and Enter", async ({ page }) => {
@@ -1115,7 +1107,7 @@ test.describe("desktop", () => {
 test("mock /send follows the daemon's 409 confirm/stale_token contract", async ({
 	request,
 }) => {
-	const headers = { "X-Pulsar": "1" };
+	const headers = H;
 	const body = {
 		to: "project=apparish",
 		body: "hi",
@@ -1355,8 +1347,7 @@ test.describe("Prove Human: approval alerts", () => {
 			navigator.serviceWorker.getRegistration = (async () =>
 				reg) as unknown as typeof navigator.serviceWorker.getRegistration;
 		});
-		await page.goto(`${localhostBase()}/`);
-		await withPasskey(page, request, context);
+		await setupPasskey(page, request, context);
 		await page.reload();
 		await page.getByRole("button", { name: "Settings", exact: true }).click();
 		const settings = page.getByRole("dialog", { name: "Settings" });

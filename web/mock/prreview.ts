@@ -68,6 +68,43 @@ const TEST = `@@ -0,0 +1,12 @@
 +  expect(calls).toBe(1);
 +});`;
 
+const reviewFile = (
+	path: string,
+	status: GitReviewFile["status"],
+	added = 0,
+	removed = 0,
+	oldPath: string | null = null,
+): GitReviewFile => ({
+	path,
+	oldPath,
+	status,
+	added,
+	removed,
+	binary: false,
+	tooLarge: false,
+});
+
+const reviewThread = (
+	id: string,
+	path: string,
+	line: number | null,
+	originalLine: number,
+	comments: GitReviewThread["comments"],
+	opts: Partial<Pick<GitReviewThread, "outdated" | "resolved">> = {},
+): GitReviewThread => ({
+	id,
+	path,
+	line,
+	startLine: null,
+	originalLine,
+	side: "RIGHT",
+	outdated: opts.outdated ?? false,
+	resolved: opts.resolved ?? false,
+	canResolve: true,
+	canReply: true,
+	comments,
+});
+
 function seed(a: MockAgent): MockReview {
 	const r: MockReview = {
 		head: HEAD,
@@ -80,17 +117,7 @@ function seed(a: MockAgent): MockReview {
 	};
 	if (a.name !== "apparish-auth") {
 		r.body = "Work in progress.";
-		r.files = [
-			{
-				path: "README.md",
-				oldPath: null,
-				status: "modified",
-				added: 1,
-				removed: 0,
-				binary: false,
-				tooLarge: false,
-			},
-		];
+		r.files = [reviewFile("README.md", "modified", 1, 0)];
 		r.patches["README.md"] = "@@ -1,2 +1,3 @@\n # App\n+More docs.\n Usage";
 		return r;
 	}
@@ -98,42 +125,10 @@ function seed(a: MockAgent): MockReview {
 	r.body =
 		"Two refreshes that start together raced and one lost its token.\n\nThis puts the refresh behind the session lock and adds a test.";
 	r.files = [
-		{
-			path: "src/auth/refresh.ts",
-			oldPath: null,
-			status: "modified",
-			added: 8,
-			removed: 5,
-			binary: false,
-			tooLarge: false,
-		},
-		{
-			path: "test/refresh.test.ts",
-			oldPath: null,
-			status: "added",
-			added: 12,
-			removed: 0,
-			binary: false,
-			tooLarge: false,
-		},
-		{
-			path: "docs/flow.png",
-			oldPath: null,
-			status: "added",
-			added: 0,
-			removed: 0,
-			binary: false,
-			tooLarge: false,
-		},
-		{
-			path: "src/auth/lock.ts",
-			oldPath: "src/auth/mutex.ts",
-			status: "renamed",
-			added: 0,
-			removed: 0,
-			binary: false,
-			tooLarge: false,
-		},
+		reviewFile("src/auth/refresh.ts", "modified", 8, 5),
+		reviewFile("test/refresh.test.ts", "added", 12, 0),
+		reviewFile("docs/flow.png", "added"),
+		reviewFile("src/auth/lock.ts", "renamed", 0, 0, "src/auth/mutex.ts"),
 	];
 	r.patches = {
 		"src/auth/refresh.ts": REFRESH,
@@ -142,39 +137,21 @@ function seed(a: MockAgent): MockReview {
 		"src/auth/lock.ts": null,
 	};
 	r.threads = [
-		{
-			id: "PRRT_mock_open",
-			path: "src/auth/refresh.ts",
-			line: 39,
-			startLine: null,
-			originalLine: 39,
-			side: "RIGHT",
-			outdated: false,
-			resolved: false,
-			canResolve: true,
-			canReply: true,
-			comments: [
-				{
-					id: 1,
-					author: "reviewer",
-					body: "Use the mutex here too.",
-					at: "2026-11-19T10:01:00Z",
-					url: `${repo}/pull/1402#discussion_r1`,
-				},
-			],
-		},
-		{
-			id: "PRRT_mock_done",
-			path: "test/refresh.test.ts",
-			line: 11,
-			startLine: null,
-			originalLine: 11,
-			side: "RIGHT",
-			outdated: false,
-			resolved: true,
-			canResolve: true,
-			canReply: true,
-			comments: [
+		reviewThread("PRRT_mock_open", "src/auth/refresh.ts", 39, 39, [
+			{
+				id: 1,
+				author: "reviewer",
+				body: "Use the mutex here too.",
+				at: "2026-11-19T10:01:00Z",
+				url: `${repo}/pull/1402#discussion_r1`,
+			},
+		]),
+		reviewThread(
+			"PRRT_mock_done",
+			"test/refresh.test.ts",
+			11,
+			11,
+			[
 				{
 					id: 2,
 					author: "reviewer",
@@ -190,20 +167,14 @@ function seed(a: MockAgent): MockReview {
 					url: null,
 				},
 			],
-		},
-		{
-			// A line outside the hunks: shown above the diff.
-			id: "PRRT_mock_far",
-			path: "src/auth/refresh.ts",
-			line: 80,
-			startLine: null,
-			originalLine: 80,
-			side: "RIGHT",
-			outdated: false,
-			resolved: true,
-			canResolve: true,
-			canReply: true,
-			comments: [
+			{ resolved: true },
+		),
+		reviewThread(
+			"PRRT_mock_far",
+			"src/auth/refresh.ts",
+			80,
+			80,
+			[
 				{
 					id: 5,
 					author: "reviewer",
@@ -212,19 +183,14 @@ function seed(a: MockAgent): MockReview {
 					url: null,
 				},
 			],
-		},
-		{
-			id: "PRRT_mock_old",
-			path: "src/auth/refresh.ts",
-			line: null,
-			startLine: null,
-			originalLine: 30,
-			side: "RIGHT",
-			outdated: true,
-			resolved: false,
-			canResolve: true,
-			canReply: true,
-			comments: [
+			{ resolved: true },
+		),
+		reviewThread(
+			"PRRT_mock_old",
+			"src/auth/refresh.ts",
+			null,
+			30,
+			[
 				{
 					id: 4,
 					author: "reviewer",
@@ -233,7 +199,8 @@ function seed(a: MockAgent): MockReview {
 					url: null,
 				},
 			],
-		},
+			{ outdated: true },
+		),
 	];
 	return r;
 }
@@ -352,21 +319,15 @@ export function prReviewAct(
 			if (!Number.isInteger(p.line) || (p.line as number) < 1)
 				throw bad("line: expected a positive whole number");
 			if (p.side !== "LEFT" && p.side !== "RIGHT") throw bad("side");
-			r.threads.push({
-				id: `PRRT_mock_${r.ids++}`,
-				path: String(p.path),
-				line: p.line as number,
-				startLine: null,
-				originalLine: p.line as number,
-				side: p.side,
-				outdated: false,
-				resolved: false,
-				canResolve: true,
-				canReply: true,
-				comments: [
-					{ id: r.ids++, author: "operator", body, at: now(), url: null },
-				],
-			});
+			r.threads.push(
+				reviewThread(
+					`PRRT_mock_${r.ids++}`,
+					String(p.path),
+					p.line as number,
+					p.line as number,
+					[{ id: r.ids++, author: "operator", body, at: now(), url: null }],
+				),
+			);
 			return { ok: true };
 		}
 		case "reply": {
