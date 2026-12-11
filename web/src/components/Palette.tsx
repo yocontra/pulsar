@@ -449,7 +449,7 @@ const Palette = observer(function Palette({
 					archive.limited ||
 					archive.savedCoverage ||
 					!archive.items.length) && (
-					<div className="d-pal-foot flex items-center gap-4 h-10 px-4 border-t border-[var(--d-line)] bg-[color-mix(in_oklch,var(--d-side)_70%,var(--d-raised))] text-[var(--d-fg-3)] text-xs flex-none [&_>_span]:inline-flex [&_>_span]:items-center [&_>_span]:gap-1">
+					<div className="d-pal-foot">
 						{archive === "loading" ? (
 							<span role="status">Searching saved messages…</span>
 						) : typeof archive === "object" ? (

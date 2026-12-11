@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.1 - 2026-12-11
+
+- Streamlined codebase across backend modules, web UI, stylesheets, and test suites with parallel bundling and precompression (`scripts/build.ts`).
+- Fixed `Store.loadSummariesCache()` warm-cache SQLite scans, `StatCache.getOrLoad()` cached `null` misses for Claude/Codex/OpenCode, federated terminal `subscribeRemote()` timer cleanup on early abort, and `Object.hasOwn` guards for CLI and transcript lookup tables.
+- Fixed remote attachment upload passkey signing (`attachments.upload` manifest), terminal drawer keyboard resize direction, `cacheWriteUnspecified` token totals in Usage, and mid-submit expiry feedback in `InteractionCard`.
+- Restored desktop Settings and toggle switches, Rooms modal and sheet layouts, Command Palette footer, PR review spinner and popover, mobile Usage price sheet grid, dark-mode backdrop fallbacks, and `[font:inherit]` Tailwind styling.
+
 ## 2.5.0 - 2026-12-10
 
 - Added universal runtime YOLO auto-approve mode across all harnesses (`POST /agents/:id/yolo`, `agent.yolo` RPC, `pulsar yolo <agent:...> [on|off|status]`, desktop/mobile mode menu & `YOLO` badge): auto-approves live tool permissions (including pending root and subagent cards and ACP/server-relayed prompts), keeps `deny`/`confirm` command guardrails and non-permission prompts (questions, plans, secrets, read-only cards) interactive, requires Prove Human to enable, and allows one-tap turn-off locally.
