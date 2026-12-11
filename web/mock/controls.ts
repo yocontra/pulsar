@@ -3,6 +3,7 @@ import { builtinsFor } from "../../src/harnesses/builtins.ts";
 import type * as W from "../../src/http/wire.ts";
 import { MODES, parseCommand } from "../../src/service/controls.ts";
 import { splitAddress } from "../../src/service/pool.ts";
+import type { MockAgent } from "./data.ts";
 import { addrAgent } from "./git.ts";
 import {
 	act,
@@ -12,7 +13,6 @@ import {
 	notFound,
 	requireActing,
 } from "./http.ts";
-import { issueDetails } from "./issues.ts";
 import { queueAct, queueList } from "./queue.ts";
 import { codexPlans, refreshAllStreams } from "./sse.ts";
 import { subagentById } from "./subagents.ts";
@@ -22,9 +22,53 @@ const modeOf = new Map<string, string>();
 const yoloOf = new Map<string, boolean>();
 export const ranCommands: Array<{ agent: string; line: string }> = [];
 const NOT_IN_TMUX = new Set(["cursor", "copilot"]);
+const NO_TMUX_MSG =
+	"The agent does not run in tmux, so Pulsar cannot reach its terminal.";
 const CUSTOM: W.CommandEntry[] = JSON.parse(
 	`[{"name":"ship","description":"Tag and ship a release","source":"project","args":"<version>"},{"name":"standup","description":"Write my standup from today's commits","source":"user"},{"name":"gh:review","description":"Review a PR the way reviewers will","source":"plugin","skill":true,"plugin":"gh","args":"[pr]"},{"name":"humanizer","description":"Rewrite text so it reads as written by a person","source":"user","skill":true}]`,
 );
+
+let issueMode: "ok" | "logged_out" | "not_found" = "ok";
+const ISSUES: Record<number, Omit<W.IssueInfo, "number">> = {
+	1378: {
+		title: "Token refresh races with logout",
+		state: "open",
+		stateReason: null,
+		url: "https://github.com/acme/apparish/issues/1378",
+		labels: [
+			{ name: "bug", color: "d73a4a" },
+			{ name: "auth", color: "0e8a16" },
+			{ name: "good first issue", color: "7057ff" },
+		],
+		assignees: ["octo", "mona"],
+		author: "reporter",
+		truncated: true,
+		updatedAt: "2026-11-20T10:00:00Z",
+		body: "When a refresh is in flight and the user logs out, the old token is\nwritten back and the session **comes back to life**.\n\n### Steps\n1. Sign in\n2. Wait for the refresh\n3. Log out during the refresh\n\n```ts\nawait refresh(); // writes the stale token\n```\n\nSee the [auth notes](https://example.com/notes).",
+	},
+};
+
+export function issueDetails(a: MockAgent, id: string): W.IssueDetails {
+	const t = a.tags.find((x) => x.startsWith("issue:"));
+	const n = t ? Number(t.slice(6)) : Number.NaN;
+	if (!Number.isSafeInteger(n) || n <= 0)
+		return { agent: id, number: null, issue: null, reason: "no_issue" };
+	const base = {
+		agent: id,
+		number: n,
+		source: a.tags.includes(`branch:fix-${n}`) ? "branch" : "tag",
+	} as const;
+	if (issueMode === "logged_out")
+		return { ...base, issue: null, reason: "gh_logged_out" };
+	const known = ISSUES[n];
+	return issueMode === "not_found" || !known
+		? { ...base, issue: null, reason: "not_found" }
+		: { ...base, issue: { number: n, ...known } };
+}
+export function issueControl(b: { mode?: unknown }) {
+	issueMode = b.mode === "logged_out" || b.mode === "not_found" ? b.mode : "ok";
+	return { mode: issueMode };
+}
 
 export function mockModes(a: AgentRow): W.AgentModes {
 	const modes = MODES[a.harness] ?? [];
@@ -56,13 +100,11 @@ export function mockModes(a: AgentRow): W.AgentModes {
 		...flags,
 	};
 }
-
 export function mockSetYolo(a: AgentRow, enabled: boolean): W.YoloResult {
 	yoloOf.set(a.id, enabled);
 	a.yolo = enabled;
 	return { agentId: a.id, yolo: enabled, approvedPending: 0 };
 }
-
 export function mockCommands(a: AgentRow): W.CommandCatalog {
 	const runnable = !NOT_IN_TMUX.has(a.harness);
 	return {
@@ -81,13 +123,9 @@ export function mockCommands(a: AgentRow): W.CommandCatalog {
 			...CUSTOM,
 		],
 		runnable,
-		...(!runnable && {
-			reason:
-				"The agent does not run in tmux, so Pulsar cannot reach its terminal.",
-		}),
+		...(!runnable && { reason: NO_TMUX_MSG }),
 	};
 }
-
 export function mockSetMode(a: AgentRow, mode: string): W.ControlResult {
 	if (!(MODES[a.harness] ?? []).some((m) => m.id === mode))
 		return {
@@ -99,7 +137,6 @@ export function mockSetMode(a: AgentRow, mode: string): W.ControlResult {
 	modeOf.set(a.id, mode);
 	return { agentId: a.id, result: "ok", via: "tmux", mode };
 }
-
 export function mockRun(a: AgentRow, line: string): W.ControlResult {
 	if (!parseCommand(line))
 		return {
@@ -113,8 +150,7 @@ export function mockRun(a: AgentRow, line: string): W.ControlResult {
 			agentId: a.id,
 			result: "unsupported",
 			via: "tmux",
-			detail:
-				"The agent does not run in tmux, so Pulsar cannot reach its terminal.",
+			detail: NO_TMUX_MSG,
 		};
 	ranCommands.push({ agent: a.id, line });
 	return { agentId: a.id, result: "ok", via: "tmux" };
@@ -126,20 +162,21 @@ export function mountControlRoutes(app: Hono) {
 		if (!subagentById(raw)) addrAgent(raw);
 		return raw;
 	};
+	const strParam = (key: string) => ({
+		params: (p: Record<string, unknown>) => {
+			if (typeof p[key] !== "string")
+				throw badRequest(`${key} must be a string`);
+			return { [key]: p[key] as string };
+		},
+	});
 	app.post("/agents/:id/controls/plan", async (c) => {
 		const raw = c.req.param("id");
 		const a = agentOr404(localId(raw));
-		const { planId } = await act<{ planId?: unknown }>(
+		const { planId } = await act<{ planId: string }>(
 			c,
 			"agents.plan",
 			{ agent: raw },
-			{
-				params: (p) => {
-					if (typeof p.planId !== "string")
-						throw badRequest("planId must be a string");
-					return { planId: p.planId };
-				},
-			},
+			strParam("planId"),
 		);
 		if (codexPlans.get(a.id)?.id !== planId || a.approval?.state === "pending")
 			return c.json({
@@ -182,23 +219,13 @@ export function mountControlRoutes(app: Hono) {
 			const raw = c.req.param("id");
 			const path = localId(raw);
 			const child = subagentById(path);
-			const childCommand = child?.canCommands && ep === "command";
-			const a = childCommand ? null : agentOr404(path);
+			const childCmd = child?.canCommands && ep === "command";
+			const a = childCmd ? null : agentOr404(path);
 			const key = ep === "mode" ? "mode" : "line";
-			const params = await act(
-				c,
-				`agents.${ep}`,
-				{ agent: raw },
-				{
-					params: (p) => {
-						if (typeof p[key] !== "string")
-							throw badRequest(`${key} must be a string`);
-						return { [key]: p[key] };
-					},
-				},
-			);
-			const value = params[key] as string;
-			if (childCommand) {
+			const value = (
+				await act(c, `agents.${ep}`, { agent: raw }, strParam(key))
+			)[key] as string;
+			if (childCmd) {
 				if (value.trim() !== "/child-check")
 					throw badRequest("unknown child command");
 				ranCommands.push({ agent: raw, line: value });

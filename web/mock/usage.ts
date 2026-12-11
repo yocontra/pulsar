@@ -25,14 +25,15 @@ const SOURCES = (
 	model,
 	scale,
 }));
-const MACHINES = [
-	{ id: "studio", name: "studio", error: null },
-	{ id: "mbp-a", name: "mbp-a", error: null },
-	{ id: "mbp-b", name: "mbp-b", error: "mbp-b is asleep" },
-	{ id: "desk", name: "desk", error: null },
-];
+const MACHINES = ["studio", "mbp-a", "mbp-b", "desk"].map((id) => ({
+	id,
+	name: id,
+	error: id === "mbp-b" ? "mbp-b is asleep" : null,
+}));
+
 let custom: Record<string, Price> = {};
 let empty = false;
+let scale = 1;
 const defaultLimits = (
 	now = Date.now(),
 ): (W.LimitState & { machine: string })[] => [
@@ -50,7 +51,6 @@ const defaultLimits = (
 	},
 ];
 let limits = defaultLimits();
-let scale = 1;
 let limitSettings: W.LimitSettings = { enabled: true, thresholds: [80, 95] };
 
 export function mockUsage(o: {

@@ -8,7 +8,7 @@ import {
 import type * as W from "../../src/http/wire.ts";
 import { turnNotice } from "../../src/service/push-copy.ts";
 import { changesSummary, editChanges, resetChanges } from "./changes.ts";
-import { ranCommands } from "./controls.ts";
+import { issueControl, ranCommands } from "./controls.ts";
 import {
 	agentById,
 	agents,
@@ -53,7 +53,6 @@ import {
 	userSessions,
 	web,
 } from "./http.ts";
-import { issueControl } from "./issues.ts";
 import {
 	defaultMockIntegrations,
 	mockIntegrationsState,

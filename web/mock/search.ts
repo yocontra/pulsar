@@ -27,6 +27,17 @@ import { logFor } from "./transcript.ts";
 
 const NEWEST_PAGE = 150;
 const PER_AGENT = 5;
+const FACET_KEYS: W.FacetKey[] = [
+	"machine",
+	"project",
+	"harness",
+	"model",
+	"branch",
+	"status",
+	"pr",
+	"role",
+	"tag",
+];
 interface Indexed {
 	role: W.MessageHit["role"];
 	text: string;
@@ -46,7 +57,6 @@ function indexed(e: TranscriptEvent): Indexed | null {
 	cache.set(e, out);
 	return out;
 }
-
 const hasAll = (query: Query, ws: Set<string>) =>
 	query.terms.every(
 		(t, i) =>
@@ -118,15 +128,10 @@ export function searchMessages(
 		mine.sort((x, y) => y.hit.score - x.hit.score || y.hit.ts - x.hit.ts);
 		found.push(...mine.slice(0, PER_AGENT));
 	}
-	if (opts.agent !== undefined)
-		return {
-			q,
-			hits: [],
-			agents: [],
-			...(missing.size
-				? { partial: true as const, missing: [...missing] }
-				: {}),
-		};
+	const partial = missing.size
+		? { partial: true as const, missing: [...missing] }
+		: {};
+	if (opts.agent !== undefined) return { q, hits: [], agents: [], ...partial };
 	found.sort((x, y) => y.hit.score - x.hit.score || y.hit.ts - x.hit.ts);
 	const top = found.slice(0, MAX_HITS);
 	const rows = new Map<string, W.AgentRow>();
@@ -136,21 +141,10 @@ export function searchMessages(
 		q,
 		hits: top.map((f) => f.hit),
 		agents: [...rows.values()],
-		...(missing.size ? { partial: true as const, missing: [...missing] } : {}),
+		...partial,
 	};
 }
 
-const FACET_KEYS: W.FacetKey[] = [
-	"machine",
-	"project",
-	"harness",
-	"model",
-	"branch",
-	"status",
-	"pr",
-	"role",
-	"tag",
-];
 function facetValues(r: W.AgentRow, key: W.FacetKey): string[] {
 	if (key === "machine") return r.machine ? [r.machine] : [];
 	if (key === "pr" || key === "role")
@@ -202,11 +196,13 @@ export function mountSearchRoutes(
 				(a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
 			);
 			return {
-				values: sorted.slice(0, top).map(([value, count]) => ({
-					value,
-					count,
-					term: facetTerm(key, value),
-				})),
+				values: sorted
+					.slice(0, top)
+					.map(([value, count]) => ({
+						value,
+						count,
+						term: facetTerm(key, value),
+					})),
 				more: Math.max(0, sorted.length - top),
 			};
 		};
@@ -281,10 +277,13 @@ export function mountSearchRoutes(
 		if (c.req.query("saved") === "1")
 			return c.json({ q: text, hits: [], agents: [] });
 		const one = c.req.query("agent");
+		const isDown = (a: MockAgent) => {
+			const link = machineByName.get(a.machineId)?.link;
+			return link === "asleep" || link === "daemon-down";
+		};
 		if (one) {
 			const a = agentOr404(subagentById(one)?.parentId ?? one);
-			const link = machineByName.get(a.machineId)?.link;
-			if (link === "asleep" || link === "daemon-down")
+			if (isDown(a))
 				throw err(504, "unreachable", `${a.machine} is unreachable`, {
 					machine: a.machine,
 				});
@@ -293,10 +292,7 @@ export function mountSearchRoutes(
 			searchMessages(text, deps.agents, {
 				row: deps.row,
 				...(one ? { agent: one } : {}),
-				unreachable: (a) => {
-					const link = machineByName.get(a.machineId)?.link;
-					return link === "asleep" || link === "daemon-down";
-				},
+				unreachable: isDown,
 			}),
 		);
 	});
