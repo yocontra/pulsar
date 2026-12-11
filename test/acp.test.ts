@@ -522,7 +522,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			["/fixture-command", "Fixture command called"],
 			["/fixture-local-skill on test", "Fixture read installed skill: on test"],
 			["/skill:fixture-native-skill", "Fixture received native skill syntax"],
-		]) {
+		] as const) {
 			expect(await runCmd(cmd)).toMatchObject({ result: "ok" });
 			await until(
 				async () =>
@@ -1269,7 +1269,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			["wrong-resume", "returned a different session ID"],
 			["process-local-load", "cannot reopen them after restart"],
 			["unsupported", "does not advertise ACP session resume or load"],
-		]) {
+		] as const) {
 			bridge = launch(sessionId, mode);
 			expect(await bridge.exit).toBe(1);
 			expect(bridge.output()).toContain(needle);

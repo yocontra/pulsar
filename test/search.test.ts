@@ -337,7 +337,10 @@ describe("message search service", () => {
 
 	function addAgent(sessionId: string, body: string): Agent {
 		const file = join(dir, `${sessionId}.jsonl`);
-		writeFileSync(file, `${jsonl(piSession(sessionId, "/work/demo"))}${body}`);
+		writeFileSync(
+			file,
+			`${jsonl(piSession(sessionId, { cwd: "/work/demo" }))}${body}`,
+		);
 		files.set(sessionId, file);
 		return rig.seedAgent({ sessionId });
 	}

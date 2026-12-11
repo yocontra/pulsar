@@ -76,8 +76,10 @@ function addAgent(p: string, harness = HARNESSES[n % HARNESSES.length]!) {
 const api = (path: string, init?: RequestInit) => rig.api(path, init);
 // biome-ignore lint/suspicious/noExplicitAny: test JSON responses
 const json = (path: string, init?: RequestInit) => rig.json<any>(path, init);
-const post = (path: string, body: unknown) => rig.post(path, body);
-const postAs = (path: string, body: unknown) => rig.postAs(path, body);
+// biome-ignore lint/suspicious/noExplicitAny: test JSON responses
+const post = (path: string, body: unknown) => rig.post<any>(path, body);
+// biome-ignore lint/suspicious/noExplicitAny: test JSON responses
+const postAs = (path: string, body: unknown) => rig.postAs<any>(path, body);
 const statusOf = async (path: string, init?: RequestInit) =>
 	(await api(path, init)).status;
 const errCode = async (res: Response) =>

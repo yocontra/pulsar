@@ -832,7 +832,8 @@ describe("tailer", () => {
 		const seen: string[] = [];
 		cursor = undefined;
 		for (let i = 0; i < 5; i++) {
-			const page = (await tailer.read("p", cursor))!;
+			const page: NonNullable<Awaited<ReturnType<typeof tailer.read>>> =
+				(await tailer.read("p", cursor))!;
 			if (cursor) expect(Number(page.cursor ?? 0)).toBeLessThan(Number(cursor));
 			seen.unshift(...page.events.map((e) => e.id));
 			cursor = page.cursor;
