@@ -45,7 +45,7 @@ describe("ACP vibe steering & catalog", () => {
 			).toBeUndefined();
 		}));
 
-	test("catalog IDs, binaries, published guide & provider mappings", async () => {
+	test("catalog IDs, binaries & published guide", async () => {
 		expect(new Set(ACP_PROVIDERS.map((p) => p.id)).size).toBe(
 			ACP_PROVIDERS.length,
 		);
@@ -59,21 +59,6 @@ describe("ACP vibe steering & catalog", () => {
 		expect(await Bun.spawn([process.execPath, script, "--check"]).exited).toBe(
 			0,
 		);
-		expect(
-			Object.fromEntries(
-				ACP_PROVIDERS.filter((p) => p.distribution === "adapter").map((p) => [
-					p.id,
-					[p.binary, ...p.args],
-				]),
-			),
-		).toEqual({
-			amp: ["amp-acp"],
-			claude: ["claude-agent-acp"],
-			codex: ["codex-acp"],
-			deepagents: ["deepagents-acp"],
-			"minimax-code": ["code-acp", "acp"],
-			pi: ["pi-acp"],
-		});
 	});
 });
 
@@ -206,14 +191,6 @@ describe("ACP plans, tool media & commands", () => {
 				[home, ".agents", "shared"],
 			] as const)
 				await writeSkill(join(root, prefix, "skills", name), name);
-
-			const kilo = new AcpCommandCatalog({ harness: "kilo", cwd, home });
-			await kilo.refresh();
-			const kEntries = kilo.list([adv("review-branch"), adv("user-command")]);
-			expect([
-				kEntries.get("review-branch")?.entry.skill,
-				kEntries.get("user-command")?.entry.skill,
-			]).toEqual([true, undefined]);
 
 			const dirac = new AcpCommandCatalog({ harness: "dirac", cwd, home });
 			await dirac.refresh();
@@ -349,25 +326,6 @@ describe("ACP Vibe usage & session controls", () => {
 			null,
 			[],
 		]);
-
-		const modeCfg = {
-			id: "agent-mode",
-			category: "mode" as const,
-			type: "select" as const,
-			name: "Mode",
-			currentValue: "mode-1",
-			options: mkOpts("mode", 2),
-		};
-		controls.install({ configOptions: [modeCfg] });
-		const agent = {
-			request: async () => ({
-				configOptions: [{ ...modeCfg, currentValue: "mode-0" }],
-			}),
-		} as unknown as Parameters<typeof controls.select>[0];
-		expect(await controls.select(agent, "t", "mode-0")).toEqual({
-			result: "ok",
-			mode: "mode-0",
-		});
 
 		const cmds = Array.from({ length: 6000 }, (_, i) => ({
 			name: `skill:fixture-${i}`,

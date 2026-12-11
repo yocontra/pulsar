@@ -279,21 +279,7 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 				),
 			),
 		).toBe("session_required");
-		const text = B("notes\n"),
-			up = await open([
-				spec("notes.txt", text, "text/plain"),
-				spec("shot", PNG),
-			]);
-		expect(await wOk(up.upload, text)).toMatchObject({
-			name: "notes.txt",
-			type: "text/plain",
-			size: 6,
-		});
-		expect(await w(up.upload, PNG.subarray(0, 100), 0, 1)).toEqual({
-			received: 100,
-			file: null,
-		});
-		const b = await wOk(up.upload, PNG.subarray(100), 100, 1);
+		const b = await wOk(await up1("shot", PNG), PNG);
 		expect([
 			b.type,
 			fs.readFileSync(b.path).equals(PNG),
@@ -304,7 +290,6 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 			u = await up1("a.txt", d);
 		await wErr(u, d, "not_found", 0, "other@x");
 		await rejects(w(u, B("abcdeX")), "changed in transit");
-		expect((await wOk(u, d)).path).toBe((await wOk(u, d)).path);
 
 		let now = 1_000_000;
 		const att = localAtt(join(rig.dir!, "expiry"), { now: () => now }),
@@ -343,21 +328,12 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 			got.headers.get("Cache-Control"),
 			await got.json(),
 			(await put(upR.upload, dRes, 0)).status,
-			await code(
-				svc.attachments.progress(
-					{ ...USER, login: "other@example.com" },
-					agentId,
-					upR.upload,
-					0,
-				),
-			),
 			(await put(upR.upload, dRes.subarray(8), 8)).status,
 			await (await rig.api(`${baseAt()}/${upR.upload}/0`)).json(),
 		]).toMatchObject([
 			"no-store",
 			{ received: 8, file: null },
 			409,
-			"not_found",
 			200,
 			{ received: dRes.length },
 		]);

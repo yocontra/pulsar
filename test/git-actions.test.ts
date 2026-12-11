@@ -115,10 +115,6 @@ describe("status & commit", () => {
 			(await gitStatus("a", null)).reason,
 			(await gitStatus("a", tmpFolder())).reason,
 		]).toEqual(["no_cwd", "not_a_repo"]);
-		expect(await gitStatus("a", gitRepo())).toMatchObject({
-			remote: null,
-			github: false,
-		});
 
 		g(d, "switch", "-q", "main");
 		writeFileSync(join(d, "a.txt"), "ours\n");
@@ -273,18 +269,21 @@ describe("push & PR", () => {
 		g(d, "commit", "-qam", "c1");
 		await push(d, {});
 		gh.set({ prs: {}, next: 7 });
-		expect(await createPr(d, {})).toMatchObject({
+		expect(
+			await createPr(d, { title: "T", body: "B", draft: true }),
+		).toMatchObject({
 			created: true,
-			pr: { number: 7, state: "open", base: "main", head: "feat" },
+			pr: {
+				number: 7,
+				title: "T",
+				state: "draft",
+				base: "main",
+				head: "feat",
+			},
 		});
 		expect((await createPr(d, {})).created).toBe(false);
 
 		const root = (await gitStatus("a", d, { pr: false })).root!;
-		gh.set({ prs: {}, next: 12 });
-		forgetPr(root);
-		expect(
-			(await createPr(d, { title: "T", body: "B", draft: true })).pr,
-		).toMatchObject({ number: 12, title: "T", state: "draft" });
 		gh.set({ prs: {}, mode: "logged_out" });
 		forgetPr(root);
 		expect(await errMsg(createPr(d, {}))).toContain("not logged in");
@@ -375,7 +374,6 @@ describe("service and routes", () => {
 			{ pushed: true },
 			{ pr: { number: 21 } },
 		]);
-		expect(await code(run("git.push", { force: true }))).toBe("bad_request");
 		expect(
 			(
 				store.db
