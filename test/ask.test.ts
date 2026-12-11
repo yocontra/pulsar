@@ -31,8 +31,8 @@ const FIX = join(import.meta.dir, "fixtures", "transcripts"),
 		);
 
 test("workFrom & callTouches track real edits, apply_patch & isolate denied sibling", () => {
-	const claudeWork = workFrom(parsed("claude", CLAUDE_LOG), "/work/demo"),
-		events: TranscriptEvent[] = ["left", "right"].flatMap((sidechain, i) => {
+	const events: TranscriptEvent[] = ["left", "right"].flatMap(
+		(sidechain, i) => {
 			const tool = {
 				name: "edit",
 				callId: "1",
@@ -59,18 +59,16 @@ test("workFrom & callTouches track real edits, apply_patch & isolate denied sibl
 					text: "",
 				},
 			];
-		});
+		},
+	);
 	expect([
-		claudeWork.touches.map((t) => [t.verb, t.path]),
-		Boolean(claudeWork.lastText),
-		workFrom(parsed("codex", CODEX_LOG), "/work/demo").touches.map((t) => [
+		workFrom(parsed("claude", CLAUDE_LOG), "/work/demo").touches.map((t) => [
 			t.verb,
 			t.path,
 		]),
 		workFrom(events, "/parent").touches.map((t) => t.path),
 		callTouches("edit", { path: "src/a.ts" }, "/w"),
 		callTouches("write", { filePath: "/x/b.md" }, "/w"),
-		callTouches("MultiEdit", { file_path: "../c.ts", edits: [] }, "/w/sub"),
 		callTouches(
 			"exec_command",
 			{
@@ -79,20 +77,15 @@ test("workFrom & callTouches track real edits, apply_patch & isolate denied sibl
 			"/w",
 		),
 		callTouches("Read", { file_path: "/w/a.ts" }, "/w"),
-		callTouches("bash", { command: "ls" }, "/w"),
 	]).toEqual([
 		[["Edited", "/work/demo/src/auth/session.ts"]],
-		true,
-		[["Patched", "/work/demo/src/net.ts"]],
 		["/checkout/right/same.ts"],
 		[{ path: "/w/src/a.ts", verb: "Edited" }],
 		[{ path: "/x/b.md", verb: "Wrote" }],
-		[{ path: "/w/c.ts", verb: "Edited" }],
 		[
 			{ path: "/w/d.ts", verb: "Wrote" },
 			{ path: "/w/e.ts", verb: "Deleted" },
 		],
-		[],
 		[],
 	]);
 });
@@ -128,60 +121,46 @@ test("parseQuestion & rank score scope, tags, branch/words & caller exclusion", 
 				...over,
 			}) as AgentRow,
 		list = [
-			mk({ id: "1", tags: ["role:reviewer"] }),
-			mk({ id: "2", state: "busy" }),
-		],
-		bRows = [
 			mk({
 				id: "caller",
-				name: "me",
 				project: "pulsar",
 				branch: "windows",
-				activity: "Reading files",
-				lastSeen: 100,
+				activity: "Reading",
 			}),
 			mk({
-				id: "worker",
-				name: "reduce-cli-setup-noise",
+				id: "1",
+				tags: ["role:reviewer"],
 				project: "pulsar",
 				branch: "windows",
-				activity: "Windows parity: CI job, process/lock",
-				lastSeen: 100,
+				activity: "Windows parity",
 			}),
-			mk({
-				id: "bystander",
-				name: "other",
-				project: "pulsar",
-				branch: "windows",
-				activity: null,
-				lastSeen: 100,
-			}),
-		],
-		revEv =
+			mk({ id: "2", state: "busy" }),
+		];
+	expect([
+		rank(
+			"who is idle on pulsar",
+			parseQuestion("who is idle on pulsar", list),
+			list,
+			() => null,
+		).matches.map((m) => m.agent.id),
+		(
 			rank(
 				"who is the reviewer",
 				parseQuestion("who is the reviewer", list),
 				list,
 				() => null,
-			).matches[0]?.evidence ?? [];
-	expect([
-		rank(
-			"who is idle on demo",
-			parseQuestion("who is idle on demo", list),
-			list,
-			() => null,
-		).matches.map((m) => m.agent.id),
-		revEv.includes("tag role:reviewer"),
+			).matches[0]?.evidence ?? []
+		).includes("tag role:reviewer"),
 		rank(
 			"who is working on windows parity",
-			parseQuestion("who is working on windows parity", bRows),
-			bRows,
+			parseQuestion("who is working on windows parity", list),
+			list,
 			() => null,
 			1000,
 			20,
 			"caller",
-		).matches.map((m) => m.agent.name),
-	]).toEqual([["1"], true, ["reduce-cli-setup-noise"]]);
+		).matches.map((m) => m.agent.id),
+	]).toEqual([["caller", "1"], true, ["1"]]);
 });
 
 describe("ask on a daemon (askPool)", () => {

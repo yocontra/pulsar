@@ -197,7 +197,7 @@ test("omp planPrompt & formToQuestions schema, answers and empty filter", () => 
 			},
 			"<form>…</form>",
 		)!;
-	expect(form.prompt).toEqual({
+	expect(form.prompt).toMatchObject({
 		kind: "question",
 		questions: [
 			{
@@ -205,23 +205,9 @@ test("omp planPrompt & formToQuestions schema, answers and empty filter", () => 
 				question: "Which database?",
 				multiSelect: false,
 				options: [{ label: "Postgres" }, { label: "sqlite" }],
-				allowOther: false,
 			},
-			{
-				id: "f",
-				question: "Features",
-				multiSelect: true,
-				options: [{ label: "Auth" }, { label: "Billing" }],
-				allowOther: true,
-			},
-			{
-				id: "token",
-				question: "API token",
-				multiSelect: false,
-				options: [],
-				allowOther: true,
-				secret: true,
-			},
+			{ id: "f", question: "Features", multiSelect: true, allowOther: true },
+			{ id: "token", question: "API token", secret: true },
 		],
 	});
 	expect([

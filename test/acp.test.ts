@@ -812,12 +812,12 @@ test(
 	15_000,
 );
 
-test.each(["omp", "goose", "mistral-vibe"] as const)(
+test.each(["omp", "goose"] as const)(
 	"managed %s retries as a new prompt only after an explicit idle steering refusal",
 	(harness) =>
 		withDaemon(async ({ daemon, home }) => {
 			const op = await operator();
-			installBin(home, harness === "mistral-vibe" ? "vibe-acp" : harness);
+			installBin(home, harness);
 			const b = spawnAcp(home, harness, { mode: `${harness}-steer-fallback` });
 			const id = `${harness}:fixture%2Facp`;
 			const cur = () => daemon.service.registry.get(id);

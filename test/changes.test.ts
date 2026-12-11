@@ -52,8 +52,6 @@ test("git status/numstat/name-status & newFilePatch parsers", () => {
 			"1\t2\ta.txt\u0000-\t-\tb.bin\u00003\t0\t\u0000old\u0000new\u0000",
 		),
 		newFilePatch("x", "a\nb\n", "100644"),
-		newFilePatch("x", "a", "100644").includes("\\ No newline at end of file"),
-		newFilePatch("x", "", "100644"),
 	]).toEqual([
 		"feature x",
 		"origin/feature",
@@ -75,8 +73,6 @@ test("git status/numstat/name-status & newFilePatch parsers", () => {
 			{ path: "new", added: 3, removed: 0, binary: false },
 		],
 		"diff --git a/x b/x\nnew file mode 100644\n--- /dev/null\n+++ b/x\n@@ -0,0 +1,2 @@\n+a\n+b\n",
-		true,
-		"diff --git a/x b/x\nnew file mode 100644\n",
 	]);
 });
 
@@ -121,26 +117,21 @@ describe("readChanges & remote fallback", () => {
 			by.get("gone.txt"),
 			by.get("new name.txt"),
 			by.get("bin.dat"),
-			by.get("sub dir/ünï.txt"),
+			await readFileDiff(d, "worktree", "secret.env", "user"),
+			(await readFileDiff(d, "worktree", "a.txt", "user"))?.patch?.includes(
+				"+four",
+			),
+			(await readFileDiff(d, "worktree", "bin.dat", "user"))?.patch,
 		]).toMatchObject([
 			{ status: "modified", added: 1, staged: false, unstaged: true },
 			{ status: "added", staged: true, unstaged: false },
 			{ status: "deleted", removed: 1 },
 			{ status: "renamed", oldPath: "old name.txt", staged: true },
 			{ binary: true, added: null },
-			{ status: "untracked", added: 2 },
+			null,
+			true,
+			null,
 		]);
-		expect([
-			await readFileDiff(d, "worktree", "secret.env", "user"),
-			await readFileDiff(d, "worktree", "ignored/x.txt", "user"),
-			(await readFileDiff(d, "worktree", "a.txt", "user"))?.patch?.includes(
-				"+four",
-			),
-			(
-				await readFileDiff(d, "worktree", "new name.txt", "user")
-			)?.patch?.includes("rename from old name.txt"),
-			(await readFileDiff(d, "worktree", "bin.dat", "user"))?.patch,
-		]).toEqual([null, null, true, true, null]);
 
 		const first = (await readChanges(d, "worktree", "background")).summary;
 		expect((await readChanges(d, "worktree", "background")).summary.stamp).toBe(

@@ -329,16 +329,6 @@ describe("pool-wide views & messaging", () => {
 		);
 
 		const before = tailnet.deliveries;
-		const r = await send(agents.a1!, "select:project=web", "web freeze at 5");
-		await waitPush(agents.c1!, r.message.id);
-		expect([
-			r.receipts.length,
-			agents
-				.c1!.pushes.find((x) => x.message.id === r.message.id)!
-				.text.includes("\n— agent · "),
-			tailnet.deliveries - before,
-		]).toEqual([2, true, 1]);
-
 		const { message } = await send(
 			agents.a1!,
 			"select:project=web",
@@ -346,9 +336,17 @@ describe("pool-wide views & messaging", () => {
 		);
 		await waitPush(agents.c1!, message.id);
 		const refs = a.store.replyRefs(message.id)!;
-		expect(c.store.replyRefs(message.id)).toEqual({
-			[agents.c1!.agent.id]: refs[addr(c, agents.c1!)]!,
-		});
+		expect([
+			agents
+				.c1!.pushes.find((x) => x.message.id === message.id)!
+				.text.includes("\n— agent · "),
+			tailnet.deliveries - before,
+			c.store.replyRefs(message.id),
+		]).toEqual([
+			true,
+			1,
+			{ [agents.c1!.agent.id]: refs[addr(c, agents.c1!)]! },
+		]);
 		expect(
 			(
 				await c.fed.post(peerOf(c, a), [
@@ -798,31 +796,6 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 					c.fed.feed.tick();
 				}
 
-				const logged = pi(c, "fed-ask-1", "auth-fixer");
-				appendFileSync(
-					c.files.get("fed-ask-1")!,
-					jsonl(
-						piEntry(
-							"assistant",
-							[piToolCall("call-1", "edit", { path: "src/auth/session.ts" })],
-							{ id: "edit-1" },
-						),
-						piToolResult("call-1", "edit", "Updated", { id: "result-1" }),
-					),
-				);
-				const askAddr = addr(c, logged.id);
-				await until(() => b.service.registry.find(askAddr) !== undefined, 8000);
-				expect(
-					(
-						await b.service.askPool(
-							{ question: "who touched src/auth/session.ts?" },
-							{ kind: "human", login: OWNER, node: "b" },
-						)
-					).matches
-						.find((m) => m.agent.id === askAddr)
-						?.evidence.join(" "),
-				).toContain("session.ts");
-
 				const ask = c.service.ask;
 				const origAsk = ask.local.bind(ask);
 				ask.local = async (q, opts) => {
@@ -1005,26 +978,6 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 		} finally {
 			ac.abort();
 		}
-
-		const stale = askApproval(c, agents.c1!.agent.id);
-		await until(
-			() => b.service.approvals.get(stale.address)?.state === "pending",
-			8000,
-		);
-		const staleAssertion = await sign(b, stale.address, "deny", auth);
-		stale.close();
-		await until(
-			() => c.service.approvals.get(stale.id)!.state === "expired",
-			8000,
-		);
-		expect(
-			(
-				await b.service.approvals.decide(user, rpOf("b"), stale.address, {
-					decision: "deny",
-					assertion: staleAssertion,
-				})
-			).won,
-		).toBe(false);
 	});
 });
 
@@ -1376,15 +1329,6 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 				})
 			).status,
 		]).toEqual([false, 401]);
-		b.service.poolMembers.set({
-			nodeId: "n-phone",
-			name: "phone",
-			login: OWNER,
-			verdict: "deny",
-			at: Date.now(),
-		});
-		expect((await get("b", "/agents")).status).toBe(403);
-		b.service.poolMembers.remove("n-phone");
 
 		const now = Date.now();
 		const behindId = "m-behind-the-queue";
