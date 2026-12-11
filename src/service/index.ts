@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { access, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -16,10 +17,14 @@ import { laneDetailText } from "../format.ts";
 import { gitInfoAsync } from "../git.ts";
 import { runGit, worktreeRoot } from "../git-write.ts";
 import { conversationTitle } from "../harnesses/acp-session-info.ts";
-import { DRIVERS, driverFor } from "../harnesses/index.ts";
+import { attachedDriver, DRIVERS, driverFor } from "../harnesses/index.ts";
 import { KIMI_CHILD, KIMI_SESSION } from "../harnesses/kimi-state.ts";
 import { activeOmpKey } from "../harnesses/pi-sessions.ts";
-import type { LocalAnswerCheck, PromptRef } from "../harnesses/types.ts";
+import type {
+	InterruptOutcome,
+	LocalAnswerCheck,
+	PromptRef,
+} from "../harnesses/types.ts";
 import { HostedCatalog, hostedReport } from "../hosted/catalog.ts";
 import {
 	unavailableHostedDetail,
@@ -35,7 +40,6 @@ import type {
 	DiagnosticsReport,
 	GitSuggestParams,
 	HitlPayload,
-	HitlRequestInfo,
 	IntegrationsStatus,
 	MachineDiagnostics,
 	SendDone,
@@ -62,7 +66,6 @@ import { paneOf, sessionOfPane, type TmuxOptions } from "../tmux.ts";
 import type { ResolvedTranscript } from "../transcripts/tailer.ts";
 import {
 	type Agent,
-	type AgentStatus,
 	type AppStatus,
 	type Message,
 	PROTOCOL_VERSION,
@@ -110,7 +113,6 @@ import { HitlService } from "./hitl.ts";
 import { Inspector, inspectInput } from "./inspector.ts";
 import { cleanPrompt, KINDS } from "./interactions.ts";
 import { Interest } from "./interest.ts";
-import { Interrupts } from "./interrupts.ts";
 import { IssueOps } from "./issues.ts";
 import { Jobs, LagMonitor } from "./jobs.ts";
 import { LanesService } from "./lanes.ts";
@@ -120,6 +122,7 @@ import { getLlmStatus, saveLlmConfig, suggestGitText } from "./llm.ts";
 import { Lookup } from "./lookup.ts";
 import { Mailbox } from "./mailbox.ts";
 import { BACKFILL_MS, MessageSearch } from "./message-search.ts";
+import { NativeHookStops } from "./native-hook-stops.ts";
 import { OutgoingPreviews } from "./outgoing-previews.ts";
 import { Passkeys, SqlitePasskeyStore } from "./passkeys.ts";
 import { PiChildren } from "./pi-children.ts";
@@ -144,7 +147,6 @@ import {
 	bindNativeChildRpc,
 	handleAntigravityHookRpc,
 } from "./rpc/antigravity-hooks.ts";
-import { handleKimiKapRpc } from "./rpc/kimi-kap.ts";
 import {
 	APP_LANE_ACTIONS,
 	APP_SCHED_ACTIONS,
@@ -213,6 +215,130 @@ export {
 export type { Caller, Principal } from "./caller.ts";
 export type { RelyingParty } from "./passkeys.ts";
 
+const EXTENSION_TIMEOUT_MS = 3000;
+const ATTACHMENTS_GC_MS = 6 * 60 * 60 * 1000;
+
+export class Interrupts {
+	readonly hooks: NativeHookStops;
+	private readonly registry: Registry;
+	private readonly sessions: Sessions;
+	private readonly store: Store;
+	private pending = new Map<
+		string,
+		{ agentId: string; resolve: (o: InterruptOutcome) => void }
+	>();
+
+	constructor(deps: { registry: Registry; sessions: Sessions; store: Store }) {
+		this.registry = deps.registry;
+		this.sessions = deps.sessions;
+		this.store = deps.store;
+		this.hooks = new NativeHookStops(deps.store);
+	}
+
+	can(agent: Agent): boolean {
+		return this.registry.canStop(agent);
+	}
+
+	async stop(
+		principal: Principal,
+		agentId: string,
+		child?: Agent,
+	): Promise<StopResult> {
+		const agent = child ?? this.registry.deliveryAgent(agentId);
+		if (!agent || agent.status === "gone")
+			fail("not_found", `no agent ${agentId}`);
+		let outcome: InterruptOutcome;
+		try {
+			outcome = await this.run(agent);
+		} catch (e) {
+			outcome = {
+				result: "unsupported",
+				via: "error",
+				detail: (e as Error).message,
+			};
+		}
+		this.store.audit({
+			principal: principalLabel(principal),
+			op: "stop",
+			target: agent.id,
+			detail: [outcome.result, outcome.via, outcome.detail]
+				.filter(Boolean)
+				.join(" · "),
+			ok: outcome.result !== "unsupported",
+		});
+		return { agentId: agent.id, ...outcome };
+	}
+
+	private run(agent: Agent): Promise<InterruptOutcome> {
+		if (!this.can(agent))
+			return Promise.resolve({
+				result: "unsupported",
+				via: agent.harness,
+				detail: "This session has no supported Stop target",
+			});
+		const owner =
+			agent.meta.acpChild === "1" ? agent.meta.subagentOf! : agent.id;
+		const ext = this.sessions.extensionFor(owner);
+		if (ext) {
+			const requestId = randomBytes(8).toString("base64url");
+			return new Promise((resolve) => {
+				const timer = setTimeout(() => {
+					this.pending.delete(requestId);
+					resolve({
+						result: "pending",
+						via: "extension",
+						detail: "The extension did not confirm whether the turn stopped.",
+					});
+				}, EXTENSION_TIMEOUT_MS);
+				timer.unref?.();
+				this.pending.set(requestId, {
+					agentId: owner,
+					resolve: (o) => {
+						clearTimeout(timer);
+						resolve(o);
+					},
+				});
+				ext.emit("interrupt", {
+					requestId,
+					...(owner !== agent.id ? { childSessionId: agent.sessionId } : {}),
+				});
+			});
+		}
+		const root = this.registry.nativeStopRoot(agent);
+		if (root) return this.hooks.request(agent, root);
+		const driver = attachedDriver(agent);
+		if (
+			this.registry.claudeTurnStops.can(agent) &&
+			!driver?.canInterrupt?.(agent)
+		)
+			return this.registry.claudeTurnStops.request(agent);
+		if (!driver?.interrupt)
+			return Promise.resolve({
+				result: "unsupported",
+				via: driver?.id ?? agent.harness,
+				detail: "this harness cannot be interrupted from outside",
+			});
+		return driver.interrupt(agent);
+	}
+
+	answer(agentId: string, p: Record<string, unknown>) {
+		const id = String(p.requestId ?? "");
+		const waiting = this.pending.get(id);
+		if (!waiting || waiting.agentId !== agentId) return { ok: false };
+		this.pending.delete(id);
+		const r = p.result;
+		waiting.resolve({
+			result:
+				r === "interrupted" || r === "not-running" || r === "pending"
+					? r
+					: "unsupported",
+			via: "extension",
+			...(typeof p.detail === "string" ? { detail: p.detail } : {}),
+		});
+		return { ok: true };
+	}
+}
+
 export interface ServiceOptions {
 	store: Store;
 	scan?: boolean;
@@ -260,8 +386,18 @@ export interface ServiceOptions {
 	schedulerIntervalMs?: number;
 }
 
-// Treat names and inbox bodies as data. Keep the serialized result bounded even
-// when a single entry contains control characters that JSON must escape.
+const appCaller = (user: { login: string; name?: string }): Caller => ({
+	principal: {
+		kind: "human",
+		login: user.login,
+		node: "",
+		verified: true,
+		...(user.name ? { name: user.name } : {}),
+	},
+	closed: new AbortController().signal,
+	emit: () => {},
+});
+
 export class PulsarService {
 	readonly store: Store;
 	readonly sharing: SessionSharing;
@@ -342,10 +478,9 @@ export class PulsarService {
 	private readonly fixedMachine: boolean;
 	private stopped = false;
 
-	get isStopped(): boolean {
+	get isStopped() {
 		return this.stopped;
 	}
-
 	shutdown() {
 		this.onShutdown();
 	}
@@ -376,36 +511,7 @@ export class PulsarService {
 			registry: this.registry,
 			events: this.events,
 		});
-		this.registry.hasNativePiChildren = (agent) => this.piChildren.has(agent);
-		this.registry.markedShared = (agent) => this.sharing.marked(agent);
-		this.subagents.piHostRows = (agent, key) =>
-			this.piChildren.list(agent, key);
-		this.registry.onAttentionChange = (id) => {
-			const child = isLocalSubagentId(id)
-				? id
-				: this.subagents.aliasTarget(id)?.id;
-			const parent = child && splitSubagentId(child)?.parentId;
-			if (parent && !this.registry.closed) void this.subagents.refresh(parent);
-		};
-		this.registry.onNativeHookChange = (agent) => {
-			void this.subagents.refresh(agent.id);
-		};
-		this.registry.discoveredSubagents = () => this.subagents.addressable();
-		this.registry.discoveredSubagent = (id) => this.subagents.localTarget(id);
-		this.registry.approvalSubagent = (id) => {
-			const child = this.subagents.agentFor(id);
-			return child?.meta.acpChild === "1"
-				? child
-				: this.subagents.serverPromptChild(id);
-		};
-		this.registry.observedSubagent = (id) => this.subagents.observedAgent(id);
-		this.registry.observedSubagents = () => this.subagents.observedAgents();
-		this.subagents.onObserved = (child) => {
-			if (child.status === "idle") this.waiters.resolveIdle(child);
-			else this.waiters.resolveGone(child);
-		};
-		this.registry.nativeSubagentAliases = () => this.subagents.nativeAliases();
-		this.registry.nativeSubagentTarget = (id) => this.subagents.aliasTarget(id);
+		this.wireSubagents();
 		const coreDeps = {
 			store: this.store,
 			registry: this.registry,
@@ -430,8 +536,7 @@ export class PulsarService {
 		this.subagents.hookIdentity = (child) =>
 			this.claudeChildHooks.applyIdentity(child);
 		this.router = new Router({
-			store: this.store,
-			registry: this.registry,
+			...coreDeps,
 			sessions: this.sessions,
 			waiters: this.waiters,
 			resolveSubagent,
@@ -457,120 +562,10 @@ export class PulsarService {
 		this.mailbox.hitl = this.hitl;
 		this.rooms = new RoomService(busDeps);
 		this.mailbox.rooms = this.rooms;
-		this.lanes = new LanesService({
-			store: this.store,
-			isOwnerAlive: (ownerId) => {
-				if (ownerId === OPERATOR_ID || ownerId.startsWith("user:")) return true;
-				const a = this.registry.find(ownerId);
-				if (!a || a.status === "gone") return false;
-				if (a.pid && !pidAlive(a.pid)) {
-					this.registry.markGone(a);
-					return false;
-				}
-				return true;
-			},
-			onEvent: (ev) => {
-				this.events.emit("lane", ev);
-				this.waiters.takeLane(
-					ev.slug,
-					ev.action,
-					ev.taskId,
-					this.lanes.laneWaitState(ev.slug),
-				);
-			},
-			onRoomNotice: (roomSlug, body) => {
-				void this.rooms
-					.post(this.registry.operator(), roomSlug, {
-						body,
-						priority: "fyi",
-					})
-					.catch(() => {});
-			},
-			onPinContract: (roomSlug, body, title, caller) => {
-				const sender =
-					(caller.id ? this.registry.find(caller.id) : undefined) ??
-					this.registry.operator();
-				void this.rooms
-					.post(sender, roomSlug, {
-						title,
-						kind: "swarm",
-						body,
-						pinned: true,
-					})
-					.catch(() => {});
-			},
-		});
+		this.lanes = this.createLanes();
 		this.mailbox.lanes = this.lanes;
 		this.workflows = new WorkflowsService({ store: this.store });
-		this.schedules = new SchedulesService({
-			store: this.store,
-			onEvent: (ev) => this.events.emit("schedule", ev),
-			execute: async (s) => {
-				if (s.target.startsWith("workflow:")) {
-					const r = await this.workflows.run(
-						s.target.slice(9),
-						{ scheduleId: s.id, prompt: s.prompt },
-						{ triggeredBy: s.createdBy ?? "schedule" },
-					);
-					return {
-						status: r.status === "ok" ? "ok" : "error",
-						detail:
-							(r.status === "ok"
-								? r.stdout.trim() || `exit ${r.exitCode ?? 0}`
-								: r.stderr.trim() || `status=${r.status}`
-							).slice(0, 500) || null,
-					};
-				}
-				if (s.target.startsWith("lane:")) {
-					const slug = s.target.slice(5);
-					const { requeued, failed } = this.store.reclaimExpiredLaneTasks(
-						Date.now(),
-						slug,
-					);
-					const d = this.lanes.get(slug);
-					if (
-						d?.lane.roomSlug &&
-						(requeued.length || failed.length || d.lane.counts.pending > 0)
-					) {
-						void this.rooms
-							.post(this.registry.operator(), d.lane.roomSlug, {
-								body: `[schedule:${s.id}] ${s.prompt} (pending=${d.lane.counts.pending}, claimed=${d.lane.counts.claimed}, reclaimed=${requeued.length})`,
-								priority: "normal",
-							})
-							.catch(() => {});
-					}
-					return {
-						status: "ok",
-						detail: `pending=${d?.lane.counts.pending ?? 0}, reclaimed=${requeued.length}`,
-					};
-				}
-				if (s.skipIfBusy && s.target.startsWith("agent:")) {
-					const matches = this.registry.resolveAgentAddress(
-						s.target.slice(6),
-						this.registry.operator(),
-					);
-					if (
-						matches.some(
-							(a) =>
-								a.status === "busy" || Boolean(this.registry.needsYou(a.id)),
-						)
-					) {
-						return { status: "skipped", detail: "target agent busy" };
-					}
-				}
-				const res = await this.mailbox.send(this.registry.operator(), {
-					to: s.target,
-					body: `[schedule:${s.name}] ${s.prompt}`,
-					priority: "normal",
-					replyTo: null,
-					expectReply: false,
-				});
-				return {
-					status: "ok",
-					detail: `sent ${res.message.id} (${res.receipts.length} recipient${res.receipts.length === 1 ? "" : "s"})`,
-				};
-			},
-		});
+		this.schedules = this.createSchedules();
 		this.deliveries = new Deliveries({
 			...coreDeps,
 			router: this.router,
@@ -579,26 +574,23 @@ export class PulsarService {
 		});
 		this.router.onHandoff = (m, agent, r) =>
 			this.deliveries.handedOff(m, agent, r);
-		this.router.onTerminalReceipt = (receipt) => {
-			this.store.setDelivery(receipt.messageId, receipt.agentId, {
-				dueAt: null,
-			});
-			this.deliveries.settle(receipt.messageId, receipt);
+		this.router.onTerminalReceipt = (r) => {
+			this.store.setDelivery(r.messageId, r.agentId, { dueAt: null });
+			this.deliveries.settle(r.messageId, r);
 		};
 		this.mailbox.onRead = (agent, messages) =>
 			this.deliveries.readFromInbox(agent, messages);
+		const onRelayBack = (label: string, run: () => Promise<unknown>) => {
+			void run().catch((e) => {
+				if (!this.registry.closed) daemonLog(`${label}: ${e}`);
+			});
+		};
 		this.registry.onGone = (agent) => {
 			this.waiters.resolveChildrenGone(agent.id);
 			this.subagents.parentGone(agent);
 			this.deliveries.gone(agent);
-			if (!this.stopped && !this.registry.closed) {
+			if (!this.stopped && !this.registry.closed)
 				this.lanes.reclaimOwner(agent.id, "disconnected / gone");
-			}
-		};
-		const onRelayBack = (label: string, run: () => Promise<unknown>) => {
-			void run().catch((error) => {
-				if (!this.registry.closed) daemonLog(`${label}: ${error}`);
-			});
 		};
 		this.registry.onBack = (agent) =>
 			onRelayBack("delivery after discovery failed", async () => {
@@ -610,6 +602,14 @@ export class PulsarService {
 						this.deliveries.config.maxAttempts,
 					);
 				else await this.router.releaseNextTurn(agent);
+			});
+		this.registry.onRelease = (agent) =>
+			onRelayBack("delivery after accepting messages failed", async () => {
+				await this.router.flushQueued(
+					agent,
+					this.deliveries.config.maxAttempts,
+				);
+				if (!this.registry.closed) await this.router.releaseHeld(agent);
 			});
 		this.passkeys = new Passkeys(new SqlitePasskeyStore(this.store));
 		this.approvals = new Approvals({
@@ -630,19 +630,14 @@ export class PulsarService {
 				? new ServerInteractions({
 						registry: this.registry,
 						approvals: this.approvals,
-						children: (harness) => this.subagents.serverPromptChildren(harness),
+						children: (h) => this.subagents.serverPromptChildren(h),
 					})
 				: null;
 		this.userSessions = new UserSessions({
 			store: this.store,
 			passkeys: this.passkeys,
 		});
-		this.interrupts = new Interrupts({
-			...coreDeps,
-			sessions: this.sessions,
-		});
-		const commandChild = (id: string) =>
-			this.subagents.resolveCommandTarget(id);
+		this.interrupts = new Interrupts({ ...coreDeps, sessions: this.sessions });
 		this.acting = new Acting({
 			...coreDeps,
 			passkeys: this.passkeys,
@@ -709,8 +704,7 @@ export class PulsarService {
 		const history = new SessionHistory(this.store, this.registry.machine);
 		this.history = history;
 		this.registry.onSessionClosed = (agent) => history.remember(agent);
-		const sharing = this.sharing;
-		this.registry.sharedVersion = () => sharing.version;
+		this.registry.sharedVersion = () => this.sharing.version;
 		this.app = new AppApi({
 			history,
 			archivedModel: (agent) =>
@@ -728,7 +722,7 @@ export class PulsarService {
 					this.approvals.expiredBefore(agent, since),
 				canStop: (agent) => this.interrupts.can(agent),
 				subagents: (id) => this.subagents.counts(id),
-				version: () => this.subagents.version + sharing.version,
+				version: () => this.subagents.version + this.sharing.version,
 			}),
 			machine: () => ({ id: this.machineId, name: this.machine }),
 			subagents: this.subagents,
@@ -741,7 +735,354 @@ export class PulsarService {
 		this.app.onOperatorSend = (ids) => {
 			for (const id of ids) this.interest.note(id);
 		};
-		this.launches = new Launches({
+		this.launches = this.createLaunches(history, opts.launch);
+		const resolveTranscript = opts.transcripts?.resolve ?? driverTranscript;
+		this.issues = new IssueOps({
+			registry: this.registry,
+			pool: () => this.registry.pool,
+			resolve: resolveTranscript,
+			prLookup: opts.issues?.prLookup ?? this.scan,
+			firstMessage: this.scan || !!opts.transcripts?.resolve,
+		});
+		this.transcripts = new Transcripts(
+			(id) => {
+				if (isLocalSubagentId(id)) return this.subagents.transcriptAgent(id);
+				const agent = this.registry.find(id);
+				if (agent && !agent.id.includes("/"))
+					return agent.status === "gone"
+						? (history.get(archiveAddress(agent) ?? id) ?? agent)
+						: agent;
+				return history.get(id);
+			},
+			{
+				...opts.transcripts,
+				previews: new OutgoingPreviews(this.store),
+				onInput: (id, message, attempt) =>
+					this.store.confirmTranscriptDelivery(id, message, attempt),
+				isHomeAddress: (id) => id.startsWith(`${this.machineId}/`),
+				resolve: (agent) =>
+					agent.meta.subagentOf
+						? this.subagents.transcript(agent)
+						: resolveTranscript(agent),
+				ensure: (id) =>
+					isLocalSubagentId(id)
+						? this.subagents.readRow(id)
+						: history.recover(id),
+				missing: (agent) =>
+					opts.transcripts?.missing?.(agent) ??
+					(agent.meta.subagentOf
+						? subagentMissing(agent)
+						: opts.transcripts?.resolve
+							? "not_found"
+							: driverMissing(agent)),
+			},
+		);
+		this.catchUp = new CatchUp(this.store);
+		this.turns = this.createTurns(
+			history,
+			resolveTranscript,
+			opts.turns?.graceMs,
+		);
+		this.subagents.onTurnEnded = (child) => this.turns.childEnded(child);
+		this.changes = new Changes(
+			(id) => {
+				if (id === OPERATOR_ID) return this.registry.operator();
+				const agent = this.registry.find(id);
+				return agent && !agent.id.includes("/") ? agent : undefined;
+			},
+			{
+				...opts.changes,
+				machineId: this.machineId,
+				child: {
+					resolve: async (id) =>
+						(await this.subagents.row(id))
+							? this.subagents.agentFor(id)
+							: undefined,
+					page: (id, cursor) => this.transcripts.page(id, cursor),
+					stamp: async (id) => {
+						const s = await this.transcripts.source(id);
+						return s?.kind === "file"
+							? JSON.stringify([s.path, s.identity, s.revision])
+							: (s?.kind ?? null);
+					},
+				},
+				store: this.store,
+				...(this.scan || opts.transcripts?.resolve
+					? { transcript: resolveTranscript }
+					: {}),
+				activity: (id, fn) => this.transcripts.subscribe(id, () => fn()),
+			},
+		);
+		const localAgent = (id: string) => {
+			const agent = this.registry.find(id);
+			return agent && !agent.id.includes("/") ? agent : undefined;
+		};
+		this.attachments = new Attachments({
+			forwardScope: (parent, child, expected) =>
+				this.subagents.attachmentForwardScope(parent, child, expected),
+			uploaded: (...args) => this.store.uploadedImages(...args),
+			imageDelivery: (id) => {
+				const target = this.registry.find(id);
+				return target
+					? usesInlineImagePrompt(target.meta, !!this.sessions.extensionFor(id))
+						? "inline"
+						: "path"
+					: undefined;
+			},
+			rememberImage: (...args) => this.store.saveUploadedImage(...args),
+			dir: opts.attachments?.dir ?? (() => join(stateDir(), "attachments")),
+			isLocal: (id) => !!this.registry.get(id),
+			machineId: () => this.machineId,
+		});
+		this.inspector = this.createInspector(opts.inspectDir);
+		this.controls = new Controls({
+			store: this.store,
+			hasAntigravityHook: (agent) => this.registry.hasNativeHook(agent),
+			checkGuardrail: (cmd) => this.guardrails.evaluate(cmd),
+			yolo: {
+				get: (id) => this.approvals.isYolo(id),
+				set: (id, enabled, actor) => this.approvals.setYolo(id, enabled, actor),
+			},
+			invokeSkill: (agent, prompt, user) =>
+				this.app.invokeSkill(agent, prompt, user),
+			lookup: localAgent,
+			commandChild: (id) => this.subagents.resolveCommandTarget(id),
+			machineId: () => this.machineId,
+			sessions: this.sessions,
+			acting: this.acting,
+			...opts.controls,
+		});
+		this.ask = new Lookup({
+			views: this.app.views,
+			transcripts: this.transcripts,
+			pool: () => this.registry.pool,
+		});
+		this.agentControl = new AgentControl({
+			store: this.store,
+			registry: this.registry,
+			approvals: this.approvals,
+			inspector: this.inspector,
+			controls: this.controls,
+			events: this.events,
+			sessionHistory: () => history,
+			checkpoints: this.checkpoints,
+			machineName: () => this.machine,
+			launchStart: (actor, machine, launchParams) =>
+				this.launches.launch(actor, machine, launchParams),
+			stopAgent: (principal, id) => this.stopAgent(principal, id),
+			controlTimeoutMs: opts.approvals?.timeoutMs,
+		});
+		this.usageOpts = opts.usage;
+		this.tmuxOpts = opts.launch?.tmux;
+		this.terminals = new TerminalManager({
+			tmux: opts.launch?.tmux,
+			...opts.terminals,
+		});
+		this.files = new Files(async (id) => {
+			const address = splitAddress(id);
+			if (address && address.machineId !== this.machineId) return undefined;
+			const localId = address?.localId ?? id;
+			const owner = isLocalSubagentId(localId)
+				? await this.subagents.readRow(localId)
+				: (localAgent(localId) ?? (await history.resolve(localId)));
+			if (owner?.id === localId)
+				return { cwd: owner.cwd && isAbsolute(owner.cwd) ? owner.cwd : null };
+		});
+		this.registerActingHandlers(history, localAgent);
+		this.usage = new Usage(this.store, opts.usage);
+		this.usage.scanner.onStored = () =>
+			this.events.emit("usage", { at: Date.now() });
+		this.messages = new MessageSearch({
+			archivedId: async (id) => {
+				const known = this.registry.get(id);
+				const key = known ? archiveAddress(known) : id;
+				return key ? (await history.resolve(key))?.id : undefined;
+			},
+			savedCandidates: (limit, before) =>
+				history.search(
+					"",
+					this.registry.live().map((a) => archiveAddress(a) ?? a.id),
+					limit,
+					before,
+				),
+			savedRow: (id) => {
+				const saved = history.get(id);
+				return saved
+					? { ...this.app.views.row(saved), archived: true }
+					: undefined;
+			},
+			store: this.store,
+			transcripts: this.transcripts,
+			registry: this.registry,
+			views: this.app.views,
+			...(opts.search?.engine ? { engine: opts.search.engine } : {}),
+			off: opts.search?.off ?? false,
+		});
+		if (!this.messages.off) {
+			this.transcripts.tailer.tap = this.messages.tap;
+			this.app.extraFeatures = () => ["search", "search-saved"];
+		}
+		this.diagnostics = {
+			local: new LocalDiagnosticsRunner({
+				...opts.diagnostics,
+				daemon: () => {
+					const lag = this.lag.stats();
+					return {
+						agents: this.registry.live().length,
+						eventLoop: { p99: lag.p99, max: lag.max, stalls: lag.stalls },
+					};
+				},
+			}),
+		};
+	}
+
+	private wireSubagents() {
+		this.registry.hasNativePiChildren = (agent) => this.piChildren.has(agent);
+		this.registry.markedShared = (agent) => this.sharing.marked(agent);
+		this.subagents.piHostRows = (agent, key) =>
+			this.piChildren.list(agent, key);
+		this.registry.onAttentionChange = (id) => {
+			const child = isLocalSubagentId(id)
+				? id
+				: this.subagents.aliasTarget(id)?.id;
+			const parent = child && splitSubagentId(child)?.parentId;
+			if (parent && !this.registry.closed) void this.subagents.refresh(parent);
+		};
+		this.registry.onNativeHookChange = (agent) => {
+			void this.subagents.refresh(agent.id);
+		};
+		this.registry.discoveredSubagents = () => this.subagents.addressable();
+		this.registry.discoveredSubagent = (id) => this.subagents.localTarget(id);
+		this.registry.approvalSubagent = (id) => {
+			const child = this.subagents.agentFor(id);
+			return child?.meta.acpChild === "1"
+				? child
+				: this.subagents.serverPromptChild(id);
+		};
+		this.registry.observedSubagent = (id) => this.subagents.observedAgent(id);
+		this.registry.observedSubagents = () => this.subagents.observedAgents();
+		this.subagents.onObserved = (child) => {
+			if (child.status === "idle") this.waiters.resolveIdle(child);
+			else this.waiters.resolveGone(child);
+		};
+		this.registry.nativeSubagentAliases = () => this.subagents.nativeAliases();
+		this.registry.nativeSubagentTarget = (id) => this.subagents.aliasTarget(id);
+	}
+
+	private createLanes() {
+		return new LanesService({
+			store: this.store,
+			isOwnerAlive: (ownerId) => {
+				if (ownerId === OPERATOR_ID || ownerId.startsWith("user:")) return true;
+				const a = this.registry.find(ownerId);
+				if (!a || a.status === "gone") return false;
+				if (a.pid && !pidAlive(a.pid)) {
+					this.registry.markGone(a);
+					return false;
+				}
+				return true;
+			},
+			onEvent: (ev) => {
+				this.events.emit("lane", ev);
+				this.waiters.takeLane(
+					ev.slug,
+					ev.action,
+					ev.taskId,
+					this.lanes.laneWaitState(ev.slug),
+				);
+			},
+			onRoomNotice: (roomSlug, body) => {
+				void this.rooms
+					.post(this.registry.operator(), roomSlug, { body, priority: "fyi" })
+					.catch(() => {});
+			},
+			onPinContract: (roomSlug, body, title, caller) => {
+				const sender =
+					(caller.id ? this.registry.find(caller.id) : undefined) ??
+					this.registry.operator();
+				void this.rooms
+					.post(sender, roomSlug, { title, kind: "swarm", body, pinned: true })
+					.catch(() => {});
+			},
+		});
+	}
+
+	private createSchedules() {
+		return new SchedulesService({
+			store: this.store,
+			onEvent: (ev) => this.events.emit("schedule", ev),
+			execute: async (s) => {
+				if (s.target.startsWith("workflow:")) {
+					const r = await this.workflows.run(
+						s.target.slice(9),
+						{ scheduleId: s.id, prompt: s.prompt },
+						{ triggeredBy: s.createdBy ?? "schedule" },
+					);
+					return {
+						status: r.status === "ok" ? "ok" : "error",
+						detail:
+							(r.status === "ok"
+								? r.stdout.trim() || `exit ${r.exitCode ?? 0}`
+								: r.stderr.trim() || `status=${r.status}`
+							).slice(0, 500) || null,
+					};
+				}
+				if (s.target.startsWith("lane:")) {
+					const slug = s.target.slice(5);
+					const { requeued, failed } = this.store.reclaimExpiredLaneTasks(
+						Date.now(),
+						slug,
+					);
+					const d = this.lanes.get(slug);
+					if (
+						d?.lane.roomSlug &&
+						(requeued.length || failed.length || d.lane.counts.pending > 0)
+					) {
+						void this.rooms
+							.post(this.registry.operator(), d.lane.roomSlug, {
+								body: `[schedule:${s.id}] ${s.prompt} (pending=${d.lane.counts.pending}, claimed=${d.lane.counts.claimed}, reclaimed=${requeued.length})`,
+								priority: "normal",
+							})
+							.catch(() => {});
+					}
+					return {
+						status: "ok",
+						detail: `pending=${d?.lane.counts.pending ?? 0}, reclaimed=${requeued.length}`,
+					};
+				}
+				if (s.skipIfBusy && s.target.startsWith("agent:")) {
+					const matches = this.registry.resolveAgentAddress(
+						s.target.slice(6),
+						this.registry.operator(),
+					);
+					if (
+						matches.some(
+							(a) =>
+								a.status === "busy" || Boolean(this.registry.needsYou(a.id)),
+						)
+					)
+						return { status: "skipped", detail: "target agent busy" };
+				}
+				const res = await this.mailbox.send(this.registry.operator(), {
+					to: s.target,
+					body: `[schedule:${s.name}] ${s.prompt}`,
+					priority: "normal",
+					replyTo: null,
+					expectReply: false,
+				});
+				return {
+					status: "ok",
+					detail: `sent ${res.message.id} (${res.receipts.length} recipient${res.receipts.length === 1 ? "" : "s"})`,
+				};
+			},
+		});
+	}
+
+	private createLaunches(
+		history: SessionHistory,
+		launchOpts: ServiceOptions["launch"],
+	) {
+		return new Launches({
 			savedSession: (id) => history.get(id),
 			registry: this.registry,
 			events: this.events,
@@ -796,126 +1137,69 @@ export class PulsarService {
 					checkpointRef,
 				);
 			},
-			...opts.launch,
+			...launchOpts,
 		});
-		const hostedWrites = new HostedWrites(this.store, undefined, (provider) =>
-			this.hosted.invalidate(provider),
-		);
-		this.acting.register("hosted.write", ({ user, params }) =>
-			hostedWrites.run(user.login, params),
-		);
-		this.acting.register("agents.launch", ({ user, params }) =>
-			this.launches.start(user, params),
-		);
-		this.registry.onRelease = (agent) =>
-			onRelayBack("delivery after accepting messages failed", async () => {
-				await this.router.flushQueued(
-					agent,
-					this.deliveries.config.maxAttempts,
-				);
-				if (!this.registry.closed) await this.router.releaseHeld(agent);
-			});
-		const resolveTranscript = opts.transcripts?.resolve ?? driverTranscript;
-		this.issues = new IssueOps({
-			registry: this.registry,
-			pool: () => this.registry.pool,
-			resolve: resolveTranscript,
-			prLookup: opts.issues?.prLookup ?? this.scan,
-			// Tests read only fixture transcripts, never the real HOME's.
-			firstMessage: this.scan || !!opts.transcripts?.resolve,
-		});
-		this.transcripts = new Transcripts(
-			(id) => {
-				// A local subagent: a record made from its parent, never registered.
-				if (isLocalSubagentId(id)) return this.subagents.transcriptAgent(id);
-				const agent = this.registry.find(id);
-				if (agent && !agent.id.includes("/"))
-					return agent.status === "gone"
-						? (history.get(archiveAddress(agent) ?? id) ?? agent)
-						: agent;
-				return history.get(id);
-			},
-			{
-				...opts.transcripts,
-				previews: new OutgoingPreviews(this.store),
-				onInput: (id, message, attempt) =>
-					this.store.confirmTranscriptDelivery(id, message, attempt),
-				isHomeAddress: (id) => id.startsWith(`${this.machineId}/`),
-				resolve: (agent) =>
-					agent.meta.subagentOf
-						? this.subagents.transcript(agent)
-						: resolveTranscript(agent),
-				ensure: (id) =>
-					isLocalSubagentId(id)
-						? this.subagents.readRow(id)
-						: history.recover(id),
-				missing: (agent) =>
-					opts.transcripts?.missing?.(agent) ??
-					(agent.meta.subagentOf
-						? subagentMissing(agent)
-						: opts.transcripts?.resolve
-							? "not_found"
-							: driverMissing(agent)),
-			},
-		);
-		this.catchUp = new CatchUp(this.store);
+	}
+
+	private createTurns(
+		history: SessionHistory,
+		resolveTranscript:
+			| ((agent: Agent) => ResolvedTranscript | null)
+			| typeof driverTranscript,
+		graceMs?: number,
+	) {
 		const turnAgent = (id: string) =>
 			this.registry.observedSubagent(id) ??
 			this.registry.find(id) ??
 			this.subagents.transcriptAgent(id) ??
 			this.registry.pool?.observedSubagent?.(id);
-		this.turns = new Turns({
+		return new Turns({
 			onBusy: (agentId) => {
 				const agent = this.registry.get(agentId);
-				if (agent && !agent.meta.subagentOf) {
+				if (agent && !agent.meta.subagentOf)
 					void this.checkpoints.observeBusy(agent).catch(() => {});
-				}
 			},
 			onTurn: (t) => {
 				const agent = turnAgent(t.agentId);
-				if (agent) {
-					history.remember(agent);
-					this.catchUp.record(
-						agent,
-						t.at,
-						t.summary ?? {},
-						t.kind === "failed",
-						t.conversation,
-					);
-					const rawSummary =
-						t.summary?.text ||
-						t.summary?.error ||
-						(t.summary?.files
-							? `Edited ${t.summary.files} file${t.summary.files === 1 ? "" : "s"}`
-							: "");
-					const rolling = rawSummary
-						? clipCopy(cleanCopy(rawSummary), 160)
-						: "";
-					if (rolling) {
-						this.store.setAgentSummary(agent.id, rolling, t.summary?.turnId);
-						if (!isRemote(agent) && !agent.meta.subagentOf) {
-							this.events.emit("agent", {
-								action: "update",
-								agent: this.publicAgent(agent),
-							});
-						}
-					}
-					if (!isRemote(agent) && !agent.meta.subagentOf && agent.cwd) {
-						void this.checkpoints
-							.createCheckpoint(agent, {
-								turnId: t.summary?.turnId,
-								eventId: t.summary?.event,
-								dedupe: true,
-							})
-							.catch(() => {});
-						void this.checkpoints
-							.syncCommitAttributions(agent, {
-								turnId: t.summary?.turnId,
-								eventId: t.summary?.event,
-								...(rolling ? { summary: rolling } : {}),
-							})
-							.catch(() => {});
-					}
+				if (!agent) return;
+				history.remember(agent);
+				this.catchUp.record(
+					agent,
+					t.at,
+					t.summary ?? {},
+					t.kind === "failed",
+					t.conversation,
+				);
+				const rawSummary =
+					t.summary?.text ||
+					t.summary?.error ||
+					(t.summary?.files
+						? `Edited ${t.summary.files} file${t.summary.files === 1 ? "" : "s"}`
+						: "");
+				const rolling = rawSummary ? clipCopy(cleanCopy(rawSummary), 160) : "";
+				if (rolling) {
+					this.store.setAgentSummary(agent.id, rolling, t.summary?.turnId);
+					if (!isRemote(agent) && !agent.meta.subagentOf)
+						this.events.emit("agent", {
+							action: "update",
+							agent: this.publicAgent(agent),
+						});
+				}
+				if (!isRemote(agent) && !agent.meta.subagentOf && agent.cwd) {
+					void this.checkpoints
+						.createCheckpoint(agent, {
+							turnId: t.summary?.turnId,
+							eventId: t.summary?.event,
+							dedupe: true,
+						})
+						.catch(() => {});
+					void this.checkpoints
+						.syncCommitAttributions(agent, {
+							turnId: t.summary?.turnId,
+							eventId: t.summary?.event,
+							...(rolling ? { summary: rolling } : {}),
+						})
+						.catch(() => {});
 				}
 			},
 			events: this.events,
@@ -926,135 +1210,12 @@ export class PulsarService {
 				agent.meta.subagentOf
 					? this.subagents.transcript(agent)
 					: resolveTranscript(agent),
-			...(opts.turns?.graceMs !== undefined
-				? { graceMs: opts.turns.graceMs }
-				: {}),
+			...(graceMs !== undefined ? { graceMs } : {}),
 		});
-		this.subagents.onTurnEnded = (child) => this.turns.childEnded(child);
-		this.changes = new Changes(
-			(id) => {
-				// The operator (a presence check from a terminal) has no folder: no_cwd.
-				if (id === OPERATOR_ID) return this.registry.operator();
-				const agent = this.registry.find(id);
-				return agent && !agent.id.includes("/") ? agent : undefined;
-			},
-			{
-				...opts.changes,
-				machineId: this.machineId,
-				child: {
-					resolve: async (id) =>
-						(await this.subagents.row(id))
-							? this.subagents.agentFor(id)
-							: undefined,
-					page: (id, cursor) => this.transcripts.page(id, cursor),
-					stamp: async (id) => {
-						const s = await this.transcripts.source(id);
-						return s?.kind === "file"
-							? JSON.stringify([s.path, s.identity, s.revision])
-							: (s?.kind ?? null);
-					},
-				},
-				store: this.store,
-				...(this.scan || opts.transcripts?.resolve
-					? { transcript: resolveTranscript }
-					: {}),
-				// An edit or a command shows in the transcript first: re-read then.
-				activity: (id, fn) => this.transcripts.subscribe(id, () => fn()),
-			},
-		);
-		const localAgent = (id: string) => {
-			const agent = this.registry.find(id);
-			return agent && !agent.id.includes("/") ? agent : undefined;
-		};
-		this.attachments = new Attachments({
-			forwardScope: (parent, child, expected) =>
-				this.subagents.attachmentForwardScope(parent, child, expected),
-			uploaded: (...args) => this.store.uploadedImages(...args),
-			imageDelivery: (id) => {
-				const target = this.registry.find(id);
-				if (!target) return undefined;
-				return usesInlineImagePrompt(
-					target.meta,
-					!!this.sessions.extensionFor(id),
-				)
-					? "inline"
-					: "path";
-			},
-			rememberImage: (...args) => this.store.saveUploadedImage(...args),
-			dir: opts.attachments?.dir ?? (() => join(stateDir(), "attachments")),
-			isLocal: (id) => !!this.registry.get(id),
-			machineId: () => this.machineId,
-		});
-		this.acting.register("attachments.upload", this.attachments.handler);
-		this.files = new Files(async (id) => {
-			const address = splitAddress(id);
-			if (address && address.machineId !== this.machineId) return undefined;
-			const localId = address?.localId ?? id;
-			// Files needs only a workspace. Resolve the exact historical owner
-			// through the same read-only bindings as its transcript.
-			const owner = isLocalSubagentId(localId)
-				? await this.subagents.readRow(localId)
-				: (localAgent(localId) ?? (await history.resolve(localId)));
-			if (owner?.id === localId)
-				return { cwd: owner.cwd && isAbsolute(owner.cwd) ? owner.cwd : null };
-		});
-		this.acting.register("files.write", async ({ agent, params }) =>
-			this.files.write(agent!, fileWriteParams(params)),
-		);
-		this.acting.register("settings.integrations", ({ params }) =>
-			this.saveIntegrations(params),
-		);
-		const appCaller = (user: { login: string; name?: string }): Caller => ({
-			principal: {
-				kind: "human",
-				login: user.login,
-				node: "",
-				verified: true,
-				...(user.name ? { name: user.name } : {}),
-			},
-			closed: new AbortController().signal,
-			emit: () => {},
-		});
-		const registerManageAct = (
-			op: "lanes.manage" | "schedules.manage" | "workflows.manage",
-			prefix: string,
-			valid: Set<string> | null,
-			label: string,
-		) => {
-			this.acting.register(op, ({ user, params }) => {
-				const p = isRecord(params) ? params : {};
-				const action = String(p.action ?? "");
-				if (valid && !valid.has(action))
-					fail("bad_request", `Unknown ${label} action "${action}".`);
-				const method = valid
-					? `${prefix}.${action}`
-					: action === "save"
-						? "workflows.save"
-						: "workflows.run";
-				return handleManageRpc(this, method, appCaller(user), p);
-			});
-		};
-		registerManageAct("lanes.manage", "lanes", APP_LANE_ACTIONS, "lane");
-		registerManageAct(
-			"schedules.manage",
-			"schedules",
-			APP_SCHED_ACTIONS,
-			"schedule",
-		);
-		registerManageAct("workflows.manage", "workflows", null, "workflow");
-		this.acting.register("hitl.respond", ({ user, params }) =>
-			respondHitlFromApp(this, user, isRecord(params) ? params : {}),
-		);
-		this.acting.register("secrets.release", async ({ params }) => ({
-			verified: true,
-			id: String((params as { id?: unknown } | null)?.id ?? ""),
-		}));
-		this.acting.register("settings.guardrails", async ({ params }) => {
-			const raw = (params as { rules?: unknown } | null)?.rules;
-			const list = Array.isArray(raw) ? (raw as CommandRuleInput[]) : [];
-			return { rules: this.guardrails.saveAll(list) };
-		});
-		this.inspector = new Inspector({
+	}
+
+	private createInspector(inspectDir?: () => string) {
+		return new Inspector({
 			machine: () => this.machine,
 			isRemote: (id) => {
 				const a = splitAddress(id);
@@ -1091,11 +1252,11 @@ export class PulsarService {
 						continue;
 					if (callerAgent && !this.registry.canDiscover(callerAgent, agent))
 						continue;
-					const same =
+					if (
 						agent.cwd === row.cwd ||
 						(targetRoot !== null &&
-							(await worktreeRoot(agent.cwd).catch(() => null)) === targetRoot);
-					if (same) {
+							(await worktreeRoot(agent.cwd).catch(() => null)) === targetRoot)
+					) {
 						const v = this.app.views.row(agent);
 						peers.push({ id: v.id, name: v.name, state: v.state });
 					}
@@ -1112,106 +1273,132 @@ export class PulsarService {
 				commits: this.store.listAgentCommits(id, 20),
 			}),
 			dir:
-				opts.inspectDir ??
+				inspectDir ??
 				(() =>
 					join(tmpdir(), `pulsar-inspect-${process.getuid?.() ?? "user"}`)),
 			remote: {
 				inspect: (address, input, as) => {
-					const pool = this.registry.pool;
-					if (!pool?.inspect) fail("not_found", `no agent ${address}`);
-					return pool.inspect(address, input, as);
+					if (!this.registry.pool?.inspect)
+						fail("not_found", `no agent ${address}`);
+					return this.registry.pool.inspect(address, input, as);
 				},
 				part: (address, token, name, offset, as) => {
-					const pool = this.registry.pool;
-					if (!pool?.inspectPart) fail("not_found", `no agent ${address}`);
-					return pool.inspectPart(address, token, name, offset, as);
+					if (!this.registry.pool?.inspectPart)
+						fail("not_found", `no agent ${address}`);
+					return this.registry.pool.inspectPart(
+						address,
+						token,
+						name,
+						offset,
+						as,
+					);
 				},
 			},
 		});
-		this.controls = new Controls({
-			store: this.store,
-			hasAntigravityHook: (agent) => this.registry.hasNativeHook(agent),
-			checkGuardrail: (cmd) => this.guardrails.evaluate(cmd),
-			yolo: {
-				get: (id) => this.approvals.isYolo(id),
-				set: (id, enabled, actor) => this.approvals.setYolo(id, enabled, actor),
-			},
-			invokeSkill: (agent, prompt, user) =>
-				this.app.invokeSkill(agent, prompt, user),
-			lookup: localAgent,
-			commandChild,
-			machineId: () => this.machineId,
-			sessions: this.sessions,
-			acting: this.acting,
-			...opts.controls,
-		});
-		this.ask = new Lookup({
-			views: this.app.views,
-			transcripts: this.transcripts,
-			pool: () => this.registry.pool,
-		});
-		this.agentControl = new AgentControl({
-			store: this.store,
-			registry: this.registry,
-			approvals: this.approvals,
-			inspector: this.inspector,
-			controls: this.controls,
-			events: this.events,
-			sessionHistory: () => history,
-			checkpoints: this.checkpoints,
-			machineName: () => this.machine,
-			launchStart: (actor, machine, launchParams) =>
-				this.launches.launch(actor, machine, launchParams),
-			stopAgent: (principal, id) => this.stopAgent(principal, id),
-			controlTimeoutMs: opts.approvals?.timeoutMs,
-		});
-		const registerAgentControlAct = (
-			op:
-				| "agents.fork"
-				| "agents.archive"
-				| "checkpoints.create"
-				| "checkpoints.restore",
-			build: (p: Record<string, unknown>) => Record<string, unknown>,
-		) => {
-			this.acting.register(op, ({ user, agent: agentId, params }) => {
-				if (!agentId) fail("bad_request", "Agent id is required.");
+	}
+
+	private registerActingHandlers(
+		history: SessionHistory,
+		localAgent: (id: string) => Agent | undefined,
+	) {
+		const hostedWrites = new HostedWrites(this.store, undefined, (p) =>
+			this.hosted.invalidate(p),
+		);
+		this.acting.register("hosted.write", ({ user, params }) =>
+			hostedWrites.run(user.login, params),
+		);
+		this.acting.register("agents.launch", ({ user, params }) =>
+			this.launches.start(user, params),
+		);
+		this.acting.register("attachments.upload", this.attachments.handler);
+		this.acting.register("files.write", async ({ agent, params }) =>
+			this.files.write(agent!, fileWriteParams(params)),
+		);
+		this.acting.register("settings.integrations", ({ params }) =>
+			this.saveIntegrations(params),
+		);
+		for (const [op, prefix, valid, label] of [
+			["lanes.manage", "lanes", APP_LANE_ACTIONS, "lane"],
+			["schedules.manage", "schedules", APP_SCHED_ACTIONS, "schedule"],
+			["workflows.manage", "workflows", null, "workflow"],
+		] as const) {
+			this.acting.register(op, ({ user, params }) => {
 				const p = isRecord(params) ? params : {};
-				return this.agentControl.execute(appCaller(user), {
-					...build(p),
-					target: `agent:${agentId}`,
-				});
+				const action = String(p.action ?? "");
+				if (valid && !valid.has(action))
+					fail("bad_request", `Unknown ${label} action "${action}".`);
+				const method = valid
+					? `${prefix}.${action}`
+					: action === "save"
+						? "workflows.save"
+						: "workflows.run";
+				return handleManageRpc(this, method, appCaller(user), p);
 			});
-		};
+		}
+		this.acting.register("hitl.respond", ({ user, params }) =>
+			respondHitlFromApp(this, user, isRecord(params) ? params : {}),
+		);
+		this.acting.register("secrets.release", async ({ params }) => ({
+			verified: true,
+			id: String((params as { id?: unknown } | null)?.id ?? ""),
+		}));
+		this.acting.register("settings.guardrails", async ({ params }) => {
+			const raw = (params as { rules?: unknown } | null)?.rules;
+			return {
+				rules: this.guardrails.saveAll(
+					Array.isArray(raw) ? (raw as CommandRuleInput[]) : [],
+				),
+			};
+		});
 		this.acting.register("scripts.run", ({ agent: agentId, params }) => {
 			if (!agentId) fail("bad_request", "Agent id is required.");
 			const agent = localAgent(agentId);
 			if (!agent?.cwd) fail("not_found", "Agent workspace folder is unknown.");
-			const scriptId = isRecord(params) ? (optStr(params.scriptId) ?? "") : "";
-			return this.execRepoScript(agent.cwd, scriptId);
+			return this.execRepoScript(
+				agent.cwd,
+				isRecord(params) ? (optStr(params.scriptId) ?? "") : "",
+			);
 		});
-		registerAgentControlAct("agents.fork", (p) => ({ ...p, action: "fork" }));
-		registerAgentControlAct("agents.archive", (p) => ({
-			action: p.unarchive === true ? "unarchive" : "archive",
-		}));
-		registerAgentControlAct("checkpoints.create", (p) => ({
-			action: "checkpoint",
-			...defined({
-				label: optStr(p.label),
-				turnId: optStr(p.turnId),
-				eventId: optStr(p.eventId),
-			}),
-		}));
-		registerAgentControlAct("checkpoints.restore", (p) => {
-			const ref = optStr(p.ref) ?? "";
-			if (!ref) fail("bad_request", "Checkpoint ref is required.");
-			return { action: "restore", ref };
-		});
-		this.usageOpts = opts.usage;
-		this.tmuxOpts = opts.launch?.tmux;
-		this.terminals = new TerminalManager({
-			tmux: opts.launch?.tmux,
-			...opts.terminals,
-		});
+		const agentCtrlActs: Array<
+			[
+				Parameters<Acting["register"]>[0],
+				(p: Record<string, unknown>) => Record<string, unknown>,
+			]
+		> = [
+			["agents.fork", (p) => ({ ...p, action: "fork" })],
+			[
+				"agents.archive",
+				(p) => ({ action: p.unarchive === true ? "unarchive" : "archive" }),
+			],
+			[
+				"checkpoints.create",
+				(p) => ({
+					action: "checkpoint",
+					...defined({
+						label: optStr(p.label),
+						turnId: optStr(p.turnId),
+						eventId: optStr(p.eventId),
+					}),
+				}),
+			],
+			[
+				"checkpoints.restore",
+				(p) => {
+					const ref = optStr(p.ref) ?? "";
+					if (!ref) fail("bad_request", "Checkpoint ref is required.");
+					return { action: "restore", ref };
+				},
+			],
+		];
+		for (const [op, build] of agentCtrlActs) {
+			this.acting.register(op, ({ user, agent: agentId, params }) => {
+				if (!agentId) fail("bad_request", "Agent id is required.");
+				return this.agentControl.execute(appCaller(user), {
+					...build(isRecord(params) ? params : {}),
+					target: `agent:${agentId}`,
+				});
+			});
+		}
 		this.acting.register(
 			"terminal.open",
 			async ({ user, agent: agentId, params }) => {
@@ -1219,56 +1406,15 @@ export class PulsarService {
 				const agent =
 					this.registry.get(agentId) ?? (await history.resolve(agentId));
 				if (!agent) fail("not_found", `no agent ${agentId}`);
-				const p = isRecord(params) ? (params as TerminalOpenParams) : {};
-				return { terminal: await this.terminals.open(user, agent, p) };
+				return {
+					terminal: await this.terminals.open(
+						user,
+						agent,
+						isRecord(params) ? (params as TerminalOpenParams) : {},
+					),
+				};
 			},
 		);
-		this.usage = new Usage(this.store, opts.usage);
-		// New session lines: the app's Usage page and usage lines re-read.
-		this.usage.scanner.onStored = () =>
-			this.events.emit("usage", { at: Date.now() });
-		this.messages = new MessageSearch({
-			archivedId: async (id) => {
-				const known = this.registry.get(id);
-				const key = known ? archiveAddress(known) : id;
-				return key ? (await history.resolve(key))?.id : undefined;
-			},
-			savedCandidates: (limit, before) =>
-				history.search(
-					"",
-					this.registry.live().map((a) => archiveAddress(a) ?? a.id),
-					limit,
-					before,
-				),
-			savedRow: (id) => {
-				const saved = history.get(id);
-				return saved
-					? { ...this.app.views.row(saved), archived: true }
-					: undefined;
-			},
-			store: this.store,
-			transcripts: this.transcripts,
-			registry: this.registry,
-			views: this.app.views,
-			...(opts.search?.engine ? { engine: opts.search.engine } : {}),
-			off: opts.search?.off ?? false,
-		});
-		if (!this.messages.off) {
-			this.transcripts.tailer.tap = this.messages.tap;
-			this.app.extraFeatures = () => ["search", "search-saved"];
-		}
-		this.diagnostics = {
-			local: new LocalDiagnosticsRunner({
-				...opts.diagnostics,
-				daemon: () => {
-					const lag = this.lag.stats();
-					return {
-						agents: this.registry.live().length,
-						eventLoop: { p99: lag.p99, max: lag.max, stalls: lag.stalls },
-					};
-				},
-			}),
-		};
 	}
 
 	private localOrSaved(id: string, as: Principal, op: Op): Agent {
@@ -1285,12 +1431,10 @@ export class PulsarService {
 			scripts: agent.cwd ? await detectRepoScripts(agent.cwd) : [],
 		};
 	}
-
-	async launchEnvFiles(cwd: string, as: Principal): Promise<string[]> {
+	async launchEnvFiles(cwd: string, as: Principal) {
 		authorize(as, "agents");
 		return cwd.trim() ? await detectEnvFiles(cwd.trim()).catch(() => []) : [];
 	}
-
 	agentCheckpoints(id: string, as: Principal) {
 		const agent = this.localOrSaved(id, as, "checkpoints.list");
 		return {
@@ -1298,7 +1442,6 @@ export class PulsarService {
 			items: this.store.listCheckpoints(agent.id, 30),
 		};
 	}
-
 	agentCommits(id: string, as: Principal) {
 		const agent = this.localOrSaved(id, as, "git.why");
 		return {
@@ -1306,7 +1449,6 @@ export class PulsarService {
 			items: this.store.listAgentCommits(agent.id, 20),
 		};
 	}
-
 	async gitWhy(sha: string, repoRoot: string | undefined, as: Principal) {
 		authorize(as, "git.why");
 		const trimmed = sha.trim();
@@ -1320,15 +1462,13 @@ export class PulsarService {
 		};
 	}
 
-	/** Aggregated bus fleet awareness: agents, machine load, overlaps, and harness limits. */
 	async fleetStatus(as: Principal) {
 		authorize(as, "fleet.status");
 		const callerAgent =
 			as.kind === "agent" ? this.registry.get(as.agentId) : undefined;
-		const visible = this.registry.list("*", false, callerAgent);
-		const rows = visible.map((pub) => {
-			const liveAgent = this.registry.find(pub.id);
-			const row = liveAgent ? this.app.views.row(liveAgent) : null;
+		const rows = this.registry.list("*", false, callerAgent).map((pub) => {
+			const live = this.registry.find(pub.id);
+			const row = live ? this.app.views.row(live) : null;
 			return {
 				id: pub.id,
 				name: pub.name,
@@ -1340,37 +1480,26 @@ export class PulsarService {
 				...(pub.rollingSummary ? { rollingSummary: pub.rollingSummary } : {}),
 			};
 		});
-
-		const machineMap = new Map<
-			string,
-			{
-				id: string;
-				name: string;
-				online: boolean;
-				totalAgents: number;
-				busyAgents: number;
-				needsYou: number;
-			}
-		>();
-		machineMap.set(this.machineId, {
-			id: this.machineId,
-			name: this.machine,
-			online: true,
+		const mkMachine = (id: string, name: string, online: boolean) => ({
+			id,
+			name,
+			online,
 			totalAgents: 0,
 			busyAgents: 0,
 			needsYou: 0,
 		});
-		for (const pm of this.registry.pool?.machines() ?? []) {
-			machineMap.set(pm.machineId, {
-				id: pm.machineId,
-				name: pm.name,
-				online:
+		const machineMap = new Map([
+			[this.machineId, mkMachine(this.machineId, this.machine, true)],
+		]);
+		for (const pm of this.registry.pool?.machines() ?? [])
+			machineMap.set(
+				pm.machineId,
+				mkMachine(
+					pm.machineId,
+					pm.name,
 					pm.link === "local" || pm.link === "tailnet" || pm.link === "upgrade",
-				totalAgents: 0,
-				busyAgents: 0,
-				needsYou: 0,
-			});
-		}
+				),
+			);
 		for (const r of rows) {
 			const entry =
 				[...machineMap.values()].find((m) => m.name === r.machine) ??
@@ -1386,7 +1515,6 @@ export class PulsarService {
 					? Number(((m.busyAgents + m.needsYou) / m.totalAgents).toFixed(2))
 					: 0,
 		}));
-
 		const projects = [
 			...new Set(rows.map((r) => r.project).filter((p): p is string => !!p)),
 		].slice(0, 8);
@@ -1408,17 +1536,14 @@ export class PulsarService {
 				}
 			}),
 		);
-		const overlaps = overlapGroups.flat().slice(0, 40);
-
 		let limits = null;
 		try {
 			limits = this.usage.limitsView(this.machineId);
 		} catch {}
-
 		return {
 			agents: rows,
 			machines,
-			overlaps,
+			overlaps: overlapGroups.flat().slice(0, 40),
 			limits,
 		};
 	}
@@ -1434,8 +1559,6 @@ export class PulsarService {
 			fail("session_required", "Terminal input requires Prove Human session.");
 		return as.login;
 	}
-
-	/** Opens a daemon-owned PTY/tmux terminal attached to an agent pane or workspace shell. */
 	async openTerminal(
 		as: Principal,
 		agentId: string,
@@ -1450,7 +1573,7 @@ export class PulsarService {
 			assertion,
 		)) as { terminal: TerminalSessionInfo };
 		const addr = splitAddress(agentId);
-		if (addr && addr.machineId !== this.machineId) {
+		if (addr && addr.machineId !== this.machineId)
 			return {
 				terminal: {
 					...res.terminal,
@@ -1458,26 +1581,18 @@ export class PulsarService {
 					agentId: `${addr.machineId}/${res.terminal.agentId}`,
 				},
 			};
-		}
 		return res;
 	}
-
-	async listTerminals(as: Principal): Promise<TerminalSessionInfo[]> {
+	async listTerminals(as: Principal) {
 		return await this.terminals.list(this.terminalOwner(as, false));
 	}
-
-	streamTerminal(
-		as: Principal,
-		termId: string,
-		signal?: AbortSignal,
-	): ReadableStream<Uint8Array> {
+	streamTerminal(as: Principal, termId: string, signal?: AbortSignal) {
 		return this.terminals.subscribe(
 			termId,
 			this.terminalOwner(as, false),
 			signal,
 		);
 	}
-
 	private async terminalAct(
 		as: Principal,
 		fn: (login: string) => Promise<void>,
@@ -1485,22 +1600,18 @@ export class PulsarService {
 		await fn(this.terminalOwner(as, true));
 		return { ok: true };
 	}
-
 	writeTerminal(as: Principal, termId: string, data: string) {
 		return this.terminalAct(as, (l) => this.terminals.write(termId, l, data));
 	}
-
 	resizeTerminal(as: Principal, termId: string, cols: number, rows: number) {
 		return this.terminalAct(as, (l) =>
 			this.terminals.resize(termId, l, cols, rows),
 		);
 	}
-
 	closeTerminal(as: Principal, termId: string) {
 		return this.terminalAct(as, (l) => this.terminals.close(termId, l));
 	}
 
-	/** Resolves local/remote tmux pane and cwd metadata for `pulsar attach`. */
 	async attachInfo(
 		rawAgent: string,
 		as: Principal,
@@ -1513,13 +1624,15 @@ export class PulsarService {
 			addr.kind === "agent" ? addr.target : stripAgentPrefix(trimmed);
 		const selfAgent =
 			as.kind === "agent" ? this.registry.get(as.agentId) : undefined;
-		const sender = selfAgent ?? this.registry.operator();
 		const agent =
 			this.registry.find(query) ??
 			(selfAgent && (selfAgent.id === query || selfAgent.name === query)
 				? selfAgent
 				: undefined) ??
-			this.registry.resolveAgentAddress(query, sender)[0];
+			this.registry.resolveAgentAddress(
+				query,
+				selfAgent ?? this.registry.operator(),
+			)[0];
 		if (!agent) fail("not_found", `No agent matches "${rawAgent}".`);
 		const remote = splitAddress(agent.id);
 		const local = !remote || remote.machineId === this.machineId;
@@ -1544,24 +1657,21 @@ export class PulsarService {
 	async execRepoScript(cwd: string, scriptId: string) {
 		if (!scriptId) fail("bad_request", "scriptId is required.");
 		const hit = this.guardrails.evaluate(scriptId);
-		if (hit?.action === "deny") {
+		if (hit?.action === "deny")
 			fail(
 				"forbidden",
 				hit.reason
 					? `Blocked by Pulsar guardrail (${hit.pattern}): ${hit.reason}`
 					: `Blocked by Pulsar guardrail (${hit.pattern})`,
 			);
-		}
 		return await runRepoScript(cwd, scriptId);
 	}
-
 	async suggestGit(as: Principal, agentId: string, params: GitSuggestParams) {
 		authorize(as, "transcript.read", agentId);
 		const agent = this.registry.get(agentId) ?? this.registry.find(agentId);
 		if (!agent) fail("not_found", `no agent ${agentId}`);
 		return suggestGitText(agent.cwd ?? null, params);
 	}
-
 	async integrationsStatus(): Promise<IntegrationsStatus> {
 		const [llm, forges] = await Promise.all([
 			getLlmStatus(),
@@ -1569,30 +1679,29 @@ export class PulsarService {
 		]);
 		return { llm, forges };
 	}
-
 	async saveIntegrations(params: unknown): Promise<IntegrationsStatus> {
 		if (!isRecord(params))
 			fail("bad_request", "integrations: expected an object");
-		const llmInput = isRecord(params.llm) ? params.llm : null;
-		const forgesInput = isRecord(params.forges) ? params.forges : null;
+		const llmIn = isRecord(params.llm) ? params.llm : null;
+		const forgesIn = isRecord(params.forges) ? params.forges : null;
 		const [llm, forges] = await Promise.all([
-			llmInput
+			llmIn
 				? saveLlmConfig(
 						defined({
-							baseUrl: optStr(llmInput.baseUrl),
-							model: optStr(llmInput.model),
-							apiKey: optStr(llmInput.apiKey),
-							clear: llmInput.clear === true ? true : undefined,
+							baseUrl: optStr(llmIn.baseUrl),
+							model: optStr(llmIn.model),
+							apiKey: optStr(llmIn.apiKey),
+							clear: llmIn.clear === true ? true : undefined,
 						}),
 					)
 				: getLlmStatus(),
-			forgesInput
+			forgesIn
 				? saveForgesConfig(
 						defined({
-							linearApiKey: optNullableStr(forgesInput.linearApiKey),
-							jiraBaseUrl: optNullableStr(forgesInput.jiraBaseUrl),
-							jiraEmail: optNullableStr(forgesInput.jiraEmail),
-							jiraApiToken: optNullableStr(forgesInput.jiraApiToken),
+							linearApiKey: optNullableStr(forgesIn.linearApiKey),
+							jiraBaseUrl: optNullableStr(forgesIn.jiraBaseUrl),
+							jiraEmail: optNullableStr(forgesIn.jiraEmail),
+							jiraApiToken: optNullableStr(forgesIn.jiraApiToken),
 						}),
 					)
 				: getForgesStatus(),
@@ -1608,7 +1717,6 @@ export class PulsarService {
 			return this.registry.user(as.login, as.node, as.verified, as.name);
 		return this.registry.operator();
 	}
-
 	diagnosticsList(as: Principal): DiagnosticsReport {
 		authorize(as, "diagnostics");
 		return diagnosticsList(
@@ -1616,8 +1724,7 @@ export class PulsarService {
 			this.registry.pool?.diagnostics ?? null,
 		);
 	}
-
-	machinesKey(): string {
+	machinesKey() {
 		const list = diagnosticsList(
 			{ id: this.machineId, name: this.machine },
 			this.registry.pool?.diagnostics ?? null,
@@ -1626,7 +1733,6 @@ export class PulsarService {
 			list.machines.map((m) => [m.machineId, m.name, m.version, !m.error]),
 		);
 	}
-
 	machineDiagnostics(
 		as: Principal,
 		machineId: string,
@@ -1652,22 +1758,21 @@ export class PulsarService {
 		authorize(as, "hosted");
 		const parsed = hostedDetailParams.safeParse({ provider, id, machine });
 		if (!parsed.success) fail("bad_request", "Invalid hosted task or source");
-		const request = {
+		const req = {
 			provider: parsed.data.provider,
 			id: parsed.data.id,
 			machineId: parsed.data.machine ?? this.machineId,
 		};
-		if (request.machineId === this.machineId) return viewHostedDetail(request);
+		if (req.machineId === this.machineId) return viewHostedDetail(req);
 		return (
 			this.registry.pool?.hosted?.detail(
-				request.provider,
-				request.id,
-				request.machineId,
+				req.provider,
+				req.id,
+				req.machineId,
 				as,
-			) ?? unavailableHostedDetail(request, "source-unreachable")
+			) ?? unavailableHostedDetail(req, "source-unreachable")
 		);
 	}
-
 	async hostedTasks(as: Principal, fresh = false) {
 		authorize(as, "hosted");
 		const [providers, remote] = await Promise.all([
@@ -1684,7 +1789,6 @@ export class PulsarService {
 			...remote,
 		]);
 	}
-
 	async olderHostedTasks(as: Principal, params: unknown) {
 		authorize(as, "hosted");
 		const parsed = hostedPageParams.safeParse(params);
@@ -1713,19 +1817,12 @@ export class PulsarService {
 			as,
 		);
 	}
-
-	/**
-	 * Warns (SSE `limit` and Web Push, via the `limit` event) about plan
-	 * limits past a threshold: this machine's latest readings, and the
-	 * peers' (asked now with `withPeers`, else their last answer).
-	 */
-	async warnLimits(withPeers: boolean): Promise<void> {
-		const pool = withPeers ? (this.registry.pool?.usage ?? null) : null;
-		for (const w of await this.usage.limitWarnings(pool))
+	async warnLimits(withPeers: boolean) {
+		for (const w of await this.usage.limitWarnings(
+			withPeers ? (this.registry.pool?.usage ?? null) : null,
+		))
 			this.events.emit("limit", w);
 	}
-
-	/** One agent's tokens, cost and context (a remote one's from its home node). */
 	async agentUsage(id: string, as: Principal): Promise<AgentUsage> {
 		authorize(as, "usage");
 		const address = splitAddress(id);
@@ -1740,7 +1837,6 @@ export class PulsarService {
 		if (!pool) fail("not_found", `no agent ${id}`);
 		return this.usage.priceAgent(id, await pool.agentUsage(id, as));
 	}
-
 	async localAgentUsage(id: string, as: Principal) {
 		authorize(as, "usage");
 		if (splitAddress(id)) fail("not_found", `no agent ${id}`);
@@ -1764,12 +1860,6 @@ export class PulsarService {
 		return this.usage.localAgent(agent);
 	}
 
-	/**
-	 * Ask across the pool: this machine's agents ranked here (with their
-	 * logs), every reachable peer's ranked by its own node (with its logs),
-	 * merged by score. Remote matches carry pool addresses. `missing` names
-	 * machines that did not answer.
-	 */
 	async askPool(q: AskRequest, as: Principal): Promise<AskResponse> {
 		const excludeId = as.kind === "agent" ? as.agentId : undefined;
 		const caller =
@@ -1779,11 +1869,8 @@ export class PulsarService {
 				await this.ask.local(q, { sharedOnly: true, excludeId }),
 			);
 		const answer = await this.askPoolAll(q, as, excludeId);
-		// What other agents said is their transcript: agents (who read only
-		// their own) get the metadata and touched files, not the text.
 		return as.kind === "agent" ? withoutTranscriptText(answer) : answer;
 	}
-
 	private async askPoolAll(
 		q: AskRequest,
 		as: Principal,
@@ -1795,21 +1882,19 @@ export class PulsarService {
 			this.ask.local(q, { localOnly: true, excludeId }),
 			pool.ask(q, as),
 		]);
-		const views = this.app.views;
 		const matches = [...mine.matches];
-		let total = mine.total;
-		let scanned = mine.scanned;
+		let { total, scanned } = mine;
 		for (const { machineId, response } of remote.answers) {
 			total += Number(response.total) || 0;
 			scanned += Number(response.scanned) || 0;
 			for (const m of response.matches) {
 				const agent = this.registry.find(`${machineId}/${m.agent.id}`);
-				if (!agent) continue;
-				matches.push({
-					agent: views.row(agent),
-					score: Number(m.score) || 0,
-					evidence: Array.isArray(m.evidence) ? m.evidence.map(String) : [],
-				});
+				if (agent)
+					matches.push({
+						agent: this.app.views.row(agent),
+						score: Number(m.score) || 0,
+						evidence: Array.isArray(m.evidence) ? m.evidence.map(String) : [],
+					});
 			}
 		}
 		matches.sort(
@@ -1827,24 +1912,18 @@ export class PulsarService {
 		};
 	}
 
-	/**
-	 * Joins the pool: views, selectors, sends and transcripts span every
-	 * machine `pool` knows (federation calls this once it starts).
-	 */
 	attachPool(pool: PoolView | null) {
 		this.registry.pool = pool;
 		this.subagents.pool = pool;
 		this.transcripts.remote = pool?.transcripts ?? null;
 		this.changes.remote = pool?.changes ?? null;
-		this.attachments.remote = pool?.attachments ?? null;
-		this.files.remote = pool?.attachments ?? null;
+		this.attachments.remote = this.files.remote = pool?.attachments ?? null;
 		this.controls.remote = pool?.controls ?? null;
 		this.approvals.remote = pool?.approvals ?? null;
 		this.terminals.remote = pool?.terminals ?? null;
 		this.events.emit("pool", { machineId: null });
 	}
 
-	/** Starts the scanners and background jobs. Call once this daemon owns the socket. */
 	start() {
 		this.store.recoverNativeHookReceipts();
 		this.approvals.expireStale();
@@ -1858,12 +1937,9 @@ export class PulsarService {
 			"native-hooks",
 			2_000,
 			() => this.registry.refreshNativeHooks(),
-			{
-				runNow: true,
-			},
+			{ runNow: true },
 		);
 		if (this.scan) {
-			// Each harness scanner on its own timer, plus one run now.
 			for (const { id, scan } of this.registry.scanners())
 				jobs.every(
 					`scan:${id}`,
@@ -1872,8 +1948,7 @@ export class PulsarService {
 					{ runNow: true },
 				);
 		}
-		// Prompts kept on a harness's own server (OpenCode), relayed to the app.
-		if (this.serverPrompts)
+		if (this.serverPrompts) {
 			for (const d of DRIVERS)
 				if (d.serverInteractions) {
 					const si = d.serverInteractions;
@@ -1881,6 +1956,7 @@ export class PulsarService {
 						this.serverPrompts?.poll(d.id, si),
 					);
 				}
+		}
 		if (this.scan) {
 			const pollDriver = <T>(
 				key: string,
@@ -1924,9 +2000,6 @@ export class PulsarService {
 			jobs.every("refresh:activity", INTERVALS.subagentsMs, () =>
 				this.registry.refreshActivity(),
 			);
-		// Token usage: new lines of the harnesses' session files. Never under
-		// a test runner unless a test asks (it would read the real HOME's
-		// session folders); PULSAR_USAGE_SCAN=0 turns it off.
 		if (
 			this.usageOpts?.scan ??
 			(this.scan &&
@@ -1942,14 +2015,10 @@ export class PulsarService {
 				},
 				{ runNow: true },
 			);
-			// Peers' plan limits, so a limit on any machine warns here too. Only
-			// for a node with a push subscription (each ask is a forwarded,
-			// audited read); the app's Usage page asks the peers itself.
 			jobs.every("limits:pool", INTERVALS.limitsPoolMs, () =>
 				this.push.hasSubscriptions() ? this.warnLimits(true) : undefined,
 			);
 		}
-		// Subagents: one cheap check per live agent; lists only what moved.
 		jobs.every("subagents", INTERVALS.subagentsMs, async () => {
 			if (this.scan) await this.subagents.sweep(this.waiters.childParents());
 			else
@@ -1959,7 +2028,6 @@ export class PulsarService {
 		jobs.every("delivery", this.deliveries.config.tickMs, () =>
 			this.deliveries.tick(),
 		);
-		// Branches change under running agents (checkout, a new worktree): re-read git.
 		jobs.every("refresh:git", INTERVALS.refreshGitMs, () =>
 			this.registry.refreshGit(),
 		);
@@ -1975,11 +2043,9 @@ export class PulsarService {
 			);
 			await this.registry.refreshModels();
 		});
-		// The GitHub issue each agent works on (branch, PR, first message).
 		jobs.every("refresh:issues", INTERVALS.refreshPrsMs, () =>
 			this.issues.refresh(),
 		);
-		// Attachments past their week (a scanning daemon: tests' services skip it).
 		if (this.scan)
 			jobs.every(
 				"attachments:gc",
@@ -1990,7 +2056,6 @@ export class PulsarService {
 		jobs.every("prune", INTERVALS.pruneMs, () =>
 			this.store.prune(Date.now(), LIMITS.messageRetentionMs),
 		);
-		// Message search: index what live tails missed, from where it stopped.
 		if (this.messages.off) this.messages.index.clear();
 		else
 			jobs.every("search:backfill", this.searchBackfillMs, () =>
@@ -2008,7 +2073,6 @@ export class PulsarService {
 			);
 		}
 		if (!this.fixedMachine) {
-			// The host name serves until Tailscale answers; startup never waits for it.
 			this.refreshMachine();
 			this.timers.push(
 				setInterval(() => this.refreshMachine(), INTERVALS.refreshMachineMs),
@@ -2016,32 +2080,23 @@ export class PulsarService {
 		}
 	}
 
-	/** This machine's name (agents' `machine` field and tag). */
-	get machine(): string {
+	get machine() {
 		return this.registry.machine;
 	}
-
-	/** This machine's stable id (stored on first run). */
-	get machineId(): string {
+	get machineId() {
 		return this.store.machineId();
 	}
 
-	/**
-	 * Adopts the MagicDNS name when Tailscale answers. A failed or slow probe
-	 * changes nothing, so the name never flaps back to the host name.
-	 */
 	private refreshMachine() {
 		void tailscaleName().then((name) => {
 			if (name && !this.stopped) this.registry.setMachine(name);
 		});
 	}
 
-	/** Stops background jobs and drops pending waits. The store stays open. */
 	stop() {
 		if (this.stopped) return;
 		this.stopped = true;
 		for (const agent of this.registry.live()) this.history.remember(agent);
-		// Socket close callbacks can arrive after the owner closes the store.
 		this.registry.onSessionClosed = undefined;
 		for (const t of this.timers) clearInterval(t);
 		this.timers = [];
@@ -2062,7 +2117,6 @@ export class PulsarService {
 		void this.terminals.stop();
 	}
 
-	/** Tracks a new caller until its `closed` signal aborts. */
 	attach(caller: Caller) {
 		this.sessions.add(caller);
 		this.touch();
@@ -2084,28 +2138,21 @@ export class PulsarService {
 		);
 	}
 
-	/** Marks the daemon as in use (a request or a connection change). */
 	touch() {
 		this.lastActivity = Date.now();
 	}
-
-	/** True once nothing has used the daemon for a while; the CLI exits then. */
 	idleTooLong(now = Date.now()) {
 		return (
 			this.sessions.size === 0 && now - this.lastActivity > LIMITS.idleExitMs
 		);
 	}
-
 	authorize(principal: Principal, op: Op, target?: string) {
 		authorize(principal, op, target);
 	}
-
-	/** Records how a socket connection serves its agent (said in `hello`). */
 	setRole(caller: Caller, role: Registration["role"]) {
 		this.sessions.setRole(caller, role);
 	}
 
-	/** Refuses a second MCP connection for a session id that is already served. */
 	checkClaim(caller: Caller, reg: Registration) {
 		if (
 			reg.harness === "qwen" &&
@@ -2119,10 +2166,6 @@ export class PulsarService {
 		this.registry.checkClaim(caller, reg);
 	}
 
-	/**
-	 * A CLI run from an agent's shell speaks as that agent but never owns its
-	 * presence. The caller becomes that agent's principal.
-	 */
 	borrowAgent(caller: Caller, reg: Registration) {
 		const id = this.registry.agentId(reg.harness, reg.sessionId, reg.pid);
 		if (isLocalSubagentId(id))
@@ -2145,7 +2188,6 @@ export class PulsarService {
 		return agent;
 	}
 
-	/** An MCP server or extension registers its session; the caller becomes that agent. */
 	async registerOmpChild(caller: Caller, reg: Registration): Promise<Agent> {
 		const child = reg.subagent;
 		if (
@@ -2163,7 +2205,6 @@ export class PulsarService {
 			agentIdOf(caller.principal)
 		)
 			fail("bad_request", "invalid OMP subagent registration");
-		// A child can connect before its parent’s journal check completes.
 		const parent = this.registry.get(
 			this.registry.agentId("omp", null, reg.pid),
 		);
@@ -2190,36 +2231,21 @@ export class PulsarService {
 		return agent;
 	}
 
-	/** A relay inheriting a child's credentials owns only that child's target. */
-	async bindAntigravityChildWake(
-		caller: Caller,
-		reg: Registration,
-	): Promise<Agent> {
+	async bindAntigravityChildWake(caller: Caller, reg: Registration) {
 		return await bindAntigravityChildWakeRpc(this, caller, reg);
 	}
-
-	/** A native MCP connection speaks as a child after the harness verifies its lineage. */
-	async bindNativeChild(
-		caller: Caller,
-		reg: Registration,
-	): Promise<Agent | null> {
+	async bindNativeChild(caller: Caller, reg: Registration) {
 		return await bindNativeChildRpc(this, caller, reg);
 	}
 
 	registerAgent(caller: Caller, reg: Registration) {
-		if (
-			isLocalSubagentId(
-				this.registry.agentId(reg.harness, reg.sessionId, reg.pid),
-			)
-		)
+		const id = this.registry.agentId(reg.harness, reg.sessionId, reg.pid);
+		if (isLocalSubagentId(id))
 			fail("forbidden", "subagent identity must be proved by its extension");
 		const protectedMeta = this.checkTakeover(caller, reg);
-		const existingBeforeHello = this.registry.get(
-			this.registry.agentId(reg.harness, reg.sessionId, reg.pid),
-		);
-		const previousReach = existingBeforeHello?.reach;
-		const wasGone = existingBeforeHello?.status === "gone";
-		// Sticky per agent: an MCP server with the ack tools makes its agent acks-capable.
+		const existingBefore = this.registry.get(id);
+		const previousReach = existingBefore?.reach;
+		const wasGone = existingBefore?.status === "gone";
 		if (reg.capabilities?.includes("acks")) protectedMeta.acks = "1";
 		const nativeOmp =
 			reg.harness === "omp" && !reg.sessionId && reg.meta?.acp !== "1";
@@ -2259,7 +2285,6 @@ export class PulsarService {
 					: (reg.model ?? undefined),
 		});
 		if (conversationScope(agent)) this.history.remember(agent);
-		// A connection that says hello again under a new id moves over.
 		const previousId = agentIdOf(caller.principal);
 		if (previousId && previousId !== agent.id) {
 			const previous = this.registry.get(previousId);
@@ -2270,15 +2295,10 @@ export class PulsarService {
 				previous.harness === agent.harness &&
 				driverFor(agent.harness)?.scan?.tracksPid
 			) {
-				// Its process switched sessions (Claude's /resume, /clear): one
-				// process is one agent, and the old session's identity stays behind.
 				this.registry.retireSession(previous, agent);
 			} else {
-				// The harness named its session late (Codex learned its thread).
 				this.store.reassign(previousId, agent.id);
 				this.waiters.reassign(previousId, agent.id);
-				// The new id inherits the old name only once nothing else holds it,
-				// and only over a default name (never a chosen or harness one).
 				if (previous && this.sessions.forAgent(previous.id).length <= 1) {
 					this.registry.delete(previous.id);
 					if (agent.meta.nameFrom === "pulsar") {
@@ -2298,15 +2318,13 @@ export class PulsarService {
 		);
 		agent.reach = this.registry.reachOf(agent);
 		this.events.emit("agent", { action: "join", agent: toPublic(agent) });
-		// Tracked messages an earlier session got go again; then anything that
-		// arrived while the session had no pulsar connection is pushed.
 		const role = reg.role;
-		if (nativeOmp && role === "extension") {
+		if (nativeOmp && role === "extension")
 			this.ompSessions.set(agent, {
 				reported: reg.resumeKey ?? "",
 				file: reg.sessionFile,
 			});
-		} else if (existingHint) this.ompSessions.set(agent, existingHint);
+		else if (existingHint) this.ompSessions.set(agent, existingHint);
 
 		void (async () => {
 			try {
@@ -2345,7 +2363,6 @@ export class PulsarService {
 				else if (!this.registry.closed)
 					await this.router.releaseNextTurn(agent);
 			} catch (e) {
-				// The store closed under a test or a stopping daemon; nothing is lost.
 				daemonLog(`delivery after hello failed: ${(e as Error).message}`);
 			}
 		})();
@@ -2393,13 +2410,6 @@ export class PulsarService {
 		await this.router.flushQueued(agent, this.deliveries.config.maxAttempts);
 	}
 
-	/**
-	 * A hello for an agent that is already live must be that agent: refused
-	 * when its process differs from the one recorded, or when it would be a
-	 * second extension (the one that receives pushes). A live agent's push
-	 * path (`meta.socket`) is never replaced by a registration. Returns the
-	 * meta to apply.
-	 */
 	private checkTakeover(
 		caller: Caller,
 		reg: Registration,
@@ -2418,10 +2428,8 @@ export class PulsarService {
 			const others = this.sessions
 				.forAgent(id)
 				.filter((c) => c !== caller && this.sessions.role(c) === "extension");
-			// Same-pid reconnect replaces the prior extension connection.
 			if (others.length > 0 && !(existing.pid && existing.pid === reg.pid))
 				claimed();
-			// A client that never closes its old connections can't pile them up.
 			for (const c of others)
 				for (const old of this.sessions.retire(id, c))
 					old.close?.(
@@ -2437,17 +2445,13 @@ export class PulsarService {
 		return meta;
 	}
 
-	/** An agent as callers see it (no driver meta). */
 	publicAgent(agent: Agent): PublicAgent {
 		return this.registry.view(agent);
 	}
-
-	/** Unread inbox messages for `agent` in its active conversation scope. */
 	unreadFor(agent: Agent): number {
 		return this.store.unreadCount(agent.id, conversationScope(agent));
 	}
 
-	/** Runs one request for a caller. `hello` belongs to the transport. */
 	async handle(
 		caller: Caller,
 		method: string,
@@ -2460,7 +2464,6 @@ export class PulsarService {
 			method,
 			typeof p.agent === "string" ? p.agent : undefined,
 		);
-		const { registry } = this;
 		const claudeChild = this.claudeChildHooks.source(caller, method);
 		const callerId = agentIdOf(caller.principal);
 		if (
@@ -2469,11 +2472,10 @@ export class PulsarService {
 			this.sessions.role(caller) === "cli" &&
 			!this.claudeChildHooks.hasBinding(caller)
 		) {
-			const agent = registry.get(callerId);
+			const agent = this.registry.get(callerId);
 			if (agent?.harness === "qwen" && agent.meta.acp === "1")
 				fail("forbidden", "Qwen did not verify this tool's calling session.");
 		}
-		const ctx = { claudeChild, callerId };
 		if (ACP_METHODS.has(method))
 			return await handleAcpBindRpc(this, method, caller, p);
 		if (HOOK_METHODS.has(method))
@@ -2482,25 +2484,17 @@ export class PulsarService {
 			return await handleManageRpc(this, method, caller, p);
 		const handler = RPC_HANDLERS[method];
 		if (!handler) fail("unknown_method", `unknown method ${method}`);
-		return await handler(this, caller, p, ctx);
+		return await handler(this, caller, p, { claudeChild, callerId });
 	}
 
 	async releaseHitlSecretFromApp(
 		principal: Principal,
 		id: string,
 		value: string,
-	): Promise<{
-		request: HitlRequestInfo;
-		path: string;
-		expiresAt: number;
-	}> {
+	) {
 		return await releaseHitlSecretFromApp(this, principal, id, value);
 	}
 
-	/**
-	 * `pulsar passkeys remove <id>` (socket): anyone on this machine may ask;
-	 * the person confirms (Touch ID or the app's passkey) before it's removed.
-	 */
 	async removePasskey(
 		caller: Caller,
 		id: string,
@@ -2520,7 +2514,6 @@ export class PulsarService {
 		return this.approvals.removePasskey(p, id, proof);
 	}
 
-	/** Only parents need to be advertised. Their home resolves the full child ID. */
 	private remoteStopAddress(id: string): string | undefined {
 		const address = splitAddress(id);
 		if (!address || address.machineId === this.machineId) return;
@@ -2530,26 +2523,7 @@ export class PulsarService {
 		return owner && isRemote(owner) ? id : undefined;
 	}
 
-	/**
-	 * Stop: interrupts an agent's current turn. The one entry point for every
-	 * transport (socket `stop`, `POST /agents/:id/stop`, and federation, which
-	 * passes the forwarding user's principal); it authorizes `stop` itself.
-	 */
-	async stopAgent(
-		principal: Principal,
-		agentId: string,
-		assertion?: unknown,
-	): Promise<StopResult> {
-		// An agent on another machine: its home node verifies a passkey
-		// assertion for this Stop (relayed ceremony), then stops it.
-		const remote = this.remoteStopAddress(agentId);
-		if (remote && this.registry.pool)
-			return (await this.registry.pool.stopAgent(
-				remote,
-				principal,
-				assertion,
-			)) as StopResult;
-		// An id, or the exact name of one live agent (the CLI takes names).
+	resolveLocalAgentId(agentId: string): string {
 		const address = splitAddress(agentId);
 		let id = address?.machineId === this.machineId ? address.localId : agentId;
 		if (!this.registry.find(id)) {
@@ -2561,6 +2535,22 @@ export class PulsarService {
 				);
 			if (named[0]) id = named[0].id;
 		}
+		return id;
+	}
+
+	async stopAgent(
+		principal: Principal,
+		agentId: string,
+		assertion?: unknown,
+	): Promise<StopResult> {
+		const remote = this.remoteStopAddress(agentId);
+		if (remote && this.registry.pool)
+			return (await this.registry.pool.stopAgent(
+				remote,
+				principal,
+				assertion,
+			)) as StopResult;
+		const id = this.resolveLocalAgentId(agentId);
 		this.authorize(principal, "stop", id);
 		const row = isLocalSubagentId(id)
 			? await this.subagents.row(id)
@@ -2573,7 +2563,6 @@ export class PulsarService {
 		);
 	}
 
-	/** Request options for stopping an agent on another machine (its home node's challenge). */
 	async stopOptions(principal: Principal, agentId: string): Promise<unknown> {
 		const remote = this.remoteStopAddress(agentId);
 		if (!remote || !this.registry.pool)
@@ -2584,25 +2573,22 @@ export class PulsarService {
 		return this.registry.pool.stopOptions(remote, principal);
 	}
 
-	/**
-	 * Resolves `inspect_agent` ref to a local/pool id, or falls back to
-	 * recently gone sessions.
-	 */
 	resolveInspected(ref: string, as: Principal): string | undefined {
 		const name = ref.trim();
 		if (!name) fail("bad_request", "name an agent to inspect");
 		if (name.includes(":") || name === OPERATOR_ID) return name;
 		const id = agentIdOf(as);
 		const sender = (id && this.registry.get(id)) || this.registry.operator();
-		const found = this.registry.resolvePool(name, sender);
-		if (found.length > 1)
+		const ambiguous = (list: Agent[], kind: string): never =>
 			fail(
 				"ambiguous",
-				`"${name}" names ${found.length} agents: ${found
+				`"${name}" names ${list.length} ${kind}agents: ${list
 					.slice(0, 5)
 					.map((a) => a.id)
 					.join(", ")}. Pass an agent id.`,
 			);
+		const found = this.registry.resolvePool(name, sender);
+		if (found.length > 1) ambiguous(found, "");
 		if (found.length === 1) return found[0]!.id;
 		const gone = [...this.registry.all(), ...this.registry.remoteAgents()]
 			.filter(
@@ -2613,14 +2599,7 @@ export class PulsarService {
 					a.name === name,
 			)
 			.sort((a, b) => b.lastSeen - a.lastSeen);
-		if (gone.length > 1)
-			fail(
-				"ambiguous",
-				`"${name}" names ${gone.length} recent agents: ${gone
-					.slice(0, 5)
-					.map((a) => a.id)
-					.join(", ")}. Pass an agent id.`,
-			);
+		if (gone.length > 1) ambiguous(gone, "recent ");
 		if (gone.length === 1) return gone[0]!.id;
 		if (!this.registry.sharedActor(sender)) {
 			const saved = this.history
@@ -2658,10 +2637,6 @@ export class PulsarService {
 		}
 	}
 
-	/**
-	 * `tail`: agents joining and leaving, and messages. The operator sees
-	 * every message; an agent sees only messages it sent or received.
-	 */
 	tail(caller: Caller) {
 		if (this.tails.has(caller) || caller.closed.aborted) return;
 		this.tails.add(caller);
@@ -2669,8 +2644,9 @@ export class PulsarService {
 			if (event === "agent") {
 				const id = agentIdOf(caller.principal);
 				const viewer = id && this.registry.get(id);
-				const info = data as ServiceEvents["agent"];
-				const target = this.registry.get(info.agent.id);
+				const target = this.registry.get(
+					(data as ServiceEvents["agent"]).agent.id,
+				);
 				if (!viewer || (target && this.registry.canDiscover(viewer, target)))
 					caller.emit(event, data);
 			}
@@ -2716,8 +2692,8 @@ const ACP_METHODS = new Set([
 	"acp.notice",
 	"pi.child",
 	"acp.children",
+	"kimi.send.confirm",
 ]);
-
 const HOOK_METHODS = new Set([
 	"claude.subagent.bind",
 	"native.hook.continue",
@@ -2779,13 +2755,9 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 		),
 	send: (s, caller, p, { claudeChild }) => {
 		if (p.replyTo != null) fail("bad_request", "use reply to answer a message");
-		const hasRoom =
-			p.title !== undefined ||
-			p.goal !== undefined ||
-			p.kind !== undefined ||
-			p.members !== undefined ||
-			p.pinned !== undefined ||
-			p.wake !== undefined;
+		const hasRoom = ["title", "goal", "kind", "members", "pinned", "wake"].some(
+			(k) => p[k] !== undefined,
+		);
 		return s.mailbox.send(claudeChild ?? s.registry.sender(caller), {
 			to: String(p.to ?? ""),
 			body: String(p.body ?? ""),
@@ -2851,8 +2823,7 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 		const changeIdentity = (params: SetIdentityInput) => {
 			let next: SetIdentityInput = params;
 			if (typeof params.inheritFrom === "string" && params.inheritFrom.trim()) {
-				const rawRef = params.inheritFrom.trim();
-				const ref = parseAgentAddr(rawRef, "inherit_from");
+				const ref = parseAgentAddr(params.inheritFrom.trim(), "inherit_from");
 				const resolvedId = s.resolveInspected(ref, caller.principal);
 				if (!resolvedId) fail("not_found", `no agent ${ref}`);
 				const src = s.registry.find(resolvedId);
@@ -2860,8 +2831,9 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 				const srcTags = (src?.tags ?? saved?.tags ?? []).filter(
 					(t) => !isAutoTag(t) && !t.startsWith("needs:") && t !== "handed-off",
 				);
-				const ownAdd = optStrs(params.tagsAdd) ?? [];
-				const mergedTags = [...new Set([...srcTags, ...ownAdd])];
+				const mergedTags = [
+					...new Set([...srcTags, ...(optStrs(params.tagsAdd) ?? [])]),
+				];
 				const explicitActivity =
 					typeof params.activity === "string"
 						? params.activity
@@ -2887,10 +2859,9 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 			return result;
 		};
 		if (typeof p.cwd === "string") {
-			const cwd = p.cwd;
 			const exists =
-				cwd.startsWith("/") &&
-				(await access(cwd).then(
+				p.cwd.startsWith("/") &&
+				(await access(p.cwd).then(
 					() => true,
 					() => false,
 				));
@@ -2899,7 +2870,7 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 				return changeIdentity(rest as SetIdentityInput);
 			}
 			await Promise.race([
-				gitInfoAsync(cwd, { lane: "user" }),
+				gitInfoAsync(p.cwd, { lane: "user" }),
 				new Promise((r) => setTimeout(r, 250).unref?.()),
 			]);
 		}
@@ -2907,10 +2878,9 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 	},
 	set_status: (s, caller, p) => {
 		const me = s.registry.self(caller);
-		const status = p.status as AgentStatus;
-		if (status === "busy" || status === "idle") {
-			s.registry.setStatus(me, status);
-			s.router.reportStatus(caller, me, status);
+		if (p.status === "busy" || p.status === "idle") {
+			s.registry.setStatus(me, p.status);
+			s.router.reportStatus(caller, me, p.status);
 		}
 		return { ok: true };
 	},
@@ -2925,13 +2895,14 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 		const result = typeof p.result === "string" ? p.result.trim() : "";
 		let unsent: unknown = null;
 		let sent: { message: Message; receipts: Receipt[] } | null = null;
-		if (result)
+		if (result) {
 			try {
 				sent = await s.mailbox.reply(me, id, result, "normal");
 			} catch (e) {
 				if (e instanceof RpcError && e.code === "conflict") throw e;
 				unsent = e;
 			}
+		}
 		const done = s.deliveries.markDone(
 			claudeChild ?? s.registry.self(caller),
 			id,
@@ -3061,7 +3032,6 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 			inspectInput(p),
 		);
 	},
-	"kimi.send.confirm": (s, caller, p) => handleKimiKapRpc(s, caller, p),
 	"approval.request": async (s, caller, p) => {
 		if (s.approvals.stopping) return { decision: null, retry: true };
 		const decision = await s.approvals.request(caller, approvalRequest(p));
@@ -3111,17 +3081,10 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 	"agent.yolo": (s, caller, p) => {
 		if (caller.principal.kind === "agent")
 			fail("forbidden", "agents cannot toggle YOLO auto-approve");
-		let id = parseAgentAddr(String(p.agent ?? ""), "agent.yolo");
-		const address = splitAddress(id);
-		if (address?.machineId === s.machineId) id = address.localId;
-		if (!s.registry.find(id)) {
-			const named = s.registry.live().filter((a) => a.name === id);
-			if (named.length > 1)
-				fail("ambiguous", `${named.length} agents are named ${id}; use the id`);
-			if (named[0]) id = named[0].id;
-		}
-		const enabled = p.enabled;
-		if (enabled === undefined) {
+		const id = s.resolveLocalAgentId(
+			parseAgentAddr(String(p.agent ?? ""), "agent.yolo"),
+		);
+		if (p.enabled === undefined) {
 			const target = s.registry.get(id);
 			if (!target || target.status === "gone")
 				fail("not_found", `no agent ${id}`);
@@ -3131,9 +3094,9 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 				approvedPending: 0,
 			};
 		}
-		if (typeof enabled !== "boolean")
+		if (typeof p.enabled !== "boolean")
 			fail("bad_request", "enabled must be a boolean");
-		return s.approvals.setYolo(id, enabled, caller.principal);
+		return s.approvals.setYolo(id, p.enabled, caller.principal);
 	},
 	lookup: (s, caller, p) =>
 		s.askPool(
@@ -3155,13 +3118,9 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 	manage_agent: (s, caller, p) => s.agentControl.execute(caller, p),
 };
 
-/** How often saved attachments past their week are removed. */
-const ATTACHMENTS_GC_MS = 6 * 60 * 60 * 1000;
-
 const str = (v: unknown, max: number): string | null =>
 	typeof v === "string" && v.length > 0 ? v.slice(0, max) : null;
 
-/** Validates `interaction.ask` params (from the pi/omp extension). */
 function interactionRequest(p: Record<string, unknown>): InteractionRequest {
 	const ref = str(p.ref, 64);
 	const kind = KINDS.find((k) => k === p.kind);
@@ -3197,7 +3156,6 @@ function interactionRequest(p: Record<string, unknown>): InteractionRequest {
 	};
 }
 
-/** Validates `approval.request` params (the hook's stdin, passed through). */
 function approvalRequest(p: Record<string, unknown>): ApprovalRequest {
 	const sessionId = str(p.sessionId, 200);
 	const tool = str(p.tool, 200);
