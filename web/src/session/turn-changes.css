@@ -1,5 +1,7 @@
+@reference "tailwindcss";
+
 .ds-turnchg {
-	min-width: 0;
+	@apply min-w-0;
 	margin-top: var(--ds-space-2);
 	border-radius: var(--ds-radius-md);
 	background: var(--ds-surface-2);
@@ -11,26 +13,17 @@
 			inset 0 0 0 1px var(--ds-border-strong),
 			var(--ds-shadow-sm);
 		> .ds-turnchg-head {
-			border-bottom-left-radius: 0;
-			border-bottom-right-radius: 0;
+			@apply rounded-b-none;
 		}
 	}
 }
 .ds-turnchg-head {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	width: 100%;
-	min-width: 0;
+	@apply flex items-center gap-2 w-full min-w-0 border-0 bg-transparent text-left cursor-pointer;
 	min-height: max(36px, var(--ds-hit));
 	padding: 0 10px 0 11px;
-	border: 0;
 	border-radius: inherit;
-	background: transparent;
 	color: var(--ds-text);
 	font: inherit;
-	text-align: left;
-	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
 	transition: background var(--ds-dur-fast) ease;
 	&:hover {
@@ -44,19 +37,16 @@
 		font-size: var(--ds-text-footnote);
 	}
 	.ds-tool-chev {
-		margin-left: auto;
+		@apply ml-auto;
 	}
 }
 .ds-turnchg-all,
 .ds-turnchg-more,
 .ds-turnchg-open {
-	border: 0;
-	background: transparent;
+	@apply border-0 bg-transparent cursor-pointer py-1 px-2;
 	color: var(--ds-link);
 	font: inherit;
 	font-size: var(--ds-text-footnote);
-	cursor: pointer;
-	padding: 4px 8px;
 	border-radius: var(--ds-radius-sm);
 	min-height: var(--ds-hit);
 	&:hover {
@@ -69,46 +59,35 @@
 	.ds-turnchg-open,
 	.ds-turnchg-file
 ):focus-visible {
-	outline: none;
+	@apply outline-none;
 	box-shadow: var(--ds-focus-ring);
 }
 .ds-turnchg-file {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	flex: 1;
-	min-width: 0;
+	@apply flex items-center gap-2 flex-1 min-w-0 py-0 px-1.5 border-0 bg-transparent text-left cursor-pointer;
 	min-height: max(32px, var(--ds-hit));
-	padding: 0 6px;
-	border: 0;
 	border-radius: var(--ds-radius-sm);
-	background: transparent;
 	color: var(--ds-text);
 	font: inherit;
 	font-size: var(--ds-text-footnote);
-	text-align: left;
-	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
 	&:hover {
 		background: var(--ds-surface-hover);
 	}
 	.ds-tool-chev {
-		margin-left: 0;
+		@apply ml-0;
 	}
 	&[aria-expanded="true"] .ds-tool-chev {
 		transform: rotate(90deg);
 	}
 	.ds-diffstat {
-		flex: none;
+		@apply flex-none;
 		font-family: var(--ds-font-mono);
 	}
 }
 .ds-turnchg-st {
-	flex: none;
-	width: 14px;
+	@apply flex-none w-3.5 text-center;
 	font-family: var(--ds-font-mono);
 	font-weight: var(--ds-weight-semibold);
-	text-align: center;
 	color: var(--ds-text-3);
 	&.st-added {
 		color: var(--ds-success-text);
@@ -121,14 +100,10 @@
 	}
 }
 .ds-turnchg-open {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	flex: none;
+	@apply inline-flex items-center justify-center flex-none;
 	width: max(32px, var(--ds-hit));
 	height: max(32px, var(--ds-hit));
 	svg {
-		width: 15px;
-		height: 15px;
+		@apply w-[15px] h-[15px];
 	}
 }
