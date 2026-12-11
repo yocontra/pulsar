@@ -158,6 +158,23 @@ interface Waiting {
 	off: () => void;
 }
 
+function selectedPermission(
+	approval: Approval,
+	answer: InteractionAnswer | null,
+) {
+	const options = approval.input.acpPermissionOptions;
+	if (
+		approval.prompt?.kind !== "select" ||
+		answer?.kind !== "select" ||
+		!Array.isArray(options)
+	)
+		return;
+	const index = approval.prompt.options.findIndex(
+		(option) => option.label === answer.value,
+	);
+	return options[index]?.kind;
+}
+
 export function sessionGrant(
 	suggestions: unknown[],
 	tool = "",
@@ -1372,17 +1389,8 @@ export class Approvals {
 		if (decision !== "answer") return null;
 		if (!a.prompt) fail("bad_request", "this prompt can't take an answer");
 		const answer = cleanAnswer(raw, a.prompt);
-		const options = a.input.acpPermissionOptions;
-		if (
-			a.guardrail &&
-			a.prompt.kind === "select" &&
-			answer.kind === "select" &&
-			Array.isArray(options)
-		) {
-			const index = a.prompt.options.findIndex((o) => o.label === answer.value);
-			if (options[index]?.kind === "allow_always")
-				fail("bad_request", "Guardrail requires confirmation each time");
-		}
+		if (a.guardrail && selectedPermission(a, answer) === "allow_always")
+			fail("bad_request", "Guardrail requires confirmation each time");
 		return answer;
 	}
 
@@ -1542,9 +1550,12 @@ export class Approvals {
 		answer: InteractionAnswer | null,
 		signer: Signer,
 	): DecideResponse {
-		const prompt = this.get(id)?.prompt ?? null;
-		const allowed =
-			decision === "answer"
+		const approval = this.get(id)!;
+		const prompt = approval.prompt ?? null;
+		const choice = selectedPermission(approval, answer);
+		const allowed = choice
+			? choice === "allow_once" || choice === "allow_always"
+			: decision === "answer"
 				? answer !== null && answerApproves(answer, prompt)
 				: decision !== "deny";
 		const human = p.kind === "human" ? p : null;

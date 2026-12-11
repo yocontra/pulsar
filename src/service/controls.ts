@@ -369,10 +369,17 @@ export class Controls {
 				return this.remote.modes(agentId, as);
 			fail("not_found", `no agent ${agentId}`);
 		}
+		const openCode =
+			agent.harness === "opencode" &&
+			agent.meta.acp !== "1" &&
+			!isFolderGuess(agent)
+				? await this.opencodeSession(agent).catch(() => null)
+				: undefined;
 		const [modes, codexPlan, canYolo] = await Promise.all([
-			this.readModes(agent),
+			this.readModes(agent, openCode),
 			this.codexPlans?.read(agent),
-			this.d.yolo && this.canYolo(agent),
+			this.d.yolo &&
+				(openCode === undefined ? this.canYolo(agent) : !!openCode),
 		]);
 		const yolo = this.d.yolo?.get(agent.id) ?? false;
 
@@ -623,7 +630,10 @@ export class Controls {
 		return text === null ? null : readScreen(harness as ScreenHarness, text);
 	}
 
-	private async readModes(agent: Agent): Promise<AgentModes> {
+	private async readModes(
+		agent: Agent,
+		openCode?: Record<string, unknown> | null,
+	): Promise<AgentModes> {
 		if (isFolderGuess(agent))
 			return this.modeState(agent, [], null, false, false, FOLDER_GUESS);
 		if (agent.meta.acp === "1") {
@@ -745,8 +755,7 @@ export class Controls {
 				? this.ports.codexSettings(agent.sessionId)
 				: null;
 		if (agent.harness === "opencode" && agent.sessionId) {
-			const session = await this.opencodeSession(agent).catch(() => null);
-			const cur = opencodeAgentOf(session);
+			const cur = opencodeAgentOf(openCode);
 			if (cur)
 				return this.modeState(
 					agent,

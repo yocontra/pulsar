@@ -9,6 +9,41 @@ import {
 } from "./helpers.ts";
 
 test.describe("real daemon @real", () => {
+	test("phone YOLO answers pending and new extension approvals until disabled @real", async ({
+		page,
+		request,
+		context,
+	}) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		const { reviewer } = await realAgents(request);
+		await realPasskey(page, request, context);
+		await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
+		const ask = () =>
+			request.post(`${REAL_CONTROL}/reviewer-approval`).then((r) => r.json());
+		const first = ask();
+		const once = page
+			.getByRole("button", { name: /^Allow once/i })
+			.filter({ visible: true })
+			.first();
+		await expect(once).toBeVisible();
+		const chip = page
+			.getByTestId("mode-chip")
+			.filter({ visible: true })
+			.first();
+		await chip.click();
+		await page.getByRole("button", { name: "Turn on Pulsar YOLO" }).click();
+		await proveInSheet(page);
+		await expect(chip).toHaveAttribute("data-yolo", "true");
+		expect(await first).toMatchObject({ result: { decision: "allow-once" } });
+		expect(await ask()).toMatchObject({ result: { decision: "allow-once" } });
+		await chip.click();
+		await page.getByRole("button", { name: "Turn off Pulsar YOLO" }).click();
+		await expect(chip).not.toHaveAttribute("data-yolo", "true");
+		const manual = ask();
+		await once.click();
+		expect(await manual).toMatchObject({ result: { decision: "allow-once" } });
+	});
+
 	test("share live session and open shared conversation @real", async ({
 		page,
 		request,

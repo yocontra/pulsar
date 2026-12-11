@@ -2307,9 +2307,7 @@ export class ClaudeTurnStops {
 		const boundary = event === "PreToolUse" || event === "PostToolUse";
 		if (
 			!starting &&
-			(turn?.pid !== pid ||
-				turn.prompt !== prompt ||
-				!(ending || (boundary && turn.state !== "active")))
+			(turn?.pid !== pid || turn.prompt !== prompt || !(ending || boundary))
 		)
 			return false;
 		const birth = await nativeBirth(pid, sessionId);
@@ -2347,6 +2345,12 @@ export class ClaudeTurnStops {
 				delete agent.meta.claudeTurnMode;
 				this.forget(agent.id);
 			} else {
+				if (
+					typeof input.permissionMode === "string" &&
+					claudeModes.has(input.permissionMode)
+				)
+					agent.meta.claudeTurnMode = input.permissionMode;
+				if (turn.state === "active") return false;
 				if (turn.state !== "stopped") this.save(agent.id, turn, "stopped");
 				return true;
 			}

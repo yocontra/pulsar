@@ -37,8 +37,10 @@ export class ServerInteractions {
 	}
 
 	async poll(harness: string, source: Source): Promise<void> {
-		if (!this.o.approvals.canAnswer() && !this.o.approvals.hasYolo(harness))
-			return;
+		// The Codex watcher also supplies live settings before YOLO is enabled.
+		const accepting =
+			this.o.approvals.canAnswer() || this.o.approvals.hasYolo(harness);
+		if (harness !== "codex" && !accepting) return;
 		const incomplete = new Set<string>();
 		const group = (session: string, kind: string) =>
 			JSON.stringify([harness, session, kind]);
@@ -65,6 +67,7 @@ export class ServerInteractions {
 					)
 				)
 					agents.push(owner.child);
+			if (!accepting && !agents.length && !this.open.size) return;
 			pending = await source.pending(agents, (session, kind) => {
 				const id = group(session, kind);
 				incomplete.add(id);
@@ -91,6 +94,7 @@ export class ServerInteractions {
 				this.o.registry.agentId(harness, p.sessionId, null);
 			const key = `${harness}:${JSON.stringify([address, p.sessionId, p.key])}`;
 			seen.add(key);
+			if (!accepting) continue;
 			const signature = canonicalJson(p);
 			const prior = this.open.get(key);
 			if (prior?.signature === signature) continue;
@@ -178,7 +182,7 @@ export class ServerInteractions {
 				.catch(drop);
 		}
 		for (const key of this.unconfirmed.keys()) {
-			if (key.startsWith(harness + ":") && !seen.has(key) && !incomplete.size)
+			if (key.startsWith(`${harness}:`) && !seen.has(key) && !incomplete.size)
 				this.unconfirmed.delete(key);
 		}
 		for (const [key, { gone, group }] of this.open)

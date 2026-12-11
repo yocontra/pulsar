@@ -170,7 +170,7 @@ describe("opencode interactions", () => {
 		});
 		const missing: string[] = [];
 		const got = await opencodePending((session, kind) =>
-			missing.push(session + ":" + kind),
+			missing.push(`${session}:${kind}`),
 		);
 		expect(missing).toEqual(["ses_1:question"]);
 		expect(got.map((p) => p.sessionId)).toEqual(["ses_1", "ses_2"]);

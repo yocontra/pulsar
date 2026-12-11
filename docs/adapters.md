@@ -72,17 +72,21 @@ For a disposable managed check, run `bun scripts/live/acp-smoke.ts <provider>` f
 | OpenCode | Permissions and the `question` tool. |
 | OMP | `ask` forms, tool approvals, plan review, and extension dialogs. |
 | pi | Extension dialogs for selection, confirmation, and input. |
-| Codex | App-server approvals and questions. A native plan picker in a connected tmux pane or a managed ACP plan review shows the provider's choices. |
+| Codex | App-server commands, file changes, turn-scoped permissions, supported MCP forms, and questions. A native plan picker in a connected tmux pane or a managed ACP plan review shows the provider's choices. |
 | Native Antigravity | Relayed permissions (`PreToolUse` approval hook when mesh is on) with **Allow Once**, **Allow for Session**, and **Deny**, falling back to the terminal when unanswered; questions and non-relayed prompts show **Needs You** with terminal/tmux info. |
 | Managed ACP | Permissions (**Allow Once** and **Allow for Session** when supported) and supported question forms for the requesting provider session, including addressed children. |
 
-**Allow for session** appears when the provider offers a known approval scope. For Codex network requests, check the host, protocol, port, and environment shown on the card. Codex approvals and questions on a `--no-daemon` session are read-only in the app.
+**Allow for turn** grants the listed Codex permissions until the turn ends. **Allow for session** applies the listed rule to that session. ACP providers can offer persistent choices. Check the scope on the button. Pulsar shows the provider choices when arguments are missing or the provider offers only a persistent grant.
+
+**Native YOLO** reports the harness permission policy. **Pulsar YOLO** answers eligible requests on a connected session, including requests already waiting. It can grant Codex permissions for the current turn. Plans, questions, persistent-only choices and guardrail confirmations require your answer. If a provider cannot confirm an automatic reply, check the current request before answering again. Reload older pi and OMP extensions to advertise approval support.
+
+For commands, check the requested scope. For Codex network requests, check the host, protocol, port, and environment shown on the card. Codex approvals and questions on a `--no-daemon` session are read-only in the app.
 
 A native Codex plan picker can offer **Yes, implement this plan**, **Yes, clear context and implement**, or **No, stay in Plan mode**. The clear-context choice opens a new thread. Pulsar checks the plan and the terminal choices before submission.
 
 When Pulsar cannot reach the native picker, the latest completed proposal in an eligible idle Codex app-server thread can show **Implement in this thread**. The action starts a new turn in the same thread. The terminal picker may stay visible. Once Pulsar confirms the new turn, you can dismiss the picker with Escape.
 
-Use the harness for unsupported MCP elicitation or pi `custom()` dialogs. App cards expire after 9 minutes for permissions and 59 minutes for questions or plans. The terminal prompt stays open. Use `pulsar setup --no-approvals` to keep Claude Code and native Antigravity permission prompts in the harness.
+Use the harness for provider verification, unsupported MCP elicitation or pi `custom()` dialogs. App cards expire after 9 minutes for permissions and 59 minutes for questions or plans. The terminal prompt stays open. Use `pulsar setup --no-approvals` to keep Claude Code and native Antigravity permission prompts in the harness.
 
 ## Stop
 

@@ -134,7 +134,7 @@ const fixer = await agent({
 const reviewer = await agent({
 	name: "reviewer",
 	role: "extension",
-	capabilities: ["steer"],
+	capabilities: ["steer", "approvals"],
 });
 const pushTexts = new Map<string, string>();
 const pushBodies: string[] = [];

@@ -401,10 +401,11 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 				{ label: "2. Deny once — Deny" },
 			],
 		});
-		await decide(pending()!.requestId, "answer", {
+		const denied = await decide(pending()!.requestId, "answer", {
 			kind: "select",
 			value: "2. Deny once — Deny",
 		});
+		expect(denied.approval.state).toBe("denied");
 		await waitOut("Permission decline");
 		await sendMsg("fixture-permission-incomplete");
 		await until(() => pending()?.kind === "select");

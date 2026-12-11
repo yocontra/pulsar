@@ -104,7 +104,7 @@ export async function toggleYolo(
 
 export function modeSummary(m: AgentModes) {
 	const mode = m.modes.find((x) => x.id === m.current)?.label ?? m.current;
-	const native = m.nativeYolo ? "Native YOLO" : m.permissionPolicy;
+	const native = m.permissionPolicy;
 	const pulsar = m.yolo
 		? m.canYolo
 			? "Pulsar YOLO"
@@ -131,8 +131,6 @@ export function modeSummary(m: AgentModes) {
 	const detail = [
 		m.collaborationMode && current,
 		native && (m.policyLive ? native : native + " (last seen)"),
-		m.nativeYolo && m.permissionPolicy,
-		pulsar,
 	]
 		.filter(Boolean)
 		.join(" · ");
@@ -162,13 +160,12 @@ export async function chooseMode(agent: AgentRow) {
 		return;
 	}
 	const { showActions } = await import("../../mobile/ui/actions.ts");
+	const summary = modeSummary(m);
 	await showActions({
 		header: "Mode",
 		subHeader: [
-			modeSummary(m).detail,
-			m.current
-				? `Now: ${m.modes.find((x) => x.id === m.current)?.label ?? m.current}${m.live ? "" : " (last seen)"}`
-				: null,
+			summary.label,
+			summary.detail,
 			m.modes.length > 0 ? (m.canSwitch ? m.note : m.reason) : null,
 		]
 			.filter(Boolean)
