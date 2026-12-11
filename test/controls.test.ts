@@ -15,39 +15,38 @@ const dir = fs.mkdtempSync(join(tmpdir(), "pulsar-controls-"));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const aOf = (h: string, sid = "s1", over: Partial<Agent> = {}): Agent => ({
-	id: `${h}:${sid}`,
-	name: "a",
-	harness: h,
-	sessionId: sid,
-	pid: 4242,
-	cwd: join(dir, "proj"),
-	project: null,
-	branch: null,
-	tags: [],
-	status: "idle",
-	model: null,
-	activity: null,
-	inbound: "accept",
-	registered: true,
-	reach: "push",
-	lastSeen: 0,
-	createdAt: 0,
-	meta: {},
-	...over,
-});
-const mkFile = (p: string, text: string) => {
-	fs.mkdirSync(join(p, ".."), { recursive: true });
-	fs.writeFileSync(p, text);
-};
-
-const RULE = "─".repeat(60),
-	CLAUDE_CYCLE = ["default", "acceptEdits", "plan", "auto"];
-const FOOTER: Record<string, string> = {
-	default: "⏸ manual mode on · ? for shortcuts",
-	acceptEdits: "⏵⏵ accept edits on (shift+tab to cycle)",
-	plan: "⏸ plan mode on (shift+tab to cycle)",
-	auto: "⏵⏵ auto mode on (shift+tab to cycle)",
-};
+		id: `${h}:${sid}`,
+		name: "a",
+		harness: h,
+		sessionId: sid,
+		pid: 4242,
+		cwd: join(dir, "proj"),
+		project: null,
+		branch: null,
+		tags: [],
+		status: "idle",
+		model: null,
+		activity: null,
+		inbound: "accept",
+		registered: true,
+		reach: "push",
+		lastSeen: 0,
+		createdAt: 0,
+		meta: {},
+		...over,
+	}),
+	mkFile = (p: string, text: string) => {
+		fs.mkdirSync(join(p, ".."), { recursive: true });
+		fs.writeFileSync(p, text);
+	},
+	RULE = "─".repeat(60),
+	CLAUDE_CYCLE = ["default", "acceptEdits", "plan", "auto"],
+	FOOTER: Record<string, string> = {
+		default: "⏸ manual mode on · ? for shortcuts",
+		acceptEdits: "⏵⏵ accept edits on (shift+tab to cycle)",
+		plan: "⏸ plan mode on (shift+tab to cycle)",
+		auto: "⏵⏵ auto mode on (shift+tab to cycle)",
+	};
 type PaneH = "claude" | "codex" | "opencode" | "pi";
 
 function makePane(h: PaneH, cycle: string[], mode = cycle[0]!) {
@@ -224,12 +223,12 @@ describe("controls", () => {
 		});
 
 		const tree: Record<number, [number, string]> = {
-			20: [10, "-zsh"],
-			30: [20, "claude"],
-			40: [30, "/bin/zsh -c npm test"],
-			50: [40, "claude -p review this"],
-		};
-		const proc = (p: number) =>
+				20: [10, "-zsh"],
+				30: [20, "claude"],
+				40: [30, "/bin/zsh -c npm test"],
+				50: [40, "claude -p review this"],
+			},
+			proc = (p: number) =>
 				tree[p] ? { ppid: tree[p]![0], args: tree[p]![1] } : undefined,
 			hOf = (s: string) =>
 				s.split(/\s+/)[0] === "claude" ? { id: "claude" } : null;
@@ -239,24 +238,26 @@ describe("controls", () => {
 		]).toEqual([true, false]);
 
 		const cFile = join(dir, "codex-mode.jsonl"),
-			clFile = join(dir, "claude-mode.jsonl");
+			clFile = join(dir, "claude-mode.jsonl"),
+			r = (t: string, m: string, sc?: boolean) =>
+				JSON.stringify({
+					type: t,
+					sessionId: "own",
+					permissionMode: m,
+					isSidechain: sc,
+				});
 		fs.writeFileSync(
 			cFile,
 			`${JSON.stringify({ type: "turn_context", payload: { collaboration_mode: { mode: "plan" } } })}\n`,
 		);
-		expect(await readRecordedMode("codex", cFile, "c")).toBe("plan");
-		const r = (t: string, m: string, sc?: boolean) =>
-			JSON.stringify({
-				type: t,
-				sessionId: "own",
-				permissionMode: m,
-				isSidechain: sc,
-			});
 		fs.writeFileSync(
 			clFile,
 			`${r("permission-mode", "acceptEdits")}\n${r("user", "plan", true)}\n`,
 		);
-		expect(await readRecordedMode("claude", clFile, "own")).toBe("acceptEdits");
+		expect([
+			await readRecordedMode("codex", cFile, "c"),
+			await readRecordedMode("claude", clFile, "own"),
+		]).toEqual(["plan", "acceptEdits"]);
 		fs.appendFileSync(clFile, `${r("user", "plan", false)}\n`);
 		expect([
 			await readRecordedMode("claude", clFile, "own"),
@@ -367,24 +368,24 @@ describe("controls", () => {
 		);
 		expect(sp.submitted).toEqual(["$lint-fix src/"]);
 
-		const ok = (body: unknown = null): ApiResult => ({ ok: true, body });
-		const ocApi =
-			(
-				state: { agent: string },
-				active: unknown = { ses1: { type: "running" } },
-			) =>
-			(m: string, path: string, body?: unknown): ApiResult => {
-				if (path === "/api/session/active") return ok(active);
-				if (path.startsWith("/api/command"))
-					return ok({ data: [{ name: "review", description: "Review" }] });
-				if (m === "POST" && path.endsWith("/agent")) {
-					state.agent = (body as { agent: string }).agent;
-					return ok();
-				}
-				if (m === "GET" && path === "/api/session/ses1")
-					return ok({ data: { id: "ses1", agent: state.agent } });
-				return ok({ data: [] });
-			};
+		const ok = (body: unknown = null): ApiResult => ({ ok: true, body }),
+			ocApi =
+				(
+					state: { agent: string },
+					active: unknown = { ses1: { type: "running" } },
+				) =>
+				(m: string, path: string, body?: unknown): ApiResult => {
+					if (path === "/api/session/active") return ok(active);
+					if (path.startsWith("/api/command"))
+						return ok({ data: [{ name: "review", description: "Review" }] });
+					if (m === "POST" && path.endsWith("/agent")) {
+						state.agent = (body as { agent: string }).agent;
+						return ok();
+					}
+					if (m === "GET" && path === "/api/session/ses1")
+						return ok({ data: { id: "ses1", agent: state.agent } });
+					return ok({ data: [] });
+				};
 
 		const child = aOf("opencode", "ses_kid", {
 			id: "opencode:ses_root/sub:ses_kid",
@@ -400,27 +401,27 @@ describe("controls", () => {
 			location: { directory: "/workspace/child" },
 		};
 		const posted: Array<[string, unknown]> = [],
-			q = "location%5Bdirectory%5D=%2Fworkspace%2Fchild";
-		const rChild = rig({
-			lookup: () => undefined,
-			commandChild: async (id) => (id === child.id ? child : undefined),
-			ports: {
-				pane: async () => {
-					throw Error("must never try parent terminal");
+			q = "location%5Bdirectory%5D=%2Fworkspace%2Fchild",
+			rChild = rig({
+				lookup: () => undefined,
+				commandChild: async (id) => (id === child.id ? child : undefined),
+				ports: {
+					pane: async () => {
+						throw Error("must never try parent terminal");
+					},
+					opencode: async (m, path, body) => {
+						if (m === "POST") {
+							posted.push([path, body]);
+							return ok();
+						}
+						if (path === "/api/session/ses_kid") return ok({ data: session });
+						if (path === `/api/command?${q}`) return ok([{ name: "review" }]);
+						if (path === `/api/skill?${q}`)
+							return ok([{ name: "Check", id: "check" }]);
+						throw Error(path);
+					},
 				},
-				opencode: async (m, path, body) => {
-					if (m === "POST") {
-						posted.push([path, body]);
-						return ok();
-					}
-					if (path === "/api/session/ses_kid") return ok({ data: session });
-					if (path === `/api/command?${q}`) return ok([{ name: "review" }]);
-					if (path === `/api/skill?${q}`)
-						return ok([{ name: "Check", id: "check" }]);
-					throw Error(path);
-				},
-			},
-		});
+			});
 		await act(rChild.c.run(child, "/review this"), "ok");
 		await act(rChild.c.run(child, "/Check selected"), "ok");
 		expect(posted.map((p) => p[0])).toEqual([
@@ -432,13 +433,13 @@ describe("controls", () => {
 		await act(rChild.c.run(child, "/review"), "unsupported");
 
 		const target = aOf("opencode", "ses1"),
-			ocState = { agent: "build" };
-		const rOcApi = rig({ agents: [target], opencode: ocApi(ocState) });
-		const rOc = rig({
-			pane: makePane("opencode", ["build", "plan"]),
-			opencode: ocApi(ocState),
-			agents: [target],
-		});
+			ocState = { agent: "build" },
+			rOcApi = rig({ agents: [target], opencode: ocApi(ocState) }),
+			rOc = rig({
+				pane: makePane("opencode", ["build", "plan"]),
+				opencode: ocApi(ocState),
+				agents: [target],
+			});
 		await act(rOcApi.c.run(target, "/status"), {
 			result: "ok",
 			detail: expect.stringContaining("A turn is running"),
@@ -483,15 +484,15 @@ describe("controls", () => {
 			"unsupported",
 		);
 
-		const pending: Array<Record<string, unknown>> = [];
-		const rAuth = rig({
-			agents: [aOf("omp", "asked")],
-			extension: (req) => {
-				pending.push(req);
-				return null;
-			},
-		});
-		const read = rAuth.c.modes("omp:asked");
+		const pending: Array<Record<string, unknown>> = [],
+			rAuth = rig({
+				agents: [aOf("omp", "asked")],
+				extension: (req) => {
+					pending.push(req);
+					return null;
+				},
+			}),
+			read = rAuth.c.modes("omp:asked");
 		await Promise.resolve();
 		const requestId = pending[0]!.requestId;
 		expect([
@@ -564,13 +565,13 @@ describe("controls", () => {
 			]);
 		expect(builtinsFor("antigravity", "1.5.26")?.stale).toBe(true);
 
-		const busy = aOf("codex", "test", { status: "busy" });
+		const busy = aOf("codex", "test", { status: "busy" }),
+			cl = aOf("claude", "test"),
+			clPane = makePane("claude", ["default", "plan"]);
 		await act(
 			rig({ agents: [busy], codexReady: true }).c.setMode(busy, "plan"),
 			"busy",
 		);
-		const cl = aOf("claude", "test"),
-			clPane = makePane("claude", ["default", "plan"]);
 		clPane.type("unfinished input");
 		const rc = rig({ agents: [cl], pane: clPane });
 		expect((await rc.c.modes(cl.id)).canSwitch).toBe(false);

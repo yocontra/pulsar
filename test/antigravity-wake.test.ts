@@ -20,15 +20,15 @@ import {
 	writeFakeBin,
 } from "./helpers.ts";
 
-const sessionId = "891ffebd-6d62-42ee-9307-60daffce3c1a";
-const other = "a85919cf-aaf9-4b28-9696-622b10585f75";
-const cleanStop = {
-	terminationReason: "NO_TOOL_CALL",
-	fullyIdle: true,
-	continuationActive: false,
-	executionNum: 0,
-	error: "",
-};
+const sessionId = "891ffebd-6d62-42ee-9307-60daffce3c1a",
+	other = "a85919cf-aaf9-4b28-9696-622b10585f75",
+	cleanStop = {
+		terminationReason: "NO_TOOL_CALL",
+		fullyIdle: true,
+		continuationActive: false,
+		executionNum: 0,
+		error: "",
+	};
 
 function makeConvSummaryDb(dir: string, rows: Array<[string, string]>) {
 	const db = new DatabaseSync(join(dir, "conversation_summaries.db"));
@@ -53,53 +53,53 @@ test.skipIf(process.platform === "win32")(
 		const lock = agyLockPath(home, sessionId),
 			agyRoot = join(home, ".gemini/antigravity-cli"),
 			helper = writeFakeAgentapi(home),
-			calls = join(home, "calls.jsonl");
-		const host = await spawnAgyLockHolder(home, lock);
-		const env = {
-			...process.env,
-			ANTIGRAVITY_LS_ADDRESS: "fixture",
-			ANTIGRAVITY_CONVERSATION_ID: sessionId,
-			ANTIGRAVITY_AGENTAPI_EXE: helper,
-			WAKE_FIXTURE_CALLS: calls,
-		};
-		const unbound = { ANTIGRAVITY_LS_ADDRESS: "" };
-		const hook = (
-			event = "SessionStart",
-			extraEnv: NodeJS.ProcessEnv = unbound,
-			conv = sessionId,
-			inv = 0,
-			data: Record<string, unknown> = {},
-		) =>
-			runAgyHook({
-				env: { ...env, ...extraEnv },
-				payload: {
-					hookEventName: event,
-					conversationId: conv,
-					invocationNum: inv,
-					...data,
-				},
-			});
-		const op = await operator(),
+			calls = join(home, "calls.jsonl"),
+			host = await spawnAgyLockHolder(home, lock),
+			env = {
+				...process.env,
+				ANTIGRAVITY_LS_ADDRESS: "fixture",
+				ANTIGRAVITY_CONVERSATION_ID: sessionId,
+				ANTIGRAVITY_AGENTAPI_EXE: helper,
+				WAKE_FIXTURE_CALLS: calls,
+			},
+			unbound = { ANTIGRAVITY_LS_ADDRESS: "" },
+			hook = (
+				event = "SessionStart",
+				extraEnv: NodeJS.ProcessEnv = unbound,
+				conv = sessionId,
+				inv = 0,
+				data: Record<string, unknown> = {},
+			) =>
+				runAgyHook({
+					env: { ...env, ...extraEnv },
+					payload: {
+						hookEventName: event,
+						conversationId: conv,
+						invocationNum: inv,
+						...data,
+					},
+				}),
+			op = await operator(),
 			bus = new DaemonClient();
 		let mcp: DaemonClient | undefined;
 		try {
 			const reg = registration({
-				nativeHostToken: crypto.randomUUID(),
-				harness: "antigravity",
-				role: "mcp",
-				pid: host.pid,
-				sessionId,
-				cwd: home,
-			});
-			const native = await agentClient(reg);
+					nativeHostToken: crypto.randomUUID(),
+					harness: "antigravity",
+					role: "mcp",
+					pid: host.pid,
+					sessionId,
+					cwd: home,
+				}),
+				native = await agentClient(reg);
 			mcp = native.client;
 			const id = native.agent.id,
-				rcpt = (mId: string) => daemon.service.store.receipt(mId, id);
-			const send = (body: string, priority = "normal", to = `agent:${id}`) =>
-				op.call<{
-					message: { id: string; fromId: string };
-					receipts: Receipt[];
-				}>("send", { to, body, priority });
+				rcpt = (mId: string) => daemon.service.store.receipt(mId, id),
+				send = (body: string, priority = "normal", to = `agent:${id}`) =>
+					op.call<{
+						message: { id: string; fromId: string };
+						receipts: Receipt[];
+					}>("send", { to, body, priority });
 
 			const staged = await send("hook test message"),
 				urgent = await send("immediate hook message", "urgent");
@@ -126,8 +126,8 @@ test.skipIf(process.platform === "win32")(
 			expect(rcpt(late.message.id)?.state).toBe("delivered");
 
 			const boundary = (d = cleanStop) =>
-				hook("Stop", unbound, sessionId, 0, d);
-			const bFyi = await send("quiet fyi", "fyi");
+					hook("Stop", unbound, sessionId, 0, d),
+				bFyi = await send("quiet fyi", "fyi");
 			expect(
 				await boundary({ ...cleanStop, terminationReason: "CANCELLED" }),
 			).toEqual({});
@@ -159,17 +159,17 @@ test.skipIf(process.platform === "win32")(
 			await native.client.call("inbox", { markRead: true });
 
 			const alpha = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-				beta = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-			const childReg = (key: string) => ({
-				...reg,
-				sessionId: key,
-				meta: { nativeRootSessionId: sessionId, nativeToolContext: "1" },
-			});
-			const db = makeConvSummaryDb(agyRoot, [
-				[alpha, sessionId],
-				[beta, sessionId],
-				[other, ""],
-			]);
+				beta = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+				childReg = (key: string) => ({
+					...reg,
+					sessionId: key,
+					meta: { nativeRootSessionId: sessionId, nativeToolContext: "1" },
+				}),
+				db = makeConvSummaryDb(agyRoot, [
+					[alpha, sessionId],
+					[beta, sessionId],
+					[other, ""],
+				]);
 			try {
 				await daemon.service.subagents.refresh(id);
 				const dest = `${id}/sub:${beta}`,
@@ -321,7 +321,6 @@ test.skipIf(process.platform === "win32")(
 				state: "unknown",
 				via: "native-wake",
 			});
-
 			host.close();
 			daemon.service.sessions.wakeFor(id)?.close?.("test disconnect");
 			await until(() => daemon.service.registry.get(id)?.reach === "pull");
@@ -348,8 +347,8 @@ test.skipIf(process.platform === "win32")(
 			origHome = process.env.HOME,
 			origPath = process.env.PATH,
 			lsof = Bun.which("lsof")!,
-			ps = Bun.which("ps")!;
-		const bin = join(home, "bin"),
+			ps = Bun.which("ps")!,
+			bin = join(home, "bin"),
 			calls = join(home, "calls");
 		mkdirSync(bin);
 		writeFakeBin(
@@ -366,15 +365,15 @@ test.skipIf(process.platform === "win32")(
 		process.env.PATH = `${bin}${delimiter}${origPath}`;
 		process.env.PULSAR_PS = join(bin, "ps");
 		const host = await spawnAgyLockHolder(home, agyLockPath(home, sessionId), {
-			interactive: true,
-		});
-		const invoke = () =>
-			host.sendLine({
-				hookEventName: "PreInvocation",
-				invocationNum: 2,
-				conversationId: sessionId,
-			});
-		const op = await operator();
+				interactive: true,
+			}),
+			invoke = () =>
+				host.sendLine({
+					hookEventName: "PreInvocation",
+					invocationNum: 2,
+					conversationId: sessionId,
+				}),
+			op = await operator();
 		let mcp: DaemonClient | undefined;
 		try {
 			const native = await agentClient(
@@ -436,56 +435,55 @@ test.skipIf(process.platform === "win32")(
 		process.env.HOME = home;
 		const directory = join(home, ".gemini/antigravity-cli"),
 			host = await spawnAgyLockHolder(home, agyLockPath(home, sessionId)),
-			clients: DaemonClient[] = [];
-		const child = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-			address = `antigravity:${sessionId}/sub:${child}`;
-		const db = makeConvSummaryDb(directory, [[child, sessionId]]);
+			clients: DaemonClient[] = [],
+			child = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+			address = `antigravity:${sessionId}/sub:${child}`,
+			db = makeConvSummaryDb(directory, [[child, sessionId]]);
 		try {
 			const native = await agentClient(
-				registration({
-					harness: "antigravity",
-					sessionId,
-					pid: host.pid,
-					cwd: home,
-					role: "mcp",
-				}),
-			);
-			clients.push(native.client);
-			const op = await operator();
-			clients.push(op);
-			const { processStart } = await import("../src/processes.ts");
-			const birth = (await processStart(host.pid))!;
-			const connect = async (childId: string, stamp = birth) => {
-				const client = new DaemonClient();
-				clients.push(client);
-				await client.connect(false);
-				const calls: string[] = [];
-				client.on("wake", async (ev) => {
-					const req = ev as { requestId: string; sessionId: string };
-					calls.push(req.sessionId);
-					await client.call("wake_result", {
-						requestId: req.requestId,
-						ok: true,
-						uncertain: false,
-					});
-				});
-				const reply = await client.call<{
-					nativeWake: boolean;
-					agent: { id: string };
-				}>("hello", {
-					protocol: PROTOCOL_VERSION,
-					registration: registration({
+					registration({
 						harness: "antigravity",
-						role: "wake",
+						sessionId,
 						pid: host.pid,
 						cwd: home,
-						sessionId: childId,
-						capabilities: ["wake-children"],
-						meta: { nativeRootSessionId: sessionId, nativeWakeBirth: stamp },
+						role: "mcp",
 					}),
-				});
-				return { client, calls, reply };
-			};
+				),
+				op = await operator();
+			clients.push(native.client, op);
+			const { processStart } = await import("../src/processes.ts"),
+				birth = (await processStart(host.pid))!,
+				connect = async (childId: string, stamp = birth) => {
+					const client = new DaemonClient();
+					clients.push(client);
+					await client.connect(false);
+					const calls: string[] = [];
+					client.on("wake", async (ev) => {
+						const req = ev as { requestId: string; sessionId: string };
+						calls.push(req.sessionId);
+						await client.call("wake_result", {
+							requestId: req.requestId,
+							ok: true,
+							uncertain: false,
+						});
+					});
+					const reply = await client.call<{
+						nativeWake: boolean;
+						agent: { id: string };
+					}>("hello", {
+						protocol: PROTOCOL_VERSION,
+						registration: registration({
+							harness: "antigravity",
+							role: "wake",
+							pid: host.pid,
+							cwd: home,
+							sessionId: childId,
+							capabilities: ["wake-children"],
+							meta: { nativeRootSessionId: sessionId, nativeWakeBirth: stamp },
+						}),
+					});
+					return { client, calls, reply };
+				};
 			await expect(connect(child, "incorrect")).rejects.toThrow("verify");
 			await expect(connect(other)).rejects.toThrow("verify");
 			const relay = await connect(child);
@@ -522,18 +520,18 @@ test.skipIf(process.platform === "win32")(
 			);
 
 			const session2 = "991ffebd-6d62-42ee-9307-60daffce3c1b",
-				helper = writeFakeAgentapi(home, "agentapi-protojson.js");
-			const host2 = await spawnAgyLockHolder(home, agyLockPath(home, session2)),
-				wake = new DaemonClient();
-			const mcp2 = await agentClient(
-				registration({
-					harness: "antigravity",
-					role: "mcp",
-					pid: host2.pid,
-					sessionId: session2,
-					cwd: home,
-				}),
-			);
+				helper = writeFakeAgentapi(home, "agentapi-protojson.js"),
+				host2 = await spawnAgyLockHolder(home, agyLockPath(home, session2)),
+				wake = new DaemonClient(),
+				mcp2 = await agentClient(
+					registration({
+						harness: "antigravity",
+						role: "mcp",
+						pid: host2.pid,
+						sessionId: session2,
+						cwd: home,
+					}),
+				);
 			clients.push(wake, mcp2.client);
 			try {
 				const runProto = (payload: Record<string, unknown>) =>
