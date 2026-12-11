@@ -186,6 +186,10 @@ const modelCache = new StatCache<string | null>(1000);
 let watch: CodexWatch | null = null;
 const orphans = new Map<string, number>();
 const ORPHAN_MS = 10_000;
+export function codexSessionSettings(threadId: string) {
+	return codexWatch().sessionSettings(threadId);
+}
+
 const codexWatch = () => {
 	watch ??= new CodexWatch();
 	return watch;

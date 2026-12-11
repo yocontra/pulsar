@@ -1,6 +1,7 @@
 import { connect, type Socket } from "node:net";
-import { canonicalJson } from "../canonical.ts";
+import { canonicalJson, sha256hex } from "../canonical.ts";
 import { VERSION } from "../version.ts";
+import { elicitationQuestions } from "./acp-questions.ts";
 import { codexQuestions } from "./codex-interactions.ts";
 import {
 	codexControlSocket,
@@ -25,15 +26,99 @@ interface Request {
 interface ReplyData {
 	key: string;
 	itemId: string;
+	generation: number;
+	requestId: Id;
 }
 
 const APPROVAL = "item/commandExecution/requestApproval";
 const PATCH = "item/fileChange/requestApproval";
 const QUESTION = "item/tool/requestUserInput";
-const SHOWN = new Set([
-	"item/permissions/requestApproval",
-	"mcpServer/elicitation/request",
-]);
+const PERMISSIONS = "item/permissions/requestApproval";
+const ELICITATION = "mcpServer/elicitation/request";
+
+type Settings = { mode?: string; policy?: string; nativeYolo?: boolean };
+type Params = Record<string, unknown>;
+
+function object(value: unknown): value is Params {
+	return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function settingsOf(raw: unknown): Settings {
+	if (!object(raw)) return {};
+	const settings: Settings = {};
+	const mode = object(raw.collaborationMode) && raw.collaborationMode.mode;
+	if (typeof mode === "string" && mode) settings.mode = mode;
+	const sandbox = raw.sandboxPolicy ?? raw.sandbox;
+	const type = object(sandbox) && sandbox.type;
+	const approval = raw.approvalPolicy;
+	if (typeof approval === "string" || object(approval)) {
+		const policy = typeof approval === "string" ? approval : "granular";
+		settings.policy =
+			typeof type === "string" ? [policy, type].join(" · ") : policy;
+		if (typeof type === "string")
+			settings.nativeYolo = approval === "never" && type === "dangerFullAccess";
+	}
+	return settings;
+}
+
+function grants(params: Params) {
+	const profile = params.permissions;
+	if (!object(profile)) return null;
+	const { network, fileSystem } = profile;
+	if (
+		(network != null && !object(network)) ||
+		(fileSystem != null && !object(fileSystem))
+	)
+		return null;
+	if (!network && !fileSystem) return null;
+	return { ...(network && { network }), ...(fileSystem && { fileSystem }) };
+}
+
+function elicitationForm(params: Params) {
+	if (
+		!["form", "openai/form", "openaiForm"].includes(String(params.mode)) ||
+		typeof params.message !== "string"
+	)
+		return null;
+	try {
+		return elicitationQuestions({ ...params, mode: "form" } as Parameters<
+			typeof elicitationQuestions
+		>[0]);
+	} catch {
+		return null;
+	}
+}
+
+function elicitationConfirm(params: Params) {
+	if (typeof params.message !== "string") return null;
+	if (
+		params.mode === "url" &&
+		typeof params.url === "string" &&
+		URL.canParse(params.url) &&
+		new URL(params.url).protocol === "https:"
+	)
+		return `${params.message}\n${params.url}`;
+	const schema = params.requestedSchema;
+	if (
+		params.mode === "form" &&
+		object(schema) &&
+		schema.type === "object" &&
+		object(schema.properties) &&
+		!Object.keys(schema.properties).length &&
+		(!schema.required ||
+			(Array.isArray(schema.required) && !schema.required.length))
+	)
+		return params.message;
+	return null;
+}
+
+function offered(params: Params, choice: string) {
+	return (
+		params.availableDecisions == null ||
+		(Array.isArray(params.availableDecisions) &&
+			params.availableDecisions.includes(choice))
+	);
+}
 
 const MAX_MISSES = 2;
 const RESOLVED_MS = 5000;
@@ -99,6 +184,40 @@ function commandSessionRules(params: Record<string, unknown>): string[] | null {
 	return rules;
 }
 
+// A restricted callback can omit one-time approval altogether. Surface only
+// the choices supplied by this request, including any proposed policy change.
+function commandChoices(params: Params) {
+	if (!Array.isArray(params.availableDecisions) || offered(params, "accept"))
+		return null;
+	const rules = commandSessionRules(params);
+	const choices = params.availableDecisions.flatMap((decision, index) => {
+		let name: string;
+		let kind = "allow_always";
+		if (decision === "acceptForSession" && rules)
+			name = `Allow for session — ${rules.join(", ")}`;
+		else if (decision === "decline" || decision === "cancel") {
+			name = decision === "decline" ? "Decline" : "Cancel turn";
+			kind = "reject_once";
+		} else if (
+			object(decision) &&
+			(object(decision.acceptWithExecpolicyAmendment) ||
+				object(decision.applyNetworkPolicyAmendment))
+		) {
+			name = `Change policy — ${canonicalJson(decision)}`;
+		} else return [];
+		if (name.length > 480) return [];
+		return [
+			{
+				optionId: String(index),
+				name: `${index + 1}. ${name}`,
+				kind,
+				decision,
+			},
+		];
+	});
+	return choices.length ? choices : null;
+}
+
 export function codexPrompt(
 	method: string,
 	params: Record<string, unknown>,
@@ -108,16 +227,44 @@ export function codexPrompt(
 		const command = text(params.command);
 		const input = {
 			...(command ? { command } : {}),
+			...(params.kind && params.kind !== "command"
+				? { kind: params.kind }
+				: {}),
+			...(params.environmentId ? { environmentId: params.environmentId } : {}),
+			...(params.networkApprovalContext
+				? { networkApprovalContext: params.networkApprovalContext }
+				: {}),
+			...(params.additionalPermissions
+				? { additionalPermissions: params.additionalPermissions }
+				: {}),
 			...(text(params.cwd) ? { cwd: text(params.cwd) } : {}),
 			...(text(params.reason) ? { reason: text(params.reason) } : {}),
 		};
+		const choices = commandChoices(params);
+		if (choices)
+			return {
+				kind: "select",
+				tool: "exec",
+				input: { ...input, acpPermissionOptions: choices },
+				prompt: {
+					kind: "select",
+					title: "Choose a Codex decision",
+					options: choices.map(({ name }) => ({ label: name })),
+				},
+				sessionRules: null,
+			};
 		return {
 			kind: "permission",
 			tool: "exec",
 			input,
 			prompt: null,
 			sessionRules: commandSessionRules(params),
-			...(params.kind && params.kind !== "command" ? { readOnly: true } : {}),
+			...(!offered(params, "accept") ||
+			!["command", "humanCommand", "writeStdin"].includes(
+				String(params.kind ?? "command"),
+			)
+				? { readOnly: true }
+				: {}),
 		};
 	}
 	if (method === PATCH)
@@ -131,7 +278,9 @@ export function codexPrompt(
 					: {}),
 			},
 			prompt: null,
-			sessionRules: null,
+			sessionRules: text(params.grantRoot)
+				? [`Write under ${params.grantRoot}`]
+				: null,
 		};
 	if (method === QUESTION) {
 		const prompt = codexQuestions(params.questions);
@@ -145,15 +294,41 @@ export function codexPrompt(
 				}
 			: null;
 	}
-	if (SHOWN.has(method))
+	if (method === PERMISSIONS) {
+		const permissions = grants(params);
 		return {
 			kind: "permission",
-			tool: method.split("/")[1] ?? method,
-			input: text(params.reason) ? { reason: text(params.reason) } : {},
+			tool: "request_permissions",
+			input: {
+				scope: "turn",
+				permissions,
+				...(params.environmentId
+					? { environmentId: params.environmentId }
+					: {}),
+				...(text(params.cwd) ? { cwd: params.cwd } : {}),
+				...(text(params.reason) ? { reason: params.reason } : {}),
+			},
 			prompt: null,
-			sessionRules: null,
-			readOnly: true,
+			sessionRules: permissions ? [canonicalJson(permissions)] : null,
+			...(!permissions ? { readOnly: true } : {}),
 		};
+	}
+	if (method === ELICITATION) {
+		const form = elicitationForm(params);
+		const message = elicitationConfirm(params);
+		const title = text(params.serverName) ?? "MCP server";
+		const prompt =
+			form?.prompt ??
+			(message ? { kind: "confirm" as const, title, message } : null);
+		return {
+			kind: prompt?.kind ?? "question",
+			tool: title,
+			input: { mode: params.mode ?? "form" },
+			prompt,
+			sessionRules: null,
+			...(!prompt ? { readOnly: true } : {}),
+		};
+	}
 	return null;
 }
 
@@ -163,15 +338,61 @@ export function codexResult(
 	params: Record<string, unknown> = {},
 ): unknown | null {
 	if (method === APPROVAL || method === PATCH) {
-		if (r.decision === "allow-once") return { decision: "accept" };
+		if (method === APPROVAL && r.answer?.kind === "select") {
+			const value = r.answer.value;
+			const selected = commandChoices(params)?.find(
+				(choice) => choice.name === value,
+			);
+			return selected ? { decision: selected.decision } : null;
+		}
+		if (r.decision === "allow-once" && offered(params, "accept"))
+			return { decision: "accept" };
+		if (
+			method === PATCH &&
+			r.decision === "allow-session" &&
+			typeof params.grantRoot === "string" &&
+			params.grantRoot
+		)
+			return { decision: "acceptForSession" };
 		if (
 			r.decision === "allow-session" &&
 			method === APPROVAL &&
 			commandSessionRules(params)
 		)
 			return { decision: "acceptForSession" };
-		if (r.decision === "deny") return { decision: "decline" };
+		if (r.decision === "deny") {
+			if (offered(params, "decline")) return { decision: "decline" };
+			if (offered(params, "cancel")) return { decision: "cancel" };
+		}
 		return null;
+	}
+	if (method === PERMISSIONS) {
+		if (r.decision === "deny") return { permissions: {}, scope: "turn" };
+		const permissions = grants(params);
+		if (
+			!permissions ||
+			(r.decision !== "allow-once" && r.decision !== "allow-session")
+		)
+			return null;
+		return {
+			permissions,
+			scope: r.decision === "allow-session" ? "session" : "turn",
+		};
+	}
+	if (method === ELICITATION) {
+		const decline = { action: "decline", content: null, _meta: null };
+		if (r.decision === "deny" || r.answer?.kind === "cancel") return decline;
+		if (r.answer?.kind === "confirm" && elicitationConfirm(params))
+			return r.answer.confirmed
+				? {
+						action: "accept",
+						content: params.mode === "url" ? null : {},
+						_meta: null,
+					}
+				: decline;
+		if (r.answer?.kind !== "question") return null;
+		const content = elicitationForm(params)?.answer(r.answer.answers);
+		return content ? { action: "accept", content, _meta: null } : null;
 	}
 	if (method === QUESTION) {
 		if (r.answer?.kind === "question")
@@ -197,9 +418,10 @@ export class CodexWatch {
 	private nextId = 1;
 	private calls = new Map<Id, (msg: Record<string, unknown>) => void>();
 	private subscribed = new Set<string>();
+	private settings = new Map<string, Settings>();
 	private resumeQueue = new Set<string>();
 	private requests = new Map<string, Request>();
-	private resolved = new Map<string, () => void>();
+	private resolved = new Map<string, (confirmed: boolean) => void>();
 	private readonly socketPath: () => string;
 	private readonly timeoutMs: number;
 	private readonly now: () => number;
@@ -218,6 +440,11 @@ export class CodexWatch {
 
 	get connected(): boolean {
 		return this.sock !== null;
+	}
+
+	sessionSettings(threadId: string) {
+		const settings = this.settings.get(threadId);
+		return { ...settings, connected: this.connected && settings !== undefined };
 	}
 
 	covers(threadId: string): boolean {
@@ -256,7 +483,12 @@ export class CodexWatch {
 			this.resumeQueue.delete(t);
 			this.subscribed.add(t);
 			try {
-				await this.call("thread/resume", { threadId: t, excludeTurns: true });
+				const snapshot = await this.call("thread/resume", {
+					threadId: t,
+					excludeTurns: true,
+				});
+				if (this.subscribed.has(t) && !this.settings.has(t))
+					this.settings.set(t, settingsOf(snapshot));
 			} catch {
 				this.subscribed.delete(t);
 				this.dropThread(t);
@@ -279,7 +511,12 @@ export class CodexWatch {
 			if (r.threadId !== threadId) continue;
 			const p = codexPrompt(r.method, r.params);
 			if (!p) continue;
-			const data: ReplyData = { key: r.key, itemId: itemOf(r.params) };
+			const data: ReplyData = {
+				key: r.key,
+				itemId: itemOf(r.params),
+				generation: r.gen,
+				requestId: r.id,
+			};
 			out.push({ ...p, key: r.key, data });
 		}
 		return out;
@@ -292,6 +529,9 @@ export class CodexWatch {
 			!req ||
 			!data ||
 			req.gen !== this.gen ||
+			req.gen !== data.generation ||
+			req.id !== data.requestId ||
+			this.resolved.has(req.key) ||
 			!this.sock ||
 			itemOf(req.params) !== data.itemId
 		)
@@ -301,14 +541,15 @@ export class CodexWatch {
 			!current ||
 			current.readOnly ||
 			req.threadId !== p.sessionId ||
-			req.key !== p.key
+			req.key !== p.key ||
+			canonicalJson(p.input) !== canonicalJson(current.input) ||
+			canonicalJson(p.prompt) !== canonicalJson(current.prompt)
 		)
 			return false;
 		if (
 			r.decision === "allow-session" &&
 			(!p.sessionRules ||
-				canonicalJson(p.sessionRules) !== canonicalJson(current.sessionRules) ||
-				canonicalJson(p.input) !== canonicalJson(current.input))
+				canonicalJson(p.sessionRules) !== canonicalJson(current.sessionRules))
 		)
 			return false;
 		const result = codexResult(req.method, r, req.params);
@@ -319,9 +560,9 @@ export class CodexWatch {
 				resolve(false);
 			}, RESOLVED_MS);
 			timer.unref();
-			this.resolved.set(req.key, () => {
+			this.resolved.set(req.key, (confirmed) => {
 				clearTimeout(timer);
-				resolve(true);
+				resolve(confirmed);
 			});
 		});
 		this.send({ jsonrpc: "2.0", id: req.id, result });
@@ -330,7 +571,7 @@ export class CodexWatch {
 
 	close() {
 		this.sock?.destroy();
-		this.sock = null;
+		this.lost();
 	}
 
 	private age() {
@@ -340,6 +581,7 @@ export class CodexWatch {
 	}
 
 	private dropThread(threadId: string) {
+		this.settings.delete(threadId);
 		for (const [key, r] of this.requests)
 			if (r.threadId === threadId) this.requests.delete(key);
 	}
@@ -415,6 +657,9 @@ export class CodexWatch {
 	private lost() {
 		this.sock = null;
 		this.subscribed.clear();
+		this.settings.clear();
+		for (const finish of this.resolved.values()) finish(false);
+		this.resolved.clear();
 		for (const c of this.calls.values())
 			c({ error: { message: "codex app-server closed" } });
 		this.calls.clear();
@@ -428,7 +673,12 @@ export class CodexWatch {
 				typeof params.threadId === "string" ? params.threadId : null;
 			if (!threadId || !this.subscribed.has(threadId)) return;
 			if (!codexPrompt(method, params)) return;
-			const key = `${threadId}:${method}:${itemOf(params)}`;
+			if (typeof msg.id !== "number" && typeof msg.id !== "string") return;
+			// Relay IDs keep only the first 64 alphanumeric characters.
+			const identity = sha256hex(
+				canonicalJson([threadId, method, msg.id, itemOf(params)]),
+			);
+			const key = `${identity}:${itemOf(params)}`;
 			this.requests.set(key, {
 				id: msg.id as Id,
 				method,
@@ -438,6 +688,16 @@ export class CodexWatch {
 				gen: this.gen,
 				misses: 0,
 			});
+			return;
+		}
+		if (method === "thread/settings/updated" && object(msg.params)) {
+			const { threadId, threadSettings } = msg.params;
+			if (
+				typeof threadId === "string" &&
+				this.subscribed.has(threadId) &&
+				object(threadSettings)
+			)
+				this.settings.set(threadId, settingsOf(threadSettings));
 			return;
 		}
 		if (method === "serverRequest/resolved") {
@@ -452,7 +712,7 @@ export class CodexWatch {
 					r.gen === this.gen
 				) {
 					this.requests.delete(key);
-					this.resolved.get(key)?.();
+					this.resolved.get(key)?.(true);
 					this.resolved.delete(key);
 				}
 			return;

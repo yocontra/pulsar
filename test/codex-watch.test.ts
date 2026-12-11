@@ -126,7 +126,7 @@ describe("Codex prompts answered from the app", () => {
 		]);
 	});
 
-	test("questions, TUI-answered dismissal, read-only requests & drop-reconnect replay", async () => {
+	test("questions, TUI-answered dismissal, stdin requests & drop-reconnect replay", async () => {
 		const f = await fake(),
 			w = watchOn(f);
 		f.loaded.add(T1);
@@ -193,7 +193,7 @@ describe("Codex prompts answered from the app", () => {
 		expect([
 			w.prompts(T1).map((p) => [p.tool, p.readOnly]),
 			f.answers.length,
-		]).toEqual([[["exec", true]], 1]);
+		]).toEqual([[["exec", undefined]], 1]);
 
 		const f2 = await fake(),
 			w2 = watchOn(f2);
@@ -204,7 +204,8 @@ describe("Codex prompts answered from the app", () => {
 			exec(T1, "call_r"),
 		);
 		await until(() => w2.prompts(T1).length > 0);
-		const key = w2.prompts(T1)[0]!.key;
+		const stale = w2.prompts(T1)[0]!;
+		const key = stale.key;
 		f2.dropClients();
 		while (w2.connected) await tick(5);
 		expect([
@@ -216,6 +217,7 @@ describe("Codex prompts answered from the app", () => {
 		await until(() => w2.connected);
 		await tick(50);
 		const [pr] = w2.prompts(T1);
+		expect(await w2.reply({ ...stale, sessionId: T1 }, ALLOW)).toBe(false);
 		expect([
 			pr!.key,
 			await w2.reply({ ...pr!, sessionId: T1 }, ALLOW),
@@ -356,4 +358,135 @@ test("decision mappings & driver live vs rollout read-only prompts", async () =>
 		true,
 		1,
 	]);
+});
+
+test("Codex reports independent live policy and mode for each subscribed thread", async () => {
+	const f = await fake(),
+		w = watchOn(f);
+	f.loaded.add(T1);
+	f.loaded.add(T2);
+	f.settings.set(T1, {
+		collaborationMode: { mode: "plan" },
+		approvalPolicy: "never",
+		sandbox: { type: "dangerFullAccess" },
+	});
+	f.settings.set(T2, {
+		collaborationMode: { mode: "default" },
+		approvalPolicy: "never",
+		sandbox: { type: "workspaceWrite" },
+	});
+	await w.sync([T1, T2]);
+	expect(w.sessionSettings(T1)).toMatchObject({
+		mode: "plan",
+		nativeYolo: true,
+		connected: true,
+	});
+	expect(w.sessionSettings(T2)).toMatchObject({
+		mode: "default",
+		nativeYolo: false,
+		connected: true,
+	});
+	f.updateSettings(T1, {
+		collaborationMode: { mode: "default" },
+		approvalPolicy: "on-request",
+		sandboxPolicy: { type: "workspaceWrite" },
+	});
+	await until(() => w.sessionSettings(T1).nativeYolo === false);
+	expect(w.sessionSettings(T1).mode).toBe("default");
+	expect(w.sessionSettings(T2).policy).toBe("never · workspaceWrite");
+	await w.sync([T2]);
+	expect(w.sessionSettings(T1)).toEqual({ connected: false });
+	f.dropClients();
+	await until(() => !w.connected);
+	expect(w.sessionSettings(T2)).toEqual({ connected: false });
+});
+
+test("Codex scopes grants exactly and routes concurrent MCP forms without item IDs", async () => {
+	const f = await fake(),
+		w = watchOn(f);
+	f.loaded.add(T1);
+	await w.sync([T1]);
+	const method = "item/permissions/requestApproval";
+	const permissions = { network: { enabled: true }, fileSystem: null };
+	const params = { threadId: T1, turnId: "turn", permissions, itemId: "grant" };
+	const id = f.request(method, params);
+	await until(() => w.prompts(T1).length === 1);
+	const grant = { ...w.prompts(T1)[0]!, sessionId: T1 };
+	expect(grant.input).toEqual({
+		scope: "turn",
+		permissions: { network: { enabled: true } },
+	});
+	expect(await w.reply({ ...grant, input: {} }, ALLOW)).toBe(false);
+	const pending = w.reply(grant, ALLOW);
+	expect(await w.reply(grant, SESSION)).toBe(false);
+	expect(await pending).toBe(true);
+	expect(f.answers).toEqual([
+		{
+			id,
+			result: { scope: "turn", permissions: { network: { enabled: true } } },
+		},
+	]);
+	expect(codexResult(method, SESSION, params)).toEqual({
+		scope: "session",
+		permissions: { network: { enabled: true } },
+	});
+	expect(codexResult(method, { ...ALLOW, decision: "deny" }, params)).toEqual({
+		scope: "turn",
+		permissions: {},
+	});
+	const form = {
+		threadId: T1,
+		mode: "form",
+		serverName: "calendar",
+		message: "How many?",
+		requestedSchema: {
+			type: "object",
+			properties: { count: { type: "integer" } },
+			required: ["count"],
+		},
+	};
+	const first = f.request("mcpServer/elicitation/request", form);
+	const second = f.request("mcpServer/elicitation/request", form);
+	await until(() => w.prompts(T1).length === 2);
+	const [a, b] = w.prompts(T1);
+	expect(a!.kind).toBe("question");
+	expect(
+		await w.reply(
+			{ ...b!, sessionId: T1 },
+			{
+				decision: "answer",
+				answer: { kind: "question", answers: { count: ["3"] } },
+				note: null,
+			},
+		),
+	).toBe(true);
+	expect(
+		await w.reply(
+			{ ...a!, sessionId: T1 },
+			{ decision: "answer", answer: { kind: "cancel" }, note: null },
+		),
+	).toBe(true);
+	expect(f.answers.slice(1)).toEqual([
+		{
+			id: second,
+			result: { action: "accept", content: { count: 3 }, _meta: null },
+		},
+		{ id: first, result: { action: "decline", content: null, _meta: null } },
+	]);
+});
+
+test("Codex rejects unavailable command choices and maps cancellation", () => {
+	const method = "item/commandExecution/requestApproval";
+	const params = {
+		...exec(T1, "stdin"),
+		kind: "writeStdin",
+		availableDecisions: ["accept", "cancel"],
+	};
+	expect(codexResult(method, SESSION, params)).toBeNull();
+	expect(codexResult(method, { ...ALLOW, decision: "deny" }, params)).toEqual({
+		decision: "cancel",
+	});
+	expect(
+		codexResult(method, ALLOW, { availableDecisions: ["acceptForSession"] }),
+	).toBeNull();
 });

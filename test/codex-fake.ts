@@ -41,6 +41,7 @@ export class FakeCodex {
 	readonly calls: { method: string; params: Msg }[] = [];
 	readonly answers: { id: unknown; result: unknown }[] = [];
 	loaded = new Set<string>();
+	settings = new Map<string, Msg>();
 	unresumable = new Set<string>();
 	private pending: Pending[] = [];
 	private conns = new Set<Conn>();
@@ -80,6 +81,15 @@ export class FakeCodex {
 		return p.id;
 	}
 
+	updateSettings(threadId: string, threadSettings: Msg) {
+		for (const c of this.conns)
+			if (c.threads.has(threadId))
+				c.send({
+					jsonrpc: "2.0",
+					method: "thread/settings/updated",
+					params: { threadId, threadSettings },
+				});
+	}
 	answerElsewhere(id: number) {
 		this.resolve(id, { decision: "accept" }, false);
 	}
@@ -178,7 +188,7 @@ export class FakeCodex {
 				if (!this.loaded.has(t) || this.unresumable.has(t))
 					return fail(`no rollout found for thread id ${t}`);
 				c.threads.add(t);
-				ok({ thread: { id: t } });
+				ok({ thread: { id: t }, ...this.settings.get(t) });
 				for (const p of this.pending)
 					if (p.params.threadId === t)
 						c.send({
