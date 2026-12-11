@@ -16,11 +16,11 @@ const context = (key: string): OmpChildContext => ({
 });
 
 function fixture(key: string, supported = true, identified = true) {
-	const calls: { method: string; params: unknown }[] = [];
-	const tools = new Map<string, OmpChildTool>();
-	const received: { content: string; deliverAs: string }[] = [];
-	const events = new Map<string, (data: unknown) => void>();
-	const closed = new Set<() => void>();
+	const calls: { method: string; params: unknown }[] = [],
+		tools = new Map<string, OmpChildTool>(),
+		received: { content: string; deliverAs: string }[] = [];
+	const events = new Map<string, (data: unknown) => void>(),
+		closed = new Set<() => void>();
 	const agent = {
 		id: identified
 			? `omp:root/sub:${ompChildKey(`session-${key}`)}`
@@ -59,20 +59,19 @@ function fixture(key: string, supported = true, identified = true) {
 			for (const fn of closed) fn();
 		},
 	};
+	const type = {
+		Object: (p: unknown) => p,
+		String: () => ({ type: "string" }),
+		Integer: () => ({ type: "integer" }),
+		Boolean: () => ({ type: "boolean" }),
+		Literal: (v: unknown) => v,
+		Union: (v: unknown) => v,
+		Optional: (v: unknown) => v,
+		Array: (i: unknown) => [i],
+	};
 	const child = ompChildMessaging(
 		{
-			typebox: {
-				Type: {
-					Object: (p) => p,
-					String: () => ({ type: "string" }),
-					Integer: () => ({ type: "integer" }),
-					Boolean: () => ({ type: "boolean" }),
-					Literal: (v) => v,
-					Union: (v) => v,
-					Optional: (v) => v,
-					Array: (i) => [i],
-				},
-			},
+			typebox: { Type: type as never },
 			registerTool: (t) => tools.set(t.name, t),
 			getAllTools: () => [{ name: "alias", mcpServerName: "pulsar" }],
 			async sendMessage(message, options) {
@@ -106,9 +105,9 @@ function fixture(key: string, supported = true, identified = true) {
 
 test("Stop and mode controls respect bound OMP child & reject stale/reused contexts", async () => {
 	const f = fixture("A");
-	let aborted = 0;
-	let idle = false;
-	let immediate = false;
+	let aborted = 0,
+		idle = false,
+		immediate = false;
 	const child = {
 		...context("A"),
 		isIdle: () => idle,

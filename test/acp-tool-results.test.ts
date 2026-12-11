@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 import { acpTranscriptUpdate } from "../src/harnesses/acp-content.ts";
 import { AcpToolResults } from "../src/harnesses/acp-tool-results.ts";
 
-for (const child of [false, true]) {
-	test(`ACP ${child ? "child" : "parent"} diffs, late args & field replacement`, () => {
+test.each([false, true])(
+	"ACP diffs, late args & field replacement (child=%p)",
+	(child) => {
 		const tools = new AcpToolResults(1000);
 		const first = tools.apply(
 			{
@@ -116,9 +117,12 @@ for (const child of [false, true]) {
 		expect(changed("delete", "old\n", null)).toEqual([
 			{ path: "file", status: "deleted", patch: "@@ -1,1 +0,0 @@\n-old\n" },
 		]);
-		expect(changed("delete", "old\n", "")?.[0]?.status).toBe("deleted");
-		expect(changed("edit", "same", "same")).toEqual([]);
-		expect(changed("read", "before", "after")).toBeUndefined();
+		expect([
+			changed("delete", "old\n", "")?.[0]?.status,
+			changed("edit", "same", "same"),
+			changed("read", "before", "after"),
+		]).toEqual(["deleted", [], undefined]);
+
 		for (const status of ["completed", "failed"] as const) {
 			tools.apply(
 				{ ...base, kind: "edit", content: [snapshot] },
@@ -132,8 +136,8 @@ for (const child of [false, true]) {
 					?.edits,
 			).toBeUndefined();
 		}
-	});
-}
+	},
+);
 
 test("execute results, arg caps, media replacement/budget, long IDs & null patch scope", () => {
 	const tools = new AcpToolResults(1000);
@@ -277,8 +281,8 @@ test("execute results, arg caps, media replacement/budget, long IDs & null patch
 		JSON.stringify(block).includes("/private/"),
 	]).toEqual([false, false]);
 
-	const longTools = new AcpToolResults(4096);
-	const [idA, idB] = [`${"q".repeat(500)}A`, `${"q".repeat(500)}B`];
+	const longTools = new AcpToolResults(4096),
+		[idA, idB] = [`${"q".repeat(500)}A`, `${"q".repeat(500)}B`];
 	for (const [id, path] of [
 		[idA, "one"],
 		[idB, "two"],

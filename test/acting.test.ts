@@ -15,7 +15,6 @@ import { errorCodeOf as code, until } from "./helpers.ts";
 import type { SoftAuthenticator } from "./webauthn.ts";
 
 setDefaultTimeout(20_000);
-
 const {
 	OWNER,
 	USER,
@@ -52,12 +51,11 @@ const auditOps = (n: Node, op: string) =>
 		.prepare("SELECT principal, ok, detail FROM audit WHERE op = ? ORDER BY id")
 		.all(op) as { principal: string; ok: number; detail: string | null }[];
 
-let home: Node;
-let relay: Node;
-let homeAgent: string;
-let relayAgent: string;
-let phone: SoftAuthenticator;
-
+let home: Node,
+	relay: Node,
+	homeAgent: string,
+	relayAgent: string,
+	phone: SoftAuthenticator;
 beforeAll(async () => {
 	tailnet.add("phone");
 	home = await startNode("home");
@@ -78,8 +76,8 @@ beforeAll(async () => {
 afterAll(stopAll);
 
 test("local acting enforces passkey session, ACLs, machine targets, missing/failing ops & audit", async () => {
-	const acting = relay.service.acting;
-	const target = { agent: relayAgent };
+	const acting = relay.service.acting,
+		target = { agent: relayAgent };
 	expect(await code(acting.run(USER, "git.commit", target, { m: 1 }))).toBe(
 		"session_required",
 	);
@@ -103,7 +101,6 @@ test("local acting enforces passkey session, ACLs, machine targets, missing/fail
 		expect(await code(acting.run(p, "git.commit", target, {}))).toBe(
 			"forbidden",
 		);
-
 	for (const machine of [null, relay.service.machineId, "relay"]) {
 		await acting.run(VERIFIED, "agents.launch", { machine }, { cwd: "/w" });
 		expect(calls.get("relay")!.at(-1)).toEqual({
@@ -112,7 +109,6 @@ test("local acting enforces passkey session, ACLs, machine targets, missing/fail
 			params: { cwd: "/w" },
 		});
 	}
-
 	expect(await code(acting.run(VERIFIED, "git.push", target, {}))).toBe(
 		"unsupported",
 	);
@@ -169,11 +165,10 @@ describe("cross-node acting & WebAuthn proofs", () => {
 			params,
 		});
 		const relayed = auditOps(home, "git.commit.relayed").at(-1)!;
-		expect(relayed.principal).toBe(`human:${OWNER}@phone`);
-		expect(JSON.parse(relayed.detail!)).toEqual({
-			device: "iPhone",
-			via: "relay",
-		});
+		expect([relayed.principal, JSON.parse(relayed.detail!)]).toEqual([
+			`human:${OWNER}@phone`,
+			{ device: "iPhone", via: "relay" },
+		]);
 		expect(auditOps(home, "git.commit").at(-1)).toMatchObject({ ok: 1 });
 
 		const mAssert = await sign("agents.launch", { machine: "home" }, { h: 1 });
@@ -226,33 +221,34 @@ describe("cross-node acting & WebAuthn proofs", () => {
 		);
 		try {
 			const rep = await relay.service.hostedTasks(USER);
-			expect(rep.tasks).toHaveLength(1);
-			expect(rep.tasks[0]?.sources).toEqual([
-				{ machineId: relay.service.machineId, state: "reachable" },
-				{ machineId: home.service.machineId, state: "reachable" },
+			expect([rep.tasks.length, rep.tasks[0]?.sources]).toEqual([
+				1,
+				[
+					{ machineId: relay.service.machineId, state: "reachable" },
+					{ machineId: home.service.machineId, state: "reachable" },
+				],
 			]);
-			const hTarget = { machine: home.service.machineId };
-			const hParams = {
-				provider: "copilot",
-				action: "create",
-				repo: "example/repo",
-				prompt: "Synthetic task",
-				nonce: crypto.randomUUID(),
-			};
-			const hAssert = await sign("hosted.write", hTarget, hParams);
+			const hTarget = { machine: home.service.machineId },
+				hParams = {
+					provider: "copilot",
+					action: "create",
+					repo: "example/repo",
+					prompt: "Synthetic task",
+					nonce: crypto.randomUUID(),
+				};
 			expect(
 				await relay.service.acting.run(
 					USER,
 					"hosted.write",
 					hTarget,
 					hParams,
-					hAssert,
+					await sign("hosted.write", hTarget, hParams),
 				),
 			).toEqual({ state: "accepted", id: "cloud-2" });
-			expect(writesOnHome).toBe(1);
-			expect(auditOps(home, "hosted.write.relayed").at(-1)).toMatchObject({
-				ok: 1,
-			});
+			expect([
+				writesOnHome,
+				auditOps(home, "hosted.write.relayed").at(-1)?.ok,
+			]).toEqual([1, 1]);
 		} finally {
 			homeRead.mockRestore();
 			relayRead.mockRestore();
@@ -267,10 +263,10 @@ describe("cross-node acting & WebAuthn proofs", () => {
 				params: { message: "x" },
 			}),
 		});
-		expect(res.status).toBe(200);
-		expect(
+		expect([
+			res.status,
 			typeof ((await res.json()) as { challenge?: string }).challenge,
-		).toBe("string");
+		]).toEqual([200, "string"]);
 		expect(
 			(
 				await rawApi("relay", "/acting/options", {
@@ -309,17 +305,19 @@ describe("cross-node acting & WebAuthn proofs", () => {
 		expect(
 			await run("git.commit", { agent: address() }, { message: "evil" }, a1),
 		).toBe("bad_assertion");
-		const a2 = await sign("agents.launch", { machine: "home" }, {});
-		expect(await run("git.commit", { agent: address() }, {}, a2)).toBe(
-			"bad_assertion",
-		);
+		expect(
+			await run(
+				"git.commit",
+				{ agent: address() },
+				{},
+				await sign("agents.launch", { machine: "home" }, {}),
+			),
+		).toBe("bad_assertion");
 		const a3 = await sign("git.commit", { agent: address() }, { n: 1 });
-		expect(await run("git.commit", { agent: address() }, { n: 1 }, a3)).toBe(
-			"ok",
-		);
-		expect(await run("git.commit", { agent: address() }, { n: 1 }, a3)).toBe(
-			"bad_assertion",
-		);
+		expect([
+			await run("git.commit", { agent: address() }, { n: 1 }, a3),
+			await run("git.commit", { agent: address() }, { n: 1 }, a3),
+		]).toEqual(["ok", "bad_assertion"]);
 		expect(calls.get("home")!.length).toBe(before + 1);
 
 		const peer = relay.fed.state.peers.get(home.service.machineId)!;
@@ -366,7 +364,6 @@ describe("cross-node acting & WebAuthn proofs", () => {
 			)[0],
 		).toMatchObject({ ok: false, code: "bad_request" });
 		expect(calls.get("home")!.length).toBe(before + 1);
-
 		expect(actDigest({ a: 1, b: [2, { c: 3, d: 4 }] })).toBe(
 			actDigest({ b: [2, { d: 4, c: 3 }], a: 1 }),
 		);

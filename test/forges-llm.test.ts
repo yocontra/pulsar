@@ -64,8 +64,8 @@ afterAll(() => {
 });
 
 test("mergeBranchOrPr squash-merges worktree, merges cleanly & enforces removeWorktree guards", async () => {
-	const repo1 = gitRepo();
-	const wt1 = join(tmpFolder(), "wt-feat");
+	const repo1 = gitRepo(),
+		wt1 = join(tmpFolder(), "wt-feat");
 	g(repo1, "worktree", "add", "-b", "feat/squash-me", wt1, "main");
 	writeFileSync(join(wt1, "feature.ts"), "export const ok = true;\n");
 	g(wt1, "add", "feature.ts");
@@ -91,8 +91,8 @@ test("mergeBranchOrPr squash-merges worktree, merges cleanly & enforces removeWo
 		g(repo1, "branch", "--list", "feat/squash-me").trim(),
 	]).toEqual([false, "export const ok = true;\n", ""]);
 
-	const repo2 = gitRepo();
-	const wt2 = join(tmpFolder(), "wt-dirty");
+	const repo2 = gitRepo(),
+		wt2 = join(tmpFolder(), "wt-dirty");
 	g(repo2, "worktree", "add", "-b", "feat/merge-me", wt2, "main");
 	writeFileSync(join(wt2, "a.ts"), "export const a = 1;\n");
 	g(wt2, "add", "a.ts");
@@ -111,11 +111,7 @@ test("mergeBranchOrPr squash-merges worktree, merges cleanly & enforces removeWo
 			deleteBranch: true,
 			removeWorktree: false,
 		}),
-	).toMatchObject({
-		ok: true,
-		branchDeleted: false,
-		worktreeRemoved: false,
-	});
+	).toMatchObject({ ok: true, branchDeleted: false, worktreeRemoved: false });
 	expect([existsSync(wt2), readFileSync(join(repo2, "a.ts"), "utf8")]).toEqual([
 		true,
 		"export const a = 1;\n",
@@ -138,17 +134,15 @@ test("LLM suggestions fall back heuristically, store 0600 masked config & call O
 	g(repo, "checkout", "-q", "-b", "fix/123-auth-race");
 	writeFileSync(join(repo, "auth.ts"), "export const fixed = true;\n");
 
-	const hCommit = await suggestGitText(repo, { kind: "commit" });
-	expect([hCommit.source, Boolean(hCommit.message)]).toEqual([
-		"heuristic",
-		true,
-	]);
-	const hPr = await suggestGitText(repo, { kind: "pr" });
-	expect([hPr.source, Boolean(hPr.title), Boolean(hPr.body)]).toEqual([
-		"heuristic",
-		true,
-		true,
-	]);
+	const hCommit = await suggestGitText(repo, { kind: "commit" }),
+		hPr = await suggestGitText(repo, { kind: "pr" });
+	expect([
+		hCommit.source,
+		Boolean(hCommit.message),
+		hPr.source,
+		Boolean(hPr.title),
+		Boolean(hPr.body),
+	]).toEqual(["heuristic", true, "heuristic", true, true]);
 
 	const status = await saveLlmConfig({
 		baseUrl: "https://llm.example.test/v1",
@@ -160,9 +154,11 @@ test("LLM suggestions fall back heuristically, store 0600 masked config & call O
 		source: "file",
 		model: "fast-model",
 	});
-	expect((status as unknown as { apiKey?: string }).apiKey).toBeUndefined();
-	expect(statSync(join(stateDir(), "llm.json")).mode & 0o777).toBe(0o600);
-	expect(await getLlmStatus()).toEqual(status);
+	expect([
+		(status as unknown as { apiKey?: string }).apiKey,
+		statSync(join(stateDir(), "llm.json")).mode & 0o777,
+		await getLlmStatus(),
+	]).toEqual([undefined, 0o600, status]);
 
 	const llmPr = await suggestGitText(
 		repo,
@@ -182,10 +178,7 @@ test("LLM suggestions fall back heuristically, store 0600 masked config & call O
 							},
 						],
 					}),
-					{
-						status: 200,
-						headers: { "Content-Type": "application/json" },
-					},
+					{ status: 200, headers: { "Content-Type": "application/json" } },
 				)) as unknown as typeof fetch,
 		},
 	);
@@ -195,7 +188,6 @@ test("LLM suggestions fall back heuristically, store 0600 masked config & call O
 		title: "Fix auth token race",
 	});
 	expect(llmPr.body).toContain("Serialize refresh calls");
-
 	await saveLlmConfig({ clear: true });
 	expect((await getLlmStatus()).configured).toBe(false);
 });
@@ -237,8 +229,8 @@ describe("Multi-forge adapters (forges.ts)", () => {
 		expect([
 			(saved.linear as unknown as { apiKey?: string }).apiKey,
 			(saved.jira as unknown as { apiToken?: string }).apiToken,
-		]).toEqual([undefined, undefined]);
-		expect(statSync(join(stateDir(), "forges.json")).mode & 0o777).toBe(0o600);
+			statSync(join(stateDir(), "forges.json")).mode & 0o777,
+		]).toEqual([undefined, undefined, 0o600]);
 		expect(await getForgesStatus({ probe: false })).toMatchObject({
 			linear: { configured: true },
 			jira: { configured: true },

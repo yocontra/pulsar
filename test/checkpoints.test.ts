@@ -23,8 +23,8 @@ const [ORIGIN, RP, OWNER] = [
 ];
 
 describe("Lock-free checkpoints & commit attribution", () => {
-	const dirs: string[] = [];
-	const cleanups: Array<() => void> = [];
+	const dirs: string[] = [],
+		cleanups: Array<() => void> = [];
 	afterEach(() => {
 		for (const fn of cleanups.splice(0)) fn();
 		for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -65,15 +65,13 @@ describe("Lock-free checkpoints & commit attribution", () => {
 		});
 		expect([
 			cp1!.ref.startsWith("refs/pulsar/checkpoints/"),
-			cp1!.filesChanged >= 2,
+			(cp1!.filesChanged ?? 0) >= 2,
 		]).toEqual([true, true]);
 		expect(readFileSync(join(repo, ".git", "index"))).toEqual(beforeIdx);
-		expect(runGit(repo, ["diff", "--cached", "--name-only"])).toBe(
-			"staged.txt",
-		);
-		expect(runGit(repo, ["rev-parse", "--verify", cp1!.ref])).toBe(
-			cp1!.commitSha,
-		);
+		expect([
+			runGit(repo, ["diff", "--cached", "--name-only"]),
+			runGit(repo, ["rev-parse", "--verify", cp1!.ref]),
+		]).toEqual(["staged.txt", cp1!.commitSha]);
 		expect(
 			(await checkpoints.createCheckpoint(agent, {
 				dedupe: true,
@@ -85,8 +83,10 @@ describe("Lock-free checkpoints & commit attribution", () => {
 		rmSync(join(repo, "beta.txt"));
 		writeFileSync(join(repo, "extra.txt"), "should-be-removed\n");
 		const rewound = await checkpoints.restoreCheckpoint(agent, cp1!.id);
-		expect(rewound.checkpoint.id).toBe(cp1!.id);
-		expect(rewound.backupCheckpoint!.label).toContain("pre-restore backup");
+		expect([
+			rewound.checkpoint.id,
+			rewound.backupCheckpoint!.label?.includes("pre-restore backup"),
+		]).toEqual([cp1!.id, true]);
 		expect([
 			readFileSync(join(repo, "alpha.txt"), "utf8"),
 			readFileSync(join(repo, "beta.txt"), "utf8"),
@@ -275,8 +275,10 @@ describe("Lock-free checkpoints & commit attribution", () => {
 				assertion: auth.assert(opts.options as { challenge: string }),
 			},
 		);
-		expect((await restorePromise).approvedBy).toBe("confirm");
-		expect(readFileSync(join(repo, "alpha.txt"), "utf8")).toBe("child-edit\n");
+		expect([
+			(await restorePromise).approvedBy,
+			readFileSync(join(repo, "alpha.txt"), "utf8"),
+		]).toEqual(["confirm", "child-edit\n"]);
 	});
 
 	test("HTTP checkpoint, restore & git why routes enforce session auth and persist", async () => {
@@ -332,10 +334,12 @@ describe("Lock-free checkpoints & commit attribution", () => {
 		const why = await rig.json<{
 			attribution: { agentId: string; summary: string } | null;
 		}>(`/git/why?sha=${encodeURIComponent(sha.slice(0, 7))}`);
-		expect(why.status).toBe(200);
-		expect(why.body.attribution).toMatchObject({
-			agentId: agent.id,
-			summary: "Commit via HTTP test",
-		});
+		expect([why.status, why.body.attribution]).toEqual([
+			200,
+			expect.objectContaining({
+				agentId: agent.id,
+				summary: "Commit via HTTP test",
+			}),
+		]);
 	});
 });

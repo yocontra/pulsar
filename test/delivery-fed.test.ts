@@ -12,7 +12,6 @@ import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { until } from "./helpers.ts";
 
 setDefaultTimeout(30_000);
-
 const DELIVERY = {
 	tickMs: 25,
 	ackTimeoutMs: 2_000,
@@ -50,9 +49,7 @@ function agent(n: Node, name: string, sessionId: string, pid: number) {
 	};
 }
 
-let a: Node;
-let b: Node;
-let old: Node;
+let a: Node, b: Node, old: Node;
 beforeAll(async () => {
 	for (const name of ["a", "b", "old"]) tailnet.add(name);
 	a = await startNode("a");
@@ -97,8 +94,8 @@ async function sendAsk(
 
 describe("redelivery across machines", () => {
 	test("delivery unknown reconciles late affirmation & saved coverage flags unsupported peers", async () => {
-		const alpha = agent(a, "alpha-unknown", "s-alpha-unknown", 921_001);
-		const target = agent(b, "target-unknown", "s-target-unknown", 921_002);
+		const alpha = agent(a, "alpha-unknown", "s-alpha-unknown", 921_001),
+			target = agent(b, "target-unknown", "s-target-unknown", 921_002);
 		const id = await sendAsk(alpha, a, target.agent.name, "send once", target);
 		const home = b.store.receipt(id, target.agent.id)!;
 		b.store.setReceipt({
@@ -135,8 +132,8 @@ describe("redelivery across machines", () => {
 	});
 
 	test("B restarts on remote node -> home redelivers & reply settles A's ask; dead letter arrives as dead", async () => {
-		const alpha = agent(a, "alpha", "s-alpha", 920_001);
-		const bravo = agent(b, "bravo", "s-bravo", 920_101);
+		const alpha = agent(a, "alpha", "s-alpha", 920_001),
+			bravo = agent(b, "bravo", "s-bravo", 920_101);
 		const id = await sendAsk(alpha, a, "bravo", "which port?", bravo);
 		const waiting = alpha.call<WaitResult>("wait", {
 			for: `reply:${id}`,
@@ -162,8 +159,8 @@ describe("redelivery across machines", () => {
 		alpha.close();
 		bravo2.close();
 
-		const alpha2 = agent(a, "alpha2", "s-alpha2", 920_201);
-		const quiet = agent(b, "quiet", "s-quiet", 920_301);
+		const alpha2 = agent(a, "alpha2", "s-alpha2", 920_201),
+			quiet = agent(b, "quiet", "s-quiet", 920_301);
 		const qid = await sendAsk(alpha2, a, "quiet", "you there?", quiet);
 		quiet.close();
 		expect(
@@ -179,8 +176,8 @@ describe("redelivery across machines", () => {
 	});
 
 	test("refused delivery settles wait & stays immutable; legacy peer pre-done & state down-mapping", async () => {
-		const sender = agent(a, "ask-refused", "ask-refused", 920_281);
-		const recipient = agent(b, "refuse-ask", "refuse-ask", 920_282);
+		const sender = agent(a, "ask-refused", "ask-refused", 920_281),
+			recipient = agent(b, "refuse-ask", "refuse-ask", 920_282);
 		await recipient.call("set_identity", { inbound: "refuse" });
 		const id = await sendAsk(
 			sender,
@@ -188,8 +185,8 @@ describe("redelivery across machines", () => {
 			recipient.agent.name,
 			"check the queue",
 		);
-		const params = { for: `reply:${id}`, timeoutSeconds: 3 };
-		const waiting = sender.call<WaitResult>("wait", params);
+		const params = { for: `reply:${id}`, timeoutSeconds: 3 },
+			waiting = sender.call<WaitResult>("wait", params);
 		expect(a.service.waiters.size).toBeGreaterThan(0);
 		const expected = { event: "refused", receipt: { state: "refused" } };
 		expect(await waiting).toMatchObject(expected);
@@ -212,8 +209,8 @@ describe("redelivery across machines", () => {
 		sender.close();
 		recipient.close();
 
-		const lSender = agent(a, "ask-legacy", "ask-legacy", 920_285);
-		const lRecip = agent(b, "reply-legacy", "reply-legacy", 920_286);
+		const lSender = agent(a, "ask-legacy", "ask-legacy", 920_285),
+			lRecip = agent(b, "reply-legacy", "reply-legacy", 920_286);
 		const lid = await sendAsk(
 			lSender,
 			a,
@@ -221,8 +218,8 @@ describe("redelivery across machines", () => {
 			"check the report",
 			lRecip,
 		);
-		const lParams = { for: `reply:${lid}`, timeoutSeconds: 5 };
-		const pending = lSender.call<WaitResult>("wait", lParams);
+		const lParams = { for: `reply:${lid}`, timeoutSeconds: 5 },
+			pending = lSender.call<WaitResult>("wait", lParams);
 		const rcpt = b.store.receipt(lid, lRecip.agent.id)!;
 		const resp = await tailnet.request("b", "a", "/fed/v1/frames", {
 			method: "POST",
@@ -250,8 +247,8 @@ describe("redelivery across machines", () => {
 		lSender.close();
 		lRecip.close();
 
-		const eSender = agent(old, "elder", "s-elder", 920_401);
-		const worker = agent(b, "worker", "s-worker", 920_501);
+		const eSender = agent(old, "elder", "s-elder", 920_401),
+			worker = agent(b, "worker", "s-worker", 920_501);
 		const eid = await sendAsk(eSender, old, "worker", "take this on", worker);
 		await worker.call("msg.ack", { messageId: eid });
 		await until(() => receiptOn(old, eid)?.state === "read", 10_000);
@@ -262,8 +259,8 @@ describe("redelivery across machines", () => {
 	});
 
 	test("done waits for outbox reply, empty done proceeds, and offline remote sender queues reply in inbox", async () => {
-		const sender = agent(a, "ask-result", "ask-result", 920_283);
-		const recipient = agent(b, "send-result", "send-result", 920_284);
+		const sender = agent(a, "ask-result", "ask-result", 920_283),
+			recipient = agent(b, "send-result", "send-result", 920_284);
 		const result = await sendAsk(
 			sender,
 			a,
@@ -313,8 +310,8 @@ describe("redelivery across machines", () => {
 		sender.close();
 		recipient.close();
 
-		const offAsk = agent(a, "off-ask", "off-ask", 920_290);
-		const offWork = agent(b, "off-worker", "off-worker", 920_291);
+		const offAsk = agent(a, "off-ask", "off-ask", 920_290),
+			offWork = agent(b, "off-worker", "off-worker", 920_291);
 		const oid = await sendAsk(
 			offAsk,
 			a,

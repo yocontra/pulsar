@@ -13,8 +13,8 @@ import {
 } from "../src/extension-interactions.ts";
 
 function fakeRelay() {
-	const asked: RelayRequest[] = [];
-	const locals: string[] = [];
+	const asked: RelayRequest[] = [],
+		locals: string[] = [];
 	let answer: (r: RelayResult | null) => void = () => {};
 	const relay: Relay = {
 		ask: (req) => {
@@ -27,10 +27,9 @@ function fakeRelay() {
 	};
 	return { relay, asked, locals, answer: (r: RelayResult | null) => answer(r) };
 }
-
 function dialog<T>() {
-	let finish: (v: T) => void = () => {};
-	let aborted = false;
+	let finish: (v: T) => void = () => {},
+		aborted = false;
 	const fn = (...args: unknown[]) => {
 		const opts = args.find(
 			(a) => a && typeof a === "object" && "signal" in (a as object),
@@ -48,9 +47,9 @@ function dialog<T>() {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 test("relayUi arbitrates app vs terminal answers, maps session approvals & wraps proxies once", async () => {
-	const d1 = dialog<string>();
-	const ui1: Record<string, unknown> = { select: d1.fn };
-	const f1 = fakeRelay();
+	const d1 = dialog<string>(),
+		ui1: Record<string, unknown> = { select: d1.fn },
+		f1 = fakeRelay();
 	expect(relayUi(ui1, f1.relay)).toBe(true);
 	const p1 = (ui1.select as (...a: unknown[]) => Promise<unknown>)(
 		"Deploy where?",
@@ -75,9 +74,9 @@ test("relayUi arbitrates app vs terminal answers, maps session approvals & wraps
 	});
 	expect([await p1, d1.aborted(), f1.locals]).toEqual(["prod", true, []]);
 
-	const d2 = dialog<boolean>();
-	const ui2: Record<string, unknown> = { confirm: d2.fn };
-	const f2 = fakeRelay();
+	const d2 = dialog<boolean>(),
+		ui2: Record<string, unknown> = { confirm: d2.fn },
+		f2 = fakeRelay();
 	relayUi(ui2, f2.relay);
 	const p2 = (ui2.confirm as (...a: unknown[]) => Promise<unknown>)(
 		"Sure?",
@@ -94,9 +93,9 @@ test("relayUi arbitrates app vs terminal answers, maps session approvals & wraps
 	await tick();
 	expect(await p2).toBe(true);
 
-	const d3 = dialog<string>();
-	const ui3: Record<string, unknown> = { input: d3.fn };
-	const f3 = fakeRelay();
+	const d3 = dialog<string>(),
+		ui3: Record<string, unknown> = { input: d3.fn },
+		f3 = fakeRelay();
 	relayUi(ui3, f3.relay);
 	const p3 = (ui3.input as (...a: unknown[]) => Promise<unknown>)(
 		"Name",
@@ -109,9 +108,9 @@ test("relayUi arbitrates app vs terminal answers, maps session approvals & wraps
 	d3.finish("typed");
 	expect(await p3).toBe("typed");
 
-	const d4 = dialog<string>();
-	const ui4: Record<string, unknown> = { approve: d4.fn };
-	const f4 = fakeRelay();
+	const d4 = dialog<string>(),
+		ui4: Record<string, unknown> = { approve: d4.fn },
+		f4 = fakeRelay();
 	relayUi(ui4, f4.relay);
 	const p4 = (ui4.approve as (...a: unknown[]) => Promise<unknown>)({
 		full: "rm -rf build",
@@ -133,8 +132,10 @@ test("relayUi arbitrates app vs terminal answers, maps session approvals & wraps
 		false,
 	]);
 	const select = ui5.select;
-	expect(relayUi(new Proxy(ui5, {}), f1.relay)).toBe(false);
-	expect(ui5.select).toBe(select);
+	expect([
+		relayUi(new Proxy(ui5, {}), f1.relay),
+		ui5.select === select,
+	]).toEqual([false, true]);
 });
 
 test("omp planPrompt & formToQuestions schema, answers and empty filter", () => {
@@ -321,10 +322,12 @@ describe.skipIf(!existsSync(OMP))("omp ask form (installed omp)", () => {
 		expect(form.prompt.kind).toBe("question");
 		if (form.prompt.kind !== "question") return;
 		const [db, f, notes] = form.prompt.questions;
-		expect(db).toMatchObject({ id: "db", multiSelect: false });
-		expect(db!.options.map((o) => o.label)).toEqual(["Postgres", "SQLite"]);
-		expect(f).toMatchObject({ id: "f", multiSelect: true });
-		expect(notes).toMatchObject({ id: "notes", options: [], multiline: true });
+		expect([
+			db?.options.map((o) => o.label),
+			db?.multiSelect,
+			f?.multiSelect,
+			notes?.multiline,
+		]).toEqual([["Postgres", "SQLite"], false, true, true]);
 		expect(
 			form.toData({
 				kind: "question",

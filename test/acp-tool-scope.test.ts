@@ -19,26 +19,21 @@ import {
 } from "./helpers.ts";
 
 test("AcpToolScopes & antigravityToolClaim enforce single-use session/root/op/secret binding", () => {
-	const key = "private";
-	const scopes = new AcpToolScopes(key);
-	const args = { body: "hello", to: "sibling" };
-	const observe = (
-		session: string,
-		id: string,
-		tool = "send",
-		rawInput = args,
-	) =>
-		scopes.observe(session, {
+	const key = "private",
+		scopes = new AcpToolScopes(key),
+		args = { body: "hello", to: "sibling" };
+	const obs = (s: string, id: string, tool = "send") =>
+		scopes.observe(s, {
 			sessionUpdate: "tool_call",
 			toolCallId: id,
 			title: tool,
 			name: `mcp__pulsar__${tool}`,
 			status: "in_progress",
-			rawInput,
+			rawInput: args,
 		});
-	observe("child", "tool-a");
-	observe("root", "tool-b");
-	observe("sibling", "tool-c");
+	obs("child", "tool-a");
+	obs("root", "tool-b");
+	obs("sibling", "tool-c");
 	const signed = acpToolProof(key, "tool-a", "send", {
 		to: "sibling",
 		body: "hello",
@@ -59,7 +54,7 @@ test("AcpToolScopes & antigravityToolClaim enforce single-use session/root/op/se
 		scopes.consume("tool-a", signed, "send"),
 		scopes.consume("tool-a", signed, "send"),
 	]).toEqual([undefined, undefined, undefined, undefined, "child", undefined]);
-	observe("child", "tool-b");
+	obs("child", "tool-b");
 	expect(
 		scopes.consume("tool-b", acpToolProof(key, "tool-b", "send", args), "send"),
 	).toBeUndefined();
@@ -68,10 +63,10 @@ test("AcpToolScopes & antigravityToolClaim enforce single-use session/root/op/se
 		toolCallId: "tool-c",
 		status: "completed",
 	});
-	expect(
+	expect([
 		scopes.consume("tool-c", acpToolProof(key, "tool-c", "send", args), "send"),
-	).toBeUndefined();
-	expect(scopes.consume(undefined, undefined, "send")).toBeUndefined();
+		scopes.consume(undefined, undefined, "send"),
+	]).toEqual([undefined, undefined]);
 
 	const [root, child, other] = [
 		crypto.randomUUID(),
@@ -79,10 +74,10 @@ test("AcpToolScopes & antigravityToolClaim enforce single-use session/root/op/se
 		crypto.randomUUID(),
 	];
 	const meta = {
-		"antigravity.google/conversation_id": child,
-		"antigravity.google/root_conversation_id": root,
-	};
-	const sc2 = new AcpToolScopes("key");
+			"antigravity.google/conversation_id": child,
+			"antigravity.google/root_conversation_id": root,
+		},
+		sc2 = new AcpToolScopes("key");
 	expect([
 		antigravityToolClaim("key", root, {}, "send"),
 		antigravityToolClaim("key", other, meta, "send"),
@@ -124,8 +119,8 @@ test("AcpToolScopes & antigravityToolClaim enforce single-use session/root/op/se
 });
 
 test("owning ACP connection binds child inbox & isolates sibling/root/disconnect", async () => {
-	const isolated = await startDaemon();
-	const clients: DaemonClient[] = [];
+	const isolated = await startDaemon(),
+		clients: DaemonClient[] = [];
 	try {
 		const reg = registration({
 			harness: "claude",
@@ -278,8 +273,8 @@ test("owning ACP connection binds child inbox & isolates sibling/root/disconnect
 });
 
 test("managed Antigravity lists native children and binds direct inbox on verified tool", async () => {
-	const isolated = await startDaemon();
-	const previousHome = process.env.HOME;
+	const isolated = await startDaemon(),
+		previousHome = process.env.HOME;
 	process.env.HOME = isolated.home;
 	const { DatabaseSync } = await import("node:sqlite");
 	const { antigravityConversations } = await import(
@@ -287,8 +282,8 @@ test("managed Antigravity lists native children and binds direct inbox on verifi
 	);
 	const dir = dirname(antigravityConversations());
 	await mkdir(dir, { recursive: true });
-	const db = new DatabaseSync(`${dir}/conversation_summaries.db`);
-	const clients: DaemonClient[] = [];
+	const db = new DatabaseSync(`${dir}/conversation_summaries.db`),
+		clients: DaemonClient[] = [];
 	try {
 		const [root, child, other] = [
 			crypto.randomUUID(),
@@ -349,8 +344,8 @@ test("managed Antigravity lists native children and binds direct inbox on verifi
 				})
 			).agent.id;
 		};
-		const id = `${host.agent.id}/sub:${child}`;
-		const pending = bind(child);
+		const id = `${host.agent.id}/sub:${child}`,
+			pending = bind(child);
 		const timer = setTimeout(
 			() => insert.run(child, root, new Date().toISOString()),
 			100,

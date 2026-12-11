@@ -9,19 +9,19 @@ import type { Store } from "../src/store.ts";
 import { createFedHarness } from "./fed-harness.ts";
 import { until } from "./helpers.ts";
 
-const RUN = process.env.PULSAR_LOAD_TEST === "1";
-const [PEERS, PER_PEER] = [299, 30];
+const RUN = process.env.PULSAR_LOAD_TEST === "1",
+	[PEERS, PER_PEER] = [299, 30];
 const PROJECTS = [
-	"web",
-	"api",
-	"infra",
-	"docs",
-	"ml",
-	"mobile",
-	"data",
-	"auth",
-];
-const HARNESSES = ["claude", "codex", "pi", "omp"];
+		"web",
+		"api",
+		"infra",
+		"docs",
+		"ml",
+		"mobile",
+		"data",
+		"auth",
+	],
+	HARNESSES = ["claude", "codex", "pi", "omp"];
 setDefaultTimeout(120_000);
 
 class SimPeer {
@@ -90,11 +90,11 @@ class SimPeer {
 	}
 	readonly app = {
 		fetch: async (req: Request): Promise<Response> => {
-			const url = new URL(req.url);
-			const json = (b: unknown) =>
-				new Response(JSON.stringify(b), {
-					headers: { "content-type": "application/json" },
-				});
+			const url = new URL(req.url),
+				json = (b: unknown) =>
+					new Response(JSON.stringify(b), {
+						headers: { "content-type": "application/json" },
+					});
 			if (url.pathname === "/fed/v1/hello")
 				return json({
 					fedProtocol: [1, 1],
@@ -110,29 +110,27 @@ class SimPeer {
 				return json({
 					results: frames.map((f) => {
 						if (f.type === "digest") return { ok: true, digest: this.digest() };
-						if (f.type === "deliver") {
-							const targets = f.targets as string[];
-							this.batches++;
-							this.delivered += targets.length;
-							return {
-								ok: true,
-								receipts: targets.map((t) => ({
-									agentId: t,
-									agentName: t,
-									state: "sent",
-									via: "extension",
-									detail: null,
-									updatedAt: Date.now(),
-								})),
-							};
-						}
-						return { ok: true };
+						if (f.type !== "deliver") return { ok: true };
+						const targets = f.targets as string[];
+						this.batches++;
+						this.delivered += targets.length;
+						return {
+							ok: true,
+							receipts: targets.map((t) => ({
+								agentId: t,
+								agentName: t,
+								state: "sent",
+								via: "extension",
+								detail: null,
+								updatedAt: Date.now(),
+							})),
+						};
 					}),
 				});
 			}
 			if (url.pathname === "/fed/v1/stream") {
-				let fn: ((e: string, d: unknown) => void) | null = null;
-				let ctl: ReadableStreamDefaultController<Uint8Array> | null = null;
+				let fn: ((e: string, d: unknown) => void) | null = null,
+					ctl: ReadableStreamDefaultController<Uint8Array> | null = null;
 				const reader = sseStream((send) => {
 					send("snapshot", {
 						type: "snapshot",
@@ -181,28 +179,23 @@ class SimPeer {
 }
 
 const {
-	tailnet,
-	startNode,
-	stopAll,
-	api: fedApi,
-} = createFedHarness("fed-load");
-const sims: SimPeer[] = [];
-let store: Store;
-let service: PulsarService;
-let fed: Federation;
-const timings: Record<string, string> = {};
-const time = <T>(label: string, fn: () => T): T => {
-	const t0 = performance.now();
-	const r = fn();
+		tailnet,
+		startNode,
+		stopAll,
+		api: fedApi,
+	} = createFedHarness("fed-load"),
+	sims: SimPeer[] = [],
+	timings: Record<string, string> = {};
+let store: Store, service: PulsarService, fed: Federation;
+const time = <T>(label: string, fn: () => T) => {
+	const t0 = performance.now(),
+		r = fn();
 	timings[label] = `${(performance.now() - t0).toFixed(1)} ms`;
 	return r;
 };
-const timeAsync = async <T>(
-	label: string,
-	fn: () => Promise<T>,
-): Promise<T> => {
-	const t0 = performance.now();
-	const r = await fn();
+const timeAsync = async <T>(label: string, fn: () => Promise<T>) => {
+	const t0 = performance.now(),
+		r = await fn();
 	timings[label] = `${(performance.now() - t0).toFixed(1)} ms`;
 	return r;
 };
@@ -219,7 +212,7 @@ beforeAll(async () => {
 		tailnet.add(sim.name);
 		tailnet.serve(sim.name, sim.app);
 	}
-	const hub = await startNode("hub", {
+	({ store, service, fed } = await startNode("hub", {
 		dbPath: ":memory:",
 		http: { hub: { coalesceMs: 60_000 } },
 		skipMembers: true,
@@ -233,8 +226,7 @@ beforeAll(async () => {
 			requestTimeoutMs: 20_000,
 			linkIdleMs: 600_000,
 		},
-	});
-	({ store, service, fed } = hub);
+	}));
 	for (let i = 0; i < 30; i++)
 		service.registry.upsert({
 			harness: "pi",
@@ -249,17 +241,11 @@ beforeAll(async () => {
 			status: "idle",
 		});
 });
-
 afterAll(async () => {
-	if (!RUN) return;
-	await stopAll();
-	console.log(
-		`\nfederation load test: 1 node + ${PEERS} peers × ${PER_PEER} agents\n${Object.entries(
-			timings,
-		)
-			.map(([k, v]) => `  ${k.padEnd(48)} ${v}`)
-			.join("\n")}`,
-	);
+	if (RUN) {
+		await stopAll();
+		console.log(timings);
+	}
 });
 
 test.skipIf(!RUN)(
@@ -298,11 +284,13 @@ test.skipIf(!RUN)(
 		await timeAsync("GET /facets?facet=machine&q=node1", () =>
 			api<{ total: number }>("/facets?facet=machine&q=node1"),
 		);
-		const reviewers = await timeAsync(
-			"GET /agents?selector=role=reviewer",
-			() => api<AgentsPage>("/agents?selector=role%3Dreviewer"),
-		);
-		expect(reviewers.body.total).toBe(PEERS * 3);
+		expect(
+			(
+				await timeAsync("GET /agents?selector=role=reviewer", () =>
+					api<AgentsPage>("/agents?selector=role%3Dreviewer"),
+				)
+			).body.total,
+		).toBe(PEERS * 3);
 		await timeAsync("GET /search?q=agent-7", () => api("/search?q=agent-7"));
 		time("views.rows() in process", () => service.app.views.rows());
 
@@ -320,19 +308,22 @@ test.skipIf(!RUN)(
 			PEERS * PER_PEER + 30,
 			PEERS + 1,
 		]);
-		const sent = await timeAsync(
-			"POST /send to * (receipts written, outbox queued)",
-			() =>
-				api<{ count: number }>("/send", {
-					method: "POST",
-					body: JSON.stringify({
-						to: "select:*",
-						body: "pool-wide notice",
-						resolveToken: dry.body.resolveToken,
-					}),
-				}),
-		);
-		expect(sent.status).toBe(200);
+		expect(
+			(
+				await timeAsync(
+					"POST /send to * (receipts written, outbox queued)",
+					() =>
+						api<{ count: number }>("/send", {
+							method: "POST",
+							body: JSON.stringify({
+								to: "select:*",
+								body: "pool-wide notice",
+								resolveToken: dry.body.resolveToken,
+							}),
+						}),
+				)
+			).status,
+		).toBe(200);
 		await timeAsync("broadcast delivered to all 299 peers", () =>
 			until(() => sims.every((s) => s.delivered >= PER_PEER), 60_000),
 		);

@@ -24,18 +24,18 @@ const CODEX_LOG = join(
 	"codex",
 	"rollout-2026-11-10T11-00-00-0000bbbb-1111-4222-8333-444455556666.jsonl",
 );
-const parsed = (harness: string, file: string) =>
-	(driverFor(harness) as HarnessDriver).transcript!.parse(
+const parsed = (h: string, file: string) =>
+	(driverFor(h) as HarnessDriver).transcript!.parse(
 		readFileSync(file, "utf8"),
 		newParseState({ atStart: true }),
 	);
 
 test("workFrom & callTouches track real edits, apply_patch & isolate denied sibling", () => {
 	const claudeWork = workFrom(parsed("claude", CLAUDE_LOG), "/work/demo");
-	expect(claudeWork.touches.map((t) => [t.verb, t.path])).toEqual([
-		["Edited", "/work/demo/src/auth/session.ts"],
-	]);
-	expect(claudeWork.lastText).toBeTruthy();
+	expect([
+		claudeWork.touches.map((t) => [t.verb, t.path]),
+		Boolean(claudeWork.lastText),
+	]).toEqual([[["Edited", "/work/demo/src/auth/session.ts"]], true]);
 	expect(
 		workFrom(parsed("codex", CODEX_LOG), "/work/demo").touches.map((t) => [
 			t.verb,
@@ -76,7 +76,6 @@ test("workFrom & callTouches track real edits, apply_patch & isolate denied sibl
 	expect(workFrom(events, "/parent").touches.map((t) => t.path)).toEqual([
 		"/checkout/right/same.ts",
 	]);
-
 	expect(callTouches("edit", { path: "src/a.ts" }, "/w")).toEqual([
 		{ path: "/w/src/a.ts", verb: "Edited" },
 	]);
@@ -111,23 +110,16 @@ test("parseQuestion & rank score scope, tags, branch/words & caller exclusion", 
 	expect(
 		parseQuestion("who is editing src/auth/session.ts on demo?", metaRows),
 	).toMatchObject({ paths: ["src/auth/session.ts"], projects: ["demo"] });
-	expect(parseQuestion("who has PR 1402 or #1378", metaRows).numbers).toEqual([
-		"1402",
-		"1378",
-	]);
-	expect(parseQuestion("what is fixer doing", metaRows).agents).toEqual([
-		"fixer",
-	]);
+	expect([
+		parseQuestion("who has PR 1402 or #1378", metaRows).numbers,
+		parseQuestion("what is fixer doing", metaRows).agents,
+		parseQuestion("anyone on fix-1378", metaRows).branches,
+		parseQuestion("who touched package.json", metaRows).paths,
+	]).toEqual([["1402", "1378"], ["fixer"], ["fix-1378"], ["package.json"]]);
 	expect(parseQuestion("who's idle on studio", metaRows)).toMatchObject({
 		state: "idle",
 		machines: ["studio"],
 	});
-	expect(parseQuestion("anyone on fix-1378", metaRows).branches).toEqual([
-		"fix-1378",
-	]);
-	expect(parseQuestion("who touched package.json", metaRows).paths).toEqual([
-		"package.json",
-	]);
 
 	const mk = (over: Partial<AgentRow>) =>
 		({
@@ -169,8 +161,10 @@ test("parseQuestion & rank score scope, tags, branch/words & caller exclusion", 
 			[rev],
 			() => null,
 		).matches[0]?.evidence ?? [];
-	expect(ev).toContain("tag role:reviewer");
-	expect(ev.join(" ")).not.toContain("branch null");
+	expect([
+		ev.includes("tag role:reviewer"),
+		ev.join(" ").includes("branch null"),
+	]).toEqual([true, false]);
 
 	const bRows = [
 		mk({
@@ -224,10 +218,10 @@ test("parseQuestion & rank score scope, tags, branch/words & caller exclusion", 
 });
 
 describe("ask on a daemon (askPool)", () => {
-	let rig: Awaited<ReturnType<typeof createHttpRig>>;
-	let store: Awaited<ReturnType<typeof createHttpRig>>["store"];
-	let service: PulsarService;
-	let base: string;
+	let rig: Awaited<ReturnType<typeof createHttpRig>>,
+		store: Awaited<ReturnType<typeof createHttpRig>>["store"],
+		service: PulsarService,
+		base: string;
 	const logs = new Map<string, string>();
 	const ask = async (question: string, selector?: string) =>
 		service.askPool(
@@ -252,9 +246,9 @@ describe("ask on a daemon (askPool)", () => {
 					transcripts: {
 						resolve: (agent) => {
 							const path = agent.sessionId
-								? logs.get(agent.sessionId)
-								: undefined;
-							const support = driverFor(agent.harness)?.transcript;
+									? logs.get(agent.sessionId)
+									: undefined,
+								support = driverFor(agent.harness)?.transcript;
 							return path && support
 								? {
 										source: { kind: "file", path },
@@ -286,16 +280,18 @@ describe("ask on a daemon (askPool)", () => {
 
 	test("transcript evidence, caller privacy, mtime cache, metadata matching & retired HTTP route", async () => {
 		const r = await ask("who is editing src/auth/session.ts?");
-		expect(r.matches.map((m) => m.agent.name)).toEqual(["fixer"]);
-		expect(r.matches[0]!.evidence[0]).toMatch(
-			/^Edited src\/auth\/session\.ts \d+[smhd] ago$/,
-		);
+		expect([
+			r.matches.map((m) => m.agent.name),
+			/^Edited src\/auth\/session\.ts \d+[smhd] ago$/.test(
+				r.matches[0]!.evidence[0]!,
+			),
+		]).toEqual([["fixer"], true]);
 		const net = await ask("who touched net.ts");
 		expect([
 			net.matches[0]!.agent.name,
 			/^Patched src\/net\.ts/.test(net.matches[0]!.evidence[0]!),
-		]).toEqual(["netter", true]);
-		expect(store.auditLog(5)).toEqual([]);
+			store.auditLog(5),
+		]).toEqual(["netter", true, []]);
 
 		const asUser = await service.askPool(
 			{ question: "what is fixer doing" },
@@ -305,13 +301,11 @@ describe("ask on a daemon (askPool)", () => {
 			{ question: "what is fixer doing" },
 			{ kind: "agent", agentId: "pi:p1" },
 		);
-		expect(
-			asUser.matches[0]!.evidence.some((e) => e.startsWith("last said: ")),
-		).toBe(true);
 		expect([
+			asUser.matches[0]!.evidence.some((e) => e.startsWith("last said: ")),
 			asAgent.matches[0]!.agent.name,
 			asAgent.matches[0]!.evidence.some((e) => e.startsWith("last said: ")),
-		]).toEqual(["fixer", false]);
+		]).toEqual([true, "fixer", false]);
 
 		const before = service.ask.reads;
 		await ask("who touched net.ts");
@@ -327,14 +321,18 @@ describe("ask on a daemon (askPool)", () => {
 		expect((await ask("who is on issue 1378")).matches[0]!.evidence).toContain(
 			"branch fix-1378",
 		);
-		expect((await ask("who is idle on demo")).total).toBe(3);
-		expect((await ask("who touched net.ts", "harness=claude")).total).toBe(0);
-
-		const res = await fetch(`${base}/api/v1/ask`, {
-			method: "POST",
-			headers: { "X-Pulsar": "1", "Content-Type": "application/json" },
-			body: JSON.stringify({ question: "who touched net.ts" }),
-		});
-		expect(res.status).toBe(404);
+		expect([
+			(await ask("who is idle on demo")).total,
+			(await ask("who touched net.ts", "harness=claude")).total,
+		]).toEqual([3, 0]);
+		expect(
+			(
+				await fetch(`${base}/api/v1/ask`, {
+					method: "POST",
+					headers: { "X-Pulsar": "1", "Content-Type": "application/json" },
+					body: JSON.stringify({ question: "who touched net.ts" }),
+				})
+			).status,
+		).toBe(404);
 	});
 });

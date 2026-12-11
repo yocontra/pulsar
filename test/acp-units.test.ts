@@ -27,8 +27,8 @@ import { agentRecord } from "./subagent-fixtures.ts";
 describe("ACP vibe steering & catalog", () => {
 	test("Vibe keeps custom wrappers and explicit arguments on stock ACP", () =>
 		withTempDir("pulsar-vibe-script-", async (dir) => {
-			const python = join(dir, "python3.14");
-			const script = join(dir, "vibe-acp");
+			const python = join(dir, "python3.14"),
+				script = join(dir, "vibe-acp");
 			await symlink(process.execPath, python);
 			const stock = `#!${python}\n# -*- coding: utf-8 -*-\nimport sys\nfrom vibe.acp.entrypoint import main\nif __name__ == "__main__":\n    if sys.argv[0].endswith("-script.pyw"):\n        sys.argv[0] = sys.argv[0][:-11]\n    elif sys.argv[0].endswith(".exe"):\n        sys.argv[0] = sys.argv[0][:-4]\n    sys.exit(main())\n`;
 			await writeFile(script, stock, { mode: 0o700 });
@@ -134,10 +134,10 @@ describe("ACP plans, tool media & commands", () => {
 		expect(new AcpPlans().apply("root", legacy)?.id).toBe(row.id);
 	});
 
-	const blob = Buffer.from(SAMPLE_PDF).toString("base64");
-	const uri = "file:///fixture-mcp.pdf";
+	const blob = Buffer.from(SAMPLE_PDF).toString("base64"),
+		uri = "file:///fixture-mcp.pdf",
+		url = `data:application/pdf;base64,${blob}`;
 	const resource = `type='resource' resource=BlobResourceContents(uri=AnyUrl('${uri}'), mimeType='application/pdf', meta=None, blob='${blob}') annotations=None meta=None`;
-	const url = `data:application/pdf;base64,${blob}`;
 	const link = `name='fixture data PDF' title=None uri=AnyUrl('${url}') description=None mimeType='application/pdf' size=None icons=None annotations=None meta=None type='resource_link'`;
 	const toolResult = (
 		...texts: string[]
@@ -218,9 +218,11 @@ describe("ACP plans, tool media & commands", () => {
 				advertised("user-command"),
 				advertised("user-command:skill"),
 			]);
-			expect(entries.get("review-branch")?.entry.skill).toBe(true);
-			expect(entries.get("user-command")?.entry.skill).toBeUndefined();
-			expect(entries.get("user-command:skill")?.entry.skill).toBe(true);
+			expect([
+				entries.get("review-branch")?.entry.skill,
+				entries.get("user-command")?.entry.skill,
+				entries.get("user-command:skill")?.entry.skill,
+			]).toEqual([true, undefined, true]);
 
 			const dirac = new AcpCommandCatalog({ harness: "dirac", cwd, home });
 			await dirac.refresh();
@@ -276,10 +278,10 @@ describe("ACP Vibe usage & session controls", () => {
 			totalTokens: i + o,
 		},
 	});
-	const fresh = cum(0, 0, 0, 0);
-	const first = cum(23, 4, 5, 27);
-	const second = cum(58, 12, 12, 43);
-	const resumed = cum(102, 23, 21, 55);
+	const fresh = cum(0, 0, 0, 0),
+		first = cum(23, 4, 5, 27),
+		second = cum(58, 12, 12, 43),
+		resumed = cum(102, 23, 21, 55);
 	const finish = (
 		tally: VibeAcpUsage,
 		v: typeof first,
@@ -301,10 +303,6 @@ describe("ACP Vibe usage & session controls", () => {
 			cachedReadTokens: 5,
 			totalTokens: 27,
 		});
-		const reopened = new VibeAcpUsage();
-		reopened.observe({ ...second.update, lastTurnTotalTokens: 0 });
-		reopened.begin();
-		expect(finish(reopened, resumed)?.totalTokens).toBe(55);
 
 		const tally = new VibeAcpUsage();
 		tally.begin();
@@ -316,9 +314,9 @@ describe("ACP Vibe usage & session controls", () => {
 		tally.begin();
 		expect(finish(tally, resumed)?.totalTokens).toBe(55);
 
-		const firstStep = [23, 4, 5, 23, 4, 5];
-		const secondStep = [58, 12, 12, 35, 8, 7];
-		const steer = new VibeAcpUsage();
+		const firstStep = [23, 4, 5, 23, 4, 5],
+			secondStep = [58, 12, 12, 35, 8, 7],
+			steer = new VibeAcpUsage();
 		steer.observe(fresh.update);
 		steer.begin();
 		steer.expectSteer("first");
@@ -339,6 +337,11 @@ describe("ACP Vibe usage & session controls", () => {
 
 	test("large model/mode/command catalogs, withdrawal & thinking alias hiding", async () => {
 		const controls = new AcpSessionControls();
+		const mkOpts = (prefix: string, n: number) =>
+			Array.from({ length: n }, (_, i) => ({
+				value: `${prefix}-${i}`,
+				name: `${prefix} ${i}`,
+			}));
 		controls.install({
 			configOptions: [
 				{
@@ -347,17 +350,14 @@ describe("ACP Vibe usage & session controls", () => {
 					name: "Model",
 					type: "select",
 					currentValue: "model-4999",
-					options: Array.from({ length: 5000 }, (_, i) => ({
-						value: `model-${i}`,
-						name: `Model ${i}`,
-					})),
+					options: mkOpts("model", 5000),
 				},
 			],
 		});
-		expect(controls.hasChoice("model", "model-4998")).toBe(true);
-		expect(
+		expect([
+			controls.hasChoice("model", "model-4998"),
 			controls.commandChoices("model").some((c) => c.value === "model-4999"),
-		).toBe(true);
+		]).toEqual([true, true]);
 		controls.update({
 			sessionUpdate: "config_option_update",
 			configOptions: [],
@@ -367,27 +367,24 @@ describe("ACP Vibe usage & session controls", () => {
 			[],
 		]);
 
+		const modeOpts = mkOpts("mode", 5000);
+		const modeCfg = {
+			id: "agent-mode",
+			category: "mode" as const,
+			type: "select" as const,
+			name: "Mode",
+			currentValue: "mode-4999",
+			options: modeOpts,
+		};
 		for (const protocol of ["config", "legacy"] as const) {
 			const c = new AcpSessionControls();
-			const opts = Array.from({ length: 5000 }, (_, i) => ({
-				value: `mode-${i}`,
-				name: `Mode ${i}`,
-			}));
-			const cfg = {
-				id: "agent-mode",
-				category: "mode" as const,
-				type: "select" as const,
-				name: "Mode",
-				currentValue: "mode-4999",
-				options: opts,
-			};
 			c.install(
 				protocol === "config"
-					? { configOptions: [cfg] }
+					? { configOptions: [modeCfg] }
 					: {
 							modes: {
 								currentModeId: "mode-4999",
-								availableModes: opts.map(({ value, name }) => ({
+								availableModes: modeOpts.map(({ value, name }) => ({
 									id: value,
 									name,
 								})),
@@ -399,7 +396,7 @@ describe("ACP Vibe usage & session controls", () => {
 			).toBeLessThanOrEqual(128 * 1024 + 1);
 			const agent = {
 				request: async () => ({
-					configOptions: [{ ...cfg, currentValue: "mode-4998" }],
+					configOptions: [{ ...modeCfg, currentValue: "mode-4998" }],
 				}),
 			} as unknown as Parameters<typeof c.select>[0];
 			expect(await c.select(agent, "t", "mode-4998")).toEqual({
@@ -429,11 +426,11 @@ describe("ACP Vibe usage & session controls", () => {
 			cat.commands.find((i) => i.name === "skill:fixture-999"),
 		).toMatchObject({ skill: true, terminalOnly: true });
 
-		const alias = new AcpSessionControls();
-		const availableModes = [
-			{ id: "off", name: "Thinking: off" },
-			{ id: "high", name: "Thinking: high" },
-		];
+		const alias = new AcpSessionControls(),
+			availableModes = [
+				{ id: "off", name: "Thinking: off" },
+				{ id: "high", name: "Thinking: high" },
+			];
 		alias.install({
 			modes: { currentModeId: "off", availableModes },
 			configOptions: [

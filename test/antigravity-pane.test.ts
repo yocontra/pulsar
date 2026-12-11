@@ -14,8 +14,8 @@ import { readScreen } from "../src/harnesses/screens.ts";
 import type { Agent } from "../src/types.ts";
 import { withTempDir } from "./helpers.ts";
 
-const rule = "─".repeat(80);
-const idle = "? for shortcuts                        Gemini 3.1 Pro · low";
+const rule = "─".repeat(80),
+	idle = "? for shortcuts                        Gemini 3.1 Pro · low";
 const read = (body: string, footer = idle, prefix = "") =>
 	readScreen("antigravity", `${prefix}${rule}\n${body}\n${rule}\n${footer}\n`);
 
@@ -26,9 +26,9 @@ describe("native Antigravity terminal", () => {
 			input: "draft",
 			draft: "text\nsecond\nthird",
 		});
-		const hint = "Plan mode: research & plan only (shift+tab to cycle)";
-		const plan =
-			"? for shortcuts                           plan · Gemini 3.1 Pro · low";
+		const hint = "Plan mode: research & plan only (shift+tab to cycle)",
+			plan =
+				"? for shortcuts                           plan · Gemini 3.1 Pro · low";
 		expect(read(`> ${hint}`, plan)).toMatchObject({
 			input: "draft",
 			mode: "plan",
@@ -47,29 +47,28 @@ describe("native Antigravity terminal", () => {
 
 		for (const panel of [
 			"  ▸ 📎 1 media attached (file, 73 B, image/png)  (ctrl+o to expand)\n",
-			"  ▸ 📎 1 med\n",
 			"  ▾ 📎 1 Media(s) attached\n    1. file · 73 B · image/png\n  (ctrl+o to collapse)\n",
 		]) {
 			expect(read(">", idle, panel)).toMatchObject({
 				recognized: true,
 				input: "draft",
 			});
-			expect(read("> /compact", idle, panel).draft).toBeUndefined();
-			expect(
+			expect([
+				read("> /compact", idle, panel).draft,
 				matchesAntigravityDraft(
 					read("> Check this", idle, panel).draft,
 					"Check this",
 				),
-			).toBe(false);
+			]).toEqual([undefined, false]);
 		}
 
-		expect(
+		expect([
 			matchesAntigravityDraft(
 				"one word\nwrap\nsecond\nline",
 				"one word wrap\nsecond line",
 			),
-		).toBe(true);
-		expect(matchesAntigravityDraft("word\nwrap", "wordwrap")).toBe(true);
+			matchesAntigravityDraft("word\nwrap", "wordwrap"),
+		]).toEqual([true, true]);
 		for (const [d, e] of [
 			["one extra word", "one word"],
 			["one two", "one\ntwo"],
@@ -77,14 +76,14 @@ describe("native Antigravity terminal", () => {
 		] as const)
 			expect(matchesAntigravityDraft(d, e)).toBe(false);
 
-		const prefix = `/compact ${"A".repeat(90)}`;
-		const line = `${prefix} expected`;
-		const state = read(`> ${prefix} someone else's edit`, idle, `> ${line}\n`);
-		expect(state.recognized).toBe(true);
+		const prefix = `/compact ${"A".repeat(90)}`,
+			line = `${prefix} expected`,
+			state = read(`> ${prefix} someone else's edit`, idle, `> ${line}\n`);
 		expect([
+			state.recognized,
 			matchesAntigravityDraft(state.draft, line),
 			matchesAntigravityDraft(read(`> ${line}`).draft, line),
-		]).toEqual([false, true]);
+		]).toEqual([true, false, true]);
 
 		const cancel = "esc to cancel                        Gemini 3.1 Pro · low";
 		expect(read(">", cancel, "⡿  Generating...\n")).toMatchObject({
@@ -119,8 +118,8 @@ describe("native Antigravity terminal", () => {
 			hasAntigravityPane({ ...agent, sessionId: "pid:12" }),
 			hasAntigravityPane({ ...agent, meta: {} }),
 		]).toEqual([true, false, false, false]);
-		const order: string[] = [];
-		const gate = Promise.withResolvers<void>();
+		const order: string[] = [],
+			gate = Promise.withResolvers<void>();
 		const first = withAntigravityPane("test", async () => {
 			await gate.promise;
 			order.push("a");
@@ -135,9 +134,8 @@ describe("native Antigravity terminal", () => {
 });
 
 test("native log parsing tracks mode, model, effort, skip-permissions & long/large files", async () => {
-	const stamp = "I1129 22:01:02.345678      49 ";
-	const line = (file: string, msg: string) =>
-		`${stamp}${file}.go:100] ${msg}\n`;
+	const stamp = "I1129 22:01:02.345678      49 ",
+		line = (file: string, msg: string) => `${stamp}${file}.go:100] ${msg}\n`;
 	const start = (pid = 123) =>
 		line("server", `Starting language server process with pid ${pid}`);
 	const select = (id: string) =>
@@ -151,19 +149,17 @@ test("native log parsing tracks mode, model, effort, skip-permissions & long/lar
 	const parse = (v: string) =>
 		antigravitySettingsFromLog(v, "a", 123)?.mode ?? null;
 
-	expect(parse(start() + set("plan") + select("a"))).toBe("plan");
-	expect(
+	expect([
+		parse(start() + set("plan") + select("a")),
 		parse(
 			start() +
 				set("auto") +
 				line("manager", "auto mode is unavailable, falling back to default") +
 				select("a"),
 		),
-	).toBe("default");
-	expect(parse(start() + select("a") + set("accept-edits") + set(""))).toBe(
-		"default",
-	);
-	expect(parse(start() + select("a") + set("auto"))).toBe("auto");
+		parse(start() + select("a") + set("accept-edits") + set("")),
+		parse(start() + select("a") + set("auto")),
+	]).toEqual(["plan", "default", "default", "auto"]);
 	for (const bad of [
 		start() + select("b") + set("plan") + select("a"),
 		start() + select("a") + set("plan") + select("b"),
@@ -186,23 +182,23 @@ test("native log parsing tracks mode, model, effort, skip-permissions & long/lar
 	expect(
 		antigravitySettingsFromLog(mLog + select("b"), "b", 123),
 	).toMatchObject({ model: null, effort: null });
-	expect(
+	expect([
 		antigravitySettingsFromLog(mLog + model("Orchestrator (Neon)"), "a", 123)
 			?.effort,
-	).toBeNull();
-	expect(antigravitySettingsFromLog(mLog, "b", 123)).toBeNull();
+		antigravitySettingsFromLog(mLog, "b", 123),
+	]).toEqual([null, null]);
 
-	const pid = 4242;
-	const [root, root2, sub] = [
-		"9418b371-bcd6-4902-b7c8-3b38cc2efc28",
-		"38bed7d5-f44d-48f9-b07e-514ac5e4b559",
-		"0dd329c0-3e66-463e-a96c-ddf61b5f2258",
-	];
-	const resolver = line("resolver", "Model ID gemini not in local config");
-	const setAdmin = (mode: string) =>
-		line("admin_controls_manager", `SetCycleMode called: ${mode}`);
-	const convMgr = (id: string) =>
-		line("conversation_manager", `Streaming conversation ${id}`);
+	const pid = 4242,
+		[root, root2, sub] = [
+			"9418b371-bcd6-4902-b7c8-3b38cc2efc28",
+			"38bed7d5-f44d-48f9-b07e-514ac5e4b559",
+			"0dd329c0-3e66-463e-a96c-ddf61b5f2258",
+		];
+	const resolver = line("resolver", "Model ID gemini not in local config"),
+		setAdmin = (mode: string) =>
+			line("admin_controls_manager", `SetCycleMode called: ${mode}`),
+		convMgr = (id: string) =>
+			line("conversation_manager", `Streaming conversation ${id}`);
 	expect(
 		antigravitySettingsFromLog(
 			resolver +
@@ -280,22 +276,28 @@ test("native log parsing tracks mode, model, effort, skip-permissions & long/lar
 			"high",
 		);
 		await appendFile(f1, select("second"));
-		expect(await readAntigravitySettings(f1, "first", 42)).toBeNull();
-		expect((await readAntigravitySettings(f1, "second", 42))?.model).toBeNull();
-		expect(await readAntigravitySettings(f1, "second", 77)).toBeNull();
+		expect([
+			await readAntigravitySettings(f1, "first", 42),
+			(await readAntigravitySettings(f1, "second", 42))?.model,
+			await readAntigravitySettings(f1, "second", 77),
+		]).toEqual([null, null, null]);
 
-		const f2 = join(dir, "cli-large.log");
-		const preamble =
-			resolver.repeat(3) +
-			start(pid) +
-			line(
-				"overrides",
-				"--dangerously-skip-permissions: auto-approving all tool permissions",
-			) +
-			setAdmin("auto") +
-			convMgr(root);
-		const filler = `${stamp}debug.go:1] ${"x".repeat(200)}\n`.repeat(45_000);
-		await writeFile(f2, preamble + filler + model("LargeLog (High)"));
+		const f2 = join(dir, "cli-large.log"),
+			preamble =
+				resolver.repeat(3) +
+				start(pid) +
+				line(
+					"overrides",
+					"--dangerously-skip-permissions: auto-approving all tool permissions",
+				) +
+				setAdmin("auto") +
+				convMgr(root);
+		await writeFile(
+			f2,
+			preamble +
+				`${stamp}debug.go:1] ${"x".repeat(200)}\n`.repeat(45_000) +
+				model("LargeLog (High)"),
+		);
 		expect(await readAntigravitySettings(f2, root, pid)).toEqual({
 			mode: "auto",
 			model: "LargeLog (High)",

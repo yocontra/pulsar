@@ -27,37 +27,37 @@ import {
 	DEFAULT_VERIFIED as VERIFIED,
 } from "./http-harness.ts";
 
-const PATH = process.env.PATH ?? "";
-const gh = setupFakeGh();
-const SLUG = "acme/demo";
+const PATH = process.env.PATH ?? "",
+	gh = setupFakeGh(),
+	SLUG = "acme/demo";
 let template: { d: string; bare: string } | undefined;
 
 function project() {
 	template ??= (() => {
-		const bare = tmpFolder();
+		const bare = tmpFolder(),
+			d = gitRepo();
 		g(bare, "init", "-q", "--bare");
-		const d = gitRepo();
 		g(d, "remote", "add", "origin", `https://github.com/${SLUG}.git`);
 		g(d, "config", "remote.origin.pushurl", bare);
 		g(d, "push", "-q", "-u", "origin", "main");
 		g(d, "remote", "set-head", "origin", "main");
 		return { d, bare };
 	})();
-	const bare = tmpFolder();
-	const d = tmpFolder();
+	const bare = tmpFolder(),
+		d = tmpFolder();
 	cpSync(template.bare, bare, { recursive: true });
 	cpSync(template.d, d, { recursive: true });
 	g(d, "config", "remote.origin.pushurl", bare);
 	return { d, bare };
 }
-async function message(p: Promise<unknown>) {
+const message = async (p: Promise<unknown>) => {
 	try {
 		await p;
 		return "ok";
 	} catch (e) {
 		return (e as Error).message;
 	}
-}
+};
 const lines = (s: string) => s.trim().split("\n").filter(Boolean);
 afterAll(() => cleanupRepos());
 
@@ -111,8 +111,10 @@ describe("status & commit", () => {
 			dirty: 2,
 			gh: "ok",
 		});
-		expect((await gitStatus("a", null)).reason).toBe("no_cwd");
-		expect((await gitStatus("a", tmpFolder())).reason).toBe("not_a_repo");
+		expect([
+			(await gitStatus("a", null)).reason,
+			(await gitStatus("a", tmpFolder())).reason,
+		]).toEqual(["no_cwd", "not_a_repo"]);
 		expect(await gitStatus("a", gitRepo())).toMatchObject({
 			remote: null,
 			github: false,
@@ -149,21 +151,20 @@ describe("status & commit", () => {
 		g(d, "mv", "old name.txt", "new name.txt");
 		writeFileSync(join(d, "agent.txt"), "wip\n");
 		g(d, "add", "agent.txt");
-		const r = await commit(d, {
-			files: ["a.txt", "new.txt", "gone.txt", "new name.txt"],
-			message: "Fix\n\nBody.",
-		});
-		expect(r).toMatchObject({ branch: "feat", subject: "Fix", files: 4 });
+		expect(
+			await commit(d, {
+				files: ["a.txt", "new.txt", "gone.txt", "new name.txt"],
+				message: "Fix\n\nBody.",
+			}),
+		).toMatchObject({ branch: "feat", subject: "Fix", files: 4 });
 		expect(
 			lines(g(d, "show", "--name-status", "--format=", "-M", "HEAD")).sort(),
-		).toEqual(
-			[
-				"M\ta.txt",
-				"A\tnew.txt",
-				"D\tgone.txt",
-				"R100\told name.txt\tnew name.txt",
-			].sort(),
-		);
+		).toEqual([
+			"A\tnew.txt",
+			"D\tgone.txt",
+			"M\ta.txt",
+			"R100\told name.txt\tnew name.txt",
+		]);
 		expect(lines(g(d, "diff", "--cached", "--name-only"))).toEqual([
 			"agent.txt",
 		]);
@@ -245,8 +246,10 @@ describe("push & PR", () => {
 
 		g(bare, "branch", "-q", "-D", "feature");
 		g(d, "update-ref", "-d", "refs/remotes/origin/feature");
-		expect((await gitStatus("a", d, { pr: false })).upstreamGone).toBe(true);
-		expect((await push(d, {})).pushed).toBe(true);
+		expect([
+			(await gitStatus("a", d, { pr: false })).upstreamGone,
+			(await push(d, {})).pushed,
+		]).toEqual([true, true]);
 
 		g(d, "switch", "-q", "main");
 		appendFileSync(join(d, "a.txt"), "m\n");
@@ -261,7 +264,6 @@ describe("push & PR", () => {
 		appendFileSync(join(d, "a.txt"), "b\n");
 		g(d, "commit", "-qam", "b");
 		expect(await message(push(d, {}))).toContain("protected");
-
 		expect(
 			pushError(
 				"",
@@ -285,8 +287,7 @@ describe("push & PR", () => {
 		g(d, "commit", "-qam", "c1");
 		await push(d, {});
 		gh.set({ prs: {}, next: 7 });
-		const created = await createPr(d, {});
-		expect(created).toMatchObject({
+		expect(await createPr(d, {})).toMatchObject({
 			created: true,
 			pr: { number: 7, state: "open", base: "main", head: "feat" },
 		});
@@ -298,7 +299,6 @@ describe("push & PR", () => {
 		expect(
 			(await createPr(d, { title: "T", body: "B", draft: true })).pr,
 		).toMatchObject({ number: 12, title: "T", state: "draft" });
-
 		gh.set({ prs: {}, mode: "logged_out" });
 		forgetPr(root);
 		expect(await message(createPr(d, {}))).toContain("not logged in");
@@ -371,10 +371,10 @@ describe("push & PR", () => {
 				{ name: "deploy", state: "pass" },
 			],
 		});
-		expect(r.comments).toHaveLength(2);
-		expect(checkOf({ status: "COMPLETED", conclusion: "SKIPPED" }).state).toBe(
-			"skipped",
-		);
+		expect([
+			r.comments.length,
+			checkOf({ status: "COMPLETED", conclusion: "SKIPPED" }).state,
+		]).toEqual([2, "skipped"]);
 	});
 });
 
@@ -406,8 +406,10 @@ describe("service and routes", () => {
 			}),
 		).toMatchObject({ branch: "feat" });
 		a.status = "idle";
-		expect(await run("git.push", {})).toMatchObject({ pushed: true });
-		expect(await run("git.pr", {})).toMatchObject({ pr: { number: 21 } });
+		expect([await run("git.push", {}), await run("git.pr", {})]).toMatchObject([
+			{ pushed: true },
+			{ pr: { number: 21 } },
+		]);
 		expect(await code(run("git.push", { force: true }))).toBe("bad_request");
 		expect(
 			(

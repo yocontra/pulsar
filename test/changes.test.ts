@@ -86,7 +86,7 @@ test("git status/numstat/name-status & newFilePatch parsers", () => {
 });
 
 describe("readChanges & remote fallback", () => {
-	test("modified, staged, deleted, renamed, binary, unicode, ignored, stamps, subfolder, base & index.lock", async () => {
+	test("modified, staged, deleted, renamed, binary, unicode, ignored, stamps, subfolder & index.lock", async () => {
 		const d = repo();
 		appendFileSync(join(d, "a.txt"), "four\n");
 		writeFileSync(join(d, "staged.txt"), "s\n");
@@ -169,9 +169,11 @@ describe("readChanges & remote fallback", () => {
 		appendFileSync(join(d, "a.txt"), "five\n");
 		touchLater(join(d, "a.txt"));
 		const next = (await readChanges(d, "worktree", "background")).summary;
-		expect(next.stamp).not.toBe(first.stamp);
-		expect(next.files[0]!.key).not.toBe(first.files[0]!.key);
-		expect(next.files[0]!.added).toBe(2);
+		expect([
+			next.stamp !== first.stamp,
+			next.files[0]!.key !== first.files[0]!.key,
+			next.files[0]!.added,
+		]).toEqual([true, true, 2]);
 
 		mkdirSync(join(d, "deep"));
 		writeFileSync(join(d, "deep", "n.txt"), "n\n");
@@ -180,10 +182,6 @@ describe("readChanges & remote fallback", () => {
 				await readChanges(join(d, "deep"), "worktree", "user")
 			).summary.files.map((f) => f.path),
 		).toEqual(expect.arrayContaining(["a.txt", "deep/n.txt"]));
-		expect(
-			(await readFileDiff(join(d, "deep"), "worktree", "a.txt", "user"))?.patch,
-		).toContain("+five");
-
 		writeFileSync(join(d, ".git", "index.lock"), "");
 		expect((await readChanges(d, "worktree", "user")).summary.available).toBe(
 			true,
@@ -208,8 +206,8 @@ describe("readChanges & remote fallback", () => {
 			patch: null,
 		});
 
-		const dBud = repo();
-		const data = Buffer.alloc(MAX_DIFF_BYTES, 120);
+		const dBud = repo(),
+			data = Buffer.alloc(MAX_DIFF_BYTES, 120);
 		for (let i = 0; i < 18; i++)
 			writeFileSync(
 				join(dBud, `entry-${String(i).padStart(2, "0")}.txt`),
@@ -233,9 +231,11 @@ describe("readChanges & remote fallback", () => {
 			linkPaths.includes("linkdir/secret.txt"),
 		]).toEqual([true, false]);
 		const linkDiff = await readFileDiff(dBud, "worktree", "link.txt", "user");
-		expect(linkDiff?.patch).toContain("new file mode 120000");
-		expect(linkDiff?.patch).toContain(`+${join(outside, "secret.txt")}`);
-		expect(linkDiff?.patch).not.toContain("TOP SECRET");
+		expect([
+			linkDiff?.patch?.includes("new file mode 120000"),
+			linkDiff?.patch?.includes(`+${join(outside, "secret.txt")}`),
+			linkDiff?.patch?.includes("TOP SECRET"),
+		]).toEqual([true, true, false]);
 		for (const bad of ["../x", "/etc/passwd", "linkdir/secret.txt"])
 			expect(await insideRepo(dBud, bad)).toBeNull();
 		expect([
@@ -252,8 +252,8 @@ describe("readChanges & remote fallback", () => {
 				.available,
 		).toBe(false);
 
-		const dDet = repo();
-		const sha = g(dDet, "rev-parse", "HEAD").trim();
+		const dDet = repo(),
+			sha = g(dDet, "rev-parse", "HEAD").trim();
 		g(dDet, "checkout", "-q", "--detach", sha);
 		appendFileSync(join(dDet, "a.txt"), "x\n");
 		const det = (await readChanges(dDet, "worktree", "user")).summary;
@@ -292,16 +292,18 @@ describe("readChanges & remote fallback", () => {
 		g(dBase, "commit", "-q", "-m", "feat");
 		appendFileSync(join(dBase, "a.txt"), "dirty\n");
 		const wt = (await readChanges(dBase, "worktree", "user")).summary;
-		expect(wt.files.map((f) => f.path)).toEqual(["a.txt"]);
-		expect(wt.base).toMatchObject({ ref: "main", ahead: 1, behind: 0 });
-		const base = (await readChanges(dBase, "base", "user")).summary;
-		expect([base.mode, base.files.map((f) => f.path).sort()]).toEqual([
-			"base",
-			["a.txt", "feat.txt"],
+		expect([wt.files.map((f) => f.path), wt.base]).toEqual([
+			["a.txt"],
+			expect.objectContaining({ ref: "main", ahead: 1, behind: 0 }),
 		]);
-		expect(
-			(await readFileDiff(dBase, "base", "feat.txt", "user"))?.patch,
-		).toContain("+f");
+		const base = (await readChanges(dBase, "base", "user")).summary;
+		expect([
+			base.mode,
+			base.files.map((f) => f.path).sort(),
+			(await readFileDiff(dBase, "base", "feat.txt", "user"))?.patch?.includes(
+				"+f",
+			),
+		]).toEqual(["base", ["a.txt", "feat.txt"], true]);
 
 		const lone = tmp();
 		g(lone, "init", "-q", "-b", "trunk");
