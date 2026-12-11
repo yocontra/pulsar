@@ -1,4 +1,4 @@
-import type { parseClaude } from "../../src/harnesses/claude-transcript.ts";
+import { parseClaude } from "../../src/harnesses/claude-transcript.ts";
 import { parsePi } from "../../src/harnesses/pi-transcript.ts";
 import type { TranscriptEvent } from "../src/api/types.ts";
 
@@ -138,7 +138,7 @@ export function pulsarGallery(
 			kind: "system",
 			text: "Pulsar tools",
 		},
-		...merged(parse("pulsar-claude", pulsarClaudeLog(), parsePi as never)),
+		...merged(parse("pulsar-claude", pulsarClaudeLog(), parseClaude)),
 		...merged(parse("pulsar-omp", pulsarPiLog("mcp__pulsar_"), parsePi)),
 		...merged(parse("pulsar-pi", pulsarPiLog("mcp_pulsar_"), parsePi)),
 	];
