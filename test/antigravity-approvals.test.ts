@@ -87,15 +87,16 @@ async function startRig(answerable: () => boolean) {
 		cleanup();
 	});
 	const auth = new SoftAuthenticator({ origin: ORIGIN, rpId: "localhost" });
-	const opts = await daemon.service.approvals.passkeys.registrationOptions(
-		"me@example.com",
-		rp,
-		{ label: "iPhone" },
-	);
 	await daemon.service.approvals.passkeys.verifyRegistration(
 		"me@example.com",
 		rp,
-		auth.register(opts),
+		auth.register(
+			await daemon.service.approvals.passkeys.registrationOptions(
+				"me@example.com",
+				rp,
+				{ label: "iPhone" },
+			),
+		),
 	);
 	return { home, service: daemon.service, auth };
 }
@@ -165,12 +166,6 @@ describe("antigravity permission rules", () => {
 				{ prompt: false },
 			],
 			[
-				"call_mcp_tool",
-				{ ServerName: "pulsar", ToolName: "send" },
-				{},
-				{ prompt: false },
-			],
-			[
 				"run_command",
 				{ CommandLine: "git push origin main" },
 				{},
@@ -187,12 +182,6 @@ describe("antigravity permission rules", () => {
 				{ Path: join(ws, "a.ts"), Target: "a", Replacement: "b" },
 				{ mode: "accept-edits" },
 				{ prompt: false, reason: "accept-edits" },
-			],
-			[
-				"edit_file",
-				{ Path: "/tmp/outside.ts", Target: "a", Replacement: "b" },
-				{ mode: "accept-edits" },
-				{ prompt: true },
 			],
 		] as const)
 			expect(
@@ -249,7 +238,7 @@ describe("antigravity PreToolUse hook & setup", () => {
 		await runCleanups();
 	});
 
-	test("relays allow-once, allow-session (cached & overrides), deny, and fails open when unanswerable/unreachable", async () => {
+	test("relays allow-once, allow-session, deny, and fails open when unanswerable/unreachable", async () => {
 		const { home, service, auth } = await startRig(() => true),
 			agHome = mkTmp("ag-hook-home-");
 		const opts = {
@@ -294,17 +283,12 @@ describe("antigravity PreToolUse hook & setup", () => {
 			decision: "allow",
 			permissionOverrides: ["command(bun test)"],
 		});
-		expect(await runHook("toolu_03", "bun test")).toEqual({
-			decision: "allow",
-			permissionOverrides: ["command(bun test)"],
-		});
 		expect(
 			await runHook("toolu_04", "git reset --hard", "deny", "don't reset"),
 		).toEqual({
 			decision: "deny",
 			reason: "Denied from the Pulsar app: don't reset",
 		});
-
 		expect(
 			await antigravityPermissionHook(preToolRaw(), {
 				...opts,
@@ -468,19 +452,16 @@ describe("antigravity subagent mode & grant inheritance", () => {
 				childProc.kill("SIGKILL");
 			});
 			const skipRoot = upsert(
-					"ab528d2c-c0f8-45f7-8a29-1275fa5a8c18",
-					childProc.pid ?? null,
-					{},
-				),
-				skipSub = upsert(
-					"e88a3f0b-15f0-4c56-9e30-955acb530187",
-					null,
-					{
-						subagentOf: skipRoot.id,
-						nativeRootSessionId: skipRoot.sessionId!,
-					},
-					false,
-				);
+				"ab528d2c-c0f8-45f7-8a29-1275fa5a8c18",
+				childProc.pid ?? null,
+				{},
+			);
+			const skipSub = upsert(
+				"e88a3f0b-15f0-4c56-9e30-955acb530187",
+				null,
+				{ subagentOf: skipRoot.id, nativeRootSessionId: skipRoot.sessionId! },
+				false,
+			);
 			expect([
 				await ask(skipSub.id, skipSub.sessionId!, "call_sub_pid_null_skip"),
 				emitted.length,

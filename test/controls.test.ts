@@ -137,8 +137,14 @@ function rig(opts: RigOpts = {}) {
 		ports: {
 			pane: async () => (pane ? "%7" : null),
 			capture: async () => pane?.render() ?? null,
-			keys: async (_p, ks) => (pane!.press(ks), { ok: true }),
-			text: async (_p, t) => (pane!.type(t), { ok: true }),
+			keys: async (_p, ks) => {
+				pane!.press(ks);
+				return { ok: true };
+			},
+			text: async (_p, t) => {
+				pane!.type(t);
+				return { ok: true };
+			},
 			sleep: async () => {},
 			codexReady: async () => opts.codexReady ?? false,
 			codex: async (calls) => {

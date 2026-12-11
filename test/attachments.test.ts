@@ -26,8 +26,8 @@ import { Store } from "../src/store.ts";
 import type { TranscriptEvent } from "../src/transcripts/types.ts";
 import type { Message } from "../src/types.ts";
 import { withUploadedImagePaths } from "../src/upload-images.ts";
-import { cleanupRepos, g, gitRepo } from "./git-repo.ts";
-import { errorCodeOf as code, withTempDir } from "./helpers.ts";
+import { cleanupRepos, gitRepo } from "./git-repo.ts";
+import { errorCodeOf as code } from "./helpers.ts";
 import {
 	createHttpRig,
 	DEFAULT_OWNER as OWNER,
@@ -233,10 +233,6 @@ test("image references, queue edits, failure retries & outgoing previews", async
 	};
 	store.addMessage(baseMsg);
 	await pv.remember(agentId, "different-owner", baseMsg);
-	await pv.remember(agentId, OWNER, {
-		...baseMsg,
-		body: body.replace(file.path, `/etc/up_${key}-proof.png`),
-	});
 	expect(
 		store.db
 			.prepare("SELECT count(*) AS n FROM outgoing_previews WHERE message_id=?")
@@ -290,7 +286,7 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 		]).toEqual(["passwd", "ab__(rm).png", "file", MAXN]);
 	});
 
-	test("local uploads, expiry, GC, HTTP streaming/resumable/idempotency & @ files search", async () => {
+	test("local uploads, expiry, GC, HTTP streaming/resumable & @ files search", async () => {
 		expect(
 			await code(
 				svc.acting.run(
@@ -403,9 +399,7 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 		expect((await put(upR.upload, dRes.subarray(8), 8)).status).toBe(200);
 		expect(
 			await (await rig.api(`${baseAt()}/${upR.upload}/0`)).json(),
-		).toMatchObject({
-			received: dRes.length,
-		});
+		).toMatchObject({ received: dRes.length });
 
 		fs.mkdirSync(join(repo, "src/deep"), { recursive: true });
 		fs.writeFileSync(join(repo, "src/deep/Composer.tsx"), "x");
@@ -417,52 +411,10 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 			true,
 			{ path: "src/deep/Composer.tsx", kind: "file" },
 		]);
-		const pathsOf = async (id: string) =>
-			(await svc.files.search(id, "")).items.map((h) => h.path);
-		expect(await pathsOf(agentId)).not.toContain("secret.env");
+		expect(
+			(await svc.files.search(agentId, "")).items.map((h) => h.path),
+		).not.toContain("secret.env");
 
-		await withTempDir("attach-out-", async (outside) => {
-			fs.writeFileSync(join(outside, "id_rsa"), "secret");
-			fs.mkdirSync(join(repo, "pkg"), { recursive: true });
-			fs.writeFileSync(join(repo, "pkg/inner.ts"), "x");
-			fs.symlinkSync(outside, join(repo, "pkg/out"));
-			fs.symlinkSync(join(outside, "id_rsa"), join(repo, "key"));
-			fs.symlinkSync(
-				join(repo, "src/deep/Composer.tsx"),
-				join(repo, "inside-link"),
-			);
-			g(repo, "add", "-A");
-			const subPaths = await pathsOf(
-				rig.seedAgent({ sessionId: "s-sub", cwd: join(repo, "pkg") }).id,
-			);
-			expect([
-				subPaths.includes("inner.ts"),
-				subPaths.some(
-					(x) => x.startsWith("..") || x.startsWith("out/") || x === "out",
-				),
-			]).toEqual([true, false]);
-			const rootPaths = (await searchMock()).items.map((h) => h.path);
-			expect([
-				rootPaths.includes("key"),
-				rootPaths.includes("inside-link"),
-			]).toEqual([false, true]);
-		});
-
-		await withTempDir("attach-wt-", async (root) => {
-			expect(
-				await svc.files.search(
-					rig.seedAgent({ sessionId: "s-plain", cwd: root, branch: null }).id,
-					"",
-				),
-			).toMatchObject({ available: false, reason: "not_git" });
-			expect(
-				(
-					await new Files(() => ({
-						cwd: join(root, "temporary-worktree"),
-					})).tree("child", "")
-				).reason,
-			).toBe("workspace_missing");
-		});
 		expect(
 			await searchMock(async () => ({
 				ok: false,

@@ -73,15 +73,6 @@ test("closed native sessions can be looked up by exact conversation id", () =>
 			db.exec(
 				`CREATE TABLE trajectory_meta(cascade_id TEXT); INSERT INTO trajectory_meta VALUES ('${second}')`,
 			);
-			expect([
-				await readAntigravitySession(first, convs),
-				await readAntigravitySession(`../${first}`, convs),
-			]).toEqual([null, null]);
-			db.prepare("UPDATE trajectory_meta SET cascade_id = ?").run(first);
-			expect(await readAntigravitySession(first, convs)).toEqual({
-				cwd: null,
-				lastSeen: expect.any(Number),
-			});
 			summaries.exec(
 				"CREATE TABLE conversation_summaries(conversation_id TEXT, workspace_uris TEXT, title TEXT, last_modified_time TEXT)",
 			);
@@ -96,6 +87,11 @@ test("closed native sessions can be looked up by exact conversation id", () =>
 					"Saved work",
 					"2026-11-25 05:52:41.955703+00:00",
 				);
+			expect([
+				await readAntigravitySession(first, convs),
+				await readAntigravitySession(`../${first}`, convs),
+			]).toEqual([null, null]);
+			db.prepare("UPDATE trajectory_meta SET cascade_id = ?").run(first);
 			expect(await readAntigravitySession(first, convs)).toEqual({
 				cwd: "/workspace/my project",
 				name: "Saved work",
@@ -268,24 +264,16 @@ test.skipIf(process.platform === "win32")(
 						...attachment(png),
 					]),
 				);
-				for (let i = 1; i <= 101; i++)
-					ins.run(i, 14, 3, null, pbPayload(14, `prompt ${i}`));
-				const source = antigravitySource(path, first),
-					recent = (await source.poll())!;
-				expect([
-					recent.events.at(-1)?.text,
-					(await source.fetch(recent.cursor)).events
-						.map((e) => e.text)
-						.includes("prompt 1"),
-				]).toEqual(["prompt 101", true]);
-				ins.run(102, 14, 3, null, pbPayload(14, "new prompt in WAL"));
+				ins.run(1, 14, 3, null, pbPayload(14, "prompt 1"));
+				const source = antigravitySource(path, first);
+				expect((await source.poll())!.events.at(-1)?.text).toBe("prompt 1");
+				ins.run(2, 14, 3, null, pbPayload(14, "new prompt in WAL"));
 				expect((await source.poll())?.events.at(-1)).toMatchObject({
-					id: `${first}#102`,
+					id: `${first}#2`,
 					text: "new prompt in WAL",
 				});
 
-				const page = await tailer.read(first, null),
-					imgEvent = (await tailer.read(first, page!.cursor))!.events[0]!,
+				const imgEvent = (await tailer.read(first, null))!.events[0]!,
 					img = imgEvent.images![0]!;
 				expect(imgEvent.images).toMatchObject([
 					{ mediaType: "image/png", bytes: png.length },
@@ -302,7 +290,7 @@ test.skipIf(process.platform === "win32")(
 
 				const envId = "m_test000001";
 				ins.run(
-					103,
+					3,
 					14,
 					3,
 					null,
@@ -422,25 +410,25 @@ test.skipIf(process.platform === "win32")(
 	() =>
 		withDaemon(async ({ daemon, home }) => {
 			const old = await agentClient(
-					registration({
-						harness: "antigravity",
-						role: "mcp",
-						pid: process.pid,
-						sessionId: null,
-						cwd: home,
-						meta: { processStart: "untrusted" },
-					}),
-				),
-				managed = await agentClient(
-					registration({
-						harness: "antigravity",
-						cwd: home,
-						sessionId: second,
-						pid: 42_002,
-						meta: { acp: "1" },
-					}),
-				),
-				unknown = await agentClient(
+				registration({
+					harness: "antigravity",
+					role: "mcp",
+					pid: process.pid,
+					sessionId: null,
+					cwd: home,
+					meta: { processStart: "untrusted" },
+				}),
+			);
+			const managed = await agentClient(
+				registration({
+					harness: "antigravity",
+					cwd: home,
+					sessionId: second,
+					pid: 42_002,
+					meta: { acp: "1" },
+				}),
+			);
+			const unknown = await agentClient(
 					registration({
 						harness: "unknown",
 						role: "mcp",

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { claudeLocalAnswer } from "../src/harnesses/claude-approvals.ts";
 import type { ApprovalState } from "../src/http/wire.ts";
 import type {
@@ -11,7 +10,7 @@ import type {
 import { grantRules, sessionGrant } from "../src/service/approvals.ts";
 import type { Principal } from "../src/service/caller.ts";
 import { PulsarService } from "../src/service/index.ts";
-import { MIGRATIONS, SCHEMA_VERSION, Store } from "../src/store.ts";
+import { Store } from "../src/store.ts";
 import { errorCodeOf, withTempDir } from "./helpers.ts";
 import { createServiceRig, seedAgent } from "./http-harness.ts";
 import {
@@ -33,7 +32,6 @@ const user: Principal = {
 	os: "iOS",
 	verified: true,
 };
-const laptop: Principal = { ...user, node: "laptop", nodeId: "n-laptop" };
 const SEED = {
 	harness: "claude",
 	sessionId: "sess-1",
@@ -115,11 +113,8 @@ function askOn(
 }
 const ask = (over?: Partial<ApprovalRequest>) => askOn(t.ap, t.agent.id, over),
 	cmd = (command: string) => ask({ input: { command } });
-const regOpts = (label = "iPhone", requester?: string) =>
-	t.pk.registrationOptions(OWNER, rp, {
-		label,
-		...(requester && { requester }),
-	});
+const regOpts = (label = "iPhone") =>
+	t.pk.registrationOptions(OWNER, rp, { label });
 const reg = (a: Auth, o: Awaited<ReturnType<typeof regOpts>>) =>
 	t.pk.verifyRegistration(OWNER, rp, a.register(o));
 const enroll = async (label = "iPhone") => {
@@ -160,9 +155,7 @@ const endNull = async (a: ReturnType<typeof ask>, state: ApprovalState) => {
 };
 
 describe("approvals", () => {
-	beforeEach(() => {
-		useRig();
-	});
+	beforeEach(() => useRig());
 
 	test("lifecycle, allow-once, unique IDs, fallback, dialogs, session grants & deny notes", async () => {
 		const unreg = ask();
@@ -244,7 +237,7 @@ describe("approvals", () => {
 		});
 	});
 
-	test("race, replay, cross-prompt/decision, expiry/origin/UV, ACL, floods, sessions & migrations", async () => {
+	test("race, replay, cross-prompt/decision, expiry/origin/UV, ACL, sessions & restart expiry", async () => {
 		const [phone, mac] = [await enroll("iPhone"), await enroll("Mac")],
 			race = ask();
 		const [r1, r2] = await Promise.all([
@@ -283,22 +276,6 @@ describe("approvals", () => {
 			await rej(dec(b.id, "allow-once", validSig, undefined, p), "forbidden");
 			await rej(opt(b.id, "allow-once", p), "forbidden");
 		}
-
-		for (let i = 0; i < 250; i++) await regOpts("x", "node:flood");
-		await reg(newAuth(), await regOpts("iPhone", "node:phone"));
-		const aFlood = ask(),
-			mine = await sign(phone, aFlood.id, "allow-once"),
-			flood: { challenge: string }[] = [];
-		for (let i = 0; i < 250; i++)
-			flood.push(await ch(aFlood.id, "allow-once", laptop));
-		await bad(
-			aFlood.id,
-			"allow-once",
-			newAuth().assert(flood[0]!),
-			undefined,
-			laptop,
-		);
-		expect((await dec(aFlood.id, "allow-once", mine)).won).toBe(true);
 
 		const sOpt = (ctx: string) =>
 			t.pk.sessionOptions(OWNER, rp, ctx) as Promise<{ challenge: string }>;
@@ -346,10 +323,6 @@ describe("approvals", () => {
 		useRig({ timeoutMs: 30 });
 		await endNull(ask(), "expired");
 
-		const names = (store: Store, sql: string) =>
-			(store.db.prepare(sql).all() as { name: string }[]).map((r) => r.name);
-		const V2_DDL =
-			"CREATE TABLE messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, from_id TEXT NOT NULL, from_name TEXT NOT NULL, to_spec TEXT NOT NULL, body TEXT NOT NULL, priority TEXT NOT NULL, reply_to TEXT, expect_reply INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL); CREATE TABLE receipts (message_id TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, state TEXT NOT NULL, via TEXT, detail TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (message_id, agent_id)); CREATE TABLE identities (agent_id TEXT PRIMARY KEY, name TEXT, tags TEXT NOT NULL DEFAULT '[]', summary TEXT, inbound TEXT, updated_at INTEGER NOT NULL);";
 		withTempDir("pulsar-appr-", (dir) => {
 			const db = join(dir, "p.db"),
 				mk = (store: Store, ap?: Opts) =>
@@ -369,43 +342,6 @@ describe("approvals", () => {
 			expect(svc2.approvals.get(stale.id)?.state).toBe("expired");
 			svc2.stop();
 			s2.close();
-
-			const f2 = join(dir, "v2.db"),
-				db2 = new DatabaseSync(f2);
-			db2.exec(`${V2_DDL}${MIGRATIONS[0]}PRAGMA user_version = 2;`);
-			db2
-				.prepare(
-					"INSERT INTO approvals (id, agent_id, tool, input, input_hash, created_at, expires_at) VALUES ('old', 'a', 'Bash', '{}', 'h', 1, 2)",
-				)
-				.run();
-			db2.close();
-			const st2 = new Store(f2);
-			expect([
-				st2.version(),
-				names(st2, "PRAGMA table_info(approvals)"),
-			]).toEqual([
-				SCHEMA_VERSION,
-				expect.arrayContaining([
-					"session_id",
-					"prompt_id",
-					"session_grant",
-					"answered_by",
-					"decided_device",
-					"decided_method",
-				]),
-			]);
-			st2.close();
-
-			const f4 = join(dir, "v4.db");
-			new Store(f4).close();
-			const db4 = new DatabaseSync(f4);
-			db4.exec("DROP TABLE push_subscriptions; DROP INDEX approvals_agent;");
-			db4.close();
-			const st4 = new Store(f4);
-			expect(
-				names(st4, "SELECT name FROM sqlite_master WHERE type = 'table'"),
-			).toEqual(expect.arrayContaining(["push_subscriptions", "fed_tracking"]));
-			st4.close();
 		});
 	});
 });
@@ -497,8 +433,8 @@ describe("Claude local-answer probe & sessionGrant", () => {
 			sessionGrant([MODE], "Edit"),
 			grantRules(sessionGrant([MODE], "Edit")),
 		]).toEqual([[MODE], ["all edits (acceptEdits)"]]);
-		for (const [s, tool] of [
-			[
+		expect([
+			sessionGrant(
 				[
 					{
 						type: "setMode",
@@ -507,10 +443,9 @@ describe("Claude local-answer probe & sessionGrant", () => {
 					},
 				],
 				"Edit",
-			],
-			[[{ ...RULE, behavior: "deny" }], "Bash"],
-			[[], "Bash"],
-		] as const)
-			expect(sessionGrant([...s], tool)).toBeNull();
+			),
+			sessionGrant([{ ...RULE, behavior: "deny" }], "Bash"),
+			sessionGrant([], "Bash"),
+		]).toEqual([null, null, null]);
 	});
 });

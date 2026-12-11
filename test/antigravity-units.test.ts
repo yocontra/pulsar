@@ -316,13 +316,12 @@ describe("antigravity units", () => {
 			}
 		}));
 
-	const replaySession = "22b28a6e-12da-4763-8fe2-9c2e289ef21e";
-	const frame = (id: string, body = "Attached") =>
-		`[human operator - Ada] ${body}\n— via Pulsar from phone · reply: respond ${id}`;
-	const userEvt = (text: string) => ({ role: "user", kind: "text", text });
-
 	test("replay media restores unique user envelopes and binary tool results in one lookup", () =>
 		withTempDir("pulsar-agy-replay-", async (dir) => {
+			const replaySession = "22b28a6e-12da-4763-8fe2-9c2e289ef21e";
+			const frame = (id: string, body = "Attached") =>
+				`[human operator - Ada] ${body}\n— via Pulsar from phone · reply: respond ${id}`;
+			const userEvt = (text: string) => ({ role: "user", kind: "text", text });
 			const data = Buffer.from(PNG_BASE64, "base64"),
 				path = join(dir, "root.jsonl"),
 				saved = new AcpMediaWriter(path, "replay"),
