@@ -183,15 +183,18 @@ function SplitWorkspaceImpl({
 		return (
 			<section
 				key={pane.id}
-				className={`d-split-pane${isActive ? " is-active" : ""}`}
+				className={`d-split-pane relative flex flex-col min-w-0 min-h-0 overflow-hidden bg-[var(--ds-bg)]${isActive ? " is-active" : ""}`}
 				data-pane-id={pane.id}
 				aria-current={isActive ? "true" : undefined}
 				style={{ flex: `${flexValue} 1 0%` }}
 				onPointerDownCapture={() => setActivePane(pane.id)}
 				onFocusCapture={() => setActivePane(pane.id)}
 			>
-				<div className="d-pane-bar">
-					<span className="d-pane-dot" aria-hidden="true" />
+				<div className="d-pane-bar flex items-center gap-1.5 h-8 pl-2.5 pr-2 border-b border-[var(--ds-border)] bg-[var(--ds-surface-2)] flex-none min-w-0">
+					<span
+						className="d-pane-dot size-[7px] rounded-full bg-[var(--ds-text-4)] flex-none"
+						aria-hidden="true"
+					/>
 					<span
 						className="text-[length:var(--ds-text-caption)] font-semibold text-[var(--ds-text)] ds-ellipsis min-w-0"
 						title={title}
@@ -286,8 +289,16 @@ function SplitWorkspaceImpl({
 
 	return (
 		<div className="ds-stack flex-1 min-h-0 overflow-hidden">
-			<div className="d-split-bar" role="toolbar" aria-label="Split workspace">
-				<div className="d-split-layouts" role="group" aria-label="Split layout">
+			<div
+				className="d-split-bar flex items-center gap-[var(--ds-space-2)] py-1.5 px-2.5 border-b border-[var(--ds-border)] bg-[var(--ds-surface-2)] flex-none min-w-0 overflow-x-auto"
+				role="toolbar"
+				aria-label="Split workspace"
+			>
+				<div
+					className="inline-flex items-center gap-0.5 p-0.5 rounded-[var(--ds-radius-md)] bg-[var(--ds-bg-sunken)] border border-[var(--ds-border)] flex-none"
+					role="group"
+					aria-label="Split layout"
+				>
 					<button
 						type="button"
 						className={`d-btn ghost sm${layout === "horizontal" ? " is-active" : ""}`}

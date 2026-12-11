@@ -186,7 +186,7 @@ function FilterBoxImpl() {
 			{text ? (
 				<button
 					type="button"
-					className="d-filter-clear"
+					className="absolute right-1.5 top-1.5 grid place-items-center size-5 border-0 rounded-[5px] bg-transparent text-[var(--d-fg-3)] p-0 [&_svg]:size-3.5 hover:bg-[var(--d-active)] hover:text-[var(--d-fg)]"
 					aria-label="Clear filter"
 					title="Clear filter"
 					onClick={() => setText("")}
@@ -299,11 +299,13 @@ function DesktopImpl() {
 				/>
 				{sel.size > 0 && (
 					<div
-						className="d-selbar selection-bar"
+						className="selection-bar flex items-center gap-1.5 mx-2 mb-2 py-1.5 pr-1.5 pl-3 rounded-[10px] border border-[var(--ds-border-strong)] bg-[var(--d-raised)] shadow-[var(--d-shadow-pop)] flex-none"
 						role="region"
 						aria-label="Selection"
 					>
-						<span className="d-selbar-count">{sel.size} selected</span>
+						<span className="flex-1 text-[13px] font-[550] whitespace-nowrap">
+							{sel.size} selected
+						</span>
 						<button
 							type="button"
 							className="d-btn sm"

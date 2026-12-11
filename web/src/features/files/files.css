@@ -1,48 +1,5 @@
 /* File viewer (features/files): breadcrumb, folder tree, reader, phone lists. */
 
-.fv {
-	display: flex;
-	flex-direction: column;
-	min-height: 0;
-	color: var(--ds-text);
-	font-family: var(--ds-font-sans);
-	.ds-code-line {
-		scroll-margin-block: 96px 12px;
-	}
-}
-
-.fv-head {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 8px 12px;
-	padding: 10px 16px;
-	border-bottom: 1px solid var(--ds-border);
-}
-
-.fv-crumbs {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 2px;
-	min-width: 0;
-	flex: 1;
-	font-size: 13px;
-}
-
-.fv-crumb-step {
-	display: inline-flex;
-	align-items: center;
-	gap: 2px;
-	min-width: 0;
-	> svg {
-		width: 14px;
-		height: 14px;
-		color: var(--ds-text-2);
-		flex: none;
-	}
-}
-
 .fv-crumb {
 	border: 0;
 	background: none;
@@ -65,12 +22,10 @@
 		}
 	}
 }
-
 :is(.fv-crumb, .fv-row, .fv-node):focus-visible {
 	outline: 2px solid var(--ds-focus);
 	outline-offset: -2px;
 }
-
 .p-bar .fv-close {
 	width: 44px;
 	height: 44px;
@@ -78,7 +33,6 @@
 	background: transparent;
 	border: 0;
 }
-
 .fv-node,
 .fv-row {
 	display: flex;
@@ -109,7 +63,6 @@
 	border-bottom: 1px solid var(--ds-border);
 	font-size: 15px;
 }
-
 .fv-icon {
 	width: 15px;
 	height: 15px;
@@ -119,33 +72,22 @@
 		color: var(--ds-accent);
 	}
 }
-.fv-chev,
-.fv-chev-gap {
+.fv-chev {
 	width: 14px;
 	height: 14px;
 	flex: none;
 	color: var(--ds-text-2);
 	transition: transform 0.12s ease;
+	&.is-open {
+		transform: rotate(90deg);
+	}
 	@media (prefers-reduced-motion: reduce) {
 		transition: none;
 	}
 }
-.fv-chev.is-open {
-	transform: rotate(90deg);
-}
-
-.fv-text .ds-code-line.fv-hl {
-	background: var(--ds-surface-active);
-}
-
-/* Phone (FilesPhone.tsx): Konsta lists, blocks and buttons on the page. */
 .fv-phone {
-	:is(.fv-text, .fv-image, .fv-head) {
-		padding-inline: 16px;
-	}
-	.fv-head {
-		padding-block: 10px 0;
-		border-bottom: 0;
+	.fv-text {
+		padding: 12px 16px 0;
 	}
 	.fv-crumbs {
 		flex: 1 1 12rem;
@@ -156,9 +98,6 @@
 		border-radius: 16px;
 		font-size: 15px;
 	}
-	.fv-text {
-		padding-top: 12px;
-	}
 	.ds-btn {
 		min-height: 40px;
 	}
@@ -168,7 +107,6 @@
 		font-size: 16px;
 	}
 }
-
 .fv-kbtn {
 	gap: 6px;
 	> svg {
@@ -181,7 +119,6 @@
 	width: 20px;
 	height: 20px;
 }
-
 .fv-reader-form {
 	display: flex;
 	align-items: center;

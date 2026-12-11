@@ -94,11 +94,17 @@ export function Layer({
 						if (!canClose()) e.preventDefault();
 					}}
 				>
-					<Dialog.Title className={hideTitle ? "sr-only" : "d-pop-title"}>
+					<Dialog.Title
+						className={
+							hideTitle
+								? "sr-only"
+								: "m-0 pt-5 pr-14 pb-0 pl-6 text-[17px] leading-6 font-[650] tracking-[-0.01em]"
+						}
+					>
 						{title}
 					</Dialog.Title>
 					{description && (
-						<Dialog.Description className="d-pop-desc">
+						<Dialog.Description className="mt-1 mb-0 px-6 text-[var(--d-fg-2)] text-[13px] leading-[19px]">
 							{description}
 						</Dialog.Description>
 					)}

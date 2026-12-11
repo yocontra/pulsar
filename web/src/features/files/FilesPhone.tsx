@@ -144,8 +144,8 @@ export default function FilesPhone(props: PageProps) {
 			className="p-kit"
 			testId="files-page"
 		>
-			<div className="fv fv-phone">
-				<div className="fv-head">
+			<div className="fv fv-phone flex flex-col min-h-0 text-[var(--ds-text)] font-sans [&_.ds-code-line]:scroll-my-24">
+				<div className="fv-head flex items-center flex-wrap gap-x-3 gap-y-2 pt-2.5 pb-0 px-4">
 					<Breadcrumb
 						agentId={agentId}
 						agent={agent}

@@ -190,7 +190,10 @@ export function Breadcrumb({
 		findAgent(agentId)?.name ??
 		"Folder";
 	return (
-		<nav className="fv-crumbs" aria-label="Path">
+		<nav
+			className="fv-crumbs flex items-center flex-wrap gap-0.5 min-w-0 flex-1 text-[13px]"
+			aria-label="Path"
+		>
 			<button
 				type="button"
 				className="fv-crumb"
@@ -202,8 +205,11 @@ export function Breadcrumb({
 				const to = segs.slice(0, i + 1).join("/");
 				const last = i === segs.length - 1;
 				return (
-					<span key={to} className="fv-crumb-step">
-						<ChevronRightIcon aria-hidden="true" />
+					<span key={to} className="inline-flex items-center gap-0.5 min-w-0">
+						<ChevronRightIcon
+							className="size-3.5 text-[var(--ds-text-2)] flex-none"
+							aria-hidden="true"
+						/>
 						{last ? (
 							<span className="fv-crumb is-current" aria-current="page">
 								{s}
@@ -539,7 +545,7 @@ export function FileBody({
 			</p>
 		);
 	return (
-		<div className="fv-text">
+		<div className="fv-text [&_.ds-code-line.fv-hl]:bg-[var(--ds-surface-active)]">
 			{content.truncated && (
 				<p className="ds-muted pb-2 m-0" role="status">
 					Showing the first 1 MB of {size}.
@@ -652,7 +658,7 @@ function TreeRow({
 						className={`fv-chev${open ? " is-open" : ""}`}
 					/>
 				) : (
-					<span className="fv-chev-gap" />
+					<span className="size-3.5 flex-none" />
 				)}
 				<EntryIcon e={e} />
 				<span className="ds-ellipsis">{e.name}</span>
@@ -677,8 +683,11 @@ export function FilesDesktop(props: PageProps) {
 	const { agentId, path, line, agent, content, isDir, reveal } =
 		useTarget(props);
 	return (
-		<main className="fv flex-1 h-full" aria-label="Files">
-			<header className="fv-head">
+		<main
+			className="fv flex flex-col min-h-0 flex-1 h-full text-[var(--ds-text)] font-sans [&_.ds-code-line]:scroll-my-24"
+			aria-label="Files"
+		>
+			<header className="fv-head flex items-center flex-wrap gap-x-3 gap-y-2 py-2.5 px-4 border-b border-[var(--ds-border)]">
 				<Breadcrumb agentId={agentId} agent={agent} path={path} replace />
 				<Actions
 					agentId={agentId}
