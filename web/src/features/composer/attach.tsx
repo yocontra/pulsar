@@ -201,7 +201,7 @@ async function uploadBatch(
 			"attachments.upload",
 			{ agent },
 			`/agents/${encodeURIComponent(agent)}/attachments`,
-			{ manifest },
+			manifest,
 			{ body: { manifest } },
 		);
 	} catch (e) {

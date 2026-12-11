@@ -463,7 +463,9 @@ export function describeCall(
 				if (steps.length > 1) facts.push(`+${steps.length - 1} more`);
 				return l("Ran|Running", t(cmds[0]!.cmd, "cmd"));
 			}
-			const lang = LANG[asStr(a.language).toLowerCase()] ?? asStr(a.language);
+			const rawLang = asStr(a.language);
+			const langKey = rawLang.toLowerCase();
+			const lang = Object.hasOwn(LANG, langKey) ? LANG[langKey]! : rawLang;
 			return l(
 				lang ? `Ran ${lang}|Running ${lang}` : "Ran code|Running code",
 				t(pick(a, "title", "i"), "text") ?? scriptPreview(asStr(a.code), input),
@@ -584,7 +586,7 @@ export function describeCall(
 				);
 			const op = asStr(a.op),
 				task = asStr(a.task);
-			if (task && TODO_OPS[op])
+			if (task && Object.hasOwn(TODO_OPS, op))
 				return l(`${TODO_OPS[op]![0]}|${TODO_OPS[op]![1]}`, t(task, "text"));
 			const readOp = lower === "todoread" || op === "list" || op === "get";
 			return l(

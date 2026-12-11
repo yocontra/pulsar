@@ -66,7 +66,7 @@ describe.skipIf(!RUN || !existsSync(CLI))("MCP server & daemon memory", () => {
 					role: "extension",
 				});
 				const id = /\(agent:([^)]+)\)/.exec(
-					(await rpc.tool("inspect_agent")).content[0]!.text,
+					(await rpc.tool("set_identity")).content[0]!.text,
 				)![1]!;
 				const round = async (n: number) => {
 					for (let i = 0; i < n; i++) {

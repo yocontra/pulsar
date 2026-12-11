@@ -325,7 +325,9 @@ const DELEGATE: Record<string, (rest: string[]) => Promise<void> | void> = {
 async function main(argv: string[]) {
 	const [command, ...rest] = argv;
 	if (!command) return console.log(formatHelp(HELP));
-	const direct = DELEGATE[command];
+	const direct = Object.hasOwn(DELEGATE, command)
+		? DELEGATE[command]
+		: undefined;
 	if (direct) return await direct(rest);
 	switch (command) {
 		case "agent-send": {

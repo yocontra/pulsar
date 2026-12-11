@@ -94,7 +94,7 @@ export function NoticeCard({
 				{long && (
 					<button
 						type="button"
-						className="mt-1.5 py-0.5 px-0 border-0 bg-transparent text-[var(--ds-peer-text)] font-inherit text-[length:var(--ds-text-secondary)] cursor-pointer hover:underline focus-visible:outline-2 focus-visible:outline-[var(--ds-peer)] focus-visible:outline-offset-2 focus-visible:rounded-[var(--ds-radius-xs)]"
+						className="mt-1.5 py-0.5 px-0 border-0 bg-transparent text-[var(--ds-peer-text)] [font:inherit] text-[length:var(--ds-text-secondary)] cursor-pointer hover:underline focus-visible:outline-2 focus-visible:outline-[var(--ds-peer)] focus-visible:outline-offset-2 focus-visible:rounded-[var(--ds-radius-xs)]"
 						aria-expanded={open}
 						onClick={() => setOpen((o) => !o)}
 					>

@@ -147,7 +147,7 @@ export default function AgentUsage({
 						<Popover.Trigger asChild>
 							<button
 								type="button"
-								className="text-inherit font-inherit cursor-pointer underline decoration-dotted underline-offset-[3px]"
+								className="text-inherit [font:inherit] cursor-pointer underline decoration-dotted underline-offset-[3px]"
 								title="Session usage by model"
 							>
 								{costLabel}

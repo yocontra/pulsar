@@ -77,7 +77,7 @@ export function usePointerResize({
 		onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
 			const dec = vertical ? "ArrowLeft" : "ArrowDown";
 			const inc = vertical ? "ArrowRight" : "ArrowUp";
-			const dir = invert ? -1 : 1;
+			const dir = vertical === invert ? -1 : 1;
 			const next =
 				e.key === dec
 					? value - step * dir

@@ -323,7 +323,7 @@ export function HostedView() {
 				<label className="flex flex-1 basis-56 max-[480px]:basis-full items-center gap-[0.45rem] min-w-0 ps-[0.65rem] bg-(--ds-surface) border border-(--ds-border) rounded-[0.65rem]">
 					<SearchIcon aria-hidden="true" />
 					<input
-						className="w-full border-0 bg-transparent text-inherit font-inherit py-[0.55rem] pe-[0.55rem] ps-0"
+						className="w-full border-0 bg-transparent text-inherit [font:inherit] py-[0.55rem] pe-[0.55rem] ps-0"
 						type="search"
 						aria-label="Search hosted tasks"
 						placeholder="Search tasks"

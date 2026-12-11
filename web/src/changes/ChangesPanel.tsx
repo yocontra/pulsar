@@ -436,7 +436,7 @@ function ChangesPanelImpl({
 											className="size-3.5 shrink-0"
 											aria-hidden="true"
 										/>
-										<code className="cv-obs-code">
+										<code className="cv-obs-code px-1.5 py-px rounded-[var(--ds-radius-sm)] bg-[var(--ds-control)] border border-[var(--ds-border)] text-[var(--ds-text)] font-mono">
 											{c.shortSha || c.sha.slice(0, 7)}
 										</code>
 										<span className="flex-1 ds-ellipsis">

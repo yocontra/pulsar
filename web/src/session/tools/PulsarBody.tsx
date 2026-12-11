@@ -142,7 +142,7 @@ function Receipts({ receipts }: { receipts: Receipt[] }) {
 function Sent({ text }: { text: string }) {
 	if (!text.trim()) return null;
 	return (
-		<div className="ds-sent ds-pulsar-sent">
+		<div className="ds-sent ds-pulsar-sent px-3 py-2 rounded-[var(--ds-radius-md)] bg-[var(--ds-peer-soft)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--ds-peer)_22%,transparent)]">
 			<MessageResponse>{text}</MessageResponse>
 		</div>
 	);

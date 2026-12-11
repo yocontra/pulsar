@@ -74,7 +74,7 @@ const FORGES = [
 	["jira", "Jira"],
 ] as const;
 const EXTRA_CLS =
-	"lp-extra block w-full text-left mt-1 px-2 py-1.5 border-0 border-t border-(--ds-hairline) bg-transparent text-(--ds-text-2) font-inherit text-(length:--ds-text-secondary) cursor-pointer rounded-b-sm ds-ellipsis hover:bg-accent";
+	"lp-extra block w-full text-left mt-1 px-2 py-1.5 border-0 border-t border-(--ds-hairline) bg-transparent text-(--ds-text-2) [font:inherit] text-(length:--ds-text-secondary) cursor-pointer rounded-b-sm ds-ellipsis hover:bg-accent";
 
 function useElapsed(since: number | null) {
 	const [now, setNow] = useState(Date.now());

@@ -25,7 +25,10 @@ export default function Limits({ report }: { report: UsageReport }) {
 	);
 	return (
 		<section className="limits" aria-labelledby="limits-h">
-			<h2 className="usage-h2" id="limits-h">
+			<h2
+				className="usage-h2 m-0 mb-[var(--ds-space-2)] text-[length:var(--ds-text-caption)] font-[var(--ds-weight-semibold)] uppercase tracking-[var(--ds-tracking-kicker,0.06em)] text-[var(--ds-text-3)]"
+				id="limits-h"
+			>
 				Limits
 			</h2>
 			<ul className="limits-list">

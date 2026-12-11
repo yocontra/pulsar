@@ -56,3 +56,19 @@
 		@apply whitespace-normal [overflow-wrap:anywhere];
 	}
 }
+.p-usage-sheet {
+	padding: 0 16px 16px;
+	overflow-wrap: anywhere;
+	& .usage-row {
+		grid-template-columns: 1fr auto;
+		row-gap: 2px;
+	}
+	& .usage-row-name {
+		grid-column: 1 / -1;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+	& :is(.usage-price-grid input, .usage-add-price label) {
+		min-width: 0;
+	}
+}

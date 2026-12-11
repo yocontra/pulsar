@@ -296,7 +296,7 @@ export function DocumentCard({ doc }: { doc: Doc }) {
 	return (
 		<Dialog.Root open={open} onOpenChange={setOpen}>
 			<Dialog.Trigger
-				className="ds-doc inline-flex items-center gap-2.5 max-w-[min(100%,360px)] min-h-[52px] py-2 pr-3.5 pl-2 border-0 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface)] shadow-[inset_0_0_0_1px_var(--ds-border),var(--ds-shadow-xs)] text-[var(--ds-text)] font-inherit text-left cursor-pointer hover:bg-[var(--ds-surface-hover)] ds-focus-ring"
+				className="ds-doc inline-flex items-center gap-2.5 max-w-[min(100%,360px)] min-h-[52px] py-2 pr-3.5 pl-2 border-0 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface)] shadow-[inset_0_0_0_1px_var(--ds-border),var(--ds-shadow-xs)] text-[var(--ds-text)] [font:inherit] text-left cursor-pointer hover:bg-[var(--ds-surface-hover)] ds-focus-ring"
 				aria-label={`Open ${name}`}
 			>
 				<span

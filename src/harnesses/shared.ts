@@ -85,7 +85,8 @@ export class StatCache<T> {
 		st: { size: number; mtimeMs: number },
 		load: () => Promise<T>,
 	): Promise<T> {
-		return this.get(file, st) ?? this.set(file, st, await load());
+		const hit = this.get(file, st);
+		return hit !== undefined ? hit : this.set(file, st, await load());
 	}
 }
 

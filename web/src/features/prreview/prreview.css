@@ -146,3 +146,6 @@
 .prv-panel.files > .prv-note.ds-warn {
 	@apply mt-3 mx-4 mb-0;
 }
+.prv-pop {
+	width: min(420px, calc(100vw - 32px));
+}

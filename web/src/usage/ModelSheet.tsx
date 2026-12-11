@@ -198,7 +198,7 @@ function PriceForm({
 					!busy && (
 						<button
 							type="button"
-							className="p-0 border-0 bg-transparent text-[var(--ds-link)] font-inherit cursor-pointer"
+							className="p-0 border-0 bg-transparent text-[var(--ds-link)] [font:inherit] cursor-pointer"
 							onClick={() => void save(null)}
 						>
 							Use default
@@ -378,7 +378,7 @@ export function PricesSheet({
 				</label>
 				<button
 					type="submit"
-					className="p-0 border-0 bg-transparent text-[var(--ds-link)] font-inherit cursor-pointer disabled:text-[var(--ds-text-4)] disabled:cursor-default"
+					className="p-0 border-0 bg-transparent text-[var(--ds-link)] [font:inherit] cursor-pointer disabled:text-[var(--ds-text-4)] disabled:cursor-default"
 					disabled={!adding.trim()}
 				>
 					Add

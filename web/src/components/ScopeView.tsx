@@ -132,7 +132,9 @@ function PreviewImpl({
 							<Skeleton
 								data-shine=""
 								className={
-									mobile ? "d-prev-skel-av" : "size-[22px] rounded-md flex-none"
+									mobile
+										? "d-prev-skel-av size-[22px] rounded-md flex-none"
+										: "size-[22px] rounded-md flex-none"
 								}
 							/>
 							<Skeleton

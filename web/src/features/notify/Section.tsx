@@ -113,7 +113,7 @@ function DesktopImpl() {
 					</span>
 				</span>
 				<select
-					className="flex-none w-56 h-[26px] px-2 border border-(--d-line-strong) rounded-md bg-(--d-raised) text-(--d-fg) font-inherit text-[13px] focus-visible:outline-2 focus-visible:outline-(--d-focus) focus-visible:outline-offset-1 disabled:opacity-60"
+					className="flex-none w-56 h-[26px] px-2 border border-(--d-line-strong) rounded-md bg-(--d-raised) text-(--d-fg) [font:inherit] text-[13px] focus-visible:outline-2 focus-visible:outline-(--d-focus) focus-visible:outline-offset-1 disabled:opacity-60"
 					aria-label="When an agent finishes or fails"
 					value={shownMode()}
 					disabled={busy}

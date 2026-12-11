@@ -176,7 +176,7 @@ function Machine({ m }: { m: MachineRow }) {
 								groupTitle
 								className="diag-group"
 								title={
-									<h3 className="m-0 font-inherit">
+									<h3 className="m-0 [font:inherit]">
 										{GROUP_LABEL[group] ?? group}
 									</h3>
 								}

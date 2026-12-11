@@ -789,3 +789,29 @@ body > div[id^="dmermaid"] svg,
 		animation: spin 1.6s linear infinite;
 	}
 }
+
+.ctrl-layer {
+	width: min(560px, calc(100vw - 32px));
+	max-height: min(82vh, 720px);
+	display: flex;
+	flex-direction: column;
+}
+.ctrl-layer .ctrl-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: var(--ds-space-3) var(--ds-space-4) var(--ds-space-4);
+}
+.ctrl-sheet-pad {
+	padding: var(--ds-space-3) var(--ds-space-4) var(--ds-space-5);
+}
+.ctrl-field-row {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--ds-space-3);
+}
+@media (max-width: 480px) {
+	.ctrl-field-row {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}

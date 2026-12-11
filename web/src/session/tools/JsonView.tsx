@@ -94,7 +94,7 @@ function Node({
 				{entries.length > shown.length && (
 					<button
 						type="button"
-						className="mt-0.5 ml-[1.1em] p-0 border-0 bg-transparent text-[var(--ds-link)] font-inherit cursor-pointer"
+						className="mt-0.5 ml-[1.1em] p-0 border-0 bg-transparent text-[var(--ds-link)] [font:inherit] cursor-pointer"
 						onClick={() => setAll(true)}
 					>
 						Show {entries.length - shown.length} more

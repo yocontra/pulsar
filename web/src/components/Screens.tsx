@@ -68,7 +68,7 @@ function FailureScreenImpl({
 				{(kind !== "http" || detail) && (
 					<details className="st-more">
 						<summary>{f.moreLabel}</summary>
-						<div className="text-[var(--d-fg-2)] text-[14px] leading-[21px] text-left [&>:first-child]:mt-0 [&_p]:mt-2 [&_p]:mb-0 [&_ul]:m-0 [&_pre]:mt-2 [&_pre]:mb-0 [&_pre]:px-3 [&_pre]:py-2.5 [&_pre]:rounded-[var(--ds-radius-md)] [&_pre]:bg-[var(--ds-surface)] [&_pre]:shadow-[0_0_0_1px_var(--d-line)] [&_pre]:text-[var(--d-fg)] [&_pre]:font-[12.5px/19px_var(--ds-font-mono)] [&_.st-code]:mt-2.5 [&_.st-code]:text-[var(--d-fg-3)]">
+						<div className="text-[var(--d-fg-2)] text-[14px] leading-[21px] text-left [&>:first-child]:mt-0 [&_p]:mt-2 [&_p]:mb-0 [&_ul]:m-0 [&_pre]:mt-2 [&_pre]:mb-0 [&_pre]:px-3 [&_pre]:py-2.5 [&_pre]:rounded-[var(--ds-radius-md)] [&_pre]:bg-[var(--ds-surface)] [&_pre]:shadow-[0_0_0_1px_var(--d-line)] [&_pre]:text-[var(--d-fg)] [&_pre]:[font:12.5px/19px_var(--ds-font-mono)] [&_.st-code]:mt-2.5 [&_.st-code]:text-[var(--d-fg-3)]">
 							<FailureMore kind={kind} />
 							{detail && <p className="st-code">{detail}</p>}
 						</div>
@@ -136,7 +136,7 @@ function FirstRunImpl({ onQr }: { onQr: () => void }) {
 						"No agents are running yet."
 					)}
 				</p>
-				<div className="cv-review-actions">
+				<div className="cv-review-actions flex flex-wrap justify-center gap-2 px-3 pb-2">
 					{h?.features.includes("launch") && (
 						<Btn
 							cls="d-btn primary"

@@ -100,7 +100,7 @@ function ChangesSplitImpl({
 					<Suspense
 						fallback={
 							<aside
-								className="cv-panel"
+								className="cv-panel flex-none w-[var(--cv-w,560px)] max-w-[60vw] border-l border-[var(--ds-border)] bg-[var(--ds-bg)]"
 								aria-label="Changes"
 								aria-busy="true"
 							/>

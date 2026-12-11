@@ -211,3 +211,23 @@ html.md {
 :is(.g-commit-layer, .g-ask-layer) .d-pop-foot {
 	@apply my-0 -mx-6;
 }
+.g-spin {
+	width: 15px;
+	height: 15px;
+	color: var(--ds-busy);
+	animation: g-spin 0.9s linear infinite;
+}
+@keyframes g-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.g-spin {
+		animation-duration: 2.5s;
+	}
+}
+.g-rows .g-pr-ico {
+	width: 20px;
+	height: 20px;
+}

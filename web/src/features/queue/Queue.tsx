@@ -247,7 +247,7 @@ function Row({ item }: { item: QueueItem }) {
 				<div className="q-edit">
 					<textarea
 						ref={area}
-						className="w-full px-2 py-1.5 border border-[var(--ds-control-border,var(--ds-border))] rounded-[var(--ds-radius-sm,6px)] bg-card text-foreground font-inherit resize-y focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-1"
+						className="w-full px-2 py-1.5 border border-[var(--ds-control-border,var(--ds-border))] rounded-[var(--ds-radius-sm,6px)] bg-card text-foreground [font:inherit] resize-y focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-1"
 						aria-label="Edit message"
 						value={draft}
 						rows={3}

@@ -593,6 +593,7 @@ export class TerminalManager {
 			async (frame, finish, _raw, isClosed) => {
 				try {
 					const first = await remote.poll(machineId, localId, 0, ownerLogin);
+					if (isClosed()) return;
 					cursor = first.cursor;
 					frame("ready", {
 						terminal: {

@@ -112,7 +112,7 @@ export function Picker({
 			{search && (
 				<input
 					ref={input}
-					className="lp-search w-full h-[30px] px-2 mb-1 border border-(--ds-control-border) rounded-sm bg-background text-foreground font-inherit text-(length:--ds-text-secondary) focus:outline-none focus:shadow-(--ds-focus-ring)"
+					className="lp-search w-full h-[30px] px-2 mb-1 border border-(--ds-control-border) rounded-sm bg-background text-foreground [font:inherit] text-(length:--ds-text-secondary) focus:outline-none focus:shadow-(--ds-focus-ring)"
 					type="search"
 					value={q}
 					placeholder={search}
@@ -156,7 +156,7 @@ export function Picker({
 							aria-disabled={o.disabled || undefined}
 							tabIndex={-1}
 							title={o.disabled ? o.why : (o.sub ?? undefined)}
-							className={`lp-opt w-full flex items-center gap-2 px-2 py-1.5 border-0 rounded-sm text-left text-inherit font-inherit cursor-pointer ${i === active ? "bg-accent" : "bg-transparent"}${o.disabled ? " opacity-50 cursor-not-allowed" : ""}`}
+							className={`lp-opt w-full flex items-center gap-2 px-2 py-1.5 border-0 rounded-sm text-left text-inherit [font:inherit] cursor-pointer ${i === active ? "bg-accent" : "bg-transparent"}${o.disabled ? " opacity-50 cursor-not-allowed" : ""}`}
 							onMouseEnter={() => setActive(i)}
 							onClick={() => pick(o)}
 						>
@@ -217,7 +217,7 @@ export function Picker({
 							<header className="lp-page-head grid grid-cols-[1fr_auto_1fr] items-center h-11">
 								<button
 									type="button"
-									className="lp-back inline-flex items-center gap-0.5 justify-self-start border-0 bg-transparent text-primary font-inherit text-[17px] p-0"
+									className="lp-back inline-flex items-center gap-0.5 justify-self-start border-0 bg-transparent text-primary [font:inherit] text-[17px] p-0"
 									onClick={close}
 								>
 									{isMaterial ? (

@@ -91,7 +91,12 @@ export function recipients(to: string): Recipient[] {
 		const [k = "", v = ""] = term.split("=");
 		const key = k.toLowerCase();
 		if (key === "harness") who = `every ${v} agent`;
-		else parts.push(RECIPIENT_KEY_TEXT[key]?.(v) ?? `tagged ${k}:${v}`);
+		else
+			parts.push(
+				Object.hasOwn(RECIPIENT_KEY_TEXT, key)
+					? RECIPIENT_KEY_TEXT[key]!(v)
+					: `tagged ${k}:${v}`,
+			);
 	}
 	return [{ label: [who, ...parts].join(" "), selector: t }];
 }
@@ -103,7 +108,7 @@ const PRIORITY_LABELS: Record<string, string> = {
 };
 
 export const priorityLabel = (p: string | undefined): string | undefined =>
-	p ? PRIORITY_LABELS[p] : undefined;
+	p && Object.hasOwn(PRIORITY_LABELS, p) ? PRIORITY_LABELS[p] : undefined;
 
 export function resultBody(text: string): string {
 	return text

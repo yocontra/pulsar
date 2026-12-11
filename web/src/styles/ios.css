@@ -1479,7 +1479,16 @@
 	) {
 	@media (max-width: 1023px), (pointer: coarse) {
 		:root {
-			--m-bar: light-dark(rgb(249 249 249 / 96%), rgb(22 22 24 / 96%));
+			--m-bar: rgb(249 249 249 / 96%);
+		}
+		:root[data-theme="dark"] {
+			--m-bar: rgb(22 22 24 / 96%);
+		}
+	}
+	@media (max-width: 1023px) and (prefers-color-scheme: dark),
+		(pointer: coarse) and (prefers-color-scheme: dark) {
+		:root:not([data-theme="light"]) {
+			--m-bar: rgb(22 22 24 / 96%);
 		}
 	}
 }

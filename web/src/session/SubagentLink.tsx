@@ -48,7 +48,7 @@ export function SubagentLink({
 	return (
 		<button
 			type="button"
-			className="inline-flex items-center gap-1 my-1 mb-1.5 border-0 bg-transparent p-0 font-inherit text-[12px] text-[var(--d-fg-2,var(--muted-foreground))] cursor-pointer hover:text-foreground hover:underline [&_svg]:size-3"
+			className="inline-flex items-center gap-1 my-1 mb-1.5 border-0 bg-transparent p-0 [font:inherit] text-[12px] text-[var(--d-fg-2,var(--muted-foreground))] cursor-pointer hover:text-foreground hover:underline [&_svg]:size-3"
 			data-subagent-link={sub.id}
 			onClick={() => navigate({ view: "subagent", id: sub.id })}
 		>

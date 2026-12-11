@@ -223,7 +223,7 @@ function HandoffReview({
 	}
 
 	return (
-		<div className="handoff grid grid-cols-[minmax(0,1fr)] gap-3 max-w-3xl p-4 [&_:is(textarea,select)]:text-inherit [&_:is(textarea,select)]:bg-card [&_:is(textarea,select)]:min-w-0 [&_:is(textarea,select)]:border [&_:is(textarea,select)]:border-input [&_:is(textarea,select)]:rounded-[var(--ds-radius-md,8px)] [&_:is(textarea,select)]:px-[0.65rem] [&_:is(textarea,select)]:py-2 [&_:is(textarea,select)]:font-inherit">
+		<div className="handoff grid grid-cols-[minmax(0,1fr)] gap-3 max-w-3xl p-4 [&_:is(textarea,select)]:text-inherit [&_:is(textarea,select)]:bg-card [&_:is(textarea,select)]:min-w-0 [&_:is(textarea,select)]:border [&_:is(textarea,select)]:border-input [&_:is(textarea,select)]:rounded-[var(--ds-radius-md,8px)] [&_:is(textarea,select)]:px-[0.65rem] [&_:is(textarea,select)]:py-2 [&_:is(textarea,select)]:[font:inherit]">
 			{catchUpAt && (
 				<Btn
 					cls="d-link"

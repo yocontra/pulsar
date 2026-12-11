@@ -585,7 +585,7 @@ function BuilderImpl({
 						<code title="The exact selector">{selector}</code>
 						<button
 							type="button"
-							className="px-1 py-0.5 border-0 rounded bg-transparent text-(--ds-link) font-inherit cursor-pointer hover:underline ds-focus-ring"
+							className="px-1 py-0.5 border-0 rounded bg-transparent text-(--ds-link) [font:inherit] cursor-pointer hover:underline ds-focus-ring"
 							aria-expanded={selOpen}
 							onClick={() => setSelOpen(!selOpen || !!selectorError)}
 						>
@@ -1176,7 +1176,7 @@ function WhoPanelImpl({
 								{mobile ? (
 									<button
 										type="button"
-										className="link ml-auto min-h-[44px] px-1 border-0 bg-none text-(--m-tint,var(--ds-link)) font-inherit"
+										className="link ml-auto min-h-[44px] px-1 border-0 bg-transparent text-(--m-tint,var(--ds-link)) [font:inherit]"
 										onClick={() => onPicker(f)}
 									>
 										All {data ? num(distinctOf(data)) : ""} ›

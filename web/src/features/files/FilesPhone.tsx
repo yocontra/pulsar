@@ -98,7 +98,7 @@ function FolderList({ agentId, path }: { agentId: string; path: string }) {
 				))}
 			</List>
 			{t!.truncated && (
-				<p className="fv-more">
+				<p className="fv-more m-0 p-4 text-[14px] text-[var(--ds-text-2)]">
 					Showing the first {t!.entries.length} entries.
 				</p>
 			)}

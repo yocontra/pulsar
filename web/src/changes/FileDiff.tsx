@@ -95,7 +95,7 @@ export function PatchView({
 							const n = side === "LEFT" ? row.oldLine : row.newLine;
 							return (
 								<Btn
-									cls="text-[var(--ds-diff-gutter)] font-[inherit] w-[4ch] flex-none self-start text-right cursor-pointer hover:underline focus-visible:underline"
+									cls="text-[var(--ds-diff-gutter)] [font:inherit] w-[4ch] flex-none self-start text-right cursor-pointer hover:underline focus-visible:underline"
 									aria-label={`Review ${side === "LEFT" ? "old" : "new"} line ${n}`}
 									title={excerpt ? "Review excerpt line" : "Review line"}
 									onClick={() => pick(row, side)}

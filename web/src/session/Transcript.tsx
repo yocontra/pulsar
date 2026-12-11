@@ -1060,7 +1060,10 @@ export function SystemRow({ ev }: { ev: TranscriptEvent }) {
 	if (ev.notice?.type === "background_job") {
 		const label = (
 			<>
-				<BellIcon className="ds-notice-icon" aria-hidden="true" />
+				<BellIcon
+					className="ds-notice-icon flex-none size-[13px] text-[var(--ds-text-3)]"
+					aria-hidden="true"
+				/>
 				{visibleSystemTitle(ev)}
 			</>
 		);

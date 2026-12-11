@@ -114,23 +114,20 @@ export default function InteractionCard({
 					{a.machine}'s screen.
 				</p>
 			) : null}
-			{!outcome && !expired && !readOnly && (
-				<PromptFeedback
-					sup={sup}
-					canSign={canAnswer}
-					busy={busy}
-					phase={phase}
-					pending={pending}
-					elsewhere={elsewhere}
-					machine={ap.machine}
-					error={error}
-					mobile={mobile}
-					verb="answer"
-					proveLabel="Prove you're human first…"
-					confirmLabel="Confirm with Face ID / Touch ID…"
-				/>
-			)}
-			{outcome && elsewhere && !expired && null}
+			<PromptFeedback
+				sup={!outcome && !expired && !readOnly ? sup : null}
+				canSign={canAnswer}
+				busy={busy}
+				phase={phase}
+				pending={pending}
+				elsewhere={!outcome && elsewhere}
+				machine={ap.machine}
+				error={error}
+				mobile={mobile}
+				verb="answer"
+				proveLabel="Prove you're human first…"
+				confirmLabel="Confirm with Face ID / Touch ID…"
+			/>
 		</>
 	);
 

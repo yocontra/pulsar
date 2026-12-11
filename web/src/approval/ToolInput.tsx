@@ -230,7 +230,7 @@ function viewFor(tool: string, input: Input): View | null {
 					<>
 						<PathLine label="URL" value={url} />
 						{prompt !== null && (
-							<p className="ds-ap-prose">
+							<p className="ds-ap-prose m-0 text-[var(--ds-text-2)] whitespace-pre-wrap [overflow-wrap:anywhere]">
 								<Marked text={prompt} />
 							</p>
 						)}

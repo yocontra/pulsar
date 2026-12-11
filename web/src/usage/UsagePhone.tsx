@@ -50,7 +50,7 @@ const PhoneFrame: SheetFrame = ({ title, onClose, children }) => {
 			initial={0.75}
 			testId="usage-sheet"
 		>
-			<div className="usage usage-phone px-4 pt-0 pb-4 [overflow-wrap:anywhere] flex flex-col text-[var(--ds-text)] [container:usage/inline-size]">
+			<div className="usage usage-phone p-usage-sheet px-4 pt-0 pb-4 [overflow-wrap:anywhere] flex flex-col text-[var(--ds-text)] [container:usage/inline-size]">
 				{children}
 			</div>
 		</SheetShell>

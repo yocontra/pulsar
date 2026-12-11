@@ -391,7 +391,7 @@ const Palette = observer(function Palette({
 									tabIndex={-1}
 									aria-selected={i === sel}
 									data-idx={i}
-									className={`row relative flex items-center gap-3 w-full h-11 px-3 border-0 rounded-lg bg-transparent text-[var(--d-fg)] text-left !shadow-none !outline-none${i === sel ? " focused !bg-[var(--ds-surface-selected)] before:content-[''] before:absolute before:left-0 before:inset-y-2 before:w-[2.5px] before:rounded-[2px] before:bg-[var(--ds-accent)]" : ""}`}
+									className={`row relative flex items-center gap-3 w-full h-11 px-3 border-0 rounded-lg bg-transparent text-[var(--d-fg)] text-left !shadow-none !outline-none ${i === sel ? "focused !bg-[var(--ds-surface-selected)] before:content-[''] before:absolute before:left-0 before:inset-y-2 before:w-[2.5px] before:rounded-[2px] before:bg-[var(--ds-accent)]" : ""}`}
 									onClick={it.go}
 									onMouseMove={() => i !== sel && setSelected(it.key)}
 								>

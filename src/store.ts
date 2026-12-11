@@ -2059,10 +2059,12 @@ export class Store {
 		return this.loadSummariesCache().get(agentId);
 	}
 	private loadSummariesCache(): Map<string, string> {
-		const rows = this.all("SELECT agent_id, summary FROM agent_summaries");
-		this.summariesCache ??= new Map(
-			rows.map((r) => [str(r.agent_id), str(r.summary)]),
-		);
+		if (!this.summariesCache) {
+			const rows = this.all("SELECT agent_id, summary FROM agent_summaries");
+			this.summariesCache = new Map(
+				rows.map((r) => [str(r.agent_id), str(r.summary)]),
+			);
+		}
 		return this.summariesCache;
 	}
 

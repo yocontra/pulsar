@@ -31,7 +31,7 @@ import "./usage.css";
 const USAGE_BODY =
 	"flex flex-col gap-6 px-4 pt-5 pb-8 overflow-y-auto min-h-0 transition-opacity duration-[var(--ds-dur)] ease-out";
 const selectCls =
-	"usage-select ds-focus-ring ds-ellipsis min-w-0 max-w-[14em] h-[var(--ds-hit)] px-2 border-0 rounded-[var(--ds-radius-sm)] bg-transparent text-[var(--ds-text)] font-inherit text-[length:var(--ds-text-body)] cursor-pointer hover:bg-[var(--ds-surface-hover)]";
+	"usage-select ds-focus-ring ds-ellipsis min-w-0 max-w-[14em] h-[var(--ds-hit)] px-2 border-0 rounded-[var(--ds-radius-sm)] bg-transparent text-[var(--ds-text)] [font:inherit] text-[length:var(--ds-text-body)] cursor-pointer hover:bg-[var(--ds-surface-hover)]";
 const isTyping = (t: EventTarget | null) =>
 	t instanceof HTMLElement &&
 	(t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -79,7 +79,7 @@ export function UsageLoadError({ onRetry }: { onRetry: () => void }) {
 			Couldn't load usage.{" "}
 			<button
 				type="button"
-				className="p-0 border-0 bg-transparent text-[var(--ds-link)] font-inherit cursor-pointer"
+				className="p-0 border-0 bg-transparent text-[var(--ds-link)] [font:inherit] cursor-pointer"
 				onClick={onRetry}
 			>
 				Try again
@@ -558,7 +558,11 @@ export function TypeShares({
 			(a, r) => ({
 				input: a.input + r.input + (r.inputUnspecified ?? 0),
 				read: a.read + r.cacheRead,
-				write: a.write + r.cacheWrite5m + r.cacheWrite1h,
+				write:
+					a.write +
+					r.cacheWrite5m +
+					r.cacheWrite1h +
+					(r.cacheWriteUnspecified ?? 0),
 				output: a.output + r.output,
 			}),
 			{ input: 0, read: 0, write: 0, output: 0 },
