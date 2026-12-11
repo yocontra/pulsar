@@ -78,13 +78,17 @@ function ContextMenuImpl({
 	const item = (
 		label: string,
 		fn: () => void,
-		cls = "",
 		Icon?: typeof PinIcon,
+		cls = "",
 	) => (
 		<button type="button" role="menuitem" className={cls} onClick={fn}>
 			{Icon ? <Icon aria-hidden="true" /> : <span className="d-menu-ico" />}
 			{label}
 		</button>
+	);
+	const a = n.agent;
+	const liveMain = Boolean(
+		n.kind === "agent" && a && !a.archived && !a.id.includes("/sub:"),
 	);
 	return (
 		<div
@@ -96,44 +100,35 @@ function ContextMenuImpl({
 				n.kind === "agent" ? "Open session" : "Message everyone…",
 				() => {
 					onClose();
-					if (n.agent) navigate({ view: "agent", id: n.agent.id });
-					else navigate({ view: "node", id: n.id });
+					navigate(
+						a ? { view: "agent", id: a.id } : { view: "node", id: n.id },
+					);
 				},
-				"",
 				n.kind === "agent" ? MessageSquareIcon : SendIcon,
 			)}
-			{n.kind === "agent" &&
-				n.agent &&
-				!n.agent.archived &&
-				!n.agent.id.includes("/sub:") &&
+			{liveMain &&
 				item(
 					"Open in split pane",
 					() => {
 						onClose();
-						openInSplit({ view: "agent", id: n.agent!.id }, n.agent!.name);
+						openInSplit({ view: "agent", id: a!.id }, a!.name);
 					},
-					"",
 					Columns2Icon,
 				)}
-			{n.kind === "agent" &&
-				n.agent &&
-				!n.agent.archived &&
-				!n.agent.id.includes("/sub:") &&
+			{liveMain &&
 				item(
 					"Open terminal",
 					() => {
 						onClose();
-						navigate({ view: "agent", id: n.agent!.id });
-						openTerminalDrawer(n.agent!.id);
+						navigate({ view: "agent", id: a!.id });
+						openTerminalDrawer(a!.id);
 					},
-					"",
 					SquareTerminalIcon,
 				)}
 			{n.kind !== "agent" &&
 				item(
 					"Open in Broadcast",
 					() => navigate({ view: "broadcast", selector: n.selector }),
-					"",
 					MegaphoneIcon,
 				)}
 			{n.kind === "project" &&
@@ -145,47 +140,34 @@ function ContextMenuImpl({
 							machine: n.machine ?? undefined,
 							project: n.project ?? n.label,
 						}),
-					"",
 					SquarePenIcon,
 				)}
-			{n.agent &&
+			{a &&
 				issue &&
-				item(
-					`Show issue #${issue}`,
-					() => showIssue(n.agent!.id),
-					"",
-					CircleDotIcon,
-				)}
-			{n.agent?.canStop &&
+				item(`Show issue #${issue}`, () => showIssue(a.id), CircleDotIcon)}
+			{a?.canStop &&
 				can("stop") &&
 				item(
 					"Stop…",
 					() => {
-						const id = n.agent!.id;
-						navigate({ view: "agent", id });
-						setTimeout(() => askStop(id), 0);
+						navigate({ view: "agent", id: a.id });
+						setTimeout(() => askStop(a.id), 0);
 					},
-					"danger",
 					SquareIcon,
+					"danger",
 				)}
-			{n.agent &&
-				(!n.agent.archived || n.agent.softArchived) &&
-				!n.agent.id.includes("/sub:") &&
+			{a &&
+				(!a.archived || a.softArchived) &&
+				!a.id.includes("/sub:") &&
 				item(
-					n.agent.softArchived ? "Unarchive" : "Archive",
+					a.softArchived ? "Unarchive" : "Archive",
 					toggleArchive,
-					"",
-					n.agent.softArchived ? ArrowUpRightIcon : FolderIcon,
+					a.softArchived ? ArrowUpRightIcon : FolderIcon,
 				)}
 			<span className="d-menu-sep" role="separator" />
-			{item(
-				pinned ? "Unpin" : "Pin to sidebar",
-				() => togglePin(n),
-				"",
-				PinIcon,
-			)}
-			{item("Copy address", () => copy(n.agent?.address ?? n.id), "", CopyIcon)}
-			{item("Copy selector", () => copy(n.selector), "", CodeIcon)}
+			{item(pinned ? "Unpin" : "Pin to sidebar", () => togglePin(n), PinIcon)}
+			{item("Copy address", () => copy(a?.address ?? n.id), CopyIcon)}
+			{item("Copy selector", () => copy(n.selector), CodeIcon)}
 		</div>
 	);
 }
@@ -316,161 +298,154 @@ function jumpByNumber(num: number) {
 }
 
 export function installDesktopKeys(
-	filterRef: {
-		current: HTMLElement | null;
-	},
+	filterRef: { current: HTMLElement | null },
 	early: KeyboardEvent[] = [],
 ): () => void {
-	{
-		const onKey = (e: KeyboardEvent) => {
-			if (e.isComposing) return;
-			const t = e.target as HTMLElement;
-			const typing =
-				t.tagName === "INPUT" ||
-				t.tagName === "TEXTAREA" ||
-				t.isContentEditable;
-			const mod = e.metaKey || e.ctrlKey;
-			if (document.querySelector(".d-help-capture") && e.key !== "Escape") {
-				return;
-			}
-			if (matchesBinding(e, bindingFor("palette"))) {
-				e.preventDefault();
-				showPalette.value = !showPalette.value;
-				return;
-			}
-			if (
-				document.querySelector(
-					'.d-pop, .d-menu, [role="dialog"][data-state="open"]',
-				)
+	const onKey = (e: KeyboardEvent) => {
+		if (e.isComposing) return;
+		const t = e.target as HTMLElement;
+		const typing =
+			t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable;
+		const mod = e.metaKey || e.ctrlKey;
+		if (document.querySelector(".d-help-capture") && e.key !== "Escape") {
+			return;
+		}
+		if (matchesBinding(e, bindingFor("palette"))) {
+			e.preventDefault();
+			showPalette.value = !showPalette.value;
+			return;
+		}
+		if (
+			document.querySelector(
+				'.d-pop, .d-menu, [role="dialog"][data-state="open"]',
 			)
-				return;
-			if (
-				matchesBinding(e, bindingFor("cycleRegion")) ||
-				(e.key === "F6" && e.shiftKey && !mod && !e.altKey)
-			) {
+		)
+			return;
+		if (
+			matchesBinding(e, bindingFor("cycleRegion")) ||
+			(e.key === "F6" && e.shiftKey && !mod && !e.altKey)
+		) {
+			e.preventDefault();
+			cycleDesktopRegion(e.shiftKey);
+			return;
+		}
+		if (mod && !e.shiftKey && !e.altKey && /^[0-9]$/.test(e.key)) {
+			e.preventDefault();
+			jumpByNumber(Number(e.key));
+			return;
+		}
+		if (matchesBinding(e, bindingFor("broadcast"))) {
+			e.preventDefault();
+			navigate({ view: "broadcast", selector: "*" });
+			return;
+		}
+		if (matchesBinding(e, bindingFor("newAgent"))) {
+			e.preventDefault();
+			openDraft();
+			return;
+		}
+		if (matchesBinding(e, bindingFor("toggleTerminal"))) {
+			const agentId = activeAgentIdForTerminal();
+			if (agentId) {
 				e.preventDefault();
-				cycleDesktopRegion(e.shiftKey);
+				toggleTerminalDrawer(agentId);
+			}
+			return;
+		}
+		if (matchesBinding(e, bindingFor("stopTurn"))) {
+			e.preventDefault();
+			dispatchEvent(new Event("pulsar:stop"));
+			return;
+		}
+		if (t.closest(".d-term-screen")) return;
+		if (e.key === "Escape") {
+			if (t.closest(".msr-find")) return;
+			if (showPalette.value || showHelp.value || showQr.value) {
+				showPalette.value = showHelp.value = showQr.value = false;
 				return;
 			}
-			if (mod && !e.shiftKey && !e.altKey && /^[0-9]$/.test(e.key)) {
-				e.preventDefault();
-				jumpByNumber(Number(e.key));
+			if (typing) {
+				t.blur();
 				return;
 			}
-			if (matchesBinding(e, bindingFor("broadcast"))) {
+			if (route.value.view !== "home" && route.value.view !== "broadcast")
+				back();
+			return;
+		}
+		if (typing) return;
+		if (matchesBinding(e, bindingFor("focusFilter"))) {
+			e.preventDefault();
+			filterRef.current?.querySelector("input")?.focus();
+			return;
+		}
+		if (matchesBinding(e, bindingFor("nextWaiting"))) {
+			const items = attention.value;
+			if (items.length) {
 				e.preventDefault();
-				navigate({ view: "broadcast", selector: "*" });
-				return;
+				needsIdx = (needsIdx + 1) % items.length;
+				void openAttention(items[needsIdx]!);
 			}
-			if (matchesBinding(e, bindingFor("newAgent"))) {
+			return;
+		}
+		if (matchesBinding(e, bindingFor("help"))) {
+			e.preventDefault();
+			showHelp.value = true;
+			return;
+		}
+		if (mod || e.altKey) return;
+		const onTree =
+			t === document.body ||
+			t === document.documentElement ||
+			t.closest(".tree") !== null;
+		if (!onTree && FOCUS_KEYS.has(e.key)) return;
+		const rows = desktopRows.value.filter((r) => FOCUSABLE.has(r.t));
+		const cur = rows.findIndex((r) => r.key === focusKey.value);
+		const focused = rows[cur];
+		const node = focused?.t === "node" ? nodes.get(focused.id) : undefined;
+		switch (e.key) {
+			case "j":
+			case "ArrowDown":
 				e.preventDefault();
-				openDraft();
-				return;
-			}
-			if (matchesBinding(e, bindingFor("toggleTerminal"))) {
-				const agentId = activeAgentIdForTerminal();
-				if (agentId) {
+				focusKey.value = rows[Math.min(rows.length - 1, cur + 1)]?.key ?? null;
+				break;
+			case "k":
+			case "ArrowUp":
+				e.preventDefault();
+				focusKey.value = rows[Math.max(0, cur - 1)]?.key ?? null;
+				break;
+			case "h":
+			case "ArrowLeft":
+				if (node && node.kind !== "agent" && expanded.value.has(node.id))
+					setExpanded(node.id, false);
+				break;
+			case "l":
+			case "ArrowRight":
+				if (node && node.kind !== "agent") setExpanded(node.id, true);
+				break;
+			case "Enter":
+				if (!focused) break;
+				e.preventDefault();
+				openRow(focused);
+				break;
+			case "x":
+			case " ":
+				if (node?.agent) {
 					e.preventDefault();
-					toggleTerminalDrawer(agentId);
+					toggleSelect(node.agent.id);
+				} else if (node) {
+					e.preventDefault();
+					toggleExpanded(node.id);
 				}
-				return;
-			}
-			if (matchesBinding(e, bindingFor("stopTurn"))) {
-				e.preventDefault();
-				dispatchEvent(new Event("pulsar:stop"));
-				return;
-			}
-			if (t.closest(".d-term-screen")) return;
-			if (e.key === "Escape") {
-				if (t.closest(".msr-find")) return;
-				if (showPalette.value || showHelp.value || showQr.value) {
-					showPalette.value = showHelp.value = showQr.value = false;
-					return;
-				}
-				if (typing) {
-					t.blur();
-					return;
-				}
-				if (route.value.view !== "home" && route.value.view !== "broadcast")
-					back();
-				return;
-			}
-			if (typing) return;
-			if (matchesBinding(e, bindingFor("focusFilter"))) {
-				e.preventDefault();
-				filterRef.current?.querySelector("input")?.focus();
-				return;
-			}
-			if (matchesBinding(e, bindingFor("nextWaiting"))) {
-				const items = attention.value;
-				if (items.length) {
-					e.preventDefault();
-					needsIdx = (needsIdx + 1) % items.length;
-					void openAttention(items[needsIdx]!);
-				}
-				return;
-			}
-			if (matchesBinding(e, bindingFor("help"))) {
-				e.preventDefault();
-				showHelp.value = true;
-				return;
-			}
-			if (mod || e.altKey) return;
-			const onTree =
-				t === document.body ||
-				t === document.documentElement ||
-				t.closest(".tree") !== null;
-			if (!onTree && FOCUS_KEYS.has(e.key)) return;
-			const rows = desktopRows.value.filter((r) => FOCUSABLE.has(r.t));
-			const cur = rows.findIndex((r) => r.key === focusKey.value);
-			const focused = rows[cur];
-			const node = focused?.t === "node" ? nodes.get(focused.id) : undefined;
-			switch (e.key) {
-				case "j":
-				case "ArrowDown":
-					e.preventDefault();
-					focusKey.value =
-						rows[Math.min(rows.length - 1, cur + 1)]?.key ?? null;
-					break;
-				case "k":
-				case "ArrowUp":
-					e.preventDefault();
-					focusKey.value = rows[Math.max(0, cur - 1)]?.key ?? null;
-					break;
-				case "h":
-				case "ArrowLeft":
-					if (node && node.kind !== "agent" && expanded.value.has(node.id))
-						setExpanded(node.id, false);
-					break;
-				case "l":
-				case "ArrowRight":
-					if (node && node.kind !== "agent") setExpanded(node.id, true);
-					break;
-				case "Enter":
-					if (!focused) break;
-					e.preventDefault();
-					openRow(focused);
-					break;
-				case "x":
-				case " ":
-					if (node?.agent) {
-						e.preventDefault();
-						toggleSelect(node.agent.id);
-					} else if (node) {
-						e.preventDefault();
-						toggleExpanded(node.id);
-					}
-					break;
-				case "b":
-					if (selection.value.size)
-						navigate({ view: "ids", ids: [...selection.value] });
-					break;
-			}
-		};
-		addEventListener("keydown", onKey, true);
-		for (const e of early) onKey(e);
-		return () => removeEventListener("keydown", onKey, true);
-	}
+				break;
+			case "b":
+				if (selection.value.size)
+					navigate({ view: "ids", ids: [...selection.value] });
+				break;
+		}
+	};
+	addEventListener("keydown", onKey, true);
+	for (const e of early) onKey(e);
+	return () => removeEventListener("keydown", onKey, true);
 }
 
 export const ContextMenu = observer(ContextMenuImpl);

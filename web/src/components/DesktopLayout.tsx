@@ -38,6 +38,7 @@ import { SessionHeaderSkeleton } from "./desktop/skeletons.tsx";
 import { Toasts } from "./Toasts.tsx";
 import { Tree } from "./Tree.tsx";
 import { DesktopRow } from "./TreeDesktop.tsx";
+import { Btn } from "./ui/kit.tsx";
 
 const SessionDesktop = lazy<{
 	id: string;
@@ -129,11 +130,12 @@ function MainPaneImpl({ r }: { r: Route }) {
 function ConnectionImpl() {
 	const s = streamState.value;
 	const live = s === "open";
-	const word = live
-		? "Live"
-		: s === "connecting"
-			? "Connecting…"
-			: "Reconnecting…";
+	const word =
+		s === "open"
+			? "Live"
+			: s === "connecting"
+				? "Connecting…"
+				: "Reconnecting…";
 	return (
 		<span
 			className={`d-conn${live ? " live" : ""}`}
@@ -177,15 +179,14 @@ function FilterBoxImpl() {
 				}}
 			/>
 			{text ? (
-				<button
-					type="button"
-					className="absolute right-1.5 top-1.5 grid place-items-center size-5 border-0 rounded-[5px] bg-transparent text-[var(--d-fg-3)] p-0 [&_svg]:size-3.5 hover:bg-[var(--d-active)] hover:text-[var(--d-fg)]"
+				<Btn
+					cls="absolute right-1.5 top-1.5 grid place-items-center size-5 border-0 rounded-[5px] bg-transparent text-[var(--d-fg-3)] p-0 [&_svg]:size-3.5 hover:bg-[var(--d-active)] hover:text-[var(--d-fg)]"
 					aria-label="Clear filter"
 					title="Clear filter"
 					onClick={() => setText("")}
 				>
 					<XIcon />
-				</button>
+				</Btn>
 			) : (
 				<Kbd className="d-filter-kbd" keys={["/"]} />
 			)}
@@ -244,40 +245,33 @@ function DesktopImpl() {
 						<span className="d-brand-sub">{h.machine}</span>
 					</div>
 					<Slot name="sidebar.header" mobile={false} />
-					<button
-						type="button"
-						className="d-btn ghost sm icon"
+					<Btn
+						cls="d-btn ghost sm icon"
 						aria-label="Open on phone"
 						title="Open on phone"
 						onClick={() => (showQr.value = true)}
 					>
 						<SmartphoneIcon />
-					</button>
+					</Btn>
 				</header>
 				<nav className="d-nav" aria-label="Main">
-					<button
-						type="button"
-						className="d-nav-item"
+					<Btn
+						cls="d-nav-item"
 						aria-current={r.view === "home" ? "page" : undefined}
 						onClick={() => navigate({ view: "home" })}
 					>
 						<HouseIcon /> Home
-					</button>
-					<button
-						type="button"
-						className="d-nav-item"
-						onClick={() => (showPalette.value = true)}
-					>
+					</Btn>
+					<Btn cls="d-nav-item" onClick={() => (showPalette.value = true)}>
 						<SearchIcon /> Search <Kbd keys={["mod", "K"]} />
-					</button>
-					<button
-						type="button"
-						className="d-nav-item broadcast-btn"
+					</Btn>
+					<Btn
+						cls="d-nav-item broadcast-btn"
 						aria-current={r.view === "broadcast" ? "page" : undefined}
 						onClick={() => navigate({ view: "broadcast", selector: "*" })}
 					>
 						<MegaphoneIcon /> Broadcast <Kbd keys={["mod", "shift", "B"]} />
-					</button>
+					</Btn>
 				</nav>
 				<div className="d-filter-wrap" ref={filterRef}>
 					<FilterBox />
@@ -295,35 +289,29 @@ function DesktopImpl() {
 						<span className="flex-1 text-[13px] font-[550] whitespace-nowrap">
 							{sel.size} selected
 						</span>
-						<button
-							type="button"
-							className="d-btn sm"
-							onClick={() => (selection.value = new Set())}
-						>
+						<Btn cls="d-btn sm" onClick={() => (selection.value = new Set())}>
 							Clear
-						</button>
-						<button
-							type="button"
-							className="d-btn sm primary"
+						</Btn>
+						<Btn
+							cls="d-btn sm primary"
 							onClick={() => navigate({ view: "ids", ids: [...sel] })}
 						>
 							Message <Kbd keys={["B"]} />
-						</button>
+						</Btn>
 					</div>
 				)}
 				<footer className="d-side-foot">
 					<Connection />
 					<span className="spacer" />
 					<ProveNavItem />
-					<button
-						type="button"
-						className="d-btn ghost sm icon"
+					<Btn
+						cls="d-btn ghost sm icon"
 						aria-label="Settings"
 						title="Settings"
 						onClick={() => (showSettings.value = true)}
 					>
 						<SettingsIcon />
-					</button>
+					</Btn>
 				</footer>
 				<SideResizer />
 			</aside>

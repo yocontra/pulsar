@@ -29,6 +29,7 @@ import { observer } from "../../lib/signals.ts";
 import { attention, hello, recent } from "../../lib/store.ts";
 import { showHelp, showPalette } from "../chrome.tsx";
 import { needsLine } from "../TreeDesktop.tsx";
+import { Btn } from "../ui/kit.tsx";
 
 const WelcomeCard = lazy<object>(
 	() => import("../WelcomeCard.tsx"),
@@ -42,6 +43,21 @@ export function NeedsRow({ item }: { item: AttentionItem }) {
 	const action = attentionAction(item);
 	const terminal = type === "terminal";
 	const why = terminal ? terminalWhy(item) : null;
+	const ActionIcon =
+		type === "permission"
+			? ShieldIcon
+			: terminal
+				? SquareTerminalIcon
+				: type === "plan"
+					? ClipboardListIcon
+					: MessageCircleQuestionIcon;
+	const sep = (v: string | null | false | undefined) =>
+		v ? (
+			<>
+				<span className="d-dot-sep" aria-hidden="true" />
+				{v}
+			</>
+		) : null;
 	return (
 		<li>
 			<button
@@ -56,35 +72,16 @@ export function NeedsRow({ item }: { item: AttentionItem }) {
 						className="absolute -right-1 -bottom-1 grid place-items-center size-[18px] rounded-full bg-[var(--d-needs)] text-[oklch(0.22_0.04_60)] shadow-[0_0_0_2px_var(--d-raised)] [&>svg]:size-[11px] [&>svg]:stroke-[2.4]"
 						aria-hidden="true"
 					>
-						{type === "permission" ? (
-							<ShieldIcon />
-						) : terminal ? (
-							<SquareTerminalIcon />
-						) : type === "plan" ? (
-							<ClipboardListIcon />
-						) : (
-							<MessageCircleQuestionIcon />
-						)}
+						<ActionIcon />
 					</span>
 				</span>
 				<span className="d-card-text">
 					<span className="d-card-title">{needsLine(item)}</span>
 					<span className="d-card-sub">
 						{a.name}
-						<span className="d-dot-sep" aria-hidden="true" />
-						{a.machine}
-						{a.project && a.project !== a.name && (
-							<>
-								<span className="d-dot-sep" aria-hidden="true" />
-								{a.project}
-							</>
-						)}
-						{why && (
-							<>
-								<span className="d-dot-sep" aria-hidden="true" />
-								{why}
-							</>
-						)}
+						{sep(a.machine)}
+						{sep(a.project && a.project !== a.name && a.project)}
+						{sep(why)}
 					</span>
 				</span>
 				<span className="d-card-age" title={fullDate(item.createdAt)}>
@@ -152,103 +149,102 @@ function HomeImpl() {
 						</h1>
 					</div>
 					<div className="d-hero-actions">
-						<button
-							type="button"
-							className="d-btn sm !h-8 !px-[11px] !gap-[7px] !rounded-lg [&>svg]:!size-[14px]"
+						<Btn
+							cls="d-btn sm !h-8 !px-[11px] !gap-[7px] !rounded-lg [&>svg]:!size-[14px]"
 							onClick={() => (showPalette.value = true)}
 						>
 							<SearchIcon aria-hidden="true" />
 							Search
 							<Kbd keys={["mod", "K"]} />
-						</button>
-						<button
-							type="button"
-							className="d-btn sm primary !h-8 !px-[11px] !gap-[7px] !rounded-lg [&>svg]:!size-[14px]"
+						</Btn>
+						<Btn
+							cls="d-btn sm primary !h-8 !px-[11px] !gap-[7px] !rounded-lg [&>svg]:!size-[14px]"
 							onClick={() => navigate({ view: "broadcast", selector: "*" })}
 						>
 							<MegaphoneIcon aria-hidden="true" />
 							Broadcast
 							<Kbd keys={["mod", "shift", "B"]} />
-						</button>
+						</Btn>
 					</div>
 				</header>
 
 				<div className="d-kpi-grid" role="region" aria-label="Fleet telemetry">
-					<button
-						type="button"
-						className={`d-kpi-card ${items.length > 0 ? "is-needs" : "is-clear"}`}
-						onClick={() => navigate({ view: "needs" })}
-					>
-						<span className="d-kpi-top">
-							<span className="d-kpi-label">Needs you</span>
-							<ShieldIcon className="d-kpi-ico" aria-hidden="true" />
-						</span>
-						<strong className="d-kpi-val">{num(items.length)}</strong>
-						<span className="d-kpi-sub">
-							{items.length === 0
-								? "No blocking prompts"
-								: otherNeeds > 0
-									? `${num(permissions)} ${permissions === 1 ? "permission" : "permissions"} · ${num(otherNeeds)} other`
-									: `${num(permissions)} ${permissions === 1 ? "permission" : "permissions"}`}
-						</span>
-					</button>
-
-					<div className="d-kpi-card is-fleet">
-						<span className="d-kpi-top">
-							<span className="d-kpi-label">Fleet online</span>
-							<ServerIcon className="d-kpi-ico" aria-hidden="true" />
-						</span>
-						<strong className="d-kpi-val">{num(h.agents)}</strong>
-						<span className="d-kpi-sub">
-							{h.agents === 1 ? "agent" : "agents"} across {num(h.machines)}{" "}
-							{h.machines === 1 ? "machine" : "machines"}
-						</span>
-					</div>
-
-					<div className="d-kpi-card is-active">
-						<span className="d-kpi-top">
-							<span className="d-kpi-label">Active turns</span>
-							<ActivityIcon className="d-kpi-ico" aria-hidden="true" />
-						</span>
-						<strong className="d-kpi-val">{num(busyCount)}</strong>
-						<span className="d-kpi-sub">
-							working in {num(recent.value.length)} recent sessions
-						</span>
-					</div>
-
-					{catchUp ? (
-						<button
-							type="button"
-							className="d-kpi-card is-catchup"
-							onClick={() => navigate({ view: "page", name: "catch-up" })}
-						>
-							<span className="d-kpi-top">
-								<span className="d-kpi-label">Catch up</span>
-								<ClockIcon className="d-kpi-ico" aria-hidden="true" />
-							</span>
-							<strong className="d-kpi-val is-word">
-								Open feed
-								<ArrowUpRightIcon aria-hidden="true" />
-							</strong>
-							<span className="d-kpi-sub">Unread turns, diffs & requests</span>
-						</button>
-					) : (
-						<button
-							type="button"
-							className="d-kpi-card is-catchup"
-							onClick={() => navigate({ view: "broadcast", selector: "*" })}
-						>
-							<span className="d-kpi-top">
-								<span className="d-kpi-label">Broadcast</span>
-								<MegaphoneIcon className="d-kpi-ico" aria-hidden="true" />
-							</span>
-							<strong className="d-kpi-val is-word">
-								Message fleet
-								<ArrowUpRightIcon aria-hidden="true" />
-							</strong>
-							<span className="d-kpi-sub">Send instructions across hosts</span>
-						</button>
-					)}
+					{[
+						{
+							cls: items.length > 0 ? "is-needs" : "is-clear",
+							label: "Needs you",
+							Icon: ShieldIcon,
+							val: num(items.length),
+							sub:
+								items.length === 0
+									? "No blocking prompts"
+									: otherNeeds > 0
+										? `${num(permissions)} ${permissions === 1 ? "permission" : "permissions"} · ${num(otherNeeds)} other`
+										: `${num(permissions)} ${permissions === 1 ? "permission" : "permissions"}`,
+							onClick: () => navigate({ view: "needs" }),
+						},
+						{
+							cls: "is-fleet",
+							label: "Fleet online",
+							Icon: ServerIcon,
+							val: num(h.agents),
+							sub: `${h.agents === 1 ? "agent" : "agents"} across ${num(h.machines)} ${h.machines === 1 ? "machine" : "machines"}`,
+						},
+						{
+							cls: "is-active",
+							label: "Active turns",
+							Icon: ActivityIcon,
+							val: num(busyCount),
+							sub: `working in ${num(recent.value.length)} recent sessions`,
+						},
+						catchUp
+							? {
+									cls: "is-catchup",
+									label: "Catch up",
+									Icon: ClockIcon,
+									val: "Open feed",
+									word: true,
+									sub: "Unread turns, diffs & requests",
+									onClick: () => navigate({ view: "page", name: "catch-up" }),
+								}
+							: {
+									cls: "is-catchup",
+									label: "Broadcast",
+									Icon: MegaphoneIcon,
+									val: "Message fleet",
+									word: true,
+									sub: "Send instructions across hosts",
+									onClick: () => navigate({ view: "broadcast", selector: "*" }),
+								},
+					].map(({ cls, label, Icon, val, word, sub, onClick }) => {
+						const inner = (
+							<>
+								<span className="d-kpi-top">
+									<span className="d-kpi-label">{label}</span>
+									<Icon className="d-kpi-ico" aria-hidden="true" />
+								</span>
+								<strong className={`d-kpi-val${word ? " is-word" : ""}`}>
+									{val}
+									{word && <ArrowUpRightIcon aria-hidden="true" />}
+								</strong>
+								<span className="d-kpi-sub">{sub}</span>
+							</>
+						);
+						return onClick ? (
+							<button
+								key={label}
+								type="button"
+								className={`d-kpi-card ${cls}`}
+								onClick={onClick}
+							>
+								{inner}
+							</button>
+						) : (
+							<div key={label} className={`d-kpi-card ${cls}`}>
+								{inner}
+							</div>
+						);
+					})}
 				</div>
 
 				<div className="d-bento-grid">
@@ -265,13 +261,9 @@ function HomeImpl() {
 								Needs you
 							</h2>
 							{items.length > 4 && (
-								<button
-									type="button"
-									className="d-link"
-									onClick={() => navigate({ view: "needs" })}
-								>
+								<Btn cls="d-link" onClick={() => navigate({ view: "needs" })}>
 									View all {items.length}
-								</button>
+								</Btn>
 							)}
 						</div>
 						{items.length === 0 ? (

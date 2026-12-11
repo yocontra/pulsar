@@ -38,21 +38,19 @@ import {
 } from "../lib/store.ts";
 import { SubagentsToggle, SubagentTreeRow } from "./SubagentRows.tsx";
 import { openNode, openRow, type RowViewProps } from "./Tree.tsx";
+import { Btn } from "./ui/kit.tsx";
 
 export const indent = (depth: number) => 4 + depth * 18;
 
+const REACH: Record<string, string> = {
+	"daemon-down": "Offline",
+	upgrade: "Update Pulsar",
+};
+
 export function reachText(n: TreeNode): string | null {
 	if (n.kind !== "machine") return null;
-	switch (n.link) {
-		case "asleep":
-			return n.reason ? sentence(n.reason) : "Asleep";
-		case "daemon-down":
-			return "Offline";
-		case "upgrade":
-			return "Update Pulsar";
-		default:
-			return null;
-	}
+	if (n.link === "asleep") return n.reason ? sentence(n.reason) : "Asleep";
+	return (n.link && REACH[n.link]) || null;
 }
 
 export function needsLine(i: AttentionItem) {
@@ -150,13 +148,9 @@ function RowViewImpl({ row, focused, onContext }: RowViewProps) {
 							/>
 						)}
 						{row.more && row.count !== undefined && row.count > 3 && (
-							<button
-								type="button"
-								className="d-section-more"
-								onClick={row.more}
-							>
+							<Btn cls="d-section-more" onClick={row.more}>
 								View all
-							</button>
+							</Btn>
 						)}
 					</div>
 				);
@@ -255,9 +249,8 @@ function RowViewImpl({ row, focused, onContext }: RowViewProps) {
 					className={`d-row offline-group is-offline${cls}`}
 					style={{ paddingLeft: indent(0) }}
 				>
-					<button
-						type="button"
-						className="chev"
+					<Btn
+						cls="chev"
 						aria-expanded={row.open}
 						aria-label={`${row.open ? "Collapse" : "Expand"} offline machines`}
 						title={`${row.open ? "Collapse" : "Expand"} offline machines`}
@@ -265,10 +258,9 @@ function RowViewImpl({ row, focused, onContext }: RowViewProps) {
 						tabIndex={-1}
 					>
 						<ChevronRightIcon />
-					</button>
-					<button
-						type="button"
-						className="row-main"
+					</Btn>
+					<Btn
+						cls="row-main"
 						onClick={() => openRow(row)}
 						aria-expanded={row.open}
 					>
@@ -276,7 +268,7 @@ function RowViewImpl({ row, focused, onContext }: RowViewProps) {
 						<span className="d-name">
 							{plural(row.count, "offline machine")}
 						</span>
-					</button>
+					</Btn>
 				</div>
 			);
 			break;
@@ -433,9 +425,8 @@ function NodeRowImpl({
 			data-node={id}
 			onContextMenu={ctx}
 		>
-			<button
-				type="button"
-				className="chev"
+			<Btn
+				cls="chev"
 				aria-label={`${open ? "Collapse" : "Expand"} ${n.label}`}
 				title={`${open ? "Collapse" : "Expand"} ${n.label}`}
 				aria-expanded={open}
@@ -443,13 +434,8 @@ function NodeRowImpl({
 				tabIndex={-1}
 			>
 				<ChevronRightIcon />
-			</button>
-			<button
-				type="button"
-				className="row-main"
-				onClick={() => openNode(n)}
-				onDoubleClick={toggle}
-			>
+			</Btn>
+			<Btn cls="row-main" onClick={() => openNode(n)} onDoubleClick={toggle}>
 				<Icon className="d-ico" />
 				<span className="d-name" title={n.label}>
 					{n.label}
@@ -464,7 +450,7 @@ function NodeRowImpl({
 						reach && <span className="d-reach">{reach}</span>
 					)}
 				</span>
-			</button>
+			</Btn>
 		</div>
 	);
 }
