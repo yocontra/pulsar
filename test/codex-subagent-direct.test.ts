@@ -37,7 +37,6 @@ beforeEach(async () => {
 	server = new FakeCodex(path);
 	await server.listen();
 });
-
 afterEach(async () => {
 	await server.close();
 	if (previousHome === undefined) delete process.env.CODEX_HOME;
@@ -150,8 +149,7 @@ test("archive read check, live child direct-input gating & nested rollout valida
 	const file = join(directory, "archived-rollout.jsonl");
 	const grandId = "00000000-0000-4000-8000-000000000003";
 	server.handlers.set("thread/list", (p) => {
-		expect(p.ancestorThreadId).toBe(parentId);
-		expect(p.cwd).toBeUndefined();
+		expect([p.ancestorThreadId, p.cwd]).toEqual([parentId, undefined]);
 		return p.cursor === "earlier"
 			? { data: [{ id: childId, parentThreadId: parentId }], nextCursor: null }
 			: {
@@ -179,14 +177,13 @@ test("archive read check, live child direct-input gating & nested rollout valida
 			file,
 			`${JSON.stringify({ type: "session_meta", payload: { id, source: { subagent: { thread_spawn: { parent_thread_id } } } } })}\n`,
 		);
-		const tr = await codex.subagents!.transcript!(parent, grand);
-		expect(tr?.source ?? null).toEqual(
-			valid ? { kind: "file", path: file } : null,
-		);
+		expect(
+			(await codex.subagents!.transcript!(parent, grand))?.source ?? null,
+		).toEqual(valid ? { kind: "file", path: file } : null);
 	}
 });
 
-test("direct child start, queue rejection, concurrent root sends & lost receipt recovery", async () => {
+test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback", async () => {
 	let accepting = true;
 	let item: { id: string; clientUserMessageId: unknown } | undefined;
 	server.handlers.set("thread/read", (p) => {
@@ -263,8 +260,9 @@ test("direct child start, queue rejection, concurrent root sends & lost receipt 
 		{ ok: true, via: "codex-queue-start" },
 		{ ok: true, via: "codex-queue" },
 	]);
-	expect(count("thread/queue/start")).toBe(1);
-	expect(count("thread/queue/add")).toBe(2);
+	expect([count("thread/queue/start"), count("thread/queue/add")]).toEqual([
+		1, 2,
+	]);
 
 	server.calls.length = 0;
 	activeChild(true, "idle");
@@ -281,11 +279,11 @@ test("direct child start, queue rejection, concurrent root sends & lost receipt 
 		via: "codex-queue",
 		detail: expect.stringContaining("not yet confirmed"),
 	});
-	expect(count("thread/queue/add")).toBe(1);
-	expect(count("thread/queue/start")).toBe(0);
-});
+	expect([count("thread/queue/add"), count("thread/queue/start")]).toEqual([
+		1, 0,
+	]);
 
-test("urgent steer, turn-ended queue fallback, ambiguous/disallowed & reserved identity echo", async () => {
+	server.calls.length = 0;
 	for (const target of [parent, child]) {
 		activeChild();
 		server.handlers.set("thread/turns/list", (p) => {
@@ -397,7 +395,7 @@ test("urgent steer, turn-ended queue fallback, ambiguous/disallowed & reserved i
 	expect(count("thread/queue/add")).toBe(3);
 });
 
-test("paged app-server history, patch hunks, tool outcomes & compaction notices", async () => {
+test("paged history, patches, tool outcomes, compaction & Stop turn verification", async () => {
 	server.handlers.set("thread/list", () => ({
 		data: [{ id: childId, parentThreadId: parentId }],
 	}));
@@ -410,65 +408,67 @@ test("paged app-server history, patch hunks, tool outcomes & compaction notices"
 			itemsView: "full",
 			sortDirection: "desc",
 		});
-		if (p.cursor === "earlier")
-			return {
-				data: [
-					{
-						startedAt: 8,
-						items: [
-							{
-								id: "user",
-								type: "userMessage",
-								content: [{ type: "text", text: "My first prompt" }],
-							},
-						],
-					},
-				],
-			};
-		return {
-			data: [
-				{
-					startedAt: 10,
-					items: [{ type: "agentMessage", id: "reply", text: "Latest reply" }],
-				},
-				{
-					startedAt: 9,
-					items: [
+		return p.cursor === "earlier"
+			? {
+					data: [
 						{
-							type: "reasoning",
-							id: "summary",
-							summary: ["Public summary"],
-							content: ["private data"],
-						},
-						{
-							type: "collabAgentToolCall",
-							id: "spawn",
-							tool: "spawnAgent",
-							status: "completed",
-							receiverThreadIds: ["00000000-0000-4000-8000-000000000004"],
-							agentsStates: { selected: { status: "running" } },
-						},
-						{
-							type: "collabAgentToolCall",
-							id: "peer",
-							tool: "sendMessage",
-							receiverThreadIds: ["sibling"],
-							prompt: "Run checks",
-							status: "completed",
-						},
-						{
-							type: "commandExecution",
-							id: "cmd",
-							command: "false",
-							aggregatedOutput: "failed check",
-							exitCode: 1,
-							status: "failed",
+							startedAt: 8,
+							items: [
+								{
+									id: "user",
+									type: "userMessage",
+									content: [{ type: "text", text: "My first prompt" }],
+								},
+							],
 						},
 					],
-				},
-			],
-			nextCursor: "earlier",
-		};
+				}
+			: {
+					data: [
+						{
+							startedAt: 10,
+							items: [
+								{ type: "agentMessage", id: "reply", text: "Latest reply" },
+							],
+						},
+						{
+							startedAt: 9,
+							items: [
+								{
+									type: "reasoning",
+									id: "summary",
+									summary: ["Public summary"],
+									content: ["private data"],
+								},
+								{
+									type: "collabAgentToolCall",
+									id: "spawn",
+									tool: "spawnAgent",
+									status: "completed",
+									receiverThreadIds: ["00000000-0000-4000-8000-000000000004"],
+									agentsStates: { selected: { status: "running" } },
+								},
+								{
+									type: "collabAgentToolCall",
+									id: "peer",
+									tool: "sendMessage",
+									receiverThreadIds: ["sibling"],
+									prompt: "Run checks",
+									status: "completed",
+								},
+								{
+									type: "commandExecution",
+									id: "cmd",
+									command: "false",
+									aggregatedOutput: "failed check",
+									exitCode: 1,
+									status: "failed",
+								},
+							],
+						},
+					],
+					nextCursor: "earlier",
+				};
 	});
 	const page = await own.source.fetch(null);
 	expect(page.cursor).toBe("earlier");
@@ -578,9 +578,7 @@ test("paged app-server history, patch hunks, tool outcomes & compaction notices"
 	expect(events.find((e) => e.id === "compact")).toMatchObject({
 		subtype: "compacted",
 	});
-});
 
-test("native Codex Stop verifies requested turn even when queue starts newer", async () => {
 	let status = "interrupted";
 	let turnVisible = true;
 	let requested = false;

@@ -52,7 +52,7 @@ test.skipIf(process.platform === "win32")(
 		process.env.HOME = join(home, "linked-home");
 		symlinkSync(home, process.env.HOME);
 		const lock = agyLockPath(home, sessionId);
-		const agyRoot = join(home, ".gemini", "antigravity-cli");
+		const agyRoot = join(home, ".gemini/antigravity-cli");
 		const helper = writeFakeAgentapi(home);
 		const calls = join(home, "calls.jsonl");
 		const host = await spawnAgyLockHolder(home, lock);
@@ -105,24 +105,22 @@ test.skipIf(process.platform === "win32")(
 			const staged = await send("hook test message");
 			const urgent = await send("immediate hook message", "urgent");
 			expect(await hook("PreInvocation", unbound, other)).toEqual({});
-			const mid = await hook("PreInvocation", unbound, sessionId, 3);
-			expect(mid.injectSteps[0].userMessage).toContain(
-				"immediate hook message",
-			);
-			expect(daemon.service.registry.get(id)?.status).toBe("busy");
-			expect(rcpt(urgent.message.id)).toMatchObject({
-				state: "delivered",
-				via: "native-hook",
-			});
-			expect(rcpt(staged.message.id)?.state).toBe("queued");
+			expect(
+				(await hook("PreInvocation", unbound, sessionId, 3)).injectSteps[0]
+					.userMessage,
+			).toContain("immediate hook message");
+			expect([
+				daemon.service.registry.get(id)?.status,
+				rcpt(urgent.message.id)?.state,
+				rcpt(urgent.message.id)?.via,
+				rcpt(staged.message.id)?.state,
+			]).toEqual(["busy", "delivered", "native-hook", "queued"]);
 
 			const late = await send("arrived during final call", "urgent");
 			expect(late.receipts[0]?.via).toBe("pulsar-native-steer");
 			expect(await hook("PostInvocation", unbound, sessionId, 0)).toEqual({
 				injectSteps: [
-					{
-						userMessage: expect.stringContaining("arrived during final call"),
-					},
+					{ userMessage: expect.stringContaining("arrived during final call") },
 				],
 				terminationBehavior: "force_continue",
 			});
@@ -134,7 +132,9 @@ test.skipIf(process.platform === "win32")(
 				id,
 				promoted.message.id,
 				"promote",
-				{ verified: true },
+				{
+					verified: true,
+				},
 			);
 			expect(
 				(await hook("PreInvocation", unbound, sessionId, 4)).injectSteps,
@@ -149,8 +149,11 @@ test.skipIf(process.platform === "win32")(
 			).toEqual({});
 			const next = await send("turn-boundary normal");
 			expect(next.receipts[0]?.via).toBe("pulsar-next-turn");
-			const outs = await Promise.all([boundary(), boundary()]);
-			expect(outs.filter((o) => o.decision === "continue")).toHaveLength(1);
+			expect(
+				(await Promise.all([boundary(), boundary()])).filter(
+					(o) => o.decision === "continue",
+				),
+			).toHaveLength(1);
 			expect(
 				(await hook("PreInvocation", unbound, sessionId, 5)).injectSteps,
 			).toEqual([
@@ -213,8 +216,10 @@ test.skipIf(process.platform === "win32")(
 				]);
 				expect(
 					daemon.service.store.receipt(stagedChild.message.id, dest),
-				).toMatchObject({ state: "delivered", via: "native-hook" });
-
+				).toMatchObject({
+					state: "delivered",
+					via: "native-hook",
+				});
 				const stranger = new DaemonClient();
 				await stranger.connect(false);
 				await expect(
@@ -247,7 +252,11 @@ test.skipIf(process.platform === "win32")(
 			).rejects.toThrow("does not match");
 			const claimed = await cli.call<{ messages: Array<{ id: string }> }>(
 				"native.hook.collect",
-				{ pid: reg.pid, sessionId, first: true },
+				{
+					pid: reg.pid,
+					sessionId,
+					first: true,
+				},
 			);
 			cli.close();
 			expect(claimed.messages.map((m) => m.id)).toEqual([lost.message.id]);
@@ -324,11 +333,14 @@ test.skipIf(process.platform === "win32")(
 				convDb
 					.prepare("INSERT INTO steps VALUES(0,14,?)")
 					.run(Buffer.from([10, 2, 8, 10]));
-				const stopReq = await daemon.service.interrupts.hooks.request(
-					daemon.service.registry.get(id)!,
-					daemon.service.registry.get(id)!,
-				);
-				expect(stopReq.result).toBe("pending");
+				expect(
+					(
+						await daemon.service.interrupts.hooks.request(
+							daemon.service.registry.get(id)!,
+							daemon.service.registry.get(id)!,
+						)
+					).result,
+				).toBe("pending");
 				expect(await hook("PreToolUse", unbound, sessionId, 0)).toEqual({
 					decision: "deny",
 					reason: "Stopped by the Pulsar operator.",
@@ -337,15 +349,18 @@ test.skipIf(process.platform === "win32")(
 					await hook("PreInvocation", unbound, sessionId, 1, {
 						initialNumSteps: 1,
 					}),
-				).toEqual({ terminationBehavior: "terminate" });
+				).toEqual({
+					terminationBehavior: "terminate",
+				});
 				expect(daemon.service.interrupts.hooks.has(id)).toBe(false);
 			} finally {
 				convDb.close();
 			}
 
 			await hook("SessionStart", {}, sessionId, 3);
-			const text = "Literal $(whoami)\n--option";
-			expect((await send(text)).receipts[0]?.state).toBe("delivered");
+			expect(
+				(await send("Literal $(whoami)\n--option")).receipts[0]?.state,
+			).toBe("delivered");
 			expect((await send("REJECT_FIXTURE")).receipts[0]?.state).toBe("queued");
 			expect((await send("WRONG_RESPONSE")).receipts[0]).toMatchObject({
 				state: "unknown",
@@ -439,7 +454,6 @@ test.skipIf(process.platform === "win32")(
 			expect(checks).not.toContain("full-scan");
 			expect(await invoke()).toEqual({});
 			expect(readFileSync(calls, "utf8")).toBe(checks);
-
 			expect(await host.sendLine("release")).toBe("released");
 			const held = await op.call<{ message: { id: string } }>("send", {
 				to: `agent:${id}`,
@@ -465,18 +479,17 @@ test.skipIf(process.platform === "win32")(
 );
 
 test.skipIf(process.platform === "win32")(
-	"child wake registration serves only its exact recipient, reconnects & wake-relay steers",
+	"child wake registration serves only exact recipient, reconnects & handles protojson omitted defaults",
 	async () => {
 		const { daemon, home, cleanup } = await startDaemon();
 		const previousHome = process.env.HOME;
 		process.env.HOME = home;
-		const directory = join(home, ".gemini", "antigravity-cli");
+		const directory = join(home, ".gemini/antigravity-cli");
 		const host = await spawnAgyLockHolder(home, agyLockPath(home, sessionId));
 		const clients: DaemonClient[] = [];
 		const child = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 		const sibling = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-		const root = `antigravity:${sessionId}`;
-		const address = `${root}/sub:${child}`;
+		const address = `antigravity:${sessionId}/sub:${child}`;
 		const db = makeConvSummaryDb(directory, [
 			[child, sessionId],
 			[sibling, sessionId],
@@ -570,8 +583,136 @@ test.skipIf(process.platform === "win32")(
 						body: "after reconnect",
 					})
 				).receipts[0],
-			).toMatchObject({ state: "delivered", via: "native-wake" });
+			).toMatchObject({
+				state: "delivered",
+				via: "native-wake",
+			});
 			expect(replacement.calls).toEqual([child]);
+			native.client.close();
+			replacement.client.close();
+			host.close();
+			await host.exit;
+			await until(() => !daemon.service.sessions.extensionFor(native.agent.id));
+
+			const convDir = join(directory, "conversations");
+			mkdirSync(convDir, { recursive: true });
+			const childDb = join(convDir, `${other}.db`);
+			new DatabaseSync(join(convDir, `${sessionId}.db`)).close();
+			new DatabaseSync(childDb).close();
+			const sDb = makeConvSummaryDb(directory, [[other, sessionId]]);
+			sDb.close();
+			const helper = writeFakeAgentapi(home, "agentapi-protojson.js");
+			const host2 = await spawnAgyLockHolder(
+				home,
+				agyLockPath(home, sessionId),
+				{ openRead: childDb },
+			);
+			const wake = new DaemonClient();
+			const mcp2 = await agentClient(
+				registration({
+					nativeHostToken: crypto.randomUUID(),
+					harness: "antigravity",
+					role: "mcp",
+					pid: host2.pid,
+					sessionId,
+					cwd: home,
+				}),
+			);
+			clients.push(wake, mcp2.client);
+			try {
+				const { antigravityIdent } = await import(
+					"../src/harnesses/antigravity-ident.ts"
+				);
+				const ident = await antigravityIdent.identify!({
+					pid: host2.pid,
+					sessionId: null,
+					cwd: home,
+					env: {
+						...process.env,
+						ANTIGRAVITY_CONVERSATION_ID: sessionId,
+						ANTIGRAVITY_LS_ADDRESS: "fixture",
+					},
+				});
+				expect(ident).toMatchObject({ sessionId });
+				expect(ident?.meta).toBeUndefined();
+				const runProto = (payload: Record<string, unknown>) =>
+					runAgyHook({
+						env: {
+							...process.env,
+							ANTIGRAVITY_CONVERSATION_ID: sessionId,
+							ANTIGRAVITY_LS_ADDRESS: "",
+							ANTIGRAVITY_AGENTAPI_EXE: helper,
+						},
+						payload: { conversationId: sessionId, ...payload },
+					});
+				await runProto({ hookEventName: "PreInvocation" });
+				const id2 = mcp2.agent.id;
+				expect(daemon.service.registry.get(id2)?.status).toBe("busy");
+				expect(
+					(
+						await op.call<{ receipts: Receipt[] }>("send", {
+							to: `agent:${id2}`,
+							body: "wake via stop continuation",
+						})
+					).receipts[0]?.via,
+				).toBe("pulsar-next-turn");
+				expect(
+					await runProto({
+						hookEventName: "Stop",
+						terminationReason: "NO_TOOL_CALL",
+						fullyIdle: true,
+					}),
+				).toMatchObject({
+					decision: "continue",
+				});
+				await wake.connect(false);
+				await wake.call("hello", {
+					protocol: PROTOCOL_VERSION,
+					registration: registration({
+						harness: "antigravity",
+						role: "wake",
+						pid: host2.pid!,
+						sessionId,
+						cwd: home,
+					}),
+				});
+				const wakeTexts: string[] = [];
+				wake.on("wake", async (evt) => {
+					const req = evt as { requestId: string; text: string };
+					wakeTexts.push(req.text);
+					await wake.call("wake_result", {
+						requestId: req.requestId,
+						ok: true,
+					});
+				});
+				await runProto({ hookEventName: "PreInvocation" });
+				const queuedRelay = await op.call<{ message: { id: string } }>("send", {
+					to: `agent:${id2}`,
+					body: "wake via relay on stop",
+				});
+				daemon.service.registry.applyLiveStatus(
+					daemon.service.registry.get(id2)!,
+					"idle",
+					Date.now(),
+				);
+				expect(
+					await runProto({
+						hookEventName: "Stop",
+						terminationReason: "NO_TOOL_CALL",
+						fullyIdle: true,
+					}),
+				).toEqual({});
+				await until(
+					() =>
+						daemon.service.store.receipt(queuedRelay.message.id, id2)?.state ===
+						"delivered",
+				);
+				expect(
+					wakeTexts.some((t) => t.includes("wake via relay on stop")),
+				).toBe(true);
+			} finally {
+				host2.close();
+			}
 		} finally {
 			for (const c of clients) c.close();
 			db.close();
@@ -582,139 +723,5 @@ test.skipIf(process.platform === "win32")(
 			cleanup();
 		}
 	},
-	25_000,
-);
-
-test.skipIf(process.platform === "win32")(
-	"handles protojson omitted defaults on PreInvocation/Stop, identifies root over child DB & releases queued messages",
-	async () => {
-		const { daemon, home, cleanup } = await startDaemon();
-		const realHome = process.env.HOME;
-		process.env.HOME = home;
-		const convDir = join(home, ".gemini", "antigravity-cli", "conversations");
-		mkdirSync(convDir, { recursive: true });
-		const childDb = join(convDir, `${other}.db`);
-		new DatabaseSync(join(convDir, `${sessionId}.db`)).close();
-		new DatabaseSync(childDb).close();
-		const summaryDb = makeConvSummaryDb(
-			join(home, ".gemini", "antigravity-cli"),
-			[[other, sessionId]],
-		);
-		summaryDb.close();
-
-		const helper = writeFakeAgentapi(home, "agentapi-protojson.js");
-		const host = await spawnAgyLockHolder(home, agyLockPath(home, sessionId), {
-			openRead: childDb,
-		});
-		const wake = new DaemonClient();
-		const op = await operator();
-		let mcp: DaemonClient | undefined;
-		try {
-			const { antigravityIdent } = await import(
-				"../src/harnesses/antigravity-ident.ts"
-			);
-			const ident = await antigravityIdent.identify!({
-				pid: host.pid,
-				sessionId: null,
-				cwd: home,
-				env: {
-					...process.env,
-					ANTIGRAVITY_CONVERSATION_ID: sessionId,
-					ANTIGRAVITY_LS_ADDRESS: "fixture",
-				},
-			});
-			expect(ident).toMatchObject({ sessionId });
-			expect(ident?.meta).toBeUndefined();
-
-			const connected = await agentClient(
-				registration({
-					nativeHostToken: crypto.randomUUID(),
-					harness: "antigravity",
-					role: "mcp",
-					pid: host.pid,
-					sessionId,
-					cwd: home,
-				}),
-			);
-			mcp = connected.client;
-			const id = connected.agent.id;
-			const runProtoHook = (payload: Record<string, unknown>) =>
-				runAgyHook({
-					env: {
-						...process.env,
-						ANTIGRAVITY_CONVERSATION_ID: sessionId,
-						ANTIGRAVITY_LS_ADDRESS: "",
-						ANTIGRAVITY_AGENTAPI_EXE: helper,
-					},
-					payload: { conversationId: sessionId, ...payload },
-				});
-
-			await runProtoHook({ hookEventName: "PreInvocation" });
-			expect(daemon.service.registry.get(id)?.status).toBe("busy");
-			const queued = await op.call<{ receipts: Receipt[] }>("send", {
-				to: `agent:${id}`,
-				body: "wake via stop continuation",
-			});
-			expect(queued.receipts[0]?.via).toBe("pulsar-next-turn");
-			expect(
-				await runProtoHook({
-					hookEventName: "Stop",
-					terminationReason: "NO_TOOL_CALL",
-					fullyIdle: true,
-				}),
-			).toMatchObject({ decision: "continue" });
-
-			await wake.connect(false);
-			await wake.call("hello", {
-				protocol: PROTOCOL_VERSION,
-				registration: registration({
-					harness: "antigravity",
-					role: "wake",
-					pid: host.pid!,
-					sessionId,
-					cwd: home,
-				}),
-			});
-			const wakeTexts: string[] = [];
-			wake.on("wake", async (evt) => {
-				const req = evt as { requestId: string; text: string };
-				wakeTexts.push(req.text);
-				await wake.call("wake_result", { requestId: req.requestId, ok: true });
-			});
-			await runProtoHook({ hookEventName: "PreInvocation" });
-			const queuedRelay = await op.call<{ message: { id: string } }>("send", {
-				to: `agent:${id}`,
-				body: "wake via relay on stop",
-			});
-			daemon.service.registry.applyLiveStatus(
-				daemon.service.registry.get(id)!,
-				"idle",
-				Date.now(),
-			);
-			expect(
-				await runProtoHook({
-					hookEventName: "Stop",
-					terminationReason: "NO_TOOL_CALL",
-					fullyIdle: true,
-				}),
-			).toEqual({});
-			await until(
-				() =>
-					daemon.service.store.receipt(queuedRelay.message.id, id)?.state ===
-					"delivered",
-			);
-			expect(wakeTexts.some((t) => t.includes("wake via relay on stop"))).toBe(
-				true,
-			);
-		} finally {
-			mcp?.close();
-			op.close();
-			wake.close();
-			host.close();
-			await daemon.stop();
-			restoreEnv("HOME", realHome);
-			cleanup();
-		}
-	},
-	20_000,
+	45_000,
 );

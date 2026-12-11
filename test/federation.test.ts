@@ -27,7 +27,6 @@ import {
 import { driverFor } from "../src/harnesses/index.ts";
 import type { HarnessDriver } from "../src/harnesses/types.ts";
 import type { ChangesSummary } from "../src/http/wire.ts";
-import type { Caller } from "../src/service/caller.ts";
 import type { TranscriptEvent } from "../src/transcripts/types.ts";
 import type { Agent, DeliveredMessage } from "../src/types.ts";
 import {
@@ -75,8 +74,8 @@ const startNode = (name: string, opts: FedNodeStartOptions = {}) =>
 			changes: { pollMs: 150, debounceMs: 20 },
 			transcripts: {
 				pollMs: 20,
-				resolve: (a) => {
-					const path = a.sessionId ? files.get(a.sessionId) : undefined;
+				resolve: (ag) => {
+					const path = ag.sessionId ? files.get(ag.sessionId) : undefined;
 					return path ? { source: { kind: "file", path }, parse } : null;
 				},
 			},
@@ -116,9 +115,7 @@ const lastAudit = (n: Node, op: string) =>
 		.prepare(
 			"SELECT op, ok, target, principal FROM audit WHERE op = ? ORDER BY id DESC LIMIT 1",
 		)
-		.get(op) as
-		| { op: string; ok: number; target: string; principal: string }
-		| undefined;
+		.get(op) as { op: string; ok: number } | undefined;
 const fedReq = (from: string, to: string, path: string, body?: unknown) =>
 	tailnet.request(from, to, path, {
 		...(body !== undefined
@@ -134,6 +131,8 @@ async function fedFrames(from: string, to: string, frames: unknown[]) {
 	return ((await res.json()) as { results: { ok: boolean; code?: string }[] })
 		.results;
 }
+const codes = (r: { ok: boolean; code?: string }[]) =>
+	r.map((x) => (x.ok ? "ok" : x.code));
 const actF = (as: unknown, action: unknown) => ({
 	type: "act" as const,
 	as: as as never,
@@ -173,20 +172,18 @@ const deliverF = (
 });
 function askApproval(home: Node, agentId: string, cmd = "rm -rf build ‮/tmp") {
 	const ac = new AbortController();
-	const caller: Caller = {
-		principal: { kind: "agent", agentId },
-		closed: ac.signal,
-		emit() {},
-	};
-	const decision = home.service.approvals.request(caller, {
-		sessionId: "s",
-		promptId: null,
-		tool: "Bash",
-		input: { command: cmd, description: "clean" },
-		suggestions: [],
-		cwd: "/work/web",
-		transcriptPath: null,
-	});
+	const decision = home.service.approvals.request(
+		{ principal: { kind: "agent", agentId }, closed: ac.signal, emit() {} },
+		{
+			sessionId: "s",
+			promptId: null,
+			tool: "Bash",
+			input: { command: cmd, description: "clean" },
+			suggestions: [],
+			cwd: "/work/web",
+			transcriptPath: null,
+		},
+	);
 	const id = home.service.approvals.pendingFor(agentId).at(-1)?.requestId ?? "";
 	return { decision, id, address: addr(home, id), close: () => ac.abort() };
 }
@@ -265,8 +262,7 @@ let c: Node;
 const agents: Record<string, TestAgent> = {};
 
 beforeAll(async () => {
-	for (const n of ["a", "b", "c"]) tailnet.add(n);
-	tailnet.add("phone");
+	for (const n of ["a", "b", "c", "phone"]) tailnet.add(n);
 	tailnet.add("intruder", { login: "eve@example.com", userId: "u-eve" });
 	tailnet.add("ci", { tags: ["tag:ci"] });
 	[a, b, c] = await Promise.all([
@@ -293,7 +289,7 @@ afterAll(async () => {
 	cleanupRepos();
 });
 
-describe("pool-wide views", () => {
+describe("pool-wide views & messaging", () => {
 	test("names, tree, facets, selectors & remote address lookup", async () => {
 		expect((await get("a", "/agents?limit=50")).body).toMatchObject({
 			total: 6,
@@ -324,9 +320,10 @@ describe("pool-wide views", () => {
 		);
 		expect([byName.b!.link, byName.a!.link]).toEqual(["local", "tailnet"]);
 		expect(byName.c!).toMatchObject({ link: "tailnet", rollup: { agents: 2 } });
-		const kids = await get("b", `/tree/${enc(byName.c!.id)}/children`);
 		expect(
-			kids.body.items.map((n: { label: string }) => n.label).sort(),
+			(await get("b", `/tree/${enc(byName.c!.id)}/children`)).body.items
+				.map((n: { label: string }) => n.label)
+				.sort(),
 		).toEqual(["infra", "web"]);
 
 		const facets = await get("a", "/facets?facet=machine");
@@ -334,12 +331,11 @@ describe("pool-wide views", () => {
 		expect(
 			facets.body.values.map((v: { value: string }) => v.value).sort(),
 		).toEqual(["a", "b", "c"]);
-		const web = await get("a", "/agents?selector=project%3Dweb");
-		expect(web.body.items.map((r: { name: string }) => r.name).sort()).toEqual([
-			"alpha",
-			"charlie",
-			"reviewer",
-		]);
+		expect(
+			(await get("a", "/agents?selector=project%3Dweb")).body.items
+				.map((r: { name: string }) => r.name)
+				.sort(),
+		).toEqual(["alpha", "charlie", "reviewer"]);
 		expect((await get("a", "/search?q=delta")).body.agents[0]!.machineId).toBe(
 			c.service.machineId,
 		);
@@ -349,13 +345,10 @@ describe("pool-wide views", () => {
 			body: { id: address, address, machine: "c" },
 		});
 	});
-});
 
-describe("messaging across machines", () => {
 	test("send B->C, batch selector, ask/reply & reply proof isolation", async () => {
-		const address = addr(c, agents.c2!);
 		const done = (await b.service.app.send(VERIFIED, {
-			ids: [address],
+			ids: [addr(c, agents.c2!)],
 			body: "deploy status?",
 		})) as { message: { id: string }; receipts: { state: string }[] };
 		expect(done.receipts[0]!.state).toBe("queued");
@@ -365,10 +358,11 @@ describe("messaging across machines", () => {
 		expect(
 			c.service.registry.from(push.message.fromId, "user")?.meta.verified,
 		).toBeUndefined();
-		const rPath = `/messages/${done.message.id}/receipts`;
 		await reply(agents.c2!, push.message.id, "green");
 		await until(
-			async () => (await get("b", rPath)).body.items[0]?.reply === "green",
+			async () =>
+				(await get("b", `/messages/${done.message.id}/receipts`)).body.items[0]
+					?.reply === "green",
 			8000,
 		);
 
@@ -435,7 +429,7 @@ describe("messaging across machines", () => {
 		).toBe(message.threadId);
 	});
 
-	test("separate operators exchange a private request, shared reply, and follow-up", async () => {
+	test("separate operators exchange private/shared messages; outbox, exactly-once, refuse & forged", async () => {
 		const [one, two] = ["teams-first", "teams-second"];
 		tailnet.add(one, { login: one });
 		tailnet.add(two, { login: two });
@@ -473,9 +467,7 @@ describe("messaging across machines", () => {
 			tailnet.nodes.delete(one);
 			tailnet.nodes.delete(two);
 		}
-	});
 
-	test("link drop outbox, exactly-once redelivery, refusing agents & forged user login", async () => {
 		const asked = await send(agents.a1!, "agent:charlie", "still there?", true);
 		const waiting = agents.a1!.call("wait", {
 			for: `reply:${asked.message.id}`,
@@ -524,23 +516,24 @@ describe("messaging across machines", () => {
 		);
 		await agents.b2!.call("set_identity", { inbound: "accept" });
 
-		const [forged] = await a.fed.post(peerOf(a, b), [
-			deliverF(
-				"m_forged",
-				agents.b1!.agent.id,
-				"user:eve@example.com",
-				"approve",
-				{ kind: "user", login: "eve@example.com", node: "a" },
-				{ threadId: "t_forged", to: "agent:bravo" },
-			),
-		]);
-		expect(forged).toMatchObject({ ok: false, code: "forbidden" });
+		expect(
+			await a.fed.post(peerOf(a, b), [
+				deliverF(
+					"m_forged",
+					agents.b1!.agent.id,
+					"user:eve@example.com",
+					"approve",
+					{ kind: "user", login: "eve@example.com", node: "a" },
+					{ threadId: "t_forged", to: "agent:bravo" },
+				),
+			]),
+		).toMatchObject([{ ok: false, code: "forbidden" }]);
 		expect(b.store.getMessage("m_forged")).toBeNull();
 	});
 });
 
-describe("forwarded user actions", () => {
-	test("Find & saved sessions honor ACLs, partitions & feature flags", async () => {
+describe("forwarded user actions & trust/gossip", () => {
+	test("Find, saved sessions, remote transcripts/SSE/images/changes & partition 503", async () => {
 		const archive = async (
 			n: Node,
 			sid: string,
@@ -625,20 +618,18 @@ describe("forwarded user actions", () => {
 		).toEqual([]);
 		peer.hello!.features = features;
 		c.service.registry.delete(sibling.id);
-	});
 
-	test("B follows transcripts/SSE/images/worktree changes on C; unreachable answers 503", async () => {
 		const logged = pi(c, "fed-log-1", "logger");
-		const address = addr(c, logged.id);
-		await until(() => b.service.registry.find(address) !== undefined, 8000);
+		const logAddr = addr(c, logged.id);
+		await until(() => b.service.registry.find(logAddr) !== undefined, 8000);
 		const sse = await openEvents("b");
-		expect((await sse.sub({ session: address })).status).toBe(200);
+		expect((await sse.sub({ session: logAddr })).status).toBe(200);
 		await until(
 			() =>
 				sse.events.some(
 					(e) =>
 						e.event === "agent" &&
-						(e.data.agent as { address?: string } | null)?.address === address,
+						(e.data.agent as { address?: string } | null)?.address === logAddr,
 				),
 			3000,
 		);
@@ -662,14 +653,13 @@ describe("forwarded user actions", () => {
 				sse.events.some(
 					(e) =>
 						e.event === "transcript" &&
-						e.data.agent === address &&
+						e.data.agent === logAddr &&
 						(e.data.events as TranscriptEvent[]).some((x) =>
 							x.text.includes("live over the link"),
 						),
 				),
 			3000,
 		);
-
 		const notice = { title: "Peer notice", severity: "warning" as const };
 		c.service.events.emit("sessionNotice", { ...notice, agentId: "unrelated" });
 		c.service.events.emit("sessionNotice", { ...notice, agentId: logged.id });
@@ -679,11 +669,11 @@ describe("forwarded user actions", () => {
 		);
 		expect(
 			sse.events.filter((e) => e.event === "sessionNotice").map((e) => e.data),
-		).toEqual([{ ...notice, agentId: address, description: "" }]);
-		const tx = await get("b", `/agents/${enc(address)}/transcript`);
-		const img = (tx.body.events as TranscriptEvent[]).flatMap(
-			(e) => e.images ?? [],
-		)[0]!;
+		).toEqual([{ ...notice, agentId: logAddr, description: "" }]);
+		const img = (
+			(await get("b", `/agents/${enc(logAddr)}/transcript`)).body
+				.events as TranscriptEvent[]
+		).flatMap((e) => e.images ?? [])[0]!;
 		const res = await tailnet.request("phone", "b", img.url, {
 			headers: { "X-Pulsar": "1" },
 		});
@@ -749,10 +739,8 @@ describe("forwarded user actions", () => {
 			5000,
 		);
 	});
-});
 
-describe("trust, versions & gossip", () => {
-	test("shared session survives restart; legacy/intruder/forged refused; tagged admit/deny & version skew", async () => {
+	test("sharing persistence, legacy/intruder/member ACL, protocol skew & gossip resync/asleep", async () => {
 		const [name, old] = ["teams-new", "teams-old"];
 		tailnet.add(name, { login: name });
 		tailnet.add(old, { login: old });
@@ -793,8 +781,8 @@ describe("trust, versions & gossip", () => {
 			tailnet.nodes.delete(old);
 		}
 
-		const res = await tailnet.request("intruder", "a", "/fed/v1/hello");
-		expect([res.status, ((await res.json()) as J).error.code]).toEqual([
+		const intr = await tailnet.request("intruder", "a", "/fed/v1/hello");
+		expect([intr.status, ((await intr.json()) as J).error.code]).toEqual([
 			403,
 			"not_in_pool",
 		]);
@@ -876,9 +864,7 @@ describe("trust, versions & gossip", () => {
 				{ type: "digest", digest: a.fed.feed.digest(a.service.machineId) },
 			]),
 		).toMatchObject([{ ok: false, code: "unsupported" }, { ok: true }]);
-	});
 
-	test("gossip: digest mismatch, seq gap snapshot reopen & offline asleep delivery", async () => {
 		const e = await startNode("e", { feedLog: 2 });
 		const more = [agent(e, "echo-0", "gossip")];
 		await a.fed.discover();
@@ -910,7 +896,12 @@ describe("trust, versions & gossip", () => {
 		const ac = peer.stream!;
 		(
 			a.fed as unknown as {
-				onDown(p: typeof peer, ac: AbortController, e: string, d: string): void;
+				onDown(
+					p: typeof peer,
+					ac: AbortController,
+					ev: string,
+					d: string,
+				): void;
 			}
 		).onDown(
 			peer,
@@ -946,8 +937,8 @@ describe("trust, versions & gossip", () => {
 	});
 });
 
-describe("pool-wide attention, idle waits, stop, ask, search & overlaps", () => {
-	test("remote attention & idle/gone waits", async () => {
+describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals", () => {
+	test("remote attention, idle/gone & child waits, askPool partial, stop/search & project overlaps", async () => {
 		c.service.registry.setNeedsYou(agents.c1!.agent.id, {
 			reason: "asked",
 			detail: "which region?",
@@ -991,120 +982,123 @@ describe("pool-wide attention, idle waits, stop, ask, search & overlaps", () => 
 				s.close();
 			}
 		}
-	});
 
-	test("remote idle waits follow an observed child without creating a delivery route", () =>
-		withEnv({ CLAUDE_CONFIG_DIR: join(c.dir, "wait-claude") }, async () => {
-			const parent = c.service.registry.upsert({
-				harness: "claude",
-				sessionId: "9b20c447-5747-4e95-8721-67c3d2a1b1ec",
-				pid: null,
-				cwd: c.dir,
-				project: "wait-test",
-				branch: null,
-				tags: [],
-				name: "wait-parent",
-				meta: {},
-				registered: true,
-			});
-			const folder = claudeSessionDir(parent.cwd, parent.sessionId)!;
-			const address = addr(c, `${parent.id}/sub:aac001`);
-			const caller = agents.a1!;
-			const waitIdle = (target = address) =>
-				caller.call("wait", { for: `idle:agent:${target}`, timeoutSeconds: 6 });
-			const tm = {
-				taskKind: "in_process_teammate",
-				name: "wire-wait",
-				teamName: "wait-team",
-			};
-			const pub = async () => {
-				await c.service.subagents.refresh(parent.id);
-				c.fed.feed.tick();
-			};
-			const waitSt = (target: string, status?: string) =>
-				until(() =>
-					status === undefined
-						? a.service.registry.resolveWaitTargets(target, caller.agent)
-								.length === 0
-						: a.service.registry.resolveWaitTargets(target, caller.agent)[0]
-								?.status === status,
-				);
-			try {
-				writeClaudeTeam(
-					process.env.CLAUDE_CONFIG_DIR!,
-					tm.teamName,
-					parent.sessionId!,
-					[{ name: tm.name, joinedAt: 0 }],
-				);
-				writeClaudeSub(folder, "aac001", tm);
-				writeClaudeSub(folder, "aac002", { agentType: "sibling" });
-				await pub();
-				await waitSt(address, "busy");
-				expect(a.service.registry.resolvePool(address, caller.agent)).toEqual(
-					[],
-				);
-				expect(
-					a.service.registry
-						.resolveWaitTargets("*", caller.agent)
-						.some((x) => x.id === address),
-				).toBe(false);
-
-				const result = waitIdle();
-				await until(() => a.service.waiters.countFor(caller.caller) === 1);
-				writeClaudeSub(folder, "aac002", {
-					agentType: "sibling",
-					finished: true,
+		await withEnv(
+			{ CLAUDE_CONFIG_DIR: join(c.dir, "wait-claude") },
+			async () => {
+				const parent = c.service.registry.upsert({
+					harness: "claude",
+					sessionId: "9b20c447-5747-4e95-8721-67c3d2a1b1ec",
+					pid: null,
+					cwd: c.dir,
+					project: "wait-test",
+					branch: null,
+					tags: [],
+					name: "wait-parent",
+					meta: {},
+					registered: true,
 				});
-				await pub();
-				await waitSt(`${address.slice(0, -1)}2`, "gone");
+				const folder = claudeSessionDir(parent.cwd, parent.sessionId)!;
+				const address = addr(c, `${parent.id}/sub:aac001`);
+				const caller = agents.a1!;
+				const waitIdle = (target = address) =>
+					caller.call("wait", {
+						for: `idle:agent:${target}`,
+						timeoutSeconds: 6,
+					});
+				const tm = {
+					taskKind: "in_process_teammate",
+					name: "wire-wait",
+					teamName: "wait-team",
+				};
+				const pub = async () => {
+					await c.service.subagents.refresh(parent.id);
+					c.fed.feed.tick();
+				};
+				const waitSt = (target: string, status?: string) =>
+					until(() =>
+						status === undefined
+							? a.service.registry.resolveWaitTargets(target, caller.agent)
+									.length === 0
+							: a.service.registry.resolveWaitTargets(target, caller.agent)[0]
+									?.status === status,
+					);
+				try {
+					writeClaudeTeam(
+						process.env.CLAUDE_CONFIG_DIR!,
+						tm.teamName,
+						parent.sessionId!,
+						[{ name: tm.name, joinedAt: 0 }],
+					);
+					writeClaudeSub(folder, "aac001", tm);
+					writeClaudeSub(folder, "aac002", { agentType: "sibling" });
+					await pub();
+					await waitSt(address, "busy");
+					expect(a.service.registry.resolvePool(address, caller.agent)).toEqual(
+						[],
+					);
+					expect(
+						a.service.registry
+							.resolveWaitTargets("*", caller.agent)
+							.some((x) => x.id === address),
+					).toBe(false);
 
-				writeClaudeSub(folder, "aac001", tm, {
-					mtime: Date.now() - TEAMMATE_QUIET_MS - 1500,
-				});
-				await pub();
-				await waitSt(address, "unknown");
-				const quietWait = waitIdle();
-				await until(() => a.service.waiters.countFor(caller.caller) === 2);
-				writeClaudeSub(folder, "aac001", tm, {
-					trailer: rec({
-						agentId: "aac001",
-						type: "assistant",
-						timestamp: new Date().toISOString(),
-						message: {
-							role: "assistant",
-							stop_reason: "end_turn",
-							content: [],
-						},
-					}),
-				});
-				await pub();
-				expect(await Promise.all([quietWait, result])).toMatchObject([
-					{ event: "idle", agent: { id: address } },
-					{ event: "idle", agent: { id: address, status: "idle" } },
-				]);
+					const result = waitIdle();
+					await until(() => a.service.waiters.countFor(caller.caller) === 1);
+					writeClaudeSub(folder, "aac002", {
+						agentType: "sibling",
+						finished: true,
+					});
+					await pub();
+					await waitSt(`${address.slice(0, -1)}2`, "gone");
 
-				writeClaudeSub(folder, "aac001", tm);
-				await pub();
-				await waitSt(address, "busy");
-				const removed = waitIdle();
-				await until(() => a.service.waiters.countFor(caller.caller) === 1);
-				rmSync(join(folder, "subagents/agent-aac001.jsonl"));
-				await pub();
-				await waitSt(address);
-				c.service.registry.markGone(parent);
-				c.fed.feed.tick();
-				expect(await removed).toMatchObject({
-					event: "gone",
-					agent: { id: address, status: "gone" },
-				});
-			} finally {
-				c.service.registry.markGone(parent);
-				c.fed.feed.tick();
-			}
-		}));
+					writeClaudeSub(folder, "aac001", tm, {
+						mtime: Date.now() - TEAMMATE_QUIET_MS - 1500,
+					});
+					await pub();
+					await waitSt(address, "unknown");
+					const quietWait = waitIdle();
+					await until(() => a.service.waiters.countFor(caller.caller) === 2);
+					writeClaudeSub(folder, "aac001", tm, {
+						trailer: rec({
+							agentId: "aac001",
+							type: "assistant",
+							timestamp: new Date().toISOString(),
+							message: {
+								role: "assistant",
+								stop_reason: "end_turn",
+								content: [],
+							},
+						}),
+					});
+					await pub();
+					expect(await Promise.all([quietWait, result])).toMatchObject([
+						{ event: "idle", agent: { id: address } },
+						{ event: "idle", agent: { id: address, status: "idle" } },
+					]);
 
-	test("Ask spans pool & reports partial; stop & search ACLs; child search & project overlaps", () =>
-		withEnv(
+					writeClaudeSub(folder, "aac001", tm);
+					await pub();
+					await waitSt(address, "busy");
+					const removed = waitIdle();
+					await until(() => a.service.waiters.countFor(caller.caller) === 1);
+					rmSync(join(folder, "subagents/agent-aac001.jsonl"));
+					await pub();
+					await waitSt(address);
+					c.service.registry.markGone(parent);
+					c.fed.feed.tick();
+					expect(await removed).toMatchObject({
+						event: "gone",
+						agent: { id: address, status: "gone" },
+					});
+				} finally {
+					c.service.registry.markGone(parent);
+					c.fed.feed.tick();
+				}
+			},
+		);
+
+		await withEnv(
 			{ CLAUDE_CONFIG_DIR: join(c.dir, "child-search-claude") },
 			async () => {
 				const logged = pi(c, "fed-ask-1", "auth-fixer");
@@ -1121,12 +1115,15 @@ describe("pool-wide attention, idle waits, stop, ask, search & overlaps", () => 
 				);
 				const askAddr = addr(c, logged.id);
 				await until(() => b.service.registry.find(askAddr) !== undefined, 8000);
-				const r = await b.service.askPool(
-					{ question: "who touched src/auth/session.ts?" },
-					{ kind: "human", login: OWNER, node: "b" },
-				);
 				expect(
-					r.matches.find((m) => m.agent.id === askAddr)?.evidence.join(" "),
+					(
+						await b.service.askPool(
+							{ question: "who touched src/auth/session.ts?" },
+							{ kind: "human", login: OWNER, node: "b" },
+						)
+					).matches
+						.find((m) => m.agent.id === askAddr)
+						?.evidence.join(" "),
 				).toContain("session.ts");
 
 				const ask = c.service.ask;
@@ -1146,31 +1143,28 @@ describe("pool-wide attention, idle waits, stop, ask, search & overlaps", () => 
 					ask.local = origAsk;
 				}
 
-				const stopAddr = addr(c, agents.c1!);
 				expect(
-					((await relayedStop(b, c, stopAddr)) as { result: string }).result,
+					((await relayedStop(b, c, addr(c, agents.c1!))) as { result: string })
+						.result,
 				).toBe("interrupted");
 				expect(lastAudit(c, "stop.relayed")?.op).toBe("stop.relayed");
 
 				const sq = { op: "search.messages", q: "axolotl", limit: 20 } as const;
 				const eve = { kind: "user", login: "eve@example.com", node: "b" };
 				expect(
-					await b.fed.post(peerOf(b, c), [
-						actF(eve, {
-							op: "stop",
-							agent: agents.c1!.agent.id,
-							assertion: {},
-						}),
-						actF(eve, sq),
-						actF({ kind: "agent" }, sq),
-						actF({ kind: "user", login: OWNER, node: "b" }, sq),
-					]),
-				).toMatchObject([
-					{ ok: false, code: "forbidden" },
-					{ ok: false, code: "forbidden" },
-					{ ok: false, code: "forbidden" },
-					{ ok: true },
-				]);
+					codes(
+						await b.fed.post(peerOf(b, c), [
+							actF(eve, {
+								op: "stop",
+								agent: agents.c1!.agent.id,
+								assertion: {},
+							}),
+							actF(eve, sq),
+							actF({ kind: "agent" }, sq),
+							actF({ kind: "user", login: OWNER, node: "b" }, sq),
+						]),
+					),
+				).toEqual(["forbidden", "forbidden", "forbidden", "ok"]);
 
 				const sLog = pi(c, "fed-search-1", "searcher");
 				appendFileSync(
@@ -1250,10 +1244,9 @@ describe("pool-wide attention, idle waits, stop, ask, search & overlaps", () => 
 					"task for aac001",
 					"done by aac001",
 				]);
-				const lim = await find(remote, "childtoken", 1);
-				expect(lim.body.hits[0]?.snippet).not.toContain(
-					"scratch-only-password",
-				);
+				expect(
+					(await find(remote, "childtoken", 1)).body.hits[0]?.snippet,
+				).not.toContain("scratch-only-password");
 				expect(
 					(await get("b", "/search/messages?q=aac001")).body.hits.some(
 						(h: { agentId: string }) => h.agentId.includes("/sub:"),
@@ -1317,9 +1310,10 @@ describe("pool-wide attention, idle waits, stop, ask, search & overlaps", () => 
 				try {
 					const addrs = [first, second, shared].map((x) => addr(c, x.id));
 					await until(() => addrs.every((id) => !!b.service.registry.find(id)));
-					const ov = await get("b", `/project-overlaps?project=${project}`);
 					expect(
-						ov.body.counterparts[0]!.agents.map((x: J) => x.id).sort(),
+						(
+							await get("b", `/project-overlaps?project=${project}`)
+						).body.counterparts[0]!.agents.map((x: J) => x.id).sort(),
 					).toEqual(addrs.sort());
 					await expect(
 						b.fed.act(
@@ -1349,29 +1343,26 @@ describe("pool-wide attention, idle waits, stop, ask, search & overlaps", () => 
 					g(repo, "worktree", "remove", "-f", sibling);
 				}
 			},
-		));
-});
-
-describe("restarts, ports & relayed approvals", () => {
-	const user = { kind: "human" as const, login: OWNER, node: "phone" };
-	const ask = (home: Node = c, agentId = agents.c1!.agent.id) =>
-		askApproval(home, agentId);
-	async function sign(
-		via: Node,
-		address: string,
-		decision: "allow-once" | "deny",
-		auth: SoftAuthenticator,
-	) {
-		const o = (await via.service.approvals.options(
-			user,
-			rpOf(via.name),
-			address,
-			decision,
-		)) as { options: { challenge: string } };
-		return auth.assert(o.options, { origin: originOf(via.name) });
-	}
+		);
+	});
 
 	test("restart mid-delivery, custom tsPort & relayed approvals/select/stale/multi-node", async () => {
+		const user = { kind: "human" as const, login: OWNER, node: "phone" };
+		const sign = async (
+			via: Node,
+			address: string,
+			decision: "allow-once" | "deny",
+			auth: SoftAuthenticator,
+		) => {
+			const o = (await via.service.approvals.options(
+				user,
+				rpOf(via.name),
+				address,
+				decision,
+			)) as { options: { challenge: string } };
+			return auth.assert(o.options, { origin: originOf(via.name) });
+		};
+
 		const [gNode, hNode] = await Promise.all([startNode("g"), startNode("h")]);
 		const hAgent = agent(hNode, "hotel", "restart", "s-hotel");
 		await gNode.fed.discover();
@@ -1428,7 +1419,7 @@ describe("restarts, ports & relayed approvals", () => {
 		tailnet.setOnline("p", false);
 
 		const auth = await enrollOn(c);
-		const noKey = ask(a, agents.a1!.agent.id);
+		const noKey = askApproval(a, agents.a1!.agent.id);
 		expect([await noKey.decision, noKey.id]).toEqual([null, ""]);
 
 		const pushed: string[] = [];
@@ -1437,7 +1428,7 @@ describe("restarts, ports & relayed approvals", () => {
 			if ("id" in payload) pushed.push(payload.id);
 			return notify(payload);
 		};
-		const q = ask();
+		const q = askApproval(c, agents.c1!.agent.id);
 		try {
 			await until(
 				async () =>
@@ -1445,11 +1436,14 @@ describe("restarts, ports & relayed approvals", () => {
 				8000,
 			);
 			expect(pushed).toContain(q.address);
-			const res = await b.service.approvals.decide(user, rpOf("b"), q.address, {
-				decision: "allow-once",
-				assertion: await sign(b, q.address, "allow-once", auth),
-			});
-			expect(res.won).toBe(true);
+			expect(
+				(
+					await b.service.approvals.decide(user, rpOf("b"), q.address, {
+						decision: "allow-once",
+						assertion: await sign(b, q.address, "allow-once", auth),
+					})
+				).won,
+			).toBe(true);
 			expect(await q.decision).toEqual({ behavior: "allow" });
 		} finally {
 			b.service.push.notify = notify;
@@ -1494,23 +1488,26 @@ describe("restarts, ports & relayed approvals", () => {
 				"answer",
 				{ answer },
 			)) as { options: { challenge: string } };
-			const d = await b.service.approvals.decide(user, rpOf("b"), selAddr, {
-				decision: "answer",
-				answer,
-				assertion: auth.assert(o.options, { origin: originOf("b") }),
-			});
-			expect(d.won).toBe(true);
+			expect(
+				(
+					await b.service.approvals.decide(user, rpOf("b"), selAddr, {
+						decision: "answer",
+						answer,
+						assertion: auth.assert(o.options, { origin: originOf("b") }),
+					})
+				).won,
+			).toBe(true);
 			expect(await selRes).toEqual({ decision: "answer", answer, note: null });
 		} finally {
 			ac.abort();
 		}
 
-		const stale = ask();
+		const stale = askApproval(c, agents.c1!.agent.id);
 		await until(
 			() => b.service.approvals.get(stale.address)?.state === "pending",
 			8000,
 		);
-		const assertion = await sign(b, stale.address, "deny", auth);
+		const staleAssertion = await sign(b, stale.address, "deny", auth);
 		stale.close();
 		await until(
 			() => c.service.approvals.get(stale.id)!.state === "expired",
@@ -1520,7 +1517,7 @@ describe("restarts, ports & relayed approvals", () => {
 			(
 				await b.service.approvals.decide(user, rpOf("b"), stale.address, {
 					decision: "deny",
-					assertion,
+					assertion: staleAssertion,
 				})
 			).won,
 		).toBe(false);
@@ -1537,7 +1534,7 @@ describe("restarts, ports & relayed approvals", () => {
 		);
 		expect(onA.user.id).not.toBe(onC.user.id);
 		await enrollOn(a);
-		const q2 = ask();
+		const q2 = askApproval(c, agents.c1!.agent.id);
 		await until(
 			() => b.service.approvals.get(q2.address)?.state === "pending",
 			8000,
@@ -1559,8 +1556,8 @@ describe("restarts, ports & relayed approvals", () => {
 	});
 });
 
-describe("security regressions (F1–F9, H1/H2/#17/#4b, L1–L4, #13/#19/M1)", () => {
-	test("F1–F3, F7–F9: tagged isolation, conflicts, vouched senders, originator ACL & limits", async () => {
+describe("security regressions & relayed HTTP ceremonies", () => {
+	test("F1–F9: tagged isolation, conflicts, vouched senders, originator ACL & frame/stream limits", async () => {
 		tailnet.add("ci2", { tags: ["tag:ci"] });
 		const t = await startNode("ci2", { owner: OWNER });
 		const runner = agent(t, "runner2", "ci");
@@ -1574,7 +1571,7 @@ describe("security regressions (F1–F9, H1/H2/#17/#4b, L1–L4, #13/#19/M1)", (
 		const logged = pi(a, "sec-log", "secret-work");
 		const asOwner = { kind: "user", login: OWNER, node: "phone" };
 		expect(
-			(
+			codes(
 				await fedFrames("ci2", "a", [
 					actF(asOwner, {
 						op: "transcript.page",
@@ -1594,8 +1591,8 @@ describe("security regressions (F1–F9, H1/H2/#17/#4b, L1–L4, #13/#19/M1)", (
 						"push",
 						asOwner,
 					),
-				])
-			).map((x) => x.code),
+				]),
+			),
 		).toEqual(["forbidden", "forbidden", "forbidden", "forbidden"]);
 		expect(
 			(await fedReq("ci2", "a", `/fed/v1/transcript?agent=${enc(logged.id)}`))
@@ -1635,9 +1632,8 @@ describe("security regressions (F1–F9, H1/H2/#17/#4b, L1–L4, #13/#19/M1)", (
 		await stopNode(t);
 		tailnet.setOnline("ci2", false);
 
-		const bId = b.service.machineId;
 		tailnet.add("evil");
-		tailnet.serve("evil", fakePulsar(bId, 7337, "b"));
+		tailnet.serve("evil", fakePulsar(b.service.machineId, 7337, "b"));
 		const notices: string[] = [];
 		const off = a.service.events.on("security", (n) => notices.push(n.kind));
 		await a.fed.discover();
@@ -1669,46 +1665,50 @@ describe("security regressions (F1–F9, H1/H2/#17/#4b, L1–L4, #13/#19/M1)", (
 		expect(a.store.getMessage("m-sec-3")!.fromName).toBe("bravo");
 
 		const cLog = pi(c, "sec-origin", "origin-log");
-		const f9 = await b.fed.post(peerOf(b, c), [
-			actF(
-				{ kind: "agent", node: "b" },
-				{ op: "transcript.page", agent: cLog.id, cursor: null },
+		expect(
+			codes(
+				await b.fed.post(peerOf(b, c), [
+					actF(
+						{ kind: "agent", node: "b" },
+						{ op: "transcript.page", agent: cLog.id, cursor: null },
+					),
+					actF(
+						{ kind: "agent", node: "b" },
+						{ op: "ask", question: "who is on web?" },
+					),
+					actF(
+						{ kind: "agent", node: "b" },
+						{ op: "stop", agent: agents.c1!.agent.id },
+					),
+					actF(
+						{ kind: "operator", node: "b" },
+						{ op: "transcript.page", agent: cLog.id, cursor: null },
+					),
+					actF(
+						{ kind: "operator", node: "b" },
+						{
+							op: "approval.decide",
+							id: "x",
+							decision: "allow-once",
+							note: null,
+							signer: { credentialId: "c", device: "d", method: "m" },
+							inputHash: "h",
+							expiresAt: 1,
+						},
+					),
+				]),
 			),
-			actF(
-				{ kind: "agent", node: "b" },
-				{ op: "ask", question: "who is on web?" },
-			),
-			actF(
-				{ kind: "agent", node: "b" },
-				{ op: "stop", agent: agents.c1!.agent.id },
-			),
-			actF(
-				{ kind: "operator", node: "b" },
-				{ op: "transcript.page", agent: cLog.id, cursor: null },
-			),
-			actF(
-				{ kind: "operator", node: "b" },
-				{
-					op: "approval.decide",
-					id: "x",
-					decision: "allow-once",
-					note: null,
-					signer: { credentialId: "c", device: "d", method: "m" },
-					inputHash: "h",
-					expiresAt: 1,
-				},
-			),
-		]);
-		expect(f9.map((x) => (x.ok ? "ok" : (x as { code: string }).code))).toEqual(
-			["forbidden", "ok", "forbidden", "ok", "forbidden"],
-		);
+		).toEqual(["forbidden", "ok", "forbidden", "ok", "forbidden"]);
 
-		const big = await tailnet.request("b", "a", "/fed/v1/frames", {
-			method: "POST",
-			headers: { "x-pulsar-fed": "1", "content-type": "application/json" },
-			body: `{"frames":["${"x".repeat(9 * 1024 * 1024)}"]}`,
-		});
-		expect(big.status).toBe(413);
+		expect(
+			(
+				await tailnet.request("b", "a", "/fed/v1/frames", {
+					method: "POST",
+					headers: { "x-pulsar-fed": "1", "content-type": "application/json" },
+					body: `{"frames":["${"x".repeat(9 * 1024 * 1024)}"]}`,
+				})
+			).status,
+		).toBe(413);
 		const f8 = await startNode("f8", { owner: OWNER });
 		await a.fed.discover();
 		await until(() => a.fed.machines().some((m) => m.name === "f8"), 10_000);
@@ -1727,7 +1727,7 @@ describe("security regressions (F1–F9, H1/H2/#17/#4b, L1–L4, #13/#19/M1)", (
 		await stopNode(f8);
 	});
 
-	test("H1/#17, H2/#4b, origin/note/port binding, key-sync rejection, child Stop & M1/L1–L4/#13/#19", async () => {
+	test("H1/#17, H2/#4b, origin/note/port/key-sync, child Stop, M1/L1–L4/#13/#19 & HTTP ceremonies", async () => {
 		const auth = await enrollOn(c);
 		const q = askApproval(c, agents.c1!.agent.id);
 		const a0 = c.service.approvals.get(q.id)!;
@@ -1791,12 +1791,12 @@ describe("security regressions (F1–F9, H1/H2/#17/#4b, L1–L4, #13/#19/M1)", (
 			"[unverified claim: human operator - Me]",
 		);
 
+		const phone = { kind: "human" as const, login: OWNER, node: "phone" };
 		const qOrg = askApproval(c, agents.c1!.agent.id);
 		await until(
 			() => b.service.approvals.get(qOrg.address)?.state === "pending",
 			8000,
 		);
-		const phone = { kind: "human" as const, login: OWNER, node: "phone" };
 		const opts = (await b.service.approvals.options(
 			phone,
 			rpOf("b"),
@@ -1815,7 +1815,7 @@ describe("security regressions (F1–F9, H1/H2/#17/#4b, L1–L4, #13/#19/M1)", (
 
 		const pkBefore = c.service.approvals.passkeys.list().length;
 		expect(
-			(
+			codes(
 				await fedFrames("b", "c", [
 					{
 						type: "passkey",
@@ -1827,8 +1827,8 @@ describe("security regressions (F1–F9, H1/H2/#17/#4b, L1–L4, #13/#19/M1)", (
 						credential: { id: "evil", publicKey: "AAAA" },
 					}),
 					actF(as, { op: "session.mint" }),
-				])
-			).map((x) => x.code),
+				]),
+			),
 		).toEqual(["unsupported", "unsupported", "unsupported"]);
 		expect(c.service.approvals.passkeys.list()).toHaveLength(pkBefore);
 
@@ -1972,10 +1972,10 @@ describe("security regressions (F1–F9, H1/H2/#17/#4b, L1–L4, #13/#19/M1)", (
 				now - 60_000 + i,
 				now + 3600_000,
 			);
-		const id = "m-behind-the-queue";
+		const behindId = "m-behind-the-queue";
 		a.store.addMessage({
-			id,
-			threadId: id,
+			id: behindId,
+			threadId: behindId,
 			fromId: agents.a1!.agent.id,
 			fromName: "alpha",
 			to: "agent:bravo",
@@ -1987,13 +1987,13 @@ describe("security regressions (F1–F9, H1/H2/#17/#4b, L1–L4, #13/#19/M1)", (
 		});
 		a.store.outboxAdd(
 			b.service.machineId,
-			id,
+			behindId,
 			[agents.b1!.agent.id],
 			now,
 			now + 3600_000,
 		);
 		try {
-			await waitPush(agents.b1!, id, 3000);
+			await waitPush(agents.b1!, behindId, 3000);
 		} finally {
 			for (let i = 0; i < 520; i++)
 				a.store.outboxDone("m-asleep", `m-old-${i}`);
@@ -2072,14 +2072,9 @@ describe("security regressions (F1–F9, H1/H2/#17/#4b, L1–L4, #13/#19/M1)", (
 			off();
 			tailnet.setOnline("vic", false);
 		}
-	});
-});
 
-describe("relayed ceremonies over HTTP", () => {
-	test("HTTP relayed approve/stop, third-node guard & session flood", async () => {
-		const auth = await enrollOn(c);
-		const q = askApproval(c, agents.c2!.agent.id, "ls");
-		const encQ = enc(q.address);
+		const qHttp = askApproval(c, agents.c2!.agent.id, "ls");
+		const encQ = enc(qHttp.address);
 		await until(
 			async () => (await api("b", `/approvals/${encQ}`)).status === 200,
 			8000,
@@ -2095,8 +2090,8 @@ describe("relayed ceremonies over HTTP", () => {
 				})
 			).body.won,
 		).toBe(true);
-		expect(await q.decision).toEqual({ behavior: "allow" });
-		q.close();
+		expect(await qHttp.decision).toEqual({ behavior: "allow" });
+		qHttp.close();
 
 		const ag = enc(addr(c, agents.c2!));
 		expect((await post("b", `/agents/${ag}/stop`, {})).status).toBe(401);
@@ -2111,30 +2106,29 @@ describe("relayed ceremonies over HTTP", () => {
 			).body.result,
 		).toBe("interrupted");
 
-		const asOwner = { kind: "user", login: OWNER, node: "b" };
 		expect(
-			(
+			codes(
 				await b.fed.post(peerOf(b, c), [
-					actF(asOwner, {
+					actF(as, {
 						op: "approval.options",
 						id: addr(a, "x"),
 						decision: "allow-once",
 					}),
-				])
-			)[0],
-		).toMatchObject({ ok: false, code: "not_found" });
+				]),
+			),
+		).toEqual(["not_found"]);
 
 		const rpB = b.http.relyingParty();
 		const httpAuth = new SoftAuthenticator({
-			origin: rpB.origins.find((o) => o.includes("127.0.0.1"))!,
+			origin: rpB.origins.find((x) => x.includes("127.0.0.1"))!,
 			rpId: rpB.rpId,
 		});
-		const pk = b.service.approvals.passkeys;
-		await pk.verifyRegistration(
+		const pkB = b.service.approvals.passkeys;
+		await pkB.verifyRegistration(
 			OWNER,
 			rpB,
 			httpAuth.register(
-				await pk.registrationOptions(OWNER, rpB, { label: "iPhone" }),
+				await pkB.registrationOptions(OWNER, rpB, { label: "iPhone" }),
 			),
 		);
 		const soB = (await (
@@ -2157,11 +2151,9 @@ describe("relayed ceremonies over HTTP", () => {
 		const hello = async (from: string) =>
 			(
 				await get(
-					from === "phone" ? "b" : "b",
+					"b",
 					"/hello",
-					{
-						headers: { Authorization: `Bearer ${sv.token}` },
-					},
+					{ headers: { Authorization: `Bearer ${sv.token}` } },
 					from,
 				)
 			).body;
