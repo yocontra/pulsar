@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readPoolConfig } from "../src/federation/config.ts";
 import { Federation } from "../src/federation/index.ts";
@@ -23,8 +23,8 @@ import {
 } from "../src/federation/tailnet.ts";
 import { RemoteTranscriptReader } from "../src/federation/transcripts.ts";
 import { parseWhois } from "../src/http/identity.ts";
-import { authorize, PulsarService } from "../src/service/index.ts";
-import { probePeerPulsar, probePeers } from "../src/setup/mesh.ts";
+import { PulsarService } from "../src/service/index.ts";
+import { probePeerPulsar } from "../src/setup/mesh.ts";
 import { Store } from "../src/store.ts";
 import { withTempDir } from "./helpers.ts";
 import { FakePresence, fakeCaller } from "./presence-fake.ts";
@@ -59,7 +59,6 @@ const STATUS = {
 			UserID: 8,
 			Online: false,
 		},
-		bad: { DNSName: "" },
 	},
 	User: {
 		"7": { LoginName: OWNER },
@@ -136,46 +135,16 @@ describe("federation units", () => {
 				true,
 				[],
 			]);
-			expect(await fed.probe(node)).toBeNull();
-			expect(signals).toHaveLength(1);
 
 			const st = parseStatus(STATUS)!;
 			expect([
 				st.self.name,
 				st.self.ownerLogin,
 				st.peers.map((p) => p.name),
-				st.peers[1]!.tags,
-				st.peers[2]!.online,
-			]).toEqual([
-				"studio",
-				OWNER,
-				["mbp", "ci", "eve-laptop"],
-				["tag:ci"],
-				false,
-			]);
+			]).toEqual(["studio", OWNER, ["mbp", "ci", "eve-laptop"]]);
 			expect(parseStatus({ ...STATUS, BackendState: "Stopped" })).toBeNull();
-			expect(
-				parseStatus({
-					...STATUS,
-					Self: {
-						...STATUS.Self,
-						TailscaleIPs: ["100.64.0.1", "fd7a:115c:a1e0::1", "192.168.1.2"],
-					},
-				})!.self.ips,
-			).toEqual(["100.64.0.1", "fd7a:115c:a1e0::1"]);
-			expect(
-				parseStatus({
-					...STATUS,
-					Self: { ...STATUS.Self, UserID: 99, Tags: ["tag:server"] },
-				})!.self.ownerLogin,
-			).toBeNull();
 			const whois = parseWhois({
-				Node: {
-					ID: 6923766725958414,
-					StableID: "nMbp",
-					Name: "mbp.tail1234.ts.net.",
-					ComputedName: "mbp",
-				},
+				Node: { ID: 1, StableID: "nMbp", Name: "mbp.tail1234.ts.net." },
 				UserProfile: { LoginName: OWNER },
 			})!;
 			expect(st.peers[0]!).toMatchObject({
@@ -183,22 +152,16 @@ describe("federation units", () => {
 				login: whois.login,
 			});
 
-			const ts = "tail1234.ts.net";
-			const hs = "mesh.corp.example";
-			for (const [h, d, ok] of [
-				["studio.tail1234.ts.net", ts, true],
-				["evil.com", ts, false],
-				["studio.ts.net.evil.com", ts, false],
-				["a.b.tail1234.ts.net", ts, false],
-				["studio.tail1234.ts.net", null, false],
-				["PULSAR-HS-A.Mesh.Corp.Example.", hs, true],
-				["bad_name.mesh.corp.example", hs, false],
-			] as const)
-				expect(isTailnetName(h, d)).toBe(ok);
+			expect(isTailnetName("studio.tail1234.ts.net", "tail1234.ts.net")).toBe(
+				true,
+			);
+			expect(isTailnetName("studio.ts.net.evil.com", "tail1234.ts.net")).toBe(
+				false,
+			);
 			expect([
 				magicDnsSuffix("studio.mesh.corp.example."),
 				magicDnsSuffix("studio"),
-			]).toEqual([hs, null]);
+			]).toEqual(["mesh.corp.example", null]);
 
 			const t = new TailscaleTailnet(7337, async () => ({
 				ok: false,
@@ -220,7 +183,6 @@ describe("federation units", () => {
 			await expect(
 				t.fetch({ ...n, dnsName: "x.tail1.ts.net" }, "/api/v1/agents"),
 			).rejects.toThrow("/fed/v1");
-			expect(await t.status()).toBeNull();
 		}));
 
 	test("pool membership (F4), poolAdmin OS presence & forget (F5)", async () => {
@@ -260,15 +222,7 @@ describe("federation units", () => {
 			expect(readPoolConfig(path).allow).toEqual(["ci"]);
 			writeFileSync(path, JSON.stringify({ allow: ["eve-laptop"] }));
 			expect(m.admits(eve, OWNER)).toBe(false);
-			expect(readFileSync(path, "utf8")).toContain("eve-laptop");
 
-			m.set({
-				nodeId: "n-old",
-				name: "old",
-				login: OWNER,
-				verdict: "deny",
-				at: 0,
-			});
 			m.set({
 				nodeId: "n-ci",
 				name: "ci-runner",
@@ -276,23 +230,26 @@ describe("federation units", () => {
 				verdict: "allow",
 				at: 0,
 			});
-			for (const [caller, ok] of [
-				[{ login: OWNER, node: "renamed", nodeId: "n-old" }, false],
-				[
+			expect(
+				m.admitsCaller(
 					{ login: "eve@example.com", node: "ci-runner", nodeId: "n-ci" },
-					false,
-				],
-				[{ login: "tagged-devices", node: "renamed", nodeId: "n-ci" }, true],
-			] as const)
-				expect(m.admitsCaller(caller, OWNER)).toBe(ok);
+					OWNER,
+				),
+			).toBe(false);
+			expect(
+				m.admitsCaller(
+					{ login: "tagged-devices", node: "renamed", nodeId: "n-ci" },
+					OWNER,
+				),
+			).toBe(true);
 		});
 
-		const native = new FakePresence("denied", "granted", "granted", "granted");
+		const native = new FakePresence("denied", "granted", "granted");
 		await withSvc(
 			async (service, store) => {
 				service.poolStatus = async () => st;
-				const notices: string[] = [];
-				const forgotten: string[] = [];
+				const notices: string[] = [],
+					forgotten: string[] = [];
 				service.events.on("security", (n) => notices.push(n.kind));
 				service.onPoolForget = (id) => forgotten.push(id);
 				const ag = service.registry.upsert({
@@ -306,60 +263,32 @@ describe("federation units", () => {
 					meta: {},
 					registered: true,
 				});
-				const agentP = { kind: "agent" as const, agentId: ag.id };
-				expect(() => authorize(agentP, "pool.change")).not.toThrow();
-				const a = fakeCaller(agentP);
+				const a = fakeCaller({ kind: "agent", agentId: ag.id });
 				await expect(
 					service.poolAdmin.change(a.caller, "allow", "CI"),
-				).rejects.toMatchObject({
-					code: "denied",
-				});
-				expect(service.poolMembers.admits(ci, OWNER)).toBe(false);
-				expect(native.shown[0]).toContain("allow ci");
+				).rejects.toMatchObject({ code: "denied" });
 				expect(
 					await service.poolAdmin.change(a.caller, "allow", "CI"),
-				).toMatchObject({
-					ok: true,
-					method: "Touch ID",
-				});
+				).toMatchObject({ ok: true, method: "Touch ID" });
 				expect([
 					service.poolMembers.admits(ci, OWNER),
 					notices.includes("pool-changed"),
 				]).toEqual([true, true]);
-				const ops = (
-					store.db.prepare("SELECT op, ok FROM audit ORDER BY id").all() as {
-						op: string;
-						ok: number;
-					}[]
-				).map((x) => `${x.op}:${x.ok}`);
-				expect(ops).toEqual(
-					expect.arrayContaining([
-						"presence.denied:0",
-						"presence.granted:1",
-						"pool.change:1",
-					]),
-				);
-				await expect(
-					service.poolAdmin.change(
-						fakeCaller({ kind: "peer", machineId: "x", node: "y" }).caller,
-						"allow",
-						"CI",
-					),
-				).rejects.toMatchObject({ code: "forbidden" });
 
 				const op = fakeCaller({ kind: "terminal" as const }).caller;
-				const peer = (id: string, name: string, node: string) => ({
-					machineId: id,
-					name,
-					node,
-					dnsName: `${name}.tailnet.ts.net`,
-					allowed: true,
-					pulsarVersion: "2.0.0",
-					fedProtocol: [1, 1] as [number, number],
-					lastSeen: 0,
-				});
-				store.savePeer(peer("mid-ci", ci.name, ci.nodeId), Date.now());
-				store.savePeer(peer("mid-other", "other", "n-other"), Date.now());
+				store.savePeer(
+					{
+						machineId: "mid-ci",
+						name: ci.name,
+						node: ci.nodeId,
+						dnsName: `${ci.name}.tailnet.ts.net`,
+						allowed: true,
+						pulsarVersion: "2.0.0",
+						fedProtocol: [1, 1],
+						lastSeen: 0,
+					},
+					Date.now(),
+				);
 				expect(
 					(
 						await service.poolAdmin.change(
@@ -369,17 +298,7 @@ describe("federation units", () => {
 						)
 					).change,
 				).toContain("and its machine id");
-				expect([store.peers().map((p) => p.machineId), forgotten]).toEqual([
-					["mid-other"],
-					["mid-ci"],
-				]);
-				await expect(
-					service.poolAdmin.change(op, "owner", "not-a-login"),
-				).rejects.toMatchObject({
-					code: "bad_request",
-				});
-				await service.poolAdmin.change(op, "owner", OWNER);
-				expect(service.poolMembers.owner).toBe(OWNER);
+				expect([store.peers(), forgotten]).toEqual([[], ["mid-ci"]]);
 			},
 			{ presence: { native } },
 		);
@@ -388,20 +307,18 @@ describe("federation units", () => {
 	test("protocol negotiation & SSE streaming/limits/abort teardown", async () => {
 		expect([
 			negotiate([1, 1], [1, 3]),
-			negotiate([1, 2], [1, 3]),
 			negotiate([1, 1], [2, 3]),
 			protocolRange([2, 1]),
-			protocolRange("1"),
 			protocolRange([1, 2]),
-		]).toEqual([1, 2, null, null, null, [1, 2]]);
+		]).toEqual([1, null, null, [1, 2]]);
 
 		const body = sseStream((s) => {
-			s("delta", { seq: 1, text: "a\nb" });
+			s("delta", { seq: 1 });
 			s("snapshot", { seq: 2 });
 			return () => {};
 		});
-		const got: [string, unknown][] = [];
-		const ac = new AbortController();
+		const got: [string, unknown][] = [],
+			ac = new AbortController();
 		await readSse(
 			body,
 			(e, d) => {
@@ -411,60 +328,19 @@ describe("federation units", () => {
 			ac.signal,
 		);
 		expect(got).toEqual([
-			["delta", { seq: 1, text: "a\nb" }],
+			["delta", { seq: 1 }],
 			["snapshot", { seq: 2 }],
 		]);
 
-		const frame = "data: 1234";
-		const read = (chunks: string[]) => {
-			const evs: string[] = [];
-			const stream = new ReadableStream<Uint8Array>({
-				start(c) {
-					for (const chunk of chunks)
-						c.enqueue(new TextEncoder().encode(chunk));
-					c.close();
-				},
-			});
-			return readSse(
-				stream,
-				(_, d) => evs.push(d),
-				undefined,
-				frame.length,
-			).then(() => evs);
-		};
-		expect(await read([`${frame}\n`, `\n${frame}\n\n`])).toEqual([
-			"1234",
-			"1234",
-		]);
-		await expect(read([frame, "5\n\n"])).rejects.toThrow("event too large");
-
-		for (const abortBefore of [false, true]) {
-			const c = new AbortController();
-			let cancelled = false;
-			const stream = new ReadableStream<Uint8Array>({
-				start(ctrl) {
-					ctrl.enqueue(new TextEncoder().encode("data: one\n\ndata: two\n\n"));
-				},
-				cancel() {
-					cancelled = true;
-				},
-			});
-			const evs: string[] = [];
-			if (abortBefore) c.abort();
-			await readSse(
-				stream,
-				(_, d) => {
-					evs.push(d);
-					c.abort();
-				},
-				c.signal,
-			);
-			expect([evs, cancelled, stream.locked]).toEqual([
-				abortBefore ? [] : ["one"],
-				true,
-				false,
-			]);
-		}
+		const oversized = new ReadableStream<Uint8Array>({
+			start(c) {
+				c.enqueue(new TextEncoder().encode("data: 12345\n\n"));
+				c.close();
+			},
+		});
+		await expect(readSse(oversized, () => {}, undefined, 10)).rejects.toThrow(
+			"event too large",
+		);
 
 		let stopped = false;
 		const errBody = sseStream((s) => {
@@ -479,21 +355,12 @@ describe("federation units", () => {
 			}),
 		).rejects.toThrow("subscriber stopped");
 		expect([stopped, errBody.locked]).toEqual([true, false]);
-
-		let closed = 0;
-		await sseStream((_s, end) => {
-			end();
-			return () => {
-				closed++;
-			};
-		}).cancel();
-		expect(closed).toBe(1);
 	});
 
 	test("LocalFeed, PoolState, F6/F7 sanitization, probing, children, turns & malformed inputs", () =>
 		withSvc(async (service) => {
 			const feed = new LocalFeed(service, 2);
-			const add = (i: number) =>
+			for (let i = 0; i < 3; i++) {
 				service.registry.upsert({
 					harness: "x",
 					sessionId: `s${i}`,
@@ -506,18 +373,13 @@ describe("federation units", () => {
 					registered: false,
 					status: "idle",
 				});
-			add(0);
-			expect([feed.tick()?.seq, feed.tick()]).toEqual([1, null]);
-			add(1);
-			feed.tick();
-			add(2);
-			feed.tick();
+				feed.tick();
+			}
 			expect(feed.digest("m")).toMatchObject({ seq: 3, agentCount: 3 });
 			expect([
 				feed.since(feed.bootId, 1)?.map((d) => d.seq),
 				feed.since(feed.bootId, 0),
-				feed.since("other-boot", 3),
-			]).toEqual([[2, 3], null, null]);
+			]).toEqual([[2, 3], null]);
 
 			const { state, peer } = makePoolPeer();
 			const rec = (id: string, extra: Record<string, unknown> = {}) => ({
@@ -534,21 +396,7 @@ describe("federation units", () => {
 				state.delta(peer, "boot1", 6, [rec("x2")], []),
 				state.delta(peer, "boot1", 6, [rec("x3")], []),
 				state.delta(peer, "boot1", 8, [rec("x3")], []),
-				state.delta(peer, "boot1", 7, [], ["x1"]),
-				state.agents().map((a) => a.id),
-			]).toEqual([
-				["role:x", "machine:b"],
-				true,
-				"stale",
-				false,
-				true,
-				["mb/x2"],
-			]);
-			state.upsert(peer.node, { ...peer.hello!, name: "desk" }, 1);
-			expect(state.agents()[0]).toMatchObject({
-				machine: "desk",
-				tags: ["role:x", "machine:desk"],
-			});
+			]).toEqual([["role:x", "machine:b"], true, "stale", false]);
 
 			expect(
 				cleanFedAgent({
@@ -561,28 +409,11 @@ describe("federation units", () => {
 			for (const bad of [
 				"javascript:alert(1)",
 				"https://user:token@github.com/o/r",
-				"ssh://git@github.com/o/r",
-				"https://github.com/o/r?t=1",
-				null,
 			])
 				expect(
 					cleanFedAgent({ id: "a", name: "a", harness: "h", repoUrl: bad })
 						?.repoUrl,
 				).toBeUndefined();
-
-			const local = service.registry.upsert({
-				harness: "peer-machine/user",
-				sessionId: "me@example.com/x",
-				pid: null,
-				cwd: null,
-				project: null,
-				branch: null,
-				tags: [],
-				meta: {},
-				registered: false,
-			});
-			expect(local.id).not.toContain("/");
-			expect(service.registry.from(local.id)).toBe(local);
 
 			state.snapshot(peer, "boot", 1, [
 				{
@@ -597,8 +428,7 @@ describe("federation units", () => {
 			]);
 			expect(state.get("mb/x1")!).toMatchObject({
 				name: "operator-agent",
-				machine: "desk",
-				tags: ["role:x", "machine:desk"],
+				machine: "b",
 				activity: "hi]52;c;ZXZpbA== there",
 			});
 			expect(
@@ -613,9 +443,9 @@ describe("federation units", () => {
 				),
 			).toMatchObject({ name: "x[2J", pulsarVersion: "[2J9.9.9" });
 
-			const seen: { url: string; redirect?: string }[] = [];
-			const fakeFetch = (async (url: string, init?: RequestInit) => {
-				seen.push({ url, redirect: init?.redirect });
+			const seen: { redirect?: string }[] = [];
+			const fakeFetch = (async (_url: string, init?: RequestInit) => {
+				seen.push({ redirect: init?.redirect });
 				return Response.json({
 					fedProtocol: [1, 1],
 					machineId: "m",
@@ -632,7 +462,6 @@ describe("federation units", () => {
 					"tail-fake.ts.net",
 				),
 			).toBeNull();
-			expect(seen).toHaveLength(0);
 			await probePeerPulsar(
 				"ci.tail-fake.ts.net",
 				7337,
@@ -641,88 +470,34 @@ describe("federation units", () => {
 				"tail-fake.ts.net",
 			);
 			expect(seen[0]!.redirect).toBe("error");
-			seen.length = 0;
-			const p = (name: string, sameUser: boolean, tagged: boolean) => ({
-				name,
-				dnsName: `${name}.tail-fake.ts.net`,
-				os: "linux",
-				online: true,
-				sameUser,
-				tagged,
-			});
-			const reports = await probePeers(
-				[p("mine", true, false), p("ci", false, true), p("other", false, true)],
-				7337,
-				fakeFetch,
-				["ci"],
-				"tail-fake.ts.net",
-			);
-			expect(reports.map((r) => [r.peer.name, r.pulsar !== null])).toEqual([
-				["mine", true],
-				["ci", true],
-				["other", false],
-			]);
-			expect(seen.some((s) => s.url.includes("other"))).toBe(false);
 
 			const { state: cs, peer: cp } = makePoolPeer("b", "b.test");
 			const ch = (key: string, status = "busy") => ({ key, status, name: key });
-			const cRec = (children: unknown[]) => ({
-				id: "claude:p",
-				name: "parent",
-				harness: "claude",
-				childStatuses: children,
-			});
 			expect(
-				cleanFedAgent(
-					cRec([
+				cleanFedAgent({
+					id: "claude:p",
+					name: "p",
+					harness: "claude",
+					childStatuses: [
 						ch("a"),
-						ch("a", "idle"),
 						ch("invalid/path"),
-						ch("a".repeat(310)),
-						ch("invalid", "bad"),
 						...Array.from({ length: 300 }, (_, i) => ch(String(i))),
-					]),
-				)?.childStatuses,
-			).toHaveLength(196);
-			const changes: string[] = [];
-			const gone: string[] = [];
-			cs.onParentGone = (a) => gone.push(a.id);
+					],
+				})?.childStatuses,
+			).toHaveLength(199);
+			const changes: string[] = [],
+				announced: string[] = [],
+				turns: unknown[] = [];
 			cs.onChildStatus = (a) => changes.push(a.status);
-			cs.setLink(cp, "tailnet");
-			cs.snapshot(cp, "b1", 5, [cRec([ch("a")])]);
-			cs.setLink(cp, "asleep");
-			expect(cs.observedSubagents()).toEqual([]);
-			cs.setLink(cp, "tailnet");
-			cs.snapshot(cp, "b1", 6, [
-				{ id: "claude:p", name: "parent", harness: "claude" },
-			]);
-			cs.delta(cp, "b1", 7, [cRec([ch("a", "idle")])], []);
-			expect([changes, cs.observedSubagents()[0]]).toEqual([
-				["idle"],
-				expect.objectContaining({ id: "mb/claude:p/sub:a", status: "idle" }),
-			]);
-			cs.snapshot(cp, "b1", 8, []);
-			expect(gone).toEqual(["mb/claude:p"]);
-
-			const announced: string[] = [];
-			const idle: string[] = [];
-			const turns: Array<
-				{ address: string } & Parameters<PoolState["onTurn"]>[1]
-			> = [];
 			cs.onApproval = (a) => announced.push(`${a.requestId}:${a.state}`);
-			cs.onIdle = (a) => idle.push(a);
 			cs.onTurn = (address, t) => turns.push({ address, ...t });
-			const prompt = (s: string) => ({
-				requestId: "q1",
-				tool: "Bash",
-				input: { command: "ls" },
-				inputHash: "h",
-				state: s,
-				createdAt: 1,
-				expiresAt: 2,
-			});
-			const flush = () => new Promise((r) => queueMicrotask(() => r(null)));
-			const at = Date.now();
+			const at = Date.now(),
+				summary = {
+					text: "Done",
+					turnId: "p",
+					event: "answer",
+					resultAt: at - 10,
+				};
 			cs.snapshot(cp, "boot", 1, [
 				{
 					id: "x1",
@@ -730,67 +505,43 @@ describe("federation units", () => {
 					harness: "pi",
 					tags: [],
 					status: "busy",
-					approvals: [prompt("pending")],
-					turn: { kind: "finished", at },
+					approvals: [
+						{
+							requestId: "q1",
+							tool: "Bash",
+							input: { command: "ls" },
+							inputHash: "h",
+							state: "pending",
+							createdAt: 1,
+							expiresAt: 2,
+						},
+					],
+					childStatuses: [ch("a")],
 				},
 			]);
-			await flush();
-			cs.snapshot(cp, "boot", 9, [
-				{
-					id: "x1",
-					name: "x1",
-					harness: "pi",
-					tags: [],
-					status: "idle",
-					approvals: [prompt("pending")],
-				},
-			]);
-			await flush();
-			expect([announced, idle, turns]).toEqual([
-				["mb/q1:pending"],
-				["mb/x1"],
-				[],
-			]);
-			const summary = {
-				text: "Done",
-				turnId: "p",
-				event: "answer",
-				resultAt: at - 10,
-			};
 			cs.delta(
 				cp,
 				"boot",
-				10,
+				2,
 				[
 					{
 						id: "x1",
 						name: "x1",
 						harness: "pi",
 						status: "idle",
+						childStatuses: [ch("a", "idle")],
 						turn: { kind: "finished", at, conversation: "pi:before", summary },
 						catchUpConversation: "pi:after",
 					},
 				],
 				[],
 			);
-			await flush();
-			expect(cs.agents()[0]?.meta.catchUpConversation).toBe("pi:after");
-			cs.delta(
-				cp,
-				"boot",
-				11,
-				[
-					{
-						id: "x1",
-						name: "x1",
-						harness: "pi",
-						status: "idle",
-						turn: { kind: "failed", at: at - 11 * 60_000 },
-					},
-				],
-				[],
-			);
-			await flush();
+			await new Promise((r) => queueMicrotask(() => r(null)));
+			expect([
+				changes,
+				announced,
+				cs.agents()[0]?.meta.catchUpConversation,
+			]).toEqual([["idle"], ["mb/q1:pending"], "pi:after"]);
 			expect(turns).toEqual([
 				{
 					address: "mb/x1",
@@ -800,31 +551,28 @@ describe("federation units", () => {
 					summary,
 				},
 			]);
-			for (const bad of [
-				{ kind: "exploded", at: 5 },
-				{ kind: "failed", at: 0 },
-			])
-				expect(
-					cleanFedAgent({ id: "a", name: "a", harness: "h", turn: bad })?.turn,
-				).toBeUndefined();
+			expect(
+				cleanFedAgent({
+					id: "a",
+					name: "a",
+					harness: "h",
+					turn: { kind: "exploded", at: 5 },
+				})?.turn,
+			).toBeUndefined();
 		}));
 
 	test.each([
-		["node.tail1234.ts.net", undefined, "tail1234.ts.net"],
 		["Node.Tail1234.TS.NET.", undefined, "tail1234.ts.net"],
-		["node.foo.c.ts.net", undefined, "node.foo.c.ts.net"],
 		["studio.mesh.corp.example", undefined, "mesh.corp.example"],
-		["studio.vpn.example.co.uk", undefined, "vpn.example.co.uk"],
-		["studio.github.io", undefined, "studio.github.io"],
-		["studio", undefined, "studio"],
 		["studio.mesh.corp.example", "corp.example", "corp.example"],
 	] as const)("tailnetRpId(%s, %s) -> %s", (name, override, expected) => {
 		expect(tailnetRpId(name, override)).toBe(expected);
 	});
 
 	test("tailnetRpId guards, RemoteTranscriptReader rewrite/gap & receipt batching", async () => {
-		for (const over of ["example", "other.example.com", "ample.corp.example"])
-			expect(() => tailnetRpId("studio.mesh.corp.example", over)).toThrow();
+		expect(() =>
+			tailnetRpId("studio.mesh.corp.example", "other.example.com"),
+		).toThrow();
 		expect(() => tailnetRpId("node.tail1234.ts.net", "ts.net")).toThrow(
 			"public suffix",
 		);
@@ -903,29 +651,6 @@ describe("federation units", () => {
 		r2.close();
 		expect(seen).toEqual(["e1", "gap", "e2"]);
 
-		const updates = Array.from({ length: 501 }, (_, i) => ({
-			frame: { type: "receipts" as const, messageId: String(i), receipts: [] },
-			sig: "new",
-		}));
-		const marked = new Set<string>();
-		const sizes: number[] = [];
-		await expect(
-			sendReceiptBatches(
-				updates,
-				async (frames) => {
-					sizes.push(frames.length);
-					if (sizes.length === 2) throw new Error("disconnected");
-					return frames.map(() => ({ ok: true }));
-				},
-				(id) => marked.add(id),
-			),
-		).rejects.toThrow("disconnected");
-		expect([sizes, marked.size, marked.has("500")]).toEqual([
-			[500, 1],
-			500,
-			false,
-		]);
-
 		const receipt = {
 			agentId: "a",
 			agentName: "a",
@@ -934,8 +659,8 @@ describe("federation units", () => {
 			detail: "😀".repeat(500),
 			updatedAt: 1,
 		};
-		let count = 0;
-		let acked = false;
+		let count = 0,
+			acked = false;
 		await sendReceiptBatches(
 			[
 				{

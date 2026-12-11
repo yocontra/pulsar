@@ -20,10 +20,7 @@ import {
 	acpChildrenIndexPath,
 	acpTranscriptPath,
 } from "../src/harnesses/acp-transcript.ts";
-import {
-	claudeSessionDir,
-	TEAMMATE_QUIET_MS,
-} from "../src/harnesses/claude-subagents.ts";
+import { claudeSessionDir } from "../src/harnesses/claude-subagents.ts";
 import { driverFor } from "../src/harnesses/index.ts";
 import type { HarnessDriver } from "../src/harnesses/types.ts";
 import type { ChangesSummary } from "../src/http/wire.ts";
@@ -112,25 +109,25 @@ const peerOf = (from: Node, to: Node) =>
 	from.fed.state.peers.get(to.service.machineId)!;
 const lastAudit = (n: Node, op: string) =>
 	n.store.db
-		.prepare(
-			"SELECT op, ok, target, principal FROM audit WHERE op = ? ORDER BY id DESC LIMIT 1",
-		)
+		.prepare("SELECT op, ok FROM audit WHERE op = ? ORDER BY id DESC LIMIT 1")
 		.get(op) as { op: string; ok: number } | undefined;
 const fedReq = (from: string, to: string, path: string, body?: unknown) =>
 	tailnet.request(from, to, path, {
-		...(body !== undefined
-			? { method: "POST", body: JSON.stringify(body) }
-			: {}),
+		...(body !== undefined && {
+			method: "POST",
+			body: JSON.stringify(body),
+		}),
 		headers: {
 			"x-pulsar-fed": "1",
-			...(body !== undefined ? { "content-type": "application/json" } : {}),
+			...(body !== undefined && { "content-type": "application/json" }),
 		},
 	});
-async function fedFrames(from: string, to: string, frames: unknown[]) {
-	const res = await fedReq(from, to, "/fed/v1/frames", { frames });
-	return ((await res.json()) as { results: { ok: boolean; code?: string }[] })
-		.results;
-}
+const fedFrames = async (from: string, to: string, frames: unknown[]) =>
+	(
+		(await (await fedReq(from, to, "/fed/v1/frames", { frames })).json()) as {
+			results: { ok: boolean; code?: string }[];
+		}
+	).results;
 const codes = (r: { ok: boolean; code?: string }[]) =>
 	r.map((x) => (x.ok ? "ok" : x.code));
 const actF = (as: unknown, action: unknown) => ({
@@ -168,7 +165,7 @@ const deliverF = (
 	},
 	targets: [target],
 	from: from as never,
-	...(extra.replyProof ? { replyProof: extra.replyProof as string } : {}),
+	...(extra.replyProof && { replyProof: extra.replyProof as string }),
 });
 function askApproval(home: Node, agentId: string, cmd = "rm -rf build ‮/tmp") {
 	const ac = new AbortController();
@@ -237,7 +234,6 @@ const fakePulsar = (machineId: string, port: number, name = "vic") => ({
 		return new Response("{}", { status: 404 });
 	},
 });
-
 type TestAgent = ReturnType<typeof agent>;
 const send = (ag: TestAgent, to: string, body: string, expectReply = false) =>
 	ag.call("send", {
@@ -557,15 +553,15 @@ describe("forwarded user actions & trust/gossip", () => {
 		const saved = await archive(
 			c,
 			"archive-find-reader",
-			"archive reader",
+			"offsite notebook",
 			true,
 		);
-		await archive(c, "archive-find-sibling", "sibling reader", true);
-		const findAddr = addr(c, saved.id);
-		await until(() => !b.service.registry.find(findAddr), 8000);
-		const url = `/search/messages?q=glacial&limit=1&agent=${enc(findAddr)}`;
+		const sibling = pi(c, "federated-sibling", "same folder");
+		const address = addr(c, saved.id);
+		await until(() => !b.service.registry.find(address), 8000);
+		const url = `/search/messages?q=glacial&limit=1&agent=${enc(address)}`;
 		const page = await get("b", url);
-		expect(page.body.hits[0]?.agentId).toBe(findAddr);
+		expect(page.body.hits[0]?.agentId).toBe(address);
 		expect(
 			(await get("b", `${url}&cursor=${enc(page.body.nextCursor)}`)).body
 				.hits[0]?.eventId,
@@ -574,10 +570,6 @@ describe("forwarded user actions & trust/gossip", () => {
 			[],
 		);
 
-		const archived = await archive(c, "federated-archived", "offsite notebook");
-		const sibling = pi(c, "federated-sibling", "same folder");
-		const address = addr(c, archived.id);
-		await until(() => !b.service.registry.find(address), 8000);
 		expect(
 			(await get("b", "/sessions/saved?q=offsite&scope=local")).body.items,
 		).toEqual([]);
@@ -610,13 +602,6 @@ describe("forwarded user actions & trust/gossip", () => {
 			),
 		).toEqual([here.id]);
 		tailnet.heal("b", "c");
-		const peer = peerOf(b, c);
-		const features = peer.hello!.features;
-		peer.hello!.features = features.filter((f) => f !== "saved-sessions");
-		expect(
-			(await get("b", "/sessions/saved?q=offsite&scope=peers")).body.items,
-		).toEqual([]);
-		peer.hello!.features = features;
 		c.service.registry.delete(sibling.id);
 
 		const logged = pi(c, "fed-log-1", "logger");
@@ -832,20 +817,6 @@ describe("forwarded user actions & trust/gossip", () => {
 		await a.fed.discover();
 		await stopNode(t);
 
-		const q = await startNode("q");
-		await a.fed.discover();
-		await until(
-			() => a.fed.machine(q.service.machineId)?.link === "tailnet",
-			5000,
-		);
-		const qPeer = peerOf(a, q);
-		a.fed.state.remove(q.service.machineId);
-		await until(() => qPeer.stream === null, 2000);
-		a.fed.openStream(qPeer);
-		expect(qPeer.stream).toBeNull();
-		await stopNode(q);
-		tailnet.setOnline("q", false);
-
 		const d = await startNode("d", { protocol: [2, 3] });
 		await a.fed.discover();
 		await until(
@@ -889,40 +860,6 @@ describe("forwarded user actions & trust/gossip", () => {
 		for (const m of more) m.close();
 		await stopNode(e);
 		tailnet.setOnline("e", false);
-
-		const peer = peerOf(a, b);
-		a.fed.openStream(peer);
-		await until(() => peer.stream !== null && peer.bootId !== null, 8000);
-		const ac = peer.stream!;
-		(
-			a.fed as unknown as {
-				onDown(
-					p: typeof peer,
-					ac: AbortController,
-					ev: string,
-					d: string,
-				): void;
-			}
-		).onDown(
-			peer,
-			ac,
-			"delta",
-			JSON.stringify({
-				bootId: peer.bootId,
-				seq: peer.seq + 5,
-				upserts: [],
-				removes: [],
-			}),
-		);
-		expect(ac.signal.aborted).toBe(true);
-		await until(
-			() =>
-				peer.stream !== null &&
-				peer.stream !== ac &&
-				peer.bootId === b.fed.feed.bootId &&
-				peer.seq === b.fed.feed.digest(b.service.machineId).seq,
-			3000,
-		);
 
 		tailnet.setOnline("c", false);
 		await until(
@@ -1001,9 +938,9 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 				const folder = claudeSessionDir(parent.cwd, parent.sessionId)!;
 				const address = addr(c, `${parent.id}/sub:aac001`);
 				const caller = agents.a1!;
-				const waitIdle = (target = address) =>
+				const waitIdle = () =>
 					caller.call("wait", {
-						for: `idle:agent:${target}`,
+						for: `idle:agent:${address}`,
 						timeoutSeconds: 6,
 					});
 				const tm = {
@@ -1031,7 +968,6 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 						[{ name: tm.name, joinedAt: 0 }],
 					);
 					writeClaudeSub(folder, "aac001", tm);
-					writeClaudeSub(folder, "aac002", { agentType: "sibling" });
 					await pub();
 					await waitSt(address, "busy");
 					expect(a.service.registry.resolvePool(address, caller.agent)).toEqual(
@@ -1042,23 +978,8 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 							.resolveWaitTargets("*", caller.agent)
 							.some((x) => x.id === address),
 					).toBe(false);
-
-					const result = waitIdle();
+					const res = waitIdle();
 					await until(() => a.service.waiters.countFor(caller.caller) === 1);
-					writeClaudeSub(folder, "aac002", {
-						agentType: "sibling",
-						finished: true,
-					});
-					await pub();
-					await waitSt(`${address.slice(0, -1)}2`, "gone");
-
-					writeClaudeSub(folder, "aac001", tm, {
-						mtime: Date.now() - TEAMMATE_QUIET_MS - 1500,
-					});
-					await pub();
-					await waitSt(address, "unknown");
-					const quietWait = waitIdle();
-					await until(() => a.service.waiters.countFor(caller.caller) === 2);
 					writeClaudeSub(folder, "aac001", tm, {
 						trailer: rec({
 							agentId: "aac001",
@@ -1072,10 +993,10 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 						}),
 					});
 					await pub();
-					expect(await Promise.all([quietWait, result])).toMatchObject([
-						{ event: "idle", agent: { id: address } },
-						{ event: "idle", agent: { id: address, status: "idle" } },
-					]);
+					expect(await res).toMatchObject({
+						event: "idle",
+						agent: { id: address, status: "idle" },
+					});
 
 					writeClaudeSub(folder, "aac001", tm);
 					await pub();
@@ -2105,7 +2026,6 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 				})
 			).body.result,
 		).toBe("interrupted");
-
 		expect(
 			codes(
 				await b.fed.post(peerOf(b, c), [

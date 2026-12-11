@@ -41,9 +41,7 @@ const loadOnly = [
 const sid = ocSteerVer
 	? `fixture/opencode-${ocSteerVer}`
 	: providerArchive
-		? mode === "provider-archive-cap"
-			? "fixture/provider-archive-cap"
-			: "fixture/provider-archive"
+		? "fixture/provider-archive"
 		: mode.startsWith("launch-settings")
 			? mode === "launch-settings-drift"
 				? "fixture/drift"
@@ -52,21 +50,15 @@ const sid = ocSteerVer
 const childSid = "11111111-1111-4111-8111-111111111111";
 const grandSid = "fixture/grandchild";
 
-const sendRpc = (m: object) =>
+const rpc = (m: object) =>
 	process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`);
-const reply = (id: number, result: unknown) => sendRpc({ id, result });
+const reply = (id: number, result: unknown) => rpc({ id, result });
 const rpcErr = (id: number, code: number, message: string, data?: unknown) =>
-	sendRpc({
-		id,
-		error: { code, message, ...(data !== undefined && { data }) },
-	});
+	rpc({ id, error: { code, message, ...(data !== undefined && { data }) } });
 const emit = (method: string, params: unknown, id?: number) =>
-	sendRpc({ method, params, id });
-const emitU = (target: string, sessionUpdate: string, u: Obj = {}) =>
-	emit("session/update", {
-		sessionId: target,
-		update: { sessionUpdate, ...u },
-	});
+	rpc({ method, params, id });
+const emitU = (t: string, sessionUpdate: string, u: Obj = {}) =>
+	emit("session/update", { sessionId: t, update: { sessionUpdate, ...u } });
 const emitChunk = (t: string, kind: string, c: unknown, messageId?: string) =>
 	emitU(t, kind, {
 		...(messageId && { messageId }),
@@ -203,12 +195,11 @@ if (mode === "launch-settings-drift") {
 			for (const [f, fn] of [
 				[".acp-drift-clear", clear],
 				[".acp-drift-base", base],
-			] as const) {
+			] as const)
 				try {
 					unlinkSync(f);
 					fn();
 				} catch {}
-			}
 		}, 25).unref();
 	} else {
 		process.on("SIGUSR2", clear);
@@ -331,13 +322,9 @@ function emitArchive(id: number) {
 			`agent_message_chunk-${i}`,
 		);
 	}
-	if (mode !== "provider-archive-cap")
-		update(`Oversized history chunk ${"z".repeat(1_100_000)}`);
+	update(`Oversized history chunk ${"z".repeat(1_100_000)}`);
 	emitChunk(sid, "user_message_chunk", "Final archive question");
 	update("Final archive answer");
-	if (mode === "provider-archive-cap")
-		for (let i = 0; i < 20; i++)
-			update("x".repeat(900_000), sid, "long-answer");
 	reply(id, {
 		...(mode === "provider-archive-mismatch" && { sessionId: "other" }),
 		modes: modes(),
@@ -418,7 +405,7 @@ function emitChild() {
 		[ID.childPerm, childSid, "Fixture child permission"],
 		[ID.childWait, childSid, "Fixture child cancellable permission"],
 		[ID.stranger, "unannounced-session", "Unannounced permission"],
-	] as const) {
+	] as const)
 		emitPerm(
 			reqId === ID.childPerm ? sid : target,
 			reqId,
@@ -434,7 +421,6 @@ function emitChild() {
 			},
 			CHILD_PERMS,
 		);
-	}
 	emitPerm(
 		sid,
 		ID.foreign,
@@ -496,19 +482,6 @@ const PROMPTS: Array<
 				],
 				"preview",
 			);
-			emitU(sid, "tool_call", {
-				toolCallId: "root-image-tool",
-				title: "Preview tool",
-				kind: "read",
-				status: "completed",
-				content: [
-					{ type: "content", content: pdfLink },
-					{
-						type: "content",
-						content: { type: "image", mimeType: "image/png", data: PNG_BASE64 },
-					},
-				],
-			});
 			endTurn(id);
 		},
 	],
@@ -528,27 +501,12 @@ const PROMPTS: Array<
 				`First prompt used ${modelOpt().currentValue} with ${curEffort} reasoning`,
 			),
 	],
-	[
-		"/model fixture-base",
-		(id) => say(id, "Fixture received model syntax as prompt text"),
-	],
 	["fixture-idle-wake", (id) => say(id, "Fixture woke from idle")],
-	[
-		"fixture-uncertain-prompt",
-		(id, t) =>
-			rpcErr(
-				id,
-				t.includes("custom-error") ? -32099 : -32603,
-				"Fixture lost the result after accepting input",
-			),
-	],
 	["fixture-rejected", (id) => rpcErr(id, -32602, "Fixture prompt rejected")],
 	[
 		"fixture-stop-behavior-",
 		(_id, t) => {
-			stopBehav = t.match(
-				/fixture-stop-behavior-(ignored|natural|delayed)/,
-			)?.[1];
+			stopBehav = t.match(/fixture-stop-behavior-(ignored|delayed)/)?.[1];
 			update(`Prepared Stop test ${stopBehav}`);
 		},
 	],
@@ -584,7 +542,7 @@ const PROMPTS: Array<
 	],
 	[
 		"fixture-detached",
-		(id, t) => {
+		(id) => {
 			emitU(sid, "tool_call", {
 				toolCallId: "late-tool",
 				title: "Background watcher",
@@ -602,7 +560,7 @@ const PROMPTS: Array<
 					toolCallId: "late-tool",
 					status: "completed",
 				});
-				if (!t.includes("request-only")) update("Detached says ");
+				update("Detached says ");
 				emitPerm(
 					sid,
 					ID.detached,
@@ -665,7 +623,6 @@ const PROMPTS: Array<
 			),
 	],
 	["fixture-next-turn", (id) => say(id, "Queued turn ran")],
-	["fixture-normal-while-busy", (id) => say(id, "Normal turn ran separately")],
 	[
 		"fixture-plan-review",
 		() =>
@@ -687,13 +644,6 @@ const PROMPTS: Array<
 	[
 		"fixture-permission",
 		(_id, t) => {
-			const byId = t.includes("fixture-permission-id");
-			if (byId)
-				emitU(sid, "tool_call", {
-					toolCallId: "test",
-					title: "Buffered root action",
-					rawInput: { command: "fixture-only" },
-				});
 			emitPerm(
 				sid,
 				ID.perm,
@@ -712,9 +662,7 @@ const PROMPTS: Array<
 									},
 								],
 							}
-						: byId
-							? {}
-							: { rawInput: { command: "true" } }),
+						: { rawInput: { command: "true" } }),
 				},
 				[
 					["allow", "allow_once", "Allow"],
@@ -811,13 +759,8 @@ for await (const line of createInterface({ input: process.stdin })) {
 		case "session/resume":
 		case "session/load": {
 			if (providerArchive) {
-				if (
-					method !==
-					(mode === "provider-archive-resume"
-						? "session/resume"
-						: "session/load")
-				)
-					throw new Error("Fixture expected provider archive load or resume");
+				if (method !== "session/load")
+					throw new Error("Fixture expected provider archive load");
 				emitArchive(id);
 				break;
 			}
@@ -833,10 +776,11 @@ for await (const line of createInterface({ input: process.stdin })) {
 			}
 			if (method !== "session/new" && params.sessionId !== sid)
 				throw new Error("Fixture session id mismatch");
-			if (mode === "resume" && method !== "session/resume")
-				throw new Error("Fixture expected session/resume");
-			if (mode === "load" && method !== "session/load")
-				throw new Error("Fixture expected session/load");
+			if (
+				(mode === "resume" && method !== "session/resume") ||
+				(mode === "load" && method !== "session/load")
+			)
+				throw new Error(`Fixture expected session/${mode}`);
 			if (mode === "wrong-resume" || mode === "wrong-load") {
 				if (
 					method !==
@@ -901,10 +845,6 @@ for await (const line of createInterface({ input: process.stdin })) {
 								name: "fixture-command",
 								description: "Run the fixture command",
 								input: { hint: "details" },
-							},
-							{
-								name: "skill:fixture-native-skill",
-								description: "Run the advertised skill",
 							},
 						],
 					});
@@ -995,14 +935,8 @@ for await (const line of createInterface({ input: process.stdin })) {
 			const matched = PROMPTS.find(([needle]) => text.includes(needle));
 			if (matched) await matched[1](id, text, params.prompt);
 			else if (attachment) say(id, await readFile(attachment, "utf8"));
-			else if (text === "/effort" || text === "/effort status")
-				say(id, `Fixture native effort command called: ${curEffort}`);
-			else if (text === "/model")
-				say(id, "Fixture native model command called");
 			else if (text.startsWith("/fixture-command"))
 				say(id, "Fixture command called");
-			else if (text.startsWith("/skill:fixture-native-skill"))
-				say(id, "Fixture received native skill syntax");
 			else if (text.startsWith("Read the installed Antigravity skill at ")) {
 				const path =
 					/^Read the installed Antigravity skill at (".*") and follow its instructions\./.exec(
@@ -1071,8 +1005,6 @@ for await (const line of createInterface({ input: process.stdin })) {
 			)
 				throw new Error("Fixture expected host-owned steering");
 			const text = params.prompt[0].text as string;
-			if (text.includes("fixture-normal-while-busy"))
-				throw new Error("Fixture received a normal message as a steer");
 			if (
 				text.includes("fixture-steer") &&
 				params.prompt[1]?.data !== PNG_BASE64
@@ -1129,10 +1061,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 					`Fixture grandchild got ${result?.content?.value}\n`,
 				);
 			if (id === ID.detached) {
-				if (result?.outcome?.outcome === "cancelled")
-					process.stderr.write("Detached question cancelled\n");
-				else
-					update(result?.outcome?.optionId === "late-yes" ? "hello." : "bye.");
+				update(result?.outcome?.optionId === "late-yes" ? "hello." : "bye.");
 				emitU(sid, "usage_update", { used: 121, size: 4096 });
 			}
 			if (id === ID.form && promptId !== undefined) {

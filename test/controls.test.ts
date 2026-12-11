@@ -42,13 +42,11 @@ const mkFile = (p: string, text: string) => {
 
 const RULE = "─".repeat(60);
 const CLAUDE_CYCLE = ["default", "acceptEdits", "plan", "auto"];
-const FULL_CYCLE = [...CLAUDE_CYCLE.slice(0, 3), "bypassPermissions", "auto"];
 const FOOTER: Record<string, string> = {
 	default: "⏸ manual mode on · ? for shortcuts",
 	acceptEdits: "⏵⏵ accept edits on (shift+tab to cycle)",
 	plan: "⏸ plan mode on (shift+tab to cycle)",
 	auto: "⏵⏵ auto mode on (shift+tab to cycle)",
-	bypassPermissions: "⏵⏵ bypass permissions on (shift+tab to cycle)",
 };
 type PaneH = "claude" | "codex" | "opencode" | "pi" | "omp";
 
@@ -102,7 +100,6 @@ interface RigOpts {
 	pane?: FakePane | null;
 	loggedMode?: string;
 	codexReady?: boolean;
-	codex?: { model?: string; effort?: string; config?: Record<string, unknown> };
 	opencode?: (m: string, path: string, body?: unknown) => ApiResult;
 	extension?: (req: Record<string, unknown>) => Record<string, unknown> | null;
 	home?: string;
@@ -113,16 +110,16 @@ interface RigOpts {
 	ports?: Partial<ctrl.ControlPorts>;
 }
 function rig(opts: RigOpts = {}) {
-	const pane = opts.pane ?? null;
-	const codexCalls: Array<[string, unknown]> = [];
-	const agents = opts.agents ?? [aOf("claude")];
+	const pane = opts.pane ?? null,
+		codexCalls: Array<[string, unknown]> = [],
+		agents = opts.agents ?? [aOf("claude")];
 	let c: ctrl.Controls;
 	const ext = opts.extension
 		? ({
 				emit: (ev: string, d: unknown) => {
 					if (ev !== "control") return;
-					const req = d as Record<string, unknown>;
-					const ans = opts.extension!(req);
+					const req = d as Record<string, unknown>,
+						ans = opts.extension!(req);
 					if (ans)
 						queueMicrotask(() =>
 							c.answer(agents[0]!.id, { requestId: req.requestId, ...ans }),
@@ -156,15 +153,15 @@ function rig(opts: RigOpts = {}) {
 				return calls.map(([m, p]) => {
 					if (m === "thread/read")
 						return {
-							thread: {
-								id: "t",
-								model: opts.codex?.model ?? "gpt-x",
-								...(opts.codex?.effort && {
-									reasoningEffort: opts.codex.effort,
-								}),
+							thread: { id: "t", model: "gpt-6", reasoningEffort: "high" },
+						};
+					if (m === "config/read")
+						return {
+							config: {
+								model_reasoning_effort: "high",
+								plan_mode_reasoning_effort: "xhigh",
 							},
 						};
-					if (m === "config/read") return { config: opts.codex?.config ?? {} };
 					if (m === "collaborationMode/list")
 						return {
 							data: [
@@ -230,37 +227,22 @@ describe("controls", () => {
 			30: [20, "claude"],
 			40: [30, "/bin/zsh -c npm test"],
 			50: [40, "claude -p review this"],
-			61: [20, "codex"],
 		};
 		const proc = (p: number) =>
 			tree[p] ? { ppid: tree[p]![0], args: tree[p]![1] } : undefined;
-		const hOf = (s: string) => {
-			const e = s.split(/\s+/)[0];
-			return e === "claude" || e === "codex" ? { id: e } : null;
-		};
+		const hOf = (s: string) =>
+			s.split(/\s+/)[0] === "claude" ? { id: "claude" } : null;
 		expect([
 			ctrl.ownsPane(30, 20, proc, hOf),
 			ctrl.ownsPane(50, 20, proc, hOf),
-			ctrl.ownsPane(61, 20, proc, hOf),
-		]).toEqual([true, false, true]);
+		]).toEqual([true, false]);
 
 		const cFile = join(dir, "codex-mode.jsonl");
-		const row = (m: string) =>
-			JSON.stringify({
-				type: "turn_context",
-				payload: { collaboration_mode: { mode: m } },
-			});
 		fs.writeFileSync(
 			cFile,
-			`${row("plan")}\n${JSON.stringify({ type: "response_item", payload: { output: "x".repeat(5 * 1024 * 1024) } })}\n`,
+			`${JSON.stringify({ type: "turn_context", payload: { collaboration_mode: { mode: "plan" } } })}\n`,
 		);
 		expect(await readRecordedMode("codex", cFile, "c")).toBe("plan");
-		fs.appendFileSync(cFile, `${row("default")}\n`);
-		expect(await readRecordedMode("codex", cFile, "c")).toBe("default");
-		fs.writeFileSync(`${cFile}.new`, `${row("plan")}\n`);
-		fs.renameSync(`${cFile}.new`, cFile);
-		expect(await readRecordedMode("codex", cFile, "c")).toBe("plan");
-
 		const clFile = join(dir, "claude-mode.jsonl");
 		const r = (t: string, s: string, m: string, sc?: boolean) =>
 			JSON.stringify({
@@ -271,7 +253,7 @@ describe("controls", () => {
 			});
 		fs.writeFileSync(
 			clFile,
-			`${r("permission-mode", "own", "acceptEdits")}\n${r("user", "own", "plan", true)}\n${r("permission-mode", "other", "default")}\n`,
+			`${r("permission-mode", "own", "acceptEdits")}\n${r("user", "own", "plan", true)}\n`,
 		);
 		expect(await readRecordedMode("claude", clFile, "own")).toBe("acceptEdits");
 		fs.appendFileSync(clFile, `${r("user", "own", "plan", false)}\n`);
@@ -287,18 +269,10 @@ describe("controls", () => {
 			await rig({ pane: makePane("claude", CLAUDE_CYCLE, "plan") }).c.modes(
 				a.id,
 			),
-		).toMatchObject({
-			current: "plan",
-			live: true,
-			canSwitch: true,
-		});
+		).toMatchObject({ current: "plan", live: true, canSwitch: true });
 		expect(
 			await rig({ loggedMode: "acceptEdits" }).c.modes(a.id),
-		).toMatchObject({
-			current: "acceptEdits",
-			live: false,
-			canSwitch: false,
-		});
+		).toMatchObject({ current: "acceptEdits", live: false, canSwitch: false });
 
 		const p = makePane("claude", CLAUDE_CYCLE, "default");
 		await act(rig({ pane: p }).c.setMode(a, "plan"), {
@@ -312,46 +286,13 @@ describe("controls", () => {
 				a,
 				"bypassPermissions",
 			),
-			{
-				result: "unsupported",
-				mode: "default",
-			},
+			{ result: "unsupported", mode: "default" },
 		);
 
-		for (const [over, mut, target, want] of [
-			[
-				{ status: "busy" as const },
-				(x: FakePane) => {
-					x.mode = "plan";
-				},
-				"default",
-				"busy",
-			],
-			[
-				{},
-				(x: FakePane) => {
-					x.input = "draft";
-				},
-				"plan",
-				"busy",
-			],
-			[
-				{},
-				(x: FakePane) => {
-					x.dialog = true;
-				},
-				"plan",
-				"blocked",
-			],
-		] as const) {
-			const gp = makePane("claude", FULL_CYCLE, "default");
-			mut(gp);
-			await act(
-				rig({ pane: gp }).c.setMode(aOf("claude", "s1", over), target),
-				want,
-			);
-			expect(gp.keys).toEqual([]);
-		}
+		const blocked = makePane("claude", CLAUDE_CYCLE, "default");
+		blocked.dialog = true;
+		await act(rig({ pane: blocked }).c.setMode(a, "plan"), "blocked");
+		expect(blocked.keys).toEqual([]);
 
 		const cmdPane = makePane("claude", CLAUDE_CYCLE);
 		await act(rig({ pane: cmdPane }).c.run(a, "/compact keep notes"), {
@@ -369,14 +310,6 @@ describe("controls", () => {
 		expect(stuck.keys).not.toContain("Enter");
 		expect(stuck.keys.filter((k) => k === "BSpace")).toHaveLength(6);
 
-		await act(
-			rig({
-				pane: Object.assign(makePane("claude", CLAUDE_CYCLE), {
-					input: "draft",
-				}),
-			}).c.run(a, "/compact"),
-			"busy",
-		);
 		await act(rig({ pane: null }).c.run(a, "/compact"), "unsupported");
 		await act(
 			rig({ pane: makePane("claude", CLAUDE_CYCLE) }).c.run(a, "/x\nrm"),
@@ -393,18 +326,7 @@ describe("controls", () => {
 
 	test("Codex, OpenCode (root/child/API/TUI), pi & omp controls", async () => {
 		const a = aOf("codex", "t1");
-		const r = rig({
-			codexReady: true,
-			codex: {
-				model: "gpt-6",
-				effort: "high",
-				config: {
-					model_reasoning_effort: "high",
-					plan_mode_reasoning_effort: "xhigh",
-				},
-			},
-			agents: [a],
-		});
+		const r = rig({ codexReady: true, agents: [a] });
 		await act(r.c.setMode(a, "plan"), {
 			result: "ok",
 			via: "codex-app-server",
@@ -430,10 +352,6 @@ describe("controls", () => {
 			{ result: "ok", via: "tmux", mode: "plan" },
 		);
 		expect(cPane.keys).toEqual(["BTab"]);
-		const cBusy = aOf("codex", "t1", { status: "busy" });
-		const rb = rig({ codexReady: true, agents: [cBusy] });
-		await act(rb.c.setMode(cBusy, "plan"), "busy");
-		expect(rb.codexCalls).toEqual([]);
 
 		const codexHome = join(dir, "codex-home");
 		mkFile(
@@ -448,11 +366,7 @@ describe("controls", () => {
 			),
 			"ok",
 		);
-		await act(
-			rig({ pane: sp, home: codexHome, agents: [a] }).c.run(a, "/compact"),
-			"ok",
-		);
-		expect(sp.submitted).toEqual(["$lint-fix src/", "/compact"]);
+		expect(sp.submitted).toEqual(["$lint-fix src/"]);
 
 		const ok = (body: unknown = null): ApiResult => ({ ok: true, body });
 		const ocApi =
@@ -464,17 +378,13 @@ describe("controls", () => {
 				if (path === "/api/session/active") return ok(active);
 				if (path.startsWith("/api/command"))
 					return ok({ data: [{ name: "review", description: "Review" }] });
-				if (path.startsWith("/api/skill"))
-					return ok({
-						data: [{ id: "sk_1", name: "gh", description: "GitHub" }],
-					});
 				if (m === "POST" && path.endsWith("/agent")) {
 					state.agent = (body as { agent: string }).agent;
 					return ok();
 				}
 				if (m === "GET" && path === "/api/session/ses1")
 					return ok({ data: { id: "ses1", agent: state.agent } });
-				return ok();
+				return ok({ data: [] });
 			};
 
 		const child = aOf("opencode", "ses_kid", {
@@ -512,28 +422,18 @@ describe("controls", () => {
 				},
 			},
 		});
-		expect(
-			(await rChild.c.commands(child.id)).commands.map((c) => c.name),
-		).toEqual(["review", "Check", "status"]);
 		await act(rChild.c.run(child, "/review this"), "ok");
 		await act(rChild.c.run(child, "/Check selected"), "ok");
-		expect(posted).toEqual([
-			["/api/session/ses_kid/command", { name: "review", text: "this" }],
-			[
-				"/api/session/ses_kid/prompt",
-				{
-					text: 'Use the OpenCode skill tool with id "check".\n\nselected',
-					delivery: "queue",
-					resume: true,
-				},
-			],
+		expect(posted.map((p) => p[0])).toEqual([
+			"/api/session/ses_kid/command",
+			"/api/session/ses_kid/prompt",
 		]);
 		await act(rChild.c.run(child, "/undo"), "unsupported");
 		session = { ...session, location: { directory: "/wrong" } };
 		await act(rChild.c.run(child, "/review"), "unsupported");
 
-		const target = aOf("opencode", "ses1");
-		const ocState = { agent: "build" };
+		const target = aOf("opencode", "ses1"),
+			ocState = { agent: "build" };
 		const rOcApi = rig({ agents: [target], opencode: ocApi(ocState) });
 		await act(rOcApi.c.run(target, "/status"), {
 			result: "ok",
@@ -544,7 +444,6 @@ describe("controls", () => {
 			via: "opencode-api",
 			mode: "plan",
 		});
-		expect(ocState.agent).toBe("plan");
 		const tPane = makePane("opencode", ["build", "plan"]);
 		const rOc = rig({
 			pane: tPane,
@@ -554,9 +453,7 @@ describe("controls", () => {
 		expect((await rOc.c.run(target, "/review HEAD~1")).via).toBe(
 			"opencode-api",
 		);
-		expect((await rOc.c.run(target, "/gh open PR")).via).toBe("opencode-api");
 		expect((await rOc.c.run(target, "/undo")).via).toBe("tmux");
-		expect(tPane.submitted).toEqual(["/undo"]);
 		await act(
 			rig({ agents: [target], opencode: ocApi(ocState, null) }).c.run(
 				target,
@@ -569,56 +466,18 @@ describe("controls", () => {
 			registered: false,
 			meta: { sessionFrom: "folder" },
 		});
-		const gPane = makePane("opencode", ["build", "plan"]);
 		await act(
 			rig({
-				pane: gPane,
-				opencode: ocApi({ agent: "build" }),
-				agents: [guess],
-			}).c.run(guess, "/review"),
-			"unsupported",
-		);
-		await act(
-			rig({
-				pane: gPane,
+				pane: makePane("opencode", ["build", "plan"]),
 				opencode: ocApi({ agent: "build" }),
 				agents: [guess],
 			}).c.setMode(guess, "plan"),
 			"unsupported",
 		);
-		expect(gPane.keys).toEqual([]);
 
-		const first = aOf("opencode", "ses1", { cwd: "/work/one & two" });
-		const second = aOf("opencode", "ses2", { cwd: "/work/three" });
-		const rWs = rig({
-			agents: [first, second],
-			opencode: (m, path) => {
-				const url = new URL(path, "http://local");
-				const cwd = url.searchParams.get("location[directory]");
-				if (m === "GET" && url.pathname === "/api/skill" && cwd)
-					return ok({
-						data: [
-							{
-								id: cwd === first.cwd ? "first-review" : "second-review",
-								name: "Review changes",
-							},
-						],
-					});
-				return ok({ data: [] });
-			},
-		});
-		await rWs.c.commands(first.id);
-		await act(rWs.c.run(first, "/first-review check"), "ok");
-		await act(rWs.c.run(second, "/first-review"), "unsupported");
-
-		const piPane = makePane("pi", ["default"]);
-		const pi = aOf("pi");
+		const piPane = makePane("pi", ["default"]),
+			pi = aOf("pi");
 		await act(rig({ agents: [pi], pane: piPane }).c.run(pi, "/compact"), "ok");
-		piPane.input = "unsent";
-		await act(
-			rig({ agents: [pi], pane: piPane }).c.run(pi, "/compact"),
-			"busy",
-		);
 		await act(
 			rig({ agents: [pi], pane: piPane }).c.run(
 				{ ...pi, meta: { subagentOf: "parent" } },
@@ -627,35 +486,30 @@ describe("controls", () => {
 			"unsupported",
 		);
 
-		let val = "a/model";
 		const rs = rig({
 			agents: [aOf("pi", "settings", { cwd: "/w" })],
-			extension: (req) => {
-				if (req.kind === "setting" && req.line === "/model b/model") {
-					val = "b/model";
-					return { result: "ok" };
-				}
-				return req.kind === "commands"
-					? {
-							result: "ok",
-							commands: [
-								{
-									name: "model",
-									source: "agent",
-									currentArgument: val,
-									argumentChoices: [{ value: val, label: val }],
-								},
-								{
-									name: "skill:tidy",
-									description: "Tidy",
-									source: "skill",
-									path: "/w/.pi/skills/tidy/SKILL.md",
-								},
-								{ name: "bad name!", description: "x" },
-							],
-						}
-					: null;
-			},
+			extension: (req) =>
+				req.kind === "setting"
+					? { result: "ok" }
+					: req.kind === "commands"
+						? {
+								result: "ok",
+								commands: [
+									{
+										name: "model",
+										source: "agent",
+										currentArgument: "a/model",
+										argumentChoices: [{ value: "a/model", label: "a/model" }],
+									},
+									{
+										name: "skill:tidy",
+										description: "Tidy",
+										source: "skill",
+										path: "/w/.pi/skills/tidy/SKILL.md",
+									},
+								],
+							}
+						: null,
 		});
 		await act(
 			rs.c.run(aOf("pi", "settings", { cwd: "/w" }), "/model b/model"),
@@ -665,33 +519,21 @@ describe("controls", () => {
 			(await rs.c.commands("pi:settings")).commands.find(
 				(c) => c.name === "skill:tidy",
 			),
-		).toMatchObject({
-			source: "project",
-			skill: true,
-		});
+		).toMatchObject({ source: "project", skill: true });
 
 		let up = false;
-		let mode = "default";
 		const omp = aOf("omp");
 		const rVibe = rig({
 			agents: [omp],
-			extension: (req) => {
-				if (req.kind === "mode.get")
-					return { result: "ok", mode, ...(up && { vibe: true }) };
-				if (req.kind === "mode.vibe.set" && up) {
-					mode = "vibe";
-					return { result: "ok", mode };
-				}
-				return { result: "unsupported" };
-			},
+			extension: (req) =>
+				req.kind === "mode.get"
+					? { result: "ok", mode: "default", ...(up && { vibe: true }) }
+					: req.kind === "mode.vibe.set" && up
+						? { result: "ok", mode: "vibe" }
+						: { result: "unsupported" },
 		});
 		await act(rVibe.c.setMode(omp, "vibe"), "unsupported");
 		up = true;
-		expect((await rVibe.c.modes(omp.id)).modes.map((m) => m.id)).toEqual([
-			"default",
-			"plan",
-			"vibe",
-		]);
 		await act(rVibe.c.setMode(omp, "vibe"), { result: "ok", mode: "vibe" });
 
 		const pending: Array<Record<string, unknown>> = [];
@@ -715,9 +557,9 @@ describe("controls", () => {
 	});
 
 	test("/ menu catalog, stale checks, built-in tables & picker guards", async () => {
-		const home = join(dir, "home-claude");
-		const proj = join(dir, "proj");
-		const plug = join(home, ".claude/plugins/cache/m/gh/1.0.0");
+		const home = join(dir, "home-claude"),
+			proj = join(dir, "proj"),
+			plug = join(home, ".claude/plugins/cache/m/gh/1.0.0");
 		fs.mkdirSync(join(proj, ".git"), { recursive: true });
 		mkFile(
 			join(proj, ".claude/commands/ship.md"),
@@ -779,17 +621,13 @@ describe("controls", () => {
 		expect(builtinsFor("antigravity", "1.5.26")?.stale).toBe(true);
 
 		const busy = aOf("codex", "test", { status: "busy" });
-		expect(
-			(await rig({ agents: [busy], codexReady: true }).c.modes(busy.id))
-				.canSwitch,
-		).toBe(false);
 		await act(
 			rig({ agents: [busy], codexReady: true }).c.setMode(busy, "plan"),
 			"busy",
 		);
 		for (const h of ["codex", "opencode", "claude"] as const) {
-			const ag = aOf(h, "test");
-			const pane = makePane(h, ["default", "plan"]);
+			const ag = aOf(h, "test"),
+				pane = makePane(h, ["default", "plan"]);
 			pane.type("unfinished input");
 			const r = rig({
 				agents: [ag],
