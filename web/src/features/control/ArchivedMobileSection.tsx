@@ -1,20 +1,16 @@
 import { ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
-import { useState } from "react";
 import { AgentAvatar } from "../../ds/index.ts";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { IonItem } from "../../mobile/ionic.ts";
 import {
-	archivedOpen,
-	fetchArchivedAgents,
+	agentSubtitle,
 	unarchiveRow,
-	useFilteredArchived,
+	useArchiveSection,
 } from "./ArchiveTray.tsx";
 
 export const ArchivedMobileSection = observer(function ArchivedMobileSection() {
-	const shown = useFilteredArchived();
-	const open = archivedOpen.value;
-	const [busyId, setBusyId] = useState<string | null>(null);
+	const { shown, open, toggle, busyId, setBusyId } = useArchiveSection();
 	if (shown.length === 0) return null;
 	return (
 		<section className="p-list mt-2" aria-label="Archived agents">
@@ -23,11 +19,7 @@ export const ArchivedMobileSection = observer(function ArchivedMobileSection() {
 					type="button"
 					className="flex min-h-[44px] w-full items-center justify-between border-0 bg-transparent p-0 text-left"
 					aria-expanded={open}
-					onClick={() => {
-						const next = !open;
-						archivedOpen.value = next;
-						if (next) void fetchArchivedAgents();
-					}}
+					onClick={toggle}
 				>
 					<h2>Archived ({shown.length})</h2>
 					<ChevronRightIcon
@@ -60,7 +52,7 @@ export const ArchivedMobileSection = observer(function ArchivedMobileSection() {
 												{a.name}
 											</span>
 											<span className="truncate text-xs text-[var(--ds-text-3)]">
-												{a.project ? `${a.machine} · ${a.project}` : a.machine}
+												{agentSubtitle(a)}
 											</span>
 										</span>
 									</span>

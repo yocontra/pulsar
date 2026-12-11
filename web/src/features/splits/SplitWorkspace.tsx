@@ -8,6 +8,7 @@ import {
 	XIcon,
 } from "lucide-react";
 import { Fragment, type ReactNode, useRef } from "react";
+import { Btn } from "../../components/ui/kit.tsx";
 import "./splits.css";
 import type { Route } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
@@ -34,26 +35,15 @@ import { findAgent } from "../../lib/store.ts";
 function paneTitle(pane: SplitPane): string {
 	if (pane.title) return pane.title;
 	const r = pane.route;
-	switch (r.view) {
-		case "home":
-			return "Flight Deck";
-		case "needs":
-			return "Needs You";
-		case "agent":
-		case "approval":
-		case "changes":
-			return findAgent(r.id)?.name ?? r.id;
-		case "subagent":
-			return r.id.split("/sub:")[1] ?? r.id;
-		case "node":
-			return r.id;
-		case "ids":
-			return `${r.ids.length} agents`;
-		case "page":
-			return r.name.replace(/-/g, " ");
-		default:
-			return "Pulsar";
-	}
+	if (r.view === "home") return "Flight Deck";
+	if (r.view === "needs") return "Needs You";
+	if (r.view === "agent" || r.view === "approval" || r.view === "changes")
+		return findAgent(r.id)?.name ?? r.id;
+	if (r.view === "subagent") return r.id.split("/sub:")[1] ?? r.id;
+	if (r.view === "node") return r.id;
+	if (r.view === "ids") return `${r.ids.length} agents`;
+	if (r.view === "page") return r.name.replace(/-/g, " ");
+	return "Pulsar";
 }
 
 interface ResizerProps {
@@ -202,9 +192,8 @@ function SplitWorkspaceImpl({
 						{title}
 					</span>
 					<span className="spacer" />
-					<button
-						type="button"
-						className="d-btn ghost sm icon"
+					<Btn
+						cls="d-btn ghost sm icon"
 						aria-label={isMax ? "Restore pane" : "Maximize pane"}
 						title={isMax ? "Restore pane" : "Maximize pane"}
 						onClick={() => toggleMaximizePane(pane.id)}
@@ -214,16 +203,15 @@ function SplitWorkspaceImpl({
 						) : (
 							<Maximize2Icon aria-hidden="true" />
 						)}
-					</button>
-					<button
-						type="button"
-						className="d-btn ghost sm icon"
+					</Btn>
+					<Btn
+						cls="d-btn ghost sm icon"
 						aria-label="Close pane"
 						title="Close pane"
 						onClick={() => closeSplitPane(pane.id)}
 					>
 						<XIcon aria-hidden="true" />
-					</button>
+					</Btn>
 				</div>
 				<div className="ds-stack flex-1 min-h-0 overflow-hidden">
 					{renderPane(pane.route)}
@@ -265,27 +253,21 @@ function SplitWorkspaceImpl({
 		save: boolean,
 	) => {
 		const cur = splitSizes.peek().slice();
-		if (row === "top") {
-			const topSum = (cur[0] ?? 25) + (cur[1] ?? 25);
-			const [a] = clampPair(
-				topSum > 0 ? ((cur[0] ?? 25) / topSum) * 100 : 50,
-				topSum > 0 ? ((cur[1] ?? 25) / topSum) * 100 : 50,
-				delta,
-			);
-			cur[0] = Math.round(((topSum * a) / 100) * 10) / 10;
-			cur[1] = Math.round((topSum - cur[0]) * 10) / 10;
-		} else if (cur.length === 4) {
-			const botSum = (cur[2] ?? 25) + (cur[3] ?? 25);
-			const [a] = clampPair(
-				botSum > 0 ? ((cur[2] ?? 25) / botSum) * 100 : 50,
-				botSum > 0 ? ((cur[3] ?? 25) / botSum) * 100 : 50,
-				delta,
-			);
-			cur[2] = Math.round(((botSum * a) / 100) * 10) / 10;
-			cur[3] = Math.round((botSum - cur[2]) * 10) / 10;
-		}
+		if (row === "bottom" && cur.length !== 4) return;
+		const i = row === "top" ? 0 : 2;
+		const sum = (cur[i] ?? 25) + (cur[i + 1] ?? 25);
+		const pct = (v: number) => (sum > 0 ? (v / sum) * 100 : 50);
+		const [a] = clampPair(pct(cur[i] ?? 25), pct(cur[i + 1] ?? 25), delta);
+		cur[i] = Math.round(((sum * a) / 100) * 10) / 10;
+		cur[i + 1] = Math.round((sum - cur[i]!) * 10) / 10;
 		setSplitSizes(cur, save);
 	};
+
+	const layouts = [
+		["horizontal", Columns2Icon, "Side by side", "Side by side layout"],
+		["vertical", Rows2Icon, "Stacked", "Stacked layout"],
+		["grid", LayoutGridIcon, "Grid", "Grid layout"],
+	] as const;
 
 	return (
 		<div className="ds-stack flex-1 min-h-0 overflow-hidden">
@@ -299,44 +281,25 @@ function SplitWorkspaceImpl({
 					role="group"
 					aria-label="Split layout"
 				>
-					<button
-						type="button"
-						className={`d-btn ghost sm${layout === "horizontal" ? " is-active" : ""}`}
-						aria-pressed={layout === "horizontal"}
-						title="Side by side layout"
-						onClick={() => setSplitLayout("horizontal")}
-					>
-						<Columns2Icon aria-hidden="true" />
-						<span>Side by side</span>
-					</button>
-					<button
-						type="button"
-						className={`d-btn ghost sm${layout === "vertical" ? " is-active" : ""}`}
-						aria-pressed={layout === "vertical"}
-						title="Stacked layout"
-						onClick={() => setSplitLayout("vertical")}
-					>
-						<Rows2Icon aria-hidden="true" />
-						<span>Stacked</span>
-					</button>
-					<button
-						type="button"
-						className={`d-btn ghost sm${layout === "grid" ? " is-active" : ""}`}
-						aria-pressed={layout === "grid"}
-						title="Grid layout"
-						onClick={() => setSplitLayout("grid")}
-					>
-						<LayoutGridIcon aria-hidden="true" />
-						<span>Grid</span>
-					</button>
+					{layouts.map(([mode, Icon, text, title]) => (
+						<Btn
+							key={mode}
+							cls={`d-btn ghost sm${layout === mode ? " is-active" : ""}`}
+							aria-pressed={layout === mode}
+							title={title}
+							onClick={() => setSplitLayout(mode)}
+						>
+							<Icon aria-hidden="true" />
+							<span>{text}</span>
+						</Btn>
+					))}
 				</div>
 				<span className="text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)] ds-num whitespace-nowrap flex-none">
 					{panes.length}/{MAX_PANES} panes
 				</span>
 				<span className="spacer" />
-				<button
-					type="button"
-					className="d-btn sm"
+				<Btn
+					cls="d-btn sm"
 					disabled={panes.length >= MAX_PANES}
 					title={
 						panes.length >= MAX_PANES ? "Maximum 4 panes" : "Add split pane"
@@ -345,16 +308,11 @@ function SplitWorkspaceImpl({
 				>
 					<PlusIcon aria-hidden="true" />
 					<span>Add pane</span>
-				</button>
-				<button
-					type="button"
-					className="d-btn ghost sm"
-					title="Exit split view"
-					onClick={exitSplit}
-				>
+				</Btn>
+				<Btn cls="d-btn ghost sm" title="Exit split view" onClick={exitSplit}>
 					<XIcon aria-hidden="true" />
 					<span>Exit split</span>
-				</button>
+				</Btn>
 			</div>
 			{maxPane ? (
 				<div className="d-split-grid is-single">

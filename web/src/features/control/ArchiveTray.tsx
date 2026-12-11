@@ -89,14 +89,27 @@ export async function unarchiveRow(
 	}
 }
 
+export function useArchiveSection() {
+	const shown = useFilteredArchived();
+	const open = archivedOpen.value;
+	const [busyId, setBusyId] = useState<string | null>(null);
+	const toggle = () => {
+		const next = !open;
+		archivedOpen.value = next;
+		if (next) void fetchArchivedAgents();
+	};
+	return { shown, open, toggle, busyId, setBusyId };
+}
+
+export const agentSubtitle = (a: AgentRow) =>
+	a.project ? `${a.machine} · ${a.project}` : a.machine;
+
 export const ArchivedTreeSection = observer(function ArchivedTreeSection({
 	currentId,
 }: {
 	currentId: string | null;
 }) {
-	const shown = useFilteredArchived();
-	const open = archivedOpen.value;
-	const [busyId, setBusyId] = useState<string | null>(null);
+	const { shown, open, toggle, busyId, setBusyId } = useArchiveSection();
 	if (shown.length === 0) return null;
 	return (
 		<div className="mt-2 border-t border-[var(--ds-hairline)] pt-2">
@@ -104,11 +117,7 @@ export const ArchivedTreeSection = observer(function ArchivedTreeSection({
 				type="button"
 				className="d-section w-full cursor-pointer border-0 bg-transparent text-left"
 				aria-expanded={open}
-				onClick={() => {
-					const next = !open;
-					archivedOpen.value = next;
-					if (next) void fetchArchivedAgents();
-				}}
+				onClick={toggle}
 			>
 				<ChevronRightIcon
 					className={`size-3.5 transition-transform ${open ? "rotate-90" : ""}`}
@@ -139,9 +148,7 @@ export const ArchivedTreeSection = observer(function ArchivedTreeSection({
 											{a.name}
 										</span>
 									</span>
-									<span className="d-line2">
-										{a.project ? `${a.machine} · ${a.project}` : a.machine}
-									</span>
+									<span className="d-line2">{agentSubtitle(a)}</span>
 								</span>
 							</button>
 							<button

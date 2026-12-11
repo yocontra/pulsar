@@ -18,6 +18,7 @@ import { Counts, StatusMark } from "../../changes/FileList.tsx";
 import { splitPath } from "../../changes/model.ts";
 import { parsePatch } from "../../changes/patch.ts";
 import { ExtLink } from "../../components/ExtLink.tsx";
+import { Btn } from "../../components/ui/kit.tsx";
 import { ago } from "../../lib/format.ts";
 import { DiffBody, type DiffRow, type DiffSide } from "../../session/Diff.tsx";
 import { langForPath, useTokens } from "../../session/highlight.tsx";
@@ -66,9 +67,7 @@ const btnCls = (
 	mobile
 		? variant === "primary"
 			? "m-btn"
-			: variant === "sm"
-				? "m-btn gray sm"
-				: "m-btn gray"
+			: `m-btn gray${variant === "sm" ? " sm" : ""}`
 		: variant === "primary"
 			? "d-btn primary"
 			: variant === "sm"
@@ -96,14 +95,9 @@ function StaleBanner({
 	return (
 		<div className="prv-note ds-warn" role="alert">
 			{text}
-			<button
-				type="button"
-				className="d-btn sm"
-				disabled={disabled}
-				onClick={onUse}
-			>
+			<Btn cls="d-btn sm" disabled={disabled} onClick={onUse}>
 				{action}
-			</button>
+			</Btn>
 		</div>
 	);
 }
@@ -224,10 +218,10 @@ export function Summary({
 				aria-label="At a glance"
 			>
 				<li>
-					<button type="button" className="g-link" onClick={onFiles}>
+					<Btn cls="g-link" onClick={onFiles}>
 						{r.files.length}
 						{r.truncated ? "+" : ""} {r.files.length === 1 ? "file" : "files"}
-					</button>
+					</Btn>
 				</li>
 				<li>
 					{open}
@@ -329,18 +323,16 @@ export function TextBox({
 				onKeyDown={(e) => e.key === "Escape" && onCancel()}
 			/>
 			<div className={`prv-box-foot ${FOOT_CLS} justify-end`}>
-				<button
-					type="button"
-					className={mobile ? "m-btn gray" : "d-btn sm"}
+				<Btn
+					cls={mobile ? "m-btn gray" : "d-btn sm"}
 					onClick={onCancel}
 					disabled={busy}
 				>
 					Cancel
-				</button>
+				</Btn>
 				<Busy busy={busy} label="Sending…">
-					<button
-						type="button"
-						className={mobile ? "m-btn" : "d-btn sm primary"}
+					<Btn
+						cls={mobile ? "m-btn" : "d-btn sm primary"}
 						disabled={blocked || !text.trim()}
 						title={text.trim() ? undefined : "Write something first."}
 						onClick={async () => {
@@ -351,7 +343,7 @@ export function TextBox({
 						}}
 					>
 						{send}
-					</button>
+					</Btn>
 				</Busy>
 			</div>
 		</div>
@@ -402,16 +394,15 @@ export function Thread({
 					)
 				)}
 				{t.resolved && (
-					<button
-						type="button"
-						className="g-link"
+					<Btn
+						cls="g-link"
 						aria-expanded={shown}
 						onClick={() => setShown(!shown)}
 					>
 						{shown
 							? "Hide"
 							: `Show ${t.comments.length === 1 ? "comment" : `${t.comments.length} comments`}`}
-					</button>
+					</Btn>
 				)}
 			</header>
 			{shown && (
@@ -470,9 +461,8 @@ export function Thread({
 						</>
 					) : (
 						<div className={`prv-thread-foot ${FOOT_CLS}`}>
-							<button
-								type="button"
-								className={btnCls(mobile, "sm")}
+							<Btn
+								cls={btnCls(mobile, "sm")}
 								disabled={!t.canReply}
 								title={
 									t.canReply ? undefined : "You can't reply in this thread."
@@ -480,14 +470,13 @@ export function Thread({
 								onClick={() => setReplying(true)}
 							>
 								{reply.text ? "Resume reply" : "Reply"}
-							</button>
+							</Btn>
 							<Busy
 								busy={busy}
 								label={t.resolved ? "Reopening…" : "Resolving…"}
 							>
-								<button
-									type="button"
-									className={btnCls(mobile, "sm")}
+								<Btn
+									cls={btnCls(mobile, "sm")}
 									disabled={!t.canResolve}
 									title={
 										t.canResolve
@@ -505,7 +494,7 @@ export function Thread({
 									}}
 								>
 									{t.resolved ? "Reopen" : "Resolve"}
-								</button>
+								</Btn>
 							</Busy>
 						</div>
 					)}
@@ -707,14 +696,13 @@ export function FileReview({
 	return (
 		<div className="prv-file-body" ref={root}>
 			{r.head && (
-				<button
-					type="button"
-					className="d-btn sm"
+				<Btn
+					cls="d-btn sm"
 					aria-pressed={progress.has(file.path)}
 					onClick={() => progress.toggle(file.path)}
 				>
 					{progress.has(file.path) ? "Reviewed" : "Mark reviewed"}
-				</button>
+				</Btn>
 			)}
 			{needsAnchor && (
 				<div className="prv-note ds-warn" role="status">
@@ -910,18 +898,12 @@ export function ReviewForm({
 						: "d-pop-foot"
 				}
 			>
-				<button
-					type="button"
-					className={btnCls(mobile)}
-					onClick={onDone}
-					disabled={busy}
-				>
+				<Btn cls={btnCls(mobile)} onClick={onDone} disabled={busy}>
 					Cancel
-				</button>
+				</Btn>
 				<Busy busy={busy} label="Submitting…">
-					<button
-						type="button"
-						className={btnCls(mobile, "primary")}
+					<Btn
+						cls={btnCls(mobile, "primary")}
 						disabled={
 							needsText || stale || !target.head || (own && event !== "comment")
 						}
@@ -943,7 +925,7 @@ export function ReviewForm({
 						}}
 					>
 						Submit review
-					</button>
+					</Btn>
 				</Busy>
 			</div>
 		</div>

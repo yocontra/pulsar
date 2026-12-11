@@ -78,33 +78,6 @@ export function useLive<T>(
 	) as UseQueryResult<T>;
 }
 
-type ConnectionState = "live" | "reconnecting" | "offline";
-
-export function useConnection(): ConnectionState {
-	return useSyncExternalStore(
-		(fn) => {
-			const off = live.subscribeState(fn);
-			addEventListener("online", fn);
-			addEventListener("offline", fn);
-			return () => {
-				off();
-				removeEventListener("online", fn);
-				removeEventListener("offline", fn);
-			};
-		},
-		() => connectionState(live.state, navigator.onLine),
-		() => "reconnecting",
-	);
-}
-
-function connectionState(
-	stream: typeof live.state,
-	online: boolean,
-): ConnectionState {
-	if (stream === "open") return "live";
-	return online ? "reconnecting" : "offline";
-}
-
 export function useLiveEvent<K extends Parameters<typeof live.on>[0]>(
 	type: K,
 	fn: Parameters<typeof live.on<K>>[1],

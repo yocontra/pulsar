@@ -16,6 +16,7 @@ import {
 } from "react";
 import type { TranscriptEvent } from "../api/types.ts";
 import { CloseX } from "../components/CloseX.tsx";
+import { Btn } from "../components/ui/kit.tsx";
 import { ImageUnavailable, useApiBlob, useApiImage } from "./streamdown.tsx";
 
 type Image = NonNullable<TranscriptEvent["images"]>[number];
@@ -212,49 +213,52 @@ export function Lightbox({
 								{at + 1} of {n}
 							</span>
 						)}
-						<button
-							type="button"
-							className="ds-icon-btn"
+						<Btn
+							cls="ds-icon-btn"
 							aria-label="Zoom out"
 							title="Zoom out"
 							disabled={z.scale <= MIN}
 							onClick={() => zoom(1 / 1.5)}
 						>
 							<MinusIcon aria-hidden="true" />
-						</button>
-						<button
-							type="button"
-							className="ds-icon-btn"
+						</Btn>
+						<Btn
+							cls="ds-icon-btn"
 							aria-label="Zoom in"
 							title="Zoom in"
 							disabled={z.scale >= MAX}
 							onClick={() => zoom(1.5)}
 						>
 							<PlusIcon aria-hidden="true" />
-						</button>
+						</Btn>
 					</div>
-					{n > 1 && (
-						<>
-							<button
-								type="button"
-								className="ds-icon-btn [@media(pointer:coarse)]:hidden fixed top-1/2 -translate-y-1/2 size-11 rounded-full bg-white/14 hover:bg-white/24 text-white left-[max(12px,var(--sal))]"
-								aria-label="Previous image"
-								title="Previous image"
-								onClick={() => go(-1)}
+					{n > 1 &&
+						(
+							[
+								[
+									-1,
+									"Previous image",
+									"left-[max(12px,var(--sal))]",
+									ChevronLeftIcon,
+								],
+								[
+									1,
+									"Next image",
+									"right-[max(12px,var(--sar))]",
+									ChevronRightIcon,
+								],
+							] as const
+						).map(([dir, label, side, Icon]) => (
+							<Btn
+								key={label}
+								cls={`ds-icon-btn [@media(pointer:coarse)]:hidden fixed top-1/2 -translate-y-1/2 size-11 rounded-full bg-white/14 hover:bg-white/24 text-white ${side}`}
+								aria-label={label}
+								title={label}
+								onClick={() => go(dir)}
 							>
-								<ChevronLeftIcon aria-hidden="true" />
-							</button>
-							<button
-								type="button"
-								className="ds-icon-btn [@media(pointer:coarse)]:hidden fixed top-1/2 -translate-y-1/2 size-11 rounded-full bg-white/14 hover:bg-white/24 text-white right-[max(12px,var(--sar))]"
-								aria-label="Next image"
-								title="Next image"
-								onClick={() => go(1)}
-							>
-								<ChevronRightIcon aria-hidden="true" />
-							</button>
-						</>
-					)}
+								<Icon aria-hidden="true" />
+							</Btn>
+						))}
 					<Dialog.Close asChild>
 						<CloseX
 							tone="media"

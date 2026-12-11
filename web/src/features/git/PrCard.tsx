@@ -22,6 +22,7 @@ import type {
 	GitPrDetails,
 } from "../../api/types.ts";
 import { ExtLink } from "../../components/ExtLink.tsx";
+import { Btn } from "../../components/ui/kit.tsx";
 import { navigate } from "../../lib/router.ts";
 import { can } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -421,16 +422,11 @@ export function AskFixForm({
 				rows={mobile ? 8 : 10}
 			/>
 			<div className={mobile ? MOBILE_FOOT_CLS : "d-pop-foot"}>
-				<button
-					type="button"
-					className={mobile ? "m-btn gray" : "d-btn"}
-					onClick={onDone}
-				>
+				<Btn cls={mobile ? "m-btn gray" : "d-btn"} onClick={onDone}>
 					Cancel
-				</button>
-				<button
-					type="button"
-					className={mobile ? "m-btn" : "d-btn primary"}
+				</Btn>
+				<Btn
+					cls={mobile ? "m-btn" : "d-btn primary"}
 					disabled={!text.trim() || sending}
 					onClick={async () => {
 						setSending(true);
@@ -440,7 +436,7 @@ export function AskFixForm({
 					}}
 				>
 					{sending ? "Sending…" : `Send to ${agent.name}`}
-				</button>
+				</Btn>
 			</div>
 		</div>
 	);
