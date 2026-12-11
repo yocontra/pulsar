@@ -1,18 +1,10 @@
-/**
- * Development and e2e mock of the pulsar HTTP API (`/api/v1`), plus a static
- * server for the built app in dist/web with the daemon's headers and CSP.
- */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { canonicalJson } from "../../src/canonical.ts";
 import { clientErrorNote } from "../../src/diagnostics/client-errors.ts";
-import type {
-	FileWriteResult,
-	GitMergeResult,
-	GitSuggestResult,
-} from "../../src/http/wire.ts";
+import type * as Wire from "../../src/http/wire.ts";
 import { generateVapidKeys } from "../../src/push/webpush.ts";
 import { RpcError } from "../../src/rpc.ts";
 import {
@@ -22,7 +14,6 @@ import {
 	withoutKey,
 } from "../../src/selector.ts";
 import { actDigest } from "../../src/service/acting.ts";
-import type { Principal } from "../../src/service/caller.ts";
 import { fileWriteParams, looksSecret } from "../../src/service/files.ts";
 import {
 	answerApproves,
@@ -33,50 +24,14 @@ import {
 } from "../../src/service/interactions.ts";
 import {
 	type ApprovalBinding,
-	MemoryPasskeyStore,
-	Passkeys,
 	proverLabel,
 	proverMethod,
 } from "../../src/service/passkeys.ts";
 import { splitAddress } from "../../src/service/pool.ts";
-import { UserSessions } from "../../src/service/user-sessions.ts";
 import { isAutoTag } from "../../src/tags.ts";
 import { serveStatic } from "../../src/transport/static.ts";
 import { validImageRefs } from "../../src/upload-images.ts";
-import type {
-	AgentRow,
-	AgentSort,
-	AgentsPage,
-	Approval,
-	ApprovalDecision,
-	AttentionItem,
-	AttentionList,
-	DeliveredMessage,
-	DryRun,
-	Facet,
-	FacetKey,
-	FacetsResponse,
-	Hello,
-	InteractionAnswer,
-	MachineCount,
-	Message,
-	Page,
-	Priority,
-	ReceiptRow,
-	ReceiptState,
-	ReceiptsPage,
-	Rollup,
-	SearchResponse,
-	SecurityNotice,
-	SendDone,
-	StopResult,
-	TreeGroup,
-	TreeNode,
-	TreeSort,
-	UsagePeriod,
-	UserSessionInfo,
-	Wake,
-} from "../src/api/types.ts";
+import type * as W from "../src/api/types.ts";
 import {
 	fileProgress,
 	openUpload,
@@ -118,7 +73,8 @@ import {
 } from "./git.ts";
 import {
 	ApiError,
-	actingBody,
+	act,
+	actTarget,
 	address,
 	agentOr404,
 	apiError,
@@ -128,6 +84,9 @@ import {
 	canStop,
 	clientErrorState,
 	conversationTitles,
+	deviceOf,
+	enumParam,
+	err,
 	FEATURES,
 	faultError,
 	faultFor,
@@ -146,15 +105,21 @@ import {
 	mockRead,
 	notFound,
 	PORT,
+	passkeys,
 	rand,
+	requireActing,
+	requireSession,
+	rpOf,
 	rtTouch,
 	STEADY,
 	sentByClientId,
 	servedBuild,
+	sessionOf,
 	sha256,
 	TOKEN_MS,
 	transcriptHolds,
 	turnRefs,
+	userSessions,
 	WAKES,
 	web,
 } from "./http.ts";
@@ -209,9 +174,24 @@ import {
 	usageReport,
 } from "./usage.ts";
 
-function row(a: MockAgent): AgentRow {
+function needsDetail(a: MockAgent): string | null {
+	if (a.needs === "approval")
+		return a.approval
+			? interactionDetail(
+					a.approval.kind ?? "permission",
+					a.approval.tool,
+					a.approval.prompt ?? null,
+				)
+			: null;
+	return a.needs === "terminal"
+		? "Waiting in the terminal: permission prompt"
+		: (a.question ?? null);
+}
+
+function row(a: MockAgent): W.AgentRow {
 	const needs = a.status === "needs-you";
 	const pid = a.id.startsWith("pi:pid:") ? Number(a.id.slice(7)) : null;
+	const subs = subagentCounts(a.id);
 	return {
 		id: a.id,
 		name: a.name,
@@ -269,29 +249,14 @@ function row(a: MockAgent): AgentRow {
 		canStop: canStop(a),
 		...(a.lineage ? { lineage: a.lineage } : {}),
 		...(a.softArchived ? { softArchived: true } : {}),
-		...(subagentCounts(a.id) ? { subagents: subagentCounts(a.id)! } : {}),
+		...(subs ? { subagents: subs } : {}),
 	};
-}
-
-function needsDetail(a: MockAgent): string | null {
-	if (a.needs === "approval")
-		return a.approval
-			? interactionDetail(
-					a.approval.kind ?? "permission",
-					a.approval.tool,
-					a.approval.prompt ?? null,
-				)
-			: null;
-	if (a.needs === "terminal")
-		return "Waiting in the terminal: permission prompt";
-	return a.question ?? null;
 }
 
 const filterSelector = (filter: string | null | undefined) => {
 	const f = filter?.trim() ?? "";
 	return !f ? "*" : /[=~#*\s,]/.test(f) ? f : `~${f}`;
 };
-
 function matching(
 	selector: string | Selector | null | undefined,
 	includeArchived = false,
@@ -307,7 +272,7 @@ function matching(
 	);
 }
 
-const emptyRollup = (): Rollup => ({
+const emptyRollup = (): W.Rollup => ({
 	agents: 0,
 	needsYou: 0,
 	busy: 0,
@@ -315,8 +280,7 @@ const emptyRollup = (): Rollup => ({
 	offline: 0,
 	lastActive: null,
 });
-
-function rollup(list: MockAgent[]): Rollup {
+function rollup(list: MockAgent[]): W.Rollup {
 	const r = emptyRollup();
 	for (const a of list) {
 		r.agents++;
@@ -331,33 +295,28 @@ function rollup(list: MockAgent[]): Rollup {
 }
 
 const STATE_RANK = { "needs-you": 0, busy: 1, idle: 2, unknown: 3, offline: 4 };
-function sortAgents(list: MockAgent[], sort: AgentSort = "attention") {
+function sortAgents(list: MockAgent[], sort: W.AgentSort = "attention") {
 	const byName = (a: MockAgent, b: MockAgent) =>
 		a.name.localeCompare(b.name) || address(a).localeCompare(address(b));
 	return [...list].sort((a, b) => {
-		switch (sort) {
-			case "name":
-				return byName(a, b);
-			case "recent":
-				return b.lastActive - a.lastActive || byName(a, b);
-			case "busy":
-				return (
-					Number(b.status === "busy") - Number(a.status === "busy") ||
-					byName(a, b)
-				);
-			case "attention":
-				return (
-					STATE_RANK[a.status] - STATE_RANK[b.status] ||
-					b.lastActive - a.lastActive ||
-					byName(a, b)
-				);
-		}
+		if (sort === "name") return byName(a, b);
+		if (sort === "recent") return b.lastActive - a.lastActive || byName(a, b);
+		if (sort === "busy")
+			return (
+				Number(b.status === "busy") - Number(a.status === "busy") ||
+				byName(a, b)
+			);
+		return (
+			STATE_RANK[a.status] - STATE_RANK[b.status] ||
+			b.lastActive - a.lastActive ||
+			byName(a, b)
+		);
 	});
 }
 
-function wakeTotals(list: { wake: Wake }[]): Record<Wake, number> {
+function wakeTotals(list: { wake: W.Wake }[]): Record<W.Wake, number> {
 	const t = Object.fromEntries(WAKES.map((w) => [w, 0])) as Record<
-		Wake,
+		W.Wake,
 		number
 	>;
 	for (const a of list) t[a.wake]++;
@@ -366,7 +325,6 @@ function wakeTotals(list: { wake: Wake }[]): Record<Wake, number> {
 
 const encodeCursor = (offset: number) =>
 	Buffer.from(`o${offset}`).toString("base64url");
-
 function decodeCursor(cursor: string | null | undefined): number {
 	if (!cursor) return 0;
 	const n = /^o(\d{1,9})$/.exec(
@@ -375,8 +333,11 @@ function decodeCursor(cursor: string | null | undefined): number {
 	if (n === undefined) throw badRequest("bad cursor");
 	return Number(n);
 }
-
-function page<T>(all: T[], cursor: string | null, limit: number): Page<T> {
+function page<T>(
+	all: T[],
+	cursor: string | null | undefined,
+	limit: number,
+): W.Page<T> {
 	const offset = decodeCursor(cursor);
 	const items = all.slice(offset, offset + limit);
 	const next = offset + items.length;
@@ -387,55 +348,39 @@ function page<T>(all: T[], cursor: string | null, limit: number): Page<T> {
 	};
 }
 
-function enumParam<T extends string>(
-	q: URLSearchParams,
-	name: string,
-	values: readonly T[],
-): T | undefined {
-	const v = q.get(name);
-	if (v === null || v === "") return undefined;
-	if (!values.includes(v as T))
-		throw badRequest(`${name}: expected one of ${values.join(", ")}`);
-	return v as T;
-}
-
 const TREE_SORTS = ["needs", "busy", "recent", "name"] as const;
 const AGENT_SORTS = ["attention", "recent", "name", "busy"] as const;
-const AGENT_SORT: Record<TreeSort, AgentSort> = {
+const AGENT_SORT: Record<W.TreeSort, W.AgentSort> = {
 	needs: "attention",
 	busy: "busy",
 	recent: "recent",
 	name: "name",
 };
-
 const enc = encodeURIComponent;
-const machineNodeId = (machineId: string) => `m:${enc(machineId)}`;
-const projectNodeId = (project: string | null) => `p:${enc(project ?? "")}`;
-const agentNodeId = (a: MockAgent) => `a:${enc(address(a))}`;
-
-function parseNodeId(id: string): { machineId?: string; project?: string } {
-	const out: { machineId?: string; project?: string } = {};
-	for (const part of id.split("/")) {
-		const m = /^([mp]):(.*)$/.exec(part);
-		if (!m) throw badRequest(`bad node id ${id}`);
-		let value: string;
-		try {
-			value = decodeURIComponent(m[2]!);
-		} catch {
-			throw badRequest(`bad node id ${id}`);
-		}
-		if (m[1] === "m") out.machineId = value;
-		else out.project = value;
-	}
-	return out;
-}
-
+const machineNodeId = (m: string) => `m:${enc(m)}`;
+const projectNodeId = (p: string | null) => `p:${enc(p ?? "")}`;
 const term = (key: string, value: string) =>
 	`${key}=${value.replace(/[\s,]+/g, "*")}`;
 const idTerm = (list: MockAgent[]) =>
 	list.length ? `id=${list.map((a) => a.id).join("|")}` : "id=";
 
-function machineNode(machineId: string, list: MockAgent[]): TreeNode {
+function parseNodeId(id: string) {
+	const out: { machineId?: string; project?: string } = {};
+	for (const part of id.split("/")) {
+		const m = /^([mp]):(.*)$/.exec(part);
+		if (!m) throw badRequest(`bad node id ${id}`);
+		try {
+			const v = decodeURIComponent(m[2]!);
+			if (m[1] === "m") out.machineId = v;
+			else out.project = v;
+		} catch {
+			throw badRequest(`bad node id ${id}`);
+		}
+	}
+	return out;
+}
+
+function machineNode(machineId: string, list: MockAgent[]): W.TreeNode {
 	const m = machineByName.get(machineId)!;
 	const reason = machineReason(m);
 	return {
@@ -459,7 +404,7 @@ function projectNode(
 	project: string | null,
 	list: MockAgent[],
 	within: string | null,
-): TreeNode {
+): W.TreeNode {
 	const selector =
 		project === null
 			? idTerm(list)
@@ -492,22 +437,6 @@ function projectNode(
 	};
 }
 
-function agentNode(a: MockAgent): TreeNode {
-	return {
-		id: agentNodeId(a),
-		kind: "agent",
-		label: a.name,
-		selector: term("id", a.id),
-		machineId: a.machineId,
-		machine: a.machine,
-		project: a.project,
-		link: null,
-		rollup: null,
-		childCount: 0,
-		agent: row(a),
-	};
-}
-
 function groupBy<T, K>(xs: T[], key: (x: T) => K) {
 	const m = new Map<K, T[]>();
 	for (const x of xs) {
@@ -520,16 +449,16 @@ function groupBy<T, K>(xs: T[], key: (x: T) => K) {
 }
 
 function sortNodes(
-	nodes: TreeNode[],
-	sort: TreeSort = "name",
-	first: (a: TreeNode, b: TreeNode) => number = () => 0,
+	nodes: W.TreeNode[],
+	sort: W.TreeSort = "name",
+	first: (a: W.TreeNode, b: W.TreeNode) => number = () => 0,
 ) {
-	const r = (n: TreeNode) => n.rollup ?? emptyRollup();
-	const away = (n: TreeNode) =>
+	const r = (n: W.TreeNode) => n.rollup ?? emptyRollup();
+	const away = (n: W.TreeNode) =>
 		n.kind === "machine" && r(n).agents > 0 && r(n).offline === r(n).agents
 			? 1
 			: 0;
-	const by: Record<TreeSort, (a: TreeNode, b: TreeNode) => number> = {
+	const by: Record<W.TreeSort, (a: W.TreeNode, b: W.TreeNode) => number> = {
 		needs: (a, b) => r(b).needsYou - r(a).needsYou || r(b).busy - r(a).busy,
 		busy: (a, b) => r(b).busy - r(a).busy,
 		recent: (a, b) => (r(b).lastActive ?? 0) - (r(a).lastActive ?? 0),
@@ -544,16 +473,16 @@ function sortNodes(
 	);
 }
 
-const localFirst = (a: TreeNode, b: TreeNode) =>
+const localFirst = (a: W.TreeNode, b: W.TreeNode) =>
 	Number(b.machineId === LOCAL) - Number(a.machineId === LOCAL);
-const noProjectLast = (a: TreeNode, b: TreeNode) =>
+const noProjectLast = (a: W.TreeNode, b: W.TreeNode) =>
 	Number(a.project === null) - Number(b.project === null);
 
 function treeNodes(
-	group: TreeGroup,
+	group: W.TreeGroup,
 	filter?: string | null,
-	sort?: TreeSort,
-): TreeNode[] {
+	sort?: W.TreeSort,
+): W.TreeNode[] {
 	const list = matching(filterSelector(filter)).filter((a) => !a.softArchived);
 	if (group === "projects")
 		return sortNodes(
@@ -574,8 +503,8 @@ function treeNodes(
 function childNodes(
 	nodeId: string,
 	filter?: string | null,
-	sort?: TreeSort,
-): TreeNode[] {
+	sort?: W.TreeSort,
+): W.TreeNode[] {
 	const { machineId, project } = parseNodeId(nodeId);
 	const list = matching(filterSelector(filter)).filter(
 		(a) =>
@@ -584,7 +513,19 @@ function childNodes(
 			(project === undefined || (a.project ?? "") === project),
 	);
 	if (machineId !== undefined && project !== undefined)
-		return sortAgents(list, AGENT_SORT[sort ?? "needs"]).map(agentNode);
+		return sortAgents(list, AGENT_SORT[sort ?? "needs"]).map((a) => ({
+			id: `a:${enc(address(a))}`,
+			kind: "agent",
+			label: a.name,
+			selector: term("id", a.id),
+			machineId: a.machineId,
+			machine: a.machine,
+			project: a.project,
+			link: null,
+			rollup: null,
+			childCount: 0,
+			agent: row(a),
+		}));
 	if (machineId !== undefined)
 		return sortNodes(
 			[...groupBy(list, (a) => a.project)].map(([p, l]) =>
@@ -612,7 +553,7 @@ function childNodes(
 	);
 }
 
-function hello(): Hello {
+function hello(): W.Hello {
 	return {
 		version: "2.0.0-mock",
 		machineId: LOCAL,
@@ -630,8 +571,8 @@ function hello(): Hello {
 	};
 }
 
-function attention(): AttentionList {
-	const items: AttentionItem[] = agents
+function attention(): W.AttentionList {
+	const items: W.AttentionItem[] = agents
 		.filter((a) => a.status === "needs-you" && !a.softArchived)
 		.sort(
 			(a, b) =>
@@ -691,7 +632,7 @@ function attention(): AttentionList {
 	return { items, total: items.length };
 }
 
-const FACET_KEYS: FacetKey[] = [
+const FACET_KEYS: W.FacetKey[] = [
 	"machine",
 	"project",
 	"harness",
@@ -702,53 +643,38 @@ const FACET_KEYS: FacetKey[] = [
 	"role",
 	"tag",
 ];
-
-function facetValues(r: AgentRow, key: FacetKey): string[] {
-	switch (key) {
-		case "machine":
-			return r.machine ? [r.machine] : [];
-		case "project":
-		case "harness":
-		case "model":
-		case "branch":
-		case "status": {
-			const v = r[key];
-			return v ? [v] : [];
-		}
-		case "pr":
-		case "role":
-			return r.tags
-				.filter((t) => t.startsWith(`${key}:`))
-				.map((t) => t.slice(key.length + 1));
-		case "tag":
-			return r.tags.filter(
-				(t) =>
-					!isAutoTag(t) &&
-					!t.startsWith("pr:") &&
-					!t.startsWith("role:") &&
-					!t.startsWith("needs:"),
-			);
-	}
+function facetValues(r: W.AgentRow, key: W.FacetKey): string[] {
+	if (key === "machine") return r.machine ? [r.machine] : [];
+	if (key === "pr" || key === "role")
+		return r.tags
+			.filter((t) => t.startsWith(`${key}:`))
+			.map((t) => t.slice(key.length + 1));
+	if (key === "tag")
+		return r.tags.filter(
+			(t) =>
+				!isAutoTag(t) &&
+				!t.startsWith("pr:") &&
+				!t.startsWith("role:") &&
+				!t.startsWith("needs:"),
+		);
+	const v = r[key];
+	return v ? [v] : [];
 }
-
-function facetTerm(key: FacetKey, value: string) {
+function facetTerm(key: W.FacetKey, value: string) {
 	if (key !== "tag") return `${key}=${value}`;
-	const colon = value.indexOf(":");
-	return colon > 0
-		? `${value.slice(0, colon)}=${value.slice(colon + 1)}`
-		: value;
+	const c = value.indexOf(":");
+	return c > 0 ? `${value.slice(0, c)}=${value.slice(c + 1)}` : value;
 }
-
 function facets(
-	selectorText: string | null,
-	facet: FacetKey | undefined,
-	needleRaw: string | null,
+	selectorText: string | null | undefined,
+	facet: W.FacetKey | undefined,
+	needleRaw: string | null | undefined,
 	top: number,
-): FacetsResponse {
+): W.FacetsResponse {
 	const selector = parseSelector(selectorText ?? "*");
 	const total = matching(selector).length;
 	const needle = needleRaw?.toLowerCase() ?? "";
-	const one = (key: FacetKey): Facet => {
+	const one = (key: W.FacetKey): W.Facet => {
 		const counts = new Map<string, number>();
 		for (const a of matching(withoutKey(selector, key)))
 			for (const v of new Set(facetValues(row(a), key)))
@@ -766,24 +692,23 @@ function facets(
 			more: Math.max(0, sorted.length - top),
 		};
 	};
-	if (facet) return { total, facet, ...one(facet) };
-	return {
-		total,
-		facets: Object.fromEntries(FACET_KEYS.map((k) => [k, one(k)])) as Record<
-			FacetKey,
-			Facet
-		>,
-	};
+	return facet
+		? { total, facet, ...one(facet) }
+		: {
+				total,
+				facets: Object.fromEntries(
+					FACET_KEYS.map((k) => [k, one(k)]),
+				) as Record<W.FacetKey, W.Facet>,
+			};
 }
 
-function search(text: string, max = 5): SearchResponse {
+function search(text: string, max = 5): W.SearchResponse {
 	const needle = text.trim().toLowerCase();
 	if (!needle) return { machines: [], projects: [], agents: [], tags: [] };
 	const hit = (v: string | null | undefined) =>
 		Boolean(v?.toLowerCase().includes(needle));
-	const byMachine = groupBy(agents, (a) => a.machineId);
 	return {
-		machines: [...byMachine]
+		machines: [...groupBy(agents, (a) => a.machineId)]
 			.filter(([id]) => hit(id))
 			.map(([id, l]) => ({
 				id: machineNodeId(id),
@@ -829,19 +754,16 @@ function search(text: string, max = 5): SearchResponse {
 	};
 }
 
-// ------------------------------------------------------------------ sends
-
 type Step = {
 	at: number;
-	state: ReceiptState;
+	state: W.ReceiptState;
 	detail: string | null;
 	reply?: string;
 };
-
 interface Sent {
-	message: Message;
-	receipts: Map<string, ReceiptRow>;
-	replies: DeliveredMessage[];
+	message: W.Message;
+	receipts: Map<string, W.ReceiptRow>;
+	replies: W.DeliveredMessage[];
 	plan: Map<string, Step[]>;
 }
 const sent = new Map<string, Sent>();
@@ -849,10 +771,8 @@ const tokens = new Map<
 	string,
 	{ key: string; ids: Set<string>; expiresAt: number }
 >();
-
-const wakeOf = (a: MockAgent, priority: Priority): Wake =>
+const wakeOf = (a: MockAgent, priority: W.Priority): W.Wake =>
 	a.wake === "wakes" && priority === "fyi" ? "inbox-only" : a.wake;
-
 const REPLIES = [
 	"on it",
 	"ack — pausing refresh() changes",
@@ -860,13 +780,12 @@ const REPLIES = [
 	"no conflicts here",
 	"will do after the current test run",
 ];
-
 interface SendInput {
 	imageRefs?: string[];
 	to?: string;
 	ids?: string[];
 	body?: string;
-	priority: Priority;
+	priority: W.Priority;
 	expectReply: boolean;
 	dryRun: boolean;
 	resolveToken?: string;
@@ -874,7 +793,6 @@ interface SendInput {
 	clientId?: string;
 	proven?: boolean;
 }
-
 const SEND_KEYS = new Set([
 	"imageRefs",
 	"to",
@@ -904,7 +822,7 @@ function parseSend(raw: unknown): SendInput {
 			throw badRequest(`${k}: expected a boolean`);
 		return Boolean(o[k]);
 	};
-	const priority = (o.priority ?? "normal") as Priority;
+	const priority = (o.priority ?? "normal") as W.Priority;
 	if (!["urgent", "normal", "fyi"].includes(priority))
 		throw badRequest("priority: expected urgent, normal or fyi");
 	if (
@@ -935,7 +853,7 @@ function subagentSend(input: SendInput): SendInput {
 	if (!sub) throw notFound(`no subagent ${subId}`);
 	if (sub.messaging.mode === "direct") return input;
 	if (!input.viaParent || input.ids!.length !== 1)
-		throw new ApiError(409, "subagent_unreachable", sub.messaging.note, {
+		throw err(409, "subagent_unreachable", sub.messaging.note, {
 			parentId: sub.parentId,
 			note: sub.messaging.note,
 		});
@@ -949,13 +867,18 @@ function subagentSend(input: SendInput): SendInput {
 function subagentTarget(id: string): MockAgent | undefined {
 	const sub = subagentById(id);
 	const parent = sub && agentById.get(sub.parentId);
-	if (!sub || !parent || sub.messaging.mode !== "direct") return undefined;
-	return { ...parent, id: sub.id, name: sub.name, status: "busy" };
+	return sub && parent && sub.messaging.mode === "direct"
+		? { ...parent, id: sub.id, name: sub.name, status: "busy" }
+		: undefined;
 }
 
-function dryRun(key: string, targets: MockAgent[], priority: Priority): DryRun {
+function dryRun(
+	key: string,
+	targets: MockAgent[],
+	priority: W.Priority,
+): W.DryRun {
 	const rows = targets.map((a) => ({ ...row(a), wake: wakeOf(a, priority) }));
-	const byMachine = new Map<string, MachineCount>();
+	const byMachine = new Map<string, W.MachineCount>();
 	for (const r of rows) {
 		const m = byMachine.get(r.machineId);
 		if (m) m.count++;
@@ -985,18 +908,18 @@ function dryRun(key: string, targets: MockAgent[], priority: Priority): DryRun {
 	};
 }
 
-function doSend(input: SendInput): DryRun | SendDone {
+function doSend(input: SendInput): W.DryRun | Wire.SendDone {
 	if (input.clientId && !input.dryRun) {
 		const held = sentByClientId.get(input.clientId);
 		if (held) return held;
-		const r = doSendOnce(input) as SendDone;
+		const r = doSendOnce(input) as Wire.SendDone;
 		sentByClientId.set(input.clientId, r);
 		return r;
 	}
 	return doSendOnce(input);
 }
 
-function doSendOnce(input: SendInput): DryRun | SendDone {
+function doSendOnce(input: SendInput): W.DryRun | Wire.SendDone {
 	const ids = input.ids?.length ? [...new Set(input.ids)] : null;
 	const to = input.to?.trim() ?? "";
 	if (!ids && !to) throw badRequest("give `to` (a selector) or `ids`");
@@ -1011,14 +934,14 @@ function doSendOnce(input: SendInput): DryRun | SendDone {
 	);
 	const priority = input.priority;
 	if (input.dryRun) return dryRun(key, targets, priority);
-	if (targets.length === 0)
-		throw new ApiError(
+	if (!targets.length)
+		throw err(
 			404,
 			"no_recipients",
 			ids ? "none of those agents is live" : `no live agent matches "${to}"`,
 		);
 	const conflict = (code: string, message: string) =>
-		new ApiError(409, code, message, { ...dryRun(key, targets, priority) });
+		err(409, code, message, { ...dryRun(key, targets, priority) });
 	if (input.resolveToken) {
 		const token = tokens.get(input.resolveToken);
 		tokens.delete(input.resolveToken);
@@ -1036,16 +959,15 @@ function doSendOnce(input: SendInput): DryRun | SendDone {
 				"drift",
 				`the recipients changed since the dry run (${token.ids.size} → ${targets.length}); confirm again`,
 			);
-	} else if (targets.length > CONFIRM_ABOVE) {
+	} else if (targets.length > CONFIRM_ABOVE)
 		throw conflict(
 			"confirm",
 			`a send to ${targets.length} agents needs a dry run first; confirm with its resolveToken`,
 		);
-	}
 
 	const now = Date.now();
 	const id = `m_${now.toString(36)}${Math.floor(rand() * 0xffffffff).toString(16)}`;
-	const message: Message = {
+	const message: W.Message = {
 		id,
 		threadId: id,
 		fromId: `user:${LOGIN}`,
@@ -1174,30 +1096,33 @@ function doSendOnce(input: SendInput): DryRun | SendDone {
 	};
 }
 
-const RECEIPT_ORDER: Record<ReceiptState, number> = {
-	failed: 0,
-	replied: 1,
-	refused: 2,
-	held: 3,
-	queued: 4,
-	sent: 5,
-	delivered: 6,
-	read: 7,
-	acked: 8,
-	done: 9,
-	nacked: 10,
-	expired: 11,
-	dead: 12,
-	withdrawn: 13,
-	unknown: 14,
-};
+const RECEIPT_STATES = [
+	"failed",
+	"replied",
+	"refused",
+	"held",
+	"queued",
+	"sent",
+	"delivered",
+	"read",
+	"acked",
+	"done",
+	"nacked",
+	"expired",
+	"dead",
+	"withdrawn",
+	"unknown",
+] as const;
+const RECEIPT_ORDER = Object.fromEntries(
+	RECEIPT_STATES.map((s, i) => [s, i]),
+) as Record<W.ReceiptState, number>;
 
 function receiptsOf(
 	s: Sent,
-	q: { state?: ReceiptState; cursor?: string | null; limit?: number } = {},
-): ReceiptsPage {
+	q: { state?: W.ReceiptState; cursor?: string | null; limit?: number } = {},
+): W.ReceiptsPage {
 	const all = [...s.receipts.values()];
-	const totals: ReceiptsPage["totals"] = {};
+	const totals: W.ReceiptsPage["totals"] = {};
 	for (const r of all) totals[r.state] = (totals[r.state] ?? 0) + 1;
 	const items = all
 		.filter((r) => !q.state || r.state === q.state)
@@ -1219,15 +1144,17 @@ function receiptsOf(
 }
 
 function advanceReceipts(now: number) {
-	for (const s of sent.values()) {
-		for (const [agentId, steps] of s.plan) {
+	for (const s of sent.values())
+		for (const [agentId, steps] of s.plan)
 			while (steps.length && steps[0]!.at <= now) {
 				const st = steps.shift()!;
 				const r = s.receipts.get(agentId)!;
-				r.state = st.state;
-				r.detail = st.detail;
-				r.via = st.state === "sent" ? "socket" : r.via;
-				r.updatedAt = now;
+				Object.assign(r, {
+					state: st.state,
+					detail: st.detail,
+					via: st.state === "sent" ? "socket" : r.via,
+					updatedAt: now,
+				});
 				if (st.reply) {
 					r.reply = st.reply;
 					const a = agentById.get(agentId)!;
@@ -1251,89 +1178,6 @@ function advanceReceipts(now: number) {
 					});
 				}
 			}
-		}
-	}
-}
-
-// ------------------------------------------------------------- approvals
-
-const passkeys = new Passkeys(new MemoryPasskeyStore());
-const sessionMeta = new Map<string, string>();
-const userSessions = new UserSessions({
-	passkeys,
-	store: {
-		metaByPrefix: (prefix) =>
-			[...sessionMeta]
-				.filter(([k]) => k.startsWith(prefix))
-				.map(([key, value]) => ({ key, value })),
-		metaSet: (key, value) => {
-			sessionMeta.set(key, value);
-		},
-		metaDelete: (key) => {
-			sessionMeta.delete(key);
-		},
-	},
-});
-
-type MockDevice = Extract<Principal, { kind: "human" }> & {
-	nodeId: string;
-	pulsarNode: boolean;
-};
-function deviceOf(req: Request): MockDevice {
-	const ua = req.headers.get("user-agent") ?? "";
-	const phone = /iPhone|iPad|Android/.test(ua);
-	return {
-		kind: "human",
-		login: LOGIN,
-		name: "You",
-		node: phone ? "iphone" : "studio",
-		nodeId: phone ? "iphone" : "studio",
-		os: phone ? (/Android/.test(ua) ? "android" : "iOS") : "macOS",
-		pulsarNode: !phone,
-	};
-}
-
-function sessionOf(req: Request): UserSessionInfo | null {
-	const token = /^Bearer\s+(\S+)$/i.exec(
-		req.headers.get("authorization") ?? "",
-	)?.[1];
-	return token ? userSessions.check(token, LOGIN, deviceOf(req).nodeId) : null;
-}
-
-function requireSession(req: Request) {
-	if (!sessionOf(req))
-		throw new ApiError(
-			401,
-			"session_required",
-			"prove you're human first (Prove Human, Face ID / Touch ID)",
-		);
-}
-
-const actTarget = (t: { agent?: string }) =>
-	t.agent ? t.agent.slice(t.agent.indexOf("/") + 1) : "machine:";
-
-async function requireActing(
-	req: Request,
-	op: string,
-	target: { agent?: string; machine?: string },
-	params: unknown,
-	assertion: unknown,
-) {
-	const remote = target.agent ? !!splitAddress(target.agent) : !!target.machine;
-	if (!remote) return requireSession(req);
-	if (assertion === undefined)
-		throw new ApiError(
-			401,
-			"session_required",
-			"this action on another machine needs Face ID / Touch ID for that action",
-		);
-	const url = new URL(req.url);
-	await passkeys.verifyAct(
-		LOGIN,
-		{ rpId: url.hostname, origins: [url.origin] },
-		{ op, target: actTarget(target), digest: actDigest(params) },
-		assertion,
-	);
 }
 
 const ERROR_STATUS: Record<string, number> = {
@@ -1349,16 +1193,8 @@ const ERROR_STATUS: Record<string, number> = {
 	too_large: 413,
 	unreachable: 503,
 };
-
-function security(kind: SecurityNotice["kind"], message: string) {
-	broadcastEvent("security", {
-		kind,
-		message,
-		node: "studio",
-		at: Date.now(),
-	});
-}
-
+const security = (kind: W.SecurityNotice["kind"], message: string) =>
+	broadcastEvent("security", { kind, message, node: "studio", at: Date.now() });
 const vapid = generateVapidKeys();
 const pushPrefs = new Map<
 	string,
@@ -1375,56 +1211,50 @@ function findApproval(id: string) {
 	if (!a?.approval) throw notFound(`no approval ${id}`);
 	return { agent: a, approval: a.approval };
 }
-
 const DECISIONS = ["allow-once", "allow-session", "deny", "answer"] as const;
-const pushApproval = (approval: Approval) =>
-	broadcastEvent("approval", { approval });
-
-function binding(
-	approval: Approval,
-	decision: ApprovalDecision,
+const binding = (
+	approval: W.Approval,
+	decision: W.ApprovalDecision,
 	note?: string,
-	answer?: InteractionAnswer | null,
-): ApprovalBinding {
-	return {
-		requestId: approval.requestId,
-		inputHash: approval.inputHash,
-		agentId: approval.agentId,
-		decision,
-		grantHash:
-			decision === "allow-session"
-				? canonicalJson(approval.sessionRules ?? [])
+	answer?: W.InteractionAnswer | null,
+): ApprovalBinding => ({
+	requestId: approval.requestId,
+	inputHash: approval.inputHash,
+	agentId: approval.agentId,
+	decision,
+	grantHash:
+		decision === "allow-session"
+			? canonicalJson(approval.sessionRules ?? [])
+			: "",
+	noteHash:
+		decision === "answer" && answer
+			? answerHash(answer)
+			: decision === "deny" && note
+				? createHash("sha256").update(note.slice(0, 2000)).digest("hex")
 				: "",
-		noteHash:
-			decision === "answer" && answer
-				? answerHash(answer)
-				: decision === "deny" && note
-					? createHash("sha256").update(note.slice(0, 2000)).digest("hex")
-					: "",
-		expiresAt: approval.expiresAt,
-	};
-}
+	expiresAt: approval.expiresAt,
+});
 
 function sessionSigner(
 	req: Request,
-	approval: Approval,
-	decision: ApprovalDecision,
+	approval: W.Approval,
+	decision: W.ApprovalDecision,
 	body: { inputHash?: unknown; sessionRules?: unknown },
 ) {
 	if (approval.requestId.includes("/"))
-		throw new ApiError(
+		throw err(
 			403,
 			"bad_assertion",
 			"a prompt on another machine needs that machine's passkey signature",
 		);
 	if (!sessionOf(req))
-		throw new ApiError(
+		throw err(
 			401,
 			"session_required",
 			"answering needs a passkey session or a passkey signature",
 		);
 	if (body.inputHash !== approval.inputHash)
-		throw new ApiError(
+		throw err(
 			403,
 			"bad_assertion",
 			"the prompt's input differs from the card that was answered",
@@ -1434,15 +1264,13 @@ function sessionSigner(
 		canonicalJson(body.sessionRules ?? null) !==
 			canonicalJson(approval.sessionRules ?? null)
 	)
-		throw new ApiError(
+		throw err(
 			403,
 			"bad_assertion",
 			"the rules differ from the ones the card listed",
 		);
 	return { method: "passkey session" };
 }
-
-// ------------------------------------------------------------------ Hono app
 
 setRoomsRowHelper(row);
 setSseDeps({
@@ -1459,26 +1287,21 @@ setSseDeps({
 });
 
 const app = new Hono().basePath("/api/v1");
-
-app.onError((err) => {
-	if (err instanceof ApiError) return apiError(err);
-	if (err instanceof GitMockError || err instanceof QueueMockError)
-		return json(
-			{ error: { code: err.code, message: err.message } },
-			err.status,
-		);
-	if (err instanceof RpcError)
+app.onError((e) => {
+	if (e instanceof ApiError) return apiError(e);
+	if (e instanceof GitMockError || e instanceof QueueMockError)
+		return json({ error: { code: e.code, message: e.message } }, e.status);
+	if (e instanceof RpcError)
 		return apiError(
-			new ApiError(
-				ERROR_STATUS[err.code] ?? 400,
-				err.code,
-				err.message,
-				(err.data as Record<string, unknown>) ?? {},
+			err(
+				ERROR_STATUS[e.code] ?? 400,
+				e.code,
+				e.message,
+				(e.data as Record<string, unknown>) ?? {},
 			),
 		);
-	return json({ error: { code: "internal", message: err.message } }, 500);
+	return json({ error: { code: "internal", message: e.message } }, 500);
 });
-
 app.notFound(() => apiError(notFound("no such endpoint")));
 
 app.use("*", async (c, next) => {
@@ -1493,16 +1316,10 @@ app.use("*", async (c, next) => {
 						/^\/hitl\/[^/]+\/visual$/.test(subPath))))) ||
 		(c.req.method === "POST" && sameOrigin && subPath === "/client-errors");
 	if (c.req.header("x-pulsar") !== "1" && !exempt)
-		throw new ApiError(
-			403,
-			"missing_header",
-			"API calls need the X-Pulsar: 1 header",
-		);
+		throw err(403, "missing_header", "API calls need the X-Pulsar: 1 header");
 	await next();
 });
-
 mountEarlyBackdoorRoutes(app);
-
 app.use("*", async (c, next) => {
 	const subPath = c.req.path.slice("/api/v1".length);
 	const fault = subPath.startsWith("/__mock/")
@@ -1539,21 +1356,9 @@ app.use("*", async (c, next) => {
 	if (fault?.afterMs) await Bun.sleep(fault.afterMs);
 	if (fault?.failAfter) throw faultError(fault.failAfter);
 });
-
-mountBackdoorRoutes(app, {
-	requireActing,
-	deviceOf,
-	passkeys,
-	userSessions,
-	sessionMeta,
-	pushPrefs,
-	pushApproval,
-	sent,
-});
+mountBackdoorRoutes(app, { pushPrefs, sent });
 
 const buildMockHello = (req: Request) => {
-	const url = new URL(req.url);
-	const rp = { rpId: url.hostname, origins: [url.origin] };
 	const me = deviceOf(req);
 	return {
 		...hello(),
@@ -1562,23 +1367,21 @@ const buildMockHello = (req: Request) => {
 			: {}),
 		you: { login: LOGIN, node: me.node, name: me.name },
 		session: sessionOf(req),
-		canSession: passkeys.has(LOGIN, rp),
+		canSession: passkeys.has(LOGIN, rpOf(req)),
 		persistSession: !me.pulsarNode,
 		...(servedBuild() ? { webBuild: servedBuild() } : {}),
 	};
 };
-
-const treePage = (q: URLSearchParams) =>
+const treePage = (c: Parameters<typeof intParam>[0]) =>
 	page(
 		treeNodes(
-			enumParam(q, "group", ["machines", "projects"] as const) ?? "machines",
-			q.get("filter"),
-			enumParam(q, "sort", TREE_SORTS),
+			enumParam(c, "group", ["machines", "projects"] as const) ?? "machines",
+			c instanceof URLSearchParams ? c.get("filter") : c.req.query("filter"),
+			enumParam(c, "sort", TREE_SORTS),
 		),
-		q.get("cursor"),
-		intParam(q, "limit", 50, 500),
+		c instanceof URLSearchParams ? c.get("cursor") : c.req.query("cursor"),
+		intParam(c, "limit", 50, 500),
 	);
-
 const recentItems = (limit: number) => ({
 	items: sortAgents(
 		agents.filter((a) => a.status !== "offline" && !a.softArchived),
@@ -1589,22 +1392,17 @@ const recentItems = (limit: number) => ({
 });
 
 app.get("/hello", (c) => c.json(buildMockHello(c.req.raw)));
-
-app.get("/bootstrap", (c) => {
-	const q = new URL(c.req.url).searchParams;
-	return c.json({
+app.get("/bootstrap", (c) =>
+	c.json({
 		hello: buildMockHello(c.req.raw),
-		tree: treePage(q),
+		tree: treePage(c),
 		attention: attention(),
 		recent: recentItems(10),
-	});
-});
-
+	}),
+);
 for (const ep of ["options", "verify"] as const) {
 	app.post(`/session/${ep}`, async (c) => {
-		const url = new URL(c.req.url);
-		const rp = { rpId: url.hostname, origins: [url.origin] };
-		const body = (await jsonBody(c.req.raw)) as {
+		const b = (await jsonBody(c.req.raw)) as {
 			device?: string;
 			requestId?: string;
 			assertion?: unknown;
@@ -1612,40 +1410,41 @@ for (const ep of ["options", "verify"] as const) {
 		const me = deviceOf(c.req.raw);
 		return c.json(
 			ep === "options"
-				? await userSessions.options(LOGIN, rp, body.device, me.nodeId)
+				? await userSessions.options(
+						LOGIN,
+						rpOf(c.req.raw),
+						b.device,
+						me.nodeId,
+					)
 				: await userSessions.verify(
 						LOGIN,
-						rp,
-						{ requestId: body.requestId, assertion: body.assertion },
+						rpOf(c.req.raw),
+						{ requestId: b.requestId, assertion: b.assertion },
 						me,
 					),
 		);
 	});
 }
-
 app.get("/sessions", (c) => c.json({ sessions: userSessions.list(LOGIN) }));
 app.post("/sessions/:id/revoke", (c) => {
 	if (!userSessions.revoke(LOGIN, c.req.param("id")))
 		throw notFound("no such session");
 	return c.json({ ok: true });
 });
-
-app.get("/tree", (c) => c.json(treePage(new URL(c.req.url).searchParams)));
-app.get("/tree/:id/children", (c) => {
-	const q = new URL(c.req.url).searchParams;
-	return c.json(
+app.get("/tree", (c) => c.json(treePage(c)));
+app.get("/tree/:id/children", (c) =>
+	c.json(
 		page(
 			childNodes(
 				c.req.param("id"),
-				q.get("filter"),
-				enumParam(q, "sort", TREE_SORTS),
+				c.req.query("filter"),
+				enumParam(c, "sort", TREE_SORTS),
 			),
-			q.get("cursor"),
-			intParam(q, "limit", 100, 1000),
+			c.req.query("cursor"),
+			intParam(c, "limit", 100, 1000),
 		),
-	);
-});
-
+	),
+);
 app.get("/catch-up", (c) =>
 	c.json({
 		requests: attention().items,
@@ -1667,44 +1466,34 @@ app.get("/catch-up", (c) =>
 			})),
 	}),
 );
-
 app.post("/catch-up/read", async (c) => {
 	const { id, at } = (await c.req.json()) as { id: string; at: number };
 	mockRead.set(id, Math.max(at, mockRead.get(id) ?? 0));
 	return c.json({ ok: true });
 });
-
 app.get("/project-overlaps", (c) => c.json({ items: [], skipped: 0 }));
 app.get("/attention", (c) => c.json(attention()));
-app.get("/recent", (c) =>
-	c.json(
-		recentItems(intParam(new URL(c.req.url).searchParams, "limit", 10, 50)),
-	),
-);
-
+app.get("/recent", (c) => c.json(recentItems(intParam(c, "limit", 10, 50))));
 app.get("/agents", (c) => {
-	const q = new URL(c.req.url).searchParams;
-	const sort = enumParam(q, "sort", AGENT_SORTS) ?? "attention";
+	const sort = enumParam(c, "sort", AGENT_SORTS) ?? "attention";
 	const archived =
-		enumParam(q, "archived", ["exclude", "include", "only"] as const) ??
+		enumParam(c, "archived", ["exclude", "include", "only"] as const) ??
 		"exclude";
-	let filtered = matching(q.get("selector"), archived !== "exclude");
+	let filtered = matching(c.req.query("selector"), archived !== "exclude");
 	if (archived === "exclude")
 		filtered = filtered.filter((a) => !a.softArchived);
 	else if (archived === "only")
 		filtered = filtered.filter((a) => !!a.softArchived);
 	const all = sortAgents(filtered, sort);
-	const p = page(all, q.get("cursor"), intParam(q, "limit", 50, 500));
-	const body: AgentsPage = {
+	const p = page(all, c.req.query("cursor"), intParam(c, "limit", 50, 500));
+	return c.json({
 		...p,
 		items: p.items.map(row),
 		machines: new Set(all.map((a) => a.machineId)).size,
 		totals: wakeTotals(all),
-	};
-	return c.json(body);
+	} satisfies W.AgentsPage);
 });
-
-mountLaunchRoutes(app, requireActing, LOCAL);
+mountLaunchRoutes(app, LOCAL);
 
 app.get("/agents/:id/subagents", (c) => {
 	const a = agentOr404(c.req.param("id"));
@@ -1713,25 +1502,22 @@ app.get("/agents/:id/subagents", (c) => {
 	);
 });
 app.get("/subagents/:id", (c) => {
-	const id = c.req.param("id");
-	const sub = subagentById(id);
-	if (!sub) throw notFound(`no subagent ${id}`);
+	const sub = subagentById(c.req.param("id"));
+	if (!sub) throw notFound(`no subagent ${c.req.param("id")}`);
 	return c.json(sub);
 });
 app.get("/agents/:id", (c) => {
-	const id = c.req.param("id");
-	const a = agentOr404(id);
-	if (a.status === "offline") throw notFound(`no agent ${id}`);
+	const a = agentOr404(c.req.param("id"));
+	if (a.status === "offline") throw notFound(`no agent ${c.req.param("id")}`);
 	return c.json(row(a));
 });
-
 app.get("/agents/:id/transcript/images/:imageId", (c) => {
 	const a = agentOr404(c.req.param("id"));
 	const imageId = c.req.param("imageId");
 	const owner = findImage(a, imageId);
 	if (!owner) throw notFound(`no image ${imageId}`);
 	if (imageId.endsWith("#img9"))
-		throw new ApiError(
+		throw err(
 			415,
 			"unsupported_media",
 			"only PNG, JPEG, GIF and WebP images are served",
@@ -1753,7 +1539,6 @@ app.get("/agents/:id/transcript/images/:imageId", (c) => {
 		},
 	});
 });
-
 app.get("/agents/:id/transcript", (c) => {
 	const id = c.req.param("id");
 	if (id.includes("/sub:")) {
@@ -1763,28 +1548,21 @@ app.get("/agents/:id/transcript", (c) => {
 	}
 	const a = agentOr404(id);
 	const held = transcriptHolds.get(a.id);
-	if (held)
+	if (held || !a.hasTranscript)
 		return c.json({
 			events: [],
 			cursor: null,
 			available: false,
-			missing: held,
+			missing: held ?? "unsupported",
 		});
-	if (!a.hasTranscript)
-		return c.json({
-			events: [],
-			cursor: null,
-			available: false,
-			missing: "unsupported",
-		});
-	const m = machineByName.get(a.machineId)!;
-	if (m.link === "asleep" || m.link === "daemon-down")
-		throw new ApiError(504, "unreachable", `${a.machine} is unreachable`, {
+	const link = machineByName.get(a.machineId)?.link;
+	if (link === "asleep" || link === "daemon-down")
+		throw err(504, "unreachable", `${a.machine} is unreachable`, {
 			machine: a.machine,
 		});
 	const cursor = c.req.query("cursor") ?? null;
 	if (cursor !== null && !/^\d+$/.test(cursor))
-		throw new ApiError(400, "bad_cursor", "bad cursor");
+		throw err(400, "bad_cursor", "bad cursor");
 	return c.json(transcriptPage(a, cursor));
 });
 
@@ -1871,13 +1649,11 @@ app.get("/agents/:id/files", (c) => {
 		items: searchFiles(c.req.query("q") ?? ""),
 	});
 });
-
 app.get("/agents/:id/files/tree", (c) => {
 	const id = c.req.param("id");
 	if (!subagentById(id)?.cwd) agentOr404(id);
 	return c.json(mockTree(id, c.req.query("path") ?? ""));
 });
-
 app.get("/agents/:id/files/content", (c) => {
 	const id = c.req.param("id");
 	if (!subagentById(id)?.cwd) agentOr404(id);
@@ -1885,8 +1661,7 @@ app.get("/agents/:id/files/content", (c) => {
 	if (!path) throw badRequest("path: required");
 	if (c.req.query("raw") === "1") {
 		const image = mockImage(path);
-		if (!image)
-			throw new ApiError(415, "unsupported_media", "the file is not an image");
+		if (!image) throw err(415, "unsupported_media", "the file is not an image");
 		return new Response(image as Uint8Array<ArrayBuffer>, {
 			headers: {
 				"Content-Type": "image/png",
@@ -1897,7 +1672,7 @@ app.get("/agents/:id/files/content", (c) => {
 		});
 	}
 	const edited = fileEdits.get(`${id}\0${path}`);
-	if (edited !== undefined && !looksSecret(path)) {
+	if (edited !== undefined && !looksSecret(path))
 		return c.json({
 			agent: id,
 			path,
@@ -1908,36 +1683,34 @@ app.get("/agents/:id/files/content", (c) => {
 			text: edited,
 			hash: sha256(edited),
 		});
-	}
 	const base = mockContent(id, path, c.req.query("reveal") === "1");
-	if (
+	return c.json(
 		base.available &&
-		base.kind === "text" &&
-		!base.truncated &&
-		typeof base.text === "string"
-	)
-		return c.json({ ...base, hash: sha256(base.text) });
-	return c.json(base);
+			base.kind === "text" &&
+			!base.truncated &&
+			typeof base.text === "string"
+			? { ...base, hash: sha256(base.text) }
+			: base,
+	);
 });
-
 app.post("/agents/:id/files/write", async (c) => {
 	const id = c.req.param("id");
 	if (!subagentById(id)?.cwd) agentOr404(id);
-	const params = await actingBody(
-		c.req.raw,
-		"files.write",
-		{ agent: id },
-		requireActing,
-		{
-			params: (p) => {
-				fileWriteParams(p);
-				return p;
+	const p = fileWriteParams(
+		await act(
+			c,
+			"files.write",
+			{ agent: id },
+			{
+				params: (x) => {
+					fileWriteParams(x);
+					return x;
+				},
 			},
-		},
+		),
 	);
-	const p = fileWriteParams(params);
 	if (p.path.split("/").includes(".git") || looksSecret(p.path))
-		throw new ApiError(
+		throw err(
 			403,
 			"forbidden",
 			"Refusing to write to a protected or secret file.",
@@ -1958,24 +1731,18 @@ app.post("/agents/:id/files/write", async (c) => {
 		p.expectedHash !== currentHash &&
 		!p.force
 	)
-		throw new ApiError(
-			409,
-			"conflict",
-			"File changed on disk since you loaded it.",
-		);
+		throw err(409, "conflict", "File changed on disk since you loaded it.");
 	fileEdits.set(key, p.content);
-	const res: FileWriteResult = {
+	return c.json({
 		path: p.path,
 		size: Buffer.byteLength(p.content, "utf8"),
 		hash: sha256(p.content),
 		savedAt: Date.now(),
-	};
-	return c.json(res);
+	} satisfies Wire.FileWriteResult);
 });
 
 const addrAgent = (raw: string) =>
 	agentOr404(raw.includes("/") ? raw.slice(raw.indexOf("/") + 1) : raw);
-
 app.get("/agents/:id/git/review", (c) =>
 	c.json(prReview(addrAgent(c.req.param("id")))),
 );
@@ -1987,17 +1754,15 @@ app.get("/agents/:id/git/review/file", (c) => {
 for (const op of ["comment", "reply", "resolve", "review"] as const) {
 	app.post(`/agents/:id/git/${op}`, async (c) => {
 		const raw = c.req.param("id");
-		const a = addrAgent(raw);
-		const params = await actingBody(
-			c.req.raw,
-			`git.${op}`,
-			{ agent: raw },
-			requireActing,
+		return c.json(
+			prReviewAct(
+				addrAgent(raw),
+				op,
+				await act(c, `git.${op}`, { agent: raw }),
+			),
 		);
-		return c.json(prReviewAct(a, op, params));
 	});
 }
-
 app.get("/agents/:id/git/status", (c) => {
 	const a = addrAgent(c.req.param("id"));
 	return c.json(gitStatus(a, changesSummary(a, "worktree")));
@@ -2008,38 +1773,30 @@ app.get("/agents/:id/git/pr", (c) =>
 app.post("/agents/:id/git/suggest", async (c) => {
 	addrAgent(c.req.param("id"));
 	const body = (await jsonBody(c.req.raw)) as { kind?: unknown } | null;
-	const kind = body?.kind === "pr" ? "pr" : "commit";
 	const llm = mockIntegrationsState.value.llm;
-	const suggested: GitSuggestResult =
-		kind === "pr"
+	const base = {
+		source: llm.configured ? "llm" : "heuristic",
+		...(llm.configured ? { model: llm.model } : {}),
+	} as const;
+	return c.json(
+		(body?.kind === "pr"
 			? {
-					source: llm.configured ? "llm" : "heuristic",
-					...(llm.configured ? { model: llm.model } : {}),
+					...base,
 					title: "Fix token refresh race with logout",
 					body: "## Summary\n- Serialize token refresh with Mutex\n- Prevent stale session writes on logout",
 				}
 			: {
-					source: llm.configured ? "llm" : "heuristic",
-					...(llm.configured
-						? {
-								model: llm.model,
-								message:
-									"fix(auth): serialize token refresh to avoid logout race",
-							}
-						: { message: "Update auth refresh and tests" }),
-				};
-	return c.json(suggested);
+					...base,
+					message: llm.configured
+						? "fix(auth): serialize token refresh to avoid logout race"
+						: "Update auth refresh and tests",
+				}) satisfies Wire.GitSuggestResult,
+	);
 });
-
 app.post("/agents/:id/git/merge", async (c) => {
 	const raw = c.req.param("id");
 	const a = addrAgent(raw);
-	const params = await actingBody(
-		c.req.raw,
-		"git.merge",
-		{ agent: raw },
-		requireActing,
-	);
+	const params = await act(c, "git.merge", { agent: raw });
 	const method =
 		params.method === "merge" ||
 		params.method === "rebase" ||
@@ -2055,35 +1812,29 @@ app.post("/agents/:id/git/merge", async (c) => {
 			"Switch to a feature branch before merging.",
 		);
 	if (prd.pr) gitControl(a, { set: { pr: { ...prd.pr, state: "merged" } } });
-	const res: GitMergeResult = {
+	const target = status.defaultBranch ?? "main";
+	return c.json({
 		ok: true,
 		method,
 		via: "gh",
 		branch: status.branch,
-		target: status.defaultBranch ?? "main",
+		target,
 		prNumber: prd.pr?.number ?? null,
 		branchDeleted: params.deleteBranch !== false,
 		worktreeRemoved: Boolean(params.removeWorktree),
 		message: prd.pr
-			? `Merged PR #${prd.pr.number} (${status.branch} -> ${status.defaultBranch ?? "main"})`
-			: `Merged ${status.branch} -> ${status.defaultBranch ?? "main"}`,
-	};
-	return c.json(res);
+			? `Merged PR #${prd.pr.number} (${status.branch} -> ${target})`
+			: `Merged ${status.branch} -> ${target}`,
+	} satisfies Wire.GitMergeResult);
 });
-
 for (const op of ["commit", "push", "pr"] as const) {
 	app.post(`/agents/:id/git/${op}`, async (c) => {
 		const raw = c.req.param("id");
 		const a = addrAgent(raw);
-		const params = await actingBody(
-			c.req.raw,
-			`git.${op}`,
-			{ agent: raw },
-			requireActing,
-		);
+		const params = await act(c, `git.${op}`, { agent: raw });
 		const s = changesSummary(a, "worktree");
 		if (!s.available)
-			throw new ApiError(
+			throw err(
 				409,
 				"git_refused",
 				"The agent's folder is not a git worktree.",
@@ -2101,11 +1852,10 @@ for (const op of ["commit", "push", "pr"] as const) {
 app.post("/agents/:id/controls/plan", async (c) => {
 	const raw = c.req.param("id");
 	const a = agentOr404(splitAddress(raw)?.localId ?? raw);
-	const { planId } = await actingBody<{ planId?: unknown }>(
-		c.req.raw,
+	const { planId } = await act<{ planId?: unknown }>(
+		c,
 		"agents.plan",
 		{ agent: raw },
-		requireActing,
 		{
 			params: (p) => {
 				if (typeof p.planId !== "string")
@@ -2124,14 +1874,12 @@ app.post("/agents/:id/controls/plan", async (c) => {
 	codexPlans.delete(a.id);
 	return c.json({ agentId: raw, result: "ok", via: "codex-app-server" });
 });
-
 app.get("/agents/:id/modes", (c) => {
 	const path = splitAddress(c.req.param("id"))?.localId ?? c.req.param("id");
 	const a = agentOr404(path);
 	const codexPlan = a.approval?.state !== "pending" && codexPlans.get(path);
 	return c.json({ ...mockModes(a), ...(codexPlan ? { codexPlan } : {}) });
 });
-
 app.get("/agents/:id/commands", (c) => {
 	const raw = c.req.param("id");
 	const path = splitAddress(raw)?.localId ?? raw;
@@ -2152,7 +1900,6 @@ app.get("/agents/:id/commands", (c) => {
 		});
 	return c.json(mockCommands(agentOr404(path)));
 });
-
 for (const ep of ["mode", "command"] as const) {
 	app.post(`/agents/:id/${ep}`, async (c) => {
 		const raw = c.req.param("id");
@@ -2161,11 +1908,10 @@ for (const ep of ["mode", "command"] as const) {
 		const childCommand = child?.canCommands && ep === "command";
 		const a = childCommand ? null : agentOr404(path);
 		const key = ep === "mode" ? "mode" : "line";
-		const params = await actingBody(
-			c.req.raw,
+		const params = await act(
+			c,
 			`agents.${ep}`,
 			{ agent: raw },
-			requireActing,
 			{
 				params: (p) => {
 					if (typeof p[key] !== "string")
@@ -2184,7 +1930,6 @@ for (const ep of ["mode", "command"] as const) {
 		return c.json(ep === "mode" ? mockSetMode(a!, value) : mockRun(a!, value));
 	});
 }
-
 app.post("/agents/:id/yolo", async (c) => {
 	const raw = c.req.param("id");
 	const a = agentOr404(splitAddress(raw)?.localId ?? raw);
@@ -2204,12 +1949,10 @@ app.post("/agents/:id/yolo", async (c) => {
 		);
 	return c.json(mockSetYolo(a, enabled));
 });
-
 app.get("/agents/:id/issue", (c) => {
 	const raw = c.req.param("id");
 	return c.json(issueDetails(addrAgent(raw), raw));
 });
-
 const queueAgent = (raw: string) => {
 	if (!subagentById(raw)) addrAgent(raw);
 	return raw;
@@ -2253,15 +1996,14 @@ app.get("/diagnostics/:id", async (c) => {
 	if (!m) throw notFound("no such machine in the pool");
 	return c.json(m);
 });
-
-app.get("/usage", (c) => {
-	const period = c.req.query("period") ?? "7d";
-	if (!["24h", "7d", "30d", "90d"].includes(period))
-		throw badRequest("period: 24h, 7d, 30d or 90d");
-	return c.json(
-		usageReport(period as UsagePeriod, Number(c.req.query("tz") ?? 0) || 0),
-	);
-});
+app.get("/usage", (c) =>
+	c.json(
+		usageReport(
+			enumParam(c, "period", ["24h", "7d", "30d", "90d"] as const) ?? "7d",
+			Number(c.req.query("tz") ?? 0) || 0,
+		),
+	),
+);
 app.get("/agents/:id/usage", (c) =>
 	c.json(agentUsage(agentOr404(c.req.param("id")))),
 );
@@ -2285,7 +2027,6 @@ app.put("/usage/limits", async (c) => {
 		throw badRequest((e as Error).message);
 	}
 });
-
 app.post("/acting/options", async (c) => {
 	const body = (await jsonBody(c.req.raw)) as {
 		op?: string;
@@ -2294,35 +2035,25 @@ app.post("/acting/options", async (c) => {
 		params?: unknown;
 	};
 	if (!body.op) throw badRequest("op: required");
-	const remote = body.agent ? !!splitAddress(body.agent) : !!body.machine;
-	if (!remote)
+	if (!(body.agent ? !!splitAddress(body.agent) : !!body.machine))
 		throw badRequest(
 			"an action on this machine uses your passkey session; no options needed",
 		);
-	const url = new URL(c.req.url);
 	return c.json(
-		await passkeys.actOptions(
-			LOGIN,
-			{ rpId: url.hostname, origins: [url.origin] },
-			{
-				op: body.op,
-				target: actTarget(body),
-				digest: actDigest(body.params ?? null),
-			},
-		),
+		await passkeys.actOptions(LOGIN, rpOf(c.req.raw), {
+			op: body.op,
+			target: actTarget(body),
+			digest: actDigest(body.params ?? null),
+		}),
 	);
 });
 
-mountObservatoryRoutes(app, requireSession, requireActing);
-mountTerminalRoutes(app, requireActing);
+mountObservatoryRoutes(app);
+mountTerminalRoutes(app);
 
 app.post("/agents/:id/stop", (c) => {
 	if (!has("stop"))
-		throw new ApiError(
-			501,
-			"not_implemented",
-			"stopping agents is not available yet",
-		);
+		throw err(501, "not_implemented", "stopping agents is not available yet");
 	requireSession(c.req.raw);
 	const a = agentOr404(c.req.param("id"));
 	const running = a.status === "busy" || a.status === "needs-you";
@@ -2330,12 +2061,11 @@ app.post("/agents/:id/stop", (c) => {
 		a.status = "idle";
 		a.statusSince = Date.now();
 	}
-	const r: StopResult = {
+	return c.json({
 		agentId: a.id,
 		result: running ? "interrupted" : "not-running",
 		via: "mock",
-	};
-	return c.json(r);
+	} satisfies W.StopResult);
 });
 
 app.get("/push/key", (c) => c.json({ publicKey: vapid.publicKey }));
@@ -2380,34 +2110,25 @@ app.post("/push/settings", async (c) => {
 	});
 });
 
-// Approvals & passkeys
 const requireApprovals = () => {
 	if (!has("approvals"))
-		throw new ApiError(
-			501,
-			"not_implemented",
-			"approvals are not available yet",
-		);
+		throw err(501, "not_implemented", "approvals are not available yet");
 };
 app.post("/passkeys/register/options", async (c) => {
 	requireApprovals();
-	const url = new URL(c.req.url);
 	const body = (await jsonBody(c.req.raw)) as { label?: string };
 	return c.json({
-		options: await passkeys.registrationOptions(
-			LOGIN,
-			{ rpId: url.hostname, origins: [url.origin] },
-			{ label: String(body.label ?? "browser") },
-		),
+		options: await passkeys.registrationOptions(LOGIN, rpOf(c.req.raw), {
+			label: String(body.label ?? "browser"),
+		}),
 	});
 });
 app.post("/passkeys/register/verify", async (c) => {
 	requireApprovals();
-	const url = new URL(c.req.url);
 	const body = (await jsonBody(c.req.raw)) as { response?: unknown };
 	const info = await passkeys.verifyRegistration(
 		LOGIN,
-		{ rpId: url.hostname, origins: [url.origin] },
+		rpOf(c.req.raw),
 		body.response,
 	);
 	security("passkey-added", `New passkey '${info.label}' added on studio`);
@@ -2442,7 +2163,7 @@ async function handleApprovalAction(
 	requireApprovals();
 	const { agent, approval } = findApproval(id);
 	const body = (await jsonBody(req)) as {
-		decision?: ApprovalDecision;
+		decision?: W.ApprovalDecision;
 		note?: string;
 		answer?: unknown;
 		assertion?: unknown;
@@ -2452,14 +2173,14 @@ async function handleApprovalAction(
 	const decision = body.decision;
 	if (!decision || !DECISIONS.includes(decision))
 		throw badRequest("decision: allow-once, allow-session, deny or answer");
-	const isPermission = (approval.kind ?? "permission") === "permission";
-	if (isPermission === (decision === "answer"))
+	const isPerm = (approval.kind ?? "permission") === "permission";
+	if (isPerm === (decision === "answer"))
 		throw badRequest(
-			isPermission
+			isPerm
 				? "a permission prompt takes allow-once, allow-session or deny"
 				: `this ${approval.kind} takes decision "answer"`,
 		);
-	let answer: InteractionAnswer | null = null;
+	let answer: W.InteractionAnswer | null = null;
 	if (decision === "answer" && approval.prompt) {
 		try {
 			answer = cleanAnswer(body.answer, approval.prompt);
@@ -2467,11 +2188,10 @@ async function handleApprovalAction(
 			throw badRequest((e as Error).message);
 		}
 	}
-	const url = new URL(req.url);
-	const rp = { rpId: url.hostname, origins: [url.origin] };
+	const rp = rpOf(req);
 	if (action === "options") {
 		if (approval.outcome)
-			throw new ApiError(409, "decided", approval.outcome, { approval });
+			throw err(409, "decided", approval.outcome, { approval });
 		if (!passkeys.has(LOGIN, rp)) return json({ register: true });
 		return json({
 			options: await passkeys.assertionOptions(
@@ -2493,29 +2213,31 @@ async function handleApprovalAction(
 					body.assertion,
 				);
 	rtTouch(agent);
-	const signer = {
-		method:
-			signed.method === "passkey session" ? signed.method : proverMethod(me.os),
-		device: proverLabel(me) ?? "browser",
-	};
+	const method =
+		signed.method === "passkey session" ? signed.method : proverMethod(me.os);
+	const device = proverLabel(me) ?? "browser";
 	const t = new Date().toLocaleTimeString([], {
 		hour: "2-digit",
 		minute: "2-digit",
 	});
+	const pushApp = (a: W.Approval) =>
+		broadcastEvent("approval", { approval: a });
 	if (answer) {
-		const done: Approval = {
+		const done: W.Approval = {
 			...approval,
 			answer,
 			state: answerApproves(answer, approval.prompt ?? null)
 				? "allowed"
 				: "denied",
-			outcome: `${answerLabel(answer, approval.prompt ?? null)} by You · ${signer.method} on ${signer.device} · ${t}`,
+			outcome: `${answerLabel(answer, approval.prompt ?? null)} by You · ${method} on ${device} · ${t}`,
 		};
-		agent.approval = done;
-		agent.needs = undefined;
-		agent.status = "busy";
-		agent.statusSince = Date.now();
-		pushApproval(done);
+		Object.assign(agent, {
+			approval: done,
+			needs: undefined,
+			status: "busy",
+			statusSince: Date.now(),
+		});
+		pushApp(done);
 		broadcastAttention();
 		return json({ won: true, approval: done });
 	}
@@ -2525,17 +2247,19 @@ async function handleApprovalAction(
 			: decision === "allow-session"
 				? "Allowed for session"
 				: "Allowed once";
-	const done: Approval = {
+	const done: W.Approval = {
 		...approval,
 		state: decision === "deny" ? "denied" : "allowed",
-		outcome: `${what} by You · ${signer.method} on ${signer.device} · ${t}`,
+		outcome: `${what} by You · ${method} on ${device} · ${t}`,
 	};
 	if (agent !== FIX.auth) {
-		agent.status = "busy";
-		agent.needs = undefined;
-		agent.approval = undefined;
-		agent.statusSince = Date.now();
-		pushApproval(done);
+		Object.assign(agent, {
+			status: "busy",
+			needs: undefined,
+			approval: undefined,
+			statusSince: Date.now(),
+		});
+		pushApp(done);
 	}
 	broadcastAttention();
 	return json({ won: true, approval: done });
@@ -2546,17 +2270,16 @@ for (const action of ["options", "decide"] as const)
 		handleApprovalAction(c.req.raw, c.req.param("id"), action),
 	);
 
-app.get("/facets", (c) => {
-	const q = new URL(c.req.url).searchParams;
-	return c.json(
+app.get("/facets", (c) =>
+	c.json(
 		facets(
-			q.get("selector"),
-			enumParam(q, "facet", FACET_KEYS),
-			q.get("q"),
-			intParam(q, "top", 8, 100),
+			c.req.query("selector"),
+			enumParam(c, "facet", FACET_KEYS),
+			c.req.query("q"),
+			intParam(c, "top", 8, 100),
 		),
-	);
-});
+	),
+);
 app.get("/search", (c) => c.json(search(c.req.query("q") ?? "")));
 app.get("/sessions/saved", (c) => c.json({ items: [] }));
 app.get("/search/messages", (c) => {
@@ -2569,7 +2292,7 @@ app.get("/search/messages", (c) => {
 		const a = agentOr404(subagentById(one)?.parentId ?? one);
 		const link = machineByName.get(a.machineId)?.link;
 		if (link === "asleep" || link === "daemon-down")
-			throw new ApiError(504, "unreachable", `${a.machine} is unreachable`, {
+			throw err(504, "unreachable", `${a.machine} is unreachable`, {
 				machine: a.machine,
 			});
 	}
@@ -2584,30 +2307,25 @@ app.get("/search/messages", (c) => {
 		}),
 	);
 });
-
-app.post("/send", async (c) => {
-	const input = subagentSend(parseSend(await jsonBody(c.req.raw)));
-	return c.json(doSend({ ...input, proven: sessionOf(c.req.raw) !== null }));
-});
-
+app.post("/send", async (c) =>
+	c.json(
+		doSend({
+			...subagentSend(parseSend(await jsonBody(c.req.raw))),
+			proven: sessionOf(c.req.raw) !== null,
+		}),
+	),
+);
 app.get("/messages/:id/receipts", (c) => {
-	const id = c.req.param("id");
-	const s = sent.get(id);
-	if (!s) throw notFound(`no message ${id}`);
-	const q = new URL(c.req.url).searchParams;
+	const s = sent.get(c.req.param("id"));
+	if (!s) throw notFound(`no message ${c.req.param("id")}`);
 	return c.json(
 		receiptsOf(s, {
-			state: enumParam(
-				q,
-				"state",
-				Object.keys(RECEIPT_ORDER) as ReceiptState[],
-			),
-			cursor: q.get("cursor"),
-			limit: intParam(q, "limit", 100, 500),
+			state: enumParam(c, "state", RECEIPT_STATES),
+			cursor: c.req.query("cursor"),
+			limit: intParam(c, "limit", 100, 500),
 		}),
 	);
 });
-
 app.put("/subscriptions/:id", async (c) => {
 	const sub = parseSubscription(await jsonBody(c.req.raw));
 	const s = streams.get(c.req.param("id"));
@@ -2618,16 +2336,15 @@ app.put("/subscriptions/:id", async (c) => {
 	setSubscription(s, sub);
 	return c.json({ ok: true });
 });
-
-app.get("/qr", () => {
-	return new Response("<svg xmlns='http://www.w3.org/2000/svg'/>", {
-		headers: { "Content-Type": "image/svg+xml; charset=utf-8" },
-	});
-});
-
-mountFlightDeckRoutes(app, requireActing);
+app.get(
+	"/qr",
+	() =>
+		new Response("<svg xmlns='http://www.w3.org/2000/svg'/>", {
+			headers: { "Content-Type": "image/svg+xml; charset=utf-8" },
+		}),
+);
+mountFlightDeckRoutes(app);
 mountRoomsRoutes(app);
-
 app.get("/events", (c) => openStream(c.req.raw));
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -2637,14 +2354,6 @@ const SECURITY_HEADERS: Record<string, string> = {
 	"X-Frame-Options": "DENY",
 	"Cross-Origin-Opener-Policy": "same-origin",
 };
-
-async function api(req: Request): Promise<Response> {
-	const res = await app.fetch(req);
-	if (!res.headers.has("Cache-Control") || res.status !== 200)
-		res.headers.set("Cache-Control", "no-store");
-	return res;
-}
-
 async function staticFile(req: Request, url: URL): Promise<Response> {
 	const r = await serveStatic(
 		web.root,
@@ -2671,10 +2380,14 @@ const server = Bun.serve({
 	idleTimeout: 0,
 	async fetch(req) {
 		const url = new URL(req.url);
-		const res =
-			url.pathname.startsWith("/api/v1/") || url.pathname === "/api/v1"
-				? await api(req)
-				: await staticFile(req, url);
+		let res: Response;
+		if (url.pathname.startsWith("/api/v1/") || url.pathname === "/api/v1") {
+			res = await app.fetch(req);
+			if (!res.headers.has("Cache-Control") || res.status !== 200)
+				res.headers.set("Cache-Control", "no-store");
+		} else {
+			res = await staticFile(req, url);
+		}
 		const csp = res.headers.get("Content-Security-Policy");
 		for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
 			if (k === "Content-Security-Policy" && csp?.startsWith("sandbox"))
@@ -2688,11 +2401,9 @@ const server = Bun.serve({
 		return res;
 	},
 });
-
 console.log(
 	`pulsar mock: http://${server.hostname}:${server.port} (${machines.length} machines, ${agents.length} agents; features ${FEATURES.join(",")})`,
 );
-
 if (process.env.PULSAR_E2E_PIPE === "1") {
 	process.stdin.on("close", () => process.exit(0));
 	process.stdin.on("end", () => process.exit(0));

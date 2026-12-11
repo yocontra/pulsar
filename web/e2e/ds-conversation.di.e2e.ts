@@ -3,11 +3,6 @@ import { agentId, expect, ready, test } from "./fixtures.ts";
 import { apiGet, isPhone, mockPost, openAgent } from "./helpers.ts";
 import { openContainingWorkGroups } from "./work-groups.ts";
 
-/**
- * The shared conversation (src/session/Transcript.tsx) on one platform:
- * copy, authorship, sans labels with mono targets, highlighted Bash, and a
- * skeleton that leaves the column where the loaded transcript puts it.
- */
 test.describe("conversation", () => {
 	test.afterEach(async ({ request }) => {
 		await mockPost(request, "faults", {});

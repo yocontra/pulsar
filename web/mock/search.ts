@@ -1,15 +1,4 @@
-/**
- * Message search for the mock API (`GET /search/messages`), with the
- * daemon's own rules: the same event filter, query parsing, scoring and
- * snippets (src/search, src/service/message-search.ts), over the mock
- * transcripts. Agents on a machine that is asleep or down are left out and
- * the machine is named in `missing`, like a peer that did not answer.
- */
-import type {
-	AgentRow,
-	MessageHit,
-	MessageSearchResponse,
-} from "../../src/http/wire.ts";
+import type * as W from "../../src/http/wire.ts";
 import { redactSecrets } from "../../src/search/redact.ts";
 import {
 	parseQuery,
@@ -28,13 +17,10 @@ import type { MockAgent } from "./data.ts";
 import { subagentById, subagentTranscript } from "./subagents.ts";
 import { logFor } from "./transcript.ts";
 
-/** Events on the newest page of a mock transcript (`page()`'s default). */
 const NEWEST_PAGE = 150;
 const PER_AGENT = 5;
-
-/** What search keeps of one event, worked out once (replaced events are new objects). */
 interface Indexed {
-	role: MessageHit["role"];
+	role: W.MessageHit["role"];
 	text: string;
 	words: Set<string>;
 }
@@ -53,20 +39,15 @@ function indexed(e: TranscriptEvent): Indexed | null {
 	return out;
 }
 
-/** True when `ws` has every term (the last one as a prefix while typing), like `matches()`. */
-function hasAll(query: Query, ws: Set<string>): boolean {
-	const last = query.terms.length - 1;
-	return query.terms.every(
+const hasAll = (query: Query, ws: Set<string>) =>
+	query.terms.every(
 		(t, i) =>
 			ws.has(t) ||
-			(query.prefix && i === last && [...ws].some((w) => w.startsWith(t))),
+			(query.prefix &&
+				i === query.terms.length - 1 &&
+				[...ws].some((w) => w.startsWith(t))),
 	);
-}
 
-/**
- * Builds every transcript and its words before the server listens, so a
- * search costs set lookups, never minutes of parsing on a loaded machine.
- */
 export function warmSearch(agents: MockAgent[]) {
 	for (const a of agents)
 		if (a.hasTranscript) for (const e of logFor(a).events) indexed(e);
@@ -76,17 +57,16 @@ export function searchMessages(
 	q: string,
 	agents: MockAgent[],
 	opts: {
-		row: (a: MockAgent) => AgentRow;
+		row: (a: MockAgent) => W.AgentRow;
 		unreachable: (a: MockAgent) => boolean;
-		/** The find bar: this agent's hits only, oldest first. */
 		agent?: string;
 	},
-): MessageSearchResponse {
+): W.MessageSearchResponse {
 	const query = parseQuery(q);
 	if (!query) return { q, hits: [], agents: [] };
 	const now = Date.now();
 	const missing = new Set<string>();
-	const found: { hit: MessageHit; agent: MockAgent }[] = [];
+	const found: { hit: W.MessageHit; agent: MockAgent }[] = [];
 	const child = opts.agent ? subagentById(opts.agent) : undefined;
 	for (const a of agents) {
 		if (!(child ? child.hasTranscript : a.hasTranscript)) continue;
@@ -99,12 +79,11 @@ export function searchMessages(
 		const events = child
 			? (subagentTranscript(child.id)?.events ?? [])
 			: logFor(a).events;
-		const mine: { hit: MessageHit; agent: MockAgent }[] = [];
+		const mine: { hit: W.MessageHit; agent: MockAgent }[] = [];
 		events.forEach((e, i) => {
 			const picked = indexed(e);
 			if (!picked || !hasAll(query, picked.words)) return;
-			const text = picked.text;
-			const snip = snippet(query, text);
+			const snip = snippet(query, picked.text);
 			mine.push({
 				agent: a,
 				hit: {
@@ -115,9 +94,12 @@ export function searchMessages(
 					...(e.from ? { from: e.from } : {}),
 					snippet: snip.text,
 					marks: snip.marks,
-					// `page(agent, String(i + 1))` ends with this event.
 					cursor: i >= events.length - NEWEST_PAGE ? null : String(i + 1),
-					score: score(query, { text, ts: e.ts, role: picked.role }, now),
+					score: score(
+						query,
+						{ text: picked.text, ts: e.ts, role: picked.role },
+						now,
+					),
 				},
 			});
 		});
@@ -139,7 +121,7 @@ export function searchMessages(
 		};
 	found.sort((x, y) => y.hit.score - x.hit.score || y.hit.ts - x.hit.ts);
 	const top = found.slice(0, MAX_HITS);
-	const rows = new Map<string, AgentRow>();
+	const rows = new Map<string, W.AgentRow>();
 	for (const { agent } of top)
 		if (!rows.has(agent.id)) rows.set(agent.id, opts.row(agent));
 	return {

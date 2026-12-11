@@ -1,22 +1,4 @@
-/**
- * Mock git actions (src/git-actions.ts): each agent's branch, upstream and
- * PR, and commit / push / PR that change them, with the daemon's guards
- * (a working agent and the default branch need a confirm). apparish-auth
- * has an open PR with a failing check and review comments; omp@apparish
- * has no repo. `/__mock/git` changes an agent's state or makes the next
- * action fail (the e2e tests).
- */
-import type {
-	ChangesSummary,
-	GitCheck,
-	GitCommitResult,
-	GitPr,
-	GitPrDetails,
-	GitPrResult,
-	GitPushResult,
-	GitReviewComment,
-	GitStatus,
-} from "../../src/http/wire.ts";
+import type * as W from "../../src/http/wire.ts";
 import { commitChanges } from "./changes.ts";
 import type { MockAgent } from "./data.ts";
 
@@ -29,7 +11,6 @@ export class GitMockError extends Error {
 		super(message);
 	}
 }
-
 interface MockGit {
 	branch: string | null;
 	upstream: string | null;
@@ -38,32 +19,29 @@ interface MockGit {
 	remote: string | null;
 	github: boolean;
 	gh: "ok" | "missing" | "logged_out";
-	pr: GitPr | null;
-	checks: GitCheck[];
-	review: GitPrDetails["review"];
-	comments: GitReviewComment[];
-	/** The next action of this kind fails with this. */
+	pr: W.GitPr | null;
+	checks: W.GitCheck[];
+	review: W.GitPrDetails["review"];
+	comments: W.GitReviewComment[];
 	fail?: { op: string; code: string; message: string };
-	/** A head counter for commit ids. */
 	commits: number;
 }
-
 const DEFAULT = "main";
+const FIRST_PR = 1500;
+let nextPr = FIRST_PR;
 const state = new Map<string, MockGit>();
 
-function prOf(a: MockAgent, n: string, branch: string): GitPr {
-	return {
-		number: Number(n),
-		url: `${a.repoUrl ?? "https://github.com/acme/app"}/pull/${n}`,
-		title:
-			a.name === "apparish-auth"
-				? "Fix the token refresh race"
-				: `Work on ${branch}`,
-		state: "open",
-		base: DEFAULT,
-		head: branch,
-	};
-}
+const prOf = (a: MockAgent, n: string, branch: string): W.GitPr => ({
+	number: Number(n),
+	url: `${a.repoUrl ?? "https://github.com/acme/app"}/pull/${n}`,
+	title:
+		a.name === "apparish-auth"
+			? "Fix the token refresh race"
+			: `Work on ${branch}`,
+	state: "open",
+	base: DEFAULT,
+	head: branch,
+});
 
 function gitOf(a: MockAgent): MockGit {
 	let g = state.get(a.id);
@@ -120,20 +98,18 @@ function gitOf(a: MockAgent): MockGit {
 				at: "2026-11-19T10:01:00Z",
 			},
 		];
-	} else if (a.name === "codex@apparish") {
-		// Committed, not pushed, no PR: "Push & create PR".
-		g.ahead = 2;
-	} else if (a.pr && branch && branch !== DEFAULT) g.pr = prOf(a, a.pr, branch);
+	} else if (a.name === "codex@apparish") g.ahead = 2;
+	else if (a.pr && branch && branch !== DEFAULT) g.pr = prOf(a, a.pr, branch);
 	state.set(a.id, g);
 	return g;
 }
 
-export function resetGit() {
+export const resetGit = () => {
 	state.clear();
 	nextPr = FIRST_PR;
-}
+};
 
-export function gitStatus(a: MockAgent, s: ChangesSummary): GitStatus {
+export function gitStatus(a: MockAgent, s: W.ChangesSummary): W.GitStatus {
 	if (!s.available)
 		return {
 			agent: a.id,
@@ -182,7 +158,7 @@ export function gitStatus(a: MockAgent, s: ChangesSummary): GitStatus {
 	};
 }
 
-export function gitPrDetails(a: MockAgent): GitPrDetails {
+export function gitPrDetails(a: MockAgent): W.GitPrDetails {
 	const g = gitOf(a);
 	const base = { agent: a.id, checks: [], review: null, comments: [] };
 	if (!g.github) return { ...base, pr: null, reason: "no_github" };
@@ -201,16 +177,13 @@ export function gitPrDetails(a: MockAgent): GitPrDetails {
 	};
 }
 
-const refuse = (message: string) =>
-	new GitMockError(409, "git_refused", message);
-
+const refuse = (m: string) => new GitMockError(409, "git_refused", m);
 function failNext(g: MockGit, op: string) {
 	if (g.fail?.op !== op) return;
 	const f = g.fail;
 	delete g.fail;
 	throw new GitMockError(409, f.code, f.message);
 }
-
 function busyGuard(a: MockAgent, confirmed: unknown) {
 	if (!confirmed && (a.status === "busy" || a.status === "needs-you"))
 		throw new GitMockError(
@@ -222,7 +195,7 @@ function busyGuard(a: MockAgent, confirmed: unknown) {
 
 export function gitCommit(
 	a: MockAgent,
-	s: ChangesSummary,
+	s: W.ChangesSummary,
 	p: {
 		files?: unknown;
 		message?: unknown;
@@ -230,7 +203,7 @@ export function gitCommit(
 		confirmBusy?: unknown;
 		confirmDefault?: unknown;
 	},
-): GitCommitResult {
+): W.GitCommitResult {
 	const g = gitOf(a);
 	if (!Array.isArray(p.files) || p.files.length === 0)
 		throw new GitMockError(400, "bad_request", "files: pick at least one file");
@@ -274,7 +247,7 @@ export function gitCommit(
 export function gitPush(
 	a: MockAgent,
 	p: { confirmBusy?: unknown; confirmDefault?: unknown },
-): GitPushResult {
+): W.GitPushResult {
 	const g = gitOf(a);
 	busyGuard(a, p.confirmBusy);
 	failNext(g, "push");
@@ -306,13 +279,10 @@ export function gitPush(
 	};
 }
 
-const FIRST_PR = 1500;
-let nextPr = FIRST_PR;
-
 export function gitCreatePr(
 	a: MockAgent,
 	p: { title?: unknown; draft?: unknown },
-): GitPrResult {
+): W.GitPrResult {
 	const g = gitOf(a);
 	failNext(g, "pr");
 	if (!g.branch || g.branch === DEFAULT)
@@ -325,9 +295,8 @@ export function gitCreatePr(
 	if (g.pr && (g.pr.state === "open" || g.pr.state === "draft"))
 		return { pr: g.pr, created: false };
 	if (!g.upstream || g.ahead > 0) throw refuse("Push the branch first.");
-	const n = String(nextPr++);
 	g.pr = {
-		...prOf(a, n, g.branch),
+		...prOf(a, String(nextPr++), g.branch),
 		title:
 			typeof p.title === "string" && p.title ? p.title : `Work on ${g.branch}`,
 		state: p.draft ? "draft" : "open",
@@ -338,7 +307,6 @@ export function gitCreatePr(
 	return { pr: g.pr, created: true };
 }
 
-/** `/__mock/git`: `{ agent: name, set?: Partial<MockGit>, fail?: { op, code, message } }`. */
 export function gitControl(
 	a: MockAgent,
 	body: { set?: Partial<MockGit>; fail?: MockGit["fail"] },

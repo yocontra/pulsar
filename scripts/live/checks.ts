@@ -1,70 +1,41 @@
-/**
- * Live checks across two pulsar nodes, run from this Mac:
- *
- *   bun scripts/live/checks.ts [--no-pause]
- *
- * Talks to both nodes' APIs over Tailscale as you (no passkey session), and
- * touches only the fake agents (tag `live-test`) on the remote node; your
- * real agents are only listed. `--no-pause` skips the link-drop test (which
- * runs `docker pause` on the container).
- *
- * `VIA_CONTAINER=<name>` sends every request from inside that container (as
- * user `dev`) instead: for a tailnet this Mac is not on, such as the
- * Headscale rig (scripts/live/headscale.sh). `VIA_CA` names the root the
- * requests trust there.
- */
 import { execFile, execFileSync } from "node:child_process";
 
-const MAC = process.env.MAC_URL;
-const REMOTE = process.env.REMOTE_URL;
+const [MAC, REMOTE] = [process.env.MAC_URL, process.env.REMOTE_URL];
 if (!MAC || !REMOTE) {
-	console.error(
-		"Set MAC_URL and REMOTE_URL (e.g. https://<node>.<tailnet>.ts.net:7337)",
-	);
+	console.error("Set MAC_URL and REMOTE_URL");
 	process.exit(2);
 }
 const REMOTE_MACHINE = process.env.REMOTE_MACHINE ?? "pulsar-meshnode";
 const CONTAINER = process.env.CONTAINER ?? "pulsar-meshnode";
 const FAKE = `machine=${REMOTE_MACHINE} live-test`;
 const pause = !process.argv.includes("--no-pause");
-
 let failed = 0;
-function result(ok: boolean, name: string, detail = "") {
+const result = (ok: boolean, name: string, detail = "") => {
 	if (!ok) failed++;
 	console.log(
 		`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`,
 	);
-}
-
+};
 const VIA = process.env.VIA_CONTAINER;
-/** Runs inside the container: one request from stdin, `{status, text}` out. */
 const VIA_SCRIPT = `let s="";process.stdin.on("data",d=>s+=d).on("end",async()=>{const r=JSON.parse(s);const res=await fetch(r.url,r.init);process.stdout.write(JSON.stringify({status:res.status,text:await res.text()}));});`;
 
-function viaFetch(
-	url: string,
-	init: RequestInit,
-): Promise<{ status: number; text: string }> {
-	return new Promise((resolve, reject) => {
-		const p = execFile(
-			"docker",
-			[
-				"exec",
-				"-i",
-				"-u",
-				"dev",
-				...(process.env.VIA_CA
-					? ["-e", `NODE_EXTRA_CA_CERTS=${process.env.VIA_CA}`]
-					: []),
-				VIA!,
-				"node",
-				"-e",
-				VIA_SCRIPT,
-			],
-			{ maxBuffer: 64 * 1024 * 1024 },
-			(err, stdout) => {
-				if (err) reject(err);
-				else resolve(JSON.parse(stdout) as { status: number; text: string });
-			},
+function viaFetch(url: string, init: RequestInit) {
+	return new Promise<{ status: number; text: string }>((resolve, reject) => {
+		const args = [
+			"exec",
+			"-i",
+			"-u",
+			"dev",
+			...(process.env.VIA_CA
+				? ["-e", `NODE_EXTRA_CA_CERTS=${process.env.VIA_CA}`]
+				: []),
+			VIA!,
+			"node",
+			"-e",
+			VIA_SCRIPT,
+		];
+		const p = execFile("docker", args, { maxBuffer: 64e6 }, (err, out) =>
+			err ? reject(err) : resolve(JSON.parse(out)),
 		);
 		p.stdin?.end(JSON.stringify({ url, init }));
 	});
@@ -73,40 +44,35 @@ function viaFetch(
 async function api<T = Record<string, unknown>>(
 	base: string,
 	path: string,
-	init: { method?: string; body?: unknown } = {},
+	body?: unknown,
 ): Promise<{ status: number; body: T }> {
-	const url = `${base}/api/v1${path}`;
-	const reqInit: RequestInit = {
-		method: init.method ?? "GET",
+	const init: RequestInit = {
+		method: body !== undefined ? "POST" : "GET",
 		headers: {
 			"X-Pulsar": "1",
-			...(init.body !== undefined
-				? { "Content-Type": "application/json" }
-				: {}),
+			...(body !== undefined ? { "Content-Type": "application/json" } : {}),
 		},
-		...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+		...(body !== undefined ? { body: JSON.stringify(body) } : {}),
 	};
 	const res = VIA
-		? await viaFetch(url, reqInit)
-		: await fetch(url, reqInit).then(async (r) => ({
+		? await viaFetch(`${base}/api/v1${path}`, init)
+		: await fetch(`${base}/api/v1${path}`, init).then(async (r) => ({
 				status: r.status,
 				text: await r.text(),
 			}));
-	let body: unknown = res.text;
 	try {
-		body = JSON.parse(res.text);
-	} catch {}
-	return { status: res.status, body: body as T };
+		return { status: res.status, body: JSON.parse(res.text) as T };
+	} catch {
+		return { status: res.status, body: res.text as T };
+	}
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 async function until<T>(
 	what: () => Promise<T | null | undefined | false>,
 	ms: number,
 ): Promise<T | null> {
-	const end = Date.now() + ms;
-	while (Date.now() < end) {
+	for (const end = Date.now() + ms; Date.now() < end; ) {
 		const v = await what();
 		if (v) return v;
 		await sleep(1000);
@@ -114,27 +80,11 @@ async function until<T>(
 	return null;
 }
 
-interface Row {
-	id: string;
-	address: string;
-	name: string;
-	machine?: string;
-	state: string;
-}
-
-async function fakeAgents(base: string): Promise<Row[]> {
-	const r = await api<{ items: Row[] }>(
-		base,
-		`/agents?selector=${encodeURIComponent(FAKE)}&limit=100&sort=name`,
-	);
-	return r.body.items ?? [];
-}
-
-// 1. Both nodes answer and see each other (the remote node may still be linking).
-await until(async () => {
-	const h = await api<{ machines: number }>(MAC, "/hello");
-	return h.body.machines >= 2;
-}, 60_000);
+await until(
+	async () =>
+		(await api<{ machines: number }>(MAC, "/hello")).body.machines >= 2,
+	60_000,
+);
 for (const [label, base] of [
 	["Mac", MAC],
 	["remote", REMOTE],
@@ -159,19 +109,20 @@ for (const [label, base] of [
 	);
 }
 
-// 2. The remote node's fake agents, seen from the Mac.
 const remote = await until(async () => {
-	const rows = await fakeAgents(MAC);
-	return rows.length > 0 ? rows : null;
+	const r = await api<{ items: { id: string; name: string }[] }>(
+		MAC,
+		`/agents?selector=${encodeURIComponent(FAKE)}&limit=100&sort=name`,
+	);
+	return r.body.items?.length ? r.body.items : null;
 }, 30_000);
 result(
 	Boolean(remote),
 	"Mac lists the remote fake agents",
 	`${remote?.length ?? 0}`,
 );
-const by = (name: string) => remote?.find((a) => a.name === name);
-const reviewer = by("reviewer");
-const fixer = by("fixer");
+const reviewer = remote?.find((a) => a.name === "reviewer");
+const fixer = remote?.find((a) => a.name === "fixer");
 if (!reviewer || !fixer) {
 	console.log(
 		"fake agents missing on the remote node; run fake-agents.ts there",
@@ -179,34 +130,32 @@ if (!reviewer || !fixer) {
 	process.exit(1);
 }
 
-// 3. Cross-machine send, receipt and reply.
 const waitReply = (id: string, ms: number) =>
-	until(async () => {
-		const r = await api<{ items: { reply?: string }[] }>(
-			MAC,
-			`/messages/${encodeURIComponent(id)}/receipts`,
-		);
-		return r.body.items?.find((i) => i.reply)?.reply ?? null;
-	}, ms);
+	until(
+		async () =>
+			(
+				await api<{ items: { reply?: string }[] }>(
+					MAC,
+					`/messages/${encodeURIComponent(id)}/receipts`,
+				)
+			).body.items?.find((i) => i.reply)?.reply ?? null,
+		ms,
+	);
 
-async function sendAndWaitReply(body: string, ms: number) {
-	const s = await api<{ message: { id: string } }>(MAC, "/send", {
-		method: "POST",
-		body: { ids: [reviewer!.id], body, expectReply: true },
-	});
-	if (s.status !== 200) return { status: s.status, id: null, reply: null };
-	const id = s.body.message.id;
-	return { status: s.status, id, reply: await waitReply(id, ms) };
-}
-const sent = await sendAndWaitReply(`live check ${Date.now()}`, 30_000);
+const sent = await api<{ message: { id: string } }>(MAC, "/send", {
+	ids: [reviewer.id],
+	body: `live check ${Date.now()}`,
+	expectReply: true,
+});
+const reply =
+	sent.status === 200 ? await waitReply(sent.body.message.id, 30_000) : null;
 result(
-	Boolean(sent.reply?.startsWith("reviewer got:")),
+	Boolean(reply?.startsWith("reviewer got:")),
 	"Mac → remote send: receipt and reply come back",
-	sent.reply ?? `status ${sent.status}`,
+	reply ?? `status ${sent.status}`,
 );
 
-// 4. The remote agent's transcript, read through the Mac.
-const page = await api<{ events: { text: string }[]; available: boolean }>(
+const page = await api<{ events: { text: string }[] }>(
 	MAC,
 	`/agents/${encodeURIComponent(fixer.id)}/transcript`,
 );
@@ -219,11 +168,10 @@ result(
 	`${page.body.events?.length ?? 0} events`,
 );
 
-// 5. Stop without a passkey session is refused.
 const stop = await api<{ error?: { code: string } }>(
 	MAC,
 	`/agents/${encodeURIComponent(reviewer.id)}/stop`,
-	{ method: "POST", body: {} },
+	{},
 );
 result(
 	stop.status === 401 && stop.body.error?.code === "session_required",
@@ -231,14 +179,11 @@ result(
 	`${stop.status} ${stop.body.error?.code ?? ""}`,
 );
 
-// 6. Broadcast dry run to the remote fake agents.
-const dry = await api<{
-	count: number;
-	breakdown: { machine: string; count: number }[];
-}>(MAC, "/send", {
-	method: "POST",
-	body: { to: FAKE, body: "dry", dryRun: true },
-});
+const dry = await api<{ count: number; breakdown: { machine: string }[] }>(
+	MAC,
+	"/send",
+	{ to: FAKE, body: "dry", dryRun: true },
+);
 result(
 	dry.status === 200 &&
 		dry.body.count === remote!.length &&
@@ -247,23 +192,18 @@ result(
 	`${dry.body.count} on ${dry.body.breakdown?.map((b) => b.machine).join(",")}`,
 );
 
-// 7. Link drop: pause the container, send, unpause, the outbox delivers.
 if (pause) {
 	execFileSync("docker", ["pause", CONTAINER]);
 	console.log(`… ${CONTAINER} paused`);
-	let sentWhilePaused: Awaited<ReturnType<typeof sendAndWaitReply>> | null =
-		null;
+	let msgId: string | null = null;
 	try {
 		const s = await api<{
 			message: { id: string };
 			receipts: { state: string; detail: string | null }[];
 		}>(MAC, "/send", {
-			method: "POST",
-			body: {
-				ids: [reviewer.id],
-				body: `while away ${Date.now()}`,
-				expectReply: true,
-			},
+			ids: [reviewer.id],
+			body: `while away ${Date.now()}`,
+			expectReply: true,
 		});
 		const first = s.body.receipts?.[0];
 		result(
@@ -271,22 +211,17 @@ if (pause) {
 			"send while the remote node is away is accepted",
 			`${first?.state ?? s.status} ${first?.detail ?? ""}`,
 		);
-		sentWhilePaused = {
-			status: s.status,
-			id: s.body.message?.id ?? null,
-			reply: null,
-		};
+		msgId = s.body.message?.id ?? null;
 		await sleep(5000);
 	} finally {
 		execFileSync("docker", ["unpause", CONTAINER]);
 		console.log(`… ${CONTAINER} unpaused`);
 	}
-	const id = sentWhilePaused?.id;
-	const reply = id ? await waitReply(id, 120_000) : null;
+	const after = msgId ? await waitReply(msgId, 120_000) : null;
 	result(
-		Boolean(reply),
+		Boolean(after),
 		"after unpause the outbox delivers and the reply comes back",
-		reply ?? "no reply within 120 s",
+		after ?? "no reply within 120 s",
 	);
 }
 

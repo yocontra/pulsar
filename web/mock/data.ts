@@ -1,16 +1,4 @@
-/**
- * Synthetic pool for the mock server: ~200 machines and ~3,000 agents with
- * realistic projects, branches, PRs, models and statuses. Seeded, so every run
- * builds the same pool. Agents marked `fixed` (the studio machine, which the
- * e2e tests and screenshots rely on) are never touched by live mutation.
- */
-import type {
-	AgentLineage,
-	AgentState,
-	Approval,
-	Link,
-	Wake,
-} from "../src/api/types.ts";
+import type * as W from "../src/api/types.ts";
 
 export function rng(seed: number) {
 	let a = seed >>> 0;
@@ -30,17 +18,11 @@ const int = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1));
 export interface MockMachine {
 	id: string;
 	name: string;
-	link: Link;
+	link: W.Link;
 	reason?: string;
-	/** ms since the machine went away (asleep). */
 	awaySince?: number;
 }
 
-/**
- * The mock's own agent record. The server turns it into a wire `AgentRow`
- * (`row()` in server.ts); `id` is the local agent id, `machineId` the
- * machine's name (real ids are UUIDs; names keep node ids readable).
- */
 export interface MockAgent {
 	controlsRevision?: string;
 	id: string;
@@ -53,36 +35,28 @@ export interface MockAgent {
 	branch: string | null;
 	worktree: string | null;
 	pr: string | null;
-	/** The repo's web page, as the daemon reads it off the git remote; null: unknown. */
 	repoUrl: string | null;
 	tags: string[];
-	status: AgentState;
+	status: W.AgentState;
 	needs?: "approval" | "asked" | "terminal";
 	activity: string | null;
 	rollingSummary?: string;
 	lastActive: number;
 	statusSince: number;
-	wake: Wake;
+	wake: W.Wake;
 	hasTranscript: boolean;
 	inbound: "accept" | "hold" | "refuse";
 	reach: "push" | "pull";
 	fixed?: boolean;
-	approval?: Approval;
-	/** Fixture for a broadcast summary whose approval targets a different agent. */
+	approval?: W.Approval;
 	attentionSummaryId?: string;
 	question?: string;
-	/** needs `terminal`: the relayed prompt whose time ran out in the app. */
-	expiredApproval?: Approval;
-	lineage?: AgentLineage;
+	expiredApproval?: W.Approval;
+	lineage?: W.AgentLineage;
 	softArchived?: boolean;
 }
 
 export const NOW0 = Date.now();
-
-/**
- * Repo pages for some projects (GitHub, GitLab with a subgroup, a
- * self-hosted Gitea); the rest have no remote, so their names stay text.
- */
 const REPO_URLS: Record<string, string> = {
 	apparish: "https://github.com/acme/apparish",
 	billing: "https://gitlab.com/acme/platform/billing",
@@ -90,61 +64,11 @@ const REPO_URLS: Record<string, string> = {
 	docs: "https://git.acme.dev/acme/docs",
 	lighthouse: "https://github.com/acme/lighthouse",
 };
-
-const PROJECT_WORDS = [
-	"apparish",
-	"billing",
-	"docs",
-	"pulsar",
-	"lighthouse",
-	"atlas",
-	"ember",
-	"quartz",
-	"harbor",
-	"nimbus",
-	"orchid",
-	"tundra",
-	"falcon",
-	"meridian",
-	"cobalt",
-	"saffron",
-	"juniper",
-	"aurora",
-	"basalt",
-	"cinder",
-	"delta",
-	"fjord",
-	"glacier",
-	"hollow",
-	"ion",
-	"jasper",
-	"kestrel",
-	"lumen",
-	"mosaic",
-	"nova",
-	"onyx",
-	"prairie",
-	"quill",
-	"raven",
-	"sable",
-	"talon",
-	"umbra",
-	"vertex",
-	"willow",
-	"xenon",
-	"yarrow",
-	"zephyr",
-	"acorn",
-	"beacon",
-	"canyon",
-	"drift",
-	"echo",
-	"flint",
-	"grove",
-	"heron",
-];
+const PROJECT_WORDS =
+	"apparish billing docs pulsar lighthouse atlas ember quartz harbor nimbus orchid tundra falcon meridian cobalt saffron juniper aurora basalt cinder delta fjord glacier hollow ion jasper kestrel lumen mosaic nova onyx prairie quill raven sable talon umbra vertex willow xenon yarrow zephyr acorn beacon canyon drift echo flint grove heron".split(
+		" ",
+	);
 const PROJECT_SUFFIX = ["", "", "", "-api", "-web", "-ios", "-infra", "-ml"];
-
 const HARNESSES = [
 	["claude", 0.46],
 	["codex", 0.24],
@@ -152,7 +76,6 @@ const HARNESSES = [
 	["omp", 0.1],
 	["opencode", 0.1],
 ] as const;
-
 const MODELS: Record<string, string[]> = {
 	claude: [
 		"claude-fable-5-2",
@@ -165,35 +88,18 @@ const MODELS: Record<string, string[]> = {
 	omp: ["claude-opus-5-5", "gpt-5.5", "claude-fable-5-2"],
 	opencode: ["claude-sonnet-5", "gpt-5.5", "qwen-4-coder"],
 };
-
 const ACTIVITIES = [
-	"reviewing PR #{pr}",
-	"fixing issue #{issue}",
-	"running the test suite",
-	"refactoring the session module",
-	"writing migration for {thing}",
-	"updating docs for {thing}",
-	"investigating flaky {thing} test",
-	"bumping dependencies",
-	"profiling {thing}",
-	"adding telemetry opt-out to {thing}",
-	"porting {thing} to the new API",
+	..."reviewing PR #{pr}|fixing issue #{issue}|running the test suite|refactoring the session module|writing migration for {thing}|updating docs for {thing}|investigating flaky {thing} test|bumping dependencies|profiling {thing}|adding telemetry opt-out to {thing}|porting {thing} to the new API".split(
+		"|",
+	),
 	null,
 	null,
 ];
-const THINGS = [
-	"auth",
-	"billing",
-	"search",
-	"cache",
-	"uploads",
-	"queue",
-	"router",
-	"settings",
-	"invoices",
-	"webhooks",
-];
-const BRANCH_PREFIX = ["fix", "feat", "chore", "refactor", "perf"];
+const THINGS =
+	"auth billing search cache uploads queue router settings invoices webhooks".split(
+		" ",
+	);
+const BRANCH_PREFIX = "fix feat chore refactor perf".split(" ");
 
 function weighted<T extends string>(
 	table: readonly (readonly [T, number])[],
@@ -205,38 +111,20 @@ function weighted<T extends string>(
 	}
 	return table[0]![0];
 }
-
-function shortId() {
-	return Math.floor(rand() * 0xffffffff)
+const shortId = () =>
+	Math.floor(rand() * 0xffffffff)
 		.toString(16)
 		.padStart(8, "0");
-}
-
-// ---------------------------------------------------------------- machines
 
 const machineNames: string[] = ["studio", "mbp-a", "mbp-b", "desk"];
-const families = [
-	"build",
-	"gpu",
-	"ci",
-	"dev-vm",
-	"edge",
-	"lab",
-	"worker",
-	"rack",
-];
-for (let i = 0; machineNames.length < 200; i++) {
-	const fam = families[i % families.length]!;
-	const n = Math.floor(i / families.length) + 1;
-	machineNames.push(`${fam}-${String(n).padStart(2, "0")}`);
-}
+const families = "build gpu ci dev-vm edge lab worker rack".split(" ");
+for (let i = 0; machineNames.length < 200; i++)
+	machineNames.push(
+		`${families[i % families.length]}-${String(Math.floor(i / families.length) + 1).padStart(2, "0")}`,
+	);
 
 export const machines: MockMachine[] = machineNames.map((name, i) => {
-	const m: MockMachine = {
-		id: name,
-		name,
-		link: "tailnet",
-	};
+	const m: MockMachine = { id: name, name, link: "tailnet" };
 	if (name === "studio") m.link = "local";
 	else if (name === "mbp-b" || (i > 4 && rand() < 0.04)) {
 		m.link = "asleep";
@@ -251,15 +139,10 @@ export const machines: MockMachine[] = machineNames.map((name, i) => {
 	return m;
 });
 export const machineByName = new Map(machines.map((m) => [m.name, m]));
-
-export function machineReason(
-	m: MockMachine,
-	now = Date.now(),
-): string | undefined {
-	if (m.link === "asleep" && m.awaySince)
-		return `asleep ${Math.max(1, Math.round((now - m.awaySince) / 60_000))}m`;
-	return m.reason;
-}
+export const machineReason = (m: MockMachine, now = Date.now()) =>
+	m.link === "asleep" && m.awaySince
+		? `asleep ${Math.max(1, Math.round((now - m.awaySince) / 60_000))}m`
+		: m.reason;
 
 const projects: string[] = [];
 for (const w of PROJECT_WORDS) {
@@ -268,20 +151,17 @@ for (const w of PROJECT_WORDS) {
 	if (s) projects.push(w + s);
 }
 
-// ---------------------------------------------------------------- agents
-
 export const agents: MockAgent[] = [];
 export const agentById = new Map<string, MockAgent>();
 
 function wakeFor(
 	a: Pick<MockAgent, "inbound" | "reach">,
 	m: MockMachine,
-): Wake {
+): W.Wake {
 	if (m.link === "asleep" || m.link === "daemon-down") return "queued";
 	if (a.inbound === "refuse") return "refuses";
 	if (a.inbound === "hold") return "held";
-	if (a.reach === "pull") return "inbox-only";
-	return "wakes";
+	return a.reach === "pull" ? "inbox-only" : "wakes";
 }
 
 let prCounter = 1300;
@@ -305,7 +185,7 @@ export function makeAgent(
 				.replace("{thing}", thing)
 		: null;
 	const offline = m.link === "asleep" || m.link === "daemon-down";
-	const status: AgentState = offline
+	const status: W.AgentState = offline
 		? "offline"
 		: rand() < 0.38
 			? "busy"
@@ -319,13 +199,12 @@ export function makeAgent(
 		rand() < 0.03 ? "hold" : rand() < 0.01 ? "refuse" : "accept";
 	const role =
 		rand() < 0.25 ? pick(["reviewer", "author", "triage", "release"]) : null;
-	const localId = `${harness}:${shortId()}`;
-	const name =
-		over.name ?? `${harness}@${project}${rand() < 0.3 ? `-${int(2, 9)}` : ""}`;
 	const a: MockAgent = {
-		id: localId,
+		id: `${harness}:${shortId()}`,
 		machineId: m.id,
-		name,
+		name:
+			over.name ??
+			`${harness}@${project}${rand() < 0.3 ? `-${int(2, 9)}` : ""}`,
 		harness,
 		model,
 		machine: m.name,
@@ -363,10 +242,17 @@ export function makeAgent(
 	return a;
 }
 
-// Fixed fixtures on studio (the local machine), matching the plan's wireframes.
 const studio = machineByName.get("studio")!;
+const fixAgent = (over: Partial<MockAgent>) =>
+	makeAgent(studio, "apparish", {
+		inbound: "accept",
+		reach: "push",
+		hasTranscript: true,
+		fixed: true,
+		...over,
+	});
 export const FIX = {
-	auth: makeAgent(studio, "apparish", {
+	auth: fixAgent({
 		name: "apparish-auth",
 		harness: "claude",
 		model: "claude-fable-5-2",
@@ -379,13 +265,9 @@ export const FIX = {
 		rollingSummary: "Serialized token refresh behind Mutex; 12 tests passing",
 		lastActive: NOW0 - 12_000,
 		statusSince: NOW0 - 252_000,
-		inbound: "accept",
-		reach: "push",
-		hasTranscript: true,
 		tags: ["workstream:auth", "role:author", "issue:1378"],
-		fixed: true,
 	}),
-	codex: makeAgent(studio, "apparish", {
+	codex: fixAgent({
 		name: "codex@apparish",
 		harness: "codex",
 		model: "gpt-5.5",
@@ -398,13 +280,9 @@ export const FIX = {
 			"Auditing billing webhook idempotency & PR #1402 edge cases",
 		lastActive: NOW0 + 1_000,
 		statusSince: NOW0 - 192_000,
-		inbound: "accept",
-		reach: "push",
-		hasTranscript: true,
 		tags: ["role:reviewer"],
-		fixed: true,
 	}),
-	omp: makeAgent(studio, "apparish", {
+	omp: fixAgent({
 		name: "omp@apparish",
 		harness: "omp",
 		model: "claude-opus-5-5",
@@ -417,13 +295,9 @@ export const FIX = {
 		rollingSummary: "Completed session routing cleanup on main",
 		lastActive: NOW0 - 2_400_000,
 		statusSince: NOW0 - 2_400_000,
-		inbound: "accept",
-		reach: "push",
-		hasTranscript: true,
 		tags: [],
-		fixed: true,
 	}),
-	xss: makeAgent(studio, "apparish", {
+	xss: fixAgent({
 		name: 'xss<img src=x onerror="window.__xss=1">',
 		harness: "claude",
 		model: "claude-sonnet-5",
@@ -434,11 +308,7 @@ export const FIX = {
 		activity: '<b onmouseover="window.__xss=3">bold?</b> & "quotes"',
 		lastActive: NOW0 - 900_000,
 		statusSince: NOW0 - 900_000,
-		inbound: "accept",
-		reach: "push",
-		hasTranscript: true,
 		tags: ["fixture:xss"],
-		fixed: true,
 	}),
 };
 FIX.codex.lineage = {
@@ -447,16 +317,8 @@ FIX.codex.lineage = {
 	kind: "fork",
 };
 
-// The rest of studio (42 agents) and the other machines.
-const studioProjects = [
-	"apparish",
-	"billing",
-	"docs",
-	"pulsar",
-	"lighthouse",
-	"atlas",
-	"ember",
-];
+const studioProjects =
+	"apparish billing docs pulsar lighthouse atlas ember".split(" ");
 while (agents.filter((a) => a.machine === "studio").length < 42) {
 	const project =
 		agents.filter((a) => a.machine === "studio").length < 7
@@ -478,11 +340,8 @@ for (const m of machines) {
 	const nproj = Math.min(count, int(1, 8));
 	const own = new Set<string>();
 	if (rand() < 0.5) own.add("apparish");
-	while (own.size < nproj) {
-		// Zipf-ish: popular projects show up on many machines.
-		const idx = Math.floor(rand() ** 2.2 * projects.length);
-		own.add(projects[idx]!);
-	}
+	while (own.size < nproj)
+		own.add(projects[Math.floor(rand() ** 2.2 * projects.length)]!);
 	const list = [...own];
 	for (let i = 0; i < count; i++)
 		makeAgent(
@@ -492,7 +351,6 @@ for (const m of machines) {
 		);
 }
 
-// A few needs-you items across the pool (~23), plus the fixed approval.
 const QUESTIONS = [
 	"Should I squash the migration commits before pushing?",
 	"Tests pass locally but CI is red on Linux. Rerun or investigate?",
@@ -502,15 +360,12 @@ const QUESTIONS = [
 function addNeeds(a: MockAgent, kind: "approval" | "asked") {
 	a.status = "needs-you";
 	a.needs = kind;
-	if (kind === "approval") {
-		const tool = pick(["Bash", "Bash", "Edit", "Write"]);
-		a.approval = makeApproval(a, tool);
-	} else {
-		a.question = pick(QUESTIONS).replace("{pr}", a.pr ?? "1402");
-	}
+	if (kind === "approval")
+		a.approval = makeApproval(a, pick(["Bash", "Bash", "Edit", "Write"]));
+	else a.question = pick(QUESTIONS).replace("{pr}", a.pr ?? "1402");
 }
 
-export function makeApproval(a: MockAgent, tool: string): Approval {
+export function makeApproval(a: MockAgent, tool: string): W.Approval {
 	const input: Record<string, unknown> =
 		tool === "Bash"
 			? {
@@ -544,12 +399,7 @@ export function makeApproval(a: MockAgent, tool: string): Approval {
 	};
 }
 
-/**
- * An interaction of one kind, shaped like each harness sends it: Claude's
- * AskUserQuestion and ExitPlanMode, Codex's plan picker, an omp/pi extension
- * dialog.
- */
-export function makeInteraction(a: MockAgent, kind: string): Approval {
+export function makeInteraction(a: MockAgent, kind: string): W.Approval {
 	const base = {
 		requestId: `ix_${shortId()}`,
 		agentId: a.id,
@@ -562,196 +412,175 @@ export function makeInteraction(a: MockAgent, kind: string): Approval {
 		state: "pending" as const,
 		sessionRules: null,
 	};
-	switch (kind) {
-		case "codex":
-		case "codex-live": {
-			const questions = [
-				{
-					id: "env",
-					header: "Env",
-					question: "Which environment should I deploy to?",
-					multiSelect: false,
-					options: [{ label: "staging" }, { label: "production" }],
-					allowOther: false,
-				},
-			];
-			return {
-				...base,
+	const askQ = (
+		questions: Array<{
+			question: string;
+			header: string;
+			multiSelect: boolean;
+			options: Array<{ label: string; description?: string }>;
+		}>,
+	): W.Approval => ({
+		...base,
+		kind: "question",
+		tool: "AskUserQuestion",
+		input: { questions },
+		prompt: {
+			kind: "question",
+			questions: questions.map((q) => ({
+				...q,
+				id: q.question,
+				allowOther: true,
+			})),
+		},
+	});
+	if (kind === "codex" || kind === "codex-live")
+		return {
+			...base,
+			kind: "question",
+			...(kind === "codex" ? { readOnly: true as const } : {}),
+			tool: "request_user_input",
+			input: {},
+			prompt: {
 				kind: "question",
-				// A session in Codex's app-server is answered from the app.
-				...(kind === "codex" ? { readOnly: true as const } : {}),
-				tool: "request_user_input",
-				input: {},
-				prompt: { kind: "question", questions },
-			};
-		}
-		case "plan":
-		case "codex-plan":
-		case "codex-plan-with-clear-context": {
-			const codex = kind !== "plan";
-			const input = {
-				plan: "## Fix the token refresh race\n\n1. Serialize `refresh()` behind a lock.\n2. Retry the failed request once with the new token.\n3. Add a test that fires 10 parallel requests with an expired token.\n\n```ts\nawait lock.run(() => refresh());\n```",
-				planFilePath: codex ? null : "~/.claude/plans/fix-token-race.md",
-			};
-			return {
-				...base,
+				questions: [
+					{
+						id: "env",
+						header: "Env",
+						question: "Which environment should I deploy to?",
+						multiSelect: false,
+						options: [{ label: "staging" }, { label: "production" }],
+						allowOther: false,
+					},
+				],
+			},
+		};
+	if (
+		kind === "plan" ||
+		kind === "codex-plan" ||
+		kind === "codex-plan-with-clear-context"
+	) {
+		const codex = kind !== "plan";
+		const input = {
+			plan: "## Fix the token refresh race\n\n1. Serialize `refresh()` behind a lock.\n2. Retry the failed request once with the new token.\n3. Add a test that fires 10 parallel requests with an expired token.\n\n```ts\nawait lock.run(() => refresh());\n```",
+			planFilePath: codex ? null : "~/.claude/plans/fix-token-race.md",
+		};
+		return {
+			...base,
+			kind: "plan",
+			tool: codex ? "plan_review" : "ExitPlanMode",
+			input: codex ? {} : input,
+			prompt: {
 				kind: "plan",
-				tool: codex ? "plan_review" : "ExitPlanMode",
-				input: codex ? {} : input,
-				prompt: {
-					kind: "plan",
-					plan: input.plan,
-					planFile: input.planFilePath,
-					choices: codex
-						? [
-								{
-									id: "approve",
-									label: "Yes, implement this plan",
-									approves: true,
-								},
-								...(kind === "codex-plan-with-clear-context"
-									? [
-											{
-												id: "clear-context",
-												label: "Yes, clear context and implement",
-												approves: true,
-											},
-										]
-									: []),
-								{
-									id: "revise",
-									label: "No, stay in Plan mode",
-									approves: false,
-								},
-							]
-						: [
-								{ id: "approve", label: "Approve plan", approves: true },
-								{
-									id: "keep-planning",
-									label: "Keep planning",
-									approves: false,
-									feedback: true,
-								},
-							],
-				},
-			};
-		}
-		case "confirm":
-			return {
-				...base,
-				kind: "confirm",
-				tool: "ui.confirm",
-				input: {},
-				prompt: {
-					kind: "confirm",
-					title: "Force-push fix-1378?",
-					message: "This rewrites 3 commits on origin.",
-				},
-			};
-		case "select":
-			return {
-				...base,
-				kind: "select",
-				tool: "ui.select",
-				input: {},
-				prompt: {
-					kind: "select",
-					title: "Deploy where?",
-					options: [
-						{ label: "staging" },
-						{ label: "production", description: "needs a change ticket" },
-					],
-				},
-			};
-		case "input":
-			return {
-				...base,
-				kind: "input",
-				tool: "ui.input",
-				input: {},
-				prompt: {
-					kind: "input",
-					title: "Commit message",
-					placeholder: "fix: …",
-				},
-			};
-		case "question-long": {
-			// One long question (a draft to post), as Claude sends a real one.
-			const questions = [
-				{
-					question:
-						'Post this issue to acme/widgets? Title: "Retry loop re-enters catch() until the stack limit". Body: the cause in retry.rs; a note that the recursion is inferred from the code, not reproduced end to end; why no regression test is possible; the proposed fix, bounded to one attempt per error; and an offer to open a PR. Full text: ~/Projects/widgets/drafts/issue-6.md',
-					header: "Issue post",
-					multiSelect: false,
-					options: [
-						{
-							label: "Post as written (Recommended)",
-							description: "The agent posts the issue exactly as drafted.",
-						},
-						{
-							label: "Don't post",
-							description: "Keep the local fix and leave it alone upstream.",
-						},
-					],
-				},
-			];
-			return {
-				...base,
-				kind: "question",
-				tool: "AskUserQuestion",
-				input: { questions },
-				prompt: {
-					kind: "question",
-					questions: questions.map((q) => ({
-						...q,
-						id: q.question,
-						allowOther: true,
-					})),
-				},
-			};
-		}
-		default: {
-			const questions = [
-				{
-					question: "Which auth method should the API use?",
-					header: "Auth method",
-					multiSelect: false,
-					options: [
-						{
-							label: "OAuth",
-							description: "Sign in with the identity provider",
-						},
-						{ label: "API keys", description: "One key per client" },
-					],
-				},
-				{
-					question: "Which environments get it first?",
-					header: "Rollout",
-					multiSelect: true,
-					options: [{ label: "dev" }, { label: "staging" }, { label: "prod" }],
-				},
-			];
-			return {
-				...base,
-				kind: "question",
-				tool: "AskUserQuestion",
-				input: { questions },
-				prompt: {
-					kind: "question",
-					questions: questions.map((q) => ({
-						...q,
-						id: q.question,
-						allowOther: true,
-					})),
-				},
-			};
-		}
+				plan: input.plan,
+				planFile: input.planFilePath,
+				choices: codex
+					? [
+							{
+								id: "approve",
+								label: "Yes, implement this plan",
+								approves: true,
+							},
+							...(kind === "codex-plan-with-clear-context"
+								? [
+										{
+											id: "clear-context",
+											label: "Yes, clear context and implement",
+											approves: true,
+										},
+									]
+								: []),
+							{ id: "revise", label: "No, stay in Plan mode", approves: false },
+						]
+					: [
+							{ id: "approve", label: "Approve plan", approves: true },
+							{
+								id: "keep-planning",
+								label: "Keep planning",
+								approves: false,
+								feedback: true,
+							},
+						],
+			},
+		};
 	}
+	if (kind === "confirm")
+		return {
+			...base,
+			kind: "confirm",
+			tool: "ui.confirm",
+			input: {},
+			prompt: {
+				kind: "confirm",
+				title: "Force-push fix-1378?",
+				message: "This rewrites 3 commits on origin.",
+			},
+		};
+	if (kind === "select")
+		return {
+			...base,
+			kind: "select",
+			tool: "ui.select",
+			input: {},
+			prompt: {
+				kind: "select",
+				title: "Deploy where?",
+				options: [
+					{ label: "staging" },
+					{ label: "production", description: "needs a change ticket" },
+				],
+			},
+		};
+	if (kind === "input")
+		return {
+			...base,
+			kind: "input",
+			tool: "ui.input",
+			input: {},
+			prompt: {
+				kind: "input",
+				title: "Commit message",
+				placeholder: "fix: …",
+			},
+		};
+	if (kind === "question-long")
+		return askQ([
+			{
+				question:
+					'Post this issue to acme/widgets? Title: "Retry loop re-enters catch() until the stack limit". Body: the cause in retry.rs; a note that the recursion is inferred from the code, not reproduced end to end; why no regression test is possible; the proposed fix, bounded to one attempt per error; and an offer to open a PR. Full text: ~/Projects/widgets/drafts/issue-6.md',
+				header: "Issue post",
+				multiSelect: false,
+				options: [
+					{
+						label: "Post as written (Recommended)",
+						description: "The agent posts the issue exactly as drafted.",
+					},
+					{
+						label: "Don't post",
+						description: "Keep the local fix and leave it alone upstream.",
+					},
+				],
+			},
+		]);
+	return askQ([
+		{
+			question: "Which auth method should the API use?",
+			header: "Auth method",
+			multiSelect: false,
+			options: [
+				{ label: "OAuth", description: "Sign in with the identity provider" },
+				{ label: "API keys", description: "One key per client" },
+			],
+		},
+		{
+			question: "Which environments get it first?",
+			header: "Rollout",
+			multiSelect: true,
+			options: [{ label: "dev" }, { label: "staging" }, { label: "prod" }],
+		},
+	]);
 }
 
-/** PULSAR_MOCK_POOL=small: the README screenshots (see the end of this file). */
 export const README_POOL = process.env.PULSAR_MOCK_POOL === "small";
-
 addNeeds(FIX.auth, "approval");
 FIX.auth.approval = {
 	requestId: "apr_fixture1",
@@ -761,7 +590,6 @@ FIX.auth.approval = {
 	state: "pending",
 	sessionRules: [README_POOL ? "Bash(bun run build *)" : "Bash(bun build *)"],
 	tool: "Bash",
-	// The README shots get a plain command; the tests' one hides characters.
 	input: README_POOL
 		? {
 				command: "bun run build && bun test test/auth.test.ts",
@@ -790,84 +618,54 @@ for (let i = 0; i < 21; i++)
 	addNeeds(pick(live), rand() < 0.5 ? "approval" : "asked");
 
 export const projectNames = [...new Set(agents.map((a) => a.project ?? "-"))];
-
-/**
- * Every block a transcript can hold, parsed from synthetic harness logs
- * (web/mock/blocks.ts). Made last so the seeded agents above stay the same.
- */
-export const BLOCKS = makeAgent(studio, "apparish", {
+const idleFix = (m: MockMachine, project: string, over: Partial<MockAgent>) =>
+	makeAgent(m, project, {
+		branch: "main",
+		pr: null,
+		worktree: null,
+		status: "idle",
+		lastActive: NOW0 - 3_600_000,
+		statusSince: NOW0 - 3_600_000,
+		inbound: "accept",
+		reach: "push",
+		hasTranscript: true,
+		fixed: true,
+		...over,
+	});
+export const BLOCKS = idleFix(studio, "apparish", {
 	name: "chat-blocks",
 	harness: "claude",
 	model: "claude-demo-1",
-	branch: "main",
-	pr: null,
-	worktree: null,
-	status: "idle",
 	activity: "showing every chat block",
-	lastActive: NOW0 - 3_600_000,
-	statusSince: NOW0 - 3_600_000,
-	inbound: "accept",
-	reach: "push",
-	hasTranscript: true,
 	tags: ["fixture:blocks"],
-	fixed: true,
 });
-
-/**
- * omp's blocks in an omp agent, so its own tool cards (web/src/harnesses/omp.ts)
- * render. On the last machine, in its own project, so the counts the other tests
- * check (studio, apparish) stay the same.
- */
-export const OMP_BLOCKS = makeAgent(machines.at(-1)!, "demo", {
+export const OMP_BLOCKS = idleFix(machines.at(-1)!, "demo", {
 	name: "omp-blocks",
 	harness: "omp",
 	model: "omp-demo",
-	branch: "main",
-	pr: null,
-	worktree: null,
-	status: "idle",
 	activity: "showing every omp tool card",
-	lastActive: NOW0 - 3_600_000,
-	statusSince: NOW0 - 3_600_000,
-	inbound: "accept",
-	reach: "push",
-	hasTranscript: true,
 	tags: ["fixture:omp-blocks"],
-	fixed: true,
 });
-
-export const ARCHIVED_FIX = makeAgent(studio, "billing", {
+export const ARCHIVED_FIX = idleFix(studio, "billing", {
 	name: "billing-cleanup",
 	harness: "claude",
 	model: "claude-sonnet-5",
 	branch: "chore/cleanup-old-hooks",
-	pr: null,
-	worktree: null,
-	status: "idle",
 	activity: "cleaned deprecated webhook listener",
 	lastActive: NOW0 - 7_200_000,
 	statusSince: NOW0 - 7_200_000,
-	inbound: "accept",
-	reach: "push",
-	hasTranscript: true,
 	tags: ["workstream:billing"],
 	softArchived: true,
-	fixed: true,
 });
 
-/**
- * PULSAR_MOCK_POOL=small keeps only the four named machines (about 80 agents),
- * for README screenshots. Filtered after generation so the seeded pool stays
- * the same.
- */
 if (README_POOL) {
 	const keep = new Set(["studio", "mbp-a", "mbp-b", "desk"]);
 	const prune = <T>(xs: T[], ok: (x: T) => boolean) =>
 		xs.splice(0, xs.length, ...xs.filter(ok));
 	prune(machines, (m) => keep.has(m.name));
 	prune(agents, (a) => keep.has(a.machine));
-	for (const name of [...machineByName.keys()])
-		if (!keep.has(name)) machineByName.delete(name);
+	for (const n of [...machineByName.keys()])
+		if (!keep.has(n)) machineByName.delete(n);
 	for (const [id, a] of [...agentById])
 		if (!keep.has(a.machine)) agentById.delete(id);
 	prune(projectNames, (p) => agents.some((a) => (a.project ?? "-") === p));

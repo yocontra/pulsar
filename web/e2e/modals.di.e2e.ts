@@ -2,18 +2,11 @@ import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { agentId, expect, ready, test } from "./fixtures.ts";
 import { apiGet, isPhone, restoreMock } from "./helpers.ts";
 
-/**
- * Every dialog, sheet and viewer closes the same way: one X in its corner
- * (aria-label "Close"), a click or tap on the backdrop, and Escape on the
- * desktop.
- */
-
 type Way = "x" | "backdrop" | "escape";
-type Open = (page: Page, request: APIRequestContext) => Promise<Locator>;
 type Modal = {
 	name: string;
 	platform?: "desktop" | "phone";
-	open: Open;
+	open: (page: Page, request: APIRequestContext) => Promise<Locator>;
 	noBackdrop?: boolean;
 	after?: (page: Page, way: Way) => Promise<void>;
 };
@@ -24,33 +17,6 @@ const dialog = (page: Page, name: string) =>
 async function openBroadcast(page: Page, selector: string) {
 	await ready(page);
 	await page.goto(`/#/broadcast?s=${encodeURIComponent(selector)}`);
-}
-
-async function builder(page: Page, selector: string) {
-	await openBroadcast(page, selector);
-	await page.getByTestId("match-count").waitFor();
-	await page.getByLabel("Broadcast message").fill("rebase on main");
-}
-
-async function busyAgent(request: APIRequestContext) {
-	const { items } = await apiGet<{ items: { id: string; canStop: boolean }[] }>(
-		request,
-		"/api/v1/agents?selector=status%3Dbusy&limit=100",
-	);
-	const busy = items.find((a) => a.canStop);
-	if (!busy) throw new Error("no stoppable agent in the mock");
-	return busy.id;
-}
-
-async function blocksConversation(
-	page: Page,
-	request: APIRequestContext,
-): Promise<Locator> {
-	const id = await agentId(request, "fixture=blocks");
-	await page.goto(`/#/a/${encodeURIComponent(id)}`);
-	const conv = page.locator(".ds-conv").first();
-	await expect(conv).toBeVisible();
-	return conv;
 }
 
 async function sheet(page: Page) {
@@ -88,23 +54,17 @@ async function hitAt(page: Page, x: number, y: number): Promise<string> {
 			const card = el.shadowRoot?.querySelector(".modal-wrapper");
 			if (card) {
 				const r = card.getBoundingClientRect();
-				const inside =
-					x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-				return inside ? "ion-modal card" : "ion-backdrop";
+				return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+					? "ion-modal card"
+					: "ion-backdrop";
 			}
-			const cls = typeof el.className === "string" ? el.className : "";
-			return `${el.tagName.toLowerCase()} ${cls}`;
+			return `${el.tagName.toLowerCase()} ${typeof el.className === "string" ? el.className : ""}`;
 		},
 		[x, y] as const,
 	);
 }
 
-async function closeBy(
-	page: Page,
-	box: Locator,
-	way: Way,
-	mobile: boolean,
-): Promise<void> {
+async function closeBy(page: Page, box: Locator, way: Way, mobile: boolean) {
 	if (way === "x") {
 		const x = box.getByRole("button", { name: "Close", exact: true });
 		await expect(x, "exactly one close X").toHaveCount(1);
@@ -113,19 +73,19 @@ async function closeBy(
 		if (mobile) {
 			const hit = await x.evaluate((el) => {
 				const a = getComputedStyle(el, "::after");
-				return {
-					w: el.getBoundingClientRect().width - 2 * Number.parseFloat(a.left),
-					h: el.getBoundingClientRect().height - 2 * Number.parseFloat(a.top),
-				};
+				const r = el.getBoundingClientRect();
+				return Math.min(
+					r.width - 2 * Number.parseFloat(a.left),
+					r.height - 2 * Number.parseFloat(a.top),
+				);
 			});
-			expect(Math.min(hit.w, hit.h), "X hit area").toBeGreaterThanOrEqual(44);
+			expect(hit, "X hit area").toBeGreaterThanOrEqual(44);
 			await x.tap();
 		} else await x.click();
 	} else if (way === "escape") {
 		await page.keyboard.press("Escape");
 	} else {
-		const vw = page.viewportSize()!.width;
-		const [x, y] = [mobile ? Math.round(vw / 2) : 6, 6];
+		const [x, y] = [mobile ? Math.round(page.viewportSize()!.width / 2) : 6, 6];
 		expect(await hitAt(page, x, y), "the point is backdrop").toMatch(
 			/ion-backdrop|prove-backdrop|prove-overlay|d-overlay|ds-lightbox-overlay|ds-lightbox-stage/,
 		);
@@ -135,50 +95,57 @@ async function closeBy(
 	await expect(box, `closed by ${way}`).toHaveCount(0);
 }
 
+const blocksThumb = async (
+	page: Page,
+	request: APIRequestContext,
+	sel: string,
+) => {
+	const id = await agentId(request, "fixture=blocks");
+	await page.goto(`/#/a/${encodeURIComponent(id)}`);
+	const conv = page.locator(".ds-conv").first();
+	await expect(conv).toBeVisible();
+	const el = conv.locator(sel).first();
+	await el.scrollIntoViewIfNeeded();
+	if (isPhone()) await el.tap();
+	else await el.click();
+};
+
+const desk = (
+	name: string,
+	title: string,
+	trigger: (page: Page) => Promise<void>,
+): Modal => ({
+	name,
+	platform: "desktop",
+	open: async (page) => {
+		await ready(page);
+		await trigger(page);
+		const d = dialog(page, title);
+		await expect(d).toBeVisible();
+		return d;
+	},
+});
+
 const MODALS: Modal[] = [
-	{
-		name: "palette",
-		platform: "desktop",
-		open: async (page) => {
-			await ready(page);
-			const palette = dialog(page, "Search the pool");
-			await page.keyboard.press("ControlOrMeta+k");
-			await expect(palette).toBeVisible();
-			return palette;
-		},
-	},
-	{
-		name: "settings",
-		platform: "desktop",
-		open: async (page) => {
-			await ready(page);
-			await page.getByRole("button", { name: "Settings" }).first().click();
-			return dialog(page, "Settings");
-		},
-	},
-	{
-		name: "open on phone (QR)",
-		platform: "desktop",
-		open: async (page) => {
-			await ready(page);
-			await page.getByRole("button", { name: /phone/i }).first().click();
-			return dialog(page, "Open on phone");
-		},
-	},
-	{
-		name: "keyboard shortcuts",
-		platform: "desktop",
-		open: async (page) => {
-			await ready(page);
-			await page.keyboard.press("?");
-			return dialog(page, "Keyboard shortcuts");
-		},
-	},
+	desk("palette", "Search the pool", (p) =>
+		p.keyboard.press("ControlOrMeta+k"),
+	),
+	desk("settings", "Settings", (p) =>
+		p.getByRole("button", { name: "Settings" }).first().click(),
+	),
+	desk("open on phone (QR)", "Open on phone", (p) =>
+		p.getByRole("button", { name: /phone/i }).first().click(),
+	),
+	desk("keyboard shortcuts", "Keyboard shortcuts", (p) =>
+		p.keyboard.press("?"),
+	),
 	{
 		name: "broadcast builder",
 		platform: "desktop",
 		open: async (page) => {
-			await builder(page, "*");
+			await openBroadcast(page, "*");
+			await page.getByTestId("match-count").waitFor();
+			await page.getByLabel("Broadcast message").fill("rebase on main");
 			return dialog(page, "Broadcast");
 		},
 	},
@@ -201,9 +168,7 @@ const MODALS: Modal[] = [
 				.getByRole("region", { name: "machine facet" })
 				.getByRole("button", { name: /^All/ })
 				.tap();
-			const picker = page.getByRole("dialog", { name: "Choose machine" });
-			await expect(picker).toBeVisible();
-			return picker;
+			return dialog(page, "Choose machine");
 		},
 		after: async (page, way) => {
 			if (way === "x") {
@@ -213,9 +178,7 @@ const MODALS: Modal[] = [
 			await expect(page.locator("ion-modal")).toHaveCount(0);
 			expect(new URL(page.url()).hash).not.toMatch(/^#\/broadcast/);
 			await broadcastPhone(page);
-			await expect(
-				page.getByRole("dialog", { name: "Choose machine" }),
-			).toHaveCount(0);
+			await expect(dialog(page, "Choose machine")).toHaveCount(0);
 		},
 	},
 	{
@@ -233,7 +196,9 @@ const MODALS: Modal[] = [
 				await page.waitForTimeout(400);
 				return box;
 			}
-			await builder(page, "*");
+			await openBroadcast(page, "*");
+			await page.getByTestId("match-count").waitFor();
+			await page.getByLabel("Broadcast message").fill("rebase on main");
 			await page.getByRole("button", { name: /^Send to \d/ }).click();
 			return page.getByRole("alertdialog", { name: "Confirm broadcast" });
 		},
@@ -241,9 +206,7 @@ const MODALS: Modal[] = [
 			if (isPhone()) {
 				await expect(page.getByTestId("match-count")).toBeVisible();
 				await expect(page.locator("ion-modal.show-modal")).toHaveCount(1);
-			} else {
-				await expect(dialog(page, "Broadcast")).toBeVisible();
-			}
+			} else await expect(dialog(page, "Broadcast")).toBeVisible();
 		},
 	},
 	{
@@ -282,8 +245,11 @@ const MODALS: Modal[] = [
 		name: "confirm stop",
 		platform: "desktop",
 		open: async (page, request) => {
-			const id = await busyAgent(request);
-			await page.goto(`/#/a/${encodeURIComponent(id)}`);
+			const { items } = await apiGet<{
+				items: { id: string; canStop: boolean }[];
+			}>(request, "/api/v1/agents?selector=status%3Dbusy&limit=100");
+			const busy = items.find((a) => a.canStop)!;
+			await page.goto(`/#/a/${encodeURIComponent(busy.id)}`);
 			await page.getByRole("button", { name: "Stop", exact: true }).click();
 			return page.getByRole("alertdialog", { name: "Confirm stop" });
 		},
@@ -321,11 +287,7 @@ const MODALS: Modal[] = [
 	{
 		name: "image viewer",
 		open: async (page, request) => {
-			const conv = await blocksConversation(page, request);
-			const thumb = conv.locator(".ds-thumb").first();
-			await thumb.scrollIntoViewIfNeeded();
-			if (isPhone()) await thumb.tap();
-			else await thumb.click();
+			await blocksThumb(page, request, ".ds-thumb");
 			const box = page.locator(".ds-lightbox");
 			await expect(box.locator("img")).toBeVisible();
 			return box;
@@ -335,11 +297,7 @@ const MODALS: Modal[] = [
 		name: "PDF viewer",
 		noBackdrop: true,
 		open: async (page, request) => {
-			const conv = await blocksConversation(page, request);
-			const doc = conv.locator(".ds-doc").first();
-			await doc.scrollIntoViewIfNeeded();
-			if (isPhone()) await doc.tap();
-			else await doc.click();
+			await blocksThumb(page, request, ".ds-doc");
 			return page.locator(".ds-pdf");
 		},
 	},
@@ -358,10 +316,9 @@ for (const m of MODALS)
 			`${m.platform} only`,
 		);
 		test.setTimeout(60_000);
-		const ways: Way[] = mobile
-			? ["x", "backdrop"]
-			: ["x", "backdrop", "escape"];
-		for (const way of ways) {
+		for (const way of mobile
+			? (["x", "backdrop"] as Way[])
+			: (["x", "backdrop", "escape"] as Way[])) {
 			if (way === "backdrop" && m.noBackdrop && mobile) continue;
 			const box = await m.open(page, request);
 			await expect(box).toBeVisible();
@@ -393,8 +350,7 @@ test("a send in flight: the X, the backdrop and Escape wait for it", async ({
 		release = r;
 	});
 	await page.route("**/api/v1/send", async (route) => {
-		const body = route.request().postDataJSON() as { dryRun?: boolean };
-		if (!body?.dryRun) await held;
+		if (!route.request().postDataJSON()?.dryRun) await held;
 		await route.continue();
 	});
 	if (mobile) {
@@ -417,7 +373,9 @@ test("a send in flight: the X, the backdrop and Escape wait for it", async ({
 		).toBeVisible();
 		return;
 	}
-	await builder(page, "name=apparish-auth");
+	await openBroadcast(page, "name=apparish-auth");
+	await page.getByTestId("match-count").waitFor();
+	await page.getByLabel("Broadcast message").fill("rebase on main");
 	const box = dialog(page, "Broadcast");
 	await page.getByRole("button", { name: /^Send to 1/ }).click();
 	await expect(

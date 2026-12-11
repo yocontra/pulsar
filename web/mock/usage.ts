@@ -1,18 +1,4 @@
-/**
- * Mock token usage (`GET /usage`, `GET /agents/:id/usage`, `PUT /usage/prices`):
- * steady made-up tokens for a few machines, priced with the daemon's own
- * price code, so the page's numbers behave like the real ones.
- */
-import type {
-	AgentUsage,
-	LimitSettings,
-	LimitState,
-	UsageLimits,
-	UsagePeriod,
-	UsagePrice,
-	UsageReport,
-	UsageRow,
-} from "../../src/http/wire.ts";
+import type * as W from "../../src/http/wire.ts";
 import { range } from "../../src/usage/index.ts";
 import {
 	costOf,
@@ -25,31 +11,24 @@ import {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-
-/** Who uses what: machine, harness, model and a daily scale. */
 const SOURCES = [
 	{ machine: "studio", harness: "claude", model: "claude-opus-5-5", scale: 9 },
 	{ machine: "studio", harness: "codex", model: "acme-coder-9", scale: 5 },
 	{ machine: "mbp-a", harness: "claude", model: "claude-sonnet-5-5", scale: 4 },
 	{ machine: "desk", harness: "pi", model: "claude-haiku-5-5", scale: 2 },
-	// A model on desk's own Ollama: the scanner tags it local ($0).
 	{ machine: "desk", harness: "pi", model: "qwen3.8:27b[local]", scale: 1 },
 ];
-/** Machines asked; mbp-b is asleep, as in the mock pool. */
 const MACHINES = [
 	{ id: "studio", name: "studio", error: null },
 	{ id: "mbp-a", name: "mbp-a", error: null },
 	{ id: "mbp-b", name: "mbp-b", error: "mbp-b is asleep" },
 	{ id: "desk", name: "desk", error: null },
 ];
-
 let custom: Record<string, Price> = {};
 let empty = false;
-
-/** Codex on studio reports its weekly limit; the others only a reached one. */
 const defaultLimits = (
 	now = Date.now(),
-): (LimitState & { machine: string })[] => [
+): (W.LimitState & { machine: string })[] => [
 	{
 		machine: "studio",
 		harness: "codex",
@@ -64,18 +43,13 @@ const defaultLimits = (
 	},
 ];
 let limits = defaultLimits();
-/** Every token count times this (`scale`: new session lines arrived). */
 let scale = 1;
-let limitSettings: LimitSettings = { enabled: true, thresholds: [80, 95] };
+let limitSettings: W.LimitSettings = { enabled: true, thresholds: [80, 95] };
 
-/**
- * Test isolation (`POST /__mock/usage`): no usage at all, back to defaults,
- * or other limit readings (`limits`).
- */
 export function mockUsage(o: {
 	empty?: boolean;
 	reset?: boolean;
-	limits?: (LimitState & { machine: string })[];
+	limits?: (W.LimitState & { machine: string })[];
 	scale?: number;
 }) {
 	if (o.reset) {
@@ -90,16 +64,13 @@ export function mockUsage(o: {
 	if (typeof o.scale === "number" && o.scale > 0) scale = o.scale;
 	return { ok: true };
 }
+export const usageLimits = (): W.UsageLimits => ({
+	limits,
+	settings: limitSettings,
+});
 
-/** `GET /usage/limits`. */
-export function usageLimits(): UsageLimits {
-	return { limits, settings: limitSettings };
-}
-
-/** `PUT /usage/limits`: the daemon's checks. */
-export function setLimitSettings(b: Partial<LimitSettings>): UsageLimits {
-	const keys = Object.keys(b);
-	if (keys.some((k) => k !== "enabled" && k !== "thresholds"))
+export function setLimitSettings(b: Partial<W.LimitSettings>): W.UsageLimits {
+	if (Object.keys(b).some((k) => k !== "enabled" && k !== "thresholds"))
 		throw new Error("enabled, thresholds");
 	const next = { ...limitSettings };
 	if (b.enabled !== undefined) {
@@ -121,27 +92,24 @@ export function setLimitSettings(b: Partial<LimitSettings>): UsageLimits {
 	return usageLimits();
 }
 
-/** A repeatable wave: busier on weekdays and in working hours. */
 function amount(seed: number, t: number, hourly: boolean) {
 	const d = new Date(t);
-	const day = d.getUTCDay();
-	const weekday = day === 0 || day === 6 ? 0.4 : 1;
+	const weekday = d.getUTCDay() === 0 || d.getUTCDay() === 6 ? 0.4 : 1;
 	const wave = 0.6 + 0.4 * Math.sin(t / DAY + seed);
 	if (!hourly) return weekday * wave;
 	const h = d.getUTCHours();
 	return (weekday * wave * (h >= 14 && h <= 23 ? 1 : 0.15)) / 10;
 }
 
-export function prices(): UsagePrice[] {
-	return [...priceTable(custom)]
+export const prices = (): W.UsagePrice[] =>
+	[...priceTable(custom)]
 		.filter((entry): entry is [string, Price] => entry[1] !== null)
 		.map(([model, p]) => ({
 			model,
 			...p,
-			source: (custom[model] ? "custom" : "default") as UsagePrice["source"],
+			source: (custom[model] ? "custom" : "default") as W.UsagePrice["source"],
 		}))
 		.sort((a, b) => a.model.localeCompare(b.model));
-}
 
 export function setPrice(model: string, price: Partial<Price> | null) {
 	const key = normalizeModel(model);
@@ -160,14 +128,14 @@ export function setPrice(model: string, price: Partial<Price> | null) {
 }
 
 export function usageReport(
-	period: UsagePeriod,
+	period: W.UsagePeriod,
 	tz: number,
 	now = Date.now(),
-): UsageReport {
+): W.UsageReport {
 	const { from, bucket } = range(period, now, tz);
 	const step = bucket === "hour" ? HOUR : DAY;
 	const table = priceTable(custom);
-	const rows: UsageRow[] = [];
+	const rows: W.UsageRow[] = [];
 	if (!empty)
 		for (const [i, s] of SOURCES.entries())
 			for (let t = from; t <= now; t += step) {
@@ -213,12 +181,11 @@ export function usageReport(
 	};
 }
 
-/** One agent's session: Codex agents report a context window. */
 export function agentUsage(a: {
 	id: string;
 	harness: string;
 	model: string | null;
-}): AgentUsage {
+}): W.AgentUsage {
 	const n = [...a.id].reduce((x, c) => x + c.charCodeAt(0), 0);
 	const tokens = {
 		input: Math.round((2_000 + (n % 50) * 100) * scale),
@@ -230,12 +197,11 @@ export function agentUsage(a: {
 	};
 	const model = a.model ?? "claude-opus-5-5";
 	const p = priceFor(model, priceTable(custom), a.harness);
-	const codex = a.harness.includes("codex");
 	return {
 		agent: a.id,
 		tokens,
 		cost: p ? costOf(tokens, p) : null,
-		context: codex
+		context: a.harness.includes("codex")
 			? { used: 120_000 + (n % 200) * 1000, window: 400_000 }
 			: { used: 90_000, window: null },
 		model,

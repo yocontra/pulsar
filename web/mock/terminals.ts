@@ -1,20 +1,10 @@
 import type { Hono } from "hono";
-import type {
-	TerminalMode,
-	TerminalOpenParams,
-	TerminalSessionInfo,
-} from "../../src/http/wire.ts";
-import {
-	actingBody,
-	agentOr404,
-	badRequest,
-	jsonBody,
-	notFound,
-	type RequireActing,
-} from "./http.ts";
+import type * as W from "../../src/http/wire.ts";
+import { agents } from "./data.ts";
+import { act, agentOr404, badRequest, notFound, optBody } from "./http.ts";
 
 interface MockTerminal {
-	info: TerminalSessionInfo;
+	info: W.TerminalSessionInfo;
 	buffer: string;
 	lineBuf: string;
 	lastWasCr: boolean;
@@ -23,39 +13,35 @@ interface MockTerminal {
 const mockTerminals = new Map<string, MockTerminal>();
 let mockTermSeq = 0;
 
-function emitTerminal(t: MockTerminal, event: string, data: unknown) {
+const emitTerminal = (t: MockTerminal, event: string, data: unknown) => {
 	for (const fn of [...t.listeners]) fn(event, data);
-}
-
-function appendTerminalChunk(t: MockTerminal, chunk: string) {
+};
+const appendTerminalChunk = (t: MockTerminal, chunk: string) => {
 	t.buffer = (t.buffer + chunk).slice(-16384);
 	emitTerminal(t, "data", { chunk });
-}
-
+};
 export function resetMockTerminals() {
 	for (const t of mockTerminals.values()) emitTerminal(t, "close", {});
 	mockTerminals.clear();
 	mockTermSeq = 0;
 }
-
 function terminalOr404(id: string) {
 	const term = mockTerminals.get(id);
 	if (!term) throw notFound("No such terminal session.");
 	return term;
 }
-
 const positiveRound = (v: unknown, dflt: number) =>
 	typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : dflt;
 
-export function mountTerminalRoutes(app: Hono, requireActing: RequireActing) {
+export function mountTerminalRoutes(app: Hono) {
+	void agents;
 	app.post("/agents/:id/terminals", async (c) => {
 		const raw = c.req.param("id");
 		const a = agentOr404(raw);
-		const b = await actingBody<TerminalOpenParams>(
-			c.req.raw,
+		const b = await act<W.TerminalOpenParams>(
+			c,
 			"terminal.open",
 			{ agent: raw },
-			requireActing,
 			{
 				allowEmpty: true,
 				params: (p) => ({
@@ -65,11 +51,9 @@ export function mountTerminalRoutes(app: Hono, requireActing: RequireActing) {
 				}),
 			},
 		);
-		const mode: TerminalMode = b.mode === "attach" ? "attach" : "shell";
-		const cols = positiveRound(b.cols, 80);
-		const rows = positiveRound(b.rows, 24);
+		const mode: W.TerminalMode = b.mode === "attach" ? "attach" : "shell";
 		const id = `term_${Date.now().toString(36)}_${++mockTermSeq}`;
-		const info: TerminalSessionInfo = {
+		const info: W.TerminalSessionInfo = {
 			id,
 			agentId: a.id,
 			agentName: a.name,
@@ -77,8 +61,8 @@ export function mountTerminalRoutes(app: Hono, requireActing: RequireActing) {
 			cwd: a.project ? `/workspace/${a.project}` : "/workspace/repo",
 			mode,
 			tmuxPane: mode === "attach" ? "%1" : null,
-			cols,
-			rows,
+			cols: positiveRound(b.cols, 80),
+			rows: positiveRound(b.rows, 24),
 			createdAt: Date.now(),
 			alive: true,
 			exitCode: null,
@@ -99,7 +83,7 @@ export function mountTerminalRoutes(app: Hono, requireActing: RequireActing) {
 
 	app.get("/terminals/:id/stream", (c) => {
 		const term = terminalOr404(c.req.param("id"));
-		const encoder = new TextEncoder();
+		const enc = new TextEncoder();
 		let ping: ReturnType<typeof setInterval> | undefined;
 		let listener: ((event: string, data: unknown) => void) | undefined;
 		const cleanup = () => {
@@ -118,7 +102,7 @@ export function mountTerminalRoutes(app: Hono, requireActing: RequireActing) {
 				const send = (ev: string, data: unknown) => {
 					try {
 						controller.enqueue(
-							encoder.encode(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`),
+							enc.encode(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`),
 						);
 					} catch {
 						cleanup();
@@ -137,7 +121,7 @@ export function mountTerminalRoutes(app: Hono, requireActing: RequireActing) {
 				}
 				ping = setInterval(() => {
 					try {
-						controller.enqueue(encoder.encode(": keepalive\n\n"));
+						controller.enqueue(enc.encode(": keepalive\n\n"));
 					} catch {
 						cleanup();
 					}
@@ -156,9 +140,7 @@ export function mountTerminalRoutes(app: Hono, requireActing: RequireActing) {
 
 	app.post("/terminals/:id/input", async (c) => {
 		const term = terminalOr404(c.req.param("id"));
-		const b = (await jsonBody(c.req.raw).catch(() => ({}))) as {
-			data?: unknown;
-		};
+		const b = await optBody(c.req.raw);
 		if (typeof b.data !== "string") throw badRequest("data: string required");
 		let out = "";
 		const flushOut = () => {
@@ -189,9 +171,8 @@ export function mountTerminalRoutes(app: Hono, requireActing: RequireActing) {
 					exitShell();
 					break;
 				}
-			} else if (ch === "\x0c") {
-				out += `\u001b[2J\u001b[H$ ${term.lineBuf}`;
-			} else if (ch === "\x7f" || ch === "\b") {
+			} else if (ch === "\x0c") out += `\u001b[2J\u001b[H$ ${term.lineBuf}`;
+			else if (ch === "\x7f" || ch === "\b") {
 				if (term.lineBuf.length > 0) {
 					term.lineBuf = term.lineBuf.slice(0, -1);
 					out += "\b\u001b[K";
@@ -219,10 +200,7 @@ export function mountTerminalRoutes(app: Hono, requireActing: RequireActing) {
 
 	app.post("/terminals/:id/resize", async (c) => {
 		const term = terminalOr404(c.req.param("id"));
-		const b = (await jsonBody(c.req.raw).catch(() => ({}))) as {
-			cols?: unknown;
-			rows?: unknown;
-		};
+		const b = await optBody(c.req.raw);
 		term.info.cols = positiveRound(b.cols, term.info.cols);
 		term.info.rows = positiveRound(b.rows, term.info.rows);
 		return c.json({ ok: true });

@@ -1,47 +1,28 @@
 import type { Hono } from "hono";
-import type {
-	AgentLineage,
-	LaunchHarness,
-	LaunchOptions,
-	LaunchParams,
-	LaunchRefs,
-	LaunchState,
-	LaunchStep,
-} from "../../src/http/wire.ts";
+import type * as W from "../../src/http/wire.ts";
 import { parseLaunchParams } from "../../src/service/launch.ts";
 import { agentById, agents, machineByName, makeAgent } from "./data.ts";
-import {
-	actingBody,
-	badRequest,
-	notFound,
-	type RequireActing,
-	rtAdded,
-} from "./http.ts";
+import { badRequest, notFound, requireActing, rtAdded } from "./http.ts";
 import { broadcastEvent } from "./sse.ts";
 
-/**
- * The mock's launches (features/launch, src/service/launch.ts): the same
- * routes and params checks, with steps on timers instead of tmux.
- */
-
-const HARNESSES: { id: LaunchHarness; label: string }[] = [
-	{ id: "claude", label: "Claude Code" },
-	{ id: "codex", label: "Codex" },
-	{ id: "opencode", label: "OpenCode" },
-	{ id: "pi", label: "pi" },
-	{ id: "omp", label: "omp" },
+const HARNESSES: [W.LaunchHarness, string][] = [
+	["claude", "Claude Code"],
+	["codex", "Codex"],
+	["opencode", "OpenCode"],
+	["pi", "pi"],
+	["omp", "omp"],
 ];
-
-const runs = new Map<string, { state: LaunchState; params: LaunchParams }>();
+const runs = new Map<
+	string,
+	{ state: W.LaunchState; params: W.LaunchParams }
+>();
 const nonces = new Map<string, string>();
 let seq = 0;
 let resumedPid = 40_000;
-
 const baseName = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
-const home = (machine: string) =>
-	machine === "studio" ? "/Users/you" : `/home/${machine}`;
+const home = (m: string) => (m === "studio" ? "/Users/you" : `/home/${m}`);
 
-function options(machine: string): LaunchOptions {
+function options(machine: string): W.LaunchOptions {
 	const h = home(machine);
 	const names = [
 		...new Set(
@@ -54,6 +35,7 @@ function options(machine: string): LaunchOptions {
 		machineId: machine,
 		machine,
 		home: h,
+		checked: true,
 		projects: names.map((name, i) => ({
 			path: `${h}/Projects/${name}`,
 			name,
@@ -61,11 +43,11 @@ function options(machine: string): LaunchOptions {
 				.length,
 			lastSeen: Date.now() - i * 60_000,
 		})),
-		checked: true,
-		harnesses: HARNESSES.map((x) => ({
-			...x,
-			installed: x.id !== "omp",
-			...(x.id === "codex"
+		harnesses: HARNESSES.map(([id, label]) => ({
+			id,
+			label,
+			installed: id !== "omp",
+			...(id === "codex"
 				? {
 						mode: "acp" as const,
 						settings: {
@@ -80,22 +62,21 @@ function options(machine: string): LaunchOptions {
 	};
 }
 
-function refs(cwd: string): LaunchRefs {
-	if (cwd.includes("plain-folder"))
-		return { root: null, current: null, branches: [] };
-	return {
-		root: cwd,
-		current: "main",
-		branches: [
-			{ name: "main", remote: false },
-			{ name: "release/2.0", remote: false },
-			{ name: "fix/flaky-login", remote: false },
-			{ name: "origin/main", remote: true },
-		],
-	};
-}
+const refs = (cwd: string): W.LaunchRefs =>
+	cwd.includes("plain-folder")
+		? { root: null, current: null, branches: [] }
+		: {
+				root: cwd,
+				current: "main",
+				branches: [
+					{ name: "main", remote: false },
+					{ name: "release/2.0", remote: false },
+					{ name: "fix/flaky-login", remote: false },
+					{ name: "origin/main", remote: true },
+				],
+			};
 
-function setState(id: string, patch: Partial<LaunchState>) {
+function setState(id: string, patch: Partial<W.LaunchState>) {
 	const r = runs.get(id);
 	if (!r || r.state.step === "done" || r.state.step === "failed") return;
 	r.state = { ...r.state, ...patch, updatedAt: Date.now() };
@@ -106,78 +87,72 @@ function advance(id: string, stepMs: number) {
 	const r = runs.get(id);
 	if (!r) return;
 	const s = r.state;
-	const next = (step: LaunchStep, patch: Partial<LaunchState> = {}) =>
+	const next = (step: W.LaunchStep, patch: Partial<W.LaunchState> = {}) =>
 		setTimeout(() => {
 			setState(id, { step, ...patch });
 			advance(id, stepMs);
 		}, stepMs);
-	switch (s.step) {
-		case "worktree":
-			return next("starting");
-		case "starting":
-			if (r.params.cwd.includes("auth-required") && !r.params.native)
-				return next("failed", {
-					error:
-						"Managed ACP needs sign-in. Your first message is still in the draft.",
-					nativeFallback: true,
-				});
-			if (
-				(r.params.model && r.params.model !== `${s.machine}-model`) ||
-				(r.params.effort && r.params.effort !== "high")
-			)
-				return next("failed", {
-					error:
-						"The provider refused first-turn settings; your message was not sent.",
-				});
-			if (r.params.cwd.includes("fail"))
-				return next("failed", {
-					error: `${HARNESSES.find((h) => h.id === s.harness)?.label} exited: command not found`,
-				});
-			return next("waiting");
-		case "waiting": {
-			if (r.params.cwd.includes("trust") && !s.detail?.startsWith("answered"))
-				return next("terminal", {
-					detail: "Waiting in the terminal: folder trust",
-				});
-			const m = machineByName.get(s.machine)!;
-			const project = baseName(s.cwd);
-			const parent = r.params.parentAgentId
-				? agentById.get(r.params.parentAgentId)
-				: undefined;
-			const lineage: AgentLineage | undefined = r.params.parentAgentId
-				? {
-						parentId: r.params.parentAgentId,
-						parentName: parent?.name ?? r.params.parentAgentId,
-						kind: r.params.lineageKind ?? "spawn",
-					}
-				: undefined;
-			const a = makeAgent(m, project, {
-				harness: s.harness,
-				...(r.params.resumeSessionId && s.harness === "pi"
-					? { id: `pi:pid:${resumedPid++}` }
-					: {}),
-				name: r.params.name ?? `${s.harness}@${project}`,
-				status: "idle",
-				lastActive: Date.now(),
-				statusSince: Date.now(),
-				branch: s.branch ?? "main",
-				activity: null,
-				pr: null,
-				worktree: null,
-				...(lineage ? { lineage } : {}),
+	if (s.step === "worktree") return next("starting");
+	if (s.step === "starting") {
+		if (r.params.cwd.includes("auth-required") && !r.params.native)
+			return next("failed", {
+				error:
+					"Managed ACP needs sign-in. Your first message is still in the draft.",
+				nativeFallback: true,
 			});
-			rtAdded.add(a);
-			setState(id, { agentId: a.id, detail: null });
-			return next(r.params.prompt ? "sending" : "done");
-		}
-		case "sending":
-			return next("done", { sent: true });
+		if (
+			(r.params.model && r.params.model !== `${s.machine}-model`) ||
+			(r.params.effort && r.params.effort !== "high")
+		)
+			return next("failed", {
+				error:
+					"The provider refused first-turn settings; your message was not sent.",
+			});
+		if (r.params.cwd.includes("fail"))
+			return next("failed", {
+				error: `${HARNESSES.find(([h]) => h === s.harness)?.[1]} exited: command not found`,
+			});
+		return next("waiting");
 	}
+	if (s.step === "waiting") {
+		if (r.params.cwd.includes("trust") && !s.detail?.startsWith("answered"))
+			return next("terminal", {
+				detail: "Waiting in the terminal: folder trust",
+			});
+		const project = baseName(s.cwd);
+		const lineage: W.AgentLineage | undefined = r.params.parentAgentId
+			? {
+					parentId: r.params.parentAgentId,
+					parentName:
+						agentById.get(r.params.parentAgentId)?.name ??
+						r.params.parentAgentId,
+					kind: r.params.lineageKind ?? "spawn",
+				}
+			: undefined;
+		const a = makeAgent(machineByName.get(s.machine)!, project, {
+			harness: s.harness,
+			...(r.params.resumeSessionId && s.harness === "pi"
+				? { id: `pi:pid:${resumedPid++}` }
+				: {}),
+			name: r.params.name ?? `${s.harness}@${project}`,
+			status: "idle",
+			lastActive: Date.now(),
+			statusSince: Date.now(),
+			branch: s.branch ?? "main",
+			activity: null,
+			pr: null,
+			worktree: null,
+			...(lineage ? { lineage } : {}),
+		});
+		rtAdded.add(a);
+		setState(id, { agentId: a.id, detail: null });
+		return next(r.params.prompt ? "sending" : "done");
+	}
+	if (s.step === "sending") return next("done", { sent: true });
 }
 
 export function mountLaunchRoutes(
 	app: Hono,
-	requireActing: RequireActing,
 	local: string,
 	stepMs = Number(process.env.PULSAR_MOCK_LAUNCH_MS ?? 600),
 ) {
@@ -186,7 +161,6 @@ export function mountLaunchRoutes(
 		if (!machineByName.get(name)) throw notFound(`no machine ${m}`);
 		return name;
 	};
-
 	app.get("/launch/env-files", (c) => {
 		const cwd = c.req.query("cwd") ?? "";
 		return c.json({
@@ -194,30 +168,26 @@ export function mountLaunchRoutes(
 				!cwd || cwd.includes("plain-folder") ? [] : [".env", ".env.local"],
 		});
 	});
-
 	app.get("/machines/:m/projects", (c) =>
 		c.json(options(machineOf(c.req.param("m")))),
 	);
-
 	app.get("/machines/:m/refs", (c) => {
 		machineOf(c.req.param("m"));
 		const cwd = c.req.query("cwd");
 		if (!cwd) throw badRequest("cwd: required");
 		return c.json(refs(cwd));
 	});
-
 	app.get("/launches/receipt", (c) => {
 		const id = nonces.get(c.req.query("nonce") ?? "");
 		return c.json({ launch: (id && runs.get(id)?.state) || null });
 	});
-
 	app.get("/launches/*", (c) => {
-		const id = decodeURIComponent(c.req.path.slice("/api/v1/launches/".length));
-		const r = runs.get(id);
+		const r = runs.get(
+			decodeURIComponent(c.req.path.slice("/api/v1/launches/".length)),
+		);
 		if (!r) throw notFound("no such launch");
 		return c.json(r.state);
 	});
-
 	app.post("/__mock/launch/answer", (c) => {
 		for (const r of runs.values())
 			if (r.state.step === "terminal") {
@@ -226,7 +196,6 @@ export function mountLaunchRoutes(
 			}
 		return c.json({ ok: true });
 	});
-
 	app.post("/agents/launch", async (c) => {
 		const body = (await c.req.json().catch(() => null)) as {
 			machine?: string;
@@ -243,8 +212,6 @@ export function mountLaunchRoutes(
 			body.params ?? null,
 			body.assertion,
 		);
-		// Acting check passes before validating params if using actingBody; handle explicitly above.
-		void actingBody;
 		const p = parseLaunchParams(body.params);
 		const held = nonces.get(p.nonce);
 		if (held && runs.has(held)) return c.json(runs.get(held)!.state);
@@ -258,7 +225,7 @@ export function mountLaunchRoutes(
 				? (p.branch ?? `pulsar/${p.harness}-${localId}`)
 				: null;
 		const now = Date.now();
-		const state: LaunchState = {
+		const state: W.LaunchState = {
 			id,
 			machineId: machine,
 			machine,

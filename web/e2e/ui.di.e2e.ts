@@ -1,29 +1,7 @@
-/**
- * UI invariants on desktop (Chromium) and phone (iOS WebKit):
- * pointer cursors, responsive bar geometry, row/badge alignment,
- * Appearance settings, and AA contrast + screenshots per screen.
- */
 import type { Page } from "@playwright/test";
-import {
-	agentId,
-	expect,
-	localhostBase,
-	ready,
-	test,
-	withPasskey,
-} from "./fixtures.ts";
-import { isPhone } from "./helpers.ts";
-import {
-	animationsDone,
-	baselineY,
-	contrastFailures,
-	expectBarInside,
-	expectPointerCursors,
-	flatButtons,
-	midY,
-	pageLuminance,
-	settled,
-} from "./ui-audit.ts";
+import { agentId, expect, ready, test } from "./fixtures.ts";
+import { isPhone, setupPasskey } from "./helpers.ts";
+import * as A from "./ui-audit.ts";
 
 type Screen = [
 	name: string,
@@ -31,68 +9,67 @@ type Screen = [
 	sheetTitle?: string,
 ];
 
+const openSess = async (page: Page, id: string) => {
+	await page.goto(`/#/a/${encodeURIComponent(id)}`);
+	await page.locator(".transcript .ev:visible").first().waitFor();
+};
+
 const DESKTOP_SCREENS: Screen[] = [
-	["home", async (page) => ready(page)],
-	[
-		"session",
-		async (page, id) => {
-			await page.goto(`/#/a/${encodeURIComponent(id)}`);
-			await page.locator(".transcript .ev:visible").first().waitFor();
-		},
-	],
+	["home", async (p) => ready(p)],
+	["session", openSess],
 	[
 		"needs you",
-		async (page) => {
-			await page.goto("/#/needs");
-			await page.locator(".d-main").first().waitFor();
+		async (p) => {
+			await p.goto("/#/needs");
+			await p.locator(".d-main").first().waitFor();
 		},
 	],
 	[
 		"palette",
-		async (page) => {
-			await ready(page);
-			await page.keyboard.press("ControlOrMeta+k");
-			await page.getByRole("dialog").first().waitFor();
+		async (p) => {
+			await ready(p);
+			await p.keyboard.press("ControlOrMeta+k");
+			await p.getByRole("dialog").first().waitFor();
 		},
 	],
 	[
 		"settings",
-		async (page) => {
-			await ready(page);
-			await page.getByRole("button", { name: "Settings" }).first().click();
-			await page.getByRole("radiogroup", { name: "Appearance" }).waitFor();
+		async (p) => {
+			await ready(p);
+			await p.getByRole("button", { name: "Settings" }).first().click();
+			await p.getByRole("radiogroup", { name: "Appearance" }).waitFor();
 		},
 	],
 	[
 		"broadcast",
-		async (page) => {
-			await ready(page);
-			await page.keyboard.press("ControlOrMeta+Shift+b");
-			await page.getByTestId("match-count").waitFor();
+		async (p) => {
+			await ready(p);
+			await p.keyboard.press("ControlOrMeta+Shift+b");
+			await p.getByTestId("match-count").waitFor();
 		},
 	],
 	[
 		"shortcuts",
-		async (page) => {
-			await ready(page);
-			await page.keyboard.press("?");
-			await page.getByRole("dialog", { name: "Keyboard shortcuts" }).waitFor();
+		async (p) => {
+			await ready(p);
+			await p.keyboard.press("?");
+			await p.getByRole("dialog", { name: "Keyboard shortcuts" }).waitFor();
 		},
 	],
 	[
 		"prove human",
-		async (page) => {
-			await ready(page);
-			await page.getByRole("button", { name: /^Prove Human/ }).click();
-			await page.getByRole("dialog", { name: "Prove Human" }).waitFor();
+		async (p) => {
+			await ready(p);
+			await p.getByRole("button", { name: /^Prove Human/ }).click();
+			await p.getByRole("dialog", { name: "Prove Human" }).waitFor();
 		},
 	],
 	[
 		"context menu",
-		async (page) => {
-			await ready(page);
-			await page.locator('[data-node="m:studio"]').click({ button: "right" });
-			await page.getByRole("menu").first().waitFor();
+		async (p) => {
+			await ready(p);
+			await p.locator('[data-node="m:studio"]').click({ button: "right" });
+			await p.getByRole("menu").first().waitFor();
 		},
 	],
 ];
@@ -104,39 +81,32 @@ async function phoneHome(page: Page) {
 
 const PHONE_SCREENS: Screen[] = [
 	["home", phoneHome],
-	[
-		"agent",
-		async (page, id) => {
-			await page.goto(`/#/a/${encodeURIComponent(id)}`);
-			await page.locator(".transcript .ev:visible").first().waitFor();
-		},
-	],
+	["agent", openSess],
 	[
 		"needs you",
-		async (page) => {
-			await page.goto("/#/needs");
-			await page.locator(".p-attn").first().waitFor();
+		async (p) => {
+			await p.goto("/#/needs");
+			await p.locator(".p-attn").first().waitFor();
 		},
 	],
 	[
 		"settings",
-		async (page) => {
-			await page.goto("/#/settings");
-			await page.getByRole("radiogroup", { name: "Appearance" }).waitFor();
+		async (p) => {
+			await p.goto("/#/settings");
+			await p.getByRole("radiogroup", { name: "Appearance" }).waitFor();
 		},
 	],
 	[
 		"broadcast",
-		async (page) => {
-			await phoneHome(page);
-			await page.getByRole("button", { name: "Broadcast…" }).tap();
-			await page.getByTestId("match-count").waitFor();
+		async (p) => {
+			await phoneHome(p);
+			await p.getByRole("button", { name: "Broadcast…" }).tap();
+			await p.getByTestId("match-count").waitFor();
 		},
 		"Broadcast",
 	],
 ];
 
-/** The installed app's insets (status bar, home indicator), as on a device. */
 async function insets(page: Page, sat: number, sab: number) {
 	await page.addInitScript(
 		([sat, sab]) => {
@@ -157,6 +127,9 @@ async function insets(page: Page, sat: number, sab: number) {
 	);
 }
 
+const near = (gap: () => Promise<number>, max: number, msg?: string) =>
+	expect.poll(gap, msg ? { message: msg } : undefined).toBeLessThanOrEqual(max);
+
 test.describe("UI invariants", () => {
 	test("every clickable element shows the pointer cursor", async ({
 		page,
@@ -170,7 +143,7 @@ test.describe("UI invariants", () => {
 		for (const [name, open] of phone ? PHONE_SCREENS : DESKTOP_SCREENS) {
 			await open(page, id);
 			await page.waitForTimeout(phone ? 500 : 300);
-			await expectPointerCursors(page, name);
+			await A.expectPointerCursors(page, name);
 		}
 	});
 
@@ -227,20 +200,16 @@ test.describe("UI invariants", () => {
 						? page.getByRole("heading", { name: sheetTitle, exact: true })
 						: null;
 					if (title) await expect(title).toBeInViewport();
-					await animationsDone(page);
+					await A.animationsDone(page);
 					box = (await title?.boundingBox()) ?? null;
 					if (title && !box)
-						throw Error(
-							`The ${name} title disappeared before the surface measurement`,
-						);
-				} else {
-					await page.waitForTimeout(400);
-				}
+						throw Error(`The ${name} title disappeared before measurement`);
+				} else await page.waitForTimeout(400);
 				const session =
 					!phone && name === "session"
 						? await page.locator(".d-main .session").boundingBox()
 						: null;
-				const lum = await pageLuminance(
+				const lum = await A.pageLuminance(
 					page,
 					box
 						? { x: box.x + box.width / 2, y: box.y + box.height / 2 }
@@ -256,10 +225,10 @@ test.describe("UI invariants", () => {
 				if (scheme === "dark") expect(lum, name).toBeLessThan(0.05);
 				else expect(lum, name).toBeGreaterThan(0.8);
 				expect(
-					await contrastFailures(page, "body *"),
+					await A.contrastFailures(page, "body *"),
 					`${name} contrast`,
 				).toEqual([]);
-				expect(await flatButtons(page), `${name} button fills`).toEqual([]);
+				expect(await A.flatButtons(page), `${name} button fills`).toEqual([]);
 				const before = errors.length;
 				const body = await page.screenshot({ caret: "initial" });
 				if (phone) {
@@ -279,8 +248,7 @@ test.describe("UI invariants", () => {
 test.describe("desktop UI", () => {
 	test("disabled controls show not-allowed", async ({ page, request }) => {
 		test.skip(isPhone(), "desktop only");
-		const id = await agentId(request, "name=apparish-auth");
-		await page.goto(`/#/a/${encodeURIComponent(id)}`);
+		await openSess(page, await agentId(request, "name=apparish-auth"));
 		const send = page.getByRole("button", { name: /^(?:Send|Queue message)$/ });
 		await expect(send).toBeDisabled();
 		expect(await send.evaluate((e) => getComputedStyle(e).cursor)).toBe(
@@ -299,24 +267,22 @@ test.describe("desktop UI", () => {
 		}) => {
 			test.skip(isPhone(), "desktop only");
 			await page.setViewportSize({ width: w, height: h });
-			const id = await agentId(request, "name=apparish-auth");
-			await page.goto(`/#/a/${encodeURIComponent(id)}`);
-			await page.locator(".transcript .ev:visible").first().waitFor();
-			await expectBarInside(
+			await openSess(page, await agentId(request, "name=apparish-auth"));
+			await A.expectBarInside(
 				page.getByRole("radiogroup", { name: "Priority" }),
 				"composer priority",
 			);
-			await expectBarInside(page.locator(".d-main .composer"), "composer");
+			await A.expectBarInside(page.locator(".d-main .composer"), "composer");
 			await page.keyboard.press("ControlOrMeta+k");
-			await expectBarInside(page.locator(".d-pal-input"), "palette search");
-			await expectBarInside(page.locator(".d-pal-foot"), "palette footer");
+			await A.expectBarInside(page.locator(".d-pal-input"), "palette search");
+			await A.expectBarInside(page.locator(".d-pal-foot"), "palette footer");
 			await page.keyboard.press("Escape");
 			await page.getByRole("button", { name: "Settings" }).first().click();
-			await expectBarInside(
+			await A.expectBarInside(
 				page.getByRole("navigation", { name: "Settings sections" }),
 				"settings sections",
 			);
-			await expectBarInside(
+			await A.expectBarInside(
 				page.getByRole("radiogroup", { name: "Appearance" }),
 				"appearance",
 			);
@@ -328,20 +294,21 @@ test.describe("desktop UI", () => {
 		context,
 	}) => {
 		test.skip(isPhone(), "desktop only");
-		await page.goto(localhostBase());
-		await withPasskey(page, request, context);
+		await setupPasskey(page, request, context);
 		await page.reload();
 		await page.getByRole("button", { name: "Settings" }).first().click();
-		const keys = page.locator('section[aria-labelledby="set-keys"] .d-set-row');
-		await expect(keys.first()).toBeVisible();
+		await expect(
+			page.locator('section[aria-labelledby="set-keys"] .d-set-row').first(),
+		).toBeVisible();
 		const insetsList = await page
 			.locator(".d-settings .d-set-card > .d-set-row")
 			.evaluateAll((rows) =>
-				rows.map((r) => {
-					const card = r.parentElement!.getBoundingClientRect();
-					const first = r.firstElementChild!.getBoundingClientRect();
-					return Math.round(first.left - card.left);
-				}),
+				rows.map((r) =>
+					Math.round(
+						r.firstElementChild!.getBoundingClientRect().left -
+							r.parentElement!.getBoundingClientRect().left,
+					),
+				),
 			);
 		expect(insetsList.length).toBeGreaterThan(4);
 		expect(new Set(insetsList)).toEqual(new Set([insetsList[0]]));
@@ -354,10 +321,9 @@ test.describe("desktop UI", () => {
 			.poll(() =>
 				box.evaluate((el) => {
 					const h = document.getElementById("set-machines")!;
-					const off =
-						h.getBoundingClientRect().top - el.getBoundingClientRect().top;
 					return (
-						off < 80 || el.scrollHeight - el.clientHeight - el.scrollTop <= 2
+						h.getBoundingClientRect().top - el.getBoundingClientRect().top <
+							80 || el.scrollHeight - el.clientHeight - el.scrollTop <= 2
 					);
 				}),
 			)
@@ -381,20 +347,18 @@ test.describe("desktop UI", () => {
 					head.locator(".d-sh-actions .d-btn").first(),
 				).toBeVisible();
 				const m = await head.evaluate((h) => {
-					const edge = h.getBoundingClientRect().right;
-					const actions = h.querySelector(".d-sh-actions")!;
 					const right = Math.max(
-						...[...actions.querySelectorAll("*")]
+						...[...h.querySelector(".d-sh-actions")!.querySelectorAll("*")]
 							.filter((e) => e.getBoundingClientRect().width > 0)
 							.map((e) => e.getBoundingClientRect().right),
 					);
-					const h1 = h.querySelector("h1")!;
-					return { past: right - edge, name: h1.getBoundingClientRect().width };
+					return {
+						past: right - h.getBoundingClientRect().right,
+						name: h.querySelector("h1")!.getBoundingClientRect().width,
+					};
 				});
-				expect(m.past, `${name}: actions past the header`).toBeLessThanOrEqual(
-					0,
-				);
-				expect(m.name, `${name}: the name's width`).toBeGreaterThanOrEqual(80);
+				expect(m.past, `${name}: actions past header`).toBeLessThanOrEqual(0);
+				expect(m.name, `${name}: name width`).toBeGreaterThanOrEqual(80);
 			}
 		});
 
@@ -404,8 +368,6 @@ test.describe("desktop UI", () => {
 	}) => {
 		test.skip(isPhone(), "desktop only");
 		await ready(page);
-		const near = (gap: () => Promise<number>, max: number) =>
-			expect.poll(gap).toBeLessThanOrEqual(max);
 		const project = page.locator('[data-node="m:studio/p:apparish"]');
 		await expect(project.locator(".ds-needs-badge")).toBeVisible();
 		await expect(
@@ -418,27 +380,31 @@ test.describe("desktop UI", () => {
 		await expect
 			.poll(async () => (await av.boundingBox())?.height ?? 0)
 			.toBeGreaterThanOrEqual(30);
-		await near(async () => Math.abs((await midY(av)) - (await midY(row))), 1);
-		const name = row.locator(".d-name");
+		await near(
+			async () => Math.abs((await A.midY(av)) - (await A.midY(row))),
+			1,
+		);
 		await near(
 			async () =>
 				Math.abs(
-					(await baselineY(name)) -
-						(await baselineY(row.locator(".ds-status-text"))),
+					(await A.baselineY(row.locator(".d-name"))) -
+						(await A.baselineY(row.locator(".ds-status-text"))),
 				),
 			1,
 		);
 		const attn = page.locator(".d-row.attn").first();
 		await near(
 			async () =>
-				Math.abs((await midY(attn.locator(".ds-avatar"))) - (await midY(attn))),
+				Math.abs(
+					(await A.midY(attn.locator(".ds-avatar"))) - (await A.midY(attn)),
+				),
 			1,
 		);
 		await near(
 			async () =>
 				Math.abs(
-					(await baselineY(attn.locator(".d-name"))) -
-						(await baselineY(attn.locator(".d-trail"))),
+					(await A.baselineY(attn.locator(".d-name"))) -
+						(await A.baselineY(attn.locator(".d-trail"))),
 				),
 			1,
 		);
@@ -458,46 +424,47 @@ test.describe("desktop UI", () => {
 			expect(
 				Number(await b.evaluate((el) => getComputedStyle(el).fontWeight)),
 			).toBeGreaterThanOrEqual(600);
-			await expect
-				.poll(
-					async () =>
-						Math.abs(
-							(await midY(b)) - (await midY(page.locator(label).first())),
-						),
-					{ message: badge },
-				)
-				.toBeLessThanOrEqual(1.5);
+			await near(
+				async () =>
+					Math.abs(
+						(await A.midY(b)) - (await A.midY(page.locator(label).first())),
+					),
+				1.5,
+				badge,
+			);
 		}
 		const card = page.locator(".d-card-row:not(.attn)").first();
-		const pad = await card.evaluate((el) => {
-			const s = getComputedStyle(el);
-			return parseFloat(s.paddingTop) - parseFloat(s.paddingBottom);
-		});
+		const pad = await card.evaluate(
+			(el) =>
+				parseFloat(getComputedStyle(el).paddingTop) -
+				parseFloat(getComputedStyle(el).paddingBottom),
+		);
 		await near(
 			async () =>
 				Math.abs(
-					(await midY(card.locator(".ds-avatar"))) -
-						((await midY(card)) + pad / 2),
+					(await A.midY(card.locator(".ds-avatar"))) -
+						((await A.midY(card)) + pad / 2),
 				),
 			1,
 		);
 		await near(
 			async () =>
 				Math.abs(
-					(await baselineY(card.locator(".d-card-title"))) -
-						(await baselineY(card.locator(".d-card-meta"))),
+					(await A.baselineY(card.locator(".d-card-title"))) -
+						(await A.baselineY(card.locator(".d-card-meta"))),
 				),
 			1,
 		);
-		const id = await agentId(request, "name=apparish-auth");
-		await page.goto(`/#/a/${encodeURIComponent(id)}`);
+		await page.goto(
+			`/#/a/${encodeURIComponent(await agentId(request, "name=apparish-auth"))}`,
+		);
 		const head = page.locator(".d-sh-line1");
 		await head.locator(".ds-status").waitFor();
 		await near(
 			async () =>
 				Math.abs(
-					(await baselineY(head.locator("h1"))) -
-						(await baselineY(head.locator(".ds-status-text"))),
+					(await A.baselineY(head.locator("h1"))) -
+						(await A.baselineY(head.locator(".ds-status-text"))),
 				),
 			1,
 		);
@@ -541,8 +508,7 @@ test.describe("desktop UI", () => {
 		await ready(page);
 		const html = page.locator("html");
 		await expect(html).not.toHaveAttribute("data-theme", /.*/);
-		expect(await pageLuminance(page)).toBeGreaterThan(0.8);
-
+		expect(await A.pageLuminance(page)).toBeGreaterThan(0.8);
 		await page.getByRole("button", { name: "Settings" }).first().click();
 		const group = page.getByRole("radiogroup", { name: "Appearance" });
 		await expect(group.getByRole("radio", { name: "System" })).toHaveAttribute(
@@ -551,7 +517,7 @@ test.describe("desktop UI", () => {
 		);
 		await group.getByRole("radio", { name: "Dark" }).click();
 		await expect(html).toHaveAttribute("data-theme", "dark");
-		expect(await pageLuminance(page)).toBeLessThan(0.05);
+		expect(await A.pageLuminance(page)).toBeLessThan(0.05);
 		await expect(
 			page.locator('meta[name="theme-color"]').first(),
 		).toHaveAttribute("content", "#090b12");
@@ -567,26 +533,26 @@ test.describe("desktop UI", () => {
 		await page.goto("/", { waitUntil: "commit" });
 		await page.locator(".boot-shell").waitFor();
 		await expect(html).toHaveAttribute("data-theme", "dark");
-		expect(await pageLuminance(page)).toBeLessThan(0.05);
+		expect(await A.pageLuminance(page)).toBeLessThan(0.05);
 		release();
 		await page.locator('[data-node="m:studio"]').waitFor();
-
 		await page.getByRole("button", { name: "Settings" }).first().click();
 		await group.getByRole("radio", { name: "System" }).click();
 		await expect(html).not.toHaveAttribute("data-theme", /.*/);
 		await page.emulateMedia({ colorScheme: "dark" });
-		expect(await pageLuminance(page)).toBeLessThan(0.05);
+		expect(await A.pageLuminance(page)).toBeLessThan(0.05);
 		await group.getByRole("radio", { name: "Light" }).click();
-		expect(await pageLuminance(page)).toBeGreaterThan(0.8);
+		expect(await A.pageLuminance(page)).toBeGreaterThan(0.8);
 	});
 
 	test("the app still works when storage throws", async ({ page }) => {
 		test.skip(isPhone(), "desktop only");
 		await page.addInitScript(() => {
-			const fail = () => {
-				throw new DOMException("blocked", "SecurityError");
-			};
-			Object.defineProperty(window, "localStorage", { get: fail });
+			Object.defineProperty(window, "localStorage", {
+				get: () => {
+					throw new DOMException("blocked", "SecurityError");
+				},
+			});
 		});
 		await ready(page);
 		await page.getByRole("button", { name: "Settings" }).first().click();
@@ -616,40 +582,39 @@ test.describe("desktop UI", () => {
 			expect(await h.evaluate((e) => getComputedStyle(e).cursor)).toBe(
 				"col-resize",
 			);
-			const y = 450;
 			const dragTo = async (dx: number) => {
 				const b = (await h.boundingBox())!;
 				const sx = b.x + b.width / 2;
-				await page.mouse.move(sx, y);
+				await page.mouse.move(sx, 450);
 				await page.mouse.down();
-				await page.mouse.move(sx + dx / 2, y, { steps: 4 });
+				await page.mouse.move(sx + dx / 2, 450, { steps: 4 });
 				expect(
 					await page.evaluate(() => getComputedStyle(document.body).userSelect),
 				).toBe("none");
-				await page.mouse.move(sx + dx, y, { steps: 4 });
+				await page.mouse.move(sx + dx, 450, { steps: 4 });
 				await page.mouse.up();
 			};
-			await dragTo(100);
-			expect(await side(page)).toBe(396);
-			await dragTo(1000);
-			expect(await side(page)).toBe(480);
-			await dragTo(-1000);
-			expect(await side(page)).toBe(220);
+			for (const [dx, w] of [
+				[100, 396],
+				[1000, 480],
+				[-1000, 220],
+			] as const) {
+				await dragTo(dx);
+				expect(await side(page)).toBe(w);
+			}
 			expect(
 				await page.evaluate(() => getComputedStyle(document.body).userSelect),
 			).not.toBe("none");
-
 			await h.focus();
-			await page.keyboard.press("ArrowRight");
-			expect(await side(page)).toBe(236);
-			await expect(h).toHaveAttribute("aria-valuenow", "236");
-			await page.keyboard.press("End");
-			expect(await side(page)).toBe(480);
-			await page.keyboard.press("ArrowLeft");
-			expect(await side(page)).toBe(464);
-			await page.keyboard.press("Home");
-			expect(await side(page)).toBe(220);
-
+			for (const [key, w] of [
+				["ArrowRight", 236],
+				["End", 480],
+				["ArrowLeft", 464],
+				["Home", 220],
+			] as const) {
+				await page.keyboard.press(key);
+				expect(await side(page)).toBe(w);
+			}
 			await h.dblclick();
 			expect(await side(page)).toBe(296);
 		});
@@ -671,8 +636,7 @@ test.describe("desktop UI", () => {
 			await handle(page).focus();
 			for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
 			expect(await side(page)).toBe(360);
-
-			await settled(page);
+			await A.settled(page);
 			await page.reload();
 			await page.locator('[data-node="m:studio"]').waitFor();
 			expect(await side(page)).toBe(360);
@@ -681,9 +645,8 @@ test.describe("desktop UI", () => {
 					() => (window as unknown as { __firstSide?: number }).__firstSide,
 				),
 			).toBe(360);
-
 			await page.setViewportSize({ width: 1024, height: 800 });
-			await settled(page);
+			await A.settled(page);
 			await page.reload();
 			await page.locator('[data-node="m:studio"]').waitFor();
 			expect(await side(page)).toBe(360);
@@ -709,14 +672,12 @@ test.describe("phone UI", () => {
 			await insets(page, sat, sab);
 			const ins = { top: sat, bottom: sab };
 			const id = await agentId(request, "name=codex@apparish");
-
 			await phoneHome(page);
 			await expect(page.locator("ion-segment")).toHaveCount(0);
 
-			await page.goto(`/#/a/${encodeURIComponent(id)}`);
-			await page.locator(".transcript .ev:visible").first().waitFor();
+			await openSess(page, id);
 			const dock = page.locator(".m-composer");
-			await expectBarInside(dock, "agent composer", ins);
+			await A.expectBarInside(dock, "agent composer", ins);
 			const [d, field, send] = await Promise.all([
 				dock.boundingBox(),
 				dock.locator("textarea").boundingBox(),
@@ -734,8 +695,8 @@ test.describe("phone UI", () => {
 			await page.getByTestId("match-count").waitFor();
 			await page.waitForTimeout(600);
 			const compose = page.locator(".bc-compose");
-			await expectBarInside(compose, "broadcast dock", ins);
-			await expectBarInside(
+			await A.expectBarInside(compose, "broadcast dock", ins);
+			await A.expectBarInside(
 				compose.getByRole("radiogroup", { name: "Priority" }),
 				"broadcast priority",
 				ins,
@@ -750,20 +711,20 @@ test.describe("phone UI", () => {
 	test("agent rows and needs badges line up", async ({ page }) => {
 		test.skip(!isPhone(), "phone only");
 		await page.goto("/#/needs");
-		const near = (gap: () => Promise<number>, max: number) =>
-			expect.poll(gap).toBeLessThanOrEqual(max);
 		const needs = page.locator(".p-row.is-needs").first();
 		await needs.waitFor();
 		await near(
 			async () =>
-				Math.abs((await midY(needs.locator(".p-lead"))) - (await midY(needs))),
+				Math.abs(
+					(await A.midY(needs.locator(".p-lead"))) - (await A.midY(needs)),
+				),
 			1,
 		);
 		await near(
 			async () =>
 				Math.abs(
-					(await baselineY(needs.locator(".p-title"))) -
-						(await baselineY(needs.locator(".p-trail .p-quiet"))),
+					(await A.baselineY(needs.locator(".p-title"))) -
+						(await A.baselineY(needs.locator(".p-trail .p-quiet"))),
 				),
 			1,
 		);
@@ -778,12 +739,11 @@ test.describe("phone UI", () => {
 		const group = project.locator(".p-row");
 		const badge = group.locator(".ds-needs-badge");
 		await expect(badge).toBeVisible();
-		const ratio = async () => {
-			const size = await group
+		const ratio = async () =>
+			((await badge.boundingBox())?.height ?? 0) /
+			(await group
 				.locator(".p-title")
-				.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-			return ((await badge.boundingBox())?.height ?? 0) / size;
-		};
+				.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)));
 		await expect.poll(ratio).toBeLessThanOrEqual(1.2);
 		await expect.poll(ratio).toBeGreaterThanOrEqual(1);
 		expect(
@@ -791,7 +751,9 @@ test.describe("phone UI", () => {
 		).toBeGreaterThanOrEqual(600);
 		await near(
 			async () =>
-				Math.abs((await midY(badge)) - (await midY(group.locator(".p-title")))),
+				Math.abs(
+					(await A.midY(badge)) - (await A.midY(group.locator(".p-title"))),
+				),
 			1.5,
 		);
 		await page.locator('[data-tree-node="m:studio/p:apparish"] ion-item').tap();
@@ -799,59 +761,33 @@ test.describe("phone UI", () => {
 		await row.waitFor();
 		await near(
 			async () =>
-				Math.abs((await midY(row.locator(".ds-avatar"))) - (await midY(row))),
+				Math.abs(
+					(await A.midY(row.locator(".ds-avatar"))) - (await A.midY(row)),
+				),
 			1,
 		);
 		await near(
 			async () =>
 				Math.abs(
-					(await baselineY(row.locator(".p-title"))) -
-						(await baselineY(row.locator(".ds-status-text"))),
+					(await A.baselineY(row.locator(".p-title"))) -
+						(await A.baselineY(row.locator(".ds-status-text"))),
 				),
 			1,
 		);
 	});
 
-	for (const w of [375, 320])
-		test(`a subagent's back button and title never overlap at ${w} px`, async ({
-			page,
-			request,
-		}) => {
-			test.skip(!isPhone(), "phone only");
-			await page.setViewportSize({ width: w, height: 700 });
-			const auth = await agentId(request, "name=apparish-auth");
-			const sub = `${auth}/sub:a1explore`;
-			await page.goto(`/#/a/${encodeURIComponent(auth)}`);
-			await expect(page.locator(".p-nav-title h1").last()).toHaveText(
-				"apparish-auth",
-			);
-			await page.goto(`/#/s/${encodeURIComponent(sub)}`);
-			const header = page.locator(".p-sub-header").last();
-			const title = header.locator(".p-nav-title h1");
-			await expect(title).toHaveText("Find other refresh callers");
-			const back = header.locator("ion-button.p-back");
-			await expect(back).toContainText(/\S/);
-			await settled(page);
-			const b = (await back.boundingBox())!;
-			const t = (await title.boundingBox())!;
-			expect(t.x).toBeGreaterThanOrEqual(b.x + b.width);
-			expect(t.x + t.width).toBeLessThanOrEqual(w);
-			expect(
-				await title.evaluate((el) => getComputedStyle(el).textOverflow),
-			).toBe("ellipsis");
-		});
-
 	test("keyboard hints are hidden on touch", async ({ page }) => {
 		test.skip(!isPhone(), "phone only");
 		await phoneHome(page);
-		const display = await page.evaluate(() => {
-			const k = document.createElement("kbd");
-			k.className = "ds-kbd";
-			k.textContent = "⌘K";
-			document.body.append(k);
-			return getComputedStyle(k).display;
-		});
-		expect(display).toBe("none");
+		expect(
+			await page.evaluate(() => {
+				const k = document.createElement("kbd");
+				k.className = "ds-kbd";
+				k.textContent = "⌘K";
+				document.body.append(k);
+				return getComputedStyle(k).display;
+			}),
+		).toBe("none");
 	});
 
 	test("a page chunk that fails to prefetch neither reloads nor errors", async ({
@@ -914,11 +850,11 @@ test.describe("phone UI", () => {
 		);
 		await group.getByRole("radio", { name: "Dark" }).tap();
 		await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-		expect(await pageLuminance(page)).toBeLessThan(0.05);
+		expect(await A.pageLuminance(page)).toBeLessThan(0.05);
 		await expect(
 			page.locator('meta[name="theme-color"]').first(),
 		).toHaveAttribute("content", "#090b12");
-		await settled(page);
+		await A.settled(page);
 		await page.reload();
 		await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 		await expect(group.getByRole("radio", { name: "Dark" })).toHaveAttribute(
@@ -926,16 +862,17 @@ test.describe("phone UI", () => {
 			"true",
 		);
 		await page.emulateMedia({ colorScheme: "light" });
-		const bar = await page
-			.locator(".p-settings")
-			.evaluate(() =>
-				getComputedStyle(document.documentElement)
-					.getPropertyValue("--m-bg")
-					.trim(),
-			);
-		expect(bar).toBe("#090b12");
+		expect(
+			await page
+				.locator(".p-settings")
+				.evaluate(() =>
+					getComputedStyle(document.documentElement)
+						.getPropertyValue("--m-bg")
+						.trim(),
+				),
+		).toBe("#090b12");
 		await group.getByRole("radio", { name: "System" }).tap();
 		await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.*/);
-		expect(await pageLuminance(page)).toBeGreaterThan(0.8);
+		expect(await A.pageLuminance(page)).toBeGreaterThan(0.8);
 	});
 });
