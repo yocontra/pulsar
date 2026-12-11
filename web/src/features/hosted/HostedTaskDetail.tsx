@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRightIcon } from "lucide-react";
 import { useState } from "react";
 import type {
 	HostedTaskDetail as Detail,
@@ -7,9 +6,13 @@ import type {
 	HostedReport,
 } from "../../../../src/hosted/wire.ts";
 import { request } from "../../api/client.ts";
+import { Btn } from "../../components/ui/kit.tsx";
 import { queryClient } from "../../data/hooks.ts";
-import { HostedAction } from "./HostedAction.tsx";
-import { providers, taskUrl } from "./providers.ts";
+import { HostedAction, HostedNote, OpenTaskLink } from "./HostedAction.tsx";
+import { taskUrl } from "./providers.ts";
+
+const BOX_CLS =
+	"max-w-full m-0 p-[0.65rem] border border-[var(--ds-border)] rounded-[0.45rem] bg-[var(--ds-surface)] text-[var(--ds-text)]";
 
 export function HostedTaskDetail({
 	provider,
@@ -102,41 +105,30 @@ export function HostedTaskDetail({
 							))}
 						</select>
 					</label>
-					<button
-						className="hosted-button"
-						type="button"
+					<Btn
+						cls="hosted-button"
 						disabled={!online || query.isFetching}
 						onClick={load}
 					>
 						{shown && query.isFetching ? "Loading…" : "Load provider details"}
-					</button>
+					</Btn>
 				</div>
 			)}
 			{sourceLost && (
-				<p
-					className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
-					data-tone="issue"
-					role="status"
-				>
+				<HostedNote tone="issue">
 					The selected source is no longer current. Choose a connected machine
 					to load details.
-				</p>
+				</HostedNote>
 			)}
 			{shown && (query.isError || detail?.state === "unavailable") && (
-				<p
-					className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
-					data-tone="issue"
-					role="status"
-				>
-					{unavailable}
-				</p>
+				<HostedNote tone="issue">{unavailable}</HostedNote>
 			)}
 			{shown &&
 				!query.isError &&
 				detail?.state === "ready" &&
 				(detail.detail.kind === "text" ? (
 					<div
-						className="max-w-full m-0 p-[0.65rem] border border-[var(--ds-border)] rounded-[0.45rem] bg-[var(--ds-surface)] text-[var(--ds-text)] max-h-80 overflow-auto [&_pre]:m-0 [&_pre]:whitespace-pre-wrap [&_pre]:break-words"
+						className={`${BOX_CLS} max-h-80 overflow-auto [&_pre]:m-0 [&_pre]:whitespace-pre-wrap [&_pre]:break-words`}
 						role="region"
 						aria-label="Provider output"
 						// biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard access to the scrollable output.
@@ -145,7 +137,7 @@ export function HostedTaskDetail({
 						<pre>{detail.detail.text}</pre>
 					</div>
 				) : (
-					<div className="max-w-full m-0 p-[0.65rem] border border-[var(--ds-border)] rounded-[0.45rem] bg-[var(--ds-surface)] text-[var(--ds-text)]">
+					<div className={BOX_CLS}>
 						<strong>{detail.detail.task.title}</strong>
 						<p>
 							{[detail.detail.task.status, detail.detail.task.context]
@@ -153,15 +145,7 @@ export function HostedTaskDetail({
 								.join(" · ")}
 						</p>
 						{href && href !== listedUrl && (
-							<a
-								className="hosted-button"
-								href={href}
-								target="_blank"
-								rel="noopener noreferrer"
-							>
-								Open in {providers[provider].name}
-								<ArrowUpRightIcon aria-hidden="true" />
-							</a>
+							<OpenTaskLink href={href} provider={provider} />
 						)}
 					</div>
 				))}

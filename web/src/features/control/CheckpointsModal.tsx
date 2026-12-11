@@ -2,10 +2,11 @@ import { GitForkIcon, PlusIcon, Undo2Icon } from "lucide-react";
 import { useState } from "react";
 import { errorText, ProveCancelled } from "../../api/client.ts";
 import type { AgentRow, TurnCheckpoint } from "../../api/types.ts";
+import { Btn } from "../../components/ui/kit.tsx";
 import { ago, fullDate } from "../../lib/format.ts";
 import { refreshAll, showToast } from "../../lib/store.ts";
 import { controlApi } from "./api.ts";
-import { BusyButton, useAsyncLoad } from "./shared.tsx";
+import { BusyButton, CTRL_CARD, CtrlGate, useAsyncLoad } from "./shared.tsx";
 
 export function CheckpointsBody({
 	agent,
@@ -33,6 +34,13 @@ export function CheckpointsBody({
 	const [confirmId, setConfirmId] = useState<string | null>(null);
 	const [restoringId, setRestoringId] = useState<string | null>(null);
 
+	const notifyChanged = () =>
+		dispatchEvent(
+			new CustomEvent("pulsar:checkpoints-changed", {
+				detail: { agentId: agent.id },
+			}),
+		);
+
 	async function onCreate(e: React.FormEvent) {
 		e.preventDefault();
 		if (creating) return;
@@ -46,11 +54,7 @@ export function CheckpointsBody({
 					? `Saved checkpoint ${res.checkpoint.id}`
 					: "Checkpoint saved",
 			);
-			dispatchEvent(
-				new CustomEvent("pulsar:checkpoints-changed", {
-					detail: { agentId: agent.id },
-				}),
-			);
+			notifyChanged();
 			reload();
 		} catch (err) {
 			if (err instanceof ProveCancelled) return;
@@ -68,11 +72,7 @@ export function CheckpointsBody({
 			const res = await controlApi.restoreCheckpoint(agent.id, cp.id);
 			setConfirmId(null);
 			showToast(res.detail ?? `Restored files to ${cp.id}`);
-			dispatchEvent(
-				new CustomEvent("pulsar:checkpoints-changed", {
-					detail: { agentId: agent.id },
-				}),
-			);
+			notifyChanged();
 			reload();
 			void refreshAll();
 		} catch (err) {
@@ -119,35 +119,20 @@ export function CheckpointsBody({
 					{actionError}
 				</p>
 			)}
-			{loading && !items ? (
-				<p className="ds-muted m-0" role="status">
-					Loading checkpoints…
-				</p>
-			) : loadError ? (
-				<div className="ds-stack gap-3">
-					<p className="ds-alert" role="alert">
-						{loadError}
-					</p>
-					<div className="ds-row justify-end flex-wrap pt-1">
-						<button type="button" className="ds-btn" onClick={reload}>
-							Retry
-						</button>
-					</div>
-				</div>
-			) : !items || items.length === 0 ? (
-				<p className="ds-empty m-0 border border-dashed border-[var(--ds-border-strong)] rounded-xl">
-					No checkpoints recorded for this session yet.
-				</p>
-			) : (
+			<CtrlGate
+				loading={loading && !items}
+				error={loadError}
+				empty={!items || items.length === 0}
+				loadingText="Loading checkpoints…"
+				emptyText="No checkpoints recorded for this session yet."
+				reload={reload}
+			>
 				<ul className="ds-stack gap-2 m-0 p-0 list-none">
-					{items.map((cp) => {
+					{(items ?? []).map((cp) => {
 						const confirming = confirmId === cp.id;
 						const restoring = restoringId === cp.id;
 						return (
-							<li
-								key={cp.id}
-								className="flex flex-col gap-2 p-3 rounded-[var(--ds-radius-lg)] bg-muted border border-border"
-							>
+							<li key={cp.id} className={CTRL_CARD}>
 								<div className="flex items-center justify-between gap-2 min-w-0">
 									<div className="ds-row flex-wrap gap-1.5">
 										<code className="font-mono text-[length:var(--ds-text-secondary)] font-semibold text-[var(--ds-text)] [overflow-wrap:anywhere]">
@@ -183,14 +168,13 @@ export function CheckpointsBody({
 											rewriting files.
 										</p>
 										<div className="ds-row justify-end flex-wrap pt-1">
-											<button
-												type="button"
-												className="ds-btn is-sm"
+											<Btn
+												cls="ds-btn is-sm"
 												disabled={restoring}
 												onClick={() => setConfirmId(null)}
 											>
 												Cancel
-											</button>
+											</Btn>
 											<BusyButton
 												className="ds-btn is-sm is-danger"
 												busy={restoring}
@@ -205,31 +189,29 @@ export function CheckpointsBody({
 									</div>
 								) : (
 									<div className="ctrl-ckpt-actions ds-row flex-wrap">
-										<button
-											type="button"
-											className="ds-btn is-sm"
+										<Btn
+											cls="ds-btn is-sm"
 											disabled={!agent.cwd || restoringId !== null}
 											onClick={() => setConfirmId(cp.id)}
 										>
 											<Undo2Icon className="size-3.5" aria-hidden="true" />
 											Rewind files
-										</button>
-										<button
-											type="button"
-											className="ds-btn is-sm"
+										</Btn>
+										<Btn
+											cls="ds-btn is-sm"
 											disabled={restoringId !== null}
 											onClick={() => onForkFrom(cp.id)}
 										>
 											<GitForkIcon className="size-3.5" aria-hidden="true" />
 											Fork from here
-										</button>
+										</Btn>
 									</div>
 								)}
 							</li>
 						);
 					})}
 				</ul>
-			)}
+			</CtrlGate>
 		</div>
 	);
 }

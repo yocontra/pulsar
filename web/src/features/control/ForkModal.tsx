@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { launchable } from "../../../../src/harnesses/catalog.ts";
 import { errorText, ProveCancelled } from "../../api/client.ts";
 import type { AgentRow } from "../../api/types.ts";
+import { Btn } from "../../components/ui/kit.tsx";
 import { navigate } from "../../lib/router.ts";
 import { refreshAll, showToast } from "../../lib/store.ts";
 import { controlApi } from "./api.ts";
@@ -78,15 +79,14 @@ export function ForkBody({
 					<span>
 						From checkpoint <code>{forkRef}</code>
 					</span>
-					<button
-						type="button"
-						className="ctrl-ref-clear ml-auto inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-0 border-0 rounded-[var(--ds-radius-sm)] bg-transparent text-[var(--ds-text-2)] cursor-pointer hover:bg-accent hover:text-foreground"
+					<Btn
+						cls="ctrl-ref-clear ml-auto inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-0 border-0 rounded-[var(--ds-radius-sm)] bg-transparent text-[var(--ds-text-2)] cursor-pointer hover:bg-accent hover:text-foreground"
 						aria-label="Clear checkpoint reference"
 						title="Clear checkpoint reference"
 						onClick={() => setForkRef("")}
 					>
 						<XIcon className="size-3" aria-hidden="true" />
-					</button>
+					</Btn>
 				</div>
 			)}
 			<div className={CTRL_FIELD_ROW}>
@@ -161,14 +161,9 @@ export function ForkBody({
 				</p>
 			)}
 			<div className="ds-row justify-end flex-wrap pt-1">
-				<button
-					type="button"
-					className="ds-btn"
-					disabled={submitting}
-					onClick={onClose}
-				>
+				<Btn cls="ds-btn" disabled={submitting} onClick={onClose}>
 					Cancel
-				</button>
+				</Btn>
 				<BusyButton
 					type="submit"
 					className="ds-btn is-primary"

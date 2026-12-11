@@ -5,6 +5,7 @@ import { request } from "../../api/client.ts";
 import type { CatchUpItem, TranscriptEvent } from "../../api/types.ts";
 import { canOpenChanges, useChangesPeek } from "../../changes/data.ts";
 import { ReviewLines } from "../../changes/ReviewLines.tsx";
+import { Btn } from "../../components/ui/kit.tsx";
 import { useAgent, useSubagent } from "../../data/hooks.ts";
 import { queryClient } from "../../data/runtime.ts";
 import { useChildMessageRoute } from "../../lib/child-message-route.ts";
@@ -15,6 +16,7 @@ import { TurnChanges } from "../../session/TurnChanges.tsx";
 import type { TurnFile } from "../../session/turn-changes.ts";
 import { turnChanges } from "../../session/turn-changes.ts";
 import { openHandoff } from "../handoff/model.ts";
+import { CATCHUP_PAGE } from "./CatchUp.tsx";
 import { openResult, returnToQueue, saveRead } from "./navigation.ts";
 import { TurnEvidence } from "./TurnEvidence.tsx";
 
@@ -38,22 +40,18 @@ function QuoteEdit({ file, item }: { file: TurnFile; item: CatchUpItem }) {
 			}
 		/>
 	) : (
-		<button type="button" className="d-btn sm" onClick={() => setOpen(true)}>
+		<Btn cls="d-btn sm" onClick={() => setOpen(true)}>
 			Quote lines
-		</button>
+		</Btn>
 	);
 }
 
 function CurrentDiff({ id }: { id: string }) {
 	const peek = useChangesPeek(id).data;
 	return canOpenChanges(peek) ? (
-		<button
-			type="button"
-			className="d-link"
-			onClick={() => navigate({ view: "changes", id })}
-		>
+		<Btn cls="d-link" onClick={() => navigate({ view: "changes", id })}>
 			Current workspace diff
-		</button>
+		</Btn>
 	) : null;
 }
 function Review({
@@ -150,31 +148,20 @@ function Review({
 			)}
 			{agent && !isChild && <CurrentDiff id={agent.id} />}
 			<div className="flex flex-wrap items-center gap-2 pt-3.5 mt-4 border-t border-[var(--d-line,var(--ds-border))]">
-				<button
-					type="button"
-					className="d-btn"
-					onClick={() => openResult(item, true)}
-				>
-					Open result
-				</button>
+				<Btn onClick={() => openResult(item, true)}>Open result</Btn>
 				{recipient && (
-					<button
-						type="button"
-						className="d-btn primary"
-						onClick={() => followUp(recipient)}
-					>
+					<Btn cls="d-btn primary" onClick={() => followUp(recipient)}>
 						Draft follow-up
-					</button>
+					</Btn>
 				)}
-				<button
-					type="button"
-					className="d-btn ghost"
+				<Btn
+					cls="d-btn ghost"
 					disabled={marking}
 					onClick={() => void markRead()}
 				>
 					<CheckIcon aria-hidden="true" />
 					Mark read
-				</button>
+				</Btn>
 			</div>
 			{error && (
 				<p className="ds-banner error" role="alert">
@@ -206,15 +193,11 @@ export function TurnReview({
 		queryClient,
 	);
 	return (
-		<section className="d-page max-w-[900px] px-9 pt-7 pb-14 min-w-0 [overflow-wrap:anywhere] in-[[data-platform=phone]]:px-4 in-[[data-platform=phone]]:pt-3.5 in-[[data-platform=phone]]:pb-10 in-[ion-content]:px-4 in-[ion-content]:pt-3.5 in-[ion-content]:pb-10 [&_.ds-turnchg]:max-w-full [&_.ds-turnchg]:my-3">
-			<button
-				type="button"
-				className="d-btn sm ghost mb-3.5"
-				onClick={returnToQueue}
-			>
+		<section className={CATCHUP_PAGE}>
+			<Btn cls="d-btn sm ghost mb-3.5" onClick={returnToQueue}>
 				<ArrowLeftIcon aria-hidden="true" />
 				Back to Catch up
-			</button>
+			</Btn>
 			{showHeader && (
 				<header className="d-page-head mb-5">
 					<h1 className="d-title">Review turn</h1>
@@ -229,13 +212,9 @@ export function TurnReview({
 				<div className="ds-banner error mb-4" role="alert">
 					<span>
 						Couldn’t load the original turn.{" "}
-						<button
-							type="button"
-							className="link"
-							onClick={() => void query.refetch()}
-						>
+						<Btn cls="link" onClick={() => void query.refetch()}>
 							Retry
-						</button>
+						</Btn>
 					</span>
 				</div>
 			)}
