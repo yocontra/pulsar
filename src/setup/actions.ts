@@ -147,6 +147,11 @@ export function jsonArrayItemsAction(
 	};
 }
 
+const fileMatches = (path: string, contents: readonly string[]) =>
+	existsSync(path) &&
+	lstatSync(path).isFile() &&
+	contents.includes(readFileSync(path, "utf8"));
+
 export function ownedTextAction(
 	client: string,
 	describe: string,
@@ -166,30 +171,24 @@ export function ownedTextAction(
 				if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
 				const current = readFileSync(path, "utf8");
 				if (current === content) return;
-				if (previous.includes(current)) {
-					writeFileSync(path, content);
-					return;
-				}
-				throw new Error(`Preserved existing file at ${path}`);
+				if (previous.includes(current)) writeFileSync(path, content);
+				else throw new Error(`Preserved existing file at ${path}`);
 			}
 		},
 		undo: {
 			type: "owned-text",
 			path,
 			content,
-			...(previous.length ? { previous: [...previous] } : {}),
+			...(previous.length && { previous: [...previous] }),
 		},
-		check: () =>
-			existsSync(path) &&
-			lstatSync(path).isFile() &&
-			readFileSync(path, "utf8") === content,
+		check: () => fileMatches(path, [content]),
 	};
 }
 
 export function skillNames(root: string): string[] {
 	try {
-		const names = readdirSync(root).filter((name) =>
-			existsSync(join(root, name, "SKILL.md")),
+		const names = readdirSync(root).filter((n) =>
+			existsSync(join(root, n, "SKILL.md")),
 		);
 		if (names.length) return names.sort();
 	} catch {}
@@ -240,22 +239,19 @@ export function ompPluginIsCurrent(pluginsDir: string, installDir: string) {
 	);
 }
 
-export function skillIsCurrent(dest: string, source: string): boolean {
-	return (
-		existsSync(dest) &&
-		lstatSync(dest).isDirectory() &&
-		dirFingerprint(dest) === dirFingerprint(source)
-	);
-}
+export const skillIsCurrent = (dest: string, source: string) =>
+	existsSync(dest) &&
+	lstatSync(dest).isDirectory() &&
+	dirFingerprint(dest) === dirFingerprint(source);
 
-export function skillFor(
+export const skillFor = (
 	client: string,
 	defaultDir: string,
 	ctx: SetupContext,
-): Action[] {
-	if (ctx.skillsDir) return [];
-	return ctx.skills.map((name) => skillAction(client, defaultDir, name, ctx));
-}
+): Action[] =>
+	ctx.skillsDir
+		? []
+		: ctx.skills.map((name) => skillAction(client, defaultDir, name, ctx));
 
 type HookGroup = { matcher?: string; hooks?: { command?: string }[] };
 type CommandHook = { type: "command"; command: string; timeout: number };
@@ -271,12 +267,15 @@ const matchCommand = (handler: unknown, marker: string, exact = false) => {
 	return t.endsWith(marker) || t.includes(`${marker} `);
 };
 
-function otherHooks(file: string, event: string, marker: string): HookGroup[] {
-	const list = getPath(readJsonc(file), ["hooks", event]);
-	return (Array.isArray(list) ? (list as HookGroup[]) : []).filter(
+const hookGroups = (file: string, event: string, loose = false) => {
+	const list = getPath(readJsonc(file, loose), ["hooks", event]);
+	return Array.isArray(list) ? (list as HookGroup[]) : null;
+};
+
+const otherHooks = (file: string, event: string, marker: string) =>
+	(hookGroups(file, event) ?? []).filter(
 		(g) => !g?.hooks?.some((h) => matchCommand(h, marker)),
 	);
-}
 
 export function addHook(
 	file: string,
@@ -292,19 +291,18 @@ export function hookIsCurrent(
 	event: string,
 	marker: string,
 	group: HookGroup & Record<string, unknown>,
-): boolean {
-	const list = getPath(readJsonc(file, true), ["hooks", event]);
-	if (!Array.isArray(list)) return false;
-	const ours = (list as HookGroup[]).filter((g) =>
+) {
+	const list = hookGroups(file, event, true);
+	const ours = list?.filter((g) =>
 		g?.hooks?.some((h) => matchCommand(h, marker)),
 	);
-	return ours.length === 1 && isDeepStrictEqual(ours[0], group);
+	return ours?.length === 1 && isDeepStrictEqual(ours[0], group);
 }
 
 export function removeHook(file: string, event: string, marker: string) {
+	const list = hookGroups(file, event);
 	const rest = otherHooks(file, event, marker);
-	const list = getPath(readJsonc(file), ["hooks", event]);
-	if (!Array.isArray(list) || list.length === rest.length) return;
+	if (!list || list.length === rest.length) return;
 	editJson(file, ["hooks", event], rest.length ? rest : undefined);
 }
 
@@ -360,7 +358,7 @@ export function namedHookIsCurrent(
 	event: string,
 	marker: string,
 	hook: CommandHook,
-): boolean {
+) {
 	const list = getPath(readJsonc(file, true), [group, event]);
 	if (!Array.isArray(list)) return false;
 	const ours = list.filter((h) => {
@@ -377,7 +375,7 @@ export function namedToolHookIsCurrent(
 	matcher: string,
 	marker: string,
 	hook: CommandHook,
-): boolean {
+) {
 	const groups = getPath(readJsonc(file, true), [group, event]);
 	if (!Array.isArray(groups)) return false;
 	const ours = groups.flatMap((g) => {
@@ -455,14 +453,14 @@ export function undoAction(undo: Undo) {
 			const rest = current.filter(
 				(item) => typeof item !== "string" || !drop.has(item),
 			);
-			if (rest.length === current.length) return;
-			editJson(undo.file, undo.path, rest.length ? rest : undefined);
+			if (rest.length !== current.length)
+				editJson(undo.file, undo.path, rest.length ? rest : undefined);
 			return;
 		}
 		case "cli": {
 			const env = { ...process.env };
-			const defaults = profileKeys[undo.cmd as keyof typeof profileKeys] ?? [];
-			for (const key of defaults) delete env[key];
+			for (const key of profileKeys[undo.cmd as keyof typeof profileKeys] ?? [])
+				delete env[key];
 			for (const [key, value] of Object.entries(undo.profile ?? {})) {
 				if (value === null) delete env[key];
 				else env[key] = value;
@@ -471,13 +469,7 @@ export function undoAction(undo: Undo) {
 			return;
 		}
 		case "owned-text":
-			if (
-				existsSync(undo.path) &&
-				lstatSync(undo.path).isFile() &&
-				[undo.content, ...(undo.previous ?? [])].includes(
-					readFileSync(undo.path, "utf8"),
-				)
-			)
+			if (fileMatches(undo.path, [undo.content, ...(undo.previous ?? [])]))
 				rmSync(undo.path);
 			return;
 		case "dir":

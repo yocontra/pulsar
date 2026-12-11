@@ -15,7 +15,9 @@ export const LIMIT_MARKERS: Record<UsageHarness, string[]> = {
 	omp: ['"errorStatus":429'],
 };
 
-export function windowLabel(minutes: number | null): string {
+const clampPct = (v: number) => Math.max(0, Math.min(100, v));
+
+export function windowLabel(minutes: number | null) {
 	if (!minutes) return "Usage";
 	if (minutes === 7 * 24 * 60) return "Weekly";
 	if (minutes === 24 * 60) return "Daily";
@@ -24,20 +26,17 @@ export function windowLabel(minutes: number | null): string {
 	return `${minutes}-minute`;
 }
 
-export function claudeWindow(type: string): {
-	minutes: number | null;
-	label: string;
-} {
-	const base: Record<string, number> = {
-		five_hour: 300,
-		seven_day: 7 * 24 * 60,
-	};
-	for (const [k, minutes] of Object.entries(base)) {
+export function claudeWindow(type: string) {
+	for (const [k, minutes] of [
+		["five_hour", 300],
+		["seven_day", 7 * 24 * 60],
+	] as const) {
 		if (type === k) return { minutes, label: windowLabel(minutes) };
-		if (type.startsWith(`${k}_`)) {
-			const rest = type.slice(k.length + 1).replace(/_/g, " ");
-			return { minutes, label: `${windowLabel(minutes)} (${rest})` };
-		}
+		if (type.startsWith(`${k}_`))
+			return {
+				minutes,
+				label: `${windowLabel(minutes)} (${type.slice(k.length + 1).replace(/_/g, " ")})`,
+			};
 	}
 	return { minutes: null, label: type.replace(/_/g, " ") || "Usage" };
 }
@@ -52,14 +51,11 @@ export function limitsOf(
 		!LIMIT_MARKERS[harness].some((m) => line.includes(m))
 	)
 		return [];
-	switch (harness) {
-		case "codex":
-			return codexLimits(d);
-		case "claude":
-			return claudeLimit(d);
-		default:
-			return piLimit(harness, d);
-	}
+	return harness === "codex"
+		? codexLimits(d)
+		: harness === "claude"
+			? claudeLimit(d)
+			: piLimit(harness, d);
 }
 
 function codexLimits(d: Json): LimitState[] {
@@ -78,7 +74,7 @@ function codexLimits(d: Json): LimitState[] {
 		const minutes = fin(w.window_minutes);
 		const resetsAt = fin(w.resets_at);
 		const resetsIn = fin(w.resets_in_seconds);
-		const pct = Math.max(0, Math.min(100, used));
+		const pct = clampPct(used);
 		out.push({
 			harness: "codex",
 			account,
@@ -116,14 +112,13 @@ function claudeLimit(d: Json): LimitState[] {
 	)
 		return [];
 	const type = str(q?.rateLimitType) ?? "";
-	const { label } = claudeWindow(type);
 	const resets = fin(q?.resetsAt);
 	return [
 		{
 			harness: "claude",
 			account: "",
 			window: type || "usage",
-			label,
+			label: claudeWindow(type).label,
 			usedPercent: 100,
 			reached: true,
 			resetsAt: resets !== null ? resets * 1000 : null,
@@ -176,17 +171,13 @@ export function mergeLimits(
 
 const NO_RESET_MS = DAY;
 const WARN_RECENT_MS = 6 * HOUR;
-function freshness(s: LimitState): number {
-	return s.harness === "claude" && (s.cached || !s.reached)
-		? HOUR
-		: WARN_RECENT_MS;
-}
+const freshness = (s: LimitState) =>
+	s.harness === "claude" && (s.cached || !s.reached) ? HOUR : WARN_RECENT_MS;
 
 const SAME_WINDOW_MS = 30 * MIN;
 
-export function current(s: LimitState, now: number): boolean {
-	return s.resetsAt !== null ? s.resetsAt > now : now - s.at < NO_RESET_MS;
-}
+export const current = (s: LimitState, now: number) =>
+	s.resetsAt !== null ? s.resetsAt > now : now - s.at < NO_RESET_MS;
 
 export function cleanLimits(v: unknown): LimitState[] {
 	if (!Array.isArray(v)) return [];
@@ -202,7 +193,7 @@ export function cleanLimits(v: unknown): LimitState[] {
 			account: text(o.account, 80),
 			window: text(o.window, 60),
 			label: text(o.label, 60),
-			usedPercent: used === null ? null : Math.max(0, Math.min(100, used)),
+			usedPercent: used === null ? null : clampPct(used),
 			reached: o.reached === true,
 			...(o.cached === true && { cached: true as const }),
 			resetsAt: fin(o.resetsAt),
@@ -271,7 +262,7 @@ function readAnswered(store: Store): Record<string, number> {
 	return out;
 }
 
-const readStates = (store: Store): LimitState[] =>
+const readStates = (store: Store) =>
 	cleanLimits(metaJson<unknown>(store, STATE_KEY, []));
 
 export class Limits {
@@ -305,12 +296,13 @@ export class Limits {
 
 	settings(): LimitSettings {
 		const v = obj(metaJson<unknown>(this.store, SETTINGS_KEY, null));
-		if (!v) return DEFAULT_LIMIT_SETTINGS;
-		return {
-			enabled: v.enabled !== false,
-			thresholds:
-				cleanThresholds(v.thresholds) ?? DEFAULT_LIMIT_SETTINGS.thresholds,
-		};
+		return !v
+			? DEFAULT_LIMIT_SETTINGS
+			: {
+					enabled: v.enabled !== false,
+					thresholds:
+						cleanThresholds(v.thresholds) ?? DEFAULT_LIMIT_SETTINGS.thresholds,
+				};
 	}
 
 	setSettings(change: Partial<LimitSettings>): LimitSettings {

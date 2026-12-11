@@ -77,8 +77,11 @@ function approvalsStep(spec: ApprovalHookSpec): SetupStep {
 			!meshIsOn(),
 		status: async (paths) => {
 			const hooks = await spec.load();
-			if (!hooks.installed()) return null;
-			return hooks.isCurrent(paths) ? "current" : "stale";
+			return !hooks.installed()
+				? null
+				: hooks.isCurrent(paths)
+					? "current"
+					: "stale";
 		},
 		run: async (ctx) => {
 			const hooks = await spec.load();
@@ -87,8 +90,7 @@ function approvalsStep(spec: ApprovalHookSpec): SetupStep {
 				return true;
 			}
 			const had = Boolean(hooks.installed());
-			const undo = hooks.install(ctx.paths);
-			ctx.recordUndo(spec.client, undo);
+			ctx.recordUndo(spec.client, hooks.install(ctx.paths));
 			ctx.log(
 				`  ${style.sym.ok} ${stepLabel(spec.id, ctx)} ${
 					had
@@ -107,11 +109,9 @@ function approvalsStep(spec: ApprovalHookSpec): SetupStep {
 }
 
 export const claudeApprovalsStep: SetupStep = approvalsStep(APPROVAL_HOOKS[0]!);
-
 export const antigravityApprovalsStep: SetupStep = approvalsStep(
 	APPROVAL_HOOKS[1]!,
 );
-
 export const SETUP_STEPS: SetupStep[] = [
 	claudeApprovalsStep,
 	antigravityApprovalsStep,

@@ -72,15 +72,11 @@ export function parseLsofListen(out: string): string[] {
 	return [...addrs];
 }
 
-async function listening(
-	run: CommandRunner,
-	port: number,
-): Promise<string[] | null> {
+async function listening(run: CommandRunner, port: number) {
 	const args = ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fn"];
 	for (const bin of ["lsof", "/usr/sbin/lsof", "/usr/bin/lsof"]) {
 		const r = await run(bin, args);
-		if (r.missing) continue;
-		return parseLsofListen(r.stdout);
+		if (!r.missing) return parseLsofListen(r.stdout);
 	}
 	return null;
 }
@@ -90,15 +86,18 @@ function tailscaleCertCheck(
 	deps: Pick<MeshDoctorDeps, "certDir">,
 	{ ok, bad, note }: Report,
 	now: number,
-): number | null {
+) {
 	const paths = tailscaleCertPaths(dnsName, deps.certDir);
 	if (!existsSync(paths.cert) || !existsSync(paths.key)) {
 		bad("no node certificate yet", "run `pulsar mesh on`");
 		return null;
 	}
 	try {
-		const cert = new X509Certificate(readFileSync(paths.cert));
-		const days = Math.floor((Date.parse(cert.validTo) - now) / 86_400_000);
+		const days = Math.floor(
+			(Date.parse(new X509Certificate(readFileSync(paths.cert)).validTo) -
+				now) /
+				86_400_000,
+		);
 		if (days < 0)
 			bad(
 				"node certificate expired",
@@ -134,18 +133,19 @@ export async function meshChecks(
 	const now = deps.now ?? Date.now();
 
 	const ts = await readTailscale(deps.tailscale);
+	const running = ts.kind === "running";
 	const facts: MeshFacts = {
 		tailscale: {
 			state: ts.kind,
-			version: ts.kind === "running" ? ts.version : null,
-			dnsName: ts.kind === "running" ? ts.self.dnsName : null,
-			magicDns: ts.kind === "running" ? ts.magicDns : null,
+			version: running ? ts.version : null,
+			dnsName: running ? ts.self.dnsName : null,
+			magicDns: running ? ts.magicDns : null,
 		},
 		certDays: null,
 	};
 	const fix = tailscaleFix(ts, env.platform);
 	if (fix) (ts.kind === "unknown" ? note : bad)(fix);
-	if (ts.kind === "running") {
+	if (running) {
 		ok(
 			`Tailscale ${ts.version}: ${ts.self.dnsName}${ts.self.ownerLogin ? ` (${ts.self.ownerLogin})` : ""}, control server ${controlLabel(ts.control)}`,
 		);
@@ -220,7 +220,7 @@ export async function meshChecks(
 
 	const addrs = await listening(deps.run, deps.port);
 	if (addrs === null) note("could not check listeners (no lsof)");
-	else if (addrs.length === 0) {
+	else if (!addrs.length) {
 		const app = deps.remoteOn ? await deps.app?.().catch(() => null) : null;
 		const waiting = app ? appWaitingLine(app, now, { short: true }) : null;
 		if (waiting) out.bad(`nothing listens on port ${deps.port}: ${waiting}`);
@@ -238,7 +238,7 @@ export async function meshChecks(
 			);
 	}
 
-	if (ts.kind === "running") {
+	if (running) {
 		const reports = await probePeers(
 			ts.peers,
 			deps.port,
@@ -246,7 +246,7 @@ export async function meshChecks(
 			deps.allowed,
 			ts.suffix,
 		);
-		if (reports.length === 0) note("no other devices signed in as you");
+		if (!reports.length) note("no other devices signed in as you");
 		const pool = (await deps.pool?.().catch(() => null)) ?? [];
 		const allowed = new Set(deps.allowed ?? []);
 		for (const r of reports) {

@@ -94,23 +94,20 @@ export function meshOnOptions(
 		yes,
 		approvals: !values["no-approvals"],
 		prove: !!values.prove,
-		...(values.cert && values.key
-			? {
-					tls: {
-						cert: abs(values.cert),
-						key: abs(values.key),
-						...(values.ca ? { ca: abs(values.ca) } : {}),
-					},
-				}
-			: {}),
-		...(values["rp-id"] ? { rpId: values["rp-id"] } : {}),
+		...(values.cert &&
+			values.key && {
+				tls: {
+					cert: abs(values.cert),
+					key: abs(values.key),
+					...(values.ca && { ca: abs(values.ca) }),
+				},
+			}),
+		...(values["rp-id"] && { rpId: values["rp-id"] }),
 	};
 }
 
-function meshBlocked(): boolean {
-	return /^(1|true|yes)$/i.test(process.env.PULSAR_NO_MESH ?? "");
-}
-
+const meshBlocked = () =>
+	/^(1|true|yes)$/i.test(process.env.PULSAR_NO_MESH ?? "");
 const wantsHelp = (argv: string[]) =>
 	argv.includes("--help") || argv.includes("-h");
 
@@ -152,18 +149,18 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 		claude: claudeApprovalsStep,
 		antigravity: antigravityApprovalsStep,
 	};
-	const enabledByClient = {
-		claude: opts.claude ?? CLIENTS.some((c) => c.id === "claude" && c.detect()),
-		antigravity:
-			opts.antigravity ??
-			CLIENTS.some((c) => c.id === "antigravity" && c.detect()),
+	const detected = (id: string) =>
+		CLIENTS.some((c) => c.id === id && c.detect());
+	const enabled = {
+		claude: opts.claude ?? detected("claude"),
+		antigravity: opts.antigravity ?? detected("antigravity"),
 	};
 	const hookItems = await Promise.all(
 		APPROVAL_HOOKS.map(async (spec) => ({
 			spec,
 			step: stepByClient[spec.client],
 			ops: await spec.load(),
-			add: opts.approvals && enabledByClient[spec.client],
+			add: opts.approvals && enabled[spec.client],
 		})),
 	);
 
@@ -191,16 +188,12 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 	for (const item of planned) {
 		if (item.add && item.status !== "current")
 			plan(
-				`  - [${item.spec.client}] ${
-					item.status === "stale"
-						? "update the approvals hook"
-						: item.step.summary
-				}`,
+				`  - [${item.spec.client}] ${item.status === "stale" ? "update the approvals hook" : item.step.summary}`,
 			);
 	}
 	for (const item of planned)
 		if (item.drop) plan(`  - [${item.spec.client}] remove the approvals hook`);
-	if (!opts.yes && !opts.confirmed) {
+	if (ask) {
 		if (!process.stdin.isTTY) {
 			console.log("\nRun again with --yes to apply (no terminal to ask in).");
 			return 1;
@@ -239,7 +232,7 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 		enableRemote: () => writeSettings({ remote: true }),
 		tls: opts.tls ?? tlsSetting(readSettings()),
 		saveTls: (tls) => writeSettings({ tls }),
-		...(opts.rpId ? { rpId: opts.rpId } : {}),
+		...(opts.rpId && { rpId: opts.rpId }),
 		saveRpId: (rpId) => writeSettings({ rpId }),
 	});
 	if (!r.ok) {
@@ -269,8 +262,7 @@ export async function meshOn(opts: MeshOnOptions): Promise<number> {
 
 	const { offerProveHuman } = await import("./prove.ts");
 	const shownQr = await offerProveHuman({ yes: opts.yes, prove: opts.prove });
-	const url = r.url;
-	if (url) await meshOutro(url, ctx.log, { qr: !shownQr });
+	if (r.url) await meshOutro(r.url, ctx.log, { qr: !shownQr });
 	for (const fn of outro) await fn();
 	return failures ? 1 : 0;
 }

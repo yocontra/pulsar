@@ -8,39 +8,34 @@ export interface Price {
 	cacheWrite1h: number;
 }
 
-function anthropic(
+const anthropic = (
 	input: number,
 	output: number,
 	cacheRead = input * 0.1,
-): Price {
-	return {
-		input,
-		output,
-		cacheRead,
-		cacheWrite5m: input * 1.25,
-		cacheWrite1h: input * 2,
-	};
-}
+): Price => ({
+	input,
+	output,
+	cacheRead,
+	cacheWrite5m: input * 1.25,
+	cacheWrite1h: input * 2,
+});
 
-function listed(
+const listed = (
 	input: number,
 	cacheRead: number | null,
 	output: number,
 	write = input,
 	write1h = write,
-): Price {
-	return {
-		input,
-		output,
-		cacheRead: cacheRead ?? input,
-		cacheWrite5m: write,
-		cacheWrite1h: write1h,
-	};
-}
+): Price => ({
+	input,
+	output,
+	cacheRead: cacheRead ?? input,
+	cacheWrite5m: write,
+	cacheWrite1h: write1h,
+});
 
-function group(models: string[], price: Price): [string, Price][] {
-	return models.map((m) => [m, price]);
-}
+const group = (models: string[], price: Price): [string, Price][] =>
+	models.map((m) => [m, price]);
 
 export const DEFAULT_PRICES: Record<string, Price> = Object.fromEntries([
 	["antigravity:claude-opus-5-5", listed(4, 0.2, 20, 5, 8)],
@@ -189,13 +184,11 @@ export function priceFor(
 	return best?.price ?? null;
 }
 
-export function priceTable(
-	custom: Record<string, Price | null>,
-): Map<string, Price | null> {
+export const priceTable = (custom: Record<string, Price | null>) => {
 	const table = new Map<string, Price | null>(Object.entries(DEFAULT_PRICES));
 	for (const [model, price] of Object.entries(custom)) table.set(model, price);
 	return table;
-}
+};
 
 export interface TokenCounts {
 	inputUnspecified?: number;
@@ -207,11 +200,10 @@ export interface TokenCounts {
 	output: number;
 }
 
-export function hasHaikuContextTier(model: string): boolean {
-	return /^(?:anthropic\/)?claude-haiku-5-5(?:[-@]\d{8}|-\d{4}-\d{2}-\d{2}|-latest)?(?:\[1m\])?$/i.test(
+export const hasHaikuContextTier = (model: string) =>
+	/^(?:anthropic\/)?claude-haiku-5-5(?:[-@]\d{8}|-\d{4}-\d{2}-\d{2}|-latest)?(?:\[1m\])?$/i.test(
 		model,
 	);
-}
 
 export const cacheWrites = (t: TokenCounts) =>
 	t.cacheWrite5m + t.cacheWrite1h + (t.cacheWriteUnspecified ?? 0);
@@ -219,21 +211,19 @@ export const cacheWrites = (t: TokenCounts) =>
 export const processed = (t: TokenCounts) =>
 	t.input + (t.inputUnspecified ?? 0) + t.cacheRead + cacheWrites(t) + t.output;
 
-export function costOf(t: TokenCounts, p: Price): number {
-	const cost = tokenCosts(t, p);
-	return cost.input + cost.output + cost.cacheRead + cost.cacheWrite;
+export function costOf(t: TokenCounts, p: Price) {
+	const c = tokenCosts(t, p);
+	return c.input + c.output + c.cacheRead + c.cacheWrite;
 }
 
-export function tokenCosts(t: TokenCounts, p: Price) {
-	return {
-		input: (t.input * p.input) / 1_000_000,
-		output: (t.output * p.output) / 1_000_000,
-		cacheRead: (t.cacheRead * p.cacheRead) / 1_000_000,
-		cacheWrite:
-			(t.cacheWrite5m * p.cacheWrite5m + t.cacheWrite1h * p.cacheWrite1h) /
-			1_000_000,
-	};
-}
+export const tokenCosts = (t: TokenCounts, p: Price) => ({
+	input: (t.input * p.input) / 1_000_000,
+	output: (t.output * p.output) / 1_000_000,
+	cacheRead: (t.cacheRead * p.cacheRead) / 1_000_000,
+	cacheWrite:
+		(t.cacheWrite5m * p.cacheWrite5m + t.cacheWrite1h * p.cacheWrite1h) /
+		1_000_000,
+});
 
 export function billableTokens(
 	t: TokenCounts & { longContext?: TokenCounts },

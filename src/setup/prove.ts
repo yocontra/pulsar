@@ -21,11 +21,10 @@ export interface PasskeyProof {
 	label: string;
 }
 
-export function snapshotPasskeys(
+export const snapshotPasskeys = (
 	rows: readonly PasskeyRow[],
-): Map<string, number | null> {
-	return new Map(rows.map((p) => [p.id, p.lastUsedAt ?? null]));
-}
+): Map<string, number | null> =>
+	new Map(rows.map((p) => [p.id, p.lastUsedAt ?? null]));
 
 export function findProvenPasskey(
 	before: ReadonlyMap<string, number | null>,
@@ -46,8 +45,12 @@ export async function offerProveHuman(opts: {
 	yes: boolean;
 	prove: boolean;
 }): Promise<boolean> {
-	const tty = process.stdin.isTTY && process.stdout.isTTY;
-	if (!tty || (opts.yes && !opts.prove)) return false;
+	if (
+		!process.stdin.isTTY ||
+		!process.stdout.isTTY ||
+		(opts.yes && !opts.prove)
+	)
+		return false;
 	const { appUrlOrReason } = await import("../http/config.ts");
 	const r = await appUrlOrReason();
 	if ("reason" in r) return false;
@@ -94,8 +97,8 @@ export async function offerProveHuman(opts: {
 }
 
 async function listPasskeys(client: DaemonClient): Promise<PasskeyRow[]> {
-	const r = await client.call<{ passkeys: PasskeyRow[] }>("passkeys.list");
-	return r.passkeys;
+	return (await client.call<{ passkeys: PasskeyRow[] }>("passkeys.list"))
+		.passkeys;
 }
 
 export async function waitForPasskey(

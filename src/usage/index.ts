@@ -149,9 +149,11 @@ function contextTotals(
 	args: (string | number)[],
 ) {
 	const rows = store.db
-		.prepare(`SELECT ${bucket} AS t, harness, model, SUM(input) AS input,
+		.prepare(
+			`SELECT ${bucket} AS t, harness, model, SUM(input) AS input,
 		SUM(cache_read) AS cache_read, SUM(cache_write_5m) AS cache_write_5m, SUM(cache_write_1h) AS cache_write_1h,
-		SUM(output) AS output FROM usage_context_requests WHERE ${filter} GROUP BY t, harness, model`)
+		SUM(output) AS output FROM usage_context_requests WHERE ${filter} GROUP BY t, harness, model`,
+		)
 		.all(...args) as Row[];
 	return new Map(
 		rows.map((r) => {
@@ -223,20 +225,23 @@ export function cleanAgentUsage(v: unknown): LocalAgentUsage {
 	const o = (v ?? {}) as Partial<LocalAgentUsage>;
 	const c = o.context as LocalAgentUsage["context"] | undefined;
 	const cost = o.reportedCost;
-	return {
-		...(o.period &&
+	const validPeriod =
+		o.period &&
 		Number.isSafeInteger(o.period.firstHour) &&
 		Number.isSafeInteger(o.period.lastHour) &&
 		o.period.firstHour >= 0 &&
 		o.period.lastHour >= o.period.firstHour &&
-		o.period.lastHour <= 8.64e15
-			? {
-					period: {
-						firstHour: o.period.firstHour,
-						lastHour: o.period.lastHour,
-					},
-				}
-			: {}),
+		o.period.lastHour <= 8.64e15;
+	const validCost =
+		cost &&
+		typeof cost.amount === "number" &&
+		Number.isFinite(cost.amount) &&
+		cost.amount >= 0 &&
+		(cost.source === "reported" || cost.source === "estimated");
+	return {
+		...(validPeriod && {
+			period: { firstHour: o.period!.firstHour, lastHour: o.period!.lastHour },
+		}),
 		tokens: cleanTokens(o.tokens),
 		models: Array.isArray(o.models)
 			? o.models
@@ -254,13 +259,9 @@ export function cleanAgentUsage(v: unknown): LocalAgentUsage {
 					}
 				: null,
 		model: typeof o.model === "string" ? text(o.model) : null,
-		...(cost &&
-		typeof cost.amount === "number" &&
-		Number.isFinite(cost.amount) &&
-		cost.amount >= 0 &&
-		(cost.source === "reported" || cost.source === "estimated")
-			? { reportedCost: { amount: cost.amount, source: cost.source } }
-			: {}),
+		...(validCost && {
+			reportedCost: { amount: cost.amount, source: cost.source },
+		}),
 		limits: cleanLimits(o.limits),
 	};
 }
@@ -412,28 +413,28 @@ WHERE hour >= ? GROUP BY harness`,
 			context: null,
 			model: null,
 		};
+		const isAcp = agent.meta?.acp === "1";
 		const acp =
-			agent.meta?.acp === "1" && agent.sessionId
+			isAcp && agent.sessionId
 				? await loadAcpUsage({
 						harness: agent.harness,
 						sessionId: agent.sessionId,
 					})
 				: null;
 		const acpFields = {
-			...(agent.meta?.acp === "1" && agent.model ? { model: agent.model } : {}),
-			...(acp?.context ? { context: acp.context } : {}),
-			...(acp?.cost ? { reportedCost: acp.cost } : {}),
+			...(isAcp && agent.model && { model: agent.model }),
+			...(acp?.context && { context: acp.context }),
+			...(acp?.cost && { reportedCost: acp.cost }),
 		};
 		if (
 			!USAGE_HARNESSES.has(agent.harness) &&
 			!supportsAcpTurnUsage(agent.harness)
 		)
 			return { ...none, ...acpFields };
-		let sessionId = agent.sessionId;
-		let harness = agent.harness;
+		let { sessionId, harness } = agent;
 		if (
 			!sessionId &&
-			agent.meta?.acp !== "1" &&
+			!isAcp &&
 			(agent.harness === "pi" || agent.harness === "omp")
 		) {
 			const source = await locatePiStyle(
@@ -480,14 +481,12 @@ ORDER BY (path LIKE '%' || ? || '.jsonl') DESC, last_at DESC LIMIT 1`,
 			)
 			.get(harness, sessionId, sessionId) as Row | undefined;
 		return {
-			...(rows.length
-				? {
-						period: {
-							firstHour: Math.min(...rows.map((r) => Number(r.firstHour))),
-							lastHour: Math.max(...rows.map((r) => Number(r.lastHour))),
-						},
-					}
-				: {}),
+			...(rows.length && {
+				period: {
+					firstHour: Math.min(...rows.map((r) => Number(r.firstHour))),
+					lastHour: Math.max(...rows.map((r) => Number(r.lastHour))),
+				},
+			}),
 			tokens: models.reduce<UsageTokens>(addTokens, ZERO),
 			models,
 			context:
@@ -553,12 +552,11 @@ ORDER BY (path LIKE '%' || ? || '.jsonl') DESC, last_at DESC LIMIT 1`,
 			}
 		}
 		const limits: NonNullable<UsageReport["limits"]> = [];
-		for (const { machine, usage } of parts)
-			for (const l of usage.limits ?? [])
-				if (current(l, now)) limits.push({ ...l, machine });
 		const rows: UsageRow[] = [];
 		const sessions: UsageReport["sessions"] = [];
 		for (const { machine, usage } of parts) {
+			for (const l of usage.limits ?? [])
+				if (current(l, now)) limits.push({ ...l, machine });
 			for (const r of usage.rows) {
 				const cost = price(r.model, r, r.harness);
 				rows.push({ ...r, machine, cost, ...rowSources(r.model, cost) });
@@ -614,27 +612,23 @@ ORDER BY (path LIKE '%' || ? || '.jsonl') DESC, last_at DESC LIMIT 1`,
 		}
 		return {
 			agent: address,
-			...(u.period ? { period: u.period } : {}),
-			...(byModel.length
-				? {
-						byModel: (reported
-							? byModel.map((row) => ({ ...row, cost: null }))
-							: byModel
-						).sort(
-							(a, b) =>
-								(b.cost ?? -1) - (a.cost ?? -1) ||
-								a.model.localeCompare(b.model),
-						),
-					}
-				: {}),
+			...(u.period && { period: u.period }),
+			...(byModel.length && {
+				byModel: (reported
+					? byModel.map((row) => ({ ...row, cost: null }))
+					: byModel
+				).sort(
+					(a, b) =>
+						(b.cost ?? -1) - (a.cost ?? -1) || a.model.localeCompare(b.model),
+				),
+			}),
 			tokens: u.tokens,
 			...(reported?.source === "estimated" && {
 				providerEstimate: true as const,
 			}),
 			cost: costSources.has("unavailable") ? null : cost,
-			...(costSources.has("unavailable") && costSources.size > 1
-				? { pricedSubtotal: cost }
-				: {}),
+			...(costSources.has("unavailable") &&
+				costSources.size > 1 && { pricedSubtotal: cost }),
 			tokenSources: [...tokenSources],
 			costSources: [...costSources],
 			context: u.context,

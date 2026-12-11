@@ -20,7 +20,7 @@ const LOCAL_NAMES = new Set([
 
 const CLOUD_ID = /[:-]cloud$/i;
 
-function privateV4(ip: string): boolean {
+function privateV4(ip: string) {
 	const [a = -1, b = -1] = ip.split(".").map(Number);
 	return (
 		a === 127 ||
@@ -36,14 +36,17 @@ function privateV4(ip: string): boolean {
 export function isLocalUrl(url: string): boolean {
 	let host: string;
 	try {
-		host = new URL(url).hostname.toLowerCase();
+		host = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, "");
 	} catch {
 		return false;
 	}
-	host = host.replace(/^\[|\]$/g, "");
 	if (!host) return false;
-	if (host === "localhost" || host.endsWith(".localhost")) return true;
-	if (/\.(local|lan|home\.arpa|ts\.net)$/.test(host)) return true;
+	if (
+		host === "localhost" ||
+		host.endsWith(".localhost") ||
+		/\.(local|lan|home\.arpa|ts\.net)$/.test(host)
+	)
+		return true;
 	const v = isIP(host);
 	if (v === 4) return privateV4(host);
 	if (v === 6) {
@@ -68,12 +71,11 @@ export function isLocalProvider(
 	provider: string,
 	model: string,
 	providers: Providers,
-): boolean {
+) {
 	if (CLOUD_ID.test(model)) return false;
 	const p = provider.trim().toLowerCase();
 	const url = providers.get(p)?.baseUrl;
-	if (url) return isLocalUrl(url);
-	return LOCAL_NAMES.has(p);
+	return url ? isLocalUrl(url) : LOCAL_NAMES.has(p);
 }
 
 export function localOnlyModels(providers: Providers): Set<string> {
@@ -120,15 +122,14 @@ export function providersFromJson(text: string): Providers {
 
 export function providersFromYaml(text: string): Providers {
 	const out: Providers = new Map();
-	const lines = text.split(/\r?\n/);
 	let rootIndent = -1;
 	let nameIndent = -1;
 	let current: { baseUrl: string | null; models: string[] } | null = null;
 	let keyIndent = -1;
-	for (const raw of lines) {
-		if (!raw.trim() || raw.trimStart().startsWith("#")) continue;
-		const indent = raw.length - raw.trimStart().length;
+	for (const raw of text.split(/\r?\n/)) {
 		const line = raw.trim();
+		if (!line || line.startsWith("#")) continue;
+		const indent = raw.length - raw.trimStart().length;
 		if (rootIndent < 0) {
 			if (/^providers:\s*(#.*)?$/.test(line)) rootIndent = indent;
 			continue;
@@ -171,12 +172,11 @@ export function providersFromToml(text: string): Providers {
 			out.set(t[2]!.trim().toLowerCase(), current);
 			continue;
 		}
-		if (line.startsWith("[")) {
-			current = null;
-			continue;
+		if (line.startsWith("[")) current = null;
+		else if (current) {
+			const b = /^base_url\s*=\s*(.+)$/.exec(line);
+			if (b) current.baseUrl = unquote(b[1]!) || null;
 		}
-		const b = current && /^base_url\s*=\s*(.+)$/.exec(line);
-		if (current && b) current.baseUrl = unquote(b[1]!) || null;
 	}
 	return out;
 }

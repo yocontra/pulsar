@@ -260,7 +260,6 @@ export function antigravityUsageLimits(raw: unknown, at: number): LimitState[] {
 			const remRaw = fin(b?.remaining_fraction);
 			if (!id || !win || remRaw === null) continue;
 			const rem = Math.max(0, Math.min(1, remRaw));
-			const usedPercent = Math.round((1 - rem) * 1000) / 10;
 			const reset = time(b?.reset_time);
 			out.push({
 				harness: "antigravity",
@@ -270,7 +269,7 @@ export function antigravityUsageLimits(raw: unknown, at: number): LimitState[] {
 					AGY_WINDOWS[win] ??
 					str(b?.name)?.slice(0, 40) ??
 					(win.slice(0, 40) || "Usage"),
-				usedPercent,
+				usedPercent: Math.round((1 - rem) * 1000) / 10,
 				reached: rem <= 0,
 				resetsAt: reset !== null && reset > 0 ? reset : null,
 				at,

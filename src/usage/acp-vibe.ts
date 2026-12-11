@@ -13,10 +13,10 @@ function counters(
 	cached: unknown,
 	total: unknown,
 ): Counters | null {
-	const i = count(input),
-		o = count(output),
-		c = count(cached),
-		t = count(total);
+	const i = count(input);
+	const o = count(output);
+	const c = count(cached);
+	const t = count(total);
 	return i === null ||
 		o === null ||
 		c === null ||
@@ -91,12 +91,10 @@ export class VibeAcpUsage {
 				row.totalTokens,
 			);
 		const lastTurn = count(row?.lastTurnTotalTokens);
-		if (this.flight) {
+		if (this.flight)
 			this.flight.update =
 				next && lastTurn !== null ? { counts: next, lastTurn } : null;
-			return;
-		}
-		this.baseline = next;
+		else this.baseline = next;
 	}
 
 	begin() {
@@ -110,15 +108,11 @@ export class VibeAcpUsage {
 			this.baseline = null;
 			return;
 		}
-		if (typeof id !== "string" || !id || id.length > 200) {
+		if (typeof id !== "string" || !id || id.length > 200)
 			flight.ambiguous = true;
-		} else if (flight.steering.has(id)) {
-			flight.steering.set(id, true);
-		} else if (flight.userId && flight.userId !== id) {
-			flight.ambiguous = true;
-		} else {
-			flight.userId = id;
-		}
+		else if (flight.steering.has(id)) flight.steering.set(id, true);
+		else if (flight.userId && flight.userId !== id) flight.ambiguous = true;
+		else flight.userId = id;
 	}
 
 	expectSteer(id: string) {

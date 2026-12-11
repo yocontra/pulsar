@@ -40,7 +40,9 @@ import { byClient, kindSummary, type Row, rows } from "./ui.ts";
 
 const home = homedir();
 
-function hasExistingInstall(): boolean {
+const err = (e: unknown) => (e as Error).message;
+
+function hasExistingInstall() {
 	if (loadState()) return true;
 	try {
 		lstatSync(join(installRoot(), "current"));
@@ -50,7 +52,7 @@ function hasExistingInstall(): boolean {
 	}
 }
 
-function packageRoot(): string {
+function packageRoot() {
 	let dir = dirname(fileURLToPath(import.meta.url));
 	for (let i = 0; i < 5; i++) {
 		const pkg = join(dir, "package.json");
@@ -65,7 +67,7 @@ function packageRoot(): string {
 	throw new Error("could not find the Pulsar package folder");
 }
 
-async function uninstall(yes: boolean, dryRun: boolean): Promise<number> {
+async function uninstall(yes: boolean, dryRun: boolean) {
 	const { readServiceRecord, removeService, serviceEnv } = await import(
 		"./service.ts"
 	);
@@ -92,7 +94,7 @@ async function uninstall(yes: boolean, dryRun: boolean): Promise<number> {
 				await removeService(serviceEnv());
 			} catch (e) {
 				console.log(
-					`  ${s.sym.warn} ${s.harness("service")} ${s.warn((e as Error).message)}`,
+					`  ${s.sym.warn} ${s.harness("service")} ${s.warn(err(e))}`,
 				);
 			}
 		}
@@ -100,9 +102,7 @@ async function uninstall(yes: boolean, dryRun: boolean): Promise<number> {
 			try {
 				undoAction(u.undo);
 			} catch (e) {
-				console.log(
-					`  ${s.sym.warn} ${s.harness(u.client)} ${s.warn((e as Error).message)}`,
-				);
+				console.log(`  ${s.sym.warn} ${s.harness(u.client)} ${s.warn(err(e))}`);
 			}
 		}
 		rmSync(installRoot(), { recursive: true, force: true });
@@ -129,9 +129,7 @@ const UNDO_DESC: {
 	shim: (u) => `remove the \`pulsar\` command (${tilde(u.path)})`,
 };
 
-function describeUndo(u: Undo): string {
-	return (UNDO_DESC[u.type] as (u: Undo) => string)(u);
-}
+const describeUndo = (u: Undo) => (UNDO_DESC[u.type] as (u: Undo) => string)(u);
 
 const SETUP_HELP = `Usage: pulsar setup [options]
 
@@ -233,19 +231,18 @@ export async function runSetup(argv: string[]): Promise<number> {
 		installDir,
 		cli: join(installDir, "dist", "cli.js"),
 		skillsRoot: join(installDir, "skills"),
-		...(source ? { skillsOrigin: join(source, "skills") } : {}),
+		...(source && { skillsOrigin: join(source, "skills") }),
 		skills: skillNames(join(source ?? installDir, "skills")),
 		mcp: !values["no-mcp"],
 		skillsDir,
 	};
 	const actions: Action[] = selected.flatMap((c) => c.plan(ctx));
-	const shim = shimPath();
 	actions.push({
 		client: "pulsar",
 		kind: "command",
 		describe: `put the \`pulsar\` command in ${tilde(binDir())}`,
 		apply: () => writeShim(ctx.node, ctx.cli),
-		undo: { type: "shim", path: shim },
+		undo: { type: "shim", path: shimPath() },
 		check: () => shimIsCurrent(ctx.node, ctx.cli),
 	});
 	const steps = (meshPlanned ? [] : SETUP_STEPS).filter(
@@ -285,23 +282,21 @@ export async function runSetup(argv: string[]): Promise<number> {
 		existing && !!a.check && recorded.has(JSON.stringify(a.undo));
 	const staleSteps = steps.filter((s) => statuses.get(s.id) === "stale");
 	const newSteps = steps.filter((s) => statuses.get(s.id) === null);
-	const nothingToDo =
-		existing && buildCurrent && pending.length === 0 && !dropHook;
-	const repairs = staleSteps.length;
+	const nothingToDo = existing && buildCurrent && !pending.length && !dropHook;
 	const needsYes =
 		!existing ||
 		pending.some((a) => !isRepair(a)) ||
 		dropHook ||
 		newSteps.length > 0;
 	const askMesh = !existing && !meshWasOn && !meshPlanned && !values.yes;
-	const quiet = nothingToDo && !repairs && newSteps.length === 0;
+	const quiet = nothingToDo && !staleSteps.length && !newSteps.length;
 	const verbose = !!values["dry-run"] || !!values.verbose;
 
-	const subtitle = `${
+	const ver =
 		previous && previous.version !== VERSION
 			? `${previous.version} → ${VERSION}`
-			: VERSION
-	} · ${!existing ? "new install" : quiet ? "up to date" : "update"}`;
+			: VERSION;
+	const subtitle = `${ver} · ${!existing ? "new install" : quiet ? "up to date" : "update"}`;
 	const { logoMode, showLogo } = await import("./logo.ts");
 	const logo = logoMode();
 	if (logo) {
@@ -333,7 +328,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 	if (!buildCurrent && !groups.has("pulsar"))
 		plan.push({ client: "pulsar", text: "build" });
 	for (const [client, list] of groups) {
-		const tag = !existing
+		const note = !existing
 			? undefined
 			: list.every(isRepair)
 				? "repair"
@@ -343,7 +338,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 		plan.push({
 			client,
 			text: withBuild(client, kindSummary(list)),
-			...(tag ? { note: tag } : {}),
+			...(note && { note }),
 		});
 	}
 	for (const item of dropHooks)
@@ -352,9 +347,9 @@ export async function runSetup(argv: string[]): Promise<number> {
 		plan.push({
 			client: step.id,
 			text: step.summary,
-			...(existing
-				? { note: statuses.get(step.id) === "stale" ? "repair" : "new" }
-				: {}),
+			...(existing && {
+				note: statuses.get(step.id) === "stale" ? "repair" : "new",
+			}),
 		});
 	if (meshPlanned)
 		plan.push({
@@ -431,18 +426,16 @@ export async function runSetup(argv: string[]): Promise<number> {
 			}
 		}
 	}
+	const hasHookAgent = selected.some(
+		(c) => c.id === "claude" || c.id === "antigravity",
+	);
 	const wantMesh =
 		meshPlanned ||
 		(askMesh &&
 			tty &&
 			(await confirm(
 				`${nothingToDo ? "\n" : ""}Turn on the agent mesh? ${s.dim(
-					`(phone remote control${
-						selected.some((c) => c.id === "claude" || c.id === "antigravity") &&
-						!values["no-approvals"]
-							? ", approvals in the app"
-							: ""
-					}, agents on your other machines)`,
+					`(phone remote control${hasHookAgent && !values["no-approvals"] ? ", approvals in the app" : ""}, agents on your other machines)`,
 				)}`,
 				false,
 			)));
@@ -462,7 +455,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 		version: VERSION,
 		installDir,
 		undo: [],
-		...(previous?.declined ? { declined: previous.declined } : {}),
+		...(previous?.declined && { declined: previous.declined }),
 	};
 	let failures = 0;
 	const live = tty && process.stdout.isTTY;
@@ -477,9 +470,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 				state.undo.push({ client: a.client, undo: a.undo });
 			} catch (e) {
 				failures++;
-				errors.push(
-					`${a.describe}: ${(e as Error).message.split("\n")[0] ?? ""}`,
-				);
+				errors.push(`${a.describe}: ${err(e).split("\n")[0] ?? ""}`);
 			}
 		}
 		if (!todo.length && !errors.length) continue;
@@ -489,7 +480,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 			errors.length ? s.sym.err : s.sym.ok,
 			withBuild(client, kindSummary(todo)),
 		);
-		for (const err of errors) console.log(`      ${s.err(err)}`);
+		for (const e of errors) console.log(`      ${s.err(e)}`);
 	}
 	for (const item of dropHooks) {
 		try {
@@ -498,15 +489,14 @@ export async function runSetup(argv: string[]): Promise<number> {
 		} catch (e) {
 			failures++;
 			console.log(
-				`  ${s.sym.err} ${s.harness(item.client)} remove: ${s.err((e as Error).message)}`,
+				`  ${s.sym.err} ${s.harness(item.client)} remove: ${s.err(err(e))}`,
 			);
 		}
 	}
 	const removed = new Set(dropHooks.map((item) => JSON.stringify(item.undo)));
-	for (const old of previous?.undo ?? []) {
+	for (const old of previous?.undo ?? [])
 		if (!removed.has(JSON.stringify(old)))
 			recordUndo(state, old.client, old.undo);
-	}
 	saveState(state);
 
 	const outro: Array<() => Promise<void> | void> = [];
@@ -514,7 +504,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 		approved,
 		(fn) => outro.push(fn),
 		(client, undo) => recordUndo(state, client, undo),
-		{ node: ctx.node, cli: ctx.cli },
+		paths,
 	);
 	stepCtx.width = width;
 	for (const step of steps) {
@@ -563,8 +553,7 @@ export async function runSetup(argv: string[]): Promise<number> {
 
 async function waitForExit(pid: number | undefined, ms: number) {
 	if (!pid) return;
-	const deadline = Date.now() + ms;
-	while (Date.now() < deadline) {
+	for (const deadline = Date.now() + ms; Date.now() < deadline; ) {
 		try {
 			process.kill(pid, 0);
 		} catch {
@@ -596,7 +585,7 @@ async function restartOutdatedDaemon(buildChanged: boolean) {
 			);
 		} catch (e) {
 			console.error(
-				`Could not ${repair ? "repair" : "restart"} the Pulsar background service: ${(e as Error).message}`,
+				`Could not ${repair ? "repair" : "restart"} the Pulsar background service: ${err(e)}`,
 			);
 		}
 		return;
@@ -627,7 +616,7 @@ async function restartOutdatedDaemon(buildChanged: boolean) {
 		}
 		if (error)
 			console.error(
-				`Stopped the old pulsar daemon (${status.version}) but the new one did not start: ${(error as Error).message}`,
+				`Stopped the old pulsar daemon (${status.version}) but the new one did not start: ${err(error)}`,
 			);
 		else
 			console.log(
@@ -636,9 +625,7 @@ async function restartOutdatedDaemon(buildChanged: boolean) {
 					: `Restarted the pulsar daemon (${status.version} → ${VERSION}).`,
 			);
 	} catch (e) {
-		if ((e as Error).message)
-			console.error(
-				`Could not check the running pulsar daemon: ${(e as Error).message}`,
-			);
+		if (err(e))
+			console.error(`Could not check the running pulsar daemon: ${err(e)}`);
 	}
 }

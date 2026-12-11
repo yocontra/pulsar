@@ -119,20 +119,22 @@ function claudeLine(d: Json, state: FileState): UsageRecord | null {
 	const sessionId = str(d.sessionId) ?? undefined;
 	r.claudeSession = sessionId;
 	r.claudeAdjustment = claudeIterations(u, r);
-	if (!Array.isArray(u.iterations) || !u.iterations.length) {
-		if (longClaudeRequest(r, u)) r.longRequests = [{ ...r }];
-	}
+	if (
+		(!Array.isArray(u.iterations) || !u.iterations.length) &&
+		longClaudeRequest(r, u)
+	)
+		r.longRequests = [{ ...r }];
 	if (r.claudeAdjustment) r.claudeAdjustment.sessionId = sessionId;
-	const adjustment = r.claudeAdjustment?.executor;
+	const adj = r.claudeAdjustment?.executor;
 	state.model = model;
 	state.context = {
-		used: inputContext(r) + (adjustment ? inputContext(adjustment) : 0),
+		used: inputContext(r) + (adj ? inputContext(adj) : 0),
 		window: null,
 	};
 	return empty(r) && !r.claudeAdjustment ? null : r;
 }
 
-function longClaudeRequest(row: UsageRecord, used: Json): boolean {
+function longClaudeRequest(row: UsageRecord, used: Json) {
 	const written = num(used.cache_creation_input_tokens);
 	return (
 		hasHaikuContextTier(row.model) &&
@@ -187,33 +189,30 @@ function claudeIterations(
 	return { executor: delta, advisors };
 }
 
-interface CodexTotals {
+type CodexTotals = {
 	input: number;
 	cached: number;
 	write: number;
 	output: number;
-}
+};
 
-function codexTotals(u: Json | null): CodexTotals | null {
-	if (!u) return null;
-	return {
-		input: num(u.input_tokens),
-		cached: num(u.cached_input_tokens),
-		write: num(u.cache_write_input_tokens),
-		output: num(u.output_tokens),
-	};
-}
+const codexTotals = (u: Json | null): CodexTotals | null =>
+	u
+		? {
+				input: num(u.input_tokens),
+				cached: num(u.cached_input_tokens),
+				write: num(u.cache_write_input_tokens),
+				output: num(u.output_tokens),
+			}
+		: null;
 
 function codexLine(d: Json, state: FileState): UsageRecord | null {
 	const p = obj(d.payload);
 	if (!p) return null;
 	if (d.type === "session_meta" || d.type === "turn_context") {
-		const cwd = str(p.cwd);
-		if (cwd) state.cwd = cwd;
-		const model = str(p.model);
-		if (model) state.model = model;
-		const provider = str(p.model_provider);
-		if (provider) state.provider = provider;
+		state.cwd = str(p.cwd) ?? state.cwd;
+		state.model = str(p.model) ?? state.model;
+		state.provider = str(p.model_provider) ?? state.provider;
 		return null;
 	}
 	if (d.type !== "event_msg" || p.type !== "token_count") return null;
@@ -253,8 +252,8 @@ function codexLine(d: Json, state: FileState): UsageRecord | null {
 		cacheWrite5m: add.write,
 		cacheWrite1h: 0,
 		output: add.output,
+		...(state.provider && { provider: state.provider }),
 	};
-	if (state.provider) r.provider = state.provider;
 	return empty(r) ? null : r;
 }
 
@@ -271,8 +270,7 @@ function piLine(d: Json, state: FileState): UsageRecord | null {
 		return null;
 	}
 	if (d.type === "session") {
-		const cwd = str(d.cwd);
-		if (cwd) state.cwd = cwd;
+		state.cwd = str(d.cwd) ?? state.cwd;
 		return null;
 	}
 	if (d.type !== "message") return null;
@@ -284,6 +282,11 @@ function piLine(d: Json, state: FileState): UsageRecord | null {
 	const model = str(m.model) ?? state.model ?? "unknown";
 	const write = num(u.cacheWrite);
 	const w1h = Math.min(write, num(u.cacheWrite1h));
+	const id = str(m.responseId);
+	const provider =
+		str(m.provider) ?? (model === state.model ? state.provider : undefined);
+	state.provider = provider;
+	state.model = model;
 	const r: UsageRecord = {
 		t,
 		model,
@@ -292,17 +295,9 @@ function piLine(d: Json, state: FileState): UsageRecord | null {
 		cacheWrite5m: write - w1h,
 		cacheWrite1h: w1h,
 		output: num(u.output),
+		...(id && { dedupeId: id }),
+		...(provider && { account: provider, provider }),
 	};
-	const id = str(m.responseId);
-	if (id) r.dedupeId = id;
-	const provider =
-		str(m.provider) ?? (model === state.model ? state.provider : undefined);
-	state.provider = provider;
-	if (provider) {
-		r.account = provider;
-		r.provider = provider;
-	}
-	state.model = model;
 	state.context = { used: r.input + r.cacheRead + write, window: null };
 	return empty(r) ? null : r;
 }

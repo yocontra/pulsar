@@ -47,11 +47,9 @@ export function which(
 	return null;
 }
 
-export function exists(path: string): boolean {
-	return existsSync(path);
-}
+export const exists = (path: string) => existsSync(path);
 
-export function listDir(path: string): string[] {
+export function listDir(path: string) {
 	try {
 		return readdirSync(path);
 	} catch {
@@ -63,7 +61,7 @@ export function useJsonc(parser: JsoncParser) {
 	jsonc = parser;
 }
 
-function parser(): JsoncParser {
+function parser() {
 	if (!jsonc) throw new Error("setup: loadJsonc() must run first");
 	return jsonc;
 }
@@ -147,18 +145,14 @@ export function runCli(cmd: string, args: string[], env = process.env): string {
 	return execFileSync(run.cmd, run.args, {
 		env,
 		windowsHide: true,
-		...(run.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+		...(run.windowsVerbatimArguments && { windowsVerbatimArguments: true }),
 		encoding: "utf8",
 		stdio: ["ignore", "pipe", "pipe"],
 		timeout: 60_000,
 	});
 }
 
-export function tryCli(
-	cmd: string,
-	args: string[],
-	env = process.env,
-): boolean {
+export function tryCli(cmd: string, args: string[], env = process.env) {
 	try {
 		runCli(cmd, args, env);
 		return true;

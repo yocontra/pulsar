@@ -206,6 +206,8 @@ export interface PulsarProbe {
 	port?: number;
 }
 
+const err = (e: unknown) => (e as Error).message;
+
 async function probePulsar(
 	dnsName: string,
 	port: number,
@@ -310,13 +312,11 @@ export function peerLine(
 				? "upgrade Pulsar on this machine"
 				: `upgrade Pulsar on ${peer.name}`
 			: null;
-	const state = skew
-		? skew
-		: link?.link === "tailnet"
+	const state =
+		skew ??
+		(link?.link === "tailnet"
 			? "linked"
-			: link
-				? (link.reason ?? link.link)
-				: null;
+			: (link?.reason ?? link?.link ?? null));
 	const port =
 		r.pulsar.port && r.pulsar.port !== DEFAULT_FED_PORT
 			? ` on port ${r.pulsar.port}`
@@ -327,7 +327,7 @@ export function peerLine(
 async function laptopSleepWarning(
 	run: CommandRunner,
 	platform: NodeJS.Platform,
-): Promise<string | null> {
+) {
 	if (platform === "darwin") {
 		const batt = await run("/usr/bin/pmset", ["-g", "batt"]);
 		if (!batt.ok || !/InternalBattery/.test(batt.stdout)) return null;
@@ -423,9 +423,11 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 	const { log } = deps;
 	const port = deps.port ?? DEFAULT_PORT;
 	const platform = deps.service.platform;
-	const ok = (m: string) => log(`  ${style.sym.ok} ${style.inlineCode(m)}`);
-	const bad = (m: string) => log(`  ${style.sym.err} ${style.inlineCode(m)}`);
-	const warn = (m: string) => log(`  ${style.sym.warn} ${style.inlineCode(m)}`);
+	const put = (sym: string, m: string) =>
+		log(`  ${sym} ${style.inlineCode(m)}`);
+	const ok = (m: string) => put(style.sym.ok, m);
+	const bad = (m: string) => put(style.sym.err, m);
+	const warn = (m: string) => put(style.sym.warn, m);
 
 	let ts: TailscaleState;
 	for (;;) {
@@ -455,7 +457,7 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 			deps.saveRpId?.(rp);
 			ok(`passkey RP id ${rp}`);
 		} catch (e) {
-			bad((e as Error).message);
+			bad(err(e));
 			return { ok: false };
 		}
 	}
@@ -470,18 +472,18 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 		return { ok: false };
 	}
 	for (; !own; ) {
-		if (!ts.self.certDomains.includes(ts.self.dnsName)) {
+		if (!ts.self.certDomains.includes(ts.self.dnsName))
 			bad(`HTTPS certificates are off. ${ENABLE_HTTPS_HINT}`);
-		} else {
+		else {
 			try {
 				await fetchCert(ts.self.dnsName, {
 					run: deps.tailscale,
-					...(deps.certDir ? { dir: deps.certDir } : {}),
+					...(deps.certDir && { dir: deps.certDir }),
 				});
 				ok(`certificate for ${ts.self.dnsName}`);
 				break;
 			} catch (e) {
-				const msg = (e as Error).message;
+				const msg = err(e);
 				if (!certsDisabled(msg) && msg !== ENABLE_HTTPS_HINT) {
 					bad(msg);
 					return { ok: false };
@@ -507,7 +509,7 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 		try {
 			service = await installService(deps.service);
 		} catch (e) {
-			bad(`background service: ${(e as Error).message}`);
+			bad(`background service: ${err(e)}`);
 			return { ok: false };
 		}
 		ok(
@@ -549,7 +551,7 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 		undefined,
 		ts.suffix,
 	);
-	if (reports.length === 0)
+	if (!reports.length)
 		log(
 			"\nNo other devices yet: run `npx pulsar@2 setup` on your other machines.",
 		);
@@ -559,8 +561,7 @@ export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 	}
 
 	const url = await appUrl({ mode: "tailscale", port }, async () => self);
-	if (!url) return { ok: false, service };
-	return { ok: true, url, service };
+	return url ? { ok: true, url, service } : { ok: false, service };
 }
 
 export async function meshOutro(
