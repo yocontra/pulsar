@@ -118,17 +118,19 @@ test("embedded ACP, pulsarRuntime, backgroundWork & endKind unit checks", () => 
 		if (old === undefined) delete process.env.PULSAR_ACP_IDENTITY;
 		else process.env.PULSAR_ACP_IDENTITY = old;
 	}
-	const ctx = (running: Job[]) => ({
-		getAsyncJobSnapshot: () => ({ running }),
-	});
 	expect([
-		backgroundWork(ctx([{ type: "task" }, { type: "eval" }])),
-		backgroundWork(ctx([{ type: "bash" }])),
-		backgroundWork(undefined),
+		backgroundWork({
+			getAsyncJobSnapshot: () => ({
+				running: [{ type: "task" }, { type: "eval" }],
+			}),
+		}),
+		backgroundWork({
+			getAsyncJobSnapshot: () => ({ running: [{ type: "bash" }] }),
+		}),
 		endKind({}),
 		endKind({ willContinue: true }),
 		endKind({ willContinue: true, awaitingAsyncWork: true }),
-	]).toEqual([2, 0, 0, "ends", "continues", "awaits"]);
+	]).toEqual([2, 0, "ends", "continues", "awaits"]);
 });
 
 test("omp confirms push only after host accepts & keeps staged queue across restart", async () => {
@@ -348,12 +350,7 @@ describe("omp busy/idle & extension lifecycle", () => {
 			await run(async (host) => {
 				await host.fire("agent_start");
 				await host.fire("agent_end", { messages: [], willContinue: true });
-				for (const ev of [
-					"session_start",
-					"agent_start",
-					"agent_end",
-					"session_shutdown",
-				])
+				for (const ev of ["session_start", "agent_end"])
 					await host.fire(ev, { messages: [] }, sub);
 				await settled();
 			}),

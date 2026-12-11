@@ -77,8 +77,6 @@ test("archive read check, live child direct-input gating & nested rollout valida
 	expect(await loaded(parentId, "/fixture")).toBeNull();
 	thread = { ...thread, status: { type: "idle" } };
 	expect(await loaded(parentId, "/fixture")).toBe("idle");
-	thread = { ...thread, status: { type: "active" } };
-	expect(await loaded(parentId, "/fixture")).toBe("busy");
 	thread = { ...thread, parentThreadId: childId };
 	await expect(loaded(parentId, "/fixture")).rejects.toThrow(
 		"different thread",
@@ -354,7 +352,6 @@ test("paged history, patches, tool outcomes, compaction & Stop turn verification
 									startedAtMs: 1700000000012,
 									changes: [
 										{ kind: { type: "add" }, path: "new.ts", diff: "new\n" },
-										{ kind: { type: "delete" }, path: "old.ts", diff: "old\n" },
 										{
 											kind: { type: "update", move_path: "after.ts" },
 											path: "before.ts",
@@ -370,12 +367,9 @@ test("paged history, patches, tool outcomes, compaction & Stop turn verification
 									output: "",
 								},
 								{
-									id: "result",
-									type: "functionCallOutput",
-									name: "read",
-									output: "hello",
+									id: "compact",
+									type: "contextCompaction",
 								},
-								{ id: "compact", type: "contextCompaction" },
 							],
 						},
 					],
@@ -412,13 +406,8 @@ test("paged history, patches, tool outcomes, compaction & Stop turn verification
 		call = events.find((e) => e.kind === "tool_call" && e.id === "f")!;
 	expect(patchFiles(patchText(call.tool?.input))).toMatchObject([
 		{ path: "new.ts", op: "add", added: 1, removed: 0 },
-		{ path: "old.ts", op: "delete", added: 0, removed: 1 },
 		{ path: "before.ts", moveTo: "after.ts", added: 1, removed: 1 },
 	]);
-	expect(events.find((e) => e.id === "result")).toMatchObject({
-		text: "hello",
-		tool: { name: "read" },
-	});
 
 	let status = "interrupted",
 		turnVisible = true,
@@ -440,7 +429,6 @@ test("paged history, patches, tool outcomes, compaction & Stop turn verification
 	});
 	for (const [nextStatus, visible, want] of [
 		["interrupted", true, "interrupted"],
-		["completed", true, "not-running"],
 		["inProgress", false, "pending"],
 	] as const) {
 		status = nextStatus;

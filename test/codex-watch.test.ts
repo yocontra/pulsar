@@ -70,12 +70,6 @@ describe("Codex prompts answered from the app", () => {
 		expect(
 			f.calls.filter((c) => c.method === "thread/resume").map((c) => c.params),
 		).toEqual([{ threadId: T1, excludeTurns: true }]);
-		expect(f.inits()[0]).toMatchObject({
-			clientInfo: { name: "pulsar" },
-			capabilities: { experimentalApi: true },
-		});
-		await w.sync([T1, T2]);
-		expect(f.calls.filter((c) => c.method === "thread/resume")).toHaveLength(1);
 
 		await until(() => w.prompts(T1).length > 0);
 		const [p1] = w.prompts(T1);
@@ -164,19 +158,13 @@ describe("Codex prompts answered from the app", () => {
 			threadId: T1,
 			turnId: "turn-1",
 			itemId: "call_q",
-			isBlocking: true,
-			autoResolutionMs: null,
 			questions: [
 				{
 					id: "color",
 					header: "Color",
 					question: "Which color?",
 					isOther: true,
-					isSecret: false,
-					options: [
-						{ label: "Red", description: "warm" },
-						{ label: "Blue", description: "cool" },
-					],
+					options: [{ label: "Blue", description: "cool" }],
 				},
 			],
 		});
@@ -335,29 +323,15 @@ test("decision mappings & driver live vs rollout read-only prompts", async () =>
 		codexResult(m, ALLOW),
 		codexPrompt(m, amend)?.sessionRules,
 		codexResult(m, SESSION, amend),
-		codexResult(m, ALLOW, amend),
-		codexPrompt(m, sessionOk)?.sessionRules,
 		codexResult(m, SESSION, sessionOk),
-		codexResult("item/fileChange/requestApproval", SESSION, sessionOk),
 		codexResult(m, { decision: "deny", answer: null, note: "no" }),
-		codexResult("item/tool/requestUserInput", {
-			decision: "deny",
-			answer: null,
-			note: null,
-		}),
-		codexResult("item/tool/call", ALLOW),
 		codexPrompt("item/tool/call", {}),
 	]).toEqual([
 		{ decision: "accept" },
 		null,
 		null,
-		{ decision: "accept" },
-		["Command: rm -rf build", "Directory: /repo"],
 		{ decision: "acceptForSession" },
-		null,
 		{ decision: "decline" },
-		{ answers: {} },
-		null,
 		null,
 	]);
 

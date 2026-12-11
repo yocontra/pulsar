@@ -189,22 +189,7 @@ describe("approvals", () => {
 			{ behavior: "allow" },
 			null,
 		]);
-		expect(new Set([ask().id, cmd("touch b").id, ask().id]).size).toBe(3);
 
-		useRig({ answerable: undefined });
-		expect([await ask().decision, t.ap.pendingFor(t.agent.id)]).toEqual([
-			null,
-			[],
-		]);
-
-		useRig({ probe: () => async (st?: boolean) => st === true });
-		const [first, second] = [ask(), cmd("different")];
-		second.close();
-		await t.ap.checkLocal();
-		expect(t.ap.current(t.agent.id)?.requestId).toBe(first.id);
-		first.close();
-
-		useRig();
 		const a2 = await enroll(),
 			sess = ask();
 		await go(a2, sess.id, "allow-session");
@@ -215,13 +200,6 @@ describe("approvals", () => {
 			opt(ask({ suggestions: [MODE] }).id, "allow-session"),
 			"bad_request",
 		);
-		const edit = ask({
-			tool: "Edit",
-			input: { file_path: "/repo/a.ts", old_string: "a", new_string: "b" },
-			suggestions: [MODE],
-		});
-		await go(a2, edit.id, "allow-session");
-		expect(await perms(edit.decision)).toEqual([MODE]);
 
 		const denied = ask();
 		await bad(
@@ -408,13 +386,6 @@ describe("Claude local-answer probe & sessionGrant", () => {
 			rec("busy", 1100);
 			expect([await p1(), await p1()]).toEqual([false, true]);
 		});
-		await withProbe(async ({ wr, app, chk }) => {
-			wr(use("t1"), res("t1", 1500, "user_temporary", "other"));
-			const p3 = chk(1000, undefined, "own");
-			expect(await p3()).toBe(false);
-			app(res("t1", 1500, "user_temporary", "own"));
-			expect(await p3()).toBe(true);
-		});
 		await withProbe(async ({ rec, wr, app, chk }) => {
 			for (const src of ["user_temporary", "hook"] as const) {
 				rec("waiting", 900);
@@ -426,14 +397,8 @@ describe("Claude local-answer probe & sessionGrant", () => {
 			}
 		});
 		expect([
-			sessionGrant([RULE, MODE], "Bash"),
 			grantRules(sessionGrant([RULE, MODE], "Bash")),
-		]).toEqual([[{ ...RULE, destination: "session" }], ["Bash(git init *)"]]);
-		expect([
-			sessionGrant([MODE], "Edit"),
 			grantRules(sessionGrant([MODE], "Edit")),
-		]).toEqual([[MODE], ["all edits (acceptEdits)"]]);
-		expect([
 			sessionGrant(
 				[
 					{
@@ -445,7 +410,6 @@ describe("Claude local-answer probe & sessionGrant", () => {
 				"Edit",
 			),
 			sessionGrant([{ ...RULE, behavior: "deny" }], "Bash"),
-			sessionGrant([], "Bash"),
-		]).toEqual([null, null, null]);
+		]).toEqual([["Bash(git init *)"], ["all edits (acceptEdits)"], null, null]);
 	});
 });

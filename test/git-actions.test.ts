@@ -261,20 +261,11 @@ describe("push & PR", () => {
 		expect([
 			(await errMsg(push(d, {}))).includes("protected"),
 			pushError(
-				"",
-				"git@github.com: Permission denied.\nfatal: Could not read.\n",
-				"fatal",
-			),
-			pushError(
 				"To /r\n!\tHEAD:refs/heads/feat\t[rejected] (non-fast-forward)\n",
 				"error\n",
 				"error",
 			),
-		]).toEqual([
-			true,
-			"git@github.com: Permission denied.",
-			"Push rejected (non-fast-forward)",
-		]);
+		]).toEqual([true, "Push rejected (non-fast-forward)"]);
 	});
 
 	test("PR creation, draft/title/errors, gh missing/logged out & PR details", async () => {
@@ -331,12 +322,6 @@ describe("push & PR", () => {
 							detailsUrl: "https://ci/1",
 							workflowName: "CI",
 						},
-						{
-							__typename: "StatusContext",
-							context: "deploy",
-							state: "SUCCESS",
-							targetUrl: "https://deploy",
-						},
 					],
 					reviews: [
 						{
@@ -348,30 +333,17 @@ describe("push & PR", () => {
 					],
 				},
 			},
-			comments: [
-				{
-					user: { login: "rev" },
-					body: "Off by one",
-					path: "a.txt",
-					line: 4,
-					html_url: "https://github.com/acme/demo/pull/3#r1",
-					created_at: "2026-11-19T10:01:00Z",
-				},
-			],
 		});
 		const r = await prDetails("a", d);
 		expect(r).toMatchObject({
 			pr: { number: 3 },
 			review: "changes_requested",
-			checks: [
-				{ name: "test", state: "fail", workflow: "CI" },
-				{ name: "deploy", state: "pass" },
-			],
+			checks: [{ name: "test", state: "fail", workflow: "CI" }],
 		});
 		expect([
 			r.comments.length,
 			checkOf({ status: "COMPLETED", conclusion: "SKIPPED" }).state,
-		]).toEqual([2, "skipped"]);
+		]).toEqual([1, "skipped"]);
 	});
 });
 

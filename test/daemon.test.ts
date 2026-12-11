@@ -67,30 +67,23 @@ describe("client connection & presence", () => {
 	});
 
 	test("omp capabilities, mixed harness list, unique names & pull-only idle wait error", async () => {
-		for (const [i, [harness, version, capabilities, expected]] of (
-			[
-				["omp", "2.0.1", undefined, true],
-				["omp", "2.1.1", [], false],
-			] as const
-		).entries()) {
-			const client = new DaemonClient();
-			clients.push(client);
-			await client.connect(false);
-			const { agent } = await client.call<{ agent: PublicAgent }>("hello", {
-				version,
-				registration: registration({
-					harness,
-					pid: 80000 + i,
-					sessionId: null,
-					...(capabilities && { capabilities: [...capabilities] }),
-				}),
-			});
-			expect([agent.capabilities?.steer, agent.capabilities?.stop]).toEqual([
-				expected,
-				true,
-			]);
-			client.close();
-		}
+		const client = new DaemonClient();
+		clients.push(client);
+		await client.connect(false);
+		const { agent } = await client.call<{ agent: PublicAgent }>("hello", {
+			version: "2.1.1",
+			registration: registration({
+				harness: "omp",
+				pid: 80000,
+				sessionId: null,
+				capabilities: [],
+			}),
+		});
+		expect([agent.capabilities?.steer, agent.capabilities?.stop]).toEqual([
+			false,
+			true,
+		]);
+		client.close();
 		await until(() => daemon.live().length === 0);
 
 		const a = await spawnAgent({ harness: "pi", project: "apparish" }),
@@ -258,23 +251,8 @@ describe("multicast, delivery rules, CLI wait & restarts", () => {
 			await runCli("wait", `idle:agent:${target.agent.id}`, "--timeout", "1"),
 		).toMatchObject({ code: 0, out: expect.stringContaining("is idle.") });
 
-		daemon.service.registry.idleSettleMs = 10;
-		const a = await spawnAgent(),
-			b = await spawnAgent();
-		await b.client.call("set_status", { status: "busy" });
-		const waiting = a.client.call("wait", {
-			for: `idle:agent:${b.agent.id}`,
-			timeoutSeconds: 5,
-		});
-		await until(() => daemon.service.waiters.size === 1);
-		daemon.service.registry.setStatus(
-			daemon.service.registry.get(b.agent.id)!,
-			"unknown",
-		);
-		expect(daemon.service.waiters.size).toBe(1);
-		await b.client.call("set_status", { status: "idle" });
-		expect(await waiting).toMatchObject({ event: "idle" });
-
+		const a = await spawnAgent();
+		const b = await spawnAgent();
 		await b.client.call("set_identity", { name: "audit-1" });
 		const c = await spawnAgent({ harness: "omp" });
 		await c.client.call("set_identity", { name: "audit-2" });

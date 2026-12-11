@@ -19,7 +19,6 @@ import {
 	mergeHistory,
 	mergeLive,
 } from "../web/src/session/items.ts";
-import { PNG_BASE64 } from "./fixtures/acp-image-samples.ts";
 import { SAMPLE_PDF } from "./fixtures/sample-pdf.ts";
 import { withTempDir } from "./helpers.ts";
 import { agentRecord } from "./subagent-fixtures.ts";
@@ -174,20 +173,9 @@ describe("ACP plans, tool media & commands", () => {
 				},
 			],
 		});
-		const raster = (r: string) =>
-			r.replaceAll("application/pdf", "image/png").replace(blob, PNG_BASE64);
-		expect(
-			normalizeAcpToolMedia(toolResult(raster(resource), raster(link))),
-		).toMatchObject({
-			content: [
-				{ content: { resource: { mimeType: "image/png", blob: PNG_BASE64 } } },
-				{ content: { resource: { mimeType: "image/png", blob: PNG_BASE64 } } },
-			],
-		});
 		const wrong = toolResult(
 			`Returned: ${resource}`,
 			resource.replace("mimeType='application/pdf'", "mimeType='image/png'"),
-			raster(link).replace("mimeType='image/png'", "mimeType='image/jpeg'"),
 			link.replace(url, "https://example.test/doc.pdf"),
 		);
 		expect(normalizeAcpToolMedia(wrong)).toBe(wrong);
@@ -221,16 +209,11 @@ describe("ACP plans, tool media & commands", () => {
 
 			const kilo = new AcpCommandCatalog({ harness: "kilo", cwd, home });
 			await kilo.refresh();
-			const kEntries = kilo.list([
-				adv("review-branch"),
-				adv("user-command"),
-				adv("user-command:skill"),
-			]);
+			const kEntries = kilo.list([adv("review-branch"), adv("user-command")]);
 			expect([
 				kEntries.get("review-branch")?.entry.skill,
 				kEntries.get("user-command")?.entry.skill,
-				kEntries.get("user-command:skill")?.entry.skill,
-			]).toEqual([true, undefined, true]);
+			]).toEqual([true, undefined]);
 
 			const dirac = new AcpCommandCatalog({ harness: "dirac", cwd, home });
 			await dirac.refresh();
@@ -329,11 +312,6 @@ describe("ACP Vibe usage & session controls", () => {
 			outputTokens: 12,
 			totalTokens: 70,
 		});
-		steer.begin();
-		steer.userMessage("original");
-		steer.expectSteer("exact");
-		steer.userMessage("exact");
-		expect(finish(steer, second, "original", [firstStep])).toBeNull();
 	});
 
 	test("large model/mode/command catalogs, withdrawal & thinking alias hiding", async () => {

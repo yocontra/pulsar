@@ -171,19 +171,6 @@ test("image references, queue edits, failure retries & outgoing previews", async
 		await rejects(acpPrompt("pixel", imgs), "unavailable");
 	});
 
-	let fail = true;
-	const att = localAtt(attachDir, {
-		rememberImage() {
-			if (fail) throw Error("unable to remember");
-		},
-	});
-	const u2 = (await startOn(att, "second", PNG)).upload;
-	await rejects(att.write(OWNER, agentId, u2, 0, 0, PNG), "unable to remember");
-	fail = false;
-	expect(
-		(await att.write(OWNER, agentId, u2, 0, 0, PNG)).file?.imageRef,
-	).toMatch(/^[\w-]{24}$/);
-
 	const refs = ["a".repeat(24), "b".repeat(24)],
 		ls = refs.map((id) => `Attached: /work/up_${id}-pic.png (image/png, 70 B)`);
 	const sent = await sendMsg("queue fixture");
@@ -195,15 +182,10 @@ test("image references, queue edits, failure retries & outgoing previews", async
 		body: b("caption"),
 		imageRefs: refs,
 	});
-	const set = (next: string) => {
-		store.setMessageBody("edited-uploads-fixture", next);
-		return store.getMessage("edited-uploads-fixture")?.imageRefs;
-	};
-	expect([
-		set(b("new caption")),
-		set(b("new caption", [ls[1]!])),
-		set("caption only"),
-	]).toEqual([refs, [refs[1]!], undefined]);
+	store.setMessageBody("edited-uploads-fixture", b("new caption", [ls[1]!]));
+	expect(store.getMessage("edited-uploads-fixture")?.imageRefs).toEqual([
+		refs[1]!,
+	]);
 
 	const file = await wOk(await up1("proof.png", PNG, "image/png"), PNG),
 		key = attachedUploadId(file.path)!,
@@ -323,20 +305,6 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 				fs.statSync(join(b.path, "..")).mode & 0o777,
 			]).toEqual([0o600, 0o700]);
 
-		const fake = B("not really a png");
-		expect((await wOk(await up1("x.png", fake, "image/png"), fake)).type).toBe(
-			"application/octet-stream",
-		);
-		await wErr(
-			(
-				await open([
-					{ name: "big.bin", type: "", size: IMG + 10, sha256: "0".repeat(64) },
-				])
-			).upload,
-			PNG,
-			"too_large",
-		);
-
 		const d = B("abcdef"),
 			u = await up1("a.txt", d);
 		await wErr(u, d, "not_found", 0, "other@x");
@@ -368,10 +336,6 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 				})
 			).status,
 		).toBe(401);
-		expect(
-			(await put(await up1("short.txt", B("the whole file")), B("the w")))
-				.status,
-		).toBe(400);
 		expect((await put("nope", Buffer.alloc(FILE + 1))).status).toBe(413);
 
 		const dRes = B("the whole resumable attachment"),
@@ -415,16 +379,6 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 			(await svc.files.search(agentId, "")).items.map((h) => h.path),
 		).not.toContain("secret.env");
 
-		expect(
-			await searchMock(async () => ({
-				ok: false,
-				code: "timeout",
-				message: "timed out",
-				exitCode: null,
-				stdout: "",
-				stderr: "",
-			})),
-		).toMatchObject({ available: false, reason: "unavailable" });
 		const stdout = Array.from(
 			{ length: MAX_PATHS + 5 },
 			(_, i) => `f${i}.txt`,

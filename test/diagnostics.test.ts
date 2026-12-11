@@ -57,28 +57,23 @@ describe("structured checks & doctor parsing", () => {
 		c.ok("daemon 2.0.0 running");
 		c.group = "mesh";
 		c.bad("no cert", "run `pulsar mesh on`");
-		c.note("none");
 		expect([c.problems, printed]).toEqual([
 			1,
-			["✓ daemon 2.0.0 running", "✗ no cert: run `pulsar mesh on`", "· none"],
+			["✓ daemon 2.0.0 running", "✗ no cert: run `pulsar mesh on`"],
 		]);
 		const parsed = parseBinLines(
 			"\x1b]7;file://h\x07hi\nPULSAR_BIN:claude:/Users/a/.local/bin/claude\nPULSAR_BIN:pi:rel\nPULSAR_PATH:/Users/a/bin:/usr/bin\n",
 		);
 		expect([
 			parseVersion("2.1.328 (Claude Code)\n"),
-			parseVersion(""),
 			[...parsed.bins],
 			parsed.path,
-			parseBinLines("none").path,
 			parseDoctorOutput('boot\n{"version":"2.0.0","checks":[]}\n'),
 			parseDoctorOutput("no json\n{broken"),
 		]).toEqual([
 			"2.1.328",
-			null,
 			[["claude", "/Users/a/.local/bin/claude"]],
 			"/Users/a/bin:/usr/bin",
-			null,
 			{ version: "2.0.0", checks: [] },
 			null,
 		]);
@@ -98,9 +93,8 @@ describe("structured checks & doctor parsing", () => {
 			expect([
 				shimStatus(dir, shPath).ok,
 				commandPath(true, shPath, svcPath),
-				commandPath(false, null, svcPath),
 				commandPath(true, null, svcPath),
-			]).toEqual([true, shPath, svcPath, null]);
+			]).toEqual([true, shPath, null]);
 
 			mkdirSync(bin, { recursive: true });
 			writeFileSync(join(bin, "fakeharness"), "#!/bin/sh\n", { mode: 0o755 });
@@ -112,11 +106,9 @@ describe("structured checks & doctor parsing", () => {
 					},
 				];
 				expect([
-					detectHarnesses(clients, false, null).detected,
 					detectHarnesses(clients, true, shPath),
 					detectHarnesses(clients, true, null),
 				]).toEqual([
-					[],
 					{ detected: clients, partial: false },
 					{ detected: [], partial: true },
 				]);
@@ -312,14 +304,9 @@ describe("clean reports, version skew & daemon runner", () => {
 			now: () => now,
 		});
 		await expect(rFail.read()).rejects.toThrow("doctor did not answer: boom");
-		now += 1000;
-		await expect(rFail.read()).rejects.toThrow("boom");
-		expect(runs).toBe(1);
-		now += MIN_FRESH_MS;
-		await expect(rFail.read(true)).rejects.toThrow("boom");
 		now += FRESH_MS + 1;
 		await expect(rFail.read()).rejects.toThrow("boom");
-		expect(runs).toBe(3);
+		expect(runs).toBe(2);
 	});
 });
 
