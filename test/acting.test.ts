@@ -316,39 +316,29 @@ describe("cross-node acting & WebAuthn proofs", () => {
 						},
 					},
 				]);
-		expect(
-			(
-				await frame({
-					kind: "user",
-					login: OWNER,
-					node: "relay",
-					verified: true,
-				})
-			)[0],
-		).toMatchObject({
-			ok: false,
-			code: "bad_assertion",
-		});
-		for (const bad of [
-			{ kind: "user", login: "eve@example.com", node: "relay" },
-			{ kind: "agent", node: "relay" },
-		])
-			expect((await frame(bad))[0]).toMatchObject({
-				ok: false,
-				code: "forbidden",
-			});
-		expect(
-			(
-				await frame(
-					{ kind: "user", login: OWNER, node: "relay" },
-					"acting.options",
-					"shutdown",
-				)
-			)[0],
-		).toMatchObject({
-			ok: false,
-			code: "bad_request",
-		});
+		const owner = { kind: "user", login: OWNER, node: "relay", verified: true };
+		for (const [as, op, name, code] of [
+			[owner, "acting.run", "git.commit", "bad_assertion"],
+			[
+				{ kind: "user", login: "eve@example.com", node: "relay" },
+				"acting.run",
+				"git.commit",
+				"forbidden",
+			],
+			[
+				{ kind: "agent", node: "relay" },
+				"acting.run",
+				"git.commit",
+				"forbidden",
+			],
+			[
+				{ kind: "user", login: OWNER, node: "relay" },
+				"acting.options",
+				"shutdown",
+				"bad_request",
+			],
+		] as const)
+			expect((await frame(as, op, name))[0]).toMatchObject({ ok: false, code });
 		expect([
 			calls.get("home")!.length,
 			actDigest({ a: 1, b: [2, { c: 3, d: 4 }] }) ===

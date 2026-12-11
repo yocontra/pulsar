@@ -49,23 +49,21 @@ test("AcpToolScopes & antigravityToolClaim enforce single-use session/root/op/se
 		to: "sibling",
 		body: "hello",
 	});
-	expect([
-		scopes.consume("tool-b", signed, "send"),
-		scopes.consume("tool-a", signed, "inbox"),
-		scopes.consume(
-			"tool-a",
-			acpToolProof("other", "tool-a", "send", args),
-			"send",
-		),
-		scopes.consume(
-			"tool-a",
-			acpToolProof(key, "tool-a", "send", { ...args, to: "root" }),
-			"send",
-		),
-		scopes.consume("tool-c", acpToolProof(key, "tool-c", "send", args), "send"),
-		scopes.consume("tool-a", signed, "send"),
-		scopes.consume("tool-a", signed, "send"),
-	]).toEqual([
+	expect(
+		[
+			["tool-b", signed, "send"],
+			["tool-a", signed, "inbox"],
+			["tool-a", acpToolProof("other", "tool-a", "send", args), "send"],
+			[
+				"tool-a",
+				acpToolProof(key, "tool-a", "send", { ...args, to: "root" }),
+				"send",
+			],
+			["tool-c", acpToolProof(key, "tool-c", "send", args), "send"],
+			["tool-a", signed, "send"],
+			["tool-a", signed, "send"],
+		].map(([id, p, op]) => scopes.consume(id, p, op)),
+	).toEqual([
 		undefined,
 		undefined,
 		undefined,
@@ -232,10 +230,8 @@ test("owning ACP connection binds child inbox & isolates sibling/root/disconnect
 		expect(
 			await (await bind(reg.sessionId!, "root-1", "inbox", {})).call("inbox"),
 		).toMatchObject({ messages: [] });
-
-		const invalid = await caller();
 		await rejectionOf(
-			invalid.call(
+			(await caller()).call(
 				"acp.tool.bind",
 				issue("undeclared", "foreign-id", "inbox", {}),
 			),

@@ -4,41 +4,27 @@ import { JPEG_BASE64, PNG_BASE64 } from "./acp-image-samples.ts";
 import { SAMPLE_PDF } from "./sample-pdf.ts";
 
 type Obj = Record<string, unknown>;
-const pdfB64 = Buffer.from(SAMPLE_PDF).toString("base64");
-const pdfRes = {
-	type: "resource",
-	resource: {
-		uri: "file:///fixture/field-guide.pdf",
-		mimeType: "application/pdf",
-		blob: pdfB64,
-	},
-} as const;
-const pdfLink = {
-	type: "resource_link",
-	name: "field-guide.pdf",
-	mimeType: "application/pdf",
-	uri: `data:application/pdf;base64,${pdfB64}`,
-} as const;
-const mode = process.env.ACP_FIXTURE_MODE ?? "";
-const ocSteerVer = mode.match(/^opencode-steering-(.+)$/)?.[1];
-const steerFallback = (
-	{
-		"omp-steer-fallback": "omp",
-		"mistral-vibe-steer-fallback": "vibe",
-		"goose-steer-fallback": "goose",
-	} as const
-)[mode];
-const fallbackRun = "run_11111111-1111-4111-8111-111111111111";
-const providerArchive = mode.startsWith("provider-archive");
-const loadOnly = ["load", "vibe-detached"].includes(mode);
-const sid = ocSteerVer
-	? `fixture/opencode-${ocSteerVer}`
-	: providerArchive
-		? "fixture/provider-archive"
-		: mode === "launch-settings"
-			? "fixture/configured"
-			: "fixture/acp";
-const childSid = "11111111-1111-4111-8111-111111111111";
+const pdfB64 = Buffer.from(SAMPLE_PDF).toString("base64"),
+	mode = process.env.ACP_FIXTURE_MODE ?? "",
+	ocSteerVer = mode.match(/^opencode-steering-(.+)$/)?.[1],
+	steerFallback = (
+		{
+			"omp-steer-fallback": "omp",
+			"mistral-vibe-steer-fallback": "vibe",
+			"goose-steer-fallback": "goose",
+		} as const
+	)[mode],
+	fallbackRun = "run_11111111-1111-4111-8111-111111111111",
+	providerArchive = mode.startsWith("provider-archive"),
+	loadOnly = ["load", "vibe-detached"].includes(mode),
+	sid = ocSteerVer
+		? `fixture/opencode-${ocSteerVer}`
+		: providerArchive
+			? "fixture/provider-archive"
+			: mode === "launch-settings"
+				? "fixture/configured"
+				: "fixture/acp",
+	childSid = "11111111-1111-4111-8111-111111111111";
 
 const rpc = (m: object) =>
 	process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`);
@@ -149,10 +135,6 @@ const INIT_INFO: Record<string, object> = {
 		_meta: { steering: { supported: true } },
 	},
 };
-const CHILD_PERMS: Array<[string, string, string]> = [
-	["child-allow", "allow_once", "Allow once"],
-	["child-deny", "reject_once", "Deny"],
-];
 
 function emitArchive(id: number) {
 	for (const [k, m, t] of [
@@ -183,7 +165,12 @@ function emitArchive(id: number) {
 	for (const x of [
 		{ type: "text", text: "Saved photo" },
 		{ type: "image", data: JPEG_BASE64, mimeType: "image/jpeg" },
-		pdfLink,
+		{
+			type: "resource_link",
+			name: "field-guide.pdf",
+			mimeType: "application/pdf",
+			uri: `data:application/pdf;base64,${pdfB64}`,
+		},
 	])
 		emitChunk(sid, "user_message_chunk", x, "saved-image");
 	emitU(sid, "subagent_update", {
@@ -193,7 +180,14 @@ function emitArchive(id: number) {
 	});
 	for (const x of [
 		{ type: "image", mimeType: "image/png", data: PNG_BASE64 },
-		pdfRes,
+		{
+			type: "resource",
+			resource: {
+				uri: "file:///fixture/field-guide.pdf",
+				mimeType: "application/pdf",
+				blob: pdfB64,
+			},
+		},
 	])
 		emitChunk("image-child", "agent_message_chunk", x, "saved-diagram");
 	emitChunk(
@@ -285,7 +279,10 @@ function emitChild() {
 					rawInput: { operation: "fixture-only" },
 				}),
 			},
-			CHILD_PERMS,
+			[
+				["child-allow", "allow_once", "Allow once"],
+				["child-deny", "reject_once", "Deny"],
+			],
 		);
 	update("Parent is still working");
 }

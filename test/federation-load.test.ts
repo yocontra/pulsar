@@ -242,19 +242,17 @@ test.skipIf(!RUN)(
 			PEERS + 1,
 			"hub",
 		]);
-		await timeAsync("GET /tree?group=projects", () =>
-			api("/tree?group=projects"),
-		);
-		await timeAsync("GET /tree/:machine/children", () =>
-			api(`/tree/${encodeURIComponent(tree.body.items[1]!.id)}/children`),
-		);
+		for (const path of [
+			"/tree?group=projects",
+			`/tree/${encodeURIComponent(tree.body.items[1]!.id)}/children`,
+			"/facets?facet=machine&q=node1",
+			"/search?q=agent-7",
+		])
+			await timeAsync(`GET ${path.split("?")[0]}`, () => api(path));
 		expect(
 			(await timeAsync("GET /facets", () => api<{ total: number }>("/facets")))
 				.body.total,
 		).toBe(PEERS * PER_PEER + 30);
-		await timeAsync("GET /facets?facet=machine&q=node1", () =>
-			api("/facets?facet=machine&q=node1"),
-		);
 		expect(
 			(
 				await timeAsync("GET /agents?selector=role=reviewer", () =>
@@ -262,7 +260,6 @@ test.skipIf(!RUN)(
 				)
 			).body.total,
 		).toBe(PEERS * 3);
-		await timeAsync("GET /search?q=agent-7", () => api("/search?q=agent-7"));
 		await timeAsync("views.rows()", () => service.app.views.rows());
 
 		const dry = await timeAsync("POST /send dry run", () =>
