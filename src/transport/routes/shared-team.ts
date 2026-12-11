@@ -13,6 +13,7 @@ import {
 	decodeParam,
 	type Env,
 	jsonBody,
+	jsonObject,
 	parse,
 	Q,
 	requireSession,
@@ -337,6 +338,23 @@ export function registerSharedTeamRoutes(opts: {
 				),
 			);
 		});
+	team.post("/agents/:id/yolo", async (c) => {
+		const user = requireTeam(c);
+		const id = c.req.param("id")!;
+		const raw = await jsonObject(c.env.outer);
+		const enabled = raw.enabled;
+		if (typeof enabled !== "boolean")
+			fail("bad_request", "enabled must be a boolean");
+		return c.json(
+			await service.acting.runShared(
+				user,
+				"agents.yolo",
+				target(id).agent.id,
+				{ enabled },
+				() => target(id),
+			),
+		);
+	});
 
 	api.get("/shared", (c) =>
 		c.json({

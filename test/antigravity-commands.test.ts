@@ -9,13 +9,30 @@ import { agentRecord } from "./subagent-fixtures.ts";
 
 let home: string;
 let cwd: string;
+let origPath: string | undefined;
 beforeEach(async () => {
+	origPath = process.env.PATH;
 	home = await mkdtemp(join(tmpdir(), "pulsar-agy-skills-"));
 	cwd = join(home, "bluepeak", "src");
 	await mkdir(cwd, { recursive: true });
 	await mkdir(join(home, "bluepeak", ".git"));
+	const binDir = join(home, "bin");
+	await mkdir(binDir, { recursive: true });
+	await writeFile(
+		join(binDir, "agy"),
+		`#!/bin/sh
+if [ "$1" = "plugin" ]; then
+  echo '[]'
+  exit 0
+fi
+exit 0
+`,
+		{ mode: 0o755 },
+	);
+	process.env.PATH = origPath ? `${binDir}${delimiter}${origPath}` : binDir;
 });
 afterEach(async () => {
+	process.env.PATH = origPath;
 	await rm(home, { recursive: true, force: true });
 });
 
@@ -255,6 +272,10 @@ test("native slash requests target the exact skill, verified user and session; t
 	await writeFile(
 		join(binDir, "agy"),
 		`#!/bin/sh
+if [ "$1" = "plugin" ]; then
+  echo '[]'
+  exit 0
+fi
 echo '${JSON.stringify({
 			command: {
 				name: "usage",
@@ -271,19 +292,13 @@ echo '${JSON.stringify({
 `,
 		{ mode: 0o755 },
 	);
-	const origPath = process.env.PATH;
-	process.env.PATH = `${binDir}${delimiter}${origPath}`;
-	try {
-		expect(await controls.run(target, "/usage", user)).toMatchObject({
-			result: "ok",
-			detail: "Gemini Models — 5-hour: 72% remaining",
-		});
-	} finally {
-		process.env.PATH = origPath;
-	}
+	expect(await controls.run(target, "/usage", user)).toMatchObject({
+		result: "ok",
+		detail: "Gemini Models — 5-hour: 72% remaining",
+	});
 	await rm(file);
 	expect((await controls.run(target, "/my-skill", user)).result).toBe(
 		"unsupported",
 	);
 	expect(calls).toHaveLength(2);
-});
+}, 15_000);

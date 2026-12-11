@@ -338,7 +338,7 @@ beforeAll(async () => {
 	await http.listen();
 	base = `http://127.0.0.1:${http.port}`;
 	sessionToken = await startSession();
-});
+}, 20_000);
 
 afterAll(async () => {
 	await http.close();

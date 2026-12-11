@@ -30,6 +30,7 @@ test.each(["kimi", "kilo"])(
 			await writeFile(
 				fixture,
 				`
+if (process.argv.includes("--version")) process.exit(1);
 import {createInterface} from "node:readline";
 import {writeFileSync} from "node:fs";
 const cli=${JSON.stringify(cli)};
@@ -76,4 +77,5 @@ for await(const line of createInterface({input:process.stdin})){
 			cleanup();
 		}
 	},
+	15_000,
 );

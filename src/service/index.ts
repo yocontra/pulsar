@@ -1132,6 +1132,10 @@ export class PulsarService {
 			store: this.store,
 			hasAntigravityHook: (agent) => this.registry.hasNativeHook(agent),
 			checkGuardrail: (cmd) => this.guardrails.evaluate(cmd),
+			yolo: {
+				get: (id) => this.approvals.isYolo(id),
+				set: (id, enabled, actor) => this.approvals.setYolo(id, enabled, actor),
+			},
 			invokeSkill: (agent, prompt, user) =>
 				this.app.invokeSkill(agent, prompt, user),
 			lookup: localAgent,
@@ -3104,6 +3108,33 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 			caller.principal,
 			parseAgentAddr(String(p.agent ?? ""), "stop"),
 		),
+	"agent.yolo": (s, caller, p) => {
+		if (caller.principal.kind === "agent")
+			fail("forbidden", "agents cannot toggle YOLO auto-approve");
+		let id = parseAgentAddr(String(p.agent ?? ""), "agent.yolo");
+		const address = splitAddress(id);
+		if (address?.machineId === s.machineId) id = address.localId;
+		if (!s.registry.find(id)) {
+			const named = s.registry.live().filter((a) => a.name === id);
+			if (named.length > 1)
+				fail("ambiguous", `${named.length} agents are named ${id}; use the id`);
+			if (named[0]) id = named[0].id;
+		}
+		const enabled = p.enabled;
+		if (enabled === undefined) {
+			const target = s.registry.get(id);
+			if (!target || target.status === "gone")
+				fail("not_found", `no agent ${id}`);
+			return {
+				agentId: target.id,
+				yolo: s.approvals.isYolo(target.id),
+				approvedPending: 0,
+			};
+		}
+		if (typeof enabled !== "boolean")
+			fail("bad_request", "enabled must be a boolean");
+		return s.approvals.setYolo(id, enabled, caller.principal);
+	},
 	lookup: (s, caller, p) =>
 		s.askPool(
 			{

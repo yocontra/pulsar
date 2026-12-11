@@ -25,6 +25,7 @@ import type {
 	PasskeyInfo,
 	SecurityNotice,
 	UserSessionInfo,
+	YoloResult,
 } from "../http/wire.ts";
 import { operatorName } from "../human-tag.ts";
 import { fail, RpcError } from "../rpc.ts";
@@ -246,6 +247,8 @@ export class Approvals {
 	private antigravityGrants = new Map<string, Set<string>>();
 	private readonly guardrails?: GuardrailsService;
 	private guardrailHits = new Map<string, GuardrailHit>();
+	/** Sessions (by root agent id) with daemon-level YOLO auto-approve enabled. */
+	private yoloAgents = new Set<string>();
 
 	constructor(opts: ApprovalsOptions) {
 		this.o = opts;
@@ -362,10 +365,127 @@ export class Approvals {
 		});
 	}
 
+	private rootAgent(agent: Agent): { root: Agent; chain: Set<string> } {
+		let root = agent;
+		const chain = new Set<string>([agent.id]);
+		while (root.meta.subagentOf && !chain.has(root.meta.subagentOf)) {
+			chain.add(root.meta.subagentOf);
+			const next = this.o.registry.get(root.meta.subagentOf);
+			if (!next) break;
+			root = next;
+		}
+		return { root, chain };
+	}
+
+	private rootAgentId(agentId: string): string {
+		const agent = this.o.registry.get(agentId);
+		if (agent) return this.rootAgent(agent).root.id;
+		const sub = agentId.indexOf("/sub:");
+		return sub > 0 ? agentId.slice(0, sub) : agentId;
+	}
+
+	/** Whether daemon-level YOLO auto-approve is active for this session or its root. */
+	isYolo(agentId: string): boolean {
+		if (this.yoloAgents.size > 500) {
+			for (const id of this.yoloAgents) {
+				const agent = this.o.registry.get(id);
+				if (!agent || agent.status === "gone") {
+					this.yoloAgents.delete(id);
+					if (agent) delete agent.meta.yolo;
+				}
+			}
+		}
+		return this.yoloAgents.has(this.rootAgentId(agentId));
+	}
+
+	/** Toggle daemon-level YOLO auto-approve for a root agent (and drain pending permission cards when enabled). */
+	setYolo(agentId: string, enabled: boolean, actor: Principal): YoloResult {
+		if (actor.kind === "agent")
+			fail("forbidden", "agents cannot toggle YOLO auto-approve");
+		const agent = this.o.registry.get(agentId);
+		if (!agent || agent.status === "gone")
+			fail("not_found", `no agent ${agentId}`);
+		const { root } = this.rootAgent(agent);
+		if (enabled) {
+			this.yoloAgents.add(root.id);
+			root.meta.yolo = "1";
+		} else {
+			this.yoloAgents.delete(root.id);
+			delete root.meta.yolo;
+		}
+		this.o.events.emit("agent", {
+			action: "update",
+			agent: this.o.registry.view(root),
+		});
+		this.audit(actor, enabled ? "yolo.enable" : "yolo.disable", root.id, {
+			enabled,
+		});
+		let approvedPending = 0;
+		if (enabled) {
+			const human = actor.kind === "human" ? actor : null;
+			const on = human ? proverLabel(human) : this.o.registry.machine;
+			const by = human
+				? operatorName(human.name ?? null, human.login)
+				: "terminal";
+			const result: InteractionResult = {
+				decision: "allow-once",
+				answer: null,
+				note: null,
+			};
+			for (const [id, w] of [...this.waiting]) {
+				const row = this.row(id);
+				if (!row) continue;
+				if (
+					row.state !== "pending" ||
+					row.kind !== "permission" ||
+					row.source === "readonly" ||
+					row.source === "presence" ||
+					row.source === "internal" ||
+					this.guardrailHits.get(id)?.action === "confirm" ||
+					this.rootAgentId(String(row.agent_id)) !== root.id
+				)
+					continue;
+				const providerReply = w.providerReply;
+				const won = this.finish(
+					id,
+					providerReply ? "awaiting-provider" : "allowed",
+					{
+						answeredBy: "yolo",
+						decision: "allow-once",
+						by,
+						signer: {
+							credentialId: "yolo",
+							device: this.o.registry.machine,
+							method: "auto-approve",
+						},
+						on,
+					},
+					result,
+				);
+				if (!won) continue;
+				approvedPending++;
+				if (providerReply) {
+					this.providerReplies.add(id);
+					void Promise.resolve()
+						.then(() => !this.stopping && providerReply(result))
+						.then(
+							(ok) =>
+								this.providerFinished(
+									id,
+									ok ? "allowed" : "provider-unconfirmed",
+								),
+							() => this.providerFinished(id, "provider-unconfirmed"),
+						);
+				}
+			}
+		}
+		return { agentId: root.id, yolo: enabled, approvedPending };
+	}
+
 	private checkGuardrails(
 		agent: Agent,
 		caller: Caller,
-		req: ApprovalRequest,
+		req: Pick<ApprovalRequest, "tool" | "input">,
 	): { deny: HookDecision } | { hit: GuardrailHit | null } {
 		const cmd = this.guardrails
 			? extractCommandText(req.tool, req.input)
@@ -418,15 +538,8 @@ export class Approvals {
 		if ("deny" in guardrail) return guardrail.deny;
 		const guardrailHit = guardrail.hit;
 		const forceConfirm = guardrailHit?.action === "confirm";
+		const { root, chain } = this.rootAgent(agent);
 		if (agent.harness === "antigravity" && !forceConfirm) {
-			let root = agent;
-			const seen = new Set<string>([agent.id]);
-			while (root.meta.subagentOf && !seen.has(root.meta.subagentOf)) {
-				seen.add(root.meta.subagentOf);
-				const next = this.o.registry.get(root.meta.subagentOf);
-				if (!next) break;
-				root = next;
-			}
 			const mode =
 				agent.meta.mode ??
 				(root !== agent ? root.meta.mode : undefined) ??
@@ -440,7 +553,7 @@ export class Approvals {
 				if (path && rootCwd && isPathInsideWorkspaces(path, [rootCwd], rootCwd))
 					return null;
 			}
-			for (const id of seen) {
+			for (const id of chain) {
 				const cached = this.antigravityGrants.get(id);
 				if (!cached) continue;
 				for (const rule of cached) {
@@ -453,13 +566,21 @@ export class Approvals {
 				}
 			}
 		}
-		// Nobody could answer from the app: let the terminal prompt decide at once.
-		if (!this.answerable()) return null;
 		const adapter = this.o.adapter?.(agent) ?? null;
 		let prompt: InteractionPrompt | null = null;
 		try {
 			prompt = adapter?.classify(req.tool, req.input) ?? null;
 		} catch {}
+		if (!prompt && !forceConfirm && this.isYolo(root.id)) {
+			const inputHash = sha256hex(canonicalJson(req.input));
+			this.audit(caller.principal, "approval.yolo_allow", agent.id, {
+				tool: req.tool,
+				inputHash,
+			});
+			return { behavior: "allow" };
+		}
+		// Nobody could answer from the app: let the terminal prompt decide at once.
+		if (!this.answerable()) return null;
 		const inputHash = sha256hex(canonicalJson(req.input));
 		const grant =
 			prompt || forceConfirm ? null : sessionGrant(req.suggestions, req.tool);
@@ -527,15 +648,72 @@ export class Approvals {
 		return { behavior: "allow" };
 	}
 
-	ask(
+	/**
+	 * `interaction.ask` from the pi/omp extension: resolves with the app's
+	 * answer, or null when the local dialog should decide (it answered
+	 * first, the daemon gave up, or nobody could answer from the app).
+	 */
+	async ask(
 		caller: Caller,
 		req: InteractionRequest,
 		child?: Agent,
 		providerReply?: ProviderReply,
 	): Promise<InteractionResult | null> {
-		const agent = child ?? this.caller(caller, "interaction.ask");
-		if (!this.answerable()) return Promise.resolve(null);
-		// Sign over both input and prompt so questions/plans cover what the card shows.
+		const parent = this.caller(caller, "interaction.ask");
+		const agent = child ?? parent;
+		let guardrailHit: GuardrailHit | null = null;
+		if (req.kind === "permission" && !req.readOnly) {
+			const guardrail = this.checkGuardrails(agent, caller, {
+				tool: req.tool,
+				input: req.input,
+			});
+			if ("deny" in guardrail) {
+				const denyResult: InteractionResult = {
+					decision: "deny",
+					answer: null,
+					note:
+						guardrail.deny.behavior === "deny"
+							? guardrail.deny.message
+							: "Blocked by Pulsar guardrail",
+				};
+				if (providerReply) {
+					const ok = await providerReply(denyResult).catch(() => false);
+					return ok ? denyResult : null;
+				}
+				return denyResult;
+			}
+			guardrailHit = guardrail.hit;
+		}
+		const forceConfirm = guardrailHit?.action === "confirm";
+		if (
+			req.kind === "permission" &&
+			!req.readOnly &&
+			!forceConfirm &&
+			this.isYolo(agent.id)
+		) {
+			const inputHash = sha256hex(canonicalJson(req.input));
+			this.audit(caller.principal, "interaction.yolo_allow", agent.id, {
+				tool: req.tool,
+				ref: req.ref,
+				inputHash,
+			});
+			const result: InteractionResult = {
+				decision: "allow-once",
+				answer: null,
+				note: null,
+			};
+			if (providerReply) {
+				const ok = await providerReply(result).catch(() => false);
+				return ok ? result : null;
+			}
+			return result;
+		}
+		if (!this.answerable()) return null;
+		const reqId = this.extensionId(agent.id, req.ref);
+		if (forceConfirm && guardrailHit)
+			this.guardrailHits.set(reqId, guardrailHit);
+		// The passkey signs this hash: it must cover what the card shows (the
+		// question, the plan), not only the (empty) tool input.
 		const inputHash = sha256hex(
 			canonicalJson(
 				req.kind === "permission"
@@ -544,7 +722,7 @@ export class Approvals {
 			),
 		);
 		return this.open(caller, agent, {
-			id: this.extensionId(agent.id, req.ref),
+			id: reqId,
 			kind: req.kind,
 			tool: req.tool,
 			input: req.input,

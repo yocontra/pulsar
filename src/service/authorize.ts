@@ -58,6 +58,7 @@ const SOCKET_USER_OPS = [
 	"fleet.status",
 	"terminal.io",
 	"agent.attach_info",
+	/** Multi-agent bus rooms, Swarm Boards, committees, and read-only advisors. */
 	"rooms.list",
 	"rooms.get",
 	"rooms.create",
@@ -95,6 +96,7 @@ const SOCKET_LOCAL_OPS = [
 	"pool.change",
 	"presence.word",
 	"scripts.exec",
+	"agent.yolo",
 	"lanes.create",
 	"lanes.add_tasks",
 	"lanes.claim",
@@ -139,7 +141,9 @@ export const ACTING_OPS = [
 	"queue.withdraw",
 	"queue.promote",
 	"settings.integrations",
+	/** Switch an agent's mode or toggle runtime YOLO auto-approve (src/service/controls.ts). */
 	"agents.mode",
+	"agents.yolo",
 	"agents.plan",
 	"agents.command",
 	"scripts.run",
@@ -260,6 +264,8 @@ export function authorize(principal: Principal, op: Op, target?: string) {
 					"forbidden",
 					"agents cannot run arbitrary scripts directly over RPC",
 				);
+			if (op === "agent.yolo")
+				fail("forbidden", "agents cannot toggle YOLO auto-approve");
 			if (PASSKEY_OPS.has(op))
 				fail(
 					"forbidden",

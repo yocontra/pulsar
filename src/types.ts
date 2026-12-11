@@ -86,6 +86,8 @@ export type PublicAgent = Omit<Agent, "meta"> & {
 	activitySource?: "self" | "tool";
 	handedOffTo?: string | null;
 	rollingSummary?: string;
+	/** Daemon-level YOLO auto-approve is enabled for this session. */
+	yolo?: boolean;
 };
 
 export interface Message {

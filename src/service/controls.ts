@@ -26,6 +26,7 @@ import type {
 	CommandEntry,
 	ControlResult,
 	ModeOption,
+	YoloResult,
 } from "../http/wire.ts";
 import { processSnapshot } from "../processes.ts";
 import { fail } from "../rpc.ts";
@@ -272,6 +273,10 @@ type ControlDeps = {
 	checkGuardrail?: (
 		cmd: string,
 	) => import("../http/wire.ts").GuardrailHit | null;
+	yolo?: {
+		get: (agentId: string) => boolean;
+		set: (agentId: string, enabled: boolean, actor: Principal) => YoloResult;
+	};
 	ports?: Partial<ControlPorts>;
 	catalog?: Partial<CatalogPorts>;
 };
@@ -316,6 +321,14 @@ export class Controls {
 			const local = this.local(agent!);
 			return this.setMode(local, modeParam(params, local.meta.acp === "1"));
 		});
+		deps.acting?.register("agents.yolo", async ({ agent, params, user }) => {
+			const enabled = (params as { enabled?: unknown } | null)?.enabled;
+			if (typeof enabled !== "boolean")
+				fail("bad_request", "enabled must be a boolean");
+			const local = this.local(agent!);
+			if (!this.d.yolo) fail("unsupported", "YOLO auto-approve is unavailable");
+			return this.d.yolo.set(local.id, enabled, user);
+		});
 		deps.acting?.register("agents.command", async ({ agent, params, user }) => {
 			const line = lineParam(params);
 			const hit = this.d.checkGuardrail?.(line);
@@ -355,7 +368,24 @@ export class Controls {
 			this.readModes(agent),
 			this.codexPlans?.read(agent),
 		]);
-		return codexPlan ? { ...modes, codexPlan } : modes;
+		const yolo = this.d.yolo?.get(agent.id) ?? false;
+		const canYolo = !!this.d.yolo && this.canYolo(agent);
+		return {
+			...modes,
+			...(codexPlan ? { codexPlan } : {}),
+			...(yolo ? { yolo: true } : {}),
+			...(canYolo ? { canYolo: true } : {}),
+		};
+	}
+
+	private canYolo(agent: Agent): boolean {
+		if (agent.status === "gone" || isFolderGuess(agent)) return false;
+		if (agent.meta.acp === "1") return !!this.d.sessions.extensionFor(agent.id);
+		if (["claude", "antigravity", "codex", "opencode"].includes(agent.harness))
+			return true;
+		if (agent.harness === "omp" || agent.harness === "pi")
+			return !!this.d.sessions.extensionFor(agent.id);
+		return false;
 	}
 
 	private catalog(
