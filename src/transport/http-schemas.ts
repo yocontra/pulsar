@@ -86,7 +86,15 @@ export const STATUS: Record<string, number> = {
 	confirm_default: 409,
 };
 
-export const optionalText = (max: number) => z.string().max(max).optional();
+const s = (max: number, min?: number) =>
+	(min ? z.string().min(min) : z.string()).max(max);
+const ts = (max: number, min?: number) =>
+	(min ? z.string().trim().min(min) : z.string().trim()).max(max);
+const int = (min: number, max: number) => z.number().int().min(min).max(max);
+const bool = z.boolean();
+const ROOM_KIND = z.enum(["room", "swarm", "committee"]);
+
+export const optionalText = (max: number) => s(max).optional();
 export const limit = (dflt: number, max: number) =>
 	z.coerce.number().int().min(1).max(max).default(dflt);
 export const strictObj = <S extends z.ZodRawShape>(shape: S) =>
@@ -125,12 +133,12 @@ export const Q = {
 		top: limit(8, 100),
 	}),
 	saved: z.object({
-		q: z.string().max(200).default(""),
+		q: s(200).default(""),
 		scope: z.enum(["all", "local", "peers"]).default("all"),
 	}),
-	search: z.object({ q: z.string().max(200).default("") }),
+	search: z.object({ q: s(200).default("") }),
 	searchMessages: z.object({
-		q: z.string().max(200).default(""),
+		q: s(200).default(""),
 		agent: optionalText(500),
 		cursor: optionalText(4096),
 		limit: limit(20, 200),
@@ -148,12 +156,12 @@ export const Q = {
 	changeFile: z.object({
 		cursor: optionalText(128),
 		mode: z.enum(["worktree", "base"]).default("worktree"),
-		path: z.string().min(1).max(4096),
+		path: s(4096, 1),
 	}),
-	files: z.object({ q: z.string().max(200).default("") }),
-	fileTree: z.object({ path: z.string().max(4096).default("") }),
+	files: z.object({ q: s(200).default("") }),
+	fileTree: z.object({ path: s(4096).default("") }),
 	fileContent: z.object({
-		path: z.string().min(1).max(4096),
+		path: s(4096, 1),
 		raw: z.enum(["1"]).optional(),
 		reveal: z.enum(["1"]).optional(),
 	}),
@@ -172,7 +180,7 @@ export const Q = {
 
 export const PriceNumber = z.number().min(0).max(10_000);
 export const UsagePriceBody = strictObj({
-	model: z.string().min(1).max(200),
+	model: s(200, 1),
 	price: strictObj({
 		input: PriceNumber,
 		output: PriceNumber,
@@ -183,8 +191,8 @@ export const UsagePriceBody = strictObj({
 });
 
 export const LimitSettingsBody = strictObj({
-	enabled: z.boolean().optional(),
-	thresholds: z.array(z.number().int().min(1).max(99)).min(1).max(3).optional(),
+	enabled: bool.optional(),
+	thresholds: z.array(int(1, 99)).min(1).max(3).optional(),
 });
 
 export const USAGE_REFRESH_WAIT_MS = 8000;
@@ -200,61 +208,53 @@ export const SendBody = strictObj({
 		.min(1)
 		.max(MAX_UPLOAD_IMAGES)
 		.optional(),
-	to: z.string().max(4000).optional(),
-	ids: z.array(z.string().min(1).max(300)).max(LIMITS.maxSendIds).optional(),
-	body: z
-		.string()
-		.max(LIMITS.maxBody * 2)
-		.optional(),
+	to: optionalText(4000),
+	ids: z.array(s(300, 1)).max(LIMITS.maxSendIds).optional(),
+	body: optionalText(LIMITS.maxBody * 2),
 	priority: z.enum(["urgent", "normal", "fyi"]).default("normal"),
-	expectReply: z.boolean().default(false),
-	dryRun: z.boolean().default(false),
-	resolveToken: z.string().max(100).optional(),
-	viaParent: z.boolean().optional(),
+	expectReply: bool.default(false),
+	dryRun: bool.default(false),
+	resolveToken: optionalText(100),
+	viaParent: bool.optional(),
 	clientId: z
 		.string()
 		.regex(/^[A-Za-z0-9_.:-]{8,100}$/)
 		.optional(),
 });
 
-export const SessionOptionsBody = strictObj({
-	device: z.string().max(200).optional(),
-});
+export const SessionOptionsBody = strictObj({ device: optionalText(200) });
 
 export const SessionVerifyBody = strictObj({
-	requestId: z.string().max(200),
+	requestId: s(200),
 	assertion: z.unknown(),
 });
 
 export const SubscriptionBody = strictObj({
-	expanded: z.array(z.string().max(1000)).max(500).default([]),
+	expanded: z.array(s(1000)).max(500).default([]),
 	window: z
 		.object({
 			group: z.enum(["machines", "projects"]),
-			filter: z.string().max(2000).optional(),
+			filter: optionalText(2000),
 		})
 		.nullable()
 		.default(null),
-	session: z.string().max(300).nullable().default(null),
-	subagents: z.array(z.string().max(300)).max(50).default([]),
-	query: z.string().max(4000).nullable().default(null),
+	session: s(300).nullable().default(null),
+	subagents: z.array(s(300)).max(50).default([]),
+	query: s(4000).nullable().default(null),
 	results: z
 		.object({
-			selector: z.string().max(4000),
+			selector: s(4000),
 			sort: AgentSort.optional(),
-			offset: z.number().int().min(0).max(100_000).optional(),
-			limit: z.number().int().min(1).max(500).optional(),
+			offset: int(0, 100_000).optional(),
+			limit: int(1, 500).optional(),
 		})
 		.nullable()
 		.default(null),
-	receipts: z.array(z.string().max(100)).max(50).default([]),
-	queue: z.array(z.string().max(300)).max(10).default([]),
-	git: z.array(z.string().max(300)).max(20).default([]),
+	receipts: z.array(s(100)).max(50).default([]),
+	queue: z.array(s(300)).max(10).default([]),
+	git: z.array(s(300)).max(20).default([]),
 	changes: z
-		.object({
-			agent: z.string().max(300),
-			mode: z.enum(["worktree", "base"]),
-		})
+		.object({ agent: s(300), mode: z.enum(["worktree", "base"]) })
 		.nullable()
 		.default(null),
 });
@@ -272,83 +272,79 @@ export const Decision = z.enum([
 export const AssertionOnlyBody = actingObj({});
 export const ActingOptionsBody = strictObj({
 	op: z.enum(ACTING_OPS),
-	agent: z.string().max(600).optional(),
-	machine: z.string().max(200).optional(),
+	agent: optionalText(600),
+	machine: optionalText(200),
 	params: z.unknown().optional(),
 });
 export const LaunchBody = actingObj({
-	machine: z.string().max(200).optional(),
+	machine: optionalText(200),
 	params: z.unknown(),
 });
-export const LaunchRefsQuery = z.object({ cwd: z.string().min(1).max(4096) });
+export const LaunchRefsQuery = z.object({ cwd: s(4096, 1) });
 export const ProfileBody = strictObj({
-	id: z.string().max(128).optional(),
-	name: z.string().trim().min(1).max(128),
-	harness: z.string().max(64).nullable().optional(),
-	model: z.string().max(200).nullable().optional(),
-	effort: z.string().max(64).nullable().optional(),
-	mode: z.string().max(64).nullable().optional(),
-	worktree: z.boolean().optional(),
-	copyEnv: z.boolean().optional(),
-	tags: z.array(z.string().max(64)).max(32).optional(),
-	promptPrefix: z.string().max(4000).nullable().optional(),
-	setupCmd: z.string().max(1000).nullable().optional(),
+	id: optionalText(128),
+	name: ts(128, 1),
+	harness: s(64).nullable().optional(),
+	model: s(200).nullable().optional(),
+	effort: s(64).nullable().optional(),
+	mode: s(64).nullable().optional(),
+	worktree: bool.optional(),
+	copyEnv: bool.optional(),
+	tags: z.array(s(64)).max(32).optional(),
+	promptPrefix: s(4000).nullable().optional(),
+	setupCmd: s(1000).nullable().optional(),
 });
 export const ControlPolicyBody = strictObj({
 	policy: z.enum(["confirm", "auto-owned", "deny"]),
 });
-export const ScriptRunBody = actingObj({
-	scriptId: z.string().min(1).max(200),
-});
+export const ScriptRunBody = actingObj({ scriptId: s(200, 1) });
 export const ForkBody = actingObj({
-	worktree: z.boolean().optional(),
-	copyEnv: z.boolean().optional(),
-	branch: z.string().max(250).optional(),
-	base: z.string().max(250).optional(),
-	harness: z.string().max(64).optional(),
-	model: z.string().max(200).optional(),
-	effort: z.string().max(64).optional(),
-	profile: z.string().max(128).optional(),
-	prompt: z.string().max(16000).optional(),
-	name: z.string().max(80).optional(),
-	ref: z.string().max(200).optional(),
+	worktree: bool.optional(),
+	copyEnv: bool.optional(),
+	branch: optionalText(250),
+	base: optionalText(250),
+	harness: optionalText(64),
+	model: optionalText(200),
+	effort: optionalText(64),
+	profile: optionalText(128),
+	prompt: optionalText(16000),
+	name: optionalText(80),
+	ref: optionalText(200),
 });
 export const CheckpointCreateBody = actingObj({
-	label: z.string().max(240).optional(),
-	turnId: z.string().max(200).optional(),
-	eventId: z.string().max(200).optional(),
+	label: optionalText(240),
+	turnId: optionalText(200),
+	eventId: optionalText(200),
 });
 export const TerminalOpenBody = actingObj({
 	mode: z.enum(["attach", "shell"]).optional(),
-	cols: z.number().int().min(20).max(400).optional(),
-	rows: z.number().int().min(5).max(150).optional(),
+	cols: int(20, 400).optional(),
+	rows: int(5, 150).optional(),
 });
-export const TerminalInputBody = strictObj({
-	data: z.string().min(1).max(16384),
-});
+export const TerminalInputBody = strictObj({ data: s(16384, 1) });
 export const TerminalResizeBody = strictObj({
-	cols: z.number().int().min(20).max(400),
-	rows: z.number().int().min(5).max(150),
+	cols: int(20, 400),
+	rows: int(5, 150),
 });
 export const RoomCreateBody = strictObj({
-	slug: z.string().trim().min(1).max(64),
-	title: z.string().trim().max(200).optional(),
-	goal: z.string().max(4000).nullable().optional(),
-	kind: z.enum(["room", "swarm", "committee"]).optional(),
-	members: z.array(z.string().max(200)).max(64).optional(),
+	slug: ts(64, 1),
+	title: ts(200).optional(),
+	goal: s(4000).nullable().optional(),
+	kind: ROOM_KIND.optional(),
+	members: z.array(s(200)).max(64).optional(),
 });
 export const RoomMessageBody = strictObj({
-	body: z.string().min(1).max(32000),
-	title: z.string().trim().max(200).optional(),
-	goal: z.string().max(4000).nullable().optional(),
-	kind: z.enum(["room", "swarm", "committee"]).optional(),
-	members: z.array(z.string().max(200)).max(64).optional(),
+	body: s(32000, 1),
+	title: ts(200).optional(),
+	goal: s(4000).nullable().optional(),
+	kind: ROOM_KIND.optional(),
+	members: z.array(s(200)).max(64).optional(),
 	priority: z.enum(["urgent", "normal", "fyi"]).optional(),
-	pinned: z.boolean().optional(),
-	replyTo: z.string().max(120).nullable().optional(),
+	pinned: bool.optional(),
+	replyTo: s(120).nullable().optional(),
 });
 export const RoomMemberBody = strictObj({
-	member: z.string().trim().min(1).max(200),
+	member: ts(200, 1),
 	role: z
 		.enum([
 			"coordinator",
@@ -360,80 +356,78 @@ export const RoomMemberBody = strictObj({
 		])
 		.optional(),
 });
-export const RoomPinBody = strictObj({ pinned: z.boolean().default(true) });
-export const RoomArchiveBody = strictObj({
-	archived: z.boolean().default(true),
-});
+export const RoomPinBody = strictObj({ pinned: bool.default(true) });
+export const RoomArchiveBody = strictObj({ archived: bool.default(true) });
 export const CommitteeBody = strictObj({
-	topic: z.string().trim().min(1).max(4000),
-	slug: z.string().trim().max(64).optional(),
-	title: z.string().trim().max(200).optional(),
-	agentIds: z.array(z.string().max(200)).max(16).optional(),
+	topic: ts(4000, 1),
+	slug: ts(64).optional(),
+	title: ts(200).optional(),
+	agentIds: z.array(s(200)).max(16).optional(),
 });
 export const AdvisorBody = strictObj({
-	question: z.string().trim().min(1).max(4000),
-	targetAgentId: z.string().max(200).optional(),
-	advisorId: z.string().max(200).optional(),
-	slug: z.string().trim().max(64).optional(),
-	title: z.string().trim().max(200).optional(),
+	question: ts(4000, 1),
+	targetAgentId: optionalText(200),
+	advisorId: optionalText(200),
+	slug: ts(64).optional(),
+	title: ts(200).optional(),
 });
 export const LaneTaskInputSchema = z.object({
-	id: z.string().max(64).optional(),
-	title: z.string().trim().min(1).max(240),
-	description: z.string().max(8000).nullable().optional(),
-	priority: z.number().int().min(-100).max(100).optional(),
-	deps: z.array(z.string().max(64)).max(32).optional(),
-	files: z.array(z.string().max(500)).max(64).optional(),
-	maxAttempts: z.number().int().min(1).max(20).optional(),
+	id: optionalText(64),
+	title: ts(240, 1),
+	description: s(8000).nullable().optional(),
+	priority: int(-100, 100).optional(),
+	deps: z.array(s(64)).max(32).optional(),
+	files: z.array(s(500)).max(64).optional(),
+	maxAttempts: int(1, 20).optional(),
 });
 export const LaneCreateBody = actingObj({
 	action: z.literal("create").optional(),
-	slug: z.string().trim().min(1).max(64),
-	title: z.string().trim().min(1).max(200),
-	goal: z.string().max(2000).nullable().optional(),
+	slug: ts(64, 1),
+	title: ts(200, 1),
+	goal: s(2000).nullable().optional(),
 	roomSlug: z.string().trim().max(64).nullable().optional(),
 	tasks: z.array(LaneTaskInputSchema).max(200).optional(),
 });
 export const LaneTasksBody = actingObj({
 	action: z.literal("add_tasks").optional(),
-	slug: z.string().trim().min(1).max(64).optional(),
+	slug: ts(64, 1).optional(),
 	tasks: z.array(LaneTaskInputSchema).min(1).max(200),
 });
 export const ScheduleCreateBody = actingObj({
 	action: z.literal("create").optional(),
-	name: z.string().trim().min(1).max(120),
+	name: ts(120, 1),
 	kind: z.enum(["cron", "heartbeat"]),
-	expr: z.string().max(120).nullable().optional(),
-	intervalSec: z.number().int().min(10).max(86_400).optional(),
-	target: z.string().trim().min(1).max(200),
-	prompt: z.string().max(8000).default(""),
-	skipIfBusy: z.boolean().optional(),
+	expr: s(120).nullable().optional(),
+	intervalSec: int(10, 86_400).optional(),
+	target: ts(200, 1),
+	prompt: s(8000).default(""),
+	skipIfBusy: bool.optional(),
 });
 export const ScheduleUpdateBody = actingObj({
-	name: z.string().trim().min(1).max(120).optional(),
-	expr: z.string().max(120).nullable().optional(),
-	intervalSec: z.number().int().min(10).max(86_400).optional(),
-	target: z.string().trim().min(1).max(200).optional(),
-	prompt: z.string().max(8000).optional(),
-	skipIfBusy: z.boolean().optional(),
+	name: ts(120, 1).optional(),
+	expr: s(120).nullable().optional(),
+	intervalSec: int(10, 86_400).optional(),
+	target: ts(200, 1).optional(),
+	prompt: optionalText(8000),
+	skipIfBusy: bool.optional(),
 });
 export const WhyQuery = z.object({
-	sha: z.string().min(4).max(64),
+	sha: s(64, 4),
 	repoRoot: optionalText(4096),
 });
 export const Answer = z.record(z.string(), z.unknown()).optional();
 export const ApprovalOptionsBody = strictObj({
 	decision: Decision,
-	note: z.string().max(2000).optional(),
+	note: optionalText(2000),
 	answer: Answer,
 });
 export const DecideBody = ApprovalOptionsBody.extend({
 	assertion: z.record(z.string(), z.unknown()).optional(),
-	inputHash: z.string().max(128).optional(),
-	sessionRules: z.array(z.string().max(4000)).max(200).nullable().optional(),
+	inputHash: optionalText(128),
+	sessionRules: z.array(s(4000)).max(200).nullable().optional(),
 });
 export const RegisterOptionsBody = strictObj({
-	label: z.string().max(80).default("browser"),
+	label: s(80).default("browser"),
 });
 export const RegisterVerifyBody = strictObj({
 	response: z.record(z.string(), z.unknown()),
@@ -451,15 +445,13 @@ export const PushSubscribeBody = z
 		expirationTime: z.number().nullable().optional(),
 	})
 	.strip();
-export const PushUnsubscribeBody = strictObj({
-	endpoint: z.string().max(2000),
-});
+export const PushUnsubscribeBody = strictObj({ endpoint: s(2000) });
 export const PushSettingsBody = strictObj({
-	endpoint: z.string().max(2000),
+	endpoint: s(2000),
 	turns: z.enum(TURN_NOTIFY_MODES).optional(),
-	inApp: z.boolean().optional(),
-	previews: z.boolean().optional(),
-	commandApprovals: z.boolean().optional(),
+	inApp: bool.optional(),
+	previews: bool.optional(),
+	commandApprovals: bool.optional(),
 });
 
 export function parse<T extends z.ZodType>(

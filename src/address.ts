@@ -1,15 +1,6 @@
 import { fail } from "./rpc.ts";
 import { parseSelector, type Selector } from "./selector.ts";
 
-export const ADDRESS_KINDS = [
-	"agent",
-	"room",
-	"operator",
-	"select",
-	"lane",
-	"schedule",
-] as const;
-
 export const RESERVED_ADDRESS_NAMES = new Set<string>([
 	"operator",
 	"user",

@@ -53,14 +53,6 @@ export const realpathOrNull = (path: string) =>
 export const isFile = async (path: string) =>
 	(await statOrNull(path))?.isFile() ?? false;
 
-export function parseJsonRec(raw: string): Record<string, unknown> | null {
-	try {
-		return rec(JSON.parse(raw));
-	} catch {
-		return null;
-	}
-}
-
 export function isPathInside(root: string, target: string): boolean {
 	const rel = relative(root, target);
 	return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);

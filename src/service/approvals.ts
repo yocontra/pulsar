@@ -506,12 +506,11 @@ export class Approvals {
 				"guardrail",
 				`Blocked ${agent.name} command matching guardrail "${hit.pattern}"`,
 			);
+			const extra = hit.reason ? `: ${hit.reason}` : "";
 			return {
 				deny: {
 					behavior: "deny",
-					message: hit.reason
-						? `Blocked by Pulsar guardrail (${hit.pattern}): ${hit.reason}`
-						: `Blocked by Pulsar guardrail (${hit.pattern})`,
+					message: `Blocked by Pulsar guardrail (${hit.pattern})${extra}`,
 				},
 			};
 		}
@@ -533,8 +532,8 @@ export class Approvals {
 		if (mode === "auto") return { decision: null };
 		if (mode === "accept-edits" && ANTIGRAVITY_EDIT_TOOLS.has(req.tool)) {
 			const path = antigravityToolPath(req.input);
-			const rootCwd = req.cwd ?? agent.cwd;
-			if (path && rootCwd && isPathInsideWorkspaces(path, [rootCwd], rootCwd))
+			const cwd = req.cwd ?? agent.cwd;
+			if (path && cwd && isPathInsideWorkspaces(path, [cwd], cwd))
 				return { decision: null };
 		}
 		for (const id of chain) {
@@ -597,9 +596,9 @@ export class Approvals {
 		const reqId = this.newId(req.promptId, inputHash);
 		if (forceConfirm && guardrailHit)
 			this.guardrailHits.set(reqId, guardrailHit);
-		const r = await this.open(caller, agent, {
+		const openReq = {
 			id: reqId,
-			kind: prompt?.kind ?? "permission",
+			kind: prompt?.kind ?? ("permission" as const),
 			tool: req.tool,
 			input: req.input,
 			prompt,
@@ -607,10 +606,11 @@ export class Approvals {
 			promptId: req.promptId,
 			cwd: req.cwd,
 			grant,
-			source: "hook",
+			source: "hook" as const,
 			timeoutMs,
 			transcriptPath: req.transcriptPath,
-		});
+		};
+		const r = await this.open(caller, agent, openReq);
 		if (!r) return null;
 		if (r.decision === "answer" && r.answer && prompt && adapter)
 			return adapter.decide(prompt, req.input, r.answer);
@@ -650,29 +650,27 @@ export class Approvals {
 		req: InteractionRequest,
 		child?: Agent,
 		providerReply?: ProviderReply,
-	): Promise<InteractionResult | null> {
+	) {
 		const agent = child ?? this.caller(caller, "interaction.ask");
 		let guardrailHit: GuardrailHit | null = null;
-		if (req.kind === "permission" && !req.readOnly) {
+		const perm = req.kind === "permission" && !req.readOnly;
+		if (perm) {
 			const guardrail = this.checkGuardrails(agent, caller, req);
-			if ("deny" in guardrail)
+			if ("deny" in guardrail) {
+				const note =
+					guardrail.deny.behavior === "deny"
+						? guardrail.deny.message
+						: "Blocked by Pulsar guardrail";
 				return replyDirect(providerReply, {
 					decision: "deny",
 					answer: null,
-					note:
-						guardrail.deny.behavior === "deny"
-							? guardrail.deny.message
-							: "Blocked by Pulsar guardrail",
+					note,
 				});
+			}
 			guardrailHit = guardrail.hit;
 		}
 		const forceConfirm = guardrailHit?.action === "confirm";
-		if (
-			req.kind === "permission" &&
-			!req.readOnly &&
-			!forceConfirm &&
-			this.isYolo(agent.id)
-		) {
+		if (perm && !forceConfirm && this.isYolo(agent.id)) {
 			this.audit(caller.principal, "interaction.yolo_allow", agent.id, {
 				tool: req.tool,
 				ref: req.ref,
@@ -688,13 +686,11 @@ export class Approvals {
 		const reqId = this.extensionId(agent.id, req.ref);
 		if (forceConfirm && guardrailHit)
 			this.guardrailHits.set(reqId, guardrailHit);
-		const inputHash = sha256hex(
-			canonicalJson(
-				req.kind === "permission"
-					? req.input
-					: { input: req.input, prompt: req.prompt },
-			),
-		);
+		const hashObj =
+			req.kind === "permission"
+				? req.input
+				: { input: req.input, prompt: req.prompt };
+		const inputHash = sha256hex(canonicalJson(hashObj));
 		return this.open(caller, agent, {
 			id: reqId,
 			kind: req.kind,
@@ -1302,11 +1298,7 @@ export class Approvals {
 		rp: RelyingParty,
 		id: string,
 		decision: ApprovalDecision,
-		opts: {
-			note?: string | null;
-			answer?: unknown;
-			requester?: string;
-		} = {},
+		opts: { note?: string | null; answer?: unknown; requester?: string } = {},
 	) {
 		authorize(p, "approve");
 		const login = (p as { login: string }).login;
@@ -1316,11 +1308,12 @@ export class Approvals {
 		const answer = this.answerFor(a, decision, opts.answer);
 		if (remote) return remote.options(p, id, decision, note, answer);
 		if (!this.o.passkeys.has(login, rp)) return { register: true as const };
+		const b = this.binding(a, decision, note, answer);
 		return {
 			options: await this.o.passkeys.assertionOptions(
 				login,
 				rp,
-				this.binding(a, decision, note, answer),
+				b,
 				opts.requester ?? requesterOf(p),
 			),
 		};
@@ -1344,15 +1337,15 @@ export class Approvals {
 		assertion: unknown,
 		note: string | null = null,
 		rawAnswer: unknown = undefined,
-	): Promise<Signer> {
+	) {
 		const a = this.pendingOrThrow(id, decision);
-		const answer = this.answerFor(a, decision, rawAnswer);
-		return this.o.passkeys.verifyAssertion(
-			login,
-			rp,
-			this.binding(a, decision, cleanNote(note), answer),
-			assertion,
+		const b = this.binding(
+			a,
+			decision,
+			cleanNote(note),
+			this.answerFor(a, decision, rawAnswer),
 		);
+		return this.o.passkeys.verifyAssertion(login, rp, b, assertion);
 	}
 
 	private verifySessionDecision(
