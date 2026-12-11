@@ -35,6 +35,11 @@ const rec = (v: unknown): Record<string, unknown> =>
 		? (v as Record<string, unknown>)
 		: {};
 
+const META = "text-muted-foreground text-[length:var(--ds-text-footnote)]";
+const LIST =
+	"list-none m-0 px-0.5 flex flex-col gap-1 [&_li]:flex [&_li]:items-center [&_li]:gap-2 [&_li]:min-w-0";
+const QUOTE_HEAD = "flex flex-wrap items-center gap-2";
+
 /** An agent as a chip that opens its session: by id when known, else found by name on click. */
 function AgentLink({ agent }: { agent: PulsarAgent }) {
 	const [gone, setGone] = useState(false);
@@ -119,9 +124,9 @@ function Bubble({
 }) {
 	return (
 		<div className="ds-pulsar-msg">
-			<div className="ds-pulsar-msg-head">
+			<div className={QUOTE_HEAD}>
 				<AgentLink agent={from} />
-				{meta && <span className="ds-pulsar-msg-meta">{meta}</span>}
+				{meta && <span className={META}>{meta}</span>}
 			</div>
 			{body.trim() && (
 				<div className="ds-pulsar-msg-body">
@@ -135,12 +140,12 @@ function Bubble({
 function Receipts({ receipts }: { receipts: Receipt[] }) {
 	if (!receipts.length) return null;
 	return (
-		<ul className="ds-pulsar-receipts" aria-label="Delivery">
+		<ul className={LIST} aria-label="Delivery">
 			{receipts.map((r, i) => (
 				<li key={i}>
 					<AgentLink agent={{ name: r.name }} />
 					<span className={`ds-pulsar-state s-${r.state}`}>{r.state}</span>
-					{r.detail && <span className="ds-pulsar-msg-meta">{r.detail}</span>}
+					{r.detail && <span className={META}>{r.detail}</span>}
 				</li>
 			))}
 		</ul>
@@ -169,13 +174,13 @@ function SendView(p: BodyProps & { tool: PulsarTool }) {
 	return (
 		<>
 			{(agents.length > 0 || (awaits && !p.done)) && (
-				<div className="ds-pulsar-to">
-					{agents.length > 0 && <span className="ds-pulsar-k">Open</span>}
+				<div className="flex flex-wrap items-center gap-1.5 px-0.5">
+					{agents.length > 0 && <span className={META}>Open</span>}
 					{agents.map((r, i) => (
 						<AgentLink key={i} agent={{ name: r.agent! }} />
 					))}
 					{awaits && !p.done && (
-						<span className="ds-pulsar-msg-meta">Waiting for a reply</span>
+						<span className={META}>Waiting for a reply</span>
 					)}
 				</div>
 			)}
@@ -221,7 +226,7 @@ function RespondView(p: BodyProps & { tool: PulsarTool }) {
 				<blockquote className="ds-pulsar-quote">
 					{known ? (
 						<>
-							<span className="ds-pulsar-quote-head">
+							<span className={QUOTE_HEAD}>
 								{known.operator ? (
 									<span className="ds-pulsar-chip">
 										<span className="ds-pulsar-chip-name">{known.from}</span>
@@ -236,13 +241,13 @@ function RespondView(p: BodyProps & { tool: PulsarTool }) {
 								)}
 								<MessageId id={id} />
 							</span>
-							<span className="ds-pulsar-quote-text">
+							<span className="text-[var(--ds-text-2)] truncate">
 								{known.text.trim().split("\n")[0]}
 							</span>
 						</>
 					) : (
-						<span className="ds-pulsar-quote-head">
-							<span className="ds-pulsar-msg-meta">In answer to a message</span>
+						<span className={QUOTE_HEAD}>
+							<span className={META}>In answer to a message</span>
 							<MessageId id={id} />
 						</span>
 					)}
@@ -283,7 +288,7 @@ function respondNote(
 
 function MessageList({ messages }: { messages: PulsarMessage[] }) {
 	return (
-		<div className="ds-pulsar-msgs">
+		<div className="flex flex-col gap-2">
 			{messages.map((m) => (
 				<Bubble
 					key={m.id}
@@ -344,15 +349,15 @@ function AgentsView(p: BodyProps) {
 	const hidden = r.total - shown.length;
 	return (
 		<>
-			<ul className="ds-pulsar-agents">
+			<ul className={LIST}>
 				{shown.map((a, i) => (
 					<li key={a.id ?? i}>
 						<AgentLink agent={a} />
-						{a.status && (
-							<span className="ds-pulsar-msg-meta">{statusWord(a.status)}</span>
-						)}
+						{a.status && <span className={META}>{statusWord(a.status)}</span>}
 						{a.activity && (
-							<span className="ds-pulsar-doing">{a.activity}</span>
+							<span className="min-w-0 truncate text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)]">
+								{a.activity}
+							</span>
 						)}
 					</li>
 				))}
@@ -475,7 +480,7 @@ export default function PulsarBody(p: BodyProps) {
 				{open ? "Hide details" : "Show details"}
 			</button>
 			{open && (
-				<div className="ds-pulsar-raw">
+				<div className="ds-pulsar-raw flex flex-col gap-2.5">
 					<Args input={p.input} />
 					<Result {...p} isError={false} />
 				</div>

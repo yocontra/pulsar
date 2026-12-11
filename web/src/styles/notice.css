@@ -1,21 +1,10 @@
 /*
- * Agent-team messages and background-task results (NoticeCard.tsx). The
- * card reuses the peer bubble (.ds-peer-body); this file adds the sender's
- * color stripe (the dot is agent-color.css), the "what happened" label, the
- * title, the clamp and the quiet one-line idle row.
+ * Agent-team messages and background-task results (NoticeCard.tsx).
  */
-.ds-notice-icon {
-	flex: none;
-	width: 13px;
-	height: 13px;
-	color: var(--ds-text-3);
-}
-/* The sender's color (agent-color.css) as a stripe down the card. */
 .ds-notice-card[data-agent-color] {
 	box-shadow: inset 0 0 0 1px
 		color-mix(in srgb, var(--agent, var(--ds-peer)) 28%, var(--ds-border));
 }
-
 .ds-notice-label {
 	padding: 0 6px;
 	border-radius: var(--ds-radius-xs);
@@ -24,21 +13,20 @@
 	font-size: var(--ds-text-caption);
 	line-height: var(--ds-text-caption-lh);
 	white-space: nowrap;
+	&.is-ok {
+		background: var(--ds-success-soft);
+		color: var(--ds-success-text);
+	}
+	&.is-error {
+		background: var(--ds-danger-soft);
+		color: var(--ds-danger-text);
+	}
+	& + .ds-time::before {
+		content: "·";
+		margin-right: 7px;
+		color: var(--ds-text-4);
+	}
 }
-.ds-notice-label.is-ok {
-	background: var(--ds-success-soft);
-	color: var(--ds-success-text);
-}
-.ds-notice-label.is-error {
-	background: var(--ds-danger-soft);
-	color: var(--ds-danger-text);
-}
-.ds-notice-label + .ds-time::before {
-	content: "·";
-	margin-right: 7px;
-	color: var(--ds-text-4);
-}
-
 .ds-notice-title {
 	margin-bottom: 4px;
 	font-weight: var(--ds-weight-semibold);
@@ -49,38 +37,18 @@
 }
 .ds-notice-body {
 	min-width: 0;
+	> div > :first-child {
+		margin-top: 0;
+	}
+	> div > :last-child {
+		margin-bottom: 0;
+	}
+	&.is-clamped {
+		max-height: 12.5em;
+		overflow: hidden;
+		mask-image: linear-gradient(to bottom, #000 65%, transparent);
+	}
 }
-.ds-notice-body > div > :first-child {
-	margin-top: 0;
-}
-.ds-notice-body > div > :last-child {
-	margin-bottom: 0;
-}
-.ds-notice-body.is-clamped {
-	max-height: 12.5em;
-	overflow: hidden;
-	mask-image: linear-gradient(to bottom, #000 65%, transparent);
-}
-.ds-notice-more {
-	margin-top: 6px;
-	padding: 2px 0;
-	border: 0;
-	background: none;
-	color: var(--ds-peer-text);
-	font: inherit;
-	font-size: var(--ds-text-secondary);
-	cursor: pointer;
-}
-.ds-notice-more:hover {
-	text-decoration: underline;
-}
-.ds-notice-more:focus-visible {
-	outline: 2px solid var(--ds-peer);
-	outline-offset: 2px;
-	border-radius: var(--ds-radius-xs);
-}
-
-/* An idle notice with nothing to say: one quiet line. */
 .ds-notice-quiet {
 	display: flex;
 	align-items: center;
@@ -90,34 +58,54 @@
 	color: var(--ds-text-3);
 	font:
 		var(--ds-text-secondary) / var(--ds-text-secondary-lh) var(--ds-font-sans);
+	.ds-notice-name {
+		color: var(--ds-text-2);
+		font-weight: var(--ds-weight-medium, 500);
+	}
+	.ds-notice-sub {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.ds-notice-label {
+		background: none;
+		padding: 0;
+		font-size: inherit;
+		line-height: inherit;
+		color: inherit;
+	}
+	.ds-time::before {
+		content: "·";
+		margin-right: 7px;
+		color: var(--ds-text-4);
+	}
 }
-.ds-notice-quiet .ds-notice-name {
-	color: var(--ds-text-2);
-	font-weight: var(--ds-weight-medium, 500);
-}
-.ds-notice-quiet .ds-notice-sub {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.ds-notice-quiet .ds-notice-label {
-	background: none;
-	padding: 0;
-	font-size: inherit;
-	line-height: inherit;
-	color: inherit;
-}
-.ds-notice-quiet .ds-time::before {
-	content: "·";
-	margin-right: 7px;
-	color: var(--ds-text-4);
-}
-
 .ds-job-result {
 	min-width: 0;
 	color: var(--ds-text-2);
 	font-size: var(--ds-text-secondary);
+	&[open] .ds-job-chevron {
+		transform: rotate(90deg);
+	}
+	summary {
+		cursor: pointer;
+		width: fit-content;
+		max-width: 100%;
+		&::-webkit-details-marker {
+			display: none;
+		}
+	}
+	pre {
+		max-inline-size: var(--ds-code-measure);
+		margin: 4px 0;
+		padding: 8px;
+		max-height: 18rem;
+		overflow: auto;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		background: var(--ds-surface-active);
+	}
 }
 div.ds-job-result,
 .ds-job-result summary {
@@ -126,28 +114,7 @@ div.ds-job-result,
 	gap: 7px;
 	padding-block: 4px;
 }
-.ds-job-result summary {
-	cursor: pointer;
-	width: fit-content;
-	max-width: 100%;
-}
-.ds-job-result summary::-webkit-details-marker {
-	display: none;
-}
 .ds-job-chevron {
 	width: 12px;
 	height: 12px;
-}
-.ds-job-result[open] .ds-job-chevron {
-	transform: rotate(90deg);
-}
-.ds-job-result pre {
-	max-inline-size: var(--ds-code-measure);
-	margin: 4px 0;
-	padding: 8px;
-	max-height: 18rem;
-	overflow: auto;
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-	background: var(--ds-surface-active);
 }

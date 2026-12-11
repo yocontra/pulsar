@@ -1,22 +1,18 @@
-/* Subagent rows in the desktop sidebar (SubagentRows.tsx), and the
-   subagent page (session/SubagentView.tsx). Built on the sidebar's row
-   tokens; nothing here restyles the agent rows. */
-
-/* The disclosure under an agent: small, quiet, a live dot when one runs. */
+/* Subagent rows in the desktop sidebar, subagent page, and phone section. */
 .d-row.d-subs {
 	gap: 6px;
 	color: var(--d-fg-3);
 	font-size: 12px;
-}
-.d-row.d-subs .chev svg {
-	width: 12px;
-	height: 12px;
-}
-.d-row.d-subs[aria-expanded="true"] .chev svg {
-	transform: rotate(90deg);
-}
-.d-row.d-subs:hover {
-	color: var(--d-fg-2);
+	&:hover {
+		color: var(--d-fg-2);
+	}
+	.chev svg {
+		width: 12px;
+		height: 12px;
+	}
+	&[aria-expanded="true"] .chev svg {
+		transform: rotate(90deg);
+	}
 }
 .d-subs-label {
 	min-width: 0;
@@ -31,29 +27,28 @@
 	border-radius: 50%;
 	background: var(--d-busy, var(--status-busy, oklch(0.72 0.15 150)));
 }
-
-/* Each subagent has a color mark and an optional role. */
-.d-row.d-sub .d-line1 .d-name {
-	flex: 0 1 auto;
-	font-weight: 450;
-}
-.d-row.d-sub .d-line2 {
-	font-size: 12px;
-	line-height: 16px;
+.d-row.d-sub {
+	.d-line1 .d-name {
+		flex: 0 1 auto;
+		font-weight: 450;
+	}
+	.d-line2 {
+		font-size: 12px;
+		line-height: 16px;
+	}
 }
 .d-sub-state {
 	white-space: nowrap;
+	&.s-needs-you {
+		color: var(--ds-needs);
+	}
+	&.s-running {
+		color: var(--d-fg-2);
+	}
 }
-/* Finished ones (listed only with "Show idle and finished subagents"): dimmed. */
 .d-row.d-sub.s-done,
 .p-sa-row.s-done {
 	opacity: 0.6;
-}
-.d-sub-state.s-needs-you {
-	color: var(--ds-needs);
-}
-.d-sub-state.s-running {
-	color: var(--d-fg-2);
 }
 
 /* The subagent page. */
@@ -64,49 +59,41 @@
 	min-width: 0;
 	font-size: 13px;
 	color: var(--d-fg-3, var(--muted-foreground));
-}
-.sub-crumbs button {
-	border: 0;
-	background: transparent;
-	color: inherit;
-	padding: 0;
-	font: inherit;
-	cursor: pointer;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.sub-crumbs button:hover {
-	color: var(--d-fg, var(--foreground));
-	text-decoration: underline;
-}
-.sub-crumbs svg {
-	flex: none;
-	width: 12px;
-	height: 12px;
-}
-.sub-head {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	padding: 12px 20px 10px;
-	border-bottom: 1px solid var(--d-line, var(--ds-border));
-	background: var(--ds-bg);
+	button {
+		border: 0;
+		background: transparent;
+		color: inherit;
+		padding: 0;
+		font: inherit;
+		cursor: pointer;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		&:hover {
+			color: var(--d-fg, var(--foreground));
+			text-decoration: underline;
+		}
+	}
+	svg {
+		flex: none;
+		width: 12px;
+		height: 12px;
+	}
 }
 .sub-title {
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	min-width: 0;
-}
-.sub-title h1 {
-	margin: 0;
-	font-size: 15px;
-	font-weight: 600;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	h1 {
+		margin: 0;
+		font-size: 15px;
+		font-weight: 600;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 }
 .sub-stop {
 	display: inline-grid;
@@ -120,17 +107,13 @@
 	background: transparent;
 	color: var(--destructive);
 	cursor: pointer;
-}
-.sub-stop:hover {
-	background: var(--muted);
-}
-.sub-stop:disabled {
-	opacity: 0.5;
-	cursor: progress;
-}
-.sub-meta {
-	font-size: 12px;
-	color: var(--d-fg-3, var(--muted-foreground));
+	&:hover {
+		background: var(--muted);
+	}
+	&:disabled {
+		opacity: 0.5;
+		cursor: progress;
+	}
 }
 .sub-note {
 	box-sizing: border-box;
@@ -142,19 +125,19 @@
 	line-height: var(--ds-text-caption-lh);
 	overflow-wrap: anywhere;
 	color: var(--d-fg-2, var(--muted-foreground));
-}
-.sub-note select {
-	max-width: 100%;
-	margin-inline-end: 0.5em;
-	color: var(--foreground);
-	font: inherit;
+	select {
+		max-width: 100%;
+		margin-inline-end: 0.5em;
+		color: var(--foreground);
+		font: inherit;
+	}
+	&[data-messaging="unavailable"] {
+		margin-bottom: 20px;
+	}
 }
 .d-main .sub-note {
 	max-width: calc(var(--ds-measure) + 2 * var(--ds-gutter));
 	padding-inline: var(--ds-gutter);
-}
-.sub-note[data-messaging="unavailable"] {
-	margin-bottom: 20px;
 }
 
 /* The phone agent page's Subagents section. */
@@ -167,9 +150,7 @@
 	gap: 2px;
 	max-height: 40vh;
 	overflow-y: auto;
-}
-@media (max-height: 700px) {
-	.p-sa-list {
+	@media (max-height: 700px) {
 		max-height: 25vh;
 	}
 }
@@ -195,7 +176,8 @@
 	min-width: 0;
 	flex: 1;
 }
-.p-sa-name {
+.p-sa-name,
+.p-sa-line {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -203,30 +185,4 @@
 .p-sa-line {
 	font-size: 13px;
 	color: var(--muted-foreground, #888);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-/* A subagent card's way to the subagent's own page (parent transcript). */
-.ds-task-open {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	margin: 4px 0 6px;
-	border: 0;
-	background: transparent;
-	padding: 0;
-	font: inherit;
-	font-size: 12px;
-	color: var(--d-fg-2, var(--muted-foreground));
-	cursor: pointer;
-}
-.ds-task-open:hover {
-	color: var(--d-fg, var(--foreground));
-	text-decoration: underline;
-}
-.ds-task-open svg {
-	width: 12px;
-	height: 12px;
 }
