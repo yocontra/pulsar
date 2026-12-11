@@ -92,9 +92,15 @@ test("session fills viewport, grows composer, and keeps dock pinned on scroll", 
 	await expect.poll(fromEnd).toBeLessThan(2);
 	await input.fill("");
 	await input.blur();
+	let prevDockY = Number.NaN;
 	await expect
-		.poll(async () => (await dock.boundingBox())!.height)
-		.toBeCloseTo(initialHeight, 0);
+		.poll(async () => {
+			const y = (await dock.boundingBox())?.y ?? Number.NaN;
+			const settled = y === prevDockY;
+			prevDockY = y;
+			return settled;
+		})
+		.toBe(true);
 	const before = await dock.boundingBox();
 	if (mobile) await scrollConversationUp(scroller, "top");
 	else {

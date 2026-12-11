@@ -183,6 +183,9 @@ test("hosted tasks support pagination, details, passkey recovery, and phone offl
 		.getByLabel("Prompt", { exact: true })
 		.fill("Private task prompt");
 	await copilot.getByRole("button", { name: "Start task" }).click();
+	await expect(
+		page.getByText("Recent requests", { exact: true }),
+	).toBeVisible();
 	await page.reload();
 	await page.getByText("Recent requests", { exact: true }).click();
 	await expect(page.getByText("Outcome unknown")).toBeVisible();
