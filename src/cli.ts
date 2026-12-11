@@ -9,6 +9,7 @@ import type {
 	FleetStatus,
 	ForgeIssueItem,
 	StopResult,
+	YoloResult,
 } from "./http/wire.ts";
 import { neutralizeHumanTag } from "./human-tag.ts";
 import { INSPECT_FILES_TIMEOUT_MS } from "./inspect-views.ts";
@@ -695,11 +696,7 @@ async function main(argv: string[]) {
 				!["on", "off", "status"].includes(action)
 			)
 				fail("usage: pulsar yolo <agent:name-or-id> [on|off|status]");
-			const r = await callOp<{
-				agentId: string;
-				yolo: boolean;
-				approvedPending: number;
-			}>("agent.yolo", {
+			const r = await callOp<YoloResult>("agent.yolo", {
 				agent,
 				...(action === "status" ? {} : { enabled: action === "on" }),
 			});
@@ -709,7 +706,12 @@ async function main(argv: string[]) {
 			const extra = r.approvedPending
 				? style.dim(` (approved ${r.approvedPending} pending)`)
 				: "";
-			console.log(`${style.bold(r.agentId)} ${stateLabel}${extra}`);
+			const waiting = r.awaitingProvider
+				? style.dim(
+						` (awaiting provider confirmation for ${r.awaitingProvider})`,
+					)
+				: "";
+			console.log(`${style.bold(r.agentId)} ${stateLabel}${extra}${waiting}`);
 			return;
 		}
 		case "status": {

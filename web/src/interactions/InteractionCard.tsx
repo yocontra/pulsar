@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { AttentionItem, InteractionAnswer } from "../api/types.ts";
 import { ApprovalDetails, WhereLine } from "../approval/ApprovalDetails.tsx";
 import { NextRequest, OutcomeLine } from "../approval/OutcomeLine.tsx";
+import { PromptTerminal } from "../approval/PromptTerminal.tsx";
 import {
 	formatClock,
 	MobileOutcome,
@@ -60,15 +61,13 @@ export default function InteractionCard({
 				<p className={mobile ? "m-ap-note" : "warn"} role="note">
 					Waiting for an answer in the terminal on {a.machine}.
 				</p>
-				{Renderer && prompt ? (
-					<Renderer
-						approval={ap}
-						prompt={prompt}
-						agent={a}
-						mobile={mobile}
-						disabled
-						submit={() => {}}
-					/>
+				<PromptTerminal agent={a} />
+				{prompt?.kind === "question" ? (
+					<ul>
+						{prompt.questions.map((q) => (
+							<li key={q.id}>{q.question}</li>
+						))}
+					</ul>
 				) : (
 					<ApprovalDetails
 						approval={ap}

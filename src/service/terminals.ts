@@ -23,6 +23,7 @@ import {
 	resizePane,
 	sendRawBytes,
 	type TmuxOptions,
+	writablePanePid,
 } from "../tmux.ts";
 import type { Agent } from "../types.ts";
 import type { VerifiedUser } from "./acting.ts";
@@ -60,6 +61,8 @@ type Subscriber = (event: {
 }) => void;
 
 interface ManagedTerminal {
+	lastPoll?: number;
+	expectedPid?: number;
 	id: string;
 	ownerLogin: string;
 	agentId: string;
@@ -228,6 +231,18 @@ export class TerminalManager {
 		const cols = clampInt(params.cols, DEFAULT_COLS, 20, 400);
 		const rows = clampInt(params.rows, DEFAULT_ROWS, 5, 150);
 		const pane = this.useTmux ? await paneOf(agent, this.tmuxOpts) : null;
+		if (
+			params.expectedPid !== undefined &&
+			(params.mode !== "attach" ||
+				!pane ||
+				agent.status === "gone" ||
+				agent.pid !== params.expectedPid ||
+				(await writablePanePid(pane, this.tmuxOpts)) !== params.expectedPid)
+		)
+			fail(
+				"failed_precondition",
+				"The original terminal is unavailable or synchronized.",
+			);
 		let mode: TerminalMode;
 		if (params.mode === "attach") {
 			if (!pane)
@@ -255,6 +270,7 @@ export class TerminalManager {
 		const session: ManagedTerminal = {
 			id,
 			ownerLogin: user.login,
+			expectedPid: params.expectedPid,
 			agentId: agent.id,
 			agentName: agent.name,
 			machine: agent.machine ?? "",
@@ -278,7 +294,9 @@ export class TerminalManager {
 		};
 
 		if (mode === "attach" && pane) {
-			await this.startTmuxPipe(session, pane, false);
+			if (params.expectedPid)
+				await this.watchPrompt(session, pane, params.expectedPid);
+			else await this.startTmuxPipe(session, pane, false);
 		} else {
 			const cwd = agent.cwd!;
 			let startedTmux = false;
@@ -305,6 +323,44 @@ export class TerminalManager {
 		this.sessions.set(id, session);
 		this.ensureGc();
 		return toPublic(session);
+	}
+
+	// Show only the current screen for prompt replies. Never take over a
+	// user's pipe-pane stream or resize the terminal on a phone.
+	private async watchPrompt(s: ManagedTerminal, pane: string, pid: number) {
+		let previous: string | null = null;
+		const refresh = async () => {
+			if (!s.alive || s.readingLog) return;
+			s.readingLog = true;
+			try {
+				const screen = await capture(pane, { ...this.tmuxOpts, ansi: true });
+				if (
+					screen === null ||
+					(await writablePanePid(pane, this.tmuxOpts)) !== pid
+				) {
+					this.markExit(s, 1);
+					return;
+				}
+				if (screen !== previous && s.alive) {
+					previous = screen;
+					s.buffer = "";
+					this.appendChunk(
+						s,
+						`\x1b[2J${screen.trimEnd().replace(/\r?\n/g, "\r\n")}`,
+					);
+				}
+			} finally {
+				s.readingLog = false;
+			}
+		};
+		await refresh();
+		if (!s.alive) fail("gone", "The terminal changed.");
+		s.pollTimer = setInterval(() => {
+			if (s.subscribers.size || (s.lastPoll && Date.now() - s.lastPoll < 3000))
+				void refresh().catch(() => this.markExit(s, 1));
+		}, 400);
+		s.pollTimer.unref?.();
+		s.closeInternal = async () => clearInterval(s.pollTimer);
 	}
 
 	private async startTmuxPipe(
@@ -458,6 +514,7 @@ export class TerminalManager {
 		ownerLogin: string,
 	): TerminalPollResult {
 		const s = this.getOwned(termId, ownerLogin);
+		s.lastPoll = s.lastActivityAt = Date.now();
 		const baseOffset = s.totalChars - s.buffer.length;
 		const chunk =
 			cursor <= baseOffset ? s.buffer : s.buffer.slice(cursor - baseOffset);
@@ -482,7 +539,10 @@ export class TerminalManager {
 		if (!s.alive) fail("gone", "Terminal session has already exited.");
 		s.lastActivityAt = Date.now();
 		if (s.tmuxPane) {
-			const res = await sendRawBytes(s.tmuxPane, data, this.tmuxOpts);
+			const res = await sendRawBytes(s.tmuxPane, data, {
+				...this.tmuxOpts,
+				rootPid: s.expectedPid,
+			});
 			if (!res.ok) {
 				this.markExit(s, 1);
 				fail("gone", res.error);
@@ -515,7 +575,7 @@ export class TerminalManager {
 		s.cols = c;
 		s.rows = r;
 		s.lastActivityAt = Date.now();
-		if (s.tmuxPane && s.alive)
+		if (s.tmuxPane && s.alive && !s.expectedPid)
 			await resizePane(s.tmuxPane, c, r, this.tmuxOpts);
 	}
 

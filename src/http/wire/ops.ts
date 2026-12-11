@@ -234,6 +234,7 @@ export interface YoloResult {
 	agentId: string;
 	yolo: boolean;
 	approvedPending: number;
+	awaitingProvider?: number;
 }
 
 export type ControlOutcome =
@@ -435,6 +436,7 @@ export interface ManageAgentResult {
 export type TerminalMode = "attach" | "shell";
 
 export interface TerminalOpenParams {
+	expectedPid?: number;
 	mode?: TerminalMode;
 	cols?: number;
 	rows?: number;

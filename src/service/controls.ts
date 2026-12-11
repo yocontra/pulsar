@@ -21,6 +21,7 @@ import {
 	codexControlReady,
 	codexRpc,
 } from "../harnesses/codex-rpc.ts";
+import { terminalTarget } from "../harnesses/codex-terminal.ts";
 import { driverFor } from "../harnesses/index.ts";
 import {
 	type ApiResult,
@@ -396,7 +397,9 @@ export class Controls {
 		if (agent.meta.acp === "1") return !!this.d.sessions.extensionFor(agent.id);
 		if (agent.harness === "codex")
 			return (
-				!!agent.sessionId && this.ports.codexSettings(agent.sessionId).connected
+				!!agent.sessionId &&
+				(this.ports.codexSettings(agent.sessionId).connected ||
+					!!(await terminalTarget(agent).catch(() => null)))
 			);
 		if (agent.harness === "opencode")
 			return !!(await this.opencodeSession(agent).catch(() => null));
@@ -665,12 +668,15 @@ export class Controls {
 			const bypass =
 				policy === "yolo" ||
 				policy === "bypassPermissions" ||
-				policy === "bypass-permissions";
+				policy === "bypass-permissions" ||
+				(agent.harness === "codex" && policy === "agent-full-access");
 			if (
 				ok &&
 				policy &&
 				(reported ||
 					bypass ||
+					(agent.harness === "codex" &&
+						["agent", "workspace-write", "read-only"].includes(policy)) ||
 					agent.harness === "claude" ||
 					agent.harness === "kimi")
 			) {

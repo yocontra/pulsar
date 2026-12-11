@@ -212,7 +212,8 @@ function row(a: MockAgent): W.AgentRow {
 		}),
 		harness: a.harness,
 		sessionId: pid === null ? a.id.slice(a.id.indexOf(":") + 1) : null,
-		pid,
+		pid: a.approval?.readOnly ? 12345 : pid,
+		...(a.approval?.readOnly && { tmux: "%1" }),
 		cwd:
 			a === BLOCKS || a === OMP_BLOCKS
 				? "/work/demo"

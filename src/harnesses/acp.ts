@@ -82,7 +82,11 @@ import {
 import type { PiAcpSteering } from "./acp-pi-steering.ts";
 import { AcpPlans, isPlanUpdate } from "./acp-plan.ts";
 import { acpPrompt } from "./acp-prompt.ts";
-import { antigravityQuestion, elicitationQuestions } from "./acp-questions.ts";
+import {
+	antigravityQuestion,
+	elicitationConfirm,
+	elicitationQuestions,
+} from "./acp-questions.ts";
 import type { QwenSteeringInput } from "./acp-qwen-steering.ts";
 import {
 	AcpCompactions,
@@ -674,7 +678,7 @@ class Bridge implements AcpSteerHost, BridgeHost {
 				clientCapabilities: {
 					session: { compaction: {}, notices: {} },
 					plan: {},
-					elicitation: { form: {} },
+					elicitation: { form: {}, url: {} },
 					subagents: {},
 					...(harness === "opencode" && {
 						_meta: { [OPENCODE_CHILD_UPDATES]: true },
@@ -1341,7 +1345,7 @@ class Bridge implements AcpSteerHost, BridgeHost {
 			})),
 		};
 		// Only the unambiguous one-time pair can use the standard approval buttons.
-		// Other sets require an explicit choice, even with auto-approval enabled.
+		// Preserve extra choices. YOLO can still use a unique one-time grant.
 		if (
 			!allow ||
 			!deny ||
@@ -1357,6 +1361,13 @@ class Bridge implements AcpSteerHost, BridgeHost {
 				prompt: choices.prompt,
 			});
 			if (signal.aborted || turn.cancelled) return cancelled;
+			if (
+				res?.decision === "allow-once" &&
+				allow &&
+				args != null &&
+				req.options.filter((o) => o.kind === "allow_once").length === 1
+			)
+				return select(allow.optionId);
 			if (res?.decision === "deny" && deny) return select(deny.optionId);
 			const id =
 				res?.answer?.kind === "select"
@@ -1383,9 +1394,29 @@ class Bridge implements AcpSteerHost, BridgeHost {
 		signal: AbortSignal,
 	): Promise<CreateElicitationResponse> {
 		if (!("sessionId" in req)) return { action: "cancel" };
+		const turn = this.turnForInteraction(req.sessionId);
+		if (!turn) return { action: "cancel" };
+		const message = elicitationConfirm(req);
+		if (message) {
+			this.confirmDelivery(turn);
+			const res = await this.interaction(turn, signal, {
+				kind: "confirm",
+				tool: "ACP confirmation",
+				input:
+					req.mode === "url"
+						? { mode: req.mode, url: req.url }
+						: { mode: req.mode },
+				prompt: { kind: "confirm", title: this.options.harness, message },
+			});
+			if (signal.aborted || turn.cancelled || res?.answer?.kind !== "confirm")
+				return { action: "cancel" };
+			if (!res.answer.confirmed) return { action: "decline" };
+			return req.mode === "url"
+				? { action: "accept" }
+				: { action: "accept", content: {} };
+		}
 		const form = elicitationQuestions(req);
-		const turn = form ? this.turnForInteraction(req.sessionId) : undefined;
-		if (!form || !turn) return { action: "cancel" };
+		if (!form) return { action: "cancel" };
 		this.confirmDelivery(turn);
 		const ans = await this.interaction(turn, signal, {
 			kind: "question",

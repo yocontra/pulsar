@@ -179,6 +179,42 @@ function skipOption(field: Field): string {
 	return label;
 }
 
+export function elicitationConfirm(params: {
+	mode?: unknown;
+	message?: unknown;
+	url?: unknown;
+	requestedSchema?: unknown;
+}) {
+	if (typeof params.message !== "string") return null;
+	if (
+		params.mode === "url" &&
+		typeof params.url === "string" &&
+		URL.canParse(params.url)
+	) {
+		const url = new URL(params.url);
+		if (url.protocol === "https:" && !url.username && !url.password)
+			return params.message || "Continue with this provider?";
+	}
+	const schema = params.requestedSchema;
+	if (
+		params.mode === "form" &&
+		schema &&
+		typeof schema === "object" &&
+		"type" in schema &&
+		"properties" in schema &&
+		schema.type === "object" &&
+		schema.properties &&
+		typeof schema.properties === "object" &&
+		!Array.isArray(schema.properties) &&
+		!Object.keys(schema.properties).length &&
+		(!("required" in schema) ||
+			!schema.required ||
+			(Array.isArray(schema.required) && !schema.required.length))
+	)
+		return params.message;
+	return null;
+}
+
 export function elicitationQuestions(request: CreateElicitationRequest) {
 	if (request.mode !== "form") return null;
 	const schema = request.requestedSchema;

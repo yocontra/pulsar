@@ -109,3 +109,26 @@ describe("approval & question cards", () => {
 		expect(q).toMatch(/>Color<[\s\S]*Use red for the test\.[\s\S]*>Green</);
 	});
 });
+
+test("phone provider links expose the real host and isolate the opener", async () => {
+	const { ConfirmForm } = await import("../src/interactions/DialogForms.tsx");
+	const form = (url: string) =>
+		renderHtml(
+			<ConfirmForm
+				mobile
+				disabled={false}
+				submit={() => {}}
+				approval={{ ...base, input: { mode: "url", url } }}
+				prompt={{ kind: "confirm", message: "Continue?", title: "Sign in" }}
+			/>,
+		);
+	const h = form("https://login.example.org/auth");
+	expect(h).toContain("Open login.example.org");
+	expect(h).toContain("noopener noreferrer");
+	for (const url of [
+		"javascript:bad()",
+		"https://evil@example.org",
+		"http://example.org",
+	])
+		expect(form(url)).not.toContain("href=");
+});

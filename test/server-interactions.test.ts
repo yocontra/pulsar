@@ -233,7 +233,10 @@ describe("server interactions", () => {
 		await relay.poll("opencode", s.source);
 		const id = agentId(service);
 		const req = service.approvals.pendingFor(id)[0]!;
-		expect(service.approvals.setYolo(id, true, user).approvedPending).toBe(0);
+		expect(service.approvals.setYolo(id, true, user)).toMatchObject({
+			approvedPending: 0,
+			awaitingProvider: 1,
+		});
 		await new Promise((resolve) => setImmediate(resolve));
 		expect(service.approvals.get(req.requestId)?.state).toBe(
 			"provider-unconfirmed",

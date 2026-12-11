@@ -67,6 +67,8 @@ async function targetedInput(
 	if (!isPane(pane)) return { ok: false, error: `not a tmux pane: ${pane}` };
 	let condition = "#{==:#{synchronize-panes},0}";
 	if (opts.rootPid !== undefined) {
+		condition =
+			"#{&&:#{==:#{synchronize-panes},0},#{&&:#{==:#{pane_dead},0},#{==:#{pane_in_mode},0}}}";
 		if (!Number.isSafeInteger(opts.rootPid) || opts.rootPid < 1)
 			return { ok: false, error: "invalid tmux pane process" };
 		condition = `#{&&:${condition},#{==:#{pane_pid},${opts.rootPid}}}`;
@@ -137,6 +139,25 @@ export async function paneOfPid(
 		p = parentOf(p);
 	}
 	return null;
+}
+
+export async function writablePanePid(
+	pane: string,
+	opts: TmuxOptions = {},
+): Promise<number | null> {
+	if (!isPane(pane)) return null;
+	const r = await tmux(
+		[
+			"display-message",
+			"-p",
+			"-t",
+			pane,
+			"#{pane_pid} #{pane_dead} #{synchronize-panes} #{pane_in_mode}",
+		],
+		opts,
+	);
+	const match = r.ok && /^(\d+) 0 0 0$/.exec(r.stdout.trim());
+	return match ? Number(match[1]) : null;
 }
 
 export async function panePid(
@@ -247,7 +268,7 @@ export async function killSession(
 export async function sendRawBytes(
 	pane: string,
 	data: string,
-	opts: TmuxOptions = {},
+	opts: InputOptions = {},
 ): Promise<TmuxResult> {
 	if (!isPane(pane)) return { ok: false, error: `not a tmux pane: ${pane}` };
 	const buf = Buffer.from(data, "utf8");
@@ -259,8 +280,12 @@ export async function sendRawBytes(
 		for (let j = i; j < end; j++) {
 			hex.push(buf[j]!.toString(16).padStart(2, "0"));
 		}
-		const r = await tmux(["send-keys", "-H", "-t", pane, ...hex], opts);
-		if (!r.ok) return { ok: false, error: r.error ?? "tmux failed" };
+		const r = await targetedInput(
+			pane,
+			["send-keys", "-H", "-t", pane, ...hex].join(" "),
+			opts,
+		);
+		if (!r.ok) return r;
 	}
 	return { ok: true };
 }

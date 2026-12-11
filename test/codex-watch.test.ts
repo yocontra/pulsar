@@ -534,3 +534,33 @@ test("Codex rejects unavailable command choices and maps cancellation", () => {
 		codexResult(method, ALLOW, { availableDecisions: ["acceptForSession"] }),
 	).toBeNull();
 });
+
+test("URL elicitation binds the HTTPS link to a separate confirmation", () => {
+	const method = "mcpServer/elicitation/request";
+	const params = {
+		mode: "url",
+		message: "Sign in",
+		url: "https://example.org/login",
+	};
+	expect(codexPrompt(method, params)).toMatchObject({
+		kind: "confirm",
+		input: { url: params.url },
+	});
+	expect(
+		codexResult(
+			method,
+			{
+				decision: "answer",
+				answer: { kind: "confirm", confirmed: true },
+				note: null,
+			},
+			params,
+		),
+	).toMatchObject({ action: "accept", content: null });
+	for (const url of [
+		"javascript:bad()",
+		"https://evil@example.org",
+		"http://example.org",
+	])
+		expect(codexPrompt(method, { ...params, url })?.readOnly).toBe(true);
+});

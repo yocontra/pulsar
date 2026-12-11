@@ -278,14 +278,14 @@ describe("controls", () => {
 		const file = join(dir, "codex-policy.jsonl");
 		mkFile(
 			file,
-			JSON.stringify({
+			`${JSON.stringify({
 				type: "turn_context",
 				payload: {
 					approval_policy: "never",
 					sandbox_policy: { type: "danger-full-access" },
 					collaboration_mode: { mode: "default" },
 				},
-			}) + "\n",
+			})}\n`,
 		);
 		expect(await readRecordedSettings("codex", file, "one")).toMatchObject({
 			mode: "default",
@@ -293,6 +293,67 @@ describe("controls", () => {
 		});
 	});
 
+	test("Codex uses the latest matching thread settings when turn_context omits mode", async () => {
+		const file = join(dir, "settings.jsonl");
+		const event = (thread_id: string, mode: string, profile: string) =>
+			`${JSON.stringify({ type: "event_msg", payload: { type: "thread_settings_applied", thread_id, thread_settings: { collaboration_mode: { mode }, approval_policy: "never", permission_profile: { type: profile } } } })}\n`;
+		mkFile(
+			file,
+			event("one", "plan", "disabled") + event("other", "default", "managed"),
+		);
+		expect(await readRecordedSettings("codex", file, "one")).toMatchObject({
+			mode: "plan",
+			nativeYolo: true,
+		});
+		const policy = `${JSON.stringify({
+			type: "turn_context",
+			payload: {
+				approval_policy: "on-request",
+				sandbox_policy: { type: "read-only" },
+			},
+		})}\n`;
+		const mode = `${JSON.stringify({
+			type: "turn_context",
+			payload: { collaboration_mode: { mode: "plan" } },
+		})}\n`;
+		for (const rows of [
+			policy + mode,
+			mode + policy,
+			event("one", "plan", "disabled") + policy,
+		]) {
+			mkFile(file, rows);
+			expect(await readRecordedSettings("codex", file, "one")).toMatchObject({
+				mode: "plan",
+				nativeYolo: false,
+			});
+		}
+		mkFile(file, event("one", "default", "managed"));
+		expect(await readRecordedSettings("codex", file, "one")).toMatchObject({
+			mode: "default",
+			nativeYolo: false,
+		});
+	});
+
+	test("only full access in the Codex adapter denotes native YOLO", async () => {
+		const agent = aOf("codex", "managed", { meta: { acp: "1" } });
+		for (const mode of [
+			"agent",
+			"agent-full-access",
+			"workspace-write",
+			"read-only",
+		]) {
+			const { c } = rig({
+				agents: [agent],
+				extension: () => ({ result: "ok", mode, collaborationMode: "plan" }),
+			});
+			expect(await c.modes(agent.id)).toMatchObject({
+				current: mode,
+				nativeYolo: mode === "agent-full-access",
+				collaborationMode: "plan",
+				permissionPolicy: mode,
+			});
+		}
+	});
 	test("ACP reports plan and native permissions independently", async () => {
 		const agent = aOf("kimi", "managed", { meta: { acp: "1" } });
 		const { c } = rig({

@@ -72,6 +72,7 @@ let curEffort = "low";
 const ID = {
 	perm: 987,
 	form: 989,
+	url: 1055,
 	detached: 990,
 	childPerm: 991,
 	childWait: 992,
@@ -390,6 +391,21 @@ const PROMPTS: Array<
 		},
 	],
 	[
+		"fixture-url",
+		() =>
+			emit(
+				"elicitation/create",
+				{
+					sessionId: sid,
+					mode: "url",
+					message: "Sign in",
+					elicitationId: "auth",
+					url: "https://login.example.org/auth",
+				},
+				ID.url,
+			),
+	],
+	[
 		"fixture-form-question",
 		() =>
 			emit(
@@ -483,7 +499,14 @@ const PROMPTS: Array<
 					rawInput: { command: "true" },
 				},
 				[
-					["allow", "allow_once", "Allow"],
+					[
+						t.includes("four-options") ? "single" : "allow",
+						"allow_once",
+						"Allow",
+					],
+					...(t.includes("four-options")
+						? [["never", "reject_always", "Never"] as [string, string, string]]
+						: []),
 					...(t.includes("fixture-permission-always")
 						? [
 								[
@@ -712,6 +735,8 @@ for await (const line of createInterface({ input: process.stdin })) {
 				result?.action === "accept"
 			)
 				say(promptId, `Form selected ${JSON.stringify(result.content)}`);
+			if (id === ID.url && promptId !== undefined)
+				say(promptId, `URL ${result.action}`);
 			if (id === ID.perm && promptId !== undefined)
 				say(
 					promptId,

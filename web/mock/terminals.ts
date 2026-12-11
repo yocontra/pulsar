@@ -46,6 +46,7 @@ export function mountTerminalRoutes(app: Hono) {
 				allowEmpty: true,
 				params: (p) => ({
 					mode: p.mode === "attach" ? "attach" : "shell",
+					...(p.expectedPid !== undefined && { expectedPid: p.expectedPid }),
 					cols: positiveRound(p.cols, 80),
 					rows: positiveRound(p.rows, 24),
 				}),

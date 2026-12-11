@@ -255,6 +255,43 @@ test.describe("interactions", () => {
 		);
 		await expect(
 			codexCard.getByRole("button", { name: /^Send answer( · Face ID)?$/ }),
-		).toBeDisabled();
+		).toHaveCount(0);
+		const opened = page.waitForRequest(
+			(r) => r.method() === "POST" && r.url().endsWith("/terminals"),
+		);
+		await codexCard.getByRole("button", { name: "Answer in terminal" }).click();
+		expect((await opened).postDataJSON()).toMatchObject({
+			mode: "attach",
+			expectedPid: 12345,
+		});
+		const drawer = codexCard.getByRole("region", {
+			name: "Integrated terminal",
+		});
+		await expect(drawer).toContainText("terminal ready (attach)");
+		await expect(drawer.getByRole("button", { name: "Shell" })).toHaveCount(0);
+		let release!: () => void;
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let sends = 0;
+		await page.route("**/terminals/*/input", async (route) => {
+			sends++;
+			await held;
+			await route.fulfill({ status: 409, json: { error: "gone" } });
+		});
+		const input = page.waitForRequest(
+			(r) => r.method() === "POST" && r.url().endsWith("/input"),
+		);
+		await drawer.getByRole("button", { name: "ArrowDown" }).click();
+		expect((await input).postDataJSON()).toMatchObject({ data: "\x1b[B" });
+		await drawer.getByRole("button", { name: "Enter" }).click();
+		release();
+		await expect(drawer.getByRole("alert")).toContainText(
+			"could not be confirmed",
+		);
+		await expect(drawer.getByRole("button", { name: "Enter" })).toBeDisabled();
+		expect(sends).toBe(1);
+		await drawer.getByRole("button", { name: "Close terminal" }).click();
+		await expect(drawer).toHaveCount(0);
 	});
 });

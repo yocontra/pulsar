@@ -2,6 +2,7 @@ import { CopyIcon, SquareTerminalIcon } from "lucide-react";
 import type { AttentionItem } from "../api/types.ts";
 import { showToast } from "../lib/store.ts";
 import { ApprovalDetails, Marked } from "./ApprovalDetails.tsx";
+import { PromptTerminal } from "./PromptTerminal.tsx";
 import { ToolInput } from "./ToolInput.tsx";
 import {
 	terminalAttachCommand,
@@ -76,6 +77,7 @@ export default function TerminalCard({
 						{waiting ? `: ${waiting}` : ""}.
 					</p>
 				)}
+				<PromptTerminal agent={a} />
 				{(attach || command) && (
 					<div className="flex flex-wrap gap-2 mt-3 [&_.btn]:inline-flex [&_.btn]:items-center [&_.btn]:gap-1.5">
 						{attach && (

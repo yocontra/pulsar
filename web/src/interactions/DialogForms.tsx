@@ -12,12 +12,30 @@ export function ConfirmForm({
 	submit,
 }: InteractionRendererProps<PromptOf<"confirm">>) {
 	const asks = useAsksFaceId(approval);
+	const { mode, url } = approval.input;
+	const link =
+		mode === "url" && typeof url === "string" && URL.canParse(url)
+			? new URL(url)
+			: null;
 	return (
 		<div className="ix-confirm">
 			<p className="m-0 font-semibold">{prompt.title}</p>
 			{prompt.message && (
 				<p className="m-0 text-[var(--fg-2)] whitespace-pre-wrap">
 					{prompt.message}
+				</p>
+			)}
+			{link?.protocol === "https:" && !link.username && !link.password && (
+				<p className="break-all">
+					<a
+						href={link.href}
+						target="_blank"
+						rel="noopener noreferrer"
+						className="underline"
+					>
+						Open {link.host}
+					</a>
+					. Return here to confirm.
 				</p>
 			)}
 			<div className="ix-actions">
