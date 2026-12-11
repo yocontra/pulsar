@@ -419,7 +419,7 @@ export function AskFixForm({
 				onChange={(e) => setText(e.target.value)}
 				rows={mobile ? 8 : 10}
 			/>
-			<div className={mobile ? "g-sheet-foot" : "d-pop-foot"}>
+			<div className={mobile ? "flex gap-2 justify-end flex-wrap [&>*]:flex-auto [&>*]:whitespace-nowrap" : "d-pop-foot"}>
 				<button
 					type="button"
 					className={mobile ? "m-btn gray" : "d-btn"}

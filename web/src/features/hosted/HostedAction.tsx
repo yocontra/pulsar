@@ -46,7 +46,11 @@ export function HostedAction({
 	const checking = !!submission && receipt?.state !== "not-found";
 	const canSubmit = machines.length > 0;
 	if (!canSubmit && !submission && !receipt && !open)
-		return unavailable ? <p className="hosted-empty">{unavailable}</p> : null;
+		return unavailable ? (
+			<p className="p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)">
+				{unavailable}
+			</p>
+		) : null;
 
 	async function submit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
@@ -170,16 +174,18 @@ export function HostedAction({
 				<ChevronDownIcon className="hosted-chevron" aria-hidden="true" />
 			</summary>
 			<form
+				className="grid gap-[0.45rem] max-w-[34rem] mt-[0.55rem] p-[0.65rem] border border-(--ds-border) rounded-[0.55rem]"
 				onSubmit={(event) => {
 					void submit(event);
 				}}
 			>
 				<fieldset
+					className="grid gap-[0.45rem] min-w-0 m-0 p-0 border-0"
 					disabled={
 						busy || !!submission || !canSubmit || receipt?.state === "accepted"
 					}
 				>
-					<label>
+					<label className="grid gap-[0.45rem] font-[550]">
 						Run from machine
 						<select
 							name="machine"
@@ -203,7 +209,7 @@ export function HostedAction({
 					</label>
 					{!id && (
 						<>
-							<label>
+							<label className="grid gap-[0.45rem] font-[550]">
 								{provider === "codex" ? "Environment ID" : "GitHub repository"}
 								<input
 									name="context"
@@ -213,47 +219,62 @@ export function HostedAction({
 									required
 								/>
 							</label>
-							<label>
+							<label className="grid gap-[0.45rem] font-[550]">
 								{provider === "copilot" ? "Branch (optional)" : "Branch"}
 								<input name="ref" required={provider !== "copilot"} />
 							</label>
 						</>
 					)}
-					<label>
+					<label className="grid gap-[0.45rem] font-[550]">
 						Prompt
 						<textarea name="prompt" maxLength={30_000} required />
 					</label>
 				</fieldset>
 				{provider === "copilot" && (
-					<p className="hosted-form-note">
+					<p className="text-(--ds-text-2) text-(length:--ds-text-secondary)">
 						GitHub Copilot can create a draft pull request in this repository.
 					</p>
 				)}
 				{error && (
-					<p className="hosted-notice" data-tone="issue" role="status">
+					<p
+						className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
+						data-tone="issue"
+						role="status"
+					>
 						{error}
 					</p>
 				)}
 				{receipt?.state === "not-found" && (
-					<p className="hosted-notice" role="status">
+					<p
+						className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
+						role="status"
+					>
 						No receipt exists on the original machine. You can submit again from
 						that machine when it is connected.
 					</p>
 				)}
 				{receipt?.state === "unknown" && (
-					<p className="hosted-notice" data-tone="issue" role="status">
+					<p
+						className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
+						data-tone="issue"
+						role="status"
+					>
 						The provider may have accepted this request. Check the provider
 						before starting another task.
 					</p>
 				)}
 				{receipt?.state === "accepted" && (
-					<p className="hosted-notice" data-tone="ready" role="status">
+					<p
+						className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
+						data-tone="ready"
+						role="status"
+					>
 						Task accepted{receipt.id ? ` · ${receipt.id}` : ""}.
 					</p>
 				)}
 				{receiptUrl && (
 					<a
-						className="hosted-button"
+						className="hosted-button justify-self-start"
 						href={receiptUrl}
 						target="_blank"
 						rel="noopener noreferrer"
@@ -272,7 +293,7 @@ export function HostedAction({
 				{receipt?.state !== "accepted" && (
 					<button
 						type="submit"
-						className="hosted-button hosted-primary"
+						className="hosted-button justify-self-start border-(--ds-accent-text)! text-(--ds-accent-text)!"
 						disabled={
 							busy ||
 							(!checking &&
@@ -297,7 +318,7 @@ export function HostedAction({
 				{receipt?.state === "accepted" && (
 					<button
 						type="button"
-						className="hosted-button"
+						className="hosted-button justify-self-start"
 						onClick={() => setReceipt(null)}
 					>
 						{id ? "Send another follow-up" : "Start another task"}

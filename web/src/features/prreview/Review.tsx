@@ -102,56 +102,52 @@ function StaleBanner({
 	);
 }
 
+const PR_REASON_TEXT: Record<string, string> = {
+	no_github: "This branch has no GitHub remote.",
+	gh_missing: "gh is not installed on the agent's machine.",
+	gh_logged_out: "gh is not logged in on the agent's machine.",
+	gh_error: "Couldn't ask GitHub about this branch.",
+};
+const BODY_CLS = "m-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-[13px] leading-[1.5] text-foreground";
+const EMPTY_CLS = "prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]";
+const BY_CLS = "flex flex-wrap items-baseline gap-2 m-0 mb-1 text-[12.5px]";
+const WHEN_CLS = "text-muted-foreground text-[11.5px] [&_a]:text-inherit";
+const FOOT_CLS = "flex flex-wrap gap-2 mt-2.5";
+
 /** A button whose progress replaces it in place while its write runs. */
-export function Busy({
-	busy,
-	label,
-	children,
-}: {
-	busy: boolean;
-	label: string;
-	children: ReactNode;
-}) {
-	if (!busy) return <>{children}</>;
-	return (
-		<span className="prv-busy" role="status">
+export function Busy({ busy, label, children }: { busy: boolean; label: string; children: ReactNode }) {
+	return busy ? (
+		<span className="inline-flex items-center gap-1.5 h-7 px-2.5 border border-border rounded-lg bg-muted text-(--ds-text-2) text-[12.5px] [&_svg]:size-3.5" role="status">
 			<LoaderCircleIcon aria-hidden="true" className="g-spin" />
 			{label}
 		</span>
+	) : (
+		<>{children}</>
 	);
 }
 
 export function PrHead({ r }: { r: GitPrReview }) {
 	const pr = r.pr!;
 	return (
-		<div className="prv-title">
-			<GitPullRequestIcon
-				aria-hidden="true"
-				className={`g-pr-ico ${pr.state}`}
-			/>
+		<div className="prv-title flex gap-2.5 min-w-0">
+			<GitPullRequestIcon aria-hidden="true" className={`g-pr-ico ${pr.state}`} />
 			<div>
 				<h2>
 					<ExtLink href={pr.url || null}>
 						{pr.title}{" "}
-						<span className="prv-num">
+						<span className="text-muted-foreground font-normal whitespace-nowrap">
 							#{pr.number}
 							{pr.url && <ExternalLinkIcon aria-hidden="true" />}
 						</span>
 					</ExtLink>
 				</h2>
-				<p className="prv-sub">
-					<span className={`ds-pill font-semibold ${PR_STATE_TONE[pr.state]}`}>
-						{PR_STATE[pr.state]}
-					</span>
+				<p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1 mb-0 text-[12.5px] text-(--ds-text-2)">
+					<span className={`ds-pill font-semibold ${PR_STATE_TONE[pr.state]}`}>{PR_STATE[pr.state]}</span>
 					{r.author && <span>{r.author}</span>}
-					<span className="prv-ref">
+					<span className="font-mono text-[11.5px]">
 						{pr.head} → {pr.base}
 					</span>
-					{r.review && (
-						<span className={`prv-verdict ${r.review}`}>
-							{REVIEW[r.review]}
-						</span>
-					)}
+					{r.review && <span className={`prv-verdict ${r.review}`}>{REVIEW[r.review]}</span>}
 				</p>
 			</div>
 		</div>
@@ -163,17 +159,7 @@ export function noPrText(r: GitPrReview | undefined, error: unknown): string {
 	if (error) return "Couldn't read this PR.";
 	if (!r) return "Loading…";
 	if (r.message && r.reason) return r.message;
-	switch (r.reason) {
-		case "no_github":
-			return "This branch has no GitHub remote.";
-		case "gh_missing":
-			return "gh is not installed on the agent's machine.";
-		case "gh_logged_out":
-			return "gh is not logged in on the agent's machine.";
-		case "gh_error":
-			return "Couldn't ask GitHub about this branch.";
-	}
-	return "No PR for this branch.";
+	return (r.reason && PR_REASON_TEXT[r.reason]) || "No PR for this branch.";
 }
 
 /** Some threads or comments weren't read: say so, never hide feedback silently. */
@@ -219,46 +205,34 @@ export function Summary({
 			<ThreadsTruncated r={r} />
 			<section aria-label="Description" className="prv-sec">
 				<h3 className="ds-label-cap mb-1.5">Description</h3>
-				{r.body.trim() ? (
-					<p className="prv-body">{r.body}</p>
-				) : (
-					<p className="prv-empty">No description.</p>
-				)}
+				{r.body.trim() ? <p className={BODY_CLS}>{r.body}</p> : <p className={EMPTY_CLS}>No description.</p>}
 			</section>
 			<section aria-label="Reviews" className="prv-sec">
 				<h3 className="ds-label-cap mb-1.5">Reviews</h3>
 				{r.reviews.length === 0 ? (
-					<p className="prv-empty">No reviews yet.</p>
+					<p className={EMPTY_CLS}>No reviews yet.</p>
 				) : (
 					<ul className="grid gap-2 m-0 p-0 list-none">
 						{r.reviews.map((c, i) => (
-							<li
-								key={`${c.author}-${i}`}
-								className="prv-review px-3 py-2.5 rounded-lg bg-[var(--ds-surface-2)]"
-							>
-								<p className="prv-by">
+							<li key={`${c.author}-${i}`} className="px-3 py-2.5 rounded-lg bg-muted">
+								<p className={BY_CLS}>
 									<strong>{c.author}</strong>
-									{c.verdict && (
-										<span className={`prv-verdict ${c.verdict}`}>
-											{VERDICT[c.verdict]}
-										</span>
-									)}
-									<span className="prv-when">{when(c.at)}</span>
+									{c.verdict && <span className={`prv-verdict ${c.verdict}`}>{VERDICT[c.verdict]}</span>}
+									<span className={WHEN_CLS}>{when(c.at)}</span>
 								</p>
-								{c.body && <p className="prv-body">{c.body}</p>}
+								{c.body && <p className={BODY_CLS}>{c.body}</p>}
 							</li>
 						))}
 					</ul>
 				)}
 			</section>
-			{r.message && <p className="prv-note">{r.message}</p>}
+			{r.message && <p className="m-0 text-[12.5px] text-(--ds-text-2)">{r.message}</p>}
 		</div>
 	);
 }
 
 export function Checks({ checks }: { checks: GitCheck[] }) {
-	if (checks.length === 0)
-		return <p className="prv-empty">No checks reported</p>;
+	if (checks.length === 0) return <p className={EMPTY_CLS}>No checks reported</p>;
 	// Failing first, then pending; GitHub's order within each.
 	const rank = { fail: 0, pending: 1, pass: 2, skipped: 3 };
 	const list = [...checks].sort((a, b) => rank[a.state] - rank[b.state]);
@@ -299,7 +273,7 @@ export function TextBox({
 	const setText = controlled?.update ?? setLocal;
 	const [busy, setBusy] = useState(false);
 	return (
-		<div className="prv-box">
+		<div className="prv-box max-w-[760px]">
 			<textarea
 				className={mobile ? "g-textarea" : "d-input g-textarea"}
 				aria-label={label}
@@ -314,7 +288,7 @@ export function TextBox({
 					if (e.key === "Escape") onCancel();
 				}}
 			/>
-			<div className="prv-box-foot">
+			<div className={`prv-box-foot ${FOOT_CLS} justify-end`}>
 				<button
 					type="button"
 					className={mobile ? "m-btn gray" : "d-btn sm"}
@@ -371,34 +345,27 @@ export function Thread({
 	const label = `Thread by ${first?.author ?? "someone"}${t.resolved ? ", resolved" : ""}`;
 	return (
 		<section
-			className={`prv-thread${t.resolved ? " resolved" : ""}`}
+			className={`prv-thread max-w-[760px] px-3.5 py-3 border border-border rounded-[10px] shadow-(--ds-shadow-xs,0_1px_2px_rgba(0,0,0,0.04)) text-foreground ${t.resolved ? "bg-muted" : "bg-card"}`}
 			aria-label={label}
 			data-review-thread={t.id}
 			tabIndex={-1}
 		>
-			<header className="prv-thread-head">
+			<header className="flex flex-wrap items-center gap-2 text-xs empty:hidden [&+ul]:mt-2">
 				{t.outdated && <span className="ds-pill">Outdated</span>}
 				{t.resolved && <span className="ds-pill ds-tone-ok">Resolved</span>}
 				{t.line === null && t.originalLine ? (
-					<span className="prv-at">was line {t.originalLine}</span>
+					<span className={WHEN_CLS}>was line {t.originalLine}</span>
 				) : (
 					apart &&
 					t.line && (
-						<span className="prv-at">
+						<span className={WHEN_CLS}>
 							{t.side === "LEFT" ? "Old line" : "Line"} {t.line}
 						</span>
 					)
 				)}
 				{t.resolved && (
-					<button
-						type="button"
-						className="g-link"
-						aria-expanded={shown}
-						onClick={() => setShown(!shown)}
-					>
-						{shown
-							? "Hide"
-							: `Show ${t.comments.length === 1 ? "comment" : `${t.comments.length} comments`}`}
+					<button type="button" className="g-link" aria-expanded={shown} onClick={() => setShown(!shown)}>
+						{shown ? "Hide" : `Show ${t.comments.length === 1 ? "comment" : `${t.comments.length} comments`}`}
 					</button>
 				)}
 			</header>
@@ -407,21 +374,20 @@ export function Thread({
 					<ul className="grid gap-2 m-0 p-0 list-none">
 						{t.comments.map((c) => (
 							<li key={c.id} className="prv-comment">
-								<p className="prv-by">
+								<p className={BY_CLS}>
 									<strong>{c.author}</strong>
-									<span className="prv-when">
+									<span className={WHEN_CLS}>
 										<ExtLink href={c.url}>{when(c.at) || "link"}</ExtLink>
 									</span>
 								</p>
-								<p className="prv-body">{c.body}</p>
+								<p className={BODY_CLS}>{c.body}</p>
 							</li>
 						))}
 					</ul>
 					{t.moreComments ? (
-						<p className="prv-note">
+						<p className="m-0 text-[12.5px] text-(--ds-text-2)">
 							<ExtLink href={first?.url ?? null}>
-								{t.moreComments} more{" "}
-								{t.moreComments === 1 ? "comment" : "comments"} on GitHub
+								{t.moreComments} more {t.moreComments === 1 ? "comment" : "comments"} on GitHub
 							</ExtLink>
 						</p>
 					) : null}
@@ -457,7 +423,7 @@ export function Thread({
 							/>
 						</>
 					) : (
-						<div className="prv-thread-foot">
+						<div className={`prv-thread-foot ${FOOT_CLS}`}>
 							<button
 								type="button"
 								className={btnCls(mobile, "sm")}
@@ -637,7 +603,7 @@ export function FileReview({
 						const box = draft === k;
 						if (!here.length && !box) return null;
 						return (
-							<div key={k} className="prv-at-line">
+							<div key={k} className="prv-at-line grid gap-2 px-3 py-2 bg-card border-y border-border">
 								{here.map((t) => (
 									<Thread
 										key={t.id}
@@ -717,10 +683,10 @@ export function FileReview({
 				</div>
 			)}
 			{mobile && parsed && r.head && (
-				<p className="prv-tip">Tap a line number to comment.</p>
+				<p className="m-0 px-4 py-1.5 text-[13px] text-muted-foreground">Tap a line number to comment.</p>
 			)}
 			{loose.length > 0 && (
-				<div className="prv-loose">
+				<div className="prv-loose grid gap-2 p-2 border-b border-border bg-muted">
 					{loose.map((t) => (
 						<Thread
 							key={t.id}
@@ -861,14 +827,11 @@ export function ReviewForm({
 					return (
 						<label
 							key={e.event}
-							className={`prv-event${off ? " off" : ""}`}
-							title={
-								off
-									? "You can't approve or request changes on your own PR."
-									: undefined
-							}
+							className={`prv-event flex items-start gap-2 text-[13px] ${off ? "off text-muted-foreground cursor-not-allowed" : "cursor-pointer"}`}
+							title={off ? "You can't approve or request changes on your own PR." : undefined}
 						>
 							<input
+								className="mt-[3px]"
 								type="radio"
 								name="prv-event"
 								value={e.event}
@@ -882,7 +845,7 @@ export function ReviewForm({
 									})
 								}
 							/>
-							<span>
+							<span className="grid gap-px">
 								<strong>{e.label}</strong>
 								<span className="ds-muted text-xs">
 									{off ? "Not on your own PR." : e.hint}
@@ -892,7 +855,7 @@ export function ReviewForm({
 					);
 				})}
 			</div>
-			<div className={mobile ? "g-sheet-foot" : "d-pop-foot"}>
+			<div className={mobile ? "flex gap-2 justify-end flex-wrap [&>*]:flex-auto [&>*]:whitespace-nowrap" : "d-pop-foot"}>
 				<button
 					type="button"
 					className={btnCls(mobile)}

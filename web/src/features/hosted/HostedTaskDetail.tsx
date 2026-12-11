@@ -84,10 +84,11 @@ export function HostedTaskDetail({
 			{!sources.length && !requested ? (
 				<p>No current connection to load provider details.</p>
 			) : (
-				<div className="hosted-details-controls flex flex-wrap items-end gap-[0.4rem]">
-					<label>
+				<div className="flex flex-wrap items-end gap-[0.4rem]">
+					<label className="grid gap-[0.2rem]">
 						Details from
 						<select
+							className="max-w-full min-h-[2.35rem] px-[0.5rem] py-[0.35rem] border border-(--ds-border-strong) rounded-[0.45rem] bg-(--ds-surface) text-(--ds-text)"
 							value={machine}
 							onChange={(event) => setMachine(event.target.value)}
 						>
@@ -114,13 +115,21 @@ export function HostedTaskDetail({
 				</div>
 			)}
 			{sourceLost && (
-				<p className="hosted-notice" data-tone="issue" role="status">
+				<p
+					className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
+					data-tone="issue"
+					role="status"
+				>
 					The selected source is no longer current. Choose a connected machine
 					to load details.
 				</p>
 			)}
 			{shown && (query.isError || detail?.state === "unavailable") && (
-				<p className="hosted-notice" data-tone="issue" role="status">
+				<p
+					className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
+					data-tone="issue"
+					role="status"
+				>
 					{unavailable}
 				</p>
 			)}

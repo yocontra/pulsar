@@ -86,18 +86,12 @@ function taskTone(status: string) {
 	return "neutral";
 }
 
-function sourceStatus(state: Task["sources"][number]["state"]) {
-	switch (state) {
-		case "reachable":
-			return "Current";
-		case "stale":
-			return "Last known";
-		case "offline":
-			return "Offline";
-		case "unavailable":
-			return "Unavailable";
-	}
-}
+const SOURCE_STATUS: Record<Task["sources"][number]["state"], string> = {
+	reachable: "Current",
+	stale: "Last known",
+	offline: "Offline",
+	unavailable: "Unavailable",
+};
 
 function TaskRow({
 	task,
@@ -130,33 +124,43 @@ function TaskRow({
 		),
 	);
 	return (
-		<li className="hosted-task" hidden={hidden}>
+		<li className="border-t border-(--ds-border)" hidden={hidden}>
 			<details
 				onToggle={(event) => {
 					setOpen(event.currentTarget.open);
 					if (event.currentTarget.open) setHasOpened(true);
 				}}
 			>
-				<summary className="hosted-task-summary">
-					<span className="hosted-task-label">
-						<strong>{task.title}</strong>
-						{task.context && <span>{task.context}</span>}
+				<summary className="flex flex-wrap items-center gap-x-[0.65rem] gap-y-[0.4rem] min-h-[2.75rem] px-[0.2rem] py-[0.65rem] hover:bg-(--ds-surface-hover)">
+					<span className="grid flex-1 basis-36 gap-[0.15rem] min-w-0">
+						<strong className="font-[620]">{task.title}</strong>
+						{task.context && (
+							<span className="text-(--ds-text-2) text-(length:--ds-text-secondary)">
+								{task.context}
+							</span>
+						)}
 					</span>
 					<span className="flex flex-wrap gap-[0.3rem]">
 						{task.status && (
-							<span className="hosted-badge" data-tone={taskTone(task.status)}>
+							<span
+								className={`px-[0.4rem] py-[0.15rem] rounded-[0.35rem] bg-(--ds-surface-2) text-(--ds-text-2) text-(length:--ds-text-caption) first-letter:uppercase ${taskTone(task.status) === "active" ? "text-(--ds-busy-text)" : ""}`}
+								data-tone={taskTone(task.status)}
+							>
 								{taskStatus(task.status)}
 							</span>
 						)}
 						{!current && (
-							<span className="hosted-badge" data-tone="issue">
+							<span
+								className="px-[0.4rem] py-[0.15rem] rounded-[0.35rem] bg-(--ds-surface-2) text-(--ds-text-2) text-(length:--ds-text-caption) first-letter:uppercase"
+								data-tone="issue"
+							>
 								Last known
 							</span>
 						)}
 					</span>
 					<ChevronDownIcon className="hosted-chevron" aria-hidden="true" />
 				</summary>
-				<div className="grid justify-items-start gap-[0.55rem] p-[0.7rem] mb-2 rounded-[0.55rem] bg-[var(--ds-surface-2)] [&_dl]:grid [&_dl]:gap-[0.4rem] [&_dl]:w-full [&_dd]:min-w-0">
+				<div className="grid justify-items-start gap-[0.55rem] p-[0.7rem] mb-2 rounded-[0.55rem] bg-(--ds-surface-2) [&_dl]:m-0 [&_dl]:grid [&_dl]:gap-[0.4rem] [&_dl]:w-full [&_dd]:m-0 [&_dd]:min-w-0">
 					<dl>
 						<div>
 							<dt>Task ID</dt>
@@ -171,11 +175,13 @@ function TaskRow({
 						<div>
 							<dt>Observed by</dt>
 							<dd>
-								<ul className="hosted-observers">
+								<ul className="m-0 p-0 list-none">
 									{task.sources.map((s) => (
 										<li key={s.machineId}>
 											{machines.get(s.machineId)?.name ?? s.machineId}{" "}
-											<span>· {sourceStatus(s.state)}</span>
+											<span className="text-(--ds-text-2) text-(length:--ds-text-secondary)">
+												· {SOURCE_STATUS[s.state]}
+											</span>
 										</li>
 									))}
 								</ul>
@@ -217,12 +223,12 @@ function ProviderSources({
 	machines: Map<string, Machine>;
 }) {
 	return (
-		<details className="hosted-connections">
-			<summary>
+		<details className="mt-[0.55rem] border-t border-(--ds-border)">
+			<summary className="flex items-center gap-[0.4rem] min-h-[2.75rem] font-semibold">
 				Connections{" "}
 				<ChevronDownIcon className="hosted-chevron" aria-hidden="true" />
 			</summary>
-			<ul>
+			<ul className="m-0 p-0 list-none grid gap-[0.4rem]">
 				{[...machines.values()].map((m) => {
 					const o = observations.find(
 						(observation) => observation.machineId === m.machineId,
@@ -242,7 +248,10 @@ function ProviderSources({
 												? "Could not read tasks"
 												: "No provider status";
 					return (
-						<li key={m.machineId}>
+						<li
+							key={m.machineId}
+							className="grid gap-[0.15rem] p-[0.55rem] rounded-[0.45rem] bg-(--ds-surface-2) [&_:is(span,small)]:text-(--ds-text-2)"
+						>
 							<strong>{m.name}</strong>
 							<span>{label}</span>
 							{o?.observedAt != null && (
@@ -251,7 +260,11 @@ function ProviderSources({
 						</li>
 					);
 				})}
-				{!machines.size && <li>No machines reported hosted status.</li>}
+				{!machines.size && (
+					<li className="grid gap-[0.15rem] p-[0.55rem] rounded-[0.45rem] bg-(--ds-surface-2)">
+						No machines reported hosted status.
+					</li>
+				)}
 			</ul>
 		</details>
 	);
@@ -309,11 +322,12 @@ export function HostedView() {
 	}
 
 	return (
-		<div className="hosted-view">
+		<div className="hosted-view grid content-start gap-[0.9rem] max-w-[75rem] mx-auto px-[clamp(0.75rem,3vw,1.25rem)] pt-4 pb-6 text-(--ds-text) text-(length:--ds-text-body)">
 			<div className="hosted-toolbar flex flex-wrap gap-[0.45rem] items-center">
-				<label className="hosted-search">
+				<label className="flex flex-1 basis-56 max-[480px]:basis-full items-center gap-[0.45rem] min-w-0 ps-[0.65rem] bg-(--ds-surface) border border-(--ds-border) rounded-[0.65rem]">
 					<SearchIcon aria-hidden="true" />
 					<input
+						className="w-full border-0 bg-transparent text-inherit font-inherit py-[0.55rem] pe-[0.55rem] ps-0"
 						type="search"
 						aria-label="Search hosted tasks"
 						placeholder="Search tasks"
@@ -322,6 +336,7 @@ export function HostedView() {
 					/>
 				</label>
 				<select
+					className="max-[480px]:flex-1"
 					aria-label="Filter by provider"
 					value={filter}
 					onChange={(event) => setFilter(event.target.value as typeof filter)}
@@ -352,12 +367,19 @@ export function HostedView() {
 			</div>
 			<HostedReceipts />
 			{query.isPending && (
-				<p className="hosted-notice" role="status">
+				<p
+					className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
+					role="status"
+				>
 					Loading hosted agents…
 				</p>
 			)}
 			{query.isError && (
-				<p className="hosted-notice" data-tone="issue" role="status">
+				<p
+					className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
+					data-tone="issue"
+					role="status"
+				>
 					{report
 						? "Could not refresh hosted agents. Showing the last results. Task actions are paused until a refresh succeeds."
 						: "Could not load hosted agents. Use Refresh to try again."}
@@ -395,16 +417,21 @@ export function HostedView() {
 					const stale = observations.some((o) => o.state === "stale");
 					return (
 						<section
-							className="hosted-provider"
+							className="min-w-0 px-4 py-[0.95rem] border border-(--ds-border) rounded-[0.85rem] bg-(--ds-surface) shadow-(--ds-shadow-xs,0_1px_2px_rgba(0,0,0,0.04)) [overflow-wrap:anywhere]"
 							key={provider}
 							hidden={filter !== "all" && filter !== provider}
 							aria-label={providers[provider].name}
 						>
-							<header>
-								<CloudIcon aria-hidden="true" />
+							<header className="flex items-center gap-[0.55rem] mb-[0.65rem]">
+								<CloudIcon
+									className="box-content w-[1.1rem] h-[1.1rem] p-[0.45rem] rounded-[0.55rem] text-(--ds-accent-text) bg-(--ds-accent-soft)"
+									aria-hidden="true"
+								/>
 								<div>
-									<h2>{providers[provider].name}</h2>
-									<p>
+									<h2 className="m-0 text-(length:--ds-text-title3) font-[650]">
+										{providers[provider].name}
+									</h2>
+									<p className="m-0 text-(--ds-text-2) text-(length:--ds-text-secondary)">
 										{canWrite && available.length
 											? `${available.length} connected`
 											: stale || items.length
@@ -419,7 +446,7 @@ export function HostedView() {
 								machines={canWrite ? available : []}
 								onAccepted={refresh}
 							/>
-							<ul className="hosted-task-list">
+							<ul className="m-0 p-0 list-none not-empty:mt-[0.65rem]">
 								{items.map((task) => (
 									<TaskRow
 										key={task.id}
@@ -433,7 +460,7 @@ export function HostedView() {
 								))}
 							</ul>
 							{!matching.size && (
-								<p className="hosted-empty">
+								<p className="p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)">
 									{items.length
 										? "No tasks match your search."
 										: available.length

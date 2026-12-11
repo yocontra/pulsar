@@ -28,15 +28,28 @@ const LETTER: Record<ChangedFile["status"], string> = {
 	untracked: "U",
 };
 
+const LETTER_CLS: Record<ChangedFile["status"], string> = {
+	added: "text-(--ds-success-text)",
+	untracked: "text-(--ds-success-text)",
+	deleted: "text-(--ds-danger-text)",
+	conflicted: "text-(--ds-danger-text)",
+	modified: "text-(--ds-busy-text)",
+	renamed: "text-(--ds-busy-text)",
+	copied: "text-(--ds-busy-text)",
+	typechange: "text-(--ds-busy-text)",
+};
+const FOOT_CLS = "flex gap-2 justify-end flex-wrap [&>*]:flex-auto [&>*]:whitespace-nowrap";
+const FILE_ROW_CLS = "g-file-row flex items-center gap-2 min-h-[26px] px-1.5 rounded-md hover:bg-accent";
+
 function FileCells({ f, on }: { f: ChangedFile; on: boolean }) {
 	const slash = f.path.lastIndexOf("/");
 	return (
 		<>
-			<span className={`g-letter ${f.status}`} title={f.status}>
+			<span className={`w-3.5 flex-none font-mono text-[11px] font-bold text-center ${LETTER_CLS[f.status]}`} title={f.status}>
 				{LETTER[f.status]}
 			</span>
 			<span
-				className="g-path flex-1 ds-ellipsis font-mono text-[12px]"
+				className={`g-path flex-1 ds-ellipsis font-mono text-[12px]${on ? "" : " text-muted-foreground line-through"}`}
 				title={f.path}
 			>
 				{slash >= 0 && (
@@ -202,7 +215,7 @@ export function CommitForm({
 						</p>
 					</div>
 				</div>
-				<div className={mobile ? "g-sheet-foot" : "d-pop-foot"}>
+				<div className={mobile ? FOOT_CLS : "d-pop-foot"}>
 					<button
 						type="button"
 						className={btn("ghost")}
@@ -278,7 +291,7 @@ export function CommitForm({
 					/>
 				</label>
 			)}
-			<div className="g-files-head">
+			<div className="flex items-center gap-2">
 				{editing && (
 					<SelectAll
 						all={excluded.size === 0}
@@ -288,7 +301,7 @@ export function CommitForm({
 						}
 					/>
 				)}
-				<span className="g-files-title flex-1 font-semibold text-xs text-[var(--ds-text-2)]">
+				<span className="g-files-title flex-1 font-semibold text-xs text-(--ds-text-2)">
 					{chosen.length === files.length
 						? `${files.length} ${files.length === 1 ? "file" : "files"}`
 						: `${chosen.length} of ${files.length} files`}
@@ -306,14 +319,17 @@ export function CommitForm({
 					{editing ? "Done" : "Edit"}
 				</button>
 			</div>
-			<ul className="g-files" aria-label="Files">
-				{!changes && <li className="g-file muted">Loading files…</li>}
+			<ul
+				className="g-files h-[176px] m-0 p-1 overflow-y-auto list-none border border-border rounded-[10px] bg-muted"
+				aria-label="Files"
+			>
+				{!changes && <li className="p-1.5 text-muted-foreground">Loading files…</li>}
 				{files.map((f) => {
 					const on = !excluded.has(f.path);
 					return (
 						<li key={f.path} className={`g-file${on ? "" : " excluded"}`}>
 							{editing ? (
-								<label className="g-file-row">
+								<label className={FILE_ROW_CLS}>
 									<input
 										type="checkbox"
 										checked={on}
@@ -323,7 +339,7 @@ export function CommitForm({
 									<FileCells f={f} on={on} />
 								</label>
 							) : (
-								<div className="g-file-row">
+								<div className={FILE_ROW_CLS}>
 									<FileCells f={f} on={on} />
 								</div>
 							)}
@@ -331,8 +347,13 @@ export function CommitForm({
 					);
 				})}
 			</ul>
-			<div className="g-msg-head">
-				<label htmlFor={`g-msg-${mobile ? "m" : "d"}`}>Commit message</label>
+			<div className="flex items-center gap-2">
+				<label
+					className="flex-1 font-semibold text-xs text-(--ds-text-2)"
+					htmlFor={`g-msg-${mobile ? "m" : "d"}`}
+				>
+					Commit message
+				</label>
 				{suggestSource === "llm" && (
 					<span className="ds-pill g-chip" title="Generated with fast LLM">
 						AI
@@ -363,7 +384,7 @@ export function CommitForm({
 					}
 				}}
 			/>
-			<div className={mobile ? "g-sheet-foot" : "d-pop-foot"}>
+			<div className={mobile ? FOOT_CLS : "d-pop-foot"}>
 				<button type="button" className={btn("ghost")} onClick={onCancel}>
 					Cancel
 				</button>

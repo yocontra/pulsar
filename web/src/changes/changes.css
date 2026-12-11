@@ -23,56 +23,11 @@
 	}
 }
 
-.cv-panel {
-	flex: none;
-	width: var(--cv-w, 560px);
-	max-width: 60vw;
-	min-width: 0;
-	display: flex;
-	flex-direction: column;
-	min-height: 0;
-	border-left: 1px solid var(--ds-border);
-	background: var(--ds-surface);
-	color: var(--ds-text);
-	box-shadow: -8px 0 24px -16px rgba(0, 0, 0, 0.25);
-}
-
 .cv-toggle.on {
 	background: var(--ds-surface-active);
 	border-color: var(--ds-border-strong);
 }
 
-/* ------------------------------------------------------------ panel header */
-.cv-head {
-	flex: none;
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	padding: 10px 12px 10px 16px;
-	border-bottom: 1px solid var(--ds-border);
-}
-.cv-total {
-	display: inline-flex;
-	gap: 6px;
-	font-size: 12.5px;
-	font-weight: 500;
-	color: var(--ds-text-2);
-	font-variant-numeric: tabular-nums;
-}
-.cv-branch {
-	display: flex;
-	align-items: center;
-	gap: 5px;
-	margin: 0;
-	min-width: 0;
-	font-size: 12.5px;
-	color: var(--ds-text-2);
-	svg {
-		width: 13px;
-		height: 13px;
-		flex: none;
-	}
-}
 .cv-modes {
 	display: inline-flex;
 	padding: 2px;
@@ -105,7 +60,6 @@
 	}
 }
 
-/* ------------------------------------------------------------ file list */
 .cv-file {
 	display: flex;
 	align-items: center;
@@ -192,17 +146,6 @@
 	}
 }
 
-/* ------------------------------------------------------------ diffs */
-.cv-body {
-	flex: 1;
-	min-height: 0;
-	overflow: auto;
-	overscroll-behavior: contain;
-	&:focus-visible {
-		outline: none;
-		box-shadow: inset 0 0 0 2px var(--ds-focus);
-	}
-}
 .cv-section-head {
 	display: flex;
 	align-items: center;
@@ -232,15 +175,13 @@
 		background: var(--ds-surface-selected);
 	}
 }
-/* The panel scrolls, not the diff: no inner height cap, no rounded box. */
 .cv-diff {
 	&.ds-diff {
 		border-radius: 0;
 		box-shadow: none;
 		background: var(--ds-code-bg);
 	}
-	.ds-diff-scroll,
-	&.split .ds-diff-grid {
+	:is(.ds-diff-scroll, &.split .ds-diff-grid) {
 		max-height: none;
 		overflow-y: visible;
 	}
@@ -264,18 +205,20 @@
 		margin-top: -6px;
 	}
 }
-.cv-notes {
-	margin: 0;
-	padding: 6px 14px;
-	font-size: 12.5px;
-	color: var(--ds-text-2);
-}
+.cv-notes,
 .cv-placeholder,
 .cv-empty {
 	margin: 0;
+	color: var(--ds-text-2);
+}
+.cv-notes {
+	padding: 6px 14px;
+	font-size: 12.5px;
+}
+.cv-placeholder,
+.cv-empty {
 	padding: 20px 16px;
 	font-size: 13px;
-	color: var(--ds-text-2);
 }
 .cv-empty {
 	text-align: center;
@@ -303,7 +246,6 @@
 	}
 }
 
-/* ------------------------------------------------------------ phone */
 .cv-phone {
 	padding-bottom: var(--sab);
 	.cv-head {
@@ -316,12 +258,8 @@
 		font-size: 15px;
 		border-bottom: 0.5px solid var(--ds-border);
 	}
-	.cv-dir,
-	.cv-counts {
+	:is(.cv-dir, .cv-counts) {
 		font-size: 13px;
-	}
-	.cv-seg {
-		width: 100%;
 	}
 }
 .cv-phone-file {
@@ -331,81 +269,5 @@
 	}
 	.ds-diff {
 		font-size: 12px;
-	}
-}
-
-.cv-review-actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	padding: 0 12px 8px;
-	button {
-		border: 1px solid var(--ds-border);
-		border-radius: 8px;
-		padding: 6px 12px;
-		background: var(--ds-surface);
-		color: var(--ds-text);
-		transition:
-			background var(--ds-dur-fast) var(--ds-ease),
-			border-color var(--ds-dur-fast) var(--ds-ease);
-		&:hover {
-			background: var(--ds-surface-hover);
-			border-color: var(--ds-border-strong);
-		}
-	}
-}
-
-/* ------------------------------------------------ checkpoints & commits */
-.cv-obs-summary {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	padding: 7px 14px;
-	font-size: 12.5px;
-	font-weight: 600;
-	color: var(--ds-text);
-	cursor: pointer;
-	user-select: none;
-	list-style: none;
-	&::-webkit-details-marker {
-		display: none;
-	}
-	&:hover {
-		background: var(--ds-surface-hover);
-	}
-	&:focus-visible {
-		outline: 2px solid var(--ds-focus);
-		outline-offset: -2px;
-	}
-}
-.cv-obs-code {
-	padding: 1px 6px;
-	border-radius: var(--ds-radius-sm);
-	background: var(--ds-control);
-	border: 1px solid var(--ds-border);
-	color: var(--ds-text);
-	font-family: var(--ds-font-mono);
-	font-size: 11.5px;
-}
-.cv-obs-jump {
-	display: inline-flex;
-	align-items: center;
-	gap: 2px;
-	padding: 2px 6px;
-	border-radius: var(--ds-radius-sm);
-	border: 1px solid var(--ds-control-border);
-	background: var(--ds-control);
-	color: var(--ds-primary);
-	font-size: 11.5px;
-	font-weight: 500;
-	text-decoration: none;
-	white-space: nowrap;
-	cursor: pointer;
-	&:hover {
-		background: var(--ds-control-hover);
-	}
-	&:focus-visible {
-		outline: 2px solid var(--ds-focus);
-		outline-offset: 1px;
 	}
 }

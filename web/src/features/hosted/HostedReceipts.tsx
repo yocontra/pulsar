@@ -97,13 +97,13 @@ function Receipt({ entry }: { entry: Entry }) {
 	}
 
 	return (
-		<li>
+		<li className="grid gap-[0.15rem] p-[0.55rem] rounded-[0.45rem] bg-(--ds-surface-2)">
 			<p>
 				<strong>
 					{providers[entry.provider].name} ·{" "}
 					{entry.taskId ? "Follow-up" : "New task"}
 				</strong>{" "}
-				<span>on {entry.name}</span>
+				<span className="text-(--ds-text-2)">on {entry.name}</span>
 			</p>
 			<p role="status">
 				{status}
@@ -138,9 +138,11 @@ export const HostedReceipts = observer(function HostedReceipts() {
 	const rows = entries.value;
 	if (!rows.length) return null;
 	return (
-		<details className="hosted-connections">
-			<summary>Recent requests</summary>
-			<ul>
+		<details className="mt-[0.55rem] border-t border-(--ds-border)">
+			<summary className="flex items-center gap-[0.4rem] min-h-[2.75rem] font-semibold">
+				Recent requests
+			</summary>
+			<ul className="m-0 p-0 list-none grid gap-[0.4rem]">
 				{rows.map((entry) => (
 					<Receipt key={entry.nonce} entry={entry} />
 				))}

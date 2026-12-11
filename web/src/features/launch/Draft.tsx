@@ -571,24 +571,24 @@ function DraftImpl({
 		? (projectOptions.find((o) => o.value === cwd)?.label ?? baseName(cwd))
 		: null;
 
-	/** Why Send can't go now, or null. */
-	const why: string | null = optsError
-		? optsError
-		: !opts
+	const why =
+		optsError ??
+		(!opts
 			? `Loading ${machine}…`
 			: !cwd
 				? "Choose a project to start"
 				: !harness
 					? "Choose a harness"
-					: workspace === "worktree" && refsLoading
-						? "Preparing worktree"
-						: workspace === "worktree" && refsError
-							? refsError
-							: workspace === "worktree" && refs && !refs.root
-								? "That folder isn't a git repo. Use Current checkout."
-								: workspace === "worktree" && !base
-									? "Choose a base branch before creating a worktree."
-									: null;
+					: workspace !== "worktree"
+						? null
+						: refsLoading
+							? "Preparing worktree"
+							: refsError ??
+								(refs && !refs.root
+									? "That folder isn't a git repo. Use Current checkout."
+									: !base
+										? "Choose a base branch before creating a worktree."
+										: null));
 	const settingsOptions = opts?.harnesses.find(
 		(entry) => entry.id === harness,
 	)?.settings;
@@ -661,9 +661,12 @@ function DraftImpl({
 		});
 	}
 
+	const extraClass =
+		"lp-extra block w-full text-left mt-1 px-2 py-1.5 border-0 border-t border-(--ds-hairline) bg-transparent text-(--ds-text-2) font-inherit text-(length:--ds-text-secondary) cursor-pointer rounded-b-sm ds-ellipsis hover:bg-accent";
+
 	const hero = (
-		<h1 className="ld-headline">
-			<span className="text-[var(--ds-text-2)]">Start an agent in</span>{" "}
+		<h1 className="ld-headline m-0 text-2xl sm:text-[30px] leading-[1.35] font-normal tracking-(--ds-tracking-title) text-foreground">
+			<span className="text-(--ds-text-2)">Start an agent in</span>{" "}
 			<Picker
 				label="Project"
 				variant="hero"
@@ -680,7 +683,7 @@ function DraftImpl({
 					looksLikePath(q) ? (
 						<button
 							type="button"
-							className="lp-extra"
+							className={extraClass}
 							onClick={() => {
 								patch({ extraPaths: [q, ...extraPaths], cwd: q });
 								close();
@@ -691,7 +694,7 @@ function DraftImpl({
 					) : (
 						<button
 							type="button"
-							className="lp-extra"
+							className={extraClass}
 							onClick={() => setQuery("~/")}
 						>
 							Add path…
@@ -699,7 +702,7 @@ function DraftImpl({
 					)
 				}
 			/>{" "}
-			<span className="text-[var(--ds-text-2)]">on</span>{" "}
+			<span className="text-(--ds-text-2)">on</span>{" "}
 			<Picker
 				label="Machine"
 				variant="hero"
@@ -836,7 +839,7 @@ function DraftImpl({
 						<button
 							key={p.id}
 							type="button"
-							className={`lp-chip${active ? " is-on" : ""}`}
+							className={`lp-chip${active ? " border-primary! bg-(--ds-primary-soft)! text-primary!" : ""}`}
 							aria-pressed={active}
 							title={
 								[
@@ -857,7 +860,10 @@ function DraftImpl({
 		) : null;
 
 	const sendButton = busy ? (
-		<span className="ld-progress" role="status">
+		<span
+			className="ld-progress inline-flex items-center gap-1.5 min-h-[32px] text-(--ds-busy-text) text-[12.5px] whitespace-nowrap [&_svg]:size-3.5"
+			role="status"
+		>
 			<Loader2Icon className="animate-spin" aria-hidden="true" />
 			<span className="ld-progress-text">
 				{launch ? stepText(launch) : "Starting…"}
@@ -913,7 +919,7 @@ function DraftImpl({
 			className={`ds-stack flex-1 min-h-0 h-full${mobile ? " ld-phone" : ""}`}
 			data-testid="launch-draft"
 		>
-			<div className="ld-body">
+			<div className="ld-body flex-1 min-h-0 flex flex-col items-center justify-center gap-[18px] px-4 py-6">
 				<div className="max-w-[760px] text-center">{hero}</div>
 				{profileRow}
 				{selectedProfile && selectedProfile.tags.length > 0 && (
