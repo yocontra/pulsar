@@ -6,18 +6,6 @@ import {
 	processed,
 	tokenCosts,
 } from "../../../src/usage/prices.ts";
-
-export {
-	ACP_UNATTRIBUTED_MODEL,
-	cacheWrites,
-	isLocalModel,
-	modelName,
-	normalizeModel,
-	processed,
-} from "../../../src/usage/prices.ts";
-
-export const LOCAL_LABEL = "Local · $0";
-
 import type {
 	UsageCostSource,
 	UsagePeriod,
@@ -29,54 +17,17 @@ import type {
 } from "../api/types.ts";
 import { readJsonStorage, writeJsonStorage } from "../lib/storage.ts";
 
+export {
+	ACP_UNATTRIBUTED_MODEL,
+	cacheWrites,
+	isLocalModel,
+	modelName,
+	normalizeModel,
+	processed,
+} from "../../../src/usage/prices.ts";
+
+export const LOCAL_LABEL = "Local · $0";
 export type Metric = "cost" | "tokens";
-
-const TOKEN_SOURCE_LABELS: Record<UsageTokenSource, string> = {
-	reported: "reported tokens",
-	local: "local tokens",
-	unavailable: "tokens unavailable",
-};
-
-const COST_SOURCE_LABELS: Record<UsageCostSource, string> = {
-	reported: "Agent-reported cost",
-	estimated: "API estimate",
-	local: "Local inference",
-	unavailable: "Cost unavailable",
-};
-
-export function tokenSourcesLabel(sources: readonly UsageTokenSource[]) {
-	return sources.map((source) => TOKEN_SOURCE_LABELS[source]).join(" · ");
-}
-
-export function costSourcesLabel(sources: readonly UsageCostSource[]) {
-	return sources.map((source) => COST_SOURCE_LABELS[source]).join(" · ");
-}
-
-export function usageSourceLabel(metric: Metric, rows: UsageRow[]) {
-	if (metric === "tokens")
-		return tokenSourcesLabel([
-			...new Set(
-				rows.map(
-					(row) =>
-						row.tokenSource ?? (isLocalModel(row.model) ? "local" : "reported"),
-				),
-			),
-		]);
-	return costSourcesLabel([
-		...new Set(
-			rows.map(
-				(row) =>
-					row.costSource ??
-					(isLocalModel(row.model)
-						? "local"
-						: row.cost === null
-							? "unavailable"
-							: "estimated"),
-			),
-		),
-	]);
-}
-
 export interface Filters {
 	machine: string | null;
 	harness: string | null;
@@ -84,6 +35,49 @@ export interface Filters {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const PREFS_KEY = "pulsar.usage";
+
+const TOKEN_SOURCE_LABELS: Record<UsageTokenSource, string> = {
+	reported: "reported tokens",
+	local: "local tokens",
+	unavailable: "tokens unavailable",
+};
+const COST_SOURCE_LABELS: Record<UsageCostSource, string> = {
+	reported: "Agent-reported cost",
+	estimated: "API estimate",
+	local: "Local inference",
+	unavailable: "Cost unavailable",
+};
+
+export const tokenSourcesLabel = (sources: readonly UsageTokenSource[]) =>
+	sources.map((s) => TOKEN_SOURCE_LABELS[s]).join(" · ");
+export const costSourcesLabel = (sources: readonly UsageCostSource[]) =>
+	sources.map((s) => COST_SOURCE_LABELS[s]).join(" · ");
+
+export function usageSourceLabel(metric: Metric, rows: UsageRow[]) {
+	if (metric === "tokens")
+		return tokenSourcesLabel([
+			...new Set(
+				rows.map(
+					(r) =>
+						r.tokenSource ?? (isLocalModel(r.model) ? "local" : "reported"),
+				),
+			),
+		]);
+	return costSourcesLabel([
+		...new Set(
+			rows.map(
+				(r) =>
+					r.costSource ??
+					(isLocalModel(r.model)
+						? "local"
+						: r.cost === null
+							? "unavailable"
+							: "estimated"),
+			),
+		),
+	]);
+}
 
 export const ZERO: UsageTokens = {
 	input: 0,
@@ -110,13 +104,12 @@ export function addTokens(a: UsageTokens, b: UsageTokens): UsageTokens {
 	};
 }
 
-export function filterRows(rows: UsageRow[], f: Filters): UsageRow[] {
-	return rows.filter(
+export const filterRows = (rows: UsageRow[], f: Filters) =>
+	rows.filter(
 		(r) =>
 			(!f.machine || r.machine === f.machine) &&
 			(!f.harness || r.harness === f.harness),
 	);
-}
 
 export interface Totals {
 	tokens: UsageTokens;
@@ -131,9 +124,9 @@ export function totals(
 	rows: UsageRow[],
 	f: Filters,
 ): Totals {
-	let tokens = ZERO;
-	let cost = 0;
-	let unpricedRecords = 0;
+	let tokens = ZERO,
+		cost = 0,
+		unpricedRecords = 0;
 	const unpriced = new Set<string>();
 	for (const r of rows) {
 		tokens = addTokens(tokens, r);
@@ -200,6 +193,10 @@ export const byHarness = (rows: UsageRow[], metric: Metric) =>
 	groupBy(rows, (r) => r.harness, metric);
 export const byModel = (rows: UsageRow[], metric: Metric) =>
 	groupBy(rows, (r) => r.model, metric);
+export const byBucket = (rows: UsageRow[], metric: Metric) =>
+	groupBy(rows, (r) => String(r.t), metric).sort(
+		(a, b) => Number(b.key) - Number(a.key),
+	);
 
 export function buckets(report: UsageReport): number[] {
 	const step = report.bucket === "hour" ? HOUR : DAY;
@@ -242,59 +239,60 @@ export function series(
 	return { buckets: bs, series: list };
 }
 
-export function byBucket(rows: UsageRow[], metric: Metric) {
-	return groupBy(rows, (r) => String(r.t), metric).sort(
-		(a, b) => Number(b.key) - Number(a.key),
-	);
-}
+const priceTableOf = (prices: UsagePrice[]) =>
+	new Map(prices.map((p) => [p.model, p]));
+export const priceOf = (
+	model: string,
+	prices: UsagePrice[],
+	harness?: string,
+) => priceFor(model, priceTableOf(prices), harness) as UsagePrice | null;
 
-function priceTableOf(prices: UsagePrice[]) {
-	return new Map(prices.map((p) => [p.model, p]));
-}
-
-export function priceOf(model: string, prices: UsagePrice[], harness?: string) {
-	return priceFor(model, priceTableOf(prices), harness) as UsagePrice | null;
-}
-
-export function costByType(rows: UsageRow[], prices: UsagePrice[]) {
+function forEachPriced(
+	rows: UsageRow[],
+	prices: UsagePrice[],
+	fn: (
+		counts: ReturnType<typeof billableTokens>,
+		p: NonNullable<ReturnType<typeof priceFor>>,
+	) => void,
+) {
 	const table = priceTableOf(prices);
-	const out = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+	const haikuDefault =
+		table.get("claude-haiku-5-5")?.source === "default"
+			? table.get("claude-haiku-5-5")
+			: undefined;
 	for (const r of rows) {
 		if (r.cost === null) continue;
 		const p = priceFor(r.model, table, r.harness);
-		if (!p) continue;
-		const counts = billableTokens(
-			r,
-			r.harness,
-			r.model,
-			p === table.get("claude-haiku-5-5") &&
-				table.get("claude-haiku-5-5")?.source === "default",
-		);
+		if (p)
+			fn(
+				billableTokens(
+					r,
+					r.harness,
+					r.model,
+					!!haikuDefault && p === haikuDefault,
+				),
+				p,
+			);
+	}
+}
+
+export function costByType(rows: UsageRow[], prices: UsagePrice[]) {
+	const out = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+	forEachPriced(rows, prices, (counts, p) => {
 		const costs = tokenCosts(counts, p);
 		out.input += costs.input;
 		out.cacheRead += costs.cacheRead;
 		out.cacheWrite += costs.cacheWrite;
 		out.output += costs.output;
-	}
+	});
 	return out;
 }
 
 export function cacheSavings(rows: UsageRow[], prices: UsagePrice[]) {
-	const table = priceTableOf(prices);
 	let saved = 0;
-	for (const r of rows) {
-		if (r.cost === null) continue;
-		const p = priceFor(r.model, table, r.harness);
-		if (!p) continue;
-		const counts = billableTokens(
-			r,
-			r.harness,
-			r.model,
-			p === table.get("claude-haiku-5-5") &&
-				table.get("claude-haiku-5-5")?.source === "default",
-		);
+	forEachPriced(rows, prices, (counts, p) => {
 		saved += (counts.cacheRead * (p.input - p.cacheRead)) / 1e6;
-	}
+	});
 	return Math.max(0, saved);
 }
 
@@ -306,36 +304,36 @@ export function cacheHitRate(t: UsageTokens) {
 export function money(n: number): string {
 	if (n === 0) return "$0";
 	if (n < 0.01) return "<$0.01";
-	if (n < 1000) return `$${n.toFixed(2)}`;
-	return `$${Math.round(n).toLocaleString("en-US")}`;
+	return n < 1000
+		? `$${n.toFixed(2)}`
+		: `$${Math.round(n).toLocaleString("en-US")}`;
 }
 
 export function compact(n: number): string {
 	if (n < 1000) return String(Math.round(n));
-	const units: [number, string][] = [
+	for (const [d, u] of [
 		[1e12, "T"],
 		[1e9, "B"],
 		[1e6, "M"],
 		[1e3, "K"],
-	];
-	for (const [d, u] of units)
+	] as const) {
 		if (n >= d) {
 			const v = n / d;
 			return `${v >= 100 ? Math.round(v) : v.toFixed(1).replace(/\.0$/, "")}${u}`;
 		}
+	}
 	return String(n);
 }
 
 export const percent = (x: number) =>
 	`${x > 0 && x < 0.01 ? "<1" : Math.round(x * 100)}%`;
-
-export function bucketLabel(t: number, bucket: "hour" | "day"): string {
-	const d = new Date(t);
-	return bucket === "hour"
-		? d.toLocaleTimeString(undefined, { hour: "numeric" })
-		: d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
+export const bucketLabel = (t: number, bucket: "hour" | "day") =>
+	bucket === "hour"
+		? new Date(t).toLocaleTimeString(undefined, { hour: "numeric" })
+		: new Date(t).toLocaleDateString(undefined, {
+				month: "short",
+				day: "numeric",
+			});
 export const localTz = () => -new Date().getTimezoneOffset();
 
 export const PERIODS: { value: UsagePeriod; label: string }[] = [
@@ -349,15 +347,12 @@ export const METRICS: { value: Metric; label: string; key: string }[] = [
 	{ value: "tokens", label: "Tokens", key: "T" },
 ];
 
-const PREFS_KEY = "pulsar.usage";
 export interface Prefs {
 	period: UsagePeriod;
 	metric: Metric;
 	breakdown: "model" | "day";
 }
-export function savePrefs(p: Prefs) {
-	writeJsonStorage(PREFS_KEY, p);
-}
+export const savePrefs = (p: Prefs) => writeJsonStorage(PREFS_KEY, p);
 export function loadPrefs(): Prefs {
 	const d: Prefs = { period: "7d", metric: "cost", breakdown: "model" };
 	const v = readJsonStorage<Partial<Prefs>>(PREFS_KEY, {});
@@ -370,24 +365,20 @@ export function loadPrefs(): Prefs {
 	};
 }
 
-export function harnessesOf(report: UsageReport | undefined): string[] {
-	if (!report) return [];
-	return [...new Set(report.rows.map((r) => r.harness))].sort();
-}
+export const harnessesOf = (report: UsageReport | undefined) =>
+	report ? [...new Set(report.rows.map((r) => r.harness))].sort() : [];
 
-export function usageTotalsList(
+export const usageTotalsList = (
 	report: UsageReport,
 	rows: UsageRow[],
 	t: UsageTokens,
-): [string, string][] {
-	return [
-		["Processed tokens", compact(processed(t))],
-		["Cached input", compact(t.cacheRead)],
-		["Uncached input", compact(t.input)],
-		["Output", compact(t.output)],
-		["Cache savings", money(cacheSavings(rows, report.prices))],
-	];
-}
+): [string, string][] => [
+	["Processed tokens", compact(processed(t))],
+	["Cached input", compact(t.cacheRead)],
+	["Uncached input", compact(t.input)],
+	["Output", compact(t.output)],
+	["Cache savings", money(cacheSavings(rows, report.prices))],
+];
 
 export function modelBreakdownAmount(
 	g: { key: string; cost: number; tokens: UsageTokens },

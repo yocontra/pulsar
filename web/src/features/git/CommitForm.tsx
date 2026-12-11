@@ -9,6 +9,7 @@ import type {
 } from "../../api/types.ts";
 import { useChanges } from "../../changes/data.ts";
 import { branchFrom, draftMessage } from "./model.ts";
+import { GitStat, MOBILE_FOOT_CLS } from "./PrCard.tsx";
 import type { CommitChoice } from "./run.ts";
 
 const LETTER: Record<ChangedFile["status"], string> = {
@@ -21,7 +22,6 @@ const LETTER: Record<ChangedFile["status"], string> = {
 	conflicted: "U",
 	untracked: "U",
 };
-
 const LETTER_CLS: Record<ChangedFile["status"], string> = {
 	added: "text-(--ds-success-text)",
 	untracked: "text-(--ds-success-text)",
@@ -32,8 +32,6 @@ const LETTER_CLS: Record<ChangedFile["status"], string> = {
 	copied: "text-(--ds-busy-text)",
 	typechange: "text-(--ds-busy-text)",
 };
-const FOOT_CLS =
-	"flex gap-2 justify-end flex-wrap [&>*]:flex-auto [&>*]:whitespace-nowrap";
 const FILE_ROW_CLS =
 	"g-file-row flex items-center gap-2 min-h-[26px] px-1.5 rounded-md hover:bg-accent";
 
@@ -89,7 +87,7 @@ function SelectAll({
 			type="checkbox"
 			aria-label="Select all files"
 			checked={all}
-			onChange={(e) => onChange(e.target.checked)}
+			onChange={(e) => onChange(e.currentTarget.checked)}
 		/>
 	);
 }
@@ -122,8 +120,25 @@ export function CommitForm({
 	>(null);
 	const branchInput = useRef<HTMLInputElement>(null);
 
+	const chosen = useMemo(
+		() => files.filter((f) => !excluded.has(f.path)),
+		[files, excluded],
+	);
+	const added = chosen.reduce((n, f) => n + (f.added ?? 0), 0);
+	const removed = chosen.reduce((n, f) => n + (f.removed ?? 0), 0);
+	const missing = !chosen.length
+		? "Pick at least one file."
+		: !message.trim()
+			? "Write a commit message."
+			: null;
+	const choice = (over: Partial<CommitChoice> = {}): CommitChoice => ({
+		files: chosen.map((f) => f.path),
+		message: message.trim(),
+		...over,
+	});
+
 	async function suggestMessage() {
-		if (chosen.length === 0 || suggesting) return;
+		if (!chosen.length || suggesting) return;
 		setSuggesting(true);
 		setSuggestSource(null);
 		try {
@@ -140,38 +155,21 @@ export function CommitForm({
 			setSuggesting(false);
 		}
 	}
-	const chosen = useMemo(
-		() => files.filter((f) => !excluded.has(f.path)),
-		[files, excluded],
-	);
-	const added = chosen.reduce((n, f) => n + (f.added ?? 0), 0);
-	const removed = chosen.reduce((n, f) => n + (f.removed ?? 0), 0);
-	const missing =
-		chosen.length === 0
-			? "Pick at least one file."
-			: !message.trim()
-				? "Write a commit message."
-				: null;
-	const choice = (over: Partial<CommitChoice> = {}): CommitChoice => ({
-		files: chosen.map((f) => f.path),
-		message: message.trim(),
-		...over,
-	});
-	const commitHere = () => {
-		if (missing) return;
-		if (status.onDefault) return setAskDefault(true);
-		onCommit(choice());
-	};
+
+	const commitHere = () =>
+		!missing
+			? status.onDefault
+				? setAskDefault(true)
+				: onCommit(choice())
+			: undefined;
 	const commitNew = () => {
 		if (missing) return;
 		if (!branchMode) {
 			setBranchMode(true);
 			setBranch(branchFrom(message, agent.name));
-			setTimeout(() => branchInput.current?.select(), 0);
-			return;
+			return void setTimeout(() => branchInput.current?.select(), 0);
 		}
-		if (!branch.trim()) return;
-		onCommit(choice({ newBranch: branch.trim() }));
+		if (branch.trim()) onCommit(choice({ newBranch: branch.trim() }));
 	};
 	const btn = (kind: "primary" | "plain" | "ghost") =>
 		mobile
@@ -193,11 +191,11 @@ export function CommitForm({
 			return n;
 		});
 
+	const rootCls = `g-commit grid gap-2.5 text-[13px]${mobile ? " mobile" : ""}`;
+	const footCls = mobile ? MOBILE_FOOT_CLS : "d-pop-foot";
 	if (askDefault)
 		return (
-			<div
-				className={`g-commit grid gap-2.5 text-[13px]${mobile ? " mobile" : ""}`}
-			>
+			<div className={rootCls}>
 				<div
 					className="flex gap-2.5 p-3 rounded-[10px] bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)]"
 					role="alert"
@@ -214,7 +212,7 @@ export function CommitForm({
 						</p>
 					</div>
 				</div>
-				<div className={mobile ? FOOT_CLS : "d-pop-foot"}>
+				<div className={footCls}>
 					<button
 						type="button"
 						className={btn("ghost")}
@@ -244,26 +242,18 @@ export function CommitForm({
 		);
 
 	return (
-		<div
-			className={`g-commit grid gap-2.5 text-[13px]${mobile ? " mobile" : ""}`}
-		>
+		<div className={rootCls}>
 			<div className="flex items-center gap-2 px-2.5 py-2 rounded-[10px] bg-[var(--ds-surface-2)]">
 				<GitBranchIcon
 					className="size-[15px] text-[var(--ds-text-3)]"
 					aria-hidden="true"
 				/>
-				{detached ? (
-					<span className="g-branch font-mono text-[12.5px] ds-ellipsis">
-						Detached HEAD
-					</span>
-				) : (
-					<span
-						className="g-branch font-mono text-[12.5px] ds-ellipsis"
-						title={status.branch ?? undefined}
-					>
-						{status.branch}
-					</span>
-				)}
+				<span
+					className="g-branch font-mono text-[12.5px] ds-ellipsis"
+					title={detached ? undefined : (status.branch ?? undefined)}
+				>
+					{detached ? "Detached HEAD" : status.branch}
+				</span>
 				{status.onDefault && (
 					<span className="ds-pill ds-tone-warn g-chip warn">
 						Default branch
@@ -283,7 +273,7 @@ export function CommitForm({
 						className={mobile ? "g-input" : "d-input font-mono"}
 						value={branch}
 						placeholder="pulsar/my-change"
-						onChange={(e) => setBranch(e.target.value)}
+						onChange={(e) => setBranch(e.currentTarget.value)}
 						autoCapitalize="off"
 						autoCorrect="off"
 						spellCheck={false}
@@ -305,10 +295,7 @@ export function CommitForm({
 						? `${files.length} ${files.length === 1 ? "file" : "files"}`
 						: `${chosen.length} of ${files.length} files`}
 				</span>
-				<span className="g-stat">
-					<span className="g-add">+{added}</span>
-					<span className="g-del">−{removed}</span>
-				</span>
+				<GitStat added={added} removed={removed} />
 				<button
 					type="button"
 					className={mobile ? "g-link" : "d-btn ghost sm"}
@@ -335,7 +322,7 @@ export function CommitForm({
 										type="checkbox"
 										checked={on}
 										aria-label={f.path}
-										onChange={(e) => toggle(f.path, e.target.checked)}
+										onChange={(e) => toggle(f.path, e.currentTarget.checked)}
 									/>
 									<FileCells f={f} on={on} />
 								</label>
@@ -363,7 +350,7 @@ export function CommitForm({
 				<button
 					type="button"
 					className={mobile ? "g-link" : "d-btn ghost sm"}
-					disabled={chosen.length === 0 || suggesting}
+					disabled={!chosen.length || suggesting}
 					onClick={() => void suggestMessage()}
 				>
 					<SparklesIcon aria-hidden="true" />
@@ -376,7 +363,7 @@ export function CommitForm({
 				placeholder="Describe your changes…"
 				value={message}
 				rows={mobile ? 4 : 5}
-				onChange={(e) => setMessage(e.target.value)}
+				onChange={(e) => setMessage(e.currentTarget.value)}
 				onKeyDown={(e) => {
 					if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
 						e.preventDefault();
@@ -385,7 +372,7 @@ export function CommitForm({
 					}
 				}}
 			/>
-			<div className={mobile ? FOOT_CLS : "d-pop-foot"}>
+			<div className={footCls}>
 				<button type="button" className={btn("ghost")} onClick={onCancel}>
 					Cancel
 				</button>

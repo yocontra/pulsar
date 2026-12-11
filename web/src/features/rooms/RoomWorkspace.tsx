@@ -581,7 +581,9 @@ export function RoomWorkspace({
 		return room.members.filter((m) => {
 			if (m.role === "operator") return false;
 			const k = m.memberName.toLowerCase();
-			return seen.has(k) ? false : (seen.add(k), true);
+			if (seen.has(k)) return false;
+			seen.add(k);
+			return true;
 		});
 	}, [room.members]);
 

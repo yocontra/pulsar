@@ -1,7 +1,7 @@
 import { Block, BlockTitle, Card, List, ListItem } from "konsta/react";
 import { useState } from "react";
 import type { UsageReport } from "../api/types.ts";
-import { AgentAvatar, harnessName, plural } from "../ds/index.ts";
+import { AgentAvatar, harnessName } from "../ds/index.ts";
 import Limits from "../features/limits/Limits.tsx";
 import { type ActionButton, showActions } from "../mobile/ui/actions.ts";
 import { TabShell } from "../mobile/ui/PageShell.tsx";
@@ -21,7 +21,6 @@ import {
 	METRICS,
 	type Metric,
 	PERIODS,
-	usageSourceLabel,
 	value,
 } from "./model.ts";
 import { seriesColor, UsageChart } from "./UsageChart.tsx";
@@ -29,10 +28,11 @@ import {
 	MachineErrors,
 	ShareBar,
 	TypeShares,
-	Unpriced,
+	UsageEmptyText,
 	UsageLoadError,
 	UsageModals,
 	UsageSkeleton,
+	UsageSummaryHeader,
 } from "./UsageView.tsx";
 import "./usage.css";
 import "./usage-phone.css";
@@ -99,14 +99,13 @@ export default function UsagePhone() {
 						onChange={(metric) => update({ metric })}
 					/>
 				</Block>
-				{!report && q.isError && (
+				{!report && (
 					<Block>
-						<UsageLoadError onRetry={() => void q.refetch()} />
-					</Block>
-				)}
-				{!report && !q.isError && (
-					<Block>
-						<UsageSkeleton />
+						{q.isError ? (
+							<UsageLoadError onRetry={() => void q.refetch()} />
+						) : (
+							<UsageSkeleton />
+						)}
 					</Block>
 				)}
 				{report && (
@@ -148,15 +147,6 @@ export default function UsagePhone() {
 			</div>
 			<UsageModals page={page} frame={PhoneFrame} />
 		</TabShell>
-	);
-}
-
-function BreakdownValue({ share, amount }: { share: number; amount: string }) {
-	return (
-		<span className="p-usage-breakdown-value grid grid-cols-[minmax(0,1fr)_var(--p-usage-value-column)] items-center gap-2 text-[length:var(--ds-text-secondary)] text-[var(--ds-text-2)]">
-			<ShareBar share={share} />
-			<span className="ds-num text-end [overflow-wrap:anywhere]">{amount}</span>
-		</span>
 	);
 }
 
@@ -226,41 +216,29 @@ function Body({
 					<MachineErrors errors={errors} />
 				</Block>
 			)}
-			{rows.length === 0 ? (
+			{!rows.length ? (
 				<>
 					{filterList}
 					<Block className="my-4">
 						<Limits report={report} />
 					</Block>
 					<Block>
-						<p
-							className="my-10 text-center text-[var(--ds-text-3)]"
-							role="status"
-						>
-							{report.scanning && !report.scannedAt
-								? "Reading session files…"
-								: "No usage yet."}
-						</p>
+						<UsageEmptyText report={report} />
 					</Block>
 				</>
 			) : (
 				<>
 					<Block className="p-usage-summary my-4">
-						<p
-							className="usage-figure ds-num m-0 text-[2.1rem] leading-[1.15] font-semibold tracking-[-0.02em]"
-							data-testid="usage-total"
-						>
-							{summaryFigure}
-						</p>
-						<p className="usage-sub relative mt-1 mb-0 flex flex-wrap items-center gap-1 text-[length:var(--ds-text-secondary)] text-[var(--ds-text-3)]">
-							{plural(t.sessions, "session")} · {usageSourceLabel(metric, rows)}
-							{metric === "cost" && t.unpricedRecords > 0 && (
-								<Unpriced
-									records={t.unpricedRecords}
-									models={t.unpricedModels}
-								/>
-							)}
-						</p>
+						<UsageSummaryHeader
+							figure={summaryFigure}
+							sessions={t.sessions}
+							metric={metric}
+							rows={rows}
+							unpricedRecords={t.unpricedRecords}
+							unpricedModels={t.unpricedModels}
+							figureCls="text-[2.1rem] leading-[1.15]"
+							subCls="mb-0 flex-wrap"
+						/>
 					</Block>
 					<Card raised className="p-usage-chart" header={chartLabel}>
 						<UsageChart
@@ -352,7 +330,12 @@ function Body({
 										)
 									}
 									footer={
-										<BreakdownValue share={item.share} amount={item.amount} />
+										<span className="p-usage-breakdown-value grid grid-cols-[minmax(0,1fr)_var(--p-usage-value-column)] items-center gap-2 text-[length:var(--ds-text-secondary)] text-[var(--ds-text-2)]">
+											<ShareBar share={item.share} />
+											<span className="ds-num text-end [overflow-wrap:anywhere]">
+												{item.amount}
+											</span>
+										</span>
 									}
 									onClick={
 										breakdown === "model" ? () => onModel(item.key) : undefined
