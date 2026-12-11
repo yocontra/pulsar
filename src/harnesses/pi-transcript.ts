@@ -13,6 +13,7 @@ import {
 	resultEvents,
 	str,
 	stripTags,
+	summarizeCall,
 	toMs,
 } from "../transcripts/summary.ts";
 import type {
@@ -20,9 +21,85 @@ import type {
 	ToolDetail,
 	TranscriptEvent,
 } from "../transcripts/types.ts";
-import { xdCall, xdResult } from "./omp-xd.ts";
 
-/** Counts omp puts in a result's `details`, over guesses from its text. */
+const XD_PREFIX = "xd://";
+const XD_HELP = /^\s*(\?|help)?\s*$/i;
+const XD_SPLITS = "ompXdSplits";
+
+function xdDevice(path: unknown): string | null {
+	if (typeof path !== "string") return null;
+	const p = path.trim();
+	if (p.slice(0, XD_PREFIX.length).toLowerCase() !== XD_PREFIX) return null;
+	const name = p.slice(XD_PREFIX.length);
+	return name && !/[/?#:]/.test(name) ? name : null;
+}
+
+function xdSplits(state: ParseState): Map<string, string> {
+	return ((state.flags[XD_SPLITS] as Map<string, string> | undefined) ??=
+		new Map());
+}
+
+function xdCall(state: ParseState, name: string, input: unknown) {
+	if (name.toLowerCase() !== "write") return null;
+	const args = obj(input);
+	const device = xdDevice(args?.path);
+	if (!device) return null;
+	const content = typeof args?.content === "string" ? args.content : "";
+	if (XD_HELP.test(content))
+		return { name: "read", input: { path: `${XD_PREFIX}${device}` } };
+	let parsed: Record<string, unknown> = { content };
+	try {
+		const raw = obj(JSON.parse(content));
+		if (raw) {
+			const { i: _intent, ...rest } = raw;
+			parsed = rest;
+		}
+	} catch {}
+	const tool =
+		/^mcp__/i.test(device) && !device.slice(5).includes("__")
+			? (xdSplits(state).get(device.toLowerCase()) ?? device)
+			: device;
+	return { name: tool, input: parsed };
+}
+
+function xdResult(state: ParseState, callId: string, details: unknown): void {
+	const xdev = obj(obj(details)?.xdev);
+	const pending = xdev ? state.calls.get(callId) : undefined;
+	if (!xdev || !pending) return;
+	const inner = obj(xdev.inner);
+	const server = str(inner?.serverName);
+	const tool = str(inner?.mcpToolName);
+	const device = str(xdev.tool);
+	let name = pending.name;
+	if (xdev.mode === "help" && device) name = "read";
+	else if (server && tool) {
+		name = `mcp__${server}__${tool}`;
+		if (device) xdSplits(state).set(device.toLowerCase(), name);
+	}
+	const input =
+		name === "read" && device
+			? { path: `${XD_PREFIX}${device}` }
+			: (obj(xdev.args) ?? pending.input);
+	if (name === pending.name && input === pending.input) return;
+	const tool0 = pending.event.tool;
+	state.calls.set(callId, {
+		...pending,
+		name,
+		input,
+		event: {
+			...pending.event,
+			...(tool0 && {
+				tool: {
+					...tool0,
+					name,
+					input,
+					summary: summarizeCall(name, input, state.cwd),
+				},
+			}),
+		},
+	});
+}
+
 function ompDetail(
 	tool: string | undefined,
 	details: unknown,
@@ -47,7 +124,6 @@ function ompDetail(
 	return undefined;
 }
 
-/** OMP embeds its shell preview in the first line, before the actual output. */
 function backgroundResult(
 	rec: Record<string, unknown>,
 	id: string,
@@ -66,14 +142,15 @@ function backgroundResult(
 	const job = jobs.length === 1 ? obj(jobs[0]) : null;
 	const jobId = str(job?.jobId) ?? header?.[1];
 	const status = str(job?.status) ?? header?.[2];
-	let outcome =
-		status === "failed"
+	const normStatus = (s: unknown) =>
+		s === "failed"
 			? "failed"
-			: status === "cancelled" || status === "canceled"
+			: s === "cancelled" || s === "canceled"
 				? "cancelled"
-				: status === "completed"
+				: s === "completed"
 					? "completed"
 					: "finished";
+	let outcome = normStatus(status);
 	const count = jobs.length > 1 ? jobs.length : null;
 	let summary = count
 		? `${count} background jobs finished`
@@ -97,11 +174,7 @@ function backgroundResult(
 	return backgroundJob({ id, ts: toMs(rec.timestamp) }, summary, outcome, body);
 }
 
-/**
- * pi / omp session lines. Events come from `message` records (user,
- * assistant, toolResult, system) and pulsar's own `custom_message`s; omp's
- * line-1 `title` record and every other type are skipped.
- */
+/** pi / omp session lines. */
 export function parsePi(chunk: string, state: ParseState): TranscriptEvent[] {
 	const out: TranscriptEvent[] = [];
 	for (const rec of jsonLines(chunk)) {
@@ -118,43 +191,40 @@ export function parsePi(chunk: string, state: ParseState): TranscriptEvent[] {
 			});
 			continue;
 		}
-		if (rec.type === "custom_message" && rec.customType === "irc:incoming") {
-			// omp: a message from another agent.
-			const details = obj(rec.details);
-			const from = str(details?.from);
-			const text = str(details?.message) ?? stripTags(contentText(rec.content));
-			if (text.trim())
-				out.push({
-					id,
-					ts: toMs(rec.timestamp),
-					role: "peer",
-					kind: "peer",
-					text,
-					...(from ? { from } : {}),
-				});
-			continue;
-		}
-		if (rec.type === "custom_message" && rec.customType === "async-result") {
-			out.push(backgroundResult(rec, id));
-			continue;
-		}
 		if (rec.type === "custom_message") {
-			if (rec.customType !== "pulsar") continue;
-			const raw = contentText(rec.content);
-			const push = parsePush(raw);
-			const from = str(obj(rec.details)?.from);
-			out.push(
-				push
-					? pushEvent({ id, ts: toMs(rec.timestamp) }, push)
-					: {
-							id,
-							ts: toMs(rec.timestamp),
-							role: "peer",
-							kind: "peer",
-							text: raw,
-							...(from ? { from } : {}),
-						},
-			);
+			if (rec.customType === "irc:incoming") {
+				const details = obj(rec.details);
+				const from = str(details?.from);
+				const text =
+					str(details?.message) ?? stripTags(contentText(rec.content));
+				if (text.trim())
+					out.push({
+						id,
+						ts: toMs(rec.timestamp),
+						role: "peer",
+						kind: "peer",
+						text,
+						...(from && { from }),
+					});
+			} else if (rec.customType === "async-result") {
+				out.push(backgroundResult(rec, id));
+			} else if (rec.customType === "pulsar") {
+				const raw = contentText(rec.content);
+				const push = parsePush(raw);
+				const from = str(obj(rec.details)?.from);
+				out.push(
+					push
+						? pushEvent({ id, ts: toMs(rec.timestamp) }, push)
+						: {
+								id,
+								ts: toMs(rec.timestamp),
+								role: "peer",
+								kind: "peer",
+								text: raw,
+								...(from && { from }),
+							},
+				);
+			}
 			continue;
 		}
 		if (rec.type !== "message") continue;
@@ -181,7 +251,6 @@ export function parsePi(chunk: string, state: ParseState): TranscriptEvent[] {
 				break;
 			}
 			case "system": {
-				// The system prompt (with `sections`) is not conversation.
 				const text = contentText(message.content);
 				if (!message.sections && text.trim())
 					out.push({ id, ts, role: "system", kind: "system", text });
@@ -229,23 +298,24 @@ export function parsePi(chunk: string, state: ParseState): TranscriptEvent[] {
 							kind: "text",
 							text: p.text as string,
 						});
-					else if (p.type === "thinking" && str(p.thinking)?.trim())
-						out.push({
-							...base,
-							role: "assistant",
-							kind: "thinking",
-							text: p.thinking as string,
-						});
 					else if (p.type === "thinking")
-						out.push({
-							...base,
-							role: "assistant",
-							kind: "thinking",
-							subtype: "hidden",
-							text: "",
-						});
+						out.push(
+							str(p.thinking)?.trim()
+								? {
+										...base,
+										role: "assistant",
+										kind: "thinking",
+										text: p.thinking as string,
+									}
+								: {
+										...base,
+										role: "assistant",
+										kind: "thinking",
+										subtype: "hidden",
+										text: "",
+									},
+						);
 					else if (p.type === "toolCall" && str(p.id) && str(p.name)) {
-						// omp: `write xd://<device>` is a tool call, not a file write.
 						const call = xdCall(state, p.name as string, p.arguments) ?? {
 							name: p.name as string,
 							input: p.arguments,
