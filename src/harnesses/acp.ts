@@ -1544,6 +1544,8 @@ class Bridge implements AcpSteerHost, BridgeHost {
 				JSON.stringify([
 					entries.map(({ entry }) => entry),
 					this.controls.selection?.current,
+					this.controls.current("collaboration"),
+					this.controls.permissionPolicy,
 					this.controls.modeChoices(),
 				]),
 			)
@@ -1906,6 +1908,8 @@ class Bridge implements AcpSteerHost, BridgeHost {
 			return {
 				result: "ok",
 				mode: modes?.current ?? null,
+				permissionPolicy: this.controls.permissionPolicy,
+				collaborationMode: this.controls.current("collaboration"),
 				modes: this.controls.modeChoices(),
 				canSwitch: !busy && !!modes?.modes.length,
 				...busyDetail,

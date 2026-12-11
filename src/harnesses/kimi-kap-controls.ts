@@ -95,7 +95,7 @@ function clean(value: unknown, max: number): string {
 }
 
 function asConfig(
-	id: "mode" | "model" | "thinking",
+	id: "mode" | "model" | "thinking" | "permission_mode",
 	name: string,
 	current: unknown,
 	options: readonly SessionConfigSelectOption[],
@@ -107,7 +107,12 @@ function asConfig(
 					type: "select",
 					id,
 					name,
-					category: id === "thinking" ? "thought_level" : id,
+					category:
+						id === "thinking"
+							? "thought_level"
+							: id === "permission_mode"
+								? "_permission_mode"
+								: id,
 					currentValue: current,
 					options: [...options],
 				},
@@ -119,6 +124,12 @@ function options(profile: Profile, models: ModelRow[]): SessionConfigOption[] {
 	const efforts = models.find((row) => row.id === profile.model)?.efforts ?? [];
 	return [
 		...asConfig("mode", "Mode", mode(profile), MODES),
+		...(profile.plan_mode === true
+			? asConfig("permission_mode", "Permissions", profile.permission_mode, [
+					{ value: "manual", name: "Manual" },
+					...MODES.slice(2),
+				])
+			: []),
 		...asConfig(
 			"model",
 			"Model",
@@ -227,6 +238,8 @@ export class KimiKapControls {
 		const path = rootPath(rootId);
 		if (agentId !== "main")
 			throw new Error("Kimi child settings are unavailable");
+		if (configId === "permission_mode")
+			throw new Error("Use mode to change Kimi permissions.");
 		const [profile, models] = await Promise.all([
 			this.profile(path),
 			this.models().catch((error) => {

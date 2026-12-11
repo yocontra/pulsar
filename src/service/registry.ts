@@ -56,6 +56,7 @@ import {
 	splitAddress,
 	splitSubagentId,
 } from "./pool.ts";
+import { claudeModes } from "./recorded-mode.ts";
 import type { Sessions } from "./sessions.ts";
 import {
 	defined,
@@ -2315,6 +2316,12 @@ export class ClaudeTurnStops {
 		if (!birth || this.closed() || this.turns.get(agent.id) !== turn)
 			return false;
 		if (starting) {
+			if (
+				typeof input.permissionMode === "string" &&
+				claudeModes.has(input.permissionMode)
+			)
+				agent.meta.claudeTurnMode = input.permissionMode;
+			else delete agent.meta.claudeTurnMode;
 			if (turn?.prompt === prompt && turn.pid === pid && turn.birth === birth) {
 				this.verified.add(turn);
 				return false;
@@ -2336,8 +2343,10 @@ export class ClaudeTurnStops {
 			this.save(agent.id, next);
 			this.verified.add(next);
 		} else if (turn && turn.birth === birth && turn.expires > Date.now()) {
-			if (ending) this.forget(agent.id);
-			else {
+			if (ending) {
+				delete agent.meta.claudeTurnMode;
+				this.forget(agent.id);
+			} else {
 				if (turn.state !== "stopped") this.save(agent.id, turn, "stopped");
 				return true;
 			}

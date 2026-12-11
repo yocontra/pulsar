@@ -47,14 +47,14 @@ describe("terminal screen parsers", () => {
 			readClaude(box("⏵⏵ bypass permissions on (shift+tab to cycle)")).mode,
 		).toBe("bypassPermissions");
 		expect(readClaude(box("⏵⏵ don't ask on")).mode).toBe("dontAsk");
-		expect(readClaude(box("? for shortcuts")).mode).toBe("default");
+		expect(readClaude(box("? for shortcuts")).mode).toBeNull();
 		expect(readClaude(box("something new")).mode).toBeNull();
 	});
 
 	test("Codex 0.171.0 and OpenCode 2.2.5 screens", () => {
 		expect(readCodex(pane("codex-0.171.0-default.ansi"))).toEqual({
 			recognized: true,
-			mode: "default",
+			mode: null,
 			input: "empty",
 		});
 		expect(readCodex(pane("codex-0.171.0-plan.ansi"))).toEqual({

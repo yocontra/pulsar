@@ -8,7 +8,10 @@ import type { ControlOutcome } from "../src/http/wire.ts";
 import type { Caller } from "../src/service/caller.ts";
 import { frontmatter } from "../src/service/catalog.ts";
 import * as ctrl from "../src/service/controls.ts";
-import { readRecordedMode } from "../src/service/recorded-mode.ts";
+import {
+	readRecordedMode,
+	readRecordedSettings,
+} from "../src/service/recorded-mode.ts";
 import type { Agent } from "../src/types.ts";
 
 const dir = fs.mkdtempSync(join(tmpdir(), "pulsar-controls-"));
@@ -230,6 +233,82 @@ describe("controls", () => {
 			await readRecordedMode("claude", clFile, "own"),
 			await readRecordedMode("pi", clFile, "own"),
 		]).toEqual(["plan", "acceptEdits", null]);
+	});
+
+	test("Codex keeps policy separate from collaboration and scopes YOLO to a connected thread", async () => {
+		const a = aOf("codex", "one");
+		const b = aOf("codex", "two");
+		const pane = makePane("codex", ["default", "plan"]);
+		const { c } = rig({
+			agents: [a, b],
+			pane,
+			ports: {
+				codexSettings: (id) =>
+					id === "one"
+						? {
+								connected: true,
+								mode: "plan",
+								policy: "never · dangerFullAccess",
+								nativeYolo: true,
+							}
+						: { connected: false },
+				recordedMode: async () => ({
+					mode: "default",
+					permissionPolicy: "never · workspace-write",
+					nativeYolo: false,
+				}),
+			},
+		});
+		expect(await c.modes(a.id)).toMatchObject({
+			current: "plan",
+			live: true,
+			nativeYolo: true,
+			policyLive: true,
+		});
+		expect(await c.modes(b.id)).toMatchObject({
+			current: "default",
+			live: false,
+			nativeYolo: false,
+			policyLive: false,
+		});
+		expect(await Promise.all([c.canYolo(a), c.canYolo(b)])).toEqual([
+			true,
+			false,
+		]);
+		const file = join(dir, "codex-policy.jsonl");
+		mkFile(
+			file,
+			JSON.stringify({
+				type: "turn_context",
+				payload: {
+					approval_policy: "never",
+					sandbox_policy: { type: "danger-full-access" },
+					collaboration_mode: { mode: "default" },
+				},
+			}) + "\n",
+		);
+		expect(await readRecordedSettings("codex", file, "one")).toMatchObject({
+			mode: "default",
+			nativeYolo: true,
+		});
+	});
+
+	test("ACP reports plan and native permissions independently", async () => {
+		const agent = aOf("kimi", "managed", { meta: { acp: "1" } });
+		const { c } = rig({
+			agents: [agent],
+			extension: () => ({
+				result: "ok",
+				mode: "plan",
+				permissionPolicy: "yolo",
+			}),
+		});
+		expect(await c.modes(agent.id)).toMatchObject({
+			current: "plan",
+			nativeYolo: true,
+			permissionPolicy: "yolo",
+			policyLive: true,
+		});
 	});
 
 	test("Claude Code live/logged modes, Shift+Tab switch, command typing & guards", async () => {

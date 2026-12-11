@@ -33,6 +33,7 @@ import { usePopoverDismiss } from "../../lib/use-dismiss.ts";
 import {
 	catalogFor,
 	chooseMode,
+	modeSummary,
 	noteRecent,
 	recentFor,
 	switchMode,
@@ -376,12 +377,37 @@ function useModes(agent: AgentRow | null) {
 	useEffect(() => {
 		if (!agentId) return;
 		let live = true;
-		api.modes(agentId).then(
-			(x) => live && setM(x),
-			() => live && setM(null),
-		);
+		let reading = false;
+		const refresh = async () => {
+			if (reading || document.hidden) return;
+			reading = true;
+			try {
+				const result = await api.modes(agentId);
+				if (live) setM(result);
+			} catch {
+				if (live)
+					setM(
+						(previous) =>
+							previous && {
+								...previous,
+								live: false,
+								policyLive: false,
+								canSwitch: false,
+								canYolo: false,
+								reason: "Session unavailable.",
+							},
+					);
+			} finally {
+				reading = false;
+			}
+		};
+		void refresh();
+		const timer = window.setInterval(refresh, 5000);
+		document.addEventListener("visibilitychange", refresh);
 		return () => {
 			live = false;
+			window.clearInterval(timer);
+			document.removeEventListener("visibilitychange", refresh);
 		};
 	}, [agentId, status, supported, revision, yolo, tick]);
 	return {
@@ -398,24 +424,25 @@ function ModeChipImpl(p: ComposerSlotProps) {
 	const box = useRef<HTMLDivElement>(null);
 	const pop = useRef<HTMLDivElement>(null);
 	usePopoverDismiss(menu, [box, pop], () => setMenu(false));
-	if (!agent || !m || (!m.modes.length && !m.current && !m.canYolo && !m.yolo))
+	if (
+		!agent ||
+		!m ||
+		(!m.modes.length &&
+			!m.current &&
+			!m.canYolo &&
+			!m.yolo &&
+			!m.permissionPolicy)
+	)
 		return null;
-	const yolo = Boolean(m.yolo ?? agent.yolo);
-	const current = m.modes.find((x) => x.id === m.current);
-	const baseLabel = current?.label ?? m.current ?? "Mode";
-	const label = yolo ? (m.current ? `YOLO · ${baseLabel}` : "YOLO") : baseLabel;
-	const title =
-		[
-			yolo ? "YOLO auto-approve ON" : null,
-			m.current ? `Mode: ${baseLabel}${m.live ? "" : " (last seen)"}` : null,
-			m.canSwitch ? m.note : m.reason,
-		]
-			.filter(Boolean)
-			.join(" · ") || "Mode";
+	const yolo = !!m.yolo;
+	const { label, detail } = modeSummary(m);
+	const title = [label, detail, m.canSwitch ? m.note : m.reason]
+		.filter(Boolean)
+		.join(" · ");
 	const chip = (
 		<button
 			type="button"
-			className={`mode-chip${m.live || !m.modes.length ? "" : " is-stale"}${m.current === "plan" ? " is-plan" : ""}${yolo ? " is-yolo" : ""}`}
+			className={`mode-chip${m.live || !m.modes.length ? "" : " is-stale"}${m.current === "plan" ? " is-plan" : ""}${m.nativeYolo || (yolo && m.canYolo) ? " is-yolo" : ""}`}
 			aria-haspopup="menu"
 			aria-expanded={menu}
 			aria-label={title}
@@ -450,6 +477,11 @@ function ModeChipImpl(p: ComposerSlotProps) {
 						aria-label="Mode"
 						data-testid="mode-menu"
 					>
+						{detail && (
+							<p className="m-0 p-2 text-muted-foreground text-[12px]">
+								{detail}
+							</p>
+						)}
 						{m.modes.length > 0 && !m.canSwitch && (
 							<p className="m-0 p-2 text-[var(--ds-warning-text,var(--ds-text-2))] text-[12px]">
 								{m.reason}
@@ -512,11 +544,13 @@ function ModeChipImpl(p: ComposerSlotProps) {
 									<span className="[&_svg]:size-3.5">
 										{yolo && <CheckIcon aria-hidden="true" />}
 									</span>
-									<span className="mode-label">YOLO (Auto-approve)</span>
+									<span className="mode-label">Pulsar YOLO</span>
 									<span className="col-start-2 text-muted-foreground text-[11px]">
 										{yolo
-											? "Auto-approving tool permissions · click to turn off"
-											: "Auto-approve all tool permissions (guardrails still apply)"}
+											? m.canYolo
+												? "Turn off auto-approval"
+												: "Connection unavailable · turn off"
+											: "Auto-approve eligible one-time permissions"}
 									</span>
 								</button>
 							</>

@@ -7,9 +7,9 @@ const CACHE_SIZE = 64;
 
 const fields = {
 	claude: Buffer.from('"permissionMode"'),
-	codex: Buffer.from('"collaboration_mode"'),
+	codex: Buffer.from('"turn_context"'),
 };
-const claudeModes = new Set([
+export const claudeModes = new Set([
 	"default",
 	"acceptEdits",
 	"bypassPermissions",
@@ -24,7 +24,17 @@ type ModeRow = {
 	sessionId?: unknown;
 	permissionMode?: unknown;
 	isSidechain?: unknown;
-	payload?: { collaboration_mode?: { mode?: unknown } };
+	payload?: {
+		collaboration_mode?: { mode?: unknown };
+		approval_policy?: unknown;
+		sandbox_policy?: { type?: unknown };
+	};
+};
+
+export type RecordedSettings = {
+	mode: string | null;
+	permissionPolicy?: string;
+	nativeYolo?: boolean;
 };
 
 function recordedRow(harness: Harness, line: Buffer, sessionId: string) {
@@ -34,7 +44,21 @@ function recordedRow(harness: Harness, line: Buffer, sessionId: string) {
 		if (harness === "codex") {
 			if (row?.type !== "turn_context") return null;
 			const mode = row.payload?.collaboration_mode?.mode;
-			return mode === "default" || mode === "plan" ? mode : null;
+			const approval = row.payload?.approval_policy;
+			const sandbox = row.payload?.sandbox_policy?.type;
+			const current = mode === "default" || mode === "plan" ? mode : null;
+			if (
+				typeof approval === "string" &&
+				typeof sandbox === "string" &&
+				/^[a-z_-]{1,40}$/.test(approval) &&
+				/^[a-z_-]{1,48}$/.test(sandbox)
+			)
+				return {
+					mode: current,
+					permissionPolicy: approval + " · " + sandbox,
+					nativeYolo: approval === "never" && sandbox === "danger-full-access",
+				};
+			return current ? { mode: current } : null;
 		}
 		if (
 			!row ||
@@ -45,7 +69,7 @@ function recordedRow(harness: Harness, line: Buffer, sessionId: string) {
 		)
 			return null;
 		const mode = row.permissionMode;
-		return typeof mode === "string" && claudeModes.has(mode) ? mode : null;
+		return typeof mode === "string" && claudeModes.has(mode) ? { mode } : null;
 	} catch {
 		return null;
 	}
@@ -56,7 +80,7 @@ async function latestMode(
 	harness: Harness,
 	size: number,
 	sessionId: string,
-): Promise<string | null> {
+): Promise<RecordedSettings | null> {
 	let pieces: Buffer[] = [];
 	let length = 0;
 	let complete = false;
@@ -96,7 +120,7 @@ async function latestMode(
 
 const cache = new Map<
 	string,
-	{ version: string; tail: Buffer; mode: string | null }
+	{ version: string; tail: Buffer; mode: RecordedSettings | null }
 >();
 
 function revision(s: Stats): string {
@@ -114,11 +138,11 @@ async function tailFingerprint(
 	return bytesRead === len ? buf : buf.subarray(0, bytesRead);
 }
 
-export async function readRecordedMode(
+export async function readRecordedSettings(
 	harness: string,
 	path: string,
 	sessionId: string,
-): Promise<string | null> {
+): Promise<RecordedSettings | null> {
 	if (harness !== "claude" && harness !== "codex") return null;
 	const key = JSON.stringify([harness, path, sessionId]);
 	const file = await open(path, "r");
@@ -142,4 +166,12 @@ export async function readRecordedMode(
 	} finally {
 		await file.close();
 	}
+}
+
+export async function readRecordedMode(
+	harness: string,
+	path: string,
+	sessionId: string,
+) {
+	return (await readRecordedSettings(harness, path, sessionId))?.mode ?? null;
 }

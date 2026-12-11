@@ -108,7 +108,12 @@ function settings(state: State, session: string) {
 		/ \((low|medium|high|xhigh|max)\)$/i
 			.exec(state.model ?? "")?.[1]
 			?.toLowerCase() ?? null;
-	return { mode, model: state.model, effort };
+	return {
+		mode,
+		model: state.model,
+		effort,
+		...(state.skipPermissions && { nativeYolo: true }),
+	};
 }
 
 export function antigravitySettingsFromLog(

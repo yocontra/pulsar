@@ -102,6 +102,43 @@ export async function toggleYolo(
 	}
 }
 
+export function modeSummary(m: AgentModes) {
+	const mode = m.modes.find((x) => x.id === m.current)?.label ?? m.current;
+	const native = m.nativeYolo ? "Native YOLO" : m.permissionPolicy;
+	const pulsar = m.yolo
+		? m.canYolo
+			? "Pulsar YOLO"
+			: "Pulsar YOLO unavailable"
+		: null;
+	const current =
+		mode &&
+		!(
+			m.nativeYolo &&
+			(m.current === "yolo" || m.current === "bypassPermissions")
+		)
+			? mode
+			: null;
+	const work = m.collaborationMode ?? current;
+	const label =
+		[
+			work && (m.live ? work : work + " (last seen)"),
+			m.nativeYolo &&
+				(m.policyLive ? "Native YOLO" : "Native YOLO (last seen)"),
+			pulsar,
+		]
+			.filter(Boolean)
+			.join(" · ") || "Unknown";
+	const detail = [
+		m.collaborationMode && current,
+		native && (m.policyLive ? native : native + " (last seen)"),
+		m.nativeYolo && m.permissionPolicy,
+		pulsar,
+	]
+		.filter(Boolean)
+		.join(" · ");
+	return { label, detail };
+}
+
 export async function chooseMode(agent: AgentRow) {
 	let m: AgentModes;
 	try {
@@ -113,8 +150,14 @@ export async function chooseMode(agent: AgentRow) {
 		);
 		return;
 	}
-	const yolo = Boolean(m.yolo ?? agent.yolo);
-	if (!m.modes.length && !m.current && !m.canYolo && !yolo) {
+	const yolo = !!m.yolo;
+	if (
+		!m.modes.length &&
+		!m.current &&
+		!m.canYolo &&
+		!yolo &&
+		!m.permissionPolicy
+	) {
 		showToast(m.reason ?? "This agent has no modes", "warn");
 		return;
 	}
@@ -122,7 +165,7 @@ export async function chooseMode(agent: AgentRow) {
 	await showActions({
 		header: "Mode",
 		subHeader: [
-			yolo ? "YOLO auto-approve active" : null,
+			modeSummary(m).detail,
 			m.current
 				? `Now: ${m.modes.find((x) => x.id === m.current)?.label ?? m.current}${m.live ? "" : " (last seen)"}`
 				: null,
@@ -139,7 +182,7 @@ export async function chooseMode(agent: AgentRow) {
 			...(yolo
 				? [
 						{
-							text: "Turn off YOLO (Auto-approve)",
+							text: "Turn off Pulsar YOLO",
 							role: "destructive" as const,
 							handler: () => void toggleYolo(agent, false),
 						},
@@ -147,7 +190,7 @@ export async function chooseMode(agent: AgentRow) {
 				: m.canYolo
 					? [
 							{
-								text: "YOLO (Auto-approve)",
+								text: "Turn on Pulsar YOLO",
 								handler: () => void toggleYolo(agent, true),
 							},
 						]
