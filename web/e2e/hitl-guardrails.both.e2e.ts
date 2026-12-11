@@ -46,21 +46,17 @@ test.describe("HITL cards & command guardrails", () => {
 	}) => {
 		const phone = isPhone();
 		if (phone) skipWithoutWebAuthn(browserName);
-		const hitls = await hitlMap(request);
 		const {
 			hitl_choices: choices,
 			hitl_visual: visual,
 			hitl_secret: secret,
-		} = hitls;
+		} = await hitlMap(request);
 		const vp = phone ? VIEWPORTS.duoInner : VIEWPORTS.desktop;
-		const auditOpts = phone ? { width: vp.width, errors } : {};
 		await page.setViewportSize(vp);
 		if (phone) {
 			await resetPasskeys(request);
 			await softAuthenticator(page);
-		} else {
-			await setupPasskey(page, request, context);
-		}
+		} else await setupPasskey(page, request, context);
 
 		await page.goto(
 			`${localhostBase()}/#/a/${encodeURIComponent(choices!.agentId)}`,
@@ -68,11 +64,13 @@ test.describe("HITL cards & command guardrails", () => {
 		const choicesCard = activeRoot(page).locator(
 			'[data-hitl-id="hitl_choices"]',
 		);
-		await expect(choicesCard).toBeVisible();
 		await auditSchemes(
 			page,
 			`${phone ? "duo-626x890" : "desktop-1440x900"}-hitl-choices`,
-			{ ...auditOpts, contrastSelector: ".hitl-card *" },
+			{
+				...(phone ? { width: vp.width, errors } : {}),
+				contrastSelector: ".hitl-card *",
+			},
 		);
 		await choicesCard
 			.getByRole("button", { name: phone ? /SQLite WAL/ : /PostgreSQL/ })

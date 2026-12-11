@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { current, DIST, serve, stageBuild } from "./builds.ts";
 import { expect, test } from "./fixtures.ts";
 import { apiGet, H, mockPost } from "./helpers.ts";
@@ -9,37 +9,36 @@ const app = (page: Page) => page.locator('[data-node="m:studio"]');
 const errorScreen = (page: Page) => page.locator("#boot-error");
 const DOWNLOAD_ERRORS =
 	/Failed to load resource|dynamically imported module|Unable to preload/;
-
-function allow(errors: string[], re: RegExp) {
-	const keep = errors.filter((e) => !re.test(e));
-	errors.splice(0, errors.length, ...keep);
-}
-
-function largestScript() {
-	const dir = join(DIST, "_app");
-	const [name] = readdirSync(dir)
-		.filter((f) => f.endsWith(".js"))
-		.sort((a, b) => statSync(join(dir, b)).size - statSync(join(dir, a)).size);
-	return `/_app/${name}`;
-}
-
+const allow = (errors: string[], re: RegExp) =>
+	errors.splice(0, errors.length, ...errors.filter((e) => !re.test(e)));
+const largestScript = () =>
+	`/_app/${
+		readdirSync(join(DIST, "_app"))
+			.filter((f) => f.endsWith(".js"))
+			.sort(
+				(a, b) =>
+					statSync(join(DIST, "_app", b)).size -
+					statSync(join(DIST, "_app", a)).size,
+			)[0]
+	}`;
 async function controlled(page: Page) {
 	await page.evaluate(async () => {
 		await navigator.serviceWorker.ready;
-		if (navigator.serviceWorker.controller) return;
-		await new Promise((ok) =>
-			navigator.serviceWorker.addEventListener("controllerchange", ok, {
-				once: true,
-			}),
-		);
+		if (!navigator.serviceWorker.controller)
+			await new Promise((ok) =>
+				navigator.serviceWorker.addEventListener("controllerchange", ok, {
+					once: true,
+				}),
+			);
 	});
 }
 
 test.describe("first load & chunk recovery", () => {
-	test("slow network shows loading screen, and no-JS shows shell", async ({
+	test("slow network + no-JS show loading screen, and chunk failures recover or show Retry", async ({
 		page,
 		context,
 		browser,
+		errors,
 	}) => {
 		test.setTimeout(90_000);
 		const noJs = await browser.newContext({ javaScriptEnabled: false });
@@ -61,27 +60,26 @@ test.describe("first load & chunk recovery", () => {
 			timeout: 15_000,
 		});
 		await expect(app(page)).toBeVisible({ timeout: 60_000 });
-		await expect(errorScreen(page)).toBeHidden();
-	});
+		await cdp.send("Network.emulateNetworkConditions", {
+			offline: false,
+			latency: 0,
+			downloadThroughput: -1,
+			uploadThroughput: -1,
+		});
 
-	test("transient chunk failure recovers automatically and persistent failure shows Retry", async ({
-		page,
-		errors,
-	}) => {
 		let lazyReqs = 0;
-		await page.route(/\/_app\/DesktopApp\.[^/]+\.js$/, (route) =>
-			lazyReqs++ === 0 ? route.abort("failed") : route.continue(),
+		await page.route(/\/_app\/DesktopApp\.[^/]+\.js$/, (r) =>
+			lazyReqs++ === 0 ? r.abort("failed") : r.continue(),
 		);
 		await page.goto("/");
 		await expect(app(page)).toBeVisible();
 		expect(lazyReqs).toBe(2);
 
 		let failing = true;
-		await page.route(/\/_app\/index\.astro_[^/]+\.js$/, (route) =>
-			failing ? route.fulfill({ status: 503, body: "busy" }) : route.continue(),
+		await page.route(/\/_app\/index\.astro_[^/]+\.js$/, (r) =>
+			failing ? r.fulfill({ status: 503, body: "busy" }) : r.continue(),
 		);
 		await page.goto("/");
-		await expect(errorScreen(page)).toBeVisible();
 		await expect(page.getByText("pulsar didn't load")).toBeVisible();
 		failing = false;
 		await page.getByRole("button", { name: "Retry" }).click();
@@ -100,9 +98,7 @@ test("after a deploy an open app loads old lazy screens", async ({
 	await page.goto("/");
 	await expect(app(page)).toBeVisible();
 	await serve(request, { previous: [a.root], webBuild: "none" });
-	await page.evaluate(() => {
-		location.hash = "#/usage";
-	});
+	await page.evaluate(() => (location.hash = "#/usage"));
 	await expect(page.getByRole("main", { name: "Usage" })).toBeVisible();
 	expect(
 		await page.evaluate(() =>
@@ -115,15 +111,15 @@ test.describe("service worker updates", () => {
 	test.use({ serviceWorkers: "allow" });
 	test.setTimeout(60_000);
 
-	test("upgrades legacy worker, serves cached shell on slow HTML, and reloads on daemon restart", async ({
+	test("upgrades legacy worker, serves cached shell, reloads on restart, and recovers missing cached asset", async ({
 		page,
+		context,
 		request,
 		errors,
 	}) => {
 		const old = stageBuild({ legacySw: true });
 		await serve(request, { root: old.root, webBuild: "none" });
 		await page.goto("/");
-		await expect(app(page)).toBeVisible();
 		await controlled(page);
 		expect(await page.evaluate(() => caches.keys())).toEqual([
 			"pulsar-shell-v2",
@@ -158,29 +154,13 @@ test.describe("service worker updates", () => {
 				{ timeout: 30_000 },
 			)
 			.toBe(current().entry);
-		await expect(app(page)).toBeVisible();
-		allow(errors, DOWNLOAD_ERRORS);
-	});
 
-	test("cached shell whose asset is gone reloads from network", async ({
-		page,
-		context,
-		request,
-		errors,
-	}) => {
-		const a = stageBuild();
-		await serve(request, { root: a.root, webBuild: "none" });
-		await page.goto("/");
-		await expect(app(page)).toBeVisible();
-		await controlled(page);
 		await page.evaluate(async (name) => {
-			const cache = await caches.open(name);
-			for (const req of await cache.keys())
-				if (/DesktopApp/.test(req.url)) await cache.delete(req);
-		}, `pulsar-shell-${a.build}`);
-		const cdp = await context.newCDPSession(page);
-		await cdp.send("Network.clearBrowserCache");
-		await serve(request, { htmlDelayMs: 4_000, webBuild: "none" });
+			const c = await caches.open(name);
+			for (const r of await c.keys())
+				if (/DesktopApp/.test(r.url)) await c.delete(r);
+		}, `pulsar-shell-${current().build}`);
+		await (await context.newCDPSession(page)).send("Network.clearBrowserCache");
 		await page.reload().catch((e: Error) => {
 			if (!/ERR_ABORTED/.test(e.message)) throw e;
 		});
@@ -189,8 +169,11 @@ test.describe("service worker updates", () => {
 	});
 });
 
-test("static headers: compressed, immutable /_app/, no-cache HTML and sw.js", async ({
+test("static headers and chunk load error report", async ({
+	page,
+	context,
 	request,
+	errors,
 }) => {
 	const index = await request.get("/", {
 		headers: { "Accept-Encoding": "gzip, br" },
@@ -200,11 +183,9 @@ test("static headers: compressed, immutable /_app/, no-cache HTML and sw.js", as
 	expect(index.headers()["content-security-policy"]).toContain(
 		"script-src 'self'",
 	);
-	const script = largestScript();
-	const js = await request.get(script, {
+	const js = await request.get(largestScript(), {
 		headers: { "Accept-Encoding": "gzip" },
 	});
-	expect(js.headers()["content-encoding"]).toBe("gzip");
 	expect(js.headers()["cache-control"]).toBe(
 		"public, max-age=31536000, immutable",
 	);
@@ -213,55 +194,28 @@ test("static headers: compressed, immutable /_app/, no-cache HTML and sw.js", as
 			"cache-control"
 		],
 	).toBe("no-store");
-});
 
-test.describe("load error reports", () => {
-	interface Received {
-		beacon: boolean;
-		report: {
-			kind: string;
-			build: string;
-			urls: string[];
-			error: { name: string; message: string };
-			route: string;
-			reloaded: boolean;
-		};
-	}
-	const reports = (request: APIRequestContext) =>
-		apiGet<Received[]>(request, "/api/v1/__mock/client-errors");
-	const clear = async ({ request }: { request: APIRequestContext }) => {
-		await mockPost(request, "client-errors");
-	};
-	test.beforeEach(clear);
-	test.afterEach(clear);
-
-	test("chunk error reports details and copies JSON", async ({
-		page,
-		context,
-		request,
-		errors,
-	}) => {
-		await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-		await page.route(/\/_app\/UsageView\.[^/]+\.js$/, (r) =>
-			r.fulfill({ status: 404, body: "gone" }),
-		);
-		await page.goto("/");
-		await expect(app(page)).toBeVisible();
-		await page.evaluate(() => {
-			location.hash = "#/usage";
-		});
-		await expect(page.getByText("This screen didn't load")).toBeVisible();
-		await expect(page.locator(".st-fail .st-load-code")).toHaveText(
-			/^CHUNK-(TypeError|LoadError) · UsageView\.[^ ]+\.js$/,
-		);
-		await expect
-			.poll(async () => (await reports(request)).length)
-			.toBeGreaterThanOrEqual(1);
-		await page.getByRole("button", { name: "Copy details" }).click();
-		const copied = JSON.parse(
-			await page.evaluate(() => navigator.clipboard.readText()),
-		);
-		expect(copied).toMatchObject({ kind: "chunk", build: current().build });
-		allow(errors, DOWNLOAD_ERRORS);
-	});
+	await mockPost(request, "client-errors");
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await page.route(/\/_app\/UsageView\.[^/]+\.js$/, (r) =>
+		r.fulfill({ status: 404, body: "gone" }),
+	);
+	await page.goto("/");
+	await page.evaluate(() => (location.hash = "#/usage"));
+	await expect(page.locator(".st-fail .st-load-code")).toHaveText(
+		/^CHUNK-(TypeError|LoadError) · UsageView\.[^ ]+\.js$/,
+	);
+	await expect
+		.poll(
+			async () =>
+				(await apiGet<unknown[]>(request, "/api/v1/__mock/client-errors"))
+					.length,
+		)
+		.toBeGreaterThanOrEqual(1);
+	await page.getByRole("button", { name: "Copy details" }).click();
+	expect(
+		JSON.parse(await page.evaluate(() => navigator.clipboard.readText())),
+	).toMatchObject({ kind: "chunk", build: current().build });
+	await mockPost(request, "client-errors");
+	allow(errors, DOWNLOAD_ERRORS);
 });

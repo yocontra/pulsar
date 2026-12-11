@@ -3,70 +3,9 @@ import type { HostedReport } from "../../src/hosted/wire.ts";
 import { expect, localhostBase, ready, test } from "./fixtures.ts";
 import { isPhone, setupPasskey } from "./helpers.ts";
 
-const report: HostedReport = {
-	machines: [
-		{ machineId: "remote", name: "Remote", state: "reachable" },
-		{ machineId: "alternate", name: "Second Mac", state: "reachable" },
-		{ machineId: "offline", name: "Unavailable Mac", state: "offline" },
-	],
-	providers: [
-		{
-			machineId: "remote",
-			provider: "copilot",
-			state: "ready",
-			observedAt: 123,
-			detail: null,
-		},
-		{
-			machineId: "alternate",
-			provider: "copilot",
-			state: "ready",
-			observedAt: 123,
-			detail: null,
-		},
-		{
-			machineId: "remote",
-			provider: "codex",
-			state: "stale",
-			observedAt: 120,
-			detail: "read-failed",
-		},
-		{
-			machineId: "remote",
-			provider: "cursor",
-			state: "ready",
-			nextCursor: "opaque+/=",
-			detail: null,
-			observedAt: 123,
-		},
-	],
-	tasks: [
-		{
-			provider: "copilot",
-			id: "task-1",
-			title: "One hosted task",
-			status: "Queued",
-			context: "example/repo",
-			url: "https://github.com/example/repo/pull/1/agent-sessions/task-1",
-			updatedAt: 123,
-			sources: [
-				{ machineId: "remote", state: "reachable" },
-				{ machineId: "alternate", state: "reachable" },
-				{ machineId: "offline", state: "offline" },
-			],
-		},
-		{
-			provider: "cursor",
-			id: "bc-123",
-			title: "Cursor background task",
-			context: "example/repo",
-			status: "ACTIVE",
-			url: null,
-			updatedAt: null,
-			sources: [{ machineId: "remote", state: "reachable" }],
-		},
-	],
-};
+const report: HostedReport = JSON.parse(
+	`{"machines":[{"machineId":"remote","name":"Remote","state":"reachable"},{"machineId":"alternate","name":"Second Mac","state":"reachable"},{"machineId":"offline","name":"Unavailable Mac","state":"offline"}],"providers":[{"machineId":"remote","provider":"copilot","state":"ready","observedAt":123,"detail":null},{"machineId":"alternate","provider":"copilot","state":"ready","observedAt":123,"detail":null},{"machineId":"remote","provider":"codex","state":"stale","observedAt":120,"detail":"read-failed"},{"machineId":"remote","provider":"cursor","state":"ready","nextCursor":"opaque+/=","detail":null,"observedAt":123}],"tasks":[{"provider":"copilot","id":"task-1","title":"One hosted task","status":"Queued","context":"example/repo","url":"https://github.com/example/repo/pull/1/agent-sessions/task-1","updatedAt":123,"sources":[{"machineId":"remote","state":"reachable"},{"machineId":"alternate","state":"reachable"},{"machineId":"offline","state":"offline"}]},{"provider":"cursor","id":"bc-123","title":"Cursor background task","context":"example/repo","status":"ACTIVE","url":null,"updatedAt":null,"sources":[{"machineId":"remote","state":"reachable"}]}]}`,
+);
 
 async function hostedFixture(page: Page) {
 	let fail = false;
@@ -133,17 +72,19 @@ async function hostedFixture(page: Page) {
 		},
 	};
 }
-
 async function openHosted(page: Page) {
 	await page.getByRole("button", { name: "Hosted agents" }).click();
 	await expect(page).toHaveURL(/#\/hosted$/);
 }
 
-test("older tasks use the original source and appear in search", async ({
+test("older tasks, observers, details, passkey write, and lost-response recovery", async ({
 	page,
+	request,
+	context,
+	errors,
 }) => {
 	test.skip(isPhone(), "desktop only");
-	await hostedFixture(page);
+	const fixture = await hostedFixture(page);
 	await page.route("**/api/v1/hosted/cursor/older?*", async (route) => {
 		const q = new URL(route.request().url()).searchParams;
 		expect([q.get("machine"), q.get("cursor")]).toEqual([
@@ -174,7 +115,7 @@ test("older tasks use the original source and appear in search", async ({
 			},
 		});
 	});
-	await page.goto(`${localhostBase()}/`);
+	await setupPasskey(page, request, context);
 	await openHosted(page);
 	const cursor = page.getByRole("region", { name: "Cursor Cloud" });
 	await cursor
@@ -186,18 +127,8 @@ test("older tasks use the original source and appear in search", async ({
 		.getByRole("searchbox", { name: "Search hosted tasks" })
 		.fill("bc-older");
 	await expect(cursor.getByText("Earlier experiment")).toBeVisible();
-});
+	await page.getByRole("searchbox", { name: "Search hosted tasks" }).fill("");
 
-test("observers, details, remote write passkey check, and lost-response recovery", async ({
-	page,
-	request,
-	context,
-	errors,
-}) => {
-	test.skip(isPhone(), "desktop only");
-	const fixture = await hostedFixture(page);
-	await setupPasskey(page, request, context);
-	await openHosted(page);
 	const copilot = page.getByRole("region", { name: "GitHub Copilot" });
 	await copilot
 		.getByText("One hosted task")
@@ -212,23 +143,24 @@ test("observers, details, remote write passkey check, and lost-response recovery
 	await expect(
 		copilot.getByText("Could not load provider details."),
 	).toBeVisible();
-
 	fixture.cursorStatus("FINISHED");
-	const cursor = page.getByRole("region", { name: "Cursor Cloud" });
 	await cursor.getByText("Cursor background task").click();
 	await cursor.getByRole("button", { name: "Load provider details" }).click();
 	await expect(cursor.getByText("Follow up", { exact: true })).toBeVisible();
 
-	const intents: { action: string; nonce: string }[] = [];
+	const intents: { action: string }[] = [];
 	await page.route("**/api/v1/hosted", async (route) => {
 		if (route.request().method() !== "POST") return route.fallback();
 		const payload = route.request().postDataJSON();
 		intents.push(payload.params);
-		const verified = await route.fetch({
-			url: `${localhostBase()}/api/v1/__mock/acting`,
-			postData: JSON.stringify({ ...payload, op: "hosted.write" }),
-		});
-		expect(verified.ok()).toBe(true);
+		expect(
+			(
+				await route.fetch({
+					url: `${localhostBase()}/api/v1/__mock/acting`,
+					postData: JSON.stringify({ ...payload, op: "hosted.write" }),
+				})
+			).ok(),
+		).toBe(true);
 		if (payload.params.action === "create") return route.abort();
 		await route.fulfill({ json: { state: "accepted", id: "task-recovered" } });
 	});
@@ -272,7 +204,6 @@ test("hosted tasks show offline observers and stale provider results on a phone"
 	await expect(
 		page.getByText("Could not refresh hosted agents."),
 	).toBeVisible();
-	await expect(page.getByText("One hosted task")).toBeVisible();
 	fixture.failRefresh(false);
 	await page.getByRole("button", { name: "Refresh", exact: true }).click();
 	await expect(

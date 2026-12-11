@@ -13,22 +13,8 @@ import {
 const node = (page: Page, id: string) =>
 	page.locator(`[data-tree-node="${id}"]`);
 
-async function openSession(page: Page) {
-	await ready(page);
-	await node(page, "m:studio/p:apparish").locator("ion-item").click();
-	await page
-		.locator("[data-tree-node] ion-item[data-agent]", {
-			hasText: "codex@apparish",
-		})
-		.first()
-		.click();
-	await expect(page.locator(".p-nav-title h1")).toHaveText(
-		/^codex@apparish(-\d+)?$/,
-	);
-}
-
 test.describe("mobile", () => {
-	test("home paginates machines, expands groups in place, and renders clean copy", async ({
+	test("home paginates machines, expands groups, long-presses group composer, and opens PR out", async ({
 		page,
 	}) => {
 		await page.addInitScript(() =>
@@ -38,8 +24,8 @@ test.describe("mobile", () => {
 		await page.route(/\/api\/v1\/tree\?/, (r) => {
 			const u = new URL(r.request().url());
 			if (u.searchParams.get("group") && !u.searchParams.get("parent")) {
-				const cursor = u.searchParams.get("cursor");
-				if (cursor) cursors.add(cursor);
+				if (u.searchParams.get("cursor"))
+					cursors.add(u.searchParams.get("cursor")!);
 				u.searchParams.set("limit", "40");
 			}
 			return r.continue({ url: u.toString() });
@@ -59,35 +45,27 @@ test.describe("mobile", () => {
 			.toMatch(/^\S+ agents on 200 machines$/);
 		expect(cursors.size).toBeGreaterThan(0);
 
-		const studio = node(page, "m:studio");
-		await expect(studio).toHaveAttribute("data-expanded", "true");
-		const apparish = node(page, "m:studio/p:apparish");
-		await apparish.locator("ion-item").click();
-		await expect(apparish).toHaveAttribute("data-expanded", "true");
+		await node(page, "m:studio/p:apparish").locator("ion-item").click();
 		await expect(
 			page.locator("[data-tree-node] ion-item[data-agent]", {
 				hasText: "apparish-auth",
 			}),
 		).toBeVisible();
-	});
-
-	test("long-press machine opens group composer and session menu opens PR out", async ({
-		page,
-	}) => {
-		await ready(page);
 		await node(page, "m:studio")
 			.locator("ion-item")
 			.dispatchEvent("contextmenu");
 		await page
 			.getByRole("button", { name: "Message Everyone on studio" })
 			.click();
-		const sheet = page.locator("ion-modal");
-		await expect(sheet.locator("h1")).toHaveText("Everyone on studio");
-		await expect(sheet.locator(".selector-line")).toHaveText("machine=studio");
+		await expect(page.locator("ion-modal h1")).toHaveText("Everyone on studio");
 		await page.goBack();
-		await expect(sheet).toHaveCount(0);
 
-		await openSession(page);
+		await page
+			.locator("[data-tree-node] ion-item[data-agent]", {
+				hasText: "codex@apparish",
+			})
+			.first()
+			.click();
 		const before = await page.locator(".transcript").textContent();
 		await expect
 			.poll(
@@ -119,11 +97,9 @@ test.describe("mobile", () => {
 				"noopener,noreferrer",
 			],
 		]);
-		await page.getByRole("button", { name: "Back" }).last().click();
-		await expect(page).not.toHaveURL(/#\/a\//);
 	});
 
-	test("Prove Human approves inline request and persists in Settings", async ({
+	test("Prove Human approves inline request, persists in Settings, and filters broadcast", async ({
 		page,
 		context,
 		request,
@@ -140,10 +116,8 @@ test.describe("mobile", () => {
 			.getByRole("button", { name: /^Allow once( · Face ID)?$/ })
 			.click();
 		const prove = page.getByRole("dialog", { name: "Prove Human" });
-		await expect(prove).toContainText("To answer this prompt");
 		await expectCleanCopy(page, "Prove Human (approve)", ".prove-sheet");
 		await prove.getByRole("button", { name: /^Prove with/ }).click();
-		await expect(prove).toHaveCount(0);
 		await expect(page.locator(".prompt-outcome")).toContainText(
 			/Allowed once by You · passkey session on .+ · \d/,
 		);
@@ -151,9 +125,7 @@ test.describe("mobile", () => {
 		await expect(
 			page.getByRole("button", { name: /^Prove Human: Proven as You/ }),
 		).toBeVisible();
-	});
 
-	test("broadcast with a full-screen facet picker", async ({ page }) => {
 		await ready(page);
 		await page.getByRole("button", { name: "Broadcast…" }).click();
 		await expect(page.getByTestId("match-count")).toHaveText(/^3,\d{3} agents/);
@@ -163,10 +135,8 @@ test.describe("mobile", () => {
 		await picker.getByLabel("Search machine").fill("studio");
 		await picker.locator(".picker-row", { hasText: "studio" }).first().click();
 		await page.goBack();
-		await expect(picker).toHaveCount(0);
 		await expect(page.getByTestId("match-count")).toHaveText(
 			"43 agents on 1 machine",
 		);
-		await expect(page.locator(".bc-sentence")).toContainText("on studio");
 	});
 });

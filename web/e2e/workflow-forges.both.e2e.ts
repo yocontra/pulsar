@@ -42,9 +42,7 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 		if (phone) {
 			await resetPasskeys(request);
 			await softAuthenticator(page);
-		} else {
-			await setupPasskey(page, request, context);
-		}
+		} else await setupPasskey(page, request, context);
 		await page.goto(
 			`${localhostBase()}/#/file/${encodeURIComponent(id)}?path=src%2Fauth%2Frefresh.ts`,
 		);
@@ -88,7 +86,7 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 		if (!phone) expect(await contrastFailures(page, ".fv-view *")).toEqual([]);
 	});
 
-	test("git PR merge + cleanup and multi-forge Draft picker", async ({
+	test("git PR merge, multi-forge Draft picker, and Settings Integrations keys", async ({
 		page,
 		request,
 		context,
@@ -107,12 +105,14 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 			const sheet = page.getByTestId("git-sheet");
 			await sheet.getByRole("button", { name: /PR #1402/ }).click();
 			await sheet.getByRole("button", { name: "Merge…" }).click();
-			const mergeRegion = sheet.getByRole("region", { name: "Merge options" });
 			await auditSchemes(page, "duo-466x678-git-pr", {
 				width: VIEWPORTS.duoCover.width,
 				errors,
 			});
-			await mergeRegion.getByRole("button", { name: "Confirm merge" }).click();
+			await sheet
+				.getByRole("region", { name: "Merge options" })
+				.getByRole("button", { name: "Confirm merge" })
+				.click();
 			await proveInSheet(page);
 			await expectToast(page, /Merged PR #1402/);
 
@@ -126,74 +126,57 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 			await expect(
 				draft.getByRole("textbox", { name: "First message" }),
 			).toHaveValue(/JIRA OPS-88: Audit stale worktree prune metrics/);
-			return;
-		}
-
-		await page.setViewportSize(VIEWPORTS.laptop);
-		await setupPasskey(page, request, context);
-		await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
-		await page
-			.locator(".session-header")
-			.getByRole("button", { name: /^PR #1402/ })
-			.click();
-		const prDialog = page.getByRole("dialog", { name: "Pull request" });
-		await prDialog.getByRole("button", { name: "Merge…" }).click();
-		const mergeRegion = prDialog.getByRole("region", { name: "Merge options" });
-		await mergeRegion.getByLabel("Method").selectOption("squash");
-		await mergeRegion.getByLabel("Remove linked worktree").check();
-		await mergeRegion.getByRole("button", { name: "Confirm merge" }).click();
-		await proveInSheet(page);
-		await expectToast(page, /Merged PR #1402/);
-
-		await page
-			.locator(".d-session-head")
-			.getByRole("button", { name: "Issue #1378" })
-			.click();
-		await page
-			.getByRole("dialog", { name: "Issue #1378" })
-			.getByRole("button", { name: "Start agent in worktree" })
-			.click();
-		const draft = page.getByTestId("launch-draft");
-		await expect(
-			draft.getByRole("textbox", { name: "First message" }),
-		).toHaveValue(/#1378: Token refresh races with logout/);
-
-		await draft.getByRole("button", { name: /From issue/ }).click();
-		const picker = draft.getByRole("region", { name: "Start from issue" });
-		await picker.getByRole("button", { name: "Linear", exact: true }).click();
-		await picker.getByRole("button", { name: /ENG-104/ }).click();
-		await expect(
-			draft.getByRole("textbox", { name: "First message" }),
-		).toHaveValue(/LINEAR ENG-104: Zero-downtime passkey rotation/);
-	});
-
-	test("Settings Integrations & AI persists LLM and Linear keys", async ({
-		page,
-		request,
-		context,
-		browserName,
-	}) => {
-		const phone = isPhone();
-		if (phone) skipWithoutWebAuthn(browserName);
-		await page.setViewportSize(phone ? VIEWPORTS.mini : VIEWPORTS.laptop);
-		if (phone) {
-			await resetPasskeys(request);
-			await softAuthenticator(page);
 			await page.goto(`${localhostBase()}/#/settings`);
 		} else {
+			await page.setViewportSize(VIEWPORTS.laptop);
 			await setupPasskey(page, request, context);
+			await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
+			await page
+				.locator(".session-header")
+				.getByRole("button", { name: /^PR #1402/ })
+				.click();
+			const prDialog = page.getByRole("dialog", { name: "Pull request" });
+			await prDialog.getByRole("button", { name: "Merge…" }).click();
+			const mergeRegion = prDialog.getByRole("region", {
+				name: "Merge options",
+			});
+			await mergeRegion.getByLabel("Method").selectOption("squash");
+			await mergeRegion.getByLabel("Remove linked worktree").check();
+			await mergeRegion.getByRole("button", { name: "Confirm merge" }).click();
+			await proveInSheet(page);
+			await expectToast(page, /Merged PR #1402/);
+
+			await page
+				.locator(".d-session-head")
+				.getByRole("button", { name: "Issue #1378" })
+				.click();
+			await page
+				.getByRole("dialog", { name: "Issue #1378" })
+				.getByRole("button", { name: "Start agent in worktree" })
+				.click();
+			const draft = page.getByTestId("launch-draft");
+			await expect(
+				draft.getByRole("textbox", { name: "First message" }),
+			).toHaveValue(/#1378: Token refresh races with logout/);
+			await draft.getByRole("button", { name: /From issue/ }).click();
+			const picker = draft.getByRole("region", { name: "Start from issue" });
+			await picker.getByRole("button", { name: "Linear", exact: true }).click();
+			await picker.getByRole("button", { name: /ENG-104/ }).click();
+			await expect(
+				draft.getByRole("textbox", { name: "First message" }),
+			).toHaveValue(/LINEAR ENG-104: Zero-downtime passkey rotation/);
 			await page.getByRole("button", { name: "Settings", exact: true }).click();
 			await page
 				.getByRole("navigation", { name: "Settings sections" })
 				.getByRole("button", { name: "Integrations" })
 				.click();
 		}
+
 		const root = activeRoot(page);
 		const llmInput = root.getByLabel("API key", { exact: true });
 		await llmInput.scrollIntoViewIfNeeded();
 		await llmInput.fill("sk-test-forges");
 		await root.getByRole("button", { name: "Save LLM" }).click();
-		await proveInSheet(page);
 		await expect(root.getByText("Saved (file)")).toBeVisible();
 		await root.getByLabel("Linear API key").fill("lin_api_forges_test");
 		await root.getByRole("button", { name: "Save Linear" }).click();

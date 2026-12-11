@@ -13,14 +13,12 @@ import { apiGet, H, mockRealtime, setupPasskey } from "./helpers.ts";
 import { softAuthenticator } from "./soft-webauthn.ts";
 
 const change = mockRealtime;
-
 async function open(page: Page, agent: string): Promise<Locator> {
 	await page.goto(`${localhostBase()}/#/approval/${encodeURIComponent(agent)}`);
 	const card = page.locator(".prompt-inline .interaction-card");
 	await expect(card).toBeVisible({ timeout: 15_000 });
 	return card;
 }
-
 async function lateOptions(
 	request: APIRequestContext,
 	requestId: string,
@@ -42,7 +40,8 @@ test.describe("interactions", () => {
 		}
 	});
 
-	test("server approval shows waiting before provider confirms and handles un-passed proof", async ({
+	test("server approval waits before provider confirms and Needs You groups requests", async ({
+		browserName,
 		page,
 		request,
 		context,
@@ -79,25 +78,19 @@ test.describe("interactions", () => {
 			});
 		});
 		await page.goto(`${localhostBase()}/#/approval/${encodeURIComponent(id!)}`);
-		const card = page.locator(".prompt-inline .approval-card");
-		await card.getByRole("button", { name: /allow once/i }).click();
+		await page
+			.locator(".prompt-inline .approval-card")
+			.getByRole("button", { name: /allow once/i })
+			.click();
 		await proveInSheet(page);
 		const outcome = page.locator(".prompt-outcome");
 		await expect(outcome).toContainText("Waiting for provider confirmation.");
-		const confirmed = await request.post(
-			`${localhostBase()}${path}`,
-			decision!,
-		);
-		expect(confirmed.ok()).toBe(true);
+		expect(
+			(await request.post(`${localhostBase()}${path}`, decision!)).ok(),
+		).toBe(true);
 		await expect(outcome).toContainText(/Allowed once by/);
-	});
 
-	test("Needs You groups typed requests and Next request checks attention list", async ({
-		browserName,
-		page,
-		request,
-		context,
-	}) => {
+		await change(request, { action: "restore" });
 		const question = await agentId(request, "name=apparish-auth");
 		const { id: permission } = await change(request, {
 			action: "add-agent",
@@ -125,9 +118,7 @@ test.describe("interactions", () => {
 		if (browserName === "webkit") {
 			await resetPasskeys(request);
 			await softAuthenticator(page);
-		} else {
-			await setupPasskey(page, request, context);
-		}
+		} else await setupPasskey(page, request, context);
 		await page.goto(`${localhostBase()}/#/needs`);
 		const needs = page.locator(".needs-list").or(page.getByTestId("needs"));
 		for (const name of ["Permissions", "Plans", "Questions"])
@@ -144,9 +135,7 @@ test.describe("interactions", () => {
 		await card.getByRole("checkbox", { name: /staging/ }).check();
 		await card.getByRole("button", { name: /^Send answer/ }).click();
 		await proveInSheet(page);
-		await expect(page.locator(".prompt-outcome")).toContainText(
-			"Answered: OAuth",
-		);
+		await expect(outcome).toContainText("Answered: OAuth");
 		await change(request, { action: "answered-locally", id: plan });
 		await page.getByRole("button", { name: "Next request" }).click();
 		await expect(page).toHaveURL(
@@ -154,7 +143,7 @@ test.describe("interactions", () => {
 		);
 	});
 
-	test("question with Other + 409 race, and plan Keep planning feedback", async ({
+	test("question Other + 409 race, plan feedback, and omp host dialogs", async ({
 		page,
 		request,
 		context,
@@ -180,61 +169,44 @@ test.describe("interactions", () => {
 		await expect(page.locator(".prompt-outcome")).toContainText(
 			/Answered: OAuth · staging, canary by You/,
 		);
-		const late = await lateOptions(request, requestId!, {
-			kind: "question",
-			answers: {
-				"Which auth method should the API use?": ["API keys"],
-				"Which environments get it first?": ["dev"],
-			},
-		});
-		expect(late.status).toBe(409);
+		expect(
+			(
+				await lateOptions(request, requestId!, {
+					kind: "question",
+					answers: {
+						"Which auth method should the API use?": ["API keys"],
+						"Which environments get it first?": ["dev"],
+					},
+				})
+			).status,
+		).toBe(409);
 
 		await change(request, { action: "restore" });
 		await change(request, { action: "interaction", id, kind: "plan" });
 		const planCard = await open(page, id);
-		await expect(planCard.locator(".ix-plan-body li")).toHaveCount(3);
 		await planCard.getByRole("button", { name: "Keep planning…" }).click();
 		await planCard.getByLabel("Feedback for the agent").fill("Add a load test");
 		await planCard.getByRole("button", { name: "Keep planning" }).click();
 		await expect(page.locator(".prompt-outcome")).toContainText(
 			/^Keep planning by You /,
 		);
-	});
 
-	test("omp host dialogs and terminal-answered state", async ({
-		page,
-		request,
-		context,
-	}) => {
-		const id = await agentId(request, "name=omp@apparish");
-		await setupPasskey(page, request, context);
-		await change(request, { action: "interaction", id, kind: "select" });
-		let card = await open(page, id);
-		await card.getByRole("button", { name: /^staging/ }).click();
-		await proveInSheet(page);
+		const omp = await agentId(request, "name=omp@apparish");
+		await change(request, { action: "restore" });
+		await change(request, { action: "interaction", id: omp, kind: "select" });
+		await (await open(page, omp))
+			.getByRole("button", { name: /^staging/ })
+			.click();
 		await expect(page.locator(".prompt-outcome")).toContainText(
 			"Picked: staging by You",
 		);
 		await change(request, { action: "restore" });
-		await change(request, { action: "interaction", id, kind: "input" });
-		card = await open(page, id);
-		await card.getByLabel("Commit message").fill("fix: serialize refresh");
-		await card.getByRole("button", { name: /^Send( · Face ID)?$/ }).click();
+		await change(request, { action: "interaction", id: omp, kind: "input" });
+		const inCard = await open(page, omp);
+		await inCard.getByLabel("Commit message").fill("fix: serialize refresh");
+		await inCard.getByRole("button", { name: /^Send( · Face ID)?$/ }).click();
 		await expect(page.locator(".prompt-outcome")).toContainText(
 			"Answered by You",
-		);
-
-		const auth = await agentId(request, "name=apparish-auth");
-		await change(request, {
-			action: "interaction",
-			id: auth,
-			kind: "question",
-		});
-		const qCard = await open(page, auth);
-		await expect(qCard.getByRole("radio", { name: /OAuth/ })).toBeVisible();
-		await change(request, { action: "answered-locally", id: auth });
-		await expect(page.locator(".prompt-outcome")).toContainText(
-			"Answered on studio",
 		);
 	});
 

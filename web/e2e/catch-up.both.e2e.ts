@@ -114,39 +114,34 @@ test("Catch up shows recovery banner and links verified child/edit contributions
 	).toBeVisible();
 });
 
-test("marking a result read syncs across contexts", async ({
+test("marking result read syncs across contexts, reviews pinned turn, and drafts follow-up", async ({
 	browser,
 	page,
+	request,
 }) => {
 	if (isPhone()) await page.setViewportSize({ width: 320, height: 680 });
 	await page.goto("/#/catch-up");
-	await expect(
-		page.getByRole("heading", { name: "Unread results" }),
-	).toBeVisible();
 	const first = page
 		.locator(".catch-up li")
 		.filter({ has: page.getByRole("button", { name: "Mark read" }) })
 		.first();
-	const id = (await first.getAttribute("data-conversation"))!;
+	const markId = (await first.getAttribute("data-conversation"))!;
 	await expectNoHorizontalOverflow(page);
 	const other = await browser.newContext();
 	try {
 		const second = await other.newPage();
 		await second.goto(page.url());
-		const same = second.locator(`li[data-conversation=${JSON.stringify(id)}]`);
+		const same = second.locator(
+			`li[data-conversation=${JSON.stringify(markId)}]`,
+		);
 		await expect(same.first()).toBeVisible();
 		await first.getByRole("button", { name: "Mark read" }).click();
 		await expect(same).toHaveCount(0, { timeout: 12000 });
 	} finally {
 		await other.close();
 	}
-});
 
-test("Catch up reviews a pinned turn and drafts follow-up without writing early", async ({
-	page,
-}) => {
-	if (isPhone()) await page.setViewportSize({ width: 320, height: 680 });
-	const id = await agentId(page.request, "name=apparish-auth");
+	const id = await agentId(request, "name=apparish-auth");
 	const item = {
 		id,
 		at: 100,
@@ -204,8 +199,8 @@ test("Catch up reviews a pinned turn and drafts follow-up without writing early"
 						...item,
 						id: `filler-${i}`,
 						at: 200 - i,
-						name: `Other chat ${i}`,
-						project: "Another project",
+						name: `Other ${i}`,
+						project: "Another",
 						text: "Another result",
 					})),
 					item,

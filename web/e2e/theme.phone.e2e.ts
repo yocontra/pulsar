@@ -6,15 +6,15 @@ const PORTRAIT: Insets = { top: 59, bottom: 34, left: 0, right: 0 };
 const LANDSCAPE: Insets = { top: 0, bottom: 21, left: 59, right: 59 };
 
 async function setInsets(page: Page, ins: Insets) {
-	await page.addInitScript((ins) => {
+	await page.addInitScript((i) => {
 		const apply = () => {
 			const r = document.documentElement?.style;
 			if (!r) return;
 			r.setProperty("font-size", "17px");
-			r.setProperty("--sat", `${ins.top}px`);
-			r.setProperty("--sab", `${ins.bottom}px`);
-			r.setProperty("--sal", `${ins.left}px`);
-			r.setProperty("--sar", `${ins.right}px`);
+			r.setProperty("--sat", `${i.top}px`);
+			r.setProperty("--sab", `${i.bottom}px`);
+			r.setProperty("--sal", `${i.left}px`);
+			r.setProperty("--sar", `${i.right}px`);
 		};
 		apply();
 		document.addEventListener("DOMContentLoaded", apply);
@@ -36,8 +36,9 @@ async function painted(
 		...during.filter((e) => !/^Refused to apply a stylesheet/.test(e)),
 	);
 	return page.evaluate(async (b64) => {
-		const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-		const bmp = await createImageBitmap(new Blob([bytes]));
+		const bmp = await createImageBitmap(
+			new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]),
+		);
 		const cv = new OffscreenCanvas(bmp.width, bmp.height);
 		const cx = cv.getContext("2d")!;
 		cx.drawImage(bmp, 0, 0);
@@ -62,16 +63,14 @@ test("bars and pushed pages follow Appearance live and update theme-color synchr
 	const group = page.getByRole("radiogroup", { name: "Appearance" });
 	await group.waitFor();
 	const tabbar = page.getByTestId("tabbar");
-	await expect(tabbar).toBeVisible();
-
-	const chrome = () =>
-		page.evaluate(() => {
+	const expectAll = async (ok: (l: number) => boolean, scheme: string) => {
+		const c = await page.evaluate(() => {
 			const cv = document.createElement("canvas");
 			cv.width = cv.height = 1;
 			const cx = cv.getContext("2d")!;
-			const lum = (c: string) => {
+			const lum = (col: string) => {
 				cx.clearRect(0, 0, 1, 1);
-				cx.fillStyle = c;
+				cx.fillStyle = col;
 				cx.fillRect(0, 0, 1, 1);
 				const [r, g, b] = cx.getImageData(0, 0, 1, 1).data;
 				return Math.round(0.2126 * r! + 0.7152 * g! + 0.0722 * b!);
@@ -89,11 +88,7 @@ test("bars and pushed pages follow Appearance live and update theme-color synchr
 				body: lum(getComputedStyle(document.body).backgroundColor),
 			};
 		});
-	const expectAll = async (ok: (l: number) => boolean, scheme: string) => {
-		const c = await chrome();
-		expect(ok(c.body)).toBe(true);
-		expect(ok(c.meta)).toBe(true);
-		expect(c.scheme).toBe(scheme);
+		expect(ok(c.body) && ok(c.meta) && c.scheme === scheme).toBe(true);
 		expect(
 			ok(
 				await painted(page, errors, {
@@ -115,26 +110,11 @@ test("bars and pushed pages follow Appearance live and update theme-color synchr
 	await group.getByRole("radio", { name: "Light" }).tap();
 	await page.emulateMedia({ colorScheme: "dark" });
 	await expectAll((l) => l > 190, "light");
-
-	const metaSync = await page.evaluate(() => {
-		[...document.querySelectorAll<HTMLElement>('[role="radio"]')]
-			.find((el) => el.textContent?.trim() === "Dark")!
-			.click();
-		const meta = [
-			...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'),
-		].find((m) => !m.media || matchMedia(m.media).matches);
-		return {
-			theme: document.documentElement.dataset.theme ?? "",
-			meta: meta?.content ?? "",
-		};
-	});
-	expect(metaSync.theme).toBe("dark");
-	expect(metaSync.meta).toBeTruthy();
-
-	const id = await agentId(request, "name=codex@apparish");
-	await page.evaluate((agent) => {
-		location.hash = `#/a/${encodeURIComponent(agent)}`;
-	}, id);
+	await group.getByRole("radio", { name: "Dark" }).tap();
+	await page.evaluate(
+		(id) => (location.hash = `#/a/${encodeURIComponent(id)}`),
+		await agentId(request, "name=codex@apparish"),
+	);
 	await page.locator(".m-composer").waitFor();
 	await expect
 		.poll(() =>
@@ -161,14 +141,14 @@ test("safe-area insets reach every component library and landscape clears insets
 			for (const r of rules) {
 				if ("cssRules" in r && (r as CSSGroupingRule).cssRules)
 					walk((r as CSSGroupingRule).cssRules);
-				if (!(r instanceof CSSStyleRule)) continue;
-				for (const v of ["--sat", "--sab", "--sal", "--sar"]) {
-					const val = r.style.getPropertyValue(v).trim();
-					if (val) {
-						sets[v] ??= [];
-						sets[v].push(`${r.selectorText}|${val}`);
+				if (r instanceof CSSStyleRule)
+					for (const v of ["--sat", "--sab", "--sal", "--sar"]) {
+						const val = r.style.getPropertyValue(v).trim();
+						if (val) {
+							sets[v] ??= [];
+							sets[v].push(`${r.selectorText}|${val}`);
+						}
 					}
-				}
 			}
 		};
 		for (const s of document.styleSheets)

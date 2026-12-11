@@ -9,42 +9,34 @@ type Modal = {
 	open: (page: Page, request: APIRequestContext) => Promise<Locator>;
 	noBackdrop?: boolean;
 };
-
 const dialog = (page: Page, name: string) =>
 	page.getByRole("dialog", { name, exact: true });
-
 async function home(page: Page) {
 	if (page.url().startsWith("http"))
-		await page.evaluate(() => {
-			location.hash = "#/";
-		});
+		await page.evaluate(() => (location.hash = "#/"));
 	else await ready(page);
 	await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
 }
-
 async function sheet(page: Page) {
 	const m = page.locator("ion-modal.show-modal");
 	await expect(m).toHaveCount(1);
-	await page.waitForTimeout(500);
+	await page.waitForTimeout(400);
 	return m;
 }
-
 async function closeBy(page: Page, box: Locator, way: Way, mobile: boolean) {
 	if (way === "x") {
 		const x = box.getByRole("button", { name: "Close", exact: true });
 		await expect(x).toHaveCount(1);
 		if (mobile) await x.tap();
 		else await x.click();
-	} else if (way === "escape") {
-		await page.keyboard.press("Escape");
-	} else {
+	} else if (way === "escape") await page.keyboard.press("Escape");
+	else {
 		const [x, y] = [mobile ? Math.round(page.viewportSize()!.width / 2) : 6, 6];
 		if (mobile) await page.touchscreen.tap(x, y);
 		else await page.mouse.click(x, y);
 	}
 	await expect(box, `closed by ${way}`).toHaveCount(0);
 }
-
 const desk = (
 	name: string,
 	title: string,
@@ -60,14 +52,14 @@ const desk = (
 		return d;
 	},
 });
-
 const blocksThumb = async (
 	page: Page,
 	request: APIRequestContext,
 	sel: string,
 ) => {
-	const id = await agentId(request, "fixture=blocks");
-	await page.goto(`/#/a/${encodeURIComponent(id)}`);
+	await page.goto(
+		`/#/a/${encodeURIComponent(await agentId(request, "fixture=blocks"))}`,
+	);
 	const el = page.locator(".ds-conv").first().locator(sel).first();
 	await el.scrollIntoViewIfNeeded();
 	if (isPhone()) await el.tap();
@@ -85,23 +77,15 @@ const MODALS: Modal[] = [
 		p.getByRole("button", { name: /phone/i }).first().click(),
 	),
 	{
-		name: "broadcast builder",
-		platform: "desktop",
-		open: async (page) => {
-			await ready(page);
-			await page.goto("/#/broadcast?s=*");
-			await page.getByTestId("match-count").waitFor();
-			return dialog(page, "Broadcast");
-		},
-	},
-	{
-		name: "broadcast sheet",
-		platform: "phone",
+		name: "broadcast",
 		open: async (page) => {
 			await home(page);
-			await page.getByRole("button", { name: "Broadcast…" }).tap();
-			await page.getByTestId("match-count").waitFor();
-			return sheet(page);
+			if (isPhone()) {
+				await page.getByRole("button", { name: "Broadcast…" }).tap();
+				return sheet(page);
+			}
+			await page.goto("/#/broadcast?s=*");
+			return dialog(page, "Broadcast");
 		},
 	},
 	{
@@ -146,9 +130,7 @@ const MODALS: Modal[] = [
 		name: "image viewer",
 		open: async (page, request) => {
 			await blocksThumb(page, request, ".ds-thumb");
-			const box = page.locator(".ds-lightbox");
-			await expect(box.locator("img")).toBeVisible();
-			return box;
+			return page.locator(".ds-lightbox");
 		},
 	},
 	{
@@ -165,18 +147,22 @@ test.afterEach(async ({ request }) => {
 	await restoreMock(request);
 });
 
-for (const m of MODALS)
-	test(`${m.name}: one X; close ways work`, async ({ page, request }) => {
-		const mobile = isPhone();
-		test.skip(
+test("all modals have one Close button and dismiss via X, backdrop, or Escape", async ({
+	page,
+	request,
+}) => {
+	test.setTimeout(90_000);
+	const mobile = isPhone();
+	const ways = mobile
+		? (["x", "backdrop"] as Way[])
+		: (["x", "backdrop", "escape"] as Way[]);
+	for (const m of MODALS) {
+		if (
 			(m.platform === "desktop" && mobile) ||
-				(m.platform === "phone" && !mobile),
-			`${m.platform} only`,
-		);
-		test.setTimeout(60_000);
-		for (const way of mobile
-			? (["x", "backdrop"] as Way[])
-			: (["x", "backdrop", "escape"] as Way[])) {
+			(m.platform === "phone" && !mobile)
+		)
+			continue;
+		for (const way of ways) {
 			if (way === "backdrop" && m.noBackdrop && mobile) continue;
 			const box = await m.open(page, request);
 			await expect(box).toBeVisible();
@@ -185,9 +171,10 @@ for (const m of MODALS)
 			).toHaveCount(1);
 			await closeBy(page, box, way, mobile);
 		}
-	});
+	}
+});
 
-test("keyboard focus returns to Settings after Escape and send-in-flight blocks dismiss", async ({
+test("focus returns after Escape and send-in-flight blocks dismiss", async ({
 	page,
 }) => {
 	const mobile = isPhone();

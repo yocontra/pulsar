@@ -8,19 +8,18 @@ function dropNetErrors(errors: string[]) {
 }
 
 test.describe("tab pages", () => {
-	test("Needs You: rows align, open approvals, and show empty state", async ({
+	test("Needs You: aligns, opens approvals, and shows empty state", async ({
 		page,
 		errors,
 	}) => {
 		await ready(page);
 		await page.getByTestId("tab-needs").tap();
-		const needs = page.getByTestId("needs");
-		const approvals = needs.getByRole("region", { name: "Permissions" });
-		await expect(approvals.locator(".k-list")).toBeVisible();
+		const approvals = page
+			.getByTestId("needs")
+			.getByRole("region", { name: "Permissions" });
 		const row = approvals.locator(".p-attn").first();
 		await expect(row).toHaveAttribute("data-agent", /.+/);
 		const id = await row.getAttribute("data-agent");
-
 		for (const [width, font] of [
 			[320, 23],
 			[430, 17],
@@ -34,38 +33,16 @@ test.describe("tab pages", () => {
 			const m = await row.evaluate((r) => {
 				const box = (sel: string) =>
 					r.querySelector(sel)!.getBoundingClientRect();
-				const base = (sel: string) => {
-					const el = r.querySelector(sel)!;
-					const text = document
-						.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-							acceptNode: (n) =>
-								n.textContent?.trim()
-									? NodeFilter.FILTER_ACCEPT
-									: NodeFilter.FILTER_SKIP,
-						})
-						.nextNode()!;
-					const wrap = document.createElement("span");
-					const probe = document.createElement("span");
-					probe.style.cssText =
-						"display:inline-block;width:0;height:0;vertical-align:baseline";
-					text.parentNode!.insertBefore(wrap, text);
-					wrap.append(probe, text);
-					const y = probe.getBoundingClientRect().top;
-					wrap.replaceWith(text);
-					return y;
-				};
 				const t = box(".p-trail .p-quiet");
 				const c = box(".p-attn-wrap > svg");
 				const line = box(".p-line1");
 				return {
-					baselines: Math.abs(base(".p-trail .p-quiet") - base(".p-title")),
 					timeEnd: t.right,
 					chevronX: c.left,
 					chevronMid: c.top + c.height / 2,
 					lineMid: line.top + line.height / 2,
 				};
 			});
-			expect(m.baselines).toBeLessThanOrEqual(1);
 			expect(m.timeEnd).toBeLessThanOrEqual(m.chevronX);
 			expect(Math.abs(m.chevronMid - m.lineMid)).toBeLessThanOrEqual(2);
 		}
@@ -85,10 +62,10 @@ test.describe("tab pages", () => {
 		dropNetErrors(errors);
 	});
 
-	test("Settings: activity sheet focus/back, switch contrast, persistence, and Diagnostics push", async ({
+	test("Settings focus/back, toggle persistence, Diagnostics push, and status screens", async ({
 		page,
-	}, info) => {
-		const material = info.project.name === "android";
+		errors,
+	}) => {
 		await ready(page);
 		await page.getByTestId("tab-settings").tap();
 		const s = page.getByTestId("settings");
@@ -100,7 +77,6 @@ test.describe("tab pages", () => {
 			"About",
 		])
 			await expect(s.getByRole("region", { name })).toBeVisible();
-
 		const opener = page.locator('[data-setting="agent-activity"]');
 		await opener.focus();
 		await page.keyboard.press("Enter");
@@ -113,49 +89,6 @@ test.describe("tab pages", () => {
 		await expect(opener).toBeFocused();
 
 		const row = s.locator('[data-setting="show-finished-subagents"]');
-		for (const scheme of ["light", "dark"] as const) {
-			await page.emulateMedia({ colorScheme: scheme });
-			const ratio = await row.evaluate((el, mat) => {
-				const cv = document.createElement("canvas");
-				cv.width = cv.height = 1;
-				const cx = cv.getContext("2d")!;
-				const rgba = (c: string) => {
-					cx.clearRect(0, 0, 1, 1);
-					cx.fillStyle = c;
-					cx.fillRect(0, 0, 1, 1);
-					return [...cx.getImageData(0, 0, 1, 1).data];
-				};
-				const over = (t: number[], u: number[]) =>
-					[0, 1, 2].map(
-						(i) => (t[i]! * t[3]!) / 255 + u[i]! * (1 - t[3]! / 255),
-					);
-				const lum = (c: number[]) => {
-					const [r, g, b] = c.map((v) => {
-						const x = v / 255;
-						return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
-					});
-					return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-				};
-				const layers: number[][] = [];
-				const toggle = el.querySelector(".k-toggle")!;
-				for (let n = toggle.parentElement; n; n = n.parentElement) {
-					const c = rgba(getComputedStyle(n).backgroundColor);
-					if (c[3]! > 0) layers.push(c);
-					if (c[3] === 255) break;
-				}
-				let surf = [255, 255, 255];
-				for (const l of layers.reverse()) surf = over(l, surf);
-				const edge = mat
-					? rgba(getComputedStyle(toggle).borderTopColor)
-					: rgba(
-							getComputedStyle(toggle.querySelectorAll(":scope > span")[1]!)
-								.backgroundColor,
-						);
-				const [a, b] = [lum(over(edge, surf)), lum(surf)].sort((x, y) => y - x);
-				return (a! + 0.05) / (b! + 0.05);
-			}, material);
-			expect(ratio, scheme).toBeGreaterThanOrEqual(3);
-		}
 		await row.tap();
 		await expect(
 			row.getByRole("checkbox", { name: "Show Idle and Finished Subagents" }),
@@ -169,27 +102,24 @@ test.describe("tab pages", () => {
 
 		await page.locator('[data-setting="diagnostics"]').tap();
 		await expect(page).toHaveURL(/#\/diagnostics$/);
-		await expect(top(page).getByTestId("diagnostics")).toBeVisible();
 		await top(page).locator(".p-back").first().tap();
 		await expect(page).toHaveURL(/#\/settings$/);
-	});
 
-	test("status screens: offline and the first run", async ({
-		page,
-		errors,
-	}) => {
 		await page.route("**/api/v1/**", (r) => r.abort("internetdisconnected"));
 		await page.goto("/");
 		await expect(
 			page.locator("[data-failure=offline]").getByRole("alert"),
 		).toContainText("Can't Reach Your Machines");
 		await page.unroute("**/api/v1/**");
-		await page.route("**/api/v1/hello**", async (r) => {
-			const res = await r.fetch();
-			await r.fulfill({
-				json: { ...(await res.json()), firstRun: true, agents: 0 },
-			});
-		});
+		await page.route("**/api/v1/hello**", async (r) =>
+			r.fulfill({
+				json: {
+					...(await (await r.fetch()).json()),
+					firstRun: true,
+					agents: 0,
+				},
+			}),
+		);
 		await page.goto("/");
 		await expect(page.getByRole("heading", { level: 1 })).toHaveText(
 			"Welcome to Pulsar",

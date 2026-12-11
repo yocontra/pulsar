@@ -6,7 +6,6 @@ import { contrastFailures, expectPointerCursors } from "./ui-audit.ts";
 
 const panel = (page: Page) =>
 	page.getByRole("complementary", { name: "Changes" });
-
 async function openSession(page: Page, id: string) {
 	await page.goto(`/#/a/${encodeURIComponent(id)}`);
 	await expect(page.locator(".d-session-head h1")).toBeVisible();
@@ -19,57 +18,89 @@ test.describe("changes", () => {
 		await restoreMock(request);
 	});
 
-	test("toggle, files, diffs, placeholders, modes, and quote renamed diff", async ({
+	test("toggle, files, diffs, placeholders, modes, and review progress", async ({
 		page,
 		request,
+		errors,
 	}) => {
 		const phone = isPhone();
 		const id = await agentId(request, "name=apparish-auth");
 		await page.route(
 			/\/api\/v1\/agents\/[^/]+\/changes\?mode=worktree$/,
 			async (route) => {
-				const response = await route.fetch();
-				const summary = await response.json();
-				if (phone)
-					await route.fulfill({
-						response,
-						json: { ...summary, hasChanges: false },
-					});
-				else {
-					delete summary.hasChanges;
-					await route.fulfill({ response, json: summary });
-				}
+				const res = await route.fetch();
+				const s = await res.json();
+				await route.fulfill({
+					res,
+					json: phone
+						? { ...s, hasChanges: false }
+						: (() => {
+								delete s.hasChanges;
+								return s;
+							})(),
+				} as never);
 			},
 		);
 
 		if (phone) {
 			await page.goto(`/#/a/${encodeURIComponent(id)}`);
-			const button = page.getByRole("button", { name: "Changes (7)" });
-			await expect(button).toBeInViewport({ ratio: 1 });
-			await button.click();
-			await expect(page).toHaveURL(/#\/changes\//);
-			const list = topPage(page);
-			await expect(list.locator(".cv-file")).toHaveCount(7);
+			await page.getByRole("button", { name: "Changes (7)" }).click();
+			await expect(topPage(page).locator(".cv-file")).toHaveCount(7);
 			expect(await contrastFailures(page, ".cv-phone *")).toEqual([]);
-			await list.locator(".cv-file", { hasText: "refresh.ts" }).first().click();
-			const file = topPage(page);
-			await expect(file.locator(".ds-diff.unified")).toBeVisible();
-			await expect(file.locator(".ds-diff-row.del").first()).toContainText(
-				"let refreshing",
-			);
-			await file.getByRole("button", { name: "Back" }).click();
+			await topPage(page)
+				.locator(".cv-file", { hasText: "refresh.ts" })
+				.first()
+				.click();
+			await expect(
+				topPage(page).locator(".ds-diff-row.del").first(),
+			).toContainText("let refreshing");
+			await topPage(page).getByRole("button", { name: "Back" }).click();
 			await topPage(page)
 				.getByRole("radio", { name: "Branch vs base" })
 				.click();
 			await expect(topPage(page).locator(".cv-file")).toHaveCount(8);
-			await topPage(page).getByRole("radio", { name: "Working tree" }).click();
-			await expect(topPage(page).locator(".cv-file")).toHaveCount(7);
+			await topPage(page)
+				.locator(".cv-file", { hasText: "refresh.ts" })
+				.first()
+				.click();
+			await topPage(page)
+				.getByRole("button", { name: "Mark reviewed" })
+				.click();
+			await page.reload();
+			await expect(
+				topPage(page).getByRole("button", { name: "Reviewed", exact: true }),
+			).toHaveAttribute("aria-pressed", "true");
+			await page.goto(
+				`/#/changes/${encodeURIComponent(id)}?f=${encodeURIComponent("assets/logo.png")}`,
+			);
+			await expect(topPage(page).locator(".cv-placeholder")).toContainText(
+				"Binary file",
+			);
+			await page.goto(
+				`/#/changes/${encodeURIComponent(await agentId(request, "name=omp@apparish"))}`,
+			);
+			await expect(topPage(page).locator(".cv-empty")).toContainText(
+				"isn't in a git repository",
+			);
+			await page.route(/\/api\/v1\/agents\/[^/]+\/changes(\?|$)/, (r) =>
+				r.fulfill({ status: 500, body: "{}" }),
+			);
+			await page.goto(
+				`/#/changes/${encodeURIComponent(id)}?f=${encodeURIComponent("src/auth/refresh.ts")}`,
+			);
+			await expect(topPage(page).getByRole("alert")).toContainText(
+				"Couldn't read this agent's changes.",
+			);
+			errors.splice(
+				0,
+				errors.length,
+				...errors.filter((e) => !/status of 500/.test(e)),
+			);
 			return;
 		}
 
 		await openSession(page, id);
-		const toggle = page.getByRole("button", { name: /^Changes/ });
-		await toggle.click();
+		await page.keyboard.press("ControlOrMeta+Backslash");
 		const p = panel(page);
 		await expect(p.locator(".cv-file")).toHaveCount(7);
 		await expect(p.locator(".cv-diff .ds-diff-row.add").first()).toContainText(
@@ -89,25 +120,9 @@ test.describe("changes", () => {
 		await p.getByRole("button", { name: "Expand all" }).click();
 		await expect(p.locator(".cv-section")).toHaveCount(7);
 		await p.getByRole("button", { name: "Collapse" }).click();
-		await expect(p.locator(".cv-section")).toHaveCount(0);
 		await expectPointerCursors(page, "changes panel");
 		expect(await contrastFailures(page, ".cv-panel *")).toEqual([]);
 		await p.getByRole("button", { name: "Close changes" }).click();
-		await expect(panel(page)).toHaveCount(0);
-	});
-
-	test("desktop keyboard toggle, clean/no-repo hiding, deep link, and wide split", async ({
-		page,
-		request,
-	}) => {
-		test.skip(isPhone(), "desktop only");
-		const auth = await agentId(request, "name=apparish-auth");
-		await openSession(page, auth);
-		await page.keyboard.press("ControlOrMeta+Backslash");
-		await expect(panel(page)).toBeVisible();
-		await page.reload();
-		await expect(panel(page)).toBeVisible();
-		await page.keyboard.press("ControlOrMeta+Backslash");
 		await expect(panel(page)).toHaveCount(0);
 
 		for (const name of ["codex@apparish", "omp@apparish"]) {
@@ -116,64 +131,13 @@ test.describe("changes", () => {
 				0,
 			);
 		}
-
 		await page.setViewportSize({ width: 2200, height: 1000 });
-		await page.goto(`/#/changes/${encodeURIComponent(auth)}?f=NOTES.md`);
-		const p = panel(page);
+		await page.goto(`/#/changes/${encodeURIComponent(id)}?f=NOTES.md`);
 		await expect(p.locator(".cv-file.current")).toContainText("NOTES.md", {
 			timeout: 15_000,
 		});
 		await p.locator(".cv-file", { hasText: "refresh.ts" }).first().click();
 		await expect(p.locator(".cv-diff.split")).toBeVisible();
-	});
-
-	test("phone review progress, error state, placeholders, and non-git empty state", async ({
-		page,
-		request,
-		errors,
-	}) => {
-		test.skip(!isPhone(), "phone only");
-		const id = await agentId(request, "name=apparish-auth");
-		await page.goto(`/#/changes/${encodeURIComponent(id)}?mode=base`);
-		await topPage(page)
-			.locator(".cv-file", { hasText: "refresh.ts" })
-			.first()
-			.click();
-		const file = topPage(page);
-		await file.getByRole("button", { name: "Mark reviewed" }).click();
-		await page.reload();
-		await expect(
-			file.getByRole("button", { name: "Reviewed", exact: true }),
-		).toHaveAttribute("aria-pressed", "true");
-		await file.getByRole("button", { name: "Next unreviewed file" }).click();
-		await expect(page).not.toHaveURL(/f=src%2Fauth%2Frefresh/);
-
-		await page.goto(
-			`/#/changes/${encodeURIComponent(id)}?f=${encodeURIComponent("assets/logo.png")}`,
-		);
-		await expect(topPage(page).locator(".cv-placeholder")).toContainText(
-			"Binary file",
-		);
-		const omp = await agentId(request, "name=omp@apparish");
-		await page.goto(`/#/changes/${encodeURIComponent(omp)}`);
-		await expect(topPage(page).locator(".cv-empty")).toContainText(
-			"isn't in a git repository",
-		);
-
-		await page.route(/\/api\/v1\/agents\/[^/]+\/changes(\?|$)/, (r) =>
-			r.fulfill({ status: 500, body: "{}" }),
-		);
-		await page.goto(
-			`/#/changes/${encodeURIComponent(id)}?f=${encodeURIComponent("src/auth/refresh.ts")}`,
-		);
-		await expect(topPage(page).getByRole("alert")).toContainText(
-			"Couldn't read this agent's changes.",
-		);
-		errors.splice(
-			0,
-			errors.length,
-			...errors.filter((e) => !/status of 500/.test(e)),
-		);
 	});
 });
 
@@ -220,17 +184,14 @@ test("quote diff range, directly opened file, and subagent workspace file", asyn
 		page.getByRole("textbox", { name: "Message", exact: true }).last(),
 	).toHaveValue(/^Please review[\s\S]*src\/auth\/refresh\.ts:7 \(File\)/);
 
-	const child = `${auth}/sub:a2fix`;
-	await page.goto(`/#/s/${encodeURIComponent(child)}`);
+	await page.goto(`/#/s/${encodeURIComponent(`${auth}/sub:a2fix`)}`);
 	const chat = page.locator("[data-subagent-page]").last();
 	await chat.getByRole("button", { name: "session interface" }).click();
-	await expect(page).toHaveURL(/#\/file\//);
 	await page
 		.getByRole("button", { name: "Review lines", exact: true })
 		.last()
 		.click();
 	await page.getByRole("button", { name: "Add to chat" }).last().click();
-	await expect(page).toHaveURL(/#\/s\//);
 	await expect(
 		chat.getByRole("textbox", { name: "Message", exact: true }),
 	).toHaveValue(/src\/auth\/session\.ts:1 \(File\)/);

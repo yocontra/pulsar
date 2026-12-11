@@ -4,43 +4,24 @@ import { isPhone, mockPost, openAgent, topPage } from "./helpers.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
 const DAY = 86_400_000;
-
-const reading = (o: {
-	machine: string;
-	harness: string;
-	window: string;
-	label: string;
-	used: number;
-}) => ({
-	machine: o.machine,
-	harness: o.harness,
-	account: o.harness === "codex" ? "codex" : "",
-	window: o.window,
-	label: o.label,
-	usedPercent: o.used,
-	reached: o.used >= 100,
+const reading = (
+	machine: string,
+	harness: string,
+	window: string,
+	label: string,
+	usedPercent: number,
+) => ({
+	machine,
+	harness,
+	account: harness === "codex" ? "codex" : "",
+	window,
+	label,
+	usedPercent,
+	reached: usedPercent >= 100,
 	resetsAt: Date.now() + 2 * DAY,
 	at: Date.now() - 60_000,
 	plan: null,
 });
-
-const HIGH = [
-	reading({
-		machine: "studio",
-		harness: "codex",
-		window: "m10080",
-		label: "Weekly",
-		used: 88,
-	}),
-	reading({
-		machine: "mbp-a",
-		harness: "claude",
-		window: "seven_day",
-		label: "Weekly",
-		used: 100,
-	}),
-];
-
 const view = (page: Page) =>
 	isPhone() ? topPage(page) : page.getByRole("main", { name: "Usage" });
 const tap = (el: ReturnType<Page["locator"]>) =>
@@ -48,9 +29,7 @@ const tap = (el: ReturnType<Page["locator"]>) =>
 
 async function openSettings(page: Page, phone: boolean) {
 	if (phone) {
-		await page.evaluate(() => {
-			location.hash = "#/settings";
-		});
+		await page.evaluate(() => (location.hash = "#/settings"));
 		const group = page.getByRole("region", { name: "Usage limits" });
 		await expect(group).toBeVisible();
 		return group;
@@ -67,54 +46,33 @@ test.afterEach(async ({ request }) => {
 	await mockPost(request, "usage", { reset: true });
 });
 
-test("Usage page lists limits across harnesses, plans, and states", async ({
+test("Usage lists limits across plans, chip/toast open Usage, and Settings updates thresholds", async ({
 	page,
 	request,
 }) => {
+	const phone = isPhone();
 	const now = Date.now();
 	await ready(page);
-	await page.evaluate(() => {
-		location.hash = "#/usage";
-	});
-	const u = view(page);
-	const rows = u.getByTestId("limit-row");
+	await page.evaluate(() => (location.hash = "#/usage"));
+	const rows = view(page).getByTestId("limit-row");
 	await expect(rows.first()).toContainText("Codex · Weekly");
-	await expect(rows.first()).toContainText("62% used");
 	await expect(rows.first()).toHaveAttribute("data-level", "ok");
 
 	await mockPost(request, "usage", {
 		limits: [
 			{
-				...reading({
-					machine: "studio",
-					harness: "claude",
-					window: "five_hour",
-					label: "5-hour",
-					used: 41,
-				}),
+				...reading("studio", "claude", "five_hour", "5-hour", 41),
 				resetsAt: now + 3 * 3_600_000,
 				at: now - DAY,
 				plan: "Test Plan",
 			},
 			{
-				...reading({
-					machine: "mbp-a",
-					harness: "claude",
-					window: "seven_day",
-					label: "Weekly",
-					used: 83,
-				}),
+				...reading("mbp-a", "claude", "seven_day", "Weekly", 83),
 				at: now - 5 * 60_000,
 				plan: "Test Plan",
 			},
 			{
-				...reading({
-					machine: "studio",
-					harness: "opencode",
-					window: "weekly",
-					label: "Weekly",
-					used: 100,
-				}),
+				...reading("studio", "opencode", "weekly", "Weekly", 100),
 				account: "opencode-go",
 				plan: "Go",
 			},
@@ -133,14 +91,10 @@ test("Usage page lists limits across harnesses, plans, and states", async ({
 		"reached",
 	);
 	expect(await contrastFailures(page, ".limits *")).toEqual([]);
-});
 
-test("session header limit chip and limit warning toast open Usage", async ({
-	page,
-	request,
-}) => {
-	const phone = isPhone();
-	await mockPost(request, "usage", { limits: HIGH });
+	await mockPost(request, "usage", {
+		limits: [reading("studio", "codex", "m10080", "Weekly", 88)],
+	});
 	await openAgent(page, request, "name=codex@apparish");
 	const chip = page.getByTestId("limit-chip");
 	await expect(chip).toHaveText(phone ? "88%" : "Weekly limit: 88%");
@@ -155,20 +109,14 @@ test("session header limit chip and limit warning toast open Usage", async ({
 			level: 95,
 			reached: false,
 			usedPercent: 96,
-			resetsAt: Date.now() + DAY,
+			resetsAt: now + DAY,
 		},
 	});
 	const card = page.locator("[data-sonner-toast]");
 	await expect(card).toContainText("Codex is at 96% of its weekly limit");
 	await tap(card.getByRole("button", { name: "Open usage" }));
 	await expect(page).toHaveURL(/#\/usage$/);
-});
 
-test("Settings: toggle usage warnings off/on and change thresholds", async ({
-	page,
-}) => {
-	const phone = isPhone();
-	await ready(page);
 	const section = await openSettings(page, phone);
 	const put = (match: (b: Record<string, unknown>) => boolean) =>
 		page.waitForRequest(

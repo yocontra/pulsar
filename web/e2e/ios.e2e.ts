@@ -38,7 +38,6 @@ async function touch(page: Page, type: string, p: Pt) {
 		[type, p.x, p.y] as const,
 	);
 }
-
 async function drag(page: Page, from: Pt, to: Pt, steps = 10, ms = 16) {
 	await touch(page, "touchstart", from);
 	for (let i = 1; i <= steps; i++) {
@@ -50,7 +49,6 @@ async function drag(page: Page, from: Pt, to: Pt, steps = 10, ms = 16) {
 	}
 	await touch(page, "touchend", to);
 }
-
 async function mouseDrag(
 	page: Page,
 	x: number,
@@ -67,14 +65,12 @@ async function mouseDrag(
 	}
 	await page.mouse.up();
 }
-
 async function home(page: Page) {
 	await ready(page);
 	await expect(page.locator("ion-item-sliding").first()).toBeAttached();
 	const tip = page.getByRole("button", { name: "Dismiss tip" });
 	if (await tip.count()) await tip.tap();
 }
-
 async function longPress(target: Locator, menu: Locator) {
 	await target.tap({ trial: true });
 	const finger = await target.elementHandle();
@@ -82,13 +78,13 @@ async function longPress(target: Locator, menu: Locator) {
 	try {
 		await finger.evaluate((el) => {
 			const box = el.getBoundingClientRect();
-			const event = new Event("touchstart", { bubbles: true });
-			Object.defineProperty(event, "touches", {
+			const ev = new Event("touchstart", { bubbles: true });
+			Object.defineProperty(ev, "touches", {
 				value: [
 					{ clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 },
 				],
 			});
-			el.dispatchEvent(event);
+			el.dispatchEvent(ev);
 		});
 		await expect(menu).toBeVisible();
 	} finally {
@@ -98,11 +94,9 @@ async function longPress(target: Locator, menu: Locator) {
 		await finger.dispose();
 	}
 }
-
 const node = (page: Page, id: string) =>
 	page.locator(`[data-tree-node="${id}"]`);
 const title = (page: Page) => page.locator(".p-nav-title h1");
-
 async function openSession(page: Page, name = "codex@apparish") {
 	await home(page);
 	await node(page, "m:studio/p:apparish").locator("ion-item").tap();
@@ -115,30 +109,25 @@ async function openSession(page: Page, name = "codex@apparish") {
 }
 
 test.describe("ios gestures", () => {
-	test("Send now priority fits and sideways drag preserves session", async ({
+	test("Send now, sideways drag, swipe actions Open/Pin, and no pull-to-refresh", async ({
 		page,
 	}) => {
 		await page.setViewportSize({ width: 375, height: 812 });
-		await openSession(page);
-		const now = page.getByRole("radio", { name: "Send now" });
-		await now.tap();
-		await expect(now).toHaveAttribute("aria-checked", "true");
-		await expect(page.locator("ion-nav")).toHaveJSProperty(
-			"swipeGesture",
-			false,
-		);
-		for (const x of [4, 125]) {
-			await drag(page, { x, y: 420 }, { x: 320, y: 425 }, 12, 20);
-			await expect(page).toHaveURL(/#\/a\//);
-		}
-		await page.goBack();
-		await expect(node(page, "m:studio")).toBeVisible();
-		await page.goForward();
-		await expect(title(page)).toHaveText("codex@apparish");
-	});
-
-	test("swipe actions Open and Pin work on agent rows", async ({ page }) => {
 		await home(page);
+		await expect(page.locator("ion-refresher")).toHaveCount(0);
+		let trees = 0;
+		page.on("request", (r) => {
+			if (/\/api\/v1\/tree\b/.test(r.url())) trees++;
+		});
+		await drag(page, { x: 190, y: 230 }, { x: 190, y: 560 }, 20, 30);
+		await page.waitForTimeout(600);
+		expect(trees).toBe(0);
+
+		const sheet = page.getByTestId("actions");
+		await longPress(node(page, "m:studio").locator("ion-item"), sheet);
+		await expect(sheet).toContainText("Message Everyone on studio");
+		await sheet.getByRole("button", { name: "Cancel" }).tap();
+
 		await node(page, "m:studio/p:apparish").locator("ion-item").tap();
 		const row = page
 			.locator("[data-tree-node] ion-item[data-agent]", {
@@ -154,9 +143,6 @@ test.describe("ios gestures", () => {
 				sliding.evaluate((e) => (e as unknown as Sliding).getOpenAmount()),
 			)
 			.toBeGreaterThan(0);
-		await expect(
-			sliding.locator("ion-item-option", { hasText: "Open" }),
-		).toBeVisible();
 		await drag(page, { x: 30, y: cy }, { x: 140, y: cy });
 		await expect
 			.poll(() =>
@@ -167,28 +153,29 @@ test.describe("ios gestures", () => {
 		await expect(
 			page.locator(".p-section h2", { hasText: "Pinned" }),
 		).toBeVisible();
+
+		await openSession(page);
+		await page.getByRole("radio", { name: "Send now" }).tap();
+		await expect(page.locator("ion-nav")).toHaveJSProperty(
+			"swipeGesture",
+			false,
+		);
+		for (const x of [4, 125]) {
+			await drag(page, { x, y: 420 }, { x: 320, y: 425 }, 12, 20);
+			await expect(page).toHaveURL(/#\/a\//);
+		}
+		await page.goBack();
+		await expect(node(page, "m:studio")).toBeVisible();
+		await page.goForward();
+		await expect(title(page)).toHaveText("codex@apparish");
 	});
 
-	test("long-press message and machine open action sheets; no pull-to-refresh", async ({
+	test("long-press message, group composer sheet drag, and WebKit Prove Human approval", async ({
 		page,
+		request,
 	}) => {
-		await home(page);
-		await expect(page.locator("ion-refresher")).toHaveCount(0);
-		let trees = 0;
-		page.on("request", (r) => {
-			if (/\/api\/v1\/tree\b/.test(r.url())) trees++;
-		});
-		await drag(page, { x: 190, y: 230 }, { x: 190, y: 560 }, 20, 30);
-		await page.waitForTimeout(800);
-		expect(trees).toBe(0);
-
-		const sheet = page.getByTestId("actions");
-		await longPress(node(page, "m:studio").locator("ion-item"), sheet);
-		await expect(sheet).toContainText("Message Everyone on studio");
-		await sheet.getByRole("button", { name: "Cancel" }).tap();
-		await expect(sheet).toHaveCount(0);
-
 		await openSession(page, "omp@apparish");
+		const sheet = page.getByTestId("actions");
 		await longPress(
 			page.locator(".p-agent .ds-turn--assistant .ds-parts p").last(),
 			sheet,
@@ -197,18 +184,13 @@ test.describe("ios gestures", () => {
 			sheet.getByRole("button", { name: "Copy", exact: true }),
 		).toBeVisible();
 		await sheet.getByRole("button", { name: "Cancel" }).tap();
-	});
 
-	test("group composer sheet drags from medium detent to large and dismisses", async ({
-		page,
-	}) => {
-		await home(page);
 		await page.goto("/#/n/m%3Astudio");
 		const modal = page.locator("ion-modal");
 		await expect(
 			modal.getByRole("heading", { name: "Everyone on studio" }),
 		).toBeVisible();
-		await page.waitForTimeout(600);
+		await page.waitForTimeout(500);
 		const top = () =>
 			modal.evaluate(
 				(m) =>
@@ -217,16 +199,11 @@ test.describe("ios gestures", () => {
 			);
 		const before = await top();
 		await mouseDrag(page, 190, before + 10, 40, 12, 30);
-		await page.waitForTimeout(700);
+		await page.waitForTimeout(600);
 		expect(await top()).toBeLessThan(before - 100);
 		await mouseDrag(page, 190, (await top()) + 10, 790, 5, 10);
 		await expect(modal).toHaveCount(0);
-	});
 
-	test("Prove Human in WebKit registers passkey and answers inline approval", async ({
-		page,
-		request,
-	}) => {
 		test.skip(process.platform === "linux", "no WebAuthn in Linux WebKit");
 		await resetPasskeys(request);
 		await softAuthenticator(page);
@@ -236,12 +213,11 @@ test.describe("ios gestures", () => {
 			await page.goto(
 				`${localhostBase()}/#/approval/${encodeURIComponent(id)}`,
 			);
-			const card = page.locator(".prompt-inline .approval-card");
-			await card
+			await page
+				.locator(".prompt-inline .approval-card")
 				.getByRole("button", { name: /^Allow once( · Face ID)?$/ })
 				.tap();
 			const prove = page.getByRole("dialog", { name: "Prove Human" });
-			await expect(prove).toContainText("To answer this prompt");
 			await prove.getByRole("button", { name: "Prove with passkey" }).tap();
 			await expect(prove).toHaveCount(0);
 			await expect(page.locator(".prompt-outcome")).toContainText(

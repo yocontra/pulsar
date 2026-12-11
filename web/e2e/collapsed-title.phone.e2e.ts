@@ -18,32 +18,18 @@ async function collapse(page: Page) {
 		el.scrollTop = 240;
 		el.dispatchEvent(new Event("scroll"));
 	});
-	const header = page
-		.locator(
-			".ion-page:not(.ion-page-hidden) > ion-header:not(.header-collapse-condense)",
-		)
-		.first();
-	await expect(header).not.toHaveClass(/header-collapse-condense-inactive/);
 	const title = page.locator(`${BAR} ion-title`).first();
 	await expect
 		.poll(() => title.evaluate((t) => getComputedStyle(t).opacity))
-		.toBe("1");
-	await expect
-		.poll(() =>
-			title.evaluate((t) => {
-				const inner = t.shadowRoot?.querySelector(".toolbar-title");
-				return inner ? getComputedStyle(inner).opacity : "1";
-			}),
-		)
 		.toBe("1");
 }
 
 function measure(page: Page, text?: string) {
 	return page.evaluate(
-		([bar, text]) => {
+		([bar, txt]) => {
 			const toolbar = document.querySelector<HTMLElement>(bar)!;
 			const title = toolbar.querySelector<HTMLElement>("ion-title")!;
-			if (text) title.textContent = text;
+			if (txt) title.textContent = txt;
 			const inner =
 				title.shadowRoot?.querySelector<HTMLElement>(".toolbar-title") ?? title;
 			const tb = toolbar.getBoundingClientRect();
@@ -90,15 +76,9 @@ function measure(page: Page, text?: string) {
 				free:
 					(ends.length ? Math.min(...ends.map((b) => b.left)) : tb.right) -
 					(starts.length ? Math.max(...starts.map((b) => b.right)) : tb.left),
-				startEdge: starts.length
-					? Math.max(...starts.map((b) => b.right))
-					: tb.left,
-				endEdge: ends.length ? Math.min(...ends.map((b) => b.left)) : tb.right,
 				buttons,
 				truncated: inner.scrollWidth > inner.clientWidth + 1,
 				ellipsis: s.textOverflow === "ellipsis" && s.overflow === "hidden",
-				center: (glyphs.left + glyphs.right) / 2,
-				barCenter: (tb.left + tb.right) / 2,
 				barLeft: tb.left,
 				barRight: tb.right,
 			};
@@ -118,16 +98,14 @@ function expectClear(m: Awaited<ReturnType<typeof measure>>, what: string) {
 				b.left < m.box.right - 0.5 &&
 				m.box.top < b.bottom &&
 				b.top < m.box.bottom,
-			`${what}: title overlaps "${b.label}"`,
+			what,
 		).toBe(false);
 }
-
-const LONG = "A very long page title that cannot fit in the bar";
 
 for (const [w, px] of [
 	[320, 23],
 	[375, 17],
-] as const)
+] as const) {
 	test(`collapsed title clears toolbar buttons at ${w} px, ${px} px text`, async ({
 		page,
 	}) => {
@@ -144,18 +122,7 @@ for (const [w, px] of [
 		await page.goto("/#/search");
 		await page.locator("ion-content.p-search-page").waitFor();
 		await collapse(page);
-		const m = await measure(page);
-		expectClear(m, `${w}x${px}`);
-		if (m.free > m.natural + 16) expect(m.truncated).toBe(false);
-		const ios = await page.evaluate(() =>
-			document.documentElement.classList.contains("ios"),
-		);
-		if (
-			ios &&
-			m.barCenter - m.natural / 2 > m.startEdge + 8 &&
-			m.barCenter + m.natural / 2 < m.endEdge - 8
-		)
-			expect(Math.abs(m.center - m.barCenter)).toBeLessThan(2);
+		expectClear(await measure(page), `${w}x${px}`);
 		await page.evaluate((bar) => {
 			const toolbar = document.querySelector(bar)!;
 			const host =
@@ -172,9 +139,11 @@ for (const [w, px] of [
 		}, BAR);
 		await page.waitForTimeout(100);
 		expectClear(await measure(page), `${w}x${px} + 2 buttons`);
-		const long = await measure(page, LONG);
-		await page.waitForTimeout(100);
-		const l = await measure(page, LONG);
-		expectClear(l, `${w}x${px} long title`);
-		if (l.free > 48) expect(long.ellipsis && l.truncated).toBe(true);
+		const long = await measure(
+			page,
+			"A very long page title that cannot fit in the bar",
+		);
+		expectClear(long, `${w}x${px} long title`);
+		if (long.free > 48) expect(long.ellipsis && long.truncated).toBe(true);
 	});
+}

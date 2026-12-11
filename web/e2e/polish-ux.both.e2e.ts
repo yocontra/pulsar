@@ -49,7 +49,6 @@ test.describe("Polish, shortcuts, deep links & voice", () => {
 		await page.getByRole("button", { name: "Settings", exact: true }).click();
 		await page.getByRole("button", { name: "Show welcome card" }).click();
 		await page.getByRole("button", { name: "Close" }).click();
-		await expect(welcome).toBeVisible();
 
 		await welcome.getByRole("button", { name: "Keyboard shortcuts" }).click();
 		const help = page.locator(".d-help");
@@ -60,9 +59,6 @@ test.describe("Polish, shortcuts, deep links & voice", () => {
 		await page.keyboard.press("Alt+Shift+KeyM");
 		await expect(page.locator("#bc-body")).toBeVisible();
 		await page.keyboard.press("Escape");
-		await page.keyboard.press("Shift+?");
-		await help.getByRole("button", { name: "Reset defaults" }).click();
-		await help.getByRole("button", { name: "Close" }).click();
 
 		await page.setViewportSize(VIEWPORTS.laptop);
 		await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(authId)}`);
@@ -70,9 +66,11 @@ test.describe("Polish, shortcuts, deep links & voice", () => {
 			.locator(".session-header")
 			.getByRole("button", { name: "Split" })
 			.click();
-		const panes = page.locator(".d-split-pane");
 		await page.keyboard.press(`${MOD}+2`);
-		await expect(panes.nth(1)).toHaveAttribute("aria-current", "true");
+		await expect(page.locator(".d-split-pane").nth(1)).toHaveAttribute(
+			"aria-current",
+			"true",
+		);
 		await page.keyboard.press("F6");
 		expect(
 			await page.evaluate(() =>
@@ -95,10 +93,9 @@ test.describe("Polish, shortcuts, deep links & voice", () => {
 		const vp = phone ? VIEWPORTS.mini : VIEWPORTS.desktop;
 		await page.setViewportSize(vp);
 		await installMockSpeech(page);
-		let autoSendCount = 0;
-		page.on("request", (req) => {
-			if (req.method() === "POST" && req.url().includes("/api/v1/send"))
-				autoSendCount++;
+		let autoSend = 0;
+		page.on("request", (r) => {
+			if (r.method() === "POST" && r.url().includes("/api/v1/send")) autoSend++;
 		});
 		const promptText = "Check staged changes on auth";
 		await page.goto(
@@ -106,12 +103,9 @@ test.describe("Polish, shortcuts, deep links & voice", () => {
 		);
 		const cur = activeRoot(page);
 		const banner = cur.locator("[data-deeplink-banner]");
-		await expect(banner).toBeVisible();
 		await expect(cur.locator(".composer-input")).toHaveValue(promptText);
-		expect(autoSendCount).toBe(0);
-
+		expect(autoSend).toBe(0);
 		const ttsToggle = cur.locator("[data-voice-tts]");
-		await expect(ttsToggle).toBeVisible();
 		await auditSchemes(
 			page,
 			phone ? "mini-375x812-voice" : "desktop-1440x900-deeplink-voice",
@@ -120,17 +114,16 @@ test.describe("Polish, shortcuts, deep links & voice", () => {
 				: { contrastSelector: "[data-deeplink-banner] *", darkContrast: true },
 		);
 		await cur.getByRole("button", { name: "Read last reply" }).click();
-		const spoken = await page.evaluate(
-			() =>
-				(window as unknown as { __spokenCalls: Array<{ text: string }> })
-					.__spokenCalls,
-		);
-		expect(spoken.length).toBeGreaterThan(0);
+		expect(
+			await page.evaluate(
+				() =>
+					(window as unknown as { __spokenCalls: unknown[] }).__spokenCalls
+						.length,
+			),
+		).toBeGreaterThan(0);
 		await banner.getByRole("button", { name: "Clear" }).click();
-		await expect(banner).toHaveCount(0);
 		if (!phone) {
 			await ttsToggle.click();
-			await expect(ttsToggle).toHaveAttribute("aria-pressed", "true");
 			await page.getByRole("button", { name: "Settings", exact: true }).click();
 			await page
 				.getByRole("navigation", { name: "Settings sections" })

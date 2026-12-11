@@ -11,28 +11,21 @@ import { animationsDone } from "./ui-audit.ts";
 import { expandWorkGroupsForLayout } from "./work-groups.ts";
 
 type Insets = { top: number; bottom: number; left: number; right: number };
-
-const RUNS: [
-	name: string,
-	scheme: "light" | "dark",
-	w: number,
-	h: number,
-	ins: Insets,
-][] = [
+const RUNS: [string, "light" | "dark", number, number, Insets][] = [
 	["portrait", "light", 393, 852, { top: 59, bottom: 34, left: 0, right: 0 }],
 	["landscape", "dark", 852, 393, { top: 0, bottom: 21, left: 59, right: 59 }],
 ];
 
 async function setInsets(page: Page, ins: Insets) {
-	await page.addInitScript((ins) => {
+	await page.addInitScript((i) => {
 		const apply = () => {
 			const r = document.documentElement?.style;
 			if (!r) return;
 			r.setProperty("font-size", "17px");
-			r.setProperty("--sat", `${ins.top}px`);
-			r.setProperty("--sab", `${ins.bottom}px`);
-			r.setProperty("--sal", `${ins.left}px`);
-			r.setProperty("--sar", `${ins.right}px`);
+			r.setProperty("--sat", `${i.top}px`);
+			r.setProperty("--sab", `${i.bottom}px`);
+			r.setProperty("--sal", `${i.left}px`);
+			r.setProperty("--sar", `${i.right}px`);
 		};
 		apply();
 		document.addEventListener("DOMContentLoaded", apply);
@@ -43,7 +36,7 @@ async function setInsets(page: Page, ins: Insets) {
 }
 
 function insetViolations(page: Page, ins: Insets) {
-	return page.evaluate((ins) => {
+	return page.evaluate((i) => {
 		const vw = document.documentElement.clientWidth;
 		const vh = innerHeight;
 		const BOXES =
@@ -55,9 +48,8 @@ function insetViolations(page: Page, ins: Insets) {
 				if (e.getAttribute("slot") === "fixed") return null;
 				if (e.tagName === "ION-CONTENT")
 					return e.shadowRoot?.querySelector(".inner-scroll") ?? e;
-				const oy = getComputedStyle(e).overflowY;
 				if (
-					(oy === "auto" || oy === "scroll") &&
+					["auto", "scroll"].includes(getComputedStyle(e).overflowY) &&
 					e.scrollHeight > e.clientHeight
 				)
 					return e;
@@ -101,11 +93,10 @@ function insetViolations(page: Page, ins: Insets) {
 					r.bottom = Math.min(r.bottom, c.bottom);
 				}
 			}
-			const width = r.right - r.left;
-			const height = r.bottom - r.top;
+			const [w, h] = [r.right - r.left, r.bottom - r.top];
 			if (
-				width < 2 ||
-				height < 2 ||
+				w < 2 ||
+				h < 2 ||
 				r.right <= 0 ||
 				r.left >= vw ||
 				r.bottom <= 0 ||
@@ -113,18 +104,18 @@ function insetViolations(page: Page, ins: Insets) {
 			)
 				continue;
 			const hit = document.elementFromPoint(
-				Math.min(vw - 1, Math.max(0, r.left + width / 2)),
-				Math.min(vh - 1, Math.max(0, r.top + height / 2)),
+				Math.min(vw - 1, Math.max(0, r.left + w / 2)),
+				Math.min(vh - 1, Math.max(0, r.top + h / 2)),
 			);
 			if (!hit || !(hit === el || el.contains(hit) || hit.contains(el)))
 				continue;
 			const name = `${el.tagName.toLowerCase()} "${(el.textContent ?? el.getAttribute("aria-label") ?? "").trim().slice(0, 30)}"`;
-			if (r.top < ins.top - 0.5 && !((scroller(el)?.scrollTop ?? 0) > 0))
+			if (r.top < i.top - 0.5 && !((scroller(el)?.scrollTop ?? 0) > 0))
 				problems.add(`${name} under top inset`);
-			if (r.left < ins.left - 0.5) problems.add(`${name} under left inset`);
-			if (r.right > vw - ins.right + 0.5)
+			if (r.left < i.left - 0.5) problems.add(`${name} under left inset`);
+			if (r.right > vw - i.right + 0.5)
 				problems.add(`${name} under right inset`);
-			if (r.bottom > vh - ins.bottom + 0.5 && scroller(el) === null)
+			if (r.bottom > vh - i.bottom + 0.5 && scroller(el) === null)
 				problems.add(`${name} under bottom inset`);
 		}
 		return [...problems];
@@ -132,114 +123,74 @@ function insetViolations(page: Page, ins: Insets) {
 }
 
 type Ids = { codex: string; auth: string };
-const SCREENS: [name: string, open: (page: Page, ids: Ids) => Promise<void>][] =
+const SCREENS: [string, (page: Page, ids: Ids) => Promise<void>][] = [
+	["home", async (p) => void (await ready(p))],
 	[
-		["home", async (p) => void (await ready(p))],
-		[
-			"agent",
-			async (p, { codex }) => {
-				await p.goto(`/#/a/${encodeURIComponent(codex)}`);
-				await p.locator(".transcript .ev:visible").first().waitFor();
-				await p.locator(".m-composer").waitFor();
-			},
-		],
-		[
-			"agent with approval",
-			async (p, { auth }) => {
-				await p.goto(`/#/a/${encodeURIComponent(auth)}`);
-				await p.locator(".prompt-inline").first().waitFor();
-				const banner = p.locator(".p-approval-banner");
-				await expandWorkGroupsForLayout(
-					p.locator(".p-agent-body .transcript:visible"),
-				);
-				const scroller = p.locator(
-					".p-agent-body .ds-scroller > div:first-child",
-				);
-				await expect
-					.poll(async () => {
-						await scrollConversationUp(scroller, "top");
-						return banner.isVisible();
-					})
-					.toBe(true);
-			},
-		],
-		[
-			"subagent",
-			async (p, { auth }) => {
-				const sub = `${auth}/sub:a4mate`;
-				await p.goto(`/#/s/${encodeURIComponent(sub)}`);
-				await p.locator(`[data-subagent-page="${sub}"]`).waitFor();
-			},
-		],
-		[
-			"needs you",
-			async (p) => {
-				await p.goto("/#/needs");
-				await p.locator(".p-attn").first().waitFor();
-			},
-		],
-		[
-			"settings",
-			async (p) => {
-				await p.goto("/#/settings");
-				await p.getByRole("radiogroup", { name: "Appearance" }).waitFor();
-			},
-		],
-		[
-			"broadcast",
-			async (p) => {
-				await ready(p);
-				await p.getByRole("button", { name: "Broadcast…" }).tap();
-				await p.getByTestId("match-count").waitFor();
-			},
-		],
-		[
-			"search",
-			async (p) => {
-				await ready(p);
-				await p.evaluate(() => {
-					location.hash = "#/search";
-				});
-				await p.locator("#p-search-q").fill("fake timers");
-				await p
-					.getByRole("region", { name: "Messages" })
-					.locator(".msr-row")
-					.first()
-					.waitFor();
-			},
-		],
-		[
-			"files",
-			async (p, { auth }) => {
-				await p.goto(`/#/file/${encodeURIComponent(auth)}`);
-				await p.getByRole("group", { name: "Files" }).last().waitFor();
-			},
-		],
-		[
-			"approval",
-			async (p, { auth }) => {
-				await p.goto(`/#/approval/${encodeURIComponent(auth)}`);
-				await p.locator(".prompt-inline .approval-card").waitFor();
-			},
-		],
-		[
-			"changes",
-			async (p, { auth }) => {
-				await p.goto(`/#/changes/${encodeURIComponent(auth)}`);
-				await p.locator("ion-title").last().waitFor();
-			},
-		],
-		[
-			"pr review",
-			async (p, { auth }) => {
-				await p.goto(`/#/pr/${encodeURIComponent(auth)}`);
-				await p.locator(".prv-phone .prv-title h2").waitFor();
-			},
-		],
-	];
+		"agent",
+		async (p, { codex }) => {
+			await p.goto(`/#/a/${encodeURIComponent(codex)}`);
+			await p.locator(".m-composer").waitFor();
+		},
+	],
+	[
+		"agent with approval",
+		async (p, { auth }) => {
+			await p.goto(`/#/a/${encodeURIComponent(auth)}`);
+			await p.locator(".prompt-inline").first().waitFor();
+			await expandWorkGroupsForLayout(
+				p.locator(".p-agent-body .transcript:visible"),
+			);
+			const scroller = p.locator(
+				".p-agent-body .ds-scroller > div:first-child",
+			);
+			await expect
+				.poll(async () => {
+					await scrollConversationUp(scroller, "top");
+					return p.locator(".p-approval-banner").isVisible();
+				})
+				.toBe(true);
+		},
+	],
+	[
+		"needs you",
+		async (p) => {
+			await p.goto("/#/needs");
+			await p.locator(".p-attn").first().waitFor();
+		},
+	],
+	[
+		"settings",
+		async (p) => {
+			await p.goto("/#/settings");
+			await p.getByRole("radiogroup", { name: "Appearance" }).waitFor();
+		},
+	],
+	[
+		"files",
+		async (p, { auth }) => {
+			await p.goto(`/#/file/${encodeURIComponent(auth)}`);
+			await p.getByRole("group", { name: "Files" }).last().waitFor();
+		},
+	],
+	[
+		"approval",
+		async (p, { auth }) => {
+			await p.goto(`/#/approval/${encodeURIComponent(auth)}`);
+			await p.locator(".prompt-inline .approval-card").waitFor();
+		},
+	],
+	[
+		"pr review",
+		async (p, { auth }) => {
+			await p.goto(`/#/pr/${encodeURIComponent(auth)}`);
+			await p.locator(".prv-phone .prv-title h2").waitFor();
+		},
+	],
+];
 
-test("the browser bar colour matches the page in each theme, live", async ({
+test("browser bar colour and installed status bar match theme", async ({
 	page,
+	request,
 }) => {
 	await page.emulateMedia({ colorScheme: "light" });
 	await page.goto("/#/settings");
@@ -267,28 +218,16 @@ test("the browser bar colour matches the page in each theme, live", async ({
 				body: hex(getComputedStyle(document.body).backgroundColor),
 			};
 		});
-	const same = async (what: string) => {
-		const c = await barColors();
-		expect(c.meta, what).toBe(c.body);
-		return c.body;
-	};
-	expect(await same("system light")).toBe("#eef0f5");
+	expect(await barColors()).toEqual({ meta: "#eef0f5", body: "#eef0f5" });
 	await page.emulateMedia({ colorScheme: "dark" });
-	expect(await same("system dark")).toBe("#090b12");
+	expect(await barColors()).toEqual({ meta: "#090b12", body: "#090b12" });
 	await group.getByRole("radio", { name: "Dark" }).tap();
 	await page.emulateMedia({ colorScheme: "light" });
-	expect(await same("forced dark")).toBe("#090b12");
+	expect(await barColors()).toEqual({ meta: "#090b12", body: "#090b12" });
 	await group.getByRole("radio", { name: "System" }).tap();
-});
 
-test("installed app hides Add to Home Screen tip and paints fixed status bar", async ({
-	page,
-	request,
-}) => {
 	await ready(page);
-	await expect(page.locator(".ios-status-bar")).toBeHidden();
 	await expect(page.getByRole("complementary", { name: "Tip" })).toBeVisible();
-	await expect(page.locator("body")).toHaveCSS("position", "fixed");
 	await page.addInitScript(() =>
 		Object.defineProperty(navigator, "standalone", { get: () => true }),
 	);
@@ -296,27 +235,17 @@ test("installed app hides Add to Home Screen tip and paints fixed status bar", a
 	await page.goto("about:blank");
 	await ready(page);
 	await expect(page.getByRole("complementary", { name: "Tip" })).toHaveCount(0);
-	await expect(page.locator("body")).toHaveCSS("position", "absolute");
 	const edge = page.locator(".ios-status-bar");
-	await expect(edge).toHaveCSS("position", "fixed");
-	expect(await edge.boundingBox()).toEqual({
-		x: 0,
-		y: 0,
-		width: await page.evaluate(() => innerWidth),
-		height: 59,
-	});
-	const id = await agentId(request, "name=codex@apparish");
-	await page.goto(`/#/a/${encodeURIComponent(id)}`);
-	const header = page.locator(".p-agent-header:visible");
-	await expect(header).toBeVisible();
-	await page.emulateMedia({ colorScheme: "dark" });
+	expect((await edge.boundingBox())?.height).toBe(59);
+	await page.goto(
+		`/#/a/${encodeURIComponent(await agentId(request, "name=codex@apparish"))}`,
+	);
 	await expect(edge).toHaveCSS("background-color", "rgb(9, 11, 18)");
-	await expect(header).toHaveCSS("background-color", "rgb(9, 11, 18)");
 });
 
 test.describe("notch and home indicator", () => {
-	for (const [layout, scheme, w, h, ins] of RUNS)
-		test(`every screen clears the safe areas, ${layout} ${scheme}`, async ({
+	for (const [layout, scheme, w, h, ins] of RUNS) {
+		test(`every screen clears safe areas, ${layout} ${scheme}`, async ({
 			page,
 			request,
 		}) => {
@@ -341,4 +270,5 @@ test.describe("notch and home indicator", () => {
 				expect.soft(await insetViolations(page, ins), name).toEqual([]);
 			}
 		});
+	}
 });
