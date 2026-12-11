@@ -10,24 +10,18 @@ import {
 	realPasskey,
 } from "./helpers.ts";
 
-const open = openRealHome;
-const passkey = realPasskey;
-const agents = realAgents;
-const LOCAL = REAL_LOCAL;
-const CONTROL = REAL_CONTROL;
-
 test.describe("real daemon @real", () => {
 	for (const mobile of [false, true]) {
-		test(`share a live session and open the shared conversation on ${mobile ? "phone" : "desktop"} @real`, async ({
+		test(`share live session and open shared conversation on ${mobile ? "phone" : "desktop"} @real`, async ({
 			page,
 			request,
 			context,
 		}) => {
 			if (mobile) await page.setViewportSize({ width: 390, height: 844 });
-			const { reviewer, teammatePort } = await agents(request);
-			await passkey(page, request, context);
-			await page.goto(`${LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
-			const sharingControl = async (shared: boolean) => {
+			const { reviewer, teammatePort } = await realAgents(request);
+			await realPasskey(page, request, context);
+			await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
+			const sharingBtn = async (shared: boolean) => {
 				if (mobile)
 					await page.getByRole("button", { name: "More", exact: true }).click();
 				return page.getByRole(mobile ? "menuitem" : "button", {
@@ -39,30 +33,32 @@ test.describe("real daemon @real", () => {
 					exact: true,
 				});
 			};
-			await (await sharingControl(false)).click();
+			const getSharing = async () =>
+				(
+					await request.get(
+						`${REAL_LOCAL}/api/v1/agents/${encodeURIComponent(reviewer)}/sharing`,
+						{ headers: H },
+					)
+				).json();
+			await (await sharingBtn(false)).click();
 			await proveInSheet(page);
-			await expect
-				.poll(async () =>
-					(
-						await request.get(
-							`${LOCAL}/api/v1/agents/${encodeURIComponent(reviewer)}/sharing`,
-							{ headers: H },
-						)
-					).json(),
-				)
-				.toMatchObject({ shared: true });
+			await expect.poll(getSharing).toMatchObject({ shared: true });
 
-			const home = `http://localhost:${teammatePort}`;
-			const peer = await context.newPage();
+			const [home, peer] = [
+				`http://localhost:${teammatePort}`,
+				await context.newPage(),
+			];
 			if (mobile) await peer.setViewportSize({ width: 390, height: 844 });
 			await peer.goto(home);
 			await withPasskey(peer, request, context, { mock: false });
 			expect(
 				(
-					await (
-						await request.get(`${home}/api/v1/agents`, { headers: H })
-					).json()
-				).items.map((i: { name: string }) => i.name),
+					(
+						await (
+							await request.get(`${home}/api/v1/agents`, { headers: H })
+						).json()
+					).items as { name: string }[]
+				).map((i) => i.name),
 			).toEqual(["reviewer"]);
 			await peer.goto(`${home}/#/a/${encodeURIComponent(reviewer)}`);
 			await peer
@@ -82,7 +78,7 @@ test.describe("real daemon @real", () => {
 			);
 			await draft.press("ControlOrMeta+Enter");
 			expect((await sent).ok()).toBe(true);
-			const answer = request.post(`${CONTROL}/reviewer-approval`);
+			const answer = request.post(`${REAL_CONTROL}/reviewer-approval`);
 			await peer
 				.getByRole("button", { name: /^Allow once/ })
 				.filter({ visible: true })
@@ -91,35 +87,25 @@ test.describe("real daemon @real", () => {
 			expect((await answer).ok()).toBe(true);
 			await peer.close();
 
-			await page.goto(`${LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
-			await (await sharingControl(true)).click();
+			await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
+			await (await sharingBtn(true)).click();
 			if (await page.getByRole("dialog", { name: "Prove Human" }).isVisible())
 				await proveInSheet(page);
-			await expect
-				.poll(async () =>
-					(
-						await request.get(
-							`${LOCAL}/api/v1/agents/${encodeURIComponent(reviewer)}/sharing`,
-							{ headers: H },
-						)
-					).json(),
-				)
-				.toMatchObject({ shared: false });
+			await expect.poll(getSharing).toMatchObject({ shared: false });
 		});
 	}
 
-	test("tree, transcript media PDF/screenshot, and live transcript stream @real", async ({
+	test("tree, media PDF/screenshot, live stream, subagents, and worktree changes @real", async ({
 		page,
 		request,
 	}) => {
-		const { fixer } = await agents(request);
-		const h = await open(page, request);
+		const { fixer, differ } = await realAgents(request);
+		const h = await openRealHome(page, request);
 		expect(h.features).toContain("stop");
 		await expect(page.locator(`[data-node="m:${h.machineId}"]`)).toContainText(
 			"studio",
 		);
-		const demo = page.locator(`[data-node="m:${h.machineId}/p:demo"]`);
-		await demo.locator(".chev").click();
+		await page.locator(`[data-node="m:${h.machineId}/p:demo"] .chev`).click();
 		await expect(
 			page.locator(".tree [data-agent]", { hasText: "fixer" }),
 		).toBeVisible();
@@ -134,7 +120,9 @@ test.describe("real daemon @real", () => {
 		await expect(page.locator(".transcript")).toContainText(
 			"Fix the token refresh race",
 		);
-		expect((await request.post(`${CONTROL}/append-media`)).ok()).toBe(true);
+		expect((await request.post(`${REAL_CONTROL}/append-media`)).ok()).toBe(
+			true,
+		);
 		const doc = page.locator(".ds-doc", { hasText: "refresh-flow.pdf" });
 		await expect(doc).toContainText("PDF · 2 pages", { timeout: 10_000 });
 		await expect(
@@ -145,7 +133,9 @@ test.describe("real daemon @real", () => {
 				`/api/v1/agents/${encodeURIComponent(fixer)}/transcript`,
 				{ headers: H },
 			)
-		).json()) as { events: { documents?: { url: string }[] }[] };
+		).json()) as {
+			events: { documents?: { url: string }[] }[];
+		};
 		const url = tr.events.find((e) => e.documents)?.documents?.[0]?.url ?? "";
 		expect(url).not.toBe("");
 		const bytes = await request.get(url, { headers: H });
@@ -161,20 +151,14 @@ test.describe("real daemon @real", () => {
 		expect(
 			(
 				await request.post(
-					`${CONTROL}/append?text=${encodeURIComponent(marker)}`,
+					`${REAL_CONTROL}/append?text=${encodeURIComponent(marker)}`,
 				)
 			).ok(),
 		).toBe(true);
 		await expect(page.locator(".transcript")).toContainText(marker, {
 			timeout: 10_000,
 		});
-	});
 
-	test("subagents list, nest, and message via parent @real", async ({
-		page,
-		request,
-	}) => {
-		const { fixer } = await agents(request);
 		const list = await apiGet<{
 			items: { id: string; name: string; state: string }[];
 		}>(request, `/api/v1/agents/${encodeURIComponent(fixer)}/subagents`);
@@ -193,7 +177,7 @@ test.describe("real daemon @real", () => {
 		await page.addInitScript(() =>
 			localStorage.setItem("pulsar.showFinishedSubagents", "1"),
 		);
-		const h = await open(page, request);
+		await openRealHome(page, request);
 		const demo = page.locator(`[data-node="m:${h.machineId}/p:demo"]`);
 		if ((await demo.getAttribute("aria-expanded")) !== "true")
 			await demo.locator(".chev").click();
@@ -224,14 +208,7 @@ test.describe("real daemon @real", () => {
 		expect(body.message.body).toContain(
 			'For your subagent "Find refresh callers"',
 		);
-	});
 
-	test("worktree changes show and update live @real", async ({
-		page,
-		request,
-	}) => {
-		const { differ } = await agents(request);
-		await open(page, request);
 		await page.goto(`/#/a/${encodeURIComponent(differ)}`);
 		await page.getByRole("button", { name: /^Changes/ }).click();
 		const panel = page.getByRole("complementary", { name: "Changes" });
@@ -240,16 +217,16 @@ test.describe("real daemon @real", () => {
 		await expect(panel.locator(".ds-diff-row.add")).toContainText(
 			"export const locked = true;",
 		);
-		const marker = `edited ${Date.now()}`;
+		const editMark = `edited ${Date.now()}`;
 		expect(
 			(
 				await request.post(
-					`${CONTROL}/edit?path=${encodeURIComponent("src/lock.ts")}&text=${encodeURIComponent(marker)}`,
+					`${REAL_CONTROL}/edit?path=${encodeURIComponent("src/lock.ts")}&text=${encodeURIComponent(editMark)}`,
 				)
 			).ok(),
 		).toBe(true);
 		await expect(panel.locator(".ds-diff-row.add").last()).toContainText(
-			marker,
+			editMark,
 			{ timeout: 10_000 },
 		);
 		expect(
@@ -262,13 +239,14 @@ test.describe("real daemon @real", () => {
 		).toBe(404);
 	});
 
-	test("send receipt, promote queue, clientId retry & dedup @real", async ({
+	test("receipts, queue promote, retry dedup, proven framing, stop, broadcast, and build cache @real", async ({
 		page,
 		request,
+		context,
 		errors,
 	}) => {
-		const { reviewer } = await agents(request);
-		await open(page, request);
+		const { reviewer, fixer } = await realAgents(request);
+		await openRealHome(page, request);
 		await page.goto(`/#/a/${encodeURIComponent(reviewer)}`);
 		const text = `check the lock ${Date.now()}`;
 		await page.getByRole("radio", { name: "Send now" }).click();
@@ -279,15 +257,15 @@ test.describe("real daemon @real", () => {
 			{ timeout: 10_000 },
 		);
 
-		const body = `promote once ${Date.now()}`;
+		const qBody = `promote once ${Date.now()}`;
 		await page
 			.getByRole("radio", { name: "Queue" })
 			.click()
 			.catch(() => {});
-		await page.locator(".composer-input").fill(body);
+		await page.locator(".composer-input").fill(qBody);
 		await page.keyboard.press("ControlOrMeta+Enter");
 		const strip = page.getByTestId("queue-strip");
-		await expect(strip).toContainText(body);
+		await expect(strip).toContainText(qBody);
 		await strip.getByRole("button", { name: /^Send now/ }).click();
 		await expect
 			.poll(
@@ -295,14 +273,13 @@ test.describe("real daemon @real", () => {
 					(
 						(await (
 							await request.get(
-								`${CONTROL}/pushes?body=${encodeURIComponent(body)}`,
+								`${REAL_CONTROL}/pushes?body=${encodeURIComponent(qBody)}`,
 							)
 						).json()) as { count: number }
 					).count,
 			)
 			.toBe(1);
 
-		const onceText = `send this once ${Date.now()}`;
 		const seen: { clientId?: string; id?: string }[] = [];
 		await page.route("**/api/v1/send", async (route) => {
 			const req = route.request().postDataJSON() as { clientId?: string };
@@ -313,20 +290,25 @@ test.describe("real daemon @real", () => {
 			else await route.fulfill({ response: res });
 		});
 		await page.getByRole("radio", { name: "Send now" }).click();
-		await page.locator(".composer-input").fill(onceText);
+		await page.locator(".composer-input").fill(`send this once ${Date.now()}`);
 		await page.keyboard.press("ControlOrMeta+Enter");
 		await page.getByRole("button", { name: "Retry" }).first().click();
 		await expect.poll(() => seen.length).toBe(2);
 		expect(seen[1]).toEqual(seen[0]);
+		await page.unroute("**/api/v1/send");
 		for (let i = errors.length - 1; i >= 0; i--)
 			if (/net::ERR_FAILED/.test(errors[i]!)) errors.splice(i, 1);
 
-		const apiBody = `api once ${Date.now()}`;
 		const clientId = `c_e2e_${Date.now()}`;
 		const post = () =>
 			request.post("/api/v1/send", {
 				headers: H,
-				data: { ids: [reviewer], body: apiBody, priority: "urgent", clientId },
+				data: {
+					ids: [reviewer],
+					body: `api once ${Date.now()}`,
+					priority: "urgent",
+					clientId,
+				},
 			});
 		const ids = await Promise.all(
 			(await Promise.all([post(), post(), post()])).map(
@@ -335,17 +317,10 @@ test.describe("real daemon @real", () => {
 			),
 		);
 		expect(new Set(ids).size).toBe(1);
-	});
 
-	test("proven send framing, stop extension, broadcast, and build caching @real", async ({
-		page,
-		request,
-		context,
-	}) => {
-		const { reviewer, fixer } = await agents(request);
-		await passkey(page, request, context);
-		await open(page, request, LOCAL);
-		await page.goto(`${LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
+		await realPasskey(page, request, context);
+		await openRealHome(page, request, REAL_LOCAL);
+		await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
 		const nav = page.getByRole("button", { name: /^Prove Human: / }).first();
 		if (/Not proven/.test((await nav.getAttribute("aria-label")) ?? "")) {
 			await nav.click();
@@ -366,7 +341,7 @@ test.describe("real daemon @real", () => {
 		let wire = "";
 		await expect
 			.poll(async () => {
-				const r = await request.get(`${CONTROL}/push?id=${id}`);
+				const r = await request.get(`${REAL_CONTROL}/push?id=${id}`);
 				wire = r.ok() ? ((await r.json()) as { text: string }).text : "";
 				return wire;
 			})
@@ -376,17 +351,16 @@ test.describe("real daemon @real", () => {
 				`^\\[human operator - [^\\]\\n]+\\] ${body}\n— via Pulsar from \\S+ · (waiting for your reply|reply): respond ${id}$`,
 			),
 		);
-		await request.post(`${CONTROL}/push?id=${id}`);
-		await page.goto(`${LOCAL}/#/a/${encodeURIComponent(fixer)}`);
-		const turn = page.locator(`[data-pulsar-id="${id}"]`);
-		await expect(turn.locator(".ds-bubble")).toHaveText(body, {
-			timeout: 15_000,
-		});
+		await request.post(`${REAL_CONTROL}/push?id=${id}`);
+		await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(fixer)}`);
+		await expect(
+			page.locator(`[data-pulsar-id="${id}"] .ds-bubble`),
+		).toHaveText(body, { timeout: 15_000 });
 		await expect(page.locator(".transcript")).not.toContainText(
 			`respond ${id}`,
 		);
 
-		await page.goto(`${LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
+		await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
 		await page.keyboard.press("ControlOrMeta+.");
 		await page
 			.getByRole("alertdialog", { name: "Confirm stop" })

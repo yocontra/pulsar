@@ -1,7 +1,8 @@
 import { agentId, expect, test } from "./fixtures.ts";
 import { expectNoHorizontalOverflow, isPhone } from "./helpers.ts";
 
-test("Catch up shows recovery banner and links verified child/edit contributions", async ({
+test("Catch up recovery banner, child/edit contributions, cross-context mark-read, and follow-up draft", async ({
+	browser,
 	page,
 	request,
 }) => {
@@ -112,13 +113,8 @@ test("Catch up shows recovery banner and links verified child/edit contributions
 	await expect(
 		page.getByRole("button", { name: "Open Build reviewer" }),
 	).toBeVisible();
-});
+	await page.unroute("**/api/v1/catch-up*");
 
-test("marking result read syncs across contexts, reviews pinned turn, and drafts follow-up", async ({
-	browser,
-	page,
-	request,
-}) => {
 	if (isPhone()) await page.setViewportSize({ width: 320, height: 680 });
 	await page.goto("/#/catch-up");
 	const first = page
@@ -136,13 +132,12 @@ test("marking result read syncs across contexts, reviews pinned turn, and drafts
 		);
 		await expect(same.first()).toBeVisible();
 		await first.getByRole("button", { name: "Mark read" }).click();
-		await expect(same).toHaveCount(0, { timeout: 12000 });
+		await expect(same).toHaveCount(0, { timeout: 12_000 });
 	} finally {
 		await other.close();
 	}
 
-	const id = await agentId(request, "name=apparish-auth");
-	const item = {
+	const reviewItem = {
 		id,
 		at: 100,
 		name: "Original chat",
@@ -154,7 +149,13 @@ test("marking result read syncs across contexts, reviews pinned turn, and drafts
 		turnId: "review-prompt",
 	};
 	const events = [
-		{ id: item.turnId, ts: 1, role: "user", kind: "text", text: "Update." },
+		{
+			id: reviewItem.turnId,
+			ts: 1,
+			role: "user",
+			kind: "text",
+			text: "Update.",
+		},
 		{
 			id: "review-edit",
 			ts: 2,
@@ -180,7 +181,13 @@ test("marking result read syncs across contexts, reviews pinned turn, and drafts
 			text: "Updated",
 			tool: { name: "Edit", callId: "review-edit" },
 		},
-		{ id: item.event, ts: 4, role: "assistant", kind: "text", text: item.text },
+		{
+			id: reviewItem.event,
+			ts: 4,
+			role: "assistant",
+			kind: "text",
+			text: reviewItem.text,
+		},
 	];
 	let writes = 0;
 	page.on("request", (req) => {
@@ -196,22 +203,22 @@ test("marking result read syncs across contexts, reviews pinned turn, and drafts
 				requests: [],
 				items: [
 					...Array.from({ length: 18 }, (_, i) => ({
-						...item,
+						...reviewItem,
 						id: `filler-${i}`,
 						at: 200 - i,
 						name: `Other ${i}`,
 						project: "Another",
 						text: "Another result",
 					})),
-					item,
+					reviewItem,
 				],
 			},
 		}),
 	);
 	await page.route("**/api/v1/catch-up/turn?*", (r) =>
-		r.fulfill({ json: { item, events } }),
+		r.fulfill({ json: { item: reviewItem, events } }),
 	);
-	await page.goto(`/#/a/${encodeURIComponent(id)}`);
+	await page.goto(`/#/a/${path}`);
 	await page
 		.getByRole("textbox", { name: "Message", exact: true })
 		.last()

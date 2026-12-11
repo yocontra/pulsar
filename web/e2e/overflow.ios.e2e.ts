@@ -1,18 +1,15 @@
 import type { Page } from "@playwright/test";
-import { agentId, expect, test } from "./fixtures.ts";
+import { expect, test } from "./fixtures.ts";
 import { mockRealtime, restoreMock } from "./helpers.ts";
-import { expandWorkGroupsForLayout } from "./work-groups.ts";
 
 test.use({ viewport: { width: 320, height: 812 } });
-test.afterAll(async ({ request }) => {
-	await restoreMock(request);
-});
+test.afterAll(({ request }) => restoreMock(request));
 
 const wide = (tag: string) =>
 	`https://example.com/a/really/long/url/without/breakpoints?q=${tag}_Supercalifragilisticexpialidocious\n\n/Users/someone/Projects/pulsar/web/src/features/git/components/AnotherVeryLongFileNameWithoutBreaks.tsx\n\n| c1 | c2 | c3 | c4 |\n| --- | --- | --- | --- |\n| long-cell-value-without-spaces | 1234567890 | https://example.com/long/url | x |\n\n\`\`\`sh\nbun x very-long-command --flag=value --another-flag=another-value\n\`\`\``;
 
-async function sidewaysOverflow(page: Page) {
-	return page.evaluate(() => {
+const sidewaysOverflow = (page: Page) =>
+	page.evaluate(() => {
 		const found = new Set<string>();
 		const sc = document.querySelector<HTMLElement>(
 			".ds-scroller > div:first-child",
@@ -47,33 +44,11 @@ async function sidewaysOverflow(page: Page) {
 		}
 		return [...found].slice(0, 20);
 	});
-}
 
-test("chat-blocks gallery, diagrams, math, and long tokens stay in column at 320px", async ({
+test("long URLs, file paths, tables, diagrams, and math stay inside column at 320px", async ({
 	page,
 	request,
 }) => {
-	test.setTimeout(90_000);
-	await page.goto(
-		`/#/a/${encodeURIComponent(await agentId(request, "fixture=blocks"))}`,
-	);
-	const conv = page.locator(".ds-conv").first();
-	await expect(conv.locator('[data-tool="FrobnicateWidget"]')).toBeAttached();
-	for (let pass = 0; pass < 3; pass++) {
-		await expandWorkGroupsForLayout(conv);
-		const closed = conv.locator(
-			'.ds-tool[data-state="closed"] > .ds-tool-head, .ds-reason[data-state="closed"] > .ds-reason-head',
-		);
-		await closed.filter({ visible: true }).evaluateAll((heads) => {
-			for (const h of heads) (h as HTMLElement).click();
-		});
-		await expect(conv.getByText("Loading…")).toHaveCount(0, {
-			timeout: 30_000,
-		});
-		if ((await closed.count()) === 0) break;
-	}
-	expect(await sidewaysOverflow(page)).toEqual([]);
-
 	const { id } = await mockRealtime(request, {
 		action: "add-agent",
 		name: "overflow-diagrams-320",

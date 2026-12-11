@@ -12,10 +12,6 @@ import {
 } from "./fixtures.ts";
 import { apiGet, isPhone, mockPost } from "./helpers.ts";
 
-const showFinished = (page: Page) =>
-	page.addInitScript(() =>
-		localStorage.setItem("pulsar.showFinishedSubagents", "1"),
-	);
 async function openApparish(page: Page) {
 	await ready(page);
 	const app = page.locator('[data-node="m:studio/p:apparish"]');
@@ -26,28 +22,32 @@ async function openApparish(page: Page) {
 childChangesTest();
 
 test.describe("subagent transcripts", () => {
-	test("nested task opens child started in this chat and Find locates older hits", async ({
+	test("nested task opens child, Find locates older hits, and delivery routes isolate drafts", async ({
 		page,
 		request,
 	}) => {
 		const root = await agentId(request, "name=apparish-auth");
-		const parent = `${root}/sub:a2fix`;
-		const nested = `${root}/sub:a3nested`;
+		const [parent, nested, child] = [
+			`${root}/sub:a2fix`,
+			`${root}/sub:a3nested`,
+			`${root}/sub:a1explore`,
+		];
 		const callId = "child-local-call";
 		await page.route(
 			`**/api/v1/agents/${encodeURIComponent(root)}/subagents*`,
 			async (route) => {
-				const res = await route.fetch();
-				const list = await res.json();
-				for (const row of list.items)
-					if (row.id === nested || row.id === `${root}/sub:a1explore`)
-						row.callId = callId;
+				const [res, list] = [
+					await route.fetch(),
+					await (await route.fetch()).json(),
+				];
+				for (const r of list.items)
+					if (r.id === nested || r.id === child) r.callId = callId;
 				if (
 					new URL(route.request().url()).searchParams.get("includeOlder") !==
 					"1"
 				)
 					list.items = list.items.filter(
-						(row: { id: string }) => row.id !== nested,
+						(r: { id: string }) => r.id !== nested,
 					);
 				await route.fulfill({ response: res, json: list });
 			},
@@ -91,7 +91,6 @@ test.describe("subagent transcripts", () => {
 			page.locator(`[data-subagent-page="${nested}"]:visible`),
 		).toContainText("--rerun-each");
 
-		const child = `${root}/sub:a1explore`;
 		const cursors: Array<string | null> = [];
 		await page.route("**/api/v1/search/messages?**", async (route) => {
 			const params = new URL(route.request().url()).searchParams;
@@ -135,18 +134,13 @@ test.describe("subagent transcripts", () => {
 			"List every caller of refresh()",
 		);
 		expect(cursors).toEqual([null, "older"]);
-	});
 
-	test("child delivery routes keep drafts and sends separate", async ({
-		page,
-		request,
-	}) => {
-		const parent = await agentId(request, "name=apparish-auth");
-		const id = `${parent}/sub:a1explore`;
-		const child = encodeURIComponent(id);
-		const path = `/api/v1/subagents/${child}`;
-		const row = await apiGet<Record<string, unknown>>(request, path);
-		await page.route(`**${path}`, (r) =>
+		const childEnc = encodeURIComponent(child);
+		const row = await apiGet<Record<string, unknown>>(
+			request,
+			`/api/v1/subagents/${childEnc}`,
+		);
+		await page.route(`**/api/v1/subagents/${childEnc}`, (r) =>
 			r.fulfill({
 				json: {
 					...row,
@@ -155,23 +149,25 @@ test.describe("subagent transcripts", () => {
 				},
 			}),
 		);
-		await page.goto(`/#/s/${child}`);
-		const chat = page.locator(`[data-subagent-page="${id}"]:visible`);
-		const route = chat.getByRole("combobox", { name: "Message route" });
-		const input = chat.locator(".composer-input:visible");
+		await page.goto(`/#/s/${childEnc}`);
+		const chat = page.locator(`[data-subagent-page="${child}"]:visible`);
+		const [routeSel, input] = [
+			chat.getByRole("combobox", { name: "Message route" }),
+			chat.locator(".composer-input:visible"),
+		];
 		await input.fill("Private draft");
-		await route.selectOption("parent");
+		await routeSel.selectOption("parent");
 		await expect(input).toHaveValue("");
 		await input.fill("Forwarded draft");
-		await route.selectOption("direct");
+		await routeSel.selectOption("direct");
 		await expect(input).toHaveValue("Private draft");
-		await route.selectOption("parent");
+		await routeSel.selectOption("parent");
 		const sent = page.waitForRequest(
 			(r) => r.url().endsWith("/api/v1/send") && r.method() === "POST",
 		);
 		await input.press("ControlOrMeta+Enter");
 		expect((await sent).postDataJSON()).toMatchObject({
-			ids: [id],
+			ids: [child],
 			viaParent: true,
 			body: "Forwarded draft",
 		});
@@ -185,8 +181,7 @@ test("child Stop confirms target, requires Prove Human, and reports receipt", as
 	errors,
 }) => {
 	const phone = isPhone();
-	const parent = await agentId(request, "name=apparish-auth");
-	const id = `${parent}/sub:a1explore`;
+	const id = `${await agentId(request, "name=apparish-auth")}/sub:a1explore`;
 	await resetPasskeys(request);
 	await page.route("**/api/v1/subagents/*", async (route) => {
 		const r = await route.fetch();
@@ -195,8 +190,7 @@ test("child Stop confirms target, requires Prove Human, and reports receipt", as
 			json: { ...(await r.json()), canStop: true },
 		});
 	});
-	const received: string[] = [];
-	const held = Promise.withResolvers<void>();
+	const [received, held] = [[] as string[], Promise.withResolvers<void>()];
 	await page.route("**/api/v1/agents/*/stop", async (route) => {
 		received.push(
 			decodeURIComponent(
@@ -254,26 +248,25 @@ test("child Stop confirms target, requires Prove Human, and reports receipt", as
 	errors.splice(0, 1);
 });
 
-test("Needs-you badge, hidden finished toggle, and parent/direct messaging", async ({
+test("Needs-you badge, finished toggle, and parent/direct messaging", async ({
 	page,
 	request,
 }) => {
 	const phone = isPhone();
 	const auth = await agentId(request, "name=apparish-auth");
 	const child = `${auth}/sub:a1explore`;
-	const row = (s: SubagentRow) =>
+	const markRow = (s: SubagentRow) =>
 		s.id === child ? { ...s, needsYou: true } : s;
 	await page.route("**/api/v1/agents/*/subagents", async (r) => {
-		const res = await r.fetch();
-		const list = await res.json();
+		const [res, list] = [await r.fetch(), await (await r.fetch()).json()];
 		await r.fulfill({
 			response: res,
-			json: { ...list, items: list.items.map(row) },
+			json: { ...list, items: list.items.map(markRow) },
 		});
 	});
 	await page.route("**/api/v1/subagents/*", async (r) => {
 		const res = await r.fetch();
-		await r.fulfill({ response: res, json: row(await res.json()) });
+		await r.fulfill({ response: res, json: markRow(await res.json()) });
 	});
 	await ready(page);
 	await page.goto(`/#/a/${encodeURIComponent(auth)}`);
@@ -292,34 +285,43 @@ test("Needs-you badge, hidden finished toggle, and parent/direct messaging", asy
 		await expect(
 			page.locator(`[data-subs-section="${auth}"] .p-sa-toggle`).last(),
 		).toContainText("4 subagents");
-	} else {
-		await openApparish(page);
-		const toggle = page.locator(`[data-subs="${auth}"]`);
-		await expect(toggle).toHaveText("1 running subagent");
-		await toggle.click();
-		await expect(page.locator(`[data-subagent="${child}"]`)).toContainText(
-			"Needs you",
-		);
-		await page.getByRole("button", { name: "Settings", exact: true }).click();
-		await page
-			.getByRole("dialog", { name: "Settings" })
-			.getByRole("switch", { name: "Show idle and finished subagents" })
-			.click();
-		await page.keyboard.press("Escape");
-		await expect(toggle).toHaveText("4 subagents · 1 running");
-		const rows = page.locator(".tree [data-subagent]");
-		await expect(rows).toHaveCount(4);
-		await rows.filter({ hasText: "Write the regression test" }).click();
-		const sent = page.waitForRequest(
-			(r) => r.url().endsWith("/api/v1/send") && r.method() === "POST",
-		);
-		await page.locator(".composer-input").fill("Is the test green?");
-		await page.keyboard.press("ControlOrMeta+Enter");
-		expect((await sent).postDataJSON()).toMatchObject({
-			ids: [`${auth}/sub:a2fix`],
-			viaParent: true,
-		});
+		return;
 	}
+	await openApparish(page);
+	const toggle = page.locator(`[data-subs="${auth}"]`);
+	await expect(toggle).toHaveText("1 running subagent");
+	await toggle.click();
+	await expect(page.locator(`[data-subagent="${child}"]`)).toContainText(
+		"Needs you",
+	);
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
+	await page
+		.getByRole("dialog", { name: "Settings" })
+		.getByRole("switch", { name: "Show idle and finished subagents" })
+		.click();
+	await page.keyboard.press("Escape");
+	await expect(toggle).toHaveText("4 subagents · 1 running");
+	const rows = page.locator(".tree [data-subagent]");
+	await expect(rows).toHaveCount(4);
+	await rows.filter({ hasText: "Write the regression test" }).click();
+	const sent = page.waitForRequest(
+		(r) => r.url().endsWith("/api/v1/send") && r.method() === "POST",
+	);
+	await page.locator(".composer-input").fill("Is the test green?");
+	await page.keyboard.press("ControlOrMeta+Enter");
+	expect((await sent).postDataJSON()).toMatchObject({
+		ids: [`${auth}/sub:a2fix`],
+		viaParent: true,
+	});
+
+	await page.addInitScript(() =>
+		localStorage.setItem("pulsar.showFinishedSubagents", "1"),
+	);
+	await page.goto(`/#/a/${encodeURIComponent(auth)}`);
+	await expect(page.locator(".tree [data-subagent]")).toHaveCount(0);
+	const codex = await agentId(request, "name=codex@apparish");
+	await openApparish(page);
+	await expect(page.locator(`[data-subs="${codex}"]`)).toHaveCount(0);
 });
 
 test("phone sends urgent message now after cancelling queued item", async ({
@@ -333,9 +335,7 @@ test("phone sends urgent message now after cancelling queued item", async ({
 		request,
 		"/api/v1/agents?selector=harness=opencode%20machine=studio&limit=50",
 	);
-	const parent = items.find((a) => a.subagents?.total);
-	expect(parent).toBeDefined();
-	const id = `${parent!.id}/sub:ses_mockkid`;
+	const id = `${items.find((a) => a.subagents?.total)!.id}/sub:ses_mockkid`;
 	await mockPost(request, "queue", {
 		agent: id,
 		items: [
@@ -356,18 +356,4 @@ test("phone sends urgent message now after cancelling queued item", async ({
 		ids: [id],
 		priority: "urgent",
 	});
-});
-
-test("finished hidden subagent opens from card and omits disclosure when absent", async ({
-	page,
-	request,
-}) => {
-	test.skip(isPhone(), "desktop only");
-	const auth = await agentId(request, "name=apparish-auth");
-	await showFinished(page);
-	await page.goto(`/#/a/${encodeURIComponent(auth)}`);
-	await expect(page.locator(".tree [data-subagent]")).toHaveCount(0);
-	const codex = await agentId(request, "name=codex@apparish");
-	await openApparish(page);
-	await expect(page.locator(`[data-subs="${codex}"]`)).toHaveCount(0);
 });

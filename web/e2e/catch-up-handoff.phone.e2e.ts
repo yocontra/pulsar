@@ -1,15 +1,17 @@
 import type { TranscriptEvent } from "../src/api/types.ts";
 import { agentId, expect, localhostBase, test } from "./fixtures.ts";
 
-test("phone reviews a historical diff, recovers a lost handoff, and returns to Catch up", async ({
+test("phone reviews historical diff, recovers lost handoff, stages child handoff, and returns to Catch up", async ({
 	page,
 	request,
 	errors,
 }) => {
 	test.setTimeout(60_000);
 	await page.setViewportSize({ width: 320, height: 680 });
-	const source = await agentId(request, "name=apparish-auth");
-	const destination = await agentId(request, "name=codex@apparish");
+	const [source, destination] = [
+		await agentId(request, "name=apparish-auth"),
+		await agentId(request, "name=codex@apparish"),
+	];
 	const item = {
 		id: source,
 		at: 100,
@@ -103,8 +105,7 @@ test("phone reviews a historical diff, recovers a lost handoff, and returns to C
 				},
 			}),
 	);
-	const sends: { body: string; clientId: string; ids: string[] }[] = [];
-	const accepted: string[] = [];
+	const [sends, accepted] = [[] as unknown[], [] as string[]];
 	await page.route("**/api/v1/send", async (route) => {
 		sends.push(route.request().postDataJSON());
 		const response = await route.fetch();
@@ -142,7 +143,6 @@ test("phone reviews a historical diff, recovers a lost handoff, and returns to C
 	expect(sends).toHaveLength(2);
 	expect(sends[1]).toEqual(sends[0]);
 	expect(new Set(accepted).size).toBe(1);
-
 	await page.getByRole("button", { name: "Back to turn review" }).click();
 	await page.getByRole("button", { name: "Back to Catch up" }).click();
 	await expect(row).toBeInViewport();
@@ -151,14 +151,8 @@ test("phone reviews a historical diff, recovers a lost handoff, and returns to C
 		/^(?:Failed to load resource: )?(?:Load failed|net::ERR_FAILED)$/i.test(m),
 	);
 	if (idx !== -1) errors.splice(idx, 1);
-});
 
-test("phone stages handoff from exact child transcript", async ({
-	page,
-	request,
-}) => {
-	const parent = await agentId(request, "name=apparish-auth");
-	const child = `${parent}/sub:a2fix`;
+	const child = `${source}/sub:a2fix`;
 	const detail = (await (
 		await request.get(`/api/v1/subagents/${encodeURIComponent(child)}`, {
 			headers: { "X-Pulsar": "1" },
@@ -193,9 +187,6 @@ test("phone stages handoff from exact child transcript", async ({
 	await page.goto(
 		`${localhostBase()}/#/handoff?${new URLSearchParams({ source: child, event: "child-result" })}`,
 	);
-	const draft = page.getByRole("textbox", {
-		name: "Review and edit the handoff",
-	});
 	await expect(draft).toHaveValue(/Take over the work of[\s\S]*inspect_agent/, {
 		timeout: 15_000,
 	});

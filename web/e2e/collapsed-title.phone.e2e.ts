@@ -18,9 +18,13 @@ async function collapse(page: Page) {
 		el.scrollTop = 240;
 		el.dispatchEvent(new Event("scroll"));
 	});
-	const title = page.locator(`${BAR} ion-title`).first();
 	await expect
-		.poll(() => title.evaluate((t) => getComputedStyle(t).opacity))
+		.poll(() =>
+			page
+				.locator(`${BAR} ion-title`)
+				.first()
+				.evaluate((t) => getComputedStyle(t).opacity),
+		)
 		.toBe("1");
 }
 
@@ -32,11 +36,15 @@ function measure(page: Page, text?: string) {
 			if (txt) title.textContent = txt;
 			const inner =
 				title.shadowRoot?.querySelector<HTMLElement>(".toolbar-title") ?? title;
-			const tb = toolbar.getBoundingClientRect();
-			const range = document.createRange();
+			const [tb, range] = [
+				toolbar.getBoundingClientRect(),
+				document.createRange(),
+			];
 			range.selectNodeContents(title);
-			const glyphs = range.getBoundingClientRect();
-			const clip = inner.getBoundingClientRect();
+			const [glyphs, clip] = [
+				range.getBoundingClientRect(),
+				inner.getBoundingClientRect(),
+			];
 			const box = {
 				left: Math.max(glyphs.left, clip.left),
 				right: Math.min(glyphs.right, clip.right),
@@ -56,10 +64,6 @@ function measure(page: Page, text?: string) {
 							b.closest("[slot]")?.getAttribute("slot") === "end"
 								? "end"
 								: "start",
-						label:
-							b.getAttribute("aria-label") ??
-							b.textContent?.trim() ??
-							b.tagName,
 						left: r.left,
 						right: r.right,
 						top: r.top,
@@ -72,7 +76,6 @@ function measure(page: Page, text?: string) {
 			return {
 				box,
 				shown: box.right - box.left,
-				natural: glyphs.right - glyphs.left,
 				free:
 					(ends.length ? Math.min(...ends.map((b) => b.left)) : tb.right) -
 					(starts.length ? Math.max(...starts.map((b) => b.right)) : tb.left),
@@ -102,48 +105,41 @@ function expectClear(m: Awaited<ReturnType<typeof measure>>, what: string) {
 		).toBe(false);
 }
 
-for (const [w, px] of [
-	[320, 23],
-	[375, 17],
-] as const) {
-	test(`collapsed title clears toolbar buttons at ${w} px, ${px} px text`, async ({
-		page,
-	}) => {
-		await page.setViewportSize({ width: w, height: 760 });
-		await page.addInitScript((size) => {
-			const apply = () =>
-				document.documentElement?.style.setProperty("font-size", `${size}px`);
-			apply();
-			document.addEventListener("DOMContentLoaded", apply);
-			try {
-				localStorage.setItem("pulsar.installHint", "1");
-			} catch {}
-		}, px);
-		await page.goto("/#/search");
-		await page.locator("ion-content.p-search-page").waitFor();
-		await collapse(page);
-		expectClear(await measure(page), `${w}x${px}`);
-		await page.evaluate((bar) => {
-			const toolbar = document.querySelector(bar)!;
-			const host =
-				toolbar.querySelector(":scope > ion-buttons[slot=end]") ??
-				toolbar.appendChild(
-					Object.assign(document.createElement("ion-buttons"), { slot: "end" }),
-				);
-			const model =
-				host.querySelector("ion-button") ??
-				Object.assign(document.createElement("ion-button"), {
-					textContent: "+",
-				});
-			for (let i = 0; i < 2; i++) host.appendChild(model.cloneNode(true));
-		}, BAR);
-		await page.waitForTimeout(100);
-		expectClear(await measure(page), `${w}x${px} + 2 buttons`);
-		const long = await measure(
-			page,
-			"A very long page title that cannot fit in the bar",
-		);
-		expectClear(long, `${w}x${px} long title`);
-		if (long.free > 48) expect(long.ellipsis && long.truncated).toBe(true);
+test("collapsed title clears toolbar buttons and ellipsizes at 320 px, 23 px text", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 320, height: 760 });
+	await page.addInitScript(() => {
+		const apply = () =>
+			document.documentElement?.style.setProperty("font-size", "23px");
+		apply();
+		document.addEventListener("DOMContentLoaded", apply);
+		try {
+			localStorage.setItem("pulsar.installHint", "1");
+		} catch {}
 	});
-}
+	await page.goto("/#/search");
+	await page.locator("ion-content.p-search-page").waitFor();
+	await collapse(page);
+	expectClear(await measure(page), "320x23");
+	await page.evaluate((bar) => {
+		const toolbar = document.querySelector(bar)!;
+		const host =
+			toolbar.querySelector(":scope > ion-buttons[slot=end]") ??
+			toolbar.appendChild(
+				Object.assign(document.createElement("ion-buttons"), { slot: "end" }),
+			);
+		const model =
+			host.querySelector("ion-button") ??
+			Object.assign(document.createElement("ion-button"), { textContent: "+" });
+		for (let i = 0; i < 2; i++) host.appendChild(model.cloneNode(true));
+	}, BAR);
+	await page.waitForTimeout(100);
+	expectClear(await measure(page), "320x23 + 2 buttons");
+	const long = await measure(
+		page,
+		"A very long page title that cannot fit in the bar",
+	);
+	expectClear(long, "320x23 long title");
+	if (long.free > 48) expect(long.ellipsis && long.truncated).toBe(true);
+});

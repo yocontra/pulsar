@@ -27,12 +27,10 @@ function touchLayoutTests(
 		const path = `/#/a/${encodeURIComponent(await agentId(request, "name=apparish-auth"))}`;
 		await page.setViewportSize(startsWide ? wide : narrow);
 		await page.goto(path);
-		const composer = page.getByRole("textbox", {
-			name: "Message",
-			exact: true,
-		});
-		const workspace = page.getByRole("complementary", { name: "Workspace" });
-		const nav = workspace.getByRole("navigation", { name: "Main navigation" });
+		const [composer, workspace] = [
+			page.getByRole("textbox", { name: "Message", exact: true }),
+			page.getByRole("complementary", { name: "Workspace" }),
+		];
 		const draft = "Check the billing session before sending my answer.";
 		await composer.fill(draft);
 		const stack = await page.locator("ion-nav").elementHandle();
@@ -50,7 +48,10 @@ function touchLayoutTests(
 		}
 		await page.goBack();
 		await expect(page).toHaveURL(/#\/$/);
-		await (startsWide ? nav : page.getByTestId("tabbar"))
+		await (startsWide
+			? workspace.getByRole("navigation", { name: "Main navigation" })
+			: page.getByTestId("tabbar")
+		)
 			.getByTestId("tab-settings")
 			.tap();
 		await expect(page).toHaveURL(/#\/settings$/);
@@ -137,7 +138,7 @@ test.describe("touch layout (Android)", () => {
 		{ width: 1114, height: 720 },
 		false,
 	);
-	test("keyboard height and inset changes keep sidebar and focused draft intact", async ({
+	test("keyboard height keeps sidebar and focused draft intact", async ({
 		page,
 		request,
 	}) => {
@@ -145,8 +146,10 @@ test.describe("touch layout (Android)", () => {
 		await page.goto(
 			`/#/a/${encodeURIComponent(await agentId(request, "name=apparish-auth"))}`,
 		);
-		const sidebar = page.getByRole("complementary", { name: "Workspace" });
-		const draft = page.getByRole("textbox", { name: "Message", exact: true });
+		const [sidebar, draft] = [
+			page.getByRole("complementary", { name: "Workspace" }),
+			page.getByRole("textbox", { name: "Message", exact: true }),
+		];
 		await draft.fill("Keep typing as the keyboard opens.");
 		const left = (await draft.boundingBox())!.x;
 		await page.setViewportSize({ width: 669, height: 340 });

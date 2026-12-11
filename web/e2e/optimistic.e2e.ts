@@ -9,19 +9,9 @@ import {
 } from "./fixtures.ts";
 import { apiGet, mockPost, mockRealtime, setupPasskey } from "./helpers.ts";
 
-interface Rule {
-	method?: string;
-	path: string;
-	count?: number;
-	beforeMs?: number;
-	afterMs?: number;
-	fail?: number;
-	failAfter?: number;
-	hold?: string;
-}
 const faults = (
 	request: APIRequestContext,
-	body: { rules?: Rule[]; echoMs?: number; echoHold?: string } = {},
+	body: Record<string, unknown> = {},
 ) => mockPost(request, "faults", body);
 const held = async (request: APIRequestContext, name: string) =>
 	(
@@ -35,10 +25,13 @@ const release = (request: APIRequestContext, name: string) =>
 
 test.afterEach(async ({ request, errors }) => {
 	await faults(request);
-	const injected =
-		/^Failed to load resource: the server responded with a status of 50[023]/;
 	for (let i = errors.length - 1; i >= 0; i--)
-		if (injected.test(errors[i]!)) errors.splice(i, 1);
+		if (
+			/^Failed to load resource: the server responded with a status of 50[023]/.test(
+				errors[i]!,
+			)
+		)
+			errors.splice(i, 1);
 });
 
 async function openSession(page: Page, id: string) {
@@ -59,103 +52,89 @@ async function send(page: Page, text: string) {
 	await page.keyboard.press("ControlOrMeta+Enter");
 }
 
-test.describe("optimistic sends", () => {
-	test("slow send shows optimistic bubble, preserves across nav, and echoes cleanly", async ({
-		page,
-		request,
-	}) => {
-		const id = await agentId(request, "name=codex@apparish");
-		await openSession(page, id);
-		await faults(request, {
-			rules: [{ method: "POST", path: "/send", hold: "send" }],
-			echoHold: "echo",
-		});
-		const text = `slow send ${Date.now()}`;
-		await send(page, text);
-		await expect(bubbles(page, text)).toHaveCount(1);
-		await expect(page.locator('[data-send-state="sending"]')).toBeVisible();
-		await expect.poll(() => held(request, "send")).toBe(1);
-		const other = await agentId(request, "name=apparish-auth");
-		await page.evaluate(
-			(a) => (location.hash = `#/a/${encodeURIComponent(a)}`),
-			other,
-		);
-		await expect(bubbles(page, text)).toHaveCount(0);
-		await page.evaluate(
-			(a) => (location.hash = `#/a/${encodeURIComponent(a)}`),
-			id,
-		);
-		await expect(bubbles(page, text)).toHaveCount(1);
-		await release(request, "send");
-		await expect.poll(() => held(request, "echo")).toBe(1);
-		await release(request, "echo");
-		await expect(echoed(page, text)).toHaveCount(1);
-		await expect(bubbles(page, text).locator(".ds-delivery")).toHaveText(
-			/^(Sent|Delivered|Read|Replied)/,
-		);
-	});
-
-	test("failed delivery persists Retry, Delete removes failed send, and lost response deduplicates", async ({
-		page,
-		request,
-	}) => {
-		const id = await agentId(request, "name=codex@apparish");
-		await openSession(page, id);
-		const first = `first delivery ${Date.now()}`;
-		const sent = page.waitForResponse(
-			(r) =>
-				new URL(r.url()).pathname === "/api/v1/send" &&
-				r.request().method() === "POST",
-		);
-		await send(page, first);
-		const {
-			message: { id: messageId },
-		} = await (await sent).json();
-		await expect(echoed(page, first)).toHaveCount(1);
-		await mockRealtime(request, {
-			action: "receipt",
-			messageId,
-			state: "failed",
-		});
-		await expect(
-			echoed(page, first).getByRole("button", { name: "Retry" }),
-		).toBeVisible();
-		await page.reload();
-		await expect(
-			echoed(page, first).getByRole("button", { name: "Retry" }),
-		).toBeVisible();
-
-		await faults(request, {
-			rules: [{ method: "POST", path: "/send", fail: 500, count: 1 }],
-		});
-		const deleted = `deleted ${Date.now()}`;
-		await send(page, deleted);
-		await page
-			.locator('[data-send-state="failed"]')
-			.getByRole("button", { name: "Delete" })
-			.click();
-		await expect(bubbles(page, deleted)).toHaveCount(0);
-
-		await faults(request, {
-			rules: [{ method: "POST", path: "/send", failAfter: 502, count: 1 }],
-			echoMs: 1200,
-		});
-		const text = `lost response ${Date.now()}`;
-		await send(page, text);
-		const failed = page.locator('[data-send-state="failed"]');
-		await expect(failed).toContainText("Not sent");
-		await failed.getByRole("button", { name: "Retry" }).click();
-		await page.waitForTimeout(2000);
-		await expect(bubbles(page, text)).toHaveCount(1);
-	});
-});
-
-test("reconfirmed broadcast, Answering… feedback, and Stop Stopping… + hover prefetch", async ({
+test("optimistic send, Retry/Delete/dedup, broadcast retry, Answering…, and Stop Stopping…", async ({
 	page,
 	request,
 	context,
 	errors,
 }) => {
+	const [id, other] = [
+		await agentId(request, "name=codex@apparish"),
+		await agentId(request, "name=apparish-auth"),
+	];
+	await openSession(page, id);
+	await faults(request, {
+		rules: [{ method: "POST", path: "/send", hold: "send" }],
+		echoHold: "echo",
+	});
+	const text = `slow send ${Date.now()}`;
+	await send(page, text);
+	await expect(bubbles(page, text)).toHaveCount(1);
+	await expect(page.locator('[data-send-state="sending"]')).toBeVisible();
+	await expect.poll(() => held(request, "send")).toBe(1);
+	await page.evaluate((a) => {
+		location.hash = `#/a/${encodeURIComponent(a)}`;
+	}, other);
+	await expect(bubbles(page, text)).toHaveCount(0);
+	await page.evaluate((a) => {
+		location.hash = `#/a/${encodeURIComponent(a)}`;
+	}, id);
+	await expect(bubbles(page, text)).toHaveCount(1);
+	await release(request, "send");
+	await expect.poll(() => held(request, "echo")).toBe(1);
+	await release(request, "echo");
+	await expect(echoed(page, text)).toHaveCount(1);
+	await expect(bubbles(page, text).locator(".ds-delivery")).toHaveText(
+		/^(Sent|Delivered|Read|Replied)/,
+	);
+
+	const first = `first delivery ${Date.now()}`;
+	const sent = page.waitForResponse(
+		(r) =>
+			new URL(r.url()).pathname === "/api/v1/send" &&
+			r.request().method() === "POST",
+	);
+	await send(page, first);
+	const {
+		message: { id: messageId },
+	} = await (await sent).json();
+	await expect(echoed(page, first)).toHaveCount(1);
+	await mockRealtime(request, {
+		action: "receipt",
+		messageId,
+		state: "failed",
+	});
+	await expect(
+		echoed(page, first).getByRole("button", { name: "Retry" }),
+	).toBeVisible();
+	await page.reload();
+	await expect(
+		echoed(page, first).getByRole("button", { name: "Retry" }),
+	).toBeVisible();
+
+	await faults(request, {
+		rules: [{ method: "POST", path: "/send", fail: 500, count: 1 }],
+	});
+	const deleted = `deleted ${Date.now()}`;
+	await send(page, deleted);
+	await page
+		.locator('[data-send-state="failed"]')
+		.getByRole("button", { name: "Delete" })
+		.click();
+	await expect(bubbles(page, deleted)).toHaveCount(0);
+
+	await faults(request, {
+		rules: [{ method: "POST", path: "/send", failAfter: 502, count: 1 }],
+		echoMs: 1200,
+	});
+	const lost = `lost response ${Date.now()}`;
+	await send(page, lost);
+	const failed = page.locator('[data-send-state="failed"]');
+	await expect(failed).toContainText("Not sent");
+	await failed.getByRole("button", { name: "Retry" }).click();
+	await page.waitForTimeout(2000);
+	await expect(bubbles(page, lost)).toHaveCount(1);
+
 	const ids: string[] = [];
 	await page.route("**/api/v1/send", async (route) => {
 		const input = route.request().postDataJSON();
@@ -177,8 +156,10 @@ test("reconfirmed broadcast, Answering… feedback, and Stop Stopping… + hover
 	await page.goto("/#/broadcast?s=name%3Dapparish-auth");
 	await page.getByLabel("Broadcast message").fill("Check revised audience");
 	await page.locator(".bc-send-btn").click();
-	const confirm = page.getByRole("alertdialog", { name: "Confirm send" });
-	await confirm.getByRole("button", { name: "Confirm send to 1" }).click();
+	await page
+		.getByRole("alertdialog", { name: "Confirm send" })
+		.getByRole("button", { name: "Confirm send to 1" })
+		.click();
 	await page
 		.locator(".bc-error")
 		.getByRole("button", { name: "Retry" })

@@ -9,16 +9,17 @@ import {
 } from "./fixtures.ts";
 import { apiGet, isPhone, mockPost, openAgent } from "./helpers.ts";
 
-test("review handoff, recover lost send/launch receipt, and stage handoff from saved child", async ({
+test("review handoff, recover lost send/launch receipt, and stage handoff from saved chat", async ({
 	page,
 	request,
 	context,
 	errors,
 }) => {
-	const phone = isPhone();
-	if (phone) {
-		const seed = await agentId(request, "name=apparish-auth");
-		const source = "claude:saved-handoff";
+	if (isPhone()) {
+		const [seed, source] = [
+			await agentId(request, "name=apparish-auth"),
+			"claude:saved-handoff",
+		];
 		const id = encodeURIComponent(source);
 		const live = await apiGet<AgentRow>(
 			request,
@@ -92,10 +93,10 @@ test("review handoff, recover lost send/launch receipt, and stage handoff from s
 		return;
 	}
 
-	const source = await openAgent(page, request, "name=apparish-auth", {
-		localhost: true,
-	});
-	const target = await agentId(request, "name=codex@apparish");
+	const [source, target] = [
+		await openAgent(page, request, "name=apparish-auth", { localhost: true }),
+		await agentId(request, "name=codex@apparish"),
+	];
 	await page.getByRole("button", { name: "Hand off", exact: true }).click();
 	const draft = page.getByRole("textbox", {
 		name: "Review and edit the handoff",

@@ -19,17 +19,12 @@ async function open(page: Page, agent: string): Promise<Locator> {
 	await expect(card).toBeVisible({ timeout: 15_000 });
 	return card;
 }
-async function lateOptions(
-	request: APIRequestContext,
-	requestId: string,
-	answer: object,
-) {
-	const r = await request.post(
-		`/api/v1/approvals/${encodeURIComponent(requestId)}/options`,
-		{ headers: H, data: { decision: "answer", answer } },
-	);
-	return { status: r.status(), body: await r.json() };
-}
+const addFixture = (request: APIRequestContext, name: string) =>
+	change<{ id: string }>(request, {
+		action: "add-agent",
+		name,
+		harness: "claude",
+	}).then((r) => r.id);
 
 test.describe("interactions", () => {
 	test.afterEach(async ({ page, request }) => {
@@ -55,8 +50,9 @@ test.describe("interactions", () => {
 			harness: "opencode",
 		});
 		await change(request, { action: "needs-you", id });
-		const { items } = await apiGet<AttentionList>(request, "/api/v1/attention");
-		const approval = items.find((i) => i.approval?.agentId === id)!.approval!;
+		const approval = (
+			await apiGet<AttentionList>(request, "/api/v1/attention")
+		).items.find((i) => i.approval?.agentId === id)!.approval!;
 		const path = `/api/v1/approvals/${encodeURIComponent(approval.requestId)}/decide`;
 		let decision:
 			| { data: unknown; headers: Record<string, string> }
@@ -91,22 +87,12 @@ test.describe("interactions", () => {
 		await expect(outcome).toContainText(/Allowed once by/);
 
 		await change(request, { action: "restore" });
-		const question = await agentId(request, "name=apparish-auth");
-		const { id: permission } = await change(request, {
-			action: "add-agent",
-			name: "Permission fixture",
-			harness: "claude",
-		});
-		const { id: plan } = await change(request, {
-			action: "add-agent",
-			name: "Plan fixture",
-			harness: "claude",
-		});
-		const { id: parent } = await change(request, {
-			action: "add-agent",
-			name: "Reported parent",
-			harness: "claude",
-		});
+		const [question, permission, plan, parent] = [
+			await agentId(request, "name=apparish-auth"),
+			await addFixture(request, "Permission fixture"),
+			await addFixture(request, "Plan fixture"),
+			await addFixture(request, "Reported parent"),
+		];
 		await change(request, { action: "needs-you", id: permission });
 		await change(request, { action: "interaction", id: plan, kind: "plan" });
 		await change(request, {
@@ -139,11 +125,11 @@ test.describe("interactions", () => {
 		await change(request, { action: "answered-locally", id: plan });
 		await page.getByRole("button", { name: "Next request" }).click();
 		await expect(page).toHaveURL(
-			`${localhostBase()}/#/approval/${encodeURIComponent(permission!)}`,
+			`${localhostBase()}/#/approval/${encodeURIComponent(permission)}`,
 		);
 	});
 
-	test("question Other + 409 race, plan feedback, and omp host dialogs", async ({
+	test("question Other + 409 race, plan feedback, omp host dialogs, and Codex plan/question flows", async ({
 		page,
 		request,
 		context,
@@ -169,17 +155,23 @@ test.describe("interactions", () => {
 		await expect(page.locator(".prompt-outcome")).toContainText(
 			/Answered: OAuth · staging, canary by You/,
 		);
-		expect(
-			(
-				await lateOptions(request, requestId!, {
-					kind: "question",
-					answers: {
-						"Which auth method should the API use?": ["API keys"],
-						"Which environments get it first?": ["dev"],
+		const late = await request.post(
+			`/api/v1/approvals/${encodeURIComponent(requestId!)}/options`,
+			{
+				headers: H,
+				data: {
+					decision: "answer",
+					answer: {
+						kind: "question",
+						answers: {
+							"Which auth method should the API use?": ["API keys"],
+							"Which environments get it first?": ["dev"],
+						},
 					},
-				})
-			).status,
-		).toBe(409);
+				},
+			},
+		);
+		expect(late.status()).toBe(409);
 
 		await change(request, { action: "restore" });
 		await change(request, { action: "interaction", id, kind: "plan" });
@@ -208,22 +200,19 @@ test.describe("interactions", () => {
 		await expect(page.locator(".prompt-outcome")).toContainText(
 			"Answered by You",
 		);
-	});
 
-	test("Codex app-server live question, plan review, proposal replacement, and --no-daemon", async ({
-		page,
-		request,
-		context,
-	}) => {
-		const id = await agentId(request, "name=codex@apparish");
-		await setupPasskey(page, request, context);
-		await change(request, { action: "interaction", id, kind: "codex-live" });
-		let card = await open(page, id);
-		await card.getByRole("radio", { name: /staging/ }).check();
-		await card
+		const codex = await agentId(request, "name=codex@apparish");
+		await change(request, { action: "restore" });
+		await change(request, {
+			action: "interaction",
+			id: codex,
+			kind: "codex-live",
+		});
+		let codexCard = await open(page, codex);
+		await codexCard.getByRole("radio", { name: /staging/ }).check();
+		await codexCard
 			.getByRole("button", { name: /^Send answer( · Face ID)?$/ })
 			.click();
-		await proveInSheet(page);
 		await expect(page.locator(".prompt-outcome")).toContainText(
 			/Answered: staging by You/,
 		);
@@ -233,51 +222,55 @@ test.describe("interactions", () => {
 			["revise", "No, stay in Plan mode", "denied"],
 		] as const) {
 			await change(request, { action: "restore" });
-			const { requestId } = await change(request, {
+			const { requestId: rId } = await change(request, {
 				action: "interaction",
-				id,
+				id: codex,
 				kind:
 					choice === "clear-context"
 						? "codex-plan-with-clear-context"
 						: "codex-plan",
 			});
-			card = await open(page, id);
-			await card.getByRole("button", { name: label, exact: true }).click();
+			codexCard = await open(page, codex);
+			await codexCard.getByRole("button", { name: label, exact: true }).click();
 			await expect(page.locator(".prompt-outcome")).toContainText(
 				`${label} by You`,
 			);
 			expect(
-				await apiGet<Approval>(request, `/api/v1/approvals/${requestId}`),
+				await apiGet<Approval>(request, `/api/v1/approvals/${rId}`),
 			).toMatchObject({ state, answer: { kind: "plan", choice } });
 		}
 
 		await change(request, { action: "restore" });
-		await change(request, { action: "status", id, status: "idle" });
+		await change(request, { action: "status", id: codex, status: "idle" });
 		await change(request, {
 			action: "codex-plan-proposal",
-			id,
+			id: codex,
 			planId: "latest-plan",
 			text: "## Implement the parser",
 		});
-		await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
+		await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(codex)}`);
 		const action = page.getByRole("button", {
 			name: "Implement in this thread",
 		});
 		await expect(action).toBeVisible();
-		await change(request, { action: "interaction", id, kind: "codex-plan" });
+		await change(request, {
+			action: "interaction",
+			id: codex,
+			kind: "codex-plan",
+		});
 		await expect(
 			page.getByRole("button", { name: "Yes, implement this plan" }),
 		).toBeVisible();
 		await expect(action).toHaveCount(0);
 
 		await change(request, { action: "restore" });
-		await change(request, { action: "interaction", id, kind: "codex" });
-		card = await open(page, id);
-		await expect(card).toContainText(
+		await change(request, { action: "interaction", id: codex, kind: "codex" });
+		codexCard = await open(page, codex);
+		await expect(codexCard).toContainText(
 			"Waiting for an answer in the terminal on",
 		);
 		await expect(
-			card.getByRole("button", { name: /^Send answer( · Face ID)?$/ }),
+			codexCard.getByRole("button", { name: /^Send answer( · Face ID)?$/ }),
 		).toBeDisabled();
 	});
 });

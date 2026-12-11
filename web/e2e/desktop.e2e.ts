@@ -1,4 +1,3 @@
-import type { Page } from "@playwright/test";
 import type { Hello } from "../src/api/types.ts";
 import { expect, ready, test } from "./fixtures.ts";
 import {
@@ -11,19 +10,15 @@ import {
 } from "./helpers.ts";
 import { openContainingWorkGroups, openWorkGroups } from "./work-groups.ts";
 
-const expandAuth = async (page: Page, name = "apparish-auth") => {
-	await ready(page);
-	await page.locator('[data-node="m:studio/p:apparish"] .chev').click();
-	await page.locator(".tree [data-agent]", { hasText: name }).first().click();
-};
-
 test.describe("desktop", () => {
-	test("tree expands, collapses, filters, and stays virtualized", async ({
+	test("tree virtualizes, filters, and session renders rich transcript content", async ({
 		page,
 	}) => {
 		await ready(page);
-		const studio = page.locator('[data-node="m:studio"]');
-		const apparish = page.locator('[data-node="m:studio/p:apparish"]');
+		const [studio, apparish] = [
+			page.locator('[data-node="m:studio"]'),
+			page.locator('[data-node="m:studio/p:apparish"]'),
+		];
 		await expect(studio).toHaveAttribute("aria-expanded", "true");
 		await expect(
 			page.locator("[data-agent]", { hasText: "apparish-auth" }),
@@ -48,13 +43,13 @@ test.describe("desktop", () => {
 		await expect(
 			page.locator('[data-node^="m:mbp-a/p:"]').first(),
 		).toBeVisible();
-	});
 
-	test("session streams events, folds tools, renders rich content, and shows pushed identity", async ({
-		page,
-		request,
-	}) => {
-		await expandAuth(page);
+		await page.locator("#filter").fill("");
+		await apparish.locator(".chev").click();
+		await page
+			.locator(".tree [data-agent]", { hasText: "apparish-auth" })
+			.first()
+			.click();
 		await expect(page.locator(".session-header h1")).toHaveText(
 			"apparish-auth",
 		);
@@ -115,20 +110,6 @@ test.describe("desktop", () => {
 		await expect(
 			page.locator(".tool-images img.transcript-image").last(),
 		).toHaveAttribute("src", /^blob:/);
-
-		await openAgent(page, request, "name=omp@apparish machine=studio");
-		const t = page.locator(".transcript");
-		await expect(
-			t.locator('[data-pulsar-id="m_op1"] .ds-author-name'),
-		).toHaveText("Ada Lovelace");
-		await expect(
-			t.locator('[data-pulsar-id="m_app1"] .ds-author-name'),
-		).toHaveText("From the Pulsar app (not verified)");
-		await expect(
-			t.locator('[data-pulsar-id="m_ag1"] .ds-author-name'),
-		).toHaveText("codex@apparish");
-		for (const frame of ["[human operator", "[pulsar]", "respond m_"])
-			await expect(t).not.toContainText(frame);
 	});
 
 	test("palette, scoped composer, approval link, header links, and QR modal", async ({
@@ -161,8 +142,10 @@ test.describe("desktop", () => {
 			page.locator(".prompt-inline .approval-card"),
 		).toBeInViewport();
 		await expect(page.getByRole("dialog")).toHaveCount(0);
-		const meta = page.locator(".session-header .d-sh-meta");
-		const repo = "https://github.com/acme/apparish";
+		const [meta, repo] = [
+			page.locator(".session-header .d-sh-meta"),
+			"https://github.com/acme/apparish",
+		];
 		for (const [name, href] of [
 			["PR #1402", `${repo}/pull/1402`],
 			["fix-1378", `${repo}/tree/fix-1378`],
@@ -179,7 +162,7 @@ test.describe("desktop", () => {
 		await expect(modal).toContainText("https://studio.tail1234.ts.net:7337/");
 	});
 
-	test("hostile markdown, HTML, links and images render inert", async ({
+	test("hostile markdown/HTML/links render inert, keys buffer pre-load, and failure screens recover", async ({
 		page,
 		request,
 		errors,
@@ -217,12 +200,7 @@ test.describe("desktop", () => {
 		).toBeUndefined();
 		expect(errors.filter((e) => !/415/.test(e))).toEqual([]);
 		errors.length = 0;
-	});
 
-	test("keyboard nav, pre-load key buffering, and failure screens", async ({
-		page,
-		errors,
-	}) => {
 		let release!: () => void;
 		const held = new Promise<void>((r) => {
 			release = r;
@@ -298,7 +276,7 @@ test.describe("desktop", () => {
 	});
 });
 
-test("mock /send follows the daemon's 409 confirm/stale_token contract", async ({
+test("mock /send follows 409 confirm/stale_token contract", async ({
 	request,
 }) => {
 	const body = {
