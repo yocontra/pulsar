@@ -69,6 +69,16 @@ describe("terminal screen parsers", () => {
 			).recognized,
 		).toBe(false);
 
+		expect(
+			readOpencode(
+				pane("opencode-2.2.5-build.ansi").replace("Build", "Build auto"),
+			),
+		).toEqual({
+			recognized: true,
+			mode: "build",
+			nativeYolo: true,
+			input: "empty",
+		});
 		expect(readOpencode(pane("opencode-2.2.5-build.ansi"))).toEqual({
 			recognized: true,
 			mode: "build",

@@ -516,10 +516,18 @@ describe("controls", () => {
 		const target = aOf("opencode", "ses1");
 		const ocState = { agent: "build" };
 		const rOcApi = rig({ agents: [target], opencode: ocApi(ocState) });
+		const autoPane = makePane("opencode", ["build", "plan"]);
+		const render = autoPane.render;
+		autoPane.render = () => render().replace("Build ·", "Build auto ·");
 		const rOc = rig({
-			pane: makePane("opencode", ["build", "plan"]),
+			pane: autoPane,
 			opencode: ocApi(ocState),
 			agents: [target],
+		});
+		expect(await rOc.c.modes(target.id)).toMatchObject({
+			current: "build",
+			nativeYolo: true,
+			policyLive: true,
 		});
 		await act(rOcApi.c.run(target, "/status"), {
 			result: "ok",
@@ -530,6 +538,7 @@ describe("controls", () => {
 			via: "opencode-api",
 			mode: "plan",
 		});
+		expect((await rOc.c.modes(target.id)).nativeYolo).toBeUndefined();
 		expect([
 			(await rOc.c.run(target, "/review HEAD~1")).via,
 			(await rOc.c.run(target, "/undo")).via,
@@ -548,9 +557,19 @@ describe("controls", () => {
 		const requestId = pending[0]!.requestId;
 		expect([
 			rAuth.c.answer("omp:intruder", { requestId, result: "ok", mode: "plan" }),
-			rAuth.c.answer("omp:asked", { requestId, result: "ok", mode: "default" }),
+			rAuth.c.answer("omp:asked", {
+				requestId,
+				result: "ok",
+				mode: "default",
+				permissionPolicy: "yolo",
+			}),
 		]).toEqual([{ ok: false }, { ok: true }]);
-		expect(await read).toMatchObject({ current: "default", canSwitch: true });
+		expect(await read).toMatchObject({
+			current: "default",
+			canSwitch: true,
+			nativeYolo: true,
+			policyLive: true,
+		});
 	});
 
 	test("/ menu catalog, stale checks, built-in tables & picker guards", async () => {

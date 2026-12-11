@@ -61,7 +61,6 @@ for await (const line of lines) {
 				});
 				const refuse = () =>
 					send({ id, error: { code: -32602, message: "Next prompt refused" } });
-				process.once("SIGUSR1", refuse);
 				const trigger = process.env.DIRAC_REFUSE_FILE;
 				if (trigger) {
 					const poll = setInterval(() => {
