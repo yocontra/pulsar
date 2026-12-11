@@ -80,7 +80,6 @@ test.skipIf(process.platform === "win32")(
 				},
 			});
 		const op = await operator();
-		const bus = new DaemonClient();
 		let mcp: DaemonClient | undefined;
 		try {
 			const reg = registration({
@@ -203,50 +202,48 @@ test.skipIf(process.platform === "win32")(
 					via: "native-hook",
 				});
 
-				const stranger = new DaemonClient();
-				await stranger.connect(false);
-				await expect(
-					stranger.call("hello", {
+				const connectAs = async (
+					over: Partial<ReturnType<typeof registration>>,
+				) => {
+					const c = new DaemonClient();
+					await c.connect(false);
+					const hello = c.call("hello", {
 						protocol: PROTOCOL_VERSION,
-						registration: {
-							...childReg(alpha),
-							nativeHostToken: crypto.randomUUID(),
-						},
-					}),
-				).rejects.toThrow("did not verify");
-				stranger.close();
+						registration: { ...reg, ...over },
+					});
+					return { c, hello };
+				};
+
+				const stranger = await connectAs({
+					...childReg(alpha),
+					nativeHostToken: crypto.randomUUID(),
+				});
+				await expect(stranger.hello).rejects.toThrow("did not verify");
+				stranger.c.close();
 
 				const lost = await send("unconfirmed hook delivery", "urgent");
-				const cli = new DaemonClient();
-				await cli.connect(false);
-				await cli.call("hello", {
-					protocol: PROTOCOL_VERSION,
-					registration: { ...reg, role: "cli" },
-				});
+				const cli = await connectAs({ role: "cli" });
+				await cli.hello;
 				await expect(
-					cli.call("native.hook.collect", {
+					cli.c.call("native.hook.collect", {
 						pid: reg.pid,
 						sessionId: other,
 						first: true,
 					}),
 				).rejects.toThrow("does not match");
-				const claimed = await cli.call<{ messages: Array<{ id: string }> }>(
+				const claimed = await cli.c.call<{ messages: Array<{ id: string }> }>(
 					"native.hook.collect",
 					{ pid: reg.pid, sessionId, first: true },
 				);
-				cli.close();
+				cli.c.close();
 				expect(claimed.messages.map((m) => m.id)).toEqual([lost.message.id]);
 				await until(() => rcpt(lost.message.id)?.state === "unknown");
 
 				await hook("Stop", unbound, sessionId, 0, cleanStop);
 				const queued = await send("queued before bind");
-				await bus.connect(false);
-				await expect(
-					bus.call("hello", {
-						protocol: PROTOCOL_VERSION,
-						registration: { ...reg, role: "wake", sessionId: other },
-					}),
-				).rejects.toThrow("no longer running");
+				const wrongWake = await connectAs({ role: "wake", sessionId: other });
+				await expect(wrongWake.hello).rejects.toThrow("no longer running");
+				wrongWake.c.close();
 				await hook("SessionStart", {}, sessionId, 3);
 				await until(() => rcpt(queued.message.id)?.state === "delivered", 8000);
 
@@ -320,7 +317,6 @@ test.skipIf(process.platform === "win32")(
 		} finally {
 			host.close();
 			mcp?.close();
-			bus.close();
 			op.close();
 			await daemon.stop();
 			restoreEnv("HOME", realHome);

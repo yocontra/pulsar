@@ -235,7 +235,6 @@ describe("controls", () => {
 	test("Claude Code live/logged modes, Shift+Tab switch, command typing & guards", async () => {
 		const a = aOf("claude");
 		const p = makePane("claude", CLAUDE_CYCLE, "default");
-		const blocked = makePane("claude", CLAUDE_CYCLE, "default");
 		expect(
 			await rig({ pane: makePane("claude", CLAUDE_CYCLE, "plan") }).c.modes(
 				a.id,
@@ -254,8 +253,8 @@ describe("controls", () => {
 			mode: "plan",
 		});
 		expect(p.keys).toEqual(["BTab", "BTab"]);
-		blocked.dialog = true;
-		await act(rig({ pane: blocked }).c.setMode(a, "plan"), "blocked");
+		p.dialog = true;
+		await act(rig({ pane: p }).c.setMode(a, "auto"), "blocked");
 
 		const cmdPane = makePane("claude", CLAUDE_CYCLE);
 		const stuck = makePane("claude", CLAUDE_CYCLE);

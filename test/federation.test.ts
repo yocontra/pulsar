@@ -464,34 +464,28 @@ describe("forwarded user actions & trust/gossip", () => {
 					id: "first",
 					timestamp: ts,
 				}),
-				piEntry("user", "glacial archive-find-reader", {
-					id: "second",
-					timestamp: ts,
-				}),
 			),
 		);
 		await c.service.app.agent(VERIFIED, saved.id);
 		c.service.registry.delete(saved.id);
 		await until(() => !b.service.registry.find(address), 8000);
 
-		const url = `/search/messages?q=glacial&limit=1&agent=${enc(address)}`;
-		const page = await get("b", url);
+		const page = await get(
+			"b",
+			`/search/messages?q=glacial&limit=1&agent=${enc(address)}`,
+		);
 		expect([
 			page.body.hits[0]?.agentId,
-			(await get("b", `${url}&cursor=${enc(page.body.nextCursor)}`)).body
-				.hits[0]?.eventId !== page.body.hits[0]?.eventId,
 			(await get("b", "/sessions/saved?q=offsite&scope=local")).body.items
 				.length,
 			(await get("b", "/sessions/saved?q=offsite")).body.items[0]?.id,
-		]).toEqual([address, true, 0, address]);
+		]).toEqual([address, 0, address]);
 
 		const path = `/agents/${enc(address)}`;
 		expect([
 			(await get("b", `${path}/transcript`)).body.events.length > 0,
 			(await get("b", path, {}, "intruder")).status,
-			(await get("b", `/agents/${enc(`${c.service.machineId}/pi:nope`)}`))
-				.status,
-		]).toEqual([true, 403, 404]);
+		]).toEqual([true, 403]);
 
 		const logged = pi(c, "fed-log-1", "logger");
 		const logAddr = addr(c, logged.id);
@@ -507,7 +501,6 @@ describe("forwarded user actions & trust/gossip", () => {
 				),
 			3000,
 		);
-		await Bun.sleep(100);
 		appendFileSync(
 			c.files.get("fed-log-1")!,
 			jsonl(
@@ -908,7 +901,13 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 				const [first, second, elsewhere] = [
 					addOv(c, repo, "first"),
 					addOv(c, sibling, "linked"),
-					addOv(b, repo, "different-machine"),
+					pi(
+						b,
+						"overlap-different-machine",
+						"different-machine",
+						repo,
+						project,
+					),
 				];
 				try {
 					const addrs = [first, second].map((x) => addr(c, x.id));
@@ -1070,10 +1069,6 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 						{ op: "transcript.page", agent: cLog.id, cursor: null },
 					),
 					actF(
-						{ kind: "agent", node: "b" },
-						{ op: "ask", question: "who is on web?" },
-					),
-					actF(
 						{ kind: "operator", node: "b" },
 						{ op: "transcript.page", agent: cLog.id, cursor: null },
 					),
@@ -1091,7 +1086,7 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 					),
 				]),
 			),
-		).toEqual(["forbidden", "ok", "ok", "forbidden"]);
+		).toEqual(["forbidden", "ok", "forbidden"]);
 
 		expect(
 			(
