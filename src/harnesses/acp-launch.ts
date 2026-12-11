@@ -359,6 +359,7 @@ export async function openAcpSession(
 	session: { cwd: string; mcpServers: McpServerStdio[] },
 	startup: { cancellationSignal: AbortSignal; stopWaitingOnCancel: boolean },
 	agentInfo: InitializeResponse["agentInfo"],
+	onRootReplay?: (r: (ReplayTurn & { replay: RootReplay }) | undefined) => void,
 ) {
 	const existing = reqId
 		? await hasTranscript(acpTranscriptPath(harness, reqId))
@@ -408,6 +409,7 @@ export async function openAcpSession(
 				printed: false,
 				permissions: new Map(),
 			};
+			onRootReplay?.(rootReplay);
 		}
 		try {
 			state = await conn.agent.request<LoadSessionResponse>(
@@ -416,6 +418,7 @@ export async function openAcpSession(
 				startup,
 			);
 		} catch (e) {
+			onRootReplay?.(undefined);
 			await discardRootReplay(rootReplay?.replay);
 			throw e;
 		}
@@ -425,6 +428,7 @@ export async function openAcpSession(
 			"sessionId" in state &&
 			state.sessionId !== reqId
 		) {
+			onRootReplay?.(undefined);
 			await discardRootReplay(rootReplay?.replay);
 			throw new Error(
 				`${harness} returned a different session ID while reopening the conversation`,
@@ -438,6 +442,7 @@ export async function openAcpSession(
 		sid.includes("%2F") ||
 		/\p{Cc}/u.test(sid)
 	) {
+		onRootReplay?.(undefined);
 		await discardRootReplay(rootReplay?.replay);
 		throw new Error("ACP returned an invalid session ID");
 	}

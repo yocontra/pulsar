@@ -699,12 +699,12 @@ class Bridge implements AcpSteerHost, BridgeHost {
 			{ cwd, mcpServers: mcp },
 			startup,
 			init.agentInfo,
+			(r) => {
+				this.rootReplay = r;
+				this.readingRootReplay = !!r;
+			},
 		);
 		const { sessionId: sid, state, canResume, canLoad } = opened;
-		if (opened.rootReplay) {
-			this.rootReplay = opened.rootReplay;
-			this.readingRootReplay = true;
-		}
 		const path = acpTranscriptPath(harness, sid);
 		const clearId = () => {
 			this.sessionId = undefined;
