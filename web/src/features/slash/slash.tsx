@@ -526,7 +526,6 @@ function ModeChipImpl(p: ComposerSlotProps) {
 		</div>
 	);
 }
-export const ModeChip = observer(ModeChipImpl);
 export const ModeChipDesktop = observer((p: ComposerSlotProps) =>
 	p.compact ? null : <ModeChipImpl {...p} />,
 );

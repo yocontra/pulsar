@@ -1,29 +1,21 @@
+@reference "tailwindcss";
 .d-row.d-subs {
-	gap: 6px;
-	color: var(--d-fg-3);
-	font-size: 12px;
+	@apply gap-1.5 text-[12px] text-[var(--d-fg-3)];
 	&:hover {
 		color: var(--d-fg-2);
 	}
 	.chev svg {
-		width: 12px;
-		height: 12px;
+		@apply w-3 h-3;
 	}
 	&[aria-expanded="true"] .chev svg {
 		transform: rotate(90deg);
 	}
 }
 .d-subs-label {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	@apply min-w-0 truncate;
 }
 .d-subs-live {
-	flex: none;
-	width: 6px;
-	height: 6px;
-	border-radius: 50%;
+	@apply flex-none w-1.5 h-1.5 rounded-full;
 	background: var(--d-busy, var(--status-busy, oklch(0.72 0.15 150)));
 }
 .d-row.d-sub {
@@ -32,12 +24,11 @@
 		font-weight: 450;
 	}
 	.d-line2 {
-		font-size: 12px;
-		line-height: 16px;
+		@apply text-[12px] leading-4;
 	}
 }
 .d-sub-state {
-	white-space: nowrap;
+	@apply whitespace-nowrap;
 	&.s-needs-you {
 		color: var(--ds-needs);
 	}
@@ -47,90 +38,48 @@
 }
 .d-row.d-sub.s-done,
 .p-sa-row.s-done {
-	opacity: 0.6;
+	@apply opacity-60;
 }
 
 .sub-crumbs {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	min-width: 0;
-	font-size: 13px;
+	@apply flex items-center gap-1.5 min-w-0 text-[13px];
 	color: var(--d-fg-3, var(--muted-foreground));
 	button {
-		border: 0;
-		background: transparent;
-		color: inherit;
-		padding: 0;
-		font: inherit;
-		cursor: pointer;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
+		@apply border-0 bg-transparent p-0 cursor-pointer truncate text-inherit [font:inherit];
 		&:hover {
 			color: var(--d-fg, var(--foreground));
-			text-decoration: underline;
+			@apply underline;
 		}
 	}
 	svg {
-		flex: none;
-		width: 12px;
-		height: 12px;
+		@apply flex-none w-3 h-3;
 	}
 }
 .sub-title {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	min-width: 0;
+	@apply flex items-center gap-2 min-w-0;
 	h1 {
-		margin: 0;
-		font-size: 15px;
-		font-weight: 600;
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		@apply m-0 text-[15px] font-semibold min-w-0 truncate;
 	}
 }
 .sub-stop {
-	display: inline-grid;
-	place-items: center;
-	flex: none;
-	min-width: 32px;
-	min-height: 32px;
-	padding: 0;
-	border: 0;
-	border-radius: 8px;
-	background: transparent;
-	color: var(--destructive);
-	cursor: pointer;
+	@apply inline-grid place-items-center flex-none min-w-8 min-h-8 p-0 border-0 rounded-lg bg-transparent cursor-pointer text-[var(--destructive)];
 	&:hover {
 		background: var(--muted);
 	}
 	&:disabled {
-		opacity: 0.5;
-		cursor: progress;
+		@apply opacity-50 cursor-progress;
 	}
 }
 .sub-note {
-	box-sizing: border-box;
-	flex: none;
-	width: 100%;
-	margin: 0 auto 8px;
+	@apply box-border flex-none w-full mx-auto mt-0 mb-2 text-[length:var(--ds-text-caption)] leading-[var(--ds-text-caption-lh)] [overflow-wrap:anywhere];
 	padding-inline: calc(12px + var(--sal, 0px)) calc(12px + var(--sar, 0px));
-	font-size: var(--ds-text-caption);
-	line-height: var(--ds-text-caption-lh);
-	overflow-wrap: anywhere;
 	color: var(--d-fg-2, var(--muted-foreground));
 	select {
-		max-width: 100%;
+		@apply max-w-full text-[var(--foreground)] [font:inherit];
 		margin-inline-end: 0.5em;
-		color: var(--foreground);
-		font: inherit;
 	}
 	&[data-messaging="unavailable"] {
-		margin-bottom: 20px;
+		@apply mb-5;
 	}
 }
 .d-main .sub-note {
@@ -142,44 +91,25 @@
 	padding: 4px 16px 8px;
 }
 .p-sa-list {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	max-height: 40vh;
-	overflow-y: auto;
+	@apply flex flex-col gap-0.5 max-h-[40vh] overflow-y-auto;
 	@media (max-height: 700px) {
-		max-height: 25vh;
+		@apply max-h-[25vh];
 	}
 }
 .p-subs-bar {
 	--min-height: 0;
 }
 .p-sa-row {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	width: 100%;
-	min-height: 44px;
-	border: 0;
-	background: transparent;
-	color: inherit;
-	text-align: left;
-	padding: 4px 0;
-	font: inherit;
+	@apply flex items-center gap-2.5 w-full min-h-[44px] border-0 bg-transparent text-left py-1 px-0 text-inherit [font:inherit];
 }
 .p-sa-lines {
-	display: flex;
-	flex-direction: column;
-	min-width: 0;
-	flex: 1;
+	@apply flex flex-col min-w-0 flex-1;
 }
 .p-sa-name,
 .p-sa-line {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	@apply truncate;
 }
 .p-sa-line {
-	font-size: 13px;
+	@apply text-[13px];
 	color: var(--muted-foreground, #888);
 }

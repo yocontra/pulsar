@@ -4,16 +4,52 @@ import {
 	PlusIcon,
 	ReplyIcon,
 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import type {
 	HostedProvider,
 	HostedWrite,
 	HostedWriteReceipt,
 } from "../../../../src/hosted/wire.ts";
 import { ApiError, api, ProveCancelled } from "../../api/client.ts";
+import { Btn } from "../../components/ui/kit.tsx";
 import { hello } from "../../lib/store.ts";
 import { rememberHostedRequest } from "./HostedReceipts.tsx";
 import { providers, taskUrl } from "./providers.ts";
+
+export const NOTE_CLS =
+	"m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)";
+const FIELD_CLS = "grid gap-[0.45rem] font-[550]";
+
+export function HostedNote({
+	tone,
+	children,
+}: {
+	tone?: "issue" | "ready";
+	children: ReactNode;
+}) {
+	return (
+		<p className={NOTE_CLS} data-tone={tone} role="status">
+			{children}
+		</p>
+	);
+}
+
+export function OpenTaskLink({
+	href,
+	provider,
+	cls = "hosted-button",
+}: {
+	href: string;
+	provider: HostedProvider;
+	cls?: string;
+}) {
+	return (
+		<a className={cls} href={href} target="_blank" rel="noopener noreferrer">
+			Open in {providers[provider].name}
+			<ArrowUpRightIcon aria-hidden="true" />
+		</a>
+	);
+}
 
 export function HostedAction({
 	provider,
@@ -46,11 +82,7 @@ export function HostedAction({
 	const checking = !!submission && receipt?.state !== "not-found";
 	const canSubmit = machines.length > 0;
 	if (!canSubmit && !submission && !receipt && !open)
-		return unavailable ? (
-			<p className="p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)">
-				{unavailable}
-			</p>
-		) : null;
+		return unavailable ? <HostedNote>{unavailable}</HostedNote> : null;
 
 	async function submit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
@@ -185,7 +217,7 @@ export function HostedAction({
 						busy || !!submission || !canSubmit || receipt?.state === "accepted"
 					}
 				>
-					<label className="grid gap-[0.45rem] font-[550]">
+					<label className={FIELD_CLS}>
 						Run from machine
 						<select
 							name="machine"
@@ -209,7 +241,7 @@ export function HostedAction({
 					</label>
 					{!id && (
 						<>
-							<label className="grid gap-[0.45rem] font-[550]">
+							<label className={FIELD_CLS}>
 								{provider === "codex" ? "Environment ID" : "GitHub repository"}
 								<input
 									name="context"
@@ -219,13 +251,13 @@ export function HostedAction({
 									required
 								/>
 							</label>
-							<label className="grid gap-[0.45rem] font-[550]">
+							<label className={FIELD_CLS}>
 								{provider === "copilot" ? "Branch (optional)" : "Branch"}
 								<input name="ref" required={provider !== "copilot"} />
 							</label>
 						</>
 					)}
-					<label className="grid gap-[0.45rem] font-[550]">
+					<label className={FIELD_CLS}>
 						Prompt
 						<textarea name="prompt" maxLength={30_000} required />
 					</label>
@@ -235,53 +267,30 @@ export function HostedAction({
 						GitHub Copilot can create a draft pull request in this repository.
 					</p>
 				)}
-				{error && (
-					<p
-						className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
-						data-tone="issue"
-						role="status"
-					>
-						{error}
-					</p>
-				)}
+				{error && <HostedNote tone="issue">{error}</HostedNote>}
 				{receipt?.state === "not-found" && (
-					<p
-						className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
-						role="status"
-					>
+					<HostedNote>
 						No receipt exists on the original machine. You can submit again from
 						that machine when it is connected.
-					</p>
+					</HostedNote>
 				)}
 				{receipt?.state === "unknown" && (
-					<p
-						className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
-						data-tone="issue"
-						role="status"
-					>
+					<HostedNote tone="issue">
 						The provider may have accepted this request. Check the provider
 						before starting another task.
-					</p>
+					</HostedNote>
 				)}
 				{receipt?.state === "accepted" && (
-					<p
-						className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
-						data-tone="ready"
-						role="status"
-					>
+					<HostedNote tone="ready">
 						Task accepted{receipt.id ? ` · ${receipt.id}` : ""}.
-					</p>
+					</HostedNote>
 				)}
 				{receiptUrl && (
-					<a
-						className="hosted-button justify-self-start"
+					<OpenTaskLink
 						href={receiptUrl}
-						target="_blank"
-						rel="noopener noreferrer"
-					>
-						Open in {providers[provider].name}
-						<ArrowUpRightIcon aria-hidden="true" />
-					</a>
+						provider={provider}
+						cls="hosted-button justify-self-start"
+					/>
 				)}
 				{receipt?.state === "rejected" && (
 					<p role="status">
@@ -316,13 +325,12 @@ export function HostedAction({
 					</button>
 				)}
 				{receipt?.state === "accepted" && (
-					<button
-						type="button"
-						className="hosted-button justify-self-start"
+					<Btn
+						cls="hosted-button justify-self-start"
 						onClick={() => setReceipt(null)}
 					>
 						{id ? "Send another follow-up" : "Start another task"}
-					</button>
+					</Btn>
 				)}
 			</form>
 		</details>

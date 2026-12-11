@@ -1,22 +1,15 @@
+@reference "tailwindcss";
 .ds-notice-card[data-agent-color] {
 	box-shadow: inset 0 0 0 1px
 		color-mix(in srgb, var(--agent, var(--ds-peer)) 28%, var(--ds-border));
 }
 .ds-notice-label {
-	padding: 0 6px;
-	border-radius: var(--ds-radius-xs);
-	background: var(--ds-surface-active);
-	color: var(--ds-text-2);
-	font-size: var(--ds-text-caption);
-	line-height: var(--ds-text-caption-lh);
-	white-space: nowrap;
+	@apply px-1.5 whitespace-nowrap rounded-[var(--ds-radius-xs)] bg-[var(--ds-surface-active)] text-[var(--ds-text-2)] text-[length:var(--ds-text-caption)] leading-[var(--ds-text-caption-lh)];
 	&.is-ok {
-		background: var(--ds-success-soft);
-		color: var(--ds-success-text);
+		@apply bg-[var(--ds-success-soft)] text-[var(--ds-success-text)];
 	}
 	&.is-error {
-		background: var(--ds-danger-soft);
-		color: var(--ds-danger-text);
+		@apply bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)];
 	}
 	& + .ds-time::before {
 		content: "·";
@@ -25,34 +18,23 @@
 	}
 }
 .ds-notice-title {
-	margin-bottom: 4px;
-	font-weight: var(--ds-weight-semibold);
-	color: var(--ds-text);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	@apply mb-1 truncate font-[var(--ds-weight-semibold)] text-[var(--ds-text)];
 }
 .ds-notice-body {
-	min-width: 0;
+	@apply min-w-0;
 	> div > :first-child {
-		margin-top: 0;
+		@apply mt-0;
 	}
 	> div > :last-child {
-		margin-bottom: 0;
+		@apply mb-0;
 	}
 	&.is-clamped {
-		max-height: 12.5em;
-		overflow: hidden;
+		@apply max-h-[12.5em] overflow-hidden;
 		mask-image: linear-gradient(to bottom, #000 65%, transparent);
 	}
 }
 .ds-notice-quiet {
-	display: flex;
-	align-items: center;
-	gap: 7px;
-	min-width: 0;
-	padding: 2px 0;
-	color: var(--ds-text-3);
+	@apply flex items-center gap-[7px] min-w-0 py-0.5 text-[var(--ds-text-3)];
 	font:
 		var(--ds-text-secondary) / var(--ds-text-secondary-lh) var(--ds-font-sans);
 	.ds-notice-name {
@@ -60,14 +42,10 @@
 		font-weight: var(--ds-weight-medium, 500);
 	}
 	.ds-notice-sub {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		@apply min-w-0 truncate;
 	}
 	.ds-notice-label {
-		background: none;
-		padding: 0;
+		@apply bg-transparent p-0;
 		font-size: inherit;
 		line-height: inherit;
 		color: inherit;
@@ -79,39 +57,25 @@
 	}
 }
 .ds-job-result {
-	min-width: 0;
-	color: var(--ds-text-2);
-	font-size: var(--ds-text-secondary);
+	@apply min-w-0 text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)];
 	&[open] .ds-job-chevron {
 		transform: rotate(90deg);
 	}
 	summary {
-		cursor: pointer;
-		width: fit-content;
-		max-width: 100%;
+		@apply cursor-pointer w-fit max-w-full;
 		&::-webkit-details-marker {
-			display: none;
+			@apply hidden;
 		}
 	}
 	pre {
+		@apply my-1 p-2 max-h-72 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] bg-[var(--ds-surface-active)];
 		max-inline-size: var(--ds-code-measure);
-		margin: 4px 0;
-		padding: 8px;
-		max-height: 18rem;
-		overflow: auto;
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
-		background: var(--ds-surface-active);
 	}
 }
 div.ds-job-result,
 .ds-job-result summary {
-	display: flex;
-	align-items: center;
-	gap: 7px;
-	padding-block: 4px;
+	@apply flex items-center gap-[7px] py-1;
 }
 .ds-job-chevron {
-	width: 12px;
-	height: 12px;
+	@apply w-3 h-3;
 }

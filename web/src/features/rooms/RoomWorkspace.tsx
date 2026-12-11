@@ -68,35 +68,37 @@ export function RoomActionButtons({
 	newLabel: string;
 	onModal: (m: "create" | "committee" | "advisor") => void;
 }) {
+	const items = [
+		[
+			"create",
+			PlusIcon,
+			newLabel,
+			"Create a new room or swarm board",
+			"is-primary",
+		],
+		[
+			"committee",
+			UsersIcon,
+			"Committee",
+			"Start a read-only committee debate",
+			"",
+		],
+		["advisor", EyeIcon, "Advisor", "Ask a contrasting harness advisor", ""],
+	] as const;
 	return (
 		<>
-			<button
-				type="button"
-				className="ds-btn is-sm is-primary"
-				title="Create a new room or swarm board"
-				onClick={() => onModal("create")}
-			>
-				<PlusIcon className="size-3.5" aria-hidden="true" />
-				<span>{newLabel}</span>
-			</button>
-			<button
-				type="button"
-				className="ds-btn is-sm"
-				title="Start a read-only committee debate"
-				onClick={() => onModal("committee")}
-			>
-				<UsersIcon className="size-3.5" aria-hidden="true" />
-				<span>Committee</span>
-			</button>
-			<button
-				type="button"
-				className="ds-btn is-sm"
-				title="Ask a contrasting harness advisor"
-				onClick={() => onModal("advisor")}
-			>
-				<EyeIcon className="size-3.5" aria-hidden="true" />
-				<span>Advisor</span>
-			</button>
+			{items.map(([mode, Icon, label, title, extra]) => (
+				<button
+					key={mode}
+					type="button"
+					className={`ds-btn is-sm ${extra}`.trim()}
+					title={title}
+					onClick={() => onModal(mode)}
+				>
+					<Icon className="size-3.5" aria-hidden="true" />
+					<span>{label}</span>
+				</button>
+			))}
 			<button
 				type="button"
 				className="ds-btn is-sm"
@@ -124,7 +126,7 @@ export function RoomListPane({
 	onOpen: (slug: string) => void;
 	onCreate?: () => void;
 }) {
-	if (loading && rooms.length === 0)
+	if (loading && !rooms.length)
 		return (
 			<div
 				className="flex flex-col items-center justify-center gap-2 p-6 text-center text-[var(--ds-text-2)]"
@@ -139,7 +141,7 @@ export function RoomListPane({
 				{error}
 			</p>
 		);
-	if (rooms.length === 0)
+	if (!rooms.length)
 		return (
 			<div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-[var(--ds-text-2)]">
 				<p>No rooms match this filter.</p>
@@ -170,17 +172,15 @@ export function RoomListPane({
 	);
 }
 
-const MENTION_TOKEN_RE = /(@[a-zA-Z0-9._:@/-]{1,64})/g;
-
+const MENTION_RE = /(@[a-zA-Z0-9._:@/-]{1,64})/g;
 const KIND_TONE: Record<RoomSummary["kind"], string> = {
 	swarm: "ds-tone-accent",
 	committee: "ds-tone-peer",
 	room: "ds-tone-primary",
 };
 
-function renderBodyWithMentions(body: string): ReactNode {
-	const parts = body.split(MENTION_TOKEN_RE);
-	return parts.map((part, idx) =>
+function renderMentions(body: string): ReactNode {
+	return body.split(MENTION_RE).map((part, idx) =>
 		part.startsWith("@") && part.length > 1 ? (
 			<span
 				key={`${idx}-${part}`}
@@ -193,6 +193,40 @@ function renderBodyWithMentions(body: string): ReactNode {
 		),
 	);
 }
+
+const RoomKindBadges = ({
+	kind,
+	archived,
+}: {
+	kind: RoomSummary["kind"];
+	archived?: boolean;
+}) => (
+	<>
+		<span className={`ds-pill h-5 px-[7px] ${KIND_TONE[kind]}`}>
+			{KIND_LABEL[kind]}
+		</span>
+		{archived && (
+			<span className="ds-pill h-5 px-[7px] bg-[var(--ds-idle-soft)] text-[var(--ds-text-2)]">
+				Archived
+			</span>
+		)}
+	</>
+);
+
+const Timestamp = ({
+	ts,
+	className = "",
+}: {
+	ts: number;
+	className?: string;
+}) => (
+	<span
+		className={`text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)] ${className}`.trim()}
+		title={fullDate(ts)}
+	>
+		{ago(ts)}
+	</span>
+);
 
 export function RoomFilterBar({
 	kindFilter,
@@ -265,20 +299,8 @@ export function RoomListItem({
 			onClick={() => onOpen(room.slug)}
 		>
 			<div className="flex items-center gap-1.5 flex-wrap min-w-0">
-				<span className={`ds-pill h-5 px-[7px] ${KIND_TONE[room.kind]}`}>
-					{KIND_LABEL[room.kind]}
-				</span>
-				{room.archived && (
-					<span className="ds-pill h-5 px-[7px] bg-[var(--ds-idle-soft)] text-[var(--ds-text-2)]">
-						Archived
-					</span>
-				)}
-				<span
-					className="ml-auto text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)]"
-					title={fullDate(room.updatedAt)}
-				>
-					{ago(room.updatedAt)}
-				</span>
+				<RoomKindBadges kind={room.kind} archived={room.archived} />
+				<Timestamp ts={room.updatedAt} className="ml-auto" />
 			</div>
 			<div className="ds-ellipsis text-[length:var(--ds-text-body)] font-semibold text-[var(--ds-text)]">
 				{room.title}
@@ -338,11 +360,11 @@ function MemberRoster({
 		[agents, memberIds],
 	);
 
-	async function addMember(spec: string) {
+	const addMember = (spec: string) => {
 		const trimmed = spec.trim();
 		if (!trimmed || busy) return;
 		setError(null);
-		await runRoomOp(
+		return runRoomOp(
 			setBusy,
 			async () => {
 				await api.addRoomMember(room.slug, trimmed, role);
@@ -354,11 +376,11 @@ function MemberRoster({
 			"Could not add member.",
 			setError,
 		);
-	}
+	};
 
-	async function removeMember(m: RoomMemberInfo) {
-		if (busy) return;
-		await runRoomOp(
+	const removeMember = (m: RoomMemberInfo) =>
+		!busy &&
+		runRoomOp(
 			setBusy,
 			async () => {
 				await api.removeRoomMember(room.slug, m.memberId);
@@ -367,7 +389,6 @@ function MemberRoster({
 			},
 			"Could not remove member.",
 		);
-	}
 
 	return (
 		<div className="ds-stack gap-2">
@@ -555,16 +576,28 @@ export function RoomWorkspace({
 		() => new Map(messages.map((m) => [m.id, m])),
 		[messages],
 	);
+	const mentionTargets = useMemo(() => {
+		const seen = new Set<string>();
+		return room.members.filter((m) => {
+			if (m.role === "operator") return false;
+			const k = m.memberName.toLowerCase();
+			if (seen.has(k)) return false;
+			seen.add(k);
+			return true;
+		});
+	}, [room.members]);
 
 	function insertMention(token: string) {
-		const prefix = body.length > 0 && !/\s$/.test(body) ? " " : "";
-		setBody((prev) => `${prev}${prefix}${token} `);
+		setBody(
+			(prev) =>
+				`${prev}${prev.length && !/\s$/.test(prev) ? " " : ""}${token} `,
+		);
 		inputRef.current?.focus();
 	}
 
-	async function saveGoal(next: string | null) {
-		if (savingGoal) return;
-		await runRoomOp(
+	const saveGoal = (next: string | null) =>
+		!savingGoal &&
+		runRoomOp(
 			setSavingGoal,
 			async () => {
 				await api.createRoom({
@@ -579,11 +612,10 @@ export function RoomWorkspace({
 			},
 			"Could not update goal.",
 		);
-	}
 
-	async function toggleArchive() {
-		if (archiving) return;
-		await runRoomOp(
+	const toggleArchive = () =>
+		!archiving &&
+		runRoomOp(
 			setArchiving,
 			async () => {
 				await api.archiveRoom(room.slug, !room.archived);
@@ -596,7 +628,6 @@ export function RoomWorkspace({
 			},
 			"Could not update archive status.",
 		);
-	}
 
 	async function togglePin(msg: RoomMessageInfo) {
 		if (pinBusyId) return;
@@ -634,18 +665,8 @@ export function RoomWorkspace({
 		}
 	}
 
-	const mentionTargets = useMemo(() => {
-		const seen = new Set<string>();
-		const out: RoomMemberInfo[] = [];
-		for (const m of room.members) {
-			if (m.role === "operator") continue;
-			const key = m.memberName.toLowerCase();
-			if (seen.has(key)) continue;
-			seen.add(key);
-			out.push(m);
-		}
-		return out;
-	}, [room.members]);
+	const mentionBtnCls =
+		"inline-flex items-center min-h-[26px] px-[9px] rounded-full border border-[var(--ds-control-border)] bg-[var(--ds-control)] text-[var(--ds-link)] font-mono text-[length:var(--ds-text-caption)] font-medium cursor-pointer hover:bg-[var(--ds-primary-soft)]";
 
 	return (
 		<div
@@ -661,37 +682,26 @@ export function RoomWorkspace({
 								<h2 className="m-0 text-[length:var(--ds-text-title3)] font-semibold text-[var(--ds-text)]">
 									{room.title}
 								</h2>
-								<span
-									className={`ds-pill h-5 px-[7px] ${KIND_TONE[room.kind]}`}
-								>
-									{KIND_LABEL[room.kind]}
-								</span>
-								{room.archived && (
-									<span className="ds-pill h-5 px-[7px] bg-[var(--ds-idle-soft)] text-[var(--ds-text-2)]">
-										Archived
-									</span>
-								)}
+								<RoomKindBadges kind={room.kind} archived={room.archived} />
 							</div>
 							<span className="font-mono text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)]">
 								room:{room.slug}
 							</span>
 						</div>
-						<div>
-							<button
-								type="button"
-								className="ds-btn is-sm"
-								disabled={archiving}
-								title={room.archived ? "Restore room" : "Archive room"}
-								onClick={() => void toggleArchive()}
-							>
-								{room.archived ? (
-									<ArrowUpRightIcon className="size-3.5" aria-hidden="true" />
-								) : (
-									<FolderIcon className="size-3.5" aria-hidden="true" />
-								)}
-								<span>{room.archived ? "Restore" : "Archive"}</span>
-							</button>
-						</div>
+						<button
+							type="button"
+							className="ds-btn is-sm"
+							disabled={archiving}
+							title={room.archived ? "Restore room" : "Archive room"}
+							onClick={() => void toggleArchive()}
+						>
+							{room.archived ? (
+								<ArrowUpRightIcon className="size-3.5" aria-hidden="true" />
+							) : (
+								<FolderIcon className="size-3.5" aria-hidden="true" />
+							)}
+							<span>{room.archived ? "Restore" : "Archive"}</span>
+						</button>
 					</div>
 				)}
 
@@ -809,12 +819,7 @@ export function RoomWorkspace({
 											#{p.seq}
 										</span>
 										<strong>{p.fromName}</strong>
-										<span
-											className="text-[var(--ds-text-3)]"
-											title={fullDate(p.createdAt)}
-										>
-											{ago(p.createdAt)}
-										</span>
+										<Timestamp ts={p.createdAt} />
 										<button
 											type="button"
 											className="ml-auto px-[7px] py-0.5 rounded-[var(--ds-radius-sm)] border border-[var(--ds-control-border)] bg-[var(--ds-control)] text-[var(--ds-text)] text-[length:var(--ds-text-caption)] cursor-pointer"
@@ -826,7 +831,7 @@ export function RoomWorkspace({
 										</button>
 									</div>
 									<p className="m-0 text-[length:var(--ds-text-secondary)] text-[var(--ds-text)] whitespace-pre-wrap [overflow-wrap:anywhere]">
-										{renderBodyWithMentions(p.body)}
+										{renderMentions(p.body)}
 									</p>
 								</article>
 							))}
@@ -840,7 +845,7 @@ export function RoomWorkspace({
 				role="log"
 				aria-label="Room messages"
 			>
-				{messages.length === 0 ? (
+				{!messages.length ? (
 					<div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-[var(--ds-text-2)]">
 						<MessagesSquareIcon className="size-6" aria-hidden="true" />
 						<p>No messages yet. Post a brief or @mention a member to begin.</p>
@@ -869,20 +874,17 @@ export function RoomWorkspace({
 										<span className="ds-pill ds-tone-primary h-5 px-[7px] font-medium">
 											Operator
 										</span>
-									) : m.fromHarness ? (
-										<span className="ds-pill h-5 px-[7px] border border-[var(--ds-border)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)] font-medium">
-											{harnessName(m.fromHarness)}
-										</span>
-									) : null}
+									) : (
+										m.fromHarness && (
+											<span className="ds-pill h-5 px-[7px] border border-[var(--ds-border)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)] font-medium">
+												{harnessName(m.fromHarness)}
+											</span>
+										)
+									)}
 									<span className="font-mono text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)]">
 										#{m.seq}
 									</span>
-									<span
-										className="text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)]"
-										title={fullDate(m.createdAt)}
-									>
-										{ago(m.createdAt)}
-									</span>
+									<Timestamp ts={m.createdAt} />
 									<div className="ml-auto inline-flex items-center gap-1">
 										<button
 											type="button"
@@ -917,7 +919,7 @@ export function RoomWorkspace({
 									</div>
 								)}
 								<div className="text-[length:var(--ds-text-body)] leading-[var(--ds-text-prose-lh)] text-[var(--ds-text)] whitespace-pre-wrap [overflow-wrap:anywhere]">
-									{renderBodyWithMentions(m.body)}
+									{renderMentions(m.body)}
 								</div>
 							</article>
 						);
@@ -937,7 +939,7 @@ export function RoomWorkspace({
 				>
 					<button
 						type="button"
-						className="inline-flex items-center min-h-[26px] px-[9px] rounded-full border border-[var(--ds-control-border)] bg-[var(--ds-control)] text-[var(--ds-link)] font-mono text-[length:var(--ds-text-caption)] font-medium cursor-pointer hover:bg-[var(--ds-primary-soft)]"
+						className={mentionBtnCls}
 						title="Insert @all mention"
 						onClick={() => insertMention("@all")}
 					>
@@ -947,7 +949,7 @@ export function RoomWorkspace({
 						<button
 							key={m.memberId}
 							type="button"
-							className="inline-flex items-center min-h-[26px] px-[9px] rounded-full border border-[var(--ds-control-border)] bg-[var(--ds-control)] text-[var(--ds-link)] font-mono text-[length:var(--ds-text-caption)] font-medium cursor-pointer hover:bg-[var(--ds-primary-soft)]"
+							className={mentionBtnCls}
 							title={`Insert @${m.memberName} mention`}
 							onClick={() => insertMention(`@${m.memberName}`)}
 						>

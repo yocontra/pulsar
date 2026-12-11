@@ -29,6 +29,14 @@ import {
 	FirstRunStepBody,
 	useFailureScreen,
 } from "./StatusShared.tsx";
+import { Btn } from "./ui/kit.tsx";
+
+const SCREEN_PAD =
+	"d-screen min-h-dvh flex flex-col items-center justify-center px-[calc(24px+var(--sar,0px))] py-[calc(48px+var(--sat,0px))] pb-[calc(48px+var(--sab,0px))] pl-[calc(24px+var(--sal,0px))]";
+const HELP_ROW =
+	"flex items-center justify-between gap-2 min-h-[34px] py-1 border-b border-[var(--d-line)]";
+const HELP_DD =
+	"m-0 grid grid-cols-[auto_minmax(64px,auto)] items-center justify-items-end gap-2 shrink-0";
 
 function FailureScreenImpl({
 	kind,
@@ -42,7 +50,7 @@ function FailureScreenImpl({
 	const known = lastKnown();
 	return (
 		<main
-			className="d-screen failure min-h-dvh flex flex-col items-center justify-center gap-2 px-[calc(24px+var(--sar,0px))] py-[calc(48px+var(--sat,0px))] pb-[calc(48px+var(--sab,0px))] pl-[calc(24px+var(--sal,0px))] bg-[var(--d-bg)] [&_.st]:pb-2"
+			className={`${SCREEN_PAD} failure gap-2 bg-[var(--d-bg)] [&_.st]:pb-2`}
 			data-failure={kind}
 		>
 			<div className="st">
@@ -54,14 +62,9 @@ function FailureScreenImpl({
 				</span>
 				<h1 className="st-title">{f.title}</h1>
 				<p className="st-text">{f.body}</p>
-				<button
-					type="button"
-					className="st-btn"
-					disabled={busy}
-					onClick={() => void onRetry()}
-				>
+				<Btn cls="st-btn" disabled={busy} onClick={() => void onRetry()}>
 					{busy ? "Retrying…" : "Retry"}
-				</button>
+				</Btn>
 				{(kind !== "http" || detail) && (
 					<details className="st-more">
 						<summary>{f.moreLabel}</summary>
@@ -104,8 +107,17 @@ function FailureScreenImpl({
 
 function FirstRunImpl({ onQr }: { onQr: () => void }) {
 	const h = hello.value;
+	const actions: [string, () => void][] = [
+		["Search sessions", () => (showPalette.value = true)],
+		[
+			"Copy setup command",
+			() => void copyText("npx pulsar setup", "Copied setup command"),
+		],
+		["Shortcuts", () => (showHelp.value = true)],
+		["Settings", () => (showSettings.value = true)],
+	];
 	return (
-		<main className="d-screen first-run min-h-dvh flex flex-col items-center justify-center gap-6 px-[calc(24px+var(--sar,0px))] py-[calc(48px+var(--sat,0px))] pb-[calc(48px+var(--sab,0px))] pl-[calc(24px+var(--sal,0px))] bg-[var(--d-side)]">
+		<main className={`${SCREEN_PAD} first-run gap-6 bg-[var(--d-side)]`}>
 			<div className="w-[min(520px,100%)] px-9 pt-9 pb-8 rounded-[18px] bg-[var(--d-raised)] shadow-[0_0_0_1px_var(--d-line),0_10px_30px_-12px_oklch(0_0_0/0.12)] text-center">
 				<img
 					className="block mx-auto size-14 rounded-[14px]"
@@ -126,50 +138,18 @@ function FirstRunImpl({ onQr }: { onQr: () => void }) {
 				</p>
 				<div className="cv-review-actions">
 					{h?.features.includes("launch") && (
-						<button
-							className="d-btn primary"
-							type="button"
+						<Btn
+							cls="d-btn primary"
 							onClick={() => navigate({ view: "page", name: "new" })}
 						>
 							New agent
-						</button>
+						</Btn>
 					)}
-					<button
-						className="d-btn"
-						type="button"
-						onClick={() => {
-							showPalette.value = true;
-						}}
-					>
-						Search sessions
-					</button>
-					<button
-						className="d-btn"
-						type="button"
-						onClick={() =>
-							void copyText("npx pulsar setup", "Copied setup command")
-						}
-					>
-						Copy setup command
-					</button>
-					<button
-						className="d-btn"
-						type="button"
-						onClick={() => {
-							showHelp.value = true;
-						}}
-					>
-						Shortcuts
-					</button>
-					<button
-						className="d-btn"
-						type="button"
-						onClick={() => {
-							showSettings.value = true;
-						}}
-					>
-						Settings
-					</button>
+					{actions.map(([lbl, run]) => (
+						<Btn key={lbl} onClick={run}>
+							{lbl}
+						</Btn>
+					))}
 				</div>
 				<ol className="list-none m-0 p-0 ds-stack gap-3.5 text-left text-[var(--d-fg-2)] text-[14px] leading-[21px] [&_strong]:text-[var(--d-fg)] [&_strong]:font-semibold">
 					{FIRST_RUN_STEPS.map((s) => (
@@ -186,13 +166,12 @@ function FirstRunImpl({ onQr }: { onQr: () => void }) {
 						</li>
 					))}
 				</ol>
-				<button
-					type="button"
-					className="d-btn primary mt-[22px] h-9 min-w-[140px] text-[14px]"
+				<Btn
+					cls="d-btn primary mt-[22px] h-9 min-w-[140px] text-[14px]"
 					onClick={onQr}
 				>
 					<SmartphoneIcon /> Open on phone
-				</button>
+				</Btn>
 			</div>
 		</main>
 	);
@@ -322,13 +301,9 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 						combo.
 					</span>
 					{hasCustom && (
-						<button
-							type="button"
-							className="d-btn sm"
-							onClick={() => resetAllBindings()}
-						>
+						<Btn cls="d-btn sm" onClick={() => resetAllBindings()}>
 							Reset defaults
-						</button>
+						</Btn>
 					)}
 				</div>
 				<div className="grid grid-cols-2 max-[720px]:grid-cols-1 gap-x-7 gap-y-3">
@@ -345,16 +320,12 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 									{remappable.map((s) => {
 										const keys = bindingFor(s.id);
 										const active = capturing === s.id;
-										const custom = isCustomBinding(s.id);
 										return (
-											<div
-												key={s.id}
-												className="flex items-center justify-between gap-2 min-h-[34px] py-1 border-b border-[var(--d-line)]"
-											>
+											<div key={s.id} className={HELP_ROW}>
 												<dt className="text-[var(--d-fg)] text-[13px]">
 													{s.label}
 												</dt>
-												<dd className="m-0 grid grid-cols-[auto_minmax(64px,auto)] items-center justify-items-end gap-2 shrink-0">
+												<dd className={HELP_DD}>
 													<span className="d-help-keys inline-flex items-center gap-1">
 														{active ? (
 															<span
@@ -372,9 +343,8 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 														)}
 													</span>
 													<span className="inline-flex items-center justify-end gap-1 min-w-16">
-														<button
-															type="button"
-															className={`d-btn sm${active ? " is-active text-[var(--d-accent)]" : ""}`}
+														<Btn
+															cls={`d-btn sm${active ? " is-active text-[var(--d-accent)]" : ""}`}
 															aria-label={
 																active
 																	? `Cancel remap for ${s.label}`
@@ -383,16 +353,15 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 															onClick={() => setCapturing(active ? null : s.id)}
 														>
 															{active ? "Cancel" : "Remap"}
-														</button>
-														{custom && !active && (
-															<button
-																type="button"
-																className="d-btn sm"
+														</Btn>
+														{isCustomBinding(s.id) && !active && (
+															<Btn
+																cls="d-btn sm"
 																aria-label={`Reset ${s.label} shortcut`}
 																onClick={() => resetBinding(s.id)}
 															>
 																Reset
-															</button>
+															</Btn>
 														)}
 													</span>
 												</dd>
@@ -400,12 +369,9 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 										);
 									})}
 									{staticRows.map(([combos, d]) => (
-										<div
-											key={d}
-											className="flex items-center justify-between gap-2 min-h-[34px] py-1 border-b border-[var(--d-line)]"
-										>
+										<div key={d} className={HELP_ROW}>
 											<dt className="text-[var(--d-fg)] text-[13px]">{d}</dt>
-											<dd className="m-0 grid grid-cols-[auto_minmax(64px,auto)] items-center justify-items-end gap-2 shrink-0">
+											<dd className={HELP_DD}>
 												<span className="d-help-keys inline-flex items-center gap-1">
 													{combos.map((c) => (
 														<Kbd key={c.join("+")} keys={c} spoken />

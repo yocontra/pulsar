@@ -20,10 +20,16 @@ import {
 	quickAction,
 	type Step,
 } from "./model.ts";
-import { AskFixForm, PR_STATE, PrCard } from "./PrCard.tsx";
+import { AskFixForm, GitStat, PR_STATE, PrCard } from "./PrCard.tsx";
 import { Progress } from "./Progress.tsx";
 import { useGitRunner, useGitStatus } from "./run.ts";
 import "./git.css";
+
+const ICON: Record<Step, typeof UploadIcon> = {
+	commit: GitCommitHorizontalIcon,
+	push: UploadIcon,
+	pr: GitPullRequestIcon,
+};
 
 function Tip({ text, children }: { text: string | null; children: ReactNode }) {
 	if (!text) return <>{children}</>;
@@ -126,15 +132,8 @@ function PrChip({
 	);
 }
 
-const ICON: Record<Step, typeof UploadIcon> = {
-	commit: GitCommitHorizontalIcon,
-	push: UploadIcon,
-	pr: GitPullRequestIcon,
-};
-
 function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
-	const q = useGitStatus(agent.id);
-	const status = q.data;
+	const status = useGitStatus(agent.id).data;
 	const run = useGitRunner(agent, status);
 	const [ask, setAsk] = useState<string | null>(null);
 	const [menuOpen, setMenuOpen] = useState(false);
@@ -144,11 +143,15 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 	useEffect(() => {
 		if (!menuEnabled) setMenuOpen(false);
 	}, [menuEnabled]);
-	if (!can("git")) return null;
-	if (!status || (!status.available && status.reason !== "git_failed"))
+	if (
+		!can("git") ||
+		!status ||
+		(!status.available && status.reason !== "git_failed")
+	)
 		return null;
 	const quick = quickAction(status, agent.machine);
 	const busy = run.phase.kind === "running" || run.phase.kind === "paused";
+	const QuickIcon = ICON[quick.steps.at(-1) ?? "commit"];
 	const items: { step: Step; label: string }[] = [
 		{ step: "commit", label: "Commit…" },
 		{
@@ -190,14 +193,11 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 									className="d-btn sm g-main"
 									aria-disabled={quick.disabled ? true : undefined}
 									title={quick.disabled ?? quick.label}
-									onClick={() => {
-										if (!quick.disabled && !busy) run.start(quick.steps);
-									}}
+									onClick={() =>
+										!quick.disabled && !busy && run.start(quick.steps)
+									}
 								>
-									{(() => {
-										const Icon = ICON[quick.steps.at(-1) ?? "commit"];
-										return <Icon aria-hidden="true" />;
-									})()}
+									<QuickIcon aria-hidden="true" />
 									<span className="d-btn-label">{quick.label}</span>
 								</button>
 							)}
@@ -333,3 +333,4 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 }
 
 export default observer(GitDesktopImpl);
+export { GitStat };

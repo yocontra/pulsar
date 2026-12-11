@@ -1,5 +1,7 @@
+@reference "tailwindcss";
+
 .p-usage-chart {
-	overflow: visible;
+	@apply overflow-visible;
 	& .usage-chart {
 		margin-inline: -4px;
 	}
@@ -9,61 +11,48 @@
 }
 .p-usage-types {
 	& section {
-		margin: 0;
+		@apply m-0;
 	}
 	& .usage-legend {
-		display: grid;
+		@apply grid;
 		& li {
-			display: grid;
+			@apply grid items-center gap-1.5;
 			grid-template-columns: auto minmax(0, 1fr) auto 4ch;
-			align-items: center;
-			gap: 6px;
 		}
 		& .ds-muted {
-			text-align: end;
-			font-variant-numeric: tabular-nums;
+			@apply text-end tabular-nums;
 		}
 	}
 }
 .p-usage {
 	& .limits-list {
-		gap: 0;
-		padding-inline: 1rem;
-		border: 1px solid var(--ds-border);
-		border-radius: 14px;
-		background: var(--ds-surface);
+		@apply gap-0 px-4 rounded-[14px] border border-[var(--ds-border)] bg-[var(--ds-surface)];
 	}
 	& .limits-row {
 		grid-template-columns: auto minmax(0, 1fr) var(--p-usage-value-column);
 		grid-template-areas: "icon name name" "bar bar used" "reset reset reset";
-		row-gap: 4px;
-		padding-block: 10px;
+		@apply gap-y-1 py-2.5;
 		& + .limits-row {
 			border-top: 1px solid var(--ds-border);
 		}
 	}
-	& :is(.limits-name, .p-usage-model) {
-		white-space: normal;
-		overflow-wrap: anywhere;
+	& :is(.limits-name, .p-usage-model, .limits-used) {
+		@apply whitespace-normal [overflow-wrap:anywhere];
 	}
 	& .p-usage-picker {
-		display: grid;
+		@apply grid text-end [overflow-wrap:anywhere];
 		grid-template-columns: max-content minmax(0, 1fr) auto;
-		text-align: end;
-		overflow-wrap: anywhere;
 	}
 	& .limits-used {
-		text-align: end;
-		overflow-wrap: anywhere;
+		@apply text-end;
 	}
 	& [role="radiogroup"] [role="radio"] {
-		min-height: 44px;
+		@apply min-h-11;
 	}
 }
 .p-usage-modal .p-sheet-head {
 	grid-template-columns: 44px minmax(0, 1fr) 44px;
 	& h2 {
-		white-space: normal;
-		overflow-wrap: anywhere;
+		@apply whitespace-normal [overflow-wrap:anywhere];
 	}
 }

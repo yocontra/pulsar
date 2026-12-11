@@ -2,6 +2,7 @@ import { Loader2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
 import { errorText } from "../../api/client.ts";
+import { Btn } from "../../components/ui/kit.tsx";
 import "./control.css";
 
 export function useAsyncLoad<T>(
@@ -81,12 +82,53 @@ export function BusyButton({
 
 export const CTRL_CARD =
 	"flex flex-col gap-2 p-3 rounded-[var(--ds-radius-lg)] bg-muted border border-border";
-export const CTRL_PROFILE_CARD =
-	"flex flex-col gap-2 p-3 rounded-[var(--ds-radius-lg)] bg-card border border-border";
+export const CTRL_PROFILE_CARD = `${CTRL_CARD} bg-card`;
 export const CTRL_TOP = "flex items-center justify-between gap-2 min-w-0";
 export const CTRL_CMD =
 	"m-0 px-2 py-[5px] rounded-[var(--ds-radius-sm)] bg-[var(--ds-code-bg)] border border-[var(--ds-code-border)] text-[var(--ds-text-2)] font-mono text-[length:var(--ds-text-caption)] leading-[var(--ds-text-caption-lh)] overflow-x-auto whitespace-nowrap";
 export const CTRL_FIELD_ROW = "grid grid-cols-2 max-[480px]:grid-cols-1 gap-3";
+export const CTRL_EMPTY =
+	"ds-empty m-0 border border-dashed border-[var(--ds-border-strong)] rounded-xl";
+
+export function CtrlGate({
+	loading,
+	error,
+	empty,
+	loadingText,
+	emptyText,
+	reload,
+	children,
+}: {
+	loading: boolean;
+	error: string | null;
+	empty: boolean;
+	loadingText: string;
+	emptyText: string;
+	reload: () => void;
+	children: ReactNode;
+}) {
+	if (loading)
+		return (
+			<p className="ds-muted m-0" role="status">
+				{loadingText}
+			</p>
+		);
+	if (error)
+		return (
+			<div className="ds-stack gap-3">
+				<p className="ds-alert" role="alert">
+					{error}
+				</p>
+				<div className="ds-row justify-end flex-wrap pt-1">
+					<Btn cls="ds-btn" onClick={reload}>
+						Retry
+					</Btn>
+				</div>
+			</div>
+		);
+	if (empty) return <p className={CTRL_EMPTY}>{emptyText}</p>;
+	return <>{children}</>;
+}
 
 export function SwitchRow({
 	title,

@@ -22,6 +22,7 @@ import type {
 	GitPrDetails,
 } from "../../api/types.ts";
 import { ExtLink } from "../../components/ExtLink.tsx";
+import { Btn } from "../../components/ui/kit.tsx";
 import { navigate } from "../../lib/router.ts";
 import { can } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -35,20 +36,37 @@ export const PR_STATE: Record<GitPr["state"], string> = {
 	merged: "Merged",
 	closed: "Closed",
 };
-
 export const PR_STATE_TONE: Record<GitPr["state"], string> = {
 	open: "ds-tone-ok",
 	draft: "",
 	merged: "ds-tone-accent",
 	closed: "ds-tone-danger",
 };
-
 const CHECK_ICON: Record<GitCheck["state"], typeof CheckIcon> = {
 	pass: CheckIcon,
 	fail: XIcon,
 	pending: LoaderIcon,
 	skipped: CircleIcon,
 };
+const REVIEW: Record<NonNullable<GitPrDetails["review"]>, string> = {
+	approved: "Approved",
+	changes_requested: "Changes requested",
+	review_required: "Review required",
+};
+export const MOBILE_FOOT_CLS =
+	"flex gap-2 justify-end flex-wrap [&>*]:flex-auto [&>*]:whitespace-nowrap";
+export const GitStat = ({
+	added,
+	removed,
+}: {
+	added: number;
+	removed: number;
+}) => (
+	<span className="g-stat">
+		<span className="g-add">+{added}</span>
+		<span className="g-del">−{removed}</span>
+	</span>
+);
 
 export function CheckList({
 	checks,
@@ -83,22 +101,16 @@ export function checksSummary(checks: GitCheck[]): {
 	text: string;
 	tone: "fail" | "pending" | "pass" | "none";
 } {
-	if (checks.length === 0) return { text: "No checks reported", tone: "none" };
+	if (!checks.length) return { text: "No checks reported", tone: "none" };
 	const fail = checks.filter((c) => c.state === "fail").length;
-	const pending = checks.filter((c) => c.state === "pending").length;
 	if (fail) return { text: `${fail} failing`, tone: "fail" };
+	const pending = checks.filter((c) => c.state === "pending").length;
 	if (pending) return { text: `${pending} pending`, tone: "pending" };
 	return {
 		text: checks.length === 1 ? "Check passed" : `All ${checks.length} passed`,
 		tone: "pass",
 	};
 }
-
-const REVIEW: Record<NonNullable<GitPrDetails["review"]>, string> = {
-	approved: "Approved",
-	changes_requested: "Changes requested",
-	review_required: "Review required",
-};
 
 export function PrCard({
 	agent,
@@ -133,31 +145,28 @@ export function PrCard({
 	const text = d ? fixRequest(d) : "";
 	const canAsk =
 		!!d && (d.checks.some((c) => c.state === "fail") || d.comments.length > 0);
-	const canMerge = pr.state === "open" && can("git");
 
 	async function runMerge() {
 		if (merging) return;
 		setMerging(true);
-		const params: GitMergeParams = {
-			method,
-			deleteBranch,
-			removeWorktree,
-		};
+		const params: GitMergeParams = { method, deleteBranch, removeWorktree };
 		try {
 			const res = await api.gitAct<GitMergeResult>(agent.id, "merge", params);
 			setMergeOpen(false);
 			refreshGit(agent.id);
 			void toast(res.message, { tone: "success" });
 		} catch (e) {
-			if (e instanceof ProveCancelled) return;
-			void toast("Merge failed", {
-				tone: "error",
-				description: e instanceof Error ? e.message : String(e),
-			});
+			if (!(e instanceof ProveCancelled))
+				void toast("Merge failed", {
+					tone: "error",
+					description: e instanceof Error ? e.message : String(e),
+				});
 		} finally {
 			setMerging(false);
 		}
 	}
+
+	const footCls = mobile ? "m-btn gray wide" : "d-btn sm";
 	return (
 		<div
 			className={`ds-card grid gap-3 px-3.5 py-3 text-[13px] text-[var(--ds-text)]${mobile ? " mobile" : ""}`}
@@ -185,10 +194,10 @@ export function PrCard({
 			</div>
 			<section aria-label="Checks">
 				<h3 className="flex items-center gap-2 mb-1.5 text-xs font-semibold text-[var(--ds-text-2)]">
-					Checks
+					Checks{" "}
 					{sum && <span className={`g-sum ${sum.tone}`}>{sum.text}</span>}
 				</h3>
-				{!d || d.checks.length === 0 ? (
+				{!d?.checks.length ? (
 					<p className="m-0 ds-muted text-[12.5px]">
 						{!d ? "Loading checks…" : "No checks reported"}
 					</p>
@@ -249,7 +258,9 @@ export function PrCard({
 							className={mobile ? "g-input" : "d-input"}
 							value={method}
 							onChange={(e) =>
-								setMethod(e.target.value as "squash" | "merge" | "rebase")
+								setMethod(
+									e.currentTarget.value as "squash" | "merge" | "rebase",
+								)
 							}
 						>
 							<option value="squash">Squash &amp; merge</option>
@@ -257,22 +268,24 @@ export function PrCard({
 							<option value="rebase">Rebase &amp; merge</option>
 						</select>
 					</div>
-					<label className="flex items-center gap-1.5 text-[var(--ds-text-2)]">
-						<input
-							type="checkbox"
-							checked={deleteBranch}
-							onChange={(e) => setDeleteBranch(e.target.checked)}
-						/>{" "}
-						Delete branch after merge
-					</label>
-					<label className="flex items-center gap-1.5 text-[var(--ds-text-2)]">
-						<input
-							type="checkbox"
-							checked={removeWorktree}
-							onChange={(e) => setRemoveWorktree(e.target.checked)}
-						/>{" "}
-						Remove linked worktree
-					</label>
+					{(
+						[
+							[deleteBranch, setDeleteBranch, "Delete branch after merge"],
+							[removeWorktree, setRemoveWorktree, "Remove linked worktree"],
+						] as const
+					).map(([checked, set, label]) => (
+						<label
+							key={label}
+							className="flex items-center gap-1.5 text-[var(--ds-text-2)]"
+						>
+							<input
+								type="checkbox"
+								checked={checked}
+								onChange={(e) => set(e.currentTarget.checked)}
+							/>{" "}
+							{label}
+						</label>
+					))}
 					<div className="g-merge-actions flex items-center justify-end gap-2 flex-wrap">
 						<button
 							type="button"
@@ -294,10 +307,10 @@ export function PrCard({
 				</div>
 			)}
 			<div className="g-pr-foot">
-				{canMerge && (
+				{pr.state === "open" && can("git") && (
 					<button
 						type="button"
-						className={mobile ? "m-btn gray wide" : "d-btn sm"}
+						className={footCls}
 						aria-expanded={mergeOpen}
 						onClick={() => setMergeOpen((v) => !v)}
 					>
@@ -308,7 +321,7 @@ export function PrCard({
 				{can("launch") && (
 					<button
 						type="button"
-						className={mobile ? "m-btn gray wide" : "d-btn sm"}
+						className={footCls}
 						onClick={() => {
 							onReview?.();
 							openDraft({
@@ -326,7 +339,7 @@ export function PrCard({
 				{can("prreview") && (
 					<button
 						type="button"
-						className={mobile ? "m-btn gray wide" : "d-btn sm"}
+						className={footCls}
 						onClick={() => {
 							onReview?.();
 							navigate({ view: "page", name: "pr", arg: agent.id });
@@ -405,26 +418,15 @@ export function AskFixForm({
 				className={mobile ? "g-textarea" : "d-input g-textarea"}
 				aria-label="Message"
 				value={text}
-				onChange={(e) => setText(e.target.value)}
+				onChange={(e) => setText(e.currentTarget.value)}
 				rows={mobile ? 8 : 10}
 			/>
-			<div
-				className={
-					mobile
-						? "flex gap-2 justify-end flex-wrap [&>*]:flex-auto [&>*]:whitespace-nowrap"
-						: "d-pop-foot"
-				}
-			>
-				<button
-					type="button"
-					className={mobile ? "m-btn gray" : "d-btn"}
-					onClick={onDone}
-				>
+			<div className={mobile ? MOBILE_FOOT_CLS : "d-pop-foot"}>
+				<Btn cls={mobile ? "m-btn gray" : "d-btn"} onClick={onDone}>
 					Cancel
-				</button>
-				<button
-					type="button"
-					className={mobile ? "m-btn" : "d-btn primary"}
+				</Btn>
+				<Btn
+					cls={mobile ? "m-btn" : "d-btn primary"}
 					disabled={!text.trim() || sending}
 					onClick={async () => {
 						setSending(true);
@@ -434,7 +436,7 @@ export function AskFixForm({
 					}}
 				>
 					{sending ? "Sending…" : `Send to ${agent.name}`}
-				</button>
+				</Btn>
 			</div>
 		</div>
 	);

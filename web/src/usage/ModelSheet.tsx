@@ -146,11 +146,12 @@ function PriceForm({
 			aria-label={`Price for ${model}`}
 			onSubmit={(e) => {
 				e.preventDefault();
-				if (!valid || busy) return;
-				const price = Object.fromEntries(
-					FIELDS.map((f, i) => [f.key, parsed[i]!]),
-				) as PriceFields;
-				void save(price);
+				if (valid && !busy)
+					void save(
+						Object.fromEntries(
+							FIELDS.map((f, i) => [f.key, parsed[i]!]),
+						) as PriceFields,
+					);
 			}}
 		>
 			<p className="ds-muted m-0">US dollars per million tokens.</p>
@@ -161,7 +162,9 @@ function PriceForm({
 						<input
 							inputMode="decimal"
 							value={v[f.key]}
-							onChange={(e) => setV((o) => ({ ...o, [f.key]: e.target.value }))}
+							onChange={(e) =>
+								setV((o) => ({ ...o, [f.key]: e.currentTarget.value }))
+							}
 							aria-invalid={
 								v[f.key].trim() !== "" &&
 								!(Number(v[f.key]) >= 0 && Number(v[f.key]) <= 10_000)
@@ -239,7 +242,6 @@ export function ModelSheet({
 	const cost = mine.reduce((n, r) => n + (r.cost ?? 0), 0);
 	const all = processed(tokens);
 	const chart = series(report, mine, metric, () => model);
-	const fmt = metric === "cost" ? money : compact;
 	const harness = mine.every((r) => r.harness === mine[0]?.harness)
 		? mine[0]?.harness
 		: undefined;
@@ -249,26 +251,29 @@ export function ModelSheet({
 	return (
 		<Frame title={name} onClose={onClose}>
 			<dl className="usage-totals grid-cols-3 mb-4">
-				<div>
-					<dt>{priced && !local ? "API estimate" : "Cost"}</dt>
-					<dd className="ds-num">
-						{local ? LOCAL_LABEL : priced ? money(cost) : "No price"}
-					</dd>
-				</div>
-				<div>
-					<dt>Cache hit rate</dt>
-					<dd className="ds-num">
-						{tokens.inputUnspecified
-							? "Unavailable"
-							: percent(cacheHitRate(tokens))}
-					</dd>
-				</div>
-				<div>
-					<dt>Per million tokens</dt>
-					<dd className="ds-num">
-						{priced && all > 0 ? money((cost / all) * 1e6) : "—"}
-					</dd>
-				</div>
+				{(
+					[
+						[
+							priced && !local ? "API estimate" : "Cost",
+							local ? LOCAL_LABEL : priced ? money(cost) : "No price",
+						],
+						[
+							"Cache hit rate",
+							tokens.inputUnspecified
+								? "Unavailable"
+								: percent(cacheHitRate(tokens)),
+						],
+						[
+							"Per million tokens",
+							priced && all > 0 ? money((cost / all) * 1e6) : "—",
+						],
+					] as const
+				).map(([k, v]) => (
+					<div key={k}>
+						<dt>{k}</dt>
+						<dd className="ds-num">{v}</dd>
+					</div>
+				))}
 			</dl>
 			{Boolean(tokens.inputUnspecified) && (
 				<p className="ds-muted">
@@ -286,7 +291,7 @@ export function ModelSheet({
 				buckets={chart.buckets}
 				series={chart.series}
 				label={`${name} trend`}
-				format={fmt}
+				format={metric === "cost" ? money : compact}
 				bucketLabel={(b) => bucketLabel(b, report.bucket)}
 				name={() => name}
 				color={() => "var(--ds-primary)"}
@@ -367,7 +372,7 @@ export function PricesSheet({
 					<input
 						value={adding}
 						placeholder={unpriced[0] ?? "model id"}
-						onChange={(e) => setAdding(e.target.value)}
+						onChange={(e) => setAdding(e.currentTarget.value)}
 					/>
 				</label>
 				<button

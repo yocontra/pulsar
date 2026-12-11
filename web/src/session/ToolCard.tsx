@@ -111,39 +111,31 @@ function Target({ line }: { line: ToolLine }) {
 	const t = line.target;
 	if (!t) return null;
 	const first = t.text.split("\n")[0]!;
-	switch (t.as) {
-		case "code":
-		case "cmd":
-			return (
-				<InlineCode
-					code={first + (t.text.includes("\n") ? " …" : "")}
-					lang={t.as === "cmd" ? "bash" : (t.lang ?? "text")}
-					className="ds-tool-cmd"
-				/>
-			);
-		case "path":
-			return (
-				<span className="ds-tool-target mono">
-					<PathText path={first} />
-				</span>
-			);
-		case "url":
-			return (
-				<span className="ds-tool-target mono">
-					<UrlText url={first} />
-				</span>
-			);
-		case "query":
-			return (
-				<span className="ds-tool-target">
-					<code className="ds-tool-q">{first}</code>
-				</span>
-			);
-		case "name":
-			return <span className="ds-tool-target mono">{first}</span>;
-		default:
-			return <span className="ds-tool-target">{first}</span>;
-	}
+	if (t.as === "code" || t.as === "cmd")
+		return (
+			<InlineCode
+				code={first + (t.text.includes("\n") ? " …" : "")}
+				lang={t.as === "cmd" ? "bash" : (t.lang ?? "text")}
+				className="ds-tool-cmd"
+			/>
+		);
+	if (t.as === "path" || t.as === "url")
+		return (
+			<span className="ds-tool-target mono">
+				{t.as === "path" ? <PathText path={first} /> : <UrlText url={first} />}
+			</span>
+		);
+	if (t.as === "query")
+		return (
+			<span className="ds-tool-target">
+				<code className="ds-tool-q">{first}</code>
+			</span>
+		);
+	return (
+		<span className={`ds-tool-target${t.as === "name" ? " mono" : ""}`}>
+			{first}
+		</span>
+	);
 }
 
 export function DiffStat({

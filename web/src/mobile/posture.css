@@ -1,9 +1,11 @@
+@reference "tailwindcss";
+
 @media (horizontal-viewport-segments: 2) {
 	ion-app:has(> .p-workspace) {
 		--workspace-width: env(viewport-segment-right 0 0);
-	}
-	ion-app:has(> .p-workspace) > ion-nav {
-		inset-inline-start: env(viewport-segment-left 1 0);
+		> ion-nav {
+			inset-inline-start: env(viewport-segment-left 1 0);
+		}
 	}
 	ion-modal.p-sheet {
 		left: env(viewport-segment-left 1 0);
@@ -19,114 +21,64 @@
 }
 
 @media (vertical-viewport-segments: 2) {
-	html[data-platform="phone"]:not([data-vv])
-		ion-content.p-agent
-		.p-agent-body
-		> .session.mobile:has(> .m-composer) {
-		--ds-conv-inset-bottom: 12px;
-	}
-	html[data-platform="phone"]:not([data-vv])
-		ion-content.p-agent
-		.p-agent-body
-		> .session.mobile:has(> .m-composer)
-		> .m-composer {
-		position: relative;
-		inset: auto;
-		display: flex;
-		flex-direction: column;
-		box-sizing: border-box;
-		flex: none;
-		height: max(
-			0px,
-			calc(100dvh - env(viewport-segment-top 0 1) - 24px - var(--sab))
-		);
-		margin: calc(
-				12px +
+	html[data-platform="phone"]:not([data-vv]) {
+		ion-content.p-agent .p-agent-body > .session.mobile {
+			&:has(> .m-composer) {
+				--ds-conv-inset-bottom: 12px;
+				> .m-composer {
+					@apply relative inset-auto flex flex-col box-border flex-none overflow-y-auto;
+					height: max(
+						0px,
+						calc(100dvh - env(viewport-segment-top 0 1) - 24px - var(--sab))
+					);
+					margin: calc(
+							12px +
+							env(viewport-segment-top 0 1) -
+							env(viewport-segment-bottom 0 0)
+						)
+						calc(var(--sar) + 12px) calc(var(--sab) + 12px)
+						calc(var(--sal) + 12px);
+					padding: 12px;
+				}
+			}
+			.m-composer {
+				.m-prompt {
+					@apply items-stretch flex-1 min-h-11;
+				}
+				.composer-input {
+					@apply self-stretch h-auto min-h-11 max-h-none;
+				}
+				:is(.m-prio-btn, .m-send) {
+					@apply min-w-11 min-h-11;
+				}
+				.m-send {
+					margin-inline-start: -55px;
+				}
+			}
+		}
+		.ld-phone .ld-composer,
+		.p-ids-dock,
+		.m-scope .m-composer {
+			@apply box-border flex-none overflow-y-auto;
+			height: max(0px, calc(100dvh - env(viewport-segment-top 0 1)));
+			margin-top: calc(
 				env(viewport-segment-top 0 1) -
 				env(viewport-segment-bottom 0 0)
-			)
-			calc(var(--sar) + 12px) calc(var(--sab) + 12px) calc(var(--sal) + 12px);
-		padding: 12px;
-		overflow-y: auto;
-	}
-	html[data-platform="phone"]:not([data-vv])
-		ion-content.p-agent
-		.p-agent-body
-		> .session.mobile
-		.m-composer
-		.m-prompt {
-		align-items: stretch;
-		flex: 1;
-		min-height: 44px;
-	}
-	html[data-platform="phone"]:not([data-vv])
-		ion-content.p-agent
-		.p-agent-body
-		> .session.mobile
-		.m-composer
-		.composer-input {
-		align-self: stretch;
-		height: auto;
-		min-height: 44px;
-		max-height: none;
-	}
-	html[data-platform="phone"]:not([data-vv])
-		ion-content.p-agent
-		.p-agent-body
-		> .session.mobile
-		.m-composer
-		:is(.m-prio-btn, .m-send) {
-		min-width: 44px;
-		min-height: 44px;
-	}
-	html[data-platform="phone"]:not([data-vv])
-		ion-content.p-agent
-		.p-agent-body
-		> .session.mobile
-		.m-composer
-		.m-send {
-		margin-inline-start: -55px;
-	}
-	html[data-platform="phone"]:not([data-vv]) .ld-phone .ld-composer {
-		position: relative;
-		display: flex;
-		flex-direction: column;
-		box-sizing: border-box;
-		flex: none;
-		height: max(0px, calc(100dvh - env(viewport-segment-top 0 1)));
-		margin-top: calc(
-			env(viewport-segment-top 0 1) -
-			env(viewport-segment-bottom 0 0)
-		);
-		padding: 12px calc(var(--sar) + 12px) calc(12px + var(--sab))
-			calc(var(--sal) + 12px);
-		overflow-y: auto;
-	}
-	html[data-platform="phone"]:not([data-vv]) .p-ids-dock {
-		box-sizing: border-box;
-		flex: none;
-		height: max(0px, calc(100dvh - env(viewport-segment-top 0 1)));
-		margin-top: calc(
-			env(viewport-segment-top 0 1) -
-			env(viewport-segment-bottom 0 0)
-		);
-		padding: 12px calc(var(--sar) + 12px) calc(12px + var(--sab))
-			calc(var(--sal) + 12px);
-		overflow-y: auto;
-	}
-	html[data-platform="phone"]:not([data-vv]) .m-scope .m-composer {
-		position: relative;
-		bottom: auto;
-		display: flex;
-		flex-direction: column;
-		box-sizing: border-box;
-		flex: none;
-		height: max(0px, calc(100dvh - env(viewport-segment-top 0 1)));
-		margin-top: max(
-			0px,
-			calc(env(viewport-segment-top 0 1) - env(viewport-segment-bottom 0 0))
-		);
-		padding-bottom: calc(12px + var(--sab));
-		overflow-y: auto;
+			);
+			padding: 12px calc(var(--sar) + 12px) calc(12px + var(--sab))
+				calc(var(--sal) + 12px);
+		}
+		.ld-phone .ld-composer {
+			@apply relative flex flex-col;
+		}
+		.m-scope .m-composer {
+			@apply relative bottom-auto flex flex-col;
+			margin-top: max(
+				0px,
+				calc(env(viewport-segment-top 0 1) - env(viewport-segment-bottom 0 0))
+			);
+			padding-inline: initial;
+			padding-top: initial;
+		}
 	}
 }

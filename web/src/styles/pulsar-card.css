@@ -1,3 +1,4 @@
+@reference "tailwindcss";
 .ds-tool.is-pulsar .ds-tool-main {
 	min-width: 4.5rem;
 }
@@ -6,37 +7,18 @@
 	min-width: 2.75rem;
 }
 .ds-pulsar-chip {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-	flex: none;
-	max-width: 14rem;
-	min-width: 0;
-	height: 22px;
+	@apply inline-flex items-center gap-[5px] flex-none max-w-56 min-w-0 h-[22px] border-0 no-underline whitespace-nowrap rounded-[var(--ds-radius-full)] bg-[var(--ds-surface-2)] text-[var(--ds-text)] [font:inherit] text-[length:var(--ds-text-secondary)];
 	padding: 0 8px 0 3px;
-	border: 0;
-	border-radius: var(--ds-radius-full);
-	background: var(--ds-surface-2);
 	box-shadow: inset 0 0 0 1px var(--ds-border);
-	color: var(--ds-text);
-	font: inherit;
-	font-size: var(--ds-text-secondary);
 	line-height: 1;
-	text-decoration: none;
-	white-space: nowrap;
 	&:not(:has(.ds-avatar, svg)) {
-		padding-left: 8px;
+		@apply pl-2;
 	}
 	.ds-avatar {
-		width: 16px;
-		height: 16px;
-		border-radius: 5px;
+		@apply w-4 h-4 rounded-[5px];
 	}
 	> svg {
-		width: 13px;
-		height: 13px;
-		margin-left: 4px;
-		color: var(--ds-text-3);
+		@apply w-[13px] h-[13px] ml-1 text-[var(--ds-text-3)];
 	}
 	&.is-tag {
 		font-family: var(--ds-font-mono);
@@ -44,20 +26,18 @@
 		color: var(--ds-text-2);
 	}
 	&.is-link {
-		cursor: pointer;
+		@apply cursor-pointer;
 		transition: background var(--ds-dur-fast) ease;
 		&:hover {
 			background: var(--ds-surface-hover);
 		}
 		&:disabled {
-			cursor: default;
-			color: var(--ds-text-3);
+			@apply cursor-default text-[var(--ds-text-3)];
 		}
 	}
 }
 .ds-pulsar-chip-name {
-	overflow: hidden;
-	text-overflow: ellipsis;
+	@apply overflow-hidden text-ellipsis;
 }
 :is(
 	.ds-pulsar-chip.is-link,
@@ -65,73 +45,47 @@
 	.ds-pulsar-details,
 	.ds-pulsar-more.is-button
 ):focus-visible {
-	outline: none;
+	@apply outline-none;
 	box-shadow: var(--ds-focus-ring);
 }
 .ds-pulsar-more.is-button {
-	align-self: flex-start;
+	@apply self-start border-0 rounded-[6px] bg-transparent cursor-pointer text-[var(--ds-text-3)] [font:inherit] text-[length:var(--ds-text-footnote)];
 	padding: 2px 6px;
-	border: 0;
-	border-radius: 6px;
-	background: transparent;
-	color: var(--ds-text-3);
-	cursor: pointer;
-	font: inherit;
-	font-size: var(--ds-text-footnote);
 }
 .ds-pulsar-label {
 	padding: 1px 6px;
-	border-radius: 5px;
-	background: var(--ds-surface-2);
-	color: var(--ds-text-2);
-	font-size: var(--ds-text-footnote);
-	font-weight: var(--ds-weight-medium);
+	@apply rounded-[5px] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)] text-[length:var(--ds-text-footnote)] font-[var(--ds-weight-medium)];
 }
 .ds-pulsar-id {
-	padding: 0;
-	border: 0;
-	background: none;
+	@apply p-0 border-0 bg-transparent cursor-pointer;
 	color: var(--ds-text-3);
 	font-family: var(--ds-font-mono);
 	font-size: calc(var(--ds-text-code) - 1.5px);
-	cursor: pointer;
 	&:hover {
-		color: var(--ds-text-2);
-		text-decoration: underline;
+		@apply text-[var(--ds-text-2)] underline;
 	}
 }
 .ds-pulsar {
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-	min-width: 0;
+	@apply flex flex-col gap-2.5 min-w-0;
 	.ds-chips li.is-new {
-		background: var(--ds-peer-soft);
-		color: var(--ds-peer-text);
+		@apply bg-[var(--ds-peer-soft)] text-[var(--ds-peer-text)];
 	}
 }
 .ds-pulsar-sent {
-	min-width: 0;
-	overflow-wrap: anywhere;
+	@apply min-w-0 [overflow-wrap:anywhere];
 }
 .ds-pulsar-msg {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
+	@apply flex flex-col gap-1.5 min-w-0 rounded-[var(--ds-radius-lg)] bg-[var(--ds-peer-soft)];
 	padding: 9px 12px;
-	border-radius: var(--ds-radius-lg);
-	background: var(--ds-peer-soft);
 	box-shadow: inset 0 0 0 1px
 		color-mix(in srgb, var(--ds-peer) 24%, var(--ds-border));
-	min-width: 0;
 	overflow-wrap: anywhere;
 	.ds-pulsar-chip {
 		background: var(--ds-surface);
 	}
 }
 .ds-pulsar-state {
-	color: var(--ds-text-2);
-	font-size: var(--ds-text-footnote);
+	@apply text-[var(--ds-text-2)] text-[length:var(--ds-text-footnote)];
 	&:is(.s-failed, .s-refused, .s-dead, .s-nacked, .s-expired) {
 		color: var(--ds-danger-text);
 	}
@@ -140,37 +94,22 @@
 	}
 }
 .ds-pulsar-quote {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	margin: 0;
+	@apply flex flex-col gap-1 m-0 min-w-0;
 	padding: 2px 0 2px 12px;
 	border-left: 1.5px solid var(--ds-border-strong, var(--ds-text-4));
-	min-width: 0;
 }
 .ds-pulsar-error {
 	margin: 0 2px;
 	color: var(--ds-danger-text);
 }
 .ds-pulsar-details {
-	display: inline-flex;
-	align-self: flex-start;
-	align-items: center;
-	gap: 4px;
+	@apply inline-flex self-start items-center gap-1 border-0 rounded-[6px] bg-transparent cursor-pointer text-[var(--ds-text-3)] [font:inherit] text-[length:var(--ds-text-footnote)];
 	padding: 2px 6px 2px 2px;
-	border: 0;
-	border-radius: 6px;
-	background: transparent;
-	color: var(--ds-text-3);
-	font: inherit;
-	font-size: var(--ds-text-footnote);
-	cursor: pointer;
 	&:hover {
 		color: var(--ds-text-2);
 	}
 	svg {
-		width: 13px;
-		height: 13px;
+		@apply w-[13px] h-[13px];
 		transition: transform var(--ds-dur) var(--ds-ease-out);
 	}
 	&[aria-expanded="true"] svg {
@@ -179,15 +118,14 @@
 }
 .ds-conv--phone {
 	.ds-pulsar-chip.is-link {
-		height: 30px;
-		padding-right: 10px;
+		@apply h-[30px] pr-2.5;
 	}
 	.ds-tool.is-pulsar {
 		.ds-pulsar-main .ds-pulsar-chip {
-			max-width: 9rem;
+			@apply max-w-36;
 		}
 		.ds-tool-head .ds-pulsar-label {
-			display: none;
+			@apply hidden;
 		}
 	}
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, SendCancelled } from "../../api/client.ts";
 import type { ReceiptState } from "../../api/types.ts";
+import { Btn } from "../../components/ui/kit.tsx";
 import {
 	useAgent,
 	useAgents,
@@ -224,9 +225,8 @@ function HandoffReview({
 	return (
 		<div className="handoff grid grid-cols-[minmax(0,1fr)] gap-3 max-w-3xl p-4 [&_:is(textarea,select)]:text-inherit [&_:is(textarea,select)]:bg-card [&_:is(textarea,select)]:min-w-0 [&_:is(textarea,select)]:border [&_:is(textarea,select)]:border-input [&_:is(textarea,select)]:rounded-[var(--ds-radius-md,8px)] [&_:is(textarea,select)]:px-[0.65rem] [&_:is(textarea,select)]:py-2 [&_:is(textarea,select)]:font-inherit">
 			{catchUpAt && (
-				<button
-					type="button"
-					className="d-link"
+				<Btn
+					cls="d-link"
 					onClick={() =>
 						history.state?.handoffFromReview
 							? back()
@@ -234,7 +234,7 @@ function HandoffReview({
 					}
 				>
 					Back to turn review
-				</button>
+				</Btn>
 			)}
 			<p>
 				<a href={hrefFor(conversation(source.id, event))}>
@@ -258,9 +258,7 @@ function HandoffReview({
 				inspect_agent tool. Add a note for it at the end.
 			</p>
 			<div className="flex flex-wrap gap-x-4 gap-y-2">
-				<button
-					type="button"
-					className="d-btn"
+				<Btn
 					disabled={!body.trim()}
 					onClick={() =>
 						void navigator.clipboard.writeText(body).then(
@@ -270,7 +268,7 @@ function HandoffReview({
 					}
 				>
 					Copy instructions
-				</button>
+				</Btn>
 			</div>
 			{result ? (
 				<div role="status">
@@ -314,14 +312,12 @@ function HandoffReview({
 						))}
 					</select>
 					{!query.trim() && list.hasNextPage && (
-						<button
-							type="button"
-							className="d-btn"
+						<Btn
 							disabled={!!attempt || list.isFetchingNextPage}
 							onClick={() => void list.fetchNextPage()}
 						>
 							Load more sessions
-						</button>
+						</Btn>
 					)}
 					{target && (
 						<p>Destination workspace: {target.cwd || "Unavailable"}</p>
@@ -339,9 +335,8 @@ function HandoffReview({
 						</p>
 					)}
 					<div className="flex flex-wrap gap-x-4 gap-y-2">
-						<button
-							type="button"
-							className="d-btn primary"
+						<Btn
+							cls="d-btn primary"
 							disabled={!body.trim() || working || !target || !!attempt}
 							onClick={() =>
 								target &&
@@ -354,16 +349,11 @@ function HandoffReview({
 							}
 						>
 							Send reviewed handoff
-						</button>
+						</Btn>
 						{can("launch") && (
-							<button
-								type="button"
-								className="d-btn"
-								disabled={!body.trim() || !!attempt}
-								onClick={newAgent}
-							>
+							<Btn disabled={!body.trim() || !!attempt} onClick={newAgent}>
 								Choose a new agent
-							</button>
+							</Btn>
 						)}
 						{attempt &&
 							!working &&
@@ -377,22 +367,18 @@ function HandoffReview({
 										<a href={hrefFor(conversation(attempt.target))}>
 											Check destination conversation
 										</a>
-										<button
-											type="button"
-											className="d-btn"
+										<Btn
 											onClick={() => {
 												clearAttempt(attempt.id);
 												setError("");
 											}}
 										>
 											I checked the destination. Unlock draft
-										</button>
+										</Btn>
 									</div>
 								</div>
 							) : (
-								<button
-									type="button"
-									className="d-btn"
+								<Btn
 									onClick={() => {
 										if (Date.now() >= attempt.at + attemptLimit)
 											setExpiredId(attempt.id);
@@ -400,7 +386,7 @@ function HandoffReview({
 									}}
 								>
 									Retry same send
-								</button>
+								</Btn>
 							))}
 					</div>
 				</>

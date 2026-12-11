@@ -8,6 +8,7 @@ import {
 	CTRL_CARD,
 	CTRL_CMD,
 	CTRL_TOP,
+	CtrlGate,
 	useAsyncLoad,
 } from "./shared.tsx";
 
@@ -65,28 +66,16 @@ export function ScriptsBody({
 				<code>{agent.project ?? agent.cwd ?? "workspace"}</code>. Running a
 				script requires passkey confirmation.
 			</p>
-			{loading ? (
-				<p className="ds-muted m-0" role="status">
-					Loading scripts…
-				</p>
-			) : loadError ? (
-				<div className="ds-stack gap-3">
-					<p className="ds-alert" role="alert">
-						{loadError}
-					</p>
-					<div className="ds-row justify-end flex-wrap pt-1">
-						<button type="button" className="ds-btn" onClick={reload}>
-							Retry
-						</button>
-					</div>
-				</div>
-			) : !scripts || scripts.length === 0 ? (
-				<p className="ds-empty m-0 border border-dashed border-[var(--ds-border-strong)] rounded-xl">
-					No scripts detected in package.json, Makefile, or justfile.
-				</p>
-			) : (
+			<CtrlGate
+				loading={loading}
+				error={loadError}
+				empty={!scripts || scripts.length === 0}
+				loadingText="Loading scripts…"
+				emptyText="No scripts detected in package.json, Makefile, or justfile."
+				reload={reload}
+			>
 				<ul className="ds-stack gap-2 m-0 p-0 list-none">
-					{scripts.map((s) => {
+					{(scripts ?? []).map((s) => {
 						const running = runningId === s.id;
 						const result = results[s.id];
 						const runErr = runErrors[s.id];
@@ -158,7 +147,7 @@ export function ScriptsBody({
 						);
 					})}
 				</ul>
-			)}
+			</CtrlGate>
 		</div>
 	);
 }

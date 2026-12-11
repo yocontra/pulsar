@@ -8,6 +8,18 @@ import type { ModalMode } from "./useRooms.ts";
 import "../control/control.css";
 import "./rooms.css";
 
+const TITLES: Record<ModalMode, string> = {
+	create: "New Room or Swarm Board",
+	committee: "Start Committee Debate",
+	advisor: "Ask Read-Only Advisor",
+};
+const SUBMIT_LABEL: Record<ModalMode, string> = {
+	create: "Create room",
+	committee: "Start committee",
+	advisor: "Ask advisor",
+};
+export const modalTitle = (mode: ModalMode) => TITLES[mode];
+
 export function RoomModalBody({
 	mode,
 	agents,
@@ -34,11 +46,10 @@ export function RoomModalBody({
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
-	function toggleSelected(id: string) {
+	const toggleSelected = (id: string) =>
 		setSelectedIds((prev) =>
 			prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
 		);
-	}
 
 	async function onSubmit(e: FormEvent) {
 		e.preventDefault();
@@ -46,55 +57,41 @@ export function RoomModalBody({
 		setSubmitting(true);
 		setError(null);
 		try {
+			const t = title.trim();
+			const members = selectedIds.length
+				? selectedIds.map((id) => `agent:${id}`)
+				: undefined;
 			if (mode === "create") {
 				const finalSlug = (
 					slugEdited ? slug : slug || slugify(title, { allowUnderscore: true })
 				).trim();
-				if (!finalSlug) {
-					setError("Room slug or title is required.");
-					setSubmitting(false);
-					return;
-				}
+				if (!finalSlug) return setError("Room slug or title is required.");
 				const res = await api.createRoom({
 					slug: finalSlug,
-					...(title.trim() ? { title: title.trim() } : {}),
-					...(goal.trim() ? { goal: goal.trim() } : {}),
+					...(t && { title: t }),
+					...(goal.trim() && { goal: goal.trim() }),
 					kind,
-					...(selectedIds.length
-						? { members: selectedIds.map((id) => `agent:${id}`) }
-						: {}),
+					...(members && { members }),
 				});
 				showToast(`Created room:${res.room.slug}`);
-				onCreated(res.room.slug);
-				return;
+				return onCreated(res.room.slug);
 			}
 			if (mode === "committee") {
-				if (!topic.trim()) {
-					setError("Debate topic is required.");
-					setSubmitting(false);
-					return;
-				}
+				if (!topic.trim()) return setError("Debate topic is required.");
 				const res = await api.startCommittee({
 					topic: topic.trim(),
-					...(title.trim() ? { title: title.trim() } : {}),
-					...(selectedIds.length
-						? { agentIds: selectedIds.map((id) => `agent:${id}`) }
-						: {}),
+					...(t && { title: t }),
+					...(members && { agentIds: members }),
 				});
 				showToast(`Started committee room:${res.room.slug}`);
-				onCreated(res.room.slug);
-				return;
+				return onCreated(res.room.slug);
 			}
-			if (!question.trim()) {
-				setError("Advisor question is required.");
-				setSubmitting(false);
-				return;
-			}
+			if (!question.trim()) return setError("Advisor question is required.");
 			const res = await api.startAdvisor({
 				question: question.trim(),
-				...(targetAgentId ? { targetAgentId: `agent:${targetAgentId}` } : {}),
-				...(advisorId ? { advisorId: `agent:${advisorId}` } : {}),
-				...(title.trim() ? { title: title.trim() } : {}),
+				...(targetAgentId && { targetAgentId: `agent:${targetAgentId}` }),
+				...(advisorId && { advisorId: `agent:${advisorId}` }),
+				...(t && { title: t }),
 			});
 			showToast(`Opened advisor room:${res.room.slug}`);
 			onCreated(res.room.slug);
@@ -231,36 +228,38 @@ export function RoomModalBody({
 						/>
 					</label>
 					<div className="ctrl-field-row">
-						<label className="ds-field">
-							Subject session (optional)
-							<select
-								className="ds-input"
-								value={targetAgentId}
-								onChange={(e) => setTargetAgentId(e.currentTarget.value)}
-							>
-								<option value="">None</option>
-								{agents.map((a) => (
-									<option key={a.id} value={a.id}>
-										{a.name} ({harnessName(a.harness)})
-									</option>
-								))}
-							</select>
-						</label>
-						<label className="ds-field">
-							Advisor agent (optional)
-							<select
-								className="ds-input"
-								value={advisorId}
-								onChange={(e) => setAdvisorId(e.currentTarget.value)}
-							>
-								<option value="">Auto-pick contrasting harness</option>
-								{agents.map((a) => (
-									<option key={a.id} value={a.id}>
-										{a.name} ({harnessName(a.harness)})
-									</option>
-								))}
-							</select>
-						</label>
+						{(
+							[
+								[
+									"Subject session (optional)",
+									targetAgentId,
+									setTargetAgentId,
+									"None",
+								],
+								[
+									"Advisor agent (optional)",
+									advisorId,
+									setAdvisorId,
+									"Auto-pick contrasting harness",
+								],
+							] as const
+						).map(([label, value, set, emptyLabel]) => (
+							<label key={label} className="ds-field">
+								{label}
+								<select
+									className="ds-input"
+									value={value}
+									onChange={(e) => set(e.currentTarget.value)}
+								>
+									<option value="">{emptyLabel}</option>
+									{agents.map((a) => (
+										<option key={a.id} value={a.id}>
+											{a.name} ({harnessName(a.harness)})
+										</option>
+									))}
+								</select>
+							</label>
+						))}
 					</div>
 				</>
 			)}
@@ -287,28 +286,11 @@ export function RoomModalBody({
 					title="Submit"
 					disabled={submitting}
 				>
-					{submitting
-						? "Starting…"
-						: mode === "create"
-							? "Create room"
-							: mode === "committee"
-								? "Start committee"
-								: "Ask advisor"}
+					{submitting ? "Starting…" : SUBMIT_LABEL[mode]}
 				</button>
 			</div>
 		</form>
 	);
-}
-
-export function modalTitle(mode: ModalMode): string {
-	switch (mode) {
-		case "create":
-			return "New Room or Swarm Board";
-		case "committee":
-			return "Start Committee Debate";
-		case "advisor":
-			return "Ask Read-Only Advisor";
-	}
 }
 
 function AgentChipPicker({

@@ -6,6 +6,7 @@ import type {
 	CommandRuleMatch,
 	IntegrationsStatus,
 } from "../api/types.ts";
+import { Btn } from "../components/ui/kit.tsx";
 import { toast } from "../lib/toast.ts";
 
 export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
@@ -49,22 +50,19 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 		return () => ac.abort();
 	}, []);
 
-	async function saveGuardrails(nextRules: CommandRule[], label: string) {
+	async function runSave(
+		title: string,
+		errTitle: string,
+		fn: () => Promise<void>,
+	) {
 		if (busy) return;
 		setBusy(true);
 		try {
-			const res = await api.actPost<{ rules: CommandRule[] }>(
-				"settings.guardrails",
-				{},
-				"/settings/guardrails",
-				{ rules: nextRules },
-				{ method: "PUT" },
-			);
-			setRules(res.rules);
-			void toast(label, { tone: "success" });
+			await fn();
+			void toast(title, { tone: "success" });
 		} catch (e) {
 			if (e instanceof ProveCancelled) return;
-			void toast("Could not save command guardrails", {
+			void toast(errTitle, {
 				tone: "error",
 				description: e instanceof ApiError ? e.message : String(e),
 			});
@@ -73,10 +71,20 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 		}
 	}
 
-	async function save(payload: Record<string, unknown>, label: string) {
-		if (busy) return;
-		setBusy(true);
-		try {
+	const saveGuardrails = (nextRules: CommandRule[], label: string) =>
+		runSave(label, "Could not save command guardrails", async () => {
+			const res = await api.actPost<{ rules: CommandRule[] }>(
+				"settings.guardrails",
+				{},
+				"/settings/guardrails",
+				{ rules: nextRules },
+				{ method: "PUT" },
+			);
+			setRules(res.rules);
+		});
+
+	const save = (payload: Record<string, unknown>, label: string) =>
+		runSave(label, "Could not save integration", async () => {
 			const next = await api.actPost<IntegrationsStatus>(
 				"settings.integrations",
 				{},
@@ -91,17 +99,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 			setModel(next.llm.model);
 			setJiraBaseUrl(next.forges.jira.baseUrl ?? "");
 			setJiraEmail(next.forges.jira.email ?? "");
-			void toast(label, { tone: "success" });
-		} catch (e) {
-			if (e instanceof ProveCancelled) return;
-			void toast("Could not save integration", {
-				tone: "error",
-				description: e instanceof ApiError ? e.message : String(e),
-			});
-		} finally {
-			setBusy(false);
-		}
-	}
+		});
 
 	const inputCls = mobile
 		? "w-full rounded-lg border border-[var(--ds-border)] bg-[var(--ds-surface)] px-3 py-2 text-base text-[var(--ds-text)]"
@@ -113,6 +111,12 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 	const primaryCls = mobile ? "m-btn" : "d-btn sm primary";
 	const forgeStatus = (f: { configured: boolean; source?: string }) =>
 		f.configured ? `Configured (${f.source})` : "Not configured";
+	const field = (label: string, p: React.ComponentProps<"input">) => (
+		<label className="grid gap-1 text-xs text-[var(--ds-text-2)]">
+			{label}
+			<input className={inputCls} {...p} />
+		</label>
+	);
 	const saveRow = (opts: {
 		canClear: boolean;
 		clearLabel: string;
@@ -123,23 +127,17 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 	}) => (
 		<div className="flex flex-wrap items-center justify-end gap-2">
 			{opts.canClear && (
-				<button
-					type="button"
-					className={btnCls}
-					disabled={busy}
-					onClick={opts.onClear}
-				>
+				<Btn cls={btnCls} disabled={busy} onClick={opts.onClear}>
 					{opts.clearLabel}
-				</button>
+				</Btn>
 			)}
-			<button
-				type="button"
-				className={primaryCls}
+			<Btn
+				cls={primaryCls}
 				disabled={busy || opts.saveDisabled}
 				onClick={opts.onSave}
 			>
 				{opts.saveLabel}
-			</button>
+			</Btn>
 		</div>
 	);
 
@@ -163,42 +161,28 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 					</span>
 				</div>
 				<div className="grid gap-2 sm:grid-cols-2">
-					<label className="grid gap-1 text-xs text-[var(--ds-text-2)]">
-						Base URL
-						<input
-							type="url"
-							className={inputCls}
-							value={baseUrl}
-							placeholder="https://api.openai.com/v1"
-							onChange={(e) => setBaseUrl(e.target.value)}
-						/>
-					</label>
-					<label className="grid gap-1 text-xs text-[var(--ds-text-2)]">
-						Model
-						<input
-							type="text"
-							className={inputCls}
-							value={model}
-							placeholder="gpt-4o-mini"
-							onChange={(e) => setModel(e.target.value)}
-						/>
-					</label>
+					{field("Base URL", {
+						type: "url",
+						value: baseUrl,
+						placeholder: "https://api.openai.com/v1",
+						onChange: (e) => setBaseUrl(e.target.value),
+					})}
+					{field("Model", {
+						type: "text",
+						value: model,
+						placeholder: "gpt-4o-mini",
+						onChange: (e) => setModel(e.target.value),
+					})}
 				</div>
-				<label className="grid gap-1 text-xs text-[var(--ds-text-2)]">
-					API key
-					<input
-						type="password"
-						className={inputCls}
-						value={llmKey}
-						autoComplete="off"
-						placeholder={
-							status?.llm.configured
-								? "Saved (enter new key to replace)"
-								: "sk-…"
-						}
-						onChange={(e) => setLlmKey(e.target.value)}
-					/>
-				</label>
+				{field("API key", {
+					type: "password",
+					value: llmKey,
+					autoComplete: "off",
+					placeholder: status?.llm.configured
+						? "Saved (enter new key to replace)"
+						: "sk-…",
+					onChange: (e) => setLlmKey(e.target.value),
+				})}
 				{saveRow({
 					canClear: !!status?.llm.configured && status.llm.source === "file",
 					clearLabel: "Clear LLM",
@@ -387,9 +371,8 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 									)}
 								</div>
 								<div className="flex items-center gap-1.5">
-									<button
-										type="button"
-										className={btnCls}
+									<Btn
+										cls={btnCls}
 										disabled={busy}
 										onClick={() =>
 											void saveGuardrails(
@@ -403,10 +386,9 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 										}
 									>
 										{r.enabled ? "Disable" : "Enable"}
-									</button>
-									<button
-										type="button"
-										className={btnCls}
+									</Btn>
+									<Btn
+										cls={btnCls}
 										disabled={busy}
 										aria-label={`Delete rule ${r.pattern}`}
 										onClick={() =>
@@ -417,7 +399,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 										}
 									>
 										Delete
-									</button>
+									</Btn>
 								</div>
 							</div>
 						))
@@ -475,9 +457,8 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 							value={ruleReason}
 							onChange={(e) => setRuleReason(e.target.value)}
 						/>
-						<button
-							type="button"
-							className={mobile ? "m-btn" : "d-btn primary"}
+						<Btn
+							cls={mobile ? "m-btn" : "d-btn primary"}
 							disabled={busy || !rulePat.trim()}
 							onClick={() => {
 								const now = Date.now();
@@ -500,7 +481,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 							}}
 						>
 							Add guardrail
-						</button>
+						</Btn>
 					</div>
 				</div>
 			</div>

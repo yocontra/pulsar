@@ -11,7 +11,7 @@ import type { ScheduleInfo, ScheduleRunInfo } from "../../api/types.ts";
 import { ago } from "../../ds/index.ts";
 import { showToast } from "../../lib/store.ts";
 import { useFlightDeckAction } from "./FlightDeckBody.tsx";
-import { pillTone } from "./LanesTab.tsx";
+import { FdForm, pillTone } from "./LanesTab.tsx";
 
 export function SchedulesTab({
 	schedules,
@@ -28,58 +28,54 @@ export function SchedulesTab({
 		Record<string, ScheduleRunInfo[]>
 	>({});
 	const [expandedSched, setExpandedSched] = useState<string | null>(null);
-	const [showNewSched, setShowNewSched] = useState(false);
-	const [schedName, setSchedName] = useState("");
-	const [schedKind, setSchedKind] = useState<"cron" | "heartbeat">("heartbeat");
-	const [schedExpr, setSchedExpr] = useState("*/15 * * * *");
-	const [schedSec, setSchedSec] = useState("120");
-	const [schedTarget, setSchedTarget] = useState("select:role=worker");
-	const [schedPrompt, setSchedPrompt] = useState(
+	const [showNew, setShowNew] = useState(false);
+	const [name, setName] = useState("");
+	const [kind, setKind] = useState<"cron" | "heartbeat">("heartbeat");
+	const [expr, setExpr] = useState("*/15 * * * *");
+	const [sec, setSec] = useState("120");
+	const [target, setTarget] = useState("select:role=worker");
+	const [prompt, setPrompt] = useState(
 		"Report blocked work or claim the next ready task.",
 	);
 
 	const runAction = useFlightDeckAction(busy, setBusy, loadAll);
-	function actSchedule(
+	const actSchedule = (
 		payload: Record<string, unknown>,
 		path: string,
 		method: "POST" | "DELETE",
 		okMsg: string,
-	) {
-		return runAction(
+	) =>
+		runAction(
 			() => api.actPost("schedules.manage", {}, path, payload, { method }),
 			okMsg,
 			"Schedule action failed.",
 		);
-	}
 
 	async function createSchedule(e: FormEvent) {
 		e.preventDefault();
-		if (!schedName.trim() || !schedTarget.trim()) return;
+		if (!name.trim() || !target.trim()) return;
 		await actSchedule(
 			{
 				action: "create",
-				name: schedName.trim(),
-				kind: schedKind,
-				...(schedKind === "cron"
-					? { expr: schedExpr.trim() }
-					: { intervalSec: Math.max(10, Number(schedSec) || 60) }),
-				target: schedTarget.trim(),
-				prompt: schedPrompt.trim(),
+				name: name.trim(),
+				kind,
+				...(kind === "cron"
+					? { expr: expr.trim() }
+					: { intervalSec: Math.max(10, Number(sec) || 60) }),
+				target: target.trim(),
+				prompt: prompt.trim(),
 				skipIfBusy: true,
 			},
 			"/schedules",
 			"POST",
-			`Created schedule ${schedName.trim()}`,
+			`Created schedule ${name.trim()}`,
 		);
-		setSchedName("");
-		setShowNewSched(false);
+		setName("");
+		setShowNew(false);
 	}
 
 	async function toggleRuns(id: string) {
-		if (expandedSched === id) {
-			setExpandedSched(null);
-			return;
-		}
+		if (expandedSched === id) return setExpandedSched(null);
 		setExpandedSched(id);
 		try {
 			const r = await request<{ items: ScheduleRunInfo[] }>(
@@ -101,14 +97,19 @@ export function SchedulesTab({
 				<button
 					type="button"
 					className="ds-btn is-primary"
-					onClick={() => setShowNewSched((v) => !v)}
+					onClick={() => setShowNew((v) => !v)}
 				>
 					<PlusIcon className="size-3.5" aria-hidden="true" />
 					<span>New schedule</span>
 				</button>
 			</div>
-			{showNewSched && (
-				<form className="fd-card" onSubmit={(e) => void createSchedule(e)}>
+			{showNew && (
+				<FdForm
+					onSubmit={(e) => void createSchedule(e)}
+					onCancel={() => setShowNew(false)}
+					submitLabel="Save schedule"
+					busy={busy}
+				>
 					<div className="fd-form-row">
 						<label className="ds-field">
 							Name
@@ -116,8 +117,8 @@ export function SchedulesTab({
 								type="text"
 								className="ds-input"
 								placeholder="Swarm stall check"
-								value={schedName}
-								onChange={(e) => setSchedName(e.target.value)}
+								value={name}
+								onChange={(e) => setName(e.target.value)}
 								required
 							/>
 						</label>
@@ -125,23 +126,23 @@ export function SchedulesTab({
 							Kind
 							<select
 								className="ds-input"
-								value={schedKind}
+								value={kind}
 								onChange={(e) =>
-									setSchedKind(e.target.value === "cron" ? "cron" : "heartbeat")
+									setKind(e.target.value === "cron" ? "cron" : "heartbeat")
 								}
 							>
 								<option value="heartbeat">Heartbeat</option>
 								<option value="cron">Cron</option>
 							</select>
 						</label>
-						{schedKind === "cron" ? (
+						{kind === "cron" ? (
 							<label className="ds-field">
 								Cron expression
 								<input
 									type="text"
 									className="ds-input"
-									value={schedExpr}
-									onChange={(e) => setSchedExpr(e.target.value)}
+									value={expr}
+									onChange={(e) => setExpr(e.target.value)}
 									required
 								/>
 							</label>
@@ -153,8 +154,8 @@ export function SchedulesTab({
 									min={10}
 									max={86400}
 									className="ds-input"
-									value={schedSec}
-									onChange={(e) => setSchedSec(e.target.value)}
+									value={sec}
+									onChange={(e) => setSec(e.target.value)}
 									required
 								/>
 							</label>
@@ -166,8 +167,8 @@ export function SchedulesTab({
 							<input
 								type="text"
 								className="ds-input"
-								value={schedTarget}
-								onChange={(e) => setSchedTarget(e.target.value)}
+								value={target}
+								onChange={(e) => setTarget(e.target.value)}
 								required
 							/>
 						</label>
@@ -176,146 +177,131 @@ export function SchedulesTab({
 							<input
 								type="text"
 								className="ds-input"
-								value={schedPrompt}
-								onChange={(e) => setSchedPrompt(e.target.value)}
+								value={prompt}
+								onChange={(e) => setPrompt(e.target.value)}
 							/>
 						</label>
 					</div>
-					<div className="fd-actions">
-						<button type="submit" className="ds-btn is-primary" disabled={busy}>
-							Save schedule
-						</button>
-						<button
-							type="button"
-							className="ds-btn"
-							onClick={() => setShowNewSched(false)}
-						>
-							Cancel
-						</button>
-					</div>
-				</form>
+				</FdForm>
 			)}
 
 			<div className="ds-stack gap-2">
 				{schedules.length === 0 ? (
 					<div className="fd-card ds-muted">No schedules configured.</div>
 				) : (
-					schedules.map((s) => (
-						<div key={s.id} className="fd-card" data-schedule-id={s.id}>
-							<div className="fd-card-head">
-								<div>
-									<div className="fd-title">{s.name}</div>
-									<div className="fd-sub">
-										{s.kind === "cron"
-											? `cron "${s.expr}"`
-											: `every ${s.intervalSec}s`}{" "}
-										· target <code>{s.target}</code>
+					schedules.map((s) => {
+						const active = s.status === "active";
+						return (
+							<div key={s.id} className="fd-card" data-schedule-id={s.id}>
+								<div className="fd-card-head">
+									<div>
+										<div className="fd-title">{s.name}</div>
+										<div className="fd-sub">
+											{s.kind === "cron"
+												? `cron "${s.expr}"`
+												: `every ${s.intervalSec}s`}{" "}
+											· target <code>{s.target}</code>
+										</div>
+									</div>
+									<div className="fd-pills">
+										<span className={pillTone(s.status)}>{s.status}</span>
+										{s.lastStatus && (
+											<span className={pillTone(s.lastStatus)}>
+												last: {s.lastStatus}
+											</span>
+										)}
 									</div>
 								</div>
-								<div className="fd-pills">
-									<span className={pillTone(s.status)}>{s.status}</span>
-									{s.lastStatus && (
-										<span className={pillTone(s.lastStatus)}>
-											last: {s.lastStatus}
-										</span>
-									)}
+								<div className="fd-sub">{s.prompt}</div>
+								<div className="fd-sub">
+									{s.lastRunAt
+										? `Last run ${ago(s.lastRunAt)}`
+										: "Never run yet"}
+									{s.nextRunAt
+										? ` · Next ${new Date(s.nextRunAt).toLocaleTimeString()}`
+										: ""}
 								</div>
-							</div>
-							<div className="fd-sub">{s.prompt}</div>
-							<div className="fd-sub">
-								{s.lastRunAt ? `Last run ${ago(s.lastRunAt)}` : "Never run yet"}
-								{s.nextRunAt
-									? ` · Next ${new Date(s.nextRunAt).toLocaleTimeString()}`
-									: ""}
-							</div>
-							<div className="fd-actions">
-								<button
-									type="button"
-									className="ds-btn"
-									onClick={() =>
-										void actSchedule(
-											{
-												action: s.status === "active" ? "pause" : "resume",
-												id: s.id,
-											},
-											`/schedules/${encodeURIComponent(s.id)}/action`,
-											"POST",
-											s.status === "active"
-												? `Paused ${s.name}`
-												: `Resumed ${s.name}`,
-										)
-									}
-								>
-									{s.status === "active" ? (
-										<>
+								<div className="fd-actions">
+									<button
+										type="button"
+										className="ds-btn"
+										onClick={() =>
+											void actSchedule(
+												{ action: active ? "pause" : "resume", id: s.id },
+												`/schedules/${encodeURIComponent(s.id)}/action`,
+												"POST",
+												active ? `Paused ${s.name}` : `Resumed ${s.name}`,
+											)
+										}
+									>
+										{active ? (
 											<PauseIcon className="size-3.5" aria-hidden="true" />
-											<span>Pause</span>
-										</>
-									) : (
-										<>
+										) : (
 											<PlayIcon className="size-3.5" aria-hidden="true" />
-											<span>Resume</span>
-										</>
-									)}
-								</button>
-								<button
-									type="button"
-									className="ds-btn is-primary"
-									onClick={() =>
-										void actSchedule(
-											{ action: "trigger", id: s.id },
-											`/schedules/${encodeURIComponent(s.id)}/action`,
-											"POST",
-											`Triggered ${s.name}`,
-										)
-									}
-								>
-									<ClockIcon className="size-3.5" aria-hidden="true" />
-									<span>Run now</span>
-								</button>
-								<button
-									type="button"
-									className="ds-btn"
-									onClick={() => void toggleRuns(s.id)}
-								>
-									Runs
-								</button>
-								<button
-									type="button"
-									className="ds-btn is-danger"
-									aria-label={`Delete ${s.name}`}
-									onClick={() =>
-										void actSchedule(
-											{ action: "delete", id: s.id },
-											`/schedules/${encodeURIComponent(s.id)}`,
-											"DELETE",
-											`Deleted ${s.name}`,
-										)
-									}
-								>
-									<Trash2Icon className="size-3.5" aria-hidden="true" />
-									<span>Delete</span>
-								</button>
-							</div>
-							{expandedSched === s.id && (
-								<div className="ds-stack gap-2">
-									{(runsBySched[s.id] ?? []).length === 0 ? (
-										<div className="ds-muted">No runs recorded yet.</div>
-									) : (
-										(runsBySched[s.id] ?? []).map((r) => (
-											<div key={r.id} className="fd-task">
-												<div className="fd-card-head">
-													<span className={pillTone(r.status)}>{r.status}</span>
-													<span className="ds-muted">{ago(r.startedAt)}</span>
-												</div>
-												{r.detail && <div className="fd-sub">{r.detail}</div>}
-											</div>
-										))
-									)}
+										)}
+										<span>{active ? "Pause" : "Resume"}</span>
+									</button>
+									<button
+										type="button"
+										className="ds-btn is-primary"
+										onClick={() =>
+											void actSchedule(
+												{ action: "trigger", id: s.id },
+												`/schedules/${encodeURIComponent(s.id)}/action`,
+												"POST",
+												`Triggered ${s.name}`,
+											)
+										}
+									>
+										<ClockIcon className="size-3.5" aria-hidden="true" />
+										<span>Run now</span>
+									</button>
+									<button
+										type="button"
+										className="ds-btn"
+										onClick={() => void toggleRuns(s.id)}
+									>
+										Runs
+									</button>
+									<button
+										type="button"
+										className="ds-btn is-danger"
+										aria-label={`Delete ${s.name}`}
+										onClick={() =>
+											void actSchedule(
+												{ action: "delete", id: s.id },
+												`/schedules/${encodeURIComponent(s.id)}`,
+												"DELETE",
+												`Deleted ${s.name}`,
+											)
+										}
+									>
+										<Trash2Icon className="size-3.5" aria-hidden="true" />
+										<span>Delete</span>
+									</button>
 								</div>
-							)}
-						</div>
-					))
+								{expandedSched === s.id && (
+									<div className="ds-stack gap-2">
+										{(runsBySched[s.id] ?? []).length === 0 ? (
+											<div className="ds-muted">No runs recorded yet.</div>
+										) : (
+											(runsBySched[s.id] ?? []).map((r) => (
+												<div key={r.id} className="fd-task">
+													<div className="fd-card-head">
+														<span className={pillTone(r.status)}>
+															{r.status}
+														</span>
+														<span className="ds-muted">{ago(r.startedAt)}</span>
+													</div>
+													{r.detail && <div className="fd-sub">{r.detail}</div>}
+												</div>
+											))
+										)}
+									</div>
+								)}
+							</div>
+						);
+					})
 				)}
 			</div>
 		</>

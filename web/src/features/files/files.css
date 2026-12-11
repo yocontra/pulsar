@@ -1,22 +1,18 @@
+@reference "tailwindcss";
+
 .fv-crumb {
-	border: 0;
-	background: none;
+	@apply border-0 bg-transparent rounded cursor-pointer;
 	color: var(--ds-text-2);
 	font: inherit;
 	padding: 2px 4px;
-	border-radius: 4px;
-	cursor: pointer;
 	overflow-wrap: anywhere;
 	&:hover {
-		background: var(--ds-surface-hover);
-		color: var(--ds-text);
+		@apply bg-[var(--ds-surface-hover)] text-[var(--ds-text)];
 	}
 	&.is-current {
-		color: var(--ds-text);
-		font-weight: 600;
-		cursor: default;
+		@apply text-[var(--ds-text)] font-semibold cursor-default;
 		&:hover {
-			background: none;
+			@apply bg-transparent;
 		}
 	}
 }
@@ -25,25 +21,11 @@
 	outline-offset: -2px;
 }
 .p-bar .fv-close {
-	width: 44px;
-	height: 44px;
-	justify-content: center;
-	background: transparent;
-	border: 0;
+	@apply w-11 h-11 justify-center bg-transparent border-0;
 }
 .fv-node,
 .fv-row {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	width: 100%;
-	border: 0;
-	background: none;
-	color: var(--ds-text);
-	font: inherit;
-	font-size: 13px;
-	text-align: left;
-	cursor: pointer;
+	@apply flex items-center gap-1.5 w-full border-0 bg-transparent text-[13px] text-left cursor-pointer text-[var(--ds-text)] [font:inherit];
 	&:hover {
 		background: var(--ds-surface-hover);
 	}
@@ -52,29 +34,22 @@
 	padding-block: 3px;
 	padding-inline-end: 8px;
 	&.is-current {
-		background: var(--ds-surface-active);
-		font-weight: 600;
+		@apply bg-[var(--ds-surface-active)] font-semibold;
 	}
 }
 .fv-row {
+	@apply text-[15px];
 	padding: 10px 16px;
 	border-bottom: 1px solid var(--ds-border);
-	font-size: 15px;
 }
 .fv-icon {
-	width: 15px;
-	height: 15px;
-	flex: none;
-	color: var(--ds-text-2);
+	@apply w-[15px] h-[15px] flex-none text-[var(--ds-text-2)];
 	&.is-dir {
 		color: var(--ds-accent);
 	}
 }
 .fv-chev {
-	width: 14px;
-	height: 14px;
-	flex: none;
-	color: var(--ds-text-2);
+	@apply w-3.5 h-3.5 flex-none text-[var(--ds-text-2)];
 	transition: transform 0.12s ease;
 	&.is-open {
 		transform: rotate(90deg);
@@ -91,51 +66,30 @@
 		flex: 1 1 12rem;
 	}
 	.fv-secret {
-		margin: 16px;
-		border: 0;
-		border-radius: 16px;
-		font-size: 15px;
+		@apply m-4 border-0 rounded-2xl text-[15px];
 	}
 	.ds-btn {
-		min-height: 40px;
+		@apply min-h-10;
 	}
 	.fv-reader-form input {
-		min-height: 40px;
-		height: auto;
-		font-size: 16px;
+		@apply min-h-10 h-auto text-base;
 	}
 }
 .fv-kbtn {
-	gap: 6px;
+	@apply gap-1.5;
 	> svg {
-		width: 16px;
-		height: 16px;
-		flex: none;
+		@apply w-4 h-4 flex-none;
 	}
 }
 .fv-klist .fv-icon {
-	width: 20px;
-	height: 20px;
+	@apply w-5 h-5;
 }
 .fv-reader-form {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 6px;
-	margin-top: 6px;
+	@apply flex items-center flex-wrap gap-1.5 mt-1.5;
 	input {
+		@apply w-[8ch] min-w-0 h-[30px] min-h-[30px] py-0 px-2 box-border rounded-lg;
 		flex: 1 1 8ch;
-		width: 8ch;
-		min-width: 0;
-		height: 30px;
-		min-height: 30px;
-		padding: 0 8px;
-		box-sizing: border-box;
-		border: 1px solid var(--ds-border);
-		border-radius: 8px;
-		background: var(--ds-surface);
-		color: var(--ds-text);
-		font: inherit;
+		@apply border border-[var(--ds-border)] bg-[var(--ds-surface)] text-[var(--ds-text)] [font:inherit];
 		&:focus-visible {
 			outline: 2px solid var(--ds-focus);
 			outline-offset: 1px;

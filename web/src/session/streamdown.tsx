@@ -402,13 +402,13 @@ export function useApiBlob(url: string | undefined, allow: RegExp): ApiImage {
 						dispatchEvent(new Event("pulsar:transcript-stale"));
 					setState({
 						error:
-							r.status === 404
-								? "missing"
-								: r.status === 413
-									? "too-large"
-									: r.status === 415
-										? "type"
-										: "failed",
+							(
+								{
+									404: "missing",
+									413: "too-large",
+									415: "type",
+								} as const
+							)[r.status] ?? "failed",
 					});
 					return;
 				}

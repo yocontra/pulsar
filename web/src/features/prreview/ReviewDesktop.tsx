@@ -2,8 +2,7 @@ import { ArrowLeftIcon } from "lucide-react";
 import { Popover } from "radix-ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { AgentRow, GitPrReview } from "../../api/types.ts";
-import { Counts, FileList, StatusMark } from "../../changes/FileList.tsx";
-import { splitPath } from "../../changes/model.ts";
+import { FileList } from "../../changes/FileList.tsx";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
@@ -20,6 +19,7 @@ import {
 	EMPTY_REVIEW_DRAFT,
 	FileReview,
 	noPrText,
+	PrFileHead,
 	PrHead,
 	REVIEW_TABS,
 	type ReviewDraft,
@@ -40,9 +40,7 @@ function WhenNear({ children }: { children: ReactNode }) {
 		const el = ref.current;
 		if (!el || near) return;
 		const io = new IntersectionObserver(
-			(es) => {
-				if (es.some((e) => e.isIntersecting)) setNear(true);
-			},
+			(es) => es.some((e) => e.isIntersecting) && setNear(true),
 			{ rootMargin: "600px 0px" },
 		);
 		io.observe(el);
@@ -60,13 +58,13 @@ function Files({ agent, r }: { agent: AgentRow; r: GitPrReview }) {
 	const [current, setCurrent] = useState<ReviewTarget | null>(null);
 	const progress = useReviewProgress(r);
 	const pane = useRef<HTMLDivElement | null>(null);
-	function go(target: ReviewTarget) {
+	const go = (target: ReviewTarget) => {
 		setCurrent(target);
 		pane.current
 			?.querySelector(`[data-file="${CSS.escape(target.path)}"]`)
 			?.scrollIntoView({ block: "start" });
-	}
-	if (r.files.length === 0)
+	};
+	if (!r.files.length)
 		return (
 			<p className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]">
 				{r.message ?? "No files changed."}
@@ -112,7 +110,6 @@ function Files({ agent, r }: { agent: AgentRow; r: GitPrReview }) {
 						</div>
 					</div>
 					{r.files.map((f) => {
-						const { dir, name } = splitPath(f.path);
 						const open = openThreads(r.threads, f.path);
 						return (
 							<section
@@ -122,23 +119,17 @@ function Files({ agent, r }: { agent: AgentRow; r: GitPrReview }) {
 								aria-label={f.path}
 							>
 								<h3 className="prv-file-head flex items-center gap-2 m-0 px-3 py-2 bg-[var(--ds-surface-2)] border-b border-[var(--ds-border)] text-[13px] font-medium">
-									<StatusMark file={asChanged(f)} />
-									<span className="cv-name">
-										<span className="cv-base">{name}</span>
-										{f.oldPath ? (
-											<span className="cv-dir">from {f.oldPath}</span>
-										) : (
-											dir && (
-												<span className="cv-dir">{dir.replace(/\/$/, "")}</span>
+									<PrFileHead
+										f={f}
+										showBase
+										extra={
+											open > 0 && (
+												<span className="text-[var(--ds-needs-text)] text-[11.5px] whitespace-nowrap">
+													{open} open
+												</span>
 											)
-										)}
-									</span>
-									{open > 0 && (
-										<span className="text-[var(--ds-needs-text)] text-[11.5px] whitespace-nowrap">
-											{open} open
-										</span>
-									)}
-									<Counts file={asChanged(f)} />
+										}
+									/>
 								</h3>
 								<WhenNear>
 									<FileReview

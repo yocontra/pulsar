@@ -18,15 +18,27 @@ import {
 import { ApiError, api, ProveCancelled } from "../../api/client.ts";
 import type { FileWriteResult } from "../../api/types.ts";
 import { ReviewLines } from "../../changes/ReviewLines.tsx";
+import { Btn } from "../../components/ui/kit.tsx";
 import { keys, queryClient } from "../../data/hooks.ts";
 import { toast } from "../../lib/toast.ts";
 import { CodeBlock } from "../../session/CodeBlock.tsx";
 import { langForPath } from "../../session/highlight.tsx";
 
 const HIGHLIGHT_MAX = 256 * 1024;
+const ALERT_CLS =
+	"flex flex-wrap items-center justify-between gap-2 my-2.5 px-3 py-2.5 border border-[var(--ds-danger-border)] rounded-lg bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)] text-[13px]";
 const FileCode = memo(CodeBlock);
 
 type Tool = "find" | "line";
+type ReaderP = {
+	agentId: string;
+	path: string;
+	text: string;
+	size: number;
+	line?: number;
+	hash?: string;
+	truncated?: boolean;
+};
 
 export function FileReader({
 	agentId,
@@ -36,15 +48,7 @@ export function FileReader({
 	line,
 	hash,
 	truncated,
-}: {
-	agentId: string;
-	path: string;
-	text: string;
-	size: number;
-	line?: number;
-	hash?: string;
-	truncated?: boolean;
-}) {
+}: ReaderP) {
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState(text);
 	const [saving, setSaving] = useState(false);
@@ -178,15 +182,12 @@ export function FileReader({
 			setDisplayText(draft);
 			setCurrentHash(res.hash);
 			setEditing(false);
-			void queryClient.invalidateQueries({
-				queryKey: ["files", "content", agentId, path],
-			});
-			void queryClient.invalidateQueries({
-				queryKey: keys.changesPeek(agentId),
-			});
-			void queryClient.invalidateQueries({
-				queryKey: keys.changes(agentId, "worktree"),
-			});
+			for (const queryKey of [
+				["files", "content", agentId, path],
+				keys.changesPeek(agentId),
+				keys.changes(agentId, "worktree"),
+			])
+				void queryClient.invalidateQueries({ queryKey });
 			void toast(`Saved ${title}`, { tone: "success" });
 		} catch (e) {
 			if (e instanceof ProveCancelled) return;
@@ -280,37 +281,33 @@ export function FileReader({
 					role="group"
 					aria-label="File navigation"
 				>
-					<button
-						type="button"
-						className="ds-btn ds-focus-ring"
+					<Btn
+						cls="ds-btn ds-focus-ring"
 						aria-expanded={tool === "find"}
 						aria-keyshortcuts="Control+F Meta+F"
 						onClick={() => openTool("find")}
 					>
 						<SearchIcon aria-hidden="true" /> Find
-					</button>
-					<button
-						type="button"
-						className="ds-btn ds-focus-ring"
+					</Btn>
+					<Btn
+						cls="ds-btn ds-focus-ring"
 						aria-expanded={tool === "line"}
 						aria-keyshortcuts="Control+G Meta+G"
 						onClick={() => openTool("line")}
 					>
 						<HashIcon aria-hidden="true" /> Go to line
-					</button>
-					<button
-						type="button"
-						className="ds-btn ds-focus-ring"
+					</Btn>
+					<Btn
+						cls="ds-btn ds-focus-ring"
 						aria-expanded={review !== null}
 						disabled={editing}
 						onClick={() => (review === null ? chooseLines() : setReview(null))}
 					>
 						Review lines
-					</button>
+					</Btn>
 					{!truncated && !editing && (
-						<button
-							type="button"
-							className="ds-btn ds-focus-ring"
+						<Btn
+							cls="ds-btn ds-focus-ring"
 							onClick={() => {
 								setDraft(displayText);
 								setConflict(false);
@@ -321,21 +318,19 @@ export function FileReader({
 							}}
 						>
 							<PencilIcon aria-hidden="true" /> Edit
-						</button>
+						</Btn>
 					)}
 					{editing && (
 						<>
-							<button
-								type="button"
-								className="ds-btn is-primary ds-focus-ring"
+							<Btn
+								cls="ds-btn is-primary ds-focus-ring"
 								disabled={saving}
 								onClick={() => void saveFile(false)}
 							>
 								{saving ? "Saving…" : "Save"}
-							</button>
-							<button
-								type="button"
-								className="ds-btn ds-focus-ring"
+							</Btn>
+							<Btn
+								cls="ds-btn ds-focus-ring"
 								disabled={saving}
 								onClick={() => {
 									setDraft(displayText);
@@ -345,7 +340,7 @@ export function FileReader({
 								}}
 							>
 								Cancel
-							</button>
+							</Btn>
 							{dirty && (
 								<span className="ds-pill ds-tone-warn" role="status">
 									Unsaved changes
@@ -411,15 +406,14 @@ export function FileReader({
 										nextMatch(-1);
 									}}
 								/>
-								<button
-									type="button"
-									className="ds-btn ds-focus-ring"
+								<Btn
+									cls="ds-btn ds-focus-ring"
 									disabled={!matches.length}
 									aria-label="Previous match"
 									onClick={() => nextMatch(-1)}
 								>
 									<ChevronUpIcon aria-hidden="true" />
-								</button>
+								</Btn>
 								<button
 									type="submit"
 									className="ds-btn ds-focus-ring"
@@ -455,14 +449,13 @@ export function FileReader({
 								</button>
 							</>
 						)}
-						<button
-							type="button"
-							className="ds-btn ds-focus-ring"
+						<Btn
+							cls="ds-btn ds-focus-ring"
 							aria-label="Close file navigation"
 							onClick={closeTool}
 						>
 							<XIcon aria-hidden="true" />
-						</button>
+						</Btn>
 					</form>
 				)}
 			</div>
@@ -472,36 +465,28 @@ export function FileReader({
 					: "Read-only. Use Up and Down to move by line, Home and End to move to the first or last line, and Control or Command with F or G to find text or go to a line."}
 			</p>
 			{conflict && (
-				<div
-					className="flex flex-wrap items-center justify-between gap-2 my-2.5 px-3 py-2.5 border border-[var(--ds-danger-border)] rounded-lg bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)] text-[13px]"
-					role="alert"
-				>
+				<div className={ALERT_CLS} role="alert">
 					<span>File changed on disk since you opened it.</span>
 					<div className="flex items-center flex-wrap gap-1.5">
-						<button
-							type="button"
-							className="ds-btn ds-focus-ring"
+						<Btn
+							cls="ds-btn ds-focus-ring"
 							disabled={saving}
 							onClick={() => void reloadLatest()}
 						>
 							Reload latest
-						</button>
-						<button
-							type="button"
-							className="ds-btn is-primary ds-focus-ring"
+						</Btn>
+						<Btn
+							cls="ds-btn is-primary ds-focus-ring"
 							disabled={saving}
 							onClick={() => void saveFile(true)}
 						>
 							Overwrite anyway
-						</button>
+						</Btn>
 					</div>
 				</div>
 			)}
 			{saveError && (
-				<p
-					className="flex flex-wrap items-center justify-between gap-2 my-2.5 px-3 py-2.5 border border-[var(--ds-danger-border)] rounded-lg bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)] text-[13px]"
-					role="alert"
-				>
+				<p className={ALERT_CLS} role="alert">
 					{saveError}
 				</p>
 			)}

@@ -1,49 +1,37 @@
+@reference "tailwindcss";
+
 @container usage (max-width: 640px) {
 	.usage-controls .usage-seg[aria-label="Period"],
 	.usage-title,
 	.usage-title + .usage-sep {
-		display: none;
+		@apply hidden;
 	}
 	.usage-compact {
-		display: block;
+		@apply block;
 	}
 	.usage-totals {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+		@apply grid-cols-2;
 	}
 }
 .usage-top {
-	display: grid;
+	@apply grid gap-[var(--ds-space-6)];
 	grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
-	gap: var(--ds-space-6);
 	@container usage (max-width: 760px) {
-		grid-template-columns: minmax(0, 1fr);
+		@apply grid-cols-1;
 	}
 }
 .usage-chart {
-	display: grid;
+	@apply grid gap-x-[var(--ds-space-2)] m-0;
 	grid-template-columns: auto minmax(0, 1fr);
 	grid-template-rows: 224px auto;
-	column-gap: var(--ds-space-2);
-	margin: 0;
 }
 .usage-chart-y {
-	display: flex;
-	flex-direction: column;
-	justify-content: space-between;
-	padding-top: 2px;
-	color: var(--ds-text-3);
-	font-size: var(--ds-text-caption);
-	font-variant-numeric: tabular-nums;
-	text-align: right;
+	@apply flex flex-col justify-between pt-0.5 tabular-nums text-right text-[var(--ds-text-3)] text-[length:var(--ds-text-caption)];
 }
 .usage-chart-plot {
-	position: relative;
-	touch-action: pan-y;
+	@apply relative touch-pan-y;
 	& svg {
-		display: block;
-		width: 100%;
-		height: 224px;
-		overflow: visible;
+		@apply block w-full h-[224px] overflow-visible;
 	}
 }
 .usage-grid {
@@ -71,16 +59,10 @@
 	vector-effect: non-scaling-stroke;
 }
 .usage-chart-x {
-	grid-column: 2;
-	position: relative;
-	height: 20px;
-	color: var(--ds-text-3);
-	font-size: var(--ds-text-caption);
+	@apply col-start-2 relative h-5 text-[var(--ds-text-3)] text-[length:var(--ds-text-caption)];
 	& span {
-		position: absolute;
-		top: 4px;
+		@apply absolute top-1 whitespace-nowrap;
 		transform: translateX(-50%);
-		white-space: nowrap;
 		&.is-first {
 			transform: none;
 		}
@@ -90,17 +72,9 @@
 	}
 }
 .usage-tip {
-	position: absolute;
+	@apply absolute z-2 min-w-[140px] py-[var(--ds-space-2)] px-[var(--ds-space-3)] pointer-events-none border border-[var(--ds-border)] rounded-[var(--ds-radius-md)] bg-[var(--ds-surface)] text-[length:var(--ds-text-caption)];
 	top: var(--ds-space-2);
-	z-index: 2;
-	min-width: 140px;
-	padding: var(--ds-space-2) var(--ds-space-3);
-	border: 1px solid var(--ds-border);
-	border-radius: var(--ds-radius-md);
-	background: var(--ds-surface);
 	box-shadow: var(--ds-shadow-md);
-	font-size: var(--ds-text-caption);
-	pointer-events: none;
 	&[data-side="right"] {
 		transform: translateX(12px);
 	}
@@ -110,37 +84,24 @@
 }
 .usage-tip-title {
 	margin-bottom: var(--ds-space-1);
-	color: var(--ds-text-2);
-	font-weight: var(--ds-weight-semibold);
+	@apply text-[var(--ds-text-2)] font-[var(--ds-weight-semibold)];
 }
 .usage-tip-row {
-	display: grid;
+	@apply grid items-center gap-[var(--ds-space-2)];
 	grid-template-columns: auto minmax(0, 1fr) auto;
-	align-items: center;
-	gap: var(--ds-space-2);
 }
 .usage-totals {
-	display: grid;
-	grid-template-columns: repeat(5, minmax(0, 1fr));
-	gap: var(--ds-space-3);
-	margin: 0;
+	@apply grid grid-cols-5 gap-[var(--ds-space-3)] m-0;
 	& > div {
 		padding: var(--ds-space-3);
-		border-radius: var(--ds-radius-md);
-		border: 1px solid var(--ds-border);
-		background: var(--ds-surface);
+		@apply rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] bg-[var(--ds-surface)];
 		box-shadow: var(--ds-shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.04));
 	}
 	& dt {
-		color: var(--ds-text-3);
-		font-size: var(--ds-text-caption);
-		font-weight: var(--ds-weight-medium);
+		@apply text-[var(--ds-text-3)] text-[length:var(--ds-text-caption)] font-[var(--ds-weight-medium)];
 	}
 	& dd {
-		margin: 4px 0 0;
-		font-size: var(--ds-text-headline);
-		font-weight: var(--ds-weight-semibold);
-		letter-spacing: -0.02em;
+		@apply mt-1 mx-0 mb-0 tracking-[-0.02em] text-[length:var(--ds-text-headline)] font-[var(--ds-weight-semibold)];
 	}
 }
 .usage-stack span,
@@ -162,74 +123,49 @@
 	}
 }
 .usage-row {
-	display: grid;
+	@apply grid items-center gap-[var(--ds-space-3)] w-full p-[var(--ds-space-2)] border-0 bg-transparent text-left cursor-pointer rounded-[var(--ds-radius-sm)] text-inherit [font:inherit];
 	grid-template-columns: minmax(0, 1fr) minmax(3rem, 30%) auto;
-	align-items: center;
-	gap: var(--ds-space-3);
-	width: 100%;
 	min-height: var(--ds-hit);
-	padding: var(--ds-space-2);
-	border: 0;
-	border-radius: var(--ds-radius-sm);
-	background: transparent;
-	color: inherit;
-	font: inherit;
-	text-align: left;
-	cursor: pointer;
 	&:hover {
 		background: var(--ds-surface-hover);
 	}
 }
 .usage-price-grid {
-	display: grid;
+	@apply grid gap-[var(--ds-space-2)];
 	grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
-	gap: var(--ds-space-2);
 	& input[aria-invalid="true"] {
 		border-color: var(--ds-danger);
 	}
 }
 :is(.usage-price-grid, .usage-add-price) {
 	& label {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		color: var(--ds-text-3);
-		font-size: var(--ds-text-caption);
+		@apply flex flex-col gap-0.5 text-[var(--ds-text-3)] text-[length:var(--ds-text-caption)];
 	}
 	& input {
+		@apply tabular-nums;
 		height: var(--ds-hit);
 		padding: 0 var(--ds-space-2);
 		border: 1px solid var(--ds-control-border, var(--ds-border));
-		border-radius: var(--ds-radius-sm);
-		background: var(--ds-bg);
-		color: var(--ds-text);
-		font: inherit;
-		font-size: var(--ds-text-body);
-		font-variant-numeric: tabular-nums;
+		@apply rounded-[var(--ds-radius-sm)] bg-[var(--ds-bg)] text-[var(--ds-text)] [font:inherit] text-[length:var(--ds-text-body)];
 	}
 }
 .ds-banner > .usage-agent {
-	display: flex;
-	flex-wrap: wrap;
+	@apply flex flex-wrap;
 	margin-block-start: var(--ds-space-1);
 }
 .usage-cost-breakdown {
 	& table {
-		width: 100%;
-		margin-block: 8px;
-		font-variant-numeric: tabular-nums;
+		@apply w-full my-2 tabular-nums;
 	}
 	& :is(td, th) {
-		text-align: right;
+		@apply text-right;
 		padding: 3px 6px;
 		&:first-child {
-			text-align: left;
-			overflow-wrap: anywhere;
+			@apply text-left [overflow-wrap:anywhere];
 		}
 	}
 	& p {
-		color: var(--ds-text-2);
-		font-size: var(--ds-text-caption);
+		@apply text-[var(--ds-text-2)] text-[length:var(--ds-text-caption)];
 	}
 }
 .usage-agent .usage-bar span {

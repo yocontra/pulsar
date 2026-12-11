@@ -1,55 +1,32 @@
+@reference "tailwindcss";
+
 .cv-resizer {
-	flex: none;
-	width: 6px;
+	@apply flex-none w-1.5 relative z-2 cursor-col-resize touch-none;
 	margin: 0 -3px;
-	position: relative;
-	z-index: 2;
-	cursor: col-resize;
-	touch-action: none;
 	&::after {
 		content: "";
-		position: absolute;
+		@apply absolute bg-transparent;
 		inset: 0 2px;
-		background: transparent;
 		transition: background 120ms;
 	}
 	&:is(:hover, :focus-visible)::after {
 		background: var(--ds-accent);
 	}
 	&:focus-visible {
-		outline: none;
+		@apply outline-none;
 	}
 }
-
 .cv-toggle.on {
 	background: var(--ds-surface-active);
 	border-color: var(--ds-border-strong);
 }
-
 .cv-modes {
-	display: inline-flex;
-	padding: 2px;
-	border-radius: 8px;
-	border: 1px solid var(--ds-border-subtle);
-	background: var(--ds-control);
+	@apply inline-flex p-0.5 rounded-lg border border-[var(--ds-border-subtle)] bg-[var(--ds-control)];
 }
 .cv-mode {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-	height: 24px;
-	padding: 0 10px;
-	border: 0;
-	border-radius: 6px;
-	background: transparent;
-	color: var(--ds-text-2);
-	font: inherit;
-	font-size: 12.5px;
-	font-weight: 500;
-	cursor: pointer;
+	@apply inline-flex items-center gap-[5px] h-6 py-0 px-2.5 border-0 rounded-md bg-transparent text-[12.5px] font-medium cursor-pointer text-[var(--ds-text-2)] [font:inherit];
 	&.on {
-		background: var(--ds-surface);
-		color: var(--ds-text);
+		@apply bg-[var(--ds-surface)] text-[var(--ds-text)];
 		box-shadow: 0 0 0 1px var(--ds-border);
 	}
 	&:focus-visible {
@@ -57,21 +34,9 @@
 		outline-offset: 1px;
 	}
 }
-
 .cv-file {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	width: 100%;
-	min-height: 28px;
+	@apply flex items-center gap-2 w-full min-h-7 border-0 bg-transparent text-left cursor-pointer text-[13px] text-[var(--ds-text)] [font:inherit];
 	padding: 3px 12px 3px 14px;
-	border: 0;
-	background: transparent;
-	color: var(--ds-text);
-	font: inherit;
-	font-size: 13px;
-	text-align: left;
-	cursor: pointer;
 	&:hover {
 		background: var(--ds-surface-hover);
 	}
@@ -84,35 +49,18 @@
 	}
 }
 .cv-name {
-	flex: 1;
-	display: flex;
-	align-items: baseline;
-	gap: 6px;
-	min-width: 0;
-	overflow: hidden;
-	white-space: nowrap;
+	@apply flex-1 flex items-baseline gap-1.5 min-w-0 overflow-hidden whitespace-nowrap;
 }
 .cv-base {
-	font-weight: 500;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	flex: none;
-	max-width: 100%;
+	@apply font-medium overflow-hidden text-ellipsis flex-none max-w-full;
 }
 .cv-dir {
-	color: var(--ds-text-2);
-	font-size: 12px;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	@apply text-xs overflow-hidden text-ellipsis text-left min-w-0 text-[var(--ds-text-2)];
 	direction: rtl;
-	text-align: left;
-	min-width: 0;
 }
 .cv-status {
-	flex: none;
-	width: 16px;
+	@apply flex-none w-4 text-center;
 	font: 600 11.5px / 1 var(--ds-font-mono);
-	text-align: center;
 	color: var(--ds-text-2);
 	&:is(.s-added, .s-untracked) {
 		color: var(--ds-diff-add-text);
@@ -125,11 +73,8 @@
 	}
 }
 .cv-counts {
-	flex: none;
-	display: inline-flex;
-	gap: 6px;
+	@apply flex-none inline-flex gap-1.5 tabular-nums;
 	font: 12px / 1 var(--ds-font-mono);
-	font-variant-numeric: tabular-nums;
 	&.muted {
 		color: var(--ds-text-2);
 		font-family: var(--ds-font-sans);
@@ -143,31 +88,19 @@
 		color: var(--ds-diff-del-text);
 	}
 }
-
 .cv-section-head {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	margin: 0;
+	@apply flex items-center gap-2 m-0 text-[13px] font-medium;
 	padding: 8px 14px;
-	font-size: 13px;
-	font-weight: 500;
 	background: var(--ds-bg);
 	border-bottom: 1px solid var(--ds-border);
-	&.sticky {
-		position: sticky;
-		top: 0;
-		z-index: 1;
-	}
+}
+.cv-section-head.sticky,
+.cv-section .cv-section-head {
+	@apply sticky top-0 z-1;
 }
 .cv-section {
 	& + .cv-section {
 		border-top: 1px solid var(--ds-border);
-	}
-	.cv-section-head {
-		position: sticky;
-		top: 0;
-		z-index: 1;
 	}
 	&.current .cv-section-head {
 		background: var(--ds-surface-selected);
@@ -175,57 +108,49 @@
 }
 .cv-diff {
 	&.ds-diff {
-		border-radius: 0;
+		@apply rounded-none bg-[var(--ds-code-bg)];
 		box-shadow: none;
-		background: var(--ds-code-bg);
 	}
 	:is(.ds-diff-scroll, &.split .ds-diff-grid) {
-		max-height: none;
-		overflow-y: visible;
+		@apply max-h-none overflow-y-visible;
 	}
 	.ds-diff-scroll {
 		margin-inline-end: 12px;
 	}
 	.ds-diff-row {
-		padding-right: 24px;
+		@apply pr-6;
 	}
 }
 .ds-diff-hunk {
-	grid-column: 1 / -1;
+	@apply col-span-full whitespace-pre truncate;
 	padding: 4px 14px 4px 26px;
 	background: var(--ds-surface-hover);
 	color: var(--ds-text-2);
 	font: 12px / 1.5 var(--ds-font-mono);
-	white-space: pre;
-	overflow: hidden;
-	text-overflow: ellipsis;
 	&:first-child {
-		margin-top: -6px;
+		@apply -mt-1.5;
 	}
 }
 .cv-notes,
 .cv-placeholder,
 .cv-empty {
-	margin: 0;
-	color: var(--ds-text-2);
+	@apply m-0 text-[var(--ds-text-2)];
 }
 .cv-notes {
 	padding: 6px 14px;
-	font-size: 12.5px;
+	@apply text-[12.5px];
 }
 .cv-placeholder,
 .cv-empty {
 	padding: 20px 16px;
-	font-size: 13px;
+	@apply text-[13px];
 }
 .cv-empty {
-	text-align: center;
-	padding-top: 48px;
+	@apply text-center pt-12;
 }
 .cv-loading {
-	height: 80px;
+	@apply h-20 rounded-lg;
 	margin: 12px 14px;
-	border-radius: 8px;
 	background: linear-gradient(
 		90deg,
 		var(--ds-surface-hover) 0%,
@@ -243,29 +168,26 @@
 		background-position: -200% 0;
 	}
 }
-
 .cv-phone {
 	padding-bottom: var(--sab);
 	.cv-head {
-		border-bottom: 0;
+		@apply border-b-0;
 		padding: 12px 16px 4px;
 	}
 	.cv-file {
-		min-height: 48px;
-		padding: 8px 16px;
-		font-size: 15px;
+		@apply min-h-12 py-2 px-4 text-[15px];
 		border-bottom: 0.5px solid var(--ds-border);
 	}
 	:is(.cv-dir, .cv-counts) {
-		font-size: 13px;
+		@apply text-[13px];
 	}
 }
 .cv-phone-file {
 	.cv-section-head {
 		padding: 10px 16px;
-		font-size: 14px;
+		@apply text-sm;
 	}
 	.ds-diff {
-		font-size: 12px;
+		@apply text-xs;
 	}
 }

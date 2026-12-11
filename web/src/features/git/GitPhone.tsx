@@ -20,20 +20,24 @@ import {
 	type Step,
 } from "./model.ts";
 import { gitAsk, offerGit } from "./open.ts";
-import { AskFixForm, PR_STATE, PrCard } from "./PrCard.tsx";
+import {
+	AskFixForm,
+	GitStat,
+	MOBILE_FOOT_CLS,
+	PR_STATE,
+	PrCard,
+} from "./PrCard.tsx";
 import { Progress } from "./Progress.tsx";
 import { type GitRunner, useGitRunner, useGitStatus } from "./run.ts";
 import "./git.css";
 
 type View = "overview" | "commit" | "pr" | "ask";
-
 const TITLE: Record<View, string> = {
 	overview: "Git",
 	commit: "Commit changes",
 	pr: "Pull request",
 	ask: "Ask to fix",
 };
-
 const ROW_VAL_CLS =
 	"inline-flex items-center justify-end gap-2 min-w-0 text-[0.94rem] text-right";
 const WHY_CLS = "m-0 text-muted-foreground text-[0.82rem] text-center";
@@ -61,7 +65,6 @@ function Overview({
 		run.start(steps);
 		if (steps[0] === "commit") go("commit");
 	};
-	const remote = gitRemoteText(status);
 	return (
 		<>
 			<List
@@ -94,10 +97,7 @@ function Overview({
 								<>
 									{status.dirty} {status.dirty === 1 ? "file" : "files"}
 									{peek?.available && (
-										<span className="g-stat">
-											<span className="g-add">+{peek.added}</span>
-											<span className="g-del">−{peek.removed}</span>
-										</span>
+										<GitStat added={peek.added} removed={peek.removed} />
 									)}
 								</>
 							)}
@@ -110,7 +110,7 @@ function Overview({
 						<span
 							className={`${ROW_VAL_CLS} block max-w-[62vw] whitespace-normal break-words`}
 						>
-							{remote}
+							{gitRemoteText(status)}
 						</span>
 					}
 				/>
@@ -232,7 +232,6 @@ function GitPhoneImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 		setOpen(true);
 	}, [asked]);
 	if (!offered || !status) return null;
-	const running = run.phase.kind === "running";
 	const close = () => {
 		if (view === "commit") run.closeCommit();
 		setOpen(false);
@@ -257,7 +256,7 @@ function GitPhoneImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 					setOpen(true);
 				}}
 			>
-				{running ? (
+				{run.phase.kind === "running" ? (
 					<LoaderCircleIcon
 						aria-hidden="true"
 						className="ds-spin-anim size-[15px] text-[var(--ds-busy)]"
@@ -295,7 +294,7 @@ function GitPhoneImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 							>
 								<strong>{run.confirm.title}</strong>
 								<p>{run.confirm.body}</p>
-								<div className="flex gap-2 justify-end flex-wrap [&>*]:flex-auto [&>*]:whitespace-nowrap">
+								<div className={MOBILE_FOOT_CLS}>
 									<Button
 										large
 										rounded

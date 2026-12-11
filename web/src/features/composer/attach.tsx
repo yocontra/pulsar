@@ -51,6 +51,15 @@ const MAX_FILES = 10;
 const IMAGE_MAX = 10 * 1024 * 1024;
 const FILE_MAX = 25 * 1024 * 1024;
 const LARGE_PASTE = 32 * 1024;
+const MENU_ID = "composer-mentions";
+
+const REASON_EMPTY: Record<string, string> = {
+	workspace_missing: "The workspace folder is no longer on this machine.",
+	not_git: "No git repository in this agent's folder.",
+	unavailable: "Couldn't list the files in this agent's folder.",
+	no_cwd: "This agent has no folder.",
+	unsupported: "That machine runs an older Pulsar.",
+};
 
 const agentOf = (p: ComposerSlotProps): string | null => {
 	if (!can("attachments")) return null;
@@ -67,8 +76,8 @@ const agentOf = (p: ComposerSlotProps): string | null => {
 
 const forwardedChildOf = (p: ComposerSlotProps): string | undefined => {
 	if (!p.viaParent || p.target.kind !== "ids") return;
-	const child = p.target.ids[0];
-	const parent = p.target.forwardAttachmentParent;
+	const child = p.target.ids[0],
+		parent = p.target.forwardAttachmentParent;
 	if (!child || !parent || !child.startsWith(`${parent}/sub:`)) return;
 	const slash = parent.indexOf("/");
 	return slash < 0 ? child : child.slice(slash + 1);
@@ -85,24 +94,31 @@ const uploads = new Map<
 		forwarded: boolean;
 	}
 >();
-
-const hex = (b: ArrayBuffer) =>
-	[...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
-
-async function sha256(file: Blob): Promise<string> {
-	return hex(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
-}
-
-function nonce(): string {
-	const b = crypto.getRandomValues(new Uint8Array(18));
-	return btoa(String.fromCharCode(...b))
+const sha256 = async (file: Blob) =>
+	[
+		...new Uint8Array(
+			await crypto.subtle.digest("SHA-256", await file.arrayBuffer()),
+		),
+	]
+		.map((x) => x.toString(16).padStart(2, "0"))
+		.join("");
+const nonce = () =>
+	btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18))))
 		.replace(/\+/g, "-")
 		.replace(/\//g, "_")
 		.replace(/=+$/, "");
-}
 
 let seq = 0;
 const newKey = () => `f${Date.now().toString(36)}${(seq++).toString(36)}`;
+const baseName = (path: string) => {
+	const p = path.replace(/\/$/, "");
+	return p.slice(p.lastIndexOf("/") + 1) || p;
+};
+const dirName = (path: string) => {
+	const p = path.replace(/\/$/, "");
+	const i = p.lastIndexOf("/");
+	return i > 0 ? p.slice(0, i) : "";
+};
 
 export async function attachFiles(
 	draft: ComposerDraft,
@@ -202,7 +218,7 @@ async function uploadBatch(
 	}
 	ok.forEach((f, index) =>
 		uploads.set(f.key, {
-			agent: agent,
+			agent,
 			upload: up.upload,
 			index,
 			expiresAt: up.expiresAt,
@@ -263,12 +279,7 @@ async function putFile(draft: ComposerDraft, key: string, retrying = false) {
 				"The home machine did not verify this forwarded attachment.",
 			);
 		if (f.preview) attachedPreviews.set(saved.path, f.preview);
-		draft.update(key, {
-			state: "done",
-			progress: 1,
-			saved,
-			abort: null,
-		});
+		draft.update(key, { state: "done", progress: 1, saved, abort: null });
 	} catch (e) {
 		if (gone()) {
 			uploads.delete(key);
@@ -293,9 +304,12 @@ async function retry(
 	forwardTo?: string,
 ) {
 	const u = uploads.get(key);
-	if (u && (u.resumable || u.expiresAt > Date.now() + 10_000)) {
-		if (!(await putFile(draft, key, true))) return;
-	}
+	if (
+		u &&
+		(u.resumable || u.expiresAt > Date.now() + 10_000) &&
+		!(await putFile(draft, key, true))
+	)
+		return;
 	uploads.delete(key);
 	const f = draft.files.value.find((x) => x.key === key);
 	if (!f) return;
@@ -416,10 +430,9 @@ function ComposerTopImpl(p: ComposerSlotProps) {
 								uploads.delete(f.key);
 								p.draft.remove(f.key);
 							}}
-							onRetry={() => {
-								if (agent)
-									void retry(p.draft, agent, f.key, forwardedChildOf(p));
-							}}
+							onRetry={() =>
+								agent && void retry(p.draft, agent, f.key, forwardedChildOf(p))
+							}
 							onZoom={() => setZoom(f)}
 						/>
 					))}
@@ -582,13 +595,13 @@ function useDropAndPaste(
 	const latest = useRef({ draft: p.draft, agent });
 	latest.current = { draft: p.draft, agent };
 	useEffect(() => {
-		const ta = p.textarea.current;
-		const zone = ta?.closest<HTMLElement>(".composer");
+		const ta = p.textarea.current,
+			zone = ta?.closest<HTMLElement>(".composer");
 		if (!ta || !zone || !agent) return;
-		const add = (list: File[]) => {
-			const { draft, agent } = latest.current;
-			if (agent && list.length) void attachFiles(draft, agent, list);
-		};
+		const add = (list: File[]) =>
+			latest.current.agent &&
+			list.length &&
+			void attachFiles(latest.current.draft, latest.current.agent, list);
 		let depth = 0;
 		const hasFiles = (e: DragEvent) =>
 			[...(e.dataTransfer?.types ?? [])].includes("Files");
@@ -628,43 +641,35 @@ function useDropAndPaste(
 				return;
 			}
 			const images = [...data.files].filter((f) => f.type.startsWith("image/"));
-			if (!images.length) return;
-			e.preventDefault();
-			add(images);
+			if (images.length) {
+				e.preventDefault();
+				add(images);
+			}
 		};
-		zone.addEventListener("dragenter", enter);
-		zone.addEventListener("dragover", over);
-		zone.addEventListener("dragleave", leave);
-		zone.addEventListener("drop", drop);
+		const zEvs = {
+			dragenter: enter,
+			dragover: over,
+			dragleave: leave,
+			drop,
+		} as const;
+		for (const [k, fn] of Object.entries(zEvs))
+			zone.addEventListener(k, fn as EventListener);
 		ta.addEventListener("paste", paste);
 		zone.dataset.attach = "ready";
 		return () => {
 			delete zone.dataset.attach;
-			zone.removeEventListener("dragenter", enter);
-			zone.removeEventListener("dragover", over);
-			zone.removeEventListener("dragleave", leave);
-			zone.removeEventListener("drop", drop);
+			for (const [k, fn] of Object.entries(zEvs))
+				zone.removeEventListener(k, fn as EventListener);
 			ta.removeEventListener("paste", paste);
 		};
 	}, [p.textarea, agent, setDragging]);
 }
 
-const baseName = (path: string) => {
-	const p = path.replace(/\/$/, "");
-	return p.slice(p.lastIndexOf("/") + 1) || p;
-};
-const dirName = (path: string) => {
-	const p = path.replace(/\/$/, "");
-	const i = p.lastIndexOf("/");
-	return i > 0 ? p.slice(0, i) : "";
-};
-
 function tokenAt(ta: HTMLTextAreaElement): { start: number; q: string } | null {
 	if (ta.selectionStart !== ta.selectionEnd) return null;
 	const before = ta.value.slice(0, ta.selectionStart);
 	const m = /(^|\s)@([^\s@]*)$/.exec(before);
-	if (!m) return null;
-	return { start: before.length - m[2]!.length - 1, q: m[2]! };
+	return m ? { start: before.length - m[2]!.length - 1, q: m[2]! } : null;
 }
 
 function removeMention(p: ComposerSlotProps, path: string) {
@@ -680,8 +685,6 @@ function removeMention(p: ComposerSlotProps, path: string) {
 	}
 	p.draft.mentions.value = p.draft.mentions.value.filter((m) => m !== path);
 }
-
-const MENU_ID = "composer-mentions";
 
 function useMentions(
 	p: ComposerSlotProps,
@@ -772,17 +775,9 @@ function useMentions(
 
 	if (!open || !agent) return [null, text];
 	const empty =
-		reason === "workspace_missing"
-			? "The workspace folder is no longer on this machine."
-			: reason === "not_git"
-				? "No git repository in this agent's folder."
-				: reason === "unavailable"
-					? "Couldn't list the files in this agent's folder."
-					: reason === "no_cwd"
-						? "This agent has no folder."
-						: reason === "unsupported"
-							? "That machine runs an older Pulsar."
-							: (reason ?? "No matching files or folders.");
+		(reason && REASON_EMPTY[reason]) ??
+		reason ??
+		"No matching files or folders.";
 	return [
 		<ComposerListbox
 			key={MENU_ID}

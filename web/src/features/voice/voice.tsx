@@ -1,5 +1,6 @@
 import { MicIcon, SquareIcon, Volume2Icon, VolumeXIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Btn } from "../../components/ui/kit.tsx";
 import { setInputValue } from "../../lib/composer-draft.ts";
 import type { ComposerSlotProps } from "../../lib/registry.tsx";
 import { observer } from "../../lib/signals.ts";
@@ -124,9 +125,8 @@ export function MicButton(p: ComposerSlotProps) {
 				? "Finish dictation now"
 				: "Dictate";
 	return (
-		<button
-			type="button"
-			className={`${p.compact ? "m-prio-btn" : "att-btn"} mic-btn`}
+		<Btn
+			cls={`${p.compact ? "m-prio-btn" : "att-btn"} mic-btn`}
 			data-state={state}
 			aria-label={label}
 			aria-pressed={active}
@@ -141,7 +141,7 @@ export function MicButton(p: ComposerSlotProps) {
 					{clock(now - d.startedAt)}
 				</span>
 			)}
-		</button>
+		</Btn>
 	);
 }
 
@@ -228,9 +228,8 @@ function VoiceReplyControlsImpl({
 			role="group"
 			aria-label="Voice replies"
 		>
-			<button
-				type="button"
-				className={`${PILL}${prefs.autoSpeak ? ` ${PILL_ON}` : ""}`}
+			<Btn
+				cls={`${PILL}${prefs.autoSpeak ? ` ${PILL_ON}` : ""}`}
 				data-voice-tts
 				aria-pressed={prefs.autoSpeak}
 				aria-label={prefs.autoSpeak ? "Auto-speak replies on" : "Speak replies"}
@@ -246,28 +245,26 @@ function VoiceReplyControlsImpl({
 					<VolumeXIcon aria-hidden="true" />
 				)}
 				<span>{mobile ? "Auto-speak" : "Speak replies"}</span>
-			</button>
+			</Btn>
 			{speaking ? (
-				<button
-					type="button"
-					className={`${PILL} ${PILL_SPEAK}`}
+				<Btn
+					cls={`${PILL} ${PILL_SPEAK}`}
 					aria-label="Stop speaking"
 					onClick={() => speechPlayer.stop()}
 				>
 					<SquareIcon aria-hidden="true" />
 					<span>Stop speaking</span>
-				</button>
+				</Btn>
 			) : (
 				latest && (
-					<button
-						type="button"
-						className={PILL}
+					<Btn
+						cls={PILL}
 						aria-label="Read last reply"
 						onClick={() => speechPlayer.speak(latest.text)}
 					>
 						<Volume2Icon aria-hidden="true" />
 						<span>{mobile ? "Read reply" : "Read last reply"}</span>
-					</button>
+					</Btn>
 				)
 			)}
 		</div>
@@ -291,123 +288,53 @@ function useAvailableVoices(): SpeechVoiceLike[] {
 	return voices;
 }
 
-function VoiceSettingsDesktopImpl() {
+function VoiceSettingsImpl({ mobile }: { mobile: boolean }) {
 	const supported = speechSupported();
 	const prefs = voicePrefs.value;
 	const speaking = speechPlayer.speaking.value;
 	const voices = useAvailableVoices();
 
-	if (!supported) {
+	if (!supported)
 		return (
-			<p className="d-set-desc">
-				Speech synthesis is unavailable in this browser. Composer microphone
-				dictation still works wherever speech recognition is supported.
-			</p>
-		);
-	}
-
-	return (
-		<ul className="d-card d-set-card">
-			<li className="d-set-row">
-				<span className="d-set-text">
-					<span className="d-set-label">Speak replies aloud</span>
-					<span className="d-set-help">
-						Automatically read new completed agent replies using browser speech
-						synthesis. Saved on this device.
-					</span>
-				</span>
-				<input
-					type="checkbox"
-					role="switch"
-					className="d-switch"
-					aria-label="Speak replies aloud"
-					aria-checked={prefs.autoSpeak}
-					checked={prefs.autoSpeak}
-					onChange={(e) => {
-						const checked = e.currentTarget.checked;
-						setVoicePrefs({ autoSpeak: checked });
-						if (!checked) speechPlayer.stop();
-					}}
-				/>
-			</li>
-			<li className="d-set-row">
-				<span className="d-set-label">Speech speed</span>
-				<div className="d-seg" role="radiogroup" aria-label="Speech speed">
-					{RATES.map((rate) => (
-						<button
-							type="button"
-							key={rate}
-							role="radio"
-							aria-checked={prefs.rate === rate}
-							onClick={() => setVoicePrefs({ rate })}
-						>
-							{rate}×
-						</button>
-					))}
-				</div>
-			</li>
-			{voices.length > 0 && (
-				<li className="d-set-row">
-					<span className="d-set-label">Voice</span>
-					<select
-						className={`d-input ${SELECT}`}
-						aria-label="Voice"
-						value={prefs.voiceURI}
-						onChange={(e) => setVoicePrefs({ voiceURI: e.currentTarget.value })}
-					>
-						<option value="">System default</option>
-						{voices.map((v) => (
-							<option key={v.voiceURI} value={v.voiceURI}>
-								{v.name} ({v.lang})
-							</option>
-						))}
-					</select>
-				</li>
-			)}
-			<li className="d-set-row">
-				<span className="d-set-text">
-					<span className="d-set-label">Voice playback</span>
-					<span className="d-set-help">
-						Preview your current speed and voice selection.
-					</span>
-				</span>
-				<button
-					type="button"
-					className="d-btn sm"
-					onClick={() =>
-						speaking
-							? speechPlayer.stop()
-							: void speechPlayer.speak("Pulsar voice is ready.")
-					}
-				>
-					{speaking ? "Stop" : "Test voice"}
-				</button>
-			</li>
-		</ul>
-	);
-}
-
-function VoiceSettingsPhoneImpl() {
-	const supported = speechSupported();
-	const prefs = voicePrefs.value;
-	const speaking = speechPlayer.speaking.value;
-	const voices = useAvailableVoices();
-
-	if (!supported) {
-		return (
-			<p className="m-0 text-[13px] text-[var(--fg-3,#6b7280)]">
+			<p
+				className={
+					mobile ? "m-0 text-[13px] text-[var(--fg-3,#6b7280)]" : "d-set-desc"
+				}
+			>
 				Speech synthesis is unavailable in this browser.
+				{!mobile &&
+					" Composer microphone dictation still works wherever speech recognition is supported."}
 			</p>
 		);
-	}
 
-	return (
-		<div className="flex flex-col gap-3">
-			<label className={SET_ROW}>
-				<span>Speak replies aloud</span>
+	const row = (label: string, control: ReactNode, help?: string) =>
+		mobile ? (
+			<div className={SET_ROW}>
+				<span>{label}</span>
+				{control}
+			</div>
+		) : (
+			<li className="d-set-row">
+				{help ? (
+					<span className="d-set-text">
+						<span className="d-set-label">{label}</span>
+						<span className="d-set-help">{help}</span>
+					</span>
+				) : (
+					<span className="d-set-label">{label}</span>
+				)}
+				{control}
+			</li>
+		);
+
+	const rows = (
+		<>
+			{row(
+				"Speak replies aloud",
 				<input
 					type="checkbox"
 					role="switch"
+					className={mobile ? undefined : "d-switch"}
 					aria-label="Speak replies aloud"
 					aria-checked={prefs.autoSpeak}
 					checked={prefs.autoSpeak}
@@ -416,34 +343,38 @@ function VoiceSettingsPhoneImpl() {
 						setVoicePrefs({ autoSpeak: checked });
 						if (!checked) speechPlayer.stop();
 					}}
-				/>
-			</label>
-			<div className={SET_ROW}>
-				<span>Speed</span>
+				/>,
+				"Automatically read new completed agent replies using browser speech synthesis. Saved on this device.",
+			)}
+			{row(
+				mobile ? "Speed" : "Speech speed",
 				<div
-					className="flex flex-wrap gap-1.5"
+					className={mobile ? "flex flex-wrap gap-1.5" : "d-seg"}
 					role="radiogroup"
 					aria-label="Speech speed"
 				>
 					{RATES.map((rate) => (
-						<button
-							type="button"
+						<Btn
 							key={rate}
+							cls={
+								mobile
+									? `${PILL}${prefs.rate === rate ? ` ${PILL_ON}` : ""}`
+									: ""
+							}
 							role="radio"
 							aria-checked={prefs.rate === rate}
-							className={`${PILL}${prefs.rate === rate ? ` ${PILL_ON}` : ""}`}
 							onClick={() => setVoicePrefs({ rate })}
 						>
 							{rate}×
-						</button>
+						</Btn>
 					))}
-				</div>
-			</div>
-			{voices.length > 0 && (
-				<label className={SET_ROW}>
-					<span>Voice</span>
+				</div>,
+			)}
+			{voices.length > 0 &&
+				row(
+					"Voice",
 					<select
-						className={SELECT}
+						className={mobile ? SELECT : `d-input ${SELECT}`}
 						aria-label="Voice"
 						value={prefs.voiceURI}
 						onChange={(e) => setVoicePrefs({ voiceURI: e.currentTarget.value })}
@@ -454,14 +385,12 @@ function VoiceSettingsPhoneImpl() {
 								{v.name} ({v.lang})
 							</option>
 						))}
-					</select>
-				</label>
-			)}
-			<div className={SET_ROW}>
-				<span>Preview</span>
-				<button
-					type="button"
-					className={PILL}
+					</select>,
+				)}
+			{row(
+				mobile ? "Preview" : "Voice playback",
+				<Btn
+					cls={mobile ? PILL : "d-btn sm"}
 					onClick={() =>
 						speaking
 							? speechPlayer.stop()
@@ -469,11 +398,22 @@ function VoiceSettingsPhoneImpl() {
 					}
 				>
 					{speaking ? "Stop" : "Test voice"}
-				</button>
-			</div>
-		</div>
+				</Btn>,
+				"Preview your current speed and voice selection.",
+			)}
+		</>
+	);
+
+	return mobile ? (
+		<div className="flex flex-col gap-3">{rows}</div>
+	) : (
+		<ul className="d-card d-set-card">{rows}</ul>
 	);
 }
 
-export const VoiceSettingsDesktop = observer(VoiceSettingsDesktopImpl);
-export const VoiceSettingsPhone = observer(VoiceSettingsPhoneImpl);
+export const VoiceSettingsDesktop = observer(() => (
+	<VoiceSettingsImpl mobile={false} />
+));
+export const VoiceSettingsPhone = observer(() => (
+	<VoiceSettingsImpl mobile={true} />
+));

@@ -29,6 +29,14 @@ import { observer } from "../lib/signals.ts";
 import { nodes, treeVersion } from "../lib/store.ts";
 import { CloseX } from "./CloseX.tsx";
 import { Composer, type Target } from "./Composer.tsx";
+import { Btn } from "./ui/kit.tsx";
+
+const SCOPE_SEC =
+	"scope bg-[var(--d-bg)] [&>:not(.pane-header)]:w-[calc(100%-64px)] [&>:not(.pane-header)]:max-w-[736px] [&>:not(.pane-header)]:mx-auto";
+const PANE_HEAD =
+	"pane-header !items-center !gap-3 h-16 !pl-6 !pr-5 !border-b !border-[var(--d-line)] flex-none [&_h1]:m-0 [&_h1]:text-[15px] [&_h1]:leading-5 [&_h1]:font-[650] [&_.pane-title_p]:mt-0.5 [&_.pane-title_p]:mb-0 [&_.pane-title_p]:text-[var(--d-fg-2)] [&_.pane-title_p]:text-[12.5px] [&_.pane-title_p]:leading-[18px]";
+const HEAD_ICO =
+	"grid place-items-center size-8 rounded-[9px] bg-[var(--d-hover)] text-[var(--d-fg-2)] flex-none [&_svg]:size-[17px] [&_svg]:stroke-[1.75]";
 
 export function useAgents(
 	selectorOrIds: { selector?: string; ids?: string[] },
@@ -268,15 +276,14 @@ function OverlappingEdits({
 										{a.name}
 									</a>
 								))}
-								<button
-									type="button"
-									className="d-btn sm"
+								<Btn
+									cls="d-btn sm"
 									onClick={() =>
 										navigate({ view: "ids", ids: item.agents.map((a) => a.id) })
 									}
 								>
 									Message these agents
-								</button>
+								</Btn>
 							</div>
 						))}
 						{!!q.data?.skipped && (
@@ -304,9 +311,9 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 		return (
 			<div className="scope p-8">
 				<p>This group isn't loaded. Open it from the tree.</p>
-				<button type="button" className="btn" onClick={back}>
+				<Btn cls="btn" onClick={back}>
 					Back
-				</button>
+				</Btn>
 			</div>
 		);
 	}
@@ -319,18 +326,17 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 	};
 	return (
 		<section
-			className={`scope${mobile ? " m-scope" : " bg-[var(--d-bg)] [&>:not(.pane-header)]:w-[calc(100%-64px)] [&>:not(.pane-header)]:max-w-[736px] [&>:not(.pane-header)]:mx-auto"}`}
+			className={mobile ? "scope m-scope" : SCOPE_SEC}
 			aria-label={title}
 		>
 			{mobile ? (
 				<header className="m-sheet-head m-scope-head">
-					<button
-						type="button"
-						className="m-text-btn"
+					<Btn
+						cls="m-text-btn"
 						onClick={() => navigate({ view: "broadcast", selector })}
 					>
 						Builder
-					</button>
+					</Btn>
 					<div className="m-scope-title">
 						<h1>{title}</h1>
 						<p>
@@ -342,11 +348,8 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 					<CloseX onClick={back} />
 				</header>
 			) : (
-				<header className="pane-header !items-center !gap-3 h-16 !pl-6 !pr-5 !border-b !border-[var(--d-line)] flex-none [&_h1]:m-0 [&_h1]:text-[15px] [&_h1]:leading-5 [&_h1]:font-[650] [&_.pane-title_p]:mt-0.5 [&_.pane-title_p]:mb-0 [&_.pane-title_p]:text-[var(--d-fg-2)] [&_.pane-title_p]:text-[12.5px] [&_.pane-title_p]:leading-[18px]">
-					<span
-						className="grid place-items-center size-8 rounded-[9px] bg-[var(--d-hover)] text-[var(--d-fg-2)] flex-none [&_svg]:size-[17px] [&_svg]:stroke-[1.75]"
-						aria-hidden="true"
-					>
+				<header className={PANE_HEAD}>
+					<span className={HEAD_ICO} aria-hidden="true">
 						{n.kind === "machine" ? <LaptopIcon /> : <FolderIcon />}
 					</span>
 					<div className="pane-title">
@@ -363,14 +366,13 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 							)}
 						</p>
 					</div>
-					<button
-						type="button"
-						className="d-btn sm"
+					<Btn
+						cls="d-btn sm"
 						onClick={() => navigate({ view: "broadcast", selector })}
 						title="Open in Broadcast for filters and a dry run"
 					>
 						<MegaphoneIcon aria-hidden="true" /> Open in Broadcast
-					</button>
+					</Btn>
 				</header>
 			)}
 			{mobile && n.reason && (
@@ -384,24 +386,22 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 					role="radiogroup"
 					aria-label="Which machines"
 				>
-					<button
-						type="button"
-						role="radio"
-						aria-checked={!wide}
-						className={!wide ? "on" : ""}
-						onClick={() => setWide(false)}
-					>
-						On {machineName}
-					</button>
-					<button
-						type="button"
-						role="radio"
-						aria-checked={wide}
-						className={wide ? "on" : ""}
-						onClick={() => setWide(true)}
-					>
-						On all {n.elsewhere! + 1} machines
-					</button>
+					{(
+						[
+							[false, `On ${machineName}`],
+							[true, `On all ${n.elsewhere! + 1} machines`],
+						] as const
+					).map(([isWide, lbl]) => (
+						<Btn
+							key={String(isWide)}
+							cls={wide === isWide ? "on" : ""}
+							role="radio"
+							aria-checked={wide === isWide}
+							onClick={() => setWide(isWide)}
+						>
+							{lbl}
+						</Btn>
+					))}
 				</div>
 			)}
 			<p
@@ -446,25 +446,14 @@ function IdsViewImpl({ ids, mobile }: { ids: string[]; mobile: boolean }) {
 	const page = useAgents({ ids }, 12);
 	const label = `${plural(ids.length, "selected agent")}`;
 	return (
-		<section
-			className="scope bg-[var(--d-bg)] [&>:not(.pane-header)]:w-[calc(100%-64px)] [&>:not(.pane-header)]:max-w-[736px] [&>:not(.pane-header)]:mx-auto"
-			aria-label={label}
-		>
-			<header className="pane-header !items-center !gap-3 h-16 !pl-6 !pr-5 !border-b !border-[var(--d-line)] flex-none [&_h1]:m-0 [&_h1]:text-[15px] [&_h1]:leading-5 [&_h1]:font-[650] [&_.pane-title_p]:mt-0.5 [&_.pane-title_p]:mb-0 [&_.pane-title_p]:text-[var(--d-fg-2)] [&_.pane-title_p]:text-[12.5px] [&_.pane-title_p]:leading-[18px]">
+		<section className={SCOPE_SEC} aria-label={label}>
+			<header className={PANE_HEAD}>
 				{mobile && (
-					<button
-						type="button"
-						className="icon-btn"
-						onClick={back}
-						aria-label="Back"
-					>
+					<Btn cls="icon-btn" onClick={back} aria-label="Back">
 						<ArrowLeftIcon />
-					</button>
+					</Btn>
 				)}
-				<span
-					className="grid place-items-center size-8 rounded-[9px] bg-[var(--d-hover)] text-[var(--d-fg-2)] flex-none [&_svg]:size-[17px] [&_svg]:stroke-[1.75]"
-					aria-hidden="true"
-				>
+				<span className={HEAD_ICO} aria-hidden="true">
 					<UsersIcon />
 				</span>
 				<div className="pane-title">

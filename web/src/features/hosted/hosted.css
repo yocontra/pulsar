@@ -1,43 +1,35 @@
+@reference "tailwindcss";
+
 .hosted-view {
 	[hidden] {
-		display: none;
+		@apply hidden;
 	}
 	:is(button, select, summary, a, input, textarea):focus-visible {
 		outline: 2px solid var(--ds-focus);
 		outline-offset: 2px;
 	}
 	svg {
-		width: 1rem;
-		height: 1rem;
-		flex: none;
+		@apply w-4 h-4 flex-none;
 	}
 	summary {
-		cursor: pointer;
-		list-style: none;
+		@apply cursor-pointer list-none;
 		&::-webkit-details-marker {
-			display: none;
+			@apply hidden;
 		}
 	}
 	details[open] > summary > .hosted-chevron {
 		transform: rotate(180deg);
 	}
 	[data-tone="issue"] {
-		color: var(--ds-needs-text);
-		background: var(--ds-needs-soft);
+		@apply text-[var(--ds-needs-text)] bg-[var(--ds-needs-soft)];
 	}
 	[data-tone="ready"] {
-		color: var(--ds-success-text);
-		background: var(--ds-success-soft);
+		@apply text-[var(--ds-success-text)] bg-[var(--ds-success-soft)];
 	}
 }
-
 .hosted-button,
 .hosted-toolbar select {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: 0.4rem;
-	min-height: 2.35rem;
+	@apply inline-flex items-center justify-center gap-[0.4rem] min-h-[2.35rem] no-underline cursor-pointer;
 	padding: 0.45rem 0.65rem;
 	border: 1px solid var(--ds-border-strong);
 	border-radius: 0.55rem;
@@ -45,43 +37,33 @@
 	background: var(--ds-surface);
 	font: inherit;
 	font-weight: 550;
-	text-decoration: none;
-	cursor: pointer;
 }
 .hosted-button:disabled {
-	opacity: 0.6;
-	cursor: default;
+	@apply opacity-60 cursor-default;
 }
 .hosted-button:not(:disabled):hover {
 	background: var(--ds-surface-2);
 }
-
 .hosted-action {
-	width: 100%;
+	@apply w-full;
 	:is(input, select, textarea) {
-		width: 100%;
-		min-width: 0;
-		min-height: 2.5rem;
+		@apply w-full min-w-0 min-h-10;
 		padding: 0.45rem 0.55rem;
 		border: 1px solid var(--ds-border-strong);
 		border-radius: 0.45rem;
-		color: inherit;
-		background: var(--ds-surface);
-		font: inherit;
+		@apply text-inherit bg-[var(--ds-surface)] [font:inherit];
 	}
 	textarea {
-		min-height: 7rem;
-		resize: vertical;
+		@apply min-h-28 resize-y;
 	}
 }
-
 @media (max-width: 480px) {
 	.hosted-view {
 		:is(input, textarea, select) {
-			font-size: 16px;
+			@apply text-base;
 		}
 		.hosted-button {
-			min-height: 2.75rem;
+			@apply min-h-11;
 		}
 	}
 }

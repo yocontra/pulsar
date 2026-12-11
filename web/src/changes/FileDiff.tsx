@@ -1,11 +1,22 @@
 import { useMemo, useState } from "react";
 import { ApiError } from "../api/client.ts";
 import type { ChangedFile, ChangesMode } from "../api/types.ts";
+import { Btn, BusyBox, Msg } from "../components/ui/kit.tsx";
 import { DiffBody, type DiffRow, type DiffSide } from "../session/Diff.tsx";
 import { langForPath, useTokens } from "../session/highlight.tsx";
 import { useChangeFile } from "./data.ts";
 import { parsePatch } from "./patch.ts";
 import { ReviewLines } from "./ReviewLines.tsx";
+
+type PatchP = {
+	recordedFileLines?: boolean;
+	agentId: string;
+	oldPath?: string;
+	mode: ChangesMode;
+	patch: string;
+	path: string;
+	layout: "split" | "unified";
+};
 
 export function PatchView({
 	recordedFileLines,
@@ -15,15 +26,7 @@ export function PatchView({
 	patch,
 	path,
 	layout,
-}: {
-	recordedFileLines?: boolean;
-	agentId: string;
-	oldPath?: string;
-	mode: ChangesMode;
-	patch: string;
-	path: string;
-	layout: "split" | "unified";
-}) {
+}: PatchP) {
 	const child = agentId.includes("/sub:");
 	const excerpt = child && !recordedFileLines;
 	const p = useMemo(() => {
@@ -91,15 +94,14 @@ export function PatchView({
 						gutter: (row, side) => {
 							const n = side === "LEFT" ? row.oldLine : row.newLine;
 							return (
-								<button
-									type="button"
-									className="text-[var(--ds-diff-gutter)] font-[inherit] w-[4ch] flex-none self-start text-right cursor-pointer hover:underline focus-visible:underline"
+								<Btn
+									cls="text-[var(--ds-diff-gutter)] font-[inherit] w-[4ch] flex-none self-start text-right cursor-pointer hover:underline focus-visible:underline"
 									aria-label={`Review ${side === "LEFT" ? "old" : "new"} line ${n}`}
 									title={excerpt ? "Review excerpt line" : "Review line"}
 									onClick={() => pick(row, side)}
 								>
 									{n}
-								</button>
+								</Btn>
 							);
 						},
 					}}
@@ -125,16 +127,15 @@ export function FileDiff({
 	enabled?: boolean;
 }) {
 	const q = useChangeFile(agentId, mode, file, enabled);
-	if (file.binary)
-		return <p className="cv-placeholder">Binary file, not shown.</p>;
 	const d = q.data;
-	if (d?.binary)
-		return <p className="cv-placeholder">Binary file, not shown.</p>;
+	if (file.binary || d?.binary)
+		return <Msg cls="cv-placeholder" text="Binary file, not shown." />;
 	if (d?.tooLarge)
 		return (
-			<p className="cv-placeholder">
-				This diff is over 512 KB. Open the file in your editor to see it.
-			</p>
+			<Msg
+				cls="cv-placeholder"
+				text="This diff is over 512 KB. Open the file in your editor to see it."
+			/>
 		);
 	if (d?.patch != null)
 		return (
@@ -151,17 +152,16 @@ export function FileDiff({
 		);
 	if (q.error)
 		return (
-			<p className="cv-placeholder" role="status">
-				{q.error instanceof ApiError && q.error.code === "not_found"
-					? "This file has no changes any more."
-					: "Couldn't load this diff."}
-			</p>
+			<Msg
+				cls="cv-placeholder"
+				text={
+					q.error instanceof ApiError && q.error.code === "not_found"
+						? "This file has no changes any more."
+						: "Couldn't load this diff."
+				}
+			/>
 		);
 	if (d && d.patch === null)
-		return <p className="cv-placeholder">Nothing to show.</p>;
-	return (
-		<div className="cv-loading" aria-busy="true">
-			<span className="ds-sr">Loading diff</span>
-		</div>
-	);
+		return <Msg cls="cv-placeholder" text="Nothing to show." />;
+	return <BusyBox cls="cv-loading" label="Loading diff" />;
 }

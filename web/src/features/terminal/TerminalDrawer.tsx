@@ -25,12 +25,10 @@ import { ansiClass, parseAnsi, stripAnsi } from "../../session/tools/ansi.ts";
 const MAX_SCROLLBACK = 2000;
 const ESC = "\u001b";
 const BEL = "\u0007";
-
 interface TermLine {
 	raw: string;
 	len: number;
 }
-
 interface TermState {
 	lines: TermLine[];
 	row: number;
@@ -42,7 +40,7 @@ interface TermState {
 const CSI_RE = new RegExp(`^${ESC}\\[([0-9;?]*)([ -/]*)([@-~])`);
 const OSC_RE = new RegExp(`^${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)`);
 
-function nextEscapeLen(raw: string, i: number): number {
+function nextEscapeLen(raw: string, i: number) {
 	const rest = raw.slice(i);
 	const m = CSI_RE.exec(rest) ?? OSC_RE.exec(rest);
 	return m ? m[0].length : Math.min(2, rest.length);
@@ -50,9 +48,9 @@ function nextEscapeLen(raw: string, i: number): number {
 
 function truncateLine(raw: string, maxCol: number): TermLine {
 	if (maxCol <= 0) return { raw: "", len: 0 };
-	let out = "";
-	let count = 0;
-	let i = 0;
+	let out = "",
+		count = 0,
+		i = 0;
 	while (i < raw.length && count < maxCol) {
 		if (raw[i] === ESC) {
 			const len = nextEscapeLen(raw, i);
@@ -67,14 +65,15 @@ function truncateLine(raw: string, maxCol: number): TermLine {
 }
 
 function writeCharAt(line: TermLine, col: number, ch: string): TermLine {
-	if (col >= line.len) {
-		const pad = col > line.len ? " ".repeat(col - line.len) : "";
-		return { raw: line.raw + pad + ch, len: col + 1 };
-	}
-	let out = "";
-	let count = 0;
-	let i = 0;
-	let replaced = false;
+	if (col >= line.len)
+		return {
+			raw: line.raw + (col > line.len ? " ".repeat(col - line.len) : "") + ch,
+			len: col + 1,
+		};
+	let out = "",
+		count = 0,
+		i = 0,
+		replaced = false;
 	while (i < line.raw.length) {
 		if (line.raw[i] === ESC) {
 			const len = nextEscapeLen(line.raw, i);
@@ -94,32 +93,26 @@ function writeCharAt(line: TermLine, col: number, ch: string): TermLine {
 	return { raw: out, len: line.len };
 }
 
-function createTermState(): TermState {
-	return {
-		lines: [{ raw: "", len: 0 }],
-		row: 0,
-		col: 0,
-		activeSgr: "",
-		pending: "",
-	};
-}
+const createTermState = (): TermState => ({
+	lines: [{ raw: "", len: 0 }],
+	row: 0,
+	col: 0,
+	activeSgr: "",
+	pending: "",
+});
 
 function applyChunk(state: TermState, chunk: string): void {
 	const input = state.pending + chunk;
 	state.pending = "";
-	let i = 0;
-
 	const ensureRow = (r: number) => {
-		while (state.lines.length <= r) {
+		while (state.lines.length <= r)
 			state.lines.push({ raw: state.activeSgr, len: 0 });
-		}
 		while (state.lines.length > MAX_SCROLLBACK) {
 			state.lines.shift();
 			if (state.row > 0) state.row--;
 		}
 	};
-
-	while (i < input.length) {
+	for (let i = 0; i < input.length; ) {
 		const ch = input[i]!;
 		if (ch === ESC) {
 			const rest = input.slice(i);
@@ -138,28 +131,22 @@ function applyChunk(state: TermState, chunk: string): void {
 					i += 2;
 					continue;
 				}
-				const params = m[1] ?? "";
-				const final = m[3]!;
+				const params = m[1] ?? "",
+					final = m[3]!;
 				i += m[0].length;
 				if (final === "m") {
-					if (params === "" || params === "0") {
-						state.activeSgr = "";
-					} else {
-						state.activeSgr = m[0];
-					}
+					state.activeSgr = params === "" || params === "0" ? "" : m[0];
 					ensureRow(state.row);
 					state.lines[state.row]!.raw += m[0];
 				} else if (final === "J" && (params === "2" || params === "3")) {
-					state.lines = [{ raw: "", len: 0 }];
-					state.row = 0;
-					state.col = 0;
-					state.activeSgr = "";
+					Object.assign(state, createTermState());
 				} else if (final === "H" || final === "f") {
-					const parts = params.split(";").map((n) => Number(n) || 1);
-					const r = Math.max(0, (parts[0] ?? 1) - 1);
-					const c = Math.max(0, (parts[1] ?? 1) - 1);
-					state.row = Math.min(r, Math.max(0, state.lines.length - 1));
-					state.col = c;
+					const [r = 1, c = 1] = params.split(";").map((n) => Number(n) || 1);
+					state.row = Math.min(
+						Math.max(0, r - 1),
+						Math.max(0, state.lines.length - 1),
+					);
+					state.col = Math.max(0, c - 1);
 				} else if (final === "K" && (params === "" || params === "0")) {
 					ensureRow(state.row);
 					state.lines[state.row] = truncateLine(
@@ -185,24 +172,13 @@ function applyChunk(state: TermState, chunk: string): void {
 			i += 2;
 			continue;
 		}
-		if (ch === "\r") {
-			state.col = 0;
-			i++;
-			continue;
-		}
-		if (ch === "\n") {
+		if (ch === "\r") state.col = 0;
+		else if (ch === "\n") {
 			state.row++;
 			state.col = 0;
 			ensureRow(state.row);
-			i++;
-			continue;
-		}
-		if (ch === "\b") {
-			state.col = Math.max(0, state.col - 1);
-			i++;
-			continue;
-		}
-		if (ch === "\t") {
+		} else if (ch === "\b") state.col = Math.max(0, state.col - 1);
+		else if (ch === "\t") {
 			const spaces = 8 - (state.col % 8);
 			ensureRow(state.row);
 			for (let s = 0; s < spaces; s++) {
@@ -213,30 +189,20 @@ function applyChunk(state: TermState, chunk: string): void {
 				);
 				state.col++;
 			}
-			i++;
-			continue;
+		} else if (ch >= " ") {
+			ensureRow(state.row);
+			state.lines[state.row] = writeCharAt(
+				state.lines[state.row]!,
+				state.col,
+				ch,
+			);
+			state.col++;
 		}
-		if (ch < " " && ch !== "\t") {
-			i++;
-			continue;
-		}
-		ensureRow(state.row);
-		state.lines[state.row] = writeCharAt(
-			state.lines[state.row]!,
-			state.col,
-			ch,
-		);
-		state.col++;
 		i++;
 	}
 }
 
-const CTRL_BYTES: Record<string, string> = {
-	c: "\x03",
-	d: "\x04",
-	l: "\x0c",
-};
-
+const CTRL_BYTES: Record<string, string> = { c: "\x03", d: "\x04", l: "\x0c" };
 const KEY_BYTES: Record<string, string> = {
 	Enter: "\r",
 	Backspace: "\x7f",
@@ -252,10 +218,10 @@ const KEY_BYTES: Record<string, string> = {
 };
 
 function keyToBytes(e: React.KeyboardEvent): string | null {
-	if (e.ctrlKey && !e.metaKey && !e.altKey) {
-		if (e.key === "`" || e.code === "Backquote") return null;
-		return CTRL_BYTES[e.key.toLowerCase()] ?? null;
-	}
+	if (e.ctrlKey && !e.metaKey && !e.altKey)
+		return e.key === "`" || e.code === "Backquote"
+			? null
+			: (CTRL_BYTES[e.key.toLowerCase()] ?? null);
 	if (e.metaKey || e.ctrlKey || e.altKey) return null;
 	return KEY_BYTES[e.key] ?? (e.key.length === 1 ? e.key : null);
 }
@@ -294,14 +260,13 @@ function TerminalDrawerImpl({
 	const copyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
 		undefined,
 	);
-
 	const bump = () => setRenderVer((v) => v + 1);
 
 	const flushInput = (overrideId?: string) => {
 		clearTimeout(inputTimerRef.current);
 		inputTimerRef.current = undefined;
-		const data = pendingInputRef.current;
-		const id = overrideId ?? termIdRef.current;
+		const data = pendingInputRef.current,
+			id = overrideId ?? termIdRef.current;
 		if (!data || !id) return;
 		pendingInputRef.current = "";
 		void api.terminalInput(id, data).catch(() => {});
@@ -310,13 +275,10 @@ function TerminalDrawerImpl({
 	const sendInput = (data: string) => {
 		if (!data || !termIdRef.current || status === "exited") return;
 		pendingInputRef.current += data;
-		if (data.includes("\r") || data.includes("\n") || data.includes("\x03")) {
-			flushInput();
-			return;
-		}
-		if (!inputTimerRef.current) {
+		if (data.includes("\r") || data.includes("\n") || data.includes("\x03"))
+			return flushInput();
+		if (!inputTimerRef.current)
 			inputTimerRef.current = setTimeout(() => flushInput(), 12);
-		}
 	};
 
 	useEffect(() => {
@@ -333,7 +295,7 @@ function TerminalDrawerImpl({
 		setStatus("connecting");
 		bump();
 
-		const run = async () => {
+		(async () => {
 			try {
 				const initial = dimsRef.current;
 				const { terminal } = await api.openTerminal(agentId, {
@@ -341,10 +303,8 @@ function TerminalDrawerImpl({
 					cols: initial.cols,
 					rows: initial.rows,
 				});
-				if (cancelled) {
-					void api.closeTerminal(terminal.id).catch(() => {});
-					return;
-				}
+				if (cancelled)
+					return void api.closeTerminal(terminal.id).catch(() => {});
 				openedId = terminal.id;
 				termIdRef.current = terminal.id;
 				lastSentDimsRef.current = { cols: initial.cols, rows: initial.rows };
@@ -360,9 +320,7 @@ function TerminalDrawerImpl({
 						signal: abort.signal,
 					},
 				);
-				if (!res.ok || !res.body) {
-					throw new ApiError("http", res.status, null);
-				}
+				if (!res.ok || !res.body) throw new ApiError("http", res.status, null);
 				await readSseStream(res.body, {
 					shouldStop: () => cancelled,
 					onFrame: ({ event: ev, data }) => {
@@ -375,7 +333,7 @@ function TerminalDrawerImpl({
 							};
 							if (ev === "ready") {
 								if (parsed.terminal) setSession(parsed.terminal);
-								if (typeof parsed.snapshot === "string" && parsed.snapshot) {
+								if (parsed.snapshot) {
 									applyChunk(bufRef.current, parsed.snapshot);
 									bump();
 								}
@@ -397,9 +355,8 @@ function TerminalDrawerImpl({
 					err instanceof Error ? err.message : "Could not open terminal.",
 				);
 			}
-		};
+		})();
 
-		void run();
 		return () => {
 			cancelled = true;
 			clearTimeout(inputTimerRef.current);
@@ -411,22 +368,25 @@ function TerminalDrawerImpl({
 	}, [agentId, mode, nonce]);
 
 	useEffect(() => {
-		const el = screenRef.current;
-		const probe = measureRef.current;
+		const el = screenRef.current,
+			probe = measureRef.current;
 		if (!el || !probe) return;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const compute = () => {
-			const rect = el.getBoundingClientRect();
-			const probeRect = probe.getBoundingClientRect();
-			const cw = probeRect.width > 0 ? probeRect.width / 10 : 7.8;
-			const lh = probeRect.height > 0 ? probeRect.height : 18;
-			const cols = Math.max(20, Math.floor((rect.width - 20) / cw));
-			const rows = Math.max(4, Math.floor((rect.height - 16) / lh));
-			if (cols !== dimsRef.current.cols || rows !== dimsRef.current.rows) {
+			const rect = el.getBoundingClientRect(),
+				pr = probe.getBoundingClientRect();
+			const cols = Math.max(
+				20,
+				Math.floor((rect.width - 20) / (pr.width > 0 ? pr.width / 10 : 7.8)),
+			);
+			const rows = Math.max(
+				4,
+				Math.floor((rect.height - 16) / (pr.height > 0 ? pr.height : 18)),
+			);
+			if (cols !== dimsRef.current.cols || rows !== dimsRef.current.rows)
 				setDims({ cols, rows });
-			}
-			const id = termIdRef.current;
-			const last = lastSentDimsRef.current;
+			const id = termIdRef.current,
+				last = lastSentDimsRef.current;
 			if (id && (!last || last.cols !== cols || last.rows !== rows)) {
 				clearTimeout(timer);
 				timer = setTimeout(() => {
@@ -446,30 +406,24 @@ function TerminalDrawerImpl({
 
 	useEffect(() => {
 		const el = screenRef.current;
-		if (el && renderVer >= 0) {
-			el.scrollTop = el.scrollHeight;
-		}
+		if (el && renderVer >= 0) el.scrollTop = el.scrollHeight;
 	}, [renderVer]);
-
 	useEffect(() => () => clearTimeout(copyTimerRef.current), []);
 
 	const renderedLines = useMemo(() => {
 		void renderVer;
-		return bufRef.current.lines.map((line) => parseAnsi(line.raw));
+		return bufRef.current.lines.map((l) => parseAnsi(l.raw));
 	}, [renderVer]);
 
-	const clearScreen = () => {
-		bufRef.current = createTermState();
-		bump();
-		inputRef.current?.focus();
-	};
-
 	const copyBuffer = async () => {
-		const text = bufRef.current.lines
-			.map((l) => stripAnsi(l.raw))
-			.join("\n")
-			.trimEnd();
-		if (await copyText(text)) {
+		if (
+			await copyText(
+				bufRef.current.lines
+					.map((l) => stripAnsi(l.raw))
+					.join("\n")
+					.trimEnd(),
+			)
+		) {
 			setCopied(true);
 			clearTimeout(copyTimerRef.current);
 			copyTimerRef.current = setTimeout(() => setCopied(false), 1600);
@@ -576,7 +530,11 @@ function TerminalDrawerImpl({
 					type="button"
 					className="d-btn ghost sm"
 					title="Clear terminal screen"
-					onClick={clearScreen}
+					onClick={() => {
+						bufRef.current = createTermState();
+						bump();
+						inputRef.current?.focus();
+					}}
 				>
 					<Trash2Icon aria-hidden="true" />
 					<span>Clear</span>
@@ -594,9 +552,9 @@ function TerminalDrawerImpl({
 			<div
 				className="d-term-screen"
 				ref={screenRef}
-				onPointerUp={() => {
-					if (!window.getSelection()?.toString()) inputRef.current?.focus();
-				}}
+				onPointerUp={() =>
+					!window.getSelection()?.toString() && inputRef.current?.focus()
+				}
 			>
 				<span
 					ref={measureRef}
@@ -619,9 +577,8 @@ function TerminalDrawerImpl({
 							!e.metaKey &&
 							!e.altKey &&
 							(e.key === "`" || e.code === "Backquote")
-						) {
+						)
 							return;
-						}
 						const bytes = keyToBytes(e);
 						if (bytes !== null) {
 							e.preventDefault();

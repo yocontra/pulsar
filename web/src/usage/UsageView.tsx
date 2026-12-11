@@ -30,7 +30,11 @@ import "./usage.css";
 
 const USAGE_BODY =
 	"flex flex-col gap-6 px-4 pt-5 pb-8 overflow-y-auto min-h-0 transition-opacity duration-[var(--ds-dur)] ease-out";
-const USAGE_DIM = " opacity-40 delay-150";
+const selectCls =
+	"usage-select ds-focus-ring ds-ellipsis min-w-0 max-w-[14em] h-[var(--ds-hit)] px-2 border-0 rounded-[var(--ds-radius-sm)] bg-transparent text-[var(--ds-text)] font-inherit text-[length:var(--ds-text-body)] cursor-pointer hover:bg-[var(--ds-surface-hover)]";
+const isTyping = (t: EventTarget | null) =>
+	t instanceof HTMLElement &&
+	(t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 function Segmented<T extends string>({
 	label,
@@ -66,13 +70,6 @@ function Segmented<T extends string>({
 	);
 }
 
-const isTyping = (t: EventTarget | null) =>
-	t instanceof HTMLElement &&
-	(t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-
-const selectCls =
-	"usage-select ds-focus-ring ds-ellipsis min-w-0 max-w-[14em] h-[var(--ds-hit)] px-2 border-0 rounded-[var(--ds-radius-sm)] bg-transparent text-[var(--ds-text)] font-inherit text-[length:var(--ds-text-body)] cursor-pointer hover:bg-[var(--ds-surface-hover)]";
-
 export function UsageLoadError({ onRetry }: { onRetry: () => void }) {
 	return (
 		<p
@@ -88,6 +85,55 @@ export function UsageLoadError({ onRetry }: { onRetry: () => void }) {
 				Try again
 			</button>
 		</p>
+	);
+}
+
+export function UsageEmptyText({ report }: { report: UsageReport }) {
+	return (
+		<p className="my-10 text-center text-[var(--ds-text-3)]" role="status">
+			{report.scanning && !report.scannedAt
+				? "Reading session files…"
+				: "No usage yet."}
+		</p>
+	);
+}
+
+export function UsageSummaryHeader({
+	figure,
+	sessions,
+	metric,
+	rows,
+	unpricedRecords,
+	unpricedModels,
+	figureCls,
+	subCls,
+}: {
+	figure: string;
+	sessions: number;
+	metric: Metric;
+	rows: UsageRow[];
+	unpricedRecords: number;
+	unpricedModels: string[];
+	figureCls: string;
+	subCls: string;
+}) {
+	return (
+		<>
+			<p
+				className={`usage-figure ds-num m-0 font-semibold tracking-[-0.02em] ${figureCls}`}
+				data-testid="usage-total"
+			>
+				{figure}
+			</p>
+			<p
+				className={`usage-sub relative mt-1 flex items-center gap-1 text-[length:var(--ds-text-secondary)] text-[var(--ds-text-3)] ${subCls}`}
+			>
+				{plural(sessions, "session")} · {usageSourceLabel(metric, rows)}
+				{metric === "cost" && unpricedRecords > 0 && (
+					<Unpriced records={unpricedRecords} models={unpricedModels} />
+				)}
+			</p>
+		</>
 	);
 }
 
@@ -134,8 +180,7 @@ export function UsageView() {
 			const mod = e.metaKey || e.ctrlKey;
 			if (mod && e.shiftKey && /^Digit[1-4]$/.test(e.code)) {
 				e.preventDefault();
-				update({ period: PERIODS[Number(e.code.slice(5)) - 1]!.value });
-				return;
+				return update({ period: PERIODS[Number(e.code.slice(5)) - 1]!.value });
 			}
 			if (mod || e.altKey || e.shiftKey) return;
 			if (e.key === "c" || e.key === "C") update({ metric: "cost" });
@@ -167,13 +212,14 @@ export function UsageView() {
 						className={selectCls}
 						aria-label="Machine"
 						value={filters.machine ?? ""}
-						onChange={(e) => {
-							if (e.target.value === "\0prices") {
-								setPrices(true);
-								return;
-							}
-							setFilters((f) => ({ ...f, machine: e.target.value || null }));
-						}}
+						onChange={(e) =>
+							e.currentTarget.value === "\0prices"
+								? setPrices(true)
+								: setFilters((f) => ({
+										...f,
+										machine: e.currentTarget.value || null,
+									}))
+						}
 					>
 						<option value="">All machines</option>
 						{report?.machines.map((m) => (
@@ -194,7 +240,10 @@ export function UsageView() {
 						aria-label="Harness"
 						value={filters.harness ?? ""}
 						onChange={(e) =>
-							setFilters((f) => ({ ...f, harness: e.target.value || null }))
+							setFilters((f) => ({
+								...f,
+								harness: e.currentTarget.value || null,
+							}))
 						}
 					>
 						<option value="">All harnesses</option>
@@ -219,7 +268,9 @@ export function UsageView() {
 						className={`${selectCls} usage-compact hidden`}
 						aria-label="Period"
 						value={prefs.period}
-						onChange={(e) => update({ period: e.target.value as UsagePeriod })}
+						onChange={(e) =>
+							update({ period: e.currentTarget.value as UsagePeriod })
+						}
 					>
 						{PERIODS.map((p) => (
 							<option key={p.value} value={p.value}>
@@ -286,36 +337,31 @@ function Body({
 		summaryFigure,
 		totalItems,
 	} = useUsageMetrics(report, metric, filters);
-	if (rows.length === 0)
+	const bodyCls = `${USAGE_BODY}${dim ? " opacity-40 delay-150" : ""}`;
+	if (!rows.length)
 		return (
-			<div className={`${USAGE_BODY}${dim ? USAGE_DIM : ""}`}>
+			<div className={bodyCls}>
 				<MachineErrors errors={errors} />
 				<Limits report={report} />
-				<p className="my-10 text-center text-[var(--ds-text-3)]" role="status">
-					{report.scanning && !report.scannedAt
-						? "Reading session files…"
-						: "No usage yet."}
-				</p>
+				<UsageEmptyText report={report} />
 			</div>
 		);
 	return (
-		<div className={`${USAGE_BODY}${dim ? USAGE_DIM : ""}`}>
+		<div className={bodyCls}>
 			<MachineErrors errors={errors} />
 			<Limits report={report} />
 			<section className="usage-top">
 				<div className="usage-summary">
-					<p
-						className="usage-figure ds-num m-0 text-[36px] leading-[40px] font-semibold tracking-[-0.02em]"
-						data-testid="usage-total"
-					>
-						{summaryFigure}
-					</p>
-					<p className="usage-sub relative mt-1 mb-4 flex items-center gap-1 text-[length:var(--ds-text-secondary)] text-[var(--ds-text-3)]">
-						{plural(t.sessions, "session")} · {usageSourceLabel(metric, rows)}
-						{metric === "cost" && t.unpricedRecords > 0 && (
-							<Unpriced records={t.unpricedRecords} models={t.unpricedModels} />
-						)}
-					</p>
+					<UsageSummaryHeader
+						figure={summaryFigure}
+						sessions={t.sessions}
+						metric={metric}
+						rows={rows}
+						unpricedRecords={t.unpricedRecords}
+						unpricedModels={t.unpricedModels}
+						figureCls="text-[36px] leading-[40px]"
+						subCls="mb-4"
+					/>
 					<ul
 						className="usage-harnesses m-0 list-none p-0"
 						aria-label="By harness"
@@ -354,7 +400,19 @@ function Body({
 					/>
 				</div>
 			</section>
-			<Totals items={totalItems} />
+			<section aria-labelledby="usage-totals">
+				<h2 className="ds-label-cap m-0 mb-2" id="usage-totals">
+					Totals
+				</h2>
+				<dl className="usage-totals">
+					{totalItems.map(([k, v]) => (
+						<div key={k}>
+							<dt>{k}</dt>
+							<dd className="ds-num">{v}</dd>
+						</div>
+					))}
+				</dl>
+			</section>
 			<TypeShares report={report} rows={rows} metric={metric} />
 			<section className="usage-breakdown" aria-labelledby="usage-bd">
 				<div className="mb-2 flex items-center justify-between">
@@ -376,38 +434,39 @@ function Body({
 				</div>
 				<ul className="m-0 list-none p-0">
 					{breakdownItems(rows, metric, report.bucket, breakdown, fmt).map(
-						(item) => (
-							<li
-								key={item.key}
-								className={
-									breakdown === "day"
-										? "usage-row cursor-default hover:bg-transparent"
-										: undefined
-								}
-							>
-								{breakdown === "model" ? (
-									<button
-										type="button"
-										className="usage-row ds-focus-ring"
-										onClick={() => onModel(item.key)}
-									>
-										<span className="usage-row-name ds-ellipsis">
-											{item.label}
-										</span>
-										<ShareBar share={item.share} />
-										<span className="ds-num">{item.amount}</span>
-									</button>
-								) : (
-									<>
-										<span className="usage-row-name ds-ellipsis">
-											{item.label}
-										</span>
-										<ShareBar share={item.share} />
-										<span className="ds-num">{item.amount}</span>
-									</>
-								)}
-							</li>
-						),
+						(item) => {
+							const inner = (
+								<>
+									<span className="usage-row-name ds-ellipsis">
+										{item.label}
+									</span>
+									<ShareBar share={item.share} />
+									<span className="ds-num">{item.amount}</span>
+								</>
+							);
+							return (
+								<li
+									key={item.key}
+									className={
+										breakdown === "day"
+											? "usage-row cursor-default hover:bg-transparent"
+											: undefined
+									}
+								>
+									{breakdown === "model" ? (
+										<button
+											type="button"
+											className="usage-row ds-focus-ring"
+											onClick={() => onModel(item.key)}
+										>
+											{inner}
+										</button>
+									) : (
+										inner
+									)}
+								</li>
+							);
+						},
 					)}
 				</ul>
 			</section>
@@ -475,24 +534,6 @@ export function ShareBar({ share }: { share: number }) {
 				style={{ width: `${Math.max(share > 0 ? 2 : 0, share * 100)}%` }}
 			/>
 		</span>
-	);
-}
-
-function Totals({ items }: { items: [string, string][] }) {
-	return (
-		<section aria-labelledby="usage-totals">
-			<h2 className="ds-label-cap m-0 mb-2" id="usage-totals">
-				Totals
-			</h2>
-			<dl className="usage-totals">
-				{items.map(([k, v]) => (
-					<div key={k}>
-						<dt>{k}</dt>
-						<dd className="ds-num">{v}</dd>
-					</div>
-				))}
-			</dl>
-		</section>
 	);
 }
 
@@ -568,41 +609,34 @@ export function TypeShares({
 	);
 }
 
+const skel = "block rounded-[var(--ds-radius-sm)] bg-[var(--ds-surface-2)]";
 export function UsageSkeleton() {
 	return (
 		<div className={USAGE_BODY} aria-busy="true">
 			<span className="ds-sr">Loading usage</span>
 			<section className="usage-top">
 				<div className="usage-summary">
-					<span className="block h-10 w-36 rounded-[var(--ds-radius-sm)] bg-[var(--ds-surface-2)]" />
-					<span className="mt-2 mb-4 block h-3.5 w-48 rounded-[var(--ds-radius-sm)] bg-[var(--ds-surface-2)]" />
+					<span className={`${skel} h-10 w-36`} />
+					<span className={`${skel} mt-2 mb-4 h-3.5 w-48`} />
 					{[0, 1, 2].map((i) => (
-						<span
-							key={i}
-							className="mt-1 block h-10 rounded-[var(--ds-radius-sm)] bg-[var(--ds-surface-2)]"
-						/>
+						<span key={i} className={`${skel} mt-1 h-10`} />
 					))}
 				</div>
 				<div className="usage-chart-wrap">
-					<span className="block h-[244px] rounded-[var(--ds-radius-sm)] bg-[var(--ds-surface-2)]" />
+					<span className={`${skel} h-[244px]`} />
 				</div>
 			</section>
 			<div className="usage-totals">
 				{[0, 1, 2, 3, 4].map((i) => (
-					<span
-						key={i}
-						className="block h-10 rounded-[var(--ds-radius-sm)] bg-[var(--ds-surface-2)]"
-					/>
+					<span key={i} className={`${skel} h-10`} />
 				))}
 			</div>
 		</div>
 	);
 }
 
-export function UsageDesktop() {
-	return (
-		<main className="ds-page" aria-label="Usage">
-			<UsageView />
-		</main>
-	);
-}
+export const UsageDesktop = () => (
+	<main className="ds-page" aria-label="Usage">
+		<UsageView />
+	</main>
+);

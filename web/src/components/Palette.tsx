@@ -29,6 +29,24 @@ import { attention, can, recent } from "../lib/store.ts";
 import { showHelp, showQr, showSettings } from "./chrome.tsx";
 import { Layer } from "./desktop/Layer.tsx";
 import { needsLine } from "./TreeDesktop.tsx";
+import { Btn } from "./ui/kit.tsx";
+
+const PAL_NOTE = "px-4 py-7 text-[var(--d-fg-2)] text-center text-[13px]";
+
+const agentTrail = (a: {
+	state: Parameters<typeof AgentStatus>[0]["state"];
+	stateSince?: number;
+	needsYou?: { reason?: string } | null;
+	sessionFrom?: string;
+}) => (
+	<AgentStatus
+		state={a.state}
+		since={a.stateSince}
+		needsReason={a.needsYou?.reason}
+		lastSession={a.sessionFrom === "folder"}
+		variant={a.state === "needs-you" ? "soft" : "plain"}
+	/>
+);
 
 type Item = {
 	key: string;
@@ -140,15 +158,7 @@ const Palette = observer(function Palette({
 				label: needsLine(i),
 				sub: `${i.agent.name} · ${i.agent.machine}`,
 				icon: <AgentAvatar harness={i.agent.harness} size="sm" />,
-				trail: (
-					<AgentStatus
-						state={i.agent.state}
-						since={i.agent.stateSince}
-						needsReason={i.agent.needsYou?.reason}
-						lastSession={i.agent.sessionFrom === "folder"}
-						variant={i.agent.state === "needs-you" ? "soft" : "plain"}
-					/>
-				),
+				trail: agentTrail(i.agent),
 				go: done(() => void openAttention(i)),
 			});
 		for (const a of recent.value.slice(0, 4))
@@ -158,15 +168,7 @@ const Palette = observer(function Palette({
 				label: a.name,
 				sub: a.activity ?? a.machine,
 				icon: <AgentAvatar harness={a.harness} size="sm" />,
-				trail: (
-					<AgentStatus
-						state={a.state}
-						since={a.stateSince}
-						needsReason={a.needsYou?.reason}
-						lastSession={a.sessionFrom === "folder"}
-						variant={a.state === "needs-you" ? "soft" : "plain"}
-					/>
-				),
+				trail: agentTrail(a),
 				go: done(() => navigate({ view: "agent", id: a.id })),
 			});
 		const actions: [string, ReactNode, ReactNode, () => void][] = [
@@ -230,15 +232,7 @@ const Palette = observer(function Palette({
 					.filter(Boolean)
 					.join(" · "),
 				icon: <AgentAvatar harness={a.harness} size="sm" />,
-				trail: (
-					<AgentStatus
-						state={a.state}
-						since={a.stateSince}
-						needsReason={a.needsYou?.reason}
-						lastSession={a.sessionFrom === "folder"}
-						variant={a.state === "needs-you" ? "soft" : "plain"}
-					/>
-				),
+				trail: agentTrail(a),
 				go: done(() => navigate({ view: "agent", id: a.id })),
 			});
 		for (const m of res.machines)
@@ -423,23 +417,16 @@ const Palette = observer(function Palette({
 					})}
 				</div>
 				{loading ? (
-					<div
-						className="px-4 py-7 text-[var(--d-fg-2)] text-center text-[13px]"
-						role="status"
-					>
+					<div className={PAL_NOTE} role="status">
 						Searching…
 					</div>
 				) : failed || partial.length ? (
-					<div
-						className="px-4 py-7 text-[var(--d-fg-2)] text-center text-[13px]"
-						role="status"
-					>
+					<div className={PAL_NOTE} role="status">
 						{failed
 							? "Some results could not load."
 							: `Could not search ${partial.join(", ")}.`}{" "}
-						<button
-							type="button"
-							className="d-btn sm"
+						<Btn
+							cls="d-btn sm"
 							onClick={() => {
 								reset();
 								retry((n) => n + 1);
@@ -447,13 +434,10 @@ const Palette = observer(function Palette({
 							}}
 						>
 							Retry
-						</button>
+						</Btn>
 					</div>
 				) : q.trim() && items.length === 0 && !archive ? (
-					<div
-						className="px-4 py-7 text-[var(--d-fg-2)] text-center text-[13px]"
-						role="status"
-					>
+					<div className={PAL_NOTE} role="status">
 						No matches for “{q}”.
 					</div>
 				) : null}
@@ -481,9 +465,8 @@ const Palette = observer(function Palette({
 									<SavedCoverage coverage={archive.savedCoverage} />
 								)}
 								{archive.nextCursor && (
-									<button
-										type="button"
-										className="d-btn sm"
+									<Btn
+										cls="d-btn sm"
 										disabled={loadingMore}
 										onClick={() => {
 											searchArchive(true);
@@ -495,13 +478,12 @@ const Palette = observer(function Palette({
 											: moreFailed
 												? "Retry older saved messages"
 												: "Search older saved messages"}
-									</button>
+									</Btn>
 								)}
 							</>
 						) : (
-							<button
-								type="button"
-								className="d-btn sm"
+							<Btn
+								cls="d-btn sm"
 								onClick={() => {
 									searchArchive();
 									input.current?.focus();
@@ -510,7 +492,7 @@ const Palette = observer(function Palette({
 								{archive === "error"
 									? "Retry saved message search"
 									: "Search saved messages"}
-							</button>
+							</Btn>
 						)}
 					</div>
 				)}

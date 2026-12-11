@@ -42,6 +42,7 @@ import { can } from "../../lib/store.ts";
 
 import { ExtLink } from "../ExtLink.tsx";
 import { withKeys } from "../ui/kbd.tsx";
+import { Btn } from "../ui/kit.tsx";
 import { StopConfirm } from "./StopConfirm.tsx";
 import { SessionHeaderSkeleton } from "./skeletons.tsx";
 
@@ -88,17 +89,11 @@ const AgentControlPanels = lazy(
 	() => import("../../features/control/AgentControlPanels.tsx"),
 );
 
-function lineageText(lineage: NonNullable<AgentRow["lineage"]>): string {
-	const parent = lineage.parentName ?? lineage.parentId;
-	switch (lineage.kind) {
-		case "fork":
-			return `Forked from ${parent}`;
-		case "spawn":
-			return `Spawned by ${parent}`;
-		case "handoff":
-			return `Handed off from ${parent}`;
-	}
-}
+const LINEAGE_VERB = {
+	fork: "Forked from",
+	spawn: "Spawned by",
+	handoff: "Handed off from",
+} as const;
 
 function DesktopSessionHeaderImpl({
 	agent,
@@ -159,13 +154,15 @@ function DesktopSessionHeaderImpl({
 							<button
 								type="button"
 								className="inline-flex max-w-[220px] min-w-0 shrink items-center gap-1 rounded-full border border-[var(--ds-control-border)] bg-[var(--ds-control)] px-2 py-0.5 text-xs font-medium text-[var(--ds-text-2)] hover:bg-[var(--ds-control-hover)] hover:text-[var(--ds-text)]"
-								title={lineageText(agent.lineage)}
+								title={`${LINEAGE_VERB[agent.lineage.kind]} ${agent.lineage.parentName ?? agent.lineage.parentId}`}
 								onClick={() =>
 									navigate({ view: "agent", id: agent.lineage!.parentId })
 								}
 							>
 								<GitForkIcon className="size-3 shrink-0" aria-hidden="true" />
-								<span className="truncate">{lineageText(agent.lineage)}</span>
+								<span className="truncate">
+									{`${LINEAGE_VERB[agent.lineage.kind]} ${agent.lineage.parentName ?? agent.lineage.parentId}`}
+								</span>
 							</button>
 						)}
 					</div>
@@ -177,74 +174,81 @@ function DesktopSessionHeaderImpl({
 						agent={agent}
 						mobile={false}
 					/>
-					{!agent.archived && !isSub && (
-						<button
-							type="button"
-							className="d-btn sm"
-							title="Open in split pane"
-							onClick={() =>
-								openInSplit({ view: "agent", id: agent.id }, agent.name)
-							}
-						>
-							<Columns2Icon aria-hidden="true" />
-							<span className="d-btn-label">Split</span>
-						</button>
-					)}
-					{!agent.archived && !isSub && (
-						<button
-							type="button"
-							className={`d-btn sm${termOpen ? " is-active" : ""}`}
-							aria-pressed={termOpen}
-							title="Open integrated terminal (Ctrl+`)"
-							onClick={(e) => {
-								const paneId =
-									e.currentTarget
-										.closest("[data-pane-id]")
-										?.getAttribute("data-pane-id") ?? null;
-								toggleTerminalDrawer(agent.id, undefined, paneId);
-							}}
-						>
-							<SquareTerminalIcon aria-hidden="true" />
-							<span className="d-btn-label">Terminal</span>
-						</button>
-					)}
-					{!agent.archived && !isSub && agent.cwd && (
-						<button
-							type="button"
-							className="d-btn sm"
-							title="Run repository scripts"
-							onClick={() => setControlMode("scripts")}
-						>
-							<TerminalIcon aria-hidden="true" />
-							<span className="d-btn-label">Scripts</span>
-						</button>
-					)}
-					{!agent.archived && !isSub && agent.cwd && (
-						<button
-							type="button"
-							className="d-btn sm"
-							title="Checkpoints & rewind"
-							onClick={() => setControlMode("checkpoints")}
-						>
-							<BookmarkIcon aria-hidden="true" />
-							<span className="d-btn-label">Checkpoints</span>
-						</button>
-					)}
-					{!agent.archived && !isSub && (
-						<button
-							type="button"
-							className="d-btn sm"
-							title="Fork agent"
-							onClick={() => setControlMode("fork")}
-						>
-							<GitForkIcon aria-hidden="true" />
-							<span className="d-btn-label">Fork</span>
-						</button>
-					)}
+					{!agent.archived &&
+						!isSub &&
+						(
+							[
+								[
+									Columns2Icon,
+									"Split",
+									"Open in split pane",
+									() =>
+										openInSplit({ view: "agent", id: agent.id }, agent.name),
+								],
+								[
+									SquareTerminalIcon,
+									"Terminal",
+									"Open integrated terminal (Ctrl+`)",
+									(e) =>
+										toggleTerminalDrawer(
+											agent.id,
+											undefined,
+											e.currentTarget
+												.closest("[data-pane-id]")
+												?.getAttribute("data-pane-id") ?? null,
+										),
+									`d-btn sm${termOpen ? " is-active" : ""}`,
+									termOpen,
+								],
+								agent.cwd && [
+									TerminalIcon,
+									"Scripts",
+									"Run repository scripts",
+									() => setControlMode("scripts"),
+								],
+								agent.cwd && [
+									BookmarkIcon,
+									"Checkpoints",
+									"Checkpoints & rewind",
+									() => setControlMode("checkpoints"),
+								],
+								[
+									GitForkIcon,
+									"Fork",
+									"Fork agent",
+									() => setControlMode("fork"),
+								],
+							] as Array<
+								| [
+										typeof Columns2Icon,
+										string,
+										string,
+										(e: React.MouseEvent<HTMLButtonElement>) => void,
+										string?,
+										boolean?,
+								  ]
+								| false
+								| ""
+							>
+						)
+							.filter((x): x is Exclude<typeof x, false | ""> => Boolean(x))
+							.map(
+								([Icon, label, title, onClick, cls = "d-btn sm", pressed]) => (
+									<Btn
+										key={label}
+										cls={cls}
+										aria-pressed={pressed}
+										title={title}
+										onClick={onClick}
+									>
+										<Icon aria-hidden="true" />
+										<span className="d-btn-label">{label}</span>
+									</Btn>
+								),
+							)}
 					{(!agent.archived || agent.softArchived) && !isSub && (
-						<button
-							type="button"
-							className="d-btn sm"
+						<Btn
+							cls="d-btn sm"
 							disabled={archiving}
 							title={agent.softArchived ? "Unarchive agent" : "Archive agent"}
 							onClick={() => void toggleArchive()}
@@ -257,18 +261,17 @@ function DesktopSessionHeaderImpl({
 							<span className="d-btn-label">
 								{agent.softArchived ? "Unarchive" : "Archive"}
 							</span>
-						</button>
+						</Btn>
 					)}
 					{canStop && (
-						<button
-							type="button"
-							className="d-btn sm d-stop"
+						<Btn
+							cls="d-btn sm d-stop"
 							onClick={() => setConfirmId(agent.id)}
 							title={withKeys("Stop the current turn", ["mod", "."])}
 						>
 							<SquareIcon aria-hidden="true" />
 							<span className="d-btn-label">Stop</span>
-						</button>
+						</Btn>
 					)}
 				</div>
 			</div>

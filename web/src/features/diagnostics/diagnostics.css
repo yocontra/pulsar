@@ -1,41 +1,27 @@
+@reference "tailwindcss";
+
 .diag {
 	& code {
 		padding: 1px 5px;
 		border-radius: 5px;
 		background: var(--ds-code-inline-bg);
 		font-family: var(--ds-font-mono, ui-monospace, monospace);
-		font-size: 0.9em;
-		overflow-wrap: anywhere;
+		@apply text-[length:0.9em] [overflow-wrap:anywhere];
 	}
 	& .diag-cmd code {
-		padding: 0;
-		background: none;
-		color: var(--ds-text);
-		min-width: 0;
+		@apply p-0 bg-transparent min-w-0 text-[var(--ds-text)];
 	}
 }
 .diag-status {
-	display: inline-flex;
-	flex: none;
-	align-items: center;
-	justify-content: center;
-	width: 32px;
-	height: 32px;
-	border-radius: 999px;
-	background: var(--ds-surface-2);
-	color: var(--ds-text-3);
+	@apply inline-flex flex-none items-center justify-center w-8 h-8 rounded-full bg-[var(--ds-surface-2)] text-[var(--ds-text-3)];
 	& svg {
-		width: 18px;
-		height: 18px;
+		@apply w-[18px] h-[18px];
 	}
 }
 .diag-level {
-	display: inline-flex;
-	flex: none;
-	color: var(--ds-text-3);
+	@apply inline-flex flex-none text-[var(--ds-text-3)];
 	& svg {
-		width: 18px;
-		height: 18px;
+		@apply w-[18px] h-[18px];
 	}
 	&.is-ok {
 		color: var(--ds-success-text);
@@ -48,20 +34,14 @@
 	}
 }
 .diag-health {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
+	@apply inline-flex items-center gap-1.5 whitespace-nowrap;
 	font-size: var(--ds-text-secondary);
 	font-weight: var(--ds-weight-semibold, 600);
 	color: var(--ds-text-2);
-	white-space: nowrap;
 	& .diag-status {
-		width: auto;
-		height: auto;
-		background: none;
+		@apply w-auto h-auto bg-transparent;
 		& svg {
-			width: 16px;
-			height: 16px;
+			@apply w-4 h-4;
 		}
 	}
 }
@@ -80,9 +60,7 @@
 	font-weight: var(--ds-weight-semibold, 600);
 }
 .diag-chev {
-	width: 16px;
-	height: 16px;
-	color: var(--ds-text-3);
+	@apply w-4 h-4 text-[var(--ds-text-3)];
 	transition: transform 0.15s ease;
 	@media (prefers-reduced-motion: reduce) {
 		transition: none;
@@ -90,19 +68,13 @@
 }
 .diag-desktop {
 	& .diag-upgrade svg {
-		flex: none;
-		width: 16px;
-		height: 16px;
-		margin-top: 2px;
+		@apply flex-none w-4 h-4 mt-0.5;
 	}
 	& .diag-error {
 		padding: var(--ds-space-2) var(--ds-space-3);
-		border-radius: var(--ds-radius-md);
-		background: var(--ds-surface-2);
-		color: var(--ds-text-2);
+		@apply rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)];
 		&[role="alert"] {
-			background: var(--ds-danger-soft);
-			color: var(--ds-danger-text);
+			@apply bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)];
 		}
 	}
 	& :is(.diag-summary, .diag-card) {
@@ -112,7 +84,7 @@
 		}
 	}
 	& .diag-check .diag-level {
-		margin-top: 1px;
+		@apply mt-px;
 	}
 	& .diag-problems > .diag-check + .diag-check {
 		border-top: 1px solid var(--d-line, var(--ds-border));
@@ -123,38 +95,32 @@
 }
 .diag-phone {
 	& .diag-skew {
-		margin-top: 8px;
-		border-radius: 12px;
+		@apply mt-2 rounded-xl;
 	}
 	& .diag-status {
-		width: 30px;
-		height: 30px;
+		@apply w-[30px] h-[30px];
 	}
 	& .diag-sum-state {
-		font-size: 15px;
+		@apply text-[15px];
 	}
-	& .diag-machine-name,
-	& .diag-health {
+	& :is(.diag-machine-name, .diag-health) {
 		font-size: inherit;
 		font-weight: inherit;
 	}
 	& .diag-machine-name {
 		scroll-margin-top: 72px;
 	}
-	& .diag-card div,
-	& .diag-facts div {
-		min-width: 0;
+	& :is(.diag-card, .diag-facts) div {
+		@apply min-w-0;
 	}
 	& .diag-check-body {
-		line-height: 1.35;
+		@apply leading-[1.35];
 	}
 	& :is(.diag-check, .diag-passed-toggle) .diag-level {
-		width: 30px;
-		justify-content: center;
+		@apply w-[30px] justify-center;
 	}
 	& .diag-level svg {
-		width: 22px;
-		height: 22px;
+		@apply w-[22px] h-[22px];
 	}
 	& :is(.diag-upgrade, .diag-error) {
 		font-size: inherit;
@@ -170,18 +136,14 @@
 	}
 }
 html.k-ios .diag-phone .diag-health {
-	text-transform: none;
+	@apply normal-case;
 }
 .diag-fact-wrap > :last-child {
-	flex-shrink: 1;
-	min-width: 0;
+	@apply shrink min-w-0 text-end tabular-nums [overflow-wrap:anywhere];
 	padding-inline-start: 12px;
-	text-align: end;
-	overflow-wrap: anywhere;
-	font-variant-numeric: tabular-nums;
 }
 .diag-fact-wrap > :first-child {
-	flex: none;
+	@apply flex-none;
 }
 html.k-material
 	.diag-phone

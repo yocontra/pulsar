@@ -1,6 +1,14 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+	lazy,
+	type ReactNode,
+	Suspense,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { showHelp, showQr } from "../components/chrome.tsx";
 import { Layer } from "../components/desktop/Layer.tsx";
+import { Btn } from "../components/ui/kit.tsx";
 import { restoreWelcome } from "../components/WelcomeCard.tsx";
 import { clock, plural } from "../lib/format.ts";
 import {
@@ -45,6 +53,51 @@ const SET_SEC =
 	"pt-6 first:pt-0 [&_h3]:mt-0 [&_h3]:mb-1.5 [&_h3]:text-[14px] [&_h3]:font-[650]";
 const SET_EMPTY =
 	"m-0 py-3.5 px-4 border border-dashed border-[var(--d-line-strong)] rounded-xl text-[var(--d-fg-2)] text-[13px]";
+
+function SetRow({
+	label,
+	help,
+	children,
+}: {
+	label: ReactNode;
+	help?: ReactNode;
+	children?: ReactNode;
+}) {
+	return (
+		<li className="d-set-row">
+			{help ? (
+				<span className="d-set-text">
+					<span className="d-set-label">{label}</span>
+					<span className="d-set-help">{help}</span>
+				</span>
+			) : (
+				<span className="d-set-label">{label}</span>
+			)}
+			{children}
+		</li>
+	);
+}
+
+function ListState<T>({
+	items,
+	empty,
+	render,
+}: {
+	items: T[] | null;
+	empty: ReactNode;
+	render: (items: T[]) => ReactNode;
+}) {
+	if (items === null)
+		return (
+			<ul className="d-card d-set-card" aria-busy="true">
+				<li className="d-set-row">
+					<span className="d-skel h-3 w-[40%]" />
+				</li>
+			</ul>
+		);
+	if (items.length === 0) return <p className={SET_EMPTY}>{empty}</p>;
+	return <ul className="d-card d-set-card">{render(items)}</ul>;
+}
 
 function SettingsImpl({ onClose }: { onClose: () => void }) {
 	const {
@@ -116,15 +169,14 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 			>
 				<p className="mt-0 mb-2 py-1 px-2.5 text-[15px] font-[650]">Settings</p>
 				{shown.map(([id, label]) => (
-					<button
+					<Btn
 						key={id}
-						type="button"
-						className="d-nav-item"
+						cls="d-nav-item"
 						aria-current={active === id ? "true" : undefined}
 						onClick={() => jump(id)}
 					>
 						{label}
-					</button>
+					</Btn>
 				))}
 			</nav>
 			<div className="flex-1 min-w-0 flex flex-col pt-11">
@@ -135,104 +187,82 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 					<section className={SET_SEC} aria-labelledby="set-general">
 						<h3 id="set-general">General</h3>
 						<ul className="d-card d-set-card">
-							<li className="d-set-row">
-								<span className="d-set-label">Served by</span>
+							<SetRow label="Served by">
 								<span className="text-[var(--d-fg-2)]">{h?.machine}</span>
-							</li>
+							</SetRow>
 							{h?.you && (
-								<li className="d-set-row">
-									<span className="d-set-label">Operator</span>
+								<SetRow label="Operator">
 									<span className="text-[var(--d-fg-2)]">
 										{h.you.name && h.you.name !== h.you.login
 											? `${h.you.name} (${h.you.login})`
 											: h.you.login}
 									</span>
-								</li>
+								</SetRow>
 							)}
-							<li className="d-set-row">
-								<span className="d-set-label">Version</span>
+							<SetRow label="Version">
 								<span className="text-[var(--d-fg-2)]">
 									Pulsar {h?.version}
 								</span>
-							</li>
-							<li className="d-set-row">
-								<span className="d-set-text">
-									<span className="d-set-label">Open on phone</span>
-									<span className="d-set-help">
-										Scan a code with a phone on the same Tailscale account.
-									</span>
-								</span>
-								<button
-									type="button"
-									className="d-btn sm"
+							</SetRow>
+							<SetRow
+								label="Open on phone"
+								help="Scan a code with a phone on the same Tailscale account."
+							>
+								<Btn
+									cls="d-btn sm"
 									onClick={() => {
 										onClose();
 										showQr.value = true;
 									}}
 								>
 									Show code
-								</button>
-							</li>
-							<li className="d-set-row">
-								<span className="d-set-text">
-									<span className="d-set-label">Welcome guide</span>
-									<span className="d-set-help">
-										Show the onboarding card on the desktop Flight Deck again.
-									</span>
-								</span>
-								<button
-									type="button"
-									className="d-btn sm"
+								</Btn>
+							</SetRow>
+							<SetRow
+								label="Welcome guide"
+								help="Show the onboarding card on the desktop Flight Deck again."
+							>
+								<Btn
+									cls="d-btn sm"
 									onClick={() => {
 										restoreWelcome();
 										showToast("Welcome card restored");
 									}}
 								>
 									Show welcome card
-								</button>
-							</li>
+								</Btn>
+							</SetRow>
 						</ul>
 					</section>
 					<section className={SET_SEC} aria-labelledby="set-appearance">
 						<h3 id="set-appearance">Appearance</h3>
 						<ul className="d-card d-set-card">
-							<li className="d-set-row">
-								<span className="d-set-text">
-									<span className="d-set-label">Theme</span>
-									<span className="d-set-help">
-										System follows your computer's light or dark setting. Saved
-										on this device.
-									</span>
-								</span>
+							<SetRow
+								label="Theme"
+								help="System follows your computer's light or dark setting. Saved on this device."
+							>
 								<div
 									className="d-seg"
 									role="radiogroup"
 									aria-label="Appearance"
 								>
 									{APPEARANCES.map(([value, label]) => (
-										<button
-											type="button"
+										<Btn
 											key={value}
+											cls=""
 											role="radio"
 											aria-checked={appearance.value === value}
 											onClick={() => setAppearance(value)}
 										>
 											{label}
-										</button>
+										</Btn>
 									))}
 								</div>
-							</li>
-							<li className="d-set-row">
-								<span className="d-set-text">
-									<span className="d-set-label">
-										Show idle and finished subagents
-									</span>
-									<span className="d-set-help">
-										Lists normally show running subagents. Turn this on to
-										include idle subagents and those that finished in the last
-										day. Saved on this device.
-									</span>
-								</span>
+							</SetRow>
+							<SetRow
+								label="Show idle and finished subagents"
+								help="Lists normally show running subagents. Turn this on to include idle subagents and those that finished in the last day. Saved on this device."
+							>
 								<input
 									type="checkbox"
 									role="switch"
@@ -243,36 +273,30 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 									data-setting="show-finished-subagents"
 									onChange={(e) => setShowInactive(e.currentTarget.checked)}
 								/>
-							</li>
+							</SetRow>
 						</ul>
 					</section>
 					<section className={SET_SEC} aria-labelledby="set-shortcuts">
 						<h3 id="set-shortcuts">Shortcuts</h3>
 						<ul className="d-card d-set-card">
-							<li className="d-set-row">
-								<span className="d-set-text">
-									<span className="d-set-label">Keyboard shortcuts</span>
-									<span className="d-set-help">
-										Remap global hotkeys, or use F6 / Cmd+1..9 to focus split
-										panes and sessions.
-									</span>
-								</span>
+							<SetRow
+								label="Keyboard shortcuts"
+								help="Remap global hotkeys, or use F6 / Cmd+1..9 to focus split panes and sessions."
+							>
 								<div className="flex items-center gap-2 shrink-0">
 									{hasCustomBindings() && (
-										<button
-											type="button"
-											className="d-btn sm"
+										<Btn
+											cls="d-btn sm"
 											onClick={() => {
 												resetAllBindings();
 												showToast("Shortcuts reset to defaults");
 											}}
 										>
 											Reset defaults
-										</button>
+										</Btn>
 									)}
-									<button
-										type="button"
-										className="d-btn sm"
+									<Btn
+										cls="d-btn sm"
 										onClick={() => {
 											void customKeybindings.value;
 											onClose();
@@ -280,22 +304,19 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 										}}
 									>
 										Customize…
-									</button>
+									</Btn>
 								</div>
-							</li>
+							</SetRow>
 						</ul>
 					</section>
 					{can("push") && (
 						<section className={SET_SEC} aria-labelledby="set-push">
 							<h3 id="set-push">Notifications</h3>
 							<ul className="d-card d-set-card">
-								<li className="d-set-row">
-									<span className="d-set-text">
-										<span className="d-set-label">Approval alerts</span>
-										<span className="d-set-help">
-											{push ? PUSH_TEXT[push] : "Checking this browser…"}
-										</span>
-									</span>
+								<SetRow
+									label="Approval alerts"
+									help={push ? PUSH_TEXT[push] : "Checking this browser…"}
+								>
 									<input
 										type="checkbox"
 										role="switch"
@@ -306,7 +327,7 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 										disabled={busy || (push !== "on" && push !== "off")}
 										onChange={togglePush}
 									/>
-								</li>
+								</SetRow>
 							</ul>
 						</section>
 					)}
@@ -319,32 +340,25 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 								device: a phone needs nothing else, a computer needs your
 								approval from a proven device.
 							</p>
-							{keys === null ? (
-								<ul className="d-card d-set-card" aria-busy="true">
-									<li className="d-set-row">
-										<span className="d-skel h-3 w-[40%]" />
-									</li>
-								</ul>
-							) : keys.length === 0 ? (
-								<p className={SET_EMPTY}>
-									No device has proven you're human on {node} yet.
-								</p>
-							) : (
-								<ul className="d-card d-set-card">
-									{keys.map((k) => (
-										<li key={k.id} className="d-set-row">
-											<span className="d-set-text">
-												<span className="d-set-label">{k.label}</span>
-												<span className="d-set-help">
+							<ListState
+								items={keys}
+								empty={`No device has proven you're human on ${node} yet.`}
+								render={(list) =>
+									list.map((k) => (
+										<SetRow
+											key={k.id}
+											label={k.label}
+											help={
+												<>
 													Added {new Date(k.createdAt).toLocaleDateString()}
 													{k.lastUsedAt
 														? ` · last used ${clock(k.lastUsedAt)}`
 														: ""}
-												</span>
-											</span>
-											<button
-												type="button"
-												className={`d-btn sm ${arming === k.id ? "danger-fill" : "danger"}`}
+												</>
+											}
+										>
+											<Btn
+												cls={`d-btn sm ${arming === k.id ? "danger-fill" : "danger"}`}
 												aria-label={
 													arming === k.id
 														? `Confirm: remove passkey ${k.label}; that device must prove you're human again to approve`
@@ -353,11 +367,11 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 												onClick={() => remove(k)}
 											>
 												{arming === k.id ? "Remove for good" : "Remove"}
-											</button>
-										</li>
-									))}
-								</ul>
-							)}
+											</Btn>
+										</SetRow>
+									))
+								}
+							/>
 						</section>
 					)}
 					<section className={SET_SEC} aria-labelledby="set-sessions">
@@ -367,45 +381,42 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 							stop agents and remove devices: 12 hours on a computer running
 							Pulsar, 7 days on a phone or tablet.
 						</p>
-						{sessions === null ? (
-							<ul className="d-card d-set-card" aria-busy="true">
-								<li className="d-set-row">
-									<span className="d-skel h-3 w-[40%]" />
-								</li>
-							</ul>
-						) : sessions.length === 0 ? (
-							<p className={SET_EMPTY}>None yet.</p>
-						) : (
-							<ul className="d-card d-set-card">
-								{sessions.map((x) => (
-									<li key={x.id} className="d-set-row">
-										<span className="d-set-text">
-											<span className="d-set-label">
+						<ListState
+							items={sessions}
+							empty="None yet."
+							render={(list) =>
+								list.map((x) => (
+									<SetRow
+										key={x.id}
+										label={
+											<>
 												{x.device}
 												{x.id === h?.session?.id && (
 													<span className="d-set-tag">This browser</span>
 												)}
-											</span>
-											<span className="d-set-help">
+											</>
+										}
+										help={
+											<>
 												on {x.node} · until{" "}
 												{new Date(x.expiresAt).toLocaleString([], {
 													dateStyle: "medium",
 													timeStyle: "short",
 												})}
-											</span>
-										</span>
-										<button
-											type="button"
-											className="d-btn sm"
+											</>
+										}
+									>
+										<Btn
+											cls="d-btn sm"
 											aria-label={`Sign out ${x.device} on ${x.node}`}
 											onClick={() => revoke(x)}
 										>
 											Sign out
-										</button>
-									</li>
-								))}
-							</ul>
-						)}
+										</Btn>
+									</SetRow>
+								))
+							}
+						/>
 					</section>
 					<section className={SET_SEC} aria-labelledby="set-machines">
 						<h3 id="set-machines">Machines</h3>
@@ -414,28 +425,26 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 							pool on its own. No codes, no pairing.
 						</p>
 						<ul className="d-card d-set-card">
-							<li className="d-set-row">
-								<span className="d-set-label">In the pool</span>
+							<SetRow label="In the pool">
 								<span className="text-[var(--d-fg-2)]">
 									{h ? plural(h.machines, "machine") : "…"}
 								</span>
-							</li>
-							<li className="d-set-row">
-								<span className="d-set-label">Agents running</span>
+							</SetRow>
+							<SetRow label="Agents running">
 								<span className="text-[var(--d-fg-2)]">
 									{h ? plural(h.agents, "agent") : "…"}
 								</span>
-							</li>
-							<li className="d-set-row">
-								<span className="d-set-text">
-									<span className="d-set-label">Add a machine</span>
-									<span className="d-set-help">
+							</SetRow>
+							<SetRow
+								label="Add a machine"
+								help={
+									<>
 										On that machine, run{" "}
 										<code className="d-code">npx pulsar setup</code> and turn on
 										the agent mesh, then restart its agents.
-									</span>
-								</span>
-							</li>
+									</>
+								}
+							/>
 						</ul>
 					</section>
 					{(

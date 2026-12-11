@@ -1,12 +1,15 @@
-import { Loader2Icon, PlusIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { PlusIcon, SquarePenIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { launchable } from "../../../../src/harnesses/catalog.ts";
 import { errorText, ProveCancelled } from "../../api/client.ts";
 import type { AgentControlPolicy, AgentProfile } from "../../api/types.ts";
+import { Btn } from "../../components/ui/kit.tsx";
 import { showToast } from "../../lib/store.ts";
 import { controlApi } from "./api.ts";
 import {
+	BusyButton,
 	CTRL_CMD,
+	CTRL_EMPTY,
 	CTRL_FIELD_ROW,
 	CTRL_PROFILE_CARD,
 	CTRL_TOP,
@@ -319,24 +322,14 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 					})}
 				</div>
 				<div className="ds-row justify-end flex-wrap pt-1">
-					<button
-						type="button"
+					<BusyButton
 						className="ds-btn is-primary"
-						disabled={policy === null || savingPolicy || draftPolicy === policy}
+						busy={savingPolicy}
+						disabled={policy === null || draftPolicy === policy}
+						busyLabel="Saving…"
+						label="Save policy"
 						onClick={() => void savePolicy()}
-					>
-						{savingPolicy ? (
-							<>
-								<Loader2Icon
-									className="size-3.5 animate-spin"
-									aria-hidden="true"
-								/>
-								Saving…
-							</>
-						) : (
-							"Save policy"
-						)}
-					</button>
+					/>
 				</div>
 			</div>
 
@@ -351,9 +344,8 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 						</p>
 					</div>
 					{!editing && (
-						<button
-							type="button"
-							className="ds-btn is-sm"
+						<Btn
+							cls="ds-btn is-sm"
 							onClick={() => {
 								setFormError(null);
 								setEditing(emptyDraft());
@@ -361,7 +353,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 						>
 							<PlusIcon className="size-3.5" aria-hidden="true" />
 							New profile
-						</button>
+						</Btn>
 					)}
 				</div>
 
@@ -451,9 +443,8 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 							</p>
 						)}
 						<div className="ds-row justify-end flex-wrap pt-1">
-							<button
-								type="button"
-								className="ds-btn"
+							<Btn
+								cls="ds-btn"
 								disabled={savingProfile}
 								onClick={() => {
 									setEditing(null);
@@ -461,7 +452,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 								}}
 							>
 								Cancel
-							</button>
+							</Btn>
 							<button
 								type="submit"
 								className="ds-btn is-primary"
@@ -478,9 +469,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 						Loading profiles…
 					</p>
 				) : profiles.length === 0 && !editing ? (
-					<p className="ds-empty m-0 border border-dashed border-[var(--ds-border-strong)] rounded-xl">
-						No saved profiles yet.
-					</p>
+					<p className={CTRL_EMPTY}>No saved profiles yet.</p>
 				) : (
 					profiles.map((p) => (
 						<div key={p.id} className={CTRL_PROFILE_CARD}>
@@ -518,9 +507,8 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 									)}
 								</div>
 								<div className="ds-row justify-end flex-wrap pt-1">
-									<button
-										type="button"
-										className="ds-btn is-sm"
+									<Btn
+										cls="ds-btn is-sm"
 										aria-label={`Edit profile ${p.name}`}
 										onClick={() => {
 											setFormError(null);
@@ -529,17 +517,16 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 									>
 										<SquarePenIcon className="size-3.5" aria-hidden="true" />
 										Edit
-									</button>
-									<button
-										type="button"
-										className="ds-btn is-sm is-danger"
+									</Btn>
+									<Btn
+										cls="ds-btn is-sm is-danger"
 										aria-label={`Delete profile ${p.name}`}
 										disabled={deletingId === p.id}
 										onClick={() => void deleteProfile(p)}
 									>
 										<XIcon className="size-3.5" aria-hidden="true" />
 										{deletingId === p.id ? "Deleting…" : "Delete"}
-									</button>
+									</Btn>
 								</div>
 							</div>
 						</div>

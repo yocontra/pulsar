@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-	ArrowUpRightIcon,
 	ChevronDownIcon,
 	CloudIcon,
 	RefreshCwIcon,
@@ -13,8 +12,14 @@ import type {
 	HostedReport,
 } from "../../../../src/hosted/wire.ts";
 import { request } from "../../api/client.ts";
+import { Btn } from "../../components/ui/kit.tsx";
 import { queryClient } from "../../data/hooks.ts";
-import { HostedAction } from "./HostedAction.tsx";
+import {
+	HostedAction,
+	HostedNote,
+	NOTE_CLS,
+	OpenTaskLink,
+} from "./HostedAction.tsx";
 import { HostedReceipts } from "./HostedReceipts.tsx";
 import { HostedTaskDetail } from "./HostedTaskDetail.tsx";
 import { providers, taskUrl } from "./providers.ts";
@@ -86,12 +91,8 @@ function taskTone(status: string) {
 	return "neutral";
 }
 
-const SOURCE_STATUS: Record<Task["sources"][number]["state"], string> = {
-	reachable: "Current",
-	stale: "Last known",
-	offline: "Offline",
-	unavailable: "Unavailable",
-};
+const BADGE_CLS =
+	"px-[0.4rem] py-[0.15rem] rounded-[0.35rem] bg-(--ds-surface-2) text-(--ds-text-2) text-(length:--ds-text-caption) first-letter:uppercase";
 
 function TaskRow({
 	task,
@@ -143,17 +144,14 @@ function TaskRow({
 					<span className="flex flex-wrap gap-[0.3rem]">
 						{task.status && (
 							<span
-								className={`px-[0.4rem] py-[0.15rem] rounded-[0.35rem] bg-(--ds-surface-2) text-(--ds-text-2) text-(length:--ds-text-caption) first-letter:uppercase ${taskTone(task.status) === "active" ? "text-(--ds-busy-text)" : ""}`}
+								className={`${BADGE_CLS}${taskTone(task.status) === "active" ? " text-(--ds-busy-text)" : ""}`}
 								data-tone={taskTone(task.status)}
 							>
 								{taskStatus(task.status)}
 							</span>
 						)}
 						{!current && (
-							<span
-								className="px-[0.4rem] py-[0.15rem] rounded-[0.35rem] bg-(--ds-surface-2) text-(--ds-text-2) text-(length:--ds-text-caption) first-letter:uppercase"
-								data-tone="issue"
-							>
+							<span className={BADGE_CLS} data-tone="issue">
 								Last known
 							</span>
 						)}
@@ -180,7 +178,15 @@ function TaskRow({
 										<li key={s.machineId}>
 											{machines.get(s.machineId)?.name ?? s.machineId}{" "}
 											<span className="text-(--ds-text-2) text-(length:--ds-text-secondary)">
-												· {SOURCE_STATUS[s.state]}
+												·{" "}
+												{
+													{
+														reachable: "Current",
+														stale: "Last known",
+														offline: "Offline",
+														unavailable: "Unavailable",
+													}[s.state]
+												}
 											</span>
 										</li>
 									))}
@@ -188,17 +194,7 @@ function TaskRow({
 							</dd>
 						</div>
 					</dl>
-					{href && (
-						<a
-							className="hosted-button"
-							href={href}
-							target="_blank"
-							rel="noopener noreferrer"
-						>
-							Open in {providers[task.provider].name}
-							<ArrowUpRightIcon aria-hidden="true" />
-						</a>
-					)}
+					{href && <OpenTaskLink href={href} provider={task.provider} />}
 					{hasOpened && (
 						<HostedTaskDetail
 							provider={task.provider}
@@ -348,9 +344,8 @@ export function HostedView() {
 						</option>
 					))}
 				</select>
-				<button
-					className="hosted-button"
-					type="button"
+				<Btn
+					cls="hosted-button"
 					onClick={() => {
 						forceRefresh.current = true;
 						refresh();
@@ -363,27 +358,16 @@ export function HostedView() {
 				>
 					<RefreshCwIcon aria-hidden="true" />{" "}
 					{query.isFetching ? "Refreshing…" : "Refresh"}
-				</button>
+				</Btn>
 			</div>
 			<HostedReceipts />
-			{query.isPending && (
-				<p
-					className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
-					role="status"
-				>
-					Loading hosted agents…
-				</p>
-			)}
+			{query.isPending && <HostedNote>Loading hosted agents…</HostedNote>}
 			{query.isError && (
-				<p
-					className="m-0 p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)"
-					data-tone="issue"
-					role="status"
-				>
+				<HostedNote tone="issue">
 					{report
 						? "Could not refresh hosted agents. Showing the last results. Task actions are paused until a refresh succeeds."
 						: "Could not load hosted agents. Use Refresh to try again."}
-				</p>
+				</HostedNote>
 			)}
 			{report &&
 				providerIds.map((provider) => {
@@ -460,7 +444,7 @@ export function HostedView() {
 								))}
 							</ul>
 							{!matching.size && (
-								<p className="p-[0.55rem] rounded-[0.45rem] text-(--ds-text-2) bg-(--ds-surface-2)">
+								<p className={NOTE_CLS}>
 									{items.length
 										? "No tasks match your search."
 										: available.length
@@ -480,16 +464,15 @@ export function HostedView() {
 									if (!machine || !cursor) return null;
 									return (
 										<div key={key}>
-											<button
-												type="button"
-												className="hosted-button"
+											<Btn
+												cls="hosted-button"
 												disabled={!!loading}
 												onClick={() => void older(source, cursor)}
 											>
 												{loading === key
 													? "Loading…"
 													: `Load older tasks from ${machine.name}`}
-											</button>
+											</Btn>
 											{pageError === key && (
 												<p role="status">
 													Could not load older tasks. Try again.

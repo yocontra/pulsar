@@ -1,5 +1,6 @@
 import { useContext, useState } from "react";
 import type { ChangedFile, ChangesMode } from "../api/types.ts";
+import { Btn, BusyBox, Msg } from "../components/ui/kit.tsx";
 import { useSubagent } from "../data/index.ts";
 import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
@@ -77,30 +78,23 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 				<HistoryNav id={id} next={s?.available ? s.nextCursor : undefined} />
 			)}
 			{!s && q.isError && (
-				<p className="cv-empty" role="alert">
-					{q.errorText}
-				</p>
+				<Msg cls="cv-empty" role="alert" text={q.errorText} />
 			)}
-			{!s && !q.isError && (
-				<div className="cv-loading" aria-busy="true">
-					<span className="ds-sr">Loading changes</span>
-				</div>
-			)}
-			{s && !s.available && (
-				<p className="cv-empty" role="status">
-					{unavailableText(s)}
-				</p>
-			)}
+			{!s && !q.isError && <BusyBox cls="cv-loading" label="Loading changes" />}
+			{s && !s.available && <Msg cls="cv-empty" text={unavailableText(s)} />}
 			{s?.available && s.total === 0 && (
-				<p className="cv-empty" role="status">
-					{id.includes("/sub:")
-						? cursor || s.nextCursor
-							? "No recorded edits in this part of the history."
-							: "No recorded edits."
-						: mode === "base" && s.base
-							? `No changes on ${s.branch ?? "this branch"} since ${s.base.ref}`
-							: `No changes in ${s.branch ?? "this worktree"}`}
-				</p>
+				<Msg
+					cls="cv-empty"
+					text={
+						id.includes("/sub:")
+							? cursor || s.nextCursor
+								? "No recorded edits in this part of the history."
+								: "No recorded edits."
+							: mode === "base" && s.base
+								? `No changes on ${s.branch ?? "this branch"} since ${s.base.ref}`
+								: `No changes in ${s.branch ?? "this worktree"}`
+					}
+				/>
 			)}
 			{s?.available && s.files.length > 0 && (
 				<>
@@ -144,29 +138,23 @@ function FilePage({
 	const cursor = useContext(ChangesCursor);
 	const review = useFileReview(id, mode, cursor);
 	if (!s && q.isError)
-		return (
-			<p className="cv-empty" role="alert">
-				{q.errorText}
-			</p>
-		);
-	if (!s)
-		return (
-			<div className="cv-loading" aria-busy="true">
-				<span className="ds-sr">Loading diff</span>
-			</div>
-		);
+		return <Msg cls="cv-empty" role="alert" text={q.errorText} />;
+	if (!s) return <BusyBox cls="cv-loading" label="Loading diff" />;
 	if (!file)
 		return (
-			<p className="cv-empty" role="status">
-				{cursor
-					? "This file has no recorded edits in this part of the history."
-					: "This file has no changes any more."}
-			</p>
+			<Msg
+				cls="cv-empty"
+				text={
+					cursor
+						? "This file has no recorded edits in this part of the history."
+						: "This file has no changes any more."
+				}
+			/>
 		);
-	const others = s.files
-		.slice(s.files.indexOf(file) + 1)
-		.concat(s.files.slice(0, s.files.indexOf(file)));
-	const next = others.find((f) => !review.reviewed(f));
+	const idx = s.files.indexOf(file);
+	const next = [...s.files.slice(idx + 1), ...s.files.slice(0, idx)].find(
+		(f) => !review.reviewed(f),
+	);
 	return (
 		<div className="cv-phone cv-phone-file">
 			<h2 className="cv-section-head">
@@ -181,22 +169,22 @@ function FilePage({
 				<Counts file={file} />
 			</h2>
 			<div className="flex flex-wrap gap-2 px-3 pb-2 [&_button]:border [&_button]:border-border [&_button]:rounded-lg [&_button]:px-3 [&_button]:py-1.5 [&_button]:bg-card [&_button]:text-foreground">
-				<button
-					type="button"
+				<Btn
+					cls=""
 					aria-pressed={review.reviewed(file)}
 					onClick={() => review.toggle(file)}
 				>
 					{review.reviewed(file) ? "Reviewed" : "Mark reviewed"}
-				</button>
+				</Btn>
 				{next && (
-					<button
-						type="button"
+					<Btn
+						cls=""
 						onClick={() =>
 							navigate({ view: "changes", id, file: next.path, mode, cursor })
 						}
 					>
 						Next unreviewed file
-					</button>
+					</Btn>
 				)}
 			</div>
 			<FileDiff agentId={id} mode={mode} file={file} layout="unified" />
@@ -242,9 +230,10 @@ function ChangesPageImpl({
 						child.isPending ? (
 							<span className="cv-loading" aria-busy="true" />
 						) : (
-							<p className="cv-empty" role="status">
-								Recorded edits are unavailable for this subagent.
-							</p>
+							<Msg
+								cls="cv-empty"
+								text="Recorded edits are unavailable for this subagent."
+							/>
 						)
 					) : file ? (
 						<>

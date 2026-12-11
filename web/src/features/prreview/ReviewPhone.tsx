@@ -1,7 +1,7 @@
 import { Button } from "konsta/react";
 import { useState } from "react";
 import type { AgentRow, GitPrReview } from "../../api/types.ts";
-import { Counts, FileList, StatusMark } from "../../changes/FileList.tsx";
+import { FileList } from "../../changes/FileList.tsx";
 import { splitPath } from "../../changes/model.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
@@ -22,6 +22,7 @@ import {
 	EMPTY_REVIEW_DRAFT,
 	FileReview,
 	noPrText,
+	PrFileHead,
 	PrHead,
 	REVIEW_TAB_LABEL,
 	REVIEW_TABS,
@@ -36,7 +37,7 @@ import "../../changes/changes.css";
 import "../git/git.css";
 import "./prreview.css";
 
-function openFile(id: string, target: ReviewTarget, replace = false) {
+const openFile = (id: string, target: ReviewTarget, replace = false) =>
 	navigate(
 		{
 			view: "page",
@@ -49,7 +50,6 @@ function openFile(id: string, target: ReviewTarget, replace = false) {
 		},
 		{ replace },
 	);
-}
 
 function ReviewSheet({
 	agent,
@@ -135,7 +135,7 @@ function Overview({
 			>
 				{tab === "summary" && <Summary r={r} onFiles={() => setTab("files")} />}
 				{tab === "files" &&
-					(r.files.length === 0 ? (
+					(!r.files.length ? (
 						<p className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]">
 							{r.message ?? "No files changed."}
 						</p>
@@ -197,17 +197,7 @@ function FilePage({
 	return (
 		<div className="prv-phone prv-phone-file">
 			<h2 className="cv-section-head">
-				<StatusMark file={asChanged(f)} />
-				<span className="cv-name">
-					{f.oldPath ? (
-						<span className="cv-dir">from {f.oldPath}</span>
-					) : (
-						<span className="cv-dir">
-							{splitPath(path).dir.replace(/\/$/, "")}
-						</span>
-					)}
-				</span>
-				<Counts file={asChanged(f)} />
+				<PrFileHead f={f} />
 			</h2>
 			<ReviewNavigation
 				r={r}
@@ -238,12 +228,6 @@ function ReviewPhoneImpl({ arg, params }: PageProps) {
 			: "summary",
 	);
 	const [sheet, setSheet] = useState(false);
-	const route = {
-		view: "page" as const,
-		name: "pr",
-		arg,
-		params,
-	};
 	const ready = !!agent && !!r?.pr;
 	return (
 		<>
@@ -256,7 +240,7 @@ function ReviewPhoneImpl({ arg, params }: PageProps) {
 							: "Pull request"
 				}
 				subtitle={agent?.name}
-				route={route}
+				route={{ view: "page" as const, name: "pr", arg, params }}
 				large={false}
 				className="p-kit"
 				testId="pr-page"

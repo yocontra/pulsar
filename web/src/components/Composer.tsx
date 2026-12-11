@@ -35,35 +35,6 @@ import {
 	PromptInputTextarea,
 	PromptInputTools,
 } from "./ai-elements/prompt-input.tsx";
-import { Kbd, withKeys } from "./ui/kbd.tsx";
-
-export type Target =
-	| { kind: "agent"; agent: AgentRow }
-	| { kind: "selector"; selector: string; label: string }
-	| {
-			kind: "ids";
-			ids: string[];
-			label: string;
-			workspaceAgent?: string;
-			forwardAttachmentParent?: string;
-			commandAgent?: Pick<
-				AgentRow,
-				"id" | "name" | "harness" | "model" | "status"
-			> & { controlsRevision?: string };
-	  };
-
-function targetKey(t: Target): string {
-	if (t.kind === "agent") return `agent:${t.agent.id}`;
-	if (t.kind === "ids") return `ids:${t.ids.join(",")}`;
-	return `selector:${t.selector}`;
-}
-
-export function targetRequest(t: Target): Pick<SendRequest, "to" | "ids"> {
-	if (t.kind === "agent") return { ids: [t.agent.id] };
-	if (t.kind === "ids") return { ids: t.ids };
-	return { to: t.selector };
-}
-
 import {
 	ConfirmDialog,
 	confirmTier,
@@ -82,6 +53,35 @@ import {
 	PriorityPicker,
 } from "./composer/PriorityPicker.tsx";
 import { Receipts } from "./composer/Receipts.tsx";
+import { Kbd, withKeys } from "./ui/kbd.tsx";
+
+export type Target =
+	| { kind: "agent"; agent: AgentRow }
+	| { kind: "selector"; selector: string; label: string }
+	| {
+			kind: "ids";
+			ids: string[];
+			label: string;
+			workspaceAgent?: string;
+			forwardAttachmentParent?: string;
+			commandAgent?: Pick<
+				AgentRow,
+				"id" | "name" | "harness" | "model" | "status"
+			> & { controlsRevision?: string };
+	  };
+
+const targetKey = (t: Target) =>
+	t.kind === "agent"
+		? `agent:${t.agent.id}`
+		: t.kind === "ids"
+			? `ids:${t.ids.join(",")}`
+			: `selector:${t.selector}`;
+export const targetRequest = (t: Target): Pick<SendRequest, "to" | "ids"> =>
+	t.kind === "agent"
+		? { ids: [t.agent.id] }
+		: t.kind === "ids"
+			? { ids: t.ids }
+			: { to: t.selector };
 
 interface ComposerProps {
 	target: Target;
@@ -98,6 +98,12 @@ interface ComposerProps {
 	busySteer?: boolean;
 	bubbleReceipts?: boolean;
 	header?: ReactNode;
+}
+
+function clearField(field: HTMLTextAreaElement | null) {
+	if (!field) return;
+	field.value = "";
+	field.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 function ComposerImpl({
@@ -157,6 +163,7 @@ function ComposerImpl({
 	const targetSelector = target.kind === "selector" ? target.selector : null;
 	const prevResetKey = useRef(key);
 	const active = useRef<ComposerDraft | null>(null);
+
 	useEffect(() => {
 		if (prevResetKey.current !== key) {
 			prevResetKey.current = key;
@@ -170,6 +177,7 @@ function ComposerImpl({
 		setRan(null);
 		setPriority(defaultPriority);
 	}, [key]);
+
 	useEffect(() => {
 		const field = ta.current;
 		if (!field) return;
@@ -185,10 +193,9 @@ function ComposerImpl({
 			persistent: target.kind !== "selector",
 			accept: (revision: string) => {
 				if (draft.checkpoint().revision !== revision) return;
-				field.value = "";
 				draft.text = "";
 				draft.clear();
-				field.dispatchEvent(new Event("input", { bubbles: true }));
+				clearField(field);
 			},
 		};
 		active.current = draft;
@@ -251,17 +258,13 @@ function ComposerImpl({
 		if (!again && draft.checkpoint().revision !== revision) {
 			setPhase("idle");
 			setDry(null);
-			setError("The draft changed. Check the recipients again.");
-			return;
+			return setError("The draft changed. Check the recipients again.");
 		}
 		setPhase("sending");
 		setError(null);
 		setFailed(null);
 		const request = again ?? { ...base(), resolveToken: token };
-		const req = {
-			...request,
-			clientId: request.clientId ?? newClientId(),
-		};
+		const req = { ...request, clientId: request.clientId ?? newClientId() };
 		const p = sendMessage({
 			req,
 			settledDraft: () => accept(revision),
@@ -269,16 +272,13 @@ function ComposerImpl({
 		});
 		const shown = localSend(localId(req.clientId!)) !== null;
 		if (shown && active.current === draft) {
-			const field = ta.current;
-			if (field && draft.checkpoint().revision === revision) {
-				field.value = "";
+			if (ta.current && draft.checkpoint().revision === revision) {
 				draft.detach();
 				draft.clear();
-				field.dispatchEvent(new Event("input", { bubbles: true }));
+				clearField(ta.current);
 			}
 			setPhase("idle");
 		}
-
 		const restore = () => {
 			const open = openComposers.get(key);
 			const current = open?.draft ?? draft;
@@ -295,8 +295,7 @@ function ComposerImpl({
 			if (r.drift || r.reconfirm) {
 				setDry(r);
 				setDrift(true);
-				setPhase("confirm");
-				return;
+				return setPhase("confirm");
 			}
 			setPhase("idle");
 			setDry(null);
@@ -304,10 +303,7 @@ function ComposerImpl({
 			setLast({ id: r.messageId!, req, total: r.total });
 			onSent?.(r, req);
 		} catch (err) {
-			if (err instanceof ProveCancelled && shown) {
-				restore();
-				return;
-			}
+			if (err instanceof ProveCancelled && shown) return restore();
 			if (active.current !== draft || pending.current !== attempt) return;
 			setPhase("idle");
 			if (err instanceof ProveCancelled || shown) return;
@@ -329,16 +325,14 @@ function ComposerImpl({
 			if (r.result === "ok" && fromDraft) accept(revision);
 			if (active.current !== draft) return;
 			setPhase("idle");
-			if (r.result === "ok") {
-				setRan({ command: line.split(" ")[0]!, detail: r.detail });
-				return;
-			}
+			if (r.result === "ok")
+				return setRan({ command: line.split(" ")[0]!, detail: r.detail });
 			setError(`${line.split(" ")[0]} didn't run: ${r.detail ?? r.result}`);
 		} catch (err) {
 			if (active.current !== draft) return;
 			setPhase("idle");
-			if (err instanceof ProveCancelled) return;
-			setError(err instanceof ApiError ? err.message : "Couldn't run it");
+			if (!(err instanceof ProveCancelled))
+				setError(err instanceof ApiError ? err.message : "Couldn't run it");
 		}
 	};
 
@@ -368,8 +362,13 @@ function ComposerImpl({
 	const sendLabel = queueMessage ? "Queue message" : "Send";
 
 	const start = async (text: string) => {
-		if (!text.trim() && !draft.ready().length) return;
-		if (draft.blocked() || phase !== "idle" || !ta.current) return;
+		if (
+			(!text.trim() && !draft.ready().length) ||
+			draft.blocked() ||
+			phase !== "idle" ||
+			!ta.current
+		)
+			return;
 		const line =
 			commandAgent && !draft.asText.value && !draft.files.value.length
 				? commandLine(text)
@@ -383,12 +382,10 @@ function ComposerImpl({
 			(target.kind !== "ids" ||
 				!target.forwardAttachmentParent ||
 				files.some((file) => !file.forwardRef))
-		) {
-			setError(
+		)
+			return setError(
 				"Remove the attachments or wait for forwarding to become available.",
 			);
-			return;
-		}
 		pending.current = {
 			body: viaParent ? text.trim() : draft.body(text),
 			...(viaParent
@@ -429,26 +426,18 @@ function ComposerImpl({
 		});
 	};
 
-	const cancel = () => {
-		setPhase("idle");
-		setDry(null);
-	};
-
 	const pendingSubmit = phase === "checking" || phase === "sending";
-
 	const slot: ComposerSlotProps = {
 		viaParent,
 		runCommand: (line) => void runSlash(line, false),
 		target,
 		compact,
-		busy: phase === "checking" || phase === "sending",
+		busy: pendingSubmit,
 		hasText,
 		textarea: ta,
 		draft,
 	};
 	const blocked = draft.blocked();
-	const canSend =
-		(hasText || draft.ready().length > 0) && !blocked && phase === "idle";
 	const stopMode = showsStop(
 		target.kind === "agent" ? target.agent : null,
 		hasText,
@@ -458,22 +447,11 @@ function ComposerImpl({
 		target.kind === "agent" && target.agent.status === "busy"
 			? target.agent
 			: null;
-	const steer = busySteer ?? busyRecipient?.capabilities?.steer;
-	const choices = choicesFor(steer);
+	const choices = choicesFor(busySteer ?? busyRecipient?.capabilities?.steer);
 	const showTiming =
 		busySteer === true ||
 		(!!busyRecipient &&
 			(busyRecipient.capabilities?.steer ?? busyRecipient.reach === "push"));
-	const clearDeepLinkDraft = () => {
-		setDeepLinkNotice(false);
-		const field = ta.current;
-		if (field) {
-			field.value = "";
-			field.dispatchEvent(new Event("input", { bubbles: true }));
-		}
-		draft.text = "";
-		draft.clear();
-	};
 
 	const submitBtn = !stopMode && (
 		<PromptInputSubmit
@@ -483,7 +461,9 @@ function ComposerImpl({
 			title={
 				blocked ?? (compact ? sendLabel : withKeys(sendLabel, ["mod", "enter"]))
 			}
-			disabled={!canSend}
+			disabled={
+				!((hasText || draft.ready().length > 0) && !blocked && phase === "idle")
+			}
 		>
 			{!pendingSubmit ? (
 				<ArrowUpIcon
@@ -512,7 +492,12 @@ function ComposerImpl({
 			{header}
 			{deepLinkNotice && (
 				<DeepLinkBanner
-					onClear={clearDeepLinkDraft}
+					onClear={() => {
+						setDeepLinkNotice(false);
+						clearField(ta.current);
+						draft.text = "";
+						draft.clear();
+					}}
 					onDismiss={() => setDeepLinkNotice(false)}
 				/>
 			)}
@@ -587,7 +572,7 @@ function ComposerImpl({
 					</PromptInputFooter>
 				</PromptInput>
 			)}
-			{phase !== "idle" && phase !== "confirm" && (
+			{pendingSubmit && (
 				<p className="muted small" role="status">
 					{phase === "checking" ? "Checking recipients…" : "Sending…"}
 				</p>
@@ -600,8 +585,8 @@ function ComposerImpl({
 					{ran.detail || (
 						<>
 							Ran <code>{ran.command}</code> in{" "}
-							{target.kind === "agent" ? target.agent.name : "the agent"}
-							{"'"}s session
+							{target.kind === "agent" ? target.agent.name : "the agent"}'s
+							session
 						</>
 					)}
 				</p>
@@ -615,7 +600,10 @@ function ComposerImpl({
 					dry={dry}
 					drift={drift}
 					everyone={everyone}
-					onCancel={cancel}
+					onCancel={() => {
+						setPhase("idle");
+						setDry(null);
+					}}
 					onConfirm={() => doSend(dry?.resolveToken)}
 				/>
 			)}

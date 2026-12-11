@@ -246,23 +246,18 @@ function RespondView(p: BodyProps & { tool: PulsarTool }) {
 	);
 }
 
-function respondNote(
+const respondNote = (
 	s: ReturnType<typeof respondState>,
 	input: Record<string, unknown>,
-): string {
-	switch (s) {
-		case "working":
-			return "The sender sees it's being worked on.";
-		case "done":
-			return "The sender sees it's done.";
-		case "declined":
-			return input.retry === true
+): string =>
+	({
+		working: "The sender sees it's being worked on.",
+		done: "The sender sees it's done.",
+		declined:
+			input.retry === true
 				? "The sender sees it was declined for now and can ask again later."
-				: "The sender sees it was declined.";
-		default:
-			return "";
-	}
-}
+				: "The sender sees it was declined.",
+	})[s as "working" | "done" | "declined"] ?? "";
 
 function MessageList({ messages }: { messages: PulsarMessage[] }) {
 	return (
@@ -400,30 +395,24 @@ function IdentityView(p: BodyProps & { tool: PulsarTool }) {
 	);
 }
 
-function View(p: BodyProps & { tool: PulsarTool }) {
-	switch (p.tool) {
-		case "send":
-		case "ask":
-			return <SendView {...p} />;
-		case "respond":
-		case "reply":
-		case "ack":
-		case "done":
-		case "nack":
-			return <RespondView {...p} />;
-		case "wait":
-			return <WaitView {...p} />;
-		case "list_agents":
-		case "who":
-			return <AgentsView {...p} />;
-		case "inbox":
-		case "history":
-			return <InboxView {...p} />;
-		case "set_identity":
-		case "whoami":
-			return <IdentityView {...p} />;
-	}
-}
+const VIEWS: Partial<
+	Record<PulsarTool, React.FC<BodyProps & { tool: PulsarTool }>>
+> = {
+	send: SendView,
+	ask: SendView,
+	respond: RespondView,
+	reply: RespondView,
+	ack: RespondView,
+	done: RespondView,
+	nack: RespondView,
+	wait: WaitView,
+	list_agents: AgentsView,
+	who: AgentsView,
+	inbox: InboxView,
+	history: InboxView,
+	set_identity: IdentityView,
+	whoami: IdentityView,
+};
 
 export default function PulsarBody(p: BodyProps) {
 	const tool = pulsarTool(p.name);
@@ -435,14 +424,19 @@ export default function PulsarBody(p: BodyProps) {
 			{p.detail?.denied || p.detail?.interrupted ? (
 				<StateNote {...p} />
 			) : (
-				<>
-					<View {...p} tool={tool} />
-					{failed && p.output.trim() && (
-						<p className="ds-pulsar-error" role="alert">
-							{errorMessage(p.output)}
-						</p>
-					)}
-				</>
+				(() => {
+					const View = VIEWS[tool];
+					return (
+						<>
+							{View && <View {...p} tool={tool} />}
+							{failed && p.output.trim() && (
+								<p className="ds-pulsar-error" role="alert">
+									{errorMessage(p.output)}
+								</p>
+							)}
+						</>
+					);
+				})()
 			)}
 			<button
 				type="button"

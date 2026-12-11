@@ -11,6 +11,7 @@ import { request } from "../../api/client.ts";
 import type { AttentionItem, CatchUpItem } from "../../api/types.ts";
 import { attentionAction } from "../../approval/attention.ts";
 import { openAttention } from "../../approval/focus.ts";
+import { Btn } from "../../components/ui/kit.tsx";
 import { useLive } from "../../data/hooks.ts";
 import { AgentAvatar } from "../../ds/index.ts";
 import { age, num } from "../../lib/format.ts";
@@ -25,12 +26,16 @@ import {
 } from "./navigation.ts";
 import { TurnReview } from "./TurnReview.tsx";
 
-const PAGE =
+export const CATCHUP_PAGE =
 	"d-page max-w-[900px] px-9 pt-7 pb-14 min-w-0 [overflow-wrap:anywhere] in-[[data-platform=phone]]:px-4 in-[[data-platform=phone]]:pt-3.5 in-[[data-platform=phone]]:pb-10 in-[ion-content]:px-4 in-[ion-content]:pt-3.5 in-[ion-content]:pb-10 [&_.ds-turnchg]:max-w-full [&_.ds-turnchg]:my-3";
 const CHIP =
 	"inline-flex items-center gap-1.5 h-[26px] px-2.5 border border-[var(--d-line,var(--ds-border))] rounded-full bg-[var(--d-raised,var(--ds-surface))] text-[var(--ds-text-2)] font-inherit text-[12px] font-[550] cursor-pointer hover:text-foreground hover:border-[var(--d-line-strong,var(--ds-border-strong))]";
 const CHIP_ON =
 	"bg-[var(--ds-primary-soft)] border-[color-mix(in_srgb,var(--ds-primary)_34%,transparent)] text-[var(--ds-link)]";
+const COUNT_PILL =
+	"inline-flex items-center justify-center flex-none whitespace-nowrap min-w-5 h-5 px-[7px] rounded-full bg-[var(--ds-surface-2)] border border-[var(--d-line,var(--ds-border))] text-[var(--ds-text-2)] font-mono text-[11px] font-semibold ds-num";
+const EMPTY_BOX =
+	"flex flex-col items-center text-center gap-1.5 px-6 py-9 border border-[var(--d-line,var(--ds-border))] rounded-[14px] bg-[var(--d-raised,var(--ds-surface))]";
 
 type FilterMode = "all" | "diffs" | "failed";
 
@@ -177,12 +182,20 @@ export const Feed = observer(function Feed({
 		(a, b) => b[1].length - a[1].length,
 	);
 	const topProjects = sortedProjects.slice(0, 5);
-	const hasMoreProjects = sortedProjects.length > topProjects.length;
 	const requestCount = data?.requests.length ?? 0;
 	const visibleRequests = data?.requests.slice(0, 2) ?? [];
+	const rememberFrom = (e: React.MouseEvent<HTMLElement>) => {
+		const row = e.currentTarget.closest("li");
+		if (row) remember(row);
+	};
+	const modes = [
+		["all", "All", allItems.length],
+		...(diffCount > 0 ? [["diffs", "With diffs", diffCount] as const] : []),
+		...(failedCount > 0 ? [["failed", "Failed", failedCount] as const] : []),
+	] as [FilterMode, string, number][];
 
 	return (
-		<section ref={root} className={PAGE}>
+		<section ref={root} className={CATCHUP_PAGE}>
 			{showHeader && (
 				<header className="d-page-head d-deck-hero mb-5">
 					<div className="d-deck-hero-id">
@@ -214,16 +227,14 @@ export const Feed = observer(function Feed({
 						{retryItem
 							? "Couldn’t save your read position."
 							: "Couldn’t load updates."}{" "}
-						<button
-							type="button"
-							className="link"
-							onClick={() => {
-								if (retryItem) void mark(retryItem);
-								else void query.refetch();
-							}}
+						<Btn
+							cls="link"
+							onClick={() =>
+								retryItem ? void mark(retryItem) : void query.refetch()
+							}
 						>
 							Retry
-						</button>
+						</Btn>
 					</span>
 				</div>
 			)}
@@ -242,29 +253,24 @@ export const Feed = observer(function Feed({
 								<div className="inline-flex items-center gap-2 min-w-0">
 									<span className="d-head-dot is-needs" aria-hidden="true" />
 									<h2 className="m-0">Needs you</h2>
-									<span className="inline-flex items-center justify-center flex-none whitespace-nowrap min-w-5 h-5 px-[7px] rounded-full bg-[var(--ds-surface-2)] border border-[var(--d-line,var(--ds-border))] text-[var(--ds-text-2)] font-mono text-[11px] font-semibold ds-num">
+									<span className={COUNT_PILL}>
 										{num(data.requests.length)}
 									</span>
 								</div>
 								{data.requests.length > visibleRequests.length && (
-									<button
-										type="button"
-										className="d-btn sm ghost ml-auto flex-none"
+									<Btn
+										cls="d-btn sm ghost ml-auto flex-none"
 										onClick={() => navigate({ view: "needs" })}
 									>
 										View all {num(data.requests.length)}
 										<ChevronRightIcon aria-hidden="true" />
-									</button>
+									</Btn>
 								)}
 							</div>
 							<ul className="d-card">
 								{visibleRequests.map((r) => (
 									<li key={r.id}>
-										<button
-											className="d-card-row"
-											type="button"
-											onClick={() => void openAttention(r)}
-										>
+										<Btn cls="d-card-row" onClick={() => void openAttention(r)}>
 											<AgentAvatar harness={r.agent.harness} size="list" />
 											<span className="d-card-text">
 												<span className="d-card-title">{r.title}</span>
@@ -273,7 +279,7 @@ export const Feed = observer(function Feed({
 												</span>
 											</span>
 											<span className="d-btn sm">{attentionAction(r)}</span>
-										</button>
+										</Btn>
 									</li>
 								))}
 							</ul>
@@ -286,13 +292,10 @@ export const Feed = observer(function Feed({
 								<div className="inline-flex items-center gap-2 min-w-0">
 									<span className="d-head-dot is-clear" aria-hidden="true" />
 									<h2 className="m-0">Unread results</h2>
-									<span className="inline-flex items-center justify-center flex-none whitespace-nowrap min-w-5 h-5 px-[7px] rounded-full bg-[var(--ds-surface-2)] border border-[var(--d-line,var(--ds-border))] text-[var(--ds-text-2)] font-mono text-[11px] font-semibold ds-num">
-										{num(data.items.length)}
-									</span>
+									<span className={COUNT_PILL}>{num(data.items.length)}</span>
 								</div>
-								<button
-									type="button"
-									className="d-btn sm ghost ml-auto flex-none"
+								<Btn
+									cls="d-btn sm ghost ml-auto flex-none"
 									disabled={bulkBusy || filteredItems.length === 0}
 									onClick={() => void markBatch(filteredItems)}
 								>
@@ -300,7 +303,7 @@ export const Feed = observer(function Feed({
 									{activeProject || activeMode !== "all"
 										? `Mark ${num(filteredItems.length)} shown read`
 										: "Mark all read"}
-								</button>
+								</Btn>
 							</div>
 
 							{(diffCount > 0 || failedCount > 0 || allGroups.size > 1) && (
@@ -311,31 +314,16 @@ export const Feed = observer(function Feed({
 											role="group"
 											aria-label="Filter turns"
 										>
-											<button
-												type="button"
-												aria-pressed={activeMode === "all"}
-												onClick={() => setFilterMode("all")}
-											>
-												All ({num(allItems.length)})
-											</button>
-											{diffCount > 0 && (
-												<button
-													type="button"
-													aria-pressed={activeMode === "diffs"}
-													onClick={() => setFilterMode("diffs")}
+											{modes.map(([mode, label, count]) => (
+												<Btn
+													key={mode}
+													cls=""
+													aria-pressed={activeMode === mode}
+													onClick={() => setFilterMode(mode)}
 												>
-													With diffs ({num(diffCount)})
-												</button>
-											)}
-											{failedCount > 0 && (
-												<button
-													type="button"
-													aria-pressed={activeMode === "failed"}
-													onClick={() => setFilterMode("failed")}
-												>
-													Failed ({num(failedCount)})
-												</button>
-											)}
+													{label} ({num(count)})
+												</Btn>
+											))}
 										</div>
 									)}
 
@@ -345,18 +333,16 @@ export const Feed = observer(function Feed({
 											role="group"
 											aria-label="Filter by project"
 										>
-											<button
-												type="button"
-												className={`${CHIP}${activeProject === null ? ` ${CHIP_ON}` : ""}`}
+											<Btn
+												cls={`${CHIP}${activeProject === null ? ` ${CHIP_ON}` : ""}`}
 												onClick={() => setProjectFilter(null)}
 											>
 												All projects
-											</button>
+											</Btn>
 											{topProjects.map(([project, items]) => (
-												<button
+												<Btn
 													key={project}
-													type="button"
-													className={`${CHIP}${activeProject === project ? ` ${CHIP_ON}` : ""}`}
+													cls={`${CHIP}${activeProject === project ? ` ${CHIP_ON}` : ""}`}
 													onClick={() =>
 														setProjectFilter(
 															activeProject === project ? null : project,
@@ -367,9 +353,9 @@ export const Feed = observer(function Feed({
 													<span className="text-[var(--ds-text-3)] font-mono text-[11px]">
 														{num(items.length)}
 													</span>
-												</button>
+												</Btn>
 											))}
-											{hasMoreProjects && (
+											{sortedProjects.length > topProjects.length && (
 												<select
 													className="h-[26px] max-w-[180px] px-2 border border-[var(--d-line,var(--ds-border))] rounded-full bg-[var(--d-raised,var(--ds-surface))] text-[var(--ds-text-2)] text-[12px] font-[550] cursor-pointer"
 													aria-label="Choose project"
@@ -394,23 +380,22 @@ export const Feed = observer(function Feed({
 							)}
 
 							{visibleGroups.length === 0 ? (
-								<div className="flex flex-col items-center text-center gap-1.5 px-6 py-9 border border-[var(--d-line,var(--ds-border))] rounded-[14px] bg-[var(--d-raised,var(--ds-surface))]">
+								<div className={EMPTY_BOX}>
 									<p className="m-0 text-[15px] font-[650] text-[var(--ds-text)]">
 										No matching turns
 									</p>
 									<p className="mt-0 mb-1.5 text-[13.5px] text-[var(--ds-text-2)]">
 										No unread turns match this filter.
 									</p>
-									<button
-										type="button"
-										className="d-btn sm"
+									<Btn
+										cls="d-btn sm"
 										onClick={() => {
 											setFilterMode("all");
 											setProjectFilter(null);
 										}}
 									>
 										Reset filters
-									</button>
+									</Btn>
 								</div>
 							) : (
 								visibleGroups.map(([project, items]) => (
@@ -423,18 +408,15 @@ export const Feed = observer(function Feed({
 											<h3 className="m-0 text-[var(--ds-text)] text-[13.5px] font-semibold">
 												{project}
 											</h3>
-											<span className="inline-flex items-center justify-center flex-none whitespace-nowrap min-w-5 h-5 px-[7px] rounded-full bg-[var(--ds-surface-2)] border border-[var(--d-line,var(--ds-border))] text-[var(--ds-text-2)] font-mono text-[11px] font-semibold ds-num">
-												{num(items.length)}
-											</span>
+											<span className={COUNT_PILL}>{num(items.length)}</span>
 											{items.length > 1 && (
-												<button
-													type="button"
-													className="d-btn sm ghost ml-auto"
+												<Btn
+													cls="d-btn sm ghost ml-auto"
 													disabled={bulkBusy}
 													onClick={() => void markBatch(items)}
 												>
 													Clear project
-												</button>
+												</Btn>
 											)}
 										</div>
 										<ul className="d-card">
@@ -445,12 +427,10 @@ export const Feed = observer(function Feed({
 													data-conversation={item.id}
 													data-result={item.at}
 												>
-													<button
-														type="button"
-														className="d-card-row px-4 py-3"
+													<Btn
+														cls="d-card-row px-4 py-3"
 														onClick={(e) => {
-															const row = e.currentTarget.closest("li");
-															if (row) remember(row);
+															rememberFrom(e);
 															openResult(item);
 														}}
 													>
@@ -485,28 +465,25 @@ export const Feed = observer(function Feed({
 																{item.text}
 															</p>
 														</div>
-													</button>
+													</Btn>
 													<div className="catch-up-actions flex flex-wrap items-center gap-2 px-4 pt-2 pb-2.5 border-t border-[color-mix(in_srgb,var(--d-line,var(--ds-border))_65%,transparent)]">
-														<button
-															type="button"
-															className={`d-btn sm${item.files > 0 ? " border-[color-mix(in_srgb,var(--ds-primary)_30%,transparent)] bg-[var(--ds-primary-soft)] text-[var(--ds-link)]" : ""}`}
+														<Btn
+															cls={`d-btn sm${item.files > 0 ? " border-[color-mix(in_srgb,var(--ds-primary)_30%,transparent)] bg-[var(--ds-primary-soft)] text-[var(--ds-link)]" : ""}`}
 															onClick={(e) => {
-																const row = e.currentTarget.closest("li");
-																if (row) remember(row);
+																rememberFrom(e);
 																openReview(item);
 															}}
 														>
 															Review turn
-														</button>
-														<button
-															type="button"
-															className="d-btn sm ghost"
+														</Btn>
+														<Btn
+															cls="d-btn sm ghost"
 															disabled={bulkBusy}
 															onClick={() => void mark(item)}
 														>
 															<CheckIcon aria-hidden="true" />
 															Mark read
-														</button>
+														</Btn>
 													</div>
 												</li>
 											))}
@@ -543,7 +520,7 @@ export const Feed = observer(function Feed({
 						!data.coverage?.unavailable.length &&
 						!data.items.length &&
 						!data.requests.length && (
-							<div className="flex flex-col items-center text-center gap-1.5 px-6 py-9 border border-[var(--d-line,var(--ds-border))] rounded-[14px] bg-[var(--d-raised,var(--ds-surface))]">
+							<div className={EMPTY_BOX}>
 								<CircleCheckIcon
 									className="size-[26px] text-[var(--ds-success-text)] mb-1"
 									aria-hidden="true"
