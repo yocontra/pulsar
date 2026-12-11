@@ -26,9 +26,7 @@
 }
 .p-usage {
 	& .limits-list {
-		@apply gap-0 px-4 rounded-[14px];
-		border: 1px solid var(--ds-border);
-		background: var(--ds-surface);
+		@apply gap-0 px-4 rounded-[14px] border border-[var(--ds-border)] bg-[var(--ds-surface)];
 	}
 	& .limits-row {
 		grid-template-columns: auto minmax(0, 1fr) var(--p-usage-value-column);
@@ -39,13 +37,11 @@
 		}
 	}
 	& :is(.limits-name, .p-usage-model, .limits-used) {
-		@apply whitespace-normal;
-		overflow-wrap: anywhere;
+		@apply whitespace-normal [overflow-wrap:anywhere];
 	}
 	& .p-usage-picker {
-		@apply grid text-end;
+		@apply grid text-end [overflow-wrap:anywhere];
 		grid-template-columns: max-content minmax(0, 1fr) auto;
-		overflow-wrap: anywhere;
 	}
 	& .limits-used {
 		@apply text-end;
@@ -57,7 +53,6 @@
 .p-usage-modal .p-sheet-head {
 	grid-template-columns: 44px minmax(0, 1fr) 44px;
 	& h2 {
-		@apply whitespace-normal;
-		overflow-wrap: anywhere;
+		@apply whitespace-normal [overflow-wrap:anywhere];
 	}
 }

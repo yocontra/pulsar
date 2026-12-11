@@ -10,8 +10,7 @@
 	@apply inline-flex items-stretch align-baseline rounded-[10px];
 	margin: 0 1px;
 	border: 1px solid var(--ds-primary-ring, var(--ds-border));
-	background: var(--ds-primary-soft);
-	color: var(--ds-link);
+	@apply bg-[var(--ds-primary-soft)] text-[var(--ds-link)];
 	transition:
 		background var(--ds-dur-fast) ease,
 		box-shadow var(--ds-dur-fast) ease;
@@ -20,8 +19,7 @@
 			color-mix(in oklch, var(--ds-link) 40%, transparent);
 	}
 	&.is-fixed {
-		background: var(--ds-surface-2);
-		color: var(--ds-text);
+		@apply bg-[var(--ds-surface-2)] text-[var(--ds-text)];
 		.bc-tok-v {
 			@apply py-0 px-2.5 cursor-default;
 		}
@@ -61,8 +59,7 @@
 	font: var(--ds-weight-medium) 15px / 1 var(--ds-font-sans);
 	&:is(:hover, [aria-expanded="true"]) {
 		border-style: solid;
-		background: var(--ds-surface-hover);
-		color: var(--ds-text);
+		@apply bg-[var(--ds-surface-hover)] text-[var(--ds-text)];
 	}
 	svg {
 		@apply w-3.5 h-3.5;
@@ -79,8 +76,7 @@
 		background: var(--ds-control-hover);
 	}
 	.fcount {
-		color: var(--ds-text-2);
-		@apply text-xs tabular-nums;
+		@apply text-[var(--ds-text-2)] text-xs tabular-nums;
 	}
 	&.on {
 		background: var(--ds-text);
@@ -93,10 +89,8 @@
 }
 
 .bc-card {
-	@apply flex flex-col gap-2.5;
+	@apply flex flex-col gap-2.5 rounded-[var(--ds-radius-lg)] bg-[var(--ds-surface)];
 	padding: 12px 14px 14px;
-	border-radius: var(--ds-radius-lg);
-	background: var(--ds-surface);
 	box-shadow:
 		inset 0 0 0 1px var(--ds-border),
 		var(--ds-shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.04));
@@ -133,12 +127,10 @@
 		box-shadow: inset 0 0 0 2px var(--ds-idle);
 	}
 	&.g-held {
-		@apply rounded-[2px];
-		background: var(--ds-needs);
+		@apply rounded-[2px] bg-[var(--ds-needs)];
 	}
 	&.g-refused {
-		@apply rounded-[2px];
-		background: var(--ds-surface);
+		@apply rounded-[2px] bg-[var(--ds-surface)];
 		box-shadow: inset 0 0 0 2px var(--ds-needs);
 	}
 	&.g-queued {
@@ -154,8 +146,7 @@
 		transform: scale(1.15);
 	}
 	&.g-failed {
-		@apply rounded-[2px];
-		background: var(--ds-danger);
+		@apply rounded-[2px] bg-[var(--ds-danger)];
 		transform: rotate(45deg);
 	}
 }
@@ -184,8 +175,7 @@
 		padding: 6px var(--ds-gutter) 12px;
 	}
 	.bc-sentence {
-		font-size: 1.294rem;
-		line-height: 1.6;
+		@apply text-[length:1.294rem] leading-[1.6];
 	}
 	.bc-tok {
 		@apply align-middle;
@@ -200,9 +190,8 @@
 		@apply top-0 text-base;
 	}
 	.bc-who {
-		@apply static max-h-none;
+		@apply static max-h-none bg-[var(--ds-surface-2)];
 		box-shadow: inset 0 0 0 1px var(--ds-border);
-		background: var(--ds-surface-2);
 	}
 	.bc-who-facets {
 		@apply grid-cols-1;

@@ -7,12 +7,10 @@
 	padding: 2px 4px;
 	overflow-wrap: anywhere;
 	&:hover {
-		background: var(--ds-surface-hover);
-		color: var(--ds-text);
+		@apply bg-[var(--ds-surface-hover)] text-[var(--ds-text)];
 	}
 	&.is-current {
-		color: var(--ds-text);
-		@apply font-semibold cursor-default;
+		@apply text-[var(--ds-text)] font-semibold cursor-default;
 		&:hover {
 			@apply bg-transparent;
 		}
@@ -27,9 +25,7 @@
 }
 .fv-node,
 .fv-row {
-	@apply flex items-center gap-1.5 w-full border-0 bg-transparent text-[13px] text-left cursor-pointer;
-	color: var(--ds-text);
-	font: inherit;
+	@apply flex items-center gap-1.5 w-full border-0 bg-transparent text-[13px] text-left cursor-pointer text-[var(--ds-text)] [font:inherit];
 	&:hover {
 		background: var(--ds-surface-hover);
 	}
@@ -38,8 +34,7 @@
 	padding-block: 3px;
 	padding-inline-end: 8px;
 	&.is-current {
-		background: var(--ds-surface-active);
-		@apply font-semibold;
+		@apply bg-[var(--ds-surface-active)] font-semibold;
 	}
 }
 .fv-row {
@@ -48,15 +43,13 @@
 	border-bottom: 1px solid var(--ds-border);
 }
 .fv-icon {
-	@apply w-[15px] h-[15px] flex-none;
-	color: var(--ds-text-2);
+	@apply w-[15px] h-[15px] flex-none text-[var(--ds-text-2)];
 	&.is-dir {
 		color: var(--ds-accent);
 	}
 }
 .fv-chev {
-	@apply w-3.5 h-3.5 flex-none;
-	color: var(--ds-text-2);
+	@apply w-3.5 h-3.5 flex-none text-[var(--ds-text-2)];
 	transition: transform 0.12s ease;
 	&.is-open {
 		transform: rotate(90deg);
@@ -96,10 +89,7 @@
 	input {
 		@apply w-[8ch] min-w-0 h-[30px] min-h-[30px] py-0 px-2 box-border rounded-lg;
 		flex: 1 1 8ch;
-		border: 1px solid var(--ds-border);
-		background: var(--ds-surface);
-		color: var(--ds-text);
-		font: inherit;
+		@apply border border-[var(--ds-border)] bg-[var(--ds-surface)] text-[var(--ds-text)] [font:inherit];
 		&:focus-visible {
 			outline: 2px solid var(--ds-focus);
 			outline-offset: 1px;

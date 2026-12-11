@@ -1,12 +1,11 @@
+@reference "tailwindcss";
 .mic-btn {
-	position: relative;
-	gap: 4px;
+	@apply relative gap-[4px];
 	transition:
 		width 160ms ease,
 		background-color 160ms ease;
 	&:disabled {
-		opacity: 0.5;
-		cursor: default;
+		@apply opacity-[0.5] cursor-default;
 	}
 	&:is([data-state="listening"], [data-state="finishing"]) {
 		width: auto;

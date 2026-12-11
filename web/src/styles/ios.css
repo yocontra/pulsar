@@ -41,8 +41,7 @@
 }
 
 .m-text-btn {
-	@apply h-[44px] px-2 border-0 bg-transparent text-base;
-	color: var(--m-tint);
+	@apply h-[44px] px-2 border-0 bg-transparent text-base text-[var(--m-tint)];
 	transition: opacity 0.2s ease;
 	&:active {
 		@apply opacity-35;
@@ -57,8 +56,7 @@
 }
 
 .m-btn {
-	@apply inline-flex items-center justify-center gap-2 min-h-[50px] px-5 border-0 rounded-xl text-base font-semibold;
-	background: var(--m-tint-fill);
+	@apply inline-flex items-center justify-center gap-2 min-h-[50px] px-5 border-0 rounded-xl text-base font-semibold bg-[var(--m-tint-fill)];
 	color: #fff;
 	transition:
 		opacity 0.2s ease,
@@ -68,28 +66,23 @@
 		transition: none;
 	}
 	&:disabled {
-		background: var(--m-fill-3);
-		color: var(--m-label-3);
+		@apply bg-[var(--m-fill-3)] text-[var(--m-label-3)];
 	}
 	&.tinted {
-		background: var(--m-tint-soft);
-		color: var(--m-tint);
+		@apply bg-[var(--m-tint-soft)] text-[var(--m-tint)];
 	}
 	&.danger {
-		background: var(--m-red-soft);
-		color: var(--m-red);
+		@apply bg-[var(--m-red-soft)] text-[var(--m-red)];
 		&.filled {
 			background: var(--m-red-fill);
 			color: #fff;
 		}
 	}
 	&.gray {
-		background: var(--m-fill-3);
-		color: var(--m-label);
+		@apply bg-[var(--m-fill-3)] text-[var(--m-label)];
 	}
 	&.small {
-		@apply min-h-[34px] py-0 px-3.5 rounded-[17px];
-		font-size: 0.882rem;
+		@apply min-h-[34px] py-0 px-3.5 rounded-[17px] text-[length:0.882rem];
 	}
 	&.wide {
 		@apply w-full;
@@ -112,22 +105,19 @@
 }
 
 .session.mobile {
-	@apply absolute inset-0 flex flex-col h-auto text-base;
-	background: var(--m-plain);
+	@apply absolute inset-0 flex flex-col h-auto text-base bg-[var(--m-plain)];
 	--ds-conv-inset-top: var(--m-nav);
 	.ds-scroller {
 		background: var(--ds-bg);
 	}
 	.text-sm {
-		@apply text-base;
-		line-height: 1.412;
+		@apply text-base leading-[1.412];
 	}
 	.text-xs {
 		font-size: 0.765rem;
 	}
 	pre {
-		font-size: 0.706rem;
-		line-height: 1.55;
+		@apply text-[length:0.706rem] leading-[1.55];
 	}
 	table {
 		font-size: 0.882rem;
@@ -135,9 +125,7 @@
 	.banner {
 		@apply border-0 rounded-xl;
 		padding: 12px 14px;
-		font-size: 0.882rem;
-		background: var(--m-cell-2);
-		color: var(--m-label);
+		@apply text-[length:0.882rem] bg-[var(--m-cell-2)] text-[var(--m-label)];
 		&.warn {
 			background: var(--m-orange-soft);
 		}
@@ -196,13 +184,11 @@
 	border: var(--hair) solid var(--m-sep);
 	background: var(--m-plain);
 	font-size: max(16px, 1rem);
-	line-height: 1.3;
-	color: var(--m-label);
+	@apply leading-[1.3] text-[var(--m-label)];
 }
 .m-send {
-	@apply relative z-1 flex-none self-end w-[30px] h-[30px] min-w-0 p-0 border-0 rounded-full;
+	@apply relative z-1 flex-none self-end w-[30px] h-[30px] min-w-0 p-0 border-0 rounded-full bg-[var(--m-tint-fill)];
 	margin: 0 3px 3px -41px;
-	background: var(--m-tint-fill);
 	color: #fff;
 	transition:
 		transform 0.2s var(--m-ease),
@@ -213,20 +199,15 @@
 }
 .m-send:disabled,
 .m-prompt .m-send:disabled {
-	background: var(--m-fill);
-	color: var(--m-label-3);
-	opacity: 1;
+	@apply bg-[var(--m-fill)] text-[var(--m-label-3)] opacity-100;
 }
 .m-prio {
 	@apply relative flex-none;
 }
 .m-prio-btn {
-	@apply relative inline-flex items-center justify-center w-9 h-9 border-0 rounded-full;
-	background: var(--m-fill-3);
-	color: var(--m-label-2);
+	@apply relative inline-flex items-center justify-center w-9 h-9 border-0 rounded-full bg-[var(--m-fill-3)] text-[var(--m-label-2)];
 	&.p-urgent {
-		color: var(--m-orange-text);
-		background: var(--m-orange-soft);
+		@apply text-[var(--m-orange-text)] bg-[var(--m-orange-soft)];
 	}
 	&.p-fyi {
 		color: var(--m-indigo);
@@ -236,31 +217,26 @@
 	}
 }
 .m-prio-dot {
-	@apply absolute top-[3px] right-[3px] w-2 h-2 rounded-full;
-	background: var(--m-tint-fill);
+	@apply absolute top-[3px] right-[3px] w-2 h-2 rounded-full bg-[var(--m-tint-fill)];
 	box-shadow: 0 0 0 2px var(--m-bar-solid);
 }
 
 .m-approval {
-	@apply flex flex-col flex-1 min-h-0 m-0 p-0 border-0 rounded-none text-base;
-	background: var(--m-bg);
+	@apply flex flex-col flex-1 min-h-0 m-0 p-0 border-0 rounded-none text-base bg-[var(--m-bg)];
 	&:has(.m-faceid) .m-btn > .faceid-mark {
 		@apply hidden;
 	}
 	> .m-sheet-head {
-		@apply grid grid-cols-[1fr_auto_1fr] items-center gap-0 m-0;
+		@apply grid grid-cols-[1fr_auto_1fr] items-center gap-0 m-0 text-[var(--m-label)];
 		padding: 10px 8px 4px;
-		color: var(--m-label);
 		h2 {
 			color: var(--m-label);
 		}
 	}
 }
 .m-countdown {
-	@apply justify-self-start inline-flex items-center gap-1 ml-2 py-1 px-2.5 rounded-[14px] font-semibold tabular-nums;
-	background: var(--m-fill-3);
+	@apply justify-self-start inline-flex items-center gap-1 ml-2 py-1 px-2.5 rounded-[14px] font-semibold tabular-nums bg-[var(--m-fill-3)] text-[length:0.765rem];
 	color: var(--ds-text-2, var(--m-label-2));
-	font-size: 0.765rem;
 	&.soon {
 		background: var(--ds-danger-soft, var(--m-red-soft));
 		color: var(--ds-danger-text, var(--m-red));
@@ -288,18 +264,13 @@
 	}
 }
 .m-ap-note {
-	@apply m-0 text-center;
-	font-size: 0.824rem;
-	line-height: 1.4;
-	color: var(--m-label-2);
+	@apply m-0 text-center text-[length:0.824rem] leading-[1.4] text-[var(--m-label-2)];
 	&.warn {
 		color: var(--m-orange-text);
 	}
 }
 .m-faceid {
-	@apply flex flex-col items-center gap-1.5 m-0;
-	font-size: 0.882rem;
-	color: var(--m-tint);
+	@apply flex flex-col items-center gap-1.5 m-0 text-[length:0.882rem] text-[var(--m-tint)];
 	svg {
 		animation: m-pulse 1.4s ease-in-out infinite;
 	}
@@ -307,29 +278,24 @@
 .m-deny {
 	@apply flex flex-col gap-2.5;
 	textarea {
-		@apply w-full min-h-[44px] border-0 rounded-[10px] text-base resize-none;
+		@apply w-full min-h-[44px] border-0 rounded-[10px] text-base resize-none bg-[var(--m-cell)] text-[var(--m-label)];
 		padding: 10px 12px;
-		background: var(--m-cell);
-		color: var(--m-label);
 	}
 }
 .m-outcome {
-	@apply flex flex-col items-center gap-2;
-	color: var(--m-green);
+	@apply flex flex-col items-center gap-2 text-[var(--m-green)];
 	animation: m-pop 0.35s var(--m-ease) both;
 	&.denied {
 		color: var(--m-red);
 	}
 	.outcome {
-		@apply m-0 mb-1.5 text-base font-semibold text-center;
-		color: var(--m-label);
+		@apply m-0 mb-1.5 text-base font-semibold text-center text-[var(--m-label)];
 	}
 }
 
 .m-builder {
-	@apply relative flex flex-col flex-1 min-h-0 w-full h-auto border-0 rounded-none text-base;
+	@apply relative flex flex-col flex-1 min-h-0 w-full h-auto border-0 rounded-none text-base bg-[var(--m-bg)];
 	box-shadow: none;
-	background: var(--m-bg);
 	> .builder-header {
 		@apply grid border-0;
 		padding: 10px 8px 2px;
@@ -346,22 +312,16 @@
 			@apply hidden;
 		}
 		> .muted {
-			@apply flex-none self-center pr-4;
-			font-size: 0.765rem;
-			color: var(--m-label-2);
+			@apply flex-none self-center pr-4 text-[length:0.765rem] text-[var(--m-label-2)];
 		}
 	}
 	.fchip {
-		@apply flex-none inline-flex items-center gap-1.5 min-h-[34px] py-0 px-3.5 border-0 rounded-[17px] whitespace-nowrap;
-		background: var(--m-cell);
-		color: var(--m-label);
-		font-size: 0.882rem;
+		@apply flex-none inline-flex items-center gap-1.5 min-h-[34px] py-0 px-3.5 border-0 rounded-[17px] whitespace-nowrap bg-[var(--m-cell)] text-[var(--m-label)] text-[length:0.882rem];
 		&:active {
 			@apply opacity-60;
 		}
 		.fcount {
-			@apply tabular-nums;
-			color: var(--m-label-2);
+			@apply tabular-nums text-[var(--m-label-2)];
 		}
 		&.on {
 			background: var(--m-tint-fill);
@@ -372,15 +332,13 @@
 		}
 	}
 	.validity {
-		@apply py-0 px-4;
-		color: var(--m-label-2);
+		@apply py-0 px-4 text-[var(--m-label-2)];
 		&.bad {
 			color: var(--m-red);
 		}
 	}
 	.facet-picker {
-		@apply absolute inset-0 z-5 flex flex-col;
-		background: var(--m-bg);
+		@apply absolute inset-0 z-5 flex flex-col bg-[var(--m-bg)];
 		animation: m-push-in 0.45s var(--m-ease) both;
 		.builder-header {
 			@apply grid grid-cols-[1fr_auto_1fr] items-center border-0;
@@ -393,11 +351,9 @@
 			@apply flex items-center gap-1.5 h-9 py-0 px-2 border-0 rounded-[10px];
 			margin: 8px calc(var(--m-gutter) + var(--sar)) 12px
 				calc(var(--m-gutter) + var(--sal));
-			background: var(--m-fill-3);
-			color: var(--m-label-2);
+			@apply bg-[var(--m-fill-3)] text-[var(--m-label-2)];
 			input {
-				@apply flex-1 border-0 bg-transparent outline-none text-base;
-				color: var(--m-label);
+				@apply flex-1 border-0 bg-transparent outline-none text-base text-[var(--m-label)];
 			}
 		}
 	}
@@ -442,9 +398,7 @@
 			@apply flex-1 min-w-0 truncate;
 		}
 		.fcount {
-			@apply tabular-nums;
-			color: var(--m-label-2);
-			font-size: 0.941rem;
+			@apply tabular-nums text-[var(--m-label-2)] text-[length:0.941rem];
 		}
 	}
 }
@@ -568,16 +522,11 @@
 	}
 
 	.seg[aria-label="Priority"] {
-		@apply grid grid-flow-col auto-cols-fr h-8 p-0.5 border-0 rounded-[9px] gap-0;
-		background: var(--m-fill-3);
+		@apply grid grid-flow-col auto-cols-fr h-8 p-0.5 border-0 rounded-[9px] gap-0 bg-[var(--m-fill-3)];
 		button {
-			@apply min-h-0 border-0 rounded-[7px] bg-transparent font-medium py-0 px-1;
-			color: var(--m-label);
-			font-size: 0.765rem;
+			@apply min-h-0 border-0 rounded-[7px] bg-transparent font-medium py-0 px-1 text-[var(--m-label)] text-[length:0.765rem];
 			&.on {
-				background: var(--m-thumb);
-				color: var(--m-label);
-				@apply font-semibold;
+				@apply bg-[var(--m-thumb)] text-[var(--m-label)] font-semibold;
 				box-shadow:
 					0 3px 8px rgb(0 0 0 / 12%),
 					0 3px 1px rgb(0 0 0 / 4%);
@@ -588,12 +537,10 @@
 		}
 	}
 	.check input[type="checkbox"] {
-		@apply appearance-none relative flex-none w-[51px] h-[31px] m-0 rounded-2xl;
-		background: var(--ds-switch-off);
+		@apply appearance-none relative flex-none w-[51px] h-[31px] m-0 rounded-2xl bg-[var(--ds-switch-off)];
 		transition: background 0.25s ease;
 		&::after {
-			content: "";
-			@apply absolute top-0.5 left-0.5 w-[27px] h-[27px] rounded-full bg-white;
+			@apply content-[""] absolute top-0.5 left-0.5 w-[27px] h-[27px] rounded-full bg-white;
 			box-shadow:
 				0 3px 8px rgb(0 0 0 / 15%),
 				0 3px 1px rgb(0 0 0 / 6%);
@@ -612,30 +559,22 @@
 			@apply flex flex-col gap-2.5;
 		}
 		.progress {
-			@apply h-2 rounded;
-			background: var(--m-fill-3);
-			@apply overflow-hidden;
+			@apply h-2 rounded bg-[var(--m-fill-3)] overflow-hidden;
 		}
 	}
 	.receipt-summary {
-		@apply m-0 font-semibold tabular-nums;
-		font-size: 0.882rem;
-		color: var(--m-label);
+		@apply m-0 font-semibold tabular-nums text-[length:0.882rem] text-[var(--m-label)];
 	}
 	.receipt-actions {
 		@apply flex flex-wrap gap-2;
 		.btn {
-			@apply min-h-8 border-0 rounded-2xl py-0 px-3.5 font-semibold;
-			background: var(--m-tint-soft);
-			color: var(--m-tint);
-			font-size: 0.824rem;
+			@apply min-h-8 border-0 rounded-2xl py-0 px-3.5 font-semibold bg-[var(--m-tint-soft)] text-[var(--m-tint)] text-[length:0.824rem];
 		}
 	}
 	.receipt-rows,
 	.replies {
-		@apply list-none p-0 rounded-xl overflow-hidden;
+		@apply list-none p-0 rounded-xl overflow-hidden bg-[var(--m-cell)];
 		margin: 6px 0 0;
-		background: var(--m-cell);
 		li {
 			@apply relative flex flex-wrap items-baseline gap-1.5;
 			padding: 11px 16px;
@@ -649,28 +588,22 @@
 		.mono {
 			@apply font-medium;
 			font-family: inherit;
-			font-size: 0.941rem;
-			color: var(--m-label);
+			@apply text-[length:0.941rem] text-[var(--m-label)];
 		}
 	}
 	.receipt-rows .rstate {
-		@apply ml-auto;
-		font-size: 0.824rem;
+		@apply ml-auto text-[length:0.824rem];
 	}
 	.replies .reply {
-		@apply basis-full;
-		color: var(--m-label);
+		@apply basis-full text-[var(--m-label)];
 	}
 
 	.confirm-inline {
 		@apply flex flex-wrap items-center gap-2 border-0 rounded-xl;
 		padding: 10px 12px;
-		background: var(--m-cell);
-		font-size: 0.882rem;
+		@apply bg-[var(--m-cell)] text-[length:0.882rem];
 		.btn {
-			@apply min-h-[34px] border-0 rounded-[17px] py-0 px-3.5 font-semibold;
-			background: var(--m-fill-3);
-			color: var(--m-tint);
+			@apply min-h-[34px] border-0 rounded-[17px] py-0 px-3.5 font-semibold bg-[var(--m-fill-3)] text-[var(--m-tint)];
 			&.primary {
 				background: var(--m-tint-fill);
 				color: #fff;
@@ -682,13 +615,11 @@
 		@apply justify-start gap-0 min-h-dvh overflow-y-auto;
 		padding: calc(var(--sat) + 72px) calc(var(--m-gutter) + var(--sar))
 			calc(var(--sab) + 24px) calc(var(--m-gutter) + var(--sal));
-		background: var(--m-bg);
-		color: var(--m-label);
+		@apply bg-[var(--m-bg)] text-[var(--m-label)];
 	}
 
 	.m-scope {
-		@apply flex flex-col min-h-full p-0;
-		background: var(--m-bg);
+		@apply flex flex-col min-h-full p-0 bg-[var(--m-bg)];
 		.scope-toggle {
 			margin: 0 calc(var(--m-gutter) + var(--sar)) 16px
 				calc(var(--m-gutter) + var(--sal));
@@ -697,36 +628,30 @@
 			margin: 4px calc(var(--m-gutter) + var(--sar)) 0
 				calc(var(--m-gutter) + var(--sal));
 			padding: 0 16px 6px;
-			font-size: 0.765rem;
-			color: var(--m-label-2);
+			@apply text-[length:0.765rem] text-[var(--m-label-2)];
 		}
 		.wake-summary {
 			@apply order-3;
 			margin: 0 calc(var(--m-gutter) + var(--sar)) 16px
 				calc(var(--m-gutter) + var(--sal));
 			padding: 6px 16px 0;
-			font-size: 0.765rem;
-			line-height: 1.385;
-			color: var(--m-label-2);
+			@apply text-[length:0.765rem] leading-[1.385] text-[var(--m-label-2)];
 		}
 		.preview {
 			@apply order-2 p-0 border-0 bg-transparent;
 			margin: 0 calc(var(--m-gutter) + var(--sar)) 0
 				calc(var(--m-gutter) + var(--sal));
 			&.loading {
-				@apply h-[264px] rounded-xl;
-				background: var(--m-cell);
+				@apply h-[264px] rounded-xl bg-[var(--m-cell)];
 			}
 			> .muted {
 				@apply m-0;
 				padding: 6px 16px 0;
-				font-size: 0.765rem;
-				color: var(--m-label-2);
+				@apply text-[length:0.765rem] text-[var(--m-label-2)];
 			}
 		}
 		.preview-list {
-			@apply m-0 p-0 list-none rounded-xl overflow-hidden;
-			background: var(--m-cell);
+			@apply m-0 p-0 list-none rounded-xl overflow-hidden bg-[var(--m-cell)];
 			li {
 				@apply relative flex items-center gap-2.5 min-h-[44px] py-0 px-4 text-base;
 				+ li::before {
@@ -739,19 +664,15 @@
 				@apply flex-none w-3.5;
 			}
 			.name {
-				@apply min-w-0 p-0 border-0 bg-transparent text-base no-underline truncate;
-				color: var(--m-label);
+				@apply min-w-0 p-0 border-0 bg-transparent text-base no-underline truncate text-[var(--m-label)];
 			}
 			.muted {
-				@apply flex-1 min-w-0 truncate;
-				font-size: 0.882rem;
-				color: var(--m-label-2);
+				@apply flex-1 min-w-0 truncate text-[length:0.882rem] text-[var(--m-label-2)];
 			}
 			.wake {
 				@apply flex-none;
 				font-family: inherit;
-				font-size: 0.882rem;
-				color: var(--m-label-2);
+				@apply text-[length:0.882rem] text-[var(--m-label-2)];
 				&.w-queued {
 					color: var(--m-orange-text);
 				}
@@ -765,9 +686,8 @@
 		}
 	}
 	.m-scope-head {
-		@apply sticky top-0 z-2;
+		@apply sticky top-0 z-2 bg-[var(--m-bg)];
 		padding: 0 8px 8px;
-		background: var(--m-bg);
 	}
 	.m-scope-title {
 		@apply min-w-0 max-w-[220px] text-center;
@@ -775,19 +695,14 @@
 			@apply m-0 text-base font-semibold leading-[1.3] truncate;
 		}
 		p {
-			@apply m-0 tabular-nums;
-			font-size: 0.765rem;
-			color: var(--m-label-2);
+			@apply m-0 tabular-nums text-[length:0.765rem] text-[var(--m-label-2)];
 		}
 	}
 	.m-scope-reason {
 		margin: 0 calc(var(--m-gutter) + var(--sar)) 12px
 			calc(var(--m-gutter) + var(--sal));
 		padding: 10px 14px;
-		@apply rounded-xl;
-		background: var(--m-orange-soft);
-		color: var(--m-orange-text);
-		font-size: 0.882rem;
+		@apply rounded-xl bg-[var(--m-orange-soft)] text-[var(--m-orange-text)] text-[length:0.882rem];
 	}
 
 	.st {
@@ -846,8 +761,7 @@
 		color: var(--m-label-2);
 	}
 	.st-text {
-		@apply max-w-[300px];
-		font-size: 0.941rem;
+		@apply max-w-[300px] text-[length:0.941rem];
 	}
 	.st-boot .st-text {
 		font-size: 0.882rem;
@@ -856,8 +770,7 @@
 		font-size: 0.765rem;
 	}
 	.st-btn {
-		@apply w-full max-w-[360px] h-auto min-h-[50px] mt-5 rounded-xl;
-		background: var(--m-tint-fill);
+		@apply w-full max-w-[360px] h-auto min-h-[50px] mt-5 rounded-xl bg-[var(--m-tint-fill)];
 		color: #fff;
 		font:
 			600 1rem / 1 -apple-system,
@@ -872,16 +785,11 @@
 	.st-more {
 		@apply mt-1;
 		summary {
-			@apply h-[44px] py-0 px-3 border-0 bg-transparent;
-			color: var(--m-tint);
-			font-size: 0.941rem;
+			@apply h-[44px] py-0 px-3 border-0 bg-transparent text-[var(--m-tint)] text-[length:0.941rem];
 			-webkit-tap-highlight-color: transparent;
 		}
 		> :not(summary) {
-			@apply mt-0.5 rounded-xl leading-[1.35];
-			background: var(--m-cell);
-			color: var(--m-label-2);
-			font-size: 0.882rem;
+			@apply mt-0.5 rounded-xl leading-[1.35] bg-[var(--m-cell)] text-[var(--m-label-2)] text-[length:0.882rem];
 		}
 	}
 	.loading::after,

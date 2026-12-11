@@ -53,8 +53,7 @@ html.k-ios .p-tabbar {
 		backdrop-filter: none;
 	}
 	> div:has(> .k-toolbar-pane) {
-		height: var(--p-tabbar-h);
-		@apply gap-0;
+		@apply h-[var(--p-tabbar-h)] gap-0;
 	}
 	.k-toolbar-pane {
 		> .k-link {
@@ -123,10 +122,9 @@ ion-content.p-tab-bare::part(scroll) {
 	clip-path: inset(50%);
 }
 .p-sat-scrim {
-	@apply absolute z-10 pointer-events-none;
+	@apply absolute z-10 pointer-events-none bg-[var(--ds-bg-sunken)];
 	inset: 0 0 auto;
 	height: var(--sat);
-	background: var(--ds-bg-sunken);
 }
 
 html[data-platform="phone"] {
@@ -143,11 +141,9 @@ html[data-platform="phone"] {
 }
 
 html.k-ios [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
-	@apply rounded-[18px];
-	background: var(--ds-material);
+	@apply rounded-[18px] bg-[var(--ds-material)] text-[length:var(--ds-text-secondary)];
 	-webkit-backdrop-filter: var(--ds-material-filter);
 	backdrop-filter: var(--ds-material-filter);
-	font-size: var(--ds-text-secondary);
 }
 
 html.k-material [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
@@ -160,8 +156,7 @@ html.k-material [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
 		color: color-mix(in srgb, var(--ds-bg) 75%, transparent);
 	}
 	[data-button] {
-		@apply bg-transparent normal-case;
-		color: var(--ds-primary-soft);
+		@apply bg-transparent normal-case text-[var(--ds-primary-soft)];
 	}
 }
 
@@ -242,13 +237,10 @@ html.md ion-modal.p-sheet {
 	@apply justify-self-start flex items-center;
 }
 .p-sheet-back {
-	@apply min-h-[44px] py-0 px-1 border-0 bg-transparent text-[17px];
-	color: var(--ds-link);
-	font: inherit;
+	@apply min-h-[44px] py-0 px-1 border-0 bg-transparent text-[17px] text-[var(--ds-link)] [font:inherit];
 	&.is-arrow {
-		@apply grid place-items-center w-10 h-10 min-h-0 p-0 rounded-full;
+		@apply grid place-items-center w-10 h-10 min-h-0 p-0 rounded-full text-[var(--ds-text)];
 		margin-inline-start: -8px;
-		color: var(--ds-text);
 		&:active {
 			background: color-mix(in srgb, var(--ds-text) 10%, transparent);
 		}
@@ -333,8 +325,7 @@ html.md :is(.p-sheet, .p-kit) .m-btn {
 
 html.k-ios .prove-backdrop.mobile {
 	.prove-sheet {
-		@apply gap-3.5 pt-5 border-0 rounded-t-3xl;
-		background: var(--ds-bg-sunken);
+		@apply gap-3.5 pt-5 border-0 rounded-t-3xl bg-[var(--ds-bg-sunken)];
 	}
 	.prove-head h2 {
 		@apply px-10 text-[17px] font-semibold text-center;
@@ -342,8 +333,7 @@ html.k-ios .prove-backdrop.mobile {
 }
 html.k-material .prove-backdrop.mobile {
 	.prove-sheet {
-		@apply gap-4 pt-9 border-0 rounded-t-[28px];
-		background: var(--ds-surface);
+		@apply gap-4 pt-9 border-0 rounded-t-[28px] bg-[var(--ds-surface)];
 		box-shadow: var(--ds-shadow-lg);
 		&::before {
 			content: "";
@@ -355,8 +345,7 @@ html.k-material .prove-backdrop.mobile {
 			@apply top-7;
 		}
 		.prove-link {
-			color: var(--ds-link);
-			@apply no-underline font-medium;
+			@apply text-[var(--ds-link)] no-underline font-medium;
 		}
 	}
 	.prove-head h2 {
@@ -397,22 +386,19 @@ button.p-li-button:disabled,
 	}
 }
 .p-set-icon.is-orange {
-	background: var(--ds-needs-soft);
-	color: var(--ds-needs-text);
+	@apply bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)];
 	box-shadow: inset 0 0 0 1px
 		color-mix(in srgb, var(--ds-needs) 30%, transparent);
 }
 html.k-material .k-list-item .p-set-icon {
-	@apply w-6 h-6 bg-transparent;
-	color: var(--ds-text-2);
+	@apply w-6 h-6 bg-transparent text-[var(--ds-text-2)];
 	svg {
 		@apply w-[22px] h-[22px];
 	}
 }
 
 .p-li-note {
-	@apply block text-[0.8125rem] leading-[1.35];
-	color: var(--ds-text-2);
+	@apply block text-[0.8125rem] leading-[1.35] text-[var(--ds-text-2)];
 	&.is-alert {
 		color: var(--ds-danger-text);
 	}
@@ -438,9 +424,7 @@ html.k-material .k-list-item .p-set-icon {
 	@apply w-full max-w-[22rem] mt-2 mx-auto mb-0;
 }
 .p-step-text {
-	@apply block;
-	font-size: var(--p-sub);
-	line-height: var(--p-sub-lh);
+	@apply block text-[length:var(--p-sub)] leading-[var(--p-sub-lh)];
 }
 
 .p-menu-layer {
@@ -517,8 +501,7 @@ ion-app:has(> .p-workspace) {
 			@apply h-auto;
 		}
 		.p-title {
-			@apply line-clamp-2 whitespace-normal;
-			overflow-wrap: anywhere;
+			@apply line-clamp-2 whitespace-normal [overflow-wrap:anywhere];
 		}
 	}
 	.p-cell ion-item {
@@ -548,17 +531,13 @@ ion-app:has(> .p-workspace) {
 .p-workspace-tools {
 	@apply flex items-stretch gap-0.5;
 	a {
-		@apply flex flex-auto items-center justify-center gap-[5px] min-h-[44px] p-1 rounded-[10px] text-center no-underline font-medium;
-		color: var(--p-label);
-		font-size: var(--p-sub);
+		@apply flex flex-auto items-center justify-center gap-[5px] min-h-[44px] p-1 rounded-[10px] text-center no-underline font-medium text-[var(--p-label)] text-[length:var(--p-sub)];
 	}
 }
 .p-workspace-sources {
-	@apply mt-0 mx-2 mb-2 p-0.5 rounded-xl;
-	background: var(--p-fill);
+	@apply mt-0 mx-2 mb-2 p-0.5 rounded-xl bg-[var(--p-fill)];
 	a[aria-current] {
-		background: var(--p-cell);
-		color: var(--p-tint);
+		@apply bg-[var(--p-cell)] text-[var(--p-tint)];
 		box-shadow: var(--ds-shadow-xs);
 	}
 }
@@ -568,8 +547,7 @@ ion-app:has(> .p-workspace) {
 	a {
 		color: var(--p-label-2);
 		&[aria-current] {
-			color: var(--p-tint);
-			background: var(--ds-surface-selected);
+			@apply text-[var(--p-tint)] bg-[var(--ds-surface-selected)];
 		}
 	}
 	svg {
@@ -579,10 +557,7 @@ ion-app:has(> .p-workspace) {
 	}
 }
 .p-workspace-count {
-	@apply py-0 px-1.5 rounded-lg;
-	font-size: var(--p-foot);
-	background: var(--ds-needs-badge);
-	color: var(--ds-on-needs);
+	@apply py-0 px-1.5 rounded-lg text-[length:var(--p-foot)] bg-[var(--ds-needs-badge)] text-[var(--ds-on-needs)];
 }
 .p-workspace-list {
 	@apply overflow-auto overscroll-contain py-2;

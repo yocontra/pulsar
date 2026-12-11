@@ -21,17 +21,12 @@
 	border-color: var(--ds-border-strong);
 }
 .cv-modes {
-	@apply inline-flex p-0.5 rounded-lg;
-	border: 1px solid var(--ds-border-subtle);
-	background: var(--ds-control);
+	@apply inline-flex p-0.5 rounded-lg border border-[var(--ds-border-subtle)] bg-[var(--ds-control)];
 }
 .cv-mode {
-	@apply inline-flex items-center gap-[5px] h-6 py-0 px-2.5 border-0 rounded-md bg-transparent text-[12.5px] font-medium cursor-pointer;
-	color: var(--ds-text-2);
-	font: inherit;
+	@apply inline-flex items-center gap-[5px] h-6 py-0 px-2.5 border-0 rounded-md bg-transparent text-[12.5px] font-medium cursor-pointer text-[var(--ds-text-2)] [font:inherit];
 	&.on {
-		background: var(--ds-surface);
-		color: var(--ds-text);
+		@apply bg-[var(--ds-surface)] text-[var(--ds-text)];
 		box-shadow: 0 0 0 1px var(--ds-border);
 	}
 	&:focus-visible {
@@ -40,10 +35,8 @@
 	}
 }
 .cv-file {
-	@apply flex items-center gap-2 w-full min-h-7 border-0 bg-transparent text-left cursor-pointer text-[13px];
+	@apply flex items-center gap-2 w-full min-h-7 border-0 bg-transparent text-left cursor-pointer text-[13px] text-[var(--ds-text)] [font:inherit];
 	padding: 3px 12px 3px 14px;
-	color: var(--ds-text);
-	font: inherit;
 	&:hover {
 		background: var(--ds-surface-hover);
 	}
@@ -62,8 +55,7 @@
 	@apply font-medium overflow-hidden text-ellipsis flex-none max-w-full;
 }
 .cv-dir {
-	@apply text-xs overflow-hidden text-ellipsis text-left min-w-0;
-	color: var(--ds-text-2);
+	@apply text-xs overflow-hidden text-ellipsis text-left min-w-0 text-[var(--ds-text-2)];
 	direction: rtl;
 }
 .cv-status {
@@ -116,9 +108,8 @@
 }
 .cv-diff {
 	&.ds-diff {
-		@apply rounded-none;
+		@apply rounded-none bg-[var(--ds-code-bg)];
 		box-shadow: none;
-		background: var(--ds-code-bg);
 	}
 	:is(.ds-diff-scroll, &.split .ds-diff-grid) {
 		@apply max-h-none overflow-y-visible;
@@ -143,8 +134,7 @@
 .cv-notes,
 .cv-placeholder,
 .cv-empty {
-	@apply m-0;
-	color: var(--ds-text-2);
+	@apply m-0 text-[var(--ds-text-2)];
 }
 .cv-notes {
 	padding: 6px 14px;

@@ -5,8 +5,7 @@
 	border-radius: var(--ds-radius-sm, 6px);
 	color: var(--ds-text-3);
 	&:hover {
-		background: var(--ds-surface-hover);
-		color: var(--ds-text);
+		@apply bg-[var(--ds-surface-hover)] text-[var(--ds-text)];
 	}
 	&:focus-visible {
 		outline: 2px solid var(--ds-focus);
@@ -47,10 +46,8 @@
 		@apply relative;
 	}
 	> :is(.mention-menu, .slash-menu) {
-		@apply absolute inset-x-4 z-30 max-h-80 overflow-y-auto p-1 rounded-xl;
+		@apply absolute inset-x-4 z-30 max-h-80 overflow-y-auto p-1 rounded-xl border border-[var(--ds-border)] bg-[var(--ds-surface)];
 		bottom: calc(100% - 2px);
-		border: 1px solid var(--ds-border);
-		background: var(--ds-surface);
 		box-shadow: var(--ds-shadow-md);
 	}
 	> .mention-menu {
@@ -66,9 +63,8 @@
 	bottom: calc(100% + 6px);
 }
 :is(.mention-item, .slash-item) {
-	@apply flex items-center gap-2 min-h-[30px] rounded-lg text-xs cursor-pointer;
+	@apply flex items-center gap-2 min-h-[30px] rounded-lg text-xs cursor-pointer text-[var(--ds-text)];
 	padding: 5px 8px;
-	color: var(--ds-text);
 	&[aria-selected="true"] {
 		background: var(--ds-surface-selected);
 	}
@@ -84,8 +80,7 @@
 	@apply min-h-10 text-sm;
 }
 .mention-item svg {
-	@apply flex-none w-3.5 h-3.5;
-	color: var(--ds-text-3);
+	@apply flex-none w-3.5 h-3.5 text-[var(--ds-text-3)];
 }
 
 .att-stop {

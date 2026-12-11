@@ -8,17 +8,12 @@
 	}
 }
 :is(.fd-card, .fd-task) {
-	@apply flex flex-col gap-[var(--ds-space-2)] p-[var(--ds-space-3)] min-w-0;
-	border-radius: var(--ds-radius-lg);
-	border: 1px solid var(--ds-border);
-	background: var(--ds-surface);
-	color: var(--ds-text);
+	@apply flex flex-col gap-[var(--ds-space-2)] p-[var(--ds-space-3)] min-w-0 rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-surface)] text-[var(--ds-text)];
 }
 .fd-task {
 	@apply gap-1.5;
 	padding: var(--ds-space-2) var(--ds-space-3);
-	border-radius: var(--ds-radius-md);
-	background: var(--ds-surface-2);
+	@apply rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)];
 }
 .fd-lane-item {
 	@apply text-left w-full cursor-pointer;
@@ -34,24 +29,17 @@
 	@apply justify-between gap-[var(--ds-space-2)];
 }
 .fd-title {
-	font-size: var(--ds-text-headline);
-	font-weight: var(--ds-weight-semibold);
-	color: var(--ds-text);
+	@apply text-[length:var(--ds-text-headline)] font-[var(--ds-weight-semibold)] text-[var(--ds-text)];
 	word-break: break-word;
 }
 .fd-sub {
-	font-size: var(--ds-text-caption);
-	color: var(--ds-text-2);
+	@apply text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)];
 	word-break: break-word;
 }
 .fd-tab {
 	@apply inline-flex items-center justify-center gap-1.5 h-[30px] box-border leading-none rounded-lg cursor-pointer;
 	padding: 0 11px;
-	border: 1px solid var(--ds-border);
-	background: var(--ds-surface-2);
-	color: var(--ds-text-2);
-	font-size: var(--ds-text-secondary);
-	font-weight: var(--ds-weight-medium);
+	@apply border border-[var(--ds-border)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] font-[var(--ds-weight-medium)];
 	&.is-active {
 		background: var(--ds-primary-soft);
 		border-color: var(--ds-primary);

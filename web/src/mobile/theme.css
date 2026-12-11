@@ -114,17 +114,14 @@ ion-buttons ion-button {
 	}
 }
 .p-nav-sub {
-	@apply block leading-[1.1] font-normal truncate;
-	font-size: var(--p-foot);
-	color: var(--p-label-2);
+	@apply block leading-[1.1] font-normal truncate text-[length:var(--p-foot)] text-[var(--p-label-2)];
 	&.is-needs {
 		color: var(--p-needs-text);
 	}
 	.p-state {
 		font-size: inherit;
 		&.is-needs {
-			color: var(--p-needs-text);
-			@apply font-semibold;
+			@apply text-[var(--p-needs-text)] font-semibold;
 		}
 		&.is-busy {
 			color: var(--p-busy);
@@ -176,29 +173,21 @@ ion-buttons ion-button {
 		@apply min-h-[2.1rem];
 	}
 	h2 {
-		@apply m-0 font-bold uppercase;
-		font-size: var(--p-foot);
-		line-height: var(--p-foot-lh);
-		color: var(--p-label-2);
+		@apply m-0 font-bold uppercase text-[length:var(--p-foot)] leading-[var(--p-foot-lh)] text-[var(--p-label-2)];
 		letter-spacing: var(--ds-tracking-kicker, 0.06em);
 	}
 	button {
-		@apply appearance-none relative border-0 bg-transparent pl-3 cursor-pointer;
-		font: inherit;
-		font-size: var(--p-body);
+		@apply appearance-none relative border-0 bg-transparent pl-3 cursor-pointer [font:inherit] text-[length:var(--p-body)] text-[var(--p-tint)];
 		line-height: 1.471rem;
-		color: var(--p-tint);
 		&::after {
-			content: "";
-			@apply absolute;
+			@apply content-[""] absolute;
 			inset: -12px -8px -10px 0;
 		}
 	}
 }
 
 .p-cell {
-	@apply relative overflow-hidden;
-	background: var(--p-cell);
+	@apply relative overflow-hidden bg-[var(--p-cell)];
 	ion-item-sliding,
 	ion-item {
 		@apply block;
@@ -242,40 +231,32 @@ ion-buttons ion-button {
 	@apply flex-none grid place-items-center;
 }
 .p-icon {
-	@apply w-[1.765rem] h-[1.765rem] rounded-lg grid place-items-center;
-	color: var(--ds-text-2);
-	background: var(--ds-surface-3);
+	@apply w-[1.765rem] h-[1.765rem] rounded-lg grid place-items-center text-[var(--ds-text-2)] bg-[var(--ds-surface-3)];
 	svg {
 		@apply w-[1.04rem] h-[1.04rem];
 		stroke-width: 2;
 	}
 	&.is-machine,
 	&.is-asked {
-		background: var(--ds-busy-soft);
-		color: var(--ds-busy-text);
+		@apply bg-[var(--ds-busy-soft)] text-[var(--ds-busy-text)];
 		box-shadow: inset 0 0 0 1px
 			color-mix(in srgb, var(--ds-busy) 24%, transparent);
 	}
 	&.is-project {
-		background: var(--ds-peer-soft);
-		color: var(--ds-peer-text);
+		@apply bg-[var(--ds-peer-soft)] text-[var(--ds-peer-text)];
 		box-shadow: inset 0 0 0 1px
 			color-mix(in srgb, var(--ds-peer) 24%, transparent);
 	}
 	&.is-offline {
-		background: var(--ds-surface-3);
-		color: var(--ds-text-3);
+		@apply bg-[var(--ds-surface-3)] text-[var(--ds-text-3)];
 	}
 	&.is-pin {
-		background: var(--ds-accent-soft);
-		color: var(--ds-accent-text);
+		@apply bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)];
 		box-shadow: inset 0 0 0 1px
 			color-mix(in srgb, var(--ds-accent) 28%, transparent);
 	}
 	&.is-needs {
-		@apply w-[2.353rem] h-[2.353rem] rounded-[11px];
-		background: var(--ds-needs-soft);
-		color: var(--ds-needs-text);
+		@apply w-[2.353rem] h-[2.353rem] rounded-[11px] bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)];
 		box-shadow: inset 0 0 0 1px
 			color-mix(in srgb, var(--ds-needs) 30%, transparent);
 		svg {
@@ -292,21 +273,12 @@ ion-buttons ion-button {
 	@apply flex-auto min-w-0 flex flex-col;
 }
 .p-title {
-	@apply block truncate;
-	height: var(--p-body-lh);
-	font-size: var(--p-body);
-	line-height: var(--p-body-lh);
-	color: var(--p-label);
+	@apply block truncate text-[length:var(--p-body)] leading-[var(--p-body-lh)] text-[var(--p-label)] h-[var(--p-body-lh)];
 }
 .p-sub {
-	@apply block mt-px truncate;
-	height: var(--p-sub-lh);
-	font-size: var(--p-sub);
-	line-height: var(--p-sub-lh);
-	color: var(--p-label-2);
+	@apply block mt-px truncate text-[length:var(--p-sub)] leading-[var(--p-sub-lh)] text-[var(--p-label-2)] h-[var(--p-sub-lh)];
 	.p-issue {
-		@apply mr-1.5 font-semibold tabular-nums;
-		color: var(--p-label-2);
+		@apply mr-1.5 font-semibold tabular-nums text-[var(--p-label-2)];
 	}
 }
 :is(.p-sub, .p-title) code {
@@ -315,8 +287,7 @@ ion-buttons ion-button {
 	letter-spacing: -0.01em;
 }
 .p-tool {
-	color: var(--p-needs-text);
-	@apply font-semibold;
+	@apply text-[var(--p-needs-text)] font-semibold;
 }
 .p-mark {
 	color: var(--p-danger);
@@ -324,14 +295,10 @@ ion-buttons ion-button {
 	font-size: 0.85em;
 }
 .p-trail {
-	@apply flex-none flex items-center gap-2 tabular-nums;
-	color: var(--p-label-2);
-	font-size: var(--p-sub);
-	line-height: var(--p-sub-lh);
+	@apply flex-none flex items-center gap-2 tabular-nums text-[var(--p-label-2)] text-[length:var(--p-sub)] leading-[var(--p-sub-lh)];
 	.p-state {
 		&.is-needs {
-			color: var(--p-needs-text);
-			@apply font-semibold;
+			@apply text-[var(--p-needs-text)] font-semibold;
 		}
 		&.is-busy {
 			color: var(--p-busy);
@@ -348,8 +315,7 @@ ion-buttons ion-button {
 	}
 }
 .p-line1 {
-	@apply flex items-baseline gap-2 min-w-0;
-	height: var(--p-body-lh);
+	@apply flex items-baseline gap-2 min-w-0 h-[var(--p-body-lh)];
 	> .p-title {
 		@apply flex-auto min-w-0;
 	}
@@ -358,8 +324,7 @@ ion-buttons ion-button {
 	}
 }
 .p-disclose {
-	@apply w-5 h-5 ml-0.5 grid place-items-center;
-	color: var(--p-label-3);
+	@apply w-5 h-5 ml-0.5 grid place-items-center text-[var(--p-label-3)];
 	transition: transform 0.25s cubic-bezier(0.32, 0.72, 0, 1);
 	svg {
 		@apply w-4 h-4;
@@ -374,12 +339,10 @@ ion-buttons ion-button {
 }
 
 .p-more {
-	color: var(--p-tint);
-	font-size: var(--p-body);
+	@apply text-[var(--p-tint)] text-[length:var(--p-body)];
 }
 .p-sk {
-	@apply inline-block align-middle rounded-[5px] m-0;
-	background: var(--p-skeleton);
+	@apply inline-block align-middle rounded-[5px] m-0 bg-[var(--p-skeleton)];
 	--background: var(--p-skeleton);
 	--background-rgb: 118, 118, 128;
 }
@@ -388,63 +351,45 @@ ion-buttons ion-button {
 }
 
 .p-tip {
-	@apply relative flex gap-3 items-start rounded-[14px];
+	@apply relative flex gap-3 items-start rounded-[14px] bg-[var(--p-cell)];
 	margin: 4px 16px;
 	padding: 14px 44px 14px 14px;
-	background: var(--p-cell);
 	img {
 		@apply w-11 h-11 rounded-[10px] flex-none;
 	}
 	strong {
-		@apply block font-semibold;
-		font-size: var(--p-body);
-		line-height: var(--p-body-lh);
+		@apply block font-semibold text-[length:var(--p-body)] leading-[var(--p-body-lh)];
 	}
 	span {
-		@apply block mt-0.5;
-		font-size: var(--p-sub);
-		line-height: var(--p-sub-lh);
-		color: var(--p-label-2);
+		@apply block mt-0.5 text-[length:var(--p-sub)] leading-[var(--p-sub-lh)] text-[var(--p-label-2)];
 	}
 	button {
-		@apply absolute top-1 right-1 w-11 h-11 grid place-items-center border-0 bg-transparent;
-		color: var(--p-label-3);
+		@apply absolute top-1 right-1 w-11 h-11 grid place-items-center border-0 bg-transparent text-[var(--p-label-3)];
 	}
 }
 .p-banner {
-	@apply rounded-xl flex gap-2.5 items-center;
+	@apply rounded-xl flex gap-2.5 items-center bg-[var(--p-cell)] text-[length:var(--p-sub)] leading-[var(--p-sub-lh)] text-[var(--p-label-2)];
 	margin: 4px 16px 8px;
 	padding: 12px 14px;
-	background: var(--p-cell);
-	font-size: var(--p-sub);
-	line-height: var(--p-sub-lh);
-	color: var(--p-label-2);
 	svg {
-		@apply flex-none w-5 h-5;
-		color: var(--p-label-3);
+		@apply flex-none w-5 h-5 text-[var(--p-label-3)];
 	}
 	strong {
-		color: var(--p-label);
-		@apply font-semibold;
+		@apply text-[var(--p-label)] font-semibold;
 	}
 }
 .p-empty {
-	@apply py-16 px-8 text-center;
-	color: var(--p-label-2);
+	@apply py-16 px-8 text-center text-[var(--p-label-2)];
 	svg {
-		@apply mx-auto w-11 h-11;
-		color: var(--p-label-3);
+		@apply mx-auto w-11 h-11 text-[var(--p-label-3)];
 		stroke-width: 1.5;
 	}
 	h3 {
 		margin: 12px 0 4px;
-		@apply text-[1.176rem] leading-[1.471rem] font-bold;
-		color: var(--p-label);
+		@apply text-[1.176rem] leading-[1.471rem] font-bold text-[var(--p-label)];
 	}
 	p {
-		@apply my-0 mx-auto max-w-[18rem];
-		font-size: var(--p-sub);
-		line-height: var(--p-sub-lh);
+		@apply my-0 mx-auto max-w-[18rem] text-[length:var(--p-sub)] leading-[var(--p-sub-lh)];
 	}
 	&.is-search {
 		@apply py-6 px-8;
@@ -469,10 +414,7 @@ ion-buttons ion-button {
 		@apply text-[1.647rem] leading-8 font-bold tracking-[0.01em];
 	}
 	> p:not(.st-text) {
-		@apply mt-0 mx-auto mb-2 max-w-[20rem];
-		font-size: var(--p-body);
-		line-height: var(--p-body-lh);
-		color: var(--p-label-2);
+		@apply mt-0 mx-auto mb-2 max-w-[20rem] text-[length:var(--p-body)] leading-[var(--p-body-lh)] text-[var(--p-label-2)];
 	}
 	&.st {
 		@apply justify-start;
@@ -510,23 +452,18 @@ ion-buttons ion-button {
 	}
 }
 .p-step {
-	@apply w-[26px] h-[26px] rounded-full grid place-items-center font-bold mr-3.5 flex-none;
-	background: var(--p-tint-fill);
+	@apply w-[26px] h-[26px] rounded-full grid place-items-center font-bold mr-3.5 flex-none bg-[var(--p-tint-fill)] text-[length:var(--p-foot)];
 	color: #fff;
-	font-size: var(--p-foot);
 }
 .p-status code {
 	font-family: var(--p-mono);
 	font-size: 0.9em;
 	padding: 1px 5px;
-	border-radius: 5px;
-	background: var(--p-fill);
+	@apply rounded-[5px] bg-[var(--p-fill)];
 }
 .p-status-foot {
-	@apply flex gap-2 items-center justify-center;
+	@apply flex gap-2 items-center justify-center text-[length:var(--p-foot)] text-[var(--p-label-3)];
 	margin: 16px 32px calc(32px + var(--ion-safe-area-bottom, 0px));
-	font-size: var(--p-foot);
-	color: var(--p-label-3);
 	svg {
 		@apply w-4 h-4;
 	}
@@ -572,9 +509,7 @@ html.ios {
 .p-nav-title {
 	@apply flex flex-col items-stretch min-w-0 text-center leading-[1.15];
 	h1 {
-		@apply m-0 max-w-full font-semibold truncate;
-		font-size: var(--p-body);
-		color: var(--p-label);
+		@apply m-0 max-w-full font-semibold truncate text-[length:var(--p-body)] text-[var(--p-label)];
 	}
 	.p-nav-sub:has(.p-nav-sub-more) {
 		@apply flex flex-wrap justify-center min-w-0 max-w-full overflow-hidden;
@@ -588,13 +523,11 @@ html.ios {
 	padding: 0 calc(12px + var(--sar)) 8px calc(12px + var(--sal));
 }
 .p-approval-banner {
-	@apply appearance-none w-full flex items-center gap-3 border-0 rounded-[14px] text-left cursor-pointer;
+	@apply appearance-none w-full flex items-center gap-3 border-0 rounded-[14px] text-left cursor-pointer bg-[var(--p-needs-soft)];
 	padding: 10px 12px;
-	background: var(--p-needs-soft);
 	box-shadow: inset 0 0 0 1px
 		color-mix(in srgb, var(--ds-needs) 32%, transparent);
-	color: var(--p-label);
-	font: inherit;
+	@apply text-[var(--p-label)] [font:inherit];
 	.p-icon.is-needs {
 		@apply w-[34px] h-[34px] rounded-[9px];
 	}
@@ -602,15 +535,10 @@ html.ios {
 .p-ab-text {
 	@apply flex-1 min-w-0 flex flex-col;
 	strong {
-		font-size: var(--p-sub);
-		line-height: var(--p-sub-lh);
-		@apply font-semibold;
+		@apply text-[length:var(--p-sub)] leading-[var(--p-sub-lh)] font-semibold;
 	}
 	span {
-		font-size: var(--p-foot);
-		line-height: var(--p-foot-lh);
-		color: var(--p-label-2);
-		@apply truncate;
+		@apply text-[length:var(--p-foot)] leading-[var(--p-foot-lh)] text-[var(--p-label-2)] truncate;
 	}
 }
 .p-ab-cta {
@@ -627,8 +555,7 @@ html.ios {
 		@apply h-full;
 	}
 	.p-pressed > :is(.ds-parts, .ds-bubble, .ds-peer-body) {
-		@apply rounded-xl;
-		background: var(--p-fill);
+		@apply rounded-xl bg-[var(--p-fill)];
 		transition: background-color 0.15s ease-out;
 	}
 }
@@ -641,49 +568,39 @@ html.ios {
 	}
 }
 .p-set-icon {
-	@apply w-[30px] h-[30px] rounded-lg grid place-items-center;
+	@apply w-[30px] h-[30px] rounded-lg grid place-items-center text-[var(--ds-text-2)] bg-[var(--ds-surface-3)];
 	margin-inline-end: 14px;
-	color: var(--ds-text-2);
-	background: var(--ds-surface-3);
 	box-shadow: inset 0 0 0 1px var(--ds-border);
 	svg {
 		@apply w-4 h-4;
 		stroke-width: 2;
 	}
 	&.is-red {
-		background: var(--ds-danger-soft);
-		color: var(--ds-danger-text);
+		@apply bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)];
 		box-shadow: inset 0 0 0 1px
 			color-mix(in srgb, var(--ds-danger) 28%, transparent);
 	}
 	&.is-green {
-		background: var(--ds-success-soft);
-		color: var(--ds-success-text);
+		@apply bg-[var(--ds-success-soft)] text-[var(--ds-success-text)];
 		box-shadow: inset 0 0 0 1px
 			color-mix(in srgb, var(--ds-success) 26%, transparent);
 	}
 	&.is-blue {
-		background: var(--ds-busy-soft);
-		color: var(--ds-busy-text);
+		@apply bg-[var(--ds-busy-soft)] text-[var(--ds-busy-text)];
 		box-shadow: inset 0 0 0 1px
 			color-mix(in srgb, var(--ds-busy) 26%, transparent);
 	}
 	&.is-gray {
-		background: var(--ds-surface-3);
-		color: var(--ds-text-2);
+		@apply bg-[var(--ds-surface-3)] text-[var(--ds-text-2)];
 	}
 }
 .p-set-check {
-	@apply w-[1.2rem] h-[1.2rem];
-	color: var(--p-tint);
+	@apply w-[1.2rem] h-[1.2rem] text-[var(--p-tint)];
 	stroke-width: 2.4;
 }
 .p-set-action {
-	@apply appearance-none border-0 bg-transparent min-h-[44px];
+	@apply appearance-none border-0 bg-transparent min-h-[44px] [font:inherit] text-[length:var(--p-body)] text-[var(--p-tint)];
 	padding: 0 4px 0 12px;
-	font: inherit;
-	font-size: var(--p-body);
-	color: var(--p-tint);
 	&.is-danger {
 		color: var(--p-danger);
 	}
@@ -715,8 +632,7 @@ ion-button.p-back {
 	--padding-start: 0;
 	--padding-end: 8px;
 	margin-inline-start: 0;
-	font-size: var(--p-body);
-	@apply normal-case tracking-normal;
+	@apply text-[length:var(--p-body)] normal-case tracking-normal;
 	svg {
 		@apply w-[1.65rem] h-[1.65rem];
 		margin-inline: -4px -1px;

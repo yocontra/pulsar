@@ -1,9 +1,8 @@
 @reference "tailwindcss";
 
 .slash-note {
-	@apply flex items-center gap-1.5 w-full text-xs;
+	@apply flex items-center gap-1.5 w-full text-xs text-[var(--ds-text-3)];
 	padding: 6px 12px 0;
-	color: var(--ds-text-3);
 	svg {
 		@apply flex-none w-[13px] h-[13px];
 	}
@@ -20,10 +19,8 @@
 }
 
 .mode-chip {
-	@apply inline-flex items-center gap-0.5 h-6 rounded-full bg-transparent text-xs cursor-pointer;
+	@apply inline-flex items-center gap-0.5 h-6 rounded-full bg-transparent text-xs cursor-pointer border border-[var(--ds-border)] text-[var(--ds-text-2)];
 	padding: 0 6px 0 8px;
-	border: 1px solid var(--ds-border);
-	color: var(--ds-text-2);
 	&:hover {
 		background: var(--ds-surface-hover);
 	}
@@ -36,35 +33,28 @@
 	}
 	&.is-plan {
 		border-color: var(--ds-accent-ring, var(--ds-border));
-		background: var(--ds-accent-soft);
-		color: var(--ds-accent-text);
+		@apply bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)];
 	}
 	&.is-yolo {
 		border-color: var(--ds-danger);
-		background: var(--ds-danger-soft);
-		color: var(--ds-danger-text);
-		@apply font-semibold;
+		@apply bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)] font-semibold;
 	}
 	&.is-stale {
 		@apply border-dashed;
 	}
 }
 .mode-item-yolo[aria-checked="true"] .mode-label {
-	color: var(--ds-danger-text);
-	@apply font-semibold;
+	@apply text-[var(--ds-danger-text)] font-semibold;
 }
 .mode-menu {
-	@apply absolute left-0 z-40 min-w-60 p-1 rounded-[10px];
+	@apply absolute left-0 z-40 min-w-60 p-1 rounded-[10px] border border-[var(--ds-border)] bg-[var(--ds-surface)];
 	bottom: calc(100% + 6px);
-	border: 1px solid var(--ds-border);
-	background: var(--ds-surface);
 	box-shadow: var(--ds-shadow-md);
 }
 .mode-item {
-	@apply grid items-center gap-x-1.5 w-full border-0 rounded-md bg-transparent text-xs text-left cursor-pointer;
+	@apply grid items-center gap-x-1.5 w-full border-0 rounded-md bg-transparent text-xs text-left cursor-pointer text-[var(--ds-text)];
 	grid-template-columns: 16px 1fr;
 	padding: 6px 8px;
-	color: var(--ds-text);
 	&:hover:not(:disabled) {
 		background: var(--ds-surface-hover);
 	}
@@ -122,21 +112,17 @@
 	color: inherit;
 	font-family: var(--ds-font-mono, ui-monospace, monospace);
 	&::after {
-		content: "";
-		@apply absolute inset-0;
+		@apply content-[""] absolute inset-0;
 	}
 	&:is(:focus, :focus-visible) {
 		@apply outline-none;
 	}
 }
 .slash-run {
-	@apply relative z-1 min-h-[30px] py-1 px-3 border-0 rounded-full text-sm font-medium;
-	background: var(--ds-accent-soft);
-	color: var(--ds-accent-text);
+	@apply relative z-1 min-h-[30px] py-1 px-3 border-0 rounded-full text-sm font-medium bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)];
 	-webkit-tap-highlight-color: transparent;
 	&::before {
-		content: "";
-		@apply absolute;
+		@apply content-[""] absolute;
 		inset: -7px -4px;
 	}
 	&:focus:not(:focus-visible) {

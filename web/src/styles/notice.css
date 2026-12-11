@@ -1,21 +1,15 @@
+@reference "tailwindcss";
 .ds-notice-card[data-agent-color] {
 	box-shadow: inset 0 0 0 1px
 		color-mix(in srgb, var(--agent, var(--ds-peer)) 28%, var(--ds-border));
 }
 .ds-notice-label {
-	@apply px-1.5 whitespace-nowrap;
-	border-radius: var(--ds-radius-xs);
-	background: var(--ds-surface-active);
-	color: var(--ds-text-2);
-	font-size: var(--ds-text-caption);
-	line-height: var(--ds-text-caption-lh);
+	@apply px-1.5 whitespace-nowrap rounded-[var(--ds-radius-xs)] bg-[var(--ds-surface-active)] text-[var(--ds-text-2)] text-[length:var(--ds-text-caption)] leading-[var(--ds-text-caption-lh)];
 	&.is-ok {
-		background: var(--ds-success-soft);
-		color: var(--ds-success-text);
+		@apply bg-[var(--ds-success-soft)] text-[var(--ds-success-text)];
 	}
 	&.is-error {
-		background: var(--ds-danger-soft);
-		color: var(--ds-danger-text);
+		@apply bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)];
 	}
 	& + .ds-time::before {
 		content: "·";
@@ -24,9 +18,7 @@
 	}
 }
 .ds-notice-title {
-	@apply mb-1 truncate;
-	font-weight: var(--ds-weight-semibold);
-	color: var(--ds-text);
+	@apply mb-1 truncate font-[var(--ds-weight-semibold)] text-[var(--ds-text)];
 }
 .ds-notice-body {
 	@apply min-w-0;
@@ -42,8 +34,7 @@
 	}
 }
 .ds-notice-quiet {
-	@apply flex items-center gap-[7px] min-w-0 py-0.5;
-	color: var(--ds-text-3);
+	@apply flex items-center gap-[7px] min-w-0 py-0.5 text-[var(--ds-text-3)];
 	font:
 		var(--ds-text-secondary) / var(--ds-text-secondary-lh) var(--ds-font-sans);
 	.ds-notice-name {
@@ -66,9 +57,7 @@
 	}
 }
 .ds-job-result {
-	@apply min-w-0;
-	color: var(--ds-text-2);
-	font-size: var(--ds-text-secondary);
+	@apply min-w-0 text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)];
 	&[open] .ds-job-chevron {
 		transform: rotate(90deg);
 	}
@@ -79,10 +68,8 @@
 		}
 	}
 	pre {
-		@apply my-1 p-2 max-h-72 overflow-auto whitespace-pre-wrap;
+		@apply my-1 p-2 max-h-72 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] bg-[var(--ds-surface-active)];
 		max-inline-size: var(--ds-code-measure);
-		overflow-wrap: anywhere;
-		background: var(--ds-surface-active);
 	}
 }
 div.ds-job-result,

@@ -29,12 +29,7 @@
 }
 .ix-opt,
 .ix-choice {
-	@apply flex items-start gap-2.5 py-2 px-2.5 cursor-pointer text-left min-h-11;
-	border: 1px solid var(--ds-control-border);
-	border-radius: var(--radius);
-	background: var(--ds-control);
-	color: inherit;
-	font: inherit;
+	@apply flex items-start gap-2.5 py-2 px-2.5 cursor-pointer text-left min-h-11 border border-[var(--ds-control-border)] rounded-[var(--radius)] bg-[var(--ds-control)] text-inherit [font:inherit];
 	&:hover:not(:disabled) {
 		border-color: color-mix(in srgb, var(--needs) 50%, var(--line));
 	}
@@ -57,19 +52,11 @@
 	}
 }
 .ix-text {
-	@apply w-full py-2 px-2.5 leading-[1.4] min-h-10 resize-y;
-	border: 1px solid var(--line);
-	border-radius: var(--radius);
-	background: var(--bg);
-	color: inherit;
-	font: inherit;
+	@apply w-full py-2 px-2.5 leading-[1.4] min-h-10 resize-y border border-[var(--line)] rounded-[var(--radius)] bg-[var(--bg)] text-inherit [font:inherit];
 }
 .ix-actions {
 	@apply flex flex-wrap justify-end gap-2 mt-1;
 }
 .ix-plan-body {
-	@apply py-2 px-3 max-h-[50vh] overflow-auto min-w-0;
-	border: 1px solid var(--line);
-	border-radius: var(--radius);
-	background: var(--bg);
+	@apply py-2 px-3 max-h-[50vh] overflow-auto min-w-0 border border-[var(--line)] rounded-[var(--radius)] bg-[var(--bg)];
 }

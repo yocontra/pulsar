@@ -1,19 +1,13 @@
+@reference "tailwindcss";
 .limits-list {
-	display: flex;
-	flex-direction: column;
-	gap: var(--ds-space-2);
-	margin: 0;
-	padding: 0;
+	@apply flex flex-col gap-[var(--ds-space-2)] m-0 p-0;
 	list-style: none;
 }
 .limits-row {
-	display: grid;
+	@apply grid items-center text-[length:var(--ds-text-secondary)] tabular-nums;
 	grid-template-columns: auto minmax(0, 1fr) minmax(4rem, 30%) auto;
 	grid-template-areas: "icon name bar used" ". reset reset reset";
-	align-items: center;
 	column-gap: var(--ds-space-2);
-	font-size: var(--ds-text-secondary);
-	font-variant-numeric: tabular-nums;
 	> :first-child {
 		grid-area: icon;
 	}
@@ -34,30 +28,19 @@
 }
 .limits-name {
 	grid-area: name;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	color: var(--ds-text);
+	@apply overflow-hidden text-ellipsis whitespace-nowrap text-[var(--ds-text)];
 }
 .limits-bar {
 	grid-area: bar;
-	display: block;
-	height: 5px;
-	overflow: hidden;
-	border-radius: 999px;
-	background: var(--ds-surface-2);
+	@apply block h-[5px] overflow-hidden rounded-[999px] bg-[var(--ds-surface-2)];
 	box-shadow: inset 0 0 0 1px var(--ds-border-subtle);
 	span {
-		display: block;
-		height: 100%;
-		border-radius: 999px;
-		background: var(--ds-busy);
+		@apply block h-full rounded-[999px] bg-[var(--ds-busy)];
 	}
 }
 .limits-used {
 	grid-area: used;
-	color: var(--ds-text-2);
-	text-align: right;
+	@apply text-[var(--ds-text-2)] text-right;
 }
 .limit-chip {
 	display: inline-flex;
@@ -65,22 +48,12 @@
 	gap: 4px;
 	height: 22px;
 	padding: 0 8px;
-	border: 0;
-	border-radius: 11px;
-	background: var(--ds-needs-soft);
-	color: var(--ds-needs-text);
-	font: inherit;
-	font-size: var(--ds-text-caption);
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
-	cursor: pointer;
+	@apply border-0 rounded-[11px] bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)] [font:inherit] text-[length:var(--ds-text-caption)] tabular-nums whitespace-nowrap cursor-pointer;
 	svg {
-		width: 13px;
-		height: 13px;
+		@apply w-[13px] h-[13px];
 	}
 	&[data-level="reached"] {
-		background: var(--ds-danger-soft);
-		color: var(--ds-danger-text);
+		@apply bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)];
 	}
 	&:focus-visible {
 		outline: none;

@@ -3,15 +3,9 @@
 .rooms-tab {
 	@apply inline-flex items-center h-[30px] box-border leading-none cursor-pointer;
 	padding: 0 11px;
-	border-radius: var(--ds-radius-full);
-	border: 1px solid var(--ds-border);
-	background: var(--ds-surface);
-	color: var(--ds-text-2);
-	font-size: var(--ds-text-secondary);
-	font-weight: var(--ds-weight-medium);
+	@apply rounded-[var(--ds-radius-full)] border border-[var(--ds-border)] bg-[var(--ds-surface)] text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] font-[var(--ds-weight-medium)];
 	&:hover {
-		background: var(--ds-surface-hover);
-		color: var(--ds-text);
+		@apply bg-[var(--ds-surface-hover)] text-[var(--ds-text)];
 	}
 	&.is-active {
 		background: var(--ds-primary-soft);
@@ -41,18 +35,12 @@
 	}
 }
 .rooms-item-clamp {
-	@apply line-clamp-2;
-	overflow-wrap: anywhere;
+	@apply line-clamp-2 [overflow-wrap:anywhere];
 }
 .rooms-pick-chip {
 	@apply inline-flex items-center gap-[5px] min-h-7 cursor-pointer;
 	padding: 2px 9px 2px 4px;
-	border-radius: var(--ds-radius-full);
-	border: 1px solid var(--ds-control-border);
-	background: var(--ds-surface);
-	color: var(--ds-text);
-	font-size: var(--ds-text-caption);
-	font-weight: var(--ds-weight-medium);
+	@apply rounded-[var(--ds-radius-full)] border border-[var(--ds-control-border)] bg-[var(--ds-surface)] text-[var(--ds-text)] text-[length:var(--ds-text-caption)] font-[var(--ds-weight-medium)];
 	&:hover:not(:disabled) {
 		background: var(--ds-surface-hover);
 	}
@@ -67,16 +55,9 @@
 	background: var(--ds-accent-soft);
 }
 .rooms-msg-act {
-	@apply inline-flex items-center gap-1 min-h-[26px] py-0 px-2 cursor-pointer;
-	border-radius: var(--ds-radius-md);
-	border: 1px solid var(--ds-control-border);
-	background: var(--ds-control);
-	color: var(--ds-text-2);
-	font-size: var(--ds-text-caption);
-	font-weight: var(--ds-weight-medium);
+	@apply inline-flex items-center gap-1 min-h-[26px] py-0 px-2 cursor-pointer rounded-[var(--ds-radius-md)] border border-[var(--ds-control-border)] bg-[var(--ds-control)] text-[var(--ds-text-2)] text-[length:var(--ds-text-caption)] font-[var(--ds-weight-medium)];
 	&:hover:not(:disabled) {
-		background: var(--ds-control-hover);
-		color: var(--ds-text);
+		@apply bg-[var(--ds-control-hover)] text-[var(--ds-text)];
 	}
 	&.is-pinned {
 		background: var(--ds-surface);

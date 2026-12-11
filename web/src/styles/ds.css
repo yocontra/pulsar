@@ -1,11 +1,11 @@
+@reference "tailwindcss";
 .ds-avatar {
 	--ds-av: 32px;
 	@apply relative inline-flex flex-none items-center justify-center align-middle;
 	width: var(--ds-av);
 	height: var(--ds-av);
 	border-radius: calc(var(--ds-av) * 0.3);
-	background: var(--ds-h-other-bg);
-	color: var(--ds-h-other-fg);
+	@apply bg-[var(--ds-h-other-bg)] text-[var(--ds-h-other-fg)];
 	box-shadow:
 		inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent),
 		0 1px 2px rgba(10, 14, 28, 0.06);
@@ -16,36 +16,28 @@
 		@apply rounded-full;
 	}
 	&[data-harness="claude"] {
-		background: var(--ds-h-claude-bg);
-		color: var(--ds-h-claude-fg);
+		@apply bg-[var(--ds-h-claude-bg)] text-[var(--ds-h-claude-fg)];
 	}
 	&[data-harness="codex"] {
-		background: var(--ds-h-codex-bg);
-		color: var(--ds-h-codex-fg);
+		@apply bg-[var(--ds-h-codex-bg)] text-[var(--ds-h-codex-fg)];
 	}
 	&[data-harness="opencode"] {
-		background: var(--ds-h-opencode-bg);
-		color: var(--ds-h-opencode-fg);
+		@apply bg-[var(--ds-h-opencode-bg)] text-[var(--ds-h-opencode-fg)];
 	}
 	&[data-harness="pi"] {
-		background: var(--ds-h-pi-bg);
-		color: var(--ds-h-pi-fg);
+		@apply bg-[var(--ds-h-pi-bg)] text-[var(--ds-h-pi-fg)];
 	}
 	&[data-harness="omp"] {
-		background: var(--ds-h-omp-bg);
-		color: var(--ds-h-omp-fg);
+		@apply bg-[var(--ds-h-omp-bg)] text-[var(--ds-h-omp-fg)];
 	}
 	&[data-harness="cursor"] {
-		background: var(--ds-h-cursor-bg);
-		color: var(--ds-h-cursor-fg);
+		@apply bg-[var(--ds-h-cursor-bg)] text-[var(--ds-h-cursor-fg)];
 	}
 	&[data-harness="gemini"] {
-		background: var(--ds-h-gemini-bg);
-		color: var(--ds-h-gemini-fg);
+		@apply bg-[var(--ds-h-gemini-bg)] text-[var(--ds-h-gemini-fg)];
 	}
 	&[data-harness="antigravity"] {
-		background: var(--ds-h-antigravity-bg);
-		color: var(--ds-h-antigravity-fg);
+		@apply bg-[var(--ds-h-antigravity-bg)] text-[var(--ds-h-antigravity-fg)];
 	}
 }
 .ds-avatar--xs {
@@ -91,9 +83,8 @@
 }
 
 .ds-dot {
-	@apply inline-block flex-none w-[0.75em] h-[0.75em] min-w-[9px] min-h-[9px] overflow-visible;
+	@apply inline-block flex-none w-[0.75em] h-[0.75em] min-w-[9px] min-h-[9px] overflow-visible text-[var(--ds-idle)];
 	vertical-align: -0.05em;
-	color: var(--ds-idle);
 	&.s-busy {
 		color: var(--ds-busy);
 	}
@@ -174,8 +165,7 @@
 	}
 }
 :is(.ds-needs-badge, .ds-count) {
-	@apply inline-flex items-center justify-center tabular-nums whitespace-nowrap;
-	border-radius: var(--ds-radius-full);
+	@apply inline-flex items-center justify-center tabular-nums whitespace-nowrap rounded-[var(--ds-radius-full)];
 }
 .ds-needs-badge {
 	--ds-nb: 16px;
@@ -187,8 +177,7 @@
 		var(--ds-weight-bold, 700) calc(var(--ds-nb) * 0.66) / var(--ds-nb)
 		var(--ds-font-sans);
 	font-variant-numeric: tabular-nums lining-nums;
-	background: var(--ds-needs-badge);
-	color: var(--ds-on-needs);
+	@apply bg-[var(--ds-needs-badge)] text-[var(--ds-on-needs)];
 	box-shadow:
 		0 1px 2px rgba(0, 0, 0, 0.16),
 		inset 0 1px 0 rgba(255, 255, 255, 0.18);
@@ -197,19 +186,15 @@
 	@apply min-w-5 h-5 px-1.5;
 	font: var(--ds-weight-medium) 12px / 1 var(--ds-font-sans);
 	letter-spacing: -0.01em;
-	background: var(--ds-surface-3);
-	color: var(--ds-text-2);
+	@apply bg-[var(--ds-surface-3)] text-[var(--ds-text-2)];
 }
 
 .ds-sk {
-	@apply inline-block relative overflow-hidden;
-	background: var(--ds-skeleton);
-	border-radius: var(--ds-radius-xs);
+	@apply inline-block relative overflow-hidden bg-[var(--ds-skeleton)] rounded-[var(--ds-radius-xs)];
 }
 .ds-sk-group .ds-sk::after,
 .ds-sk[data-shine]::after {
-	content: "";
-	@apply absolute inset-0;
+	@apply content-[""] absolute inset-0;
 	transform: translateX(-100%);
 	background: linear-gradient(
 		90deg,
@@ -297,11 +282,7 @@
 }
 
 .ds-icon-btn {
-	@apply inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-0 border-0 bg-transparent cursor-pointer;
-	width: var(--ds-hit);
-	height: var(--ds-hit);
-	border-radius: var(--ds-radius-sm);
-	color: var(--ds-text-3);
+	@apply inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-0 border-0 bg-transparent cursor-pointer rounded-[var(--ds-radius-sm)] text-[var(--ds-text-3)] w-[var(--ds-hit)] h-[var(--ds-hit)];
 	transition:
 		background var(--ds-dur-fast) ease,
 		color var(--ds-dur-fast) ease;
@@ -311,8 +292,7 @@
 		stroke-width: 1.9;
 	}
 	&:hover {
-		background: var(--ds-surface-hover);
-		color: var(--ds-text);
+		@apply bg-[var(--ds-surface-hover)] text-[var(--ds-text)];
 	}
 	&:active {
 		background: var(--ds-surface-active);
@@ -328,10 +308,7 @@
 }
 
 .ds-banner {
-	@apply block py-2.5 px-3.5;
-	border-radius: var(--ds-radius-md);
-	background: var(--ds-surface-2);
-	color: var(--ds-text-2);
+	@apply block py-2.5 px-3.5 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)];
 	font:
 		var(--ds-text-secondary) / var(--ds-text-secondary-lh) var(--ds-font-sans);
 	box-shadow: inset 0 0 0 1px var(--ds-border);
@@ -353,9 +330,7 @@
 		font-weight: var(--ds-weight-semibold);
 	}
 	.link {
-		@apply bg-transparent border-0 p-0 cursor-pointer;
-		color: var(--ds-link);
-		font-weight: var(--ds-weight-medium);
+		@apply bg-transparent border-0 p-0 cursor-pointer text-[var(--ds-link)] font-[var(--ds-weight-medium)];
 	}
 }
 
@@ -383,57 +358,40 @@
 		@apply truncate;
 	}
 	.ds-btn-reset {
-		@apply border-0 bg-transparent cursor-pointer;
-		color: inherit;
-		font: inherit;
+		@apply border-0 bg-transparent cursor-pointer text-inherit [font:inherit];
 	}
 	.ds-num {
 		@apply tabular-nums;
 	}
 	.ds-muted {
-		color: var(--ds-text-3);
-		font-size: var(--ds-text-secondary);
+		@apply text-[var(--ds-text-3)] text-[length:var(--ds-text-secondary)];
 	}
 	.ds-pill {
-		@apply inline-flex items-center gap-1 py-px px-2 whitespace-nowrap;
-		border-radius: var(--ds-radius-full);
-		background: var(--ds-surface-2);
-		color: var(--ds-text-2);
-		font-size: var(--ds-text-caption);
-		font-weight: var(--ds-weight-semibold);
+		@apply inline-flex items-center gap-1 py-px px-2 whitespace-nowrap rounded-[var(--ds-radius-full)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)] text-[length:var(--ds-text-caption)] font-[var(--ds-weight-semibold)];
 	}
 	.ds-tone-ok {
-		background: var(--ds-success-soft);
-		color: var(--ds-success-text);
+		@apply bg-[var(--ds-success-soft)] text-[var(--ds-success-text)];
 	}
 	.ds-tone-busy {
-		background: var(--ds-busy-soft);
-		color: var(--ds-busy-text);
+		@apply bg-[var(--ds-busy-soft)] text-[var(--ds-busy-text)];
 	}
 	.ds-tone-warn {
-		background: var(--ds-needs-soft);
-		color: var(--ds-needs-text);
+		@apply bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)];
 	}
 	.ds-tone-danger {
-		background: var(--ds-danger-soft);
-		color: var(--ds-danger-text);
+		@apply bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)];
 	}
 	.ds-tone-accent {
-		background: var(--ds-accent-soft);
-		color: var(--ds-accent-text);
+		@apply bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)];
 	}
 	.ds-tone-peer {
-		background: var(--ds-peer-soft);
-		color: var(--ds-peer-text);
+		@apply bg-[var(--ds-peer-soft)] text-[var(--ds-peer-text)];
 	}
 	.ds-tone-primary {
-		background: var(--ds-primary-soft);
-		color: var(--ds-link);
+		@apply bg-[var(--ds-primary-soft)] text-[var(--ds-link)];
 	}
 	.ds-page {
-		@apply flex flex-col flex-1 min-w-0 min-h-0 h-full overflow-y-auto;
-		background: var(--ds-bg);
-		color: var(--ds-text);
+		@apply flex flex-col flex-1 min-w-0 min-h-0 h-full overflow-y-auto bg-[var(--ds-bg)] text-[var(--ds-text)];
 	}
 	.ds-page-head {
 		@apply flex items-center gap-[var(--ds-space-3)] min-h-[48px] py-[var(--ds-space-2)] px-[var(--ds-space-4)];
@@ -441,9 +399,7 @@
 		background: var(--ds-surface);
 	}
 	.ds-card {
-		border: 1px solid var(--ds-border);
-		border-radius: var(--ds-radius-lg);
-		background: var(--ds-surface);
+		@apply border border-[var(--ds-border)] rounded-[var(--ds-radius-lg)] bg-[var(--ds-surface)];
 	}
 	.ds-row {
 		@apply flex items-center gap-[var(--ds-space-2)] min-w-0;
@@ -452,11 +408,7 @@
 		@apply flex flex-col min-w-0;
 	}
 	.ds-btn {
-		@apply inline-flex items-center justify-center gap-1.5 py-1.5 px-3 cursor-pointer whitespace-nowrap;
-		border: 1px solid var(--ds-border);
-		border-radius: var(--ds-radius-md);
-		background: var(--ds-surface);
-		color: var(--ds-text);
+		@apply inline-flex items-center justify-center gap-1.5 py-1.5 px-3 cursor-pointer whitespace-nowrap border border-[var(--ds-border)] rounded-[var(--ds-radius-md)] bg-[var(--ds-surface)] text-[var(--ds-text)];
 		font:
 			var(--ds-weight-medium) var(--ds-text-secondary) / 1 var(--ds-font-sans);
 		& > svg {
@@ -473,9 +425,7 @@
 			font-size: var(--ds-text-caption);
 		}
 		&.is-primary {
-			background: var(--ds-primary);
-			@apply border-transparent;
-			color: var(--ds-on-primary);
+			@apply bg-[var(--ds-primary)] border-transparent text-[var(--ds-on-primary)];
 		}
 		&.is-danger {
 			border-color: color-mix(in srgb, var(--ds-danger) 40%, var(--ds-border));
@@ -483,48 +433,31 @@
 		}
 	}
 	.ds-input {
-		@apply w-full min-w-0 py-1.5 px-2.5;
-		border: 1px solid var(--ds-border-strong);
-		border-radius: var(--ds-radius-md);
-		background: var(--ds-bg);
-		color: var(--ds-text);
-		font: inherit;
+		@apply w-full min-w-0 py-1.5 px-2.5 border border-[var(--ds-border-strong)] rounded-[var(--ds-radius-md)] bg-[var(--ds-bg)] text-[var(--ds-text)] [font:inherit];
 		&:focus {
 			@apply outline-none;
 			border-color: var(--ds-focus);
 		}
 	}
 	.ds-field {
-		@apply grid gap-1;
-		font-size: var(--ds-text-caption);
-		color: var(--ds-text-2);
+		@apply grid gap-1 text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)];
 	}
 	.ds-empty {
-		@apply py-6 px-4 text-center;
-		color: var(--ds-text-3);
-		font-size: var(--ds-text-secondary);
+		@apply py-6 px-4 text-center text-[var(--ds-text-3)] text-[length:var(--ds-text-secondary)];
 	}
 	.ds-alert,
 	.ds-warn {
-		@apply m-0 py-2 px-3;
-		border-radius: var(--ds-radius-md);
-		font-size: var(--ds-text-secondary);
-		line-height: var(--ds-text-secondary-lh);
+		@apply m-0 py-2 px-3 rounded-[var(--ds-radius-md)] text-[length:var(--ds-text-secondary)] leading-[var(--ds-text-secondary-lh)];
 	}
 	.ds-alert {
-		background: var(--ds-danger-soft);
-		color: var(--ds-danger-text);
+		@apply bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)];
 	}
 	.ds-warn {
-		background: var(--ds-needs-soft);
-		color: var(--ds-needs-text);
+		@apply bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)];
 	}
 	.ds-label-cap {
-		@apply uppercase;
-		font-size: var(--ds-text-caption);
-		font-weight: var(--ds-weight-semibold);
+		@apply uppercase text-[length:var(--ds-text-caption)] font-[var(--ds-weight-semibold)] text-[var(--ds-text-3)];
 		letter-spacing: 0.04em;
-		color: var(--ds-text-3);
 	}
 	.ds-code-inline {
 		padding: 1px 5px;

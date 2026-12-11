@@ -21,10 +21,8 @@ div.p-bar-below {
 		box-shadow: none;
 	}
 	input {
-		color: var(--p-label);
-		background: var(--p-cell);
+		@apply text-[var(--p-label)] bg-[var(--p-cell)] rounded-full outline-none;
 		box-shadow: inset 0 0 0 1px var(--ds-border);
-		@apply rounded-full outline-none;
 		&:focus-visible {
 			box-shadow: 0 0 0 2px var(--ds-focus, var(--ds-primary));
 		}
@@ -37,10 +35,9 @@ div.p-bar-below {
 	}
 }
 .p-search-clear {
-	@apply absolute z-40 grid place-items-center w-11 cursor-pointer;
+	@apply absolute z-40 grid place-items-center w-11 cursor-pointer text-[var(--p-label-2)];
 	inset-block: 0;
 	inset-inline-end: 0;
-	color: var(--p-label-2);
 }
 
 :is(html.ios, html.md) .p-home .p-vrow.gf .p-cell,
@@ -61,8 +58,7 @@ html.md {
 		}
 		.p-section h2 {
 			font-family: Roboto, system-ui, sans-serif;
-			@apply text-sm leading-5 font-medium tracking-[0.01em];
-			color: var(--p-label-2);
+			@apply text-sm leading-5 font-medium tracking-[0.01em] text-[var(--p-label-2)];
 		}
 		.p-tip.is-card {
 			@apply rounded-2xl;
@@ -98,12 +94,8 @@ html.md {
 }
 .p-bento-card,
 .p-active-card {
-	@apply flex flex-col items-start min-w-0 text-left cursor-pointer;
-	border: 1px solid var(--ds-border);
-	background: var(--p-cell);
+	@apply flex flex-col items-start min-w-0 text-left cursor-pointer border border-[var(--ds-border)] bg-[var(--p-cell)] text-[var(--p-label)] [font:inherit];
 	box-shadow: var(--ds-shadow-xs);
-	color: var(--p-label);
-	font: inherit;
 }
 .p-bento-card {
 	@apply w-full rounded-2xl;
@@ -129,8 +121,7 @@ html.md {
 	@apply gap-1.5 mb-0.5;
 }
 .p-bento-chev {
-	@apply w-4 h-4 flex-none;
-	color: var(--p-label-3);
+	@apply w-4 h-4 flex-none text-[var(--p-label-3)];
 }
 .p-bento-title,
 .p-bento-sub,
@@ -146,28 +137,20 @@ html.md {
 	@apply block w-full;
 }
 .p-bento-title {
-	font-size: var(--p-body);
-	line-height: 1.25;
-	@apply font-semibold;
+	@apply text-[length:var(--p-body)] font-semibold leading-[1.25];
 	strong {
-		color: var(--p-needs-text);
-		@apply font-bold tabular-nums;
+		@apply text-[var(--p-needs-text)] font-bold tabular-nums;
 	}
 }
 .p-bento-sub {
-	@apply mt-0.5 leading-[1.3];
-	font-size: var(--p-foot);
-	color: var(--p-label-2);
+	@apply mt-0.5 leading-[1.3] text-[length:var(--p-foot)] text-[var(--p-label-2)];
 }
 .p-icon.is-catch-up,
 .p-bento-card .p-icon.is-needs {
-	width: 2.15rem;
-	height: 2.15rem;
-	border-radius: 10px;
+	@apply w-[2.15rem] h-[2.15rem] rounded-[10px];
 }
 .p-icon.is-catch-up {
-	background: var(--ds-primary-soft);
-	color: var(--ds-link);
+	@apply bg-[var(--ds-primary-soft)] text-[var(--ds-link)];
 	box-shadow: inset 0 0 0 1px
 		color-mix(in srgb, var(--ds-primary) 24%, transparent);
 }
@@ -181,8 +164,7 @@ html.md {
 	}
 }
 .p-deck-led {
-	@apply w-1.5 h-1.5 rounded-full flex-none;
-	background: var(--ds-success);
+	@apply w-1.5 h-1.5 rounded-full flex-none bg-[var(--ds-success)];
 	box-shadow: 0 0 0 2.5px var(--ds-success-soft);
 }
 .p-active-rail {
@@ -209,21 +191,16 @@ html.md {
 	line-height: 14px;
 }
 .p-active-name {
-	font-size: var(--p-sub);
-	line-height: 1.25;
-	@apply font-semibold;
+	@apply text-[length:var(--p-sub)] font-semibold leading-[1.25];
 }
 .p-active-sub {
-	font-size: var(--p-cap);
-	line-height: 1.3;
-	color: var(--p-label-2);
+	@apply text-[length:var(--p-cap)] text-[var(--p-label-2)] leading-[1.3];
 }
 
 .p-home .p-tip.is-card {
-	@apply relative flex gap-3 items-start;
+	@apply relative flex gap-3 items-start bg-[var(--p-cell)];
 	margin: 8px 16px 4px;
 	padding: 14px 44px 14px 14px;
-	background: var(--p-cell);
 }
 html.ios .p-home {
 	.p-tip.is-card {
@@ -244,9 +221,7 @@ html.ios .p-home {
 }
 .p-pool-foot {
 	margin: 4px 32px 0;
-	@apply text-center tabular-nums;
-	font-size: var(--p-foot);
-	color: var(--p-label-3);
+	@apply text-center tabular-nums text-[length:var(--p-foot)] text-[var(--p-label-3)];
 }
 
 .p-fab-slot {
@@ -254,8 +229,7 @@ html.ios .p-home {
 	right: calc(16px + var(--sar, 0px));
 	bottom: calc(var(--p-tabbar-h) + var(--sab, 0px) + 16px);
 	.p-fab {
-		background: var(--ds-primary-soft);
-		color: var(--ds-text);
+		@apply bg-[var(--ds-primary-soft)] text-[var(--ds-text)];
 		svg {
 			@apply w-6 h-6;
 		}

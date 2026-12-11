@@ -36,16 +36,12 @@
 		text-size-adjust: 100%;
 	}
 	body {
-		@apply m-0 overscroll-none;
-		background: var(--bg);
-		color: var(--fg);
-		line-height: 1.4;
+		@apply m-0 overscroll-none bg-[var(--bg)] text-[var(--fg)] leading-[1.4];
 	}
 	button,
 	input,
 	textarea {
-		font: inherit;
-		color: inherit;
+		@apply [font:inherit] text-inherit;
 	}
 	button {
 		@apply cursor-pointer;
@@ -58,8 +54,7 @@
 		font-size: 1.15rem;
 	}
 	h2 {
-		@apply mb-2;
-		font-size: 1.05rem;
+		@apply mb-2 text-[length:1.05rem];
 	}
 	p {
 		margin: 0.35rem 0;
@@ -72,18 +67,15 @@
 		font-size: 0.92em;
 	}
 	pre:not(.ds-code-pre) {
-		@apply whitespace-pre-wrap;
+		@apply whitespace-pre-wrap [overflow-wrap:anywhere];
 		max-inline-size: var(--ds-code-measure);
-		overflow-wrap: anywhere;
 	}
 	kbd {
 		border: 1px solid var(--line);
 		border-bottom-width: 2px;
 		border-radius: 4px;
 		padding: 0 4px;
-		color: var(--fg-2);
-		background: var(--bg-2);
-		font-size: 0.8em;
+		@apply text-[var(--fg-2)] bg-[var(--bg-2)] text-[length:0.8em];
 	}
 }
 
@@ -127,8 +119,7 @@
 	inline-size: 100%;
 	block-size: 100dvh;
 	> .st-fail {
-		@apply min-h-dvh;
-		background: var(--ds-bg);
+		@apply min-h-dvh bg-[var(--ds-bg)];
 	}
 }
 .st-fail {
@@ -185,8 +176,7 @@
 	}
 }
 .st-badge {
-	@apply absolute -right-[7px] -bottom-[7px] grid place-items-center w-[26px] h-[26px] rounded-full;
-	background: var(--ds-needs);
+	@apply absolute -right-[7px] -bottom-[7px] grid place-items-center w-[26px] h-[26px] rounded-full bg-[var(--ds-needs)];
 	box-shadow: 0 0 0 3px var(--ds-bg);
 	color: oklch(0.2 0.04 60);
 	&.k-http {
@@ -201,13 +191,11 @@
 	letter-spacing: -0.01em;
 }
 .st-text {
-	@apply max-w-[360px] m-0 text-balance;
-	color: var(--ds-text-2);
+	@apply max-w-[360px] m-0 text-balance text-[var(--ds-text-2)];
 }
 .st-boot .st-text,
 .st-note {
-	color: var(--ds-text-3);
-	font-size: var(--ds-text-secondary);
+	@apply text-[var(--ds-text-3)] text-[length:var(--ds-text-secondary)];
 }
 .st-note {
 	@apply m-0;
@@ -226,10 +214,7 @@
 		@apply opacity-55 cursor-default;
 	}
 	&.is-secondary {
-		@apply mt-2;
-		border: 1px solid var(--ds-control-border);
-		background: var(--ds-control);
-		color: var(--ds-text);
+		@apply mt-2 border border-[var(--ds-control-border)] bg-[var(--ds-control)] text-[var(--ds-text)];
 		&:hover {
 			background: var(--ds-control-hover);
 		}
@@ -247,12 +232,7 @@
 .st-more {
 	@apply w-full max-w-[360px] mt-2.5;
 	summary {
-		@apply inline-flex items-center gap-1.5 h-7 px-2.5 font-medium list-none cursor-pointer select-none;
-		border: 1px solid var(--ds-control-border);
-		border-radius: var(--ds-radius-sm);
-		background: var(--ds-control);
-		color: var(--ds-text-2);
-		font-size: var(--ds-text-secondary);
+		@apply inline-flex items-center gap-1.5 h-7 px-2.5 font-medium list-none cursor-pointer select-none border border-[var(--ds-control-border)] rounded-[var(--ds-radius-sm)] bg-[var(--ds-control)] text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)];
 		&::-webkit-details-marker {
 			@apply hidden;
 		}
@@ -273,13 +253,8 @@
 		transform: rotate(-135deg);
 	}
 	> :not(summary) {
-		@apply mt-2.5 mx-0 mb-0 text-left;
+		@apply mt-2.5 mx-0 mb-0 text-left rounded-[var(--ds-radius-lg)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] leading-[var(--ds-text-secondary-lh)];
 		padding: 12px 14px;
-		border-radius: var(--ds-radius-lg);
-		background: var(--ds-surface-2);
-		color: var(--ds-text-2);
-		font-size: var(--ds-text-secondary);
-		line-height: var(--ds-text-secondary-lh);
 	}
 	ul {
 		@apply flex flex-col gap-1.5 pl-[30px];
@@ -287,8 +262,7 @@
 }
 .st-code {
 	font-family: var(--ds-font-mono);
-	font-size: var(--ds-text-caption);
-	overflow-wrap: anywhere;
+	@apply text-[length:var(--ds-text-caption)] [overflow-wrap:anywhere];
 }
 .st-wait {
 	@apply flex-1 flex items-center justify-center min-h-[160px] h-full;
@@ -314,8 +288,7 @@
 	clip-path: inset(50%);
 }
 .boot-error {
-	@apply fixed inset-0 z-[1000] flex overflow-y-auto;
-	background: var(--ds-bg);
+	@apply fixed inset-0 z-[1000] flex overflow-y-auto bg-[var(--ds-bg)];
 }
 .boot-error[hidden],
 .boot-note[hidden] {
@@ -343,10 +316,7 @@
 }
 
 .btn {
-	@apply inline-flex items-center gap-1.5 min-h-[28px] whitespace-nowrap;
-	border: 1px solid var(--ds-control-border);
-	background: var(--ds-control);
-	border-radius: var(--radius);
+	@apply inline-flex items-center gap-1.5 min-h-[28px] whitespace-nowrap border border-[var(--ds-control-border)] bg-[var(--ds-control)] rounded-[var(--radius)];
 	padding: 4px 10px;
 	&:hover:not(:disabled, .primary, .danger, .ghost) {
 		background: var(--ds-control-hover);
@@ -380,8 +350,7 @@
 		border-color: color-mix(in srgb, var(--danger) 50%, var(--line));
 	}
 	&.small {
-		@apply min-h-[24px] py-0.5 px-2;
-		font-size: 0.9rem;
+		@apply min-h-[24px] py-0.5 px-2 text-[length:0.9rem];
 	}
 	&.ghost {
 		@apply border-transparent bg-transparent;
@@ -394,32 +363,24 @@
 	}
 }
 .icon-btn {
-	@apply border-0 bg-transparent p-1.5 inline-flex;
-	border-radius: var(--radius);
-	color: var(--fg-2);
+	@apply border-0 bg-transparent p-1.5 inline-flex rounded-[var(--radius)] text-[var(--fg-2)];
 	&:hover {
 		background: var(--bg-3);
 	}
 }
 .link {
-	@apply border-0 bg-transparent p-0 text-left;
-	color: var(--focus);
+	@apply border-0 bg-transparent p-0 text-left text-[var(--focus)];
 }
 .seg {
-	@apply inline-flex overflow-hidden flex-none;
-	border: 1px solid var(--line);
-	border-radius: var(--radius);
-	background: var(--bg-2);
+	@apply inline-flex overflow-hidden flex-none border border-[var(--line)] rounded-[var(--radius)] bg-[var(--bg-2)];
 	button {
-		@apply border-0 bg-transparent whitespace-nowrap;
+		@apply border-0 bg-transparent whitespace-nowrap text-[var(--fg-2)];
 		padding: 3px 9px;
-		color: var(--fg-2);
 		& + button {
 			border-left: 1px solid var(--line);
 		}
 		&.on {
-			background: var(--fg);
-			color: var(--bg);
+			@apply bg-[var(--fg)] text-[var(--bg)];
 		}
 	}
 	&.small button {
@@ -428,8 +389,7 @@
 	}
 }
 .check {
-	@apply inline-flex items-center gap-1 whitespace-nowrap;
-	color: var(--fg-2);
+	@apply inline-flex items-center gap-1 whitespace-nowrap text-[var(--fg-2)];
 }
 .error {
 	color: var(--danger);
@@ -438,28 +398,22 @@
 	color: var(--needs);
 }
 .banner {
-	border: 1px solid var(--line);
-	border-radius: var(--radius);
+	@apply border border-[var(--line)] rounded-[var(--radius)] bg-[var(--bg-2)];
 	padding: 8px 10px;
 	margin: 8px 0;
-	background: var(--bg-2);
 	&.warn {
 		border-color: color-mix(in srgb, var(--needs) 40%, var(--line));
-		background: var(--needs-bg);
-		color: var(--fg);
+		@apply bg-[var(--needs-bg)] text-[var(--fg)];
 	}
 	&.error {
 		border-color: color-mix(in srgb, var(--danger) 40%, var(--line));
-		background: var(--danger-bg);
-		color: var(--fg);
+		@apply bg-[var(--danger-bg)] text-[var(--fg)];
 	}
 }
 .toast {
-	@apply fixed left-1/2 rounded-full py-1 px-3 z-[60];
+	@apply fixed left-1/2 rounded-full py-1 px-3 z-[60] bg-[var(--fg)] text-[var(--bg)];
 	transform: translateX(-50%);
 	bottom: calc(16px + var(--sab));
-	background: var(--fg);
-	color: var(--bg);
 	&.t-warn {
 		background: var(--warn, #b45309);
 		color: #fff;
@@ -511,8 +465,7 @@
 		@apply flex items-center gap-2 h-6;
 	}
 	.name {
-		@apply truncate;
-		color: var(--fg);
+		@apply truncate text-[var(--fg)];
 	}
 	.wake {
 		@apply ml-auto text-right;
@@ -535,8 +488,7 @@
 	color: var(--fg-3);
 }
 .wake-summary {
-	color: var(--fg-2);
-	font-size: 0.9rem;
+	@apply text-[var(--fg-2)] text-[length:0.9rem];
 }
 
 .composer {
@@ -548,8 +500,7 @@
 		@apply w-full;
 	}
 	.composer-input {
-		@apply min-h-[44px] max-h-[40vh];
-		font-size: 0.95rem;
+		@apply min-h-[44px] max-h-[40vh] text-[length:0.95rem];
 	}
 	.composer-bar {
 		@apply flex items-center gap-2 flex-wrap;
@@ -559,24 +510,19 @@
 	}
 }
 .composer-to {
-	@apply flex gap-1 items-baseline;
-	font-size: 0.92rem;
+	@apply flex gap-1 items-baseline text-[length:0.92rem];
 }
 .composer-hint {
-	@apply ml-auto;
-	color: var(--fg-3);
+	@apply ml-auto text-[var(--fg-3)];
 }
 .confirm-inline {
-	@apply flex items-center gap-2 flex-wrap p-2;
-	background: var(--needs-bg);
-	border-radius: var(--radius);
+	@apply flex items-center gap-2 flex-wrap p-2 bg-[var(--needs-bg)] rounded-[var(--radius)];
 	.warn {
 		@apply w-full;
 	}
 }
 .receipt-line {
-	@apply flex gap-1.5 items-baseline flex-wrap;
-	font-size: 0.92rem;
+	@apply flex gap-1.5 items-baseline flex-wrap text-[length:0.92rem];
 }
 .rstate {
 	color: var(--fg-2);
@@ -594,12 +540,10 @@
 	color: var(--needs);
 }
 .reply {
-	@apply italic;
-	color: var(--fg);
+	@apply italic text-[var(--fg)];
 }
 .receipts .progress {
-	@apply flex h-1.5 rounded-[3px] overflow-hidden;
-	background: var(--bg-3);
+	@apply flex h-1.5 rounded-[3px] overflow-hidden bg-[var(--bg-3)];
 }
 .progress span {
 	@apply block h-full;
@@ -651,10 +595,9 @@
 }
 
 .session-conversation-title {
-	@apply self-center m-0 truncate text-sm;
+	@apply self-center m-0 truncate text-sm text-[var(--ds-text-2)];
 	max-width: min(100%, 80ch);
 	padding: 0.35rem 1rem;
-	color: var(--ds-text-2);
 }
 .session {
 	@apply flex flex-col flex-1 min-h-0 relative;
@@ -665,13 +608,11 @@
 	border: 1px solid color-mix(in srgb, var(--needs) 50%, var(--line));
 	background: var(--bg-2);
 	header {
-		@apply flex items-center gap-1.5;
-		color: var(--needs);
+		@apply flex items-center gap-1.5 text-[var(--needs)];
 	}
 }
 .countdown {
-	@apply ml-auto tabular-nums;
-	color: var(--fg-2);
+	@apply ml-auto tabular-nums text-[var(--fg-2)];
 	&.soon {
 		color: var(--danger);
 	}
@@ -688,17 +629,13 @@
 .deny-note {
 	@apply flex flex-col gap-1.5;
 	textarea {
-		@apply w-full resize-y min-h-[44px] max-h-[40vh];
-		border: 1px solid var(--line);
-		border-radius: var(--radius);
+		@apply w-full resize-y min-h-[44px] max-h-[40vh] border border-[var(--line)] rounded-[var(--radius)] bg-[var(--bg)];
 		padding: 6px 8px;
-		background: var(--bg);
 		line-height: 1.4;
 	}
 }
 .outcome {
-	@apply font-semibold;
-	color: var(--busy);
+	@apply font-semibold text-[var(--busy)];
 }
 .passkey-step {
 	color: var(--fg-2);
@@ -718,8 +655,7 @@ body > div[id^="dmermaid"] svg,
 }
 
 .prove-backdrop {
-	@apply fixed inset-0 z-[30000] grid place-items-center p-4;
-	background: var(--ds-overlay);
+	@apply fixed inset-0 z-[30000] grid place-items-center p-4 bg-[var(--ds-overlay)];
 	&.mobile {
 		@apply place-items-end place-content-stretch p-0;
 		.prove-sheet {
@@ -734,17 +670,12 @@ body > div[id^="dmermaid"] svg,
 	}
 }
 .prove-overlay {
-	@apply fixed inset-0 z-[30000];
-	background: var(--ds-overlay);
+	@apply fixed inset-0 z-[30000] bg-[var(--ds-overlay)];
 }
 .prove-sheet {
-	@apply max-h-[calc(100dvh-32px)] overflow-y-auto grid gap-3;
+	@apply max-h-[calc(100dvh-32px)] overflow-y-auto grid gap-3 rounded-[var(--ds-radius-xl)] bg-[var(--ds-surface)] text-[var(--ds-text)] border border-[var(--ds-border)];
 	width: min(440px, 100%);
 	padding: 18px 20px 20px;
-	border-radius: var(--ds-radius-xl);
-	background: var(--ds-surface);
-	color: var(--ds-text);
-	border: 1px solid var(--ds-border);
 	box-shadow: var(--ds-shadow-lg);
 	&.prove-desktop {
 		@apply fixed top-1/2 left-1/2 z-[30001];
@@ -766,13 +697,9 @@ body > div[id^="dmermaid"] svg,
 	line-height: 1.4;
 }
 .prove-help {
-	@apply m-0;
-	color: var(--ds-text-2);
-	line-height: 1.45;
-	font-size: 0.92rem;
+	@apply m-0 text-[var(--ds-text-2)] leading-[1.45] text-[length:0.92rem];
 	&.muted {
-		color: var(--ds-text-3);
-		font-size: 0.85rem;
+		@apply text-[var(--ds-text-3)] text-[length:0.85rem];
 	}
 }
 .prove-state {
@@ -782,18 +709,14 @@ body > div[id^="dmermaid"] svg,
 	}
 }
 .prove-error {
-	@apply m-0;
-	color: var(--ds-danger-text);
-	font-size: 0.9rem;
+	@apply m-0 text-[var(--ds-danger-text)] text-[length:0.9rem];
 }
 .prove-actions,
 .prove-backdrop.mobile .prove-actions {
 	@apply flex-col-reverse items-stretch;
 }
 .prove-link {
-	@apply justify-self-start p-0 bg-transparent underline;
-	color: var(--ds-link);
-	font-size: 0.88rem;
+	@apply justify-self-start p-0 bg-transparent underline text-[var(--ds-link)] text-[length:0.88rem];
 }
 .prove-nav {
 	&:not(.ok) svg {
@@ -805,13 +728,10 @@ body > div[id^="dmermaid"] svg,
 }
 
 .close-x {
-	@apply absolute top-3 right-3 z-2 grid place-items-center flex-none w-8 h-8 m-0 p-0 border-0 rounded-full cursor-pointer;
-	background: var(--ds-control);
-	color: var(--ds-text-2);
+	@apply absolute top-3 right-3 z-2 grid place-items-center flex-none w-8 h-8 m-0 p-0 border-0 rounded-full cursor-pointer bg-[var(--ds-control)] text-[var(--ds-text-2)];
 	-webkit-tap-highlight-color: transparent;
 	&::after {
-		content: "";
-		@apply absolute -inset-1.5 rounded-[inherit];
+		@apply content-[""] absolute -inset-1.5 rounded-[inherit];
 	}
 	svg {
 		@apply w-4 h-4;
@@ -842,14 +762,9 @@ body > div[id^="dmermaid"] svg,
 }
 
 .send-failed {
-	@apply flex items-center gap-2 mt-1.5 mx-0 mb-0;
-	color: var(--ds-danger-text);
-	font-size: var(--ds-text-footnote);
+	@apply flex items-center gap-2 mt-1.5 mx-0 mb-0 text-[var(--ds-danger-text)] text-[length:var(--ds-text-footnote)];
 	.link {
-		@apply p-0 border-0 bg-transparent cursor-pointer;
-		color: var(--ds-link);
-		font: inherit;
-		font-weight: var(--ds-weight-semibold);
+		@apply p-0 border-0 bg-transparent cursor-pointer text-[var(--ds-link)] [font:inherit] font-[var(--ds-weight-semibold)];
 	}
 }
 

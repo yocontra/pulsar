@@ -22,8 +22,7 @@
 	min-height: max(36px, var(--ds-hit));
 	padding: 0 10px 0 11px;
 	border-radius: inherit;
-	color: var(--ds-text);
-	font: inherit;
+	@apply text-[var(--ds-text)] [font:inherit];
 	-webkit-tap-highlight-color: transparent;
 	transition: background var(--ds-dur-fast) ease;
 	&:hover {
@@ -43,11 +42,7 @@
 .ds-turnchg-all,
 .ds-turnchg-more,
 .ds-turnchg-open {
-	@apply border-0 bg-transparent cursor-pointer py-1 px-2;
-	color: var(--ds-link);
-	font: inherit;
-	font-size: var(--ds-text-footnote);
-	border-radius: var(--ds-radius-sm);
+	@apply border-0 bg-transparent cursor-pointer py-1 px-2 text-[var(--ds-link)] [font:inherit] text-[length:var(--ds-text-footnote)] rounded-[var(--ds-radius-sm)];
 	min-height: var(--ds-hit);
 	&:hover {
 		background: var(--ds-surface-hover);
@@ -63,12 +58,8 @@
 	box-shadow: var(--ds-focus-ring);
 }
 .ds-turnchg-file {
-	@apply flex items-center gap-2 flex-1 min-w-0 py-0 px-1.5 border-0 bg-transparent text-left cursor-pointer;
+	@apply flex items-center gap-2 flex-1 min-w-0 py-0 px-1.5 border-0 bg-transparent text-left cursor-pointer rounded-[var(--ds-radius-sm)] text-[var(--ds-text)] [font:inherit] text-[length:var(--ds-text-footnote)];
 	min-height: max(32px, var(--ds-hit));
-	border-radius: var(--ds-radius-sm);
-	color: var(--ds-text);
-	font: inherit;
-	font-size: var(--ds-text-footnote);
 	-webkit-tap-highlight-color: transparent;
 	&:hover {
 		background: var(--ds-surface-hover);
@@ -87,8 +78,7 @@
 .ds-turnchg-st {
 	@apply flex-none w-3.5 text-center;
 	font-family: var(--ds-font-mono);
-	font-weight: var(--ds-weight-semibold);
-	color: var(--ds-text-3);
+	@apply font-[var(--ds-weight-semibold)] text-[var(--ds-text-3)];
 	&.st-added {
 		color: var(--ds-success-text);
 	}

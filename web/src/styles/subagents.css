@@ -1,6 +1,6 @@
+@reference "tailwindcss";
 .d-row.d-subs {
-	@apply gap-1.5 text-[12px];
-	color: var(--d-fg-3);
+	@apply gap-1.5 text-[12px] text-[var(--d-fg-3)];
 	&:hover {
 		color: var(--d-fg-2);
 	}
@@ -45,9 +45,7 @@
 	@apply flex items-center gap-1.5 min-w-0 text-[13px];
 	color: var(--d-fg-3, var(--muted-foreground));
 	button {
-		@apply border-0 bg-transparent p-0 cursor-pointer truncate;
-		color: inherit;
-		font: inherit;
+		@apply border-0 bg-transparent p-0 cursor-pointer truncate text-inherit [font:inherit];
 		&:hover {
 			color: var(--d-fg, var(--foreground));
 			@apply underline;
@@ -64,8 +62,7 @@
 	}
 }
 .sub-stop {
-	@apply inline-grid place-items-center flex-none min-w-8 min-h-8 p-0 border-0 rounded-lg bg-transparent cursor-pointer;
-	color: var(--destructive);
+	@apply inline-grid place-items-center flex-none min-w-8 min-h-8 p-0 border-0 rounded-lg bg-transparent cursor-pointer text-[var(--destructive)];
 	&:hover {
 		background: var(--muted);
 	}
@@ -74,17 +71,12 @@
 	}
 }
 .sub-note {
-	@apply box-border flex-none w-full mx-auto mt-0 mb-2;
+	@apply box-border flex-none w-full mx-auto mt-0 mb-2 text-[length:var(--ds-text-caption)] leading-[var(--ds-text-caption-lh)] [overflow-wrap:anywhere];
 	padding-inline: calc(12px + var(--sal, 0px)) calc(12px + var(--sar, 0px));
-	font-size: var(--ds-text-caption);
-	line-height: var(--ds-text-caption-lh);
-	overflow-wrap: anywhere;
 	color: var(--d-fg-2, var(--muted-foreground));
 	select {
-		@apply max-w-full;
+		@apply max-w-full text-[var(--foreground)] [font:inherit];
 		margin-inline-end: 0.5em;
-		color: var(--foreground);
-		font: inherit;
 	}
 	&[data-messaging="unavailable"] {
 		@apply mb-5;
@@ -108,9 +100,7 @@
 	--min-height: 0;
 }
 .p-sa-row {
-	@apply flex items-center gap-2.5 w-full min-h-[44px] border-0 bg-transparent text-left py-1 px-0;
-	color: inherit;
-	font: inherit;
+	@apply flex items-center gap-2.5 w-full min-h-[44px] border-0 bg-transparent text-left py-1 px-0 text-inherit [font:inherit];
 }
 .p-sa-lines {
 	@apply flex flex-col min-w-0 flex-1;

@@ -5,24 +5,20 @@
 		@apply flex-none w-[18px] h-[18px] mt-[3px];
 	}
 	h2 {
-		@apply m-0 text-base font-semibold leading-[1.35];
-		overflow-wrap: anywhere;
+		@apply m-0 text-base font-semibold leading-[1.35] [overflow-wrap:anywhere];
 		a {
-			@apply no-underline;
-			color: inherit;
+			@apply no-underline text-inherit;
 			&:hover {
 				@apply underline;
 			}
 		}
 		svg {
-			@apply w-[13px] h-[13px] ml-1;
-			color: var(--ds-text-3);
+			@apply w-[13px] h-[13px] ml-1 text-[var(--ds-text-3)];
 		}
 	}
 }
 .prv-stats .g-link {
-	@apply p-0;
-	font: inherit;
+	@apply p-0 [font:inherit];
 }
 .prv-verdict {
 	@apply font-medium;
@@ -37,9 +33,7 @@
 	}
 }
 .prv-tab {
-	@apply inline-flex items-center gap-1.5 h-9 py-0 px-3 border-0 border-b-2 border-transparent bg-transparent text-[13px] cursor-pointer;
-	color: var(--ds-text-2);
-	font: inherit;
+	@apply inline-flex items-center gap-1.5 h-9 py-0 px-3 border-0 border-b-2 border-transparent bg-transparent text-[13px] cursor-pointer text-[var(--ds-text-2)] [font:inherit];
 	transition:
 		color var(--ds-dur-fast) var(--ds-ease),
 		border-color var(--ds-dur-fast) var(--ds-ease);
@@ -62,20 +56,17 @@
 .prv-note.ds-warn {
 	color: var(--ds-needs-text);
 	a {
-		color: inherit;
-		@apply underline;
+		@apply text-inherit underline;
 	}
 	> button {
 		@apply block mt-1.5;
 	}
 	> p {
-		@apply whitespace-pre-wrap;
-		overflow-wrap: anywhere;
+		@apply whitespace-pre-wrap [overflow-wrap:anywhere];
 	}
 }
 .prv-phone-file > .prv-walk {
-	@apply sticky top-0 z-2 py-1.5;
-	background: var(--ds-bg);
+	@apply sticky top-0 z-2 py-1.5 bg-[var(--ds-bg)];
 }
 .prv-file-head .cv-name {
 	@apply flex-1 min-w-0;
@@ -95,8 +86,7 @@
 	}
 }
 .ds-diff-ln {
-	@apply flex-none inline-block w-11 pr-2 text-right select-none tabular-nums;
-	color: var(--ds-diff-gutter);
+	@apply flex-none inline-block w-11 pr-2 text-right select-none tabular-nums text-[var(--ds-diff-gutter)];
 }
 .prv-add {
 	@apply absolute left-0.5 top-1/2 grid place-items-center w-5 h-[18px] p-0 border-0 rounded text-white opacity-0 cursor-pointer z-1;

@@ -39,16 +39,14 @@
 .d-layer,
 .d-screen {
 	font-family: var(--d-font);
-	@apply text-sm leading-5 antialiased;
-	color: var(--d-fg);
+	@apply text-sm leading-5 antialiased text-[var(--d-fg)];
 }
 
 .d-app {
-	@apply absolute inset-0 box-border grid;
+	@apply absolute inset-0 box-border grid bg-[var(--d-chassis)];
 	padding: var(--sat, 0px) var(--sar, 0px) var(--sab, 0px) var(--sal, 0px);
 	grid-template-columns: var(--d-side-w, 296px) minmax(0, 1fr);
 	grid-template-rows: minmax(0, 1fr);
-	background: var(--d-chassis);
 	.d-side-resizer:focus-visible {
 		@apply outline-none;
 	}
@@ -81,8 +79,7 @@
 .d-side-resizer {
 	@apply absolute top-0 -right-[5px] bottom-0 z-5 w-[9px] cursor-col-resize touch-none outline-none;
 	&::after {
-		content: "";
-		@apply absolute inset-y-0 left-[3px] w-[3px] rounded-[2px] bg-transparent;
+		@apply content-[""] absolute inset-y-0 left-[3px] w-[3px] rounded-[2px] bg-transparent;
 		transition: background var(--ds-dur-fast, 120ms) ease 80ms;
 	}
 }
@@ -99,19 +96,15 @@
 }
 
 .d-nav-item {
-	@apply relative flex items-center gap-2.5 h-8 px-2.5 rounded-[7px] font-medium text-left w-full bg-transparent border-0;
-	color: var(--d-fg-2);
+	@apply relative flex items-center gap-2.5 h-8 px-2.5 rounded-[7px] font-medium text-left w-full bg-transparent border-0 text-[var(--d-fg-2)];
 	transition:
 		background var(--ds-dur-fast) ease,
 		color var(--ds-dur-fast) ease;
 	&:hover {
-		background: var(--d-hover);
-		color: var(--d-fg);
+		@apply bg-[var(--d-hover)] text-[var(--d-fg)];
 	}
 	&[aria-current="page"] {
-		background: var(--d-raised);
-		color: var(--d-fg);
-		@apply font-semibold;
+		@apply bg-[var(--d-raised)] text-[var(--d-fg)] font-semibold;
 		box-shadow:
 			inset 0 0 0 1px var(--d-line),
 			var(--ds-shadow-xs);
@@ -129,13 +122,11 @@
 }
 
 .d-section {
-	@apply flex items-end gap-1.5 h-full text-[11px] leading-4 font-semibold uppercase;
+	@apply flex items-end gap-1.5 h-full text-[11px] leading-4 font-semibold uppercase text-[var(--d-fg-3)];
 	padding: 0 10px 6px;
-	color: var(--d-fg-3);
 	letter-spacing: var(--ds-tracking-kicker, 0.06em);
 	.d-section-more {
-		@apply ml-auto font-medium normal-case tracking-normal text-xs bg-transparent border-0 p-0;
-		color: var(--d-fg-3);
+		@apply ml-auto font-medium normal-case tracking-normal text-xs bg-transparent border-0 p-0 text-[var(--d-fg-3)];
 		&:hover {
 			color: var(--d-fg);
 		}
@@ -146,8 +137,7 @@
 }
 
 .d-row {
-	@apply relative flex items-center gap-2 w-full h-full pr-2 border-0 rounded-[7px] bg-transparent text-left min-w-0;
-	color: var(--d-fg);
+	@apply relative flex items-center gap-2 w-full h-full pr-2 border-0 rounded-[7px] bg-transparent text-left min-w-0 text-[var(--d-fg)];
 	&:hover,
 	&.focused {
 		background: var(--d-hover);
@@ -165,23 +155,19 @@
 		@apply min-w-0 truncate font-medium;
 	}
 	.d-trail {
-		@apply ml-auto flex-none flex items-center gap-1.5 text-xs;
-		color: var(--d-fg-3);
+		@apply ml-auto flex-none flex items-center gap-1.5 text-xs text-[var(--d-fg-3)];
 	}
 	.d-ico {
-		@apply flex-none w-4 h-4;
-		color: var(--d-fg-3);
+		@apply flex-none w-4 h-4 text-[var(--d-fg-3)];
 		stroke-width: 1.75;
 	}
 	&.is-offline .d-name {
 		color: var(--d-fg-3);
 	}
 	.chev {
-		@apply flex-none grid place-items-center w-5 h-5 -mr-0.5 border-0 rounded-[5px] bg-transparent p-0;
-		color: var(--d-fg-3);
+		@apply flex-none grid place-items-center w-5 h-5 -mr-0.5 border-0 rounded-[5px] bg-transparent p-0 text-[var(--d-fg-3)];
 		&:hover {
-			background: var(--d-active);
-			color: var(--d-fg);
+			@apply bg-[var(--d-active)] text-[var(--d-fg)];
 		}
 		svg {
 			@apply w-3.5 h-3.5;
@@ -192,8 +178,7 @@
 		}
 	}
 	.row-main {
-		@apply flex items-center gap-2 flex-1 min-w-0 h-full border-0 bg-transparent text-left p-0;
-		color: inherit;
+		@apply flex items-center gap-2 flex-1 min-w-0 h-full border-0 bg-transparent text-left p-0 text-inherit;
 	}
 	&.d-two {
 		@apply items-center;
@@ -228,12 +213,10 @@
 		@apply flex-none w-[18px];
 	}
 	.d-reach {
-		color: var(--d-fg-3);
-		@apply text-xs;
+		@apply text-[var(--d-fg-3)] text-xs;
 	}
 	.d-more {
-		color: var(--d-fg-2);
-		@apply text-[13px];
+		@apply text-[var(--d-fg-2)] text-[13px];
 	}
 	.d-needs-line {
 		color: var(--d-needs-fg);
@@ -249,11 +232,9 @@
 	@apply flex items-center gap-2 min-w-0 h-5;
 }
 .d-line2 {
-	@apply min-w-0 truncate text-[13px] leading-[18px];
-	color: var(--d-fg-2);
+	@apply min-w-0 truncate text-[13px] leading-[18px] text-[var(--d-fg-2)];
 	.d-issue {
-		@apply mr-1.5 font-semibold tabular-nums;
-		color: var(--d-fg);
+		@apply mr-1.5 font-semibold tabular-nums text-[var(--d-fg)];
 	}
 }
 
@@ -281,8 +262,7 @@
 }
 
 .d-main {
-	@apply flex flex-col min-w-0 min-h-0;
-	background: var(--d-bg);
+	@apply flex flex-col min-w-0 min-h-0 bg-[var(--d-bg)];
 	.session {
 		background: var(--d-bg);
 		--ds-measure: 736px;
@@ -336,17 +316,13 @@
 		}
 	}
 	.composer-to {
-		@apply flex items-center gap-1.5 py-0 px-1 text-[12.5px] -order-1;
-		color: var(--d-fg-3);
+		@apply flex items-center gap-1.5 py-0 px-1 text-[12.5px] -order-1 text-[var(--d-fg-3)];
 		.muted {
 			color: var(--d-fg-3);
 		}
 	}
 	.load-earlier {
-		@apply self-center h-7 py-0 px-3 rounded-full text-[12.5px];
-		border: 1px solid var(--d-line);
-		background: var(--d-raised);
-		color: var(--d-fg-2);
+		@apply self-center h-7 py-0 px-3 rounded-full text-[12.5px] border border-[var(--d-line)] bg-[var(--d-raised)] text-[var(--d-fg-2)];
 	}
 	.scope > .composer {
 		@apply sticky bottom-0 mt-auto max-w-[736px];
@@ -354,21 +330,16 @@
 		background: linear-gradient(to bottom, transparent, var(--d-bg) 24px);
 	}
 	.confirm-inline {
-		@apply py-3 px-3.5 rounded-xl text-[13px] gap-2.5;
-		background: var(--d-needs-bg);
-		color: var(--d-fg);
+		@apply py-3 px-3.5 rounded-xl text-[13px] gap-2.5 bg-[var(--d-needs-bg)] text-[var(--d-fg)];
 		.btn {
 			@apply h-[30px] py-0 px-3 rounded-[7px] font-semibold;
 			&.primary {
-				background: var(--d-fg);
-				color: var(--d-bg);
-				@apply border-transparent;
+				@apply bg-[var(--d-fg)] text-[var(--d-bg)] border-transparent;
 			}
 		}
 	}
 	.receipt-line {
-		color: var(--d-fg-2);
-		@apply text-[13px];
+		@apply text-[var(--d-fg-2)] text-[13px];
 	}
 }
 @media (min-width: 1080px) {
@@ -376,18 +347,14 @@
 		@apply border-r-0;
 	}
 	.d-main {
-		@apply rounded-[14px] overflow-hidden;
+		@apply rounded-[14px] overflow-hidden border border-[var(--d-line)];
 		margin: 8px 8px 8px 0;
-		border: 1px solid var(--d-line);
 		box-shadow: var(--ds-shadow-md);
 	}
 }
 
 .d-input {
-	@apply h-8 w-full box-border rounded-[7px] py-0 px-2.5 text-[13px] outline-none;
-	border: 1px solid var(--d-line);
-	background: var(--d-bg);
-	color: var(--d-fg);
+	@apply h-8 w-full box-border rounded-[7px] py-0 px-2.5 text-[13px] outline-none border border-[var(--d-line)] bg-[var(--d-bg)] text-[var(--d-fg)];
 	&::placeholder {
 		color: var(--d-fg-3);
 	}
@@ -420,9 +387,7 @@ select.d-input {
 		stroke-width: 1.9;
 	}
 	&.primary {
-		background: var(--d-fg);
-		color: var(--d-bg);
-		@apply border-transparent;
+		@apply bg-[var(--d-fg)] text-[var(--d-bg)] border-transparent;
 		&:hover {
 			background: color-mix(in oklch, var(--d-fg) 88%, var(--d-bg));
 		}
@@ -438,8 +403,7 @@ select.d-input {
 		color: var(--ds-danger-text);
 	}
 	&.danger-fill {
-		background: var(--d-danger);
-		@apply border-transparent text-white;
+		@apply bg-[var(--d-danger)] border-transparent text-white;
 	}
 	&.ghost {
 		@apply border-transparent bg-transparent;
@@ -493,9 +457,8 @@ select.d-input {
 .d-filter {
 	@apply relative block;
 	> svg {
-		@apply absolute left-2.5 top-1/2 w-[15px] h-[15px] pointer-events-none;
+		@apply absolute left-2.5 top-1/2 w-[15px] h-[15px] pointer-events-none text-[var(--d-fg-3)];
 		margin-top: -7.5px;
-		color: var(--d-fg-3);
 	}
 	.d-input {
 		background: var(--d-raised);
@@ -521,9 +484,7 @@ svg + .d-input {
 	transform: translateY(-50%);
 }
 .d-seg {
-	@apply inline-flex gap-0.5 p-0.5 rounded-lg;
-	border: 1px solid var(--d-line);
-	background: var(--ds-surface-2);
+	@apply inline-flex gap-0.5 p-0.5 rounded-lg border border-[var(--d-line)] bg-[var(--ds-surface-2)];
 	button {
 		@apply h-[22px] py-0 px-[9px] border-0 rounded-md bg-transparent text-xs tracking-normal;
 		color: var(--d-fg-3);
@@ -532,8 +493,7 @@ svg + .d-input {
 			color: var(--d-fg);
 		}
 		&:is([aria-checked="true"], [aria-pressed="true"]) {
-			background: var(--d-raised);
-			color: var(--d-fg);
+			@apply bg-[var(--d-raised)] text-[var(--d-fg)];
 			box-shadow: var(--ds-shadow-xs);
 		}
 	}
@@ -564,8 +524,7 @@ svg + .d-input {
 	}
 }
 .d-conn-dot {
-	@apply w-[7px] h-[7px] rounded-full;
-	background: var(--d-needs);
+	@apply w-[7px] h-[7px] rounded-full bg-[var(--d-needs)];
 }
 
 .d-scroll {
@@ -611,12 +570,9 @@ svg + .d-input {
 	}
 }
 .d-kpi-card {
-	@apply flex flex-col justify-between h-24 box-border rounded-xl text-left min-w-0;
+	@apply flex flex-col justify-between h-24 box-border rounded-xl text-left min-w-0 border border-[var(--d-line)] bg-[var(--d-raised)] text-[var(--d-fg)];
 	padding: 12px 14px;
-	border: 1px solid var(--d-line);
-	background: var(--d-raised);
 	box-shadow: var(--ds-shadow-xs);
-	color: var(--d-fg);
 	transition:
 		transform var(--ds-dur-fast) var(--ds-ease),
 		border-color var(--ds-dur-fast) var(--ds-ease),
@@ -655,8 +611,7 @@ button.d-kpi-card {
 	letter-spacing: var(--ds-tracking-kicker, 0.06em);
 }
 .d-kpi-ico {
-	@apply w-[15px] h-[15px] flex-none;
-	color: var(--d-fg-3);
+	@apply w-[15px] h-[15px] flex-none text-[var(--d-fg-3)];
 }
 .d-kpi-val {
 	@apply inline-flex items-center gap-[5px] text-[26px] leading-[30px] font-bold tracking-[-0.025em] tabular-nums;
@@ -665,14 +620,12 @@ button.d-kpi-card {
 		@apply text-[18px] leading-[30px] min-h-[30px] tracking-[-0.015em];
 		font-weight: 650;
 		svg {
-			@apply w-4 h-4;
-			color: var(--ds-link);
+			@apply w-4 h-4 text-[var(--ds-link)];
 		}
 	}
 }
 .d-kpi-sub {
-	@apply text-xs leading-4 truncate;
-	color: var(--d-fg-2);
+	@apply text-xs leading-4 truncate text-[var(--d-fg-2)];
 }
 .d-bento-grid {
 	@apply grid grid-cols-1 gap-6 mb-6 items-start;
@@ -708,8 +661,7 @@ button.d-kpi-card {
 	letter-spacing: var(--ds-tracking-title, -0.024em);
 }
 .d-subtitle {
-	@apply mt-1.5 mx-0 mb-0 text-sm leading-5 flex items-center flex-wrap;
-	color: var(--d-fg-2);
+	@apply mt-1.5 mx-0 mb-0 text-sm leading-5 flex items-center flex-wrap text-[var(--d-fg-2)];
 }
 .d-dot-sep {
 	@apply inline-block w-[3px] h-[3px] rounded-full bg-current opacity-50 my-0 mx-2 align-middle flex-none;
@@ -720,9 +672,8 @@ button.d-kpi-card {
 .d-block-head {
 	@apply flex items-baseline justify-between mb-2.5;
 	h2 {
-		@apply inline-flex items-center gap-[7px] m-0 text-[11.5px] leading-4 font-semibold uppercase;
+		@apply inline-flex items-center gap-[7px] m-0 text-[11.5px] leading-4 font-semibold uppercase text-[var(--d-fg-3)];
 		letter-spacing: var(--ds-tracking-kicker, 0.06em);
-		color: var(--d-fg-3);
 	}
 }
 .d-needs-group {
@@ -732,21 +683,16 @@ button.d-kpi-card {
 }
 .d-needs-group h3,
 .d-needs-label {
-	@apply mt-0 mx-0 mb-1.5 text-[13px] leading-[1.2] font-semibold;
-	color: var(--d-fg-2);
+	@apply mt-0 mx-0 mb-1.5 text-[13px] leading-[1.2] font-semibold text-[var(--d-fg-2)];
 }
 .d-link {
-	@apply border-0 bg-transparent p-0 text-[13px] font-medium;
-	color: var(--d-fg-2);
+	@apply border-0 bg-transparent p-0 text-[13px] font-medium text-[var(--d-fg-2)];
 	&:hover {
-		color: var(--d-fg);
-		@apply underline underline-offset-[3px];
+		@apply text-[var(--d-fg)] underline underline-offset-[3px];
 	}
 }
 .d-card {
-	@apply list-none m-0 p-0 overflow-hidden rounded-[14px];
-	border: 1px solid var(--d-line);
-	background: var(--d-raised);
+	@apply list-none m-0 p-0 overflow-hidden rounded-[14px] border border-[var(--d-line)] bg-[var(--d-raised)];
 	box-shadow: var(--ds-shadow-sm);
 	> li + li {
 		border-top: 1px solid var(--d-line);
@@ -754,9 +700,8 @@ button.d-kpi-card {
 	}
 }
 .d-card-row {
-	@apply flex items-center gap-3 w-full min-h-[60px] border-0 rounded-none bg-transparent text-left;
+	@apply flex items-center gap-3 w-full min-h-[60px] border-0 rounded-none bg-transparent text-left text-inherit;
 	padding: 10px 16px;
-	color: inherit;
 	&:hover {
 		background: var(--d-hover);
 		.d-card-cta {
@@ -782,17 +727,14 @@ button.d-kpi-card {
 	font-weight: 550;
 }
 .d-card-sub {
-	@apply text-[13px] leading-[18px] truncate flex items-center m-0;
-	color: var(--d-fg-2);
+	@apply text-[13px] leading-[18px] truncate flex items-center m-0 text-[var(--d-fg-2)];
 }
 .d-card-age,
 .d-card-meta {
-	@apply text-[12.5px] tabular-nums flex-none;
-	color: var(--d-fg-3);
+	@apply text-[12.5px] tabular-nums flex-none text-[var(--d-fg-3)];
 }
 .d-card-chev {
-	@apply w-4 h-4 flex-none;
-	color: var(--d-fg-3);
+	@apply w-4 h-4 flex-none text-[var(--d-fg-3)];
 }
 .d-allclear {
 	@apply flex items-center gap-3.5;
@@ -802,9 +744,7 @@ button.d-kpi-card {
 	}
 }
 .d-allclear-icon {
-	@apply grid place-items-center w-9 h-9 rounded-full flex-none;
-	background: var(--d-success-bg);
-	color: var(--d-success-fg);
+	@apply grid place-items-center w-9 h-9 rounded-full flex-none bg-[var(--d-success-bg)] text-[var(--d-success-fg)];
 	svg {
 		@apply w-[18px] h-[18px];
 		stroke-width: 2.4;
@@ -812,19 +752,16 @@ button.d-kpi-card {
 }
 
 .d-overlay {
-	@apply fixed inset-0 z-50;
+	@apply fixed inset-0 z-50 bg-[var(--ds-overlay)];
 	-webkit-backdrop-filter: blur(8px);
 	backdrop-filter: blur(8px);
-	background: var(--ds-overlay);
 	animation: d-fade 160ms ease-out;
 }
 .d-pop {
-	@apply fixed z-51 left-1/2 flex flex-col rounded-2xl outline-none overflow-hidden;
+	@apply fixed z-51 left-1/2 flex flex-col rounded-2xl outline-none overflow-hidden border border-[var(--ds-border-strong)] bg-[var(--d-raised)];
 	transform: translateX(-50%);
 	width: min(560px, calc(100vw - 48px - var(--sal, 0px) - var(--sar, 0px)));
 	max-height: calc(100vh - 96px - var(--sat, 0px) - var(--sab, 0px));
-	border: 1px solid var(--ds-border-strong);
-	background: var(--d-raised);
 	box-shadow: var(--d-shadow-pop);
 	animation: d-pop-in 180ms cubic-bezier(0.2, 0.9, 0.3, 1);
 	&:focus-visible {
@@ -901,14 +838,10 @@ button.d-kpi-card {
 	@apply flex gap-2 mt-[18px];
 }
 .d-welcome-cli {
-	@apply flex items-center gap-2 mt-[18px] text-[12.5px] rounded-[9px];
+	@apply flex items-center gap-2 mt-[18px] text-[12.5px] rounded-[9px] border border-[var(--d-line)] bg-[var(--d-raised)] text-[var(--d-fg-2)];
 	padding: 6px 8px 6px 12px;
-	border: 1px solid var(--d-line);
-	background: var(--d-raised);
-	color: var(--d-fg-2);
 	code {
-		@apply text-xs;
-		color: var(--d-fg);
+		@apply text-xs text-[var(--d-fg)];
 	}
 }
 .d-app .d-session-head {
@@ -954,14 +887,12 @@ button.d-kpi-card {
 	}
 }
 .ds-status-timer {
-	color: inherit;
-	@apply opacity-80 tabular-nums;
+	@apply text-inherit opacity-80 tabular-nums;
 }
 .d-sh-meta {
-	@apply flex-auto flex items-center gap-3.5 min-w-0 truncate text-[12.5px] leading-[18px];
+	@apply flex-auto flex items-center gap-3.5 min-w-0 truncate text-[12.5px] leading-[18px] text-[var(--d-fg-2)];
 	margin: 0 0 -3px;
 	padding: 3px 0;
-	color: var(--d-fg-2);
 	> span {
 		@apply inline-flex items-center gap-[5px] flex-none;
 	}
@@ -973,16 +904,13 @@ button.d-kpi-card {
 		}
 	}
 	svg {
-		@apply w-[13px] h-[13px] flex-none;
-		color: var(--d-fg-3);
+		@apply w-[13px] h-[13px] flex-none text-[var(--d-fg-3)];
 	}
 	.ext-link {
-		@apply inline-flex items-center gap-[5px] min-w-0 no-underline cursor-pointer;
-		color: inherit;
+		@apply inline-flex items-center gap-[5px] min-w-0 no-underline cursor-pointer text-inherit;
 		&:hover,
 		&:focus-visible {
-			color: var(--d-fg);
-			@apply underline underline-offset-[2px];
+			@apply text-[var(--d-fg)] underline underline-offset-[2px];
 		}
 	}
 }
@@ -1013,11 +941,9 @@ button.d-kpi-card {
 	}
 }
 .d-sh-model {
-	@apply inline-flex items-center h-6 rounded-full text-xs font-medium flex-none ml-auto min-w-0 overflow-hidden whitespace-nowrap;
+	@apply inline-flex items-center h-6 rounded-full text-xs font-medium flex-none ml-auto min-w-0 overflow-hidden whitespace-nowrap bg-[var(--ds-surface-2)] text-[var(--d-fg-2)];
 	padding: 0 9px;
-	background: var(--ds-surface-2);
 	box-shadow: inset 0 0 0 1px var(--ds-border);
-	color: var(--d-fg-2);
 }
 .d-stop {
 	background: var(--ds-danger-soft);
@@ -1035,15 +961,13 @@ button.d-kpi-card {
 	color: var(--d-fg-3, var(--fg-3));
 }
 .d-toggle {
-	@apply inline-flex items-center gap-[7px] text-[12.5px] select-none;
-	color: var(--d-fg-2);
+	@apply inline-flex items-center gap-[7px] text-[12.5px] select-none text-[var(--d-fg-2)];
 	.d-check {
 		@apply m-0;
 	}
 }
 .composer-to-who {
-	color: var(--d-fg-2);
-	@apply font-medium;
+	@apply text-[var(--d-fg-2)] font-medium;
 }
 
 .d-confirm {
@@ -1052,10 +976,8 @@ button.d-kpi-card {
 		@apply pt-[18px];
 	}
 	.warn {
-		@apply mt-2.5 mx-0 mb-0 rounded-lg text-[13px];
+		@apply mt-2.5 mx-0 mb-0 rounded-lg text-[13px] bg-[var(--d-needs-bg)] text-[var(--d-needs-fg)];
 		padding: 8px 10px;
-		background: var(--d-needs-bg);
-		color: var(--d-needs-fg);
 	}
 	.breakdown {
 		@apply w-full mt-3 mx-0 mb-0 border-collapse text-[13px];
@@ -1064,8 +986,7 @@ button.d-kpi-card {
 			border-bottom: 1px solid var(--d-line);
 		}
 		.num {
-			@apply text-right tabular-nums;
-			color: var(--d-fg-2);
+			@apply text-right tabular-nums text-[var(--d-fg-2)];
 		}
 	}
 }
@@ -1076,28 +997,22 @@ button.d-kpi-card {
 		font-weight: 650;
 	}
 	p {
-		@apply m-0 text-[13.5px] leading-5;
-		color: var(--d-fg-2);
+		@apply m-0 text-[13.5px] leading-5 text-[var(--d-fg-2)];
 	}
 }
 .d-fchip-skel {
 	@apply h-7 rounded-lg;
 }
 .d-layer .confirm-inline .btn {
-	@apply h-[30px] py-0 px-3 rounded-[7px] font-semibold;
-	border: 1px solid var(--d-line);
-	background: var(--d-raised);
+	@apply h-[30px] py-0 px-3 rounded-[7px] font-semibold border border-[var(--d-line)] bg-[var(--d-raised)];
 }
 
 .d-menu {
-	@apply fixed z-50 flex flex-col min-w-[200px] p-[5px] rounded-[11px];
-	border: 1px solid var(--ds-border-strong);
-	background: var(--d-raised);
+	@apply fixed z-50 flex flex-col min-w-[200px] p-[5px] rounded-[11px] border border-[var(--ds-border-strong)] bg-[var(--d-raised)];
 	box-shadow: var(--d-shadow-pop);
 	animation: d-fade 120ms ease-out;
 	button {
-		@apply flex items-center gap-2.5 h-[30px] py-0 px-2.5 rounded-md text-[13px];
-		color: var(--d-fg);
+		@apply flex items-center gap-2.5 h-[30px] py-0 px-2.5 rounded-md text-[13px] text-[var(--d-fg)];
 		&:hover {
 			background: var(--d-hover);
 		}
@@ -1109,14 +1024,12 @@ button.d-kpi-card {
 }
 .d-menu button svg,
 .d-menu-ico {
-	@apply w-[15px] h-[15px] flex-none;
-	color: var(--d-fg-3);
+	@apply w-[15px] h-[15px] flex-none text-[var(--d-fg-3)];
 	stroke-width: 1.8;
 }
 .d-menu-sep {
-	@apply h-px;
+	@apply h-px bg-[var(--d-line)];
 	margin: 4px 6px;
-	background: var(--d-line);
 }
 
 @media (min-width: 1024px) and (pointer: fine) {
@@ -1158,13 +1071,11 @@ button.d-kpi-card {
 	& .receipts {
 		@apply flex flex-col gap-2.5 text-[13px];
 		& .progress {
-			@apply h-1.5 rounded-full;
-			background: var(--d-hover);
+			@apply h-1.5 rounded-full bg-[var(--d-hover)];
 		}
 	}
 	& .receipt-summary {
-		@apply m-0 tabular-nums;
-		color: var(--d-fg-2);
+		@apply m-0 tabular-nums text-[var(--d-fg-2)];
 	}
 	& .receipt-actions {
 		@apply flex gap-2;
@@ -1173,8 +1084,7 @@ button.d-kpi-card {
 		}
 	}
 	& :is(.receipt-rows, .replies) {
-		@apply list-none m-0 py-1 px-0 rounded-[10px] max-h-[280px] overflow-y-auto text-[13px];
-		border: 1px solid var(--d-line);
+		@apply list-none m-0 py-1 px-0 rounded-[10px] max-h-[280px] overflow-y-auto text-[13px] border border-[var(--d-line)];
 		& li {
 			@apply flex items-baseline gap-2 border-0;
 			padding: 6px 12px;
@@ -1184,15 +1094,13 @@ button.d-kpi-card {
 		@apply flex-wrap;
 	}
 	& .replies .reply {
-		@apply basis-full not-italic;
-		color: var(--d-fg);
+		@apply basis-full not-italic text-[var(--d-fg)];
 	}
 	& .r-machine {
 		color: var(--d-fg-3);
 	}
 	& .rstate {
-		@apply ml-auto;
-		color: var(--d-fg-2);
+		@apply ml-auto text-[var(--d-fg-2)];
 	}
 	& .r-failed {
 		color: var(--d-danger);
@@ -1211,8 +1119,7 @@ button.d-kpi-card {
 		@apply relative;
 		> .ds-msg-actions,
 		.ds-msg-actions {
-			@apply absolute -top-1 -right-1 m-0 p-0.5 rounded-lg z-2;
-			background: var(--ds-surface);
+			@apply absolute -top-1 -right-1 m-0 p-0.5 rounded-lg z-2 bg-[var(--ds-surface)];
 			box-shadow:
 				0 0 0 1px var(--ds-border),
 				var(--ds-shadow-sm);
@@ -1223,10 +1130,8 @@ button.d-kpi-card {
 	}
 }
 .d-tree-empty {
-	@apply m-0 text-[13px] leading-[18px];
+	@apply m-0 text-[13px] leading-[18px] text-[var(--d-fg-3)] [overflow-wrap:anywhere];
 	padding: 6px 11px;
-	color: var(--d-fg-3);
-	overflow-wrap: anywhere;
 }
 
 .d-session-head {

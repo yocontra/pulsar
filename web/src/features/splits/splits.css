@@ -1,3 +1,4 @@
+@reference "tailwindcss";
 .d-resizing-row,
 .d-resizing-row * {
 	cursor: row-resize !important;
@@ -11,11 +12,7 @@
 	box-shadow: var(--ds-shadow-xs);
 }
 .d-split-grid {
-	display: flex;
-	flex: 1;
-	min-width: 0;
-	min-height: 0;
-	overflow: hidden;
+	@apply flex flex-1 min-w-0 min-h-0 overflow-hidden;
 	&.is-horizontal {
 		flex-direction: row;
 	}
@@ -46,9 +43,7 @@
 		}
 		.composer-tools {
 			flex: 1 1 260px;
-			flex-wrap: wrap;
-			gap: 6px;
-			min-width: 0;
+			@apply flex-wrap gap-[6px] min-w-0;
 		}
 	}
 	.composer-hint {
@@ -57,13 +52,10 @@
 }
 .d-split-resizer,
 .d-term-resizer {
-	flex: none;
-	position: relative;
+	@apply flex-none relative;
 	touch-action: none;
 	&::after {
-		content: "";
-		position: absolute;
-		background: transparent;
+		@apply content-[""] absolute bg-transparent;
 		transition: background var(--ds-dur-fast) ease;
 	}
 	&:is(:hover, :focus-visible)::after {
@@ -74,8 +66,7 @@
 	}
 }
 .d-split-resizer {
-	z-index: 3;
-	background: var(--ds-border);
+	@apply z-[3] bg-[var(--ds-border)];
 	&.is-vertical {
 		width: 5px;
 		cursor: col-resize;

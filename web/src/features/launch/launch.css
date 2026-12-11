@@ -14,8 +14,7 @@
 	@apply inline-flex items-center gap-1 bg-transparent border-0 cursor-pointer underline;
 	font: inherit;
 	font-weight: 550;
-	color: var(--ds-text);
-	border-radius: var(--ds-radius-md);
+	@apply text-[var(--ds-text)] rounded-[var(--ds-radius-md)];
 	padding: 0 6px;
 	margin: 0 -2px;
 	text-decoration-color: var(--ds-accent);
@@ -25,8 +24,7 @@
 		background: var(--ds-surface-hover);
 	}
 	.lp-caret {
-		@apply w-[0.6em] h-[0.6em];
-		color: var(--ds-text-3);
+		@apply w-[0.6em] h-[0.6em] text-[var(--ds-text-3)];
 	}
 }
 :is(.lp-hero-btn, .lp-chip):focus-visible {
@@ -34,13 +32,8 @@
 	box-shadow: var(--ds-focus-ring);
 }
 .lp-chip {
-	@apply inline-flex items-center gap-1.5 h-[26px] cursor-pointer max-w-[220px] text-[12.5px];
+	@apply inline-flex items-center gap-1.5 h-[26px] cursor-pointer max-w-[220px] text-[12.5px] rounded-[var(--ds-radius-md)] border border-[var(--ds-control-border)] bg-[var(--ds-control)] text-[var(--ds-text)] [font:inherit];
 	padding: 0 9px;
-	border-radius: var(--ds-radius-md);
-	border: 1px solid var(--ds-control-border);
-	background: var(--ds-control);
-	color: var(--ds-text);
-	font: inherit;
 	&:hover:not(:disabled) {
 		background: var(--ds-control-hover);
 	}
@@ -51,8 +44,7 @@
 		@apply w-[13px] h-[13px] flex-none;
 	}
 	.lp-caret {
-		@apply w-3 h-3;
-		color: var(--ds-text-3);
+		@apply w-3 h-3 text-[var(--ds-text-3)];
 	}
 	& + .lp-pop {
 		bottom: calc(100% + 6px);
@@ -60,24 +52,17 @@
 	}
 }
 .lp-pop {
-	@apply absolute z-60 p-1.5 text-left tracking-normal;
+	@apply absolute z-60 p-1.5 text-left tracking-normal bg-[var(--ds-surface)] text-[var(--ds-text)] border border-[var(--ds-border-strong)] rounded-[var(--ds-radius-lg)] text-[length:var(--ds-text-body)];
 	width: min(288px, calc(100vw - 32px - var(--sal, 0px) - var(--sar, 0px)));
 	max-width: calc(100vw - 32px - var(--sal, 0px) - var(--sar, 0px));
-	background: var(--ds-surface);
-	color: var(--ds-text);
-	border: 1px solid var(--ds-border-strong);
-	border-radius: var(--ds-radius-lg);
 	box-shadow: var(--ds-shadow-lg);
-	font-size: var(--ds-text-body);
 }
 .composer-tools > .lp:nth-last-child(1):nth-child(n + 3) .lp-chip + .lp-pop {
 	@apply left-auto right-0;
 }
 
 .lp-page {
-	@apply fixed inset-0 z-[1000] flex flex-col text-left text-base tracking-normal;
-	background: var(--ds-bg);
-	color: var(--ds-text);
+	@apply fixed inset-0 z-[1000] flex flex-col text-left text-base tracking-normal bg-[var(--ds-bg)] text-[var(--ds-text)];
 	padding: var(--sat) 12px var(--sab);
 	.lp-search {
 		@apply h-9 text-base rounded-[10px];
@@ -91,9 +76,7 @@
 }
 
 .ld-shimmer {
-	@apply m-0;
-	font-size: var(--ds-text-body);
-	color: var(--ds-busy-text);
+	@apply m-0 text-[length:var(--ds-text-body)] text-[var(--ds-busy-text)];
 	background: linear-gradient(
 		90deg,
 		var(--ds-busy-text) 0%,
@@ -155,14 +138,12 @@ html[data-platform="phone"] .lp-page {
 	background: var(--ds-bg-sunken);
 	padding-inline: calc(16px + var(--sal)) calc(16px + var(--sar));
 	.lp-search {
-		@apply h-11 py-0 px-4 border-0 rounded-full text-[17px];
+		@apply h-11 py-0 px-4 border-0 rounded-full text-[17px] bg-[var(--ds-surface-3)];
 		margin: 4px 0 12px;
-		background: var(--ds-surface-3);
 	}
 	.lp-list {
-		@apply self-stretch p-0 rounded-3xl overflow-y-auto;
+		@apply self-stretch p-0 rounded-3xl overflow-y-auto bg-[var(--ds-surface)];
 		flex: 0 1 auto;
-		background: var(--ds-surface);
 	}
 	.lp-opt {
 		@apply min-h-11 rounded-none gap-3 text-[17px];
@@ -176,17 +157,14 @@ html[data-platform="phone"] .lp-page {
 		}
 	}
 	.lp-check {
-		@apply w-[18px] h-[18px];
-		color: var(--ds-primary);
+		@apply w-[18px] h-[18px] text-[var(--ds-primary)];
 	}
 	.lp-note {
 		padding: 12px 16px;
 	}
 	.lp-extra {
-		@apply mt-3 border-0 rounded-3xl text-[17px];
+		@apply mt-3 border-0 rounded-3xl text-[17px] bg-[var(--ds-surface)] text-[var(--ds-link)];
 		padding: 12px 16px;
-		background: var(--ds-surface);
-		color: var(--ds-link);
 	}
 }
 html.md .lp-page {
@@ -199,15 +177,13 @@ html.md .lp-page {
 		}
 	}
 	.lp-back {
-		color: var(--ds-text);
-		@apply text-[0px];
+		@apply text-[var(--ds-text)] text-[0px];
 		svg {
 			@apply w-6 h-6;
 		}
 	}
 	.lp-search {
-		@apply h-14 text-base;
-		background: var(--ds-surface);
+		@apply h-14 text-base bg-[var(--ds-surface)];
 	}
 	.lp-list,
 	.lp-extra {

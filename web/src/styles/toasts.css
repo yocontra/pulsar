@@ -1,6 +1,6 @@
+@reference "tailwindcss";
 .p-toast-overlay {
-	position: fixed;
-	z-index: 999999999;
+	@apply fixed z-[999999999];
 }
 
 [data-sonner-toaster][data-sonner-theme] {
@@ -26,8 +26,7 @@
 }
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
 	box-shadow: var(--ds-shadow-lg);
-	font-size: var(--ds-text-secondary);
-	gap: var(--ds-space-2);
+	@apply text-[length:var(--ds-text-secondary)] gap-[var(--ds-space-2)];
 }
 [data-sonner-toaster]
 	[data-sonner-toast][data-styled="true"]
@@ -49,9 +48,5 @@
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-button] {
 	height: 28px;
 	padding: 0 var(--ds-space-3);
-	border-radius: var(--ds-radius-md);
-	background: var(--ds-primary);
-	color: var(--ds-on-primary);
-	font-size: var(--ds-text-footnote);
-	font-weight: var(--ds-weight-semibold);
+	@apply rounded-[var(--ds-radius-md)] bg-[var(--ds-primary)] text-[var(--ds-on-primary)] text-[length:var(--ds-text-footnote)] font-[var(--ds-weight-semibold)];
 }

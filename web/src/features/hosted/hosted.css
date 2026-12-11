@@ -21,12 +21,10 @@
 		transform: rotate(180deg);
 	}
 	[data-tone="issue"] {
-		color: var(--ds-needs-text);
-		background: var(--ds-needs-soft);
+		@apply text-[var(--ds-needs-text)] bg-[var(--ds-needs-soft)];
 	}
 	[data-tone="ready"] {
-		color: var(--ds-success-text);
-		background: var(--ds-success-soft);
+		@apply text-[var(--ds-success-text)] bg-[var(--ds-success-soft)];
 	}
 }
 .hosted-button,
@@ -53,9 +51,7 @@
 		padding: 0.45rem 0.55rem;
 		border: 1px solid var(--ds-border-strong);
 		border-radius: 0.45rem;
-		color: inherit;
-		background: var(--ds-surface);
-		font: inherit;
+		@apply text-inherit bg-[var(--ds-surface)] [font:inherit];
 	}
 	textarea {
 		@apply min-h-28 resize-y;

@@ -3,8 +3,7 @@
 .msr-snip {
 	@apply block truncate;
 	mark {
-		@apply bg-transparent font-semibold;
-		color: inherit;
+		@apply bg-transparent font-semibold text-inherit;
 	}
 }
 .msr-who {
@@ -39,9 +38,7 @@
 		@apply w-auto;
 	}
 	input {
-		@apply flex-1 min-w-0 border-0 outline-none bg-transparent text-sm;
-		color: inherit;
-		font: inherit;
+		@apply flex-1 min-w-0 border-0 outline-none bg-transparent text-sm text-inherit [font:inherit];
 		padding: 4px 6px;
 		&::-webkit-search-cancel-button {
 			@apply hidden;
@@ -56,9 +53,7 @@
 	}
 }
 .msr-btn {
-	@apply inline-flex items-center justify-center min-w-7 h-7 py-0 px-1.5 border-0 rounded-md bg-transparent text-xs cursor-pointer;
-	color: inherit;
-	font: inherit;
+	@apply inline-flex items-center justify-center min-w-7 h-7 py-0 px-1.5 border-0 rounded-md bg-transparent text-xs cursor-pointer text-inherit [font:inherit];
 	&:hover:not(:disabled) {
 		background: rgba(127, 127, 127, 0.15);
 	}
@@ -100,12 +95,10 @@
 }
 html.ios .msr-home .k-block-title {
 	margin: 20px 0 8px;
-	@apply text-[1.176rem] leading-[1.471rem] font-bold normal-case;
-	color: var(--ds-text);
+	@apply text-[1.176rem] leading-[1.471rem] font-bold normal-case text-[var(--ds-text)];
 }
 html.md .msr-home .k-block-title {
-	@apply mt-4 mx-0 mb-2 text-sm font-medium;
-	color: var(--ds-text-2);
+	@apply mt-4 mx-0 mb-2 text-sm font-medium text-[var(--ds-text-2)];
 }
 .k-list {
 	.msr-row .msr-snip {
@@ -117,19 +110,16 @@ html.md .msr-home .k-block-title {
 }
 .msr-row {
 	.msr-snip {
-		@apply mt-0.5 text-[0.92em] whitespace-normal line-clamp-2;
-		color: var(--ds-text-2);
+		@apply mt-0.5 text-[0.92em] whitespace-normal line-clamp-2 text-[var(--ds-text-2)];
 	}
 	time {
-		color: var(--ds-text-3);
-		@apply text-[0.85em] whitespace-nowrap;
+		@apply text-[var(--ds-text-3)] text-[0.85em] whitespace-nowrap;
 	}
 }
 
 html.ios .msr-find.is-phone {
-	@apply min-h-11 border-0 rounded-full;
+	@apply min-h-11 border-0 rounded-full bg-[var(--ds-surface)];
 	padding-inline: 14px 4px;
-	background: var(--ds-surface);
 	box-shadow: var(--ds-shadow-md);
 	input {
 		@apply text-[17px];

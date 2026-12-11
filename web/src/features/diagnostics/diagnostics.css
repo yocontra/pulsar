@@ -6,25 +6,20 @@
 		border-radius: 5px;
 		background: var(--ds-code-inline-bg);
 		font-family: var(--ds-font-mono, ui-monospace, monospace);
-		font-size: 0.9em;
-		overflow-wrap: anywhere;
+		@apply text-[length:0.9em] [overflow-wrap:anywhere];
 	}
 	& .diag-cmd code {
-		@apply p-0 bg-transparent min-w-0;
-		color: var(--ds-text);
+		@apply p-0 bg-transparent min-w-0 text-[var(--ds-text)];
 	}
 }
 .diag-status {
-	@apply inline-flex flex-none items-center justify-center w-8 h-8 rounded-full;
-	background: var(--ds-surface-2);
-	color: var(--ds-text-3);
+	@apply inline-flex flex-none items-center justify-center w-8 h-8 rounded-full bg-[var(--ds-surface-2)] text-[var(--ds-text-3)];
 	& svg {
 		@apply w-[18px] h-[18px];
 	}
 }
 .diag-level {
-	@apply inline-flex flex-none;
-	color: var(--ds-text-3);
+	@apply inline-flex flex-none text-[var(--ds-text-3)];
 	& svg {
 		@apply w-[18px] h-[18px];
 	}
@@ -65,8 +60,7 @@
 	font-weight: var(--ds-weight-semibold, 600);
 }
 .diag-chev {
-	@apply w-4 h-4;
-	color: var(--ds-text-3);
+	@apply w-4 h-4 text-[var(--ds-text-3)];
 	transition: transform 0.15s ease;
 	@media (prefers-reduced-motion: reduce) {
 		transition: none;
@@ -78,12 +72,9 @@
 	}
 	& .diag-error {
 		padding: var(--ds-space-2) var(--ds-space-3);
-		border-radius: var(--ds-radius-md);
-		background: var(--ds-surface-2);
-		color: var(--ds-text-2);
+		@apply rounded-[var(--ds-radius-md)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)];
 		&[role="alert"] {
-			background: var(--ds-danger-soft);
-			color: var(--ds-danger-text);
+			@apply bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)];
 		}
 	}
 	& :is(.diag-summary, .diag-card) {
@@ -148,9 +139,8 @@ html.k-ios .diag-phone .diag-health {
 	@apply normal-case;
 }
 .diag-fact-wrap > :last-child {
-	@apply shrink min-w-0 text-end tabular-nums;
+	@apply shrink min-w-0 text-end tabular-nums [overflow-wrap:anywhere];
 	padding-inline-start: 12px;
-	overflow-wrap: anywhere;
 }
 .diag-fact-wrap > :first-child {
 	@apply flex-none;

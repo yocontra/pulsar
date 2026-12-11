@@ -40,10 +40,8 @@
 }
 
 .g-tip {
-	@apply z-60 max-w-80 rounded-[7px] text-xs leading-[1.35];
+	@apply z-60 max-w-80 rounded-[7px] text-xs leading-[1.35] bg-[var(--ds-text)] text-[var(--ds-bg)];
 	padding: 6px 9px;
-	background: var(--ds-text);
-	color: var(--ds-bg);
 	box-shadow: var(--ds-shadow-md);
 	.g-add {
 		color: color-mix(in oklch, var(--ds-success) 60%, var(--ds-bg));
@@ -54,23 +52,19 @@
 }
 
 .g-menu-item {
-	@apply flex items-start gap-2.5 rounded-md text-[13px] no-underline outline-none cursor-pointer;
+	@apply flex items-start gap-2.5 rounded-md text-[13px] no-underline outline-none cursor-pointer text-[var(--ds-text)];
 	padding: 6px 10px;
-	color: var(--ds-text);
 	& > svg {
-		@apply w-[15px] h-[15px] mt-px flex-none;
-		color: var(--ds-text-3);
+		@apply w-[15px] h-[15px] mt-px flex-none text-[var(--ds-text-3)];
 	}
 	&[data-highlighted] {
 		background: var(--ds-surface-hover);
 	}
 	&[data-disabled] {
-		@apply cursor-default;
-		color: var(--ds-text-3);
+		@apply cursor-default text-[var(--ds-text-3)];
 	}
 	small {
-		color: var(--ds-text-3);
-		@apply text-[11.5px] leading-[1.3];
+		@apply text-[var(--ds-text-3)] text-[11.5px] leading-[1.3];
 	}
 }
 
@@ -80,8 +74,7 @@
 	color: var(--ds-text-2);
 	font-weight: 550;
 	&.done {
-		color: var(--ds-success-text);
-		background: var(--ds-success-soft);
+		@apply text-[var(--ds-success-text)] bg-[var(--ds-success-soft)];
 		a {
 			color: inherit;
 		}
@@ -92,24 +85,20 @@
 }
 
 .g-pr-title a {
-	color: var(--ds-text);
-	@apply font-semibold no-underline;
-	overflow-wrap: anywhere;
+	@apply text-[var(--ds-text)] font-semibold no-underline [overflow-wrap:anywhere];
 	&:hover {
 		@apply underline;
 	}
 	svg {
-		@apply inline w-3 h-3 ml-1;
-		color: var(--ds-text-3);
+		@apply inline w-3 h-3 ml-1 text-[var(--ds-text-3)];
 		vertical-align: -1px;
 	}
 }
 
 .g-pop {
-	@apply z-60 overflow-y-auto p-3 rounded-xl outline-none;
+	@apply z-60 overflow-y-auto p-3 rounded-xl outline-none bg-[var(--ds-surface)];
 	width: min(420px, calc(100vw - 32px));
 	max-height: min(560px, calc(100vh - 120px));
-	background: var(--ds-surface);
 	box-shadow: var(--ds-shadow-lg);
 	.g-pr-foot {
 		@apply grid grid-cols-2;
@@ -120,8 +109,7 @@
 }
 
 .g-sum {
-	@apply font-medium;
-	color: var(--ds-text-3);
+	@apply font-medium text-[var(--ds-text-3)];
 	&.fail {
 		color: var(--ds-danger-text);
 	}
@@ -151,12 +139,10 @@
 		color: var(--ds-text-4);
 	}
 	:is(a, span) {
-		@apply truncate;
-		color: var(--ds-text);
+		@apply truncate text-[var(--ds-text)];
 	}
 	.g-check-wf {
-		@apply ml-auto flex-none text-[11.5px];
-		color: var(--ds-text-3);
+		@apply ml-auto flex-none text-[11.5px] text-[var(--ds-text-3)];
 	}
 }
 
@@ -164,15 +150,13 @@
 	@apply flex flex-wrap items-center gap-2 justify-end;
 }
 .g-textarea {
-	@apply w-full min-h-[88px] resize-y leading-[1.45];
+	@apply w-full min-h-[88px] resize-y leading-[1.45] [font:inherit];
 	padding: 8px 10px;
-	font: inherit;
 }
 
 .g-commit.mobile {
 	.g-files {
-		@apply h-[30vh] border-0 rounded-xl;
-		background: var(--ds-surface);
+		@apply h-[30vh] border-0 rounded-xl bg-[var(--ds-surface)];
 	}
 	.g-file-row {
 		@apply min-h-10;
@@ -184,9 +168,7 @@
 :is(.g-commit.mobile, .g-ask.mobile, .prv-form.mobile, .prv-phone .prv-box)
 	.g-textarea,
 .g-commit.mobile .g-input {
-	@apply border border-transparent rounded-xl text-base;
-	background: var(--ds-surface);
-	color: var(--ds-text);
+	@apply border border-transparent rounded-xl text-base bg-[var(--ds-surface)] text-[var(--ds-text)];
 }
 html.md {
 	:is(
@@ -200,8 +182,7 @@ html.md {
 				.g-textarea,
 			.g-commit.mobile .g-input
 		) {
-		border: 1px solid var(--ds-border-strong);
-		@apply rounded bg-transparent;
+		@apply border border-[var(--ds-border-strong)] rounded bg-transparent;
 	}
 	.p-sheet .g-progress {
 		@apply min-h-10;
@@ -211,9 +192,7 @@ html.md {
 .g-link {
 	@apply inline-flex items-center gap-1 border-0 bg-transparent;
 	padding: 6px 4px;
-	color: var(--ds-link);
-	font: inherit;
-	font-size: 0.94rem;
+	@apply text-[var(--ds-link)] [font:inherit] text-[length:0.94rem];
 	svg {
 		@apply w-3.5 h-3.5;
 	}
@@ -223,8 +202,7 @@ html.md {
 }
 
 .p-sheet .g-progress {
-	@apply justify-center min-h-[50px] rounded-full;
-	font-size: 0.94rem;
+	@apply justify-center min-h-[50px] rounded-full text-[length:0.94rem];
 }
 :is(.g-commit-layer .g-commit, .g-ask-layer .g-ask) {
 	@apply min-h-0 overflow-y-auto;
