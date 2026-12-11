@@ -78,6 +78,7 @@ test.describe("real daemon @real", () => {
 		page,
 		request,
 	}) => {
+		test.slow();
 		const { fixer, differ } = await realAgents(request);
 		const h = await openRealHome(page, request);
 		await expect(page.locator(`[data-node="m:${h.machineId}"]`)).toContainText(
@@ -123,6 +124,15 @@ test.describe("real daemon @real", () => {
 		});
 
 		const sub = `${fixer}/sub:a0demo0subagent`;
+		const subList = (await (
+			await request.get(
+				`/api/v1/agents/${encodeURIComponent(fixer)}/subagents`,
+				{ headers: H },
+			)
+		).json()) as { items: { id: string; name: string; state: string }[] };
+		expect(subList.items).toMatchObject([
+			{ id: sub, name: "Find refresh callers", state: "done" },
+		]);
 		await page.evaluate(() =>
 			localStorage.setItem("pulsar.showFinishedSubagents", "1"),
 		);
