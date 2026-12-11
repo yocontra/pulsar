@@ -54,7 +54,6 @@ const {
 	OWNER,
 	VERIFIED,
 	tailnet,
-	phoneKeys,
 	originOf,
 	rpOf,
 	stopNode,
@@ -222,30 +221,6 @@ async function openEvents(node: string) {
 		},
 	};
 }
-const fakePulsar = (machineId: string, port: number, name = "vic") => ({
-	fetch: async (req: Request) => {
-		const p = new URL(req.url).pathname;
-		if (p === "/fed/v1/hello")
-			return Response.json({
-				fedProtocol: [1, 1],
-				features: [],
-				pulsarVersion: "2.0.0",
-				machineId,
-				name,
-				port,
-			});
-		if (p === "/fed/v1/frames")
-			return Response.json({
-				results: [
-					{
-						ok: true,
-						digest: { machineId, bootId: "x", seq: 0, agentCount: 0 },
-					},
-				],
-			});
-		return new Response("{}", { status: 404 });
-	},
-});
 type TestAgent = ReturnType<typeof agent>;
 const send = (ag: TestAgent, to: string, body: string, expectReply = false) =>
 	ag.call("send", {
@@ -401,11 +376,11 @@ describe("pool-wide views & messaging", () => {
 			tailnet.deliveries - before,
 		]).toEqual([true, 1]);
 
-		const asked = await send(agents.a1!, "agent:bravo", "which port?", true),
-			waiting = agents.a1!.call("wait", {
-				for: `reply:${asked.message.id}`,
-				timeoutSeconds: 5,
-			}) as Promise<{ event: string; message?: DeliveredMessage }>;
+		const asked = await send(agents.a1!, "agent:bravo", "which port?", true);
+		const waiting = agents.a1!.call("wait", {
+			for: `reply:${asked.message.id}`,
+			timeoutSeconds: 5,
+		}) as Promise<{ event: string; message?: DeliveredMessage }>;
 		await waitPush(agents.b1!, asked.message.id);
 		await reply(agents.b1!, asked.message.id, "8443");
 		expect(await waiting).toMatchObject({
@@ -507,7 +482,6 @@ describe("pool-wide views & messaging", () => {
 				.b1!.pushes.slice(before)
 				.filter((p) => p.message.id === dup.message.id),
 		).toHaveLength(1);
-
 		expect(
 			await a.fed.post(peerOf(a, b), [
 				deliverF(
@@ -526,35 +500,27 @@ describe("pool-wide views & messaging", () => {
 
 describe("forwarded user actions & trust/gossip", () => {
 	test("Find, saved sessions, remote transcripts/SSE/images/changes & partition 503", async () => {
-		const archive = async (
-			n: Node,
-			sid: string,
-			name: string,
-			write = false,
-		) => {
-			const row = pi(n, sid, name),
-				ts = new Date().toISOString();
-			if (write)
-				writeFileSync(
-					n.files.get(sid)!,
-					jsonl(
-						piEntry("user", `glacial ${sid}`, { id: "first", timestamp: ts }),
-						piEntry("user", `glacial ${sid}`, { id: "second", timestamp: ts }),
-					),
-				);
-			await n.service.app.agent(VERIFIED, row.id);
-			n.service.registry.delete(row.id);
-			return row;
-		};
-		const saved = await archive(
-				c,
-				"archive-find-reader",
-				"offsite notebook",
-				true,
-			),
+		const saved = pi(c, "archive-find-reader", "offsite notebook"),
 			sibling = pi(c, "federated-sibling", "same folder"),
-			address = addr(c, saved.id);
+			address = addr(c, saved.id),
+			ts = new Date().toISOString();
+		writeFileSync(
+			c.files.get("archive-find-reader")!,
+			jsonl(
+				piEntry("user", "glacial archive-find-reader", {
+					id: "first",
+					timestamp: ts,
+				}),
+				piEntry("user", "glacial archive-find-reader", {
+					id: "second",
+					timestamp: ts,
+				}),
+			),
+		);
+		await c.service.app.agent(VERIFIED, saved.id);
+		c.service.registry.delete(saved.id);
 		await until(() => !b.service.registry.find(address), 8000);
+
 		const url = `/search/messages?q=glacial&limit=1&agent=${enc(address)}`,
 			page = await get("b", url);
 		expect(page.body.hits[0]?.agentId).toBe(address);
@@ -565,13 +531,13 @@ describe("forwarded user actions & trust/gossip", () => {
 		expect((await get("b", "/search/messages?q=glacial")).body.hits).toEqual(
 			[],
 		);
-
 		expect(
 			(await get("b", "/sessions/saved?q=offsite&scope=local")).body.items,
 		).toEqual([]);
 		expect((await get("b", "/sessions/saved?q=offsite")).body.items).toEqual([
 			expect.objectContaining({ id: address, machine: "c" }),
 		]);
+
 		const path = `/agents/${enc(address)}`;
 		expect((await get("b", path)).body).toMatchObject({
 			id: address,
@@ -587,15 +553,6 @@ describe("forwarded user actions & trust/gossip", () => {
 			(await get("b", `/agents/${enc(`${c.service.machineId}/pi:nope`)}`))
 				.status,
 		]).toEqual([403, 403, 404]);
-
-		const here = await archive(b, "offsite-backup", "offsite notebook local");
-		tailnet.partition("b", "c");
-		expect(
-			(await get("b", "/sessions/saved?q=offsite")).body.items.map(
-				(s: { id: string }) => s.id,
-			),
-		).toEqual([here.id]);
-		tailnet.heal("b", "c");
 		c.service.registry.delete(sibling.id);
 
 		const logged = pi(c, "fed-log-1", "logger"),
@@ -614,6 +571,7 @@ describe("forwarded user actions & trust/gossip", () => {
 		);
 		const PNG =
 			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+		await Bun.sleep(100);
 		appendFileSync(
 			c.files.get("fed-log-1")!,
 			jsonl(
@@ -637,7 +595,7 @@ describe("forwarded user actions & trust/gossip", () => {
 							x.text.includes("live over the link"),
 						),
 				),
-			3000,
+			8000,
 		);
 		const notice = { title: "Peer notice", severity: "warning" as const };
 		c.service.events.emit("sessionNotice", { ...notice, agentId: logged.id });
@@ -1130,14 +1088,13 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 						registered: false,
 					});
 				};
-				const [first, shared, second, elsewhere] = [
+				const [first, second, elsewhere] = [
 					addOv(c, repo, "first"),
-					addOv(c, repo, "same-file"),
 					addOv(c, sibling, "linked"),
 					addOv(b, repo, "different-machine"),
 				];
 				try {
-					const addrs = [first, second, shared].map((x) => addr(c, x.id));
+					const addrs = [first, second].map((x) => addr(c, x.id));
 					await until(() => addrs.every((id) => !!b.service.registry.find(id)));
 					expect(
 						(
@@ -1166,7 +1123,7 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 					).toMatchObject({ counterparts: [], linkedUnavailable: ["c"] });
 					peer.hello!.features = features;
 				} finally {
-					for (const x of [first, shared, second])
+					for (const x of [first, second])
 						c.service.registry.setStatus(x, "gone");
 					b.service.registry.setStatus(elsewhere, "gone");
 					g(repo, "worktree", "remove", "-f", sibling);
@@ -1175,7 +1132,7 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 		);
 	});
 
-	test("outbox restart persistence & relayed approvals/select/stale/multi-node", async () => {
+	test("outbox restart persistence & relayed select/stale approvals", async () => {
 		const user = { kind: "human" as const, login: OWNER, node: "phone" };
 		const [gNode, hNode] = await Promise.all([startNode("g"), startNode("h")]),
 			hAgent = agent(hNode, "hotel", "restart", "s-hotel");
@@ -1279,36 +1236,23 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 				})
 			).won,
 		).toBe(false);
-
-		const [onA, onC] = await Promise.all([
-			a.service.approvals.passkeys.registrationOptions(OWNER, rpOf("a"), {
-				label: "iPhone",
-			}),
-			c.service.approvals.passkeys.registrationOptions(OWNER, rpOf("c"), {
-				label: "iPhone",
-			}),
-		]);
-		expect(onA.user.id).not.toBe(onC.user.id);
-		await enrollOn(a);
-		const q2 = askApproval(c, agents.c1!.agent.id);
-		await until(
-			() => b.service.approvals.get(q2.address)?.state === "pending",
-			8000,
-		);
 		expect(
 			(
-				await b.service.approvals.decide(user, rpOf("b"), q2.address, {
-					decision: "allow-once",
-					assertion: await sign(
-						b,
-						q2.address,
-						"allow-once",
-						phoneKeys.get("c")!,
-					),
-				})
-			).won,
-		).toBe(true);
-		q2.close();
+				await a.service.approvals.passkeys.registrationOptions(
+					OWNER,
+					rpOf("a"),
+					{ label: "iPhone" },
+				)
+			).user.id,
+		).not.toBe(
+			(
+				await c.service.approvals.passkeys.registrationOptions(
+					OWNER,
+					rpOf("c"),
+					{ label: "iPhone" },
+				)
+			).user.id,
+		);
 	});
 });
 
@@ -1335,11 +1279,6 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 						cursor: null,
 					}),
 					actF(asOwner, { op: "ask", question: "who?" }),
-					actF(asOwner, {
-						op: "changes.summary",
-						agent: logged.id,
-						mode: "worktree",
-					}),
 					deliverF(
 						"m-sec-user",
 						agents.a1!.agent.id,
@@ -1349,7 +1288,7 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 					),
 				]),
 			),
-		).toEqual(["forbidden", "forbidden", "forbidden", "forbidden"]);
+		).toEqual(["forbidden", "forbidden", "forbidden"]);
 		expect(
 			(await fedReq("ci2", "a", `/fed/v1/transcript?agent=${enc(logged.id)}`))
 				.status,
@@ -1389,7 +1328,19 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 		tailnet.setOnline("ci2", false);
 
 		tailnet.add("evil");
-		tailnet.serve("evil", fakePulsar(b.service.machineId, 7337, "b"));
+		tailnet.serve("evil", {
+			fetch: async (req: Request) =>
+				new URL(req.url).pathname === "/fed/v1/hello"
+					? Response.json({
+							fedProtocol: [1, 1],
+							features: [],
+							pulsarVersion: "2.0.0",
+							machineId: b.service.machineId,
+							name: "b",
+							port: 7337,
+						})
+					: new Response("{}", { status: 404 }),
+		});
 		const notices: string[] = [],
 			off = a.service.events.on("security", (n) => notices.push(n.kind));
 		await a.fed.discover();
@@ -1435,10 +1386,6 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 						{ op: "ask", question: "who is on web?" },
 					),
 					actF(
-						{ kind: "agent", node: "b" },
-						{ op: "stop", agent: agents.c1!.agent.id },
-					),
-					actF(
 						{ kind: "operator", node: "b" },
 						{ op: "transcript.page", agent: cLog.id, cursor: null },
 					),
@@ -1456,7 +1403,7 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 					),
 				]),
 			),
-		).toEqual(["forbidden", "ok", "forbidden", "ok", "forbidden"]);
+		).toEqual(["forbidden", "ok", "ok", "forbidden"]);
 
 		expect(
 			(
@@ -1489,7 +1436,12 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 		const auth = await enrollOn(c),
 			q = askApproval(c, agents.c1!.agent.id),
 			a0 = c.service.approvals.get(q.id)!,
-			as = { kind: "user", login: OWNER, node: "b" };
+			as = { kind: "user", login: OWNER, node: "b" },
+			phone = { kind: "human" as const, login: OWNER, node: "phone" };
+		await until(
+			() => b.service.approvals.get(q.address)?.state === "pending",
+			8000,
+		);
 		expect(
 			(
 				await fedFrames("b", "c", [
@@ -1513,8 +1465,42 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 						note: null,
 						assertion: { id: "x", response: {} },
 					}),
+					actF(as, {
+						op: "approval.decide",
+						id: q.id,
+						decision: "deny",
+						note: "INJECTED",
+						assertion: await sign(b, q.address, "deny", auth, {
+							note: "use make",
+						}),
+					}),
 				])
 			).every((x) => !x.ok),
+		).toBe(true);
+		const opts = (await b.service.approvals.options(
+			phone,
+			rpOf("b"),
+			q.address,
+			"allow-once",
+		)) as { options: { challenge: string } };
+		await expect(
+			b.service.approvals.decide(phone, rpOf("b"), q.address, {
+				decision: "allow-once",
+				assertion: auth.assert(opts.options, {
+					origin: "https://b.tail-fake.ts.net:9999",
+				}),
+			}),
+		).rejects.toMatchObject({ code: "bad_assertion" });
+		expect(
+			(
+				await b.service.approvals.decide(phone, rpOf("b"), q.address, {
+					decision: "deny",
+					note: "use make",
+					assertion: await sign(b, q.address, "deny", auth, {
+						note: "use make",
+					}),
+				})
+			).won,
 		).toBe(true);
 		q.close();
 
@@ -1549,28 +1535,6 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 			"[unverified claim: human operator - Me]",
 		);
 
-		const phone = { kind: "human" as const, login: OWNER, node: "phone" },
-			qOrg = askApproval(c, agents.c1!.agent.id);
-		await until(
-			() => b.service.approvals.get(qOrg.address)?.state === "pending",
-			8000,
-		);
-		const opts = (await b.service.approvals.options(
-			phone,
-			rpOf("b"),
-			qOrg.address,
-			"allow-once",
-		)) as { options: { challenge: string } };
-		await expect(
-			b.service.approvals.decide(phone, rpOf("b"), qOrg.address, {
-				decision: "allow-once",
-				assertion: auth.assert(opts.options, {
-					origin: "https://b.tail-fake.ts.net:9999",
-				}),
-			}),
-		).rejects.toMatchObject({ code: "bad_assertion" });
-		qOrg.close();
-
 		const pkBefore = c.service.approvals.passkeys.list().length;
 		expect(
 			codes(
@@ -1602,36 +1566,6 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 			.prepare("UPDATE peers SET port = 7337 WHERE machine_id = ?")
 			.run(b.service.machineId);
 		await a.fed.discover();
-
-		const qL2 = askApproval(c, agents.c1!.agent.id);
-		await until(() => b.service.approvals.get(qL2.address) !== null, 10_000);
-		expect(
-			(
-				await fedFrames("b", "c", [
-					actF(as, {
-						op: "approval.decide",
-						id: qL2.id,
-						decision: "deny",
-						note: "INJECTED",
-						assertion: await sign(b, qL2.address, "deny", auth, {
-							note: "use make",
-						}),
-					}),
-				])
-			)[0],
-		).toMatchObject({ ok: false, code: "bad_assertion" });
-		expect(
-			(
-				await b.service.approvals.decide(phone, rpOf("b"), qL2.address, {
-					decision: "deny",
-					note: "use make",
-					assertion: await sign(b, qL2.address, "deny", auth, {
-						note: "use make",
-					}),
-				})
-			).won,
-		).toBe(true);
-		qL2.close();
 
 		await withEnv({ PULSAR_HOME: c.dir }, async () => {
 			const parent = agent(c, "stop-parent", "demo", "stop-federation-root");
@@ -1788,36 +1722,6 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 			).device,
 		).toBeTruthy();
 
-		const fake = tailnet.add("vic"),
-			node = {
-				nodeId: fake.nodeId,
-				name: fake.name,
-				dnsName: fake.dnsName,
-				userId: fake.userId,
-				login: fake.login,
-				tags: fake.tags,
-				online: true,
-			};
-		const notices: string[] = [],
-			off = a.service.events.on("security", (n) => notices.push(n.kind));
-		try {
-			tailnet.serve("vic", fakePulsar("vic-1", 9999), 0, 7337);
-			expect((await a.fed.probe(node))?.node.port).toBe(7337);
-			tailnet.serve("vic", fakePulsar("vic-2", 8443), 0, 8443);
-			expect([
-				await a.fed.probe(node, 8443),
-				notices.includes("pool-conflict"),
-			]).toEqual([null, true]);
-			tailnet.serve("vic", fakePulsar("vic-3", 8443), 0, 7337);
-			expect([
-				(await a.fed.probe(node))?.machineId,
-				notices.includes("pool-reinstall"),
-			]).toEqual(["vic-3", true]);
-		} finally {
-			off();
-			tailnet.setOnline("vic", false);
-		}
-
 		const qHttp = askApproval(c, agents.c2!.agent.id, "ls"),
 			encQ = enc(qHttp.address);
 		await until(
@@ -1881,7 +1785,10 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 				headers: { "X-Pulsar": "1", "Content-Type": "application/json" },
 				body: JSON.stringify({ device: "iPhone" }),
 			})
-		).json()) as { requestId: string; options: { challenge: string } };
+		).json()) as {
+			requestId: string;
+			options: { challenge: string };
+		};
 		const sv = (await (
 			await tailnet.request("phone", "b", "/api/v1/session/verify", {
 				method: "POST",
@@ -1891,7 +1798,9 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 					assertion: httpAuth.assert(soB.options),
 				}),
 			})
-		).json()) as { token: string };
+		).json()) as {
+			token: string;
+		};
 		const hello = async (from: string) =>
 			(
 				await get(

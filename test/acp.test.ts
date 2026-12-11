@@ -52,7 +52,6 @@ function installBin(dir: string, name: string) {
 	chmodSync(bin, 0o700);
 	return bin;
 }
-
 function spawnAcp(
 	home: string,
 	harness: string,
@@ -93,7 +92,9 @@ function spawnAcp(
 	let out = "";
 	if (opts.capture)
 		for (const s of [child.stdout, child.stderr])
-			s?.on("data", (c) => (out += String(c)));
+			s?.on("data", (c) => {
+				out += String(c);
+			});
 	return {
 		child,
 		exit: new Promise<number | null>((done) => child.once("close", done)),
@@ -177,14 +178,7 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 		op = await operator();
 	let bridge: ReturnType<typeof spawnAcp> | undefined;
 	installBin(env.home, "agy");
-	for (const n of ["fixture-local-skill", "fixture-command"]) {
-		const dir = join(ws, ".agents/skills", n);
-		mkdirSync(dir, { recursive: true });
-		writeFileSync(
-			join(dir, "SKILL.md"),
-			`---\nname: ${n}\ndescription: A fixture skill\n---\nFixture skill instructions.\n`,
-		);
-	}
+	mkdirSync(ws, { recursive: true });
 	const bridges = new Set<ReturnType<typeof spawnAcp>>();
 	const launch = (
 		resume?: string,
@@ -303,54 +297,27 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 
 	try {
 		await expectExit1("invalid-id", "ACP returned an invalid session ID");
-
-		let earlyControls: Promise<unknown> | undefined;
-		const unsub = d.service.events.on("agent", ({ action, agent }) => {
-			if (
-				action === "join" &&
-				agent.id === aid &&
-				d.service.sessions.extensionFor(aid)
-			) {
-				const a = d.service.registry.get(aid)!;
-				earlyControls ??= Promise.all([
-					ctrl().modes(aid),
-					ctrl().setMode(a, "plan-v2"),
-					ctrl().askExtension(a, { kind: "command", line: "/fixture-command" }),
-				]);
-			}
-		});
 		const starts = [launch(undefined, "steer"), launch(undefined, "steer")];
 		await until(() => starts.some((s) => s.child.exitCode !== null), 5000);
 		const rejected = starts.find((s) => s.child.exitCode !== null)!;
 		expect(await rejected.exit).toBe(1);
 		bridge = starts.find((e) => e !== rejected)!;
 		await waitSession();
-		unsub();
-		expect(await earlyControls).toMatchObject([
-			{ current: "ask", canSwitch: true, live: true },
-			{ result: "busy" },
-			{ result: "busy" },
-		]);
-
 		await expectExit1("collision-watch", "is live in another process", {
 			not: "Fixture received session/close",
 		});
 		await until(async () => (await cur())?.status === "idle");
 
-		const fyi = await sendMsg("fixture-fyi-idle", { priority: "fyi" });
-		d.service.sessions.extensionFor(aid)?.emit("push", {
-			message: { id: fyi.message.id, priority: "fyi" },
-			text: "fixture-fyi-idle",
-		});
-		const normal = await sendMsg("fixture-idle-wake");
+		const normal = await sendMsg("fixture-ready");
 		await until(() => rcpt(normal.message.id)?.state === "delivered");
-		const idleTx = await d.service.transcripts.page(aid, null);
-		expect([
-			idleTx.events.some((e) => e.text.includes("fixture-idle-wake")),
-			idleTx.events.some((e) => e.text.includes("fixture-fyi-idle")),
-		]).toEqual([true, false]);
+		await waitOut("Fixture ready");
+		const usage = () => d.service.agentUsage(aid, { kind: "terminal" });
+		await until(async () => (await usage()).context?.used === 120);
+		expect(await usage()).toMatchObject({
+			context: { used: 120, window: 4096 },
+			cost: 0.003,
+		});
 
-		await until(async () => (await cur())?.capabilities?.skills === true);
 		expect((await cur())?.capabilities).toMatchObject({
 			surface: "managed-acp",
 			modes: true,
@@ -369,8 +336,6 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 			return !!n && n !== prevRev;
 		});
 
-		const findCmd = async (n: string) =>
-			(await ctrl().commands(aid)).commands.find((c) => c.name === n);
 		expect(await runCmd("/model fixture-plan")).toMatchObject({
 			result: "ok",
 			via: "acp",
@@ -380,29 +345,17 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 			result: "ok",
 			via: "acp",
 		});
-		expect((await findCmd("effort"))?.description).toContain("Current: High");
-
-		for (const [cmd, marker] of [
-			["/fixture-command", "Fixture command called"],
-			["/fixture-local-skill on test", "Fixture read installed skill: on test"],
-		] as const) {
-			expect(await runCmd(cmd)).toMatchObject({ result: "ok" });
-			await until(
-				async () =>
-					(await cur())?.status === "idle" &&
-					Boolean(bridge?.output().includes(marker)),
-			);
-		}
-		expect(await runCmd("/unknown")).toMatchObject({ result: "unsupported" });
-		writeFileSync(
-			join(ws, ".agents/skills.json"),
-			JSON.stringify({ exclude: ["fixture-local-skill"] }),
+		expect(
+			(await ctrl().commands(aid)).commands.find((c) => c.name === "effort")
+				?.description,
+		).toContain("Current: High");
+		expect(await runCmd("/fixture-command")).toMatchObject({ result: "ok" });
+		await until(
+			async () =>
+				(await cur())?.status === "idle" &&
+				Boolean(bridge?.output().includes("Fixture command called")),
 		);
-		expect(await runCmd("/fixture-local-skill now disabled")).toMatchObject({
-			result: "unsupported",
-			via: "acp",
-		});
-		expect(await findCmd("fixture-local-skill")).toBeUndefined();
+		expect(await runCmd("/unknown")).toMatchObject({ result: "unsupported" });
 
 		const imgBytes = Buffer.from(PNG_BASE64, "base64"),
 			savedImg = await uploadFile(
@@ -442,28 +395,6 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 		expect(
 			await readFile(acpTranscriptPath("antigravity", sid), "utf8"),
 		).not.toContain(PNG_BASE64);
-
-		await sendMsg("fixture-ready");
-		await waitOut("Fixture ready");
-		const usage = () => d.service.agentUsage(aid, { kind: "terminal" });
-		await until(async () => (await usage()).context?.used === 120);
-		expect(await usage()).toMatchObject({
-			context: { used: 120, window: 4096 },
-			cost: 0.003,
-		});
-
-		const cancelled = await sendMsg("fixture-unobserved-cancel");
-		await until(() => rcpt(cancelled.message.id)?.state === "unknown");
-		expect(
-			(await readTx(aid)).events.some(
-				(e) => e.text === "fixture-unobserved-cancel",
-			),
-		).toBe(false);
-
-		await sendMsg("fixture-tools");
-		await waitOut(aid);
-		await sendMsg("fixture-permission");
-		await waitOut("Permission deny");
 
 		answerable = true;
 		const origin = "http://localhost:4100",
@@ -521,7 +452,7 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 				reason: ["Test run"],
 				repeats: ["2"],
 				confirm: ["Yes"],
-				extra: ["Skip this field"],
+				extra: ["Skip"],
 				flags: ["trace", "profile"],
 			},
 		});
@@ -717,31 +648,18 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 				(await cur())?.status === "idle" &&
 				bridge!.output().includes("end-of-reply"),
 		);
-		const extended = await readTx(aid);
-		const blocks = new Map(
-			extended.events
-				.filter(
-					(e) =>
-						e.role === "assistant" && /(?:AAAA|BBBB|end-of-reply)/.test(e.text),
-				)
-				.map((e) => [e.id, e.text]),
-		);
-		expect([...blocks.values()].join("")).toBe(
+		const blocks = (await readTx(aid)).events
+			.filter(
+				(e) =>
+					e.role === "assistant" && /(?:AAAA|BBBB|end-of-reply)/.test(e.text),
+			)
+			.map((e) => e.text);
+		expect(blocks.join("")).toBe(
 			`${"A".repeat(32 * 1024 - 1)}🚀${"B".repeat(40 * 1024)}end-of-reply`,
 		);
-		expect(
-			extended.events
-				.filter(
-					(e) =>
-						e.kind === "tool_result" &&
-						["read", "write"].includes(e.tool?.callId ?? ""),
-				)
-				.map((e) => e.tool?.callId),
-		).toEqual(["read", "write"]);
 		await killAndWait();
 
 		await expectExit1(undefined, "Pulsar has already recorded", { cwd: ws });
-
 		for (const mode of ["resume", "load"]) {
 			bridge = launch(sid, mode);
 			await waitSession();

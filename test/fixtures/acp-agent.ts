@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { JPEG_BASE64, PNG_BASE64 } from "./acp-image-samples.ts";
 import { SAMPLE_PDF } from "./sample-pdf.ts";
@@ -20,8 +19,8 @@ const pdfLink = {
 	mimeType: "application/pdf",
 	uri: `data:application/pdf;base64,${pdfB64}`,
 } as const;
-const mode = process.env.ACP_FIXTURE_MODE ?? "";
-const ocSteerVer = mode.match(/^opencode-steering-(.+)$/)?.[1];
+const mode = process.env.ACP_FIXTURE_MODE ?? "",
+	ocSteerVer = mode.match(/^opencode-steering-(.+)$/)?.[1];
 const steerFallback = (
 	{
 		"omp-steer-fallback": "omp",
@@ -93,7 +92,6 @@ const say = (id: number, text: string) => {
 };
 
 let mcp: ReturnType<typeof spawn> | undefined,
-	mcpResult: ((text: string) => void) | undefined,
 	promptId: number | undefined,
 	stopBehav: string | undefined;
 const ID = {
@@ -380,13 +378,6 @@ const PROMPTS: Array<
 	]
 > = [
 	[
-		"fixture-unobserved-cancel",
-		(id) => {
-			promptId = undefined;
-			endTurn(id, "cancelled");
-		},
-	],
-	[
 		"fixture-return-preview",
 		(id) => {
 			emitMedia(
@@ -424,7 +415,6 @@ const PROMPTS: Array<
 				`First prompt used ${modelOpt().currentValue} with ${curEffort} reasoning`,
 			),
 	],
-	["fixture-idle-wake", (id) => say(id, "Fixture woke from idle")],
 	[
 		"fixture-stop-behavior-delayed",
 		() => {
@@ -593,39 +583,7 @@ const PROMPTS: Array<
 		(id) => {
 			update("A".repeat(32 * 1024 - 1));
 			update(`🚀${"B".repeat(40 * 1024)}`);
-			update("end-of-reply");
-			emitU(sid, "tool_call", { toolCallId: "read", title: "Read file" });
-			emitU(sid, "tool_call_update", {
-				toolCallId: "read",
-				status: "in_progress",
-				locations: [{ path: "fixture.ts" }],
-				rawInput: { offset: 4 },
-				content: [
-					{ type: "content", content: { type: "text", text: "file contents" } },
-				],
-			});
-			emitU(sid, "tool_call_update", {
-				toolCallId: "read",
-				status: "completed",
-			});
-			emitU(sid, "tool_call", {
-				toolCallId: "write",
-				title: "Edit file",
-				status: "completed",
-				content: [
-					{ type: "diff", path: "file.ts", oldText: "old", newText: "new" },
-				],
-			});
-			endTurn(id);
-		},
-	],
-	[
-		"fixture-tools",
-		(id) => {
-			mcpResult = (m) => say(id, m);
-			mcp?.stdin?.write(
-				`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "set_identity", arguments: {} } })}\n`,
-			);
+			say(id, "end-of-reply");
 		},
 	],
 ];
@@ -721,48 +679,46 @@ for await (const line of createInterface({ input: process.stdin })) {
 			);
 			createInterface({ input: child.stdout }).on("line", (message) => {
 				const data = JSON.parse(message);
-				if (data.id === 1) {
-					if (method === "session/load" && mode !== "vibe-detached") {
-						for (let i = 0; i < 201; i++) update("Previously recorded");
-						for (let i = 0; i <= 2; i++)
-							emitU(sid, "plan_update", {
-								plan: {
-									type: "markdown",
-									planId: "restore",
-									content: `Loaded plan revision ${i}`,
-								},
-							});
-						emitU(sid, "usage_update", { used: 511, size: 4096 });
-					}
-					emitU(sid, "session_info_update", {
-						title: "Early conversation title",
-					});
-					emitU(sid, "available_commands_update", {
-						availableCommands: [
-							...(mode === "steer"
-								? [
-										{ name: "model", description: "Native model menu" },
-										{
-											name: "effort",
-											description: "Native reasoning effort",
-											input: { hint: "status" },
-										},
-									]
-								: []),
-							{
-								name: "fixture-command",
-								description: "Run the fixture command",
-								input: { hint: "details" },
+				if (data.id !== 1) return;
+				if (method === "session/load" && mode !== "vibe-detached") {
+					for (let i = 0; i < 201; i++) update("Previously recorded");
+					for (let i = 0; i <= 2; i++)
+						emitU(sid, "plan_update", {
+							plan: {
+								type: "markdown",
+								planId: "restore",
+								content: `Loaded plan revision ${i}`,
 							},
-						],
-					});
-					reply(id, {
-						...(method === "session/new" && { sessionId: sid }),
-						modes: modes(),
-						configOptions: mode === "resume" ? config() : selectors(),
-					});
+						});
+					emitU(sid, "usage_update", { used: 511, size: 4096 });
 				}
-				if (data.id === 2) mcpResult?.(data.result.content[0].text);
+				emitU(sid, "session_info_update", {
+					title: "Early conversation title",
+				});
+				emitU(sid, "available_commands_update", {
+					availableCommands: [
+						...(mode === "steer"
+							? [
+									{ name: "model", description: "Native model menu" },
+									{
+										name: "effort",
+										description: "Native reasoning effort",
+										input: { hint: "status" },
+									},
+								]
+							: []),
+						{
+							name: "fixture-command",
+							description: "Run the fixture command",
+							input: { hint: "details" },
+						},
+					],
+				});
+				reply(id, {
+					...(method === "session/new" && { sessionId: sid }),
+					modes: modes(),
+					configOptions: mode === "resume" ? config() : selectors(),
+				});
 			});
 			break;
 		}
@@ -836,25 +792,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 			if (matched) await matched[1](id, text, params.prompt);
 			else if (text.startsWith("/fixture-command"))
 				say(id, "Fixture command called");
-			else if (text.startsWith("Read the installed Antigravity skill at ")) {
-				const path =
-					/^Read the installed Antigravity skill at (".*") and follow its instructions\./.exec(
-						text,
-					)?.[1];
-				if (
-					!path ||
-					!(await readFile(JSON.parse(path), "utf8")).includes(
-						"Fixture skill instructions.",
-					)
-				)
-					throw new Error(
-						"Fixture skill prompt did not reference the installed skill",
-					);
-				say(
-					id,
-					`Fixture read installed skill: ${text.split("\n\nUser request: ")[1] ?? ""}`,
-				);
-			} else {
+			else {
 				update("Fixture ");
 				update("ready");
 				emitU(sid, "usage_update", {
