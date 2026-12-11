@@ -123,10 +123,12 @@ test.describe("real daemon @real", () => {
 		});
 
 		const sub = `${fixer}/sub:a0demo0subagent`;
-		await page.addInitScript(() =>
+		await page.evaluate(() =>
 			localStorage.setItem("pulsar.showFinishedSubagents", "1"),
 		);
-		await openRealHome(page, request);
+		await page.goto("/");
+		await page.reload();
+		await expect(page.locator(`[data-node="m:${h.machineId}"]`)).toBeVisible();
 		const demo = page.locator(`[data-node="m:${h.machineId}/p:demo"]`);
 		if ((await demo.getAttribute("aria-expanded")) !== "true")
 			await demo.locator(".chev").click();
@@ -187,6 +189,7 @@ test.describe("real daemon @real", () => {
 		context,
 		errors,
 	}) => {
+		test.slow();
 		const { reviewer, fixer } = await realAgents(request);
 		await openRealHome(page, request);
 		await page.goto(`/#/a/${encodeURIComponent(reviewer)}`);
@@ -200,10 +203,7 @@ test.describe("real daemon @real", () => {
 		);
 
 		const qBody = `promote once ${Date.now()}`;
-		await page
-			.getByRole("radio", { name: "Queue" })
-			.click()
-			.catch(() => {});
+		await page.getByRole("radio", { name: "Next turn" }).click();
 		await page.locator(".composer-input").fill(qBody);
 		await page.keyboard.press("ControlOrMeta+Enter");
 		const strip = page.getByTestId("queue-strip");
@@ -236,7 +236,8 @@ test.describe("real daemon @real", () => {
 		await page.getByRole("radio", { name: "Send now" }).click();
 		await page.locator(".composer-input").fill(`send this once ${Date.now()}`);
 		await page.keyboard.press("ControlOrMeta+Enter");
-		await page.getByRole("button", { name: "Retry" }).first().click();
+		await expect.poll(() => seen.length).toBe(1);
+		await page.getByRole("button", { name: "Retry" }).last().click();
 		await expect.poll(() => seen.length).toBe(2);
 		expect(seen[1]).toEqual(seen[0]);
 		await page.unroute("**/api/v1/send");

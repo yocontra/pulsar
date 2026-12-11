@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PulsarClient } from "../../../src/sdk.ts";
-import { expect, proveInSheet, test, withPasskey } from "../fixtures.ts";
+import { expect, proveInSheet, test } from "../fixtures.ts";
 import { apiGet } from "../helpers.ts";
 import {
 	REAL_CONTROL,
@@ -137,7 +137,6 @@ test.describe("real daemon platform features @real", () => {
 	}) => {
 		const { differ, differCwd, socketPath } = await realAgents(request);
 		await realPasskey(page, request, context);
-		await withPasskey(page, request, context, { mock: false });
 		await page.goto(
 			`${REAL_LOCAL}/#/file/${encodeURIComponent(differ)}?path=NOTES.md`,
 		);
