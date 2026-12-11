@@ -1,7 +1,9 @@
 import type { Page } from "@playwright/test";
-import { current, serve, stageBuild } from "./builds.ts";
+import { current, resetBuild, serve, stageBuild } from "./builds.ts";
 import { expect, test } from "./fixtures.ts";
 import { apiGet, mockPost } from "./helpers.ts";
+
+test.afterEach(resetBuild);
 
 const app = (page: Page) => page.locator('[data-node="m:studio"]');
 const DOWNLOAD_ERRORS =
