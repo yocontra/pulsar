@@ -5,7 +5,13 @@ import { errorText, ProveCancelled } from "../../api/client.ts";
 import type { AgentControlPolicy, AgentProfile } from "../../api/types.ts";
 import { showToast } from "../../lib/store.ts";
 import { controlApi } from "./api.ts";
-import { SwitchRow } from "./shared.tsx";
+import {
+	CTRL_CMD,
+	CTRL_FIELD_ROW,
+	CTRL_PROFILE_CARD,
+	CTRL_TOP,
+	SwitchRow,
+} from "./shared.tsx";
 
 const POLICIES: {
 	value: AgentControlPolicy;
@@ -259,7 +265,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 	return (
 		<div className={`ds-stack gap-4${mobile ? " ctrl-mobile" : ""}`}>
 			<div className="ds-stack gap-3">
-				<div className="ctrl-profile-head">
+				<div className={CTRL_TOP}>
 					<div>
 						<div className="font-medium text-[var(--ds-text-2)]">
 							Agent control policy
@@ -285,10 +291,15 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 						return (
 							<label
 								key={opt.value}
-								className={`ctrl-radio-card${selected ? " is-selected" : ""}`}
+								className={`flex items-start gap-3 p-3 rounded-[var(--ds-radius-lg)] border cursor-pointer text-left min-h-[44px] focus-visible:outline-none focus-visible:shadow-[var(--ds-focus-ring)] ${
+									selected
+										? "border-primary bg-[var(--ds-primary-soft)]"
+										: "border-border bg-card hover:bg-accent"
+								}`}
 							>
 								<input
 									type="radio"
+									className="mt-[3px] accent-primary flex-none"
 									name={mobile ? "control-policy-mobile" : "control-policy"}
 									value={opt.value}
 									checked={selected}
@@ -330,7 +341,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 			</div>
 
 			<div className="ds-stack gap-3">
-				<div className="ctrl-profile-head">
+				<div className={CTRL_TOP}>
 					<div>
 						<div className="font-medium text-[var(--ds-text-2)]">
 							Agent profiles
@@ -362,10 +373,10 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 
 				{editing && (
 					<form
-						className="ctrl-profile-card ds-stack gap-3"
+						className={`${CTRL_PROFILE_CARD} ds-stack gap-3`}
 						onSubmit={(e) => void saveProfile(e)}
 					>
-						<div className="ctrl-field-row">
+						<div className={CTRL_FIELD_ROW}>
 							<TextField
 								label="Profile name"
 								value={editing.name}
@@ -392,7 +403,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 								</select>
 							</label>
 						</div>
-						<div className="ctrl-field-row">
+						<div className={CTRL_FIELD_ROW}>
 							{ROW_FIELDS.map((f) => (
 								<TextField
 									key={f.key}
@@ -472,7 +483,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 					</p>
 				) : (
 					profiles.map((p) => (
-						<div key={p.id} className="ctrl-profile-card">
+						<div key={p.id} className={CTRL_PROFILE_CARD}>
 							<div className="flex items-start justify-between gap-3">
 								<div className="ds-stack gap-3">
 									<div className="font-semibold text-[var(--ds-text)]">
@@ -498,7 +509,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 										))}
 									</div>
 									{p.setupCmd && (
-										<pre className="ctrl-cmd">
+										<pre className={CTRL_CMD}>
 											<code>{p.setupCmd}</code>
 										</pre>
 									)}

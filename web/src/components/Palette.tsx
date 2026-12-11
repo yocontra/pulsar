@@ -40,7 +40,7 @@ type Item = {
 	go: () => void;
 };
 
-const ICO = "d-pal-ico";
+const ICO = "w-6 h-[18px] text-[var(--d-fg-2)] flex-none stroke-[1.75]";
 
 /**
  * Cmd-K: search machines, projects, agents and tags on the server, or run
@@ -349,7 +349,7 @@ const Palette = observer(function Palette({
 				input.current?.focus();
 			}}
 		>
-			<div className="d-pal-input">
+			<div className="d-pal-input flex items-center gap-3 h-14 pr-14 pl-[18px] border-b border-[var(--d-line)] flex-none [&_input]:flex-1 [&_input]:min-w-0 [&_input]:h-full [&_input]:border-0 [&_input]:outline-none [&_input]:bg-transparent [&_input]:text-[var(--d-fg)] [&_input]:text-base [&_input]:placeholder:text-[var(--d-fg-3)]">
 				<SearchIcon
 					className="size-[18px] text-[var(--d-fg-3)] flex-none"
 					aria-hidden="true"
@@ -402,7 +402,7 @@ const Palette = observer(function Palette({
 									tabIndex={-1}
 									aria-selected={i === sel}
 									data-idx={i}
-									className={`d-pal-row row${i === sel ? " focused" : ""}`}
+									className={`row relative flex items-center gap-3 w-full h-11 px-3 border-0 rounded-lg bg-transparent text-[var(--d-fg)] text-left !shadow-none !outline-none${i === sel ? " focused !bg-[var(--ds-surface-selected)] before:content-[''] before:absolute before:left-0 before:inset-y-2 before:w-[2.5px] before:rounded-[2px] before:bg-[var(--ds-accent)]" : ""}`}
 									onClick={it.go}
 									onMouseMove={() => i !== sel && setSelected(it.key)}
 								>
@@ -470,7 +470,7 @@ const Palette = observer(function Palette({
 					archive.limited ||
 					archive.savedCoverage ||
 					!archive.items.length) && (
-					<div className="d-pal-foot">
+					<div className="d-pal-foot flex items-center gap-4 h-10 px-4 border-t border-[var(--d-line)] bg-[color-mix(in_oklch,var(--d-side)_70%,var(--d-raised))] text-[var(--d-fg-3)] text-xs flex-none [&_>_span]:inline-flex [&_>_span]:items-center [&_>_span]:gap-1">
 						{archive === "loading" ? (
 							<span role="status">Searching saved messages…</span>
 						) : typeof archive === "object" ? (

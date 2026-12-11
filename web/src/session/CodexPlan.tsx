@@ -3,7 +3,6 @@ import { api, ProveCancelled } from "../api/client.ts";
 import type { AgentModes, AgentRow } from "../api/types.ts";
 import { MessageResponse } from "../components/ai-elements/message.tsx";
 import { toast } from "../lib/toast.ts";
-import "./codex-plan.css";
 
 type Proposal = NonNullable<AgentModes["codexPlan"]>;
 
@@ -79,7 +78,10 @@ export function CodexPlan({
 	}
 	if (state === "sent" && !showProposal) return null;
 	return (
-		<section className="codex-plan" aria-label="Codex plan proposal">
+		<section
+			className="grid gap-2 justify-items-start my-2 px-3.5 py-3 border border-input rounded-[var(--ds-radius-lg)] bg-card shadow-(--ds-shadow-xs)"
+			aria-label="Codex plan proposal"
+		>
 			{showProposal && <MessageResponse>{plan.text}</MessageResponse>}
 			{state !== "sent" && (
 				<>

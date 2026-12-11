@@ -6,7 +6,9 @@ import { queryClient, useReceipts } from "../../data/hooks.ts";
 import { RECEIPT_WORDS } from "../../lib/format.ts";
 import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
-import "./results.css";
+
+const DETAIL_CLS =
+	"max-w-[46rem] m-auto pb-[var(--ds-gutter)] [overflow-wrap:anywhere] [.ion-page_&]:p-[var(--ds-gutter)]";
 
 export function Audience({ id }: { id: string }) {
 	const live = useReceipts(id);
@@ -32,17 +34,17 @@ export function Audience({ id }: { id: string }) {
 		} catch {}
 		return [];
 	});
-	function saveSelection(next: string[]) {
+	const saveSelection = (next: string[]) => {
 		setSelected(next);
 		try {
 			if (next.length)
 				sessionStorage.setItem(selectionKey, JSON.stringify(next));
 			else sessionStorage.removeItem(selectionKey);
 		} catch {}
-	}
+	};
 	if (!live.data)
 		return live.error ? (
-			<div className="broadcast-detail">
+			<div className={DETAIL_CLS}>
 				<p role="alert">
 					{live.error instanceof ApiError && live.error.code === "not_found"
 						? "This broadcast is unavailable."
@@ -57,7 +59,7 @@ export function Audience({ id }: { id: string }) {
 				</button>
 			</div>
 		) : (
-			<p className="broadcast-detail" role="status">
+			<p className={DETAIL_CLS} role="status">
 				Loading receipts…
 			</p>
 		);
@@ -66,33 +68,36 @@ export function Audience({ id }: { id: string }) {
 		for (const row of page.items)
 			if (!rows.has(row.agentId)) rows.set(row.agentId, row);
 	return (
-		<div className="broadcast-detail">
-			<blockquote>{live.data.message.body}</blockquote>
+		<div className={DETAIL_CLS}>
+			<blockquote className="m-0 mb-6 px-4 py-3 rounded-r-[var(--ds-radius-md)] border-s-[3px] border-[var(--ds-accent)] bg-muted whitespace-pre-wrap">
+				{live.data.message.body}
+			</blockquote>
 			<h2 id={heading}>Recipients · {live.data.total}</h2>
-			<ul aria-labelledby={heading}>
+			<ul className="list-none m-0 mb-3 p-0" aria-labelledby={heading}>
 				{Array.from(rows.values(), (row) => (
 					<li key={row.agentId}>
-						<label>
+						<label className="flex items-baseline gap-3 min-h-[44px] py-[0.65rem] border-b border-border">
 							<input
+								className="flex-none"
 								type="checkbox"
 								checked={selected.includes(row.agentId)}
 								onChange={(e) =>
 									saveSelection(
 										e.target.checked
 											? [...selected, row.agentId]
-											: selected.filter((id) => id !== row.agentId),
+											: selected.filter((x) => x !== row.agentId),
 									)
 								}
 							/>
-							<span>
+							<span className="block">
 								<strong>{row.agentName}</strong>
-								<small>
+								<small className="block text-[var(--ds-text-2)]">
 									{row.machine} ·{" "}
 									{receiptLabel(row) === "unconfirmed"
 										? "Delivery unknown"
 										: RECEIPT_WORDS[row.state]}
 								</small>
-								{row.reply && <span>{row.reply}</span>}
+								{row.reply && <span className="block">{row.reply}</span>}
 							</span>
 						</label>
 					</li>
@@ -114,7 +119,7 @@ export function Audience({ id }: { id: string }) {
 				</button>
 			)}
 			{selected.length > 0 && (
-				<footer>
+				<footer className="sticky bottom-0 flex flex-wrap gap-2 py-[0.65rem] border-t border-[var(--ds-border-subtle)] bg-background [&_.d-btn]:min-h-[44px]">
 					<button
 						type="button"
 						className="d-btn"
@@ -136,8 +141,10 @@ export function Audience({ id }: { id: string }) {
 }
 export default function Results({ arg }: PageProps) {
 	return (
-		<main className="broadcast-report">
-			<h1>Broadcast results</h1>
+		<main className="overflow-auto px-[var(--ds-gutter)]">
+			<h1 className="max-w-[46rem] my-[var(--ds-gutter)] mx-auto">
+				Broadcast results
+			</h1>
 			<Audience key={arg} id={arg} />
 		</main>
 	);

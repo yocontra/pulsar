@@ -1,23 +1,4 @@
 /* Slash commands and modes in the composer (slash.tsx, sheet.tsx). */
-
-.slash-badge {
-	flex: none;
-	padding: 0 6px;
-	border-radius: 4px;
-	background: var(--ds-surface-2);
-	color: var(--ds-text-3);
-	font-size: 11px;
-	line-height: 18px;
-	&.s-plugin {
-		background: var(--ds-accent-soft);
-		color: var(--ds-accent-text);
-	}
-}
-.slash-warn {
-	color: var(--ds-warning-text, var(--ds-text-2));
-}
-
-/* Under a command line: where it goes, and "Send as text". */
 .slash-note {
 	display: flex;
 	align-items: center;
@@ -31,14 +12,11 @@
 		width: 13px;
 		height: 13px;
 	}
-	span {
-		flex: 1;
-		min-width: 0;
-	}
+	span,
 	select {
+		flex: 1;
 		min-width: 0;
 		max-width: 100%;
-		flex: 1;
 	}
 	.link {
 		flex: none;
@@ -48,7 +26,7 @@
 	padding: 0 2px 6px;
 }
 
-/* The mode chip and its menu (desktop toolbar; above the phone composer). */
+/* The mode chip and its menu. */
 .mode-chip {
 	display: inline-flex;
 	align-items: center;
@@ -87,11 +65,6 @@
 		border-style: dashed;
 	}
 }
-.mode-sep {
-	height: 1px;
-	margin: 4px 6px;
-	background: var(--ds-hairline);
-}
 .mode-item-yolo[aria-checked="true"] .mode-label {
 	color: var(--ds-danger-text);
 	font-weight: 600;
@@ -125,21 +98,23 @@
 	&:hover:not(:disabled) {
 		background: var(--ds-surface-hover);
 	}
-	&:disabled {
+	&:disabled:not([aria-checked="true"]) {
+		opacity: 0.5;
 		cursor: default;
-		&:not([aria-checked="true"]) {
-			opacity: 0.5;
-		}
 	}
 }
-.mode-check svg {
-	width: 14px;
-	height: 14px;
+.composer {
+	&:has(> .mode-menu) {
+		position: relative;
+	}
+	> .mode-menu {
+		bottom: calc(100% + 4px);
+		left: 16px;
+		z-index: 30;
+	}
 }
-.mode-hint {
-	grid-column: 2;
-	color: var(--ds-text-3);
-	font-size: 11px;
+.d-main .composer > .mode-menu {
+	left: 32px;
 }
 
 /* The phone's command sheet (sheet.tsx). */
@@ -160,19 +135,8 @@
 .slash-modal .p-sheet-body {
 	padding-bottom: max(calc(16px + var(--sab)), calc(16px + var(--kb, 0px)));
 }
-.slash-sheet {
-	> section:first-child > :first-child {
-		margin-top: 8px;
-	}
-	> .slash-empty {
-		padding: 8px 16px;
-		font-size: 15px;
-	}
-}
-.slash-more {
-	display: block;
-	margin: 8px auto;
-	min-height: 44px;
+.slash-sheet > section:first-child > :first-child {
+	margin-top: 8px;
 }
 .slash-row {
 	position: relative;
@@ -230,15 +194,4 @@
 		outline: 2px solid var(--ds-focus);
 		outline-offset: 2px;
 	}
-}
-.composer:has(> .mode-menu) {
-	position: relative;
-}
-.composer > .mode-menu {
-	bottom: calc(100% + 4px);
-	left: 16px;
-	z-index: 30;
-}
-.d-main .composer > .mode-menu {
-	left: 32px;
 }

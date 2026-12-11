@@ -3,7 +3,16 @@ import { useState } from "react";
 import { errorText, ProveCancelled } from "../../api/client.ts";
 import type { AgentRow, RepoScript, ScriptRunResult } from "../../api/types.ts";
 import { controlApi } from "./api.ts";
-import { BusyButton, useAsyncLoad } from "./shared.tsx";
+import {
+	BusyButton,
+	CTRL_CARD,
+	CTRL_CMD,
+	CTRL_TOP,
+	useAsyncLoad,
+} from "./shared.tsx";
+
+const OUTPUT =
+	"m-0 px-3 py-2 rounded-[var(--ds-radius-md)] bg-[var(--ds-term-bg)] text-[var(--ds-term-text)] font-mono text-[length:var(--ds-text-caption)] leading-[1.45] max-h-[220px] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]";
 
 export function ScriptsBody({
 	agent,
@@ -82,8 +91,8 @@ export function ScriptsBody({
 						const result = results[s.id];
 						const runErr = runErrors[s.id];
 						return (
-							<li key={s.id} className="ctrl-script-card">
-								<div className="ctrl-script-top">
+							<li key={s.id} className={CTRL_CARD}>
+								<div className={CTRL_TOP}>
 									<div className="ds-stack gap-1 flex-1">
 										<div className="ds-row flex-wrap font-semibold text-[var(--ds-text)]">
 											<span>{s.name}</span>
@@ -106,7 +115,7 @@ export function ScriptsBody({
 										onClick={() => void runScript(s)}
 									/>
 								</div>
-								<pre className="ctrl-cmd">
+								<pre className={CTRL_CMD}>
 									<code>{s.command}</code>
 								</pre>
 								{runErr && (
@@ -116,7 +125,7 @@ export function ScriptsBody({
 								)}
 								{result && (
 									<div className="ds-stack gap-2 pt-2 border-t border-[var(--ds-hairline)]">
-										<div className="ctrl-run-meta ds-muted">
+										<div className={`${CTRL_TOP} ds-muted`}>
 											<span
 												className={`ds-pill font-mono ${result.ok ? "ds-tone-ok" : "ds-tone-danger"}`}
 											>
@@ -134,10 +143,12 @@ export function ScriptsBody({
 											<span>{result.durationMs}ms</span>
 										</div>
 										{result.stdout && (
-											<pre className="ctrl-output">{result.stdout}</pre>
+											<pre className={OUTPUT}>{result.stdout}</pre>
 										)}
 										{result.stderr && (
-											<pre className="ctrl-output ctrl-output-err">
+											<pre
+												className={`${OUTPUT} text-[var(--ds-danger-text)] bg-[var(--ds-danger-soft)]`}
+											>
 												{result.stderr}
 											</pre>
 										)}

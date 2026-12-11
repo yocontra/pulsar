@@ -1,5 +1,4 @@
 /* The queue strip above the composer's text field (Queue.tsx). */
-
 .q-strip {
 	width: 100%;
 	margin: 8px 12px 0;
@@ -31,31 +30,9 @@
 		color: var(--ds-text-3);
 	}
 }
-:is(.q-head, .q-btn, .q-area):focus-visible {
+:is(.q-head, .q-btn):focus-visible {
 	outline: 2px solid var(--ds-focus);
 	outline-offset: 1px;
-}
-.q-title {
-	flex: none;
-	font-weight: var(--ds-weight-semibold, 600);
-	color: var(--ds-text);
-}
-.q-peek {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	color: var(--ds-text-3);
-}
-.q-list {
-	display: flex;
-	flex-direction: column;
-	max-height: 40vh;
-	margin: 0;
-	padding: 0;
-	overflow-y: auto;
-	list-style: none;
-	border-top: 1px solid var(--ds-border);
 }
 .q-row {
 	display: grid;
@@ -66,17 +43,6 @@
 	& + .q-row {
 		border-top: 1px solid var(--ds-hairline, var(--ds-border));
 	}
-}
-.q-meta {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px;
-	grid-column: 1;
-}
-.q-from {
-	font-weight: var(--ds-weight-medium, 500);
-	color: var(--ds-text);
 }
 .q-chip,
 .q-prio {
@@ -101,10 +67,6 @@
 		background: var(--ds-danger-soft);
 		color: var(--ds-danger-text);
 	}
-}
-.q-age {
-	color: var(--ds-text-3);
-	font-size: var(--ds-text-caption, 12px);
 }
 .q-body {
 	grid-column: 1;
@@ -138,9 +100,6 @@
 	grid-column: 2;
 	grid-row: 1 / span 2;
 }
-.q-tip {
-	display: inline-flex;
-}
 .q-btn {
 	height: 26px;
 	padding: 0 8px;
@@ -167,14 +126,6 @@
 		color: var(--ds-on-primary);
 	}
 }
-.q-progress {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	height: 26px;
-	color: var(--ds-text-3);
-	font-size: var(--ds-text-caption, 12px);
-}
 .q-edit {
 	display: flex;
 	flex-direction: column;
@@ -183,22 +134,6 @@
 	.q-actions {
 		grid-row: auto;
 	}
-}
-.q-area {
-	width: 100%;
-	padding: 6px 8px;
-	border: 1px solid var(--ds-control-border, var(--ds-border));
-	border-radius: var(--ds-radius-sm, 6px);
-	background: var(--ds-surface);
-	color: var(--ds-text);
-	font: inherit;
-	resize: vertical;
-}
-.q-note {
-	margin: 0;
-	padding: 6px 10px;
-	border-top: 1px solid var(--ds-border);
-	color: var(--ds-text-3);
 }
 /* Phone: actions under the text, full width. */
 .m-composer {

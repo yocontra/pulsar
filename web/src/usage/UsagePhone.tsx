@@ -93,7 +93,7 @@ export default function UsagePhone() {
 		});
 	return (
 		<TabShell title="Usage" className="p-usage" testId="usage-page">
-			<div className="usage usage-phone p-usage-body flex flex-col text-[var(--ds-text)] pb-2">
+			<div className="usage usage-phone [--p-usage-value-column:min(7rem,40%)] flex flex-col text-[var(--ds-text)] pb-2">
 				<Block className="mt-1 my-3 flex flex-col gap-2.5">
 					<PhoneSegmented
 						label="Period"
@@ -230,7 +230,7 @@ function Body({
 		</List>
 	);
 	return (
-		<div className={dim ? "usage-dim" : undefined}>
+		<div className={dim ? "opacity-40 delay-150" : undefined}>
 			{errors.length > 0 && (
 				<Block className="my-3">
 					<MachineErrors errors={errors} />
@@ -315,7 +315,10 @@ function Body({
 					<Block>
 						<dl className="m-0 grid grid-cols-2 gap-2">
 							{totalItems.map(([k, v]) => (
-								<div key={k} className="p-usage-total">
+								<div
+									key={k}
+									className="min-w-0 px-3 py-2.5 border border-border rounded-[14px] bg-card shadow-[var(--ds-shadow-xs,0_1px_2px_rgba(0,0,0,0.04))] in-[.k-material]:rounded-[16px] in-[.k-material]:bg-muted [&>dt]:text-muted-foreground [&>dt]:text-[length:var(--ds-text-footnote)] [&>dd]:mt-0.5 [&>dd]:mb-0 [&>dd]:text-[length:var(--ds-text-headline)] [&>dd]:font-semibold [&>dd]:[overflow-wrap:anywhere]"
+								>
 									<dt>{k}</dt>
 									<dd className="ds-num">{v}</dd>
 								</div>

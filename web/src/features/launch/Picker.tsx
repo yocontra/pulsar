@@ -125,7 +125,7 @@ export function Picker({
 			{search && (
 				<input
 					ref={input}
-					className="lp-search"
+					className="lp-search w-full h-[30px] px-2 mb-1 border border-(--ds-control-border) rounded-sm bg-background text-foreground font-inherit text-(length:--ds-text-secondary) focus:outline-none focus:shadow-(--ds-focus-ring)"
 					type="search"
 					value={q}
 					placeholder={search}
@@ -142,18 +142,23 @@ export function Picker({
 			)}
 			<div
 				id={listId}
-				className="lp-list"
+				className="lp-list max-h-[280px] overflow-y-auto outline-none"
 				role="listbox"
 				aria-label={label}
 				tabIndex={search ? -1 : 0}
 				onKeyDown={search ? undefined : onKey}
 			>
 				{loading ? (
-					<p className="lp-note" role="status">
+					<p
+						className="lp-note m-0 px-2 py-2.5 text-muted-foreground text-(length:--ds-text-secondary)"
+						role="status"
+					>
 						{loading}
 					</p>
 				) : shown.length === 0 ? (
-					<p className="lp-note">{empty}</p>
+					<p className="lp-note m-0 px-2 py-2.5 text-muted-foreground text-(length:--ds-text-secondary)">
+						{empty}
+					</p>
 				) : (
 					shown.map((o, i) => (
 						<button
@@ -164,12 +169,12 @@ export function Picker({
 							aria-disabled={o.disabled || undefined}
 							tabIndex={-1}
 							title={o.disabled ? o.why : (o.sub ?? undefined)}
-							className={`lp-opt${i === active ? " active" : ""}${o.disabled ? " off" : ""}`}
+							className={`lp-opt w-full flex items-center gap-2 px-2 py-1.5 border-0 rounded-sm text-left text-inherit font-inherit cursor-pointer ${i === active ? "bg-accent" : "bg-transparent"}${o.disabled ? " opacity-50 cursor-not-allowed" : ""}`}
 							onMouseEnter={() => setActive(i)}
 							onClick={() => pick(o)}
 						>
 							{o.icon && (
-								<span className="inline-flex text-[var(--ds-text-2)] [&>svg]:size-3.5">
+								<span className="inline-flex text-(--ds-text-2) [&>svg]:size-3.5">
 									{o.icon}
 								</span>
 							)}
@@ -177,18 +182,20 @@ export function Picker({
 								<span className="flex items-center gap-1.5 ds-ellipsis">
 									{o.label}
 									{o.badge && (
-										<span className="text-[11px] leading-4 px-1.5 rounded-full bg-[var(--ds-control)] text-[var(--ds-text-2)]">
+										<span className="text-[11px] leading-4 px-1.5 rounded-full bg-(--ds-control) text-(--ds-text-2)">
 											{o.badge}
 										</span>
 									)}
 								</span>
 								{o.sub && (
-									<span className="text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)] ds-ellipsis">
+									<span className="text-(length:--ds-text-caption) text-muted-foreground ds-ellipsis">
 										{o.sub}
 									</span>
 								)}
 							</span>
-							{o.value === value && <CheckIcon className="lp-check" />}
+							{o.value === value && (
+								<CheckIcon className="lp-check size-3.5 text-(--ds-text-2) flex-none" />
+							)}
 						</button>
 					))
 				)}
@@ -221,8 +228,12 @@ export function Picker({
 					// Over the whole app (Ionic's header and content), like a pushed page.
 					createPortal(
 						<div className="lp-page" role="dialog" aria-label={label}>
-							<header className="lp-page-head">
-								<button type="button" className="lp-back" onClick={close}>
+							<header className="lp-page-head grid grid-cols-[1fr_auto_1fr] items-center h-11">
+								<button
+									type="button"
+									className="lp-back inline-flex items-center gap-0.5 justify-self-start border-0 bg-transparent text-primary font-inherit text-[17px] p-0"
+									onClick={close}
+								>
 									{isMaterial ? (
 										<ArrowLeftIcon aria-hidden="true" />
 									) : (
@@ -230,7 +241,7 @@ export function Picker({
 									)}
 									Back
 								</button>
-								<h2>{label}</h2>
+								<h2 className="m-0 text-[17px] font-semibold">{label}</h2>
 							</header>
 							{list}
 						</div>,

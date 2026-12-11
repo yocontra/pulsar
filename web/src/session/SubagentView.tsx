@@ -296,7 +296,7 @@ function SubagentHeader({
 }) {
 	const now = useNow();
 	return (
-		<header className="sub-head">
+		<header className="flex flex-col gap-1 px-5 pt-3 pb-2.5 border-b border-[var(--d-line,var(--ds-border))] bg-background">
 			<nav className="sub-crumbs" aria-label="Breadcrumb">
 				<button
 					type="button"
@@ -317,7 +317,7 @@ function SubagentHeader({
 				{sub?.canStop && <SubagentStop sub={sub} />}
 			</div>
 			{sub && (
-				<div className="sub-meta">
+				<div className="text-[12px] text-[var(--d-fg-3,var(--muted-foreground))]">
 					{[
 						sub.agentType,
 						sub.model,

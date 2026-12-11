@@ -117,8 +117,6 @@
 	}
 }
 
-/* PR card */
-
 .g-pr-title a {
 	color: var(--ds-text);
 	font-weight: 600;
@@ -128,7 +126,6 @@
 		text-decoration: underline;
 	}
 	svg {
-		/* Preflight makes an svg a block: keep it on the title's last line. */
 		display: inline;
 		width: 12px;
 		height: 12px;
@@ -148,6 +145,14 @@
 	background: var(--ds-surface);
 	box-shadow: var(--ds-shadow-lg);
 	outline: none;
+	.g-pr-foot {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		& > .d-btn {
+			width: 100%;
+			justify-content: center;
+		}
+	}
 }
 
 .g-sum {
@@ -186,8 +191,7 @@
 	&.skipped > svg {
 		color: var(--ds-text-4);
 	}
-	a,
-	span {
+	:is(a, span) {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -208,82 +212,6 @@
 	justify-content: flex-end;
 }
 
-.g-pop .g-pr-foot {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	& > .d-btn {
-		width: 100%;
-		justify-content: center;
-	}
-}
-
-/* Commit form */
-
-.g-files-head,
-.g-msg-head {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
-.g-msg-head label {
-	flex: 1;
-	font-weight: 600;
-	font-size: 12px;
-	color: var(--ds-text-2);
-}
-
-.g-files {
-	height: 176px;
-	margin: 0;
-	padding: 4px;
-	overflow-y: auto;
-	list-style: none;
-	border: 1px solid var(--ds-border);
-	border-radius: 10px;
-	background: var(--ds-surface-2);
-}
-
-.g-file-row {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	min-height: 26px;
-	padding: 0 6px;
-	border-radius: 6px;
-	&:hover {
-		background: var(--ds-surface-hover);
-	}
-}
-
-.g-file {
-	&.muted {
-		padding: 6px;
-		color: var(--ds-text-3);
-	}
-	&.excluded .g-path {
-		color: var(--ds-text-3);
-		text-decoration: line-through;
-	}
-}
-
-.g-letter {
-	width: 14px;
-	flex: none;
-	font-family: var(--ds-font-mono);
-	font-size: 11px;
-	font-weight: 700;
-	text-align: center;
-	color: var(--ds-busy-text);
-	&.added,
-	&.untracked {
-		color: var(--ds-success-text);
-	}
-	&.deleted,
-	&.conflicted {
-		color: var(--ds-danger-text);
-	}
-}
-
 .g-textarea {
 	width: 100%;
 	min-height: 88px;
@@ -291,38 +219,6 @@
 	resize: vertical;
 	font: inherit;
 	line-height: 1.45;
-}
-
-/* Phone & Desktop dialogs */
-
-.g-row-value {
-	display: inline-flex;
-	align-items: center;
-	justify-content: flex-end;
-	gap: 8px;
-	min-width: 0;
-	font-size: 0.94rem;
-	text-align: right;
-}
-.g-rows .g-pr-ico {
-	width: 20px;
-	height: 20px;
-}
-.g-why {
-	margin: 0;
-	color: var(--ds-text-3);
-	font-size: 0.82rem;
-	text-align: center;
-}
-.g-sheet-foot {
-	display: flex;
-	gap: 8px;
-	justify-content: flex-end;
-	flex-wrap: wrap;
-	& > * {
-		flex: 1 1 auto;
-		white-space: nowrap;
-	}
 }
 
 .g-commit.mobile {
@@ -395,21 +291,11 @@ html.md {
 	font-size: 0.94rem;
 }
 
-.g-sheet-confirm {
-	box-shadow: var(--ds-shadow-lg);
-	p {
-		margin: 0;
-		color: var(--ds-text-2);
-	}
-}
-
-.g-commit-layer .g-commit,
-.g-ask-layer .g-ask {
+:is(.g-commit-layer .g-commit, .g-ask-layer .g-ask) {
 	min-height: 0;
 	padding: 14px 24px 0;
 	overflow-y: auto;
 }
-.g-commit-layer .d-pop-foot,
-.g-ask-layer .d-pop-foot {
+:is(.g-commit-layer, .g-ask-layer) .d-pop-foot {
 	margin: 0 -24px;
 }

@@ -152,7 +152,7 @@ function PriceForm({
 	};
 	return (
 		<form
-			className="usage-price-form"
+			className="flex flex-col gap-3 py-2"
 			aria-label={`Price for ${model}`}
 			onSubmit={(e) => {
 				e.preventDefault();
@@ -258,7 +258,7 @@ export function ModelSheet({
 	const name = modelName(model);
 	return (
 		<Frame title={name} onClose={onClose}>
-			<dl className="usage-totals usage-totals-3">
+			<dl className="usage-totals grid-cols-3 mb-4">
 				<div>
 					<dt>{priced && !local ? "API estimate" : "Cost"}</dt>
 					<dd className="ds-num">

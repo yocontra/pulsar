@@ -11,7 +11,18 @@ import { type FormEvent, useState } from "react";
 import { api, errorText, ProveCancelled } from "../api/client.ts";
 import type { AttentionItem, HitlRequestInfo } from "../api/types.ts";
 import { toast } from "../lib/toast.ts";
-import "./hitl.css";
+
+const PILL =
+	"inline-flex items-center min-h-[24px] px-[9px] py-[2px] box-border leading-tight rounded-full border border-border bg-muted text-[var(--ds-text-2)] text-[length:var(--ds-text-caption)] font-medium";
+const PILL_REC = "bg-[var(--ds-primary-soft)] border-primary text-primary";
+const PILL_OK = "bg-[var(--ds-success-soft)] text-[var(--ds-success-text)]";
+const PILL_WARN = "bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)]";
+const INPUT =
+	"w-full min-w-0 px-[10px] py-2 rounded-[var(--ds-radius-md)] border border-[var(--ds-border-strong)] bg-background text-foreground text-[length:var(--ds-text-body)]";
+const ACTIONS = "hitl-actions flex items-center justify-end gap-2 flex-wrap";
+const BTN =
+	"inline-flex items-center justify-center gap-1.5 h-8 px-3.5 box-border leading-none rounded-[var(--ds-radius-md)] border border-border bg-muted text-foreground text-[length:var(--ds-text-secondary)] font-medium cursor-pointer max-md:min-h-[44px] max-md:h-auto";
+const BTN_PRIMARY = `${BTN} bg-primary border-primary text-primary-foreground`;
 
 export default function HitlCard({
 	item,
@@ -126,24 +137,28 @@ export default function HitlCard({
 
 	return (
 		<article
-			className={`hitl-card${mobile ? " is-mobile" : ""}`}
+			className={`hitl-card flex flex-col gap-3 p-3 rounded-[var(--ds-radius-lg)] border border-[var(--ds-border-strong)] bg-card text-foreground min-w-0${mobile ? " is-mobile" : ""}`}
 			data-hitl-id={req.id}
 			data-hitl-kind={req.kind}
 			aria-label={req.title ?? "Agent request"}
 		>
-			<div className="hitl-head">
-				<div className="hitl-title-row">
+			<div className="hitl-head flex items-center justify-between gap-2 flex-wrap">
+				<div className="flex items-center gap-2 min-w-0">
 					<KindIcon className="size-4" aria-hidden="true" />
-					<h3 className="hitl-title">{req.title ?? "Agent request"}</h3>
+					<h3 className="m-0 text-[length:var(--ds-text-headline)] font-semibold text-foreground">
+						{req.title ?? "Agent request"}
+					</h3>
 				</div>
-				<span className={`hitl-pill${answered ? " ok" : ""}`}>
+				<span className={`${PILL}${answered ? ` ${PILL_OK}` : ""}`}>
 					{answered ? req.status : req.kind}
 				</span>
 			</div>
-			<p className="hitl-body">{req.body}</p>
+			<p className="m-0 text-[length:var(--ds-text-body)] text-[var(--ds-text-2)] whitespace-pre-wrap break-words">
+				{req.body}
+			</p>
 
 			{answered ? (
-				<div className="hitl-pill ok" role="status">
+				<div className={`${PILL} ${PILL_OK}`} role="status">
 					<CheckIcon className="size-3.5" aria-hidden="true" />
 					<span>
 						{req.answer?.secretReleased
@@ -156,7 +171,7 @@ export default function HitlCard({
 			) : payload.kind === "choices" ? (
 				<>
 					<div
-						className="hitl-options"
+						className="grid gap-2"
 						role="group"
 						aria-label={req.title ?? "Choices"}
 					>
@@ -166,18 +181,24 @@ export default function HitlCard({
 								<button
 									key={opt.id}
 									type="button"
-									className={`hitl-opt${active ? " is-picked" : ""}`}
+									className={`flex flex-col items-start gap-[3px] w-full text-left px-3 py-2.5 rounded-[var(--ds-radius-md)] border cursor-pointer max-md:min-h-[44px] ${
+										active
+											? "border-primary bg-[var(--ds-primary-soft)] text-foreground"
+											: "border-border bg-muted text-foreground"
+									}`}
 									aria-pressed={active}
 									onClick={() => toggleChoice(opt.id)}
 								>
-									<span className="hitl-opt-top">
+									<span className="flex items-center justify-between gap-2 w-full text-[length:var(--ds-text-secondary)] font-medium">
 										<span>{opt.label}</span>
 										{opt.recommended && (
-											<span className="hitl-pill rec">Recommended</span>
+											<span className={`${PILL} ${PILL_REC}`}>Recommended</span>
 										)}
 									</span>
 									{opt.description && (
-										<span className="hitl-opt-desc">{opt.description}</span>
+										<span className="text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)]">
+											{opt.description}
+										</span>
 									)}
 								</button>
 							);
@@ -186,17 +207,17 @@ export default function HitlCard({
 					{payload.allowCustom !== false && (
 						<input
 							type="text"
-							className="hitl-input"
+							className={INPUT}
 							aria-label="Custom reply note"
 							placeholder="Optional custom note…"
 							value={text}
 							onChange={(e) => setText(e.target.value)}
 						/>
 					)}
-					<div className="hitl-actions">
+					<div className={ACTIONS}>
 						<button
 							type="button"
-							className="hitl-btn is-primary"
+							className={BTN_PRIMARY}
 							disabled={busy || (picked.length === 0 && !text.trim())}
 							onClick={() => void sendChoicesOrVisual(picked, text)}
 						>
@@ -209,14 +230,14 @@ export default function HitlCard({
 				<>
 					<iframe
 						sandbox="allow-scripts"
-						className={`hitl-frame${tall ? " is-tall" : ""}`}
+						className={`w-full border border-border rounded-[var(--ds-radius-md)] bg-background ${tall ? "h-[460px]" : "h-[260px]"}`}
 						title={payload.title ?? "Visual preview"}
 						src={`/api/v1/hitl/${encodeURIComponent(req.id)}/visual`}
 					/>
-					<div className="hitl-actions">
+					<div className={ACTIONS}>
 						<button
 							type="button"
-							className="hitl-btn"
+							className={BTN}
 							onClick={() => setTall((v) => !v)}
 						>
 							{tall ? (
@@ -234,16 +255,16 @@ export default function HitlCard({
 					</div>
 					<input
 						type="text"
-						className="hitl-input"
+						className={INPUT}
 						aria-label="Feedback on visual"
 						placeholder="Feedback for agent…"
 						value={text}
 						onChange={(e) => setText(e.target.value)}
 					/>
-					<div className="hitl-actions">
+					<div className={ACTIONS}>
 						<button
 							type="button"
-							className="hitl-btn"
+							className={BTN}
 							disabled={busy || !text.trim()}
 							onClick={() => void sendChoicesOrVisual(undefined, text)}
 						>
@@ -251,7 +272,7 @@ export default function HitlCard({
 						</button>
 						<button
 							type="button"
-							className="hitl-btn is-primary"
+							className={BTN_PRIMARY}
 							disabled={busy}
 							onClick={() =>
 								void sendChoicesOrVisual(
@@ -266,33 +287,35 @@ export default function HitlCard({
 					</div>
 				</>
 			) : (
-				<form className="hitl-options" onSubmit={(e) => void releaseSecret(e)}>
+				<form className="grid gap-2" onSubmit={(e) => void releaseSecret(e)}>
 					{payload.reason && (
-						<p className="hitl-opt-desc m-0">{payload.reason}</p>
+						<p className="text-[length:var(--ds-text-caption)] text-[var(--ds-text-2)] m-0">
+							{payload.reason}
+						</p>
 					)}
-					<div className="hitl-head">
-						<span className="hitl-pill warn">
+					<div className="hitl-head flex items-center justify-between gap-2 flex-wrap">
+						<span className={`${PILL} ${PILL_WARN}`}>
 							Secret: {payload.name}
 							{payload.envVar ? ` (${payload.envVar})` : ""}
 						</span>
-						<span className="hitl-pill">
+						<span className={PILL}>
 							TTL {payload.ttlSec ?? 300}s · 0600 file
 						</span>
 					</div>
 					<input
 						type="password"
 						autoComplete="off"
-						className="hitl-input"
+						className={INPUT}
 						aria-label={`Secret value for ${payload.name}`}
 						placeholder={`Paste ${payload.name} (never stored in SQLite)…`}
 						value={secretVal}
 						onChange={(e) => setSecretVal(e.target.value)}
 						required
 					/>
-					<div className="hitl-actions">
+					<div className={ACTIONS}>
 						<button
 							type="submit"
-							className="hitl-btn is-primary"
+							className={BTN_PRIMARY}
 							disabled={busy || !secretVal.trim()}
 						>
 							<KeyRoundIcon className="size-3.5" aria-hidden="true" />

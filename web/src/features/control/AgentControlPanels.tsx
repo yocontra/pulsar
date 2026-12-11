@@ -99,7 +99,7 @@ export default function AgentControlPanels({
 				scrollBody
 				testId={`control-${activeMode}-sheet`}
 			>
-				<div className="ctrl-sheet-pad">
+				<div className="px-4 pt-3 pb-5">
 					{body}
 					<RoomConsultStrip agent={agent} mobile onClose={onClose} />
 				</div>
@@ -111,10 +111,10 @@ export default function AgentControlPanels({
 		<Layer
 			title={title}
 			onClose={onClose}
-			className="ctrl-layer"
+			className="w-[min(560px,calc(100vw-32px))] max-h-[min(82vh,720px)] flex flex-col"
 			initialFocus={() => {}}
 		>
-			<div className="ctrl-scroll">
+			<div className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-4">
 				{body}
 				<RoomConsultStrip agent={agent} onClose={onClose} />
 			</div>

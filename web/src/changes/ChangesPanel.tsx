@@ -53,7 +53,7 @@ function useWidth(ref: React.RefObject<HTMLElement | null>): number {
 
 function BranchLine({ s }: { s: ChangesSummary }) {
 	return (
-		<p className="cv-branch">
+		<p className="cv-branch flex items-center gap-[5px] m-0 min-w-0 text-[12.5px] text-(--ds-text-2) [&_svg]:size-[13px] [&_svg]:flex-none">
 			<GitBranchIcon aria-hidden="true" />
 			<span className="font-medium text-[var(--ds-text)]">{s.repo}</span>
 			<span aria-hidden="true">/</span>
@@ -272,7 +272,7 @@ function ChangesPanelImpl({
 	return (
 		<aside
 			ref={panel}
-			className="cv-panel"
+			className="cv-panel flex-none w-[var(--cv-w,560px)] max-w-[60vw] min-w-0 flex flex-col min-h-0 border-l border-border bg-card text-foreground shadow-[-8px_0_24px_-16px_rgba(0,0,0,0.25)]"
 			aria-label="Changes"
 			onKeyDown={(e) => {
 				const t = e.target as HTMLElement;
@@ -286,12 +286,12 @@ function ChangesPanelImpl({
 				}
 			}}
 		>
-			<header className="cv-head">
+			<header className="cv-head flex-none flex flex-col gap-1.5 py-2.5 pr-3 pl-4 border-b border-border">
 				<div className="flex items-center gap-1.5 min-w-0">
 					<h2 className="flex-1 flex items-baseline gap-2.5 m-0 text-[14px] font-semibold min-w-0">
 						{child ? "Recorded edits" : "Changes"}
 						{s?.available && s.total > 0 && (
-							<span className="cv-total">
+							<span className="cv-total inline-flex gap-1.5 text-[12.5px] font-medium text-(--ds-text-2) ds-num">
 								{s.total} {s.total === 1 ? "file" : "files"}
 								<span className="add">+{s.added}</span>
 								<span className="del">−{s.removed}</span>
@@ -388,7 +388,7 @@ function ChangesPanelImpl({
 					className="cv-obs flex-none border-b border-[var(--ds-border)] bg-[var(--ds-surface-2)]"
 					open
 				>
-					<summary className="cv-obs-summary">
+					<summary className="flex items-center gap-1.5 px-3.5 py-[7px] text-[12.5px] font-semibold text-foreground cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-(--ds-focus) focus-visible:-outline-offset-2">
 						<BookmarkIcon className="size-3.5" aria-hidden="true" />
 						<span>Checkpoints &amp; commits</span>
 						<span className="ml-auto text-[11.5px] font-medium text-[var(--ds-text-2)] ds-num">
@@ -399,16 +399,14 @@ function ChangesPanelImpl({
 								`${commits.length} ${commits.length === 1 ? "commit" : "commits"}`}
 						</span>
 					</summary>
-					<div className="flex flex-col gap-1.5 max-h-[180px] overflow-y-auto px-3.5 pt-1 pb-2.5 border-t border-[var(--ds-hairline)]">
+					<div className="flex flex-col gap-1.5 max-h-[180px] overflow-y-auto px-3.5 pt-1 pb-2.5 border-t border-[var(--ds-hairline)] [&_code]:px-1.5 [&_code]:py-px [&_code]:rounded-sm [&_code]:bg-(--ds-control) [&_code]:border [&_code]:border-border [&_code]:text-foreground [&_code]:font-mono [&_code]:text-[11.5px]">
 						{checkpoints[0] && (
 							<div className="flex items-center flex-wrap gap-1.5 text-[12px] text-[var(--ds-text-2)]">
 								<span className="font-medium text-[var(--ds-text)]">
 									Latest checkpoint
 								</span>
-								<code className="cv-obs-code">{checkpoints[0].id}</code>
-								<code className="cv-obs-code">
-									{checkpoints[0].commitSha.slice(0, 7)}
-								</code>
+								<code>{checkpoints[0].id}</code>
+								<code>{checkpoints[0].commitSha.slice(0, 7)}</code>
 								<span className="ds-ellipsis text-[var(--ds-text-2)]">
 									{checkpoints[0].filesChanged}{" "}
 									{checkpoints[0].filesChanged === 1 ? "file" : "files"}
@@ -451,7 +449,7 @@ function ChangesPanelImpl({
 										</span>
 										{c.eventId && (
 											<a
-												className="cv-obs-jump"
+												className="cv-obs-jump inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm border border-(--ds-control-border) bg-(--ds-control) text-primary text-[11.5px] font-medium no-underline whitespace-nowrap cursor-pointer hover:bg-(--ds-control-hover) focus-visible:outline-2 focus-visible:outline-(--ds-focus) focus-visible:outline-offset-1"
 												href={`#/a/${encodeURIComponent(id)}?e=${encodeURIComponent(c.eventId)}`}
 												title="Jump to originating turn"
 											>
@@ -510,7 +508,7 @@ function ChangesPanelImpl({
 					<div
 						ref={body}
 						role="region"
-						className="cv-body"
+						className="cv-body flex-1 min-h-0 overflow-auto overscroll-contain focus-visible:outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--ds-focus)]"
 						// biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be keyboard-reachable
 						tabIndex={0}
 						aria-label={

@@ -25,7 +25,6 @@ import {
 	sameWorkspace,
 	saveHandoff,
 } from "./model.ts";
-import "./handoff.css";
 
 const errText = (e: unknown) =>
 	e instanceof Error ? e.message : "Could not complete the request.";
@@ -226,7 +225,7 @@ function HandoffReview({
 	}
 
 	return (
-		<div className="handoff">
+		<div className="handoff grid grid-cols-[minmax(0,1fr)] gap-3 max-w-3xl p-4 [&_:is(textarea,select)]:text-inherit [&_:is(textarea,select)]:bg-card [&_:is(textarea,select)]:min-w-0 [&_:is(textarea,select)]:border [&_:is(textarea,select)]:border-input [&_:is(textarea,select)]:rounded-[var(--ds-radius-md,8px)] [&_:is(textarea,select)]:px-[0.65rem] [&_:is(textarea,select)]:py-2 [&_:is(textarea,select)]:font-inherit">
 			{catchUpAt && (
 				<button
 					type="button"
@@ -261,7 +260,7 @@ function HandoffReview({
 				The next agent reads this agent's transcript and work with Pulsar's
 				inspect_agent tool. Add a note for it at the end.
 			</p>
-			<div className="handoff-actions">
+			<div className="flex flex-wrap gap-x-4 gap-y-2">
 				<button
 					type="button"
 					className="d-btn"
@@ -342,7 +341,7 @@ function HandoffReview({
 							inspect` in a shell instead.
 						</p>
 					)}
-					<div className="handoff-actions">
+					<div className="flex flex-wrap gap-x-4 gap-y-2">
 						<button
 							type="button"
 							className="d-btn primary"
@@ -377,7 +376,7 @@ function HandoffReview({
 										The retry window ended. Check whether the handoff arrived
 										before sending again.
 									</p>
-									<div className="handoff-actions">
+									<div className="flex flex-wrap gap-x-4 gap-y-2">
 										<a href={hrefFor(conversation(attempt.target))}>
 											Check destination conversation
 										</a>

@@ -77,17 +77,25 @@ export function PulsarHead({
 	return (
 		<>
 			<span className="ds-tool-verb">{verb}</span>
-			<span className="ds-tool-main ds-pulsar-main">
+			<span className="ds-tool-main ds-pulsar-main inline-flex items-center gap-1.5">
 				{tool !== "wait" && line.text && (
-					<span className="ds-tool-target ds-pulsar-text">{line.text}</span>
+					<span className="ds-tool-target flex-[0_1_auto] min-w-[3rem] truncate">
+						{line.text}
+					</span>
 				)}
 				{shown.map((c, i) => (
 					<Chip key={i} chip={c} />
 				))}
 				{tool === "wait" && line.text && (
-					<span className="ds-tool-target ds-pulsar-text">{line.text}</span>
+					<span className="ds-tool-target flex-[0_1_auto] min-w-[3rem] truncate">
+						{line.text}
+					</span>
 				)}
-				{more > 0 && <span className="ds-pulsar-more">+{more}</span>}
+				{more > 0 && (
+					<span className="flex-none text-muted-foreground text-[length:var(--ds-text-secondary)]">
+						+{more}
+					</span>
+				)}
 				{!shown.length &&
 					!line.text &&
 					line.answers &&

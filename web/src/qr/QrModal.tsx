@@ -20,7 +20,7 @@ function QrModalImpl({ onClose }: { onClose: () => void }) {
 			onClose={onClose}
 			className="w-[380px]"
 		>
-			<div className="d-pop-body flex flex-col items-center gap-3 text-center">
+			<div className="py-4 px-6 overflow-y-auto min-h-0 flex flex-col items-center gap-3 text-center">
 				<div className="p-3 rounded-2xl bg-white shadow-[0_0_0_1px_var(--d-line)]">
 					<svg
 						className="block size-[220px]"

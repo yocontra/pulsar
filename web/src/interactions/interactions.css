@@ -1,5 +1,4 @@
 /* Interactions (questions, plans, dialogs): loaded lazily with InteractionCard. */
-
 .interaction-card {
 	gap: 8px;
 	&.mobile {
@@ -25,40 +24,6 @@
 		}
 	}
 }
-
-.ix-who {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	margin: 0 0 8px;
-	color: var(--fg-2);
-	overflow-wrap: anywhere;
-}
-.ix-who-name,
-.ix-plan-file {
-	margin: 0;
-}
-.ix-plan-file {
-	overflow-wrap: anywhere;
-}
-.ix-title {
-	margin: 0;
-	font-weight: 600;
-}
-.ix-message {
-	margin: 0;
-	color: var(--fg-2);
-	white-space: pre-wrap;
-}
-:is(.ix-question, .ix-plan, .ix-feedback, .ix-input) {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	min-width: 0;
-}
-.ix-question {
-	gap: 12px;
-}
 .ix-q {
 	border: 0;
 	margin: 0;
@@ -76,32 +41,6 @@
 		margin-bottom: 6px;
 	}
 }
-.ix-q-text {
-	font-weight: 600;
-	line-height: 1.45;
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-	&.long {
-		font-weight: 400;
-		color: var(--ds-text);
-	}
-}
-.ix-chip {
-	font-size: 0.75em;
-	font-weight: 600;
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
-	padding: 1px 6px;
-	border-radius: 999px;
-	background: color-mix(in srgb, var(--needs) 18%, transparent);
-	color: var(--needs);
-}
-.ix-hint {
-	font-weight: 400;
-	font-size: 0.85em;
-	color: var(--fg-2);
-}
-
 .ix-opt,
 .ix-choice {
 	display: flex;
@@ -141,27 +80,6 @@
 		cursor: default;
 	}
 }
-.ix-choices {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	margin-top: 6px;
-}
-.ix-opt-body {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	min-width: 0;
-}
-.ix-opt-label {
-	font-weight: 500;
-	overflow-wrap: anywhere;
-}
-.ix-opt-desc {
-	color: var(--fg-2);
-	font-size: 0.9em;
-	overflow-wrap: anywhere;
-}
 .ix-text {
 	width: 100%;
 	border: 1px solid var(--line);
@@ -189,8 +107,4 @@
 	max-height: 50vh;
 	overflow: auto;
 	min-width: 0;
-}
-.ix-plan-raw {
-	white-space: pre-wrap;
-	margin: 0;
 }

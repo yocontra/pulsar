@@ -39,7 +39,10 @@ export function NoticeCard({
 		? null
 		: agentColor({ color: n.color ?? senders.get(nameKey(name)), name });
 	const dot = task ? (
-		<BellIcon className="ds-notice-icon" aria-hidden="true" />
+		<BellIcon
+			className="flex-none size-[13px] text-muted-foreground"
+			aria-hidden="true"
+		/>
 	) : (
 		<AgentMark color={color} className="ds-notice-dot" />
 	);
@@ -101,7 +104,7 @@ export function NoticeCard({
 				{long && (
 					<button
 						type="button"
-						className="ds-notice-more"
+						className="mt-1.5 py-0.5 px-0 border-0 bg-transparent text-[var(--ds-peer-text)] font-inherit text-[length:var(--ds-text-secondary)] cursor-pointer hover:underline focus-visible:outline-2 focus-visible:outline-[var(--ds-peer)] focus-visible:outline-offset-2 focus-visible:rounded-[var(--ds-radius-xs)]"
 						aria-expanded={open}
 						onClick={() => setOpen((o) => !o)}
 					>

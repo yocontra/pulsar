@@ -20,7 +20,6 @@ import {
 	update,
 	wantsNotifications,
 } from "./prefs.ts";
-import "./notify.css";
 
 export const HELP =
 	"For agents you started, messaged or opened in the last 6 hours. A notification names the agent and says what it did.";
@@ -114,14 +113,14 @@ function DesktopImpl() {
 				<span className="d-set-text">
 					<span className="d-set-label">When an agent finishes or fails</span>
 					<span
-						className={error ? "d-set-help d-notify-error" : "d-set-help"}
+						className={error ? "d-set-help text-destructive" : "d-set-help"}
 						role={error ? "alert" : undefined}
 					>
 						{error ?? HELP}
 					</span>
 				</span>
 				<select
-					className="d-notify-select"
+					className="flex-none w-56 h-[26px] px-2 border border-(--d-line-strong) rounded-md bg-(--d-raised) text-(--d-fg) font-inherit text-[13px] focus-visible:outline-2 focus-visible:outline-(--d-focus) focus-visible:outline-offset-1 disabled:opacity-60"
 					aria-label="When an agent finishes or fails"
 					value={shownMode()}
 					disabled={busy}

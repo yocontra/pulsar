@@ -24,7 +24,13 @@ import {
 	saveRead,
 } from "./navigation.ts";
 import { TurnReview } from "./TurnReview.tsx";
-import "./catch-up.css";
+
+const PAGE =
+	"d-page max-w-[900px] px-9 pt-7 pb-14 min-w-0 [overflow-wrap:anywhere] in-[[data-platform=phone]]:px-4 in-[[data-platform=phone]]:pt-3.5 in-[[data-platform=phone]]:pb-10 in-[ion-content]:px-4 in-[ion-content]:pt-3.5 in-[ion-content]:pb-10 [&_.ds-turnchg]:max-w-full [&_.ds-turnchg]:my-3";
+const CHIP =
+	"inline-flex items-center gap-1.5 h-[26px] px-2.5 border border-[var(--d-line,var(--ds-border))] rounded-full bg-[var(--d-raised,var(--ds-surface))] text-[var(--ds-text-2)] font-inherit text-[12px] font-[550] cursor-pointer hover:text-foreground hover:border-[var(--d-line-strong,var(--ds-border-strong))]";
+const CHIP_ON =
+	"bg-[var(--ds-primary-soft)] border-[color-mix(in_srgb,var(--ds-primary)_34%,transparent)] text-[var(--ds-link)]";
 
 type FilterMode = "all" | "diffs" | "failed";
 
@@ -176,7 +182,7 @@ export const Feed = observer(function Feed({
 	const visibleRequests = data?.requests.slice(0, 2) ?? [];
 
 	return (
-		<section ref={root} className="d-page catch-up">
+		<section ref={root} className={PAGE}>
 			{showHeader && (
 				<header className="d-page-head d-deck-hero mb-5">
 					<div className="d-deck-hero-id">
@@ -341,7 +347,7 @@ export const Feed = observer(function Feed({
 										>
 											<button
 												type="button"
-												className={`cu-chip${activeProject === null ? " is-active" : ""}`}
+												className={`${CHIP}${activeProject === null ? ` ${CHIP_ON}` : ""}`}
 												onClick={() => setProjectFilter(null)}
 											>
 												All projects
@@ -350,7 +356,7 @@ export const Feed = observer(function Feed({
 												<button
 													key={project}
 													type="button"
-													className={`cu-chip${activeProject === project ? " is-active" : ""}`}
+													className={`${CHIP}${activeProject === project ? ` ${CHIP_ON}` : ""}`}
 													onClick={() =>
 														setProjectFilter(
 															activeProject === project ? null : project,
@@ -435,7 +441,7 @@ export const Feed = observer(function Feed({
 											{items.map((item) => (
 												<li
 													key={item.id}
-													className="cu-item flex flex-col"
+													className="flex flex-col"
 													data-conversation={item.id}
 													data-result={item.at}
 												>
@@ -483,7 +489,7 @@ export const Feed = observer(function Feed({
 													<div className="catch-up-actions flex flex-wrap items-center gap-2 px-4 pt-2 pb-2.5 border-t border-[color-mix(in_srgb,var(--d-line,var(--ds-border))_65%,transparent)]">
 														<button
 															type="button"
-															className={`d-btn sm${item.files > 0 ? " is-accent" : ""}`}
+															className={`d-btn sm${item.files > 0 ? " border-[color-mix(in_srgb,var(--ds-primary)_30%,transparent)] bg-[var(--ds-primary-soft)] text-[var(--ds-link)]" : ""}`}
 															onClick={(e) => {
 																const row = e.currentTarget.closest("li");
 																if (row) remember(row);

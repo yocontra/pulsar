@@ -35,7 +35,10 @@ export async function messageResults(
 			sub: <Snippet hit={hit} />,
 			...(a ? { icon: <AgentAvatar harness={a.harness} size="sm" /> } : {}),
 			trail: (
-				<time className="msr-time" dateTime={new Date(hit.ts).toISOString()}>
+				<time
+					className="tabular-nums whitespace-nowrap"
+					dateTime={new Date(hit.ts).toISOString()}
+				>
 					{ago(hit.ts)}
 				</time>
 			),

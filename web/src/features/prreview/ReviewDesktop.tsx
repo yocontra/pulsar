@@ -73,7 +73,11 @@ function Files({ agent, r }: { agent: AgentRow; r: GitPrReview }) {
 			?.scrollIntoView({ block: "start" });
 	}
 	if (r.files.length === 0)
-		return <p className="prv-empty">{r.message ?? "No files changed."}</p>;
+		return (
+			<p className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]">
+				{r.message ?? "No files changed."}
+			</p>
+		);
 	return (
 		<>
 			<ThreadsTruncated r={r} />
@@ -222,8 +226,13 @@ function ReviewDesktopImpl({ arg, params }: PageProps) {
 	if (!agent || !r?.pr)
 		return (
 			<main className="prv-page ds-page" aria-label="Pull request review">
-				<header className="prv-head">{back}</header>
-				<p className="prv-empty" role="status">
+				<header className="flex items-start gap-3 px-5 py-3 border-b border-border [&>.prv-title]:flex-1 [&>.prv-title]:min-w-0">
+					{back}
+				</header>
+				<p
+					className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]"
+					role="status"
+				>
 					{agent ? noPrText(r, q.error) : "This agent is gone."}
 				</p>
 			</main>
@@ -254,13 +263,17 @@ function ReviewDesktopImpl({ arg, params }: PageProps) {
 	};
 	return (
 		<main className="prv-page ds-page" aria-label="Pull request review">
-			<header className="prv-head">
+			<header className="flex items-start gap-3 px-5 py-3 border-b border-border [&>.prv-title]:flex-1 [&>.prv-title]:min-w-0">
 				{back}
 				<PrHead r={r} />
 				<SubmitReview key={`${agent.id}:${r.pr.url}`} agent={agent} r={r} />
 			</header>
 			<UnanchoredDrafts r={r} />
-			<div className="prv-tabs" role="tablist" aria-label="Review">
+			<div
+				className="flex gap-1 px-5 border-b border-border"
+				role="tablist"
+				aria-label="Review"
+			>
 				{REVIEW_TABS.map((t) => (
 					<button
 						key={t}
@@ -280,7 +293,7 @@ function ReviewDesktopImpl({ arg, params }: PageProps) {
 				id="prv-panel"
 				role="tabpanel"
 				aria-labelledby={`prv-tab-${tab}`}
-				className={`prv-panel ${tab}`}
+				className={`prv-panel ${tab} min-w-0${tab === "summary" || tab === "checks" ? " px-5 py-4 max-w-[860px]" : ""}`}
 			>
 				{tab === "summary" && <Summary r={r} onFiles={() => setTab("files")} />}
 				{tab === "files" && <Files key={r.pr.url} agent={agent} r={r} />}

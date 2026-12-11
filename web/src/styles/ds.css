@@ -19,6 +19,44 @@
 		inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent),
 		0 1px 2px rgba(10, 14, 28, 0.06);
 	vertical-align: middle;
+	& svg {
+		display: block;
+	}
+	&.is-round {
+		border-radius: 50%;
+	}
+	&[data-harness="claude"] {
+		background: var(--ds-h-claude-bg);
+		color: var(--ds-h-claude-fg);
+	}
+	&[data-harness="codex"] {
+		background: var(--ds-h-codex-bg);
+		color: var(--ds-h-codex-fg);
+	}
+	&[data-harness="opencode"] {
+		background: var(--ds-h-opencode-bg);
+		color: var(--ds-h-opencode-fg);
+	}
+	&[data-harness="pi"] {
+		background: var(--ds-h-pi-bg);
+		color: var(--ds-h-pi-fg);
+	}
+	&[data-harness="omp"] {
+		background: var(--ds-h-omp-bg);
+		color: var(--ds-h-omp-fg);
+	}
+	&[data-harness="cursor"] {
+		background: var(--ds-h-cursor-bg);
+		color: var(--ds-h-cursor-fg);
+	}
+	&[data-harness="gemini"] {
+		background: var(--ds-h-gemini-bg);
+		color: var(--ds-h-gemini-fg);
+	}
+	&[data-harness="antigravity"] {
+		background: var(--ds-h-antigravity-bg);
+		color: var(--ds-h-antigravity-fg);
+	}
 }
 .ds-avatar--xs {
 	--ds-av: 18px;
@@ -29,51 +67,16 @@
 .ds-avatar--md {
 	--ds-av: 32px;
 }
+.ds-avatar--list {
+	--ds-av: 40px;
+}
 .ds-avatar--lg {
 	--ds-av: 44px;
-}
-.ds-avatar.is-round {
-	border-radius: 50%;
-}
-.ds-avatar svg {
-	display: block;
 }
 .ds-avatar-initial {
 	font:
 		var(--ds-weight-semibold) calc(var(--ds-av) * 0.5) / 1 var(--ds-font-sans);
 	letter-spacing: -0.02em;
-}
-.ds-avatar[data-harness="claude"] {
-	background: var(--ds-h-claude-bg);
-	color: var(--ds-h-claude-fg);
-}
-.ds-avatar[data-harness="codex"] {
-	background: var(--ds-h-codex-bg);
-	color: var(--ds-h-codex-fg);
-}
-.ds-avatar[data-harness="opencode"] {
-	background: var(--ds-h-opencode-bg);
-	color: var(--ds-h-opencode-fg);
-}
-.ds-avatar[data-harness="pi"] {
-	background: var(--ds-h-pi-bg);
-	color: var(--ds-h-pi-fg);
-}
-.ds-avatar[data-harness="omp"] {
-	background: var(--ds-h-omp-bg);
-	color: var(--ds-h-omp-fg);
-}
-.ds-avatar[data-harness="cursor"] {
-	background: var(--ds-h-cursor-bg);
-	color: var(--ds-h-cursor-fg);
-}
-.ds-avatar[data-harness="gemini"] {
-	background: var(--ds-h-gemini-bg);
-	color: var(--ds-h-gemini-fg);
-}
-.ds-avatar[data-harness="antigravity"] {
-	background: var(--ds-h-antigravity-bg);
-	color: var(--ds-h-antigravity-fg);
 }
 .ds-avatar-status {
 	position: absolute;
@@ -85,20 +88,20 @@
 	border: 2px solid var(--ds-surface);
 	background: var(--ds-idle);
 	box-sizing: content-box;
-}
-.ds-avatar-status.s-busy {
-	background: var(--ds-busy);
-}
-.ds-avatar-status.s-needs-you {
-	background: var(--ds-needs);
-}
-.ds-avatar-status.s-offline {
-	background: var(--ds-surface);
-	box-shadow: inset 0 0 0 1.5px var(--ds-offline);
-}
-.ds-avatar-status.s-idle {
-	background: var(--ds-surface);
-	box-shadow: inset 0 0 0 1.5px var(--ds-idle);
+	&.s-busy {
+		background: var(--ds-busy);
+	}
+	&.s-needs-you {
+		background: var(--ds-needs);
+	}
+	&.s-offline {
+		background: var(--ds-surface);
+		box-shadow: inset 0 0 0 1.5px var(--ds-offline);
+	}
+	&.s-idle {
+		background: var(--ds-surface);
+		box-shadow: inset 0 0 0 1.5px var(--ds-idle);
+	}
 }
 
 /* ------------------------------------------------------------ status */
@@ -112,25 +115,25 @@
 	vertical-align: -0.05em;
 	color: var(--ds-idle);
 	overflow: visible;
-}
-.ds-dot.s-busy {
-	color: var(--ds-busy);
-}
-.ds-dot.s-needs-you {
-	color: var(--ds-needs);
-}
-.ds-dot.s-offline {
-	color: var(--ds-offline);
-}
-.ds-dot.s-failed {
-	color: var(--ds-danger);
-}
-.ds-dot.s-done {
-	color: var(--ds-success);
-}
-.ds-dot.is-live circle {
-	transform-origin: 6px 6px;
-	animation: ds-pulse 1.6s var(--ds-ease-out) infinite;
+	&.s-busy {
+		color: var(--ds-busy);
+	}
+	&.s-needs-you {
+		color: var(--ds-needs);
+	}
+	&.s-offline {
+		color: var(--ds-offline);
+	}
+	&.s-failed {
+		color: var(--ds-danger);
+	}
+	&.s-done {
+		color: var(--ds-success);
+	}
+	&.is-live circle {
+		transform-origin: 6px 6px;
+		animation: ds-pulse 1.6s var(--ds-ease-out) infinite;
+	}
 }
 @keyframes ds-pulse {
 	0%,
@@ -143,7 +146,6 @@
 		transform: scale(0.82);
 	}
 }
-
 .ds-status {
 	display: inline-flex;
 	align-items: center;
@@ -156,96 +158,75 @@
 	white-space: nowrap;
 	color: var(--ds-text-2);
 	background: var(--ds-idle-soft);
+	> .ds-dot {
+		position: relative;
+		top: 0.05em;
+	}
+	&.ds-status--plain {
+		height: auto;
+		padding: 0;
+		background: none;
+		> .ds-status-text {
+			align-self: baseline;
+		}
+	}
+	&.s-busy {
+		color: var(--ds-busy-text);
+		&.ds-status--soft {
+			background: var(--ds-busy-soft);
+			box-shadow: inset 0 0 0 1px
+				color-mix(in srgb, var(--ds-busy) 24%, transparent);
+		}
+	}
+	&.s-needs-you {
+		color: var(--ds-needs-text);
+		&.ds-status--soft {
+			background: var(--ds-needs-soft);
+			box-shadow: inset 0 0 0 1px
+				color-mix(in srgb, var(--ds-needs) 28%, transparent);
+		}
+	}
+	&.s-failed {
+		color: var(--ds-danger-text);
+		&.ds-status--soft {
+			background: var(--ds-danger-soft);
+			box-shadow: inset 0 0 0 1px
+				color-mix(in srgb, var(--ds-danger) 26%, transparent);
+		}
+	}
+	&.s-done {
+		color: var(--ds-success-text);
+		&.ds-status--soft {
+			background: var(--ds-success-soft);
+			box-shadow: inset 0 0 0 1px
+				color-mix(in srgb, var(--ds-success) 24%, transparent);
+		}
+	}
+	&.s-offline {
+		color: var(--ds-text-3);
+	}
 }
-.ds-status--plain {
-	height: auto;
-	padding: 0;
-	background: none;
-}
-/* Box-centred, the dot sits on the cap-height centre and reads high next
-   to lower-case words; drop it toward the x-height centre. */
-.ds-status > .ds-dot {
-	position: relative;
-	top: 0.05em;
-}
-/* The words, not the dot, give a plain status its baseline, so it lines
-   up with text beside it. The box hugs the words, so nothing moves. */
-.ds-status--plain > .ds-status-text {
-	align-self: baseline;
-}
-.ds-status.s-busy {
-	color: var(--ds-busy-text);
-}
-.ds-status.s-busy.ds-status--soft {
-	background: var(--ds-busy-soft);
-	box-shadow: inset 0 0 0 1px
-		color-mix(in srgb, var(--ds-busy) 24%, transparent);
-}
-.ds-status.s-needs-you {
-	color: var(--ds-needs-text);
-}
-.ds-status.s-needs-you.ds-status--soft {
-	background: var(--ds-needs-soft);
-	box-shadow: inset 0 0 0 1px
-		color-mix(in srgb, var(--ds-needs) 28%, transparent);
-}
-.ds-status.s-failed {
-	color: var(--ds-danger-text);
-}
-.ds-status.s-failed.ds-status--soft {
-	background: var(--ds-danger-soft);
-	box-shadow: inset 0 0 0 1px
-		color-mix(in srgb, var(--ds-danger) 26%, transparent);
-}
-.ds-status.s-done {
-	color: var(--ds-success-text);
-}
-.ds-status.s-done.ds-status--soft {
-	background: var(--ds-success-soft);
-	box-shadow: inset 0 0 0 1px
-		color-mix(in srgb, var(--ds-success) 24%, transparent);
-}
-.ds-status.s-offline {
-	color: var(--ds-text-3);
-}
-
-/* The amber "needs you" count: a small bold capsule that sits beside a
-   13-14 px label (16 px tall on desktop; the phone scales it with its text).
-   One digit is a circle, two or more a pill. Line-height equals the box, so
-   the lining numerals land on the optical centre. */
-.ds-needs-badge {
-	--ds-nb: 16px;
+:is(.ds-needs-badge, .ds-count) {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	border-radius: var(--ds-radius-full);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.ds-needs-badge {
+	--ds-nb: 16px;
 	flex: none;
 	box-sizing: border-box;
 	min-width: var(--ds-nb);
 	height: var(--ds-nb);
 	padding: 0 calc(var(--ds-nb) * 0.28);
-	border-radius: var(--ds-radius-full);
 	font:
 		var(--ds-weight-bold, 700) calc(var(--ds-nb) * 0.66) / var(--ds-nb)
 		var(--ds-font-sans);
 	font-variant-numeric: tabular-nums lining-nums;
 	letter-spacing: 0;
-	white-space: nowrap;
 	vertical-align: middle;
-}
-.ds-count {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	min-width: 20px;
-	height: 20px;
-	padding: 0 6px;
-	border-radius: var(--ds-radius-full);
-	font: var(--ds-weight-semibold) 12px / 1 var(--ds-font-sans);
-	font-variant-numeric: tabular-nums;
-	letter-spacing: -0.01em;
-	white-space: nowrap;
-}
-.ds-needs-badge {
 	background: var(--ds-needs-badge);
 	color: var(--ds-on-needs);
 	box-shadow:
@@ -253,9 +234,13 @@
 		inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 .ds-count {
+	min-width: 20px;
+	height: 20px;
+	padding: 0 6px;
+	font: var(--ds-weight-medium) 12px / 1 var(--ds-font-sans);
+	letter-spacing: -0.01em;
 	background: var(--ds-surface-3);
 	color: var(--ds-text-2);
-	font-weight: var(--ds-weight-medium);
 }
 
 /* ------------------------------------------------------------ skeleton */
@@ -294,17 +279,15 @@
 		animation: none;
 	}
 }
-/* One line box tall (inherits font + line-height), bar ~0.62em high centered:
-   a skeleton line is exactly as tall as the text line it stands for. */
 .ds-sk-line {
 	display: flex;
 	align-items: center;
 	height: 1lh;
 	min-height: 1em;
-}
-.ds-sk-line > .ds-sk {
-	height: 0.62em;
-	border-radius: 999px;
+	> .ds-sk {
+		height: 0.62em;
+		border-radius: 999px;
+	}
 }
 .ds-w-1 {
 	width: 10%;
@@ -338,9 +321,6 @@
 }
 
 /* ------------------------------------------------------------ kbd */
-/* One keycap-style chip per shortcut (⌘⇧B, not three boxes). Colors derive
-   from currentColor, so the chip reads on any surface in both themes,
-   primary buttons included. */
 .ds-kbd {
 	display: inline-flex;
 	flex: none;
@@ -351,8 +331,6 @@
 	min-width: 20px;
 	height: 20px;
 	padding: 0 5px;
-	/* The keycap outline is the inset shadow below; the base kbd border
-	   (app.css) would draw a second one. */
 	border: 0;
 	border-radius: 5px;
 	color: var(--ds-text-2);
@@ -370,18 +348,17 @@
 	vertical-align: 0.08em;
 	user-select: none;
 	-webkit-user-select: none;
-}
-.ds-kbd > .ds-key {
-	display: inline-flex;
-	align-items: center;
-	min-width: 0.7em;
-	justify-content: center;
+	> .ds-key {
+		display: inline-flex;
+		align-items: center;
+		min-width: 0.7em;
+		justify-content: center;
+	}
 }
 .ds-key-sep {
 	margin: 0 1px;
 	opacity: 0.6;
 }
-/* Touch-only devices have no keyboard to hint at. */
 @media (hover: none) and (pointer: coarse) {
 	.ds-kbd {
 		display: none;
@@ -407,22 +384,22 @@
 		background var(--ds-dur-fast) ease,
 		color var(--ds-dur-fast) ease;
 	-webkit-tap-highlight-color: transparent;
-}
-.ds-icon-btn svg {
-	width: 15px;
-	height: 15px;
-	stroke-width: 1.9;
-}
-.ds-icon-btn:hover {
-	background: var(--ds-surface-hover);
-	color: var(--ds-text);
-}
-.ds-icon-btn:active {
-	background: var(--ds-surface-active);
-}
-.ds-icon-btn:focus-visible {
-	outline: none;
-	box-shadow: var(--ds-focus-ring);
+	svg {
+		width: 15px;
+		height: 15px;
+		stroke-width: 1.9;
+	}
+	&:hover {
+		background: var(--ds-surface-hover);
+		color: var(--ds-text);
+	}
+	&:active {
+		background: var(--ds-surface-active);
+	}
+	&:focus-visible {
+		outline: none;
+		box-shadow: var(--ds-focus-ring);
+	}
 }
 .ds-copy.is-done {
 	color: var(--ds-success-text);
@@ -438,29 +415,29 @@
 	font:
 		var(--ds-text-secondary) / var(--ds-text-secondary-lh) var(--ds-font-sans);
 	box-shadow: inset 0 0 0 1px var(--ds-border);
-}
-.ds-banner.warn {
-	background: var(--ds-needs-soft);
-	color: var(--ds-text);
-	box-shadow: inset 0 0 0 1px
-		color-mix(in srgb, var(--ds-needs) 32%, transparent);
-}
-.ds-banner.error {
-	background: var(--ds-danger-soft);
-	color: var(--ds-text);
-	box-shadow: inset 0 0 0 1px
-		color-mix(in srgb, var(--ds-danger) 32%, transparent);
-}
-.ds-banner strong {
-	font-weight: var(--ds-weight-semibold);
-}
-.ds-banner .link {
-	color: var(--ds-link);
-	font-weight: var(--ds-weight-medium);
-	background: none;
-	border: 0;
-	padding: 0;
-	cursor: pointer;
+	&.warn {
+		background: var(--ds-needs-soft);
+		color: var(--ds-text);
+		box-shadow: inset 0 0 0 1px
+			color-mix(in srgb, var(--ds-needs) 32%, transparent);
+	}
+	&.error {
+		background: var(--ds-danger-soft);
+		color: var(--ds-text);
+		box-shadow: inset 0 0 0 1px
+			color-mix(in srgb, var(--ds-danger) 32%, transparent);
+	}
+	strong {
+		font-weight: var(--ds-weight-semibold);
+	}
+	.link {
+		color: var(--ds-link);
+		font-weight: var(--ds-weight-medium);
+		background: none;
+		border: 0;
+		padding: 0;
+		cursor: pointer;
+	}
 }
 
 /* ------------------------------------------------------------ spinner */
@@ -472,18 +449,15 @@
 	border: 1.75px solid color-mix(in srgb, currentColor 22%, transparent);
 	border-top-color: currentColor;
 	animation: ds-rot 0.8s linear infinite;
+	@media (prefers-reduced-motion: reduce) {
+		animation-duration: 2.4s;
+	}
 }
 @keyframes ds-rot {
 	to {
 		transform: rotate(360deg);
 	}
 }
-@media (prefers-reduced-motion: reduce) {
-	.ds-spin {
-		animation-duration: 2.4s;
-	}
-}
-
 .sr-only {
 	position: absolute;
 	width: 1px;
@@ -494,9 +468,6 @@
 	clip: rect(0, 0, 0, 0);
 	white-space: nowrap;
 	border: 0;
-}
-.ds-avatar--list {
-	--ds-av: 40px;
 }
 
 @layer components {
@@ -707,9 +678,7 @@
 	}
 	.ds-spin-anim {
 		animation: ds-rot 1s linear infinite;
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.ds-spin-anim {
+		@media (prefers-reduced-motion: reduce) {
 			animation: none;
 		}
 	}

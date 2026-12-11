@@ -489,7 +489,7 @@ function TerminalDrawerImpl({
 
 	return (
 		<section
-			className="d-term-drawer"
+			className="d-term-drawer relative z-[2] flex-none flex flex-col min-h-[180px] max-h-[68vh] border-t border-[var(--ds-border-strong)] bg-[var(--ds-term-bg)] text-[var(--ds-term-text)]"
 			aria-label="Integrated terminal"
 			style={{ height: `${termHeight.value}px` }}
 		>
@@ -500,8 +500,16 @@ function TerminalDrawerImpl({
 				title="Drag to resize terminal. Double-click to reset."
 				{...resizeHandlers}
 			/>
-			<div className="d-term-bar" role="toolbar" aria-label="Terminal controls">
-				<div className="d-term-modes" role="group" aria-label="Terminal mode">
+			<div
+				className="d-term-bar flex flex-wrap items-center gap-x-1.5 gap-y-1 py-[5px] px-2.5 bg-[var(--ds-surface-2)] text-[var(--ds-text)] border-b border-[var(--ds-border)] flex-none min-w-0"
+				role="toolbar"
+				aria-label="Terminal controls"
+			>
+				<div
+					className="inline-flex items-center gap-0.5 p-0.5 rounded-[var(--ds-radius-md)] bg-[var(--ds-bg-sunken)] border border-[var(--ds-border)] flex-none"
+					role="group"
+					aria-label="Terminal mode"
+				>
 					{(
 						[
 							["attach", "Attach", "Attach to agent terminal"],

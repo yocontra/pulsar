@@ -41,6 +41,11 @@ const SECTIONS = [
 	["set-integrations", "Integrations"],
 ] as const;
 
+const SET_SEC =
+	"pt-6 first:pt-0 [&_h3]:mt-0 [&_h3]:mb-1.5 [&_h3]:text-[14px] [&_h3]:font-[650]";
+const SET_EMPTY =
+	"m-0 py-3.5 px-4 border border-dashed border-[var(--d-line-strong)] rounded-xl text-[var(--d-fg-2)] text-[13px]";
+
 /**
  * Desktop preferences: one scrolling page with a section list on the left
  * (General, Appearance, Notifications, Proven devices, Signed-in browsers,
@@ -109,9 +114,17 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 		setActive(cur);
 	};
 	return (
-		<Layer title="Settings" hideTitle onClose={onClose} className="d-settings">
-			<nav className="d-set-nav" aria-label="Settings sections">
-				<p className="d-set-nav-title">Settings</p>
+		<Layer
+			title="Settings"
+			hideTitle
+			onClose={onClose}
+			className="d-settings !flex-row !w-[min(860px,calc(100vw-64px))] h-[min(600px,calc(100vh-96px))]"
+		>
+			<nav
+				className="w-[200px] flex-none py-4 px-2 bg-[var(--d-side)] border-r border-[var(--d-line)] flex flex-col gap-px [--d-fg-3:color-mix(in_srgb,var(--ds-text-3)_65%,var(--ds-text-2))] [&_.d-nav-item[aria-current='true']]:bg-[var(--d-active)] [&_.d-nav-item[aria-current='true']]:text-[var(--d-fg)]"
+				aria-label="Settings sections"
+			>
+				<p className="mt-0 mb-2 py-1 px-2.5 text-[15px] font-[650]">Settings</p>
 				{shown.map(([id, label]) => (
 					<button
 						key={id}
@@ -124,19 +137,22 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 					</button>
 				))}
 			</nav>
-			<div className="d-set-main">
-				<div className="d-set-scroll" onScroll={onScroll}>
-					<section className="d-set-sec" aria-labelledby="set-general">
+			<div className="flex-1 min-w-0 flex flex-col pt-11">
+				<div
+					className="d-set-scroll flex-1 min-h-0 overflow-y-auto pt-[52px] px-8 pb-10"
+					onScroll={onScroll}
+				>
+					<section className={SET_SEC} aria-labelledby="set-general">
 						<h3 id="set-general">General</h3>
 						<ul className="d-card d-set-card">
 							<li className="d-set-row">
 								<span className="d-set-label">Served by</span>
-								<span className="d-set-value">{h?.machine}</span>
+								<span className="text-[var(--d-fg-2)]">{h?.machine}</span>
 							</li>
 							{h?.you && (
 								<li className="d-set-row">
 									<span className="d-set-label">Operator</span>
-									<span className="d-set-value">
+									<span className="text-[var(--d-fg-2)]">
 										{h.you.name && h.you.name !== h.you.login
 											? `${h.you.name} (${h.you.login})`
 											: h.you.login}
@@ -145,7 +161,9 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 							)}
 							<li className="d-set-row">
 								<span className="d-set-label">Version</span>
-								<span className="d-set-value">Pulsar {h?.version}</span>
+								<span className="text-[var(--d-fg-2)]">
+									Pulsar {h?.version}
+								</span>
 							</li>
 							<li className="d-set-row">
 								<span className="d-set-text">
@@ -185,7 +203,7 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 							</li>
 						</ul>
 					</section>
-					<section className="d-set-sec" aria-labelledby="set-appearance">
+					<section className={SET_SEC} aria-labelledby="set-appearance">
 						<h3 id="set-appearance">Appearance</h3>
 						<ul className="d-card d-set-card">
 							<li className="d-set-row">
@@ -238,7 +256,7 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 							</li>
 						</ul>
 					</section>
-					<section className="d-set-sec" aria-labelledby="set-shortcuts">
+					<section className={SET_SEC} aria-labelledby="set-shortcuts">
 						<h3 id="set-shortcuts">Shortcuts</h3>
 						<ul className="d-card d-set-card">
 							<li className="d-set-row">
@@ -249,7 +267,7 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 										panes and sessions.
 									</span>
 								</span>
-								<div className="d-set-actions">
+								<div className="flex items-center gap-2 shrink-0">
 									{hasCustomBindings() && (
 										<button
 											type="button"
@@ -278,7 +296,7 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 						</ul>
 					</section>
 					{can("push") && (
-						<section className="d-set-sec" aria-labelledby="set-push">
+						<section className={SET_SEC} aria-labelledby="set-push">
 							<h3 id="set-push">Notifications</h3>
 							<ul className="d-card d-set-card">
 								<li className="d-set-row">
@@ -303,7 +321,7 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 						</section>
 					)}
 					{can("approvals") && (
-						<section className="d-set-sec" aria-labelledby="set-keys">
+						<section className={SET_SEC} aria-labelledby="set-keys">
 							<h3 id="set-keys">Proven devices</h3>
 							<p className="d-set-desc">
 								Each device that proved you're human on {node} has a passkey
@@ -314,11 +332,11 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 							{keys === null ? (
 								<ul className="d-card d-set-card" aria-busy="true">
 									<li className="d-set-row">
-										<span className="d-skel d-set-skel" />
+										<span className="d-skel h-3 w-[40%]" />
 									</li>
 								</ul>
 							) : keys.length === 0 ? (
-								<p className="d-set-empty">
+								<p className={SET_EMPTY}>
 									No device has proven you're human on {node} yet.
 								</p>
 							) : (
@@ -352,7 +370,7 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 							)}
 						</section>
 					)}
-					<section className="d-set-sec" aria-labelledby="set-sessions">
+					<section className={SET_SEC} aria-labelledby="set-sessions">
 						<h3 id="set-sessions">Signed-in browsers</h3>
 						<p className="d-set-desc">
 							Browsers that proved you're human can send as you, answer prompts,
@@ -362,11 +380,11 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 						{sessions === null ? (
 							<ul className="d-card d-set-card" aria-busy="true">
 								<li className="d-set-row">
-									<span className="d-skel d-set-skel" />
+									<span className="d-skel h-3 w-[40%]" />
 								</li>
 							</ul>
 						) : sessions.length === 0 ? (
-							<p className="d-set-empty">None yet.</p>
+							<p className={SET_EMPTY}>None yet.</p>
 						) : (
 							<ul className="d-card d-set-card">
 								{sessions.map((x) => (
@@ -399,7 +417,7 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 							</ul>
 						)}
 					</section>
-					<section className="d-set-sec" aria-labelledby="set-machines">
+					<section className={SET_SEC} aria-labelledby="set-machines">
 						<h3 id="set-machines">Machines</h3>
 						<p className="d-set-desc">
 							Every machine on your Tailscale account that runs Pulsar joins the
@@ -408,13 +426,13 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 						<ul className="d-card d-set-card">
 							<li className="d-set-row">
 								<span className="d-set-label">In the pool</span>
-								<span className="d-set-value">
+								<span className="text-[var(--d-fg-2)]">
 									{h ? plural(h.machines, "machine") : "…"}
 								</span>
 							</li>
 							<li className="d-set-row">
 								<span className="d-set-label">Agents running</span>
-								<span className="d-set-value">
+								<span className="text-[var(--d-fg-2)]">
 									{h ? plural(h.agents, "agent") : "…"}
 								</span>
 							</li>
@@ -437,11 +455,7 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 							["integrations", "Integrations & AI", IntegrationsSection],
 						] as const
 					).map(([id, title, Comp]) => (
-						<section
-							key={id}
-							className="d-set-sec"
-							aria-labelledby={`set-${id}`}
-						>
+						<section key={id} className={SET_SEC} aria-labelledby={`set-${id}`}>
 							<h3 id={`set-${id}`}>{title}</h3>
 							<Suspense fallback={<p className="d-set-desc">Loading…</p>}>
 								<Comp />
@@ -453,7 +467,7 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 						return (
 							<section
 								key={x.id}
-								className="d-set-sec"
+								className={SET_SEC}
 								aria-labelledby={`set-x-${x.id}`}
 							>
 								<h3 id={`set-x-${x.id}`}>{x.title}</h3>

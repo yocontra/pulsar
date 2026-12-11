@@ -305,7 +305,7 @@ function Bar({
 				onClose();
 			}}
 		>
-			<SearchIcon className="msr-find-ico" aria-hidden="true" />
+			<SearchIcon className="size-4 flex-none opacity-60" aria-hidden="true" />
 			<input
 				ref={input}
 				type="search"

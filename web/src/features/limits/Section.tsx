@@ -13,7 +13,6 @@ import {
 	parseThresholds,
 	useLimits,
 } from "./model.ts";
-import "./limits.css";
 
 export const HELP =
 	"A notification when a limit passes a threshold or is reached, once per limit window. Codex, Claude Code, Google Antigravity and OpenCode Go report percentages; pi and omp only report a reached limit.";
@@ -61,7 +60,7 @@ export function DesktopSection() {
 				<span className="d-set-text">
 					<span className="d-set-label">Usage limit warnings</span>
 					<span
-						className={error ? "d-set-help limits-error" : "d-set-help"}
+						className={error ? "d-set-help text-destructive" : "d-set-help"}
 						role={error ? "alert" : undefined}
 					>
 						{error ?? HELP}
@@ -84,7 +83,7 @@ export function DesktopSection() {
 					<span className="d-set-help">{THRESHOLD_HELP}</span>
 				</span>
 				<input
-					className="limits-input"
+					className="flex-none w-32 h-[26px] px-2 border border-[var(--d-line-strong)] rounded-[6px] bg-[var(--d-raised)] text-[var(--d-fg)] font-[inherit] text-[13px] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-[var(--d-focus)] focus-visible:outline-offset-1"
 					aria-label="Warn at these percentages"
 					inputMode="numeric"
 					value={text}

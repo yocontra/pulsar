@@ -42,6 +42,10 @@ const TITLE: Record<View, string> = {
 	ask: "Ask to fix",
 };
 
+const ROW_VAL_CLS =
+	"inline-flex items-center justify-end gap-2 min-w-0 text-[0.94rem] text-right";
+const WHY_CLS = "m-0 text-muted-foreground text-[0.82rem] text-center";
+
 function Overview({
 	agent,
 	status,
@@ -78,7 +82,7 @@ function Overview({
 				<ListItem
 					title="Branch"
 					after={
-						<span className="g-row-value">
+						<span className={ROW_VAL_CLS}>
 							{status.branch ?? "Detached HEAD"}
 							{status.onDefault && (
 								<span className="ds-pill ds-tone-warn g-chip warn">
@@ -91,7 +95,7 @@ function Overview({
 				<ListItem
 					title="Changes"
 					after={
-						<span className="g-row-value">
+						<span className={ROW_VAL_CLS}>
 							{status.dirty === 0 ? (
 								"Clean"
 							) : (
@@ -111,7 +115,9 @@ function Overview({
 				<ListItem
 					title="Remote"
 					after={
-						<span className="g-row-value block max-w-[62vw] whitespace-normal break-words">
+						<span
+							className={`${ROW_VAL_CLS} block max-w-[62vw] whitespace-normal break-words`}
+						>
 							{remote}
 						</span>
 					}
@@ -125,7 +131,7 @@ function Overview({
 						media={
 							<GitPullRequestIcon
 								aria-hidden="true"
-								className={`g-pr-ico ${status.pr.state}`}
+								className={`g-pr-ico size-5 ${status.pr.state}`}
 							/>
 						}
 						title={`PR #${status.pr.number}`}
@@ -162,7 +168,7 @@ function Overview({
 							{quick.label}
 						</Button>
 					)}
-					{quick.disabled && <p className="g-why">{quick.disabled}</p>}
+					{quick.disabled && <p className={WHY_CLS}>{quick.disabled}</p>}
 					<div className="flex gap-2 justify-center">
 						{rows.map((r) =>
 							r.step === "pr" && status.pr && prOpen(status) ? null : (
@@ -183,7 +189,7 @@ function Overview({
 					{rows
 						.filter((r) => r.why && r.why !== quick.disabled)
 						.map((r) => (
-							<p key={r.step} className="g-why">
+							<p key={r.step} className={WHY_CLS}>
 								{r.label}: {r.why}
 							</p>
 						))}
@@ -298,13 +304,13 @@ function GitPhoneImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 					footer={
 						run.confirm && (
 							<div
-								className="p-sheet-foot g-sheet-confirm"
+								className="p-sheet-foot shadow-(--ds-shadow-lg) [&_p]:m-0 [&_p]:text-(--ds-text-2)"
 								role="alertdialog"
 								aria-label={run.confirm.title}
 							>
 								<strong>{run.confirm.title}</strong>
 								<p>{run.confirm.body}</p>
-								<div className="g-sheet-foot">
+								<div className="flex gap-2 justify-end flex-wrap [&>*]:flex-auto [&>*]:whitespace-nowrap">
 									<Button
 										large
 										rounded

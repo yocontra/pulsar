@@ -150,7 +150,7 @@ export function MicButton(p: ComposerSlotProps) {
 		>
 			<MicIcon aria-hidden="true" />
 			{active && (
-				<span className="mic-time" role="status">
+				<span className="text-[12px] tabular-nums font-semibold" role="status">
 					{clock(now - d.startedAt)}
 				</span>
 			)}
@@ -159,6 +159,14 @@ export function MicButton(p: ComposerSlotProps) {
 }
 
 const RATES = [0.85, 1, 1.25, 1.5] as const;
+const PILL =
+	"inline-flex items-center gap-[5px] min-h-[26px] px-[10px] py-[3px] rounded-full border border-border bg-muted text-[var(--ds-text-2)] font-[inherit] text-[12px] font-medium cursor-pointer [&_svg]:size-3.5 [&_svg]:shrink-0";
+const PILL_ON =
+	"text-primary border-[color-mix(in_srgb,var(--ds-primary)_42%,transparent)] bg-[color-mix(in_srgb,var(--ds-primary)_14%,transparent)]";
+const PILL_SPEAK =
+	"text-destructive border-[color-mix(in_srgb,var(--ds-danger)_40%,transparent)] bg-[color-mix(in_srgb,var(--ds-danger)_14%,transparent)]";
+const SELECT = "max-w-[220px] h-8 min-h-8 pl-2.5 pr-[26px] box-border";
+const SET_ROW = "flex items-center justify-between gap-2.5 text-[14px]";
 
 export interface VoiceTranscriptEvent {
 	id: string;
@@ -229,13 +237,13 @@ function VoiceReplyControlsImpl({
 
 	return (
 		<div
-			className={`voice-bar${mobile ? " is-mobile" : ""}`}
+			className={`flex items-center flex-wrap gap-1.5 ${mobile ? "px-1 pt-0.5 pb-1.5" : "pb-1.5"}`}
 			role="group"
 			aria-label="Voice replies"
 		>
 			<button
 				type="button"
-				className={`voice-pill${prefs.autoSpeak ? " is-on" : ""}`}
+				className={`${PILL}${prefs.autoSpeak ? ` ${PILL_ON}` : ""}`}
 				data-voice-tts
 				aria-pressed={prefs.autoSpeak}
 				aria-label={prefs.autoSpeak ? "Auto-speak replies on" : "Speak replies"}
@@ -255,7 +263,7 @@ function VoiceReplyControlsImpl({
 			{speaking ? (
 				<button
 					type="button"
-					className="voice-pill is-speaking"
+					className={`${PILL} ${PILL_SPEAK}`}
 					aria-label="Stop speaking"
 					onClick={() => speechPlayer.stop()}
 				>
@@ -266,7 +274,7 @@ function VoiceReplyControlsImpl({
 				latest && (
 					<button
 						type="button"
-						className="voice-pill"
+						className={PILL}
 						aria-label="Read last reply"
 						onClick={() => speechPlayer.speak(latest.text)}
 					>
@@ -355,7 +363,7 @@ function VoiceSettingsDesktopImpl() {
 				<li className="d-set-row">
 					<span className="d-set-label">Voice</span>
 					<select
-						className="d-input voice-select"
+						className={`d-input ${SELECT}`}
 						aria-label="Voice"
 						value={prefs.voiceURI}
 						onChange={(e) => setVoicePrefs({ voiceURI: e.currentTarget.value })}
@@ -400,15 +408,15 @@ function VoiceSettingsPhoneImpl() {
 
 	if (!supported) {
 		return (
-			<p className="voice-set-note">
+			<p className="m-0 text-[13px] text-[var(--fg-3,#6b7280)]">
 				Speech synthesis is unavailable in this browser.
 			</p>
 		);
 	}
 
 	return (
-		<div className="voice-set-phone">
-			<label className="voice-set-row">
+		<div className="flex flex-col gap-3">
+			<label className={SET_ROW}>
 				<span>Speak replies aloud</span>
 				<input
 					type="checkbox"
@@ -423,10 +431,10 @@ function VoiceSettingsPhoneImpl() {
 					}}
 				/>
 			</label>
-			<div className="voice-set-row">
+			<div className={SET_ROW}>
 				<span>Speed</span>
 				<div
-					className="voice-rate-row"
+					className="flex flex-wrap gap-1.5"
 					role="radiogroup"
 					aria-label="Speech speed"
 				>
@@ -436,7 +444,7 @@ function VoiceSettingsPhoneImpl() {
 							key={rate}
 							role="radio"
 							aria-checked={prefs.rate === rate}
-							className={`voice-pill${prefs.rate === rate ? " is-on" : ""}`}
+							className={`${PILL}${prefs.rate === rate ? ` ${PILL_ON}` : ""}`}
 							onClick={() => setVoicePrefs({ rate })}
 						>
 							{rate}×
@@ -445,10 +453,10 @@ function VoiceSettingsPhoneImpl() {
 				</div>
 			</div>
 			{voices.length > 0 && (
-				<label className="voice-set-row">
+				<label className={SET_ROW}>
 					<span>Voice</span>
 					<select
-						className="voice-select"
+						className={SELECT}
 						aria-label="Voice"
 						value={prefs.voiceURI}
 						onChange={(e) => setVoicePrefs({ voiceURI: e.currentTarget.value })}
@@ -462,11 +470,11 @@ function VoiceSettingsPhoneImpl() {
 					</select>
 				</label>
 			)}
-			<div className="voice-set-row">
+			<div className={SET_ROW}>
 				<span>Preview</span>
 				<button
 					type="button"
-					className="voice-pill"
+					className={PILL}
 					onClick={() =>
 						speaking
 							? speechPlayer.stop()

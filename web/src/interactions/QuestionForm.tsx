@@ -41,7 +41,7 @@ export function QuestionForm({
 
 	return (
 		<form
-			className={`ix-question${mobile ? " mobile" : ""}`}
+			className="flex flex-col gap-3 min-w-0"
 			onSubmit={(e) => {
 				e.preventDefault();
 				if (!complete || disabled) return;
@@ -50,7 +50,7 @@ export function QuestionForm({
 				submit({ kind: "question", answers });
 			}}
 		>
-			{prompt.title && <p className="ix-title">{prompt.title}</p>}
+			{prompt.title && <p className="m-0 font-semibold">{prompt.title}</p>}
 			{prompt.questions.map((q, qi) => {
 				const p = get(q);
 				const name = `${base}-q${qi}`;
@@ -58,13 +58,25 @@ export function QuestionForm({
 				return (
 					<fieldset key={q.id} className="ix-q">
 						<legend>
-							{q.header && <span className="ix-chip">{q.header}</span>}
+							{q.header && (
+								<span className="ix-chip text-[0.75em] font-semibold uppercase tracking-[0.04em] px-1.5 py-[1px] rounded-full bg-[color-mix(in_srgb,var(--needs)_18%,transparent)] text-[var(--needs)]">
+									{q.header}
+								</span>
+							)}
 							<span
-								className={`ix-q-text${q.question.length > 160 ? " long" : ""}`}
+								className={
+									q.question.length > 160
+										? "font-normal text-foreground leading-[1.45] whitespace-pre-wrap [overflow-wrap:anywhere]"
+										: "font-semibold leading-[1.45] whitespace-pre-wrap [overflow-wrap:anywhere]"
+								}
 							>
 								{q.question}
 							</span>
-							{q.multiSelect && <span className="ix-hint">Pick any</span>}
+							{q.multiSelect && (
+								<span className="font-normal text-[0.85em] text-[var(--fg-2)]">
+									Pick any
+								</span>
+							)}
 						</legend>
 						{q.options.map((o) => {
 							const on = p.labels.includes(o.label);
@@ -88,10 +100,14 @@ export function QuestionForm({
 											)
 										}
 									/>
-									<span className="ix-opt-body">
-										<span className="ix-opt-label">{o.label}</span>
+									<span className="flex flex-col gap-0.5 min-w-0">
+										<span className="font-medium [overflow-wrap:anywhere]">
+											{o.label}
+										</span>
 										{o.description && (
-											<span className="ix-opt-desc">{o.description}</span>
+											<span className="text-[var(--fg-2)] text-[0.9em] [overflow-wrap:anywhere]">
+												{o.description}
+											</span>
 										)}
 									</span>
 								</label>
@@ -113,8 +129,10 @@ export function QuestionForm({
 										)
 									}
 								/>
-								<span className="ix-opt-body">
-									<span className="ix-opt-label">Other</span>
+								<span className="flex flex-col gap-0.5 min-w-0">
+									<span className="font-medium [overflow-wrap:anywhere]">
+										Other
+									</span>
 								</span>
 							</label>
 						)}

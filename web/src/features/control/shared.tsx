@@ -82,6 +82,15 @@ export function BusyButton({
 }
 
 /** Shared switch row for control settings & fork modals. */
+export const CTRL_CARD =
+	"flex flex-col gap-2 p-3 rounded-[var(--ds-radius-lg)] bg-muted border border-border";
+export const CTRL_PROFILE_CARD =
+	"flex flex-col gap-2 p-3 rounded-[var(--ds-radius-lg)] bg-card border border-border";
+export const CTRL_TOP = "flex items-center justify-between gap-2 min-w-0";
+export const CTRL_CMD =
+	"m-0 px-2 py-[5px] rounded-[var(--ds-radius-sm)] bg-[var(--ds-code-bg)] border border-[var(--ds-code-border)] text-[var(--ds-text-2)] font-mono text-[length:var(--ds-text-caption)] leading-[var(--ds-text-caption-lh)] overflow-x-auto whitespace-nowrap";
+export const CTRL_FIELD_ROW = "grid grid-cols-2 max-[480px]:grid-cols-1 gap-3";
+
 export function SwitchRow({
 	title,
 	sub,
@@ -96,7 +105,7 @@ export function SwitchRow({
 	onChange: (checked: boolean) => void;
 }) {
 	return (
-		<label className="ctrl-toggle-row">
+		<label className="flex items-center justify-between gap-3 px-3 py-2 rounded-[var(--ds-radius-md)] bg-muted border border-border min-h-[44px] cursor-pointer">
 			<span className="ds-stack gap-0.5">
 				<span className="text-[length:var(--ds-text-body)] font-medium text-[var(--ds-text)]">
 					{title}

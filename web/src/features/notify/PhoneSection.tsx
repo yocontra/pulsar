@@ -21,7 +21,6 @@ import {
 	subscribed,
 } from "./prefs.ts";
 import { COMMAND_APPROVALS_LABEL, HELP, useAgentActivity } from "./Section.tsx";
-import "./notify.css";
 
 function PhoneImpl() {
 	const { error, busy, choose, toggle } = useAgentActivity();

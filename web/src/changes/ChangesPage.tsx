@@ -42,11 +42,11 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 	const s = q.data?.agent === id && q.data.mode === mode ? q.data : undefined;
 	return (
 		<div className="cv-phone">
-			<div className="cv-head">
+			<div className="cv-head flex-none flex flex-col gap-1.5">
 				{!id.includes("/sub:") && (
 					<PhoneSegmented
 						label="Compare"
-						className="cv-seg"
+						className="w-full"
 						value={mode}
 						options={(["worktree", "base"] as const).map((m) => ({
 							value: m,
@@ -62,8 +62,8 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 					/>
 				)}
 				{!id.includes("/sub:") && s?.repo && (
-					<p className="cv-branch">
-						<span className="font-medium text-[var(--ds-text)]">{s.repo}</span>
+					<p className="cv-branch flex items-center gap-[5px] m-0 min-w-0 text-[12.5px] text-(--ds-text-2) [&_svg]:size-[13px] [&_svg]:flex-none">
+						<span className="font-medium text-foreground">{s.repo}</span>
 						<span aria-hidden="true">/</span>
 						<span className="font-mono ds-ellipsis">
 							{s.branch ??
@@ -72,7 +72,7 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 									: "no commits yet")}
 						</span>
 						{s.available && s.total > 0 && (
-							<span className="cv-total">
+							<span className="cv-total inline-flex gap-1.5 text-[12.5px] font-medium text-(--ds-text-2) ds-num">
 								<span className="add">+{s.added}</span>
 								<span className="del">−{s.removed}</span>
 							</span>
@@ -187,7 +187,7 @@ function FilePage({
 				</span>
 				<Counts file={file} />
 			</h2>
-			<div className="cv-review-actions">
+			<div className="flex flex-wrap gap-2 px-3 pb-2 [&_button]:border [&_button]:border-border [&_button]:rounded-lg [&_button]:px-3 [&_button]:py-1.5 [&_button]:bg-card [&_button]:text-foreground">
 				<button
 					type="button"
 					aria-pressed={review.reviewed(file)}

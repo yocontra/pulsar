@@ -144,12 +144,14 @@ function Overview({
 				{tab === "summary" && <Summary r={r} onFiles={() => setTab("files")} />}
 				{tab === "files" &&
 					(r.files.length === 0 ? (
-						<p className="prv-empty">{r.message ?? "No files changed."}</p>
+						<p className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]">
+							{r.message ?? "No files changed."}
+						</p>
 					) : (
 						<>
 							<ThreadsTruncated r={r} />
 							{(open > 0 || r.threadsTruncated) && (
-								<p className="prv-note">
+								<p className="m-0 text-[12.5px] text-(--ds-text-2)">
 									{open}
 									{r.threadsTruncated ? "+" : ""} open{" "}
 									{open === 1 && !r.threadsTruncated ? "thread" : "threads"}
@@ -170,7 +172,7 @@ function Overview({
 					))}
 				{tab === "checks" && (
 					<>
-						<p className={`g-sum ${sum.tone} prv-note`}>{sum.text}</p>
+						<p className={`g-sum ${sum.tone} m-0 text-[12.5px]`}>{sum.text}</p>
 						<Checks checks={r.checks} />
 					</>
 				)}
@@ -193,7 +195,10 @@ function FilePage({
 	const f = r.files.find((x) => x.path === path);
 	if (!f)
 		return (
-			<p className="prv-empty" role="status">
+			<p
+				className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]"
+				role="status"
+			>
 				This file is not in the PR any more.
 			</p>
 		);
@@ -265,7 +270,10 @@ function ReviewPhoneImpl({ arg, params }: PageProps) {
 				testId="pr-page"
 			>
 				{!ready ? (
-					<p className="prv-empty" role="status">
+					<p
+						className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]"
+						role="status"
+					>
 						{agent ? noPrText(r, q.error) : "This agent is gone."}
 					</p>
 				) : file ? (

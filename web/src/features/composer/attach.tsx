@@ -431,7 +431,10 @@ function ComposerTopImpl(p: ComposerSlotProps) {
 	return (
 		<>
 			{(files.length > 0 || shownMentions.length > 0) && (
-				<div className="att-strip" data-align="block-start">
+				<div
+					className="flex flex-wrap gap-2 w-full px-3 pt-2.5 pb-0.5 in-[.m-composer]:px-0 in-[.m-composer]:pt-0.5 in-[.m-composer]:pb-2"
+					data-align="block-start"
+				>
 					{files.map((f) => (
 						<Tile
 							key={f.key}
@@ -460,15 +463,20 @@ function ComposerTopImpl(p: ComposerSlotProps) {
 							</small>
 						)}
 					{shownMentions.map((m) => (
-						<span key={m} className="mention-chip" title={m}>
+						<span
+							key={m}
+							className="inline-flex items-center gap-1 h-6 pl-1.5 pr-1 rounded-[4px] bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)] text-[12px] font-medium self-center [&_svg]:size-[1em]"
+							title={m}
+						>
 							{m.endsWith("/") ? (
 								<FolderIcon aria-hidden="true" />
 							) : (
 								<FileTextIcon aria-hidden="true" />
 							)}
-							<span className="mention-chip-name">{baseName(m)}</span>
+							<span>{baseName(m)}</span>
 							<button
 								type="button"
+								className="flex p-0.5 border-0 rounded-[3px] bg-transparent text-inherit cursor-pointer hover:bg-accent"
 								aria-label={`Remove @${m}`}
 								title={`Remove @${m}`}
 								onClick={() => removeMention(p, m)}
@@ -480,7 +488,10 @@ function ComposerTopImpl(p: ComposerSlotProps) {
 				</div>
 			)}
 			{dragging && (
-				<div className="att-drop" aria-hidden="true">
+				<div
+					className="absolute inset-2 z-20 flex items-center justify-center border-2 border-dashed border-[color-mix(in_srgb,var(--ds-primary)_60%,transparent)] rounded-2xl bg-[color-mix(in_srgb,var(--ds-primary)_3.5%,var(--ds-surface))] pointer-events-none in-[.m-composer]:inset-1"
+					aria-hidden="true"
+				>
 					<span className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[var(--ds-border)] rounded-full bg-[var(--ds-surface)] shadow-[var(--ds-shadow-sm)] text-[var(--ds-text)] text-[13px] font-medium [&>svg]:size-3.5">
 						<PaperclipIcon />
 						Drop files to attach
@@ -543,33 +554,33 @@ function Tile({
 			{f.image && f.preview ? (
 				<button
 					type="button"
-					className="att-thumb"
+					className="block size-full p-0 border-0 bg-transparent cursor-zoom-in [&_img]:size-full [&_img]:object-cover"
 					aria-label={`Preview ${f.name}`}
 					onClick={onZoom}
 				>
 					<img src={f.preview} alt="" />
 				</button>
 			) : (
-				<span className="att-file">
+				<span className="grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_auto] gap-x-2 items-center h-full py-1 pl-2.5 pr-7 text-[12px] [&_svg]:row-span-2 [&_svg]:size-[18px] [&_svg]:text-muted-foreground">
 					<FileIcon aria-hidden="true" />
-					<span className="att-file-name">{f.name}</span>
-					<span className="att-file-size">{humanSize(f.size)}</span>
+					<span className="truncate text-foreground font-medium">{f.name}</span>
+					<span className="text-muted-foreground text-[11px] tabular-nums">
+						{humanSize(f.size)}
+					</span>
 				</span>
 			)}
-			{busy && (
-				<span className="att-status" role="status">
-					{status}
-				</span>
-			)}
-			{f.state === "failed" && !f.file && (
-				<span className="att-status" role="status">
-					Choose again
+			{(busy || (f.state === "failed" && !f.file)) && (
+				<span
+					className="absolute inset-x-0 bottom-0 px-1 py-[1px] bg-[color-mix(in_srgb,var(--ds-bg)_85%,transparent)] text-[var(--ds-text-2)] text-[10px] text-center tabular-nums"
+					role="status"
+				>
+					{busy ? status : "Choose again"}
 				</span>
 			)}
 			{f.state === "failed" && f.file && (
 				<button
 					type="button"
-					className="att-retry"
+					className="absolute inset-0 flex items-center justify-center border-0 bg-black/45 text-white cursor-pointer [&_svg]:size-[18px]"
 					title={f.error ?? "Upload failed"}
 					aria-label={`Retry ${f.name}: ${f.error ?? "upload failed"}`}
 					onClick={onRetry}
@@ -579,7 +590,7 @@ function Tile({
 			)}
 			<button
 				type="button"
-				className="att-x"
+				className="att-x absolute top-[3px] right-[3px] flex items-center justify-center size-[18px] p-0 border-0 rounded-full bg-black/60 text-white cursor-pointer [&_svg]:size-[11px] in-[.is-file]:top-1/2 in-[.is-file]:-translate-y-1/2 in-[.is-file]:right-1.5 in-[.is-file]:bg-[var(--ds-control)] in-[.is-file]:text-[var(--ds-text-2)]"
 				aria-label={`Remove ${f.name}`}
 				title={`Remove ${f.name}`}
 				onClick={onRemove}
@@ -823,11 +834,11 @@ function useMentions(
 			listRef={listRef}
 		>
 			{loading && !items.length ? (
-				<p className="mention-empty" role="status">
+				<p className="m-0 p-2 text-muted-foreground text-[12px]" role="status">
 					Searching files…
 				</p>
 			) : !items.length ? (
-				<p className="mention-empty">{empty}</p>
+				<p className="m-0 p-2 text-muted-foreground text-[12px]">{empty}</p>
 			) : (
 				<>
 					{items.map((h, i) => (
@@ -859,7 +870,7 @@ function useMentions(
 						</div>
 					))}
 					{truncated && (
-						<p className="mention-empty">
+						<p className="m-0 p-2 text-muted-foreground text-[12px]">
 							This folder is large: only its first 200,000 files are searched.
 						</p>
 					)}

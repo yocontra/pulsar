@@ -1,4 +1,4 @@
-/* Usage limits (features/limits): the Usage page section, the session header note, Settings. */
+/* Usage limits (features/limits): the Usage page section & session header chip. */
 .limits-list {
 	display: flex;
 	flex-direction: column;
@@ -40,9 +40,6 @@
 	white-space: nowrap;
 	color: var(--ds-text);
 }
-.limits-machine {
-	color: var(--ds-text-3);
-}
 .limits-bar {
 	grid-area: bar;
 	display: block;
@@ -63,17 +60,6 @@
 	color: var(--ds-text-2);
 	text-align: right;
 }
-.limits-reset {
-	grid-area: reset;
-	color: var(--ds-text-3);
-	font-size: var(--ds-text-caption);
-}
-.limits-note {
-	margin: var(--ds-space-2) 0 0;
-	color: var(--ds-text-3);
-	font-size: var(--ds-text-caption);
-}
-
 .limit-chip {
 	display: inline-flex;
 	align-items: center;
@@ -101,27 +87,4 @@
 		outline: none;
 		box-shadow: var(--ds-focus-ring);
 	}
-}
-
-.limits-input {
-	flex: none;
-	width: 8rem;
-	height: 26px;
-	padding: 0 8px;
-	border: 1px solid var(--d-line-strong);
-	border-radius: 6px;
-	background: var(--d-raised);
-	color: var(--d-fg);
-	font: inherit;
-	font-size: 13px;
-	&:focus-visible {
-		outline: 2px solid var(--d-focus);
-		outline-offset: 1px;
-	}
-	&:disabled {
-		opacity: 0.6;
-	}
-}
-.d-set-help.limits-error {
-	color: var(--ds-danger);
 }

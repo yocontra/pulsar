@@ -22,7 +22,7 @@ function IssueDesktop({ agent, number }: Props) {
 			<Popover.Trigger asChild>
 				<button
 					type="button"
-					className="d-btn sm i-chip"
+					className="d-btn sm i-chip [&>svg]:text-success"
 					aria-label={`Issue #${number}`}
 					title={`Issue #${number}`}
 				>
@@ -31,7 +31,7 @@ function IssueDesktop({ agent, number }: Props) {
 			</Popover.Trigger>
 			<Popover.Portal>
 				<Popover.Content
-					className="i-pop"
+					className="i-pop z-60 w-[min(440px,calc(100vw-32px))] max-h-[min(560px,calc(100vh-120px))] overflow-y-auto p-3.5 border border-border rounded-[14px] bg-card shadow-[var(--ds-shadow-lg)] outline-none"
 					align="end"
 					sideOffset={6}
 					aria-label={`Issue #${number}`}
