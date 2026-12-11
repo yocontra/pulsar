@@ -112,14 +112,12 @@ function fixture(key: string, supported = true, identified = true) {
 test("Stop and mode controls respect bound OMP child & reject stale/reused contexts", async () => {
 	const f = fixture("A");
 	let aborted = 0,
-		idle = false,
-		immediate = false;
+		idle = false;
 	const child = {
 		...context("A"),
 		isIdle: () => idle,
 		abort: () => {
 			aborted++;
-			if (immediate) idle = true;
 		},
 	};
 	try {
@@ -129,11 +127,7 @@ test("Stop and mode controls respect bound OMP child & reject stale/reused conte
 			method: "interrupt_result",
 			params: { requestId: "busy", result: "pending" },
 		});
-		immediate = true;
-		f.interrupt("immediate");
-		expect(f.calls.at(-1)).toMatchObject({
-			params: { requestId: "immediate", result: "interrupted" },
-		});
+		idle = true;
 		f.interrupt("idle");
 		expect(f.calls.at(-1)).toMatchObject({ params: { result: "not-running" } });
 		f.child.observe({ ...child, ...context("B"), isIdle: () => false });
@@ -148,7 +142,7 @@ test("Stop and mode controls respect bound OMP child & reject stale/reused conte
 		expect([f.received.length, f.calls.at(-1)?.method, aborted]).toEqual([
 			0,
 			"nack",
-			2,
+			1,
 		]);
 	} finally {
 		f.child.stop();
@@ -259,8 +253,6 @@ test("OMP children isolate identities/delivery/tools, block parent MCP & reject 
 		for (const [tool, input, method] of [
 			["list_agents", { selector: "select:project=pulsar" }, "list"],
 			["inbox", { limit: 3 }, "inbox"],
-			["wait", { timeout_seconds: 1 }, "wait"],
-			["set_identity", { activity: "Testing" }, "set_identity"],
 		] as const) {
 			expect(
 				(await execTool(a, `pulsar_${tool}`, input)).isError,

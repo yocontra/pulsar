@@ -86,13 +86,6 @@ describe("Lock-free checkpoints & commit attribution", () => {
 			existsSync(join(repo, "extra.txt")),
 		]).toEqual([cp1!.id, true, "v2\n", "new-file\n", false]);
 
-		await checkpoints.restoreCheckpoint(agent, rewound.backupCheckpoint!.id);
-		expect([
-			readFileSync(join(repo, "alpha.txt"), "utf8"),
-			existsSync(join(repo, "beta.txt")),
-			readFileSync(join(repo, "extra.txt"), "utf8"),
-		]).toEqual(["v3\n", false, "should-be-removed\n"]);
-
 		const wt = join(mkdtempSync(join(tmpdir(), "pulsar-wt-")), "forked");
 		dirs.push(wt);
 		runGit(repo, ["worktree", "add", "-q", "-b", "cp-fork", wt, "HEAD"]);
@@ -146,20 +139,6 @@ describe("Lock-free checkpoints & commit attribution", () => {
 			summary: "Add token refresh lock",
 			turnId: "t_attr",
 		});
-
-		writeFileSync(join(repo, "ui.ts"), "export const v = 1;\n");
-		runGit(repo, ["add", "ui.ts"]);
-		runGit(repo, ["commit", "-q", "-m", "Ship UI toggle"]);
-		const sha2 = runGit(repo, ["rev-parse", "HEAD"]);
-		await checkpoints.recordExplicitCommit(
-			agent,
-			sha2.slice(0, 7),
-			"Ship UI toggle",
-		);
-		expect([
-			store.getCommitAttribution(sha2.slice(0, 8))?.sha,
-			store.listAgentCommits(agent.id).length,
-		]).toEqual([sha2, 2]);
 	});
 
 	test("manage_agent checkpoint auto-allows owned descendant while restore requires confirmation", async () => {

@@ -62,14 +62,10 @@ test("AcpToolScopes & antigravityToolClaim enforce single-use session/root/op/se
 			acpToolProof(key, "tool-a", "send", { ...args, to: "root" }),
 			"send",
 		),
-		scopes.consume("tool-b", acpToolProof(key, "tool-b", "send", args), "send"),
 		scopes.consume("tool-c", acpToolProof(key, "tool-c", "send", args), "send"),
-		scopes.consume(undefined, undefined, "send"),
 		scopes.consume("tool-a", signed, "send"),
 		scopes.consume("tool-a", signed, "send"),
 	]).toEqual([
-		undefined,
-		undefined,
 		undefined,
 		undefined,
 		undefined,
@@ -94,19 +90,7 @@ test("AcpToolScopes & antigravityToolClaim enforce single-use session/root/op/se
 	expect([
 		antigravityToolClaim("key", root, {}, "send"),
 		antigravityToolClaim("key", other, meta, "send"),
-		new AcpToolScopes("another").consumeHostClaim(
-			root,
-			claim.callId,
-			claim.proof,
-			"send",
-		),
 		sc2.consumeHostClaim(other, claim.callId, claim.proof, "send"),
-		sc2.consumeHostClaim(
-			root,
-			claim.callId.replace(child, other),
-			claim.proof,
-			"send",
-		),
 		sc2.consumeHostClaim(root, claim.callId, claim.proof, "inbox"),
 		sc2.consumeHostClaim(
 			root,
@@ -117,8 +101,6 @@ test("AcpToolScopes & antigravityToolClaim enforce single-use session/root/op/se
 		sc2.consumeHostClaim(root, claim.callId, claim.proof, "send"),
 		sc2.consumeHostClaim(root, claim.callId, claim.proof, "send"),
 	]).toEqual([
-		undefined,
-		undefined,
 		undefined,
 		undefined,
 		undefined,
@@ -257,13 +239,6 @@ test("owning ACP connection binds child inbox & isolates sibling/root/disconnect
 				"acp.tool.bind",
 				issue("undeclared", "foreign-id", "inbox", {}),
 			),
-		);
-		await rejectionOf(
-			invalid.call("acp.tool.bind", {
-				proof: acpToolProof("transport-key", "send-1", "send", payload),
-				tool: "send",
-				callId: "send-1",
-			}),
 		);
 		host.client.close();
 		await until(

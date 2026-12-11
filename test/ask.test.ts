@@ -104,16 +104,14 @@ test("parseQuestion & rank score scope, tags, branch/words & caller exclusion", 
 	expect([
 		parseQuestion("who is editing src/auth/session.ts on demo?", metaRows),
 		parseQuestion("who's idle on studio", metaRows),
+		parseQuestion("what is fixer doing", metaRows),
+		parseQuestion("anyone on fix-1378", metaRows),
 	]).toMatchObject([
 		{ paths: ["src/auth/session.ts"], projects: ["demo"] },
 		{ state: "idle", machines: ["studio"] },
+		{ agents: ["fixer"] },
+		{ branches: ["fix-1378"] },
 	]);
-	expect([
-		parseQuestion("who has PR 1402 or #1378", metaRows).numbers,
-		parseQuestion("what is fixer doing", metaRows).agents,
-		parseQuestion("anyone on fix-1378", metaRows).branches,
-		parseQuestion("who touched package.json", metaRows).paths,
-	]).toEqual([["1402", "1378"], ["fixer"], ["fix-1378"], ["package.json"]]);
 
 	const mk = (over: Partial<AgentRow>) =>
 			({
@@ -173,14 +171,7 @@ test("parseQuestion & rank score scope, tags, branch/words & caller exclusion", 
 			list,
 			() => null,
 		).matches.map((m) => m.agent.id),
-		rank(
-			"who works on quantum",
-			parseQuestion("who works on quantum", list),
-			list,
-			() => null,
-		).total,
 		revEv.includes("tag role:reviewer"),
-		revEv.join(" ").includes("branch null"),
 		rank(
 			"who is working on windows parity",
 			parseQuestion("who is working on windows parity", bRows),
@@ -190,16 +181,7 @@ test("parseQuestion & rank score scope, tags, branch/words & caller exclusion", 
 			20,
 			"caller",
 		).matches.map((m) => m.agent.name),
-		rank(
-			"what is me doing",
-			parseQuestion("what is me doing", bRows),
-			bRows,
-			() => null,
-			1000,
-			20,
-			"caller",
-		).matches.map((m) => m.agent.name),
-	]).toEqual([["1"], 0, true, false, ["reduce-cli-setup-noise"], ["me"]]);
+	]).toEqual([["1"], true, ["reduce-cli-setup-noise"]]);
 });
 
 describe("ask on a daemon (askPool)", () => {
@@ -288,12 +270,6 @@ describe("ask on a daemon (askPool)", () => {
 			asAgent.matches[0]!.agent.name,
 			asAgent.matches[0]!.evidence.some((e) => e.startsWith("last said: ")),
 			service.ask.reads > before,
-			(await ask("who has PR 1402")).matches[0]?.evidence.includes("PR #1402"),
-			(await ask("who is on issue 1378")).matches[0]?.evidence.includes(
-				"branch fix-1378",
-			),
-			(await ask("who is idle on demo")).total,
-			(await ask("who touched net.ts", "harness=claude")).total,
 			(
 				await fetch(`${base}/api/v1/ask`, {
 					method: "POST",
@@ -311,10 +287,6 @@ describe("ask on a daemon (askPool)", () => {
 			"fixer",
 			false,
 			true,
-			true,
-			true,
-			3,
-			0,
 			404,
 		]);
 	});

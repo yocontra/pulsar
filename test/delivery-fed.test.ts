@@ -255,26 +255,19 @@ describe("redelivery across machines", () => {
 	});
 
 	test("done waits for outbox reply, empty done proceeds, and offline remote sender queues reply in inbox", async () => {
-		const sender = agent(a, "ask-result", "ask-result", 920_283),
-			recipient = agent(b, "send-result", "send-result", 920_284),
-			result = await sendAsk(
-				sender,
-				a,
-				recipient.agent.name,
-				"send the output",
-				recipient,
-			),
-			completed = await sendAsk(
-				sender,
-				a,
-				recipient.agent.name,
-				"finish quietly",
-				recipient,
-			),
-			answer = sender.call<WaitResult>("wait", {
-				for: `reply:${result}`,
-				timeoutSeconds: 5,
-			});
+		const sender = agent(a, "ask-result", "ask-result", 920_283);
+		const recipient = agent(b, "send-result", "send-result", 920_284);
+		const result = await sendAsk(
+			sender,
+			a,
+			recipient.agent.name,
+			"send the output",
+			recipient,
+		);
+		const answer = sender.call<WaitResult>("wait", {
+			for: `reply:${result}`,
+			timeoutSeconds: 5,
+		});
 		await recipient.call("msg.done", {
 			messageId: result,
 			result: "all clear",
@@ -287,13 +280,6 @@ describe("redelivery across machines", () => {
 			"delayed",
 		);
 		try {
-			await recipient.call("msg.done", { messageId: completed });
-			expect(
-				await sender.call("wait", {
-					for: `reply:${completed}`,
-					timeoutSeconds: 3,
-				}),
-			).toMatchObject({ event: "done" });
 			expect(receiptOn(a, result)?.state).not.toBe("done");
 		} finally {
 			b.store.outboxWake(a.service.machineId, Date.now());

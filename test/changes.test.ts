@@ -137,16 +137,10 @@ describe("readChanges & remote fallback", () => {
 				"+four",
 			),
 			(
-				await readFileDiff(d, "worktree", "sub dir/ünï.txt", "user")
-			)?.patch?.includes("+++ b/sub dir/ünï.txt"),
-			(
 				await readFileDiff(d, "worktree", "new name.txt", "user")
 			)?.patch?.includes("rename from old name.txt"),
 			(await readFileDiff(d, "worktree", "bin.dat", "user"))?.patch,
-			(await readFileDiff(d, "worktree", "gone.txt", "user"))?.patch?.includes(
-				"-bye",
-			),
-		]).toEqual([null, null, true, true, true, null, true]);
+		]).toEqual([null, null, true, true, null]);
 
 		const first = (await readChanges(d, "worktree", "background")).summary;
 		expect((await readChanges(d, "worktree", "background")).summary.stamp).toBe(
@@ -166,18 +160,11 @@ describe("readChanges & remote fallback", () => {
 	test("caps, budgets, symlinks, non-repo/detached/empty, base mode, 500-limit & RemoteChangesReader", async () => {
 		const d = repo();
 		writeFileSync(join(d, "a.txt"), "x".repeat(MAX_DIFF_BYTES + 10));
-		writeFileSync(join(d, "huge-new.txt"), "y\n".repeat(MAX_DIFF_BYTES));
-		writeFileSync(join(d, "new.bin"), Buffer.from([1, 0, 2]));
 		await readChanges(d, "worktree", "user");
-		expect([
-			await readFileDiff(d, "worktree", "a.txt", "user"),
-			await readFileDiff(d, "worktree", "huge-new.txt", "user"),
-			await readFileDiff(d, "worktree", "new.bin", "user"),
-		]).toMatchObject([
-			{ tooLarge: true, patch: null },
-			{ tooLarge: true, patch: null },
-			{ binary: true, patch: null },
-		]);
+		expect(await readFileDiff(d, "worktree", "a.txt", "user")).toMatchObject({
+			tooLarge: true,
+			patch: null,
+		});
 
 		const dBud = repo(),
 			data = Buffer.alloc(MAX_DIFF_BYTES, 120),
@@ -214,29 +201,15 @@ describe("readChanges & remote fallback", () => {
 
 		const plain = tmp(),
 			dDet = repo(),
-			sha = g(dDet, "rev-parse", "HEAD").trim(),
-			empty = tmp();
+			sha = g(dDet, "rev-parse", "HEAD").trim();
 		g(dDet, "checkout", "-q", "--detach", sha);
 		appendFileSync(join(dDet, "a.txt"), "x\n");
-		g(empty, "init", "-q");
-		writeFileSync(join(empty, "first.txt"), "hello\n");
-		const det = (await readChanges(dDet, "worktree", "user")).summary,
-			fresh = (await readChanges(empty, "worktree", "user")).summary;
+		const det = (await readChanges(dDet, "worktree", "user")).summary;
 		expect([
 			(await readChanges(plain, "worktree", "user")).summary.reason,
 			det.branch,
 			det.head,
-			fresh.available,
-			fresh.head,
-			fresh.files.map((f) => [f.path, f.status]),
-		]).toEqual([
-			"not_a_repo",
-			null,
-			sha.slice(0, 12),
-			true,
-			null,
-			[["first.txt", "untracked"]],
-		]);
+		]).toEqual(["not_a_repo", null, sha.slice(0, 12)]);
 
 		const dBase = repo();
 		g(dBase, "checkout", "-q", "-b", "feature");

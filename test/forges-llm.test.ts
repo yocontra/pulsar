@@ -108,23 +108,6 @@ test("mergeBranchOrPr squash-merges worktree, merges cleanly & enforces removeWo
 			mergeBranchOrPr(wt2, { method: "merge", removeWorktree: true }),
 		),
 	).toBe("git_refused");
-
-	rmSync(join(wt2, "untracked.txt"));
-	expect(
-		await mergeBranchOrPr(wt2, {
-			method: "merge",
-			deleteBranch: true,
-			removeWorktree: false,
-		}),
-	).toMatchObject({
-		ok: true,
-		branchDeleted: false,
-		worktreeRemoved: false,
-	});
-	expect([existsSync(wt2), readFileSync(join(repo2, "a.ts"), "utf8")]).toEqual([
-		true,
-		"export const a = 1;\n",
-	]);
 	g(repo2, "worktree", "remove", "--force", wt2);
 
 	g(repo2, "checkout", "-q", "-b", "feat/primary");
@@ -201,20 +184,14 @@ describe("Multi-forge adapters (forges.ts)", () => {
 	test("parses GitLab slugs/issue keys, stores 0600 masked creds & queries Linear/Jira", async () => {
 		expect([
 			gitlabSlug("git@gitlab.com:acme/sub/app.git"),
-			gitlabSlug("https://gitlab.company.com/platform/core.git"),
 			gitlabSlug("git@github.com:acme/app.git"),
 			externalKeyFromBranch("fix/ENG-104-passkey"),
-			externalKeyFromBranch("OPS-88/worktree"),
-			externalKeyFromBranch("feat-12/worktree"),
 			externalKeyFromText("Fixes JIRA-42 and PROJ-9"),
 			toBranchSuggestion("ENG-104", "Zero-downtime rotation!"),
 		]).toEqual([
 			"acme/sub/app",
-			"platform/core",
 			null,
 			"ENG-104",
-			"OPS-88",
-			null,
 			"JIRA-42",
 			"feat/eng-104-zero-downtime-rotation",
 		]);

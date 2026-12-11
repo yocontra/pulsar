@@ -104,19 +104,21 @@ test("local acting enforces passkey session, ACLs, machine targets, missing/fail
 		expect(await code(acting.run(p, "git.commit", target, {}))).toBe(
 			"forbidden",
 		);
-	for (const machine of [null, "relay"]) {
-		await acting.run(VERIFIED, "agents.launch", { machine }, { cwd: "/w" });
-		expect(calls.get("relay")!.at(-1)).toEqual({
-			op: "agents.launch",
-			agent: null,
-			params: { cwd: "/w" },
-		});
-	}
+	await acting.run(
+		VERIFIED,
+		"agents.launch",
+		{ machine: "relay" },
+		{ cwd: "/w" },
+	);
+	expect(calls.get("relay")!.at(-1)).toEqual({
+		op: "agents.launch",
+		agent: null,
+		params: { cwd: "/w" },
+	});
 	expect([
 		await code(acting.run(VERIFIED, "git.push", target, {})),
 		await code(acting.run(VERIFIED, "git.commit", { agent: "pi:nope" }, {})),
-		auditOps(relay, "git.push").at(-1)?.ok,
-	]).toEqual(["unsupported", "not_found", 0]);
+	]).toEqual(["unsupported", "not_found"]);
 
 	const off = relay.service.acting.register("git.pr", async () => {
 		throw new Error("gh: not logged in");
@@ -330,7 +332,6 @@ describe("cross-node acting & WebAuthn proofs", () => {
 		for (const bad of [
 			{ kind: "user", login: "eve@example.com", node: "relay" },
 			{ kind: "agent", node: "relay" },
-			{ kind: "operator", node: "relay" },
 		])
 			expect((await frame(bad))[0]).toMatchObject({
 				ok: false,

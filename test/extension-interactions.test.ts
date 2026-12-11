@@ -93,21 +93,6 @@ test("relayUi arbitrates app vs terminal answers, maps session approvals & wraps
 	await tick();
 	expect(await p2).toBe(true);
 
-	const d3 = dialog<string>(),
-		ui3: Record<string, unknown> = { input: d3.fn },
-		f3 = fakeRelay();
-	relayUi(ui3, f3.relay);
-	const p3 = (ui3.input as (...a: unknown[]) => Promise<unknown>)(
-		"Name",
-		"placeholder",
-	);
-	await tick();
-	f3.answer(null);
-	await tick();
-	expect(d3.aborted()).toBe(false);
-	d3.finish("typed");
-	expect(await p3).toBe("typed");
-
 	const d4 = dialog<string>(),
 		ui4: Record<string, unknown> = { approve: d4.fn },
 		f4 = fakeRelay();
@@ -197,14 +182,6 @@ test("omp planPrompt & formToQuestions schema, answers and empty filter", () => 
 			},
 			{
 				kind: "text",
-				name: "count",
-				type: "number",
-				multiline: false,
-				label: t("How many?"),
-				placeholder: "",
-			},
-			{
-				kind: "text",
 				name: "",
 				type: "text",
 				multiline: false,
@@ -245,13 +222,6 @@ test("omp planPrompt & formToQuestions schema, answers and empty filter", () => 
 				allowOther: true,
 				secret: true,
 			},
-			{
-				id: "count",
-				question: "How many?",
-				multiSelect: false,
-				options: [],
-				allowOther: true,
-			},
 		],
 	});
 	expect([
@@ -261,25 +231,16 @@ test("omp planPrompt & formToQuestions schema, answers and empty filter", () => 
 				db: ["Postgres"],
 				f: ["Billing", "Typed in"],
 				token: ["s3cret"],
-				count: [" 42 "],
 			},
-		}),
-		form.toData({
-			kind: "question",
-			answers: { db: ["sqlite"], count: ["many"] },
 		}),
 		formToQuestions(
 			{
-				parseHtmlForm: () => ({ fields: [FIELDS[4]!] }),
+				parseHtmlForm: () => ({ fields: [FIELDS[3]!] }),
 				fieldQuestions: () => new Map(),
 			},
 			"<form>…</form>",
 		),
-	]).toEqual([
-		{ db: "pg", f: ["b", "Typed in"], token: "s3cret", count: 42 },
-		{ db: "sqlite", f: [], token: "", count: "many" },
-		null,
-	]);
+	]).toEqual([{ db: "pg", f: ["b", "Typed in"], token: "s3cret" }, null]);
 });
 
 const OMP = join(

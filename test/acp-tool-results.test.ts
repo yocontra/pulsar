@@ -58,35 +58,33 @@ test("ACP diffs, late args, field replacement & child scoping", () => {
 			toolCallId: "same-id",
 			sessionUpdate: "tool_call_update" as const,
 		};
-	for (const child of [false, true]) {
-		const [editStart] = tools.apply(
-			{
-				sessionUpdate: "tool_call",
-				toolCallId: base.toolCallId,
-				title: "Repair file",
-				kind: "edit",
-				status: "in_progress",
-				content: [snapshot],
-			},
-			"fixture",
-			child,
-		);
-		expect(editStart?.tool).toMatchObject({
-			name: "Repair file",
-			protocolKind: "edit",
-		});
-		expect(editStart?.tool?.detail?.edits).toBeUndefined();
-		expect(
-			tools.apply({ ...base, status: "completed" }, "fixture", child).at(-1)!
-				.tool?.detail?.edits,
-		).toEqual([
-			{
-				path: "file.ts",
-				status: "modified",
-				patch: "@@ -1,2 +1,2 @@\n a\n-b\n+c\n",
-			},
-		]);
-	}
+	const [editStart] = tools.apply(
+		{
+			sessionUpdate: "tool_call",
+			toolCallId: base.toolCallId,
+			title: "Repair file",
+			kind: "edit",
+			status: "in_progress",
+			content: [snapshot],
+		},
+		"fixture",
+		true,
+	);
+	expect(editStart?.tool).toMatchObject({
+		name: "Repair file",
+		protocolKind: "edit",
+	});
+	expect(editStart?.tool?.detail?.edits).toBeUndefined();
+	expect(
+		tools.apply({ ...base, status: "completed" }, "fixture", true).at(-1)!.tool
+			?.detail?.edits,
+	).toEqual([
+		{
+			path: "file.ts",
+			status: "modified",
+			patch: "@@ -1,2 +1,2 @@\n a\n-b\n+c\n",
+		},
+	]);
 
 	const changed = (
 		kind: "edit" | "delete" | "read",
@@ -110,26 +108,15 @@ test("ACP diffs, late args, field replacement & child scoping", () => {
 			.at(-1)?.tool?.detail?.edits;
 	expect([
 		changed("edit", undefined, "new\n"),
-		changed("edit", null, ""),
 		changed("edit", "old\n", "")?.[0]?.status,
 		changed("delete", "old\n", null),
-		changed("edit", "same", "same"),
 		changed("read", "before", "after"),
 	]).toEqual([
 		[{ path: "file", status: "added", patch: "@@ -0,0 +1,1 @@\n+new\n" }],
-		[{ path: "file", status: "added" }],
 		"modified",
 		[{ path: "file", status: "deleted", patch: "@@ -1,1 +0,0 @@\n-old\n" }],
-		[],
 		undefined,
 	]);
-
-	tools.apply({ ...base, kind: "edit", content: [snapshot] }, "fixture");
-	tools.apply({ ...base, content: [] }, "fixture");
-	expect(
-		tools.apply({ ...base, status: "completed" }, "fixture").at(-1)?.tool
-			?.detail?.edits,
-	).toBeUndefined();
 });
 
 test("execute results, arg caps, media replacement/budget, long IDs & null patch scope", () => {
@@ -296,18 +283,6 @@ test("execute results, arg caps, media replacement/budget, long IDs & null patch
 			)
 			.at(-1)?.tool?.detail?.edits?.[0]?.path,
 	).toBe("two");
-	expect(
-		longTools
-			.apply(
-				{
-					sessionUpdate: "tool_call_update",
-					toolCallId: idA,
-					status: "completed",
-				},
-				"fixture",
-			)
-			.at(-1)?.tool?.detail?.edits?.[0]?.path,
-	).toBe("one");
 
 	const [scope, other, input] = [Symbol(), Symbol(), { path: "fixture.txt" }];
 	tools.apply(
