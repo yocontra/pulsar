@@ -215,6 +215,13 @@ export {
 export type { Caller, Principal } from "./caller.ts";
 export type { RelyingParty } from "./passkeys.ts";
 
+type Obj = Record<string, unknown>;
+type RpcCtx = { claudeChild: Agent | undefined; callerId: string | null };
+type RpcHandler = (s: PulsarService, c: Caller, p: Obj, ctx: RpcCtx) => unknown;
+
+const errMsg = (e: unknown) => (e as Error).message;
+const rec = (v: unknown): Obj => (isRecord(v) ? v : {});
+
 const EXTENSION_TIMEOUT_MS = 3000;
 const ATTACHMENTS_GC_MS = 6 * 60 * 60 * 1000;
 
@@ -251,11 +258,7 @@ export class Interrupts {
 		try {
 			outcome = await this.run(agent);
 		} catch (e) {
-			outcome = {
-				result: "unsupported",
-				via: "error",
-				detail: (e as Error).message,
-			};
+			outcome = { result: "unsupported", via: "error", detail: errMsg(e) };
 		}
 		this.store.audit({
 			principal: principalLabel(principal),
@@ -270,12 +273,10 @@ export class Interrupts {
 	}
 
 	private run(agent: Agent): Promise<InterruptOutcome> {
+		const unsup = (via: string, detail: string) =>
+			Promise.resolve<InterruptOutcome>({ result: "unsupported", via, detail });
 		if (!this.can(agent))
-			return Promise.resolve({
-				result: "unsupported",
-				via: agent.harness,
-				detail: "This session has no supported Stop target",
-			});
+			return unsup(agent.harness, "This session has no supported Stop target");
 		const owner =
 			agent.meta.acpChild === "1" ? agent.meta.subagentOf! : agent.id;
 		const ext = this.sessions.extensionFor(owner);
@@ -313,25 +314,22 @@ export class Interrupts {
 		)
 			return this.registry.claudeTurnStops.request(agent);
 		if (!driver?.interrupt)
-			return Promise.resolve({
-				result: "unsupported",
-				via: driver?.id ?? agent.harness,
-				detail: "this harness cannot be interrupted from outside",
-			});
+			return unsup(
+				driver?.id ?? agent.harness,
+				"this harness cannot be interrupted from outside",
+			);
 		return driver.interrupt(agent);
 	}
 
-	answer(agentId: string, p: Record<string, unknown>) {
+	answer(agentId: string, p: Obj) {
 		const id = String(p.requestId ?? "");
 		const waiting = this.pending.get(id);
 		if (!waiting || waiting.agentId !== agentId) return { ok: false };
 		this.pending.delete(id);
 		const r = p.result;
+		const okRes = r === "interrupted" || r === "not-running" || r === "pending";
 		waiting.resolve({
-			result:
-				r === "interrupted" || r === "not-running" || r === "pending"
-					? r
-					: "unsupported",
+			result: okRes ? r : "unsupported",
 			via: "extension",
 			...(typeof p.detail === "string" ? { detail: p.detail } : {}),
 		});
@@ -1301,48 +1299,41 @@ export class PulsarService {
 		history: SessionHistory,
 		localAgent: (id: string) => Agent | undefined,
 	) {
+		const reg = this.acting.register.bind(this.acting);
 		const hostedWrites = new HostedWrites(this.store, undefined, (p) =>
 			this.hosted.invalidate(p),
 		);
-		this.acting.register("hosted.write", ({ user, params }) =>
-			hostedWrites.run(user.login, params),
-		);
-		this.acting.register("agents.launch", ({ user, params }) =>
-			this.launches.start(user, params),
-		);
-		this.acting.register("attachments.upload", this.attachments.handler);
-		this.acting.register("files.write", async ({ agent, params }) =>
+		reg("hosted.write", (c) => hostedWrites.run(c.user.login, c.params));
+		reg("agents.launch", (c) => this.launches.start(c.user, c.params));
+		reg("attachments.upload", this.attachments.handler);
+		reg("files.write", async ({ agent, params }) =>
 			this.files.write(agent!, fileWriteParams(params)),
 		);
-		this.acting.register("settings.integrations", ({ params }) =>
-			this.saveIntegrations(params),
-		);
+		reg("settings.integrations", (c) => this.saveIntegrations(c.params));
 		for (const [op, prefix, valid, label] of [
 			["lanes.manage", "lanes", APP_LANE_ACTIONS, "lane"],
 			["schedules.manage", "schedules", APP_SCHED_ACTIONS, "schedule"],
 			["workflows.manage", "workflows", null, "workflow"],
 		] as const) {
-			this.acting.register(op, ({ user, params }) => {
-				const p = isRecord(params) ? params : {};
+			reg(op, ({ user, params }) => {
+				const p = rec(params);
 				const action = String(p.action ?? "");
 				if (valid && !valid.has(action))
 					fail("bad_request", `Unknown ${label} action "${action}".`);
 				const method = valid
 					? `${prefix}.${action}`
-					: action === "save"
-						? "workflows.save"
-						: "workflows.run";
+					: `workflows.${action === "save" ? "save" : "run"}`;
 				return handleManageRpc(this, method, appCaller(user), p);
 			});
 		}
-		this.acting.register("hitl.respond", ({ user, params }) =>
-			respondHitlFromApp(this, user, isRecord(params) ? params : {}),
+		reg("hitl.respond", ({ user, params }) =>
+			respondHitlFromApp(this, user, rec(params)),
 		);
-		this.acting.register("secrets.release", async ({ params }) => ({
+		reg("secrets.release", async ({ params }) => ({
 			verified: true,
 			id: String((params as { id?: unknown } | null)?.id ?? ""),
 		}));
-		this.acting.register("settings.guardrails", async ({ params }) => {
+		reg("settings.guardrails", async ({ params }) => {
 			const raw = (params as { rules?: unknown } | null)?.rules;
 			return {
 				rules: this.guardrails.saveAll(
@@ -1350,20 +1341,14 @@ export class PulsarService {
 				),
 			};
 		});
-		this.acting.register("scripts.run", ({ agent: agentId, params }) => {
+		reg("scripts.run", ({ agent: agentId, params }) => {
 			if (!agentId) fail("bad_request", "Agent id is required.");
 			const agent = localAgent(agentId);
 			if (!agent?.cwd) fail("not_found", "Agent workspace folder is unknown.");
-			return this.execRepoScript(
-				agent.cwd,
-				isRecord(params) ? (optStr(params.scriptId) ?? "") : "",
-			);
+			return this.execRepoScript(agent.cwd, optStr(rec(params).scriptId) ?? "");
 		});
-		const agentCtrlActs: Array<
-			[
-				Parameters<Acting["register"]>[0],
-				(p: Record<string, unknown>) => Record<string, unknown>,
-			]
+		const agentActs: Array<
+			[Parameters<Acting["register"]>[0], (p: Obj) => Obj]
 		> = [
 			["agents.fork", (p) => ({ ...p, action: "fork" })],
 			[
@@ -1390,31 +1375,22 @@ export class PulsarService {
 				},
 			],
 		];
-		for (const [op, build] of agentCtrlActs) {
-			this.acting.register(op, ({ user, agent: agentId, params }) => {
-				if (!agentId) fail("bad_request", "Agent id is required.");
+		for (const [op, build] of agentActs) {
+			reg(op, ({ user, agent: id, params }) => {
+				if (!id) fail("bad_request", "Agent id is required.");
 				return this.agentControl.execute(appCaller(user), {
-					...build(isRecord(params) ? params : {}),
-					target: `agent:${agentId}`,
+					...build(rec(params)),
+					target: `agent:${id}`,
 				});
 			});
 		}
-		this.acting.register(
-			"terminal.open",
-			async ({ user, agent: agentId, params }) => {
-				if (!agentId) fail("bad_request", "Agent id is required.");
-				const agent =
-					this.registry.get(agentId) ?? (await history.resolve(agentId));
-				if (!agent) fail("not_found", `no agent ${agentId}`);
-				return {
-					terminal: await this.terminals.open(
-						user,
-						agent,
-						isRecord(params) ? (params as TerminalOpenParams) : {},
-					),
-				};
-			},
-		);
+		reg("terminal.open", async ({ user, agent: id, params }) => {
+			if (!id) fail("bad_request", "Agent id is required.");
+			const agent = this.registry.get(id) ?? (await history.resolve(id));
+			if (!agent) fail("not_found", `no agent ${id}`);
+			const p = isRecord(params) ? (params as TerminalOpenParams) : {};
+			return { terminal: await this.terminals.open(user, agent, p) };
+		});
 	}
 
 	private localOrSaved(id: string, as: Principal, op: Op): Agent {
@@ -1423,12 +1399,11 @@ export class PulsarService {
 		if (!agent) fail("not_found", `no agent ${id}`);
 		return agent;
 	}
-
 	async agentScripts(id: string, as: Principal) {
-		const agent = this.localOrSaved(id, as, "transcript.read");
+		const a = this.localOrSaved(id, as, "transcript.read");
 		return {
-			agentId: agent.id,
-			scripts: agent.cwd ? await detectRepoScripts(agent.cwd) : [],
+			agentId: a.id,
+			scripts: a.cwd ? await detectRepoScripts(a.cwd) : [],
 		};
 	}
 	async launchEnvFiles(cwd: string, as: Principal) {
@@ -1436,18 +1411,12 @@ export class PulsarService {
 		return cwd.trim() ? await detectEnvFiles(cwd.trim()).catch(() => []) : [];
 	}
 	agentCheckpoints(id: string, as: Principal) {
-		const agent = this.localOrSaved(id, as, "checkpoints.list");
-		return {
-			agentId: agent.id,
-			items: this.store.listCheckpoints(agent.id, 30),
-		};
+		const a = this.localOrSaved(id, as, "checkpoints.list");
+		return { agentId: a.id, items: this.store.listCheckpoints(a.id, 30) };
 	}
 	agentCommits(id: string, as: Principal) {
-		const agent = this.localOrSaved(id, as, "git.why");
-		return {
-			agentId: agent.id,
-			items: this.store.listAgentCommits(agent.id, 20),
-		};
+		const a = this.localOrSaved(id, as, "git.why");
+		return { agentId: a.id, items: this.store.listAgentCommits(a.id, 20) };
 	}
 	async gitWhy(sha: string, repoRoot: string | undefined, as: Principal) {
 		authorize(as, "git.why");
@@ -1573,15 +1542,14 @@ export class PulsarService {
 			assertion,
 		)) as { terminal: TerminalSessionInfo };
 		const addr = splitAddress(agentId);
-		if (addr && addr.machineId !== this.machineId)
-			return {
-				terminal: {
-					...res.terminal,
-					id: `${addr.machineId}/${res.terminal.id}`,
-					agentId: `${addr.machineId}/${res.terminal.agentId}`,
-				},
-			};
-		return res;
+		if (!addr || addr.machineId === this.machineId) return res;
+		return {
+			terminal: {
+				...res.terminal,
+				id: `${addr.machineId}/${res.terminal.id}`,
+				agentId: `${addr.machineId}/${res.terminal.agentId}`,
+			},
+		};
 	}
 	async listTerminals(as: Principal) {
 		return await this.terminals.list(this.terminalOwner(as, false));
@@ -1596,9 +1564,9 @@ export class PulsarService {
 	private async terminalAct(
 		as: Principal,
 		fn: (login: string) => Promise<void>,
-	): Promise<{ ok: true }> {
+	) {
 		await fn(this.terminalOwner(as, true));
-		return { ok: true };
+		return { ok: true as const };
 	}
 	writeTerminal(as: Principal, termId: string, data: string) {
 		return this.terminalAct(as, (l) => this.terminals.write(termId, l, data));
@@ -1758,10 +1726,11 @@ export class PulsarService {
 		authorize(as, "hosted");
 		const parsed = hostedDetailParams.safeParse({ provider, id, machine });
 		if (!parsed.success) fail("bad_request", "Invalid hosted task or source");
+		const d = parsed.data;
 		const req = {
-			provider: parsed.data.provider,
-			id: parsed.data.id,
-			machineId: parsed.data.machine ?? this.machineId,
+			provider: d.provider,
+			id: d.id,
+			machineId: d.machine ?? this.machineId,
 		};
 		if (req.machineId === this.machineId) return viewHostedDetail(req);
 		return (
@@ -1928,57 +1897,38 @@ export class PulsarService {
 		this.store.recoverNativeHookReceipts();
 		this.approvals.expireStale();
 		void this.hitl.sweepExpired();
-		this.push.start();
-		this.turns.start();
-		this.queue.start();
-		this.lag.start();
+		for (const s of [this.push, this.turns, this.queue, this.lag]) s.start();
 		const jobs = this.jobs;
-		jobs.every(
-			"native-hooks",
-			2_000,
-			() => this.registry.refreshNativeHooks(),
-			{ runNow: true },
-		);
+		const add = (k: string, ms: number, fn: () => unknown, runNow = false) =>
+			jobs.every(k, ms, fn, runNow ? { runNow: true } : undefined);
+		add("native-hooks", 2_000, () => this.registry.refreshNativeHooks(), true);
 		if (this.scan) {
 			for (const { id, scan } of this.registry.scanners())
-				jobs.every(
+				add(
 					`scan:${id}`,
 					scan.intervalMs,
 					() => this.registry.runScan(id, scan),
-					{ runNow: true },
+					true,
 				);
-		}
-		if (this.serverPrompts) {
-			for (const d of DRIVERS)
-				if (d.serverInteractions) {
-					const si = d.serverInteractions;
-					jobs.every(`interactions:${d.id}`, si.intervalMs, () =>
-						this.serverPrompts?.poll(d.id, si),
-					);
-				}
-		}
-		if (this.scan) {
-			const pollDriver = <T>(
+			const poll = <T>(
 				key: string,
-				harnessId: string,
-				intervalMs: number,
+				hid: string,
+				ms: number,
 				read: (live: Agent[]) => Promise<T[]>,
-				apply: (item: T) => void,
+				apply: (r: T) => void,
 			) =>
-				jobs.every(key, intervalMs, async () => {
+				add(key, ms, async () => {
 					const live = this.registry
 						.all()
 						.filter(
 							(a) =>
-								a.harness === harnessId &&
-								a.meta.acp !== "1" &&
-								a.status !== "gone",
+								a.harness === hid && a.meta.acp !== "1" && a.status !== "gone",
 						);
 					if (live.length) for (const r of await read(live)) apply(r);
 				});
 			for (const d of DRIVERS) {
 				if (d.liveStatus)
-					pollDriver(
+					poll(
 						`status:${d.id}`,
 						d.id,
 						d.liveStatus.intervalMs,
@@ -1986,92 +1936,109 @@ export class PulsarService {
 						(r) => this.registry.applyLiveStatus(r.agent, r.status, r.since),
 					);
 				if (d.names)
-					pollDriver(
-						`names:${d.id}`,
-						d.id,
-						d.names.intervalMs,
-						d.names.read,
-						(r) => this.registry.applyHarnessName(r.agent, r.name, r.source),
+					poll(`names:${d.id}`, d.id, d.names.intervalMs, d.names.read, (r) =>
+						this.registry.applyHarnessName(r.agent, r.name, r.source),
 					);
 			}
 		}
-		jobs.every("sweep", INTERVALS.sweepMs, () => this.registry.sweep());
-		if (this.scan)
-			jobs.every("refresh:activity", INTERVALS.subagentsMs, () =>
-				this.registry.refreshActivity(),
-			);
+		if (this.serverPrompts) {
+			for (const d of DRIVERS) {
+				const si = d.serverInteractions;
+				if (si)
+					add(`interactions:${d.id}`, si.intervalMs, () =>
+						this.serverPrompts?.poll(d.id, si),
+					);
+			}
+		}
 		if (
 			this.usageOpts?.scan ??
 			(this.scan &&
 				process.env.NODE_ENV !== "test" &&
 				process.env.PULSAR_USAGE_SCAN !== "0")
 		) {
-			jobs.every(
+			add(
 				"usage",
 				this.usageOpts?.intervalMs ?? INTERVALS.usageMs,
 				async () => {
 					await this.usage.scanner.scan();
 					await this.warnLimits(false);
 				},
-				{ runNow: true },
+				true,
 			);
-			jobs.every("limits:pool", INTERVALS.limitsPoolMs, () =>
+			add("limits:pool", INTERVALS.limitsPoolMs, () =>
 				this.push.hasSubscriptions() ? this.warnLimits(true) : undefined,
 			);
 		}
-		jobs.every("subagents", INTERVALS.subagentsMs, async () => {
-			if (this.scan) await this.subagents.sweep(this.waiters.childParents());
-			else
-				for (const parent of this.waiters.childParents())
-					await this.subagents.refresh(parent);
-		});
-		jobs.every("delivery", this.deliveries.config.tickMs, () =>
-			this.deliveries.tick(),
-		);
-		jobs.every("refresh:git", INTERVALS.refreshGitMs, () =>
-			this.registry.refreshGit(),
-		);
-		jobs.every("refresh:prs", INTERVALS.refreshPrsMs, () =>
-			this.registry.refreshPrs(),
-		);
-		jobs.every("refresh:models", INTERVALS.refreshModelsMs, async () => {
-			await Promise.all(
-				this.registry
-					.live()
-					.filter((a) => this.ompSessions.has(a))
-					.map((a) => this.verifyOmpSession(a)),
+		const baseJobs: Array<[string, number, () => unknown, boolean?]> = [
+			["sweep", INTERVALS.sweepMs, () => this.registry.sweep()],
+			[
+				"subagents",
+				INTERVALS.subagentsMs,
+				async () => {
+					if (this.scan)
+						await this.subagents.sweep(this.waiters.childParents());
+					else
+						for (const p of this.waiters.childParents())
+							await this.subagents.refresh(p);
+				},
+			],
+			["delivery", this.deliveries.config.tickMs, () => this.deliveries.tick()],
+			["refresh:git", INTERVALS.refreshGitMs, () => this.registry.refreshGit()],
+			["refresh:prs", INTERVALS.refreshPrsMs, () => this.registry.refreshPrs()],
+			[
+				"refresh:models",
+				INTERVALS.refreshModelsMs,
+				async () => {
+					await Promise.all(
+						this.registry
+							.live()
+							.filter((a) => this.ompSessions.has(a))
+							.map((a) => this.verifyOmpSession(a)),
+					);
+					await this.registry.refreshModels();
+				},
+			],
+			["refresh:issues", INTERVALS.refreshPrsMs, () => this.issues.refresh()],
+			[
+				"prune",
+				INTERVALS.pruneMs,
+				() => this.store.prune(Date.now(), LIMITS.messageRetentionMs),
+			],
+			["search:prune", INTERVALS.pruneMs, () => this.messages.prune()],
+		];
+		if (this.scan) {
+			baseJobs.push(
+				[
+					"refresh:activity",
+					INTERVALS.subagentsMs,
+					() => this.registry.refreshActivity(),
+				],
+				[
+					"attachments:gc",
+					ATTACHMENTS_GC_MS,
+					() => this.attachments.gc(),
+					true,
+				],
 			);
-			await this.registry.refreshModels();
-		});
-		jobs.every("refresh:issues", INTERVALS.refreshPrsMs, () =>
-			this.issues.refresh(),
-		);
-		if (this.scan)
-			jobs.every(
-				"attachments:gc",
-				ATTACHMENTS_GC_MS,
-				() => this.attachments.gc(),
-				{ runNow: true },
-			);
-		jobs.every("prune", INTERVALS.pruneMs, () =>
-			this.store.prune(Date.now(), LIMITS.messageRetentionMs),
-		);
+		}
 		if (this.messages.off) this.messages.index.clear();
 		else
-			jobs.every("search:backfill", this.searchBackfillMs, () =>
-				this.messages.backfill(),
-			);
-		jobs.every("search:prune", INTERVALS.pruneMs, () => this.messages.prune());
+			baseJobs.push([
+				"search:backfill",
+				this.searchBackfillMs,
+				() => this.messages.backfill(),
+			]);
 		if (this.scan || (this.schedulerIntervalMs ?? 0) > 0) {
-			jobs.every(
+			baseJobs.push([
 				"schedules:tick",
 				this.schedulerIntervalMs ?? 5000,
 				async () => {
 					await this.schedules.tick();
 					this.lanes.reclaimExpired();
 				},
-			);
+			]);
 		}
+		for (const [k, ms, fn, runNow] of baseJobs) add(k, ms, fn, runNow);
 		if (!this.fixedMachine) {
 			this.refreshMachine();
 			this.timers.push(
@@ -2100,20 +2067,23 @@ export class PulsarService {
 		this.registry.onSessionClosed = undefined;
 		for (const t of this.timers) clearInterval(t);
 		this.timers = [];
-		this.jobs.stop();
-		this.lag.stop();
 		this.registry.closed = true;
 		this.registry.clearHeld();
 		this.waiters.close();
 		this.transcripts.close();
 		this.launches.stopFollowing();
-		this.serverPrompts?.stop();
-		this.presence.stop();
-		this.approvals.stop();
-		this.push.stop();
-		this.turns.stop();
-		this.queue.stop();
-		this.hitl.stop();
+		for (const s of [
+			this.jobs,
+			this.lag,
+			this.serverPrompts,
+			this.presence,
+			this.approvals,
+			this.push,
+			this.turns,
+			this.queue,
+			this.hitl,
+		])
+			s?.stop();
 		void this.terminals.stop();
 	}
 
@@ -2703,22 +2673,11 @@ const HOOK_METHODS = new Set([
 	"claude.subagent.confirm",
 ]);
 
-type RpcCtx = { claudeChild: Agent | undefined; callerId: string | null };
-type RpcHandler = (
-	s: PulsarService,
-	caller: Caller,
-	p: Record<string, unknown>,
-	ctx: RpcCtx,
-) => unknown | Promise<unknown>;
-
 const RPC_HANDLERS: Record<string, RpcHandler> = {
 	status: (s, _c, _p, { callerId }) => {
 		const { registry } = s;
-		if (
-			callerId &&
-			registry.get(callerId) &&
-			registry.sharedActor(registry.get(callerId)!)
-		)
+		const me = callerId ? registry.get(callerId) : undefined;
+		if (me && registry.sharedActor(me))
 			return {
 				version: VERSION,
 				protocol: PROTOCOL_VERSION,
@@ -2758,6 +2717,10 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 		const hasRoom = ["title", "goal", "kind", "members", "pinned", "wake"].some(
 			(k) => p[k] !== undefined,
 		);
+		const kind =
+			p.kind === "room" || p.kind === "swarm" || p.kind === "committee"
+				? p.kind
+				: undefined;
 		return s.mailbox.send(claudeChild ?? s.registry.sender(caller), {
 			to: String(p.to ?? ""),
 			body: String(p.body ?? ""),
@@ -2772,12 +2735,7 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 						room: defined({
 							title: optStr(p.title),
 							goal: optNullableStr(p.goal),
-							kind:
-								p.kind === "room" ||
-								p.kind === "swarm" ||
-								p.kind === "committee"
-									? p.kind
-									: undefined,
+							kind,
 							members: optStrs(p.members),
 							pinned: optBool(p.pinned),
 							wake: p.wake === true ? true : undefined,
@@ -2795,14 +2753,11 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 		),
 	inbox: (s, caller, p, { claudeChild }) => {
 		const sender = claudeChild ?? s.registry.sender(caller);
-		if (typeof p.target === "string" && p.target.trim()) {
-			const rawTarget = p.target.trim();
-			const addr = parseAddress(rawTarget);
+		const raw = typeof p.target === "string" ? p.target.trim() : "";
+		if (raw) {
+			const addr = parseAddress(raw);
 			if (addr.kind !== "room")
-				fail(
-					"bad_request",
-					`inbox target expects room:<slug>, got "${rawTarget}".`,
-				);
+				fail("bad_request", `inbox target expects room:<slug>, got "${raw}".`);
 			const detail = s.rooms.get(addr.slug, {
 				sinceSeq:
 					typeof p.sinceSeq === "number" ? Math.trunc(p.sinceSeq) : undefined,
@@ -3053,31 +3008,28 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 			await acpInteractionChild(s, caller, p.childSessionId),
 		),
 	}),
-	"passkeys.list": (s, caller) => ({
-		passkeys: s.approvals.listPasskeys(caller.principal),
+	"passkeys.list": (s, c) => ({
+		passkeys: s.approvals.listPasskeys(c.principal),
 	}),
-	"pool.list": (s, caller) => s.poolAdmin.list(caller.principal),
-	"pool.change": (s, caller, p) =>
+	"pool.list": (s, c) => s.poolAdmin.list(c.principal),
+	"pool.change": (s, c, p) =>
 		s.poolAdmin.change(
-			caller,
+			c,
 			String(p.verb ?? "") as PoolVerb,
 			String(p.target ?? ""),
 			Number(p.pid) || undefined,
 		),
-	"passkeys.remove": async (s, caller, p) => ({
+	"passkeys.remove": async (s, c, p) => ({
 		removed: await s.removePasskey(
-			caller,
+			c,
 			String(p.id ?? ""),
 			Number(p.pid) || undefined,
 		),
 	}),
-	"presence.word": (s, caller, p) =>
-		s.presence.word(caller, String(p.ticket ?? ""), String(p.word ?? "")),
-	stop: (s, caller, p) =>
-		s.stopAgent(
-			caller.principal,
-			parseAgentAddr(String(p.agent ?? ""), "stop"),
-		),
+	"presence.word": (s, c, p) =>
+		s.presence.word(c, String(p.ticket ?? ""), String(p.word ?? "")),
+	stop: (s, c, p) =>
+		s.stopAgent(c.principal, parseAgentAddr(String(p.agent ?? ""), "stop")),
 	"agent.yolo": (s, caller, p) => {
 		if (caller.principal.kind === "agent")
 			fail("forbidden", "agents cannot toggle YOLO auto-approve");
@@ -3098,38 +3050,34 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 			fail("bad_request", "enabled must be a boolean");
 		return s.approvals.setYolo(id, p.enabled, caller.principal);
 	},
-	lookup: (s, caller, p) =>
+	lookup: (s, c, p) =>
 		s.askPool(
 			{
 				question: String(p.question ?? ""),
 				...defined({ selector: optStr(p.selector) }),
 			},
-			caller.principal,
+			c.principal,
 		),
-	wake_result: (s, caller, p) => s.router.wakeResult(caller, p),
-	interrupt_result: (s, caller, p) =>
-		s.interrupts.answer(s.registry.self(caller).id, p),
-	control_result: (s, caller, p) => {
-		const me = s.registry.self(caller);
-		return caller === s.sessions.extensionFor(me.id)
+	wake_result: (s, c, p) => s.router.wakeResult(c, p),
+	interrupt_result: (s, c, p) => s.interrupts.answer(s.registry.self(c).id, p),
+	control_result: (s, c, p) => {
+		const me = s.registry.self(c);
+		return c === s.sessions.extensionFor(me.id)
 			? s.controls.answer(me.id, p)
 			: { ok: false };
 	},
-	manage_agent: (s, caller, p) => s.agentControl.execute(caller, p),
+	manage_agent: (s, c, p) => s.agentControl.execute(c, p),
 };
 
 const str = (v: unknown, max: number): string | null =>
 	typeof v === "string" && v.length > 0 ? v.slice(0, max) : null;
 
-function interactionRequest(p: Record<string, unknown>): InteractionRequest {
+function interactionRequest(p: Obj): InteractionRequest {
 	const ref = str(p.ref, 64);
 	const kind = KINDS.find((k) => k === p.kind);
 	const tool = str(p.tool, 200) ?? (kind ? `ui.${kind}` : null);
 	const prompt = kind === "permission" ? null : cleanPrompt(p.prompt);
-	const input =
-		p.input && typeof p.input === "object" && !Array.isArray(p.input)
-			? (p.input as Record<string, unknown>)
-			: {};
+	const input = rec(p.input);
 	if (
 		!ref ||
 		!kind ||
@@ -3156,35 +3104,26 @@ function interactionRequest(p: Record<string, unknown>): InteractionRequest {
 	};
 }
 
-function approvalRequest(p: Record<string, unknown>): ApprovalRequest {
+function approvalRequest(p: Obj): ApprovalRequest {
 	const sessionId = str(p.sessionId, 200);
 	const tool = str(p.tool, 200);
 	const input = p.input;
-	if (
-		!sessionId ||
-		!tool ||
-		!input ||
-		typeof input !== "object" ||
-		Array.isArray(input)
-	)
+	if (!sessionId || !tool || !isRecord(input))
 		fail(
 			"bad_request",
 			"approval.request needs sessionId, tool and an input object",
 		);
+	const hs = Number(p.hookTimeoutS);
+	const em = Number(p.elapsedMs);
 	return {
 		sessionId,
 		promptId: str(p.promptId, 200),
 		tool,
-		input: input as Record<string, unknown>,
+		input,
 		suggestions: Array.isArray(p.suggestions) ? p.suggestions.slice(0, 20) : [],
 		cwd: str(p.cwd, 4096),
 		transcriptPath: str(p.transcriptPath, 4096),
-		hookTimeoutS:
-			Number.isInteger(p.hookTimeoutS) && Number(p.hookTimeoutS) > 0
-				? Number(p.hookTimeoutS)
-				: null,
-		...(Number.isFinite(p.elapsedMs) && Number(p.elapsedMs) > 0
-			? { elapsedMs: Number(p.elapsedMs) }
-			: {}),
+		hookTimeoutS: Number.isInteger(hs) && hs > 0 ? hs : null,
+		...(Number.isFinite(em) && em > 0 ? { elapsedMs: em } : {}),
 	};
 }

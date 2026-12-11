@@ -131,18 +131,27 @@ function parseChild(key: string, chunk: string, state: ParseState) {
 			);
 		} else if (e.type === "tool.result" && callId) {
 			const r = obj(e.result);
+			const isErr = typeof r?.isError === "boolean" ? r.isError : undefined;
 			out.push(
 				...resultEvents(
 					state,
 					{ id: `result:${callId}`, ts },
 					callId,
 					contentText(r?.output),
-					typeof r?.isError === "boolean" ? r.isError : undefined,
+					isErr,
 				),
 			);
 		}
 	}
 	return out;
+}
+
+async function verifiedWire(directory: string, canonical: string, key: string) {
+	const file = join(directory, "agents", key, "wire.jsonl");
+	return (await realpath(file).catch(() => null)) ===
+		join(canonical, "agents", key, "wire.jsonl")
+		? file
+		: null;
 }
 
 async function nativeChildren(agent: Agent, onlyKey?: string) {
@@ -159,34 +168,26 @@ async function nativeChildren(agent: Agent, onlyKey?: string) {
 		).filter((key): key is string => !!key),
 	);
 	for (const parentKey of parentKeys) {
-		const parentJournal = join(directory, "agents", parentKey, "wire.jsonl");
-		if (
-			(await realpath(parentJournal).catch(() => null)) !==
-			join(canonical, "agents", parentKey, "wire.jsonl")
-		)
-			continue;
-		for (const event of jsonLines(await tailAsync(parentJournal))) {
+		const parentJournal = await verifiedWire(directory, canonical, parentKey);
+		if (!parentJournal) continue;
+		for (const ev of jsonLines(await tailAsync(parentJournal))) {
 			if (
-				event.type === "subagent.spawned" &&
-				typeof event.subagentId === "string" &&
-				event.parentAgentId === parentKey &&
-				parentKey === roster.get(event.subagentId)?.parentAgentId
+				ev.type === "subagent.spawned" &&
+				typeof ev.subagentId === "string" &&
+				ev.parentAgentId === parentKey &&
+				parentKey === roster.get(ev.subagentId)?.parentAgentId
 			) {
-				starts.set(event.subagentId, event);
-				const title = kimiTaskTitle(event.description);
-				if (title && !titles.has(event.subagentId))
-					titles.set(event.subagentId, title);
+				starts.set(ev.subagentId, ev);
+				const title = kimiTaskTitle(ev.description);
+				if (title && !titles.has(ev.subagentId))
+					titles.set(ev.subagentId, title);
 			}
 		}
 	}
 	for (const [key, child] of roster) {
 		if (onlyKey && key !== onlyKey) continue;
-		const file = join(directory, "agents", key, "wire.jsonl");
-		if (
-			(await realpath(file).catch(() => null)) !==
-			join(canonical, "agents", key, "wire.jsonl")
-		)
-			continue;
+		const file = await verifiedWire(directory, canonical, key);
+		if (!file) continue;
 		const info = await lstat(file).catch(() => null);
 		if (!info?.isFile()) continue;
 		const tail = jsonLines(await tailAsync(file)).filter(

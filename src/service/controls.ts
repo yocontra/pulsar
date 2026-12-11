@@ -206,6 +206,11 @@ const ctrl = (
 	...defined({ detail, mode }),
 });
 
+const blocked = (via: string, msg: string) => ctrl("blocked", via, msg);
+const unsup = (via: string, msg: string) => ctrl("unsupported", via, msg);
+const failCtrl = (via: string, msg: string, mode?: string) =>
+	ctrl("failed", via, msg, mode);
+
 const PERMISSIVE = new Set(["bypassPermissions", "auto", "dontAsk"]);
 const MAX_PRESSES = 6;
 const SETTLE_MS = 1500;
@@ -421,10 +426,10 @@ export class Controls {
 	}
 
 	async commands(agentId: string, as?: Principal): Promise<CommandCatalog> {
-		const address = splitAddress(agentId);
-		const localAddress = address && address.machineId === this.d.machineId?.();
-		const id = localAddress ? address.localId : agentId;
-		if (address && !localAddress && this.remote)
+		const addr = splitAddress(agentId);
+		const localAddr = addr && addr.machineId === this.d.machineId?.();
+		const id = localAddr ? addr.localId : agentId;
+		if (addr && !localAddr && this.remote)
 			return this.remote.commands(agentId, as);
 		const agent = isLocalSubagentId(id)
 			? await this.d.commandChild?.(id)
@@ -433,30 +438,19 @@ export class Controls {
 		if (isFolderGuess(agent))
 			return this.catalog(agent, [], false, false, FOLDER_GUESS);
 		if (agent.meta.acp === "1" || agent.meta.acpChildCommands === "1") {
-			const response = await this.askExtension(agent, { kind: "commands" });
-			const commands = Array.isArray(response?.commands)
-				? (response.commands as CommandEntry[])
+			const res = await this.askExtension(agent, { kind: "commands" });
+			const cmds = Array.isArray(res?.commands)
+				? (res.commands as CommandEntry[])
 				: [];
-			const runnable =
-				response?.result === "ok" &&
-				response.runnable === true &&
-				commands.length > 0;
-			return this.catalog(
-				agent,
-				commands,
-				runnable,
-				false,
-				response
-					? String(
-							response.detail ?? "The session has no advertised ACP commands.",
-						)
-					: NO_EXTENSION,
-				agentId,
-			);
+			const run =
+				res?.result === "ok" && res.runnable === true && cmds.length > 0;
+			const why = res
+				? String(res.detail ?? "The session has no advertised ACP commands.")
+				: NO_EXTENSION;
+			return this.catalog(agent, cmds, run, false, why, agentId);
 		}
 		if (agent.harness === "opencode" && agent.meta.subagentOf) {
-			const exact = await this.opencodeSession(agent);
-			if (!exact)
+			if (!(await this.opencodeSession(agent)))
 				return this.catalog(
 					agent,
 					[],
@@ -464,122 +458,107 @@ export class Controls {
 					false,
 					"OpenCode did not confirm this child session.",
 				);
-			const catalog = await this.catalogs.list(agent);
-			const entries = catalog.commands;
-			if (!catalog.openCodeActions?.has("status"))
-				entries.push({
+			const cat = await this.catalogs.list(agent);
+			if (!cat.openCodeActions?.has("status"))
+				cat.commands.push({
 					name: "status",
 					source: "builtin",
 					description: "Show this child session’s OpenCode service status",
 				});
-			return this.catalog(agent, entries, entries.length > 0);
+			return this.catalog(agent, cat.commands, cat.commands.length > 0);
 		}
-		const commands = await this.catalogs.list(agent);
+		const cat = await this.catalogs.list(agent);
 		if (agent.status === "gone")
 			return this.catalog(
 				agent,
-				commands.commands,
+				cat.commands,
 				false,
 				false,
 				"The agent is gone.",
 			);
+		const anyRun = (e: CommandEntry[]) => e.some((x) => !x.terminalOnly);
 		if (
 			(agent.harness === "claude" || agent.harness === "codex") &&
 			!(await this.ports.pane(agent))
 		) {
-			const skills = await nativeSkillNames(agent, commands, this.ports.codex);
-			const entries = commands.commands.map((entry) =>
-				entry.skill && !entry.terminalOnly && skills.has(entry.name)
-					? entry
-					: { ...entry, terminalOnly: true },
+			const skills = await nativeSkillNames(agent, cat, this.ports.codex);
+			const entries = cat.commands.map((e) =>
+				e.skill && !e.terminalOnly && skills.has(e.name)
+					? e
+					: { ...e, terminalOnly: true },
 			);
 			return this.catalog(
 				agent,
 				entries,
-				entries.some((entry) => !entry.terminalOnly),
-				commands.stale,
+				anyRun(entries),
+				cat.stale,
 				NOT_IN_TMUX,
 			);
 		}
 		if (agent.harness === "antigravity") {
 			const pane = await this.ports.pane(agent);
-			return this.catalog(
+			const entries = await antigravityControlEntries(
 				agent,
-				await antigravityControlEntries(
-					agent,
-					commands.commands,
-					!!pane,
-					this.d.hasAntigravityHook?.(agent),
-				),
-				true,
-				commands.stale,
+				cat.commands,
+				!!pane,
+				this.d.hasAntigravityHook?.(agent),
 			);
+			return this.catalog(agent, entries, true, cat.stale);
 		}
 		if (agent.harness === "pi" || agent.harness === "omp") {
 			const pane = !agent.meta.subagentOf && (await this.ports.pane(agent));
-			const extension = this.d.sessions.extensionFor(agent.id);
-			const entries = commands.commands.map((entry) => {
-				if (pane) {
-					if (entry.skill && entry.terminalOnly && entry.source !== "builtin")
-						return { ...entry, terminalOnly: false };
-					return entry;
-				}
+			const ext = this.d.sessions.extensionFor(agent.id);
+			const entries = cat.commands.map((e) => {
+				if (pane)
+					return e.skill && e.terminalOnly && e.source !== "builtin"
+						? { ...e, terminalOnly: false }
+						: e;
 				if (
-					extension &&
-					entry.source !== "builtin" &&
-					(agent.harness === "pi" ||
-						entry.skill ||
-						entry.argumentChoices?.length)
+					ext &&
+					e.source !== "builtin" &&
+					(agent.harness === "pi" || e.skill || e.argumentChoices?.length)
 				)
-					return entry;
-				return { ...entry, terminalOnly: true };
+					return e;
+				return { ...e, terminalOnly: true };
 			});
-			return this.catalog(
-				agent,
-				entries,
-				entries.some((entry) => !entry.terminalOnly),
-				commands.stale,
-				extension && !commands.extensionCatalogAvailable
+			const why =
+				ext && !cat.extensionCatalogAvailable
 					? "The connected extension did not provide this session’s commands or skills."
-					: NOT_IN_TMUX,
-			);
+					: NOT_IN_TMUX;
+			return this.catalog(agent, entries, anyRun(entries), cat.stale, why);
 		}
 		if (
 			agent.harness === "opencode" &&
 			agent.sessionId &&
 			!(await this.ports.pane(agent))
 		) {
-			const actions = commands.openCodeActions;
-			const nativeStatus =
-				!actions?.has("status") && !!(await this.opencodeSession(agent));
-			const entries = commands.commands.map((entry) => {
-				if (actions?.has(entry.name)) return entry;
-				if (
-					nativeStatus &&
-					entry.name === "status" &&
-					entry.source === "builtin"
-				)
+			const acts = cat.openCodeActions;
+			const hasStatus =
+				!acts?.has("status") && !!(await this.opencodeSession(agent));
+			const entries = cat.commands.map((e) => {
+				if (acts?.has(e.name)) return e;
+				if (hasStatus && e.name === "status" && e.source === "builtin")
 					return {
-						name: entry.name,
-						source: entry.source,
+						name: e.name,
+						source: e.source,
 						description: "Show the session’s OpenCode service status",
 					};
-				return { ...entry, terminalOnly: true };
+				return { ...e, terminalOnly: true };
 			});
 			return this.catalog(
 				agent,
 				entries,
-				entries.some((entry) => !entry.terminalOnly),
-				commands.stale,
+				anyRun(entries),
+				cat.stale,
 				NOT_IN_TMUX,
 			);
 		}
 		const how = await this.commandPath(agent);
 		return this.catalog(
 			agent,
-			commands.commands,
+			cat.commands,
 			how.ok,
-			commands.stale,
+			cat.stale,
 			how.ok ? undefined : how.reason,
 		);
 	}
@@ -589,8 +568,11 @@ export class Controls {
 	): Promise<{ ok: true } | { ok: false; reason: string }> {
 		if (agent.status === "gone")
 			return { ok: false, reason: "The agent is gone." };
-		if (agent.harness === "antigravity" && agent.sessionId) return { ok: true };
-		if (agent.harness === "opencode" && agent.sessionId) return { ok: true };
+		if (
+			(agent.harness === "antigravity" || agent.harness === "opencode") &&
+			agent.sessionId
+		)
+			return { ok: true };
 		if (!SCREENS.has(agent.harness))
 			return {
 				ok: false,
@@ -611,27 +593,21 @@ export class Controls {
 		if (isFolderGuess(agent))
 			return this.modeState(agent, [], null, false, false, FOLDER_GUESS);
 		if (agent.meta.acp === "1") {
-			const response = await this.askExtension(agent, { kind: "mode.get" });
-			const modes = Array.isArray(response?.modes)
-				? (response.modes as ModeOption[])
-				: [];
-			const current = validAcpModeId(response?.mode) ? response.mode : null;
-			const canSwitch =
-				response?.result === "ok" &&
-				response.canSwitch === true &&
-				modes.length > 0;
+			const r = await this.askExtension(agent, { kind: "mode.get" });
+			const modes = Array.isArray(r?.modes) ? (r.modes as ModeOption[]) : [];
+			const cur = validAcpModeId(r?.mode) ? r.mode : null;
+			const ok = r?.result === "ok";
+			const why = String(
+				r?.detail ??
+					(r ? "The session has no advertised ACP modes." : NO_EXTENSION),
+			);
 			return this.modeState(
 				agent,
 				modes,
-				current,
-				current !== null && response?.result === "ok",
-				canSwitch,
-				String(
-					response?.detail ??
-						(response
-							? "The session has no advertised ACP modes."
-							: NO_EXTENSION),
-				),
+				cur,
+				cur !== null && ok,
+				ok && r.canSwitch === true && modes.length > 0,
+				why,
 			);
 		}
 		const modes = MODES[agent.harness] ?? [];
@@ -645,7 +621,6 @@ export class Controls {
 				"This harness has no modes Pulsar can switch.",
 			);
 		const logged = () => this.ports.recordedMode(agent).catch(() => null);
-
 		if (agent.harness === "omp") {
 			if (!this.d.sessions.extensionFor(agent.id))
 				return this.modeState(agent, modes, null, false, false, NO_EXTENSION);
@@ -662,58 +637,50 @@ export class Controls {
 							},
 						]
 					: modes;
-			const reported = r?.result === "ok" && mode !== null;
-			const canSwitch =
-				reported && r.canSwitch !== false && agent.status !== "busy";
-			return this.modeState(
-				agent,
-				choices,
-				mode,
-				reported,
-				canSwitch,
-				String(
-					r?.detail ??
-						(reported && agent.status === "busy"
-							? "Switch modes when the session is idle."
-							: "The connected extension did not report this session’s mode."),
-				),
+			const rep = r?.result === "ok" && mode !== null;
+			const can = rep && r.canSwitch !== false && agent.status !== "busy";
+			const why = String(
+				r?.detail ??
+					(rep && agent.status === "busy"
+						? "Switch modes when the session is idle."
+						: "The connected extension did not report this session’s mode."),
 			);
+			return this.modeState(agent, choices, mode, rep, can, why);
 		}
-
 		const pane = await this.ports.pane(agent);
 		const s = pane ? await this.screen(pane, agent.harness) : null;
 		if (agent.harness === "antigravity") {
-			const current = s?.recognized
-				? s.mode
-				: await recordedAntigravityMode(agent);
-			const canSwitch =
+			const cur = s?.recognized ? s.mode : await recordedAntigravityMode(agent);
+			const can =
 				!!s?.recognized &&
 				!!s.mode &&
 				!s.busy &&
 				agent.status !== "busy" &&
 				s.input === "empty";
+			const opts =
+				cur === "auto" ? [...modes, { id: "auto", label: "Auto" }] : modes;
+			const why = pane
+				? "Switch modes at an idle, empty Antigravity prompt."
+				: NOT_IN_TMUX;
 			return this.modeState(
 				agent,
-				current === "auto" ? [...modes, { id: "auto", label: "Auto" }] : modes,
-				current,
+				opts,
+				cur,
 				!!s?.recognized && !!s.mode,
-				canSwitch,
-				pane
-					? "Switch modes at an idle, empty Antigravity prompt."
-					: NOT_IN_TMUX,
+				can,
+				why,
 			);
 		}
 		const busyCodex = agent.harness === "codex" && agent.status === "busy";
 		if (s?.recognized && s.mode) {
-			const reason =
+			const why =
 				s.input === "draft"
 					? "Someone has unsent text in the agent's terminal."
 					: busyCodex
 						? "Codex runs a turn; switch when it is idle."
 						: undefined;
-			return this.modeState(agent, modes, s.mode, true, !reason, reason);
+			return this.modeState(agent, modes, s.mode, true, !why, why);
 		}
-
 		if (
 			!pane &&
 			agent.harness === "codex" &&
@@ -728,35 +695,27 @@ export class Controls {
 				!busyCodex,
 				"Codex runs a turn; switch when it is idle.",
 			);
-
 		if (!pane && agent.harness === "opencode" && agent.sessionId) {
 			const r = await this.ports.opencode(
 				"GET",
 				`/api/session/${encodeURIComponent(agent.sessionId)}`,
 			);
-			const current = r.ok ? opencodeAgentOf(r.body) : null;
+			const cur = r.ok ? opencodeAgentOf(r.body) : null;
 			if (r.ok)
 				return this.modeState(
 					agent,
 					modes,
-					current,
-					current !== null,
+					cur,
+					cur !== null,
 					true,
 					undefined,
 					"Switching may not update the terminal view.",
 				);
 		}
-
-		return this.modeState(
-			agent,
-			modes,
-			await logged(),
-			false,
-			false,
-			pane
-				? "The terminal shows a dialog or menu; switch when it is back at the prompt."
-				: NOT_IN_TMUX,
-		);
+		const why = pane
+			? "The terminal shows a dialog or menu; switch when it is back at the prompt."
+			: NOT_IN_TMUX;
+		return this.modeState(agent, modes, await logged(), false, false, why);
 	}
 
 	async setMode(agent: Agent, target: string): Promise<ControlResult> {
@@ -767,8 +726,7 @@ export class Controls {
 		agent: Agent,
 		target: string,
 	): Promise<Omit<ControlResult, "agentId">> {
-		if (isFolderGuess(agent))
-			return ctrl("unsupported", "opencode", FOLDER_GUESS);
+		if (isFolderGuess(agent)) return unsup("opencode", FOLDER_GUESS);
 		if (agent.meta.acp === "1")
 			return this.acpAction(agent, { kind: "mode.set", mode: target }, "mode");
 		const modes = MODES[agent.harness] ?? [];
@@ -780,18 +738,15 @@ export class Controls {
 		if (
 			!(agent.harness === "omp" && target === "vibe") &&
 			!modes.some((m) => m.id === target)
-		)
-			return ctrl(
-				"unsupported",
-				agent.harness,
-				modes.length
-					? `${agent.harness} has no mode ${target}`
-					: "This harness has no modes Pulsar can switch.",
-			);
-
+		) {
+			const msg = modes.length
+				? `${agent.harness} has no mode ${target}`
+				: "This harness has no modes Pulsar can switch.";
+			return unsup(agent.harness, msg);
+		}
 		if (agent.harness === "omp") {
 			if (!this.d.sessions.extensionFor(agent.id))
-				return ctrl("unsupported", "extension", NO_EXTENSION);
+				return unsup("extension", NO_EXTENSION);
 			if (agent.status === "busy")
 				return ctrl(
 					"busy",
@@ -804,7 +759,6 @@ export class Controls {
 			});
 			return extensionOutcome(r, "mode");
 		}
-
 		if (agent.harness === "codex") {
 			if (agent.status === "busy")
 				return ctrl(
@@ -819,15 +773,14 @@ export class Controls {
 			)
 				return this.codexSet(agent, target);
 		}
-
-		if (agent.harness === "opencode" && agent.sessionId) {
-			const pane = await this.ports.pane(agent);
-			if (!pane) return this.opencodeSet(agent, target);
-		}
-
+		if (
+			agent.harness === "opencode" &&
+			agent.sessionId &&
+			!(await this.ports.pane(agent))
+		)
+			return this.opencodeSet(agent, target);
 		const pane = await this.ports.pane(agent);
-		if (!pane || !SCREENS.has(agent.harness))
-			return ctrl("unsupported", "tmux", NOT_IN_TMUX);
+		if (!pane || !SCREENS.has(agent.harness)) return unsup("tmux", NOT_IN_TMUX);
 		return agent.harness === "antigravity"
 			? withAntigravityPane(agent.id, () => this.cycle(agent, pane, target))
 			: this.cycle(agent, pane, target);
@@ -841,8 +794,7 @@ export class Controls {
 		const via = "tmux";
 		const first = await this.screen(pane, agent.harness);
 		if (!first?.recognized || !first.mode)
-			return ctrl(
-				"blocked",
+			return blocked(
 				via,
 				"The terminal shows a dialog or menu, not the prompt.",
 			);
@@ -882,25 +834,19 @@ export class Controls {
 					now.busy ||
 					now.input !== "empty"
 				)
-					return ctrl(
-						"blocked",
-						via,
-						"The Antigravity session or prompt changed.",
-					);
+					return blocked(via, "The Antigravity session or prompt changed.");
 			}
 			const sent = await this.ports.keys(
 				pane,
 				["BTab"],
 				agent.harness === "antigravity" ? (agent.pid ?? undefined) : undefined,
 			);
-			if (!sent.ok) return ctrl("failed", via, sent.error);
+			if (!sent.ok) return failCtrl(via, sent.error);
 			const now = await this.until(pane, agent.harness, (s) => s.mode !== mode);
 			if (!now?.recognized || !now.mode)
-				return ctrl(
-					"blocked",
+				return blocked(
 					via,
 					`The terminal stopped showing the prompt (last seen in ${mode}).`,
-					mode,
 				);
 			if (now.mode === mode)
 				return ctrl(
@@ -919,7 +865,7 @@ export class Controls {
 					mode,
 				);
 		}
-		return ctrl("failed", via, `Did not reach ${target}.`, mode);
+		return failCtrl(via, `Did not reach ${target}.`, mode);
 	}
 
 	private async until(
@@ -1033,29 +979,25 @@ export class Controls {
 	): Promise<Omit<ControlResult, "agentId">> {
 		const cmd = parseCommand(line);
 		if (!cmd)
-			return ctrl(
-				"failed",
+			return failCtrl(
 				"pulsar",
 				"A command is one line: / and a name, then its arguments.",
 			);
-
-		if (isFolderGuess(agent))
-			return ctrl("unsupported", "opencode", FOLDER_GUESS);
+		if (isFolderGuess(agent)) return unsup("opencode", FOLDER_GUESS);
 		if (agent.meta.acp === "1" || agent.meta.acpChildCommands === "1")
 			return this.acpAction(agent, { kind: "command", line }, "command");
-
 		if (agent.harness === "antigravity" && agent.sessionId) {
 			const { commands } = await this.catalogs.list(agent);
-			if (commands.some((c) => c.name === cmd.name && c.terminalOnly)) {
-				const pane = await this.ports.pane(agent);
-				if (pane) {
-					const receipt = await submitAntigravityCommand(agent, line);
-					return ctrl(
-						receipt.ok ? "ok" : receipt.uncertain ? "failed" : "blocked",
-						receipt.via,
-						receipt.detail,
-					);
-				}
+			if (
+				commands.some((c) => c.name === cmd.name && c.terminalOnly) &&
+				(await this.ports.pane(agent))
+			) {
+				const r = await submitAntigravityCommand(agent, line);
+				return ctrl(
+					r.ok ? "ok" : r.uncertain ? "failed" : "blocked",
+					r.via,
+					r.detail,
+				);
 			}
 			return runAntigravityCommand(
 				agent,
@@ -1066,7 +1008,6 @@ export class Controls {
 				this.d.hasAntigravityHook,
 			);
 		}
-
 		if (agent.harness === "pi" || agent.harness === "omp") {
 			if (!agent.meta.subagentOf && agent.status === "busy")
 				return ctrl(
@@ -1094,38 +1035,30 @@ export class Controls {
 					entry.source !== "builtin" &&
 					(agent.harness === "pi" ||
 						(!pane && entry.skill && !entry.terminalOnly))
-				) {
+				)
 					return extensionOutcome(
 						await this.askExtension(agent, { kind: "command", line }),
 						"command",
 					);
-				}
 			}
 			if (agent.meta.subagentOf)
-				return ctrl(
-					"unsupported",
+				return unsup(
 					"extension",
 					"The child session does not offer this command.",
 				);
-			return pane
-				? this.type(agent, pane, line)
-				: ctrl("unsupported", "tmux", NOT_IN_TMUX);
+			return pane ? this.type(agent, pane, line) : unsup("tmux", NOT_IN_TMUX);
 		}
-
 		if (agent.harness === "opencode" && agent.sessionId) {
 			const api = await this.opencodeCommand(agent, cmd);
 			if (api) return api;
-			if (agent.meta.subagentOf) {
-				if (cmd.name === "status" && !cmd.args)
-					return this.opencodeStatus(agent);
-				return ctrl(
-					"unsupported",
-					"opencode-api",
-					"OpenCode does not offer this child command.",
-				);
-			}
+			if (agent.meta.subagentOf)
+				return cmd.name === "status" && !cmd.args
+					? this.opencodeStatus(agent)
+					: unsup(
+							"opencode-api",
+							"OpenCode does not offer this child command.",
+						);
 		}
-
 		const pane = SCREENS.has(agent.harness)
 			? await this.ports.pane(agent)
 			: null;
@@ -1150,18 +1083,18 @@ export class Controls {
 					this.d.invokeSkill,
 					user,
 				);
-			return ctrl("unsupported", "tmux", NOT_IN_TMUX);
+			return unsup("tmux", NOT_IN_TMUX);
 		}
 		let typed = line;
 		if (agent.harness === "codex") {
-			const list = await this.catalogs.list(agent);
-			const entry = list.commands.find((c) => c.name === cmd.name);
+			const entry = (await this.catalogs.list(agent)).commands.find(
+				(c) => c.name === cmd.name,
+			);
 			if (entry?.skill) typed = `$${cmd.name}${cmd.args ? ` ${cmd.args}` : ""}`;
 		}
-
 		if (!pane) {
 			const how = await this.commandPath(agent);
-			return ctrl("unsupported", "tmux", how.ok ? NOT_IN_TMUX : how.reason);
+			return unsup("tmux", how.ok ? NOT_IN_TMUX : how.reason);
 		}
 		return this.type(agent, pane, typed);
 	}
@@ -1174,8 +1107,7 @@ export class Controls {
 		const via = "tmux";
 		const s = await this.screen(pane, agent.harness);
 		if (!s?.recognized)
-			return ctrl(
-				"blocked",
+			return blocked(
 				via,
 				"The terminal shows a dialog or menu, not the prompt.",
 			);
@@ -1188,7 +1120,7 @@ export class Controls {
 				"Someone has unsent text in the agent's terminal.",
 			);
 		const sent = await this.ports.text(pane, line);
-		if (!sent.ok) return ctrl("failed", via, sent.error);
+		if (!sent.ok) return failCtrl(via, sent.error);
 		const flat = (t: string) => stripAnsi(t).replace(/\s+/g, "");
 		const want = flat(line).slice(0, 80);
 		let shown: Screen | null = null;
@@ -1204,14 +1136,13 @@ export class Controls {
 		}
 		if (!shown?.recognized || shown.input !== "draft") {
 			await this.ports.keys(pane, Array(line.length).fill("BSpace"));
-			return ctrl(
-				"failed",
+			return failCtrl(
 				via,
 				"The typed command did not show in the terminal; Enter was not pressed and the text was taken back.",
 			);
 		}
 		const enter = await this.ports.keys(pane, ["Enter"]);
-		return enter.ok ? ctrl("ok", via) : ctrl("failed", via, enter.error);
+		return enter.ok ? ctrl("ok", via) : failCtrl(via, enter.error);
 	}
 
 	private async opencodeSession(agent: Agent) {
