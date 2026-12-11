@@ -90,6 +90,7 @@ import {
 	mockModes,
 	mockRun,
 	mockSetMode,
+	mockSetYolo,
 	ranCommands,
 } from "./controls.ts";
 import {
@@ -2183,6 +2184,26 @@ for (const ep of ["mode", "command"] as const) {
 		return c.json(ep === "mode" ? mockSetMode(a!, value) : mockRun(a!, value));
 	});
 }
+
+app.post("/agents/:id/yolo", async (c) => {
+	const raw = c.req.param("id");
+	const a = agentOr404(splitAddress(raw)?.localId ?? raw);
+	const body = await jsonBody(c.req.raw);
+	if (!body || typeof body !== "object" || Array.isArray(body))
+		throw badRequest("the body must be an object");
+	const { enabled, assertion } = body as Record<string, unknown>;
+	if (typeof enabled !== "boolean")
+		throw badRequest("enabled must be a boolean");
+	if (enabled)
+		await requireActing(
+			c.req.raw,
+			"agents.yolo",
+			{ agent: raw },
+			{ enabled },
+			assertion,
+		);
+	return c.json(mockSetYolo(a, enabled));
+});
 
 app.get("/agents/:id/issue", (c) => {
 	const raw = c.req.param("id");

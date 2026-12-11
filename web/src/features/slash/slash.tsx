@@ -45,6 +45,7 @@ import {
 	noteRecent,
 	recentFor,
 	switchMode,
+	toggleYolo,
 } from "./data.ts";
 import "./slash.css";
 
@@ -449,6 +450,7 @@ function useModes(agent: AgentRow | null) {
 	const status = agent?.status;
 	const supported = agent?.capabilities?.modes;
 	const revision = agent?.capabilities?.controlsRevision;
+	const yolo = agent?.yolo;
 	const [m, setM] = useState<AgentModes | null>(null);
 	const [tick, setTick] = useState(0);
 	useEffect(() => {
@@ -461,7 +463,7 @@ function useModes(agent: AgentRow | null) {
 		return () => {
 			live = false;
 		};
-	}, [agentId, status, supported, revision, tick]);
+	}, [agentId, status, supported, revision, yolo, tick]);
 	return {
 		m: m?.agentId === agentId ? m : null,
 		refresh: () => setTick((t) => t + 1),
@@ -490,27 +492,31 @@ function ModeChipImpl(p: ComposerSlotProps) {
 			document.removeEventListener("keydown", esc);
 		};
 	}, [menu]);
-	if (!agent || !m || (!m.modes.length && !m.current)) return null;
+	if (!agent || !m || (!m.modes.length && !m.current && !m.canYolo && !m.yolo))
+		return null;
+	const yolo = Boolean(m.yolo ?? agent.yolo);
 	const current = m.modes.find((x) => x.id === m.current);
-	const label = current?.label ?? m.current ?? "Mode";
-	const title = [
-		m.current
-			? `Mode: ${label}${m.live ? "" : " (last seen)"}`
-			: "Mode unknown",
-		m.canSwitch ? m.note : m.reason,
-	]
-		.filter(Boolean)
-		.join(" · ");
+	const baseLabel = current?.label ?? m.current ?? "Mode";
+	const label = yolo ? (m.current ? `YOLO · ${baseLabel}` : "YOLO") : baseLabel;
+	const title =
+		[
+			yolo ? "YOLO auto-approve ON" : null,
+			m.current ? `Mode: ${baseLabel}${m.live ? "" : " (last seen)"}` : null,
+			m.canSwitch ? m.note : m.reason,
+		]
+			.filter(Boolean)
+			.join(" · ") || "Mode";
 	const chip = (
 		<button
 			type="button"
-			className={`mode-chip${m.live ? "" : " is-stale"}${m.current === "plan" ? " is-plan" : ""}`}
+			className={`mode-chip${m.live || !m.modes.length ? "" : " is-stale"}${m.current === "plan" ? " is-plan" : ""}${yolo ? " is-yolo" : ""}`}
 			aria-haspopup="menu"
 			aria-expanded={menu}
 			aria-label={title}
 			title={title}
 			disabled={busy}
 			data-testid="mode-chip"
+			data-yolo={yolo ? "true" : undefined}
 			onClick={() => {
 				if (p.compact) void chooseMode(agent).then(refresh);
 				else {
@@ -540,10 +546,12 @@ function ModeChipImpl(p: ComposerSlotProps) {
 						aria-label="Mode"
 						data-testid="mode-menu"
 					>
-						{!m.canSwitch && (
+						{m.modes.length > 0 && !m.canSwitch && (
 							<p className="slash-empty slash-warn">{m.reason}</p>
 						)}
-						{m.canSwitch && m.note && <p className="slash-empty">{m.note}</p>}
+						{m.modes.length > 0 && m.canSwitch && m.note && (
+							<p className="slash-empty">{m.note}</p>
+						)}
 						{m.modes.map((x) => (
 							<button
 								key={x.id}
@@ -567,6 +575,37 @@ function ModeChipImpl(p: ComposerSlotProps) {
 								{x.hint && <span className="mode-hint">{x.hint}</span>}
 							</button>
 						))}
+						{(m.canYolo || yolo) && (
+							<>
+								{m.modes.length > 0 && (
+									<div className="mode-sep" role="separator" />
+								)}
+								<button
+									type="button"
+									role="menuitemcheckbox"
+									aria-checked={yolo}
+									className="mode-item mode-item-yolo"
+									data-testid="mode-yolo-toggle"
+									onClick={async () => {
+										setMenu(false);
+										setBusy(true);
+										await toggleYolo(agent, !yolo);
+										setBusy(false);
+										refresh();
+									}}
+								>
+									<span className="mode-check">
+										{yolo && <CheckIcon aria-hidden="true" />}
+									</span>
+									<span className="mode-label">YOLO (Auto-approve)</span>
+									<span className="mode-hint">
+										{yolo
+											? "Auto-approving tool permissions · click to turn off"
+											: "Auto-approve all tool permissions (guardrails still apply)"}
+									</span>
+								</button>
+							</>
+						)}
 					</div>,
 				)}
 		</div>

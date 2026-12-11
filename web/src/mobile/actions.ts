@@ -193,8 +193,12 @@ export function agentButtons(a: AgentRow, inRepo: boolean): AgentButton[] {
 					},
 				]
 			: []),
-		// Plan mode and the like (features/slash), where the harness has modes.
-		...(MODE_HARNESSES.has(a.harness) && !a.id.includes("/sub:")
+		// Plan mode, YOLO, and the like (features/slash).
+		...(!a.id.includes("/sub:") &&
+		(MODE_HARNESSES.has(a.harness) ||
+			a.capabilities?.modes ||
+			a.capabilities?.approvals ||
+			a.yolo)
 			? [
 					{
 						kind: "mode" as const,

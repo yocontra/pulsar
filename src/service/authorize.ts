@@ -86,6 +86,7 @@ export const OPS = [
 	/** Integrated PTY terminal I/O (`terminal.io`) and CLI `pulsar attach` metadata (`agent.attach_info`). */
 	"terminal.io",
 	"agent.attach_info",
+	"agent.yolo",
 	/** Multi-agent bus rooms, Swarm Boards, committees, and read-only advisors. */
 	"rooms.list",
 	"rooms.get",
@@ -158,8 +159,9 @@ export const ACTING_OPS = [
 	"queue.promote",
 	/** Integrations settings (optional LLM commit/PR helper + Linear/Jira tokens). */
 	"settings.integrations",
-	/** Switch an agent's mode (src/service/controls.ts). */
+	/** Switch an agent's mode or toggle runtime YOLO auto-approve (src/service/controls.ts). */
 	"agents.mode",
+	"agents.yolo",
 	"agents.plan",
 	/** Run a slash command in an agent's session: typed into its terminal, or its harness's API. */
 	"agents.command",
@@ -427,6 +429,11 @@ export function authorize(principal: Principal, op: Op, target?: string) {
 				throw new RpcError(
 					"forbidden",
 					"agents cannot run arbitrary scripts directly over RPC",
+				);
+			if (op === "agent.yolo")
+				throw new RpcError(
+					"forbidden",
+					"agents cannot toggle YOLO auto-approve",
 				);
 			if (PASSKEY_OPS.has(op))
 				throw new RpcError(
