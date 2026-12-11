@@ -289,7 +289,13 @@ describe("push & PR", () => {
 		expect(await errMsg(createPr(d, {}))).toContain("not logged in");
 
 		const gitOnly = tmpFolder();
-		symlinkSync(Bun.which("git")!, join(gitOnly, "git"));
+		const git = Bun.which("git")!;
+		if (process.platform === "win32") {
+			// Git for Windows resolves its installation relative to its executable.
+			writeFileSync(join(gitOnly, "git.cmd"), `@"${git}" %*\r\n`);
+		} else {
+			symlinkSync(git, join(gitOnly, "git"));
+		}
 		process.env.PATH = gitOnly;
 		try {
 			forgetPr(root);

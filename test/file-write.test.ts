@@ -67,6 +67,7 @@ describe("Files.write and HTTP /files/write", () => {
 		])
 			expect(() => fileWriteParams(bad)).toThrow(RpcError);
 
+		const initialMode = statSync(join(repo, "app.ts")).mode & 0o777;
 		const initial = await files.read(agentId, "app.ts");
 		const nextText = "export const v = 2;\n";
 		const w = (
@@ -85,7 +86,12 @@ describe("Files.write and HTTP /files/write", () => {
 			statSync(join(repo, "app.ts")).mode & 0o777,
 			await rpcCode(w("export const v = 3;\n", "0".repeat(64))),
 			(await w("export const v = 3;\n", "0".repeat(64), { force: true })).hash,
-		]).toEqual([nextText, 0o640, "conflict", sha("export const v = 3;\n")]);
+		]).toEqual([
+			nextText,
+			initialMode,
+			"conflict",
+			sha("export const v = 3;\n"),
+		]);
 
 		for (const [path, content, code] of [
 			[".git/config", "bad", "forbidden"],

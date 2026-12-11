@@ -305,6 +305,9 @@ export async function serveStatic(
 		hasVariants: variants.size > 0,
 		variants: new Map([[enc ?? "identity", variant]]),
 	};
-	cacheSet(cacheKey, entry);
+	// Windows can retain all stat fields across same-size rewrites. Read mutable
+	// files again so their content hash and response body stay in sync.
+	if (entry.immutable || process.platform !== "win32")
+		cacheSet(cacheKey, entry);
 	return respondStatic(entry, enc, variant, req.ifNoneMatch);
 }

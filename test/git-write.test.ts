@@ -175,10 +175,11 @@ describe("git-write worktree, serialization & safe env", () => {
 			argv.includes("-o BatchMode=yes"),
 		]).toEqual([true, true]);
 
+		writeFileSync(join(repo, "worktree-marker"), "selected repo");
 		const gh = script(
 			dir,
 			"gh",
-			`echo "cwd=$(pwd) prompt=$GH_PROMPT_DISABLED args=$*"`,
+			`echo "cwd=$(cat worktree-marker) prompt=$GH_PROMPT_DISABLED args=$*"`,
 		);
 		const path = process.env.PATH;
 		process.env.PATH = `${dir}${delimiter}${path}`;
@@ -186,7 +187,7 @@ describe("git-write worktree, serialization & safe env", () => {
 			expect(await runGh(repo, ["pr", "view"], { mode: "read" })).toMatchObject(
 				{
 					ok: true,
-					stdout: `cwd=${realpathSync.native(repo)} prompt=1 args=pr view\n`,
+					stdout: "cwd=selected repo prompt=1 args=pr view\n",
 				},
 			);
 		} finally {

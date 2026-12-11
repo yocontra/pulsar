@@ -257,6 +257,11 @@ html.k-material
 	z-index: 30000;
 }
 
+/* Keep toasts clear of controls while a mobile sheet owns input. */
+body:has(.p-actions-layer, .prove-backdrop.mobile) .p-toast-overlay {
+	visibility: hidden;
+}
+
 /* ------------------------------------------------------------ top bar
    The header covers content that scrolls behind the safe area and toolbar. */
 html.ios ion-header.p-bar {

@@ -150,7 +150,7 @@ test.describe("ios gestures", () => {
 			.toBeGreaterThan(0);
 	});
 
-	test("swipe actions: Pin leads", async ({ page }) => {
+	test("swipe right to pin an agent", async ({ page }) => {
 		await page.setViewportSize({ width: 375, height: 812 });
 		await home(page);
 		await node(page, "m:studio/p:apparish").locator("ion-item").tap();
@@ -172,9 +172,12 @@ test.describe("ios gestures", () => {
 		await expect(
 			page.locator(".p-section h2", { hasText: "Pinned" }),
 		).toBeVisible();
+	});
 
-		await page.evaluate(() => localStorage.clear());
-		await home(page);
+	test("session swipes preserve the page and browser history restores it", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 375, height: 812 });
 		await openSession(page);
 		await page.getByRole("radio", { name: "Send now" }).tap();
 		await expect(page.locator("ion-nav")).toHaveJSProperty(

@@ -44,7 +44,9 @@ describe("cleanup regression guards", () => {
 		const target = join(dir, "secret.json");
 		await writeFileAtomic(target, '{"secret":"ok"}\n', { mode: 0o600 });
 		expect(readFileSync(target, "utf8")).toBe('{"secret":"ok"}\n');
-		expect(statSync(target).mode & 0o777).toBe(0o600);
+		expect(statSync(target).mode & 0o777).toBe(
+			process.platform === "win32" ? 0o666 : 0o600,
+		);
 		expect(readdirSync(dir)).toEqual(["secret.json"]);
 	});
 

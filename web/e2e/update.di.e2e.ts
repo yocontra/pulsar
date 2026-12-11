@@ -1,7 +1,9 @@
 import type { Page } from "@playwright/test";
-import { serve, stageBuild } from "./builds.ts";
+import { resetBuild, serve, stageBuild } from "./builds.ts";
 import { expect, test } from "./fixtures.ts";
 import { isPhone, mockPost, openComposer } from "./helpers.ts";
+
+test.afterEach(resetBuild);
 
 const ownBuild = (page: Page) =>
 	page

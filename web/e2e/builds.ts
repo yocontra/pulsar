@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { APIRequestContext } from "@playwright/test";
-import { expect, test } from "./fixtures.ts";
+import { expect } from "./fixtures.ts";
 import { mockPost } from "./helpers.ts";
 
 export const DIST = resolve(import.meta.dirname, "../../dist/web");
@@ -36,11 +36,11 @@ export async function serve(
 }
 
 const staged: string[] = [];
-test.afterEach(async ({ request }) => {
+export async function resetBuild({ request }: { request: APIRequestContext }) {
 	await serve(request);
 	for (const dir of staged.splice(0))
 		rmSync(dir, { recursive: true, force: true });
-});
+}
 
 export function stageBuild(opts: { legacySw?: boolean } = {}) {
 	const root = mkdtempSync(join(tmpdir(), "pulsar-build-"));

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { dirname } from "node:path";
+import { ensureDir, isPipe, socketPathFor } from "../src/paths.ts";
 import { connectPulsar, PulsarClient } from "../src/sdk.ts";
 import { SocketTransport } from "../src/transport/socket.ts";
 import { registration, until } from "./helpers.ts";
@@ -8,21 +8,18 @@ import { createHttpRig, createServiceRig } from "./http-harness.ts";
 
 describe("pulsar/client SDK", () => {
 	const cleanups: Array<() => Promise<void> | void> = [];
-	const dirs: string[] = [];
 	afterEach(async () => {
 		for (const fn of cleanups.splice(0).reverse()) await fn();
-		for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 	});
 
 	test("RPC mode exercises agents, rooms, lanes, and guardrails", async () => {
-		const sockDir = mkdtempSync(join("/tmp", "psdk-"));
-		dirs.push(sockDir);
 		const rig = createServiceRig({
 			prefix: "sdk-rpc",
 			tempDir: true,
 			machine: "sdk-box",
 		});
-		const sockPath = join(sockDir, "d.sock");
+		const sockPath = socketPathFor(rig.dir!);
+		if (!isPipe(sockPath)) await ensureDir(dirname(sockPath));
 		const sock = new SocketTransport(rig.service, sockPath);
 		await sock.listen();
 		cleanups.push(async () => {
