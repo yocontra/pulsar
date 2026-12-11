@@ -69,6 +69,48 @@ export async function runningClient(): Promise<DaemonClient | null> {
 	return client;
 }
 
+export const STR = { type: "string" } as const;
+export const BOOL = { type: "boolean" } as const;
+
+export function outJson(raw: unknown, json: boolean | undefined, text: string) {
+	console.log(json ? JSON.stringify(raw, null, 2) : text);
+}
+
+export async function runCliSub<
+	const T extends Record<
+		string,
+		{ readonly type: "string" | "boolean"; readonly short?: string }
+	>,
+>(
+	args: string[],
+	opts: T,
+	usage: string,
+	fn: (ctx: {
+		client: DaemonClient;
+		fmt: Awaited<ReturnType<typeof loadFormat>>;
+		values: {
+			[K in keyof T]?: T[K]["type"] extends "string" ? string : boolean;
+		};
+		positionals: string[];
+		sub: string;
+		print: (raw: unknown, text: string) => void;
+	}) => Promise<void>,
+) {
+	const { values, positionals } = cliParse(args, {
+		...opts,
+		json: BOOL,
+		help: { type: "boolean", short: "h" },
+	});
+	if (values.help) return console.log(usage);
+	const sub = positionals[0] ?? "list";
+	await withOperatorClient(async (client) => {
+		const fmt = await loadFormat();
+		const print = (raw: unknown, text: string) =>
+			outJson(raw, values.json as boolean | undefined, text);
+		await fn({ client, fmt, values: values as never, positionals, sub, print });
+	});
+}
+
 export function fail(message: string): never {
 	process.stderr.write(`${errStyle.err("pulsar:")} ${message}\n`);
 	process.exit(1);

@@ -1,66 +1,45 @@
-import {
-	cliParse,
-	defined,
-	fail,
-	loadFormat,
-	style,
-	withOperatorClient,
-} from "./shared.ts";
+import type { WorkflowInfo, WorkflowRunInfo } from "../http/wire.ts";
+import { defined, fail, runCliSub, STR, style } from "./shared.ts";
 
-export async function runWorkflowCommand(rest: string[]) {
-	const { values, positionals } = cliParse(rest, {
-		args: { type: "string" },
-		json: { type: "boolean" },
-		help: { type: "boolean", short: "h" },
-	});
-	const sub = positionals[0] ?? "list";
-	if (values.help) {
-		console.log(
-			'usage: pulsar workflow list | run <name> [--args \'{"key":"val"}\'] | runs [name]',
-		);
-		return;
-	}
-	await withOperatorClient(async (client) => {
-		const fmt = await loadFormat();
-		if (sub === "list") {
-			const [list, runs] = await Promise.all([
-				client.call<{ items: import("../http/wire.ts").WorkflowInfo[] }>(
-					"workflows.list",
-					{},
-				),
-				client.call<{ items: import("../http/wire.ts").WorkflowRunInfo[] }>(
+const USAGE =
+	'usage: pulsar workflow list | run <name> [--args \'{"key":"val"}\'] | runs [name]';
+
+export const runWorkflowCommand = (rest: string[]) =>
+	runCliSub(
+		rest,
+		{ args: STR },
+		USAGE,
+		async ({ client, fmt, values: v, positionals: pos, sub, print }) => {
+			if (sub === "list") {
+				const [list, runs] = await Promise.all([
+					client.call<{ items: WorkflowInfo[] }>("workflows.list", {}),
+					client.call<{ items: WorkflowRunInfo[] }>("workflows.runs", {
+						limit: 10,
+					}),
+				]);
+				return print(
+					{ workflows: list.items, runs: runs.items },
+					fmt.workflowsText(list.items, runs.items, style),
+				);
+			}
+			if (sub === "run") {
+				const args = v.args
+					? (JSON.parse(v.args) as Record<string, unknown>)
+					: {};
+				const r = await client.call<{ run: WorkflowRunInfo }>("workflows.run", {
+					name: pos[1],
+					args,
+				});
+				const txt = `${r.run.name} (${r.run.id}) -> ${r.run.status} (exit ${r.run.exitCode ?? "?"})\n${r.run.stdout}${r.run.stderr}`;
+				return print(r.run, txt);
+			}
+			if (sub === "runs") {
+				const r = await client.call<{ items: WorkflowRunInfo[] }>(
 					"workflows.runs",
-					{ limit: 10 },
-				),
-			]);
-			console.log(
-				values.json
-					? JSON.stringify({ workflows: list.items, runs: runs.items }, null, 2)
-					: fmt.workflowsText(list.items, runs.items, style),
-			);
-		} else if (sub === "run") {
-			const parsedArgs = values.args
-				? (JSON.parse(values.args) as Record<string, unknown>)
-				: {};
-			const r = await client.call<{
-				run: import("../http/wire.ts").WorkflowRunInfo;
-			}>("workflows.run", { name: positionals[1], args: parsedArgs });
-			console.log(
-				values.json
-					? JSON.stringify(r.run, null, 2)
-					: `${r.run.name} (${r.run.id}) -> ${r.run.status} (exit ${r.run.exitCode ?? "?"})\n${r.run.stdout}${r.run.stderr}`,
-			);
-		} else if (sub === "runs") {
-			const r = await client.call<{
-				items: import("../http/wire.ts").WorkflowRunInfo[];
-			}>("workflows.runs", defined({ name: positionals[1] }));
-			console.log(
-				values.json
-					? JSON.stringify(r.items, null, 2)
-					: fmt.workflowsText([], r.items, style),
-			);
-		} else {
+					defined({ name: pos[1] }),
+				);
+				return print(r.items, fmt.workflowsText([], r.items, style));
+			}
 			fail(`unknown workflow subcommand "${sub}"`);
-		}
-	});
-}
+		},
+	);

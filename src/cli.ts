@@ -2,7 +2,14 @@
 import { agentAddr, parseWaitTarget, selectAddr } from "./address.ts";
 import type { DaemonClient } from "./client.ts";
 import type { WaitAnswer } from "./format.ts";
-import type { AskResponse, StopResult } from "./http/wire.ts";
+import type {
+	AskResponse,
+	CommandRule,
+	CommitAttribution,
+	FleetStatus,
+	ForgeIssueItem,
+	StopResult,
+} from "./http/wire.ts";
 import { neutralizeHumanTag } from "./human-tag.ts";
 import { INSPECT_FILES_TIMEOUT_MS } from "./inspect-views.ts";
 import { callConfirmed } from "./presence/cli.ts";
@@ -16,8 +23,7 @@ import type {
 import { MAX_BLOCK_SECONDS, PROTOCOL_VERSION } from "./types.ts";
 import { VERSION } from "./version.ts";
 
-const STR = { type: "string" } as const;
-const BOOL = { type: "boolean" } as const;
+type Sent = { message: Message; receipts: Receipt[] };
 const HELP_OPT = { help: { type: "boolean", short: "h" } } as const;
 const SEND_FLAGS = {
 	priority: { type: "string", short: "p" },
@@ -100,12 +106,15 @@ import { runLaneCommand } from "./cli/lanes.ts";
 import { runRoomCommand, runRoomsCommand } from "./cli/rooms.ts";
 import { runScheduleCommand } from "./cli/schedules.ts";
 import {
+	BOOL,
 	cliParse,
 	defined,
 	fail,
 	loadFormat,
 	operatorClient,
+	outJson,
 	runningClient,
+	STR,
 	sayHello,
 	style,
 	withOperatorClient,
@@ -241,15 +250,84 @@ async function runAcps(rest: string[]) {
 	});
 }
 
+async function waitForReply(
+	client: DaemonClient,
+	msgId: string,
+	receipts: Receipt[],
+	timeout: number,
+	fallback: string,
+	extraNote = "",
+) {
+	const { terminalReplyText } = await loadFormat();
+	const got = await client.call<WaitAnswer>(
+		"wait",
+		{ for: `reply:${msgId}`, timeoutSeconds: timeout },
+		(timeout + 10) * 1000,
+	);
+	if (got.event === "reply" && got.message) {
+		const hdr = `${style.heading(`Reply from ${got.message.from.name}`)}${style.dim(":")}`;
+		return console.log(`${hdr}\n${got.message.body}${extraNote}`);
+	}
+	console.log(
+		got.event === "timeout"
+			? fallback
+			: (terminalReplyText(msgId, got, receipts, style) ??
+					`${style.id(msgId)}${style.dim(":")} ${style.status(got.event)}`),
+	);
+}
+
+const DELEGATE: Record<string, (rest: string[]) => Promise<void> | void> = {
+	help: () => console.log(formatHelp(HELP)),
+	"--help": () => console.log(formatHelp(HELP)),
+	"-h": () => console.log(formatHelp(HELP)),
+	version: () => console.log(VERSION),
+	"--version": () => console.log(VERSION),
+	"-v": () => console.log(VERSION),
+	acp: runAcps,
+	rooms: runRoomsCommand,
+	room: runRoomCommand,
+	lane: runLaneCommand,
+	schedule: runScheduleCommand,
+	workflow: runWorkflowCommand,
+	attach: runAttachCommand,
+	hosted: async (r) => {
+		process.exitCode = await (await import("./hosted/cli.ts")).hostedCommand(r);
+	},
+	hook: async (r) => (await import("./hook.ts")).runHook(r[0], r.slice(1)),
+	passkeys: async (r) => {
+		process.exitCode = await withOperatorClient((c) => passkeysCommand(c, r));
+	},
+	worker: async (r) => {
+		if (r.length !== 1 || r[0] !== "native-wake" || !process.send)
+			throw new Error("This worker requires a Pulsar session connection.");
+		await (await import("./native-wake.ts")).runNativeWakeWorker();
+	},
+	mcp: async () => (await import("./mcp.ts")).runMcp(),
+	daemon: async (r) => {
+		const { values } = cliParse(r, { service: BOOL }, false, false);
+		await (await import("./run-daemon.ts")).runDaemon({
+			service: values.service === true,
+		});
+	},
+	setup: async (r) => {
+		process.exitCode = await (await import("./setup/index.ts")).runSetup(r);
+	},
+	doctor: async (r) => {
+		const { values } = cliParse(r, { mesh: BOOL, json: BOOL }, false);
+		const { runDoctor } = await import("./setup/doctor.ts");
+		process.exitCode = await runDoctor({
+			meshOnly: values.mesh === true,
+			json: values.json === true,
+		});
+	},
+};
+
 async function main(argv: string[]) {
 	const [command, ...rest] = argv;
+	if (!command) return console.log(formatHelp(HELP));
+	const direct = DELEGATE[command];
+	if (direct) return await direct(rest);
 	switch (command) {
-		case undefined:
-		case "help":
-		case "--help":
-		case "-h":
-			console.log(formatHelp(HELP));
-			return;
 		case "agent-send": {
 			if (rest.length !== 3)
 				fail(
@@ -264,54 +342,8 @@ async function main(argv: string[]) {
 			if (rest.length !== 1 && (rest.length !== 3 || rest[1] !== "--after"))
 				fail(`usage: pulsar ${command} <ticket> [--after <cursor>]`);
 			const { stageKapRead } = await import("./harnesses/kimi-kap-send-cli.ts");
-			console.log(
-				await stageKapRead(
-					rest[0]!,
-					command === "agent-list" ? "list" : "inbox",
-					rest[2],
-				),
-			);
-			return;
-		}
-		case "hosted": {
-			const { hostedCommand } = await import("./hosted/cli.ts");
-			process.exitCode = await hostedCommand(rest);
-			return;
-		}
-		case "acp":
-			await runAcps(rest);
-			return;
-		case "--version":
-		case "-v":
-		case "version":
-			console.log(VERSION);
-			return;
-		case "hook": {
-			const { runHook } = await import("./hook.ts");
-			await runHook(rest[0], rest.slice(1));
-			return;
-		}
-		case "passkeys":
-			process.exitCode = await withOperatorClient((c) =>
-				passkeysCommand(c, rest),
-			);
-			return;
-		case "worker": {
-			if (rest.length !== 1 || rest[0] !== "native-wake" || !process.send)
-				throw new Error("This worker requires a Pulsar session connection.");
-			const { runNativeWakeWorker } = await import("./native-wake.ts");
-			await runNativeWakeWorker();
-			return;
-		}
-		case "mcp": {
-			const { runMcp } = await import("./mcp.ts");
-			await runMcp();
-			return;
-		}
-		case "daemon": {
-			const { values } = cliParse(rest, { service: BOOL }, false, false);
-			const { runDaemon } = await import("./run-daemon.ts");
-			await runDaemon({ service: values.service === true });
+			const kind = command === "agent-list" ? "list" : "inbox";
+			console.log(await stageKapRead(rest[0]!, kind, rest[2]));
 			return;
 		}
 		case "ls":
@@ -321,16 +353,16 @@ async function main(argv: string[]) {
 				all: BOOL,
 				verbose: { type: "boolean", short: "v" },
 			});
-			const selector = positionals.join(" ").trim() || "select:*";
+			const sel = positionals.join(" ").trim() || "select:*";
 			const agents = await callOp<PublicAgent[]>("list", {
-				selector,
+				selector: sel,
 				includeGone: values.all,
 			});
 			const { agentsTable } = await import("./cli-format.ts");
-			console.log(
-				values.json
-					? JSON.stringify(agents, null, 2)
-					: agentsTable(agents, selector, style, values.verbose),
+			outJson(
+				agents,
+				values.json,
+				agentsTable(agents, sel, style, values.verbose),
 			);
 			return;
 		}
@@ -371,38 +403,23 @@ async function main(argv: string[]) {
 			if (!Number.isInteger(timeout) || timeout < 1 || timeout > 1800)
 				fail("--timeout is whole seconds, 1 to 1800");
 			await withOperatorClient(async (client) => {
-				const r = await client.call<{ message: Message; receipts: Receipt[] }>(
-					"send",
-					{
-						to,
-						body: words.join(" "),
-						priority: values.priority ?? (awaitReply ? "urgent" : "normal"),
-						expectReply: awaitReply || (values["expect-reply"] ?? false),
-					},
-				);
-				const { terminalReplyText } = await loadFormat();
+				const r = await client.call<Sent>("send", {
+					to,
+					body: words.join(" "),
+					priority: values.priority ?? (awaitReply ? "urgent" : "normal"),
+					expectReply: awaitReply || (values["expect-reply"] ?? false),
+				});
 				const { sentText } = await import("./cli-format.ts");
 				console.log(
 					sentText("Sent", r.message.id, r.receipts, style, values.verbose),
 				);
 				if (!awaitReply) return;
-				const got = await client.call<WaitAnswer>(
-					"wait",
-					{ for: `reply:${r.message.id}`, timeoutSeconds: timeout },
-					(timeout + 10) * 1000,
+				const fb = style.inlineCode(
+					style.dim(
+						`No reply within ${timeout}s; replies land in \`pulsar inbox\`.`,
+					),
 				);
-				console.log(
-					got.event === "reply" && got.message
-						? `${style.heading(`Reply from ${got.message.from.name}`)}${style.dim(":")}\n${got.message.body}`
-						: got.event === "timeout"
-							? style.inlineCode(
-									style.dim(
-										`No reply within ${timeout}s; replies land in \`pulsar inbox\`.`,
-									),
-								)
-							: (terminalReplyText(r.message.id, got, r.receipts, style) ??
-								`${style.id(r.message.id)}${style.dim(":")} ${style.status(got.event)}`),
-				);
+				await waitForReply(client, r.message.id, r.receipts, timeout, fb);
 			});
 			return;
 		}
@@ -421,10 +438,10 @@ async function main(argv: string[]) {
 			const [messageId, ...words] = rest;
 			if (!messageId || words.length === 0)
 				fail("usage: pulsar reply <message-id> <message...>");
-			const r = await callOp<{ message: Message; receipts: Receipt[] }>(
-				"reply",
-				{ messageId, body: words.join(" ") },
-			);
+			const r = await callOp<Sent>("reply", {
+				messageId,
+				body: words.join(" "),
+			});
 			const { sentText } = await import("./cli-format.ts");
 			console.log(sentText("Replied", r.message.id, r.receipts, style));
 			return;
@@ -508,14 +525,11 @@ async function main(argv: string[]) {
 					question,
 					...defined({ selector: values.selector }),
 				});
-				const { askText, terminalReplyText } = await loadFormat();
+				const { askText } = await loadFormat();
 				console.log(askText(r, style));
 				if (!values.direct || !r.matches.length) return;
 				const ids = r.matches.slice(0, 5).map((m) => m.agent.id);
-				const sent = await client.call<{
-					message: Message;
-					receipts: Receipt[];
-				}>("send", {
+				const sent = await client.call<Sent>("send", {
 					to: selectAddr(`id=${ids.join("|")}`),
 					body: question,
 					priority: "normal",
@@ -524,16 +538,14 @@ async function main(argv: string[]) {
 				console.log(
 					`\n${style.dim(`Asked ${ids.length} agent(s) (${sent.message.id}); waiting up to 120s…`)}`,
 				);
-				const got = await client.call<WaitAnswer>(
-					"wait",
-					{ for: `reply:${sent.message.id}`, timeoutSeconds: 120 },
-					130_000,
-				);
-				console.log(
-					got.event === "reply" && got.message
-						? `${style.heading(`Reply from ${got.message.from.name}`)}${style.dim(":")}\n${got.message.body}\n${style.dim("(others land in `pulsar inbox`)")}`
-						: (terminalReplyText(sent.message.id, got, sent.receipts, style) ??
-								style.dim("No reply yet; replies land in `pulsar inbox`.")),
+				const fb = style.dim("No reply yet; replies land in `pulsar inbox`.");
+				await waitForReply(
+					client,
+					sent.message.id,
+					sent.receipts,
+					120,
+					fb,
+					`\n${style.dim("(others land in `pulsar inbox`)")}`,
 				);
 			});
 			return;
@@ -617,10 +629,11 @@ async function main(argv: string[]) {
 				const { handoffArgv } = await import("./handoff-argv.ts");
 				const argv = handoffArgv(to, r.text);
 				if (!argv) {
-					const sent = await client.call<{
-						message: Message;
-						receipts: Receipt[];
-					}>("send", { to, body: r.text, priority: "normal" });
+					const sent = await client.call<Sent>("send", {
+						to,
+						body: r.text,
+						priority: "normal",
+					});
 					const { sentText } = await import("./cli-format.ts");
 					console.log(
 						sentText("Sent the handoff", sent.message.id, sent.receipts, style),
@@ -845,26 +858,12 @@ async function main(argv: string[]) {
 			}
 			return;
 		}
-		case "doctor": {
-			const { values } = cliParse(rest, { mesh: BOOL, json: BOOL }, false);
-			const { runDoctor } = await import("./setup/doctor.ts");
-			process.exitCode = await runDoctor({
-				meshOnly: values.mesh === true,
-				json: values.json === true,
-			});
-			return;
-		}
-		case "setup": {
-			const { runSetup } = await import("./setup/index.ts");
-			process.exitCode = await runSetup(rest);
-			return;
-		}
 		case "wake": {
 			if (!process.env.ANTIGRAVITY_LS_ADDRESS) return;
 			try {
-				await withOperatorClient(async () => {
-					console.log("Registered Antigravity wake.");
-				});
+				await withOperatorClient(async () =>
+					console.log("Registered Antigravity wake."),
+				);
 			} catch (err) {
 				if (process.env.PULSAR_DEBUG)
 					console.error(
@@ -1041,11 +1040,10 @@ async function main(argv: string[]) {
 					});
 					if (!r.deleted) fail(`Profile "${idOrName}" not found.`);
 					console.log(`Deleted profile ${idOrName}.`);
-				} else {
+				} else
 					fail(
 						`unknown profiles subcommand "${verb}" (use list, save, delete).`,
 					);
-				}
 			});
 			return;
 		}
@@ -1132,8 +1130,7 @@ async function main(argv: string[]) {
 				values.view === "overlaps" || values.view === "limits"
 					? values.view
 					: "fleet";
-			const fleet =
-				await callOp<import("./http/wire.ts").FleetStatus>("fleet.status");
+			const fleet = await callOp<FleetStatus>("fleet.status");
 			console.log(
 				values.json
 					? JSON.stringify(fleet)
@@ -1141,24 +1138,20 @@ async function main(argv: string[]) {
 			);
 			return;
 		}
-		case "rooms":
-			await runRoomsCommand(rest);
-			return;
-		case "room":
-			await runRoomCommand(rest);
-			return;
 		case "git": {
 			const [sub, sha, ...more] = rest;
 			if (sub !== "why" || !sha || more.length)
 				fail("usage: pulsar git why <sha>");
-			const r = await callOp<{
-				attribution: import("./http/wire.ts").CommitAttribution | null;
-			}>("git.why", { sha, repoRoot: process.cwd() });
+			const r = await callOp<{ attribution: CommitAttribution | null }>(
+				"git.why",
+				{ sha, repoRoot: process.cwd() },
+			);
 			if (!r.attribution)
 				return console.log(`No Pulsar agent attribution found for ${sha}.`);
 			const a = r.attribution;
+			const where = `${agentAddr(a.agentName)} (${a.harness}${a.machine ? ` on ${a.machine}` : ""})`;
 			console.log(
-				`${a.shortSha}  ${agentAddr(a.agentName)} (${a.harness}${a.machine ? ` on ${a.machine}` : ""})${a.branch ? ` branch=${a.branch}` : ""}${a.summary ? `\n  ${a.summary}` : ""}`,
+				`${a.shortSha}  ${where}${a.branch ? ` branch=${a.branch}` : ""}${a.summary ? `\n  ${a.summary}` : ""}`,
 			);
 			return;
 		}
@@ -1174,30 +1167,21 @@ async function main(argv: string[]) {
 				return console.log(
 					"usage: pulsar issues [--cwd <dir>] [--provider github|gitlab|linear|jira] [--query <text>] [--json]",
 				);
-			const r = await callOp<{
-				items: import("./http/wire.ts").ForgeIssueItem[];
-			}>("forges.issues", {
+			const r = await callOp<{ items: ForgeIssueItem[] }>("forges.issues", {
 				cwd: values.cwd ?? process.cwd(),
 				...defined({ provider: values.provider, query: values.query }),
 			});
-			if (values.json) console.log(JSON.stringify(r.items, null, 2));
-			else if (!r.items.length) console.log("No open issues found.");
-			else
-				for (const item of r.items)
-					console.log(
-						`${item.provider.padEnd(7)} ${item.key.padEnd(10)} ${item.title}${item.project ? style.dim(` (${item.project})`) : ""}`,
-					);
+			const txt = r.items.length
+				? r.items
+						.map(
+							(x) =>
+								`${x.provider.padEnd(7)} ${x.key.padEnd(10)} ${x.title}${x.project ? style.dim(` (${x.project})`) : ""}`,
+						)
+						.join("\n")
+				: "No open issues found.";
+			outJson(r.items, values.json, txt);
 			return;
 		}
-		case "lane":
-			await runLaneCommand(rest);
-			return;
-		case "schedule":
-			await runScheduleCommand(rest);
-			return;
-		case "workflow":
-			await runWorkflowCommand(rest);
-			return;
 		case "guardrails": {
 			const usage =
 				"usage: pulsar guardrails [list | add <pattern> --action deny|confirm|allow [--match prefix|contains|regex] [--reason text] | remove <id>] [--json]";
@@ -1211,27 +1195,20 @@ async function main(argv: string[]) {
 			if (values.help) return console.log(usage);
 			const sub = positionals[0] ?? "list";
 			if (sub === "list") {
-				const r = await callOp<{
-					rules: import("./http/wire.ts").CommandRule[];
-				}>("guardrails.list");
-				console.log(
-					values.json
-						? JSON.stringify(r.rules, null, 2)
-						: r.rules.length
-							? r.rules
-									.map(
-										(x) =>
-											`${x.id} [${x.enabled ? "on" : "off"}] ${x.action} (${x.match}) ${x.pattern}${x.reason ? ` — ${x.reason}` : ""}`,
-									)
-									.join("\n")
-							: "No command guardrails configured.",
-				);
+				const r = await callOp<{ rules: CommandRule[] }>("guardrails.list");
+				const txt = r.rules.length
+					? r.rules
+							.map(
+								(x) =>
+									`${x.id} [${x.enabled ? "on" : "off"}] ${x.action} (${x.match}) ${x.pattern}${x.reason ? ` — ${x.reason}` : ""}`,
+							)
+							.join("\n")
+					: "No command guardrails configured.";
+				outJson(r.rules, values.json, txt);
 			} else if (sub === "add") {
 				const pattern = positionals.slice(1).join(" ").trim();
 				if (!pattern) fail(usage);
-				const r = await callOp<{
-					rule: import("./http/wire.ts").CommandRule;
-				}>("guardrails.add", {
+				const r = await callOp<{ rule: CommandRule }>("guardrails.add", {
 					pattern,
 					...defined({
 						action: values.action,
@@ -1239,10 +1216,10 @@ async function main(argv: string[]) {
 						reason: values.reason,
 					}),
 				});
-				console.log(
-					values.json
-						? JSON.stringify(r.rule, null, 2)
-						: `Added guardrail ${r.rule.id}: ${r.rule.action} (${r.rule.match}) "${r.rule.pattern}"`,
+				outJson(
+					r.rule,
+					values.json,
+					`Added guardrail ${r.rule.id}: ${r.rule.action} (${r.rule.match}) "${r.rule.pattern}"`,
 				);
 			} else if (sub === "remove") {
 				const id = positionals[1];
@@ -1257,14 +1234,9 @@ async function main(argv: string[]) {
 							? `Removed ${id}`
 							: `No guardrail ${id}`,
 				);
-			} else {
-				fail(usage);
-			}
+			} else fail(usage);
 			return;
 		}
-		case "attach":
-			await runAttachCommand(rest);
-			return;
 		default:
 			fail(`unknown command "${command}". Run pulsar --help.`);
 	}

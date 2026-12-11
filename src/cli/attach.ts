@@ -1,83 +1,73 @@
 import { spawn } from "node:child_process";
 import { agentAddr } from "../address.ts";
+import type { TerminalAttachInfo } from "../http/wire.ts";
 import { shQuote } from "../util.ts";
-import { cliParse, fail, withOperatorClient } from "./shared.ts";
+import { BOOL, cliParse, fail, withOperatorClient } from "./shared.ts";
+
+function runInteractive(exe: string, args: string[], cwd?: string) {
+	return new Promise<number>((resolve, reject) => {
+		const c = spawn(exe, args, { ...(cwd ? { cwd } : {}), stdio: "inherit" });
+		c.on("error", reject);
+		c.on("close", (code) => resolve(code ?? 0));
+	});
+}
 
 export async function runAttachCommand(rest: string[]) {
 	const { values, positionals } = cliParse(rest, {
-		shell: { type: "boolean" },
-		ssh: { type: "boolean" },
-		json: { type: "boolean" },
+		shell: BOOL,
+		ssh: BOOL,
+		json: BOOL,
 		help: { type: "boolean", short: "h" },
 	});
 	const usage = "usage: pulsar attach <agent:...> [--shell] [--ssh]";
-	if (values.help) {
-		console.log(usage);
-		return;
-	}
+	if (values.help) return console.log(usage);
 	const [target] = positionals;
 	if (!target) fail(usage);
-	const info = await withOperatorClient((client) =>
-		client.call<import("../http/wire.ts").TerminalAttachInfo>(
-			"agent.attach_info",
-			{ agent: target },
-		),
+	const info = await withOperatorClient((c) =>
+		c.call<TerminalAttachInfo>("agent.attach_info", { agent: target }),
 	);
-	if (values.json) {
-		console.log(JSON.stringify(info));
-		return;
-	}
+	if (values.json) return console.log(JSON.stringify(info));
 	if (!info.local) {
 		if (info.machine.startsWith("-"))
 			fail(`Invalid machine name "${info.machine}".`);
-		const tmuxTarget = info.tmuxSession ?? info.tmuxPane;
-		const remoteCmd =
-			!values.shell && tmuxTarget
+		const tmux = info.tmuxSession ?? info.tmuxPane;
+		const cmd =
+			!values.shell && tmux
 				? info.tmuxSession && info.tmuxPane
 					? `tmux attach-session -t ${shQuote(info.tmuxSession)} \\; select-pane -t ${shQuote(info.tmuxPane)}`
-					: `tmux attach-session -t ${shQuote(tmuxTarget)}`
+					: `tmux attach-session -t ${shQuote(tmux)}`
 				: info.cwd
 					? `cd ${shQuote(info.cwd)} && exec \${SHELL:-/bin/sh}`
 					: `exec \${SHELL:-/bin/sh}`;
 		if (values.ssh) {
-			const code = await new Promise<number>((resolve, reject) => {
-				const child = spawn("ssh", ["-t", "--", info.machine, remoteCmd], {
-					stdio: "inherit",
-				});
-				child.on("error", reject);
-				child.on("close", (c) => resolve(c ?? 0));
-			});
-			process.exitCode = code;
+			process.exitCode = await runInteractive("ssh", [
+				"-t",
+				"--",
+				info.machine,
+				cmd,
+			]);
 			return;
 		}
-		console.log(
-			`Agent ${agentAddr(info.agentName)} is on ${info.machine}.\nRun:\n  ssh -t -- ${shQuote(info.machine)} ${shQuote(remoteCmd)}`,
+		return console.log(
+			`Agent ${agentAddr(info.agentName)} is on ${info.machine}.\nRun:\n  ssh -t -- ${shQuote(info.machine)} ${shQuote(cmd)}`,
 		);
-		return;
 	}
+	const sh =
+		process.env.SHELL ||
+		(process.platform === "win32" ? "powershell.exe" : "/bin/sh");
 	const cmd: [string, string[]] | null =
 		!values.shell && info.tmuxPane
 			? ["tmux", ["attach-session", "-t", info.tmuxPane]]
 			: info.cwd
-				? [
-						process.env.SHELL ||
-							(process.platform === "win32" ? "powershell.exe" : "/bin/sh"),
-						[],
-					]
+				? [sh, []]
 				: null;
-	if (!cmd) {
+	if (!cmd)
 		fail(
 			`Agent ${agentAddr(info.agentName)} has neither a tmux pane nor a working directory.`,
 		);
-	}
-	const [exe, args] = cmd;
-	const code = await new Promise<number>((resolve, reject) => {
-		const child = spawn(exe, args, {
-			...(values.shell || !info.tmuxPane ? { cwd: info.cwd ?? undefined } : {}),
-			stdio: "inherit",
-		});
-		child.on("error", reject);
-		child.on("close", (c) => resolve(c ?? 0));
-	});
-	process.exitCode = code;
+	process.exitCode = await runInteractive(
+		cmd[0],
+		cmd[1],
+		values.shell || !info.tmuxPane ? (info.cwd ?? undefined) : undefined,
+	);
 }

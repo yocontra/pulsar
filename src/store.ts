@@ -948,21 +948,19 @@ export class Store {
 		this.del("pool_members", "node_id = ?", nodeId);
 	}
 	receiptIdsWithPrefix(messageId: string, prefix: string): Set<string> {
+		const q =
+			"SELECT agent_id FROM receipts WHERE message_id = ? AND agent_id >= ? AND agent_id < ?";
 		return new Set(
-			this.all(
-				"SELECT agent_id FROM receipts WHERE message_id = ? AND agent_id >= ? AND agent_id < ?",
-				messageId,
-				prefix,
-				`${prefix}\uffff`,
-			).map((r) => str(r.agent_id)),
+			this.all(q, messageId, prefix, `${prefix}\uffff`).map((r) =>
+				str(r.agent_id),
+			),
 		);
 	}
 	removePeer(machineId: string) {
 		this.del("peers", "machine_id = ?", machineId);
 	}
 	machineId(): string {
-		if (!this.machine)
-			this.machine = str(this.col("meta", "value", "key = 'machine_id'"));
+		this.machine ??= str(this.col("meta", "value", "key = 'machine_id'"));
 		return this.machine;
 	}
 
@@ -1014,29 +1012,31 @@ export class Store {
 		return num(this.putT("messages", row, { or: "IGNORE" }).changes) > 0;
 	}
 	addAddressedMessage(message: Message, recipients: string[]) {
-		return this.addMessage(message, {
-			replyRefs: Object.fromEntries(recipients.map((id) => [id, randomUUID()])),
-		});
+		const replyRefs = Object.fromEntries(
+			recipients.map((id) => [id, randomUUID()]),
+		);
+		return this.addMessage(message, { replyRefs });
 	}
 	revokeSessionDeliveries(agentId: string) {
 		this.writes++;
-		this.run(
-			`INSERT OR IGNORE INTO receipts(message_id,agent_id,agent_name,state,updated_at,sharing_revoked) SELECT m.id, path.key, path.key, 'withdrawn', ?, 1 FROM messages m, json_each(m.reply_refs) path WHERE (m.from_id=? OR path.key=?) AND NOT EXISTS (SELECT 1 FROM receipts WHERE message_id=m.id AND agent_id=path.key)`,
-			Date.now(),
-			agentId,
-			agentId,
-		);
-		this.u(
-			"receipts",
-			"sharing_revoked=1,state=CASE WHEN state IN ('queued','held') THEN 'withdrawn' ELSE state END,due_at=NULL",
-			"agent_id=? OR message_id IN (SELECT id FROM messages WHERE from_id=?)",
-			agentId,
-			agentId,
-		);
+		const q = `INSERT OR IGNORE INTO receipts(message_id,agent_id,agent_name,state,updated_at,sharing_revoked) SELECT m.id, path.key, path.key, 'withdrawn', ?, 1 FROM messages m, json_each(m.reply_refs) path WHERE (m.from_id=? OR path.key=?) AND NOT EXISTS (SELECT 1 FROM receipts WHERE message_id=m.id AND agent_id=path.key)`;
+		this.run(q, Date.now(), agentId, agentId);
+		const s =
+			"sharing_revoked=1,state=CASE WHEN state IN ('queued','held') THEN 'withdrawn' ELSE state END,due_at=NULL";
+		const w =
+			"agent_id=? OR message_id IN (SELECT id FROM messages WHERE from_id=?)";
+		this.u("receipts", s, w, agentId, agentId);
 	}
 	deliveryRevoked(messageId: string, agentId: string) {
-		const w = "message_id=? AND agent_id=?";
-		return this.col("receipts", "sharing_revoked", w, messageId, agentId) === 1;
+		return (
+			this.col(
+				"receipts",
+				"sharing_revoked",
+				"message_id=? AND agent_id=?",
+				messageId,
+				agentId,
+			) === 1
+		);
 	}
 	requireReplyProof(
 		messageId: string,
@@ -1044,9 +1044,10 @@ export class Store {
 		revision?: number,
 		operator?: string | null,
 	) {
+		const w = "message_id=? AND agent_id=? AND proof_required=0";
 		this.rcpt(
 			"proof_required=1,reply_revision=?,reply_operator=?",
-			"message_id=? AND agent_id=? AND proof_required=0",
+			w,
 			revision ?? null,
 			operator ?? null,
 			messageId,
@@ -1054,11 +1055,9 @@ export class Store {
 		);
 	}
 	replyGrant(messageId: string, agentId: string) {
-		const row = this.one(
-			"SELECT proof_required, reply_revision, reply_operator FROM receipts WHERE message_id=? AND agent_id=?",
-			messageId,
-			agentId,
-		);
+		const q =
+			"SELECT proof_required, reply_revision, reply_operator FROM receipts WHERE message_id=? AND agent_id=?";
+		const row = this.one(q, messageId, agentId);
 		return {
 			required: row?.proof_required === 1,
 			operator: optStr(row?.reply_operator),
@@ -1079,11 +1078,8 @@ export class Store {
 		agent: string,
 		image: UploadedImage,
 	) {
-		this.put(
-			"uploaded_images",
-			{ id, login, agent, ...image },
-			"id login agent path mimeType size sha256 expiresAt=expires",
-		);
+		const spec = "id login agent path mimeType size sha256 expiresAt=expires";
+		this.put("uploaded_images", { id, login, agent, ...image }, spec);
 	}
 	uploadedImages(
 		ids: string[],
@@ -1105,14 +1101,8 @@ export class Store {
 		return images;
 	}
 	reserveOutgoingMedia(agent: string, digest: string, bytes: number): boolean {
-		this.run(
-			`INSERT OR IGNORE INTO outgoing_media(agent,digest,bytes) SELECT ?,?,? WHERE (SELECT count(*)<256 AND coalesce(sum(bytes),0)+? <= 33554432 FROM outgoing_media WHERE agent=?)`,
-			agent,
-			digest,
-			bytes,
-			bytes,
-			agent,
-		);
+		const ins = `INSERT OR IGNORE INTO outgoing_media(agent,digest,bytes) SELECT ?,?,? WHERE (SELECT count(*)<256 AND coalesce(sum(bytes),0)+? <= 33554432 FROM outgoing_media WHERE agent=?)`;
+		this.run(ins, agent, digest, bytes, bytes, agent);
 		return Boolean(
 			this.one(
 				"SELECT 1 FROM outgoing_media WHERE agent=? AND digest=? AND bytes=?",
@@ -1131,8 +1121,10 @@ export class Store {
 		);
 	}
 	outgoingPreviews(agent: string, messageId: string) {
+		const q =
+			"SELECT ref FROM outgoing_previews WHERE agent=? AND message_id=? AND published=1 ORDER BY rowid";
 		return this.mapAll(
-			"SELECT ref FROM outgoing_previews WHERE agent=? AND message_id=? AND published=1 ORDER BY rowid",
+			q,
 			(row) => JSON.parse(str(row.ref)) as OutgoingPreview,
 			agent,
 			messageId,
@@ -1183,9 +1175,13 @@ export class Store {
 			);
 			return true;
 		}
+		const s =
+			"state='sent',via='codex-queue-pending',due_at=NULL,provider_thread=?,provider_input=?,provider_check_at=?";
+		const w =
+			"message_id=? AND agent_id=? AND state IN ('queued','sent') AND provider_input IS NULL";
 		return this.rcpt(
-			"state='sent',via='codex-queue-pending',due_at=NULL,provider_thread=?,provider_input=?,provider_check_at=?",
-			"message_id=? AND agent_id=? AND state IN ('queued','sent') AND provider_input IS NULL",
+			s,
+			w,
 			identity.threadId,
 			identity.inputId,
 			Date.now() + 15_000,
@@ -1194,8 +1190,9 @@ export class Store {
 		);
 	}
 	dueProviderDeliveries(now: number) {
+		const q = `SELECT r.*, COALESCE(m.received_at, m.created_at) AS created_at FROM receipts r JOIN messages m ON m.id=r.message_id WHERE provider_check_at <= ? AND state IN ('sent','unknown') ORDER BY provider_check_at LIMIT 4`;
 		return this.mapAll(
-			`SELECT r.*, COALESCE(m.received_at, m.created_at) AS created_at FROM receipts r JOIN messages m ON m.id=r.message_id WHERE provider_check_at <= ? AND state IN ('sent','unknown') ORDER BY provider_check_at LIMIT 4`,
+			q,
 			(row) => ({
 				receipt: toReceipt(row),
 				createdAt: num(row.created_at),
@@ -1207,11 +1204,7 @@ export class Store {
 			now,
 		);
 	}
-	recheckProviderDelivery(
-		r: Receipt,
-		identity: ProviderDelivery,
-		at: number | null,
-	) {
+	recheckProviderDelivery(r: Receipt, id: ProviderDelivery, at: number | null) {
 		const w =
 			"message_id=? AND agent_id=? AND provider_thread=? AND provider_input=? AND state IN ('sent','unknown')";
 		this.rcpt(
@@ -1220,11 +1213,11 @@ export class Store {
 			at,
 			r.messageId,
 			r.agentId,
-			identity.threadId,
-			identity.inputId,
+			id.threadId,
+			id.inputId,
 		);
 	}
-	confirmProviderDelivery(r: Receipt, identity: ProviderDelivery, now: number) {
+	confirmProviderDelivery(r: Receipt, id: ProviderDelivery, now: number) {
 		const s =
 			"state='delivered',via='codex-queue-consumed',detail=NULL,updated_at=?,provider_check_at=NULL,due_at=NULL";
 		const w =
@@ -1235,34 +1228,34 @@ export class Store {
 			now,
 			r.messageId,
 			r.agentId,
-			identity.threadId,
-			identity.inputId,
+			id.threadId,
+			id.inputId,
 		);
 	}
 	recoverNativeHookReceipts() {
 		const s = "state='unknown',due_at=NULL,detail=?,updated_at=?";
 		const w =
 			"state = 'sent' AND via IN ('native-hook','native-wake','codex-queue-pending') AND (instr(agent_id, '/') = 0 OR (instr(agent_id, ':') BETWEEN 1 AND instr(agent_id, '/') - 1 AND substr(agent_id, instr(agent_id, '/'), 5) = '/sub:'))";
-		this.rcpt(
-			s,
-			w,
-			"Delivery unknown: the daemon restarted before the native session confirmed submission.",
-			Date.now(),
-		);
+		const msg =
+			"Delivery unknown: the daemon restarted before the native session confirmed submission.";
+		this.rcpt(s, w, msg, Date.now());
 	}
 	forceReceipt(r: Receipt) {
 		this.writes++;
 		const s =
 			"state=?,via=COALESCE(?,via),detail=?,updated_at=?,attempt=COALESCE(?,attempt),result=COALESCE(?,result)";
-		this.rcpt(
-			s,
-			"message_id = ? AND agent_id = ?",
+		const a = [
 			r.state,
 			r.via,
 			r.detail,
 			r.updatedAt,
 			r.attempt ?? null,
 			r.result ?? null,
+		];
+		this.rcpt(
+			s,
+			"message_id = ? AND agent_id = ?",
+			...a,
 			r.messageId,
 			r.agentId,
 		);
@@ -1291,9 +1284,12 @@ export class Store {
 			harness === "pi"
 				? "Waiting for Pi to consume the message"
 				: "Waiting for Dirac to confirm the whisper";
+		const s = "via=?,delivered_gen=?,due_at=?,detail=?,updated_at=?";
+		const w =
+			"message_id = ? AND agent_id = ? AND state = 'sent' AND EXISTS (SELECT 1 FROM messages WHERE id = receipts.message_id AND priority = 'urgent') AND (via = 'extension' OR (via = ? AND delivered_gen = ?))";
 		const changed = this.rcpt(
-			"via=?,delivered_gen=?,due_at=?,detail=?,updated_at=?",
-			"message_id = ? AND agent_id = ? AND state = 'sent' AND EXISTS (SELECT 1 FROM messages WHERE id = receipts.message_id AND priority = 'urgent') AND (via = 'extension' OR (via = ? AND delivered_gen = ?))",
+			s,
+			w,
 			via,
 			owner,
 			now + 5_000,
@@ -1308,11 +1304,13 @@ export class Store {
 		return changed;
 	}
 	acpSteerOwner(message: string, agent: string) {
+		const w =
+			"message_id = ? AND agent_id = ? AND state = 'sent' AND via IN (?,?)";
 		return optStr(
 			this.col(
 				"receipts",
 				"delivered_gen",
-				"message_id = ? AND agent_id = ? AND state = 'sent' AND via IN (?,?)",
+				w,
 				message,
 				agent,
 				PI_STEER_OWNED,
@@ -1321,14 +1319,11 @@ export class Store {
 		);
 	}
 	pendingAcpSteers(now: number): { receipt: Receipt; owner: string }[] {
-		const sql =
+		const q =
 			"SELECT * FROM receipts WHERE due_at<=? AND state='sent' AND via IN (?,?) ORDER BY due_at LIMIT 200";
 		return this.mapAll(
-			sql,
-			(row) => ({
-				receipt: toReceipt(row),
-				owner: str(row.delivered_gen ?? ""),
-			}),
+			q,
+			(r) => ({ receipt: toReceipt(r), owner: str(r.delivered_gen ?? "") }),
 			now,
 			PI_STEER_OWNED,
 			ACP_STEER_OWNED,
@@ -1346,10 +1341,12 @@ export class Store {
 		);
 	}
 	waitingByResumeKey(key: string) {
-		return this.all(
-			"SELECT message_id AS messageId, agent_id AS agentId FROM receipts WHERE resume_key = ? AND state IN ('queued', 'held')",
-			key,
-		) as unknown as Pick<Receipt, "messageId" | "agentId">[];
+		const q =
+			"SELECT message_id AS messageId, agent_id AS agentId FROM receipts WHERE resume_key = ? AND state IN ('queued', 'held')";
+		return this.all(q, key) as unknown as Pick<
+			Receipt,
+			"messageId" | "agentId"
+		>[];
 	}
 	private pending(w: string, ...a: SqlParam[]) {
 		return this.mapAll(`${PENDING_SELECT} AND ${w}`, toPending, ...a);
@@ -1367,11 +1364,9 @@ export class Store {
 		return this.pending("r.resume_key=? ORDER BY m.created_at, m.rowid", key);
 	}
 	dueDeliveries(now: number, limit = 200) {
-		return this.pending(
-			"r.due_at IS NOT NULL AND r.due_at<=? ORDER BY r.due_at, m.created_at, m.rowid LIMIT ?",
-			now,
-			limit,
-		);
+		const w =
+			"r.due_at IS NOT NULL AND r.due_at<=? ORDER BY r.due_at, m.created_at, m.rowid LIMIT ?";
+		return this.pending(w, now, limit);
 	}
 	clearFinalDue() {
 		this.rcpt("due_at=NULL", `due_at IS NOT NULL AND state IN ${FINAL_SQL}`);
@@ -1391,14 +1386,16 @@ export class Store {
 		const keys = (
 			["dueAt", "queuedAction", "deliveredGen", "ackedAt", "resumeKey"] as const
 		).filter((k) => f[k] !== undefined);
-		if (keys.length)
+		if (keys.length) {
+			const s = keys.map((k) => `${snake(k)}=?`).join(",");
 			this.rcpt(
-				keys.map((k) => `${snake(k)}=?`).join(","),
+				s,
 				"message_id=? AND agent_id=?",
 				...keys.map((k) => f[k]!),
 				messageId,
 				agentId,
 			);
+		}
 	}
 	moveReceipt(
 		messageId: string,
@@ -1407,13 +1404,9 @@ export class Store {
 		toName: string,
 	) {
 		this.writes++;
-		this.run(
-			"UPDATE OR IGNORE receipts SET agent_id = ?, agent_name = ? WHERE message_id = ? AND agent_id = ?",
-			toAgentId,
-			toName,
-			messageId,
-			fromAgentId,
-		);
+		const q =
+			"UPDATE OR IGNORE receipts SET agent_id = ?, agent_name = ? WHERE message_id = ? AND agent_id = ?";
+		this.run(q, toAgentId, toName, messageId, fromAgentId);
 	}
 	receiptsFor(messageId: string) {
 		return this.l("receipts", "WHERE message_id=?", messageId);
@@ -1440,19 +1433,17 @@ export class Store {
 			this.fullInboxesCache.cap === cap
 		)
 			return this.fullInboxesCache.result;
-		const result = new Set(
-			this.all(
-				"SELECT agent_id FROM receipts WHERE state = 'queued' GROUP BY agent_id HAVING COUNT(*) >= ?",
-				cap,
-			).map((r) => str(r.agent_id)),
-		);
+		const q =
+			"SELECT agent_id FROM receipts WHERE state = 'queued' GROUP BY agent_id HAVING COUNT(*) >= ?";
+		const result = new Set(this.all(q, cap).map((r) => str(r.agent_id)));
 		this.fullInboxesCache = { writes: this.writes, cap, result };
 		return result;
 	}
 
 	metaByPrefix(prefix: string) {
+		const q = "SELECT key, value FROM meta WHERE key >= ? AND key < ?";
 		return this.mapAll(
-			"SELECT key, value FROM meta WHERE key >= ? AND key < ?",
+			q,
 			(r) => ({ key: str(r.key), value: str(r.value) }),
 			prefix,
 			`${prefix}\uffff`,
@@ -1483,20 +1474,15 @@ export class Store {
 
 	receiptTotals(messageId: string): Partial<Record<ReceiptState, number>> {
 		const totals: Partial<Record<ReceiptState, number>> = {};
-		for (const r of this.all(
-			"SELECT state, COUNT(*) AS n FROM receipts WHERE message_id = ? GROUP BY state",
-			messageId,
-		))
+		const q =
+			"SELECT state, COUNT(*) AS n FROM receipts WHERE message_id = ? GROUP BY state";
+		for (const r of this.all(q, messageId))
 			totals[r.state as ReceiptState] = num(r.n);
 		return totals;
 	}
 	fromHumansTo(agentId: string, limit = 5) {
-		return this.mapAll(
-			`SELECT m.* FROM messages m JOIN receipts r ON r.message_id = m.id WHERE r.agent_id = ? AND (m.from_id LIKE 'user:%' OR m.from_id LIKE '%/user:%') ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?`,
-			toMessage,
-			agentId,
-			limit,
-		);
+		const q = `SELECT m.* FROM messages m JOIN receipts r ON r.message_id = m.id WHERE r.agent_id = ? AND (m.from_id LIKE 'user:%' OR m.from_id LIKE '%/user:%') ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?`;
+		return this.mapAll(q, toMessage, agentId, limit);
 	}
 	confirmTranscriptDelivery(
 		agentId: string,
@@ -1525,8 +1511,9 @@ export class Store {
 		after?: Pick<Message, "createdAt" | "id">,
 		scope?: string | null,
 	) {
+		const q = `SELECT m.* FROM messages m JOIN receipts r ON r.message_id = m.id WHERE r.agent_id = ? AND r.state = 'queued' AND ${IN_CONVERSATION} AND (? IS NULL OR (m.created_at, m.rowid) > (SELECT created_at, rowid FROM messages WHERE id = ? AND created_at = ?)) ORDER BY m.created_at, m.rowid LIMIT ?`;
 		return this.mapAll(
-			`SELECT m.* FROM messages m JOIN receipts r ON r.message_id = m.id WHERE r.agent_id = ? AND r.state = 'queued' AND ${IN_CONVERSATION} AND (? IS NULL OR (m.created_at, m.rowid) > (SELECT created_at, rowid FROM messages WHERE id = ? AND created_at = ?)) ORDER BY m.created_at, m.rowid LIMIT ?`,
+			q,
 			toMessage,
 			agentId,
 			...scopeArgs(scope),
@@ -1537,13 +1524,8 @@ export class Store {
 		);
 	}
 	unreadCount(agentId: string, scope?: string | null) {
-		return num(
-			this.one(
-				`SELECT COUNT(*) AS n FROM receipts r WHERE agent_id = ? AND state = 'queued' AND ${IN_CONVERSATION}`,
-				agentId,
-				...scopeArgs(scope),
-			)!.n,
-		);
+		const q = `SELECT COUNT(*) AS n FROM receipts r WHERE agent_id = ? AND state = 'queued' AND ${IN_CONVERSATION}`;
+		return num(this.one(q, agentId, ...scopeArgs(scope))!.n);
 	}
 	markRead(agentId: string, messageIds: string[], now: number) {
 		this.writes++;
@@ -1554,20 +1536,22 @@ export class Store {
 	}
 	markReplied(agentId: string, messageId: string, now: number) {
 		this.writes++;
-		const w = "agent_id = ? AND message_id = ? AND state <> 'done'";
-		this.rcpt("state='replied',updated_at=?", w, now, agentId, messageId);
-	}
-	held(agentId: string, scope?: string | null) {
-		return this.mapAll(
-			`SELECT m.* FROM messages m JOIN receipts r ON r.message_id = m.id WHERE r.agent_id = ? AND r.state = 'held' AND ${IN_CONVERSATION} ORDER BY m.created_at, m.rowid`,
-			toMessage,
+		this.rcpt(
+			"state='replied',updated_at=?",
+			"agent_id = ? AND message_id = ? AND state <> 'done'",
+			now,
 			agentId,
-			...scopeArgs(scope),
+			messageId,
 		);
 	}
+	held(agentId: string, scope?: string | null) {
+		const q = `SELECT m.* FROM messages m JOIN receipts r ON r.message_id = m.id WHERE r.agent_id = ? AND r.state = 'held' AND ${IN_CONVERSATION} ORDER BY m.created_at, m.rowid`;
+		return this.mapAll(q, toMessage, agentId, ...scopeArgs(scope));
+	}
 	queueFor(agentId: string, limit = 200, scope?: string | null) {
+		const q = `SELECT m.*, r.message_id AS r_message_id, r.agent_id AS r_agent_id, r.agent_name AS r_agent_name, r.state AS r_state, r.via AS r_via, r.detail AS r_detail, r.updated_at AS r_updated_at, r.attempt AS r_attempt, r.due_at AS r_due_at, r.queued_action FROM messages m JOIN receipts r ON r.message_id = m.id WHERE r.agent_id = ? AND r.state IN ('queued', 'held', 'sent') AND ${IN_CONVERSATION} ORDER BY m.created_at, m.rowid LIMIT ?`;
 		return this.mapAll(
-			`SELECT m.*, r.message_id AS r_message_id, r.agent_id AS r_agent_id, r.agent_name AS r_agent_name, r.state AS r_state, r.via AS r_via, r.detail AS r_detail, r.updated_at AS r_updated_at, r.attempt AS r_attempt, r.due_at AS r_due_at, r.queued_action FROM messages m JOIN receipts r ON r.message_id = m.id WHERE r.agent_id = ? AND r.state IN ('queued', 'held', 'sent') AND ${IN_CONVERSATION} ORDER BY m.created_at, m.rowid LIMIT ?`,
+			q,
 			(r) => ({
 				message: toMessage(r),
 				receipt: toReceipt(r, "r_"),
@@ -1596,15 +1580,25 @@ export class Store {
 		const old = this.getMessage(messageId);
 		const refs =
 			old?.imageRefs && retainedImageRefs(old.imageRefs, old.body, body);
-		const refJson = refs?.length ? JSON.stringify(refs) : null;
-		this.u("messages", "body=?,image_refs=?", "id=?", body, refJson, messageId);
+		this.u(
+			"messages",
+			"body=?,image_refs=?",
+			"id=?",
+			body,
+			refs?.length ? JSON.stringify(refs) : null,
+			messageId,
+		);
 		if (old?.body.includes("Attached: ")) {
 			const kept = new Set(splitAttached(body).files.map((f) => f.path));
 			for (const f of splitAttached(old.body).files) {
 				const id = attachedUploadId(f.path);
-				const w = "message_id=? AND upload=? AND published=0";
 				if (id && !kept.has(f.path))
-					this.del("outgoing_previews", w, messageId, id);
+					this.del(
+						"outgoing_previews",
+						"message_id=? AND upload=? AND published=0",
+						messageId,
+						id,
+					);
 			}
 		}
 	}
@@ -1626,10 +1620,11 @@ export class Store {
 		);
 	}
 	thread(threadId: string, limit = 200, agentId: string | null = null) {
+		const q = agentId
+			? `SELECT m.* FROM messages m WHERE thread_id = ? AND (m.from_id = ? OR EXISTS (SELECT 1 FROM receipts r WHERE r.message_id = m.id AND r.agent_id = ?)) ORDER BY m.created_at ASC LIMIT ?`
+			: "SELECT * FROM messages WHERE thread_id = ? ORDER BY created_at ASC LIMIT ?";
 		return this.mapAll(
-			agentId
-				? `SELECT m.* FROM messages m WHERE thread_id = ? AND (m.from_id = ? OR EXISTS (SELECT 1 FROM receipts r WHERE r.message_id = m.id AND r.agent_id = ?)) ORDER BY m.created_at ASC LIMIT ?`
-				: "SELECT * FROM messages WHERE thread_id = ? ORDER BY created_at ASC LIMIT ?",
+			q,
 			toMessage,
 			threadId,
 			...(agentId ? [agentId, agentId] : []),
@@ -1638,10 +1633,11 @@ export class Store {
 	}
 	search(agentId: string | null, query: string, limit = 50) {
 		const like = `%${query.replace(/[%_]/g, "\\$&")}%`;
+		const q = agentId
+			? `SELECT DISTINCT m.* FROM messages m LEFT JOIN receipts r ON r.message_id = m.id WHERE (m.from_id = ? OR r.agent_id = ?) AND m.body LIKE ? ESCAPE '\\' ORDER BY m.created_at DESC LIMIT ?`
+			: "SELECT * FROM messages WHERE body LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ?";
 		return this.mapAll(
-			agentId
-				? `SELECT DISTINCT m.* FROM messages m LEFT JOIN receipts r ON r.message_id = m.id WHERE (m.from_id = ? OR r.agent_id = ?) AND m.body LIKE ? ESCAPE '\\' ORDER BY m.created_at DESC LIMIT ?`
-				: "SELECT * FROM messages WHERE body LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ?",
+			q,
 			toMessage,
 			...(agentId ? [agentId, agentId] : []),
 			like,
@@ -1668,22 +1664,16 @@ export class Store {
 		this.del("agent_names", "agent_id=?", agentId);
 	}
 	releaseAbsentNames(liveIds: string[]) {
-		this.del(
-			"agent_names",
-			"agent_id NOT IN (SELECT value FROM json_each(?))",
-			JSON.stringify(liveIds),
-		);
+		const w = "agent_id NOT IN (SELECT value FROM json_each(?))";
+		this.del("agent_names", w, JSON.stringify(liveIds));
 	}
 	saveIdentity(agentId: string, id: SavedIdentity, now: number) {
-		this.put(
-			"identities",
-			{ agentId, ...id, updatedAt: now },
-			"agentId name tags:json activity=summary inbound updatedAt",
-			{
-				conflict: "agent_id",
-				update: "name tags activity=summary inbound updatedAt",
-			},
-		);
+		const spec = "agentId name tags:json activity=summary inbound updatedAt";
+		const upd = "name tags activity=summary inbound updatedAt";
+		this.put("identities", { agentId, ...id, updatedAt: now }, spec, {
+			conflict: "agent_id",
+			update: upd,
+		});
 	}
 	loadIdentity(agentId: string): SavedIdentity | null {
 		const row = this.one(
@@ -1751,29 +1741,34 @@ export class Store {
 			expiresAt,
 			sender,
 		};
+		const extraSet = "sender=COALESCE(excluded.sender,outbox.sender)";
 		this.putT("outbox", row, {
 			conflict: "peer_machine, message_id",
 			update: "targetIds nextAttemptAt",
-			extraSet: "sender=COALESCE(excluded.sender,outbox.sender)",
+			extraSet,
 		});
 	}
 	outboxDue(peer: string, now: number, limit = 200) {
-		const w =
-			"WHERE peer_machine=? AND next_attempt_at<=? ORDER BY created_at LIMIT ?";
-		return this.l("outbox", w, peer, now, limit);
+		return this.l(
+			"outbox",
+			"WHERE peer_machine=? AND next_attempt_at<=? ORDER BY created_at LIMIT ?",
+			peer,
+			now,
+			limit,
+		);
 	}
 	outboxDuePeers(now: number) {
-		const sql =
+		const q =
 			"SELECT DISTINCT peer_machine FROM outbox WHERE next_attempt_at<=?";
-		return this.all(sql, now).map((r) => str(r.peer_machine));
+		return this.all(q, now).map((r) => str(r.peer_machine));
 	}
 	outboxFor(peer: string) {
 		return this.l("outbox", "WHERE peer_machine=? ORDER BY created_at", peer);
 	}
 	hasOutgoingReply(peer: string, messageId: string, fromId: string) {
-		const sql =
+		const q =
 			"SELECT 1 FROM messages m JOIN outbox o ON o.message_id=m.id WHERE m.reply_to=? AND m.from_id=? AND o.peer_machine=? LIMIT 1";
-		return Boolean(this.one(sql, messageId, fromId, peer));
+		return Boolean(this.one(q, messageId, fromId, peer));
 	}
 	outboxMarkSending(peer: string, messageIds: string[], on: boolean) {
 		for (const id of messageIds) {
@@ -1790,8 +1785,15 @@ export class Store {
 	}
 	outboxRetry(peer: string, messageId: string, next: number, error: string) {
 		const s = "attempts=attempts+1,next_attempt_at=?,last_error=?";
-		const w = "peer_machine=? AND message_id=?";
-		this.u("outbox", s, w, next, error.slice(0, 500), peer, messageId);
+		this.u(
+			"outbox",
+			s,
+			"peer_machine=? AND message_id=?",
+			next,
+			error.slice(0, 500),
+			peer,
+			messageId,
+		);
 	}
 	outboxDropTarget(peer: string, messageId: string, targetId: string): boolean {
 		if (this.outboxIsSending(peer, messageId)) return false;
@@ -1823,8 +1825,11 @@ export class Store {
 		return rows;
 	}
 	trackSet(t: TrackedCopy) {
-		const o = { conflict: "message_id", update: "machineId targets sig until" };
-		this.putT("fed_tracking", { ...t }, o);
+		this.putT(
+			"fed_tracking",
+			{ ...t },
+			{ conflict: "message_id", update: "machineId targets sig until" },
+		);
 	}
 	trackSig(messageId: string, sig: string) {
 		this.u("fed_tracking", "sig=?", "message_id=?", sig, messageId);
@@ -1882,11 +1887,9 @@ export class Store {
 		return this.loadLineage().get(agentId) ?? null;
 	}
 	lineageChildren(parentId: string) {
-		return this.mapAll(
-			"SELECT agent_id FROM agent_lineage WHERE parent_id=? ORDER BY created_at DESC",
-			(r) => str(r.agent_id),
-			parentId,
-		);
+		const q =
+			"SELECT agent_id FROM agent_lineage WHERE parent_id=? ORDER BY created_at DESC";
+		return this.mapAll(q, (r) => str(r.agent_id), parentId);
 	}
 	isDescendantAgent(ancestorId: string, targetId: string): boolean {
 		if (!ancestorId || !targetId || ancestorId === targetId) return false;
@@ -1957,8 +1960,11 @@ export class Store {
 		const tags = Array.isArray(input.tags)
 			? input.tags.map((t) => t.trim()).filter(Boolean)
 			: [];
-		const row = { ...input, id, name, tags, updatedAt: now };
-		this.putT("agent_profiles", row, { conflict: "id" });
+		this.putT(
+			"agent_profiles",
+			{ ...input, id, name, tags, updatedAt: now },
+			{ conflict: "id" },
+		);
 		return this.getProfile(id)!;
 	}
 	deleteProfile(idOrName: string) {
@@ -1996,18 +2002,17 @@ export class Store {
 		this.putT("turn_checkpoints", { ...cp }, { or: "REPLACE" });
 	}
 	listCheckpoints(agentId: string, limit = 30) {
-		const t = "WHERE agent_id=? ORDER BY created_at DESC LIMIT ?";
-		return this.l("turn_checkpoints", t, agentId, limit);
+		return this.l(
+			"turn_checkpoints",
+			"WHERE agent_id=? ORDER BY created_at DESC LIMIT ?",
+			agentId,
+			limit,
+		);
 	}
 	getCheckpoint(idOrRef: string, agentId?: string) {
 		const w = `(id=? OR ref=?)${agentId ? " AND agent_id=?" : ""}`;
-		return this.g(
-			"turn_checkpoints",
-			w,
-			idOrRef,
-			idOrRef,
-			...(agentId ? [agentId] : []),
-		);
+		const a = agentId ? [idOrRef, idOrRef, agentId] : [idOrRef, idOrRef];
+		return this.g("turn_checkpoints", w, ...a);
 	}
 	pruneCheckpoints(agentId: string, keep = 30) {
 		const t = "WHERE agent_id=? ORDER BY created_at DESC LIMIT -1 OFFSET ?";
@@ -2029,47 +2034,34 @@ export class Store {
 		if (!/^[0-9a-f]{4,64}$/.test(sha)) return null;
 		const root = repoRoot?.trim() || undefined;
 		const w = `${root ? "repo_root=? AND " : ""}(sha=? OR sha LIKE ?) ORDER BY recorded_at DESC`;
-		return this.g(
-			"commit_attributions",
-			w,
-			...(root ? [root] : []),
-			sha,
-			`${sha}%`,
-		);
+		const a = [...(root ? [root] : []), sha, `${sha}%`];
+		return this.g("commit_attributions", w, ...a);
 	}
 	listAgentCommits(agentId: string, limit = 20) {
-		return this.l(
-			"commit_attributions",
-			"WHERE agent_id=? ORDER BY recorded_at DESC LIMIT ?",
-			agentId,
-			limit,
-		);
+		const w = "WHERE agent_id=? ORDER BY recorded_at DESC LIMIT ?";
+		return this.l("commit_attributions", w, agentId, limit);
 	}
 	setAgentSummary(agentId: string, summary: string, turnId?: string) {
 		const clean = summary.trim();
 		if (!clean) return;
 		this.loadSummariesCache().set(agentId, clean);
 		this.viewVersionCounter++;
-		const o = {
+		const extraSet =
+			"turn_id=COALESCE(excluded.turn_id,agent_summaries.turn_id)";
+		const row = { agentId, summary: clean, turnId, updatedAt: Date.now() };
+		this.putT("agent_summaries", row, {
 			conflict: "agent_id",
 			update: "summary updatedAt",
-			extraSet: "turn_id=COALESCE(excluded.turn_id,agent_summaries.turn_id)",
-		};
-		this.putT(
-			"agent_summaries",
-			{ agentId, summary: clean, turnId, updatedAt: Date.now() },
-			o,
-		);
+			extraSet,
+		});
 	}
 	getAgentSummary(agentId: string) {
 		return this.loadSummariesCache().get(agentId);
 	}
 	private loadSummariesCache(): Map<string, string> {
+		const rows = this.all("SELECT agent_id, summary FROM agent_summaries");
 		this.summariesCache ??= new Map(
-			this.all("SELECT agent_id, summary FROM agent_summaries").map((r) => [
-				str(r.agent_id),
-				str(r.summary),
-			]),
+			rows.map((r) => [str(r.agent_id), str(r.summary)]),
 		);
 		return this.summariesCache;
 	}
@@ -2123,10 +2115,10 @@ export class Store {
 		return this.g("rooms", "slug=?", slug);
 	}
 	listRooms(includeArchived = false) {
-		const w = includeArchived
-			? "ORDER BY archived ASC, updated_at DESC"
-			: "WHERE archived=0 ORDER BY updated_at DESC";
-		return this.l("rooms", w);
+		const p = includeArchived
+			? "ORDER BY archived ASC, "
+			: "WHERE archived=0 ORDER BY ";
+		return this.l("rooms", `${p}updated_at DESC`);
 	}
 	upsertRoomMember(
 		input: Pick<RoomMemberInfo, "roomSlug" | "memberId" | "memberName"> &
@@ -2138,12 +2130,12 @@ export class Store {
 			joinedAt: input.joinedAt ?? Date.now(),
 			lastReadSeq: 0,
 		};
-		const o = {
+		const extraSet = "role=COALESCE(excluded.role,room_members.role)";
+		this.putT("room_members", row, {
 			conflict: "room_slug, member_id",
 			update: "memberName",
-			extraSet: "role=COALESCE(excluded.role,room_members.role)",
-		};
-		this.putT("room_members", row, o);
+			extraSet,
+		});
 	}
 	removeRoomMember(roomSlug: string, memberId: string) {
 		return this.del(
@@ -2195,11 +2187,9 @@ export class Store {
 	}): RoomMessageInfo {
 		const now = input.createdAt ?? Date.now();
 		return this.transaction(() => {
-			const row = this.one(
-				"SELECT COALESCE(MAX(seq),0) AS m FROM room_messages WHERE room_slug=?",
-				input.roomSlug,
-			);
-			const seq = num(row?.m ?? 0) + 1;
+			const q =
+				"SELECT COALESCE(MAX(seq),0) AS m FROM room_messages WHERE room_slug=?";
+			const seq = num(this.one(q, input.roomSlug)?.m ?? 0) + 1;
 			const msg = {
 				...input,
 				seq,
@@ -2251,10 +2241,9 @@ export class Store {
 			"SELECT COUNT(*) AS n FROM room_members WHERE room_slug=?",
 			roomSlug,
 		);
-		const c = this.one(
-			"SELECT COUNT(*) AS n, COALESCE(SUM(pinned),0) AS p FROM room_messages WHERE room_slug=?",
-			roomSlug,
-		);
+		const q =
+			"SELECT COUNT(*) AS n, COALESCE(SUM(pinned),0) AS p FROM room_messages WHERE room_slug=?";
+		const c = this.one(q, roomSlug);
 		return {
 			memberCount: num(m?.n ?? 0),
 			messageCount: num(c?.n ?? 0),
@@ -2296,10 +2285,9 @@ export class Store {
 			failed: 0,
 			cancelled: 0,
 		};
-		for (const r of this.all(
-			"SELECT status, COUNT(*) AS n FROM lane_tasks WHERE lane_slug=? GROUP BY status",
-			slug,
-		)) {
+		const q =
+			"SELECT status, COUNT(*) AS n FROM lane_tasks WHERE lane_slug=? GROUP BY status";
+		for (const r of this.all(q, slug)) {
 			const n = num(r.n ?? 0);
 			const st = str(r.status) as LaneTaskStatus;
 			if (st in c) c[st] = n;
@@ -2344,11 +2332,10 @@ export class Store {
 		reason = "owner disconnected",
 	) {
 		if (this.closed) return [];
+		const q =
+			"SELECT id, lane_slug, title, owner_name, attempts, max_attempts FROM lane_tasks WHERE status='claimed' AND owner_id=?";
 		return this.transaction(() =>
-			this.all(
-				"SELECT id, lane_slug, title, owner_name, attempts, max_attempts FROM lane_tasks WHERE status='claimed' AND owner_id=?",
-				ownerId,
-			).map((r) => {
+			this.all(q, ownerId).map((r) => {
 				const id = str(r.id);
 				const laneSlug = str(r.lane_slug);
 				const ownerName = optStr(r.owner_name);
@@ -2374,12 +2361,9 @@ export class Store {
 	): { requeued: string[]; failed: string[] } {
 		const requeued: string[] = [];
 		const failed: string[] = [];
+		const q = `SELECT id, lane_slug, attempts, max_attempts FROM lane_tasks WHERE ${laneSlug ? "lane_slug=? AND " : ""}status='claimed' AND lease_until IS NOT NULL AND lease_until<=?`;
 		this.transaction(() => {
-			for (const r of this.all(
-				`SELECT id, lane_slug, attempts, max_attempts FROM lane_tasks WHERE ${laneSlug ? "lane_slug=? AND " : ""}status='claimed' AND lease_until IS NOT NULL AND lease_until<=?`,
-				...(laneSlug ? [laneSlug] : []),
-				now,
-			)) {
+			for (const r of this.all(q, ...(laneSlug ? [laneSlug] : []), now)) {
 				const id = str(r.id);
 				const requeue = num(r.attempts) < num(r.max_attempts);
 				const err = requeue
@@ -2407,16 +2391,16 @@ export class Store {
 	}): LaneTaskInfo | null {
 		this.reclaimExpiredLaneTasks(input.now, input.laneSlug);
 		return this.transaction(() => {
+			const doneQ =
+				"SELECT id FROM lane_tasks WHERE lane_slug=? AND status='done'";
 			const done = new Set(
-				this.all(
-					"SELECT id FROM lane_tasks WHERE lane_slug=? AND status='done'",
-					input.laneSlug,
-				).map((r) => str(r.id)),
+				this.all(doneQ, input.laneSlug).map((r) => str(r.id)),
 			);
-			const ready = this.all(
-				"SELECT * FROM lane_tasks WHERE lane_slug=? AND status='pending' ORDER BY priority DESC, created_at ASC, id ASC",
-				input.laneSlug,
-			).find((r) => jsonArr(r.deps).every((d) => done.has(d)));
+			const readyQ =
+				"SELECT * FROM lane_tasks WHERE lane_slug=? AND status='pending' ORDER BY priority DESC, created_at ASC, id ASC";
+			const ready = this.all(readyQ, input.laneSlug).find((r) =>
+				jsonArr(r.deps).every((d) => done.has(d)),
+			);
 			if (!ready) return null;
 			const id = str(ready.id);
 			const s =
@@ -2452,24 +2436,20 @@ export class Store {
 	}
 	completeLaneTask(id: string, result: string | null, now: number) {
 		const s = "status='done',lease_until=NULL,result=?,error=NULL,updated_at=?";
-		const w = "id=? AND status IN ('claimed','pending')";
-		return this.updateLaneTask(id, now, () => this.lt(s, w, result, now, id));
+		return this.updateLaneTask(id, now, () =>
+			this.lt(s, "id=? AND status IN ('claimed','pending')", result, now, id),
+		);
 	}
 	failLaneTask(id: string, error: string | null, now: number) {
+		const s =
+			"status=?,owner_id=?,owner_name=?,lease_until=NULL,error=?,updated_at=?";
 		const w = "id=? AND status IN ('claimed','pending')";
 		return this.updateLaneTask(id, now, (t) => {
 			const next: LaneTaskStatus =
 				t.attempts < t.maxAttempts ? "pending" : "failed";
-			return this.lt(
-				"status=?,owner_id=?,owner_name=?,lease_until=NULL,error=?,updated_at=?",
-				w,
-				next,
-				next === "pending" ? null : t.ownerId,
-				next === "pending" ? null : t.ownerName,
-				error,
-				now,
-				id,
-			);
+			const [oid, oname] =
+				next === "pending" ? [null, null] : [t.ownerId, t.ownerName];
+			return this.lt(s, w, next, oid, oname, error, now, id);
 		});
 	}
 	requeueLaneTask(id: string, now: number) {
@@ -2544,8 +2524,12 @@ export class Store {
 		return { ...input };
 	}
 	listScheduleRuns(scheduleId: string, limit = 25) {
-		const t = "WHERE schedule_id=? ORDER BY started_at DESC LIMIT ?";
-		return this.l("schedule_runs", t, scheduleId, limit);
+		return this.l(
+			"schedule_runs",
+			"WHERE schedule_id=? ORDER BY started_at DESC LIMIT ?",
+			scheduleId,
+			limit,
+		);
 	}
 
 	recordWorkflowRun(input: WorkflowRunInfo): WorkflowRunInfo {
@@ -2563,8 +2547,14 @@ export class Store {
 	): WorkflowRunInfo | null {
 		const cur = this.g("workflow_runs", "id=?", id);
 		if (!cur) return null;
-		const s = "status exitCode stdout stderr finishedAt";
-		this.patchFrom("workflow_runs", { ...cur }, patch, s, "id=?", id);
+		this.patchFrom(
+			"workflow_runs",
+			{ ...cur },
+			patch,
+			"status exitCode stdout stderr finishedAt",
+			"id=?",
+			id,
+		);
 		return this.g("workflow_runs", "id=?", id);
 	}
 	listWorkflowRuns(name?: string, limit = 25) {
@@ -2588,20 +2578,19 @@ export class Store {
 	listHitlRequests(
 		opts: { status?: HitlStatus; agentId?: string; limit?: number } = {},
 	) {
-		const conds: [unknown, string, SqlParam][] = [];
-		if (opts.status) conds.push([true, "status=?", opts.status]);
-		if (opts.agentId) conds.push([true, "agent_id=?", opts.agentId]);
-		const tail = `${conds.length ? `WHERE ${conds.map((c) => c[1]).join(" AND ")} ` : ""}ORDER BY created_at DESC LIMIT ?`;
-		return this.l(
-			"hitl_requests",
-			tail,
-			...conds.map((c) => c[2]),
-			Math.min(Math.max(opts.limit ?? 100, 1), 500),
-		);
+		const conds: [string, SqlParam][] = [];
+		if (opts.status) conds.push(["status=?", opts.status]);
+		if (opts.agentId) conds.push(["agent_id=?", opts.agentId]);
+		const tail = `${conds.length ? `WHERE ${conds.map((c) => c[0]).join(" AND ")} ` : ""}ORDER BY created_at DESC LIMIT ?`;
+		const lim = Math.min(Math.max(opts.limit ?? 100, 1), 500);
+		return this.l("hitl_requests", tail, ...conds.map((c) => c[1]), lim);
 	}
 	latestPendingHitlForAgent(agentId: string) {
-		const w = "agent_id=? AND status='pending' ORDER BY created_at DESC";
-		return this.g("hitl_requests", w, agentId);
+		return this.g(
+			"hitl_requests",
+			"agent_id=? AND status='pending' ORDER BY created_at DESC",
+			agentId,
+		);
 	}
 	resolveHitlRequest(
 		id: string,

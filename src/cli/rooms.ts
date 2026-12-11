@@ -1,43 +1,46 @@
+import type { RoomDetail, RoomMessageInfo, RoomSummary } from "../http/wire.ts";
 import type { Receipt } from "../types.ts";
 import {
+	BOOL,
 	cliParse,
 	defined,
 	fail,
 	loadFormat,
+	outJson,
+	STR,
 	style,
 	withOperatorClient,
 } from "./shared.ts";
 
 export async function runRoomsCommand(rest: string[]) {
-	const { values } = cliParse(rest, {
-		all: { type: "boolean" },
-		json: { type: "boolean" },
-	});
+	const { values } = cliParse(rest, { all: BOOL, json: BOOL });
 	await withOperatorClient(async (client) => {
-		const r = await client.call<{
-			items: import("../http/wire.ts").RoomSummary[];
-		}>("rooms.list", { includeArchived: values.all === true });
-		if (values.json) console.log(JSON.stringify(r.items, null, 2));
-		else console.log((await loadFormat()).roomsText(r.items, style));
+		const r = await client.call<{ items: RoomSummary[] }>("rooms.list", {
+			includeArchived: values.all === true,
+		});
+		outJson(
+			r.items,
+			values.json,
+			(await loadFormat()).roomsText(r.items, style),
+		);
 	});
 }
 
 export async function runRoomCommand(rest: string[]) {
 	const { values, positionals } = cliParse(rest, {
-		title: { type: "string" },
-		goal: { type: "string" },
-		kind: { type: "string" },
-		members: { type: "string" },
-		pin: { type: "boolean" },
-		limit: { type: "string" },
-		json: { type: "boolean" },
+		title: STR,
+		goal: STR,
+		kind: STR,
+		members: STR,
+		pin: BOOL,
+		limit: STR,
+		json: BOOL,
 	});
 	const [rawSlug, ...words] = positionals;
-	if (!rawSlug) {
+	if (!rawSlug)
 		fail(
 			"usage: pulsar room <slug> [message...] [--title ...] [--goal ...] [--kind room|swarm|committee] [--members a,b] [--pin]",
 		);
-	}
 	const slug = rawSlug.startsWith("room:") ? rawSlug.slice(5) : rawSlug;
 	const kind =
 		values.kind === "swarm" ||
@@ -52,7 +55,7 @@ export async function runRoomCommand(rest: string[]) {
 	await withOperatorClient(async (client) => {
 		if (words.length > 0) {
 			const res = await client.call<{
-				roomMessage: import("../http/wire.ts").RoomMessageInfo;
+				roomMessage: RoomMessageInfo;
 				receipts: Receipt[];
 			}>("rooms.post", {
 				slug,
@@ -65,50 +68,28 @@ export async function runRoomCommand(rest: string[]) {
 					pinned: values.pin ? true : undefined,
 				}),
 			});
-			if (values.json) {
-				console.log(JSON.stringify(res, null, 2));
-			} else {
-				const fmt = await loadFormat();
-				console.log(
-					`Posted #${res.roomMessage.seq} (${res.roomMessage.id}) to room:${slug}${
-						res.receipts.length
-							? `\n${fmt.receiptsText(res.receipts, style)}`
-							: ""
-					}`,
-				);
-			}
-			return;
-		}
-		const limitN = values.limit ? Number(values.limit) : undefined;
-		const detail = await client.call<import("../http/wire.ts").RoomDetail>(
-			"rooms.get",
-			{
-				slug,
-				...defined({
-					limit: limitN && Number.isFinite(limitN) ? limitN : undefined,
-				}),
-			},
-		);
-		if (values.json) {
-			console.log(JSON.stringify(detail, null, 2));
-		} else {
 			const fmt = await loadFormat();
-			console.log(
-				`${style.bold(`room:${detail.room.slug}`)} · ${detail.room.title} [${detail.room.kind}]${detail.room.goal ? `\nGoal: ${detail.room.goal}` : ""}\nRoster: ${
-					detail.room.members
-						.map((m) => `${m.memberName} (${m.role})`)
-						.join(", ") || "none"
-				}\n${
-					detail.messages.length
-						? detail.messages
-								.map(
-									(m) =>
-										`- #${m.seq} ${style.bold(m.fromName)} ${style.dim(fmt.ago(m.createdAt))}${m.pinned ? " [pinned]" : ""}: ${m.body}`,
-								)
-								.join("\n")
-						: style.dim("No messages yet.")
-				}`,
-			);
+			const txt = `Posted #${res.roomMessage.seq} (${res.roomMessage.id}) to room:${slug}${res.receipts.length ? `\n${fmt.receiptsText(res.receipts, style)}` : ""}`;
+			return outJson(res, values.json, txt);
 		}
+		const lim = values.limit ? Number(values.limit) : undefined;
+		const d = await client.call<RoomDetail>("rooms.get", {
+			slug,
+			...defined({ limit: lim && Number.isFinite(lim) ? lim : undefined }),
+		});
+		const fmt = await loadFormat();
+		const roster =
+			d.room.members.map((m) => `${m.memberName} (${m.role})`).join(", ") ||
+			"none";
+		const msgs = d.messages.length
+			? d.messages
+					.map(
+						(m) =>
+							`- #${m.seq} ${style.bold(m.fromName)} ${style.dim(fmt.ago(m.createdAt))}${m.pinned ? " [pinned]" : ""}: ${m.body}`,
+					)
+					.join("\n")
+			: style.dim("No messages yet.");
+		const txt = `${style.bold(`room:${d.room.slug}`)} · ${d.room.title} [${d.room.kind}]${d.room.goal ? `\nGoal: ${d.room.goal}` : ""}\nRoster: ${roster}\n${msgs}`;
+		outJson(d, values.json, txt);
 	});
 }
