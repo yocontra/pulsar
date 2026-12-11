@@ -1426,7 +1426,7 @@ button.d-kpi-card {
 }
 .d-sh-id {
 	flex: 1;
-	min-width: 140px;
+	min-width: 84px;
 	overflow: hidden;
 }
 .d-sh-line1 {
@@ -1854,13 +1854,19 @@ button.d-kpi-card {
 	white-space: nowrap;
 }
 @container sh (max-width: 1280px) {
-	.d-sh-actions .d-btn-label {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
+	.d-sh-actions {
+		gap: 4px;
+		.d-btn.sm {
+			padding: 0 6px;
+		}
+		.d-btn-label {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
 	}
 }
 @container sh (max-width: 1020px) {
