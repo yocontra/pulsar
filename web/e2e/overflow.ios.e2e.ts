@@ -48,6 +48,8 @@ test("long URLs, file paths, tables, diagrams, and math stay inside column at 32
 	const table = c2
 		.locator('[data-streamdown="table-wrapper"] > div:has(table)')
 		.first();
+	await table.scrollIntoViewIfNeeded();
+	await expect(table).toBeVisible();
 	await expect
 		.poll(() => table.evaluate((el) => el.scrollWidth - el.clientWidth))
 		.toBeGreaterThan(0);
