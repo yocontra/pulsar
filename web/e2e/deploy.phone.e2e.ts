@@ -1,7 +1,9 @@
 import type { Page } from "@playwright/test";
-import { current, serve, stageBuild } from "./builds.ts";
+import { current, resetBuild, serve, stageBuild } from "./builds.ts";
 import { expect, test } from "./fixtures.ts";
 import { topPage as top } from "./helpers.ts";
+
+test.afterEach(resetBuild);
 
 const NO_UPDATE = "none";
 const usageTotal = (page: Page) => top(page).getByTestId("usage-total");
