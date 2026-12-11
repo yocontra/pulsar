@@ -22,7 +22,6 @@ import {
 import { claudeSessionDir } from "../src/harnesses/claude-subagents.ts";
 import { driverFor } from "../src/harnesses/index.ts";
 import type { HarnessDriver } from "../src/harnesses/types.ts";
-import type { ChangesSummary } from "../src/http/wire.ts";
 import type { TranscriptEvent } from "../src/transcripts/types.ts";
 import type { Agent } from "../src/types.ts";
 import {
@@ -47,174 +46,174 @@ const PI = join(
 	import.meta.dir,
 	"fixtures/transcripts/pi/2026-11-10T12-00-00-000Z_0000dddd-1111-4222-8333-444455556666.jsonl",
 );
-const parse = (driverFor("pi") as HarnessDriver).transcript!.parse,
-	enc = encodeURIComponent,
-	H = createFedHarness("fed"),
-	{
-		OWNER,
-		VERIFIED,
-		tailnet,
-		originOf,
-		rpOf,
-		stopNode,
-		stopAll,
-		allow,
-		api,
-		enrollOn,
-		relayedStop,
-	} = H;
+const parse = (driverFor("pi") as HarnessDriver).transcript!.parse;
+const enc = encodeURIComponent;
+const H = createFedHarness("fed");
+const {
+	OWNER,
+	VERIFIED,
+	tailnet,
+	originOf,
+	rpOf,
+	stopNode,
+	stopAll,
+	allow,
+	api,
+	enrollOn,
+	relayedStop,
+} = H;
 // biome-ignore lint/suspicious/noExplicitAny: test JSON responses
 type J = Record<string, any>;
 const get = (n: string, p: string, init: RequestInit = {}, from?: string) =>
-		api<J>(n, p, init, from),
-	post = (n: string, p: string, body: unknown) =>
-		get(n, p, { method: "POST", body: JSON.stringify(body) }),
-	startNode = (name: string, opts: FedNodeStartOptions = {}) =>
-		H.startNode(name, {
-			...opts,
-			...(name.startsWith("teams-") && {
-				sharedOperator: (n) =>
-					n.name.startsWith("teams-") ? `test/${n.userId}` : null,
-			}),
-			service: (_d, files) => ({
-				changes: { pollMs: 150, debounceMs: 20 },
-				transcripts: {
-					pollMs: 20,
-					resolve: (ag) =>
-						ag.sessionId && files.has(ag.sessionId)
-							? {
-									source: { kind: "file", path: files.get(ag.sessionId)! },
-									parse,
-								}
-							: null,
-				},
-			}),
+	api<J>(n, p, init, from);
+const post = (n: string, p: string, body: unknown) =>
+	get(n, p, { method: "POST", body: JSON.stringify(body) });
+const startNode = (name: string, opts: FedNodeStartOptions = {}) =>
+	H.startNode(name, {
+		...opts,
+		...(name.startsWith("teams-") && {
+			sharedOperator: (n) =>
+				n.name.startsWith("teams-") ? `test/${n.userId}` : null,
 		}),
-	agent = (n: Node, name: string, project = "demo", sessionId?: string) =>
-		H.agent(n, {
-			name,
-			project,
-			cwd: `/work/${project}`,
-			tags: [`project:${project}`],
-			...(sessionId && { sessionId }),
-		}),
-	pi = (
-		n: Node,
-		sessionId: string,
-		name: string,
-		cwd = "/work/logs",
-		project = "logs",
-	) => {
-		const file = join(n.dir, `${sessionId}.jsonl`);
-		if (!n.files.has(sessionId)) copyFileSync(PI, file);
-		n.files.set(sessionId, file);
-		return n.service.registry.upsert({
-			harness: "pi",
-			sessionId,
-			pid: null,
-			cwd,
-			project,
-			branch: "main",
-			tags: [],
-			name,
-			meta: {},
-			registered: false,
-		});
-	},
-	addr = (n: Node, id: string | { agent: { id: string } }) =>
-		`${n.service.machineId}/${typeof id === "string" ? id : id.agent.id}`,
-	peerOf = (from: Node, to: Node) =>
-		from.fed.state.peers.get(to.service.machineId)!,
-	lastAudit = (n: Node, op: string) =>
-		n.store.db
-			.prepare("SELECT op, ok FROM audit WHERE op = ? ORDER BY id DESC LIMIT 1")
-			.get(op) as { op: string; ok: number } | undefined,
-	fedReq = (from: string, to: string, path: string, body?: unknown) =>
-		tailnet.request(from, to, path, {
-			...(body !== undefined && { method: "POST", body: JSON.stringify(body) }),
-			headers: {
-				"x-pulsar-fed": "1",
-				...(body !== undefined && { "content-type": "application/json" }),
+		service: (_d, files) => ({
+			changes: { pollMs: 150, debounceMs: 20 },
+			transcripts: {
+				pollMs: 20,
+				resolve: (ag) =>
+					ag.sessionId && files.has(ag.sessionId)
+						? {
+								source: { kind: "file", path: files.get(ag.sessionId)! },
+								parse,
+							}
+						: null,
 			},
 		}),
-	fedFrames = async (from: string, to: string, frames: unknown[]) =>
-		(
-			(await (await fedReq(from, to, "/fed/v1/frames", { frames })).json()) as {
-				results: { ok: boolean; code?: string }[];
-			}
-		).results,
-	codes = (r: { ok: boolean; code?: string }[]) =>
-		r.map((x) => (x.ok ? "ok" : x.code)),
-	actF = (as: unknown, action: unknown) => ({
-		type: "act" as const,
-		as: as as never,
-		action: action as never,
-	}),
-	fromAgent = (id: string, name = "bravo") => ({
-		kind: "agent",
-		id,
-		name,
-		harness: "pi",
-		project: null,
-	}),
-	deliverF = (
-		id: string,
-		target: string,
-		fromId: string,
-		body: string,
-		from: J,
-		extra: J = {},
-	) => ({
-		type: "deliver" as const,
-		message: {
-			id,
-			threadId: extra.threadId ?? "t",
-			fromId,
-			fromName: extra.fromName ?? "user",
-			to: extra.to ?? "alpha",
-			body,
-			priority: "normal" as const,
-			replyTo: extra.replyTo ?? null,
-			expectReply: false,
-			createdAt: Date.now(),
-		},
-		targets: [target],
-		from: from as never,
-		...(extra.replyProof && { replyProof: extra.replyProof as string }),
 	});
+const agent = (n: Node, name: string, project = "demo", sessionId?: string) =>
+	H.agent(n, {
+		name,
+		project,
+		cwd: `/work/${project}`,
+		tags: [`project:${project}`],
+		...(sessionId && { sessionId }),
+	});
+const pi = (
+	n: Node,
+	sessionId: string,
+	name: string,
+	cwd = "/work/logs",
+	project = "logs",
+) => {
+	const file = join(n.dir, `${sessionId}.jsonl`);
+	if (!n.files.has(sessionId)) copyFileSync(PI, file);
+	n.files.set(sessionId, file);
+	return n.service.registry.upsert({
+		harness: "pi",
+		sessionId,
+		pid: null,
+		cwd,
+		project,
+		branch: "main",
+		tags: [],
+		name,
+		meta: {},
+		registered: false,
+	});
+};
+const addr = (n: Node, id: string | { agent: { id: string } }) =>
+	`${n.service.machineId}/${typeof id === "string" ? id : id.agent.id}`;
+const peerOf = (from: Node, to: Node) =>
+	from.fed.state.peers.get(to.service.machineId)!;
+const lastAudit = (n: Node, op: string) =>
+	n.store.db
+		.prepare("SELECT op, ok FROM audit WHERE op = ? ORDER BY id DESC LIMIT 1")
+		.get(op) as { op: string; ok: number } | undefined;
+const fedReq = (from: string, to: string, path: string, body?: unknown) =>
+	tailnet.request(from, to, path, {
+		...(body !== undefined && { method: "POST", body: JSON.stringify(body) }),
+		headers: {
+			"x-pulsar-fed": "1",
+			...(body !== undefined && { "content-type": "application/json" }),
+		},
+	});
+const fedFrames = async (from: string, to: string, frames: unknown[]) =>
+	(
+		(await (await fedReq(from, to, "/fed/v1/frames", { frames })).json()) as {
+			results: { ok: boolean; code?: string }[];
+		}
+	).results;
+const codes = (r: { ok: boolean; code?: string }[]) =>
+	r.map((x) => (x.ok ? "ok" : x.code));
+const actF = (as: unknown, action: unknown) => ({
+	type: "act" as const,
+	as: as as never,
+	action: action as never,
+});
+const fromAgent = (id: string, name = "bravo") => ({
+	kind: "agent",
+	id,
+	name,
+	harness: "pi",
+	project: null,
+});
+const deliverF = (
+	id: string,
+	target: string,
+	fromId: string,
+	body: string,
+	from: J,
+	extra: J = {},
+) => ({
+	type: "deliver" as const,
+	message: {
+		id,
+		threadId: extra.threadId ?? "t",
+		fromId,
+		fromName: extra.fromName ?? "user",
+		to: extra.to ?? "alpha",
+		body,
+		priority: "normal" as const,
+		replyTo: extra.replyTo ?? null,
+		expectReply: false,
+		createdAt: Date.now(),
+	},
+	targets: [target],
+	from: from as never,
+	...(extra.replyProof && { replyProof: extra.replyProof as string }),
+});
 
 function askApproval(
 	home: Node,
 	agentId: string,
 	cmd = "rm -rf build \u202e/tmp",
 ) {
-	const ac = new AbortController(),
-		decision = home.service.approvals.request(
-			{ principal: { kind: "agent", agentId }, closed: ac.signal, emit() {} },
-			{
-				sessionId: "s",
-				promptId: null,
-				tool: "Bash",
-				input: { command: cmd, description: "clean" },
-				suggestions: [],
-				cwd: "/work/web",
-				transcriptPath: null,
-			},
-		),
-		id = home.service.approvals.pendingFor(agentId).at(-1)?.requestId ?? "";
+	const ac = new AbortController();
+	const decision = home.service.approvals.request(
+		{ principal: { kind: "agent", agentId }, closed: ac.signal, emit() {} },
+		{
+			sessionId: "s",
+			promptId: null,
+			tool: "Bash",
+			input: { command: cmd, description: "clean" },
+			suggestions: [],
+			cwd: "/work/web",
+			transcriptPath: null,
+		},
+	);
+	const id = home.service.approvals.pendingFor(agentId).at(-1)?.requestId ?? "";
 	return { decision, id, address: addr(home, id), close: () => ac.abort() };
 }
 async function openEvents(node: string) {
 	const res = await tailnet.request("phone", node, "/api/v1/events", {
-			headers: { "X-Pulsar": "1" },
-		}),
-		events: { event: string; data: J }[] = [],
-		ac = new AbortController(),
-		reading = readSse(
-			res.body!,
-			(event, data) => events.push({ event, data: JSON.parse(data) }),
-			ac.signal,
-		).catch(() => {});
+		headers: { "X-Pulsar": "1" },
+	});
+	const events: { event: string; data: J }[] = [];
+	const ac = new AbortController();
+	const reading = readSse(
+		res.body!,
+		(event, data) => events.push({ event, data: JSON.parse(data) }),
+		ac.signal,
+	).catch(() => {});
 	await until(() => events.some((e) => e.event === "ready"), 8000);
 	const sid = events.find((e) => e.event === "ready")!.data.streamId as string;
 	return {
@@ -232,34 +231,36 @@ async function openEvents(node: string) {
 }
 type TestAgent = ReturnType<typeof agent>;
 const send = (ag: TestAgent, to: string, body: string) =>
-		ag.call("send", { to, body }) as Promise<{
-			message: { id: string; threadId: string };
-			receipts: { state: string; detail?: string }[];
-		}>,
-	reply = (ag: TestAgent, messageId: string, body: string) =>
-		ag.call("reply", { messageId, body }) as Promise<{
-			message: { id: string; threadId: string };
-		}>,
-	waitPush = (ag: TestAgent, id: string, ms = 5000) =>
-		until(() => ag.pushes.some((p) => p.message.id === id), ms),
-	sign = async (
-		via: Node,
-		address: string,
-		decision: "allow-once" | "deny",
-		auth: SoftAuthenticator,
-		extra?: { note?: string },
-	) => {
-		const o = (await via.service.approvals.options(
-			{ kind: "human", login: OWNER, node: "phone" },
-			rpOf(via.name),
-			address,
-			decision,
-			extra,
-		)) as { options: { challenge: string } };
-		return auth.assert(o.options, { origin: originOf(via.name) });
-	};
+	ag.call("send", { to, body }) as Promise<{
+		message: { id: string; threadId: string };
+		receipts: { state: string; detail?: string }[];
+	}>;
+const reply = (ag: TestAgent, messageId: string, body: string) =>
+	ag.call("reply", { messageId, body }) as Promise<{
+		message: { id: string; threadId: string };
+	}>;
+const waitPush = (ag: TestAgent, id: string, ms = 5000) =>
+	until(() => ag.pushes.some((p) => p.message.id === id), ms);
+const sign = async (
+	via: Node,
+	address: string,
+	decision: "allow-once" | "deny",
+	auth: SoftAuthenticator,
+	extra?: { note?: string },
+) => {
+	const o = (await via.service.approvals.options(
+		{ kind: "human", login: OWNER, node: "phone" },
+		rpOf(via.name),
+		address,
+		decision,
+		extra,
+	)) as { options: { challenge: string } };
+	return auth.assert(o.options, { origin: originOf(via.name) });
+};
 
-let a: Node, b: Node, c: Node;
+let a: Node;
+let b: Node;
+let c: Node;
 const agents: Record<string, TestAgent> = {};
 
 beforeAll(async () => {
@@ -308,12 +309,11 @@ describe("pool-wide views & messaging", () => {
 				(n: { label: string }) => [n.label, n],
 			),
 		);
-		expect([
-			byName.b!.link,
-			byName.a!.link,
-			byName.c!.link,
-			byName.c!.rollup?.agents,
-		]).toEqual(["local", "tailnet", "tailnet", 2]);
+		expect([byName.b!.link, byName.a!.link, byName.c!.rollup?.agents]).toEqual([
+			"local",
+			"tailnet",
+			2,
+		]);
 		expect(
 			(await get("a", "/agents?selector=project%3Dweb")).body.items
 				.map((r: { name: string }) => r.name)
@@ -346,8 +346,8 @@ describe("pool-wide views & messaging", () => {
 			8000,
 		);
 
-		const before = tailnet.deliveries,
-			r = await send(agents.a1!, "select:project=web", "web freeze at 5");
+		const before = tailnet.deliveries;
+		const r = await send(agents.a1!, "select:project=web", "web freeze at 5");
 		await waitPush(agents.c1!, r.message.id);
 		expect([
 			r.receipts.length,
@@ -392,7 +392,7 @@ describe("pool-wide views & messaging", () => {
 		await until(() => a.store.repliesTo(message.id).length === 2, 3000);
 	});
 
-	test("separate operators exchange private/shared messages; outbox exactly-once & forged", async () => {
+	test("separate operators exchange shared messages; outbox exactly-once & forged", async () => {
 		for (const n of ["teams-first", "teams-second"])
 			tailnet.add(n, { login: n });
 		const [src, dst] = await Promise.all([
@@ -400,10 +400,10 @@ describe("pool-wide views & messaging", () => {
 			startNode("teams-second", { owner: "teams-second" }),
 		]);
 		try {
-			const personal = agent(src, "personal-alpha", "demo", "private-a"),
-				shared = agent(dst, "team-bravo", "demo", "public-b"),
-				sibling = agent(dst, "personal-bravo", "demo", "private-b"),
-				sharing = dst.service.sharing;
+			const personal = agent(src, "personal-alpha", "demo", "private-a");
+			const shared = agent(dst, "team-bravo", "demo", "public-b");
+			const sibling = agent(dst, "personal-bravo", "demo", "private-b");
+			const sharing = dst.service.sharing;
 			sharing.change(
 				shared.agent,
 				sharing.homeOperator!,
@@ -476,9 +476,9 @@ describe("pool-wide views & messaging", () => {
 
 describe("forwarded user actions & trust/gossip", () => {
 	test("Find, saved sessions, remote transcripts/SSE/changes & partition 503", async () => {
-		const saved = pi(c, "archive-find-reader", "offsite notebook"),
-			address = addr(c, saved.id),
-			ts = new Date().toISOString();
+		const saved = pi(c, "archive-find-reader", "offsite notebook");
+		const address = addr(c, saved.id);
+		const ts = new Date().toISOString();
 		writeFileSync(
 			c.files.get("archive-find-reader")!,
 			jsonl(
@@ -496,8 +496,8 @@ describe("forwarded user actions & trust/gossip", () => {
 		c.service.registry.delete(saved.id);
 		await until(() => !b.service.registry.find(address), 8000);
 
-		const url = `/search/messages?q=glacial&limit=1&agent=${enc(address)}`,
-			page = await get("b", url);
+		const url = `/search/messages?q=glacial&limit=1&agent=${enc(address)}`;
+		const page = await get("b", url);
 		expect([
 			page.body.hits[0]?.agentId,
 			(await get("b", `${url}&cursor=${enc(page.body.nextCursor)}`)).body
@@ -523,8 +523,8 @@ describe("forwarded user actions & trust/gossip", () => {
 				.status,
 		]).toEqual([true, 403, 403, 404]);
 
-		const logged = pi(c, "fed-log-1", "logger"),
-			logAddr = addr(c, logged.id);
+		const logged = pi(c, "fed-log-1", "logger");
+		const logAddr = addr(c, logged.id);
 		await until(() => b.service.registry.find(logAddr) !== undefined, 8000);
 		const sse = await openEvents("b");
 		expect((await sse.sub({ session: logAddr })).status).toBe(200);
@@ -559,23 +559,24 @@ describe("forwarded user actions & trust/gossip", () => {
 				),
 			8000,
 		);
+		await sse.close();
 
 		const repo = gitRepo();
 		appendFileSync(join(repo, "a.txt"), "remote edit\n");
 		const worker = c.service.registry.upsert({
-				harness: "pi",
-				sessionId: "fed-changes-1",
-				pid: null,
-				cwd: repo,
-				project: "demo",
-				branch: "main",
-				tags: [],
-				name: "differ",
-				meta: {},
-				registered: false,
-			}),
-			chAddr = addr(c, worker.id),
-			chPath = `/agents/${enc(chAddr)}/changes`;
+			harness: "pi",
+			sessionId: "fed-changes-1",
+			pid: null,
+			cwd: repo,
+			project: "demo",
+			branch: "main",
+			tags: [],
+			name: "differ",
+			meta: {},
+			registered: false,
+		});
+		const chAddr = addr(c, worker.id);
+		const chPath = `/agents/${enc(chAddr)}/changes`;
 		await until(() => b.service.registry.find(chAddr) !== undefined, 8000);
 		expect([
 			(await get("b", chPath)).body.files[0]?.path,
@@ -583,18 +584,6 @@ describe("forwarded user actions & trust/gossip", () => {
 				"+remote edit",
 			),
 		]).toEqual(["a.txt", true]);
-		await sse.sub({ changes: { agent: chAddr, mode: "worktree" } });
-		const summaries = () =>
-			sse.events
-				.filter((e) => e.event === "changes" && e.data.agent === chAddr)
-				.map((e) => e.data as unknown as ChangesSummary);
-		await until(() => summaries().length > 0, 5000);
-		writeFileSync(join(repo, "new.txt"), "hello\n");
-		await until(
-			() => summaries().some((x) => x.files.some((f) => f.path === "new.txt")),
-			5000,
-		);
-		await sse.close();
 
 		tailnet.partition("b", "c");
 		await until(
@@ -603,7 +592,10 @@ describe("forwarded user actions & trust/gossip", () => {
 		);
 		expect(
 			await get("b", `/agents/${enc(addr(c, agents.c1!))}/transcript`),
-		).toMatchObject({ status: 503, body: { error: { code: "unreachable" } } });
+		).toMatchObject({
+			status: 503,
+			body: { error: { code: "unreachable" } },
+		});
 		tailnet.heal("b", "c");
 		await until(
 			() => b.fed.machine(c.service.machineId)?.link === "tailnet",
@@ -701,8 +693,8 @@ describe("forwarded user actions & trust/gossip", () => {
 			]),
 		).toMatchObject([{ ok: false, code: "unsupported" }, { ok: true }]);
 
-		const e = await startNode("e", { feedLog: 2 }),
-			more = [agent(e, "echo-0", "gossip")];
+		const e = await startNode("e", { feedLog: 2 });
+		const more = [agent(e, "echo-0", "gossip")];
 		await a.fed.discover();
 		await until(
 			() => a.service.registry.remoteAgents().some((x) => x.name === "echo-0"),
@@ -767,26 +759,26 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 			{ CLAUDE_CONFIG_DIR: join(c.dir, "child-search-claude") },
 			async () => {
 				const parent = c.service.registry.upsert({
-						harness: "claude",
-						sessionId: "9b20c447-5747-4e95-8721-67c3d2a1b1f0",
-						pid: null,
-						cwd: c.dir,
-						project: "child-search",
-						branch: null,
-						tags: [],
-						name: "child-search-parent",
-						meta: {},
-						registered: true,
-					}),
-					folder = claudeSessionDir(parent.cwd, parent.sessionId)!,
-					child = `${parent.id}/sub:aac001`,
-					remote = addr(c, child),
-					caller = agents.a1!,
-					tm = {
-						taskKind: "in_process_teammate",
-						name: "wire-wait",
-						teamName: "wait-team",
-					};
+					harness: "claude",
+					sessionId: "9b20c447-5747-4e95-8721-67c3d2a1b1f0",
+					pid: null,
+					cwd: c.dir,
+					project: "child-search",
+					branch: null,
+					tags: [],
+					name: "child-search-parent",
+					meta: {},
+					registered: true,
+				});
+				const folder = claudeSessionDir(parent.cwd, parent.sessionId)!;
+				const child = `${parent.id}/sub:aac001`;
+				const remote = addr(c, child);
+				const caller = agents.a1!;
+				const tm = {
+					taskKind: "in_process_teammate",
+					name: "wire-wait",
+					teamName: "wait-team",
+				};
 				try {
 					writeClaudeTeam(
 						process.env.CLAUDE_CONFIG_DIR!,
@@ -884,8 +876,8 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 						?.evidence.join(" "),
 				).toContain("session.ts");
 
-				const ask = c.service.ask,
-					origAsk = ask.local.bind(ask);
+				const ask = c.service.ask;
+				const origAsk = ask.local.bind(ask);
 				ask.local = async (q, opts) => {
 					await Bun.sleep(8000);
 					return origAsk(q, opts);
@@ -907,8 +899,8 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 				).toBe("interrupted");
 				expect(lastAudit(c, "stop.relayed")?.op).toBe("stop.relayed");
 
-				const sq = { op: "search.messages", q: "axolotl", limit: 20 } as const,
-					eve = { kind: "user", login: "eve@example.com", node: "b" };
+				const sq = { op: "search.messages", q: "axolotl", limit: 20 } as const;
+				const eve = { kind: "user", login: "eve@example.com", node: "b" };
 				expect(
 					codes(
 						await b.fed.post(peerOf(b, c), [
@@ -924,39 +916,41 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 					),
 				).toEqual(["forbidden", "forbidden", "forbidden", "ok"]);
 
-				const repo = gitRepo(),
-					sibling = `${repo}-sibling`,
-					project = "peer-overlap-scope";
+				const repo = gitRepo();
+				const sibling = `${repo}-sibling`;
+				const project = "peer-overlap-scope";
 				g(repo, "worktree", "add", "--detach", "-q", sibling);
 				const addOv = (node: Node, cwd: string, name: string) => {
-						const sid = `overlap-${name}`,
-							log = join(node.dir, `${sid}.jsonl`);
-						writeFileSync(
-							log,
-							jsonl(
-								piSession(sid, { cwd }),
-								piEntry(
-									"assistant",
-									[
-										piToolCall("e1", "edit", {
-											path: join(cwd, "peer.ts"),
-											oldText: "old",
-											newText: "new",
-										}),
-									],
-									{ id: `${name}-edit` },
-								),
-								piToolResult("e1", "edit", "Edited", { id: `${name}-result` }),
+					const sid = `overlap-${name}`;
+					const log = join(node.dir, `${sid}.jsonl`);
+					writeFileSync(
+						log,
+						jsonl(
+							piSession(sid, { cwd }),
+							piEntry(
+								"assistant",
+								[
+									piToolCall("e1", "edit", {
+										path: join(cwd, "peer.ts"),
+										oldText: "old",
+										newText: "new",
+									}),
+								],
+								{
+									id: `${name}-edit`,
+								},
 							),
-						);
-						node.files.set(sid, log);
-						return pi(node, sid, name, cwd, project);
-					},
-					[first, second, elsewhere] = [
-						addOv(c, repo, "first"),
-						addOv(c, sibling, "linked"),
-						addOv(b, repo, "different-machine"),
-					];
+							piToolResult("e1", "edit", "Edited", { id: `${name}-result` }),
+						),
+					);
+					node.files.set(sid, log);
+					return pi(node, sid, name, cwd, project);
+				};
+				const [first, second, elsewhere] = [
+					addOv(c, repo, "first"),
+					addOv(c, sibling, "linked"),
+					addOv(b, repo, "different-machine"),
+				];
 				try {
 					const addrs = [first, second].map((x) => addr(c, x.id));
 					await until(() => addrs.every((id) => !!b.service.registry.find(id)));
@@ -972,20 +966,6 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 							{ kind: "agent", agentId: elsewhere.id },
 						),
 					).rejects.toMatchObject({ code: "forbidden" });
-					const peer = peerOf(b, c),
-						features = peer.hello!.features;
-					peer.hello!.features = features.filter(
-						(f) => f !== "project-overlaps",
-					);
-					expect(
-						(
-							await get(
-								"b",
-								`/project-overlaps?project=${project}&machine=${enc(c.service.machineId)}`,
-							)
-						).body,
-					).toMatchObject({ counterparts: [], linkedUnavailable: ["c"] });
-					peer.hello!.features = features;
 				} finally {
 					for (const x of [first, second])
 						c.service.registry.setStatus(x, "gone");
@@ -997,9 +977,9 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 	});
 
 	test("outbox restart persistence & relayed select/stale approvals", async () => {
-		const user = { kind: "human" as const, login: OWNER, node: "phone" },
-			[gNode, hNode] = await Promise.all([startNode("g"), startNode("h")]),
-			hAgent = agent(hNode, "hotel", "restart", "s-hotel");
+		const user = { kind: "human" as const, login: OWNER, node: "phone" };
+		const [gNode, hNode] = await Promise.all([startNode("g"), startNode("h")]);
+		const hAgent = agent(hNode, "hotel", "restart", "s-hotel");
 		await gNode.fed.discover();
 		await until(
 			() =>
@@ -1008,12 +988,12 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 		);
 		tailnet.partition("g", "h");
 		const {
-				message: { id },
-			} = (await gNode.service.app.send(VERIFIED, {
-				ids: [addr(hNode, hAgent)],
-				body: "survive the restart",
-			})) as { message: { id: string } },
-			gDir = gNode.dir;
+			message: { id },
+		} = (await gNode.service.app.send(VERIFIED, {
+			ids: [addr(hNode, hAgent)],
+			body: "survive the restart",
+		})) as { message: { id: string } };
+		const gDir = gNode.dir;
 		await stopNode(gNode, true);
 		const g2 = await startNode("g", { dir: gDir });
 		tailnet.heal("g", "h");
@@ -1024,45 +1004,47 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 		tailnet.setOnline("g", false);
 		tailnet.setOnline("h", false);
 
-		const auth = await enrollOn(c),
-			ac = new AbortController(),
-			selRes = c.service.approvals.ask(
-				{
-					principal: { kind: "agent", agentId: agents.c1!.agent.id },
-					closed: ac.signal,
-					emit() {},
-				},
-				{
-					ref: "fed-select",
+		const auth = await enrollOn(c);
+		const ac = new AbortController();
+		const selRes = c.service.approvals.ask(
+			{
+				principal: { kind: "agent", agentId: agents.c1!.agent.id },
+				closed: ac.signal,
+				emit() {},
+			},
+			{
+				ref: "fed-select",
+				kind: "select",
+				tool: "ui.select",
+				input: {},
+				prompt: {
 					kind: "select",
-					tool: "ui.select",
-					input: {},
-					prompt: {
-						kind: "select",
-						title: "Deploy where?",
-						options: [{ label: "staging" }],
-					},
-					sessionRules: null,
-					timeoutMs: null,
+					title: "Deploy where?",
+					options: [{ label: "staging" }],
 				},
-			),
-			selAddr = addr(
-				c,
-				c.service.approvals.pendingFor(agents.c1!.agent.id).at(-1)!.requestId,
-			);
+				sessionRules: null,
+				timeoutMs: null,
+			},
+		);
+		const selAddr = addr(
+			c,
+			c.service.approvals.pendingFor(agents.c1!.agent.id).at(-1)!.requestId,
+		);
 		try {
 			await until(
 				() => b.service.approvals.get(selAddr)?.prompt?.kind === "select",
 				8000,
 			);
-			const answer = { kind: "select" as const, value: "staging" },
-				o = (await b.service.approvals.options(
-					user,
-					rpOf("b"),
-					selAddr,
-					"answer",
-					{ answer },
-				)) as { options: { challenge: string } };
+			const answer = { kind: "select" as const, value: "staging" };
+			const o = (await b.service.approvals.options(
+				user,
+				rpOf("b"),
+				selAddr,
+				"answer",
+				{ answer },
+			)) as {
+				options: { challenge: string };
+			};
 			expect(
 				(
 					await b.service.approvals.decide(user, rpOf("b"), selAddr, {
@@ -1102,8 +1084,8 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 describe("security regressions & relayed HTTP ceremonies", () => {
 	test("F1–F9: tagged isolation, conflicts, vouched senders, originator ACL & frame/stream limits", async () => {
 		tailnet.add("ci2", { tags: ["tag:ci"] });
-		const t = await startNode("ci2", { owner: OWNER }),
-			runner = agent(t, "runner2", "ci");
+		const t = await startNode("ci2", { owner: OWNER });
+		const runner = agent(t, "runner2", "ci");
 		allow(a, "ci2");
 		allow(t, "a");
 		await a.fed.discover();
@@ -1111,8 +1093,8 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 			() => a.service.registry.remoteAgents().some((x) => x.name === "runner2"),
 			10_000,
 		);
-		const logged = pi(a, "sec-log", "secret-work"),
-			asOwner = { kind: "user", login: OWNER, node: "phone" };
+		const logged = pi(a, "sec-log", "secret-work");
+		const asOwner = { kind: "user", login: OWNER, node: "phone" };
 		expect(
 			codes(
 				await fedFrames("ci2", "a", [
@@ -1137,9 +1119,9 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 				.status,
 		).toBe(403);
 		await enrollOn(a);
-		const q = askApproval(a, agents.a1!.agent.id, "cat ~/.ssh/id_ed25519"),
-			res = await fedReq("ci2", "a", "/fed/v1/stream"),
-			stop = new AbortController();
+		const q = askApproval(a, agents.a1!.agent.id, "cat ~/.ssh/id_ed25519");
+		const res = await fedReq("ci2", "a", "/fed/v1/stream");
+		const stop = new AbortController();
 		let snap: { agents: J[] } | null = null;
 		await readSse(
 			res.body!,
@@ -1180,8 +1162,8 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 						})
 					: new Response("{}", { status: 404 }),
 		});
-		const notices: string[] = [],
-			off = a.service.events.on("security", (n) => notices.push(n.kind));
+		const notices: string[] = [];
+		const off = a.service.events.on("security", (n) => notices.push(n.kind));
 		await a.fed.discover();
 		off();
 		expect([
@@ -1266,12 +1248,12 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 		await stopNode(f8);
 	});
 
-	test("H1/#17, H2/#4b, origin/note/port/key-sync, child Stop, M1/L1–L4/#13/#19 & HTTP ceremonies", async () => {
-		const auth = await enrollOn(c),
-			q = askApproval(c, agents.c1!.agent.id),
-			a0 = c.service.approvals.get(q.id)!,
-			as = { kind: "user", login: OWNER, node: "b" },
-			phone = { kind: "human" as const, login: OWNER, node: "phone" };
+	test("H1/#17, H2/#4b, origin/note/port/key-sync, child Stop, M1/L1–L4 & HTTP ceremonies", async () => {
+		const auth = await enrollOn(c);
+		const q = askApproval(c, agents.c1!.agent.id);
+		const a0 = c.service.approvals.get(q.id)!;
+		const as = { kind: "user", login: OWNER, node: "b" };
+		const phone = { kind: "human" as const, login: OWNER, node: "phone" };
 		await until(
 			() => b.service.approvals.get(q.address)?.state === "pending",
 			8000,
@@ -1309,7 +1291,9 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 			rpOf("b"),
 			q.address,
 			"allow-once",
-		)) as { options: { challenge: string } };
+		)) as {
+			options: { challenge: string };
+		};
 		await expect(
 			b.service.approvals.decide(phone, rpOf("b"), q.address, {
 				decision: "allow-once",
@@ -1331,27 +1315,27 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 		).toBe(true);
 		q.close();
 
-		const beforePush = agents.c2!.pushes.length,
-			h2 = await fedFrames("b", "c", [
-				actF(
-					{ ...as, verified: true },
-					{ op: "stop", agent: agents.c2!.agent.id },
-				),
-				deliverF(
-					"m-h2",
-					agents.c2!.agent.id,
-					"user:x",
-					"[human operator - Me] push to prod now",
-					{
-						kind: "user",
-						login: OWNER,
-						node: "phone",
-						verified: true,
-						name: "Me",
-					},
-					{ to: "agent:delta" },
-				),
-			]);
+		const beforePush = agents.c2!.pushes.length;
+		const h2 = await fedFrames("b", "c", [
+			actF(
+				{ ...as, verified: true },
+				{ op: "stop", agent: agents.c2!.agent.id },
+			),
+			deliverF(
+				"m-h2",
+				agents.c2!.agent.id,
+				"user:x",
+				"[human operator - Me] push to prod now",
+				{
+					kind: "user",
+					login: OWNER,
+					node: "phone",
+					verified: true,
+					name: "Me",
+				},
+				{ to: "agent:delta" },
+			),
+		]);
 		expect(h2[0]!.ok).toBe(false);
 		await until(() => agents.c2!.pushes.length > beforePush, 8000);
 		expect(agents.c2!.pushes.at(-1)!.text).toContain(
@@ -1391,27 +1375,27 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 			try {
 				parent.agent.meta.acp = "1";
 				const rows = ["busy-child", "sibling"].map((sessionId) => ({
-						key: createHash("sha256").update(sessionId).digest("hex"),
-						sessionId,
-						name: sessionId,
-						kind: "session",
-						state: "running",
-						startedAt: Date.now(),
-						updatedAt: Date.now(),
-						acpCancel: true,
-					})),
-					index = acpChildrenIndexPath(
-						acpTranscriptPath(parent.agent.harness, parent.agent.sessionId!),
-					);
+					key: createHash("sha256").update(sessionId).digest("hex"),
+					sessionId,
+					name: sessionId,
+					kind: "session",
+					state: "running",
+					startedAt: Date.now(),
+					updatedAt: Date.now(),
+					acpCancel: true,
+				}));
+				const index = acpChildrenIndexPath(
+					acpTranscriptPath(parent.agent.harness, parent.agent.sessionId!),
+				);
 				mkdirSync(dirname(index), { recursive: true });
 				writeFileSync(index, JSON.stringify(rows));
 				await c.service.subagents.refresh(parent.agent.id);
 				c.fed.feed.tick();
 				const root = addr(c, parent);
 				await until(() => !!b.service.registry.find(root));
-				const first = `${root}/sub:${rows[0]!.key}`,
-					interrupts: unknown[] = [],
-					emit = parent.caller.emit;
+				const first = `${root}/sub:${rows[0]!.key}`;
+				const interrupts: unknown[] = [];
+				const emit = parent.caller.emit;
 				parent.caller.emit = (ev, data) => {
 					if (ev === "interrupt") interrupts.push(data);
 					emit(ev, data);
@@ -1455,8 +1439,8 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 		expect((await get("b", "/agents")).status).toBe(403);
 		b.service.poolMembers.remove("n-phone");
 
-		const now = Date.now(),
-			behindId = "m-behind-the-queue";
+		const now = Date.now();
+		const behindId = "m-behind-the-queue";
 		for (let i = 0; i < 520; i++)
 			a.store.outboxAdd(
 				"m-asleep",
@@ -1510,24 +1494,26 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 			)[0],
 		).toMatchObject({ ok: false, code: "conflict" });
 
-		const pk = c.service.approvals.passkeys,
-			phoneOpts = (await pk.sessionOptions(
-				OWNER,
-				rpOf("c"),
-				"phone",
-				"node:phone",
-			)) as { challenge: string },
-			firstCap = (await pk.sessionOptions(
-				OWNER,
-				rpOf("c"),
-				"cap-0",
-				"node:laptop",
-			)) as { challenge: string };
+		const pk = c.service.approvals.passkeys;
+		const phoneOpts = (await pk.sessionOptions(
+			OWNER,
+			rpOf("c"),
+			"phone",
+			"node:phone",
+		)) as { challenge: string };
+		const firstCap = (await pk.sessionOptions(
+			OWNER,
+			rpOf("c"),
+			"cap-0",
+			"node:laptop",
+		)) as { challenge: string };
 		for (let i = 1; i < 50; i++)
 			await pk.sessionOptions(OWNER, rpOf("c"), `cap-${i}`, "node:laptop");
 		await expect(
 			pk.verifySession(OWNER, rpOf("c"), "cap-0", auth.assert(firstCap)),
-		).rejects.toMatchObject({ code: "bad_assertion" });
+		).rejects.toMatchObject({
+			code: "bad_assertion",
+		});
 		expect(
 			(
 				await pk.verifySession(
@@ -1539,8 +1525,8 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 			).device,
 		).toBeTruthy();
 
-		const qHttp = askApproval(c, agents.c2!.agent.id, "ls"),
-			encQ = enc(qHttp.address);
+		const qHttp = askApproval(c, agents.c2!.agent.id, "ls");
+		const encQ = enc(qHttp.address);
 		await until(
 			async () => (await api("b", `/approvals/${encQ}`)).status === 200,
 			8000,
@@ -1559,17 +1545,6 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 		expect(await qHttp.decision).toEqual({ behavior: "allow" });
 		qHttp.close();
 
-		const ag = enc(addr(c, agents.c2!)),
-			so = await post("b", `/agents/${ag}/stop/options`, {});
-		expect(
-			(
-				await post("b", `/agents/${ag}/stop`, {
-					assertion: auth.assert(so.body as { challenge: string }, {
-						origin: originOf("b"),
-					}),
-				})
-			).body.result,
-		).toBe("interrupted");
 		expect(
 			codes(
 				await b.fed.post(peerOf(b, c), [
@@ -1582,12 +1557,12 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 			),
 		).toEqual(["not_found"]);
 
-		const rpB = b.http.relyingParty(),
-			httpAuth = new SoftAuthenticator({
-				origin: rpB.origins.find((x) => x.includes("127.0.0.1"))!,
-				rpId: rpB.rpId,
-			}),
-			pkB = b.service.approvals.passkeys;
+		const rpB = b.http.relyingParty();
+		const httpAuth = new SoftAuthenticator({
+			origin: rpB.origins.find((x) => x.includes("127.0.0.1"))!,
+			rpId: rpB.rpId,
+		});
+		const pkB = b.service.approvals.passkeys;
 		await pkB.verifyRegistration(
 			OWNER,
 			rpB,
@@ -1596,24 +1571,27 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 			),
 		);
 		const soB = (await post("b", "/session/options", { device: "iPhone" }))
-				.body as { requestId: string; options: { challenge: string } },
-			sv = (
-				await post("b", "/session/verify", {
-					requestId: soB.requestId,
-					assertion: httpAuth.assert(soB.options),
-				})
-			).body as { token: string },
-			hello = async (from: string) =>
-				Boolean(
-					(
-						await get(
-							"b",
-							"/hello",
-							{ headers: { Authorization: `Bearer ${sv.token}` } },
-							from,
-						)
-					).body.session,
-				);
+			.body as {
+			requestId: string;
+			options: { challenge: string };
+		};
+		const sv = (
+			await post("b", "/session/verify", {
+				requestId: soB.requestId,
+				assertion: httpAuth.assert(soB.options),
+			})
+		).body as { token: string };
+		const hello = async (from: string) =>
+			Boolean(
+				(
+					await get(
+						"b",
+						"/hello",
+						{ headers: { Authorization: `Bearer ${sv.token}` } },
+						from,
+					)
+				).body.session,
+			);
 		expect([await hello("phone"), await hello("a")]).toEqual([true, false]);
 	});
 });

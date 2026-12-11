@@ -37,13 +37,13 @@ import { agentRecord } from "./subagent-fixtures.ts";
 describe("antigravity units", () => {
 	test("child edit receipts, presence lock over child DB & run status summaries", () =>
 		withTempDir("pulsar-agy-units-", async (dir) => {
-			const log = join(dir, "root.jsonl"),
-				[root, a, b, call] = [
-					randomUUID(),
-					randomUUID(),
-					randomUUID(),
-					randomUUID(),
-				];
+			const log = join(dir, "root.jsonl");
+			const [root, a, b, call] = [
+				randomUUID(),
+				randomUUID(),
+				randomUUID(),
+				randomUUID(),
+			];
 			const native = (child: string): TranscriptEvent => ({
 				id: `${child}#42`,
 				ts: 0,
@@ -92,9 +92,9 @@ describe("antigravity units", () => {
 				undefined,
 			]);
 
-			const agRoot = "/home/test/.gemini/antigravity-cli",
-				pId = "11111111-1111-4111-8111-111111111111",
-				cId = "22222222-2222-4222-8222-222222222222";
+			const agRoot = "/home/test/.gemini/antigravity-cli";
+			const pId = "11111111-1111-4111-8111-111111111111";
+			const cId = "22222222-2222-4222-8222-222222222222";
 			const fds = `fcwd\nn/work\nf5\nn${agRoot}/presence/${pId}.lock\nf6\nn${agRoot}/conversations/${cId}.db`;
 			expect(
 				(await antigravitySession(fds, join(agRoot, "conversations")))
@@ -109,8 +109,8 @@ describe("antigravity units", () => {
 				).sessionId,
 			).toBeNull();
 
-			const sumPath = join(dir, "conversation_summaries.db"),
-				db = new DatabaseSync(sumPath);
+			const sumPath = join(dir, "conversation_summaries.db");
+			const db = new DatabaseSync(sumPath);
 			try {
 				db.exec(
 					"CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY, status TEXT, title TEXT, not_fully_idle INTEGER, workspace_uris TEXT)",
@@ -135,7 +135,7 @@ describe("antigravity units", () => {
 					unspecified: { status: "unknown" },
 				});
 				db.exec(
-					`UPDATE conversation_summaries SET title='Audit findings', not_fully_idle=1, workspace_uris='["file://localhost/tmp/work"]' WHERE conversation_id='idle'`,
+					"UPDATE conversation_summaries SET title='Audit findings', not_fully_idle=1, workspace_uris='[\"file://localhost/tmp/work\"]' WHERE conversation_id='idle'",
 				);
 				expect(antigravitySummaries(sumPath, ["idle"]).get("idle")).toEqual({
 					status: "busy",
@@ -143,7 +143,10 @@ describe("antigravity units", () => {
 				});
 				expect(
 					savedAntigravitySummary(join(dir, "conversations"), "idle"),
-				).toEqual({ cwd: "/tmp/work", name: "Audit findings" });
+				).toEqual({
+					cwd: "/tmp/work",
+					name: "Audit findings",
+				});
 			} finally {
 				db.close();
 			}
@@ -165,9 +168,9 @@ describe("antigravity units", () => {
 					"CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, parent_conversation_id TEXT, title TEXT, agent_name TEXT, last_modified_time TEXT, status TEXT, not_fully_idle INTEGER, killed INTEGER)",
 				);
 				const insert = summary.prepare(
-						"INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?)",
-					),
-					now = new Date().toISOString();
+					"INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?)",
+				);
+				const now = new Date().toISOString();
 				for (const r of [
 					[root, "", "Parent", "", now, "CASCADE_RUN_STATUS_IDLE", 0, 0],
 					[
@@ -212,8 +215,8 @@ describe("antigravity units", () => {
 					],
 				])
 					insert.run(...r);
-				const childPath = join(conversations, `${child}.db`),
-					trajectory = new DatabaseSync(childPath);
+				const childPath = join(conversations, `${child}.db`);
+				const trajectory = new DatabaseSync(childPath);
 				trajectory.exec("CREATE TABLE trajectory_meta(cascade_id TEXT)");
 				trajectory.prepare("INSERT INTO trajectory_meta VALUES (?)").run(child);
 				trajectory.close();
@@ -255,13 +258,13 @@ describe("antigravity units", () => {
 					antigravityChildOf(conversations, root, unrelated),
 				]).toEqual([false, false]);
 
-				const late = crypto.randomUUID(),
-					wait = waitForAntigravityChild(
-						root,
-						late,
-						AbortSignal.timeout(3000),
-						conversations,
-					);
+				const late = crypto.randomUUID();
+				const wait = waitForAntigravityChild(
+					root,
+					late,
+					AbortSignal.timeout(3000),
+					conversations,
+				);
 				insert.run(
 					late,
 					child,
@@ -322,10 +325,10 @@ describe("antigravity units", () => {
 			const frame = (id: string, body = "Attached") =>
 				`[human operator - Ada] ${body}\n— via Pulsar from phone · reply: respond ${id}`;
 			const userEvt = (text: string) => ({ role: "user", kind: "text", text });
-			const data = Buffer.from(PNG_BASE64, "base64"),
-				path = join(dir, "root.jsonl"),
-				saved = new AcpMediaWriter(path, "replay"),
-				file = join(dir, "transcript.tmp");
+			const data = Buffer.from(PNG_BASE64, "base64");
+			const path = join(dir, "root.jsonl");
+			const saved = new AcpMediaWriter(path, "replay");
+			const file = join(dir, "transcript.tmp");
 			const [good, dup, mismatch, present] = [
 				`m_ks${"a".repeat(32)}`,
 				"m_bbbbbbbb",
@@ -403,38 +406,21 @@ describe("antigravity units", () => {
 			);
 			expect(calls).toBe(1);
 
-			const text = "Showing binary file of type image/png",
-				ids = [0, 1, 2].map(
-					(n) => `abcdef01-0000-4000-8000-${String(n).padStart(12, "0")}`,
-				);
-			const res = (i: number, override: Record<string, unknown> = {}) => ({
+			const text = "Showing binary file of type image/png";
+			const ids = [0, 1, 2].map(
+				(n) => `abcdef01-0000-4000-8000-${String(n).padStart(12, "0")}`,
+			);
+			const res = (i: number, isError = false, t = text) => ({
 				id: `acp:tool:${ids[i]}:result`,
 				ts: 1,
 				role: "tool",
 				kind: "tool_result",
-				text,
-				tool: {
-					name: "read_file",
-					callId: ids[i]!,
-					isError: false,
-					truncated: false,
-				},
-				...override,
+				text: t,
+				tool: { name: "read_file", callId: ids[i]!, isError, truncated: false },
 			});
-			const tRows = [
-				res(0),
-				res(1, {
-					tool: {
-						name: "read_file",
-						callId: ids[1]!,
-						isError: true,
-						truncated: false,
-					},
-				}),
-				res(2, { text: "" }),
-			];
-			const stage = join(dir, "stage"),
-				tRaw = `${tRows.map((row) => JSON.stringify(row)).join("\n")}\n`;
+			const tRows = [res(0), res(1, true), res(2, false, "")];
+			const stage = join(dir, "stage");
+			const tRaw = `${tRows.map((row) => JSON.stringify(row)).join("\n")}\n`;
 			await writeFile(stage, tRaw);
 			await restoreAntigravityReplayMedia(
 				replaySession,
@@ -451,7 +437,7 @@ describe("antigravity units", () => {
 							id,
 							{
 								name: "read_file",
-								output: `Created At: 2026-11-29T20:37:03-07:00\nCompleted At: 2026-11-29T20:37:03-07:00\n${text}`,
+								output: `Created At: 2026-11-29T20:37:03-07:00\n${text}`,
 								media: [{ data, mediaType: "image/png" as const }],
 							},
 						]),

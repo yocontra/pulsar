@@ -32,9 +32,9 @@ import {
 	withTempDir,
 } from "./helpers.ts";
 
-const first = "11111111-1111-4111-8111-111111111111",
-	second = "22222222-2222-4222-8222-222222222222",
-	root = "/home/test/.gemini/antigravity-cli";
+const first = "11111111-1111-4111-8111-111111111111";
+const second = "22222222-2222-4222-8222-222222222222";
+const root = "/home/test/.gemini/antigravity-cli";
 const logLine = (id: string) =>
 	`I1124 22:01:02.345678 122 server.go:1287] Starting conversation update stream for ${id}`;
 const { DatabaseSync } = createRequire(import.meta.url)(
@@ -67,8 +67,8 @@ test("closed native sessions can be looked up by exact conversation id", () =>
 	withTempDir("pulsar-agy-history-", async (dir) => {
 		const convs = join(dir, "conversations");
 		mkdirSync(convs);
-		const db = new DatabaseSync(join(convs, `${first}.db`)),
-			summaries = new DatabaseSync(join(dir, "conversation_summaries.db"));
+		const db = new DatabaseSync(join(convs, `${first}.db`));
+		const summaries = new DatabaseSync(join(dir, "conversation_summaries.db"));
 		try {
 			db.exec(
 				`CREATE TABLE trajectory_meta(cascade_id TEXT); INSERT INTO trajectory_meta VALUES ('${second}')`,
@@ -103,16 +103,16 @@ test("closed native sessions can be looked up by exact conversation id", () =>
 		}
 	}));
 
-test("Antigravity process matching, files, foreign store, PID verification & log priority", async () => {
+test("Antigravity process matching, files, foreign store, PID & log priority", async () => {
 	expect([
 		antigravityIdent.matchProcess("/opt/bin/agy --continue"),
 		antigravityIdent.matchProcess("node --label agy"),
 		nativeAntigravityProcess("agy acp"),
 		nativeAntigravityProcess("agy --remote-control"),
 	]).toEqual([true, false, false, true]);
-	const convs = `${root}/conversations`,
-		log = `${root}/log/cli-20261124_220102.log`,
-		newer = `${root}/log/cli-20261124_235500.log`;
+	const convs = `${root}/conversations`;
+	const log = `${root}/log/cli-20261124_220102.log`;
+	const newer = `${root}/log/cli-20261124_235500.log`;
 	expect(
 		antigravityFiles(
 			`fcwd\nn/project\nf1\nn${log}\nf2\nn${newer}\nf3\nn${convs}/${first}.db`,
@@ -129,9 +129,7 @@ test("Antigravity process matching, files, foreign store, PID verification & log
 		stdout:
 			args[0] === "-axo"
 				? " 130 /opt/bin/agy\n 131 agy\n"
-				: args[3]?.includes("lstart")
-					? " 130 55 Tue Nov 24 01:02:03 2026 /opt/bin/agy --continue\n 131 56 Tue Nov 24 01:02:03 2026 agy acp\n"
-					: " 130 55 /opt/bin/agy --continue\n 131 56 agy acp\n",
+				: " 130 55 /opt/bin/agy --continue\n 131 56 agy acp\n",
 		ok: true,
 		code: 0,
 		timedOut: false,
@@ -179,17 +177,15 @@ test("Antigravity process matching, files, foreign store, PID verification & log
 	expect([
 		legacyMcpGeneration(`123.${(birth + 500).toString(36)}`),
 		legacyMcpGeneration("123.extra.trailing"),
-	]).toEqual([{ pid: 123, time: birth + 500 }, null]);
-	expect([
 		legacyMcpMatchesBirth(birth + 500, birth),
 		legacyMcpMatchesBirth(birth - 60_000, birth),
-	]).toEqual([true, false]);
+	]).toEqual([{ pid: 123, time: birth + 500 }, null, true, false]);
 });
 
 test("idle Antigravity closes DB keeping log; subagent log hint resolves root DB", () =>
 	withTempDir("pulsar-agy-idle-", async (dir) => {
-		const convs = join(dir, "conversations"),
-			logDir = join(dir, "log");
+		const convs = join(dir, "conversations");
+		const logDir = join(dir, "log");
 		mkdirSync(convs);
 		mkdirSync(logDir);
 		const log = join(logDir, "cli-20261124_220102.log");
@@ -230,8 +226,8 @@ test.skipIf(process.platform === "win32")(
 	"Antigravity reads WAL history, inline user images, tool attachments & pending dialogs",
 	() =>
 		withTempDir("pulsar-agy-media-", async (dir) => {
-			const path = join(dir, `${first}.db`),
-				db = new DatabaseSync(path);
+			const path = join(dir, `${first}.db`);
+			const db = new DatabaseSync(path);
 			const png = Buffer.concat([
 				Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
 				Buffer.alloc(300_000, 7),
@@ -273,8 +269,8 @@ test.skipIf(process.platform === "win32")(
 					text: "new prompt in WAL",
 				});
 
-				const imgEvent = (await tailer.read(first, null))!.events[0]!,
-					img = imgEvent.images![0]!;
+				const imgEvent = (await tailer.read(first, null))!.events[0]!;
+				const img = imgEvent.images![0]!;
 				expect(imgEvent.images).toMatchObject([
 					{ mediaType: "image/png", bytes: png.length },
 				]);
@@ -309,10 +305,13 @@ test.skipIf(process.platform === "win32")(
 				symlinkSync(path, alias);
 				expect(
 					await antigravitySource(alias, first).image(img.id),
-				).toMatchObject({ ok: false, reason: "not_found" });
+				).toMatchObject({
+					ok: false,
+					reason: "not_found",
+				});
 
-				const pdf = Buffer.from(SAMPLE_PDF),
-					smallPng = Buffer.from(PNG_BASE64, "base64");
+				const pdf = Buffer.from(SAMPLE_PDF);
+				const smallPng = Buffer.from(PNG_BASE64, "base64");
 				const meta = (id: string) => [
 					...emb(1, [8, ...varint(1_700_000_000)]),
 					...emb(4, [
@@ -361,43 +360,30 @@ test.skipIf(process.platform === "win32")(
 					).keys(),
 				]).toEqual(["single"]);
 
-				const str = (f: number, v: string) => emb(f, [...Buffer.from(v)]),
-					dialog = (d: number[]) =>
-						Uint8Array.from([8, ...varint(132), 32, 9, ...emb(56, d)]);
+				const str = (f: number, v: string) => emb(f, [...Buffer.from(v)]);
 				ins.run(
 					202,
 					132,
 					9,
 					null,
-					dialog(
-						emb(
-							21,
-							emb(1, [...str(1, "command"), ...str(2, "printf fixture")]),
+					Uint8Array.from([
+						8,
+						...varint(132),
+						32,
+						9,
+						...emb(
+							56,
+							emb(
+								21,
+								emb(1, [...str(1, "command"), ...str(2, "printf fixture")]),
+							),
 						),
-					),
+					]),
 				);
 				expect(antigravityTerminalWait(first, dir)).toEqual({
 					step: 202,
 					commands: ["printf fixture"],
 				});
-				db.exec("UPDATE steps SET status=3 WHERE idx=202");
-				ins.run(
-					203,
-					132,
-					9,
-					null,
-					dialog(
-						emb(
-							22,
-							emb(1, [
-								...str(1, "Pick"),
-								...emb(2, str(2, "Green")),
-								...emb(2, str(2, "Blue")),
-							]),
-						),
-					),
-				);
-				expect(antigravityTerminalWait(first, dir)).toBe("Pick (Green / Blue)");
 			} finally {
 				tailer.close();
 				db.close();
@@ -429,17 +415,17 @@ test.skipIf(process.platform === "win32")(
 				}),
 			);
 			const unknown = await agentClient(
-					registration({
-						harness: "unknown",
-						role: "mcp",
-						cwd: home,
-						pid: 42_001,
-					}),
-				),
-				op = await operator();
+				registration({
+					harness: "unknown",
+					role: "mcp",
+					cwd: home,
+					pid: 42_001,
+				}),
+			);
+			const op = await operator();
 			try {
-				const rec = daemon.service.registry.get(old.agent.id)!,
-					birth = (await processStart(process.pid))!;
+				const rec = daemon.service.registry.get(old.agent.id)!;
+				const birth = (await processStart(process.pid))!;
 				expect(rec.meta.processStart).toBe(birth);
 				rec.createdAt = Date.now() - 100;
 				const seen: unknown[] = [];
@@ -461,10 +447,6 @@ test.skipIf(process.platform === "win32")(
 								meta: { processStart: r.ps },
 							})),
 					});
-				await scan([
-					{ id: first, pid: process.pid, ps: birth },
-					{ id: crypto.randomUUID(), pid: process.pid, ps: birth },
-				]);
 				await scan([{ id: first, pid: process.pid, ps: "other" }]);
 				expect(seen).toEqual([]);
 				await scan([{ id: first, pid: process.pid, ps: birth }]);

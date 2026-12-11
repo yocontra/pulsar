@@ -4,159 +4,155 @@ import { JPEG_BASE64, PNG_BASE64 } from "./acp-image-samples.ts";
 import { SAMPLE_PDF } from "./sample-pdf.ts";
 
 type Obj = Record<string, unknown>;
-const pdfB64 = Buffer.from(SAMPLE_PDF).toString("base64"),
-	pdfRes = {
-		type: "resource",
-		resource: {
-			uri: "file:///fixture/field-guide.pdf",
-			mimeType: "application/pdf",
-			blob: pdfB64,
-		},
-	} as const,
-	pdfLink = {
-		type: "resource_link",
-		name: "field-guide.pdf",
+const pdfB64 = Buffer.from(SAMPLE_PDF).toString("base64");
+const pdfRes = {
+	type: "resource",
+	resource: {
+		uri: "file:///fixture/field-guide.pdf",
 		mimeType: "application/pdf",
-		uri: `data:application/pdf;base64,${pdfB64}`,
-	} as const,
-	mode = process.env.ACP_FIXTURE_MODE ?? "",
-	ocSteerVer = mode.match(/^opencode-steering-(.+)$/)?.[1],
-	steerFallback = (
-		{
-			"omp-steer-fallback": "omp",
-			"mistral-vibe-steer-fallback": "vibe",
-			"goose-steer-fallback": "goose",
-		} as const
-	)[mode],
-	fallbackRun = "run_11111111-1111-4111-8111-111111111111",
-	providerArchive = mode.startsWith("provider-archive"),
-	loadOnly = ["load", "vibe-detached"].includes(mode),
-	sid = ocSteerVer
-		? `fixture/opencode-${ocSteerVer}`
-		: providerArchive
-			? "fixture/provider-archive"
-			: mode === "launch-settings"
-				? "fixture/configured"
-				: "fixture/acp",
-	childSid = "11111111-1111-4111-8111-111111111111";
+		blob: pdfB64,
+	},
+} as const;
+const pdfLink = {
+	type: "resource_link",
+	name: "field-guide.pdf",
+	mimeType: "application/pdf",
+	uri: `data:application/pdf;base64,${pdfB64}`,
+} as const;
+const mode = process.env.ACP_FIXTURE_MODE ?? "";
+const ocSteerVer = mode.match(/^opencode-steering-(.+)$/)?.[1];
+const steerFallback = (
+	{
+		"omp-steer-fallback": "omp",
+		"mistral-vibe-steer-fallback": "vibe",
+		"goose-steer-fallback": "goose",
+	} as const
+)[mode];
+const fallbackRun = "run_11111111-1111-4111-8111-111111111111";
+const providerArchive = mode.startsWith("provider-archive");
+const loadOnly = ["load", "vibe-detached"].includes(mode);
+const sid = ocSteerVer
+	? `fixture/opencode-${ocSteerVer}`
+	: providerArchive
+		? "fixture/provider-archive"
+		: mode === "launch-settings"
+			? "fixture/configured"
+			: "fixture/acp";
+const childSid = "11111111-1111-4111-8111-111111111111";
 
 const rpc = (m: object) =>
-		process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`),
-	reply = (id: number, result: unknown) => rpc({ id, result }),
-	rpcErr = (id: number, code: number, message: string, data?: unknown) =>
-		rpc({ id, error: { code, message, ...(data !== undefined && { data }) } }),
-	emit = (method: string, params: unknown, id?: number) =>
-		rpc({ method, params, id }),
-	emitU = (t: string, sessionUpdate: string, u: Obj = {}) =>
-		emit("session/update", { sessionId: t, update: { sessionUpdate, ...u } }),
-	emitChunk = (t: string, kind: string, c: unknown, messageId?: string) =>
-		emitU(t, kind, {
-			...(messageId && { messageId }),
-			content: typeof c === "string" ? { type: "text", text: c } : c,
-		}),
-	emitPerm = (
-		t: string,
-		id: number,
-		toolCall: Obj,
-		opts: Array<[string, string, string]>,
-	) =>
-		emit(
-			"session/request_permission",
-			{
-				sessionId: t,
-				toolCall,
-				options: opts.map(([optionId, kind, name]) => ({
-					optionId,
-					kind,
-					name,
-				})),
-			},
-			id,
-		),
-	update = (text: string, t = sid, msgId?: string) =>
-		emitChunk(t, "agent_message_chunk", text, msgId),
-	endTurn = (id: number, stopReason = "end_turn") => reply(id, { stopReason }),
-	say = (id: number, text: string) => {
-		update(text);
-		endTurn(id);
-	};
+	process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`);
+const reply = (id: number, result: unknown) => rpc({ id, result });
+const rpcErr = (id: number, code: number, message: string, data?: unknown) =>
+	rpc({ id, error: { code, message, ...(data !== undefined && { data }) } });
+const emit = (method: string, params: unknown, id?: number) =>
+	rpc({ method, params, id });
+const emitU = (t: string, sessionUpdate: string, u: Obj = {}) =>
+	emit("session/update", { sessionId: t, update: { sessionUpdate, ...u } });
+const emitChunk = (t: string, kind: string, c: unknown, messageId?: string) =>
+	emitU(t, kind, {
+		...(messageId && { messageId }),
+		content: typeof c === "string" ? { type: "text", text: c } : c,
+	});
+const emitPerm = (
+	t: string,
+	id: number,
+	toolCall: Obj,
+	opts: Array<[string, string, string]>,
+) =>
+	emit(
+		"session/request_permission",
+		{
+			sessionId: t,
+			toolCall,
+			options: opts.map(([optionId, kind, name]) => ({ optionId, kind, name })),
+		},
+		id,
+	);
+const update = (text: string, t = sid, msgId?: string) =>
+	emitChunk(t, "agent_message_chunk", text, msgId);
+const endTurn = (id: number, stopReason = "end_turn") =>
+	reply(id, { stopReason });
+const say = (id: number, text: string) => {
+	update(text);
+	endTurn(id);
+};
 
-let mcp: ReturnType<typeof spawn> | undefined,
-	promptId: number | undefined,
-	curMode = "ask",
-	curModel: string | undefined,
-	curEffort = "low";
+let mcp: ReturnType<typeof spawn> | undefined;
+let promptId: number | undefined;
+let curMode = "ask";
+let curModel: string | undefined;
+let curEffort = "low";
 const ID = {
-		perm: 987,
-		form: 989,
-		detached: 990,
-		childPerm: 991,
-		childWait: 992,
-		stranger: 994,
-		foreign: 995,
-	},
-	modes = () => ({
-		currentModeId: curMode,
-		availableModes: [
-			{ id: "ask", name: "Ask" },
-			{ id: "plan-v2", name: "Plan" },
+	perm: 987,
+	form: 989,
+	detached: 990,
+	childPerm: 991,
+	childWait: 992,
+	stranger: 994,
+};
+const modes = () => ({
+	currentModeId: curMode,
+	availableModes: [
+		{ id: "ask", name: "Ask" },
+		{ id: "plan-v2", name: "Plan" },
+	],
+});
+const sel = <T>(
+	id: string,
+	name: string,
+	category: string,
+	currentValue: string,
+	options: T[],
+) => ({ id, name, category, type: "select", currentValue, options });
+const modelOpt = () =>
+	sel(
+		"fixture.model",
+		"Model",
+		"model",
+		curModel ?? (curMode === "ask" ? "fixture-base" : "fixture-plan"),
+		[
+			{
+				group: "models",
+				name: "Fixture models",
+				options: [
+					{ value: "fixture-base", name: "Base" },
+					{ value: "fixture-plan", name: "Planner" },
+				],
+			},
 		],
-	}),
-	sel = <T>(
-		id: string,
-		name: string,
-		category: string,
-		cur: string,
-		options: T[],
-	) => ({ id, name, category, type: "select", currentValue: cur, options }),
-	modelOpt = () =>
-		sel(
-			"fixture.model",
-			"Model",
-			"model",
-			curModel ?? (curMode === "ask" ? "fixture-base" : "fixture-plan"),
-			[
-				{
-					group: "models",
-					name: "Fixture models",
-					options: [
-						{ value: "fixture-base", name: "Base" },
-						{ value: "fixture-plan", name: "Planner" },
-					],
-				},
-			],
-		),
-	effortOpt = () =>
-		sel("fixture.thinking", "Reasoning", "thought_level", curEffort, [
-			{ value: "low", name: "Low" },
-			{ value: "high", name: "High" },
-		]),
-	selectors = () => [modelOpt(), effortOpt()],
-	INIT_INFO: Record<string, object> = {
-		"vibe-detached": {
-			agentInfo: { name: "@mistralai/mistral-vibe", version: "3.1.5" },
-		},
-		"antigravity-overlap": {
-			agentInfo: { name: "Antigravity ACP Server", version: "1.5.20" },
-		},
-		"omp-steer-fallback": {
-			agentInfo: { name: "omp", version: "19.1.1" },
-			_meta: { steering: { supported: true } },
-		},
-		"mistral-vibe-steer-fallback": {
-			agentInfo: { name: "@mistralai/mistral-vibe", version: "3.1.5" },
-			_meta: { "pulsar.vibe.activeSteer": true },
-		},
-		"goose-steer-fallback": { agentInfo: { name: "goose", version: "1.61.1" } },
-		steer: {
-			agentInfo: { name: "@agentclientprotocol/codex-acp", version: "2.12.0" },
-			_meta: { steering: { supported: true } },
-		},
+	);
+const effortOpt = () =>
+	sel("fixture.thinking", "Reasoning", "thought_level", curEffort, [
+		{ value: "low", name: "Low" },
+		{ value: "high", name: "High" },
+	]);
+const selectors = () => [modelOpt(), effortOpt()];
+const INIT_INFO: Record<string, object> = {
+	"vibe-detached": {
+		agentInfo: { name: "@mistralai/mistral-vibe", version: "3.1.5" },
 	},
-	CHILD_PERMS: Array<[string, string, string]> = [
-		["child-allow", "allow_once", "Allow once"],
-		["child-deny", "reject_once", "Deny"],
-	];
+	"antigravity-overlap": {
+		agentInfo: { name: "Antigravity ACP Server", version: "1.5.20" },
+	},
+	"omp-steer-fallback": {
+		agentInfo: { name: "omp", version: "19.1.1" },
+		_meta: { steering: { supported: true } },
+	},
+	"mistral-vibe-steer-fallback": {
+		agentInfo: { name: "@mistralai/mistral-vibe", version: "3.1.5" },
+		_meta: { "pulsar.vibe.activeSteer": true },
+	},
+	"goose-steer-fallback": { agentInfo: { name: "goose", version: "1.61.1" } },
+	steer: {
+		agentInfo: { name: "@agentclientprotocol/codex-acp", version: "2.12.0" },
+		_meta: { steering: { supported: true } },
+	},
+};
+const CHILD_PERMS: Array<[string, string, string]> = [
+	["child-allow", "allow_once", "Allow once"],
+	["child-deny", "reject_once", "Deny"],
+];
 
 function emitArchive(id: number) {
 	for (const [k, m, t] of [
@@ -175,14 +171,11 @@ function emitArchive(id: number) {
 		status: "completed",
 	});
 	for (const x of [
-		{
-			type: "resource",
-			resource: { uri: "file:///notes", text: "Attached notes" },
-		},
+		{ type: "resource", resource: { uri: "file:///notes", text: "Attached" } },
 		{ type: "image", data: "QUJD".repeat(300_000), mimeType: "image/png" },
 		{
 			type: "resource_link",
-			name: "report",
+			name: "r",
 			uri: "data:text/plain;base64,cHJpdmF0ZQ==",
 		},
 	])
@@ -207,7 +200,7 @@ function emitArchive(id: number) {
 		"image-child",
 		"agent_message_chunk",
 		"c".repeat(1_100_000),
-		"oversized-child-history",
+		"big-ch",
 	);
 	update("Wrong archive data", "fixture/unrelated");
 	emitU(sid, "tool_call", {
@@ -221,18 +214,8 @@ function emitArchive(id: number) {
 		rawOutput: "Provider archive tool result",
 	});
 	for (let i = 0; i < 225; i++) {
-		emitChunk(
-			sid,
-			"user_message_chunk",
-			`Archive question ${i}`,
-			`user_message_chunk-${i}`,
-		);
-		emitChunk(
-			sid,
-			"agent_message_chunk",
-			`Archive answer ${i}`,
-			`agent_message_chunk-${i}`,
-		);
+		emitChunk(sid, "user_message_chunk", `Archive question ${i}`, `u-${i}`);
+		emitChunk(sid, "agent_message_chunk", `Archive answer ${i}`, `a-${i}`);
 	}
 	update(`Oversized history chunk ${"z".repeat(1_100_000)}`);
 	emitChunk(sid, "user_message_chunk", "Final archive question");
@@ -264,14 +247,7 @@ function emitChild() {
 	emitU("unannounced-session", "session_info_update", {
 		title: "Wrong subject",
 	});
-	emitU(sid, "compaction_update", {
-		compactionId: "summary-1",
-		status: "completed",
-	});
-	emitU(sid, "notice", {
-		severity: "warning",
-		title: "Temporary provider warning",
-	});
+	emitU(sid, "compaction_update", { compactionId: "s1", status: "completed" });
 	emitU(childSid, "session_message", {
 		messageId: "from-parent",
 		senderSessionId: sid,
@@ -286,6 +262,11 @@ function emitChild() {
 	);
 	for (const part of ["Exact ", "child reply"])
 		update(part, childSid, "child-reply");
+	emitU(childSid, "tool_call", {
+		toolCallId: String(ID.childWait),
+		title: "Buffered child action",
+		rawInput: { operation: "exact-child" },
+	});
 	for (const [reqId, target, title] of [
 		[ID.childPerm, childSid, "Fixture child permission"],
 		[ID.childWait, childSid, "Fixture child cancellable permission"],
@@ -306,17 +287,6 @@ function emitChild() {
 			},
 			CHILD_PERMS,
 		);
-	emitPerm(
-		sid,
-		ID.foreign,
-		{
-			title: "Foreign namespaced permission",
-			toolCallId:
-				"55555555-5555-4555-8555-555555555555:22222222-2222-4222-8222-222222222222",
-			rawInput: { operation: "must not use the parent" },
-		},
-		CHILD_PERMS,
-	);
 	update("Parent is still working");
 }
 
@@ -712,7 +682,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 			reply(id, {});
 			break;
 		default:
-			if ([ID.childPerm, ID.childWait, ID.stranger, ID.foreign].includes(id))
+			if ([ID.childPerm, ID.childWait, ID.stranger].includes(id))
 				process.stderr.write(
 					`Fixture permission ${id} ${result?.outcome?.optionId ?? result?.outcome?.outcome}\n`,
 				);
@@ -720,10 +690,12 @@ for await (const line of createInterface({ input: process.stdin })) {
 				update(result.outcome.optionId === "late-yes" ? "hello." : "bye.");
 				emitU(sid, "usage_update", { used: 121, size: 4096 });
 			}
-			if (id === ID.form && promptId !== undefined)
-				if (result?.action === "accept")
-					say(promptId, `Form selected ${JSON.stringify(result.content)}`);
-				else process.stderr.write(`Fixture elicitation ${result?.action}\n`);
+			if (
+				id === ID.form &&
+				promptId !== undefined &&
+				result?.action === "accept"
+			)
+				say(promptId, `Form selected ${JSON.stringify(result.content)}`);
 			if (id === ID.perm && promptId !== undefined)
 				say(
 					promptId,

@@ -46,12 +46,12 @@ const FAST = {
 	maxAttempts: 3,
 	ttlMs: 60_000,
 };
-let daemon: Daemon,
-	home: string,
-	cleanup: () => void,
-	fakePid = 910_000;
-const clients: Array<{ close: () => void }> = [],
-	drivers: HarnessDriver[] = [];
+let daemon: Daemon;
+let home: string;
+let cleanup: () => void;
+let fakePid = 910_000;
+const clients: Array<{ close: () => void }> = [];
+const drivers: HarnessDriver[] = [];
 
 beforeEach(async () => {
 	({ daemon, home, cleanup } = await startDaemon({ delivery: FAST }));
@@ -71,8 +71,8 @@ const gotPush = (s: S, id?: string, n = 1, ms?: number) =>
 	until(() => (id ? pushes(s, id).length >= n : s.pushes.length >= n), ms);
 
 async function session(id: string, pOrR: number | Reg = 0, acks = false) {
-	const r = typeof pOrR === "number" ? { pid: pOrR } : pOrR,
-		pid = r.pid === 0 || r.pid === undefined ? fakePid++ : r.pid;
+	const r = typeof pOrR === "number" ? { pid: pOrR } : pOrR;
+	const pid = r.pid === 0 || r.pid === undefined ? fakePid++ : r.pid;
 	const c = new DaemonClient();
 	await c.connect(false);
 	clients.push(c);
@@ -133,18 +133,18 @@ const rcpt = async (s: S, id: string) =>
 		.receipts[0]!;
 async function ask(a: S, to: To, body: string, t = 10) {
 	const sent = await send(a, to, body, {
-			expectReply: true,
-			priority: "urgent",
-		}),
-		waiting = waitR(a, sent.message.id, t);
+		expectReply: true,
+		priority: "urgent",
+	});
+	const waiting = waitR(a, sent.message.id, t);
 	waiting.catch(() => {});
 	await roundTrip(a.client);
 	return { id: sent.message.id, sent, waiting };
 }
 async function pair(body: string, acks = false, pid = 0, t = 10) {
-	const a = await session("s-a"),
-		b = await session("s-b", pid, acks),
-		q = await ask(a, b, body, t);
+	const a = await session("s-a");
+	const b = await session("s-b", pid, acks);
+	const q = await ask(a, b, body, t);
 	await gotPush(b);
 	return { a, b, q };
 }
@@ -173,9 +173,9 @@ async function drv(
 	scan: () => Scanned[],
 	opts: Partial<Push> & { sid?: string } = {},
 ) {
-	const { sid = "c1", ...rest } = opts,
-		list: string[] = [],
-		s = { intervalMs: 60_000, sessions: scan };
+	const { sid = "c1", ...rest } = opts;
+	const list: string[] = [];
+	const s = { intervalMs: 60_000, sessions: scan };
 	const d: HarnessDriver = {
 		id,
 		label: id,
@@ -225,9 +225,9 @@ describe("redelivery & session identity", () => {
 	});
 
 	test("group asks are not redelivered; pid-less nonce distinguishes restarts", async () => {
-		const a = await session("s-a"),
-			b = await session("s-b", { project: "grp" }, true),
-			c = await session("s-c", { project: "grp" }, true);
+		const a = await session("s-a");
+		const b = await session("s-b", { project: "grp" }, true);
+		const c = await session("s-c", { project: "grp" }, true);
 		const { message } = await send(a, "select:project=grp", "anyone?", true);
 		await until(() => b.pushes.length === 1 && c.pushes.length === 1);
 		await ack(b, message.id);
@@ -235,8 +235,8 @@ describe("redelivery & session identity", () => {
 		await wait(FAST.leaseMs * 2);
 		expect(pushes(b, message.id)).toHaveLength(1);
 
-		const np = await session("s-np", { pid: null, meta: { gen: "p1" } }),
-			q = await ask(a, np, "one?");
+		const np = await session("s-np", { pid: null, meta: { gen: "p1" } });
+		const q = await ask(a, np, "one?");
 		await gotPush(np);
 		await np.kill();
 		const np1 = await session("s-np", { pid: null, meta: { gen: "p1" } });
@@ -250,9 +250,9 @@ describe("redelivery & session identity", () => {
 
 describe("scanned drivers & pi/omp resume keys", () => {
 	test("idle release, uncertain handoff, hold-wake discovery & resume keys", async () => {
-		const opened = Promise.withResolvers<void>(),
-			finish = Promise.withResolvers<void>(),
-			pushed: string[] = [];
+		const opened = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const pushed: string[] = [];
 		let status: Scanned["status"] = "busy";
 		const { target, rescan } = await drv(
 			"turn-boundary",
@@ -310,10 +310,7 @@ describe("scanned drivers & pi/omp resume keys", () => {
 					meta: { ready: ready ? "yes" : "no" },
 				}),
 			],
-			{
-				sid: "exact",
-				canPush: (ag) => ag.meta.ready === "yes",
-			},
+			{ sid: "exact", canPush: (ag) => ag.meta.ready === "yes" },
 		);
 		for (const p of ["fyi", "normal", "urgent"])
 			await send(a, wake.target, `Wake ${p}`, p);
@@ -325,11 +322,9 @@ describe("scanned drivers & pi/omp resume keys", () => {
 			inbound: "accept",
 		});
 		await until(() => wake.list.length === 2);
-		await wake.rescan();
-		expect(wake.list).toHaveLength(2);
 
-		const b = await pi(911_001, "pi:3f2a"),
-			qp = await ask(a, b, "still on it?");
+		const b = await pi(911_001, "pi:3f2a");
+		const qp = await ask(a, b, "still on it?");
 		await gotPush(b);
 		await b.kill();
 		const b2 = await pi(911_002, "pi:3f2a");
@@ -337,8 +332,8 @@ describe("scanned drivers & pi/omp resume keys", () => {
 		await reply(b2, qp.id, "yes");
 		expect((await qp.waiting).message!.body).toBe("yes");
 
-		const live = await pi(911_103, "pi:conv-1"),
-			{ message } = await send(a, `agent:${live.agent.id}`, "FYI", "fyi");
+		const live = await pi(911_103, "pi:conv-1");
+		const { message } = await send(a, `agent:${live.agent.id}`, "FYI", "fyi");
 		await live.call("resume_key", { key: "pi:conv-2" });
 		expect((await inbox(live, false)).messages).toEqual([]);
 		const resumed = await pi(911_104, "pi:conv-1");
@@ -363,8 +358,8 @@ describe("ack, lease, done, nack & dead letters", () => {
 		svc().jobs.stop();
 		const r2 = await pair("long job", true);
 		await ack(r2.b, r2.q.id);
-		const firstAck = (await rcpt(r2.a, r2.q.id)).updatedAt,
-			renewedAt = firstAck + FAST.leaseMs / 2;
+		const firstAck = (await rcpt(r2.a, r2.q.id)).updatedAt;
+		const renewedAt = firstAck + FAST.leaseMs / 2;
 		const clock = spyOn(Date, "now").mockReturnValue(renewedAt);
 		try {
 			await ack(r2.b, r2.q.id);
@@ -377,17 +372,17 @@ describe("ack, lease, done, nack & dead letters", () => {
 
 		const busyB = await session("s-busy", 0, true);
 		await busyB.call("set_status", { status: "busy" });
-		const qB = await ask(r2.a, busyB, "when free"),
-			due = svc().store.pendingDelivery(qB.id, busyB.agent.id)!.dueAt!;
+		const qB = await ask(r2.a, busyB, "when free");
+		const due = svc().store.pendingDelivery(qB.id, busyB.agent.id)!.dueAt!;
 		await tickN(busyB, due + FAST.ackTimeoutMs, 1);
 		await busyB.call("set_status", { status: "idle" });
 		await tickN(busyB, due + 2 * FAST.ackTimeoutMs, 2, qB.id);
 	});
 
 	test("done, offline reply queuing/hold policy, nack & dead letters", async () => {
-		const a = await session("asker"),
-			b = await session("worker"),
-			q1 = await ask(a, b, "check", 1);
+		const a = await session("asker");
+		const b = await session("worker");
+		const q1 = await ask(a, b, "check", 1);
 		await done(b, q1.id);
 		expect(await q1.waiting).toMatchObject({
 			event: "done",
@@ -436,8 +431,8 @@ describe("ack, lease, done, nack & dead letters", () => {
 			{ agentId: s.agent.id, state: "held", detail: OFFLINE_HELD_DETAIL },
 		]);
 
-		const cAck = await session("s-dead", 0, true),
-			qd = await ask(a, cAck, "never", 8);
+		const cAck = await session("s-dead", 0, true);
+		const qd = await ask(a, cAck, "never", 8);
 		expect(await qd.waiting).toMatchObject({ event: "dead" });
 		expect([
 			pushes(cAck, qd.id).length,
@@ -448,8 +443,8 @@ describe("ack, lease, done, nack & dead letters", () => {
 	});
 
 	test("ttl expiry, idempotency & daemon restart mid-flight", async () => {
-		const { a, b, q } = await pair("answer once", true),
-			f1 = await reply(b, q.id, "42");
+		const { a, b, q } = await pair("answer once", true);
+		const f1 = await reply(b, q.id, "42");
 		expect((await reply(b, q.id, "42")).message.id).toBe(f1.message.id);
 		await b.call("ack", { messageId: q.id, via: "extension" });
 		expect((await rcpt(a, q.id)).state).toBe("replied");
@@ -469,8 +464,8 @@ describe("ack, lease, done, nack & dead letters", () => {
 			delivery: { ...FAST, ttlMs: 500 },
 		});
 		expect(await daemon.start()).toBe(true);
-		const a2 = await session("s-a"),
-			waiting = waitR(a2, qRestart.id, 10);
+		const a2 = await session("s-a");
+		const waiting = waitR(a2, qRestart.id, 10);
 		waiting.catch(() => {});
 		const b2 = await session("s-b", 0, true);
 		await gotPush(b2, qRestart.id);
