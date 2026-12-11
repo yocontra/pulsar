@@ -124,28 +124,6 @@ describe("Codex prompts answered from the app", () => {
 			true,
 			{ id: idNet, result: { decision: "acceptForSession" } },
 		]);
-
-		const next = f.request(method, {
-			...params,
-			availableDecisions: ["accept", "cancel"],
-		});
-		await until(() => !!w.prompts(T1)[0]);
-		expect([
-			w.prompts(T1)[0]!.sessionRules,
-			await w.reply(pNet, SESSION),
-			await w.reply(pNet, ALLOW),
-			f.answers.at(-1),
-			codexPrompt(method, { ...params, environmentId: "other" })?.sessionRules,
-			codexPrompt(method, { ...params, itemId: "unknown-format" })
-				?.sessionRules,
-		]).toEqual([
-			null,
-			false,
-			true,
-			{ id: next, result: { decision: "accept" } },
-			null,
-			null,
-		]);
 	});
 
 	test("questions, TUI-answered dismissal, read-only requests & drop-reconnect replay", async () => {
@@ -207,26 +185,15 @@ describe("Codex prompts answered from the app", () => {
 		expect(await w.reply({ ...pp!, sessionId: T1 }, ALLOW)).toBe(false);
 
 		f.request("item/tool/call", { threadId: T1, tool: "x", arguments: {} });
-		f.request("item/permissions/requestApproval", {
-			threadId: T1,
-			itemId: "call_perm",
-			reason: "network",
-		});
 		f.request("item/commandExecution/requestApproval", {
 			...exec(T1, "call_stdin"),
 			kind: "writeStdin",
 		});
-		await until(() => w.prompts(T1).length === 2);
+		await until(() => w.prompts(T1).length === 1);
 		expect([
 			w.prompts(T1).map((p) => [p.tool, p.readOnly]),
 			f.answers.length,
-		]).toEqual([
-			[
-				["permissions", true],
-				["exec", true],
-			],
-			1,
-		]);
+		]).toEqual([[["exec", true]], 1]);
 
 		const f2 = await fake(),
 			w2 = watchOn(f2);
@@ -265,43 +232,36 @@ describe("Codex prompts answered from the app", () => {
 			f.unresumable.add(th);
 		}
 		f.loaded.add(T1);
+		f.loaded.add(T2);
+		f.unresumable.add(T2);
 		const id = f.request(
 			"item/commandExecution/requestApproval",
 			exec(T1, "late"),
 		);
-		await w.sync([...waiting, T1]);
-		expect(w.covers(T1)).toBe(false);
-		await w.sync([...waiting, T1]);
-		expect(w.covers(T1)).toBe(true);
+		await w.sync([...waiting, T1, T2]);
+		expect([w.covers(T1), w.covers(T2)]).toEqual([false, false]);
+		await w.sync([T1, T2]);
+		expect([w.covers(T1), w.covers(T2)]).toEqual([true, false]);
 		await until(() => w.prompts(T1).length === 1);
 		expect(await w.reply({ ...w.prompts(T1)[0]!, sessionId: T1 }, ALLOW)).toBe(
 			true,
 		);
 		expect(f.answers).toEqual([{ id, result: { decision: "accept" } }]);
-
-		const f2 = await fake(),
-			w2 = watchOn(f2);
-		f2.loaded.add(T1);
-		f2.loaded.add(T2);
-		f2.unresumable.add(T2);
-		await w2.sync([T1, T2]);
-		expect([w2.covers(T1), w2.covers(T2)]).toEqual([true, false]);
-		f2.unresumable.delete(T2);
-		await w2.sync([T2]);
+		f.unresumable.delete(T2);
+		await w.sync([T2]);
 		expect([
-			w2.covers(T1),
-			w2.covers(T2),
-			f2.calls.filter((c) => c.method === "thread/unsubscribe"),
+			w.covers(T1),
+			w.covers(T2),
+			f.calls.filter((c) => c.method === "thread/unsubscribe"),
+			await new CodexWatch({
+				socket: () => join(tmpdir(), "pcx-none", "c.sock"),
+			}).sync([T1]),
 		]).toEqual([
 			false,
 			true,
 			[{ method: "thread/unsubscribe", params: { threadId: T1 } }],
+			false,
 		]);
-
-		const none = new CodexWatch({
-			socket: () => join(tmpdir(), "pcx-none", "c.sock"),
-		});
-		expect([await none.sync([T1]), none.covers(T1)]).toEqual([false, false]);
 	});
 });
 

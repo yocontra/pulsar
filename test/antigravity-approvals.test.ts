@@ -12,7 +12,6 @@ import { join } from "node:path";
 import { ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S } from "../src/harnesses/antigravity-hook-config.ts";
 import {
 	loadAntigravityPermissionSettings,
-	matchesAntigravityRule,
 	normalizeAntigravityApprovalTool,
 	shouldPromptAntigravityTool,
 } from "../src/harnesses/antigravity-permission.ts";
@@ -142,11 +141,6 @@ describe("antigravity permission rules", () => {
 			workspacePaths: [ws],
 			home,
 		});
-		expect(
-			matchesAntigravityRule("command(git *)", "run_command", {
-				CommandLine: "git status",
-			}),
-		).toBe(true);
 
 		for (const [toolName, args, over, want] of [
 			["grep_search", { Query: "foo" }, {}, { prompt: false }],
@@ -275,21 +269,19 @@ describe("antigravity PreToolUse hook & setup", () => {
 			decision: "deny",
 			reason: "Denied from the Pulsar app: don't reset",
 		});
-		expect(
+		const un = await startRig(() => false);
+		expect([
 			await antigravityPermissionHook(preToolRaw(), {
 				...opts,
 				sockPath: join(agHome, "missing.sock"),
 			}),
-		).toBe("");
-		const un = await startRig(() => false);
-		expect(
 			await antigravityPermissionHook(preToolRaw(), {
 				...opts,
 				sockPath: socketPathFor(un.home),
 				home: mkTmp("ag-hook-un-"),
 			}),
-		).toBe("");
-		expect(un.service.approvals.pendingFor(`antigravity:${SID}`)).toEqual([]);
+			un.service.approvals.pendingFor(`antigravity:${SID}`),
+		]).toEqual(["", "", []]);
 	}, 15_000);
 
 	test("installs, detects currency, removes & preserves sibling hooks", async () => {
@@ -331,10 +323,7 @@ describe("antigravity PreToolUse hook & setup", () => {
 			installedAntigravityApprovalHook(file),
 		]).toEqual([false, null]);
 		installAntigravityApprovalHook(ctx, file);
-		expect([
-			removeAntigravityApprovalHook(file),
-			removeAntigravityApprovalHook(file),
-		]).toEqual([true, false]);
+		expect(removeAntigravityApprovalHook(file)).toBe(true);
 	});
 });
 

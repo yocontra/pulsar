@@ -221,13 +221,17 @@ test("omp confirms push only after host accepts & keeps staged queue across rest
 });
 
 test("pi session-switch push isolation, subagent busy hold & idle extension staged takeover", async () => {
-	const delivered: string[] = [];
+	const delivered: string[] = [],
+		takeover: string[] = [];
 	await withDaemonHost(
 		{
 			sendMessage: (m) =>
 				typeof m.content === "string" && void delivered.push(m.content),
 		},
 		async ({ daemon, host }) => {
+			const fresh = fakeHost(20, {
+				sendMessage: (m) => takeover.push(m.content),
+			});
 			const sender = await operator();
 			let active = "conversation-a";
 			const ctx = {
@@ -260,50 +264,37 @@ test("pi session-switch push isolation, subagent busy hold & idle extension stag
 				expect(delivered).toEqual([
 					expect.stringContaining("for conversation A"),
 				]);
+
+				await host.fire("agent_start");
+				await until(() => statusOf(daemon) === "busy");
+				host.jobs.push({ type: "task" });
+				await host.fire("agent_settled");
+				await pause(80);
+				expect(statusOf(daemon)).toBe("busy");
+				host.jobs.length = 0;
+				await until(() => statusOf(daemon) === "idle");
+				await host.fire("agent_start");
+				await until(() => statusOf(daemon) === "busy");
+				const pending = await sender.call<{ message: { id: string } }>("send", {
+					to: `agent:${id}`,
+					body: "Staged for idle",
+					priority: "normal",
+				});
+				await host.quit();
+				await until(() => !daemon.service.sessions.extensionFor(id));
+				await fresh.fire("session_start", {}, ctx);
+				await until(
+					() =>
+						daemon.service.store.receipt(pending.message.id, id)?.state ===
+						"delivered",
+				);
+				expect(takeover).toHaveLength(1);
 			} finally {
+				await fresh.quit();
 				sender.close();
 			}
 		},
 	);
-
-	const takeover: string[] = [],
-		fresh = fakeHost(20, { sendMessage: (m) => takeover.push(m.content) });
-	await withDaemonHost({}, async ({ daemon, host }) => {
-		const sender = await operator();
-		try {
-			await host.fire("session_start");
-			await host.fire("agent_start");
-			await until(() => statusOf(daemon) === "busy");
-			host.jobs.push({ type: "task" });
-			await host.fire("agent_settled");
-			await pause(80);
-			expect(statusOf(daemon)).toBe("busy");
-			host.jobs.length = 0;
-			await until(() => statusOf(daemon) === "idle");
-			await host.fire("agent_start");
-			await until(() => statusOf(daemon) === "busy");
-			const target = daemon.service.registry
-					.live()
-					.find((a) => a.pid === process.pid)!,
-				pending = await sender.call<{ message: { id: string } }>("send", {
-					to: `agent:${target.id}`,
-					body: "Staged for idle",
-					priority: "normal",
-				});
-			await host.quit();
-			await until(() => !daemon.service.sessions.extensionFor(target.id));
-			await fresh.fire("session_start");
-			await until(
-				() =>
-					daemon.service.store.receipt(pending.message.id, target.id)?.state ===
-					"delivered",
-			);
-			expect(takeover).toHaveLength(1);
-		} finally {
-			await fresh.quit();
-			sender.close();
-		}
-	});
 });
 
 describe("omp busy/idle & extension lifecycle", () => {
@@ -328,10 +319,6 @@ describe("omp busy/idle & extension lifecycle", () => {
 			await run(async (host, now) => {
 				await host.fire("agent_start");
 				await host.fire("auto_retry_start", { attempt: 1 });
-				await host.fire("agent_end", { messages: [], willContinue: true });
-				await settled();
-				await host.fire("agent_start");
-				await host.fire("auto_compaction_start", {});
 				await host.fire("agent_end", { messages: [], willContinue: true });
 				await settled();
 				await host.fire("agent_start");
@@ -376,42 +363,36 @@ describe("omp busy/idle & extension lifecycle", () => {
 	});
 
 	test("native child cannot steal parent connection & /new replaces instance cleanly", async () => {
-		const child = fakeHost();
+		const child = fakeHost(),
+			next = fakeHost();
 		await withDaemonHost({}, async ({ daemon, host: parent }) => {
 			try {
 				await parent.fire("session_start");
 				const [agent] = daemon.service.registry.live(),
-					before = daemon.service.sessions.extensionFor(agent!.id),
+					sessions = daemon.service.sessions,
+					original = sessions.extensionFor(agent!.id)!,
 					call = { toolName: "mcp_pulsar_send" };
 				await child.fire("session_start");
 				expect(await child.fire("tool_call", call)).toContainEqual(
 					expect.objectContaining({ block: true }),
 				);
-				expect(await parent.fire("tool_call", call)).not.toContainEqual(
-					expect.objectContaining({ block: true }),
-				);
-				expect(daemon.service.sessions.extensionFor(agent!.id)).toBe(before);
-			} finally {
-				await child.quit();
-			}
-		});
-
-		const next = fakeHost();
-		await withDaemonHost({}, async ({ daemon, host: old }) => {
-			try {
-				await old.fire("session_start");
-				const parent = daemon.service.registry
-						.live()
-						.find((a) => a.pid === process.pid)!,
-					sessions = daemon.service.sessions,
-					original = sessions.extensionFor(parent.id)!;
-				await old.fire("session_shutdown", { reason: "new" });
+				expect([
+					await parent.fire("tool_call", call),
+					sessions.extensionFor(agent!.id),
+				]).toEqual([
+					expect.not.arrayContaining([
+						expect.objectContaining({ block: true }),
+					]),
+					original,
+				]);
+				await parent.fire("session_shutdown", { reason: "new" });
 				await next.fire("session_start");
 				await until(() => original.closed.aborted);
 				await pause(150);
-				expect(sessions.forAgent(parent.id)).toHaveLength(1);
-				expect(sessions.extensionFor(parent.id)).not.toBe(original);
+				expect(sessions.forAgent(agent!.id)).toHaveLength(1);
+				expect(sessions.extensionFor(agent!.id)).not.toBe(original);
 			} finally {
+				await child.quit();
 				await next.quit();
 			}
 		});

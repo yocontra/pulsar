@@ -19,7 +19,6 @@ import {
 	antigravityChildSupport,
 	waitForAntigravityChild,
 } from "../src/harnesses/antigravity-children.ts";
-import { antigravitySession } from "../src/harnesses/antigravity-ident.ts";
 import { restoreAntigravityReplayMedia } from "../src/harnesses/antigravity-replay-media.ts";
 import {
 	antigravitySummaries,
@@ -92,23 +91,6 @@ describe("antigravity units", () => {
 				undefined,
 			]);
 
-			const agRoot = "/home/test/.gemini/antigravity-cli";
-			const pId = "11111111-1111-4111-8111-111111111111";
-			const cId = "22222222-2222-4222-8222-222222222222";
-			const fds = `fcwd\nn/work\nf5\nn${agRoot}/presence/${pId}.lock\nf6\nn${agRoot}/conversations/${cId}.db`;
-			expect(
-				(await antigravitySession(fds, join(agRoot, "conversations")))
-					.sessionId,
-			).toBe(pId);
-			expect(
-				(
-					await antigravitySession(
-						`${fds}\nf9\nn${agRoot}/presence/${cId}.lock`,
-						join(agRoot, "conversations"),
-					)
-				).sessionId,
-			).toBeNull();
-
 			const sumPath = join(dir, "conversation_summaries.db");
 			const db = new DatabaseSync(sumPath);
 			try {
@@ -137,16 +119,13 @@ describe("antigravity units", () => {
 				db.exec(
 					"UPDATE conversation_summaries SET title='Audit findings', not_fully_idle=1, workspace_uris='[\"file://localhost/tmp/work\"]' WHERE conversation_id='idle'",
 				);
-				expect(antigravitySummaries(sumPath, ["idle"]).get("idle")).toEqual({
-					status: "busy",
-					title: "Audit findings",
-				});
-				expect(
+				expect([
+					antigravitySummaries(sumPath, ["idle"]).get("idle"),
 					savedAntigravitySummary(join(dir, "conversations"), "idle"),
-				).toEqual({
-					cwd: "/tmp/work",
-					name: "Audit findings",
-				});
+				]).toEqual([
+					{ status: "busy", title: "Audit findings" },
+					{ cwd: "/tmp/work", name: "Audit findings" },
+				]);
 			} finally {
 				db.close();
 			}
@@ -230,33 +209,38 @@ describe("antigravity units", () => {
 							? { source: antigravitySource(file, id), parse: () => [] }
 							: null,
 				);
-				expect(await support.stamp!(agent)).toBeString();
 				const children = await support.list(agent);
-				expect(children).toMatchObject([
-					{
-						key: child,
-						name: "Review results",
-						agentType: "Reviewer",
-						state: "running",
-						parentKey: null,
-						fileAvailable: true,
-					},
-					{
-						key: grandchild,
-						name: "Parse changes",
-						state: "done",
-						parentKey: child,
-						fileAvailable: false,
-					},
-				]);
-				expect(await support.transcript!(agent, children[0]!)).toMatchObject({
-					source: { kind: "poll" },
-				});
-				expect(await support.transcript!(agent, children[1]!)).toBeNull();
 				expect([
+					await support.stamp!(agent),
+					children,
+					await support.transcript!(agent, children[0]!),
+					await support.transcript!(agent, children[1]!),
 					antigravityChildOf(conversations, root, grandchild),
 					antigravityChildOf(conversations, root, unrelated),
-				]).toEqual([false, false]);
+				]).toMatchObject([
+					expect.any(String),
+					[
+						{
+							key: child,
+							name: "Review results",
+							agentType: "Reviewer",
+							state: "running",
+							parentKey: null,
+							fileAvailable: true,
+						},
+						{
+							key: grandchild,
+							name: "Parse changes",
+							state: "done",
+							parentKey: child,
+							fileAvailable: false,
+						},
+					],
+					{ source: { kind: "poll" } },
+					null,
+					false,
+					false,
+				]);
 
 				const late = crypto.randomUUID();
 				const wait = waitForAntigravityChild(

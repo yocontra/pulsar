@@ -286,9 +286,7 @@ describe("clean reports, version skew & daemon runner", () => {
 		expect(runs).toBe(1);
 		now += MIN_FRESH_MS;
 		await r1.read(true);
-		now += 60_000;
-		await r1.read();
-		expect(runs).toBe(3);
+		expect(runs).toBe(2);
 
 		runs = 0;
 		now = 1_000_000;

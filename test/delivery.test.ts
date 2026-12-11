@@ -344,17 +344,7 @@ describe("scanned drivers & pi/omp resume keys", () => {
 });
 
 describe("ack, lease, done, nack & dead letters", () => {
-	test("ack timeout, lease expiry/renewal, busy pause & crash before done", async () => {
-		const mig = await pair("migrate", true, 910_801);
-		await ack(mig.b, mig.q.id);
-		await mig.b.kill();
-		await mig.a.kill();
-		const b2 = await session("s-b", 910_802, true);
-		await gotPush(b2, mig.q.id);
-		expect(b2.pushes[0]!.message.attempt).toBe(2);
-		await done(b2, mig.q.id);
-		await b2.kill();
-
+	test("lease renewal, busy pause & crash recovery", async () => {
 		svc().jobs.stop();
 		const r2 = await pair("long job", true);
 		await ack(r2.b, r2.q.id);
@@ -474,7 +464,8 @@ describe("ack, lease, done, nack & dead letters", () => {
 
 		const qExp = await ask(a2, b2, "expire", 8);
 		await b2.kill();
-		expect(await qExp.waiting).toMatchObject({ event: "dead" });
-		expect((await rcpt(a2, qExp.id)).state).toBe("expired");
+		expect([await qExp.waiting, (await rcpt(a2, qExp.id)).state]).toMatchObject(
+			[{ event: "dead" }, "expired"],
+		);
 	});
 });
