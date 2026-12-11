@@ -3,8 +3,9 @@ import { isAbsolute, relative, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { openReadOnlyDb, withReadOnlyDb } from "../sqlite.ts";
 import { BoundedMap } from "../util.ts";
-import { MAX_CHILDREN } from "./acp-child-index.ts";
 import type { FoundSubagent } from "./types.ts";
+
+export const MAX_CHILDREN = 200;
 
 export { withReadOnlyDb };
 

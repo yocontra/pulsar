@@ -6,9 +6,10 @@ import {
 	acpTranscript,
 	acpTranscriptPath,
 } from "./acp-transcript.ts";
+import { MAX_CHILDREN } from "./shared.ts";
 import type { FoundSubagent, HarnessDriver } from "./types.ts";
 
-export const MAX_CHILDREN = 200;
+export { MAX_CHILDREN };
 export const hash = (value: string) =>
 	createHash("sha256").update(value).digest("hex");
 export const validId = (id: string) =>

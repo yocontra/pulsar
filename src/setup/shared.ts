@@ -3,7 +3,6 @@ import { DaemonClient } from "../client.ts";
 import { PROTOCOL_VERSION } from "../types.ts";
 import { VERSION } from "../version.ts";
 import type { SetupContext, Undo } from "./actions.ts";
-import type { SetupState } from "./state.ts";
 
 const HOME = homedir();
 
@@ -12,7 +11,11 @@ export const tilde = (path: string): string => path.replace(HOME, "~");
 export const firstLine = (text: string): string =>
 	text.trim().split("\n")[0] ?? "";
 
-export function recordUndo(state: SetupState, client: string, undo: Undo) {
+export function recordUndo(
+	state: { undo: Array<{ client: string; undo: Undo }> },
+	client: string,
+	undo: Undo,
+) {
 	const raw = JSON.stringify(undo);
 	if (!state.undo.some((u) => JSON.stringify(u.undo) === raw))
 		state.undo.push({ client, undo });
