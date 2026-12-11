@@ -101,16 +101,14 @@
 	padding: 8px 14px;
 	background: var(--ds-bg);
 	border-bottom: 1px solid var(--ds-border);
-	&.sticky {
-		@apply sticky top-0 z-1;
-	}
+}
+.cv-section-head.sticky,
+.cv-section .cv-section-head {
+	@apply sticky top-0 z-1;
 }
 .cv-section {
 	& + .cv-section {
 		border-top: 1px solid var(--ds-border);
-	}
-	.cv-section-head {
-		@apply sticky top-0 z-1;
 	}
 	&.current .cv-section-head {
 		background: var(--ds-surface-selected);

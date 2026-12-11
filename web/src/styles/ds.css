@@ -229,7 +229,8 @@
 		animation: none !important;
 		@apply hidden;
 	}
-	.ds-dot.is-live circle {
+	.ds-dot.is-live circle,
+	.ds-spin-anim {
 		animation: none;
 	}
 }
@@ -316,10 +317,11 @@
 	&:active {
 		background: var(--ds-surface-active);
 	}
-	&:focus-visible {
-		@apply outline-none;
-		box-shadow: var(--ds-focus-ring);
-	}
+}
+.ds-icon-btn:focus-visible,
+.ds-focus-ring:focus-visible {
+	@apply outline-none;
+	box-shadow: var(--ds-focus-ring);
 }
 .ds-copy.is-done {
 	color: var(--ds-success-text);
@@ -384,10 +386,6 @@
 		@apply border-0 bg-transparent cursor-pointer;
 		color: inherit;
 		font: inherit;
-	}
-	.ds-focus-ring:focus-visible {
-		@apply outline-none;
-		box-shadow: var(--ds-focus-ring);
 	}
 	.ds-num {
 		@apply tabular-nums;
@@ -536,8 +534,5 @@
 	}
 	.ds-spin-anim {
 		animation: ds-rot 1s linear infinite;
-		@media (prefers-reduced-motion: reduce) {
-			animation: none;
-		}
 	}
 }

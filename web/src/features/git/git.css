@@ -25,18 +25,6 @@
 
 :is(.g-pr-chip > svg, .g-pr-ico) {
 	color: var(--ds-success);
-	.draft&,
-	&.draft {
-		color: var(--ds-text-3);
-	}
-	.merged&,
-	&.merged {
-		color: var(--ds-accent);
-	}
-	.closed&,
-	&.closed {
-		color: var(--ds-danger);
-	}
 }
 .g-pr-chip.draft > svg,
 .g-pr-ico.draft {

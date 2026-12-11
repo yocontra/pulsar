@@ -337,12 +337,6 @@
 			@apply text-base font-semibold m-0;
 		}
 	}
-	.facet-name {
-		@apply font-normal uppercase;
-		font-size: 0.765rem;
-		letter-spacing: 0.02em;
-		color: var(--m-label-2);
-	}
 	.facet-values {
 		@apply flex flex-nowrap gap-2 overflow-x-auto;
 		padding: 0 calc(var(--m-gutter) + var(--sar)) 2px
@@ -815,12 +809,12 @@
 	}
 	.boot-shell,
 	.boot-error,
-	#app > .st-fail {
+	#app > .st-fail,
+	.st-fail {
 		background: var(--m-bg);
 	}
 	.st-fail {
 		@apply h-full min-h-0 overflow-y-auto;
-		background: var(--m-bg);
 		&.is-layer {
 			@apply h-auto;
 			background: color-mix(in srgb, var(--m-bg) 82%, transparent);
@@ -848,17 +842,17 @@
 			sans-serif;
 		@apply tracking-normal;
 	}
+	:is(.st-text, .st-boot .st-text, .st-note) {
+		color: var(--m-label-2);
+	}
 	.st-text {
 		@apply max-w-[300px];
-		color: var(--m-label-2);
 		font-size: 0.941rem;
 	}
 	.st-boot .st-text {
-		color: var(--m-label-2);
 		font-size: 0.882rem;
 	}
 	.st-note {
-		color: var(--m-label-2);
 		font-size: 0.765rem;
 	}
 	.st-btn {

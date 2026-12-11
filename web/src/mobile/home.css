@@ -125,6 +125,9 @@ html.md {
 .p-bento-top {
 	@apply mb-2.5;
 }
+.p-active-top {
+	@apply gap-1.5 mb-0.5;
+}
 .p-bento-chev {
 	@apply w-4 h-4 flex-none;
 	color: var(--p-label-3);
@@ -198,9 +201,6 @@ html.md {
 	.ds-avatar-status {
 		border-color: var(--p-cell);
 	}
-}
-.p-active-top {
-	@apply gap-1.5 mb-0.5;
 }
 .p-active-machine {
 	color: var(--p-label-2);

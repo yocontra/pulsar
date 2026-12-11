@@ -642,10 +642,10 @@
 	&:hover {
 		background: var(--ds-surface-hover);
 	}
-	&:focus-visible {
-		@apply outline-none;
-		box-shadow: var(--ds-focus-ring);
-	}
+}
+:is(.ds-tool-head, .ds-reason-head, .ds-reason-info):focus-visible {
+	@apply outline-none;
+	box-shadow: var(--ds-focus-ring);
 }
 .ds-tool-icon {
 	@apply inline-flex items-center justify-center flex-none w-[22px] h-[22px] rounded-[6px];
@@ -812,10 +812,6 @@
 		background: var(--ds-surface-hover);
 		color: var(--ds-text-2);
 	}
-	&:focus-visible {
-		@apply outline-none;
-		box-shadow: var(--ds-focus-ring);
-	}
 }
 .ds-reason-icon {
 	@apply w-[15px] h-[15px];
@@ -840,10 +836,6 @@
 	&[aria-expanded="true"] {
 		background: var(--ds-surface-hover);
 		color: var(--ds-text-2);
-	}
-	&:focus-visible {
-		@apply outline-none;
-		box-shadow: var(--ds-focus-ring);
 	}
 	svg {
 		@apply w-3.5 h-3.5;
@@ -883,11 +875,15 @@
 	}
 }
 
-.ds-code {
+:is(.ds-code, .ds-diff, .ds-term) {
 	@apply min-w-0 overflow-hidden;
 	border-radius: var(--ds-radius-md);
+}
+:is(.ds-code, .ds-diff) {
 	background: var(--ds-code-bg);
 	box-shadow: inset 0 0 0 1px var(--ds-code-border);
+}
+.ds-code {
 	&.tone-error {
 		background: var(--ds-danger-soft);
 		box-shadow: inset 0 0 0 1px
@@ -961,10 +957,6 @@
 	color: var(--ds-syn-fg);
 	overflow-wrap: anywhere;
 	tab-size: 2;
-	&:focus-visible {
-		@apply outline-none;
-		box-shadow: inset var(--ds-focus-ring);
-	}
 	code {
 		@apply block;
 		font: inherit;
@@ -991,8 +983,13 @@
 	@apply flex-none w-[3ch] mr-3.5 text-right select-none tabular-nums;
 	color: var(--ds-text-4);
 }
-.ds-lc {
+.ds-lc,
+.ds-diff-code {
 	@apply flex-1 min-w-0;
+}
+:is(.ds-code-pre, .ds-diff-scroll):focus-visible {
+	@apply outline-none;
+	box-shadow: inset var(--ds-focus-ring);
 }
 .ds-code-more {
 	@apply flex items-center justify-center gap-1.5 w-full h-8 border-0 bg-transparent cursor-pointer;
@@ -1013,10 +1010,6 @@
 }
 
 .ds-diff {
-	@apply min-w-0 overflow-hidden;
-	border-radius: var(--ds-radius-md);
-	background: var(--ds-code-bg);
-	box-shadow: inset 0 0 0 1px var(--ds-code-border);
 	font: var(--ds-text-code) / var(--ds-text-code-lh) var(--ds-font-mono);
 	color: var(--ds-syn-fg);
 	.sign {
@@ -1041,10 +1034,6 @@
 }
 .ds-diff-scroll {
 	@apply overflow-x-auto max-h-[480px] overflow-y-auto;
-	&:focus-visible {
-		@apply outline-none;
-		box-shadow: inset var(--ds-focus-ring);
-	}
 }
 .ds-diff-grid {
 	@apply py-1.5;
@@ -1052,9 +1041,6 @@
 .ds-diff-row {
 	@apply flex whitespace-pre-wrap pr-3.5;
 	overflow-wrap: anywhere;
-}
-.ds-diff-code {
-	@apply flex-1 min-w-0;
 }
 .ds-diff-fold {
 	@apply block w-full h-[26px] border-0 text-left cursor-pointer col-span-full;
@@ -1146,8 +1132,6 @@
 	--ds-syn-constant: #f7b267;
 	--ds-syn-variable: #ff9d94;
 	--ds-syn-punct: #a8a29e;
-	@apply min-w-0 overflow-hidden;
-	border-radius: var(--ds-radius-md);
 	color: var(--ds-term-text);
 	.ds-code-head {
 		background: rgba(255, 255, 255, 0.03);
