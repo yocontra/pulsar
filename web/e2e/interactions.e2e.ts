@@ -9,7 +9,13 @@ import {
 	resetPasskeys,
 	test,
 } from "./fixtures.ts";
-import { apiGet, H, mockRealtime, setupPlatformPasskey } from "./helpers.ts";
+import {
+	allow409,
+	apiGet,
+	H,
+	mockRealtime,
+	setupPlatformPasskey,
+} from "./helpers.ts";
 
 const change = mockRealtime;
 async function open(page: Page, agent: string): Promise<Locator> {
@@ -132,6 +138,7 @@ test.describe("interactions", () => {
 	});
 
 	test("question Other + 409 race, plan feedback, omp dialog, and Codex plan/question flows", async ({
+		errors,
 		page,
 		request,
 		context,
@@ -291,6 +298,7 @@ test.describe("interactions", () => {
 		);
 		await expect(drawer.getByRole("button", { name: "Enter" })).toBeDisabled();
 		expect(sends).toBe(1);
+		allow409(errors);
 		await drawer.getByRole("button", { name: "Close terminal" }).click();
 		await expect(drawer).toHaveCount(0);
 	});
