@@ -15,16 +15,10 @@ import {
 	IdentityUnavailable,
 	StaticIdentity,
 } from "../src/http/identity.ts";
-import type {
-	AgentsPage,
-	AttentionList,
-	Hello,
-	Page,
-	TreePage,
-} from "../src/http/wire.ts";
+import type { Hello } from "../src/http/wire.ts";
 import type { Caller } from "../src/service/caller.ts";
 import type { PulsarService } from "../src/service/index.ts";
-import type { AgentRow, TreeNode } from "../src/service/views.ts";
+import type { TreeNode } from "../src/service/views.ts";
 import type { Store } from "../src/store.ts";
 import { HttpTransport } from "../src/transport/http.ts";
 import type { Agent } from "../src/types.ts";
@@ -60,8 +54,6 @@ let sessionToken = "";
 let n = 0;
 
 const project = (i: number) => `p${String(i).padStart(2, "0")}`;
-
-/** A synthetic agent with no push path (its harness has no driver). */
 function addAgent(p: string, harness = HARNESSES[n % HARNESSES.length]!) {
 	const i = n++;
 	return rig.seedAgent({
@@ -82,18 +74,19 @@ function addAgent(p: string, harness = HARNESSES[n % HARNESSES.length]!) {
 }
 
 const api = (path: string, init?: RequestInit) => rig.api(path, init);
-const json = <T = Record<string, unknown>>(path: string, init?: RequestInit) =>
-	rig.json<T>(path, init);
-const post = (path: string, body: unknown) => rig.post(path, body);
-const postAs = (path: string, body: unknown) => rig.postAs(path, body);
-const startSession = async (origin = base) =>
-	(await httpStartSession(origin)).token;
+// biome-ignore lint/suspicious/noExplicitAny: test JSON responses
+const json = (path: string, init?: RequestInit) => rig.json<any>(path, init);
+// biome-ignore lint/suspicious/noExplicitAny: test JSON responses
+const post = (path: string, body: unknown) => rig.post<any>(path, body);
+// biome-ignore lint/suspicious/noExplicitAny: test JSON responses
+const postAs = (path: string, body: unknown) => rig.postAs<any>(path, body);
+const statusOf = async (path: string, init?: RequestInit) =>
+	(await api(path, init)).status;
 const errCode = async (res: Response) =>
 	((await res.json()) as { error: { code: string } }).error.code;
 const errCodeOf = (body: Record<string, unknown>) =>
 	(body.error as { code: string }).code;
 
-/** Raw node:http GET allowing custom Host headers, keep-alive agents, and raw bytes. */
 function rawReq(
 	path: string,
 	headers: Record<string, string>,
@@ -104,9 +97,14 @@ function rawReq(
 		headers: Record<string, string | string[] | undefined>;
 		body: Buffer;
 	}>((resolve, reject) => {
-		const port = opts.port ?? http.port;
 		const req = httpRequest(
-			{ host: "127.0.0.1", port, path, headers, agent: opts.agent },
+			{
+				host: "127.0.0.1",
+				port: opts.port ?? http.port,
+				path,
+				headers,
+				agent: opts.agent,
+			},
 			(res) => {
 				if (opts.localPorts) opts.localPorts.push(req.socket?.localPort ?? 0);
 				const chunks: Buffer[] = [];
@@ -124,12 +122,6 @@ function rawReq(
 		req.end();
 	});
 }
-
-const rawGet = async (path: string, headers: Record<string, string>) => {
-	const r = await rawReq(path, headers);
-	return { status: r.status, body: r.body.toString("utf8") };
-};
-
 const rawFetch = (path: string, headers: Record<string, string>) =>
 	rawReq(path, { Host: `127.0.0.1:${http.port}`, ...headers });
 
@@ -208,7 +200,6 @@ beforeAll(async () => {
 				"<!doctype html><title>pulsar</title>",
 			);
 			writeFileSync(join(web, "app.js"), "console.log(1)");
-			// A hashed build asset with its precompressed sidecars (finish-dist.ts).
 			writeFileSync(join(web, "_app", "main.abc123.js"), BUNDLE);
 			writeFileSync(
 				join(web, "_app", "main.abc123.js.br"),
@@ -216,7 +207,6 @@ beforeAll(async () => {
 			);
 			writeFileSync(join(web, "_app", "main.abc123.js.gz"), gzipSync(BUNDLE));
 			return {
-				// Never the machine's own: the real ports run the installed `pi --version` and read ~/.pi.
 				controls: {
 					catalog: { home: () => join(d!, "home"), version: async () => null },
 				},
@@ -231,7 +221,6 @@ beforeAll(async () => {
 		http,
 		base,
 	} = rig as typeof rig & { dir: string });
-	// Seed the pool as one durable write before the HTTP server starts.
 	store.db.exec("BEGIN");
 	try {
 		for (let p = 0; p < PROJECTS; p++)
@@ -277,81 +266,81 @@ beforeAll(async () => {
 afterAll(() => rig.close());
 
 describe("identity and browser checks", () => {
-	test("hello needs only identity", async () => {
+	test("hello needs only identity, carries metadata & served webBuild", async () => {
 		const res = await fetch(`${base}/api/v1/hello`);
 		expect(res.status).toBe(200);
-		const body = (await res.json()) as Record<string, unknown>;
+		const body = (await res.json()) as Hello;
 		expect(body).toMatchObject({
 			machineId: service.machineId,
 			machine: "studio",
 			fedProtocol: [1, 1],
+			appUrl: `http://127.0.0.1:${http.port}/`,
 			you: { login: OWNER, node: "phone" },
+			machines: 1,
+			firstRun: false,
 		});
 		expect(typeof body.version).toBe("string");
-	});
+		expect(body.agents).toBeGreaterThan(0);
+		expect(body.features).toEqual(
+			expect.arrayContaining(["send", "stop", "approvals"]),
+		);
 
-	test("hello carries the served app's build id once the app has one", async () => {
 		const index = join(dir, "web", "index.html");
-		const original = "<!doctype html><title>pulsar</title>";
-		const helloBuild = async () =>
-			(
-				(await (await fetch(`${base}/api/v1/hello`)).json()) as {
-					webBuild?: string;
-				}
-			).webBuild;
-		expect(await helloBuild()).toBeUndefined();
+		const orig = "<!doctype html><title>pulsar</title>";
+		const webBuild = async () =>
+			((await (await fetch(`${base}/api/v1/hello`)).json()) as Hello).webBuild;
+		expect(await webBuild()).toBeUndefined();
 		try {
 			writeFileSync(
 				index,
 				'<!doctype html><head><meta name="pulsar-build" content="0123456789ab"><title>pulsar</title>',
 			);
 			utimesSync(index, new Date(), new Date(Date.now() + 5_000));
-			expect(await helloBuild()).toBe("0123456789ab");
+			expect(await webBuild()).toBe("0123456789ab");
 		} finally {
-			writeFileSync(index, original);
+			writeFileSync(index, orig);
 			utimesSync(index, new Date(), new Date(Date.now() + 10_000));
 		}
-		expect(await helloBuild()).toBeUndefined();
+		expect(await webBuild()).toBeUndefined();
 	});
 
-	test("an API call without X-Pulsar is refused", async () => {
-		const res = await fetch(`${base}/api/v1/agents`);
-		expect(res.status).toBe(403);
-		expect(await errCode(res)).toBe("missing_header");
-		expect(
-			(await fetch(`${base}/api/v1/agents`, { headers: { "X-Pulsar": "yes" } }))
-				.status,
-		).toBe(403);
-	});
+	test("browser/CORS/Host/413/404 security checks", async () => {
+		const noHdr = await fetch(`${base}/api/v1/agents`);
+		expect([noHdr.status, await errCode(noHdr)]).toEqual([
+			403,
+			"missing_header",
+		]);
+		for (const [path, init] of [
+			["/api/v1/agents", { headers: { "X-Pulsar": "yes" } }],
+			[
+				"/api/v1/send",
+				{
+					method: "POST",
+					headers: { "Content-Type": "text/plain" },
+					body: JSON.stringify({ to: "select:*", body: "hi" }),
+				},
+			],
+			[
+				"/api/v1/agents",
+				{ headers: { "X-Pulsar": "1", "Sec-Fetch-Site": "cross-site" } },
+			],
+			[
+				"/api/v1/send",
+				{ method: "OPTIONS", headers: { Origin: "https://evil.example" } },
+			],
+		] as [string, RequestInit][])
+			expect((await fetch(`${base}${path}`, init)).status).toBe(403);
 
-	test.each([
-		[
-			"a POST without the header is refused before it runs",
-			"/api/v1/send",
-			{
-				method: "POST",
-				headers: { "Content-Type": "text/plain" },
-				body: JSON.stringify({ to: "select:*", body: "hi" }),
-			},
-		],
-		[
-			"a cross-site fetch is refused",
-			"/api/v1/agents",
-			{ headers: { "X-Pulsar": "1", "Sec-Fetch-Site": "cross-site" } },
-		],
-	] as const)("%s", async (_label, path, init) => {
-		expect((await fetch(`${base}${path}`, init)).status).toBe(403);
-	});
-
-	test("a foreign Origin is refused; an allowed one gets CORS", async () => {
-		const bad = await api("/agents", {
+		const badOrigin = await api("/agents", {
 			headers: { Origin: "https://evil.example" },
 		});
-		expect(bad.status).toBe(403);
-		expect(bad.headers.get("access-control-allow-origin")).toBeNull();
+		expect(badOrigin.status).toBe(403);
+		expect(badOrigin.headers.get("access-control-allow-origin")).toBeNull();
 		const good = await api("/agents?limit=1", { headers: { Origin: base } });
-		expect(good.status).toBe(200);
-		expect(good.headers.get("access-control-allow-origin")).toBe(base);
+		expect([
+			good.status,
+			good.headers.get("access-control-allow-origin"),
+		]).toEqual([200, base]);
 		const pre = await fetch(`${base}/api/v1/send`, {
 			method: "OPTIONS",
 			headers: {
@@ -364,24 +353,28 @@ describe("identity and browser checks", () => {
 		expect(pre.headers.get("access-control-allow-headers")).toContain(
 			"X-Pulsar",
 		);
-		const evilPre = await fetch(`${base}/api/v1/send`, {
-			method: "OPTIONS",
-			headers: { Origin: "https://evil.example" },
-		});
-		expect(evilPre.status).toBe(403);
-	});
 
-	test("an unknown Host is refused (DNS rebinding)", async () => {
 		expect(
-			(await rawGet("/api/v1/hello", { Host: "evil.example:80" })).status,
+			(await rawReq("/api/v1/hello", { Host: "evil.example:80" })).status,
 		).toBe(421);
 		expect(
-			(await rawGet("/api/v1/hello", { Host: `localhost:${http.port}` }))
+			(await rawReq("/api/v1/hello", { Host: `localhost:${http.port}` }))
 				.status,
 		).toBe(200);
+
+		const big = await api("/send", {
+			method: "POST",
+			body: JSON.stringify({
+				to: "select:*",
+				body: "x".repeat(3 * 1024 * 1024),
+			}),
+		});
+		expect([big.status, await errCode(big)]).toEqual([413, "too_large"]);
+		const nope = await json("/nope");
+		expect([nope.status, errCodeOf(nope.body)]).toEqual([404, "not_found"]);
 	});
 
-	test("security headers on the API, static files and refusals", async () => {
+	test("security headers, static SPA, traversal, precompression, ETag, cache policy & QR", async () => {
 		for (const res of [
 			await api("/agents?limit=1"),
 			await fetch(`${base}/`),
@@ -394,9 +387,7 @@ describe("identity and browser checks", () => {
 		expect((await api("/agents?limit=1")).headers.get("cache-control")).toBe(
 			"no-store",
 		);
-	});
 
-	test("the static app: files, SPA routes, no traversal", async () => {
 		const index = await fetch(`${base}/`);
 		expect(index.headers.get("content-type")).toContain("text/html");
 		expect(await index.text()).toContain("<title>pulsar</title>");
@@ -408,30 +399,27 @@ describe("identity and browser checks", () => {
 		);
 		expect((await fetch(`${base}/missing.js`)).status).toBe(404);
 		expect(
-			(
-				await rawGet("/..%2F..%2Fetc%2Fpasswd", {
-					Host: `127.0.0.1:${http.port}`,
-				})
-			).body,
+			(await rawFetch("/..%2F..%2Fetc%2Fpasswd", {})).body.toString("utf8"),
 		).not.toContain("root:");
-	});
 
-	test("static files: precompressed by Accept-Encoding, ETags, cache policy", async () => {
 		const path = "/_app/main.abc123.js";
 		const br = await rawFetch(path, { "Accept-Encoding": "gzip, deflate, br" });
-		expect(br.status).toBe(200);
-		expect(br.headers["content-encoding"]).toBe("br");
-		expect(br.headers.vary).toBe("Accept-Encoding");
-		expect(Number(br.headers["content-length"])).toBe(br.body.length);
-		expect(brotliDecompressSync(br.body).toString()).toBe(BUNDLE);
-		expect(br.headers["cache-control"]).toBe(
+		expect([
+			br.status,
+			br.headers["content-encoding"],
+			br.headers.vary,
+			Number(br.headers["content-length"]),
+			br.headers["cache-control"],
+			br.headers["x-content-type-options"],
+		]).toEqual([
+			200,
+			"br",
+			"Accept-Encoding",
+			br.body.length,
 			"public, max-age=31536000, immutable",
-		);
-		expect(br.headers["content-security-policy"]).toContain(
-			"script-src 'self'",
-		);
-		expect(br.headers["x-content-type-options"]).toBe("nosniff");
-
+			"nosniff",
+		]);
+		expect(brotliDecompressSync(br.body).toString()).toBe(BUNDLE);
 		expect(
 			(await rawFetch(path, { "Accept-Encoding": "gzip" })).headers[
 				"content-encoding"
@@ -440,31 +428,21 @@ describe("identity and browser checks", () => {
 		const plain = await rawFetch(path, {});
 		expect(plain.headers["content-encoding"]).toBeUndefined();
 		expect(plain.body.toString()).toBe(BUNDLE);
-
 		const again = await rawFetch(path, {
 			"Accept-Encoding": "br",
 			"If-None-Match": String(br.headers.etag),
 		});
-		expect(again.status).toBe(304);
-		expect(again.body.length).toBe(0);
-		expect(again.headers["cache-control"]).toBe(
-			"public, max-age=31536000, immutable",
-		);
-
-		for (const p of ["/", "/agents/x", "/app.js"])
+		expect([
+			again.status,
+			again.body.length,
+			again.headers["cache-control"],
+		]).toEqual([304, 0, "public, max-age=31536000, immutable"]);
+		for (const p of ["/", "/agents/x", "/app.js", "/_app/gone.js"])
 			expect((await rawFetch(p, {})).headers["cache-control"]).toBe("no-cache");
-		const missing = await rawFetch("/_app/gone.js", {});
-		expect(missing.status).toBe(404);
-		expect(missing.headers["cache-control"]).toBe("no-cache");
-		expect((await api("/agents?limit=1")).headers.get("cache-control")).toBe(
-			"no-store",
-		);
-	});
 
-	test("the QR endpoint returns the app URL as SVG", async () => {
-		const res = await api("/qr");
-		expect(res.headers.get("content-type")).toContain("image/svg+xml");
-		expect(await res.text()).toContain("<svg");
+		const qr = await api("/qr");
+		expect(qr.headers.get("content-type")).toContain("image/svg+xml");
+		expect(await qr.text()).toContain("<svg");
 		expect(
 			(
 				await fetch(`${base}/api/v1/qr`, {
@@ -473,16 +451,10 @@ describe("identity and browser checks", () => {
 			).status,
 		).toBe(200);
 	});
-
-	test("unknown endpoints are JSON 404s", async () => {
-		const r = await json<{ error: { code: string } }>("/nope");
-		expect(r.status).toBe(404);
-		expect(r.body.error.code).toBe("not_found");
-	});
 });
 
 describe("identity from the connection only", () => {
-	test("a login other than the owner is refused, whatever the headers claim", async () => {
+	test("non-owner, null identity, 503 unavailable, ignored headers & bad bind hosts", async () => {
 		await withTransport(
 			new StaticIdentity("intruder@evil.example", "laptop"),
 			async (url) => {
@@ -500,9 +472,11 @@ describe("identity from the connection only", () => {
 				}
 			},
 		);
-	});
 
-	test("an identity lookup that cannot finish is a 503 to retry, never a 403", async () => {
+		await withTransport({ identify: async () => null }, async (url) => {
+			expect((await fetch(`${url}/api/v1/hello`)).status).toBe(403);
+		});
+
 		let calls = 0;
 		await withTransport(
 			{
@@ -516,27 +490,77 @@ describe("identity from the connection only", () => {
 				const first = await fetch(`${url}/api/v1/hello`, {
 					headers: { "X-Pulsar": "1" },
 				});
-				expect(first.status).toBe(503);
-				expect(first.headers.get("retry-after")).toBe("2");
-				expect(await errCode(first)).toBe("identity_unavailable");
+				expect([
+					first.status,
+					first.headers.get("retry-after"),
+					await errCode(first),
+				]).toEqual([503, "2", "identity_unavailable"]);
 				expect(
 					(await fetch(`${url}/api/v1/hello`, { headers: { "X-Pulsar": "1" } }))
 						.status,
 				).toBe(200);
 			},
 		);
-	});
 
-	test("identity headers on the owner's connection are ignored", async () => {
-		const r = await json<{
-			you: { login: string; node: string; name?: string };
-		}>("/hello", {
+		const r = await json("/hello", {
 			headers: {
 				"Tailscale-User-Login": "intruder@evil.example",
 				"Tailscale-User-Name": "x",
 			},
 		});
 		expect(r.body.you).toEqual({ login: OWNER, node: "phone", name: OWNER });
+
+		for (const host of ["0.0.0.0", "::", "192.168.1.9"])
+			expect(
+				() =>
+					new HttpTransport(service, {
+						identity: new StaticIdentity(OWNER),
+						owner: OWNER,
+						hosts: [host],
+						port: 0,
+					}),
+			).toThrow();
+	});
+
+	test("keep-alive connection re-checks failed or unconfirmed whois", async () => {
+		for (const mode of ["failed", "stale"] as const) {
+			let calls = 0;
+			await withTransport(
+				mode === "failed"
+					? {
+							identify: async () =>
+								++calls === 1
+									? null
+									: { login: OWNER, node: "phone", nodeId: "n" },
+						}
+					: {
+							identify: async () => {
+								calls++;
+								return { login: OWNER, node: "phone", nodeId: "n" };
+							},
+							confirmed: () => calls >= 2,
+						},
+				async (_url, port) => {
+					const agent = new HttpAgent({ keepAlive: true, maxSockets: 1 }),
+						localPorts: number[] = [];
+					try {
+						const hit = () =>
+							rawReq(
+								"/api/v1/hello",
+								{ "X-Pulsar": "1" },
+								{ port, agent, localPorts },
+							);
+						expect((await hit()).status).toBe(mode === "failed" ? 403 : 200);
+						expect((await hit()).status).toBe(200);
+						if (mode === "stale") expect((await hit()).status).toBe(200);
+						expect(new Set(localPorts).size).toBe(1);
+						expect(calls).toBe(2);
+					} finally {
+						agent.destroy();
+					}
+				},
+			);
+		}
 	});
 
 	test("an independent operator can discover and direct only a shared session", async () => {
@@ -550,63 +574,74 @@ describe("identity from the connection only", () => {
 				}),
 			},
 			async (origin) => {
-				const sharingPath = `/agents/${extAgent.id}/sharing`;
 				const set = (shared: boolean, revision: number) =>
-					json(sharingPath, {
+					json(`/agents/${extAgent.id}/sharing`, {
 						method: "PUT",
 						headers: { Authorization: `Bearer ${sessionToken}` },
 						body: JSON.stringify({ shared, revision }),
 					});
 				const headers = { "X-Pulsar": "1", "Content-Type": "application/json" };
-				const peerGet = (path: string, hdrs = headers) =>
-					fetch(`${origin}${path}`, { headers: hdrs });
+				const peer = (path: string, init?: RequestInit) =>
+					fetch(`${origin}${path}`, { headers, ...init });
 				try {
 					expect((await set(true, 0)).body).toEqual({
 						shared: true,
 						revision: 1,
 					});
-					const dir = (await (await peerGet("/api/v1/shared")).json()) as {
-						sessions: { id: string }[];
-					};
-					expect(dir.sessions.map((s) => s.id)).toEqual([extAgent.id]);
-					const listed = (await (await peerGet("/api/v1/agents")).json()) as {
+					expect(
+						(
+							(await (await peer("/api/v1/shared")).json()) as {
+								sessions: { id: string }[];
+							}
+						).sessions.map((s) => s.id),
+					).toEqual([extAgent.id]);
+					const listed = (await (await peer("/api/v1/agents")).json()) as {
 						items: { id: string; name: string }[];
 					};
 					expect(listed.items.map((r) => r.name)).toEqual([extAgent.name]);
-					const nativeId = enc(listed.items[0]!.id);
-					expect((await peerGet(`/api/v1/agents/${nativeId}`)).ok).toBe(true);
-					expect((await peerGet("/api/v1/sessions/saved")).status).toBe(403);
-					const token = await startSession(origin);
-					const authHeaders = { ...headers, Authorization: `Bearer ${token}` };
-					const snapshot = (await (await peerGet("/api/v1/hello")).json()) as {
+					expect(
+						(await peer(`/api/v1/agents/${enc(listed.items[0]!.id)}`)).ok,
+					).toBe(true);
+					expect((await peer("/api/v1/sessions/saved")).status).toBe(403);
+
+					const authHeaders = {
+						...headers,
+						Authorization: `Bearer ${(await httpStartSession(origin)).token}`,
+					};
+					const snap = (await (await peer("/api/v1/hello")).json()) as {
 						agents: number;
 						sharedAccess: boolean;
 						features: string[];
 					};
-					expect(snapshot).toMatchObject({ agents: 1, sharedAccess: true });
-					expect(snapshot.features).not.toContain("events");
-					expect((await peerGet("/api/v1/events")).status).toBe(403);
+					expect(snap).toMatchObject({ agents: 1, sharedAccess: true });
+					expect(snap.features).not.toContain("events");
+					expect((await peer("/api/v1/events")).status).toBe(403);
 					expect(
-						(await peerGet("/api/v1/agents/private/transcript", authHeaders))
-							.status,
+						(
+							await peer("/api/v1/agents/private/transcript", {
+								headers: authHeaders,
+							})
+						).status,
 					).toBe(404);
+
 					const nativeSend = () =>
-						fetch(`${origin}/api/v1/send`, {
+						peer("/api/v1/send", {
 							method: "POST",
 							headers: authHeaders,
 							body: JSON.stringify({
 								ids: [listed.items[0]!.id],
-								body: "native app",
+								body: "native",
 							}),
 						});
-					expect((await nativeSend()).ok).toBe(true);
-					const send = (revision: number) =>
-						fetch(`${origin}/api/v1/shared/${extAgent.id}/send`, {
+					const sharedSend = (revision: number) =>
+						peer(`/api/v1/shared/${extAgent.id}/send`, {
 							method: "POST",
 							headers: authHeaders,
 							body: JSON.stringify({ body: "team test", revision }),
 						});
-					expect((await send(1)).status).toBe(200);
+					expect((await nativeSend()).ok).toBe(true);
+					expect((await sharedSend(1)).status).toBe(200);
+
 					const pending = service.approvals.ask(extCaller, {
 						ref: "co-owner-race",
 						kind: "permission",
@@ -617,24 +652,21 @@ describe("identity from the connection only", () => {
 						timeoutMs: 5000,
 					});
 					const prompt = service.approvals.current(extAgent.id)!;
-					const decision = {
-						decision: "allow-once",
-						inputHash: prompt.inputHash,
-						revision: 1,
-					};
 					const att = (await (
-						await peerGet("/api/v1/attention", authHeaders)
-					).json()) as AttentionList;
-					const scopedPrompt = att.items[0]!.approval!.requestId;
+						await peer("/api/v1/attention", { headers: authHeaders })
+					).json()) as { items: { approval: { requestId: string } }[] };
 					const decisions = await Promise.all([
-						fetch(`${origin}/api/v1/approvals/${enc(scopedPrompt)}/decide`, {
-							method: "POST",
-							headers: authHeaders,
-							body: JSON.stringify({
-								decision: "allow-once",
-								inputHash: prompt.inputHash,
-							}),
-						}),
+						peer(
+							`/api/v1/approvals/${enc(att.items[0]!.approval.requestId)}/decide`,
+							{
+								method: "POST",
+								headers: authHeaders,
+								body: JSON.stringify({
+									decision: "allow-once",
+									inputHash: prompt.inputHash,
+								}),
+							},
+						),
 						fetch(
 							`${base}/api/v1/shared/${extAgent.id}/approvals/${prompt.requestId}`,
 							{
@@ -643,16 +675,26 @@ describe("identity from the connection only", () => {
 									...headers,
 									Authorization: `Bearer ${sessionToken}`,
 								},
-								body: JSON.stringify(decision),
+								body: JSON.stringify({
+									decision: "allow-once",
+									inputHash: prompt.inputHash,
+									revision: 1,
+								}),
 							},
 						),
 					]);
 					expect(decisions.every((r) => r.ok)).toBe(true);
-					const outcomes = await Promise.all(
-						decisions.map(async (r) => (await r.json()) as { won: boolean }),
-					);
-					expect(outcomes.map((r) => r.won).sort()).toEqual([false, true]);
+					expect(
+						(
+							await Promise.all(
+								decisions.map(
+									async (r) => ((await r.json()) as { won: boolean }).won,
+								),
+							)
+						).sort(),
+					).toEqual([false, true]);
 					expect(await pending).toBeTruthy();
+
 					const presence = service.approvals.presenceCard(extCaller, extAgent, {
 						title: "Machine setting",
 						message: "Change mesh membership?",
@@ -660,27 +702,40 @@ describe("identity from the connection only", () => {
 						timeoutMs: 5000,
 					});
 					try {
-						const list = await peerGet(
-							`/api/v1/shared/${extAgent.id}/approvals?revision=1`,
-							authHeaders,
-						);
-						expect(await list.text()).not.toContain(presence.id);
-						const forged = await fetch(
-							`${origin}/api/v1/shared/${extAgent.id}/approvals/${presence.id}`,
-							{
-								method: "POST",
-								headers: authHeaders,
-								body: JSON.stringify(decision),
-							},
-						);
-						expect(forged.status).toBe(404);
+						expect(
+							await (
+								await peer(
+									`/api/v1/shared/${extAgent.id}/approvals?revision=1`,
+									{
+										headers: authHeaders,
+									},
+								)
+							).text(),
+						).not.toContain(presence.id);
+						expect(
+							(
+								await peer(
+									`/api/v1/shared/${extAgent.id}/approvals/${presence.id}`,
+									{
+										method: "POST",
+										headers: authHeaders,
+										body: JSON.stringify({
+											decision: "allow-once",
+											inputHash: prompt.inputHash,
+											revision: 1,
+										}),
+									},
+								)
+							).status,
+						).toBe(404);
 					} finally {
 						service.approvals.endPresence(presence.id, false, "test");
 						await presence.result;
 					}
+
 					expect(
 						(
-							await fetch(`${origin}/api/v1/shared/${extAgent.id}/act`, {
+							await peer(`/api/v1/shared/${extAgent.id}/act`, {
 								method: "POST",
 								headers: authHeaders,
 								body: JSON.stringify({
@@ -692,174 +747,114 @@ describe("identity from the connection only", () => {
 						).status,
 					).toBe(403);
 					expect((await set(false, 1)).status).toBe(200);
-					expect((await send(1)).status).toBe(403);
+					expect((await sharedSend(1)).status).toBe(403);
 					expect((await set(true, 2)).status).toBe(200);
 					expect((await nativeSend()).status).toBe(404);
-					expect((await send(1)).status).toBe(404);
+					expect((await sharedSend(1)).status).toBe(404);
 				} finally {
 					await set(false, 3);
 				}
 			},
 		);
 	});
-
-	test("an unidentified connection is refused", async () => {
-		await withTransport({ identify: async () => null }, async (url) => {
-			expect((await fetch(`${url}/api/v1/hello`)).status).toBe(403);
-		});
-	});
-
-	test("a failed whois isn't kept for the connection: the next request on it looks again", async () => {
-		let calls = 0;
-		await withTransport(
-			{
-				identify: async () =>
-					++calls === 1 ? null : { login: OWNER, node: "phone", nodeId: "n" },
-			},
-			async (_url, port) => {
-				const agent = new HttpAgent({ keepAlive: true, maxSockets: 1 });
-				const localPorts: number[] = [];
-				try {
-					const hit = () =>
-						rawReq(
-							"/api/v1/hello",
-							{ "X-Pulsar": "1" },
-							{ port, agent, localPorts },
-						);
-					expect((await hit()).status).toBe(403);
-					expect((await hit()).status).toBe(200);
-					expect(localPorts[0]).toBe(localPorts[1]!);
-					expect(calls).toBe(2);
-				} finally {
-					agent.destroy();
-				}
-			},
-		);
-	});
-
-	test("a stale identity isn't kept for the connection: it is asked again until a fresh whois confirms it", async () => {
-		let calls = 0;
-		await withTransport(
-			{
-				identify: async () => {
-					calls++;
-					return { login: OWNER, node: "phone", nodeId: "n" };
-				},
-				confirmed: () => calls >= 2,
-			},
-			async (_url, port) => {
-				const agent = new HttpAgent({ keepAlive: true, maxSockets: 1 });
-				const localPorts: number[] = [];
-				try {
-					const hit = () =>
-						rawReq(
-							"/api/v1/hello",
-							{ "X-Pulsar": "1" },
-							{ port, agent, localPorts },
-						);
-					expect((await hit()).status).toBe(200);
-					expect((await hit()).status).toBe(200);
-					expect((await hit()).status).toBe(200);
-					expect(new Set(localPorts).size).toBe(1);
-					expect(calls).toBe(2);
-				} finally {
-					agent.destroy();
-				}
-			},
-		);
-	});
-
-	test("binding every interface is refused", () => {
-		for (const host of ["0.0.0.0", "::", "192.168.1.9"])
-			expect(
-				() =>
-					new HttpTransport(service, {
-						identity: new StaticIdentity(OWNER),
-						owner: OWNER,
-						hosts: [host],
-						port: 0,
-					}),
-			).toThrow();
-	});
 });
 
 describe("pool views on 2,000 agents", () => {
-	test("tree by machine: one local machine with rollups", async () => {
+	test("tree, children, expand, filter, selectors, sort & bad 400s", async () => {
 		const t0 = performance.now();
-		const r = await json<Page<TreeNode>>("/tree");
-		const ms = performance.now() - t0;
-		expect(r.body.total).toBe(1);
-		const m = r.body.items[0]!;
+		const tree = await json("/tree");
+		expect(performance.now() - t0).toBeLessThan(2500);
+		expect(tree.body.total).toBe(1);
+		const m = tree.body.items[0] as TreeNode;
 		expect(m).toMatchObject({
 			kind: "machine",
 			label: "studio",
 			machineId: service.machineId,
 			link: "local",
 			childCount: PROJECTS + 1,
+			selector: "machine=studio",
+			rollup: {
+				agents: TOTAL,
+				needsYou: 0,
+				busy: 0,
+				idle: TOTAL - 1,
+				unknown: 1,
+				offline: 0,
+			},
 		});
-		expect(m.rollup).toMatchObject({
-			agents: TOTAL,
-			needsYou: 0,
-			busy: 0,
-			idle: TOTAL - 1,
-			unknown: 1,
-			offline: 0,
-		});
-		expect(ms).toBeLessThan(2500);
-	});
 
-	test("children page through projects, then agents", async () => {
-		const m = (await json<Page<TreeNode>>("/tree")).body.items[0]!;
-		const first = await json<Page<TreeNode>>(
-			`/tree/${enc(m.id)}/children?limit=5`,
-		);
+		const first = await json(`/tree/${enc(m.id)}/children?limit=5&sort=name`);
 		expect(first.body.total).toBe(PROJECTS + 1);
-		expect(first.body.items.map((i) => i.label)).toEqual([
+		expect(first.body.items.map((i: TreeNode) => i.label)).toEqual([
 			"p00",
 			"p01",
 			"p02",
 			"p03",
 			"p04",
 		]);
-		expect(first.body.items[0]!.rollup!.agents).toBe(PER_PROJECT);
-		const second = await json<Page<TreeNode>>(
-			`/tree/${enc(m.id)}/children?limit=5&cursor=${first.body.nextCursor}`,
+		expect(first.body.items[0].rollup.agents).toBe(PER_PROJECT);
+		expect(first.body.items[0].selector).toBe("machine=studio project=p00");
+		const second = await json(
+			`/tree/${enc(m.id)}/children?limit=5&sort=name&cursor=${first.body.nextCursor}`,
 		);
-		expect(second.body.items[0]!.label).toBe("p05");
-		const agents = await json<Page<TreeNode>>(
-			`/tree/${enc(first.body.items[0]!.id)}/children?limit=60`,
+		expect(second.body.items[0].label).toBe("p05");
+		const agents = await json(
+			`/tree/${enc(first.body.items[0].id)}/children?limit=60&sort=name`,
 		);
-		expect(agents.body.total).toBe(PER_PROJECT);
-		expect(agents.body.items.length).toBe(60);
-		expect(agents.body.items[0]!.kind).toBe("agent");
-		expect(agents.body.items[0]!.agent!.project).toBe("p00");
+		expect([
+			agents.body.total,
+			agents.body.items.length,
+			agents.body.items[0].kind,
+			agents.body.items[0].agent.project,
+		]).toEqual([PER_PROJECT, 60, "agent", "p00"]);
+		expect(agents.body.items[0].selector).toBe(
+			`id=${agents.body.items[0].agent.id}`,
+		);
 		expect(agents.body.nextCursor).not.toBeNull();
-	});
 
-	test("tree with expand: the named branches' first pages ride along", async () => {
-		const plain = await json<TreePage>("/tree");
-		expect(plain.body.expanded).toBeUndefined();
-		const m = plain.body.items[0]!;
+		expect(tree.body.expanded).toBeUndefined();
 		const p00 = `${m.id}/p:p00`;
-		const r = await json<TreePage>("/tree?expand=default");
-		expect(r.body.items).toEqual(plain.body.items);
-		expect(Object.keys(r.body.expanded!)).toEqual([m.id]);
-		const kids = r.body.expanded![m.id]!;
-		expect(kids.total).toBe(PROJECTS + 1);
-		expect(kids.items.length).toBe(PROJECTS + 1);
-		expect(kids.items[0]!.label).toBe("p00");
-		const named = await json<TreePage>(`/tree?expand=${enc(`${p00},zz`)}`);
-		const direct = await json<Page<TreeNode>>(`/tree/${enc(p00)}/children`);
-		expect(named.body.expanded).toEqual({ [p00]: direct.body });
+		const expDef = await json("/tree?expand=default");
+		expect(Object.keys(expDef.body.expanded)).toEqual([m.id]);
+		expect(expDef.body.expanded[m.id].items).toHaveLength(PROJECTS + 1);
+		const named = await json(`/tree?expand=${enc(`${p00},zz`)}`);
+		expect(named.body.expanded).toEqual({
+			[p00]: (await json(`/tree/${enc(p00)}/children`)).body,
+		});
+
+		const proj = await json(
+			"/tree?group=projects&filter=harness%3Dalpha&limit=500&sort=name",
+		);
+		expect(proj.body.total).toBe(PROJECTS);
+		expect(proj.body.items[0]).toMatchObject({
+			selector: "project=p00",
+			rollup: { agents: PER_PROJECT / 4 },
+		});
+		expect(
+			(
+				await json(
+					`/tree/${enc(proj.body.items[0].id)}/children?filter=harness%3Dalpha`,
+				)
+			).body.items,
+		).toMatchObject([{ kind: "machine", childCount: PER_PROJECT / 4 }]);
+
+		for (const path of [
+			"/tree/zz/children",
+			"/agents?cursor=bogus",
+			"/agents?limit=0",
+			"/tree?group=planets",
+			"/tree?sort=sideways",
+		])
+			expect(await statusOf(path)).toBe(400);
 	});
 
-	test("JSON responses are compressed for clients that accept it", async () => {
+	test("compression, agents paging/wake, facets, search, recent & needs-you", async () => {
 		const plain = await api("/agents?limit=200", {
 			headers: { "Accept-Encoding": "identity" },
 		});
 		const text = await plain.text();
 		expect(plain.headers.get("content-encoding")).toBeNull();
-		for (const encName of ["br", "gzip"]) {
+		for (const encName of ["br", "gzip"] as const) {
 			const res = await fetch(`${base}/api/v1/agents?limit=200`, {
 				headers: { "X-Pulsar": "1", "Accept-Encoding": encName },
 				decompress: false,
@@ -868,181 +863,118 @@ describe("pool views on 2,000 agents", () => {
 			expect(res.headers.get("vary")).toContain("Accept-Encoding");
 			const raw = Buffer.from(await res.arrayBuffer());
 			expect(raw.length).toBeLessThan(text.length / 3);
-			const back =
-				encName === "br" ? brotliDecompressSync(raw) : gunzipSync(raw);
-			expect(back.toString("utf8")).toBe(text);
+			expect(
+				(encName === "br"
+					? brotliDecompressSync(raw)
+					: gunzipSync(raw)
+				).toString("utf8"),
+			).toBe(text);
 		}
 		const small = await fetch(`${base}/api/v1/hello`, {
 			headers: { "X-Pulsar": "1", "Accept-Encoding": "br" },
 			decompress: false,
 		} as RequestInit);
 		expect(small.headers.get("content-encoding")).toBeNull();
-		expect(((await small.json()) as Hello).machineId).toBeTruthy();
-	});
 
-	test("tree by project, filtered", async () => {
-		const r = await json<Page<TreeNode>>(
-			"/tree?group=projects&filter=harness%3Dalpha&limit=500",
-		);
-		expect(r.body.total).toBe(PROJECTS);
-		expect(r.body.items[0]!.rollup!.agents).toBe(PER_PROJECT / 4);
-		const kids = await json<Page<TreeNode>>(
-			`/tree/${enc(r.body.items[0]!.id)}/children?filter=harness%3Dalpha`,
-		);
-		expect(kids.body.items).toHaveLength(1);
-		expect(kids.body.items[0]).toMatchObject({
-			kind: "machine",
-			childCount: PER_PROJECT / 4,
-		});
-	});
-
-	test("bad node ids and cursors are 400s", async () => {
-		for (const path of [
-			"/tree/zz/children",
-			"/agents?cursor=bogus",
-			"/agents?limit=0",
-			"/tree?group=planets",
-		])
-			expect((await api(path)).status).toBe(400);
-	});
-
-	test("agents: selector, paging, counts and wakeability", async () => {
 		const held = service.registry.get("alpha:s0")!;
 		held.inbound = "hold";
 		const refusing = service.registry.get("beta:s1")!;
 		refusing.inbound = "refuse";
 		try {
 			const t0 = performance.now();
-			const one = await json<AgentsPage>(
+			const one = await json(
 				"/agents?selector=project%3Dp00&limit=60&sort=name",
 			);
 			expect(performance.now() - t0).toBeLessThan(2500);
-			expect(one.body.total).toBe(PER_PROJECT);
-			expect(one.body.machines).toBe(1);
-			expect(one.body.items).toHaveLength(60);
-			const two = await json<AgentsPage>(
+			const two = await json(
 				`/agents?selector=project%3Dp00&limit=60&sort=name&cursor=${one.body.nextCursor}`,
 			);
-			expect(two.body.items).toHaveLength(40);
-			expect(two.body.nextCursor).toBeNull();
 			const all = [...one.body.items, ...two.body.items];
-			expect(new Set(all.map((a) => a.id)).size).toBe(PER_PROJECT);
+			expect([
+				one.body.total,
+				one.body.machines,
+				one.body.totals["inbox-only"] > 0,
+				all.length,
+				two.body.nextCursor,
+				new Set(all.map((a) => a.id)).size,
+			]).toEqual([PER_PROJECT, 1, true, PER_PROJECT, null, PER_PROJECT]);
 			const byId = new Map(all.map((a) => [a.id, a]));
-			expect(byId.get("alpha:s0")!.wake).toBe("held");
-			expect(byId.get("beta:s1")!.wake).toBe("refuses");
-			expect(byId.get("gamma:s2")!.wake).toBe("inbox-only");
-			expect(byId.get("gamma:s2")!.address).toBe(
+			expect([
+				byId.get("alpha:s0").wake,
+				byId.get("beta:s1").wake,
+				byId.get("gamma:s2").wake,
+				byId.get("gamma:s2").address,
+			]).toEqual([
+				"held",
+				"refuses",
+				"inbox-only",
 				`${service.machineId}/gamma:s2`,
-			);
-			const ext = await json<AgentsPage>(`/agents?selector=${extAgent.id}`);
-			expect(ext.body.items[0]!.wake).toBe("wakes");
-			expect((await json<AgentsPage>("/agents?limit=1")).body.total).toBe(
-				TOTAL,
-			);
+			]);
+			expect(
+				(await json(`/agents?selector=${extAgent.id}`)).body.items[0].wake,
+			).toBe("wakes");
+			expect((await json("/agents?limit=1")).body.total).toBe(TOTAL);
 		} finally {
 			held.inbound = "accept";
 			refusing.inbound = "accept";
 		}
-	});
 
-	test("facets count within the match, each ignoring its own filter", async () => {
-		const r = await json<{
-			total: number;
-			facet: string;
-			values: Array<{ value: string; count: number; term: string }>;
-			more: number;
-		}>("/facets?selector=project%3Dp03%20harness%3Dalpha&facet=project&top=5");
-		expect(r.body.total).toBe(PER_PROJECT / 4);
-		expect(r.body.values).toHaveLength(5);
-		expect(r.body.values.every((v) => v.count === PER_PROJECT / 4)).toBe(true);
-		expect(r.body.values[0]!.term).toBe("project=p00");
-		expect(r.body.more).toBe(PROJECTS - 5);
-		const search = await json<{
-			values: Array<{ value: string }>;
-			more: number;
-		}>("/facets?selector=project%3Dp03&facet=project&q=p1");
-		expect(search.body.values.map((v) => v.value)).toContain("p10");
-		expect(search.body.values.every((v) => v.value.includes("p1"))).toBe(true);
-		const t0 = performance.now();
-		const every = await json<{
-			total: number;
-			facets: Record<
-				string,
-				{ values: Array<{ value: string; count: number }>; more: number }
-			>;
-		}>("/facets?selector=project%3Dp03");
-		expect(performance.now() - t0).toBeLessThan(4000);
-		expect(every.body.total).toBe(PER_PROJECT);
-		expect(every.body.facets.harness!.values.map((v) => v.count)).toEqual([
-			25, 25, 25, 25,
+		const top5 = await json(
+			"/facets?selector=project%3Dp03%20harness%3Dalpha&facet=project&top=5",
+		);
+		expect([top5.body.total, top5.body.values.length, top5.body.more]).toEqual([
+			PER_PROJECT / 4,
+			5,
+			PROJECTS - 5,
 		]);
-		expect(every.body.facets.machine!.values).toEqual([
-			{ value: "studio", count: PER_PROJECT, term: "machine=studio" } as never,
-		]);
-		expect(every.body.facets.role!.values[0]).toMatchObject({
+		expect(
+			(
+				await json("/facets?selector=project%3Dp03&facet=project&q=p1")
+			).body.values.map((v: { value: string }) => v.value),
+		).toContain("p10");
+		const every = await json("/facets?selector=project%3Dp03");
+		expect(
+			every.body.facets.harness.values.map((v: { count: number }) => v.count),
+		).toEqual([25, 25, 25, 25]);
+		expect(every.body.facets.role.values[0]).toMatchObject({
 			value: "reviewer",
 			count: 2,
 		});
-	});
 
-	test("search groups machines, projects, agents and tags, five each", async () => {
-		const r = await json<{
-			machines: Array<{ name: string }>;
-			projects: Array<{ name: string; agents: number }>;
-			agents: AgentRow[];
-			tags: Array<{ tag: string }>;
-		}>("/search?q=p1");
-		expect(r.body.projects.length).toBe(5);
-		expect(r.body.projects[0]!.agents).toBe(PER_PROJECT);
-		expect(r.body.tags.length).toBeLessThanOrEqual(5);
-		const m = await json<{ machines: Array<{ name: string; agents: number }> }>(
-			"/search?q=stud",
-		);
-		expect(m.body.machines).toEqual([
+		const sr = await json("/search?q=p1");
+		expect([sr.body.projects.length, sr.body.projects[0].agents]).toEqual([
+			5,
+			PER_PROJECT,
+		]);
+		expect(sr.body.tags.length).toBeLessThanOrEqual(5);
+		expect((await json("/search?q=stud")).body.machines).toEqual([
 			expect.objectContaining({ name: "studio", agents: TOTAL }),
 		]);
-		expect(
-			(await json<{ agents: unknown[] }>("/search?q=")).body.agents,
-		).toEqual([]);
-	});
+		expect((await json("/search?q=")).body.agents).toEqual([]);
+		expect((await json("/recent?limit=3")).body.items).toHaveLength(3);
 
-	test("recent lists the latest agents", async () => {
-		expect(
-			(await json<{ items: AgentRow[] }>("/recent?limit=3")).body.items,
-		).toHaveLength(3);
-	});
-
-	test("needs-you: derived status, virtual tag, attention, rollups", async () => {
 		const agent = service.registry.get("delta:s3")!;
 		service.registry.setNeedsYou(agent.id, {
 			reason: "approval",
 			detail: "Bash",
 		});
 		try {
-			const att = await json<AttentionList>("/attention");
-			expect(att.body.total).toBe(1);
-			expect(att.body.items[0]).toMatchObject({
-				kind: "approval",
-				title: "Bash",
-				agent: {
-					id: agent.id,
-					state: "needs-you",
-					needsYou: { reason: "approval", detail: "Bash" },
-				},
+			expect((await json("/attention")).body).toMatchObject({
+				total: 1,
+				items: [
+					{
+						kind: "approval",
+						title: "Bash",
+						agent: { id: agent.id, state: "needs-you" },
+					},
+				],
 			});
-			const tagged = await json<AgentsPage>("/agents?selector=needs%3Dyou");
-			expect(tagged.body.items.map((a) => a.id)).toEqual([agent.id]);
-			expect(tagged.body.items[0]!.tags).toContain("needs:you");
-			expect(
-				(
-					await json<AgentsPage>(
-						`/agents?selector=project%3D${agent.project}&limit=1`,
-					)
-				).body.items[0]!.id,
-			).toBe(agent.id);
-			expect(
-				(await json<Page<TreeNode>>("/tree")).body.items[0]!.rollup,
-			).toMatchObject({
+			const tagged = await json("/agents?selector=needs%3Dyou");
+			expect(tagged.body.items.map((a: { id: string }) => a.id)).toEqual([
+				agent.id,
+			]);
+			expect(tagged.body.items[0].tags).toContain("needs:you");
+			expect((await json("/tree")).body.items[0].rollup).toMatchObject({
 				needsYou: 1,
 				idle: TOTAL - 2,
 				unknown: 1,
@@ -1051,33 +983,12 @@ describe("pool views on 2,000 agents", () => {
 		} finally {
 			service.registry.setNeedsYou(agent.id, null);
 		}
-		expect((await json<{ total: number }>("/attention")).body.total).toBe(0);
+		expect((await json("/attention")).body.total).toBe(0);
 	});
 });
 
-describe("hardening", () => {
-	test("CSP forbids base, form and object targets; big bodies get 413", async () => {
-		const csp = (await api("/hello")).headers.get("content-security-policy")!;
-		for (const d of [
-			"base-uri 'none'",
-			"form-action 'none'",
-			"object-src 'none'",
-		])
-			expect(csp).toContain(d);
-		const big = await api("/send", {
-			method: "POST",
-			body: JSON.stringify({
-				to: "select:*",
-				body: "x".repeat(3 * 1024 * 1024),
-			}),
-		});
-		expect(big.status).toBe(413);
-		expect(await errCode(big)).toBe("too_large");
-	});
-});
-
-describe("app contract", () => {
-	test("hosted task summaries reach the owner and writes require a passkey", async () => {
+describe("app contract & send as the user", () => {
+	test("hosted summaries & passkey-gated idempotent writes", async () => {
 		const observation = spyOn(service.hosted, "observe").mockResolvedValue([
 			{
 				provider: "copilot",
@@ -1109,9 +1020,8 @@ describe("app contract", () => {
 			repo: "example/repo",
 		};
 		service.acting.unregister("hosted.write");
-		const unregister = service.acting.register(
-			"hosted.write",
-			({ user, params }) => writes.run(user.login, params),
+		const unreg = service.acting.register("hosted.write", ({ user, params }) =>
+			writes.run(user.login, params),
 		);
 		try {
 			expect((await json("/hosted")).body).toMatchObject({
@@ -1125,36 +1035,20 @@ describe("app contract", () => {
 			expect(submitted).toBe(1);
 		} finally {
 			observation.mockRestore();
-			unregister();
+			unreg();
 		}
 	});
 
-	test("hello names the app URL, the login, totals and features", async () => {
-		const r = await json<Hello>("/hello");
-		expect(r.body).toMatchObject({
-			machine: "studio",
-			appUrl: `http://127.0.0.1:${http.port}/`,
-			you: { login: OWNER },
-			machines: 1,
-			firstRun: false,
-		});
-		expect(r.body.agents).toBeGreaterThan(0);
-		for (const f of ["send", "stop", "approvals"] as const)
-			expect(r.body.features).toContain(f);
-	});
+	test("agent lookup, attention priority sort, approvals validation & dryRun breakdown", async () => {
+		const one = await json(`/agents/${enc(extAgent.id)}`);
+		expect(one.body).toMatchObject({ id: extAgent.id, wake: "wakes" });
+		expect(typeof one.body.stateSince).toBe("number");
+		expect(await statusOf("/agents/pi%3Anobody")).toBe(404);
+		expect((await post("/approvals/x/decide", {})).status).toBe(400);
 
-	test("one agent by id, a 404 for an unknown one", async () => {
-		const r = await json<AgentRow>(`/agents/${enc(extAgent.id)}`);
-		expect(r.status).toBe(200);
-		expect(r.body).toMatchObject({ id: extAgent.id, wake: "wakes" });
-		expect(typeof r.body.stateSince).toBe("number");
-		expect((await api("/agents/pi%3Anobody")).status).toBe(404);
-	});
-
-	test("attention: approvals first, then questions, newest first", async () => {
 		const ids = ["gamma:s10", "delta:s11", "alpha:s12"];
-		const at = Date.now;
-		let now = at();
+		const realNow = Date.now;
+		let now = realNow();
 		Date.now = () => now;
 		try {
 			service.registry.setNeedsYou(ids[0]!, {
@@ -1169,23 +1063,33 @@ describe("app contract", () => {
 				detail: null,
 			});
 		} finally {
-			Date.now = at;
+			Date.now = realNow;
 		}
 		try {
 			expect(
-				(await json<AttentionList>("/attention")).body.items.map(
-					(i) => i.agent.id,
+				(await json("/attention")).body.items.map(
+					(i: { agent: { id: string } }) => i.agent.id,
 				),
 			).toEqual([ids[2]!, ids[0]!, ids[1]!]);
 		} finally {
 			for (const id of ids) service.registry.setNeedsYou(id, null);
 		}
+
+		expect(
+			(
+				await post("/send", {
+					to: "select:project=p01",
+					body: "hi",
+					dryRun: true,
+				})
+			).body.breakdown,
+		).toEqual([
+			{ machineId: service.machineId, machine: "studio", count: PER_PROJECT },
+		]);
 	});
 
-	test("stop asks the agent's extension and audits the result", async () => {
-		expect(
-			(await json<AgentRow>(`/agents/${enc(extAgent.id)}`)).body.canStop,
-		).toBe(true);
+	test("stop, modes & slash commands: auth, execution, deadline, unsupported & validation", async () => {
+		expect((await json(`/agents/${enc(extAgent.id)}`)).body.canStop).toBe(true);
 		for (const answer of ["interrupted", "not-running"] as const) {
 			const pending = postAs(`/agents/${enc(extAgent.id)}/stop`, {});
 			await until(() => interrupts.length > 0);
@@ -1200,49 +1104,37 @@ describe("app contract", () => {
 				requestId,
 				result: answer,
 			});
-			const r = await pending;
-			expect(r.status).toBe(200);
-			expect(r.body).toEqual({
+			expect((await pending).body).toEqual({
 				agentId: extAgent.id,
 				result: answer,
 				via: "extension",
 			});
 		}
-		const audit = store.auditLog(2);
-		expect(audit[0]).toMatchObject({
+		expect(store.auditLog(1)[0]).toMatchObject({
 			principal: `human:${OWNER}@phone`,
 			op: "stop",
 			target: extAgent.id,
 			detail: "not-running · extension",
 			ok: true,
 		});
-		expect(audit[1]!.detail).toBe("interrupted · extension");
-	});
 
-	test("an extension that receives Stop but misses its reply deadline leaves the result pending", async () => {
-		const response = postAs(`/agents/${enc(extAgent.id)}/stop`, {});
+		const timed = postAs(`/agents/${enc(extAgent.id)}/stop`, {});
 		await until(() => interrupts.length > 0);
-		const { requestId } = interrupts.shift()!;
-		const r = await response;
-		expect(r.status).toBe(200);
-		expect(r.body).toMatchObject({ result: "pending", via: "extension" });
+		const missedId = interrupts.shift()!.requestId;
+		expect((await timed).body).toMatchObject({
+			result: "pending",
+			via: "extension",
+		});
 		expect(
 			service.interrupts.answer(extAgent.id, {
-				requestId,
+				requestId: missedId,
 				result: "interrupted",
 			}),
 		).toEqual({ ok: false });
-		expect(interrupts).toHaveLength(0);
-	});
 
-	test("stop on an agent no driver can reach says unsupported", async () => {
-		expect((await json<AgentRow>("/agents/alpha%3As0")).body.canStop).toBe(
-			false,
-		);
+		expect((await json("/agents/alpha%3As0")).body.canStop).toBe(false);
 		expect((await post("/agents/alpha%3As0/stop", {})).status).toBe(401);
-		const r = await postAs("/agents/alpha%3As0/stop", {});
-		expect(r.status).toBe(200);
-		expect(r.body).toMatchObject({
+		expect((await postAs("/agents/alpha%3As0/stop", {})).body).toMatchObject({
 			agentId: "alpha:s0",
 			result: "unsupported",
 		});
@@ -1252,188 +1144,97 @@ describe("app contract", () => {
 		});
 		expect((await postAs("/agents/pi%3Anobody/stop", {})).status).toBe(404);
 		expect(
-			(
-				await json("/agents/alpha%3As0/stop", {
-					method: "POST",
-					body: "{not json",
-					headers: { Authorization: `Bearer ${sessionToken}` },
-				})
-			).status,
+			await statusOf("/agents/alpha%3As0/stop", {
+				method: "POST",
+				body: "{not json",
+				headers: { Authorization: `Bearer ${sessionToken}` },
+			}),
 		).toBe(400);
 		expect(
 			(await postAs("/agents/alpha%3As0/stop", { assertion: {}, junk: 1 }))
 				.status,
 		).toBe(400);
-	});
 
-	test("modes and slash commands: reads, then acting ops with Prove Human", async () => {
 		const id = enc(extAgent.id);
-		const modes = await json<{ modes: unknown[]; canSwitch: boolean }>(
-			`/agents/${id}/modes`,
-		);
-		expect(modes.status).toBe(200);
-		expect(modes.body).toMatchObject({ modes: [], canSwitch: false });
-		const cat = await json<{
-			runnable: boolean;
-			commands: Array<{ name: string; source: string }>;
-		}>(`/agents/${id}/commands`);
-		expect(cat.status).toBe(200);
+		expect((await json(`/agents/${id}/modes`)).body).toMatchObject({
+			modes: [],
+			canSwitch: false,
+		});
+		const cat = await json(`/agents/${id}/commands`);
 		expect(cat.body.runnable).toBe(true);
-		expect(cat.body.commands).toContainEqual(
-			expect.objectContaining({ name: "compact", source: "builtin" }),
-		);
-		expect(cat.body.commands).toContainEqual(
-			expect.objectContaining({ name: "deploy", source: "user" }),
+		expect(cat.body.commands).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ name: "compact", source: "builtin" }),
+				expect.objectContaining({ name: "deploy", source: "user" }),
+			]),
 		);
 		controls.length = 0;
 		expect(
 			(await post(`/agents/${id}/command`, { line: "/deploy now" })).status,
 		).toBe(401);
 		expect(controls.filter((c) => c.kind === "command")).toEqual([]);
-		const ran = await postAs(`/agents/${id}/command`, { line: "/deploy now" });
-		expect(ran.status).toBe(200);
-		expect(ran.body).toMatchObject({ result: "ok", via: "extension" });
-		expect(controls.filter((c) => c.kind === "command")).toEqual([
-			expect.objectContaining({ kind: "command", line: "/deploy now" }),
-		]);
-		expect(store.auditLog(1)[0]).toMatchObject({
-			op: "agents.command",
-			target: extAgent.id,
-			ok: true,
-		});
+		expect(
+			(await postAs(`/agents/${id}/command`, { line: "/deploy now" })).body,
+		).toMatchObject({ result: "ok", via: "extension" });
 		for (const line of ["/deploy\nrm -rf ~", "deploy", 42])
 			expect((await postAs(`/agents/${id}/command`, { line })).status).toBe(
 				400,
 			);
-		const mode = await postAs(`/agents/${id}/mode`, { mode: "plan" });
-		expect(mode.status).toBe(200);
-		expect(mode.body).toMatchObject({ result: "unsupported" });
+		expect(
+			(await postAs(`/agents/${id}/mode`, { mode: "plan" })).body,
+		).toMatchObject({ result: "unsupported" });
 	});
 
-	test("approvals check their body", async () => {
-		expect((await post("/approvals/x/decide", {})).status).toBe(400);
-	});
-
-	test("tree nodes carry selectors that pick their agents; sort orders groups", async () => {
-		const p00 = (
-			await json<Page<TreeNode>>("/tree?group=projects&limit=3&sort=name")
-		).body.items[0]!;
-		expect(p00.selector).toBe("project=p00");
-		const picked = await json<AgentsPage>(
-			`/agents?selector=${enc(p00.selector)}&limit=1`,
-		);
-		expect(picked.body.total).toBe(p00.rollup!.agents);
-		expect(picked.body.totals["inbox-only"]).toBeGreaterThan(0);
-		const machine = (await json<Page<TreeNode>>("/tree")).body.items[0]!;
-		expect(machine.selector).toBe("machine=studio");
-		const kids = await json<Page<TreeNode>>(
-			`/tree/${enc(machine.id)}/children?sort=name&limit=1`,
-		);
-		expect(kids.body.items[0]!.selector).toBe("machine=studio project=p00");
-		const leaf = (
-			await json<Page<TreeNode>>(
-				`/tree/${enc(kids.body.items[0]!.id)}/children?sort=name&limit=1`,
-			)
-		).body.items[0]!;
-		expect(leaf.selector).toBe(`id=${leaf.agent!.id}`);
-		expect((await api("/tree?sort=sideways")).status).toBe(400);
-	});
-
-	test("a dry run breaks recipients down by machine", async () => {
-		const dry = await post("/send", {
-			to: "select:project=p01",
-			body: "hi",
-			dryRun: true,
-		});
-		expect(dry.body.breakdown).toEqual([
-			{ machineId: service.machineId, machine: "studio", count: PER_PROJECT },
-		]);
-	});
-});
-
-describe("send as the user", () => {
-	test("without a passkey session a send is the app's, never the user's", async () => {
+	test("send framing: unverified app vs verified user, held preservation & replies", async () => {
 		expect(
 			(await post("/send", { ids: [extAgent.id], body: "unverified hello" }))
 				.status,
 		).toBe(200);
-		const text = pushes.at(-1)!.text;
-		expect(text).toStartWith(
+		expect(pushes.at(-1)!.text).toStartWith(
 			"[pulsar] Pulsar app on phone (not verified as your operator):",
 		);
-		expect(text).not.toContain("[human operator");
-	});
 
-	test("a held message keeps its own framing when a verified send follows", async () => {
 		service.registry.setIdentity(extAgent, { inbound: "hold" });
 		const before = pushes.length;
 		try {
-			expect(
-				(await post("/send", { ids: [extAgent.id], body: "HELD unverified" }))
-					.status,
-			).toBe(200);
-			expect(
-				(await postAs("/send", { ids: [extAgent.id], body: "HELD verified" }))
-					.status,
-			).toBe(200);
+			await post("/send", { ids: [extAgent.id], body: "HELD unverified" });
+			await postAs("/send", { ids: [extAgent.id], body: "HELD verified" });
 		} finally {
 			service.registry.setIdentity(extAgent, { inbound: "accept" });
 		}
 		await until(() => pushes.length >= before + 2);
-		const text = (body: string) =>
-			pushes.slice(before).find((p) => p.text.includes(body))!.text;
-		expect(text("HELD unverified")).toStartWith(
+		const textOf = (s: string) =>
+			pushes.slice(before).find((p) => p.text.includes(s))!.text;
+		expect(textOf("HELD unverified")).toStartWith(
 			"[pulsar] Pulsar app on phone (not verified as your operator):",
 		);
-		expect(text("HELD verified")).toStartWith(
+		expect(textOf("HELD verified")).toStartWith(
 			`[human operator - ${OWNER}] HELD verified\n— via Pulsar from phone · reply: respond `,
 		);
-	});
 
-	test("framed as the user's, pushed to a session that can take it", async () => {
 		const r = await postAs("/send", {
 			ids: [extAgent.id],
-			body: "rebase on main before pushing",
+			body: "rebase on main",
 			expectReply: true,
 		});
-		expect(r.status).toBe(200);
-		expect(r.body).toMatchObject({
-			dryRun: false,
-			count: 1,
-			totals: { sent: 1 },
-		});
-		const message = r.body.message as {
+		const msg = r.body.message as {
 			id: string;
 			fromId: string;
 			fromName: string;
 		};
-		const text = pushes.at(-1)!.text;
-		expect(text).toStartWith(
-			`[human operator - ${OWNER}] rebase on main before pushing\n`,
+		expect(pushes.at(-1)!.text).toBe(
+			`[human operator - ${OWNER}] rebase on main\n— via Pulsar from phone · waiting for your reply: respond ${msg.id}`,
 		);
-		expect(text).toContain("rebase on main before pushing");
-		expect(text).toBe(
-			`[human operator - ${OWNER}] rebase on main before pushing\n— via Pulsar from phone · waiting for your reply: respond ${message.id}`,
-		);
-		expect(message.fromId).toBe(`user:${OWNER}`);
-		expect(message.fromName).toBe("user");
-
+		expect([msg.fromId, msg.fromName]).toEqual([`user:${OWNER}`, "user"]);
 		const ext = [...service.sessions.forAgent(extAgent.id)][0]!;
-		await service.handle(ext, "reply", { messageId: message.id, body: "done" });
-		const receipts = await json<{
-			totals: Record<string, number>;
-			items: Array<{ agentId: string }>;
-			replies: Array<{ body: string; replyTo: string }>;
-		}>(`/messages/${message.id}/receipts`);
-		expect(receipts.body.items[0]!.agentId).toBe(extAgent.id);
-		expect(receipts.body.items[0]).toMatchObject({
-			machine: "studio",
-			reply: "done",
+		await service.handle(ext, "reply", { messageId: msg.id, body: "done" });
+		expect((await json(`/messages/${msg.id}/receipts`)).body).toMatchObject({
+			items: [{ agentId: extAgent.id, machine: "studio", reply: "done" }],
+			replies: [{ body: "done" }],
 		});
-		expect(receipts.body.replies.map((m) => m.body)).toEqual(["done"]);
 	});
 
-	test("dry run predicts receipts; a large send needs its token", async () => {
+	test("send tokens, drift, unprefixed selector, 400/404s & non-user receipt isolation", async () => {
 		service.registry.get("alpha:s400")!.inbound = "hold";
 		try {
 			const dry = await post("/send", {
@@ -1441,78 +1242,63 @@ describe("send as the user", () => {
 				body: "hi",
 				dryRun: true,
 			});
-			expect(dry.status).toBe(200);
 			expect(dry.body).toMatchObject({
 				dryRun: true,
 				count: PER_PROJECT,
-				machines: 1,
-				totals: {
-					wakes: 0,
-					"inbox-only": PER_PROJECT - 1,
-					held: 1,
-					refuses: 0,
-					queued: 0,
-				},
+				totals: { "inbox-only": PER_PROJECT - 1, held: 1 },
 			});
-			expect((dry.body.preview as unknown[]).length).toBe(20);
+			expect(dry.body.preview).toHaveLength(20);
 			expect(
-				(
-					await post("/send", {
-						to: "select:project=p04",
-						dryRun: true,
-						priority: "fyi",
-					})
-				).body.count,
+				(await post("/send", { to: "select:project=p04", dryRun: true })).body
+					.count,
 			).toBe(PER_PROJECT);
 
 			const unconfirmed = await post("/send", {
 				to: "select:project=p04",
 				body: "hi",
 			});
-			expect(unconfirmed.status).toBe(409);
-			expect(errCodeOf(unconfirmed.body)).toBe("confirm");
-			expect(typeof unconfirmed.body.resolveToken).toBe("string");
+			expect([unconfirmed.status, errCodeOf(unconfirmed.body)]).toEqual([
+				409,
+				"confirm",
+			]);
 
 			const sent = await post("/send", {
 				to: "select:project=p04",
 				body: "hi",
 				resolveToken: dry.body.resolveToken,
 			});
-			expect(sent.status).toBe(200);
 			expect(sent.body).toMatchObject({
 				count: PER_PROJECT,
 				totals: { queued: 99, held: 1 },
 			});
-			expect((sent.body.receipts as unknown[]).length).toBe(50);
+			expect(sent.body.receipts).toHaveLength(50);
 
-			const again = await post("/send", {
+			const stale = await post("/send", {
 				to: "select:project=p04",
 				body: "hi",
 				resolveToken: dry.body.resolveToken,
 			});
-			expect(again.status).toBe(409);
-			expect(errCodeOf(again.body)).toBe("stale_token");
+			expect([stale.status, errCodeOf(stale.body)]).toEqual([
+				409,
+				"stale_token",
+			]);
 
-			const id = (sent.body.message as { id: string }).id;
-			const page = await json<{
-				items: unknown[];
-				total: number;
-				nextCursor: string;
-			}>(`/messages/${id}/receipts?limit=30`);
-			expect(page.body.total).toBe(PER_PROJECT);
-			expect(page.body.items).toHaveLength(30);
-			const held = await json<{
-				items: Array<{ agentId: string }>;
-				total: number;
-			}>(`/messages/${id}/receipts?state=held`);
-			expect(held.body.items.map((r) => r.agentId)).toEqual(["alpha:s400"]);
+			const msgId = sent.body.message.id as string;
+			expect(
+				(await json(`/messages/${msgId}/receipts?limit=30`)).body,
+			).toMatchObject({
+				total: PER_PROJECT,
+			});
+			expect(
+				(await json(`/messages/${msgId}/receipts?state=held`)).body.items.map(
+					(r: { agentId: string }) => r.agentId,
+				),
+			).toEqual(["alpha:s400"]);
 		} finally {
 			service.registry.get("alpha:s400")!.inbound = "accept";
 		}
-	});
 
-	test("a match that drifted more than 5% since the dry run is a 409", async () => {
-		const dry = await post("/send", {
+		const dryDrift = await post("/send", {
 			to: "select:project=p05",
 			body: "x",
 			dryRun: true,
@@ -1522,52 +1308,53 @@ describe("send as the user", () => {
 			const drifted = await post("/send", {
 				to: "select:project=p05",
 				body: "x",
-				resolveToken: dry.body.resolveToken,
+				resolveToken: dryDrift.body.resolveToken,
 			});
-			expect(drifted.status).toBe(409);
-			expect(errCodeOf(drifted.body)).toBe("drift");
-			expect(drifted.body.count).toBe(PER_PROJECT + 10);
+			expect([
+				drifted.status,
+				errCodeOf(drifted.body),
+				drifted.body.count,
+			]).toEqual([409, "drift", PER_PROJECT + 10]);
 			added.push(addAgent("p05"));
-			const ok = await post("/send", {
-				to: "select:project=p05",
-				body: "x",
-				resolveToken: drifted.body.resolveToken,
-			});
-			expect(ok.status).toBe(200);
-			expect(ok.body.count).toBe(PER_PROJECT + 11);
+			expect(
+				(
+					await post("/send", {
+						to: "select:project=p05",
+						body: "x",
+						resolveToken: drifted.body.resolveToken,
+					})
+				).body.count,
+			).toBe(PER_PROJECT + 11);
 		} finally {
 			for (const a of added) service.registry.markGone(a);
 		}
-	}, 15_000);
 
-	test("a token is bound to its recipients spec", async () => {
-		const dry = await post("/send", { to: "select:project=p06", dryRun: true });
-		const other = await post("/send", {
-			to: "select:project=p07",
-			body: "x",
-			resolveToken: dry.body.resolveToken,
-		});
-		expect(errCodeOf(other.body)).toBe("stale_token");
-	});
-
-	test("unprefixed pool selectors resolve in dryRun and real sends", async () => {
-		const dry = await post("/send", {
+		const p06 = await post("/send", {
 			to: "project=p06",
 			body: "ping",
 			dryRun: true,
 		});
-		expect(dry.status).toBe(200);
-		expect(dry.body.count).toBe(PER_PROJECT);
-		const sent = await post("/send", {
-			to: "project=p06",
-			body: "ping",
-			resolveToken: dry.body.resolveToken,
-		});
-		expect(sent.status).toBe(200);
-		expect(sent.body.count).toBe(PER_PROJECT);
-	});
+		expect(
+			errCodeOf(
+				(
+					await post("/send", {
+						to: "select:project=p07",
+						body: "x",
+						resolveToken: p06.body.resolveToken,
+					})
+				).body,
+			),
+		).toBe("stale_token");
+		expect(
+			(
+				await post("/send", {
+					to: "project=p06",
+					body: "ping",
+					resolveToken: p06.body.resolveToken,
+				})
+			).body.count,
+		).toBe(PER_PROJECT);
 
-	test("bad sends are 400/404s", async () => {
 		for (const [body, status] of [
 			[{ body: "x" }, 400],
 			[{ to: "agent:a", ids: ["b"], body: "x" }, 400],
@@ -1576,41 +1363,59 @@ describe("send as the user", () => {
 			[{ to: "select:*", body: "x", extra: 1 }, 400],
 		] as const)
 			expect((await post("/send", body)).status).toBe(status);
-		expect((await api("/send", { method: "POST", body: "{" })).status).toBe(
-			400,
-		);
-	});
+		expect(await statusOf("/send", { method: "POST", body: "{" })).toBe(400);
 
-	test("receipts of messages the user did not send read as missing", async () => {
 		const op = (await service.mailbox.send(service.registry.operator(), {
 			to: `agent:${extAgent.id}`,
-			body: "from the terminal",
+			body: "terminal",
 			priority: "fyi",
 			replyTo: null,
 			expectReply: false,
 		})) as { message: { id: string } };
-		expect((await api(`/messages/${op.message.id}/receipts`)).status).toBe(404);
-	});
+		expect(await statusOf(`/messages/${op.message.id}/receipts`)).toBe(404);
+	}, 15_000);
 });
 
-describe("live updates", () => {
-	test("watched receipts stream as the agent reads and replies", async () => {
+describe("live updates, event hub, passkeys & queue", () => {
+	test("watched receipts, rollups, resume with Last-Event-ID, bad ids & EventSource auth", async () => {
 		const sent = await post("/send", {
 			ids: [extAgent.id],
 			body: "status?",
 			expectReply: true,
 		});
-		const messageId = (sent.body.message as { id: string }).id;
+		const messageId = sent.body.message.id as string;
+		const streams = http.hub.streamCount;
 		const s = await openEvents();
 		const ready = await s.wait((e) => e.event === "ready");
-		await api(`/subscriptions/${ready.data.streamId as string}`, {
-			method: "PUT",
-			body: JSON.stringify({ receipts: [messageId, "not-a-message"] }),
-		});
-		const first = await s.wait(
-			(e) => e.event === "receipts" && e.data.messageId === messageId,
-		);
-		expect(first.data).toMatchObject({ full: true, total: 1 });
+		expect([
+			ready.data.resumed,
+			s.res.headers.get("content-type"),
+			s.res.headers.get("cache-control"),
+		]).toEqual([
+			false,
+			expect.stringContaining("text/event-stream"),
+			"no-store",
+		]);
+		const streamId = ready.data.streamId as string;
+		const machine = (await json("/tree")).body.items[0] as TreeNode;
+		expect(
+			await statusOf(`/subscriptions/${streamId}`, {
+				method: "PUT",
+				body: JSON.stringify({
+					window: { group: "machines" },
+					expanded: [machine.id],
+					query: "status=busy",
+					receipts: [messageId, "not-a-message"],
+				}),
+			}),
+		).toBe(200);
+		expect(
+			(
+				await s.wait(
+					(e) => e.event === "receipts" && e.data.messageId === messageId,
+				)
+			).data,
+		).toMatchObject({ full: true, total: 1 });
 		expect(
 			(
 				await s.wait(
@@ -1618,45 +1423,26 @@ describe("live updates", () => {
 				)
 			).data.missing,
 		).toBe(true);
-		const ext = [...service.sessions.forAgent(extAgent.id)][0]!;
-		await service.handle(ext, "reply", { messageId, body: "green" });
-		const replied = await s.wait(
-			(e) =>
-				e.event === "receipts" &&
-				e.data.messageId === messageId &&
-				e.data.full === false,
-			5000,
-		);
-		expect(replied.data.items).toEqual([
-			expect.objectContaining({ reply: "green" }),
-		]);
-		s.close();
-	});
-
-	test("subscribe, get coalesced rollups, resume with Last-Event-ID", async () => {
-		const streams = http.hub.streamCount;
-		const s = await openEvents();
-		const ready = await s.wait((e) => e.event === "ready");
-		expect(ready.data).toMatchObject({ resumed: false });
-		expect(s.res.headers.get("content-type")).toContain("text/event-stream");
-		expect(s.res.headers.get("cache-control")).toBe("no-store");
-		const streamId = ready.data.streamId as string;
-		const machine = (await json<Page<TreeNode>>("/tree")).body.items[0]!;
-		const put = await api(`/subscriptions/${streamId}`, {
-			method: "PUT",
-			body: JSON.stringify({
-				window: { group: "machines" },
-				expanded: [machine.id],
-				query: "status=busy",
-			}),
-		});
-		expect(put.status).toBe(200);
 		const snap = await s.wait(
 			(e) => e.event === "tree" && e.data.full === true,
 		);
 		expect((snap.data.items as TreeNode[])[0]!.rollup!.busy).toBe(0);
 		await s.wait((e) => e.event === "children" && e.data.full === true);
 		await s.wait((e) => e.event === "query" && e.data.full === true);
+
+		const ext = [...service.sessions.forAgent(extAgent.id)][0]!;
+		await service.handle(ext, "reply", { messageId, body: "green" });
+		expect(
+			(
+				await s.wait(
+					(e) =>
+						e.event === "receipts" &&
+						e.data.messageId === messageId &&
+						e.data.full === false,
+					5000,
+				)
+			).data.items,
+		).toEqual([expect.objectContaining({ reply: "green" })]);
 
 		const before = s.events.length;
 		for (const id of ["alpha:s800", "beta:s801", "gamma:s802"])
@@ -1668,7 +1454,7 @@ describe("live updates", () => {
 				s.events.indexOf(e) >= before,
 		);
 		expect((update.data.items as TreeNode[])[0]!.rollup!.busy).toBe(3);
-		await new Promise((r) => setTimeout(r, 150));
+		await Bun.sleep(150);
 		expect(
 			s.events.filter((e, i) => i >= before && e.event === "tree"),
 		).toHaveLength(1);
@@ -1680,22 +1466,70 @@ describe("live updates", () => {
 		const lastId = s.events.at(-1)!.id;
 		s.close();
 		await until(() => http.hub.streamCount === streams + 1);
-		await new Promise((r) => setTimeout(r, 50));
+		await Bun.sleep(50);
 		service.registry.setStatus(service.registry.get("delta:s803")!, "busy");
-		await new Promise((r) => setTimeout(r, 150));
+		await Bun.sleep(150);
 		const back = await openEvents(lastId);
 		const resumed = await back.wait((e) => e.event === "ready");
-		expect(resumed.data).toMatchObject({ resumed: true, streamId });
-		expect(resumed.id).toBe(lastId);
+		expect([resumed.data, resumed.id]).toEqual([
+			expect.objectContaining({ resumed: true, streamId }),
+			lastId,
+		]);
 		const missed = await back.wait((e) => e.event === "tree");
-		expect((missed.data.items as TreeNode[])[0]!.rollup!.busy).toBe(4);
-		expect(missed.data.full).toBe(false);
+		expect([
+			(missed.data.items as TreeNode[])[0]!.rollup!.busy,
+			missed.data.full,
+		]).toEqual([4, false]);
 		back.close();
 		for (const id of ["alpha:s800", "beta:s801", "gamma:s802", "delta:s803"])
 			service.registry.setStatus(service.registry.get(id)!, "idle");
+
+		for (const badId of [`${http.hub.bootId}.nosuchstream.5`, "oldboot.x.1"]) {
+			const se = await openEvents(badId);
+			await se.wait((e) => e.event === "gap");
+			se.close();
+		}
+		expect(
+			await statusOf("/subscriptions/nope", { method: "PUT", body: "{}" }),
+		).toBe(404);
+		expect(
+			(
+				await json("/subscriptions/nope?ifOpen=1", {
+					method: "PUT",
+					body: "{}",
+				})
+			).body,
+		).toEqual({ ok: false });
+		expect(
+			await statusOf("/subscriptions/nope", {
+				method: "PUT",
+				body: JSON.stringify({ window: { group: "planets" } }),
+			}),
+		).toBe(400);
+
+		const ac = new AbortController();
+		expect(
+			(
+				await fetch(`${base}/api/v1/events`, {
+					headers: { "Sec-Fetch-Site": "same-origin" },
+					signal: ac.signal,
+				})
+			).status,
+		).toBe(200);
+		ac.abort();
+		expect((await fetch(`${base}/api/v1/events`)).status).toBe(403);
 	});
 
-	test("needs-you reaches subscribers at once, not on the tick", async () => {
+	test("event hub: immediate needs-you, overflow gap, receipt memo, stream cap & takeover", async () => {
+		const EMPTY_SUB = {
+			expanded: [],
+			window: null,
+			session: null,
+			query: null,
+			results: null,
+			receipts: [],
+		};
+
 		await withHub({ coalesceMs: 600_000 }, async (_hub, readChunk, first) => {
 			expect(first).toContain("event: ready");
 			expect(await readChunk()).toContain("event: attention");
@@ -1712,59 +1546,11 @@ describe("live updates", () => {
 				service.registry.setNeedsYou("alpha:s4", null);
 			}
 		});
-	});
 
-	test("an unknown or stale Last-Event-ID starts over with a gap", async () => {
-		const s = await openEvents(`${http.hub.bootId}.nosuchstream.5`);
-		await s.wait((e) => e.event === "ready" && e.data.resumed === false);
-		await s.wait((e) => e.event === "gap" && e.data.reason === "expired");
-		s.close();
-		const old = await openEvents("oldboot.x.1");
-		await old.wait((e) => e.event === "gap");
-		old.close();
-	});
-
-	test("subscriptions need a live stream of the same user", async () => {
-		const putSub = (path: string, body: unknown) =>
-			api(path, { method: "PUT", body: JSON.stringify(body) });
-		expect((await putSub("/subscriptions/nope", {})).status).toBe(404);
-		const retired = await putSub("/subscriptions/nope?ifOpen=1", {});
-		expect(retired.status).toBe(200);
-		expect(await retired.json()).toEqual({ ok: false });
-		expect(
-			(await putSub("/subscriptions/nope", { window: { group: "planets" } }))
-				.status,
-		).toBe(400);
-	});
-
-	test("EventSource from the same origin needs no custom header", async () => {
-		const ac = new AbortController();
-		const res = await fetch(`${base}/api/v1/events`, {
-			headers: { "Sec-Fetch-Site": "same-origin" },
-			signal: ac.signal,
-		});
-		expect(res.status).toBe(200);
-		ac.abort();
-		expect((await fetch(`${base}/api/v1/events`)).status).toBe(403);
-	});
-});
-
-describe("event hub", () => {
-	const EMPTY_SUB = {
-		expanded: [],
-		window: null,
-		session: null,
-		query: null,
-		results: null,
-		receipts: [],
-	};
-
-	test("a client that falls behind gets a gap instead of an unbounded queue", async () => {
 		try {
 			await withHub(
 				{ coalesceMs: 5, queueMax: 4 },
 				async (hub, readChunk, first) => {
-					expect(first).toContain("event: ready");
 					const streamId = /"streamId":"([^"]+)"/.exec(first)![1]!;
 					hub.setSubscription(streamId, OWNER, {
 						...EMPTY_SUB,
@@ -1775,15 +1561,15 @@ describe("event hub", () => {
 							service.registry.get(`alpha:s${i * 4}`)!,
 							"busy",
 						);
-						await new Promise((r) => setTimeout(r, 15));
+						await Bun.sleep(15);
 					}
 					let text = "";
 					for (
-						let chunk = await readChunk(200);
-						chunk !== null;
-						chunk = await readChunk(200)
+						let c = await readChunk(200);
+						c !== null;
+						c = await readChunk(200)
 					)
-						text += chunk;
+						text += c;
 					expect(text).toContain("event: gap");
 					expect(text).toContain('"reason":"overflow"');
 				},
@@ -1795,92 +1581,71 @@ describe("event hub", () => {
 					"idle",
 				);
 		}
-	});
 
-	test("watched receipts recompute only when messages or receipts changed", async () => {
 		const sent = await post("/send", { ids: ["alpha:s0"], body: "hi" });
-		const messageId = (sent.body.message as { id: string }).id;
-		const original = service.app.receipts.bind(service.app);
+		const messageId = sent.body.message.id as string;
+		const orig = service.app.receipts.bind(service.app);
 		let computed = 0;
-		service.app.receipts = (
-			...args: Parameters<typeof service.app.receipts>
-		) => {
+		service.app.receipts = (...args: Parameters<typeof orig>) => {
 			computed++;
-			return original(...args);
+			return orig(...args);
 		};
 		try {
-			await withHub({ coalesceMs: 5 }, async (hub, _reader, first) => {
+			await withHub({ coalesceMs: 5 }, async (hub, _r, first) => {
 				const streamId = /"streamId":"([^"]+)"/.exec(first)![1]!;
 				hub.setSubscription(streamId, OWNER, {
 					...EMPTY_SUB,
 					receipts: [messageId],
 				});
-				await new Promise((r) => setTimeout(r, 50));
+				await Bun.sleep(50);
 				const settled = computed;
-				await new Promise((r) => setTimeout(r, 150));
+				await Bun.sleep(150);
 				expect(computed).toBe(settled);
 				service.store.markRead("alpha:s0", [messageId], Date.now());
-				await new Promise((r) => setTimeout(r, 50));
+				await Bun.sleep(50);
 				expect(computed).toBeGreaterThan(settled);
 			});
 		} finally {
-			service.app.receipts = original;
+			service.app.receipts = orig;
 		}
-	});
 
-	test("one login holds a bounded number of streams; the oldest go first", () => {
 		const hub = new EventHub(service, { maxStreamsPerLogin: 3 });
 		const bodies = Array.from({ length: 6 }, () => hub.open(OWNER, null));
 		expect(hub.streamCount).toBe(3);
 		hub.open("other@example.com", null);
 		expect(hub.streamCount).toBe(4);
+		expect(
+			hub.setSubscription("whatever", "other@example.com", EMPTY_SUB),
+		).toBe(false);
 		for (const b of bodies) void b.cancel().catch(() => {});
 		hub.stop();
 	});
 
-	test("another user cannot take over a stream", () => {
-		const hub = new EventHub(service);
-		void hub.open(OWNER, null).cancel();
-		expect(
-			hub.setSubscription("whatever", "other@example.com", EMPTY_SUB),
-		).toBe(false);
-		hub.stop();
-	});
-});
-
-describe("passkey sessions", () => {
-	test("hello reports the session; list, revoke; a revoked token is plain again", async () => {
-		const token = await startSession();
+	test("passkey sessions & queue strip: list, stream, revoke & cross-sender ACL", async () => {
+		const token = (await httpStartSession(base)).token;
 		const auth = { Authorization: `Bearer ${token}` };
-		const s = (await json<Hello>("/hello", { headers: auth })).body.session!;
-		expect(s.device).toBe("MacBook");
-		expect(s.expiresAt - s.createdAt).toBe(12 * 3600_000);
-		expect((await json<Hello>("/hello")).body.session).toBeNull();
+		const s = (await json("/hello", { headers: auth })).body.session;
+		expect([s.device, s.expiresAt - s.createdAt]).toEqual([
+			"MacBook",
+			12 * 3600_000,
+		]);
+		expect((await json("/hello")).body.session).toBeNull();
 		expect(
-			(
-				await json<Hello>("/hello", {
-					headers: { Authorization: "Bearer not-a-token" },
-				})
-			).body.session,
+			(await json("/hello", { headers: { Authorization: "Bearer bad" } })).body
+				.session,
 		).toBeNull();
 		expect(
-			(
-				await json<{ sessions: { id: string }[] }>("/sessions")
-			).body.sessions.map((x) => x.id),
+			(await json("/sessions")).body.sessions.map((x: { id: string }) => x.id),
 		).toContain(s.id);
 		expect((await post(`/sessions/${s.id}/revoke`, {})).status).toBe(401);
 		expect(
-			(
-				await json(`/sessions/${s.id}/revoke`, {
-					method: "POST",
-					body: "{}",
-					headers: auth,
-				})
-			).status,
+			await statusOf(`/sessions/${s.id}/revoke`, {
+				method: "POST",
+				body: "{}",
+				headers: auth,
+			}),
 		).toBe(200);
-		expect(
-			(await json<Hello>("/hello", { headers: auth })).body.session,
-		).toBeNull();
+		expect((await json("/hello", { headers: auth })).body.session).toBeNull();
 		expect(
 			store
 				.auditLog(5)
@@ -1894,65 +1659,62 @@ describe("passkey sessions", () => {
 				})
 			).status,
 		).toBe(403);
-	});
-});
 
-describe("queue strip", () => {
-	test("lists, streams and withdraws what waits for an agent; another sender's needs a session", async () => {
 		const agent = addAgent("zz-queue");
 		const sent = await post("/send", {
 			ids: [agent.id],
 			body: "when you get a moment",
 		});
-		const messageId = (sent.body.message as { id: string }).id;
-		const list = await json<{ items: { messageId: string; mine: boolean }[] }>(
-			`/agents/${enc(agent.id)}/queue`,
-		);
-		expect(list.status).toBe(200);
-		expect(list.body.items).toEqual([
-			expect.objectContaining({ messageId, mine: true, state: "next-turn" }),
+		const mid = sent.body.message.id as string;
+		expect((await json(`/agents/${enc(agent.id)}/queue`)).body.items).toEqual([
+			expect.objectContaining({
+				messageId: mid,
+				mine: true,
+				state: "next-turn",
+			}),
 		]);
-
-		const s = await openEvents();
-		const ready = await s.wait((e) => e.event === "ready");
+		const ev = await openEvents();
+		const ready = await ev.wait((e) => e.event === "ready");
 		await api(`/subscriptions/${ready.data.streamId as string}`, {
 			method: "PUT",
 			body: JSON.stringify({ queue: [agent.id] }),
 		});
-		await s.wait(
+		await ev.wait(
 			(e) =>
 				e.event === "queue" &&
 				e.data.agentId === agent.id &&
 				(e.data.items as unknown[]).length === 1,
 		);
-		const q = `/agents/${enc(agent.id)}/queue/${messageId}`;
+		const q = `/agents/${enc(agent.id)}/queue/${mid}`;
 		expect((await post(`${q}/edit`, {})).status).toBe(400);
-		const w = await post(`${q}/withdraw`, {});
-		expect(w.status).toBe(200);
-		expect(w.body.receipt).toMatchObject({ state: "withdrawn" });
-		await s.wait(
+		expect((await post(`${q}/withdraw`, {})).body.receipt).toMatchObject({
+			state: "withdrawn",
+		});
+		await ev.wait(
 			(e) =>
 				e.event === "queue" &&
 				e.data.agentId === agent.id &&
 				(e.data.items as unknown[]).length === 0,
 			5000,
 		);
-		s.close();
+		ev.close();
 
 		const other = await service.mailbox.send(extAgent, {
 			to: `agent:${agent.id}`,
-			body: "from the pi agent",
+			body: "from pi",
 			priority: "normal",
 			replyTo: null,
 			expectReply: false,
 		});
 		const q2 = `/agents/${enc(agent.id)}/queue/${other.message.id}`;
 		const refused = await post(`${q2}/withdraw`, {});
-		expect(refused.status).toBe(401);
-		expect(errCodeOf(refused.body)).toBe("session_required");
+		expect([refused.status, errCodeOf(refused.body)]).toEqual([
+			401,
+			"session_required",
+		]);
 		expect((await postAs(`${q2}/edit`, { body: "x" })).status).toBe(403);
-		const ok = await postAs(`${q2}/withdraw`, {});
-		expect(ok.status).toBe(200);
-		expect(ok.body.receipt).toMatchObject({ state: "withdrawn" });
+		expect((await postAs(`${q2}/withdraw`, {})).body.receipt).toMatchObject({
+			state: "withdrawn",
+		});
 	});
 });

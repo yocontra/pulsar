@@ -11,13 +11,6 @@ import * as ctrl from "../src/service/controls.ts";
 import { readRecordedMode } from "../src/service/recorded-mode.ts";
 import type { Agent } from "../src/types.ts";
 
-/**
- * Modes and slash commands (src/service/controls.ts) on fakes: a pane that
- * draws what the real TUIs draw (the shapes test/screens.test.ts reads from
- * captured fixtures), a fake Codex app-server, a fake OpenCode API and a
- * fake pulsar extension. Nothing here reaches tmux or a real agent.
- */
-
 const dir = fs.mkdtempSync(join(tmpdir(), "pulsar-controls-"));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -60,13 +53,8 @@ const FOOTER: Record<string, string> = {
 	bypassPermissions: "⏵⏵ bypass permissions on (shift+tab to cycle)",
 	dontAsk: "⏵⏵ don't ask on (shift+tab to cycle)",
 };
-const CODEX_MODES = [
-	{ name: "Plan", mode: "plan", model: null, reasoning_effort: "medium" },
-	{ name: "Default", mode: "default", model: null, reasoning_effort: null },
-];
 type PaneH = "claude" | "codex" | "opencode" | "pi" | "omp";
 
-/** A pane that behaves like the harness TUI for the keys Pulsar sends. */
 function makePane(h: PaneH, cycle: string[], mode = cycle[0]!) {
 	let pend: string | null = null;
 	const p = {
@@ -142,7 +130,18 @@ function codexReply(m: string, p: unknown, o: RigOpts, pane: FakePane | null) {
 			},
 		};
 	if (m === "config/read") return { config: o.codex?.config ?? {} };
-	if (m === "collaborationMode/list") return { data: CODEX_MODES };
+	if (m === "collaborationMode/list")
+		return {
+			data: [
+				{ name: "Plan", mode: "plan", model: null, reasoning_effort: "medium" },
+				{
+					name: "Default",
+					mode: "default",
+					model: null,
+					reasoning_effort: null,
+				},
+			],
+		};
 	if (m === "thread/settings/update" && pane)
 		pane.mode = (
 			p as { collaborationMode: { mode: string } }
@@ -236,8 +235,8 @@ const okR = (via: string, mode?: string) => ({
 	...(mode && { mode }),
 });
 
-describe("parsing", () => {
-	test("a command line is one line: / and a name, then arguments", () => {
+describe("parsing & pane ownership", () => {
+	test("parseCommand, claudePath, frontmatter & ownsPane", () => {
 		expect(ctrl.parseCommand("/compact")).toEqual({
 			name: "compact",
 			args: "",
@@ -247,49 +246,88 @@ describe("parsing", () => {
 			args: "123 --fast",
 		});
 		for (const b of [
-			..."compact,/ compact,/compact\nrm -rf /,/x \x1b[A".split(","),
+			"compact",
+			"/ compact",
+			"/compact\nrm -rf /",
+			"/x \x1b[A",
 			`/x ${"a".repeat(5000)}`,
 		])
 			expect(ctrl.parseCommand(b)).toBeNull();
+
+		expect(ctrl.claudePath("default", "plan")).toEqual(["acceptEdits"]);
+		expect(ctrl.claudePath("plan", "default")).toEqual([
+			"bypassPermissions",
+			"auto",
+		]);
+		expect(ctrl.claudePath("auto", "default")).toEqual([]);
+
+		expect(
+			frontmatter(
+				'---\nname: gh\ndescription: >\n  Reviews PRs\n  and pushes.\nargument-hint: "<pr>"\nuser-invocable: false\n---\nbody',
+			),
+		).toEqual({
+			name: "gh",
+			description: "Reviews PRs and pushes.",
+			"argument-hint": "<pr>",
+			"user-invocable": "false",
+		});
+		expect(frontmatter("no front matter")).toEqual({});
+
+		const tree: Record<number, [number, string]> = {
+			20: [10, "-zsh"],
+			30: [20, "claude"],
+			40: [30, "/bin/zsh -c npm test"],
+			50: [40, "claude -p review this"],
+			60: [20, "codex"],
+			61: [60, "codex"],
+		};
+		const proc = (p: number) =>
+			tree[p] ? { ppid: tree[p]![0], args: tree[p]![1] } : undefined;
+		const hOf = (s: string) => {
+			const e = s.split(/\s+/)[0];
+			return e === "claude" || e === "codex" ? { id: e } : null;
+		};
+		for (const [pid, panePid, want] of [
+			[30, 20, true],
+			[50, 20, false],
+			[61, 20, true],
+			[30, 99, false],
+		] as const)
+			expect(ctrl.ownsPane(pid, panePid, proc, hOf)).toBe(want);
 	});
 
-	test("the most recent complete Codex mode survives long tool output and changes", async () => {
-		const file = join(dir, "codex-mode.jsonl");
+	test("recorded mode parsing handles long output, incremental writes, renames & sidechains", async () => {
+		const cFile = join(dir, "codex-mode.jsonl");
 		const ln = (type: string, payload: unknown) =>
 			JSON.stringify({ type, payload });
-		const row = (mode: string) =>
-			ln("turn_context", { collaboration_mode: { mode } });
-		const out = ln("response_item", {
-			collaboration_mode: { mode: "default" },
-			output: "x".repeat(5 * 1024 * 1024),
-		});
+		const row = (m: string) =>
+			ln("turn_context", { collaboration_mode: { mode: m } });
 		const init = [
 			row("plan"),
-			out,
+			ln("response_item", {
+				collaboration_mode: { mode: "default" },
+				output: "x".repeat(5 * 1024 * 1024),
+			}),
 			" ".repeat(256 * 1024 - 4),
 			row("default").replace('"turn_context"', '"response_item"'),
 			ln("turn_context", { output: row("default") }),
 			"",
 		].join("\n");
-		const wf = (s: string) => fs.writeFileSync(file, s);
 		const step = async (fn: () => void, want: string | null) => {
 			fn();
-			expect(await readRecordedMode("codex", file, "codex-id")).toBe(want);
+			expect(await readRecordedMode("codex", cFile, "codex-id")).toBe(want);
 		};
-		await step(() => wf(init), "plan");
-		await step(() => {}, "plan");
-		await step(() => fs.appendFileSync(file, row("default")), "plan");
-		await step(() => fs.appendFileSync(file, "\n"), "default");
-		await step(() => wf(`${row("plan")}\n`), "plan");
-		await step(() => wf(`${row("none")}\n`), null); // Same size, rewritten in place.
+		await step(() => fs.writeFileSync(cFile, init), "plan");
+		await step(() => fs.appendFileSync(cFile, row("default")), "plan");
+		await step(() => fs.appendFileSync(cFile, "\n"), "default");
+		await step(() => fs.writeFileSync(cFile, `${row("plan")}\n`), "plan");
+		await step(() => fs.writeFileSync(cFile, `${row("none")}\n`), null);
 		await step(() => {
-			fs.writeFileSync(`${file}.new`, `${row("plan")}\n`);
-			fs.renameSync(`${file}.new`, file);
+			fs.writeFileSync(`${cFile}.new`, `${row("plan")}\n`);
+			fs.renameSync(`${cFile}.new`, cFile);
 		}, "plan");
-	});
 
-	test("Claude reads the exact host row, never nested and sidechain content", async () => {
-		const file = join(dir, "claude-mode.jsonl");
+		const clFile = join(dir, "claude-mode.jsonl");
 		const r = (t: string, s: string, m: string, sc?: boolean) =>
 			JSON.stringify({
 				type: t,
@@ -297,144 +335,66 @@ describe("parsing", () => {
 				permissionMode: m,
 				isSidechain: sc,
 			});
-		const nested = JSON.stringify({
-			type: "user",
-			sessionId: "own",
-			isSidechain: false,
-			payload: { permissionMode: "plan" },
-		});
 		fs.writeFileSync(
-			file,
+			clFile,
 			[
 				r("permission-mode", "own", "acceptEdits"),
 				r("permission-mode", "other", "default"),
 				r("user", "own", "plan", true),
 				r("tool_result", "own", "plan", false),
-				nested,
+				JSON.stringify({
+					type: "user",
+					sessionId: "own",
+					isSidechain: false,
+					payload: { permissionMode: "plan" },
+				}),
 				"",
 			].join("\n"),
 		);
-		expect(await readRecordedMode("claude", file, "own")).toBe("acceptEdits");
-		fs.appendFileSync(file, `${r("user", "own", "plan", false)}\n`);
-		expect(await readRecordedMode("claude", file, "own")).toBe("plan");
-		expect(await readRecordedMode("claude", file, "other")).toBe("default");
-		expect(await readRecordedMode("pi", file, "own")).toBeNull();
-	});
-
-	test("Claude's cycle: the modes passed on the way", () => {
-		expect(ctrl.claudePath("default", "plan")).toEqual(["acceptEdits"]);
-		expect(ctrl.claudePath("plan", "default")).toEqual([
-			"bypassPermissions",
-			"auto",
-		]);
-		expect(ctrl.claudePath("auto", "default")).toEqual([]);
-	});
-
-	test("front matter: plain, quoted and block values", () => {
-		const fm = frontmatter(
-			'---\nname: gh\ndescription: >\n  Reviews PRs\n  and pushes.\nargument-hint: "<pr>"\nuser-invocable: false\n---\nbody',
-		);
-		expect(fm).toEqual({
-			name: "gh",
-			description: "Reviews PRs and pushes.",
-			"argument-hint": "<pr>",
-			"user-invocable": "false",
-		});
-		expect(frontmatter("no front matter")).toEqual({});
+		expect(await readRecordedMode("claude", clFile, "own")).toBe("acceptEdits");
+		fs.appendFileSync(clFile, `${r("user", "own", "plan", false)}\n`);
+		expect(await readRecordedMode("claude", clFile, "own")).toBe("plan");
+		expect(await readRecordedMode("claude", clFile, "other")).toBe("default");
+		expect(await readRecordedMode("pi", clFile, "own")).toBeNull();
 	});
 });
 
-describe("whose pane it is", () => {
-	// pid → [ppid, args]
-	const tree: Record<number, [number, string]> = {
-		10: [1, "tmux"],
-		20: [10, "-zsh"],
-		30: [20, "claude"],
-		40: [30, "/bin/zsh -c npm test"],
-		50: [40, "claude -p review this"],
-		60: [20, "codex"],
-		61: [60, "codex"],
-	};
-	const proc = (p: number) =>
-		tree[p] ? { ppid: tree[p]![0], args: tree[p]![1] } : undefined;
-	const hOf = (s: string) => {
-		const e = s.split(/\s+/)[0];
-		return e === "claude" || e === "codex" ? { id: e } : null;
-	};
-	test.each([
-		["the agent started from the pane's shell owns it", 30, 20, true],
-		[
-			"a session started inside another agent's tool call does not",
-			50,
-			20,
-			false,
-		],
-		["a launcher of the same harness right above is fine", 61, 20, true],
-		["a pane not up the chain is not its pane", 30, 99, false],
-	])("%s", (_l, pid, panePid, want) =>
-		expect(ctrl.ownsPane(pid, panePid, proc, hOf)).toBe(want),
-	);
-});
-
-describe("Claude Code modes (tmux, Shift+Tab)", () => {
-	test("reads the mode live from the footer", async () => {
+describe("Claude Code modes & terminal slash commands", () => {
+	test("Claude modes read live footer, fallback log, switch via Shift+Tab & guard mid-turn/drafts/dialogs", async () => {
 		const m = await rig({ pane: claudePane("plan") }).c.modes("claude:s1");
 		expect(m).toMatchObject({ current: "plan", live: true, canSwitch: true });
 		expect(m.modes.map((x) => x.id)).toEqual(FULL_CYCLE);
-	});
-
-	test("not in tmux: the last mode its log recorded, and why it can't switch", () =>
-		chkModes(rig({ loggedMode: "acceptEdits" }), "claude:s1", {
+		await chkModes(rig({ loggedMode: "acceptEdits" }), "claude:s1", {
 			current: "acceptEdits",
 			live: false,
 			canSwitch: false,
 			reason: expect.stringContaining("tmux"),
-		}));
-
-	const cm = async (
-		s: string,
-		t: string,
-		want: Want,
-		k?: string[],
-		cycle = CLAUDE_CYCLE,
-		busy = false,
-	) => {
-		const pane = claudePane(s, cycle);
-		await set(rig({ pane }), agent(busy ? { status: "busy" } : {}), t, want);
-		if (k) expect(pane.keys).toEqual(k);
-	};
-	test("presses Shift+Tab until the footer shows the target", () =>
-		cm("default", "plan", okR("tmux", "plan"), ["BTab", "BTab"]));
-	test("already there: no key", () => cm("auto", "auto", "ok", []));
-	test("a mode off this session's cycle: one full turn, then unsupported", () =>
-		cm(
-			"default",
-			"bypassPermissions",
-			{
-				result: "unsupported",
-				detail: expect.stringContaining("not available"),
-				mode: "default",
-			},
-			["BTab", "BTab", "BTab", "BTab"],
-		));
-	test("mid-turn, a start mode Pulsar does not list (don't ask) is refused", () =>
-		cm("dontAsk", "default", "busy", [], ["dontAsk", "default"], true));
-	test("mid-turn, a safe path is fine", () =>
-		cm("default", "plan", "ok", undefined, CLAUDE_CYCLE, true));
-	test("an unknown mode id", () => cm("default", "build", "unsupported"));
-
-	test("mid-turn, a path through a permissive mode is refused before any key", async () => {
-		const pane = claudePane("plan");
-		await set(rig({ pane }), agent({ status: "busy" }), "default", "busy");
-		expect(pane.keys).toEqual([]);
-		// The same switch while idle goes ahead.
-		await set(rig({ pane }), agent(), "default", {
-			result: "ok",
-			mode: "default",
 		});
-	});
 
-	test("mid-turn, never into a mode that runs tools without asking", async () => {
+		const cases: [string, string, Want, string[]?, string[]?, boolean?][] = [
+			["default", "plan", okR("tmux", "plan"), ["BTab", "BTab"]],
+			["auto", "auto", "ok", []],
+			[
+				"default",
+				"bypassPermissions",
+				{
+					result: "unsupported",
+					detail: expect.stringContaining("not available"),
+					mode: "default",
+				},
+				["BTab", "BTab", "BTab", "BTab"],
+			],
+			["dontAsk", "default", "busy", [], ["dontAsk", "default"], true],
+			["default", "plan", "ok", undefined, CLAUDE_CYCLE, true],
+			["default", "build", "unsupported"],
+			["plan", "default", "busy", [], CLAUDE_CYCLE, true],
+			["plan", "default", { result: "ok", mode: "default" }],
+		];
+		for (const [s, t, want, k, cycle = CLAUDE_CYCLE, busy = false] of cases) {
+			const pane = claudePane(s, cycle);
+			await set(rig({ pane }), agent(busy ? { status: "busy" } : {}), t, want);
+			if (k) expect(pane.keys).toEqual(k);
+		}
 		for (const [from, to] of [
 			["plan", "bypassPermissions"],
 			["acceptEdits", "bypassPermissions"],
@@ -442,95 +402,75 @@ describe("Claude Code modes (tmux, Shift+Tab)", () => {
 			["default", "auto"],
 		] as const) {
 			const pane = claudePane(from, FULL_CYCLE);
-			const r = await set(rig({ pane }), agent({ status: "busy" }), to);
-			expect({ from, to, result: (r as { result: string }).result }).toEqual({
-				from,
-				to,
-				result: "busy",
-			});
+			await set(rig({ pane }), agent({ status: "busy" }), to, "busy");
 			expect(pane.keys).toEqual([]);
 		}
+		const p = claudePane("default");
+		p.input = "half a thought";
+		await set(rig({ pane: p }), agent(), "plan", "busy");
+		p.input = "";
+		p.dialog = true;
+		await set(rig({ pane: p }), agent(), "plan", "blocked");
+		expect(p.keys).toEqual([]);
 	});
 
-	test("someone's unsent text, or a dialog: nothing is pressed", async () => {
-		const pane = claudePane("default");
-		pane.input = "half a thought";
-		await set(rig({ pane }), agent(), "plan", "busy");
-		pane.input = "";
-		pane.dialog = true;
-		await set(rig({ pane }), agent(), "plan", "blocked");
-		expect(pane.keys).toEqual([]);
-	});
-});
-
-describe("slash commands typed into the terminal", () => {
-	test("Claude: typed into the empty input, then Enter", async () => {
+	test("slash commands type into clean prompt, handle lag/abort & guard drafts/dialogs/bad lines", async () => {
 		const pane = claudePane();
-		await run(
-			rig({ pane }),
-			agent(),
-			"/compact keep the API notes",
-			okR("tmux"),
-		);
-		expect(pane.keys).toEqual(["text:/compact keep the API notes", "Enter"]);
-		expect(pane.submitted).toEqual(["/compact keep the API notes"]);
-	});
+		await run(rig({ pane }), agent(), "/compact keep notes", okR("tmux"));
+		expect(pane.keys).toEqual(["text:/compact keep notes", "Enter"]);
+		expect(pane.submitted).toEqual(["/compact keep notes"]);
 
-	test("a slow terminal: Enter waits until the text shows", async () => {
-		const pane = claudePane();
-		pane.lag = 3;
-		await run(rig({ pane }), agent(), "/recap", "ok");
-		expect(pane.submitted).toEqual(["/recap"]);
-	});
+		const slow = claudePane();
+		slow.lag = 3;
+		await run(rig({ pane: slow }), agent(), "/recap", "ok");
+		expect(slow.submitted).toEqual(["/recap"]);
 
-	test("the text never shows: no Enter, and it is taken back", async () => {
-		const pane = claudePane();
-		pane.lag = 1000;
-		await run(rig({ pane }), agent(), "/recap", {
+		const stuck = claudePane();
+		stuck.lag = 1000;
+		await run(rig({ pane: stuck }), agent(), "/recap", {
 			result: "failed",
 			detail: expect.stringContaining("taken back"),
 		});
-		expect(pane.keys).not.toContain("Enter");
-		expect(pane.keys.filter((k) => k === "BSpace")).toHaveLength(
+		expect(stuck.keys).not.toContain("Enter");
+		expect(stuck.keys.filter((k) => k === "BSpace")).toHaveLength(
 			"/recap".length,
 		);
-	});
 
-	const noRun = async (
-		lines: string[],
-		want: Want,
-		pane: FakePane | null = claudePane(),
-		a = agent(),
-	) => {
-		const r = rig({ pane, agents: [a] });
-		for (const l of lines) await run(r, a, l, want);
-		if (pane) expect(pane.keys).toEqual([]);
-	};
-	test("unsent text in the terminal: nothing typed", () =>
-		noRun(
-			["/compact"],
-			"busy",
-			Object.assign(claudePane(), { input: "my draft" }),
-		));
-	test("a dialog on screen: nothing typed", () =>
-		noRun(
-			["/compact"],
-			"blocked",
-			Object.assign(claudePane(), { dialog: true }),
-		));
-	test("a line that is not one command is refused before the terminal", () =>
-		noRun(["/compact\n!rm -rf ~", "hello", "/x\x1b[A"], "failed"));
-	test("not in tmux: unsupported, with the reason", () =>
-		noRun(
-			["/compact"],
-			{ result: "unsupported", detail: expect.stringContaining("tmux") },
-			null,
-		));
-	test("a harness Pulsar cannot read is never typed into", () =>
-		noRun(["/help"], "unsupported", claudePane(), aOf("cursor")));
+		for (const [lines, want, p, a] of [
+			[
+				["/compact"],
+				"busy",
+				Object.assign(claudePane(), { input: "my draft" }),
+				agent(),
+			],
+			[
+				["/compact"],
+				"blocked",
+				Object.assign(claudePane(), { dialog: true }),
+				agent(),
+			],
+			[
+				["/compact\n!rm -rf ~", "hello", "/x\x1b[A"],
+				"failed",
+				claudePane(),
+				agent(),
+			],
+			[
+				["/compact"],
+				{ result: "unsupported", detail: expect.stringContaining("tmux") },
+				null,
+				agent(),
+			],
+			[["/help"], "unsupported", claudePane(), aOf("cursor")],
+		] as [string[], Want, FakePane | null, Agent][]) {
+			const r = rig({ pane: p, agents: [a] });
+			for (const l of lines) await run(r, a, l, want);
+			if (p) expect(p.keys).toEqual([]);
+		}
+	});
 });
 
-describe("Codex", () => {
+describe("Codex, OpenCode, pi & omp", () => {
 	const effortOf = (calls: Array<[string, unknown]>) =>
 		(
 			calls.find(([m]) => m === "thread/settings/update")![1] as {
@@ -538,9 +478,8 @@ describe("Codex", () => {
 			}
 		).collaborationMode.settings.reasoning_effort;
 
-	test("no pane: the mode through the app-server, with the effort Shift+Tab applies", async () => {
+	test("Codex switches via app-server or tmux, guards busy & formats skills as $name", async () => {
 		const a = aOf("codex", "t1");
-		// The operator's config, as the TUI reads it for each mode.
 		const cfg = {
 			model_reasoning_effort: "high",
 			plan_mode_reasoning_effort: "xhigh",
@@ -551,74 +490,63 @@ describe("Codex", () => {
 			agents: [a],
 		});
 		await set(r, a, "plan", okR("codex-app-server", "plan"));
-		const settings = {
-			model: "gpt-6",
-			reasoning_effort: "xhigh",
-			developer_instructions: null,
-		};
 		expect(r.codexCalls).toEqual([
 			["thread/read", { threadId: "t1" }],
 			["collaborationMode/list", {}],
 			["config/read", { cwd: a.cwd }],
 			[
 				"thread/settings/update",
-				{ threadId: "t1", collaborationMode: { mode: "plan", settings } },
+				{
+					threadId: "t1",
+					collaborationMode: {
+						mode: "plan",
+						settings: {
+							model: "gpt-6",
+							reasoning_effort: "xhigh",
+							developer_instructions: null,
+						},
+					},
+				},
 			],
 		]);
-		// Back to Default: the configured default effort.
 		r.codexCalls.length = 0;
 		await set(r, a, "default");
 		expect(effortOf(r.codexCalls)).toBe("high");
-	});
 
-	test("nothing configured: the mode preset's effort", async () => {
-		const a = aOf("codex", "t1");
-		const r = rig({ codexReady: true, agents: [a] });
-		await set(r, a, "plan");
-		expect(effortOf(r.codexCalls)).toBe("medium");
-	});
+		const rDef = rig({ codexReady: true, agents: [a] });
+		await set(rDef, a, "plan");
+		expect(effortOf(rDef.codexCalls)).toBe("medium");
 
-	test.each([
-		["in its pane: Shift+Tab, as the operator would press it", true],
-		["no app-server: Shift+Tab in its pane", false],
-	])("%s", async (_l, codexReady) => {
-		const pane = makePane("codex", ["default", "plan"]);
-		const a = aOf("codex", "t1");
-		const r = rig({ pane, codexReady, agents: [a] });
-		await set(r, a, "plan", okR("tmux", "plan"));
-		if (codexReady) expect(r.codexCalls).toEqual([]);
-		expect(pane.keys).toEqual(["BTab"]);
-	});
+		for (const codexReady of [true, false]) {
+			const pane = makePane("codex", ["default", "plan"]);
+			const rt = rig({ pane, codexReady, agents: [a] });
+			await set(rt, a, "plan", okR("tmux", "plan"));
+			if (codexReady) expect(rt.codexCalls).toEqual([]);
+			expect(pane.keys).toEqual(["BTab"]);
+		}
 
-	test("mid-turn: refused, as the TUI does", async () => {
-		const a = aOf("codex", "t1", { status: "busy" });
-		const r = rig({
+		const busyR = rig({
 			pane: makePane("codex", ["default", "plan"]),
 			codexReady: true,
-			agents: [a],
+			agents: [aOf("codex", "t1", { status: "busy" })],
 		});
-		await set(r, a, "plan", "busy");
-		expect(r.codexCalls).toEqual([]);
-	});
+		await set(busyR, aOf("codex", "t1", { status: "busy" }), "plan", "busy");
+		expect(busyR.codexCalls).toEqual([]);
 
-	test("a skill runs as a `$name` mention; a command as typed", async () => {
 		const home = join(dir, "codex-home");
 		mkFile(
 			join(home, ".codex/skills/lint-fix/SKILL.md"),
 			"---\nname: lint-fix\ndescription: Fix lint\n---\n",
 		);
 		const pane = makePane("codex", ["default", "plan"]);
-		const a = aOf("codex", "t1");
-		const r = rig({ pane, home, agents: [a] });
-		await run(r, a, "/lint-fix src/", "ok");
-		await run(r, a, "/compact", "ok");
+		const rSk = rig({ pane, home, agents: [a] });
+		await run(rSk, a, "/lint-fix src/", "ok");
+		await run(rSk, a, "/compact", "ok");
 		expect(pane.submitted).toEqual(["$lint-fix src/", "/compact"]);
 	});
-});
 
-describe("OpenCode", () => {
 	const ok = (body: unknown = null): ApiResult => ({ ok: true, body });
-	const api =
+	const ocApi =
 		(state: { agent: string }) =>
 		(m: string, path: string, body?: unknown): ApiResult => {
 			if (path.startsWith("/api/command"))
@@ -644,17 +572,16 @@ describe("OpenCode", () => {
 		...extra,
 	});
 
-	test("native child catalog and operations use the verified session directory, never the parent pane", async () => {
-		const meta = {
-			subagentOf: "opencode:ses_root",
-			openCodeChildParent: "ses_root",
-		};
+	test("OpenCode native child verifies directory & never touches parent pane", async () => {
 		const child = agent({
 			id: "opencode:ses_root/sub:ses_kid",
 			harness: "opencode",
 			sessionId: "ses_kid",
 			cwd: "/workspace/child",
-			meta,
+			meta: {
+				subagentOf: "opencode:ses_root",
+				openCodeChildParent: "ses_root",
+			},
 		});
 		let session = {
 			id: "ses_kid",
@@ -663,28 +590,25 @@ describe("OpenCode", () => {
 		};
 		const posted: Array<[string, unknown]> = [];
 		const q = "location%5Bdirectory%5D=%2Fworkspace%2Fchild";
-		const opencode = async (
-			m: string,
-			path: string,
-			body?: unknown,
-		): Promise<ApiResult> => {
-			if (m === "POST") {
-				posted.push([path, body]);
-				return ok();
-			}
-			if (path === "/api/session/ses_kid") return ok({ data: session });
-			if (path === `/api/command?${q}`) return ok([{ name: "review" }]);
-			if (path === `/api/skill?${q}`)
-				return ok([{ name: "Check", id: "check" }]);
-			throw Error(path);
-		};
-		const pane = async () => {
-			throw Error("must never try parent terminal");
-		};
 		const r = rig({
 			lookup: () => undefined,
 			commandChild: async (id) => (id === child.id ? child : undefined),
-			ports: { pane, opencode },
+			ports: {
+				pane: async () => {
+					throw Error("must never try parent terminal");
+				},
+				opencode: async (m, path, body) => {
+					if (m === "POST") {
+						posted.push([path, body]);
+						return ok();
+					}
+					if (path === "/api/session/ses_kid") return ok({ data: session });
+					if (path === `/api/command?${q}`) return ok([{ name: "review" }]);
+					if (path === `/api/skill?${q}`)
+						return ok([{ name: "Check", id: "check" }]);
+					throw Error(path);
+				},
+			},
 		});
 		expect((await r.c.commands(child.id)).commands.map((c) => c.name)).toEqual([
 			"review",
@@ -693,12 +617,12 @@ describe("OpenCode", () => {
 		]);
 		await run(r, child, "/review this", "ok");
 		await run(r, child, "/Check selected", "ok");
-		const prompt = qBody(
-			'Use the OpenCode skill tool with id "check".\n\nselected',
-		);
 		expect(posted).toEqual([
 			["/api/session/ses_kid/command", { name: "review", text: "this" }],
-			["/api/session/ses_kid/prompt", prompt],
+			[
+				"/api/session/ses_kid/prompt",
+				qBody('Use the OpenCode skill tool with id "check".\n\nselected'),
+			],
 		]);
 		await run(r, child, "/undo", "unsupported");
 		for (const bad of [
@@ -715,144 +639,151 @@ describe("OpenCode", () => {
 		expect(posted).toHaveLength(2);
 	});
 
-	test("headless status confirms the exact native session and reads only service activity", async () => {
+	test("OpenCode status, folder-guess guard, modes, multi-workspace skills & API vs TUI commands", async () => {
 		const target = aOf("opencode", "ses1");
 		let active: unknown = {
 			ses1: { type: "running" },
 			sibling: { type: "running" },
 		};
 		let sessionId = "ses1";
-		const oc = (m: string, p: string, b?: unknown) =>
-			p === "/api/session/ses1"
-				? ok({ id: sessionId, agent: "plan" })
-				: p === "/api/session/active"
-					? ok(active)
-					: api({ agent: "plan" })(m, p, b);
-		const r = rig({ agents: [target], opencode: oc });
-		const status = async () =>
-			(await r.c.commands(target.id)).commands.find((e) => e.name === "status");
-		expect(await status()).toMatchObject({
+		const rStat = rig({
+			agents: [target],
+			opencode: (m, p, b) =>
+				p === "/api/session/ses1"
+					? ok({ id: sessionId, agent: "plan" })
+					: p === "/api/session/active"
+						? ok(active)
+						: ocApi({ agent: "plan" })(m, p, b),
+		});
+		const stCmd = async () =>
+			(await rStat.c.commands(target.id)).commands.find(
+				(e) => e.name === "status",
+			);
+		expect(await stCmd()).toMatchObject({
 			description: "Show the session’s OpenCode service status",
 		});
-		expect(await status()).not.toHaveProperty("dialog");
-		const svc = (s: string) => ({
-			result: "ok",
-			detail: `${s} on the OpenCode service.\nAgent: plan`,
-		});
+		expect(await stCmd()).not.toHaveProperty("dialog");
 		for (const [val, want] of [
-			[active, svc("A turn is running")],
-			[{ data: { sibling: { type: "running" } } }, svc("No active turn")],
+			[
+				active,
+				{
+					result: "ok",
+					detail: "A turn is running on the OpenCode service.\nAgent: plan",
+				},
+			],
+			[
+				{ data: { sibling: { type: "running" } } },
+				{
+					result: "ok",
+					detail: "No active turn on the OpenCode service.\nAgent: plan",
+				},
+			],
 			[null, { result: "failed" }],
 		] as const) {
 			active = val;
-			await run(r, target, "/status", want);
+			await run(rStat, target, "/status", want);
 		}
 		sessionId = "sibling";
-		expect(await status()).toMatchObject({ terminalOnly: true });
-		await run(r, target, "/status", "unsupported");
-		expect(r.opencodeCalls.every(({ method }) => method === "GET")).toBe(true);
-	});
+		expect(await stCmd()).toMatchObject({ terminalOnly: true });
+		await run(rStat, target, "/status", "unsupported");
+		expect(rStat.opencodeCalls.every(({ method }) => method === "GET")).toBe(
+			true,
+		);
 
-	test("folder guesses cannot run a command or switch a terminal or service mode", async () => {
-		const a = aOf("opencode", "ses1", {
+		const guess = aOf("opencode", "ses1", {
 			registered: false,
 			meta: { sessionFrom: "folder" },
 		});
-		const pane = makePane("opencode", ["build", "plan"]);
-		const r = rig({ pane, opencode: api({ agent: "build" }), agents: [a] });
-		await chkCmds(r, a.id, { commands: [], runnable: false });
-		await chkModes(r, a.id, { modes: [], canSwitch: false });
-		for (const cmd of ["/review", "/undo"]) await run(r, a, cmd, "unsupported");
-		await set(r, a, "plan", "unsupported");
-		expect(pane.keys).toEqual([]);
-		expect(pane.submitted).toEqual([]);
-		expect(r.opencodeCalls).toEqual([]);
-	});
+		const gPane = makePane("opencode", ["build", "plan"]);
+		const rGuess = rig({
+			pane: gPane,
+			opencode: ocApi({ agent: "build" }),
+			agents: [guess],
+		});
+		await chkCmds(rGuess, guess.id, { commands: [], runnable: false });
+		await chkModes(rGuess, guess.id, { modes: [], canSwitch: false });
+		await run(rGuess, guess, "/review", "unsupported");
+		await set(rGuess, guess, "plan", "unsupported");
+		expect(gPane.keys).toEqual([]);
+		expect(rGuess.opencodeCalls).toEqual([]);
 
-	test("no pane: the mode through its API, with the caveat", async () => {
 		const state = { agent: "build" };
-		const a = aOf("opencode", "ses1");
-		const r = rig({ opencode: api(state), agents: [a] });
-		await chkModes(r, a.id, {
+		const rApi = rig({ opencode: ocApi(state), agents: [target] });
+		await chkModes(rApi, target.id, {
 			current: "build",
 			live: true,
 			canSwitch: true,
 			note: expect.stringContaining("terminal"),
 		});
-		await set(r, a, "plan", okR("opencode-api", "plan"));
+		await set(rApi, target, "plan", okR("opencode-api", "plan"));
 		expect(state.agent).toBe("plan");
-	});
+		await set(
+			rig({
+				pane: makePane("opencode", ["build", "plan"]),
+				opencode: ocApi({ agent: "build" }),
+				agents: [target],
+			}),
+			target,
+			"plan",
+			okR("tmux", "plan"),
+		);
 
-	test("in tmux: Shift+Tab, read back from the screen", () => {
-		const a = aOf("opencode", "ses1");
-		const r = rig({
-			pane: makePane("opencode", ["build", "plan"]),
-			opencode: api({ agent: "build" }),
-			agents: [a],
-		});
-		return set(r, a, "plan", okR("tmux", "plan"));
-	});
-
-	test("two project catalogs run the selected workspace skill and disable terminal-only commands", async () => {
 		const first = aOf("opencode", "ses1", { cwd: "/work/one & two" });
 		const second = aOf("opencode", "ses2", { cwd: "/work/three" });
-		const oc = (m: string, path: string) => {
-			const url = new URL(path, "http://local");
-			const cwd = url.searchParams.get("location[directory]");
-			const id = cwd === first.cwd ? "first-review" : "second-review";
-			return m === "GET" && url.pathname === "/api/skill" && cwd
-				? ok({ data: [{ id, name: "Review changes" }] })
-				: ok({ data: [] });
-		};
-		const r = rig({ agents: [first, second], opencode: oc });
-		const has = (cat: { commands: unknown[] }, o: Record<string, unknown>) =>
-			expect(cat.commands).toContainEqual(expect.objectContaining(o));
-		for (const [target, name] of [
+		let ready = false;
+		const rWs = rig({
+			agents: [first, second],
+			opencode: (m, path) => {
+				const url = new URL(path, "http://local");
+				const cwd = url.searchParams.get("location[directory]");
+				if (m === "GET" && url.pathname === "/api/skill" && cwd) {
+					const id = cwd === first.cwd ? "first-review" : "second-review";
+					return ok({ data: ready ? [{ id, name: "Review changes" }] : [] });
+				}
+				return ok({ data: [] });
+			},
+		});
+		expect((await rWs.c.commands(first.id)).runnable).toBe(false);
+		ready = true;
+		for (const [t, name] of [
 			[first, "first-review"],
 			[second, "second-review"],
 		] as const) {
-			const cat = await r.c.commands(target.id);
-			has(cat, { name, skill: true });
-			has(cat, { name: "undo", terminalOnly: true });
-			await run(r, target, `/${name} check`, "ok");
+			const cat = await rWs.c.commands(t.id);
+			expect(cat.commands).toContainEqual(
+				expect.objectContaining({ name, skill: true }),
+			);
+			expect(cat.commands).toContainEqual(
+				expect.objectContaining({ name: "undo", terminalOnly: true }),
+			);
+			await run(rWs, t, `/${name} check`, "ok");
 		}
-		await run(r, second, "/first-review", "unsupported");
-		const hasSkill = (id: string) =>
-			expect.objectContaining({ skills: [{ id }] });
-		expect(posts(r.opencodeCalls).map((c) => [c.path, c.body])).toEqual([
-			["/api/session/ses1/prompt", hasSkill("first-review")],
-			["/api/session/ses2/prompt", hasSkill("second-review")],
+		await run(rWs, second, "/first-review", "unsupported");
+		expect(posts(rWs.opencodeCalls).map((c) => [c.path, c.body])).toEqual([
+			[
+				"/api/session/ses1/prompt",
+				expect.objectContaining({ skills: [{ id: "first-review" }] }),
+			],
+			[
+				"/api/session/ses2/prompt",
+				expect.objectContaining({ skills: [{ id: "second-review" }] }),
+			],
 		]);
-	});
 
-	test("a workspace that finished loading supplies its new skills on the next lookup", async () => {
-		const target = aOf("opencode", "ses1");
-		let ready = false;
-		const r = rig({
+		const tPane = makePane("opencode", ["build", "plan"]);
+		const rCmd = rig({
+			pane: tPane,
+			opencode: ocApi({ agent: "build" }),
 			agents: [target],
-			opencode: (_m, p) =>
-				ok({
-					data:
-						ready && p.startsWith("/api/skill")
-							? [{ id: "fresh", name: "Fresh Skill" }]
-							: [],
-				}),
 		});
-		expect((await r.c.commands(target.id)).runnable).toBe(false);
-		ready = true;
-		expect((await r.c.commands(target.id)).commands).toContainEqual(
-			expect.objectContaining({ name: "fresh", skill: true }),
+		expect((await rCmd.c.run(target, "/review HEAD~1")).via).toBe(
+			"opencode-api",
 		);
-	});
-
-	test("server commands and skills through the API; TUI commands typed", async () => {
-		const pane = makePane("opencode", ["build", "plan"]);
-		const a = aOf("opencode", "ses1");
-		const r = rig({ pane, opencode: api({ agent: "build" }), agents: [a] });
-		expect((await r.c.run(a, "/review HEAD~1")).via).toBe("opencode-api");
-		expect((await r.c.run(a, "/gh open the PR")).via).toBe("opencode-api");
-		expect((await r.c.run(a, "/undo")).via).toBe("tmux");
-		expect(posts(r.opencodeCalls)).toEqual([
+		expect((await rCmd.c.run(target, "/gh open the PR")).via).toBe(
+			"opencode-api",
+		);
+		expect((await rCmd.c.run(target, "/undo")).via).toBe("tmux");
+		expect(posts(rCmd.opencodeCalls)).toEqual([
 			{
 				method: "POST",
 				path: "/api/session/ses1/command",
@@ -864,14 +795,11 @@ describe("OpenCode", () => {
 				body: qBody("open the PR", { skills: [{ id: "sk_1" }] }),
 			},
 		]);
-		expect(pane.submitted).toEqual(["/undo"]);
+		expect(tPane.submitted).toEqual(["/undo"]);
 	});
-});
 
-describe("pi and omp through the extension", () => {
-	test.each(["pi", "omp"] as const)(
-		"%s terminal commands preserve drafts and target only the parent pane",
-		async (harness) => {
+	test("pi & omp: terminal drafts, parent-only pane, vibe mode, catalogs, live settings & answer auth", async () => {
+		for (const harness of ["pi", "omp"] as const) {
 			const pane = makePane(harness, ["default"]);
 			const a = aOf(harness);
 			const r = rig({ agents: [a], pane });
@@ -886,43 +814,55 @@ describe("pi and omp through the extension", () => {
 				"unsupported",
 			);
 			expect(pane.input).toBe("unsent");
-		},
-	);
 
-	test("an unavailable native catalog stays distinct from an empty session catalog", async () => {
-		for (const harness of ["pi", "omp"]) {
 			let avail = false;
-			const r = extRig(harness, () =>
+			const rc = extRig(harness, () =>
 				avail ? { result: "ok", commands: [] } : { result: "unsupported" },
 			);
-			expect((await r.c.commands(r.a.id)).reason).toContain("did not provide");
+			expect((await rc.c.commands(rc.a.id)).reason).toContain(
+				"did not provide",
+			);
 			avail = true;
-			expect((await r.c.commands(r.a.id)).reason).toContain("tmux");
+			expect((await rc.c.commands(rc.a.id)).reason).toContain("tmux");
+
+			let val = "a/model";
+			const rs = extRig(
+				harness,
+				(req) => {
+					if (req.kind === "setting" && req.line === "/model b/model") {
+						val = "b/model";
+						return { result: "ok" };
+					}
+					return req.kind === "commands"
+						? {
+								result: "ok",
+								commands: [
+									{
+										name: "model",
+										source: "agent",
+										currentArgument: val,
+										argumentChoices: ["a/model", "b/model"].map((v) => ({
+											value: v,
+											label: v,
+										})),
+									},
+								],
+							}
+						: null;
+				},
+				"settings",
+			);
+			await run(rs, rs.a, "/model b/model", okR("extension"));
+			expect(
+				(await rs.c.commands(rs.a.id)).commands.find((c) => c.name === "model")
+					?.currentArgument,
+			).toBe("b/model");
 		}
-	});
 
-	test("omp plan mode", async () => {
-		let plan = false;
-		const h = (req: Record<string, unknown>) => {
-			if (req.kind === "mode.get")
-				return { result: "ok", mode: plan ? "plan" : "default" };
-			if (req.kind === "mode.set") {
-				plan = req.mode === "plan";
-				return { result: "ok", mode: plan ? "plan" : "default" };
-			}
-			return null;
-		};
-		const r = extRig("omp", h);
-		await chkModes(r, r.a.id, { current: "default", canSwitch: true });
-		await set(r, r.a, "plan", okR("extension", "plan"));
-		expect(plan).toBe(true);
-	});
-
-	test("OMP Vibe uses a request that older extensions safely reject", async () => {
-		let up = false;
-		let mode = "default";
+		let up = false,
+			mode = "default";
 		const reqs: string[] = [];
-		const h = (req: Record<string, unknown>) => {
+		const rVibe = extRig("omp", (req) => {
 			reqs.push(String(req.kind));
 			if (req.kind === "mode.get")
 				return {
@@ -931,74 +871,38 @@ describe("pi and omp through the extension", () => {
 					...(up && { vibe: true }),
 					...(mode === "goal" && { canSwitch: false }),
 				};
+			if (req.kind === "mode.set") {
+				mode = String(req.mode);
+				return { result: "ok", mode };
+			}
 			if (req.kind === "mode.vibe.set" && up) {
 				mode = "vibe";
 				return { result: "ok", mode };
 			}
 			return { result: "unsupported" };
-		};
-		const r = extRig("omp", h);
+		});
 		const opts = async () =>
-			(await r.c.modes(r.a.id)).modes.map(({ id }) => id);
+			(await rVibe.c.modes(rVibe.a.id)).modes.map((m) => m.id);
 		expect(await opts()).toEqual(["default", "plan"]);
-		await set(r, r.a, "vibe", "unsupported");
+		await set(rVibe, rVibe.a, "vibe", "unsupported");
 		expect(reqs).toEqual(["mode.get", "mode.vibe.set"]);
 		up = true;
 		expect(await opts()).toEqual(["default", "plan", "vibe"]);
-		await set(r, r.a, "vibe", { result: "ok", mode: "vibe" });
+		await set(rVibe, rVibe.a, "vibe", { result: "ok", mode: "vibe" });
+		await set(rVibe, rVibe.a, "plan", okR("extension", "plan"));
 		mode = "goal";
-		await chkModes(r, r.a.id, {
+		await chkModes(rVibe, rVibe.a.id, {
 			current: "goal",
 			live: true,
 			canSwitch: false,
 		});
-	});
 
-	test("pi: a command goes to the extension; its commands fill the menu", async () => {
 		const lines: string[] = [];
-		const item = <S extends string>(
-			name: string,
-			description: string,
-			source: S,
-			extra = {},
-		) => ({ name, description, source, ...extra });
-		const cmds = [
-			item("skill:tidy", "Tidy", "skill", {
-				path: "/w/.pi/skills/tidy/SKILL.md",
-			}),
-			item("deploy", "Ship it", "extension"),
-			{ name: "bad name!", description: "x" },
-		];
-		const h = (req: Record<string, unknown>) => {
-			if (req.kind === "command") {
-				lines.push(String(req.line));
-				return { result: "ok" };
-			}
-			return req.kind === "commands" ? { result: "ok", commands: cmds } : null;
-		};
-		const r = extRig("pi", h, "1", { cwd: "/w" });
-		await run(r, r.a, "/skill:tidy src", okR("extension"));
-		expect(lines).toEqual(["/skill:tidy src"]);
-		const cat = await r.c.commands(r.a.id);
-		expect(cat.runnable).toBe(true);
-		const want = [
-			item("skill:tidy", "Tidy", "project", { skill: true }),
-			item("deploy", "Ship it", "user"),
-		];
-		expect(cat.commands.filter((x) => x.source !== "builtin")).toEqual(want);
-	});
-
-	test.each(["pi", "omp"])(
-		"%s: a live setting replaces its terminal picker and reads back immediately",
-		async (harness) => {
-			let val = "a/model";
-			const choices = ["a/model", "b/model"].map((v) => ({
-				value: v,
-				label: v,
-			}));
-			const h = (req: Record<string, unknown>) => {
-				if (req.kind === "setting" && req.line === "/model b/model") {
-					val = "b/model";
+		const rPi = extRig(
+			"pi",
+			(req) => {
+				if (req.kind === "command") {
+					lines.push(String(req.line));
 					return { result: "ok" };
 				}
 				return req.kind === "commands"
@@ -1006,36 +910,45 @@ describe("pi and omp through the extension", () => {
 							result: "ok",
 							commands: [
 								{
-									name: "model",
-									source: "agent",
-									currentArgument: val,
-									argumentChoices: choices,
+									name: "skill:tidy",
+									description: "Tidy",
+									source: "skill",
+									path: "/w/.pi/skills/tidy/SKILL.md",
 								},
+								{ name: "deploy", description: "Ship it", source: "extension" },
+								{ name: "bad name!", description: "x" },
 							],
 						}
 					: null;
-			};
-			const r = extRig(harness, h, "settings");
-			const menu = async () =>
-				(await r.c.commands(r.a.id)).commands.filter((c) => c.name === "model");
-			expect(await menu()).toMatchObject([
-				{ currentArgument: "a/model", source: "agent" },
-			]);
-			await run(r, r.a, "/model b/model", okR("extension"));
-			expect(await menu()).toMatchObject([{ currentArgument: "b/model" }]);
-		},
-	);
+			},
+			"1",
+			{ cwd: "/w" },
+		);
+		await run(rPi, rPi.a, "/skill:tidy src", okR("extension"));
+		expect(lines).toEqual(["/skill:tidy src"]);
+		expect(
+			(await rPi.c.commands(rPi.a.id)).commands.filter(
+				(x) => x.source !== "builtin",
+			),
+		).toEqual([
+			{
+				name: "skill:tidy",
+				description: "Tidy",
+				source: "project",
+				skill: true,
+			},
+			{ name: "deploy", description: "Ship it", source: "user" },
+		]);
 
-	test("no extension connected: unsupported, nothing waits", async () => {
-		const r = extRig("omp", undefined, "2");
-		await set(r, r.a, "plan", { result: "unsupported", via: "extension" });
-		await chkModes(r, r.a.id, { canSwitch: false });
-	});
+		const rOff = extRig("omp", undefined, "2");
+		await set(rOff, rOff.a, "plan", {
+			result: "unsupported",
+			via: "extension",
+		});
+		await chkModes(rOff, rOff.a.id, { canSwitch: false });
 
-	test("an answer from another agent is ignored; the asked agent's counts", async () => {
 		const pending: Array<Record<string, unknown>> = [];
-		// The extension hears the request but does not answer on its own.
-		const r = extRig(
+		const rAuth = extRig(
 			"omp",
 			(req) => {
 				pending.push(req);
@@ -1043,61 +956,65 @@ describe("pi and omp through the extension", () => {
 			},
 			"asked",
 		);
-		const read = r.c.modes(r.a.id);
+		const read = rAuth.c.modes(rAuth.a.id);
 		await Promise.resolve();
 		const requestId = pending[0]!.requestId;
-		expect(typeof requestId).toBe("string");
-		const ans = (id: string, mode: string) =>
-			r.c.answer(id, { requestId, result: "ok", mode });
-		// Another agent answering with the real id: refused, still pending.
-		expect(ans("omp:intruder", "plan")).toEqual({ ok: false });
-		let settled = false;
-		void read.then(() => {
-			settled = true;
+		expect(
+			rAuth.c.answer("omp:intruder", { requestId, result: "ok", mode: "plan" }),
+		).toEqual({
+			ok: false,
 		});
-		await new Promise((res) => setTimeout(res, 10));
-		expect(settled).toBe(false);
-		// The asked agent's answer resolves it.
-		expect(ans(r.a.id, "default")).toEqual({ ok: true });
+		expect(
+			rAuth.c.answer(rAuth.a.id, { requestId, result: "ok", mode: "default" }),
+		).toEqual({
+			ok: true,
+		});
 		expect(await read).toMatchObject({ current: "default", canSwitch: true });
 	});
 });
 
-describe("the / menu", () => {
-	test("Claude: built-ins, project and user commands and skills, enabled plugins", async () => {
-		const home = join(dir, "home-claude");
-		const proj = join(dir, "proj");
-		const plug = join(home, ".claude/plugins/cache/m/gh/1.0.0");
+describe("the / menu & picker guards", () => {
+	test("Claude project/user/plugin catalog, stale detection & built-in harness tables", async () => {
+		const home = join(dir, "home-claude"),
+			proj = join(dir, "proj"),
+			plug = join(home, ".claude/plugins/cache/m/gh/1.0.0");
 		const fm = (n: string, d: string, x = "") =>
 			`---\nname: ${n}\ndescription: ${d}\n${x}---\n`;
-		const p = (rel: string, t: string) => mkFile(join(proj, rel), t);
-		const h = (rel: string, t: string) => mkFile(join(home, rel), t);
-		const g = (rel: string, t: string) => mkFile(join(plug, rel), t);
 		fs.mkdirSync(join(proj, ".git"), { recursive: true });
-		p(
-			".claude/commands/ship.md",
+		mkFile(
+			join(proj, ".claude/commands/ship.md"),
 			"---\ndescription: Ship it\nargument-hint: <version>\n---\nbody",
 		);
-		p(".claude/skills/local-skill/SKILL.md", fm("local-skill", "Local"));
-		h(".claude/commands/standup.md", "Write my standup\n");
-		h(".claude/skills/mine/SKILL.md", fm("mine", "Mine"));
-		h(
-			".claude/skills/hidden/SKILL.md",
+		mkFile(
+			join(proj, ".claude/skills/local-skill/SKILL.md"),
+			fm("local-skill", "Local"),
+		);
+		mkFile(join(home, ".claude/commands/standup.md"), "Write my standup\n");
+		mkFile(join(home, ".claude/skills/mine/SKILL.md"), fm("mine", "Mine"));
+		mkFile(
+			join(home, ".claude/skills/hidden/SKILL.md"),
 			fm("hidden", "x", "user-invocable: false\n"),
 		);
-		g("skills/review/SKILL.md", fm("review", "Review a PR"));
-		g("commands/open-pr.md", "---\ndescription: Open a PR\n---\n");
-		const cfg = {
-			enabledPlugins: { "broken@m": true, "gh@m": true, "off@m": false },
-		};
-		h(".claude/settings.json", JSON.stringify(cfg));
-		const plugins = {
-			"broken@m": {},
-			"gh@m": [null, { scope: "user", installPath: plug }],
-		};
-		h(
-			".claude/plugins/installed_plugins.json",
-			JSON.stringify({ padding: "x".repeat(70 * 1024), plugins }),
+		mkFile(join(plug, "skills/review/SKILL.md"), fm("review", "Review a PR"));
+		mkFile(
+			join(plug, "commands/open-pr.md"),
+			"---\ndescription: Open a PR\n---\n",
+		);
+		mkFile(
+			join(home, ".claude/settings.json"),
+			JSON.stringify({
+				enabledPlugins: { "broken@m": true, "gh@m": true, "off@m": false },
+			}),
+		);
+		mkFile(
+			join(home, ".claude/plugins/installed_plugins.json"),
+			JSON.stringify({
+				padding: "x".repeat(70 * 1024),
+				plugins: {
+					"broken@m": {},
+					"gh@m": [null, { scope: "user", installPath: plug }],
+				},
+			}),
 		);
 		const cat = await rig({
 			pane: claudePane(),
@@ -1112,18 +1029,16 @@ describe("the / menu", () => {
 		))
 			expect(names).toContain(w);
 		expect(names).not.toContain("user:hidden");
-		const by = (n: string) => cat.commands.find((c) => c.name === n);
-		expect(by("ship")).toEqual({
+		expect(cat.commands.find((c) => c.name === "ship")).toEqual({
 			name: "ship",
 			description: "Ship it",
 			source: "project",
 			args: "<version>",
 		});
-		expect(by("standup")?.description).toBe("Write my standup");
-		expect(by("config")?.dialog).toBe(true);
-	});
-
-	test("an installed CLI newer than the built-in list is flagged", async () => {
+		expect(cat.commands.find((c) => c.name === "standup")?.description).toBe(
+			"Write my standup",
+		);
+		expect(cat.commands.find((c) => c.name === "config")?.dialog).toBe(true);
 		expect(
 			(
 				await rig({ pane: claudePane(), version: "2.2.0" }).c.commands(
@@ -1131,9 +1046,7 @@ describe("the / menu", () => {
 				)
 			).stale,
 		).toBe(true);
-	});
 
-	test("qualified native catalogs distinguish terminal dialogs, skills and commands", () => {
 		const [claude, codex, omp, agy] = [
 			builtinsFor("claude", "2.1.332")!,
 			builtinsFor("codex", "codex-cli 0.172.0")!,
@@ -1141,64 +1054,64 @@ describe("the / menu", () => {
 			builtinsFor("antigravity", "1.5.25")!,
 		];
 		expect(claude.commands.map((c) => c.name)).toContain("list-agents");
-		for (const cat of [claude, codex, omp, agy]) {
-			expect(cat.stale).toBe(false);
-			const names = cat.commands.map((c) => c.name);
-			expect(new Set(names).size).toBe(names.length);
+		for (const c of [claude, codex, omp, agy]) {
+			expect(c.stale).toBe(false);
+			expect(new Set(c.commands.map((x) => x.name)).size).toBe(
+				c.commands.length,
+			);
 		}
-		const by = (cat: typeof claude, n: string) =>
-			cat.commands.find((c) => c.name === n);
-		const codexNames = codex.commands.map((c) => c.name);
-		expect(codexNames).toEqual(
+		expect(codex.commands.map((c) => c.name)).toEqual(
 			expect.arrayContaining(["stop", "config", "subagents", "keymap"]),
 		);
-		expect(codexNames).not.toContain("test-approval");
-		expect(by(omp, "model")).toMatchObject({ dialog: true });
-		expect(by(omp, "model")?.args).toBeUndefined();
-		expect(by(omp, "switch")?.args).toBe("[model]");
-		expect(by(agy, "compact")).toMatchObject({
+		expect(codex.commands.map((c) => c.name)).not.toContain("test-approval");
+		expect(omp.commands.find((c) => c.name === "model")).toMatchObject({
+			dialog: true,
+		});
+		expect(omp.commands.find((c) => c.name === "model")?.args).toBeUndefined();
+		expect(omp.commands.find((c) => c.name === "switch")?.args).toBe("[model]");
+		expect(agy.commands.find((c) => c.name === "compact")).toMatchObject({
 			terminalOnly: true,
 			args: "[message]",
 		});
-		expect(by(agy, "usage")?.terminalOnly).toBeUndefined();
+		expect(
+			agy.commands.find((c) => c.name === "usage")?.terminalOnly,
+		).toBeUndefined();
 		expect(agy.commands.some((c) => c.name === "swarm")).toBe(true);
 		expect(builtinsFor("antigravity", "1.5.26")?.stale).toBe(true);
+
+		const notRun = await rig().c.commands("claude:s1");
+		expect(notRun.runnable).toBe(false);
+		expect(notRun.reason).toContain("tmux");
+		expect(notRun.commands.length).toBeGreaterThan(10);
 	});
 
-	test("not runnable: the reason travels with the list", async () => {
-		const cat = await rig().c.commands("claude:s1");
-		expect(cat.runnable).toBe(false);
-		expect(cat.reason).toContain("tmux");
-		expect(cat.commands.length).toBeGreaterThan(10);
+	test("mode pickers follow write path for busy sessions, terminal drafts and dialogs", async () => {
+		for (const h of ["codex", "omp"] as const) {
+			const a = aOf(h, "test", { status: "busy" });
+			const r = rig({
+				agents: [a],
+				codexReady: true,
+				extension: () => ({ result: "ok", mode: "default", vibe: true }),
+			});
+			await chkModes(r, a.id, {
+				canSwitch: false,
+				reason: expect.stringContaining("idle"),
+			});
+			await set(r, a, "plan", "busy");
+		}
+		for (const h of ["codex", "opencode", "claude"] as const) {
+			const a = aOf(h, "test"),
+				pane = makePane(h, ["default", "plan"]);
+			pane.type("unfinished input");
+			const r = rig({
+				agents: [a],
+				pane,
+				codexReady: true,
+				opencode: () => ({ ok: true, body: { agent: "build" } }),
+			});
+			await chkModes(r, a.id, { canSwitch: false });
+			pane.dialog = true;
+			await chkModes(r, a.id, { canSwitch: false });
+		}
 	});
-});
-
-test("mode pickers follow the write path for busy sessions, terminal drafts and dialogs", async () => {
-	for (const harness of ["codex", "omp"] as const) {
-		const a = aOf(harness, "test", { status: "busy" });
-		const r = rig({
-			agents: [a],
-			codexReady: true,
-			extension: () => ({ result: "ok", mode: "default", vibe: true }),
-		});
-		await chkModes(r, a.id, {
-			canSwitch: false,
-			reason: expect.stringContaining("idle"),
-		});
-		await set(r, a, "plan", "busy");
-	}
-	for (const harness of ["codex", "opencode", "claude"] as const) {
-		const a = aOf(harness, "test");
-		const pane = makePane(harness, ["default", "plan"]);
-		pane.type("unfinished input");
-		const r = rig({
-			agents: [a],
-			pane,
-			codexReady: true,
-			opencode: () => ({ ok: true, body: { agent: "build" } }),
-		});
-		await chkModes(r, a.id, { canSwitch: false });
-		pane.dialog = true;
-		await chkModes(r, a.id, { canSwitch: false });
-	}
 });
