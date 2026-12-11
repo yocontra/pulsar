@@ -168,6 +168,68 @@ async function approve(
 }
 
 describe("server interactions", () => {
+	test("similar native IDs stay independent across partial reads", async () => {
+		const { service, relay } = setup();
+		const prefix = "thread:a".repeat(16);
+		const s = fakeServer(
+			["a", "b"].map((suffix) => ({ ...PERM, key: prefix + suffix })),
+		);
+		await relay.poll("opencode", s.source);
+		const pending = () => service.approvals.pendingFor(agentId(service));
+		expect(new Set(pending().map((p) => p.requestId)).size).toBe(2);
+		await relay.poll("opencode", {
+			...s.source,
+			pending: async (_, incomplete) => {
+				incomplete?.(PERM.sessionId, "permission");
+				return [];
+			},
+		});
+		expect(pending()).toHaveLength(2);
+		s.set([]);
+		await relay.poll("opencode", s.source);
+		expect(pending()).toHaveLength(0);
+	});
+
+	test("failed automatic delivery requires a human retry and never counts as confirmed", async () => {
+		const { service, relay } = setup();
+		const s = fakeServer([PERM], async () => false);
+		await relay.poll("opencode", s.source);
+		const id = agentId(service);
+		const req = service.approvals.pendingFor(id)[0]!;
+		expect(service.approvals.setYolo(id, true, user).approvedPending).toBe(0);
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(service.approvals.get(req.requestId)?.state).toBe(
+			"provider-unconfirmed",
+		);
+		await relay.poll("opencode", s.source);
+		expect(service.approvals.pendingFor(id)).toHaveLength(1);
+		service.approvals.setYolo(id, true, user);
+		expect(s.replies).toHaveLength(1);
+		service.registry.markGone(service.registry.get(id)!);
+		expect(service.approvals.isYolo(id)).toBe(false);
+	});
+
+	test("OpenCode shell resources respect guardrails before automatic approval", async () => {
+		const { service, relay } = setup();
+		const s = fakeServer([PERM]);
+		await relay.poll("opencode", s.source);
+		service.approvals.setYolo(agentId(service), true, user);
+		await new Promise((resolve) => setImmediate(resolve));
+		service.guardrails.add({
+			pattern: "git push",
+			match: "prefix",
+			action: "confirm",
+		});
+		s.set([
+			{ ...PERM, key: "second", input: { resources: ["pwd", "git push"] } },
+		]);
+		await relay.poll("opencode", s.source);
+		expect(
+			service.approvals.pendingFor(agentId(service))[0]?.guardrail?.action,
+		).toBe("confirm");
+		expect(s.replies).toHaveLength(1);
+	});
+
 	test("lifecycle: allow-session, stale replacement, answered-locally & reply failure auditing", async () => {
 		const { service, relay } = setup(),
 			auth = await enroll(service),

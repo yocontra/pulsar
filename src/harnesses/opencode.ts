@@ -337,7 +337,7 @@ export const opencode: HarnessDriver = {
 
 	serverInteractions: {
 		intervalMs: 1500,
-		pending: opencodePending,
+		pending: (_, incomplete) => opencodePending(incomplete),
 		reply: opencodeReply,
 	},
 

@@ -703,7 +703,10 @@ export class PulsarService {
 		});
 		const history = new SessionHistory(this.store, this.registry.machine);
 		this.history = history;
-		this.registry.onSessionClosed = (agent) => history.remember(agent);
+		this.registry.onSessionClosed = (agent) => {
+			this.approvals.sessionClosed(agent);
+			history.remember(agent);
+		};
 		this.registry.sharedVersion = () => this.sharing.version;
 		this.app = new AppApi({
 			history,
@@ -3032,7 +3035,7 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 		s.presence.word(c, String(p.ticket ?? ""), String(p.word ?? "")),
 	stop: (s, c, p) =>
 		s.stopAgent(c.principal, parseAgentAddr(String(p.agent ?? ""), "stop")),
-	"agent.yolo": (s, caller, p) => {
+	"agent.yolo": async (s, caller, p) => {
 		if (caller.principal.kind === "agent")
 			fail("forbidden", "agents cannot toggle YOLO auto-approve");
 		const id = s.resolveLocalAgentId(
@@ -3050,6 +3053,11 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
 		}
 		if (typeof p.enabled !== "boolean")
 			fail("bad_request", "enabled must be a boolean");
+		if (p.enabled) {
+			const target = s.registry.get(id);
+			if (!target || !(await s.controls.canYolo(target)))
+				fail("unsupported", "No active approval connection for this session");
+		}
 		return s.approvals.setYolo(id, p.enabled, caller.principal);
 	},
 	lookup: (s, c, p) =>

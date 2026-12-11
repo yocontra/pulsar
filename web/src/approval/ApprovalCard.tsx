@@ -52,6 +52,8 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 
 	const expired = s === 0 && !outcome;
 	const canSession = Boolean(ap.sessionRules?.length) && !ap.guardrail;
+	const turnGrant =
+		ap.tool === "request_permissions" && ap.input.scope === "turn";
 	const noRuleId = useId();
 	const asks = useAsksFaceId(ap);
 	const canApprove = sup === "platform";
@@ -155,10 +157,13 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 										cls="m-btn wide m-allow"
 										disabled={!canApprove || busy}
 										onClick={() => decide("allow-once")}
-										aria-label={faceIdLabel("Allow once", asks)}
+										aria-label={faceIdLabel(
+											turnGrant ? "Allow for turn" : "Allow once",
+											asks,
+										)}
 									>
 										{asks && <ScanFaceIcon className="size-5 faceid-mark" />}{" "}
-										Allow Once
+										{turnGrant ? "Allow for Turn" : "Allow Once"}
 									</Btn>
 									<div className="m-ap-row">
 										<Btn
@@ -237,7 +242,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 							disabled={!canApprove || busy}
 							onClick={() => decide("allow-once")}
 						>
-							{faceIdLabel("Allow once", asks)}
+							{faceIdLabel(turnGrant ? "Allow for turn" : "Allow once", asks)}
 						</Btn>
 						<div className="row2">
 							<Btn

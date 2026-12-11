@@ -285,7 +285,10 @@ export interface HarnessDriver {
 	};
 	serverInteractions?: {
 		intervalMs: number;
-		pending(agents: Agent[]): Promise<ServerPrompt[]>;
+		pending(
+			agents: Agent[],
+			incomplete?: (sessionId: string, kind: ServerPrompt["kind"]) => void,
+		): Promise<ServerPrompt[]>;
 		reply(prompt: ServerPrompt, reply: ServerReply): Promise<boolean>;
 	};
 	setup?: {
