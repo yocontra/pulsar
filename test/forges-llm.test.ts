@@ -139,7 +139,7 @@ test("LLM suggestions fall back heuristically, store 0600 masked config & call O
 		(status as unknown as { apiKey?: string }).apiKey,
 		statSync(join(stateDir(), "llm.json")).mode & 0o777,
 		await getLlmStatus(),
-	]).toEqual([undefined, 0o600, status]);
+	]).toEqual([undefined, process.platform === "win32" ? 0o666 : 0o600, status]);
 
 	const llmPr = await suggestGitText(
 		repo,
@@ -208,7 +208,7 @@ describe("Multi-forge adapters (forges.ts)", () => {
 			},
 			undefined,
 			undefined,
-			0o600,
+			process.platform === "win32" ? 0o666 : 0o600,
 			{ linear: { configured: true }, jira: { configured: true } },
 		]);
 

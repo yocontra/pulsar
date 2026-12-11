@@ -90,9 +90,8 @@ test.describe("service worker updates", () => {
 	test.use({ serviceWorkers: "allow" });
 	test.setTimeout(60_000);
 
-	test("upgrades legacy worker, serves cached shell, reloads on restart, and recovers missing cached asset", async ({
+	test("upgrades the legacy worker, serves the cached shell, and reloads on restart", async ({
 		page,
-		context,
 		request,
 		errors,
 	}) => {
@@ -134,17 +133,39 @@ test.describe("service worker updates", () => {
 			)
 			.toBe(current().entry);
 
-		await page.evaluate(async (name) => {
-			const c = await caches.open(name);
-			for (const r of await c.keys())
-				if (/DesktopApp/.test(r.url)) await c.delete(r);
-		}, `pulsar-shell-${current().build}`);
-		await (await context.newCDPSession(page)).send("Network.clearBrowserCache");
-		await page.reload().catch((e: Error) => {
-			if (!/ERR_ABORTED/.test(e.message)) throw e;
-		});
-		await expect(app(page)).toBeVisible({ timeout: 30_000 });
+		await expect(app(page)).toBeVisible();
 		allow(errors, DOWNLOAD_ERRORS);
+	});
+
+	test("recovers a missing cached asset from the server", async ({
+		page,
+		context,
+	}) => {
+		await page.goto("/");
+		await controlled(page);
+		const cacheName = `pulsar-shell-${current().build}`;
+		const missing = await page.evaluate(async (name) => {
+			const cache = await caches.open(name);
+			const script = (await cache.keys()).find((r) =>
+				/\/DesktopApp\.[^/]+\.js$/.test(r.url),
+			);
+			if (!script)
+				throw new Error("DesktopApp script missing from the installed build");
+			await cache.delete(script);
+			return script.url;
+		}, cacheName);
+		await (await context.newCDPSession(page)).send("Network.clearBrowserCache");
+		await page.reload({ waitUntil: "commit" });
+		await expect(app(page)).toBeVisible({ timeout: 30_000 });
+		await expect
+			.poll(() =>
+				page.evaluate(
+					async ({ missing, cacheName }) =>
+						Boolean(await caches.match(missing, { cacheName })),
+					{ missing, cacheName },
+				),
+			)
+			.toBe(true);
 	});
 });
 

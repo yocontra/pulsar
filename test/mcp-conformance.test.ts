@@ -7,7 +7,7 @@ import {
 	test,
 } from "bun:test";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -36,8 +36,10 @@ let [daemon, home, cleanup, work] = [
 	"",
 ];
 beforeAll(async () => {
-	({ daemon, home, cleanup } = await startDaemon());
-	work = join(home, "work");
+	({ daemon, home, cleanup } = await startDaemon({
+		machine: "conformance-host",
+	}));
+	work = join(realpathSync.native(home), "work");
 	mkdirSync(work, { recursive: true });
 });
 afterAll(async () => {
@@ -317,7 +319,8 @@ function script(selfId: string): Step[] {
 
 function normalize(v: unknown, selfId: string): unknown {
 	const text = JSON.stringify(v)
-		.replaceAll(home, "<home>")
+		.replaceAll(JSON.stringify(work).slice(1, -1), "<home>/work")
+		.replaceAll(JSON.stringify(home).slice(1, -1), "<home>")
 		.replaceAll(selfId, "<self>")
 		.replace(/machine:[^,"\\]+/g, "machine:<m>")
 		.replace(/\) [a-z0-9][a-z0-9._-]*\/(?=\S+ \[)/g, ") <m>/")

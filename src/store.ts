@@ -46,11 +46,11 @@ import { retainedImageRefs, type UploadedImage } from "./upload-images.ts";
 
 const { DatabaseSync } = loadSqlite();
 
-const PRAGMAS = `PRAGMA journal_mode = WAL;
+const PRAGMAS = `PRAGMA busy_timeout = 2000;
+PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
 PRAGMA temp_store = MEMORY;
 PRAGMA cache_size = -16000;
-PRAGMA busy_timeout = 2000;
 PRAGMA foreign_keys = ON;`;
 
 const SCHEMA_V1 = `CREATE TABLE IF NOT EXISTS messages (

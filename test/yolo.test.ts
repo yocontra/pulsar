@@ -3,7 +3,13 @@ import type { AgentModes, Approval, YoloResult } from "../src/http/wire.ts";
 import type { Caller, Principal } from "../src/service/caller.ts";
 import { PulsarService } from "../src/service/index.ts";
 import { Store } from "../src/store.ts";
-import { agentClient, operator, registration, startDaemon } from "./helpers.ts";
+import {
+	agentClient,
+	operator,
+	registration,
+	rejectionOf,
+	startDaemon,
+} from "./helpers.ts";
 import { createHttpRig } from "./http-harness.ts";
 
 const user: Principal = {
@@ -276,12 +282,16 @@ describe("YOLO runtime auto-approve", () => {
 			}),
 		);
 		cleanups.push(() => cliReg.client.close());
-		await expect(
-			cliReg.client.call("agent.yolo", {
-				agent: `agent:${cliReg.agent.id}`,
-				enabled: true,
-			}),
-		).rejects.toThrow("agents cannot toggle YOLO auto-approve");
+		expect(
+			(
+				await rejectionOf(
+					cliReg.client.call("agent.yolo", {
+						agent: `agent:${cliReg.agent.id}`,
+						enabled: true,
+					}),
+				)
+			).message,
+		).toContain("agents cannot toggle YOLO auto-approve");
 		const op = await operator();
 		cleanups.push(() => op.close());
 		expect([

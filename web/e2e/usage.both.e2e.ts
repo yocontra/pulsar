@@ -72,7 +72,22 @@ test("usage metrics, pricing edit, empty/error states, session meter, and 320px 
 		const p = topPage(page);
 		await expect(p.getByTestId("usage-total")).toHaveText(/^\$[\d,.]+$/);
 		expect(await contrastFailures(page, ".p-usage *")).toEqual([]);
+		await mockPost(request, "realtime", {
+			action: "limit",
+			warning: {
+				harness: "codex",
+				label: "Weekly",
+				level: 95,
+				reached: false,
+				usedPercent: 96,
+			},
+		});
+		const toast = page.locator("[data-sonner-toast]").filter({
+			hasText: "Codex is at 96% of its weekly limit",
+		});
+		await expect(toast).toBeVisible();
 		await p.getByTestId("usage-harness").click();
+		await expect(toast).toBeHidden();
 		await page
 			.getByTestId("actions")
 			.getByRole("button", { name: "Codex" })

@@ -239,8 +239,11 @@ export class Daemon {
 		this.http = null;
 		if (opts.orphaned) this.transport.abandon();
 		else if (this.started) await this.transport.close();
-		await this.lock.release();
-		this.store.close();
+		try {
+			this.store.close();
+		} finally {
+			await this.lock.release();
+		}
 	}
 
 	idleTooLong(now = Date.now()) {
