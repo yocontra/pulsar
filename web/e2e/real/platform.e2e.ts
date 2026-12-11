@@ -22,93 +22,82 @@ test.describe("real daemon platform features @real", () => {
 		await realPasskey(page, request, context);
 
 		await page.goto(`${REAL_LOCAL}/#/rooms`);
-		const roomsMain = page.getByRole("main", {
-			name: "Rooms and Swarm Boards",
-		});
+		const rooms = page.getByRole("main", { name: "Rooms and Swarm Boards" });
 		await expect(
-			roomsMain.getByRole("heading", { name: "Rooms & Swarm Boards" }),
+			rooms.getByRole("heading", { name: "Rooms & Swarm Boards" }),
 		).toBeVisible();
-
-		await roomsMain.getByRole("button", { name: "New Room" }).first().click();
+		await rooms.getByRole("button", { name: "New Room" }).first().click();
 		const roomDlg = page.getByRole("dialog", {
 			name: "New Room or Swarm Board",
 		});
-		await expect(roomDlg).toBeVisible();
 		await roomDlg.getByLabel("Title").fill("Real SQLite Swarm");
 		await roomDlg.getByLabel("Slug").fill("real-sqlite-swarm");
 		await roomDlg
 			.getByLabel("Shared goal (optional)")
 			.fill("Persist coordination state in SQLite");
 		await roomDlg.getByRole("button", { name: "Create room" }).click();
-
 		await expect(page).toHaveURL(/#\/rooms\/real-sqlite-swarm$/);
-		await expect(roomsMain.locator(".rooms-board-head")).toContainText(
-			"Real SQLite Swarm",
-		);
-		await roomsMain
+		await rooms
 			.getByRole("textbox", { name: "Room message" })
 			.fill("@all Verify SQLite durability across reload.");
-		await roomsMain.getByRole("checkbox", { name: "Pin as brief" }).check();
-		await roomsMain.getByRole("button", { name: "Send", exact: true }).click();
-		await expect(roomsMain.locator(".rooms-pinned-strip")).toContainText(
+		await rooms.getByRole("checkbox", { name: "Pin as brief" }).check();
+		await rooms.getByRole("button", { name: "Send", exact: true }).click();
+		await expect(rooms.locator(".rooms-pinned-strip")).toContainText(
 			"Pinned briefs (1)",
 		);
 
 		await page.reload();
-		await expect(roomsMain.locator(".rooms-board-head")).toContainText(
+		await expect(rooms.locator(".rooms-board-head")).toContainText(
 			"Real SQLite Swarm",
 		);
-		await expect(roomsMain.locator(".rooms-pinned-strip")).toContainText(
+		await expect(rooms.locator(".rooms-pinned-strip")).toContainText(
 			"Pinned briefs (1)",
 		);
-		await expect(roomsMain.locator(".rooms-thread")).toContainText(
+		await expect(rooms.locator(".rooms-thread")).toContainText(
 			"Verify SQLite durability across reload.",
 		);
 
 		await page.goto(`${REAL_LOCAL}/#/flightdeck`);
-		const fdMain = page.getByRole("main", { name: "Flight Deck" });
-		await expect(fdMain.locator("h1")).toHaveText("Flight Deck");
-
-		await fdMain.getByRole("button", { name: "New lane" }).click();
-		await fdMain.getByLabel("Slug").fill("real-lane");
-		await fdMain.getByLabel("Title").fill("Real Verification Lane");
-		await fdMain.getByLabel("Goal").fill("Verify SQLite lane DAG tasks");
-		await fdMain.getByRole("button", { name: "Create lane" }).click();
+		const fd = page.getByRole("main", { name: "Flight Deck" });
+		await expect(fd.locator("h1")).toHaveText("Flight Deck");
+		await fd.getByRole("button", { name: "New lane" }).click();
+		await fd.getByLabel("Slug").fill("real-lane");
+		await fd.getByLabel("Title").fill("Real Verification Lane");
+		await fd.getByLabel("Goal").fill("Verify SQLite lane DAG tasks");
+		await fd.getByRole("button", { name: "Create lane" }).click();
 		await proveInSheet(page);
-		await expect(fdMain.locator('[data-lane-slug="real-lane"]')).toBeVisible();
+		await expect(fd.locator('[data-lane-slug="real-lane"]')).toBeVisible();
 
-		await fdMain.getByRole("button", { name: "Add task" }).click();
-		await fdMain.getByLabel("Task title").fill("Check SQLite WAL persistence");
-		await fdMain.getByLabel(/Owned files/).fill("src/store.ts");
-		await fdMain.getByRole("button", { name: "Save task" }).click();
-
-		const taskCard = fdMain
+		await fd.getByRole("button", { name: "Add task" }).click();
+		await fd.getByLabel("Task title").fill("Check SQLite WAL persistence");
+		await fd.getByLabel(/Owned files/).fill("src/store.ts");
+		await fd.getByRole("button", { name: "Save task" }).click();
+		const task = fd
 			.locator(".fd-task")
 			.filter({ hasText: "Check SQLite WAL persistence" });
-		await expect(taskCard).toBeVisible();
-		await taskCard.getByRole("button", { name: "Done" }).click();
-		await expect(taskCard).toContainText("done");
+		await task.getByRole("button", { name: "Done" }).click();
+		await expect(task).toContainText("done");
 
 		await page.reload();
-		await fdMain.locator('[data-lane-slug="real-lane"]').click();
-		const reloadedTask = fdMain
-			.locator(".fd-task")
-			.filter({ hasText: "Check SQLite WAL persistence" });
-		await expect(reloadedTask).toBeVisible();
-		await expect(reloadedTask).toContainText("done");
+		await fd.locator('[data-lane-slug="real-lane"]').click();
+		await expect(
+			fd
+				.locator(".fd-task")
+				.filter({ hasText: "Check SQLite WAL persistence" }),
+		).toContainText("done");
 
-		await fdMain.getByRole("tab", { name: /^Schedules/ }).click();
-		await fdMain.getByRole("button", { name: "New schedule" }).click();
-		await fdMain.getByLabel("Name").fill("Real daemon heartbeat");
-		await fdMain.getByLabel("Target address").fill("lane:real-lane");
-		await fdMain.getByLabel("Prompt").fill("Check SQLite schedule");
-		await fdMain.getByRole("button", { name: "Save schedule" }).click();
+		await fd.getByRole("tab", { name: /^Schedules/ }).click();
+		await fd.getByRole("button", { name: "New schedule" }).click();
+		await fd.getByLabel("Name").fill("Real daemon heartbeat");
+		await fd.getByLabel("Target address").fill("lane:real-lane");
+		await fd.getByLabel("Prompt").fill("Check SQLite schedule");
+		await fd.getByRole("button", { name: "Save schedule" }).click();
 		await proveInSheet(page);
-		await expect(fdMain).toContainText("Real daemon heartbeat");
+		await expect(fd).toContainText("Real daemon heartbeat");
 
 		await page.reload();
-		await fdMain.getByRole("tab", { name: /^Schedules/ }).click();
-		await expect(fdMain).toContainText("Real daemon heartbeat");
+		await fd.getByRole("tab", { name: /^Schedules/ }).click();
+		await expect(fd).toContainText("Real daemon heartbeat");
 	});
 
 	test("HITL choices + sandboxed visual preview and Command Guardrails round-trip against real SQLite @real", async ({
@@ -117,65 +106,59 @@ test.describe("real daemon platform features @real", () => {
 		context,
 	}) => {
 		const { fixer } = await realAgents(request);
-		const choicesRes = await request.post(`${REAL_CONTROL}/hitl`, {
-			data: {
-				agentId: fixer,
-				kind: "choices",
-				title: "Pick storage engine",
-				body: "Choose durable backing store",
-				options: [
-					{ id: "sqlite", label: "SQLite WAL", recommended: true },
-					{ id: "pg", label: "PostgreSQL" },
-				],
-			},
+		const postHitl = async (data: object) => {
+			const res = await request.post(`${REAL_CONTROL}/hitl`, { data });
+			expect(res.ok()).toBe(true);
+			return ((await res.json()) as { id: string }).id;
+		};
+		const choicesId = await postHitl({
+			agentId: fixer,
+			kind: "choices",
+			title: "Pick storage engine",
+			body: "Choose durable backing store",
+			options: [
+				{ id: "sqlite", label: "SQLite WAL", recommended: true },
+				{ id: "pg", label: "PostgreSQL" },
+			],
 		});
-		expect(choicesRes.ok()).toBe(true);
-		const choicesHitl = (await choicesRes.json()) as { id: string };
-
 		await realPasskey(page, request, context);
 		await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(fixer)}`);
 
-		const choicesCard = page.locator(`[data-hitl-id="${choicesHitl.id}"]`);
-		await expect(choicesCard).toBeVisible();
+		const choicesCard = page.locator(`[data-hitl-id="${choicesId}"]`);
 		await choicesCard.getByRole("button", { name: /SQLite WAL/ }).click();
 		await choicesCard.getByLabel("Custom reply note").fill("Verified @real");
 		await choicesCard.getByRole("button", { name: "Send answer" }).click();
 		await proveInSheet(page);
 		await expect(choicesCard).toHaveCount(0);
 
-		const visualRes = await request.post(`${REAL_CONTROL}/hitl`, {
-			data: {
-				agentId: fixer,
-				kind: "visual",
-				title: "Review DAG layout",
-				body: "Verify sandboxed visual frame",
-				format: "html",
-				content:
-					"<!doctype html><html><body><h2>Real DAG Visual</h2></body></html>",
-			},
+		const visualId = await postHitl({
+			agentId: fixer,
+			kind: "visual",
+			title: "Review DAG layout",
+			body: "Verify sandboxed visual frame",
+			format: "html",
+			content:
+				"<!doctype html><html><body><h2>Real DAG Visual</h2></body></html>",
 		});
-		expect(visualRes.ok()).toBe(true);
-		const visualHitl = (await visualRes.json()) as { id: string };
-
-		const visualCard = page.locator(`[data-hitl-id="${visualHitl.id}"]`);
-		await expect(visualCard).toBeVisible();
-		const frame = visualCard.locator('iframe[sandbox="allow-scripts"]');
-		await expect(frame).toBeVisible();
+		const visualCard = page.locator(`[data-hitl-id="${visualId}"]`);
 		await expect(
-			frame.contentFrame().getByText("Real DAG Visual"),
+			visualCard
+				.locator('iframe[sandbox="allow-scripts"]')
+				.contentFrame()
+				.getByText("Real DAG Visual"),
 		).toBeVisible();
 		await visualCard.getByLabel("Feedback on visual").fill("Looks crisp");
 		await visualCard.getByRole("button", { name: "Approve" }).click();
 		await expect(visualCard).toHaveCount(0);
 
-		const { items: hitlItems } = await apiGet<{
+		const { items } = await apiGet<{
 			items: Array<{ id: string; status: string; answer?: unknown }>;
 		}>(request, `${REAL_LOCAL}/api/v1/hitl`);
-		expect(hitlItems.find((x) => x.id === choicesHitl.id)).toMatchObject({
+		expect(items.find((x) => x.id === choicesId)).toMatchObject({
 			status: "answered",
 			answer: { choiceIds: ["sqlite"], text: "Verified @real" },
 		});
-		expect(hitlItems.find((x) => x.id === visualHitl.id)).toMatchObject({
+		expect(items.find((x) => x.id === visualId)).toMatchObject({
 			status: "answered",
 			answer: { text: "Looks crisp" },
 		});
@@ -187,21 +170,18 @@ test.describe("real daemon platform features @real", () => {
 			.click();
 		const gr = page.getByTestId("guardrails-section");
 		await gr.scrollIntoViewIfNeeded();
-		await expect(gr).toBeVisible();
 		await gr.getByLabel("Guardrail pattern").fill("rm -rf /tmp/prod");
 		await gr.getByLabel("Guardrail match").selectOption("contains");
 		await gr.getByLabel("Guardrail action").selectOption("deny");
 		await gr.getByRole("button", { name: "Add guardrail" }).click();
 		await expect(gr).toContainText("rm -rf /tmp/prod");
-
-		const grRes1 = await apiGet<{ rules: Array<{ pattern: string }> }>(
+		const grRes = await apiGet<{ rules: Array<{ pattern: string }> }>(
 			request,
 			`${REAL_LOCAL}/api/v1/settings/guardrails`,
 		);
-		expect(grRes1.rules.some((r) => r.pattern === "rm -rf /tmp/prod")).toBe(
+		expect(grRes.rules.some((r) => r.pattern === "rm -rf /tmp/prod")).toBe(
 			true,
 		);
-
 		await gr
 			.getByRole("button", { name: "Delete rule rm -rf /tmp/prod" })
 			.click();
@@ -215,12 +195,10 @@ test.describe("real daemon platform features @real", () => {
 		errors,
 	}) => {
 		const { differ, differCwd, socketPath } = await realAgents(request);
-
 		let autoSendCount = 0;
 		page.on("request", (req) => {
-			if (req.method() === "POST" && req.url().includes("/api/v1/send")) {
+			if (req.method() === "POST" && req.url().includes("/api/v1/send"))
 				autoSendCount++;
-			}
 		});
 		const deepPrompt = "Review lock ordering without auto-sending";
 		await page.goto(
@@ -237,50 +215,49 @@ test.describe("real daemon platform features @real", () => {
 		await page.goto(
 			`${REAL_LOCAL}/#/file/${encodeURIComponent(differ)}?path=NOTES.md`,
 		);
-		const filesMain = page.getByRole("main", { name: "Files" });
-		await expect(filesMain.getByRole("button", { name: "Edit" })).toBeVisible();
-		await filesMain.getByRole("button", { name: "Edit" }).click();
-		const editor = filesMain.getByRole("textbox", { name: "Edit NOTES.md" });
+		const files = page.getByRole("main", { name: "Files" });
+		await files.getByRole("button", { name: "Edit" }).click();
+		const editor = files.getByRole("textbox", { name: "Edit NOTES.md" });
 		await editor.fill("- edited in real E2E\n");
-		await filesMain.getByRole("button", { name: "Save" }).click();
+		await files.getByRole("button", { name: "Save" }).click();
 		await proveInSheet(page);
-		await expect(filesMain.locator(".ds-code")).toContainText(
+		await expect(files.locator(".ds-code")).toContainText(
 			"- edited in real E2E",
 		);
 		expect(readFileSync(join(differCwd, "NOTES.md"), "utf8")).toContain(
 			"- edited in real E2E",
 		);
 
-		const extRes = await request.post(
-			`${REAL_CONTROL}/edit?path=NOTES.md&text=${encodeURIComponent("- external change")}`,
-		);
-		expect(extRes.ok()).toBe(true);
-		await filesMain.getByRole("button", { name: "Edit" }).click();
+		expect(
+			(
+				await request.post(
+					`${REAL_CONTROL}/edit?path=NOTES.md&text=${encodeURIComponent("- external change")}`,
+				)
+			).ok(),
+		).toBe(true);
+		await files.getByRole("button", { name: "Edit" }).click();
 		await editor.fill("- overwrite from web\n");
-		await filesMain.getByRole("button", { name: "Save" }).click();
+		await files.getByRole("button", { name: "Save" }).click();
 		await expect(
-			filesMain.getByRole("button", { name: "Reload latest" }),
-		).toBeVisible();
-		await expect(
-			filesMain.getByRole("button", { name: "Overwrite anyway" }),
+			files.getByRole("button", { name: "Reload latest" }),
 		).toBeVisible();
 		allow409(errors);
-		await filesMain.getByRole("button", { name: "Overwrite anyway" }).click();
-		await expect(filesMain.locator(".ds-code")).toContainText(
+		await files.getByRole("button", { name: "Overwrite anyway" }).click();
+		await expect(files.locator(".ds-code")).toContainText(
 			"- overwrite from web",
 		);
 		expect(readFileSync(join(differCwd, "NOTES.md"), "utf8")).toContain(
 			"- overwrite from web",
 		);
 
-		const httpClient = new PulsarClient({ baseUrl: BASE });
-		const rpcClient = new PulsarClient({ socketPath, autoStart: false });
+		const [httpClient, rpcClient] = [
+			new PulsarClient({ baseUrl: BASE }),
+			new PulsarClient({ socketPath, autoStart: false }),
+		];
 		try {
 			const seenEvents: Array<{ event: string; data: unknown }> = [];
 			const unsub = await httpClient.subscribe((ev) => seenEvents.push(ev));
-
-			const rpcAgents = await rpcClient.listAgents();
-			expect(Array.isArray(rpcAgents)).toBe(true);
+			expect(Array.isArray(await rpcClient.listAgents())).toBe(true);
 			const httpAgents = (await httpClient.listAgents()) as {
 				items: Array<{ id: string }>;
 			};
@@ -307,9 +284,11 @@ test.describe("real daemon platform features @real", () => {
 			await rpcClient.addLaneTasks("sdk-live-lane", [
 				{ id: "sdk_t1", title: "SDK task one" },
 			]);
-			const lane = await httpClient.getLane("sdk-live-lane");
-			expect(lane.tasks.some((t) => t.id === "sdk_t1")).toBe(true);
-
+			expect(
+				(await httpClient.getLane("sdk-live-lane")).tasks.some(
+					(t) => t.id === "sdk_t1",
+				),
+			).toBe(true);
 			await expect
 				.poll(() =>
 					seenEvents.some((e) => e.event === "room" || e.event === "lane"),

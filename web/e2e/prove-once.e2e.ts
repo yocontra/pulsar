@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import type { AgentsPage } from "../src/api/types.ts";
 import {
 	addAuthenticator,
@@ -11,36 +11,16 @@ import {
 import { apiGet, mockRealtime } from "./helpers.ts";
 
 const phone = () => test.info().project.name.endsWith("phone");
-
-async function countCeremonies(context: BrowserContext) {
-	await context.addInitScript(() => {
-		const w = window as unknown as { __ceremonies: number };
-		w.__ceremonies = 0;
-		const c = navigator.credentials;
-		if (!c) return;
-		const wrap =
-			(fn: (o?: never) => unknown) =>
-			(o?: CredentialRequestOptions | CredentialCreationOptions) => {
-				if (o && "publicKey" in o) w.__ceremonies++;
-				return fn.call(c, o as never);
-			};
-		c.get = wrap(c.get) as CredentialsContainer["get"];
-		c.create = wrap(c.create) as CredentialsContainer["create"];
-	});
-}
-
+const sheet = (page: Page) => page.getByRole("dialog", { name: "Prove Human" });
 const ceremonies = (page: Page) =>
 	page.evaluate(
 		() => (window as unknown as { __ceremonies: number }).__ceremonies,
 	);
-const sheet = (page: Page) => page.getByRole("dialog", { name: "Prove Human" });
-const home = (page: Page) =>
-	page.evaluate(() => {
-		location.hash = "#/";
-	});
 
 async function expectProven(page: Page, yes: boolean) {
-	await home(page);
+	await page.evaluate(() => {
+		location.hash = "#/";
+	});
 	if (phone()) await page.getByTestId("tab-settings").click();
 	await expect(
 		page.getByRole("button", { name: /^Prove Human: / }).first(),
@@ -57,13 +37,25 @@ async function allowOnce(page: Page, authId: string) {
 	const card = page.locator(".prompt-inline .approval-card");
 	await expect(card).toBeVisible();
 	await card.getByRole("button", { name: /^Allow once( · Face ID)?$/ }).click();
-	return card;
 }
 
 test.describe("Prove Human once", () => {
 	test.beforeEach(async ({ page, request, context }) => {
 		await resetPasskeys(request);
-		await countCeremonies(context);
+		await context.addInitScript(() => {
+			const w = window as unknown as { __ceremonies: number };
+			w.__ceremonies = 0;
+			const c = navigator.credentials;
+			if (!c) return;
+			const wrap =
+				(fn: (o?: never) => unknown) =>
+				(o?: CredentialRequestOptions | CredentialCreationOptions) => {
+					if (o && "publicKey" in o) w.__ceremonies++;
+					return fn.call(c, o as never);
+				};
+			c.get = wrap(c.get) as CredentialsContainer["get"];
+			c.create = wrap(c.create) as CredentialsContainer["create"];
+		});
 		await page.goto(`${localhostBase()}/`);
 		await addAuthenticator(page, context);
 	});
@@ -127,8 +119,7 @@ test.describe("Prove Human once", () => {
 		context,
 		request,
 	}) => {
-		const authId = await agentId(request, "name=apparish-auth");
-		await allowOnce(page, authId);
+		await allowOnce(page, await agentId(request, "name=apparish-auth"));
 		await sheet(page)
 			.getByRole("button", { name: /^Prove with/ })
 			.click();

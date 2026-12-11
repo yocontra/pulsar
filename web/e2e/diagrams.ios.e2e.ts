@@ -9,9 +9,7 @@ const REPLY = [
 	'```mermaid\npie title refresh time\n  "network" : 70\n  "lock wait" : 30\n```',
 ].join("\n");
 
-test.afterAll(async ({ request }) => {
-	await restoreMock(request);
-});
+test.afterAll(({ request }) => restoreMock(request));
 
 test("mermaid diagrams fit the phone column under CSP while inline HTML styles remain blocked", async ({
 	page,

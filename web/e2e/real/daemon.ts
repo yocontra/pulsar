@@ -1,7 +1,4 @@
-/**
- * Real pulsar daemon for the `@real` E2E suite: dev-mode HTTP on 127.0.0.1
- * serving dist/web, isolated temp HOME/PULSAR_HOME, fake socket agents.
- */
+/** Real pulsar daemon for `@real`: dev HTTP + isolated temp HOME/PULSAR_HOME + fake socket agents. */
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -12,7 +9,11 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { createServer, type ServerResponse } from "node:http";
+import {
+	createServer,
+	type IncomingMessage,
+	type ServerResponse,
+} from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { SAMPLE_PDF, SCREENSHOT } from "../../mock/images.ts";
@@ -23,9 +24,7 @@ const FIXTURE = resolve(
 	import.meta.dir,
 	"../../../test/fixtures/transcripts/claude/session.jsonl",
 );
-const SESSION = "0000aaaa-1111-4222-8333-444455556666";
-const CWD = "/work/demo";
-
+const [SESSION, CWD] = ["0000aaaa-1111-4222-8333-444455556666", "/work/demo"];
 const root = mkdtempSync(join(tmpdir(), "pulsar-real-e2e-"));
 const home = join(root, "home");
 process.env.HOME = home;
@@ -33,6 +32,7 @@ process.env.PULSAR_HOME = join(root, "state");
 process.env.CLAUDE_CONFIG_DIR = join(home, ".claude");
 delete process.env.XDG_STATE_HOME;
 mkdirSync(process.env.PULSAR_HOME, { recursive: true });
+
 const claudeProj = (cwd: string) =>
 	join(home, ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
 const projectDir = claudeProj(CWD);
@@ -42,16 +42,16 @@ copyFileSync(FIXTURE, transcript);
 const subagents = join(projectDir, SESSION, "subagents");
 mkdirSync(subagents, { recursive: true });
 const subAt = new Date(Date.now() - 5 * 60_000).toISOString();
-const subRecord = (o: object) =>
+const subRec = (o: object) =>
 	`${JSON.stringify({ isSidechain: true, agentId: "a0demo0subagent", timestamp: subAt, ...o })}\n`;
 writeFileSync(
 	join(subagents, "agent-a0demo0subagent.jsonl"),
-	subRecord({
+	subRec({
 		type: "user",
 		uuid: "sub-u1",
 		message: { role: "user", content: "List every caller of refresh()." },
 	}) +
-		subRecord({
+		subRec({
 			type: "assistant",
 			uuid: "sub-a1",
 			message: {
@@ -106,8 +106,7 @@ await teammate.listen();
 async function agent(reg: Partial<Registration> & { name: string }) {
 	const client = new DaemonClient();
 	await client.connect(false);
-	const project = reg.project ?? "demo";
-	const harness = reg.harness ?? "pi";
+	const [project, harness] = [reg.project ?? "demo", reg.harness ?? "pi"];
 	const r = await client.call<{ agent: { id: string } }>("hello", {
 		protocol: PROTOCOL_VERSION,
 		registration: {
@@ -183,17 +182,19 @@ writeFileSync(join(repo, "src", "lock.ts"), "export const locked = true;\n");
 writeFileSync(join(repo, "NOTES.md"), "- lock first\n");
 const differ = await agent({ name: "differ", cwd: repo, branch: "fix-lock" });
 
-const others = [
-	await agent({ name: "docs-writer" }),
-	await agent({ name: "api-1", project: "api" }),
-	await agent({ name: "api-2", project: "api" }),
-	await agent({ name: "api-3", project: "api", harness: "codex" }),
-];
+const others = await Promise.all([
+	agent({ name: "docs-writer" }),
+	agent({ name: "api-1", project: "api" }),
+	agent({ name: "api-2", project: "api" }),
+	agent({ name: "api-3", project: "api", harness: "codex" }),
+]);
 const bigLog = process.env.PULSAR_REAL_BIG_TRANSCRIPT;
 const bigchat = bigLog
-	? await (async () => {
-			const session = "0000bbbb-1111-4222-8333-444455556666";
-			const cwd = "/work/big";
+	? await (() => {
+			const [session, cwd] = [
+				"0000bbbb-1111-4222-8333-444455556666",
+				"/work/big",
+			];
 			const dir = claudeProj(cwd);
 			mkdirSync(dir, { recursive: true });
 			copyFileSync(bigLog, join(dir, `${session}.jsonl`));
@@ -221,12 +222,16 @@ daemon.service.registry.setNeedsYou(others[0]!.id, {
 });
 
 let n = 0;
-function append(text: string) {
-	n++;
-	const uuid = `live-${n}`;
+const appendLines = (records: object[]) =>
 	appendFileSync(
 		transcript,
-		`${JSON.stringify({
+		records.map((r) => `${JSON.stringify(r)}\n`).join(""),
+	);
+
+function append(text: string) {
+	const uuid = `live-${++n}`;
+	appendLines([
+		{
 			type: "assistant",
 			uuid,
 			parentUuid: null,
@@ -238,8 +243,8 @@ function append(text: string) {
 				model: "claude-fable-5-2",
 				content: [{ type: "text", text }],
 			},
-		})}\n`,
-	);
+		},
+	]);
 	return uuid;
 }
 
@@ -255,7 +260,7 @@ function appendMedia() {
 			data: Buffer.from(buf).toString("base64"),
 		},
 	});
-	const records = [
+	appendLines([
 		{
 			type: "assistant",
 			uuid: `media-a-${n}`,
@@ -302,11 +307,7 @@ function appendMedia() {
 				],
 			},
 		},
-	];
-	appendFileSync(
-		transcript,
-		records.map((r) => `${JSON.stringify(r)}\n`).join(""),
-	);
+	]);
 }
 
 let presence: {
@@ -354,38 +355,39 @@ async function ask(login: string, asTerminal: boolean) {
 }
 
 let archiveFixture: Awaited<ReturnType<typeof agent>> | undefined;
-const sendJson = (res: ServerResponse, body: unknown, code = 200) => {
+const json = (res: ServerResponse, body: unknown, code = 200) => {
 	res.writeHead(code, { "content-type": "application/json" });
 	res.end(JSON.stringify(body));
+};
+const readJson = async (req: IncomingMessage) => {
+	const chunks: Buffer[] = [];
+	for await (const c of req) chunks.push(c as Buffer);
+	return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<
+		string,
+		unknown
+	>;
 };
 
 const control = createServer(async (req, res) => {
 	const url = new URL(req.url ?? "/", "http://x");
-	const p = url.pathname;
+	const [p, m] = [url.pathname, req.method ?? "GET"];
 	if (p === "/e2e-identity")
-		return sendJson(res, {
+		return json(res, {
 			token: process.env.PULSAR_E2E_TOKEN ?? null,
 			machineId: daemon.service.machineId,
 		});
-	if (p === "/archive-fixture" && req.method === "POST") {
+	if (p === "/archive-fixture" && m === "POST") {
 		const sessionId = randomUUID();
 		const marker = "Keep this conversation after the session closes.";
 		writeFileSync(
 			join(projectDir, `${sessionId}.jsonl`),
-			`${JSON.stringify({
-				type: "user",
-				uuid: randomUUID(),
-				sessionId,
-				cwd: CWD,
-				timestamp: new Date().toISOString(),
-				message: { role: "user", content: marker },
-			})}\n`,
+			`${JSON.stringify({ type: "user", uuid: randomUUID(), sessionId, cwd: CWD, timestamp: new Date().toISOString(), message: { role: "user", content: marker } })}\n`,
 		);
 		const children = join(projectDir, sessionId, "subagents");
 		mkdirSync(children, { recursive: true });
 		writeFileSync(
 			join(children, "agent-a0demo0subagent.jsonl"),
-			subRecord({
+			subRec({
 				type: "user",
 				uuid: randomUUID(),
 				sessionId,
@@ -402,28 +404,28 @@ const control = createServer(async (req, res) => {
 			sessionId,
 			cwd: CWD,
 		});
-		return sendJson(res, { id: archiveFixture.id, marker });
+		return json(res, { id: archiveFixture.id, marker });
 	}
-	if (p === "/archive-fixture" && req.method === "DELETE") {
+	if (p === "/archive-fixture" && m === "DELETE") {
 		archiveFixture?.client.close();
 		archiveFixture = undefined;
 		return res.writeHead(204).end();
 	}
 	if (p === "/presence") {
-		if (req.method === "POST")
+		if (m === "POST")
 			await ask(
 				url.searchParams.get("login") ?? "live@example.com",
 				url.searchParams.get("as") === "terminal",
 			);
-		if (req.method === "DELETE") {
+		if (m === "DELETE") {
 			asker?.close();
 			asker = null;
 			presence = null;
 		}
-		return sendJson(res, presence ?? {});
+		return json(res, presence ?? {});
 	}
-	if (req.method === "POST" && p === "/reviewer-approval") {
-		return sendJson(
+	if (m === "POST" && p === "/reviewer-approval")
+		return json(
 			res,
 			await reviewer.client.call("interaction.ask", {
 				ref: randomUUID(),
@@ -433,18 +435,16 @@ const control = createServer(async (req, res) => {
 				timeoutMs: 20000,
 			}),
 		);
-	}
-	if (req.method === "POST" && p === "/append-media") {
+	if (m === "POST" && p === "/append-media") {
 		appendMedia();
-		return sendJson(res, { agent: fixer.id });
+		return json(res, { agent: fixer.id });
 	}
-	if (req.method === "POST" && p === "/append") {
-		return sendJson(res, {
+	if (m === "POST" && p === "/append")
+		return json(res, {
 			id: append(url.searchParams.get("text") ?? "live update"),
 			agent: fixer.id,
 		});
-	}
-	if (req.method === "POST" && p === "/edit") {
+	if (m === "POST" && p === "/edit") {
 		const path = url.searchParams.get("path") ?? "NOTES.md";
 		if (path.includes("..") || path.startsWith("/"))
 			return res.writeHead(400).end();
@@ -452,21 +452,20 @@ const control = createServer(async (req, res) => {
 			join(repo, path),
 			`${url.searchParams.get("text") ?? "edit"}\n`,
 		);
-		return sendJson(res, { agent: differ.id });
+		return json(res, { agent: differ.id });
 	}
 	if (p === "/pushes") {
 		const body = url.searchParams.get("body") ?? "";
-		return sendJson(res, {
+		return json(res, {
 			count: pushBodies.filter((b) => b.includes(body)).length,
 		});
 	}
 	if (p === "/push") {
 		const id = url.searchParams.get("id") ?? "";
 		const text = pushTexts.get(id) ?? null;
-		if (text && req.method === "POST") {
-			appendFileSync(
-				transcript,
-				`${JSON.stringify({
+		if (text && m === "POST") {
+			appendLines([
+				{
 					type: "user",
 					uuid: `push-${id}`,
 					timestamp: new Date().toISOString(),
@@ -481,20 +480,16 @@ const control = createServer(async (req, res) => {
 						role: "user",
 						content: `Another Claude session sent a message:\n<cross-session-message from-name="user via Pulsar">\n${text}\n</cross-session-message>`,
 					},
-				})}\n`,
-			);
+				},
+			]);
 		}
-		return sendJson(res, { text, agent: fixer.id }, text ? 200 : 404);
+		return json(res, { text, agent: fixer.id }, text ? 200 : 404);
 	}
-	if (req.method === "POST" && p === "/hitl") {
+	if (m === "POST" && p === "/hitl") {
 		try {
-			const chunks: Buffer[] = [];
-			for await (const chunk of req) chunks.push(chunk as Buffer);
-			const body = JSON.parse(
-				Buffer.concat(chunks).toString("utf8") || "{}",
-			) as {
-				agentId: string;
-				kind: "choices" | "visual" | "secret";
+			const b = (await readJson(req)) as {
+				agentId?: string;
+				kind?: "choices" | "visual" | "secret";
 				title?: string;
 				body?: string;
 				options?: unknown[];
@@ -504,37 +499,32 @@ const control = createServer(async (req, res) => {
 				name?: string;
 			};
 			const rawPayload =
-				body.kind === "choices"
-					? { kind: "choices", title: body.title, options: body.options ?? [] }
-					: body.kind === "visual"
+				b.kind === "choices"
+					? { kind: "choices", title: b.title, options: b.options ?? [] }
+					: b.kind === "visual"
 						? {
 								kind: "visual",
-								title: body.title,
-								format: body.format ?? "html",
-								content: body.content ?? body.html ?? "",
+								title: b.title,
+								format: b.format ?? "html",
+								content: b.content ?? b.html ?? "",
 							}
-						: {
-								kind: "secret",
-								title: body.title,
-								name: body.name ?? "API_KEY",
-							};
+						: { kind: "secret", title: b.title, name: b.name ?? "API_KEY" };
 			const payload = daemon.service.hitl.validatePayload(rawPayload);
 			const sender =
-				[fixer, reviewer, differ, ...others].find(
-					(a) => a.id === body.agentId,
-				) ?? fixer;
+				[fixer, reviewer, differ, ...others].find((a) => a.id === b.agentId) ??
+				fixer;
 			const sent = await sender.client.call<{ message: { id: string } }>(
 				"send",
 				{
 					to: "operator",
-					body: body.body || body.title || "HITL request",
+					body: b.body || b.title || "HITL request",
 					expectReply: true,
 					payload,
 				},
 			);
-			return sendJson(res, daemon.service.hitl.byMessage(sent.message.id));
+			return json(res, daemon.service.hitl.byMessage(sent.message.id));
 		} catch (err) {
-			return sendJson(
+			return json(
 				res,
 				{ error: err instanceof Error ? err.message : String(err) },
 				400,
@@ -542,7 +532,7 @@ const control = createServer(async (req, res) => {
 		}
 	}
 	if (p === "/agents")
-		return sendJson(res, {
+		return json(res, {
 			teammatePort: teammate.port,
 			fixer: fixer.id,
 			reviewer: reviewer.id,
@@ -561,6 +551,7 @@ await new Promise<void>((ok) =>
 		ok,
 	),
 );
+
 const tlsPort = Number(process.env.PULSAR_REAL_TLS_PORT ?? 0);
 let tlsApp: InstanceType<typeof HttpTransport> | null = null;
 if (tlsPort) {
@@ -610,8 +601,8 @@ console.log(
 );
 
 let stopping: Promise<void> | null = null;
-const stop = () =>
-	(stopping ??= (async () => {
+const stop = () => {
+	stopping ??= (async () => {
 		control.close();
 		for (const c of [fixer, reviewer, ...others]) c.client.close();
 		asker?.close();
@@ -620,7 +611,9 @@ const stop = () =>
 		await daemon.stop();
 		rmSync(root, { recursive: true, force: true });
 		process.exit(0);
-	})());
+	})();
+	return stopping;
+};
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, stop);
 if (process.env.PULSAR_E2E_PIPE === "1") {
 	process.stdin.on("close", stop);

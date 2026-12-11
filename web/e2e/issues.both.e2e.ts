@@ -6,15 +6,24 @@ import { contrastFailures } from "./ui-audit.ts";
 const ghMode = (request: APIRequestContext, mode: string) =>
 	mockPost(request, "issue", { mode });
 
-async function openIssueFromPhoneMenu(page: Page) {
+async function openIssue(page: Page) {
+	if (isPhone()) {
+		await page
+			.locator("ion-header.p-agent-header")
+			.getByRole("button", { name: "More" })
+			.click();
+		await page.getByRole("menuitem", { name: "Issue #1378" }).click();
+		const s = page.getByTestId("issue-sheet");
+		await expect(s.getByRole("heading", { level: 2 })).toHaveText(
+			"Issue #1378",
+		);
+		return s;
+	}
 	await page
-		.locator("ion-header.p-agent-header")
-		.getByRole("button", { name: "More" })
+		.locator(".d-session-head")
+		.getByRole("button", { name: "Issue #1378" })
 		.click();
-	await page.getByRole("menuitem", { name: "Issue #1378" }).click();
-	const s = page.getByTestId("issue-sheet");
-	await expect(s.getByRole("heading", { level: 2 })).toHaveText("Issue #1378");
-	return s;
+	return page.getByRole("dialog", { name: "Issue #1378" });
 }
 
 test.describe("issue card", () => {
@@ -26,7 +35,7 @@ test.describe("issue card", () => {
 	}) => {
 		if (isPhone()) {
 			await openAgent(page, request, "name=apparish-auth", { localhost: true });
-			const s = await openIssueFromPhoneMenu(page);
+			const s = await openIssue(page);
 			await expect(s.locator(".i-title a")).toHaveText(
 				"#1378 Token refresh races with logout",
 			);
@@ -51,11 +60,7 @@ test.describe("issue card", () => {
 			return;
 		}
 		await openAgent(page, request, "name=apparish-auth", { ready: true });
-		await page
-			.locator(".d-session-head")
-			.getByRole("button", { name: "Issue #1378" })
-			.click();
-		const card = page.getByRole("dialog", { name: "Issue #1378" });
+		const card = await openIssue(page);
 		await expect(card.locator(".i-title a")).toHaveAttribute(
 			"href",
 			"https://github.com/acme/apparish/issues/1378",
@@ -73,7 +78,7 @@ test.describe("issue card", () => {
 		await expect(card).toBeHidden();
 	});
 
-	test("the agent list row shows the issue and opens the card", async ({
+	test("the agent list row shows the issue and gh errors explain why", async ({
 		page,
 		request,
 	}) => {
@@ -97,8 +102,13 @@ test.describe("issue card", () => {
 					.locator(".p-issue"),
 			).toHaveText("#1378");
 			await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
-			await expect(await openIssueFromPhoneMenu(page)).toContainText(
+			await expect(await openIssue(page)).toContainText(
 				"Token refresh races with logout",
+			);
+			await ghMode(request, "logged_out");
+			await page.reload();
+			await expect(await openIssue(page)).toContainText(
+				"gh is not logged in on studio. Run gh auth login there.",
 			);
 			return;
 		}
@@ -113,34 +123,18 @@ test.describe("issue card", () => {
 		await expect(
 			page.getByRole("dialog", { name: "Issue #1378" }),
 		).toContainText("Token refresh races with logout");
-	});
 
-	test("gh logged out or missing issue says why", async ({ page, request }) => {
 		await ghMode(request, "logged_out");
-		if (isPhone()) {
-			await openAgent(page, request, "name=apparish-auth", { localhost: true });
-			await expect(await openIssueFromPhoneMenu(page)).toContainText(
-				"gh is not logged in on studio. Run gh auth login there.",
-			);
-			return;
-		}
+		await page.reload();
 		await openAgent(page, request, "name=apparish-auth", { ready: true });
-		await page
-			.locator(".d-session-head")
-			.getByRole("button", { name: "Issue #1378" })
-			.click();
-		await expect(
-			page.getByRole("dialog", { name: "Issue #1378" }),
-		).toContainText("gh is not logged in on studio. Run gh auth login there.");
+		await expect(await openIssue(page)).toContainText(
+			"gh is not logged in on studio. Run gh auth login there.",
+		);
 		await page.keyboard.press("Escape");
 		await ghMode(request, "not_found");
 		await page.reload();
-		await page
-			.locator(".d-session-head")
-			.getByRole("button", { name: "Issue #1378" })
-			.click();
-		await expect(
-			page.getByRole("dialog", { name: "Issue #1378" }),
-		).toContainText("#1378 wasn't found in this repo.");
+		await expect(await openIssue(page)).toContainText(
+			"#1378 wasn't found in this repo.",
+		);
 	});
 });

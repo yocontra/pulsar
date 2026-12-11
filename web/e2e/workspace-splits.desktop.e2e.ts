@@ -11,7 +11,7 @@ import { untitledIconControls } from "./ui-audit.ts";
 test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 	test.afterEach(({ request }) => restoreMock(request));
 
-	test("multi-pane split layouts, resize, maximize/restore, reload persistence, and exit", async ({
+	test("split layouts, resize, maximize/restore, reload persistence, and PTY terminal work cleanly", async ({
 		page,
 		request,
 	}) => {
@@ -27,13 +27,14 @@ test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 			.getByRole("button", { name: "Split" })
 			.click();
 		await expect(page.locator(".d-split-pane")).toHaveCount(2);
-
 		const firstPane = page.locator(".d-split-pane").first();
-		const beforeBox = (await firstPane.boundingBox())!;
-		const rBox = (await page
-			.locator(".d-split-grid .d-split-resizer")
-			.first()
-			.boundingBox())!;
+		const [beforeBox, rBox] = [
+			(await firstPane.boundingBox())!,
+			(await page
+				.locator(".d-split-grid .d-split-resizer")
+				.first()
+				.boundingBox())!,
+		];
 		await page.mouse.move(rBox.x + rBox.width / 2, rBox.y + rBox.height / 2);
 		await page.mouse.down();
 		await page.mouse.move(rBox.x + 110, rBox.y + rBox.height / 2, { steps: 5 });
@@ -53,7 +54,6 @@ test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 		await expect(page.locator(".d-split-pane")).toHaveCount(1);
 		await page.getByRole("button", { name: "Restore pane" }).click();
 		await expect(page.locator(".d-split-pane")).toHaveCount(3);
-
 		expect(await untitledIconControls(page)).toEqual([]);
 		expect(await refreshControls(page)).toEqual([]);
 
@@ -65,14 +65,8 @@ test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 		}
 		await page.getByRole("button", { name: "Exit split" }).click();
 		await expect(page.locator(".d-split-bar")).toHaveCount(0);
-	});
 
-	test("integrated PTY terminal open, input, Ctrl+C, clear, resize, and Ctrl+` toggle", async ({
-		page,
-		request,
-	}) => {
 		await withMockSession(page, request);
-		const authId = await agentId(request, "name=apparish-auth machine=studio");
 		await page.setViewportSize(VIEWPORTS.desktop);
 		await page.evaluate((id) => {
 			location.hash = `#/a/${encodeURIComponent(id)}`;
@@ -98,10 +92,12 @@ test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 			"pulsar-splits-pty",
 		);
 
-		const beforeH = (await drawer.boundingBox())!.height;
-		const trBox = (await drawer
-			.getByRole("separator", { name: "Resize terminal" })
-			.boundingBox())!;
+		const [beforeH, trBox] = [
+			(await drawer.boundingBox())!.height,
+			(await drawer
+				.getByRole("separator", { name: "Resize terminal" })
+				.boundingBox())!,
+		];
 		await page.mouse.move(
 			trBox.x + trBox.width / 2,
 			trBox.y + trBox.height / 2,

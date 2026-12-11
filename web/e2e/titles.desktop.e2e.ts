@@ -8,7 +8,7 @@ const session = async (page: Page, id: string) => {
 };
 
 const SCREENS: [string, (page: Page, id: string) => Promise<void>][] = [
-	["home tree", async (p) => ready(p)],
+	["home tree", ready],
 	["agent page header and composer", session],
 	[
 		"changes panel",
@@ -66,19 +66,19 @@ const SCREENS: [string, (page: Page, id: string) => Promise<void>][] = [
 	],
 ];
 
-test.describe("hover titles", () => {
-	for (const [name, open] of SCREENS)
-		test(`${name}: icon-only controls and relative times have titles`, async ({
-			page,
-			request,
-		}) => {
-			await open(page, await agentId(request, "name=apparish-auth"));
-			await page.waitForTimeout(300);
-			expect
-				.soft(await untitledIconControls(page), `${name}: icon-only controls`)
-				.toEqual([]);
-			expect
-				.soft(await untitledRelativeTimes(page), `${name}: relative times`)
-				.toEqual([]);
-		});
+test("icon-only controls and relative times have hover titles across desktop screens", async ({
+	page,
+	request,
+}) => {
+	const id = await agentId(request, "name=apparish-auth");
+	for (const [name, open] of SCREENS) {
+		await open(page, id);
+		await page.waitForTimeout(300);
+		expect
+			.soft(await untitledIconControls(page), `${name}: icon-only controls`)
+			.toEqual([]);
+		expect
+			.soft(await untitledRelativeTimes(page), `${name}: relative times`)
+			.toEqual([]);
+	}
 });

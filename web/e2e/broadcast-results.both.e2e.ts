@@ -7,17 +7,21 @@ test("editing a broadcast retires its confirmation and late recipient check", as
 	await page.goto(
 		`/#/broadcast?s=${encodeURIComponent("project=apparish machine=studio")}`,
 	);
-	const body = page.getByLabel("Broadcast message");
-	const send = page.locator(".bc-send-btn");
+	const [body, send, confirm] = [
+		page.getByLabel("Broadcast message"),
+		page.locator(".bc-send-btn"),
+		page.getByRole("alertdialog", { name: "Confirm send" }),
+	];
 	await body.fill("First draft");
 	await send.click();
-	const confirm = page.getByRole("alertdialog", { name: "Confirm send" });
 	await expect(confirm).toBeVisible();
 	await page.getByRole("radio", { name: "Next turn" }).click();
 	await expect(confirm).toHaveCount(0);
 
-	const waiting = Promise.withResolvers<void>();
-	const release = Promise.withResolvers<void>();
+	const [waiting, release] = [
+		Promise.withResolvers<void>(),
+		Promise.withResolvers<void>(),
+	];
 	let sends = 0;
 	await page.route("**/api/v1/send", async (route) => {
 		if (!route.request().postDataJSON().dryRun) {
@@ -55,14 +59,16 @@ test("editing a broadcast retires its confirmation and late recipient check", as
 	await expect(confirm).toHaveCount(0);
 });
 
-test("a saved broadcast pages recipients and follows up only with the selected subset after reload", async ({
+test("saved broadcast pages recipients, persists selection across reload, and follows up cleanly", async ({
 	page,
 	request,
 }) => {
 	const phone = isPhone();
 	if (phone) await page.setViewportSize({ width: 320, height: 680 });
-	const target = await agentId(request, "name=apparish-auth");
-	const second = await agentId(request, "name=codex@apparish");
+	const [target, second] = [
+		await agentId(request, "name=apparish-auth"),
+		await agentId(request, "name=codex@apparish"),
+	];
 	let sent = 0;
 	const cursors: (string | null)[] = [];
 	page.on("request", (req) => {
@@ -123,7 +129,7 @@ test("a saved broadcast pages recipients and follows up only with the selected s
 	expect(sent).toBe(0);
 });
 
-test("the actual Broadcast results link opens the sent broadcast on this device", async ({
+test("sent Broadcast results link opens the sent broadcast on this device", async ({
 	page,
 }) => {
 	const phone = isPhone();

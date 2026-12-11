@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import {
 	agentId,
 	expect,
@@ -16,25 +16,6 @@ const strip = (page: Page) => page.getByTestId("queue-strip");
 const row = (page: Page, text: string) =>
 	strip(page).locator(".q-row", { hasText: text });
 
-async function seedQueue(page: Page, request: APIRequestContext) {
-	const createdAt = Date.now();
-	await page.clock.setFixedTime(createdAt);
-	await mockPost(request, "queue", {
-		reset: true,
-		agent: QUEUED_AGENT,
-		items: [
-			{ body: "Run the billing tests next", state: "next-turn", createdAt },
-			{
-				body: "Pause refresh() changes",
-				state: "held",
-				mine: false,
-				from: { id: "claude:9", name: "apparish-auth" },
-			},
-			{ body: "Then rebase on main", state: "idle" },
-		],
-	});
-}
-
 test.describe("queue strip", () => {
 	test.afterEach(({ request }) => mockPost(request, "queue", { reset: true }));
 
@@ -43,7 +24,22 @@ test.describe("queue strip", () => {
 		request,
 		context,
 	}) => {
-		await seedQueue(page, request);
+		const createdAt = Date.now();
+		await page.clock.setFixedTime(createdAt);
+		await mockPost(request, "queue", {
+			reset: true,
+			agent: QUEUED_AGENT,
+			items: [
+				{ body: "Run the billing tests next", state: "next-turn", createdAt },
+				{
+					body: "Pause refresh() changes",
+					state: "held",
+					mine: false,
+					from: { id: "claude:9", name: "apparish-auth" },
+				},
+				{ body: "Then rebase on main", state: "idle" },
+			],
+		});
 		const id = await agentId(
 			request,
 			"name=codex@apparish branch=feat/billing",
@@ -84,9 +80,6 @@ test.describe("queue strip", () => {
 		await strip(page)
 			.getByRole("button", { name: "Save", exact: true })
 			.click();
-		await expect(
-			row(page, "Run the billing and auth tests next"),
-		).toBeVisible();
 		await row(page, "Run the billing and auth tests next")
 			.getByRole("button", { name: /^Cancel/ })
 			.click();
@@ -103,11 +96,9 @@ test.describe("queue strip", () => {
 
 	test("no strip when nothing waits", async ({ page, request }) => {
 		test.skip(isPhone(), "desktop only");
-		const id = await agentId(
-			request,
-			"name=codex@apparish branch=feat/billing",
+		await page.goto(
+			`/#/a/${encodeURIComponent(await agentId(request, "name=codex@apparish branch=feat/billing"))}`,
 		);
-		await page.goto(`/#/a/${encodeURIComponent(id)}`);
 		await expect(page.locator(".prompt textarea")).toBeVisible();
 		await expect(page.getByTestId("queue-strip")).toHaveCount(0);
 	});

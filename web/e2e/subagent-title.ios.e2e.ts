@@ -1,19 +1,20 @@
 import type { Page } from "@playwright/test";
 import { agentId, expect, test } from "./fixtures.ts";
 
-const SUB = "sub:a3nested";
-const NAME = "Check the test runner flags";
+const [SUB, NAME] = ["sub:a3nested", "Check the test runner flags"];
 
-function topBar(page: Page, set?: string) {
-	return page.evaluate((set) => {
+const topBar = (page: Page, set?: string) =>
+	page.evaluate((txt) => {
 		const bar = [
 			...document.querySelectorAll<HTMLElement>(".p-sub-header ion-toolbar"),
 		].find((b) => b.checkVisibility())!;
 		const glyphs = (el: Element) => {
 			const range = document.createRange();
 			range.selectNodeContents(el);
-			const r = range.getBoundingClientRect();
-			const box = el.getBoundingClientRect();
+			const [r, box] = [
+				range.getBoundingClientRect(),
+				el.getBoundingClientRect(),
+			];
 			return {
 				left: Math.max(r.left, box.left),
 				right: Math.min(r.right, box.right),
@@ -21,15 +22,17 @@ function topBar(page: Page, set?: string) {
 		};
 		const back = bar.querySelector(".p-back")!;
 		const label = back.querySelector("span")!;
-		if (set) label.textContent = set;
-		const h1 = bar.querySelector<HTMLElement>(".p-nav-title h1")!;
-		const sub = bar.querySelector(".p-nav-sub")!;
-		const actions = bar
-			.querySelector(".p-agent-actions")!
-			.getBoundingClientRect();
-		const title = h1.getBoundingClientRect();
-		const toolbar = bar.getBoundingClientRect();
-		const s = getComputedStyle(h1);
+		if (txt) label.textContent = txt;
+		const [h1, sub] = [
+			bar.querySelector<HTMLElement>(".p-nav-title h1")!,
+			bar.querySelector(".p-nav-sub")!,
+		];
+		const [actions, title, toolbar, s] = [
+			bar.querySelector(".p-agent-actions")!.getBoundingClientRect(),
+			h1.getBoundingClientRect(),
+			bar.getBoundingClientRect(),
+			getComputedStyle(h1),
+		];
 		return {
 			label: label.textContent ?? "",
 			actionsFit:
@@ -45,16 +48,15 @@ function topBar(page: Page, set?: string) {
 			titleWidth: h1.clientWidth,
 			truncated: h1.scrollWidth > h1.clientWidth + 1,
 			ellipsis: s.textOverflow === "ellipsis" && s.overflow === "hidden",
-			barRight: bar.getBoundingClientRect().right,
+			barRight: toolbar.right,
 		};
 	}, set);
-}
 
-async function direct(page: Page, _auth: string, sub: string) {
+const direct = async (page: Page, _auth: string, sub: string) => {
 	await page.goto("about:blank");
 	await page.goto(`/#/s/${encodeURIComponent(sub)}`);
 	await page.locator(`[data-subagent-page="${sub}"]`).waitFor();
-}
+};
 
 const OPENS: [
 	string,
@@ -80,7 +82,7 @@ const OPENS: [
 	["MMMMMMMMMMMM", direct, "MMMMMMMMMMMM"],
 ];
 
-test("the subagent's title clears its back button at 320 px, 23 px text", async ({
+test("subagent title clears back button at 320 px, 23 px text", async ({
 	page,
 	request,
 }) => {
@@ -92,9 +94,8 @@ test("the subagent's title clears its back button at 320 px, 23 px text", async 
 		document.addEventListener("DOMContentLoaded", apply);
 		document.addEventListener(
 			"ionViewDidEnter",
-			(event) => {
-				if (event.target instanceof HTMLElement)
-					event.target.dataset.entered = "true";
+			(e) => {
+				if (e.target instanceof HTMLElement) e.target.dataset.entered = "true";
 			},
 			true,
 		);

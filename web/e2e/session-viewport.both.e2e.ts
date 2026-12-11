@@ -27,13 +27,13 @@ const test = base.extend<{ quietAgent: string }>({
 });
 
 for (const count of [0, 40]) {
-	test(`a session with ${count} events fills the viewport and keeps the composer docked`, async ({
+	test(`session with ${count} events fills viewport and keeps composer docked`, async ({
 		page,
 		quietAgent: id,
 	}) => {
 		const mobile = isPhone();
-		const isTranscript = (url: URL) =>
-			url.pathname === `/api/v1/agents/${encodeURIComponent(id)}/transcript`;
+		const isTranscript = (u: URL) =>
+			u.pathname === `/api/v1/agents/${encodeURIComponent(id)}/transcript`;
 		await page.route(isTranscript, (route) =>
 			route.fulfill({
 				json: {
@@ -54,8 +54,10 @@ for (const count of [0, 40]) {
 		);
 		await page.goto(`/#/a/${encodeURIComponent(id)}`);
 		await response;
-		const session = page.locator("section.session:visible");
-		const dock = session.locator(".composer");
+		const [session, dock] = [
+			page.locator("section.session:visible"),
+			page.locator("section.session:visible .composer"),
+		];
 		const scroller = session.locator(".ds-scroller > div").first();
 		await expect(dock.locator("textarea")).toBeVisible();
 		await expect(session.locator(".transcript-skel")).toHaveCount(0);
@@ -63,28 +65,31 @@ for (const count of [0, 40]) {
 			await expect(
 				session.getByText(`Viewport turn ${count - 1}`, { exact: true }),
 			).toBeVisible();
+
 		await expect
 			.poll(() =>
-				session.evaluate((s, mobile) => {
-					const shell = s.closest(mobile ? ".ion-page" : ".d-app")!;
-					const shellBox = shell.getBoundingClientRect();
-					const frameBox = mobile
+				session.evaluate((s, mob) => {
+					const shellBox = s
+						.closest(mob ? ".ion-page" : ".d-app")!
+						.getBoundingClientRect();
+					const frame = mob
 						? { bottom: innerHeight, right: innerWidth }
 						: s.closest(".d-main")!.getBoundingClientRect();
-					const box = s.getBoundingClientRect();
-					const composer = s
-						.querySelector(".composer")!
-						.getBoundingClientRect();
+					const [box, comp] = [
+						s.getBoundingClientRect(),
+						s.querySelector(".composer")!.getBoundingClientRect(),
+					];
 					return (
 						Math.abs(shellBox.top) < 2 &&
 						Math.abs(shellBox.bottom - innerHeight) < 2 &&
-						Math.abs(box.bottom - frameBox.bottom) < 2 &&
-						composer.bottom <= frameBox.bottom + 1 &&
-						composer.bottom >= frameBox.bottom - 48
+						Math.abs(box.bottom - frame.bottom) < 2 &&
+						comp.bottom <= frame.bottom + 1 &&
+						comp.bottom >= frame.bottom - 48
 					);
 				}, mobile),
 			)
 			.toBe(true);
+
 		const overflow = () =>
 			scroller.evaluate((el) => el.scrollHeight - el.clientHeight);
 		if (count === 0) {
@@ -98,6 +103,7 @@ for (const count of [0, 40]) {
 				(el) => el.scrollHeight - el.clientHeight - el.scrollTop,
 			);
 		await expect.poll(fromEnd).toBeLessThan(2);
+
 		const input = dock.locator("textarea");
 		const initialHeight = (await dock.boundingBox())!.height;
 		await input.fill("Review\nthe\nlast\nchange");
@@ -108,9 +114,8 @@ for (const count of [0, 40]) {
 		await input.fill("");
 		await input.blur();
 		const before = await dock.boundingBox();
-		if (mobile) {
-			await scrollConversationUp(scroller, "top");
-		} else {
+		if (mobile) await scrollConversationUp(scroller, "top");
+		else {
 			await scroller.hover();
 			await page.mouse.wheel(
 				0,

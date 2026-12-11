@@ -3,7 +3,6 @@ import type { Hello } from "../src/api/types.ts";
 import { agentId, expect, test } from "./fixtures.ts";
 
 type Box = { x: number; y: number; width: number; height: number };
-
 const boxes = async (l: Locator, n?: number): Promise<Box[]> => {
 	const all = await l.evaluateAll((els) =>
 		els.map((e) => {
@@ -17,23 +16,13 @@ const boxes = async (l: Locator, n?: number): Promise<Box[]> => {
 function near(a: Box[], b: Box[], what: string) {
 	expect(a.length, `${what}: count`).toBe(b.length);
 	a.forEach((x, i) => {
-		const y = b[i]!;
 		for (const k of ["x", "y", "width", "height"] as const)
 			expect(
-				Math.abs(x[k] - y[k]),
-				`${what} #${i} ${k}: ${x[k]} vs ${y[k]}`,
+				Math.abs(x[k] - b[i]![k]),
+				`${what} #${i} ${k}: ${x[k]} vs ${b[i]![k]}`,
 			).toBeLessThanOrEqual(1);
 	});
 }
-
-const silencePool = async (page: Page) => {
-	await page.route("**/api/v1/attention**", (r) =>
-		r.fulfill({ json: { items: [], total: 0 } }),
-	);
-	await page.route("**/api/v1/events**", (r) =>
-		r.fulfill({ status: 200, contentType: "text/event-stream", body: "" }),
-	);
-};
 
 const hold = (
 	page: Page,
@@ -61,81 +50,81 @@ const measureChrome = async (page: Page) => ({
 	tree: await boxes(page.locator(".d-side .tree")),
 });
 
-test.describe("desktop skeletons", () => {
-	test("the shell skeleton matches the loaded sidebar within 1 px", async ({
-		page,
-	}) => {
-		await silencePool(page);
-		const release = hold(page, "**/api/v1/hello", async (r) => {
-			const res = await r.fetch();
-			const h: Hello = await res.json();
-			h.features = [...h.features.filter((f) => f !== "hosted"), "hosted"];
-			await r.fulfill({ response: res, json: h });
-		});
-		await page.goto("/");
-		const skel = page.locator('.d-app[aria-busy="true"]');
-		await expect(skel).toBeVisible();
-		const before = await measureChrome(page);
-		const placeholders = await boxes(page.locator(".d-brand .d-skel-slot"));
-		const skelRows = await boxes(page.locator(".d-side .vrow .d-skel-row"), 6);
-		release();
-		await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
-		await expect(skel).toHaveCount(0);
-		const after = await measureChrome(page);
-		const controls = page.locator(".d-brand button");
-		expect(
-			await controls.evaluateAll((xs) =>
-				xs.map((i) => i.getAttribute("aria-label")),
-			),
-		).toEqual([
-			"Hosted agents",
-			"New agent",
-			"Rooms",
-			"Flight Deck",
-			"Usage",
-			"Open on phone",
-		]);
-		near(placeholders, await boxes(controls), "header controls");
-		for (const k of Object.keys(before) as (keyof typeof before)[])
-			near(before[k], after[k], k);
-		near(
-			skelRows,
-			await boxes(page.locator(".d-side .vrow .d-row.node"), 6),
-			"tree row",
-		);
+test("desktop shell, session header, and home skeletons match loaded geometry within 1 px", async ({
+	page,
+	request,
+}) => {
+	await page.route("**/api/v1/attention**", (r) =>
+		r.fulfill({ json: { items: [], total: 0 } }),
+	);
+	await page.route("**/api/v1/events**", (r) =>
+		r.fulfill({ status: 200, contentType: "text/event-stream", body: "" }),
+	);
+	const release = hold(page, "**/api/v1/hello", async (r) => {
+		const res = await r.fetch();
+		const h: Hello = await res.json();
+		h.features = [...h.features.filter((f) => f !== "hosted"), "hosted"];
+		await r.fulfill({ response: res, json: h });
 	});
+	await page.goto("/");
+	const skel = page.locator('.d-app[aria-busy="true"]');
+	await expect(skel).toBeVisible();
+	const [before, placeholders, skelRows] = [
+		await measureChrome(page),
+		await boxes(page.locator(".d-brand .d-skel-slot")),
+		await boxes(page.locator(".d-side .vrow .d-skel-row"), 6),
+	];
+	release();
+	await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
+	await expect(skel).toHaveCount(0);
+	const after = await measureChrome(page);
+	const controls = page.locator(".d-brand button");
+	expect(
+		await controls.evaluateAll((xs) =>
+			xs.map((i) => i.getAttribute("aria-label")),
+		),
+	).toEqual([
+		"Hosted agents",
+		"New agent",
+		"Rooms",
+		"Flight Deck",
+		"Usage",
+		"Open on phone",
+	]);
+	near(placeholders, await boxes(controls), "header controls");
+	for (const k of Object.keys(before) as (keyof typeof before)[])
+		near(before[k], after[k], k);
+	near(
+		skelRows,
+		await boxes(page.locator(".d-side .vrow .d-row.node"), 6),
+		"tree row",
+	);
 
-	test("the session header and home skeletons match loaded geometry within 1 px", async ({
-		page,
-		request,
-	}) => {
-		const id = await agentId(request, "name=apparish-auth");
-		const releaseHead = hold(page, /\/_app\/SessionDesktop\.[^/]+\.js$/);
-		await page.goto(`/#/a/${encodeURIComponent(id)}`);
-		const head = page.locator(".d-session-head");
-		await expect(head).toHaveAttribute("aria-busy", "true");
-		const skelHead = await boxes(head);
-		releaseHead();
-		await expect(page.locator(".session-header h1")).toHaveText(
-			"apparish-auth",
-		);
-		near(skelHead, await boxes(page.locator(".d-session-head")), "header");
+	const releaseHead = hold(page, /\/_app\/SessionDesktop\.[^/]+\.js$/);
+	await page.goto(
+		`/#/a/${encodeURIComponent(await agentId(request, "name=apparish-auth"))}`,
+	);
+	const head = page.locator(".d-session-head");
+	await expect(head).toHaveAttribute("aria-busy", "true");
+	const skelHead = await boxes(head);
+	releaseHead();
+	await expect(page.locator(".session-header h1")).toHaveText("apparish-auth");
+	near(skelHead, await boxes(head), "header");
 
-		const releaseHome = hold(page, "**/api/v1/hello");
-		await page.goto("/");
-		await expect(page.locator('.d-app[aria-busy="true"]')).toBeVisible();
-		const main = async () => ({
-			head: await boxes(page.locator(".d-main .d-page-head")),
-			rows: [
-				...(await boxes(page.locator(".d-main .d-card"), 1)),
-				...(await boxes(page.locator(".d-main .d-card > li"), 4)),
-			],
-		});
-		const before = await main();
-		releaseHome();
-		await expect(page.locator(".d-main .d-card > li")).toHaveCount(10);
-		const after = await main();
-		for (const k of Object.keys(before) as (keyof typeof before)[])
-			near(before[k], after[k], `home ${k}`);
+	const releaseHome = hold(page, "**/api/v1/hello");
+	await page.goto("/");
+	await expect(skel).toBeVisible();
+	const main = async () => ({
+		head: await boxes(page.locator(".d-main .d-page-head")),
+		rows: [
+			...(await boxes(page.locator(".d-main .d-card"), 1)),
+			...(await boxes(page.locator(".d-main .d-card > li"), 4)),
+		],
 	});
+	const beforeHome = await main();
+	releaseHome();
+	await expect(page.locator(".d-main .d-card > li")).toHaveCount(10);
+	const afterHome = await main();
+	for (const k of Object.keys(beforeHome) as (keyof typeof beforeHome)[])
+		near(beforeHome[k], afterHome[k], `home ${k}`);
 });

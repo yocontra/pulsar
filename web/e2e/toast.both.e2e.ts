@@ -1,7 +1,7 @@
 import { expect, ready, test } from "./fixtures.ts";
 import { isPhone } from "./helpers.ts";
 
-test("a toast overlays the page without shifting it and its action works", async ({
+test("toast overlays page without shifting layout and action works", async ({
 	page,
 }) => {
 	const tap = isPhone();
@@ -12,8 +12,8 @@ test("a toast overlays the page without shifting it and its action works", async
 	const layout = page.locator(tap ? "ion-nav, .p-tabbar" : ".d-side, .d-main");
 	await expect(layout).toHaveCount(2);
 	const rectangles = () =>
-		layout.evaluateAll((elements) =>
-			elements.map((el) => {
+		layout.evaluateAll((els) =>
+			els.map((el) => {
 				const { x, y, width, height } = el.getBoundingClientRect();
 				return { x, y, width, height };
 			}),
@@ -21,16 +21,19 @@ test("a toast overlays the page without shifting it and its action works", async
 	const before = await rectangles();
 	await page.evaluate(() => {
 		const w = window as unknown as {
-			__pulsarE2E: {
-				toast: (m: string, o: object) => Promise<unknown>;
-			};
+			__pulsarE2E: { toast: (m: string, o: object) => Promise<unknown> };
 			undone?: boolean;
 		};
 		void w.__pulsarE2E.toast("Archived 2 agents", {
 			tone: "success",
 			description: "They stay in the list until you clear it",
 			duration: 60_000,
-			action: { label: "Undo", onClick: () => (w.undone = true) },
+			action: {
+				label: "Undo",
+				onClick: () => {
+					w.undone = true;
+				},
+			},
 		});
 	});
 	const card = page.locator("[data-sonner-toast]");
@@ -48,7 +51,6 @@ test("a toast overlays the page without shifting it and its action works", async
 	const undo = card.getByRole("button", { name: "Undo" });
 	const usesTheme = await undo.evaluate((el) => {
 		const material = document.documentElement.classList.contains("k-material");
-		const styles = getComputedStyle(el);
 		const token = document.createElement("span");
 		token.style.color = material
 			? "var(--ds-primary-soft)"
@@ -56,7 +58,11 @@ test("a toast overlays the page without shifting it and its action works", async
 		el.append(token);
 		const expected = getComputedStyle(token).color;
 		token.remove();
-		return (material ? styles.color : styles.backgroundColor) === expected;
+		return (
+			(material
+				? getComputedStyle(el).color
+				: getComputedStyle(el).backgroundColor) === expected
+		);
 	});
 	expect(usesTheme).toBe(true);
 	if (tap) await undo.tap();

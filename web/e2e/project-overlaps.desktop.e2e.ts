@@ -4,9 +4,10 @@ test("open exact overlap evidence and compose for only its contributors", async 
 	page,
 	request,
 }) => {
-	const first = await agentId(request, "name=apparish-auth machine=studio");
-	const second = await agentId(request, "name=omp@apparish machine=studio");
-	const ids = [first, second];
+	const ids = [
+		await agentId(request, "name=apparish-auth machine=studio"),
+		await agentId(request, "name=omp@apparish machine=studio"),
+	];
 	await page.route("**/api/v1/project-overlaps?*", (route) =>
 		route.fulfill({
 			json: {
@@ -15,10 +16,10 @@ test("open exact overlap evidence and compose for only its contributors", async 
 					{
 						path: "src/checkout.ts",
 						machine: "studio",
-						agents: ids.map((id, index) => ({
+						agents: ids.map((id, i) => ({
 							id,
-							name: `Contributor ${index + 1}`,
-							event: `edit-${index}`,
+							name: `Contributor ${i + 1}`,
+							event: `edit-${i}`,
 						})),
 					},
 				],
@@ -32,7 +33,7 @@ test("open exact overlap evidence and compose for only its contributors", async 
 	await expect(page.getByText("Separate worktrees · studio")).toBeVisible();
 	await expect(
 		page.getByRole("link", { name: "Contributor 1" }),
-	).toHaveAttribute("href", `#/a/${encodeURIComponent(first)}?event=edit-0`);
+	).toHaveAttribute("href", `#/a/${encodeURIComponent(ids[0]!)}?event=edit-0`);
 	await expect(
 		page.getByText("Linked worktree checks are unavailable on older peer."),
 	).toBeVisible();

@@ -10,25 +10,25 @@ interface Speech {
 }
 
 async function fakeSpeech(page: Page, supported = true) {
-	await page.addInitScript((supported) => {
+	await page.addInitScript((ok) => {
 		const w = window as unknown as Record<string, unknown>;
 		delete w.SpeechRecognition;
 		delete w.webkitSpeechRecognition;
-		if (!supported) return;
+		if (!ok) return;
 		type Handlers = {
 			onresult: ((e: unknown) => void) | null;
 			onerror: ((e: unknown) => void) | null;
 			onend: (() => void) | null;
 		};
 		let last: Handlers | null = null;
-		const speech = {
+		const s = {
 			calls: [] as string[],
 			say: (...pieces: string[]) =>
 				last?.onresult?.({ results: pieces.map((t) => [{ transcript: t }]) }),
 			error: (code: string) => last?.onerror?.({ error: code }),
 			end: () => last?.onend?.(),
 		};
-		w.__speech = speech;
+		w.__speech = s;
 		w.webkitSpeechRecognition = class {
 			lang = "";
 			continuous = false;
@@ -40,13 +40,13 @@ async function fakeSpeech(page: Page, supported = true) {
 				last = this;
 			}
 			start() {
-				speech.calls.push("start");
+				s.calls.push("start");
 			}
 			stop() {
-				speech.calls.push("stop");
+				s.calls.push("stop");
 			}
 			abort() {
-				speech.calls.push("abort");
+				s.calls.push("abort");
 			}
 		};
 	}, supported);
@@ -66,7 +66,10 @@ const speech = <K extends keyof Speech>(
 		{ op, args: args as string[] },
 	) as Promise<Speech[K] extends string[] ? string[] : undefined>;
 
-test("dictate into the draft, live, then stop", async ({ page, request }) => {
+test("dictation appends live, stops cleanly, handles Esc/Send/denied, and hides when unsupported", async ({
+	page,
+	request,
+}) => {
 	await fakeSpeech(page);
 	const composer = await openComposer(page, request, "name=apparish-auth");
 	const input = composer.locator(".composer-input");
@@ -84,23 +87,15 @@ test("dictate into the draft, live, then stop", async ({ page, request }) => {
 	expect(await speech(page, "calls")).toEqual(["start", "stop"]);
 	await speech(page, "end");
 	await expect(mic).toHaveAttribute("aria-pressed", "false");
-});
 
-test("second tap / Send / Esc / denied / unsupported dictation states", async ({
-	page,
-	request,
-}) => {
-	await fakeSpeech(page);
-	const composer = await openComposer(page, request, "name=apparish-auth");
-	const input = composer.locator(".composer-input");
 	await input.fill("Keep this");
-	await composer.getByRole("button", { name: "Dictate" }).click();
+	await mic.click();
 	await speech(page, "say", "oops");
 	await page.keyboard.press("Escape");
 	await expect(input).toHaveValue("Keep this");
 
 	await input.fill("");
-	await composer.getByRole("button", { name: "Dictate" }).click();
+	await mic.click();
 	await speech(page, "say", "ship it");
 	await composer
 		.getByRole("button", { name: /^(?:Send|Queue message)$/ })
@@ -108,20 +103,16 @@ test("second tap / Send / Esc / denied / unsupported dictation states", async ({
 	await expect(input).toHaveValue("");
 	await expect(page.getByText("ship it", { exact: true }).last()).toBeVisible();
 
-	await composer.getByRole("button", { name: "Dictate" }).click();
+	await mic.click();
 	await speech(page, "error", "not-allowed");
 	await expectToast(page, "Microphone access was denied");
-});
 
-test("no mic where the browser can't dictate", async ({ page, request }) => {
 	await fakeSpeech(page, false);
-	const composer = await openComposer(page, request, "name=apparish-auth");
+	const c2 = await openComposer(page, request, "name=apparish-auth");
 	await expect(
 		isPhone()
-			? composer.getByRole("button", { name: /^Message options/ })
-			: composer.getByRole("button", { name: "Attach files" }),
+			? c2.getByRole("button", { name: /^Message options/ })
+			: c2.getByRole("button", { name: "Attach files" }),
 	).toBeEnabled();
-	await expect(composer.getByRole("button", { name: "Dictate" })).toHaveCount(
-		0,
-	);
+	await expect(c2.getByRole("button", { name: "Dictate" })).toHaveCount(0);
 });

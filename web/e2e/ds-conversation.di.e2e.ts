@@ -4,11 +4,9 @@ import { apiGet, isPhone, mockPost, openAgent } from "./helpers.ts";
 import { openContainingWorkGroups } from "./work-groups.ts";
 
 test.describe("conversation", () => {
-	test.afterEach(async ({ request }) => {
-		await mockPost(request, "faults", {});
-	});
+	test.afterEach(({ request }) => mockPost(request, "faults", {}));
 
-	test("reads like a chat: authorship, sans labels, highlighted Bash, clean copy", async ({
+	test("authorship, sans labels, highlighted Bash, clean copy, and skeleton geometry hold", async ({
 		page,
 		request,
 	}) => {
@@ -45,12 +43,7 @@ test.describe("conversation", () => {
 			`${phone ? "phone" : "desktop"} transcript`,
 			".ds-conv :is(.ds-author, .ds-tool-verb, .ds-tool-meta, .ds-reason-head, .ds-divider, .ds-working, .ds-system)",
 		);
-	});
 
-	test("the skeleton holds the column where the transcript lands", async ({
-		page,
-		request,
-	}) => {
 		const id = await agentId(request, "name=codex@apparish");
 		await ready(page);
 		await mockPost(request, "faults", {

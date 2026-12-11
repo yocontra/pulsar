@@ -87,8 +87,9 @@ test("Lost handoffs, withdrawals, and Pulsar tool cards render cleanly", async (
 	await toAll
 		.locator('button.ds-pulsar-chip[data-agent-name="apparish-auth"]')
 		.click();
-	const target = await agentId(request, "name=apparish-auth");
 	await expect(page).toHaveURL(
-		new RegExp(`#/a/${encodeURIComponent(target)}$`),
+		new RegExp(
+			`#/a/${encodeURIComponent(await agentId(request, "name=apparish-auth"))}$`,
+		),
 	);
 });

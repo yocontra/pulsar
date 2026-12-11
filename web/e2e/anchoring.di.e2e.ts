@@ -10,8 +10,8 @@ const say = (request: APIRequestContext, id: string, text: string) =>
 const reply = (tag: string) =>
 	`${tag}: ${"A reply that wraps over several lines so the conversation grows. ".repeat(6)}`;
 
-async function onScreen(page: Page) {
-	return scroller(page).evaluate((s) => {
+const onScreen = (page: Page) =>
+	scroller(page).evaluate((s) => {
 		const box = s.getBoundingClientRect();
 		const turns = Array.from(s.querySelectorAll(".ds-conv > *"));
 		const out = turns
@@ -25,7 +25,6 @@ async function onScreen(page: Page) {
 		if (!out.length) throw new Error("no turn on screen");
 		return out;
 	});
-}
 
 const moved = (page: Page) =>
 	scroller(page).evaluate((s) => {
@@ -52,37 +51,29 @@ async function open(
 	return id;
 }
 
-test("at the end, a new reply follows the end", async ({ page, request }) => {
-	const id = await open(page, request, "status=idle machine=edge-19");
-	const text = reply(`follow ${Date.now().toString(36)}`);
-	await say(request, id, text);
-	await expect(page.locator(".transcript")).toContainText(text.slice(0, 40));
-	await expect.poll(() => fromEnd(page)).toBeLessThan(2);
-	await expect(
-		page.locator(".ev", { hasText: text.slice(0, 40) }),
-	).toBeInViewport();
-});
-
-test("scrolled up, replies below and prepended history keep place", async ({
+test("at end follows replies; scrolled up keeps reader position across new replies and Load earlier", async ({
 	page,
 	request,
 }) => {
 	const id = await open(page, request, "status=idle machine=edge-19");
+	const follow = reply(`follow ${Date.now().toString(36)}`);
+	await say(request, id, follow);
+	await expect(page.locator(".transcript")).toContainText(follow.slice(0, 40));
+	await expect.poll(() => fromEnd(page)).toBeLessThan(2);
+	await expect(
+		page.locator(".ev", { hasText: follow.slice(0, 40) }),
+	).toBeInViewport();
+
 	await scrollConversationUp(scroller(page), 1200);
 	await page.waitForTimeout(300);
 	await onScreen(page);
-	const text = reply(`below ${Date.now().toString(36)}`);
-	await say(request, id, text);
-	await expect(page.locator(".transcript")).toContainText(text.slice(0, 40));
+	const below = reply(`below ${Date.now().toString(36)}`);
+	await say(request, id, below);
+	await expect(page.locator(".transcript")).toContainText(below.slice(0, 40));
 	await page.waitForTimeout(300);
 	expect(await moved(page)).toBeLessThan(2);
 	expect(await fromEnd(page)).toBeGreaterThan(400);
-});
 
-test('"Load earlier messages" keeps the reader\'s place', async ({
-	page,
-	request,
-}) => {
 	await open(page, request, "name=apparish-auth", false);
 	const earlier = page.locator(".load-earlier");
 	await scrollConversationUp(scroller(page), "top");

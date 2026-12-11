@@ -12,9 +12,11 @@ import { apiGet, mockPost } from "./helpers.ts";
 import { softAuthenticator } from "./soft-webauthn.ts";
 
 const sessionId = "900d4135-768b-4cbc-b11d-ef4417681243";
-const archiveId = `pi:${sessionId}`;
-const cwd = "/Users/you/Projects/resume-folder-trust";
-const savedText = "Original pi conversation saved before exit.";
+const [archiveId, cwd, savedText] = [
+	`pi:${sessionId}`,
+	"/Users/you/Projects/resume-folder-trust",
+	"Original pi conversation saved before exit.",
+];
 const transcript: TranscriptPage = {
 	events: [
 		{
@@ -93,11 +95,12 @@ test("resuming an archived pi conversation opens its live PID route", async ({
 		(r) => r.fulfill({ json: transcript }),
 	);
 
-	const oldUrl = `${localhostBase()}/#/a/${archivePath}`;
-	await page.goto(oldUrl);
+	await page.goto(`${localhostBase()}/#/a/${archivePath}`);
 	await registerPasskey(page);
-	const composer = page.locator(".composer-input");
-	const saved = page.getByText(savedText, { exact: true });
+	const [composer, saved] = [
+		page.locator(".composer-input"),
+		page.getByText(savedText, { exact: true }),
+	];
 	await expect(saved).toBeVisible();
 	await expect(
 		page.getByText("Saved conversation · Session closed"),

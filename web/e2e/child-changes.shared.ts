@@ -17,8 +17,10 @@ export function childChangesTest(phoneOverride?: boolean) {
 		page,
 		request,
 	}) => {
-		const phone = phoneOverride ?? isPhone();
-		const id = await openCodeChild(request);
+		const [phone, id] = [
+			phoneOverride ?? isPhone(),
+			await openCodeChild(request),
+		];
 		let dual = true;
 		await page.route("**/api/v1/subagents/**", async (route) => {
 			const response = await route.fetch();
@@ -37,8 +39,10 @@ export function childChangesTest(phoneOverride?: boolean) {
 		});
 		await page.goto(`/#/s/${encodeURIComponent(id)}`);
 		const chat = page.locator(`[data-subagent-page="${id}"]:visible`);
-		const select = chat.getByRole("combobox", { name: "Message route" });
-		const input = chat.getByRole("textbox", { name: "Message", exact: true });
+		const [select, input] = [
+			chat.getByRole("combobox", { name: "Message route" }),
+			chat.getByRole("textbox", { name: "Message", exact: true }),
+		];
 		await expect(select).toHaveValue("direct");
 		await input.fill("Private child draft");
 		await select.selectOption("parent");
@@ -66,6 +70,7 @@ export function childChangesTest(phoneOverride?: boolean) {
 		await expect(select).toHaveValue("parent");
 		await expect(input).toHaveValue(/^Parent draft\n\nsrc\/auth\//);
 		const quoted = await input.inputValue();
+
 		dual = false;
 		await page.reload();
 		await expect(select).toHaveCount(0);
@@ -74,6 +79,7 @@ export function childChangesTest(phoneOverride?: boolean) {
 		await page.reload();
 		await expect(select).toHaveValue("parent");
 		await expect(input).toHaveValue(quoted);
+
 		const sent = page.waitForRequest(
 			(req) =>
 				req.method() === "POST" &&
@@ -91,8 +97,10 @@ export function childChangesTest(phoneOverride?: boolean) {
 		page,
 		request,
 	}) => {
-		const phone = phoneOverride ?? isPhone();
-		const child = await openCodeChild(request);
+		const [phone, child] = [
+			phoneOverride ?? isPhone(),
+			await openCodeChild(request),
+		];
 		const address = encodeURIComponent(child);
 		await page.addInitScript(() => {
 			localStorage.setItem("pulsar.changes.open", "0");
@@ -146,8 +154,10 @@ export function childChangesTest(phoneOverride?: boolean) {
 			async (route) => {
 				const url = new URL(route.request().url());
 				const cursor = url.searchParams.get("cursor");
-				const response = await route.fetch();
-				const data = await response.json();
+				const [response, data] = [
+					await route.fetch(),
+					await (await route.fetch()).json(),
+				];
 				if (url.pathname.endsWith("/file"))
 					return route.fulfill({
 						response,
@@ -160,7 +170,7 @@ export function childChangesTest(phoneOverride?: boolean) {
 							),
 						},
 					});
-				await route.fulfill({
+				return route.fulfill({
 					response,
 					json: cursor
 						? { ...data, cursor }

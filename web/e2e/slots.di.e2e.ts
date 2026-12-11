@@ -67,7 +67,10 @@ async function setupHook(page: Page) {
 	});
 }
 
-test("slots, settings sections and pages render", async ({ page, request }) => {
+test("slots, settings sections, custom pages, and Cmd-K command providers work", async ({
+	page,
+	request,
+}) => {
 	const phone = isPhone();
 	await setupHook(page);
 	await expect(
@@ -75,8 +78,8 @@ test("slots, settings sections and pages render", async ({ page, request }) => {
 	).toContainText(`SIDEBAR-SLOT ${phone ? "phone" : "desktop"}`);
 
 	const id = await agentId(request, "name=apparish-auth");
-	await page.evaluate((id) => {
-		location.hash = `#/a/${encodeURIComponent(id)}`;
+	await page.evaluate((a) => {
+		location.hash = `#/a/${encodeURIComponent(a)}`;
 	}, id);
 	await expect(
 		phone
@@ -103,23 +106,17 @@ test("slots, settings sections and pages render", async ({ page, request }) => {
 		await expect(
 			page.getByRole("region", { name: "E2E section" }),
 		).toContainText("SECTION-PHONE");
-	} else {
-		await page.getByRole("button", { name: "Settings" }).click();
-		await page
-			.getByRole("navigation", { name: "Settings sections" })
-			.getByRole("button", { name: "E2E section" })
-			.click();
-		await expect(
-			page.locator('section[aria-labelledby="set-x-e2e"]'),
-		).toContainText("SECTION-DESKTOP");
+		return;
 	}
-});
+	await page.getByRole("button", { name: "Settings" }).click();
+	await page
+		.getByRole("navigation", { name: "Settings sections" })
+		.getByRole("button", { name: "E2E section" })
+		.click();
+	await expect(
+		page.locator('section[aria-labelledby="set-x-e2e"]'),
+	).toContainText("SECTION-DESKTOP");
 
-test("Cmd-K lists registered commands and provider results", async ({
-	page,
-}) => {
-	test.skip(isPhone(), "desktop only");
-	await setupHook(page);
 	const openSearch = () =>
 		page
 			.getByRole("navigation", { name: "Main" })

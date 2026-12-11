@@ -6,8 +6,7 @@ export async function cursorOffenders(page: Page): Promise<string[]> {
 			"button,a[href],summary,select,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=radio],[role=checkbox],[role=switch],[role=treeitem],[data-clickable],input[type=checkbox],input[type=radio],ion-button,ion-back-button,ion-item.ion-activatable,ion-segment-button,ion-toggle";
 		const IGNORE =
 			"[role=dialog],[role=alertdialog],[role=presentation],[role=none],[role=group],[role=region],[role=log],[role=listbox],[role=menu],[role=tablist],[role=radiogroup],[role=toolbar],form,ion-backdrop,ion-content,ion-modal,ion-app,.modal-backdrop,[data-backdrop],[data-cursor-ignore]";
-		const out: string[] = [];
-		const seen = new Set<Element>();
+		const [out, seen] = [[] as string[], new Set<Element>()];
 		const reactClick = (el: Element) => {
 			if (el.tagName.startsWith("ION-"))
 				return el.classList.contains("ion-activatable");
@@ -87,17 +86,18 @@ export async function expectBarInside(
 ) {
 	await expect(bar, what).toBeVisible();
 	const r = await bar.evaluate((el, ins) => {
-		const box = el.getBoundingClientRect();
-		const vw = document.documentElement.clientWidth;
-		const vh = innerHeight;
-		const errs: string[] = [];
+		const [box, vw, vh, errs] = [
+			el.getBoundingClientRect(),
+			document.documentElement.clientWidth,
+			innerHeight,
+			[] as string[],
+		];
 		if (box.left < -0.5 || box.right > vw + 0.5)
 			errs.push(`horizontally outside viewport (${box.left}..${box.right})`);
 		if (box.top < -0.5 || box.bottom > vh + 0.5)
 			errs.push(`vertically outside viewport (${box.top}..${box.bottom})`);
 		for (const c of el.querySelectorAll<HTMLElement>("*")) {
-			const cr = c.getBoundingClientRect();
-			const s = getComputedStyle(c);
+			const [cr, s] = [c.getBoundingClientRect(), getComputedStyle(c)];
 			if (
 				cr.width < 1 ||
 				cr.height < 1 ||
@@ -195,8 +195,7 @@ async function runColorAudit<T>(page: Page, args: ColorArgs): Promise<T> {
 			return base;
 		};
 		if (a.mode === "lum") {
-			const x = a.at?.x ?? innerWidth / 2;
-			const y = a.at?.y ?? innerHeight / 2;
+			const [x, y] = [a.at?.x ?? innerWidth / 2, a.at?.y ?? innerHeight / 2];
 			let el: Element | null = document.elementFromPoint(x, y);
 			while (el?.shadowRoot) {
 				const inner = el.shadowRoot.elementFromPoint(x, y);
@@ -245,8 +244,8 @@ async function runColorAudit<T>(page: Page, args: ColorArgs): Promise<T> {
 			);
 			if (hit && !el.contains(hit) && !hit.contains(el)) continue;
 			const txt = (el.textContent ?? "").trim();
-			if (/^[·•|]$/.test(txt)) continue;
 			if (
+				/^[·•|]$/.test(txt) ||
 				el.closest(
 					".sr-only,svg,[data-skip-contrast],[aria-hidden=true],[disabled],[aria-disabled=true]",
 				)
@@ -256,8 +255,10 @@ async function runColorAudit<T>(page: Page, args: ColorArgs): Promise<T> {
 			if (s.visibility === "hidden" || Number(s.opacity) < 0.99) continue;
 			const bg = paint(el, { imgGuard: true, bodyBase: true });
 			if (!bg) continue;
-			const rat = ratioOf(over(rgba(s.color), bg), bg);
-			const sz = Number.parseFloat(s.fontSize);
+			const [rat, sz] = [
+				ratioOf(over(rgba(s.color), bg), bg),
+				Number.parseFloat(s.fontSize),
+			];
 			const need =
 				sz >= 24 || (sz >= 18.66 && Number(s.fontWeight) >= 700)
 					? Math.min(min, 3)
@@ -273,18 +274,15 @@ async function runColorAudit<T>(page: Page, args: ColorArgs): Promise<T> {
 
 export const contrastFailures = (page: Page, selector: string, min = 4.5) =>
 	runColorAudit<string[]>(page, { mode: "contrast", selector, min });
-
 export const flatButtons = (
 	page: Page,
 	selector = ":is([role=dialog],[role=alertdialog],[role=menu],ion-modal) :is(.d-btn,.btn,.m-btn,[data-slot=button]):not([data-variant=link])",
 ) => runColorAudit<string[]>(page, { mode: "flat", selector });
-
 export const pageLuminance = (page: Page, at?: { x: number; y: number }) =>
 	runColorAudit<number>(page, { mode: "lum", at });
 
 export async function settled(page: Page) {
-	let last = -1;
-	let stable = Date.now();
+	let [last, stable] = [-1, Date.now()];
 	const end = Date.now() + 10_000;
 	while (Date.now() < end) {
 		const n = await page.evaluate(
@@ -301,8 +299,8 @@ export async function settled(page: Page) {
 	}
 }
 
-export async function baselineY(loc: Locator): Promise<number> {
-	return loc.evaluate((el) => {
+export const baselineY = (loc: Locator) =>
+	loc.evaluate((el) => {
 		const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
 			acceptNode: (n) =>
 				n.textContent?.trim()
@@ -311,8 +309,10 @@ export async function baselineY(loc: Locator): Promise<number> {
 		});
 		const text = walk.nextNode();
 		if (!text?.parentNode) throw new Error("no text");
-		const wrap = document.createElement("span");
-		const probe = document.createElement("span");
+		const [wrap, probe] = [
+			document.createElement("span"),
+			document.createElement("span"),
+		];
 		probe.style.cssText =
 			"display:inline-block;width:0;height:0;vertical-align:baseline";
 		text.parentNode.insertBefore(wrap, text);
@@ -321,7 +321,6 @@ export async function baselineY(loc: Locator): Promise<number> {
 		wrap.replaceWith(text);
 		return y;
 	});
-}
 
 export async function midY(loc: Locator): Promise<number> {
 	await loc.waitFor({ state: "visible" });
@@ -330,21 +329,9 @@ export async function midY(loc: Locator): Promise<number> {
 	return b.y + b.height / 2;
 }
 
-export async function untitledIconControls(page: Page): Promise<string[]> {
-	return page.evaluate(() => {
-		const shown = (el: Element) => {
-			const r = el.getBoundingClientRect();
-			return (
-				r.width >= 2 &&
-				r.height >= 2 &&
-				r.bottom >= 0 &&
-				r.right >= 0 &&
-				r.top <= innerHeight &&
-				r.left <= innerWidth &&
-				!el.closest("[aria-hidden=true],[inert]") &&
-				getComputedStyle(el).visibility !== "hidden"
-			);
-		};
+export const untitledIconControls = (page: Page) =>
+	page.evaluate(() => {
+		const out: string[] = [];
 		const hasText = (el: Element) => {
 			const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
 			for (let n = walk.nextNode(); n; n = walk.nextNode()) {
@@ -356,12 +343,21 @@ export async function untitledIconControls(page: Page): Promise<string[]> {
 			}
 			return !!el.querySelector("img[alt]:not([alt=''])");
 		};
-		const out: string[] = [];
 		for (const el of document.querySelectorAll(
 			"button,a[href],[role=button],[role=link],[role=tab],[role=menuitem],summary",
 		)) {
+			const r = el.getBoundingClientRect();
+			const shown =
+				r.width >= 2 &&
+				r.height >= 2 &&
+				r.bottom >= 0 &&
+				r.right >= 0 &&
+				r.top <= innerHeight &&
+				r.left <= innerWidth &&
+				!el.closest("[aria-hidden=true],[inert]") &&
+				getComputedStyle(el).visibility !== "hidden";
 			if (
-				!shown(el) ||
+				!shown ||
 				hasText(el) ||
 				(
 					el.getAttribute("title") || el.parentElement?.getAttribute("title")
@@ -378,14 +374,14 @@ export async function untitledIconControls(page: Page): Promise<string[]> {
 		}
 		return out;
 	});
-}
 
-export async function untitledRelativeTimes(page: Page): Promise<string[]> {
-	return page.evaluate(() => {
-		const REL =
-			/^(now|\d+s ago|\d+ min ago|\d+ h ago|yesterday|\d+[smhd]( ago)?)$/;
-		const DATE = /\d{1,2}:\d{2}|\d{4}/;
-		const out: string[] = [];
+export const untitledRelativeTimes = (page: Page) =>
+	page.evaluate(() => {
+		const [REL, DATE, out] = [
+			/^(now|\d+s ago|\d+ min ago|\d+ h ago|yesterday|\d+[smhd]( ago)?)$/,
+			/\d{1,2}:\d{2}|\d{4}/,
+			[] as string[],
+		];
 		const check = (el: Element, text: string) => {
 			const r = el.getBoundingClientRect();
 			if (
@@ -418,10 +414,9 @@ export async function untitledRelativeTimes(page: Page): Promise<string[]> {
 		}
 		return [...new Set(out)];
 	});
-}
 
-export async function animationsDone(page: Page) {
-	await page.waitForFunction(() =>
+export const animationsDone = (page: Page) =>
+	page.waitForFunction(() =>
 		document
 			.getAnimations()
 			.every(
@@ -430,14 +425,13 @@ export async function animationsDone(page: Page) {
 					a.effect?.getComputedTiming().endTime === Infinity,
 			),
 	);
-}
 
-export async function siblingAlignmentFailures(
+export const siblingAlignmentFailures = (
 	page: Page,
 	containers: string[],
 	opts: { tolerance?: number; sameHeight?: boolean } = {},
-): Promise<string[]> {
-	return page.evaluate(
+) =>
+	page.evaluate(
 		({ containers, tolerance, sameHeight }) => {
 			const INTER = new Set(["BUTTON", "INPUT", "SELECT"]);
 			const desc = (el: Element) => {
@@ -454,8 +448,7 @@ export async function siblingAlignmentFailures(
 			const vis = (el: Element) => {
 				if (el.closest("[aria-hidden=true],[inert],.ion-page-hidden"))
 					return false;
-				const r = el.getBoundingClientRect();
-				const s = getComputedStyle(el);
+				const [r, s] = [el.getBoundingClientRect(), getComputedStyle(el)];
 				return (
 					r.width >= 2 &&
 					r.height >= 2 &&
@@ -484,22 +477,22 @@ export async function siblingAlignmentFailures(
 					}
 					for (const row of rows) {
 						if (row.length < 2) continue;
-						const base = row[0]!;
-						const mid = base.r.top + base.r.height / 2;
-						for (const item of row.slice(1)) {
+						const [base, ...rest] = row;
+						const mid = base!.r.top + base!.r.height / 2;
+						for (const item of rest) {
 							const diff = Math.abs(item.r.top + item.r.height / 2 - mid);
 							if (diff > tolerance)
 								out.push(
-									`${sel}: midpoint drift ${diff.toFixed(1)}px (${desc(base.el)} vs ${desc(item.el)})`,
+									`${sel}: midpoint drift ${diff.toFixed(1)}px (${desc(base!.el)} vs ${desc(item.el)})`,
 								);
 							if (
 								sameHeight &&
-								INTER.has(base.el.tagName) &&
+								INTER.has(base!.el.tagName) &&
 								INTER.has(item.el.tagName) &&
-								Math.abs(item.r.height - base.r.height) > tolerance
+								Math.abs(item.r.height - base!.r.height) > tolerance
 							)
 								out.push(
-									`${sel}: height mismatch ${base.r.height.toFixed(1)}px vs ${item.r.height.toFixed(1)}px (${desc(base.el)} vs ${desc(item.el)})`,
+									`${sel}: height mismatch ${base!.r.height.toFixed(1)}px vs ${item.r.height.toFixed(1)}px (${desc(base!.el)} vs ${desc(item.el)})`,
 								);
 						}
 					}
@@ -513,15 +506,14 @@ export async function siblingAlignmentFailures(
 			sameHeight: opts.sameHeight ?? false,
 		},
 	);
-}
 
-export async function columnAlignmentFailures(
+export const columnAlignmentFailures = (
 	page: Page,
 	selector: string,
 	edge: "left" | "right" | "top" = "left",
 	tolerance = 1.5,
-): Promise<string[]> {
-	return page.evaluate(
+) =>
+	page.evaluate(
 		({ selector, edge, tolerance }) => {
 			const els = [...document.querySelectorAll(selector)].filter((el) => {
 				if (el.closest("[aria-hidden=true],[inert],.ion-page-hidden"))
@@ -542,4 +534,3 @@ export async function columnAlignmentFailures(
 		},
 		{ selector, edge, tolerance },
 	);
-}

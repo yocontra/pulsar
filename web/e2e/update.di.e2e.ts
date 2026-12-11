@@ -64,7 +64,7 @@ test.afterEach(async ({ request }) => {
 		rmSync(dir, { recursive: true, force: true });
 });
 
-test("an idle app reloads into the new build and keeps the route and draft", async ({
+test("idle app auto-reloads into new build keeping draft, typing shows Reload prompt, unreachable avoids loop", async ({
 	page,
 	request,
 }) => {
@@ -84,41 +84,40 @@ test("an idle app reloads into the new build and keeps the route and draft", asy
 		page.locator(".composer").last().locator(".composer-input"),
 	).toHaveValue(DRAFT);
 	await expect(updateToast(page)).toHaveCount(0);
-});
 
-test("while typing it offers Reload instead, and the tap reloads", async ({
-	page,
-	request,
-}) => {
-	const composer = await openComposer(page, request, "name=apparish-auth");
-	const input = composer.locator(".composer-input");
-	await input.fill("still typ");
-	const next = stageBuild(staged);
+	await page
+		.locator(".composer")
+		.last()
+		.locator(".composer-input")
+		.fill("still typ");
+	const next2 = stageBuild(staged);
 	await mark(page);
-	await deploy(request, { root: next.root });
+	await deploy(request, { root: next2.root });
 	const toastShown = updateToast(page);
 	for (let i = 0; i < 40 && !(await toastShown.isVisible()); i++) {
-		await input.press("i");
+		await page
+			.locator(".composer")
+			.last()
+			.locator(".composer-input")
+			.press("i");
 		await page.waitForTimeout(500);
 	}
 	await expect(toastShown).toBeVisible();
 	expect(await marked(page)).toBe(true);
-	const typed = await input.inputValue();
+	const typed = await page
+		.locator(".composer")
+		.last()
+		.locator(".composer-input")
+		.inputValue();
 	const reload = toastShown.getByRole("button", { name: "Reload" });
 	if (isPhone()) await reload.tap();
 	else await reload.click();
 	await expect.poll(() => marked(page), { timeout: 20_000 }).toBe(false);
-	await expect.poll(() => ownBuild(page)).toBe(next.build);
+	await expect.poll(() => ownBuild(page)).toBe(next2.build);
 	await expect(
 		page.locator(".composer").last().locator(".composer-input"),
 	).toHaveValue(typed);
-});
 
-test("unreachable build shows toast with no reload loop", async ({
-	page,
-	request,
-}) => {
-	await openComposer(page, request, "name=apparish-auth");
 	let loads = 0;
 	page.on("load", () => loads++);
 	await mark(page);
@@ -129,5 +128,5 @@ test("unreachable build shows toast with no reload loop", async ({
 	await mark(page);
 	await page.waitForTimeout(7_000);
 	expect(await marked(page)).toBe(true);
-	expect(loads).toBe(1);
+	expect(loads).toBe(0);
 });

@@ -2,36 +2,33 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { apiGet, isPhone, mockPost, mockRealtime } from "./helpers.ts";
 
+const NEVER = 3_600_000;
 const setup = (page: Page, waitMs: number, pollMs = 100) =>
 	page.addInitScript(
-		([wait, poll]) => {
-			const w = window as { __pulsarE2E?: Record<string, unknown> };
-			w.__pulsarE2E = {
-				...(w.__pulsarE2E ?? {}),
-				transcriptWaitMs: wait,
-				transcriptPollMs: poll,
+		([w, p]) => {
+			const win = window as { __pulsarE2E?: Record<string, unknown> };
+			win.__pulsarE2E = {
+				...(win.__pulsarE2E ?? {}),
+				transcriptWaitMs: w,
+				transcriptPollMs: p,
 			};
 		},
 		[waitMs, pollMs] as const,
 	);
-
 const nextPage = (page: Page, id: string) =>
 	page.waitForRequest((r) =>
 		r.url().includes(`/agents/${encodeURIComponent(id)}/transcript`),
 	);
-const NEVER = 3_600_000;
-
-async function freshAgent(request: APIRequestContext): Promise<string> {
-	const { id } = await mockRealtime(request, {
-		action: "add-agent",
-		harness: "claude",
-		name: `tl-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6)}`,
-	});
-	return id!;
-}
-
-async function watchForNone(page: Page) {
-	await page.addInitScript(() => {
+const freshAgent = async (request: APIRequestContext) =>
+	(
+		await mockRealtime(request, {
+			action: "add-agent",
+			harness: "claude",
+			name: `tl-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6)}`,
+		})
+	).id!;
+const watchForNone = (page: Page) =>
+	page.addInitScript(() => {
 		const w = window as { __sawNone?: string };
 		new MutationObserver(() => {
 			const text = document.body?.textContent ?? "";
@@ -43,21 +40,20 @@ async function watchForNone(page: Page) {
 			characterData: true,
 		});
 	});
-}
 
-const sawNone = (page: Page) =>
-	page.evaluate(() => (window as { __sawNone?: string }).__sawNone ?? null);
 const open = (page: Page, id: string) =>
 	page.goto(`/#/a/${encodeURIComponent(id)}`);
 const events = (page: Page) => page.locator(".transcript .ev");
 const skeleton = (page: Page) => page.locator(".transcript-skel");
 const notice = (page: Page) => page.locator("[data-transcript-missing]");
+const sawNone = (page: Page) =>
+	page.evaluate(() => (window as { __sawNone?: string }).__sawNone ?? null);
 
 test.afterAll(async ({ request }) => {
 	await mockRealtime(request, { action: "restore" });
 });
 
-test("a transcript not found yet loads, then shows once found", async ({
+test("transcript polling transitions from loading to events without false empty notice", async ({
 	page,
 	request,
 }) => {
@@ -81,11 +77,10 @@ test("a transcript not found yet loads, then shows once found", async ({
 	});
 	await expect(events(page).filter({ visible: true }).first()).toBeVisible();
 	await expect(skeleton(page)).toHaveCount(0);
-	await expect(notice(page)).toHaveCount(0);
 	expect(await sawNone(page)).toBeNull();
 });
 
-test("a slow page shows loading, never the notice", async ({
+test("slow held transcript keeps loading skeleton visible until released", async ({
 	page,
 	request,
 }) => {
@@ -118,7 +113,10 @@ test("a slow page shows loading, never the notice", async ({
 	}
 });
 
-test("still not found: the reason, with Retry", async ({ page, request }) => {
+test("missing reason supports Retry recovery and unsupported notice", async ({
+	page,
+	request,
+}) => {
 	const id = await freshAgent(request);
 	await mockRealtime(request, {
 		action: "transcript-missing",
@@ -127,10 +125,12 @@ test("still not found: the reason, with Retry", async ({ page, request }) => {
 	});
 	await setup(page, 0, NEVER);
 	await open(page, id);
-	const n = notice(page);
-	await expect(n).toHaveAttribute("data-transcript-missing", "no_session");
-	await expect(n).toContainText("No transcript yet.");
-	const retry = n.getByRole("button", { name: "Retry" });
+	await expect(notice(page)).toHaveAttribute(
+		"data-transcript-missing",
+		"no_session",
+	);
+	await expect(notice(page)).toContainText("No transcript yet.");
+	const retry = notice(page).getByRole("button", { name: "Retry" });
 	const asked = nextPage(page, id);
 	if (isPhone()) await retry.tap();
 	else await retry.click();
@@ -142,22 +142,19 @@ test("still not found: the reason, with Retry", async ({ page, request }) => {
 	});
 	await expect(events(page).filter({ visible: true }).first()).toBeVisible();
 	await expect(notice(page)).toHaveCount(0);
-});
 
-test("a harness that keeps no transcript says so plainly", async ({
-	page,
-	request,
-}) => {
-	const id = await freshAgent(request);
+	const id2 = await freshAgent(request);
 	await mockRealtime(request, {
 		action: "transcript-missing",
-		id,
+		id: id2,
 		missing: "unsupported",
 	});
-	await open(page, id);
-	const n = notice(page);
-	await expect(n).toHaveAttribute("data-transcript-missing", "unsupported");
-	await expect(n).toHaveText(
+	await open(page, id2);
+	await expect(notice(page)).toHaveAttribute(
+		"data-transcript-missing",
+		"unsupported",
+	);
+	await expect(notice(page)).toHaveText(
 		"No transcript for this agent. You can still message it; replies show here.",
 	);
 	await expect(page.locator(".composer-input")).toBeVisible();

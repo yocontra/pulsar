@@ -29,7 +29,7 @@ test.afterEach(async ({ request }) => {
 	await mockRealtime(request, { action: "restore" });
 });
 
-test("Usage updates on a usage notice, with no refresh control", async ({
+test("Usage updates live and Diagnostics polls automatically with no refresh control", async ({
 	page,
 	request,
 }) => {
@@ -41,14 +41,8 @@ test("Usage updates on a usage notice, with no refresh control", async ({
 	await mockRealtime(request, { action: "usage", scale: 3 });
 	await expect(total).not.toHaveText(before ?? "");
 	expect(await refreshControls(page)).toEqual([]);
-});
 
-test("Diagnostics checks again on its own and says when it last checked", async ({
-	page,
-	request,
-}) => {
 	await page.clock.install();
-	await ready(page);
 	await go(page, "#/diagnostics");
 	const studio = view(page, "Diagnostics").locator('[data-machine="studio"]');
 	await expect(studio.locator(".diag-health")).toHaveText("1 note");
@@ -86,8 +80,12 @@ test("git status updates on a git notice for the watched agent", async ({
 		const req = r.request();
 		if (req.method() !== "PUT" || !r.url().includes("/subscriptions/"))
 			return false;
-		const git = (JSON.parse(req.postData() ?? "{}") as { git?: string[] }).git;
-		return r.ok() && !!git?.includes(id);
+		return (
+			r.ok() &&
+			!!(
+				JSON.parse(req.postData() ?? "{}") as { git?: string[] }
+			).git?.includes(id)
+		);
 	});
 	await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
 	const split = page.getByRole("group", { name: "Git actions" });

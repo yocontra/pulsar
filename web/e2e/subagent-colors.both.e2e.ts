@@ -3,16 +3,11 @@ import { expect, test } from "./fixtures.ts";
 import { isPhone, openAgent } from "./helpers.ts";
 import { openContainingWorkGroups } from "./work-groups.ts";
 
-const SHOW = "pulsar.showFinishedSubagents";
-
-const paint = (dot: Locator) =>
-	dot.evaluate((el) => getComputedStyle(el).backgroundColor);
-
 async function colorOf(dot: Locator, name: string): Promise<string> {
 	await expect(dot, `${name}'s dot`).toHaveCount(1);
 	await dot.scrollIntoViewIfNeeded();
 	await expect(dot).toBeVisible();
-	const c = await paint(dot);
+	const c = await dot.evaluate((el) => getComputedStyle(el).backgroundColor);
 	expect(c, `${name}'s dot is painted`).not.toMatch(/rgba\(0, 0, 0, 0\)/);
 	return c;
 }
@@ -36,30 +31,23 @@ async function openList(page: Page, lead: string, phone: boolean) {
 	return page.locator(".tree");
 }
 
-async function closeList(page: Page, lead: string) {
-	const toggle = page
-		.locator(`[data-subs-section="${lead}"]`)
-		.last()
-		.locator(".p-sa-toggle");
-	await toggle.click();
-	await expect(toggle).toHaveAttribute("aria-expanded", "false");
-}
-
-test("a subagent has one color in the list, the chat and its page", async ({
+test("a subagent keeps one consistent color across list, chat, and page", async ({
 	page,
 	request,
 }) => {
 	const phone = isPhone();
-	await page.addInitScript((k) => localStorage.setItem(k, "1"), SHOW);
+	await page.addInitScript(() =>
+		localStorage.setItem("pulsar.showFinishedSubagents", "1"),
+	);
 	const lead = await openAgent(page, request, "name=chat-blocks", {
 		ready: true,
 	});
 
 	const list = await openList(page, lead, phone);
 	const row = (name: string) =>
-		list.locator("[data-subagent]").filter({
-			has: page.getByText(name, { exact: true }),
-		});
+		list
+			.locator("[data-subagent]")
+			.filter({ has: page.getByText(name, { exact: true }) });
 	await expect(list.locator("[data-subagent] .ds-avatar")).toHaveCount(0);
 	const listed = {
 		parser: await colorOf(row("parser").locator(".ds-agent-mark"), "parser"),
@@ -77,7 +65,14 @@ test("a subagent has one color in the list, the chat and its page", async ({
 		"blue",
 	);
 	expect(listed.parser).not.toBe(listed.reviewer);
-	if (phone) await closeList(page, lead);
+	if (phone) {
+		const toggle = page
+			.locator(`[data-subs-section="${lead}"]`)
+			.last()
+			.locator(".p-sa-toggle");
+		await toggle.click();
+		await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	}
 
 	const conv = page.locator(".ds-conv").last();
 	const notice = conv
@@ -91,6 +86,7 @@ test("a subagent has one color in the list, the chat and its page", async ({
 	expect(await colorOf(sent.locator(".ds-agent-mark"), "reviewer")).toBe(
 		listed.reviewer,
 	);
+
 	const card = conv
 		.locator('.ds-task[data-tool="Agent"]')
 		.filter({ hasText: "Find other refresh callers" })

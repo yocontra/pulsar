@@ -4,7 +4,6 @@ import { expect, test } from "./fixtures.ts";
 import { topPage as top } from "./helpers.ts";
 
 const NO_UPDATE = "none";
-
 const usageTotal = (page: Page) => top(page).getByTestId("usage-total");
 const loadedEntry = (page: Page) =>
 	page.evaluate(() =>
@@ -52,9 +51,10 @@ async function watch(page: Page) {
 }
 
 test.describe("a deploy under an open phone app", () => {
-	test("its lazy tabs still load from the older build", async ({
+	test("lazy tabs still load from older build, and recover when older build disappears", async ({
 		page,
 		request,
+		errors,
 	}) => {
 		const a = stageBuild();
 		await serve(request, { root: a.root, webBuild: NO_UPDATE });
@@ -65,28 +65,24 @@ test.describe("a deploy under an open phone app", () => {
 		await expect(usageTotal(page)).toHaveText(/^\$[\d,.]+$/);
 		expect(seen).toEqual({ loads: 0, failed: false });
 		expect(await loadedEntry(page)).toBe(a.entry);
-	});
 
-	test("with the older build gone, it reloads into the current one by itself", async ({
-		page,
-		request,
-		errors,
-	}) => {
-		const a = stageBuild();
 		await serve(request, { root: a.root, webBuild: NO_UPDATE });
 		await openApp(page);
-		const seen = await watch(page);
+		const seen2 = await watch(page);
 		await serve(request, { webBuild: NO_UPDATE });
 		await page.getByTestId("tab-usage").click();
 		await expect(usageTotal(page)).toHaveText(/^\$[\d,.]+$/);
-		expect(seen).toEqual({ loads: 1, failed: false });
+		expect(seen2).toEqual({ loads: 1, failed: false });
 		expect(await loadedEntry(page)).toBe(current().entry);
-		const keep = errors.filter(
-			(e) =>
-				!/Failed to load resource|dynamically imported module|module script failed|Unable to preload/.test(
-					e,
-				),
+		errors.splice(
+			0,
+			errors.length,
+			...errors.filter(
+				(e) =>
+					!/Failed to load resource|dynamically imported module|module script failed|Unable to preload/.test(
+						e,
+					),
+			),
 		);
-		errors.splice(0, errors.length, ...keep);
 	});
 });

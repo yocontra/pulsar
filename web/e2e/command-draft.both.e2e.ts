@@ -13,8 +13,8 @@ for (const scenario of [
 ]) {
 	test(`retry draft: ${scenario.name}`, async ({ page, request }) => {
 		const id = await agentId(request, "name=apparish-auth");
-		await page.route("**/api/v1/events**", (route) =>
-			route.fulfill({ contentType: "text/event-stream", body: "" }),
+		await page.route("**/api/v1/events**", (r) =>
+			r.fulfill({ contentType: "text/event-stream", body: "" }),
 		);
 		const ts = Date.now();
 		const tool = { name: "Bash", callId: "fixture" };
@@ -43,10 +43,8 @@ for (const scenario of [
 				tool: { ...tool, detail: { interrupted: !!scenario.interrupted } },
 			},
 		];
-		await page.route(
-			`**/agents/${encodeURIComponent(id)}/transcript*`,
-			(route) =>
-				route.fulfill({ json: { available: true, cursor: null, events } }),
+		await page.route(`**/agents/${encodeURIComponent(id)}/transcript*`, (r) =>
+			r.fulfill({ json: { available: true, cursor: null, events } }),
 		);
 		let writes = 0;
 		page.on("request", (req) => {
@@ -81,7 +79,7 @@ for (const scenario of [
 	});
 }
 
-test("terminal and permission attention use Queue message while draft stays editable", async ({
+test("terminal attention uses Queue message while draft stays editable", async ({
 	page,
 	request,
 }) => {
