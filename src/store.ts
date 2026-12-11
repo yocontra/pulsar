@@ -817,9 +817,13 @@ export class Store {
 		const cols = tokens.map((t) => t.col);
 		let tail = "";
 		if (opts?.conflict) {
-			const sets = (
-				opts.update ? parseSpec(opts.update).map((t) => t.col) : cols
-			).map((c) => `${c}=excluded.${c}`);
+			const updCols =
+				opts.update === ""
+					? []
+					: opts.update
+						? parseSpec(opts.update).map((t) => t.col)
+						: cols;
+			const sets = updCols.map((c) => `${c}=excluded.${c}`);
 			if (opts.extraSet) sets.push(opts.extraSet);
 			tail = ` ON CONFLICT(${opts.conflict}) DO UPDATE SET ${sets.join(",")}`;
 		}
@@ -1068,7 +1072,7 @@ export class Store {
 		this.put(
 			"uploaded_images",
 			{ id, login, agent, ...image },
-			"id login agent path mimeType size sha256 expires=expiresAt",
+			"id login agent path mimeType size sha256 expiresAt=expires",
 		);
 	}
 	uploadedImages(
@@ -1739,8 +1743,11 @@ export class Store {
 		this.put(
 			"identities",
 			{ agentId, ...id, updatedAt: now },
-			"agentId name tags:json summary=activity inbound updatedAt",
-			{ conflict: "agent_id", update: "name tags summary inbound updatedAt" },
+			"agentId name tags:json activity=summary inbound updatedAt",
+			{
+				conflict: "agent_id",
+				update: "name tags activity=summary inbound updatedAt",
+			},
 		);
 	}
 	loadIdentity(agentId: string): SavedIdentity | null {
