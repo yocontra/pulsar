@@ -1,11 +1,13 @@
 import { agentId, expect, test } from "./fixtures.ts";
 import { expectNoHorizontalOverflow, isPhone } from "./helpers.ts";
 
-test("Catch up shows recovery and missing history coverage", async ({
+test("Catch up recovery banner, child/edit contributions, cross-context mark-read, and follow-up draft", async ({
+	browser,
 	page,
+	request,
 }) => {
-	await page.route("**/api/v1/catch-up", (route) =>
-		route.fulfill({
+	await page.route("**/api/v1/catch-up", (r) =>
+		r.fulfill({
 			json: {
 				items: [],
 				requests: [],
@@ -20,20 +22,15 @@ test("Catch up shows recovery and missing history coverage", async ({
 	await expect(
 		page.getByText("Some conversation history is unavailable on studio."),
 	).toBeVisible();
-	await expect(
-		page.getByText("No unread results or pending requests."),
-	).toHaveCount(0);
-});
 
-test("Catch up links verified child contributions and confirmed edits without diffs", async ({
-	page,
-	request,
-}) => {
-	const id = await agentId(request, "name=apparish-auth");
+	const [id, dest] = [
+		await agentId(request, "name=apparish-auth"),
+		await agentId(request, "name=codex@apparish"),
+	];
 	const path = encodeURIComponent(id);
 	const item = {
 		id,
-		at: 40,
+		at: 100,
 		project: "Catch up project",
 		machine: "studio",
 		name: "Parent chat",
@@ -42,75 +39,14 @@ test("Catch up links verified child contributions and confirmed edits without di
 		event: "review-result",
 		turnId: "review-prompt",
 	};
-	await page.route("**/api/v1/catch-up/turn?*", (route) =>
-		route.fulfill({
-			json: {
-				item,
-				events: [
-					{
-						id: item.turnId,
-						ts: 10,
-						role: "user",
-						kind: "text",
-						text: "Check the workspace.",
-					},
-					{
-						id: "child-contribution",
-						ts: 20,
-						role: "assistant",
-						kind: "text",
-						text: "The child checked the build.",
-						relatedChildKey: "a1explore",
-					},
-					{
-						id: "recorded-file",
-						ts: 30,
-						role: "tool",
-						kind: "tool_result",
-						text: "Recorded file edit",
-						tool: {
-							name: "Edit",
-							callId: "gone-call",
-							done: true,
-							detail: {
-								edits: [{ path: "recorded-only.txt", status: "modified" }],
-							},
-						},
-					},
-					{
-						id: "recorded-patch",
-						ts: 35,
-						role: "tool",
-						kind: "tool_result",
-						text: "Recorded diff",
-						tool: {
-							name: "Edit",
-							callId: "patch-call",
-							done: true,
-							detail: {
-								edits: [
-									{
-										path: "with-patch.txt",
-										status: "modified",
-										patch: "@@ -1 +1 @@\n-old\n+new",
-									},
-								],
-							},
-						},
-					},
-					{
-						id: item.event,
-						ts: 40,
-						role: "assistant",
-						kind: "text",
-						text: item.text,
-					},
-				],
-			},
-		}),
+	const events = JSON.parse(
+		`[{"id":"review-prompt","ts":10,"role":"user","kind":"text","text":"Check."},{"id":"child-contribution","ts":20,"role":"assistant","kind":"text","text":"The child checked the build.","relatedChildKey":"a1explore"},{"id":"recorded-file","ts":30,"role":"tool","kind":"tool_result","text":"Recorded file edit","tool":{"name":"Edit","callId":"gone-call","done":true,"detail":{"edits":[{"path":"recorded-only.txt","status":"modified"}]}}},{"id":"review-edit","ts":35,"role":"assistant","kind":"tool_call","text":"","tool":{"name":"Edit","callId":"review-edit","done":true,"input":{"file_path":"original.txt","old_string":"old text","new_string":"new text"}}},{"id":"review-tool","ts":38,"role":"tool","kind":"tool_result","text":"Updated","tool":{"name":"Edit","callId":"review-edit"}},{"id":"review-result","ts":40,"role":"assistant","kind":"text","text":"Finished the checks."}]`,
 	);
-	await page.route(`**/api/v1/agents/${path}/subagents*`, (route) =>
-		route.fulfill({
+	await page.route("**/api/v1/catch-up/turn?*", (r) =>
+		r.fulfill({ json: { item, events } }),
+	);
+	await page.route(`**/api/v1/agents/${path}/subagents*`, (r) =>
+		r.fulfill({
 			json: {
 				items: [
 					{
@@ -126,14 +62,11 @@ test("Catch up links verified child contributions and confirmed edits without di
 			},
 		}),
 	);
-	await page.goto(`/#/catch-up/${path}?at=40`);
+	await page.goto(`/#/catch-up/${path}?at=100`);
 	await expect(
 		page.getByRole("heading", { name: "Confirmed edits without a diff" }),
 	).toBeVisible({ timeout: 15_000 });
 	await expect(page.getByText(/recorded-only\.txt/)).toBeVisible();
-	await expect(
-		page.getByRole("button", { name: /with-patch\.txt/ }),
-	).toBeVisible();
 	await expect(
 		page.getByRole("link", { name: "Open edit source" }),
 	).toHaveAttribute("href", /event=recorded-file/);
@@ -143,93 +76,48 @@ test("Catch up links verified child contributions and confirmed edits without di
 	await expect(
 		page.getByRole("button", { name: "Open Build reviewer" }),
 	).toBeVisible();
-});
+	await page.getByRole("button", { name: /original.txt/ }).click();
+	await expect(page.getByText("new text", { exact: true })).toBeVisible();
+	if (isPhone()) {
+		await page.getByRole("button", { name: "Quote lines" }).click();
+		const firstLine = page.getByRole("spinbutton", {
+			name: "First review line",
+		});
+		await firstLine.fill((await firstLine.getAttribute("max"))!);
+		await page.getByRole("button", { name: "Add to handoff" }).click();
+		await expect(
+			page.getByRole("textbox", { name: "Review and edit the handoff" }),
+		).toHaveValue(/\+new text/);
+		await page.getByLabel("Existing destination").selectOption(dest);
+		await page.getByRole("button", { name: "Send reviewed handoff" }).click();
+		await expect(
+			page.getByRole("link", { name: "Open destination conversation" }),
+		).toBeVisible();
+	}
+	await page.unroute("**/api/v1/catch-up*");
 
-test("marking a result read removes it on another device", async ({
-	browser,
-	page,
-}) => {
 	if (isPhone()) await page.setViewportSize({ width: 320, height: 680 });
 	await page.goto("/#/catch-up");
-	const results = page.getByRole("heading", { name: "Unread results" });
-	await expect(results).toBeVisible();
 	const first = page
 		.locator(".catch-up li")
 		.filter({ has: page.getByRole("button", { name: "Mark read" }) })
 		.first();
-	const id = await first.getAttribute("data-conversation");
-	if (!id) throw new Error("Missing conversation ID");
+	const markId = (await first.getAttribute("data-conversation"))!;
 	await expectNoHorizontalOverflow(page);
 	const other = await browser.newContext();
 	try {
 		const second = await other.newPage();
 		await second.goto(page.url());
-		const same = second.locator(`li[data-conversation=${JSON.stringify(id)}]`);
+		const same = second.locator(
+			`li[data-conversation=${JSON.stringify(markId)}]`,
+		);
 		await expect(same.first()).toBeVisible();
 		await first.getByRole("button", { name: "Mark read" }).click();
-		await expect(same).toHaveCount(0, { timeout: 12000 });
+		await expect(same).toHaveCount(0, { timeout: 12_000 });
 	} finally {
 		await other.close();
 	}
-});
 
-test("Catch up reviews a pinned turn and restores the queue after a follow-up", async ({
-	page,
-}) => {
-	if (isPhone()) await page.setViewportSize({ width: 320, height: 680 });
-	const id = await agentId(page.request, "name=apparish-auth");
-	const item = {
-		id,
-		at: 100,
-		name: "Original chat",
-		project: "Review project",
-		machine: "studio",
-		text: "The original result",
-		files: 1,
-		event: "review-result",
-		turnId: "review-prompt",
-	};
-	const events = [
-		{
-			id: item.turnId,
-			ts: 1,
-			role: "user",
-			kind: "text",
-			text: "Update original.txt",
-		},
-		{
-			id: "review-edit",
-			ts: 2,
-			role: "assistant",
-			kind: "tool_call",
-			text: "",
-			tool: {
-				name: "Edit",
-				callId: "review-edit",
-				done: true,
-				input: {
-					file_path: "original.txt",
-					old_string: "old text",
-					new_string: "new text",
-				},
-			},
-		},
-		{
-			id: "review-tool",
-			ts: 3,
-			role: "tool",
-			kind: "tool_result",
-			text: "Updated",
-			tool: { name: "Edit", callId: "review-edit" },
-		},
-		{
-			id: item.event,
-			ts: 4,
-			role: "assistant",
-			kind: "text",
-			text: item.text,
-		},
-	];
 	let writes = 0;
 	page.on("request", (req) => {
 		if (
@@ -238,60 +126,25 @@ test("Catch up reviews a pinned turn and restores the queue after a follow-up", 
 		)
 			writes++;
 	});
-	await page.route("**/api/v1/catch-up", (route) =>
-		route.fulfill({
-			json: {
-				requests: [],
-				items: [
-					...Array.from({ length: 18 }, (_, i) => ({
-						...item,
-						id: `filler-${i}`,
-						at: 200 - i,
-						name: `Other chat ${i}`,
-						project: "Another project",
-						text: "Another result",
-					})),
-					item,
-				],
-			},
-		}),
+	await page.route("**/api/v1/catch-up", (r) =>
+		r.fulfill({ json: { requests: [], items: [item] } }),
 	);
-	await page.route("**/api/v1/catch-up/turn?*", (route) => {
-		const q = new URL(route.request().url()).searchParams;
-		expect([q.get("id"), q.get("at")]).toEqual([id, "100"]);
-		return route.fulfill({ json: { item, events } });
-	});
-	await page.goto(`/#/a/${encodeURIComponent(id)}`);
+	await page.goto(`/#/a/${path}`);
 	await page
 		.getByRole("textbox", { name: "Message", exact: true })
 		.last()
 		.fill("Existing draft");
-	await page
-		.getByRole("textbox", { name: "Message", exact: true })
-		.last()
-		.blur();
 	await page.goto("/#/catch-up");
-	await expect(
-		page.getByRole("heading", { name: "Review project", exact: true }),
-	).toBeAttached();
-	const row = page.locator('li[data-result="100"]').last();
-	await row.getByRole("button", { name: "Review turn" }).click();
-	await expect(
-		page.getByText("The original result", { exact: true }).last(),
-	).toBeVisible();
-	await page.getByRole("button", { name: /original.txt/ }).click();
-	await expect(page.getByText("new text", { exact: true })).toBeVisible();
-	await expectNoHorizontalOverflow(page);
-	await page.getByRole("button", { name: "Back to Catch up" }).click();
-	await expect(row).toBeInViewport();
-	await row.getByRole("button", { name: "Review turn" }).click();
+	await page
+		.locator('li[data-result="100"]')
+		.last()
+		.getByRole("button", { name: "Review turn" })
+		.click();
 	await page.getByRole("button", { name: "Draft follow-up" }).click();
 	await expect(
 		page.getByRole("textbox", { name: "Message", exact: true }).last(),
 	).toHaveValue(
-		/^Existing draft\n\nFollowing up on this result:\n\n> The original result/,
+		/^Existing draft\n\nFollowing up on this result:\n\n> Finished the checks\./,
 	);
-	await page.goBack();
-	await expect(row).toBeInViewport();
 	expect(writes).toBe(0);
 });

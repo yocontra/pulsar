@@ -8,18 +8,18 @@ type Presence = {
 	result?: { change?: string; method?: string; code?: string };
 };
 
-async function presence(
+const presence = async (
 	request: APIRequestContext,
 	start?: string,
 	as = "agent",
-) {
-	const r = start
-		? await request.post(
+) => {
+	const r = await (start
+		? request.post(
 				`${REAL_CONTROL}/presence?as=${as}&login=${encodeURIComponent(start)}`,
 			)
-		: await request.get(`${REAL_CONTROL}/presence`);
+		: request.get(`${REAL_CONTROL}/presence`));
 	return (await r.json()) as Presence;
-}
+};
 
 async function inlineCard(page: Page, agent: string): Promise<Locator> {
 	await page.goto(`${REAL_LOCAL}/#/approval/${encodeURIComponent(agent)}`);
@@ -36,63 +36,47 @@ async function answer(page: Page, card: Locator, yes: boolean) {
 }
 
 test.describe("presence checks @real", () => {
-	test.afterEach(async ({ request }) => {
-		await request.delete(`${REAL_CONTROL}/presence`);
-	});
+	test.afterEach(({ request }) => request.delete(`${REAL_CONTROL}/presence`));
 
-	test("an agent's pool change waits for Yes in the app; Prove Human once, then the session answers it @real", async ({
+	test("agent pool change approves/denies via Prove Human and terminal check opens from Needs You @real", async ({
 		page,
 		request,
 		context,
 	}) => {
 		await realPasskey(page, request, context);
-		const { agent } = await presence(request, "first@example.com");
-		const card = await inlineCard(page, agent);
-		await expect(card).toContainText(
+		const first = await presence(request, "first@example.com");
+		const card1 = await inlineCard(page, first.agent);
+		await expect(card1).toContainText(
 			"Confirm: make first@example.com the pool owner on this tagged node (pulsar mesh)",
 		);
-		await expect(card).toContainText(
+		await expect(card1).toContainText(
 			/Asked by agent asker\S* \(pi\) on studio/,
 		);
 		expect((await presence(request)).state).toBe("pending");
-		await answer(page, card, true);
+		await answer(page, card1, true);
 		await expect.poll(async () => (await presence(request)).state).toBe("done");
 		expect((await presence(request)).result).toMatchObject({
 			method: "passkey session",
 		});
-	});
 
-	test("No in the app refuses the change @real", async ({
-		page,
-		request,
-		context,
-	}) => {
-		await realPasskey(page, request, context);
-		const { agent } = await presence(request, "second@example.com");
-		const card = await inlineCard(page, agent);
-		await expect(card).toContainText("second@example.com");
-		await answer(page, card, false);
+		const second = await presence(request, "second@example.com");
+		const card2 = await inlineCard(page, second.agent);
+		await expect(card2).toContainText("second@example.com");
+		await answer(page, card2, false);
 		await expect
 			.poll(async () => (await presence(request)).state)
 			.toBe("error");
 		expect((await presence(request)).result).toMatchObject({ code: "denied" });
-	});
 
-	test("a terminal's pool change shows on the operator in Needs You and opens from there @real", async ({
-		page,
-		request,
-		context,
-	}) => {
-		await realPasskey(page, request, context);
 		await presence(request, "third@example.com", "terminal");
 		const needs = page.getByRole("button", {
 			name: /Confirm: make third@example\.com the pool owner.*operator on studio/,
 		});
 		await expect(needs).toBeVisible();
 		await needs.click();
-		const card = page.locator(".prompt-inline .interaction-card");
-		await expect(card).toContainText("Asked by a terminal on studio");
-		await answer(page, card, true);
+		const card3 = page.locator(".prompt-inline .interaction-card");
+		await expect(card3).toContainText("Asked by a terminal on studio");
+		await answer(page, card3, true);
 		await expect.poll(async () => (await presence(request)).state).toBe("done");
 	});
 });

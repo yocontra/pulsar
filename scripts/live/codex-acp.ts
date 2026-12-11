@@ -47,11 +47,11 @@ export async function checkCodexAcp(
 	});
 	const closed = once(child, "exit");
 	async function until(check: () => boolean | Promise<boolean>, step: string) {
-		const deadline = Date.now() + 45000;
-		while (
+		for (
+			const deadline = Date.now() + 45_000;
 			Date.now() < deadline &&
 			child.exitCode === null &&
-			child.signalCode === null
+			child.signalCode === null;
 		) {
 			if (await check()) return;
 			await delay(100);
@@ -106,10 +106,10 @@ export async function checkCodexAcp(
 						throw Error(`/${name} selection failed: ${JSON.stringify(result)}`);
 					return true;
 				}, `/${name} selection`);
-				const updated = await service.controls.commands(agent.id, user);
 				if (
-					updated.commands.find((c) => c.name === name)?.currentArgument !==
-					value
+					(await service.controls.commands(agent.id, user)).commands.find(
+						(c) => c.name === name,
+					)?.currentArgument !== value
 				)
 					throw Error(`/${name} did not confirm the choice`);
 			}

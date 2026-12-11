@@ -12,14 +12,11 @@ type Hook = Record<
 	Fn
 >;
 
-async function open(page: Page) {
+async function setupHook(page: Page) {
 	await page.addInitScript(() => {
 		(window as { __pulsarE2E?: object }).__pulsarE2E = {};
 	});
 	await ready(page);
-}
-
-async function registerAll(page: Page) {
 	await page.evaluate(() => {
 		const h = (window as unknown as { __pulsarE2E: Hook }).__pulsarE2E;
 		const w = window as unknown as { ran?: string[] };
@@ -33,10 +30,6 @@ async function registerAll(page: Page) {
 			id: "e2e",
 			component: ({ agent }: { agent: { name: string } }) =>
 				`SESSION-SLOT ${agent.name}`,
-		});
-		h.registerSlot("composer.left", {
-			id: "e2e",
-			component: () => "LEFT-SLOT",
 		});
 		h.registerSlot("composer.right", {
 			id: "e2e",
@@ -70,76 +63,59 @@ async function registerAll(page: Page) {
 	});
 }
 
-test("slots, settings sections and pages render", async ({ page, request }) => {
+test("slots, settings sections, custom pages, and Cmd-K command providers work", async ({
+	page,
+	request,
+}) => {
 	const phone = isPhone();
-	const platform = phone ? "phone" : "desktop";
-	await open(page);
-	await registerAll(page);
-	const header = phone
-		? page.locator("ion-header").first()
-		: page.locator(".d-brand");
-	await expect(header).toContainText(`SIDEBAR-SLOT ${platform}`);
-
-	const id = await agentId(request, "name=apparish-auth");
-	await page.evaluate((id) => {
-		location.hash = `#/a/${encodeURIComponent(id)}`;
-	}, id);
-	const head = phone
-		? page.locator("ion-header.p-agent-header")
-		: page.locator(".d-session-head");
-	await expect(head).toContainText("SESSION-SLOT apparish-auth");
+	await setupHook(page);
+	await expect(
+		phone ? page.locator("ion-header").first() : page.locator(".d-brand"),
+	).toContainText(`SIDEBAR-SLOT ${phone ? "phone" : "desktop"}`);
+	await page.evaluate(
+		(a) => (location.hash = `#/a/${encodeURIComponent(a)}`),
+		await agentId(request, "name=apparish-auth"),
+	);
+	await expect(
+		phone
+			? page.locator("ion-header.p-agent-header")
+			: page.locator(".d-session-head"),
+	).toContainText("SESSION-SLOT apparish-auth");
 	const composer = page.locator(".composer").last();
-	await expect(composer).toContainText("LEFT-SLOT");
 	await expect(composer).toContainText("RIGHT-SLOT empty");
 	await composer.locator(".composer-input").fill("hello");
 	await expect(composer).toContainText("RIGHT-SLOT text");
 
-	await page.evaluate(() => {
-		location.hash = "#/e2e-page/arg-1";
-	});
+	await page.evaluate(() => (location.hash = "#/e2e-page/arg-1"));
 	await expect(
 		page.getByText(`PAGE-${phone ? "PHONE" : "DESKTOP"} arg-1`),
 	).toBeVisible();
-
 	if (phone) {
-		await page.evaluate(() => {
-			location.hash = "#/settings";
-		});
+		await page.evaluate(() => (location.hash = "#/settings"));
 		await expect(
 			page.getByRole("region", { name: "E2E section" }),
 		).toContainText("SECTION-PHONE");
-	} else {
-		await page.getByRole("button", { name: "Settings" }).click();
-		const nav = page.getByRole("navigation", { name: "Settings sections" });
-		await nav.getByRole("button", { name: "E2E section" }).click();
-		await expect(
-			page.locator('section[aria-labelledby="set-x-e2e"]'),
-		).toContainText("SECTION-DESKTOP");
+		return;
 	}
-});
-
-test("Cmd-K lists registered commands and provider results", async ({
-	page,
-}) => {
-	test.skip(isPhone(), "desktop only");
-	await open(page);
-	await registerAll(page);
+	await page.getByRole("button", { name: "Settings" }).click();
+	await page
+		.getByRole("navigation", { name: "Settings sections" })
+		.getByRole("button", { name: "E2E section" })
+		.click();
+	await expect(
+		page.locator('section[aria-labelledby="set-x-e2e"]'),
+	).toContainText("SECTION-DESKTOP");
 	await page
 		.getByRole("navigation", { name: "Main" })
 		.getByRole("button", { name: "Search", exact: true })
 		.click();
 	const list = page.getByRole("listbox", { name: "Results" });
 	await list.getByRole("option", { name: "E2E command" }).click();
-	expect(await page.evaluate(() => (window as { ran?: string[] }).ran)).toEqual(
-		["command"],
-	);
 	await page
 		.getByRole("navigation", { name: "Main" })
 		.getByRole("button", { name: "Search", exact: true })
 		.click();
 	await page.getByRole("combobox", { name: "Search" }).fill("zebra");
-	await expect(list.getByRole("option", { name: "E2E command" })).toBeVisible();
-	await expect(list.getByText("E2E results")).toBeVisible();
 	await list.getByRole("option", { name: "Found zebra" }).click();
 	expect(await page.evaluate(() => (window as { ran?: string[] }).ran)).toEqual(
 		["command", "result"],

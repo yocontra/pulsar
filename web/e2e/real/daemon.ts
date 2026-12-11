@@ -1,21 +1,4 @@
-/**
- * A real pulsar daemon for the `@real` end-to-end suite: HTTP in dev mode
- * (PULSAR_DEV_IDENTITY-style, 127.0.0.1) serving the built app from
- * dist/web, with fake agents registered over the daemon's own socket.
- *
- * Everything lives in a fresh temp HOME and PULSAR_HOME, scanners off, so
- * the user's daemon, agents and ~/.claude are never touched.
- *
- * - `fixer`: a Claude session whose transcript is the repo's Claude fixture;
- *   `POST /append` on the control port appends records so it streams live.
- * - `reviewer`: an extension-role pi agent; it replies to every message and
- *   answers Stop like the pulsar extension (busy until interrupted).
- * - `differ`: an agent whose folder is a temp git repo with uncommitted
- *   work; `POST /edit?path=&text=` on the control port changes a file.
- * - a few more agents across two projects; one needs the user.
- *
- *   bun web/e2e/real/daemon.ts   # app on PULSAR_REAL_PORT (47392), control on +1
- */
+/** Real pulsar daemon for `@real`: dev HTTP + isolated temp HOME/PULSAR_HOME + fake socket agents. */
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -26,7 +9,11 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { createServer } from "node:http";
+import {
+	createServer,
+	type IncomingMessage,
+	type ServerResponse,
+} from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { SAMPLE_PDF, SCREENSHOT } from "../../mock/images.ts";
@@ -37,9 +24,7 @@ const FIXTURE = resolve(
 	import.meta.dir,
 	"../../../test/fixtures/transcripts/claude/session.jsonl",
 );
-const SESSION = "0000aaaa-1111-4222-8333-444455556666";
-const CWD = "/work/demo";
-
+const [SESSION, CWD] = ["0000aaaa-1111-4222-8333-444455556666", "/work/demo"];
 const root = mkdtempSync(join(tmpdir(), "pulsar-real-e2e-"));
 const home = join(root, "home");
 process.env.HOME = home;
@@ -47,28 +32,26 @@ process.env.PULSAR_HOME = join(root, "state");
 process.env.CLAUDE_CONFIG_DIR = join(home, ".claude");
 delete process.env.XDG_STATE_HOME;
 mkdirSync(process.env.PULSAR_HOME, { recursive: true });
-const projectDir = join(
-	home,
-	".claude",
-	"projects",
-	CWD.replace(/[^a-zA-Z0-9]/g, "-"),
-);
+
+const claudeProj = (cwd: string) =>
+	join(home, ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
+const projectDir = claudeProj(CWD);
 mkdirSync(projectDir, { recursive: true });
 const transcript = join(projectDir, `${SESSION}.jsonl`);
 copyFileSync(FIXTURE, transcript);
 const subagents = join(projectDir, SESSION, "subagents");
 mkdirSync(subagents, { recursive: true });
 const subAt = new Date(Date.now() - 5 * 60_000).toISOString();
-const subRecord = (o: object) =>
+const subRec = (o: object) =>
 	`${JSON.stringify({ isSidechain: true, agentId: "a0demo0subagent", timestamp: subAt, ...o })}\n`;
 writeFileSync(
 	join(subagents, "agent-a0demo0subagent.jsonl"),
-	subRecord({
+	subRec({
 		type: "user",
 		uuid: "sub-u1",
 		message: { role: "user", content: "List every caller of refresh()." },
 	}) +
-		subRecord({
+		subRec({
 			type: "assistant",
 			uuid: "sub-a1",
 			message: {
@@ -119,11 +102,11 @@ const teammate = new HttpTransport(daemon.service, {
 	},
 });
 await teammate.listen();
+
 async function agent(reg: Partial<Registration> & { name: string }) {
 	const client = new DaemonClient();
 	await client.connect(false);
-	const project = reg.project ?? "demo";
-	const harness = reg.harness ?? "pi";
+	const [project, harness] = [reg.project ?? "demo", reg.harness ?? "pi"];
 	const r = await client.call<{ agent: { id: string } }>("hello", {
 		protocol: PROTOCOL_VERSION,
 		registration: {
@@ -173,6 +156,7 @@ reviewer.client.on("interrupt", (d) => {
 	void reviewer.client.call("interrupt_result", { requestId, result });
 	void reviewer.client.call("set_status", { status: "idle" });
 });
+
 const repo = join(root, "repo");
 mkdirSync(join(repo, "src"), { recursive: true });
 const git = (...args: string[]) =>
@@ -198,23 +182,20 @@ writeFileSync(join(repo, "src", "lock.ts"), "export const locked = true;\n");
 writeFileSync(join(repo, "NOTES.md"), "- lock first\n");
 const differ = await agent({ name: "differ", cwd: repo, branch: "fix-lock" });
 
-const others = [
-	await agent({ name: "docs-writer" }),
-	await agent({ name: "api-1", project: "api" }),
-	await agent({ name: "api-2", project: "api" }),
-	await agent({ name: "api-3", project: "api", harness: "codex" }),
-];
+const others = await Promise.all([
+	agent({ name: "docs-writer" }),
+	agent({ name: "api-1", project: "api" }),
+	agent({ name: "api-2", project: "api" }),
+	agent({ name: "api-3", project: "api", harness: "codex" }),
+]);
 const bigLog = process.env.PULSAR_REAL_BIG_TRANSCRIPT;
 const bigchat = bigLog
-	? await (async () => {
-			const session = "0000bbbb-1111-4222-8333-444455556666";
-			const cwd = "/work/big";
-			const dir = join(
-				home,
-				".claude",
-				"projects",
-				cwd.replace(/[^a-zA-Z0-9]/g, "-"),
-			);
+	? await (() => {
+			const [session, cwd] = [
+				"0000bbbb-1111-4222-8333-444455556666",
+				"/work/big",
+			];
+			const dir = claudeProj(cwd);
 			mkdirSync(dir, { recursive: true });
 			copyFileSync(bigLog, join(dir, `${session}.jsonl`));
 			return agent({
@@ -241,31 +222,48 @@ daemon.service.registry.setNeedsYou(others[0]!.id, {
 });
 
 let n = 0;
+const appendLines = (records: object[]) =>
+	appendFileSync(
+		transcript,
+		records.map((r) => `${JSON.stringify(r)}\n`).join(""),
+	);
+
 function append(text: string) {
-	n++;
-	const record = {
-		type: "assistant",
-		uuid: `live-${n}`,
-		parentUuid: null,
-		isSidechain: false,
-		timestamp: new Date().toISOString(),
-		message: {
-			id: `msg_live_${n}`,
-			role: "assistant",
-			model: "claude-fable-5-2",
-			content: [{ type: "text", text }],
+	const uuid = `live-${++n}`;
+	appendLines([
+		{
+			type: "assistant",
+			uuid,
+			parentUuid: null,
+			isSidechain: false,
+			timestamp: new Date().toISOString(),
+			message: {
+				id: `msg_live_${n}`,
+				role: "assistant",
+				model: "claude-fable-5-2",
+				content: [{ type: "text", text }],
+			},
 		},
-	};
-	appendFileSync(transcript, `${JSON.stringify(record)}\n`);
-	return record.uuid;
+	]);
+	return uuid;
 }
 
 function appendMedia() {
 	n++;
-	const ts = new Date().toISOString();
-	const call = `toolu_media_${n}`;
-	const shot = `toolu_shot_${n}`;
-	const records = [
+	const [ts, call, shot] = [
+		new Date().toISOString(),
+		`toolu_media_${n}`,
+		`toolu_shot_${n}`,
+	];
+	const b64 = (buf: Uint8Array, type: string, media_type: string) => ({
+		type,
+		source: {
+			type: "base64",
+			media_type,
+			data: Buffer.from(buf).toString("base64"),
+		},
+	});
+	appendLines([
 		{
 			type: "assistant",
 			uuid: `media-a-${n}`,
@@ -301,38 +299,18 @@ function appendMedia() {
 						tool_use_id: call,
 						content: [
 							{ type: "text", text: "PDF file read" },
-							{
-								type: "document",
-								source: {
-									type: "base64",
-									media_type: "application/pdf",
-									data: Buffer.from(SAMPLE_PDF).toString("base64"),
-								},
-							},
+							b64(SAMPLE_PDF, "document", "application/pdf"),
 						],
 					},
 					{
 						type: "tool_result",
 						tool_use_id: shot,
-						content: [
-							{
-								type: "image",
-								source: {
-									type: "base64",
-									media_type: "image/png",
-									data: Buffer.from(SCREENSHOT).toString("base64"),
-								},
-							},
-						],
+						content: [b64(SCREENSHOT, "image", "image/png")],
 					},
 				],
 			},
 		},
-	];
-	appendFileSync(
-		transcript,
-		records.map((r) => `${JSON.stringify(r)}\n`).join(""),
-	);
+	]);
 }
 
 let presence: {
@@ -345,27 +323,24 @@ let askers = 0;
 
 async function ask(login: string, asTerminal: boolean) {
 	asker?.close();
-	let client: InstanceType<typeof DaemonClient>;
-	let id = "cli:operator";
-	if (asTerminal) {
-		client = new DaemonClient();
+	const a = asTerminal
+		? null
+		: await agent({
+				name: "asker",
+				sessionId: `asker-${++askers}`,
+				project: "api",
+			});
+	const client = a?.client ?? new DaemonClient();
+	if (!a) {
 		await client.connect(false);
 		await client.call("hello", {
 			protocol: PROTOCOL_VERSION,
 			registration: { role: "cli" },
 		});
-	} else {
-		const a = await agent({
-			name: "asker",
-			sessionId: `asker-${++askers}`,
-			project: "api",
-		});
-		client = a.client;
-		id = a.id;
 	}
+	const id = a?.id ?? "cli:operator";
 	asker = client;
-	const mine = { state: "pending" as const, result: null, agent: id };
-	presence = mine;
+	presence = { state: "pending", result: null, agent: id };
 	client.call("pool.change", { verb: "owner", target: login }, 0).then(
 		(r) => {
 			if (presence?.agent === id)
@@ -383,228 +358,185 @@ async function ask(login: string, asTerminal: boolean) {
 }
 
 let archiveFixture: Awaited<ReturnType<typeof agent>> | undefined;
+const json = (res: ServerResponse, body: unknown, code = 200) => {
+	res.writeHead(code, { "content-type": "application/json" });
+	res.end(JSON.stringify(body));
+};
+const readJson = async (req: IncomingMessage) => {
+	const chunks: Buffer[] = [];
+	for await (const c of req) chunks.push(c as Buffer);
+	return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<
+		string,
+		unknown
+	>;
+};
 
 const control = createServer(async (req, res) => {
 	const url = new URL(req.url ?? "/", "http://x");
-	if (url.pathname === "/e2e-identity") {
-		res.writeHead(200, { "content-type": "application/json" });
-		res.end(
-			JSON.stringify({
-				token: process.env.PULSAR_E2E_TOKEN ?? null,
-				machineId: daemon.service.machineId,
-			}),
-		);
-		return;
-	}
-	if (url.pathname === "/archive-fixture" && req.method === "POST") {
-		const sessionId = randomUUID();
-		const marker = "Keep this conversation after the session closes.";
-		writeFileSync(
-			join(projectDir, `${sessionId}.jsonl`),
-			`${JSON.stringify({
-				type: "user",
-				uuid: randomUUID(),
-				sessionId,
-				cwd: CWD,
-				timestamp: new Date().toISOString(),
-				message: { role: "user", content: marker },
-			})}\n`,
-		);
-		const children = join(projectDir, sessionId, "subagents");
-		mkdirSync(children, { recursive: true });
-		writeFileSync(
-			join(children, "agent-a0demo0subagent.jsonl"),
-			subRecord({
-				type: "user",
-				uuid: randomUUID(),
-				sessionId,
-				cwd: CWD,
-				message: {
-					role: "user",
-					content: "Only the saved child has this message.",
-				},
-			}),
-		);
-		archiveFixture = await agent({
-			name: "archive-reader",
-			harness: "claude",
-			sessionId,
-			cwd: CWD,
+	const [p, m] = [url.pathname, req.method ?? "GET"];
+	if (p === "/e2e-identity")
+		return json(res, {
+			token: process.env.PULSAR_E2E_TOKEN ?? null,
+			machineId: daemon.service.machineId,
 		});
-		res.writeHead(200, { "content-type": "application/json" });
-		res.end(JSON.stringify({ id: archiveFixture.id, marker }));
-		return;
+	if (p === "/archive-fixture") {
+		if (m === "DELETE") {
+			archiveFixture?.client.close();
+			archiveFixture = undefined;
+			return res.writeHead(204).end();
+		}
+		if (m === "POST") {
+			const [sessionId, marker] = [
+				randomUUID(),
+				"Keep this conversation after the session closes.",
+			];
+			writeFileSync(
+				join(projectDir, `${sessionId}.jsonl`),
+				`${JSON.stringify({ type: "user", uuid: randomUUID(), sessionId, cwd: CWD, timestamp: new Date().toISOString(), message: { role: "user", content: marker } })}\n`,
+			);
+			const children = join(projectDir, sessionId, "subagents");
+			mkdirSync(children, { recursive: true });
+			writeFileSync(
+				join(children, "agent-a0demo0subagent.jsonl"),
+				subRec({
+					type: "user",
+					uuid: randomUUID(),
+					sessionId,
+					cwd: CWD,
+					message: {
+						role: "user",
+						content: "Only the saved child has this message.",
+					},
+				}),
+			);
+			archiveFixture = await agent({
+				name: "archive-reader",
+				harness: "claude",
+				sessionId,
+				cwd: CWD,
+			});
+			return json(res, { id: archiveFixture.id, marker });
+		}
 	}
-	if (url.pathname === "/archive-fixture" && req.method === "DELETE") {
-		archiveFixture?.client.close();
-		archiveFixture = undefined;
-		res.writeHead(204).end();
-		return;
-	}
-	if (url.pathname === "/presence") {
-		if (req.method === "POST")
+	if (p === "/presence") {
+		if (m === "POST")
 			await ask(
 				url.searchParams.get("login") ?? "live@example.com",
 				url.searchParams.get("as") === "terminal",
 			);
-		if (req.method === "DELETE") {
+		if (m === "DELETE") {
 			asker?.close();
 			asker = null;
 			presence = null;
 		}
-		res.writeHead(200, { "content-type": "application/json" });
-		res.end(JSON.stringify(presence ?? {}));
-		return;
+		return json(res, presence ?? {});
 	}
-	if (req.method === "POST" && url.pathname === "/reviewer-approval") {
-		const result = await reviewer.client.call("interaction.ask", {
-			ref: randomUUID(),
-			kind: "permission",
-			tool: "Bash",
-			input: { command: "git status" },
-			timeoutMs: 20000,
-		});
-		res.writeHead(200, { "content-type": "application/json" });
-		res.end(JSON.stringify(result));
-		return;
-	}
-	if (req.method === "POST" && url.pathname === "/append-media") {
+	if (m === "POST" && p === "/reviewer-approval")
+		return json(
+			res,
+			await reviewer.client.call("interaction.ask", {
+				ref: randomUUID(),
+				kind: "permission",
+				tool: "Bash",
+				input: { command: "git status" },
+				timeoutMs: 20000,
+			}),
+		);
+	if (m === "POST" && p === "/append-media") {
 		appendMedia();
-		res.writeHead(200, { "content-type": "application/json" });
-		res.end(JSON.stringify({ agent: fixer.id }));
-		return;
+		return json(res, { agent: fixer.id });
 	}
-	if (req.method === "POST" && url.pathname === "/append") {
-		const id = append(url.searchParams.get("text") ?? "live update");
-		res.writeHead(200, { "content-type": "application/json" });
-		res.end(JSON.stringify({ id, agent: fixer.id }));
-		return;
-	}
-	if (req.method === "POST" && url.pathname === "/edit") {
+	if (m === "POST" && p === "/append")
+		return json(res, {
+			id: append(url.searchParams.get("text") ?? "live update"),
+			agent: fixer.id,
+		});
+	if (m === "POST" && p === "/edit") {
 		const path = url.searchParams.get("path") ?? "NOTES.md";
-		if (path.includes("..") || path.startsWith("/")) {
-			res.writeHead(400).end();
-			return;
-		}
+		if (path.includes("..") || path.startsWith("/"))
+			return res.writeHead(400).end();
 		appendFileSync(
 			join(repo, path),
 			`${url.searchParams.get("text") ?? "edit"}\n`,
 		);
-		res.writeHead(200, { "content-type": "application/json" });
-		res.end(JSON.stringify({ agent: differ.id }));
-		return;
+		return json(res, { agent: differ.id });
 	}
-	if (url.pathname === "/pushes") {
-		const body = url.searchParams.get("body") ?? "";
-		res.writeHead(200, { "content-type": "application/json" });
-		res.end(
-			JSON.stringify({
-				count: pushBodies.filter((b) => b.includes(body)).length,
-			}),
-		);
-		return;
-	}
-	if (url.pathname === "/push") {
+	if (p === "/pushes")
+		return json(res, {
+			count: pushBodies.filter((b) =>
+				b.includes(url.searchParams.get("body") ?? ""),
+			).length,
+		});
+	if (p === "/push") {
 		const id = url.searchParams.get("id") ?? "";
 		const text = pushTexts.get(id) ?? null;
-		if (text && req.method === "POST") {
-			const record = {
-				type: "user",
-				uuid: `push-${id}`,
-				timestamp: new Date().toISOString(),
-				isMeta: true,
-				origin: {
-					kind: "peer",
-					from: "unknown",
-					name: "user via Pulsar",
-					body: text,
+		if (text && m === "POST")
+			appendLines([
+				{
+					type: "user",
+					uuid: `push-${id}`,
+					timestamp: new Date().toISOString(),
+					isMeta: true,
+					origin: {
+						kind: "peer",
+						from: "unknown",
+						name: "user via Pulsar",
+						body: text,
+					},
+					message: {
+						role: "user",
+						content: `Another Claude session sent a message:\n<cross-session-message from-name="user via Pulsar">\n${text}\n</cross-session-message>`,
+					},
 				},
-				message: {
-					role: "user",
-					content: `Another Claude session sent a message:\n<cross-session-message from-name="user via Pulsar">\n${text}\n</cross-session-message>`,
-				},
-			};
-			appendFileSync(transcript, `${JSON.stringify(record)}\n`);
-		}
-		res.writeHead(text ? 200 : 404, { "content-type": "application/json" });
-		res.end(JSON.stringify({ text, agent: fixer.id }));
-		return;
+			]);
+		return json(res, { text, agent: fixer.id }, text ? 200 : 404);
 	}
-	if (req.method === "POST" && url.pathname === "/hitl") {
+	if (m === "POST" && p === "/hitl") {
 		try {
-			const chunks: Buffer[] = [];
-			for await (const chunk of req) chunks.push(chunk as Buffer);
-			const body = JSON.parse(
-				Buffer.concat(chunks).toString("utf8") || "{}",
-			) as {
-				agentId: string;
-				kind: "choices" | "visual" | "secret";
-				title?: string;
-				body?: string;
-				options?: unknown[];
-				format?: "html" | "svg" | "markdown";
-				content?: string;
-				html?: string;
-				name?: string;
-			};
+			const b = (await readJson(req)) as Record<string, unknown>;
 			const rawPayload =
-				body.kind === "choices"
-					? { kind: "choices", title: body.title, options: body.options ?? [] }
-					: body.kind === "visual"
+				b.kind === "choices"
+					? { kind: "choices", title: b.title, options: b.options ?? [] }
+					: b.kind === "visual"
 						? {
 								kind: "visual",
-								title: body.title,
-								format: body.format ?? "html",
-								content: body.content ?? body.html ?? "",
+								title: b.title,
+								format: b.format ?? "html",
+								content: b.content ?? b.html ?? "",
 							}
-						: {
-								kind: "secret",
-								title: body.title,
-								name: body.name ?? "API_KEY",
-							};
-			const payload = daemon.service.hitl.validatePayload(rawPayload);
+						: { kind: "secret", title: b.title, name: b.name ?? "API_KEY" };
 			const sender =
-				[fixer, reviewer, differ, ...others].find(
-					(a) => a.id === body.agentId,
-				) ?? fixer;
+				[fixer, reviewer, differ, ...others].find((a) => a.id === b.agentId) ??
+				fixer;
 			const sent = await sender.client.call<{ message: { id: string } }>(
 				"send",
 				{
 					to: "operator",
-					body: body.body || body.title || "HITL request",
+					body: (b.body as string) || (b.title as string) || "HITL request",
 					expectReply: true,
-					payload,
+					payload: daemon.service.hitl.validatePayload(rawPayload),
 				},
 			);
-			const created = daemon.service.hitl.byMessage(sent.message.id);
-			res.writeHead(200, { "content-type": "application/json" });
-			res.end(JSON.stringify(created));
+			return json(res, daemon.service.hitl.byMessage(sent.message.id));
 		} catch (err) {
-			res.writeHead(400, { "content-type": "application/json" });
-			res.end(
-				JSON.stringify({
-					error: err instanceof Error ? err.message : String(err),
-				}),
+			return json(
+				res,
+				{ error: err instanceof Error ? err.message : String(err) },
+				400,
 			);
 		}
-		return;
 	}
-	if (url.pathname === "/agents") {
-		res.writeHead(200, { "content-type": "application/json" });
-		res.end(
-			JSON.stringify({
-				teammatePort: teammate.port,
-				fixer: fixer.id,
-				reviewer: reviewer.id,
-				differ: differ.id,
-				differCwd: repo,
-				socketPath: socketPath(),
-				others: others.map((o) => o.id),
-				...(bigchat ? { bigchat: bigchat.id } : {}),
-			}),
-		);
-		return;
-	}
+	if (p === "/agents")
+		return json(res, {
+			teammatePort: teammate.port,
+			fixer: fixer.id,
+			reviewer: reviewer.id,
+			differ: differ.id,
+			differCwd: repo,
+			socketPath: socketPath(),
+			others: others.map((o) => o.id),
+			...(bigchat ? { bigchat: bigchat.id } : {}),
+		});
 	res.writeHead(404).end();
 });
 await new Promise<void>((ok) =>
@@ -614,11 +546,11 @@ await new Promise<void>((ok) =>
 		ok,
 	),
 );
+
 const tlsPort = Number(process.env.PULSAR_REAL_TLS_PORT ?? 0);
 let tlsApp: InstanceType<typeof HttpTransport> | null = null;
 if (tlsPort) {
-	const cert = join(root, "tls-cert.pem");
-	const key = join(root, "tls-key.pem");
+	const [cert, key] = [join(root, "tls-cert.pem"), join(root, "tls-key.pem")];
 	execFileSync(
 		"openssl",
 		[
@@ -664,8 +596,8 @@ console.log(
 );
 
 let stopping: Promise<void> | null = null;
-const stop = () =>
-	(stopping ??= (async () => {
+const stop = () => {
+	stopping ??= (async () => {
 		control.close();
 		for (const c of [fixer, reviewer, ...others]) c.client.close();
 		asker?.close();
@@ -674,9 +606,10 @@ const stop = () =>
 		await daemon.stop();
 		rmSync(root, { recursive: true, force: true });
 		process.exit(0);
-	})());
-process.on("SIGINT", stop);
-process.on("SIGTERM", stop);
+	})();
+	return stopping;
+};
+for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, stop);
 if (process.env.PULSAR_E2E_PIPE === "1") {
 	process.stdin.on("close", stop);
 	process.stdin.on("end", stop);

@@ -2,10 +2,8 @@ import { expect, test } from "../fixtures.ts";
 import { revisitPaintsFromSnapshot } from "./first-paint.shared.ts";
 import { realAgents, realHello } from "./helpers.ts";
 
-const READS = ["/api/v1/bootstrap?"];
-
 test.describe("load path @real", () => {
-	test("the first reads start before the app's JS has loaded, each once @real", async ({
+	test("first reads start before app JS loads, each once @real", async ({
 		page,
 		request,
 	}) => {
@@ -14,8 +12,7 @@ test.describe("load path @real", () => {
 			await new Promise((ok) => setTimeout(ok, 400));
 			await route.continue();
 		});
-		const events: string[] = [];
-		const seen: string[] = [];
+		const [events, seen] = [[] as string[], [] as string[]];
 		page.on("request", (r) => {
 			const u = new URL(r.url());
 			const path = u.pathname + u.search;
@@ -30,15 +27,14 @@ test.describe("load path @real", () => {
 		await page.goto("/");
 		await expect(page.locator(`[data-node="m:${h.machineId}"]`)).toBeVisible();
 		const firstJs = events.indexOf("app js loaded");
-		for (const read of READS) {
-			const i = events.findIndex((e) => e.startsWith(`request ${read}`));
-			expect(i, `${read} requested`).toBeGreaterThanOrEqual(0);
-			expect(i, `${read} before any app JS loaded`).toBeLessThan(firstJs);
-			expect(
-				seen.filter((p) => p.startsWith(read)),
-				`${read} once`,
-			).toHaveLength(1);
-		}
+		const i = events.findIndex((e) =>
+			e.startsWith("request /api/v1/bootstrap?"),
+		);
+		expect(i).toBeGreaterThanOrEqual(0);
+		expect(i).toBeLessThan(firstJs);
+		expect(seen.filter((p) => p.startsWith("/api/v1/bootstrap?"))).toHaveLength(
+			1,
+		);
 		expect(seen.find((p) => p.startsWith("/api/v1/bootstrap?"))).toContain(
 			"expand=default",
 		);
@@ -53,7 +49,7 @@ test.describe("load path @real", () => {
 		expect(seen.filter((p) => p.includes("/children"))).toEqual([]);
 	});
 
-	test("a revisit paints the last screen before the network answers (desktop) @real", async ({
+	test("revisit paints last screen before network answers (desktop) @real", async ({
 		page,
 		request,
 	}) => {
@@ -61,31 +57,29 @@ test.describe("load path @real", () => {
 	});
 });
 
-test.describe("session open @real", () => {
-	test("a session's messages don't wait for its subscription round trip @real", async ({
-		page,
-		request,
-	}) => {
-		const ids = await realAgents(request);
-		await page.goto("/");
-		await expect(page.locator(".d-card-row").first()).toBeVisible();
-		let held = 0;
-		await page.route("**/api/v1/subscriptions/*", async (route) => {
-			held++;
-			await new Promise((ok) => setTimeout(ok, 3000));
-			await route.continue().catch(() => {});
-		});
-		const pages: string[] = [];
-		page.on("request", (r) => {
-			if (r.url().includes("/transcript")) pages.push(r.url());
-		});
-		const start = Date.now();
-		await page.goto(`/#/a/${encodeURIComponent(ids.fixer)}`);
-		await expect(
-			page.locator(".ds-turn--assistant").filter({ hasText: /\w/ }).first(),
-		).toBeVisible({ timeout: 2500 });
-		expect(Date.now() - start).toBeLessThan(2500);
-		await expect.poll(() => held).toBeGreaterThan(0);
-		expect(pages[0]).toContain("stream=");
+test("session messages don't wait for subscription round trip @real", async ({
+	page,
+	request,
+}) => {
+	const ids = await realAgents(request);
+	await page.goto("/");
+	await expect(page.locator(".d-card-row").first()).toBeVisible();
+	let held = 0;
+	await page.route("**/api/v1/subscriptions/*", async (route) => {
+		held++;
+		await new Promise((ok) => setTimeout(ok, 3000));
+		await route.continue().catch(() => {});
 	});
+	const pages: string[] = [];
+	page.on("request", (r) => {
+		if (r.url().includes("/transcript")) pages.push(r.url());
+	});
+	const start = Date.now();
+	await page.goto(`/#/a/${encodeURIComponent(ids.fixer)}`);
+	await expect(
+		page.locator(".ds-turn--assistant").filter({ hasText: /\w/ }).first(),
+	).toBeVisible({ timeout: 2500 });
+	expect(Date.now() - start).toBeLessThan(2500);
+	await expect.poll(() => held).toBeGreaterThan(0);
+	expect(pages[0]).toContain("stream=");
 });

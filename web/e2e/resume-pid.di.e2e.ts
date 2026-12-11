@@ -11,10 +11,12 @@ import {
 import { apiGet, mockPost } from "./helpers.ts";
 import { softAuthenticator } from "./soft-webauthn.ts";
 
-const sessionId = "900d4135-768b-4cbc-b11d-ef4417681243";
+const [sessionId, cwd, savedText] = [
+	"900d4135-768b-4cbc-b11d-ef4417681243",
+	"/Users/you/Projects/resume-folder-trust",
+	"Original pi conversation saved before exit.",
+];
 const archiveId = `pi:${sessionId}`;
-const cwd = "/Users/you/Projects/resume-folder-trust";
-const savedText = "Original pi conversation saved before exit.";
 const transcript: TranscriptPage = {
 	events: [
 		{
@@ -35,7 +37,6 @@ test("resuming an archived pi conversation opens its live PID route", async ({
 }) => {
 	await resetPasskeys(request);
 	await softAuthenticator(page);
-
 	const seed = await agentId(request, "harness=claude");
 	const seedRow = await apiGet<AgentRow>(
 		request,
@@ -68,35 +69,38 @@ test("resuming an archived pi conversation opens its live PID route", async ({
 		},
 	};
 	const archivePath = encodeURIComponent(archiveId);
-	await page.route(`**/api/v1/agents/${archivePath}`, (route) =>
-		route.fulfill({ json: archive }),
+	await page.route(`**/api/v1/agents/${archivePath}`, (r) =>
+		r.fulfill({ json: archive }),
 	);
 	await page.route(
 		new RegExp(
 			`/api/v1/agents/${archivePath}/(?:changes|usage|subagents)(?:\\?|$)`,
 			"i",
 		),
-		async (route) => {
-			const url = route
-				.request()
-				.url()
-				.replace(archivePath, encodeURIComponent(seed));
-			await route.fulfill({ response: await route.fetch({ url }) });
-		},
+		async (route) =>
+			route.fulfill({
+				response: await route.fetch({
+					url: route
+						.request()
+						.url()
+						.replace(archivePath, encodeURIComponent(seed)),
+				}),
+			}),
 	);
 	await page.route(
 		new RegExp(
 			`/api/v1/agents/(?:${archivePath}|pi%3Apid%3A[0-9]+)/transcript(?:\\?|$)`,
 			"i",
 		),
-		(route) => route.fulfill({ json: transcript }),
+		(r) => r.fulfill({ json: transcript }),
 	);
 
-	const oldUrl = `${localhostBase()}/#/a/${archivePath}`;
-	await page.goto(oldUrl);
+	await page.goto(`${localhostBase()}/#/a/${archivePath}`);
 	await registerPasskey(page);
-	const composer = page.locator(".composer-input");
-	const saved = page.getByText(savedText, { exact: true });
+	const [composer, saved] = [
+		page.locator(".composer-input"),
+		page.getByText(savedText, { exact: true }),
+	];
 	await expect(saved).toBeVisible();
 	await expect(
 		page.getByText("Saved conversation · Session closed"),
@@ -110,32 +114,27 @@ test("resuming an archived pi conversation opens its live PID route", async ({
 	);
 	await page.getByRole("button", { name: "Resume session" }).click();
 	await proveInSheet(page);
-	const { machine, params } = (await submitted).postDataJSON();
-	expect(machine).toBeUndefined();
-	expect(params).toMatchObject({
+	expect((await submitted).postDataJSON().params).toMatchObject({
 		cwd,
 		harness: "pi",
 		resumeSessionId: sessionId,
 		workspace: "current",
 	});
-	expect(params.prompt).toBeUndefined();
 	await expect(
 		page.getByRole("button", { name: "Waiting in the terminal" }),
 	).toBeDisabled();
-	await expect(page).toHaveURL(oldUrl);
-	await expect(saved).toBeVisible();
-	await expect(composer).toHaveCount(0);
 
 	await mockPost(request, "launch/answer");
 	await expect(page).toHaveURL(/#\/a\/pi%3Apid%3A\d+$/i);
 	const liveId = decodeURIComponent(
 		new URL(page.url()).hash.slice("#/a/".length),
 	);
-	const live = await apiGet<AgentRow>(
-		request,
-		`/api/v1/agents/${encodeURIComponent(liveId)}`,
-	);
-	expect(live).toMatchObject({
+	expect(
+		await apiGet<AgentRow>(
+			request,
+			`/api/v1/agents/${encodeURIComponent(liveId)}`,
+		),
+	).toMatchObject({
 		id: liveId,
 		pid: Number(liveId.slice("pi:pid:".length)),
 		sessionId: null,

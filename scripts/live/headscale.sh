@@ -51,29 +51,23 @@ boot_node() {
 	docker cp "$HS_WORK/pki/root.crt" "$n:/usr/local/share/ca-certificates/pulsar-hs-root.crt"
 	dx "$n" update-ca-certificates >/dev/null 2>&1
 	dx -d "$n" sh -c 'tailscaled --state=/var/lib/tailscale/tailscaled.state >/var/log/tailscaled.log 2>&1'
-	for _ in $(seq 1 20); do
-		dx "$n" tailscale up --login-server "https://$CONTROL" --authkey "$key" --hostname "$n" --timeout 20s >/dev/null 2>&1 && break
-		sleep 1
-	done
+	for _ in $(seq 1 20); do dx "$n" tailscale up --login-server "https://$CONTROL" --authkey "$key" --hostname "$n" --timeout 20s >/dev/null 2>&1 && break; sleep 1; done
 }
 
 up() {
 	command -v docker >/dev/null && command -v openssl >/dev/null
 	down && mkdir -p "$HS_WORK/samples" && make_ca
 	docker network create --internal "$NET" >/dev/null
-	local cfg="$HS_WORK/headscale"
+	local cfg="$HS_WORK/headscale" a="${NODES[0]}" b="${NODES[1]}" uid
 	rm -rf "$cfg" && mkdir -p "$cfg/tls"
 	cp "$HERE/config.yaml" "$HERE/policy.hujson" "$cfg/"
 	cp "$HS_WORK/pki/$CONTROL.crt" "$cfg/tls/control.crt" && cp "$HS_WORK/pki/$CONTROL.key" "$cfg/tls/control.key"
 	docker run -d --name "$CONTROL" --hostname "$CONTROL" --network "$NET" -v "$cfg:/etc/headscale:ro" "$HEADSCALE_IMAGE" serve >/dev/null
 	for _ in $(seq 1 30); do dx "$CONTROL" headscale users list >/dev/null 2>&1 && break; sleep 1; done
 	dx "$CONTROL" headscale users create "$USER_NAME" >/dev/null
-	local uid a="${NODES[0]}" b="${NODES[1]}"
 	uid="$(dx "$CONTROL" headscale users list -o json | jq -r ".[] | select(.name==\"$USER_NAME\") | .id")"
 	docker build -q -t "$NODE_IMAGE" -f "$HERE/Dockerfile.node" "$HERE" >/dev/null
-	for n in "${NODES[@]}"; do
-		boot_node "$n" "$(dx "$CONTROL" headscale preauthkeys create --user "$uid" -e 1h -o json | jq -r .key)"
-	done
+	for n in "${NODES[@]}"; do boot_node "$n" "$(dx "$CONTROL" headscale preauthkeys create --user "$uid" -e 1h -o json | jq -r .key)"; done
 	boot_node "$TAGGED" "$(dx "$CONTROL" headscale preauthkeys create --tags tag:server -e 1h -o json | jq -r .key)"
 	for _ in $(seq 1 30); do dx "$a" tailscale ping -c 1 "$b.$BASE_DOMAIN" >/dev/null 2>&1 && break; sleep 1; done
 	dx "$a" tailscale ping -c 1 "$b.$BASE_DOMAIN" && dx "$a" getent hosts "$b.$BASE_DOMAIN"
@@ -116,10 +110,7 @@ install() {
 }
 
 served_until() {
-	dx -u dev -e NODE_EXTRA_CA_CERTS=/home/dev/tls/root.crt "${NODES[0]}" node -e '
-		const s = require("tls").connect({ host: process.argv[1], port: +process.argv[2], servername: process.argv[1] }, () => {
-			console.log(s.getPeerCertificate().valid_to); s.end();
-		});' "${NODES[1]}.$BASE_DOMAIN" "$PORT"
+	dx -u dev -e NODE_EXTRA_CA_CERTS=/home/dev/tls/root.crt "${NODES[0]}" node -e 'const s=require("tls").connect({host:process.argv[1],port:+process.argv[2],servername:process.argv[1]},()=>{console.log(s.getPeerCertificate().valid_to);s.end();});' "${NODES[1]}.$BASE_DOMAIN" "$PORT"
 }
 
 push_cert() {
@@ -135,8 +126,7 @@ push_cert() {
 checks() {
 	local a="${NODES[0]}" b="${NODES[1]}" before after dns="$b.$BASE_DOMAIN" failed=0
 	cd "$ROOT"
-	VIA_CONTAINER="$a" VIA_CA=/home/dev/tls/root.crt MAC_URL="https://$a.$BASE_DOMAIN:$PORT" REMOTE_URL="https://$b.$BASE_DOMAIN:$PORT" \
-		REMOTE_MACHINE="$b" CONTAINER="$b" bun scripts/live/checks.ts | tee "$HS_WORK/checks.log"
+	VIA_CONTAINER="$a" VIA_CA=/home/dev/tls/root.crt MAC_URL="https://$a.$BASE_DOMAIN:$PORT" REMOTE_URL="https://$b.$BASE_DOMAIN:$PORT" REMOTE_MACHINE="$b" CONTAINER="$b" bun scripts/live/checks.ts | tee "$HS_WORK/checks.log"
 	before="$(served_until)"
 	push_cert "$b" "wrong.$BASE_DOMAIN" "new certificate not loaded" && after="$(served_until)" && [ "$after" = "$before" ] || { echo "FAIL wrong-name renewal"; failed=1; }
 	sleep 2

@@ -18,12 +18,12 @@ export async function softAuthenticator(page: Page) {
 			}
 			return out;
 		};
-		const head = (major: number, n: number) =>
+		const head = (m: number, n: number) =>
 			n < 24
-				? new Uint8Array([(major << 5) | n])
+				? new Uint8Array([(m << 5) | n])
 				: n < 256
-					? new Uint8Array([(major << 5) | 24, n])
-					: new Uint8Array([(major << 5) | 25, n >> 8, n & 255]);
+					? new Uint8Array([(m << 5) | 24, n])
+					: new Uint8Array([(m << 5) | 25, n >> 8, n & 255]);
 		type Cbor = number | string | Uint8Array | Map<number | string, Cbor>;
 		const cbor = (v: Cbor): Uint8Array => {
 			if (typeof v === "number") return v >= 0 ? head(0, v) : head(1, -1 - v);
@@ -56,17 +56,15 @@ export async function softAuthenticator(page: Page) {
 			user: Uint8Array;
 			count: number;
 		}> = [];
-		const same = (a: Uint8Array, b: ArrayBuffer | ArrayBufferView) => {
-			const c = new Uint8Array(
-				b instanceof ArrayBuffer ? b : (b as ArrayBufferView).buffer,
-			);
-			return a.length === c.length && a.every((x, i) => x === c[i]);
-		};
 		const bytes = (b: BufferSource) =>
 			new Uint8Array(
 				b instanceof ArrayBuffer ? b : (b as ArrayBufferView).buffer,
 			);
-		const UP_UV = 0x01 | 0x04;
+		const same = (a: Uint8Array, b: BufferSource) => {
+			const c = bytes(b);
+			return a.length === c.length && a.every((x, i) => x === c[i]);
+		};
+		const [UP_UV] = [0x01 | 0x04];
 
 		Object.defineProperty(window, "PublicKeyCredential", {
 			configurable: true,
@@ -83,6 +81,15 @@ export async function softAuthenticator(page: Page) {
 			response,
 			getClientExtensionResults: () => ({}),
 		});
+		const clientData = (type: string, challenge: BufferSource) =>
+			enc.encode(
+				JSON.stringify({
+					type,
+					challenge: b64u(bytes(challenge)),
+					origin: location.origin,
+					crossOrigin: false,
+				}),
+			);
 
 		const prototype = globalThis.CredentialsContainer?.prototype;
 		const container = prototype ?? {};
@@ -91,11 +98,12 @@ export async function softAuthenticator(page: Page) {
 				configurable: true,
 				value: container,
 			});
+
 		container.create = (async (o: CredentialCreationOptions) => {
 			const pk = o.publicKey!;
 			const rpId = pk.rp.id ?? location.hostname;
 			for (const ex of pk.excludeCredentials ?? [])
-				if (creds.some((c) => same(c.id, ex.id as ArrayBuffer)))
+				if (creds.some((c) => same(c.id, ex.id as BufferSource)))
 					throw new DOMException("already registered", "InvalidStateError");
 			const pair = (await crypto.subtle.generateKey(
 				{ name: "ECDSA", namedCurve: "P-256" },
@@ -132,14 +140,6 @@ export async function softAuthenticator(page: Page) {
 				user: bytes(pk.user.id),
 				count: 0,
 			});
-			const clientDataJSON = enc.encode(
-				JSON.stringify({
-					type: "webauthn.create",
-					challenge: b64u(bytes(pk.challenge)),
-					origin: location.origin,
-					crossOrigin: false,
-				}),
-			);
 			const attestationObject = cbor(
 				new Map<string, Cbor>([
 					["fmt", "none"],
@@ -148,7 +148,7 @@ export async function softAuthenticator(page: Page) {
 				]),
 			);
 			return credential(id, {
-				clientDataJSON: clientDataJSON.buffer,
+				clientDataJSON: clientData("webauthn.create", pk.challenge).buffer,
 				attestationObject: attestationObject.buffer,
 				getTransports: () => ["internal"],
 			});
@@ -162,7 +162,7 @@ export async function softAuthenticator(page: Page) {
 				(c) =>
 					c.rpId === rpId &&
 					(allow.length === 0 ||
-						allow.some((a) => same(c.id, a.id as ArrayBuffer))),
+						allow.some((a) => same(c.id, a.id as BufferSource))),
 			);
 			if (!cred) throw new DOMException("no passkey", "NotAllowedError");
 			cred.count++;
@@ -176,23 +176,16 @@ export async function softAuthenticator(page: Page) {
 					cred.count & 255,
 				]),
 			);
-			const clientDataJSON = enc.encode(
-				JSON.stringify({
-					type: "webauthn.get",
-					challenge: b64u(bytes(pk.challenge)),
-					origin: location.origin,
-					crossOrigin: false,
-				}),
-			);
+			const cdj = clientData("webauthn.get", pk.challenge);
 			const raw = new Uint8Array(
 				await crypto.subtle.sign(
 					{ name: "ECDSA", hash: "SHA-256" },
 					cred.key,
-					cat(authData, await sha(clientDataJSON)),
+					cat(authData, await sha(cdj)),
 				),
 			);
 			return credential(cred.id, {
-				clientDataJSON: clientDataJSON.buffer,
+				clientDataJSON: cdj.buffer,
 				authenticatorData: authData.buffer,
 				signature: der(raw).buffer,
 				userHandle: cred.user.buffer,

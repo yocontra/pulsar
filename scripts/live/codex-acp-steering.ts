@@ -2,12 +2,13 @@ import { readFile } from "node:fs/promises";
 import { codexRolloutAsync } from "../../src/harnesses/codex.ts";
 
 export function steeringFixture() {
-	const start = "PULSAR_STEERING_ORIGINAL";
-	const urgent = "PULSAR_STEERING_URGENT";
-	const reply = "PULSAR_STEERING_CONFIRMED";
+	const [start, urgent, reply] = [
+		"PULSAR_STEERING_ORIGINAL",
+		"PULSAR_STEERING_URGENT",
+		"PULSAR_STEERING_CONFIRMED",
+	];
 	const gate = Promise.withResolvers<void>();
-	let waiting = false;
-	let sawUrgent = false;
+	let [waiting, sawUrgent] = [false, false];
 	return {
 		start,
 		urgent,
@@ -45,7 +46,7 @@ export function steeringFixture() {
 export async function nativeTurns(sessionId: string): Promise<string[]> {
 	const file = await codexRolloutAsync(sessionId);
 	if (!file) return [];
-	const ids = [];
+	const ids: string[] = [];
 	for (const line of (await readFile(file, "utf8")).split("\n")) {
 		if (!line.includes('"task_started"')) continue;
 		try {

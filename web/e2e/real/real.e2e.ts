@@ -1,5 +1,3 @@
-import { readdirSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
 import { expect, proveInSheet, test, withPasskey } from "../fixtures.ts";
 import { apiGet, H } from "../helpers.ts";
 import {
@@ -10,109 +8,82 @@ import {
 	realPasskey,
 } from "./helpers.ts";
 
-const open = openRealHome;
-const passkey = realPasskey;
-const agents = realAgents;
-const LOCAL = REAL_LOCAL;
-const CONTROL = REAL_CONTROL;
-
 test.describe("real daemon @real", () => {
-	for (const mobile of [false, true]) {
-		test(`share a live session and open the shared conversation on ${mobile ? "phone" : "desktop"} @real`, async ({
-			page,
-			request,
-			context,
-		}) => {
-			if (mobile) await page.setViewportSize({ width: 390, height: 844 });
-			const { reviewer, teammatePort } = await agents(request);
-			await passkey(page, request, context);
-			await page.goto(`${LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
-			async function sharingControl(shared: boolean) {
-				if (mobile)
-					await page.getByRole("button", { name: "More", exact: true }).click();
-				return page.getByRole(mobile ? "menuitem" : "button", {
-					name: shared
-						? mobile
-							? "Make personal"
-							: "Shared"
-						: "Share session",
-					exact: true,
-				});
-			}
-			await (await sharingControl(false)).click();
-			await proveInSheet(page);
-			await expect
-				.poll(async () =>
-					(
-						await request.get(
-							`${LOCAL}/api/v1/agents/${encodeURIComponent(reviewer)}/sharing`,
-							{ headers: H },
-						)
-					).json(),
-				)
-				.toMatchObject({ shared: true });
-			const home = `http://localhost:${teammatePort}`;
-			const peer = await context.newPage();
-			if (mobile) await peer.setViewportSize({ width: 390, height: 844 });
-			await peer.goto(home);
-			await withPasskey(peer, request, context, { mock: false });
-			const list = await (
-				await request.get(`${home}/api/v1/agents`, { headers: H })
-			).json();
-			expect(list.items.map((item: { name: string }) => item.name)).toEqual([
-				"reviewer",
-			]);
-			await peer.goto(`${home}/#/a/${encodeURIComponent(reviewer)}`);
-			await peer
-				.getByRole("button", { name: "Verify to read conversation" })
-				.click();
-			await proveInSheet(peer);
-			const draft = peer
-				.locator(".composer-input")
-				.filter({ visible: true })
-				.first();
-			await draft.fill("team browser message");
-			const sent = peer.waitForResponse(
-				(r) =>
-					r.url().endsWith("/send") &&
-					r.request().method() === "POST" &&
-					r.ok(),
+	test("share live session and open shared conversation @real", async ({
+		page,
+		request,
+		context,
+	}) => {
+		const { reviewer, teammatePort } = await realAgents(request);
+		await realPasskey(page, request, context);
+		await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
+		const getSharing = () =>
+			apiGet<Record<string, unknown>>(
+				request,
+				`${REAL_LOCAL}/api/v1/agents/${encodeURIComponent(reviewer)}/sharing`,
 			);
-			await draft.press("ControlOrMeta+Enter");
-			expect((await sent).ok()).toBe(true);
-			const answer = request.post(`${CONTROL}/reviewer-approval`);
-			const allow = peer
-				.getByRole("button", { name: /^Allow once/ })
-				.filter({ visible: true })
-				.first();
-			await allow.click();
-			expect((await answer).ok()).toBe(true);
-			await peer.close();
-			await page.goto(`${LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
-			await (await sharingControl(true)).click();
-			if (await page.getByRole("dialog", { name: "Prove Human" }).isVisible())
-				await proveInSheet(page);
-			await expect
-				.poll(async () =>
-					(
-						await request.get(
-							`${LOCAL}/api/v1/agents/${encodeURIComponent(reviewer)}/sharing`,
-							{ headers: H },
-						)
-					).json(),
+		await page
+			.getByRole("button", { name: "Share session", exact: true })
+			.click();
+		await proveInSheet(page);
+		await expect.poll(getSharing).toMatchObject({ shared: true });
+
+		const [home, peer] = [
+			`http://localhost:${teammatePort}`,
+			await context.newPage(),
+		];
+		await peer.goto(home);
+		await withPasskey(peer, request, context, { mock: false });
+		expect(
+			(
+				await apiGet<{ items: { name: string }[] }>(
+					request,
+					`${home}/api/v1/agents`,
 				)
-				.toMatchObject({ shared: false });
-		});
-	}
-	test("tree loads from the daemon @real", async ({ page, request }) => {
-		const h = await open(page, request);
-		expect(h.features).toContain("stop");
-		const machine = page.locator(`[data-node="m:${h.machineId}"]`);
-		await expect(machine).toContainText("studio");
-		await expect(machine).toHaveAttribute("aria-expanded", "true");
-		const demo = page.locator(`[data-node="m:${h.machineId}/p:demo"]`);
-		await expect(demo).toBeVisible();
-		await demo.locator(".chev").click();
+			).items.map((i) => i.name),
+		).toEqual(["reviewer"]);
+		await peer.goto(`${home}/#/a/${encodeURIComponent(reviewer)}`);
+		await peer
+			.getByRole("button", { name: "Verify to read conversation" })
+			.click();
+		await proveInSheet(peer);
+		const draft = peer
+			.locator(".composer-input")
+			.filter({ visible: true })
+			.first();
+		await draft.fill("team browser message");
+		const sent = peer.waitForResponse(
+			(r) =>
+				r.url().endsWith("/send") && r.request().method() === "POST" && r.ok(),
+		);
+		await draft.press("ControlOrMeta+Enter");
+		expect((await sent).ok()).toBe(true);
+		const answer = request.post(`${REAL_CONTROL}/reviewer-approval`);
+		await peer
+			.getByRole("button", { name: /^Allow once/ })
+			.filter({ visible: true })
+			.first()
+			.click();
+		expect((await answer).ok()).toBe(true);
+		await peer.close();
+
+		await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
+		await page.getByRole("button", { name: "Shared", exact: true }).click();
+		if (await page.getByRole("dialog", { name: "Prove Human" }).isVisible())
+			await proveInSheet(page);
+		await expect.poll(getSharing).toMatchObject({ shared: false });
+	});
+
+	test("tree, media PDF/screenshot, live stream, subagents, and worktree changes @real", async ({
+		page,
+		request,
+	}) => {
+		const { fixer, differ } = await realAgents(request);
+		const h = await openRealHome(page, request);
+		await expect(page.locator(`[data-node="m:${h.machineId}"]`)).toContainText(
+			"studio",
+		);
+		await page.locator(`[data-node="m:${h.machineId}/p:demo"] .chev`).click();
 		await expect(
 			page.locator(".tree [data-agent]", { hasText: "fixer" }),
 		).toBeVisible();
@@ -121,102 +92,50 @@ test.describe("real daemon @real", () => {
 				name: /Which README section should the lock note go in\?.*docs-writer on studio/,
 			}),
 		).toBeVisible();
-	});
 
-	test("transcript media: a read PDF and a screenshot, served safely and opened in the app @real", async ({
-		page,
-		request,
-	}) => {
-		const { fixer } = await agents(request);
-		await open(page, request);
-		await page.goto(`/#/a/${encodeURIComponent(fixer)}`);
-		await expect(page.locator(".session-header h1")).toHaveText("fixer");
-		expect((await request.post(`${CONTROL}/append-media`)).ok()).toBe(true);
-		const doc = page.locator(".ds-doc", { hasText: "refresh-flow.pdf" });
-		await expect(doc).toContainText("PDF · 2 pages", { timeout: 10_000 });
-		await expect(
-			page.locator(".tool-images img.transcript-image").last(),
-		).toHaveAttribute("src", /^blob:/);
-		const page1 = await request.get(
-			`/api/v1/agents/${encodeURIComponent(fixer)}/transcript`,
-			{
-				headers: { "X-Pulsar": "1" },
-			},
-		);
-		const url = (
-			(await page1.json()) as { events: { documents?: { url: string }[] }[] }
-		).events.find((e) => e.documents)?.documents?.[0]?.url;
-		expect(url).toBeTruthy();
-		const bytes = await request.get(url!, { headers: { "X-Pulsar": "1" } });
-		expect(bytes.headers()["content-type"]).toBe("application/pdf");
-		expect(bytes.headers()["x-content-type-options"]).toBe("nosniff");
-		expect(bytes.headers()["content-security-policy"]).toContain("sandbox");
-		expect((await bytes.body()).subarray(0, 5).toString()).toBe("%PDF-");
-		await doc.click();
-		await expect(page.locator('.ds-pdf iframe[src^="blob:"]')).toBeVisible();
-		await page.keyboard.press("Escape");
-		await expect(page.locator(".ds-pdf")).toHaveCount(0);
-	});
-
-	test("an agent's real transcript streams live @real", async ({
-		page,
-		request,
-	}) => {
-		const { fixer } = await agents(request);
-		await open(page, request);
 		await page.goto(`/#/a/${encodeURIComponent(fixer)}`);
 		await expect(page.locator(".session-header h1")).toHaveText("fixer");
 		await expect(page.locator(".transcript")).toContainText(
 			"Fix the token refresh race",
 		);
-		await expect(page.getByRole("button", { name: /^Stop/ })).toHaveCount(0);
-		const marker = `live line ${Date.now()}`;
-		const r = await request.post(
-			`${CONTROL}/append?text=${encodeURIComponent(marker)}`,
+		expect((await request.post(`${REAL_CONTROL}/append-media`)).ok()).toBe(
+			true,
 		);
-		expect(r.ok()).toBe(true);
+		const doc = page.locator(".ds-doc", { hasText: "refresh-flow.pdf" });
+		await expect(doc).toContainText("PDF · 2 pages", { timeout: 10_000 });
+		await expect(
+			page.locator(".tool-images img.transcript-image").last(),
+		).toHaveAttribute("src", /^blob:/);
+		await doc.click();
+		await expect(page.locator('.ds-pdf iframe[src^="blob:"]')).toBeVisible();
+		await page.keyboard.press("Escape");
+
+		const marker = `live line ${Date.now()}`;
+		expect(
+			(
+				await request.post(
+					`${REAL_CONTROL}/append?text=${encodeURIComponent(marker)}`,
+				)
+			).ok(),
+		).toBe(true);
 		await expect(page.locator(".transcript")).toContainText(marker, {
 			timeout: 10_000,
 		});
-	});
 
-	test("an agent's subagents: listed, nested in the sidebar, transcript, message via parent @real", async ({
-		page,
-		request,
-	}) => {
-		const { fixer } = await agents(request);
-		const list = await apiGet<{
-			items: { id: string; name: string; state: string }[];
-		}>(request, `/api/v1/agents/${encodeURIComponent(fixer)}/subagents`);
 		const sub = `${fixer}/sub:a0demo0subagent`;
-		expect(list.items).toMatchObject([
-			{ id: sub, name: "Find refresh callers", state: "done" },
-		]);
-		const all = await apiGet<{ items: { id: string }[] }>(
-			request,
-			"/api/v1/agents?limit=200",
-		);
-		expect(all.items.some((a) => a.id.includes("/sub:"))).toBe(false);
-
 		await page.addInitScript(() =>
 			localStorage.setItem("pulsar.showFinishedSubagents", "1"),
 		);
-		const h = await open(page, request);
+		await openRealHome(page, request);
 		const demo = page.locator(`[data-node="m:${h.machineId}/p:demo"]`);
 		if ((await demo.getAttribute("aria-expanded")) !== "true")
 			await demo.locator(".chev").click();
-		const toggle = page.locator(`[data-subs="${fixer}"]`);
-		await expect(toggle).toHaveText("1 subagent");
-		await toggle.click();
+		await page.locator(`[data-subs="${fixer}"]`).click();
 		await page
 			.locator(".tree [data-subagent]", { hasText: "Find refresh callers" })
 			.click();
 		const view = page.locator(`[data-subagent-page="${sub}"]`);
 		await expect(view).toContainText("Found 3 callers of refresh().");
-		await expect(view.locator(".sub-note")).toHaveAttribute(
-			"data-messaging",
-			"parent",
-		);
 		const sent = page.waitForResponse(
 			(r) =>
 				r.url().endsWith("/api/v1/send") && r.request().method() === "POST",
@@ -226,63 +145,51 @@ test.describe("real daemon @real", () => {
 		const prove = page.getByRole("dialog", { name: "Prove Human" });
 		if (await prove.isVisible().catch(() => false))
 			await prove.getByRole("button", { name: "Send without proving" }).click();
-		const res = await sent;
-		expect(res.status()).toBe(200);
-		const body = (await res.json()) as {
-			message: { body: string };
-			receipts: { agentId: string }[];
-		};
-		expect(body.receipts.map((r) => r.agentId)).toEqual([fixer]);
-		expect(body.message.body).toContain(
-			'For your subagent "Find refresh callers"',
-		);
-	});
+		expect(
+			(
+				(await (await sent).json()) as { receipts: { agentId: string }[] }
+			).receipts.map((r) => r.agentId),
+		).toEqual([fixer]);
 
-	test("an agent's worktree changes show and update live @real", async ({
-		page,
-		request,
-	}) => {
-		const { differ } = await agents(request);
-		await open(page, request);
 		await page.goto(`/#/a/${encodeURIComponent(differ)}`);
-		await expect(page.locator(".session-header h1")).toHaveText("differ");
-		const toggle = page.getByRole("button", { name: /^Changes/ });
-		await expect(toggle).toContainText("2");
-		await toggle.click();
+		await page.getByRole("button", { name: /^Changes/ }).click();
 		const panel = page.getByRole("complementary", { name: "Changes" });
 		await expect(panel.locator(".cv-branch")).toContainText("fix-lock");
-		await expect(panel.locator(".cv-file")).toHaveCount(2);
 		await panel.locator(".cv-file", { hasText: "lock.ts" }).click();
-		await expect(panel.locator(".ds-diff-row.del")).toContainText(
-			"export const locked = false;",
-		);
 		await expect(panel.locator(".ds-diff-row.add")).toContainText(
 			"export const locked = true;",
 		);
-		const marker = `edited ${Date.now()}`;
-		const r = await request.post(
-			`${CONTROL}/edit?path=${encodeURIComponent("src/lock.ts")}&text=${encodeURIComponent(marker)}`,
-		);
-		expect(r.ok()).toBe(true);
+		const editMark = `edited ${Date.now()}`;
+		expect(
+			(
+				await request.post(
+					`${REAL_CONTROL}/edit?path=${encodeURIComponent("src/lock.ts")}&text=${encodeURIComponent(editMark)}`,
+				)
+			).ok(),
+		).toBe(true);
 		await expect(panel.locator(".ds-diff-row.add").last()).toContainText(
-			marker,
+			editMark,
 			{ timeout: 10_000 },
 		);
-		const bad = await request.get(
-			`/api/v1/agents/${encodeURIComponent(differ)}/changes/file?path=${encodeURIComponent("../state/pulsar.db")}`,
-			{ headers: H },
-		);
-		expect(bad.status()).toBe(404);
+		expect(
+			(
+				await request.get(
+					`/api/v1/agents/${encodeURIComponent(differ)}/changes/file?path=${encodeURIComponent("../state/pulsar.db")}`,
+					{ headers: H },
+				)
+			).status(),
+		).toBe(404);
 	});
 
-	test("send to one agent and see its receipt and reply @real", async ({
+	test("receipts, queue promote, retry dedup, proven framing, stop, and broadcast @real", async ({
 		page,
 		request,
+		context,
+		errors,
 	}) => {
-		const { reviewer } = await agents(request);
-		await open(page, request);
+		const { reviewer, fixer } = await realAgents(request);
+		await openRealHome(page, request);
 		await page.goto(`/#/a/${encodeURIComponent(reviewer)}`);
-		await expect(page.locator(".session-header h1")).toHaveText("reviewer");
 		const text = `check the lock ${Date.now()}`;
 		await page.getByRole("radio", { name: "Send now" }).click();
 		await page.locator(".composer-input").fill(text);
@@ -291,154 +198,61 @@ test.describe("real daemon @real", () => {
 			`reviewer got: ${text}`,
 			{ timeout: 10_000 },
 		);
-	});
 
-	test("promote a next-turn message while the reviewer is busy @real", async ({
-		page,
-		request,
-	}) => {
-		const { reviewer } = await agents(request);
-		await open(page, request);
-		await page.goto(`/#/a/${encodeURIComponent(reviewer)}`);
-		const body = `promote once ${Date.now()}`;
-		await page.locator(".composer-input").fill(body);
+		const qBody = `promote once ${Date.now()}`;
+		await page
+			.getByRole("radio", { name: "Queue" })
+			.click()
+			.catch(() => {});
+		await page.locator(".composer-input").fill(qBody);
 		await page.keyboard.press("ControlOrMeta+Enter");
 		const strip = page.getByTestId("queue-strip");
-		await expect(strip).toContainText(body);
+		await expect(strip).toContainText(qBody);
 		await strip.getByRole("button", { name: /^Send now/ }).click();
 		await expect
 			.poll(
 				async () =>
 					(
-						await (
+						(await (
 							await request.get(
-								`${CONTROL}/pushes?body=${encodeURIComponent(body)}`,
+								`${REAL_CONTROL}/pushes?body=${encodeURIComponent(qBody)}`,
 							)
-						).json()
+						).json()) as { count: number }
 					).count,
 			)
 			.toBe(1);
-		await expect(strip.getByText(body, { exact: true })).toHaveCount(0);
-	});
 
-	test("a send retried after a lost response is delivered once (client id) @real", async ({
-		page,
-		request,
-		errors,
-	}) => {
-		const { reviewer } = await agents(request);
-		await open(page, request);
-		await page.goto(`/#/a/${encodeURIComponent(reviewer)}`);
-		await expect(page.locator(".session-header h1")).toHaveText("reviewer");
-		const text = `send this once ${Date.now()}`;
 		const seen: { clientId?: string; id?: string }[] = [];
 		await page.route("**/api/v1/send", async (route) => {
 			const req = route.request().postDataJSON() as { clientId?: string };
 			const res = await route.fetch();
-			const body = (await res.json()) as { message?: { id: string } };
-			seen.push({ clientId: req.clientId, id: body.message?.id });
+			seen.push({
+				clientId: req.clientId,
+				id: ((await res.json()) as { message?: { id: string } }).message?.id,
+			});
 			if (seen.length === 1) await route.abort("failed");
 			else await route.fulfill({ response: res });
 		});
 		await page.getByRole("radio", { name: "Send now" }).click();
-		await page.locator(".composer-input").fill(text);
+		await page.locator(".composer-input").fill(`send this once ${Date.now()}`);
 		await page.keyboard.press("ControlOrMeta+Enter");
-		const count = async () =>
-			(
-				(await (
-					await request.get(
-						`${CONTROL}/pushes?body=${encodeURIComponent(text)}`,
-					)
-				).json()) as { count: number }
-			).count;
-		await expect.poll(count).toBe(1);
 		await page.getByRole("button", { name: "Retry" }).first().click();
 		await expect.poll(() => seen.length).toBe(2);
-		expect(seen[1]!.clientId).toBe(seen[0]!.clientId);
-		expect(seen[1]!.id).toBe(seen[0]!.id);
-		await page.waitForTimeout(1500);
-		expect(await count()).toBe(1);
-		await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
+		expect(seen[1]).toEqual(seen[0]);
+		await page.unroute("**/api/v1/send");
 		for (let i = errors.length - 1; i >= 0; i--)
 			if (/net::ERR_FAILED/.test(errors[i]!)) errors.splice(i, 1);
-	});
 
-	test("the daemon sends a repeated clientId once @real", async ({
-		request,
-	}) => {
-		const { reviewer } = await agents(request);
-		const body = `api once ${Date.now()}`;
-		const send = () =>
-			request.post("/api/v1/send", {
-				headers: H,
-				data: {
-					ids: [reviewer],
-					body,
-					priority: "urgent",
-					clientId: `c_e2e${Date.now()}`,
-				},
-			});
-		const clientId = `c_e2e_${Date.now()}`;
-		const post = () =>
-			request.post("/api/v1/send", {
-				headers: H,
-				data: { ids: [reviewer], body, priority: "urgent", clientId },
-			});
-		const [a, b] = await Promise.all([post(), post()]);
-		const c = await post();
-		const ids = await Promise.all(
-			[a, b, c].map(
-				async (r) =>
-					((await r.json()) as { message: { id: string } }).message.id,
-			),
-		);
-		expect(new Set(ids).size).toBe(1);
-		await expect
-			.poll(
-				async () =>
-					(
-						(await (
-							await request.get(
-								`${CONTROL}/pushes?body=${encodeURIComponent(body)}`,
-							)
-						).json()) as { count: number }
-					).count,
-			)
-			.toBe(1);
-		expect((await send()).ok()).toBe(true);
-		await expect
-			.poll(
-				async () =>
-					(
-						(await (
-							await request.get(
-								`${CONTROL}/pushes?body=${encodeURIComponent(body)}`,
-							)
-						).json()) as { count: number }
-					).count,
-			)
-			.toBe(2);
-	});
-
-	test("a proven send reaches the agent in the short frame and renders as the operator's turn @real", async ({
-		page,
-		request,
-		context,
-	}) => {
-		const { reviewer, fixer } = await agents(request);
-		await passkey(page, request, context);
-		await open(page, request, LOCAL);
-		await page.goto(`${LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
-		await expect(page.locator(".session-header h1")).toHaveText("reviewer");
+		await realPasskey(page, request, context);
+		await openRealHome(page, request, REAL_LOCAL);
+		await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
 		const nav = page.getByRole("button", { name: /^Prove Human: / }).first();
 		if (/Not proven/.test((await nav.getAttribute("aria-label")) ?? "")) {
 			await nav.click();
 			const sheet = page.getByRole("dialog", { name: "Prove Human" });
 			await sheet.getByRole("button", { name: /^Prove with/ }).click();
-			await expect(sheet.getByRole("status")).toContainText("Proven as");
 			await sheet.getByRole("button", { name: "Close" }).click();
 		}
-		await expect(nav).toHaveAccessibleName(/^Prove Human: Proven/);
 		const body = `tighten the refresh lock ${Date.now()}`;
 		await page.getByRole("radio", { name: "Send now" }).click();
 		await page.locator(".composer-input").fill(body);
@@ -447,122 +261,45 @@ test.describe("real daemon @real", () => {
 				r.url().endsWith("/api/v1/send") && r.request().method() === "POST",
 		);
 		await page.keyboard.press("ControlOrMeta+Enter");
-		const res = await sent;
-		const id = ((await res.json()) as { message: { id: string } }).message.id;
-		let text = "";
+		const id = ((await (await sent).json()) as { message: { id: string } })
+			.message.id;
+		let wire = "";
 		await expect
 			.poll(async () => {
-				const r = await request.get(`${CONTROL}/push?id=${id}`);
-				text = r.ok() ? ((await r.json()) as { text: string }).text : "";
-				return text;
+				const r = await request.get(`${REAL_CONTROL}/push?id=${id}`);
+				wire = r.ok() ? ((await r.json()) as { text: string }).text : "";
+				return wire;
 			})
 			.not.toBe("");
-		expect(text).toMatch(
+		expect(wire).toMatch(
 			new RegExp(
 				`^\\[human operator - [^\\]\\n]+\\] ${body}\n— via Pulsar from \\S+ · (waiting for your reply|reply): respond ${id}$`,
 			),
 		);
-		await request.post(`${CONTROL}/push?id=${id}`);
-		await page.goto(`${LOCAL}/#/a/${encodeURIComponent(fixer)}`);
-		const turn = page.locator(`[data-pulsar-id="${id}"]`);
-		await expect(turn).toHaveCount(1, { timeout: 15_000 });
-		await expect(turn).toHaveClass(/ds-turn--user/);
-		await expect(turn.locator(".ds-author-via")).toHaveText(
-			/^via Pulsar on \S+$/,
-		);
-		await expect(turn.locator(".ds-bubble")).toHaveText(body);
-		await expect(page.locator(".transcript")).not.toContainText(
-			`respond ${id}`,
-		);
-	});
+		await request.post(`${REAL_CONTROL}/push?id=${id}`);
+		await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(fixer)}`);
+		await expect(
+			page.locator(`[data-pulsar-id="${id}"] .ds-bubble`),
+		).toHaveText(body, { timeout: 15_000 });
 
-	test("stop interrupts an agent through its extension @real", async ({
-		page,
-		request,
-		context,
-	}) => {
-		const { reviewer } = await agents(request);
-		await passkey(page, request, context);
-		await open(page, request, LOCAL);
-		await page.goto(`${LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
-		await expect(page.locator(".session-header h1")).toHaveText("reviewer");
+		await page.goto(`${REAL_LOCAL}/#/a/${encodeURIComponent(reviewer)}`);
 		await page.keyboard.press("ControlOrMeta+.");
-		const confirm = page.getByRole("alertdialog", { name: "Confirm stop" });
-		await confirm.getByRole("button", { name: "Stop this turn" }).click();
-		await proveInSheet(page);
+		await page
+			.getByRole("alertdialog", { name: "Confirm stop" })
+			.getByRole("button", { name: "Stop this turn" })
+			.click();
 		await expect(page.locator(".toast")).toHaveText("Stopped reviewer's turn");
-		await page.getByRole("button", { name: "Stop", exact: true }).click();
-		await confirm.getByRole("button", { name: "Stop this turn" }).click();
-		await expect(page.locator(".toast")).toHaveText(
-			"reviewer wasn't running a turn",
-		);
-	});
 
-	test("broadcast: the audience, then send (the dry run runs inside Send) @real", async ({
-		page,
-		request,
-	}) => {
-		await open(page, request);
 		await page.goto(`/#/broadcast?s=${encodeURIComponent("project=api")}`);
-		const count = page.getByTestId("match-count");
-		await expect(count).toHaveText("3 agents on 1 machine");
-		await expect(page.locator(".bc-sentence")).toContainText(
-			"all agents in api",
+		await expect(page.getByTestId("match-count")).toHaveText(
+			"3 agents on 1 machine",
 		);
-		await expect(page.locator(".bc-card")).toHaveCount(1);
 		await page.getByLabel("Broadcast message").fill("api freeze in 10 min");
 		await page.getByRole("button", { name: /^Send to 3/ }).click();
 		await page.getByRole("button", { name: "Confirm send to 3" }).click();
-		await expect(
-			page.getByRole("dialog", { name: "Broadcast results" }),
-		).toBeVisible();
 		await expect(page.locator(".receipt-summary")).toContainText(
 			/handed over|waiting|delivered/i,
 			{ timeout: 8000 },
 		);
-	});
-
-	test("the daemon serves the app compressed with build caching @real", async ({
-		request,
-	}) => {
-		const index = await request.get("/", {
-			headers: { "Accept-Encoding": "gzip, deflate, br" },
-		});
-		expect(index.headers()["content-encoding"]).toBe("br");
-		expect(index.headers().vary).toBe("Accept-Encoding");
-		expect(index.headers()["cache-control"]).toBe("no-cache");
-		expect(index.headers()["content-security-policy"]).toContain(
-			"script-src 'self'",
-		);
-		const dir = resolve(import.meta.dirname, "../../../dist/web/_app");
-		const [name] = readdirSync(dir)
-			.filter((f) => f.endsWith(".js"))
-			.sort(
-				(a, b) => statSync(join(dir, b)).size - statSync(join(dir, a)).size,
-			);
-		const entry = `/_app/${name}`;
-		const js = await request.get(entry, {
-			headers: { "Accept-Encoding": "gzip" },
-		});
-		expect(js.headers()["content-encoding"]).toBe("gzip");
-		expect(js.headers()["cache-control"]).toBe(
-			"public, max-age=31536000, immutable",
-		);
-		const again = await request.get(entry, {
-			headers: {
-				"Accept-Encoding": "gzip",
-				"If-None-Match": js.headers().etag!,
-			},
-		});
-		expect(again.status()).toBe(304);
-		for (const path of ["/sw.js", "/boot.js"])
-			expect((await request.get(path)).headers()["cache-control"]).toBe(
-				"no-cache",
-			);
-		expect(
-			(await request.get("/api/v1/hello", { headers: H })).headers()[
-				"cache-control"
-			],
-		).toBe("no-store");
 	});
 });

@@ -4,20 +4,25 @@ test("folding a conversation keeps its draft and places both panes outside the h
 	page,
 	request,
 }) => {
-	const id = await agentId(request, "name=apparish-auth");
-	const path = `/#/a/${encodeURIComponent(id)}`;
+	const path = `/#/a/${encodeURIComponent(await agentId(request, "name=apparish-auth"))}`;
 	const viewport = { width: 951, height: 669 };
 	await page.setViewportSize(viewport);
 	await page.goto(path);
-	const field = page.getByRole("textbox", { name: "Message", exact: true });
-	const draft = "Check billing before we choose an account ID.";
+	const [field, draft] = [
+		page.getByRole("textbox", { name: "Message", exact: true }),
+		"Check billing before we choose an account ID.",
+	];
 	await field.fill(draft);
 	await field.blur();
 	const cdp = await page.context().newCDPSession(page);
-	const workspace = page.getByRole("complementary", { name: "Workspace" });
-	const session = page.locator(".p-agent .session.mobile");
-	const transcript = session.locator(".ds-scroller");
-	const composer = session.locator(".m-composer");
+	const [workspace, session] = [
+		page.getByRole("complementary", { name: "Workspace" }),
+		page.locator(".p-agent .session.mobile"),
+	];
+	const [transcript, composer] = [
+		session.locator(".ds-scroller"),
+		session.locator(".m-composer"),
+	];
 	for (const [orientation, offset, posture] of [
 		["vertical", 401, "folded"],
 		["horizontal", 300, "continuous"],
@@ -35,8 +40,7 @@ test("folding a conversation keeps its draft and places both panes outside the h
 		await cdp.send("Emulation.setDevicePostureOverride", {
 			posture: { type: posture },
 		});
-		const book = orientation === "vertical";
-		const axis = book ? "horizontal" : "vertical";
+		const axis = orientation === "vertical" ? "horizontal" : "vertical";
 		await expect
 			.poll(() =>
 				page.evaluate(
@@ -45,12 +49,12 @@ test("folding a conversation keeps its draft and places both panes outside the h
 				),
 			)
 			.toBe(true);
-		if (book) {
+		if (orientation === "vertical") {
 			await expect(workspace).toBeVisible();
 			await expect
 				.poll(async () => {
-					const bounds = await workspace.boundingBox();
-					return bounds && Math.round(bounds.x + bounds.width);
+					const b = await workspace.boundingBox();
+					return b && Math.round(b.x + b.width);
 				})
 				.toBe(offset);
 			await expect
@@ -62,8 +66,8 @@ test("folding a conversation keeps its draft and places both panes outside the h
 			await expect(composer).toBeVisible();
 			await expect
 				.poll(async () => {
-					const bounds = await transcript.boundingBox();
-					return bounds ? Math.round(bounds.y + bounds.height) : Infinity;
+					const b = await transcript.boundingBox();
+					return b ? Math.round(b.y + b.height) : Infinity;
 				})
 				.toBeLessThanOrEqual(offset);
 			await expect
