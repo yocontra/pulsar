@@ -134,6 +134,8 @@ export type PublicAgent = Omit<Agent, "meta"> & {
 	handedOffTo?: string | null;
 	/** Auto-updated one-line rolling summary of the agent's recent work. */
 	rollingSummary?: string;
+	/** Daemon-level YOLO auto-approve is enabled for this session. */
+	yolo?: boolean;
 };
 
 export interface Message {

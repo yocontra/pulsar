@@ -428,6 +428,30 @@ export function registerAgentRoutes(ctx: HttpRouteContext) {
 				),
 			);
 		});
+	api.post("/agents/:id/yolo", async (c) => {
+		const raw = await jsonBody(c);
+		if (!raw || typeof raw !== "object" || Array.isArray(raw))
+			throw new RpcError("bad_request", "the body must be an object");
+		const { enabled, assertion } = raw as Record<string, unknown>;
+		if (typeof enabled !== "boolean")
+			throw new RpcError("bad_request", "enabled must be a boolean");
+		const rawId = c.req.param("id");
+		const localId = resolveAgentId(rawId);
+		if (!enabled && !localId.includes("/")) {
+			const actor = who(c);
+			service.authorize(actor, "transcript.read", localId);
+			return c.json(service.approvals.setYolo(localId, false, actor));
+		}
+		return c.json(
+			await service.acting.run(
+				who(c),
+				"agents.yolo",
+				{ agent: rawId },
+				{ enabled },
+				assertion,
+			),
+		);
+	});
 	api.get("/agents/:id/scripts", async (c) =>
 		c.json(await service.agentScripts(c.req.param("id"), who(c))),
 	);

@@ -63,6 +63,7 @@ Usage:
   pulsar profiles [list|save|delete]   manage saved launch profiles
   pulsar scripts [list|run] <agent:...> [scriptId]   inspect or run auto-detected repo scripts
   pulsar interrupt <agent:...>    stop an agent's current turn (its session keeps running)
+  pulsar yolo <agent:...> [on|off|status]  auto-approve tool permissions for a running agent
   pulsar ask <question...>        who works on a file, PR, branch or project; wakes nobody
         [--selector s] [--direct]   (--direct: then ask the top matches and wait for a reply)
   pulsar qr                       QR code of the app's URL, for opening it on your phone
@@ -738,6 +739,36 @@ async function main(argv: string[]) {
 					`${style.bold(r.agentId)} ${label} ${style.dim(`(${r.via}${r.detail ? `: ${r.detail}` : ""})`)}`,
 				);
 				if (r.result === "unsupported") process.exitCode = 1;
+			} finally {
+				client.close();
+			}
+			return;
+		}
+		case "yolo": {
+			const [agent, action = "status"] = rest;
+			if (
+				!agent ||
+				rest.length > 2 ||
+				!["on", "off", "status"].includes(action)
+			)
+				fail("usage: pulsar yolo <agent:name-or-id> [on|off|status]");
+			const client = await operatorClient();
+			try {
+				const r = await client.call<{
+					agentId: string;
+					yolo: boolean;
+					approvedPending: number;
+				}>("agent.yolo", {
+					agent,
+					...(action === "status" ? {} : { enabled: action === "on" }),
+				});
+				const stateLabel = r.yolo
+					? style.ok("YOLO auto-approve ON")
+					: style.dim("YOLO auto-approve OFF");
+				const extra = r.approvedPending
+					? style.dim(` (approved ${r.approvedPending} pending)`)
+					: "";
+				console.log(`${style.bold(r.agentId)} ${stateLabel}${extra}`);
 			} finally {
 				client.close();
 			}

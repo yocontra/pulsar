@@ -163,6 +163,21 @@
 	background: var(--ds-accent-soft);
 	color: var(--ds-accent-text);
 }
+.mode-chip.is-yolo {
+	border-color: var(--ds-danger);
+	background: var(--ds-danger-soft);
+	color: var(--ds-danger-text);
+	font-weight: 600;
+}
+.mode-sep {
+	height: 1px;
+	margin: 4px 6px;
+	background: var(--ds-hairline);
+}
+.mode-item-yolo[aria-checked="true"] .mode-label {
+	color: var(--ds-danger-text);
+	font-weight: 600;
+}
 .mode-chip.is-stale {
 	border-style: dashed;
 }

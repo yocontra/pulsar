@@ -319,6 +319,17 @@ export interface AgentModes {
 	reason?: string;
 	/** A caveat about switching, e.g. that the terminal may not show the change. */
 	note?: string;
+	/** Daemon-level YOLO auto-approve is active for this session and its subagents. */
+	yolo?: boolean;
+	/** Pulsar can intercept and auto-approve permissions for this session. */
+	canYolo?: boolean;
+}
+
+/** `POST /agents/:id/yolo` response. */
+export interface YoloResult {
+	agentId: string;
+	yolo: boolean;
+	approvedPending: number;
 }
 
 /** What happened to a mode switch or a command (`POST /agents/:id/mode`, `/command`). */
