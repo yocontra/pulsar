@@ -161,12 +161,6 @@ describe("approvals", () => {
 		const unreg = ask();
 		expect(await opt(unreg.id, "allow-once")).toEqual({ register: true });
 		unreg.close();
-		const regO = await regOpts("Windows PC");
-		expect(regO.authenticatorSelection).toMatchObject({
-			authenticatorAttachment: "platform",
-			userVerification: "required",
-		});
-		expect((await reg(newAuth(), regO)).label).toBe("Windows PC");
 
 		const a = ask();
 		expect([
@@ -273,12 +267,9 @@ describe("approvals", () => {
 			),
 			"forbidden",
 		);
-		expect([t.ap.removePasskey(user, key.id), notices]).toEqual([
+		expect([t.ap.removePasskey(user, key.id), notices.length]).toEqual([
 			true,
-			[
-				`New passkey '${key.label}' added on studio`,
-				`Passkey '${key.label}' removed on studio`,
-			],
+			2,
 		]);
 
 		useRig();

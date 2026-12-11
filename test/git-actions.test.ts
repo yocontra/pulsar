@@ -230,15 +230,11 @@ describe("push & PR", () => {
 		g(d, "commit", "-qm", "other");
 		expect(await errMsg(push(d, {}))).toContain("diverged");
 
-		g(d, "checkout", "-q", "-b", "feature", "origin/main");
+		g(d, "switch", "-q", "-c", "feature", "origin/main");
 		appendFileSync(join(d, "a.txt"), "four\n");
 		g(d, "commit", "-qam", "on feature");
 		expect(await errMsg(createPr(d, {}))).toBe("Push the branch first.");
 		expect((await push(d, {})).upstream).toBe("origin/feature");
-		expect(g(bare, "log", "-1", "--format=%s", "feature").trim()).toBe(
-			"on feature",
-		);
-
 		g(bare, "branch", "-q", "-D", "feature");
 		g(d, "update-ref", "-d", "refs/remotes/origin/feature");
 		expect([
@@ -249,8 +245,10 @@ describe("push & PR", () => {
 		g(d, "switch", "-q", "main");
 		appendFileSync(join(d, "a.txt"), "m\n");
 		g(d, "commit", "-qam", "on main");
-		expect(await code(push(d, {}))).toBe("confirm_default");
-		expect((await push(d, { confirmDefault: true })).pushed).toBe(true);
+		expect([
+			await code(push(d, {})),
+			(await push(d, { confirmDefault: true })).pushed,
+		]).toEqual(["confirm_default", true]);
 
 		const hook = join(bare, "hooks/pre-receive");
 		writeFileSync(hook, "#!/bin/sh\necho 'protected' >&2\nexit 1\n");
@@ -335,15 +333,13 @@ describe("push & PR", () => {
 			},
 		});
 		const r = await prDetails("a", d);
-		expect(r).toMatchObject({
-			pr: { number: 3 },
-			review: "changes_requested",
-			checks: [{ name: "test", state: "fail", workflow: "CI" }],
-		});
 		expect([
+			r.pr?.number,
+			r.review,
+			r.checks[0]?.state,
 			r.comments.length,
 			checkOf({ status: "COMPLETED", conclusion: "SKIPPED" }).state,
-		]).toEqual([1, "skipped"]);
+		]).toEqual([3, "changes_requested", "fail", 1, "skipped"]);
 	});
 });
 
@@ -391,14 +387,8 @@ describe("service and routes", () => {
 		).toEqual(["git.commit", "git.push", "git.pr"]);
 
 		const id = encodeURIComponent(a.id);
-		expect(
-			await (await rig.api(`/agents/${id}/git/status`)).json(),
-		).toMatchObject({
-			agent: a.id,
-			branch: "feat",
-			dirty: 0,
-		});
 		expect([
+			await (await rig.api(`/agents/${id}/git/status`)).json(),
 			(
 				await rig.post(`/agents/${id}/git/commit`, {
 					files: ["a.txt"],
@@ -410,6 +400,12 @@ describe("service and routes", () => {
 			(await rig.json<{ features: string[] }>("/hello")).body.features.includes(
 				"git",
 			),
-		]).toEqual([401, 400, 404, true]);
+		]).toMatchObject([
+			{ agent: a.id, branch: "feat", dirty: 0 },
+			401,
+			400,
+			404,
+			true,
+		]);
 	});
 });

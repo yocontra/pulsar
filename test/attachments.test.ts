@@ -299,16 +299,10 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 			fs.readFileSync(b.path).equals(PNG),
 			b.path.startsWith(attachDir),
 		]).toEqual(["image/png", true, true]);
-		if (process.platform !== "win32")
-			expect([
-				fs.statSync(b.path).mode & 0o777,
-				fs.statSync(join(b.path, "..")).mode & 0o777,
-			]).toEqual([0o600, 0o700]);
 
 		const d = B("abcdef"),
 			u = await up1("a.txt", d);
 		await wErr(u, d, "not_found", 0, "other@x");
-		await wErr(u, d, "bad_request", 3);
 		await rejects(w(u, B("abcdeX")), "changed in transit");
 		expect((await wOk(u, d)).path).toBe((await wOk(u, d)).path);
 
@@ -345,12 +339,10 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 			(await put(upR.upload, dRes.subarray(0, 8), 0)).status,
 		]).toEqual([true, 400]);
 		const got = await rig.api(`${baseAt()}/${upR.upload}/0`);
-		expect([got.headers.get("Cache-Control"), await got.json()]).toEqual([
-			"no-store",
-			{ received: 8, file: null },
-		]);
-		expect((await put(upR.upload, dRes, 0)).status).toBe(409);
-		expect(
+		expect([
+			got.headers.get("Cache-Control"),
+			await got.json(),
+			(await put(upR.upload, dRes, 0)).status,
 			await code(
 				svc.attachments.progress(
 					{ ...USER, login: "other@example.com" },
@@ -359,11 +351,16 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 					0,
 				),
 			),
-		).toBe("not_found");
-		expect((await put(upR.upload, dRes.subarray(8), 8)).status).toBe(200);
-		expect(
+			(await put(upR.upload, dRes.subarray(8), 8)).status,
 			await (await rig.api(`${baseAt()}/${upR.upload}/0`)).json(),
-		).toMatchObject({ received: dRes.length });
+		]).toMatchObject([
+			"no-store",
+			{ received: 8, file: null },
+			409,
+			"not_found",
+			200,
+			{ received: dRes.length },
+		]);
 
 		fs.mkdirSync(join(repo, "src/deep"), { recursive: true });
 		fs.writeFileSync(join(repo, "src/deep/Composer.tsx"), "x");

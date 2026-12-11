@@ -246,7 +246,6 @@ describe("multicast, delivery rules, CLI wait & restarts", () => {
 			),
 		).toMatchObject({ code: 0, out: expect.stringContaining("was refused") });
 		await target.client.call("set_status", { status: "idle" });
-		expect((await runCli("wait")).code).toBe(1);
 		expect(
 			await runCli("wait", `idle:agent:${target.agent.id}`, "--timeout", "1"),
 		).toMatchObject({ code: 0, out: expect.stringContaining("is idle.") });

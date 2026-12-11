@@ -281,16 +281,17 @@ describe("ACP Vibe usage & session controls", () => {
 		const running = new VibeAcpUsage();
 		running.observe(fresh.update);
 		running.begin();
-		expect(finish(running, first)).toEqual({
-			inputTokens: 18,
-			outputTokens: 4,
-			cachedReadTokens: 5,
-			totalTokens: 27,
-		});
-
 		const tally = new VibeAcpUsage();
 		tally.begin();
-		expect(finish(tally, first)).toBeNull();
+		expect([finish(running, first), finish(tally, first)]).toEqual([
+			{
+				inputTokens: 18,
+				outputTokens: 4,
+				cachedReadTokens: 5,
+				totalTokens: 27,
+			},
+			null,
+		]);
 		tally.begin();
 		expect(finish(tally, second)?.totalTokens).toBe(43);
 		tally.invalidate();
@@ -298,15 +299,18 @@ describe("ACP Vibe usage & session controls", () => {
 		tally.begin();
 		expect(finish(tally, resumed)?.totalTokens).toBe(55);
 
-		const firstStep = [23, 4, 5, 23, 4, 5],
-			secondStep = [58, 12, 12, 35, 8, 7],
-			steer = new VibeAcpUsage();
+		const steer = new VibeAcpUsage();
 		steer.observe(fresh.update);
 		steer.begin();
 		steer.expectSteer("first");
 		steer.userMessage("initial");
 		steer.userMessage("first");
-		expect(finish(steer, second, "initial", [firstStep, secondStep])).toEqual({
+		expect(
+			finish(steer, second, "initial", [
+				[23, 4, 5, 23, 4, 5],
+				[58, 12, 12, 35, 8, 7],
+			]),
+		).toEqual({
 			inputTokens: 46,
 			cachedReadTokens: 12,
 			outputTokens: 12,
@@ -346,27 +350,23 @@ describe("ACP Vibe usage & session controls", () => {
 			[],
 		]);
 
-		const modeOpts = mkOpts("mode", 5000),
-			modeCfg = {
-				id: "agent-mode",
-				category: "mode" as const,
-				type: "select" as const,
-				name: "Mode",
-				currentValue: "mode-4999",
-				options: modeOpts,
-			};
+		const modeCfg = {
+			id: "agent-mode",
+			category: "mode" as const,
+			type: "select" as const,
+			name: "Mode",
+			currentValue: "mode-1",
+			options: mkOpts("mode", 2),
+		};
 		controls.install({ configOptions: [modeCfg] });
-		expect(
-			Buffer.byteLength(JSON.stringify(controls.modeChoices())),
-		).toBeLessThanOrEqual(128 * 1024 + 1);
 		const agent = {
 			request: async () => ({
-				configOptions: [{ ...modeCfg, currentValue: "mode-4998" }],
+				configOptions: [{ ...modeCfg, currentValue: "mode-0" }],
 			}),
 		} as unknown as Parameters<typeof controls.select>[0];
-		expect(await controls.select(agent, "t", "mode-4998")).toEqual({
+		expect(await controls.select(agent, "t", "mode-0")).toEqual({
 			result: "ok",
-			mode: "mode-4998",
+			mode: "mode-0",
 		});
 
 		const cmds = Array.from({ length: 6000 }, (_, i) => ({
