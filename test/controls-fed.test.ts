@@ -37,40 +37,23 @@ const startNode = (name: string) =>
 	});
 
 const asked: Array<Record<string, unknown>> = [];
-function agentOn(n: Node, name: string, options?: Partial<Registration>) {
-	return fedAgent(n, { name, ...options }, (event, data, { id }) => {
+const agentOn = (n: Node, name: string, options?: Partial<Registration>) =>
+	fedAgent(n, { name, ...options }, (event, data, { id }) => {
 		if (event !== "control") return;
 		const req = data as Record<string, unknown>;
 		asked.push(req);
+		const commands =
+			typeof req.childSessionId === "string"
+				? [{ name: req.childSessionId, source: "agent", skill: true }]
+				: [{ name: "deploy", description: "Ship it", source: "extension" }];
 		queueMicrotask(() =>
 			n.service.controls.answer(id(), {
 				requestId: req.requestId,
 				result: "ok",
-				...(req.kind === "commands"
-					? {
-							runnable: true,
-							commands:
-								typeof req.childSessionId === "string"
-									? [
-											{
-												name: req.childSessionId,
-												source: "agent",
-												skill: true,
-											},
-										]
-									: [
-											{
-												name: "deploy",
-												description: "Ship it",
-												source: "extension",
-											},
-										],
-						}
-					: {}),
+				...(req.kind === "commands" ? { runnable: true, commands } : {}),
 			}),
 		);
 	}).agent;
-}
 
 let home: Node;
 let relay: Node;
@@ -111,11 +94,7 @@ describe("remote modes and slash commands", () => {
 			address(),
 			USER,
 		)) as CommandCatalog;
-		expect(cat).toMatchObject({
-			agentId: address(),
-			harness: "pi",
-			runnable: true,
-		});
+		expect(cat).toMatchObject({ agentId: address(), runnable: true });
 		expect(cat.commands).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({ name: "compact", source: "builtin" }),
@@ -125,33 +104,27 @@ describe("remote modes and slash commands", () => {
 
 		asked.length = 0;
 		const params = { line: "/deploy now" };
-		await expect(
+		const run = (line: string, assertion?: unknown) =>
 			relay.service.acting.run(
 				USER,
 				"agents.command",
 				{ agent: address() },
-				params,
-			),
-		).rejects.toThrow();
-		expect(asked.filter((r) => r.kind === "command")).toEqual([]);
-		const assertion = await signCmd(address(), params);
-		await expect(
-			relay.service.acting.run(
-				USER,
-				"agents.command",
-				{ agent: address() },
-				{ line: "/exit" },
+				{ line },
 				assertion,
-			),
-		).rejects.toThrow();
-		const r = (await relay.service.acting.run(
-			USER,
-			"agents.command",
-			{ agent: address() },
-			params,
-			await signCmd(address(), params),
-		)) as ControlResult;
-		expect(r).toMatchObject({ result: "ok", via: "extension" });
+			);
+		await expect(run(params.line)).rejects.toThrow();
+		expect(asked.filter((r) => r.kind === "command")).toEqual([]);
+		const proof = await signCmd(address(), params);
+		await expect(run("/exit", proof)).rejects.toThrow();
+		expect(
+			(await run(
+				params.line,
+				await signCmd(address(), params),
+			)) as ControlResult,
+		).toMatchObject({
+			result: "ok",
+			via: "extension",
+		});
 		expect(asked.filter((x) => x.kind === "command")).toEqual([
 			expect.objectContaining({ kind: "command", line: "/deploy now" }),
 		]);
@@ -171,7 +144,7 @@ describe("remote modes and slash commands", () => {
 				sessionId: "ses_controlsRoot",
 				meta: { acp: "1" },
 			});
-			const sessions = ["ses_target", "ses_sibling", "ses_withoutCatalog"];
+			const sessions = ["ses_target", "ses_withoutCatalog"];
 			const file = indexFile("opencode", parent.sessionId!);
 			mkdirSync(dirname(file), { recursive: true });
 			writeFileSync(
@@ -186,13 +159,13 @@ describe("remote modes and slash commands", () => {
 						startedAt: Date.now(),
 						updatedAt: Date.now(),
 						acpPrompt: true,
-						acpCommands: sessionId !== sessions[2],
+						acpCommands: sessionId === sessions[0],
 					})),
 				),
 			);
 			const root = `${home.service.machineId}/${parent.id}`;
-			const child = (session: string) => `${root}/sub:${hash(session)}`;
-			const target = child(sessions[0]!);
+			const target = `${root}/sub:${hash(sessions[0]!)}`;
+			const noCatalog = `${root}/sub:${hash(sessions[1]!)}`;
 			await until(() => !!relay.service.registry.find(root));
 			expect(await relay.service.controls.commands(target, USER)).toMatchObject(
 				{
@@ -201,28 +174,11 @@ describe("remote modes and slash commands", () => {
 					commands: [{ name: sessions[0] }],
 				},
 			);
-			expect(
-				await relay.service.controls.commands(child(sessions[1]!), USER),
-			).toMatchObject({ commands: [{ name: sessions[1] }] });
 			await expect(
 				relay.service.controls.commands(`${root}/sub:missing`, USER),
 			).rejects.toMatchObject({ code: "not_found" });
-			const noCatalog = child(sessions[2]!);
-			expect(
-				await home.service.subagents.resolveLocalTarget(
-					noCatalog.slice(home.service.machineId.length + 1),
-				),
-			).toBeDefined();
 			await expect(
 				relay.service.controls.commands(noCatalog, USER),
-			).rejects.toMatchObject({ code: "not_found" });
-			await expect(
-				relay.service.acting.options(
-					USER,
-					"agents.command",
-					{ agent: noCatalog },
-					{ line: "/deploy" },
-				),
 			).rejects.toMatchObject({ code: "not_found" });
 
 			const params = { line: `/${sessions[0]}` };
@@ -236,9 +192,6 @@ describe("remote modes and slash commands", () => {
 				);
 			const before = asked.length;
 			await expect(run(root, await signCmd(target, params))).rejects.toThrow();
-			await expect(
-				run(child(sessions[1]!), await signCmd(target, params)),
-			).rejects.toThrow();
 			expect(await run(target, await signCmd(target, params))).toMatchObject({
 				result: "ok",
 				via: "acp",

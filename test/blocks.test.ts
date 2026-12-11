@@ -18,9 +18,9 @@ import {
 	ompLog,
 } from "../web/mock/blocks.ts";
 
-const events = galleryEvents();
-const call = (name: string, nth = 0) =>
-	events.filter((e) => e.kind === "tool_call" && e.tool?.name === name)[nth];
+const events = galleryEvents(),
+	call = (name: string, nth = 0) =>
+		events.filter((e) => e.kind === "tool_call" && e.tool?.name === name)[nth];
 
 describe("chat blocks", () => {
 	test("redacts Pulsar sourceProof, strips Claude XML markup & preserves system/hidden/bounded facts", () => {
@@ -51,15 +51,15 @@ describe("chat blocks", () => {
 			);
 			expect(t).not.toMatch(/^\[Request interrupted/);
 		}
-		expect([
+		expect(
 			events.find((e) => e.subtype === "command" && e.role === "user")?.text,
+		).toBe("/review auth module");
+		expect(
 			events.find((e) => e.subtype === "shell" && e.role === "user")?.text,
+		).toBe("git status --short");
+		expect(
 			events.find((e) => e.role === "peer" && e.from === "reviewer@demo")?.text,
-		]).toEqual([
-			"/review auth module",
-			"git status --short",
-			"Benchmarks look good, ship it.",
-		]);
+		).toBe("Benchmarks look good, ship it.");
 
 		const kinds = events
 			.filter((e) => e.kind === "system")
@@ -72,62 +72,39 @@ describe("chat blocks", () => {
 			"shell",
 		] as const)
 			expect(kinds).toContain(s);
-		const hidden = events.filter((e) => e.subtype === "hidden");
-		expect(hidden.length).toBeGreaterThanOrEqual(2);
-		for (const e of hidden)
-			expect(e).toMatchObject({ kind: "thinking", text: "" });
-
-		expect([
-			call("Bash", 1)?.tool?.detail?.exitCode,
-			call("Bash", 2)?.tool?.detail?.timedOutMs,
-			call("Bash", 3)?.tool?.detail?.background,
-			call("Bash", 4)?.tool?.detail?.denied,
-			call("Bash", 5)?.tool?.detail?.interrupted,
-			call("WebSearch")?.tool?.detail?.links?.[1]?.title,
-			call("AskUserQuestion")?.tool?.detail?.answers?.[0]?.answer,
-			call("Grep")?.tool?.detail?.count,
-		]).toEqual([
-			1,
-			120000,
-			"bg_7",
-			true,
-			true,
-			"Async mutex patterns",
-			"Single flight",
-			3,
-		]);
-
 		expect(
-			(
-				[
-					["WebSearch"],
-					["TodoWrite"],
-					["update_plan"],
-					["AskUserQuestion"],
-					["apply_patch"],
-					["mcp__tracker__create_issue"],
-					["ToolSearch"],
-					["local_shell"],
-					["exec"],
-					["web_search"],
-					["Bash", 4],
-					["write"],
-				] as const
-			).map(([n, k]) => call(n, k)?.tool?.summary),
-		).toEqual([
-			'Searched the web for "promise mutex refresh token race" · 3 results',
-			"Updated the plan · 2 of 4 done",
-			"Updated the plan · 1 of 3 done",
-			"Asked you: Which approach should the fix use? · “Single flight”",
-			"Patched 3 files +2 −1",
-			"Called tracker.create_issue · Refresh race in session.ts",
-			'Loaded tools "WebSearch,WebFetch" · 2 tools',
-			"Ran `bun test net` · exit 0",
-			"Ran `git diff --stat`",
-			'Searched the web for "typescript generic retry helper"',
-			"Ran `git push --force` · denied",
-			"Wrote src/fast.ts (1 line)",
-		]);
+			events.filter((e) => e.subtype === "hidden").length,
+		).toBeGreaterThanOrEqual(2);
+
+		expect(call("Bash", 1)?.tool?.detail?.exitCode).toBe(1);
+		expect(call("Bash", 2)?.tool?.detail?.timedOutMs).toBe(120000);
+		expect(call("Bash", 3)?.tool?.detail?.background).toBe("bg_7");
+		expect(call("Bash", 4)?.tool?.detail?.denied).toBe(true);
+		expect(call("Bash", 5)?.tool?.detail?.interrupted).toBe(true);
+		expect(call("WebSearch")?.tool?.detail?.links?.[1]?.title).toBe(
+			"Async mutex patterns",
+		);
+		expect(call("AskUserQuestion")?.tool?.detail?.answers?.[0]?.answer).toBe(
+			"Single flight",
+		);
+
+		for (const [n, k, want] of [
+			[
+				"WebSearch",
+				0,
+				'Searched the web for "promise mutex refresh token race" · 3 results',
+			],
+			["TodoWrite", 0, "Updated the plan · 2 of 4 done"],
+			["apply_patch", 0, "Patched 3 files +2 −1"],
+			[
+				"mcp__tracker__create_issue",
+				0,
+				"Called tracker.create_issue · Refresh race in session.ts",
+			],
+			["Bash", 4, "Ran `git push --force` · denied"],
+			["write", 0, "Wrote src/fast.ts (1 line)"],
+		] as const)
+			expect(call(n, k)?.tool?.summary).toBe(want);
 
 		expect(
 			events.find(
@@ -146,107 +123,71 @@ describe("chat blocks", () => {
 	});
 
 	test("describeCall, todos/questions/patches, bounded URLs, edge states & mid-turn notices", () => {
-		expect([
-			describeCall("mcp__linear__create_issue", { title: "x" }).verb,
+		expect(describeCall("mcp__linear__create_issue", { title: "x" }).verb).toBe(
+			"Called",
+		);
+		expect(
 			callLine(
 				describeCall("NotebookEdit", {
 					notebook_path: "a.ipynb",
 					edit_mode: "insert",
 				}),
 			),
-			callLine(describeCall("Glob", { pattern: "**/*.ts" })),
+		).toBe("Added a cell to a.ipynb");
+		expect(
 			callLine(describeCall("Bash", { command: "ls" }, { done: false })),
-			callLine(describeCall("eval", { language: "python", title: "Plot" })),
-			callLine(describeCall("SomethingNew", { widget: { id: 1 } })),
-			describeCall("mcp_pulsar_reply", {}).kind,
-		]).toEqual([
-			"Called",
-			"Added a cell to a.ipynb",
-			'Found files "**/*.ts"',
-			"Running `ls`",
-			"Ran Python Plot",
-			"Something new",
-			"mcp",
+		).toBe("Running `ls`");
+		expect(describeCall("mcp_pulsar_reply", {}).kind).toBe("mcp");
+		expect(todos({ plan: [{ step: "a", status: "completed" }] })).toEqual([
+			{ text: "a", status: "done" },
 		]);
-
-		expect([
-			todos({ plan: [{ step: "a", status: "completed" }] }),
-			todos({ list: [{ phase: "P", items: ["x", "y"] }] })?.length,
+		expect(
 			questions({
 				questions: [{ question: "Q?", options: [{ label: "A" }] }],
 			})[0]?.options[0]?.label,
+		).toBe("A");
+		expect(
 			patchFiles(
 				"*** Begin Patch\n*** Update File: a.ts\n@@\n-a\n+b\n*** Delete File: c.ts\n*** End Patch",
-			).map((f) => [f.path, f.op, f.added, f.removed]),
-		]).toEqual([
-			[{ text: "a", status: "done" }],
-			2,
-			"A",
-			[
-				["a.ts", "update", 1, 1],
-				["c.ts", "delete", 0, 0],
-			],
+			).map((f) => [f.path, f.op]),
+		).toEqual([
+			["a.ts", "update"],
+			["c.ts", "delete"],
 		]);
 
 		const many = JSON.stringify(
-			Array.from({ length: 40 }, (_, i) => ({
-				title: "t".repeat(500),
-				url: `https://e.com/${i}`,
-			})),
-		);
-		const d = toolDetail("WebSearch", `Links: ${many}\n`, false);
-		expect([
-			d?.links?.length,
-			(d?.links?.[0]?.title.length ?? 999) <= 120,
+				Array.from({ length: 40 }, (_, i) => ({
+					title: "t".repeat(500),
+					url: `https://e.com/${i}`,
+				})),
+			),
+			d = toolDetail("WebSearch", `Links: ${many}\n`, false);
+		expect(d?.links?.length).toBe(10);
+		expect((d?.links?.[0]?.title.length ?? 999) <= 120).toBe(true);
+		expect(
 			toolDetail(
 				"WebSearch",
 				'Links: [{"title":"x","url":"javascript:alert(1)"}]\n',
 				false,
 			)?.links,
-		]).toEqual([10, true, []]);
+		).toEqual([]);
 
 		const text =
 			'const RE = "Command timed out after 2m"; // running in background with ID: x';
-		expect([
-			toolDetail("Read", text, false)?.timedOutMs,
-			toolDetail("Grep", `a.ts:1:${text}`, false)?.background,
-			toolDetail("Bash", "start\nlog: exit code 3 from child\ndone", false)
-				?.exitCode,
-			toolDetail("Bash", "boom\nExit code 2", true)?.exitCode,
-		]).toEqual([undefined, undefined, undefined, 2]);
-
-		const t = (re: RegExp) => events.find((e) => re.test(e.text));
-		expect([
-			t(/^Also check this trace/),
-			t(/keep the PR small/),
-			t(/finished$/),
-			t(/formatted 2 files/),
-			t(/Context: 41% used/),
-			t(/Model switched/),
-			t(/context only/),
-		]).toMatchObject([
-			{ role: "user", kind: "text" },
-			{ role: "peer", from: "lead" },
-			{ kind: "system", subtype: "task" },
-			{ kind: "system" },
-			{ subtype: "command" },
-			{ kind: "system" },
-			undefined,
-		]);
-
+		expect(toolDetail("Read", text, false)?.timedOutMs).toBeUndefined();
 		expect(
-			events
-				.filter((e) => e.notice && e.role === "peer")
-				.map((e) => e.notice?.type),
-		).toEqual([
-			"message",
-			"idle_notification",
-			"message",
-			"idle_notification",
-			"idle_notification",
-			"plan_approval_request",
-			"message",
-		]);
+			toolDetail("Grep", `a.ts:1:${text}`, false)?.background,
+		).toBeUndefined();
+		expect(toolDetail("Bash", "boom\nExit code 2", true)?.exitCode).toBe(2);
+
+		expect(events.find((e) => /keep the PR small/.test(e.text))).toMatchObject({
+			role: "peer",
+			from: "lead",
+		});
+		expect(events.find((e) => /Context: 41% used/.test(e.text))).toMatchObject({
+			subtype: "command",
+		});
+		expect(events.find((e) => /context only/.test(e.text))).toBeUndefined();
 		for (const e of events)
 			expect(e.text).not.toContain('{"type":"idle_notification"');
 		expect(

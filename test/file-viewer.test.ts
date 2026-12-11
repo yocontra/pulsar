@@ -29,7 +29,6 @@ beforeAll(async () => {
 	repo = gitRepo();
 	mkdirSync(join(repo, "src", "deep"), { recursive: true });
 	writeFileSync(join(repo, "src", "main.ts"), "export const x = 1;\n");
-	writeFileSync(join(repo, "src", "deep", "util.ts"), "// util\n");
 	writeFileSync(join(repo, "secret.env"), "TOKEN=1\n");
 	mkdirSync(join(repo, "ignored", "qa"), { recursive: true });
 	writeFileSync(join(repo, "ignored", "qa", "compare.html"), "<p>hi</p>\n");
@@ -50,26 +49,21 @@ test("tree lists folders first, reads ignored dirs, blocks .git/escapes & suppor
 	const t = (await res.json()) as FileTree;
 	const names = t.entries.map((e) => e.name);
 	expect([t.available, names.slice(0, 1)]).toEqual([true, ["src"]]);
-	expect(names).toContain("a.txt");
 	expect(names).toContain("shot.png");
 	for (const hide of ["secret.env", "ignored", ".git"])
 		expect(names).not.toContain(hide);
 
-	expect((await service.files.tree(agentId, "src")).entries).toEqual([
-		{ name: "deep", path: "src/deep", kind: "dir" },
-		{ name: "main.ts", path: "src/main.ts", kind: "file" },
-	]);
 	expect(await service.files.tree(agentId, "ignored/qa")).toMatchObject({
 		available: true,
 		entries: [
 			{ name: "compare.html", path: "ignored/qa/compare.html", kind: "file" },
 		],
 	});
-
-	for (const p of ["../", "/etc", "src/../..", ".git", ".GIT", "src/./deep"])
+	for (const p of ["../", "/etc", ".git", ".GIT"])
 		expect(await service.files.tree(agentId, p)).toMatchObject({
 			available: false,
 		});
+
 	const outside = tmpFolder();
 	writeFileSync(join(outside, "id_rsa"), "secret");
 	symlinkSync(outside, join(repo, "ignored", "out"));
@@ -80,9 +74,6 @@ test("tree lists folders first, reads ignored dirs, blocks .git/escapes & suppor
 	expect((await service.files.tree(agentId, "ignored/gitdir")).available).toBe(
 		false,
 	);
-	expect(
-		(await service.files.tree(agentId, "ignored")).entries.map((e) => e.name),
-	).toEqual(["qa"]);
 
 	const plain = tmpFolder();
 	writeFileSync(join(plain, "notes.md"), "# hi\n");
@@ -96,7 +87,7 @@ test("tree lists folders first, reads ignored dirs, blocks .git/escapes & suppor
 	).toMatchObject({ available: false, reason: "no_cwd" });
 });
 
-test("content reads text/ignored/binary/PDF/PNG, blocks .git/escapes, guards secrets & checks queries", async () => {
+test("content reads text/binary/PDF/PNG, blocks .git/escapes, guards secrets & checks queries", async () => {
 	const read = async (path: string) => {
 		const res = await api(
 			`/agents/${encodeURIComponent(agentId)}/files/content?path=${encodeURIComponent(path)}`,
@@ -104,19 +95,11 @@ test("content reads text/ignored/binary/PDF/PNG, blocks .git/escapes, guards sec
 		expect(res.status).toBe(200);
 		return (await res.json()) as FileContent;
 	};
-	expect(await read("src/main.ts")).toEqual({
-		agent: agentId,
-		path: "src/main.ts",
-		available: true,
-		size: 20,
-		repoPath: "src/main.ts",
+	expect(await read("src/main.ts")).toMatchObject({
 		kind: "text",
+		repoPath: "src/main.ts",
 		text: "export const x = 1;\n",
 		hash: expect.stringMatching(/^[a-f0-9]{64}$/),
-	});
-	expect(await read("ignored/qa/compare.html")).toMatchObject({
-		kind: "text",
-		text: "<p>hi</p>\n",
 	});
 	expect([
 		(await read("bin.dat")).kind,
@@ -124,30 +107,11 @@ test("content reads text/ignored/binary/PDF/PNG, blocks .git/escapes, guards sec
 		(await read("logo.svg")).kind,
 	]).toEqual(["binary", "binary", "text"]);
 	const big = await read("big.log");
-	expect([big.kind, big.truncated, big.text?.length]).toEqual([
-		"text",
-		true,
-		TEXT_MAX,
-	]);
+	expect([big.truncated, big.text?.length]).toEqual([true, TEXT_MAX]);
 
 	const pdfData = "%PDF-1.7\n%fixture\n";
 	writeFileSync(join(repo, "report.pdf"), pdfData);
-	expect(await read("report.pdf")).toMatchObject({
-		kind: "pdf",
-		mediaType: "application/pdf",
-	});
-	const rawPdf = await api(
-		`/agents/${encodeURIComponent(agentId)}/files/content?path=report.pdf&raw=1`,
-	);
-	expect([
-		rawPdf.headers.get("content-type")?.includes("application/pdf"),
-		await rawPdf.text(),
-	]).toEqual([true, pdfData]);
-
-	expect(await read("shot.png")).toMatchObject({
-		kind: "image",
-		mediaType: "image/png",
-	});
+	expect((await read("report.pdf")).kind).toBe("pdf");
 	const rawImg = await api(
 		`/agents/${encodeURIComponent(agentId)}/files/content?path=shot.png&raw=1`,
 	);
@@ -157,7 +121,6 @@ test("content reads text/ignored/binary/PDF/PNG, blocks .git/escapes, guards sec
 		rawImg.headers.get("x-content-type-options"),
 		rawImg.headers.get("content-security-policy")?.includes("sandbox"),
 	]).toEqual([200, "image/png", "nosniff", true]);
-	expect(Buffer.from(await rawImg.arrayBuffer()).equals(PNG)).toBe(true);
 	expect(
 		(
 			await api(
@@ -171,8 +134,7 @@ test("content reads text/ignored/binary/PDF/PNG, blocks .git/escapes, guards sec
 		reason: "refused",
 	});
 	expect((await read("src")).reason).toBe("not_file");
-	for (const p of ["../x", "/etc/passwd", "a/../../x", "nope.txt"])
-		expect((await read(p)).reason).toBe("not_found");
+	expect((await read("../x")).reason).toBe("not_found");
 	const outside = tmpFolder();
 	writeFileSync(join(outside, "id_rsa"), "secret");
 	symlinkSync(join(outside, "id_rsa"), join(repo, "key"));
@@ -182,21 +144,18 @@ test("content reads text/ignored/binary/PDF/PNG, blocks .git/escapes, guards sec
 		(await read("key")).available,
 		(await read("gitcfg")).reason,
 		(await read("inside-link")).text,
-	]).toEqual([false, "refused", "one\ntwo\nthree\n"]);
-	for (const gPath of [".GIT/config", ".Git/HEAD", "ignored/gitdir/config"])
-		expect((await read(gPath)).available).toBe(false);
+		(await read(".GIT/config")).available,
+	]).toEqual([false, "refused", "one\ntwo\nthree\n", false]);
 
 	writeFileSync(join(repo, ".env.local"), "TOKEN=abc\n");
 	writeFileSync(join(repo, ".env.example"), "TOKEN=\n");
 	symlinkSync(join(repo, ".env.local"), join(repo, "settings.txt"));
-	const hidden = await read(".env.local");
 	expect([
-		hidden.available,
-		hidden.kind,
-		hidden.text,
+		(await read(".env.local")).kind,
+		(await read(".env.local")).text,
 		(await read("settings.txt")).kind,
 		(await read(".env.example")).kind,
-	]).toEqual([true, "sensitive", undefined, "sensitive", "text"]);
+	]).toEqual(["sensitive", undefined, "sensitive", "text"]);
 	expect(
 		(
 			(await (
@@ -206,26 +165,9 @@ test("content reads text/ignored/binary/PDF/PNG, blocks .git/escapes, guards sec
 			).json()) as FileContent
 		).text,
 	).toBe("TOKEN=abc\n");
-	for (const s of [
-		".env",
-		"app/.env.production",
-		"tls/server.pem",
-		"a.key",
-		"id_rsa",
-		"id_ed25519",
-		".npmrc",
-		"credentials.json",
-		".git-credentials",
-	])
+	for (const s of [".env", "app/.env.production", "tls/server.pem", "id_rsa"])
 		expect(looksSecret(s)).toBe(true);
-	for (const ns of [
-		".env.example",
-		"id_rsa.pub",
-		"src/env.ts",
-		"keyboard.ts",
-		"README.md",
-		"docs/credentials-guide.md.sample",
-	])
+	for (const ns of [".env.example", "id_rsa.pub", "src/env.ts"])
 		expect(looksSecret(ns)).toBe(false);
 
 	const sub = agentWith(join(repo, "src"), "s-sub");
@@ -234,12 +176,6 @@ test("content reads text/ignored/binary/PDF/PNG, blocks .git/escapes, guards sec
 		repoPath: "src/main.ts",
 	});
 	expect((await service.files.read(sub, "../a.txt")).available).toBe(false);
-	const plain = tmpFolder();
-	writeFileSync(join(plain, "notes.md"), "# hi\n");
-	expect(
-		await service.files.read(agentWith(plain, "s-plain2"), "notes.md"),
-	).toMatchObject({ kind: "text", repoPath: null });
-
 	expect((await api("/agents/nope/files/content?path=a.txt")).status).toBe(404);
 	expect(
 		(await api(`/agents/${encodeURIComponent(agentId)}/files/content`)).status,

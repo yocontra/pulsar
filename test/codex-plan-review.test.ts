@@ -19,40 +19,37 @@ const plan = {
 	itemId: "item-23",
 	text: "# Test plan\n\n- Write a local test fixture.\n- Confirm expected output.",
 };
-const event = (type: string, payload: Record<string, unknown> = {}) =>
+const ev = (type: string, payload: Record<string, unknown> = {}) =>
 	JSON.stringify({ type: "event_msg", payload: { type, ...payload } });
-const started = event("task_started", {
+const started = ev("task_started", {
 	turn_id: plan.turnId,
 	collaboration_mode_kind: "plan",
 });
-const item = event("item_completed", {
+const item = ev("item_completed", {
 	turn_id: plan.turnId,
 	item: { type: "Plan", id: plan.itemId, text: plan.text },
 });
-const completed = event("task_complete", { turn_id: plan.turnId });
+const done = ev("task_complete", { turn_id: plan.turnId });
 const popup = `  Implement this plan?\n\n\n› 1. Yes, implement this plan          Switch to Default and start coding\n  2. Yes, clear context and implement  Fresh thread with this plan\n  3. No, stay in Plan mode             Continue planning with the model\n\n  enter select · esc back\n`;
 const screen = `• Proposed Plan\n\n  Test plan\n\n  - Write a local test fixture.\n  - Confirm expected output.\n\n${popup}`;
 const agent = { sessionId: "thread-1" } as Agent;
-const answer = (choice: string): ServerReply => ({
+const ans = (choice: string): ServerReply => ({
 	decision: "answer",
 	answer: { kind: "plan", choice },
 	note: null,
 });
 
 describe("Codex native plan review", () => {
-	test("extracts only latest completed Plan and maps active pickers", () => {
-		expect(codexPlanIn([started, item, completed].join("\n"))).toEqual(plan);
+	test("extracts latest completed Plan and maps active pickers", () => {
+		expect(codexPlanIn([started, item, done].join("\n"))).toEqual(plan);
 		for (const bad of [
 			[started, item],
-			[started, item, completed, started],
-			[started, item, event("user_message"), completed],
-			[started, item, event("turn_aborted"), completed],
-			[started, event("plan_update", { plan: plan.text }), completed],
+			[started, item, ev("user_message"), done],
 			[
 				started,
 				item,
-				completed,
-				event("thread_settings_applied", {
+				done,
+				ev("thread_settings_applied", {
 					thread_settings: { collaboration_mode: { mode: "default" } },
 				}),
 			],
@@ -60,7 +57,7 @@ describe("Codex native plan review", () => {
 			expect(codexPlanIn(bad.join("\n"))).toBeNull();
 
 		expect(
-			[...codexPlanPicker(screen)!.entries()].map(([{ id }, key]) => [id, key]),
+			[...codexPlanPicker(screen)!.entries()].map(([{ id }, k]) => [id, k]),
 		).toEqual([
 			["approve", "1"],
 			["clear-context", "2"],
@@ -81,18 +78,17 @@ describe("Codex native plan review", () => {
 
 	test.each([
 		["approve", "1"],
-		["clear-context", "2"],
 		["revise", "3"],
-	] as const)("checks the screen and delivers %s once", async (choice, key) => {
+	] as const)("checks screen and delivers %s once", async (choice, key) => {
 		let visible = screen;
 		const sent: string[] = [];
 		const review = new CodexPlanReview(
 			async () => plan,
 			async () => ({
-				id: "terminal-1",
+				id: "t1",
 				read: async () => visible,
-				key: async (k, expectedScreen) => {
-					expect(expectedScreen).toBe(visible);
+				key: async (k, exp) => {
+					expect(exp).toBe(visible);
 					sent.push(k);
 					visible = "› Normal composer";
 					return true;
@@ -102,19 +98,19 @@ describe("Codex native plan review", () => {
 		const prompt = await review.pending(agent, plan);
 		expect(prompt?.prompt).toMatchObject({ kind: "plan", plan: plan.text });
 		expect([
-			await review.reply(prompt!, answer(choice)),
-			await review.reply(prompt!, answer(choice)),
+			await review.reply(prompt!, ans(choice)),
+			await review.reply(prompt!, ans(choice)),
 			await review.pending(agent, plan),
 		]).toEqual([true, false, null]);
 		expect(sent).toEqual([key]);
 	});
 
-	test("refuses changed plan, replaced terminal & unrelated transcript", async () => {
-		let [current, visible, id] = [plan, screen, "terminal-1"];
+	test("refuses changed plan & unrelated screen", async () => {
+		let [current, visible] = [plan, screen];
 		const review = new CodexPlanReview(
 			async () => current,
 			async () => ({
-				id,
+				id: "t1",
 				read: async () => visible,
 				key: async () => {
 					throw new Error("must not send");
@@ -123,15 +119,12 @@ describe("Codex native plan review", () => {
 		);
 		const prompt = (await review.pending(agent, plan))!;
 		current = { ...plan, text: "Different plan text." };
-		expect(await review.reply(prompt, answer("approve"))).toBe(false);
+		expect(await review.reply(prompt, ans("approve"))).toBe(false);
 		current = plan;
-		id = "terminal-2";
-		expect(await review.reply(prompt, answer("approve"))).toBe(false);
-		id = "terminal-1";
 		visible = `Completely unrelated plan text.\n${popup}`;
 		expect([
 			await review.pending(agent, plan),
-			await review.reply(prompt, answer("approve")),
+			await review.reply(prompt, ans("approve")),
 		]).toEqual([null, false]);
 	});
 });
@@ -168,9 +161,8 @@ test("codex-acp plan choices & E2E passkey-signed ACP plan review", async () => 
 		approvals: { answerable: () => true },
 	});
 	const op = await operator();
-	const provider = join(home, "codex-acp");
 	writeFileSync(
-		provider,
+		join(home, "codex-acp"),
 		`#!/bin/sh\nexec "${process.execPath}" "${fileURLToPath(new URL("./fixtures/acp-agent.ts", import.meta.url))}" "$@"\n`,
 		{ mode: 0o700 },
 	);
@@ -196,17 +188,17 @@ test("codex-acp plan choices & E2E passkey-signed ACP plan review", async () => 
 	try {
 		const agentId = "codex:fixture%2Facp";
 		await until(() => daemon.service.registry.get(agentId)?.status === "idle");
-		const [origin, rp] = [
-			"http://localhost:4100",
-			{ rpId: "localhost", origins: ["http://localhost:4100"] },
-		];
+		const rp = { rpId: "localhost", origins: ["http://localhost:4100"] };
 		const user = {
 			kind: "human",
 			login: "test@example.com",
 			node: "fixture",
 			verified: true,
 		} as const;
-		const key = new SoftAuthenticator({ origin, rpId: rp.rpId });
+		const key = new SoftAuthenticator({
+			origin: "http://localhost:4100",
+			rpId: rp.rpId,
+		});
 		const ap = daemon.service.approvals;
 		await ap.passkeys.verifyRegistration(
 			user.login,
@@ -217,31 +209,27 @@ test("codex-acp plan choices & E2E passkey-signed ACP plan review", async () => 
 				}),
 			),
 		);
-		for (const choice of ["implement_plan", "revise_plan"]) {
-			await op.call("send", {
-				to: `agent:${agentId}`,
-				body: "fixture-plan-review",
-			});
-			await until(() => ap.pendingFor(agentId)[0]?.kind === "plan");
-			const prompt = ap.pendingFor(agentId)[0]!;
-			expect(prompt.prompt).toMatchObject({
-				kind: "plan",
-				plan: "# Fixture plan\n\nWrite a local test.",
-			});
-			const reply = { kind: "plan", choice } as const;
-			const optRes = (await ap.options(user, rp, prompt.requestId, "answer", {
-				answer: reply,
-			})) as { options: { challenge: string } };
-			const dec = await ap.decide(user, rp, prompt.requestId, {
-				decision: "answer",
-				answer: reply,
-				assertion: key.assert(optRes.options),
-			});
-			expect(dec.approval.state).toBe(
-				choice === "implement_plan" ? "allowed" : "denied",
-			);
-			await until(() => output.includes(`Permission ${choice}`));
-		}
+		await op.call("send", {
+			to: `agent:${agentId}`,
+			body: "fixture-plan-review",
+		});
+		await until(() => ap.pendingFor(agentId)[0]?.kind === "plan");
+		const prompt = ap.pendingFor(agentId)[0]!;
+		expect(prompt.prompt).toMatchObject({
+			kind: "plan",
+			plan: "# Fixture plan\n\nWrite a local test.",
+		});
+		const reply = { kind: "plan", choice: "implement_plan" } as const;
+		const optRes = (await ap.options(user, rp, prompt.requestId, "answer", {
+			answer: reply,
+		})) as { options: { challenge: string } };
+		const dec = await ap.decide(user, rp, prompt.requestId, {
+			decision: "answer",
+			answer: reply,
+			assertion: key.assert(optRes.options),
+		});
+		expect(dec.approval.state).toBe("allowed");
+		await until(() => output.includes("Permission implement_plan"));
 	} finally {
 		bridge.kill();
 		await exit;

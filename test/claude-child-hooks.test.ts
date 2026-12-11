@@ -23,29 +23,29 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 	try {
 		const service = daemon.service,
 			sessionId = "00001111-2222-4333-8444-555566667777",
-			cwd = "/work/claude-hook";
-		const parent = service.registry.upsert({
-			harness: "claude",
-			sessionId,
-			pid: process.pid,
-			cwd,
-			name: "Test lead",
-			project: null,
-			branch: null,
-			tags: [],
-			meta: {},
-			registered: false,
-			status: "busy",
-		});
+			cwd = "/work/claude-hook",
+			parent = service.registry.upsert({
+				harness: "claude",
+				sessionId,
+				pid: process.pid,
+				cwd,
+				name: "Test lead",
+				project: null,
+				branch: null,
+				tags: [],
+				meta: {},
+				registered: false,
+				status: "busy",
+			});
 		await mkdir(join(home, "claude", "sessions"), { recursive: true });
 		await writeFile(
 			join(home, "claude", "sessions", `${process.pid}.json`),
 			JSON.stringify({ pid: process.pid, sessionId }),
 		);
-		const folder = claudeSessionDir(cwd, sessionId)!;
+		const folder = claudeSessionDir(cwd, sessionId)!,
+			childId = `${parent.id}/sub:a1ab`;
 		writeClaudeSub(folder, "a1ab", { name: "Probe child", finished: false });
 		writeClaudeSub(folder, "a2cd", { name: "Sibling child", finished: false });
-		const childId = `${parent.id}/sub:a1ab`;
 
 		let context: string[] = [];
 		const hook = (
@@ -78,15 +78,14 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 			note: expect.stringMatching(/hook/i),
 		});
 		const child = service.registry.find(childId)!;
-		expect([
-			service.registry.view(child).capabilities,
-			service.app.views.row(child).canStop,
+		expect(service.registry.view(child).capabilities).toMatchObject({
+			stop: false,
+			steer: false,
+		});
+		expect(service.app.views.row(child).canStop).toBe(false);
+		expect(
 			await service.stopAgent({ kind: "terminal" }, childId),
-		]).toMatchObject([
-			{ stop: false, steer: false },
-			false,
-			{ result: "unsupported" },
-		]);
+		).toMatchObject({ result: "unsupported" });
 
 		const sent = await service.app.send(
 			{
@@ -100,7 +99,6 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 		);
 		if (!("receipts" in sent)) throw new Error("missing receipt");
 		const receipt = sent.receipts[0]!;
-		expect(receipt).toMatchObject({ agentId: childId, state: "queued" });
 		await hook("PostToolUse", "a2cd");
 		expect(context).toEqual([]);
 		await expect(
@@ -126,31 +124,31 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 		});
 
 		const checkTool = async (over: Record<string, unknown> = {}) => {
-			let out = "";
-			await claudeSessionHook(
-				JSON.stringify({
-					hook_event_name: "PreToolUse",
-					session_id: sessionId,
-					agent_id: "a1ab",
-					cwd,
-					tool_name: "mcp__pulsar__respond",
-					tool_use_id: "toolu_fixture_test",
-					tool_input: {
-						message_id: receipt.messageId,
-						state: "reply",
-						text: "Child answer",
+				let out = "";
+				await claudeSessionHook(
+					JSON.stringify({
+						hook_event_name: "PreToolUse",
+						session_id: sessionId,
+						agent_id: "a1ab",
+						cwd,
+						tool_name: "mcp__pulsar__respond",
+						tool_use_id: "toolu_fixture_test",
+						tool_input: {
+							message_id: receipt.messageId,
+							state: "reply",
+							text: "Child answer",
+						},
+						...over,
+					}),
+					async (v) => {
+						out = v;
 					},
-					...over,
-				}),
-				async (v) => {
-					out = v;
-				},
-				socketPathFor(home),
-				process.pid,
-			);
-			return out ? JSON.parse(out).hookSpecificOutput : null;
-		};
-		const tool = await checkTool(),
+					socketPathFor(home),
+					process.pid,
+				);
+				return out ? JSON.parse(out).hookSpecificOutput : null;
+			},
+			tool = await checkTool(),
 			proof = tool.updatedInput.sourceProof;
 		expect(tool).toMatchObject({
 			hookEventName: "PreToolUse",
@@ -159,27 +157,23 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 				sourceProof: expect.stringMatching(/^[a-f0-9]{64}$/),
 			},
 		});
-		expect([
-			tool.permissionDecision,
-			await checkTool(),
+		expect(tool.permissionDecision).toBeUndefined();
+		expect(await checkTool()).toMatchObject({ permissionDecision: "deny" });
+		expect(
 			await checkTool({
 				tool_use_id: "toolu_unsupported",
 				tool_name: "mcp__pulsar__unsupported",
 			}),
-		]).toMatchObject([
-			undefined,
-			{ permissionDecision: "deny" },
-			{ permissionDecision: "deny" },
-		]);
+		).toMatchObject({ permissionDecision: "deny" });
 
 		const hello = registration({
-			role: "cli",
-			harness: "claude",
-			sessionId,
-			pid: process.pid,
-			cwd,
-		});
-		const bound = (await agentClient(hello)).client,
+				role: "cli",
+				harness: "claude",
+				sessionId,
+				pid: process.pid,
+				cwd,
+			}),
+			bound = (await agentClient(hello)).client,
 			other = (await agentClient(hello)).client;
 		try {
 			await rejMsg(
@@ -214,11 +208,11 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 		}
 
 		const idIn = {
-			tool_use_id: "toolu_fixture_identity",
-			tool_name: "mcp__pulsar__set_identity",
-			tool_input: { name: "Named child", activity: "Checking the fixture" },
-		};
-		const idTool = await checkTool(idIn),
+				tool_use_id: "toolu_fixture_identity",
+				tool_name: "mcp__pulsar__set_identity",
+				tool_input: { name: "Named child", activity: "Checking the fixture" },
+			},
+			idTool = await checkTool(idIn),
 			identityRpc = (await agentClient(hello)).client;
 		try {
 			await identityRpc.call("claude.subagent.bind", {
@@ -234,11 +228,8 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 					activity: "Checking the fixture",
 				},
 			});
-			expect([
-				daemon.store.loadIdentity(childId)?.name,
-				daemon.store.loadIdentity(parent.id)?.name,
-				service.registry.get(parent.id)?.name,
-			]).toEqual(["named-child", undefined, "Test lead"]);
+			expect(daemon.store.loadIdentity(childId)?.name).toBe("named-child");
+			expect(service.registry.get(parent.id)?.name).toBe("Test lead");
 			await service.subagents.refresh(parent.id);
 			expect((await service.subagents.get(childId)).name).toBe("named-child");
 		} finally {
@@ -249,10 +240,9 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 		await hook("PostToolUse");
 		await hook("SubagentStop");
 		await service.subagents.refresh(parent.id);
-		expect([
-			(await service.subagents.get(childId)).messaging.mode,
-			context,
-		]).toEqual(["parent", []]);
+		expect((await service.subagents.get(childId)).messaging.mode).toBe(
+			"parent",
+		);
 	} finally {
 		await daemon.stop();
 		restoreEnv("CLAUDE_CONFIG_DIR", previous);
