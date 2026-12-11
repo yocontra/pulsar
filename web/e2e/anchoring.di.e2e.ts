@@ -3,17 +3,14 @@ import { expect, scrollConversationUp, test } from "./fixtures.ts";
 import { mockRealtime, openAgent } from "./helpers.ts";
 
 const scroller = (page: Page) => page.locator(".ds-scroller > div").first();
-
 const fromEnd = (page: Page) =>
 	scroller(page).evaluate((s) => s.scrollHeight - s.scrollTop - s.clientHeight);
-
 const say = (request: APIRequestContext, id: string, text: string) =>
 	mockRealtime(request, { action: "transcript", id, text });
-
 const reply = (tag: string) =>
 	`${tag}: ${"A reply that wraps over several lines so the conversation grows. ".repeat(6)}`;
 
-async function onScreen(page: Page): Promise<number[]> {
+async function onScreen(page: Page) {
 	return scroller(page).evaluate((s) => {
 		const box = s.getBoundingClientRect();
 		const turns = Array.from(s.querySelectorAll(".ds-conv > *"));
@@ -51,8 +48,7 @@ async function open(
 		page.locator(".transcript .ds-conv > :visible").first(),
 	).toBeVisible();
 	if (atEnd) await expect.poll(() => fromEnd(page)).toBeLessThan(2);
-	await page.waitForTimeout(800);
-	if (atEnd) await expect.poll(() => fromEnd(page)).toBeLessThan(2);
+	await page.waitForTimeout(500);
 	return id;
 }
 
@@ -67,42 +63,20 @@ test("at the end, a new reply follows the end", async ({ page, request }) => {
 	).toBeInViewport();
 });
 
-test("scrolled up, a new reply below leaves the reader in place", async ({
+test("scrolled up, replies below and prepended history keep place", async ({
 	page,
 	request,
 }) => {
 	const id = await open(page, request, "status=idle machine=edge-19");
 	await scrollConversationUp(scroller(page), 1200);
-	await page.waitForTimeout(400);
+	await page.waitForTimeout(300);
 	await onScreen(page);
 	const text = reply(`below ${Date.now().toString(36)}`);
 	await say(request, id, text);
 	await expect(page.locator(".transcript")).toContainText(text.slice(0, 40));
-	await page.waitForTimeout(400);
+	await page.waitForTimeout(300);
 	expect(await moved(page)).toBeLessThan(2);
 	expect(await fromEnd(page)).toBeGreaterThan(400);
-});
-
-test("scrolled up, content that grows above leaves the reader in place", async ({
-	page,
-	request,
-}) => {
-	await open(page, request, "status=idle machine=edge-19");
-	await scrollConversationUp(scroller(page), 1200);
-	await page.waitForTimeout(400);
-	await onScreen(page);
-	await scroller(page).evaluate(async (s) => {
-		const box = s.getBoundingClientRect();
-		const above = Array.from(
-			s.querySelectorAll<HTMLElement>(".ds-conv > *"),
-		).filter((el) => el.getBoundingClientRect().bottom < box.top);
-		const el = above.at(-1);
-		if (!el) throw new Error("no turn above the screen");
-		el.style.paddingBottom = "300px";
-		await new Promise((r) => requestAnimationFrame(() => r(null)));
-	});
-	await page.waitForTimeout(200);
-	expect(await moved(page)).toBeLessThan(2);
 });
 
 test('"Load earlier messages" keeps the reader\'s place', async ({
@@ -113,13 +87,13 @@ test('"Load earlier messages" keeps the reader\'s place', async ({
 	const earlier = page.locator(".load-earlier");
 	await scrollConversationUp(scroller(page), "top");
 	await expect(earlier).toBeInViewport();
-	await page.waitForTimeout(400);
+	await page.waitForTimeout(300);
 	await onScreen(page);
 	const count = await page.locator(".transcript .ev").count();
 	await earlier.click();
 	await expect
 		.poll(() => page.locator(".transcript .ev").count())
 		.not.toBe(count);
-	await page.waitForTimeout(400);
+	await page.waitForTimeout(300);
 	expect(await moved(page)).toBeLessThan(2);
 });

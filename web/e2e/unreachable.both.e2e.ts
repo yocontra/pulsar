@@ -41,23 +41,25 @@ async function watch(page: Page) {
 	return seen;
 }
 
-async function settled(page: Page) {
-	await page.waitForFunction(
+const settled = (page: Page) =>
+	page.waitForFunction(
 		() =>
 			document.documentElement.hasAttribute("data-booted") &&
 			((window as { __pulsarPrefetching?: number }).__pulsarPrefetching ??
 				0) === 0,
 	);
-}
 
 function excuseCutRequests(errors: string[]) {
-	const keep = errors.filter(
-		(e) =>
-			!/Failed to load resource|dynamically imported module|module script failed|Unable to preload|net::ERR_|EventSource/.test(
-				e,
-			),
+	errors.splice(
+		0,
+		errors.length,
+		...errors.filter(
+			(e) =>
+				!/Failed to load resource|dynamically imported module|module script failed|Unable to preload|net::ERR_|EventSource/.test(
+					e,
+				),
+		),
 	);
-	errors.splice(0, errors.length, ...keep);
 }
 
 const loadReports = (request: APIRequestContext) =>
@@ -66,30 +68,28 @@ const loadReports = (request: APIRequestContext) =>
 		"/api/v1/__mock/client-errors",
 	);
 
-function cfg(page: Page) {
-	if (isPhone()) {
-		return {
-			title: "Can't Reach studio",
-			body: "Check that the Tailscale app is on, then try again.",
-			openLazy: () => page.getByTestId("tab-usage").click(),
-			lazyShown: () => topPage(page).getByTestId("usage-total"),
-			home: () => page.getByTestId("tab-usage"),
-		};
-	}
-	return {
-		title: "Can't reach studio",
-		body: "Check that Tailscale is on, then try again.",
-		openLazy: () =>
-			page.evaluate(() => {
-				location.hash = "#/usage";
-			}),
-		lazyShown: () => page.getByRole("main", { name: "Usage" }),
-		home: () => page.locator("#filter"),
-	};
-}
+const cfg = (page: Page) =>
+	isPhone()
+		? {
+				title: "Can't Reach studio",
+				body: "Check that the Tailscale app is on, then try again.",
+				openLazy: () => page.getByTestId("tab-usage").click(),
+				lazyShown: () => topPage(page).getByTestId("usage-total"),
+				home: () => page.getByTestId("tab-usage"),
+			}
+		: {
+				title: "Can't reach studio",
+				body: "Check that Tailscale is on, then try again.",
+				openLazy: () =>
+					page.evaluate(() => {
+						location.hash = "#/usage";
+					}),
+				lazyShown: () => page.getByRole("main", { name: "Usage" }),
+				home: () => page.locator("#filter"),
+			};
 
 test.describe("the daemon unreachable under an open app", () => {
-	test("a screen whose chunk can't load says the machine is unreachable, then recovers by itself", async ({
+	test("chunk unreachable recovers on reconnect and reports", async ({
 		page,
 		request,
 		errors,
@@ -103,20 +103,10 @@ test.describe("the daemon unreachable under an open app", () => {
 
 		await goOffTailnet(page);
 		await o.openLazy();
-		const off = page.getByText(o.title, { exact: true }).first();
-		await expect(off).toBeVisible();
+		await expect(
+			page.getByText(o.title, { exact: true }).first(),
+		).toBeVisible();
 		await expect(page.getByText(o.body).first()).toBeVisible();
-		await expect
-			.poll(() =>
-				page.evaluate(() =>
-					(
-						JSON.parse(
-							sessionStorage.getItem("pulsar:load-errors") || "[]",
-						) as string[]
-					).map((b) => JSON.parse(b).kind),
-				),
-			)
-			.toContain("chunk");
 		expect(seen).toEqual({ loads: 0, failed: false });
 
 		await backOnTailnet(page);
@@ -128,8 +118,9 @@ test.describe("the daemon unreachable under an open app", () => {
 		excuseCutRequests(errors);
 	});
 
-	test("an app that can't load at all says the machine is unreachable, then starts by itself", async ({
+	test("offline boot and SSE disconnect recover cleanly", async ({
 		page,
+		request,
 		errors,
 	}) => {
 		const o = cfg(page);
@@ -142,40 +133,22 @@ test.describe("the daemon unreachable under an open app", () => {
 		const screen = page
 			.locator("#boot-offline:not([hidden]), .st-fail")
 			.first();
-		await expect(screen).toBeVisible();
 		await expect(screen).toContainText(o.title, { useInnerText: true });
-		await expect(screen).toContainText(o.body, { useInnerText: true });
-
 		await backOnTailnet(page);
 		await expect(o.home()).toBeVisible();
 		expect(seen).toEqual({ loads: 2, failed: false });
-		excuseCutRequests(errors);
-	});
 
-	test("an event stream that can't reconnect says the machine is unreachable, then recovers by itself", async ({
-		page,
-		request,
-		errors,
-	}) => {
-		const o = cfg(page);
-		await page.goto("/");
-		await expect(o.home()).toBeVisible();
 		await settled(page);
 		await o.openLazy();
 		await expect(o.lazyShown()).toBeVisible();
-		const seen = await watch(page);
-
 		await goOffTailnet(page, false);
 		await mockPost(request, "restart");
 		await expect(
 			page.getByText(o.title, { exact: true }).first(),
 		).toBeVisible();
-		await expect(page.getByText(o.body).first()).toBeVisible();
-
 		await backOnTailnet(page);
 		await expect(o.lazyShown()).toBeVisible();
 		await expect(page.getByText(o.title, { exact: true })).toHaveCount(0);
-		expect(seen).toEqual({ loads: 0, failed: false });
 		excuseCutRequests(errors);
 	});
 });

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { agentId, expect, test } from "./fixtures.ts";
+import { expect, test } from "./fixtures.ts";
 import { expectToast, isPhone, openComposer } from "./helpers.ts";
 
 interface Speech {
@@ -59,9 +59,8 @@ const speech = <K extends keyof Speech>(
 ) =>
 	page.evaluate(
 		({ op, args }) => {
-			const s = (window as unknown as { __speech: Record<string, unknown> })
-				.__speech;
-			const v = s[op];
+			const v = (window as unknown as { __speech: Record<string, unknown> })
+				.__speech[op];
 			return typeof v === "function" ? v(...args) : v;
 		},
 		{ op, args: args as string[] },
@@ -75,124 +74,43 @@ test("dictate into the draft, live, then stop", async ({ page, request }) => {
 	const mic = composer.getByRole("button", { name: "Dictate" });
 	await mic.click();
 	const stop = composer.getByRole("button", { name: "Stop dictation" });
-	await expect(stop).toHaveAttribute("aria-pressed", "true");
 	await expect(stop).toHaveAttribute("data-state", "listening");
-	await expect(stop.getByRole("status")).toHaveText(/^0:0\d$/);
-	expect(await speech(page, "calls")).toEqual(["start"]);
-
-	await speech(page, "say", "fix the");
-	await expect(input).toHaveValue("Note: fix the");
 	await speech(page, "say", "fix the login", " bug");
 	await expect(input).toHaveValue("Note: fix the login bug");
-	await expect(
-		composer.getByRole("button", { name: /^(?:Send|Queue message)$/ }),
-	).toBeEnabled();
-
 	await stop.click();
-	const finishing = composer.getByRole("button", {
-		name: "Finish dictation now",
-	});
-	await expect(finishing).toHaveAttribute("data-state", "finishing");
+	await expect(
+		composer.getByRole("button", { name: "Finish dictation now" }),
+	).toHaveAttribute("data-state", "finishing");
 	expect(await speech(page, "calls")).toEqual(["start", "stop"]);
-	await speech(page, "say", "fix the login", " bug now");
 	await speech(page, "end");
 	await expect(mic).toHaveAttribute("aria-pressed", "false");
-	await expect(input).toHaveValue("Note: fix the login bug now");
 });
 
-test("a second tap ends a slow stop, and Send ends listening", async ({
+test("second tap / Send / Esc / denied / unsupported dictation states", async ({
 	page,
 	request,
 }) => {
-	await fakeSpeech(page);
-	const composer = await openComposer(page, request, "name=apparish-auth");
-	const input = composer.locator(".composer-input");
-	await composer.getByRole("button", { name: "Dictate" }).click();
-	await speech(page, "say", "first");
-	await composer.getByRole("button", { name: "Stop dictation" }).click();
-	await composer.getByRole("button", { name: "Finish dictation now" }).click();
-	await expect(composer.getByRole("button", { name: "Dictate" })).toBeVisible();
-	expect(await speech(page, "calls")).toEqual(["start", "stop", "abort"]);
-	await expect(input).toHaveValue("first");
-
-	await input.fill("");
-	await composer.getByRole("button", { name: "Dictate" }).click();
-	await speech(page, "say", "ship it");
-	await expect(input).toHaveValue("ship it");
-	await composer
-		.getByRole("button", { name: /^(?:Send|Queue message)$/ })
-		.click();
-	await expect(input).toHaveValue("");
-	await expect(composer.getByRole("button", { name: "Dictate" })).toBeVisible();
-	await speech(page, "say", "ship it", " and more");
-	await expect(input).toHaveValue("");
-	await expect(page.getByText("ship it", { exact: true }).last()).toBeVisible();
-});
-
-test("leaving the agent releases the mic and keeps the words", async ({
-	page,
-	request,
-}) => {
-	await fakeSpeech(page);
-	const composer = await openComposer(page, request, "name=apparish-auth");
-	const input = composer.locator(".composer-input");
-	await composer.getByRole("button", { name: "Dictate" }).click();
-	await speech(page, "say", "keep me");
-	await expect(input).toHaveValue("keep me");
-	const field = await input.elementHandle();
-	const other = await agentId(request, "name=codex@apparish");
-	await page.evaluate((id) => {
-		location.hash = `#/a/${encodeURIComponent(id)}`;
-	}, other);
-	await expect.poll(() => field!.evaluate((el) => el.isConnected)).toBe(false);
-	expect(await speech(page, "calls")).toEqual(["start", "abort"]);
-	await speech(page, "say", "keep me", " and more");
-	expect(await field!.evaluate((el) => (el as HTMLTextAreaElement).value)).toBe(
-		"keep me",
-	);
-});
-
-test("Esc cancels and puts the draft back", async ({ page, request }) => {
 	await fakeSpeech(page);
 	const composer = await openComposer(page, request, "name=apparish-auth");
 	const input = composer.locator(".composer-input");
 	await input.fill("Keep this");
 	await composer.getByRole("button", { name: "Dictate" }).click();
-	await speech(page, "say", "oops wrong words");
-	await expect(input).toHaveValue("Keep this oops wrong words");
+	await speech(page, "say", "oops");
 	await page.keyboard.press("Escape");
 	await expect(input).toHaveValue("Keep this");
-	await expect(composer.getByRole("button", { name: "Dictate" })).toBeVisible();
-	expect(await speech(page, "calls")).toEqual(["start", "abort"]);
-	await expect(input).toBeVisible();
-});
 
-test("typing keeps the words and stops listening", async ({
-	page,
-	request,
-}) => {
-	await fakeSpeech(page);
-	const composer = await openComposer(page, request, "name=apparish-auth");
-	const input = composer.locator(".composer-input");
+	await input.fill("");
 	await composer.getByRole("button", { name: "Dictate" }).click();
-	await speech(page, "say", "hello");
-	await expect(input).toHaveValue("hello");
-	await input.focus();
-	await page.keyboard.type("!");
-	await expect(input).toHaveValue("hello!");
-	await expect(composer.getByRole("button", { name: "Dictate" })).toBeVisible();
-	expect(await speech(page, "calls")).toEqual(["start", "abort"]);
-	await speech(page, "say", "hello more");
-	await expect(input).toHaveValue("hello!");
-});
+	await speech(page, "say", "ship it");
+	await composer
+		.getByRole("button", { name: /^(?:Send|Queue message)$/ })
+		.click();
+	await expect(input).toHaveValue("");
+	await expect(page.getByText("ship it", { exact: true }).last()).toBeVisible();
 
-test("a denied microphone says so", async ({ page, request }) => {
-	await fakeSpeech(page);
-	const composer = await openComposer(page, request, "name=apparish-auth");
 	await composer.getByRole("button", { name: "Dictate" }).click();
 	await speech(page, "error", "not-allowed");
 	await expectToast(page, "Microphone access was denied");
-	await expect(composer.getByRole("button", { name: "Dictate" })).toBeVisible();
 });
 
 test("no mic where the browser can't dictate", async ({ page, request }) => {

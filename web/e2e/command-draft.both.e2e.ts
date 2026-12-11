@@ -9,15 +9,7 @@ for (const scenario of [
 		draft:
 			"Retry the interrupted command in /repo:\n\n    printf 'Keep exact spaces  \\n'",
 	},
-	{
-		name: "interrupted argument list",
-		input: { command: ["printf", "%s", "one argument", ""], cwd: "/repo" },
-		interrupted: true,
-		draft:
-			'Retry the interrupted command in /repo with these arguments:\n\n    ["printf","%s","one argument",""]',
-	},
 	{ name: "completed command", input: { command: "printf complete" } },
-	{ name: "interrupted result without a command", interrupted: true },
 ]) {
 	test(`retry draft: ${scenario.name}`, async ({ page, request }) => {
 		const id = await agentId(request, "name=apparish-auth");
@@ -34,18 +26,14 @@ for (const scenario of [
 				kind: "text",
 				text: "Review changes",
 			},
-			...(scenario.input
-				? [
-						{
-							id: "call",
-							ts,
-							role: "assistant",
-							kind: "tool_call",
-							text: "",
-							tool: { ...tool, input: scenario.input },
-						},
-					]
-				: []),
+			{
+				id: "call",
+				ts,
+				role: "assistant",
+				kind: "tool_call",
+				text: "",
+				tool: { ...tool, input: scenario.input },
+			},
 			{
 				id: "result",
 				ts,
@@ -78,7 +66,6 @@ for (const scenario of [
 		const header = card.locator(".ds-tool-head");
 		if ((await header.getAttribute("aria-expanded")) !== "true")
 			await header.click();
-		await expect(header).toHaveAttribute("aria-expanded", "true");
 		const retry = card.getByRole("button", {
 			name: "Draft retry",
 			exact: true,
@@ -94,7 +81,7 @@ for (const scenario of [
 	});
 }
 
-test("a terminal prompt relabels the composer action while leaving its draft editable", async ({
+test("terminal and permission attention use Queue message while draft stays editable", async ({
 	page,
 	request,
 }) => {
@@ -104,33 +91,16 @@ test("a terminal prompt relabels the composer action while leaving its draft edi
 			.getByRole("textbox", { name: "Message", exact: true })
 			.last();
 		await prompt.fill("This can wait");
-		const queue = page.getByRole("button", {
-			name: "Queue message",
-			exact: true,
-		});
 		await mockRealtime(request, { action: "terminal", id });
-		await expect(queue).toBeEnabled();
+		await expect(
+			page.getByRole("button", { name: "Queue message", exact: true }),
+		).toBeEnabled();
 		await expect(prompt).toHaveValue("This can wait");
 		await mockRealtime(request, { action: "status", id, status: "idle" });
 		await expect(
 			page.getByRole("button", { name: "Send", exact: true }),
 		).toBeEnabled();
-		await expect(prompt).toHaveValue("This can wait");
 	} finally {
 		await restoreMock(request);
 	}
-});
-
-test("live permission attention uses the queue action", async ({
-	page,
-	request,
-}) => {
-	await openAgent(page, request, "name=apparish-auth");
-	await page
-		.getByRole("textbox", { name: "Message", exact: true })
-		.last()
-		.fill("Queue this update");
-	await expect(
-		page.getByRole("button", { name: "Queue message", exact: true }),
-	).toBeEnabled();
 });

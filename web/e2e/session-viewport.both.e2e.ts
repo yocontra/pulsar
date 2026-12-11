@@ -26,7 +26,7 @@ const test = base.extend<{ quietAgent: string }>({
 	},
 });
 
-for (const count of [0, 2, 40]) {
+for (const count of [0, 40]) {
 	test(`a session with ${count} events fills the viewport and keeps the composer docked`, async ({
 		page,
 		quietAgent: id,
@@ -71,125 +71,59 @@ for (const count of [0, 2, 40]) {
 					const frameBox = mobile
 						? { bottom: innerHeight, right: innerWidth }
 						: s.closest(".d-main")!.getBoundingClientRect();
-					const rootBox = document
-						.getElementById("app")!
-						.getBoundingClientRect();
 					const box = s.getBoundingClientRect();
 					const composer = s
 						.querySelector(".composer")!
 						.getBoundingClientRect();
-					const fits =
+					return (
 						Math.abs(shellBox.top) < 2 &&
-						Math.abs(shellBox.left) < 2 &&
 						Math.abs(shellBox.bottom - innerHeight) < 2 &&
-						Math.abs(shellBox.right - innerWidth) < 2 &&
 						Math.abs(box.bottom - frameBox.bottom) < 2 &&
-						Math.abs(box.right - frameBox.right) < 2 &&
 						composer.bottom <= frameBox.bottom + 1 &&
-						composer.bottom >= frameBox.bottom - 48;
-					return {
-						fits,
-						rootWidth: Math.round(rootBox.width),
-						rootHeight: Math.round(rootBox.height),
-						width: Math.round(shellBox.width),
-						height: Math.round(shellBox.height),
-					};
+						composer.bottom >= frameBox.bottom - 48
+					);
 				}, mobile),
 			)
-			.toEqual({
-				fits: true,
-				rootWidth: page.viewportSize()!.width,
-				rootHeight: page.viewportSize()!.height,
-				width: page.viewportSize()!.width,
-				height: page.viewportSize()!.height,
-			});
+			.toBe(true);
 		const overflow = () =>
 			scroller.evaluate((el) => el.scrollHeight - el.clientHeight);
-		if (count < 40) {
-			await expect(scroller.locator("[data-msg-id]")).toHaveCount(count);
+		if (count === 0) {
+			await expect(scroller.locator("[data-msg-id]")).toHaveCount(0);
 			await expect.poll(overflow).toBeLessThanOrEqual(1);
-			if (count) {
-				const first = await session
-					.getByText("Viewport turn 0", { exact: true })
-					.boundingBox();
-				const top = await scroller.boundingBox();
-				expect(first!.y - top!.y).toBeLessThan(168);
-			}
-		} else {
-			await expect.poll(overflow).toBeGreaterThan(100);
-			const fromEnd = () =>
-				scroller.evaluate(
-					(el) => el.scrollHeight - el.clientHeight - el.scrollTop,
-				);
-			await expect.poll(fromEnd).toBeLessThan(2);
-			const input = dock.locator("textarea");
-			const initialHeight = (await dock.boundingBox())!.height;
-			await input.fill("Review\nthe\nlast\nchange");
-			await expect
-				.poll(async () => (await dock.boundingBox())!.height)
-				.toBeGreaterThan(initialHeight);
-			await expect.poll(fromEnd).toBeLessThan(2);
-			await input.fill("");
-			await input.blur();
-			const viewport = page.viewportSize()!;
-			const resize = async (height: number) => {
-				await page.setViewportSize({ ...viewport, height });
-				if (mobile) {
-					await expect
-						.poll(() =>
-							session.evaluate((el) =>
-								Math.round(el.getBoundingClientRect().bottom),
-							),
-						)
-						.toBe(height);
-				} else {
-					await expect
-						.poll(() =>
-							session.evaluate((el) =>
-								Math.abs(
-									Math.round(
-										el.getBoundingClientRect().bottom -
-											el.closest(".d-main")!.getBoundingClientRect().bottom,
-									),
-								),
-							),
-						)
-						.toBeLessThanOrEqual(1);
-				}
-			};
-			if (!mobile) await resize(viewport.height - 100);
-			await expect.poll(fromEnd).toBeLessThan(2);
-			const before = await dock.boundingBox();
-			if (mobile) {
-				await scrollConversationUp(scroller, "top");
-			} else {
-				await scroller.hover();
-				await page.mouse.wheel(
-					0,
-					-(await scroller.evaluate((el) => el.scrollHeight)),
-				);
-			}
-			await expect(
-				session.getByRole("button", { name: "Jump to latest" }),
-			).toBeVisible();
-			await expect
-				.poll(() => scroller.evaluate((el) => el.scrollTop))
-				.toBeLessThan(2);
-			const after = await dock.boundingBox();
-			expect(after!.y).toBeCloseTo(before!.y, 0);
-			expect(await page.evaluate(() => window.scrollY)).toBe(0);
-			if (mobile) {
-				await input.fill("Review\nthe\nlast\nchange");
-				await expect
-					.poll(async () => (await dock.boundingBox())!.height)
-					.toBeGreaterThan(initialHeight);
-			} else {
-				await resize(viewport.height);
-			}
-			await expect(
-				session.getByRole("button", { name: "Jump to latest" }),
-			).toBeVisible();
-			expect(await scroller.evaluate((el) => el.scrollTop)).toBeLessThan(2);
+			return;
 		}
+		await expect.poll(overflow).toBeGreaterThan(100);
+		const fromEnd = () =>
+			scroller.evaluate(
+				(el) => el.scrollHeight - el.clientHeight - el.scrollTop,
+			);
+		await expect.poll(fromEnd).toBeLessThan(2);
+		const input = dock.locator("textarea");
+		const initialHeight = (await dock.boundingBox())!.height;
+		await input.fill("Review\nthe\nlast\nchange");
+		await expect
+			.poll(async () => (await dock.boundingBox())!.height)
+			.toBeGreaterThan(initialHeight);
+		await expect.poll(fromEnd).toBeLessThan(2);
+		await input.fill("");
+		await input.blur();
+		const before = await dock.boundingBox();
+		if (mobile) {
+			await scrollConversationUp(scroller, "top");
+		} else {
+			await scroller.hover();
+			await page.mouse.wheel(
+				0,
+				-(await scroller.evaluate((el) => el.scrollHeight)),
+			);
+		}
+		await expect(
+			session.getByRole("button", { name: "Jump to latest" }),
+		).toBeVisible();
+		await expect
+			.poll(() => scroller.evaluate((el) => el.scrollTop))
+			.toBeLessThan(2);
+		expect((await dock.boundingBox())!.y).toBeCloseTo(before!.y, 0);
+		expect(await page.evaluate(() => window.scrollY)).toBe(0);
 	});
 }

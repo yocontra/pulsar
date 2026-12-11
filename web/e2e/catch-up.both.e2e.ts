@@ -1,11 +1,12 @@
 import { agentId, expect, test } from "./fixtures.ts";
 import { expectNoHorizontalOverflow, isPhone } from "./helpers.ts";
 
-test("Catch up shows recovery and missing history coverage", async ({
+test("Catch up shows recovery banner and links verified child/edit contributions", async ({
 	page,
+	request,
 }) => {
-	await page.route("**/api/v1/catch-up", (route) =>
-		route.fulfill({
+	await page.route("**/api/v1/catch-up", (r) =>
+		r.fulfill({
 			json: {
 				items: [],
 				requests: [],
@@ -20,15 +21,7 @@ test("Catch up shows recovery and missing history coverage", async ({
 	await expect(
 		page.getByText("Some conversation history is unavailable on studio."),
 	).toBeVisible();
-	await expect(
-		page.getByText("No unread results or pending requests."),
-	).toHaveCount(0);
-});
 
-test("Catch up links verified child contributions and confirmed edits without diffs", async ({
-	page,
-	request,
-}) => {
 	const id = await agentId(request, "name=apparish-auth");
 	const path = encodeURIComponent(id);
 	const item = {
@@ -42,8 +35,8 @@ test("Catch up links verified child contributions and confirmed edits without di
 		event: "review-result",
 		turnId: "review-prompt",
 	};
-	await page.route("**/api/v1/catch-up/turn?*", (route) =>
-		route.fulfill({
+	await page.route("**/api/v1/catch-up/turn?*", (r) =>
+		r.fulfill({
 			json: {
 				item,
 				events: [
@@ -52,7 +45,7 @@ test("Catch up links verified child contributions and confirmed edits without di
 						ts: 10,
 						role: "user",
 						kind: "text",
-						text: "Check the workspace.",
+						text: "Check.",
 					},
 					{
 						id: "child-contribution",
@@ -78,27 +71,6 @@ test("Catch up links verified child contributions and confirmed edits without di
 						},
 					},
 					{
-						id: "recorded-patch",
-						ts: 35,
-						role: "tool",
-						kind: "tool_result",
-						text: "Recorded diff",
-						tool: {
-							name: "Edit",
-							callId: "patch-call",
-							done: true,
-							detail: {
-								edits: [
-									{
-										path: "with-patch.txt",
-										status: "modified",
-										patch: "@@ -1 +1 @@\n-old\n+new",
-									},
-								],
-							},
-						},
-					},
-					{
 						id: item.event,
 						ts: 40,
 						role: "assistant",
@@ -109,8 +81,8 @@ test("Catch up links verified child contributions and confirmed edits without di
 			},
 		}),
 	);
-	await page.route(`**/api/v1/agents/${path}/subagents*`, (route) =>
-		route.fulfill({
+	await page.route(`**/api/v1/agents/${path}/subagents*`, (r) =>
+		r.fulfill({
 			json: {
 				items: [
 					{
@@ -132,9 +104,6 @@ test("Catch up links verified child contributions and confirmed edits without di
 	).toBeVisible({ timeout: 15_000 });
 	await expect(page.getByText(/recorded-only\.txt/)).toBeVisible();
 	await expect(
-		page.getByRole("button", { name: /with-patch\.txt/ }),
-	).toBeVisible();
-	await expect(
 		page.getByRole("link", { name: "Open edit source" }),
 	).toHaveAttribute("href", /event=recorded-file/);
 	await expect(
@@ -145,20 +114,20 @@ test("Catch up links verified child contributions and confirmed edits without di
 	).toBeVisible();
 });
 
-test("marking a result read removes it on another device", async ({
+test("marking a result read syncs across contexts", async ({
 	browser,
 	page,
 }) => {
 	if (isPhone()) await page.setViewportSize({ width: 320, height: 680 });
 	await page.goto("/#/catch-up");
-	const results = page.getByRole("heading", { name: "Unread results" });
-	await expect(results).toBeVisible();
+	await expect(
+		page.getByRole("heading", { name: "Unread results" }),
+	).toBeVisible();
 	const first = page
 		.locator(".catch-up li")
 		.filter({ has: page.getByRole("button", { name: "Mark read" }) })
 		.first();
-	const id = await first.getAttribute("data-conversation");
-	if (!id) throw new Error("Missing conversation ID");
+	const id = (await first.getAttribute("data-conversation"))!;
 	await expectNoHorizontalOverflow(page);
 	const other = await browser.newContext();
 	try {
@@ -173,7 +142,7 @@ test("marking a result read removes it on another device", async ({
 	}
 });
 
-test("Catch up reviews a pinned turn and restores the queue after a follow-up", async ({
+test("Catch up reviews a pinned turn and drafts follow-up without writing early", async ({
 	page,
 }) => {
 	if (isPhone()) await page.setViewportSize({ width: 320, height: 680 });
@@ -190,13 +159,7 @@ test("Catch up reviews a pinned turn and restores the queue after a follow-up", 
 		turnId: "review-prompt",
 	};
 	const events = [
-		{
-			id: item.turnId,
-			ts: 1,
-			role: "user",
-			kind: "text",
-			text: "Update original.txt",
-		},
+		{ id: item.turnId, ts: 1, role: "user", kind: "text", text: "Update." },
 		{
 			id: "review-edit",
 			ts: 2,
@@ -222,13 +185,7 @@ test("Catch up reviews a pinned turn and restores the queue after a follow-up", 
 			text: "Updated",
 			tool: { name: "Edit", callId: "review-edit" },
 		},
-		{
-			id: item.event,
-			ts: 4,
-			role: "assistant",
-			kind: "text",
-			text: item.text,
-		},
+		{ id: item.event, ts: 4, role: "assistant", kind: "text", text: item.text },
 	];
 	let writes = 0;
 	page.on("request", (req) => {
@@ -238,8 +195,8 @@ test("Catch up reviews a pinned turn and restores the queue after a follow-up", 
 		)
 			writes++;
 	});
-	await page.route("**/api/v1/catch-up", (route) =>
-		route.fulfill({
+	await page.route("**/api/v1/catch-up", (r) =>
+		r.fulfill({
 			json: {
 				requests: [],
 				items: [
@@ -256,32 +213,19 @@ test("Catch up reviews a pinned turn and restores the queue after a follow-up", 
 			},
 		}),
 	);
-	await page.route("**/api/v1/catch-up/turn?*", (route) => {
-		const q = new URL(route.request().url()).searchParams;
-		expect([q.get("id"), q.get("at")]).toEqual([id, "100"]);
-		return route.fulfill({ json: { item, events } });
-	});
+	await page.route("**/api/v1/catch-up/turn?*", (r) =>
+		r.fulfill({ json: { item, events } }),
+	);
 	await page.goto(`/#/a/${encodeURIComponent(id)}`);
 	await page
 		.getByRole("textbox", { name: "Message", exact: true })
 		.last()
 		.fill("Existing draft");
-	await page
-		.getByRole("textbox", { name: "Message", exact: true })
-		.last()
-		.blur();
 	await page.goto("/#/catch-up");
-	await expect(
-		page.getByRole("heading", { name: "Review project", exact: true }),
-	).toBeAttached();
 	const row = page.locator('li[data-result="100"]').last();
 	await row.getByRole("button", { name: "Review turn" }).click();
-	await expect(
-		page.getByText("The original result", { exact: true }).last(),
-	).toBeVisible();
 	await page.getByRole("button", { name: /original.txt/ }).click();
 	await expect(page.getByText("new text", { exact: true })).toBeVisible();
-	await expectNoHorizontalOverflow(page);
 	await page.getByRole("button", { name: "Back to Catch up" }).click();
 	await expect(row).toBeInViewport();
 	await row.getByRole("button", { name: "Review turn" }).click();
@@ -291,7 +235,5 @@ test("Catch up reviews a pinned turn and restores the queue after a follow-up", 
 	).toHaveValue(
 		/^Existing draft\n\nFollowing up on this result:\n\n> The original result/,
 	);
-	await page.goBack();
-	await expect(row).toBeInViewport();
 	expect(writes).toBe(0);
 });

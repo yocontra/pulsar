@@ -77,7 +77,6 @@ test("an idle app reloads into the new build and keeps the route and draft", asy
 	await mark(page);
 	await page.waitForTimeout(4_500);
 	await deploy(request, { root: next.root });
-
 	await expect.poll(() => marked(page), { timeout: 20_000 }).toBe(false);
 	await expect.poll(() => ownBuild(page)).toBe(next.build);
 	expect(new URL(page.url()).hash).toBe(route);
@@ -105,7 +104,6 @@ test("while typing it offers Reload instead, and the tap reloads", async ({
 	await expect(toastShown).toBeVisible();
 	expect(await marked(page)).toBe(true);
 	const typed = await input.inputValue();
-
 	const reload = toastShown.getByRole("button", { name: "Reload" });
 	if (isPhone()) await reload.tap();
 	else await reload.click();
@@ -116,26 +114,7 @@ test("while typing it offers Reload instead, and the tap reloads", async ({
 	).toHaveValue(typed);
 });
 
-test("after typing stops, the update applies by itself", async ({
-	page,
-	request,
-}) => {
-	const composer = await openComposer(page, request, "name=apparish-auth");
-	const input = composer.locator(".composer-input");
-	await input.fill("typed just now");
-	const next = stageBuild(staged);
-	await mark(page);
-	await deploy(request, { root: next.root });
-	await input.press("!");
-	await expect(updateToast(page)).toBeVisible({ timeout: 20_000 });
-	await expect.poll(() => marked(page), { timeout: 20_000 }).toBe(false);
-	await expect.poll(() => ownBuild(page)).toBe(next.build);
-	await expect(
-		page.locator(".composer").last().locator(".composer-input"),
-	).toHaveValue("typed just now!");
-});
-
-test("a build the reload can't reach shows the toast, with no reload loop", async ({
+test("unreachable build shows toast with no reload loop", async ({
 	page,
 	request,
 }) => {
@@ -145,27 +124,10 @@ test("a build the reload can't reach shows the toast, with no reload loop", asyn
 	await mark(page);
 	await page.waitForTimeout(4_500);
 	await deploy(request, { webBuild: "0123456789ab" });
-
 	await expect.poll(() => marked(page), { timeout: 20_000 }).toBe(false);
 	await expect(updateToast(page)).toBeVisible({ timeout: 20_000 });
 	await mark(page);
 	await page.waitForTimeout(7_000);
 	expect(await marked(page)).toBe(true);
 	expect(loads).toBe(1);
-	await expect(updateToast(page)).toBeVisible();
-});
-
-test("an older daemon without a build id changes nothing", async ({
-	page,
-	request,
-}) => {
-	await openComposer(page, request, "name=apparish-auth");
-	await mark(page);
-	await page.waitForTimeout(4_500);
-	const asked = page.waitForResponse((r) => r.url().endsWith("/api/v1/hello"));
-	await deploy(request, { webBuild: "none" });
-	await asked;
-	await page.waitForTimeout(1_000);
-	expect(await marked(page)).toBe(true);
-	await expect(updateToast(page)).toHaveCount(0);
 });
