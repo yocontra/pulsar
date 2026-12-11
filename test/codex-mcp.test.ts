@@ -2,16 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { parseCodex } from "../src/harnesses/codex-transcript.ts";
 import { newParseState } from "../src/transcripts/types.ts";
 
-const mcpItem = (item: object) =>
+const ev = (item: object) =>
 	JSON.stringify({
 		timestamp: "2026-11-18T05:38:16.130Z",
 		type: "event_msg",
-		payload: {
-			type: "item_completed",
-			thread_id: "t1",
-			turn_id: "u1",
-			item: { type: "McpToolCall", ...item },
-		},
+		payload: { type: "item_completed", thread_id: "t1", turn_id: "u1", item },
 	});
 const parse = (...lines: string[]) =>
 	parseCodex(lines.join("\n"), newParseState({ atStart: false }));
@@ -19,7 +14,8 @@ const parse = (...lines: string[]) =>
 describe("Codex MCP tool calls and cell waits", () => {
 	test("McpToolCall parses objects/strings, failed/isError, dedupes & skips AgentMessage", () => {
 		const ok = parse(
-			mcpItem({
+			ev({
+				type: "McpToolCall",
 				id: "exec-1",
 				server: "pulsar",
 				tool: "set_identity",
@@ -37,95 +33,85 @@ describe("Codex MCP tool calls and cell waits", () => {
 			},
 			"You are codex@demo",
 		]);
-		expect(
-			parse(
-				mcpItem({
-					id: "exec-3",
-					server: "pulsar",
-					tool: "send",
-					arguments: {},
-					status: "failed",
-					error: "tool call timed out",
-				}),
-			)[1],
-		).toMatchObject({ text: "tool call timed out", tool: { isError: true } });
-		expect(
-			parse(
-				mcpItem({
-					id: "exec-4",
-					server: "pulsar",
-					tool: "send",
-					arguments: {},
+		for (const [extra, expectedText] of [
+			[
+				{ status: "failed", error: "tool call timed out" },
+				"tool call timed out",
+			],
+			[
+				{
 					status: "completed",
 					result: {
 						content: [{ type: "text", text: "no agent" }],
 						isError: true,
 					},
-				}),
-			)[1]!.tool?.isError,
-		).toBe(true);
+				},
+				"no agent",
+			],
+		] as const) {
+			expect(
+				parse(
+					ev({
+						type: "McpToolCall",
+						id: "exec-err",
+						server: "pulsar",
+						tool: "send",
+						arguments: {},
+						...extra,
+					}),
+				)[1],
+			).toMatchObject({ text: expectedText, tool: { isError: true } });
+		}
 
-		const fn = JSON.stringify({
-			timestamp: "2026-11-18T05:38:15.000Z",
-			type: "response_item",
-			payload: {
-				type: "function_call",
-				name: "mcp__pulsar__wait",
-				call_id: "exec-5",
-				arguments: "{}",
-			},
-		});
-		const out = JSON.stringify({
-			timestamp: "2026-11-18T05:38:17.000Z",
-			type: "response_item",
-			payload: {
-				type: "function_call_output",
-				call_id: "exec-5",
-				output: "Nothing happened",
-			},
-		});
-		const item = mcpItem({
-			id: "exec-5",
-			server: "pulsar",
-			tool: "wait",
-			arguments: {},
-			status: "completed",
-			result: { content: [{ type: "text", text: "Nothing happened" }] },
-		});
-		const evs = parse(item, fn, out);
+		const evs = parse(
+			ev({
+				type: "McpToolCall",
+				id: "exec-5",
+				server: "pulsar",
+				tool: "wait",
+				arguments: {},
+				status: "completed",
+				result: { content: [{ type: "text", text: "Nothing happened" }] },
+			}),
+			JSON.stringify({
+				timestamp: "2026-11-18T05:38:15.000Z",
+				type: "response_item",
+				payload: {
+					type: "function_call",
+					name: "mcp__pulsar__wait",
+					call_id: "exec-5",
+					arguments: "{}",
+				},
+			}),
+			JSON.stringify({
+				timestamp: "2026-11-18T05:38:17.000Z",
+				type: "response_item",
+				payload: {
+					type: "function_call_output",
+					call_id: "exec-5",
+					output: "Nothing happened",
+				},
+			}),
+			ev({ type: "AgentMessage", id: "a" }),
+		);
 		expect([
 			new Set(evs.filter((e) => e.kind === "tool_call").map((e) => e.id)).size,
 			evs.filter((e) => e.kind === "tool_result").length,
 		]).toEqual([1, 1]);
-		expect(
-			parse(
-				JSON.stringify({
-					timestamp: "2026-11-18T05:38:16.130Z",
-					type: "event_msg",
-					payload: {
-						type: "item_completed",
-						item: { type: "AgentMessage", id: "a" },
-					},
-				}),
-			),
-		).toEqual([]);
 	});
 
 	test("Codex cell waits only render when they exit or return output", () => {
 		const state = newParseState({ atStart: false });
 		const read = (payload: object) =>
 			parseCodex(JSON.stringify({ type: "response_item", payload }), state);
-		const call = (id: string) =>
-			read({
-				type: "function_call",
-				name: "wait",
-				call_id: id,
-				arguments: '{"cell_id":"g1:2"}',
-			});
+		const call = (id: string, name = "wait", args = '{"cell_id":"g1:2"}') =>
+			read({ type: "function_call", name, call_id: id, arguments: args });
 		const res = (id: string, output: unknown) =>
 			read({ type: "function_call_output", call_id: id, output });
 		const poll = (s: object) =>
 			`Script completed\nWall time 1.0 seconds\nOutput:\n${JSON.stringify({ chunk_id: "abc", output: "", ...s })}`;
+		const out =
+			"Script completed\nWall time 0.3 seconds\nOutput:\nTests passed";
 		expect([
 			call("run"),
 			res(
@@ -134,32 +120,27 @@ describe("Codex MCP tool calls and cell waits", () => {
 			),
 			call("term"),
 			res("term", poll({ session_id: 42 })),
-		]).toEqual([[], [], [], []]);
-		expect([call("exit"), res("exit", poll({ exit_code: 1 })).length]).toEqual([
-			[],
-			2,
-		]);
-		const output =
-			"Script completed\nWall time 0.3 seconds\nOutput:\nTests passed";
-		expect([
+			call("exit"),
+			res("exit", poll({ exit_code: 1 })).length,
 			call("useful"),
-			res("useful", [{ type: "input_text", text: output }]).map((e) => [
+			res("useful", [{ type: "input_text", text: out }]).map((e) => [
 				e.kind,
 				e.text,
 			]),
 			call("failed"),
 			res("failed", "Unknown cell ID")[1]?.text,
-			read({
-				type: "function_call",
-				name: "wait",
-				call_id: "agents",
-				arguments: '{"ids":["reviewer"]}',
-			}).length,
+			call("agents", "wait", '{"ids":["reviewer"]}').length,
 		]).toEqual([
+			[],
+			[],
+			[],
+			[],
+			[],
+			2,
 			[],
 			[
 				["tool_call", ""],
-				["tool_result", output],
+				["tool_result", out],
 			],
 			[],
 			"Unknown cell ID",

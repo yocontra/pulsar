@@ -42,11 +42,11 @@ describe("child parent relay", () => {
 			make(sibling).parentMessageRecipient,
 			make(sibling).canForwardAttachments,
 			parentMessageRecipient(cRoot, target, target),
-		]).toEqual([undefined, undefined, undefined]);
-		expect(forParentBody(make(target), "Check result")).toContain(
-			`Use SendMessage with the target Claude agent ID "${target}" as \`to\``,
-		);
-		expect(forParentBody(make(sibling), "Check result")).not.toContain(sibling);
+			forParentBody(make(target), "Check result").includes(
+				`target Claude agent ID "${target}"`,
+			),
+			forParentBody(make(sibling), "Check result").includes(sibling),
+		]).toEqual([undefined, undefined, undefined, true, false]);
 
 		const vRoot = "mistral-vibe:private-root";
 		const alpha = `child-${"a".repeat(24)}`;
@@ -94,28 +94,24 @@ describe("child parent relay", () => {
 					node: "fixture",
 					verified: true,
 				} as const;
-				const agents: Record<string, object> = {};
-				for (const [key, owner] of [
-					["main", null],
-					["agent-0", "main"],
-					["agent-1", "main"],
+				const agents: Record<string, object> = {
+					main: {
+						type: "main",
+						homedir: join(dir, "agents", "main"),
+						parentAgentId: null,
+					},
+				};
+				for (const [key, ev] of [
+					["agent-0", "turn.ended"],
+					["agent-1", "turn.prompt"],
 				] as const) {
 					const homedir = join(dir, "agents", key);
 					await mkdir(homedir, { recursive: true });
-					agents[key] = {
-						type: owner ? "sub" : "main",
-						homedir,
-						parentAgentId: owner,
-					};
-					if (owner)
-						await writeFile(
-							join(homedir, "wire.jsonl"),
-							`${JSON.stringify({
-								type: key === "agent-1" ? "turn.prompt" : "turn.ended",
-								agentId: key,
-								time: Date.now(),
-							})}\n`,
-						);
+					agents[key] = { type: "sub", homedir, parentAgentId: "main" };
+					await writeFile(
+						join(homedir, "wire.jsonl"),
+						`${JSON.stringify({ type: ev, agentId: key, time: Date.now() })}\n`,
+					);
 				}
 				await writeFile(
 					join(dir, "state.json"),

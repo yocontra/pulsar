@@ -24,72 +24,48 @@ const {
 	discoverAll,
 	api,
 } = createFedHarness("diag-fed");
+const doctorState = new Map<string, { runs: number; fail: string | null }>();
 
-interface Node extends FedNode {
-	runs: number;
-	fail: string | null;
-}
-
-const doctorJson = (name: string) =>
-	JSON.stringify({
-		version: VERSION,
-		checks: [
-			{ group: "daemon", level: "ok", text: `daemon on ${name}`, fix: null },
-			{
-				group: "mesh",
-				level: "bad",
-				text: `service /Users/${name}/LaunchAgents/p.plist missing (token=tok-${name}-secret)`,
-				fix: "run `pulsar mesh on`",
-			},
-		],
-		facts: {
-			tailscale: {
-				state: "running",
-				version: "1.104.7",
-				dnsName: `${name}.example.ts.net`,
-				magicDns: true,
-			},
-			certDays: 60,
-			harnesses: [
-				{
-					id: "claude",
-					label: "Claude Code",
-					version: "2.1.0",
-					configured: true,
-				},
-			],
-		},
-	});
-
-async function startNode(name: string): Promise<Node> {
-	const state = { runs: 0, fail: null as string | null };
-	const n = await startFed(name, {
+async function startNode(name: string): Promise<FedNode> {
+	const s = { runs: 0, fail: null as string | null };
+	doctorState.set(name, s);
+	return startFed(name, {
 		service: () => ({
 			usage: { roots: () => ({}) as never, scan: false },
 			diagnostics: {
 				home: `/Users/${name}`,
 				now: () => clock,
 				doctor: async () => {
-					state.runs++;
-					return state.fail
-						? { stdout: "", error: state.fail }
-						: { stdout: `${doctorJson(name)}\n`, error: null };
+					s.runs++;
+					return s.fail
+						? { stdout: "", error: s.fail }
+						: {
+								stdout: `${JSON.stringify({
+									version: VERSION,
+									checks: [
+										{
+											group: "daemon",
+											level: "ok",
+											text: `daemon on ${name}`,
+											fix: null,
+										},
+										{
+											group: "mesh",
+											level: "bad",
+											text: `service /Users/${name}/LaunchAgents/p.plist missing (token=tok-${name}-secret)`,
+											fix: "run `pulsar mesh on`",
+										},
+									],
+								})}\n`,
+								error: null,
+							};
 				},
 			},
 		}),
 	});
-	return Object.defineProperties(n, {
-		runs: { get: () => state.runs },
-		fail: {
-			get: () => state.fail,
-			set: (v: string | null) => {
-				state.fail = v;
-			},
-		},
-	}) as Node;
 }
 
-let home: Node;
+let home: FedNode;
 beforeAll(async () => {
 	tailnet.add("phone");
 	home = await startNode("home");
@@ -113,7 +89,10 @@ describe("diagnostics across the pool", () => {
 			["viewer", true, true],
 			["home", false, true],
 		]);
-		expect([home.runs, list.body.newest]).toEqual([0, VERSION]);
+		expect([doctorState.get("home")!.runs, list.body.newest]).toEqual([
+			0,
+			VERSION,
+		]);
 
 		const r = await api<MachineDiagnostics>(
 			"viewer",
@@ -134,21 +113,22 @@ describe("diagnostics across the pool", () => {
 
 	test("refresh=1 cache/debounce, unknown machine, failed doctor redaction & bad query", async () => {
 		const path = `/diagnostics/${home.service.machineId}`;
+		const st = doctorState.get("home")!;
 		await api<MachineDiagnostics>("viewer", path);
-		const before = home.runs;
+		const before = st.runs;
 		await api<MachineDiagnostics>("viewer", `${path}?refresh=1`);
-		expect(home.runs).toBe(before);
+		expect(st.runs).toBe(before);
 		clock += 4000;
 		expect(
 			(await api<MachineDiagnostics>("viewer", `${path}?refresh=1`)).status,
 		).toBe(200);
-		expect(home.runs).toBe(before + 1);
+		expect(st.runs).toBe(before + 1);
 		expect((await api("viewer", "/diagnostics/no-such-machine")).status).toBe(
 			404,
 		);
 		expect((await api("viewer", `${path}?refresh=yes`)).status).toBe(400);
 
-		home.fail =
+		st.fail =
 			"Error: EACCES /Users/home/.config/pulsar/settings.json (auth token=tok-home-leak)";
 		clock += 4000;
 		try {
@@ -158,7 +138,7 @@ describe("diagnostics across the pool", () => {
 				"doctor did not answer: Error: EACCES ~/.config/pulsar/settings.json (auth token=[redacted])",
 			]);
 		} finally {
-			home.fail = null;
+			st.fail = null;
 			clock += 20_000;
 		}
 	});

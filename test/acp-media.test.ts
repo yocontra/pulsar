@@ -58,6 +58,9 @@ test("ACP image storage checks type, scope, byte limits & integrity after reopen
 			}),
 		]).toEqual([ref, null]);
 		const files = acpImageDirectory(transcript);
+		const path = join(files, ref.digest);
+		const other = join(dir, "other-file");
+		writeFileSync(other, pngBytes);
 		expect([
 			readdirSync(files),
 			await readAcpMedia(transcript, ref),
@@ -66,9 +69,6 @@ test("ACP image storage checks type, scope, byte limits & integrity after reopen
 			await readAcpMedia(transcript, { ...ref, digest: "../../other" }),
 			await readAcpMedia(transcript, { ...ref, bytes: pngBytes.length + 1 }),
 		]).toEqual([[ref.digest], pngBytes, null, null, null, null]);
-		const path = join(files, ref.digest);
-		const other = join(dir, "other-file");
-		writeFileSync(other, pngBytes);
 		rmSync(path);
 		symlinkSync(other, path);
 		expect(await readAcpMedia(transcript, ref)).toBeNull();
@@ -152,10 +152,9 @@ test("embedded PDFs & inline media validate MIME, bytes, ownership & names", () 
 			uri: `data:image/png;base64,${PNG_BASE64}`,
 			name: "fixture.png",
 		} as const;
-		const imgRef = imgWriter.save(link)!;
 		expect([
 			acpContentText(link),
-			await readAcpMedia(join(dir, "raster.jsonl"), imgRef),
+			await readAcpMedia(join(dir, "raster.jsonl"), imgWriter.save(link)!),
 			imgWriter.save({
 				...link,
 				uri: `data:image/svg+xml;base64,${PNG_BASE64}`,

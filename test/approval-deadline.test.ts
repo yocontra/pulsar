@@ -5,7 +5,6 @@ import {
 	type ApprovalRequest,
 	approvalDeadlineMs,
 } from "../src/service/approvals.ts";
-import type { Caller } from "../src/service/caller.ts";
 import type { PulsarService } from "../src/service/index.ts";
 import { createServiceRig } from "./http-harness.ts";
 
@@ -39,27 +38,28 @@ const BASH: ApprovalRequest = {
 	sessionId: "sess-1",
 	promptId: "turn-1",
 	tool: "Bash",
-	input: { command: "git init -q", description: "init" },
+	input: { command: "git init -q" },
 	suggestions: [],
 	cwd: "/repo",
 	transcriptPath: null,
 };
 const TERMINAL = {
 	reason: "terminal" as const,
-	detail: "Waiting in the terminal: permission prompt",
+	detail: "Waiting in the terminal",
 };
 
 function ask(service: PulsarService, agentId: string, req: ApprovalRequest) {
 	const ac = new AbortController();
-	const caller: Caller = {
-		principal: { kind: "agent", agentId },
-		closed: ac.signal,
-		emit() {},
-	};
-	const decision = service.approvals.request(caller, req);
-	const ap = service.approvals.pendingFor(agentId).at(-1)!;
+	const decision = service.approvals.request(
+		{ principal: { kind: "agent", agentId }, closed: ac.signal, emit() {} },
+		req,
+	);
 	cleanups.push(() => ac.abort());
-	return { decision, ap, close: () => ac.abort() };
+	return {
+		decision,
+		ap: service.approvals.pendingFor(agentId).at(-1)!,
+		close: () => ac.abort(),
+	};
 }
 
 describe("approval deadline follows hook timeout and tracks terminal fallback", () => {
