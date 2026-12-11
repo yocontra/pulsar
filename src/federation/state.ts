@@ -34,30 +34,23 @@ import {
 import { cleanCounts } from "./subagents.ts";
 import type { TailnetNode } from "./tailnet.ts";
 
-/** One linked pulsar node, as this node knows it. */
 export interface Peer {
 	machineId: string;
 	name: string;
 	node: TailnetNode;
 	hello: FedHello | null;
-	/** The protocol version both speak; null when they share none. */
 	version: number | null;
 	link: Exclude<Link, "local">;
-	/** When `link` last changed (ms). */
 	linkSince: number;
-	/** Last successful exchange in either direction (ms). */
 	lastHeard: number;
 	failures: number;
 	probedAt: number;
-	/** The copy of its agents this node holds: from which boot, up to which seq. */
 	bootId: string | null;
 	seq: number;
 	fed: Map<string, FedAgent>;
 	agents: Map<string, Agent>;
 	digest: Digest | null;
-	/** The open `/fed/v1/stream`, if any. */
 	stream: AbortController | null;
-	/** Last snapshot or delta (ms); an idle stream closes. */
 	lastDelta: number;
 	nextHeartbeat: number;
 	beating: boolean;
@@ -75,22 +68,58 @@ const WAKES = new Set<Wake>([
 	"queued",
 ]);
 
-/** A peer string, cleaned (no control characters); never used for an approval's tool input. */
-function text(v: unknown, max: number): string | null {
-	return typeof v === "string" ? clean(v, max) : null;
-}
+/** Peer string cleaned of control chars; never used for approval tool input. */
+const text = (v: unknown, max: number): string | null =>
+	typeof v === "string" ? clean(v, max) : null;
 
-/** Agent records one peer may hold here. */
+const cleanToken = (v: unknown): string | undefined =>
+	typeof v === "string" && v.length <= 1024 && !/[\p{Cc}]/u.test(v)
+		? v
+		: undefined;
+
 const MAX_AGENTS_PER_PEER = 5000;
-
-/** Names pulsar keeps for humans; a peer's agent never shows as one. */
 const RESERVED_NAMES = new Set(["operator", "user", "human", "system"]);
 
-/**
- * A peer's agent record, checked: a malformed one is dropped. The peer is a
- * node of the pool owner, but its records still never carry a `/` in an id
- * (a pool address) or a `needs:` tag (projected from `needsYou`).
- */
+const REQ_BOOL_CAPS = [
+	"status",
+	"stop",
+	"inbox",
+	"wake",
+	"transcript",
+	"subagents",
+] as const;
+
+const OPT_BOOL_CAPS = [
+	"childWake",
+	"steer",
+	"usage",
+	"attachments",
+	"questions",
+	"approvals",
+	"skills",
+	"commands",
+	"modes",
+	"resume",
+] as const;
+
+function cleanCapabilities(raw: unknown): FedAgent["capabilities"] {
+	const caps = raw as Record<string, unknown> | null;
+	if (!caps || (caps.surface !== "managed-acp" && caps.surface !== "attached"))
+		return undefined;
+	const out: Record<string, unknown> = {
+		surface: caps.surface,
+		...(typeof caps.host === "string" && { host: caps.host.slice(0, 64) }),
+		...(typeof caps.controlsRevision === "string" &&
+			/^[a-f0-9]{16}$/.test(caps.controlsRevision) && {
+				controlsRevision: caps.controlsRevision,
+			}),
+	};
+	for (const k of REQ_BOOL_CAPS) out[k] = caps[k] === true;
+	for (const k of OPT_BOOL_CAPS)
+		if (typeof caps[k] === "boolean") out[k] = caps[k];
+	return out as unknown as FedAgent["capabilities"];
+}
+
 export function cleanFedAgent(raw: unknown): FedAgent | null {
 	if (!raw || typeof raw !== "object") return null;
 	const a = raw as Record<string, unknown>;
@@ -105,9 +134,6 @@ export function cleanFedAgent(raw: unknown): FedAgent | null {
 			!(id.startsWith(`${harness}:`) && isLocalSubagentId(id)))
 	)
 		return null;
-	const status = STATUSES.has(a.status as AgentStatus)
-		? (a.status as AgentStatus)
-		: "unknown";
 	const needs = a.needsYou as Record<string, unknown> | null;
 	const needsYou: NeedsYou | null =
 		needs && typeof needs === "object"
@@ -127,46 +153,8 @@ export function cleanFedAgent(raw: unknown): FedAgent | null {
 		a.catchUpConversation,
 		harness,
 	);
-	const caps = a.capabilities as Record<string, unknown> | null;
-	const capabilities =
-		caps && (caps.surface === "managed-acp" || caps.surface === "attached")
-			? {
-					surface: caps.surface as "managed-acp" | "attached",
-					...(typeof caps.host === "string"
-						? { host: caps.host.slice(0, 64) }
-						: {}),
-					status: caps.status === true,
-					stop: caps.stop === true,
-					...(typeof caps.childWake === "boolean" && {
-						childWake: caps.childWake,
-					}),
-					...(typeof caps.controlsRevision === "string" &&
-						/^[a-f0-9]{16}$/.test(caps.controlsRevision) && {
-							controlsRevision: caps.controlsRevision,
-						}),
-					inbox: caps.inbox === true,
-					wake: caps.wake === true,
-					...(typeof caps.steer === "boolean" ? { steer: caps.steer } : {}),
-					transcript: caps.transcript === true,
-					subagents: caps.subagents === true,
-					...(typeof caps.usage === "boolean" ? { usage: caps.usage } : {}),
-					...(typeof caps.attachments === "boolean"
-						? { attachments: caps.attachments }
-						: {}),
-					...(typeof caps.questions === "boolean"
-						? { questions: caps.questions }
-						: {}),
-					...(typeof caps.approvals === "boolean"
-						? { approvals: caps.approvals }
-						: {}),
-					...(typeof caps.skills === "boolean" ? { skills: caps.skills } : {}),
-					...(typeof caps.commands === "boolean"
-						? { commands: caps.commands }
-						: {}),
-					...(typeof caps.modes === "boolean" ? { modes: caps.modes } : {}),
-					...(typeof caps.resume === "boolean" ? { resume: caps.resume } : {}),
-				}
-			: undefined;
+	const capabilities = cleanCapabilities(a.capabilities);
+	const counts = cleanCounts(a.subagents);
 	return {
 		id,
 		name,
@@ -179,7 +167,7 @@ export function cleanFedAgent(raw: unknown): FedAgent | null {
 			}),
 		project: text(a.project, 200),
 		branch: text(a.branch, 300),
-		...(repoUrl ? { repoUrl } : {}),
+		...(repoUrl && { repoUrl }),
 		machine: text(a.machine, 100) ?? undefined,
 		tags: Array.isArray(a.tags)
 			? a.tags
@@ -188,28 +176,28 @@ export function cleanFedAgent(raw: unknown): FedAgent | null {
 					.slice(0, 100)
 					.map((t) => t.slice(0, 200))
 			: [],
-		status,
+		status: STATUSES.has(a.status as AgentStatus)
+			? (a.status as AgentStatus)
+			: "unknown",
 		model: text(a.model, 120),
-		...(title ? { conversationTitle: title } : {}),
+		...(title && { conversationTitle: title }),
 		activity: text(a.activity, 500),
 		inbound: INBOUND.has(a.inbound as InboundPolicy)
 			? (a.inbound as InboundPolicy)
 			: "accept",
 		registered: a.registered === true,
 		reach: a.reach === "push" ? "push" : "pull",
-		...(a.sessionFrom === "folder" ? { sessionFrom: "folder" as const } : {}),
+		...(a.sessionFrom === "folder" && { sessionFrom: "folder" as const }),
 		lastSeen: Number(a.lastSeen) || 0,
 		createdAt: Number(a.createdAt) || 0,
-		...(Number(a.statusSince) > 0
-			? { statusSince: Number(a.statusSince) }
-			: {}),
+		...(Number(a.statusSince) > 0 && { statusSince: Number(a.statusSince) }),
 		needsYou,
-		...(capabilities ? { capabilities } : {}),
+		...(capabilities && { capabilities }),
 		wake: WAKES.has(a.wake as Wake) ? (a.wake as Wake) : "inbox-only",
 		hasTranscript: a.hasTranscript === true,
 		canStop: a.canStop === true,
-		...subagentCounts(a.subagents),
-		...(children.length ? { childStatuses: children } : {}),
+		...(counts && { subagents: counts }),
+		...(children.length > 0 && { childStatuses: children }),
 		approvals: Array.isArray(a.approvals)
 			? a.approvals
 					.slice(0, 50)
@@ -243,7 +231,7 @@ function childStatuses(raw: unknown): ChildStatus[] {
 				...(OMP_CHILD_KEY.test(key) &&
 					typeof item.ompRootId === "string" &&
 					ompRootId(item.ompRootId) && { ompRootId: item.ompRootId }),
-				...(item.needsYou === true ? { needsYou: true } : {}),
+				...(item.needsYou === true && { needsYou: true }),
 			});
 	}
 	return [...result.values()];
@@ -260,7 +248,6 @@ function archiveConversation(
 		: undefined;
 }
 
-/** A shared last turn, checked; dropped when malformed. */
 function turnOf(raw: unknown, harness: string): { turn?: FedAgent["turn"] } {
 	const t = raw as Record<string, unknown> | null;
 	if (!t || typeof t !== "object") return {};
@@ -278,37 +265,27 @@ function turnOf(raw: unknown, harness: string): { turn?: FedAgent["turn"] } {
 	};
 }
 
-/** A peer's turn summary: bounded, and redacted again here. */
 function summaryOf(raw: unknown): TurnSummary | null {
 	const s = raw as Record<string, unknown> | null;
 	if (!s || typeof s !== "object") return null;
 	const out: TurnSummary = {};
-	const text = (v: unknown) =>
+	const clipText = (v: unknown) =>
 		typeof v === "string"
 			? clip(cleanText(v.slice(0, 4 * SUMMARY_MAX)), SUMMARY_MAX)
 			: "";
+	const event = cleanToken(s.event);
+	if (event) out.event = event;
+	const turnId = cleanToken(s.turnId);
+	if (turnId) out.turnId = turnId;
 	if (
-		typeof s.event === "string" &&
-		s.event.length <= 1024 &&
-		!/[\p{Cc}]/u.test(s.event)
+		typeof s.resultAt === "number" &&
+		Number.isSafeInteger(s.resultAt) &&
+		s.resultAt >= 0
 	)
-		out.event = s.event;
-	if (
-		typeof s.turnId === "string" &&
-		s.turnId.length <= 1024 &&
-		!/[\p{Cc}]/u.test(s.turnId)
-	)
-		out.turnId = s.turnId;
-	const resultAt = s.resultAt;
-	if (
-		typeof resultAt === "number" &&
-		Number.isSafeInteger(resultAt) &&
-		resultAt >= 0
-	)
-		out.resultAt = resultAt;
-	const said = text(s.text);
+		out.resultAt = s.resultAt;
+	const said = clipText(s.text);
 	if (said) out.text = said;
-	const error = text(s.error);
+	const error = clipText(s.error);
 	if (error) out.error = error;
 	const startedAt = Number(s.startedAt);
 	if (Number.isFinite(startedAt) && startedAt > 0) out.startedAt = startedAt;
@@ -318,7 +295,6 @@ function summaryOf(raw: unknown): TurnSummary | null {
 	return Object.keys(out).length ? out : null;
 }
 
-/** A remote turn older than this when it first arrives is not announced (a long-offline peer). */
 const TURN_FRESH_MS = 10 * 60_000;
 
 const APPROVAL_STATES = new Set<ApprovalState>([
@@ -331,7 +307,6 @@ const APPROVAL_STATES = new Set<ApprovalState>([
 	"expired",
 ]);
 
-/** A shared prompt, checked; dropped when malformed. Its agent is the record's. */
 function cleanApproval(raw: unknown, agentId: string): Approval | null {
 	if (!raw || typeof raw !== "object") return null;
 	const x = raw as Record<string, unknown>;
@@ -354,7 +329,6 @@ function cleanApproval(raw: unknown, agentId: string): Approval | null {
 		? (x.kind as InteractionKind)
 		: "permission";
 	const prompt = kind === "permission" ? null : cleanPrompt(x.prompt);
-	// An interaction whose prompt can't be read can't be answered: drop it.
 	if (kind !== "permission" && (!prompt || prompt.kind !== kind)) return null;
 	let answer: InteractionAnswer | null = null;
 	if (prompt && x.answer)
@@ -364,9 +338,9 @@ function cleanApproval(raw: unknown, agentId: string): Approval | null {
 	return {
 		requestId,
 		kind,
-		...(x.readOnly === true ? { readOnly: true as const } : {}),
-		...(prompt ? { prompt } : {}),
-		...(answer ? { answer } : {}),
+		...(x.readOnly === true && { readOnly: true as const }),
+		...(prompt && { prompt }),
+		...(answer && { answer }),
 		agentId,
 		machine: text(x.machine, 100) ?? "",
 		tool,
@@ -380,9 +354,7 @@ function cleanApproval(raw: unknown, agentId: string): Approval | null {
 		sessionRules: Array.isArray(x.sessionRules)
 			? x.sessionRules.map(String).slice(0, 50)
 			: null,
-		...(typeof x.outcome === "string"
-			? { outcome: x.outcome.slice(0, 300) }
-			: {}),
+		...(typeof x.outcome === "string" && { outcome: x.outcome.slice(0, 300) }),
 	};
 }
 
@@ -395,15 +367,14 @@ function toAgent(peer: Peer, f: FedAgent): Agent {
 		}),
 		name: RESERVED_NAMES.has(f.name.toLowerCase()) ? `${f.name}-agent` : f.name,
 		harness: f.harness,
-		...(f.capabilities ? { capabilities: f.capabilities } : {}),
+		...(f.capabilities && { capabilities: f.capabilities }),
 		sessionId: null,
 		pid: null,
 		cwd: null,
 		project: f.project,
 		branch: f.branch,
-		...(f.repoUrl ? { repoUrl: f.repoUrl } : {}),
-		// Always the peer's own name: a peer can't pose as another machine.
-		machine: peer.name,
+		...(f.repoUrl && { repoUrl: f.repoUrl }),
+		machine: peer.name, // Never trust a peer's claimed machine name.
 		tags: [
 			...f.tags.filter((t) => !t.startsWith("machine:")),
 			`machine:${peer.name}`,
@@ -422,7 +393,7 @@ function toAgent(peer: Peer, f: FedAgent): Agent {
 			...(f.catchUpConversation && {
 				catchUpConversation: f.catchUpConversation,
 			}),
-			...(f.conversationTitle ? { acpTitle: f.conversationTitle } : {}),
+			...(f.conversationTitle && { acpTitle: f.conversationTitle }),
 		},
 	};
 }
@@ -434,31 +405,20 @@ function ago(ms: number): string {
 	return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
 }
 
-/**
- * Every peer and its agents, in memory. `version` bumps on any change, so
- * the registry's name cache and the app's live views know to recompute.
- */
+/** Live peer & remote-agent registry cache; `version()` bumps on every change. */
 export class PoolState {
 	readonly peers = new Map<string, Peer>();
-	/** Tailnet node id → machine id. */
 	readonly byNode = new Map<string, string>();
 	private v = 0;
 	private flat: { v: number; list: Agent[] } | null = null;
 	private addresses = new Map<string, FedAgent>();
 	onChange: (machineId: string | null) => void = () => {};
-	/** The home node removed a parent or reported it gone. */
 	onParentGone: (agent: Agent) => void = () => {};
 	onChildStatus: (child: Agent) => void = () => {};
 	onIdle: (address: string) => void = () => {};
-	/** A remote prompt appeared or changed (pool-address ids): SSE and push follow. */
 	onApproval: (approval: Approval) => void = () => {};
-	/**
-	 * A remote agent's turn ended (its home node's newer `turn`): never for
-	 * an agent this node had not seen before, nor for a stale record.
-	 */
 	onTurn: (address: string, turn: NonNullable<FedAgent["turn"]>) => void =
 		() => {};
-	/** Pool-address prompt id → its agent's pool address. */
 	private approvalAgent = new Map<string, string>();
 
 	version() {
@@ -470,7 +430,6 @@ export class PoolState {
 		this.onChange(machineId);
 	}
 
-	/** Adds or refreshes a peer from its hello; a node that came back under a new id replaces the old one. */
 	upsert(node: TailnetNode, hello: FedHello, version: number | null): Peer {
 		const oldId = this.byNode.get(node.nodeId);
 		if (oldId && oldId !== hello.machineId) this.remove(oldId);
@@ -503,7 +462,6 @@ export class PoolState {
 		}
 		if (peer.node.nodeId !== node.nodeId) this.byNode.delete(peer.node.nodeId);
 		peer.node = node;
-		// A new Pulsar version is a pool change too (Diagnostics checks again).
 		const upgraded =
 			!!peer.hello && peer.hello.pulsarVersion !== hello.pulsarVersion;
 		peer.hello = hello;
@@ -518,7 +476,6 @@ export class PoolState {
 		return peer;
 	}
 
-	/** A peer remembered from an earlier run, known only by name until discovery finds it. */
 	remember(p: {
 		machineId: string;
 		name: string;
@@ -536,7 +493,7 @@ export class PoolState {
 				login: null,
 				tags: [],
 				online: false,
-				...(p.port ? { port: p.port } : {}),
+				...(p.port && { port: p.port }),
 			},
 			{
 				fedProtocol: [0, 0],
@@ -563,7 +520,6 @@ export class PoolState {
 		this.clearAgents(peer);
 	}
 
-	/** Evict cached records without treating a lost link as a session ending. */
 	clearAgents(peer: Peer) {
 		for (const f of peer.fed.values()) {
 			this.addresses.delete(`${peer.machineId}/${f.id}`);
@@ -574,7 +530,6 @@ export class PoolState {
 		this.bump(peer.machineId);
 	}
 
-	/** Drops the routes of `f`'s prompts that `now` no longer has (all of them without `now`). */
 	private forgetApprovals(machineId: string, f?: FedAgent, now?: FedAgent) {
 		if (!f?.approvals?.length) return;
 		const still = new Set((now?.approvals ?? []).map((x) => x.requestId));
@@ -592,13 +547,10 @@ export class PoolState {
 		return true;
 	}
 
-	/** Replaces a peer's agents with a snapshot. */
 	snapshot(peer: Peer, bootId: string, seq: number, agents: unknown[]) {
 		if (bootId === peer.bootId && seq < peer.seq) return;
 		for (const id of peer.agents.keys())
 			this.addresses.delete(`${peer.machineId}/${id}`);
-		// Compared against the copy held before: prompts still pending don't
-		// push again, and busy→idle inside a snapshot still wakes waiters.
 		const before = peer.fed;
 		peer.fed = new Map();
 		peer.agents.clear();
@@ -609,7 +561,6 @@ export class PoolState {
 		this.bump(peer.machineId);
 	}
 
-	/** Applies one delta; false when it does not follow the copy held (a gap). */
 	delta(
 		peer: Peer,
 		bootId: string,
@@ -799,21 +750,17 @@ export class PoolState {
 			agents: [...peer.agents.keys()].filter((id) => !isLocalSubagentId(id))
 				.length,
 		};
-		if (peer.link === "asleep")
-			return {
-				...base,
-				reason: peer.lastHeard
+		const reason =
+			peer.link === "asleep"
+				? peer.lastHeard
 					? `asleep ${ago(now - peer.lastHeard)}`
-					: "asleep",
-			};
-		if (peer.link === "daemon-down")
-			return { ...base, reason: `Pulsar on ${peer.name} is not answering` };
-		if (peer.link === "upgrade")
-			return {
-				...base,
-				reason: upgradeReason(peer, this.selfName, this.selfProtocol),
-			};
-		return base;
+					: "asleep"
+				: peer.link === "daemon-down"
+					? `Pulsar on ${peer.name} is not answering`
+					: peer.link === "upgrade"
+						? upgradeReason(peer, this.selfName, this.selfProtocol)
+						: undefined;
+		return reason ? { ...base, reason } : base;
 	}
 
 	/** This node's name, for "upgrade pulsar on <this machine>". */
@@ -825,16 +772,10 @@ export class PoolState {
 export function upgradeReason(
 	peer: Peer,
 	selfName: string,
-	ours?: [number, number],
+	ours: [number, number] = [1, 1],
 ) {
 	const theirs = peer.hello?.fedProtocol;
-	const mine = ours ?? [1, 1];
-	if (theirs && theirs[0] > mine[1]) return `upgrade Pulsar on ${selfName}`;
-	return `upgrade Pulsar on ${peer.name}`;
-}
-
-/** `FedAgent.subagents` from a peer: only well-formed counts above zero. */
-function subagentCounts(v: unknown) {
-	const c = cleanCounts(v);
-	return c ? { subagents: c } : {};
+	return theirs && theirs[0] > ours[1]
+		? `upgrade Pulsar on ${selfName}`
+		: `upgrade Pulsar on ${peer.name}`;
 }

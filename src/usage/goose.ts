@@ -3,6 +3,14 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { openReadOnlyDb } from "../sqlite.ts";
 import type { Store } from "../store.ts";
+import {
+	count,
+	type Json,
+	prepareUpsertUsageHourly,
+	runUpsertUsageHourly,
+	validModel,
+	withTransaction,
+} from "./shared.ts";
 
 export function gooseUsagePath() {
 	const configured = process.env.GOOSE_PATH_ROOT;
@@ -19,12 +27,7 @@ export function gooseUsagePath() {
 const HOUR = 3_600_000;
 const WINDOW_BATCH = 1024;
 
-type Row = Record<string, unknown>;
-
-const count = (x: unknown) =>
-	typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : null;
-
-function response(row: Row) {
+function response(row: Json) {
 	const { model, session_id: session, working_dir: cwd } = row;
 	const id = count(row.id);
 	const at = count(row.created_timestamp);
@@ -42,10 +45,7 @@ function response(row: Row) {
 		input + output !== total ||
 		(read === null && row.cache_read_tokens != null) ||
 		(write === null && row.cache_write_tokens != null) ||
-		typeof model !== "string" ||
-		!model ||
-		model.length > 200 ||
-		/\p{Cc}/u.test(model) ||
+		!validModel(model) ||
 		typeof session !== "string" ||
 		!/^[a-zA-Z0-9_-]{1,190}$/.test(session)
 	)
@@ -99,57 +99,40 @@ export async function scanGooseUsage(
 			WHERE u.id>? AND u.id<=? AND u.created_timestamp>=?
 				AND u.cost_source IS NOT 'carried_forward'
 			ORDER BY u.id LIMIT ${WINDOW_BATCH}`);
-		const { db } = store;
 		if (replaced) {
 			// Goose can reuse a session ID in a different database. Rebuild
 			// the configured source instead of mixing unrelated sessions.
-			db.exec("BEGIN IMMEDIATE");
-			try {
+			withTransaction(store, (db) => {
 				db.exec("DELETE FROM usage_hourly WHERE harness='goose'");
 				store.metaSet(cursorKey, `${identity}0`);
-				db.exec("COMMIT");
-			} catch (error) {
-				db.exec("ROLLBACK");
-				throw error;
-			}
+			});
 			stored++;
 		}
-		const add = db.prepare(`INSERT INTO usage_hourly
-			(hour,harness,model,project,session,input,input_unspecified,cache_read,cache_write_unspecified,output,records)
-			VALUES (?,'goose',?,?,?,?,?,?,?,?,1)
-			ON CONFLICT (hour,harness,model,project,session) DO UPDATE SET
-			input=input+excluded.input,input_unspecified=input_unspecified+excluded.input_unspecified,
-			cache_read=cache_read+excluded.cache_read,
-			cache_write_unspecified=cache_write_unspecified+excluded.cache_write_unspecified,
-			output=output+excluded.output,records=records+1`);
+		const add = prepareUpsertUsageHourly(store.db);
 		while (cursor < max) {
 			const rows = batch.all(cursor, max, Math.floor(since / 1000));
 			cursor = rows.length === WINDOW_BATCH ? Number(rows.at(-1)?.id) : max;
-			db.exec("BEGIN IMMEDIATE");
-			try {
+			withTransaction(store, () => {
 				for (const raw of rows) {
 					const r = response(raw);
 					if (!r || r.at < since) continue;
-
-					add.run(
-						Math.floor(r.at / HOUR) * HOUR,
-						r.model,
-						r.cwd,
-						r.session,
-						r.input,
-						r.inputUnspecified,
-						r.read,
-						r.write,
-						r.output,
-					);
+					runUpsertUsageHourly(add, {
+						hour: Math.floor(r.at / HOUR) * HOUR,
+						harness: "goose",
+						model: r.model,
+						project: r.cwd,
+						session: r.session,
+						input: r.input,
+						inputUnspecified: r.inputUnspecified,
+						cacheRead: r.read,
+						cacheWriteUnspecified: r.write,
+						output: r.output,
+						records: 1,
+					});
 					stored++;
 				}
 				store.metaSet(cursorKey, identity + String(cursor));
-				db.exec("COMMIT");
-			} catch (error) {
-				db.exec("ROLLBACK");
-				throw error;
-			}
+			});
 			if (cursor < max)
 				await new Promise<void>((resolve) => setImmediate(resolve));
 		}

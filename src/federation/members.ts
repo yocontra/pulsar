@@ -5,23 +5,7 @@ import type { TailnetNode } from "./tailnet.ts";
 
 const OWNER_KEY = "pool_owner";
 
-/**
- * Who may be in the pool, held by the daemon (the store, cached in memory).
- *
- * - Untagged nodes of the pool owner's login join on their own, unless denied.
- * - Other nodes (tagged servers) join only when allowed.
- * - Entries match a node by its Tailscale stable id, never by its name (a
- *   node can rename itself; a freed name can go to another node). An allow
- *   entry also remembers the login the node had and must still have.
- *
- * Changes come only through the daemon (`pulsar mesh allow|deny|forget|owner`, confirmed at the
- * terminal like passkey enrollment); nothing is re-read from disk per
- * request.
- */
-/**
- * The pool owner: the same login, and the same user id when both are known
- * (logins are unique on tailscale.com, not always on Headscale).
- */
+/** Tailnet pool admission list (daemon-owned, stored in SQLite, mirrored read-only for diagnostics). */
 export function isOwner(
 	who: { login?: string | null; userId?: string | null },
 	owner: string,
@@ -35,8 +19,8 @@ export class PoolMembers {
 	private readonly store: Store | null;
 	private rows: PoolMemberRow[];
 	private ownerLogin: string | null;
-	/** Where a read-only copy for `pulsar doctor` is written (names only). */
 	private readonly mirror: string | null;
+	private mirrorWrite: Promise<void> = Promise.resolve();
 
 	constructor(store: Store | null, mirror: string | null = null) {
 		this.store = store;
@@ -45,7 +29,6 @@ export class PoolMembers {
 		this.ownerLogin = store?.metaGet(OWNER_KEY) ?? null;
 	}
 
-	/** The owner set on a tagged node (`pulsar mesh owner`); null on a user's node. */
 	get owner(): string | null {
 		return this.ownerLogin;
 	}
@@ -90,12 +73,7 @@ export class PoolMembers {
 		return this.entry(nodeId)?.verdict === "deny";
 	}
 
-	/**
-	 * A tailnet node may be in the pool (discovery). With `ownerId` (the
-	 * owner's user id, known on the owner's own nodes) the node's user id
-	 * must match too: on a self-hosted control server two users can share a
-	 * login name.
-	 */
+	/** Discovery admission; with `ownerId` also verifies `userId` to prevent login collisions. */
 	admits(
 		node: Pick<TailnetNode, "nodeId" | "login" | "tags"> & {
 			userId?: string | null;
@@ -109,7 +87,7 @@ export class PoolMembers {
 		return owned || this.allowed(node.nodeId, node.login);
 	}
 
-	/** A connection's `whois` identity may use `/fed` at all. */
+	/** Connection-level `/fed` admission from tailnet `whois`. */
 	admitsCaller(
 		who: Identity,
 		owner: string,
@@ -119,7 +97,6 @@ export class PoolMembers {
 		return isOwner(who, owner, ownerId) || this.allowed(who.nodeId, who.login);
 	}
 
-	/** A display copy (`pool.json`): names only; the daemon never reads it back. */
 	private writeMirror() {
 		const mirror = this.mirror;
 		if (!mirror) return;
@@ -135,15 +112,11 @@ export class PoolMembers {
 			null,
 			"\t",
 		)}\n`;
-		// In order, in the background: a display copy never holds up the pool.
 		this.mirrorWrite = this.mirrorWrite
 			.then(() => writeFile(mirror, text, { mode: 0o600 }))
 			.catch(() => {});
 	}
 
-	private mirrorWrite: Promise<void> = Promise.resolve();
-
-	/** Resolves once the display copy written so far is on disk. */
 	flushMirror(): Promise<void> {
 		return this.mirrorWrite;
 	}

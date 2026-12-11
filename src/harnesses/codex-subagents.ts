@@ -3,6 +3,7 @@ import type { Agent } from "../types.ts";
 import { codexControlReady, codexRpc } from "./codex-rpc.ts";
 import { codexTaskAddress } from "./codex-spawn.ts";
 import { SUBAGENT_KEY, subagentMs, subagentText } from "./omp-subagents.ts";
+import { subagentRow } from "./shared.ts";
 import type { FoundSubagent } from "./types.ts";
 
 interface CodexThread {
@@ -98,38 +99,41 @@ export async function listCodexSubagents(
 			spawn?.parent_thread_id === parent
 				? codexTaskAddress(spawn?.agent_path)
 				: undefined;
-		out.push({
-			key: t.id,
-			...(address && { codexTaskAddress: address }),
-			name:
-				subagentText(t.agentNickname, 80) ??
-				subagentText(t.name, 80) ??
-				subagentText(t.preview, 80) ??
-				"Subagent",
-			kind: "thread",
-			agentType: subagentText(t.agentRole, 80),
-			description: subagentText(t.preview, 300),
-			state,
-			waitStatus:
-				agent.status === "gone"
-					? "gone"
-					: status === "active"
-						? "busy"
-						: status === "idle"
-							? "idle"
-							: "unknown",
-			startedAt: subagentMs(t.createdAt),
-			updatedAt,
-			finishedAt: state === "done" ? updatedAt : null,
-			callId: null,
-			parentKey:
-				parent && parent !== agent.sessionId && ids.has(parent) ? parent : null,
-			sessionId: t.id,
-			...(typeof t.cwd === "string" && isAbsolute(t.cwd) && { cwd: t.cwd }),
-			...(state !== "done" &&
-				t.canAcceptDirectInput === true && { direct: true }),
-			file: typeof t.path === "string" && t.path ? t.path : null,
-		});
+		out.push(
+			subagentRow({
+				key: t.id,
+				...(address && { codexTaskAddress: address }),
+				name:
+					subagentText(t.agentNickname, 80) ??
+					subagentText(t.name, 80) ??
+					subagentText(t.preview, 80) ??
+					"Subagent",
+				kind: "thread",
+				agentType: subagentText(t.agentRole, 80),
+				description: subagentText(t.preview, 300),
+				state,
+				waitStatus:
+					agent.status === "gone"
+						? "gone"
+						: status === "active"
+							? "busy"
+							: status === "idle"
+								? "idle"
+								: "unknown",
+				startedAt: subagentMs(t.createdAt),
+				updatedAt,
+				finishedAt: state === "done" ? updatedAt : null,
+				parentKey:
+					parent && parent !== agent.sessionId && ids.has(parent)
+						? parent
+						: null,
+				sessionId: t.id,
+				...(typeof t.cwd === "string" && isAbsolute(t.cwd) && { cwd: t.cwd }),
+				...(state !== "done" &&
+					t.canAcceptDirectInput === true && { direct: true }),
+				file: typeof t.path === "string" && t.path ? t.path : null,
+			}),
+		);
 	}
 	// A saved and a newer thread may share the same provider address. Remove
 	// aliases before the roster is filtered or sent over a bounded mesh page.

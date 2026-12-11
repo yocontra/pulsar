@@ -6,6 +6,7 @@ import {
 	toolKind,
 	toolPath,
 } from "./describe.ts";
+import { rec, asStr as str } from "./shared.ts";
 import {
 	type RecordedEdit,
 	type TranscriptEvent,
@@ -30,11 +31,6 @@ export interface Piece {
 }
 type Row = { sign: "+" | "-" | " "; text: string };
 
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
-const rec = (v: unknown): Record<string, unknown> =>
-	v && typeof v === "object" && !Array.isArray(v)
-		? (v as Record<string, unknown>)
-		: {};
 const first = (o: Record<string, unknown>, ...keys: string[]) => {
 	for (const k of keys) {
 		const v = str(o[k]);

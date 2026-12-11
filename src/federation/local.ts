@@ -13,16 +13,11 @@ export interface Delta {
 	removes: string[];
 }
 
-/** The comparison key: presence-only changes (`lastSeen` within a minute) send nothing. */
 function key(a: FedAgent): string {
 	return JSON.stringify({ ...a, lastSeen: Math.floor(a.lastSeen / 60_000) });
 }
 
-/**
- * This node's own agents as peers see them: a snapshot, a numbered delta
- * log, and a digest. `tick` diffs the live registry against what was last
- * published; each non-empty diff is one delta with the next `seq`.
- */
+/** This node's own live agents as a snapshot + numbered delta stream. */
 export class LocalFeed {
 	readonly bootId = randomBytes(8).toString("hex");
 	private seq = 0;
@@ -39,9 +34,9 @@ export class LocalFeed {
 		this.sharedOnly = sharedOnly;
 	}
 
-	/** What one local agent looks like to peers. */
 	private record(): FedAgent[] {
-		const { registry, store, turns } = this.service;
+		const { registry, store, turns, subagents, approvals, machine } =
+			this.service;
 		const views = this.service.app.views;
 		const full = store.fullInboxes(LIMITS.inboxCap);
 		return registry
@@ -54,7 +49,7 @@ export class LocalFeed {
 						id: agent.id,
 						name: agent.name,
 						harness: agent.harness,
-						machine: this.service.machine,
+						machine,
 						shared: true,
 						sharedRevision: row.sharedRevision,
 						project: agent.project,
@@ -73,9 +68,10 @@ export class LocalFeed {
 						hasTranscript: false,
 					};
 				}
-				const children = this.service.subagents.observations(agent.id);
+				const children = subagents.observations(agent.id);
 				const conversation = catchUpConversation(agent);
 				const row = views.row(agent, "normal", full);
+				const turn = turns.lastTurn(agent.id);
 				return {
 					...(children.length ? { childStatuses: children } : {}),
 					id: agent.id,
@@ -87,15 +83,14 @@ export class LocalFeed {
 						catchUpConversation: conversation,
 					}),
 					name: agent.name,
-					...(row.conversationTitle
-						? { conversationTitle: row.conversationTitle }
-						: {}),
+					...(row.conversationTitle && {
+						conversationTitle: row.conversationTitle,
+					}),
 					harness: agent.harness,
 					project: agent.project,
 					branch: agent.branch,
-					...(agent.repoUrl ? { repoUrl: agent.repoUrl } : {}),
-					machine: agent.machine ?? this.service.machine,
-					// `needs:you` is projected from `needsYou` on the other side.
+					...(agent.repoUrl && { repoUrl: agent.repoUrl }),
+					machine: agent.machine ?? machine,
 					tags: agent.tags,
 					status: agent.status,
 					statusSince: registry.statusSince(agent),
@@ -111,16 +106,12 @@ export class LocalFeed {
 					hasTranscript: row.hasTranscript,
 					capabilities: row.capabilities,
 					canStop: row.canStop,
-					...(!this.sharedOnly && row.subagents
-						? { subagents: row.subagents }
-						: {}),
-					approvals: this.service.approvals.recentFor(
+					...(row.subagents && { subagents: row.subagents }),
+					approvals: approvals.recentFor(
 						agent.id,
 						RECENT_APPROVALS_MS,
 					) as FedAgent["approvals"],
-					...(turns.lastTurn(agent.id)
-						? { turn: turns.lastTurn(agent.id) }
-						: {}),
+					...(turn && { turn }),
 				};
 			});
 	}

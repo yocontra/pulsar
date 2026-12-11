@@ -18,22 +18,14 @@ import type {
 import { NOTICE_COLORS } from "../transcripts/types.ts";
 import { clean } from "./protocol.ts";
 
-/**
- * Subagents from a peer, taken as data: every field checked and bounded,
- * ids rewritten to this node's pool addresses (`<machineId>/<home id>`).
- * A peer may name only subagents of the agent asked about.
- */
-
 const STATES = new Set<SubagentState>(["running", "idle", "done", "unknown"]);
 const KINDS = new Set<SubagentKind>(["task", "teammate", "thread", "session"]);
 const MAX_ITEMS = 200;
 
-/** A peer's string: control and bidi characters removed, bounded; null when empty. */
-function text(v: unknown, max: number): string | null {
-	return typeof v === "string" ? clean(v, max) || null : null;
-}
+const text = (v: unknown, max: number): string | null =>
+	typeof v === "string" ? clean(v, max) || null : null;
 
-/** Keep valid paths verbatim. Cleaning a path could name a different folder. */
+/** Keep valid paths verbatim; cleaning a path could name a different folder. */
 function directory(raw: unknown): string | null {
 	if (typeof raw !== "string" || raw.length > 4096 || raw !== clean(raw, 4096))
 		return null;
@@ -45,14 +37,12 @@ function num(v: unknown): number {
 	return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
-/** `AgentRow.subagents` from a peer's agent record; null when absent or malformed. */
 export function cleanCounts(v: unknown): SubagentCounts | null {
 	if (!v || typeof v !== "object") return null;
 	const c = v as Record<string, unknown>;
 	const total = Math.min(num(c.total), 100_000) | 0;
 	const running = Math.min(num(c.running), total) | 0;
 	if (total <= 0) return null;
-	// `done` is absent from older peers; keep it absent then.
 	const waiting = Math.min(num(c.waiting), total) | 0;
 	return {
 		total,

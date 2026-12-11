@@ -8,6 +8,7 @@ import {
 	subagentText,
 } from "./omp-subagents.ts";
 import { opencodeGet, opencodeServiceRunning } from "./opencode-api.ts";
+import { subagentRow } from "./shared.ts";
 import type { FoundSubagent } from "./types.ts";
 
 interface OpencodeSession {
@@ -88,32 +89,31 @@ export async function listOpencodeSubagents(
 					: now - updatedAt < IDLE_MAX_MS
 						? "idle"
 						: "done";
-		out.push({
-			key: s.id,
-			...(typeof cwd === "string" && isAbsolute(cwd) && { cwd }),
-			name: subagentText(s.title, 80) ?? "Subagent",
-			kind: "session",
-			agentType: subagentText(s.agent, 80),
-			description: null,
-			state,
-			waitStatus:
-				agent.status === "gone"
-					? "gone"
-					: !active || typeof active !== "object" || Array.isArray(active)
-						? "unknown"
-						: !Object.hasOwn(active, s.id)
-							? "idle"
-							: active[s.id]?.type === "running"
-								? "busy"
-								: "unknown",
-			startedAt: subagentMs(s.time?.created),
-			updatedAt,
-			finishedAt: state === "done" ? updatedAt : null,
-			callId: null,
-			parentKey: s.parentID === agent.sessionId ? null : s.parentID,
-			sessionId: s.id,
-			file: null,
-		});
+		out.push(
+			subagentRow({
+				key: s.id,
+				...(typeof cwd === "string" && isAbsolute(cwd) && { cwd }),
+				name: subagentText(s.title, 80) ?? "Subagent",
+				kind: "session",
+				agentType: subagentText(s.agent, 80),
+				state,
+				waitStatus:
+					agent.status === "gone"
+						? "gone"
+						: !active || typeof active !== "object" || Array.isArray(active)
+							? "unknown"
+							: !Object.hasOwn(active, s.id)
+								? "idle"
+								: active[s.id]?.type === "running"
+									? "busy"
+									: "unknown",
+				startedAt: subagentMs(s.time?.created),
+				updatedAt,
+				finishedAt: state === "done" ? updatedAt : null,
+				parentKey: s.parentID === agent.sessionId ? null : s.parentID,
+				sessionId: s.id,
+			}),
+		);
 	}
 	return out;
 }

@@ -12,28 +12,22 @@ import { dirname, join, win32 } from "node:path";
 import { daemonRuntimeFlags } from "../lazy.ts";
 import { installRoot, stateDir } from "../paths.ts";
 import { platformCommandAsync } from "../win-command.ts";
+import { firstLine } from "./shared.ts";
 
 /**
- * The always-on daemon as a user service: a launchd agent on macOS, a
- * systemd user unit on Linux, a Task Scheduler logon task on Windows. All
- * run `<node> <install>/current/dist/cli.js daemon --service`, restart it
- * when it fails and start it at login.
- *
- * Setup records the install in `<state>/service.json`. Only that record
- * makes pulsar treat the service as its own, so a test with another
- * `PULSAR_HOME` never stops or defers to the user's real service.
+ * The always-on daemon as a user service: launchd (macOS), systemd user unit
+ * (Linux), or Task Scheduler logon task (Windows). Setup tracks ownership in
+ * `<state>/service.json` so isolated `PULSAR_HOME` instances never interfere.
  */
 
 export const LAUNCHD_LABEL = "io.github.yocontra.pulsar";
 const SYSTEMD_UNIT = "pulsar.service";
-/** The Task Scheduler task (Windows). */
 export const WINDOWS_TASK = "Pulsar";
 
 export interface CommandResult {
 	ok: boolean;
 	stdout: string;
 	stderr: string;
-	/** The command is not installed. */
 	missing?: boolean;
 }
 
@@ -59,9 +53,9 @@ export const runCommand: CommandRunner = async (
 					timeout: timeoutMs,
 					maxBuffer: 8 * 1024 * 1024,
 					windowsHide: true,
-					...(run.windowsVerbatimArguments
-						? { windowsVerbatimArguments: true }
-						: {}),
+					...(run.windowsVerbatimArguments && {
+						windowsVerbatimArguments: true,
+					}),
 				},
 				(err, stdout, stderr) =>
 					resolve({
@@ -84,17 +78,12 @@ export interface ServiceEnv {
 	platform: NodeJS.Platform;
 	home: string;
 	uid: number;
-	/** The node binary the service runs. */
 	node: string;
-	/** `<install root>/current`. */
 	installDir: string;
 	stateDir: string;
-	/** `$XDG_CONFIG_HOME`, where systemd user units live (default `~/.config`). */
 	configHome?: string;
-	/** Environment the service keeps (PATH, PULSAR_*, XDG_*). */
 	env: Record<string, string>;
 	run: CommandRunner;
-	/** Waits between launchd retries; tests pass a no-op. */
 	wait?: (ms: number) => Promise<void>;
 }
 
@@ -107,15 +96,14 @@ export function serviceEnv(run: CommandRunner = runCommand): ServiceEnv {
 		node: process.execPath,
 		installDir: join(installRoot(), "current"),
 		stateDir: stateDir(),
-		...(process.env.XDG_CONFIG_HOME
-			? { configHome: process.env.XDG_CONFIG_HOME }
-			: {}),
+		...(process.env.XDG_CONFIG_HOME && {
+			configHome: process.env.XDG_CONFIG_HOME,
+		}),
 		env: serviceVariables(process.env, process.execPath),
 		run,
 	};
 }
 
-/** The pulsar and XDG variables kept on every platform. */
 const KEPT = [
 	"PULSAR_HOME",
 	"PULSAR_INSTALL_ROOT",
@@ -127,98 +115,84 @@ const KEPT = [
 ];
 
 /**
- * PATH for the service (node's folder, the usual Tailscale CLI places, the
- * system folders) plus the pulsar and XDG variables setup ran with, so the
- * service uses the same state and install folders.
+ * PATH for the service plus the pulsar and XDG variables setup ran with, so
+ * the service uses the same state and install folders.
  */
 export function serviceVariables(
 	env: NodeJS.ProcessEnv,
 	node: string,
 	platform: NodeJS.Platform = process.platform,
 ): Record<string, string> {
-	const out: Record<string, string> = {
-		PATH: platform === "win32" ? windowsPath(env, node) : unixPath(node),
-	};
-	for (const key of KEPT) {
-		const v = env[key];
-		if (v) out[key] = v;
+	let pathVal: string;
+	if (platform === "win32") {
+		const pathKey = Object.keys(env).find((k) => k.toUpperCase() === "PATH");
+		const ts = win32.join(env.ProgramFiles ?? "C:\\Program Files", "Tailscale");
+		const parts = [
+			win32.dirname(node),
+			ts,
+			...(pathKey ? (env[pathKey] ?? "").split(";") : []),
+		].filter(Boolean);
+		pathVal = [...new Set(parts)].join(";");
+	} else {
+		pathVal = [
+			...new Set([
+				dirname(node),
+				"/opt/homebrew/bin",
+				"/usr/local/bin",
+				"/Applications/Tailscale.app/Contents/MacOS",
+				"/usr/bin",
+				"/bin",
+				"/usr/sbin",
+				"/sbin",
+			]),
+		].join(":");
 	}
+	const out: Record<string, string> = { PATH: pathVal };
+	for (const key of KEPT) if (env[key]) out[key] = env[key]!;
 	return out;
 }
 
-function unixPath(node: string): string {
-	const path = [
-		dirname(node),
-		"/opt/homebrew/bin",
-		"/usr/local/bin",
-		"/Applications/Tailscale.app/Contents/MacOS",
-		"/usr/bin",
-		"/bin",
-		"/usr/sbin",
-		"/sbin",
-	];
-	return [...new Set(path)].join(":");
-}
-
-/**
- * Windows: the task's process starts with the user's own environment, so
- * node's and Tailscale's folders are put first on the caller's PATH.
- */
-function windowsPath(env: NodeJS.ProcessEnv, node: string): string {
-	const pathKey = Object.keys(env).find((k) => k.toUpperCase() === "PATH");
-	const tailscale = win32.join(
-		env.ProgramFiles ?? "C:\\Program Files",
-		"Tailscale",
-	);
-	const path = [
-		win32.dirname(node),
-		tailscale,
-		...(pathKey ? (env[pathKey] ?? "").split(";") : []),
-	].filter(Boolean);
-	return [...new Set(path)].join(";");
-}
-
-function serviceKind(platform: NodeJS.Platform): ServiceKind | null {
-	if (platform === "darwin") return "launchd";
-	if (platform === "linux") return "systemd";
-	if (platform === "win32") return "schtasks";
-	return null;
-}
+const PLATFORM_KIND: Partial<Record<NodeJS.Platform, ServiceKind>> = {
+	darwin: "launchd",
+	linux: "systemd",
+	win32: "schtasks",
+};
 
 function serviceFile(env: ServiceEnv, kind: ServiceKind): string {
-	// Windows: the launcher script the task runs (the task itself lives in
-	// Task Scheduler, registered from `taskXml`).
 	if (kind === "schtasks") return win32.join(env.stateDir, "service.vbs");
 	if (kind === "launchd")
 		return join(env.home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`);
-	const config = env.configHome ?? join(env.home, ".config");
-	return join(config, "systemd", "user", SYSTEMD_UNIT);
+	return join(
+		env.configHome ?? join(env.home, ".config"),
+		"systemd",
+		"user",
+		SYSTEMD_UNIT,
+	);
 }
 
 /** The CLI the service runs: always the `current` link, so upgrades only restart it. */
 export function serviceCli(env: ServiceEnv): string {
-	return env.platform === "win32"
-		? win32.join(env.installDir, "dist", "cli.js")
-		: join(env.installDir, "dist", "cli.js");
+	return (env.platform === "win32" ? win32.join : join)(
+		env.installDir,
+		"dist",
+		"cli.js",
+	);
 }
 
-function serviceArgs(env: ServiceEnv): string[] {
-	return [
-		env.node,
-		...daemonRuntimeFlags(env.node),
-		serviceCli(env),
-		"daemon",
-		"--service",
-	];
-}
+const serviceArgs = (env: ServiceEnv): string[] => [
+	env.node,
+	...daemonRuntimeFlags(env.node),
+	serviceCli(env),
+	"daemon",
+	"--service",
+];
 
-function xml(s: string): string {
-	return s
+const xml = (s: string) =>
+	s
 		.replace(/&/g, "&amp;")
 		.replace(/</g, "&lt;")
 		.replace(/>/g, "&gt;")
 		.replace(/"/g, "&quot;");
-}
 
 export function launchdPlist(env: ServiceEnv): string {
 	const args = serviceArgs(env)
@@ -260,10 +234,8 @@ ${vars}
 `;
 }
 
-/** systemd quoting: every word in double quotes, `"`, `\` and `%` escaped. */
-function sdQuote(s: string): string {
-	return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%")}"`;
-}
+const sdQuote = (s: string) =>
+	`"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%")}"`;
 
 export function systemdUnit(env: ServiceEnv): string {
 	const vars = Object.entries(env.env)
@@ -288,7 +260,6 @@ WantedBy=default.target
 const isKind = (k: unknown): k is ServiceKind =>
 	k === "launchd" || k === "systemd" || k === "schtasks";
 
-/** VBScript string quoting: double quotes and join line breaks with `vbCrLf`. */
 const vbs = (s: string) =>
 	s
 		.replace(/\0/g, "")
@@ -307,11 +278,7 @@ const cmdQuote = (arg: string): string => {
 	return /[\s"&|<>()^%!]/.test(arg) && !q.startsWith('"') ? `"${q}"` : q;
 };
 
-/**
- * The launcher the task runs (Windows): sets the service's variables and
- * runs node hidden (no console window), waits, and exits with node's code,
- * so Task Scheduler restarts it when it fails.
- */
+/** The Windows VBScript launcher run hidden by Task Scheduler. */
 export function windowsLauncher(env: ServiceEnv): string {
 	const rawArgs = serviceArgs(env);
 	const log = win32.join(env.stateDir, "service.log");
@@ -325,7 +292,6 @@ export function windowsLauncher(env: ServiceEnv): string {
 		.join("\r\n");
 	return [
 		"' Pulsar background service (written by pulsar setup).",
-		// The command as JSON, for `pulsar doctor` to read back.
 		`' args: ${JSON.stringify(rawArgs)}`,
 		'Set sh = CreateObject("WScript.Shell")',
 		'Set e = sh.Environment("Process")',
@@ -358,21 +324,19 @@ export function taskXml(env: ServiceEnv, launcher: string): string {
 `;
 }
 
-/** What the service file holds for this kind (the plist, unit or launcher). */
-function serviceContent(env: ServiceEnv, kind: ServiceKind): string {
-	if (kind === "launchd") return launchdPlist(env);
-	if (kind === "systemd") return systemdUnit(env);
-	return windowsLauncher(env);
-}
+const serviceContent = (env: ServiceEnv, kind: ServiceKind) =>
+	kind === "launchd"
+		? launchdPlist(env)
+		: kind === "systemd"
+			? systemdUnit(env)
+			: windowsLauncher(env);
 
 interface ServiceRecord {
 	kind: ServiceKind;
 	file: string;
 }
 
-function recordPath(dir: string) {
-	return join(dir, "service.json");
-}
+const recordPath = (dir: string) => join(dir, "service.json");
 
 /** The service setup installed for this state folder, or null. */
 export function readServiceRecord(
@@ -388,22 +352,19 @@ export function readServiceRecord(
 	}
 }
 
-/** True when setup installed the service for this state folder (one `existsSync`). */
-export function serviceInstalled(dir: string = stateDir()): boolean {
-	return existsSync(recordPath(dir));
-}
+/** True when setup installed the service for this state folder. */
+export const serviceInstalled = (dir: string = stateDir()): boolean =>
+	existsSync(recordPath(dir));
 
 /** `serviceInstalled` without blocking (the daemon's start). */
-export function serviceInstalledAsync(
+export const serviceInstalledAsync = (
 	dir: string = stateDir(),
-): Promise<boolean> {
-	return access(recordPath(dir)).then(
+): Promise<boolean> =>
+	access(recordPath(dir)).then(
 		() => true,
 		() => false,
 	);
-}
 
-/** `readServiceRecord` without blocking (the daemon's start). */
 async function readServiceRecordAsync(
 	dir: string,
 ): Promise<ServiceRecord | null> {
@@ -420,44 +381,31 @@ async function readServiceRecordAsync(
 let installedNow = false;
 
 /** True once `installService` (re)started the service in this process. */
-export function serviceInstalledThisRun(): boolean {
-	return installedNow;
-}
+export const serviceInstalledThisRun = (): boolean => installedNow;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-function launchdTarget(env: ServiceEnv) {
-	return `gui/${env.uid}/${LAUNCHD_LABEL}`;
-}
+const launchdTarget = (env: ServiceEnv) => `gui/${env.uid}/${LAUNCHD_LABEL}`;
 
 export interface InstallResult {
 	kind: ServiceKind;
 	file: string;
-	/** "installed" (new), "updated" (file changed) or "restarted" (same file). */
 	change: "installed" | "updated" | "restarted";
 }
 
-/**
- * Whether this machine has a service manager pulsar can use: launchd on
- * macOS; on Linux a systemd user session (`systemctl --user` answers).
- * Containers and minimal Linux installs often have neither.
- */
+/** Whether this machine has a service manager pulsar can use. */
 export async function serviceManagerAvailable(
 	env: ServiceEnv,
 ): Promise<boolean> {
-	const kind = serviceKind(env.platform);
+	const kind = PLATFORM_KIND[env.platform] ?? null;
 	if (kind === "launchd" || kind === "schtasks") return true;
-	if (kind !== "systemd") return false;
-	return (await env.run("systemctl", ["--user", "show-environment"])).ok;
+	return kind === "systemd"
+		? (await env.run("systemctl", ["--user", "show-environment"])).ok
+		: false;
 }
 
-/**
- * Writes the service file and (re)starts the service. Idempotent: running it
- * again with nothing changed restarts the service, which is how an upgrade
- * moves the service to the new `current`. Throws with the command's error.
- */
+/** Writes the service file and (re)starts the service. Idempotent. */
 export async function installService(env: ServiceEnv): Promise<InstallResult> {
-	const kind = serviceKind(env.platform);
+	const kind = PLATFORM_KIND[env.platform];
 	if (!kind)
 		throw new Error(`no background service support on ${env.platform}`);
 	const file = serviceFile(env, kind);
@@ -481,15 +429,11 @@ export async function installService(env: ServiceEnv): Promise<InstallResult> {
 	return { kind, file, change };
 }
 
-async function must(
-	env: ServiceEnv,
-	cmd: string,
-	args: string[],
-): Promise<void> {
+async function must(env: ServiceEnv, cmd: string, args: string[]) {
 	const r = await env.run(cmd, args);
 	if (!r.ok)
 		throw new Error(
-			`${cmd} ${args.join(" ")} failed: ${(r.stderr || r.stdout).trim().split("\n")[0]}`,
+			`${cmd} ${args.join(" ")} failed: ${firstLine(r.stderr || r.stdout)}`,
 		);
 }
 
@@ -501,7 +445,7 @@ async function loadLaunchd(env: ServiceEnv, file: string, changed: boolean) {
 		return;
 	}
 	if (loaded) await env.run("launchctl", ["bootout", target]);
-	// bootstrap fails with "Input/output error" while the old instance drains.
+	// bootstrap fails with Input/output error while the old instance drains.
 	const wait = env.wait ?? sleep;
 	let last: CommandResult | null = null;
 	for (let i = 0; i < 10; i++) {
@@ -510,22 +454,16 @@ async function loadLaunchd(env: ServiceEnv, file: string, changed: boolean) {
 		await wait(500);
 	}
 	throw new Error(
-		`launchctl bootstrap failed: ${(last?.stderr || last?.stdout || "").trim().split("\n")[0]}`,
+		`launchctl bootstrap failed: ${firstLine(last?.stderr || last?.stdout || "")}`,
 	);
 }
 
 async function loadSystemd(env: ServiceEnv) {
 	await must(env, "systemctl", ["--user", "daemon-reload"]);
 	await must(env, "systemctl", ["--user", "enable", SYSTEMD_UNIT]);
-	// restart also starts a stopped unit.
 	await must(env, "systemctl", ["--user", "restart", SYSTEMD_UNIT]);
 }
 
-/**
- * Registers the task (replacing an older one) and starts it fresh: a daemon
- * still running from before is stopped first, since ending the task need
- * not end the node it started.
- */
 async function loadTask(env: ServiceEnv, launcher: string) {
 	const file = join(env.stateDir, "service-task.xml");
 	// Task Scheduler reads the XML as UTF-16, as its header says.
@@ -538,16 +476,11 @@ async function loadTask(env: ServiceEnv, launcher: string) {
 		file,
 		"/F",
 	]);
-	await restartTask(env);
-}
-
-async function restartTask(env: ServiceEnv) {
 	await env.run("schtasks", ["/End", "/TN", WINDOWS_TASK]);
 	await stopDaemonHere(env);
 	await must(env, "schtasks", ["/Run", "/TN", WINDOWS_TASK]);
 }
 
-/** Ends the daemon serving this state folder, if one runs (its pid is in the lock). */
 async function stopDaemonHere(env: ServiceEnv) {
 	const { DaemonLock } = await import("../daemon-lock.ts");
 	const { socketPathFor } = await import("../paths.ts");
@@ -567,23 +500,23 @@ async function stopDaemonHere(env: ServiceEnv) {
 	}
 }
 
-/**
- * Starts the service if it is not running (what a client does instead of
- * spawning a daemon). `why` is the service manager's error when it refused.
- */
+/** Starts the service if it is not running. */
 export async function startService(
 	env: ServiceEnv,
 ): Promise<{ ok: boolean; why: string }> {
 	const rec = await readServiceRecordAsync(env.stateDir);
 	if (!rec) return { ok: false, why: "no service installed" };
-	const r =
+	const [cmd, args]: [string, string[]] =
 		rec.kind === "launchd"
-			? await env.run("launchctl", ["kickstart", launchdTarget(env)])
+			? ["launchctl", ["kickstart", launchdTarget(env)]]
 			: rec.kind === "schtasks"
-				? await env.run("schtasks", ["/Run", "/TN", WINDOWS_TASK])
-				: await env.run("systemctl", ["--user", "start", SYSTEMD_UNIT]);
-	const why = (r.stderr || r.stdout).trim().split("\n")[0]?.slice(0, 200);
-	return { ok: r.ok, why: r.ok ? "" : why || "failed" };
+				? ["schtasks", ["/Run", "/TN", WINDOWS_TASK]]
+				: ["systemctl", ["--user", "start", SYSTEMD_UNIT]];
+	const r = await env.run(cmd, args);
+	return {
+		ok: r.ok,
+		why: r.ok ? "" : firstLine(r.stderr || r.stdout).slice(0, 200) || "failed",
+	};
 }
 
 /** Stops and removes the service this state folder recorded. Returns the removed file, or null. */
@@ -606,27 +539,20 @@ export async function removeService(env: ServiceEnv): Promise<string | null> {
 	return rec.file;
 }
 
-/** Why the installed service needs reinstalling, or null when it is fine. */
 export type ServiceRepair = "missing" | "outdated" | "stopped";
 
-/**
- * Read-only: what is wrong with the service setup installed here. "missing":
- * its file is gone; "outdated": the file differs from what this build writes
- * (node, install folder, environment); "stopped": the service manager has it
- * unloaded or not running. Null when it is fine, when none is installed, or
- * when the service manager could not be asked (never guess "stopped").
- */
+/** Read-only: what is wrong with the service setup installed here, or null when fine. */
 export async function serviceNeedsRepair(
 	env: ServiceEnv,
 ): Promise<ServiceRepair | null> {
 	const rec = readServiceRecord(env.stateDir);
-	const kind = serviceKind(env.platform);
+	const kind = PLATFORM_KIND[env.platform];
 	if (!rec || !kind) return null;
 	const file = serviceFile(env, kind);
 	if (!existsSync(file)) return "missing";
-	const content = serviceContent(env, kind);
 	if (rec.kind !== kind || rec.file !== file) return "outdated";
-	if (readFileSync(file, "utf8") !== content) return "outdated";
+	if (readFileSync(file, "utf8") !== serviceContent(env, kind))
+		return "outdated";
 	const status = await serviceStatus(env);
 	return status?.loaded === false || status?.running === false
 		? "stopped"
@@ -641,7 +567,6 @@ export interface ServiceStatus {
 	loaded: boolean | null;
 	running: boolean | null;
 	pid: number | null;
-	/** ProgramArguments / ExecStart as written in the file. */
 	args: string[];
 }
 
@@ -653,6 +578,11 @@ export async function serviceStatus(
 	if (!rec) return null;
 	const fileExists = existsSync(rec.file);
 	const text = fileExists ? readFileSync(rec.file, "utf8") : "";
+	let loaded: boolean | null = null;
+	let running: boolean | null = null;
+	let pid: number | null = null;
+	let err = "";
+	let args: string[];
 	if (rec.kind === "schtasks") {
 		const r = await env.run("schtasks", [
 			"/Query",
@@ -662,82 +592,64 @@ export async function serviceStatus(
 			"LIST",
 		]);
 		const status = /^Status:\s*(.+)$/im.exec(r.stdout)?.[1]?.trim();
-		const loaded = r.ok
+		loaded = r.ok
 			? true
 			: /cannot find|does not exist/i.test(r.stderr)
 				? false
 				: null;
-		return {
-			kind: rec.kind,
-			file: rec.file,
-			fileExists,
-			...(loaded === null && {
-				inspectionError:
-					(r.stderr || r.stdout).trim().split("\n")[0] ||
-					"schtasks /Query failed",
-			}),
-			loaded,
-			running: loaded === null ? null : loaded && status === "Running",
-			pid: null,
-			args: launcherArgs(text),
-		};
-	}
-	if (rec.kind === "launchd") {
+		running = loaded === null ? null : loaded && status === "Running";
+		err = firstLine(r.stderr || r.stdout) || "schtasks /Query failed";
+		args = launcherArgs(text);
+	} else if (rec.kind === "launchd") {
 		const r = await env.run("launchctl", ["print", launchdTarget(env)]);
-		const detail = (r.stderr || r.stdout).trim().split("\n")[0];
-		const loaded = r.ok
+		loaded = r.ok
 			? true
 			: /could not find service/i.test(r.stderr)
 				? false
 				: null;
-		const state = /^\s*state = (\S+)/m.exec(r.stdout)?.[1];
-		const pid = Number(/^\s*pid = (\d+)/m.exec(r.stdout)?.[1]);
-		return {
-			kind: rec.kind,
-			file: rec.file,
-			fileExists,
-			...(loaded === null && {
-				inspectionError: detail || "launchctl print failed",
-			}),
-			loaded,
-			running: loaded === null ? null : loaded && state === "running",
-			pid: Number.isInteger(pid) && pid > 0 ? pid : null,
-			args: plistArgs(text),
-		};
+		running =
+			loaded === null
+				? null
+				: loaded && /^\s*state = (\S+)/m.exec(r.stdout)?.[1] === "running";
+		const p = Number(/^\s*pid = (\d+)/m.exec(r.stdout)?.[1]);
+		pid = Number.isInteger(p) && p > 0 ? p : null;
+		err = firstLine(r.stderr || r.stdout) || "launchctl print failed";
+		args = plistArgs(text);
+	} else {
+		const r = await env.run("systemctl", [
+			"--user",
+			"show",
+			SYSTEMD_UNIT,
+			"-p",
+			"LoadState",
+			"-p",
+			"ActiveState",
+			"-p",
+			"MainPID",
+		]);
+		const prop = (k: string) =>
+			new RegExp(`^${k}=(.*)$`, "m").exec(r.stdout)?.[1];
+		const loadState = prop("LoadState");
+		loaded =
+			loadState && (r.ok || loadState === "not-found")
+				? loadState === "loaded"
+				: null;
+		running =
+			loaded === null ? null : loaded && prop("ActiveState") === "active";
+		const p = Number(prop("MainPID"));
+		pid = p > 0 ? p : null;
+		err = firstLine(r.stderr) || "systemctl show did not return LoadState";
+		args = unitArgs(text);
 	}
-	const r = await env.run("systemctl", [
-		"--user",
-		"show",
-		SYSTEMD_UNIT,
-		"-p",
-		"LoadState",
-		"-p",
-		"ActiveState",
-		"-p",
-		"MainPID",
-	]);
-	const prop = (k: string) =>
-		new RegExp(`^${k}=(.*)$`, "m").exec(r.stdout)?.[1];
-	const pid = Number(prop("MainPID"));
-	const loadState = prop("LoadState");
-	const loaded =
-		loadState && (r.ok || loadState === "not-found")
-			? loadState === "loaded"
-			: null;
 	return {
 		kind: rec.kind,
 		file: rec.file,
 		fileExists,
-		...(loaded === null && {
-			inspectionError:
-				r.stderr.trim().split("\n")[0] ||
-				"systemctl show did not return LoadState",
-		}),
+		...(loaded === null && { inspectionError: err }),
 		loaded,
-		running:
-			loaded === null ? null : loaded && prop("ActiveState") === "active",
-		pid: pid > 0 ? pid : null,
-		args: unitArgs(text),
+		running,
+		pid,
+		args,
 	};
 }
 

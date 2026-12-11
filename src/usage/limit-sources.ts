@@ -24,7 +24,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { DatabaseSync as DatabaseSyncType } from "node:sqlite";
 import { exec } from "../exec.ts";
 import {
 	opencodeRequest,
@@ -33,23 +32,10 @@ import {
 import type { LimitState } from "../http/wire.ts";
 import { freshProcessSnapshot } from "../processes.ts";
 import { which } from "../setup/files.ts";
-import { openReadOnlyDb } from "../sqlite.ts";
+import { withReadOnlyDb } from "../sqlite.ts";
+import { parseJsonSafe } from "../util.ts";
 import { answeredKey, claudeWindow } from "./limits.ts";
-
-type Json = Record<string, unknown>;
-
-const obj = (v: unknown): Json | null =>
-	v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : null;
-const str = (v: unknown) => (typeof v === "string" && v ? v : null);
-const fin = (v: unknown) =>
-	typeof v === "number" && Number.isFinite(v) ? v : null;
-
-function time(v: unknown): number | null {
-	if (typeof v === "number" && Number.isFinite(v)) return v;
-	if (typeof v !== "string") return null;
-	const t = Date.parse(v);
-	return Number.isFinite(t) ? t : null;
-}
+import { fin, obj, str, time } from "./shared.ts";
 
 /** Claude Code's global state file (`$CLAUDE_CONFIG_DIR/.claude.json` when set). */
 export function claudeStatePath(): string {
@@ -116,13 +102,8 @@ export async function readClaudeCached(
 		// Large configs are not Claude Code's (it is a few hundred KB).
 		if (st.size > 32 << 20) return { mtime, limits: [] };
 		const text = await readFile(path, "utf8");
-		let parsed: unknown = null;
-		try {
-			parsed = JSON.parse(text);
-		} catch {
-			// Mid-write: read again on the next scan.
-			return null;
-		}
+		const parsed = parseJsonSafe(text);
+		if (parsed === null && text.trim() !== "null") return null;
 		return { mtime, limits: claudeCachedLimits(parsed) };
 	} catch {
 		return null;
@@ -245,19 +226,18 @@ export function readOpencodeLimits(
 	answered: Map<string, number>;
 } {
 	const none = { cursor, limits: [], answered: new Map<string, number>() };
-	let db: DatabaseSyncType | null = null;
 	try {
-		db = openReadOnlyDb(path);
-		db.exec("PRAGMA busy_timeout = 500");
-		const top = db
-			.prepare("SELECT max(time_updated) AS t FROM session_message")
-			.get() as { t: number | null } | undefined;
-		const max = fin(top?.t);
-		if (max === null || max === cursor) return { ...none, cursor: max };
-		const from = cursor ?? now - firstMs;
-		const rows = db
-			.prepare(
-				`SELECT time_created AS t,
+		return withReadOnlyDb(path, (db) => {
+			db.exec("PRAGMA busy_timeout = 500");
+			const top = db
+				.prepare("SELECT max(time_updated) AS t FROM session_message")
+				.get() as { t: number | null } | undefined;
+			const max = fin(top?.t);
+			if (max === null || max === cursor) return { ...none, cursor: max };
+			const from = cursor ?? now - firstMs;
+			const rows = db
+				.prepare(
+					`SELECT time_created AS t,
 	json_extract(data, '$.model.providerID') AS provider,
 	json_extract(data, '$.error.type') AS errorType,
 	json_extract(data, '$.error.retryAfterMs') AS retryAfterMs,
@@ -265,40 +245,39 @@ export function readOpencodeLimits(
 FROM session_message
 WHERE time_updated >= ? AND time_updated <= ? AND type = 'assistant'
 	AND json_extract(data, '$.error.type') = 'provider.go-limit'`,
-			)
-			.all(from, max) as unknown as OpencodeRow[];
-		const answers = db
-			.prepare(
-				`SELECT json_extract(data, '$.model.providerID') AS provider, max(time_updated) AS t
+				)
+				.all(from, max) as unknown as OpencodeRow[];
+			const answers = db
+				.prepare(
+					`SELECT json_extract(data, '$.model.providerID') AS provider, max(time_updated) AS t
 FROM session_message
 WHERE time_updated >= ? AND time_updated <= ? AND type = 'assistant'
 	AND json_extract(data, '$.error') IS NULL
 	AND json_extract(data, '$.finish') IS NOT NULL
 GROUP BY provider`,
-			)
-			.all(from, max) as { provider: string | null; t: number }[];
-		const limits: LimitState[] = [];
-		for (const r of rows) {
-			const l = opencodeLimit({
-				t: Number(r.t),
-				provider: str(r.provider),
-				errorType: str(r.errorType),
-				retryAfterMs: fin(r.retryAfterMs),
-				message: str(r.message),
-			});
-			if (l) limits.push(l);
-		}
-		const answered = new Map<string, number>();
-		for (const a of answers) {
-			const t = fin(a.t);
-			if (t !== null && str(a.provider))
-				answered.set(answeredKey("opencode", a.provider!.slice(0, 80)), t);
-		}
-		return { cursor: max, limits, answered };
+				)
+				.all(from, max) as { provider: string | null; t: number }[];
+			const limits: LimitState[] = [];
+			for (const r of rows) {
+				const l = opencodeLimit({
+					t: Number(r.t),
+					provider: str(r.provider),
+					errorType: str(r.errorType),
+					retryAfterMs: fin(r.retryAfterMs),
+					message: str(r.message),
+				});
+				if (l) limits.push(l);
+			}
+			const answered = new Map<string, number>();
+			for (const a of answers) {
+				const t = fin(a.t);
+				if (t !== null && str(a.provider))
+					answered.set(answeredKey("opencode", a.provider!.slice(0, 80)), t);
+			}
+			return { cursor: max, limits, answered };
+		});
 	} catch {
 		return none;
-	} finally {
-		db?.close();
 	}
 }
 
@@ -368,9 +347,8 @@ export async function askAntigravityUsage(): Promise<AntigravityUsageAnswer> {
 		lane: "background",
 	});
 	if (!r.ok || !r.stdout.trim()) return { available: true, ok: false };
-	try {
-		return { available: true, ok: true, data: JSON.parse(r.stdout) };
-	} catch {
-		return { available: true, ok: false };
-	}
+	const data = parseJsonSafe(r.stdout);
+	return data === null && r.stdout.trim() !== "null"
+		? { available: true, ok: false }
+		: { available: true, ok: true, data };
 }

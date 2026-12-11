@@ -18,14 +18,7 @@ interface Change {
 	apply: () => void;
 }
 
-/**
- * `pulsar mesh allow|deny|forget|owner`, in the daemon. A change is resolved
- * first (a node name to its stable id, from `tailscale status`), then
- * confirmed by the person (src/service/presence.ts: Touch ID or the app's
- * passkey, run by this daemon), then applied, all in one call. Anyone on this
- * machine may ask, agents included; nothing they send can confirm it. Every
- * change is audited and announced to open app tabs.
- */
+/** `pulsar mesh allow|deny|forget|owner`, confirmed locally by the person and audited. */
 export class PoolAdmin {
 	private readonly d: {
 		members: PoolMembers;

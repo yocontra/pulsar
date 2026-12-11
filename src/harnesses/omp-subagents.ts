@@ -7,6 +7,7 @@ import { ompChildKey, ompRootId } from "./omp-child-id.ts";
 import { lastPiModel } from "./pi-session-metadata.ts";
 import { hostSessionId, locatePiStyle } from "./pi-sessions.ts";
 import { parsePi } from "./pi-transcript.ts";
+import { subagentRow } from "./shared.ts";
 import type { FoundSubagent, SubagentTranscript } from "./types.ts";
 
 /**
@@ -208,25 +209,23 @@ export async function listOmpSubagents(
 		const finished =
 			hit.exited || results.has(`${key}.md`) || agent.status === "gone";
 		const done = finished || now - st.mtimeMs >= OMP_QUIET_MS;
-		out.push({
-			key: childKey,
-			ompRootId: rootId,
-			ompTaskKey: key,
-			name: key,
-			kind: "task",
-			agentType: null,
-			description: null,
-			state: done ? "done" : "running",
-			waitStatus: finished ? "gone" : done ? "unknown" : "busy",
-			startedAt: hit.startedAt,
-			updatedAt: st.mtimeMs,
-			finishedAt: done ? st.mtimeMs : null,
-			callId: null,
-			parentKey: null,
-			sessionId: hit.sessionId,
-			model: hit.model,
-			file,
-		});
+		out.push(
+			subagentRow({
+				key: childKey,
+				ompRootId: rootId,
+				ompTaskKey: key,
+				name: key,
+				kind: "task",
+				state: done ? "done" : "running",
+				waitStatus: finished ? "gone" : done ? "unknown" : "busy",
+				startedAt: hit.startedAt,
+				updatedAt: st.mtimeMs,
+				finishedAt: done ? st.mtimeMs : null,
+				sessionId: hit.sessionId,
+				model: hit.model,
+				file,
+			}),
+		);
 	}
 	return out.filter((child) => !ambiguous.has(child.key));
 }

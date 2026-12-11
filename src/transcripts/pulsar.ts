@@ -6,6 +6,7 @@
  */
 
 import { receiptLabel } from "../receipt-label.ts";
+import { obj, asStr as str } from "./shared.ts";
 
 /** Every tool the Pulsar MCP server answers, hidden aliases included. */
 export const PULSAR_TOOLS = [
@@ -44,20 +45,13 @@ export function pulsarTool(name: string): PulsarTool | null {
 	return TOOLS.has(tool) ? (tool as PulsarTool) : null;
 }
 
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const rec = (v: unknown): Record<string, unknown> =>
-	v && typeof v === "object" && !Array.isArray(v)
-		? (v as Record<string, unknown>)
-		: typeof v === "string" && v.trim().startsWith("{")
-			? parseObject(v)
-			: {};
+	obj(v) ??
+	(typeof v === "string" && v.trim().startsWith("{") ? parseObject(v) : {});
 
 function parseObject(s: string): Record<string, unknown> {
 	try {
-		const v = JSON.parse(s) as unknown;
-		return v && typeof v === "object" && !Array.isArray(v)
-			? (v as Record<string, unknown>)
-			: {};
+		return obj(JSON.parse(s)) ?? {};
 	} catch {
 		return {};
 	}
@@ -93,9 +87,12 @@ export interface Recipient {
 export function recipients(to: string): Recipient[] {
 	const raw = to.trim();
 	if (!raw) return [];
-	if (raw === "operator" || raw.startsWith("operator:"))
+	if (
+		raw === "operator" ||
+		raw.startsWith("operator:") ||
+		raw.startsWith("room:")
+	)
 		return [{ label: raw }];
-	if (raw.startsWith("room:")) return [{ label: raw }];
 	const t = raw.startsWith("select:")
 		? raw.slice(7).trim()
 		: raw.startsWith("agent:")
@@ -104,50 +101,31 @@ export function recipients(to: string): Recipient[] {
 	if (!t) return [];
 	if (t === "*") return [{ label: "everyone", selector: "*" }];
 	if (!t.includes("=")) return [{ label: t, agent: t }];
-	const terms = t.split(/\s+/).filter(Boolean);
 	const parts: string[] = [];
 	let who = "everyone";
-	for (const term of terms) {
+	for (const term of t.split(/\s+/).filter(Boolean)) {
 		const [k = "", v = ""] = term.split("=");
-		switch (k.toLowerCase()) {
-			case "project":
-				parts.push(`on ${v}`);
-				break;
-			case "branch":
-				parts.push(`on branch ${v}`);
-				break;
-			case "harness":
-				who = `every ${v} agent`;
-				break;
-			case "machine":
-				parts.push(`on ${v}`);
-				break;
-			case "status":
-				parts.push(v === "idle" ? "who is idle" : `who is ${v}`);
-				break;
-			case "model":
-				parts.push(`running ${v}`);
-				break;
-			default:
-				parts.push(`tagged ${k}:${v}`);
-		}
+		const key = k.toLowerCase();
+		if (key === "harness") who = `every ${v} agent`;
+		else if (key === "project" || key === "machine") parts.push(`on ${v}`);
+		else if (key === "branch") parts.push(`on branch ${v}`);
+		else if (key === "status")
+			parts.push(v === "idle" ? "who is idle" : `who is ${v}`);
+		else if (key === "model") parts.push(`running ${v}`);
+		else parts.push(`tagged ${k}:${v}`);
 	}
 	return [{ label: [who, ...parts].join(" "), selector: t }];
 }
 
+const PRIORITY_LABELS: Record<string, string> = {
+	urgent: "Urgent",
+	normal: "Next turn",
+	fyi: "Don't wake",
+};
+
 /** How urgent a send is, as the person reading it says it. */
-export function priorityLabel(p: string | undefined): string | undefined {
-	switch (p) {
-		case "urgent":
-			return "Urgent";
-		case "normal":
-			return "Next turn";
-		case "fyi":
-			return "Don't wake";
-		default:
-			return undefined;
-	}
-}
+export const priorityLabel = (p: string | undefined): string | undefined =>
+	p ? PRIORITY_LABELS[p] : undefined;
 
 // ------------------------------------------------------------------ results
 
@@ -369,6 +347,12 @@ export interface SendOutcome {
 	terminal?: "declined" | "given up" | "withdrawn" | "unconfirmed";
 }
 
+const NACK_TERMINAL: Record<string, NonNullable<SendOutcome["terminal"]>> = {
+	"was withdrawn by the operator": "withdrawn",
+	"was given up on": "given up",
+	"has unconfirmed delivery": "unconfirmed",
+};
+
 export function parseSend(text: string): SendOutcome {
 	const t = resultBody(text);
 	const reply = /^Reply from (.+?):\n([\s\S]*?)(?:\n\(message (\S+)\))?$/.exec(
@@ -403,14 +387,10 @@ export function parseSend(text: string): SendOutcome {
 			messageId: nack[1]!,
 			receipts,
 			terminal:
-				nack[2] === "was withdrawn by the operator"
-					? "withdrawn"
-					: nack[2] === "was given up on"
-						? "given up"
-						: nack[2] === "has unconfirmed delivery" ||
-								receipts.some((r) => r.state === "unconfirmed")
-							? "unconfirmed"
-							: "declined",
+				NACK_TERMINAL[nack[2]!] ??
+				(receipts.some((r) => r.state === "unconfirmed")
+					? "unconfirmed"
+					: "declined"),
 		};
 	}
 	const bulk = /^Sent (\S+) to \d+ agents \(([^)]+)\)(?:\.|:\n([\s\S]*))$/.exec(
@@ -424,8 +404,9 @@ export function parseSend(text: string): SendOutcome {
 		};
 	const sent =
 		/^(?:Sent|Replied with) (\S+?)(?: to \d+ agents?)?:\n([\s\S]*)$/.exec(t);
-	if (sent) return { messageId: sent[1]!, receipts: parseReceipts(sent[2]!) };
-	return { receipts: [] };
+	return sent
+		? { messageId: sent[1]!, receipts: parseReceipts(sent[2]!) }
+		: { receipts: [] };
 }
 
 /** What a wait returned. */
@@ -475,50 +456,37 @@ export function answeredId(input: unknown): string {
 /** What a respond-family call does: reply, working, done or declined. */
 export type RespondState = "reply" | "working" | "done" | "declined";
 
+const RESPOND_STATES: Partial<Record<PulsarTool, RespondState>> = {
+	reply: "reply",
+	ack: "working",
+	done: "done",
+	nack: "declined",
+};
+
 export function respondState(
 	tool: PulsarTool,
 	input: unknown,
 ): RespondState | null {
-	switch (tool) {
-		case "respond": {
-			const s = str(rec(input).state);
-			return s === "reply" ||
-				s === "working" ||
-				s === "done" ||
-				s === "declined"
-				? s
-				: null;
-		}
-		case "reply":
-			return "reply";
-		case "ack":
-			return "working";
-		case "done":
-			return "done";
-		case "nack":
-			return "declined";
-		default:
-			return null;
-	}
+	if (tool !== "respond") return RESPOND_STATES[tool] ?? null;
+	const s = str(rec(input).state);
+	return s === "reply" || s === "working" || s === "done" || s === "declined"
+		? s
+		: null;
 }
+
+const SENT_TEXT_FIELD: Partial<Record<PulsarTool, string>> = {
+	send: "body",
+	ask: "body",
+	reply: "body",
+	respond: "text",
+	done: "result",
+	nack: "reason",
+};
 
 /** The text a call sends: a message body, an answer, a result or a reason. */
 export function sentText(tool: PulsarTool, input: unknown): string {
-	const a = rec(input);
-	switch (tool) {
-		case "send":
-		case "ask":
-		case "reply":
-			return str(a.body);
-		case "respond":
-			return str(a.text);
-		case "done":
-			return str(a.result);
-		case "nack":
-			return str(a.reason);
-		default:
-			return "";
-	}
+	const key = SENT_TEXT_FIELD[tool];
+	return key ? str(rec(input)[key]) : "";
 }
 
 /** The set of things a set_identity call changes; empty for a read. */
@@ -599,6 +567,10 @@ export function describePulsar(
 		facts: [] as string[],
 		...(error ? { error } : {}),
 	};
+	const res = (
+		verb: string,
+		extra: Partial<Omit<PulsarLine, "tool" | "error" | "verb">> = {},
+	): PulsarLine => ({ ...base, verb, ...extra });
 	switch (tool) {
 		case "send":
 		case "ask": {
@@ -622,19 +594,15 @@ export function describePulsar(
 				else if (r.terminal) facts.push(r.terminal);
 				else facts.push(...(r.summary ?? receiptSummary(r.receipts)));
 			}
-			return {
-				...base,
-				verb: o.done
-					? tool === "ask"
+			const verb =
+				tool === "ask"
+					? o.done
 						? "Asked"
-						: "Sent to"
-					: tool === "ask"
-						? "Asking"
-						: "Sending to",
-				chips,
-				...(label ? { label } : {}),
-				facts,
-			};
+						: "Asking"
+					: o.done
+						? "Sent to"
+						: "Sending to";
+			return res(verb, { chips, ...(label && { label }), facts });
 		}
 		case "respond":
 		case "reply":
@@ -643,7 +611,6 @@ export function describePulsar(
 		case "nack": {
 			const s = respondState(tool, input);
 			const id = answeredId(input);
-			const retry = a.retry === true;
 			const verb =
 				s === "reply"
 					? o.done
@@ -656,7 +623,7 @@ export function describePulsar(
 								? "Marked done"
 								: "Marking done"
 							: s === "declined"
-								? retry
+								? a.retry === true
 									? "Declined (retry later)"
 									: "Declined"
 								: "Responded";
@@ -667,7 +634,7 @@ export function describePulsar(
 				const already = / is already (\w+)\.$/.exec(resultBody(out));
 				if (already) facts.push(`already ${already[1]}`);
 			}
-			return { ...base, verb, ...(id ? { answers: id } : {}), facts };
+			return res(verb, { ...(id && { answers: id }), facts });
 		}
 		case "wait": {
 			const what = str(a.for) || "message";
@@ -677,8 +644,12 @@ export function describePulsar(
 				const who = what.slice(5).replace(/^agent:/, "");
 				chips.push({ label: who, agent: who });
 				text = "to finish";
-			} else if (what.startsWith("reply:")) text = "a reply";
-			else text = what === "message" ? "a message" : what;
+			} else
+				text = what.startsWith("reply:")
+					? "a reply"
+					: what === "message"
+						? "a message"
+						: what;
 			const facts: string[] = [];
 			if (ran) {
 				const w = parseWait(out);
@@ -695,13 +666,11 @@ export function describePulsar(
 				if (!w.timedOut && o.ms !== undefined && o.ms >= 1000)
 					facts.push(spanText(o.ms));
 			}
-			return {
-				...base,
-				verb: o.done ? "Waited for" : "Waiting for",
+			return res(o.done ? "Waited for" : "Waiting for", {
 				chips,
-				...(text ? { text } : {}),
+				...(text && { text }),
 				facts,
-			};
+			});
 		}
 		case "list_agents":
 		case "who": {
@@ -712,23 +681,21 @@ export function describePulsar(
 				(sel && sel !== "*" && sel !== "select:*"
 					? recipients(sel)[0]?.label
 					: undefined);
-			const facts: string[] = [];
+			let facts: string[] = [];
 			if (ran) {
 				const r = parseAgents(out);
-				facts.push(
+				facts = [
 					r.empty
 						? q
 							? "nobody matches"
 							: "no agents"
 						: noun(r.total, "agent"),
-				);
+				];
 			}
-			return {
-				...base,
-				verb: o.done ? "Looked up agents" : "Looking up agents",
-				...(text ? { text } : {}),
+			return res(o.done ? "Looked up agents" : "Looking up agents", {
+				...(text && { text }),
 				facts,
-			};
+			});
 		}
 		case "inbox":
 		case "history": {
@@ -736,10 +703,17 @@ export function describePulsar(
 			const thread = str(a.thread_id) || str(a.message_id);
 			const facts: string[] = [];
 			const chips: LineChip[] = [];
-			let verb = o.done ? "Read inbox" : "Reading inbox";
-			if (search)
-				verb = o.done ? "Searched messages for" : "Searching messages for";
-			else if (thread) verb = o.done ? "Read thread" : "Reading thread";
+			let verb = search
+				? o.done
+					? "Searched messages for"
+					: "Searching messages for"
+				: thread
+					? o.done
+						? "Read thread"
+						: "Reading thread"
+					: o.done
+						? "Read inbox"
+						: "Reading inbox";
 			if (ran) {
 				const msgs = parseMessages(resultBody(out));
 				const header = /^(\d+) message\(s\):/.exec(out.trim());
@@ -755,38 +729,33 @@ export function describePulsar(
 					chips.push({
 						label: m.from.name,
 						agent: m.from.name,
-						...(m.from.harness ? { harness: m.from.harness } : {}),
+						...(m.from.harness && { harness: m.from.harness }),
 					});
 				}
 			}
-			return {
-				...base,
-				verb,
-				chips: search || thread ? [] : chips,
-				...(search ? { text: search } : thread ? { text: thread } : {}),
+			const text = search || thread;
+			return res(verb, {
+				chips: text ? [] : chips,
+				...(text && { text }),
 				facts,
-			};
+			});
 		}
 		case "inspect_agent": {
 			const target = (str(a.target) || str(a.agent_id)).replace(/^agent:/, "");
 			const view = str(a.view) || (str(a.search) ? "search" : "summary");
-			return {
-				...base,
-				verb: o.done ? "Inspected" : "Inspecting",
+			return res(o.done ? "Inspected" : "Inspecting", {
 				chips: target ? [{ label: target, agent: target }] : [],
 				facts: view ? [view] : [],
-			};
+			});
 		}
 		case "manage_agent": {
 			const action = str(a.action) || "manage";
 			const target = str(a.target).replace(/^agent:/, "");
 			const harness = str(a.harness);
-			return {
-				...base,
-				verb: `${action.charAt(0).toUpperCase()}${action.slice(1)}`,
+			return res(`${action.charAt(0).toUpperCase()}${action.slice(1)}`, {
 				chips: target ? [{ label: target, agent: target }] : [],
 				facts: harness ? [harness] : [],
-			};
+			});
 		}
 		case "set_identity":
 		case "whoami": {
@@ -798,32 +767,26 @@ export function describePulsar(
 					c.tagsRemove.length ||
 					c.other.length);
 			if (!writes)
-				return {
-					...base,
-					verb: o.done ? "Checked its identity" : "Checking its identity",
-					facts: [],
-				};
+				return res(o.done ? "Checked its identity" : "Checking its identity");
 			const chips = c.tagsAdd.map((t) => ({ label: t }));
 			if (c.activity !== undefined)
-				return {
-					...base,
-					verb: c.activity ? "Set status:" : "Cleared its status",
-					...(c.activity ? { text: c.activity } : {}),
+				return res(c.activity ? "Set status:" : "Cleared its status", {
+					...(c.activity && { text: c.activity }),
 					chips,
-				};
-			return {
-				...base,
-				verb:
-					c.tagsAdd.length || c.tagsRemove.length
-						? "Tagged itself"
-						: "Updated its identity",
-				chips,
-				facts: c.tagsRemove.length
-					? [`removed ${c.tagsRemove.join(", ")}`]
-					: c.other.length && !c.tagsAdd.length
-						? [c.other.join(", ")]
-						: [],
-			};
+				});
+			return res(
+				c.tagsAdd.length || c.tagsRemove.length
+					? "Tagged itself"
+					: "Updated its identity",
+				{
+					chips,
+					facts: c.tagsRemove.length
+						? [`removed ${c.tagsRemove.join(", ")}`]
+						: c.other.length && !c.tagsAdd.length
+							? [c.other.join(", ")]
+							: [],
+				},
+			);
 		}
 	}
 }

@@ -9,20 +9,15 @@ import {
 	type TranscriptPageResult,
 } from "../service/transcripts.ts";
 import { gapEvent, type TranscriptListener } from "../transcripts/tailer.ts";
-import type {
-	ImageType,
-	MediaType,
-	TranscriptEvent,
+import {
+	IMAGE_TYPES,
+	type MediaType,
+	type TranscriptEvent,
 } from "../transcripts/types.ts";
 import type { Federation } from "./index.ts";
-import { readSse } from "./sse.ts";
+import { parseAddress, RemoteSseWatch } from "./shared.ts";
 
-const IMAGE_TYPES = new Set<ImageType>([
-	"image/png",
-	"image/jpeg",
-	"image/gif",
-	"image/webp",
-] as ImageType[]);
+const IMAGE_SET = new Set<string>(IMAGE_TYPES);
 
 /** Image and document URLs point at this node's API with the agent's pool address. */
 function rewrite(
@@ -46,21 +41,9 @@ function rewrite(
 	);
 }
 
-interface Watch {
-	fns: Set<TranscriptListener>;
-	ac: AbortController;
-}
-
-/**
- * Transcripts of agents on other machines: pages and images are forwarded
- * actions (`act` frames, carrying the user), live events one
- * `/fed/v1/transcript` stream per watched agent, shared by every viewer on
- * this node and closed with the last one.
- */
 export class RemoteTranscriptReader implements RemoteTranscripts {
 	private readonly fed: Federation;
-	private watches = new Map<string, Watch>();
-
+	private readonly watches = new RemoteSseWatch<TranscriptEvent[]>();
 	private readonly onNotice?: (notice: ServerEvents["sessionNotice"]) => void;
 
 	constructor(
@@ -71,21 +54,12 @@ export class RemoteTranscriptReader implements RemoteTranscripts {
 		this.fed = fed;
 	}
 
-	private parts(address: string) {
-		const slash = address.indexOf("/");
-		if (slash <= 0) throw new RpcError("not_found", `no agent ${address}`);
-		return {
-			machineId: address.slice(0, slash),
-			localId: address.slice(slash + 1),
-		};
-	}
-
 	async page(
 		address: string,
 		cursor: string | null,
 		as?: Principal,
 	): Promise<TranscriptPageResult> {
-		const { localId } = this.parts(address);
+		const { localId } = parseAddress(address);
 		const r = await this.fed.act(
 			address,
 			{ op: "transcript.page", agent: localId, cursor },
@@ -98,21 +72,16 @@ export class RemoteTranscriptReader implements RemoteTranscripts {
 			events: rewrite(address, page.events),
 			cursor: typeof page.cursor === "string" ? page.cursor : null,
 			available: page.available !== false,
-			// An older home node says only `available: false`: a miss, never "none".
-			...(page.available === false
-				? {
-						missing: TRANSCRIPT_MISSING.includes(
-							page.missing as TranscriptMissing,
-						)
-							? page.missing
-							: "not_found",
-					}
-				: {}),
+			...(page.available === false && {
+				missing: TRANSCRIPT_MISSING.includes(page.missing as TranscriptMissing)
+					? page.missing
+					: "not_found",
+			}),
 		};
 	}
 
 	async image(address: string, imageId: string, as?: Principal) {
-		const { localId } = this.parts(address);
+		const { localId } = parseAddress(address);
 		const r = await this.fed.act(
 			address,
 			{ op: "transcript.image", agent: localId, imageId },
@@ -120,10 +89,7 @@ export class RemoteTranscriptReader implements RemoteTranscripts {
 		);
 		const mediaType = r.mediaType as MediaType;
 		if (
-			!(
-				IMAGE_TYPES.has(mediaType as ImageType) ||
-				mediaType === "application/pdf"
-			) ||
+			!(IMAGE_SET.has(mediaType) || mediaType === "application/pdf") ||
 			typeof r.data !== "string"
 		)
 			throw new RpcError("unsupported_media", "the home node sent no image");
@@ -131,90 +97,41 @@ export class RemoteTranscriptReader implements RemoteTranscripts {
 	}
 
 	subscribe(address: string, fn: TranscriptListener): () => void {
-		let w = this.watches.get(address);
-		if (!w) {
-			w = { fns: new Set(), ac: new AbortController() };
-			this.watches.set(address, w);
-			this.follow(address, w);
-		}
-		w.fns.add(fn);
-		return () => {
-			const cur = this.watches.get(address);
-			if (!cur) return;
-			cur.fns.delete(fn);
-			if (cur.fns.size === 0) {
-				cur.ac.abort();
-				this.watches.delete(address);
-			}
-		};
-	}
-
-	/**
-	 * Keeps one live stream from the home node while anyone watches;
-	 * reconnects after a drop. The home node sends only live events, so a
-	 * reconnect after any miss starts with a gap marker (viewers re-page).
-	 */
-	private follow(address: string, w: Watch) {
-		const { machineId, localId } = this.parts(address);
-		void (async () => {
-			let missed = false;
-			while (!w.ac.signal.aborted) {
-				const peer = this.fed.state.peers.get(machineId);
-				if (peer && peer.link === "tailnet") {
+		parseAddress(address);
+		return this.watches.watch(
+			address,
+			() => ({
+				fed: this.fed,
+				path: "/fed/v1/transcript",
+				query: { agentAddress: address },
+				retryMs: 1000,
+				onOpen: (missed, emit) => {
+					if (missed) emit([gapEvent()]);
+				},
+				onEvent: (event, data, emit, entry) => {
+					if (event === "sessionNotice") {
+						if (entry.ac.signal.aborted || !entry.fns.size) return;
+						try {
+							// Bind to the watch's authenticated peer and target; the payload supplies only display text.
+							const notice = sessionNotice(address, JSON.parse(data));
+							if (notice) this.onNotice?.(notice);
+						} catch {}
+						return;
+					}
+					if (event !== "transcript") return;
 					try {
-						const q = new URLSearchParams({
-							agent: localId,
-							login: this.fed.ownerLogin ?? "",
-							node: this.fed.nodeName,
-						});
-						const res = await this.fed.request(
-							peer.node,
-							`/fed/v1/transcript?${q}`,
-							{
-								signal: w.ac.signal,
-								stream: true,
-								version: peer.version,
-							},
-						);
-						if (res.ok && res.body && missed)
-							for (const fn of [...w.fns]) fn([gapEvent()]);
-						if (res.ok && res.body)
-							await readSse(
-								res.body,
-								(event, data) => {
-									if (event === "sessionNotice") {
-										if (w.ac.signal.aborted || !w.fns.size) return;
-										try {
-											// Bind to the watch's authenticated peer and target; the payload supplies only display text.
-											const notice = sessionNotice(address, JSON.parse(data));
-											if (notice) this.onNotice?.(notice);
-										} catch {}
-										return;
-									}
-									if (event !== "transcript") return;
-									try {
-										const { events } = JSON.parse(data) as {
-											events: TranscriptEvent[];
-										};
-										if (!Array.isArray(events)) return;
-										const out = rewrite(address, events);
-										for (const fn of [...w.fns]) fn(out);
-									} catch {}
-								},
-								w.ac.signal,
-							);
-						else await res.body?.cancel();
+						const { events } = JSON.parse(data) as {
+							events: TranscriptEvent[];
+						};
+						if (Array.isArray(events)) emit(rewrite(address, events));
 					} catch {}
-				}
-				if (w.ac.signal.aborted) return;
-				missed = true;
-				await new Promise((r) => setTimeout(r, 1000).unref?.());
-			}
-		})();
+				},
+			}),
+			fn,
+		);
 	}
 
 	close() {
-		for (const w of this.watches.values()) w.ac.abort();
-		this.watches.clear();
+		this.watches.close();
 	}
 }

@@ -11,6 +11,7 @@ import {
 } from "../hosted/wire.ts";
 import type { Principal } from "../service/caller.ts";
 import type { Federation } from "./index.ts";
+import { peerAct } from "./shared.ts";
 
 const STALE_MS = 24 * 60 * 60_000;
 
@@ -31,18 +32,12 @@ export class RemoteHosted {
 		as: Principal,
 	) {
 		const request = { provider, id, machineId };
-		if (
-			!this.fed
-				.machines()
-				.some(
-					(machine) =>
-						machine.machineId === machineId && machine.link === "tailnet",
-				)
-		)
+		if (!this.linked(machineId))
 			return unavailableHostedDetail(request, "source-unreachable");
 		try {
-			const result = await this.fed.act(
-				`${machineId}/`,
+			const result = await peerAct(
+				this.fed,
+				machineId,
 				{ op: "hosted.detail", provider, id },
 				as,
 				12_000,
@@ -53,6 +48,12 @@ export class RemoteHosted {
 		}
 	}
 
+	private linked(machineId: string): boolean {
+		return this.fed
+			.machines()
+			.some((m) => m.machineId === machineId && m.link === "tailnet");
+	}
+
 	async older(
 		{
 			provider,
@@ -61,14 +62,11 @@ export class RemoteHosted {
 		}: { provider: "codex" | "cursor"; machine: string; cursor: string },
 		as: Principal,
 	): Promise<HostedPage> {
-		if (
-			this.fed
-				.machines()
-				.some((m) => m.machineId === machine && m.link === "tailnet")
-		) {
+		if (this.linked(machine)) {
 			try {
-				const result = await this.fed.act(
-					`${machine}/`,
+				const result = await peerAct(
+					this.fed,
+					machine,
 					{ op: "hosted.older", provider, cursor },
 					as,
 					12_000,
@@ -107,8 +105,9 @@ export class RemoteHosted {
 				if (machine.link !== "tailnet")
 					return { machineId, name, state: "offline", providers: previous() };
 				try {
-					const result = await this.fed.act(
-						`${machineId}/`,
+					const result = await peerAct(
+						this.fed,
+						machineId,
 						{ op: "hosted.list", ...(fresh ? { fresh: true } : {}) },
 						as,
 						12_000,

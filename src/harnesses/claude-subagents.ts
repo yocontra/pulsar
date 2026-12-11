@@ -14,33 +14,11 @@ import {
 } from "../util.ts";
 import { configDir } from "./claude-ident.ts";
 import { parseClaude } from "./claude-transcript.ts";
+import { oneLine, subagentRow } from "./shared.ts";
 import type { FoundSubagent, SubagentTranscript } from "./types.ts";
 
-/**
- * Claude Code subagents (Claude Code 2.1.327, read from real sessions):
- * each one writes `<project>/<session>/subagents/agent-<id>.jsonl` (every
- * record `isSidechain: true`, `agentId: <id>`) next to `agent-<id>.meta.json`:
- * `agentType`, `description`, `toolUseId` (the parent's Task/Agent call),
- * `finished: true` once it returned, `parentAgentId` when another subagent
- * started it, and for agent-team members `taskKind: "in_process_teammate"`
- * with `name`, `teamName` and `color` (the teammate color its messages
- * carry, one of `NOTICE_COLORS`). Workflow runs (`subagents/workflows/`) are
- * not listed.
- *
- * A teammate never gets `finished`: when the lead shuts it down (or the
- * team is deleted) Claude drops it from the team's
- * `teams/<teamName>/config.json` (`leadSessionId`, `members[]` with
- * `name` and `joinedAt`). A teammate is alive only while it is a member of
- * a team led by this session; a name can be spawned again, so only the
- * log that started at or after the member's `joinedAt` (the newest one) is
- * that member. Every other teammate log is done.
- *
- * On resume Claude appends records with no timestamp (`data-flow-records`)
- * to every subagent log, so a log's mtime is not when it last worked: the
- * last record's own timestamp is.
- */
+/** Claude Code subagent & teammate discovery and transcripts. */
 
-/** Session folder of a Claude session: `<projects>/<slug>/<session>/`. */
 export function claudeSessionDir(
 	cwd: string | null,
 	sessionId: string | null,
@@ -101,11 +79,8 @@ const cache = new BoundedMap<string, Cached>(CACHE_MAX);
 /** Bytes read from meta and log files (tests check unchanged files are not re-read). */
 export const claudeSubagentReads = { bytes: 0 };
 
-function text(v: unknown, max: number): string | null {
-	if (typeof v !== "string") return null;
-	const t = v.replace(/\s+/g, " ").trim();
-	return t ? t.slice(0, max) : null;
-}
+const text = (v: unknown, max: number): string | null =>
+	typeof v === "string" ? oneLine(v).slice(0, max) || null : null;
 
 function readMeta(raw: string): Meta | null {
 	let m: Record<string, unknown>;
@@ -434,36 +409,37 @@ export async function listClaudeSubagents(
 					: quiet < TASK_QUIET_MS
 						? "running"
 						: "done";
-		out.push({
-			key,
-			name:
-				meta.name ??
-				meta.description ??
-				meta.agentType ??
-				(meta.teammate ? "Teammate" : "Subagent"),
-			cwd: meta.cwd,
-			model: hit.model ?? meta.model,
-			kind: meta.teammate ? "teammate" : "task",
-			color: meta.color,
-			agentType: meta.agentType,
-			description: meta.name ? meta.description : null,
-			state,
-			waitStatus:
-				meta.finished || parentGone
-					? "gone"
-					: hit.endedTurn && (!meta.teammate || live.has(file))
-						? "idle"
-						: state === "running"
-							? "busy"
-							: "unknown",
-			startedAt: hit.startedAt,
-			updatedAt: hit.lastAt,
-			finishedAt: state === "done" ? hit.lastAt : null,
-			callId: meta.toolUseId,
-			parentKey: meta.parentAgentId,
-			sessionId: null,
-			file,
-		});
+		out.push(
+			subagentRow({
+				key,
+				name:
+					meta.name ??
+					meta.description ??
+					meta.agentType ??
+					(meta.teammate ? "Teammate" : "Subagent"),
+				cwd: meta.cwd,
+				model: hit.model ?? meta.model,
+				kind: meta.teammate ? "teammate" : "task",
+				color: meta.color,
+				agentType: meta.agentType,
+				description: meta.name ? meta.description : null,
+				state,
+				waitStatus:
+					meta.finished || parentGone
+						? "gone"
+						: hit.endedTurn && (!meta.teammate || live.has(file))
+							? "idle"
+							: state === "running"
+								? "busy"
+								: "unknown",
+				startedAt: hit.startedAt,
+				updatedAt: hit.lastAt,
+				finishedAt: state === "done" ? hit.lastAt : null,
+				callId: meta.toolUseId,
+				parentKey: meta.parentAgentId,
+				file,
+			}),
+		);
 	}
 	return out;
 }

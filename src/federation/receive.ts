@@ -48,6 +48,8 @@ export async function receiveFrame(
 	userCapable: boolean,
 ): Promise<FrameResult> {
 	const { store, registry, router, waiters } = ctx.service;
+	const team = ctx.teamPeer(peer.node);
+	const operator = ctx.teamOperator(peer);
 	const m = f.message as Partial<Message> | undefined;
 	if (
 		!m ||
@@ -87,13 +89,11 @@ export async function receiveFrame(
 			clean(String(from.node), 100) || peer.name,
 		);
 	} else if (from?.kind === "agent") {
-		// A peer names only senders it shares: one of its agents (its
-		// registry stream), or the person at its terminal. Never a name
-		// it made up, never another machine's agent.
+		// Only shared agents, team personal alias, or local CLI operator may send.
 		const address = `${peer.machineId}/${m.fromId}`;
-		if (ctx.teamPeer(peer.node) && /^return:[a-f0-9]{64}$/.test(m.fromId))
+		if (team && /^return:[a-f0-9]{64}$/.test(m.fromId))
 			sender = ctx.sender(address, "Personal agent")!;
-		else if (m.fromId === "cli:operator" && !ctx.teamPeer(peer.node))
+		else if (m.fromId === "cli:operator" && !team)
 			sender = {
 				...ctx.sender(address, `operator@${peer.name}`)!,
 				harness: "cli",
@@ -121,8 +121,7 @@ export async function receiveFrame(
 		id: m.id.slice(0, 100),
 		threadId: m.threadId.slice(0, 100),
 		fromId: sender.id,
-		// The vouched sender's name, never the frame's free text.
-		fromName: sender.name,
+		fromName: sender.name, // Vouched sender name, never frame free text.
 		to: String(m.to ?? "").slice(0, 4000),
 		body: m.body,
 		priority:
@@ -131,7 +130,6 @@ export async function receiveFrame(
 		expectReply: m.expectReply === true,
 		createdAt: Number(m.createdAt) || Date.now(),
 	};
-	// How the sender tracks it; an older sender's single-recipient ask gets the full treatment.
 	const tracked =
 		m.tracked === 1 || m.tracked === 2
 			? m.tracked
@@ -182,12 +180,10 @@ export async function receiveFrame(
 					: `at most ${LIMITS.sendsPerMinute} messages a minute`,
 			);
 	}
-	// A reply counts as one only from a recipient of the message it answers:
-	// a peer can't settle another agent's `ask` by naming any message id.
+	// Only an eligible shared recipient settles an open ask.
 	if (
 		!copy.replyTo &&
 		targets.some((id) => {
-			const team = ctx.teamPeer(peer.node);
 			const revision = f.targetRevisions?.[id];
 			if (!team && revision === undefined && !registry.sharedActor(sender))
 				return false;
@@ -203,14 +199,14 @@ export async function receiveFrame(
 		return fail("no_recipients", "no eligible recipient");
 	const wireTargets = [...targets];
 	let privateRecipient: string | null = null;
-	if (ctx.teamPeer(peer.node) && !f.replyRefs)
+	if (team && !f.replyRefs)
 		return fail("forbidden", "Missing recipient reply paths");
 	if (copy.replyTo) {
 		const recipients = store.receiptIdsWithPrefix(copy.replyTo, sender.id);
 		const original = store.getMessage(copy.replyTo);
 		if (
 			original &&
-			ctx.teamPeer(peer.node) &&
+			team &&
 			targets.length === 1 &&
 			targets[0] ===
 				ctx.returnAlias(peer.machineId, original.threadId, original.fromId)
@@ -231,21 +227,19 @@ export async function receiveFrame(
 			targets[0] !== original.fromId
 		)
 			return fail("forbidden", "invalid reply destination or recipient");
-		if (ctx.teamPeer(peer.node) && !privateRecipient) {
+		if (team && !privateRecipient) {
 			const localSender = registry.get(original.fromId);
 			if (!localSender || !registry.isShared(localSender))
 				return fail("forbidden", "invalid reply destination");
 		}
-
 		const grant = store.replyGrant(original.id, sender.id);
 		if (
-			(grant.required && grant.operator !== ctx.teamOperator(peer)) ||
+			(grant.required && grant.operator !== operator) ||
 			(grant.revision !== null && sender.sharedRevision !== grant.revision)
 		)
 			return fail("forbidden", "The reply path has expired");
 		const refs = store.replyRefs(original.id);
-		if (ctx.teamPeer(peer.node) && !refs)
-			return fail("forbidden", "No reply path");
+		if (team && !refs) return fail("forbidden", "No reply path");
 		if (
 			refs &&
 			(grant.required || ctx.peerHas(peer.machineId, REPLY_REFS)) &&
@@ -273,7 +267,7 @@ export async function receiveFrame(
 		return fail("bad_request", "invalid reply references");
 	const isNew = store.addMessage(copy, {
 		originMachine: peer.machineId,
-		originOperator: ctx.teamOperator(peer),
+		originOperator: operator,
 		receivedAt: now,
 		...(f.replyRefs && {
 			replyRefs: Object.fromEntries(
@@ -282,6 +276,7 @@ export async function receiveFrame(
 		}),
 	});
 	const stored = store.getMessage(copy.id)!;
+	const unknownReceipts = ctx.peerHas(peer.machineId, UNKNOWN_RECEIPTS);
 	const wireReceipt = (r: Receipt) =>
 		fedReceipt(
 			privateRecipient
@@ -295,17 +290,14 @@ export async function receiveFrame(
 					}
 				: r,
 			receipts2,
-			ctx.peerHas(peer.machineId, UNKNOWN_RECEIPTS),
+			unknownReceipts,
 		);
 	if (!isNew) {
-		// Only the peer that delivered it first may redeliver it: an id is
-		// no secret (broadcasts carry it pool-wide), its receipts are.
 		if (
 			store.originOf(stored.id) !== peer.machineId ||
-			store.originOperator(stored.id) !== ctx.teamOperator(peer)
+			store.originOperator(stored.id) !== operator
 		)
 			return fail("conflict", `message id ${copy.id} is already taken`);
-		// A redelivery (our earlier answer was lost): report, never push again.
 		const wanted = new Set(targets);
 		return {
 			ok: true,
@@ -337,7 +329,6 @@ export async function receiveFrame(
 		}
 		const human = registry.human(id);
 		if (human) {
-			// A reply for the operator or the user: they read it later (inbox, the app).
 			receipts.push(writeReceipt(store, copy.id, human, "queued", null, null));
 			names.push(human.name);
 			continue;
@@ -383,13 +374,9 @@ export async function receiveFrame(
 			machineId: peer.machineId,
 			targets,
 			sig: receiptSig(ready),
-			// A tracked message's receipts go back until it can no longer change.
 			until: copy.tracked
 				? now + ctx.service.deliveries.config.ttlMs + 60_000
 				: now + 30 * 60_000,
 		});
-	return {
-		ok: true,
-		receipts: ready.map(wireReceipt),
-	};
+	return { ok: true, receipts: ready.map(wireReceipt) };
 }

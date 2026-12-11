@@ -44,6 +44,44 @@ export async function antigravityParent(): Promise<number | null> {
 	return null;
 }
 
+export function antigravityCliRegistration(
+	b: NativeBinding,
+	role: "cli" | "wake" = "cli",
+	capabilities?: string[],
+): Registration {
+	return {
+		harness: "antigravity",
+		role,
+		...(capabilities ? { capabilities } : {}),
+		...(b.rootSessionId && {
+			meta: {
+				nativeRootSessionId: b.rootSessionId,
+				...(role === "wake" ? { nativeWakeBirth: b.birth } : {}),
+			},
+		}),
+		pid: b.pid,
+		sessionId: b.sessionId,
+		cwd: b.cwd,
+		project: null,
+		branch: null,
+		tags: [],
+	};
+}
+
+export function antigravityRootMismatch(
+	rootConversationId: unknown,
+	conversationId: string,
+	binding: NativeBinding | null,
+): boolean {
+	return Boolean(
+		typeof rootConversationId === "string" &&
+			rootConversationId &&
+			rootConversationId !== conversationId &&
+			binding?.rootSessionId &&
+			binding.rootSessionId !== rootConversationId,
+	);
+}
+
 export function validHookSession(sessionId: string) {
 	return (
 		ANTIGRAVITY_SESSION_ID.test(sessionId) &&
@@ -179,23 +217,11 @@ async function connectAntigravityRelay(
 		throw new Error("Antigravity could not verify this native conversation.");
 	await client.connect(true);
 	try {
-		const reg: Registration = {
-			harness: "antigravity",
-			role: "wake",
-			capabilities: b.rootSessionId ? [] : ["wake-children"],
-			...(b.rootSessionId && {
-				meta: {
-					nativeRootSessionId: b.rootSessionId,
-					nativeWakeBirth: b.birth,
-				},
-			}),
-			pid: b.pid,
-			sessionId: b.sessionId,
-			cwd: b.cwd,
-			project: null,
-			branch: null,
-			tags: [],
-		};
+		const reg = antigravityCliRegistration(
+			b,
+			"wake",
+			b.rootSessionId ? [] : ["wake-children"],
+		);
 		const reply = await client.call<{
 			nativeWake?: boolean;
 			agent?: { id: string };
@@ -290,42 +316,34 @@ export async function serveAntigravityWake(
 	} | null = null;
 	let goneStreak = 0;
 	let pendingState: Promise<"active" | "gone" | "unavailable"> | null = null;
-	const probe = async (): Promise<"active" | "gone" | "unavailable"> => {
-		if (!pidAlive(b.pid)) {
-			cachedProcess = null;
-			return "gone";
+	const fail = (status: "gone" | "unavailable") => {
+		if (status === "gone") cachedProcess = null;
+		else {
+			goneStreak = 0;
+			cachedProcess = { at: Date.now(), status };
 		}
+		return status;
+	};
+	const probe = async (): Promise<"active" | "gone" | "unavailable"> => {
+		if (!pidAlive(b.pid)) return fail("gone");
 		const now = Date.now();
 		if (cachedProcess && now - cachedProcess.at < 5000)
 			return cachedProcess.status;
 		const birth = await processStart(b.pid);
-		if (!birth) {
-			goneStreak = 0;
-			cachedProcess = { at: Date.now(), status: "unavailable" };
-			return "unavailable";
-		}
-		if (birth !== b.birth) {
-			cachedProcess = null;
-			return "gone";
-		}
+		if (!birth) return fail("unavailable");
+		if (birth !== b.birth) return fail("gone");
 		const primary = await antigravityProcess(b.pid, !!b.rootSessionId);
 		const { sessionId } =
 			primary.sessionId || b.rootSessionId
 				? primary
 				: await antigravityProcess(b.pid, false);
-		if (!sessionId) {
-			goneStreak = 0;
-			cachedProcess = { at: Date.now(), status: "unavailable" };
-			return "unavailable";
-		}
+		if (!sessionId) return fail("unavailable");
 		if (
 			sessionId !== root &&
 			!antigravityChildOf(antigravityConversations(), root, sessionId)
 		) {
-			goneStreak++;
 			cachedProcess = null;
-			if (goneStreak >= 3) return "gone";
-			return "unavailable";
+			return ++goneStreak >= 3 ? "gone" : "unavailable";
 		}
 		goneStreak = 0;
 		cachedProcess = { at: Date.now(), status: "active" };

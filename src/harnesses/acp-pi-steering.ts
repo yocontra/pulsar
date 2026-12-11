@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import { connect, createServer, type Server, type Socket } from "node:net";
+import { connect, type Socket } from "node:net";
 import { readFrames, writeFrame } from "../rpc.ts";
+import { type IpcServerHandle, listenIpcServer } from "./shared.ts";
 
 export const PI_ACP_STEERING = "PULSAR_PI_ACP_STEERING";
 
@@ -30,70 +31,69 @@ export class PiAcpSteering {
 	private session?: string;
 	private pending?: (outcome: Outcome) => void;
 	private readonly token = randomUUID();
-	private readonly server: Server;
+	private ipc?: IpcServerHandle;
 	onChange = () => {};
 
 	private readonly path: string;
 
 	constructor(path: string) {
 		this.path = path;
-		this.server = createServer((socket) => {
-			if (this.socket) return socket.destroy();
-			socket.setTimeout(1000, () => socket.destroy());
-			socket.on("error", () => {});
-			readFrames(socket, (frame) => {
-				if (
-					"event" in frame &&
-					frame.event === "hello" &&
-					socket !== this.socket
-				) {
-					const hello = frame.data as
-						| { token?: string; session?: string }
-						| undefined;
-					if (
-						hello?.token !== this.token ||
-						typeof hello.session !== "string" ||
-						!hello.session ||
-						(this.session && this.session !== hello.session)
-					)
-						return socket.destroy();
-					this.socket = socket;
-					this.hostSession = hello.session;
-					socket.setTimeout(0);
-					this.onChange();
-				} else if (
-					socket === this.socket &&
-					"id" in frame &&
-					frame.id === 1 &&
-					"result" in frame
-				) {
-					const result = frame.result;
-					this.pending?.(
-						result === "injected" || result === "idle" || result === "retained"
-							? result
-							: "uncertain",
-					);
-				}
-			});
-			socket.on("close", () => {
-				if (this.socket !== socket) return;
-				this.socket = undefined;
-				this.hostSession = undefined;
-				this.pending?.("uncertain");
-				this.onChange();
-			});
-		});
-		this.server.maxConnections = 1;
 	}
 
 	async listen() {
-		await new Promise<void>((resolve, reject) => {
-			this.server.once("error", reject);
-			this.server.listen(this.path, () => {
-				this.server.off("error", reject);
-				resolve();
-			});
-		});
+		this.ipc = await listenIpcServer(
+			this.path,
+			(socket) => {
+				if (this.socket) return socket.destroy();
+				readFrames(socket, (frame) => {
+					if (
+						"event" in frame &&
+						frame.event === "hello" &&
+						socket !== this.socket
+					) {
+						const hello = frame.data as
+							| { token?: string; session?: string }
+							| undefined;
+						if (
+							hello?.token !== this.token ||
+							typeof hello.session !== "string" ||
+							!hello.session ||
+							(this.session && this.session !== hello.session)
+						)
+							return socket.destroy();
+						this.socket = socket;
+						this.hostSession = hello.session;
+						socket.setTimeout(0);
+						this.onChange();
+					} else if (
+						socket === this.socket &&
+						"id" in frame &&
+						frame.id === 1 &&
+						"result" in frame
+					) {
+						const result = frame.result;
+						this.pending?.(
+							result === "injected" ||
+								result === "idle" ||
+								result === "retained"
+								? result
+								: "uncertain",
+						);
+					}
+				});
+			},
+			{
+				maxConnections: 1,
+				timeoutMs: 1000,
+				onClose: (socket) => {
+					if (this.socket !== socket) return;
+					this.socket = undefined;
+					this.hostSession = undefined;
+					this.pending?.("uncertain");
+					this.onChange();
+				},
+			},
+		);
 	}
 
 	async own(pid: number) {
@@ -152,8 +152,7 @@ export class PiAcpSteering {
 
 	close() {
 		this.pending?.("uncertain");
-		this.socket?.destroy();
-		this.server.close();
+		void this.ipc?.close();
 	}
 }
 

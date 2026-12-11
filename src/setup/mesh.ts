@@ -38,6 +38,7 @@ import {
 	type ServiceEnv,
 	serviceManagerAvailable,
 } from "./service.ts";
+import { firstLine } from "./shared.ts";
 
 export const ADMIN_DNS_URL = "https://login.tailscale.com/admin/dns";
 const ADMIN_MACHINES_URL = "https://login.tailscale.com/admin/machines";
@@ -77,6 +78,12 @@ function stripDot(s: string) {
 	return s.replace(/\.$/, "");
 }
 
+const BACKEND_STATES = {
+	NeedsLogin: "logged-out",
+	NeedsMachineAuth: "needs-approval",
+	Stopped: "stopped",
+} as const;
+
 /** Parses `tailscale status --json` into the setup's view of Tailscale. */
 export function parseTailscaleState(json: unknown): TailscaleState {
 	const s = (json ?? {}) as {
@@ -97,20 +104,17 @@ export function parseTailscaleState(json: unknown): TailscaleState {
 			}
 		> | null;
 	};
-	switch (s.BackendState) {
-		case "Running":
-			break;
-		case "NeedsLogin":
-			return { kind: "logged-out" };
-		case "NeedsMachineAuth":
-			return { kind: "needs-approval" };
-		case "Stopped":
-			return { kind: "stopped" };
-		default:
-			return {
-				kind: "unknown",
-				detail: `Tailscale is ${s.BackendState ?? "not answering"}`,
-			};
+	if (s.BackendState !== "Running") {
+		const kind =
+			s.BackendState && s.BackendState in BACKEND_STATES
+				? BACKEND_STATES[s.BackendState as keyof typeof BACKEND_STATES]
+				: null;
+		return kind
+			? { kind }
+			: {
+					kind: "unknown",
+					detail: `Tailscale is ${s.BackendState ?? "not answering"}`,
+				};
 	}
 	const self = parseStatusSelf(json);
 	if (!self)
@@ -167,7 +171,7 @@ export async function readTailscale(
 	}
 	return {
 		kind: "unknown",
-		detail: (r.stderr || r.stdout).trim().split("\n")[0] || "no answer",
+		detail: firstLine(r.stderr || r.stdout) || "no answer",
 	};
 }
 
@@ -215,7 +219,7 @@ export interface PulsarProbe {
 	port?: number;
 }
 
-/** Asks this node's own app (`GET /api/v1/hello`); null when nothing answers in time. */
+/** Queries this node's own `/api/v1/hello`; null on timeout or error. */
 async function probePulsar(
 	dnsName: string,
 	port: number,
@@ -239,17 +243,12 @@ async function probePulsar(
 	}
 }
 
-/**
- * Asks a peer's pulsar the way the daemon's federation does
- * (`GET /fed/v1/hello`, the same parser), on the given port, then the
- * default. Null when nothing answers.
- */
+/** Probes a peer via `/fed/v1/hello` on `port` then `DEFAULT_FED_PORT`. */
 export async function probePeerPulsar(
 	dnsName: string,
 	port: number,
 	fetchFn: typeof fetch,
 	timeoutMs: number,
-	/** This tailnet's MagicDNS suffix (this node's, never the peer's word). */
 	suffix: string | null,
 ): Promise<PulsarProbe | null> {
 	// Like the daemon's federation: this tailnet's MagicDNS names only, never a redirect.
@@ -283,30 +282,27 @@ export interface PeerReport {
 	pulsar: PulsarProbe | null;
 }
 
-/**
- * Same-user and tagged peers, listed; only nodes in the pool are probed (your
- * own untagged nodes, and tagged nodes `pulsar mesh allow` let in).
- */
+/** Lists same-user and tagged peers, probing only nodes in the pool. */
 export async function probePeers(
 	peers: TailscalePeer[],
 	port: number,
 	fetchFn: typeof fetch,
 	allowed: string[] | undefined,
-	/** This tailnet's MagicDNS suffix: only names under it are probed. */
 	suffix: string | null,
 ): Promise<PeerReport[]> {
 	const allow = allowed ?? readPoolConfig().allow;
-	const relevant = peers.filter((p) => p.sameUser || p.tagged);
 	const inPool = (p: TailscalePeer) =>
 		(p.sameUser && !p.tagged) || allow.includes(p.name.toLowerCase());
 	return Promise.all(
-		relevant.map(async (peer) => ({
-			peer,
-			pulsar:
-				peer.online && peer.dnsName && inPool(peer)
-					? await probePeerPulsar(peer.dnsName, port, fetchFn, 1500, suffix)
-					: null,
-		})),
+		peers
+			.filter((p) => p.sameUser || p.tagged)
+			.map(async (peer) => ({
+				peer,
+				pulsar:
+					peer.online && peer.dnsName && inPool(peer)
+						? await probePeerPulsar(peer.dnsName, port, fetchFn, 1500, suffix)
+						: null,
+			})),
 	);
 }
 
@@ -417,18 +413,7 @@ export interface MeshResult {
 	service?: InstallResult;
 }
 
-/**
- * `pulsar mesh on`: Tailscale installed, running and signed in; MagicDNS
- * on (re-checked on Enter after each fix); the node certificate: the
- * operator's own (checked), else from `tailscale cert` with HTTPS
- * certificates on (tailscale.com only; a self-hosted control server needs
- * the operator's own); the app turned on; the always-on service installed;
- * the pool listed; the app URL and a QR code printed.
- */
-/**
- * Checks the operator's certificate for `dnsName` and trusts its root for
- * this process's probes. False (with the reasons logged) when it can't be used.
- */
+/** Validates the operator's certificate for `dnsName` and trusts its root. */
 export function certOk(
 	own: TlsFiles,
 	dnsName: string,
@@ -454,11 +439,7 @@ export function certOk(
 	return true;
 }
 
-/**
- * What doctor says about the RP id: a problem when the `rpId` setting is
- * invalid (the app won't start), a note when passkeys can only be per
- * machine (the suffix can't be an RP id), else nothing.
- */
+/** Checks whether the RP id is valid or per-machine only. */
 export function rpIdCheck(
 	dnsName: string,
 	override?: string,
@@ -478,6 +459,7 @@ export function rpIdCheck(
 		: null;
 }
 
+/** Configures Tailscale, node TLS, always-on service, and probes peers. */
 export async function runMeshSetup(deps: MeshDeps): Promise<MeshResult> {
 	const { log } = deps;
 	const port = deps.port ?? DEFAULT_PORT;

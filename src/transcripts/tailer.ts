@@ -1,12 +1,9 @@
 import { type FSWatcher, type Stats, watch } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { debugLog } from "../log.ts";
 import { isAcpPdf, readAcpMedia } from "./acp-images.ts";
 import { sniffImage } from "./image-type.ts";
-
-export { sniffImage } from "./image-type.ts";
-
-import { debugLog } from "../log.ts";
 import { base64Bytes, blobHash, dataUrl } from "./summary.ts";
 import {
 	DOCUMENT_MAX_BYTES,
@@ -20,36 +17,7 @@ import {
 	type TranscriptSource,
 } from "./types.ts";
 
-/**
- * The shared transcript tailer. Drivers say where a session's log is and how
- * to parse a chunk of it; this module does the rest:
- *
- * - `read(agentId, cursor?)` pages history backwards: newest page first, each
- *   page oldest-first, `cursor` loads the page before it, null at the start.
- * - `subscribe(agentId, fn)` streams live events. All subscribers to one
- *   agent share one watcher (ref-counted): a size poll every `pollMs` with
- *   `fs.watch` as a hint. Only complete lines are parsed; a file that shrinks
- *   or is replaced restarts from its first line. Every `resolveMs` the
- *   watcher resolves the source again; when it names another file (the
- *   session moved), it follows that one from its end after a gap. A
- *   guessed file (`guess`: no session id) never replaces the one followed.
- *
- * Ordering: subscribe first, then page. Events are keyed by `id`, so the
- * overlap between a page and the live stream only replaces events in place.
- *
- * Backpressure: each subscriber has a bounded queue. A listener that returns
- * a promise gets no more batches until it settles; events queue meanwhile.
- * When the queue passes `queueLimit` it is dropped and replaced by one gap
- * marker (`role: "system", kind: "system", text: "gap"`, unique `gap:` id),
- * and newer events follow it. A restarted (truncated or replaced) file also
- * sends a gap. A client that sees a gap should re-read the newest page.
- *
- * Images: parsers say where each image sits in its record; the tailer gives
- * each image its `url` and remembers the line it came from (a bounded index
- * keyed by agent and image id, filled as pages and live lines are parsed).
- * `image(agentId, imageId)` re-reads that line, re-parses it, and decodes the
- * bytes. An image id the index has not seen (or has evicted) is not found.
- */
+export { sniffImage } from "./image-type.ts";
 
 export type ParseFn = (chunk: string, state: ParseState) => TranscriptEvent[];
 
@@ -57,37 +25,27 @@ export type ParseFn = (chunk: string, state: ParseState) => TranscriptEvent[];
 export interface ResolvedTranscript {
 	source: TranscriptSource;
 	parse: ParseFn;
-	/** The agent's folder (relative paths in summaries). */
 	cwd?: string | null;
-	/** Whether the last turn failed (the driver's `turnFailed`). */
 	turnFailed?: (tail: string) => boolean;
 }
 
 /** A folder scan can guess another session's file while this one is open. */
-function selectSource(
+const selectSource = (
 	current: ResolvedTranscript | null | undefined,
 	next: ResolvedTranscript | null,
-): ResolvedTranscript | null {
-	return current?.source.kind === "file" &&
-		next?.source.kind === "file" &&
-		next.source.guess &&
-		next.source.path !== current.source.path
+): ResolvedTranscript | null =>
+	current?.source.kind === "file" &&
+	next?.source.kind === "file" &&
+	next.source.guess &&
+	next.source.path !== current.source.path
 		? current
 		: next;
-}
 
-/** Finds an agent's transcript now; null when it has none (yet). Called again on every miss. */
 export type TranscriptResolver = (
 	agentId: string,
 ) => ResolvedTranscript | null | Promise<ResolvedTranscript | null>;
 
-/**
- * Receives live events. Returning a promise holds later batches until it
- * settles; any other return value is ignored.
- */
 export type TranscriptListener = (events: TranscriptEvent[]) => unknown;
-
-/** Sees every live batch of every watcher (the search index); must not throw. */
 export type TranscriptTap = (
 	agentId: string,
 	events: TranscriptEvent[],
@@ -95,25 +53,13 @@ export type TranscriptTap = (
 
 export interface TailerOptions {
 	resolve: TranscriptResolver;
-	/** Size poll interval for file sources (and the default for poll sources). */
 	pollMs?: number;
-	/**
-	 * How often a watcher following a file asks for the source again: the
-	 * session may have moved to another file (a new, resumed or forked
-	 * session), which it then follows after a gap.
-	 */
 	resolveMs?: number;
-	/** First read-back window for a history page; it doubles while the page is short. */
 	pageBytes?: number;
-	/** Largest read-back window for one page. */
 	maxPageBytes?: number;
-	/** Most events in one page (whole lines, so a page can stop short of it). */
 	pageEvents?: number;
-	/** Events a subscriber may have queued before they are replaced by a gap. */
 	queueLimit?: number;
-	/** Where clients fetch an image; already URI-encoded. */
 	imageUrl?: (agentId: string, imageId: string) => string;
-	/** Most image locations remembered across agents. */
 	imageIndexLimit?: number;
 }
 
@@ -131,21 +77,11 @@ const DEFAULTS = {
 
 type Options = typeof DEFAULTS & { resolve: TranscriptResolver };
 
-/** Largest line read back to serve an image (a line can hold several). */
 const IMAGE_LINE_MAX = 64 * 1024 * 1024;
-
 const NEWLINE = 0x0a;
-
-/**
- * Most bytes one tick reads from a transcript: a file found late (or a burst
- * of output) is caught up over several ticks instead of in one buffer.
- */
 export const MAX_READ = 4 * 1024 * 1024;
-
-/** One line (an inline image) may be read up to this size; longer ones are skipped. */
 export const MAX_LIVE_LINE = 64 * 1024 * 1024;
 
-/** Bytes `start` to `end` of a file (fewer when it is shorter), read without blocking. */
 async function readRange(
 	path: string,
 	start: number,
@@ -168,18 +104,19 @@ async function readRange(
 	}
 }
 
-async function statOrNull(path: string): Promise<Stats | null> {
-	try {
-		return await stat(path);
-	} catch {
-		return null;
-	}
-}
+const statOrNull = (path: string): Promise<Stats | null> =>
+	stat(path).catch(() => null);
 
-/**
- * Where content starts: 0, or just past line 1 for a source with a header
- * line. null while the header line is still incomplete.
- */
+const evictOldest = <K, V>(map: Map<K, V>, limit: number) => {
+	for (const k of map.keys()) {
+		if (map.size <= limit) break;
+		map.delete(k);
+	}
+};
+
+const isValidSource = async (r: ResolvedTranscript) =>
+	r.source.kind !== "file" || !r.source.validate || (await r.source.validate());
+
 async function contentStart(
 	path: string,
 	headerLine: boolean | undefined,
@@ -187,50 +124,39 @@ async function contentStart(
 	if (!headerLine) return 0;
 	const st = await statOrNull(path);
 	if (!st) return null;
-	let pos = 0;
-	let window = 4096;
-	while (pos < st.size) {
-		const buf = await readRange(path, pos, Math.min(st.size, pos + window));
-		if (!buf.length) return null; // Truncated since stat.
+	for (let pos = 0, w = 4096; pos < st.size; w = Math.min(w * 2, MAX_READ)) {
+		const buf = await readRange(path, pos, Math.min(st.size, pos + w));
+		if (!buf.length) return null;
 		const nl = buf.indexOf(NEWLINE);
 		if (nl >= 0) return pos + nl + 1;
 		pos += buf.length;
-		window = Math.min(window * 2, MAX_READ);
 	}
 	return null;
 }
 
-/** The offset just past the last newline before `end` (only complete lines), at least `floor`. */
 async function lastLineEnd(
 	path: string,
 	floor: number,
 	end: number,
 ): Promise<number> {
-	let hi = end;
-	let window = 4096;
-	while (hi > floor) {
-		const lo = Math.max(floor, hi - window);
-		const buf = await readRange(path, lo, hi);
-		const nl = buf.lastIndexOf(NEWLINE);
+	for (let hi = end, w = 4096; hi > floor; w = Math.min(w * 2, MAX_READ)) {
+		const lo = Math.max(floor, hi - w);
+		const nl = (await readRange(path, lo, hi)).lastIndexOf(NEWLINE);
 		if (nl >= 0) return lo + nl + 1;
 		hi = lo;
-		window = Math.min(window * 2, MAX_READ);
 	}
 	return floor;
 }
 
 interface Line {
 	offset: number;
-	/** Bytes, without the newline. */
 	length: number;
 	text: string;
 }
 
-/** Splits complete lines with their file offsets. */
 function lines(buf: Buffer, base: number): Line[] {
 	const out: Line[] = [];
-	let from = 0;
-	for (;;) {
+	for (let from = 0; ; ) {
 		const nl = buf.indexOf(NEWLINE, from);
 		if (nl < 0) break;
 		if (nl > from)
@@ -258,7 +184,6 @@ export function dedupe(events: TranscriptEvent[]): TranscriptEvent[] {
 	return out;
 }
 
-/** Where an image's record sits: one line of one file. */
 interface ImageLocation {
 	path: string;
 	ino: number;
@@ -266,7 +191,6 @@ interface ImageLocation {
 	length: number;
 }
 
-/** Image id → line, per agent, bounded (oldest dropped first). */
 class ImageIndex {
 	private readonly map = new Map<string, ImageLocation>();
 	private readonly opts: Options;
@@ -281,17 +205,13 @@ class ImageIndex {
 
 	urls(agentId: string, events: TranscriptEvent[]) {
 		for (const e of events) {
-			for (const image of e.images ?? [])
-				image.url = this.opts.imageUrl(agentId, image.id);
+			for (const img of e.images ?? [])
+				img.url = this.opts.imageUrl(agentId, img.id);
 			for (const doc of e.documents ?? [])
 				doc.url = this.opts.imageUrl(agentId, doc.id);
 		}
 	}
 
-	/**
-	 * Gives the images in `events` (parsed from `line`) their URLs and indexes
-	 * them, then empties `state.images`.
-	 */
 	add(
 		agentId: string,
 		file: { path: string; ino: number },
@@ -300,17 +220,14 @@ class ImageIndex {
 		events: TranscriptEvent[],
 	) {
 		this.urls(agentId, events);
-		if (state.images.size === 0) return;
+		if (!state.images.size) return;
 		for (const id of state.images.keys()) {
 			const key = ImageIndex.key(agentId, id);
 			this.map.delete(key);
 			this.map.set(key, { ...file, offset: line.offset, length: line.length });
 		}
 		state.images.clear();
-		for (const key of this.map.keys()) {
-			if (this.map.size <= this.opts.imageIndexLimit) break;
-			this.map.delete(key);
-		}
+		evictOldest(this.map, this.opts.imageIndexLimit);
 	}
 
 	get(agentId: string, imageId: string) {
@@ -318,7 +235,6 @@ class ImageIndex {
 	}
 }
 
-/** The value at a JSON path; `"<json>"` steps into a JSON-encoded string. */
 function walk(value: unknown, at: Array<string | number>): unknown {
 	let cur = value;
 	for (const step of at) {
@@ -336,10 +252,6 @@ function walk(value: unknown, at: Array<string | number>): unknown {
 	return cur;
 }
 
-/**
- * omp keeps image bytes in `<agent dir>/blobs/<sha256>`, next to the
- * `sessions` folder that holds the transcript (at any depth).
- */
 async function blobFile(
 	transcript: string,
 	hash: string,
@@ -357,7 +269,6 @@ async function blobFile(
 	return null;
 }
 
-/** Decodes an image's value from its record. */
 async function decodeImage(
 	value: unknown,
 	source: ImageSource,
@@ -375,9 +286,7 @@ async function decodeImage(
 			: { ok: false, reason: "unsupported" };
 	}
 	if (typeof value !== "string") return { ok: false, reason: "not_found" };
-	let data: Buffer;
 	if (source.mediaType === "application/pdf") {
-		// Documents: base64 only, and the bytes must be a PDF.
 		if (source.encoding !== "base64")
 			return { ok: false, reason: "unsupported" };
 		if (base64Bytes(value) > DOCUMENT_MAX_BYTES)
@@ -387,6 +296,7 @@ async function decodeImage(
 			? { ok: true, mediaType: "application/pdf", data: pdf }
 			: { ok: false, reason: "unsupported" };
 	}
+	let data: Buffer;
 	if (source.encoding === "blob") {
 		const hash = blobHash(value);
 		const file = hash ? await blobFile(transcript, hash) : null;
@@ -406,10 +316,10 @@ async function decodeImage(
 		data = Buffer.from(start ? value.slice(start) : value, "base64");
 	}
 	if (data.length > IMAGE_MAX_BYTES) return { ok: false, reason: "too_large" };
-	// Serve what the bytes are, and only an allowed type.
 	const mediaType = sniffImage(data);
-	if (!mediaType) return { ok: false, reason: "unsupported" };
-	return { ok: true, mediaType, data };
+	return mediaType
+		? { ok: true, mediaType, data }
+		: { ok: false, reason: "unsupported" };
 }
 
 let gapSeq = 0;
@@ -425,7 +335,6 @@ export function gapEvent(): TranscriptEvent {
 	};
 }
 
-/** One live listener with its bounded queue. */
 class Subscriber {
 	private queue: TranscriptEvent[] = [];
 	private busy = false;
@@ -440,7 +349,7 @@ class Subscriber {
 	}
 
 	push(events: TranscriptEvent[]) {
-		if (this.closed || events.length === 0) return;
+		if (this.closed || !events.length) return;
 		this.queue.push(...events);
 		if (this.queue.length > this.limit) this.queue = [gapEvent()];
 		this.schedule();
@@ -454,7 +363,7 @@ class Subscriber {
 
 	private flush() {
 		this.scheduled = false;
-		if (this.busy || this.closed || this.queue.length === 0) return;
+		if (this.busy || this.closed || !this.queue.length) return;
 		const batch = this.queue;
 		this.queue = [];
 		let result: unknown;
@@ -474,32 +383,25 @@ class Subscriber {
 	}
 }
 
-/** One agent's live watcher, shared by all its subscribers. */
 class Watcher {
 	readonly subs = new Set<Subscriber>();
+	readonly ready: Promise<void>;
 	private timer: NodeJS.Timeout | null = null;
 	private fsWatch: FSWatcher | null = null;
 	private resolved: ResolvedTranscript | null = null;
-	/** The source this watcher follows now (null until found, or once it went away). */
 	get source(): ResolvedTranscript | null {
 		return this.resolved;
 	}
-	// File sources.
 	private path: string | null = null;
 	private ino = -1;
 	private start = 0;
 	private offset = 0;
-	/** Inside a line longer than MAX_READ: drop bytes up to its end. */
 	private skipping = false;
 	private state: ParseState = newParseState();
-	// Poll sources.
 	private seen = new Map<string, string>();
 	private closed = false;
-	/** The first attach follows the file from its end; later ones read it from the start. */
 	private attached = false;
-	/** When the source was last resolved (a file source is checked again after `resolveMs`). */
 	private resolvedAt = 0;
-	/** One tick at a time; a tick asked for meanwhile runs right after. */
 	private running: Promise<void> | null = null;
 	private again = false;
 	private readonly agentId: string;
@@ -517,114 +419,79 @@ class Watcher {
 		this.opts = opts;
 		this.images = images;
 		this.onEmit = onEmit;
-		// The first tick attaches; the poll starts once the source (and its
-		// interval) is known.
 		this.ready = this.tick().then(() => {
 			if (this.closed) return;
-			this.timer = setInterval(() => void this.tick(), this.interval());
+			const ms =
+				this.resolved?.source.kind === "poll"
+					? (this.resolved.source.intervalMs ?? this.opts.pollMs)
+					: this.opts.pollMs;
+			this.timer = setInterval(() => void this.tick(), ms);
 			this.timer.unref?.();
 		});
 	}
 
-	/** Resolves once the first attach finished (the live offset is set). */
-	readonly ready: Promise<void>;
-
-	private interval() {
-		const source = this.resolved?.source;
-		return source?.kind === "poll"
-			? (source.intervalMs ?? this.opts.pollMs)
-			: this.opts.pollMs;
-	}
-
-	/**
-	 * Finds the source. On the first attempt a file is followed from its end
-	 * (history comes from `read`); a file found later is new, so it is read
-	 * from its first line.
-	 */
-	private async attach(initial: boolean) {
-		let resolved: ResolvedTranscript | null = null;
-		this.resolvedAt = Date.now();
-		try {
-			resolved = await this.opts.resolve(this.agentId);
-		} catch (e) {
-			debugLog(
-				`transcript resolve ${this.agentId} failed: ${(e as Error).message}`,
-			);
-		}
-		if (this.closed) return;
-		this.resolved = resolved;
-		if (!resolved || resolved.source.kind === "poll") return;
-		this.path = resolved.source.path;
-		const st = await statOrNull(this.path);
-		if (!st) {
-			this.resolved = null;
+	private async bindFile(
+		resolved: ResolvedTranscript,
+		fromEnd: boolean,
+		emitGap: boolean,
+	) {
+		if (resolved.source.kind !== "file") return;
+		const path = resolved.source.path;
+		const st = await statOrNull(path);
+		if (!st || this.closed) {
+			if (!emitGap) this.resolved = null;
 			return;
 		}
-		const replacing = this.ino !== -1;
+		if (emitGap) debugLog(`transcript ${this.agentId}: now following ${path}`);
+		const replacing = emitGap || this.ino !== -1;
+		this.resolved = resolved;
+		this.path = path;
 		this.ino = st.ino;
-		const start = await contentStart(this.path, resolved.source.headerLine);
+		const start = await contentStart(path, resolved.source.headerLine);
 		this.start = start ?? 0;
-		if (initial && start !== null) {
-			this.offset = await lastLineEnd(this.path, start, st.size);
+		this.skipping = false;
+		if (fromEnd && start !== null) {
+			this.offset = await lastLineEnd(path, start, st.size);
 			await this.prime(resolved);
 		} else {
 			this.offset = this.start;
-			this.skipping = false;
 			this.state = newParseState({ atStart: true, cwd: resolved.cwd ?? null });
 		}
 		this.watchFile();
 		if (replacing) this.emit([gapEvent()]);
 	}
 
-	/**
-	 * Resolves the source again. Another file (the session moved: new,
-	 * resumed, forked) is followed from its end, after a gap that makes
-	 * viewers re-read the newest page. A miss keeps the file it follows: a
-	 * lookup can fail for a moment.
-	 */
-	private async follow() {
+	private async syncSource(followOnly: boolean, fromEnd: boolean) {
 		this.resolvedAt = Date.now();
 		let next: ResolvedTranscript | null = null;
 		try {
-			next = selectSource(this.resolved, await this.opts.resolve(this.agentId));
+			const raw = await this.opts.resolve(this.agentId);
+			next = followOnly ? selectSource(this.resolved, raw) : raw;
 		} catch (e) {
 			debugLog(
 				`transcript resolve ${this.agentId} failed: ${(e as Error).message}`,
 			);
 		}
-		if (this.closed || next?.source.kind !== "file") return;
-		if (next.source.path === this.path) {
-			this.resolved = next;
+		if (this.closed) return;
+		if (followOnly) {
+			if (next?.source.kind !== "file") return;
+			if (next.source.path === this.path) {
+				this.resolved = next;
+				return;
+			}
+			await this.bindFile(next, true, true);
 			return;
 		}
-		const path = next.source.path;
-		const st = await statOrNull(path);
-		if (!st || this.closed) return;
-		debugLog(`transcript ${this.agentId}: now following ${path}`);
 		this.resolved = next;
-		this.path = path;
-		this.ino = st.ino;
-		const start = await contentStart(path, next.source.headerLine);
-		this.start = start ?? 0;
-		this.skipping = false;
-		if (start !== null) {
-			this.offset = await lastLineEnd(path, start, st.size);
-			await this.prime(next);
-		} else {
-			this.offset = this.start;
-			this.state = newParseState({ atStart: true, cwd: next.cwd ?? null });
-		}
-		this.watchFile();
-		this.emit([gapEvent()]);
+		if (!next || next.source.kind === "poll") return;
+		await this.bindFile(next, fromEnd, false);
 	}
 
-	/** Parses the end of the history so results find their calls; nothing is emitted. */
 	private async prime(resolved: ResolvedTranscript) {
 		const path = this.path!;
 		let from = Math.max(this.start, this.offset - this.opts.pageBytes);
 		if (from > this.start) {
-			const buf = await readRange(path, from, this.offset);
-			const nl = buf.indexOf(NEWLINE);
+			const nl = (await readRange(path, from, this.offset)).indexOf(NEWLINE);
 			from = nl >= 0 ? from + nl + 1 : this.offset;
 		}
 		this.state = newParseState({
@@ -633,17 +500,11 @@ class Watcher {
 		});
 		try {
 			const text = (await readRange(path, from, this.offset)).toString("utf8");
-			if (
-				text &&
-				(resolved.source.kind !== "file" ||
-					!resolved.source.validate ||
-					(await resolved.source.validate()))
-			)
+			if (text && (await isValidSource(resolved)))
 				resolved.parse(text, this.state);
 		} catch (e) {
 			debugLog(`transcript prime ${path}: ${(e as Error).message}`);
 		}
-		// Nothing is emitted, so nothing is indexed.
 		this.state.images.clear();
 	}
 
@@ -652,28 +513,21 @@ class Watcher {
 		this.fsWatch = null;
 		if (this.closed || !this.path) return;
 		try {
-			const watcher = watch(
-				this.path,
-				{ persistent: false },
-				() => void this.tick(),
-			);
-			this.fsWatch = watcher;
-			watcher.on("error", () => {
-				watcher.close();
-				if (this.fsWatch === watcher) this.fsWatch = null;
+			const w = watch(this.path, { persistent: false }, () => void this.tick());
+			this.fsWatch = w;
+			w.on("error", () => {
+				w.close();
+				if (this.fsWatch === w) this.fsWatch = null;
 			});
-		} catch {
-			// The poll still runs.
-		}
+		} catch {}
 	}
 
 	private emit(events: TranscriptEvent[]) {
-		if (this.closed || events.length === 0) return;
+		if (this.closed || !events.length) return;
 		for (const sub of this.subs) sub.push(events);
 		this.onEmit(this.agentId, events);
 	}
 
-	/** Reads what is new; resolves when this tick (and any asked for meanwhile) is done. */
 	tick(): Promise<void> {
 		if (this.closed) return Promise.resolve();
 		if (this.running) {
@@ -697,7 +551,7 @@ class Watcher {
 			if (!this.resolved) {
 				const initial = !this.attached;
 				this.attached = true;
-				await this.attach(initial);
+				await this.syncSource(false, initial);
 				if (!this.resolved || this.closed) return;
 			}
 			if (this.resolved.source.kind === "poll") await this.poll(attaching);
@@ -708,7 +562,7 @@ class Watcher {
 					!this.closed &&
 					Date.now() - this.resolvedAt >= this.opts.resolveMs
 				)
-					await this.follow();
+					await this.syncSource(true, true);
 			}
 		} catch (e) {
 			debugLog(`transcript tick ${this.agentId}: ${(e as Error).message}`);
@@ -719,19 +573,15 @@ class Watcher {
 		const path = this.path!;
 		const st = await statOrNull(path);
 		if (!st) {
-			// Gone: look for it again on the next tick.
 			this.resolved = null;
 			this.fsWatch?.close();
 			this.fsWatch = null;
 			return;
 		}
+		if (!(await isValidSource(resolved))) return;
 		const headerLine =
 			resolved.source.kind === "file" && resolved.source.headerLine;
-		const validate =
-			resolved.source.kind === "file" && resolved.source.validate;
-		if (validate && !(await validate())) return;
 		if (st.ino !== this.ino || st.size < this.offset) {
-			// Truncated or replaced: start over from the first line.
 			this.ino = st.ino;
 			this.start = (await contentStart(path, headerLine)) ?? 0;
 			this.offset = this.start;
@@ -741,7 +591,6 @@ class Watcher {
 			this.watchFile();
 		}
 		if (headerLine && this.offset === 0) {
-			// The header line is still being written.
 			const start = await contentStart(path, true);
 			if (start === null) return;
 			this.start = this.offset = start;
@@ -761,7 +610,6 @@ class Watcher {
 		}
 		let nl = buf.lastIndexOf(NEWLINE);
 		if (nl < 0 && end < st.size) {
-			// One line longer than a chunk: read on to its end, within limits.
 			buf = await readRange(
 				path,
 				this.offset,
@@ -775,12 +623,11 @@ class Watcher {
 				return this.offset < st.size;
 			}
 		}
-		if (nl < 0) return; // The line is still being written.
-		if ((validate && !(await validate())) || this.closed) return;
+		if (nl < 0) return;
+		if (!(await isValidSource(resolved)) || this.closed) return;
 		const complete = buf.subarray(0, nl + 1);
 		const base = this.offset;
 		this.offset += complete.length;
-		// Line by line, so each image is indexed by its line; one batch.
 		const out: TranscriptEvent[] = [];
 		const file = { path, ino: this.ino };
 		for (const line of lines(complete, base)) {
@@ -789,7 +636,6 @@ class Watcher {
 			out.push(...events);
 		}
 		this.emit(out);
-		// Continue catching up only when this read advanced past a complete line.
 		return end < st.size && this.offset < st.size;
 	}
 
@@ -808,11 +654,7 @@ class Watcher {
 				this.seen.set(e.id, json);
 				fresh.push(e);
 			}
-			// Remember a bounded window of ids (oldest first in the map).
-			for (const id of this.seen.keys()) {
-				if (this.seen.size <= 5000) break;
-				this.seen.delete(id);
-			}
+			evictOldest(this.seen, 5000);
 			if (!prime && !this.closed) this.emit(fresh);
 		} catch (e) {
 			debugLog(`transcript poll ${this.agentId}: ${(e as Error).message}`);
@@ -834,7 +676,6 @@ export class TranscriptTailer {
 	private readonly opts: Options;
 	private readonly watchers = new Map<string, Watcher>();
 	private readonly images: ImageIndex;
-	/** Set by the service: every live batch also goes here. */
 	tap: TranscriptTap | null = null;
 
 	constructor(opts: TailerOptions) {
@@ -842,70 +683,58 @@ export class TranscriptTailer {
 		this.images = new ImageIndex(this.opts);
 	}
 
-	/** Agents with a live watcher. */
 	get watching(): number {
 		return this.watchers.size;
 	}
 
-	/** Subscribers on one agent's watcher (0 when none). */
 	subscribers(agentId: string): number {
 		return this.watchers.get(agentId)?.subs.size ?? 0;
 	}
 
 	/** Resolve pages, attachments and search metadata against the same session as live events. */
 	async resolve(agentId: string): Promise<ResolvedTranscript | null> {
-		const next = await this.opts.resolve(agentId);
-		return selectSource(this.watchers.get(agentId)?.source, next);
+		return selectSource(
+			this.watchers.get(agentId)?.source,
+			await this.opts.resolve(agentId),
+		);
 	}
 
-	/**
-	 * One page of history, newest page first. Returns null when the agent has
-	 * no transcript. Throws on a cursor this source did not hand out.
-	 *
-	 * Pages end on whole lines, so an id can appear on two pages (a call before
-	 * the cursor, its result-updated copy after). Merge a page into what a
-	 * client holds by adding missing ids only; never overwrite a held one.
-	 */
+	/** One page of history, newest page first. Null when the agent has no transcript. */
 	async read(
 		agentId: string,
 		cursor?: string | null,
 	): Promise<TranscriptPage | null> {
-		// A lookup can miss for a moment (a folder scan under load, a registry
-		// update with another cwd): the source a live watcher follows still
-		// answers, so a page never says "no transcript" for one it is streaming.
 		const resolved =
 			(await this.resolve(agentId)) ??
 			this.watchers.get(agentId)?.source ??
 			null;
 		if (!resolved) return null;
-		const { source } = resolved;
-		if (source.kind === "poll") {
-			const page = await source.fetch(cursor ?? null);
+		if (resolved.source.kind === "poll") {
+			const page = await resolved.source.fetch(cursor ?? null);
 			this.images.urls(agentId, page.events);
 			return page;
 		}
 		return this.readFile(
 			agentId,
 			resolved,
-			source.path,
-			source.headerLine,
+			resolved.source.path,
+			resolved.source.headerLine,
 			cursor,
 		);
 	}
 
-	/**
-	 * An image an event of this agent's transcript named. Re-reads and
-	 * re-parses the line the image was indexed from, so a file that changed
-	 * since then gives not_found rather than the wrong bytes.
-	 */
+	/** Decodes an indexed image or document from its original transcript line. */
 	async image(agentId: string, imageId: string): Promise<ImageResult> {
 		const missing: ImageResult = { ok: false, reason: "not_found" };
 		const resolved = await this.resolve(agentId);
 		if (resolved?.source.kind === "poll")
 			return (await resolved.source.image?.(imageId)) ?? missing;
 		const at = this.images.get(agentId, imageId);
-		if (!at) return missing;
-		if (resolved?.source.kind !== "file" || resolved.source.path !== at.path)
+		if (
+			!at ||
+			resolved?.source.kind !== "file" ||
+			resolved.source.path !== at.path
+		)
 			return missing;
 		const st = await statOrNull(at.path);
 		if (!st || st.ino !== at.ino || st.size < at.offset + at.length)
@@ -914,8 +743,7 @@ export class TranscriptTailer {
 		const text = (
 			await readRange(at.path, at.offset, at.offset + at.length)
 		).toString("utf8");
-		if (resolved.source.validate && !(await resolved.source.validate()))
-			return missing;
+		if (!(await isValidSource(resolved))) return missing;
 		const state = newParseState({ cwd: resolved.cwd ?? null });
 		safeParse(resolved.parse, text, state);
 		const source = state.images.get(imageId);
@@ -936,31 +764,23 @@ export class TranscriptTailer {
 		headerLine: boolean | undefined,
 		cursor: string | null | undefined,
 	): Promise<TranscriptPage> {
-		const validate =
-			resolved.source.kind === "file" && resolved.source.validate;
-		if (validate && !(await validate())) return { events: [], cursor: null };
+		if (!(await isValidSource(resolved))) return { events: [], cursor: null };
 		const st = await statOrNull(path);
 		const start = st ? await contentStart(path, headerLine) : null;
 		if (!st || start === null) return { events: [], cursor: null };
 		let end: number;
-		if (cursor === undefined || cursor === null || cursor === "")
-			end = await lastLineEnd(path, start, st.size);
+		if (!cursor) end = await lastLineEnd(path, start, st.size);
 		else {
 			end = Number(cursor);
 			if (!/^\d+$/.test(cursor) || end < start || end > st.size)
 				throw new RangeError(`bad transcript cursor: ${cursor}`);
 		}
 		const { pageBytes, maxPageBytes, pageEvents } = this.opts;
-		let window = pageBytes;
-		for (;;) {
+		for (let window = pageBytes; ; ) {
 			let from = Math.max(start, end - window);
 			if (from > start) {
-				// The byte before `end` ends the newest line; a line start must come
-				// before it, or the page would be empty and the cursor stuck.
-				const head = await readRange(path, from, end - 1);
-				const nl = head.indexOf(NEWLINE);
+				const nl = (await readRange(path, from, end - 1)).indexOf(NEWLINE);
 				if (nl < 0) {
-					// One line longer than the window: widen until it fits.
 					window *= 2;
 					continue;
 				}
@@ -972,7 +792,7 @@ export class TranscriptTailer {
 			});
 			const file = { path, ino: st.ino };
 			const bytes = await readRange(path, from, end);
-			if (validate && !(await validate())) return { events: [], cursor: null };
+			if (!(await isValidSource(resolved))) return { events: [], cursor: null };
 			const parsed = lines(bytes, from).map((line) => {
 				const events = safeParse(resolved.parse, line.text, state);
 				this.images.add(agentId, file, line, state, events);
@@ -983,19 +803,17 @@ export class TranscriptTailer {
 				window *= 2;
 				continue;
 			}
-			// Keep whole lines from the end, up to `pageEvents` events.
 			let kept = parsed.length;
-			let count = 0;
-			while (kept > 0) {
+			for (let count = 0; kept > 0; kept--) {
 				const n = parsed[kept - 1]!.events.length;
 				if (count > 0 && count + n > pageEvents) break;
 				count += n;
-				kept--;
 			}
-			const first = parsed[kept]?.offset ?? from;
-			const events = dedupe(parsed.slice(kept).flatMap((l) => l.events));
-			const begin = kept > 0 ? first : from;
-			return { events, cursor: begin > start ? String(begin) : null };
+			const begin = kept > 0 ? (parsed[kept]?.offset ?? from) : from;
+			return {
+				events: dedupe(parsed.slice(kept).flatMap((l) => l.events)),
+				cursor: begin > start ? String(begin) : null,
+			};
 		}
 	}
 
@@ -1019,7 +837,7 @@ export class TranscriptTailer {
 			if (sub.closed) return;
 			sub.closed = true;
 			w.subs.delete(sub);
-			if (w.subs.size === 0 && this.watchers.get(agentId) === w) {
+			if (!w.subs.size && this.watchers.get(agentId) === w) {
 				w.close();
 				this.watchers.delete(agentId);
 			}

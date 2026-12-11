@@ -1,19 +1,19 @@
 import { lstat, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { withReadOnlyDb } from "../sqlite.ts";
+import { MAX_CHILDREN } from "./acp-child-index.ts";
 import {
 	ANTIGRAVITY_SESSION_ID,
 	antigravityConversations,
 } from "./antigravity-ident.ts";
 import { fields, message, utf8 } from "./antigravity-proto.ts";
+import { subagentRow, withReadOnlyDb } from "./shared.ts";
 import type {
 	FoundSubagent,
 	HarnessDriver,
 	SubagentTranscript,
 } from "./types.ts";
 
-const MAX_CHILDREN = 200;
 const MAX_DEPTH = 12;
 
 function string(value: unknown, max: number): string | null {
@@ -222,26 +222,26 @@ export function antigravityChildSupport(
 				const born = file?.birthtimeMs;
 				const status = state(row);
 				const name = string(row.agent_name, 120);
-				result.push({
-					key,
-					sessionId: key,
-					file: file?.isFile() ? path : null,
-					fileAvailable: file?.isFile() === true,
-					name:
-						string(row.title, 120) ??
-						childDisplayName(row.raw_summary, name) ??
-						name ??
-						"Antigravity child",
-					kind: "session",
-					agentType: name,
-					description: null,
-					state: status,
-					startedAt: born && born <= updatedAt ? born : updatedAt,
-					updatedAt,
-					finishedAt: status === "done" ? updatedAt : null,
-					callId: null,
-					parentKey: parent === root ? null : parent,
-				});
+				result.push(
+					subagentRow({
+						key,
+						sessionId: key,
+						file: file?.isFile() ? path : null,
+						fileAvailable: file?.isFile() === true,
+						name:
+							string(row.title, 120) ??
+							childDisplayName(row.raw_summary, name) ??
+							name ??
+							"Antigravity child",
+						kind: "session",
+						agentType: name,
+						state: status,
+						startedAt: born && born <= updatedAt ? born : updatedAt,
+						updatedAt,
+						finishedAt: status === "done" ? updatedAt : null,
+						parentKey: parent === root ? null : parent,
+					}),
+				);
 			}
 			return result;
 		},

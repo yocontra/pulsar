@@ -1,7 +1,5 @@
 import {
-	accessSync,
 	chmodSync,
-	constants,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -11,6 +9,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, join } from "node:path";
+import { which } from "./files.ts";
 
 /** Marks a `pulsar` command setup wrote, so nothing else is ever overwritten or removed. */
 const SHIM_MARKER = "# pulsar shim: written by `pulsar setup`";
@@ -145,31 +144,6 @@ export function pathAdvice(home = homedir()): string {
 	return `add it (${hint.file}), then open a new terminal:\n    ${hint.command}`;
 }
 
-/** The first executable `pulsar` on PATH, or null. */
-function resolveOnPath(
-	name = "pulsar",
-	path = process.env.PATH ?? "",
-): string | null {
-	const exts = WINDOWS
-		? (process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
-		: [""];
-	for (const dir of path.split(delimiter)) {
-		if (!dir) continue;
-		for (const ext of exts) {
-			const file = join(dir, name + ext);
-			try {
-				if (WINDOWS) {
-					if (lstatSync(file).isFile()) return file;
-				} else {
-					accessSync(file, constants.X_OK);
-					return file;
-				}
-			} catch {}
-		}
-	}
-	return null;
-}
-
 /** The node and CLI a shim setup wrote runs, or null. */
 export function shimTarget(path: string): { node: string; cli: string } | null {
 	try {
@@ -187,18 +161,13 @@ export function shimTarget(path: string): { node: string; cli: string } | null {
 	}
 }
 
-/**
- * Doctor's view of the `pulsar` command: ok, or what is wrong and the fix.
- * `envPath` is the PATH the operator's commands run with: this process's
- * by default; the login shell's when doctor runs under the service, whose
- * own PATH is not the operator's.
- */
+/** Doctor's view of the `pulsar` command: ok, or what is wrong and the fix. */
 export function shimStatus(
 	home = homedir(),
 	envPath = process.env.PATH ?? "",
 ): { ok: boolean; message: string } {
 	const path = shimPath(home);
-	const resolved = resolveOnPath("pulsar", envPath);
+	const resolved = which("pulsar", envPath);
 	const ours = existsSync(path) && ownsShim(path);
 	if (!ours)
 		return resolved

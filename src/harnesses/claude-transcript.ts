@@ -75,6 +75,16 @@ export function parseClaude(
 
 type Base = (id: string) => { id: string; ts: number; sidechain?: string };
 
+function peerMessageEvent(
+	base: ReturnType<Base>,
+	text: string,
+	from?: string,
+): TranscriptEvent {
+	const push = pulsarPush(text, from);
+	if (push) return pushEvent(base, push);
+	return { ...base, role: "peer", kind: "peer", text, ...(from && { from }) };
+}
+
 function userEvents(
 	rec: Record<string, unknown>,
 	uuid: string,
@@ -88,18 +98,12 @@ function userEvents(
 	if (origin?.kind === "peer") {
 		const team = teamEvents(contentText(content), uuid, base);
 		if (team) return team;
-		const from = str(origin.name) ?? str(origin.from);
-		const text = str(origin.body) ?? contentText(content);
-		const push = pulsarPush(text, from);
-		if (push) return [pushEvent(base(uuid), push)];
 		return [
-			{
-				...base(uuid),
-				role: "peer",
-				kind: "peer",
-				text,
-				...(from ? { from } : {}),
-			},
+			peerMessageEvent(
+				base(uuid),
+				str(origin.body) ?? contentText(content),
+				str(origin.name) ?? str(origin.from),
+			),
 		];
 	}
 	if (origin?.kind === "task-notification")
@@ -107,16 +111,10 @@ function userEvents(
 	if (rec.isMeta === true || rec.turnCompanion || rec.isCompactSummary)
 		return [];
 	if (typeof content === "string") {
-		// Agent-team messages: one event per teammate message.
 		const team = teamEvents(content, uuid, base);
 		if (team) return team;
-		// Sessions from before `origin` wrap peer messages in the text.
 		const peer = wrappedPeer(content);
-		if (peer) {
-			const push = pulsarPush(peer.text, peer.from);
-			if (push) return [pushEvent(base(uuid), push)];
-			return [{ ...base(uuid), role: "peer", kind: "peer", ...peer }];
-		}
+		if (peer) return [peerMessageEvent(base(uuid), peer.text, peer.from)];
 		const special = taggedUser(content, base(uuid));
 		if (special !== undefined) return special;
 		const text = userText(content);
@@ -238,18 +236,12 @@ function attachmentEvents(
 	if (team) return team;
 	if (origin?.kind === "peer") {
 		const peer = wrappedPeer(raw);
-		const from = peer?.from ?? str(origin.name) ?? str(origin.from);
-		const text = peer?.text ?? str(origin.body) ?? raw;
-		const push = pulsarPush(text, from);
-		if (push) return [pushEvent(base(uuid), push)];
 		return [
-			{
-				...base(uuid),
-				role: "peer",
-				kind: "peer",
-				text,
-				...(from ? { from } : {}),
-			},
+			peerMessageEvent(
+				base(uuid),
+				peer?.text ?? str(origin.body) ?? raw,
+				peer?.from ?? str(origin.name) ?? str(origin.from),
+			),
 		];
 	}
 	const special = taggedUser(raw, base(uuid));
@@ -490,38 +482,30 @@ function assistantEvents(
 		if (messageId && blockIndex !== null) id = `${messageId}#${blockIndex + i}`;
 		else if (messageId && block.type === "tool_use" && str(block.id))
 			id = `${messageId}#${block.id}`;
+		const head = { ...base(id), ...withModel };
 		if (block.type === "text" && str(block.text)?.trim())
 			out.push({
-				...base(id),
-				...withModel,
+				...head,
 				role: "assistant",
 				kind: "text",
 				text: block.text as string,
 			});
-		else if (block.type === "thinking" && str(block.thinking)?.trim())
+		else if (block.type === "thinking" || block.type === "redacted_thinking") {
+			const thought =
+				block.type === "thinking" ? str(block.thinking) : undefined;
 			out.push({
-				...base(id),
-				...withModel,
+				...head,
 				role: "assistant",
 				kind: "thinking",
-				text: block.thinking as string,
+				...(thought?.trim()
+					? { text: thought }
+					: { subtype: "hidden", text: "" }),
 			});
-		else if (block.type === "thinking" || block.type === "redacted_thinking")
-			// Reasoning the model keeps private: only that it thought.
-			out.push({
-				...base(id),
-				...withModel,
-				role: "assistant",
-				kind: "thinking",
-				subtype: "hidden",
-				text: "",
-			});
-		else if (
+		} else if (
 			typeof block.type === "string" &&
 			block.type.endsWith("_tool_result") &&
 			str(block.tool_use_id)
 		) {
-			// Server tools (web search, advisor) answer inside the assistant turn.
 			const content = Array.isArray(block.content) ? block.content : [];
 			const found = links(content);
 			const text =
@@ -544,14 +528,7 @@ function assistantEvents(
 			const callId = str(block.id);
 			const name = str(block.name);
 			if (callId && name) {
-				const call = callEvent(
-					state,
-					{ ...base(id), ...withModel },
-					name,
-					callId,
-					block.input,
-				);
-				// Where the session was when it made the call (after a `cd`).
+				const call = callEvent(state, head, name, callId, block.input);
 				const cwd = str(rec.cwd);
 				if (call.tool && cwd && cwd !== state.cwd && cwd.length <= 1024)
 					call.tool.cwd = cwd;

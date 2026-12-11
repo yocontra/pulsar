@@ -1,10 +1,10 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { parseJsonSafe } from "../util.ts";
 import type { FileState, UsageRecord } from "./parse.ts";
+import { count, obj, validModel } from "./shared.ts";
 
-const UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
-
-const STEP_ID = new RegExp(`^${UUID}$`, "i");
+const STEP_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export function kimiUsageDir() {
 	return join(
@@ -13,14 +13,8 @@ export function kimiUsageDir() {
 	);
 }
 
-type Json = Record<string, unknown>;
-const object = (v: unknown): Json | null =>
-	v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : null;
-const count = (n: unknown) =>
-	typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null;
-
 function counts(v: unknown) {
-	const u = object(v);
+	const u = obj(v);
 	if (!u) return null;
 	const input = count(u.inputOther);
 	const output = count(u.output);
@@ -42,12 +36,7 @@ export function kimiUsageLine(
 		!line.includes('"context.append_loop_event"')
 	)
 		return null;
-	let row: Json | null;
-	try {
-		row = object(JSON.parse(line));
-	} catch {
-		return null;
-	}
+	const row = obj(parseJsonSafe(line));
 	if (row?.agentId !== agentId) return null;
 	if (row.type === "usage.record") {
 		delete state.kimiUsage;
@@ -56,10 +45,7 @@ export function kimiUsageLine(
 		if (
 			row.usageScope === "turn" &&
 			state.kimiStep &&
-			typeof model === "string" &&
-			model.length > 0 &&
-			model.length <= 200 &&
-			!/\p{Cc}/u.test(model) &&
+			validModel(model) &&
 			typeof time === "number" &&
 			Number.isSafeInteger(time) &&
 			time > 0 &&
@@ -76,7 +62,7 @@ export function kimiUsageLine(
 		return null;
 	}
 	if (row.type !== "context.append_loop_event") return null;
-	const event = object(row.event);
+	const event = obj(row.event);
 	if (!event) return null;
 	if (event.type === "step.begin") {
 		delete state.kimiUsage;

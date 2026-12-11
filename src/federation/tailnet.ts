@@ -5,26 +5,15 @@ import {
 	type TailscaleRunner,
 } from "../http/identity.ts";
 
-/** A node on the tailnet, as `tailscale status --json` lists it. */
 export interface TailnetNode {
-	/** Stable node id (`StableID`); `whois` names the same id. */
 	nodeId: string;
-	/** Short name ("studio"). */
 	name: string;
-	/**
-	 * MagicDNS name without the trailing dot: `studio.tail1234.ts.net` on
-	 * tailscale.com, `studio.<dns.base_domain>` on Headscale.
-	 */
 	dnsName: string;
-	/** The owning user's id; tagged nodes are owned by the tag, not a user. */
 	userId: string | null;
-	/** The owning user's login (`tagged-devices` for tagged nodes). */
 	login: string | null;
 	tags: string[];
 	online: boolean;
-	/** The port its pulsar serves on, once a probe found it. */
 	port?: number;
-	/** Its Tailscale addresses (`TailscaleIPs`), when status listed them. */
 	ips?: string[];
 }
 
@@ -33,30 +22,19 @@ export interface TailnetStatus {
 	peers: TailnetNode[];
 }
 
-/** The login Tailscale and Headscale give every tagged node. */
 const TAGGED_LOGIN = "tagged-devices";
 
-/**
- * The network federation runs on. The real one is Tailscale; tests use an
- * in-process fake. `fetch` reaches only a tailnet node's pulsar, by its
- * MagicDNS name, never an arbitrary URL.
- */
 export interface Tailnet {
 	status(): Promise<TailnetStatus | null>;
 	fetch(node: TailnetNode, path: string, init?: RequestInit): Promise<Response>;
 }
 
-function str(v: unknown): string | null {
-	return typeof v === "string" && v ? v : null;
-}
+const str = (v: unknown): string | null =>
+	typeof v === "string" && v ? v : null;
 
-function idOf(v: unknown): string | null {
-	return typeof v === "number" || (typeof v === "string" && v)
-		? String(v)
-		: null;
-}
+const idOf = (v: unknown): string | null =>
+	typeof v === "number" || (typeof v === "string" && v) ? String(v) : null;
 
-/** One DNS label: letters, digits and inner hyphens. */
 const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i;
 
 function dnsLabels(name: string): string[] | null {
@@ -64,37 +42,19 @@ function dnsLabels(name: string): string[] | null {
 	return name.length < 254 && l.every((x) => LABEL.test(x)) ? l : null;
 }
 
-/**
- * The tailnet's MagicDNS suffix from a node's name: everything after the
- * first label (`studio.tail1234.ts.net` → `tail1234.ts.net`; on Headscale
- * the configured `dns.base_domain`). Null for a one-label name.
- */
 export function magicDnsSuffix(dnsName: string): string | null {
 	const l = dnsLabels(dnsName);
 	return l && l.length >= 2 ? l.slice(1).join(".") : null;
 }
 
-/** True when `domain` is itself a public suffix (PSL, private section too) or one label. */
 function isPublicSuffix(domain: string): boolean {
 	const d = domain.toLowerCase().replace(/\.$/, "");
-	if (!d.includes(".")) return true;
-	return getPublicSuffix(d, { allowPrivateDomains: true }) === d;
+	return (
+		!d.includes(".") || getPublicSuffix(d, { allowPrivateDomains: true }) === d
+	);
 }
 
-/**
- * The WebAuthn RP id for a node: the tailnet's MagicDNS suffix, shared by
- * every node, so a ceremony relayed through another node's app verifies.
- * `node.tail1234.ts.net` → `tail1234.ts.net`; on Headscale
- * `node.mesh.corp.example` → `mesh.corp.example` (never the broader
- * registrable domain `corp.example`: other sites there must not get these
- * passkeys). When the suffix is itself a public suffix or one label
- * (`*.c.ts.net`, a base domain like `internal` or `home.arpa`), browsers
- * refuse it as an RP id, so the node's own name is used: passkeys then work
- * per machine only.
- *
- * `override` (the `rpId` setting) must be the node's name or a suffix of it
- * and not a public suffix; anything else throws.
- */
+/** WebAuthn RP id for a tailnet node: shared MagicDNS suffix, else the node itself if suffix is public/single-label. */
 export function tailnetRpId(dnsName: string, override?: string | null): string {
 	const name = dnsName.toLowerCase().replace(/\.$/, "");
 	if (override) {
@@ -114,10 +74,7 @@ export function tailnetRpId(dnsName: string, override?: string | null): string {
 	return suffix && !isPublicSuffix(suffix) ? suffix : name;
 }
 
-/**
- * True for a MagicDNS name of this tailnet: one host label under `suffix`
- * (the tailnet's MagicDNS suffix). Federation requests go only to these.
- */
+/** True for a MagicDNS host label directly under `suffix`. */
 export function isTailnetName(name: string, suffix: string | null): boolean {
 	if (!suffix) return false;
 	const l = dnsLabels(name);

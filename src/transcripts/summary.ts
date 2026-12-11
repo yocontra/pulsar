@@ -2,13 +2,16 @@ import type { ParsedPush } from "../push-frame.ts";
 import {
 	callLine,
 	describeCall,
-	patchFiles,
+	editStats,
+	patchTotals,
 	resultFacts,
 	shellCommand,
 	shortPath,
 	toolKind,
+	toolPath,
 } from "./describe.ts";
 import { pulsarTool } from "./pulsar.ts";
+import { cut, lineCount, obj, strOrUndef } from "./shared.ts";
 import { readableToolInput, readableToolText } from "./tool-text.ts";
 import {
 	DETAIL_LINKS,
@@ -16,16 +19,17 @@ import {
 	IMAGE_TYPES,
 	type ImageSource,
 	type ImageType,
+	NOTICE_TEXT_CAP,
 	type ParseState,
 	TOOL_OUTPUT_CAP,
 	type ToolDetail,
 	type TranscriptEvent,
-	type TranscriptPush,
 } from "./types.ts";
 
 /** Shared helpers for the harness transcript parsers. */
 
-export { shortPath };
+export { obj, shortPath };
+export const str = strOrUndef;
 
 /** Each complete JSON line in `chunk`, parsed; malformed lines are skipped. */
 export function jsonLines(chunk: string): Record<string, unknown>[] {
@@ -42,16 +46,6 @@ export function jsonLines(chunk: string): Record<string, unknown>[] {
 		}
 	}
 	return out;
-}
-
-export function obj(value: unknown): Record<string, unknown> | null {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
-export function str(value: unknown): string | undefined {
-	return typeof value === "string" ? value : undefined;
 }
 
 /** Milliseconds from an ISO string, epoch milliseconds, or epoch seconds; `fallback` otherwise. */
@@ -106,39 +100,45 @@ export function pushEvent(
 	base: { id: string; ts: number; sidechain?: string },
 	p: ParsedPush,
 ): TranscriptEvent {
-	const pulsar: TranscriptPush = {
-		sender: p.sender,
-		...(p.messageId ? { messageId: p.messageId } : {}),
-		...(p.machine ? { machine: p.machine } : {}),
-		...(p.attempt ? { attempt: p.attempt } : {}),
+	const op = p.sender === "operator";
+	return {
+		...base,
+		role: op ? "user" : "peer",
+		kind: op ? "text" : "peer",
+		text: p.body,
+		from: p.from,
+		pulsar: {
+			sender: p.sender,
+			...(p.messageId && { messageId: p.messageId }),
+			...(p.machine && { machine: p.machine }),
+			...(p.attempt && { attempt: p.attempt }),
+		},
 	};
-	return p.sender === "operator"
-		? {
-				...base,
-				role: "user",
-				kind: "text",
-				text: p.body,
-				from: p.from,
-				pulsar,
-			}
-		: {
-				...base,
-				role: "peer",
-				kind: "peer",
-				text: p.body,
-				from: p.from,
-				pulsar,
-			};
+}
+
+/** Keep task output in the shared expandable row and out of its title. */
+export function backgroundJob(
+	base: Pick<TranscriptEvent, "id" | "ts">,
+	summary: string,
+	status: string,
+	body: string,
+): TranscriptEvent {
+	return {
+		...base,
+		role: "system",
+		kind: "system",
+		subtype: "task",
+		notice: { type: "background_job", summary, status },
+		text:
+			body.length > NOTICE_TEXT_CAP
+				? `${body.slice(0, NOTICE_TEXT_CAP)}\n…`
+				: body,
+	};
 }
 
 function oneLine(text: string, max = 80): string {
 	const flat = text.replace(/\s+/g, " ").trim();
 	return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
-}
-
-function lineCount(text: unknown): number {
-	if (typeof text !== "string" || text === "") return 0;
-	return text.replace(/\n$/, "").split("\n").length;
 }
 
 const SHELL = new Set(["bash", "shell", "exec_command", "local_shell"]);
@@ -161,17 +161,10 @@ export function summarizeCall(
 ): string {
 	const lower = name.toLowerCase();
 	const args = obj(input) ?? {};
-	const path = str(args.file_path) ?? str(args.path) ?? str(args.notebook_path);
+	const path = toolPath(input);
 	const p = path ? shortPath(path, cwd) : "";
 	if ((lower === "edit" || lower === "multiedit") && p) {
-		const edits = Array.isArray(args.edits) ? args.edits : [args];
-		let added = 0;
-		let removed = 0;
-		for (const e of edits) {
-			const edit = obj(e) ?? {};
-			added += lineCount(edit.new_string ?? edit.newText);
-			removed += lineCount(edit.old_string ?? edit.oldText);
-		}
+		const { added, removed } = editStats(input);
 		return `Edited ${p} +${added} −${removed}`;
 	}
 	if (lower === "write" && p) {
@@ -184,9 +177,7 @@ export function summarizeCall(
 	}
 	if (lower === "apply_patch") {
 		const patch = typeof input === "string" ? input : (str(args.input) ?? "");
-		const files = patchFiles(patch);
-		const added = files.reduce((n, f) => n + f.added, 0);
-		const removed = files.reduce((n, f) => n + f.removed, 0);
+		const { files, added, removed } = patchTotals(patch);
 		if (files.length > 1)
 			return `Patched ${files.length} files +${added} −${removed}`;
 		const one = files[0] ? shortPath(files[0].path, cwd) : "files";
@@ -244,10 +235,6 @@ const DENIED =
 const INTERRUPTED = /^\[Request interrupted by user|^Interrupted by user/i;
 const TIMED_OUT = /^Command timed out after (\d+(?:\.\d+)?)\s*(ms|s|m|min)\b/i;
 const BACKGROUND = /^(?:Command )?running in background with ID:\s*(\S+)/i;
-
-function cut(text: string, max: number): string {
-	return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
 
 /** Web search links from Claude's `Links: [{title, url}, …]` result text. */
 function webLinks(output: string): ToolDetail["links"] {
@@ -612,18 +599,41 @@ export function partDocument(
 	};
 }
 
+function collectContent<T>(
+	content: unknown,
+	at: Array<string | number>,
+	pick: (part: unknown, path: Array<string | number>) => T | null,
+): T[] {
+	if (!Array.isArray(content)) return [];
+	const out: T[] = [];
+	content.forEach((part, i) => {
+		const found = pick(part, [...at, i]);
+		if (found) out.push(found);
+	});
+	return out;
+}
+
+function attachMedia<F extends FoundImage, Out>(
+	state: ParseState,
+	event: TranscriptEvent | undefined,
+	found: F[],
+	prefix: "doc" | "img",
+	build: (id: string, f: F) => Out,
+): Out[] | undefined {
+	if (!event || found.length === 0) return undefined;
+	return found.map((f, n) => {
+		const id = `${event.id}#${prefix}${n}${f.digest ? `-${f.digest}` : ""}`;
+		state.images.set(id, f.source);
+		return build(id, f);
+	});
+}
+
 /** PDFs in a content array at `at`, in order. */
 export function contentDocuments(
 	content: unknown,
 	at: Array<string | number>,
 ): FoundDocument[] {
-	if (!Array.isArray(content)) return [];
-	const out: FoundDocument[] = [];
-	content.forEach((part, i) => {
-		const found = partDocument(part, [...at, i]);
-		if (found) out.push(found);
-	});
-	return out;
+	return collectContent(content, at, partDocument);
 }
 
 /**
@@ -636,20 +646,18 @@ export function attachDocuments(
 	found: FoundDocument[],
 	name?: string,
 ): void {
-	if (!event || found.length === 0) return;
-	event.documents = found.map((f, n) => {
-		const id = `${event.id}#doc${n}${f.digest ? `-${f.digest}` : ""}`;
+	const docs = attachMedia(state, event, found, "doc", (id, f) => {
 		const label = f.name ?? name;
-		state.images.set(id, f.source);
 		return {
 			id,
-			mediaType: "application/pdf",
+			mediaType: "application/pdf" as const,
 			url: "",
 			...(label ? { name: label.slice(0, 200) } : {}),
 			...(f.bytes !== undefined ? { bytes: f.bytes } : {}),
 			...(f.pages ? { pages: f.pages } : {}),
 		};
 	});
+	if (docs && event) event.documents = docs;
 }
 
 /** Inline images in a content array at `at`, in order. */
@@ -657,13 +665,7 @@ export function contentImages(
 	content: unknown,
 	at: Array<string | number>,
 ): FoundImage[] {
-	if (!Array.isArray(content)) return [];
-	const out: FoundImage[] = [];
-	content.forEach((part, i) => {
-		const found = partImage(part, [...at, i]);
-		if (found) out.push(found);
-	});
-	return out;
+	return collectContent(content, at, partImage);
 }
 
 /**
@@ -675,16 +677,12 @@ export function attachImages(
 	event: TranscriptEvent | undefined,
 	found: FoundImage[],
 ): void {
-	if (!event || found.length === 0) return;
-	event.images = found.map((f, n) => {
-		const id = `${event.id}#img${n}${f.digest ? `-${f.digest}` : ""}`;
-		state.images.set(id, f.source);
-		return {
-			id,
-			// partImage only finds image types.
-			mediaType: f.source.mediaType as ImageType,
-			url: "",
-			...(f.bytes !== undefined ? { bytes: f.bytes } : {}),
-		};
-	});
+	const images = attachMedia(state, event, found, "img", (id, f) => ({
+		id,
+		// partImage only finds image types.
+		mediaType: f.source.mediaType as ImageType,
+		url: "",
+		...(f.bytes !== undefined ? { bytes: f.bytes } : {}),
+	}));
+	if (images && event) event.images = images;
 }

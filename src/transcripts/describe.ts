@@ -4,6 +4,7 @@
  * one-line summaries and the web app's tool cards. Pure: no I/O, no DOM.
  */
 import { execCalls, isShell, shellCommand } from "./command.ts";
+import { asStr, lineCount, pick, rec } from "./shared.ts";
 import { messageContent } from "./tool-text.ts";
 import type { ToolDetail, TranscriptTodo } from "./types.ts";
 
@@ -53,72 +54,45 @@ export interface ToolLine {
 	facts: string[];
 }
 
+const KIND_ALIASES: [ToolKind, string][] = [
+	[
+		"shell",
+		"bash,shell,exec_command,local_shell,local_shell_call,run_terminal_cmd,run_command,monitor,bashoutput,bash_output,killshell,kill_shell,taskstop,write_stdin",
+	],
+	["code", "exec,eval"],
+	["read", "read,view,read_file,notebookread,cat"],
+	["image", "view_image"],
+	["edit", "edit,edit_file,multiedit,str_replace,str_replace_editor"],
+	["patch", "apply_patch,patch"],
+	["write", "write,create,write_file"],
+	["notebook", "notebookedit,notebook_edit"],
+	["search", "grep,search,rg,codebase_search"],
+	["list", "glob,ls,find,list,list_dir"],
+	["websearch", "websearch,web_search,web_search_call"],
+	["fetch", "webfetch,web_fetch,fetch"],
+	["todo", "todowrite,todoread,update_steps,update_plan,todo"],
+	["plan", "exitplanmode,enterplanmode"],
+	["question", "askuserquestion,ask,question,request_user_input"],
+	["task", "task,agent,spawn_agent"],
+	["message", "sendmessage,send_message,send_input,followup_task"],
+	["wait", "wait,wait_agent"],
+	["skill", "skill"],
+	["tools", "toolsearch"],
+	["advisor", "advisor"],
+];
 const KINDS: Record<string, ToolKind> = Object.create(null);
-const add = (kind: ToolKind, ...names: string[]) => {
-	for (const n of names) KINDS[n] = kind;
-};
-add(
-	"shell",
-	"bash",
-	"shell",
-	"exec_command",
-	"local_shell",
-	"local_shell_call",
-	"run_terminal_cmd",
-	"run_command",
-	"monitor",
-	"bashoutput",
-	"bash_output",
-	"killshell",
-	"kill_shell",
-	"taskstop",
-	"write_stdin",
-);
-add("code", "exec", "eval");
-add("read", "read", "view", "read_file", "notebookread", "cat");
-add("image", "view_image");
-add(
-	"edit",
-	"edit",
-	"edit_file",
-	"multiedit",
-	"str_replace",
-	"str_replace_editor",
-);
-add("patch", "apply_patch", "patch");
-add("write", "write", "create", "write_file");
-add("notebook", "notebookedit", "notebook_edit");
-add("search", "grep", "search", "rg", "codebase_search");
-add("list", "glob", "ls", "find", "list", "list_dir");
-add("websearch", "websearch", "web_search", "web_search_call");
-add("fetch", "webfetch", "web_fetch", "fetch");
-add("todo", "todowrite", "todoread", "update_steps", "update_plan", "todo");
-add("plan", "exitplanmode", "enterplanmode");
-add("question", "askuserquestion", "ask", "question", "request_user_input");
-add("task", "task", "agent", "spawn_agent");
-add("message", "sendmessage", "send_message", "send_input", "followup_task");
-add("wait", "wait", "wait_agent");
-add("skill", "skill");
-add("tools", "toolsearch");
-add("advisor", "advisor");
+for (const [kind, names] of KIND_ALIASES)
+	for (const n of names.split(",")) KINDS[n] = kind;
 
-/**
- * `mcp__linear__create_issue` → linear / create_issue; null for other tools.
- * omp's minted `mcp__<server>_<tool>` can't say where the server ends
- * (`apple-mail` mints `apple_mail`), so it keeps the whole name as the tool
- * with no server.
- */
+/** Parses MCP tool names (`mcp__srv__tool`, `mcp_srv_tool`, or omp's `mcp__srv_tool`). */
 function mcpName(name: string): { server: string; tool: string } | null {
 	const m =
-		/^mcp__(.+?)__(.+)$/i.exec(name) ??
-		// pi/omp: `mcp_<server>_<tool>` (the server name has no underscore).
-		/^mcp_([a-z0-9-]+)_(.+)$/i.exec(name);
+		/^mcp__(.+?)__(.+)$/i.exec(name) ?? /^mcp_([a-z0-9-]+)_(.+)$/i.exec(name);
 	if (m) return { server: m[1]!, tool: m[2]! };
 	const minted = /^mcp__([a-z0-9][a-z0-9_]*)$/i.exec(name);
 	return minted ? { server: "", tool: minted[1]! } : null;
 }
 
-/** "linear.create_issue", or just the tool when the server isn't known. */
 const mcpLabel = (m: { server: string; tool: string }) =>
 	m.server ? `${m.server}.${m.tool}` : m.tool;
 
@@ -131,15 +105,13 @@ const protocolKinds: Record<string, ToolKind> = {
 	execute: "shell",
 	fetch: "fetch",
 };
-export function permitsFileEdit(kind: string | null | undefined) {
-	return (
-		!kind ||
-		kind === "edit" ||
-		kind === "delete" ||
-		kind === "move" ||
-		kind === "other"
-	);
-}
+export const permitsFileEdit = (kind: string | null | undefined) =>
+	!kind ||
+	kind === "edit" ||
+	kind === "delete" ||
+	kind === "move" ||
+	kind === "other";
+
 export function toolKind(name: string, protocolKind?: string): ToolKind {
 	if (mcpName(name)) return "mcp";
 	return (
@@ -150,12 +122,6 @@ export function toolKind(name: string, protocolKind?: string): ToolKind {
 		"other"
 	);
 }
-
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
-const rec = (v: unknown): Record<string, unknown> =>
-	v && typeof v === "object" && !Array.isArray(v)
-		? (v as Record<string, unknown>)
-		: {};
 
 /** First line, whitespace collapsed, cut at `max` with an ellipsis. */
 export function oneLine(text: string, max = 80): string {
@@ -178,21 +144,20 @@ export function toolLabel(name: string): string {
 }
 
 /** The file a call works on, from any harness's argument name. */
-export function toolPath(input: unknown): string {
-	const a = rec(input);
-	return (
-		str(a.file_path) ||
-		str(a.path) ||
-		str(a.notebook_path) ||
-		str(a.filePath) ||
-		str(a.target_file)
+export const toolPath = (input: unknown): string =>
+	pick(
+		rec(input),
+		"file_path",
+		"path",
+		"notebook_path",
+		"filePath",
+		"target_file",
 	);
-}
 
 export type Todo = TranscriptTodo;
 
 function todoStatus(v: unknown): Todo["status"] {
-	const s = str(v).toLowerCase();
+	const s = asStr(v).toLowerCase();
 	if (s === "completed" || s === "done" || s === "complete") return "done";
 	if (s === "in_progress" || s === "active" || s === "in-progress")
 		return "active";
@@ -214,7 +179,7 @@ export function todos(input: unknown): Todo[] | null {
 		return list.map((t) => {
 			const o = rec(t);
 			return {
-				text: str(o.content) || str(o.step) || str(o.text) || str(t),
+				text: asStr(o.content) || asStr(o.step) || asStr(o.text) || asStr(t),
 				status: todoStatus(o.status),
 			};
 		});
@@ -225,7 +190,7 @@ export function todos(input: unknown): Todo[] | null {
 				? (rec(phase).items as unknown[])
 				: [])
 				out.push({
-					text: str(item) || str(rec(item).text),
+					text: asStr(item) || asStr(rec(item).text),
 					status: todoStatus(rec(item).status),
 				});
 		return out;
@@ -245,21 +210,21 @@ export function questions(input: unknown): Question[] {
 	const a = rec(input);
 	const list = Array.isArray(a.questions)
 		? a.questions
-		: str(a.question)
+		: asStr(a.question)
 			? [a]
 			: [];
 	return list.map((q) => {
 		const o = rec(q);
 		const options = Array.isArray(o.options) ? o.options : [];
 		return {
-			question: str(o.question) || str(o.text),
-			...(str(o.header) ? { header: str(o.header) } : {}),
+			question: asStr(o.question) || asStr(o.text),
+			...(asStr(o.header) ? { header: asStr(o.header) } : {}),
 			options: options.map((x) => {
 				const opt = rec(x);
 				return {
-					label: str(opt.label) || str(x),
-					...(str(opt.description)
-						? { description: str(opt.description) }
+					label: asStr(opt.label) || asStr(x),
+					...(asStr(opt.description)
+						? { description: asStr(opt.description) }
 						: {}),
 				};
 			}),
@@ -316,13 +281,20 @@ export function patchFiles(patch: string): PatchFile[] {
 export function patchText(input: unknown): string {
 	return typeof input === "string"
 		? input
-		: str(rec(input).input) ||
-				str(rec(input).patch) ||
-				str(rec(input).patchText);
+		: asStr(rec(input).input) ||
+				asStr(rec(input).patch) ||
+				asStr(rec(input).patchText);
 }
 
-function lineCount(text: string): number {
-	return text ? text.replace(/\n$/, "").split("\n").length : 0;
+export function patchTotals(patch: string) {
+	const files = patchFiles(patch);
+	let added = 0;
+	let removed = 0;
+	for (const f of files) {
+		added += f.added;
+		removed += f.removed;
+	}
+	return { files, added, removed };
 }
 
 /** Added/removed line counts of an Edit/MultiEdit call. */
@@ -334,10 +306,10 @@ export function editStats(input: unknown): { added: number; removed: number } {
 	for (const e of edits) {
 		const o = rec(e);
 		added += lineCount(
-			str(o.new_string) || str(o.newText) || str(o.new_str) || str(o.newString),
+			pick(o, "new_string", "newText", "new_str", "newString"),
 		);
 		removed += lineCount(
-			str(o.old_string) || str(o.oldText) || str(o.old_str) || str(o.oldString),
+			pick(o, "old_string", "oldText", "old_str", "oldString"),
 		);
 	}
 	return { added, removed };
@@ -412,7 +384,7 @@ function firstString(a: Record<string, unknown>): string {
 		"message",
 		"id",
 	]) {
-		const v = str(a[key]);
+		const v = asStr(a[key]);
 		if (v.trim()) return v;
 	}
 	for (const v of Object.values(a))
@@ -437,7 +409,7 @@ const LANG: Record<string, string> = {
 export function scriptLanguage(input: unknown): string | null {
 	return typeof input === "string"
 		? "javascript"
-		: str(rec(input).language) || null;
+		: asStr(rec(input).language) || null;
 }
 
 function scriptPreview(code: string, input: unknown): ToolLine["target"] {
@@ -461,7 +433,6 @@ export function describeCall(
 ): ToolLine {
 	const done = opts.done ?? true;
 	const cwd = opts.cwd ?? null;
-	const v = (past: string, now: string) => (done ? past : now);
 	const lower = name.toLowerCase();
 	const kind = toolKind(name, opts.protocolKind);
 	const a = rec(input);
@@ -470,391 +441,289 @@ export function describeCall(
 	const facts: string[] = [];
 	const t = (text: string, as: TargetAs) =>
 		text.trim() ? { text: text.trim(), as } : undefined;
+	const line = (
+		past: string,
+		now: string,
+		target?: ToolLine["target"],
+		f = facts,
+		k = kind,
+	): ToolLine => ({ kind: k, verb: done ? past : now, target, facts: f });
 	switch (kind) {
 		case "shell": {
 			if (lower === "monitor")
-				return {
-					kind,
-					verb: v("Watched", "Watching"),
-					target:
-						t(str(a.description), "text") ?? t(shellCommand(input), "cmd"),
-					facts,
-				};
+				return line(
+					"Watched",
+					"Watching",
+					t(asStr(a.description), "text") ?? t(shellCommand(input), "cmd"),
+				);
 			if (lower === "bashoutput" || lower === "bash_output")
-				return {
-					kind,
-					verb: v("Checked output of", "Checking output of"),
-					target: t(str(a.bash_id) || str(a.shell_id), "name"),
-					facts,
-				};
+				return line(
+					"Checked output of",
+					"Checking output of",
+					t(pick(a, "bash_id", "shell_id"), "name"),
+				);
 			if (
 				lower === "killshell" ||
 				lower === "kill_shell" ||
 				lower === "taskstop"
 			)
-				return {
-					kind,
-					verb: v("Stopped", "Stopping"),
-					target: t(
-						str(a.task_id) || str(a.shell_id) || str(a.bash_id),
-						"name",
-					),
-					facts,
-				};
+				return line(
+					"Stopped",
+					"Stopping",
+					t(pick(a, "task_id", "shell_id", "bash_id"), "name"),
+				);
 			if (lower === "write_stdin")
-				return {
-					kind,
-					verb: v("Sent input to", "Sending input to"),
-					target: t(String(a.session_id ?? ""), "name"),
-					facts,
-				};
-			// omp: `async: true` runs the command as a background job.
+				return line(
+					"Sent input to",
+					"Sending input to",
+					t(String(a.session_id ?? ""), "name"),
+				);
 			if (a.async === true) facts.push("in background");
-			return {
-				kind,
-				verb: v("Ran", "Running"),
-				target: t(shellCommand(input), "cmd"),
-				facts,
-			};
+			return line("Ran", "Running", t(shellCommand(input), "cmd"));
 		}
 		case "code": {
 			if (typeof input === "string") {
-				// Codex code mode: a script calling tools.exec_command(…).
 				const steps = name === "exec" ? execCalls(input) : [];
 				const cmds = steps.filter(isShell);
 				if (cmds.length) {
 					if (steps.length > 1) facts.push(`+${steps.length - 1} more`);
-					return {
-						kind,
-						verb: v("Ran", "Running"),
-						target: t(cmds[0]!.cmd, "cmd"),
-						facts,
-					};
+					return line("Ran", "Running", t(cmds[0]!.cmd, "cmd"));
 				}
-				return {
-					kind,
-					verb: v("Ran script", "Running script"),
-					target: scriptPreview(input, input),
-					facts,
-				};
+				return line(
+					"Ran script",
+					"Running script",
+					scriptPreview(input, input),
+				);
 			}
-			const lang = LANG[str(a.language).toLowerCase()] ?? str(a.language);
-			return {
-				kind,
-				verb: v(
-					lang ? `Ran ${lang}` : "Ran code",
-					lang ? `Running ${lang}` : "Running code",
-				),
-				target:
-					t(str(a.title) || str(a.i), "text") ??
-					scriptPreview(str(a.code), input),
-				facts,
-			};
+			const lang = LANG[asStr(a.language).toLowerCase()] ?? asStr(a.language);
+			return line(
+				lang ? `Ran ${lang}` : "Ran code",
+				lang ? `Running ${lang}` : "Running code",
+				t(pick(a, "title", "i"), "text") ?? scriptPreview(asStr(a.code), input),
+			);
 		}
 		case "read": {
-			// omp: `read xd://<device>` returns the device's docs.
 			if (/^xd:\/\//i.test(path))
-				return {
-					kind,
-					verb: v("Read docs for", "Reading docs for"),
-					target: t(
+				return line(
+					"Read docs for",
+					"Reading docs for",
+					t(
 						path
 							.slice(5)
 							.replace(/^mcp__/i, "")
 							.replace(/:raw$/i, "") || "all tools",
 						"name",
 					),
-					facts,
-				};
+				);
 			const off = Number(a.offset);
 			const lim = Number(a.limit);
 			if (Number.isFinite(off) && off > 0 && Number.isFinite(lim) && lim > 0)
 				facts.push(`lines ${off}–${off + lim - 1}`);
-			// omp: one `path` may name several files and end in a selector.
 			const files = rawPath.split(/,\s+/).map((one) => {
 				const sel = pathSelector(one);
 				if (sel) facts.push(...selectorFacts(sel));
 				return shortPath(sel?.path ?? one, cwd);
 			});
 			if (files.length === 1 && /^proc:\/\//i.test(files[0]!))
-				return {
-					kind,
-					verb: v("Read output of", "Reading output of"),
-					target: t(files[0]!.slice(7), "name"),
-					facts,
-				};
+				return line(
+					"Read output of",
+					"Reading output of",
+					t(files[0]!.slice(7), "name"),
+				);
 			if (files.length === 1 && /^https?:\/\//i.test(files[0]!))
-				return {
-					kind,
-					verb: v("Fetched", "Fetching"),
-					target: t(files[0]!, "url"),
-					facts,
-				};
-			return {
-				kind,
-				verb: v("Read", "Reading"),
-				target: t(files.join(", "), "path"),
-				facts,
-			};
+				return line("Fetched", "Fetching", t(files[0]!, "url"));
+			return line("Read", "Reading", t(files.join(", "), "path"));
 		}
 		case "image":
-			return {
-				kind,
-				verb: v("Viewed", "Viewing"),
-				target: t(path, "path"),
-				facts,
-			};
+			return line("Viewed", "Viewing", t(path, "path"));
 		case "edit": {
 			const { added, removed } = editStats(input);
 			if (added || removed) facts.push(`+${added} −${removed}`);
 			const n = Array.isArray(a.edits) ? a.edits.length : 0;
 			if (n > 1) facts.unshift(`${n} edits`);
-			return {
-				kind,
-				verb: v("Edited", "Editing"),
-				target: t(path, "path"),
-				facts,
-			};
+			return line("Edited", "Editing", t(path, "path"));
 		}
 		case "patch": {
-			const files = patchFiles(patchText(input));
-			const added = files.reduce((n, f) => n + f.added, 0);
-			const removed = files.reduce((n, f) => n + f.removed, 0);
+			const { files, added, removed } = patchTotals(patchText(input));
 			if (files.length === 1) {
 				const f = files[0]!;
-				let verb = v("Edited", "Editing");
-				if (f.op === "add") verb = v("Created", "Creating");
-				else if (f.op === "delete") verb = v("Deleted", "Deleting");
-				return {
-					kind,
-					verb,
-					target: t(shortPath(f.path, cwd), "path"),
-					facts: [`+${added} −${removed}`],
-				};
+				const [past, now] =
+					f.op === "add"
+						? ["Created", "Creating"]
+						: f.op === "delete"
+							? ["Deleted", "Deleting"]
+							: ["Edited", "Editing"];
+				return line(past, now, t(shortPath(f.path, cwd), "path"), [
+					`+${added} −${removed}`,
+				]);
 			}
-			return {
-				kind,
-				verb: v("Patched", "Patching"),
-				target: t(files.length ? `${files.length} files` : "files", "text"),
-				facts: files.length ? [`+${added} −${removed}`] : [],
-			};
+			return line(
+				"Patched",
+				"Patching",
+				t(files.length ? `${files.length} files` : "files", "text"),
+				files.length ? [`+${added} −${removed}`] : [],
+			);
 		}
 		case "write": {
-			// omp: writing to a background job's `proc://` sends it input.
 			if (/^proc:\/\//i.test(path))
-				return {
-					// Not a file: no diff stat, its input and reply as they are.
-					kind: "other",
-					verb: v("Sent input to", "Sending input to"),
-					target: t(path.slice(7), "name"),
+				return line(
+					"Sent input to",
+					"Sending input to",
+					t(path.slice(7), "name"),
 					facts,
-				};
-			const n = lineCount(str(a.content));
+					"other",
+				);
+			const n = lineCount(asStr(a.content));
 			if (n) facts.push(`${n} ${n === 1 ? "line" : "lines"}`);
-			return {
-				kind,
-				verb: v("Wrote", "Writing"),
-				target: t(path, "path"),
-				facts,
-			};
+			return line("Wrote", "Writing", t(path, "path"));
 		}
 		case "notebook": {
-			const mode = str(a.edit_mode);
-			let verb = v("Edited a cell in", "Editing a cell in");
-			if (mode === "insert") verb = v("Added a cell to", "Adding a cell to");
-			else if (mode === "delete")
-				verb = v("Deleted a cell in", "Deleting a cell in");
-			return {
-				kind,
-				verb,
-				target: t(path, "path"),
-				facts,
-			};
+			const mode = asStr(a.edit_mode);
+			return line(
+				mode === "insert"
+					? "Added a cell to"
+					: mode === "delete"
+						? "Deleted a cell in"
+						: "Edited a cell in",
+				mode === "insert"
+					? "Adding a cell to"
+					: mode === "delete"
+						? "Deleting a cell in"
+						: "Editing a cell in",
+				t(path, "path"),
+			);
 		}
 		case "search": {
-			const q = str(a.pattern) || str(a.query) || str(a.regex);
-			const where = str(a.path) || str(a.glob) || str(a.include);
+			const where = pick(a, "path", "glob", "include");
 			if (where) facts.push(`in ${shortPath(where, cwd)}`);
-			return {
-				kind,
-				verb: v("Searched for", "Searching for"),
-				target: t(q, "query"),
-				facts,
-			};
+			return line(
+				"Searched for",
+				"Searching for",
+				t(pick(a, "pattern", "query", "regex"), "query"),
+			);
 		}
 		case "list": {
-			const q = str(a.pattern) || str(a.glob);
+			const q = pick(a, "pattern", "glob");
 			if (q && path) facts.push(`in ${path}`);
-			return {
-				kind,
-				verb: v(q ? "Found files" : "Listed", q ? "Finding files" : "Listing"),
-				target: q ? t(q, "query") : t(path, "path"),
-				facts,
-			};
+			return line(
+				q ? "Found files" : "Listed",
+				q ? "Finding files" : "Listing",
+				q ? t(q, "query") : t(path, "path"),
+			);
 		}
 		case "websearch": {
 			const action = rec(a.action);
 			const q =
-				str(a.query) ||
-				str(action.query) ||
-				(Array.isArray(action.queries) ? str(action.queries[0]) : "");
-			return {
-				kind,
-				verb: v("Searched the web for", "Searching the web for"),
-				target: t(q, "query"),
-				facts,
-			};
+				asStr(a.query) ||
+				asStr(action.query) ||
+				(Array.isArray(action.queries) ? asStr(action.queries[0]) : "");
+			return line(
+				"Searched the web for",
+				"Searching the web for",
+				t(q, "query"),
+			);
 		}
 		case "fetch":
-			return {
-				kind,
-				verb: v("Fetched", "Fetching"),
-				target: t(str(a.url), "url"),
-				facts,
-			};
+			return line("Fetched", "Fetching", t(asStr(a.url), "url"));
 		case "todo": {
 			const list = todos(input);
-			if (list?.length) {
-				const doneN = list.filter((x) => x.status === "done").length;
-				facts.push(`${doneN} of ${list.length} done`);
-			}
-			const op = str(a.op);
-			// omp: one task changes state ("done", "start", "drop").
-			const task = str(a.task);
+			if (list?.length)
+				facts.push(
+					`${list.filter((x) => x.status === "done").length} of ${list.length} done`,
+				);
+			const op = asStr(a.op);
+			const task = asStr(a.task);
 			const TODO_OPS: Record<string, [string, string]> = {
 				done: ["Checked off", "Checking off"],
 				start: ["Started", "Starting"],
 				drop: ["Dropped", "Dropping"],
 				rm: ["Removed", "Removing"],
 			};
-			if (task && TODO_OPS[op])
-				return {
-					kind,
-					verb: v(...TODO_OPS[op]!),
-					target: t(task, "text"),
-					facts,
-				};
-			return {
-				kind,
-				verb:
-					lower === "todoread" || op === "list" || op === "get"
-						? v("Checked the plan", "Checking the plan")
-						: v("Updated the plan", "Updating the plan"),
-				target: op && !list ? t(op, "name") : undefined,
-				facts,
-			};
+			if (task && TODO_OPS[op]) return line(...TODO_OPS[op]!, t(task, "text"));
+			const readOp = lower === "todoread" || op === "list" || op === "get";
+			return line(
+				readOp ? "Checked the plan" : "Updated the plan",
+				readOp ? "Checking the plan" : "Updating the plan",
+				op && !list ? t(op, "name") : undefined,
+			);
 		}
 		case "plan":
-			return {
-				kind,
-				verb:
-					lower === "enterplanmode"
-						? v("Started planning", "Starting to plan")
-						: v("Proposed a plan", "Proposing a plan"),
-				facts,
-			};
+			return line(
+				lower === "enterplanmode" ? "Started planning" : "Proposed a plan",
+				lower === "enterplanmode" ? "Starting to plan" : "Proposing a plan",
+			);
 		case "question": {
 			const qs = questions(input);
 			if (qs.length > 1) facts.push(`${qs.length} questions`);
-			return {
-				kind,
-				verb: v("Asked you", "Asking you"),
-				target: t(qs[0]?.question || str(a.i), "text"),
-				facts,
-			};
+			return line(
+				"Asked you",
+				"Asking you",
+				t(qs[0]?.question || asStr(a.i), "text"),
+			);
 		}
 		case "task": {
 			const tasks = Array.isArray(a.tasks) ? a.tasks : null;
 			if (tasks && tasks.length > 1) facts.push(`${tasks.length} tasks`);
 			const first = tasks ? rec(tasks[0]) : {};
-			return {
-				kind,
-				verb: v("Ran subagent", "Running subagent"),
-				target: t(
-					str(a.description) ||
-						str(a.task_name) ||
-						str(a.name) ||
-						str(a.i) ||
-						str(first.name) ||
-						messageContent(str(a.message), str(a.task), str(a.prompt)).text,
+			const agentType = pick(a, "subagent_type", "agent_type");
+			return line(
+				"Ran subagent",
+				"Running subagent",
+				t(
+					pick(a, "description", "task_name", "name", "i") ||
+						asStr(first.name) ||
+						messageContent(asStr(a.message), asStr(a.task), asStr(a.prompt))
+							.text,
 					"text",
 				),
-				facts: [
-					...(str(a.subagent_type) || str(a.agent_type)
-						? [str(a.subagent_type) || str(a.agent_type)]
-						: []),
-					...facts,
-				],
-			};
+				[...(agentType ? [agentType] : []), ...facts],
+			);
 		}
 		case "message":
-			return {
-				kind,
-				verb: v("Messaged", "Messaging"),
-				target: t(
-					str(a.to) || str(a.recipient) || str(a.target) || str(a.id),
-					"name",
-				),
-				facts,
-			};
+			return line(
+				"Messaged",
+				"Messaging",
+				t(pick(a, "to", "recipient", "target", "id"), "name"),
+			);
 		case "wait": {
 			const ids = Array.isArray(a.ids) ? a.ids.map(String) : [];
-			if (ids.length)
-				return {
-					kind,
-					verb: v("Waited for", "Waiting for"),
-					target: t(ids.join(", "), "name"),
-					facts,
-				};
-			return {
-				kind,
-				verb: v("Waited", "Waiting"),
-				target: t(str(a.i), "text"),
-				facts,
-			};
+			return ids.length
+				? line("Waited for", "Waiting for", t(ids.join(", "), "name"))
+				: line("Waited", "Waiting", t(asStr(a.i), "text"));
 		}
 		case "skill":
-			return {
-				kind,
-				verb: v("Loaded skill", "Loading skill"),
-				target: t(str(a.skill) || str(a.name), "name"),
-				facts,
-			};
+			return line(
+				"Loaded skill",
+				"Loading skill",
+				t(pick(a, "skill", "name"), "name"),
+			);
 		case "tools":
-			return {
-				kind,
-				verb: v("Loaded tools", "Loading tools"),
-				target: t(str(a.query).replace(/^select:/, ""), "query"),
-				facts,
-			};
+			return line(
+				"Loaded tools",
+				"Loading tools",
+				t(asStr(a.query).replace(/^select:/, ""), "query"),
+			);
 		case "mcp": {
-			const m = mcpName(name)!;
 			const arg = firstString(a);
-			return {
-				kind,
-				verb: v("Called", "Calling"),
-				target: { text: mcpLabel(m), as: "name" },
-				facts: arg ? [oneLine(arg, 60)] : [],
-			};
+			return line(
+				"Called",
+				"Calling",
+				{ text: mcpLabel(mcpName(name)!), as: "name" },
+				arg ? [oneLine(arg, 60)] : [],
+			);
 		}
 		case "advisor":
-			return {
-				kind,
-				verb: v("Asked the advisor", "Asking the advisor"),
-				facts,
-			};
+			return line("Asked the advisor", "Asking the advisor");
 		default: {
 			if (lower === "run_workflow")
-				return {
-					kind,
-					verb: v("Ran workflow", "Running workflow"),
-					target: t(str(a.description), "text") ?? t(path, "path"),
-					facts,
-				};
-			const label = toolLabel(name);
+				return line(
+					"Ran workflow",
+					"Running workflow",
+					t(asStr(a.description), "text") ?? t(path, "path"),
+				);
 			return {
 				kind,
-				verb: label,
+				verb: toolLabel(name),
 				target: t(path || oneLine(firstString(a), 80), path ? "path" : "text"),
 				facts,
 			};
@@ -917,4 +786,30 @@ export function resultFacts(
 	if (d.lines !== undefined && (kind === "read" || kind === "tools"))
 		out.push(kind === "tools" ? noun(d.lines, "tool") : noun(d.lines, "line"));
 	return out;
+}
+
+const ACTIONS: Partial<Record<ToolKind, [string, string]>> = {
+	shell: ["Ran a command", "Requested a command"],
+	read: ["Read workspace files", "Requested a file read"],
+	list: ["Read workspace files", "Requested a file read"],
+	edit: ["Finished a file change", "Requested a file change"],
+	patch: ["Finished a file change", "Requested a file change"],
+	write: ["Finished a file change", "Requested a file change"],
+	notebook: ["Finished a file change", "Requested a file change"],
+	search: ["Received search results", "Requested a search"],
+	websearch: ["Received search results", "Requested a search"],
+	fetch: ["Received search results", "Requested a search"],
+	task: ["Received a subagent result", "Requested a subagent task"],
+};
+
+/** A short activity label without arguments or message content. */
+export function toolAction(name: unknown, completed: boolean): string {
+	if (name === "run_workflow")
+		return completed ? "Finished a workflow" : "Started a workflow";
+	const pair = typeof name === "string" ? ACTIONS[toolKind(name)] : undefined;
+	return pair
+		? pair[completed ? 0 : 1]
+		: completed
+			? "Received a tool result"
+			: "Called a tool";
 }

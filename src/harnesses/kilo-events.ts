@@ -1,10 +1,11 @@
 import { createHmac, randomUUID } from "node:crypto";
-import { createServer, type Server, type Socket } from "node:net";
+import type { Socket } from "node:net";
 import { parsePush } from "../push-frame.ts";
 import { readFrames, writeFrame } from "../rpc.ts";
 import { hash } from "./acp-child-index.ts";
 import type { AcpChildren } from "./acp-children.ts";
 import { kiloLineage } from "./kilo-tool-scope.ts";
+import { type IpcServerHandle, listenIpcServer } from "./shared.ts";
 
 type Status = "created" | "running" | "completed" | "failed" | "cancelled";
 type StatusListener = (
@@ -19,9 +20,8 @@ type StatusListener = (
 export class KiloEvents {
 	private readonly key: string;
 	private readonly path: string;
-	private server?: Server;
+	private ipc?: IpcServerHandle;
 	private peer?: Socket;
-	private sockets = new Set<Socket>();
 	private root?: string;
 	private replay?: import("./acp-child-replay.ts").AcpChildReplay;
 	private restoring = false;
@@ -34,59 +34,50 @@ export class KiloEvents {
 		this.key = key;
 	}
 	async listen() {
-		const server = createServer((socket) => {
-			if (this.sockets.size >= 8) {
-				socket.destroy();
-				return;
-			}
-			this.sockets.add(socket);
-			socket.on("error", () => {});
-			socket.on("close", () => {
-				this.sockets.delete(socket);
-				if (this.peer === socket) this.peer = undefined;
-			});
-			socket.setTimeout(5000, () => socket.destroy());
-			const nonce = randomUUID();
-			writeFrame(socket, { event: "challenge", data: nonce });
-			readFrames(socket, (frame) => {
-				if (!("event" in frame)) return;
-				if (this.peer !== socket) {
-					if (
-						this.peer ||
-						frame.event !== "prove" ||
-						frame.data !==
-							createHmac("sha256", this.key)
-								.update(`kilo-events:${nonce}`)
-								.digest("hex")
-					) {
-						socket.destroy();
+		this.ipc = await listenIpcServer(
+			this.path,
+			(socket) => {
+				const nonce = randomUUID();
+				writeFrame(socket, { event: "challenge", data: nonce });
+				readFrames(socket, (frame) => {
+					if (!("event" in frame)) return;
+					if (this.peer !== socket) {
+						if (
+							this.peer ||
+							frame.event !== "prove" ||
+							frame.data !==
+								createHmac("sha256", this.key)
+									.update(`kilo-events:${nonce}`)
+									.digest("hex")
+						) {
+							socket.destroy();
+							return;
+						}
+						this.peer = socket;
+						socket.setTimeout(0);
+						if (this.root)
+							writeFrame(socket, {
+								event: "owned",
+								data: { root: this.root, restore: this.restoring },
+							});
 						return;
 					}
-					this.peer = socket;
-					socket.setTimeout(0);
-					if (this.root)
-						writeFrame(socket, {
-							event: "owned",
-							data: { root: this.root, restore: this.restoring },
-						});
-					return;
-				}
-				if (frame.event === "child") this.apply(frame.data);
-				if (frame.event === "restored" && this.restoring) {
-					this.restoring = false;
-					this.replay?.close();
-					this.replay = undefined;
-				}
-			});
-		});
-		this.server = server;
-		await new Promise<void>((resolve, reject) => {
-			server.once("error", reject);
-			server.listen(this.path, () => {
-				server.off("error", reject);
-				resolve();
-			});
-		});
+					if (frame.event === "child") this.apply(frame.data);
+					if (frame.event === "restored" && this.restoring) {
+						this.restoring = false;
+						this.replay?.close();
+						this.replay = undefined;
+					}
+				});
+			},
+			{
+				maxTracked: 8,
+				timeoutMs: 5000,
+				onClose: (socket) => {
+					if (this.peer === socket) this.peer = undefined;
+				},
+			},
+		);
 	}
 
 	async bind(root: string, children: AcpChildren, restore = false) {
@@ -116,8 +107,7 @@ export class KiloEvents {
 		this.ended.abort();
 		this.replay?.close();
 		this.replay = undefined;
-		for (const s of this.sockets) s.destroy();
-		this.server?.close();
+		void this.ipc?.close();
 	}
 	private apply(data: unknown) {
 		if (!data || typeof data !== "object" || !this.children) return;

@@ -7,7 +7,9 @@ import {
 } from "./antigravity-hook-config.ts";
 import {
 	antigravityBinding,
+	antigravityCliRegistration,
 	antigravityParent,
+	antigravityRootMismatch,
 	validHookSession,
 } from "./antigravity-wake.ts";
 
@@ -106,11 +108,11 @@ export async function antigravitySessionHook(
 			const binding = probe?.nativeHookIdle
 				? null
 				: await antigravityBinding(input.conversationId, parent);
-			const rootMismatch =
-				typeof input.rootConversationId === "string" &&
-				input.rootConversationId !== input.conversationId &&
-				binding?.rootSessionId &&
-				binding.rootSessionId !== input.rootConversationId;
+			const rootMismatch = antigravityRootMismatch(
+				input.rootConversationId,
+				input.conversationId,
+				binding,
+			);
 			if (binding && !rootMismatch) {
 				if (!end && !preTool)
 					await startNativeWake(
@@ -123,19 +125,7 @@ export async function antigravitySessionHook(
 					"hello",
 					{
 						protocol: PROTOCOL_VERSION,
-						registration: {
-							harness: "antigravity",
-							role: "cli",
-							pid: binding.pid,
-							sessionId: binding.sessionId,
-							...(binding.rootSessionId
-								? { meta: { nativeRootSessionId: binding.rootSessionId } }
-								: {}),
-							cwd: binding.cwd,
-							project: null,
-							branch: null,
-							tags: [],
-						},
+						registration: antigravityCliRegistration(binding),
 					},
 					remaining(),
 				);

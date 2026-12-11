@@ -15,7 +15,7 @@ import {
 import type { LimitState } from "../http/wire.ts";
 import { lazyCrypto } from "../lazy.ts";
 import type { Store } from "../store.ts";
-import { headAsync } from "../util.ts";
+import { headAsync, parseJsonSafe } from "../util.ts";
 import { replaceAntigravityUsage } from "./antigravity.ts";
 import { gooseUsagePath, scanGooseUsage } from "./goose.ts";
 import { kimiUsageDir, kimiUsageLine } from "./kimi.ts";
@@ -46,32 +46,28 @@ import {
 } from "./parse.ts";
 import { priceFor, priceTable } from "./prices.ts";
 import { qwenUsageDir, qwenUsageLine } from "./qwen.ts";
+import {
+	metaJson,
+	prepareUpsertUsageHourly,
+	runUpsertUsageHourly,
+	USAGE_HOURLY_CONFLICT_UPDATE,
+	upsertUsageFile,
+	withTransaction,
+} from "./shared.ts";
 import { usageSources } from "./sources.ts";
 
-/**
- * Where each harness keeps its session files (null: don't scan it), and
- * the two limit sources that are not session files (src/usage/limit-sources.ts).
- */
 export type UsageRoots = Record<UsageHarness, string | null> & {
-	/** Antigravity stores each conversation in a WAL-backed SQLite DB. */
 	antigravity?: string | null;
-	/** Goose's per-response native ledger. */
 	gooseDb?: string | null;
-	/** Qwen Code's monthly response ledger. */
 	qwenUsage?: string | null;
-	/** Kimi Code's saved sessions. */
 	kimiSessions?: string | null;
-	/** Claude Code's `.claude.json` (its cached `/usage` answer). */
 	claudeState: string | null;
-	/** OpenCode's database (OpenCode Go hard stops). */
 	opencodeDb: string | null;
-	/** Asks OpenCode's server for OpenCode Go's meters (null: never ask). */
 	opencodeUsage: (() => Promise<OpencodeUsageAnswer>) | null;
-	/** Asks `agy usage --json` for Antigravity quota limits (null: never ask). */
 	antigravityUsage?: (() => Promise<AntigravityUsageAnswer>) | null;
 };
 
-/** The harnesses' own folders, read at call time (tests point HOME elsewhere). */
+/** Default roots read at call time so tests can redirect HOME. */
 export function defaultRoots(): UsageRoots {
 	return {
 		...(Object.fromEntries(
@@ -90,33 +86,22 @@ export function defaultRoots(): UsageRoots {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-/** Usage older than this is not read, and rows older than `KEEP_MS` are pruned. */
 export const WINDOW_MS = 90 * DAY;
 const KEEP_MS = 100 * DAY;
 const CHUNK = 1 << 20;
-/** Commit progress (rows + offset) at least this often in a long file. */
 const COMMIT_BYTES = 32 << 20;
-/** A single line longer than this is skipped (no usage line is near it). */
 const MAX_LINE = 64 << 20;
-/** The one-time limit backfill: files changed this recently, this much of each. */
 const BACKFILL_MS = 8 * DAY;
 const BACKFILL_BYTES = 256 * 1024;
 const BACKFILL_CODEX_BYTES = 8 << 20;
 const BACKFILL_KEY = "usage.limitsBackfilled";
-/** Set once local-model rows stored before tagging have been retagged. */
 const LOCAL_RETAG_KEY = "usage.localRetagged";
 const DEFAULTS = priceTable({});
-/** The last OpenCode `session_message` rowid read for limits. */
 const OPENCODE_CURSOR_KEY = "usage.opencodeLimitCursor";
-/** When OpenCode's server is asked next, and the wait after a failure. */
 const OPENCODE_ASK_KEY = "usage.opencodeAsk";
-/** OpenCode's server is asked for usage limits at most this often… */
-const OPENCODE_ASK_MS = 5 * 60_000;
-/** …and after failures, twice as long each time up to this. */
-const OPENCODE_ASK_MAX_MS = 60 * 60_000;
 const ANTIGRAVITY_ASK_KEY = "usage.antigravityAsk";
-const ANTIGRAVITY_ASK_MS = 5 * 60_000;
-const ANTIGRAVITY_ASK_MAX_MS = 60 * 60_000;
+const ASK_MS = 5 * 60_000;
+const ASK_MAX_MS = 60 * 60_000;
 
 type FileHarness = UsageHarness | "qwen" | "kimi";
 
@@ -339,20 +324,12 @@ export class UsageScanner {
 	 */
 	private retagLocal() {
 		if (this.store.metaGet(LOCAL_RETAG_KEY)) return;
-		const db = this.store.db;
-		db.exec("BEGIN IMMEDIATE");
-		try {
+		withTransaction(this.store, (db) => {
 			const copy = db.prepare(`
 INSERT INTO usage_hourly (hour, harness, model, project, session, input, cache_read, cache_write_5m, cache_write_1h, output, records)
 SELECT hour, harness, ?, project, session, input, cache_read, cache_write_5m, cache_write_1h, output, records
 FROM usage_hourly WHERE harness = ? AND model = ?
-ON CONFLICT (hour, harness, model, project, session) DO UPDATE SET
-	input = input + excluded.input,
-	cache_read = cache_read + excluded.cache_read,
-	cache_write_5m = cache_write_5m + excluded.cache_write_5m,
-	cache_write_1h = cache_write_1h + excluded.cache_write_1h,
-	output = output + excluded.output,
-	records = records + excluded.records`);
+${USAGE_HOURLY_CONFLICT_UPDATE}`);
 			const drop = db.prepare(
 				"DELETE FROM usage_hourly WHERE harness = ? AND model = ?",
 			);
@@ -367,11 +344,7 @@ ON CONFLICT (hour, harness, model, project, session) DO UPDATE SET
 				}
 			}
 			this.store.metaSet(LOCAL_RETAG_KEY, String(Date.now()));
-			db.exec("COMMIT");
-		} catch (e) {
-			db.exec("ROLLBACK");
-			throw e;
-		}
+		});
 	}
 
 	/** A record's model id, tagged when a local provider answered it. */
@@ -434,17 +407,11 @@ ON CONFLICT (hour, harness, model, project, session) DO UPDATE SET
 				await fh.close();
 			}
 		}
-		const db = this.store.db;
-		db.exec("BEGIN IMMEDIATE");
-		try {
+		withTransaction(this.store, () => {
 			if (batch.limits.size || batch.answered.size)
 				saveLimits(this.store, batch.limits.values(), batch.answered);
 			this.store.metaSet(BACKFILL_KEY, String(now));
-			db.exec("COMMIT");
-		} catch (e) {
-			db.exec("ROLLBACK");
-			throw e;
-		}
+		});
 	}
 
 	/**
@@ -476,105 +443,66 @@ ON CONFLICT (hour, harness, model, project, session) DO UPDATE SET
 			cursor = r.cursor;
 			moved = cursor !== null && cursor !== from;
 		}
-		if (roots.opencodeUsage) {
-			const r = await this.askOpencode(roots.opencodeUsage, now);
-			for (const l of r) batch.onLimit(l);
-		}
-		if (roots.antigravityUsage) {
-			const r = await this.askAntigravity(roots.antigravityUsage, now);
-			for (const l of r) batch.onLimit(l);
-		}
+		if (roots.opencodeUsage)
+			for (const l of await this.askWithBackoff(
+				OPENCODE_ASK_KEY,
+				now,
+				roots.opencodeUsage,
+				{ running: true, ok: false } as OpencodeUsageAnswer,
+				(a) => a.running,
+				(a, at) => (a.running && a.ok ? opencodeGoLimits(a.data, at) : []),
+			))
+				batch.onLimit(l);
+		if (roots.antigravityUsage)
+			for (const l of await this.askWithBackoff(
+				ANTIGRAVITY_ASK_KEY,
+				now,
+				roots.antigravityUsage,
+				{ available: true, ok: false } as AntigravityUsageAnswer,
+				(a) => a.available,
+				(a, at) =>
+					a.available && a.ok ? antigravityUsageLimits(a.data, at) : [],
+			))
+				batch.onLimit(l);
 		if (!batch.limits.size && !batch.answered.size && !moved) return;
-		const db = this.store.db;
-		db.exec("BEGIN IMMEDIATE");
-		try {
-			const changed = saveLimits(
-				this.store,
-				batch.limits.values(),
-				batch.answered,
-			);
+		const changed = withTransaction(this.store, () => {
+			const ok = saveLimits(this.store, batch.limits.values(), batch.answered);
 			if (moved) this.store.metaSet(OPENCODE_CURSOR_KEY, String(cursor));
-			db.exec("COMMIT");
-			if (changed) this.stored++;
-		} catch (e) {
-			db.exec("ROLLBACK");
-			throw e;
-		}
+			return ok;
+		});
+		if (changed) this.stored++;
 	}
 
 	private async askWithBackoff<A>(
 		key: string,
-		baseMs: number,
-		maxMs: number,
 		now: number,
 		ask: () => Promise<A>,
 		fallback: A,
 		isUp: (a: A) => boolean,
 		parse: (a: A, at: number) => LimitState[],
 	): Promise<LimitState[]> {
-		let next = 0;
-		let wait = baseMs;
-		try {
-			const v = JSON.parse(this.store.metaGet(key) ?? "{}");
-			if (Number.isFinite(v.next)) next = v.next;
-			if (Number.isFinite(v.wait)) wait = v.wait;
-		} catch {}
+		const saved = metaJson<{ next?: unknown; wait?: unknown }>(
+			this.store,
+			key,
+			{},
+		);
+		let next = Number.isFinite(saved.next) ? Number(saved.next) : 0;
+		let wait = Number.isFinite(saved.wait) ? Number(saved.wait) : ASK_MS;
 		if (now < next) return [];
 		const started = Date.now();
 		const a = await ask().catch(() => fallback);
 		if (!isUp(a)) return [];
-		// From when it answered (a slow answer does not shorten the gap).
 		const at = now + (Date.now() - started);
 		const limits = parse(a, at);
 		if (limits.length) {
-			next = at + baseMs;
-			wait = baseMs;
+			next = at + ASK_MS;
+			wait = ASK_MS;
 		} else {
 			next = at + wait;
-			wait = Math.min(wait * 2, maxMs);
+			wait = Math.min(wait * 2, ASK_MAX_MS);
 		}
 		this.store.metaSet(key, JSON.stringify({ next, wait }));
 		return limits;
-	}
-
-	/**
-	 * OpenCode Go's meters from OpenCode's server, when due: every
-	 * `OPENCODE_ASK_MS` after an answer, doubling after a failure or an
-	 * answer without OpenCode Go (up to `OPENCODE_ASK_MAX_MS`). The next
-	 * time is kept in `meta`, so a restart does not ask early. Not running:
-	 * looked at again on the next scan.
-	 */
-	private askOpencode(
-		ask: () => Promise<OpencodeUsageAnswer>,
-		now: number,
-	): Promise<LimitState[]> {
-		return this.askWithBackoff(
-			OPENCODE_ASK_KEY,
-			OPENCODE_ASK_MS,
-			OPENCODE_ASK_MAX_MS,
-			now,
-			ask,
-			{ running: true, ok: false },
-			(a) => a.running,
-			(a, at) => (a.running && a.ok ? opencodeGoLimits(a.data, at) : []),
-		);
-	}
-
-	private askAntigravity(
-		ask: () => Promise<AntigravityUsageAnswer>,
-		now: number,
-	): Promise<LimitState[]> {
-		return this.askWithBackoff(
-			ANTIGRAVITY_ASK_KEY,
-			ANTIGRAVITY_ASK_MS,
-			ANTIGRAVITY_ASK_MAX_MS,
-			now,
-			ask,
-			{ available: true, ok: false },
-			(a) => a.available,
-			(a, at) =>
-				a.available && a.ok ? antigravityUsageLimits(a.data, at) : [],
-		);
 	}
 
 	private async find(
@@ -788,9 +716,7 @@ ON CONFLICT (hour, harness, model, project, session) DO UPDATE SET
 		batch: Batch,
 		size: number,
 	) {
-		const db = this.store.db;
-		db.exec("BEGIN IMMEDIATE");
-		try {
+		withTransaction(this.store, (db) => {
 			const seen = db.prepare(
 				"INSERT OR IGNORE INTO usage_seen (key, at) VALUES (?, ?)",
 			);
@@ -807,18 +733,7 @@ ON CONFLICT (hour, harness, model, project, session) DO UPDATE SET
 				db.prepare(`INSERT OR IGNORE INTO usage_context_requests
 				(key, ordinal, hour, harness, model, session, input, cache_read, cache_write_5m, cache_write_1h, output)
 				VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
-			const upsert = db.prepare(`
-INSERT INTO usage_hourly (hour, harness, model, project, session, input, input_unspecified, cache_read, cache_write_5m, cache_write_1h, cache_write_unspecified, output, records)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (hour, harness, model, project, session) DO UPDATE SET
-	input = input + excluded.input,
-	input_unspecified = input_unspecified + excluded.input_unspecified,
-	cache_read = cache_read + excluded.cache_read,
-	cache_write_5m = cache_write_5m + excluded.cache_write_5m,
-	cache_write_1h = cache_write_1h + excluded.cache_write_1h,
-	cache_write_unspecified = cache_write_unspecified + excluded.cache_write_unspecified,
-	output = output + excluded.output,
-	records = records + excluded.records`);
+			const upsert = prepareUpsertUsageHourly(db);
 			const sums = new Map<
 				string,
 				UsageRecord & { hour: number; n: number; project: string }
@@ -843,13 +758,13 @@ ON CONFLICT (hour, harness, model, project, session) DO UPDATE SET
 				s.n += n;
 			};
 			for (const { rec, project, replay } of batch.items) {
+				const hour = Math.floor(rec.t / HOUR) * HOUR;
 				const key = rec.dedupeId ? dedupeKey(f.harness, rec.dedupeId) : null;
 				const fresh =
 					!replay &&
 					(key === null || Number(seen.run(key, rec.t).changes) !== 0);
 				if (fresh) add(rec, project, 1);
 				if (rec.longRequests?.length && key !== null) {
-					const hour = Math.floor(rec.t / HOUR) * HOUR;
 					const owned =
 						fresh ||
 						(replay &&
@@ -881,12 +796,7 @@ ON CONFLICT (hour, harness, model, project, session) DO UPDATE SET
 					(key === null ||
 						(extra.sessionId && extra.sessionId !== f.session) ||
 						Number(original.get(key)?.at) !== rec.t ||
-						!historical.get(
-							Math.floor(rec.t / HOUR) * HOUR,
-							rec.model,
-							project,
-							f.session,
-						))
+						!historical.get(hour, rec.model, project, f.session))
 				)
 					continue;
 				if (key !== null && Number(adjustment.run(key, rec.t).changes) === 0)
@@ -895,62 +805,43 @@ ON CONFLICT (hour, harness, model, project, session) DO UPDATE SET
 				for (const advisor of extra.advisors) add(advisor, project, 1);
 			}
 			for (const s of sums.values())
-				upsert.run(
-					s.hour,
-					f.harness,
-					s.model,
-					s.project,
-					s.sessionId ?? f.session,
-					s.input,
-					s.inputUnspecified ?? 0,
-					s.cacheRead,
-					s.cacheWrite5m,
-					s.cacheWrite1h,
-					s.cacheWriteUnspecified ?? 0,
-					s.output,
-					s.n,
-				);
-			db.prepare(`
-INSERT INTO usage_files (path, harness, session, offset, size, mtime, state, model, context_used, context_window, last_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (path) DO UPDATE SET
-	offset = excluded.offset, size = excluded.size, mtime = excluded.mtime,
-	state = excluded.state, model = excluded.model,
-	context_used = excluded.context_used, context_window = excluded.context_window,
-	last_at = COALESCE(excluded.last_at, usage_files.last_at)`).run(
-				f.path,
-				f.harness,
-				f.session,
+				runUpsertUsageHourly(upsert, {
+					...s,
+					harness: f.harness,
+					session: s.sessionId ?? f.session,
+					records: s.n,
+				});
+			// A partial last line waits: the writer finishing it changes size and mtime.
+			upsertUsageFile(db, {
+				path: f.path,
+				harness: f.harness,
+				session: f.session,
 				offset,
-				// A partial last line waits: the writer finishing it changes size and mtime.
 				size,
-				f.mtime,
-				JSON.stringify(state),
-				state.model ?? null,
-				state.context?.used ?? null,
-				state.context?.window ?? null,
-				batch.lastAt,
-			);
+				mtime: f.mtime,
+				state,
+				lastAt: batch.lastAt,
+			});
 			if (batch.limits.size || batch.answered.size)
 				saveLimits(this.store, batch.limits.values(), batch.answered);
-			db.exec("COMMIT");
-		} catch (e) {
-			db.exec("ROLLBACK");
-			throw e;
-		}
+		});
 		this.stored++;
 		this.onCommit?.();
 	}
 
 	private prune(now: number) {
 		const before = now - KEEP_MS;
-		const db = this.store.db;
-		db.prepare("DELETE FROM usage_hourly WHERE hour < ?").run(before);
-		db.prepare("DELETE FROM usage_context_requests WHERE hour < ?").run(before);
-		db.prepare("DELETE FROM usage_seen WHERE at < ?").run(before);
-		db.prepare("DELETE FROM usage_claude_adjusted WHERE at < ?").run(before);
-		db.prepare("DELETE FROM usage_native_responses WHERE at < ?").run(before);
-		db.prepare("DELETE FROM usage_files WHERE mtime < ?").run(before);
+		for (const [table, col] of [
+			["usage_hourly", "hour"],
+			["usage_context_requests", "hour"],
+			["usage_seen", "at"],
+			["usage_claude_adjusted", "at"],
+			["usage_native_responses", "at"],
+			["usage_files", "mtime"],
+		] as const)
+			this.store.db
+				.prepare(`DELETE FROM ${table} WHERE ${col} < ?`)
+				.run(before);
 	}
 }
 
@@ -980,15 +871,11 @@ class Batch {
 }
 
 function fileRow(r: Row): FileRow {
-	let state: FileState = {};
-	try {
-		state = JSON.parse(String(r.state ?? "{}")) as FileState;
-	} catch {}
 	return {
 		offset: Number(r.offset) || 0,
 		size: Number(r.size),
 		mtime: Number(r.mtime),
-		state,
+		state: parseJsonSafe<FileState>(String(r.state ?? "{}")) ?? {},
 	};
 }
 

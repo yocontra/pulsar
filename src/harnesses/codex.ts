@@ -38,11 +38,12 @@ import { codexThreadHistory } from "./codex-thread-history.ts";
 import { parseCodex } from "./codex-transcript.ts";
 import { CodexWatch } from "./codex-watch.ts";
 import { listCodexSubagents } from "./more-subagents.ts";
+import { StatCache, TtlMissCache } from "./shared.ts";
 import type { HarnessDriver, ServerPrompt } from "./types.ts";
 
 const codexFiles = new BoundedMap<string, string>(500);
-/** Threads with no rollout found, and when: the folders are walked again only after `codexMissRetry.ms`. */
-const codexMisses = new BoundedMap<string, number>(1000);
+/** Threads with no rollout found: folders are walked again only after `codexMissRetry.ms`. */
+const codexMisses = new TtlMissCache<string, number>(60_000, 1000);
 /**
  * Shorter than the app's wait before it says a transcript is missing
  * (web/src/session/TranscriptMissing.tsx): a new thread's rollout shows
@@ -65,8 +66,8 @@ export async function codexRolloutAsync(
 		))
 	)
 		return cached;
-	const missed = codexMisses.get(cacheKey);
-	if (missed !== undefined && Date.now() - missed < codexMissRetry.ms)
+	const missedAt = codexMisses.get(cacheKey);
+	if (missedAt !== undefined && Date.now() - missedAt < codexMissRetry.ms)
 		return null;
 	const indexed = CODEX_THREAD_ID.test(threadId)
 		? indexedRollout(threadId)
@@ -192,10 +193,7 @@ async function steerCodexTurn(threadId: string, text: string, child = false) {
 }
 
 /** The model each rollout named last, kept while the file is unchanged. */
-const modelCache = new BoundedMap<
-	string,
-	{ size: number; mtimeMs: number; model: string | null }
->(1000);
+const modelCache = new StatCache<string | null>(1000);
 
 let watch: CodexWatch | null = null;
 /** Rollout prompts of answerable threads the app-server hasn't sent: first seen. */
@@ -254,16 +252,10 @@ export const codex: HarnessDriver = {
 			const thread = result?.thread;
 			if (thread?.id !== id || thread.parentThreadId || thread.cwd !== cwd)
 				throw new Error("Codex returned a different thread or workspace");
-			switch (thread.status?.type) {
-				case "notLoaded":
-					return null;
-				case "idle":
-					return "idle";
-				case "active":
-					return "busy";
-				default:
-					throw new Error("Codex could not confirm the thread's state");
-			}
+			const map = { notLoaded: null, idle: "idle", active: "busy" } as const;
+			const t = thread.status?.type;
+			if (t && Object.hasOwn(map, t)) return map[t as keyof typeof map];
+			throw new Error("Codex could not confirm the thread's state");
 		},
 	},
 	searchSessions: searchCodexNames,
@@ -364,14 +356,13 @@ export const codex: HarnessDriver = {
 			: null;
 		const st = file ? await statAsync(file) : null;
 		if (!file || !st) return null;
-		const hit = modelCache.get(file);
-		if (hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs)
-			return hit.model;
-		const model =
-			lastModel(await tailAsync(file, 512 * 1024)) ??
-			lastModel(await headAsync(file));
-		modelCache.set(file, { size: st.size, mtimeMs: st.mtimeMs, model });
-		return model;
+		return modelCache.getOrLoad(
+			file,
+			st,
+			async () =>
+				lastModel(await tailAsync(file, 512 * 1024)) ??
+				lastModel(await headAsync(file)),
+		);
 	},
 
 	transcript: {
@@ -424,6 +415,7 @@ export const codex: HarnessDriver = {
 	// Others (`--no-daemon`): read from the rollout, answered in the terminal.
 	serverInteractions: {
 		intervalMs: 2000,
+		// App-server daemon threads answer from app; `--no-daemon` reads rollout.
 		async pending(agents) {
 			const live = agents.filter((a) => a.sessionId && a.status !== "gone");
 			await codexWatch()
@@ -431,26 +423,23 @@ export const codex: HarnessDriver = {
 				.catch(() => false);
 			const out: ServerPrompt[] = [];
 			const covered = new Map<string, Set<string>>();
-			for (const a of live)
-				if (codexWatch().covers(a.sessionId!)) {
-					covered.set(a.sessionId!, codexWatch().callIds(a.sessionId!));
-					for (const p of codexWatch().prompts(a.sessionId!))
-						out.push({ ...p, sessionId: a.sessionId! });
-				}
+			for (const a of live) {
+				const sid = a.sessionId!;
+				if (!codexWatch().covers(sid)) continue;
+				covered.set(sid, codexWatch().callIds(sid));
+				for (const p of codexWatch().prompts(sid))
+					out.push({ ...p, sessionId: sid });
+			}
 			const now = Date.now();
 			const seen = new Set<string>();
-			for (const p of await codexPending(
-				live,
-				codexRolloutAsync,
-				(agent, plan) => planReview.pending(agent, plan),
+			for (const p of await codexPending(live, codexRolloutAsync, (a, plan) =>
+				planReview.pending(a, plan),
 			)) {
 				const calls = covered.get(p.sessionId);
 				if (!calls || p.kind === "plan") {
 					out.push(p);
 					continue;
 				}
-				// A call the app-server never sent this client: shown read-only
-				// after a while, so a prompt never goes missing.
 				if (calls.has(p.key)) continue;
 				const id = `${p.sessionId}:${p.key}`;
 				seen.add(id);

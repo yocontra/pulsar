@@ -141,17 +141,7 @@ export interface FedAgent
 	catchUpConversation?: string;
 }
 
-/** Down frames on `/fed/v1/stream`. */
-export type DownFrame =
-	| { type: "snapshot"; bootId: string; seq: number; agents: FedAgent[] }
-	| {
-			type: "delta";
-			bootId: string;
-			seq: number;
-			upserts: FedAgent[];
-			removes: string[];
-	  }
-	| { type: "ping"; digest: Digest };
+/** Down frames on `/fed/v1/stream` are `snapshot`, `delta`, or `ping`. */
 
 /** Who sent a delivered message, as its home node vouches. */
 export type FedSender =
@@ -249,7 +239,7 @@ export function fedReceipt(
 	};
 }
 
-/** A user action on an agent, forwarded to the agent's home node. */
+/** User action forwarded to an agent's home node. */
 export type FedAction =
 	| { op: "project.overlaps"; project: string; limit: number }
 	| { op: "sessions.saved"; q: string }
@@ -257,14 +247,12 @@ export type FedAction =
 	| { op: "sessions.detail"; agent: string }
 	| { op: "transcript.page"; agent: string; cursor: string | null }
 	| { op: "transcript.image"; agent: string; imageId: string }
-	/** The agent's subagents (newer nodes; older ones answer bad_request). */
 	| {
 			op: "subagents.list";
 			agent: string;
 			key?: string;
 			includeOlder?: boolean;
 	  }
-	/** The agent's worktree changes, and one file's diff (the diff viewer). */
 	| { op: "changes.summary"; cursor?: string; agent: string; mode: ChangesMode }
 	| {
 			op: "changes.file";
@@ -273,10 +261,6 @@ export type FedAction =
 			mode: ChangesMode;
 			path: string;
 	  }
-	/**
-	 * `inspect_agent` on the agent's home node (src/service/inspector.ts); a
-	 * `view=files` answer names parts read with `agents.inspect.part`.
-	 */
 	| { op: "agents.inspect"; agent: string; input: Record<string, unknown> }
 	| {
 			op: "agents.inspect.part";
@@ -285,15 +269,10 @@ export type FedAction =
 			name: string;
 			offset: number;
 	  }
-	/** The agent's git status, or its branch's PR (the app's git actions). */
 	| { op: "git.read"; agent: string; what: "status" | "pr" }
-	/** The issue card of the issue the agent works on (its own `issue:` tag). */
 	| { op: "issue.read"; agent: string }
-	/** The agent's PR for review, or one file's patch with `path` (newer nodes). */
 	| { op: "git.review"; agent: string; path?: string }
-	/** Ask about the receiver's own agents (`service.ask.local`). */
 	| { op: "ask"; question: string; selector?: string }
-	/** Message search over the receiver's own agents (newer nodes; older ones answer bad_request). */
 	| {
 			op: "search.messages";
 			q: string;
@@ -301,20 +280,11 @@ export type FedAction =
 			agent?: string;
 			cursor?: string;
 	  }
-	/*
-	 * The relayed WebAuthn ceremonies. The home node issues the challenge
-	 * (bound to the purpose), allows only credentials it enrolled itself, and
-	 * verifies the browser's assertion, which the forwarding node passes
-	 * through as opaque JSON, against the exact origin of the forwarding node
-	 * (its MagicDNS name and bound port), never one a frame names.
-	 */
 	| {
 			op: "approval.options";
 			id: string;
 			decision: ApprovalDecision;
-			/** The deny note, so the signed challenge covers it. */
 			note?: string;
-			/** `decision: "answer"`: the interaction's answer (signed too). */
 			answer?: unknown;
 	  }
 	| {
@@ -325,11 +295,6 @@ export type FedAction =
 			assertion: unknown;
 			answer?: unknown;
 	  }
-	/*
-	 * Attachments (src/service/attachments.ts): one file's bytes at `offset`
-	 * (base64) into an upload the home node opened after its own passkey
-	 * check; the frame grants nothing else. And the composer's `@` files.
-	 */
 	| {
 			op: "attachments.chunk";
 			agent: string;
@@ -339,12 +304,7 @@ export type FedAction =
 			data: string;
 			resume?: boolean;
 	  }
-	| {
-			op: "attachments.progress";
-			agent: string;
-			upload: string;
-			index: number;
-	  }
+	| { op: "attachments.progress"; agent: string; upload: string; index: number }
 	| {
 			op: "attachments.forward";
 			agent: string;
@@ -353,9 +313,7 @@ export type FedAction =
 			session?: string;
 	  }
 	| { op: "files.search"; agent: string; q: string }
-	/** An agent's modes or its `/` menu (src/service/controls.ts). */
 	| { op: "controls.read"; agent: string; what: "modes" | "commands" }
-	/** The file viewer: one folder, one file, or an image file's bytes (base64). */
 	| { op: "files.tree"; agent: string; path: string }
 	| {
 			op: "files.read";
@@ -366,13 +324,6 @@ export type FedAction =
 	  }
 	| { op: "stop.options"; agent: string }
 	| { op: "stop"; agent: string; assertion: unknown }
-	/*
-	 * Acting ops (src/service/acting.ts), the same ceremony for every one:
-	 * `name` is the op (`git.commit`, ...), `agent` the receiver's local
-	 * agent id (null: the machine itself), `params` the op's own JSON. The
-	 * challenge covers name, agent and a digest of params. Features add a
-	 * handler, never a frame.
-	 */
 	| {
 			op: "acting.options";
 			name: string;
@@ -386,12 +337,6 @@ export type FedAction =
 			params: unknown;
 			assertion: unknown;
 	  }
-	/*
-	 * The queue strip (src/service/queue.ts): what waits for one of the
-	 * receiver's agents, and an action on one of the operator's own messages
-	 * there (as a send: the receiver checks the message is theirs). Anyone
-	 * else's message goes through `acting.*` (`queue.withdraw` / `queue.promote`).
-	 */
 	| { op: "queue.list"; agent: string }
 	| {
 			op: "queue.act";
@@ -400,20 +345,16 @@ export type FedAction =
 			action: "withdraw" | "promote" | "edit";
 			body?: string;
 	  }
-	/** The receiver's own token usage (unpriced), and one of its agents'. */
 	| { op: "hosted.list"; fresh?: boolean }
 	| { op: "hosted.older"; provider: "codex" | "cursor"; cursor: string }
 	| { op: "hosted.detail"; provider: HostedProvider; id: string }
 	| { op: "usage.rows"; period: UsagePeriod; tz: number }
 	| { op: "usage.agent"; agent: string }
-	/** Launch reads on the receiver itself (src/service/launch.ts). */
 	| { op: "launch.status"; id: string }
 	| { op: "launch.receipt"; nonce: string }
 	| { op: "launch.options" }
 	| { op: "launch.refs"; cwd: string }
-	/** The receiver's own `pulsar doctor` report, redacted (src/diagnostics/local.ts). */
 	| { op: "diag.read"; fresh?: boolean }
-	/** Integrated PTY terminals on the receiver (opened via `acting.run: terminal.open`). */
 	| { op: "terminal.list" }
 	| { op: "terminal.poll"; termId: string; cursor: number }
 	| { op: "terminal.write"; termId: string; data: string }

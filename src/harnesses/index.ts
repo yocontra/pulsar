@@ -1,15 +1,49 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { jsonAction, mcpCommand } from "../setup/actions.ts";
 import { withAntigravityWake } from "../setup/antigravity.ts";
+import { exists, getPath, readJsonc, which } from "../setup/files.ts";
 import type { Agent } from "../types.ts";
 import { antigravity } from "./antigravity.ts";
-import { HARNESSES } from "./catalog.ts";
+import { HARNESSES, type HarnessManifest, type McpConfig } from "./catalog.ts";
 import { claude } from "./claude.ts";
 import { codex } from "./codex.ts";
 import { identFor } from "./ident.ts";
-import { mcpSetup } from "./mcp-config.ts";
 import { omp } from "./omp.ts";
 import { opencode } from "./opencode.ts";
 import { pi } from "./pi.ts";
 import type { HarnessDriver } from "./types.ts";
+
+function mcpSetup(
+	h: HarnessManifest,
+	config: McpConfig,
+): NonNullable<HarnessDriver["setup"]> {
+	const file = () => join(homedir(), config.file);
+	const key = ["mcpServers", "pulsar"];
+	return {
+		detect: (path) =>
+			!!which(h.bin, path) ||
+			exists(join(homedir(), config.directory)) ||
+			exists(file()),
+		configured: () => !!getPath(readJsonc(file()), key),
+		plan: (ctx) =>
+			ctx.mcp
+				? [
+						jsonAction(
+							h.id,
+							file(),
+							key,
+							{
+								...mcpCommand(ctx),
+								env: { PULSAR_HARNESS: h.id },
+								...(config.localType ? { type: "local", tools: ["*"] } : {}),
+							},
+							"mcp",
+						),
+					]
+				: [],
+	};
+}
 
 export {
 	extensionHostFor,

@@ -1,9 +1,8 @@
 import type { AgentModes, CommandCatalog } from "../http/wire.ts";
-import { RpcError } from "../rpc.ts";
 import type { Principal } from "../service/caller.ts";
 import type { RemoteControls } from "../service/controls.ts";
 import type { Federation } from "./index.ts";
-import { OLD_NODE } from "./protocol.ts";
+import { actOrNull, parseAddress } from "./shared.ts";
 
 /**
  * Modes and the `/` menu of agents on other machines, read by their home
@@ -47,22 +46,13 @@ export class RemoteControlsRelay implements RemoteControls {
 		return { ...c, agentId: address };
 	}
 
-	private async read(
-		address: string,
-		what: "modes" | "commands",
-		as?: Principal,
-	): Promise<Record<string, unknown> | null> {
-		const slash = address.indexOf("/");
-		if (slash <= 0) throw new RpcError("not_found", `no agent ${address}`);
-		try {
-			return await this.fed.act(
-				address,
-				{ op: "controls.read", agent: address.slice(slash + 1), what },
-				as,
-			);
-		} catch (e) {
-			if (e instanceof RpcError && OLD_NODE.has(e.code)) return null;
-			throw e;
-		}
+	private read(address: string, what: "modes" | "commands", as?: Principal) {
+		const { localId } = parseAddress(address);
+		return actOrNull(
+			this.fed,
+			address,
+			{ op: "controls.read", agent: localId, what },
+			as,
+		);
 	}
 }

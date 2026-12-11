@@ -36,7 +36,7 @@ import {
 import { sharedAddress } from "../shared-address.ts";
 import type { Agent, Message, Receipt } from "../types.ts";
 import { VERSION } from "../version.ts";
-import { dispatchPerform } from "./actions.ts";
+import { dispatchPerform, fail } from "./actions.ts";
 import { RemoteAttachmentsRelay } from "./attachments.ts";
 import { RemoteChangesReader } from "./changes.ts";
 import { RemoteControlsRelay } from "./controls.ts";
@@ -46,6 +46,7 @@ import { LocalFeed } from "./local.ts";
 import { isOwner, type PoolMembers } from "./members.ts";
 import {
 	applyReceipts,
+	type FedOutboxCtx,
 	flush,
 	flushSafe,
 	markWaiting,
@@ -80,7 +81,8 @@ import {
 	SHARED_SESSIONS,
 	type UpFrame,
 } from "./protocol.ts";
-import { receiveFrame } from "./receive.ts";
+import { type FedReceiveCtx, receiveFrame } from "./receive.ts";
+import { isOldNode, parseAddress, peerAct, runPool } from "./shared.ts";
 import { readSse, sseStream } from "./sse.ts";
 import { type Peer, PoolState, upgradeReason } from "./state.ts";
 import { cleanSubagentList } from "./subagents.ts";
@@ -97,26 +99,17 @@ import { RemoteUsage } from "./usage.ts";
 export type { Tailnet, TailnetNode, TailnetStatus } from "./tailnet.ts";
 
 export interface FederationIntervals {
-	/** How often `tailscale status` is read for new or vanished peers. */
 	discoverMs: number;
-	/** Heartbeat (digest gossip) period per peer, jittered ±20%. */
 	heartbeatMs: number;
-	/** Heartbeats missed before a peer counts as unreachable. */
 	missed: number;
-	/** How often this node's own agents are diffed into a delta. */
 	coalesceMs: number;
-	/** A registry stream with no delta for this long closes (lazy links). */
 	linkIdleMs: number;
 	outboxTickMs: number;
 	receiptTickMs: number;
-	/** A queued message for a peer that stays away this long fails. */
 	outboxExpiryMs: number;
-	/** Peers are probed again this often (version, name). */
 	reprobeMs: number;
 	requestTimeoutMs: number;
-	/** How long Ask waits for each peer before answering without it. */
 	askTimeoutMs: number;
-	/** Messages a minute one peer may deliver here. */
 	peerSendsPerMinute: number;
 }
 
@@ -146,35 +139,22 @@ interface ServedStream {
 }
 
 export interface FederationOptions {
-	/** Returns an admitted, provider-scoped operator for a team peer. */
 	sharedOperator?: (node: TailnetNode) => string | null;
 	tailnet: Tailnet;
-	/** The pool owner's login; read from the tailnet's self node by default. */
 	owner?: string;
-	/**
-	 * The owner's user id; read from the self node when it is the owner's.
-	 * Ownership needs both (logins can repeat on a self-hosted server).
-	 */
 	ownerId?: string;
-	/** The port this node serves on (sent in hello; tried on peers after their bound port). */
 	port?: number;
-	/** Protocol range to speak (tests simulate a skewed peer). */
 	protocol?: [number, number];
-	/** The WebAuthn RP id; derived from this node's MagicDNS name by default. */
 	rpId?: string;
-	/** Who may be in the pool; the service's (the store's) by default. */
 	members?: PoolMembers;
 	intervals?: Partial<FederationIntervals>;
-	/** Deltas kept for replay; an older `since` gets a snapshot. */
 	feedLog?: number;
-	/** Hello features to announce (tests simulate a peer without `receipts2`). */
 	features?: string[];
 	log?: (line: string) => void;
 }
 
 const MAX_STREAMS_PER_PEER = 4;
 const MAX_TRANSCRIPTS_PER_PEER = 16;
-/** Forwarded actions one peer may run here a minute. */
 const ACTS_PER_MINUTE = 600;
 
 /** A request body as text, or null once it passes `max` bytes (read as it streams, never whole). */
@@ -197,7 +177,12 @@ async function readCapped(req: Request, max: number): Promise<string | null> {
 	return Buffer.concat(chunks).toString("utf8");
 }
 
-/** Receipt states that end a delivery attempt (no retry). */
+const ERR_STATUS: Record<string, number> = {
+	forbidden: 403,
+	rate_limited: 429,
+	not_found: 404,
+};
+
 function json(body: unknown, status = 200) {
 	return new Response(JSON.stringify(body), {
 		status,
@@ -221,22 +206,9 @@ function sseResponse(body: ReadableStream<Uint8Array>): Response {
 	});
 }
 
-function fail(code: string, message: string): FrameResult {
-	return { ok: false, code, message };
-}
-
-/**
- * The pool: links this daemon to every other pulsar node of the same
- * Tailscale user (and allowed tagged nodes), shares its own agents with
- * them, holds theirs in memory, carries messages and receipts between them,
- * and forwards user actions to an agent's home node.
- *
- * It is the service's `PoolView`, and its `handle` serves `/fed/v1` on the
- * daemon's HTTPS server.
- */
-/** How long a relayed acting op (commit, push, PR, launch, upload) may run on the home node. */
 const ACTING_RUN_TIMEOUT_MS = 180_000;
 
+/** Pool link manager, message outbox, action relay, and `/fed/v1` HTTP handler. */
 export class Federation implements PoolView {
 	readonly state = new PoolState();
 	readonly feed: LocalFeed;
@@ -250,21 +222,20 @@ export class Federation implements PoolView {
 	readonly attachments: RemoteAttachmentsRelay;
 	readonly controls: RemoteControlsRelay;
 	readonly terminals: RemoteTerminalsRelay;
-	/** Prompts of remote agents: shared in their records, decided by their home node. */
 	readonly approvals: RemoteApprovals = {
 		approval: (id) => this.state.approval(id),
 		pendingFor: (address) => this.state.pendingApprovals(address),
 		options: async (as, id, decision, note, answer) => {
-			const rec = this.state.approvalRecord(id);
-			if (!rec) throw new RpcError("not_found", "no such approval");
-			const r = await this.act(
-				`${rec.machineId}/`,
+			const rec = this.approvalRec(id);
+			const r = await peerAct(
+				this,
+				rec.machineId,
 				{
 					op: "approval.options",
 					id: rec.a.requestId,
 					decision,
-					...(note ? { note } : {}),
-					...(answer ? { answer } : {}),
+					...(note && { note }),
+					...(answer && { answer }),
 				},
 				as,
 			);
@@ -274,17 +245,17 @@ export class Federation implements PoolView {
 			return { options: r.options };
 		},
 		decide: async (as, id, decision, note, assertion, answer) => {
-			const rec = this.state.approvalRecord(id);
-			if (!rec) throw new RpcError("not_found", "no such approval");
-			const r = await this.act(
-				`${rec.machineId}/`,
+			const rec = this.approvalRec(id);
+			const r = await peerAct(
+				this,
+				rec.machineId,
 				{
 					op: "approval.decide",
 					id: rec.a.requestId,
 					decision,
 					note,
 					assertion,
-					...(answer ? { answer } : {}),
+					...(answer && { answer }),
 				},
 				as,
 			);
@@ -301,10 +272,15 @@ export class Federation implements PoolView {
 			};
 		},
 	};
+	private approvalRec(id: string) {
+		const rec = this.state.approvalRecord(id);
+		if (!rec) throw new RpcError("not_found", "no such approval");
+		return rec;
+	}
+
 	private readonly service: PulsarService;
 	private readonly tailnet: Tailnet;
 	private readonly protocol: [number, number];
-	/** Hello features (tests simulate an older peer). */
 	private readonly features: string[];
 	private readonly port: number;
 	readonly members: PoolMembers;
@@ -321,19 +297,13 @@ export class Federation implements PoolView {
 		return this.lifetime.signal.aborted;
 	}
 	private discovering: Promise<void> | null = null;
-	/** Nodes that failed a probe (no pulsar there): retry after a growing wait. */
 	private probeBackoff = new Map<string, { until: number; n: number }>();
 	private probing = new Map<string, Promise<Peer | null>>();
 	private rate = new Map<string, number[]>();
-	/** Open `/fed` streams by `stream:<machineId>` / `transcript:<machineId>`. */
 	private openStreams = new Map<string, number>();
-	/** Streams this node serves, re-checked when the pool changes. */
 	private served = new Set<ServedStream>();
-	/** Gaps in a row per peer (backoff before the next snapshot). */
 	private gaps = new Map<string, number>();
-	/** Last inline probe (a not-yet-linked node called) per node id. */
 	private inlineProbes = new Map<string, number>();
-	/** Last time a machine-id conflict was announced, by node>machine id. */
 	private conflicts = new Map<string, number>();
 
 	constructor(service: PulsarService, opts: FederationOptions) {
@@ -346,7 +316,6 @@ export class Federation implements PoolView {
 		this.rpIdOverride = opts.rpId ?? null;
 		this.iv = { ...FED_INTERVALS, ...opts.intervals };
 		this.log = opts.log ?? (() => {});
-		// A tagged node has no user: its owner is set with `pulsar mesh owner`.
 		this.owner = opts.owner ?? this.members.owner ?? null;
 		this.ownerId = opts.ownerId ?? null;
 		service.poolStatus = () => this.tailnet.status();
@@ -397,17 +366,14 @@ export class Federation implements PoolView {
 		return this.service.machineId;
 	}
 
-	/** The pool owner's login, once known. */
 	get ownerLogin(): string | null {
 		return this.owner;
 	}
 
-	/** This node's machine name. */
 	get nodeName(): string {
 		return this.service.machine;
 	}
 
-	/** Joins the service and starts discovery, heartbeats and the outbox. */
 	async start() {
 		for (const p of this.service.store.peers()) this.state.remember(p);
 		this.state.selfName = this.service.machine;
@@ -434,19 +400,17 @@ export class Federation implements PoolView {
 		await this.discover();
 	}
 
-	/**
-	 * Drops per-node bookkeeping that no longer decides anything: inline
-	 * probe stamps past their 10 s, conflict stamps past their hour, and
-	 * probe backoffs an hour past their window (a node that left the
-	 * tailnet; one that comes back starts its backoff again).
-	 */
 	private forgetStale(now = Date.now()) {
-		for (const [id, at] of this.inlineProbes)
-			if (now - at > 10_000) this.inlineProbes.delete(id);
-		for (const [key, at] of this.conflicts)
-			if (now - at > 3600_000) this.conflicts.delete(key);
-		for (const [id, b] of this.probeBackoff)
-			if (now - b.until > 3600_000) this.probeBackoff.delete(id);
+		const prune = <V>(
+			map: Map<string, V>,
+			age: (v: V) => number,
+			maxMs: number,
+		) => {
+			for (const [k, v] of map) if (now - age(v) > maxMs) map.delete(k);
+		};
+		prune(this.inlineProbes, (at) => at, 10_000);
+		prune(this.conflicts, (at) => at, 3600_000);
+		prune(this.probeBackoff, (b) => b.until, 3600_000);
 	}
 
 	stop() {
@@ -532,8 +496,7 @@ export class Federation implements PoolView {
 		as?: Principal,
 		lookup?: { key?: string; includeOlder?: boolean },
 	): Promise<SubagentList> {
-		const slash = address.indexOf("/");
-		const localId = address.slice(slash + 1);
+		const { machineId, localId } = parseAddress(address);
 		const r = await this.act(
 			address,
 			{
@@ -544,7 +507,7 @@ export class Federation implements PoolView {
 			},
 			as,
 		);
-		return cleanSubagentList(r.list, address.slice(0, slash), localId);
+		return cleanSubagentList(r.list, machineId, localId);
 	}
 
 	/** A local subagent that takes messages directly, as a delivery target. */
@@ -564,35 +527,52 @@ export class Federation implements PoolView {
 		return Boolean(this.service.registry.get(id)) || isLocalSubagentId(id);
 	}
 
-	async ask(q: AskRequest, as?: Principal) {
+	private async fanOutPeers<T>(
+		action: FedAction,
+		as: Principal | undefined,
+		timeoutMs: number,
+		parse: (peer: Peer, r: Record<string, unknown>) => T,
+		ignoreOldNode = false,
+	): Promise<{ answers: T[]; missing: string[] }> {
 		const peers = [...this.state.peers.values()].filter(
 			(p) => p.link === "tailnet",
 		);
-		const answers: { machineId: string; response: AskResponse }[] = [];
+		const answers: T[] = [];
 		const missing: string[] = [];
 		await Promise.all(
 			peers.map(async (peer) => {
 				try {
-					const r = await this.act(
-						`${peer.machineId}/`,
-						{
-							op: "ask",
-							question: q.question,
-							...(q.selector ? { selector: q.selector } : {}),
-						},
-						as,
-						this.iv.askTimeoutMs,
+					answers.push(
+						parse(
+							peer,
+							await peerAct(this, peer.machineId, action, as, timeoutMs),
+						),
 					);
-					const response = r.response as AskResponse | undefined;
-					if (!response || !Array.isArray(response.matches))
-						throw new Error("no answer");
-					answers.push({ machineId: peer.machineId, response });
-				} catch {
+				} catch (e) {
+					if (ignoreOldNode && isOldNode(e)) return;
 					missing.push(peer.name);
 				}
 			}),
 		);
 		return { answers, missing };
+	}
+
+	async ask(q: AskRequest, as?: Principal) {
+		return this.fanOutPeers(
+			{
+				op: "ask",
+				question: q.question,
+				...(q.selector ? { selector: q.selector } : {}),
+			},
+			as,
+			this.iv.askTimeoutMs,
+			(peer, r) => {
+				const response = r.response as AskResponse | undefined;
+				if (!response || !Array.isArray(response.matches))
+					throw new Error("no answer");
+				return { machineId: peer.machineId, response };
+			},
+		);
 	}
 
 	/** Search each reachable home directly. Bound concurrent requests and the full search. */
@@ -604,55 +584,46 @@ export class Federation implements PoolView {
 			(p) =>
 				p.link === "tailnet" && p.hello?.features.includes("saved-sessions"),
 		);
-		const remaining = peers.values();
 		const deadline = Date.now() + Math.min(2500, this.iv.askTimeoutMs);
 		const hits: SavedSessionHit[] = [];
-		const worker = async () => {
-			for (const peer of remaining) {
-				const timeout = deadline - Date.now();
-				if (timeout <= 0) break;
-				try {
-					const r = await this.act(
-						`${peer.machineId}/`,
-						{ op: "sessions.saved", q: query },
-						as,
-						timeout,
-					);
-					if (!Array.isArray(r.items)) continue;
-					for (const item of r.items.slice(0, 30) as SavedSessionHit[]) {
-						if (
-							!item ||
-							typeof item.id !== "string" ||
-							!item.id ||
-							item.id.length > 512 ||
-							item.id.includes("/") ||
-							(item.project !== null && typeof item.project !== "string") ||
-							typeof item.name !== "string" ||
-							typeof item.harness !== "string" ||
-							!Number.isFinite(item.lastSeen)
-						)
-							continue;
-						hits.push({
-							...item,
-							id: `${peer.machineId}/${item.id}`,
-							machine: peer.name,
-						});
-					}
-				} catch {
-					/* A peer can leave or change version during a search. */
+		await runPool(peers, 8, async (peer) => {
+			const timeout = deadline - Date.now();
+			if (timeout <= 0) return;
+			try {
+				const r = await peerAct(
+					this,
+					peer.machineId,
+					{ op: "sessions.saved", q: query },
+					as,
+					timeout,
+				);
+				if (!Array.isArray(r.items)) return;
+				for (const item of r.items.slice(0, 30) as SavedSessionHit[]) {
+					if (
+						!item ||
+						typeof item.id !== "string" ||
+						!item.id ||
+						item.id.length > 512 ||
+						item.id.includes("/") ||
+						(item.project !== null && typeof item.project !== "string") ||
+						typeof item.name !== "string" ||
+						typeof item.harness !== "string" ||
+						!Number.isFinite(item.lastSeen)
+					)
+						continue;
+					hits.push({
+						...item,
+						id: `${peer.machineId}/${item.id}`,
+						machine: peer.name,
+					});
 				}
-			}
-		};
-		await Promise.all(
-			Array.from({ length: Math.min(8, peers.length) }, worker),
-		);
+			} catch {}
+		});
 		return hits;
 	}
 
 	async savedAgent(address: string, as: Principal): Promise<AgentRow> {
-		const slash = address.indexOf("/");
-		const machineId = address.slice(0, slash);
-		const localId = address.slice(slash + 1);
+		const { machineId, localId } = parseAddress(address);
 		const peer = this.state.peers.get(machineId);
 		if (!peer || !localId || localId.includes("/"))
 			throw new RpcError("not_found", "No such conversation");
@@ -664,12 +635,12 @@ export class Federation implements PoolView {
 				"unsupported",
 				"This machine does not share saved conversations",
 			);
-		const r = await this.act(
+		const { row: raw } = await this.act(
 			address,
 			{ op: "sessions.detail", agent: localId },
 			as,
 		);
-		const row = r.row as AgentRow | undefined;
+		const row = raw as AgentRow | undefined;
 		if (
 			row?.id !== localId ||
 			row.machineId !== machineId ||
@@ -698,8 +669,9 @@ export class Federation implements PoolView {
 		const peer = this.state.peers.get(machineId);
 		if (!peer?.hello?.features.includes(PROJECT_OVERLAPS)) return null;
 		try {
-			const { result } = await this.act(
-				`${machineId}/`,
+			const { result } = await peerAct(
+				this,
+				machineId,
 				{ op: "project.overlaps", project, limit },
 				as,
 				this.iv.askTimeoutMs,
@@ -763,11 +735,7 @@ export class Federation implements PoolView {
 				skipped: reply.skipped,
 			};
 		} catch (error) {
-			if (
-				error instanceof RpcError &&
-				["unsupported", "bad_request"].includes(error.code)
-			)
-				return null;
+			if (isOldNode(error)) return null;
 			throw error;
 		}
 	}
@@ -783,82 +751,79 @@ export class Federation implements PoolView {
 		const byId = new Map(previous.map((peer) => [peer.machineId, peer]));
 		const results = new Map(byId);
 		const deadline = Date.now() + Math.min(3500, this.iv.askTimeoutMs);
-		const remaining = peers.values();
-		const scan = async () => {
-			for (const peer of remaining) {
-				const { machineId, name: machine } = peer;
-				const prior = byId.get(machineId);
-				if (
-					prior &&
-					!prior.cursor &&
-					(prior.status === "complete" || prior.status === "partial")
-				)
-					continue;
-				const timeout = deadline - Date.now();
-				const unavailable: SavedSearchPeer = {
+		await runPool(peers, 8, async (peer) => {
+			const { machineId, name: machine } = peer;
+			const prior = byId.get(machineId);
+			if (
+				prior &&
+				!prior.cursor &&
+				(prior.status === "complete" || prior.status === "partial")
+			)
+				return;
+			const timeout = deadline - Date.now();
+			const unavailable: SavedSearchPeer = {
+				machineId,
+				machine,
+				status: "unavailable",
+				cursor: prior?.cursor,
+			};
+			if (peer.link !== "tailnet" || timeout <= 0) {
+				results.set(machineId, unavailable);
+				return;
+			}
+			if (!peer.hello?.features.includes(SAVED_MESSAGE_SEARCH)) {
+				results.set(machineId, { machineId, machine, status: "unsupported" });
+				return;
+			}
+			try {
+				const r = await peerAct(
+					this,
+					machineId,
+					{
+						op: "search.saved",
+						q,
+						limit,
+						...(prior?.cursor && { cursor: prior.cursor }),
+					},
+					as,
+					timeout,
+				);
+				if (!Array.isArray(r.hits) || !Array.isArray(r.agents))
+					throw new Error("No saved search page");
+				const cursor =
+					typeof r.nextCursor === "string" &&
+					/^[a-f0-9-]{36}$/.test(r.nextCursor) &&
+					r.nextCursor !== prior?.cursor
+						? r.nextCursor
+						: undefined;
+				const remoteStatus = Array.isArray(r.savedCoverage)
+					? r.savedCoverage[0]?.status
+					: undefined;
+				const status = cursor
+					? "more"
+					: remoteStatus === "disabled"
+						? "disabled"
+						: r.savedLimited
+							? "partial"
+							: "complete";
+				results.set(machineId, {
 					machineId,
 					machine,
-					status: "unavailable",
-					cursor: prior?.cursor,
-				};
-				if (peer.link !== "tailnet" || timeout <= 0) {
-					results.set(machineId, unavailable);
-					continue;
-				}
-				if (!peer.hello?.features.includes(SAVED_MESSAGE_SEARCH)) {
-					results.set(machineId, { machineId, machine, status: "unsupported" });
-					continue;
-				}
-				try {
-					const r = await this.act(
-						`${machineId}/`,
-						{
-							op: "search.saved",
-							q,
-							limit,
-							...(prior?.cursor && { cursor: prior.cursor }),
-						},
-						as,
-						timeout,
-					);
-					if (!Array.isArray(r.hits) || !Array.isArray(r.agents))
-						throw new Error("No saved search page");
-					const cursor =
-						typeof r.nextCursor === "string" &&
-						/^[a-f0-9-]{36}$/.test(r.nextCursor) &&
-						r.nextCursor !== prior?.cursor
-							? r.nextCursor
-							: undefined;
-					const remoteStatus = Array.isArray(r.savedCoverage)
-						? r.savedCoverage[0]?.status
-						: undefined;
-					const status = cursor
-						? "more"
-						: remoteStatus === "disabled"
-							? "disabled"
-							: r.savedLimited
-								? "partial"
-								: "complete";
-					results.set(machineId, {
-						machineId,
-						machine,
-						status,
-						cursor,
-						hits: r.hits.slice(0, limit),
-						agents: r.agents.slice(0, limit),
-					});
-				} catch (error) {
-					// An expired cursor cannot be continued on the home machine.
-					results.set(
-						machineId,
-						error instanceof RpcError && error.code === "bad_cursor"
-							? { machineId, machine, status: "partial" }
-							: unavailable,
-					);
-				}
+					status,
+					cursor,
+					hits: r.hits.slice(0, limit),
+					agents: r.agents.slice(0, limit),
+				});
+			} catch (error) {
+				// An expired cursor cannot be continued on the home machine.
+				results.set(
+					machineId,
+					error instanceof RpcError && error.code === "bad_cursor"
+						? { machineId, machine, status: "partial" }
+						: unavailable,
+				);
 			}
-		};
-		await Promise.all(Array.from({ length: Math.min(8, peers.length) }, scan));
+		});
 		for (const [id, prior] of byId)
 			if (
 				!this.state.peers.has(id) &&
@@ -875,38 +840,17 @@ export class Federation implements PoolView {
 	}
 
 	/** Message search on every reachable peer, each over its own agents. */
-	async searchMessages(q: string, limit: number, as?: Principal) {
-		const peers = [...this.state.peers.values()].filter(
-			(p) => p.link === "tailnet",
+	searchMessages(q: string, limit: number, as?: Principal) {
+		return this.fanOutPeers(
+			{ op: "search.messages", q, limit },
+			as,
+			this.iv.askTimeoutMs,
+			(peer, r) => {
+				if (!Array.isArray(r.hits)) throw new Error("no answer");
+				return { machineId: peer.machineId, hits: r.hits as MessageHit[] };
+			},
+			true,
 		);
-		const answers: { machineId: string; hits: MessageHit[] }[] = [];
-		const missing: string[] = [];
-		await Promise.all(
-			peers.map(async (peer) => {
-				try {
-					const r = await this.act(
-						`${peer.machineId}/`,
-						{ op: "search.messages", q, limit },
-						as,
-						this.iv.askTimeoutMs,
-					);
-					if (!Array.isArray(r.hits)) throw new Error("no answer");
-					answers.push({
-						machineId: peer.machineId,
-						hits: r.hits as MessageHit[],
-					});
-				} catch (e) {
-					// An older node has no message search: it is not missing.
-					if (
-						e instanceof RpcError &&
-						(e.code === "unsupported" || e.code === "bad_request")
-					)
-						return;
-					missing.push(peer.name);
-				}
-			}),
-		);
-		return { answers, missing };
 	}
 
 	/** Message search in one remote agent's transcript, on its home node. */
@@ -921,10 +865,10 @@ export class Federation implements PoolView {
 		nextCursor?: string;
 		legacyRange?: true;
 	}> {
-		const agent = address.slice(address.indexOf("/") + 1);
-		const r = await this.act(
+		const { localId: agent } = parseAddress(address);
+		const r = await this.actAgent(
 			address,
-			{ op: "search.messages", q, limit, agent, ...(cursor && { cursor }) },
+			{ op: "search.messages", q, limit, ...(cursor && { cursor }) },
 			as,
 		);
 		if (!Array.isArray(r.hits)) throw new RpcError("unreachable", "no answer");
@@ -948,126 +892,120 @@ export class Federation implements PoolView {
 		return { hits, nextCursor: next };
 	}
 
-	/** Relayed Stop, step 1: the agent's home node issues a challenge for this Stop. */
-	async stopOptions(address: string, as: Principal): Promise<unknown> {
+	private actAgent(
+		address: string,
+		body: Record<string, unknown>,
+		as?: Principal,
+		timeoutMs?: number,
+	) {
+		return this.act(
+			address,
+			{ ...body, agent: parseAddress(address).localId } as FedAction,
+			as,
+			timeoutMs,
+		);
+	}
+
+	private requireStopHuman(as: Principal) {
 		if (as.kind !== "human")
 			throw new RpcError(
 				"forbidden",
 				"only the human operator stops agents on other machines",
 			);
-		const localId = address.slice(address.indexOf("/") + 1);
-		const r = await this.act(
-			address,
-			{ op: "stop.options", agent: localId },
-			as,
-		);
-		return r.options;
 	}
 
-	/** Relayed Stop, step 2: the browser's assertion, verified by the home node. */
+	/** Relayed Stop, step 1: the agent's home node issues a challenge for this Stop. */
+	async stopOptions(address: string, as: Principal): Promise<unknown> {
+		this.requireStopHuman(as);
+		return (await this.actAgent(address, { op: "stop.options" }, as)).options;
+	}
+
 	async stopAgent(
 		address: string,
 		as: Principal,
 		assertion?: unknown,
 	): Promise<unknown> {
-		if (as.kind !== "human")
-			throw new RpcError(
-				"forbidden",
-				"only the human operator stops agents on other machines",
-			);
+		this.requireStopHuman(as);
 		if (assertion === undefined)
 			throw new RpcError(
 				"session_required",
 				"stopping an agent on another machine needs Face ID / Touch ID for that Stop",
 			);
-		const localId = address.slice(address.indexOf("/") + 1);
-		const r = await this.act(
-			address,
-			{ op: "stop", agent: localId, assertion },
-			as,
-		);
-		return r.result;
+		return (await this.actAgent(address, { op: "stop", assertion }, as)).result;
 	}
 
-	/** Relayed acting op, step 1: the home node's challenge for this exact act. */
-	async actingOptions(
+	private relayAct(
 		machineId: string,
 		act: RelayedAct,
 		as: Principal,
-	): Promise<unknown> {
-		const r = await this.act(
-			`${machineId}/`,
+		extra?: { assertion: unknown },
+		timeoutMs?: number,
+	) {
+		return peerAct(
+			this,
+			machineId,
 			{
-				op: "acting.options",
+				op: extra ? "acting.run" : "acting.options",
 				name: act.op,
 				agent: act.agent,
 				params: act.params,
-			},
+				...(extra && { assertion: extra.assertion }),
+			} as FedAction,
 			as,
+			timeoutMs,
 		);
-		return r.options;
 	}
 
-	/** Relayed acting op, step 2: the home node verifies the assertion, then runs it. */
+	async actingOptions(machineId: string, act: RelayedAct, as: Principal) {
+		return (await this.relayAct(machineId, act, as)).options;
+	}
+
 	async acting(
 		machineId: string,
 		act: RelayedAct & { assertion: unknown },
 		as: Principal,
-	): Promise<unknown> {
-		const r = await this.act(
-			`${machineId}/`,
-			{
-				op: "acting.run",
-				name: act.op,
-				agent: act.agent,
-				params: act.params,
-				assertion: act.assertion,
-			},
-			as,
-			// Commit hooks, a push or `gh pr create` can run for minutes; timing out
-			// here would report "unreachable" after the work succeeded.
-			ACTING_RUN_TIMEOUT_MS,
-		);
-		return r.result;
+	) {
+		// Git/gh ops can take minutes; ACTING_RUN_TIMEOUT_MS avoids false "unreachable".
+		return (
+			await this.relayAct(
+				machineId,
+				act,
+				as,
+				{ assertion: act.assertion },
+				ACTING_RUN_TIMEOUT_MS,
+			)
+		).result;
 	}
 
-	/** A launch read on a machine's home node (src/service/launch.ts). */
 	async launchRead(
 		machineId: string,
 		req: LaunchRead,
 		as: Principal,
 	): Promise<unknown> {
-		const r = await this.act(`${machineId}/`, req, as);
-		return r.result;
+		return (await peerAct(this, machineId, req, as)).result;
 	}
 
-	/** `agents.inspect` for a remote agent, read on its home node. */
 	async inspect(
 		address: string,
 		input: InspectInput,
 		as: Principal,
 	): Promise<RemoteAnswer> {
-		const r = await this.act(
+		const r = await this.actAgent(
 			address,
-			{
-				op: "agents.inspect",
-				agent: address.slice(address.indexOf("/") + 1),
-				input: { ...input },
-			},
+			{ op: "agents.inspect", input: { ...input } },
 			as,
 			60_000,
 		);
 		return {
 			result: r.result as RemoteAnswer["result"],
-			...(typeof r.token === "string" ? { token: r.token } : {}),
-			...(Array.isArray(r.parts)
-				? { parts: r.parts as RemoteAnswer["parts"] }
-				: {}),
-			...(typeof r.note === "string" ? { note: r.note } : {}),
+			...(typeof r.token === "string" && { token: r.token }),
+			...(Array.isArray(r.parts) && {
+				parts: r.parts as RemoteAnswer["parts"],
+			}),
+			...(typeof r.note === "string" && { note: r.note }),
 		};
 	}
 
-	/** One part frame of a remote `view=files` answer. */
 	async inspectPart(
 		address: string,
 		token: string,
@@ -1075,65 +1013,42 @@ export class Federation implements PoolView {
 		offset: number,
 		as: Principal,
 	): Promise<{ data: string; bytes: number }> {
-		const r = await this.act(
+		const r = await this.actAgent(
 			address,
-			{
-				op: "agents.inspect.part",
-				agent: address.slice(address.indexOf("/") + 1),
-				token,
-				name,
-				offset,
-			},
+			{ op: "agents.inspect.part", token, name, offset },
 			as,
 			60_000,
 		);
 		return { data: String(r.data ?? ""), bytes: Number(r.bytes) || 0 };
 	}
 
-	/** A remote agent's git status or PR, read on its home node. */
 	async gitRead(
 		address: string,
 		what: "status" | "pr",
 		as?: Principal,
 	): Promise<unknown> {
-		const slash = address.indexOf("/");
-		const r = await this.act(
+		const r = await this.actAgent(
 			address,
-			{ op: "git.read", agent: address.slice(slash + 1), what },
+			{ op: "git.read", what },
 			as,
-			// gh asks GitHub: slower than a local read.
 			40_000,
 		);
 		return what === "pr" ? r.pr : r.status;
 	}
 
-	/** A remote agent's issue card, read on its home node. */
 	async issueRead(address: string, as?: Principal): Promise<unknown> {
-		const slash = address.indexOf("/");
-		const r = await this.act(
-			address,
-			{ op: "issue.read", agent: address.slice(slash + 1) },
-			as,
-			// gh asks GitHub: slower than a local read.
-			40_000,
-		);
-		return r.issue;
+		return (await this.actAgent(address, { op: "issue.read" }, as, 40_000))
+			.issue;
 	}
 
-	/** A remote agent's PR review, or one file's patch, read on its home node. */
 	async gitReview(
 		address: string,
 		path: string | null,
 		as?: Principal,
 	): Promise<unknown> {
-		const slash = address.indexOf("/");
-		const r = await this.act(
+		const r = await this.actAgent(
 			address,
-			{
-				op: "git.review",
-				agent: address.slice(slash + 1),
-				...(path !== null ? { path } : {}),
-			},
+			{ op: "git.review", ...(path !== null ? { path } : {}) },
 			as,
 			60_000,
 		);
@@ -1143,22 +1058,12 @@ export class Federation implements PoolView {
 	/** Remote agents' queues, read and changed on their home node (src/service/queue.ts). */
 	readonly queue: RemoteQueue = {
 		list: async (address, as) => {
-			const slash = address.indexOf("/");
-			const machineId = address.slice(0, slash);
-			const r = await this.act(
-				address,
-				{ op: "queue.list", agent: address.slice(slash + 1) },
-				as,
-			);
+			const { machineId } = parseAddress(address);
+			const r = await this.actAgent(address, { op: "queue.list" }, as);
 			return queueItemsFrom(r.items, machineId, address);
 		},
 		act: async (address, req, as) => {
-			const slash = address.indexOf("/");
-			const r = await this.act(
-				address,
-				{ op: "queue.act", agent: address.slice(slash + 1), ...req },
-				as,
-			);
+			const r = await this.actAgent(address, { op: "queue.act", ...req }, as);
 			return (r.receipt as Receipt | null) ?? null;
 		},
 		wake: (machineId) => {
@@ -1275,19 +1180,13 @@ export class Federation implements PoolView {
 		};
 	}
 
-	/** The receipt detail for a message waiting on a peer. */
 	private waiting(peer: Peer | undefined, machineId: string): string {
 		if (!peer) return `waiting, ${machineId} is offline`;
-		switch (peer.link) {
-			case "tailnet":
-				return `sending to ${peer.name}`;
-			case "asleep":
-				return `waiting, ${peer.name} is asleep`;
-			case "upgrade":
-				return `waiting: ${upgradeReason(peer, this.service.machine, this.protocol)}`;
-			default:
-				return `waiting, ${peer.name} is offline`;
-		}
+		if (peer.link === "tailnet") return `sending to ${peer.name}`;
+		if (peer.link === "asleep") return `waiting, ${peer.name} is asleep`;
+		if (peer.link === "upgrade")
+			return `waiting: ${upgradeReason(peer, this.service.machine, this.protocol)}`;
+		return `waiting, ${peer.name} is offline`;
 	}
 
 	// --- Requests to peers ---
@@ -1474,7 +1373,6 @@ export class Federation implements PoolView {
 		if (!st || this.stopped) return;
 		this.self = st.self;
 		this.owner ??= st.self.ownerLogin;
-		// The owner's own node names the owner's user id.
 		if (
 			!this.ownerId &&
 			st.self.ownerLogin &&
@@ -1517,10 +1415,8 @@ export class Federation implements PoolView {
 					now - peer.probedAt > this.iv.heartbeatMs) ||
 				now - peer.probedAt > this.iv.reprobeMs
 			)
-				// A known peer's node carries the port it was bound on.
 				probes.push(peer ? peer.node : node);
 		}
-		// A known peer that left the tailnet listing (removed, or another user now) sleeps.
 		for (const peer of this.state.peers.values())
 			if (!seen.has(peer.node.nodeId)) this.down(peer, "asleep");
 		this.recheckServed();
@@ -1540,17 +1436,38 @@ export class Federation implements PoolView {
 		return p;
 	}
 
+	private audit(
+		principal: string,
+		op: string,
+		target: string | null,
+		detail: string | null,
+		ok = true,
+		at = Date.now(),
+	) {
+		this.service.store.audit({ at, principal, op, target, detail, ok });
+	}
+
+	private security(
+		kind: "pool-conflict" | "pool-reinstall",
+		message: string,
+		at = Date.now(),
+	) {
+		this.service.events.emit("security", {
+			kind,
+			message,
+			node: this.service.machine,
+			at,
+		});
+	}
+
 	private async probeOnce(
 		node: TailnetNode,
 		hint?: number,
 	): Promise<Peer | null> {
 		let hello: FedHello | null = null;
-		// Where its pulsar may listen: what it told us, what it served on
-		// before, our own port, the default.
+		// Order: last bound port, our port, default port, caller hint last.
 		const ports = [
 			...new Set(
-				// The port bound before, ours, the default; a caller's hint last,
-				// so its real daemon (not a process on another port) binds first.
 				[node.port, this.port, DEFAULT_FED_PORT, hint].filter(
 					(p): p is number => typeof p === "number",
 				),
@@ -1571,7 +1488,6 @@ export class Federation implements PoolView {
 					hello = parseHello(await res.json(), node.name);
 					if (this.stopped) return null;
 					if (!hello) throw new Error("malformed hello");
-					// The port that answered, never the hello's word for it.
 					node = { ...node, port };
 					break;
 				} catch (e) {
@@ -1581,8 +1497,7 @@ export class Federation implements PoolView {
 			}
 			if (!hello) throw last ?? new Error("no answer");
 		} catch (e) {
-			const prev = this.probeBackoff.get(node.nodeId);
-			const n = (prev?.n ?? 0) + 1;
+			const n = (this.probeBackoff.get(node.nodeId)?.n ?? 0) + 1;
 			this.probeBackoff.set(node.nodeId, {
 				n,
 				until:
@@ -1608,13 +1523,10 @@ export class Federation implements PoolView {
 			if (known) this.state.remove(known);
 			return null;
 		}
-		// A peer's machine name is its Tailscale name, not what its hello says.
+		// Tailscale name is authoritative, not the peer's hello string.
 		hello = { ...hello, name: node.name };
-		if (this.claimsAnother(node, hello)) return null;
-		if (this.portMoved(node, hello)) return null;
-		// The node now runs a new pulsar (reinstalled): its old id is dropped,
-		// and the user hears of it (a process there could pose as a fresh
-		// install while the daemon is down).
+		if (this.peerConflict(node, hello)) return null;
+		// Reinstalled node drops its old binding and notifies the user.
 		const previous =
 			this.state.byNode.get(node.nodeId) ??
 			this.service.store.peers().find((p) => p.node === node.nodeId)?.machineId;
@@ -1626,15 +1538,14 @@ export class Federation implements PoolView {
 		const isNew = !this.state.peers.has(hello.machineId);
 		const peer = this.state.upsert(node, hello, version);
 		if (isNew)
-			this.service.store.audit({
-				at: Date.now(),
-				principal: `node:${node.nodeId}`,
-				op: "fed.link",
-				target: hello.machineId,
-				detail: JSON.stringify({ name: hello.name, node: node.name }),
-				ok: true,
-			});
-		peer.probedAt = Date.now();
+			this.audit(
+				`node:${node.nodeId}`,
+				"fed.link",
+				hello.machineId,
+				JSON.stringify({ name: hello.name, node: node.name }),
+			);
+		const now = Date.now();
+		peer.probedAt = now;
 		try {
 			this.service.store.savePeer(
 				{
@@ -1645,13 +1556,12 @@ export class Federation implements PoolView {
 					allowed: node.tags.length > 0,
 					pulsarVersion: hello.pulsarVersion,
 					fedProtocol: hello.fedProtocol,
-					lastSeen: Date.now(),
+					lastSeen: now,
 					port: node.port ?? DEFAULT_FED_PORT,
 				},
-				Date.now(),
+				now,
 			);
 		} catch (e) {
-			// The store closed (shutting down): the peer is remembered next time.
 			this.log(`could not save ${peer.name}: ${(e as Error).message}`);
 		}
 		if (version === null) {
@@ -1667,56 +1577,65 @@ export class Federation implements PoolView {
 		return peer;
 	}
 
-	/**
-	 * A machine id is bound to the node that first linked with it (by its
-	 * Tailscale stable id), here and in the `peers` table. A hello from
-	 * another node claiming it is refused, audited and announced; only
-	 * `pulsar mesh forget` frees the id.
-	 */
-	private claimsAnother(node: TailnetNode, hello: FedHello): boolean {
-		const held = this.state.peers.get(hello.machineId)?.node.nodeId;
-		const stored = this.service.store
-			.peers()
-			.find((p) => p.machineId === hello.machineId)?.node;
-		const bound = held ?? stored ?? null;
-		if (!bound || bound === node.nodeId) return false;
-		const name =
-			this.state.peers.get(hello.machineId)?.name ??
-			this.service.store.peers().find((p) => p.machineId === hello.machineId)
-				?.name ??
-			hello.machineId;
-		this.probeBackoff.set(node.nodeId, {
-			n: 1,
-			until: Date.now() + this.iv.reprobeMs,
-		});
-		const key = `${node.nodeId}>${hello.machineId}`;
-		const last = this.conflicts.get(key) ?? 0;
-		this.log(`${node.name} claimed the machine id of ${name}; refused`);
-		if (Date.now() - last > 3600_000) {
-			this.conflicts.set(key, Date.now());
-			this.service.store.audit({
-				at: Date.now(),
-				principal: `node:${node.nodeId}`,
-				op: "fed.conflict",
-				target: hello.machineId,
-				detail: JSON.stringify({ claimedBy: node.name, boundTo: bound, name }),
-				ok: false,
+	private peerConflict(node: TailnetNode, hello: FedHello): boolean {
+		const nodeLabel = clean(node.name, 100);
+		const reject = (
+			key: string,
+			op: string,
+			detail: Record<string, unknown>,
+			logLine: string,
+			message: string,
+		): true => {
+			const now = Date.now();
+			this.probeBackoff.set(node.nodeId, {
+				n: 1,
+				until: now + this.iv.reprobeMs,
 			});
-			this.service.events.emit("security", {
-				kind: "pool-conflict",
-				message: `${clean(node.name, 100)} claimed to be ${clean(name, 100)} and was refused. If ${clean(name, 100)} was reinstalled on that node, run \`pulsar mesh forget ${clean(name, 100)}\` on ${this.service.machine}.`,
-				node: this.service.machine,
-				at: Date.now(),
-			});
+			this.log(logLine);
+			if (now - (this.conflicts.get(key) ?? 0) > 3600_000) {
+				this.conflicts.set(key, now);
+				this.audit(
+					`node:${node.nodeId}`,
+					op,
+					hello.machineId,
+					JSON.stringify(detail),
+					false,
+					now,
+				);
+				this.security("pool-conflict", message, now);
+			}
+			return true;
+		};
+		const live = this.state.peers.get(hello.machineId);
+		const peers = this.service.store.peers();
+		const stored = peers.find((p) => p.machineId === hello.machineId);
+		const bound = live?.node.nodeId ?? stored?.node ?? null;
+		if (bound && bound !== node.nodeId) {
+			const name = live?.name ?? stored?.name ?? hello.machineId;
+			const nameLabel = clean(name, 100);
+			return reject(
+				`${node.nodeId}>${hello.machineId}`,
+				"fed.conflict",
+				{ claimedBy: node.name, boundTo: bound, name },
+				`${node.name} claimed the machine id of ${name}; refused`,
+				`${nodeLabel} claimed to be ${nameLabel} and was refused. If ${nameLabel} was reinstalled on that node, run \`pulsar mesh forget ${nameLabel}\` on ${this.service.machine}.`,
+			);
 		}
-		return true;
+		const storedPort = peers.find((p) => p.node === node.nodeId)?.port;
+		const seen = node.port ?? DEFAULT_FED_PORT;
+		if (storedPort != null && storedPort !== seen) {
+			return reject(
+				`${node.nodeId}:${seen}`,
+				"fed.port",
+				{ name: node.name, bound: storedPort, seen },
+				`${node.name} answered on port ${seen}, bound to ${storedPort}; refused`,
+				`${nodeLabel} answered on port ${seen}, not its port ${storedPort}, and was refused. If you moved pulsar on ${nodeLabel} to another port, run \`pulsar mesh forget ${nodeLabel}\` on ${this.service.machine}.`,
+			);
+		}
+		return false;
 	}
 
-	/**
-	 * The relying party for a ceremony relayed through `link`: this tailnet's
-	 * shared RP id, and the one exact origin of that peer's app (its MagicDNS
-	 * name from Tailscale and its bound port), never a frame's word.
-	 */
+	/** Relying party for a relayed WebAuthn ceremony using Tailscale-verified origin. */
 	rpFor(link: Peer): { rpId: string; origins: string[] } {
 		const port = link.node.port ?? DEFAULT_FED_PORT;
 		return {
@@ -1727,7 +1646,6 @@ export class Federation implements PoolView {
 		};
 	}
 
-	/** This tailnet's WebAuthn RP id (its registrable domain). */
 	rpId(): string {
 		if (this.rpIdOverride) return this.rpIdOverride;
 		const name = this.self?.dnsName;
@@ -1736,66 +1654,19 @@ export class Federation implements PoolView {
 		return tailnetRpId(name);
 	}
 
-	/**
-	 * A peer's app port is bound at first link, like its machine id: a known
-	 * node answering on another port is refused, audited and announced (a
-	 * process on that machine could serve its own app there and collect
-	 * passkey ceremonies for its origin). `pulsar mesh forget` rebinds.
-	 */
-	private portMoved(node: TailnetNode, hello: FedHello): boolean {
-		// Bound per Tailscale node, not per machine id: a new id (a "reinstall")
-		// does not free the port.
-		const stored = this.service.store
-			.peers()
-			.find((p) => p.node === node.nodeId)?.port;
-		const now = node.port ?? DEFAULT_FED_PORT;
-		if (stored === null || stored === undefined || stored === now) return false;
-		this.probeBackoff.set(node.nodeId, {
-			n: 1,
-			until: Date.now() + this.iv.reprobeMs,
-		});
-		this.log(
-			`${node.name} answered on port ${now}, bound to ${stored}; refused`,
-		);
-		const key = `${node.nodeId}:${now}`;
-		if (Date.now() - (this.conflicts.get(key) ?? 0) > 3600_000) {
-			this.conflicts.set(key, Date.now());
-			this.service.store.audit({
-				at: Date.now(),
-				principal: `node:${node.nodeId}`,
-				op: "fed.port",
-				target: hello.machineId,
-				detail: JSON.stringify({ name: node.name, bound: stored, seen: now }),
-				ok: false,
-			});
-			this.service.events.emit("security", {
-				kind: "pool-conflict",
-				message: `${clean(node.name, 100)} answered on port ${now}, not its port ${stored}, and was refused. If you moved pulsar on ${clean(node.name, 100)} to another port, run \`pulsar mesh forget ${clean(node.name, 100)}\` on ${this.service.machine}.`,
-				node: this.service.machine,
-				at: Date.now(),
-			});
-		}
-		return true;
-	}
-
-	/** A known node now answers with another machine id: audited and announced. */
 	private reinstalled(node: TailnetNode, previous: string, next: string) {
 		const name = clean(node.name, 100);
 		this.log(`${node.name} runs a new Pulsar (${previous} → ${next})`);
-		this.service.store.audit({
-			at: Date.now(),
-			principal: `node:${node.nodeId}`,
-			op: "fed.reinstall",
-			target: next,
-			detail: JSON.stringify({ name: node.name, previous }),
-			ok: true,
-		});
-		this.service.events.emit("security", {
-			kind: "pool-reinstall",
-			message: `${name} now runs a new Pulsar install (new machine id). If you did not reinstall Pulsar on ${name}, check that machine.`,
-			node: this.service.machine,
-			at: Date.now(),
-		});
+		this.audit(
+			`node:${node.nodeId}`,
+			"fed.reinstall",
+			next,
+			JSON.stringify({ name: node.name, previous }),
+		);
+		this.security(
+			"pool-reinstall",
+			`${name} now runs a new Pulsar install (new machine id). If you did not reinstall Pulsar on ${name}, check that machine.`,
+		);
 	}
 
 	/** Drops a peer and its stored binding. */
@@ -2002,11 +1873,15 @@ export class Federation implements PoolView {
 		aliasSecret?: string;
 	} = { sendingReceipts: false };
 
-	private get outboxCtx() {
+	private _outboxCtx?: FedOutboxCtx;
+	private buildOutboxCtx(): FedOutboxCtx {
+		const self = this;
 		return {
 			service: this.service,
 			state: this.state,
-			stopped: this.stopped,
+			get stopped() {
+				return self.stopped;
+			},
 			stateRef: this.outboxState,
 			log: (line: string) => this.log(line),
 			post: (peer: Peer, frames: UpFrame[], timeoutMs?: number) =>
@@ -2024,6 +1899,10 @@ export class Federation implements PoolView {
 			readyReceipt: (peer: string, receipt: Receipt) =>
 				this.readyReceipt(peer, receipt),
 		};
+	}
+	private get outboxCtx(): FedOutboxCtx {
+		if (!this._outboxCtx) this._outboxCtx = this.buildOutboxCtx();
+		return this._outboxCtx;
 	}
 
 	private outboxTick() {
@@ -2049,7 +1928,7 @@ export class Federation implements PoolView {
 		);
 	}
 
-	private readyReceipt(peer: string, receipt: Receipt) {
+	private readyReceipt(peer: string, receipt: Receipt): boolean {
 		return readyReceipt(this.outboxCtx, peer, receipt);
 	}
 
@@ -2087,17 +1966,15 @@ export class Federation implements PoolView {
 			)
 		)
 			return refuse(403, "not_in_pool", `${who.node} is not in this pool`);
-		if (path === "/fed/v1/hello" && req.method === "GET") {
-			const hello: FedHello = {
+		if (path === "/fed/v1/hello" && req.method === "GET")
+			return json({
 				fedProtocol: this.protocol,
 				features: this.features,
 				pulsarVersion: VERSION,
 				machineId: this.machineId,
 				name: this.service.machine,
 				port: this.port,
-			};
-			return json(hello);
-		}
+			} satisfies FedHello);
 		const v = Number(req.headers.get(FED_HEADER));
 		if (!Number.isInteger(v) || v < this.protocol[0] || v > this.protocol[1])
 			return refuse(
@@ -2122,8 +1999,7 @@ export class Federation implements PoolView {
 			machineId: peer.machineId,
 			node: who.node,
 		};
-		// The user role (forwarded actions, user-framed messages) comes only
-		// from the owner's own nodes, decided by whois here, never by a frame.
+		// User capability comes strictly from tailnet whois, never from frames.
 		const userCapable = isOwner(who, owner, this.ownerId);
 
 		try {
@@ -2150,54 +2026,40 @@ export class Federation implements PoolView {
 				}
 				return json({ results });
 			}
-			if (path === "/fed/v1/stream" && req.method === "GET") {
-				authorize(principal, "fed.subscribe");
-				this.heard(peer);
-				return this.streamResponse(
-					url.searchParams.get("since"),
-					peer.machineId,
-					userCapable,
-					who,
-				);
-			}
-			if (path === "/fed/v1/transcript" && req.method === "GET") {
-				authorize(principal, "fed.act");
-				if (!userCapable)
-					throw new RpcError(
-						"forbidden",
-						`${who.node} is not one of your own nodes; it can't act for you`,
+			if (req.method === "GET") {
+				if (path === "/fed/v1/stream") {
+					authorize(principal, "fed.subscribe");
+					this.heard(peer);
+					return this.streamResponse(
+						url.searchParams.get("since"),
+						peer.machineId,
+						userCapable,
+						who,
 					);
-				return await this.transcriptStream(
-					url.searchParams,
-					peer.machineId,
-					who,
-				);
-			}
-			if (path === "/fed/v1/changes" && req.method === "GET") {
-				authorize(principal, "fed.act");
-				if (!userCapable)
-					throw new RpcError(
-						"forbidden",
-						`${who.node} is not one of your own nodes; it can't act for you`,
+				}
+				if (path === "/fed/v1/transcript")
+					return await this.transcriptStream(
+						url.searchParams,
+						peer.machineId,
+						who,
+						principal,
+						userCapable,
 					);
-				return await this.changesStream(url.searchParams, peer.machineId, who);
+				if (path === "/fed/v1/changes")
+					return await this.changesStream(
+						url.searchParams,
+						peer.machineId,
+						who,
+						principal,
+						userCapable,
+					);
 			}
 		} catch (e) {
 			const err =
 				e instanceof RpcError
 					? e
 					: new RpcError("internal", (e as Error).message);
-			return refuse(
-				err.code === "forbidden"
-					? 403
-					: err.code === "rate_limited"
-						? 429
-						: err.code === "not_found"
-							? 404
-							: 400,
-				err.code,
-				err.message,
-			);
+			return refuse(ERR_STATUS[err.code] ?? 400, err.code, err.message);
 		}
 		return refuse(404, "unsupported", `this node does not serve ${path}`);
 	}
@@ -2276,6 +2138,48 @@ export class Federation implements PoolView {
 		}
 	}
 
+	private serveSse(
+		who: Identity,
+		machineId: string,
+		asOwner: boolean,
+		streamKey: string,
+		cap: number,
+		start: (send: (event: string, data: unknown) => boolean) => () => void,
+	): Response {
+		const release = this.holdStream(streamKey, cap);
+		const body = sseStream((send, end) => {
+			const untrack = this.serve(who, machineId, asOwner, end);
+			const stop = start(send);
+			return () => {
+				stop();
+				untrack();
+				release();
+			};
+		});
+		return sseResponse(body);
+	}
+
+	private authorizeUserStream(
+		principal: Principal,
+		who: Identity,
+		userCapable: boolean,
+		q: URLSearchParams,
+	): { user: Principal; agent: string } {
+		authorize(principal, "fed.act");
+		if (!userCapable)
+			throw new RpcError(
+				"forbidden",
+				`${who.node} is not one of your own nodes; it can't act for you`,
+			);
+		const user = this.forwardedUser({
+			login: q.get("login"),
+			node: q.get("node"),
+		});
+		const agent = q.get("agent") ?? "";
+		authorize(user, "transcript.read", agent);
+		return { user, agent };
+	}
+
 	/**
 	 * The agent feed. A caller that can't act as the user (an allowed tagged
 	 * node) gets it without approvals: prompts carry exact tool input, which
@@ -2287,129 +2191,139 @@ export class Federation implements PoolView {
 		userCapable: boolean,
 		who: Identity,
 	): Response {
-		const release = this.holdStream(
-			`stream:${machineId}`,
-			MAX_STREAMS_PER_PEER,
-		);
 		const feed = this.peerFeed(this.state.peers.get(machineId)!);
 		feed.tick();
 		const strip = (agents: FedAgent[]) =>
 			userCapable
 				? agents
 				: agents.map(({ approvals: _, childStatuses: _children, ...a }) => a);
-		const body = sseStream((sendRaw, end) => {
-			const untrack = this.serve(who, machineId, userCapable, end);
-			const send = (event: string, data: Record<string, unknown>) =>
-				sendRaw(event, {
-					...data,
-					...(Array.isArray(data.agents)
-						? { agents: strip(data.agents as FedAgent[]) }
-						: {}),
-					...(Array.isArray(data.upserts)
-						? { upserts: strip(data.upserts as FedAgent[]) }
-						: {}),
-				});
-			const [bootId = "", seqText = ""] = (since ?? "").split(":");
-			const replay =
-				since && feed !== this.teamFeed
-					? feed.since(bootId, Number(seqText))
-					: null;
-			if (replay)
-				for (const d of replay)
-					send("delta", { type: "delta", bootId: feed.bootId, ...d });
-			else send("snapshot", { type: "snapshot", ...feed.snapshot() });
-			const off = feed.listen((d) =>
-				send("delta", { type: "delta", bootId: feed.bootId, ...d }),
-			);
-			return () => {
-				off();
-				untrack();
-				release();
-			};
-		});
-		return sseResponse(body);
-	}
-
-	/** One local agent's live transcript, for the user a peer forwards. */
-	private async transcriptStream(
-		q: URLSearchParams,
-		machineId: string,
-		who: Identity,
-	): Promise<Response> {
-		const user = this.forwardedUser({
-			login: q.get("login"),
-			node: q.get("node"),
-		});
-		const agent = q.get("agent") ?? "";
-		authorize(user, "transcript.read", agent);
-		if (!this.knows(agent)) {
-			if (!agent || agent.includes("/") || agent.length > 512)
-				throw new RpcError("not_found", "No such conversation");
-			await this.service.app.agent(user, agent);
-		}
-		const release = this.holdStream(
-			`transcript:${machineId}`,
-			MAX_TRANSCRIPTS_PER_PEER,
-		);
-		const body = sseStream((send, end) => {
-			const untrack = this.serve(who, machineId, true, end);
-			const off = this.service.transcripts.subscribe(agent, (events) =>
-				send("transcript", { events }),
-			);
-			const offNotice = this.service.events.on("sessionNotice", (notice) => {
-				if (notice.agentId === agent)
-					send("sessionNotice", {
-						title: notice.title,
-						description: notice.description,
-						severity: notice.severity,
+		return this.serveSse(
+			who,
+			machineId,
+			userCapable,
+			`stream:${machineId}`,
+			MAX_STREAMS_PER_PEER,
+			(sendRaw) => {
+				const send = (event: string, data: Record<string, unknown>) =>
+					sendRaw(event, {
+						...data,
+						...(Array.isArray(data.agents)
+							? { agents: strip(data.agents as FedAgent[]) }
+							: {}),
+						...(Array.isArray(data.upserts)
+							? { upserts: strip(data.upserts as FedAgent[]) }
+							: {}),
 					});
-			});
-			return () => {
-				offNotice();
-				off();
-				untrack();
-				release();
-			};
-		});
-		return sseResponse(body);
+				const [bootId = "", seqText = ""] = (since ?? "").split(":");
+				const replay =
+					since && feed !== this.teamFeed
+						? feed.since(bootId, Number(seqText))
+						: null;
+				if (replay)
+					for (const d of replay)
+						send("delta", { type: "delta", bootId: feed.bootId, ...d });
+				else send("snapshot", { type: "snapshot", ...feed.snapshot() });
+				return feed.listen((d) =>
+					send("delta", { type: "delta", bootId: feed.bootId, ...d }),
+				);
+			},
+		);
 	}
 
-	/** One local agent's worktree summary while watched, for the user a peer forwards. */
-	private async changesStream(
+	/** Authorizes a user-capable stream caller and returns `{ user, agent }` plus optional mode. */
+	private async serveUserAgentSse(
 		q: URLSearchParams,
 		machineId: string,
 		who: Identity,
+		principal: Principal,
+		userCapable: boolean,
+		verify: (user: Principal, agent: string) => Promise<void>,
+		start: (
+			agent: string,
+			send: (event: string, data: unknown) => boolean,
+		) => () => void,
 	): Promise<Response> {
-		const user = this.forwardedUser({
-			login: q.get("login"),
-			node: q.get("node"),
-		});
-		const agent = q.get("agent") ?? "";
-		const mode = q.get("mode") === "base" ? "base" : "worktree";
-		authorize(user, "transcript.read", agent);
-		if (
-			!(isLocalSubagentId(agent)
-				? await this.service.subagents.row(agent)
-				: !agent.includes("/") && this.service.registry.get(agent))
-		)
-			throw new RpcError("not_found", `no agent ${agent}`);
-		// Shares the transcript streams' cap: both follow one agent for a viewer.
-		const release = this.holdStream(
+		const { user, agent } = this.authorizeUserStream(
+			principal,
+			who,
+			userCapable,
+			q,
+		);
+		await verify(user, agent);
+		return this.serveSse(
+			who,
+			machineId,
+			true,
 			`transcript:${machineId}`,
 			MAX_TRANSCRIPTS_PER_PEER,
+			(send) => start(agent, send),
 		);
-		const body = sseStream((send, end) => {
-			const untrack = this.serve(who, machineId, true, end);
-			const off = this.service.changes.watch(agent, mode, (summary) =>
-				send("changes", summary),
-			);
-			return () => {
-				off();
-				untrack();
-				release();
-			};
-		});
-		return sseResponse(body);
+	}
+
+	private transcriptStream(
+		q: URLSearchParams,
+		machineId: string,
+		who: Identity,
+		principal: Principal,
+		userCapable: boolean,
+	): Promise<Response> {
+		return this.serveUserAgentSse(
+			q,
+			machineId,
+			who,
+			principal,
+			userCapable,
+			async (user, agent) => {
+				if (this.knows(agent)) return;
+				if (!agent || agent.includes("/") || agent.length > 512)
+					throw new RpcError("not_found", "No such conversation");
+				await this.service.app.agent(user, agent);
+			},
+			(agent, send) => {
+				const off = this.service.transcripts.subscribe(agent, (events) =>
+					send("transcript", { events }),
+				);
+				const offNotice = this.service.events.on("sessionNotice", (notice) => {
+					if (notice.agentId === agent)
+						send("sessionNotice", {
+							title: notice.title,
+							description: notice.description,
+							severity: notice.severity,
+						});
+				});
+				return () => {
+					offNotice();
+					off();
+				};
+			},
+		);
+	}
+
+	private changesStream(
+		q: URLSearchParams,
+		machineId: string,
+		who: Identity,
+		principal: Principal,
+		userCapable: boolean,
+	): Promise<Response> {
+		const mode = q.get("mode") === "base" ? "base" : "worktree";
+		return this.serveUserAgentSse(
+			q,
+			machineId,
+			who,
+			principal,
+			userCapable,
+			async (_user, agent) => {
+				const ok = isLocalSubagentId(agent)
+					? await this.service.subagents.row(agent)
+					: !agent.includes("/") && this.service.registry.get(agent);
+				if (!ok) throw new RpcError("not_found", `no agent ${agent}`);
+			},
+			(agent, send) =>
+				this.service.changes.watch(agent, mode, (summary) =>
+					send("changes", summary),
+				),
+		);
 	}
 
 	/**
@@ -2549,13 +2463,10 @@ export class Federation implements PoolView {
 	 * against inbound policy and rate limits, then delivered locally.
 	 */
 
-	private async receive(
-		peer: Peer,
-		f: Extract<UpFrame, { type: "deliver" }>,
-		userCapable: boolean,
-	): Promise<FrameResult> {
-		return receiveFrame(
-			{
+	private _receiveCtx?: FedReceiveCtx;
+	private get receiveCtx(): FedReceiveCtx {
+		if (!this._receiveCtx)
+			this._receiveCtx = {
 				service: this.service,
 				iv: this.iv,
 				machineId: this.machineId,
@@ -2568,11 +2479,16 @@ export class Federation implements PoolView {
 				subagentTarget: (id) => this.subagentTarget(id),
 				teamOperator: (p) => this.teamOperator(p),
 				teamPeer: (node) => this.teamPeer(node),
-			},
-			peer,
-			f,
-			userCapable,
-		);
+			};
+		return this._receiveCtx;
+	}
+
+	private async receive(
+		peer: Peer,
+		f: Extract<UpFrame, { type: "deliver" }>,
+		userCapable: boolean,
+	): Promise<FrameResult> {
+		return receiveFrame(this.receiveCtx, peer, f, userCapable);
 	}
 
 	/** A user action a peer forwarded, re-authorized here as that user. */
@@ -2603,28 +2519,22 @@ export class Federation implements PoolView {
 			}
 			throw e;
 		} finally {
-			// Every forwarded action leaves an audit row with its actual outcome.
-			this.service.store.audit({
-				at: Date.now(),
-				principal: `${principalLabel(peer)} for ${principalLabel(user)}`,
-				op: `fed.${clean(String(action?.op ?? "?"), 40)}`,
-				target:
-					"agent" in (action ?? {})
-						? clean(String((action as { agent: unknown }).agent), 300)
-						: "id" in (action ?? {})
-							? clean(String((action as { id: unknown }).id), 300)
-							: null,
-				detail: res.ok ? null : clean(String(res.code ?? "failed"), 120),
-				ok: res.ok,
-			});
+			// Audit every forwarded action with its actual outcome.
+			this.audit(
+				`${principalLabel(peer)} for ${principalLabel(user)}`,
+				`fed.${clean(String(action?.op ?? "?"), 40)}`,
+				"agent" in (action ?? {})
+					? clean(String((action as { agent: unknown }).agent), 300)
+					: "id" in (action ?? {})
+						? clean(String((action as { id: unknown }).id), 300)
+						: null,
+				res.ok ? null : clean(String(res.code ?? "failed"), 120),
+				res.ok,
+			);
 		}
 	}
 }
 
-/**
- * A home node's queue items as this node shows them: the agent by its pool
- * address, a local sender id under that machine, nothing malformed.
- */
 function queueItemsFrom(
 	raw: unknown,
 	machineId: string,
@@ -2636,6 +2546,9 @@ function queueItemsFrom(
 		if (!i || typeof i.messageId !== "string" || typeof i.body !== "string")
 			continue;
 		const fromId = String(i.from?.id ?? "");
+		const why: QueueItem["why"] = {};
+		for (const k of ["withdraw", "promote", "edit"] as const)
+			if (typeof i.why?.[k] === "string") why[k] = i.why[k].slice(0, 300);
 		out.push({
 			messageId: i.messageId.slice(0, 100),
 			agentId: address,
@@ -2658,17 +2571,7 @@ function queueItemsFrom(
 			canWithdraw: i.canWithdraw === true,
 			canPromote: i.canPromote === true,
 			canEdit: i.canEdit === true,
-			why: {
-				...(typeof i.why?.withdraw === "string"
-					? { withdraw: i.why.withdraw.slice(0, 300) }
-					: {}),
-				...(typeof i.why?.promote === "string"
-					? { promote: i.why.promote.slice(0, 300) }
-					: {}),
-				...(typeof i.why?.edit === "string"
-					? { edit: i.why.edit.slice(0, 300) }
-					: {}),
-			},
+			why,
 		});
 	}
 	return out;

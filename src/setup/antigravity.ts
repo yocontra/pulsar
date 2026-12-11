@@ -26,17 +26,15 @@ import {
 } from "./actions.ts";
 import { getPath, readJsonc } from "./files.ts";
 
-function antigravityApprovalHookSpec(ctx: { node: string; cli: string }) {
-	return {
-		type: "command" as const,
-		command: antigravityApprovalHookCommand(
-			ctx.node,
-			ctx.cli,
-			ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S,
-		),
-		timeout: ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S,
-	};
-}
+const approvalSpec = (ctx: { node: string; cli: string }) => ({
+	type: "command" as const,
+	command: antigravityApprovalHookCommand(
+		ctx.node,
+		ctx.cli,
+		ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S,
+	),
+	timeout: ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S,
+});
 
 export const antigravityApprovalHookUndo = (
 	file = antigravityHookPath(),
@@ -59,7 +57,7 @@ export function installAntigravityApprovalHook(
 		"PreToolUse",
 		"*",
 		ANTIGRAVITY_APPROVAL_HOOK_MARKER,
-		antigravityApprovalHookSpec(ctx),
+		approvalSpec(ctx),
 	);
 	return antigravityApprovalHookUndo(file);
 }
@@ -75,36 +73,14 @@ export function antigravityApprovalHookIsCurrent(
 			"PreToolUse",
 			"*",
 			ANTIGRAVITY_APPROVAL_HOOK_MARKER,
-			antigravityApprovalHookSpec(ctx),
+			approvalSpec(ctx),
 		);
 	} catch {
 		return false;
 	}
 }
 
-export function installedAntigravityApprovalHook(
-	file = antigravityHookPath(),
-): string | null {
-	const groups = getPath(readJsonc(file), [
-		ANTIGRAVITY_APPROVAL_HOOK_GROUP,
-		"PreToolUse",
-	]);
-	if (!Array.isArray(groups)) return null;
-	for (const g of groups as { hooks?: { command?: unknown }[] }[]) {
-		for (const h of g?.hooks ?? []) {
-			if (
-				typeof h?.command === "string" &&
-				h.command.includes(ANTIGRAVITY_APPROVAL_HOOK_MARKER)
-			)
-				return h.command;
-		}
-	}
-	return null;
-}
-
-export function installedAntigravityApprovalHookTimeout(
-	file = antigravityHookPath(),
-): number | null {
+function findApprovalHook(file: string) {
 	const groups = getPath(readJsonc(file), [
 		ANTIGRAVITY_APPROVAL_HOOK_GROUP,
 		"PreToolUse",
@@ -113,15 +89,25 @@ export function installedAntigravityApprovalHookTimeout(
 	for (const g of groups as {
 		hooks?: { command?: unknown; timeout?: unknown }[];
 	}[]) {
-		for (const h of g?.hooks ?? []) {
+		for (const h of g?.hooks ?? [])
 			if (
 				typeof h?.command === "string" &&
 				h.command.includes(ANTIGRAVITY_APPROVAL_HOOK_MARKER)
 			)
-				return typeof h.timeout === "number" ? h.timeout : 30;
-		}
+				return { command: h.command, timeout: h.timeout };
 	}
 	return null;
+}
+
+export const installedAntigravityApprovalHook = (
+	file = antigravityHookPath(),
+): string | null => findApprovalHook(file)?.command ?? null;
+
+export function installedAntigravityApprovalHookTimeout(
+	file = antigravityHookPath(),
+): number | null {
+	const hook = findApprovalHook(file);
+	return !hook ? null : typeof hook.timeout === "number" ? hook.timeout : 30;
 }
 
 export function removeAntigravityApprovalHook(

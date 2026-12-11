@@ -1,12 +1,11 @@
+import { count, obj } from "./shared.ts";
+
 type Counters = {
 	input: number;
 	output: number;
 	cached: number;
 	total: number;
 };
-
-const count = (v: unknown) =>
-	typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
 
 function counters(
 	input: unknown,
@@ -28,11 +27,6 @@ function counters(
 		: { input: i, output: o, cached: c, total: t };
 }
 
-const reading = (value: unknown) =>
-	value && typeof value === "object"
-		? (value as Record<string, unknown>)
-		: null;
-
 /** Each native stats snapshot reports the latest response delta, rather than
  * the whole prompt total. Reconcile each scoped event before summing a turn. */
 function reconcileSteeredStats(
@@ -45,21 +39,14 @@ function reconcileSteeredStats(
 	let previous = before;
 	for (const sample of value) {
 		if (!Array.isArray(sample) || sample.length !== 6) return false;
-		const [i, o, c, di, dout, dc] = [
-			count(sample[0]),
-			count(sample[1]),
-			count(sample[2]),
-			count(sample[3]),
-			count(sample[4]),
-			count(sample[5]),
-		] as const;
+		const [i, o, c, di, dout, dc] = sample.map(count);
 		if (
-			i === null ||
-			o === null ||
-			c === null ||
-			di === null ||
-			dout === null ||
-			dc === null ||
+			i == null ||
+			o == null ||
+			c == null ||
+			di == null ||
+			dout == null ||
+			dc == null ||
 			c > i ||
 			i < previous.input ||
 			o < previous.output ||
@@ -99,7 +86,7 @@ export class VibeAcpUsage {
 	private flight?: Flight;
 
 	observe(meta: unknown) {
-		const row = reading(meta);
+		const row = obj(meta);
 		const next =
 			row &&
 			counters(
@@ -157,7 +144,7 @@ export class VibeAcpUsage {
 	finish(value: unknown, stopReason?: string, nativeStats?: unknown) {
 		const flight = this.flight;
 		this.flight = undefined;
-		const row = reading(value);
+		const row = obj(value);
 		if ((row?.cachedWriteTokens ?? 0) !== 0 || (row?.thoughtTokens ?? 0) !== 0)
 			return null;
 		const after =

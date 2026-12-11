@@ -54,6 +54,7 @@ import {
 	TEAMMATE_QUIET_MS,
 } from "./claude-subagents.ts";
 import { parseClaude } from "./claude-transcript.ts";
+import { StatCache, TtlMissCache } from "./shared.ts";
 import type {
 	DeliveryResult,
 	HarnessDriver,
@@ -138,34 +139,27 @@ async function claudeReturnedIdle(pid: number, sessionId: string) {
 
 async function interruptClaude(agent: Agent): Promise<InterruptOutcome> {
 	const via = "tmux-escape";
+	const fail = (detail: string): InterruptOutcome => ({
+		result: "unsupported",
+		via,
+		detail,
+	});
 	const { pid, sessionId } = agent;
 	if (agent.harness !== "claude" || !pid || !sessionId || agent.meta.subagentOf)
-		return {
-			result: "unsupported",
-			via,
-			detail: "No native Claude session owns this terminal.",
-		};
+		return fail("No native Claude session owns this terminal.");
 	const pane = await ownedClaudePane(pid, sessionId);
 	if (!pane)
-		return {
-			result: "unsupported",
-			via,
-			detail: "The Claude session does not own a dedicated tmux pane.",
-		};
+		return fail("The Claude session does not own a dedicated tmux pane.");
 	const current = await readClaudeSessionAsync(pid);
 	if (
 		current?.pid !== pid ||
 		current.sessionId !== sessionId ||
 		tmuxPane(current) !== pane
 	)
-		return {
-			result: "unsupported",
-			via,
-			detail: "The native terminal's session changed.",
-		};
+		return fail("The native terminal's session changed.");
 	if (current.status !== "busy") return { result: "not-running", via };
 	const sent = await sendKeys(pane, { keys: ["Escape"] }, { rootPid: pid });
-	if (!sent.ok) return { result: "unsupported", via, detail: sent.error };
+	if (!sent.ok) return fail(sent.error ?? "sendKeys failed");
 	if (!(await claudeReturnedIdle(pid, sessionId)))
 		return {
 			result: "pending",
@@ -199,18 +193,10 @@ function claudeTranscriptPath(
 	);
 }
 
-/** Transcripts found outside their cwd's folder, by session id. */
 const movedTranscripts = new BoundedMap<string, string>(1000);
-/** Session ids no project folder held, and when: walked again after `MOVED_RETRY_MS`. */
-const movedMisses = new BoundedMap<string, number>(1000);
-const MOVED_RETRY_MS = 5000;
+const movedMisses = new TtlMissCache<string, true>(5000, 1000);
 
-/**
- * The transcript file when it exists. Claude Code names the project folder
- * for the folder the session started in; an agent that moved since
- * (`set_identity` with a worktree's cwd) is found in whichever folder holds
- * its session's file.
- */
+/** Finds a Claude transcript even if the session moved cwd after startup. */
 export async function claudeTranscript(
 	cwd: string | null,
 	sessionId: string,
@@ -222,8 +208,7 @@ export async function claudeTranscript(
 	const key = `${root}\0${sessionId}`;
 	const moved = movedTranscripts.get(key);
 	if (moved && (await statAsync(moved))) return moved;
-	const missed = movedMisses.get(key);
-	if (missed !== undefined && Date.now() - missed < MOVED_RETRY_MS) return null;
+	if (movedMisses.get(key)) return null;
 	let folders: string[] = [];
 	try {
 		folders = await readdir(root);
@@ -236,43 +221,25 @@ export async function claudeTranscript(
 			return path;
 		}
 	}
-	movedMisses.set(key, Date.now());
+	movedMisses.set(key, true);
 	return null;
 }
 
-/** The model each transcript named last, by file, kept while the file is unchanged. */
-const modelCache = new BoundedMap<
-	string,
-	{ size: number; mtimeMs: number; model: string | null }
->(1000);
+const modelCache = new StatCache<string | null>(1000);
 
-/** Claude Code: the model on the latest assistant entry of the session transcript. */
 async function claudeModel(
 	cwd: string | null,
 	sessionId: string,
 ): Promise<string | null> {
 	const file = claudeTranscriptPath(cwd, sessionId);
 	const st = file ? await statAsync(file) : null;
-	if (!file || !st) return null;
-	const hit = modelCache.get(file);
-	if (hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs)
-		return hit.model;
-	const model = lastModel(await tailAsync(file));
-	modelCache.set(file, { size: st.size, mtimeMs: st.mtimeMs, model });
-	return model;
+	return file && st
+		? modelCache.getOrLoad(file, st, async () =>
+				lastModel(await tailAsync(file)),
+			)
+		: null;
 }
 
-/**
- * Claude Code's own session status (`~/.claude/sessions/<pid>.json`, read
- * from Claude Code 2.1.328): `busy` while a turn runs or delegated work
- * (background agents, teammates) does, `waiting` while a dialog waits on
- * the user, else `idle`. `waitingFor` names the dialog: a permission
- * prompt or a question stops a turn in the middle (busy: `wait idle:` must
- * not fire; pulsar's approvals hook shows the prompt as needs-you), while
- * `dialog open` (/config, a slash command's menu) is a session at its
- * prompt: idle, unless delegated work still runs (`delegated`: a subagent
- * log written within `DELEGATED_QUIET_MS`), which `waiting` hides.
- */
 function claudeStatus(
 	status: string | undefined,
 	waitingFor?: string,
@@ -284,10 +251,6 @@ function claudeStatus(
 	return status === "idle" ? "idle" : "busy";
 }
 
-/** A subagent or teammate log written this recently counts as running. */
-const DELEGATED_QUIET_MS = TEAMMATE_QUIET_MS;
-
-/** True when one of the session's subagent logs was written in the last minute. */
 async function delegatedActive(
 	cwd: string | null,
 	sessionId: string,
@@ -301,9 +264,10 @@ async function delegatedActive(
 	} catch {
 		return false;
 	}
-	const since = Date.now() - DELEGATED_QUIET_MS;
-	const stats = await Promise.all(files.map((f) => statAsync(join(folder, f))));
-	return stats.some((st) => !!st && st.mtimeMs >= since);
+	const since = Date.now() - TEAMMATE_QUIET_MS;
+	return (await Promise.all(files.map((f) => statAsync(join(folder, f))))).some(
+		(st) => !!st && st.mtimeMs >= since,
+	);
 }
 
 /** Every live Claude Code session with an inbox socket (no blocking reads: it runs in the daemon). */
@@ -409,68 +373,72 @@ const shellQuote = (s: string) =>
 	/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`;
 
 const CHILD_HOOK_MARKER = " hook claude-subagent";
-const CHILD_HOOKS = [
-	"SubagentStart",
-	"PreToolUse",
-	"PostToolUse",
-	"SubagentStop",
-] as const;
 
-function claudeChildHookActions(ctx: SetupContext): Action[] {
-	const hook = {
-		type: "command",
-		command: `exec ${shellQuote(ctx.node)} ${shellQuote(ctx.cli)}${CHILD_HOOK_MARKER}`,
-		timeout: 10,
-	};
-	return CHILD_HOOKS.map((event) => {
-		const isPreTool = event === "PreToolUse";
-		const entry = {
-			...hook,
-			...(isPreTool && { onFailure: "block" }),
-		};
-		const group = {
-			...(isPreTool && { matcher: "^mcp__pulsar__" }),
-			hooks: [entry],
-		};
-		return {
-			client: "claude",
-			kind: "hook",
-			describe: `add a ${event} hook for the Claude subagent inbox`,
-			apply: () => addHook(claudeSettings(), event, CHILD_HOOK_MARKER, group),
-			check: () =>
-				hookIsCurrent(claudeSettings(), event, CHILD_HOOK_MARKER, group),
-			undo: {
-				type: "hook",
-				file: claudeSettings(),
-				event,
-				marker: CHILD_HOOK_MARKER,
-			},
-		};
-	});
-}
-
-function claudeTurnHookActions(ctx: SetupContext): Action[] {
-	const marker = " hook claude-turn";
-	const command = `exec ${shellQuote(ctx.node)} ${shellQuote(ctx.cli)}${marker}`;
-	const hook = { type: "command", command, timeout: 10 };
-	return [
-		"UserPromptSubmit",
-		"PreToolUse",
-		"PostToolUse",
-		"Stop",
-		"StopFailure",
-	].map((event) => ({
+function claudeHookAction(
+	event: string,
+	marker: string,
+	describe: string,
+	group: Record<string, unknown>,
+): Action {
+	const file = claudeSettings();
+	return {
 		client: "claude",
 		kind: "hook",
-		describe: `add a ${event} hook for turn-scoped Stop`,
-		apply: () => addHook(claudeSettings(), event, marker, { hooks: [hook] }),
-		check: () =>
-			hookIsCurrent(claudeSettings(), event, marker, { hooks: [hook] }),
-		undo: { type: "hook", file: claudeSettings(), event, marker },
-	}));
+		describe,
+		apply: () => addHook(file, event, marker, group),
+		check: () => hookIsCurrent(file, event, marker, group),
+		undo: { type: "hook", file, event, marker },
+	};
 }
 
-/** The PermissionRequest hook group setup writes. */
+function claudeHookActions(ctx: SetupContext): Action[] {
+	const base = `exec ${shellQuote(ctx.node)} ${shellQuote(ctx.cli)}`;
+	const childCmd = `${base}${CHILD_HOOK_MARKER}`;
+	const turnMarker = " hook claude-turn";
+	const turnGroup = {
+		hooks: [{ type: "command", command: `${base}${turnMarker}`, timeout: 10 }],
+	};
+	return [
+		...(
+			["SubagentStart", "PreToolUse", "PostToolUse", "SubagentStop"] as const
+		).map((event) => {
+			const pre = event === "PreToolUse";
+			return claudeHookAction(
+				event,
+				CHILD_HOOK_MARKER,
+				`add a ${event} hook for the Claude subagent inbox`,
+				{
+					...(pre && { matcher: "^mcp__pulsar__" }),
+					hooks: [
+						{
+							type: "command",
+							command: childCmd,
+							timeout: 10,
+							...(pre && { onFailure: "block" }),
+						},
+					],
+				},
+			);
+		}),
+		...(
+			[
+				"UserPromptSubmit",
+				"PreToolUse",
+				"PostToolUse",
+				"Stop",
+				"StopFailure",
+			] as const
+		).map((event) =>
+			claudeHookAction(
+				event,
+				turnMarker,
+				`add a ${event} hook for turn-scoped Stop`,
+				turnGroup,
+			),
+		),
+	];
+}
+
 function approvalHookGroup(ctx: Pick<SetupContext, "node" | "cli">) {
 	return {
 		matcher: "*",
@@ -484,7 +452,6 @@ function approvalHookGroup(ctx: Pick<SetupContext, "node" | "cli">) {
 	};
 }
 
-/** The undo record for the approvals hook (`pulsar setup --uninstall`). */
 export const approvalHookUndo = (): Undo => ({
 	type: "hook",
 	file: claudeSettings(),
@@ -492,7 +459,6 @@ export const approvalHookUndo = (): Undo => ({
 	marker: APPROVAL_HOOK_MARKER,
 });
 
-/** Adds (or refreshes) pulsar's PermissionRequest hook; returns its undo record. */
 export function installApprovalHook(
 	ctx: Pick<SetupContext, "node" | "cli">,
 ): Undo {
@@ -505,10 +471,6 @@ export function installApprovalHook(
 	return approvalHookUndo();
 }
 
-/**
- * Read-only: true when pulsar's PermissionRequest hook is installed exactly
- * as this build writes it (command and timeout), so there is nothing to repair.
- */
 export function approvalHookIsCurrent(
 	ctx: Pick<SetupContext, "node" | "cli">,
 ): boolean {
@@ -773,8 +735,7 @@ export const claude: HarnessDriver = {
 					path: ["crossSessionInbound"],
 				},
 			} satisfies Action,
-			...claudeChildHookActions(ctx),
-			...claudeTurnHookActions(ctx),
+			...claudeHookActions(ctx),
 			...skillFor("claude", join(configDir(), "skills"), ctx),
 		],
 	},

@@ -1,10 +1,11 @@
-import { randomUUID } from "node:crypto";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import {
 	acpTranscriptPath,
 	acpUsagePath,
 } from "../harnesses/acp-transcript.ts";
 import type { UsageCostSource } from "../http/wire.ts";
+import { parseJsonSafe, writeFileAtomic } from "../util.ts";
+import { count, fin } from "./shared.ts";
 
 interface Session {
 	harness: string;
@@ -31,44 +32,34 @@ function pathOf({ harness, sessionId }: Session) {
 
 function costOf(value: unknown): AcpUsage["cost"] {
 	const cost = value as Partial<NonNullable<AcpUsage["cost"]>> | null;
+	const amount = fin(cost?.amount);
 	if (
-		!cost ||
-		typeof cost.amount !== "number" ||
-		!Number.isFinite(cost.amount) ||
-		cost.amount < 0 ||
-		(cost.source !== "reported" && cost.source !== "estimated")
+		amount === null ||
+		amount < 0 ||
+		(cost?.source !== "reported" && cost?.source !== "estimated")
 	)
 		return null;
-	return { amount: cost.amount, source: cost.source };
+	return { amount, source: cost.source };
 }
 
 function contextOf(used: unknown, window: unknown): AcpUsage["context"] {
-	return typeof used === "number" &&
-		Number.isSafeInteger(used) &&
-		used >= 0 &&
-		typeof window === "number" &&
-		Number.isSafeInteger(window) &&
-		window > 0
-		? { used, window }
-		: null;
+	const u = count(used);
+	const w = count(window);
+	return u !== null && w !== null && w > 0 ? { used: u, window: w } : null;
 }
 
 export async function loadAcpUsage(session: Session): Promise<AcpUsage | null> {
-	try {
-		const value = JSON.parse(
-			await readFile(pathOf(session), "utf8"),
-		) as Partial<AcpUsage>;
-		const cost = costOf(value?.cost);
-		return {
-			context: contextOf(value?.context?.used, value?.context?.window),
-			cost:
-				cost && session.harness === "goose"
-					? { ...cost, source: "estimated" }
-					: cost,
-		};
-	} catch {
-		return null;
-	}
+	const text = await readFile(pathOf(session), "utf8").catch(() => null);
+	const value = text ? parseJsonSafe<Partial<AcpUsage>>(text) : null;
+	if (!value) return null;
+	const cost = costOf(value.cost);
+	return {
+		context: contextOf(value.context?.used, value.context?.window),
+		cost:
+			cost && session.harness === "goose"
+				? { ...cost, source: "estimated" }
+				: cost,
+	};
 }
 
 /**
@@ -93,17 +84,11 @@ export async function saveAcpUsage(
 						source: session.harness === "goose" ? "estimated" : "reported",
 					})
 				: null;
-
-	const path = pathOf(session);
-	const temporaryPath = `${path}.${randomUUID()}.tmp`;
 	const snapshot = { context: context ?? previous?.context ?? null, cost };
-	try {
-		await writeFile(temporaryPath, JSON.stringify(snapshot), { mode: 0o600 });
-		await rename(temporaryPath, path);
-		return snapshot;
-	} finally {
-		await rm(temporaryPath, { force: true });
-	}
+	await writeFileAtomic(pathOf(session), JSON.stringify(snapshot), {
+		mode: 0o600,
+	});
+	return snapshot;
 }
 
 /** Serialize writes, retaining the latest context and explicit cost patch. */

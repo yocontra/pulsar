@@ -28,6 +28,7 @@ import {
 	readOpencodeSession,
 	searchOpencodeSessions,
 } from "./opencode-transcript.ts";
+import { StatCache } from "./shared.ts";
 import type { HarnessDriver, Scanned } from "./types.ts";
 
 /** A session's messages from its local server, newest first; [] when unavailable. */
@@ -148,49 +149,33 @@ function requestedTab(args: string): string | null {
 	return id && nativeOpencodeId(id) ? id : null;
 }
 
-let soleTabsCache: {
-	file: string;
-	mtimeMs: number;
-	size: number;
-	tabs: Map<string, string>;
-} | null = null;
+const soleTabsCache = new StatCache<Map<string, string>>(4);
 
 async function soleTabs(): Promise<Map<string, string>> {
 	const state =
 		process.env.XDG_STATE_HOME || join(homedir(), ".local", "state");
 	const file = join(state, "opencode/latest/tui/tabs.json");
 	const st = await statAsync(file);
-	if (!st) {
-		soleTabsCache = null;
-		return new Map<string, string>();
-	}
-	if (
-		soleTabsCache &&
-		soleTabsCache.file === file &&
-		soleTabsCache.mtimeMs === st.mtimeMs &&
-		soleTabsCache.size === st.size
-	)
-		return soleTabsCache.tabs;
+	if (!st) return new Map();
+	const hit = soleTabsCache.get(file, st);
+	if (hit) return hit;
 	const tabs = new Map<string, string>();
 	try {
 		const rows = JSON.parse(await headAsync(file, 1024 * 1024));
-		if (rows.global?.tabs?.length) {
-			soleTabsCache = { file, mtimeMs: st.mtimeMs, size: st.size, tabs };
-			return tabs;
-		}
-		for (const [cwd, value] of Object.entries(rows.cwd ?? {})) {
-			const list = (value as { tabs?: { sessionID?: string }[] } | null)?.tabs;
-			const id =
-				Array.isArray(list) && list.length === 1
-					? list[0]?.sessionID
-					: undefined;
-			if (typeof id === "string" && nativeOpencodeId(id)) tabs.set(cwd, id);
-		}
-		soleTabsCache = { file, mtimeMs: st.mtimeMs, size: st.size, tabs };
+		if (!rows.global?.tabs?.length)
+			for (const [cwd, value] of Object.entries(rows.cwd ?? {})) {
+				const list = (value as { tabs?: { sessionID?: string }[] } | null)
+					?.tabs;
+				const id =
+					Array.isArray(list) && list.length === 1
+						? list[0]?.sessionID
+						: undefined;
+				if (typeof id === "string" && nativeOpencodeId(id)) tabs.set(cwd, id);
+			}
+		return soleTabsCache.set(file, st, tabs);
 	} catch {
-		soleTabsCache = null;
+		return tabs;
 	}
-	return tabs;
 }
 
 /**
@@ -391,29 +376,27 @@ export const opencode: HarnessDriver = {
 	},
 
 	push: {
-		// A folder guess is never woken or resumed: the operator may not be
-		// using it. Its messages wait in the inbox (the TUI's pulsar tools
-		// read them).
+		// Never wake/resume folder guesses: messages wait in inbox until read.
 		canPush: hasOpenCodeTarget,
 		canSteer: hasOpenCodeTarget,
 		async deliver(agent, text, priority) {
+			const via = "opencode-api";
+			const fail = (detail: string, uncertain?: boolean) => ({
+				ok: false as const,
+				via,
+				detail,
+				...(uncertain && { uncertain }),
+			});
 			const tab = agent.meta.sessionFrom === "tab";
 			const table = tab
 				? await freshProcessSnapshot(1500, "user")
 				: await processSnapshot(2000, "user");
 			if (!table || !opencodeServiceRunning(table))
-				return {
-					ok: false,
-					via: "opencode-api",
-					detail: "OpenCode service is not running",
-				};
+				return fail("OpenCode service is not running");
 			if (tab && !(await stillOwnsTab(agent, table)))
-				return {
-					ok: false,
-					via: "opencode-api",
-					detail:
-						"OpenCode no longer confirms this session as the local terminal tab.",
-				};
+				return fail(
+					"OpenCode no longer confirms this session as the local terminal tab.",
+				);
 			const id = `msg_pulsar_${lazyCrypto().randomUUID()}`;
 			const r = await opencodeRequest(
 				table,
@@ -430,75 +413,54 @@ export const opencode: HarnessDriver = {
 					lane: "user",
 				},
 			);
-			const via = "opencode-api";
-			if (!r.ok)
-				return { ok: false, via, detail: r.error, uncertain: r.uncertain };
+			if (!r.ok) return fail(r.error, r.uncertain);
 			type PromptReceipt = { id?: string; sessionID?: string; type?: string };
 			const body = r.body as (PromptReceipt & { data?: PromptReceipt }) | null;
 			const receipt = body?.data ?? body;
-			if (
-				receipt?.id === id &&
+			return receipt?.id === id &&
 				receipt.sessionID === agent.sessionId &&
 				receipt.type === "user"
-			)
-				return { ok: true, via };
-			return {
-				ok: false,
-				via,
-				uncertain: true,
-				detail:
-					"OpenCode did not confirm the submitted prompt on this session.",
-			};
+				? { ok: true, via }
+				: fail(
+						"OpenCode did not confirm the submitted prompt on this session.",
+						true,
+					);
 		},
 	},
 
-	// Runs owned by the OpenCode service stop with `session.interrupt`; a
-	// `--standalone` TUI runs in its own server and answers false.
 	canInterrupt: hasOpenCodeTarget,
 	async interrupt(agent) {
 		const via = "opencode-api";
+		const stop = (
+			result: "unsupported" | "pending" | "not-running",
+			detail: string,
+		) => ({ result, via, detail });
 		if (!hasOpenCodeTarget(agent))
-			return {
-				result: "unsupported",
-				via,
-				detail: "No confirmed OpenCode session",
-			};
+			return stop("unsupported", "No confirmed OpenCode session");
 		const table = await processSnapshot();
 		if (!agent.sessionId || !opencodeServiceRunning(table))
-			return {
-				result: "unsupported",
-				via,
-				detail: "OpenCode service is not running",
-			};
+			return stop("unsupported", "OpenCode service is not running");
 		const r = await opencodeRequest(
 			table,
 			"POST",
 			`/api/session/${encodeURIComponent(agent.sessionId)}/interrupt`,
 			{ timeoutMs: 20_000, lane: "user" },
 		);
-		if (!r.ok) {
-			if (
-				r.status === 404 ||
+		if (!r.ok)
+			return r.status === 404 ||
 				(r.status === null && /\bSessionNotFound\b/i.test(r.error))
-			)
-				return { result: "not-running", via, detail: "no such session" };
-			return {
-				result: r.uncertain ? "pending" : "unsupported",
-				via,
-				detail: r.error,
-			};
-		}
+				? stop("not-running", "no such session")
+				: stop(r.uncertain ? "pending" : "unsupported", r.error);
 		const body = r.body as {
 			interrupted?: boolean;
 			data?: { interrupted?: boolean };
 		} | null;
 		const interrupted = body?.interrupted ?? body?.data?.interrupted;
 		if (typeof interrupted !== "boolean")
-			return {
-				result: "pending",
-				via,
-				detail: "OpenCode did not confirm whether the turn stopped.",
-			};
+			return stop(
+				"pending",
+				"OpenCode did not confirm whether the turn stopped.",
+			);
 		return { result: interrupted ? "interrupted" : "not-running", via };
 	},
 

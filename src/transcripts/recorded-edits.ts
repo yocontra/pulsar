@@ -1,3 +1,4 @@
+import { rec as record } from "./shared.ts";
 import type { RecordedEdit } from "./types.ts";
 
 /** Result metadata crosses the transcript wire on the call and its result. Never copy snapshots. */
@@ -5,10 +6,6 @@ const MAX_FILES = 32;
 const MAX_BYTES = 32_768;
 const MAX_ROWS = 512;
 const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: .*)?$/;
-const record = (x: unknown): Record<string, unknown> =>
-	x && typeof x === "object" && !Array.isArray(x)
-		? (x as Record<string, unknown>)
-		: {};
 const pathValue = (x: unknown) =>
 	typeof x === "string" && x && x.length <= 4096 && !/\p{Cc}/u.test(x)
 		? x

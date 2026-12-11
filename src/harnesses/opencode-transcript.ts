@@ -1,8 +1,7 @@
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { parsePush } from "../push-frame.ts";
-import { openReadOnlyDb } from "../sqlite.ts";
-import { toolAction } from "../transcripts/activity.ts";
+import { toolAction } from "../transcripts/describe.ts";
 import {
 	callEvent,
 	contentText,
@@ -18,6 +17,7 @@ import {
 	type TranscriptPage,
 	type TranscriptSupport,
 } from "../transcripts/types.ts";
+import { subagentRow, withReadOnlyDb } from "./shared.ts";
 import type { FoundSubagent, SessionRef } from "./types.ts";
 
 export function opencodeDbPath(): string {
@@ -25,16 +25,13 @@ export function opencodeDbPath(): string {
 	return join(data, "opencode", "opencode.db");
 }
 
-const open = openReadOnlyDb;
-
 export function nativeOpencodeId(id: string) {
 	return /^ses_[A-Za-z0-9]{1,100}$/.test(id);
 }
 
 export async function searchOpencodeSessions(terms: string[]) {
-	const db = open(opencodeDbPath());
-	try {
-		return db
+	return withReadOnlyDb(opencodeDbPath(), (db) =>
+		db
 			.prepare(`SELECT id,title AS name FROM session_v2 WHERE parent_id IS NULL AND NOT EXISTS(
 			SELECT 1 FROM json_each(?) WHERE instr(lower(coalesce(title,'') || ' ' || directory),value)=0
 		) ORDER BY time_updated DESC LIMIT 30`)
@@ -45,16 +42,13 @@ export async function searchOpencodeSessions(terms: string[]) {
 				typeof row.name === "string"
 					? [{ id: row.id, name: row.name }]
 					: [],
-			);
-	} finally {
-		db.close();
-	}
+			),
+	);
 }
 export async function readOpencodeSession(id: string) {
 	if (!nativeOpencodeId(id)) return null;
 	try {
-		const db = open(opencodeDbPath());
-		try {
+		return withReadOnlyDb(opencodeDbPath(), (db) => {
 			const row = db
 				.prepare(
 					"SELECT directory, time_updated FROM session_v2 WHERE id = ? AND parent_id IS NULL",
@@ -65,9 +59,7 @@ export async function readOpencodeSession(id: string) {
 				typeof row.time_updated === "number"
 				? { cwd: row.directory, lastSeen: row.time_updated }
 				: null;
-		} finally {
-			db.close();
-		}
+		});
 	} catch {
 		return null;
 	}
@@ -80,8 +72,7 @@ export async function listArchivedOpencodeChildren(
 ): Promise<FoundSubagent[]> {
 	if (!nativeOpencodeId(root) || (key && !nativeOpencodeId(key))) return [];
 	try {
-		const db = open(opencodeDbPath());
-		try {
+		return withReadOnlyDb(opencodeDbPath(), (db) => {
 			const byId = db.prepare(
 				"SELECT id,parent_id,title,directory,time_created,time_updated FROM session_v2 WHERE id=?",
 			);
@@ -128,34 +119,28 @@ export async function listArchivedOpencodeChildren(
 				if (typeof id !== "string" || typeof row.time_updated !== "number")
 					return [];
 				return [
-					{
+					subagentRow({
 						key: id,
 						sessionId: id,
-						file: null,
 						name: str(row.title)?.slice(0, 120) ?? "OpenCode child",
 						...(typeof row.directory === "string" &&
 							isAbsolute(row.directory) && { cwd: row.directory }),
 						kind: "session",
 						state: "done",
-						agentType: null,
-						description: null,
 						startedAt:
 							typeof row.time_created === "number"
 								? row.time_created
 								: row.time_updated,
 						updatedAt: row.time_updated,
 						finishedAt: row.time_updated,
-						callId: null,
 						parentKey:
 							typeof row.parent_id === "string" && row.parent_id !== root
 								? row.parent_id
 								: null,
-					},
+					}),
 				];
 			});
-		} finally {
-			db.close();
-		}
+		});
 	} catch {
 		return [];
 	}
@@ -245,8 +230,7 @@ function events(row: Row, state: ParseState): TranscriptEvent[] {
 export function opencodeActivity(sessionId: string): string | null {
 	if (!nativeOpencodeId(sessionId)) return null;
 	try {
-		const db = open(opencodeDbPath());
-		try {
+		return withReadOnlyDb(opencodeDbPath(), (db) => {
 			const rows = db
 				.prepare(`
 				SELECT type, CASE WHEN type = 'assistant' AND octet_length(data) <= 65536
@@ -276,9 +260,8 @@ export function opencodeActivity(sessionId: string): string | null {
 					return toolAction(block.name, status === "completed");
 				}
 			}
-		} finally {
-			db.close();
-		}
+			return null;
+		});
 	} catch {
 		// Unsupported schemas or a database that is not readable yet.
 	}
@@ -295,13 +278,12 @@ export const opencodeTranscript: TranscriptSupport<SessionRef> = {
 		if (!sessionId) return null;
 		const path = opencodeDbPath();
 		try {
-			const db = open(path);
-			try {
-				if (!db.prepare("SELECT 1 FROM session_v2 WHERE id = ?").get(sessionId))
-					return null;
-			} finally {
-				db.close();
-			}
+			const exists = withReadOnlyDb(
+				path,
+				(db) =>
+					!!db.prepare("SELECT 1 FROM session_v2 WHERE id = ?").get(sessionId),
+			);
+			if (!exists) return null;
 		} catch {
 			return null;
 		}
@@ -317,8 +299,7 @@ export const opencodeTranscript: TranscriptSupport<SessionRef> = {
 		): TranscriptPage | null {
 			const before = cursor === null ? Number.MAX_SAFE_INTEGER : Number(cursor);
 			if (!Number.isSafeInteger(before)) return { events: [], cursor: null };
-			const db = open(path);
-			try {
+			return withReadOnlyDb(path, (db) => {
 				let stamp: string | undefined;
 				if (changesOnly) {
 					db.exec("BEGIN");
@@ -340,9 +321,7 @@ export const opencodeTranscript: TranscriptSupport<SessionRef> = {
 				};
 				if (changesOnly) lastStamp = stamp;
 				return result;
-			} finally {
-				db.close();
-			}
+			});
 		}
 		return {
 			kind: "poll",

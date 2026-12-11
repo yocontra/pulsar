@@ -8,8 +8,8 @@ import {
 	PROTOCOL_VERSION,
 	type SessionUpdate,
 } from "@agentclientprotocol/sdk";
+import { dataUrl } from "../transcripts/summary.ts";
 import { hash, logFile } from "./acp-child-index.ts";
-import { kimiKapImages } from "./kimi-kap-attachments.ts";
 import type { KimiKapClient } from "./kimi-kap-client.ts";
 import { KimiKapControls } from "./kimi-kap-controls.ts";
 import { kimiKapQuestion } from "./kimi-kap-questions.ts";
@@ -24,6 +24,23 @@ import {
 	kimiKapVisibleCommand,
 	kimiKapVisibleText,
 } from "./kimi-kap-visible.ts";
+
+/** Inline bytes attested by the addressed agent's KAP user-message record. */
+function kimiKapImages(attachments: unknown): ContentBlock[] {
+	if (!Array.isArray(attachments)) return [];
+	const images: ContentBlock[] = [];
+	for (const a of attachments.slice(0, 32)) {
+		if (a?.kind !== "image" || typeof a.url !== "string") continue;
+		const info = dataUrl(a.url);
+		if (info && info.mediaType === a.media_type)
+			images.push({
+				type: "image",
+				mimeType: info.mediaType,
+				data: a.url.slice(info.start),
+			});
+	}
+	return images;
+}
 
 function visibleInput(input: unknown) {
 	if (
@@ -193,14 +210,29 @@ export class KimiKapAgent {
 					state.previous.clear();
 				}
 			}
-			for (const [child, parent] of session.entries())
-				if (
-					parent === agent &&
-					!agents.includes(child) &&
-					agents.length <= MAX_CHILDREN
-				)
-					agents.push(child);
+			this.pushChildAgents(session, agent, agents);
 		}
+	}
+
+	private pushChildAgents(
+		session: NonNullable<KimiKapAgent["session"]>,
+		parent: string,
+		agents: string[],
+	) {
+		for (const [child, p] of session.entries())
+			if (
+				p === parent &&
+				!agents.includes(child) &&
+				agents.length <= MAX_CHILDREN
+			)
+				agents.push(child);
+	}
+
+	private sendCommandOutput(agent: string, text: string) {
+		return this.notify(agent, {
+			sessionUpdate: "agent_message_chunk",
+			content: { type: "text", text },
+		});
 	}
 
 	private address(agent: string) {
@@ -235,10 +267,7 @@ export class KimiKapAgent {
 				? await this.controls.command(this.session!.id, agent, first.text)
 				: null;
 		if (command?.kind === "output") {
-			await this.notify(agent, {
-				sessionUpdate: "agent_message_chunk",
-				content: { type: "text", text: command.text },
-			});
+			await this.sendCommandOutput(agent, command.text);
 			return "end_turn" as const;
 		}
 		const turn = await this.submit(
@@ -288,10 +317,7 @@ export class KimiKapAgent {
 			return { result: "unsupported" };
 		const result = await this.controls.command(root, agent, line);
 		if (result?.kind !== "output") return { result: "unsupported" };
-		await this.notify(agent, {
-			sessionUpdate: "agent_message_chunk",
-			content: { type: "text", text: result.text },
-		});
+		await this.sendCommandOutput(agent, result.text);
 		return { result: "ok" };
 	}
 
@@ -487,13 +513,7 @@ export class KimiKapAgent {
 			const current = turns.at(-1);
 			state.idle =
 				current?.status !== "running" && current?.continuation !== "turn";
-			for (const [child, parent] of session.entries())
-				if (
-					parent === agent &&
-					!agents.includes(child) &&
-					agents.length <= MAX_CHILDREN
-				)
-					agents.push(child);
+			this.pushChildAgents(session, agent, agents);
 			if (agent !== "main") {
 				const parent = session.parent(agent)!;
 				const status = state.idle ? "idle" : "running";

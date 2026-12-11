@@ -64,22 +64,19 @@ export function antigravityFiles(output: string, directory: string) {
 		if (path.endsWith(".db") && ANTIGRAVITY_SESSION_ID.test(id))
 			sessions.add(id);
 	}
-	const latestLog =
-		logs.size === 0
-			? null
-			: logs.size === 1
-				? [...logs][0]!
-				: [...logs]
-						.sort((a, b) => posix.basename(a).localeCompare(posix.basename(b)))
-						.at(-1)!;
 	return {
 		cwd,
 		sessions: [...sessions],
 		presence: [...presence],
-		log: latestLog,
-		...(stores.size === 1 && !stores.has(root) && logs.size === 0
-			? { foreignStore: true }
-			: {}),
+		log:
+			logs.size <= 1
+				? ([...logs][0] ?? null)
+				: [...logs]
+						.sort((a, b) => posix.basename(a).localeCompare(posix.basename(b)))
+						.at(-1)!,
+		...(stores.size === 1 &&
+			!stores.has(root) &&
+			logs.size === 0 && { foreignStore: true }),
 	};
 }
 
@@ -405,18 +402,17 @@ export function parseAntigravityPresenceOwners(
 }
 
 function processListError(stage: string, result: ExecResult) {
-	// Process output contains user argv. Report only bounded failure facts.
+	// Bounded error diagnostics without leaking process argv.
+	const err = result.error ?? "";
 	const reason = result.ok
 		? "no rows"
 		: result.timedOut
 			? "timed out"
 			: result.overflow
 				? "output exceeded limit"
-				: /permission denied|operation not permitted|EACCES|EPERM/i.test(
-							result.error ?? "",
-						)
+				: /permission denied|operation not permitted|EACCES|EPERM/i.test(err)
 					? "permission denied"
-					: /resource temporarily unavailable|EAGAIN/i.test(result.error ?? "")
+					: /resource temporarily unavailable|EAGAIN/i.test(err)
 						? "resource unavailable"
 						: result.code === null
 							? "could not start or was killed"

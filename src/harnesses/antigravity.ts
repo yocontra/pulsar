@@ -2,9 +2,8 @@ import { lstat, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { processStart } from "../processes.ts";
 import { parsePush } from "../push-frame.ts";
-import { openReadOnlyDb } from "../sqlite.ts";
 import { paneRoots } from "../tmux.ts";
-import { toolAction } from "../transcripts/activity.ts";
+import { toolAction } from "../transcripts/describe.ts";
 import {
 	DOCUMENT_MAX_BYTES,
 	type ImageResult,
@@ -48,6 +47,7 @@ import {
 	antigravityStepEvents,
 } from "./antigravity-steps.ts";
 import { antigravityModel } from "./antigravity-usage.ts";
+import { withReadOnlyDb } from "./shared.ts";
 import type { HarnessDriver } from "./types.ts";
 
 const PAGE_SIZE = 100;
@@ -126,12 +126,9 @@ function antigravityEvents(
 	}
 }
 
-const openAntigravityDb = openReadOnlyDb;
+import type { DatabaseSync } from "node:sqlite";
 
-function exactAntigravityDb(
-	db: ReturnType<typeof openAntigravityDb>,
-	session: string,
-) {
+function exactAntigravityDb(db: DatabaseSync, session: string) {
 	try {
 		const rows = db
 			.prepare("SELECT DISTINCT cascade_id FROM trajectory_meta LIMIT 2")
@@ -142,9 +139,28 @@ function exactAntigravityDb(
 	}
 }
 
+async function withExactAntigravityDb<T>(
+	session: string,
+	path: string,
+	fallback: T,
+	fn: (db: DatabaseSync) => T,
+	inTxn = true,
+): Promise<T> {
+	if (!ANTIGRAVITY_SESSION_ID.test(session)) return fallback;
+	if (!(await lstat(path).catch(() => null))?.isFile()) return fallback;
+	try {
+		return withReadOnlyDb(path, (db) => {
+			if (inTxn) db.exec("BEGIN");
+			return exactAntigravityDb(db, session) ? fn(db) : fallback;
+		});
+	} catch {
+		return fallback;
+	}
+}
+
 /** Step metadata carries the call descriptor without reading binary tool results. */
 function* toolResultDescriptors(
-	db: ReturnType<typeof openAntigravityDb>,
+	db: DatabaseSync,
 	budget: { rows: number; bytes: number },
 ) {
 	const rows = db
@@ -196,51 +212,49 @@ export async function antigravitySpawnCalls(
 	let databases = 0;
 	for (const [parent, children] of groups) {
 		if (++databases > 32 || budget.rows <= 0 || budget.bytes <= 0) break;
-		const path = join(directory, `${parent}.db`);
-		if (!(await lstat(path).catch(() => null))?.isFile()) continue;
-		let db: ReturnType<typeof openAntigravityDb> | undefined;
-		try {
-			db = openAntigravityDb(path);
-			db.exec("BEGIN");
-			if (!exactAntigravityDb(db, parent)) continue;
-			const read = db.prepare(
-				"SELECT status, CASE WHEN length(step_payload) <= ? THEN step_payload END AS payload FROM steps WHERE idx = ?",
-			);
-			const seen = new Set<string>();
-			const duplicate = new Set<string>();
-			const matches = new Map<string, string | null>();
-			for (const { id: call, name, idx } of toolResultDescriptors(db, budget)) {
-				if (seen.has(call)) duplicate.add(call);
-				seen.add(call);
-				if (name !== "invoke_subagent") continue;
-				if (!ANTIGRAVITY_SESSION_ID.test(call)) continue;
-				const row = read.get(Math.min(budget.bytes, MAX_PAYLOAD_BYTES), idx);
-				if (row?.status !== 3) continue;
-				const payload = row.payload;
-				if (!(payload instanceof Uint8Array))
-					throw new Error("Incomplete native spawn receipt");
-				budget.bytes -= payload.length;
-				const step = fields(payload);
-				const tool = message(message(step.get(5)).get(4));
-				if (
-					step.get(4) !== 3 ||
-					utf8(tool.get(1)) !== call ||
-					utf8(tool.get(2)) !== "invoke_subagent"
-				)
-					continue;
-				const child = antigravitySpawnedChild(
-					utf8(message(message(step.get(140)).get(2)).get(1)),
+		await withExactAntigravityDb(
+			parent,
+			join(directory, `${parent}.db`),
+			undefined,
+			(db) => {
+				const read = db.prepare(
+					"SELECT status, CASE WHEN length(step_payload) <= ? THEN step_payload END AS payload FROM steps WHERE idx = ?",
 				);
-				if (child && children.has(child))
-					matches.set(child, matches.has(child) ? null : call);
-			}
-			for (const [child, call] of matches)
-				if (call && !duplicate.has(call)) calls.set(child, call);
-		} catch {
-			// An unavailable or incomplete native database supplies no links.
-		} finally {
-			db?.close();
-		}
+				const seen = new Set<string>();
+				const duplicate = new Set<string>();
+				const matches = new Map<string, string | null>();
+				for (const { id: call, name, idx } of toolResultDescriptors(
+					db,
+					budget,
+				)) {
+					if (seen.has(call)) duplicate.add(call);
+					seen.add(call);
+					if (name !== "invoke_subagent" || !ANTIGRAVITY_SESSION_ID.test(call))
+						continue;
+					const row = read.get(Math.min(budget.bytes, MAX_PAYLOAD_BYTES), idx);
+					if (row?.status !== 3) continue;
+					const payload = row.payload;
+					if (!(payload instanceof Uint8Array))
+						throw new Error("Incomplete native spawn receipt");
+					budget.bytes -= payload.length;
+					const step = fields(payload);
+					const tool = message(message(step.get(5)).get(4));
+					if (
+						step.get(4) !== 3 ||
+						utf8(tool.get(1)) !== call ||
+						utf8(tool.get(2)) !== "invoke_subagent"
+					)
+						continue;
+					const child = antigravitySpawnedChild(
+						utf8(message(message(step.get(140)).get(2)).get(1)),
+					);
+					if (child && children.has(child))
+						matches.set(child, matches.has(child) ? null : call);
+				}
+				for (const [child, call] of matches)
+					if (call && !duplicate.has(call)) calls.set(child, call);
+			},
+		);
 	}
 	return calls;
 }
@@ -255,8 +269,7 @@ export function antigravityPage(
 	const before = cursor === null ? Number.MAX_SAFE_INTEGER : Number(cursor);
 	if (!Number.isSafeInteger(before) || before < 0)
 		return { events: [], cursor: null };
-	const db = openAntigravityDb(path);
-	try {
+	return withReadOnlyDb(path, (db) => {
 		const includeImages = wantImages && exactAntigravityDb(db, sessionId);
 		const rows = db
 			.prepare(`SELECT idx, step_type, step_payload FROM steps
@@ -284,9 +297,7 @@ export function antigravityPage(
 			last = String(row.idx);
 		}
 		return { events: events.reverse().flat(), cursor: null };
-	} finally {
-		db.close();
-	}
+	});
 }
 
 async function antigravityImage(
@@ -296,41 +307,39 @@ async function antigravityImage(
 ): Promise<ImageResult> {
 	const missing = { ok: false, reason: "not_found" } as const;
 	const selector = antigravityImageSelector(session, id);
-	if (!selector || !(await lstat(path).catch(() => null))?.isFile())
-		return missing;
-	let db: ReturnType<typeof openAntigravityDb> | undefined;
-	try {
-		db = openAntigravityDb(path);
-		if (!exactAntigravityDb(db, session)) return missing;
-		const row = db
-			.prepare(`SELECT step_type, step_payload FROM steps
+	if (!selector) return missing;
+	return withExactAntigravityDb(
+		session,
+		path,
+		missing,
+		(db) => {
+			const row = db
+				.prepare(`SELECT step_type, step_payload FROM steps
 			WHERE idx = ? AND step_type IN (14,132) AND step_format = 0
 			AND length(step_payload) <= CASE step_type WHEN 14 THEN ? ELSE ? END`)
-			.get(selector.step, MAX_USER_PAYLOAD_BYTES, MAX_TOOL_PAYLOAD_BYTES) as
-			| Step
-			| undefined;
-		if (!row) return missing;
-		const root = fields(row.step_payload);
-		const media =
-			row.step_type === 14
-				? antigravityImages(root.get(19))
-				: antigravityToolMedia(root);
-		const content = media.find((image) => image.ordinal === selector.ordinal);
-		if (
-			!content ||
-			antigravityImageRef(`${session}#${selector.step}`, content).id !== id
-		)
-			return missing;
-		return {
-			ok: true,
-			mediaType: content.mediaType,
-			data: Buffer.from(content.bytes),
-		};
-	} catch {
-		return missing;
-	} finally {
-		db?.close();
-	}
+				.get(selector.step, MAX_USER_PAYLOAD_BYTES, MAX_TOOL_PAYLOAD_BYTES) as
+				| Step
+				| undefined;
+			if (!row) return missing;
+			const root = fields(row.step_payload);
+			const media =
+				row.step_type === 14
+					? antigravityImages(root.get(19))
+					: antigravityToolMedia(root);
+			const content = media.find((image) => image.ordinal === selector.ordinal);
+			if (
+				!content ||
+				antigravityImageRef(`${session}#${selector.step}`, content).id !== id
+			)
+				return missing;
+			return {
+				ok: true,
+				mediaType: content.mediaType,
+				data: Buffer.from(content.bytes),
+			};
+		},
+		false,
+	);
 }
 
 type EnvelopeImages = {
@@ -345,71 +354,65 @@ export async function antigravityImagesByEnvelope(
 	directory = antigravityConversations(),
 ): Promise<Map<string, EnvelopeImages>> {
 	const none = new Map<string, EnvelopeImages>();
-	if (!messageIds.size || !ANTIGRAVITY_SESSION_ID.test(session)) return none;
-	const path = join(directory, `${session}.db`);
-	if (!(await lstat(path).catch(() => null))?.isFile()) return none;
+	if (!messageIds.size) return none;
 	const maxRows = 4096;
 	const maxScanBytes = 64 * 1024 * 1024;
 	const maxImageBytes = 16 * 1024 * 1024;
-	let db: ReturnType<typeof openAntigravityDb> | undefined;
-	try {
-		db = openAntigravityDb(path);
-		db.exec("BEGIN");
-		if (!exactAntigravityDb(db, session)) return none;
-		// Check the entire supported user history fits before reading any rows.
-		// If the scan ends early, an unseen duplicate could claim the same ID.
-		const bound = db
-			.prepare(`SELECT count(*) AS rows, sum(bytes) AS bytes,
+	return withExactAntigravityDb(
+		session,
+		join(directory, `${session}.db`),
+		none,
+		(db) => {
+			// Check the entire supported user history fits before reading rows.
+			const bound = db
+				.prepare(`SELECT count(*) AS rows, sum(bytes) AS bytes,
 			max(bytes) AS largest FROM (
 				SELECT length(step_payload) AS bytes FROM steps
 				WHERE step_type = 14 AND step_format = 0 ORDER BY idx DESC LIMIT ?
 			)`)
-			.get(maxRows + 1) as {
-			rows: number;
-			bytes: number | null;
-			largest: number | null;
-		};
-		if (
-			bound.rows > maxRows ||
-			(bound.bytes ?? 0) > maxScanBytes ||
-			(bound.largest ?? 0) > MAX_USER_PAYLOAD_BYTES
-		)
-			return none;
-		const seen = new Set<string>();
-		const matches = new Map<string, EnvelopeImages>();
-		let imageBytes = 0;
-		const rows = db
-			.prepare(`SELECT step_payload FROM steps
+				.get(maxRows + 1) as {
+				rows: number;
+				bytes: number | null;
+				largest: number | null;
+			};
+			if (
+				bound.rows > maxRows ||
+				(bound.bytes ?? 0) > maxScanBytes ||
+				(bound.largest ?? 0) > MAX_USER_PAYLOAD_BYTES
+			)
+				return none;
+			const seen = new Set<string>();
+			const matches = new Map<string, EnvelopeImages>();
+			let imageBytes = 0;
+			const rows = db
+				.prepare(`SELECT step_payload FROM steps
 			WHERE step_type = 14 AND step_format = 0
 			AND instr(step_payload, CAST(' m_' AS BLOB)) > 0
 			AND length(step_payload) <= ? LIMIT ?`)
-			.iterate(MAX_USER_PAYLOAD_BYTES, maxRows + 1);
-		for (const row of rows) {
-			if (!(row.step_payload instanceof Uint8Array)) continue;
-			const input = fields(row.step_payload).get(19);
-			const text = utf8(message(input).get(2));
-			const id = parsePush(text)?.messageId;
-			if (!id || !/^m_[a-z0-9]{8,64}$/.test(id) || !messageIds.has(id))
-				continue;
-			if (seen.has(id)) {
-				matches.delete(id);
-				continue;
+				.iterate(MAX_USER_PAYLOAD_BYTES, maxRows + 1);
+			for (const row of rows) {
+				if (!(row.step_payload instanceof Uint8Array)) continue;
+				const input = fields(row.step_payload).get(19);
+				const text = utf8(message(input).get(2));
+				const id = parsePush(text)?.messageId;
+				if (!id || !/^m_[a-z0-9]{8,64}$/.test(id) || !messageIds.has(id))
+					continue;
+				if (seen.has(id)) {
+					matches.delete(id);
+					continue;
+				}
+				seen.add(id);
+				const images = antigravityImages(input).map(({ bytes, mediaType }) => ({
+					data: Buffer.from(bytes),
+					mediaType,
+				}));
+				imageBytes += images.reduce((sum, image) => sum + image.data.length, 0);
+				if (imageBytes > maxImageBytes) return none;
+				if (images.length) matches.set(id, { text, images });
 			}
-			seen.add(id);
-			const images = antigravityImages(input).map(({ bytes, mediaType }) => ({
-				data: Buffer.from(bytes),
-				mediaType,
-			}));
-			imageBytes += images.reduce((sum, image) => sum + image.data.length, 0);
-			if (imageBytes > maxImageBytes) return none;
-			if (images.length) matches.set(id, { text, images });
-		}
-		return matches;
-	} catch {
-		return none;
-	} finally {
-		db?.close();
-	}
+			return matches;
+		},
+	);
 }
 
 interface ToolMediaMatch {
@@ -425,68 +428,59 @@ export async function antigravityToolMediaByCall(
 	directory = antigravityConversations(),
 ): Promise<Map<string, ToolMediaMatch>> {
 	const none = new Map<string, ToolMediaMatch>();
-	if (
-		!callIds.size ||
-		callIds.size > 256 ||
-		!ANTIGRAVITY_SESSION_ID.test(session)
-	)
-		return none;
-	const path = join(directory, `${session}.db`);
-	if (!(await lstat(path).catch(() => null))?.isFile()) return none;
-	let db: ReturnType<typeof openAntigravityDb> | undefined;
-	try {
-		db = openAntigravityDb(path);
-		db.exec("BEGIN");
-		if (!exactAntigravityDb(db, session)) return none;
-		// metadata mirrors step field 5 and has no output media. Reject incomplete
-		// histories so an unread duplicate can never claim another tool's bytes.
-		const matches = new Map<string, ToolMediaMatch>();
-		const seen = new Set<string>();
-		const select = db.prepare(
-			"SELECT step_payload FROM steps WHERE idx = ? AND length(step_payload) <= ?",
-		);
-		let payloadBytes = 0;
-		for (const { idx, id, name: descriptorName } of toolResultDescriptors(db, {
-			rows: 4096,
-			bytes: 8 * 1024 * 1024,
-		})) {
-			if (!callIds.has(id)) continue;
-			if (seen.has(id)) {
-				matches.delete(id);
-				continue;
+	if (!callIds.size || callIds.size > 256) return none;
+	return withExactAntigravityDb(
+		session,
+		join(directory, `${session}.db`),
+		none,
+		(db) => {
+			const matches = new Map<string, ToolMediaMatch>();
+			const seen = new Set<string>();
+			const select = db.prepare(
+				"SELECT step_payload FROM steps WHERE idx = ? AND length(step_payload) <= ?",
+			);
+			let payloadBytes = 0;
+			for (const { idx, id, name: descriptorName } of toolResultDescriptors(
+				db,
+				{
+					rows: 4096,
+					bytes: 8 * 1024 * 1024,
+				},
+			)) {
+				if (!callIds.has(id)) continue;
+				if (seen.has(id)) {
+					matches.delete(id);
+					continue;
+				}
+				seen.add(id);
+				const payload = select.get(
+					idx,
+					Math.min(MAX_TOOL_PAYLOAD_BYTES, 64 * 1024 * 1024 - payloadBytes),
+				)?.step_payload;
+				if (!(payload instanceof Uint8Array)) continue;
+				payloadBytes += payload.length;
+				const root = fields(payload);
+				const source = message(message(root.get(5)).get(4));
+				const name = utf8(source.get(2));
+				if (id !== utf8(source.get(1)) || !name || name !== descriptorName)
+					continue;
+				const media = antigravityToolMedia(root);
+				if (!media.length) continue;
+				const text = message(message(root.get(140)).get(2)).get(1);
+				if (!(text instanceof Uint8Array) || text.length > 8192) continue;
+				matches.set(id, {
+					name,
+					output: utf8(text),
+					media: media.map(({ bytes, mediaType, name }) => ({
+						...(name && { name }),
+						data: Buffer.from(bytes),
+						mediaType,
+					})),
+				});
 			}
-			seen.add(id);
-			const payload = select.get(
-				idx,
-				Math.min(MAX_TOOL_PAYLOAD_BYTES, 64 * 1024 * 1024 - payloadBytes),
-			)?.step_payload;
-			if (!(payload instanceof Uint8Array)) continue;
-			payloadBytes += payload.length;
-			const root = fields(payload);
-			const source = message(message(root.get(5)).get(4));
-			const name = utf8(source.get(2));
-			if (id !== utf8(source.get(1)) || !name || name !== descriptorName)
-				continue;
-			const media = antigravityToolMedia(root);
-			if (!media.length) continue;
-			const text = message(message(root.get(140)).get(2)).get(1);
-			if (!(text instanceof Uint8Array) || text.length > 8192) continue;
-			matches.set(id, {
-				name,
-				output: utf8(text),
-				media: media.map(({ bytes, mediaType, name }) => ({
-					...(name && { name }),
-					data: Buffer.from(bytes),
-					mediaType,
-				})),
-			});
-		}
-		return matches;
-	} catch {
-		return none;
-	} finally {
-		db?.close();
-	}
+			return matches;
+		},
+	);
 }
 
 async function fileSignature(path: string) {
@@ -534,14 +528,11 @@ export async function readAntigravitySession(
 	const path = join(directory, `${sessionId}.db`);
 	const info = await lstat(path).catch(() => null);
 	if (!info?.isFile()) return null;
-	let db: ReturnType<typeof openAntigravityDb> | undefined;
 	try {
-		db = openAntigravityDb(path);
-		if (!exactAntigravityDb(db, sessionId)) return null;
+		if (!withReadOnlyDb(path, (db) => exactAntigravityDb(db, sessionId)))
+			return null;
 	} catch {
 		return null;
-	} finally {
-		db?.close();
 	}
 	return {
 		lastSeen: info.mtimeMs,
@@ -553,25 +544,22 @@ export const antigravity: HarnessDriver = {
 	...antigravityIdent,
 	readSession: readAntigravitySession,
 	async searchSessions(terms) {
-		const db = openAntigravityDb(
+		return withReadOnlyDb(
 			join(dirname(antigravityConversations()), "conversation_summaries.db"),
-		);
-		try {
-			return db
-				.prepare(`SELECT conversation_id AS id, title AS name FROM conversation_summaries WHERE coalesce(parent_conversation_id,'')='' AND NOT EXISTS(
+			(db) =>
+				db
+					.prepare(`SELECT conversation_id AS id, title AS name FROM conversation_summaries WHERE coalesce(parent_conversation_id,'')='' AND NOT EXISTS(
 				SELECT 1 FROM json_each(?) WHERE instr(lower(coalesce(title,'') || ' ' || coalesce(workspace_uris,'')),value)=0
 			) ORDER BY last_modified_time DESC LIMIT 30`)
-				.all(JSON.stringify(terms))
-				.flatMap((row) =>
-					typeof row.id === "string" &&
-					ANTIGRAVITY_SESSION_ID.test(row.id) &&
-					typeof row.name === "string"
-						? [{ id: row.id, name: row.name }]
-						: [],
-				);
-		} finally {
-			db.close();
-		}
+					.all(JSON.stringify(terms))
+					.flatMap((row) =>
+						typeof row.id === "string" &&
+						ANTIGRAVITY_SESSION_ID.test(row.id) &&
+						typeof row.name === "string"
+							? [{ id: row.id, name: row.name }]
+							: [],
+					),
+		);
 	},
 	push: {
 		canPush: hasAntigravityPane,
