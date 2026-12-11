@@ -41,12 +41,11 @@ export function commandRun(name: string, input: unknown): CommandRun | null {
 	const a = rec(input);
 	const cmd = shellCommand(input);
 	if (!cmd.trim()) return null;
-	const action = rec(a.action);
 	const cwd =
 		str(a.workdir) ??
 		str(a.cwd) ??
 		str(a.working_directory) ??
-		str(action.working_directory);
+		str(rec(a.action).working_directory);
 	const description = str(a.description) ?? str(a.i) ?? str(a.justification);
 	return {
 		steps: [{ cmd, ...(cwd && { cwd }) }],
@@ -90,8 +89,7 @@ export function execCalls(script: string): CommandStep[] {
 			i = afterComment;
 			continue;
 		}
-		const c = src[i]!;
-		if (isQuote(c)) {
+		if (isQuote(src[i])) {
 			const s = readString(src, i);
 			if (!s) break;
 			i = s.end;
@@ -321,7 +319,7 @@ const SIMPLE: Record<string, string> = {
 	0: "\0",
 };
 
-function escapeAt(src: string, at: number): { text: string; end: number } {
+function escapeAt(src: string, at: number) {
 	const c = src[at] ?? "";
 	if (c in SIMPLE && !(c === "0" && /\d/.test(src[at + 1] ?? "")))
 		return { text: SIMPLE[c]!, end: at + 1 };
@@ -382,9 +380,7 @@ export function scriptResult(text: string): ScriptResult {
 	return res;
 }
 
-function execResult(
-	line: string,
-): { output: string; exitCode?: number } | null {
+function execResult(line: string) {
 	const t = line.trim();
 	if (!t.startsWith("{") || !t.includes('"output"')) return null;
 	try {
@@ -406,7 +402,7 @@ function execResult(
 export function folderLabel(
 	dir: string | undefined | null,
 	project: string | undefined | null,
-): { text: string; title: string } | null {
+) {
 	if (!dir?.trim()) return null;
 	const root = project?.replace(/\/+$/, "");
 	let abs = dir.trim();

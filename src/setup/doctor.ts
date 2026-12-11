@@ -43,37 +43,36 @@ async function latestVersion(): Promise<string | null> {
 		const res = await fetch("https://registry.npmjs.org/pulsar/latest", {
 			signal: AbortSignal.timeout(3000),
 		});
-		if (!res.ok) return null;
-		return ((await res.json()) as { version?: string }).version ?? null;
+		return res.ok
+			? (((await res.json()) as { version?: string }).version ?? null)
+			: null;
 	} catch {
 		return null;
 	}
 }
 
-export function commandPath(
+export const commandPath = (
 	json: boolean,
 	shellPath: string | null,
 	envPath = process.env.PATH ?? "",
-): string | null {
-	return json ? shellPath : envPath;
-}
+): string | null => (json ? shellPath : envPath);
 
-export function detectHarnesses<C extends { detect(path?: string): boolean }>(
+export const detectHarnesses = <C extends { detect(path?: string): boolean }>(
 	clients: readonly C[],
 	json: boolean,
 	shellPath: string | null,
-): { detected: C[]; partial: boolean } {
-	return {
-		detected: clients.filter((c) =>
-			c.detect(json ? (shellPath ?? undefined) : undefined),
-		),
-		partial: json && shellPath === null,
-	};
-}
+) => ({
+	detected: clients.filter((c) =>
+		c.detect(json ? (shellPath ?? undefined) : undefined),
+	),
+	partial: json && shellPath === null,
+});
 
 export function parseVersion(out: string): string | null {
-	const m = out.match(/\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?/);
-	return m ? m[0] : out.split("\n")[0]?.trim().slice(0, 60) || null;
+	return (
+		out.match(/\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?/)?.[0] ??
+		(out.split("\n")[0]?.trim().slice(0, 60) || null)
+	);
 }
 
 export function parseBinLines(stdout: string): {
@@ -179,10 +178,9 @@ async function doctorChecks(
 	const mesh = async () => {
 		checks.group = "mesh";
 		const m = await runMeshChecks(checks);
-		if (m) {
-			facts.tailscale = m.tailscale;
-			facts.certDays = m.certDays;
-		}
+		if (!m) return;
+		facts.tailscale = m.tailscale;
+		facts.certDays = m.certDays;
 	};
 	if (opts.meshOnly) {
 		await mesh();
@@ -216,25 +214,22 @@ async function doctorChecks(
 						: undefined,
 				);
 			const lag = s.eventLoop;
-			if (lag) {
-				const line = `event loop: p99 ${lag.p99} ms, max ${lag.max} ms`;
-				if (lag.lastStall) {
-					const c = lag.causes;
-					const causes = c
-						? ` (${c.busy} JS, ${c.gc} GC, ${c.starved} starved of CPU)`
-						: "";
-					const top = lag.lastStall.cause?.top.length
-						? `; top: ${lag.lastStall.cause.top.join(", ")}`
-						: "";
-					note(
-						`${line}; ${lag.stalls} stall(s) over 200 ms${causes}, last ${lag.lastStall.ms} ms at ${lag.lastStall.at} (running: ${lag.lastStall.culprit}${top})`,
-					);
-				}
-				if (lag.gc?.long)
-					note(
-						`garbage collection: ${lag.gc.long} pause(s) of 50 ms or more, longest ${lag.gc.maxMs} ms`,
-					);
+			if (lag?.lastStall) {
+				const c = lag.causes;
+				const causes = c
+					? ` (${c.busy} JS, ${c.gc} GC, ${c.starved} starved of CPU)`
+					: "";
+				const top = lag.lastStall.cause?.top.length
+					? `; top: ${lag.lastStall.cause.top.join(", ")}`
+					: "";
+				note(
+					`event loop: p99 ${lag.p99} ms, max ${lag.max} ms; ${lag.stalls} stall(s) over 200 ms${causes}, last ${lag.lastStall.ms} ms at ${lag.lastStall.at} (running: ${lag.lastStall.culprit}${top})`,
+				);
 			}
+			if (lag?.gc?.long)
+				note(
+					`garbage collection: ${lag.gc.long} pause(s) of 50 ms or more, longest ${lag.gc.maxMs} ms`,
+				);
 			const loadErrors = clientErrorNote(s.clientErrors);
 			if (loadErrors) note(loadErrors.text, loadErrors.fix);
 			if (s.version !== VERSION)
@@ -255,27 +250,30 @@ async function doctorChecks(
 				]),
 			])
 		: null;
+	const pathEnv = paths?.path ?? null;
+	const findBin = (b: string) =>
+		paths?.bins.get(b) ?? which(b, pathEnv ?? undefined);
 	const { detected, partial } = detectHarnesses(
 		CLIENTS,
 		opts.json === true,
-		paths?.path ?? null,
+		pathEnv,
 	);
 	if (partial)
 		note(
 			"harnesses: only those found without your login shell are listed (its PATH couldn't be read)",
 		);
-	const found: Promise<DiagHarness>[] = [];
 	const versions = new Map<string, Promise<string | null>>();
-	function versionOf(bin: string | null) {
+	const versionOf = (bin: string | null) => {
 		if (!bin) return Promise.resolve(null);
-		const cached = versions.get(bin);
-		if (cached) return cached;
-		const result = harnessVersion(bin, paths?.path ?? null);
-		versions.set(bin, result);
-		return result;
-	}
+		let v = versions.get(bin);
+		if (!v) {
+			v = harnessVersion(bin, pathEnv);
+			versions.set(bin, v);
+		}
+		return v;
+	};
 	const configuredLabels: string[] = [];
-	for (const c of detected) {
+	const found = detected.map(async (c): Promise<DiagHarness> => {
 		const configured = c.configured();
 		if (configured) configuredLabels.push(c.label);
 		else
@@ -283,29 +281,23 @@ async function doctorChecks(
 				`${c.label}: found, not configured`,
 				`run \`pulsar setup --client ${c.id}\``,
 			);
-		found.push(
-			versionOf(
-				paths?.bins.get(c.bin) ?? which(c.bin, paths?.path ?? undefined),
-			).then((version) => ({
-				id: c.id,
-				label: c.label,
-				version,
-				configured,
-			})),
-		);
-	}
+		return {
+			id: c.id,
+			label: c.label,
+			version: await versionOf(findBin(c.bin)),
+			configured,
+		};
+	});
 	if (configuredLabels.length)
 		ok(`agents configured: ${configuredLabels.join(", ")}`);
-	const acpChecks = await Promise.all(
-		ACP_PROVIDERS.map(async (provider) => {
-			const bin =
-				paths?.bins.get(provider.binary) ??
-				which(provider.binary, paths?.path ?? undefined);
-			if (!bin) return null;
-			return { provider, bin, version: await versionOf(bin) };
-		}),
-	);
-	const acp = acpChecks.filter((item) => item !== null);
+	const acp = (
+		await Promise.all(
+			ACP_PROVIDERS.map(async (provider) => {
+				const bin = findBin(provider.binary);
+				return bin ? { provider, version: await versionOf(bin) } : null;
+			}),
+		)
+	).filter((item) => item !== null);
 	if (acp.length)
 		ok(
 			`ACP: ${acp.map(({ provider, version }) => `${provider.id}${version ? ` ${version}` : ""}`).join(", ")} (start with \`pulsar acp <name>\`)`,
@@ -326,8 +318,9 @@ async function doctorChecks(
 			"../harnesses/opencode-api.ts"
 		);
 		const { serviceVariables } = await import("./service.ts");
-		const daemonPath = serviceVariables(process.env, process.execPath).PATH;
-		const stale = await staleOpencodeOnPath(daemonPath ?? "");
+		const stale = await staleOpencodeOnPath(
+			serviceVariables(process.env, process.execPath).PATH ?? "",
+		);
 		if (stale)
 			note(
 				`OpenCode: the daemon's PATH finds ${stale.path} (${stale.version}), too old for \`opencode api\`; Pulsar uses ${OPENCODE_HOME_BIN()} instead`,
@@ -361,14 +354,10 @@ async function doctorChecks(
 			return null;
 		};
 		const missingEvents: string[] = [];
-		for (const event of [
-			...ANTIGRAVITY_HOOK_EVENTS,
-			"PostInvocation",
-			"Stop",
-		]) {
-			const cmd = findAgCmd(getPath(hooksGroup, [event]));
+		for (const ev of [...ANTIGRAVITY_HOOK_EVENTS, "PostInvocation", "Stop"]) {
+			const cmd = findAgCmd(getPath(hooksGroup, [ev]));
 			if (cmd) commands.push(cmd);
-			else missingEvents.push(event);
+			else missingEvents.push(ev);
 		}
 		const preTools = getPath(hooksGroup, ["PreToolUse"]);
 		const preToolCmd = Array.isArray(preTools)
@@ -395,7 +384,7 @@ async function doctorChecks(
 		]);
 		const allowed = new Set(
 			Array.isArray(allowList)
-				? allowList.filter((item): item is string => typeof item === "string")
+				? allowList.filter((i): i is string => typeof i === "string")
 				: [],
 		);
 		const missingAllow = ANTIGRAVITY_ALLOW_RULES.filter((r) => !allowed.has(r));
@@ -405,10 +394,12 @@ async function doctorChecks(
 				"run `pulsar setup --client antigravity`",
 			);
 
-		const wakeRulePath = join(dirname(hookFile), "rules", "pulsar-wake.md");
 		let ruleOk = false;
 		try {
-			ruleOk = readFileSync(wakeRulePath, "utf8").includes("pulsar wake");
+			ruleOk = readFileSync(
+				join(dirname(hookFile), "rules", "pulsar-wake.md"),
+				"utf8",
+			).includes("pulsar wake");
 		} catch {}
 		if (!ruleOk)
 			note(

@@ -113,12 +113,15 @@ export function serviceVariables(
 	if (platform === "win32") {
 		const pathKey = Object.keys(env).find((k) => k.toUpperCase() === "PATH");
 		const ts = win32.join(env.ProgramFiles ?? "C:\\Program Files", "Tailscale");
-		const parts = [
-			win32.dirname(node),
-			ts,
-			...(pathKey ? (env[pathKey] ?? "").split(";") : []),
-		].filter(Boolean);
-		pathVal = [...new Set(parts)].join(";");
+		pathVal = [
+			...new Set(
+				[
+					win32.dirname(node),
+					ts,
+					...(pathKey ? (env[pathKey] ?? "").split(";") : []),
+				].filter(Boolean),
+			),
+		].join(";");
 	} else {
 		pathVal = [
 			...new Set([
@@ -144,25 +147,24 @@ const PLATFORM_KIND: Partial<Record<NodeJS.Platform, ServiceKind>> = {
 	win32: "schtasks",
 };
 
-function serviceFile(env: ServiceEnv, kind: ServiceKind): string {
-	if (kind === "schtasks") return win32.join(env.stateDir, "service.vbs");
-	if (kind === "launchd")
-		return join(env.home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`);
-	return join(
-		env.configHome ?? join(env.home, ".config"),
-		"systemd",
-		"user",
-		SYSTEMD_UNIT,
-	);
-}
+const serviceFile = (env: ServiceEnv, kind: ServiceKind) =>
+	kind === "schtasks"
+		? win32.join(env.stateDir, "service.vbs")
+		: kind === "launchd"
+			? join(env.home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`)
+			: join(
+					env.configHome ?? join(env.home, ".config"),
+					"systemd",
+					"user",
+					SYSTEMD_UNIT,
+				);
 
-export function serviceCli(env: ServiceEnv): string {
-	return (env.platform === "win32" ? win32.join : join)(
+export const serviceCli = (env: ServiceEnv) =>
+	(env.platform === "win32" ? win32.join : join)(
 		env.installDir,
 		"dist",
 		"cli.js",
 	);
-}
 
 const serviceArgs = (env: ServiceEnv): string[] => [
 	env.node,
@@ -319,15 +321,20 @@ interface ServiceRecord {
 }
 
 const recordPath = (dir: string) => join(dir, "service.json");
+const parseRecord = (raw: string): ServiceRecord | null => {
+	try {
+		const r = JSON.parse(raw) as ServiceRecord;
+		return isKind(r.kind) ? r : null;
+	} catch {
+		return null;
+	}
+};
 
 export function readServiceRecord(
 	dir: string = stateDir(),
 ): ServiceRecord | null {
 	try {
-		const r = JSON.parse(
-			readFileSync(recordPath(dir), "utf8"),
-		) as ServiceRecord;
-		return isKind(r.kind) ? r : null;
+		return parseRecord(readFileSync(recordPath(dir), "utf8"));
 	} catch {
 		return null;
 	}
@@ -348,10 +355,7 @@ async function readServiceRecordAsync(
 	dir: string,
 ): Promise<ServiceRecord | null> {
 	try {
-		const r = JSON.parse(
-			await readFile(recordPath(dir), "utf8"),
-		) as ServiceRecord;
-		return isKind(r.kind) ? r : null;
+		return parseRecord(await readFile(recordPath(dir), "utf8"));
 	} catch {
 		return null;
 	}

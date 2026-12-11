@@ -78,10 +78,11 @@ for (const [kind, names] of KIND_ALIASES)
 
 function mcpName(name: string): { server: string; tool: string } | null {
 	const m =
-		/^mcp__(.+?)__(.+)$/i.exec(name) ?? /^mcp_([a-z0-9-]+)_(.+)$/i.exec(name);
-	if (m) return { server: m[1]!, tool: m[2]! };
-	const minted = /^mcp__([a-z0-9][a-z0-9_]*)$/i.exec(name);
-	return minted ? { server: "", tool: minted[1]! } : null;
+		/^mcp__(.+?)__(.+)$/i.exec(name) ??
+		/^mcp_([a-z0-9-]+)_(.+)$/i.exec(name) ??
+		/^mcp__([a-z0-9][a-z0-9_]*)$/i.exec(name);
+	if (!m) return null;
+	return m[2] ? { server: m[1]!, tool: m[2] } : { server: "", tool: m[1]! };
 }
 
 const mcpLabel = (m: { server: string; tool: string }) =>
@@ -146,18 +147,18 @@ export type Todo = TranscriptTodo;
 
 function todoStatus(v: unknown): Todo["status"] {
 	const s = asStr(v).toLowerCase();
-	if (s === "completed" || s === "done" || s === "complete") return "done";
-	if (s === "in_progress" || s === "active" || s === "in-progress")
-		return "active";
-	if (s === "cancelled" || s === "canceled") return "cancelled";
-	return "todo";
+	if (["completed", "done", "complete"].includes(s)) return "done";
+	if (["in_progress", "active", "in-progress"].includes(s)) return "active";
+	return s === "cancelled" || s === "canceled" ? "cancelled" : "todo";
 }
 
 export function todos(input: unknown): Todo[] | null {
 	const a = rec(input);
-	let list: unknown[] | null = null;
-	if (Array.isArray(a.todos)) list = a.todos;
-	else if (Array.isArray(a.plan)) list = a.plan;
+	const list = Array.isArray(a.todos)
+		? a.todos
+		: Array.isArray(a.plan)
+			? a.plan
+			: null;
 	if (list)
 		return list.map((t) => {
 			const o = rec(t);
@@ -166,19 +167,17 @@ export function todos(input: unknown): Todo[] | null {
 				status: todoStatus(o.status),
 			};
 		});
-	if (Array.isArray(a.list)) {
-		const out: Todo[] = [];
-		for (const phase of a.list)
-			for (const item of Array.isArray(rec(phase).items)
-				? (rec(phase).items as unknown[])
-				: [])
-				out.push({
-					text: asStr(item) || asStr(rec(item).text),
-					status: todoStatus(rec(item).status),
-				});
-		return out;
-	}
-	return null;
+	if (!Array.isArray(a.list)) return null;
+	const out: Todo[] = [];
+	for (const phase of a.list)
+		for (const item of Array.isArray(rec(phase).items)
+			? (rec(phase).items as unknown[])
+			: [])
+			out.push({
+				text: asStr(item) || asStr(rec(item).text),
+				status: todoStatus(rec(item).status),
+			});
+	return out;
 }
 
 export interface Question {
@@ -341,20 +340,21 @@ function selectorFacts(
 	return out;
 }
 
+const FIRST_KEYS = [
+	"description",
+	"i",
+	"title",
+	"query",
+	"url",
+	"name",
+	"to",
+	"prompt",
+	"message",
+	"id",
+];
 function firstString(a: Record<string, unknown>): string {
-	for (const key of [
-		"description",
-		"i",
-		"title",
-		"query",
-		"url",
-		"name",
-		"to",
-		"prompt",
-		"message",
-		"id",
-	]) {
-		const v = asStr(a[key]);
+	for (const k of FIRST_KEYS) {
+		const v = asStr(a[k]);
 		if (v.trim()) return v;
 	}
 	for (const v of Object.values(a))
@@ -394,6 +394,13 @@ function scriptPreview(code: string, input: unknown): ToolLine["target"] {
 	};
 }
 
+const TODO_OPS: Record<string, [string, string]> = {
+	done: ["Checked off", "Checking off"],
+	start: ["Started", "Starting"],
+	drop: ["Dropped", "Dropping"],
+	rm: ["Removed", "Removing"],
+};
+
 export function describeCall(
 	name: string,
 	input: unknown,
@@ -409,25 +416,25 @@ export function describeCall(
 	const facts: string[] = [];
 	const t = (text: string, as: TargetAs) =>
 		text.trim() ? { text: text.trim(), as } : undefined;
-	const line = (
-		past: string,
-		now: string,
+	const l = (
+		pair: string,
 		target?: ToolLine["target"],
 		f = facts,
 		k = kind,
-	): ToolLine => ({ kind: k, verb: done ? past : now, target, facts: f });
+	): ToolLine => {
+		const [past, now] = pair.split("|") as [string, string];
+		return { kind: k, verb: done ? past : now, target, facts: f };
+	};
 	switch (kind) {
 		case "shell": {
 			if (lower === "monitor")
-				return line(
-					"Watched",
-					"Watching",
+				return l(
+					"Watched|Watching",
 					t(asStr(a.description), "text") ?? t(shellCommand(input), "cmd"),
 				);
 			if (lower === "bashoutput" || lower === "bash_output")
-				return line(
-					"Checked output of",
-					"Checking output of",
+				return l(
+					"Checked output of|Checking output of",
 					t(pick(a, "bash_id", "shell_id"), "name"),
 				);
 			if (
@@ -435,46 +442,37 @@ export function describeCall(
 				lower === "kill_shell" ||
 				lower === "taskstop"
 			)
-				return line(
-					"Stopped",
-					"Stopping",
+				return l(
+					"Stopped|Stopping",
 					t(pick(a, "task_id", "shell_id", "bash_id"), "name"),
 				);
 			if (lower === "write_stdin")
-				return line(
-					"Sent input to",
-					"Sending input to",
+				return l(
+					"Sent input to|Sending input to",
 					t(String(a.session_id ?? ""), "name"),
 				);
 			if (a.async === true) facts.push("in background");
-			return line("Ran", "Running", t(shellCommand(input), "cmd"));
+			return l("Ran|Running", t(shellCommand(input), "cmd"));
 		}
 		case "code": {
 			if (typeof input === "string") {
 				const steps = name === "exec" ? execCalls(input) : [];
 				const cmds = steps.filter(isShell);
-				if (cmds.length) {
-					if (steps.length > 1) facts.push(`+${steps.length - 1} more`);
-					return line("Ran", "Running", t(cmds[0]!.cmd, "cmd"));
-				}
-				return line(
-					"Ran script",
-					"Running script",
-					scriptPreview(input, input),
-				);
+				if (!cmds.length)
+					return l("Ran script|Running script", scriptPreview(input, input));
+				if (steps.length > 1) facts.push(`+${steps.length - 1} more`);
+				return l("Ran|Running", t(cmds[0]!.cmd, "cmd"));
 			}
 			const lang = LANG[asStr(a.language).toLowerCase()] ?? asStr(a.language);
-			return line(
-				lang ? `Ran ${lang}` : "Ran code",
-				lang ? `Running ${lang}` : "Running code",
+			return l(
+				lang ? `Ran ${lang}|Running ${lang}` : "Ran code|Running code",
 				t(pick(a, "title", "i"), "text") ?? scriptPreview(asStr(a.code), input),
 			);
 		}
 		case "read": {
 			if (/^xd:\/\//i.test(path))
-				return line(
-					"Read docs for",
-					"Reading docs for",
+				return l(
+					"Read docs for|Reading docs for",
 					t(
 						path
 							.slice(5)
@@ -483,8 +481,8 @@ export function describeCall(
 						"name",
 					),
 				);
-			const off = Number(a.offset);
-			const lim = Number(a.limit);
+			const off = Number(a.offset),
+				lim = Number(a.limit);
 			if (Number.isFinite(off) && off > 0 && Number.isFinite(lim) && lim > 0)
 				facts.push(`lines ${off}–${off + lim - 1}`);
 			const files = rawPath.split(/,\s+/).map((one) => {
@@ -493,89 +491,78 @@ export function describeCall(
 				return shortPath(sel?.path ?? one, cwd);
 			});
 			if (files.length === 1 && /^proc:\/\//i.test(files[0]!))
-				return line(
-					"Read output of",
-					"Reading output of",
+				return l(
+					"Read output of|Reading output of",
 					t(files[0]!.slice(7), "name"),
 				);
 			if (files.length === 1 && /^https?:\/\//i.test(files[0]!))
-				return line("Fetched", "Fetching", t(files[0]!, "url"));
-			return line("Read", "Reading", t(files.join(", "), "path"));
+				return l("Fetched|Fetching", t(files[0]!, "url"));
+			return l("Read|Reading", t(files.join(", "), "path"));
 		}
 		case "image":
-			return line("Viewed", "Viewing", t(path, "path"));
+			return l("Viewed|Viewing", t(path, "path"));
 		case "edit": {
 			const { added, removed } = editStats(input);
 			if (added || removed) facts.push(`+${added} −${removed}`);
 			const n = Array.isArray(a.edits) ? a.edits.length : 0;
 			if (n > 1) facts.unshift(`${n} edits`);
-			return line("Edited", "Editing", t(path, "path"));
+			return l("Edited|Editing", t(path, "path"));
 		}
 		case "patch": {
 			const { files, added, removed } = patchTotals(patchText(input));
 			if (files.length === 1) {
 				const f = files[0]!;
-				const [past, now] =
+				const pair =
 					f.op === "add"
-						? ["Created", "Creating"]
+						? "Created|Creating"
 						: f.op === "delete"
-							? ["Deleted", "Deleting"]
-							: ["Edited", "Editing"];
-				return line(past, now, t(shortPath(f.path, cwd), "path"), [
+							? "Deleted|Deleting"
+							: "Edited|Editing";
+				return l(pair, t(shortPath(f.path, cwd), "path"), [
 					`+${added} −${removed}`,
 				]);
 			}
-			return line(
-				"Patched",
-				"Patching",
+			return l(
+				"Patched|Patching",
 				t(files.length ? `${files.length} files` : "files", "text"),
 				files.length ? [`+${added} −${removed}`] : [],
 			);
 		}
 		case "write": {
 			if (/^proc:\/\//i.test(path))
-				return line(
-					"Sent input to",
-					"Sending input to",
+				return l(
+					"Sent input to|Sending input to",
 					t(path.slice(7), "name"),
 					facts,
 					"other",
 				);
 			const n = lineCount(asStr(a.content));
 			if (n) facts.push(`${n} ${n === 1 ? "line" : "lines"}`);
-			return line("Wrote", "Writing", t(path, "path"));
+			return l("Wrote|Writing", t(path, "path"));
 		}
 		case "notebook": {
-			const mode = asStr(a.edit_mode);
-			return line(
-				mode === "insert"
-					? "Added a cell to"
-					: mode === "delete"
-						? "Deleted a cell in"
-						: "Edited a cell in",
-				mode === "insert"
-					? "Adding a cell to"
-					: mode === "delete"
-						? "Deleting a cell in"
-						: "Editing a cell in",
-				t(path, "path"),
-			);
+			const m = asStr(a.edit_mode);
+			const pair =
+				m === "insert"
+					? "Added a cell to|Adding a cell to"
+					: m === "delete"
+						? "Deleted a cell in|Deleting a cell in"
+						: "Edited a cell in|Editing a cell in";
+			return l(pair, t(path, "path"));
 		}
 		case "search": {
 			const where = pick(a, "path", "glob", "include");
 			if (where) facts.push(`in ${shortPath(where, cwd)}`);
-			return line(
-				"Searched for",
-				"Searching for",
+			return l(
+				"Searched for|Searching for",
 				t(pick(a, "pattern", "query", "regex"), "query"),
 			);
 		}
 		case "list": {
 			const q = pick(a, "pattern", "glob");
 			if (q && path) facts.push(`in ${path}`);
-			return line(
-				q ? "Found files" : "Listed",
-				q ? "Finding files" : "Listing",
+			return l(
+				q ? "Found files|Finding files" : "Listed|Listing",
 				q ? t(q, "query") : t(path, "path"),
 			);
 		}
@@ -585,47 +572,39 @@ export function describeCall(
 				asStr(a.query) ||
 				asStr(action.query) ||
 				(Array.isArray(action.queries) ? asStr(action.queries[0]) : "");
-			return line(
-				"Searched the web for",
-				"Searching the web for",
-				t(q, "query"),
-			);
+			return l("Searched the web for|Searching the web for", t(q, "query"));
 		}
 		case "fetch":
-			return line("Fetched", "Fetching", t(asStr(a.url), "url"));
+			return l("Fetched|Fetching", t(asStr(a.url), "url"));
 		case "todo": {
 			const list = todos(input);
 			if (list?.length)
 				facts.push(
 					`${list.filter((x) => x.status === "done").length} of ${list.length} done`,
 				);
-			const op = asStr(a.op);
-			const task = asStr(a.task);
-			const TODO_OPS: Record<string, [string, string]> = {
-				done: ["Checked off", "Checking off"],
-				start: ["Started", "Starting"],
-				drop: ["Dropped", "Dropping"],
-				rm: ["Removed", "Removing"],
-			};
-			if (task && TODO_OPS[op]) return line(...TODO_OPS[op]!, t(task, "text"));
+			const op = asStr(a.op),
+				task = asStr(a.task);
+			if (task && TODO_OPS[op])
+				return l(`${TODO_OPS[op]![0]}|${TODO_OPS[op]![1]}`, t(task, "text"));
 			const readOp = lower === "todoread" || op === "list" || op === "get";
-			return line(
-				readOp ? "Checked the plan" : "Updated the plan",
-				readOp ? "Checking the plan" : "Updating the plan",
+			return l(
+				readOp
+					? "Checked the plan|Checking the plan"
+					: "Updated the plan|Updating the plan",
 				op && !list ? t(op, "name") : undefined,
 			);
 		}
 		case "plan":
-			return line(
-				lower === "enterplanmode" ? "Started planning" : "Proposed a plan",
-				lower === "enterplanmode" ? "Starting to plan" : "Proposing a plan",
+			return l(
+				lower === "enterplanmode"
+					? "Started planning|Starting to plan"
+					: "Proposed a plan|Proposing a plan",
 			);
 		case "question": {
 			const qs = questions(input);
 			if (qs.length > 1) facts.push(`${qs.length} questions`);
-			return line(
-				"Asked you",
-				"Asking you",
+			return l(
+				"Asked you|Asking you",
 				t(qs[0]?.question || asStr(a.i), "text"),
 			);
 		}
@@ -634,9 +613,8 @@ export function describeCall(
 			if (tasks && tasks.length > 1) facts.push(`${tasks.length} tasks`);
 			const first = tasks ? rec(tasks[0]) : {};
 			const agentType = pick(a, "subagent_type", "agent_type");
-			return line(
-				"Ran subagent",
-				"Running subagent",
+			return l(
+				"Ran subagent|Running subagent",
 				t(
 					pick(a, "description", "task_name", "name", "i") ||
 						asStr(first.name) ||
@@ -648,45 +626,40 @@ export function describeCall(
 			);
 		}
 		case "message":
-			return line(
-				"Messaged",
-				"Messaging",
+			return l(
+				"Messaged|Messaging",
 				t(pick(a, "to", "recipient", "target", "id"), "name"),
 			);
 		case "wait": {
 			const ids = Array.isArray(a.ids) ? a.ids.map(String) : [];
 			return ids.length
-				? line("Waited for", "Waiting for", t(ids.join(", "), "name"))
-				: line("Waited", "Waiting", t(asStr(a.i), "text"));
+				? l("Waited for|Waiting for", t(ids.join(", "), "name"))
+				: l("Waited|Waiting", t(asStr(a.i), "text"));
 		}
 		case "skill":
-			return line(
-				"Loaded skill",
-				"Loading skill",
+			return l(
+				"Loaded skill|Loading skill",
 				t(pick(a, "skill", "name"), "name"),
 			);
 		case "tools":
-			return line(
-				"Loaded tools",
-				"Loading tools",
+			return l(
+				"Loaded tools|Loading tools",
 				t(asStr(a.query).replace(/^select:/, ""), "query"),
 			);
 		case "mcp": {
 			const arg = firstString(a);
-			return line(
-				"Called",
-				"Calling",
+			return l(
+				"Called|Calling",
 				{ text: mcpLabel(mcpName(name)!), as: "name" },
 				arg ? [oneLine(arg, 60)] : [],
 			);
 		}
 		case "advisor":
-			return line("Asked the advisor", "Asking the advisor");
-		default: {
+			return l("Asked the advisor|Asking the advisor");
+		default:
 			if (lower === "run_workflow")
-				return line(
-					"Ran workflow",
-					"Running workflow",
+				return l(
+					"Ran workflow|Running workflow",
 					t(asStr(a.description), "text") ?? t(path, "path"),
 				);
 			return {
@@ -695,7 +668,6 @@ export function describeCall(
 				target: t(path || oneLine(firstString(a), 80), path ? "path" : "text"),
 				facts,
 			};
-		}
 	}
 }
 

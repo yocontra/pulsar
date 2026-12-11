@@ -35,9 +35,9 @@ export function jsonLines(chunk: string): Record<string, unknown>[] {
 		const trimmed = line.trim();
 		if (!trimmed.startsWith("{")) continue;
 		try {
-			const value = JSON.parse(trimmed) as unknown;
-			if (value && typeof value === "object" && !Array.isArray(value))
-				out.push(value as Record<string, unknown>);
+			const v = JSON.parse(trimmed) as unknown;
+			if (v && typeof v === "object" && !Array.isArray(v))
+				out.push(v as Record<string, unknown>);
 		} catch {}
 	}
 	return out;
@@ -46,11 +46,8 @@ export function jsonLines(chunk: string): Record<string, unknown>[] {
 export function toMs(value: unknown, fallback = 0): number {
 	if (typeof value === "number" && Number.isFinite(value))
 		return value < 1e11 ? Math.round(value * 1000) : value;
-	if (typeof value === "string") {
-		const t = Date.parse(value);
-		if (!Number.isNaN(t)) return t;
-	}
-	return fallback;
+	const t = typeof value === "string" ? Date.parse(value) : NaN;
+	return Number.isNaN(t) ? fallback : t;
 }
 
 export function contentText(content: unknown): string {
@@ -69,19 +66,18 @@ export function contentText(content: unknown): string {
 	return parts.join("\n");
 }
 
-function capOutput(text: string): { text: string; truncated: boolean } {
-	if (text.length <= TOOL_OUTPUT_CAP) return { text, truncated: false };
-	return { text: text.slice(0, TOOL_OUTPUT_CAP), truncated: true };
-}
+const capOutput = (text: string) =>
+	text.length <= TOOL_OUTPUT_CAP
+		? { text, truncated: false }
+		: { text: text.slice(0, TOOL_OUTPUT_CAP), truncated: true };
 
-export function stripTags(text: string): string {
-	return text.replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?>/gi, "");
-}
+export const stripTags = (text: string) =>
+	text.replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?>/gi, "");
 
-export function pushEvent(
+export const pushEvent = (
 	base: { id: string; ts: number; sidechain?: string },
 	p: ParsedPush,
-): TranscriptEvent {
+): TranscriptEvent => {
 	const op = p.sender === "operator";
 	return {
 		...base,
@@ -96,31 +92,29 @@ export function pushEvent(
 			...(p.attempt && { attempt: p.attempt }),
 		},
 	};
-}
+};
 
-export function backgroundJob(
+export const backgroundJob = (
 	base: Pick<TranscriptEvent, "id" | "ts">,
 	summary: string,
 	status: string,
 	body: string,
-): TranscriptEvent {
-	return {
-		...base,
-		role: "system",
-		kind: "system",
-		subtype: "task",
-		notice: { type: "background_job", summary, status },
-		text:
-			body.length > NOTICE_TEXT_CAP
-				? `${body.slice(0, NOTICE_TEXT_CAP)}\n…`
-				: body,
-	};
-}
+): TranscriptEvent => ({
+	...base,
+	role: "system",
+	kind: "system",
+	subtype: "task",
+	notice: { type: "background_job", summary, status },
+	text:
+		body.length > NOTICE_TEXT_CAP
+			? `${body.slice(0, NOTICE_TEXT_CAP)}\n…`
+			: body,
+});
 
-function oneLine(text: string, max = 80): string {
+const oneLine = (text: string, max = 80) => {
 	const flat = text.replace(/\s+/g, " ").trim();
 	return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
-}
+};
 
 const SHELL = new Set(["bash", "shell", "exec_command", "local_shell"]);
 
@@ -388,6 +382,11 @@ export function resultEvents(
 				detail,
 			)
 		: undefined;
+	const shared = {
+		...(isError !== undefined && { isError }),
+		...(summary && { summary }),
+		...(detail && { detail }),
+	};
 	const result: TranscriptEvent = {
 		...base,
 		role: "tool",
@@ -396,24 +395,18 @@ export function resultEvents(
 		tool: {
 			name,
 			callId,
-			...(isError !== undefined ? { isError } : {}),
-			...(summary ? { summary } : {}),
-			...(capped.truncated ? { truncated: true } : {}),
-			...(detail ? { detail } : {}),
+			...shared,
+			...(capped.truncated && { truncated: true }),
 		},
 	};
 	if (!pending?.event.tool) return [result];
-	const call: TranscriptEvent = {
-		...pending.event,
-		tool: {
-			...pending.event.tool,
-			...(summary ? { summary } : {}),
-			...(isError !== undefined ? { isError } : {}),
-			...(detail ? { detail } : {}),
-			done: true,
+	return [
+		{
+			...pending.event,
+			tool: { ...pending.event.tool, ...shared, done: true },
 		},
-	};
-	return [call, result];
+		result,
+	];
 }
 
 function imageType(value: unknown): ImageType | null {

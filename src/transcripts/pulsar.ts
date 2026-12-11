@@ -60,6 +60,14 @@ export interface Recipient {
 	selector?: string;
 }
 
+const RECIPIENT_KEY_TEXT: Record<string, (v: string) => string> = {
+	project: (v) => `on ${v}`,
+	machine: (v) => `on ${v}`,
+	branch: (v) => `on branch ${v}`,
+	status: (v) => (v === "idle" ? "who is idle" : `who is ${v}`),
+	model: (v) => `running ${v}`,
+};
+
 export function recipients(to: string): Recipient[] {
 	const raw = to.trim();
 	if (!raw) return [];
@@ -83,12 +91,7 @@ export function recipients(to: string): Recipient[] {
 		const [k = "", v = ""] = term.split("=");
 		const key = k.toLowerCase();
 		if (key === "harness") who = `every ${v} agent`;
-		else if (key === "project" || key === "machine") parts.push(`on ${v}`);
-		else if (key === "branch") parts.push(`on branch ${v}`);
-		else if (key === "status")
-			parts.push(v === "idle" ? "who is idle" : `who is ${v}`);
-		else if (key === "model") parts.push(`running ${v}`);
-		else parts.push(`tagged ${k}:${v}`);
+		else parts.push(RECIPIENT_KEY_TEXT[key]?.(v) ?? `tagged ${k}:${v}`);
 	}
 	return [{ label: [who, ...parts].join(" "), selector: t }];
 }
@@ -177,31 +180,27 @@ export function parseMessages(text: string): PulsarMessage[] {
 			);
 		if (head) {
 			const rest = head[5] ?? "";
+			const prio = / · (urgent|fyi)\b/.exec(rest)?.[1];
+			const replyTo = / · reply to (\S+)/.exec(rest)?.[1];
 			cur = {
 				id: head[1]!,
 				from: {
 					name: head[2]!.replace(/^agent:/, ""),
-					...(head[3] ? { harness: head[3] } : {}),
+					...(head[3] && { harness: head[3] }),
 				},
 				body: "",
 				ago: head[4]!,
-				...(/ · (urgent|fyi)\b/.exec(rest)
-					? { priority: / · (urgent|fyi)\b/.exec(rest)![1] }
-					: {}),
-				...(rest.includes("wants a reply") ? { wantsReply: true } : {}),
-				...(/ · reply to (\S+)/.exec(rest)
-					? { replyTo: / · reply to (\S+)/.exec(rest)![1] }
-					: {}),
+				...(prio && { priority: prio }),
+				...(rest.includes("wants a reply") && { wantsReply: true }),
+				...(replyTo && { replyTo }),
 			};
 			out.push(cur);
 			continue;
 		}
 		if (!cur) continue;
-		if (line.startsWith("  ")) {
+		if (line.startsWith("  "))
 			cur.body = cur.body ? `${cur.body}\n${line.slice(2)}` : line.slice(2);
-		} else {
-			cur = null;
-		}
+		else cur = null;
 	}
 	return out;
 }
@@ -227,8 +226,8 @@ export function parseAgents(text: string): {
 			cur = {
 				name: list[1]!,
 				harness: list[2]!,
-				...(status ? { status } : {}),
-				...(id ? { id } : {}),
+				...(status && { status }),
+				...(id && { id }),
 			};
 			agents.push(cur);
 			continue;
@@ -236,14 +235,8 @@ export function parseAgents(text: string): {
 		const who = /^- (.+?) \(([^)\s]+)\)(?: \S+)? \[([^\]]+)\]$/.exec(line);
 		if (who) {
 			const id = who[2]!;
-			cur = {
-				name: who[1]!,
-				id,
-				status: who[3]!,
-				...(/^([a-z]+):/.test(id)
-					? { harness: /^([a-z]+):/.exec(id)![1] }
-					: {}),
-			};
+			const harness = /^([a-z]+):/.exec(id)?.[1];
+			cur = { name: who[1]!, id, status: who[3]!, ...(harness && { harness }) };
 			agents.push(cur);
 			continue;
 		}
@@ -280,11 +273,11 @@ export function parseIdentity(text: string): {
 	const harness = field("harness");
 	const activity = field("activity");
 	return {
-		...(me ? { name: me[1]!, id: me[2]! } : {}),
-		...(harness ? { harness } : {}),
-		...(activity ? { activity } : {}),
+		...(me && { name: me[1]!, id: me[2]! }),
+		...(harness && { harness }),
+		...(activity && { activity }),
 		tags: tags ? tags.split(/,\s*/).filter(Boolean) : [],
-		...(unread !== undefined ? { unread: Number(unread) } : {}),
+		...(unread !== undefined && { unread: Number(unread) }),
 	};
 }
 
@@ -314,7 +307,7 @@ export function parseSend(text: string): SendOutcome {
 			reply: {
 				from: reply[1]!,
 				body: reply[2]!,
-				...(reply[3] ? { id: reply[3] } : {}),
+				...(reply[3] && { id: reply[3] }),
 			},
 		};
 	const none =
@@ -388,16 +381,16 @@ export function parseWait(text: string): WaitOutcome {
 	return { event: t.split("\n")[0] };
 }
 
-function spanText(ms: number): string {
+function spanText(ms: number) {
 	const s = Math.max(0, Math.round(ms / 1000));
-	if (s < 60) return `${s} s`;
-	if (s < 3600) return `${Math.round(s / 60)} min`;
-	return `${Math.round(s / 360) / 10} h`;
+	return s < 60
+		? `${s} s`
+		: s < 3600
+			? `${Math.round(s / 60)} min`
+			: `${Math.round(s / 360) / 10} h`;
 }
 
-export function answeredId(input: unknown): string {
-	return str(rec(input).message_id);
-}
+export const answeredId = (input: unknown) => str(rec(input).message_id);
 
 export type RespondState = "reply" | "working" | "done" | "declined";
 
@@ -428,17 +421,12 @@ const SENT_TEXT_FIELD: Partial<Record<PulsarTool, string>> = {
 	nack: "reason",
 };
 
-export function sentText(tool: PulsarTool, input: unknown): string {
+export function sentText(tool: PulsarTool, input: unknown) {
 	const key = SENT_TEXT_FIELD[tool];
 	return key ? str(rec(input)[key]) : "";
 }
 
-export function identityChange(input: unknown): {
-	activity?: string;
-	tagsAdd: string[];
-	tagsRemove: string[];
-	other: string[];
-} {
+export function identityChange(input: unknown) {
 	const a = rec(input);
 	const activity =
 		typeof a.activity === "string"
@@ -450,7 +438,7 @@ export function identityChange(input: unknown): {
 		(k) => typeof a[k] === "string" && (a[k] as string) !== "",
 	);
 	return {
-		...(activity !== undefined ? { activity } : {}),
+		...(activity !== undefined && { activity }),
 		tagsAdd: strings(a.tags_add),
 		tagsRemove: strings(a.tags_remove),
 		other,
@@ -489,16 +477,17 @@ export function describePulsar(
 	const ran = o.done && !o.isError && !!out.trim();
 	const error =
 		o.done && o.isError && out.trim() ? errorMessage(out) : undefined;
-	const base = {
-		tool,
-		chips: [] as LineChip[],
-		facts: [] as string[],
-		...(error ? { error } : {}),
-	};
 	const res = (
 		verb: string,
 		extra: Partial<Omit<PulsarLine, "tool" | "error" | "verb">> = {},
-	): PulsarLine => ({ ...base, verb, ...extra });
+	): PulsarLine => ({
+		tool,
+		chips: [],
+		facts: [],
+		...(error && { error }),
+		verb,
+		...extra,
+	});
 	switch (tool) {
 		case "send":
 		case "ask": {

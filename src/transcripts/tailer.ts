@@ -28,15 +28,17 @@ export interface ResolvedTranscript {
 	turnFailed?: (tail: string) => boolean;
 }
 
+const err = (e: unknown) => (e as Error).message;
+
 const selectSource = (
-	current: ResolvedTranscript | null | undefined,
+	cur: ResolvedTranscript | null | undefined,
 	next: ResolvedTranscript | null,
 ): ResolvedTranscript | null =>
-	current?.source.kind === "file" &&
+	cur?.source.kind === "file" &&
 	next?.source.kind === "file" &&
 	next.source.guess &&
-	next.source.path !== current.source.path
-		? current
+	next.source.path !== cur.source.path
+		? cur
 		: next;
 
 export type TranscriptResolver = (
@@ -80,14 +82,10 @@ const NEWLINE = 0x0a;
 export const MAX_READ = 4 * 1024 * 1024;
 export const MAX_LIVE_LINE = 64 * 1024 * 1024;
 
-async function readRange(
-	path: string,
-	start: number,
-	end: number,
-): Promise<Buffer> {
+async function readRange(path: string, start: number, end: number) {
 	const len = Math.max(0, end - start);
 	const buf = Buffer.alloc(len);
-	if (len === 0) return buf;
+	if (!len) return buf;
 	const fh = await open(path, "r");
 	try {
 		let done = 0;
@@ -115,10 +113,7 @@ const evictOldest = <K, V>(map: Map<K, V>, limit: number) => {
 const isValidSource = async (r: ResolvedTranscript) =>
 	r.source.kind !== "file" || !r.source.validate || (await r.source.validate());
 
-async function contentStart(
-	path: string,
-	headerLine: boolean | undefined,
-): Promise<number | null> {
+async function contentStart(path: string, headerLine?: boolean) {
 	if (!headerLine) return 0;
 	const st = await statOrNull(path);
 	if (!st) return null;
@@ -132,11 +127,7 @@ async function contentStart(
 	return null;
 }
 
-async function lastLineEnd(
-	path: string,
-	floor: number,
-	end: number,
-): Promise<number> {
+async function lastLineEnd(path: string, floor: number, end: number) {
 	for (let hi = end, w = 4096; hi > floor; w = Math.min(w * 2, MAX_READ)) {
 		const lo = Math.max(floor, hi - w);
 		const nl = (await readRange(path, lo, hi)).lastIndexOf(NEWLINE);
@@ -146,11 +137,7 @@ async function lastLineEnd(
 	return floor;
 }
 
-interface Line {
-	offset: number;
-	length: number;
-	text: string;
-}
+type Line = { offset: number; length: number; text: string };
 
 function lines(buf: Buffer, base: number): Line[] {
 	const out: Line[] = [];
@@ -181,12 +168,12 @@ export function dedupe(events: TranscriptEvent[]): TranscriptEvent[] {
 	return out;
 }
 
-interface ImageLocation {
+type ImageLocation = {
 	path: string;
 	ino: number;
 	offset: number;
 	length: number;
-}
+};
 
 class ImageIndex {
 	private readonly map = new Map<string, ImageLocation>();
@@ -266,6 +253,13 @@ async function blobFile(
 	return null;
 }
 
+const fail = (
+	reason: "not_found" | "too_large" | "unsupported",
+): ImageResult => ({
+	ok: false,
+	reason,
+});
+
 async function decodeImage(
 	value: unknown,
 	source: ImageSource,
@@ -273,63 +267,56 @@ async function decodeImage(
 ): Promise<ImageResult> {
 	if (source.encoding === "acp-media") {
 		const data = await readAcpMedia(transcript, value);
-		if (!data) return { ok: false, reason: "not_found" };
-		const mediaType =
+		if (!data) return fail("not_found");
+		const mt =
 			source.mediaType === "application/pdf" && isAcpPdf(data)
 				? "application/pdf"
 				: sniffImage(data);
-		return mediaType && mediaType === source.mediaType
-			? { ok: true, mediaType, data }
-			: { ok: false, reason: "unsupported" };
+		return mt && mt === source.mediaType
+			? { ok: true, mediaType: mt, data }
+			: fail("unsupported");
 	}
-	if (typeof value !== "string") return { ok: false, reason: "not_found" };
+	if (typeof value !== "string") return fail("not_found");
 	if (source.mediaType === "application/pdf") {
-		if (source.encoding !== "base64")
-			return { ok: false, reason: "unsupported" };
-		if (base64Bytes(value) > DOCUMENT_MAX_BYTES)
-			return { ok: false, reason: "too_large" };
+		if (source.encoding !== "base64") return fail("unsupported");
+		if (base64Bytes(value) > DOCUMENT_MAX_BYTES) return fail("too_large");
 		const pdf = Buffer.from(value, "base64");
 		return pdf.subarray(0, 5).toString("latin1") === "%PDF-"
 			? { ok: true, mediaType: "application/pdf", data: pdf }
-			: { ok: false, reason: "unsupported" };
+			: fail("unsupported");
 	}
 	let data: Buffer;
 	if (source.encoding === "blob") {
 		const hash = blobHash(value);
 		const file = hash ? await blobFile(transcript, hash) : null;
 		const st = file ? await statOrNull(file) : null;
-		if (!file || !st) return { ok: false, reason: "not_found" };
-		if (st.size > IMAGE_MAX_BYTES) return { ok: false, reason: "too_large" };
+		if (!file || !st) return fail("not_found");
+		if (st.size > IMAGE_MAX_BYTES) return fail("too_large");
 		data = await readRange(file, 0, st.size);
 	} else {
 		let start = 0;
 		if (source.encoding === "data-url") {
 			const parsed = dataUrl(value);
-			if (!parsed) return { ok: false, reason: "unsupported" };
+			if (!parsed) return fail("unsupported");
 			start = parsed.start;
 		}
-		if (base64Bytes(value, start) > IMAGE_MAX_BYTES)
-			return { ok: false, reason: "too_large" };
+		if (base64Bytes(value, start) > IMAGE_MAX_BYTES) return fail("too_large");
 		data = Buffer.from(start ? value.slice(start) : value, "base64");
 	}
-	if (data.length > IMAGE_MAX_BYTES) return { ok: false, reason: "too_large" };
-	const mediaType = sniffImage(data);
-	return mediaType
-		? { ok: true, mediaType, data }
-		: { ok: false, reason: "unsupported" };
+	if (data.length > IMAGE_MAX_BYTES) return fail("too_large");
+	const mt = sniffImage(data);
+	return mt ? { ok: true, mediaType: mt, data } : fail("unsupported");
 }
 
 let gapSeq = 0;
 
-export function gapEvent(): TranscriptEvent {
-	return {
-		id: `gap:${Date.now().toString(36)}:${++gapSeq}`,
-		ts: Date.now(),
-		role: "system",
-		kind: "system",
-		text: "gap",
-	};
-}
+export const gapEvent = (): TranscriptEvent => ({
+	id: `gap:${Date.now().toString(36)}:${++gapSeq}`,
+	ts: Date.now(),
+	role: "system",
+	kind: "system",
+	text: "gap",
+});
 
 class Subscriber {
 	private queue: TranscriptEvent[] = [];
@@ -366,7 +353,7 @@ class Subscriber {
 		try {
 			result = this.fn(batch);
 		} catch (e) {
-			debugLog(`transcript listener threw: ${(e as Error).message}`);
+			debugLog(`transcript listener threw: ${err(e)}`);
 		}
 		if (result && typeof (result as Promise<unknown>).then === "function") {
 			this.busy = true;
@@ -385,7 +372,7 @@ class Watcher {
 	private timer: NodeJS.Timeout | null = null;
 	private fsWatch: FSWatcher | null = null;
 	private resolved: ResolvedTranscript | null = null;
-	get source(): ResolvedTranscript | null {
+	get source() {
 		return this.resolved;
 	}
 	private path: string | null = null;
@@ -393,7 +380,7 @@ class Watcher {
 	private start = 0;
 	private offset = 0;
 	private skipping = false;
-	private state: ParseState = newParseState();
+	private state = newParseState();
 	private seen = new Map<string, string>();
 	private closed = false;
 	private attached = false;
@@ -417,13 +404,17 @@ class Watcher {
 		this.onEmit = onEmit;
 		this.ready = this.tick().then(() => {
 			if (this.closed) return;
+			const src = this.resolved?.source;
 			const ms =
-				this.resolved?.source.kind === "poll"
-					? (this.resolved.source.intervalMs ?? this.opts.pollMs)
-					: this.opts.pollMs;
+				src?.kind === "poll" ? (src.intervalMs ?? opts.pollMs) : opts.pollMs;
 			this.timer = setInterval(() => void this.tick(), ms);
 			this.timer.unref?.();
 		});
+	}
+
+	private stopWatch() {
+		this.fsWatch?.close();
+		this.fsWatch = null;
 	}
 
 	private async bindFile(
@@ -464,9 +455,7 @@ class Watcher {
 			const raw = await this.opts.resolve(this.agentId);
 			next = followOnly ? selectSource(this.resolved, raw) : raw;
 		} catch (e) {
-			debugLog(
-				`transcript resolve ${this.agentId} failed: ${(e as Error).message}`,
-			);
+			debugLog(`transcript resolve ${this.agentId} failed: ${err(e)}`);
 		}
 		if (this.closed) return;
 		if (followOnly) {
@@ -479,8 +468,8 @@ class Watcher {
 			return;
 		}
 		this.resolved = next;
-		if (!next || next.source.kind === "poll") return;
-		await this.bindFile(next, fromEnd, false);
+		if (next && next.source.kind !== "poll")
+			await this.bindFile(next, fromEnd, false);
 	}
 
 	private async prime(resolved: ResolvedTranscript) {
@@ -499,14 +488,13 @@ class Watcher {
 			if (text && (await isValidSource(resolved)))
 				resolved.parse(text, this.state);
 		} catch (e) {
-			debugLog(`transcript prime ${path}: ${(e as Error).message}`);
+			debugLog(`transcript prime ${path}: ${err(e)}`);
 		}
 		this.state.images.clear();
 	}
 
 	private watchFile() {
-		this.fsWatch?.close();
-		this.fsWatch = null;
+		this.stopWatch();
 		if (this.closed || !this.path) return;
 		try {
 			const w = watch(this.path, { persistent: false }, () => void this.tick());
@@ -561,7 +549,7 @@ class Watcher {
 					await this.syncSource(true, true);
 			}
 		} catch (e) {
-			debugLog(`transcript tick ${this.agentId}: ${(e as Error).message}`);
+			debugLog(`transcript tick ${this.agentId}: ${err(e)}`);
 		}
 	}
 
@@ -570,8 +558,7 @@ class Watcher {
 		const st = await statOrNull(path);
 		if (!st) {
 			this.resolved = null;
-			this.fsWatch?.close();
-			this.fsWatch = null;
+			this.stopWatch();
 			return;
 		}
 		if (!(await isValidSource(resolved))) return;
@@ -619,8 +606,7 @@ class Watcher {
 				return this.offset < st.size;
 			}
 		}
-		if (nl < 0) return;
-		if (!(await isValidSource(resolved)) || this.closed) return;
+		if (nl < 0 || !(await isValidSource(resolved)) || this.closed) return;
 		const complete = buf.subarray(0, nl + 1);
 		const base = this.offset;
 		this.offset += complete.length;
@@ -653,7 +639,7 @@ class Watcher {
 			evictOldest(this.seen, 5000);
 			if (!prime && !this.closed) this.emit(fresh);
 		} catch (e) {
-			debugLog(`transcript poll ${this.agentId}: ${(e as Error).message}`);
+			debugLog(`transcript poll ${this.agentId}: ${err(e)}`);
 		}
 	}
 
@@ -661,8 +647,7 @@ class Watcher {
 		this.closed = true;
 		if (this.timer) clearInterval(this.timer);
 		this.timer = null;
-		this.fsWatch?.close();
-		this.fsWatch = null;
+		this.stopWatch();
 		for (const sub of this.subs) sub.closed = true;
 		this.subs.clear();
 	}
@@ -679,11 +664,11 @@ export class TranscriptTailer {
 		this.images = new ImageIndex(this.opts);
 	}
 
-	get watching(): number {
+	get watching() {
 		return this.watchers.size;
 	}
 
-	subscribers(agentId: string): number {
+	subscribers(agentId: string) {
 		return this.watchers.get(agentId)?.subs.size ?? 0;
 	}
 
@@ -718,7 +703,7 @@ export class TranscriptTailer {
 	}
 
 	async image(agentId: string, imageId: string): Promise<ImageResult> {
-		const missing: ImageResult = { ok: false, reason: "not_found" };
+		const missing = fail("not_found");
 		const resolved = await this.resolve(agentId);
 		if (resolved?.source.kind === "poll")
 			return (await resolved.source.image?.(imageId)) ?? missing;
@@ -732,7 +717,7 @@ export class TranscriptTailer {
 		const st = await statOrNull(at.path);
 		if (!st || st.ino !== at.ino || st.size < at.offset + at.length)
 			return missing;
-		if (at.length > IMAGE_LINE_MAX) return { ok: false, reason: "too_large" };
+		if (at.length > IMAGE_LINE_MAX) return fail("too_large");
 		const text = (
 			await readRange(at.path, at.offset, at.offset + at.length)
 		).toString("utf8");
@@ -757,10 +742,11 @@ export class TranscriptTailer {
 		headerLine: boolean | undefined,
 		cursor: string | null | undefined,
 	): Promise<TranscriptPage> {
-		if (!(await isValidSource(resolved))) return { events: [], cursor: null };
+		const empty: TranscriptPage = { events: [], cursor: null };
+		if (!(await isValidSource(resolved))) return empty;
 		const st = await statOrNull(path);
 		const start = st ? await contentStart(path, headerLine) : null;
-		if (!st || start === null) return { events: [], cursor: null };
+		if (!st || start === null) return empty;
 		let end: number;
 		if (!cursor) end = await lastLineEnd(path, start, st.size);
 		else {
@@ -785,7 +771,7 @@ export class TranscriptTailer {
 			});
 			const file = { path, ino: st.ino };
 			const bytes = await readRange(path, from, end);
-			if (!(await isValidSource(resolved))) return { events: [], cursor: null };
+			if (!(await isValidSource(resolved))) return empty;
 			const parsed = lines(bytes, from).map((line) => {
 				const events = safeParse(resolved.parse, line.text, state);
 				this.images.add(agentId, file, line, state, events);
@@ -817,7 +803,7 @@ export class TranscriptTailer {
 				try {
 					this.tap?.(id, events);
 				} catch (e) {
-					debugLog(`transcript tap ${id}: ${(e as Error).message}`);
+					debugLog(`transcript tap ${id}: ${err(e)}`);
 				}
 			});
 			this.watchers.set(agentId, watcher);
@@ -836,14 +822,14 @@ export class TranscriptTailer {
 		};
 	}
 
-	async poke(agentId?: string): Promise<void> {
+	async poke(agentId?: string) {
 		const ticks: Promise<void>[] = [];
 		for (const [id, w] of this.watchers)
 			if (!agentId || id === agentId) ticks.push(w.ready.then(() => w.tick()));
 		await Promise.all(ticks);
 	}
 
-	async ready(agentId: string): Promise<void> {
+	async ready(agentId: string) {
 		await this.watchers.get(agentId)?.ready;
 	}
 
@@ -861,7 +847,7 @@ function safeParse(
 	try {
 		return parse(text, state);
 	} catch (e) {
-		debugLog(`transcript parse failed: ${(e as Error).message}`);
+		debugLog(`transcript parse failed: ${err(e)}`);
 		return [];
 	}
 }
