@@ -101,6 +101,7 @@ import {
 	mockModes,
 	mockRun,
 	mockSetMode,
+	mockSetYolo,
 	ranCommands,
 } from "./controls.ts";
 import {
@@ -2488,6 +2489,23 @@ async function route(
 			return json(
 				seg[2] === "mode" ? mockSetMode(a!, value) : mockRun(a!, value),
 			);
+		}
+		if (POST && seg[2] === "yolo") {
+			const body = await jsonBody(req);
+			if (!body || typeof body !== "object" || Array.isArray(body))
+				throw badRequest("the body must be an object");
+			const { enabled, assertion } = body as Record<string, unknown>;
+			if (typeof enabled !== "boolean")
+				throw badRequest("enabled must be a boolean");
+			if (enabled)
+				await requireActing(
+					req,
+					"agents.yolo",
+					{ agent: raw },
+					{ enabled },
+					assertion,
+				);
+			return json(mockSetYolo(a!, enabled));
 		}
 	}
 	if (GET && seg[0] === "agents" && seg[2] === "issue" && seg.length === 3) {

@@ -1212,6 +1212,10 @@ export class PulsarService {
 			store: this.store,
 			hasAntigravityHook: (agent) => this.registry.hasNativeHook(agent),
 			checkGuardrail: (cmd) => this.guardrails.evaluate(cmd),
+			yolo: {
+				get: (id) => this.approvals.isYolo(id),
+				set: (id, enabled, actor) => this.approvals.setYolo(id, enabled, actor),
+			},
 			invokeSkill: (agent, prompt, user) =>
 				this.app.invokeSkill(agent, prompt, user),
 			lookup: localAgent,
@@ -3398,6 +3402,46 @@ export class PulsarService {
 						`stop requires an agent:<name-or-id> address, got "${rawAgent}".`,
 					);
 				return await this.stopAgent(caller.principal, addr.target);
+			}
+			case "agent.yolo": {
+				if (caller.principal.kind === "agent")
+					throw new RpcError(
+						"forbidden",
+						"agents cannot toggle YOLO auto-approve",
+					);
+				const rawAgent = String(p.agent ?? "");
+				const addr = parseAddress(rawAgent);
+				if (addr.kind !== "agent")
+					throw new RpcError(
+						"bad_request",
+						`agent.yolo requires an agent:<name-or-id> address, got "${rawAgent}".`,
+					);
+				let id = addr.target;
+				const address = splitAddress(id);
+				if (address?.machineId === this.machineId) id = address.localId;
+				if (!this.registry.find(id)) {
+					const named = this.registry.live().filter((a) => a.name === id);
+					if (named.length > 1)
+						throw new RpcError(
+							"ambiguous",
+							`${named.length} agents are named ${id}; use the id`,
+						);
+					if (named[0]) id = named[0].id;
+				}
+				const enabled = p.enabled;
+				if (enabled === undefined) {
+					const target = this.registry.get(id);
+					if (!target || target.status === "gone")
+						throw new RpcError("not_found", `no agent ${id}`);
+					return {
+						agentId: target.id,
+						yolo: this.approvals.isYolo(target.id),
+						approvedPending: 0,
+					};
+				}
+				if (typeof enabled !== "boolean")
+					throw new RpcError("bad_request", "enabled must be a boolean");
+				return this.approvals.setYolo(id, enabled, caller.principal);
 			}
 			case "lookup":
 				return await this.askPool(

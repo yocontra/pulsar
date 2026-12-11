@@ -812,9 +812,12 @@ export class Registry {
 				pub.capabilities.skills = exact && (inbox || wake);
 			}
 		}
-		return this.needsYou(agent.id)
-			? { ...pub, tags: [...pub.tags, NEEDS_YOU_TAG] }
-			: pub;
+		return {
+			...(this.needsYou(agent.id)
+				? { ...pub, tags: [...pub.tags, NEEDS_YOU_TAG] }
+				: pub),
+			...(agent.meta.yolo === "1" ? { yolo: true } : {}),
+		};
 	}
 
 	all(): Agent[] {

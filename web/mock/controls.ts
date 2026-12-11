@@ -12,13 +12,15 @@ import type {
 	CommandCatalog,
 	CommandEntry,
 	ControlResult,
+	YoloResult,
 } from "../../src/http/wire.ts";
 import { MODES, parseCommand } from "../../src/service/controls.ts";
 
 /** What the mock needs of an agent. */
-type AgentRow = { id: string; harness: string };
+type AgentRow = { id: string; harness: string; yolo?: boolean };
 
 const modeOf = new Map<string, string>();
+const yoloOf = new Map<string, boolean>();
 export const ranCommands: Array<{ agent: string; line: string }> = [];
 
 /** Agents of these harnesses run "outside tmux" in the mock: nothing can run. */
@@ -56,6 +58,8 @@ const defaultMode = (harness: string) => MODES[harness]?.[0]?.id ?? null;
 
 export function mockModes(a: AgentRow): AgentModes {
 	const modes = MODES[a.harness] ?? [];
+	const yolo = yoloOf.get(a.id) ?? Boolean(a.yolo);
+	const canYolo = !NOT_IN_TMUX.has(a.harness);
 	if (!modes.length)
 		return {
 			agentId: a.id,
@@ -64,6 +68,8 @@ export function mockModes(a: AgentRow): AgentModes {
 			live: false,
 			canSwitch: false,
 			reason: "This harness has no modes Pulsar can switch.",
+			...(yolo ? { yolo: true } : {}),
+			...(canYolo ? { canYolo: true } : {}),
 		};
 	return {
 		agentId: a.id,
@@ -74,7 +80,15 @@ export function mockModes(a: AgentRow): AgentModes {
 		...(a.harness === "opencode"
 			? { note: "Switching may not update the terminal view." }
 			: {}),
+		...(yolo ? { yolo: true } : {}),
+		...(canYolo ? { canYolo: true } : {}),
 	};
+}
+
+export function mockSetYolo(a: AgentRow, enabled: boolean): YoloResult {
+	yoloOf.set(a.id, enabled);
+	a.yolo = enabled;
+	return { agentId: a.id, yolo: enabled, approvedPending: 0 };
 }
 
 export function mockCommands(a: AgentRow): CommandCatalog {
