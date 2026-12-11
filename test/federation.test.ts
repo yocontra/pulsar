@@ -501,6 +501,10 @@ describe("forwarded user actions & trust/gossip", () => {
 				),
 			3000,
 		);
+		// The remote agent snapshot can arrive before the home node starts its live tail.
+		const tailer = c.service.transcripts.tailer;
+		await until(() => tailer.subscribers(logged.id) > 0, 8000);
+		await tailer.ready(logged.id);
 		appendFileSync(
 			c.files.get("fed-log-1")!,
 			jsonl(

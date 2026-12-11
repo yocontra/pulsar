@@ -18,7 +18,7 @@ import { agentRecord } from "./subagent-fixtures.ts";
 
 test("OMP hashline results, paged history & recordedEdits", () =>
 	withTempDir("pulsar-omp-hashline-", async (rawDir) => {
-		const dir = realpathSync(rawDir);
+		const dir = realpathSync.native(rawDir);
 		g(dir, "init", "-q");
 		const call = JSON.stringify({
 			type: "message",
@@ -133,7 +133,7 @@ test("OMP hashline results, paged history & recordedEdits", () =>
 
 test("structured ACP edit reaches recorded child & historical changes", () =>
 	withTempDir("pulsar-acp-edit-proof-", async (rawDir) => {
-		const dir = realpathSync(rawDir);
+		const dir = realpathSync.native(rawDir);
 		g(dir, "init", "-q");
 		const result = new AcpToolResults(4096).apply(
 			{

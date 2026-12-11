@@ -1796,7 +1796,7 @@
 				"content": [
 					{
 						"type": "text",
-						"text": "copilot@work (copilot on contra-m2-mbp, /private<home>/work): unknown.\nGit: unavailable.\n\ncursor: none\nMore: inspect_agent <self> with view=turns (recent turns), view=brief (take over its work), view=files (full transcript and diff as files), search=..., or since=<cursor> (only what is new).\n(copilot keeps no transcript Pulsar can read.)"
+						"text": "copilot@work (copilot on conformance-host, <home>/work): unknown.\nGit: unavailable.\n\ncursor: none\nMore: inspect_agent <self> with view=turns (recent turns), view=brief (take over its work), view=files (full transcript and diff as files), search=..., or since=<cursor> (only what is new).\n(copilot keeps no transcript Pulsar can read.)"
 					}
 				]
 			}

@@ -119,23 +119,39 @@ test("missing reason supports Retry recovery and unsupported notice", async ({
 		action: "transcript-missing",
 		id,
 		missing: "no_session",
+		quiet: true,
 	});
 	await setup(page, 0, NEVER);
+	if (isPhone())
+		await page.addInitScript(() => {
+			document.addEventListener(
+				"ionViewDidEnter",
+				(event) => {
+					if (event.target instanceof HTMLElement)
+						event.target.dataset.entered = "true";
+				},
+				true,
+			);
+		});
 	await open(page, id);
 	await expect(notice(page)).toHaveAttribute(
 		"data-transcript-missing",
 		"no_session",
 	);
-	const retry = notice(page).getByRole("button", { name: "Retry" });
-	const asked = nextPage(page, id);
-	if (isPhone()) await retry.tap();
-	else await retry.click();
-	await asked;
+	// Release the transcript before Retry so its response contains the recovered page.
 	await mockRealtime(request, {
 		action: "transcript-missing",
 		id,
 		missing: null,
 	});
+	const banner = isPhone()
+		? page.locator('.ion-page[data-entered="true"] [data-transcript-missing]')
+		: notice(page);
+	const retry = banner.getByRole("button", { name: "Retry" });
+	await Promise.all([
+		nextPage(page, id),
+		isPhone() ? retry.tap() : retry.click(),
+	]);
 	await expect(events(page).filter({ visible: true }).first()).toBeVisible();
 	await expect(notice(page)).toHaveCount(0);
 

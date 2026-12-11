@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { chmodSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -44,6 +45,29 @@ afterEach(() => {
 });
 
 describe("Store migrations, schema, queries & observatory", () => {
+	test("startup waits for the previous SQLite connection to release its lock", async () => {
+		const path = tempDb();
+		const previous = new DatabaseSync(path);
+		previous.exec("CREATE TABLE probe(value); BEGIN EXCLUSIVE");
+		const module = new URL("../src/store.ts", import.meta.url).href;
+		const program = `import { Store } from ${JSON.stringify(module)};
+			process.stdout.write("opening\\n");
+			const store = new Store(process.argv[1]);
+			store.close();`;
+		const child = spawn(process.execPath, ["-e", program, path], {stdio:["ignore","pipe","pipe"]});
+		const exit = once(child, "exit");
+		let error = "";
+		child.stderr.on("data", data => { error += data; });
+		try {
+			await once(child.stdout, "data");
+			await new Promise(resolve=>setTimeout(resolve,100));
+		} finally {
+			previous.close();
+		}
+		const [code] = await exit;
+		expect({code,error}).toEqual({code:0,error:""});
+	});
+
 	test("loading SQLite preserves warnings; 1.x migration & v17 upgrades", () => {
 		const run = spawnSync(
 			process.execPath,
