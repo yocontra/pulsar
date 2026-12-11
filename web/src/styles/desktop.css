@@ -1198,6 +1198,23 @@ button.d-kpi-card {
 		outline: none;
 	}
 }
+.d-pop-center {
+	top: 50%;
+	transform: translate(-50%, -50%);
+	animation-name: d-pop-in-center;
+}
+.d-pop-top {
+	top: max(14vh, calc(var(--sat, 0px) + 16px));
+	max-height: min(
+		560px,
+		calc(
+			100vh -
+			max(14vh, calc(var(--sat, 0px) + 16px)) -
+			48px -
+			var(--sab, 0px)
+		)
+	);
+}
 .d-pop-body {
 	padding: 16px 24px;
 	overflow-y: auto;
@@ -1219,6 +1236,12 @@ button.d-kpi-card {
 	from {
 		opacity: 0;
 		transform: translateX(-50%) translateY(-6px) scale(0.985);
+	}
+}
+@keyframes d-pop-in-center {
+	from {
+		opacity: 0;
+		transform: translate(-50%, -48%) scale(0.985);
 	}
 }
 @media (prefers-reduced-motion: reduce) {
