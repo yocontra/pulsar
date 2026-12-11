@@ -468,6 +468,19 @@ CREATE INDEX IF NOT EXISTS command_rules_enabled ON command_rules(enabled, creat
 DELETE FROM room_messages WHERE room_slug NOT IN (SELECT slug FROM rooms);
 DELETE FROM lane_tasks WHERE lane_slug NOT IN (SELECT slug FROM lanes);
 DELETE FROM schedule_runs WHERE schedule_id NOT IN (SELECT id FROM schedules);`),
+	ensure((db) => {
+		addCols(db, "push_subscriptions", [
+			"policy",
+			["last_attempt", "INTEGER"],
+			["batch_start", "INTEGER"],
+			["zone_known", "INTEGER NOT NULL DEFAULT 0"],
+		]);
+		db.exec(`CREATE TABLE IF NOT EXISTS operator_push_queue (
+		endpoint TEXT NOT NULL REFERENCES push_subscriptions(endpoint) ON DELETE CASCADE,
+		item TEXT NOT NULL, category TEXT NOT NULL, agent TEXT, payload TEXT,
+		queued INTEGER NOT NULL, delivered INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY(endpoint, item))`);
+	}),
 ];
 
 export const SCHEMA_VERSION = 1 + MIGRATIONS.length;

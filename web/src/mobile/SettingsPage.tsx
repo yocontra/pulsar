@@ -10,6 +10,7 @@ import {
 import { lazy, Suspense } from "react";
 import type { PasskeyInfo, UserSessionInfo } from "../api/types.ts";
 import { Btn } from "../components/ui/kit.tsx";
+import { OperatorSettings } from "../features/notify/OperatorSettings.tsx";
 import { clock } from "../lib/format.ts";
 import { shownSettingsSections } from "../lib/registry.tsx";
 import { observer } from "../lib/signals.ts";
@@ -157,12 +158,13 @@ function SettingsPageImpl() {
 								<BellIcon />
 							</RowIcon>
 						}
-						title="Approval Alerts"
+						title="Operator push notifications"
 						checked={push === "on"}
 						disabled={busy || (push !== "on" && push !== "off")}
 						onChange={() => void togglePush()}
 						setting="approval-alerts"
 					/>
+					{push === "on" && <OperatorSettings />}
 				</GroupedList>
 			)}
 

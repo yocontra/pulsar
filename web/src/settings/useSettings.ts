@@ -8,20 +8,28 @@ import {
 	useSessions,
 } from "../data/index.ts";
 import { hello, securityVersion, showToast } from "../lib/store.ts";
-import { disablePush, enablePush, type PushState, pushState } from "./push.ts";
+import {
+	disablePush,
+	enablePush,
+	type PushState,
+	useDevicePush,
+} from "./push.ts";
 
 export const PUSH_TEXT: Record<PushState, string> = {
+	unavailable:
+		"Could not check notifications. Open Settings again or wait for the connection to return.",
 	unsupported: "This browser can't receive notifications.",
 	"needs-install":
 		"On iPhone and iPad, add Pulsar to the Home Screen (Share → Add to Home Screen), open it from there, then turn notifications on.",
 	denied:
 		"Notifications are blocked for this site. Allow them in the browser's settings.",
-	off: "Get a notification when an agent needs your approval, with the agent's name and what it wants to do. Turning it on asks you to prove you're human.",
-	on: "On: this browser gets a notification when an agent on this machine needs your approval.",
+	off: "Turn on push notifications for this browser. Pulsar will ask you to prove you are human.",
+	on: "Choose which events reach this device and when.",
 };
 
 export function useSettings() {
-	const [push, setPush] = useState<PushState | null>(null);
+	const device = useDevicePush();
+	const push = device.data?.state ?? (device.isError ? "unavailable" : null);
 	const [busy, setBusy] = useState(false);
 	const sessionsQ = useSessions();
 	const keysQ = usePasskeys();
@@ -53,11 +61,14 @@ export function useSettings() {
 		}
 	}, [version]);
 
+	const expired = device.data?.settings?.subscribed === false;
 	useEffect(() => {
-		pushState()
-			.then(setPush)
-			.catch(() => setPush("unsupported"));
-	}, []);
+		if (expired)
+			showToast(
+				"Push notifications expired on this device. Turn them on to reconnect.",
+				"warn",
+			);
+	}, [expired]);
 
 	const [arming, setArming] = useState<string | null>(null);
 	const remove = async (k: PasskeyInfo) => {
@@ -83,7 +94,8 @@ export function useSettings() {
 	const togglePush = async () => {
 		setBusy(true);
 		try {
-			setPush(push === "on" ? await disablePush() : await enablePush());
+			if (push === "on") await disablePush();
+			else await enablePush(expired ? device.data?.endpoint : undefined);
 		} catch (e) {
 			showToast(
 				e instanceof ProveCancelled
@@ -93,9 +105,10 @@ export function useSettings() {
 						: "Could not change notifications",
 				"warn",
 			);
-			setPush(await pushState().catch(() => "unsupported" as const));
+		} finally {
+			await device.refetch();
+			setBusy(false);
 		}
-		setBusy(false);
 	};
 
 	return {

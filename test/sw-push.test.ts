@@ -19,9 +19,15 @@ interface Shown {
 }
 
 function worker(
-	opts: { ua?: string; focused?: boolean; turns?: Record<string, string> } = {},
+	opts: {
+		closed?: boolean;
+		ua?: string;
+		focused?: boolean;
+		turns?: Record<string, string>;
+	} = {},
 ) {
 	const fetched: string[] = [];
+	const badges: number[] = [];
 	const handlers = new Map<string, (e: unknown) => void>();
 	const shown: Shown[] = [];
 	const navigated: string[] = [];
@@ -39,6 +45,9 @@ function worker(
 			addEventListener: (name: string, fn: (e: unknown) => void) =>
 				handlers.set(name, fn),
 			navigator: {
+				setAppBadge: async (count: number) => {
+					badges.push(count);
+				},
 				userAgent: opts.ua ?? "Mozilla/5.0 Chrome/140.0 Safari/537",
 			},
 			registration: {
@@ -47,7 +56,7 @@ function worker(
 				},
 			},
 			clients: {
-				matchAll: async () => [tab],
+				matchAll: async () => (opts.closed ? [] : [tab]),
 				openWindow: async (url: string) => {
 					navigated.push(url);
 				},
@@ -77,6 +86,7 @@ function worker(
 		await Promise.all(waits);
 	};
 	return {
+		badges,
 		shown,
 		navigated,
 		fetched,
@@ -196,4 +206,29 @@ describe("sw.js notifications", () => {
 		await s.push({ kind: "limit", level: 80 });
 		expect(s.shown).toHaveLength(1);
 	});
+});
+
+test("an operator digest sets the app badge and opens Needs You from a closed app", async () => {
+	const w = worker({ closed: true, ua: SAFARI_UA });
+	await w.push({
+		kind: "approval",
+		id: "operator-summary",
+		badge: 3,
+		title: "3 requests from 2 agents",
+		body: "Open Pulsar to review.",
+		tag: "operator-digest",
+		url: "/#/needs",
+	});
+	expect(w.badges).toEqual([3]);
+	expect(w.shown).toMatchObject([
+		{
+			title: "3 requests from 2 agents",
+			opts: { tag: "operator-digest", body: "Open Pulsar to review." },
+		},
+	]);
+	await w.fire("notificationclick", {
+		notification: { close: () => {}, data: w.shown[0]!.opts.data },
+	});
+	expect(w.fetched).toBeEmpty();
+	expect(w.navigated).toEqual(["/#/needs"]);
 });

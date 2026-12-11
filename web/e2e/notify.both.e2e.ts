@@ -4,6 +4,16 @@ import { isPhone, mockRealtime } from "./helpers.ts";
 
 async function fakeSubscription(page: Page, endpoint: string) {
 	await page.addInitScript((ep) => {
+		Object.defineProperty(navigator, "standalone", {
+			value: true,
+			configurable: true,
+		});
+		if (!("PushManager" in window))
+			Object.defineProperty(window, "PushManager", { value: class {} });
+		Object.defineProperty(window, "Notification", {
+			value: { permission: "granted" },
+			configurable: true,
+		});
 		const sub = {
 			endpoint: ep,
 			unsubscribe: async () => true,
@@ -17,27 +27,25 @@ async function fakeSubscription(page: Page, endpoint: string) {
 	}, endpoint);
 }
 
-async function openSettings(page: Page, phone: boolean) {
-	if (phone) {
+async function openPushSettings(page: Page) {
+	if (isPhone()) {
 		await page.evaluate(() => (location.hash = "#/settings"));
-		return page.getByRole("region", { name: "Agent activity" });
+		return;
 	}
 	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	await page
 		.getByRole("navigation", { name: "Settings sections" })
-		.getByRole("button", { name: "Agent activity" })
+		.getByRole("button", { name: "Notifications", exact: true })
 		.click();
-	return page.locator('section[aria-labelledby="set-x-agent-activity"]');
 }
 
 const tap = (el: ReturnType<Page["locator"]>) =>
 	isPhone() ? el.tap() : el.click();
 
-test("finished/failed agent toasts open agent and Agent activity settings persist", async ({
+test("activity toasts open agents and operator push settings persist", async ({
 	page,
 	request,
 }, info) => {
-	const phone = isPhone();
 	await ready(page);
 	const id = await agentId(request, "name=apparish-auth");
 	await mockRealtime(request, {
@@ -69,36 +77,53 @@ test("finished/failed agent toasts open agent and Agent activity settings persis
 	await mockRealtime(request, { action: "push-subscription", endpoint });
 	await fakeSubscription(page, endpoint);
 	await ready(page);
-	const section = await openSettings(page, phone);
-	const saved = page.waitForRequest(
-		(r) =>
-			r.url().endsWith("/api/v1/push/settings") &&
-			r.postDataJSON()?.turns === "both",
-	);
-	if (phone) {
-		await section.locator('[data-setting="agent-activity"]').tap();
-		await page
-			.getByTestId("actions")
-			.getByRole("button", { name: "Notifications with sound" })
-			.tap();
-	} else
-		await section
-			.getByRole("combobox", { name: "When an agent finishes or fails" })
-			.selectOption("both");
-	expect((await saved).postDataJSON()).toMatchObject({
-		endpoint,
-		turns: "both",
+	await openPushSettings(page);
+	const interval = page.getByRole("combobox", {
+		name: "Combine notifications every",
 	});
-
-	const cmd = page.waitForResponse(
-		(res) =>
-			res.url().endsWith("/api/v1/push/settings") &&
-			res.request().postDataJSON()?.commandApprovals === true,
-	);
-	await tap(
-		phone
-			? section.getByText("Command approval notifications", { exact: true })
-			: section.getByRole("switch", { name: "Command approval notifications" }),
-	);
-	expect(await (await cmd).json()).toMatchObject({ commandApprovals: true });
+	await expect(interval).toHaveValue("1");
+	const quiet = page.getByRole("switch", { name: "Quiet hours", exact: true });
+	await expect(quiet).toBeChecked();
+	const start = page.getByLabel("Quiet hours start");
+	await expect(start).toHaveValue("09:00");
+	const end = page.getByLabel("Quiet hours end");
+	await expect(end).toHaveValue("17:00");
+	await start.fill("21:00");
+	await expect(start).toHaveValue("21:00");
+	await end.fill("06:30");
+	const zone = page.getByRole("combobox", { name: "Time zone" });
+	await expect(zone).toHaveValue("device");
+	await zone.selectOption("UTC");
+	await interval.selectOption("5");
+	await expect(interval).toHaveValue("5");
+	const cmd = page.getByRole("switch", {
+		name: "Command approvals",
+		exact: true,
+	});
+	const previews = page.getByRole("switch", {
+		name: "Show lock-screen previews",
+	});
+	await expect(previews).toBeChecked();
+	await tap(previews);
+	await expect(cmd).toBeChecked();
+	await tap(cmd);
+	await expect(cmd).not.toBeChecked();
+	await ready(page);
+	await openPushSettings(page);
+	await expect(zone).toHaveValue("UTC");
+	await expect(start).toHaveValue("21:00");
+	await expect(interval).toHaveValue("5");
+	await expect(end).toHaveValue("06:30");
+	await expect(previews).not.toBeChecked();
+	await expect(cmd).not.toBeChecked();
+	await zone.selectOption("device");
+	await tap(quiet);
+	await expect(zone).toBeHidden();
+	await ready(page);
+	await openPushSettings(page);
+	await expect(quiet).not.toBeChecked();
+	await tap(quiet);
+	await expect(zone).toHaveValue("device");
+	await expect(start).toHaveValue("21:00");
+	await expect(end).toHaveValue("06:30");
 });

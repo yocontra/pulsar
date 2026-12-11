@@ -2,6 +2,8 @@ import { createHmac, randomBytes } from "node:crypto";
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import { driverFor } from "../harnesses/index.ts";
 import {
+	type Approval,
+	type AttentionList,
 	type PushPayload,
 	type PushSettings,
 	type PushSettingsRequest,
@@ -10,6 +12,7 @@ import {
 	type TurnNotifyMode,
 } from "../http/wire.ts";
 import { daemonLog } from "../log.ts";
+import { defaultPolicy, isQuiet, pushTTL } from "../push/policy.ts";
 import {
 	allowedEndpoint,
 	encryptPayload,
@@ -24,8 +27,15 @@ import { authorize } from "./authorize.ts";
 import type { Principal } from "./caller.ts";
 import type { EventBus } from "./events.ts";
 import {
+	type Device,
+	OperatorPushQueue,
+	type PushItem,
+	patchPolicy,
+	policyFor,
+} from "./operator-push.ts";
+import { splitAddress } from "./pool.ts";
+import {
 	approvalNotice,
-	generic,
 	limitNotice,
 	securityNotice,
 	turnNotice,
@@ -34,6 +44,8 @@ import {
 import type { Registry } from "./registry.ts";
 
 export interface PushOptions {
+	attention: () => AttentionList;
+	pendingFor: (agent: string) => Approval[];
 	store: Store;
 	events: EventBus;
 	registry: Registry;
@@ -47,7 +59,7 @@ export interface PushOptions {
 
 const SUBJECT = "https://github.com/yocontra/pulsar";
 const MAX_SUBSCRIPTIONS = 50;
-const SECURITY_PUSH_MS = 60_000;
+
 const MODES = new Set<TurnNotifyMode>(TURN_NOTIFY_MODES);
 const MAX_REFS = 1000;
 
@@ -56,14 +68,6 @@ function topicOf(p: PushPayload): string {
 	if (m) return m[1] === "agent" ? m[2]! : `t${m[2]}`;
 	return p.kind;
 }
-
-type Row = Record<string, string | number | null>;
-
-type PerSubscription = (sub: {
-	turns: TurnNotifyMode | null;
-	previews: boolean;
-	commandApprovals: boolean;
-}) => PushPayload | null;
 
 function commandPermission(
 	tool: string,
@@ -90,113 +94,172 @@ export class Push {
 	private readonly now: () => number;
 	private off: (() => void) | null = null;
 
+	readonly queue: OperatorPushQueue;
 	constructor(opts: PushOptions) {
 		this.o = opts;
 		this.now = opts.now ?? Date.now;
+		this.queue = new OperatorPushQueue(
+			opts.store,
+			this.now,
+			() => this.attentionItems(),
+			(ep, p) => this.deliver(ep, p),
+			(agent) => {
+				const remote = splitAddress(agent);
+				return Boolean(
+					remote &&
+						opts.registry.pool?.machine(remote.machineId)?.link !== "tailnet",
+				);
+			},
+		);
+	}
+
+	private attentionItems(): PushItem[] {
+		const { items, total } = this.o.attention();
+		const result: PushItem[] = [];
+		for (const item of items) {
+			const id = item.agent.id;
+			const approvals = this.o.pendingFor(id);
+			const questions = this.o.store.all(
+				"SELECT id FROM hitl_requests WHERE agent_id=? AND status='pending'",
+				id,
+			);
+			for (const question of questions)
+				result.push(
+					this.attentionNotice(String(question.id), "questions", id, total),
+				);
+			if (approvals.length) {
+				for (const a of approvals) {
+					const ask = (a.kind ?? "permission") !== "permission";
+					const shell =
+						!ask && commandPermission(a.tool, a.input, item.agent.harness);
+					const text = approvalNotice(
+						a,
+						this.refFor(id),
+						driverFor(item.agent.harness)?.label,
+					);
+					result.push({
+						key: `approval:${a.requestId}`,
+						category: ask ? "questions" : shell ? "commands" : "permissions",
+						agent: id,
+						payload: {
+							kind: "approval",
+							id: a.requestId,
+							...(ask && { interaction: true }),
+							badge: total,
+							...text,
+						},
+					});
+				}
+			} else if (!questions.length) {
+				const category =
+					item.kind === "asked"
+						? "questions"
+						: item.kind === "terminal"
+							? "terminal"
+							: "permissions";
+				result.push(this.attentionNotice(item.id, category, id, total));
+			}
+		}
+		return result;
+	}
+
+	private attentionNotice(
+		key: string,
+		category: "questions" | "terminal" | "permissions",
+		agent: string,
+		badge: number,
+	): PushItem {
+		const titles = {
+			questions: "Answer needed",
+			terminal: "Terminal input needed",
+			permissions: "Approval needed",
+		};
+		return {
+			key,
+			category,
+			agent,
+			payload: {
+				kind: "digest",
+				badge,
+				title: titles[category],
+				body: "Open Pulsar to respond.",
+				tag: `agent:${this.refFor(agent)}`,
+				url: `/#/a/${encodeURIComponent(agent)}`,
+			},
+		};
 	}
 
 	start() {
 		if (this.off) return;
-		const offApproval = this.o.events.on("approval", ({ approval }) => {
-			if (approval.state !== "pending") return;
-			const ask = (approval.kind ?? "permission") !== "permission";
-			const harness = this.o.registry.find(approval.agentId)?.harness;
-			const shell =
-				!ask && commandPermission(approval.tool, approval.input, harness);
-			const text = approvalNotice(
-				approval,
-				this.refFor(approval.agentId),
-				harness ? driverFor(harness)?.label : undefined,
-			);
-			const payload: PushPayload = {
-				kind: "approval",
-				id: approval.requestId,
-				...(ask ? { interaction: true } : {}),
-				badge:
-					this.o.registry.needingYou().length +
-					this.o.registry
-						.remoteAgents()
-						.filter((a) => this.o.registry.needsYou(a.id) !== null).length,
-				...text,
-			};
-			this.send(payload, (row) =>
-				shell && !row.commandApprovals
-					? null
-					: row.previews
-						? payload
-						: { ...payload, ...generic(ask ? "question" : "approval", text) },
-			);
-		});
-		const offSecurity = this.o.events.on("security", (n) => {
-			const now = this.now();
-			if (now - this.lastSecurityPush < SECURITY_PUSH_MS) return;
-			this.lastSecurityPush = now;
-			const text = securityNotice(n);
-			const payload: PushPayload = {
-				kind: "security",
-				badge: this.o.registry.needingYou().length,
-				...text,
-			};
-			this.send(payload, (row) =>
-				row.previews ? payload : { ...payload, ...generic("security", text) },
-			);
-		});
-		const offNotify = this.o.events.on("notify", (n) => {
-			const ref = this.refFor(n.agentId);
-			const built = turnNotice(
-				n.kind,
-				n.agentId,
-				whoOf(this.o.registry, n.agentId),
-				ref,
-				n.summary,
-				n.at,
-			);
-			const text = {
-				...built,
-				...(n.title && n.body ? { title: n.title, body: n.body } : {}),
-				...(this.o.registry.needsYou(n.agentId) ? { tag: `turn:${ref}` } : {}),
-			};
-			const payload: PushPayload = { kind: n.kind, ref, ...text };
-			this.send(payload, (row) => {
-				const mode = row.turns ?? "errors";
-				if (
-					mode !== "notify" &&
-					mode !== "both" &&
-					!(mode === "errors" && n.kind === "failed")
-				)
-					return null;
-				const p: PushPayload = row.previews
-					? payload
-					: { ...payload, ...generic(n.kind, text) };
-				return mode === "both" ? { ...p, sound: true } : p;
-			});
-		});
-		const offLimit = this.o.events.on("limit", (w) => {
-			const text = limitNotice(
-				w,
-				driverFor(w.harness)?.label ?? w.harness,
-				null,
-				this.now(),
-			);
-			const payload: PushPayload = {
-				kind: "limit",
-				level: w.level,
-				...(w.reached ? { reached: true as const } : {}),
-				...text,
-			};
-			this.send(payload, (row) =>
-				row.previews ? payload : { ...payload, ...generic("limit", text) },
-			);
-		});
+		const events = this.o.events;
+		const offs = [
+			...(["attention", "approval", "hitl", "pool"] as const).map((e) =>
+				events.on(e, () => this.queue.changed()),
+			),
+			events.on("security", (n) =>
+				this.queue.activity({
+					key: JSON.stringify([n.kind, n.node, n.at]),
+					category: "security",
+					payload: {
+						kind: "security",
+						badge: this.o.registry.needingYou().length,
+						...securityNotice(n),
+					},
+				}),
+			),
+			events.on("limit", (w) =>
+				this.queue.activity({
+					key: JSON.stringify([
+						"limit",
+						w.harness,
+						w.label,
+						w.level,
+						w.resetsAt,
+					]),
+					category: "limit",
+					payload: {
+						kind: "limit",
+						level: w.level,
+						...(w.reached && { reached: true }),
+						...limitNotice(
+							w,
+							driverFor(w.harness)?.label ?? w.harness,
+							null,
+							this.now(),
+						),
+					},
+				}),
+			),
+			events.on("notify", (n) => {
+				const ref = this.refFor(n.agentId);
+				const text = turnNotice(
+					n.kind,
+					n.agentId,
+					whoOf(this.o.registry, n.agentId),
+					ref,
+					n.summary,
+					n.at,
+				);
+				this.queue.activity({
+					key: JSON.stringify([n.kind, n.agentId, n.at]),
+					category: n.kind,
+					agent: n.agentId,
+					payload: {
+						kind: n.kind,
+						ref,
+						...text,
+						...(n.title && n.body && { title: n.title, body: n.body }),
+						...(this.o.registry.needsYou(n.agentId) && { tag: `turn:${ref}` }),
+					},
+				});
+			}),
+		];
 		this.off = () => {
-			offApproval();
-			offSecurity();
-			offNotify();
-			offLimit();
+			for (const off of offs) off();
 		};
+		this.queue.start();
 	}
 
-	private lastSecurityPush = 0;
 	private readonly refKey = randomBytes(32);
 	private refs = new Map<string, string>();
 
@@ -225,13 +288,8 @@ export class Push {
 		return this.o.store.one("SELECT 1 FROM push_subscriptions LIMIT 1") != null;
 	}
 
-	private send(payload: PushPayload, per?: PerSubscription) {
-		this.notify(payload, per).catch((e) => {
-			if (this.off) daemonLog(`push failed: ${(e as Error).message}`);
-		});
-	}
-
 	stop() {
+		this.queue.stop();
 		this.off?.();
 		this.off = null;
 	}
@@ -308,8 +366,8 @@ export class Push {
 				);
 		}
 		store.run(
-			`INSERT INTO push_subscriptions (endpoint, p256dh, auth, login, created_at, passkey_session)
-			 VALUES (?, ?, ?, ?, ?, ?)
+			`INSERT INTO push_subscriptions (endpoint, p256dh, auth, login, created_at, passkey_session,command_approvals,policy,zone_known)
+			 VALUES (?, ?, ?, ?, ?, ?,1,?,?)
 			 ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, failures = 0,
 			   passkey_session = MAX(passkey_session, excluded.passkey_session)`,
 			sub.endpoint,
@@ -318,7 +376,14 @@ export class Push {
 			login,
 			this.now(),
 			opts.passkeySession ? 1 : 0,
+			JSON.stringify(
+				defaultPolicy(
+					sub.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+				),
+			),
+			Number(Boolean(sub.timeZone)),
 		);
+		this.queue.changed();
 		if (!known)
 			this.o.events.emit("security", {
 				kind: "push-subscribed",
@@ -350,12 +415,34 @@ export class Push {
 		for (const [col, val] of [
 			["in_app", req.inApp],
 			["previews", req.previews],
-			["command_approvals", req.commandApprovals],
 		] as const) {
 			if (typeof val === "boolean") {
 				sets.push(`${col} = ?`);
 				vals.push(val ? 1 : 0);
 			}
+		}
+		const device = store.one(
+			"SELECT * FROM push_subscriptions WHERE endpoint=?",
+			req.endpoint,
+		) as unknown as Device | undefined;
+		const policy = device
+			? patchPolicy(device, req)
+			: defaultPolicy(
+					req.deviceZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+				);
+		if (policy.start === policy.end)
+			fail("bad_request", "Quiet hours need different start and end times.");
+		if (
+			device &&
+			!device.zone_known &&
+			(req.deviceZone || req.policy?.timeZone)
+		) {
+			device.zone_known = 1;
+			sets.push("zone_known = 1");
+		}
+		if (device && JSON.stringify(policy) !== device.policy) {
+			sets.push("policy = ?", "command_approvals = ?");
+			vals.push(JSON.stringify(policy), Number(policy.categories.commands));
 		}
 		if (sets.length > 0)
 			store.run(
@@ -367,11 +454,14 @@ export class Push {
 			"SELECT turns, in_app, previews, command_approvals FROM push_subscriptions WHERE endpoint = ?",
 			req.endpoint,
 		);
+		if (sets.length) this.queue.changed();
 		if (!r)
 			return {
 				subscribed: false,
+				policy,
+				nextSendAt: null,
 				chosen: false,
-				turns: turns ?? "errors",
+				turns: turns ?? "off",
 				inApp: req.inApp ?? true,
 				previews: req.previews ?? true,
 				commandApprovals: req.commandApprovals ?? false,
@@ -379,8 +469,10 @@ export class Push {
 		const mode = r.turns as TurnNotifyMode | null;
 		return {
 			subscribed: true,
+			policy,
+			nextSendAt: device ? this.queue.deadline(device, policy) : null,
 			chosen: mode !== null && MODES.has(mode),
-			turns: mode !== null && MODES.has(mode) ? mode : "errors",
+			turns: mode !== null && MODES.has(mode) ? mode : "off",
 			inApp: Number(r.in_app) !== 0,
 			previews: Number(r.previews) !== 0,
 			commandApprovals: Number(r.command_approvals) === 1,
@@ -393,27 +485,23 @@ export class Push {
 		);
 	}
 
-	async notify(payload: PushPayload, per?: PerSubscription): Promise<number> {
-		const all = this.o.store.db
-			.prepare("SELECT * FROM push_subscriptions")
-			.all() as Row[];
-		const subs: Array<{ r: Row; topic: string; body: Buffer }> = [];
-		for (const r of all) {
-			const p = per
-				? per({
-						turns: (r.turns as TurnNotifyMode | null) ?? null,
-						previews: r.previews == null || Number(r.previews) !== 0,
-						commandApprovals: Number(r.command_approvals) === 1,
-					})
+	private async deliver(
+		endpoint: string,
+		payload: PushPayload,
+	): Promise<number> {
+		const r = this.o.store.one(
+			"SELECT * FROM push_subscriptions WHERE endpoint=?",
+			endpoint,
+		);
+		if (!r) return 0;
+		const topic = topicOf(payload);
+		// Installed workers may still be on an older build. Their approval envelope
+		// already supports display text, a badge, and an explicit tap destination.
+		const wire =
+			payload.kind === "digest"
+				? { ...payload, kind: "approval", id: "operator-summary" }
 				: payload;
-			if (p)
-				subs.push({
-					r,
-					topic: topicOf(p),
-					body: Buffer.from(JSON.stringify(p)),
-				});
-		}
-		if (subs.length === 0) return 0;
+		const body = Buffer.from(JSON.stringify(wire));
 		const keys = await this.vapid();
 		const send =
 			this.o.send ??
@@ -425,56 +513,53 @@ export class Push {
 					redirect: "manual",
 				}));
 		let sent = 0;
-		await Promise.all(
-			subs.map(async ({ r, topic, body }) => {
-				const endpoint = String(r.endpoint);
-				try {
-					const res = await send(endpoint, {
-						method: "POST",
-						headers: {
-							Authorization: vapidAuthorization(
-								keys,
-								endpoint,
-								SUBJECT,
-								this.now(),
-							),
-							"Content-Encoding": "aes128gcm",
-							"Content-Type": "application/octet-stream",
-							TTL: "3600",
-							Urgency: payload.kind === "finished" ? "normal" : "high",
-							Topic: topic,
-						},
-						body: encryptPayload(
-							{
-								endpoint,
-								keys: { p256dh: String(r.p256dh), auth: String(r.auth) },
-							},
-							body,
-						),
-					});
-					const resBody = (res as { body?: { cancel?: () => Promise<void> } })
-						.body;
-					await resBody?.cancel?.().catch(() => {});
-					if (res.status === 404 || res.status === 410) this.drop(endpoint);
-					else if (res.status >= 200 && res.status < 300) {
-						sent++;
-						this.mark(endpoint, true);
-					} else if (
-						res.status >= 400 &&
-						res.status < 500 &&
-						res.status !== 408 &&
-						res.status !== 429
-					)
-						this.mark(endpoint, false);
-				} catch (e) {
-					let host = endpoint;
-					try {
-						host = new URL(endpoint).host;
-					} catch {}
-					daemonLog(`push to ${host} failed: ${(e as Error).message}`);
-				}
-			}),
-		);
+		try {
+			const policy = policyFor(r as unknown as Device);
+			const now = this.now();
+			if (isQuiet(policy, now)) return 0;
+			const res = await send(endpoint, {
+				method: "POST",
+				headers: {
+					Authorization: vapidAuthorization(
+						keys,
+						endpoint,
+						SUBJECT,
+						this.now(),
+					),
+					"Content-Encoding": "aes128gcm",
+					"Content-Type": "application/octet-stream",
+					TTL: String(pushTTL(policy, now)),
+					Urgency: payload.kind === "finished" ? "normal" : "high",
+					Topic: topic,
+				},
+				body: encryptPayload(
+					{
+						endpoint,
+						keys: { p256dh: String(r.p256dh), auth: String(r.auth) },
+					},
+					body,
+				),
+			});
+			const resBody = (res as { body?: { cancel?: () => Promise<void> } }).body;
+			await resBody?.cancel?.().catch(() => {});
+			if (res.status === 404 || res.status === 410) this.drop(endpoint);
+			else if (res.status >= 200 && res.status < 300) {
+				sent++;
+				this.mark(endpoint, true);
+			} else if (
+				res.status >= 400 &&
+				res.status < 500 &&
+				res.status !== 408 &&
+				res.status !== 429
+			)
+				this.mark(endpoint, false);
+		} catch (e) {
+			let host = endpoint;
+			try {
+				host = new URL(endpoint).host;
+			} catch {}
+			daemonLog(`push to ${host} failed: ${(e as Error).message}`);
+		}
 		return sent;
 	}
 

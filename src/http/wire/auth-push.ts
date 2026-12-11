@@ -1,3 +1,4 @@
+import type { PushPolicy } from "../../push/policy.ts";
 import type { AgentRow, AgentSort, NeedsYou, TreeGroup } from "./agents.ts";
 import type { GuardrailHit, HitlRequestInfo } from "./collab.ts";
 import type { ChangesMode } from "./workspace.ts";
@@ -162,6 +163,7 @@ export interface PushKey {
 }
 
 export interface PushSubscribeRequest {
+	timeZone?: string;
 	endpoint: string;
 	keys: { p256dh: string; auth: string };
 }
@@ -201,6 +203,10 @@ export const TURN_NOTIFY_MODES = [
 export type TurnNotifyMode = (typeof TURN_NOTIFY_MODES)[number];
 
 export interface PushSettingsRequest {
+	policy?: Partial<Omit<PushPolicy, "categories">> & {
+		categories?: Partial<PushPolicy["categories"]>;
+	};
+	deviceZone?: string;
 	endpoint: string;
 	turns?: TurnNotifyMode;
 	inApp?: boolean;
@@ -209,6 +215,8 @@ export interface PushSettingsRequest {
 }
 
 export interface PushSettings {
+	policy: PushPolicy;
+	nextSendAt: number | null;
 	subscribed: boolean;
 	chosen: boolean;
 	turns: TurnNotifyMode;
@@ -232,6 +240,7 @@ export type PushPayload = Partial<PushText> &
 				interaction?: true;
 				badge: number;
 		  }
+		| { kind: "digest"; badge: number }
 		| { kind: "security"; badge: number }
 		| {
 				kind: "finished" | "failed";

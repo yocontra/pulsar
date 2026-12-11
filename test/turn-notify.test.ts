@@ -39,6 +39,7 @@ afterEach(() => {
 function setup(
 	opts: { resolve?: (agent: Agent) => ResolvedTranscript | null } = {},
 ) {
+	let pushNow = Date.UTC(2026, 0, 1, 2);
 	const files = new Map<string, string>(),
 		sent: Array<{ headers: Record<string, string>; body: Uint8Array }> = [],
 		rig = createServiceRig({
@@ -49,6 +50,7 @@ function setup(
 				approvals: { probe: () => null },
 				push: {
 					keyFile: join(dir!, "vapid.json"),
+					now: () => pushNow,
 					send: async (_u, init) => {
 						sent.push({ headers: init.headers, body: init.body });
 						return { status: 201 };
@@ -87,7 +89,17 @@ function setup(
 		}
 		return rig.seedAgent({ harness: "pi", sessionId });
 	};
-	return { service, sent, turns, notices, pi };
+	return {
+		service,
+		sent,
+		turns,
+		notices,
+		pi,
+		flush: async () => {
+			pushNow += 60000;
+			await service.push.queue.tick();
+		},
+	};
 }
 
 test("turnError, turnFailed per harness, migration & interest window", () => {
@@ -240,7 +252,7 @@ describe("turn rules, CatchUp, notifications & pushes", () => {
 		await until(() => t1.turns.length === 1, 2000);
 		expect(t1.turns[0]?.kind).toBe("failed");
 
-		const { service, notices, sent, pi } = setup(),
+		const { service, notices, sent, flush, pi } = setup(),
 			quiet = pi("quiet"),
 			mine = pi("mine");
 		service.app.onOperatorSend([mine.id]);
@@ -293,6 +305,7 @@ describe("turn rules, CatchUp, notifications & pushes", () => {
 			service.push.settings(user, {
 				endpoint: "https://web.push.apple.com/both",
 				turns: "both",
+				policy: { quiet: false },
 			}).turns,
 		).toBe("both");
 		service.push.subscribe(user, {
@@ -303,8 +316,7 @@ describe("turn rules, CatchUp, notifications & pushes", () => {
 			endpoint: "https://web.push.apple.com/off",
 			turns: "off",
 		});
-		await until(() => sent.length >= 1, 2000);
-		await sleep(30);
+		expect(sent).toHaveLength(0);
 		sent.length = 0;
 		service.events.emit("notify", {
 			kind: "failed",
@@ -312,7 +324,8 @@ describe("turn rules, CatchUp, notifications & pushes", () => {
 			at: Date.now(),
 			summary: { error: "API Error: 500 upstream" },
 		});
-		await until(() => sent.length === 1, 2000);
+		await flush();
+		expect(sent).toHaveLength(1);
 		const s0 = sent[0]!;
 		expect([s0.headers.Topic, s0.headers.Urgency]).toEqual([
 			expect.stringMatching(/^[\w-]{22}$/),
@@ -339,7 +352,8 @@ describe("turn rules, CatchUp, notifications & pushes", () => {
 			agentId: "pi:s1",
 			at: Date.now(),
 		});
-		await until(() => sent.length === 1, 2000);
+		await flush();
+		expect(sent).toHaveLength(1);
 		expect([sent[0]!.headers.Topic, sent[0]!.headers.Urgency]).toEqual([
 			ref,
 			"normal",

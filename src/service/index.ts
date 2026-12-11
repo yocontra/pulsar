@@ -357,7 +357,7 @@ export interface ServiceOptions {
 	issues?: { prLookup?: boolean };
 	changes?: { pollMs?: number; debounceMs?: number };
 	usage?: UsageOptions & { intervalMs?: number; scan?: boolean };
-	push?: { keyFile?: string; send?: PushOptions["send"] };
+	push?: Pick<PushOptions, "send" | "now"> & { keyFile?: string };
 	turns?: { graceMs?: number };
 	pool?: { mirror?: string };
 	launch?: Partial<
@@ -697,7 +697,9 @@ export class PulsarService {
 		this.push = new Push({
 			...coreDeps,
 			keyFile: opts.push?.keyFile ?? (() => join(stateDir(), "vapid.json")),
-			...defined({ send: opts.push?.send }),
+			attention: () => this.app.views.attention(),
+			pendingFor: (id) => this.approvals.pendingFor(id),
+			...defined({ send: opts.push?.send, now: opts.push?.now }),
 		});
 		const history = new SessionHistory(this.store, this.registry.machine);
 		this.history = history;

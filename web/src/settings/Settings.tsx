@@ -10,6 +10,7 @@ import { showHelp, showQr } from "../components/chrome.tsx";
 import { Layer } from "../components/desktop/Layer.tsx";
 import { Btn } from "../components/ui/kit.tsx";
 import { restoreWelcome } from "../components/WelcomeCard.tsx";
+import { OperatorSettings } from "../features/notify/OperatorSettings.tsx";
 import { clock, plural } from "../lib/format.ts";
 import {
 	customKeybindings,
@@ -314,20 +315,21 @@ function SettingsImpl({ onClose }: { onClose: () => void }) {
 							<h3 id="set-push">Notifications</h3>
 							<ul className="d-card d-set-card">
 								<SetRow
-									label="Approval alerts"
+									label="Operator push notifications"
 									help={push ? PUSH_TEXT[push] : "Checking this browser…"}
 								>
 									<input
 										type="checkbox"
 										role="switch"
 										className="d-switch"
-										aria-label="Approval alerts"
+										aria-label="Operator push notifications"
 										aria-checked={push === "on"}
 										checked={push === "on"}
 										disabled={busy || (push !== "on" && push !== "off")}
 										onChange={togglePush}
 									/>
 								</SetRow>
+								{push === "on" && <OperatorSettings />}
 							</ul>
 						</section>
 					)}

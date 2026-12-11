@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { canonicalJson } from "../../src/canonical.ts";
 import { clientErrorNote } from "../../src/diagnostics/client-errors.ts";
 import type * as Wire from "../../src/http/wire.ts";
+import { defaultPolicy, type PushPolicy } from "../../src/push/policy.ts";
 import { generateVapidKeys } from "../../src/push/webpush.ts";
 import { RpcError } from "../../src/rpc.ts";
 import {
@@ -1199,6 +1200,7 @@ const vapid = generateVapidKeys();
 const pushPrefs = new Map<
 	string,
 	{
+		policy?: PushPolicy;
 		turns?: "off" | "errors" | "notify" | "sound" | "both";
 		inApp?: boolean;
 		previews?: boolean;
@@ -2084,16 +2086,16 @@ app.get("/push/turns/:token", (c) => {
 	return c.json({ agentId });
 });
 app.post("/push/settings", async (c) => {
-	const b = (await jsonBody(c.req.raw)) as {
-		endpoint?: string;
-		turns?: "off" | "errors" | "notify" | "sound" | "both";
-		inApp?: boolean;
-		previews?: boolean;
-		commandApprovals?: boolean;
-	};
+	const b = (await jsonBody(c.req.raw)) as Wire.PushSettingsRequest;
 	if (typeof b.endpoint !== "string") throw badRequest("endpoint");
 	const held = pushPrefs.get(b.endpoint);
 	if (held) {
+		const p = held.policy ?? defaultPolicy(b.deviceZone ?? "UTC");
+		held.policy = {
+			...p,
+			...b.policy,
+			categories: { ...p.categories, ...b.policy?.categories },
+		};
 		if (b.turns) held.turns = b.turns;
 		if (typeof b.inApp === "boolean") held.inApp = b.inApp;
 		if (typeof b.previews === "boolean") held.previews = b.previews;
@@ -2103,6 +2105,8 @@ app.post("/push/settings", async (c) => {
 	return c.json({
 		subscribed: !!held,
 		chosen: held?.turns !== undefined,
+		policy: held?.policy,
+		nextSendAt: null,
 		turns: held?.turns ?? b.turns ?? "errors",
 		inApp: held?.inApp ?? b.inApp ?? true,
 		previews: held?.previews ?? b.previews ?? true,
