@@ -2,26 +2,27 @@ import { describe, expect, test } from "bun:test";
 import { answerControl } from "../src/extension.ts";
 
 describe("extension control requests", () => {
-	test("commands: pi.getCommands(), with each one's file", async () => {
-		const r = await answerControl(
-			{ kind: "commands" },
-			{
-				pi: {
-					getCommands: () => [
-						{
-							name: "skill:tidy",
-							description: "Tidy",
-							source: "skill",
-							sourceInfo: { path: "/w/SKILL.md" },
-						},
-						{ name: "deploy", source: "extension" },
-					],
+	test("commands, pi/omp model & effort selection, and command execution rules", async () => {
+		expect(
+			await answerControl(
+				{ kind: "commands" },
+				{
+					pi: {
+						getCommands: () => [
+							{
+								name: "skill:tidy",
+								description: "Tidy",
+								source: "skill",
+								sourceInfo: { path: "/w/SKILL.md" },
+							},
+							{ name: "deploy", source: "extension" },
+						],
+					},
+					ctx: undefined,
+					harness: "pi",
 				},
-				ctx: undefined,
-				harness: "pi",
-			},
-		);
-		expect(r).toEqual({
+			),
+		).toEqual({
 			result: "ok",
 			commands: [
 				{
@@ -38,10 +39,8 @@ describe("extension control requests", () => {
 				},
 			],
 		});
-	});
 
-	for (const harness of ["pi", "omp"]) {
-		test(`${harness} settings use exact registry entries and confirm the host applied them`, async () => {
+		for (const harness of ["pi", "omp"]) {
 			const base = {
 				id: "same",
 				provider: "a",
@@ -65,8 +64,8 @@ describe("extension control requests", () => {
 						return true;
 					},
 					getThinkingLevel: () => effort,
-					setThinkingLevel: (value: string) => {
-						effort = value;
+					setThinkingLevel: (v: string) => {
+						effort = v;
 					},
 				},
 			};
@@ -93,20 +92,17 @@ describe("extension control requests", () => {
 			host.pi.setThinkingLevel = () => {};
 			expect(await run("/effort low")).toMatchObject({ result: "unsupported" });
 			expect(effort).toBe("high");
-		});
-	}
+		}
 
-	test("pi runs a command line while idle, expanding templates; not mid-turn", async () => {
 		const sent: Array<[string, unknown]> = [];
 		const pi = {
 			sendUserMessage: (t: string, o?: unknown) => sent.push([t, o]),
 		};
 		let idle = true;
-		const ctx = { isIdle: () => idle };
 		expect(
 			await answerControl(
 				{ kind: "command", line: "/skill:tidy src" },
-				{ pi, ctx, harness: "pi" },
+				{ pi, ctx: { isIdle: () => idle }, harness: "pi" },
 			),
 		).toEqual({ result: "ok" });
 		expect(sent).toEqual([
@@ -116,32 +112,30 @@ describe("extension control requests", () => {
 		expect(
 			await answerControl(
 				{ kind: "command", line: "/x" },
-				{ pi, ctx, harness: "pi" },
+				{ pi, ctx: { isIdle: () => idle }, harness: "pi" },
 			),
 		).toMatchObject({ result: "busy" });
 		expect(sent).toHaveLength(1);
-	});
 
-	test("a command that starts a long turn is acknowledged while the turn is still running", async () => {
-		let idle = true;
-		const pending = new Promise<void>(() => {});
-		const result = await answerControl(
-			{ kind: "command", line: "/test" },
-			{
-				harness: "pi",
-				ctx: { isIdle: () => idle },
-				pi: {
-					sendUserMessage() {
-						idle = false;
-						return pending;
+		let longIdle = true;
+		expect(
+			await answerControl(
+				{ kind: "command", line: "/test" },
+				{
+					harness: "pi",
+					ctx: { isIdle: () => longIdle },
+					pi: {
+						sendUserMessage: () => {
+							longIdle = false;
+							return new Promise<void>(() => {});
+						},
 					},
 				},
-			},
-		);
-		expect(result).toEqual({ result: "ok" });
+			),
+		).toEqual({ result: "ok" });
 	});
 
-	test("omp declines terminal-only commands through the extension", async () => {
+	test("omp skills, terminal-only commands, plan/Vibe modes & autonomous mode protection", async () => {
 		const sent: string[] = [];
 		expect(
 			await answerControl(
@@ -154,11 +148,8 @@ describe("extension control requests", () => {
 			),
 		).toMatchObject({ result: "unsupported" });
 		expect(sent).toEqual([]);
-	});
 
-	test("OMP sends the exact installed skill path and arguments while idle", async () => {
-		const sent: string[] = [];
-		const host = {
+		const ompHost = {
 			harness: "omp",
 			ctx: { isIdle: () => true },
 			pi: {
@@ -175,56 +166,51 @@ describe("extension control requests", () => {
 		expect(
 			await answerControl(
 				{ kind: "command", line: "/skill:tidy source files" },
-				host,
+				ompHost,
 			),
 		).toEqual({ result: "ok" });
 		expect(sent).toEqual([
 			'Read the installed skill at "/custom profile/tidy/SKILL.md" and follow its instructions.\n\nUser request: source files',
 		]);
 		expect(
-			await answerControl({ kind: "command", line: "/skill:missing" }, host),
+			await answerControl({ kind: "command", line: "/skill:missing" }, ompHost),
 		).toMatchObject({ result: "unsupported" });
-	});
 
-	test("omp plan mode: read, enter, exit, and the host's refusal", async () => {
 		let plan = false;
 		let refuse: string | null = null;
-		const calls: unknown[] = [];
-		const ctx = {
-			sessionModes: {
-				getState: () => ({ plan: { status: plan ? "active" : "inactive" } }),
-				set: async (req: { mode: string; action: "enter" | "exit" }) => {
-					calls.push(req);
-					if (refuse)
-						return { ok: false, error: refuse, message: `no: ${refuse}` };
-					plan = req.action === "enter";
-					return { ok: true };
+		const pCalls: unknown[] = [];
+		const pHost = {
+			pi: {},
+			harness: "omp",
+			ctx: {
+				sessionModes: {
+					getState: () => ({ plan: { status: plan ? "active" : "inactive" } }),
+					set: async (req: { mode: string; action: "enter" | "exit" }) => {
+						pCalls.push(req);
+						if (refuse)
+							return { ok: false, error: refuse, message: `no: ${refuse}` };
+						plan = req.action === "enter";
+						return { ok: true };
+					},
 				},
 			},
 		};
-		const host = { pi: {}, ctx, harness: "omp" };
-		expect(await answerControl({ kind: "mode.get" }, host)).toEqual({
+		expect(await answerControl({ kind: "mode.get" }, pHost)).toEqual({
 			result: "ok",
 			mode: "default",
 		});
 		expect(
-			await answerControl({ kind: "mode.set", mode: "plan" }, host),
+			await answerControl({ kind: "mode.set", mode: "plan" }, pHost),
 		).toEqual({ result: "ok", mode: "plan" });
 		expect(
-			await answerControl({ kind: "mode.set", mode: "plan" }, host),
+			await answerControl({ kind: "mode.set", mode: "plan" }, pHost),
 		).toEqual({ result: "ok", mode: "plan" });
-		expect(calls).toEqual([{ mode: "plan", action: "enter" }]);
+		expect(pCalls).toEqual([{ mode: "plan", action: "enter" }]);
 		refuse = "busy";
 		expect(
-			await answerControl({ kind: "mode.set", mode: "default" }, host),
-		).toEqual({
-			result: "busy",
-			detail: "no: busy",
-			mode: "plan",
-		});
-	});
+			await answerControl({ kind: "mode.set", mode: "default" }, pHost),
+		).toEqual({ result: "busy", detail: "no: busy", mode: "plan" });
 
-	test("OMP offers Vibe from host state and preserves autonomous modes", async () => {
 		const state = {
 			plan: { status: "inactive" },
 			vibe: { status: "inactive" },
@@ -233,16 +219,16 @@ describe("extension control requests", () => {
 		};
 		let unchanged = false;
 		let code: string | undefined;
-		const calls: Array<{ mode: "plan" | "vibe"; action: "enter" | "exit" }> =
+		const vCalls: Array<{ mode: "plan" | "vibe"; action: "enter" | "exit" }> =
 			[];
-		const host = {
+		const vHost = {
 			harness: "omp",
 			pi: {},
 			ctx: {
 				sessionModes: {
 					getState: () => state,
-					set: async (req: (typeof calls)[number]) => {
-						calls.push(req);
+					set: async (req: (typeof vCalls)[number]) => {
+						vCalls.push(req);
 						if (code) return { ok: false, code };
 						if (!unchanged)
 							state[req.mode].status =
@@ -252,16 +238,16 @@ describe("extension control requests", () => {
 				},
 			},
 		};
-		const read = () => answerControl({ kind: "mode.get" }, host);
+		const read = () => answerControl({ kind: "mode.get" }, vHost);
 		const set = (mode: string) =>
 			answerControl(
 				{ kind: mode === "vibe" ? "mode.vibe.set" : "mode.set", mode },
-				host,
+				vHost,
 			);
 		expect(await read()).toEqual({ result: "ok", mode: "default", vibe: true });
 		expect(await set("vibe")).toEqual({ result: "ok", mode: "vibe" });
 		expect(await set("plan")).toMatchObject({ result: "failed", mode: "vibe" });
-		expect(calls).toHaveLength(1);
+		expect(vCalls).toHaveLength(1);
 		expect(await set("default")).toEqual({ result: "ok", mode: "default" });
 		code = "busy";
 		expect(await set("vibe")).toMatchObject({
@@ -286,10 +272,7 @@ describe("extension control requests", () => {
 			state[mode].status = "inactive";
 		}
 		expect(await set("fictitious")).toMatchObject({ result: "unsupported" });
-		expect(calls).toHaveLength(5);
-	});
-
-	test("a host without mode control", async () => {
+		expect(vCalls).toHaveLength(5);
 		expect(
 			await answerControl(
 				{ kind: "mode.get" },

@@ -11,7 +11,7 @@ function gate(over: Partial<EnrollDeps> = {}) {
 	const written: { tty: string; text: string }[] = [];
 	const events: EnrollEvent[] = [];
 	let now = 1_000_000;
-	const deps: EnrollDeps = {
+	const g = new EnrollGate({
 		ttyOf: () => "/dev/ttys009",
 		ownedByUser: () => true,
 		processesOn: () => [4242, 4243],
@@ -19,8 +19,7 @@ function gate(over: Partial<EnrollDeps> = {}) {
 		writeTty: (tty, text) => written.push({ tty, text }),
 		now: () => now,
 		...over,
-	};
-	const g = new EnrollGate(deps);
+	});
 	g.onEvent = (e) => events.push(e);
 	return {
 		g,
@@ -48,14 +47,13 @@ const codeOfAsync = async (fn: () => Promise<unknown>) => {
 		return e instanceof RpcError ? e.code : String(e);
 	}
 };
-const shown = (text: string) => /type: (\S+)/.exec(text)![1]!;
 
 describe("enrollment terminal check", () => {
-	test("the confirmation (10 characters, ~49 bits) goes only to the terminal", async () => {
+	test("10-char ~49-bit confirmation prints only to tty, ratelimits & invalidates old tickets", async () => {
 		const { g, written, events, tick } = gate();
 		const r = await g.start(4242);
 		expect(Object.keys(r).sort()).toEqual(["ticket", "tty"]);
-		const word = shown(written[0]!.text);
+		const word = /type: (\S+)/.exec(written[0]!.text)![1]!;
 		expect(word).toMatch(/^[A-HJKMNP-Z2-9]{5}-[A-HJKMNP-Z2-9]{5}$/);
 		expect(31 ** 10).toBeGreaterThan(2 ** 49);
 		expect(JSON.stringify(r)).not.toContain(word.slice(0, 5));
@@ -65,13 +63,21 @@ describe("enrollment terminal check", () => {
 		expect(g.confirm(r.ticket, word.toLowerCase())).toBe(true);
 		expect(events.map((e) => e.kind)).toEqual(["ticket", "wrong", "confirmed"]);
 		expect(codeOf(() => g.confirm(r.ticket, word))).toBe("not_a_terminal");
+
+		const g2 = gate();
+		const replaced = await g2.g.start(4242);
+		g2.tick(20_000);
+		await g2.g.start(4242);
+		expect(codeOf(() => g2.g.confirm(replaced.ticket, "x"))).toBe(
+			"not_a_terminal",
+		);
 	});
 
-	test("brute force (the review's PoC): a guessing loop gets a handful of tickets an hour", async () => {
+	test("brute-force hourly cap limits issued tickets and wins=0", async () => {
 		const { g, tick, events } = gate();
 		let tickets = 0;
 		let wins = 0;
-		for (let elapsed = 0; elapsed < 60 * 60_000; ) {
+		for (let elapsed = 0; elapsed < 3_600_000; elapsed += 1000) {
 			let r: { ticket: string } | null = null;
 			try {
 				r = await g.start(4242);
@@ -80,48 +86,35 @@ describe("enrollment terminal check", () => {
 				expect((e as RpcError).code).toBe("rate_limited");
 			}
 			if (r)
-				for (let i = 0; i < 3; i++) {
+				for (let i = 0; i < 3; i++, tick(1000), elapsed += 1000)
 					try {
 						if (g.confirm(r.ticket, "AAAAA-AAAAA")) wins++;
 					} catch {}
-					tick(1000);
-					elapsed += 1000;
-				}
 			tick(1000);
-			elapsed += 1000;
 		}
 		expect(wins).toBe(0);
 		expect(tickets).toBeLessThanOrEqual(10);
 		expect(events.filter((e) => e.kind === "ticket").length).toBe(tickets);
 	});
 
-	test("one ticket at a time: a new one ends the old one", async () => {
-		const { g, tick } = gate();
-		const a = await g.start(4242);
-		tick(20_000);
-		await g.start(4242);
-		expect(codeOf(() => g.confirm(a.ticket, "x"))).toBe("not_a_terminal");
-	});
-
-	test("no terminal, someone else's terminal, a pid not on it, or a process under an agent host: refused", async () => {
-		const cases: Partial<EnrollDeps>[] = [
+	test("non-terminal, unowned, missing pid, agent-hosted & ancestry cycle checks", async () => {
+		for (const over of [
 			{ ttyOf: () => null },
 			{ ownedByUser: () => false },
 			{ processesOn: () => [999] },
-			{ agentHost: (pid) => (pid === 4243 ? "Claude Code" : null) },
-		];
-		for (const over of cases) {
+			{ agentHost: (pid: number) => (pid === 4243 ? "Claude Code" : null) },
+		] satisfies Partial<EnrollDeps>[]) {
 			const { g, written, events } = gate(over);
 			expect(await codeOfAsync(() => g.start(4242))).toBe("not_a_terminal");
 			expect(written).toHaveLength(0);
 			expect(events.map((e) => e.kind)).toEqual(["refused"]);
 		}
 		expect(await codeOfAsync(() => gate().g.start(1))).toBe("not_a_terminal");
-	});
 
-	test("ancestry: the process itself counts, there is no depth cutoff, cycles end", () => {
-		type P = { pid: number; ppid: number; args: string };
-		const table = new Map<number, P>();
+		const table = new Map<
+			number,
+			{ pid: number; ppid: number; args: string }
+		>();
 		table.set(100, { pid: 100, ppid: 50, args: "claude" });
 		table.set(50, { pid: 50, ppid: 1, args: "-zsh" });
 		let parent = 100;

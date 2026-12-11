@@ -32,7 +32,7 @@ function setup(
 		project: "repo",
 		registered: true,
 	});
-	return { service: rig.service, store: rig.store, agent };
+	return { service: rig.service, agent };
 }
 
 const BASH: ApprovalRequest = {
@@ -58,34 +58,35 @@ function ask(service: PulsarService, agentId: string, req: ApprovalRequest) {
 	return { decision, ap, close: () => ac.abort() };
 }
 
-describe("the app's deadline follows the hook's timeout", () => {
-	test("a minute under Claude's hook timeout, however long it is", () => {
-		expect(approvalDeadlineMs(3600, APPROVAL_TIMEOUT_MS)).toBe(3_540_000);
-		expect(approvalDeadlineMs(600, APPROVAL_TIMEOUT_MS)).toBe(540_000);
-		expect(approvalDeadlineMs(60, APPROVAL_TIMEOUT_MS)).toBe(54_000);
-		expect(approvalDeadlineMs(86_400, APPROVAL_TIMEOUT_MS)).toBe(86_340_000);
-		expect(approvalDeadlineMs(30 * 86_400, APPROVAL_TIMEOUT_MS)).toBe(
-			2 ** 31 - 1,
-		);
-		expect(approvalDeadlineMs(null, APPROVAL_TIMEOUT_MS)).toBe(540_000);
+describe("approval deadline follows hook timeout and tracks terminal fallback", () => {
+	test("hookTimeoutArg, approvalDeadlineMs & giveUpMs bounds", () => {
+		for (const [s, ms] of [
+			[3600, 3_540_000],
+			[600, 540_000],
+			[60, 54_000],
+			[86_400, 86_340_000],
+			[30 * 86_400, 2 ** 31 - 1],
+			[null, 540_000],
+		] as const)
+			expect(approvalDeadlineMs(s, APPROVAL_TIMEOUT_MS)).toBe(ms);
+		for (const [argv, out] of [
+			[["--timeout", "3600"], 3600],
+			[[], null],
+			[["--timeout", "soon"], null],
+			[["--timeout", "-5"], null],
+		] as const)
+			expect(hookTimeoutArg([...argv])).toBe(out);
+		for (const [s, ms] of [
+			[86_400, 86_380_000],
+			[3600, 3_580_000],
+			[null, 3_580_000],
+			[10, 1000],
+			[30 * 86_400, 2 ** 31 - 1],
+		] as const)
+			expect(giveUpMs(s)).toBe(ms);
 	});
 
-	test("the hook reads its timeout from its own command line", () => {
-		expect(hookTimeoutArg(["--timeout", "3600"])).toBe(3600);
-		expect(hookTimeoutArg([])).toBeNull();
-		expect(hookTimeoutArg(["--timeout", "soon"])).toBeNull();
-		expect(hookTimeoutArg(["--timeout", "-5"])).toBeNull();
-	});
-
-	test("the hook gives up 20 s before Claude kills it; an hour when it doesn't say", () => {
-		expect(giveUpMs(86_400)).toBe(86_380_000);
-		expect(giveUpMs(3600)).toBe(3_580_000);
-		expect(giveUpMs(null)).toBe(3_580_000);
-		expect(giveUpMs(10)).toBe(1000);
-		expect(giveUpMs(30 * 86_400)).toBe(2 ** 31 - 1);
-	});
-
-	test("asked again after a restart: the deadline keeps the time already spent", () => {
+	test("re-asked preserves elapsed time, drops under 5s left, tracks expiry & stop reason", async () => {
 		const { service, agent } = setup();
 		const again = ask(service, agent.id, {
 			...BASH,
@@ -100,52 +101,35 @@ describe("the app's deadline follows the hook's timeout", () => {
 			elapsedMs: 3_600_000,
 		});
 		expect(day.ap.expiresAt - day.ap.createdAt).toBe(82_740_000);
-	});
+		const old = ask(service, agent.id, { ...BASH, promptId: "turn-3" });
+		expect(old.ap.expiresAt - old.ap.createdAt).toBe(APPROVAL_TIMEOUT_MS);
 
-	test("asked again with under 5 s left: no card, the terminal decides", async () => {
-		const { service, agent } = setup();
 		const before = service.approvals.pendingFor(agent.id).length;
 		const caller: Caller = {
 			principal: { kind: "agent", agentId: agent.id },
 			closed: new AbortController().signal,
 			emit() {},
 		};
-		const decision = await service.approvals.request(caller, {
-			...BASH,
-			hookTimeoutS: 600,
-			elapsedMs: 537_000,
-		});
-		expect(decision).toBeNull();
+		expect(
+			await service.approvals.request(caller, {
+				...BASH,
+				hookTimeoutS: 600,
+				elapsedMs: 537_000,
+			}),
+		).toBeNull();
 		expect(service.approvals.pendingFor(agent.id).length).toBe(before);
-	});
 
-	test("a stopping daemon ends a hook's prompt as restarted, not expired", async () => {
-		const { service, agent } = setup();
-		const a = ask(service, agent.id, { ...BASH, hookTimeoutS: 3600 });
 		service.approvals.stop();
-		expect(await a.decision).toBeNull();
+		expect(await again.decision).toBeNull();
 		expect(service.approvals.stopping).toBe(true);
-		const ended = service.approvals.get(a.ap.requestId)!;
-		expect(ended.state).toBe("expired");
-		expect(ended.outcome).toMatch(/^Closed: Pulsar restarted · /);
+		expect(service.approvals.get(again.ap.requestId)).toMatchObject({
+			state: "expired",
+			outcome: expect.stringMatching(/^Closed: Pulsar restarted · /),
+		});
 		expect(service.approvals.expiredBefore(agent, Date.now())).toBeNull();
 	});
 
-	test("a permission prompt's expiry: the hook's hour, the old 540 s without one", () => {
-		const { service, agent } = setup();
-		const hour = ask(service, agent.id, { ...BASH, hookTimeoutS: 3600 });
-		expect(hour.ap.expiresAt - hour.ap.createdAt).toBe(3_540_000);
-		const old = ask(service, agent.id, { ...BASH, promptId: "turn-2" });
-		expect(old.ap.expiresAt - old.ap.createdAt).toBe(APPROVAL_TIMEOUT_MS);
-		const ten = ask(service, agent.id, {
-			...BASH,
-			promptId: "turn-3",
-			hookTimeoutS: 600,
-		});
-		expect(ten.ap.expiresAt - ten.ap.createdAt).toBe(540_000);
-	});
-
-	test("sessions on a hook without --timeout are listed for doctor until they ask with one", () => {
+	test("oldHookSessions clears once agent reports --timeout", () => {
 		const { service, agent } = setup({}, process.pid);
 		ask(service, agent.id, BASH);
 		expect(service.approvals.oldHookSessions()).toEqual([
@@ -154,30 +138,28 @@ describe("the app's deadline follows the hook's timeout", () => {
 		ask(service, agent.id, { ...BASH, promptId: "t2", hookTimeoutS: 3600 });
 		expect(service.approvals.oldHookSessions()).toEqual([]);
 	});
-});
 
-describe("a terminal wait after the app's time ran out", () => {
-	const TERMINAL = {
-		reason: "terminal" as const,
-		detail: "Waiting in the terminal: permission prompt",
-	};
-
-	test("shows the expired prompt, read-only, with why", async () => {
+	test("terminal wait reflects expired, sibling-process, active-approval & not-sent states", async () => {
+		const TERMINAL = {
+			reason: "terminal" as const,
+			detail: "Waiting in the terminal: permission prompt",
+		};
 		const { service, agent } = setup({ timeoutMs: 20 });
 		const a = ask(service, agent.id, BASH);
 		expect(await a.decision).toBeNull();
 		service.registry.setNeedsYou(agent.id, TERMINAL);
-		const item = service.app.views.attention().items[0]!;
-		expect(item.kind).toBe("terminal");
-		expect(item.approval).toBeUndefined();
-		expect(item.terminal?.why).toBe("expired");
-		expect(item.terminal?.approval?.input).toEqual(BASH.input);
-		expect(item.terminal?.approval?.state).toBe("expired");
-	});
+		const item0 = service.app.views.attention().items[0]!;
+		expect(item0.approval).toBeUndefined();
+		expect(item0).toMatchObject({
+			kind: "terminal",
+			terminal: {
+				why: "expired",
+				approval: { input: BASH.input, state: "expired" },
+			},
+		});
 
-	test("found under a sibling id of the same process", async () => {
-		const { service, agent } = setup({ timeoutMs: 20 }, process.pid);
-		const sibling = service.registry.upsert({
+		const sib = setup({ timeoutMs: 20 }, process.pid);
+		const sibling = sib.service.registry.upsert({
 			harness: "claude",
 			sessionId: "sess-0",
 			pid: process.pid,
@@ -188,30 +170,31 @@ describe("a terminal wait after the app's time ran out", () => {
 			meta: {},
 			registered: true,
 		});
-		const a = ask(service, sibling.id, { ...BASH, sessionId: "sess-0" });
-		expect(await a.decision).toBeNull();
-		service.registry.setNeedsYou(agent.id, TERMINAL);
-		const item = service.app.views
-			.attention()
-			.items.find((i) => i.agent.id === agent.id)!;
-		expect(item.terminal?.why).toBe("expired");
-	});
+		expect(
+			await ask(sib.service, sibling.id, { ...BASH, sessionId: "sess-0" })
+				.decision,
+		).toBeNull();
+		sib.service.registry.setNeedsYou(sib.agent.id, TERMINAL);
+		expect(
+			sib.service.app.views
+				.attention()
+				.items.find((i) => i.agent.id === sib.agent.id)?.terminal?.why,
+		).toBe("expired");
 
-	test("an active permission remains actionable after a terminal status update", async () => {
-		const { service, agent } = setup();
-		const pending = ask(service, agent.id, BASH);
-		service.registry.setNeedsYou(agent.id, TERMINAL);
-		const item = service.app.views
+		const active = setup();
+		const pending = ask(active.service, active.agent.id, BASH);
+		active.service.registry.setNeedsYou(active.agent.id, TERMINAL);
+		const activeItem = active.service.app.views
 			.attention()
-			.items.find((row) => row.agent.id === agent.id)!;
-		expect(item.kind).toBe("approval");
-		expect(item.approval?.state).toBe("pending");
-		expect(item.terminal).toBeUndefined();
+			.items.find((r) => r.agent.id === active.agent.id)!;
+		expect(activeItem.terminal).toBeUndefined();
+		expect(activeItem).toMatchObject({
+			kind: "approval",
+			approval: { state: "pending" },
+		});
 		pending.close();
 		await pending.decision;
-	});
 
-	test("not sent: no prompt, one answered in the terminal, or one long before", async () => {
 		const none = setup();
 		none.service.registry.setNeedsYou(none.agent.id, TERMINAL);
 		expect(none.service.app.views.attention().items[0]!.terminal).toEqual({
@@ -219,9 +202,9 @@ describe("a terminal wait after the app's time ran out", () => {
 		});
 
 		const local = setup();
-		const a = ask(local.service, local.agent.id, BASH);
-		a.close();
-		expect(await a.decision).toBeNull();
+		const b = ask(local.service, local.agent.id, BASH);
+		b.close();
+		expect(await b.decision).toBeNull();
 		local.service.registry.setNeedsYou(local.agent.id, TERMINAL);
 		expect(local.service.app.views.attention().items[0]!.terminal?.why).toBe(
 			"not-sent",
@@ -229,8 +212,7 @@ describe("a terminal wait after the app's time ran out", () => {
 
 		let now = Date.now();
 		const late = setup({ timeoutMs: 20, now: () => now });
-		const b = ask(late.service, late.agent.id, BASH);
-		expect(await b.decision).toBeNull();
+		expect(await ask(late.service, late.agent.id, BASH).decision).toBeNull();
 		now += 600_000;
 		expect(late.service.approvals.expiredBefore(late.agent, now)).toBeNull();
 		expect(

@@ -10,6 +10,7 @@ import { agentRecord } from "./subagent-fixtures.ts";
 let home: string;
 let cwd: string;
 let origPath: string | undefined;
+
 beforeEach(async () => {
 	origPath = process.env.PATH;
 	home = await mkdtemp(join(tmpdir(), "pulsar-agy-skills-"));
@@ -20,13 +21,7 @@ beforeEach(async () => {
 	await mkdir(binDir, { recursive: true });
 	await writeFile(
 		join(binDir, "agy"),
-		`#!/bin/sh
-if [ "$1" = "plugin" ]; then
-  echo '[]'
-  exit 0
-fi
-exit 0
-`,
+		`#!/bin/sh\nif [ "$1" = "plugin" ]; then echo '[]'; exit 0; fi\nexit 0\n`,
 		{ mode: 0o755 },
 	);
 	process.env.PATH = origPath ? `${binDir}${delimiter}${origPath}` : binDir;
@@ -46,15 +41,15 @@ async function skill(parent: string, folder: string, name = folder) {
 	return join(dir, "SKILL.md");
 }
 
-test("manifest paths select nested skills and preserve inherited exclusions", async () => {
-	const root = join(home, "bluepeak", ".agents");
-	const folder = join(root, "skills");
-	const file = await skill(folder, "database/migrate", "run-migration");
+test("manifest inherits/exclude, precedence, deep worktree stop & native slash controls", async () => {
+	const agentsRoot = join(home, "bluepeak", ".agents");
+	const folder = join(agentsRoot, "skills");
+	const migFile = await skill(folder, "database/migrate", "run-migration");
 	await skill(folder, "database/hidden");
 	await skill(folder, "database/unlisted");
-	await skill(root, "outside");
+	await skill(agentsRoot, "outside");
 	await writeFile(
-		join(root, "team.json"),
+		join(agentsRoot, "team.json"),
 		JSON.stringify({
 			entries: [
 				{
@@ -65,25 +60,40 @@ test("manifest paths select nested skills and preserve inherited exclusions", as
 		}),
 	);
 	await writeFile(
-		join(root, "skills.json"),
+		join(agentsRoot, "skills.json"),
 		JSON.stringify({
 			inherits: [{ path: ".agents/team.json", exclude: ["database/hidden"] }],
 		}),
 	);
-	const entries = await antigravityCommands(cwd, home);
-	expect(entries.map((entry) => entry.name)).toEqual(["run-migration"]);
-	expect(entries[0]?.path).toBe(file);
-});
+	const manifest = await antigravityCommands(cwd, home);
+	expect([manifest.map((e) => e.name), manifest[0]?.path]).toEqual([
+		["run-migration"],
+		migFile,
+	]);
 
-test("Antigravity resolves CLI, project, configured, and built-in skills with native precedence", async () => {
+	const inside = join(cwd, ...Array(16).fill("nested"));
+	await mkdir(inside, { recursive: true });
+	await skill(folder, "outer");
+	await rm(join(agentsRoot, "skills.json"));
+	expect(
+		(await antigravityCommands(inside, home)).map((s) => s.name),
+	).toContain("outer");
+	await writeFile(join(cwd, ".git"), "gitdir: ../metadata");
+	await skill(join(cwd, ".agents", "skills"), "inner");
+	expect((await antigravityCommands(inside, home)).map((s) => s.name)).toEqual([
+		"inner",
+	]);
+	await rm(join(cwd, ".git"));
+	await rm(join(cwd, ".agents"), { recursive: true, force: true });
+
 	const config = join(home, ".gemini", "config");
 	const shared = join(home, "external");
 	await mkdir(config, { recursive: true });
-	await skill(join(home, "bluepeak", ".agents", "skills"), "project");
+	await skill(folder, "project");
 	await skill(join(config, "skills"), "dupe");
 	await skill(shared, "discard");
 	await skill(shared, "picked", "selected");
-	const first = await skill(
+	const cliDupe = await skill(
 		join(home, ".gemini", "antigravity-cli", "skills"),
 		"dupe",
 	);
@@ -99,32 +109,18 @@ test("Antigravity resolves CLI, project, configured, and built-in skills with na
 			exclude: ["dupe"],
 		}),
 	);
-	const entries = await antigravityCommands(cwd, home);
-	expect(entries.map((e) => e.name).sort()).toEqual([
+	const prec = await antigravityCommands(cwd, home);
+	expect(prec.map((e) => e.name).sort()).toEqual([
 		"antigravity-guide",
 		"dupe",
+		"outer",
 		"project",
 		"selected",
 	]);
-	expect(entries.find((e) => e.name === "dupe")?.path).toBe(first);
-});
+	expect(prec.find((e) => e.name === "dupe")?.path).toBe(cliDupe);
+}, 15_000);
 
-test("deep workspaces inherit repository skills and stop at a nested worktree", async () => {
-	const inside = join(cwd, ...Array(16).fill("nested"));
-	await mkdir(inside, { recursive: true });
-	await skill(join(home, "bluepeak", ".agents", "skills"), "outer");
-	expect((await antigravityCommands(inside, home)).map((s) => s.name)).toEqual([
-		"outer",
-	]);
-
-	await writeFile(join(cwd, ".git"), "gitdir: ../metadata");
-	await skill(join(cwd, ".agents", "skills"), "inner");
-	expect((await antigravityCommands(inside, home)).map((s) => s.name)).toEqual([
-		"inner",
-	]);
-});
-
-test("native slash requests target the exact skill, verified user and session; terminal controls stay local", async () => {
+test("native slash invocation targets exact skill, verified user, session/hook inbox & /usage", async () => {
 	const file = await skill(
 		join(home, "bluepeak", ".agents", "skills"),
 		"my-skill",
@@ -164,6 +160,7 @@ test("native slash requests target the exact skill, verified user and session; t
 			};
 		},
 	});
+
 	const catalog = await controls.commands(target.id);
 	const noInbox = await antigravityControlEntries(
 		{ ...target, registered: false, model: "recorded-model" },
@@ -174,36 +171,27 @@ test("native slash requests target the exact skill, verified user and session; t
 	expect(noInbox.find((e) => e.name === "model")).toMatchObject({
 		description: "Last recorded model: recorded-model",
 	});
-	expect(noInbox.find((e) => e.name === "model")?.terminalOnly).toBeUndefined();
-	expect(noInbox.find((e) => e.name === "effort")?.terminalOnly).toBe(true);
+	expect([
+		noInbox.find((e) => e.name === "model")?.terminalOnly,
+		noInbox.find((e) => e.name === "effort")?.terminalOnly,
+	]).toEqual([undefined, true]);
 	expect(
 		await controls.run({ ...target, model: "recorded-model" }, "/model", user),
 	).toMatchObject({
 		result: "ok",
 		detail: "Last recorded model: recorded-model",
 	});
-	expect(await controls.run(target, "/model other", user)).toMatchObject({
-		result: "unsupported",
-	});
-	expect(await controls.run(target, "/effort high", user)).toMatchObject({
-		result: "unsupported",
-	});
-	expect(catalog.commands.find((c) => c.name === "plugin")?.terminalOnly).toBe(
-		true,
+	expect((await controls.run(target, "/model other", user)).result).toBe(
+		"unsupported",
 	);
-	expect(catalog.commands.find((c) => c.name === "skill:plugin")?.skill).toBe(
-		true,
+	expect((await controls.run(target, "/effort high", user)).result).toBe(
+		"unsupported",
 	);
-	expect(
-		(
-			await controls.run(
-				{ ...target, id: "antigravity:pid:42", sessionId: "pid:42" },
-				"/my-skill",
-				user,
-			)
-		).result,
-	).toBe("unsupported");
-	expect(catalog.runnable).toBe(true);
+	expect([
+		catalog.commands.find((c) => c.name === "plugin")?.terminalOnly,
+		catalog.commands.find((c) => c.name === "skill:plugin")?.skill,
+		catalog.runnable,
+	]).toEqual([true, true, true]);
 	expect(
 		catalog.commands.find((e) => e.name === "my-skill"),
 	).not.toHaveProperty("path");
@@ -218,21 +206,22 @@ test("native slash requests target the exact skill, verified user and session; t
 		result: "ok",
 		detail: expect.stringContaining("terminal only"),
 	});
-	expect((await controls.run(target, "/compact please", user)).result).toBe(
-		"unsupported",
-	);
-	expect((await controls.run(target, "/my-skill without auth")).result).toBe(
-		"unsupported",
-	);
-	expect(
-		(
-			await controls.run(
-				{ ...target, registered: false },
-				"/my-skill missing inbox",
-				user,
-			)
-		).result,
-	).toBe("unsupported");
+	for (const res of [
+		await controls.run(
+			{ ...target, id: "antigravity:pid:42", sessionId: "pid:42" },
+			"/my-skill",
+			user,
+		),
+		await controls.run(target, "/compact please", user),
+		await controls.run(target, "/my-skill without auth"),
+		await controls.run(
+			{ ...target, registered: false },
+			"/my-skill missing inbox",
+			user,
+		),
+	])
+		expect(res.result).toBe("unsupported");
+
 	expect(
 		(await controls.run(target, "/my-skill verify the log", user)).via,
 	).toBe("inbox");
@@ -240,11 +229,12 @@ test("native slash requests target the exact skill, verified user and session; t
 		[target.id, expect.stringContaining(JSON.stringify(file)), user],
 	]);
 	expect((calls[0] as string[])[1]).toContain("verify the log");
+
 	target.registered = false;
 	knownHook = true;
 	expect(
 		(await controls.commands(target.id)).commands.find(
-			(entry) => entry.name === "my-skill",
+			(e) => e.name === "my-skill",
 		)?.terminalOnly,
 	).toBeUndefined();
 	expect(
@@ -254,40 +244,20 @@ test("native slash requests target the exact skill, verified user and session; t
 	knownHook = false;
 	expect(
 		(await controls.commands(target.id)).commands.find(
-			(entry) => entry.name === "my-skill",
+			(e) => e.name === "my-skill",
 		)?.terminalOnly,
 	).toBe(true);
-	expect(await controls.run(target, "/my-skill no proof", user)).toMatchObject({
-		result: "unsupported",
-	});
-	expect(calls).toHaveLength(2);
+	expect((await controls.run(target, "/my-skill no proof", user)).result).toBe(
+		"unsupported",
+	);
+
 	target.registered = true;
 	expect(
 		catalog.commands.find((c) => c.name === "usage")?.terminalOnly,
 	).toBeUndefined();
-	const binDir = join(home, "bin");
-	await mkdir(binDir, { recursive: true });
 	await writeFile(
-		join(binDir, "agy"),
-		`#!/bin/sh
-if [ "$1" = "plugin" ]; then
-  echo '[]'
-  exit 0
-fi
-echo '${JSON.stringify({
-			command: {
-				name: "usage",
-				data: {
-					groups: [
-						{
-							name: "Gemini Models",
-							buckets: [{ name: "5-hour", remaining_fraction: 0.72 }],
-						},
-					],
-				},
-			},
-		})}'
-`,
+		join(home, "bin", "agy"),
+		`#!/bin/sh\nif [ "$1" = "plugin" ]; then echo '[]'; exit 0; fi\necho '${JSON.stringify({ command: { name: "usage", data: { groups: [{ name: "Gemini Models", buckets: [{ name: "5-hour", remaining_fraction: 0.72 }] }] } } })}'\n`,
 		{ mode: 0o755 },
 	);
 	expect(await controls.run(target, "/usage", user)).toMatchObject({
@@ -295,8 +265,8 @@ echo '${JSON.stringify({
 		detail: "Gemini Models — 5-hour: 72% remaining",
 	});
 	await rm(file);
-	expect((await controls.run(target, "/my-skill", user)).result).toBe(
-		"unsupported",
-	);
-	expect(calls).toHaveLength(2);
+	expect([
+		(await controls.run(target, "/my-skill", user)).result,
+		calls.length,
+	]).toEqual(["unsupported", 2]);
 }, 15_000);

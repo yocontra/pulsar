@@ -24,184 +24,216 @@ const CODEX_LOG = join(
 	"codex",
 	"rollout-2026-11-10T11-00-00-0000bbbb-1111-4222-8333-444455556666.jsonl",
 );
-
-function parsed(harness: string, file: string) {
-	const support = (driverFor(harness) as HarnessDriver).transcript!;
-	return support.parse(
+const parsed = (harness: string, file: string) =>
+	(driverFor(harness) as HarnessDriver).transcript!.parse(
 		readFileSync(file, "utf8"),
 		newParseState({ atStart: true }),
 	);
-}
 
-describe("touched files from transcript tool calls", () => {
-	test("Claude Edit counts, Read does not", () => {
-		const w = workFrom(parsed("claude", CLAUDE_LOG), "/work/demo");
-		expect(w.touches.map((t) => [t.verb, t.path])).toEqual([
-			["Edited", "/work/demo/src/auth/session.ts"],
-		]);
-		expect(w.lastText).toBeTruthy();
-	});
+test("workFrom & callTouches track real edits, apply_patch & isolate denied sibling", () => {
+	const claudeWork = workFrom(parsed("claude", CLAUDE_LOG), "/work/demo");
+	expect(claudeWork.touches.map((t) => [t.verb, t.path])).toEqual([
+		["Edited", "/work/demo/src/auth/session.ts"],
+	]);
+	expect(claudeWork.lastText).toBeTruthy();
+	expect(
+		workFrom(parsed("codex", CODEX_LOG), "/work/demo").touches.map((t) => [
+			t.verb,
+			t.path,
+		]),
+	).toEqual([["Patched", "/work/demo/src/net.ts"]]);
 
-	test("Codex apply_patch names its files, relative to the folder", () => {
-		const w = workFrom(parsed("codex", CODEX_LOG), "/work/demo");
-		expect(w.touches.map((t) => [t.verb, t.path])).toEqual([
-			["Patched", "/work/demo/src/net.ts"],
-		]);
-	});
-
-	test("a sibling's success cannot confirm a denied edit in another checkout", () => {
-		const events: TranscriptEvent[] = ["left", "right"].flatMap(
-			(sidechain, i) => {
-				const tool = {
-					name: "edit",
-					callId: "1",
-					cwd: `/checkout/${sidechain}`,
-					input: { path: "same.ts" },
-				};
-				return [
-					{
-						id: `call-${i}`,
-						sidechain,
-						ts: 1,
-						role: "assistant",
-						kind: "tool_call",
-						tool,
-						text: "",
-					},
-					{
-						id: `result-${i}`,
-						sidechain,
-						ts: 2,
-						role: "tool",
-						kind: "tool_result",
-						tool: { ...tool, detail: { denied: i === 0 } },
-						text: "",
-					},
-				];
-			},
-		);
-		expect(workFrom(events, "/parent").touches.map((t) => t.path)).toEqual([
-			"/checkout/right/same.ts",
-		]);
-	});
-
-	test("other harnesses' edit tools, and apply_patch run through a shell", () => {
-		expect(callTouches("edit", { path: "src/a.ts" }, "/w")).toEqual([
-			{ path: "/w/src/a.ts", verb: "Edited" },
-		]);
-		expect(callTouches("write", { filePath: "/x/b.md" }, "/w")).toEqual([
-			{ path: "/x/b.md", verb: "Wrote" },
-		]);
-		expect(
-			callTouches("MultiEdit", { file_path: "../c.ts", edits: [] }, "/w/sub"),
-		).toEqual([{ path: "/w/c.ts", verb: "Edited" }]);
-		expect(
-			callTouches(
-				"exec_command",
+	const events: TranscriptEvent[] = ["left", "right"].flatMap(
+		(sidechain, i) => {
+			const tool = {
+				name: "edit",
+				callId: "1",
+				cwd: `/checkout/${sidechain}`,
+				input: { path: "same.ts" },
+			};
+			return [
 				{
-					cmd: "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: d.ts\n+x\n*** Delete File: e.ts\n*** End Patch\nEOF",
+					id: `call-${i}`,
+					sidechain,
+					ts: 1,
+					role: "assistant",
+					kind: "tool_call",
+					tool,
+					text: "",
 				},
-				"/w",
-			),
-		).toEqual([
-			{ path: "/w/d.ts", verb: "Wrote" },
-			{ path: "/w/e.ts", verb: "Deleted" },
-		]);
-		expect(callTouches("Read", { file_path: "/w/a.ts" }, "/w")).toEqual([]);
-		expect(callTouches("bash", { command: "ls" }, "/w")).toEqual([]);
-	});
+				{
+					id: `result-${i}`,
+					sidechain,
+					ts: 2,
+					role: "tool",
+					kind: "tool_result",
+					tool: { ...tool, detail: { denied: i === 0 } },
+					text: "",
+				},
+			];
+		},
+	);
+	expect(workFrom(events, "/parent").touches.map((t) => t.path)).toEqual([
+		"/checkout/right/same.ts",
+	]);
+
+	expect(callTouches("edit", { path: "src/a.ts" }, "/w")).toEqual([
+		{ path: "/w/src/a.ts", verb: "Edited" },
+	]);
+	expect(callTouches("write", { filePath: "/x/b.md" }, "/w")).toEqual([
+		{ path: "/x/b.md", verb: "Wrote" },
+	]);
+	expect(
+		callTouches("MultiEdit", { file_path: "../c.ts", edits: [] }, "/w/sub"),
+	).toEqual([{ path: "/w/c.ts", verb: "Edited" }]);
+	expect(
+		callTouches(
+			"exec_command",
+			{
+				cmd: "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: d.ts\n+x\n*** Delete File: e.ts\n*** End Patch\nEOF",
+			},
+			"/w",
+		),
+	).toEqual([
+		{ path: "/w/d.ts", verb: "Wrote" },
+		{ path: "/w/e.ts", verb: "Deleted" },
+	]);
+	expect([
+		callTouches("Read", { file_path: "/w/a.ts" }, "/w"),
+		callTouches("bash", { command: "ls" }, "/w"),
+	]).toEqual([[], []]);
 });
 
-describe("question parsing", () => {
-	const rows = [
+test("parseQuestion & rank score scope, tags, branch/words & caller exclusion", () => {
+	const metaRows = [
 		{ name: "fixer", project: "demo", machine: "studio", branch: "fix-1378" },
 	] as AgentRow[];
-	test("paths, numbers, known names, state", () => {
-		expect(
-			parseQuestion("who is editing src/auth/session.ts on demo?", rows),
-		).toMatchObject({ paths: ["src/auth/session.ts"], projects: ["demo"] });
-		expect(parseQuestion("who has PR 1402 or #1378", rows).numbers).toEqual([
-			"1402",
-			"1378",
-		]);
-		expect(parseQuestion("what is fixer doing", rows).agents).toEqual([
-			"fixer",
-		]);
-		expect(parseQuestion("who's idle on studio", rows)).toMatchObject({
-			state: "idle",
-			machines: ["studio"],
-		});
-		expect(parseQuestion("anyone on fix-1378", rows).branches).toEqual([
-			"fix-1378",
-		]);
-		expect(parseQuestion("who touched package.json", rows).paths).toEqual([
-			"package.json",
-		]);
+	expect(
+		parseQuestion("who is editing src/auth/session.ts on demo?", metaRows),
+	).toMatchObject({ paths: ["src/auth/session.ts"], projects: ["demo"] });
+	expect(parseQuestion("who has PR 1402 or #1378", metaRows).numbers).toEqual([
+		"1402",
+		"1378",
+	]);
+	expect(parseQuestion("what is fixer doing", metaRows).agents).toEqual([
+		"fixer",
+	]);
+	expect(parseQuestion("who's idle on studio", metaRows)).toMatchObject({
+		state: "idle",
+		machines: ["studio"],
 	});
+	expect(parseQuestion("anyone on fix-1378", metaRows).branches).toEqual([
+		"fix-1378",
+	]);
+	expect(parseQuestion("who touched package.json", metaRows).paths).toEqual([
+		"package.json",
+	]);
 
-	test("a scope-only question lists who is there; nothing else matches nothing", () => {
-		const r = (over: Partial<AgentRow>) =>
-			({
-				name: "a",
-				id: "a",
-				project: "demo",
-				machine: "m",
-				branch: null,
-				tags: [],
-				state: "idle",
-				lastSeen: 0,
-				activity: null,
-				cwd: null,
-				...over,
-			}) as AgentRow;
-		const list = [r({ id: "1" }), r({ id: "2", state: "busy" })];
-		const q = "who is idle on demo";
-		const res = rank(q, parseQuestion(q, list), list, () => null);
-		expect(res.matches.map((m) => m.agent.id)).toEqual(["1"]);
-		const none = "who works on quantum";
-		expect(rank(none, parseQuestion(none, list), list, () => null).total).toBe(
-			0,
-		);
-	});
-
-	test("evidence names the field that matched (a tag, not 'branch null')", () => {
-		const row = {
-			name: "rev",
-			id: "rev",
+	const mk = (over: Partial<AgentRow>) =>
+		({
+			name: "a",
+			id: "a",
 			project: "demo",
 			machine: "m",
 			branch: null,
-			tags: ["role:reviewer"],
+			tags: [],
 			state: "idle",
 			lastSeen: 0,
 			activity: null,
 			cwd: null,
-		} as unknown as AgentRow;
-		const q = "who is the reviewer";
-		const res = rank(q, parseQuestion(q, [row]), [row], () => null);
-		const evidence = res.matches[0]?.evidence ?? [];
-		expect(evidence).toContain("tag role:reviewer");
-		expect(evidence.join(" ")).not.toContain("branch null");
-	});
+			...over,
+		}) as AgentRow;
+	const list = [mk({ id: "1" }), mk({ id: "2", state: "busy" })];
+	expect(
+		rank(
+			"who is idle on demo",
+			parseQuestion("who is idle on demo", list),
+			list,
+			() => null,
+		).matches.map((m) => m.agent.id),
+	).toEqual(["1"]);
+	expect(
+		rank(
+			"who works on quantum",
+			parseQuestion("who works on quantum", list),
+			list,
+			() => null,
+		).total,
+	).toBe(0);
+
+	const rev = mk({ id: "rev", name: "rev", tags: ["role:reviewer"] });
+	const ev =
+		rank(
+			"who is the reviewer",
+			parseQuestion("who is the reviewer", [rev]),
+			[rev],
+			() => null,
+		).matches[0]?.evidence ?? [];
+	expect(ev).toContain("tag role:reviewer");
+	expect(ev.join(" ")).not.toContain("branch null");
+
+	const bRows = [
+		mk({
+			id: "caller",
+			name: "me",
+			project: "pulsar",
+			branch: "windows",
+			activity: "Reading files",
+			lastSeen: 100,
+		}),
+		mk({
+			id: "worker",
+			name: "reduce-cli-setup-noise",
+			project: "pulsar",
+			branch: "windows",
+			activity: "Windows parity: CI job, process/lock",
+			lastSeen: 100,
+		}),
+		mk({
+			id: "bystander",
+			name: "other",
+			project: "pulsar",
+			branch: "windows",
+			activity: null,
+			lastSeen: 100,
+		}),
+	];
+	const q = "who is working on windows parity";
+	expect(
+		rank(
+			q,
+			parseQuestion(q, bRows),
+			bRows,
+			() => null,
+			1000,
+			20,
+			"caller",
+		).matches.map((m) => m.agent.name),
+	).toEqual(["reduce-cli-setup-noise"]);
+	expect(
+		rank(
+			"what is me doing",
+			parseQuestion("what is me doing", bRows),
+			bRows,
+			() => null,
+			1000,
+			20,
+			"caller",
+		).matches.map((m) => m.agent.name),
+	).toEqual(["me"]);
 });
 
 describe("ask on a daemon (askPool)", () => {
 	let rig: Awaited<ReturnType<typeof createHttpRig>>;
-	let store: ReturnType<typeof createHttpRig> extends Promise<infer R>
-		? R extends { store: infer S }
-			? S
-			: never
-		: never;
+	let store: Awaited<ReturnType<typeof createHttpRig>>["store"];
 	let service: PulsarService;
 	let base: string;
 	const logs = new Map<string, string>();
-
-	const ask = async (question: string, selector?: string) => ({
-		body: await service.askPool(
+	const ask = async (question: string, selector?: string) =>
+		service.askPool(
 			{ question, ...(selector ? { selector } : {}) },
 			{ kind: "human", login: "me@example.com", node: "phone" },
-		),
-	});
+		);
 
 	beforeAll(async () => {
 		rig = await createHttpRig({
@@ -235,142 +267,74 @@ describe("ask on a daemon (askPool)", () => {
 				};
 			},
 		});
-		service = rig.service;
-		store = rig.store;
-		base = rig.base;
-		const add = (
-			harness: string,
-			sessionId: string,
-			name: string,
-			tags: string[] = [],
-		) =>
+		({ service, store, base } = rig);
+		for (const [h, s, n, tags] of [
+			["claude", "c1", "fixer", ["pr:1402"]],
+			["codex", "x1", "netter", []],
+			["pi", "p1", "bystander", []],
+		] as const)
 			rig.seedAgent({
-				harness,
-				sessionId,
-				branch: name === "netter" ? "fix-1378" : "main",
-				tags,
-				name,
+				harness: h,
+				sessionId: s,
+				branch: n === "netter" ? "fix-1378" : "main",
+				tags: [...tags],
+				name: n,
 				status: "idle",
 			});
-		add("claude", "c1", "fixer", ["pr:1402"]);
-		add("codex", "x1", "netter");
-		add("pi", "p1", "bystander");
 	});
-
 	afterAll(() => rig.close());
 
-	test("who is editing a file: from the logs, with evidence, nobody woken", async () => {
+	test("transcript evidence, caller privacy, mtime cache, metadata matching & retired HTTP route", async () => {
 		const r = await ask("who is editing src/auth/session.ts?");
-		expect(r.body.matches.map((m) => m.agent.name)).toEqual(["fixer"]);
-		expect(r.body.matches[0]!.evidence[0]).toMatch(
+		expect(r.matches.map((m) => m.agent.name)).toEqual(["fixer"]);
+		expect(r.matches[0]!.evidence[0]).toMatch(
 			/^Edited src\/auth\/session\.ts \d+[smhd] ago$/,
 		);
 		const net = await ask("who touched net.ts");
-		expect(net.body.matches[0]!.agent.name).toBe("netter");
-		expect(net.body.matches[0]!.evidence[0]).toMatch(/^Patched src\/net\.ts/);
+		expect([
+			net.matches[0]!.agent.name,
+			/^Patched src\/net\.ts/.test(net.matches[0]!.evidence[0]!),
+		]).toEqual(["netter", true]);
 		expect(store.auditLog(5)).toEqual([]);
-	});
 
-	test("agents get no transcript text from other agents; the user does", async () => {
-		const q = { question: "what is fixer doing" };
-		const asUser = await service.askPool(q, {
-			kind: "human",
-			login: "me@example.com",
-			node: "phone",
-		});
+		const asUser = await service.askPool(
+			{ question: "what is fixer doing" },
+			{ kind: "human", login: "me@example.com", node: "phone" },
+		);
+		const asAgent = await service.askPool(
+			{ question: "what is fixer doing" },
+			{ kind: "agent", agentId: "pi:p1" },
+		);
 		expect(
 			asUser.matches[0]!.evidence.some((e) => e.startsWith("last said: ")),
 		).toBe(true);
-		const asAgent = await service.askPool(q, {
-			kind: "agent",
-			agentId: "pi:p1",
-		});
-		expect(asAgent.matches[0]!.agent.name).toBe("fixer");
-		expect(
+		expect([
+			asAgent.matches[0]!.agent.name,
 			asAgent.matches[0]!.evidence.some((e) => e.startsWith("last said: ")),
-		).toBe(false);
-	});
+		]).toEqual(["fixer", false]);
 
-	test("logs are re-read only when they change", async () => {
-		await ask("who touched net.ts");
 		const before = service.ask.reads;
 		await ask("who touched net.ts");
 		expect(service.ask.reads).toBe(before);
 		appendFileSync(logs.get("x1")!, "\n");
 		await ask("who touched net.ts");
 		expect(service.ask.reads).toBeGreaterThan(before);
-	});
 
-	test("PR numbers, branches, agents by name, idle on a project, selectors", async () => {
-		expect((await ask("who has PR 1402")).body.matches[0]).toMatchObject({
+		expect((await ask("who has PR 1402")).matches[0]).toMatchObject({
 			agent: { name: "fixer" },
 			evidence: ["PR #1402"],
 		});
-		expect(
-			(await ask("who is on issue 1378")).body.matches[0]!.evidence,
-		).toContain("branch fix-1378");
-		const doing = (await ask("what is fixer doing")).body.matches[0]!;
-		expect(doing.agent.name).toBe("fixer");
-		expect(doing.evidence.some((e) => e.startsWith("last said: "))).toBe(true);
-		expect((await ask("who is idle on demo")).body.total).toBe(3);
-		expect((await ask("who touched net.ts", "harness=claude")).body.total).toBe(
-			0,
+		expect((await ask("who is on issue 1378")).matches[0]!.evidence).toContain(
+			"branch fix-1378",
 		);
-	});
+		expect((await ask("who is idle on demo")).total).toBe(3);
+		expect((await ask("who touched net.ts", "harness=claude")).total).toBe(0);
 
-	test("the app's HTTP ask route is gone", async () => {
 		const res = await fetch(`${base}/api/v1/ask`, {
 			method: "POST",
 			headers: { "X-Pulsar": "1", "Content-Type": "application/json" },
 			body: JSON.stringify({ question: "who touched net.ts" }),
 		});
 		expect(res.status).toBe(404);
-	});
-
-	test("branch+word question drops branch-only non-matches and excludes caller", async () => {
-		const r = (over: Partial<AgentRow>) =>
-			({
-				name: "a",
-				id: "a",
-				project: "pulsar",
-				machine: "m",
-				branch: "windows",
-				tags: [],
-				state: "idle",
-				lastSeen: 100,
-				...over,
-			}) as AgentRow;
-		const rows = [
-			r({ id: "caller", name: "me", activity: "Reading files" }),
-			r({
-				id: "worker",
-				name: "reduce-cli-setup-noise",
-				activity: "Windows parity: CI job, process/lock",
-			}),
-			r({ id: "bystander", name: "other", activity: null }),
-		];
-		const q = "who is working on windows parity";
-		const res = rank(
-			q,
-			parseQuestion(q, rows),
-			rows,
-			() => null,
-			1000,
-			20,
-			"caller",
-		);
-		expect(res.matches.map((m) => m.agent.name)).toEqual([
-			"reduce-cli-setup-noise",
-		]);
-		const named = rank(
-			"what is me doing",
-			parseQuestion("what is me doing", rows),
-			rows,
-			() => null,
-			1000,
-			20,
-			"caller",
-		);
-		expect(named.matches.map((m) => m.agent.name)).toEqual(["me"]);
 	});
 });

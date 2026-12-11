@@ -5,31 +5,31 @@ import type { AgentModes, ControlResult } from "../src/http/wire.ts";
 import { withEnv, withTempDir } from "./helpers.ts";
 import { createHttpRig } from "./http-harness.ts";
 
-test("the Codex action requires human proof, checks freshness and starts at most one verified turn", () =>
+test("Codex plan action requires human proof, checks freshness and starts at most one verified turn", () =>
 	withTempDir("pulsar-plan-action-", (home) =>
 		withEnv({ CODEX_HOME: home }, async () => {
 			const threadId = "01a2340a-1234-7000-8000-000000000001";
-			const path = join(home, "sessions", "2026", "12", "01");
-			mkdirSync(path, { recursive: true });
-			const rollout = join(path, `rollout-test-${threadId}.jsonl`);
+			const dir = join(home, "sessions/2026/12/01");
+			mkdirSync(dir, { recursive: true });
+			const rollout = join(dir, `rollout-test-${threadId}.jsonl`);
 			const plan = "# Local test plan\n\nWrite a local test.";
-			const event = (payload: unknown) =>
+			const ev = (payload: unknown) =>
 				JSON.stringify({ type: "event_msg", payload });
 			const writePlan = (text: string) =>
 				writeFileSync(
 					rollout,
 					[
-						event({
+						ev({
 							type: "task_started",
 							turn_id: "planning",
 							collaboration_mode_kind: "plan",
 						}),
-						event({
+						ev({
 							type: "item_completed",
 							turn_id: "planning",
 							item: { type: "Plan", id: "plan", text },
 						}),
-						event({ type: "task_complete", turn_id: "planning" }),
+						ev({ type: "task_complete", turn_id: "planning" }),
 					].join("\n"),
 				);
 			writePlan(plan);
@@ -47,9 +47,9 @@ test("the Codex action requires human proof, checks freshness and starts at most
 						ports: {
 							pane: async () => null,
 							codexReady: async () => true,
-							async codex(calls) {
-								return calls.map(([method, unknownParams]) => {
-									const params = unknownParams as Record<string, unknown>;
+							codex: async (calls) =>
+								calls.map(([method, raw]) => {
+									const params = raw as Record<string, unknown>;
 									expect(params.threadId).toBe(threadId);
 									if (method === "thread/read")
 										return {
@@ -61,7 +61,7 @@ test("the Codex action requires human proof, checks freshness and starts at most
 												canAcceptDirectInput: true,
 											},
 										};
-									if (method === "thread/turns/list") {
+									if (method === "thread/turns/list")
 										return params.itemsView === "full"
 											? {
 													data: [
@@ -77,7 +77,6 @@ test("the Codex action requires human proof, checks freshness and starts at most
 													],
 												}
 											: { data: [{ id: "planning", status: "completed" }] };
-									}
 									if (method === "turn/start") {
 										starts.push(params);
 										firstClientId = receipt
@@ -88,8 +87,7 @@ test("the Codex action requires human proof, checks freshness and starts at most
 										};
 									}
 									throw new Error(`Unexpected RPC ${method}`);
-								});
-							},
+								}),
 						},
 					},
 				},
@@ -105,21 +103,24 @@ test("the Codex action requires human proof, checks freshness and starts at most
 				const actPath = `${agentPath}/controls/plan`;
 				const modes = async () =>
 					(await rig.json<AgentModes>(`${agentPath}/modes`)).body.codexPlan;
-				const view = await modes();
-				expect(view).toMatchObject({ text: plan });
-				const planId = view!.id;
+				const planId = (await modes())!.id;
+				expect(
+					(await rig.json<AgentModes>(`${agentPath}/modes`)).body.codexPlan,
+				).toMatchObject({
+					text: plan,
+				});
 				expect((await rig.post(actPath, { planId })).status).toBe(401);
 				expect(starts).toHaveLength(0);
 
 				const { token } = await rig.startSession({ label: "Fixture" });
 				const submit = async (id: string) => {
-					const response = await rig.postAs<ControlResult>(
+					const r = await rig.postAs<ControlResult>(
 						actPath,
 						{ planId: id },
 						token,
 					);
-					expect(response.status).toBe(200);
-					return response.body.result;
+					expect(r.status).toBe(200);
+					return r.body.result;
 				};
 
 				state = "active";
@@ -138,8 +139,9 @@ test("the Codex action requires human proof, checks freshness and starts at most
 				receipt = true;
 				writePlan(`${plan}\nThen clean up the output.`);
 				const latest = (await modes())!.id;
-				const outcomes = await Promise.all([submit(latest), submit(latest)]);
-				expect(outcomes.toSorted()).toEqual(["blocked", "ok"]);
+				expect(
+					(await Promise.all([submit(latest), submit(latest)])).toSorted(),
+				).toEqual(["blocked", "ok"]);
 				expect(starts).toHaveLength(2);
 				expect(starts.at(-1)).toMatchObject({
 					threadId,

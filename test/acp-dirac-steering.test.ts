@@ -8,8 +8,9 @@ import {
 	diracWhisperReceipt,
 	diracWhisperText,
 } from "../src/harnesses/acp-dirac-steering.ts";
+import { operator, startDaemon, until } from "./helpers.ts";
 
-test("Dirac whispers take ordinary prose and keep command-shaped tokens on the regular path", () => {
+test("Dirac whisper classification & journal/receipt scoping", async () => {
 	for (const text of [
 		"help /permissions now",
 		"/compact",
@@ -23,13 +24,11 @@ test("Dirac whispers take ordinary prose and keep command-shaped tokens on the r
 		"check a / b",
 	])
 		expect(diracWhisperText(text)).toBe(true);
-});
 
-test("a sent Dirac id must identify the exact user message for this session and workspace", async () => {
 	const cwd = await mkdtemp(join(tmpdir(), "pulsar-dirac-"));
-	const session = "abcdef01-2345-4567-8901-23456789abcd",
-		id = "123456789-2",
-		text = "hello m_unique";
+	const session = "abcdef01-2345-4567-8901-23456789abcd";
+	const id = "123456789-2";
+	const text = "hello m_unique";
 	const env = { DIRAC_DATA_DIR: cwd };
 	const map = join(cwd, "acp-session-runtime-configs", `${session}.json`);
 	const journal = join(cwd, "tasks", "12345", "ui_messages.jsonl");
@@ -47,11 +46,11 @@ test("a sent Dirac id must identify the exact user message for this session and 
 	};
 	try {
 		await mkdir(join(cwd, "acp-session-runtime-configs"));
-		await mkdir(join(cwd, "tasks", "12345"), { recursive: true });
+		await mkdir(join(cwd, "tasks/12345"), { recursive: true });
 		await writeFile(map, JSON.stringify({ cwd, taskId: "12345" }));
 		expect(await diracTaskJournal(session, cwd, env)).toBe(journal);
-		expect(await diracTaskJournal(session, tmpdir(), env)).toBe(null);
-		expect(await diracTaskJournal("../outside", cwd, env)).toBe(null);
+		expect(await diracTaskJournal(session, tmpdir(), env)).toBeNull();
+		expect(await diracTaskJournal("../outside", cwd, env)).toBeNull();
 		await writeFile(journal, JSON.stringify(row));
 		expect(await diracWhisperReceipt(journal, text, new Set([id]))).toBe(id);
 		expect(await diracWhisperReceipt(journal, text, new Set(["other"]))).toBe(
@@ -66,27 +65,30 @@ test("a sent Dirac id must identify the exact user message for this session and 
 		);
 		expect(await diracWhisperReceipt(journal, text, new Set([id]))).toBe(false);
 		await writeFile(map, JSON.stringify({ cwd, taskId: "../../elsewhere" }));
-		expect(await diracTaskJournal(session, cwd, env)).toBe(null);
+		expect(await diracTaskJournal(session, cwd, env)).toBeNull();
 	} finally {
 		await rm(cwd, { recursive: true, force: true });
 	}
 });
 
-test("a managed Dirac provider shell cannot inherit a parent session or fall back to the operator", async () => {
-	const { startDaemon } = await import("./helpers.ts");
+test("managed Dirac refuses inherited identity & confirms retained whisper when next prompt fails", async () => {
 	const { home, daemon, cleanup } = await startDaemon();
+	const op = await operator();
 	const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 	const result = join(home, "shell-result");
-	await writeFile(
-		join(home, "dirac"),
-		`#!/bin/sh
-"${process.execPath}" "${cli}" list --json > "${result}" 2>&1
-exit 1
-`,
-		{ mode: 0o700 },
+	const session = "a95ffd69-7c24-4e72-a594-925712608378";
+	const agent = `dirac:${session}`;
+	const fixture = fileURLToPath(
+		new URL("./fixtures/dirac-retained.ts", import.meta.url),
 	);
+	let bridge: ReturnType<typeof Bun.spawn> | undefined;
 	try {
-		const bridge = Bun.spawn([process.execPath, cli, "acp", "dirac"], {
+		await writeFile(
+			join(home, "dirac"),
+			`#!/bin/sh\n"${process.execPath}" "${cli}" list --json > "${result}" 2>&1\nexit 1\n`,
+			{ mode: 0o700 },
+		);
+		const probe = Bun.spawn([process.execPath, cli, "acp", "dirac"], {
 			cwd: home,
 			env: {
 				...process.env,
@@ -97,59 +99,44 @@ exit 1
 			stdout: "ignore",
 			stderr: "ignore",
 		});
-		await bridge.exited;
+		await probe.exited;
 		expect(await Bun.file(result).text()).toContain(
 			"The provider did not identify the conversation",
 		);
-	} finally {
-		await daemon.stop();
-		cleanup();
-	}
-});
 
-test("a late Dirac whisper confirms its own message when the next prompt is refused", async () => {
-	const { operator, startDaemon, until } = await import("./helpers.ts");
-	const { home, daemon, cleanup } = await startDaemon();
-	const op = await operator();
-	const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
-	const fixture = fileURLToPath(
-		new URL("./fixtures/dirac-retained.ts", import.meta.url),
-	);
-	const session = "a95ffd69-7c24-4e72-a594-925712608378";
-	const agent = `dirac:${session}`;
-	await mkdir(join(home, "acp-session-runtime-configs"));
-	await mkdir(join(home, "tasks/12345"), { recursive: true });
-	await writeFile(
-		join(home, "acp-session-runtime-configs", `${session}.json`),
-		JSON.stringify({ cwd: home, taskId: "12345" }),
-	);
-	await writeFile(
-		join(home, "dirac"),
-		`#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`,
-		{ mode: 0o700 },
-	);
-	const refuseTrigger = join(home, "refuse-next-prompt");
-	const bridge = Bun.spawn([process.execPath, cli, "acp", "dirac"], {
-		cwd: home,
-		env: {
-			...process.env,
-			HOME: home,
-			PATH: `${home}${delimiter}${process.env.PATH}`,
-			DIRAC_DATA_DIR: home,
-			DIRAC_REFUSE_FILE: refuseTrigger,
-		},
-		stdin: "pipe",
-		stdout: "ignore",
-		stderr: "pipe",
-	});
-	const send = (body: string, priority = "normal") =>
-		op.call<{ message: { id: string } }>("send", {
-			to: `agent:${agent}`,
-			body,
-			priority,
+		await mkdir(join(home, "acp-session-runtime-configs"));
+		await mkdir(join(home, "tasks/12345"), { recursive: true });
+		await writeFile(
+			join(home, "acp-session-runtime-configs", `${session}.json`),
+			JSON.stringify({ cwd: home, taskId: "12345" }),
+		);
+		await writeFile(
+			join(home, "dirac"),
+			`#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`,
+			{ mode: 0o700 },
+		);
+		const refuseTrigger = join(home, "refuse-next-prompt");
+		bridge = Bun.spawn([process.execPath, cli, "acp", "dirac"], {
+			cwd: home,
+			env: {
+				...process.env,
+				HOME: home,
+				PATH: `${home}${delimiter}${process.env.PATH}`,
+				DIRAC_DATA_DIR: home,
+				DIRAC_REFUSE_FILE: refuseTrigger,
+			},
+			stdin: "pipe",
+			stdout: "ignore",
+			stderr: "pipe",
 		});
-	const receipt = (id: string) => daemon.store.receipt(id, agent);
-	try {
+		const send = (body: string, priority = "normal") =>
+			op.call<{ message: { id: string } }>("send", {
+				to: `agent:${agent}`,
+				body,
+				priority,
+			});
+		const receipt = (id: string) => daemon.store.receipt(id, agent);
+
 		await until(
 			() => daemon.service.registry.get(agent)?.status === "idle",
 			4000,
@@ -176,8 +163,8 @@ test("a late Dirac whisper confirms its own message when the next prompt is refu
 			false,
 		);
 	} finally {
-		bridge.kill("SIGTERM");
-		await bridge.exited;
+		bridge?.kill("SIGTERM");
+		await bridge?.exited;
 		op.close();
 		await daemon.stop();
 		cleanup();

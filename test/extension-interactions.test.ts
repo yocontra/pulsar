@@ -31,8 +31,8 @@ function fakeRelay() {
 function dialog<T>() {
 	let finish: (v: T) => void = () => {};
 	let aborted = false;
-	const fn = (..._args: unknown[]) => {
-		const opts = _args.find(
+	const fn = (...args: unknown[]) => {
+		const opts = args.find(
 			(a) => a && typeof a === "object" && "signal" in (a as object),
 		) as { signal?: AbortSignal } | undefined;
 		return new Promise<T | undefined>((resolve) => {
@@ -45,114 +45,101 @@ function dialog<T>() {
 	};
 	return { fn, finish: (v: T) => finish(v), aborted: () => aborted };
 }
-
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-describe("relayUi", () => {
-	test("select: the app answers first; the local dialog is aborted", async () => {
-		const d = dialog<string>();
-		const ui: Record<string, unknown> = { select: d.fn };
-		const f = fakeRelay();
-		expect(relayUi(ui, f.relay)).toBe(true);
-		const p = (ui.select as (...a: unknown[]) => Promise<unknown>)(
-			"Deploy where?",
-			["staging", { label: "prod" }],
-			{ timeout: 5000 },
-		);
-		await tick();
-		expect(f.asked[0]).toMatchObject({
+test("relayUi arbitrates app vs terminal answers, maps session approvals & wraps proxies once", async () => {
+	const d1 = dialog<string>();
+	const ui1: Record<string, unknown> = { select: d1.fn };
+	const f1 = fakeRelay();
+	expect(relayUi(ui1, f1.relay)).toBe(true);
+	const p1 = (ui1.select as (...a: unknown[]) => Promise<unknown>)(
+		"Deploy where?",
+		["staging", { label: "prod" }],
+		{ timeout: 5000 },
+	);
+	await tick();
+	expect(f1.asked[0]).toMatchObject({
+		kind: "select",
+		tool: "ui.select",
+		timeoutMs: 5000,
+		prompt: {
 			kind: "select",
-			tool: "ui.select",
-			timeoutMs: 5000,
-			prompt: {
-				kind: "select",
-				title: "Deploy where?",
-				options: [{ label: "staging" }, { label: "prod" }],
-			},
-		});
-		f.answer({
-			decision: "answer",
-			answer: { kind: "select", value: "prod" },
-			note: null,
-		});
-		expect(await p).toBe("prod");
-		expect(d.aborted()).toBe(true);
-		expect(f.locals).toEqual([]);
+			title: "Deploy where?",
+			options: [{ label: "staging" }, { label: "prod" }],
+		},
 	});
+	f1.answer({
+		decision: "answer",
+		answer: { kind: "select", value: "prod" },
+		note: null,
+	});
+	expect([await p1, d1.aborted(), f1.locals]).toEqual(["prod", true, []]);
 
-	test("confirm: the terminal answers first; the daemon hears it", async () => {
-		const d = dialog<boolean>();
-		const ui: Record<string, unknown> = { confirm: d.fn };
-		const f = fakeRelay();
-		relayUi(ui, f.relay);
-		const p = (ui.confirm as (...a: unknown[]) => Promise<unknown>)(
-			"Sure?",
-			"really",
-		);
-		await tick();
-		d.finish(true);
-		expect(await p).toBe(true);
-		expect(f.locals).toEqual([f.asked[0]!.ref]);
-		f.answer({
-			decision: "answer",
-			answer: { kind: "confirm", confirmed: false },
-			note: null,
-		});
-		await tick();
-		expect(await p).toBe(true);
+	const d2 = dialog<boolean>();
+	const ui2: Record<string, unknown> = { confirm: d2.fn };
+	const f2 = fakeRelay();
+	relayUi(ui2, f2.relay);
+	const p2 = (ui2.confirm as (...a: unknown[]) => Promise<unknown>)(
+		"Sure?",
+		"really",
+	);
+	await tick();
+	d2.finish(true);
+	expect([await p2, f2.locals]).toEqual([true, [f2.asked[0]!.ref]]);
+	f2.answer({
+		decision: "answer",
+		answer: { kind: "confirm", confirmed: false },
+		note: null,
 	});
+	await tick();
+	expect(await p2).toBe(true);
 
-	test("nobody can answer from the app: the local dialog decides alone", async () => {
-		const d = dialog<string>();
-		const ui: Record<string, unknown> = { input: d.fn };
-		const f = fakeRelay();
-		relayUi(ui, f.relay);
-		const p = (ui.input as (...a: unknown[]) => Promise<unknown>)(
-			"Name",
-			"placeholder",
-		);
-		await tick();
-		f.answer(null);
-		await tick();
-		expect(d.aborted()).toBe(false);
-		d.finish("typed");
-		expect(await p).toBe("typed");
-	});
+	const d3 = dialog<string>();
+	const ui3: Record<string, unknown> = { input: d3.fn };
+	const f3 = fakeRelay();
+	relayUi(ui3, f3.relay);
+	const p3 = (ui3.input as (...a: unknown[]) => Promise<unknown>)(
+		"Name",
+		"placeholder",
+	);
+	await tick();
+	f3.answer(null);
+	await tick();
+	expect(d3.aborted()).toBe(false);
+	d3.finish("typed");
+	expect(await p3).toBe("typed");
 
-	test("approve: allow-for-session maps to omp's 'session'; cancel to undefined for input", async () => {
-		const d = dialog<string>();
-		const ui: Record<string, unknown> = { approve: d.fn };
-		const f = fakeRelay();
-		relayUi(ui, f.relay);
-		const p = (ui.approve as (...a: unknown[]) => Promise<unknown>)({
-			full: "rm -rf build",
-			compact: "rm",
-			session: "Allow rm for this session",
-		});
-		await tick();
-		expect(f.asked[0]).toMatchObject({
-			kind: "permission",
-			input: { command: "rm -rf build" },
-			sessionRules: ["Allow rm for this session"],
-		});
-		f.answer({ decision: "allow-session", answer: null, note: null });
-		expect(await p).toBe("session");
+	const d4 = dialog<string>();
+	const ui4: Record<string, unknown> = { approve: d4.fn };
+	const f4 = fakeRelay();
+	relayUi(ui4, f4.relay);
+	const p4 = (ui4.approve as (...a: unknown[]) => Promise<unknown>)({
+		full: "rm -rf build",
+		compact: "rm",
+		session: "Allow rm for this session",
 	});
+	await tick();
+	expect(f4.asked[0]).toMatchObject({
+		kind: "permission",
+		input: { command: "rm -rf build" },
+		sessionRules: ["Allow rm for this session"],
+	});
+	f4.answer({ decision: "allow-session", answer: null, note: null });
+	expect(await p4).toBe("session");
 
-	test("wraps an object once, also through a new proxy per event", () => {
-		const ui: Record<string, unknown> = { select: async () => "x" };
-		const f = fakeRelay();
-		expect(relayUi(ui, f.relay)).toBe(true);
-		expect(relayUi(ui, f.relay)).toBe(false);
-		const select = ui.select;
-		expect(relayUi(new Proxy(ui, {}), f.relay)).toBe(false);
-		expect(ui.select).toBe(select);
-	});
+	const ui5: Record<string, unknown> = { select: async () => "x" };
+	expect([relayUi(ui5, f1.relay), relayUi(ui5, f1.relay)]).toEqual([
+		true,
+		false,
+	]);
+	const select = ui5.select;
+	expect(relayUi(new Proxy(ui5, {}), f1.relay)).toBe(false);
+	expect(ui5.select).toBe(select);
 });
 
-describe("omp plan review", () => {
-	test("approving choices and refine (with feedback); save and disabled are left out", () => {
-		const p = planPrompt({
+test("omp planPrompt & formToQuestions schema, answers and empty filter", () => {
+	expect(
+		planPrompt({
 			reviewId: "r",
 			planContent: "# Plan",
 			planFilePath: "/p.md",
@@ -162,20 +149,17 @@ describe("omp plan review", () => {
 				{ id: "refine", label: "Refine", disabled: true },
 				{ id: "save", label: "Save" },
 			],
-		});
-		expect(p).toEqual({
-			kind: "plan",
-			plan: "# Plan",
-			planFile: "/p.md",
-			choices: [
-				{ id: "execute", label: "Execute", approves: true },
-				{ id: "refine", label: "Refine", approves: false, feedback: true },
-			],
-		});
+		}),
+	).toEqual({
+		kind: "plan",
+		plan: "# Plan",
+		planFile: "/p.md",
+		choices: [
+			{ id: "execute", label: "Execute", approves: true },
+			{ id: "refine", label: "Refine", approves: false, feedback: true },
+		],
 	});
-});
 
-describe("omp ask form (fake form kit)", () => {
 	type Kit = Parameters<typeof formToQuestions>[0];
 	type Field = ReturnType<Kit["parseHtmlForm"]>["fields"][number];
 	const t = (text: string) => [{ text }];
@@ -244,113 +228,96 @@ describe("omp ask form (fake form kit)", () => {
 		fieldQuestions: () =>
 			new Map<unknown, string>([[FIELDS[0], "Which database?"]]),
 	};
-
-	test("fields become typed questions: secret passwords, no disabled options, labels shown", () => {
-		const form = formToQuestions(kit, "<form>…</form>")!;
-		expect(form.prompt).toEqual({
+	const form = formToQuestions(kit, "<form>…</form>")!;
+	expect(form.prompt).toEqual({
+		kind: "question",
+		questions: [
+			{
+				id: "db",
+				question: "Which database?",
+				multiSelect: false,
+				options: [{ label: "Postgres" }, { label: "sqlite" }],
+				allowOther: false,
+			},
+			{
+				id: "f",
+				question: "Features",
+				multiSelect: true,
+				options: [{ label: "Auth" }, { label: "Billing" }],
+				allowOther: true,
+			},
+			{
+				id: "token",
+				question: "API token",
+				multiSelect: false,
+				options: [],
+				allowOther: true,
+				secret: true,
+			},
+			{
+				id: "count",
+				question: "How many?",
+				multiSelect: false,
+				options: [],
+				allowOther: true,
+			},
+			{
+				id: "notes",
+				question: "notes",
+				multiSelect: false,
+				options: [],
+				allowOther: true,
+				multiline: true,
+			},
+		],
+	});
+	expect(
+		form.toData({
 			kind: "question",
-			questions: [
-				{
-					id: "db",
-					question: "Which database?",
-					multiSelect: false,
-					options: [{ label: "Postgres" }, { label: "sqlite" }],
-					allowOther: false,
-				},
-				{
-					id: "f",
-					question: "Features",
-					multiSelect: true,
-					options: [{ label: "Auth" }, { label: "Billing" }],
-					allowOther: true,
-				},
-				{
-					id: "token",
-					question: "API token",
-					multiSelect: false,
-					options: [],
-					allowOther: true,
-					secret: true,
-				},
-				{
-					id: "count",
-					question: "How many?",
-					multiSelect: false,
-					options: [],
-					allowOther: true,
-				},
-				{
-					id: "notes",
-					question: "notes",
-					multiSelect: false,
-					options: [],
-					allowOther: true,
-					multiline: true,
-				},
-			],
-		});
+			answers: {
+				db: ["Postgres"],
+				f: ["Billing", "Typed in"],
+				token: ["s3cret"],
+				count: [" 42 "],
+				notes: ["line"],
+			},
+		}),
+	).toEqual({
+		db: "pg",
+		f: ["b", "Typed in"],
+		token: "s3cret",
+		count: 42,
+		notes: "line",
 	});
-
-	test("answers become form data: labels to values, numbers coerced", () => {
-		const form = formToQuestions(kit, "<form>…</form>")!;
-		expect(
-			form.toData({
-				kind: "question",
-				answers: {
-					db: ["Postgres"],
-					f: ["Billing", "Typed in"],
-					token: ["s3cret"],
-					count: [" 42 "],
-					notes: ["line"],
-				},
-			}),
-		).toEqual({
-			db: "pg",
-			f: ["b", "Typed in"],
-			token: "s3cret",
-			count: 42,
-			notes: "line",
-		});
-		expect(
-			form.toData({
-				kind: "question",
-				answers: { db: ["sqlite"], count: ["many"] },
-			}),
-		).toEqual({ db: "sqlite", f: [], token: "", count: "many", notes: "" });
-	});
-
-	test("a form with no named fields is not relayed", () => {
-		expect(
-			formToQuestions(
-				{
-					parseHtmlForm: () => ({ fields: [FIELDS[5]!] }),
-					fieldQuestions: () => new Map(),
-				},
-				"<form>…</form>",
-			),
-		).toBeNull();
-	});
+	expect(
+		form.toData({
+			kind: "question",
+			answers: { db: ["sqlite"], count: ["many"] },
+		}),
+	).toEqual({ db: "sqlite", f: [], token: "", count: "many", notes: "" });
+	expect(
+		formToQuestions(
+			{
+				parseHtmlForm: () => ({ fields: [FIELDS[5]!] }),
+				fieldQuestions: () => new Map(),
+			},
+			"<form>…</form>",
+		),
+	).toBeNull();
 });
 
 const OMP = join(
 	homedir(),
 	".bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js",
 );
-
 describe.skipIf(!existsSync(OMP))("omp ask form (installed omp)", () => {
-	test("an HTML form becomes typed questions and the answers become its form data", async () => {
+	test("HTML form parses questions and coerces answers", async () => {
 		const kit = await loadFormKit(OMP);
 		expect(kit).not.toBeNull();
-		const html = `<form>
-			<p>Which database?</p>
-			<label><input type="radio" name="db" value="pg"> Postgres</label>
-			<label><input type="radio" name="db" value="sqlite"> SQLite</label>
-			<p>Features</p>
-			<label><input type="checkbox" name="f" value="a"> Auth</label>
-			<label><input type="checkbox" name="f" value="b"> Billing</label>
-			<label>Notes <textarea name="notes"></textarea></label>
-		</form>`;
-		const form = formToQuestions(kit!, html)!;
+		const form = formToQuestions(
+			kit!,
+			`<form><p>Which database?</p><label><input type="radio" name="db" value="pg"> Postgres</label><label><input type="radio" name="db" value="sqlite"> SQLite</label><p>Features</p><label><input type="checkbox" name="f" value="a"> Auth</label><label><input type="checkbox" name="f" value="b"> Billing</label><label>Notes <textarea name="notes"></textarea></label></form>`,
+		)!;
 		expect(form.prompt.kind).toBe("question");
 		if (form.prompt.kind !== "question") return;
 		const [db, f, notes] = form.prompt.questions;

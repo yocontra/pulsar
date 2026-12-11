@@ -31,16 +31,12 @@ const startNode = (name: string) =>
 	startFedNode(name, {
 		service: (dir) => ({
 			controls: {
-				catalog: {
-					home: () => join(dir, "home"),
-					version: async () => null,
-				},
+				catalog: { home: () => join(dir, "home"), version: async () => null },
 			},
 		}),
 	});
 
 const asked: Array<Record<string, unknown>> = [];
-
 function agentOn(n: Node, name: string, options?: Partial<Registration>) {
 	return fedAgent(n, { name, ...options }, (event, data, { id }) => {
 		if (event !== "control") return;
@@ -81,6 +77,16 @@ let relay: Node;
 let homeAgent: string;
 let phone: SoftAuthenticator;
 const address = () => `${home.service.machineId}/${homeAgent}`;
+const signCmd = async (agent: string, params: { line: string }) =>
+	phone.assert(
+		(await relay.service.acting.options(
+			USER,
+			"agents.command",
+			{ agent },
+			params,
+		)) as { challenge: string },
+		{ origin: originOf("relay") },
+	);
 
 beforeAll(async () => {
 	tailnet.add("phone");
@@ -92,13 +98,11 @@ beforeAll(async () => {
 	await until(() => relay.service.registry.find(address()) !== undefined, 5000);
 	phone = await enrollOn(home);
 });
-
 afterAll(stopAll);
 
-describe("modes and slash commands of an agent on another machine", () => {
-	test("its modes and its / menu come from its home node", async () => {
-		const modes = await relay.service.controls.modes(address(), USER);
-		expect(modes).toMatchObject({
+describe("remote modes and slash commands", () => {
+	test("modes & / catalog come from home node, and command runs require exact home proof", async () => {
+		expect(await relay.service.controls.modes(address(), USER)).toMatchObject({
 			agentId: address(),
 			modes: [],
 			canSwitch: false,
@@ -112,15 +116,53 @@ describe("modes and slash commands of an agent on another machine", () => {
 			harness: "pi",
 			runnable: true,
 		});
-		expect(cat.commands).toContainEqual(
-			expect.objectContaining({ name: "compact", source: "builtin" }),
+		expect(cat.commands).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ name: "compact", source: "builtin" }),
+				expect.objectContaining({ name: "deploy", source: "user" }),
+			]),
 		);
-		expect(cat.commands).toContainEqual(
-			expect.objectContaining({ name: "deploy", source: "user" }),
-		);
+
+		asked.length = 0;
+		const params = { line: "/deploy now" };
+		await expect(
+			relay.service.acting.run(
+				USER,
+				"agents.command",
+				{ agent: address() },
+				params,
+			),
+		).rejects.toThrow();
+		expect(asked.filter((r) => r.kind === "command")).toEqual([]);
+		const assertion = await signCmd(address(), params);
+		await expect(
+			relay.service.acting.run(
+				USER,
+				"agents.command",
+				{ agent: address() },
+				{ line: "/exit" },
+				assertion,
+			),
+		).rejects.toThrow();
+		const r = (await relay.service.acting.run(
+			USER,
+			"agents.command",
+			{ agent: address() },
+			params,
+			await signCmd(address(), params),
+		)) as ControlResult;
+		expect(r).toMatchObject({ result: "ok", via: "extension" });
+		expect(asked.filter((x) => x.kind === "command")).toEqual([
+			expect.objectContaining({ kind: "command", line: "/deploy now" }),
+		]);
+		expect(
+			home.store.db
+				.prepare("SELECT detail FROM audit WHERE op = 'agents.command.relayed'")
+				.get(),
+		).toBeDefined();
 	});
 
-	test("child command catalogs and assertions are scoped to the exact child", async () => {
+	test("child catalogs and acting proofs are scoped to the exact child", async () => {
 		const previous = process.env.PULSAR_HOME;
 		process.env.PULSAR_HOME = home.dir;
 		try {
@@ -161,16 +203,15 @@ describe("modes and slash commands of an agent on another machine", () => {
 			);
 			expect(
 				await relay.service.controls.commands(child(sessions[1]!), USER),
-			).toMatchObject({
-				commands: [{ name: sessions[1] }],
-			});
+			).toMatchObject({ commands: [{ name: sessions[1] }] });
 			await expect(
 				relay.service.controls.commands(`${root}/sub:missing`, USER),
 			).rejects.toMatchObject({ code: "not_found" });
 			const noCatalog = child(sessions[2]!);
-			const localNoCatalog = noCatalog.slice(home.service.machineId.length + 1);
 			expect(
-				await home.service.subagents.resolveLocalTarget(localNoCatalog),
+				await home.service.subagents.resolveLocalTarget(
+					noCatalog.slice(home.service.machineId.length + 1),
+				),
 			).toBeDefined();
 			await expect(
 				relay.service.controls.commands(noCatalog, USER),
@@ -183,17 +224,8 @@ describe("modes and slash commands of an agent on another machine", () => {
 					{ line: "/deploy" },
 				),
 			).rejects.toMatchObject({ code: "not_found" });
+
 			const params = { line: `/${sessions[0]}` };
-			const options = async () =>
-				phone.assert(
-					(await relay.service.acting.options(
-						USER,
-						"agents.command",
-						{ agent: target },
-						params,
-					)) as { challenge: string },
-					{ origin: originOf("relay") },
-				);
 			const run = (agent: string, assertion: unknown) =>
 				relay.service.acting.run(
 					USER,
@@ -203,9 +235,11 @@ describe("modes and slash commands of an agent on another machine", () => {
 					assertion,
 				);
 			const before = asked.length;
-			await expect(run(root, await options())).rejects.toThrow();
-			await expect(run(child(sessions[1]!), await options())).rejects.toThrow();
-			expect(await run(target, await options())).toMatchObject({
+			await expect(run(root, await signCmd(target, params))).rejects.toThrow();
+			await expect(
+				run(child(sessions[1]!), await signCmd(target, params)),
+			).rejects.toThrow();
+			expect(await run(target, await signCmd(target, params))).toMatchObject({
 				result: "ok",
 				via: "acp",
 			});
@@ -219,58 +253,5 @@ describe("modes and slash commands of an agent on another machine", () => {
 		} finally {
 			restoreEnv("PULSAR_HOME", previous);
 		}
-	});
-
-	test("a command runs only with the home node's proof for exactly that line", async () => {
-		asked.length = 0;
-		const params = { line: "/deploy now" };
-		await expect(
-			relay.service.acting.run(
-				USER,
-				"agents.command",
-				{ agent: address() },
-				params,
-			),
-		).rejects.toThrow();
-		expect(asked.filter((r) => r.kind === "command")).toEqual([]);
-		const options = (await relay.service.acting.options(
-			USER,
-			"agents.command",
-			{ agent: address() },
-			params,
-		)) as { challenge: string };
-		const assertion = phone.assert(options, { origin: originOf("relay") });
-		await expect(
-			relay.service.acting.run(
-				USER,
-				"agents.command",
-				{ agent: address() },
-				{ line: "/exit" },
-				assertion,
-			),
-		).rejects.toThrow();
-		const r = (await relay.service.acting.run(
-			USER,
-			"agents.command",
-			{ agent: address() },
-			params,
-			phone.assert(
-				(await relay.service.acting.options(
-					USER,
-					"agents.command",
-					{ agent: address() },
-					params,
-				)) as { challenge: string },
-				{ origin: originOf("relay") },
-			),
-		)) as ControlResult;
-		expect(r).toMatchObject({ result: "ok", via: "extension" });
-		expect(asked.filter((x) => x.kind === "command")).toEqual([
-			expect.objectContaining({ kind: "command", line: "/deploy now" }),
-		]);
-		const relayed = home.store.db
-			.prepare("SELECT detail FROM audit WHERE op = 'agents.command.relayed'")
-			.get() as { detail: string } | undefined;
-		expect(relayed).toBeDefined();
 	});
 });

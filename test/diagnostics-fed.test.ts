@@ -30,8 +30,8 @@ interface Node extends FedNode {
 	fail: string | null;
 }
 
-function doctorJson(name: string) {
-	return JSON.stringify({
+const doctorJson = (name: string) =>
+	JSON.stringify({
 		version: VERSION,
 		checks: [
 			{ group: "daemon", level: "ok", text: `daemon on ${name}`, fix: null },
@@ -60,7 +60,6 @@ function doctorJson(name: string) {
 			],
 		},
 	});
-}
 
 async function startNode(name: string): Promise<Node> {
 	const state = { runs: 0, fail: null as string | null };
@@ -72,8 +71,9 @@ async function startNode(name: string): Promise<Node> {
 				now: () => clock,
 				doctor: async () => {
 					state.runs++;
-					if (state.fail) return { stdout: "", error: state.fail };
-					return { stdout: `${doctorJson(name)}\n`, error: null };
+					return state.fail
+						? { stdout: "", error: state.fail }
+						: { stdout: `${doctorJson(name)}\n`, error: null };
 				},
 			},
 		}),
@@ -109,12 +109,12 @@ beforeAll(async () => {
 afterAll(stopAll);
 
 describe("diagnostics across the pool", () => {
-	test("GET /diagnostics lists every machine at once, running no doctor", async () => {
+	test("GET /diagnostics lists machines without running doctor; GET /diagnostics/:machine runs, redacts & names", async () => {
 		const before = [home.runs, viewer.runs];
-		const r = await api<DiagnosticsReport>("viewer", "/diagnostics");
-		expect(r.status).toBe(200);
+		const list = await api<DiagnosticsReport>("viewer", "/diagnostics");
+		expect(list.status).toBe(200);
 		expect(
-			r.body.machines.map((m) => [
+			list.body.machines.map((m) => [
 				m.name,
 				m.self,
 				m.pending,
@@ -125,20 +125,19 @@ describe("diagnostics across the pool", () => {
 			["viewer", true, true, null, null],
 			["home", false, true, null, null],
 		]);
-		expect(r.body.machines[1]!.machineId).toBe(home.service.machineId);
-		expect(r.body.machines[1]!.version).toBe(VERSION);
-		expect(r.body.newest).toBe(VERSION);
+		expect(list.body.machines[1]).toMatchObject({
+			machineId: home.service.machineId,
+			version: VERSION,
+		});
+		expect(list.body.newest).toBe(VERSION);
 		expect([home.runs, viewer.runs]).toEqual(before);
-	});
 
-	test("GET /diagnostics/:machine shows a machine's checks, made and redacted by that machine", async () => {
 		const r = await api<MachineDiagnostics>(
 			"viewer",
 			`/diagnostics/${home.service.machineId}`,
 		);
 		expect(r.status).toBe(200);
-		const remote = r.body;
-		expect(remote).toMatchObject({
+		expect(r.body).toMatchObject({
 			name: "home",
 			self: false,
 			pending: false,
@@ -146,7 +145,7 @@ describe("diagnostics across the pool", () => {
 			version: VERSION,
 			upgrade: null,
 		});
-		expect(remote.report!.checks).toEqual([
+		expect(r.body.report!.checks).toEqual([
 			{ group: "daemon", level: "ok", text: "daemon on home", fix: null },
 			{
 				group: "mesh",
@@ -155,20 +154,19 @@ describe("diagnostics across the pool", () => {
 				fix: "run `pulsar mesh on`",
 			},
 		]);
-		expect(remote.report!.facts.tailscale).toEqual({
+		expect(r.body.report!.facts.tailscale).toEqual({
 			state: "running",
 			version: "1.104.7",
 			dnsName: "home.example.ts.net",
 			magicDns: true,
 		});
-		expect(remote.report!.facts.harnesses[0]).toMatchObject({
+		expect(r.body.report!.facts.harnesses[0]).toMatchObject({
 			id: "claude",
 			version: "2.1.0",
 		});
-		expect(typeof remote.report!.uptimeS).toBe("number");
-		const raw = JSON.stringify(r.body);
-		expect(raw).not.toContain("tok-home-secret");
-		expect(raw).not.toContain("/Users/home");
+		expect(typeof r.body.report!.uptimeS).toBe("number");
+		expect(JSON.stringify(r.body)).not.toMatch(/tok-home-secret|\/Users\/home/);
+
 		const mine = await api<MachineDiagnostics>(
 			"viewer",
 			`/diagnostics/${viewer.service.machineId}`,
@@ -180,69 +178,50 @@ describe("diagnostics across the pool", () => {
 		});
 		expect(mine.body.report!.checks[0]!.text).toBe("daemon on viewer");
 		expect(JSON.stringify(mine.body)).not.toContain("/Users/viewer");
-	});
 
-	test("refresh=1 runs that machine's doctor again; otherwise a recent report is reused", async () => {
-		const path = `/diagnostics/${home.service.machineId}`;
-		await api<MachineDiagnostics>("viewer", path);
-		const before = home.runs;
-		await api<MachineDiagnostics>("viewer", path);
-		expect(home.runs).toBe(before);
-		await api<MachineDiagnostics>("viewer", `${path}?refresh=1`);
-		expect(home.runs).toBe(before);
-		clock += 4000;
-		const r = await api<MachineDiagnostics>("viewer", `${path}?refresh=1`);
-		expect(r.status).toBe(200);
-		expect(home.runs).toBe(before + 1);
-	});
-
-	test("a machine can be named instead of its id", async () => {
-		const r = await api<MachineDiagnostics>("viewer", "/diagnostics/home");
-		expect(r.status).toBe(200);
-		expect(r.body).toMatchObject({
+		const byName = await api<MachineDiagnostics>("viewer", "/diagnostics/home");
+		expect(byName.status).toBe(200);
+		expect(byName.body).toMatchObject({
 			machineId: home.service.machineId,
 			name: "home",
 			error: null,
 		});
-		expect(r.body.report!.checks[0]!.text).toBe("daemon on home");
-		const mine = await api<MachineDiagnostics>("viewer", "/diagnostics/viewer");
-		expect(mine.body).toMatchObject({ self: true, name: "viewer" });
+		expect(
+			(await api<MachineDiagnostics>("viewer", "/diagnostics/viewer")).body,
+		).toMatchObject({ self: true, name: "viewer" });
 	});
 
-	test("an unknown machine is not found", async () => {
-		const r = await api<{ error: { code: string } }>(
-			"viewer",
-			"/diagnostics/no-such-machine",
+	test("refresh=1 cache/debounce, unknown machine, failed doctor redaction & bad query", async () => {
+		const path = `/diagnostics/${home.service.machineId}`;
+		await api<MachineDiagnostics>("viewer", path);
+		const before = home.runs;
+		await api<MachineDiagnostics>("viewer", path);
+		await api<MachineDiagnostics>("viewer", `${path}?refresh=1`);
+		expect(home.runs).toBe(before);
+		clock += 4000;
+		expect(
+			(await api<MachineDiagnostics>("viewer", `${path}?refresh=1`)).status,
+		).toBe(200);
+		expect(home.runs).toBe(before + 1);
+
+		expect((await api("viewer", "/diagnostics/no-such-machine")).status).toBe(
+			404,
 		);
-		expect(r.status).toBe(404);
-	});
+		expect((await api("viewer", `${path}?refresh=yes`)).status).toBe(400);
 
-	test("a failed doctor says why, redacted before it leaves its machine", async () => {
 		home.fail =
 			"Error: EACCES /Users/home/.config/pulsar/settings.json (auth token=tok-home-leak)";
 		clock += 4000;
 		try {
-			const r = await api<MachineDiagnostics>(
-				"viewer",
-				`/diagnostics/${home.service.machineId}?refresh=1`,
-			);
+			const r = await api<MachineDiagnostics>("viewer", `${path}?refresh=1`);
 			expect(r.status).toBe(200);
-			const remote = r.body;
-			expect(remote.report).toBeNull();
-			expect(remote.error).toBe(
+			expect(r.body.report).toBeNull();
+			expect(r.body.error).toBe(
 				"doctor did not answer: Error: EACCES ~/.config/pulsar/settings.json (auth token=[redacted])",
 			);
 		} finally {
 			home.fail = null;
 			clock += 20_000;
 		}
-	});
-
-	test("a bad query is refused", async () => {
-		const r = await api<{ error: { code: string } }>(
-			"viewer",
-			`/diagnostics/${home.service.machineId}?refresh=yes`,
-		);
-		expect(r.status).toBe(400);
 	});
 });

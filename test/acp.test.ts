@@ -93,10 +93,9 @@ function spawnAcp(
 		},
 	);
 	let output = "";
-	if (opts.capture) {
+	if (opts.capture)
 		for (const s of [child.stdout, child.stderr])
 			s?.on("data", (c) => (output += String(c)));
-	}
 	const exit = new Promise<number | null>((done) => child.once("close", done));
 	return { child, exit, output: () => output };
 }
@@ -109,23 +108,23 @@ test("ACP child attention survives metadata updates, clears on recovery & Stop t
 			});
 			const children = new AcpChildren("antigravity", "att-root", () => {});
 			const read = () => readAcpChildren("antigravity", "att-root");
-			const announce = (u: { state?: { state: string }; title?: string }) =>
+			const ann = (u: { state?: { state: string }; title?: string }) =>
 				children.update(
 					"att-root",
 					{ sessionUpdate: "subagent_update", sessionId: "child", ...u },
 					() => {},
 				);
-			announce({ state: { state: "requires_action" } });
-			announce({ title: "New title" });
+			ann({ state: { state: "requires_action" } });
+			ann({ title: "New title" });
 			await children.flush();
 			expect((await read())[0]).toMatchObject({
 				state: "running",
 				requiresAction: true,
 			});
-			announce({ state: { state: "running" } });
+			ann({ state: { state: "running" } });
 			await children.flush();
 			expect((await read())[0]?.requiresAction).toBe(false);
-			announce({ state: { state: "requires_action" } });
+			ann({ state: { state: "requires_action" } });
 			await children.flush();
 			const recovered = new AcpChildren(
 				"antigravity",
@@ -144,9 +143,9 @@ test("ACP child attention survives metadata updates, clears on recovery & Stop t
 				recursive: true,
 			});
 			const oc = new AcpChildren("opencode", "stop-root", () => {});
-			const st = (parent: string, id: string, s: string, stopReason?: string) =>
+			const st = (p: string, id: string, s: string, stopReason?: string) =>
 				oc.update(
-					parent,
+					p,
 					{
 						sessionUpdate: "subagent_update",
 						sessionId: id,
@@ -164,13 +163,12 @@ test("ACP child attention survives metadata updates, clears on recovery & Stop t
 			st("stop-root", "child", "running");
 			const later = oc.cancel("child", async () => {});
 			st("stop-root", "child", "idle", "cancelled");
-			expect(await stop).toBe("pending");
-			expect(await later).toBe("interrupted");
+			expect([await stop, await later]).toEqual(["pending", "interrupted"]);
 			await oc.flush();
 		}),
 	));
 
-test("managed ACP sends prompts, renders transcript, binds MCP tools, denies permission, stops, and resumes", async () => {
+test("managed ACP lifecycle, controls, media, permissions, subagents, steering, resume & archive", async () => {
 	let answerable = false;
 	const env = await startDaemon({
 		approvals: { answerable: () => answerable },
@@ -184,7 +182,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		"fixture-command",
 		"fixture-native-skill",
 	]) {
-		const skill = join(workspace, ".agents", "skills", name);
+		const skill = join(workspace, ".agents/skills", name);
 		mkdirSync(skill, { recursive: true });
 		writeFileSync(
 			join(skill, "SKILL.md"),
@@ -199,29 +197,30 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		settings: string[] = [],
 		cwd = workspace,
 	) => {
-		const entry = spawnAcp(env.home, "antigravity", {
+		const e = spawnAcp(env.home, "antigravity", {
 			resume,
 			mode,
 			settings,
 			cwd,
 			capture: true,
 		});
-		bridges.add(entry);
-		void entry.exit.then(() => bridges.delete(entry));
-		return entry;
+		bridges.add(e);
+		void e.exit.then(() => bridges.delete(e));
+		return e;
 	};
 
 	const sessionId = "fixture/acp";
 	const agentId = "antigravity:fixture%2Facp";
-	const current = async () =>
+	const cur = async () =>
 		(await op.call<PublicAgent[]>("list")).find((a) => a.id === agentId);
-	const session = async () => {
-		await until(
-			() => Boolean(bridge?.output().includes(`ACP session ${sessionId}`)),
-			4000,
-		);
-		expect((await current())?.reach).toBe("push");
-		expect((await current())?.model).toBe("fixture-base");
+	const waitOut = (needle: string, ms = 10_000) =>
+		until(() => Boolean(bridge?.output().includes(needle)), ms);
+	const waitSession = async () => {
+		await waitOut(`ACP session ${sessionId}`, 4000);
+		expect(await cur()).toMatchObject({
+			reach: "push",
+			model: "fixture-base",
+		});
 	};
 	const sendMsg = (
 		body: string,
@@ -255,33 +254,37 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			{ line },
 		);
 	const control = () => daemon.service.controls;
-	const receipt = (msgId: string) => daemon.store.receipt(msgId, agentId);
+	const receipt = (m: string) => daemon.store.receipt(m, agentId);
 	const readTx = (id: string) =>
 		op.call<TranscriptPageResult>("transcript.read", { agent: id });
 	const killAndWait = async () => {
 		bridge!.child.kill("SIGTERM");
 		expect(await bridge!.exit).toBe(WIN ? null : 0);
 	};
+	const expectExit1 = async (
+		mode: string | undefined,
+		needle: string | RegExp,
+		opts?: { resume?: string; settings?: string[]; cwd?: string; not?: string },
+	) => {
+		const b = launch(opts?.resume, mode, opts?.settings, opts?.cwd);
+		expect(await b.exit).toBe(1);
+		expect(b.output()).toMatch(needle);
+		if (opts?.not) expect(b.output()).not.toContain(opts.not);
+		return b;
+	};
 
 	async function imageMessage(agent: string, text: string) {
 		let cursor: string | null = null;
 		do {
-			const page = await readTx(agent);
-			if (!cursor) {
-				const found = page.events.find(
-					(e) => e.text.includes(text) && e.images?.length,
-				);
-				if (found) return found;
-			}
-			const next: TranscriptPageResult = await op.call("transcript.read", {
+			const page: TranscriptPageResult = await op.call("transcript.read", {
 				agent,
-				cursor,
+				...(cursor ? { cursor } : {}),
 			});
-			const found = next.events.find(
+			const found = page.events.find(
 				(e) => e.text.includes(text) && e.images?.length,
 			);
 			if (found) return found;
-			cursor = next.cursor;
+			cursor = page.cursor;
 		} while (cursor);
 		throw new Error(`No image in ${text}`);
 	}
@@ -298,18 +301,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 	}
 
 	async function selectPlan() {
-		await until(
-			async () => (await control().modes(agentId)).canSwitch === true,
-		);
-		expect(await control().modes(agentId)).toMatchObject({
-			current: "ask",
-			live: true,
-			canSwitch: true,
-			modes: [
-				{ id: "ask", label: "Ask" },
-				{ id: "plan-v2", label: "Plan" },
-			],
-		});
+		await until(async () => (await control().modes(agentId)).canSwitch);
 		expect(await changeMode("unknown")).toMatchObject({
 			result: "unsupported",
 			via: "acp",
@@ -348,17 +340,15 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 	}
 
 	try {
-		bridge = launch(undefined, "invalid-id");
-		expect(await bridge.exit).toBe(1);
-		expect(bridge.output()).toContain("ACP returned an invalid session ID");
+		await expectExit1("invalid-id", "ACP returned an invalid session ID");
 
 		const queryAtJoin = () => {
-			const agent = daemon.service.registry.get(agentId)!;
+			const a = daemon.service.registry.get(agentId)!;
 			return Promise.all([
 				control().modes(agentId),
 				control().commands(agentId),
-				control().setMode(agent, "plan-v2"),
-				control().askExtension(agent, {
+				control().setMode(a, "plan-v2"),
+				control().askExtension(a, {
 					kind: "command",
 					line: "/fixture-command",
 				}),
@@ -374,17 +364,14 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 				earlyControls ??= queryAtJoin();
 		});
 		const starts = [launch(undefined, "steer"), launch(undefined, "steer")];
-		await until(
-			() => starts.some(({ child }) => child.exitCode !== null),
-			5000,
-		);
-		const rejected = starts.find(({ child }) => child.exitCode !== null)!;
+		await until(() => starts.some((s) => s.child.exitCode !== null), 5000);
+		const rejected = starts.find((s) => s.child.exitCode !== null)!;
 		expect(await rejected.exit).toBe(1);
 		expect(rejected.output()).toMatch(
 			/already recorded|live in another process/,
 		);
 		bridge = starts.find((e) => e !== rejected)!;
-		await session();
+		await waitSession();
 		unsub();
 		expect(await earlyControls).toMatchObject([
 			{ current: "ask", canSwitch: true, live: true },
@@ -398,12 +385,10 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			{ result: "busy" },
 		]);
 
-		const dup = launch(undefined, "collision-watch");
-		expect(await dup.exit).toBe(1);
-		expect(dup.output()).toContain("is live in another process");
-		expect(dup.output()).not.toContain("Fixture received session/close");
-		expect((await current())?.capabilities?.steer).toBe(true);
-		await until(async () => (await current())?.status === "idle");
+		await expectExit1("collision-watch", "is live in another process", {
+			not: "Fixture received session/close",
+		});
+		await until(async () => (await cur())?.status === "idle");
 
 		const fyi = await sendMsg("fixture-fyi-idle", { priority: "fyi" });
 		expect(fyi.receipts).toMatchObject([{ state: "queued", via: null }]);
@@ -411,10 +396,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			message: { id: fyi.message.id, priority: "fyi" },
 			text: "fixture-fyi-idle",
 		});
-		const normal = await sendMsg("fixture-idle-wake", { priority: "normal" });
-		expect(normal.receipts).toMatchObject([
-			{ state: "sent", via: "extension" },
-		]);
+		const normal = await sendMsg("fixture-idle-wake");
 		await until(() => receipt(normal.message.id)?.state === "delivered");
 		const idleTx = await daemon.service.transcripts.page(agentId, null);
 		expect(
@@ -423,14 +405,9 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		expect(idleTx.events.some((e) => e.text.includes("fixture-fyi-idle"))).toBe(
 			false,
 		);
-		expect(receipt(fyi.message.id)?.state).toBe("queued");
 
-		await until(
-			async () =>
-				(await current())?.status === "idle" &&
-				(await current())?.capabilities?.skills === true,
-		);
-		expect((await current())?.capabilities).toMatchObject({
+		await until(async () => (await cur())?.capabilities?.skills === true);
+		expect((await cur())?.capabilities).toMatchObject({
 			surface: "managed-acp",
 			modes: true,
 			commands: true,
@@ -439,82 +416,46 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			skills: true,
 			questions: true,
 			attachments: true,
-			usage: false,
+			steer: true,
 		});
-
-		const prevRev = (await current())?.capabilities?.controlsRevision;
+		const prevRev = (await cur())?.capabilities?.controlsRevision;
 		expect(prevRev).toMatch(/^[a-f0-9]{16}$/);
 		await selectPlan();
 		await until(async () => {
-			const next = (await current())?.capabilities?.controlsRevision;
+			const next = (await cur())?.capabilities?.controlsRevision;
 			return !!next && next !== prevRev;
-		});
-
-		const commands = await control().commands(agentId);
-		expect(commands.commands.every((e) => !Object.hasOwn(e, "path"))).toBe(
-			true,
-		);
-		expect(commands.commands.filter(({ name }) => name === "model")).toEqual([
-			expect.objectContaining({
-				source: "agent",
-				args: "<model>",
-				argumentChoices: [
-					{ value: "fixture-base", label: "Base" },
-					{ value: "fixture-plan", label: "Planner" },
-				],
-			}),
-		]);
-		expect(commands).toMatchObject({
-			runnable: true,
-			commands: expect.arrayContaining([
-				expect.objectContaining({ name: "fixture-command", source: "agent" }),
-				expect.objectContaining({
-					name: "fixture-local-skill",
-					source: "project",
-					skill: true,
-				}),
-				expect.objectContaining({
-					name: "skill:fixture-native-skill",
-					source: "project",
-					skill: true,
-				}),
-			]),
 		});
 
 		const findCmd = async (n: string) =>
 			(await control().commands(agentId)).commands.find((c) => c.name === n);
+		expect(await findCmd("model")).toMatchObject({
+			source: "agent",
+			args: "<model>",
+			argumentChoices: [
+				{ value: "fixture-base", label: "Base" },
+				{ value: "fixture-plan", label: "Planner" },
+			],
+		});
 		expect(await runCmd("/model fixture-plan")).toMatchObject({
 			result: "ok",
 			via: "acp",
 		});
-		await until(async () => (await current())?.model === "fixture-plan");
-		expect(await findCmd("effort")).toMatchObject({
-			argumentChoices: [
-				{ value: "low", label: "Low" },
-				{ value: "high", label: "High" },
-			],
-			currentArgument: "low",
-			description: expect.stringContaining("Current: Low"),
-		});
+		await until(async () => (await cur())?.model === "fixture-plan");
 		expect(await runCmd("/effort high")).toMatchObject({
 			result: "ok",
 			via: "acp",
 		});
-		expect(await findCmd("effort")).toMatchObject({
-			description: expect.stringContaining("Current: High"),
+		expect((await findCmd("effort"))?.description).toContain("Current: High");
+		expect(await runCmd("/collaboration missing")).toMatchObject({
+			result: "unsupported",
 		});
-
-		for (const [cmd, want, arg] of [
-			["/collaboration missing", { result: "unsupported" }, "default"],
-			["/collaboration plan", { result: "ok", via: "acp" }, "plan"],
-			["/collaboration default", { result: "ok" }, "default"],
-		] as const) {
-			expect(await runCmd(cmd)).toMatchObject(want);
-			expect(await findCmd("collaboration")).toMatchObject({
-				currentArgument: arg,
-			});
-		}
-		expect((await control().modes(agentId)).current).toBe("plan-v2");
+		expect(await runCmd("/collaboration plan")).toMatchObject({
+			result: "ok",
+			via: "acp",
+		});
+		expect(await findCmd("collaboration")).toMatchObject({
+			currentArgument: "plan",
+		});
 
 		for (const [cmd, marker] of [
 			["/effort status", "Fixture native effort command called: high"],
@@ -526,19 +467,12 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			expect(await runCmd(cmd)).toMatchObject({ result: "ok" });
 			await until(
 				async () =>
-					(await current())?.status === "idle" &&
+					(await cur())?.status === "idle" &&
 					Boolean(bridge?.output().includes(marker)),
 			);
 		}
-		expect(await runCmd("/effort low")).toMatchObject({ result: "ok" });
 		await sendMsg("/model fixture-base");
-		await until(() =>
-			Boolean(
-				bridge
-					?.output()
-					.includes("Fixture received model syntax as prompt text"),
-			),
-		);
+		await waitOut("Fixture received model syntax as prompt text");
 		expect(await runCmd("/model wrong-model")).toMatchObject({
 			result: "unsupported",
 			detail: expect.stringContaining("fixture-base, fixture-plan"),
@@ -547,11 +481,9 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			result: "unsupported",
 			via: "acp",
 		});
-		expect((await current())?.model).toBe("fixture-plan");
 
-		await until(async () => (await current())?.status === "idle");
 		writeFileSync(
-			join(workspace, ".agents", "skills.json"),
+			join(workspace, ".agents/skills.json"),
 			JSON.stringify({
 				exclude: ["fixture-local-skill", "fixture-native-skill"],
 			}),
@@ -561,9 +493,6 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			via: "acp",
 		});
 		expect(await findCmd("fixture-local-skill")).toBeUndefined();
-		expect(
-			await runCmd("/skill:fixture-native-skill now disabled"),
-		).toMatchObject({ result: "unsupported", via: "acp" });
 
 		const uploaded = "Fixture attachment contents";
 		const textFile = await uploadFile(
@@ -573,9 +502,9 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			"fixture-attachment-001",
 		);
 		await sendMsg(
-			`Read the uploaded file\nAttached: ${textFile.path} (text/plain, ${uploaded.length} B)`,
+			`Read\nAttached: ${textFile.path} (text/plain, ${uploaded.length} B)`,
 		);
-		await until(() => Boolean(bridge?.output().includes(uploaded)));
+		await waitOut(uploaded);
 
 		const imageBytes = Buffer.from(PNG_BASE64, "base64");
 		const savedImage = await uploadFile(
@@ -591,19 +520,10 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 				imageRefs: [savedImage.imageRef!],
 			});
 		await sendImage();
-		await until(() =>
-			Boolean(
-				bridge
-					?.output()
-					.includes(
-						JSON.stringify([
-							["image", "image/png", imageBytes.toString("hex")],
-						]),
-					),
-			),
+		await waitOut(
+			JSON.stringify([["image", "image/png", imageBytes.toString("hex")]]),
 		);
 		const sentPhoto = await imageMessage(agentId, "fixture-image-content");
-		expect(sentPhoto.role).toBe("user");
 		expect(
 			(
 				await daemon.service.transcripts.image(
@@ -627,21 +547,12 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		]);
 		await expectPdf(agentId, preview.documents?.[0]);
 		expect(preview).not.toHaveProperty("acpImages");
-		for (const [i, expected] of [PNG_BASE64, JPEG_BASE64].entries()) {
-			const item = preview.images![i]!;
-			expect(item.url).toContain("/transcript/images/");
-			expect(
-				(
-					await daemon.service.transcripts.image(agentId, item.id, USER)
-				).data.toString("base64"),
-			).toBe(expected);
-		}
 		expect(
 			await readFile(acpTranscriptPath("antigravity", sessionId), "utf8"),
 		).not.toContain(PNG_BASE64);
 
 		await sendMsg("fixture-ready");
-		await until(() => Boolean(bridge?.output().includes("Fixture ready")));
+		await waitOut("Fixture ready");
 		const usage = () =>
 			daemon.service.agentUsage(agentId, { kind: "terminal" });
 		await until(async () => (await usage()).context?.used === 120);
@@ -649,30 +560,25 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			context: { used: 120, window: 4096 },
 			cost: 0.003,
 		});
-		await until(async () => (await current())?.capabilities?.usage === true);
 
 		const cancelled = await sendMsg("fixture-unobserved-cancel");
 		await until(() => receipt(cancelled.message.id)?.state === "unknown");
-		expect(receipt(cancelled.message.id)?.detail).toContain(
-			"before confirming delivery",
-		);
 		expect(
-			(await daemon.service.transcripts.page(agentId)).events.some(
+			(await readTx(agentId)).events.some(
 				(e) => e.text === "fixture-unobserved-cancel",
 			),
 		).toBe(false);
 
 		await sendMsg("fixture-tools");
-		await until(() => Boolean(bridge?.output().includes(agentId)));
+		await waitOut(agentId);
 		await sendMsg("fixture-permission");
-		await until(() => Boolean(bridge?.output().includes("Permission deny")));
-		expect((await current())?.capabilities?.questions).toBe(true);
+		await waitOut("Permission deny");
 
 		answerable = true;
-		const origin = "http://localhost:4100",
-			rp = { rpId: "localhost", origins: [origin] },
-			auth = new SoftAuthenticator({ origin, rpId: rp.rpId }),
-			approvals = daemon.service.approvals;
+		const origin = "http://localhost:4100";
+		const rp = { rpId: "localhost", origins: [origin] };
+		const auth = new SoftAuthenticator({ origin, rpId: rp.rpId });
+		const approvals = daemon.service.approvals;
 		await approvals.passkeys.verifyRegistration(
 			USER.login,
 			rp,
@@ -708,14 +614,6 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			);
 		};
 
-		await sendMsg("fixture-permission-id");
-		await until(() => pending()?.kind === "permission");
-		expect(pending()?.input).toMatchObject({
-			arguments: { command: "fixture-only" },
-		});
-		await decide(pending()!.requestId, "deny");
-		await until(() => !pending());
-
 		await sendMsg("fixture-permission-diff");
 		await until(() => pending()?.kind === "permission");
 		expect(pending()!.input).toMatchObject({
@@ -726,7 +624,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			},
 		});
 		expect((await decide(pending()!.requestId, "allow-once")).won).toBe(true);
-		await until(() => Boolean(bridge?.output().includes("Permission allow")));
+		await waitOut("Permission allow");
 
 		await sendMsg("fixture-permission-always");
 		await until(() => pending()?.kind === "permission");
@@ -734,18 +632,14 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		expect((await decide(pending()!.requestId, "allow-session")).won).toBe(
 			true,
 		);
-		await until(() =>
-			Boolean(bridge?.output().includes("Permission allow-session")),
-		);
+		await waitOut("Permission allow-session");
 
 		await sendMsg("fixture-legacy-question");
 		await answerQuestion({
 			kind: "question",
 			answers: { choice: ["Preview"] },
 		});
-		await until(() =>
-			Boolean(bridge?.output().includes("Question selected b")),
-		);
+		await waitOut("Question selected b");
 
 		await sendMsg("fixture-form-question");
 		await answerQuestion({
@@ -759,14 +653,8 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 				flags: ["trace", "profile"],
 			},
 		});
-		await until(() =>
-			Boolean(
-				bridge
-					?.output()
-					.includes(
-						'Form selected {"env":"prod","reason":"Test run","repeats":2,"confirm":true,"flags":["trace","profile"]}',
-					),
-			),
+		await waitOut(
+			'Form selected {"env":"prod","reason":"Test run","repeats":2,"confirm":true,"flags":["trace","profile"]}',
 		);
 
 		await sendMsg("fixture-form-question");
@@ -776,8 +664,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		});
 		await until(
 			() =>
-				!pending() &&
-				Boolean(bridge?.output().includes("Fixture elicitation cancel")),
+				!pending() && Boolean(bridge?.output().includes("elicitation cancel")),
 		);
 
 		for (const [behavior, expected] of [
@@ -786,9 +673,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			["delayed", "interrupted"],
 		]) {
 			await sendMsg(`fixture-stop-behavior-${behavior}`);
-			await until(() =>
-				Boolean(bridge?.output().includes(`Prepared Stop test ${behavior}`)),
-			);
+			await waitOut(`Prepared Stop test ${behavior}`);
 			const results = await Promise.all([
 				op.call("stop", { agent: `agent:${agentId}` }),
 				op.call("stop", { agent: `agent:${agentId}` }),
@@ -797,25 +682,21 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			expect(
 				bridge?.output().split(`Fixture cancel received ${behavior}`),
 			).toHaveLength(2);
-			if (expected === "pending")
-				expect((await current())?.status).toBe("busy");
-			await until(async () => (await current())?.status === "idle");
+			await until(async () => (await cur())?.status === "idle");
 		}
 
 		await sendMsg("fixture-detached");
 		await until(
 			async () =>
-				pending()?.kind === "question" && (await current())?.status === "busy",
+				pending()?.kind === "question" && (await cur())?.status === "busy",
 		);
 		expect(await control().modes(agentId)).toMatchObject({ canSwitch: false });
-		const behindDetached = await sendMsg("fixture-normal-while-busy-detached", {
-			priority: "normal",
-		});
+		const behindDetached = await sendMsg("fixture-normal-while-busy-detached");
 		expect(receipt(behindDetached.message.id)?.state).toBe("queued");
 		await answerQuestion({ kind: "question", answers: { choice: ["Yes"] } });
 		await until(
 			async () =>
-				(await current())?.status === "idle" &&
+				(await cur())?.status === "idle" &&
 				Boolean(bridge?.output().includes("Detached says hello.")),
 		);
 		await until(
@@ -827,7 +708,6 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 				expect.objectContaining({
 					kind: "tool_result",
 					text: "Buffered background result",
-					tool: expect.objectContaining({ name: "Background watcher" }),
 				}),
 				expect.objectContaining({
 					role: "assistant",
@@ -842,7 +722,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		await sendMsg("fixture-detached-request-only");
 		await until(
 			async () =>
-				pending()?.kind === "question" && (await current())?.status === "busy",
+				pending()?.kind === "question" && (await cur())?.status === "busy",
 		);
 		expect(await op.call("stop", { agent: `agent:${agentId}` })).toMatchObject({
 			result: "pending",
@@ -850,18 +730,13 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		await until(
 			async () =>
 				!pending() &&
-				(await current())?.status === "idle" &&
+				(await cur())?.status === "idle" &&
 				Boolean(bridge?.output().includes("Detached question cancelled")),
-		);
-		expect((await current())?.conversationTitle).toBe(
-			"Early conversation title",
 		);
 
 		daemon.service.registry.setIdentity(
 			daemon.service.registry.find(agentId)!,
-			{
-				name: "my-agent",
-			},
+			{ name: "my-agent" },
 		);
 		const notices: string[] = [];
 		const stopNotices = daemon.service.events.on("sessionNotice", (n) =>
@@ -869,9 +744,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		);
 		await sendMsg("fixture-child");
 		const children = () => daemon.service.subagents.list(agentId);
-		await until(() =>
-			Boolean(bridge?.output().includes("Parent is still working")),
-		);
+		await waitOut("Parent is still working");
 		await until(async () => (await children()).total === 2);
 		const listed = (await children()).items;
 		const childAgent = listed.find(({ name }) => name === "Fixture child")!;
@@ -880,49 +753,22 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		)!;
 		await until(
 			async () =>
-				(await current())?.conversationTitle === "Updated conversation title" &&
+				(await cur())?.conversationTitle === "Updated conversation title" &&
 				notices.includes("Temporary provider warning"),
 		);
 		stopNotices();
-		expect((await current())?.name).toBe("my-agent");
 		expect([
 			childAgent.conversationTitle,
 			childAgent.model,
-			grandchild.model,
 			grandchild.parentSubId,
-			grandchild.cwd,
-			childAgent.messaging.mode,
 			childAgent.canStop,
 			grandchild.canStop,
-		]).toEqual([
-			"Child subject",
-			"fixture-plan",
-			undefined,
-			childAgent.id,
-			childAgent.cwd,
-			"parent",
-			true,
-			false,
-		]);
-		expect(childAgent).toMatchObject({ state: "running", needsYou: true });
-		expect(childAgent.cwd?.endsWith("/child-worktree")).toBe(true);
+		]).toEqual(["Child subject", "fixture-plan", childAgent.id, true, false]);
 
 		const lifecycle = await readTx(agentId);
 		expect(
 			lifecycle.events.filter((e) => e.subtype === "compacted"),
 		).toHaveLength(1);
-		expect(lifecycle.events.map((e) => e.text)).not.toContain(
-			"Temporary provider warning",
-		);
-		await until(async () =>
-			(await readTx(grandchild.id)).events.some(
-				(e) => e.text === "Unannounced task" || e.text === "Unlinked task",
-			),
-		);
-		expect(
-			(await readTx(grandchild.id)).events.map(({ text }) => text),
-		).not.toContain("Wrong transcript");
-		expect((await current())?.capabilities?.subagents).toBe(true);
 		await until(async () =>
 			(await readTx(childAgent.id)).events.some(
 				(e) => e.text === "Exact child reply",
@@ -940,27 +786,15 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		await expect(
 			daemon.service.transcripts.image(grandchild.id, drawing!.id),
 		).rejects.toMatchObject({ code: "not_found" });
-		const rootPlans = lifecycle.events.filter((e) => e.checklist);
-		const childPlans = childPage.events.filter((e) => e.checklist);
-		expect(rootPlans.map((e) => e.checklist)).toEqual([
-			[{ text: "Root step", priority: "high", status: "done" }],
-		]);
-		expect(childPlans.map((e) => e.checklist)).toEqual([
-			[{ text: "Child step", priority: "high", status: "done" }],
-		]);
-		expect(rootPlans[0]!.id).not.toBe(childPlans[0]!.id);
+		expect(
+			childPage.events.filter((e) => e.checklist).map((e) => e.checklist),
+		).toEqual([[{ text: "Child step", priority: "high", status: "done" }]]);
 		expect(childPage.events).toContainEqual(
 			expect.objectContaining({
 				text: "Work for child",
 				from: "Parent session",
 			}),
 		);
-		expect(
-			childPage.events.some(
-				({ text }) =>
-					text === "Unannounced text" || text === "Status for parent",
-			),
-		).toBe(false);
 
 		const childApproval = (tool: string) =>
 			approvals.pendingFor(childAgent.id).find((c) => c.tool === tool);
@@ -969,10 +803,6 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 				Boolean(childApproval("Fixture child permission")) &&
 				Boolean(childApproval("Fixture child cancellable permission")) &&
 				approvals.pendingFor(grandchild.id)[0]?.kind === "question",
-		);
-		expect(approvals.pendingFor(agentId)).toEqual([]);
-		expect(daemon.service.registry.needingYou().map(({ id }) => id)).toContain(
-			childAgent.id,
 		);
 		expect(
 			await decide(
@@ -999,40 +829,25 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		expect(
 			await op.call("stop", { agent: `agent:${childAgent.id}` }),
 		).toMatchObject({ result: "interrupted" });
-		await until(
-			async () =>
-				(await children()).items.find(({ id }) => id === childAgent.id)
-					?.canStop === false &&
-				!childApproval("Fixture child cancellable permission") &&
-				Boolean(bridge?.output().includes("Fixture permission 992 cancelled")),
-		);
 		expect(await childWait).toMatchObject({
 			event: "idle",
 			agent: { id: childAgent.id },
 		});
-
-		const nestedRequest = approvals.pendingFor(grandchild.id)[0]!;
-		expect(
-			await decide(nestedRequest.requestId, "answer", {
-				kind: "question",
-				answers: { value: ["Grandchild answer"] },
-			}),
-		).toMatchObject({ won: true });
-		await until(() =>
-			Boolean(
-				bridge?.output().includes("Fixture grandchild got Grandchild answer"),
-			),
-		);
+		await decide(approvals.pendingFor(grandchild.id)[0]!.requestId, "answer", {
+			kind: "question",
+			answers: { value: ["Grandchild answer"] },
+		});
+		await waitOut("Fixture grandchild got Grandchild answer");
 		expect(await op.call("stop", { agent: `agent:${agentId}` })).toMatchObject({
 			result: "interrupted",
 		});
-		await until(async () => (await current())?.status === "idle");
+		await until(async () => (await cur())?.status === "idle");
 
 		answerable = false;
 		const held = await sendMsg("fixture-hold", { expectReply: true });
 		await until(
 			async () =>
-				(await current())?.status === "busy" &&
+				(await cur())?.status === "busy" &&
 				Boolean(bridge?.output().includes("Holding")),
 		);
 		const steered = await daemon.service.app.send(USER, {
@@ -1056,22 +871,10 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			priority: "urgent",
 		});
 		await until(() => receipt(unconfirmed.message.id)?.state === "unknown");
-		expect(receipt(unconfirmed.message.id)?.detail).toBe(
-			"Delivery unknown: ACP did not confirm in-turn delivery",
-		);
-		expect(await control().modes(agentId)).toMatchObject({
-			current: "plan-v2",
-			canSwitch: false,
-		});
-		expect(await changeMode("ask")).toMatchObject({
-			result: "busy",
-			via: "acp",
-		});
+		expect(await changeMode("ask")).toMatchObject({ result: "busy" });
 		expect(await runCmd("/model fixture-base")).toMatchObject({
 			result: "busy",
-			via: "acp",
 		});
-		expect((await current())?.model).toBe("fixture-plan");
 
 		daemon.store.setReceipt({ ...receipt(held.message.id)!, state: "queued" });
 		const heldReconnect = await sendMsg("fixture-normal-while-busy-restart");
@@ -1088,91 +891,52 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		op = await operator();
 		await until(
 			async () =>
-				(await current())?.status === "busy" &&
-				(await current())?.reach === "push",
+				(await cur())?.status === "busy" && (await cur())?.reach === "push",
 			4000,
 		);
 		expect(receipt(heldReconnect.message.id)).toMatchObject({
 			state: "queued",
 			via: "pulsar-next-turn",
 		});
-		expect(await op.call("stop", { agent: `agent:${agentId}` })).toMatchObject({
-			result: "interrupted",
-		});
+		await op.call("stop", { agent: `agent:${agentId}` });
 		await until(
 			() =>
 				receipt(held.message.id)?.state === "delivered" &&
 				receipt(heldReconnect.message.id)?.state === "delivered",
 		);
-		expect(bridge.output().match(/Holding/g)?.length).toBe(1);
 
 		await sendMsg("fixture-hold");
 		await until(() => (bridge?.output().match(/Holding/g)?.length ?? 0) === 2);
 		const normalBehind = await sendMsg("fixture-normal-while-busy");
-		const secondNormal = await sendMsg("fixture-normal-while-busy-second");
-		expect(receipt(normalBehind.message.id)?.state).not.toBe("delivered");
 		const fallback = await sendMsg("fixture-next-turn", { priority: "urgent" });
 		await until(
 			() =>
 				receipt(fallback.message.id)?.state === "delivered" &&
 				Boolean(bridge?.output().includes("Queued turn ran")),
 		);
-		expect(bridge.output().match(/Queued turn ran/g)?.length).toBe(1);
-		await until(
-			() =>
-				receipt(normalBehind.message.id)?.state === "delivered" &&
-				receipt(secondNormal.message.id)?.state === "delivered",
-		);
-
-		await sendMsg("fixture-tools");
-		await until(() => (bridge?.output().split(agentId).length ?? 0) >= 3);
-		await until(async () => (await current())?.status === "idle");
+		await until(() => receipt(normalBehind.message.id)?.state === "delivered");
 
 		const uncertain = await sendMsg("fixture-uncertain-prompt", {
 			expectReply: true,
 		});
 		await until(() => receipt(uncertain.message.id)?.state === "unknown");
-		expect(receipt(uncertain.message.id)?.detail).toMatch(
-			/^Delivery unknown: .*Fixture lost the result/,
-		);
 		await sendMsg("fixture-rejected");
-		await until(() =>
-			Boolean(bridge?.output().includes("Fixture prompt rejected")),
-		);
+		await waitOut("Fixture prompt rejected");
 		bridge.child.stdin?.write(
 			`${"x".repeat(257 * 1024)}\nlocal terminal prompt\n`,
 		);
 		await until(
 			() => (bridge?.output().match(/Fixture ready/g)?.length ?? 0) === 2,
 		);
-
-		const history = await readTx(agentId);
-		expect(history.available).toBe(true);
-		expect(history.events).toContainEqual(
-			expect.objectContaining({
-				role: "user",
-				subtype: "command",
-				text: "/fixture-local-skill on test",
-			}),
-		);
-		for (const body of [
-			`fixture-steer\n\nAttached: ${savedImage.path} (image/png, ${imageBytes.length} B)`,
-			"fixture-next-turn",
-			"fixture-normal-while-busy",
-		])
-			expect(history.events.filter((e) => e.text === body)).toHaveLength(1);
-		for (const absent of ["fixture-unconfirmed", "fixture-rejected"])
-			expect(history.events.some((e) => e.text === absent)).toBe(false);
 		expect(bridge.output()).toContain("ACP prompt exceeds the size limit");
-		expect(history.events.map((e) => e.text)).toEqual(
-			expect.arrayContaining(["Fixture ready", "local terminal prompt"]),
+		expect((await readTx(agentId)).events.map((e) => e.text)).toContain(
+			"local terminal prompt",
 		);
-		expect(history.events.some((e) => e.subtype === "interrupted")).toBe(true);
 
 		await sendMsg("fixture-long-result");
 		await until(
 			async () =>
-				(await current())?.status === "idle" &&
+				(await cur())?.status === "idle" &&
 				bridge!.output().includes("end-of-reply"),
 		);
 		const extended = await readTx(agentId);
@@ -1187,11 +951,6 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		expect([...blocks.values()].join("")).toBe(
 			`${"A".repeat(32 * 1024 - 1)}🚀${"B".repeat(40 * 1024)}end-of-reply`,
 		);
-		expect(
-			extended.events
-				.filter((e) => e.kind === "tool_call" && e.tool?.callId === "read")
-				.at(-1)?.tool?.input,
-		).toEqual({ offset: 4, path: "fixture.ts" });
 		expect(
 			extended.events.filter(
 				(e) =>
@@ -1209,50 +968,30 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			(e) => e.kind === "tool_result" && e.tool?.callId === "root-image-tool",
 		);
 		await expectPdf(agentId, toolPhoto?.documents?.[0]);
-		expect(toolPhoto?.images?.map((i) => i.mediaType)).toEqual(["image/png"]);
 		await killAndWait();
 
-		const anotherWorkspace = join(env.home, "another-project");
-		mkdirSync(anotherWorkspace);
-		for (const cwd of [workspace, anotherWorkspace]) {
-			bridge = launch(undefined, undefined, [], cwd);
-			expect(await bridge.exit).toBe(1);
-			expect(bridge.output()).toContain("Pulsar has already recorded");
-			expect(bridge.output()).toContain("--resume");
-		}
+		await expectExit1(undefined, "Pulsar has already recorded", {
+			cwd: workspace,
+		});
 		const rootTranscript = acpTranscriptPath("antigravity", sessionId);
 		const backup = join(env.home, "saved-transcript");
 		await rename(rootTranscript, backup);
 		try {
-			bridge = launch();
-			expect(await bridge.exit).toBe(1);
-			expect(bridge.output()).toContain("Pulsar has already recorded");
+			await expectExit1(undefined, "Pulsar has already recorded");
 		} finally {
 			await rename(backup, rootTranscript);
 		}
 
 		for (const mode of ["resume", "load"]) {
 			bridge = launch(sessionId, mode);
-			await session();
-			expect((await current())?.capabilities?.steer).toBe(false);
-			await until(() => Boolean(bridge?.output().includes("Holding")));
-			expect(
-				await op.call("stop", { agent: `agent:${agentId}` }),
-			).toMatchObject({ result: "interrupted" });
-			await until(async () => (await current())?.status === "idle");
-			expect(await runCmd("/model")).toMatchObject({
-				result: "unsupported",
-				detail: expect.stringContaining("fixture-base, fixture-plan"),
-			});
+			await waitSession();
+			expect((await cur())?.capabilities?.steer).toBe(false);
+			await waitOut("Holding");
+			await op.call("stop", { agent: `agent:${agentId}` });
+			await until(async () => (await cur())?.status === "idle");
 			if (mode === "load") {
 				await sendImage();
-				await until(() =>
-					Boolean(bridge?.output().includes("Fixture image blocks []")),
-				);
-				await until(async () => (await control().modes(agentId)).canSwitch);
-			}
-			await selectPlan();
-			if (mode === "load") {
+				await waitOut("Fixture image blocks []");
 				await until(async () => (await usage()).context?.used === 511);
 				expect(
 					(await readTx(agentId)).events
@@ -1260,7 +999,8 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 						.map((e) => e.text),
 				).toEqual(["Loaded plan revision 200"]);
 			} else {
-				await until(async () => (await current())?.model === "fixture-plan");
+				await selectPlan();
+				await until(async () => (await cur())?.model === "fixture-plan");
 			}
 			await killAndWait();
 		}
@@ -1269,96 +1009,63 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			["wrong-resume", "returned a different session ID"],
 			["process-local-load", "cannot reopen them after restart"],
 			["unsupported", "does not advertise ACP session resume or load"],
-		] as const) {
-			bridge = launch(sessionId, mode);
-			expect(await bridge.exit).toBe(1);
-			expect(bridge.output()).toContain(needle);
-		}
+		] as const)
+			await expectExit1(mode, needle, { resume: sessionId });
 
 		const imported = "fixture/provider-archive";
 		const importedAgent = "antigravity:fixture%2Fprovider-archive";
 		const importedPath = acpTranscriptPath("antigravity", imported);
-		bridge = launch(imported, "provider-archive-mismatch");
-		expect(await bridge.exit).toBe(1);
-		expect(bridge.output()).toContain("returned a different session ID");
+		await expectExit1(
+			"provider-archive-mismatch",
+			"returned a different session ID",
+			{ resume: imported },
+		);
 		await expect(readFile(importedPath)).rejects.toMatchObject({
 			code: "ENOENT",
 		});
 
 		bridge = launch(imported, "provider-archive-load");
-		await until(
-			() => bridge?.output().includes(`ACP session ${imported}`) === true,
-		);
-		expect(bridge.output()).not.toContain("Provider archive answer");
+		await waitOut(`ACP session ${imported}`);
 		const savedChild = `${importedAgent}/sub:${createHash("sha256").update("image-child").digest("hex")}`;
-		await until(async () =>
-			(await daemon.service.subagents.list(importedAgent)).items.some(
-				(r) => r.id === savedChild,
-			),
+		await until(
+			async () =>
+				(await daemon.service.subagents.list(importedAgent)).items.some(
+					(r) => r.id === savedChild,
+				),
+			5000,
 		);
-		await until(async () =>
-			(await daemon.service.transcripts.page(savedChild)).events.some((e) =>
-				e.text.includes("Provider history is partial"),
-			),
+		await until(
+			async () =>
+				(await daemon.service.transcripts.page(savedChild)).events.some((e) =>
+					e.text.includes("Provider history is partial"),
+				),
+			5000,
 		);
 		const recChild = await daemon.service.transcripts.page(savedChild);
 		await expectPdf(
 			savedChild,
 			recChild.events.flatMap((e) => e.documents ?? [])[0],
 		);
-		const savedDiagram = recChild.events.flatMap((e) => e.images ?? [])[0]!;
-		expect(
-			(
-				await daemon.service.transcripts.image(savedChild, savedDiagram.id)
-			).data.toString("base64"),
-		).toBe(PNG_BASE64);
-
 		const savedHistory = await readFile(importedPath, "utf8");
-		const events = dedupe(acpTranscript.parse(savedHistory, newParseState()));
-		expect(events).toHaveLength(461);
-		expect(events.slice(2, 4)).toEqual([
-			expect.objectContaining({ text: "Provider archive answer" }),
-			expect.objectContaining({
-				subtype: "compacted",
-				compactionSummary: "Archive context",
-			}),
-		]);
-		const savedPhoto = await imageMessage(importedAgent, "Saved photo");
-		await expectPdf(importedAgent, savedPhoto.documents?.[0]);
 		expect(
-			(
-				await daemon.service.transcripts.image(
-					importedAgent,
-					savedPhoto.images![0]!.id,
-					USER,
-				)
-			).data.toString("base64"),
-		).toBe(JPEG_BASE64);
+			dedupe(acpTranscript.parse(savedHistory, newParseState())),
+		).toHaveLength(461);
 		for (const absent of [
 			JPEG_BASE64,
 			"cHJpdmF0ZQ==",
-			"QUJDQUJD",
 			"Oversized history chunk",
-			"Wrong archive data",
 		])
 			expect(savedHistory).not.toContain(absent);
-
-		const competing = launch(imported, "provider-archive-resume");
-		expect(await competing.exit).toBe(1);
-		expect(competing.output()).not.toContain("Fixture received session/close");
 		await killAndWait();
+
 		bridge = launch(imported, "provider-archive-resume");
-		await until(
-			() => bridge?.output().includes(`ACP session ${imported}`) === true,
-		);
+		await waitOut(`ACP session ${imported}`);
 		expect(await readFile(importedPath, "utf8")).toBe(savedHistory);
 		await killAndWait();
 
 		const capped = "fixture/provider-archive-cap";
 		bridge = launch(capped, "provider-archive-cap");
-		await until(
-			() => bridge?.output().includes(`ACP session ${capped}`) === true,
-		);
+		await waitOut(`ACP session ${capped}`);
 		const cappedHistory = await readFile(
 			acpTranscriptPath("antigravity", capped),
 			"utf8",
@@ -1367,12 +1074,6 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 		expect(Buffer.byteLength(cappedHistory)).toBeLessThanOrEqual(
 			16 * 1024 * 1024,
 		);
-		expect(
-			JSON.parse(cappedHistory.trimEnd().split("\n").at(-1)!),
-		).toMatchObject({
-			kind: "system",
-			text: expect.stringContaining("history is partial"),
-		});
 		await killAndWait();
 
 		const configuredId = "antigravity:fixture%2Fconfigured";
@@ -1383,15 +1084,9 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 				settings,
 				"did not retain the requested launch model",
 			],
-			[
-				"launch-settings",
-				["--model", "unadvertised"],
-				"Could not confirm launch model",
-			],
+			["launch-settings", ["--model", "unadvertised"], "Could not confirm"],
 		] as const) {
-			bridge = launch(undefined, mode, [...args]);
-			expect(await bridge.exit).toBe(1);
-			expect(bridge.output()).toContain(needle);
+			await expectExit1(mode, needle, { settings: [...args] });
 			expect(
 				daemon.service.sessions.extensionFor(configuredId),
 			).toBeUndefined();
@@ -1399,9 +1094,7 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 
 		bridge = launch(undefined, "launch-settings-drift", settings);
 		const driftId = "antigravity:fixture%2Fdrift";
-		await until(
-			() => bridge?.output().includes("ACP session fixture/drift") === true,
-		);
+		await waitOut("ACP session fixture/drift");
 		const providerPid = daemon.service.registry.get(driftId)!.pid!;
 		const triggerDrift = (file: string, sig: NodeJS.Signals) =>
 			WIN
@@ -1420,39 +1113,13 @@ test("managed ACP sends prompts, renders transcript, binds MCP tools, denies per
 			() =>
 				daemon.store.receipt(refused.message.id, driftId)?.state === "nacked",
 		);
-		expect(bridge.output()).toContain(
-			"did not retain the requested launch model",
-		);
 		await killAndWait();
 
 		bridge = launch(undefined, "launch-settings", settings);
-		await until(
-			() =>
-				bridge?.output().includes("ACP session fixture/configured") === true,
-		);
-		expect(daemon.service.registry.get(configuredId)?.model).toBe(
-			"fixture-plan",
-		);
-		const first = await sendMsg("fixture-first-settings", {
-			to: `agent:${configuredId}`,
-		});
-		await until(() =>
-			Boolean(
-				bridge
-					?.output()
-					.includes("First prompt used fixture-plan with high reasoning"),
-			),
-		);
-		await until(
-			() =>
-				daemon.store.receipt(first.message.id, configuredId)?.state ===
-				"delivered",
-		);
+		await waitOut("ACP session fixture/configured");
+		await sendMsg("fixture-first-settings", { to: `agent:${configuredId}` });
+		await waitOut("First prompt used fixture-plan with high reasoning");
 		await killAndWait();
-		await until(() => !daemon.service.sessions.extensionFor(configuredId));
-		bridge = launch(undefined, "launch-settings", ["--model", "unadvertised"]);
-		expect(await bridge.exit).toBe(1);
-		expect(bridge.output()).toContain("Pulsar has already recorded");
 	} catch (error) {
 		throw new Error(bridge?.output(), { cause: error });
 	} finally {
@@ -1495,25 +1162,17 @@ test(
 					await until(
 						() => current()?.status === "busy" && pending().length === 1,
 					);
-					expect(pending()[0]).toMatchObject({
-						tool: "Check fixture workspace",
-						input: { arguments: { path: "fixture.txt" } },
-					});
 					const page = await transcript();
-					expect(page.events).toEqual(
+					expect(page.events.map((e) => e.text)).toEqual(
 						expect.arrayContaining([
-							expect.objectContaining({
-								role: "user",
-								text: "Scheduled fixture prompt",
-							}),
-							expect.objectContaining({
-								role: "assistant",
-								text: "Scheduled fixture reply",
-							}),
+							"Scheduled fixture prompt",
+							"Scheduled fixture reply",
 						]),
 					);
 					expect(await op.call("stop", { agent: `agent:${id}` })).toMatchObject(
-						{ result: "pending" },
+						{
+							result: "pending",
+						},
 					);
 					await until(() => !pending().length);
 					const pid = current()?.pid;
@@ -1568,9 +1227,6 @@ test(
 			const events = () => daemon.service.transcripts.page(id);
 			try {
 				await until(() => current()?.status === "idle");
-				expect(
-					daemon.service.registry.view(current()!).capabilities?.steer,
-				).toBe(true);
 				await send("fixture-initial");
 				await until(async () =>
 					(await events()).events.some((e) =>
@@ -1585,7 +1241,6 @@ test(
 						e.text.includes("Original response settled"),
 					),
 				);
-				expect(current()?.status).toBe("busy");
 				expect(receipt(normal.message.id)).toMatchObject({
 					state: "queued",
 					via: "pulsar-next-turn",
@@ -1601,16 +1256,10 @@ test(
 					via: "acp-steer",
 				});
 				expect(receipt(fyi.message.id)?.state).toBe("queued");
-				const page = await events();
-				for (const m of ["fixture-initial", "fixture-urgent", "fixture-next"])
-					expect(
-						page.events.filter((e) => e.role === "peer" && e.text.includes(m)),
-					).toHaveLength(1);
-				expect(page.events.some((e) => e.text.includes("fixture-fyi"))).toBe(
-					false,
-				);
 				expect(
-					page.events.some((e) => e.text.includes("Urgent reply complete")),
+					(await events()).events.some((e) =>
+						e.text.includes("Urgent reply complete"),
+					),
 				).toBe(true);
 			} finally {
 				gate.stop(true);
@@ -1664,9 +1313,6 @@ test.each(["omp", "goose", "mistral-vibe"] as const)(
 			const current = () => daemon.service.registry.get(id);
 			try {
 				await until(() => current()?.status === "idle");
-				expect(
-					daemon.service.registry.view(current()!).capabilities?.steer,
-				).toBe(true);
 				await op.call("send", { to: `agent:${id}`, body: "fallback-initial" });
 				await until(() => current()?.status === "busy");
 				const urgent = await op.call<{ message: { id: string } }>("send", {

@@ -21,37 +21,33 @@ const ID = {
 	GIT_COMMITTER_NAME: "t",
 	GIT_COMMITTER_EMAIL: "t@example.com",
 };
-
 afterAll(cleanupRepos);
 
 const shPath = (p: string) => p.replaceAll("\\", "/");
-
-function script(dir: string, name: string, body: string): string {
+function script(dir: string, name: string, body: string) {
 	const p = join(dir, name);
 	writeFileSync(p, `#!/bin/sh\n${body}\n`);
 	chmodSync(p, 0o755);
 	return p;
 }
 
-describe("worktree check", () => {
-	test("only an absolute path inside a worktree", async () => {
+describe("git-write worktree, serialization & safe env", () => {
+	test("worktreeRoot accepts subdirs, ignores bare/missing/relative & GIT_DIR overrides", async () => {
 		const repo = gitRepo();
 		mkdirSync(join(repo, "sub"));
 		expect(await worktreeRoot(join(repo, "sub"))).toBe(
 			realpathSync.native(repo),
 		);
-		expect(await worktreeRoot("relative/path")).toBeNull();
-		expect(await worktreeRoot(join(repo, "missing"))).toBeNull();
-		expect(await worktreeRoot(tmpFolder())).toBeNull();
+		for (const p of ["relative/path", join(repo, "missing"), tmpFolder()])
+			expect(await worktreeRoot(p)).toBeNull();
 		const bare = tmpFolder();
 		g(bare, "init", "-q", "--bare");
 		expect(await worktreeRoot(bare)).toBeNull();
-		const r = await runGit(bare, ["status"]);
-		expect(r).toMatchObject({ ok: false, code: "not_a_worktree" });
-	});
+		expect(await runGit(bare, ["status"])).toMatchObject({
+			ok: false,
+			code: "not_a_worktree",
+		});
 
-	test("an inherited GIT_DIR / GIT_WORK_TREE does not redirect it", async () => {
-		const repo = gitRepo();
 		const other = gitRepo();
 		const saved = { dir: process.env.GIT_DIR, wt: process.env.GIT_WORK_TREE };
 		process.env.GIT_DIR = join(other, ".git");
@@ -71,66 +67,53 @@ describe("worktree check", () => {
 			else process.env.GIT_WORK_TREE = saved.wt;
 		}
 	});
-});
 
-describe("writes", () => {
-	test("commit selected files; paths are literal", async () => {
+	test("runGit commits literal paths, reports errors, runs hooks & times out cleanly", async () => {
 		const repo = gitRepo();
 		writeFileSync(join(repo, "a.txt"), "changed\n");
-		writeFileSync(join(repo, "[a].txt"), "a file named like a glob\n");
-		const add = await runGit(repo, ["add", "--", "[a].txt"]);
-		expect(add.ok).toBe(true);
+		writeFileSync(join(repo, "[a].txt"), "glob\n");
+		expect((await runGit(repo, ["add", "--", "[a].txt"])).ok).toBe(true);
 		const staged = await runGit(repo, ["diff", "--cached", "--name-only"]);
 		expect(staged.ok && staged.stdout.trim()).toBe("[a].txt");
-		const c = await runGit(
-			repo,
-			["-c", "commit.gpgsign=false", "commit", "-q", "-m", "add star"],
-			{ env: ID },
-		);
-		expect(c).toMatchObject({ ok: true });
+		expect(
+			await runGit(
+				repo,
+				["-c", "commit.gpgsign=false", "commit", "-q", "-m", "add star"],
+				{ env: ID },
+			),
+		).toMatchObject({ ok: true });
 		expect(g(repo, "log", "-1", "--format=%s").trim()).toBe("add star");
-	});
 
-	test("a failure carries git's message, exit code and stderr", async () => {
-		const repo = gitRepo();
-		const r = await runGit(repo, ["checkout", "no-such-branch"]);
-		expect(r.ok).toBe(false);
-		if (r.ok) return;
-		expect(r.code).toBe("failed");
-		expect(r.exitCode).toBe(1);
-		expect(r.stderr).toContain("no-such-branch");
-		expect(r.message).toMatch(/^error: .*no-such-branch/);
-	});
+		const fail = await runGit(repo, ["checkout", "no-such-branch"]);
+		expect(fail).toMatchObject({ ok: false, code: "failed", exitCode: 1 });
+		if (!fail.ok) {
+			expect(fail.stderr).toContain("no-such-branch");
+			expect(fail.message).toMatch(/^error: .*no-such-branch/);
+		}
 
-	test("no editor: a commit without a message fails instead of waiting", async () => {
-		const repo = gitRepo();
-		writeFileSync(join(repo, "a.txt"), "edited\n");
 		g(repo, "add", "a.txt");
-		const r = await runGit(repo, ["-c", "commit.gpgsign=false", "commit"], {
+		const empty = await runGit(repo, ["-c", "commit.gpgsign=false", "commit"], {
 			env: ID,
 			timeoutMs: 20_000,
 		});
-		expect(r).toMatchObject({ ok: false, code: "failed" });
-		if (!r.ok) expect(r.stderr).toMatch(/empty commit message/i);
-	});
+		expect(empty).toMatchObject({ ok: false, code: "failed" });
+		if (!empty.ok) expect(empty.stderr).toMatch(/empty commit message/i);
 
-	test("hooks run", async () => {
-		const repo = gitRepo();
 		const marker = join(tmpFolder(), "hook-ran");
 		script(join(repo, ".git", "hooks"), "pre-commit", `echo yes > '${marker}'`);
 		writeFileSync(join(repo, "a.txt"), "hooked\n");
 		g(repo, "add", "a.txt");
-		const r = await runGit(
-			repo,
-			["-c", "commit.gpgsign=false", "commit", "-q", "-m", "h"],
-			{ env: ID },
-		);
-		expect(r.ok).toBe(true);
+		expect(
+			(
+				await runGit(
+					repo,
+					["-c", "commit.gpgsign=false", "commit", "-q", "-m", "h"],
+					{ env: ID },
+				)
+			).ok,
+		).toBe(true);
 		expect(readFileSync(marker, "utf8").trim()).toBe("yes");
-	});
 
-	test("a hook past the timeout stops, with its children, and leaves no lock", async () => {
-		const repo = gitRepo();
 		const held = join(tmpFolder(), "held");
 		script(
 			join(repo, ".git", "hooks"),
@@ -139,7 +122,7 @@ describe("writes", () => {
 		);
 		writeFileSync(join(repo, "a.txt"), "slow\n");
 		const t0 = Date.now();
-		const r = await runGit(
+		const timed = await runGit(
 			repo,
 			[
 				"-c",
@@ -153,17 +136,16 @@ describe("writes", () => {
 			],
 			{ env: ID, timeoutMs: 1500 },
 		);
-		expect(r).toMatchObject({ ok: false, code: "timeout" });
+		expect(timed).toMatchObject({ ok: false, code: "timeout" });
 		expect(readFileSync(held, "utf8").trim()).toBe("yes");
 		expect(Date.now() - t0).toBeLessThan(15_000);
 		if (process.platform === "win32")
 			rmSync(join(repo, ".git", "index.lock"), { force: true });
 		else expect(existsSync(join(repo, ".git", "index.lock"))).toBe(false);
-		const next = await runGit(repo, ["reset", "-q"]);
-		expect(next.ok).toBe(true);
+		expect((await runGit(repo, ["reset", "-q"])).ok).toBe(true);
 	}, 20_000);
 
-	test("writes to one worktree run one at a time, in order", async () => {
+	test("writes to one worktree serialize in FIFO order", async () => {
 		const repo = tmpFolder();
 		g(repo, "init", "-q");
 		const root = realpathSync(repo);
@@ -172,19 +154,16 @@ describe("writes", () => {
 		const hook = script(
 			dir,
 			"write",
-			`set -e
-mkdir '${shPath(dir)}/busy'
-echo "start $1" >> '${shPath(log)}'
-git status --porcelain
-echo "end $1" >> '${shPath(log)}'
-rmdir '${shPath(dir)}/busy'`,
+			`set -e\nmkdir '${shPath(dir)}/busy'\necho "start $1" >> '${shPath(log)}'\ngit status --porcelain\necho "end $1" >> '${shPath(log)}'\nrmdir '${shPath(dir)}/busy'`,
 		);
-		const runs = ["1", "2", "3"].map((id) =>
-			runGit(repo, ["-c", `alias.write=!${shPath(hook)}`, "write", id], {
-				root,
-			}),
+		const results = await Promise.all(
+			["1", "2", "3"].map((id) =>
+				runGit(repo, ["-c", `alias.write=!${shPath(hook)}`, "write", id], {
+					root,
+				}),
+			),
 		);
-		for (const result of await Promise.all(runs)) expect(result.ok).toBe(true);
+		for (const r of results) expect(r.ok).toBe(true);
 		expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([
 			"start 1",
 			"end 1",
@@ -194,10 +173,8 @@ rmdir '${shPath(dir)}/busy'`,
 			"end 3",
 		]);
 	});
-});
 
-describe("no prompts", () => {
-	test("the environment turns every prompt off", () => {
+	test("safeGitEnv disables prompts, preserves ssh batch mode & runGh runs in worktree", async () => {
 		const env = safeGitEnv("write", "ssh", {
 			PATH: "/usr/bin:/bin",
 			GIT_DIR: "/elsewhere",
@@ -218,16 +195,10 @@ describe("no prompts", () => {
 		expect(safeGitEnv("read").GIT_OPTIONAL_LOCKS).toBe("0");
 		const askpass = env.GIT_ASKPASS!;
 		expect(existsSync(askpass)).toBe(true);
-		let failed = false;
-		try {
-			execFileSync(askpass, ["Password for x:"], { encoding: "utf8" });
-		} catch {
-			failed = true;
-		}
-		expect(failed).toBe(true);
-	});
+		expect(() =>
+			execFileSync(askpass, ["Password for x:"], { encoding: "utf8" }),
+		).toThrow();
 
-	test("ssh runs in batch mode, keeping the operator's ssh command", async () => {
 		const repo = gitRepo();
 		const dir = tmpFolder();
 		const seen = join(dir, "argv");
@@ -238,25 +209,18 @@ describe("no prompts", () => {
 		);
 		g(repo, "remote", "add", "origin", "git@example.invalid:o/r.git");
 		g(repo, "config", "core.sshCommand", `${shPath(fakeSsh)} -o Foo=bar`);
-		const r = await runGit(repo, ["push", "origin", "main"], {
-			timeoutMs: 20_000,
-		});
-		expect(r).toMatchObject({ ok: false, code: "failed" });
+		expect(
+			await runGit(repo, ["push", "origin", "main"], { timeoutMs: 20_000 }),
+		).toMatchObject({ ok: false, code: "failed" });
 		const argv = readFileSync(seen, "utf8");
 		expect(argv).toContain("-o Foo=bar");
 		expect(argv).toContain("-o BatchMode=yes");
 		expect(argv).toContain("example.invalid");
-	});
 
-	test("gh runs in the worktree with the same environment", async () => {
-		const repo = gitRepo();
-		const dir = tmpFolder();
 		const gh = join(dir, "gh");
 		writeFileSync(
 			gh,
-			`#!${process.execPath}
-console.log(\`cwd=\${process.cwd()} prompt=\${process.env.GH_PROMPT_DISABLED} term=\${process.env.GIT_TERMINAL_PROMPT} args=\${process.argv.slice(2).join(" ")}\`);
-`,
+			`#!${process.execPath}\nconsole.log(\`cwd=\${process.cwd()} prompt=\${process.env.GH_PROMPT_DISABLED} term=\${process.env.GIT_TERMINAL_PROMPT} args=\${process.argv.slice(2).join(" ")}\`);\n`,
 		);
 		chmodSync(gh, 0o755);
 		const path = process.env.PATH;
@@ -273,7 +237,9 @@ console.log(\`cwd=\${process.cwd()} prompt=\${process.env.GH_PROMPT_DISABLED} te
 		} finally {
 			process.env.PATH = path;
 		}
-		const missing = await runGh(tmpFolder(), ["pr", "view"]);
-		expect(missing).toMatchObject({ ok: false, code: "not_a_worktree" });
+		expect(await runGh(tmpFolder(), ["pr", "view"])).toMatchObject({
+			ok: false,
+			code: "not_a_worktree",
+		});
 	});
 });
