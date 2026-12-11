@@ -1,10 +1,6 @@
 .ds-avatar {
 	--ds-av: 32px;
-	position: relative;
-	display: inline-flex;
-	flex: none;
-	align-items: center;
-	justify-content: center;
+	@apply relative inline-flex flex-none items-center justify-center align-middle;
 	width: var(--ds-av);
 	height: var(--ds-av);
 	border-radius: calc(var(--ds-av) * 0.3);
@@ -13,12 +9,11 @@
 	box-shadow:
 		inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent),
 		0 1px 2px rgba(10, 14, 28, 0.06);
-	vertical-align: middle;
 	& svg {
-		display: block;
+		@apply block;
 	}
 	&.is-round {
-		border-radius: 50%;
+		@apply rounded-full;
 	}
 	&[data-harness="claude"] {
 		background: var(--ds-h-claude-bg);
@@ -74,41 +69,31 @@
 	letter-spacing: -0.02em;
 }
 .ds-avatar-status {
-	position: absolute;
-	right: -2px;
-	bottom: -2px;
+	@apply absolute -right-0.5 -bottom-0.5 rounded-full box-content;
 	width: max(8px, calc(var(--ds-av) * 0.32));
 	height: max(8px, calc(var(--ds-av) * 0.32));
-	border-radius: 50%;
 	border: 2px solid var(--ds-surface);
 	background: var(--ds-idle);
-	box-sizing: content-box;
 	&.s-busy {
 		background: var(--ds-busy);
 	}
 	&.s-needs-you {
 		background: var(--ds-needs);
 	}
-	&.s-offline {
-		background: var(--ds-surface);
-		box-shadow: inset 0 0 0 1.5px var(--ds-offline);
-	}
+	&.s-offline,
 	&.s-idle {
 		background: var(--ds-surface);
 		box-shadow: inset 0 0 0 1.5px var(--ds-idle);
 	}
+	&.s-offline {
+		box-shadow: inset 0 0 0 1.5px var(--ds-offline);
+	}
 }
 
 .ds-dot {
-	display: inline-block;
-	flex: none;
-	width: 0.75em;
-	height: 0.75em;
-	min-width: 9px;
-	min-height: 9px;
+	@apply inline-block flex-none w-[0.75em] h-[0.75em] min-w-[9px] min-h-[9px] overflow-visible;
 	vertical-align: -0.05em;
 	color: var(--ds-idle);
-	overflow: visible;
 	&.s-busy {
 		color: var(--ds-busy);
 	}
@@ -141,77 +126,60 @@
 	}
 }
 .ds-status {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	height: 22px;
-	padding: 0 8px;
+	@apply inline-flex items-center gap-1.5 h-[22px] px-2 tabular-nums whitespace-nowrap;
 	border-radius: var(--ds-radius-full);
 	font: var(--ds-weight-medium) var(--ds-text-caption) / 1 var(--ds-font-sans);
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
-	color: var(--ds-text-2);
+	color: var(--_st-fg, var(--ds-text-2));
 	background: var(--ds-idle-soft);
 	> .ds-dot {
-		position: relative;
-		top: 0.05em;
+		@apply relative top-[0.05em];
 	}
 	&.ds-status--plain {
-		height: auto;
-		padding: 0;
-		background: none;
+		@apply h-auto p-0 bg-transparent;
 		> .ds-status-text {
-			align-self: baseline;
+			@apply self-baseline;
 		}
 	}
 	&.s-busy {
-		color: var(--ds-busy-text);
-		&.ds-status--soft {
-			background: var(--ds-busy-soft);
-			box-shadow: inset 0 0 0 1px
-				color-mix(in srgb, var(--ds-busy) 24%, transparent);
-		}
+		--_st-fg: var(--ds-busy-text);
+		--_st-bg: var(--ds-busy-soft);
+		--_st-b: var(--ds-busy);
+		--_st-a: 24%;
 	}
 	&.s-needs-you {
-		color: var(--ds-needs-text);
-		&.ds-status--soft {
-			background: var(--ds-needs-soft);
-			box-shadow: inset 0 0 0 1px
-				color-mix(in srgb, var(--ds-needs) 28%, transparent);
-		}
+		--_st-fg: var(--ds-needs-text);
+		--_st-bg: var(--ds-needs-soft);
+		--_st-b: var(--ds-needs);
+		--_st-a: 28%;
 	}
 	&.s-failed {
-		color: var(--ds-danger-text);
-		&.ds-status--soft {
-			background: var(--ds-danger-soft);
-			box-shadow: inset 0 0 0 1px
-				color-mix(in srgb, var(--ds-danger) 26%, transparent);
-		}
+		--_st-fg: var(--ds-danger-text);
+		--_st-bg: var(--ds-danger-soft);
+		--_st-b: var(--ds-danger);
+		--_st-a: 26%;
 	}
 	&.s-done {
-		color: var(--ds-success-text);
-		&.ds-status--soft {
-			background: var(--ds-success-soft);
-			box-shadow: inset 0 0 0 1px
-				color-mix(in srgb, var(--ds-success) 24%, transparent);
-		}
+		--_st-fg: var(--ds-success-text);
+		--_st-bg: var(--ds-success-soft);
+		--_st-b: var(--ds-success);
+		--_st-a: 24%;
 	}
 	&.s-offline {
 		color: var(--ds-text-3);
 	}
+	&:is(.s-busy, .s-needs-you, .s-failed, .s-done).ds-status--soft {
+		background: var(--_st-bg);
+		box-shadow: inset 0 0 0 1px
+			color-mix(in srgb, var(--_st-b) var(--_st-a), transparent);
+	}
 }
 :is(.ds-needs-badge, .ds-count) {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
+	@apply inline-flex items-center justify-center tabular-nums whitespace-nowrap;
 	border-radius: var(--ds-radius-full);
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
 }
 .ds-needs-badge {
 	--ds-nb: 16px;
-	flex: none;
-	box-sizing: border-box;
+	@apply flex-none box-border align-middle tracking-normal;
 	min-width: var(--ds-nb);
 	height: var(--ds-nb);
 	padding: 0 calc(var(--ds-nb) * 0.28);
@@ -219,8 +187,6 @@
 		var(--ds-weight-bold, 700) calc(var(--ds-nb) * 0.66) / var(--ds-nb)
 		var(--ds-font-sans);
 	font-variant-numeric: tabular-nums lining-nums;
-	letter-spacing: 0;
-	vertical-align: middle;
 	background: var(--ds-needs-badge);
 	color: var(--ds-on-needs);
 	box-shadow:
@@ -228,9 +194,7 @@
 		inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 .ds-count {
-	min-width: 20px;
-	height: 20px;
-	padding: 0 6px;
+	@apply min-w-5 h-5 px-1.5;
 	font: var(--ds-weight-medium) 12px / 1 var(--ds-font-sans);
 	letter-spacing: -0.01em;
 	background: var(--ds-surface-3);
@@ -238,24 +202,21 @@
 }
 
 .ds-sk {
-	display: inline-block;
+	@apply inline-block relative overflow-hidden;
 	background: var(--ds-skeleton);
 	border-radius: var(--ds-radius-xs);
-	position: relative;
-	overflow: hidden;
 }
 .ds-sk-group .ds-sk::after,
 .ds-sk[data-shine]::after {
 	content: "";
-	position: absolute;
-	inset: 0;
+	@apply absolute inset-0;
+	transform: translateX(-100%);
 	background: linear-gradient(
 		90deg,
 		transparent 0%,
 		var(--ds-skeleton-shine) 50%,
 		transparent 100%
 	);
-	transform: translateX(-100%);
 	animation: ds-shine 1.6s ease-in-out infinite;
 }
 @keyframes ds-shine {
@@ -266,20 +227,17 @@
 @media (prefers-reduced-motion: reduce) {
 	.ds-sk::after {
 		animation: none !important;
-		display: none;
+		@apply hidden;
 	}
 	.ds-dot.is-live circle {
 		animation: none;
 	}
 }
 .ds-sk-line {
-	display: flex;
-	align-items: center;
+	@apply flex items-center min-h-[1em];
 	height: 1lh;
-	min-height: 1em;
 	> .ds-sk {
-		height: 0.62em;
-		border-radius: 999px;
+		@apply h-[0.62em] rounded-full;
 	}
 }
 .ds-w-1 {
@@ -314,70 +272,41 @@
 }
 
 .ds-kbd {
-	display: inline-flex;
-	flex: none;
-	align-items: center;
-	justify-content: center;
-	gap: 1px;
-	box-sizing: border-box;
-	min-width: 20px;
-	height: 20px;
-	padding: 0 5px;
-	border: 0;
-	border-radius: 5px;
+	@apply inline-flex flex-none items-center justify-center gap-px box-border min-w-5 h-5 px-[5px] border-0 rounded-[5px] text-[12px] leading-none whitespace-nowrap tabular-nums select-none;
 	color: var(--ds-text-2);
 	background: color-mix(in srgb, currentColor 7%, var(--ds-surface-2));
 	box-shadow:
 		inset 0 0 0 1px color-mix(in srgb, currentColor 20%, transparent),
 		inset 0 -1.5px 0 color-mix(in srgb, currentColor 16%, transparent);
 	font-family: var(--ds-font-sans);
-	font-size: 12px;
 	font-weight: var(--ds-weight-medium);
-	font-variant-numeric: tabular-nums;
-	line-height: 1;
 	letter-spacing: 0.02em;
-	white-space: nowrap;
 	vertical-align: 0.08em;
-	user-select: none;
-	-webkit-user-select: none;
 	> .ds-key {
-		display: inline-flex;
-		align-items: center;
-		min-width: 0.7em;
-		justify-content: center;
+		@apply inline-flex items-center justify-center min-w-[0.7em];
 	}
 }
 .ds-key-sep {
-	margin: 0 1px;
-	opacity: 0.6;
+	@apply mx-px opacity-60;
 }
 @media (hover: none) and (pointer: coarse) {
 	.ds-kbd {
-		display: none;
+		@apply hidden;
 	}
 }
 
 .ds-icon-btn {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
+	@apply inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-0 border-0 bg-transparent cursor-pointer;
 	width: var(--ds-hit);
 	height: var(--ds-hit);
-	min-width: 28px;
-	min-height: 28px;
-	padding: 0;
-	border: 0;
 	border-radius: var(--ds-radius-sm);
-	background: transparent;
 	color: var(--ds-text-3);
-	cursor: pointer;
 	transition:
 		background var(--ds-dur-fast) ease,
 		color var(--ds-dur-fast) ease;
 	-webkit-tap-highlight-color: transparent;
 	svg {
-		width: 15px;
-		height: 15px;
+		@apply w-[15px] h-[15px];
 		stroke-width: 1.9;
 	}
 	&:hover {
@@ -388,7 +317,7 @@
 		background: var(--ds-surface-active);
 	}
 	&:focus-visible {
-		outline: none;
+		@apply outline-none;
 		box-shadow: var(--ds-focus-ring);
 	}
 }
@@ -397,23 +326,24 @@
 }
 
 .ds-banner {
-	display: block;
-	padding: 10px 14px;
+	@apply block py-2.5 px-3.5;
 	border-radius: var(--ds-radius-md);
 	background: var(--ds-surface-2);
 	color: var(--ds-text-2);
 	font:
 		var(--ds-text-secondary) / var(--ds-text-secondary-lh) var(--ds-font-sans);
 	box-shadow: inset 0 0 0 1px var(--ds-border);
+	&.warn,
+	&.error {
+		color: var(--ds-text);
+	}
 	&.warn {
 		background: var(--ds-needs-soft);
-		color: var(--ds-text);
 		box-shadow: inset 0 0 0 1px
 			color-mix(in srgb, var(--ds-needs) 32%, transparent);
 	}
 	&.error {
 		background: var(--ds-danger-soft);
-		color: var(--ds-text);
 		box-shadow: inset 0 0 0 1px
 			color-mix(in srgb, var(--ds-danger) 32%, transparent);
 	}
@@ -421,20 +351,14 @@
 		font-weight: var(--ds-weight-semibold);
 	}
 	.link {
+		@apply bg-transparent border-0 p-0 cursor-pointer;
 		color: var(--ds-link);
 		font-weight: var(--ds-weight-medium);
-		background: none;
-		border: 0;
-		padding: 0;
-		cursor: pointer;
 	}
 }
 
 .ds-spin {
-	display: inline-block;
-	width: 13px;
-	height: 13px;
-	border-radius: 50%;
+	@apply inline-block w-[13px] h-[13px] rounded-full;
 	border: 1.75px solid color-mix(in srgb, currentColor 22%, transparent);
 	border-top-color: currentColor;
 	animation: ds-rot 0.8s linear infinite;
@@ -447,64 +371,38 @@
 		transform: rotate(360deg);
 	}
 }
-.sr-only {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	padding: 0;
-	margin: -1px;
-	overflow: hidden;
+:is(.sr-only, .ds-sr) {
+	@apply absolute w-px h-px p-0 -m-px overflow-hidden whitespace-nowrap border-0;
 	clip: rect(0, 0, 0, 0);
-	white-space: nowrap;
-	border: 0;
 }
 
 @layer components {
-	.ds-sr {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		padding: 0;
-		margin: -1px;
-		overflow: hidden;
-		clip: rect(0, 0, 0, 0);
-		white-space: nowrap;
-		border: 0;
-	}
 	.ds-ellipsis {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		@apply truncate;
 	}
 	.ds-btn-reset {
-		border: 0;
-		background: transparent;
+		@apply border-0 bg-transparent cursor-pointer;
 		color: inherit;
 		font: inherit;
-		cursor: pointer;
 	}
 	.ds-focus-ring:focus-visible {
-		outline: none;
+		@apply outline-none;
 		box-shadow: var(--ds-focus-ring);
 	}
 	.ds-num {
-		font-variant-numeric: tabular-nums;
+		@apply tabular-nums;
 	}
 	.ds-muted {
 		color: var(--ds-text-3);
 		font-size: var(--ds-text-secondary);
 	}
 	.ds-pill {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		padding: 1px 8px;
+		@apply inline-flex items-center gap-1 py-px px-2 whitespace-nowrap;
 		border-radius: var(--ds-radius-full);
 		background: var(--ds-surface-2);
 		color: var(--ds-text-2);
 		font-size: var(--ds-text-caption);
 		font-weight: var(--ds-weight-semibold);
-		white-space: nowrap;
 	}
 	.ds-tone-ok {
 		background: var(--ds-success-soft);
@@ -535,22 +433,12 @@
 		color: var(--ds-link);
 	}
 	.ds-page {
-		display: flex;
-		flex-direction: column;
-		flex: 1;
-		min-width: 0;
-		min-height: 0;
-		height: 100%;
-		overflow-y: auto;
+		@apply flex flex-col flex-1 min-w-0 min-h-0 h-full overflow-y-auto;
 		background: var(--ds-bg);
 		color: var(--ds-text);
 	}
 	.ds-page-head {
-		display: flex;
-		align-items: center;
-		gap: var(--ds-space-3);
-		min-height: 48px;
-		padding: var(--ds-space-2) var(--ds-space-4);
+		@apply flex items-center gap-[var(--ds-space-3)] min-h-[48px] py-[var(--ds-space-2)] px-[var(--ds-space-4)];
 		border-bottom: 1px solid var(--ds-border);
 		background: var(--ds-surface);
 	}
@@ -560,41 +448,27 @@
 		background: var(--ds-surface);
 	}
 	.ds-row {
-		display: flex;
-		align-items: center;
-		gap: var(--ds-space-2);
-		min-width: 0;
+		@apply flex items-center gap-[var(--ds-space-2)] min-w-0;
 	}
 	.ds-stack {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
+		@apply flex flex-col min-w-0;
 	}
 	.ds-btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 6px;
-		padding: 6px 12px;
+		@apply inline-flex items-center justify-center gap-1.5 py-1.5 px-3 cursor-pointer whitespace-nowrap;
 		border: 1px solid var(--ds-border);
 		border-radius: var(--ds-radius-md);
 		background: var(--ds-surface);
 		color: var(--ds-text);
 		font:
 			var(--ds-weight-medium) var(--ds-text-secondary) / 1 var(--ds-font-sans);
-		cursor: pointer;
-		white-space: nowrap;
 		& > svg {
-			width: 14px;
-			height: 14px;
-			flex: none;
+			@apply w-3.5 h-3.5 flex-none;
 		}
 		&:hover:not(:disabled) {
 			background: var(--ds-surface-hover);
 		}
 		&:disabled {
-			opacity: 0.5;
-			cursor: not-allowed;
+			@apply opacity-50 cursor-not-allowed;
 		}
 		&.is-sm {
 			padding: 3px 9px;
@@ -602,7 +476,7 @@
 		}
 		&.is-primary {
 			background: var(--ds-primary);
-			border-color: transparent;
+			@apply border-transparent;
 			color: var(--ds-on-primary);
 		}
 		&.is-danger {
@@ -611,35 +485,30 @@
 		}
 	}
 	.ds-input {
-		width: 100%;
-		min-width: 0;
-		padding: 6px 10px;
+		@apply w-full min-w-0 py-1.5 px-2.5;
 		border: 1px solid var(--ds-border-strong);
 		border-radius: var(--ds-radius-md);
 		background: var(--ds-bg);
 		color: var(--ds-text);
 		font: inherit;
 		&:focus {
-			outline: none;
+			@apply outline-none;
 			border-color: var(--ds-focus);
 		}
 	}
 	.ds-field {
-		display: grid;
-		gap: 4px;
+		@apply grid gap-1;
 		font-size: var(--ds-text-caption);
 		color: var(--ds-text-2);
 	}
 	.ds-empty {
-		padding: 24px 16px;
-		text-align: center;
+		@apply py-6 px-4 text-center;
 		color: var(--ds-text-3);
 		font-size: var(--ds-text-secondary);
 	}
 	.ds-alert,
 	.ds-warn {
-		margin: 0;
-		padding: 8px 12px;
+		@apply m-0 py-2 px-3;
 		border-radius: var(--ds-radius-md);
 		font-size: var(--ds-text-secondary);
 		line-height: var(--ds-text-secondary-lh);
@@ -653,10 +522,10 @@
 		color: var(--ds-needs-text);
 	}
 	.ds-label-cap {
+		@apply uppercase;
 		font-size: var(--ds-text-caption);
 		font-weight: var(--ds-weight-semibold);
 		letter-spacing: 0.04em;
-		text-transform: uppercase;
 		color: var(--ds-text-3);
 	}
 	.ds-code-inline {
