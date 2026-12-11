@@ -50,7 +50,7 @@ function project() {
 	g(d, "config", "remote.origin.pushurl", bare);
 	return { d, bare };
 }
-const message = async (p: Promise<unknown>) => {
+const errMsg = async (p: Promise<unknown>) => {
 	try {
 		await p;
 		return "ok";
@@ -134,7 +134,7 @@ describe("status & commit", () => {
 			operation: "merge",
 			conflicted: 1,
 		});
-		expect(await message(commit(d, { files: ["a.txt"], message: "m" }))).toBe(
+		expect(await errMsg(commit(d, { files: ["a.txt"], message: "m" }))).toBe(
 			"A merge is in progress. Finish or abort it in the terminal first.",
 		);
 		g(d, "merge", "--abort");
@@ -202,9 +202,9 @@ describe("status & commit", () => {
 		writeFileSync(hook, "#!/bin/sh\necho 'lint failed' >&2\nexit 1\n");
 		chmodSync(hook, 0o755);
 		writeFileSync(join(d2, "new.txt"), "n\n");
-		expect(
-			await message(commit(d2, { files: ["new.txt"], message: "m" })),
-		).toBe("lint failed");
+		expect(await errMsg(commit(d2, { files: ["new.txt"], message: "m" }))).toBe(
+			"lint failed",
+		);
 		expect(g(d2, "diff", "--cached", "--name-only")).toBe("");
 		expect(
 			await code(
@@ -229,16 +229,16 @@ describe("push & PR", () => {
 		});
 		expect((await push(d, {})).pushed).toBe(false);
 		g(d, "reset", "-q", "--hard", "HEAD~1");
-		expect(await message(push(d, {}))).toContain("behind upstream");
+		expect(await errMsg(push(d, {}))).toContain("behind upstream");
 		writeFileSync(join(d, "x.txt"), "x\n");
 		g(d, "add", "x.txt");
 		g(d, "commit", "-qm", "other");
-		expect(await message(push(d, {}))).toContain("diverged");
+		expect(await errMsg(push(d, {}))).toContain("diverged");
 
 		g(d, "checkout", "-q", "-b", "feature", "origin/main");
 		appendFileSync(join(d, "a.txt"), "four\n");
 		g(d, "commit", "-qam", "on feature");
-		expect(await message(createPr(d, {}))).toBe("Push the branch first.");
+		expect(await errMsg(createPr(d, {}))).toBe("Push the branch first.");
 		expect((await push(d, {})).upstream).toBe("origin/feature");
 		expect(g(bare, "log", "-1", "--format=%s", "feature").trim()).toBe(
 			"on feature",
@@ -263,7 +263,7 @@ describe("push & PR", () => {
 		g(d, "switch", "-q", "-c", "blocked");
 		appendFileSync(join(d, "a.txt"), "b\n");
 		g(d, "commit", "-qam", "b");
-		expect(await message(push(d, {}))).toContain("protected");
+		expect(await errMsg(push(d, {}))).toContain("protected");
 		expect(
 			pushError(
 				"",
@@ -301,7 +301,7 @@ describe("push & PR", () => {
 		).toMatchObject({ number: 12, title: "T", state: "draft" });
 		gh.set({ prs: {}, mode: "logged_out" });
 		forgetPr(root);
-		expect(await message(createPr(d, {}))).toContain("not logged in");
+		expect(await errMsg(createPr(d, {}))).toContain("not logged in");
 
 		const gitOnly = tmpFolder();
 		symlinkSync(Bun.which("git")!, join(gitOnly, "git"));

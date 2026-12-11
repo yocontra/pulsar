@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { SessionUpdate } from "@agentclientprotocol/sdk";
 import { answerControl } from "../src/extension-controls.ts";
@@ -97,7 +97,7 @@ describe("ACP plans, tool media & commands", () => {
 		expect(first.checklist).toEqual([
 			{ text: "Review", status: "active", priority: "high" },
 		]);
-		const markdown = {
+		const md = {
 			...plans.apply("root", {
 				sessionUpdate: "plan_update",
 				plan: {
@@ -109,13 +109,13 @@ describe("ACP plans, tool media & commands", () => {
 			})!,
 			ts: 2,
 		};
-		expect([markdown.id, markdown.text]).toEqual([first.id, "# Next"]);
+		expect([md.id, md.text]).toEqual([first.id, "# Next"]);
 		const remove = { sessionUpdate: "plan_removed", planId: "work" } as const;
 		const cleared = { ...plans.apply("root", remove)!, ts: 3 };
 		expect(plans.apply("root", remove)).toBeNull();
 		expect(
 			buildItems(
-				mergeHistory(mergeLive([first], [markdown, cleared]).events, [first]),
+				mergeHistory(mergeLive([first], [md, cleared]).events, [first]),
 			),
 		).toEqual([]);
 
@@ -130,28 +130,29 @@ describe("ACP plans, tool media & commands", () => {
 			],
 		};
 		const row = plans.apply("root", legacy)!;
-		expect(plans.apply("root", legacy)).toBeNull();
-		expect(new AcpPlans().apply("root", legacy)?.id).toBe(row.id);
-	});
-
-	const blob = Buffer.from(SAMPLE_PDF).toString("base64"),
-		uri = "file:///fixture-mcp.pdf",
-		url = `data:application/pdf;base64,${blob}`;
-	const resource = `type='resource' resource=BlobResourceContents(uri=AnyUrl('${uri}'), mimeType='application/pdf', meta=None, blob='${blob}') annotations=None meta=None`;
-	const link = `name='fixture data PDF' title=None uri=AnyUrl('${url}') description=None mimeType='application/pdf' size=None icons=None annotations=None meta=None type='resource_link'`;
-	const toolResult = (
-		...texts: string[]
-	): Extract<SessionUpdate, { sessionUpdate: "tool_call_update" }> => ({
-		sessionUpdate: "tool_call_update",
-		toolCallId: "fixture",
-		status: "completed",
-		content: texts.map((text) => ({
-			type: "content",
-			content: { type: "text", text },
-		})),
+		expect([
+			plans.apply("root", legacy),
+			new AcpPlans().apply("root", legacy)?.id,
+		]).toEqual([null, row.id]);
 	});
 
 	test("normalizes Python MCP PDF/PNG records & rejects lookalikes/mismatches", () => {
+		const blob = Buffer.from(SAMPLE_PDF).toString("base64"),
+			uri = "file:///fixture-mcp.pdf",
+			url = `data:application/pdf;base64,${blob}`;
+		const resource = `type='resource' resource=BlobResourceContents(uri=AnyUrl('${uri}'), mimeType='application/pdf', meta=None, blob='${blob}') annotations=None meta=None`;
+		const link = `name='fixture data PDF' title=None uri=AnyUrl('${url}') description=None mimeType='application/pdf' size=None icons=None annotations=None meta=None type='resource_link'`;
+		const toolResult = (
+			...texts: string[]
+		): Extract<SessionUpdate, { sessionUpdate: "tool_call_update" }> => ({
+			sessionUpdate: "tool_call_update",
+			toolCallId: "fixture",
+			status: "completed",
+			content: texts.map((text) => ({
+				type: "content",
+				content: { type: "text", text },
+			})),
+		});
 		expect(
 			normalizeAcpToolMedia(toolResult("Summary", resource, link)),
 		).toMatchObject({
@@ -193,35 +194,43 @@ describe("ACP plans, tool media & commands", () => {
 		expect(normalizeAcpToolMedia(wrong)).toBe(wrong);
 	});
 
-	const advertised = (name: string, description = "Skill"): CommandEntry => ({
-		name,
-		description,
-		source: "agent",
-	});
-
 	test("skills catalog authority, Dirac roots & >500 Antigravity revalidation", () =>
 		withTempDir("pulsar-acp-skills-", async (home) => {
-			const cwd = join(home, "workspace");
+			const cwd = join(home, "workspace"),
+				adv = (name: string, description = "Skill"): CommandEntry => ({
+					name,
+					description,
+					source: "agent",
+				});
+			const writeSkill = async (
+				dir: string,
+				name: string,
+				description = "Skill",
+			) => {
+				await mkdir(dir, { recursive: true });
+				await writeFile(
+					join(dir, "SKILL.md"),
+					`---\nname: ${name}\ndescription: ${description}\n---\n`,
+				);
+			};
 			for (const [root, prefix, name] of [
 				[cwd, ".kilo", "review-branch"],
 				[cwd, ".diracrules", "review"],
 				[home, ".agents", "shared"],
-			] as const) {
-				const p = join(root, prefix, "skills", name, "SKILL.md");
-				await mkdir(dirname(p), { recursive: true });
-				await writeFile(p, `---\nname: ${name}\ndescription: Skill\n---\n`);
-			}
+			] as const)
+				await writeSkill(join(root, prefix, "skills", name), name);
+
 			const kilo = new AcpCommandCatalog({ harness: "kilo", cwd, home });
 			await kilo.refresh();
-			const entries = kilo.list([
-				advertised("review-branch"),
-				advertised("user-command"),
-				advertised("user-command:skill"),
+			const kEntries = kilo.list([
+				adv("review-branch"),
+				adv("user-command"),
+				adv("user-command:skill"),
 			]);
 			expect([
-				entries.get("review-branch")?.entry.skill,
-				entries.get("user-command")?.entry.skill,
-				entries.get("user-command:skill")?.entry.skill,
+				kEntries.get("review-branch")?.entry.skill,
+				kEntries.get("user-command")?.entry.skill,
+				kEntries.get("user-command:skill")?.entry.skill,
 			]).toEqual([true, undefined, true]);
 
 			const dirac = new AcpCommandCatalog({ harness: "dirac", cwd, home });
@@ -229,9 +238,7 @@ describe("ACP plans, tool media & commands", () => {
 			expect(
 				[
 					...dirac
-						.list(
-							["review", "shared", "review-branch"].map((n) => advertised(n)),
-						)
+						.list(["review", "shared", "review-branch"].map((n) => adv(n)))
 						.values(),
 				]
 					.filter((c) => c.entry.skill)
@@ -239,14 +246,12 @@ describe("ACP plans, tool media & commands", () => {
 			).toEqual(["review", "shared"]);
 
 			const skills = join(home, ".gemini/skills");
-			for (let i = 0; i < 505; i++) {
-				const n = `custom-${String(i).padStart(3, "0")}`;
-				await mkdir(join(skills, n), { recursive: true });
-				await writeFile(
-					join(skills, n, "SKILL.md"),
-					`---\nname: ${n}\ndescription: Test\n---\n`,
+			for (let i = 0; i < 505; i++)
+				await writeSkill(
+					join(skills, `custom-${String(i).padStart(3, "0")}`),
+					`custom-${String(i).padStart(3, "0")}`,
+					"Test",
 				);
-			}
 			expect((await antigravityCommands(home, home)).length).toBe(505);
 			const agy = new AcpCommandCatalog({
 				harness: "antigravity",
@@ -254,7 +259,7 @@ describe("ACP plans, tool media & commands", () => {
 				home,
 			});
 			await agy.refresh();
-			const list = [advertised("custom-504", "Test")];
+			const list = [adv("custom-504", "Test")];
 			expect(agy.list(list).get("custom-504")?.revalidateSkill).toBe(true);
 			await rm(join(skills, "custom-504"), { recursive: true });
 			await agy.refresh(true);
@@ -263,37 +268,36 @@ describe("ACP plans, tool media & commands", () => {
 });
 
 describe("ACP Vibe usage & session controls", () => {
-	const cum = (i: number, o: number, c: number, lt: number) => ({
-		update: {
-			promptTokens: i,
-			completionTokens: o,
-			cachedTokens: c,
-			totalTokens: i + o,
-			lastTurnTotalTokens: lt,
-		},
-		usage: {
-			inputTokens: i,
-			outputTokens: o,
-			cachedReadTokens: c,
-			totalTokens: i + o,
-		},
-	});
-	const fresh = cum(0, 0, 0, 0),
-		first = cum(23, 4, 5, 27),
-		second = cum(58, 12, 12, 43),
-		resumed = cum(102, 23, 21, 55);
-	const finish = (
-		tally: VibeAcpUsage,
-		v: typeof first,
-		id = "input",
-		stats?: unknown,
-	) => {
-		tally.userMessage(id);
-		tally.observe(v.update);
-		return tally.finish(v.usage, "end_turn", stats);
-	};
-
 	test("Vibe usage baselines, invalidation, cancellation & steered reconciliation", () => {
+		const cum = (i: number, o: number, c: number, lt: number) => ({
+			update: {
+				promptTokens: i,
+				completionTokens: o,
+				cachedTokens: c,
+				totalTokens: i + o,
+				lastTurnTotalTokens: lt,
+			},
+			usage: {
+				inputTokens: i,
+				outputTokens: o,
+				cachedReadTokens: c,
+				totalTokens: i + o,
+			},
+		});
+		const fresh = cum(0, 0, 0, 0),
+			first = cum(23, 4, 5, 27),
+			second = cum(58, 12, 12, 43),
+			resumed = cum(102, 23, 21, 55);
+		const finish = (
+			tally: VibeAcpUsage,
+			v: typeof first,
+			id = "input",
+			stats?: unknown,
+		) => {
+			tally.userMessage(id);
+			tally.observe(v.update);
+			return tally.finish(v.usage, "end_turn", stats);
+		};
 		const running = new VibeAcpUsage();
 		running.observe(fresh.update);
 		running.begin();
@@ -336,12 +340,12 @@ describe("ACP Vibe usage & session controls", () => {
 	});
 
 	test("large model/mode/command catalogs, withdrawal & thinking alias hiding", async () => {
-		const controls = new AcpSessionControls();
-		const mkOpts = (prefix: string, n: number) =>
-			Array.from({ length: n }, (_, i) => ({
-				value: `${prefix}-${i}`,
-				name: `${prefix} ${i}`,
-			}));
+		const controls = new AcpSessionControls(),
+			mkOpts = (prefix: string, n: number) =>
+				Array.from({ length: n }, (_, i) => ({
+					value: `${prefix}-${i}`,
+					name: `${prefix} ${i}`,
+				}));
 		controls.install({
 			configOptions: [
 				{
@@ -367,15 +371,15 @@ describe("ACP Vibe usage & session controls", () => {
 			[],
 		]);
 
-		const modeOpts = mkOpts("mode", 5000);
-		const modeCfg = {
-			id: "agent-mode",
-			category: "mode" as const,
-			type: "select" as const,
-			name: "Mode",
-			currentValue: "mode-4999",
-			options: modeOpts,
-		};
+		const modeOpts = mkOpts("mode", 5000),
+			modeCfg = {
+				id: "agent-mode",
+				category: "mode" as const,
+				type: "select" as const,
+				name: "Mode",
+				currentValue: "mode-4999",
+				options: modeOpts,
+			};
 		for (const protocol of ["config", "legacy"] as const) {
 			const c = new AcpSessionControls();
 			c.install(

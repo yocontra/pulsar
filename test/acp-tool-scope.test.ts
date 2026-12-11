@@ -205,14 +205,13 @@ test("owning ACP connection binds child inbox & isolates sibling/root/disconnect
 			const result = await client.call<{
 				agent: { capabilities?: { inbox?: boolean } };
 			}>("acp.tool.bind", issue(session, id, tool, args));
-			if (session !== reg.sessionId)
-				expect(result.agent.capabilities?.inbox).toBeTrue();
-			else
-				expect(
-					isolated.daemon.service.registry.view(
-						isolated.daemon.service.registry.get(host.agent.id)!,
-					).capabilities?.inbox,
-				).toBeTrue();
+			const caps =
+				session !== reg.sessionId
+					? result.agent.capabilities
+					: isolated.daemon.service.registry.view(
+							isolated.daemon.service.registry.get(host.agent.id)!,
+						).capabilities;
+			expect(caps?.inbox).toBeTrue();
 			return client;
 		};
 

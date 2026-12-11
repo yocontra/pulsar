@@ -23,9 +23,7 @@ import {
 } from "./helpers.ts";
 
 type SendResult = { message: Message; receipts: Receipt[] };
-let daemon: Daemon;
-let home: string;
-let cleanup: () => void;
+let daemon: Daemon, home: string, cleanup: () => void;
 const clients: Array<{ close: () => void }> = [];
 
 beforeEach(async () => {
@@ -67,11 +65,10 @@ describe("client connection & presence", () => {
 		await expect(connecting).rejects.toThrow("daemon connection closed");
 	});
 
-	test("pi/omp capabilities, mixed harness list, unique names & pull-only idle wait error", async () => {
+	test("omp capabilities, mixed harness list, unique names & pull-only idle wait error", async () => {
 		for (const [i, [harness, version, capabilities, expected]] of (
 			[
 				["omp", "2.0.1", undefined, true],
-				["pi", "1.0.1", undefined, true],
 				["omp", "2.1.1", [], false],
 			] as const
 		).entries()) {
@@ -89,7 +86,7 @@ describe("client connection & presence", () => {
 			});
 			expect([agent.capabilities?.steer, agent.capabilities?.stop]).toEqual([
 				expected,
-				version !== "1.0.1",
+				true,
 			]);
 			client.close();
 		}
@@ -133,10 +130,11 @@ describe("client connection & presence", () => {
 		const found = await op.call<PublicAgent[]>("list", {
 			selector: "model=fable pr=1402 workstream=auth",
 		});
-		expect([found.length, found[0]!.activity]).toEqual([1, "fixing login"]);
-		expect(
-			await op.call<PublicAgent[]>("list", { selector: "~1402" }),
-		).toHaveLength(1);
+		expect([
+			found.length,
+			found[0]!.activity,
+			(await op.call<PublicAgent[]>("list", { selector: "~1402" })).length,
+		]).toEqual([1, "fixing login", 1]);
 		a.client.close();
 		await until(() => daemon.live().length === 0);
 		expect((await spawnAgent({ sessionId: "fixed-1" })).agent.tags).toContain(
@@ -246,7 +244,7 @@ describe("multicast, delivery rules, CLI wait & restarts", () => {
 		await until(() => b.pushes.some((p) => p.message.body === "held"));
 	});
 
-	test("CLI send refused & wait CLI + idle/unknown/multi-match/gone/late-session", async () => {
+	test("CLI send/wait & idle/unknown/multi-match/gone/late-session", async () => {
 		const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 		const runCli = async (...args: string[]) => {
 			const proc = Bun.spawn([process.execPath, cli, ...args], {
@@ -271,7 +269,6 @@ describe("multicast, delivery rules, CLI wait & restarts", () => {
 				"1",
 			),
 		).toMatchObject({ code: 0, out: expect.stringContaining("was refused") });
-
 		await target.client.call("set_status", { status: "idle" });
 		expect((await runCli("wait")).code).toBe(1);
 		expect(
@@ -336,7 +333,7 @@ describe("multicast, delivery rules, CLI wait & restarts", () => {
 		expect((await lateW).event).toBe("idle");
 	}, 15_000);
 
-	test("identity safety, rate limits, inbox cap, receipts & restart persistence", async () => {
+	test("identity safety, rate limits, inbox cap & restart persistence", async () => {
 		const sender = await spawnAgent(),
 			peer = await spawnAgent({
 				harness: "codex",

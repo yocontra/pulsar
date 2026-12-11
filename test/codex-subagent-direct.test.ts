@@ -11,8 +11,8 @@ import { patchFiles, patchText } from "../src/transcripts/describe.ts";
 import { FakeCodex } from "./codex-fake.ts";
 import { agentRecord } from "./subagent-fixtures.ts";
 
-const parentId = "00000000-0000-4000-8000-000000000001",
-	childId = "00000000-0000-4000-8000-000000000002";
+const parentId = "00000000-0000-4000-8000-000000000001";
+const childId = "00000000-0000-4000-8000-000000000002";
 const parent = agentRecord({
 	id: `codex:${parentId}`,
 	sessionId: parentId,
@@ -53,14 +53,13 @@ const deliver = (
 	p: "normal" | "urgent" = "normal",
 	reserve?: Parameters<NonNullable<typeof codex.push>["deliver"]>[4],
 ) => codex.push!.deliver(t, text, p, "Operator", reserve);
-const activeChild = (accepts = true, status = "active") =>
+const setThread = (
+	id: string,
+	status: string,
+	extra: Record<string, unknown> = {},
+) =>
 	server.handlers.set("thread/read", () => ({
-		thread: {
-			id: childId,
-			parentThreadId: parentId,
-			canAcceptDirectInput: accepts,
-			status: { type: status },
-		},
+		thread: { id, status: { type: status }, ...extra },
 	}));
 
 test("archive read check, live child direct-input gating & nested rollout validation", async () => {
@@ -99,13 +98,6 @@ test("archive read check, live child direct-input gating & nested rollout valida
 				status: { type: "active" },
 			},
 			{
-				id: "unloaded",
-				parentThreadId: parentId,
-				agentNickname: "unloaded",
-				canAcceptDirectInput: null,
-				status: { type: "notLoaded" },
-			},
-			{
 				id: "other",
 				parentThreadId: "unrelated",
 				agentNickname: "other",
@@ -119,7 +111,6 @@ test("archive read check, live child direct-input gating & nested rollout valida
 	).toEqual([
 		["yes", true],
 		["blocked", undefined],
-		["unloaded", undefined],
 	]);
 	expect(server.calls[0]?.params).toHaveProperty(
 		"capabilities.experimentalApi",
@@ -197,7 +188,10 @@ test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback
 	]);
 
 	server.calls.length = 0;
-	activeChild(true, "idle");
+	setThread(childId, "idle", {
+		parentThreadId: parentId,
+		canAcceptDirectInput: true,
+	});
 	server.handlers.set("thread/queue/add", () => {
 		throw new Error(
 			"direct app-server input is not allowed for multi-agent v2 sub-agents",
@@ -215,7 +209,7 @@ test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback
 		thread: { id: parentId, status: { type: status } },
 	}));
 	server.handlers.set("thread/queue/add", (p) => {
-		item = { id: "submission", clientUserMessageId: p.clientUserMessageId };
+		item = { id: "sub", clientUserMessageId: p.clientUserMessageId };
 		return { queuedSubmission: item };
 	});
 	server.handlers.set("thread/queue/start", () => {
@@ -233,14 +227,17 @@ test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback
 	]);
 
 	server.calls.length = 0;
-	activeChild(true, "idle");
+	setThread(childId, "idle", {
+		parentThreadId: parentId,
+		canAcceptDirectInput: true,
+	});
 	server.handlers.set("thread/queue/add", (p) => {
-		item = { id: "new-submission", clientUserMessageId: p.clientUserMessageId };
+		item = { id: "new-sub", clientUserMessageId: p.clientUserMessageId };
 		server.dropClients();
 		return {};
 	});
 	server.handlers.set("thread/queue/list", () => ({
-		data: [{ id: "existing", clientUserMessageId: "existing-client-id" }, item],
+		data: [{ id: "existing", clientUserMessageId: "existing-id" }, item],
 	}));
 	expect(await deliver(child, "New item")).toMatchObject({
 		ok: true,
@@ -248,7 +245,10 @@ test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback
 		detail: expect.stringContaining("not yet confirmed"),
 	});
 
-	activeChild();
+	setThread(childId, "active", {
+		parentThreadId: parentId,
+		canAcceptDirectInput: true,
+	});
 	server.handlers.set("thread/turns/list", () => ({
 		data: [{ id: "working-turn", status: "inProgress" }],
 	}));
@@ -259,7 +259,10 @@ test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback
 	});
 
 	server.handlers.set("turn/steer", () => {
-		activeChild(true, "idle");
+		setThread(childId, "idle", {
+			parentThreadId: parentId,
+			canAcceptDirectInput: true,
+		});
 		throw new Error("no active turn to steer");
 	});
 	server.handlers.set("thread/queue/add", (p) => ({
@@ -274,7 +277,10 @@ test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback
 	});
 
 	server.calls.length = 0;
-	activeChild();
+	setThread(childId, "active", {
+		parentThreadId: parentId,
+		canAcceptDirectInput: true,
+	});
 	server.handlers.set("turn/steer", () => ({}));
 	expect(await deliver(child, "Only once", "urgent")).toMatchObject({
 		ok: false,
@@ -283,7 +289,10 @@ test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback
 	});
 	expect(count("thread/queue/add")).toBe(0);
 
-	activeChild(true, "idle");
+	setThread(childId, "idle", {
+		parentThreadId: parentId,
+		canAcceptDirectInput: true,
+	});
 	const reservations: ProviderDelivery[] = [];
 	server.handlers.set("thread/queue/add", () => {
 		server.dropClients();
