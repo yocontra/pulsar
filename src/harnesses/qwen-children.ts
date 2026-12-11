@@ -68,11 +68,11 @@ async function header(path: string, firstLine: boolean) {
 			);
 			end = chunk.subarray(0, prefix.length + read.bytesRead).indexOf(10);
 		}
-		if (end <= 0) return;
-		return JSON.parse(chunk.toString("utf8", 0, end)) as Record<
-			string,
-			unknown
-		>;
+		if (end > 0)
+			return JSON.parse(chunk.toString("utf8", 0, end)) as Record<
+				string,
+				unknown
+			>;
 	} finally {
 		await file.close();
 	}
@@ -84,8 +84,8 @@ async function childRow(
 	source: Directory,
 	id: string,
 ): Promise<ChildRow | undefined> {
-	const prefix = join(source.dir, `agent-${id}`),
-		file = `${prefix}.jsonl`;
+	const prefix = join(source.dir, `agent-${id}`);
+	const file = `${prefix}.jsonl`;
 	const m = await header(`${prefix}.meta.json`, false);
 	if (
 		!m ||
@@ -113,8 +113,8 @@ async function childRow(
 		!j.uuid
 	)
 		return;
-	const started = Date.parse(String(m.createdAt)),
-		updated = Date.parse(String(m.lastUpdatedAt));
+	const started = Date.parse(String(m.createdAt));
+	const updated = Date.parse(String(m.lastUpdatedAt));
 	if (!Number.isFinite(started) || !Number.isFinite(updated)) return;
 	const done = ["completed", "cancelled", "failed"].includes(String(m.status));
 	const description =
@@ -180,7 +180,7 @@ async function qwenSavedChildren(
 			const read: Promise<ChildRow | undefined> =
 				pending.get(next) ?? childRow(source, next).catch(() => undefined);
 			pending.set(next, read);
-			const item: ChildRow | undefined = await read;
+			const item = await read;
 			if (!item) break;
 			const { parentActor, ...found }: ChildRow = item;
 			selected ??= found;
@@ -215,8 +215,8 @@ export function qwenChildEvents(
 			const p = obj(part);
 			if (!p) continue;
 			const base = { id: `qwen:${row.uuid}:${i}`, ts: toMs(row.timestamp) };
-			const call = obj(p.functionCall),
-				result = obj(p.functionResponse);
+			const call = obj(p.functionCall);
+			const result = obj(p.functionResponse);
 			if (
 				row.type === "assistant" &&
 				call &&
@@ -307,8 +307,8 @@ export const qwenManagedChildren: typeof managedAcpSubagentDriver = {
 				child.file === logFile(agent.harness, agent.sessionId, child.key)
 					? managedAcpSubagentDriver.subagents!.transcript!(agent, child)
 					: null;
-			const source = await qwenChildDirectory(agent).catch(() => null),
-				actor = child.sessionId;
+			const source = await qwenChildDirectory(agent).catch(() => null);
+			const actor = child.sessionId;
 			if (!source || !actor || !ACTOR.test(actor) || hash(actor) !== child.key)
 				return fallback();
 			const path = join(source.dir, `agent-${actor}.jsonl`);

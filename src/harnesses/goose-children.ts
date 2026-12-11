@@ -173,13 +173,15 @@ function task(parent: string, r: Row): FoundSubagent {
 }
 function page(db: DatabaseSync, child: string, before: number): TranscriptPage {
 	const result = db
-		.prepare(`SELECT id, role,created_timestamp,content_json FROM messages WHERE session_id=? AND id<?
-	   AND json_valid(metadata_json) AND json_extract(metadata_json,'$.userVisible')=1 AND length(CAST(content_json AS BLOB))<=262144 ORDER BY id DESC LIMIT 41`)
+		.prepare(
+			`SELECT id, role,created_timestamp,content_json FROM messages WHERE session_id=? AND id<?
+	   AND json_valid(metadata_json) AND json_extract(metadata_json,'$.userVisible')=1 AND length(CAST(content_json AS BLOB))<=262144 ORDER BY id DESC LIMIT 41`,
+		)
 		.all(child, before);
-	const more = result.length === 41,
-		shown = result.slice(0, 40).reverse(),
-		events: TranscriptEvent[] = [],
-		state = newParseState();
+	const more = result.length === 41;
+	const shown = result.slice(0, 40).reverse();
+	const events: TranscriptEvent[] = [];
+	const state = newParseState();
 	for (const row of shown) {
 		if (row.role !== "user" && row.role !== "assistant") continue;
 		let parts: unknown;
@@ -217,8 +219,8 @@ function page(db: DatabaseSync, child: string, before: number): TranscriptPage {
 				p.type === "toolResponse" &&
 				typeof p.id === "string"
 			) {
-				const response = obj(p.toolResult),
-					value = obj(response?.value);
+				const response = obj(p.toolResult);
+				const value = obj(response?.value);
 				const blocks = Array.isArray(value?.content)
 					? value.content.filter((b) => {
 							const audience = obj(obj(b)?.annotations)?.audience;
@@ -276,16 +278,11 @@ export const gooseManagedChildren: typeof managedAcpSubagentDriver = {
 			const actor = child.sessionId;
 			if (!actor || !GOOSE_SESSION.test(actor) || hash(actor) !== child.key)
 				return null;
-			if (
-				!(await read(
-					parent,
-					async (db, cwd) =>
-						(
-							await rows(db, parent.sessionId!, cwd)
-						).some((r) => r.id === actor),
-					false,
-				))
-			)
+			const hasChild = (db: DatabaseSync, cwd: string) =>
+				rows(db, parent.sessionId!, cwd).then((r) =>
+					r.some((x) => x.id === actor),
+				);
+			if (!(await read(parent, hasChild, false)))
 				return managedAcpSubagentDriver.subagents!.transcript!(parent, child);
 			return {
 				source: {
@@ -298,9 +295,7 @@ export const gooseManagedChildren: typeof managedAcpSubagentDriver = {
 						return read(
 							parent,
 							async (db, cwd) =>
-								(await rows(db, parent.sessionId!, cwd)).some(
-									(r) => r.id === actor,
-								)
+								(await hasChild(db, cwd))
 									? page(db, actor, before)
 									: { events: [], cursor: null },
 							{ events: [], cursor: null },

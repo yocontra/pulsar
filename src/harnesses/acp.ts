@@ -153,7 +153,17 @@ const words = (s: string) => new Set(s.split(" "));
 const TOOL_KEY_HARNESSES = words("claude antigravity opencode kilo qwen");
 const UNSCOPED_HARNESSES = words("dirac kimi kilo qwen");
 const bit = (v: unknown) => (v ? "1" : "0");
+const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+type BindCtx = {
+	init: InitializeResponse;
+	sid: string;
+	reqId?: string;
+	cwd: string;
+	mcp: McpServerStdio[];
+	canResume: boolean;
+	signal: AbortSignal;
+};
 interface AcpProviderAdapter {
 	init?(
 		b: Bridge,
@@ -162,15 +172,7 @@ interface AcpProviderAdapter {
 	): void;
 	bind?(
 		b: Bridge,
-		ctx: {
-			init: InitializeResponse;
-			sid: string;
-			reqId?: string;
-			cwd: string;
-			mcp: McpServerStdio[];
-			canResume: boolean;
-			signal: AbortSignal;
-		},
+		ctx: BindCtx,
 	): Promise<boolean | undefined> | boolean | undefined;
 }
 
@@ -1089,7 +1091,7 @@ class Bridge implements AcpSteerHost, BridgeHost {
 				try {
 					this.checkLaunchSettings();
 				} catch (err) {
-					const detail = (err as Error).message;
+					const detail = errMsg(err);
 					console.error(detail);
 					if (prompt.messageId) {
 						this.receipt(prompt.messageId, false, detail, false, true);
