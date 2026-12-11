@@ -11,17 +11,8 @@ import {
 import { mockRealtime, restoreMock } from "./helpers.ts";
 import { softAuthenticator } from "./soft-webauthn.ts";
 
-/**
- * iPhone gestures in WebKit. Playwright can't synthesize multi-step touches,
- * and WebKit's Touch constructor is closed, so these dispatch touch events
- * whose `touches` carry the points (what the gesture code reads).
- */
 type Pt = { x: number; y: number };
-/** ion-item-sliding methods the tests call. */
-type Sliding = {
-	getOpenAmount(): Promise<number>;
-	closeOpened(): Promise<boolean>;
-};
+type Sliding = { getOpenAmount(): Promise<number> };
 
 async function touch(page: Page, type: string, p: Pt) {
 	await page.evaluate(
@@ -49,13 +40,7 @@ async function touch(page: Page, type: string, p: Pt) {
 	);
 }
 
-/** A drag in `steps` moves, `ms` apart; then lift (and the tap's click). */
-async function drag(
-	page: Page,
-	from: Pt,
-	to: Pt,
-	{ steps = 10, ms = 16, click = false } = {},
-) {
+async function drag(page: Page, from: Pt, to: Pt, steps = 10, ms = 16) {
 	await touch(page, "touchstart", from);
 	for (let i = 1; i <= steps; i++) {
 		await touch(page, "touchmove", {
@@ -65,15 +50,28 @@ async function drag(
 		await page.waitForTimeout(ms);
 	}
 	await touch(page, "touchend", to);
-	// `click`: a stray click where the touch started, which a gesture must eat.
-	if (click) await page.mouse.click(from.x, from.y);
 }
 
-/** Home is up and the lazy Ionic pieces (swipe actions) are in. */
+async function mouseDrag(
+	page: Page,
+	x: number,
+	y0: number,
+	y1: number,
+	steps: number,
+	ms: number,
+) {
+	await page.mouse.move(x, y0);
+	await page.mouse.down();
+	for (let i = 1; i <= steps; i++) {
+		await page.mouse.move(x, y0 + ((y1 - y0) * i) / steps);
+		await page.waitForTimeout(ms);
+	}
+	await page.mouse.up();
+}
+
 async function home(page: Page) {
 	await ready(page);
 	await expect(page.locator("ion-item-sliding").first()).toBeAttached();
-	// The Safari-tab install tip takes a third of this short viewport.
 	const tip = page.getByRole("button", { name: "Dismiss tip" });
 	if (await tip.count()) await tip.tap();
 }
@@ -83,11 +81,8 @@ async function center(l: Locator): Promise<Pt> {
 	return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
 
-/** Hold an actionable element until its menu opens, then lift the finger. */
 async function longPress(target: Locator, menu: Locator) {
 	await target.tap({ trial: true });
-	// The transcript can reflow as code and tool output render. WebKit keeps
-	// a touch on the element where it started, even if that element moves.
 	const finger = await target.elementHandle();
 	if (!finger) throw new Error("Long-press target disappeared");
 	try {
@@ -113,19 +108,17 @@ async function longPress(target: Locator, menu: Locator) {
 const node = (page: Page, id: string) =>
 	page.locator(`[data-tree-node="${id}"]`);
 const title = (page: Page) => page.locator(".p-nav-title h1");
+const agentRow = (page: Page, name = "codex@apparish") =>
+	page
+		.locator("[data-tree-node] ion-item[data-agent]", { hasText: name })
+		.first();
 
 async function openSession(page: Page, name = "codex@apparish") {
 	await home(page);
 	await node(page, "m:studio/p:apparish").locator("ion-item").tap();
-	await page
-		.locator("[data-tree-node] ion-item[data-agent]", {
-			hasText: name,
-		})
-		.first()
-		.tap();
+	await agentRow(page, name).tap();
 	await expect(title(page)).toHaveText(name);
 	await expect(page.getByRole("button", { name: "Back" }).last()).toBeVisible();
-	// The push transition.
 	await page.waitForTimeout(700);
 }
 
@@ -136,15 +129,15 @@ test.describe("ios gestures", () => {
 		const picker = page.getByRole("radiogroup", { name: "Priority" });
 		expect(
 			await picker.evaluate((el) => {
-				const group = el.getBoundingClientRect();
+				const g = el.getBoundingClientRect();
 				return [...el.querySelectorAll("button")].every((b) => {
-					const box = b.getBoundingClientRect();
+					const r = b.getBoundingClientRect();
 					return (
-						box.height >= 44 &&
-						box.top >= group.top &&
-						box.bottom <= group.bottom &&
-						box.left >= 0 &&
-						box.right <= innerWidth
+						r.height >= 44 &&
+						r.top >= g.top &&
+						r.bottom <= g.bottom &&
+						r.left >= 0 &&
+						r.right <= innerWidth
 					);
 				});
 			}),
@@ -164,20 +157,18 @@ test.describe("ios gestures", () => {
 
 	test("a sideways drag keeps the conversation in place", async ({ page }) => {
 		await openSession(page);
-		const nav = page.locator("ion-nav");
-		await expect(nav).toHaveJSProperty("swipeGesture", false);
+		await expect(page.locator("ion-nav")).toHaveJSProperty(
+			"swipeGesture",
+			false,
+		);
 		for (const x of [4, 125]) {
-			await drag(
-				page,
-				{ x, y: 420 },
-				{ x: 320, y: 425 },
-				{ steps: 12, ms: 20 },
-			);
+			await drag(page, { x, y: 420 }, { x: 320, y: 425 }, 12, 20);
 			await expect(page).toHaveURL(/#\/a\//);
 			await expect(title(page)).toBeVisible();
 		}
-		const scroll = page.locator(".ds-scroller--phone > div:first-child").last();
-		await expect(scroll).toHaveCSS("overflow-x", "hidden");
+		await expect(
+			page.locator(".ds-scroller--phone > div:first-child").last(),
+		).toHaveCSS("overflow-x", "hidden");
 		await page.goBack();
 		await expect(node(page, "m:studio")).toBeVisible();
 		await page.goForward();
@@ -187,23 +178,15 @@ test.describe("ios gestures", () => {
 	test("swipe actions: Open and Stop trail", async ({ page }) => {
 		await home(page);
 		await node(page, "m:studio/p:apparish").locator("ion-item").tap();
-		const row = page
-			.locator("[data-tree-node] ion-item[data-agent]", {
-				hasText: "codex@apparish",
-			})
-			.first();
+		const row = agentRow(page);
 		const c = await center(row);
 		const sliding = row.locator("xpath=ancestor::ion-item-sliding");
-		const open = () =>
-			sliding.evaluate((e) => (e as unknown as Sliding).getOpenAmount());
-		// Swipe left: the trailing actions (Open, Stop).
-		await drag(
-			page,
-			{ x: 330, y: c.y },
-			{ x: 150, y: c.y },
-			{ steps: 14, ms: 20 },
-		);
-		await expect.poll(open).toBeGreaterThan(0);
+		await drag(page, { x: 330, y: c.y }, { x: 150, y: c.y }, 14, 20);
+		await expect
+			.poll(() =>
+				sliding.evaluate((e) => (e as unknown as Sliding).getOpenAmount()),
+			)
+			.toBeGreaterThan(0);
 		await expect(
 			sliding.locator("ion-item-option", { hasText: "Open" }),
 		).toBeVisible();
@@ -212,19 +195,16 @@ test.describe("ios gestures", () => {
 	test("swipe actions: Pin leads", async ({ page }) => {
 		await home(page);
 		await node(page, "m:studio/p:apparish").locator("ion-item").tap();
-		const row2 = page
-			.locator("[data-tree-node] ion-item[data-agent]", {
-				hasText: "codex@apparish",
-			})
-			.first();
-		const s2 = row2.locator("xpath=ancestor::ion-item-sliding");
-		const open2 = () =>
-			s2.evaluate((e) => (e as unknown as Sliding).getOpenAmount());
-		const d = await center(row2);
-		// Swipe right: the leading Pin action.
+		const row = agentRow(page);
+		const d = await center(row);
+		const sliding = row.locator("xpath=ancestor::ion-item-sliding");
 		await drag(page, { x: 30, y: d.y }, { x: 140, y: d.y });
-		await expect.poll(open2).toBeLessThan(0);
-		await s2.locator("ion-item-option", { hasText: "Pin" }).tap();
+		await expect
+			.poll(() =>
+				sliding.evaluate((e) => (e as unknown as Sliding).getOpenAmount()),
+			)
+			.toBeLessThan(0);
+		await sliding.locator("ion-item-option", { hasText: "Pin" }).tap();
 		await expect(
 			page.locator(".p-section h2", { hasText: "Pinned" }),
 		).toBeVisible();
@@ -233,12 +213,13 @@ test.describe("ios gestures", () => {
 	test("long-press a message: Copy in an action sheet, no copy row", async ({
 		page,
 	}) => {
-		// Keep the message under the finger for the duration of the gesture.
 		await openSession(page, "omp@apparish");
 		await expect(page.locator(".p-agent .ds-msg-actions")).toHaveCount(0);
-		const msg = page.locator(".p-agent .ds-turn--assistant .ds-parts p").last();
 		const sheet = page.getByTestId("actions");
-		await longPress(msg, sheet);
+		await longPress(
+			page.locator(".p-agent .ds-turn--assistant .ds-parts p").last(),
+			sheet,
+		);
 		await expect(
 			sheet.getByRole("button", { name: "Copy", exact: true }),
 		).toBeVisible();
@@ -250,11 +231,9 @@ test.describe("ios gestures", () => {
 		page,
 	}) => {
 		await home(page);
-		const studio = node(page, "m:studio").locator("ion-item");
 		const sheet = page.getByTestId("actions");
-		await longPress(studio, sheet);
+		await longPress(node(page, "m:studio").locator("ion-item"), sheet);
 		await expect(sheet).toContainText("Message Everyone on studio");
-		// The lift's click didn't toggle the row.
 		await expect(node(page, "m:studio")).toHaveAttribute(
 			"data-expanded",
 			"true",
@@ -272,12 +251,7 @@ test.describe("ios gestures", () => {
 		page.on("request", (r) => {
 			if (/\/api\/v1\/tree\b/.test(r.url())) trees++;
 		});
-		await drag(
-			page,
-			{ x: 190, y: 230 },
-			{ x: 190, y: 560 },
-			{ steps: 20, ms: 30 },
-		);
+		await drag(page, { x: 190, y: 230 }, { x: 190, y: 560 }, 20, 30);
 		await page.waitForTimeout(1500);
 		expect(trees).toBe(0);
 	});
@@ -299,25 +273,11 @@ test.describe("ios gestures", () => {
 						.top,
 			);
 		const before = await top();
-		// Drag the grabber up (mouse: Ionic's sheet gesture takes both).
-		await page.mouse.move(190, before + 10);
-		await page.mouse.down();
-		for (let i = 1; i <= 12; i++) {
-			await page.mouse.move(190, before + 10 - ((before - 40) * i) / 12);
-			await page.waitForTimeout(30);
-		}
-		await page.mouse.up();
+		await mouseDrag(page, 190, before + 10, 40, 12, 30);
 		await page.waitForTimeout(700);
 		expect(await top()).toBeLessThan(before - 100);
-		// A fling down dismisses it and pops its route.
 		const now = await top();
-		await page.mouse.move(190, now + 10);
-		await page.mouse.down();
-		for (let i = 1; i <= 5; i++) {
-			await page.mouse.move(190, now + 10 + ((790 - now) * i) / 5);
-			await page.waitForTimeout(10);
-		}
-		await page.mouse.up();
+		await mouseDrag(page, 190, now + 10, 790, 5, 10);
 		await expect(modal).toHaveCount(0);
 		await expect(page).not.toHaveURL(/#\/n\//);
 	});
@@ -342,12 +302,10 @@ test.describe("ios gestures", () => {
 		page,
 		request,
 	}) => {
-		// Linux WebKit (CI) has no WebAuthn at all.
 		test.skip(process.platform === "linux", "no WebAuthn in Linux WebKit");
 		await resetPasskeys(request);
 		await softAuthenticator(page);
 		const id = await agentId(request, "name=apparish-auth");
-		// The seeded request can expire while earlier files use this worker.
 		await mockRealtime(request, { action: "needs-you", id, tool: "Bash" });
 		try {
 			await page.goto(
@@ -375,10 +333,7 @@ test.describe("skeletons", () => {
 	test("Home's skeleton lands on the loaded layout's pixels", async ({
 		page,
 	}) => {
-		// Pixel-matched to Apple's fonts; Linux fonts wrap rows differently.
 		test.skip(process.platform === "linux", "tuned to Apple's fonts");
-		// Nothing needs you (the first section is Machines either way), and the
-		// tree waits until the skeleton is measured.
 		await page.route("**/api/v1/attention**", (r) =>
 			r.fulfill({ json: { items: [], total: 0 } }),
 		);
@@ -397,7 +352,6 @@ test.describe("skeletons", () => {
 			return b;
 		};
 		await expect(page.locator("[data-sk=row]").first()).toBeVisible();
-		// The lazy search field and segmented control are in.
 		await expect(page.getByTestId("home-search")).toBeVisible();
 		await page.waitForTimeout(300);
 		const sk = {
@@ -407,38 +361,37 @@ test.describe("skeletons", () => {
 			title: await box("[data-sk=row] [data-sk=title]"),
 		};
 		release();
-		// Needs-you may arrive on the event stream: compare against the
-		// Machines section wherever it lands, and rows relative to it.
-		const machinesHeader = async () => {
-			const hs = await page.locator(".p-vrow.is-section h2").allTextContents();
-			return Math.max(0, hs.indexOf("Machines"));
-		};
 		await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
 		await page.waitForTimeout(300);
+		const hs = await page.locator(".p-vrow.is-section h2").allTextContents();
 		const real = {
-			head: await box(".p-vrow.is-section h2", await machinesHeader()),
+			head: await box(
+				".p-vrow.is-section h2",
+				Math.max(0, hs.indexOf("Machines")),
+			),
 			rows: await Promise.all([0, 1, 2].map((i) => box(".p-vrow.is-node", i))),
 			lead: await box(".p-vrow.is-node [data-sk=lead]"),
 			title: await box(".p-vrow.is-node [data-sk=title]"),
 		};
 		const near = (a: number, b: number, what: string) =>
-			expect(
-				Math.abs(a - b),
-				`${what}: skeleton ${a} vs loaded ${b}`,
-			).toBeLessThanOrEqual(1);
-		const dy = real.head.y - sk.head.y; // 0 unless needs-you landed above
+			expect(Math.abs(a - b), `${what}: ${a} vs ${b}`).toBeLessThanOrEqual(1);
+		const dy = real.head.y - sk.head.y;
 		for (const k of ["x", "width", "height"] as const)
-			near(sk.head[k], real.head[k], `section header ${k}`);
+			near(sk.head[k], real.head[k], `head ${k}`);
 		sk.rows.forEach((r, i) => {
 			for (const k of ["x", "width", "height"] as const)
 				near(r[k], real.rows[i]![k], `row ${i} ${k}`);
 			near(r.y + dy, real.rows[i]!.y, `row ${i} y`);
 		});
-		for (const k of ["x", "width", "height"] as const)
-			near(sk.lead[k], real.lead[k], `row icon ${k}`);
-		near(sk.lead.y + dy, real.lead.y, "row icon y");
-		for (const k of ["x", "height"] as const)
-			near(sk.title[k], real.title[k], `row title ${k}`);
-		near(sk.title.y + dy, real.title.y, "row title y");
+		for (const [a, b, label] of [
+			[sk.lead, real.lead, "lead"],
+			[sk.title, real.title, "title"],
+		] as const) {
+			for (const k of label === "lead"
+				? (["x", "width", "height"] as const)
+				: (["x", "height"] as const))
+				near(a[k], b[k], `${label} ${k}`);
+			near(a.y + dy, b.y, `${label} y`);
+		}
 	});
 });
