@@ -402,53 +402,38 @@ export class AppApi {
 		return this.sendOnce(p, input);
 	}
 
-	/** A skill invoked through the agent's inbox uses the signed-in operator as sender. */
 	async invokeSkill(
 		agent: Agent,
 		body: string,
 		user: VerifiedUser,
 	): Promise<Omit<ControlResult, "agentId">> {
 		const sent = await this.send(user, { ids: [agent.id], body });
-		const receipt =
-			!sent.dryRun && sent.receipts.find((r) => r.agentId === agent.id);
+		const r = !sent.dryRun && sent.receipts.find((x) => x.agentId === agent.id);
 		const via = "inbox";
-		if (!receipt)
+		if (!r)
 			return {
 				result: "failed",
 				via,
 				detail: "No delivery receipt for this session.",
 			};
-		switch (receipt.state) {
-			case "queued":
-				return {
-					result: "ok",
-					via,
-					detail: "Skill request queued for this session’s next inbox check.",
-				};
-			case "held":
-				return {
-					result: "ok",
-					via,
-					detail: "Skill request held in this session’s inbox.",
-				};
-			case "sent":
-			case "delivered":
-			case "read":
-			case "acked":
-			case "done":
-			case "replied":
-				return {
-					result: "ok",
-					via,
-					detail: "Skill request sent to this session.",
-				};
-			default:
-				return {
+		const details: Partial<Record<ReceiptState, string>> = {
+			queued: "Skill request queued for this session’s next inbox check.",
+			held: "Skill request held in this session’s inbox.",
+			sent: "Skill request sent to this session.",
+			delivered: "Skill request sent to this session.",
+			read: "Skill request sent to this session.",
+			acked: "Skill request sent to this session.",
+			done: "Skill request sent to this session.",
+			replied: "Skill request sent to this session.",
+		};
+		const detail = details[r.state];
+		return detail
+			? { result: "ok", via, detail }
+			: {
 					result: "failed",
 					via,
-					detail: receipt.detail || `Skill request ${receipt.state}.`,
+					detail: r.detail || `Skill request ${r.state}.`,
 				};
-		}
 	}
 
 	private async sendOnce(

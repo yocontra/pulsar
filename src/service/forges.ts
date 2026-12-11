@@ -380,6 +380,10 @@ async function readGitLabIssue(
 	}
 }
 
+function issueState(raw: unknown) {
+	return isClosedState(raw) ? "closed" : "open";
+}
+
 async function forgeFetch<T>(
 	fetchImpl: typeof fetch,
 	url: string,
@@ -389,8 +393,9 @@ async function forgeFetch<T>(
 		...init,
 		signal: AbortSignal.timeout(8000),
 	});
-	if (!res.ok) return { ok: false, status: res.status };
-	return { ok: true, data: (await res.json()) as T };
+	return res.ok
+		? { ok: true, data: (await res.json()) as T }
+		: { ok: false, status: res.status };
 }
 
 function linearGraphql<T>(
@@ -413,13 +418,25 @@ function jiraFetch<T>(
 	fetchImpl: typeof fetch,
 	path: string,
 ) {
-	const auth = Buffer.from(`${cfg.email}:${cfg.apiToken}`, "utf8").toString(
-		"base64",
-	);
+	const auth = Buffer.from(`${cfg.email}:${cfg.apiToken}`).toString("base64");
 	return forgeFetch<T>(fetchImpl, `${cfg.baseUrl}${path}`, {
 		headers: { Authorization: `Basic ${auth}`, Accept: "application/json" },
 	});
 }
+
+const apiErr = (
+	provider: ForgeProvider,
+	key: string,
+	e: unknown,
+	fallback: string,
+) =>
+	forgeErr(
+		provider,
+		key,
+		null,
+		"gh_error",
+		e instanceof Error ? e.message : fallback,
+	);
 
 async function readLinearIssue(
 	key: string,
@@ -470,8 +487,10 @@ async function readLinearIssue(
 		const st = String(item.state?.type ?? "").toLowerCase();
 		const closed = st === "completed" || st === "canceled";
 		const { body, truncated } = excerpt(item.description ?? "");
-		const id = item.identifier ?? key;
-		return forgeIssue("linear", id, null, {
+		const who = (u?: { name?: string; displayName?: string } | null) =>
+			u?.displayName || u?.name || null;
+		const assignee = who(item.assignee);
+		return forgeIssue("linear", item.identifier ?? key, null, {
 			title: item.title ?? key,
 			state: closed ? "closed" : "open",
 			stateReason:
@@ -481,23 +500,14 @@ async function readLinearIssue(
 				name: String(l.name ?? ""),
 				color: l.color ? l.color.replace(/^#/, "").toLowerCase() : null,
 			})),
-			assignees:
-				item.assignee?.displayName || item.assignee?.name
-					? [item.assignee.displayName || item.assignee.name!]
-					: [],
-			author: item.creator?.displayName || item.creator?.name || null,
+			assignees: assignee ? [assignee] : [],
+			author: who(item.creator),
 			body,
 			truncated,
 			updatedAt: item.updatedAt ?? null,
 		});
 	} catch (e) {
-		return forgeErr(
-			"linear",
-			key,
-			null,
-			"gh_error",
-			e instanceof Error ? e.message : "Linear request failed.",
-		);
+		return apiErr("linear", key, e, "Linear request failed.");
 	}
 }
 
@@ -546,10 +556,9 @@ async function readJiraIssue(
 			state: done ? "closed" : "open",
 			stateReason: done ? "completed" : null,
 			url: httpsUrl(`${cfg.baseUrl}/browse/${encodeURIComponent(k)}`),
-			labels: (f.labels ?? []).slice(0, 20).map((name) => ({
-				name,
-				color: null,
-			})),
+			labels: (f.labels ?? [])
+				.slice(0, 20)
+				.map((name) => ({ name, color: null })),
 			assignees: f.assignee?.displayName ? [f.assignee.displayName] : [],
 			author: f.reporter?.displayName ?? null,
 			body,
@@ -557,13 +566,7 @@ async function readJiraIssue(
 			updatedAt: f.updated ?? null,
 		});
 	} catch (e) {
-		return forgeErr(
-			"jira",
-			key,
-			null,
-			"gh_error",
-			e instanceof Error ? e.message : "Jira request failed.",
-		);
+		return apiErr("jira", key, e, "Jira request failed.");
 	}
 }
 
@@ -681,7 +684,7 @@ export async function listForgeIssues(opts: {
 						{
 							number: row.number,
 							branchKey: row.number,
-							state: isClosedState(row.state) ? "closed" : "open",
+							state: issueState(row.state),
 							url: httpsUrl(row.url),
 							labels: (row.labels ?? [])
 								.map((l) => String(l.name ?? ""))
@@ -696,19 +699,16 @@ export async function listForgeIssues(opts: {
 			async () => {
 				const slug = cwd ? await readGitLabSlug(cwd).catch(() => null) : null;
 				if (!slug || !providers.glab.installed) return;
-				const r = await runGlab(
-					cwd,
-					[
-						"issue",
-						"list",
-						"--output",
-						"json",
-						"--per-page",
-						String(limit),
-						...(q ? ["--search", q] : []),
-					],
-					{ mode: "read", timeoutMs: 8000 },
-				);
+				const args = [
+					"issue",
+					"list",
+					"--output",
+					"json",
+					"--per-page",
+					String(limit),
+					...(q ? ["--search", q] : []),
+				];
+				const r = await runGlab(cwd, args, { mode: "read", timeoutMs: 8000 });
 				if (!r.ok) return;
 				for (const row of safeJsonParse<
 					{
@@ -727,7 +727,7 @@ export async function listForgeIssues(opts: {
 						{
 							number: row.iid,
 							branchKey: `gl-${row.iid}`,
-							state: isClosedState(row.state) ? "closed" : "open",
+							state: issueState(row.state),
 							url: httpsUrl(row.web_url),
 							labels: Array.isArray(row.labels) ? row.labels.map(String) : [],
 							project: slug,

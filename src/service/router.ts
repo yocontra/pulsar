@@ -100,46 +100,43 @@ export class Router {
 				caller.closed.removeEventListener("abort", cancel);
 				this.wakeRequests.delete(requestId);
 				if (via === "acp-child" && sent) {
-					const current = this.store.receipt(message.id, target.id);
+					const cur = this.store.receipt(message.id, target.id);
 					if (
-						current &&
-						(current.state !== "sent" ||
-							(current.attempt ?? 1) !== (message.attempt ?? 1))
-					) {
-						resolve(current);
-						return;
-					}
+						cur &&
+						(cur.state !== "sent" ||
+							(cur.attempt ?? 1) !== (message.attempt ?? 1))
+					)
+						return resolve(cur);
 				}
-				if (ok === null) {
-					const receipt = this.receipt(
-						message.id,
-						target,
-						"unknown",
-						via,
-						"Delivery unknown: the session did not confirm the message.",
+				if (ok === null)
+					return resolve(
+						this.receipt(
+							message.id,
+							target,
+							"unknown",
+							via,
+							"Delivery unknown: the session did not confirm the message.",
+						),
 					);
-					resolve(receipt);
-					return;
-				}
+				const v = !ok && busy && via === "acp-child" ? NEXT_TURN : via;
+				const detail = ok
+					? message.priority === "urgent"
+						? URGENT_HANDOFF
+						: null
+					: "The conversation could not take the message.";
 				resolve(
 					this.receipt(
 						message.id,
 						target,
 						ok ? "delivered" : "queued",
-						!ok && busy && target.meta.acpChildPrompt === "1" ? NEXT_TURN : via,
-						ok
-							? message.priority === "urgent"
-								? URGENT_HANDOFF
-								: null
-							: "The conversation could not take the message.",
+						v,
+						detail,
 					),
 				);
 			};
 			const cancel = () => finish(null);
 			const timeout = setTimeout(cancel, 15_000);
 			let sent: Receipt | undefined;
-			// ACP may take minutes to produce a first token. Return the submitted
-			// receipt now and keep the exact connection's final acknowledgement.
 			const started =
 				via === "acp-child"
 					? () => {
@@ -730,79 +727,59 @@ export class Router {
 		}
 		const relay = this.registry.wakeRelay(target);
 		const adapter = pushFor(target);
+		const q = (d: string, via?: string) =>
+			this.queued(message.id, target, d, via);
 		if (
 			message.priority === "urgent" &&
 			this.registry.hasNativeHook(target) &&
 			(target.status === "busy" || (!relay && !adapter))
 		)
-			return this.queued(
-				message.id,
-				target,
-				"Waiting for the session’s next message hook",
-				NATIVE_STEER,
-			);
+			return q("Waiting for the session’s next message hook", NATIVE_STEER);
 		if (relay) return this.wake(relay, target, message, text, images);
 		if (
 			target.meta.subagentPull === "1" ||
 			target.meta.subagentPull === "native-hook"
 		)
-			return this.queued(
-				message.id,
-				target,
-				"waiting for this subagent's next supported hook",
-			);
+			return q("waiting for this subagent's next supported hook");
 		if (target.meta.subagentPull === "inbox")
-			return this.queued(
-				message.id,
-				target,
-				"waiting in this subagent's own inbox",
-			);
+			return q("waiting in this subagent's own inbox");
 		if (isLocalSubagentId(target.id) && target.meta.subagentNative !== "1")
 			return this.refused(
 				message.id,
 				target,
 				"subagent is no longer connected",
 			);
-		if (!adapter)
-			return this.queued(
-				message.id,
-				target,
-				"no push path: waits in the inbox",
-			);
-		const result = await adapter.deliver(
+		if (!adapter) return q("no push path: waits in the inbox");
+		const r = await adapter.deliver(
 			target,
 			text,
 			message.priority,
 			neutralizeHumanTag(sender.name),
-			(identity) =>
-				this.store.reserveProviderDelivery(message.id, target.id, identity),
+			(id) => this.store.reserveProviderDelivery(message.id, target.id, id),
 		);
-		if (result.uncertain) {
-			const receipt = this.receipt(
-				message.id,
-				target,
-				"unknown",
-				result.via,
-				`Delivery unknown: ${result.detail ?? "the session did not confirm the handoff."}`,
-			);
-			return receipt;
-		}
-		if (result.ok)
+		if (r.uncertain)
 			return this.receipt(
 				message.id,
 				target,
-				result.confirmed ? "delivered" : "sent",
-				result.via,
-				result.detail ?? detail,
+				"unknown",
+				r.via,
+				`Delivery unknown: ${r.detail ?? "the session did not confirm the handoff."}`,
+			);
+		if (r.ok)
+			return this.receipt(
+				message.id,
+				target,
+				r.confirmed ? "delivered" : "sent",
+				r.via,
+				r.detail ?? detail,
 			);
 		const retry = (message.attempt ?? 1) > 1;
-		const next = retry ? "will retry" : "waits in the inbox";
 		return this.receipt(
 			message.id,
 			target,
 			"queued",
-			result.via,
-			`push failed, ${next}: ${result.detail ?? "unknown"}`,
+			r.via,
+			`push failed, ${retry ? "will retry" : "waits in the inbox"}: ${r.detail ?? "unknown"}`,
 			retry ? "retry" : "wait",
 		);
 	}
