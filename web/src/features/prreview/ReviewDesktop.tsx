@@ -27,8 +27,10 @@ import {
 	FileReview,
 	noPrText,
 	PrHead,
+	REVIEW_TABS,
 	type ReviewDraft,
 	ReviewForm,
+	type ReviewTab,
 	Summary,
 	ThreadsTruncated,
 } from "./Review.tsx";
@@ -37,10 +39,6 @@ import "../../changes/changes.css";
 import "../git/git.css";
 import "./prreview.css";
 
-type Tab = "summary" | "files" | "checks";
-const TABS: Tab[] = ["summary", "files", "checks"];
-
-/** Renders its children once it scrolls near the viewport (many files). */
 function WhenNear({ children }: { children: ReactNode }) {
 	const ref = useRef<HTMLDivElement | null>(null);
 	const [near, setNear] = useState(false);
@@ -57,7 +55,7 @@ function WhenNear({ children }: { children: ReactNode }) {
 		return () => io.disconnect();
 	}, [near]);
 	return (
-		<div ref={ref} className={near ? undefined : "prv-later"}>
+		<div ref={ref} className={near ? undefined : "min-h-[120px]"}>
 			{near ? children : null}
 		</div>
 	);
@@ -79,8 +77,11 @@ function Files({ agent, r }: { agent: AgentRow; r: GitPrReview }) {
 	return (
 		<>
 			<ThreadsTruncated r={r} />
-			<div className="prv-files">
-				<nav className="prv-files-nav" aria-label="Files">
+			<div className="grid grid-cols-[minmax(200px,260px)_minmax(0,1fr)] items-start min-h-0">
+				<nav
+					className="prv-files-nav sticky top-0 max-h-[calc(100vh-140px)] overflow-auto py-2 border-r border-[var(--ds-border)]"
+					aria-label="Files"
+				>
 					<FileList
 						files={r.files.map(asChanged)}
 						label="Changed files"
@@ -89,11 +90,13 @@ function Files({ agent, r }: { agent: AgentRow; r: GitPrReview }) {
 						onSelect={(f) => go({ path: f.path })}
 					/>
 					{r.truncated && (
-						<p className="cv-more">Showing the first {r.files.length} files.</p>
+						<p className="my-1 mx-3.5 text-[12px] text-[var(--ds-text-2)]">
+							Showing the first {r.files.length} files.
+						</p>
 					)}
 				</nav>
-				<div className="prv-files-main" ref={pane}>
-					<div className="prv-files-bar">
+				<div className="grid gap-4 px-4 pt-3 pb-10 min-w-0" ref={pane}>
+					<div className="sticky top-0 z-[2] py-1.5 bg-[var(--ds-bg)] flex flex-wrap justify-between gap-1.5">
 						<ReviewNavigation r={r} current={current} go={go} />
 						<div className="cv-modes" role="radiogroup" aria-label="Layout">
 							{(["split", "unified"] as const).map((l) => (
@@ -116,11 +119,11 @@ function Files({ agent, r }: { agent: AgentRow; r: GitPrReview }) {
 						return (
 							<section
 								key={f.path}
-								className="prv-file"
+								className="ds-card shadow-[var(--ds-shadow-xs,0_1px_2px_rgba(0,0,0,0.04))] overflow-hidden min-w-0 scroll-mt-[76px]"
 								data-file={f.path}
 								aria-label={f.path}
 							>
-								<h3 className="prv-file-head">
+								<h3 className="prv-file-head flex items-center gap-2 m-0 px-3 py-2 bg-[var(--ds-surface-2)] border-b border-[var(--ds-border)] text-[13px] font-medium">
 									<StatusMark file={asChanged(f)} />
 									<span className="cv-name">
 										<span className="cv-base">{name}</span>
@@ -132,7 +135,11 @@ function Files({ agent, r }: { agent: AgentRow; r: GitPrReview }) {
 											)
 										)}
 									</span>
-									{open > 0 && <span className="prv-open">{open} open</span>}
+									{open > 0 && (
+										<span className="text-[var(--ds-needs-text)] text-[11.5px] whitespace-nowrap">
+											{open} open
+										</span>
+									)}
 									<Counts file={asChanged(f)} />
 								</h3>
 								<WhenNear>
@@ -172,7 +179,7 @@ function SubmitReview({ agent, r }: { agent: AgentRow; r: GitPrReview }) {
 			</Popover.Trigger>
 			<Popover.Portal>
 				<Popover.Content
-					className="g-pop prv-pop"
+					className="prv-pop g-pop"
 					align="end"
 					sideOffset={6}
 					aria-label="Submit review"
@@ -197,8 +204,10 @@ function ReviewDesktopImpl({ arg, params }: PageProps) {
 	const agent = findAgent(arg);
 	const q = useReview(arg);
 	const r = q.data;
-	const [tab, setTab] = useState<Tab>(
-		TABS.includes(params.t as Tab) ? (params.t as Tab) : "summary",
+	const [tab, setTab] = useState<ReviewTab>(
+		REVIEW_TABS.includes(params.t as ReviewTab)
+			? (params.t as ReviewTab)
+			: "summary",
 	);
 	const back = (
 		<button
@@ -212,7 +221,7 @@ function ReviewDesktopImpl({ arg, params }: PageProps) {
 	);
 	if (!agent || !r?.pr)
 		return (
-			<main className="prv-page" aria-label="Pull request review">
+			<main className="prv-page ds-page" aria-label="Pull request review">
 				<header className="prv-head">{back}</header>
 				<p className="prv-empty" role="status">
 					{agent ? noPrText(r, q.error) : "This agent is gone."}
@@ -221,13 +230,16 @@ function ReviewDesktopImpl({ arg, params }: PageProps) {
 		);
 	const open = openThreads(r.threads);
 	const sum = checksSummary(r.checks);
-	const label: Record<Tab, ReactNode> = {
+	const label: Record<ReviewTab, ReactNode> = {
 		summary: "Summary",
 		files: (
 			<>
-				Files <span className="prv-count">{r.files.length}</span>
+				Files{" "}
+				<span className="text-[11.5px] text-[var(--ds-text-2)] ds-num">
+					{r.files.length}
+				</span>
 				{(open > 0 || r.threadsTruncated) && (
-					<span className="prv-count warn">
+					<span className="text-[11.5px] text-[var(--ds-needs-text)] ds-num">
 						{open}
 						{r.threadsTruncated ? "+" : ""} open
 					</span>
@@ -241,7 +253,7 @@ function ReviewDesktopImpl({ arg, params }: PageProps) {
 		),
 	};
 	return (
-		<main className="prv-page" aria-label="Pull request review">
+		<main className="prv-page ds-page" aria-label="Pull request review">
 			<header className="prv-head">
 				{back}
 				<PrHead r={r} />
@@ -249,7 +261,7 @@ function ReviewDesktopImpl({ arg, params }: PageProps) {
 			</header>
 			<UnanchoredDrafts r={r} />
 			<div className="prv-tabs" role="tablist" aria-label="Review">
-				{TABS.map((t) => (
+				{REVIEW_TABS.map((t) => (
 					<button
 						key={t}
 						type="button"

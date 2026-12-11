@@ -8,7 +8,7 @@ import { SquarePenIcon } from "lucide-react";
 import { lazy } from "../../lib/lazy.tsx";
 import {
 	registerCommand,
-	registerPage,
+	registerDualPage,
 	registerPaletteProvider,
 	registerSlot,
 } from "../../lib/registry.tsx";
@@ -47,11 +47,11 @@ registerSlot("home.fab", {
 	component: observer(() => (can("launch") ? <PhoneFab /> : null)),
 });
 
-registerPage({
-	name: "new",
-	desktop: lazy(() => import("./DraftDesktop.tsx")),
-	phone: lazy(() => import("./DraftPhone.tsx")),
-});
+registerDualPage(
+	"new",
+	() => import("./DraftDesktop.tsx"),
+	() => import("./DraftPhone.tsx"),
+);
 
 registerCommand({
 	id: "launch.new",

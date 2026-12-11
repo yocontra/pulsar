@@ -17,39 +17,18 @@ import {
 	type ShortcutActionId,
 	setBinding,
 } from "../lib/keybindings.ts";
-import { offlineCopy } from "../lib/reach.ts";
 import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
-import {
-	FAILURE_COPY,
-	FAILURE_ICONS,
-	FIRST_RUN_STEPS,
-} from "../lib/status-copy.ts";
-import { attention, hello, lastKnown, retry } from "../lib/store.ts";
+import { FAILURE_ICONS, FIRST_RUN_STEPS } from "../lib/status-copy.ts";
+import { attention, hello, lastKnown } from "../lib/store.ts";
 import { showHelp, showPalette, showSettings } from "./chrome.tsx";
 import { NeedsRow } from "./desktop/Home.tsx";
 import { Layer } from "./desktop/Layer.tsx";
-
-function FailureMore({ kind }: { kind: FailureKind }) {
-	const entry = FAILURE_COPY[kind];
-	if (entry.bullets)
-		return (
-			<ul>
-				{entry.bullets.map((b) => (
-					<li key={b}>{b}</li>
-				))}
-			</ul>
-		);
-	if (entry.command)
-		return (
-			<>
-				<p>On that machine, run:</p>
-				<pre className="mono">{entry.command}</pre>
-				{entry.note && <p>{entry.note}</p>}
-			</>
-		);
-	return entry.note ? <p>{entry.note}</p> : null;
-}
+import {
+	FailureMore,
+	FirstRunStepBody,
+	useFailureScreen,
+} from "./StatusShared.tsx";
 
 function FailureScreenImpl({
 	kind,
@@ -58,15 +37,14 @@ function FailureScreenImpl({
 	kind: FailureKind;
 	detail?: string;
 }) {
-	const f =
-		kind === "offline"
-			? { ...FAILURE_COPY.offline, ...offlineCopy(false) }
-			: FAILURE_COPY[kind];
+	const { copy: f, busy, onRetry } = useFailureScreen(kind, false);
 	const Icon = FAILURE_ICONS[kind];
 	const known = lastKnown();
-	const [busy, setBusy] = useState(false);
 	return (
-		<main className="failure d-screen is-plain" data-failure={kind}>
+		<main
+			className="d-screen failure min-h-dvh flex flex-col items-center justify-center gap-2 px-[calc(24px+var(--sar,0px))] py-[calc(48px+var(--sat,0px))] pb-[calc(48px+var(--sab,0px))] pl-[calc(24px+var(--sal,0px))] bg-[var(--d-bg)] [&_.st]:pb-2"
+			data-failure={kind}
+		>
 			<div className="st">
 				<span className="st-mark" aria-hidden="true">
 					<img src="/icon.svg" alt="" width={64} height={64} />
@@ -80,18 +58,14 @@ function FailureScreenImpl({
 					type="button"
 					className="st-btn"
 					disabled={busy}
-					onClick={async () => {
-						setBusy(true);
-						await retry();
-						setBusy(false);
-					}}
+					onClick={() => void onRetry()}
 				>
 					{busy ? "Retrying…" : "Retry"}
 				</button>
 				{(kind !== "http" || detail) && (
 					<details className="st-more">
 						<summary>{f.moreLabel}</summary>
-						<div className="d-screen-more">
+						<div className="text-[var(--d-fg-2)] text-[14px] leading-[21px] text-left [&>:first-child]:mt-0 [&_p]:mt-2 [&_p]:mb-0 [&_ul]:m-0 [&_pre]:mt-2 [&_pre]:mb-0 [&_pre]:px-3 [&_pre]:py-2.5 [&_pre]:rounded-[var(--ds-radius-md)] [&_pre]:bg-[var(--ds-surface)] [&_pre]:shadow-[0_0_0_1px_var(--d-line)] [&_pre]:text-[var(--d-fg)] [&_pre]:font-[12.5px/19px_var(--ds-font-mono)] [&_.st-code]:mt-2.5 [&_.st-code]:text-[var(--d-fg-3)]">
 							<FailureMore kind={kind} />
 							{detail && <p className="st-code">{detail}</p>}
 						</div>
@@ -99,13 +73,23 @@ function FailureScreenImpl({
 				)}
 			</div>
 			{known.length > 0 && (
-				<section className="d-screen-known" aria-label="Last known machines">
-					<h2>Last known</h2>
-					<ul>
+				<section
+					className="w-[min(360px,100%)]"
+					aria-label="Last known machines"
+				>
+					<h2 className="mt-0 mb-2 ml-0.5 text-[var(--d-fg-3)] text-[12px] font-semibold">
+						Last known
+					</h2>
+					<ul className="list-none m-0 py-1 px-0 rounded-xl shadow-[0_0_0_1px_var(--d-line)]">
 						{known.slice(0, 8).map((n) => (
-							<li key={n.id}>
-								<span className="d-known-name">{n.label}</span>
-								<span className="d-known-sub">
+							<li
+								key={n.id}
+								className="flex justify-between gap-3 px-4 py-2 text-[13px]"
+							>
+								<span className="font-medium text-[var(--d-fg-2)]">
+									{n.label}
+								</span>
+								<span className="text-[var(--d-fg-3)]">
 									{plural(rollupOf(n).agents, "agent")} · seen{" "}
 									{age(rollupOf(n).lastActive ?? 0)} ago
 								</span>
@@ -121,11 +105,17 @@ function FailureScreenImpl({
 function FirstRunImpl({ onQr }: { onQr: () => void }) {
 	const h = hello.value;
 	return (
-		<main className="first-run d-screen">
-			<div className="d-screen-card wide">
-				<img className="d-screen-logo" src="/icon.svg" alt="" />
-				<h1>Welcome to Pulsar</h1>
-				<p className="d-screen-lead">
+		<main className="d-screen first-run min-h-dvh flex flex-col items-center justify-center gap-6 px-[calc(24px+var(--sar,0px))] py-[calc(48px+var(--sat,0px))] pb-[calc(48px+var(--sab,0px))] pl-[calc(24px+var(--sal,0px))] bg-[var(--d-side)]">
+			<div className="w-[min(520px,100%)] px-9 pt-9 pb-8 rounded-[18px] bg-[var(--d-raised)] shadow-[0_0_0_1px_var(--d-line),0_10px_30px_-12px_oklch(0_0_0/0.12)] text-center">
+				<img
+					className="block mx-auto size-14 rounded-[14px]"
+					src="/icon.svg"
+					alt=""
+				/>
+				<h1 className="mt-4 mb-2 text-[22px] leading-[28px] font-[650] tracking-[-0.01em]">
+					Welcome to Pulsar
+				</h1>
+				<p className="text-[var(--d-fg-2)] text-[14px] leading-[21px] text-center mt-0 mb-5">
 					{h ? (
 						<>
 							This is <strong>{h.machine}</strong>. No agents are running yet.
@@ -181,30 +171,24 @@ function FirstRunImpl({ onQr }: { onQr: () => void }) {
 						Settings
 					</button>
 				</div>
-				<ol className="d-steps">
+				<ol className="list-none m-0 p-0 ds-stack gap-3.5 text-left text-[var(--d-fg-2)] text-[14px] leading-[21px] [&_strong]:text-[var(--d-fg)] [&_strong]:font-semibold">
 					{FIRST_RUN_STEPS.map((s) => (
-						<li key={s.n}>
-							<span className="d-step-n" aria-hidden="true">
+						<li key={s.n} className="flex gap-3">
+							<span
+								className="flex-none grid place-items-center size-[22px] -mt-px rounded-full bg-[var(--d-hover)] text-[var(--d-fg)] text-[12px] font-[650]"
+								aria-hidden="true"
+							>
 								{s.n}
 							</span>
 							<span>
-								<strong>{s.lead}</strong>{" "}
-								{"code" in s ? (
-									<>
-										{s.bodyPrefix}
-										<code className="d-code">{s.code}</code>
-										{s.bodySuffix}
-									</>
-								) : (
-									s.body
-								)}
+								<FirstRunStepBody step={s} codeClassName="d-code" />
 							</span>
 						</li>
 					))}
 				</ol>
 				<button
 					type="button"
-					className="d-btn primary d-screen-cta"
+					className="d-btn primary mt-[22px] h-9 min-w-[140px] text-[14px]"
 					onClick={onQr}
 				>
 					<SmartphoneIcon /> Open on phone
@@ -248,7 +232,10 @@ function NeedsListImpl(_: { mobile: boolean }) {
 							<div className="d-block-head">
 								<h2>
 									{label}
-									<span className="d-block-count" aria-hidden="true">
+									<span
+										className="ml-2 text-[var(--d-fg-3)] font-medium"
+										aria-hidden="true"
+									>
 										{group.length}
 									</span>
 								</h2>
@@ -323,7 +310,7 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 		<Layer
 			title="Keyboard shortcuts"
 			onClose={onClose}
-			className="d-help"
+			className="d-help w-[min(720px,calc(100vw-48px))]"
 			onEscape={() => {
 				if (!capturing) return false;
 				setCapturing(null);
@@ -331,8 +318,8 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 			}}
 		>
 			<div className="d-pop-body">
-				<div className="d-help-headbar">
-					<span className="d-help-note">
+				<div className="flex items-center justify-between gap-3 mb-3 pb-2.5 border-b border-[var(--d-line)]">
+					<span className="text-[var(--d-fg-2)] text-[12px]">
 						Click <strong>Remap</strong> on an action, then press your new key
 						combo.
 					</span>
@@ -346,38 +333,50 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 						</button>
 					)}
 				</div>
-				<div className="d-help-body">
+				<div className="grid grid-cols-2 max-[720px]:grid-cols-1 gap-x-7 gap-y-3">
 					{groups.map((group) => {
 						const remappable = SHORTCUTS.filter((s) => s.group === group);
 						const staticRows =
 							STATIC_SHORTCUTS.find(([g]) => g === group)?.[1] ?? [];
 						return (
 							<section key={group} className="d-help-group">
-								<h3>{group}</h3>
-								<dl>
+								<h3 className="mt-1 mb-1.5 text-[var(--d-fg-3)] text-[12px] font-semibold">
+									{group}
+								</h3>
+								<dl className="mt-0 mb-3">
 									{remappable.map((s) => {
 										const keys = bindingFor(s.id);
 										const active = capturing === s.id;
 										const custom = isCustomBinding(s.id);
 										return (
-											<div key={s.id} className="d-help-row">
-												<dt>{s.label}</dt>
-												<dd>
-													<span className="d-help-keys">
+											<div
+												key={s.id}
+												className="flex items-center justify-between gap-2 min-h-[34px] py-1 border-b border-[var(--d-line)]"
+											>
+												<dt className="text-[var(--d-fg)] text-[13px]">
+													{s.label}
+												</dt>
+												<dd className="m-0 grid grid-cols-[auto_minmax(64px,auto)] items-center justify-items-end gap-2 shrink-0">
+													<span className="d-help-keys inline-flex items-center gap-1">
 														{active ? (
-															<span className="d-help-capture" role="status">
+															<span
+																className="d-help-capture text-[12px] font-semibold text-[var(--d-accent)] px-1.5 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--d-accent)_12%,transparent)]"
+																role="status"
+															>
 																Press keys…
 															</span>
 														) : keys.length > 0 ? (
 															<Kbd keys={keys} spoken />
 														) : (
-															<span className="d-help-unbound">Unbound</span>
+															<span className="text-[12px] text-[var(--d-fg-3)]">
+																Unbound
+															</span>
 														)}
 													</span>
-													<span className="d-help-slot">
+													<span className="inline-flex items-center justify-end gap-1 min-w-16">
 														<button
 															type="button"
-															className={`d-btn sm d-help-remap${active ? " is-active" : ""}`}
+															className={`d-btn sm${active ? " is-active text-[var(--d-accent)]" : ""}`}
 															aria-label={
 																active
 																	? `Cancel remap for ${s.label}`
@@ -390,7 +389,7 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 														{custom && !active && (
 															<button
 																type="button"
-																className="d-btn sm d-help-reset"
+																className="d-btn sm"
 																aria-label={`Reset ${s.label} shortcut`}
 																onClick={() => resetBinding(s.id)}
 															>
@@ -403,15 +402,21 @@ function HelpImpl({ onClose }: { onClose: () => void }) {
 										);
 									})}
 									{staticRows.map(([combos, d]) => (
-										<div key={d} className="d-help-row">
-											<dt>{d}</dt>
-											<dd>
-												<span className="d-help-keys">
+										<div
+											key={d}
+											className="flex items-center justify-between gap-2 min-h-[34px] py-1 border-b border-[var(--d-line)]"
+										>
+											<dt className="text-[var(--d-fg)] text-[13px]">{d}</dt>
+											<dd className="m-0 grid grid-cols-[auto_minmax(64px,auto)] items-center justify-items-end gap-2 shrink-0">
+												<span className="d-help-keys inline-flex items-center gap-1">
 													{combos.map((c) => (
 														<Kbd key={c.join("+")} keys={c} spoken />
 													))}
 												</span>
-												<span className="d-help-slot" aria-hidden="true" />
+												<span
+													className="inline-flex items-center justify-end gap-1 min-w-16"
+													aria-hidden="true"
+												/>
 											</dd>
 										</div>
 									))}

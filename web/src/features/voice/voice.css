@@ -5,30 +5,31 @@
 	transition:
 		width 160ms ease,
 		background-color 160ms ease;
-}
-.mic-btn:disabled {
-	opacity: 0.5;
-	cursor: default;
-}
-.mic-btn[data-state="listening"],
-.mic-btn[data-state="finishing"] {
-	width: auto;
-	padding: 0 8px;
-	border-radius: 999px;
-	background: color-mix(in srgb, var(--ds-danger) 14%, transparent);
-	color: var(--ds-danger);
-}
-.mic-btn.m-prio-btn[data-state="listening"],
-.mic-btn.m-prio-btn[data-state="finishing"] {
-	padding: 0 12px;
-	background: var(
-		--m-red-soft,
-		color-mix(in srgb, var(--ds-danger) 14%, transparent)
-	);
-	color: var(--m-red, var(--ds-danger));
-}
-.mic-btn[data-state="listening"] svg {
-	animation: mic-pulse 1.2s ease-in-out infinite;
+	&:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+	&:is([data-state="listening"], [data-state="finishing"]) {
+		width: auto;
+		padding: 0 8px;
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--ds-danger) 14%, transparent);
+		color: var(--ds-danger);
+		&.m-prio-btn {
+			padding: 0 12px;
+			background: var(
+				--m-red-soft,
+				color-mix(in srgb, var(--ds-danger) 14%, transparent)
+			);
+			color: var(--m-red, var(--ds-danger));
+		}
+	}
+	&[data-state="listening"] svg {
+		animation: mic-pulse 1.2s ease-in-out infinite;
+		@media (prefers-reduced-motion: reduce) {
+			animation: none;
+		}
+	}
 }
 .mic-time {
 	font-size: 12px;
@@ -41,11 +42,6 @@
 		transform: scale(0.88);
 	}
 }
-@media (prefers-reduced-motion: reduce) {
-	.mic-btn[data-state="listening"] svg {
-		animation: none;
-	}
-}
 
 .voice-bar {
 	display: flex;
@@ -53,9 +49,9 @@
 	flex-wrap: wrap;
 	gap: 6px;
 	padding: 0 0 6px;
-}
-.voice-bar.is-mobile {
-	padding: 2px 4px 6px;
+	&.is-mobile {
+		padding: 2px 4px 6px;
+	}
 }
 .voice-pill {
 	display: inline-flex;
@@ -71,29 +67,33 @@
 	font-size: 12px;
 	font-weight: 500;
 	cursor: pointer;
-}
-.voice-pill svg {
-	width: 14px;
-	height: 14px;
-	flex-shrink: 0;
-}
-.voice-pill.is-on {
-	color: var(--ds-primary, var(--d-accent));
-	border-color: color-mix(
-		in srgb,
-		var(--ds-primary, var(--d-accent)) 42%,
-		transparent
-	);
-	background: color-mix(
-		in srgb,
-		var(--ds-primary, var(--d-accent)) 14%,
-		transparent
-	);
-}
-.voice-pill.is-speaking {
-	color: var(--ds-danger, #dc2626);
-	border-color: color-mix(in srgb, var(--ds-danger, #dc2626) 40%, transparent);
-	background: color-mix(in srgb, var(--ds-danger, #dc2626) 14%, transparent);
+	svg {
+		width: 14px;
+		height: 14px;
+		flex-shrink: 0;
+	}
+	&.is-on {
+		color: var(--ds-primary, var(--d-accent));
+		border-color: color-mix(
+			in srgb,
+			var(--ds-primary, var(--d-accent)) 42%,
+			transparent
+		);
+		background: color-mix(
+			in srgb,
+			var(--ds-primary, var(--d-accent)) 14%,
+			transparent
+		);
+	}
+	&.is-speaking {
+		color: var(--ds-danger, #dc2626);
+		border-color: color-mix(
+			in srgb,
+			var(--ds-danger, #dc2626) 40%,
+			transparent
+		);
+		background: color-mix(in srgb, var(--ds-danger, #dc2626) 14%, transparent);
+	}
 }
 .voice-select {
 	max-width: 220px;

@@ -6,10 +6,11 @@ import {
 	Trash2Icon,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { api, errorText, ProveCancelled, request } from "../../api/client.ts";
+import { api, errorText, request } from "../../api/client.ts";
 import type { ScheduleInfo, ScheduleRunInfo } from "../../api/types.ts";
 import { ago } from "../../ds/index.ts";
 import { showToast } from "../../lib/store.ts";
+import { useFlightDeckAction } from "./FlightDeckBody.tsx";
 import { pillTone } from "./LanesTab.tsx";
 
 export function SchedulesTab({
@@ -37,32 +38,18 @@ export function SchedulesTab({
 		"Report blocked work or claim the next ready task.",
 	);
 
-	async function actSchedule(
+	const runAction = useFlightDeckAction(busy, setBusy, loadAll);
+	function actSchedule(
 		payload: Record<string, unknown>,
 		path: string,
 		method: "POST" | "DELETE",
 		okMsg: string,
 	) {
-		if (busy) return;
-		setBusy(true);
-		try {
-			await api.acting("schedules.manage", {}, payload, (assertion) =>
-				request(path, {
-					method,
-					body: {
-						...payload,
-						...(assertion !== undefined ? { assertion } : {}),
-					},
-				}),
-			);
-			showToast(okMsg, "ok");
-			await loadAll();
-		} catch (e) {
-			if (!(e instanceof ProveCancelled))
-				showToast(errorText(e, "Schedule action failed."), "warn");
-		} finally {
-			setBusy(false);
-		}
+		return runAction(
+			() => api.actPost("schedules.manage", {}, path, payload, { method }),
+			okMsg,
+			"Schedule action failed.",
+		);
 	}
 
 	async function createSchedule(e: FormEvent) {
@@ -106,14 +93,14 @@ export function SchedulesTab({
 
 	return (
 		<>
-			<div className="fd-toolbar">
-				<span className="fd-muted">
+			<div className="flex items-center justify-between gap-2 flex-wrap">
+				<span className="ds-muted">
 					Cron triggers &amp; agent heartbeats (skips busy targets
 					automatically).
 				</span>
 				<button
 					type="button"
-					className="fd-btn is-primary"
+					className="ds-btn is-primary"
 					onClick={() => setShowNewSched((v) => !v)}
 				>
 					<PlusIcon className="size-3.5" aria-hidden="true" />
@@ -121,23 +108,23 @@ export function SchedulesTab({
 				</button>
 			</div>
 			{showNewSched && (
-				<form className="fd-form" onSubmit={(e) => void createSchedule(e)}>
+				<form className="fd-card" onSubmit={(e) => void createSchedule(e)}>
 					<div className="fd-form-row">
-						<label className="fd-label">
+						<label className="ds-field">
 							Name
 							<input
 								type="text"
-								className="fd-input"
+								className="ds-input"
 								placeholder="Swarm stall check"
 								value={schedName}
 								onChange={(e) => setSchedName(e.target.value)}
 								required
 							/>
 						</label>
-						<label className="fd-label">
+						<label className="ds-field">
 							Kind
 							<select
-								className="fd-input"
+								className="ds-input"
 								value={schedKind}
 								onChange={(e) =>
 									setSchedKind(e.target.value === "cron" ? "cron" : "heartbeat")
@@ -148,24 +135,24 @@ export function SchedulesTab({
 							</select>
 						</label>
 						{schedKind === "cron" ? (
-							<label className="fd-label">
+							<label className="ds-field">
 								Cron expression
 								<input
 									type="text"
-									className="fd-input"
+									className="ds-input"
 									value={schedExpr}
 									onChange={(e) => setSchedExpr(e.target.value)}
 									required
 								/>
 							</label>
 						) : (
-							<label className="fd-label">
+							<label className="ds-field">
 								Interval (seconds)
 								<input
 									type="number"
 									min={10}
 									max={86400}
-									className="fd-input"
+									className="ds-input"
 									value={schedSec}
 									onChange={(e) => setSchedSec(e.target.value)}
 									required
@@ -174,33 +161,33 @@ export function SchedulesTab({
 						)}
 					</div>
 					<div className="fd-form-row">
-						<label className="fd-label">
+						<label className="ds-field">
 							Target address
 							<input
 								type="text"
-								className="fd-input"
+								className="ds-input"
 								value={schedTarget}
 								onChange={(e) => setSchedTarget(e.target.value)}
 								required
 							/>
 						</label>
-						<label className="fd-label">
+						<label className="ds-field">
 							Prompt
 							<input
 								type="text"
-								className="fd-input"
+								className="ds-input"
 								value={schedPrompt}
 								onChange={(e) => setSchedPrompt(e.target.value)}
 							/>
 						</label>
 					</div>
 					<div className="fd-actions">
-						<button type="submit" className="fd-btn is-primary" disabled={busy}>
+						<button type="submit" className="ds-btn is-primary" disabled={busy}>
 							Save schedule
 						</button>
 						<button
 							type="button"
-							className="fd-btn"
+							className="ds-btn"
 							onClick={() => setShowNewSched(false)}
 						>
 							Cancel
@@ -209,9 +196,9 @@ export function SchedulesTab({
 				</form>
 			)}
 
-			<div className="fd-list">
+			<div className="ds-stack gap-2">
 				{schedules.length === 0 ? (
-					<div className="fd-card fd-muted">No schedules configured.</div>
+					<div className="fd-card ds-muted">No schedules configured.</div>
 				) : (
 					schedules.map((s) => (
 						<div key={s.id} className="fd-card" data-schedule-id={s.id}>
@@ -226,11 +213,9 @@ export function SchedulesTab({
 									</div>
 								</div>
 								<div className="fd-pills">
-									<span className={`fd-pill ${pillTone(s.status)}`}>
-										{s.status}
-									</span>
+									<span className={pillTone(s.status)}>{s.status}</span>
 									{s.lastStatus && (
-										<span className={`fd-pill ${pillTone(s.lastStatus)}`}>
+										<span className={pillTone(s.lastStatus)}>
 											last: {s.lastStatus}
 										</span>
 									)}
@@ -246,7 +231,7 @@ export function SchedulesTab({
 							<div className="fd-actions">
 								<button
 									type="button"
-									className="fd-btn"
+									className="ds-btn"
 									onClick={() =>
 										void actSchedule(
 											{
@@ -275,7 +260,7 @@ export function SchedulesTab({
 								</button>
 								<button
 									type="button"
-									className="fd-btn is-primary"
+									className="ds-btn is-primary"
 									onClick={() =>
 										void actSchedule(
 											{ action: "trigger", id: s.id },
@@ -290,14 +275,14 @@ export function SchedulesTab({
 								</button>
 								<button
 									type="button"
-									className="fd-btn"
+									className="ds-btn"
 									onClick={() => void toggleRuns(s.id)}
 								>
 									Runs
 								</button>
 								<button
 									type="button"
-									className="fd-btn is-danger"
+									className="ds-btn is-danger"
 									aria-label={`Delete ${s.name}`}
 									onClick={() =>
 										void actSchedule(
@@ -313,17 +298,15 @@ export function SchedulesTab({
 								</button>
 							</div>
 							{expandedSched === s.id && (
-								<div className="fd-list">
+								<div className="ds-stack gap-2">
 									{(runsBySched[s.id] ?? []).length === 0 ? (
-										<div className="fd-muted">No runs recorded yet.</div>
+										<div className="ds-muted">No runs recorded yet.</div>
 									) : (
 										(runsBySched[s.id] ?? []).map((r) => (
 											<div key={r.id} className="fd-task">
 												<div className="fd-card-head">
-													<span className={`fd-pill ${pillTone(r.status)}`}>
-														{r.status}
-													</span>
-													<span className="fd-muted">{ago(r.startedAt)}</span>
+													<span className={pillTone(r.status)}>{r.status}</span>
+													<span className="ds-muted">{ago(r.startedAt)}</span>
 												</div>
 												{r.detail && <div className="fd-sub">{r.detail}</div>}
 											</div>

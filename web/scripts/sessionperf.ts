@@ -11,13 +11,19 @@
  * same context), then a tap from the home screen with the app loaded.
  */
 import { writeFileSync } from "node:fs";
-import { chromium, devices, type Page, webkit } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import {
 	arg,
 	DAEMON_PORT,
+	failWithPerfDebug,
+	groupBy,
+	median,
+	openPerfContext,
 	PROXY_PORT,
+	printWaterfall,
 	startDaemon,
 	startProxy,
+	waitForSwActive,
 } from "./perf-harness.ts";
 
 const RTT = Number(arg("rtt", "150"));
@@ -104,39 +110,19 @@ async function measure(
 	profile: "desktop" | "phone",
 	id: string,
 ): Promise<Run[]> {
-	const browser = await (profile === "desktop" ? chromium : webkit).launch();
-	const context = await browser.newContext({
-		...(profile === "desktop"
-			? { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } }
-			: devices["iPhone 13 Mini"]),
+	const { browser, context } = await openPerfContext(profile, {
 		baseURL: `http://127.0.0.1:${PROXY_PORT}`,
-		serviceWorkers: "allow",
+		marksScript: MARKS,
 	});
-	await context.addInitScript(MARKS);
 	const out: Run[] = [];
 	for (const visit of ["cold", "warm"]) {
 		const page = await context.newPage();
 		await page.goto(`/#/a/${encodeURIComponent(id)}`);
-		await ready(page).catch(async (e) => {
-			await page.screenshot({
-				path: `${process.env.LISTPERF_DEBUG ?? "/tmp"}/session-${profile}.png`,
-			});
-			console.error(
-				await page.evaluate(() =>
-					JSON.stringify((window as unknown as { __marks: Marks }).__marks),
-				),
-			);
-			throw e;
-		});
+		await ready(page).catch((e) =>
+			failWithPerfDebug(page, "session", profile, e),
+		);
 		out.push({ profile, visit: `link-${visit}`, ...(await collect(page)) });
-		if (visit === "cold")
-			await page
-				.waitForFunction(
-					async () => Boolean((await navigator.serviceWorker?.ready)?.active),
-					undefined,
-					{ timeout: 20_000 },
-				)
-				.catch(() => {});
+		if (visit === "cold") await waitForSwActive(page);
 		await page.close();
 	}
 	// A tap from home, the app already running.
@@ -177,20 +163,11 @@ try {
 	proxy.close();
 	daemon.kill("SIGTERM");
 }
-const median = (xs: number[]) => {
-	const s = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
-	return s.length ? s[Math.floor(s.length / 2)]! : Number.NaN;
-};
 console.log(
 	`RTT ${RTT} ms, ${RUNS} runs, medians (ms; link: from navigation, tap: from the tap)`,
 );
 console.log("profile  visit        first  header  composer");
-const groups = new Map<string, Run[]>();
-for (const r of all)
-	groups.set(`${r.profile}|${r.visit}`, [
-		...(groups.get(`${r.profile}|${r.visit}`) ?? []),
-		r,
-	]);
+const groups = groupBy(all, (r) => `${r.profile}|${r.visit}`);
 for (const [k, rs] of groups) {
 	const [p, v] = k.split("|");
 	const m = (n: string) =>
@@ -201,13 +178,12 @@ for (const [k, rs] of groups) {
 }
 for (const [k, rs] of groups) {
 	const r = rs[rs.length - 1]!;
-	console.log(`\n${k}  first=${r.marks.first}`);
-	for (const q of r.requests
-		.filter((q) => q.start <= (r.marks.first ?? 0) + 50)
-		.slice(0, 45))
-		console.log(
-			`  ${String(q.start).padStart(5)} → ${String(q.end).padStart(5)}  ${q.name}`,
-		);
+	printWaterfall(
+		`${k}  first=${r.marks.first}`,
+		r.requests,
+		(q) => q.start <= (r.marks.first ?? 0) + 50,
+		45,
+	);
 }
 if (OUT) writeFileSync(OUT, JSON.stringify({ rtt: RTT, runs: all }, null, 1));
 process.exit(0);

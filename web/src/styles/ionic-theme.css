@@ -46,7 +46,6 @@
 		--ion-backdrop-opacity: 0.58;
 		--ion-color-primary-rgb: 47, 105, 212;
 		--ion-color-warning-rgb: 245, 158, 45;
-		--ion-color-warning-contrast: #140d02;
 		--ion-color-danger-rgb: 240, 93, 94;
 	}
 }
@@ -57,7 +56,5 @@
 	--ion-backdrop-opacity: 0.58;
 	--ion-color-primary-rgb: 47, 105, 212;
 	--ion-color-warning-rgb: 245, 158, 45;
-	--ion-color-warning-contrast: #140d02;
-	--ds-on-needs: #140d02;
 	--ion-color-danger-rgb: 240, 93, 94;
 }

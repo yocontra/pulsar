@@ -1,4 +1,4 @@
-import { request } from "../../api/client.ts";
+import { post } from "../../api/client.ts";
 import type { CatchUpItem } from "../../api/types.ts";
 import { queryClient } from "../../data/runtime.ts";
 import { back, navigate, type Route, route, stack } from "../../lib/router.ts";
@@ -32,10 +32,7 @@ export function openResult(item: CatchUpItem, replace = false) {
 
 let selected: CatchUpItem | undefined;
 export function saveRead(item: CatchUpItem) {
-	return request("/catch-up/read", {
-		method: "POST",
-		body: { id: item.id, at: item.at },
-	});
+	return post("/catch-up/read", { id: item.id, at: item.at });
 }
 if (typeof window !== "undefined")
 	window.addEventListener("pulsar:event-visible", (event) => {

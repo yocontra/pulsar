@@ -12,6 +12,7 @@ import type {
 import { nameKey } from "./agent-color.ts";
 import { heldFor, plural, stateLabel } from "./format.ts";
 import { signal } from "./signals.ts";
+import { readStorage, writeStorage } from "./storage.ts";
 
 /**
  * "Show idle and finished subagents" (Settings), per device: off by default, so the
@@ -20,21 +21,10 @@ import { signal } from "./signals.ts";
  */
 const SHOW_KEY = "pulsar.showFinishedSubagents";
 
-function readShow(): boolean {
-	try {
-		return localStorage.getItem(SHOW_KEY) === "1";
-	} catch {
-		return false;
-	}
-}
-
-export const showInactive = signal<boolean>(readShow());
+export const showInactive = signal<boolean>(readStorage(SHOW_KEY) === "1");
 
 export function setShowInactive(on: boolean) {
-	try {
-		if (on) localStorage.setItem(SHOW_KEY, "1");
-		else localStorage.removeItem(SHOW_KEY);
-	} catch {}
+	writeStorage(SHOW_KEY, on ? "1" : null);
 	showInactive.value = on;
 }
 
@@ -43,7 +33,8 @@ if (typeof addEventListener === "function")
 	addEventListener("storage", (e: Event) => {
 		// A StorageEvent (typed loosely: the tests' lib has no DOM).
 		const key = (e as Event & { key?: string | null }).key;
-		if (key === SHOW_KEY || key === null) showInactive.value = readShow();
+		if (key === SHOW_KEY || key === null)
+			showInactive.value = readStorage(SHOW_KEY) === "1";
 	});
 
 /** The rows to list: all, or only those currently running. */

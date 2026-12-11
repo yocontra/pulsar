@@ -45,7 +45,7 @@ export function ImageThumb({ image }: { image: Image }) {
 			<button
 				ref={ref}
 				type="button"
-				className="ds-thumb"
+				className="ds-thumb inline-block max-w-full p-0 border-0 rounded-[var(--ds-radius-md)] bg-transparent cursor-zoom-in ds-focus-ring"
 				aria-label="Open image"
 				data-src={src}
 				onClick={() => {
@@ -210,9 +210,9 @@ export function Lightbox({
 	return (
 		<Dialog.Root open onOpenChange={(o) => !o && onClose()}>
 			<Dialog.Portal>
-				<Dialog.Overlay className="ds-lightbox-overlay" />
+				<Dialog.Overlay className="ds-lightbox-overlay fixed inset-0 z-[1000] bg-[rgba(12,12,11,0.94)]" />
 				<Dialog.Content
-					className="ds-lightbox"
+					className="ds-lightbox fixed inset-0 z-[1001] grid place-items-center p-0 touch-none focus:outline-none"
 					aria-describedby={undefined}
 					onKeyDown={onKey}
 				>
@@ -220,7 +220,7 @@ export function Lightbox({
 						Image {at + 1} of {n}
 					</Dialog.Title>
 					<div
-						className={`ds-lightbox-stage${z.scale > 1 ? " is-zoomed" : ""}`}
+						className={`ds-lightbox-stage absolute inset-0 grid place-items-center pt-[max(56px,var(--sat))] pr-[max(16px,var(--sar))] pb-[max(64px,var(--sab))] pl-[max(16px,var(--sal))] overflow-hidden touch-none ${z.scale > 1 ? "is-zoomed cursor-grab" : "cursor-zoom-in"}`}
 						role="application"
 						aria-label={`Image ${at + 1} zoom and pan area`}
 						onPointerDown={down}
@@ -234,14 +234,15 @@ export function Lightbox({
 							src={images[at]}
 							alt={`Attachment ${at + 1} of ${n}, full size`}
 							draggable={false}
+							className="max-w-full max-h-full object-contain rounded-[var(--ds-radius-md)] shadow-[var(--ds-shadow-lg)] origin-center transition-transform duration-120 ease-out select-none [-webkit-user-drag:none]"
 							style={{
 								transform: `translate(${z.x}px, ${z.y}px) scale(${z.scale})`,
 							}}
 						/>
 					</div>
-					<div className="ds-lightbox-bar">
+					<div className="fixed left-1/2 bottom-[max(14px,var(--sab))] -translate-x-1/2 flex items-center gap-1 px-1.5 py-1 rounded-full bg-[rgba(28,27,26,0.72)] text-white [&_.ds-icon-btn]:size-11 [&_.ds-icon-btn]:text-white [&_.ds-icon-btn:disabled]:opacity-40">
 						{n > 1 && (
-							<span className="ds-lightbox-count">
+							<span className="ds-lightbox-count px-2 text-[length:var(--ds-text-footnote)] ds-num">
 								{at + 1} of {n}
 							</span>
 						)}
@@ -270,7 +271,7 @@ export function Lightbox({
 						<>
 							<button
 								type="button"
-								className="ds-icon-btn ds-lightbox-nav is-prev"
+								className="ds-icon-btn [@media(pointer:coarse)]:hidden fixed top-1/2 -translate-y-1/2 size-11 rounded-full bg-white/14 hover:bg-white/24 text-white left-[max(12px,var(--sal))]"
 								aria-label="Previous image"
 								title="Previous image"
 								onClick={() => go(-1)}
@@ -279,7 +280,7 @@ export function Lightbox({
 							</button>
 							<button
 								type="button"
-								className="ds-icon-btn ds-lightbox-nav is-next"
+								className="ds-icon-btn [@media(pointer:coarse)]:hidden fixed top-1/2 -translate-y-1/2 size-11 rounded-full bg-white/14 hover:bg-white/24 text-white right-[max(12px,var(--sar))]"
 								aria-label="Next image"
 								title="Next image"
 								onClick={() => go(1)}
@@ -289,7 +290,10 @@ export function Lightbox({
 						</>
 					)}
 					<Dialog.Close asChild>
-						<CloseX tone="media" className="ds-lightbox-close" />
+						<CloseX
+							tone="media"
+							className="!top-[max(12px,var(--sat))] !right-[max(12px,var(--sar))]"
+						/>
 					</Dialog.Close>
 				</Dialog.Content>
 			</Dialog.Portal>
@@ -326,13 +330,21 @@ export function DocumentCard({ doc }: { doc: Doc }) {
 	const name = doc.name || "Document.pdf";
 	return (
 		<Dialog.Root open={open} onOpenChange={setOpen}>
-			<Dialog.Trigger className="ds-doc" aria-label={`Open ${name}`}>
-				<span className="ds-doc-icon" aria-hidden="true">
+			<Dialog.Trigger
+				className="ds-doc inline-flex items-center gap-2.5 max-w-[min(100%,360px)] min-h-[52px] py-2 pr-3.5 pl-2 border-0 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface)] shadow-[inset_0_0_0_1px_var(--ds-border),var(--ds-shadow-xs)] text-[var(--ds-text)] font-inherit text-left cursor-pointer hover:bg-[var(--ds-surface-hover)] ds-focus-ring"
+				aria-label={`Open ${name}`}
+			>
+				<span
+					className="inline-flex items-center justify-center flex-none size-9 rounded-[var(--ds-radius-sm)] bg-[var(--ds-danger-soft)] text-[var(--ds-danger-text)] [&>svg]:size-[18px]"
+					aria-hidden="true"
+				>
 					<FileTextIcon />
 				</span>
-				<span className="ds-doc-text">
-					<span className="ds-doc-name">{name}</span>
-					<span className="ds-doc-facts">{docFacts(doc)}</span>
+				<span className="ds-stack">
+					<span className="ds-ellipsis font-medium">{name}</span>
+					<span className="text-[var(--ds-text-3)] text-[length:var(--ds-text-footnote)]">
+						{docFacts(doc)}
+					</span>
 				</span>
 			</Dialog.Trigger>
 			{open && <PdfViewer doc={doc} name={name} />}
@@ -357,11 +369,18 @@ function PdfViewer({ doc, name }: { doc: Doc; name: string }) {
 	const { src, error } = useApiBlob(doc.url, /^application\/pdf$/);
 	return (
 		<Dialog.Portal>
-			<Dialog.Overlay className="ds-lightbox-overlay" />
-			<Dialog.Content className="ds-pdf" aria-describedby={undefined}>
-				<header className="ds-pdf-bar">
-					<Dialog.Title className="ds-pdf-title">{name}</Dialog.Title>
-					<span className="ds-pdf-facts">{docFacts(doc)}</span>
+			<Dialog.Overlay className="ds-lightbox-overlay fixed inset-0 z-[1000] bg-[rgba(12,12,11,0.94)]" />
+			<Dialog.Content
+				className="ds-pdf fixed top-[max(16px,var(--sat))] right-[max(16px,var(--sar))] bottom-[max(16px,var(--sab))] left-[max(16px,var(--sal))] z-[1001] flex flex-col overflow-hidden rounded-[var(--ds-radius-lg)] bg-[var(--ds-surface)] shadow-[var(--ds-shadow-lg)] focus:outline-none max-[600px]:inset-0 max-[600px]:rounded-none max-[600px]:pt-[var(--sat)] max-[600px]:pr-[var(--sar)] max-[600px]:pb-[var(--sab)] max-[600px]:pl-[var(--sal)]"
+				aria-describedby={undefined}
+			>
+				<header className="flex items-center gap-1 min-h-[52px] py-1 pr-2 pl-4 border-b border-[var(--ds-border)] [&_.ds-icon-btn]:size-11 [&_.ds-icon-btn]:text-[var(--ds-text-2)]">
+					<Dialog.Title className="m-0 min-w-0 ds-ellipsis text-[length:var(--ds-text-body)] font-semibold max-[600px]:flex-1">
+						{name}
+					</Dialog.Title>
+					<span className="flex-1 ml-2 text-[var(--ds-text-3)] text-[length:var(--ds-text-footnote)] whitespace-nowrap max-[600px]:hidden">
+						{docFacts(doc)}
+					</span>
 					{src && (
 						<>
 							<a
@@ -386,17 +405,21 @@ function PdfViewer({ doc, name }: { doc: Doc; name: string }) {
 						</>
 					)}
 					<Dialog.Close asChild>
-						<CloseX className="ds-pdf-x" />
+						<CloseX className="!relative !top-auto !right-auto ml-1.5 mr-1" />
 					</Dialog.Close>
 				</header>
 				{error ? (
-					<p className="ds-pdf-msg">
+					<p className="m-auto text-[var(--ds-text-3)]">
 						This PDF can't be shown{PDF_WHY[error] ?? ""}.
 					</p>
 				) : src ? (
-					<iframe className="ds-pdf-frame" src={src} title={name} />
+					<iframe
+						className="flex-1 w-full border-0 bg-[var(--ds-surface-2)]"
+						src={src}
+						title={name}
+					/>
 				) : (
-					<p className="ds-pdf-msg">Loading…</p>
+					<p className="m-auto text-[var(--ds-text-3)]">Loading…</p>
 				)}
 			</Dialog.Content>
 		</Dialog.Portal>
@@ -420,7 +443,7 @@ export function EventMedia({ ev }: { ev: TranscriptEvent }) {
 				</div>
 			)}
 			{docs.length > 0 && (
-				<div className="ds-docs">
+				<div className="ds-docs flex flex-wrap gap-2">
 					{docs.map((d) => (
 						<DocumentCard key={d.id} doc={d} />
 					))}

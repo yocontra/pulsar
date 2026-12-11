@@ -98,7 +98,7 @@ export function PatchView({
 							return (
 								<button
 									type="button"
-									className="review-ln"
+									className="text-[var(--ds-diff-gutter)] font-[inherit] w-[4ch] flex-none self-start text-right cursor-pointer hover:underline focus-visible:underline"
 									aria-label={`Review ${side === "LEFT" ? "old" : "new"} line ${n}`}
 									title={excerpt ? "Review excerpt line" : "Review line"}
 									onClick={() => pick(row, side)}
@@ -167,7 +167,7 @@ export function FileDiff({
 		return <p className="cv-placeholder">Nothing to show.</p>;
 	return (
 		<div className="cv-loading" aria-busy="true">
-			<span className="cv-sr">Loading diff</span>
+			<span className="ds-sr">Loading diff</span>
 		</div>
 	);
 }

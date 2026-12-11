@@ -24,24 +24,17 @@ import type {
 	AgentRow,
 	AgentSort,
 	AttentionItem,
-	FacetKey,
 	TranscriptEvent,
 	TreeGroup,
-	TreeNode,
 	TreeSort,
 } from "../api/types.ts";
 import { selectApprovalItem } from "../lib/approval-item.ts";
 import { useNow } from "./clock.ts";
 import { keys } from "./keys.ts";
 import type { ApprovalSeen } from "./live.ts";
-import {
-	type ListData,
-	type TranscriptData,
-	transcriptPending,
-} from "./patch.ts";
+import { type TranscriptData, transcriptPending } from "./patch.ts";
 import {
 	agentsPageFn,
-	type Count,
 	defs,
 	fetchEarlierTranscript,
 	fetchMoreTree,
@@ -102,7 +95,7 @@ export function useLive<T>(
 	) as UseQueryResult<T>;
 }
 
-export type ConnectionState = "live" | "reconnecting" | "offline";
+type ConnectionState = "live" | "reconnecting" | "offline";
 
 /** For the chrome's indicator: the stream is live, reconnecting, or the network is gone. */
 export function useConnection(): ConnectionState {
@@ -122,7 +115,7 @@ export function useConnection(): ConnectionState {
 	);
 }
 
-export function connectionState(
+function connectionState(
 	stream: typeof live.state,
 	online: boolean,
 ): ConnectionState {
@@ -147,8 +140,6 @@ export function useLiveEvent<K extends Parameters<typeof live.on>[0]>(
 
 // ------------------------------------------------------------ reads
 
-export const useHello = () => useLive(defs.hello());
-
 /** The tree's top level for a grouping/filter/sort, plus paging. */
 export function useTree(p: {
 	group: TreeGroup;
@@ -157,21 +148,6 @@ export function useTree(p: {
 }) {
 	const def = defs.tree(queryClient, p.group, p.filter, p.sort);
 	const q = useLive(def, { keepPrevious: true });
-	const fetchMore = useCallback(
-		() => fetchMoreTree(queryClient, def.queryKey),
-		[hashKey(def.queryKey)],
-	);
-	return { ...q, fetchMore };
-}
-
-/** One branch's children; mount it only while the branch is expanded. */
-export function useTreeChildren(
-	nodeId: string,
-	p: { filter: string; sort: TreeSort },
-	enabled = true,
-) {
-	const def = defs.children(queryClient, nodeId, p.filter, p.sort);
-	const q = useLive<ListData<TreeNode>>(def, { enabled, keepPrevious: true });
 	const fetchMore = useCallback(
 		() => fetchMoreTree(queryClient, def.queryKey),
 		[hashKey(def.queryKey)],
@@ -219,13 +195,6 @@ export function useAgents(p: {
 	};
 }
 
-/** Live match count, machines and wake totals for a selector (the builder). */
-export const useAgentCount = (selector: string | null) =>
-	useLive<Count>(defs.count(selector ?? ""), {
-		enabled: selector !== null,
-		keepPrevious: true,
-	});
-
 /** One agent's row (the session header); patched from every list that shows it. */
 export const useAgent = (id: string | null) =>
 	useLive<AgentRow>(defs.agent(id ?? ""), {
@@ -233,30 +202,16 @@ export const useAgent = (id: string | null) =>
 	});
 
 /** Who waits on the operator: approvals first, newest first. */
-export const useAttention = () => useLive(defs.attention());
+const useAttention = () => useLive(defs.attention());
 
 /** The needs-you items and their count (the badge). */
-export function useNeedsYou(): { items: AttentionItem[]; count: number } {
+function useNeedsYou(): { items: AttentionItem[]; count: number } {
 	const { data } = useAttention();
 	return useMemo(
 		() => ({ items: data?.items ?? [], count: data?.items.length ?? 0 }),
 		[data],
 	);
 }
-
-export const useRecent = () => useLive(defs.recent());
-
-export const useFacets = (p: {
-	selector: string;
-	facet: FacetKey;
-	q?: string;
-	top?: number;
-	enabled?: boolean;
-}) =>
-	useLive(defs.facets(p.selector, p.facet, p.q ?? "", p.top ?? 20), {
-		enabled: p.enabled ?? true,
-		keepPrevious: true,
-	});
 
 export const useSearch = (q: string) =>
 	useLive(defs.search(q), { enabled: q.trim() !== "", keepPrevious: true });
@@ -266,7 +221,7 @@ export const useReceipts = (messageId: string | null) =>
 	useLive(defs.receipts(messageId ?? ""), { enabled: messageId !== null });
 
 /** Approvals as `approval` events showed them (with when each arrived). */
-export function useApprovals(): ApprovalSeen[] {
+function useApprovals(): ApprovalSeen[] {
 	const { data } = useQuery(
 		{
 			queryKey: keys.approvals(),
@@ -279,9 +234,6 @@ export function useApprovals(): ApprovalSeen[] {
 	);
 	return data;
 }
-
-export const useApproval = (requestId: string | null) =>
-	useLive(defs.approval(requestId ?? ""), { enabled: requestId !== null });
 
 /**
  * The approval card for an agent: its pending prompt, or for a minute after
@@ -297,7 +249,7 @@ export function useApprovalItem(
 	return approvalItemFrom(agentId, items, seen, now, knownAgent);
 }
 
-export function approvalItemFrom(
+function approvalItemFrom(
 	agentId: string,
 	attention: AttentionItem[],
 	seen: ApprovalSeen[],
@@ -370,11 +322,5 @@ export const useSubagent = (id: string | null) =>
 
 export const useSessions = () => useLive(defs.sessions());
 export const usePasskeys = () => useLive(defs.passkeys());
-export const usePushKey = () => useLive(defs.pushKey());
 
 export { useNow };
-
-/** Refetch every mounted read now (pull to refresh); resolves when done. */
-export function refetchAll(): Promise<void> {
-	return queryClient.invalidateQueries({ refetchType: "active" });
-}

@@ -133,12 +133,18 @@ export function IssueCard({
 		return (
 			<div className={`i-card${mobile ? " mobile" : ""}`}>
 				{q.isLoading ? (
-					<p className="i-empty" role="status">
-						<LoaderCircleIcon aria-hidden="true" className="i-spin" />
+					<p
+						className="flex items-center gap-2 m-0 text-[var(--ds-text-3)]"
+						role="status"
+					>
+						<LoaderCircleIcon
+							aria-hidden="true"
+							className="ds-spin-anim size-3.5"
+						/>
 						Loading issue #{number}…
 					</p>
 				) : (
-					<p className="i-empty">
+					<p className="flex items-center gap-2 m-0 text-[var(--ds-text-3)]">
 						{d
 							? reasonText(d, agent.machine)
 							: `Couldn't load issue #${number}.`}
@@ -153,13 +159,14 @@ export function IssueCard({
 	const issueRef = i.key ?? `#${i.number}`;
 	return (
 		<div className={`i-card${mobile ? " mobile" : ""}`}>
-			<div className="i-head">
+			<div className="flex gap-2.5">
 				<Icon aria-hidden="true" className={`i-ico ${key}`} />
 				<div className="i-title">
 					<ExtLink href={i.url}>
-						<span className="i-num">{issueRef}</span> {i.title}
+						<span className="text-[var(--ds-text-3)]">{issueRef}</span>{" "}
+						{i.title}
 					</ExtLink>
-					<span className="i-sub">
+					<span className="text-[var(--ds-text-3)] text-[12px]">
 						<span className={`i-state ${key}`}>{stateText(i)}</span>
 						<span> · {providerLabel}</span>
 						{i.author && <> · Opened by {i.author}</>}
@@ -168,7 +175,10 @@ export function IssueCard({
 				</div>
 			</div>
 			{i.labels.length > 0 && (
-				<ul className="i-labels" aria-label="Labels">
+				<ul
+					className="flex flex-wrap gap-1 m-0 p-0 list-none"
+					aria-label="Labels"
+				>
 					{i.labels.map((l) => (
 						<li
 							key={l.name}

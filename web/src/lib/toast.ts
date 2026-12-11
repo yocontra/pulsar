@@ -12,15 +12,15 @@ import type { ReactNode } from "react";
 import type { toast as SonnerToast } from "sonner";
 import { signal } from "./signals.ts";
 
-export type ToastTone = "info" | "success" | "warning" | "error";
+type ToastTone = "info" | "success" | "warning" | "error";
 
-export interface ToastAction {
+interface ToastAction {
 	/** Short, sentence case: "Undo", "Open agent", "Retry". */
 	label: string;
 	onClick: () => void;
 }
 
-export interface ToastOptions {
+interface ToastOptions {
 	/** A second line under the message. */
 	description?: string;
 	tone?: ToastTone;
@@ -84,18 +84,6 @@ export async function toast(
 		default:
 			return t(message, o);
 	}
-}
-
-/** A toast with an Undo button: `undoToast("Archived", () => restore())`. */
-export function undoToast(
-	message: string,
-	onUndo: () => void,
-	opts: Omit<ToastOptions, "action"> = {},
-): Promise<ToastId> {
-	return toast(message, {
-		...opts,
-		action: { label: "Undo", onClick: onUndo },
-	});
 }
 
 /** Closes one toast, or all of them. */

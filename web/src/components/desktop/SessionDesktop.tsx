@@ -38,6 +38,7 @@ import {
 } from "../../lib/splits.ts";
 import { can, findAgent } from "../../lib/store.ts";
 import { orderSubagents, subagentsLabel } from "../../lib/subagents.ts";
+import { useMenuDismiss } from "../../lib/use-dismiss.ts";
 import { messageAt } from "../../session/message-action.ts";
 import SessionView from "../../session/SessionView.tsx";
 import { SubagentView } from "../../session/SubagentView.tsx";
@@ -271,19 +272,7 @@ function DesktopConversation({
 		el.addEventListener("contextmenu", onCtx);
 		return () => el.removeEventListener("contextmenu", onCtx);
 	}, []);
-	useEffect(() => {
-		if (!menu) return;
-		const close = () => setMenu(null);
-		const key = (e: KeyboardEvent) => e.key === "Escape" && close();
-		addEventListener("click", close);
-		addEventListener("blur", close);
-		addEventListener("keydown", key);
-		return () => {
-			removeEventListener("click", close);
-			removeEventListener("blur", close);
-			removeEventListener("keydown", key);
-		};
-	}, [menu]);
+	useMenuDismiss(Boolean(menu), () => setMenu(null));
 	return (
 		<div className="d-session" ref={setRootRef}>
 			{children(messageActions)}

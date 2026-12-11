@@ -313,51 +313,27 @@ function SettingsPageImpl() {
 				);
 			})}
 
-			<GroupedList title="Voice">
-				<Suspense
-					fallback={
-						<ValueRow
-							title={
-								<span className="p-li-muted">Loading voice settings…</span>
-							}
-						/>
-					}
-				>
-					<div className="p-3">
-						<VoiceSettingsPhone />
-					</div>
-				</Suspense>
-			</GroupedList>
-
-			<GroupedList title="Agent Control">
-				<Suspense
-					fallback={
-						<ValueRow
-							title={
-								<span className="p-li-muted">Loading control settings…</span>
-							}
-						/>
-					}
-				>
-					<div className="p-3">
-						<ControlSettings mobile />
-					</div>
-				</Suspense>
-			</GroupedList>
-
-			<GroupedList title="Integrations & AI">
-				<Suspense
-					fallback={
-						<ValueRow
-							title={<span className="p-li-muted">Loading integrations…</span>}
-						/>
-					}
-				>
-					<div className="p-3">
-						<IntegrationsSection mobile />
-					</div>
-				</Suspense>
-			</GroupedList>
+			{(
+				[
+					["Voice", "Loading voice settings…", VoiceSettingsPhone],
+					["Agent Control", "Loading control settings…", ControlSettings],
+					["Integrations & AI", "Loading integrations…", IntegrationsSection],
+				] as const
+			).map(([title, fallback, Comp]) => (
+				<GroupedList key={title} title={title}>
+					<Suspense
+						fallback={
+							<ValueRow
+								title={<span className="p-li-muted">{fallback}</span>}
+							/>
+						}
+					>
+						<div className="p-3">
+							<Comp mobile />
+						</div>
+					</Suspense>
+				</GroupedList>
+			))}
 
 			{h && (
 				<GroupedList title="About">

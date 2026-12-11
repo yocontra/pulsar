@@ -1023,12 +1023,16 @@ export function SubagentCard({
 				{running && <span className="sr-only">, running</span>}
 				<ChevronRightIcon className="ds-tool-chev" aria-hidden="true" />
 			</Collapsible.Trigger>
-			<Collapsible.Content className="ds-task-body">
+			<Collapsible.Content className="pt-1 pr-2.5 pb-3 pl-[21px]">
 				{link}
-				<div className="ds-task-thread">{children}</div>
+				<div className="flex flex-col gap-[var(--ds-space-2)] pl-3.5 border-l-[1.5px] border-[var(--ds-border)] text-[length:var(--ds-text-body)] [&_.ds-parts>.ds-tool+.ds-tool]:mt-0">
+					{children}
+				</div>
 				{result && !background && (
-					<div className="ds-task-result">
-						<span className="ds-task-result-label">Result</span>
+					<div className="ds-task-result mt-2.5 px-3 py-2.5 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface)] shadow-[inset_0_0_0_1px_var(--ds-border)] text-[length:var(--ds-text-body)]">
+						<span className="block mb-0.5 text-[var(--ds-text-3)] text-[length:var(--ds-text-caption)] font-medium uppercase tracking-[0.04em]">
+							Result
+						</span>
 						<MessageResponse>{result}</MessageResponse>
 					</div>
 				)}
@@ -1106,21 +1110,23 @@ function UserBody({ ev }: { ev: TranscriptEvent }) {
 	if (ev.subtype === "command") {
 		const [cmd, ...rest] = text.split(" ");
 		return (
-			<p className="ds-slash">
-				<code className="ds-slash-cmd">{cmd}</code>
-				{rest.length > 0 && (
-					<span className="ds-slash-args"> {rest.join(" ")}</span>
-				)}
+			<p className="ds-slash !m-0">
+				<code className="font-mono font-semibold">{cmd}</code>
+				{rest.length > 0 && <span> {rest.join(" ")}</span>}
 			</p>
 		);
 	}
 	if (ev.subtype === "shell")
 		return (
-			<p className="ds-user-shell">
+			<p className="ds-user-shell flex gap-2 !m-0 font-mono text-[length:var(--ds-text-code)]">
 				<span className="ds-term-prompt" aria-hidden="true">
 					$
 				</span>
-				<InlineCode code={text} lang="bash" className="ds-user-shell-cmd" />
+				<InlineCode
+					code={text}
+					lang="bash"
+					className="ds-user-shell-cmd whitespace-pre-wrap [overflow-wrap:anywhere]"
+				/>
 			</p>
 		);
 	return <TextWithFiles text={text} event={ev} />;
@@ -1207,7 +1213,7 @@ export function SystemRow({ ev }: { ev: TranscriptEvent }) {
 			return (
 				<div
 					data-ev-id={ev.id}
-					className="ev system ds-system ds-notice"
+					className="ev system ds-system ds-notice flex items-center gap-2 [&>svg]:flex-none [&>svg]:size-3.5 [&>svg]:text-[var(--ds-text-3)]"
 					role="status"
 				>
 					<BellIcon aria-hidden="true" />
@@ -1218,7 +1224,7 @@ export function SystemRow({ ev }: { ev: TranscriptEvent }) {
 		case "command":
 		case "shell":
 			return (
-				<div data-ev-id={ev.id} className="ev system ds-system-out">
+				<div data-ev-id={ev.id} className="ev system ds-system-out min-w-0">
 					<CodeBlock
 						code={ev.text}
 						tone="terminal"

@@ -343,14 +343,17 @@ const Palette = observer(function Palette({
 			hideTitle
 			onClose={onClose}
 			placement="top"
-			className="d-palette"
+			className="w-[min(640px,calc(100vw-48px-var(--sal,0px)-var(--sar,0px)))]"
 			initialFocus={(e) => {
 				e.preventDefault();
 				input.current?.focus();
 			}}
 		>
 			<div className="d-pal-input">
-				<SearchIcon className="d-pal-lead" aria-hidden="true" />
+				<SearchIcon
+					className="size-[18px] text-[var(--d-fg-3)] flex-none"
+					aria-hidden="true"
+				/>
 				<input
 					ref={input}
 					value={q}
@@ -374,9 +377,9 @@ const Palette = observer(function Palette({
 					onKeyDown={onKey}
 				/>
 			</div>
-			<div className="d-pal-body">
+			<div className="flex-1 min-h-0 overflow-y-auto px-2 pt-1.5 pb-2">
 				<div
-					className="d-pal-list palette-list"
+					className="list-none m-0 p-0 palette-list"
 					ref={list}
 					id={listId}
 					role="listbox"
@@ -387,7 +390,11 @@ const Palette = observer(function Palette({
 						lastGroup = it.group;
 						return (
 							<div key={it.key} role="presentation">
-								{head && <div className="d-pal-group">{it.group}</div>}
+								{head && (
+									<div className="d-pal-group px-2.5 pt-2.5 pb-1.5 text-[var(--d-fg-3)] text-[12px] font-semibold">
+										{it.group}
+									</div>
+								)}
 								<button
 									type="button"
 									role="option"
@@ -400,22 +407,38 @@ const Palette = observer(function Palette({
 									onMouseMove={() => i !== sel && setSelected(it.key)}
 								>
 									{it.icon}
-									<span className="d-pal-text">
-										<span className="d-pal-label">{it.label}</span>
-										{it.sub && <span className="d-pal-sub">{it.sub}</span>}
+									<span className="flex items-baseline gap-2.5 min-w-0 flex-1">
+										<span className="font-medium ds-ellipsis flex-none max-w-[60%]">
+											{it.label}
+										</span>
+										{it.sub && (
+											<span className="text-[var(--d-fg-3)] text-[13px] ds-ellipsis">
+												{it.sub}
+											</span>
+										)}
 									</span>
-									{it.trail && <span className="d-pal-trail">{it.trail}</span>}
+									{it.trail && (
+										<span className="flex-none flex items-center gap-1">
+											{it.trail}
+										</span>
+									)}
 								</button>
 							</div>
 						);
 					})}
 				</div>
 				{loading ? (
-					<div className="d-pal-empty" role="status">
+					<div
+						className="px-4 py-7 text-[var(--d-fg-2)] text-center text-[13px]"
+						role="status"
+					>
 						Searching…
 					</div>
 				) : failed || partial.length ? (
-					<div className="d-pal-empty" role="status">
+					<div
+						className="px-4 py-7 text-[var(--d-fg-2)] text-center text-[13px]"
+						role="status"
+					>
 						{failed
 							? "Some results could not load."
 							: `Could not search ${partial.join(", ")}.`}{" "}
@@ -432,7 +455,10 @@ const Palette = observer(function Palette({
 						</button>
 					</div>
 				) : q.trim() && items.length === 0 && !archive ? (
-					<div className="d-pal-empty" role="status">
+					<div
+						className="px-4 py-7 text-[var(--d-fg-2)] text-center text-[13px]"
+						role="status"
+					>
 						No matches for “{q}”.
 					</div>
 				) : null}
@@ -500,7 +526,7 @@ const Palette = observer(function Palette({
 				<span>
 					<Kbd keys={["enter"]} /> Open
 				</span>
-				<span className="d-pal-foot-end">
+				<span className="ml-auto">
 					<Kbd keys={["esc"]} /> Close
 				</span>
 			</footer>

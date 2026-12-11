@@ -1,9 +1,8 @@
 import { CloudIcon } from "lucide-react";
 import { lazy } from "../../lib/lazy.tsx";
 import {
-	type PageProps,
 	registerCommand,
-	registerPage,
+	registerDualPage,
 	registerSlot,
 	type SlotProps,
 } from "../../lib/registry.tsx";
@@ -11,16 +10,40 @@ import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 
-const Desktop = lazy<PageProps>(() => import("./Desktop.tsx"));
-const Phone = lazy<PageProps>(() => import("./Phone.tsx"));
 const PhoneButton = lazy<{ open: () => void }>(
-	() => import("./PhoneButton.tsx"),
+	() =>
+		import("../../mobile/ionic.ts").then(({ IonButton }) => ({
+			default: ({ open }: { open: () => void }) => (
+				<IonButton aria-label="Hosted agents" onClick={open}>
+					<CloudIcon />
+				</IonButton>
+			),
+		})),
 	() => <></>,
 );
 const offered = () => can("hosted");
 const open = () => navigate({ view: "page", name: "hosted" });
 
-registerPage({ name: "hosted", desktop: Desktop, phone: Phone });
+registerDualPage(
+	"hosted",
+	() => import("./HostedView.tsx").then((m) => ({ default: m.HostedDesktop })),
+	() =>
+		Promise.all([
+			import("../../mobile/ui/PageShell.tsx"),
+			import("./HostedView.tsx"),
+		]).then(([{ PageShell }, { HostedView }]) => ({
+			default: () => (
+				<PageShell
+					title="Hosted agents"
+					route={{ view: "page", name: "hosted" }}
+					large={false}
+					testId="hosted"
+				>
+					<HostedView />
+				</PageShell>
+			),
+		})),
+);
 registerCommand({
 	id: "hosted.open",
 	label: "Hosted agents",

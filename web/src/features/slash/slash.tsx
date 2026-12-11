@@ -27,6 +27,10 @@ import type {
 	CommandCatalog,
 	CommandEntry,
 } from "../../api/types.ts";
+import {
+	ComposerListbox,
+	useComposerAutocomplete,
+} from "../../lib/composer-autocomplete.tsx";
 import { setInputValue } from "../../lib/composer-draft.ts";
 import { useComposerAction } from "../../lib/composer-menu.tsx";
 import type { ComposerSlotProps } from "../../lib/registry.tsx";
@@ -39,6 +43,7 @@ import {
 	rankCommands,
 	slashToken,
 } from "../../lib/slash.ts";
+import { usePopoverDismiss } from "../../lib/use-dismiss.ts";
 import {
 	catalogFor,
 	chooseMode,
@@ -109,14 +114,13 @@ const MENU_ID = "composer-slash";
 
 function SlashMenuImpl(p: ComposerSlotProps) {
 	const agent = composerCommandAgent(p.target, p.viaParent);
-	const [open, setOpen] = useState<{ q: string; end: number } | null>(null);
 	const [text, setText] = useState("");
-	const [active, setActive] = useState(0);
-	const { cat, error } = useCatalog(
-		agent,
-		open !== null || text.startsWith("/"),
-	);
-	const query = open?.q;
+	const { cat, error } = useCatalog(agent, text.startsWith("/"));
+	const query =
+		p.textarea.current &&
+		p.textarea.current.selectionStart === p.textarea.current.selectionEnd
+			? slashToken(text, p.textarea.current.selectionStart)?.q
+			: undefined;
 	const items = useMemo(
 		() =>
 			cat && query !== undefined
@@ -124,33 +128,27 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 				: [],
 		[cat, query],
 	);
-	const state = useRef({ open, items, active });
-	state.current = { open, items, active };
-	const list = useRef<HTMLDivElement>(null);
-	const pickRef = useRef<((c: CommandEntry) => void) | null>(null);
 
-	useEffect(() => {
-		const ta = p.textarea.current;
-		if (!ta || !agent) return;
-		let dismissed: string | null = null;
-		const check = () => {
-			setText(ta.value);
-			const t =
-				ta.selectionStart === ta.selectionEnd
-					? slashToken(ta.value, ta.selectionStart)
-					: null;
-			if (t?.q !== dismissed) dismissed = null;
-			setOpen((o) =>
-				t && t.q !== dismissed
-					? o && o.q === t.q && o.end === t.end
-						? o
-						: t
-					: null,
-			);
-		};
-		const pick = (c: CommandEntry) => {
-			const o = state.current.open;
-			if (!o || needsTerminal(c)) return;
+	const { open, active, setActive, listRef, pick } = useComposerAutocomplete<
+		{ q: string; end: number },
+		CommandEntry
+	>({
+		textarea: p.textarea,
+		enabled: Boolean(agent),
+		menuId: MENU_ID,
+		detect: (ta) =>
+			ta.selectionStart === ta.selectionEnd
+				? slashToken(ta.value, ta.selectionStart)
+				: null,
+		tokenChanged: (t, dismissed) => t?.q !== dismissed,
+		tokenEqual: (a, b) => a.q === b.q && a.end === b.end,
+		dismissKey: (t) => t.q,
+		items,
+		allowShiftEnter: false,
+		runCheckOnMount: true,
+		onTextChange: setText,
+		onPick: (c, o, ta) => {
+			if (needsTerminal(c)) return { keepOpen: true };
 			setInputValue(
 				ta,
 				insertText(c),
@@ -158,80 +156,14 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 				o.end + (ta.value[o.end] === " " ? 1 : 0),
 				{ focus: true },
 			);
-			setOpen(null);
-			dismissed = c.name;
-		};
-		pickRef.current = pick;
-		const key = (e: KeyboardEvent) => {
-			const { open, items, active } = state.current;
-			if (!open || e.isComposing) return;
-			const n = items.length;
-			const stop = () => {
-				e.preventDefault();
-				e.stopPropagation();
-			};
-			if (e.key === "ArrowDown" && n) {
-				stop();
-				setActive((active + 1) % n);
-			} else if (e.key === "ArrowUp" && n) {
-				stop();
-				setActive((active - 1 + n) % n);
-			} else if (
-				(e.key === "Enter" || e.key === "Tab") &&
-				n &&
-				!e.metaKey &&
-				!e.ctrlKey &&
-				!e.shiftKey
-			) {
-				const c = items[active]!;
-				stop();
-				pick(c);
-			} else if (e.key === "Escape") {
-				stop();
-				dismissed = open.q;
-				setOpen(null);
-			}
-		};
-		const close = () => setOpen(null);
-		ta.addEventListener("input", check);
-		ta.addEventListener("click", check);
-		ta.addEventListener("keyup", check);
-		ta.addEventListener("blur", close);
-		ta.addEventListener("keydown", key, true);
-		check();
-		return () => {
-			pickRef.current = null;
-			ta.removeEventListener("input", check);
-			ta.removeEventListener("click", check);
-			ta.removeEventListener("keyup", check);
-			ta.removeEventListener("blur", close);
-			ta.removeEventListener("keydown", key, true);
-		};
-	}, [p.textarea, agent?.id]);
+			return { dismiss: c.name };
+		},
+		deps: [agent?.id],
+	});
 
-	useEffect(() => setActive(0), [open?.q]);
-
-	useEffect(() => {
-		const ta = p.textarea.current;
-		if (!ta) return;
-		if (open) {
-			ta.setAttribute("aria-controls", MENU_ID);
-			ta.setAttribute("aria-expanded", "true");
-			if (items[active])
-				ta.setAttribute("aria-activedescendant", `${MENU_ID}-${active}`);
-		} else if (ta.getAttribute("aria-controls") === MENU_ID) {
-			ta.removeAttribute("aria-controls");
-			ta.removeAttribute("aria-activedescendant");
-			ta.removeAttribute("aria-expanded");
-		}
-		list.current
-			?.querySelector<HTMLElement>(`#${MENU_ID}-${active}`)
-			?.scrollIntoView({ block: "nearest" });
-	}, [open, active, items.length, p.textarea]);
+	useEffect(() => setActive(0), [open?.q, setActive]);
 
 	if (!agent) return null;
-	const root = p.textarea.current?.closest<HTMLElement>(".composer");
-	const portal = (el: ReactNode) => (root ? createPortal(el, root) : el);
 
 	if (!open) {
 		// Under a command line: where it goes, and the way out.
@@ -291,15 +223,14 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 		);
 	}
 
-	const pick = (c: CommandEntry) => pickRef.current?.(c);
-	return portal(
-		<div
+	return (
+		<ComposerListbox
+			textarea={p.textarea}
 			className="slash-menu"
-			id={MENU_ID}
-			role="listbox"
-			aria-label="Commands"
-			ref={list}
-			data-testid="slash-menu"
+			menuId={MENU_ID}
+			ariaLabel="Commands"
+			testId="slash-menu"
+			listRef={listRef}
 		>
 			{cat && !cat.runnable && (
 				<p className="slash-empty slash-warn">
@@ -330,9 +261,13 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 						}}
 						onMouseEnter={() => setActive(i)}
 					>
-						<span className="slash-name">/{c.name}</span>
-						{c.args && <span className="slash-args">{c.args}</span>}
-						<span className="slash-desc">
+						<span className="flex-none font-mono font-medium">/{c.name}</span>
+						{c.args && (
+							<span className="flex-none text-[var(--ds-text-3)] font-mono">
+								{c.args}
+							</span>
+						)}
+						<span className="flex-1 text-[var(--ds-text-3)] ds-ellipsis">
 							{needsTerminal(c)
 								? c.terminalOnly
 									? "Run this command in the agent’s terminal"
@@ -343,7 +278,7 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 					</div>
 				))
 			)}
-		</div>,
+		</ComposerListbox>
 	);
 }
 export const SlashMenu = observer(SlashMenuImpl);
@@ -477,21 +412,7 @@ function ModeChipImpl(p: ComposerSlotProps) {
 	const [busy, setBusy] = useState(false);
 	const box = useRef<HTMLDivElement>(null);
 	const pop = useRef<HTMLDivElement>(null);
-	useEffect(() => {
-		if (!menu) return;
-		const away = (e: MouseEvent) => {
-			const t = e.target as Node;
-			if (!box.current?.contains(t) && !pop.current?.contains(t))
-				setMenu(false);
-		};
-		const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
-		document.addEventListener("mousedown", away);
-		document.addEventListener("keydown", esc);
-		return () => {
-			document.removeEventListener("mousedown", away);
-			document.removeEventListener("keydown", esc);
-		};
-	}, [menu]);
+	usePopoverDismiss(menu, [box, pop], () => setMenu(false));
 	if (!agent || !m || (!m.modes.length && !m.current && !m.canYolo && !m.yolo))
 		return null;
 	const yolo = Boolean(m.yolo ?? agent.yolo);
@@ -529,13 +450,13 @@ function ModeChipImpl(p: ComposerSlotProps) {
 			<ChevronDownIcon aria-hidden="true" />
 		</button>
 	);
-	if (p.compact) return <div className="mode-row">{chip}</div>;
+	if (p.compact) return <div className="flex px-0.5 pb-1.5">{chip}</div>;
 	// Docked above the whole composer, like the `/` menu: the toolbar and
 	// the dock clip what overflows them.
 	const root = p.textarea.current?.closest<HTMLElement>(".composer");
 	const docked = (el: ReactNode) => (root ? createPortal(el, root) : el);
 	return (
-		<div className="mode-box" ref={box}>
+		<div className="relative" ref={box}>
 			{chip}
 			{menu &&
 				docked(

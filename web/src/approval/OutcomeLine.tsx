@@ -35,7 +35,7 @@ export function OutcomeLine({
 	return (
 		<>
 			<p
-				className={`prompt-outcome${no ? " no" : ""}`}
+				className={`prompt-outcome flex items-center gap-2 mt-1 mb-2 px-3 py-2 rounded-[var(--ds-radius-md)] text-[length:var(--ds-text-secondary)] font-medium [&_svg]:flex-none [&_svg]:size-4 ${no ? "no bg-[var(--ds-surface-2)] text-[var(--ds-text-2)]" : "bg-[var(--ds-success-soft)] text-[var(--ds-success-text)]"}`}
 				role="status"
 				id="approval"
 			>
@@ -91,10 +91,10 @@ export const NextRequest = observer(function NextRequest({
 		}
 	}
 	return (
-		<div className="prompt-next">
+		<div className="flex flex-wrap items-center gap-2 text-[var(--ds-text-2)]">
 			<button
 				type="button"
-				className="d-btn sm"
+				className="d-btn sm [[data-platform=phone]_&]:min-h-[44px]"
 				disabled={busy}
 				onClick={() => void next()}
 			>

@@ -6,14 +6,10 @@
  * plain text; links open only when they are https (ExtLink).
  */
 import {
-	CheckIcon,
-	CircleIcon,
 	ExternalLinkIcon,
 	GitPullRequestIcon,
 	LoaderCircleIcon,
-	LoaderIcon,
 	MessageSquarePlusIcon,
-	XIcon,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -30,9 +26,22 @@ import { ExtLink } from "../../components/ExtLink.tsx";
 import { ago } from "../../lib/format.ts";
 import { DiffBody, type DiffRow, type DiffSide } from "../../session/Diff.tsx";
 import { langForPath, useTokens } from "../../session/highlight.tsx";
-import { checksSummary, PR_STATE } from "../git/PrCard.tsx";
+import {
+	CheckList,
+	checksSummary,
+	PR_STATE,
+	PR_STATE_TONE,
+} from "../git/PrCard.tsx";
 import { threadIndex, useReviewFile, write } from "./data.ts";
 import { useReviewNote, useReviewProgress } from "./progress.ts";
+
+export type ReviewTab = "summary" | "files" | "checks";
+export const REVIEW_TABS: ReviewTab[] = ["summary", "files", "checks"];
+export const REVIEW_TAB_LABEL: Record<ReviewTab, string> = {
+	summary: "Summary",
+	files: "Files",
+	checks: "Checks",
+};
 
 const REVIEW: Record<NonNullable<GitPrReview["review"]>, string> = {
 	approved: "Approved",
@@ -50,6 +59,48 @@ const when = (at: string | null) => {
 	const t = at ? Date.parse(at) : Number.NaN;
 	return Number.isNaN(t) ? "" : ago(t);
 };
+
+const btnCls = (
+	mobile: boolean,
+	variant: "primary" | "secondary" | "sm" = "secondary",
+) =>
+	mobile
+		? variant === "primary"
+			? "m-btn"
+			: variant === "sm"
+				? "m-btn gray sm"
+				: "m-btn gray"
+		: variant === "primary"
+			? "d-btn primary"
+			: variant === "sm"
+				? "d-btn sm"
+				: "d-btn";
+
+function StaleBanner({
+	text,
+	action,
+	disabled,
+	onUse,
+}: {
+	text: string;
+	action: string;
+	disabled: boolean;
+	onUse: () => void;
+}) {
+	return (
+		<div className="prv-note ds-warn" role="alert">
+			{text}
+			<button
+				type="button"
+				className="d-btn sm"
+				disabled={disabled}
+				onClick={onUse}
+			>
+				{action}
+			</button>
+		</div>
+	);
+}
 
 /** A button whose progress replaces it in place while its write runs. */
 export function Busy({
@@ -89,7 +140,9 @@ export function PrHead({ r }: { r: GitPrReview }) {
 					</ExtLink>
 				</h2>
 				<p className="prv-sub">
-					<span className={`g-pr-state ${pr.state}`}>{PR_STATE[pr.state]}</span>
+					<span className={`ds-pill font-semibold ${PR_STATE_TONE[pr.state]}`}>
+						{PR_STATE[pr.state]}
+					</span>
 					{r.author && <span>{r.author}</span>}
 					<span className="prv-ref">
 						{pr.head} → {pr.base}
@@ -127,7 +180,7 @@ export function noPrText(r: GitPrReview | undefined, error: unknown): string {
 export function ThreadsTruncated({ r }: { r: GitPrReview }) {
 	if (!r.threadsTruncated) return null;
 	return (
-		<p className="prv-note warn" role="note">
+		<p className="prv-note ds-warn" role="note">
 			Not every review thread or comment is shown here.{" "}
 			<ExtLink href={r.pr?.url || null}>See them all on GitHub</ExtLink> before
 			you approve.
@@ -145,8 +198,11 @@ export function Summary({
 	const open = r.threads.filter((t) => !t.resolved).length;
 	const sum = checksSummary(r.checks);
 	return (
-		<div className="prv-summary">
-			<ul className="prv-stats" aria-label="At a glance">
+		<div className="grid gap-4">
+			<ul
+				className="prv-stats flex flex-wrap gap-x-4 gap-y-1.5 m-0 p-0 list-none text-[13px] text-[var(--ds-text-2)]"
+				aria-label="At a glance"
+			>
 				<li>
 					<button type="button" className="g-link" onClick={onFiles}>
 						{r.files.length}
@@ -162,7 +218,7 @@ export function Summary({
 			</ul>
 			<ThreadsTruncated r={r} />
 			<section aria-label="Description" className="prv-sec">
-				<h3>Description</h3>
+				<h3 className="ds-label-cap mb-1.5">Description</h3>
 				{r.body.trim() ? (
 					<p className="prv-body">{r.body}</p>
 				) : (
@@ -170,13 +226,16 @@ export function Summary({
 				)}
 			</section>
 			<section aria-label="Reviews" className="prv-sec">
-				<h3>Reviews</h3>
+				<h3 className="ds-label-cap mb-1.5">Reviews</h3>
 				{r.reviews.length === 0 ? (
 					<p className="prv-empty">No reviews yet.</p>
 				) : (
-					<ul className="prv-reviews">
+					<ul className="grid gap-2 m-0 p-0 list-none">
 						{r.reviews.map((c, i) => (
-							<li key={`${c.author}-${i}`} className="prv-review">
+							<li
+								key={`${c.author}-${i}`}
+								className="prv-review px-3 py-2.5 rounded-lg bg-[var(--ds-surface-2)]"
+							>
 								<p className="prv-by">
 									<strong>{c.author}</strong>
 									{c.verdict && (
@@ -197,13 +256,6 @@ export function Summary({
 	);
 }
 
-const CHECK_ICON: Record<GitCheck["state"], typeof CheckIcon> = {
-	pass: CheckIcon,
-	fail: XIcon,
-	pending: LoaderIcon,
-	skipped: CircleIcon,
-};
-
 export function Checks({ checks }: { checks: GitCheck[] }) {
 	if (checks.length === 0)
 		return <p className="prv-empty">No checks reported</p>;
@@ -211,20 +263,10 @@ export function Checks({ checks }: { checks: GitCheck[] }) {
 	const rank = { fail: 0, pending: 1, pass: 2, skipped: 3 };
 	const list = [...checks].sort((a, b) => rank[a.state] - rank[b.state]);
 	return (
-		<ul className="g-checks prv-checks">
-			{list.map((c, i) => {
-				const Icon = CHECK_ICON[c.state];
-				return (
-					<li key={`${c.name}-${i}`} className={`g-check ${c.state}`}>
-						<Icon aria-label={c.state} />
-						<ExtLink href={c.url}>
-							<span>{c.name}</span>
-						</ExtLink>
-						{c.workflow && <span className="g-check-wf">{c.workflow}</span>}
-					</li>
-				);
-			})}
-		</ul>
+		<CheckList
+			checks={list}
+			className="grid gap-2 m-0 p-0 list-none text-[13px]"
+		/>
 	);
 }
 
@@ -335,8 +377,8 @@ export function Thread({
 			tabIndex={-1}
 		>
 			<header className="prv-thread-head">
-				{t.outdated && <span className="prv-tag">Outdated</span>}
-				{t.resolved && <span className="prv-tag ok">Resolved</span>}
+				{t.outdated && <span className="ds-pill">Outdated</span>}
+				{t.resolved && <span className="ds-pill ds-tone-ok">Resolved</span>}
 				{t.line === null && t.originalLine ? (
 					<span className="prv-at">was line {t.originalLine}</span>
 				) : (
@@ -362,7 +404,7 @@ export function Thread({
 			</header>
 			{shown && (
 				<>
-					<ul className="prv-comments">
+					<ul className="grid gap-2 m-0 p-0 list-none">
 						{t.comments.map((c) => (
 							<li key={c.id} className="prv-comment">
 								<p className="prv-by">
@@ -386,17 +428,12 @@ export function Thread({
 					{replying ? (
 						<>
 							{stale && (
-								<div className="prv-note warn" role="status">
-									The PR changed. Read this thread before using your reply.
-									<button
-										type="button"
-										className="d-btn sm"
-										disabled={!r.head}
-										onClick={() => setReply({ ...reply, head: r.head })}
-									>
-										Use reply on this revision
-									</button>
-								</div>
+								<StaleBanner
+									text="The PR changed. Read this thread before using your reply."
+									action="Use reply on this revision"
+									disabled={!r.head}
+									onUse={() => setReply({ ...reply, head: r.head })}
+								/>
 							)}
 							<TextBox
 								label="Reply"
@@ -423,7 +460,7 @@ export function Thread({
 						<div className="prv-thread-foot">
 							<button
 								type="button"
-								className={mobile ? "m-btn gray sm" : "d-btn sm"}
+								className={btnCls(mobile, "sm")}
 								disabled={!t.canReply}
 								title={
 									t.canReply ? undefined : "You can't reply in this thread."
@@ -438,7 +475,7 @@ export function Thread({
 							>
 								<button
 									type="button"
-									className={mobile ? "m-btn gray sm" : "d-btn sm"}
+									className={btnCls(mobile, "sm")}
 									disabled={!t.canResolve}
 									title={
 										t.canResolve
@@ -654,7 +691,7 @@ export function FileReview({
 	else
 		body = (
 			<div className="cv-loading" aria-busy="true">
-				<span className="cv-sr">Loading diff</span>
+				<span className="ds-sr">Loading diff</span>
 			</div>
 		);
 	return (
@@ -670,7 +707,7 @@ export function FileReview({
 				</button>
 			)}
 			{needsAnchor && (
-				<div className="prv-note warn" role="status">
+				<div className="prv-note ds-warn" role="status">
 					<strong>
 						{note.head !== r.head
 							? "The PR changed. Choose a line for your saved comment."
@@ -786,25 +823,20 @@ export function ReviewForm({
 	const own = r.ownPr;
 	const needsText = event !== "approve" && !body.trim();
 	return (
-		<div className={`prv-form${mobile ? " mobile" : ""}`}>
+		<div className={`prv-form grid gap-3${mobile ? " mobile" : ""}`}>
 			{stale && (
-				<p className="prv-note warn" role="alert">
-					The pull request changed. Review the latest code before submitting.
-					<button
-						type="button"
-						className="d-btn sm"
-						disabled={!r.head || busy}
-						onClick={() => {
-							setTarget({ head: r.head, url: r.pr!.url, number: r.pr!.number });
-							onDraft({ ...draft, head: r.head });
-						}}
-					>
-						Use draft on this revision
-					</button>
-				</p>
+				<StaleBanner
+					text="The pull request changed. Review the latest code before submitting."
+					action="Use draft on this revision"
+					disabled={!r.head || busy}
+					onUse={() => {
+						setTarget({ head: r.head, url: r.pr!.url, number: r.pr!.number });
+						onDraft({ ...draft, head: r.head });
+					}}
+				/>
 			)}
 			{!target.head && (
-				<p className="prv-note warn" role="status">
+				<p className="prv-note ds-warn" role="status">
 					The commit to review is unavailable.
 				</p>
 			)}
@@ -823,7 +855,7 @@ export function ReviewForm({
 					})
 				}
 			/>
-			<div className="prv-events" role="radiogroup" aria-label="Verdict">
+			<div className="grid gap-2" role="radiogroup" aria-label="Verdict">
 				{EVENTS.map((e) => {
 					const off = own && e.event !== "comment";
 					return (
@@ -852,7 +884,7 @@ export function ReviewForm({
 							/>
 							<span>
 								<strong>{e.label}</strong>
-								<span className="prv-hint">
+								<span className="ds-muted text-xs">
 									{off ? "Not on your own PR." : e.hint}
 								</span>
 							</span>
@@ -863,7 +895,7 @@ export function ReviewForm({
 			<div className={mobile ? "g-sheet-foot" : "d-pop-foot"}>
 				<button
 					type="button"
-					className={mobile ? "m-btn gray" : "d-btn"}
+					className={btnCls(mobile)}
 					onClick={onDone}
 					disabled={busy}
 				>
@@ -872,7 +904,7 @@ export function ReviewForm({
 				<Busy busy={busy} label="Submitting…">
 					<button
 						type="button"
-						className={mobile ? "m-btn" : "d-btn primary"}
+						className={btnCls(mobile, "primary")}
 						disabled={
 							needsText || stale || !target.head || (own && event !== "comment")
 						}

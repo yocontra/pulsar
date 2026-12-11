@@ -21,11 +21,9 @@ import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 import { CommitForm } from "./CommitForm.tsx";
 import {
-	commitReason,
+	gitStepReasons,
 	httpsOnly,
 	prOpen,
-	prReason,
-	pushReason,
 	quickAction,
 	type Step,
 } from "./model.ts";
@@ -58,7 +56,7 @@ function ChangesStat({ agentId }: { agentId: string }) {
 			<Tooltip.Trigger asChild>
 				<button
 					type="button"
-					className="g-stat g-head-stat"
+					className="g-head-stat inline-flex items-center h-7 px-1.5 border-0 rounded-md bg-transparent cursor-pointer hover:bg-[var(--ds-surface-hover)] ds-focus-ring g-stat"
 					aria-label={`${peek.total} changed files, ${peek.added} lines added, ${peek.removed} removed`}
 					onClick={toggleChanges}
 				>
@@ -68,19 +66,19 @@ function ChangesStat({ agentId }: { agentId: string }) {
 			</Tooltip.Trigger>
 			<Tooltip.Portal>
 				<Tooltip.Content
-					className="g-tip g-tip-files"
+					className="g-tip grid gap-0.5 max-w-[420px]"
 					side="bottom"
 					sideOffset={6}
 				>
 					{top.map((f) => (
-						<div key={f.path} className="g-tip-file">
-							<span className="g-tip-path">{f.path}</span>
+						<div key={f.path} className="flex gap-2 font-mono text-[11.5px]">
+							<span className="flex-1 ds-ellipsis">{f.path}</span>
 							<span className="g-add">+{f.added ?? 0}</span>
 							<span className="g-del">−{f.removed ?? 0}</span>
 						</div>
 					))}
 					{peek.total > top.length && (
-						<div className="g-tip-more">and {peek.total - top.length} more</div>
+						<div className="opacity-75">and {peek.total - top.length} more</div>
 					)}
 				</Tooltip.Content>
 			</Tooltip.Portal>
@@ -148,11 +146,7 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 	const run = useGitRunner(agent, status);
 	const [ask, setAsk] = useState<string | null>(null);
 	const [menuOpen, setMenuOpen] = useState(false);
-	const reasons: Record<Step, string | null> = {
-		commit: commitReason(status),
-		push: pushReason(status),
-		pr: prReason(status, agent.machine),
-	};
+	const reasons = gitStepReasons(status, agent.machine);
 	const openPrUrl = status && prOpen(status) ? httpsOnly(status.pr?.url) : null;
 	const menuEnabled = !!openPrUrl || Object.values(reasons).some((why) => !why);
 	useEffect(() => {
@@ -174,13 +168,17 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 	];
 	return (
 		<Tooltip.Provider>
-			<div className="g-actions">
+			<div className="inline-flex items-center gap-1.5">
 				<ChangesStat agentId={agent.id} />
 				{status.pr && <PrChip agent={agent} status={status} onAsk={setAsk} />}
 				{run.phase.kind !== "idle" ? (
 					<Progress phase={run.phase} run={run} mobile={false} />
 				) : (
-					<div className="g-split" role="group" aria-label="Git actions">
+					<div
+						className="g-split inline-flex"
+						role="group"
+						aria-label="Git actions"
+					>
 						<Tip text={quick.disabled ?? null}>
 							{quick.href ? (
 								<a
@@ -235,7 +233,7 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 							</DropdownMenu.Trigger>
 							<DropdownMenu.Portal>
 								<DropdownMenu.Content
-									className="d-menu g-menu"
+									className="d-menu z-[60] min-w-[240px]"
 									align="end"
 									sideOffset={6}
 								>
@@ -252,7 +250,7 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 														className="g-menu-item"
 													>
 														<Icon aria-hidden="true" />
-														<span className="g-menu-text">
+														<span className="ds-stack gap-0.5">
 															View PR #{status.pr.number}
 														</span>
 													</a>
@@ -266,7 +264,7 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 												onSelect={() => run.start([step])}
 											>
 												<Icon aria-hidden="true" />
-												<span className="g-menu-text">
+												<span className="ds-stack gap-0.5">
 													{label}
 													{why && <small>{why}</small>}
 												</span>
@@ -283,7 +281,7 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 				<Layer
 					title="Commit changes"
 					onClose={run.closeCommit}
-					className="g-commit-layer"
+					className="g-commit-layer w-[min(560px,calc(100vw-32px))]"
 					initialFocus={() => {}}
 				>
 					<CommitForm
@@ -330,7 +328,7 @@ function GitDesktopImpl({ agent }: { agent: AgentRow; mobile: boolean }) {
 				<Layer
 					title={`Ask ${agent.name} to fix`}
 					onClose={() => setAsk(null)}
-					className="g-ask-layer"
+					className="g-ask-layer w-[min(600px,calc(100vw-32px))]"
 				>
 					<AskFixForm
 						agent={agent}

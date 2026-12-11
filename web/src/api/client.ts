@@ -1,5 +1,6 @@
 import type { ActingOp } from "../../../src/service/authorize.ts";
 import { sentence } from "../lib/format.ts";
+import { readStorage, removeStorage, writeStorage } from "../lib/storage.ts";
 import { shareToken } from "../prove/share.ts";
 import {
 	type ProveReason,
@@ -147,16 +148,12 @@ function query(params: Record<string, string | number | null | undefined>) {
 const TOKEN_KEY = "pulsar.session";
 let persist = false;
 let sessionToken: string | null = (() => {
-	try {
-		// A token an older version left on a desktop's disk goes now.
-		if (!mayPersist()) {
-			localStorage.removeItem(TOKEN_KEY);
-			return null;
-		}
-		return localStorage.getItem(TOKEN_KEY);
-	} catch {
+	// A token an older version left on a desktop's disk goes now.
+	if (!mayPersist()) {
+		removeStorage(TOKEN_KEY);
 		return null;
 	}
+	return readStorage(TOKEN_KEY);
 })();
 proven.value = Boolean(sessionToken);
 
@@ -198,10 +195,7 @@ export function mobilePlatform(
 function holdToken(token: string | null) {
 	sessionToken = token;
 	proven.value = Boolean(token);
-	try {
-		if (token && persist) localStorage.setItem(TOKEN_KEY, token);
-		else localStorage.removeItem(TOKEN_KEY);
-	} catch {}
+	writeStorage(TOKEN_KEY, token && persist ? token : null);
 }
 
 const peerListeners = new Set<() => void>();
@@ -241,15 +235,9 @@ export async function sessionReady(): Promise<void> {
 export function setSessionPersist(v: boolean) {
 	v = v && mayPersist();
 	persist = v;
-	if (!v)
-		try {
-			// A machine with agents: never leave a token on its disk.
-			localStorage.removeItem(TOKEN_KEY);
-		} catch {}
-	else if (sessionToken)
-		try {
-			localStorage.setItem(TOKEN_KEY, sessionToken);
-		} catch {}
+	// A machine with agents: never leave a token on its disk.
+	if (!v) removeStorage(TOKEN_KEY);
+	else if (sessionToken) writeStorage(TOKEN_KEY, sessionToken);
 }
 
 /** The session token each /hello response was asked with. */
@@ -401,6 +389,12 @@ export async function request<T>(
 	}
 }
 
+export const post = <T>(path: string, body?: unknown) =>
+	request<T>(path, { method: "POST", body });
+export const put = <T>(path: string, body?: unknown) =>
+	request<T>(path, { method: "PUT", body });
+export const del = <T>(path: string) => request<T>(path, { method: "DELETE" });
+
 const enc = encodeURIComponent;
 let sharedAccess = false;
 
@@ -474,10 +468,8 @@ export const api = {
 				if (r === "cancelled") throw new SendCancelled();
 				if (r === "skipped") skipProofForSends();
 			};
-			const post = async () =>
-				normalizeSend(
-					await request<SendResponse>("/send", { method: "POST", body }),
-				);
+			const postSend = async () =>
+				normalizeSend(await post<SendResponse>("/send", body));
 			if (!body.dryRun && !sessionToken) await sessionReady();
 			if (
 				!body.dryRun &&
@@ -486,13 +478,13 @@ export const api = {
 			)
 				await prove();
 			try {
-				return await post();
+				return await postSend();
 			} catch (e) {
 				// The proof expired or was revoked: prove again, then send.
 				if (!(e instanceof ApiError) || e.code !== "session_required") throw e;
 				setSessionToken(null);
 				await prove();
-				return await post();
+				return await postSend();
 			}
 		} catch (err) {
 			if (
@@ -521,9 +513,9 @@ export const api = {
 		action: "withdraw" | "promote" | "edit",
 		extra: { body?: string; assertion?: unknown } = {},
 	) =>
-		request<QueueActResult>(
+		post<QueueActResult>(
 			`/agents/${enc(agentId)}/queue/${enc(messageId)}/${action}`,
-			{ method: "POST", body: extra },
+			extra,
 		),
 	receipts: (messageId: string, cursor?: string | null) =>
 		request<ReceiptsPage>(
@@ -562,16 +554,12 @@ export const api = {
 	usageLimits: () => request<UsageLimits>("/usage/limits"),
 	/** Turn limit warnings on or off, or set their thresholds. */
 	setUsageLimits: (change: Partial<LimitSettings>) =>
-		request<UsageLimits>("/usage/limits", { method: "PUT", body: change }),
+		put<UsageLimits>("/usage/limits", change),
 	/** Set a model's price (dollars per million tokens), or null to drop the edit. */
 	setUsagePrice: (
 		model: string,
 		price: Omit<UsagePrice, "model" | "source"> | null,
-	) =>
-		request<{ prices: UsagePrice[] }>("/usage/prices", {
-			method: "PUT",
-			body: { model, price },
-		}),
+	) => put<{ prices: UsagePrice[] }>("/usage/prices", { model, price }),
 	/** One changed file's unified diff. */
 	changeFile: (
 		agentId: string,
@@ -616,11 +604,11 @@ export const api = {
 			| "merge",
 		params: object,
 	) =>
-		api.acting<T>(`git.${what}`, { agent: agentId }, params, (assertion) =>
-			request<T>(`/agents/${enc(agentId)}/git/${what}`, {
-				method: "POST",
-				body: assertion === undefined ? params : { ...params, assertion },
-			}),
+		api.actPost<T>(
+			`git.${what}`,
+			{ agent: agentId },
+			`/agents/${enc(agentId)}/git/${what}`,
+			params,
 		),
 	/**
 	 * Opens an upload of files for an agent (the `attachments.upload` act;
@@ -632,24 +620,20 @@ export const api = {
 		manifest: AttachmentManifest,
 		assertion?: unknown,
 	) =>
-		request<AttachmentUpload>(`/agents/${enc(agentId)}/attachments`, {
-			method: "POST",
-			body: { manifest, ...(assertion !== undefined ? { assertion } : {}) },
+		post<AttachmentUpload>(`/agents/${enc(agentId)}/attachments`, {
+			manifest,
+			...(assertion !== undefined ? { assertion } : {}),
 		}),
 	/** An agent's modes and the current one (src/service/controls.ts). */
 	modes: (agentId: string, signal?: AbortSignal) =>
 		request<AgentModes>(`/agents/${enc(agentId)}/modes`, { signal }),
 	implementCodexPlan: (agentId: string, planId: string) =>
-		api.acting<ControlResult>(
+		api.actPost<ControlResult>(
 			"agents.plan",
 			{ agent: agentId },
+			`/agents/${enc(agentId)}/controls/plan`,
 			{ planId },
-			(assertion) =>
-				request<ControlResult>(`/agents/${enc(agentId)}/controls/plan`, {
-					method: "POST",
-					body: assertion === undefined ? { planId } : { planId, assertion },
-				}),
-			"control",
+			{ reason: "control" },
 		),
 	/** The composer's `/` menu: commands and skills for one agent. */
 	commands: (agentId: string, signal?: AbortSignal) =>
@@ -660,46 +644,30 @@ export const api = {
 	 * passkey assertion for exactly this mode or line).
 	 */
 	setMode: (agentId: string, mode: string) =>
-		api.acting<ControlResult>(
+		api.actPost<ControlResult>(
 			"agents.mode",
 			{ agent: agentId },
+			`/agents/${enc(agentId)}/mode`,
 			{ mode },
-			(assertion) =>
-				request<ControlResult>(`/agents/${enc(agentId)}/mode`, {
-					method: "POST",
-					body: assertion === undefined ? { mode } : { mode, assertion },
-				}),
-			"control",
+			{ reason: "control" },
 		),
 	setYolo: (agentId: string, enabled: boolean) =>
 		!enabled && !agentId.includes("/")
-			? request<YoloResult>(`/agents/${enc(agentId)}/yolo`, {
-					method: "POST",
-					body: { enabled: false },
-				})
-			: api.acting<YoloResult>(
+			? post<YoloResult>(`/agents/${enc(agentId)}/yolo`, { enabled: false })
+			: api.actPost<YoloResult>(
 					"agents.yolo",
 					{ agent: agentId },
+					`/agents/${enc(agentId)}/yolo`,
 					{ enabled },
-					(assertion) =>
-						request<YoloResult>(`/agents/${enc(agentId)}/yolo`, {
-							method: "POST",
-							body:
-								assertion === undefined ? { enabled } : { enabled, assertion },
-						}),
-					"control",
+					{ reason: "control" },
 				),
 	runCommand: (agentId: string, line: string) =>
-		api.acting<ControlResult>(
+		api.actPost<ControlResult>(
 			"agents.command",
 			{ agent: agentId },
+			`/agents/${enc(agentId)}/command`,
 			{ line },
-			(assertion) =>
-				request<ControlResult>(`/agents/${enc(agentId)}/command`, {
-					method: "POST",
-					body: assertion === undefined ? { line } : { line, assertion },
-				}),
-			"control",
+			{ reason: "control" },
 		),
 	/** The composer's `@` menu: files in the agent's folder. */
 	files: (agentId: string, q: string, signal?: AbortSignal) =>
@@ -748,11 +716,7 @@ export const api = {
 	stop: async (agentId: string) => {
 		if (!agentId.split("/sub:", 1)[0]?.includes("/"))
 			return withSession(
-				() =>
-					request<StopResult>(`/agents/${enc(agentId)}/stop`, {
-						method: "POST",
-						body: {},
-					}),
+				() => post<StopResult>(`/agents/${enc(agentId)}/stop`, {}),
 				"stop",
 			);
 		const assertion = await authenticatePasskey(
@@ -760,20 +724,8 @@ export const api = {
 			{},
 			"That agent's machine doesn't know this device yet. Open Pulsar on that machine and prove you're human there.",
 		);
-		return request<StopResult>(`/agents/${enc(agentId)}/stop`, {
-			method: "POST",
-			body: { assertion },
-		});
+		return post<StopResult>(`/agents/${enc(agentId)}/stop`, { assertion });
 	},
-	/**
-	 * An acting op (src/service/acting.ts: attachments, launch, git). Here:
-	 * `send()` with this browser's passkey session (Prove Human first if
-	 * needed). On another machine (an agent address with `/`, or a `machine`,
-	 * which callers pass only for another machine): that machine issues a
-	 * challenge for exactly this op, target and `params`, the passkey signs
-	 * it, and `send(assertion)` makes the op's own request with it, which
-	 * that machine verifies. `params` must be what the request sends.
-	 */
 	acting: async <T>(
 		op: ActingOp,
 		target: { agent?: string; machine?: string },
@@ -793,6 +745,32 @@ export const api = {
 		);
 		return send(assertion);
 	},
+	actPost: <T>(
+		op: ActingOp,
+		target: { agent?: string; machine?: string },
+		path: string,
+		params: object,
+		opts?: {
+			method?: "POST" | "PUT" | "DELETE";
+			body?: object;
+			reason?: ProveReason;
+			beforeSend?: () => void;
+		},
+	): Promise<T> =>
+		api.acting<T>(
+			op,
+			target,
+			params,
+			(assertion) => {
+				opts?.beforeSend?.();
+				const base = opts?.body ?? params;
+				return request<T>(path, {
+					method: opts?.method ?? "POST",
+					body: assertion === undefined ? base : { ...base, assertion },
+				});
+			},
+			opts?.reason,
+		),
 	approval: (requestId: string) =>
 		request<Approval>(`/approvals/${enc(requestId)}`),
 	/** Passkey request options whose challenge covers this prompt and this answer. */
@@ -802,13 +780,10 @@ export const api = {
 		note?: string,
 		answer?: InteractionAnswer,
 	) =>
-		request<ApprovalOptions>(`/approvals/${enc(requestId)}/options`, {
-			method: "POST",
-			body: {
-				decision,
-				...(note ? { note } : {}),
-				...(answer ? { answer } : {}),
-			},
+		post<ApprovalOptions>(`/approvals/${enc(requestId)}/options`, {
+			decision,
+			...(note ? { note } : {}),
+			...(answer ? { answer } : {}),
 		}),
 	/**
 	 * Decide an approval: with a passkey assertion, or (a prompt on this
@@ -816,111 +791,63 @@ export const api = {
 	 * and listed rules. Only with the `approvals` feature.
 	 */
 	decide: (requestId: string, body: DecideRequest) =>
-		request<DecideResponse>(`/approvals/${enc(requestId)}/decide`, {
-			method: "POST",
-			body,
-		}),
+		post<DecideResponse>(`/approvals/${enc(requestId)}/decide`, body),
 	passkeyRegisterOptions: (body: PasskeyRegisterOptionsRequest) =>
-		request<PasskeyRegisterOptions>("/passkeys/register/options", {
-			method: "POST",
-			body,
-		}),
+		post<PasskeyRegisterOptions>("/passkeys/register/options", body),
 	passkeys: () => request<PasskeyList>("/passkeys"),
 	removePasskey: (id: string) =>
 		withSession(
-			() =>
-				request<{ ok: boolean }>(`/passkeys/${enc(id)}/remove`, {
-					method: "POST",
-					body: {},
-				}),
+			() => post<{ ok: boolean }>(`/passkeys/${enc(id)}/remove`, {}),
 			"remove",
 		),
 	sessionOptions: (device: string) =>
-		request<SessionOptionsResponse>("/session/options", {
-			method: "POST",
-			body: { device },
-		}),
+		post<SessionOptionsResponse>("/session/options", { device }),
 	sessionVerify: (requestId: string, assertion: unknown) =>
-		request<SessionVerifyResponse>("/session/verify", {
-			method: "POST",
-			body: { requestId, assertion },
-		}),
+		post<SessionVerifyResponse>("/session/verify", { requestId, assertion }),
 	sessions: () => request<{ sessions: UserSessionInfo[] }>("/sessions"),
 	revokeSession: (id: string) =>
-		request<{ ok: boolean }>(`/sessions/${enc(id)}/revoke`, {
-			method: "POST",
-			body: {},
-		}),
+		post<{ ok: boolean }>(`/sessions/${enc(id)}/revoke`, {}),
 	pushKey: () => request<PushKey>("/push/key"),
 	/** Notifications on or off take a passkey session (Prove Human first). */
 	pushSubscribe: (sub: PushSubscribeRequest) =>
 		withSession(
-			() =>
-				request<{ ok: boolean }>("/push/subscribe", {
-					method: "POST",
-					body: sub,
-				}),
+			() => post<{ ok: boolean }>("/push/subscribe", sub),
 			"notifications",
 		),
 	/** This browser's finish/fail settings, kept with its subscription (read when none given). */
 	pushSettings: (body: PushSettingsRequest) =>
-		request<PushSettings>("/push/settings", { method: "POST", body }),
+		post<PushSettings>("/push/settings", body),
 	pushUnsubscribe: (endpoint: string) =>
 		withSession(
-			() =>
-				request<{ ok: boolean }>("/push/unsubscribe", {
-					method: "POST",
-					body: { endpoint },
-				}),
+			() => post<{ ok: boolean }>("/push/unsubscribe", { endpoint }),
 			"notifications",
 		),
 	/** Also starts this browser's session: registering took Face ID / Touch ID. */
 	passkeyRegisterVerify: (response: Record<string, unknown>) =>
-		request<PasskeyRegisterResponse>("/passkeys/register/verify", {
-			method: "POST",
-			body: { response },
-		}),
+		post<PasskeyRegisterResponse>("/passkeys/register/verify", { response }),
 	subscribe: (streamId: string, sub: Subscription) =>
-		request<{ ok: boolean }>(`/subscriptions/${enc(streamId)}?ifOpen=1`, {
-			method: "PUT",
-			body: sub,
-		}),
+		put<{ ok: boolean }>(`/subscriptions/${enc(streamId)}?ifOpen=1`, sub),
 	/** Open an interactive PTY terminal (attach or shell) for an agent. */
 	openTerminal: (agentId: string, params: TerminalOpenParams = {}) => {
-		const mode: TerminalMode = params.mode ?? "shell";
-		const cols = params.cols ?? 80;
-		const rows = params.rows ?? 24;
-		const body = { mode, cols, rows };
-		return api.acting<{ terminal: TerminalSessionInfo }>(
+		const body = {
+			mode: (params.mode ?? "shell") as TerminalMode,
+			cols: params.cols ?? 80,
+			rows: params.rows ?? 24,
+		};
+		return api.actPost<{ terminal: TerminalSessionInfo }>(
 			"terminal.open",
 			{ agent: agentId },
+			`/agents/${enc(agentId)}/terminals`,
 			body,
-			(assertion) =>
-				request<{ terminal: TerminalSessionInfo }>(
-					`/agents/${enc(agentId)}/terminals`,
-					{
-						method: "POST",
-						body: assertion === undefined ? body : { ...body, assertion },
-					},
-				),
-			"act",
 		);
 	},
 	terminals: () => request<{ items: TerminalSessionInfo[] }>("/terminals"),
 	terminalInput: (termId: string, data: string) =>
-		request<{ ok: boolean }>(`/terminals/${enc(termId)}/input`, {
-			method: "POST",
-			body: { data },
-		}),
+		post<{ ok: boolean }>(`/terminals/${enc(termId)}/input`, { data }),
 	terminalResize: (termId: string, cols: number, rows: number) =>
-		request<{ ok: boolean }>(`/terminals/${enc(termId)}/resize`, {
-			method: "POST",
-			body: { cols, rows },
-		}),
+		post<{ ok: boolean }>(`/terminals/${enc(termId)}/resize`, { cols, rows }),
 	closeTerminal: (termId: string) =>
-		request<{ ok: boolean }>(`/terminals/${enc(termId)}`, {
-			method: "DELETE",
-		}),
+		del<{ ok: boolean }>(`/terminals/${enc(termId)}`),
 	rooms: (archived = false) =>
 		request<{ items: RoomSummary[] }>(
 			`/rooms${query({ archived: archived ? "1" : null })}`,
@@ -933,7 +860,7 @@ export const api = {
 		goal?: string | null;
 		kind?: RoomKind;
 		members?: string[];
-	}) => request<{ room: RoomSummary }>("/rooms", { method: "POST", body }),
+	}) => post<{ room: RoomSummary }>("/rooms", body),
 	postRoomMessage: (
 		slug: string,
 		body: {
@@ -947,42 +874,36 @@ export const api = {
 			replyTo?: string | null;
 		},
 	) =>
-		request<{
+		post<{
 			message: Message;
 			roomMessage: RoomMessageInfo;
 			receipts: Receipt[];
-		}>(`/rooms/${enc(slug)}/messages`, { method: "POST", body }),
+		}>(`/rooms/${enc(slug)}/messages`, body),
 	addRoomMember: (slug: string, member: string, role?: RoomRole) =>
-		request<{ room: RoomSummary }>(`/rooms/${enc(slug)}/members`, {
-			method: "POST",
-			body: { member, role },
+		post<{ room: RoomSummary }>(`/rooms/${enc(slug)}/members`, {
+			member,
+			role,
 		}),
 	removeRoomMember: (slug: string, memberId: string) =>
-		request<{ room: RoomSummary }>(
-			`/rooms/${enc(slug)}/members/${enc(memberId)}`,
-			{ method: "DELETE" },
-		),
+		del<{ room: RoomSummary }>(`/rooms/${enc(slug)}/members/${enc(memberId)}`),
 	pinRoomMessage: (slug: string, msgId: string, pinned: boolean) =>
-		request<{ roomMessage: RoomMessageInfo }>(
+		post<{ roomMessage: RoomMessageInfo }>(
 			`/rooms/${enc(slug)}/messages/${enc(msgId)}/pin`,
-			{ method: "POST", body: { pinned } },
+			{ pinned },
 		),
 	archiveRoom: (slug: string, archived = true) =>
-		request<{ room: RoomSummary }>(`/rooms/${enc(slug)}/archive`, {
-			method: "POST",
-			body: { archived },
-		}),
+		post<{ room: RoomSummary }>(`/rooms/${enc(slug)}/archive`, { archived }),
 	startCommittee: (body: {
 		topic: string;
 		slug?: string;
 		title?: string;
 		agentIds?: string[];
 	}) =>
-		request<{
+		post<{
 			room: RoomSummary;
 			roomMessage: RoomMessageInfo;
 			receipts: Receipt[];
-		}>("/rooms/committee", { method: "POST", body }),
+		}>("/rooms/committee", body),
 	startAdvisor: (body: {
 		question: string;
 		targetAgentId?: string;
@@ -990,11 +911,11 @@ export const api = {
 		slug?: string;
 		title?: string;
 	}) =>
-		request<{
+		post<{
 			room: RoomSummary;
 			roomMessage: RoomMessageInfo;
 			receipts: Receipt[];
-		}>("/rooms/advisor", { method: "POST", body }),
+		}>("/rooms/advisor", body),
 };
 
 /**
@@ -1034,10 +955,7 @@ async function authenticatePasskey(
 ) {
 	let options: unknown;
 	try {
-		options = await request<unknown>(optionsPath, {
-			method: "POST",
-			body,
-		});
+		options = await post<unknown>(optionsPath, body);
 	} catch (e) {
 		if (e instanceof ApiError && e.code === "no_passkey")
 			throw new Error(noPasskeyMessage);

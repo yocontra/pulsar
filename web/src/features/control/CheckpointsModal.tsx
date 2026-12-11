@@ -1,10 +1,11 @@
-import { GitForkIcon, Loader2Icon, PlusIcon, Undo2Icon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { GitForkIcon, PlusIcon, Undo2Icon } from "lucide-react";
+import { useState } from "react";
 import { errorText, ProveCancelled } from "../../api/client.ts";
 import type { AgentRow, TurnCheckpoint } from "../../api/types.ts";
 import { ago, fullDate } from "../../lib/format.ts";
 import { refreshAll, showToast } from "../../lib/store.ts";
 import { controlApi } from "./api.ts";
+import { BusyButton, useAsyncLoad } from "./shared.tsx";
 
 export function CheckpointsBody({
 	agent,
@@ -15,38 +16,22 @@ export function CheckpointsBody({
 	mobile?: boolean;
 	onForkFrom: (cpId: string) => void;
 }) {
-	const [items, setItems] = useState<TurnCheckpoint[] | null>(null);
-	const [loading, setLoading] = useState(true);
-	const [loadError, setLoadError] = useState<string | null>(null);
+	const {
+		data,
+		loading,
+		error: loadError,
+		reload,
+	} = useAsyncLoad(
+		(signal) => controlApi.agentCheckpoints(agent.id, signal),
+		[agent.id],
+		"Could not load checkpoints.",
+	);
+	const items = data?.items ?? null;
 	const [label, setLabel] = useState("");
 	const [creating, setCreating] = useState(false);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [confirmId, setConfirmId] = useState<string | null>(null);
 	const [restoringId, setRestoringId] = useState<string | null>(null);
-
-	const load = (signal?: AbortSignal) => {
-		setLoading(true);
-		setLoadError(null);
-		controlApi
-			.agentCheckpoints(agent.id, signal)
-			.then((res) => {
-				if (signal?.aborted) return;
-				setItems(res.items);
-			})
-			.catch((err) => {
-				if (signal?.aborted) return;
-				setLoadError(errorText(err, "Could not load checkpoints."));
-			})
-			.finally(() => {
-				if (!signal?.aborted) setLoading(false);
-			});
-	};
-
-	useEffect(() => {
-		const ac = new AbortController();
-		load(ac.signal);
-		return () => ac.abort();
-	}, [agent.id]);
 
 	async function onCreate(e: React.FormEvent) {
 		e.preventDefault();
@@ -66,7 +51,7 @@ export function CheckpointsBody({
 					detail: { agentId: agent.id },
 				}),
 			);
-			load();
+			reload();
 		} catch (err) {
 			if (err instanceof ProveCancelled) return;
 			setActionError(errorText(err, "Could not create checkpoint."));
@@ -88,7 +73,7 @@ export function CheckpointsBody({
 					detail: { agentId: agent.id },
 				}),
 			);
-			load();
+			reload();
 			void refreshAll();
 		} catch (err) {
 			if (err instanceof ProveCancelled) return;
@@ -99,8 +84,8 @@ export function CheckpointsBody({
 	}
 
 	return (
-		<div className={`ctrl-body${mobile ? " ctrl-mobile" : ""}`}>
-			<p className="ctrl-muted">
+		<div className={`ds-stack gap-3${mobile ? " ctrl-mobile" : ""}`}>
+			<p className="ds-muted m-0">
 				Workspace snapshots for{" "}
 				<code>{agent.project ?? agent.cwd ?? "session"}</code>. Creating or
 				rewinding requires passkey confirmation.
@@ -108,7 +93,7 @@ export function CheckpointsBody({
 			<form className="ctrl-ckpt-create" onSubmit={(e) => void onCreate(e)}>
 				<input
 					type="text"
-					className="ctrl-input"
+					className="ds-input"
 					aria-label="Checkpoint label"
 					placeholder="Checkpoint label (optional)"
 					value={label}
@@ -116,123 +101,107 @@ export function CheckpointsBody({
 					maxLength={240}
 					disabled={creating}
 				/>
-				<button
+				<BusyButton
 					type="submit"
-					className="ctrl-btn is-primary"
-					disabled={creating || !agent.cwd}
-				>
-					{creating ? (
-						<>
-							<Loader2Icon
-								className="size-3.5 animate-spin"
-								aria-hidden="true"
-							/>
-							Saving…
-						</>
-					) : (
-						<>
-							<PlusIcon className="size-3.5" aria-hidden="true" />
-							Create checkpoint
-						</>
-					)}
-				</button>
+					className="ds-btn is-primary"
+					busy={creating}
+					disabled={!agent.cwd}
+					busyLabel="Saving…"
+					icon={<PlusIcon className="size-3.5" aria-hidden="true" />}
+					label="Create checkpoint"
+				/>
 			</form>
 			{actionError && (
-				<p className="ctrl-alert" role="alert">
+				<p className="ds-alert" role="alert">
 					{actionError}
 				</p>
 			)}
 			{loading && !items ? (
-				<p className="ctrl-muted" role="status">
+				<p className="ds-muted m-0" role="status">
 					Loading checkpoints…
 				</p>
 			) : loadError ? (
-				<div className="ctrl-body">
-					<p className="ctrl-alert" role="alert">
+				<div className="ds-stack gap-3">
+					<p className="ds-alert" role="alert">
 						{loadError}
 					</p>
-					<div className="ctrl-actions">
-						<button type="button" className="ctrl-btn" onClick={() => load()}>
+					<div className="ds-row justify-end flex-wrap pt-1">
+						<button type="button" className="ds-btn" onClick={reload}>
 							Retry
 						</button>
 					</div>
 				</div>
 			) : !items || items.length === 0 ? (
-				<p className="ctrl-empty">
+				<p className="ds-empty m-0 border border-dashed border-[var(--ds-border-strong)] rounded-xl">
 					No checkpoints recorded for this session yet.
 				</p>
 			) : (
-				<ul className="ctrl-scripts-list">
+				<ul className="ds-stack gap-2 m-0 p-0 list-none">
 					{items.map((cp) => {
 						const confirming = confirmId === cp.id;
 						const restoring = restoringId === cp.id;
 						return (
 							<li key={cp.id} className="ctrl-script-card">
 								<div className="ctrl-ckpt-top">
-									<div className="ctrl-ckpt-meta">
-										<code className="ctrl-ckpt-id">{cp.id}</code>
-										<span className="ctrl-badge">
+									<div className="ds-row flex-wrap gap-1.5">
+										<code className="font-mono text-[length:var(--ds-text-secondary)] font-semibold text-[var(--ds-text)] [overflow-wrap:anywhere]">
+											{cp.id}
+										</code>
+										<span className="ds-pill font-mono">
 											{cp.commitSha.slice(0, 7)}
 										</span>
-										<span className="ctrl-badge">
+										<span className="ds-pill font-mono">
 											{cp.filesChanged}{" "}
 											{cp.filesChanged === 1 ? "file" : "files"}
 										</span>
 									</div>
 									<span
-										className="ctrl-ckpt-time"
+										className="ds-muted ds-num whitespace-nowrap"
 										title={fullDate(cp.createdAt)}
 									>
 										{ago(cp.createdAt)}
 									</span>
 								</div>
-								{cp.label && <p className="ctrl-ckpt-label">{cp.label}</p>}
+								{cp.label && (
+									<p className="m-0 text-[length:var(--ds-text-secondary)] text-[var(--ds-text-2)] [overflow-wrap:anywhere]">
+										{cp.label}
+									</p>
+								)}
 								{confirming ? (
-									<div className="ctrl-confirm-box" role="alert">
-										<p className="ctrl-confirm-warn">
+									<div
+										className="ctrl-confirm-box ds-stack gap-2 px-3 py-2 rounded-lg bg-[var(--ds-danger-soft)] border border-[var(--ds-border)]"
+										role="alert"
+									>
+										<p className="m-0 text-[length:var(--ds-text-secondary)] text-[var(--ds-danger-text)]">
 											A pre-restore backup checkpoint will be saved before
 											rewriting files.
 										</p>
-										<div className="ctrl-actions">
+										<div className="ds-row justify-end flex-wrap pt-1">
 											<button
 												type="button"
-												className="ctrl-btn is-sm"
+												className="ds-btn is-sm"
 												disabled={restoring}
 												onClick={() => setConfirmId(null)}
 											>
 												Cancel
 											</button>
-											<button
-												type="button"
-												className="ctrl-btn is-sm is-danger"
-												disabled={restoring}
+											<BusyButton
+												className="ds-btn is-sm is-danger"
+												busy={restoring}
+												busyLabel="Rewinding…"
+												icon={
+													<Undo2Icon className="size-3.5" aria-hidden="true" />
+												}
+												label="Confirm rewind"
 												onClick={() => void onRestore(cp)}
-											>
-												{restoring ? (
-													<>
-														<Loader2Icon
-															className="size-3.5 animate-spin"
-															aria-hidden="true"
-														/>
-														Rewinding…
-													</>
-												) : (
-													<>
-														<Undo2Icon
-															className="size-3.5"
-															aria-hidden="true"
-														/>
-														Confirm rewind
-													</>
-												)}
-											</button>
+											/>
 										</div>
 									</div>
 								) : (
-									<div className="ctrl-ckpt-actions">
+									<div className="ctrl-ckpt-actions ds-row flex-wrap">
 										<button
 											type="button"
-											className="ctrl-btn is-sm"
+											className="ds-btn is-sm"
 											disabled={!agent.cwd || restoringId !== null}
 											onClick={() => setConfirmId(cp.id)}
 										>
@@ -241,7 +210,7 @@ export function CheckpointsBody({
 										</button>
 										<button
 											type="button"
-											className="ctrl-btn is-sm"
+											className="ds-btn is-sm"
 											disabled={restoringId !== null}
 											onClick={() => onForkFrom(cp.id)}
 										>

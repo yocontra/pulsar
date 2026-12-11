@@ -3,7 +3,6 @@
  * field has a query, the best message hits under the filtered tree, and
  * "See all" to the search page with the same query.
  */
-import { LoaderCircleIcon } from "lucide-react";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
@@ -11,7 +10,7 @@ import { GroupedList, ListItem } from "../../mobile/ui/GroupedList.tsx";
 import {
 	HitRow,
 	SavedSessions,
-	SearchRetry,
+	SearchMessageStatus,
 	SessionMatches,
 	useMessageSearch,
 } from "./results.tsx";
@@ -47,36 +46,6 @@ function HomeResults({ query }: { query: string }) {
 			) : (
 				<div data-testid="home-messages">
 					<GroupedList title="In messages" label="In messages">
-						{result.kind === "loading" && (
-							<ListItem
-								title={
-									<span className="msr-state is-row" role="status">
-										<LoaderCircleIcon className="msr-spin" aria-hidden="true" />
-										Searching messages…
-									</span>
-								}
-							/>
-						)}
-						{result.kind === "error" && (
-							<ListItem
-								title={
-									<SearchRetry retry={result.retry}>
-										Could not search messages.
-									</SearchRetry>
-								}
-							/>
-						)}
-						{result.kind === "done" &&
-							!result.res.partial &&
-							hits.length === 0 && (
-								<ListItem
-									title={
-										<span className="msr-state is-row" role="status">
-											No messages match
-										</span>
-									}
-								/>
-							)}
 						{result.kind === "done" &&
 							hits
 								.slice(0, SHOWN)
@@ -88,15 +57,7 @@ function HomeResults({ query }: { query: string }) {
 										q={q}
 									/>
 								))}
-						{result.kind === "done" && result.res.partial && (
-							<ListItem
-								title={
-									<SearchRetry
-										retry={result.retry}
-									>{`Could not search ${result.res.missing?.join(", ") || "one or more machines"}.`}</SearchRetry>
-								}
-							/>
-						)}
+						<SearchMessageStatus result={result} asListItem />
 						{more}
 					</GroupedList>
 				</div>

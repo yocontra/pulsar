@@ -64,32 +64,34 @@ function Sheet({
 		};
 	}, [onClose]);
 	return (
-		<div className="usage-sheet-wrap">
+		<div className="usage-sheet-wrap absolute inset-0 z-10 flex items-start justify-center overflow-y-auto px-4 py-6">
 			<button
 				type="button"
-				className="usage-sheet-backdrop"
+				className="absolute inset-0 border-0 bg-[var(--ds-overlay)]"
 				aria-label="Close"
 				tabIndex={-1}
 				onClick={onClose}
 			/>
 			<div
 				ref={ref}
-				className="usage-sheet"
+				className="usage-sheet ds-card relative w-full max-w-[560px] p-4 shadow-[var(--ds-shadow-lg)] outline-none"
 				role="dialog"
 				aria-modal="true"
 				data-state="open"
 				aria-label={title}
 				tabIndex={-1}
 			>
-				<div className="usage-sheet-head">
-					<h2 className="usage-sheet-title">{title}</h2>
+				<div className="mb-3 flex items-center justify-between gap-2">
+					<h2 className="ds-ellipsis m-0 text-[length:var(--ds-text-headline)] font-semibold">
+						{title}
+					</h2>
 					<button
 						type="button"
-						className="usage-icon-btn"
+						className="ds-focus-ring inline-grid h-[var(--ds-hit)] w-[var(--ds-hit)] place-items-center rounded-[var(--ds-radius-sm)] border-0 bg-transparent text-[var(--ds-text-2)] cursor-pointer hover:bg-[var(--ds-surface-hover)]"
 						aria-label="Close"
 						onClick={onClose}
 					>
-						<XIcon aria-hidden="true" />
+						<XIcon className="size-4" aria-hidden="true" />
 					</button>
 				</div>
 				{children}
@@ -161,7 +163,7 @@ function PriceForm({
 				void save(price);
 			}}
 		>
-			<p className="usage-muted">US dollars per million tokens.</p>
+			<p className="ds-muted m-0">US dollars per million tokens.</p>
 			<div className="usage-price-grid">
 				{FIELDS.map((f) => (
 					<label key={f.key}>
@@ -178,15 +180,15 @@ function PriceForm({
 					</label>
 				))}
 			</div>
-			<div className="usage-price-actions">
+			<div className="flex min-h-[var(--ds-hit)] items-center gap-3">
 				{busy ? (
-					<span className="usage-progress" role="status">
+					<span className="text-[var(--ds-text-2)]" role="status">
 						Saving…
 					</span>
 				) : (
 					<button
 						type="submit"
-						className="usage-primary"
+						className="ds-btn is-primary h-[var(--ds-hit)]"
 						disabled={!valid}
 						title={
 							valid
@@ -202,20 +204,23 @@ function PriceForm({
 					!busy && (
 						<button
 							type="button"
-							className="usage-link"
+							className="p-0 border-0 bg-transparent text-[var(--ds-link)] font-inherit cursor-pointer"
 							onClick={() => void save(null)}
 						>
 							Use default
 						</button>
 					)}
 				{saved && !busy && (
-					<span className="usage-muted" role="status">
+					<span className="ds-muted" role="status">
 						Saved.
 					</span>
 				)}
 			</div>
 			{error && (
-				<p className="usage-error" role="alert">
+				<p
+					className="m-0 text-[length:var(--ds-text-secondary)] text-[var(--ds-danger-text)]"
+					role="alert"
+				>
 					{error}
 				</p>
 			)}
@@ -256,13 +261,13 @@ export function ModelSheet({
 			<dl className="usage-totals usage-totals-3">
 				<div>
 					<dt>{priced && !local ? "API estimate" : "Cost"}</dt>
-					<dd className="usage-num">
+					<dd className="ds-num">
 						{local ? LOCAL_LABEL : priced ? money(cost) : "No price"}
 					</dd>
 				</div>
 				<div>
 					<dt>Cache hit rate</dt>
-					<dd className="usage-num">
+					<dd className="ds-num">
 						{tokens.inputUnspecified
 							? "Unavailable"
 							: percent(cacheHitRate(tokens))}
@@ -270,19 +275,19 @@ export function ModelSheet({
 				</div>
 				<div>
 					<dt>Per million tokens</dt>
-					<dd className="usage-num">
+					<dd className="ds-num">
 						{priced && all > 0 ? money((cost / all) * 1e6) : "—"}
 					</dd>
 				</div>
 			</dl>
 			{Boolean(tokens.inputUnspecified) && (
-				<p className="usage-muted">
+				<p className="ds-muted">
 					{compact(tokens.inputUnspecified ?? 0)} input tokens with no complete
 					cache breakdown
 				</p>
 			)}
 			{Boolean(tokens.cacheWriteUnspecified) && (
-				<p className="usage-muted">
+				<p className="ds-muted">
 					{compact(tokens.cacheWriteUnspecified ?? 0)} cache write tokens with
 					no reported lifetime
 				</p>
@@ -296,13 +301,13 @@ export function ModelSheet({
 				name={() => name}
 				color={() => "var(--ds-primary)"}
 			/>
-			<h3 className="usage-h2">Price</h3>
+			<h3 className="ds-label-cap m-0 mb-2">Price</h3>
 			{model === ACP_UNATTRIBUTED_MODEL ? (
-				<p className="usage-muted">
+				<p className="ds-muted">
 					The provider did not report which model used these tokens.
 				</p>
 			) : local ? (
-				<p className="usage-muted">
+				<p className="ds-muted">
 					Local · $0. A model on your own hardware costs nothing.
 				</p>
 			) : (
@@ -332,27 +337,27 @@ export function PricesSheet({
 	].sort();
 	return (
 		<Frame title="Model prices" onClose={onClose}>
-			<p className="usage-muted">
+			<p className="ds-muted">
 				Used for every machine's tokens. A price also covers its model's dated
 				and numbered versions.
 			</p>
 			{unpriced.length > 0 && (
-				<p className="usage-muted">No price yet: {unpriced.join(", ")}</p>
+				<p className="ds-muted">No price yet: {unpriced.join(", ")}</p>
 			)}
-			<ul className="usage-rows">
+			<ul className="m-0 list-none p-0">
 				{report.prices.map((p) => (
 					<li key={p.model}>
 						<button
 							type="button"
-							className="usage-row"
+							className="usage-row ds-focus-ring"
 							aria-expanded={editing === p.model}
 							onClick={() => setEditing(editing === p.model ? null : p.model)}
 						>
-							<span className="usage-row-name">{p.model}</span>
-							<span className="usage-muted">
+							<span className="usage-row-name ds-ellipsis">{p.model}</span>
+							<span className="ds-muted">
 								{p.source === "custom" ? "Edited" : "Default"}
 							</span>
-							<span className="usage-num">
+							<span className="ds-num">
 								${p.input} / ${p.output}
 							</span>
 						</button>
@@ -361,13 +366,13 @@ export function PricesSheet({
 				))}
 			</ul>
 			<form
-				className="usage-add-price"
+				className="usage-add-price mt-3 flex items-end gap-3"
 				onSubmit={(e) => {
 					e.preventDefault();
 					if (adding.trim()) setEditing(adding.trim());
 				}}
 			>
-				<label>
+				<label className="flex-1">
 					<span>Add a model</span>
 					<input
 						value={adding}
@@ -375,7 +380,11 @@ export function PricesSheet({
 						onChange={(e) => setAdding(e.target.value)}
 					/>
 				</label>
-				<button type="submit" className="usage-link" disabled={!adding.trim()}>
+				<button
+					type="submit"
+					className="p-0 border-0 bg-transparent text-[var(--ds-link)] font-inherit cursor-pointer disabled:text-[var(--ds-text-4)] disabled:cursor-default"
+					disabled={!adding.trim()}
+				>
 					Add
 				</button>
 			</form>

@@ -4,15 +4,16 @@
  * page. Live like the desktop panel.
  */
 
-import { Segmented, SegmentedButton } from "konsta/react";
 import { useContext, useState } from "react";
 import type { ChangedFile, ChangesMode } from "../api/types.ts";
 import { useSubagent } from "../data/index.ts";
 import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
+import { readStorage, writeStorage } from "../lib/storage.ts";
 import { findAgent } from "../lib/store.ts";
 import { AgentBar } from "../mobile/AgentBar.tsx";
 import { IonContent } from "../mobile/ionic.ts";
+import { PhoneSegmented } from "../mobile/ui/SegmentedControl.tsx";
 import { ChangesCursor, useChanges } from "./data.ts";
 import { FileDiff } from "./FileDiff.tsx";
 import { Counts, Dir, FileList, StatusMark } from "./FileList.tsx";
@@ -26,19 +27,10 @@ function useFileReview(id: string, mode: ChangesMode, cursor?: string) {
 	const prefix = JSON.stringify([id, mode, cursor ?? ""]);
 	const [, refresh] = useState(0);
 	const key = (f: ChangedFile) => `pulsar.review.${prefix}:${f.path}`;
-	const reviewed = (f: ChangedFile) => {
-		try {
-			return localStorage.getItem(key(f)) === f.key;
-		} catch {
-			return false;
-		}
-	};
+	const reviewed = (f: ChangedFile) => readStorage(key(f)) === f.key;
 	function toggle(f: ChangedFile) {
-		try {
-			if (reviewed(f)) localStorage.removeItem(key(f));
-			else localStorage.setItem(key(f), f.key);
-			refresh((n) => n + 1);
-		} catch {}
+		writeStorage(key(f), reviewed(f) ? null : f.key);
+		refresh((n) => n + 1);
 	}
 	return { reviewed, toggle };
 }
@@ -52,37 +44,28 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 		<div className="cv-phone">
 			<div className="cv-head">
 				{!id.includes("/sub:") && (
-					<Segmented
-						strong
-						rounded
+					<PhoneSegmented
+						label="Compare"
 						className="cv-seg"
-						role="radiogroup"
-						aria-label="Compare"
-					>
-						{(["worktree", "base"] as const).map((m) => (
-							<SegmentedButton
-								key={m}
-								active={mode === m}
-								role="radio"
-								aria-checked={mode === m}
-								onClick={() => {
-									setChangesMode(m);
-									navigate(
-										{ view: "changes", id, mode: m, cursor },
-										{ replace: true },
-									);
-								}}
-							>
-								{MODE_LABEL[m]}
-							</SegmentedButton>
-						))}
-					</Segmented>
+						value={mode}
+						options={(["worktree", "base"] as const).map((m) => ({
+							value: m,
+							label: MODE_LABEL[m],
+						}))}
+						onChange={(m) => {
+							setChangesMode(m);
+							navigate(
+								{ view: "changes", id, mode: m, cursor },
+								{ replace: true },
+							);
+						}}
+					/>
 				)}
 				{!id.includes("/sub:") && s?.repo && (
 					<p className="cv-branch">
-						<span className="cv-repo">{s.repo}</span>
+						<span className="font-medium text-[var(--ds-text)]">{s.repo}</span>
 						<span aria-hidden="true">/</span>
-						<span className="cv-ref">
+						<span className="font-mono ds-ellipsis">
 							{s.branch ??
 								(s.head
 									? `detached at ${s.head.slice(0, 7)}`
@@ -107,7 +90,7 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 			)}
 			{!s && !q.isError && (
 				<div className="cv-loading" aria-busy="true">
-					<span className="cv-sr">Loading changes</span>
+					<span className="ds-sr">Loading changes</span>
 				</div>
 			)}
 			{s && !s.available && (
@@ -143,7 +126,7 @@ function ListPage({ id, mode }: { id: string; mode: ChangesMode }) {
 						}
 					/>
 					{s.truncated && (
-						<p className="cv-more">
+						<p className="my-1 mx-3.5 text-[12px] text-[var(--ds-text-2)]">
 							Showing {s.files.length} of {s.total} files.
 						</p>
 					)}
@@ -176,7 +159,7 @@ function FilePage({
 	if (!s)
 		return (
 			<div className="cv-loading" aria-busy="true">
-				<span className="cv-sr">Loading diff</span>
+				<span className="ds-sr">Loading diff</span>
 			</div>
 		);
 	if (!file)

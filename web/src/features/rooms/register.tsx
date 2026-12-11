@@ -4,11 +4,10 @@
  * Metadata and lazy chunks only (this file loads at start).
  */
 import { MessagesSquareIcon } from "lucide-react";
-import { lazy } from "../../lib/lazy.tsx";
 import {
 	type PageProps,
 	registerCommand,
-	registerPage,
+	registerDualPage,
 	registerSlot,
 	type SlotProps,
 } from "../../lib/registry.tsx";
@@ -16,24 +15,38 @@ import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 
-const RoomsDesktop = lazy<PageProps>(() => import("./RoomsDesktop.tsx"));
-const RoomsPhone = lazy<PageProps>(() => import("./RoomsPhone.tsx"));
-const FlightDeckDesktop = lazy<PageProps>(
-	() => import("./FlightDeckDesktop.tsx"),
+const { desktop: RoomsDesktop } = registerDualPage(
+	"rooms",
+	() => import("./RoomsDesktop.tsx"),
+	() => import("./RoomsPhone.tsx"),
 );
-const FlightDeckPhone = lazy<PageProps>(() => import("./FlightDeckPhone.tsx"));
+const { desktop: FlightDeckDesktop } = registerDualPage(
+	"flightdeck",
+	() =>
+		import("./FlightDeckBody.tsx").then((m) => ({
+			default: m.FlightDeckDesktop,
+		})),
+	() =>
+		Promise.all([
+			import("../../mobile/ui/PageShell.tsx"),
+			import("./FlightDeckBody.tsx"),
+		]).then(([{ PageShell }, { FlightDeckBody, parseFlightDeckTab }]) => ({
+			default: ({ params }: PageProps) => (
+				<PageShell
+					title="Flight Deck"
+					route={{ view: "page", name: "flightdeck" }}
+					testId="flightdeck-phone"
+				>
+					<FlightDeckBody initialTab={parseFlightDeckTab(params?.tab)} mobile />
+				</PageShell>
+			),
+		})),
+);
 
 const offered = () => can("rooms");
 const offeredLanes = () => can("lanes");
 const open = () => navigate({ view: "page", name: "rooms" });
 const openFlightDeck = () => navigate({ view: "page", name: "flightdeck" });
-
-registerPage({ name: "rooms", desktop: RoomsDesktop, phone: RoomsPhone });
-registerPage({
-	name: "flightdeck",
-	desktop: FlightDeckDesktop,
-	phone: FlightDeckPhone,
-});
 
 registerSlot("sidebar.header", {
 	id: "rooms",

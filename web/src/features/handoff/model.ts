@@ -1,6 +1,12 @@
 import { redactSecrets } from "../../../../src/search/redact.ts";
 import type { AgentRow } from "../../api/types.ts";
 import { navigate } from "../../lib/router.ts";
+import {
+	readJsonStorage,
+	readStorage,
+	writeJsonStorage,
+	writeStorage,
+} from "../../lib/storage.ts";
 
 export function conversation(id: string, event?: string) {
 	return {
@@ -13,13 +19,16 @@ export function conversation(id: string, event?: string) {
 /** Keep selected diff text out of the URL and out of durable storage. */
 const quoteKey = (id: string) => `pulsar:handoff-quote:${id}`;
 
-export function handoffQuote(id?: string): string {
-	if (!id) return "";
+const sess = () => {
 	try {
-		return sessionStorage.getItem(quoteKey(id)) ?? "";
+		return globalThis.sessionStorage ?? null;
 	} catch {
-		return "";
+		return null;
 	}
+};
+
+export function handoffQuote(id?: string): string {
+	return id ? (readStorage(quoteKey(id), sess()) ?? "") : "";
 }
 
 export function openHandoff(
@@ -29,7 +38,7 @@ export function openHandoff(
 ) {
 	const quote = evidence && crypto.randomUUID();
 	if (quote && evidence)
-		sessionStorage.setItem(quoteKey(quote), redactSecrets(evidence.quote));
+		writeStorage(quoteKey(quote), redactSecrets(evidence.quote), sess());
 	navigate({
 		view: "page",
 		name: "handoff",
@@ -78,49 +87,30 @@ export interface HandoffLink {
 const key = (id: string) => `pulsar:handoff:${id}`;
 const linksKey = "pulsar:handoff:links";
 export function saveHandoff(id: string, draft: HandoffDraft) {
-	sessionStorage.setItem(key(id), JSON.stringify(draft));
+	writeJsonStorage(key(id), draft, sess());
 }
 
 export function loadHandoff(id: string | undefined): HandoffDraft | null {
-	if (!id) return null;
-	try {
-		return JSON.parse(
-			sessionStorage.getItem(key(id)) ?? "null",
-		) as HandoffDraft | null;
-	} catch {
-		return null;
-	}
+	return id
+		? readJsonStorage<HandoffDraft | null>(key(id), null, sess())
+		: null;
 }
 
 export function handoffLinks(): HandoffLink[] {
-	try {
-		return JSON.parse(
-			localStorage.getItem(linksKey) ??
-				sessionStorage.getItem(linksKey) ??
-				"[]",
-		) as HandoffLink[];
-	} catch {
-		return [];
-	}
+	const local = readJsonStorage<HandoffLink[] | null>(linksKey, null);
+	return local ?? readJsonStorage<HandoffLink[]>(linksKey, [], sess());
 }
 
 export function recordHandoff(link: HandoffLink) {
 	const previous = handoffLinks();
-	try {
-		localStorage.setItem(
-			linksKey,
-			JSON.stringify(
-				[
-					link,
-					...previous.filter(
-						(item) =>
-							item.source !== link.source ||
-							item.destination !== link.destination,
-					),
-				].slice(0, 100),
+	writeJsonStorage(
+		linksKey,
+		[
+			link,
+			...previous.filter(
+				(item) =>
+					item.source !== link.source || item.destination !== link.destination,
 			),
-		);
-	} catch {
-		// The sent message still has its source link.
-	}
+		].slice(0, 100),
+	);
 }

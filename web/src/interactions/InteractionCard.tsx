@@ -1,24 +1,18 @@
-import { MessageCircleQuestionIcon, ScanFaceIcon } from "lucide-react";
+import { MessageCircleQuestionIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { AttentionItem, InteractionAnswer } from "../api/types.ts";
 import { ApprovalDetails, WhereLine } from "../approval/ApprovalDetails.tsx";
 import { NextRequest, OutcomeLine } from "../approval/OutcomeLine.tsx";
 import {
-	ElsewhereNote,
+	formatClock,
 	MobileOutcome,
 	MobileSheetHead,
+	PromptFeedback,
 	usePromptCard,
 } from "../approval/promptCard.tsx";
 import { can } from "../lib/store.ts";
 import { interactionTitle, rendererFor } from "./registry.ts";
-
-/** "m:ss", or "h:mm:ss" from an hour up. */
-function clock(s: number) {
-	const m = Math.floor(s / 60);
-	return m >= 60
-		? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`
-		: `${m}:${String(s % 60).padStart(2, "0")}`;
-}
+import "./interactions.css";
 
 /**
  * An interaction that is not a permission prompt (question, plan, confirm,
@@ -57,7 +51,7 @@ export default function InteractionCard({
 		pending,
 		next,
 	} = usePromptCard(ap, autofocus);
-	const label = clock(s);
+	const label = formatClock(s);
 	const submit = (answer: InteractionAnswer) =>
 		sign("answer", { answer }, "Answered");
 
@@ -129,39 +123,23 @@ export default function InteractionCard({
 					{a.machine}'s screen.
 				</p>
 			) : null}
-			{!outcome && !expired && !readOnly && sup && !canAnswer && (
-				<p className={mobile ? "m-ap-note warn" : "warn"} role="note">
-					{sup === "unsupported"
-						? "This browser doesn't support passkeys, so it can't answer."
-						: "This device has no Face ID / Touch ID, so it can't answer."}{" "}
-					Answer from your phone or a Mac with Touch ID.
-				</p>
-			)}
-			{busy && (
-				<p className={`passkey-step${mobile ? " m-faceid" : ""}`} role="status">
-					{mobile ? (
-						<ScanFaceIcon className="size-8" />
-					) : (
-						<span className="spinner" aria-hidden="true" />
-					)}{" "}
-					{phase === "prove"
-						? "Prove you're human first…"
-						: phase === "send"
-							? pending
-							: "Confirm with Face ID / Touch ID…"}
-				</p>
-			)}
-			{elsewhere && !outcome && (
-				<ElsewhereNote
+			{!outcome && !expired && !readOnly && (
+				<PromptFeedback
+					sup={sup}
+					canSign={canAnswer}
+					busy={busy}
+					phase={phase}
+					pending={pending}
+					elsewhere={elsewhere}
 					machine={ap.machine}
-					className={mobile ? "m-ap-note warn" : "warn"}
+					error={error}
+					mobile={mobile}
+					verb="answer"
+					proveLabel="Prove you're human first…"
+					confirmLabel="Confirm with Face ID / Touch ID…"
 				/>
 			)}
-			{error && (
-				<p className={`error${mobile ? " m-ap-note" : ""}`} role="alert">
-					{error}
-				</p>
-			)}
+			{outcome && elsewhere && !expired && null}
 		</>
 	);
 

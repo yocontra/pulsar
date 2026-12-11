@@ -8,6 +8,7 @@ import { RoomConsultStrip } from "../rooms/RoomConsultStrip.tsx";
 import { CheckpointsBody } from "./CheckpointsModal.tsx";
 import { ForkBody } from "./ForkModal.tsx";
 import { ScriptsBody } from "./ScriptsModal.tsx";
+import "./control.css";
 
 export { ArchivedTreeSection } from "./ArchiveTray.tsx";
 export { toggleAgentArchive } from "./api.ts";

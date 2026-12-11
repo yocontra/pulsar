@@ -1,8 +1,9 @@
-import { CheckIcon, ChevronRightIcon, Loader2Icon, XIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { CheckIcon, ChevronRightIcon, XIcon } from "lucide-react";
+import { useState } from "react";
 import { errorText, ProveCancelled } from "../../api/client.ts";
 import type { AgentRow, RepoScript, ScriptRunResult } from "../../api/types.ts";
 import { controlApi } from "./api.ts";
+import { BusyButton, useAsyncLoad } from "./shared.tsx";
 
 export function ScriptsBody({
 	agent,
@@ -11,36 +12,20 @@ export function ScriptsBody({
 	agent: AgentRow;
 	mobile?: boolean;
 }) {
-	const [scripts, setScripts] = useState<RepoScript[] | null>(null);
-	const [loading, setLoading] = useState(true);
-	const [loadError, setLoadError] = useState<string | null>(null);
+	const {
+		data,
+		loading,
+		error: loadError,
+		reload,
+	} = useAsyncLoad(
+		(signal) => controlApi.agentScripts(agent.id, signal),
+		[agent.id],
+		"Could not load repository scripts.",
+	);
+	const scripts = data?.scripts ?? null;
 	const [runningId, setRunningId] = useState<string | null>(null);
 	const [results, setResults] = useState<Record<string, ScriptRunResult>>({});
 	const [runErrors, setRunErrors] = useState<Record<string, string>>({});
-
-	const load = (signal?: AbortSignal) => {
-		setLoading(true);
-		setLoadError(null);
-		controlApi
-			.agentScripts(agent.id, signal)
-			.then((res) => {
-				if (signal?.aborted) return;
-				setScripts(res.scripts);
-			})
-			.catch((err) => {
-				if (signal?.aborted) return;
-				setLoadError(errorText(err, "Could not load repository scripts."));
-			})
-			.finally(() => {
-				if (!signal?.aborted) setLoading(false);
-			});
-	};
-
-	useEffect(() => {
-		const ac = new AbortController();
-		load(ac.signal);
-		return () => ac.abort();
-	}, [agent.id]);
 
 	async function runScript(script: RepoScript) {
 		if (runningId) return;
@@ -65,33 +50,33 @@ export function ScriptsBody({
 	}
 
 	return (
-		<div className={`ctrl-body${mobile ? " ctrl-mobile" : ""}`}>
-			<p className="ctrl-muted">
+		<div className={`ds-stack gap-3${mobile ? " ctrl-mobile" : ""}`}>
+			<p className="ds-muted m-0">
 				Detected scripts in{" "}
 				<code>{agent.project ?? agent.cwd ?? "workspace"}</code>. Running a
 				script requires passkey confirmation.
 			</p>
 			{loading ? (
-				<p className="ctrl-muted" role="status">
+				<p className="ds-muted m-0" role="status">
 					Loading scripts…
 				</p>
 			) : loadError ? (
-				<div className="ctrl-body">
-					<p className="ctrl-alert" role="alert">
+				<div className="ds-stack gap-3">
+					<p className="ds-alert" role="alert">
 						{loadError}
 					</p>
-					<div className="ctrl-actions">
-						<button type="button" className="ctrl-btn" onClick={() => load()}>
+					<div className="ds-row justify-end flex-wrap pt-1">
+						<button type="button" className="ds-btn" onClick={reload}>
 							Retry
 						</button>
 					</div>
 				</div>
 			) : !scripts || scripts.length === 0 ? (
-				<p className="ctrl-empty">
+				<p className="ds-empty m-0 border border-dashed border-[var(--ds-border-strong)] rounded-xl">
 					No scripts detected in package.json, Makefile, or justfile.
 				</p>
 			) : (
-				<ul className="ctrl-scripts-list">
+				<ul className="ds-stack gap-2 m-0 p-0 list-none">
 					{scripts.map((s) => {
 						const running = runningId === s.id;
 						const result = results[s.id];
@@ -99,51 +84,41 @@ export function ScriptsBody({
 						return (
 							<li key={s.id} className="ctrl-script-card">
 								<div className="ctrl-script-top">
-									<div className="ctrl-script-info">
-										<div className="ctrl-script-title">
+									<div className="ds-stack gap-1 flex-1">
+										<div className="ds-row flex-wrap font-semibold text-[var(--ds-text)]">
 											<span>{s.name}</span>
-											<span className="ctrl-badge">{s.runner}</span>
-											<span className="ctrl-badge">{s.source}</span>
+											<span className="ds-pill font-mono">{s.runner}</span>
+											<span className="ds-pill font-mono">{s.source}</span>
 										</div>
 									</div>
-									<button
-										type="button"
-										className="ctrl-btn is-primary is-sm"
+									<BusyButton
+										className="ds-btn is-primary is-sm"
+										busy={running}
 										disabled={runningId !== null}
+										busyLabel="Running…"
+										icon={
+											<ChevronRightIcon
+												className="size-3.5"
+												aria-hidden="true"
+											/>
+										}
+										label="Run"
 										onClick={() => void runScript(s)}
-									>
-										{running ? (
-											<>
-												<Loader2Icon
-													className="size-3.5 animate-spin"
-													aria-hidden="true"
-												/>
-												Running…
-											</>
-										) : (
-											<>
-												<ChevronRightIcon
-													className="size-3.5"
-													aria-hidden="true"
-												/>
-												Run
-											</>
-										)}
-									</button>
+									/>
 								</div>
 								<pre className="ctrl-cmd">
 									<code>{s.command}</code>
 								</pre>
 								{runErr && (
-									<p className="ctrl-alert" role="alert">
+									<p className="ds-alert" role="alert">
 										{runErr}
 									</p>
 								)}
 								{result && (
-									<div className="ctrl-run-box">
-										<div className="ctrl-run-meta">
+									<div className="ds-stack gap-2 pt-2 border-t border-[var(--ds-hairline)]">
+										<div className="ctrl-run-meta ds-muted">
 											<span
-												className={`ctrl-badge ${result.ok ? "is-ok" : "is-fail"}`}
+												className={`ds-pill font-mono ${result.ok ? "ds-tone-ok" : "ds-tone-danger"}`}
 											>
 												{result.ok ? (
 													<CheckIcon className="size-3" aria-hidden="true" />

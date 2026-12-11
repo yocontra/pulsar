@@ -55,17 +55,15 @@ function BranchLine({ s }: { s: ChangesSummary }) {
 	return (
 		<p className="cv-branch">
 			<GitBranchIcon aria-hidden="true" />
-			<span className="cv-repo">{s.repo}</span>
-			<span className="cv-sep" aria-hidden="true">
-				/
-			</span>
-			<span className="cv-ref">
+			<span className="font-medium text-[var(--ds-text)]">{s.repo}</span>
+			<span aria-hidden="true">/</span>
+			<span className="font-mono ds-ellipsis">
 				{s.branch ??
 					(s.head ? `detached at ${s.head.slice(0, 7)}` : "no commits yet")}
 			</span>
 			{s.upstream && (s.upstream.ahead > 0 || s.upstream.behind > 0) && (
 				<span
-					className="cv-ab"
+					className="ds-num text-[var(--ds-text-2)]"
 					title={`${s.upstream.ahead} ahead, ${s.upstream.behind} behind ${s.upstream.ref}`}
 				>
 					{s.upstream.ahead > 0 && `↑${s.upstream.ahead}`}
@@ -289,8 +287,8 @@ function ChangesPanelImpl({
 			}}
 		>
 			<header className="cv-head">
-				<div className="cv-head-row">
-					<h2 className="cv-title">
+				<div className="flex items-center gap-1.5 min-w-0">
+					<h2 className="flex-1 flex items-baseline gap-2.5 m-0 text-[14px] font-semibold min-w-0">
 						{child ? "Recorded edits" : "Changes"}
 						{s?.available && s.total > 0 && (
 							<span className="cv-total">
@@ -311,7 +309,7 @@ function ChangesPanelImpl({
 					</button>
 				</div>
 				{!child && s?.repo && <BranchLine s={s} />}
-				<div className="cv-head-row cv-tools">
+				<div className="flex items-center gap-1.5 min-w-0 flex-wrap">
 					{!child && (
 						<div className="cv-modes" role="radiogroup" aria-label="Compare">
 							{(["worktree", "base"] as const).map((m) => (
@@ -337,13 +335,15 @@ function ChangesPanelImpl({
 								>
 									{MODE_LABEL[m]}
 									{m === "base" && s?.base && s.base.ahead > 0 && (
-										<span className="cv-mode-n">{s.base.ahead}</span>
+										<span className="text-[11px] text-[var(--ds-text-2)] ds-num">
+											{s.base.ahead}
+										</span>
 									)}
 								</button>
 							))}
 						</div>
 					)}
-					<span className="cv-spacer" />
+					<span className="flex-1" />
 					<button
 						type="button"
 						className="d-btn sm icon"
@@ -384,11 +384,14 @@ function ChangesPanelImpl({
 				<HistoryNav id={id} next={s?.available ? s.nextCursor : undefined} />
 			)}
 			{!child && (checkpoints.length > 0 || commits.length > 0) && (
-				<details className="cv-obs" open>
+				<details
+					className="cv-obs flex-none border-b border-[var(--ds-border)] bg-[var(--ds-surface-2)]"
+					open
+				>
 					<summary className="cv-obs-summary">
 						<BookmarkIcon className="size-3.5" aria-hidden="true" />
 						<span>Checkpoints &amp; commits</span>
-						<span className="cv-obs-counts">
+						<span className="ml-auto text-[11.5px] font-medium text-[var(--ds-text-2)] ds-num">
 							{checkpoints.length > 0 &&
 								`${checkpoints.length} ${checkpoints.length === 1 ? "checkpoint" : "checkpoints"}`}
 							{checkpoints.length > 0 && commits.length > 0 && " · "}
@@ -396,23 +399,27 @@ function ChangesPanelImpl({
 								`${commits.length} ${commits.length === 1 ? "commit" : "commits"}`}
 						</span>
 					</summary>
-					<div className="cv-obs-body">
+					<div className="flex flex-col gap-1.5 max-h-[180px] overflow-y-auto px-3.5 pt-1 pb-2.5 border-t border-[var(--ds-hairline)]">
 						{checkpoints[0] && (
-							<div className="cv-obs-cp">
-								<span className="cv-obs-tag">Latest checkpoint</span>
+							<div className="flex items-center flex-wrap gap-1.5 text-[12px] text-[var(--ds-text-2)]">
+								<span className="font-medium text-[var(--ds-text)]">
+									Latest checkpoint
+								</span>
 								<code className="cv-obs-code">{checkpoints[0].id}</code>
-								<code className="cv-obs-sha">
+								<code className="cv-obs-code">
 									{checkpoints[0].commitSha.slice(0, 7)}
 								</code>
-								<span className="cv-obs-files">
+								<span className="ds-ellipsis text-[var(--ds-text-2)]">
 									{checkpoints[0].filesChanged}{" "}
 									{checkpoints[0].filesChanged === 1 ? "file" : "files"}
 								</span>
 								{checkpoints[0].label && (
-									<span className="cv-obs-label">{checkpoints[0].label}</span>
+									<span className="ds-ellipsis text-[var(--ds-text-2)]">
+										{checkpoints[0].label}
+									</span>
 								)}
 								<span
-									className="cv-obs-time"
+									className="ml-auto text-[11.5px] text-[var(--ds-text-3)] ds-num whitespace-nowrap"
 									title={fullDate(checkpoints[0].createdAt)}
 								>
 									{ago(checkpoints[0].createdAt)}
@@ -420,21 +427,24 @@ function ChangesPanelImpl({
 							</div>
 						)}
 						{commits.length > 0 && (
-							<ul className="cv-obs-commits">
+							<ul className="flex flex-col gap-1 m-0 p-0 list-none">
 								{commits.map((c) => (
-									<li key={c.sha} className="cv-obs-commit">
+									<li
+										key={c.sha}
+										className="flex items-center gap-1.5 min-w-0 text-[12px] text-[var(--ds-text)]"
+									>
 										<GitCommitHorizontalIcon
 											className="size-3.5 shrink-0"
 											aria-hidden="true"
 										/>
-										<code className="cv-obs-sha">
+										<code className="cv-obs-code">
 											{c.shortSha || c.sha.slice(0, 7)}
 										</code>
-										<span className="cv-obs-msg">
+										<span className="flex-1 ds-ellipsis">
 											{c.summary ?? "Attributed commit"}
 										</span>
 										<span
-											className="cv-obs-time"
+											className="ml-auto text-[11.5px] text-[var(--ds-text-3)] ds-num whitespace-nowrap"
 											title={fullDate(c.recordedAt)}
 										>
 											{ago(c.recordedAt)}
@@ -469,7 +479,7 @@ function ChangesPanelImpl({
 			)}
 			{!s && !q.isError && (
 				<div className="cv-loading" aria-busy="true">
-					<span className="cv-sr">Loading changes</span>
+					<span className="ds-sr">Loading changes</span>
 				</div>
 			)}
 			{s && !s.available && (
@@ -484,7 +494,7 @@ function ChangesPanelImpl({
 			)}
 			{s?.available && files.length > 0 && (
 				<>
-					<div className="cv-list">
+					<div className="flex-none max-h-[34%] overflow-y-auto border-b border-[var(--ds-border)] py-1">
 						<FileList
 							files={files}
 							selected={current?.path ?? null}
@@ -492,7 +502,7 @@ function ChangesPanelImpl({
 							label="Changed files"
 						/>
 						{s.truncated && (
-							<p className="cv-more">
+							<p className="my-1 mx-3.5 text-[12px] text-[var(--ds-text-2)]">
 								Showing {files.length} of {s.total} files.
 							</p>
 						)}

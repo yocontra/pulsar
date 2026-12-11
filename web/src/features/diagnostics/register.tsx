@@ -5,21 +5,22 @@
  */
 import { lazy } from "../../lib/lazy.tsx";
 import {
-	type PageProps,
 	registerCommand,
-	registerPage,
+	registerDualPage,
 	registerSettingsSection,
 } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 import { can } from "../../lib/store.ts";
 
 const none = () => <></>;
-const Desktop = lazy<PageProps>(() =>
-	import("./DiagnosticsPages.tsx").then((m) => ({
-		default: m.DiagnosticsDesktop,
-	})),
+registerDualPage(
+	"diagnostics",
+	() =>
+		import("./DiagnosticsView.tsx").then((m) => ({
+			default: m.DiagnosticsDesktop,
+		})),
+	() => import("./PhoneView.tsx"),
 );
-const Phone = lazy<PageProps>(() => import("./PhonePage.tsx"));
 const DesktopSection = lazy<{ close: () => void }>(
 	() => import("./Section.tsx"),
 	none,
@@ -27,8 +28,6 @@ const DesktopSection = lazy<{ close: () => void }>(
 const PhoneSection = lazy<object>(() => import("./PhoneSection.tsx"), none);
 
 const offered = () => can("diagnostics");
-
-registerPage({ name: "diagnostics", desktop: Desktop, phone: Phone });
 
 registerSettingsSection({
 	id: "diagnostics",

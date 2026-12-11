@@ -6,6 +6,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { connect, createServer, type Socket } from "node:net";
 import { resolve } from "node:path";
+import { chromium, devices, type Page, webkit } from "@playwright/test";
 
 export const arg = (name: string, fallback: string) => {
 	const i = process.argv.indexOf(`--${name}`);
@@ -79,4 +80,79 @@ export function startProxy(oneWay: number, target = DAEMON_PORT) {
 	return new Promise<typeof server>((ok) =>
 		server.listen(PROXY_PORT, "127.0.0.1", () => ok(server)),
 	);
+}
+
+export async function openPerfContext(
+	profile: "desktop" | "phone",
+	{
+		baseURL,
+		ignoreHTTPSErrors = false,
+		marksScript,
+	}: { baseURL: string; ignoreHTTPSErrors?: boolean; marksScript: string },
+) {
+	const browser = await (profile === "desktop" ? chromium : webkit).launch();
+	const context = await browser.newContext({
+		...(profile === "desktop"
+			? { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } }
+			: devices["iPhone 13 Mini"]),
+		baseURL,
+		ignoreHTTPSErrors,
+		serviceWorkers: "allow",
+	});
+	await context.addInitScript(marksScript);
+	return { browser, context };
+}
+
+export const waitForSwActive = (page: Page) =>
+	page
+		.waitForFunction(
+			async () => Boolean((await navigator.serviceWorker?.ready)?.active),
+			undefined,
+			{ timeout: 20_000 },
+		)
+		.catch(() => {});
+
+export async function failWithPerfDebug(
+	page: Page,
+	prefix: string,
+	profile: string,
+	err: unknown,
+): Promise<never> {
+	await page.screenshot({
+		path: `${process.env.LISTPERF_DEBUG ?? "/tmp"}/${prefix}-${profile}.png`,
+	});
+	console.error(
+		await page.evaluate(() =>
+			JSON.stringify((window as unknown as { __marks: unknown }).__marks),
+		),
+	);
+	throw err;
+}
+
+export const median = (xs: number[]) => {
+	const s = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+	return s.length ? s[Math.floor(s.length / 2)]! : Number.NaN;
+};
+
+export function groupBy<T>(items: T[], keyOf: (item: T) => string) {
+	const groups = new Map<string, T[]>();
+	for (const it of items) {
+		const k = keyOf(it);
+		groups.set(k, [...(groups.get(k) ?? []), it]);
+	}
+	return groups;
+}
+
+export function printWaterfall(
+	label: string,
+	requests: Array<{ name: string; start: number; end: number }>,
+	keep: (q: { name: string; start: number; end: number }) => boolean,
+	limit: number,
+) {
+	console.log(`\n${label}`);
+	for (const q of requests.filter(keep).slice(0, limit)) {
+		console.log(
+			`  ${String(q.start).padStart(5)} → ${String(q.end).padStart(5)}  ${q.name.slice(0, 70)}`,
+		);
+	}
 }

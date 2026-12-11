@@ -75,7 +75,7 @@ export function newClientId(now = Date.now()): string {
 export const localId = (clientId: string) => `${LOCAL_PREFIX}${clientId}`;
 
 /** A line for the transcript before the daemon echoes it (reconciled in patch.ts). */
-export function localLine(
+function localLine(
 	text: string,
 	clientId: string,
 	now = Date.now(),
@@ -120,7 +120,7 @@ function inOrder<T>(agentId: string | undefined, run: () => Promise<T>) {
 	return next;
 }
 
-export interface SendVars {
+interface SendVars {
 	req: SendRequest;
 	/** The open session: the message shows in its transcript at once. */
 	agentId?: string;
@@ -258,10 +258,6 @@ export async function sendWithRollback(
 export const sendMessage = (vars: SendVars) =>
 	sendWithRollback(queryClient, vars);
 
-export function useSend() {
-	return useMutation({ mutationFn: sendMessage }, queryClient);
-}
-
 /**
  * Stop is not optimistic: the agent may have finished the turn already, or
  * the passkey prompt may be cancelled. The row shows "Stopping…"
@@ -313,11 +309,7 @@ export async function stopConfirmed(
 export const stopAgentTurn = (agent: AgentRow | SubagentRow) =>
 	stopConfirmed(queryClient, agent);
 
-export function useStop() {
-	return useMutation({ mutationFn: stopAgentTurn }, queryClient);
-}
-
-export interface DecideVars {
+interface DecideVars {
 	requestId: string;
 	decision: ApprovalDecision;
 	note?: string;
@@ -368,57 +360,44 @@ export const decide = (
 	sign?: typeof import("../approval/passkey.ts").signAndDecide,
 ) => decideConfirmed(queryClient, vars, sign);
 
-export function useDecide() {
+function useOptimisticRemove<T>(
+	key: readonly unknown[],
+	filter: (data: T | undefined, id: string) => T | undefined,
+	remove: (id: string) => Promise<unknown>,
+) {
 	return useMutation(
-		{ mutationFn: (vars: DecideVars) => decide(vars) },
+		{
+			mutationFn: async (id: string) => {
+				const snap = snapshot(queryClient, (k) => k[0] === key[0]);
+				queryClient.setQueryData<T>(key, (d) => filter(d, id));
+				try {
+					return await remove(id);
+				} catch (e) {
+					restore(queryClient, snap);
+					throw e;
+				} finally {
+					void queryClient.invalidateQueries({ queryKey: key });
+				}
+			},
+		},
 		queryClient,
 	);
 }
 
 /** Revoke a passkey session: it leaves the list at once, back on failure. */
 export function useRevokeSession() {
-	return useMutation(
-		{
-			mutationFn: async (id: string) => {
-				const snap = snapshot(queryClient, (k) => k[0] === "sessions");
-				queryClient.setQueryData<{ sessions: UserSessionInfo[] }>(
-					keys.sessions(),
-					(d) => d && { sessions: d.sessions.filter((s) => s.id !== id) },
-				);
-				try {
-					return await api.revokeSession(id);
-				} catch (e) {
-					restore(queryClient, snap);
-					throw e;
-				} finally {
-					void queryClient.invalidateQueries({ queryKey: keys.sessions() });
-				}
-			},
-		},
-		queryClient,
+	return useOptimisticRemove<{ sessions: UserSessionInfo[] }>(
+		keys.sessions(),
+		(d, id) => d && { sessions: d.sessions.filter((s) => s.id !== id) },
+		(id) => api.revokeSession(id),
 	);
 }
 
 /** Remove a passkey (with a session): it leaves the list at once, back on failure. */
 export function useRemovePasskey() {
-	return useMutation(
-		{
-			mutationFn: async (id: string) => {
-				const snap = snapshot(queryClient, (k) => k[0] === "passkeys");
-				queryClient.setQueryData<PasskeyList>(
-					keys.passkeys(),
-					(d) => d && { ...d, items: d.items.filter((p) => p.id !== id) },
-				);
-				try {
-					return await api.removePasskey(id);
-				} catch (e) {
-					restore(queryClient, snap);
-					throw e;
-				} finally {
-					void queryClient.invalidateQueries({ queryKey: keys.passkeys() });
-				}
-			},
-		},
-		queryClient,
+	return useOptimisticRemove<PasskeyList>(
+		keys.passkeys(),
+		(d, id) => d && { ...d, items: d.items.filter((p) => p.id !== id) },
+		(id) => api.removePasskey(id),
 	);
 }

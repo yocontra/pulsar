@@ -5,6 +5,7 @@ import { errorText, ProveCancelled } from "../../api/client.ts";
 import type { AgentControlPolicy, AgentProfile } from "../../api/types.ts";
 import { showToast } from "../../lib/store.ts";
 import { controlApi } from "./api.ts";
+import { SwitchRow } from "./shared.tsx";
 
 const POLICIES: {
 	value: AgentControlPolicy;
@@ -62,6 +63,82 @@ const fromProfile = (p: AgentProfile): ProfileDraft => ({
 	promptPrefix: p.promptPrefix ?? "",
 	setupCmd: p.setupCmd ?? "",
 });
+
+function TextField({
+	label,
+	value,
+	onChange,
+	placeholder,
+	maxLength,
+	required,
+	mono,
+}: {
+	label: string;
+	value: string;
+	onChange: (value: string) => void;
+	placeholder?: string;
+	maxLength?: number;
+	required?: boolean;
+	mono?: boolean;
+}) {
+	return (
+		<label className="ds-field">
+			{label}
+			<input
+				type="text"
+				className={
+					mono
+						? "ds-input font-mono text-[length:var(--ds-text-code)]"
+						: "ds-input"
+				}
+				value={value}
+				onChange={(e) => onChange(e.currentTarget.value)}
+				placeholder={placeholder}
+				maxLength={maxLength}
+				required={required}
+				autoCapitalize={mono ? "none" : undefined}
+				spellCheck={mono ? false : undefined}
+			/>
+		</label>
+	);
+}
+
+const ROW_FIELDS: Array<{
+	key: "effort" | "tags";
+	label: string;
+	placeholder: string;
+	maxLength: number;
+}> = [
+	{
+		key: "effort",
+		label: "Reasoning effort",
+		placeholder: "low, medium, high",
+		maxLength: 32,
+	},
+	{
+		key: "tags",
+		label: "Tags (comma-separated)",
+		placeholder: "role:reviewer, focus:tests",
+		maxLength: 200,
+	},
+];
+
+const SWITCH_FIELDS: Array<{
+	key: "worktree" | "copyEnv";
+	title: string;
+	sub: string;
+}> = [
+	{
+		key: "worktree",
+		title: "New worktree",
+		sub: "Isolate sessions using this profile in a fresh git worktree",
+	},
+	{
+		key: "copyEnv",
+		title: "Copy .env files",
+		sub: "Copy detected .env* files when creating a worktree",
+	},
+];
 
 export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 	const [policy, setPolicy] = useState<AgentControlPolicy | null>(null);
@@ -180,24 +257,26 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 	}
 
 	return (
-		<div className={`ctrl-settings${mobile ? " ctrl-mobile" : ""}`}>
-			<div className="ctrl-body">
+		<div className={`ds-stack gap-4${mobile ? " ctrl-mobile" : ""}`}>
+			<div className="ds-stack gap-3">
 				<div className="ctrl-profile-head">
 					<div>
-						<div className="ctrl-label">Agent control policy</div>
-						<p className="ctrl-muted">
+						<div className="font-medium text-[var(--ds-text-2)]">
+							Agent control policy
+						</div>
+						<p className="ds-muted m-0">
 							Controls when agents can spawn, fork, stop, or archive other
 							agents via <code>manage_agent</code>.
 						</p>
 					</div>
 				</div>
 				{policyError && (
-					<p className="ctrl-alert" role="alert">
+					<p className="ds-alert" role="alert">
 						{policyError}
 					</p>
 				)}
 				<div
-					className="ctrl-policy-list"
+					className="ds-stack gap-2"
 					role="radiogroup"
 					aria-label="Agent control policy"
 				>
@@ -216,18 +295,22 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 									disabled={policy === null || savingPolicy}
 									onChange={() => setDraftPolicy(opt.value)}
 								/>
-								<span className="ctrl-radio-text">
-									<span className="ctrl-radio-title">{opt.title}</span>
-									<span className="ctrl-radio-desc">{opt.desc}</span>
+								<span className="ds-stack gap-0.5">
+									<span className="font-semibold text-[var(--ds-text)]">
+										{opt.title}
+									</span>
+									<span className="text-[length:var(--ds-text-secondary)] text-[var(--ds-text-2)]">
+										{opt.desc}
+									</span>
 								</span>
 							</label>
 						);
 					})}
 				</div>
-				<div className="ctrl-actions">
+				<div className="ds-row justify-end flex-wrap pt-1">
 					<button
 						type="button"
-						className="ctrl-btn is-primary"
+						className="ds-btn is-primary"
 						disabled={policy === null || savingPolicy || draftPolicy === policy}
 						onClick={() => void savePolicy()}
 					>
@@ -246,18 +329,20 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 				</div>
 			</div>
 
-			<div className="ctrl-body">
+			<div className="ds-stack gap-3">
 				<div className="ctrl-profile-head">
 					<div>
-						<div className="ctrl-label">Agent profiles</div>
-						<p className="ctrl-muted">
+						<div className="font-medium text-[var(--ds-text-2)]">
+							Agent profiles
+						</div>
+						<p className="ds-muted m-0">
 							Reusable launch presets for harness, worktree, tags, and setup.
 						</p>
 					</div>
 					{!editing && (
 						<button
 							type="button"
-							className="ctrl-btn is-sm"
+							className="ds-btn is-sm"
 							onClick={() => {
 								setFormError(null);
 								setEditing(emptyDraft());
@@ -270,35 +355,29 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 				</div>
 
 				{profilesError && (
-					<p className="ctrl-alert" role="alert">
+					<p className="ds-alert" role="alert">
 						{profilesError}
 					</p>
 				)}
 
 				{editing && (
 					<form
-						className="ctrl-profile-card ctrl-form"
+						className="ctrl-profile-card ds-stack gap-3"
 						onSubmit={(e) => void saveProfile(e)}
 					>
 						<div className="ctrl-field-row">
-							<label className="ctrl-field">
-								<span className="ctrl-label">Profile name</span>
-								<input
-									type="text"
-									className="ctrl-input"
-									value={editing.name}
-									onChange={(e) =>
-										setEditing({ ...editing, name: e.currentTarget.value })
-									}
-									placeholder="e.g. Reviewer"
-									maxLength={64}
-									required
-								/>
-							</label>
-							<label className="ctrl-field">
-								<span className="ctrl-label">Harness</span>
+							<TextField
+								label="Profile name"
+								value={editing.name}
+								onChange={(name) => setEditing({ ...editing, name })}
+								placeholder="e.g. Reviewer"
+								maxLength={64}
+								required
+							/>
+							<label className="ds-field">
+								Harness
 								<select
-									className="ctrl-select"
+									className="ds-input"
 									value={editing.harness}
 									onChange={(e) =>
 										setEditing({ ...editing, harness: e.currentTarget.value })
@@ -314,73 +393,30 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 							</label>
 						</div>
 						<div className="ctrl-field-row">
-							<label className="ctrl-field">
-								<span className="ctrl-label">Reasoning effort</span>
-								<input
-									type="text"
-									className="ctrl-input"
-									value={editing.effort}
-									onChange={(e) =>
-										setEditing({ ...editing, effort: e.currentTarget.value })
-									}
-									placeholder="low, medium, high"
-									maxLength={32}
+							{ROW_FIELDS.map((f) => (
+								<TextField
+									key={f.key}
+									label={f.label}
+									value={editing[f.key]}
+									onChange={(val) => setEditing({ ...editing, [f.key]: val })}
+									placeholder={f.placeholder}
+									maxLength={f.maxLength}
 								/>
-							</label>
-							<label className="ctrl-field">
-								<span className="ctrl-label">Tags (comma-separated)</span>
-								<input
-									type="text"
-									className="ctrl-input"
-									value={editing.tags}
-									onChange={(e) =>
-										setEditing({ ...editing, tags: e.currentTarget.value })
-									}
-									placeholder="role:reviewer, focus:tests"
-									maxLength={200}
-								/>
-							</label>
+							))}
 						</div>
-						<label className="ctrl-toggle-row">
-							<span className="ctrl-toggle-text">
-								<span className="ctrl-toggle-title">New worktree</span>
-								<span className="ctrl-toggle-sub">
-									Isolate sessions using this profile in a fresh git worktree
-								</span>
-							</span>
-							<input
-								type="checkbox"
-								role="switch"
-								aria-checked={editing.worktree}
-								className="d-switch"
-								checked={editing.worktree}
-								onChange={(e) =>
-									setEditing({ ...editing, worktree: e.currentTarget.checked })
-								}
+						{SWITCH_FIELDS.map((f) => (
+							<SwitchRow
+								key={f.key}
+								title={f.title}
+								sub={f.sub}
+								checked={editing[f.key]}
+								onChange={(val) => setEditing({ ...editing, [f.key]: val })}
 							/>
-						</label>
-						<label className="ctrl-toggle-row">
-							<span className="ctrl-toggle-text">
-								<span className="ctrl-toggle-title">Copy .env files</span>
-								<span className="ctrl-toggle-sub">
-									Copy detected .env* files when creating a worktree
-								</span>
-							</span>
-							<input
-								type="checkbox"
-								role="switch"
-								aria-checked={editing.copyEnv}
-								className="d-switch"
-								checked={editing.copyEnv}
-								onChange={(e) =>
-									setEditing({ ...editing, copyEnv: e.currentTarget.checked })
-								}
-							/>
-						</label>
-						<label className="ctrl-field">
-							<span className="ctrl-label">Prompt prefix (optional)</span>
+						))}
+						<label className="ds-field">
+							Prompt prefix (optional)
 							<textarea
-								className="ctrl-textarea"
+								className="ds-input min-h-[76px] resize-y"
 								value={editing.promptPrefix}
 								onChange={(e) =>
 									setEditing({
@@ -391,29 +427,22 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 								placeholder="Prepended instructions for every launch with this profile"
 							/>
 						</label>
-						<label className="ctrl-field">
-							<span className="ctrl-label">Setup command (optional)</span>
-							<input
-								type="text"
-								className="ctrl-input is-mono"
-								value={editing.setupCmd}
-								onChange={(e) =>
-									setEditing({ ...editing, setupCmd: e.currentTarget.value })
-								}
-								placeholder="bun install --frozen-lockfile"
-								autoCapitalize="none"
-								spellCheck={false}
-							/>
-						</label>
+						<TextField
+							label="Setup command (optional)"
+							value={editing.setupCmd}
+							onChange={(setupCmd) => setEditing({ ...editing, setupCmd })}
+							placeholder="bun install --frozen-lockfile"
+							mono
+						/>
 						{formError && (
-							<p className="ctrl-alert" role="alert">
+							<p className="ds-alert" role="alert">
 								{formError}
 							</p>
 						)}
-						<div className="ctrl-actions">
+						<div className="ds-row justify-end flex-wrap pt-1">
 							<button
 								type="button"
-								className="ctrl-btn"
+								className="ds-btn"
 								disabled={savingProfile}
 								onClick={() => {
 									setEditing(null);
@@ -424,7 +453,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 							</button>
 							<button
 								type="submit"
-								className="ctrl-btn is-primary"
+								className="ds-btn is-primary"
 								disabled={savingProfile}
 							>
 								{savingProfile ? "Saving…" : "Save profile"}
@@ -434,32 +463,36 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 				)}
 
 				{profiles === null ? (
-					<p className="ctrl-muted" role="status">
+					<p className="ds-muted m-0" role="status">
 						Loading profiles…
 					</p>
 				) : profiles.length === 0 && !editing ? (
-					<p className="ctrl-empty">No saved profiles yet.</p>
+					<p className="ds-empty m-0 border border-dashed border-[var(--ds-border-strong)] rounded-xl">
+						No saved profiles yet.
+					</p>
 				) : (
 					profiles.map((p) => (
 						<div key={p.id} className="ctrl-profile-card">
-							<div className="ctrl-profile-row">
-								<div className="ctrl-body">
-									<div className="ctrl-radio-title">{p.name}</div>
-									<div className="ctrl-profile-meta">
-										{p.harness && <span className="ctrl-tag">{p.harness}</span>}
-										<span className="ctrl-tag">
+							<div className="flex items-start justify-between gap-3">
+								<div className="ds-stack gap-3">
+									<div className="font-semibold text-[var(--ds-text)]">
+										{p.name}
+									</div>
+									<div className="flex flex-wrap gap-1.5 mt-0.5">
+										{p.harness && <span className="ds-pill">{p.harness}</span>}
+										<span className="ds-pill">
 											{p.worktree ? "Worktree" : "Current"}
 										</span>
 										{p.worktree && (
-											<span className="ctrl-tag">
+											<span className="ds-pill">
 												{p.copyEnv ? "Copy .env" : "No .env"}
 											</span>
 										)}
 										{p.effort && (
-											<span className="ctrl-tag">effort: {p.effort}</span>
+											<span className="ds-pill">effort: {p.effort}</span>
 										)}
 										{p.tags.map((t) => (
-											<span key={t} className="ctrl-tag">
+											<span key={t} className="ds-pill">
 												{t}
 											</span>
 										))}
@@ -470,13 +503,13 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 										</pre>
 									)}
 									{p.promptPrefix && (
-										<p className="ctrl-muted">{p.promptPrefix}</p>
+										<p className="ds-muted m-0">{p.promptPrefix}</p>
 									)}
 								</div>
-								<div className="ctrl-actions">
+								<div className="ds-row justify-end flex-wrap pt-1">
 									<button
 										type="button"
-										className="ctrl-btn is-sm"
+										className="ds-btn is-sm"
 										aria-label={`Edit profile ${p.name}`}
 										onClick={() => {
 											setFormError(null);
@@ -488,7 +521,7 @@ export function ControlSettings({ mobile = false }: { mobile?: boolean }) {
 									</button>
 									<button
 										type="button"
-										className="ctrl-btn is-sm is-danger"
+										className="ds-btn is-sm is-danger"
 										aria-label={`Delete profile ${p.name}`}
 										disabled={deletingId === p.id}
 										onClick={() => void deleteProfile(p)}

@@ -6,9 +6,8 @@
 import { ChartColumnIcon } from "lucide-react";
 import { lazy } from "../../lib/lazy.tsx";
 import {
-	type PageProps,
 	registerCommand,
-	registerPage,
+	registerDualPage,
 	registerSlot,
 	type SlotProps,
 } from "../../lib/registry.tsx";
@@ -17,13 +16,14 @@ import { observer } from "../../lib/signals.ts";
 import { can } from "../../lib/store.ts";
 
 const none = () => <></>;
-const UsageDesktop = lazy<PageProps>(() =>
-	import("../../usage/UsagePages.tsx").then((m) => ({
-		default: m.UsageDesktop,
-	})),
+const { desktop: UsageDesktop } = registerDualPage(
+	"usage",
+	() =>
+		import("../../usage/UsageView.tsx").then((m) => ({
+			default: m.UsageDesktop,
+		})),
+	() => import("../../usage/UsagePhone.tsx"),
 );
-// The phone's Usage tab (Konsta): its own chunk, so the desktop's has none.
-const UsagePhone = lazy<PageProps>(() => import("../../usage/UsagePhone.tsx"));
 const AgentUsage = lazy<{ agentId: string }>(
 	() => import("../../usage/AgentUsage.tsx"),
 	none,
@@ -31,8 +31,6 @@ const AgentUsage = lazy<{ agentId: string }>(
 
 const offered = () => can("usage");
 const open = () => navigate({ view: "page", name: "usage" });
-
-registerPage({ name: "usage", desktop: UsageDesktop, phone: UsagePhone });
 
 registerSlot("sidebar.header", {
 	id: "usage",

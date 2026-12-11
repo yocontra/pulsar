@@ -120,22 +120,28 @@ export default function AgentUsage({
 	);
 	return (
 		<>
-			<span className="usage-agent" data-high={pct !== null && pct >= 80}>
+			<span
+				className="usage-agent ds-num inline-flex items-center gap-2 whitespace-nowrap text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)]"
+				data-high={pct !== null && pct >= 80}
+			>
 				{pct !== null && c?.window && (
 					<span
-						className="usage-agent-ctx"
+						className="inline-flex items-center gap-1"
 						title={`${c.used.toLocaleString()} of ${c.window.toLocaleString()} tokens`}
 					>
 						<span>Context: {pct}% used</span>
 						<span
-							className="usage-bar"
+							className="usage-bar block h-[3px] w-12 rounded-[2px] bg-[var(--ds-surface-2)]"
 							role="meter"
 							aria-label="Context used"
 							aria-valuemin={0}
 							aria-valuemax={100}
 							aria-valuenow={pct}
 						>
-							<span style={{ width: `${pct}%` }} />
+							<span
+								className="block h-full rounded-[2px]"
+								style={{ width: `${pct}%` }}
+							/>
 						</span>
 					</span>
 				)}
@@ -146,7 +152,7 @@ export default function AgentUsage({
 						<Popover.Trigger asChild>
 							<button
 								type="button"
-								className="usage-session-cost"
+								className="text-inherit font-inherit cursor-pointer underline decoration-dotted underline-offset-[3px]"
 								title="Session usage by model"
 							>
 								{costLabel}
@@ -154,7 +160,7 @@ export default function AgentUsage({
 						</Popover.Trigger>
 						<Popover.Portal>
 							<Popover.Content
-								className="usage-cost-detail usage-cost-breakdown"
+								className="usage-cost-detail usage-cost-breakdown z-[1000] max-w-[min(95vw,32rem)] max-h-[var(--radix-popover-content-available-height)] overflow-auto rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] bg-[var(--ds-surface)] p-3 text-[var(--ds-text)] shadow-[var(--ds-shadow-md)]"
 								sideOffset={6}
 								collisionPadding={8}
 								aria-label="Session usage by model"

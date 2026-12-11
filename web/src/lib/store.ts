@@ -34,6 +34,7 @@ import {
 	type SnapshotBranch,
 	writeSnapshot,
 } from "./snapshot.ts";
+import { readJsonStorage, writeStorage } from "./storage.ts";
 
 type Bridge = typeof import("../data/bridge.ts");
 let bridgeLoad: Promise<Bridge> | null = null;
@@ -50,18 +51,13 @@ function withData(fn: (b: Bridge) => unknown) {
 // ------------------------------------------------------------ persistence
 
 function load<T>(key: string, fallback: T): T {
-	try {
-		const raw = localStorage.getItem(`pulsar.${key}`);
-		return raw ? (JSON.parse(raw) as T) : fallback;
-	} catch {
-		return fallback;
-	}
+	return readJsonStorage<T>(`pulsar.${key}`, fallback);
 }
 function save(key: string, value: unknown) {
 	try {
 		const s = JSON.stringify(value);
 		// Keep the offline cache small (plan budget: 200 KB).
-		if (s.length < 200_000) localStorage.setItem(`pulsar.${key}`, s);
+		if (s.length < 200_000) writeStorage(`pulsar.${key}`, s);
 	} catch {}
 }
 

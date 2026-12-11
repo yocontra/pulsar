@@ -8,51 +8,25 @@
 import { Button } from "konsta/react";
 import { MonitorIcon, TerminalIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { useState } from "react";
-import type { FailureKind } from "../api/client.ts";
+import {
+	FailureMore,
+	FirstRunStepBody,
+	useFailureScreen,
+} from "../components/StatusShared.tsx";
 import { copyText } from "../lib/clipboard.ts";
-import { offlineCopy } from "../lib/reach.ts";
 import { navigate } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
-import {
-	FAILURE_COPY,
-	FAILURE_ICONS,
-	FIRST_RUN_STEPS,
-} from "../lib/status-copy.ts";
-import { failure, hello, lastKnown, retry } from "../lib/store.ts";
+import { FAILURE_ICONS, FIRST_RUN_STEPS } from "../lib/status-copy.ts";
+import { failure, hello, lastKnown } from "../lib/store.ts";
 import { IonContent } from "./ionic.ts";
 import { linkWord } from "./rows.tsx";
 import { GroupedList, ListItem } from "./ui/GroupedList.tsx";
 import { LinkRow, RowIcon, ValueRow } from "./ui/rows.tsx";
 
-function FailureMore({ kind }: { kind: FailureKind }) {
-	const entry = FAILURE_COPY[kind];
-	if (entry.bullets)
-		return (
-			<ul>
-				{entry.bullets.map((b) => (
-					<li key={b}>{b}</li>
-				))}
-			</ul>
-		);
-	if (entry.command)
-		return (
-			<>
-				<p>On that machine, run:</p>
-				<pre>{entry.command}</pre>
-			</>
-		);
-	return entry.note ? <p>{entry.note}</p> : null;
-}
-
 const Failure = observer(function Failure() {
 	const f = failure.value;
-	const [busy, setBusy] = useState(false);
+	const { copy: c, busy, onRetry } = useFailureScreen(f?.kind ?? "http", true);
 	if (!f) return null;
-	const c =
-		f.kind === "offline"
-			? { ...FAILURE_COPY.offline, ...offlineCopy(true) }
-			: FAILURE_COPY[f.kind];
 	const Icon = FAILURE_ICONS[f.kind];
 	const known = lastKnown();
 	const detail = f.kind === "http" ? f.detail : undefined;
@@ -72,11 +46,7 @@ const Failure = observer(function Failure() {
 					rounded
 					className="p-status-btn"
 					disabled={busy}
-					onClick={async () => {
-						setBusy(true);
-						await retry();
-						setBusy(false);
-					}}
+					onClick={() => void onRetry()}
 				>
 					{busy ? "Trying Again…" : "Try Again"}
 				</Button>
@@ -84,7 +54,7 @@ const Failure = observer(function Failure() {
 					<details className="st-more">
 						<summary>{c.moreLabel}</summary>
 						<div className="p-status-more">
-							<FailureMore kind={f.kind} />
+							<FailureMore kind={f.kind} showNote={false} />
 							{detail && <p className="st-code">{detail}</p>}
 						</div>
 					</details>
@@ -166,15 +136,7 @@ const FirstRun = observer(function FirstRun() {
 			<GroupedList title="Get Started">
 				{FIRST_RUN_STEPS.map((s) => (
 					<Step key={s.n} n={s.n}>
-						{"code" in s ? (
-							<>
-								{s.bodyPrefix}
-								<code>{s.code}</code>
-								{s.bodySuffix}
-							</>
-						) : (
-							s.body
-						)}
+						<FirstRunStepBody step={s} />
 					</Step>
 				))}
 			</GroupedList>

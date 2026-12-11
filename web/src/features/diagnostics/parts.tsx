@@ -12,8 +12,10 @@ import {
 	CircleXIcon,
 	CopyIcon,
 	LoaderCircleIcon,
+	TriangleAlertIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ApiError } from "../../api/client.ts";
 import type { DiagCheck, DiagLevel } from "../../api/types.ts";
 import { useNow } from "../../data/clock.ts";
 import { ago } from "../../ds/index.ts";
@@ -70,10 +72,16 @@ export function LevelIcon({ level }: { level: DiagLevel }) {
 	return (
 		<span className={`diag-level is-${level}`}>
 			<Icon aria-hidden="true" />
-			<span className="diag-sr">{LEVEL_LABEL[level]}: </span>
+			<span className="diag-sr ds-sr">{LEVEL_LABEL[level]}: </span>
 		</span>
 	);
 }
+
+const STATUS_TONE: Partial<Record<Health, string>> = {
+	ok: "ds-tone-ok",
+	notes: "ds-tone-warn",
+	problems: "ds-tone-danger",
+};
 
 /** A machine's overall state as an icon on a tinted disc. */
 export function StatusIcon({ tone }: { tone: Health }) {
@@ -88,10 +96,21 @@ export function StatusIcon({ tone }: { tone: Health }) {
 						? LoaderCircleIcon
 						: CircleDashedIcon;
 	return (
-		<span className={`diag-status is-${tone}`} aria-hidden="true">
-			<Icon className={tone === "checking" ? "diag-spin" : undefined} />
+		<span
+			className={`diag-status ${STATUS_TONE[tone] ?? ""}`}
+			aria-hidden="true"
+		>
+			<Icon className={tone === "checking" ? "ds-spin-anim" : undefined} />
 		</span>
 	);
+}
+
+export function SelfBadge({ self }: { self: boolean }) {
+	return self ? (
+		<span className="ds-pill flex-none text-[11px] font-medium">
+			This machine
+		</span>
+	) : null;
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -112,7 +131,7 @@ function CopyButton({ text }: { text: string }) {
 	return (
 		<button
 			type="button"
-			className="diag-copy"
+			className="diag-copy ds-btn-reset ds-focus-ring inline-flex flex-none items-center gap-1 min-h-[28px] px-2 rounded-md text-xs font-semibold text-[var(--ds-accent-text,var(--ds-text-2))] hover:bg-[var(--ds-surface-2)]"
 			aria-label={`Copy ${text}`}
 			onClick={() => void copy()}
 		>
@@ -129,11 +148,14 @@ function CopyButton({ text }: { text: string }) {
 /** Doctor's fix: its prose, and each command as a chip with a Copy button. */
 export function Fix({ fix }: { fix: string }) {
 	return (
-		<span className="diag-fix">
-			<span className="diag-fix-label">Fix: </span>
+		<span className="diag-fix mt-1 text-[0.93em] leading-[1.9] text-[var(--ds-text-2)]">
+			<span className="font-semibold">Fix: </span>
 			{fixParts(fix).map((p, i) =>
 				p.command ? (
-					<span key={i} className="diag-cmd">
+					<span
+						key={i}
+						className="diag-cmd inline-flex max-w-full items-center gap-0.5 rounded-lg border border-[var(--ds-border)] bg-[var(--ds-code-inline-bg)] py-0.5 pr-0.5 pl-2.5 align-middle leading-[1.4]"
+					>
 						<code>{p.text}</code>
 						<CopyButton text={p.text} />
 					</span>
@@ -156,12 +178,12 @@ export function CheckBody({
 	detail?: boolean;
 }) {
 	return (
-		<span className="diag-check-body">
-			<span className="diag-check-text">
+		<span className="diag-check-body ds-stack gap-[3px] [overflow-wrap:anywhere]">
+			<span className="diag-check-text text-[var(--ds-text)]">
 				<Text text={c.text} />
 			</span>
 			{detail && (
-				<span className="diag-check-detail">
+				<span className="text-[0.86em] text-[var(--ds-text-3)]">
 					{GROUP_LABEL[c.group] ?? c.group}
 				</span>
 			)}
@@ -232,8 +254,8 @@ export function CheckStatus({ d }: { d: Diagnostics }) {
 		const left = d.machines.filter((m) => m.checking).length;
 		const elapsed = Math.max(0, Math.round((now - d.startedAt) / 1000));
 		return (
-			<span className="diag-progress" role="status">
-				<LoaderCircleIcon className="diag-spin" aria-hidden="true" />
+			<span className="diag-progress ds-num" role="status">
+				<LoaderCircleIcon className="ds-spin-anim" aria-hidden="true" />
 				{left
 					? `Checking ${left} machine${left === 1 ? "" : "s"}…`
 					: "Checking…"}{" "}
@@ -243,7 +265,7 @@ export function CheckStatus({ d }: { d: Diagnostics }) {
 	}
 	if (!checkedAt) return null;
 	return (
-		<span className="diag-progress" data-testid="diag-checked">
+		<span className="diag-progress ds-num" data-testid="diag-checked">
 			Checked {ago(checkedAt, now)}
 		</span>
 	);
@@ -256,4 +278,49 @@ export function skewText(d: Diagnostics): string | null {
 	return `Machines run different Pulsar versions (newest ${d.newest}). ${behind
 		.map((m) => `Upgrade pulsar on ${m.name}.`)
 		.join(" ")}`;
+}
+
+export function DiagnosticsListStatus({
+	list,
+	inset = false,
+}: {
+	list: Diagnostics["list"];
+	inset?: boolean;
+}) {
+	const pad = inset ? " diag-inset" : "";
+	return (
+		<>
+			{list.isError && !list.data && (
+				<p className={`diag-error${pad}`} role="alert">
+					{list.error instanceof ApiError
+						? list.error.message
+						: "Couldn't load diagnostics."}
+				</p>
+			)}
+			{!list.data && !list.isError && (
+				<p className={`ds-muted my-4${pad}`}>Finding machines…</p>
+			)}
+		</>
+	);
+}
+
+export function DiagnosticsSkew({
+	d,
+	inset = false,
+}: {
+	d: Diagnostics;
+	inset?: boolean;
+}) {
+	const skew = skewText(d);
+	if (!skew) return null;
+	return (
+		<div
+			className={`diag-skew ds-warn flex items-start gap-2 [overflow-wrap:anywhere]${inset ? " diag-inset" : ""}`}
+			role="note"
+			aria-label="Version skew"
+		>
+			<TriangleAlertIcon aria-hidden="true" />
+			<span>{skew}</span>
+		</div>
+	);
 }

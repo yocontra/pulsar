@@ -11,6 +11,7 @@ import type {
 	ControlResult,
 	YoloResult,
 } from "../../api/types.ts";
+import { readJsonStorage, writeJsonStorage } from "../../lib/storage.ts";
 import { showToast } from "../../lib/store.ts";
 
 const CATALOG_MS = 30_000;
@@ -52,36 +53,18 @@ const RECENT_KEY = "pulsar.slash.recent";
 const RECENT_MAX = 8;
 
 export function recentFor(harness: string): string[] {
-	try {
-		const all = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "{}") as Record<
-			string,
-			string[]
-		>;
-		return Array.isArray(all[harness]) ? all[harness].slice(0, RECENT_MAX) : [];
-	} catch {
-		return [];
-	}
+	const all = readJsonStorage<Record<string, string[]>>(RECENT_KEY, {});
+	return Array.isArray(all[harness]) ? all[harness].slice(0, RECENT_MAX) : [];
 }
 
 export function noteRecent(harness: string, name: string) {
-	try {
-		const all = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "{}") as Record<
-			string,
-			string[]
-		>;
-		const list = [name, ...(all[harness] ?? []).filter((n) => n !== name)];
-		all[harness] = list.slice(0, RECENT_MAX);
-		localStorage.setItem(RECENT_KEY, JSON.stringify(all));
-	} catch {}
+	const all = readJsonStorage<Record<string, string[]>>(RECENT_KEY, {});
+	const list = [name, ...(all[harness] ?? []).filter((n) => n !== name)];
+	all[harness] = list.slice(0, RECENT_MAX);
+	writeJsonStorage(RECENT_KEY, all);
 }
 
 // ---- running and switching ----
-
-/** What a control result says, for a toast. */
-export function outcomeText(r: ControlResult, what: string): string {
-	if (r.result === "ok") return what;
-	return `${r.detail ?? r.result}`;
-}
 
 /** Switches the agent's mode; a toast says what happened. */
 export async function switchMode(

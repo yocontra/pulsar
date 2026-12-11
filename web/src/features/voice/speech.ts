@@ -1,4 +1,5 @@
 import { signal } from "../../lib/signals.ts";
+import { readJsonStorage, writeJsonStorage } from "../../lib/storage.ts";
 
 export const VOICE_PREFS_KEY = "pulsar.voice.v1";
 export const MAX_SPEECH_CHARS = 2400;
@@ -21,21 +22,19 @@ export function clampSpeechRate(rate: number): number {
 }
 
 function loadVoicePrefs(): VoicePrefs {
-	try {
-		const raw = globalThis.localStorage?.getItem(VOICE_PREFS_KEY);
-		if (!raw) return DEFAULT_PREFS;
-		const parsed = JSON.parse(raw) as Partial<VoicePrefs>;
-		return {
-			autoSpeak: parsed.autoSpeak === true,
-			rate:
-				typeof parsed.rate === "number"
-					? clampSpeechRate(parsed.rate)
-					: DEFAULT_PREFS.rate,
-			voiceURI: typeof parsed.voiceURI === "string" ? parsed.voiceURI : "",
-		};
-	} catch {
-		return DEFAULT_PREFS;
-	}
+	const parsed = readJsonStorage<Partial<VoicePrefs> | null>(
+		VOICE_PREFS_KEY,
+		null,
+	);
+	if (!parsed) return DEFAULT_PREFS;
+	return {
+		autoSpeak: parsed.autoSpeak === true,
+		rate:
+			typeof parsed.rate === "number"
+				? clampSpeechRate(parsed.rate)
+				: DEFAULT_PREFS.rate,
+		voiceURI: typeof parsed.voiceURI === "string" ? parsed.voiceURI : "",
+	};
 }
 
 export const voicePrefs = signal<VoicePrefs>(loadVoicePrefs());
@@ -49,9 +48,7 @@ export function setVoicePrefs(patch: Partial<VoicePrefs>): void {
 		voiceURI: patch.voiceURI !== undefined ? patch.voiceURI : cur.voiceURI,
 	};
 	voicePrefs.value = next;
-	try {
-		globalThis.localStorage?.setItem(VOICE_PREFS_KEY, JSON.stringify(next));
-	} catch {}
+	writeJsonStorage(VOICE_PREFS_KEY, next);
 }
 
 /** Strips Markdown syntax into natural spoken text, capped at MAX_SPEECH_CHARS. */

@@ -5,6 +5,8 @@ import { AgentAvatar, harnessName } from "../../ds/index.ts";
 import { slugify } from "../../lib/format.ts";
 import { showToast } from "../../lib/store.ts";
 import type { ModalMode } from "./useRooms.ts";
+import "../control/control.css";
+import "./rooms.css";
 
 export function RoomModalBody({
 	mode,
@@ -105,17 +107,17 @@ export function RoomModalBody({
 
 	return (
 		<form
-			className={`ctrl-form${mobile ? " ctrl-mobile" : ""}`}
+			className={`ds-stack gap-3${mobile ? " ctrl-mobile" : ""}`}
 			onSubmit={(e) => void onSubmit(e)}
 		>
 			{mode === "create" && (
 				<>
 					<div className="ctrl-field-row">
-						<label className="ctrl-field">
-							<span className="ctrl-label">Title</span>
+						<label className="ds-field">
+							Title
 							<input
 								type="text"
-								className="ctrl-input"
+								className="ds-input"
 								placeholder="Auth Migration Swarm"
 								value={title}
 								onChange={(e) => {
@@ -126,11 +128,11 @@ export function RoomModalBody({
 								}}
 							/>
 						</label>
-						<label className="ctrl-field">
-							<span className="ctrl-label">Slug</span>
+						<label className="ds-field">
+							Slug
 							<input
 								type="text"
-								className="ctrl-input is-mono"
+								className="ds-input font-mono text-[length:var(--ds-text-code)]"
 								placeholder="auth-migration"
 								value={slug}
 								onChange={(e) => {
@@ -142,10 +144,10 @@ export function RoomModalBody({
 							/>
 						</label>
 					</div>
-					<label className="ctrl-field">
-						<span className="ctrl-label">Kind</span>
+					<label className="ds-field">
+						Kind
 						<select
-							className="ctrl-select"
+							className="ds-input"
 							value={kind}
 							onChange={(e) => setKind(e.currentTarget.value as RoomKind)}
 						>
@@ -154,107 +156,74 @@ export function RoomModalBody({
 							<option value="room">Bus Room (shared chat)</option>
 						</select>
 					</label>
-					<label className="ctrl-field">
-						<span className="ctrl-label">Shared goal (optional)</span>
+					<label className="ds-field">
+						Shared goal (optional)
 						<textarea
-							className="ctrl-textarea"
+							className="ds-input min-h-[76px] resize-y"
 							placeholder="What outcome should this room coordinate?"
 							value={goal}
 							onChange={(e) => setGoal(e.currentTarget.value)}
 						/>
 					</label>
 					{agents.length > 0 && (
-						<div className="ctrl-field">
-							<span className="ctrl-label">Initial members (optional)</span>
-							<div className="rooms-modal-picks">
-								{agents.slice(0, 12).map((a) => {
-									const on = selectedIds.includes(a.id);
-									return (
-										<button
-											key={a.id}
-											type="button"
-											className={`rooms-pick-chip${on ? " is-selected" : ""}`}
-											aria-pressed={on}
-											title={`${on ? "Deselect" : "Select"} ${a.name}`}
-											onClick={() => toggleSelected(a.id)}
-										>
-											<AgentAvatar harness={a.harness} size="xs" />
-											<span>{a.name}</span>
-										</button>
-									);
-								})}
-							</div>
-						</div>
+						<AgentChipPicker
+							label="Initial members (optional)"
+							agents={agents}
+							selectedIds={selectedIds}
+							onToggle={toggleSelected}
+						/>
 					)}
 				</>
 			)}
 
 			{mode === "committee" && (
 				<>
-					<p className="ctrl-muted">
+					<p className="ds-muted m-0">
 						Convene a read-only debate across contrasting harnesses. Members
 						analyze tradeoffs without editing files.
 					</p>
-					<label className="ctrl-field">
-						<span className="ctrl-label">Debate topic</span>
+					<label className="ds-field">
+						Debate topic
 						<textarea
-							className="ctrl-textarea"
+							className="ds-input min-h-[76px] resize-y"
 							placeholder="Should we migrate session state to SQLite WAL or keep append-only logs?"
 							value={topic}
 							onChange={(e) => setTopic(e.currentTarget.value)}
 							required
 						/>
 					</label>
-					<label className="ctrl-field">
-						<span className="ctrl-label">Room title (optional)</span>
+					<label className="ds-field">
+						Room title (optional)
 						<input
 							type="text"
-							className="ctrl-input"
+							className="ds-input"
 							placeholder="Committee: Storage Engine"
 							value={title}
 							onChange={(e) => setTitle(e.currentTarget.value)}
 						/>
 					</label>
 					{agents.length > 0 && (
-						<div className="ctrl-field">
-							<span className="ctrl-label">
-								Panel agents (leave empty to auto-pick contrasting harnesses)
-							</span>
-							<div className="rooms-modal-picks">
-								{agents.slice(0, 12).map((a) => {
-									const on = selectedIds.includes(a.id);
-									return (
-										<button
-											key={a.id}
-											type="button"
-											className={`rooms-pick-chip${on ? " is-selected" : ""}`}
-											aria-pressed={on}
-											title={`${on ? "Remove" : "Include"} ${a.name} (${harnessName(a.harness)})`}
-											onClick={() => toggleSelected(a.id)}
-										>
-											<AgentAvatar harness={a.harness} size="xs" />
-											<span>
-												{a.name} · {harnessName(a.harness)}
-											</span>
-										</button>
-									);
-								})}
-							</div>
-						</div>
+						<AgentChipPicker
+							label="Panel agents (leave empty to auto-pick contrasting harnesses)"
+							agents={agents}
+							selectedIds={selectedIds}
+							onToggle={toggleSelected}
+							withHarness
+						/>
 					)}
 				</>
 			)}
 
 			{mode === "advisor" && (
 				<>
-					<p className="ctrl-muted">
+					<p className="ds-muted m-0">
 						Ask a contrasting harness advisor for a fast, read-only second
 						opinion.
 					</p>
-					<label className="ctrl-field">
-						<span className="ctrl-label">Question</span>
+					<label className="ds-field">
+						Question
 						<textarea
-							className="ctrl-textarea"
+							className="ds-input min-h-[76px] resize-y"
 							placeholder="Check this PR plan for concurrency hazards or missing rollback edges."
 							value={question}
 							onChange={(e) => setQuestion(e.currentTarget.value)}
@@ -262,10 +231,10 @@ export function RoomModalBody({
 						/>
 					</label>
 					<div className="ctrl-field-row">
-						<label className="ctrl-field">
-							<span className="ctrl-label">Subject session (optional)</span>
+						<label className="ds-field">
+							Subject session (optional)
 							<select
-								className="ctrl-select"
+								className="ds-input"
 								value={targetAgentId}
 								onChange={(e) => setTargetAgentId(e.currentTarget.value)}
 							>
@@ -277,10 +246,10 @@ export function RoomModalBody({
 								))}
 							</select>
 						</label>
-						<label className="ctrl-field">
-							<span className="ctrl-label">Advisor agent (optional)</span>
+						<label className="ds-field">
+							Advisor agent (optional)
 							<select
-								className="ctrl-select"
+								className="ds-input"
 								value={advisorId}
 								onChange={(e) => setAdvisorId(e.currentTarget.value)}
 							>
@@ -297,15 +266,15 @@ export function RoomModalBody({
 			)}
 
 			{error && (
-				<p className="ctrl-alert" role="alert">
+				<p className="ds-alert" role="alert">
 					{error}
 				</p>
 			)}
 
-			<div className="ctrl-actions">
+			<div className="ds-row justify-end flex-wrap pt-1">
 				<button
 					type="button"
-					className="ctrl-btn"
+					className="ds-btn"
 					title="Cancel"
 					disabled={submitting}
 					onClick={onClose}
@@ -314,7 +283,7 @@ export function RoomModalBody({
 				</button>
 				<button
 					type="submit"
-					className="ctrl-btn is-primary"
+					className="ds-btn is-primary"
 					title="Submit"
 					disabled={submitting}
 				>
@@ -340,4 +309,48 @@ export function modalTitle(mode: ModalMode): string {
 		case "advisor":
 			return "Ask Read-Only Advisor";
 	}
+}
+
+function AgentChipPicker({
+	label,
+	agents,
+	selectedIds,
+	onToggle,
+	withHarness = false,
+}: {
+	label: string;
+	agents: AgentRow[];
+	selectedIds: string[];
+	onToggle: (id: string) => void;
+	withHarness?: boolean;
+}) {
+	return (
+		<div className="ds-field">
+			<span>{label}</span>
+			<div className="flex items-center gap-1.5 flex-wrap">
+				{agents.slice(0, 12).map((a) => {
+					const on = selectedIds.includes(a.id);
+					return (
+						<button
+							key={a.id}
+							type="button"
+							className={`rooms-pick-chip${on ? " is-selected" : ""}`}
+							aria-pressed={on}
+							title={
+								withHarness
+									? `${on ? "Remove" : "Include"} ${a.name} (${harnessName(a.harness)})`
+									: `${on ? "Deselect" : "Select"} ${a.name}`
+							}
+							onClick={() => onToggle(a.id)}
+						>
+							<AgentAvatar harness={a.harness} size="xs" />
+							<span>
+								{withHarness ? `${a.name} · ${harnessName(a.harness)}` : a.name}
+							</span>
+						</button>
+					);
+				})}
+			</div>
+		</div>
+	);
 }

@@ -63,10 +63,12 @@ async function run(
 	const op = action === "withdraw" ? "queue.withdraw" : "queue.promote";
 	// Waiting in this node's outbox: the check is this node's.
 	const target = item.where === "outbox" ? {} : { agent: item.agentId };
-	return api.acting(op, target, { messageId: item.messageId }, (assertion) =>
-		api.queueAct(item.agentId, item.messageId, action, {
-			...(assertion !== undefined ? { assertion } : {}),
-		}),
+	return api.actPost(
+		op,
+		target,
+		`/agents/${encodeURIComponent(item.agentId)}/queue/${encodeURIComponent(item.messageId)}/${action}`,
+		{ messageId: item.messageId },
+		{ body: {} },
 	);
 }
 
@@ -192,7 +194,10 @@ function Row({ item }: { item: QueueItem }) {
 	) =>
 		busy === action ? (
 			<span className="q-progress" role="status">
-				<LoaderCircleIcon className="q-spin" aria-hidden="true" />
+				<LoaderCircleIcon
+					className="ds-spin-anim size-3.5"
+					aria-hidden="true"
+				/>
 				{action === "withdraw"
 					? "Cancelling"
 					: action === "promote"
@@ -267,7 +272,10 @@ function Row({ item }: { item: QueueItem }) {
 					<div className="q-actions">
 						{busy === "edit" ? (
 							<span className="q-progress" role="status">
-								<LoaderCircleIcon className="q-spin" aria-hidden="true" />
+								<LoaderCircleIcon
+									className="ds-spin-anim size-3.5"
+									aria-hidden="true"
+								/>
 								Saving
 							</span>
 						) : (

@@ -330,7 +330,7 @@ function Bar({
 					}
 				}}
 			/>
-			<span className="msr-sr" aria-live="polite">
+			<span className="ds-sr" aria-live="polite">
 				{spoken}
 			</span>
 			<span

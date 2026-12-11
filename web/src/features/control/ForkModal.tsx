@@ -1,4 +1,4 @@
-import { BookmarkIcon, GitForkIcon, Loader2Icon, XIcon } from "lucide-react";
+import { BookmarkIcon, GitForkIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { launchable } from "../../../../src/harnesses/catalog.ts";
 import { errorText, ProveCancelled } from "../../api/client.ts";
@@ -6,6 +6,7 @@ import type { AgentRow } from "../../api/types.ts";
 import { navigate } from "../../lib/router.ts";
 import { refreshAll, showToast } from "../../lib/store.ts";
 import { controlApi } from "./api.ts";
+import { BusyButton, SwitchRow } from "./shared.tsx";
 
 export function ForkBody({
 	agent,
@@ -64,10 +65,10 @@ export function ForkBody({
 
 	return (
 		<form
-			className={`ctrl-form${mobile ? " ctrl-mobile" : ""}`}
+			className={`ds-stack gap-3${mobile ? " ctrl-mobile" : ""}`}
 			onSubmit={(e) => void onSubmit(e)}
 		>
-			<p className="ctrl-muted">
+			<p className="ds-muted m-0">
 				Start a new session from <strong>{agent.name}</strong> with its own
 				workspace or branch.
 			</p>
@@ -89,21 +90,21 @@ export function ForkBody({
 				</div>
 			)}
 			<div className="ctrl-field-row">
-				<label className="ctrl-field">
-					<span className="ctrl-label">Agent name</span>
+				<label className="ds-field">
+					Agent name
 					<input
 						type="text"
-						className="ctrl-input"
+						className="ds-input"
 						value={name}
 						onChange={(e) => setName(e.currentTarget.value)}
 						placeholder={`${agent.name}-fork`}
 						maxLength={80}
 					/>
 				</label>
-				<label className="ctrl-field">
-					<span className="ctrl-label">Harness</span>
+				<label className="ds-field">
+					Harness
 					<select
-						className="ctrl-select"
+						className="ds-input"
 						value={harness}
 						onChange={(e) => setHarness(e.currentTarget.value)}
 					>
@@ -118,11 +119,11 @@ export function ForkBody({
 					</select>
 				</label>
 			</div>
-			<label className="ctrl-field">
-				<span className="ctrl-label">Branch (optional)</span>
+			<label className="ds-field">
+				Branch (optional)
 				<input
 					type="text"
-					className="ctrl-input is-mono"
+					className="ds-input font-mono text-[length:var(--ds-text-code)]"
 					value={branch}
 					onChange={(e) => setBranch(e.currentTarget.value)}
 					placeholder="Auto-named worktree branch"
@@ -130,84 +131,52 @@ export function ForkBody({
 					spellCheck={false}
 				/>
 			</label>
-			<label className="ctrl-toggle-row">
-				<span className="ctrl-toggle-text">
-					<span className="ctrl-toggle-title">Create new worktree</span>
-					<span className="ctrl-toggle-sub">
-						Isolate file changes in a sibling git worktree
-					</span>
-				</span>
-				<input
-					type="checkbox"
-					role="switch"
-					aria-checked={forkRef ? true : worktree}
-					className="d-switch"
-					checked={forkRef ? true : worktree}
-					disabled={Boolean(forkRef)}
-					onChange={(e) => setWorktree(e.currentTarget.checked)}
-				/>
-			</label>
+			<SwitchRow
+				title="Create new worktree"
+				sub="Isolate file changes in a sibling git worktree"
+				checked={forkRef ? true : worktree}
+				disabled={Boolean(forkRef)}
+				onChange={setWorktree}
+			/>
 			{(forkRef || worktree) && (
-				<label className="ctrl-toggle-row">
-					<span className="ctrl-toggle-text">
-						<span className="ctrl-toggle-title">Copy .env files</span>
-						<span className="ctrl-toggle-sub">
-							Bring local environment files into the new worktree
-						</span>
-					</span>
-					<input
-						type="checkbox"
-						role="switch"
-						aria-checked={copyEnv}
-						className="d-switch"
-						checked={copyEnv}
-						onChange={(e) => setCopyEnv(e.currentTarget.checked)}
-					/>
-				</label>
+				<SwitchRow
+					title="Copy .env files"
+					sub="Bring local environment files into the new worktree"
+					checked={copyEnv}
+					onChange={setCopyEnv}
+				/>
 			)}
-			<label className="ctrl-field">
-				<span className="ctrl-label">Initial prompt (optional)</span>
+			<label className="ds-field">
+				Initial prompt (optional)
 				<textarea
-					className="ctrl-textarea"
+					className="ds-input min-h-[76px] resize-y"
 					value={prompt}
 					onChange={(e) => setPrompt(e.currentTarget.value)}
 					placeholder="What should the forked agent focus on?"
 				/>
 			</label>
 			{error && (
-				<p className="ctrl-alert" role="alert">
+				<p className="ds-alert" role="alert">
 					{error}
 				</p>
 			)}
-			<div className="ctrl-actions">
+			<div className="ds-row justify-end flex-wrap pt-1">
 				<button
 					type="button"
-					className="ctrl-btn"
+					className="ds-btn"
 					disabled={submitting}
 					onClick={onClose}
 				>
 					Cancel
 				</button>
-				<button
+				<BusyButton
 					type="submit"
-					className="ctrl-btn is-primary"
-					disabled={submitting}
-				>
-					{submitting ? (
-						<>
-							<Loader2Icon
-								className="size-3.5 animate-spin"
-								aria-hidden="true"
-							/>
-							Forking…
-						</>
-					) : (
-						<>
-							<GitForkIcon className="size-3.5" aria-hidden="true" />
-							Fork agent
-						</>
-					)}
-				</button>
+					className="ds-btn is-primary"
+					busy={submitting}
+					busyLabel="Forking…"
+					icon={<GitForkIcon className="size-3.5" aria-hidden="true" />}
+					label="Fork agent"
+				/>
 			</div>
 		</form>
 	);

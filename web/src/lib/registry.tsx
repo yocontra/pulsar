@@ -25,6 +25,7 @@ import type {
 import type { Target } from "../components/Composer.tsx";
 import type { ComposerDraft } from "./composer-draft.ts";
 import { type Route, registerPageName } from "./hash.ts";
+import { lazy } from "./lazy.tsx";
 import { observer, type Signal, signal } from "./signals.ts";
 
 interface Entry {
@@ -278,6 +279,20 @@ export function registerPage(p: PageEntry): () => void {
 	return () => {
 		if (pages.get(p.name) === p) pages.delete(p.name);
 	};
+}
+
+type PageLoader = () => Promise<{ default: ComponentType<PageProps> }>;
+
+/** Registers a lazy dual-layout page (`desktop` + `phone`) and returns both lazy wrappers. */
+export function registerDualPage(
+	name: string,
+	desktop: PageLoader,
+	phone: PageLoader,
+) {
+	const d = lazy<PageProps>(desktop);
+	const p = lazy<PageProps>(phone);
+	registerPage({ name, desktop: d, phone: p });
+	return { desktop: d, phone: p };
 }
 
 /** The registered page for a `page` route. */

@@ -10,7 +10,7 @@ import type {
 	HostedWrite,
 	HostedWriteReceipt,
 } from "../../../../src/hosted/wire.ts";
-import { ApiError, api, ProveCancelled, request } from "../../api/client.ts";
+import { ApiError, api, ProveCancelled } from "../../api/client.ts";
 import { hello } from "../../lib/store.ts";
 import { rememberHostedRequest } from "./HostedReceipts.tsx";
 import { providers, taskUrl } from "./providers.ts";
@@ -98,25 +98,21 @@ export function HostedAction({
 		setBusy(true);
 		setError("");
 		try {
-			const result = await api.acting(
+			const result = await api.actPost<HostedWriteReceipt>(
 				"hosted.write",
 				target,
+				"/hosted",
 				intent,
-				(assertion) => {
-					posted = true;
-					if (!checking) {
-						setSubmission({ machine, params });
-						setReceipt(null);
-						rememberHostedRequest(source, { state: "unknown" });
-					}
-					return request<HostedWriteReceipt>("/hosted", {
-						method: "POST",
-						body: {
-							...target,
-							params: intent,
-							...(assertion !== undefined ? { assertion } : {}),
-						},
-					});
+				{
+					body: { ...target, params: intent },
+					beforeSend: () => {
+						posted = true;
+						if (!checking) {
+							setSubmission({ machine, params });
+							setReceipt(null);
+							rememberHostedRequest(source, { state: "unknown" });
+						}
+					},
 				},
 			);
 			setReceipt(result);

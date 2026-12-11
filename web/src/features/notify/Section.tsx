@@ -70,49 +70,44 @@ export function useAgentActivity() {
 			setBusy(false);
 		}
 	};
-	const toggleInApp = async (v: boolean) => {
+	const toggle = async (
+		patch: Partial<Record<"inApp" | "previews" | "commandApprovals", boolean>>,
+	) => {
 		setError(null);
 		try {
-			await update({ inApp: v });
+			await update(patch);
 		} catch {
 			setError("Could not save. Try again.");
 		}
 	};
-	const togglePreviews = async (v: boolean) => {
-		setError(null);
-		try {
-			await update({ previews: v });
-		} catch {
-			setError("Could not save. Try again.");
-		}
-	};
-	const toggleCommandApprovals = async (v: boolean) => {
-		setError(null);
-		try {
-			await update({ commandApprovals: v });
-		} catch {
-			setError("Could not save. Try again.");
-		}
-	};
-	return {
-		error,
-		busy,
-		choose,
-		toggleInApp,
-		togglePreviews,
-		toggleCommandApprovals,
-	};
+	return { error, busy, choose, toggle };
 }
 
 function DesktopImpl() {
-	const {
-		error,
-		busy,
-		choose,
-		toggleInApp,
-		togglePreviews,
-		toggleCommandApprovals,
-	} = useAgentActivity();
+	const { error, busy, choose, toggle } = useAgentActivity();
+	const switches = [
+		{
+			key: "inApp" as const,
+			label: "In-app notifications",
+			help: IN_APP_HELP,
+			checked: inApp.value,
+			show: true,
+		},
+		{
+			key: "commandApprovals" as const,
+			label: COMMAND_APPROVALS_LABEL,
+			help: "Send a push when a shell command needs your approval.",
+			checked: commandApprovals.value,
+			show: subscribed.value,
+		},
+		{
+			key: "previews" as const,
+			label: "Show previews on the lock screen",
+			help: PREVIEWS_HELP,
+			checked: previews.value,
+			show: subscribed.value,
+		},
+	];
 	return (
 		<ul className="d-card d-set-card" data-section="agent-activity">
 			<li className="d-set-row">
@@ -139,61 +134,27 @@ function DesktopImpl() {
 					))}
 				</select>
 			</li>
-			<li className="d-set-row">
-				<span className="d-set-text">
-					<span className="d-set-label">In-app notifications</span>
-					<span className="d-set-help">{IN_APP_HELP}</span>
-				</span>
-				<input
-					type="checkbox"
-					role="switch"
-					className="d-switch"
-					aria-label="In-app notifications"
-					aria-checked={inApp.value}
-					checked={inApp.value}
-					onChange={(e) => void toggleInApp(e.currentTarget.checked)}
-				/>
-			</li>
-			{subscribed.value && (
-				<li className="d-set-row">
-					<span className="d-set-text">
-						<span className="d-set-label">{COMMAND_APPROVALS_LABEL}</span>
-						<span className="d-set-help">
-							Send a push when a shell command needs your approval.
+			{switches
+				.filter((s) => s.show)
+				.map((s) => (
+					<li key={s.key} className="d-set-row">
+						<span className="d-set-text">
+							<span className="d-set-label">{s.label}</span>
+							<span className="d-set-help">{s.help}</span>
 						</span>
-					</span>
-					<input
-						type="checkbox"
-						role="switch"
-						className="d-switch"
-						aria-label={COMMAND_APPROVALS_LABEL}
-						aria-checked={commandApprovals.value}
-						checked={commandApprovals.value}
-						onChange={(e) =>
-							void toggleCommandApprovals(e.currentTarget.checked)
-						}
-					/>
-				</li>
-			)}
-			{subscribed.value && (
-				<li className="d-set-row">
-					<span className="d-set-text">
-						<span className="d-set-label">
-							Show previews on the lock screen
-						</span>
-						<span className="d-set-help">{PREVIEWS_HELP}</span>
-					</span>
-					<input
-						type="checkbox"
-						role="switch"
-						className="d-switch"
-						aria-label="Show previews on the lock screen"
-						aria-checked={previews.value}
-						checked={previews.value}
-						onChange={(e) => void togglePreviews(e.currentTarget.checked)}
-					/>
-				</li>
-			)}
+						<input
+							type="checkbox"
+							role="switch"
+							className="d-switch"
+							aria-label={s.label}
+							aria-checked={s.checked}
+							checked={s.checked}
+							onChange={(e) =>
+								void toggle({ [s.key]: e.currentTarget.checked })
+							}
+						/>
+					</li>
+				))}
 		</ul>
 	);
 }

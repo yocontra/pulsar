@@ -1,72 +1,5 @@
 /* Slash commands and modes in the composer (slash.tsx, sheet.tsx). */
 
-.composer:has(> .slash-menu) {
-	position: relative;
-}
-.composer > .slash-menu {
-	position: absolute;
-	right: 16px;
-	bottom: calc(100% - 2px);
-	left: 16px;
-	z-index: 30;
-	max-height: 20rem;
-	overflow-y: auto;
-	padding: 4px;
-	border: 1px solid var(--ds-border);
-	border-radius: 12px;
-	background: var(--ds-surface);
-	box-shadow: var(--ds-shadow-md);
-}
-.d-main .composer > .slash-menu {
-	right: 32px;
-	left: 32px;
-	bottom: calc(100% + 4px);
-}
-.m-composer > .slash-menu {
-	right: 10px;
-	left: 10px;
-	bottom: calc(100% + 6px);
-}
-.slash-item {
-	display: flex;
-	align-items: baseline;
-	gap: 8px;
-	min-height: 30px;
-	padding: 6px 8px;
-	border-radius: 8px;
-	color: var(--ds-text);
-	font-size: 12px;
-	cursor: pointer;
-}
-.m-composer .slash-item {
-	min-height: 40px;
-	font-size: 14px;
-}
-.slash-item[aria-selected="true"] {
-	background: var(--ds-surface-selected);
-}
-.slash-item[aria-disabled="true"] {
-	opacity: 0.55;
-	cursor: default;
-}
-.slash-name {
-	flex: none;
-	font-family: var(--ds-font-mono, ui-monospace, monospace);
-	font-weight: 500;
-}
-.slash-args {
-	flex: none;
-	color: var(--ds-text-3);
-	font-family: var(--ds-font-mono, ui-monospace, monospace);
-}
-.slash-desc {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	color: var(--ds-text-3);
-	white-space: nowrap;
-	text-overflow: ellipsis;
-}
 .slash-badge {
 	flex: none;
 	padding: 0 6px;
@@ -75,16 +8,10 @@
 	color: var(--ds-text-3);
 	font-size: 11px;
 	line-height: 18px;
-}
-.slash-badge.s-plugin {
-	background: var(--ds-accent-soft);
-	color: var(--ds-accent-text);
-}
-.slash-empty {
-	margin: 0;
-	padding: 8px;
-	color: var(--ds-text-3);
-	font-size: 12px;
+	&.s-plugin {
+		background: var(--ds-accent-soft);
+		color: var(--ds-accent-text);
+	}
 }
 .slash-warn {
 	color: var(--ds-warning-text, var(--ds-text-2));
@@ -99,41 +26,29 @@
 	padding: 6px 12px 0;
 	color: var(--ds-text-3);
 	font-size: 12px;
+	svg {
+		flex: none;
+		width: 13px;
+		height: 13px;
+	}
+	span {
+		flex: 1;
+		min-width: 0;
+	}
+	select {
+		min-width: 0;
+		max-width: 100%;
+		flex: 1;
+	}
+	.link {
+		flex: none;
+	}
 }
 .m-composer .slash-note {
 	padding: 0 2px 6px;
 }
-.slash-note svg {
-	flex: none;
-	width: 13px;
-	height: 13px;
-}
-.slash-note span {
-	flex: 1;
-	min-width: 0;
-}
-.slash-note select {
-	min-width: 0;
-	max-width: 100%;
-	flex: 1;
-}
-.slash-note .link {
-	flex: none;
-}
-
-.composer-ran {
-	white-space: pre-wrap;
-	overflow: auto;
-	max-height: 20dvh;
-	margin: 4px 0 0;
-	color: var(--ds-text-3);
-	font-size: 12px;
-}
 
 /* The mode chip and its menu (desktop toolbar; above the phone composer). */
-.mode-box {
-	position: relative;
-}
 .mode-chip {
 	display: inline-flex;
 	align-items: center;
@@ -146,28 +61,31 @@
 	color: var(--ds-text-2);
 	font-size: 12px;
 	cursor: pointer;
-}
-.mode-chip:hover {
-	background: var(--ds-surface-hover);
-}
-.mode-chip:focus-visible {
-	outline: 2px solid var(--ds-focus);
-	outline-offset: 1px;
-}
-.mode-chip svg {
-	width: 12px;
-	height: 12px;
-}
-.mode-chip.is-plan {
-	border-color: var(--ds-accent-ring, var(--ds-border));
-	background: var(--ds-accent-soft);
-	color: var(--ds-accent-text);
-}
-.mode-chip.is-yolo {
-	border-color: var(--ds-danger);
-	background: var(--ds-danger-soft);
-	color: var(--ds-danger-text);
-	font-weight: 600;
+	&:hover {
+		background: var(--ds-surface-hover);
+	}
+	&:focus-visible {
+		outline: 2px solid var(--ds-focus);
+		outline-offset: 1px;
+	}
+	svg {
+		width: 12px;
+		height: 12px;
+	}
+	&.is-plan {
+		border-color: var(--ds-accent-ring, var(--ds-border));
+		background: var(--ds-accent-soft);
+		color: var(--ds-accent-text);
+	}
+	&.is-yolo {
+		border-color: var(--ds-danger);
+		background: var(--ds-danger-soft);
+		color: var(--ds-danger-text);
+		font-weight: 600;
+	}
+	&.is-stale {
+		border-style: dashed;
+	}
 }
 .mode-sep {
 	height: 1px;
@@ -177,13 +95,6 @@
 .mode-item-yolo[aria-checked="true"] .mode-label {
 	color: var(--ds-danger-text);
 	font-weight: 600;
-}
-.mode-chip.is-stale {
-	border-style: dashed;
-}
-.mode-row {
-	display: flex;
-	padding: 0 2px 6px;
 }
 .mode-menu {
 	position: absolute;
@@ -211,15 +122,15 @@
 	font-size: 12px;
 	text-align: left;
 	cursor: pointer;
-}
-.mode-item:hover:not(:disabled) {
-	background: var(--ds-surface-hover);
-}
-.mode-item:disabled {
-	cursor: default;
-}
-.mode-item:disabled:not([aria-checked="true"]) {
-	opacity: 0.5;
+	&:hover:not(:disabled) {
+		background: var(--ds-surface-hover);
+	}
+	&:disabled {
+		cursor: default;
+		&:not([aria-checked="true"]) {
+			opacity: 0.5;
+		}
+	}
 }
 .mode-check svg {
 	width: 14px;
@@ -231,35 +142,32 @@
 	font-size: 11px;
 }
 
-/* The phone's command sheet (sheet.tsx). The search field is pinned under
-   the header (SheetShell's toolbar); the list is the one scroller. */
+/* The phone's command sheet (sheet.tsx). */
 .slash-search {
 	padding: 12px 16px 8px;
+	.k-searchbar {
+		width: 100%;
+		margin: 0;
+		padding-block: 0;
+	}
+	.k-glass {
+		box-shadow: none;
+	}
+	input:is(:focus, :focus-visible) {
+		outline: none;
+	}
 }
-.slash-search .k-searchbar {
-	width: 100%;
-	margin: 0;
-	padding-block: 0;
-}
-/* Konsta's glass capsule without its drop shadow (the toolbar is flat). */
-.slash-search .k-glass {
-	box-shadow: none;
-}
-/* Konsta's own focus look on the field, not the app's square outline. */
-.slash-search input:focus,
-.slash-search input:focus-visible {
-	outline: none;
-}
-/* The last row clears the home indicator, or the keyboard while typing. */
 .slash-modal .p-sheet-body {
 	padding-bottom: max(calc(16px + var(--sab)), calc(16px + var(--kb, 0px)));
 }
-.slash-sheet > section:first-child > :first-child {
-	margin-top: 8px;
-}
-.slash-sheet > .slash-empty {
-	padding: 8px 16px;
-	font-size: 15px;
+.slash-sheet {
+	> section:first-child > :first-child {
+		margin-top: 8px;
+	}
+	> .slash-empty {
+		padding: 8px 16px;
+		font-size: 15px;
+	}
 }
 .slash-more {
 	display: block;
@@ -269,13 +177,16 @@
 .slash-row {
 	position: relative;
 	-webkit-tap-highlight-color: transparent;
-}
-.slash-row.is-off {
-	opacity: 0.55;
-}
-/* Pressed: the platform's cell highlight. */
-.slash-row:has(.slash-insert:active:not(:disabled)) {
-	background: color-mix(in srgb, var(--ds-text) 8%, transparent);
+	&.is-off {
+		opacity: 0.55;
+	}
+	&:has(.slash-insert:active:not(:disabled)) {
+		background: color-mix(in srgb, var(--ds-text) 8%, transparent);
+	}
+	&:has(.slash-insert:focus-visible) {
+		outline: 2px solid var(--ds-focus);
+		outline-offset: -2px;
+	}
 }
 .slash-insert {
 	padding: 0;
@@ -286,22 +197,14 @@
 	font-size: 16px;
 	font-weight: 500;
 	text-align: left;
-}
-.slash-insert::after {
-	/* The whole row inserts. */
-	content: "";
-	position: absolute;
-	inset: 0;
-}
-/* A keyboard focus rings the whole row (the button covers it); a tap
-   shows none. */
-.slash-insert:focus,
-.slash-insert:focus-visible {
-	outline: none;
-}
-.slash-row:has(.slash-insert:focus-visible) {
-	outline: 2px solid var(--ds-focus);
-	outline-offset: -2px;
+	&::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+	}
+	&:is(:focus, :focus-visible) {
+		outline: none;
+	}
 }
 .slash-run {
 	position: relative;
@@ -315,19 +218,18 @@
 	font-size: 14px;
 	font-weight: 500;
 	-webkit-tap-highlight-color: transparent;
-}
-/* A 44 px tap target around the capsule. */
-.slash-run::before {
-	content: "";
-	position: absolute;
-	inset: -7px -4px;
-}
-.slash-run:focus:not(:focus-visible) {
-	outline: none;
-}
-.slash-run:focus-visible {
-	outline: 2px solid var(--ds-focus);
-	outline-offset: 2px;
+	&::before {
+		content: "";
+		position: absolute;
+		inset: -7px -4px;
+	}
+	&:focus:not(:focus-visible) {
+		outline: none;
+	}
+	&:focus-visible {
+		outline: 2px solid var(--ds-focus);
+		outline-offset: 2px;
+	}
 }
 .composer:has(> .mode-menu) {
 	position: relative;

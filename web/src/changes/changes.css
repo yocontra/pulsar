@@ -1,29 +1,5 @@
-/* The changes viewer: desktop panel (cv-split, cv-panel) and phone pages
-   (cv-phone). Colors come from the design tokens, so both themes follow. */
+/* The changes viewer: desktop panel (cv-panel) and phone pages (cv-phone). */
 
-.cv-sr {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	overflow: hidden;
-	clip: rect(0 0 0 0);
-	white-space: nowrap;
-}
-
-/* ------------------------------------------------------------ desktop split */
-.cv-split {
-	display: flex;
-	flex: 1;
-	min-height: 0;
-	min-width: 0;
-}
-.cv-main {
-	display: flex;
-	flex-direction: column;
-	flex: 1;
-	min-width: 0;
-	min-height: 0;
-}
 .cv-resizer {
 	flex: none;
 	width: 6px;
@@ -32,21 +8,21 @@
 	z-index: 2;
 	cursor: col-resize;
 	touch-action: none;
+	&::after {
+		content: "";
+		position: absolute;
+		inset: 0 2px;
+		background: transparent;
+		transition: background 120ms;
+	}
+	&:is(:hover, :focus-visible)::after {
+		background: var(--ds-accent);
+	}
+	&:focus-visible {
+		outline: none;
+	}
 }
-.cv-resizer::after {
-	content: "";
-	position: absolute;
-	inset: 0 2px;
-	background: transparent;
-	transition: background 120ms;
-}
-.cv-resizer:hover::after,
-.cv-resizer:focus-visible::after {
-	background: var(--ds-accent);
-}
-.cv-resizer:focus-visible {
-	outline: none;
-}
+
 .cv-panel {
 	flex: none;
 	width: var(--cv-w, 560px);
@@ -65,19 +41,6 @@
 	background: var(--ds-surface-active);
 	border-color: var(--ds-border-strong);
 }
-.cv-badge {
-	min-width: 18px;
-	height: 18px;
-	padding: 0 5px;
-	border-radius: 9px;
-	background: var(--ds-surface-active);
-	color: var(--ds-text);
-	font-size: 11.5px;
-	font-weight: 600;
-	line-height: 18px;
-	text-align: center;
-	font-variant-numeric: tabular-nums;
-}
 
 /* ------------------------------------------------------------ panel header */
 .cv-head {
@@ -87,22 +50,6 @@
 	gap: 6px;
 	padding: 10px 12px 10px 16px;
 	border-bottom: 1px solid var(--ds-border);
-}
-.cv-head-row {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	min-width: 0;
-}
-.cv-title {
-	flex: 1;
-	display: flex;
-	align-items: baseline;
-	gap: 10px;
-	margin: 0;
-	font-size: 14px;
-	font-weight: 600;
-	min-width: 0;
 }
 .cv-total {
 	display: inline-flex;
@@ -120,31 +67,11 @@
 	min-width: 0;
 	font-size: 12.5px;
 	color: var(--ds-text-2);
-}
-.cv-branch svg {
-	width: 13px;
-	height: 13px;
-	flex: none;
-}
-.cv-repo {
-	font-weight: 500;
-	color: var(--ds-text);
-}
-.cv-ref {
-	font-family: var(--ds-font-mono);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.cv-ab {
-	font-variant-numeric: tabular-nums;
-	color: var(--ds-text-2);
-}
-.cv-tools {
-	flex-wrap: wrap;
-}
-.cv-spacer {
-	flex: 1;
+	svg {
+		width: 13px;
+		height: 13px;
+		flex: none;
+	}
 }
 .cv-modes {
 	display: inline-flex;
@@ -167,35 +94,18 @@
 	font-size: 12.5px;
 	font-weight: 500;
 	cursor: pointer;
-}
-.cv-mode.on {
-	background: var(--ds-surface);
-	color: var(--ds-text);
-	box-shadow: 0 0 0 1px var(--ds-border);
-}
-.cv-mode:focus-visible {
-	outline: 2px solid var(--ds-focus);
-	outline-offset: 1px;
-}
-.cv-mode-n {
-	font-size: 11px;
-	color: var(--ds-text-2);
-	font-variant-numeric: tabular-nums;
+	&.on {
+		background: var(--ds-surface);
+		color: var(--ds-text);
+		box-shadow: 0 0 0 1px var(--ds-border);
+	}
+	&:focus-visible {
+		outline: 2px solid var(--ds-focus);
+		outline-offset: 1px;
+	}
 }
 
 /* ------------------------------------------------------------ file list */
-.cv-list {
-	flex: none;
-	max-height: 34%;
-	overflow-y: auto;
-	border-bottom: 1px solid var(--ds-border);
-	padding: 4px 0;
-}
-.cv-files {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-}
 .cv-file {
 	display: flex;
 	align-items: center;
@@ -210,16 +120,16 @@
 	font-size: 13px;
 	text-align: left;
 	cursor: pointer;
-}
-.cv-file:hover {
-	background: var(--ds-surface-hover);
-}
-.cv-file.current {
-	background: var(--ds-surface-selected);
-}
-.cv-file:focus-visible {
-	outline: 2px solid var(--ds-focus);
-	outline-offset: -2px;
+	&:hover {
+		background: var(--ds-surface-hover);
+	}
+	&.current {
+		background: var(--ds-surface-selected);
+	}
+	&:focus-visible {
+		outline: 2px solid var(--ds-focus);
+		outline-offset: -2px;
+	}
 }
 .cv-name {
 	flex: 1;
@@ -252,20 +162,15 @@
 	font: 600 11.5px / 1 var(--ds-font-mono);
 	text-align: center;
 	color: var(--ds-text-2);
-}
-.cv-status.s-added,
-.cv-status.s-untracked {
-	color: var(--ds-diff-add-text);
-}
-.cv-status.s-deleted,
-.cv-status.s-conflicted {
-	color: var(--ds-diff-del-text);
-}
-.cv-status.s-modified,
-.cv-status.s-renamed,
-.cv-status.s-copied,
-.cv-status.s-typechange {
-	color: var(--ds-needs-text);
+	&:is(.s-added, .s-untracked) {
+		color: var(--ds-diff-add-text);
+	}
+	&:is(.s-deleted, .s-conflicted) {
+		color: var(--ds-diff-del-text);
+	}
+	&:is(.s-modified, .s-renamed, .s-copied, .s-typechange) {
+		color: var(--ds-needs-text);
+	}
 }
 .cv-counts {
 	flex: none;
@@ -273,21 +178,18 @@
 	gap: 6px;
 	font: 12px / 1 var(--ds-font-mono);
 	font-variant-numeric: tabular-nums;
+	&.muted {
+		color: var(--ds-text-2);
+		font-family: var(--ds-font-sans);
+	}
 }
-.cv-counts.muted {
-	color: var(--ds-text-2);
-	font-family: var(--ds-font-sans);
-}
-:is(.cv-counts, .cv-total) .add {
-	color: var(--ds-diff-add-text);
-}
-:is(.cv-counts, .cv-total) .del {
-	color: var(--ds-diff-del-text);
-}
-.cv-more {
-	margin: 4px 14px;
-	font-size: 12px;
-	color: var(--ds-text-2);
+:is(.cv-counts, .cv-total) {
+	.add {
+		color: var(--ds-diff-add-text);
+	}
+	.del {
+		color: var(--ds-diff-del-text);
+	}
 }
 
 /* ------------------------------------------------------------ diffs */
@@ -296,10 +198,10 @@
 	min-height: 0;
 	overflow: auto;
 	overscroll-behavior: contain;
-}
-.cv-body:focus-visible {
-	outline: none;
-	box-shadow: inset 0 0 0 2px var(--ds-focus);
+	&:focus-visible {
+		outline: none;
+		box-shadow: inset 0 0 0 2px var(--ds-focus);
+	}
 }
 .cv-section-head {
 	display: flex;
@@ -311,36 +213,43 @@
 	font-weight: 500;
 	background: var(--ds-bg);
 	border-bottom: 1px solid var(--ds-border);
+	&.sticky {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+	}
 }
-.cv-section-head.sticky,
-.cv-section .cv-section-head {
-	position: sticky;
-	top: 0;
-	z-index: 1;
-}
-.cv-section + .cv-section {
-	border-top: 1px solid var(--ds-border);
-}
-.cv-section.current .cv-section-head {
-	background: var(--ds-surface-selected);
+.cv-section {
+	& + .cv-section {
+		border-top: 1px solid var(--ds-border);
+	}
+	.cv-section-head {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+	}
+	&.current .cv-section-head {
+		background: var(--ds-surface-selected);
+	}
 }
 /* The panel scrolls, not the diff: no inner height cap, no rounded box. */
-.cv-diff.ds-diff {
-	border-radius: 0;
-	box-shadow: none;
-	background: var(--ds-code-bg);
-}
-.cv-diff .ds-diff-scroll,
-.cv-diff.split .ds-diff-grid {
-	max-height: none;
-	overflow-y: visible;
-}
-/* Leave space between the last character and the panel edge. */
-.cv-diff .ds-diff-scroll {
-	margin-inline-end: 12px;
-}
-.cv-diff .ds-diff-row {
-	padding-right: 24px;
+.cv-diff {
+	&.ds-diff {
+		border-radius: 0;
+		box-shadow: none;
+		background: var(--ds-code-bg);
+	}
+	.ds-diff-scroll,
+	&.split .ds-diff-grid {
+		max-height: none;
+		overflow-y: visible;
+	}
+	.ds-diff-scroll {
+		margin-inline-end: 12px;
+	}
+	.ds-diff-row {
+		padding-right: 24px;
+	}
 }
 .ds-diff-hunk {
 	grid-column: 1 / -1;
@@ -351,9 +260,9 @@
 	white-space: pre;
 	overflow: hidden;
 	text-overflow: ellipsis;
-}
-.ds-diff-hunk:first-child {
-	margin-top: -6px;
+	&:first-child {
+		margin-top: -6px;
+	}
 }
 .cv-notes {
 	margin: 0;
@@ -384,55 +293,45 @@
 	);
 	background-size: 200% 100%;
 	animation: cv-shimmer 1.4s linear infinite;
+	@media (prefers-reduced-motion: reduce) {
+		animation: none;
+	}
 }
 @keyframes cv-shimmer {
 	to {
 		background-position: -200% 0;
 	}
 }
-@media (prefers-reduced-motion: reduce) {
-	.cv-loading {
-		animation: none;
-	}
-}
 
 /* ------------------------------------------------------------ phone */
 .cv-phone {
 	padding-bottom: var(--sab);
+	.cv-head {
+		border-bottom: 0;
+		padding: 12px 16px 4px;
+	}
+	.cv-file {
+		min-height: 48px;
+		padding: 8px 16px;
+		font-size: 15px;
+		border-bottom: 0.5px solid var(--ds-border);
+	}
+	.cv-dir,
+	.cv-counts {
+		font-size: 13px;
+	}
+	.cv-seg {
+		width: 100%;
+	}
 }
-.cv-phone .cv-head {
-	border-bottom: 0;
-	padding: 12px 16px 4px;
-}
-.cv-phone .cv-file {
-	min-height: 48px;
-	padding: 8px 16px;
-	font-size: 15px;
-	border-bottom: 0.5px solid var(--ds-border);
-}
-.cv-phone .cv-dir {
-	font-size: 13px;
-}
-.cv-phone .cv-counts {
-	font-size: 13px;
-}
-/* The Compare switch: Konsta's segmented control, full width. */
-.cv-phone .cv-seg {
-	width: 100%;
-}
-.cv-phone-file .cv-section-head {
-	padding: 10px 16px;
-	font-size: 14px;
-}
-.cv-phone-file .ds-diff {
-	font-size: 12px;
-}
-
-.cv-history {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	padding: 8px 12px;
+.cv-phone-file {
+	.cv-section-head {
+		padding: 10px 16px;
+		font-size: 14px;
+	}
+	.ds-diff {
+		font-size: 12px;
+	}
 }
 
 .cv-review-actions {
@@ -440,28 +339,23 @@
 	flex-wrap: wrap;
 	gap: 8px;
 	padding: 0 12px 8px;
-}
-.cv-review-actions button {
-	border: 1px solid var(--ds-border);
-	border-radius: 8px;
-	padding: 6px 12px;
-	background: var(--ds-surface);
-	color: var(--ds-text);
-	transition:
-		background var(--ds-dur-fast) var(--ds-ease),
-		border-color var(--ds-dur-fast) var(--ds-ease);
-}
-.cv-review-actions button:hover {
-	background: var(--ds-surface-hover);
-	border-color: var(--ds-border-strong);
+	button {
+		border: 1px solid var(--ds-border);
+		border-radius: 8px;
+		padding: 6px 12px;
+		background: var(--ds-surface);
+		color: var(--ds-text);
+		transition:
+			background var(--ds-dur-fast) var(--ds-ease),
+			border-color var(--ds-dur-fast) var(--ds-ease);
+		&:hover {
+			background: var(--ds-surface-hover);
+			border-color: var(--ds-border-strong);
+		}
+	}
 }
 
 /* ------------------------------------------------ checkpoints & commits */
-.cv-obs {
-	flex: none;
-	border-bottom: 1px solid var(--ds-border);
-	background: var(--ds-surface-2);
-}
 .cv-obs-summary {
 	display: flex;
 	align-items: center;
@@ -473,47 +367,18 @@
 	cursor: pointer;
 	user-select: none;
 	list-style: none;
+	&::-webkit-details-marker {
+		display: none;
+	}
+	&:hover {
+		background: var(--ds-surface-hover);
+	}
+	&:focus-visible {
+		outline: 2px solid var(--ds-focus);
+		outline-offset: -2px;
+	}
 }
-.cv-obs-summary::-webkit-details-marker {
-	display: none;
-}
-.cv-obs-summary:hover {
-	background: var(--ds-surface-hover);
-}
-.cv-obs-summary:focus-visible {
-	outline: 2px solid var(--ds-focus);
-	outline-offset: -2px;
-}
-.cv-obs-counts {
-	margin-left: auto;
-	font-size: 11.5px;
-	font-weight: 500;
-	color: var(--ds-text-2);
-	font-variant-numeric: tabular-nums;
-}
-.cv-obs-body {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	max-height: 180px;
-	overflow-y: auto;
-	padding: 4px 14px 10px;
-	border-top: 1px solid var(--ds-hairline);
-}
-.cv-obs-cp {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 6px;
-	font-size: 12px;
-	color: var(--ds-text-2);
-}
-.cv-obs-tag {
-	font-weight: 500;
-	color: var(--ds-text);
-}
-.cv-obs-code,
-.cv-obs-sha {
+.cv-obs-code {
 	padding: 1px 6px;
 	border-radius: var(--ds-radius-sm);
 	background: var(--ds-control);
@@ -521,44 +386,6 @@
 	color: var(--ds-text);
 	font-family: var(--ds-font-mono);
 	font-size: 11.5px;
-}
-.cv-obs-files,
-.cv-obs-label {
-	color: var(--ds-text-2);
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.cv-obs-time {
-	margin-left: auto;
-	font-size: 11.5px;
-	color: var(--ds-text-3);
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
-}
-.cv-obs-commits {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-.cv-obs-commit {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	min-width: 0;
-	font-size: 12px;
-	color: var(--ds-text);
-}
-.cv-obs-msg {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 .cv-obs-jump {
 	display: inline-flex;
@@ -574,11 +401,11 @@
 	text-decoration: none;
 	white-space: nowrap;
 	cursor: pointer;
-}
-.cv-obs-jump:hover {
-	background: var(--ds-control-hover);
-}
-.cv-obs-jump:focus-visible {
-	outline: 2px solid var(--ds-focus);
-	outline-offset: 1px;
+	&:hover {
+		background: var(--ds-control-hover);
+	}
+	&:focus-visible {
+		outline: 2px solid var(--ds-focus);
+		outline-offset: 1px;
+	}
 }

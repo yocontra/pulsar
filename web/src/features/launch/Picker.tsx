@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { usePopoverDismiss } from "../../lib/use-dismiss.ts";
 import { isMaterial } from "../../mobile/platform.ts";
 
 export interface PickerOption {
@@ -96,13 +97,8 @@ export function Picker({
 			),
 		);
 		input.current?.focus();
-		if (mobile) return;
-		const away = (e: MouseEvent) => {
-			if (!box.current?.contains(e.target as Node)) close();
-		};
-		document.addEventListener("mousedown", away);
-		return () => document.removeEventListener("mousedown", away);
 	}, [open]);
+	usePopoverDismiss(open && !mobile, [box], close);
 	const pick = (o: PickerOption | undefined) => {
 		if (!o || o.disabled) return;
 		onChange(o.value);
@@ -172,13 +168,25 @@ export function Picker({
 							onMouseEnter={() => setActive(i)}
 							onClick={() => pick(o)}
 						>
-							{o.icon && <span className="lp-opt-icon">{o.icon}</span>}
-							<span className="lp-opt-text">
-								<span className="lp-opt-label">
-									{o.label}
-									{o.badge && <span className="lp-badge">{o.badge}</span>}
+							{o.icon && (
+								<span className="inline-flex text-[var(--ds-text-2)] [&>svg]:size-3.5">
+									{o.icon}
 								</span>
-								{o.sub && <span className="lp-opt-sub">{o.sub}</span>}
+							)}
+							<span className="ds-stack flex-1">
+								<span className="flex items-center gap-1.5 ds-ellipsis">
+									{o.label}
+									{o.badge && (
+										<span className="text-[11px] leading-4 px-1.5 rounded-full bg-[var(--ds-control)] text-[var(--ds-text-2)]">
+											{o.badge}
+										</span>
+									)}
+								</span>
+								{o.sub && (
+									<span className="text-[length:var(--ds-text-caption)] text-[var(--ds-text-3)] ds-ellipsis">
+										{o.sub}
+									</span>
+								)}
 							</span>
 							{o.value === value && <CheckIcon className="lp-check" />}
 						</button>
@@ -205,7 +213,7 @@ export function Picker({
 				onClick={() => (open ? close() : setOpen(true))}
 			>
 				{icon}
-				<span className="lp-btn-text">{display ?? chosen?.label ?? label}</span>
+				<span className="ds-ellipsis">{display ?? chosen?.label ?? label}</span>
 				<ChevronDownIcon className="lp-caret" aria-hidden="true" />
 			</button>
 			{open &&

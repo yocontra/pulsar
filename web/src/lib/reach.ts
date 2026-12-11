@@ -6,6 +6,8 @@
  * mounts too); this wraps them.
  */
 
+import { readStorage, writeStorage } from "./storage.ts";
+
 declare global {
 	interface Window {
 		/** public/boot.js: true when /api/v1/hello answers (any status) within 4 s. */
@@ -31,17 +33,12 @@ export function reloadApp() {
 
 /** Keep the machine /hello came from, for "Can't reach studio". */
 export function rememberMachine(name: string) {
-	try {
-		localStorage.setItem(KEY, name);
-	} catch {}
+	writeStorage(KEY, name);
 }
 
 /** "Can't reach studio" / "Can't Reach Your Machines" (phone: title case). */
 export function offlineCopy(phone: boolean) {
-	let m = "";
-	try {
-		m = localStorage.getItem(KEY) ?? "";
-	} catch {}
+	const m = readStorage(KEY) ?? "";
 	return {
 		title: `Can't ${phone ? "Reach" : "reach"} ${m || (phone ? "Your Machines" : "your pool")}`,
 		body: `Check that ${phone ? "the Tailscale app" : "Tailscale"} is on, then try again.`,

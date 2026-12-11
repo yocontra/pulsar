@@ -283,7 +283,7 @@ export function SubagentView({
 }
 
 /** Breadcrumb (parent › Subagents), name and live state, one meta line. */
-export function SubagentHeader({
+function SubagentHeader({
 	sub,
 	parentName,
 	id,

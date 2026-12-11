@@ -50,6 +50,7 @@ import { navigate, route } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
 import { approvalItem, can, findAgent } from "../lib/store.ts";
 import { showInactive, subagentsLabel } from "../lib/subagents.ts";
+import { useMedia } from "../lib/use-media.ts";
 import SessionView from "../session/SessionView.tsx";
 import { AgentBar, useUnderGlass } from "./AgentBar.tsx";
 import { type ActionId, agentButtons } from "./actions.ts";
@@ -67,17 +68,6 @@ import { useMessageMenu } from "./use-message-menu.ts";
  */
 const NARROW_FIND = "(max-width: 400px)";
 const NARROW_GIT = "(max-width: 360px)";
-
-function useMedia(q: string) {
-	const [on, setOn] = useState(() => matchMedia(q).matches);
-	useEffect(() => {
-		const mq = matchMedia(q);
-		const change = () => setOn(mq.matches);
-		mq.addEventListener("change", change);
-		return () => mq.removeEventListener("change", change);
-	}, [q]);
-	return on;
-}
 
 /** The ••• menu's icons: one per action, the + menu's size. */
 const ACTION_ICON: Record<ActionId, LucideIcon> = {

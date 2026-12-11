@@ -14,6 +14,7 @@ import { CloseX } from "../components/CloseX.tsx";
 import { inFlight, useInFlight } from "../lib/inflight.ts";
 import { observer } from "../lib/signals.ts";
 import { hello, refreshAll } from "../lib/store.ts";
+import { useEscapeDismiss } from "../lib/use-dismiss.ts";
 import { closeProve, type ProveReason, proveAsk } from "./state.ts";
 
 const flow = () => import("./flow.ts");
@@ -118,12 +119,8 @@ function ProveSheetImpl({ mobile }: { mobile: boolean }) {
 	useEffect(() => {
 		if (!mobile) return;
 		first.current?.focus();
-		const esc = (e: KeyboardEvent) => {
-			if (e.key === "Escape" && inFlight.peek() === 0) cancel();
-		};
-		addEventListener("keydown", esc);
-		return () => removeEventListener("keydown", esc);
 	}, []);
+	useEscapeDismiss(mobile && Boolean(ask), cancel, () => inFlight.peek() === 0);
 	// Proving removes the focused button: keep focus in the sheet.
 	useEffect(() => {
 		if (mobile && !sheet.current?.contains(document.activeElement))

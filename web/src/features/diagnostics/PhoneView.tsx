@@ -8,8 +8,8 @@
 import { BlockTitle, List, ListItem } from "konsta/react";
 import { ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
-import { ApiError } from "../../api/client.ts";
 import { GroupedList } from "../../mobile/ui/GroupedList.tsx";
+import { PageShell } from "../../mobile/ui/PageShell.tsx";
 import {
 	attention,
 	type Diagnostics,
@@ -18,18 +18,21 @@ import {
 	health,
 	type MachineRow,
 	passed,
+	useDiagnostics,
 } from "./model.ts";
 import {
 	CheckBody,
 	CheckStatus,
+	DiagnosticsListStatus,
+	DiagnosticsSkew,
 	factRows,
 	LevelIcon,
 	machineAnchor,
 	machineLine,
 	passedLabel,
+	SelfBadge,
 	StatusIcon,
 	showMachine,
-	skewText,
 	Text,
 	useNow,
 } from "./parts.tsx";
@@ -54,14 +57,18 @@ function Summary({ d }: { d: Diagnostics }) {
 						contentClassName="p-li-button diag-sum-row"
 						media={<StatusIcon tone={h.tone} />}
 						title={
-							<span className="diag-sum-name">
+							<span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 font-semibold [overflow-wrap:anywhere]">
 								{m.name}
-								{m.self && <span className="diag-tag">This machine</span>}
+								<SelfBadge self={m.self} />
 							</span>
 						}
-						text={<span className="diag-sum-line">{machineLine(m, now)}</span>}
+						text={
+							<span className="ds-muted ds-num">{machineLine(m, now)}</span>
+						}
 						after={
-							<span className={`diag-sum-state is-${h.tone}`}>{h.label}</span>
+							<span className={`diag-sum-state is-${h.tone} font-semibold`}>
+								{h.label}
+							</span>
 						}
 						linkProps={{
 							type: "button",
@@ -85,14 +92,18 @@ function Machine({ m }: { m: MachineRow }) {
 	const rows = !!(m.upgrade || m.error || m.report);
 	return (
 		<section
-			className="diag-machine"
+			className="diag-machine ds-stack scroll-mt-16"
 			aria-labelledby={id}
 			data-machine={m.name}
 		>
-			<BlockTitle className="diag-machine-head">
-				<h2 id={id} className="diag-machine-name" tabIndex={-1}>
+			<BlockTitle className="diag-machine-head flex justify-between items-center flex-wrap gap-2">
+				<h2
+					id={id}
+					className="diag-machine-name m-0 flex min-w-0 flex-1 flex-wrap items-center gap-2 [overflow-wrap:anywhere] focus:outline-none"
+					tabIndex={-1}
+				>
 					{m.name}
-					{m.self && <span className="diag-tag">This machine</span>}
+					<SelfBadge self={m.self} />
 				</h2>
 				{m.checking ? (
 					<span className="diag-health is-checking" role="status">
@@ -126,7 +137,7 @@ function Machine({ m }: { m: MachineRow }) {
 							media={<StatusIcon tone="unknown" />}
 							title={
 								<span className="diag-error">
-									<span className="diag-sr">No report: </span>
+									<span className="diag-sr ds-sr">No report: </span>
 									{m.error}
 								</span>
 							}
@@ -151,7 +162,7 @@ function Machine({ m }: { m: MachineRow }) {
 							strongTitle={false}
 							media={<LevelIcon level="ok" />}
 							title={
-								<span className="diag-passed-label">
+								<span className="text-[var(--ds-text)]">
 									{passedLabel(ok.length)}
 								</span>
 							}
@@ -172,7 +183,7 @@ function Machine({ m }: { m: MachineRow }) {
 								groupTitle
 								className="diag-group"
 								title={
-									<h3 className="diag-group-name">
+									<h3 className="m-0 font-inherit">
 										{GROUP_LABEL[group] ?? group}
 									</h3>
 								}
@@ -210,33 +221,29 @@ function Machine({ m }: { m: MachineRow }) {
 
 export function DiagnosticsPhoneView({ d }: { d: Diagnostics }) {
 	const { list, machines } = d;
-	const skew = skewText(d);
 	return (
-		<div className="diag diag-phone">
-			{list.isError && !list.data && (
-				<p className="diag-error diag-inset" role="alert">
-					{list.error instanceof ApiError
-						? list.error.message
-						: "Couldn't load diagnostics."}
-				</p>
-			)}
-			{!list.data && !list.isError && (
-				<p className="diag-muted diag-loading diag-inset">Finding machines…</p>
-			)}
+		<div className="diag diag-phone ds-stack pb-8 text-[var(--ds-text)]">
+			<DiagnosticsListStatus list={list} inset />
 			<Summary d={d} />
-			{skew && (
-				<div
-					className="diag-skew diag-inset"
-					role="note"
-					aria-label="Version skew"
-				>
-					<TriangleAlertIcon aria-hidden="true" />
-					<span>{skew}</span>
-				</div>
-			)}
+			<DiagnosticsSkew d={d} inset />
 			{machines.map((m) => (
 				<Machine key={m.machineId} m={m} />
 			))}
 		</div>
+	);
+}
+
+export default function DiagnosticsPhone() {
+	const d = useDiagnostics();
+	return (
+		<PageShell
+			title="Diagnostics"
+			route={{ view: "page", name: "diagnostics" }}
+			large={false}
+			className="diag-phone-page"
+			testId="diagnostics"
+		>
+			<DiagnosticsPhoneView d={d} />
+		</PageShell>
 	);
 }

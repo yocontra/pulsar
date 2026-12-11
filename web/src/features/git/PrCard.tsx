@@ -41,12 +41,48 @@ export const PR_STATE: Record<GitPr["state"], string> = {
 	closed: "Closed",
 };
 
+export const PR_STATE_TONE: Record<GitPr["state"], string> = {
+	open: "ds-tone-ok",
+	draft: "",
+	merged: "ds-tone-accent",
+	closed: "ds-tone-danger",
+};
+
 const CHECK_ICON: Record<GitCheck["state"], typeof CheckIcon> = {
 	pass: CheckIcon,
 	fail: XIcon,
 	pending: LoaderIcon,
 	skipped: CircleIcon,
 };
+
+export function CheckList({
+	checks,
+	className = "grid gap-1 m-0 p-0 list-none",
+	showTitle = false,
+}: {
+	checks: GitCheck[];
+	className?: string;
+	showTitle?: boolean;
+}) {
+	return (
+		<ul className={className}>
+			{checks.map((c, i) => {
+				const Icon = CHECK_ICON[c.state];
+				return (
+					<li key={`${c.name}-${i}`} className={`g-check ${c.state}`}>
+						<Icon aria-label={c.state} />
+						<ExtLink href={c.url}>
+							<span title={showTitle ? `${c.name}: ${c.state}` : undefined}>
+								{c.name}
+							</span>
+						</ExtLink>
+						{c.workflow && <span className="g-check-wf">{c.workflow}</span>}
+					</li>
+				);
+			})}
+		</ul>
+	);
+}
 
 /** "2 failing", "3 pending", "All 5 passed". */
 export function checksSummary(checks: GitCheck[]): {
@@ -96,8 +132,8 @@ export function PrCard({
 	const [merging, setMerging] = useState(false);
 	if (!pr)
 		return (
-			<div className="g-pr-card">
-				<p className="g-pr-empty">
+			<div className="ds-card grid gap-3 px-3.5 py-3 text-[13px] text-[var(--ds-text)]">
+				<p className="m-0 text-[var(--ds-text-3)] text-[12.5px]">
 					{q.isLoading ? "Loading…" : (d?.message ?? "No PR for this branch.")}
 				</p>
 			</div>
@@ -132,87 +168,90 @@ export function PrCard({
 		}
 	}
 	return (
-		<div className={`g-pr-card${mobile ? " mobile" : ""}`}>
-			<div className="g-pr-head">
+		<div
+			className={`ds-card grid gap-3 px-3.5 py-3 text-[13px] text-[var(--ds-text)]${mobile ? " mobile" : ""}`}
+		>
+			<div className="flex gap-2.5">
 				<GitPullRequestIcon
 					aria-hidden="true"
-					className={`g-pr-ico ${pr.state}`}
+					className={`g-pr-ico size-[18px] mt-0.5 flex-none ${pr.state}`}
 				/>
-				<div className="g-pr-title">
+				<div className="g-pr-title grid gap-[3px] min-w-0">
 					<ExtLink href={pr.url || null}>
-						<span className="g-pr-num">#{pr.number}</span> {pr.title}
+						<span className="ds-muted">#{pr.number}</span> {pr.title}
 						{pr.url && <ExternalLinkIcon aria-hidden="true" />}
 					</ExtLink>
-					<span className="g-pr-sub">
-						<span className={`g-pr-state ${pr.state}`}>
+					<span className="ds-muted text-xs">
+						<span
+							className={`ds-pill font-semibold mr-1.5 ${PR_STATE_TONE[pr.state]}`}
+						>
 							{PR_STATE[pr.state]}
 						</span>
 						{pr.head} → {pr.base}
-						{d?.review && (
-							<span className="g-pr-review"> · {REVIEW[d.review]}</span>
-						)}
+						{d?.review && <span> · {REVIEW[d.review]}</span>}
 					</span>
 				</div>
 			</div>
-			<section aria-label="Checks" className="g-pr-sec">
-				<h3>
+			<section aria-label="Checks">
+				<h3 className="flex items-center gap-2 mb-1.5 text-xs font-semibold text-[var(--ds-text-2)]">
 					Checks
 					{sum && <span className={`g-sum ${sum.tone}`}>{sum.text}</span>}
 				</h3>
-				{!d ? (
-					<p className="g-pr-empty">Loading checks…</p>
-				) : d.checks.length === 0 ? (
-					<p className="g-pr-empty">No checks reported</p>
+				{!d || d.checks.length === 0 ? (
+					<p className="m-0 ds-muted text-[12.5px]">
+						{!d ? "Loading checks…" : "No checks reported"}
+					</p>
 				) : (
-					<ul className="g-checks">
-						{d.checks.map((c, i) => {
-							const Icon = CHECK_ICON[c.state];
-							return (
-								<li key={`${c.name}-${i}`} className={`g-check ${c.state}`}>
-									<Icon aria-label={c.state} />
-									<ExtLink href={c.url}>
-										<span title={`${c.name}: ${c.state}`}>{c.name}</span>
-									</ExtLink>
-									{c.workflow && (
-										<span className="g-check-wf">{c.workflow}</span>
-									)}
-								</li>
-							);
-						})}
-					</ul>
+					<CheckList checks={d.checks} showTitle />
 				)}
 			</section>
 			{d && d.comments.length > 0 && (
-				<section aria-label="Review comments" className="g-pr-sec">
-					<h3>
+				<section aria-label="Review comments">
+					<h3 className="flex items-center gap-2 mb-1.5 text-xs font-semibold text-[var(--ds-text-2)]">
 						Review comments{" "}
 						<span className="g-sum none">{d.comments.length}</span>
 					</h3>
-					<ul className="g-comments">
+					<ul className="grid gap-1 m-0 p-0 list-none">
 						{d.comments.map((c, i) => (
-							<li key={`${c.author}-${i}`} className="g-comment">
-								<div className="g-comment-by">
-									<MessageSquareIcon aria-hidden="true" />
+							<li
+								key={`${c.author}-${i}`}
+								className="g-comment p-2 rounded-lg bg-[var(--ds-surface-2)]"
+							>
+								<div className="flex flex-wrap items-center gap-1.5 text-xs">
+									<MessageSquareIcon
+										className="size-[13px] ds-muted"
+										aria-hidden="true"
+									/>
 									<strong>{c.author}</strong>
 									{c.path && (
-										<span className="g-comment-at">
+										<span className="font-mono text-[11.5px] ds-muted">
 											{c.path}
 											{c.line ? `:${c.line}` : ""}
 										</span>
 									)}
 									{c.verdict === "changes_requested" && (
-										<span className="g-pr-state closed">Changes requested</span>
+										<span className="ds-pill ds-tone-danger font-semibold">
+											Changes requested
+										</span>
 									)}
 								</div>
-								{c.body && <p className="g-comment-body">{c.body}</p>}
+								{c.body && (
+									<p className="mt-1 mb-0 whitespace-pre-wrap break-words max-h-[9em] overflow-hidden text-[12.5px] text-[var(--ds-text-2)]">
+										{c.body}
+									</p>
+								)}
 							</li>
 						))}
 					</ul>
 				</section>
 			)}
 			{mergeOpen && (
-				<div className="g-merge-box" role="region" aria-label="Merge options">
-					<div className="g-merge-row">
+				<div
+					className="grid gap-2 px-3 py-2.5 border border-[var(--ds-border)] rounded-[10px] bg-[var(--ds-surface-2)] text-[12.5px]"
+					role="region"
+					aria-label="Merge options"
+				>
+					<div className="flex items-center justify-between gap-2">
 						<label htmlFor={`g-merge-m-${mobile ? "p" : "d"}`}>Method</label>
 						<select
 							id={`g-merge-m-${mobile ? "p" : "d"}`}
@@ -227,7 +266,7 @@ export function PrCard({
 							<option value="rebase">Rebase &amp; merge</option>
 						</select>
 					</div>
-					<label className="g-merge-check">
+					<label className="flex items-center gap-1.5 text-[var(--ds-text-2)]">
 						<input
 							type="checkbox"
 							checked={deleteBranch}
@@ -235,7 +274,7 @@ export function PrCard({
 						/>{" "}
 						Delete branch after merge
 					</label>
-					<label className="g-merge-check">
+					<label className="flex items-center gap-1.5 text-[var(--ds-text-2)]">
 						<input
 							type="checkbox"
 							checked={removeWorktree}
@@ -243,7 +282,7 @@ export function PrCard({
 						/>{" "}
 						Remove linked worktree
 					</label>
-					<div className="g-merge-actions">
+					<div className="g-merge-actions flex items-center justify-end gap-2 flex-wrap">
 						<button
 							type="button"
 							className={mobile ? "m-btn gray" : "d-btn sm"}
@@ -368,8 +407,8 @@ export function AskFixForm({
 	const [text, setText] = useState(initial);
 	const [sending, setSending] = useState(false);
 	return (
-		<div className={`g-ask${mobile ? " mobile" : ""}`}>
-			<p className="g-ask-note">
+		<div className={`g-ask grid gap-2.5${mobile ? " mobile" : ""}`}>
+			<p className="m-0 text-[var(--ds-text-2)] text-[12.5px]">
 				This sends the PR's failing checks and review comments to {agent.name}.
 				Review comments come from GitHub: read them before you send.
 			</p>

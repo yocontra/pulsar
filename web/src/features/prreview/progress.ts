@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { GitPrReview } from "../../api/types.ts";
+import { readStorage } from "../../lib/storage.ts";
 
 const updates = new EventTarget();
 const fallback = new Map<string, string>();
@@ -28,13 +29,18 @@ export function useReviewNote<T>(
 		},
 		[key, durable],
 	);
-	const getStored = () => {
-		if (fallback.has(key)) return fallback.get(key) ?? null;
+	const storage = () => {
 		try {
-			return (durable ? localStorage : sessionStorage).getItem(key);
+			return (
+				(durable ? globalThis.localStorage : globalThis.sessionStorage) ?? null
+			);
 		} catch {
 			return null;
 		}
+	};
+	const getStored = () => {
+		if (fallback.has(key)) return fallback.get(key) ?? null;
+		return readStorage(key, storage());
 	};
 	const raw = useSyncExternalStore(subscribe, getStored, () => null);
 	let value = initial;
@@ -48,7 +54,9 @@ export function useReviewNote<T>(
 				return;
 			const text = JSON.stringify(next);
 			try {
-				(durable ? localStorage : sessionStorage).setItem(key, text);
+				const target = storage();
+				if (!target) throw new Error("no storage");
+				target.setItem(key, text);
 				fallback.delete(key);
 			} catch {
 				fallback.set(key, text);

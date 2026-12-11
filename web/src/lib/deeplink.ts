@@ -208,3 +208,17 @@ export function takePendingDeepLink(match: {
 		return null;
 	}
 }
+
+/** Applies any staged deep link matching `match` immediately and on future events. */
+export function subscribeDeepLink(
+	match: Parameters<typeof takePendingDeepLink>[0],
+	onPrompt: (prompt: string) => void,
+): () => void {
+	const apply = () => {
+		const staged = takePendingDeepLink(match);
+		if (staged) onPrompt(staged);
+	};
+	apply();
+	addEventListener("pulsar:deeplink", apply);
+	return () => removeEventListener("pulsar:deeplink", apply);
+}

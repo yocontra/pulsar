@@ -8,6 +8,7 @@ import type {
 	WorkflowInfo,
 	WorkflowRunInfo,
 } from "../../api/types.ts";
+import type { PageProps } from "../../lib/registry.tsx";
 import { navigate } from "../../lib/router.ts";
 import { observer } from "../../lib/signals.ts";
 import { flightDeckVersion, showToast } from "../../lib/store.ts";
@@ -17,6 +18,39 @@ import { SchedulesTab } from "./SchedulesTab.tsx";
 import { WorkflowsTab } from "./WorkflowsTab.tsx";
 
 export type Tab = "lanes" | "schedules" | "workflows";
+
+export function useFlightDeckAction(
+	busy: boolean,
+	setBusy: (b: boolean) => void,
+	loadAll: () => Promise<void>,
+) {
+	return async <T,>(
+		run: () => Promise<T>,
+		okMsg: string | ((res: T) => string),
+		failMsg: string,
+	): Promise<T | undefined> => {
+		if (busy) return undefined;
+		setBusy(true);
+		try {
+			const res = await run();
+			showToast(typeof okMsg === "function" ? okMsg(res) : okMsg, "ok");
+			await loadAll();
+			return res;
+		} catch (e) {
+			if ((e as { name?: string })?.name !== "ProveCancelled")
+				showToast(errorText(e, failMsg), "warn");
+			return undefined;
+		} finally {
+			setBusy(false);
+		}
+	};
+}
+
+export function parseFlightDeckTab(raw?: string): Tab | undefined {
+	return raw === "schedules" || raw === "workflows" || raw === "lanes"
+		? raw
+		: undefined;
+}
 
 export const FlightDeckBody = observer(function FlightDeckBody({
 	initialTab,
@@ -78,10 +112,16 @@ export const FlightDeckBody = observer(function FlightDeckBody({
 	}, [rev, loadAll]);
 
 	return (
-		<div className={mobile ? "fd-phone-body" : "fd-body"}>
-			<div className="fd-toolbar">
+		<div
+			className={
+				mobile
+					? "fd-phone-body p-3 ds-stack gap-3"
+					: "flex-1 min-h-0 overflow-auto p-4 ds-stack gap-3"
+			}
+		>
+			<div className="flex items-center justify-between gap-2 flex-wrap">
 				<div
-					className="fd-tabs"
+					className="fd-tabs flex items-center gap-1 flex-wrap"
 					role="tablist"
 					aria-label="Flight Deck sections"
 				>
@@ -107,14 +147,14 @@ export const FlightDeckBody = observer(function FlightDeckBody({
 				<div className="fd-actions">
 					<button
 						type="button"
-						className="fd-btn"
+						className="ds-btn"
 						onClick={() => navigate({ view: "page", name: "rooms" })}
 					>
 						Swarm Rooms
 					</button>
 					<button
 						type="button"
-						className="fd-btn"
+						className="ds-btn"
 						aria-label="Refresh Flight Deck"
 						title="Refresh"
 						onClick={() => void loadAll()}
@@ -158,5 +198,25 @@ export const FlightDeckBody = observer(function FlightDeckBody({
 				/>
 			)}
 		</div>
+	);
+});
+
+export const FlightDeckDesktop = observer(function FlightDeckDesktop({
+	params,
+}: PageProps) {
+	return (
+		<main className="ds-page fd-page overflow-hidden" aria-label="Flight Deck">
+			<header className="flex-none ds-stack gap-2 px-4 py-3 border-b border-[var(--ds-border)] bg-[var(--ds-surface)]">
+				<div className="fd-head-top flex items-center justify-between gap-2 flex-wrap">
+					<h1 className="m-0 text-[length:var(--ds-text-title2)] leading-[1.25] font-semibold tracking-[var(--ds-tracking-title)]">
+						Flight Deck
+					</h1>
+					<span className="ds-muted">
+						Task lanes, durable workflows &amp; scheduled heartbeats
+					</span>
+				</div>
+			</header>
+			<FlightDeckBody initialTab={parseFlightDeckTab(params?.tab)} />
+		</main>
 	);
 });

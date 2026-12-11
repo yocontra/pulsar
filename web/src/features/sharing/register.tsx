@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ensureSession, request } from "../../api/client.ts";
+import { ensureSession, put, request } from "../../api/client.ts";
 import type { AgentRow } from "../../api/types.ts";
 import { registerSlot } from "../../lib/registry.tsx";
 import { route } from "../../lib/router.ts";
@@ -48,9 +48,9 @@ export function useSharing(agent: AgentRow | null) {
 			await ensureSession(shared ? "act" : "share");
 			setAccess({
 				path,
-				state: await request<State>(path, {
-					method: "PUT",
-					body: { shared: !shared, revision: state.revision },
+				state: await put<State>(path, {
+					shared: !shared,
+					revision: state.revision,
 				}),
 			});
 		} catch (error) {

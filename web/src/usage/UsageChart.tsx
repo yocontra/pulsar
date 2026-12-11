@@ -153,13 +153,11 @@ export function UsageChart({
 						{series.map((s) => (
 							<div key={s.key} className="usage-tip-row">
 								<span
-									className="usage-dot"
+									className="h-2 w-2 flex-none rounded-full"
 									style={{ background: color(s.key) }}
 								/>
-								<span className="usage-tip-name">{name(s.key)}</span>
-								<span className="usage-num">
-									{format(s.points[hover] ?? 0)}
-								</span>
+								<span>{name(s.key)}</span>
+								<span className="ds-num">{format(s.points[hover] ?? 0)}</span>
 							</div>
 						))}
 					</div>

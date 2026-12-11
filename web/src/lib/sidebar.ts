@@ -4,6 +4,7 @@
  * width before first paint; this module owns it after boot.
  */
 import { signal } from "./signals.ts";
+import { readStorage, removeStorage, writeStorage } from "./storage.ts";
 
 /** Shared with public/prefs.js. */
 const KEY = "pulsar.sideWidth";
@@ -22,12 +23,8 @@ export function clampSide(w: number): number {
 }
 
 function stored(): number | null {
-	try {
-		const w = Number(localStorage.getItem(KEY));
-		return w > 0 ? w : null;
-	} catch {
-		return null;
-	}
+	const w = Number(readStorage(KEY));
+	return w > 0 ? w : null;
 }
 
 /** The width the operator chose (unclamped), or null for the default. */
@@ -45,17 +42,13 @@ export function setSideWidth(w: number, save = true) {
 	apply(c);
 	if (!save) return;
 	chosen = c;
-	try {
-		localStorage.setItem(KEY, String(c));
-	} catch {}
+	writeStorage(KEY, String(c));
 }
 
 /** Back to the default width (double-click the handle). */
 export function resetSideWidth() {
 	chosen = null;
-	try {
-		localStorage.removeItem(KEY);
-	} catch {}
+	removeStorage(KEY);
 	document.documentElement.style.removeProperty("--d-side-w");
 	sideWidth.value = clampSide(SIDE_DEFAULT);
 }

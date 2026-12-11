@@ -8,7 +8,7 @@ function Elapsed({ since }: { since: number }) {
 	const now = useNow();
 	const s = Math.max(0, Math.floor((now - since) / 1000));
 	return (
-		<span className="g-timer">
+		<span className="font-mono ds-num text-[var(--ds-text-3)]">
 			{Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}
 		</span>
 	);
@@ -60,11 +60,14 @@ export function Progress({
 		);
 	return (
 		<div className="g-progress" role="status">
-			<LoaderCircleIcon aria-hidden="true" className="g-spin" />
+			<LoaderCircleIcon
+				aria-hidden="true"
+				className="ds-spin-anim size-[15px] text-[var(--ds-busy)]"
+			/>
 			<span>
 				{STEP_LABEL[phase.step]}…
 				{phase.total > 1 && (
-					<span className="g-stepn">
+					<span className="font-mono ds-num text-[var(--ds-text-3)]">
 						{" "}
 						{phase.index + 1}/{phase.total}
 					</span>

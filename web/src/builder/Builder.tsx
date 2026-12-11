@@ -15,7 +15,14 @@
  */
 
 import { PlusIcon, SearchIcon, SendIcon, XIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { receiptLabel } from "../../../src/receipt-label.ts";
 import { ApiError, api, ProveCancelled } from "../api/client.ts";
 import type {
@@ -30,20 +37,20 @@ import type {
 } from "../api/types.ts";
 import { CloseX } from "../components/CloseX.tsx";
 import {
-	ConfirmDialog,
-	confirmTier,
+	DeepLinkBanner,
 	PRIORITY_HINT,
 	PriorityPicker,
 	Receipts,
-	reconfirmText,
-	sendConfirmed,
-	tierFor,
+	resendFollowUp,
+	SendConfirm,
+	SendError,
 } from "../components/Composer.tsx";
+import { preflightSend } from "../components/composer/ConfirmDialog.tsx";
 import { Layer } from "../components/desktop/Layer.tsx";
 import { useReceipts } from "../data/hooks.ts";
 import { newClientId, sendMessage } from "../data/mutations.ts";
 import { AgentAvatar, harnessName } from "../ds/index.ts";
-import { takePendingDeepLink } from "../lib/deeplink.ts";
+import { subscribeDeepLink } from "../lib/deeplink.ts";
 import {
 	num,
 	plural,
@@ -63,6 +70,7 @@ import {
 	toggle,
 } from "../lib/selector.ts";
 import { observer } from "../lib/signals.ts";
+import { readJsonStorage, writeJsonStorage } from "../lib/storage.ts";
 import { builderQuery, builderResults, queryCount } from "../lib/store.ts";
 import { proveAsk } from "../prove/state.ts";
 import { describe, type Token } from "./describe.ts";
@@ -152,27 +160,27 @@ interface BroadcastDraft {
 }
 
 function restoreBroadcast(key: string): BroadcastDraft | null {
-	try {
-		const v = JSON.parse(sessionStorage.getItem(key) ?? "null");
-		if (
-			!v ||
-			typeof v.selector !== "string" ||
-			typeof v.body !== "string" ||
-			!["fyi", "normal", "urgent"].includes(v.priority) ||
-			typeof v.expectReply !== "boolean"
-		)
-			return null;
-		if (
-			v.sent &&
-			(typeof v.sent.id !== "string" ||
-				!Number.isSafeInteger(v.sent.total) ||
-				typeof v.sent.req?.body !== "string")
-		)
-			return null;
-		return v;
-	} catch {
+	const v = readJsonStorage<BroadcastDraft | null>(
+		key,
+		null,
+		globalThis.sessionStorage,
+	);
+	if (
+		!v ||
+		typeof v.selector !== "string" ||
+		typeof v.body !== "string" ||
+		!["fyi", "normal", "urgent"].includes(v.priority) ||
+		typeof v.expectReply !== "boolean"
+	)
 		return null;
-	}
+	if (
+		v.sent &&
+		(typeof v.sent.id !== "string" ||
+			!Number.isSafeInteger(v.sent.total) ||
+			typeof v.sent.req?.body !== "string")
+	)
+		return null;
+	return v;
 }
 
 function BuilderImpl({
@@ -206,33 +214,32 @@ function BuilderImpl({
 	useInFlight(phase === "sending" && !proveAsk.value);
 	const [sent, setSent] = useState<BroadcastResult | null>(saved?.sent ?? null);
 	const selector = serialize(query);
+	useEffect(
+		() =>
+			subscribeDeepLink(
+				{
+					keys: [`selector:${initial}`, `selector:${selector}`],
+					selector: initial,
+				},
+				(staged) => {
+					setBody(staged);
+					setDeepLinkNotice(true);
+				},
+			),
+		[initial, selector],
+	);
 	useEffect(() => {
-		const applyDeepLink = () => {
-			const staged = takePendingDeepLink({
-				keys: [`selector:${initial}`, `selector:${selector}`],
-				selector: initial,
-			});
-			if (!staged) return;
-			setBody(staged);
-			setDeepLinkNotice(true);
-		};
-		applyDeepLink();
-		addEventListener("pulsar:deeplink", applyDeepLink);
-		return () => removeEventListener("pulsar:deeplink", applyDeepLink);
-	}, [initial, selector]);
-	useEffect(() => {
-		try {
-			sessionStorage.setItem(
-				key,
-				JSON.stringify({
-					selector: advanced ?? selector,
-					body,
-					priority,
-					expectReply,
-					sent,
-				} satisfies BroadcastDraft),
-			);
-		} catch {}
+		writeJsonStorage(
+			key,
+			{
+				selector: advanced ?? selector,
+				body,
+				priority,
+				expectReply,
+				sent,
+			} satisfies BroadcastDraft,
+			globalThis.sessionStorage,
+		);
 	}, [key, selector, advanced, body, priority, expectReply, sent]);
 	const debounced = useDebounced(selector, 150);
 	const selectorError = parse(advanced ?? selector).error;
@@ -252,19 +259,18 @@ function BuilderImpl({
 		};
 	}, [debounced]);
 
-	// The audience's first page: counts, wake totals, avatar samples.
-	useEffect(() => {
-		const ctrl = new AbortController();
+	const loadPreview = (signal?: AbortSignal) =>
 		api
-			.agents(
-				{ selector: debounced, limit: PAGE, sort: "attention" },
-				ctrl.signal,
-			)
+			.agents({ selector: debounced, limit: PAGE, sort: "attention" }, signal)
 			.then((p) => {
 				setPreview(p);
 				setItems(p.items);
-			})
-			.catch(() => {});
+			});
+
+	// The audience's first page: counts, wake totals, avatar samples.
+	useEffect(() => {
+		const ctrl = new AbortController();
+		loadPreview(ctrl.signal).catch(() => {});
 		return () => ctrl.abort();
 	}, [debounced]);
 
@@ -277,12 +283,7 @@ function BuilderImpl({
 			preview &&
 			live.total !== preview.total
 		)
-			api
-				.agents({ selector: debounced, limit: PAGE, sort: "attention" })
-				.then((p) => {
-					setPreview(p);
-					setItems(p.items);
-				});
+			void loadPreview();
 	}, [live]);
 
 	// Facet counts: each facet counts under the other facets' filters.
@@ -366,28 +367,17 @@ function BuilderImpl({
 			expectReply,
 		};
 		setSendState({ phase: "checking" });
-		try {
-			const preview = await api.send({ ...request, dryRun: true });
-			if (checkedRevision !== revision.current) return;
-			if (!preview.total) {
-				setSendState({ phase: "idle", error: "No agents match." });
-			} else if (
-				tierFor(preview.total, preview.machines, everyone) === "direct"
-			) {
-				await send({ ...request, resolveToken: preview.resolveToken });
-			} else {
-				setSendState({ phase: "confirm", request, preview });
-			}
-		} catch (err) {
-			if (checkedRevision === revision.current)
-				setSendState({
-					phase: "idle",
-					error:
-						err instanceof ApiError
-							? err.message
-							: "Couldn't check the recipients",
-				});
-		}
+		await preflightSend({
+			req: request,
+			everyone,
+			isCurrent: () => checkedRevision === revision.current,
+			onEmpty: () => setSendState({ phase: "idle", error: "No agents match." }),
+			onDirect: (preview) =>
+				send({ ...request, resolveToken: preview.resolveToken }),
+			onConfirm: (preview) =>
+				setSendState({ phase: "confirm", request, preview }),
+			onError: (error) => setSendState({ phase: "idle", error }),
+		});
 	};
 
 	const openPicker = (f: string) => {
@@ -415,25 +405,26 @@ function BuilderImpl({
 		);
 
 	const resend = (ids: string[]) =>
-		sent &&
-		sendConfirmed({
-			...sent.req,
-			to: undefined,
-			ids,
-			resolveToken: undefined,
-		}).then(
-			(r) =>
-				r.messageId &&
-				setSent({ id: r.messageId, total: r.total, req: { ...sent.req, ids } }),
-		);
+		sent && resendFollowUp(sent.req, ids, setSent);
 
-	const wake = useWakeCounts(preview?.totals, priority);
+	const wake = useMemo(() => {
+		const totals = preview?.totals;
+		if (!totals) return null;
+		const c: Partial<Record<WakeKey, number>> = { ...totals };
+		if (priority === "fyi" && c.wakes) {
+			c["inbox-only"] = (c["inbox-only"] ?? 0) + c.wakes;
+			c.wakes = 0;
+		}
+		return c;
+	}, [preview?.totals, priority]);
 
 	// Avatars we already know, for the results board (harness by id).
 	const known = useMemo(
 		() => new Map(items.map((a) => [a.id, a] as const)),
 		[items],
 	);
+
+	const bcCls = `bc relative ds-stack min-h-0 flex-1 font-sans text-[var(--ds-text)]${mobile ? " bc--phone" : ""}`;
 
 	// ------------------------------------------------------------ results
 	if (sent) {
@@ -442,78 +433,68 @@ function BuilderImpl({
 			name: "broadcast-results",
 			arg: sent.id,
 		};
-		const board = (
-			<div className={`bc bc-results${mobile ? " bc--phone" : ""}`}>
-				<header className="bc-head">
-					<p className="bc-kicker">Broadcast results</p>
-					<h2 className="bc-sentence">Sent to {plural(sent.total, "agent")}</h2>
-					{sent.req.to && sent.req.to !== "*" && (
-						<p className="bc-sel">
-							<code>{sent.req.to}</code>
-						</p>
-					)}
-				</header>
-				<a
-					className="d-btn"
-					href={hrefFor(report)}
-					onClick={(event) => {
-						if (
-							event.button !== 0 ||
-							event.metaKey ||
-							event.ctrlKey ||
-							event.shiftKey ||
-							event.altKey
-						)
-							return;
-						event.preventDefault();
-						navigate(report, { replace: mobile });
-					}}
-				>
-					View recipients and follow up
-				</a>
-				<ResultsBoard
-					messageId={sent.id}
-					total={sent.total}
-					known={known}
-					mobile={mobile}
-				/>
-				<section className="bc-replies" aria-label="Replies">
-					<Receipts
-						messageId={sent.id}
-						total={sent.total}
-						expectReply={sent.req.expectReply ?? false}
-						full
-						onResend={(ids) => void resend(ids)}
-					/>
-				</section>
-				<footer className="bc-foot">
-					<span className="spacer" />
-					<button
-						type="button"
-						className={mobile ? "m-btn gray" : "d-btn"}
-						onClick={() => {
-							setSent(null);
-							setBody("");
+		return (
+			<BroadcastFrame mobile={mobile} title="Broadcast results">
+				<div className={`${bcCls} bc-results overflow-y-auto`}>
+					<header className="bc-head">
+						<p className="ds-label-cap m-0">Broadcast results</p>
+						<h2 className="bc-sentence">
+							Sent to {plural(sent.total, "agent")}
+						</h2>
+						{sent.req.to && sent.req.to !== "*" && (
+							<p className="bc-sel flex flex-wrap items-center gap-x-2.5 gap-y-1.5 m-0 text-[var(--ds-text-3)] text-[length:var(--ds-text-footnote)] [&_code]:font-mono [&_code]:text-[length:var(--ds-text-footnote)] [&_code]:text-[var(--ds-text-2)] [&_code]:[overflow-wrap:anywhere]">
+								<code>{sent.req.to}</code>
+							</p>
+						)}
+					</header>
+					<a
+						className="d-btn"
+						href={hrefFor(report)}
+						onClick={(event) => {
+							if (
+								event.button !== 0 ||
+								event.metaKey ||
+								event.ctrlKey ||
+								event.shiftKey ||
+								event.altKey
+							)
+								return;
+							event.preventDefault();
+							navigate(report, { replace: mobile });
 						}}
 					>
-						New broadcast
-					</button>
-				</footer>
-			</div>
-		);
-		return mobile ? (
-			<BuilderShell mobile title="Broadcast results">
-				{board}
-			</BuilderShell>
-		) : (
-			<Layer
-				title="Broadcast results"
-				hideTitle
-				onClose={back}
-				className="bc-layer"
-			>
-				{board}
-			</Layer>
+						View recipients and follow up
+					</a>
+					<ResultsBoard
+						messageId={sent.id}
+						total={sent.total}
+						known={known}
+						mobile={mobile}
+					/>
+					<section className="bc-replies" aria-label="Replies">
+						<Receipts
+							messageId={sent.id}
+							total={sent.total}
+							expectReply={sent.req.expectReply ?? false}
+							full
+							onResend={(ids) => void resend(ids)}
+						/>
+					</section>
+					<footer className="bc-foot flex items-center px-7 pt-3 pb-[18px] border-t border-[var(--ds-border)]">
+						<span className="flex-1" />
+						<button
+							type="button"
+							className={mobile ? "m-btn gray" : "d-btn"}
+							onClick={() => {
+								setSent(null);
+								setBody("");
+							}}
+						>
+							New broadcast
+						</button>
+					</footer>
+				</div>
+			</BroadcastFrame>
 		);
 	}
 
@@ -528,12 +509,11 @@ function BuilderImpl({
 				resolveToken: sendState.preview.resolveToken,
 			});
 	};
-	const tier = dry ? confirmTier(dry, drift, everyone) : null;
 	const { subject, tokens } = describe(query, facetLabel);
 
 	const sentenceEl = (
 		<h2 className="bc-sentence" id="bc-sentence">
-			<span className="bc-send">Send to</span>{" "}
+			<span className="text-[var(--ds-text)]">Send to</span>{" "}
 			{subject ? (
 				<TokenView
 					t={subject}
@@ -573,20 +553,20 @@ function BuilderImpl({
 	);
 
 	const selectorEl = (
-		<div className="bc-sel">
+		<div className="bc-sel flex flex-wrap items-center gap-x-2.5 gap-y-1.5 m-0 text-[var(--ds-text-3)] text-[length:var(--ds-text-footnote)] [&_code]:font-mono [&_code]:text-[length:var(--ds-text-footnote)] [&_code]:text-[var(--ds-text-2)] [&_code]:[overflow-wrap:anywhere]">
 			<code title="The exact selector">{selector}</code>
 			<button
 				type="button"
-				className="bc-link"
+				className="px-1 py-0.5 border-0 rounded bg-transparent text-[var(--ds-link)] font-inherit cursor-pointer hover:underline ds-focus-ring"
 				aria-expanded={selOpen}
 				onClick={() => setSelOpen(!selOpen || !!selectorError)}
 			>
 				{selOpen ? "Done" : "Edit selector"}
 			</button>
 			{selOpen && (
-				<label className="bc-sel-edit">
+				<label className="flex items-center gap-2.5 basis-full">
 					<input
-						className="d-input"
+						className="d-input flex-1 font-mono text-[12.5px]"
 						value={advanced ?? selector}
 						aria-label="Selector"
 						spellCheck={false}
@@ -604,7 +584,7 @@ function BuilderImpl({
 						}}
 					/>
 					<span
-						className={`validity${selectorError ? " bad" : ""}`}
+						className={`validity text-[length:var(--ds-text-footnote)] ${selectorError ? "bad text-[var(--ds-danger-text)]" : "text-[var(--ds-success-text)]"}`}
 						data-testid="validity"
 					>
 						{selectorError
@@ -638,9 +618,9 @@ function BuilderImpl({
 
 	const audienceEl = (
 		<section className="bc-audience" aria-label="Audience">
-			<div className="bc-aud-head">
+			<div className="bc-aud-head flex flex-wrap items-baseline gap-x-[18px] gap-y-1.5">
 				<strong
-					className="bc-count"
+					className="text-[length:var(--ds-text-headline)] font-semibold ds-num"
 					aria-live="polite"
 					data-testid="match-count"
 				>
@@ -665,28 +645,13 @@ function BuilderImpl({
 	const composeEl = (
 		<footer className="bc-compose">
 			{deepLinkNotice && (
-				<div className="composer-deeplink" role="status" data-deeplink-banner>
-					<span>Prefilled from link — review before sending</span>
-					<span className="composer-deeplink-actions">
-						<button
-							type="button"
-							className="composer-deeplink-btn"
-							onClick={() => {
-								setBody("");
-								setDeepLinkNotice(false);
-							}}
-						>
-							Clear
-						</button>
-						<button
-							type="button"
-							className="composer-deeplink-btn"
-							onClick={() => setDeepLinkNotice(false)}
-						>
-							Dismiss
-						</button>
-					</span>
-				</div>
+				<DeepLinkBanner
+					onClear={() => {
+						setBody("");
+						setDeepLinkNotice(false);
+					}}
+					onDismiss={() => setDeepLinkNotice(false)}
+				/>
 			)}
 			<textarea
 				id="bc-body"
@@ -713,9 +678,11 @@ function BuilderImpl({
 			<div className="bc-bar">
 				<div className="bc-priority">
 					<PriorityPicker value={priority} onChange={setPriority} />
-					<span className="bc-hint">{PRIORITY_HINT[priority]}</span>
+					<span className="bc-hint text-[var(--ds-text-2)] text-[length:var(--ds-text-footnote)]">
+						{PRIORITY_HINT[priority]}
+					</span>
 				</div>
-				<label className="bc-check">
+				<label className="inline-flex items-center gap-[7px] text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] cursor-pointer">
 					<input
 						type="checkbox"
 						className={mobile ? undefined : "d-check"}
@@ -729,7 +696,9 @@ function BuilderImpl({
 				<button
 					type="button"
 					className={
-						mobile ? "m-btn wide bc-send-btn" : "d-btn primary bc-send-btn"
+						mobile
+							? "m-btn wide bc-send-btn gap-2"
+							: "d-btn primary bc-send-btn gap-2"
 					}
 					disabled={phase !== "idle" || !total || !!selectorError}
 					onClick={startSend}
@@ -741,103 +710,72 @@ function BuilderImpl({
 							? "Sending…"
 							: `Send to ${total === undefined ? "…" : num(total)}`}
 					{!mobile && (
-						<span className="bc-kbd" aria-hidden="true">
+						<span
+							className="px-[5px] py-px rounded bg-[color-mix(in_oklch,var(--ds-surface)_18%,transparent)] font-sans text-[11px] leading-[1.4]"
+							aria-hidden="true"
+						>
 							⌘↩
 						</span>
 					)}
 				</button>
 			</div>
-			{sendState.phase === "idle" && sendState.error && (
-				<p className="error bc-error" role="alert">
-					{sendState.error}
-					{sendState.failed && (
-						<>
-							{" "}
-							<button
-								type="button"
-								className="link"
-								onClick={() => void send(sendState.failed!)}
-							>
-								Retry
-							</button>
-						</>
-					)}
-				</p>
-			)}
-			{phase === "confirm" && dry && tier === "inline" && (
-				<div
-					className="confirm-inline bc-confirm"
-					role="alertdialog"
-					aria-label="Confirm send"
-				>
-					{drift && <p className="warn">{reconfirmText(dry)}</p>}
-					<span>
-						Send to {plural(dry.total, "agent")} on {dry.breakdown[0]?.machine}?
-					</span>
-					<span className="spacer" />
-					<button
-						type="button"
-						className={mobile ? "m-btn gray small" : "d-btn sm"}
-						onClick={() => setSendState(IDLE)}
-					>
-						Cancel
-					</button>
-					<button
-						type="button"
-						className={mobile ? "m-btn small" : "d-btn sm primary"}
-						onClick={confirm}
-					>
-						Confirm send to {num(dry.total)}
-					</button>
-				</div>
-			)}
-			{phase === "confirm" && dry && tier === "dialog" && (
-				<ConfirmDialog
-					result={dry}
+			<SendError
+				error={sendState.phase === "idle" ? sendState.error : null}
+				className="error bc-error m-0 text-[var(--ds-danger-text)] text-xs"
+				onRetry={
+					sendState.phase === "idle" && sendState.failed
+						? () => void send(sendState.failed!)
+						: undefined
+				}
+			/>
+			{phase === "confirm" && (
+				<SendConfirm
+					dry={dry}
 					drift={drift}
 					everyone={everyone}
 					onCancel={() => setSendState(IDLE)}
 					onConfirm={confirm}
+					inlineClassName="confirm-inline flex flex-wrap items-center gap-x-2.5 gap-y-2 px-3 py-2.5 rounded-[var(--ds-radius-md)] bg-[var(--ds-needs-soft)] text-[var(--ds-text)] [&_.spacer]:flex-1"
+					cancelClassName={mobile ? "m-btn gray small" : "d-btn sm"}
+					confirmClassName={mobile ? "m-btn small" : "d-btn sm primary"}
+					wakeSummary={false}
+					spacer
+					confirmFirst={false}
 				/>
 			)}
 		</footer>
 	);
 
-	if (!mobile)
-		return (
-			<Layer
-				title="Broadcast"
-				hideTitle
-				onClose={back}
-				dismissable={phase !== "sending"}
-				className="bc-layer"
-				onEscape={() => {
-					if (who === null && !selOpen) return false;
-					setWho(null);
-					setSelOpen(!!selectorError);
-					return true;
-				}}
-				initialFocus={(e) => {
-					e.preventDefault();
-					document.getElementById("bc-body")?.focus();
-				}}
-			>
-				<div className="bc">
-					<header className="bc-head">
-						<p className="bc-kicker">Broadcast</p>
-						{sentenceEl}
-						{selectorEl}
-						{whoEl}
-					</header>
-					{audienceEl}
-					{composeEl}
-				</div>
-			</Layer>
-		);
 	return (
-		<BuilderShell mobile title="Broadcast">
-			<div className="bc bc--phone">
+		<BroadcastFrame
+			mobile={mobile}
+			title="Broadcast"
+			dismissable={phase !== "sending"}
+			onEscape={() => {
+				if (who === null && !selOpen) return false;
+				setWho(null);
+				setSelOpen(!!selectorError);
+				return true;
+			}}
+			initialFocus={(e) => {
+				e.preventDefault();
+				document.getElementById("bc-body")?.focus();
+			}}
+			after={
+				picker ? (
+					<FacetPicker
+						facet={picker}
+						selector={serialize(query, picker)}
+						query={query}
+						onToggle={(v) => setQuery(toggle(query, picker, v))}
+						onClose={() => history.back()}
+					/>
+				) : null
+			}
+		>
+			<div className={bcCls}>
 				<header className="bc-head">
+					{!mobile && <p className="ds-label-cap m-0">Broadcast</p>}
 					{sentenceEl}
 					{selectorEl}
 					{whoEl}
@@ -845,33 +783,8 @@ function BuilderImpl({
 				{audienceEl}
 				{composeEl}
 			</div>
-			{picker && (
-				<FacetPicker
-					facet={picker}
-					selector={serialize(query, picker)}
-					query={query}
-					onToggle={(v) => setQuery(toggle(query, picker, v))}
-					onClose={() => history.back()}
-				/>
-			)}
-		</BuilderShell>
+		</BroadcastFrame>
 	);
-}
-
-/** Wake totals as the chosen priority will play them ("Don't wake" wakes no one). */
-function useWakeCounts(
-	totals: AgentsPage["totals"] | undefined,
-	priority: Priority,
-) {
-	return useMemo(() => {
-		if (!totals) return null;
-		const c: Partial<Record<WakeKey, number>> = { ...totals };
-		if (priority === "fyi" && c.wakes) {
-			c["inbox-only"] = (c["inbox-only"] ?? 0) + c.wakes;
-			c.wakes = 0;
-		}
-		return c;
-	}, [totals, priority]);
 }
 
 function TokenView({
@@ -885,7 +798,9 @@ function TokenView({
 }) {
 	return (
 		<>
-			{t.lead && <span className="bc-lead"> {t.lead} </span>}
+			{t.lead && (
+				<span className="text-[var(--ds-text-2)] font-medium"> {t.lead} </span>
+			)}
 			<span className={`bc-tok${t.code ? " is-code" : ""}`}>
 				<button
 					type="button"
@@ -908,18 +823,126 @@ function TokenView({
 	);
 }
 
-function WakeLegend({ counts }: { counts: Partial<Record<WakeKey, number>> }) {
-	const keys = (Object.keys(WAKE) as WakeKey[]).filter((k) => counts[k]);
+function LegendList({
+	ariaLabel,
+	items,
+}: {
+	ariaLabel: string;
+	items: { key: string; cls: string; count: number; word: string }[];
+}) {
 	return (
-		<ul className="bc-legend" aria-label="What happens on send">
-			{keys.map((k) => (
-				<li key={k}>
-					<span className={`bc-glyph ${WAKE[k].cls}`} aria-hidden="true" />
-					{num(counts[k] ?? 0)} {WAKE[k].word.toLowerCase()}
+		<ul
+			className="bc-legend flex flex-wrap gap-x-3.5 gap-y-1 m-0 p-0 list-none text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] ds-num"
+			aria-label={ariaLabel}
+		>
+			{items.map((it) => (
+				<li key={it.key} className="inline-flex items-center gap-1.5">
+					<span
+						className={`bc-glyph !static !border-0 size-2.5 ${it.cls}`}
+						aria-hidden="true"
+					/>
+					{num(it.count)} {it.word.toLowerCase()}
 				</li>
 			))}
 		</ul>
 	);
+}
+
+interface MachineCardFace {
+	id: string;
+	title: string;
+	harness?: string | null;
+	glyphCls: string;
+	state?: string;
+}
+
+function MachineCards({
+	cards,
+	moreMachines,
+	moreAgents,
+	moreNote,
+}: {
+	cards: {
+		machine: string;
+		count: number;
+		faces: MachineCardFace[];
+	}[];
+	moreMachines: number;
+	moreAgents?: number;
+	moreNote?: string;
+}) {
+	return (
+		<ul className="bc-map">
+			{cards.map((c) => {
+				const faces = c.faces.slice(0, FACES);
+				const more = c.count - faces.length;
+				return (
+					<li key={c.machine} className="bc-card">
+						<span className="flex items-baseline justify-between gap-2">
+							<span className="font-semibold text-[length:var(--ds-text-body)] ds-ellipsis">
+								{c.machine}
+							</span>
+							<span className="text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] ds-num">
+								{num(c.count)}
+							</span>
+						</span>
+						<span className="flex flex-wrap items-center gap-1.5">
+							{faces.map((f) => (
+								<span
+									key={f.id}
+									className="bc-face"
+									title={f.title}
+									data-state={f.state}
+								>
+									<AgentAvatar harness={f.harness ?? undefined} size="sm" />
+									<span
+										className={`bc-glyph ${f.glyphCls}`}
+										aria-hidden="true"
+									/>
+								</span>
+							))}
+							{more > 0 && (
+								<span className="text-[var(--ds-text-2)] text-[length:var(--ds-text-footnote)] ds-num">
+									+{num(more)}
+								</span>
+							)}
+						</span>
+					</li>
+				);
+			})}
+			{moreMachines > 0 && (moreAgents === undefined || moreAgents > 0) && (
+				<li className="bc-card is-more">
+					<span className="flex items-baseline justify-between gap-2">
+						<span className="font-semibold text-[length:var(--ds-text-body)] ds-ellipsis">
+							{plural(moreMachines, "more machine")}
+						</span>
+						{moreAgents !== undefined && (
+							<span className="text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] ds-num">
+								{num(moreAgents)}
+							</span>
+						)}
+					</span>
+					{moreNote && (
+						<span className="text-[var(--ds-text-2)] text-[length:var(--ds-text-footnote)] leading-[var(--ds-text-footnote-lh)]">
+							{moreNote}
+						</span>
+					)}
+				</li>
+			)}
+		</ul>
+	);
+}
+
+function WakeLegend({ counts }: { counts: Partial<Record<WakeKey, number>> }) {
+	const items = (Object.keys(WAKE) as WakeKey[])
+		.filter((k) => counts[k])
+		.map((k) => ({
+			key: k,
+			cls: WAKE[k].cls,
+			count: counts[k] ?? 0,
+			word: WAKE[k].word,
+		}));
+	return <LegendList ariaLabel="What happens on send" items={items} />;
 }
 
 /** The audience: one card per machine, agents as avatars with wake glyphs. */
@@ -982,7 +1005,10 @@ function AudienceMapImpl({
 	};
 	if (total === 0)
 		return (
-			<p className="bc-empty" role="status">
+			<p
+				className="bc-empty mt-2 mb-0 p-[18px] rounded-[var(--ds-radius-lg)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)] text-center"
+				role="status"
+			>
 				No agents match. Remove a part of the sentence to widen it.
 			</p>
 		);
@@ -992,9 +1018,9 @@ function AudienceMapImpl({
 				{[0, 1, 2, 3].map((i) => (
 					<li key={i} className="bc-card is-skel">
 						<span className="d-skel" style={{ width: 72, height: 12 }} />
-						<span className="bc-faces">
+						<span className="flex flex-wrap items-center gap-1.5">
 							{Array.from({ length: 6 - i }, (_, j) => (
-								<span key={j} className="d-skel bc-face-skel" />
+								<span key={j} className="d-skel size-6 rounded-[7px]" />
 							))}
 						</span>
 					</li>
@@ -1005,52 +1031,26 @@ function AudienceMapImpl({
 	const restAgents = total - shown.reduce((s, v) => s + v.count, 0);
 	const restMachines = rest.length + (chosen ? 0 : machineFacet.more);
 	return (
-		<ul className="bc-map">
-			{shown.map((v) => {
-				const faces = facesOf(v.value).slice(0, FACES);
-				const more = v.count - faces.length;
-				return (
-					<li key={v.value} className="bc-card">
-						<span className="bc-card-head">
-							<span className="bc-card-name">{v.value}</span>
-							<span className="bc-card-n">{num(v.count)}</span>
-						</span>
-						<span className="bc-faces">
-							{faces.map((a) => {
-								const w = wakeFor(a, priority) as WakeKey;
-								return (
-									<span
-										key={a.id}
-										className="bc-face"
-										title={`${a.name} · ${WAKE[w]?.word ?? w}`}
-									>
-										<AgentAvatar harness={a.harness} size="sm" />
-										<span
-											className={`bc-glyph ${WAKE[w]?.cls ?? ""}`}
-											aria-hidden="true"
-										/>
-									</span>
-								);
-							})}
-							{more > 0 && <span className="bc-more">+{num(more)}</span>}
-						</span>
-					</li>
-				);
-			})}
-			{restMachines > 0 && restAgents > 0 && (
-				<li className="bc-card is-more">
-					<span className="bc-card-head">
-						<span className="bc-card-name">
-							{plural(restMachines, "more machine")}
-						</span>
-						<span className="bc-card-n">{num(restAgents)}</span>
-					</span>
-					<span className="bc-more-note">
-						Included. Add a machine to the sentence to look closer.
-					</span>
-				</li>
-			)}
-		</ul>
+		<MachineCards
+			cards={shown.map((v) => ({
+				machine: v.value,
+				count: v.count,
+				faces: facesOf(v.value)
+					.slice(0, FACES)
+					.map((a) => {
+						const w = wakeFor(a, priority) as WakeKey;
+						return {
+							id: a.id,
+							title: `${a.name} · ${WAKE[w]?.word ?? w}`,
+							harness: a.harness,
+							glyphCls: WAKE[w]?.cls ?? "",
+						};
+					}),
+			}))}
+			moreMachines={restMachines}
+			moreAgents={restAgents}
+			moreNote="Included. Add a machine to the sentence to look closer."
+		/>
 	);
 }
 
@@ -1090,65 +1090,36 @@ function ResultsBoardImpl({
 	] as const;
 	return (
 		<section className="bc-audience" aria-label="Delivery">
-			<div className="bc-aud-head">
-				<strong className="bc-count">
+			<div className="bc-aud-head flex flex-wrap items-baseline gap-x-[18px] gap-y-1.5">
+				<strong className="text-[length:var(--ds-text-headline)] font-semibold ds-num">
 					{plural(r?.total ?? total, "agent")}
 				</strong>
-				<ul className="bc-legend" aria-label="Delivery so far">
-					{order
+				<LegendList
+					ariaLabel="Delivery so far"
+					items={order
 						.filter((k) => totals[k])
-						.map((k) => (
-							<li key={k}>
-								<span
-									className={`bc-glyph ${STATE_CLS[k]}`}
-									aria-hidden="true"
-								/>
-								{num(totals[k] ?? 0)} {RECEIPT_WORDS[k].toLowerCase()}
-							</li>
-						))}
-				</ul>
+						.map((k) => ({
+							key: k,
+							cls: STATE_CLS[k] ?? "",
+							count: totals[k] ?? 0,
+							word: RECEIPT_WORDS[k],
+						}))}
+				/>
 			</div>
-			<ul className="bc-map">
-				{shown.map(([machine, rows]) => (
-					<li key={machine} className="bc-card">
-						<span className="bc-card-head">
-							<span className="bc-card-name">{machine}</span>
-							<span className="bc-card-n">{num(rows.length)}</span>
-						</span>
-						<span className="bc-faces">
-							{rows.slice(0, FACES).map((it) => (
-								<span
-									key={it.agentId}
-									className="bc-face"
-									title={`${it.agentName} · ${receiptLabel(it) === "unconfirmed" ? "Delivery unknown" : RECEIPT_WORDS[it.state]}`}
-									data-state={it.state}
-								>
-									<AgentAvatar
-										harness={it.harness ?? known.get(it.agentId)?.harness}
-										size="sm"
-									/>
-									<span
-										className={`bc-glyph ${STATE_CLS[it.state] ?? ""}`}
-										aria-hidden="true"
-									/>
-								</span>
-							))}
-							{rows.length > FACES && (
-								<span className="bc-more">+{num(rows.length - FACES)}</span>
-							)}
-						</span>
-					</li>
-				))}
-				{machines.length > shown.length && (
-					<li className="bc-card is-more">
-						<span className="bc-card-head">
-							<span className="bc-card-name">
-								{plural(machines.length - shown.length, "more machine")}
-							</span>
-						</span>
-					</li>
-				)}
-			</ul>
+			<MachineCards
+				cards={shown.map(([machine, rows]) => ({
+					machine,
+					count: rows.length,
+					faces: rows.slice(0, FACES).map((it) => ({
+						id: it.agentId,
+						title: `${it.agentName} · ${receiptLabel(it) === "unconfirmed" ? "Delivery unknown" : RECEIPT_WORDS[it.state]}`,
+						harness: it.harness ?? known.get(it.agentId)?.harness,
+						glyphCls: STATE_CLS[it.state] ?? "",
+						state: it.state,
+					})),
+				}))}
+				moreMachines={machines.length - shown.length}
+			/>
 		</section>
 	);
 }
@@ -1208,7 +1179,7 @@ function WhoPanelImpl({
 	return (
 		<div className="bc-who" id="bc-who" ref={ref}>
 			<form
-				className="bc-who-add"
+				className="flex items-center gap-2 px-0.5 [&_svg]:size-4 [&_svg]:text-[var(--ds-text-3)] [&_input]:flex-1"
 				onSubmit={(e) => {
 					e.preventDefault();
 					if (addText.trim()) onAdd(addText.trim());
@@ -1242,7 +1213,9 @@ function WhoPanelImpl({
 							data-facet-section={f}
 						>
 							<header>
-								<span className="facet-name">{FACET_NAMES[f]}</span>
+								<span className="ds-label-cap facet-name">
+									{FACET_NAMES[f]}
+								</span>
 								{mobile ? (
 									<button
 										type="button"
@@ -1318,7 +1291,9 @@ function WhoPanelImpl({
 										);
 									})}
 								{data && data.values.length === 0 && (
-									<span className="d-facet-none">No matches</span>
+									<span className="text-[var(--d-fg-3)] text-[12.5px] leading-7">
+										No matches
+									</span>
 								)}
 							</div>
 						</section>
@@ -1329,26 +1304,78 @@ function WhoPanelImpl({
 	);
 }
 
-/** The phone sheet's frame: the title and the close X. */
-function BuilderShellImpl({
+function BroadcastFrame({
+	mobile,
 	title,
+	dismissable,
+	onEscape,
+	initialFocus,
+	after,
 	children,
 }: {
 	mobile: boolean;
 	title: string;
-	children: React.ReactNode;
+	dismissable?: boolean;
+	onEscape?: () => boolean;
+	initialFocus?: (e: Event) => void;
+	after?: ReactNode;
+	children: ReactNode;
+}) {
+	if (!mobile) {
+		return (
+			<Layer
+				title={title}
+				hideTitle
+				onClose={back}
+				dismissable={dismissable}
+				className="w-[min(1040px,calc(100vw-64px))] h-[min(760px,calc(100vh-64px))] flex flex-col p-0"
+				onEscape={onEscape}
+				initialFocus={initialFocus}
+			>
+				{children}
+			</Layer>
+		);
+	}
+	return (
+		<BuilderDialogFrame
+			className="builder m-builder"
+			headClassName="m-sheet-head builder-header"
+			label={title}
+			heading={title}
+			onClose={back}
+		>
+			{children}
+			{after}
+		</BuilderDialogFrame>
+	);
+}
+
+function BuilderDialogFrame({
+	className,
+	headClassName,
+	label,
+	heading,
+	onClose,
+	children,
+}: {
+	className: string;
+	headClassName: string;
+	label: string;
+	heading: string;
+	onClose: () => void;
+	children: ReactNode;
 }) {
 	return (
 		<div
-			className="builder m-builder"
+			className={className}
 			role="dialog"
 			aria-modal="true"
-			aria-label={title}
+			aria-label={label}
 		>
-			<header className="m-sheet-head builder-header">
+			<header className={headClassName}>
 				<span />
-				<h1>{title}</h1>
-				<CloseX onClick={back} />
+				<h1>{heading}</h1>
+				<CloseX onClick={onClose} />
 			</header>
 			{children}
 		</div>
@@ -1383,17 +1410,13 @@ function FacetPickerImpl({
 		return () => ctrl.abort();
 	}, [dq, selector]);
 	return (
-		<div
+		<BuilderDialogFrame
 			className="facet-picker"
-			role="dialog"
-			aria-modal="true"
-			aria-label={`Choose ${facet}`}
+			headClassName="builder-header m-sheet-head"
+			label={`Choose ${facet}`}
+			heading={facet[0]!.toUpperCase() + facet.slice(1)}
+			onClose={onClose}
 		>
-			<header className="builder-header m-sheet-head">
-				<span />
-				<h1>{facet[0]!.toUpperCase() + facet.slice(1)}</h1>
-				<CloseX onClick={onClose} />
-			</header>
 			<label className="search-box">
 				<SearchIcon aria-hidden="true" />
 				<input
@@ -1421,12 +1444,11 @@ function FacetPickerImpl({
 					);
 				})}
 			</ul>
-		</div>
+		</BuilderDialogFrame>
 	);
 }
 
 export default observer(BuilderImpl);
-const BuilderShell = observer(BuilderShellImpl);
 const FacetPicker = observer(FacetPickerImpl);
 const AudienceMap = observer(AudienceMapImpl);
 const ResultsBoard = observer(ResultsBoardImpl);

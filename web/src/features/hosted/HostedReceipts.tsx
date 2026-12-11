@@ -3,8 +3,9 @@ import type {
 	HostedProvider,
 	HostedWriteReceipt,
 } from "../../../../src/hosted/wire.ts";
-import { api, ProveCancelled, request } from "../../api/client.ts";
+import { api, ProveCancelled } from "../../api/client.ts";
 import { observer, signal } from "../../lib/signals.ts";
+import { readJsonStorage, writeJsonStorage } from "../../lib/storage.ts";
 import { hello } from "../../lib/store.ts";
 import { providers, taskUrl } from "./providers.ts";
 
@@ -25,14 +26,9 @@ const KEY = "pulsar:hosted-requests";
 const KEEP = 7 * 24 * 60 * 60_000;
 
 function recent(): Entry[] {
-	try {
-		const entries: Entry[] = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-		return entries.filter(
-			(entry) => entry?.provider in providers && Date.now() - entry.at < KEEP,
-		);
-	} catch {
-		return [];
-	}
+	return readJsonStorage<Entry[]>(KEY, []).filter(
+		(entry) => entry?.provider in providers && Date.now() - entry.at < KEEP,
+	);
 }
 
 const entries = signal(recent());
@@ -55,9 +51,7 @@ export function rememberHostedRequest(
 		),
 	].slice(0, 30);
 	entries.value = next;
-	try {
-		localStorage.setItem(KEY, JSON.stringify(next));
-	} catch {}
+	writeJsonStorage(KEY, next);
 }
 
 function Receipt({ entry }: { entry: Entry }) {
@@ -84,19 +78,12 @@ function Receipt({ entry }: { entry: Entry }) {
 				? {}
 				: { machine: entry.machine };
 		try {
-			const result = await api.acting(
+			const result = await api.actPost<HostedWriteReceipt>(
 				"hosted.write",
 				target,
+				"/hosted",
 				params,
-				(assertion) =>
-					request<HostedWriteReceipt>("/hosted", {
-						method: "POST",
-						body: {
-							...target,
-							params,
-							...(assertion !== undefined && { assertion }),
-						},
-					}),
+				{ body: { ...target, params } },
 			);
 			rememberHostedRequest(entry, result);
 		} catch (e) {

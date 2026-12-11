@@ -8,6 +8,7 @@
  * always go to the daemon.
  */
 import type { AgentRow, AttentionItem, Hello, TreeNode } from "../api/types.ts";
+import { readJsonStorage, removeStorage, writeStorage } from "./storage.ts";
 
 export interface SnapshotBranch {
 	ids: string[];
@@ -33,24 +34,18 @@ const MAX_AGE_MS = 7 * 24 * 3600_000;
 const MAX_BYTES = 200_000;
 
 export function readSnapshot(sort: string, now = Date.now()): Snapshot | null {
-	try {
-		const raw = localStorage.getItem(KEY);
-		if (!raw) return null;
-		const s = JSON.parse(raw) as Snapshot;
-		if (
-			s?.v !== 1 ||
-			s.sort !== sort ||
-			typeof s.at !== "number" ||
-			now - s.at > MAX_AGE_MS ||
-			!s.hello ||
-			!Array.isArray(s.nodes) ||
-			!s.branches?.[""]
-		)
-			return null;
-		return s;
-	} catch {
+	const s = readJsonStorage<Snapshot | null>(KEY, null);
+	if (
+		s?.v !== 1 ||
+		s.sort !== sort ||
+		typeof s.at !== "number" ||
+		now - s.at > MAX_AGE_MS ||
+		!s.hello ||
+		!Array.isArray(s.nodes) ||
+		!s.branches?.[""]
+	)
 		return null;
-	}
+	return s;
 }
 
 /** Only what paints: no approval payloads, no session. */
@@ -74,11 +69,11 @@ export function makeSnapshot(
 }
 
 export function writeSnapshot(s: Snapshot | null) {
+	if (!s) return removeStorage(KEY);
 	try {
-		if (!s) return localStorage.removeItem(KEY);
 		const raw = JSON.stringify(s);
-		if (raw.length <= MAX_BYTES) localStorage.setItem(KEY, raw);
-		else localStorage.removeItem(KEY);
+		if (raw.length <= MAX_BYTES) writeStorage(KEY, raw);
+		else removeStorage(KEY);
 	} catch {}
 }
 

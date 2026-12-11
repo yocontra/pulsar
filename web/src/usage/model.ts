@@ -26,12 +26,14 @@ export const LOCAL_LABEL = "Local · $0";
 
 import type {
 	UsageCostSource,
+	UsagePeriod,
 	UsagePrice,
 	UsageReport,
 	UsageRow,
 	UsageTokenSource,
 	UsageTokens,
 } from "../api/types.ts";
+import { readJsonStorage, writeJsonStorage } from "../lib/storage.ts";
 
 export type Metric = "cost" | "tokens";
 
@@ -355,3 +357,69 @@ export function bucketLabel(t: number, bucket: "hour" | "day"): string {
 
 /** Minutes east of UTC, as `GET /usage?tz=` takes it. */
 export const localTz = () => -new Date().getTimezoneOffset();
+
+export const PERIODS: { value: UsagePeriod; label: string }[] = [
+	{ value: "24h", label: "24h" },
+	{ value: "7d", label: "7d" },
+	{ value: "30d", label: "30d" },
+	{ value: "90d", label: "90d" },
+];
+export const METRICS: { value: Metric; label: string; key: string }[] = [
+	{ value: "cost", label: "Cost", key: "C" },
+	{ value: "tokens", label: "Tokens", key: "T" },
+];
+
+const PREFS_KEY = "pulsar.usage";
+export interface Prefs {
+	period: UsagePeriod;
+	metric: Metric;
+	breakdown: "model" | "day";
+}
+export function savePrefs(p: Prefs) {
+	writeJsonStorage(PREFS_KEY, p);
+}
+export function loadPrefs(): Prefs {
+	const d: Prefs = { period: "7d", metric: "cost", breakdown: "model" };
+	const v = readJsonStorage<Partial<Prefs>>(PREFS_KEY, {});
+	return {
+		period: PERIODS.some((p) => p.value === v.period)
+			? (v.period as UsagePeriod)
+			: d.period,
+		metric: v.metric === "tokens" ? "tokens" : d.metric,
+		breakdown: v.breakdown === "day" ? "day" : d.breakdown,
+	};
+}
+
+export function harnessesOf(report: UsageReport | undefined): string[] {
+	if (!report) return [];
+	return [...new Set(report.rows.map((r) => r.harness))].sort();
+}
+
+export function usageTotalsList(
+	report: UsageReport,
+	rows: UsageRow[],
+	t: UsageTokens,
+): [string, string][] {
+	return [
+		["Processed tokens", compact(processed(t))],
+		["Cached input", compact(t.cacheRead)],
+		["Uncached input", compact(t.input)],
+		["Output", compact(t.output)],
+		["Cache savings", money(cacheSavings(rows, report.prices))],
+	];
+}
+
+export function modelBreakdownAmount(
+	g: { key: string; cost: number; tokens: UsageTokens },
+	rows: UsageRow[],
+	metric: Metric,
+	fmt: (n: number) => string,
+): string {
+	if (metric === "cost" && isLocalModel(g.key)) return LOCAL_LABEL;
+	if (
+		metric === "cost" &&
+		rows.some((r) => r.model === g.key && r.cost === null)
+	)
+		return "No price";
+	return fmt(value(metric, g.cost, g.tokens));
+}

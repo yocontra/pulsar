@@ -240,7 +240,7 @@ export function CloseFileViewer({ agentId }: { agentId: string }) {
 	return (
 		<button
 			type="button"
-			className="fv-btn fv-close"
+			className="ds-btn fv-close size-[30px] p-0 ds-focus-ring"
 			onClick={close}
 			aria-label="Close file viewer"
 			title="Close file viewer"
@@ -264,11 +264,11 @@ function Actions({
 }) {
 	const repoPath = useChangedFile(agentId, agent, content);
 	return (
-		<div className="fv-actions">
+		<div className="flex items-center gap-1.5 flex-none">
 			{repoPath && (
 				<button
 					type="button"
-					className="fv-btn"
+					className="ds-btn ds-focus-ring"
 					onClick={() =>
 						navigate({
 							view: "changes",
@@ -284,7 +284,7 @@ function Actions({
 			)}
 			<button
 				type="button"
-				className="fv-btn"
+				className="ds-btn ds-focus-ring"
 				onClick={() => void copyPath(fullPath(agent, path))}
 			>
 				<CopyIcon aria-hidden="true" />
@@ -292,6 +292,43 @@ function Actions({
 			</button>
 		</div>
 	);
+}
+
+/** Shared empty/loading/error view for folder trees (desktop + phone). */
+export function FolderPlaceholder({
+	isError,
+	tree,
+}: {
+	isError: boolean;
+	tree: import("../../api/types.ts").FileTree | undefined;
+}) {
+	if (isError)
+		return (
+			<p className="ds-empty text-left p-4 m-0" role="alert">
+				Couldn't read this folder.
+			</p>
+		);
+	if (!tree)
+		return (
+			<div className="min-h-[120px]" aria-busy="true">
+				<span className="ds-sr">Loading folder</span>
+			</div>
+		);
+	if (!tree.available)
+		return (
+			<p className="ds-empty text-left p-4 m-0" role="status">
+				{tree.reason === "not_found"
+					? "This folder isn't in the agent's folder."
+					: unavailableText(tree.reason)}
+			</p>
+		);
+	if (!tree.entries.length)
+		return (
+			<p className="ds-empty text-left p-4 m-0" role="status">
+				This folder is empty.
+			</p>
+		);
+	return null;
 }
 
 /** One folder's entries; a click opens a folder or file. */
@@ -306,40 +343,16 @@ function FolderList({
 }) {
 	const q = useTree(agentId, path);
 	const t = q.data;
-	if (q.isError)
-		return (
-			<p className="fv-empty" role="alert">
-				Couldn't read this folder.
-			</p>
-		);
-	if (!t)
-		return (
-			<div className="fv-loading" aria-busy="true">
-				<span className="fv-sr">Loading folder</span>
-			</div>
-		);
-	if (!t.available)
-		return (
-			<p className="fv-empty" role="status">
-				{t.reason === "not_found"
-					? "This folder isn't in the agent's folder."
-					: unavailableText(t.reason)}
-			</p>
-		);
-	if (!t.entries.length)
-		return (
-			<p className="fv-empty" role="status">
-				This folder is empty.
-			</p>
-		);
+	const empty = FolderPlaceholder({ isError: q.isError, tree: t });
+	if (empty || !t) return empty;
 	return (
 		<>
 			<ul
-				className="fv-list"
+				className="list-none m-0 p-0"
 				aria-label="Files"
 				onKeyDown={(e) => moveFileFocus(e, ".fv-row")}
 			>
-				{t.entries.map((e) => (
+				{t!.entries.map((e) => (
 					<li key={e.path}>
 						<button
 							type="button"
@@ -347,13 +360,15 @@ function FolderList({
 							onClick={() => navigate(fileRoute(agentId, e.path), { replace })}
 						>
 							<EntryIcon e={e} />
-							<span className="fv-row-name">{e.name}</span>
+							<span className="ds-ellipsis">{e.name}</span>
 						</button>
 					</li>
 				))}
 			</ul>
 			{t.truncated && (
-				<p className="fv-more">Showing the first {t.entries.length} entries.</p>
+				<p className="ds-muted p-4 m-0">
+					Showing the first {t.entries.length} entries.
+				</p>
 			)}
 		</>
 	);
@@ -408,14 +423,14 @@ function MediaView({
 	}, [agentId, path, pdf]);
 	if (failed)
 		return (
-			<p className="fv-empty" role="alert">
+			<p className="ds-empty text-left p-4 m-0" role="alert">
 				Couldn't load this preview.
 			</p>
 		);
 	if (!src)
 		return (
-			<div className="fv-loading" aria-busy="true">
-				<span className="fv-sr">Loading preview</span>
+			<div className="min-h-[120px]" aria-busy="true">
+				<span className="ds-sr">Loading preview</span>
 			</div>
 		);
 	if (pdf)
@@ -431,8 +446,12 @@ function MediaView({
 			/>
 		);
 	return (
-		<div className="fv-image">
-			<img src={src} alt={nameOf(path)} />
+		<div className="flex justify-center py-3">
+			<img
+				src={src}
+				alt={nameOf(path)}
+				className="max-w-full h-auto rounded-md border border-[var(--ds-border)] bg-[var(--ds-surface)]"
+			/>
 		</div>
 	);
 }
@@ -458,19 +477,19 @@ export function FileBody({
 }) {
 	if (isError)
 		return (
-			<p className="fv-empty" role="alert">
+			<p className="ds-empty text-left p-4 m-0" role="alert">
 				Couldn't read this file.
 			</p>
 		);
 	if (!content)
 		return (
-			<div className="fv-loading" aria-busy="true">
-				<span className="fv-sr">Loading file</span>
+			<div className="min-h-[120px]" aria-busy="true">
+				<span className="ds-sr">Loading file</span>
 			</div>
 		);
 	if (!content.available)
 		return (
-			<p className="fv-empty" role="status">
+			<p className="ds-empty text-left p-4 m-0" role="status">
 				{unavailableText(content.reason)}
 			</p>
 		);
@@ -487,33 +506,42 @@ export function FileBody({
 		);
 	if (content.kind === "binary")
 		return (
-			<p className="fv-empty" role="status">
+			<p className="ds-empty text-left p-4 m-0" role="status">
 				Binary file ({size}). Not shown.
 			</p>
 		);
 	if (content.kind === "sensitive" && secret) return secret(onReveal);
 	if (content.kind === "sensitive")
 		return (
-			<div className="fv-secret" role="status">
+			<div
+				className="fv-secret ds-card ds-stack items-start gap-2.5 m-4 px-3.5 py-3 text-sm [&_p]:m-0 [&_p]:text-[var(--ds-text-2)]"
+				role="status"
+			>
 				<p>
-					<strong>This file may hold secrets</strong> (keys, tokens or
-					passwords). Showing it puts them on this screen.
+					<strong className="text-[var(--ds-text)]">
+						This file may hold secrets
+					</strong>{" "}
+					(keys, tokens or passwords). Showing it puts them on this screen.
 				</p>
-				<button type="button" className="fv-btn" onClick={onReveal}>
+				<button
+					type="button"
+					className="ds-btn ds-focus-ring"
+					onClick={onReveal}
+				>
 					Show
 				</button>
 			</div>
 		);
 	if (content.kind === "too_large")
 		return (
-			<p className="fv-empty" role="status">
+			<p className="ds-empty text-left p-4 m-0" role="status">
 				This image is too large to show ({size}).
 			</p>
 		);
 	return (
 		<div className="fv-text">
 			{content.truncated && (
-				<p className="fv-note" role="status">
+				<p className="ds-muted pb-2 m-0" role="status">
 					Showing the first 1 MB of {size}.
 				</p>
 			)}
@@ -568,7 +596,10 @@ function TreeFolder({
 	const t = q.data;
 	if (!t?.available) return null;
 	return (
-		<ul className="fv-tree" aria-label={depth ? undefined : "Folder tree"}>
+		<ul
+			className="list-none m-0 p-0"
+			aria-label={depth ? undefined : "Folder tree"}
+		>
 			{withOnPath(t.entries, path, current, currentIsDir).map((e) => (
 				<TreeRow
 					key={e.path}
@@ -624,7 +655,7 @@ function TreeRow({
 					<span className="fv-chev-gap" />
 				)}
 				<EntryIcon e={e} />
-				<span className="fv-row-name">{e.name}</span>
+				<span className="ds-ellipsis">{e.name}</span>
 			</button>
 			{dir && open && (
 				<TreeFolder
@@ -646,7 +677,7 @@ export function FilesDesktop(props: PageProps) {
 	const { agentId, path, line, agent, content, isDir, reveal } =
 		useTarget(props);
 	return (
-		<main className="fv fv-desktop" aria-label="Files">
+		<main className="fv flex-1 h-full" aria-label="Files">
 			<header className="fv-head">
 				<Breadcrumb agentId={agentId} agent={agent} path={path} replace />
 				<Actions
@@ -657,9 +688,9 @@ export function FilesDesktop(props: PageProps) {
 				/>
 				<CloseFileViewer agentId={agentId} />
 			</header>
-			<div className="fv-split">
+			<div className="flex flex-1 min-h-0">
 				<aside
-					className="fv-side"
+					className="w-[260px] flex-none overflow-auto border-r border-[var(--ds-border)] bg-[var(--ds-bg-sunken,var(--ds-bg))] py-2"
 					onKeyDown={(e) => moveFileFocus(e, ".fv-node", true)}
 				>
 					<TreeFolder
@@ -670,7 +701,10 @@ export function FilesDesktop(props: PageProps) {
 						depth={0}
 					/>
 				</aside>
-				<section className="fv-main" aria-label={isDir ? "Folder" : "File"}>
+				<section
+					className="flex-1 min-w-0 overflow-auto px-4 py-3"
+					aria-label={isDir ? "Folder" : "File"}
+				>
 					{isDir ? (
 						<FolderList agentId={agentId} path={path} replace />
 					) : (

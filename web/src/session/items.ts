@@ -1,4 +1,3 @@
-import { diffLines } from "diff";
 import type { TranscriptEvent } from "../api/types.ts";
 
 /** Pages may come newest-first; the transcript renders oldest-first. */
@@ -146,18 +145,13 @@ export function buildItems(events: TranscriptEvent[]): Item[] {
 }
 
 /** Claude's Task/Agent calls run a subagent whose steps fold under the call. */
-export function isSubagent(name: string | undefined): boolean {
+function isSubagent(name: string | undefined): boolean {
 	const n = name?.toLowerCase();
 	return n === "task" || n === "agent";
 }
 
 function str(v: unknown): string {
 	return typeof v === "string" ? v : "";
-}
-
-export interface DiffLine {
-	sign: "+" | "-" | " ";
-	text: string;
 }
 
 /** The before/after text of an Edit or Write call, or null for other tools. */
@@ -190,50 +184,4 @@ export function editTexts(
 	if (n === "write" || n === "create")
 		return { before: "", after: str(input.content), created: true };
 	return null;
-}
-
-/** Edit/Write tool input as a line diff. */
-export function toolDiff(
-	name: string,
-	input: Record<string, unknown> | undefined,
-): { lines: DiffLine[]; added: number; removed: number } | null {
-	const t = editTexts(name, input);
-	if (!t) return null;
-	const { before, after } = t;
-	const lines: DiffLine[] = [];
-	let added = 0;
-	let removed = 0;
-	for (const part of diffLines(before, after)) {
-		const sign = part.added ? "+" : part.removed ? "-" : " ";
-		const rows = part.value.replace(/\n$/, "").split("\n");
-		for (const text of rows) {
-			lines.push({ sign, text });
-			if (sign === "+") added++;
-			else if (sign === "-") removed++;
-		}
-	}
-	return { lines, added, removed };
-}
-
-/** The one-line target of a tool call: a path, a command, a pattern. */
-export function toolTarget(_name: string, raw: unknown): string {
-	const input = asRecord(raw);
-	if (!input) return "";
-	const s =
-		str(input.file_path) ||
-		str(input.path) ||
-		str(input.command) ||
-		str(input.pattern) ||
-		str(input.description) ||
-		str(input.url) ||
-		str(input.query) ||
-		"";
-	return s.split("\n")[0] ?? "";
-}
-
-/** A tool call's input as an object, when it is one. */
-export function asRecord(v: unknown): Record<string, unknown> | undefined {
-	return v && typeof v === "object" && !Array.isArray(v)
-		? (v as Record<string, unknown>)
-		: undefined;
 }

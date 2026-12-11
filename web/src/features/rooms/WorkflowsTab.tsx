@@ -1,8 +1,8 @@
 import { WorkflowIcon } from "lucide-react";
-import { api, errorText, ProveCancelled, request } from "../../api/client.ts";
+import { api } from "../../api/client.ts";
 import type { WorkflowInfo, WorkflowRunInfo } from "../../api/types.ts";
 import { ago, plural } from "../../ds/index.ts";
-import { showToast } from "../../lib/store.ts";
+import { useFlightDeckAction } from "./FlightDeckBody.tsx";
 import { pillTone } from "./LanesTab.tsx";
 
 export function WorkflowsTab({
@@ -18,46 +18,30 @@ export function WorkflowsTab({
 	setBusy: (b: boolean) => void;
 	loadAll: () => Promise<void>;
 }) {
-	async function runWorkflow(name: string) {
-		if (busy) return;
-		setBusy(true);
-		try {
-			const res = await api.acting(
-				"workflows.manage",
-				{},
-				{ name, args: {} },
-				(assertion) =>
-					request<{ run: WorkflowRunInfo }>(
-						`/workflows/${encodeURIComponent(name)}/run`,
-						{
-							method: "POST",
-							body: {
-								name,
-								args: {},
-								...(assertion !== undefined ? { assertion } : {}),
-							},
-						},
-					),
-			);
-			showToast(`Workflow ${name} finished (${res.run.status})`, "ok");
-			await loadAll();
-		} catch (e) {
-			if (!(e instanceof ProveCancelled))
-				showToast(errorText(e, "Workflow failed."), "warn");
-		} finally {
-			setBusy(false);
-		}
+	const runAction = useFlightDeckAction(busy, setBusy, loadAll);
+	function runWorkflow(name: string) {
+		return runAction(
+			() =>
+				api.actPost<{ run: WorkflowRunInfo }>(
+					"workflows.manage",
+					{},
+					`/workflows/${encodeURIComponent(name)}/run`,
+					{ name, args: {} },
+				),
+			(res) => `Workflow ${name} finished (${res.run.status})`,
+			"Workflow failed.",
+		);
 	}
 
 	return (
 		<>
-			<div className="fd-muted">
+			<div className="ds-muted">
 				Durable TypeScript/JS workflow scripts stored in{" "}
 				<code>~/.local/state/pulsar/workflows/</code> (outside project repos).
 			</div>
-			<div className="fd-list">
+			<div className="ds-stack gap-2">
 				{workflows.length === 0 ? (
-					<div className="fd-card fd-muted">No workflow scripts saved yet.</div>
+					<div className="fd-card ds-muted">No workflow scripts saved yet.</div>
 				) : (
 					workflows.map((w) => (
 						<div key={w.name} className="fd-card" data-workflow-name={w.name}>
@@ -67,11 +51,11 @@ export function WorkflowsTab({
 									{w.description && (
 										<div className="fd-sub">{w.description}</div>
 									)}
-									<div className="fd-muted">{w.path}</div>
+									<div className="ds-muted">{w.path}</div>
 								</div>
 								<button
 									type="button"
-									className="fd-btn is-primary"
+									className="ds-btn is-primary"
 									disabled={busy}
 									onClick={() => void runWorkflow(w.name)}
 								>
@@ -84,8 +68,8 @@ export function WorkflowsTab({
 				)}
 			</div>
 			{wfRuns.length > 0 && (
-				<section className="fd-list" aria-label="Workflow runs">
-					<h2 className="fd-group-title">
+				<section className="ds-stack gap-2" aria-label="Workflow runs">
+					<h2 className="ds-label-cap m-0">
 						Recent runs ({plural(wfRuns.length, "run")})
 					</h2>
 					{wfRuns.map((r) => (
@@ -93,15 +77,17 @@ export function WorkflowsTab({
 							<div className="fd-card-head">
 								<div>
 									<span className="fd-title">workflow:{r.name}</span>{" "}
-									<span className="fd-muted">({r.id})</span>
+									<span className="ds-muted">({r.id})</span>
 								</div>
-								<span className={`fd-pill ${pillTone(r.status)}`}>
+								<span className={pillTone(r.status)}>
 									{r.status} {r.exitCode !== null ? `· exit ${r.exitCode}` : ""}
 								</span>
 							</div>
-							<div className="fd-muted">Started {ago(r.startedAt)}</div>
+							<div className="ds-muted">Started {ago(r.startedAt)}</div>
 							{(r.stdout || r.stderr) && (
-								<pre className="fd-output">{(r.stdout || r.stderr).trim()}</pre>
+								<pre className="m-0 p-2 rounded-[var(--ds-radius-md)] bg-[var(--ds-bg-sunken)] font-mono text-[length:var(--ds-text-caption)] overflow-x-auto whitespace-pre-wrap break-words">
+									{(r.stdout || r.stderr).trim()}
+								</pre>
 							)}
 						</div>
 					))}

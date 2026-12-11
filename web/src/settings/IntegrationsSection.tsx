@@ -58,18 +58,12 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 		if (busy) return;
 		setBusy(true);
 		try {
-			const res = await api.acting(
+			const res = await api.actPost<{ rules: CommandRule[] }>(
 				"settings.guardrails",
 				{},
+				"/settings/guardrails",
 				{ rules: nextRules },
-				(assertion) =>
-					request<{ rules: CommandRule[] }>("/settings/guardrails", {
-						method: "PUT",
-						body: {
-							rules: nextRules,
-							...(assertion !== undefined ? { assertion } : {}),
-						},
-					}),
+				{ method: "PUT" },
 			);
 			setRules(res.rules);
 			void toast(label, { tone: "success" });
@@ -88,18 +82,11 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 		if (busy) return;
 		setBusy(true);
 		try {
-			const next = await api.acting(
+			const next = await api.actPost<IntegrationsStatus>(
 				"settings.integrations",
 				{},
+				"/settings/integrations",
 				payload,
-				(assertion) =>
-					request<IntegrationsStatus>("/settings/integrations", {
-						method: "POST",
-						body: {
-							...payload,
-							...(assertion !== undefined ? { assertion } : {}),
-						},
-					}),
 			);
 			setStatus(next);
 			setLlmKey("");
@@ -129,6 +116,37 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 		: "d-card d-set-card p-3.5 grid gap-3";
 	const btnCls = mobile ? "m-btn tinted" : "d-btn sm";
 	const primaryCls = mobile ? "m-btn" : "d-btn sm primary";
+	const forgeStatus = (f: { configured: boolean; source?: string }) =>
+		f.configured ? `Configured (${f.source})` : "Not configured";
+	const saveRow = (opts: {
+		canClear: boolean;
+		clearLabel: string;
+		onClear: () => void;
+		saveLabel: string;
+		saveDisabled?: boolean;
+		onSave: () => void;
+	}) => (
+		<div className="flex flex-wrap items-center justify-end gap-2">
+			{opts.canClear && (
+				<button
+					type="button"
+					className={btnCls}
+					disabled={busy}
+					onClick={opts.onClear}
+				>
+					{opts.clearLabel}
+				</button>
+			)}
+			<button
+				type="button"
+				className={primaryCls}
+				disabled={busy || opts.saveDisabled}
+				onClick={opts.onSave}
+			>
+				{opts.saveLabel}
+			</button>
+		</div>
+	);
 
 	return (
 		<div className="grid gap-3">
@@ -186,39 +204,24 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 						onChange={(e) => setLlmKey(e.target.value)}
 					/>
 				</label>
-				<div className="flex flex-wrap items-center justify-end gap-2">
-					{status?.llm.configured && status.llm.source === "file" && (
-						<button
-							type="button"
-							className={btnCls}
-							disabled={busy}
-							onClick={() =>
-								void save({ llm: { clear: true } }, "Cleared LLM settings")
-							}
-						>
-							Clear LLM
-						</button>
-					)}
-					<button
-						type="button"
-						className={primaryCls}
-						disabled={busy}
-						onClick={() =>
-							void save(
-								{
-									llm: {
-										baseUrl: baseUrl.trim(),
-										model: model.trim(),
-										...(llmKey.trim() ? { apiKey: llmKey.trim() } : {}),
-									},
+				{saveRow({
+					canClear: !!status?.llm.configured && status.llm.source === "file",
+					clearLabel: "Clear LLM",
+					onClear: () =>
+						void save({ llm: { clear: true } }, "Cleared LLM settings"),
+					saveLabel: "Save LLM",
+					onSave: () =>
+						void save(
+							{
+								llm: {
+									baseUrl: baseUrl.trim(),
+									model: model.trim(),
+									...(llmKey.trim() ? { apiKey: llmKey.trim() } : {}),
 								},
-								"Saved LLM settings",
-							)
-						}
-					>
-						Save LLM
-					</button>
-				</div>
+							},
+							"Saved LLM settings",
+						),
+				})}
 			</div>
 
 			<div className={cardCls}>
@@ -230,22 +233,21 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 					</p>
 				</div>
 				<div className="flex flex-wrap gap-2">
-					<span className="d-set-tag">
-						GitHub gh:{" "}
-						{status?.forges.gh.loggedIn
-							? "Ready"
-							: status?.forges.gh.installed
-								? "Installed (logged out)"
-								: "Missing"}
-					</span>
-					<span className="d-set-tag">
-						GitLab glab:{" "}
-						{status?.forges.glab.loggedIn
-							? "Ready"
-							: status?.forges.glab.installed
-								? "Installed (logged out)"
-								: "Optional"}
-					</span>
+					{(
+						[
+							["GitHub gh", status?.forges.gh, "Missing"],
+							["GitLab glab", status?.forges.glab, "Optional"],
+						] as const
+					).map(([name, info, fallback]) => (
+						<span key={name} className="d-set-tag">
+							{name}:{" "}
+							{info?.loggedIn
+								? "Ready"
+								: info?.installed
+									? "Installed (logged out)"
+									: fallback}
+						</span>
+					))}
 				</div>
 				<div className="grid gap-2 border-t border-[var(--ds-border-subtle)] pt-2.5">
 					<div className="flex items-center justify-between gap-2">
@@ -253,9 +255,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 							Linear
 						</span>
 						<span className="d-set-tag">
-							{status?.forges.linear.configured
-								? `Configured (${status.forges.linear.source})`
-								: "Not configured"}
+							{status ? forgeStatus(status.forges.linear) : "Not configured"}
 						</span>
 					</div>
 					<input
@@ -271,36 +271,19 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 						}
 						onChange={(e) => setLinearKey(e.target.value)}
 					/>
-					<div className="flex flex-wrap items-center justify-end gap-2">
-						{status?.forges.linear.source === "file" && (
-							<button
-								type="button"
-								className={btnCls}
-								disabled={busy}
-								onClick={() =>
-									void save(
-										{ forges: { linearApiKey: null } },
-										"Cleared Linear",
-									)
-								}
-							>
-								Clear Linear
-							</button>
-						)}
-						<button
-							type="button"
-							className={primaryCls}
-							disabled={busy || !linearKey.trim()}
-							onClick={() =>
-								void save(
-									{ forges: { linearApiKey: linearKey.trim() } },
-									"Saved Linear integration",
-								)
-							}
-						>
-							Save Linear
-						</button>
-					</div>
+					{saveRow({
+						canClear: status?.forges.linear.source === "file",
+						clearLabel: "Clear Linear",
+						onClear: () =>
+							void save({ forges: { linearApiKey: null } }, "Cleared Linear"),
+						saveLabel: "Save Linear",
+						saveDisabled: !linearKey.trim(),
+						onSave: () =>
+							void save(
+								{ forges: { linearApiKey: linearKey.trim() } },
+								"Saved Linear integration",
+							),
+					})}
 				</div>
 
 				<div className="grid gap-2 border-t border-[var(--ds-border-subtle)] pt-2.5">
@@ -309,9 +292,7 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 							Jira Cloud
 						</span>
 						<span className="d-set-tag">
-							{status?.forges.jira.configured
-								? `Configured (${status.forges.jira.source})`
-								: "Not configured"}
+							{status ? forgeStatus(status.forges.jira) : "Not configured"}
 						</span>
 					</div>
 					<div className="grid gap-2 sm:grid-cols-2">
@@ -345,50 +326,36 @@ export function IntegrationsSection({ mobile = false }: { mobile?: boolean }) {
 						}
 						onChange={(e) => setJiraToken(e.target.value)}
 					/>
-					<div className="flex flex-wrap items-center justify-end gap-2">
-						{status?.forges.jira.source === "file" && (
-							<button
-								type="button"
-								className={btnCls}
-								disabled={busy}
-								onClick={() =>
-									void save(
-										{
-											forges: {
-												jiraBaseUrl: null,
-												jiraEmail: null,
-												jiraApiToken: null,
-											},
-										},
-										"Cleared Jira",
-									)
-								}
-							>
-								Clear Jira
-							</button>
-						)}
-						<button
-							type="button"
-							className={primaryCls}
-							disabled={busy || !jiraBaseUrl.trim() || !jiraEmail.trim()}
-							onClick={() =>
-								void save(
-									{
-										forges: {
-											jiraBaseUrl: jiraBaseUrl.trim(),
-											jiraEmail: jiraEmail.trim(),
-											...(jiraToken.trim()
-												? { jiraApiToken: jiraToken.trim() }
-												: {}),
-										},
+					{saveRow({
+						canClear: status?.forges.jira.source === "file",
+						clearLabel: "Clear Jira",
+						onClear: () =>
+							void save(
+								{
+									forges: {
+										jiraBaseUrl: null,
+										jiraEmail: null,
+										jiraApiToken: null,
 									},
-									"Saved Jira integration",
-								)
-							}
-						>
-							Save Jira
-						</button>
-					</div>
+								},
+								"Cleared Jira",
+							),
+						saveLabel: "Save Jira",
+						saveDisabled: !jiraBaseUrl.trim() || !jiraEmail.trim(),
+						onSave: () =>
+							void save(
+								{
+									forges: {
+										jiraBaseUrl: jiraBaseUrl.trim(),
+										jiraEmail: jiraEmail.trim(),
+										...(jiraToken.trim()
+											? { jiraApiToken: jiraToken.trim() }
+											: {}),
+									},
+								},
+								"Saved Jira integration",
+							),
+					})}
 				</div>
 			</div>
 

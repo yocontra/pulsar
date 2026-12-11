@@ -43,10 +43,10 @@ export function UnanchoredDrafts({ r }: { r: GitPrReview }) {
 	const notes = useUnanchoredDrafts(r);
 	if (!notes.length) return null;
 	return (
-		<details className="prv-note warn">
+		<details className="prv-note ds-warn">
 			<summary>Saved drafts without an anchor ({notes.length})</summary>
 			{notes.map((note) => (
-				<section className="prv-note warn" key={note.key}>
+				<section className="prv-note ds-warn" key={note.key}>
 					<strong>{note.path ?? "Reply to a missing thread"}</strong>
 					<p>{note.text}</p>
 				</section>

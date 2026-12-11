@@ -71,7 +71,7 @@ function Loading() {
 }
 
 /** The JSON value in a string, when the whole string is JSON. */
-export function asJson(text: string): unknown {
+function asJson(text: string): unknown {
 	const t = text.trim();
 	if (!(t.startsWith("{") || t.startsWith("["))) return undefined;
 	try {
@@ -99,14 +99,20 @@ export function StateNote({
 }: Pick<BodyProps, "detail" | "isError" | "output">) {
 	if (detail?.denied)
 		return (
-			<p className="ds-tool-state-note is-denied" role="note">
+			<p
+				className="ds-tool-state-note is-denied flex items-center gap-2 m-0 px-2.5 py-2 rounded-[var(--ds-radius-sm)] bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)] text-[length:var(--ds-text-secondary)] [&>svg]:flex-none [&>svg]:size-[15px]"
+				role="note"
+			>
 				<CircleSlashIcon aria-hidden="true" />
 				Not run: permission was denied.
 			</p>
 		);
 	if (detail?.interrupted)
 		return (
-			<p className="ds-tool-state-note is-stopped" role="note">
+			<p
+				className="ds-tool-state-note is-stopped flex items-center gap-2 m-0 px-2.5 py-2 rounded-[var(--ds-radius-sm)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] [&>svg]:flex-none [&>svg]:size-[15px]"
+				role="note"
+			>
 				<CircleSlashIcon aria-hidden="true" />
 				Stopped before it finished.
 			</p>
@@ -311,8 +317,10 @@ function RecordedFile({
 	const a = useTokens(parsed.before, lang),
 		b = useTokens(parsed.after, lang);
 	return (
-		<div className="ds-edit">
-			<div className="ds-edit-label">{path}</div>
+		<div className="ds-stack gap-1">
+			<div className="ds-edit-label mx-0.5 text-[var(--ds-text-3)] text-[length:var(--ds-text-footnote)]">
+				{path}
+			</div>
 			{patch ? (
 				<DiffBody items={parsed.items} A={a} B={b} numbers layout={layout} />
 			) : (
@@ -353,9 +361,9 @@ export function EditBody(p: BodyProps) {
 		<>
 			{settled(p) && <StateNote {...p} />}
 			{pairs.map((e, i) => (
-				<div key={i} className="ds-edit">
+				<div key={i} className="ds-stack gap-1">
 					{pairs.length > 1 && (
-						<div className="ds-edit-label">
+						<div className="ds-edit-label mx-0.5 text-[var(--ds-text-3)] text-[length:var(--ds-text-footnote)]">
 							Edit {i + 1} of {pairs.length}
 						</div>
 					)}
@@ -371,7 +379,7 @@ export function EditBody(p: BodyProps) {
 	);
 }
 
-export function WriteBody(p: BodyProps) {
+function WriteBody(p: BodyProps) {
 	const path = toolPath(p.input);
 	const content = str(rec(p.input).content);
 	return (
@@ -412,6 +420,12 @@ const OP: Record<PatchFile["op"], string> = {
 	delete: "Deleted",
 };
 
+const OP_TONE: Record<PatchFile["op"], string> = {
+	add: "ds-tone-ok",
+	update: "bg-[var(--ds-surface-2)] text-[var(--ds-text-2)]",
+	delete: "ds-tone-danger",
+};
+
 export function PatchBody(p: BodyProps) {
 	const patch = patchText(p.input);
 	const files = useMemo(() => patchFiles(patch), [patch]);
@@ -421,12 +435,14 @@ export function PatchBody(p: BodyProps) {
 			{files.map((f) => {
 				const sides = patchSides(f);
 				return (
-					<section key={f.path} className="ds-patch-file">
-						<header className="ds-patch-head">
-							<span className={`ds-patch-op op-${f.op}`}>
+					<section key={f.path} className="ds-patch-file ds-stack gap-1.5">
+						<header className="ds-row mx-0.5 text-[length:var(--ds-text-secondary)]">
+							<span
+								className={`ds-pill flex-none font-medium ${OP_TONE[f.op]}`}
+							>
 								{f.moveTo ? "Moved" : OP[f.op]}
 							</span>
-							<span className="ds-patch-path mono">
+							<span className="flex-1 ds-ellipsis mono text-[calc(var(--ds-text-code)-0.5px)]">
 								{f.path}
 								{f.moveTo ? ` → ${f.moveTo}` : ""}
 							</span>
@@ -462,7 +478,7 @@ export function PatchBody(p: BodyProps) {
 	);
 }
 
-export function NotebookBody(p: BodyProps) {
+function NotebookBody(p: BodyProps) {
 	const a = rec(p.input);
 	const type = str(a.cell_type);
 	return (
@@ -517,20 +533,28 @@ export function SearchBody(p: BodyProps) {
 	const groups = grepGroups(p.output);
 	if (!groups) return <ListBody {...p} />;
 	return (
-		<div className="ds-matches">
+		<div className="ds-matches ds-stack gap-2">
 			{groups.slice(0, MAX_ROWS).map((g) => (
 				<section key={g.path} className="ds-match-file">
-					<div className="ds-match-path mono">
-						<FileIcon aria-hidden="true" />
+					<div className="flex items-center gap-1.5 mx-0.5 text-[var(--ds-text)] text-[calc(var(--ds-text-code)-0.5px)] mono">
+						<FileIcon
+							className="flex-none size-[13px] text-[var(--ds-text-3)]"
+							aria-hidden="true"
+						/>
 						{g.path}
-						<span className="ds-match-count">
+						<span className="ds-match-count ml-auto text-[var(--ds-text-3)] font-sans text-[length:var(--ds-text-footnote)]">
 							{plural(g.matches.length, "match", "matches")}
 						</span>
 					</div>
-					<ol className="ds-match-lines mono">
+					<ol className="ds-match-lines mono mt-1 py-1.5 overflow-x-auto rounded-[var(--ds-radius-sm)] bg-[var(--ds-code-bg)] shadow-[inset_0_0_0_1px_var(--ds-code-border)] text-[calc(var(--ds-text-code)-0.5px)] leading-[var(--ds-text-code-lh)]">
 						{g.matches.map((m, i) => (
-							<li key={i}>
-								<span className="ds-ln">{m.line}</span>
+							<li
+								key={i}
+								className="flex gap-3 px-3 whitespace-pre-wrap [overflow-wrap:anywhere]"
+							>
+								<span className="ds-ln flex-none min-w-[3ch] text-[var(--ds-text-4)] text-right">
+									{m.line}
+								</span>
 								<span className="ds-match-text">{m.text}</span>
 							</li>
 						))}
@@ -552,10 +576,13 @@ export function ListBody(p: BodyProps) {
 	const shown = rows.slice(0, MAX_ROWS);
 	return (
 		<div className="ds-files">
-			<ul className="mono">
+			<ul className="mono px-0.5 flex flex-col gap-[3px] text-[calc(var(--ds-text-code)-0.5px)]">
 				{shown.map((r, i) => (
-					<li key={i}>
-						<FileIcon aria-hidden="true" />
+					<li key={i} className="flex items-center gap-1.5 min-w-0 ds-ellipsis">
+						<FileIcon
+							className="flex-none size-[13px] text-[var(--ds-text-3)]"
+							aria-hidden="true"
+						/>
 						{r}
 					</li>
 				))}
@@ -585,7 +612,7 @@ function searchProse(output: string): string {
 		.trim();
 }
 
-export function WebSearchBody(p: BodyProps) {
+function WebSearchBody(p: BodyProps) {
 	if (settled(p)) return <StateNote {...p} />;
 	const links = p.detail?.links ?? [];
 	const prose = searchProse(p.output);
@@ -596,18 +623,24 @@ export function WebSearchBody(p: BodyProps) {
 	return (
 		<>
 			{links.length > 0 && (
-				<ol className="ds-results">
+				<ol className="ds-results flex flex-col gap-0.5">
 					{links.map((l) => (
 						<li key={l.url}>
 							<a
 								href={l.url}
 								target="_blank"
 								rel="noopener noreferrer nofollow"
+								className="flex flex-col gap-px px-2 py-1.5 rounded-[var(--ds-radius-sm)] !text-inherit !no-underline hover:bg-[var(--ds-surface-hover)] ds-focus-ring"
 							>
-								<span className="ds-result-title">{l.title}</span>
-								<span className="ds-result-domain">
+								<span className="text-[var(--ds-link)] font-medium [overflow-wrap:anywhere]">
+									{l.title}
+								</span>
+								<span className="inline-flex items-center gap-1 text-[var(--ds-text-3)] text-[length:var(--ds-text-footnote)]">
 									{domain(l.url)}
-									<ExternalLinkIcon aria-hidden="true" />
+									<ExternalLinkIcon
+										className="size-[11px]"
+										aria-hidden="true"
+									/>
 								</span>
 							</a>
 						</li>
@@ -615,7 +648,7 @@ export function WebSearchBody(p: BodyProps) {
 				</ol>
 			)}
 			{prose && (
-				<div className="ds-tool-prose">
+				<div className="min-w-0 px-0.5 [overflow-wrap:anywhere]">
 					<MessageResponse>{prose}</MessageResponse>
 				</div>
 			)}
@@ -623,7 +656,7 @@ export function WebSearchBody(p: BodyProps) {
 	);
 }
 
-export function FetchBody(p: BodyProps) {
+function FetchBody(p: BodyProps) {
 	const prompt = str(rec(p.input).prompt);
 	return (
 		<>
@@ -631,7 +664,7 @@ export function FetchBody(p: BodyProps) {
 			{settled(p) ? (
 				<StateNote {...p} />
 			) : p.output.trim() ? (
-				<div className="ds-tool-prose is-folded">
+				<div className="min-w-0 px-0.5 [overflow-wrap:anywhere] max-h-[22rem] overflow-auto">
 					<MessageResponse>{p.output}</MessageResponse>
 				</div>
 			) : null}
@@ -664,13 +697,13 @@ export function PlanBody(p: BodyProps) {
 	return (
 		<>
 			{plan && (
-				<div className="ds-plan">
+				<div className="ds-plan px-3.5 py-2.5 rounded-[var(--ds-radius-md)] bg-[var(--ds-surface)] shadow-[inset_0_0_0_1px_var(--ds-border)]">
 					<MessageResponse>{plan}</MessageResponse>
 				</div>
 			)}
 			{p.done && (
 				<p
-					className={`ds-plan-verdict ${approved ? "is-yes" : rejected ? "is-no" : ""}`}
+					className={`ds-plan-verdict flex items-center gap-1.5 mx-0.5 my-0 text-[length:var(--ds-text-secondary)] [&>svg]:size-[15px] ${approved ? "text-[var(--ds-success-text)]" : rejected ? "text-[var(--ds-needs-text)]" : "text-[var(--ds-text-2)]"}`}
 				>
 					{approved ? (
 						<>
@@ -718,24 +751,37 @@ export function QuestionBody(p: BodyProps) {
 				const answer = answerFor(q, i, p);
 				const picked = answer ? answer.split(", ") : [];
 				return (
-					<section key={i} className="ds-question">
-						{q.header && <span className="ds-question-tag">{q.header}</span>}
-						<p className="ds-question-text">{q.question}</p>
+					<section key={i} className="flex flex-col gap-1.5 px-0.5 pt-0.5">
+						{q.header && (
+							<span className="ds-pill self-start bg-[var(--ds-surface-2)] text-[var(--ds-text-2)] font-medium">
+								{q.header}
+							</span>
+						)}
+						<p className="!m-0 text-[var(--ds-text)] font-medium">
+							{q.question}
+						</p>
 						{q.options.length > 0 && (
-							<ul className="ds-options">
+							<ul className="ds-options flex flex-col gap-1.5">
 								{q.options.map((o) => {
 									const chosen = picked.includes(o.label);
 									return (
 										<li
 											key={o.label}
-											className={chosen ? "is-chosen" : undefined}
+											className={`grid grid-cols-[18px_1fr] gap-x-2 items-center px-2.5 py-[7px] rounded-[var(--ds-radius-sm)] ${chosen ? "is-chosen bg-[var(--ds-accent-soft)] shadow-[inset_0_0_0_1.5px_var(--ds-accent)]" : "shadow-[inset_0_0_0_1px_var(--ds-border)]"}`}
 										>
-											<span className="ds-option-mark" aria-hidden="true">
+											<span
+												className={`inline-flex items-center justify-center size-4 rounded-full [&>svg]:size-[11px] [&>svg]:stroke-[3] ${chosen ? "bg-[var(--ds-accent)] text-[var(--ds-on-accent)]" : "shadow-[inset_0_0_0_1.5px_var(--ds-border-strong)]"}`}
+												aria-hidden="true"
+											>
 												{chosen ? <CheckIcon /> : null}
 											</span>
-											<span className="ds-option-label">{o.label}</span>
+											<span className="text-[var(--ds-text)] font-medium">
+												{o.label}
+											</span>
 											{o.description && (
-												<span className="ds-option-desc">{o.description}</span>
+												<span className="col-start-2 text-[var(--ds-text-3)] text-[length:var(--ds-text-footnote)]">
+													{o.description}
+												</span>
 											)}
 											{chosen && <span className="sr-only">(your answer)</span>}
 										</li>
@@ -744,8 +790,9 @@ export function QuestionBody(p: BodyProps) {
 							</ul>
 						)}
 						{answer && !q.options.some((o) => picked.includes(o.label)) && (
-							<p className="ds-answer">
-								<span className="ds-answer-label">You answered</span> {answer}
+							<p className="!m-0 text-[var(--ds-text)]">
+								<span className="text-[var(--ds-text-3)]">You answered</span>{" "}
+								{answer}
 							</p>
 						)}
 					</section>
@@ -771,18 +818,18 @@ export function TaskBody(p: BodyProps) {
 		<>
 			{note && <p className="ds-tool-note">{note}</p>}
 			{prompt && (
-				<div className="ds-tool-prose is-folded">
+				<div className="min-w-0 px-0.5 [overflow-wrap:anywhere] max-h-[22rem] overflow-auto">
 					<MessageResponse>{prompt}</MessageResponse>
 				</div>
 			)}
 			{tasks.length > 0 && (
-				<ul className="ds-subtasks">
+				<ul className="ds-subtasks px-0.5 flex flex-col gap-1.5">
 					{tasks.map((t, i) => (
-						<li key={i}>
-							<span className="ds-subtask-name mono">
+						<li key={i} className="flex flex-col">
+							<span className="text-[var(--ds-text-2)] text-[calc(var(--ds-text-code)-0.5px)] mono">
 								{str(t.name) || `Task ${i + 1}`}
 							</span>
-							<span className="ds-subtask-text">{str(t.task)}</span>
+							<span>{str(t.task)}</span>
 						</li>
 					))}
 				</ul>
@@ -800,7 +847,7 @@ function ResultProse(p: BodyProps) {
 	const json = asJson(t);
 	if (json !== undefined) return <JsonBlock value={json} title="Result" />;
 	return (
-		<div className="ds-tool-prose is-folded">
+		<div className="min-w-0 px-0.5 [overflow-wrap:anywhere] max-h-[22rem] overflow-auto">
 			<MessageResponse>{t}</MessageResponse>
 		</div>
 	);
@@ -827,7 +874,7 @@ export function MessageBody(p: BodyProps) {
 		<>
 			{note && <p className="ds-tool-note">{note}</p>}
 			{body && (
-				<div className="ds-sent">
+				<div className="ds-sent px-3 py-2 rounded-[var(--ds-radius-md)] bg-[var(--ds-peer-soft)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--ds-peer)_22%,transparent)]">
 					<MessageResponse>{body}</MessageResponse>
 				</div>
 			)}
@@ -850,7 +897,7 @@ export function ToolsBody(p: BodyProps) {
 	if (settled(p)) return <StateNote {...p} />;
 	if (!names.length) return <p className="ds-tool-note">No tools matched.</p>;
 	return (
-		<ul className="ds-chips">
+		<ul className="ds-chips px-0.5 flex flex-wrap gap-1.5 [&>li]:px-2 [&>li]:py-0.5 [&>li]:rounded-full [&>li]:bg-[var(--ds-surface-2)] [&>li]:text-[calc(var(--ds-text-code)-1px)]">
 			{names.map((n) => (
 				<li key={n} className="mono">
 					{n}
@@ -879,7 +926,7 @@ export function SkillBody(p: BodyProps) {
 	);
 }
 
-export function AdvisorBody(p: BodyProps) {
+function AdvisorBody(p: BodyProps) {
 	if (settled(p)) return <StateNote {...p} />;
 	return p.output.trim() ? (
 		<ResultProse {...p} />
@@ -891,7 +938,7 @@ export function AdvisorBody(p: BodyProps) {
 // ------------------------------------------------------------------ generic
 
 /** A JSON value as a lazy collapsible tree, under a header. */
-export function JsonBlock({ value, title }: { value: unknown; title: string }) {
+function JsonBlock({ value, title }: { value: unknown; title: string }) {
 	return (
 		<div className="ds-code tone-code ds-json-block">
 			<div className="ds-code-head">
@@ -924,11 +971,18 @@ export function Args({ input }: { input: unknown }) {
 	if (!simple || Array.isArray(input))
 		return <JsonBlock value={input} title="Arguments" />;
 	return (
-		<dl className="ds-args">
+		<dl className="ds-args flex flex-col gap-1 m-0 px-0.5">
 			{entries.map(([k, v]) => (
-				<div key={k}>
-					<dt>{k}</dt>
-					<dd className={typeof v === "string" ? undefined : "mono"}>
+				<div
+					key={k}
+					className="grid grid-cols-[minmax(5rem,max-content)_1fr] gap-3"
+				>
+					<dt className="text-[var(--ds-text-3)] font-mono text-[calc(var(--ds-text-code)-0.5px)]">
+						{k}
+					</dt>
+					<dd
+						className={`m-0 min-w-0 [overflow-wrap:anywhere]${typeof v === "string" ? "" : " font-mono text-[calc(var(--ds-text-code)-0.5px)]"}`}
+					>
 						{String(v)}
 					</dd>
 				</div>
@@ -958,7 +1012,7 @@ export function Result(p: BodyProps & { truncated?: boolean }) {
 	);
 }
 
-export function GenericBody(p: BodyProps & { truncated?: boolean }) {
+function GenericBody(p: BodyProps & { truncated?: boolean }) {
 	return (
 		<>
 			<Args input={p.input} />

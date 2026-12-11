@@ -23,13 +23,9 @@
 	font-size: 13px;
 	color: var(--ds-text);
 	min-width: 0;
-}
-.i-card.mobile {
-	font-size: 15px;
-}
-.i-head {
-	display: flex;
-	gap: 10px;
+	&.mobile {
+		font-size: 15px;
+	}
 }
 .i-ico {
 	width: 18px;
@@ -37,34 +33,27 @@
 	margin-top: 2px;
 	flex: none;
 	color: var(--ds-success);
-}
-.i-ico.done {
-	color: var(--ds-accent);
-}
-.i-ico.skipped {
-	color: var(--ds-text-3);
+	&.done {
+		color: var(--ds-accent);
+	}
+	&.skipped {
+		color: var(--ds-text-3);
+	}
 }
 .i-title {
 	display: grid;
 	gap: 3px;
 	min-width: 0;
-}
-.i-title a,
-.i-title > span:first-child {
-	color: var(--ds-text);
-	font-weight: 600;
-	text-decoration: none;
-	overflow-wrap: anywhere;
-}
-.i-title a:hover {
-	text-decoration: underline;
-}
-.i-num {
-	color: var(--ds-text-3);
-}
-.i-sub {
-	color: var(--ds-text-3);
-	font-size: 12px;
+	a,
+	> span:first-child {
+		color: var(--ds-text);
+		font-weight: 600;
+		text-decoration: none;
+		overflow-wrap: anywhere;
+	}
+	a:hover {
+		text-decoration: underline;
+	}
 }
 .i-state {
 	display: inline-block;
@@ -74,22 +63,14 @@
 	font-weight: 600;
 	background: var(--ds-success-soft);
 	color: var(--ds-success-text);
-}
-.i-state.done {
-	background: var(--ds-accent-soft);
-	color: var(--ds-accent-text);
-}
-.i-state.skipped {
-	background: var(--ds-surface-3);
-	color: var(--ds-text-2);
-}
-.i-labels {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
+	&.done {
+		background: var(--ds-accent-soft);
+		color: var(--ds-accent-text);
+	}
+	&.skipped {
+		background: var(--ds-surface-3);
+		color: var(--ds-text-2);
+	}
 }
 .i-label {
 	padding: 1px 8px;
@@ -112,36 +93,14 @@
 	border-top: 1px solid var(--ds-border);
 	overflow-wrap: anywhere;
 	min-width: 0;
-}
-.i-body pre {
-	max-width: 100%;
-	overflow-x: auto;
+	pre {
+		max-width: 100%;
+		overflow-x: auto;
+	}
 }
 .i-more {
 	margin: 4px 0 0;
 	color: var(--ds-text-3);
-}
-.i-empty {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	margin: 0;
-	color: var(--ds-text-3);
-}
-.i-spin {
-	width: 14px;
-	height: 14px;
-	animation: i-spin 1s linear infinite;
-}
-@keyframes i-spin {
-	to {
-		transform: rotate(360deg);
-	}
-}
-@media (prefers-reduced-motion: reduce) {
-	.i-spin {
-		animation: none;
-	}
 }
 .i-foot {
 	display: flex;
@@ -160,17 +119,14 @@
 	color: var(--ds-link);
 	font-weight: 600;
 	text-decoration: none;
+	&:hover {
+		text-decoration: underline;
+	}
+	svg {
+		width: 12px;
+		height: 12px;
+	}
 }
-.i-open:hover {
-	text-decoration: underline;
-}
-.i-open svg {
-	width: 12px;
-	height: 12px;
-}
-
-/* Phone: the sheet (IssuePhone.tsx). iOS: a card on the grouped sheet;
-   Material: flat on the sheet's surface. */
 html.ios .p-sheet .i-card.mobile {
 	padding: 14px 16px;
 	border-radius: 16px;

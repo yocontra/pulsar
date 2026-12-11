@@ -6,7 +6,10 @@ export function HistoryNav({ id, next }: { id: string; next?: string | null }) {
 	const cursor = useContext(ChangesCursor);
 	if (!cursor && !next) return null;
 	return (
-		<nav className="cv-history" aria-label="Recorded edit history">
+		<nav
+			className="flex flex-wrap gap-2 px-3 py-2"
+			aria-label="Recorded edit history"
+		>
 			{cursor && (
 				<button
 					type="button"

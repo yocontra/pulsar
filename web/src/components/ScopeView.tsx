@@ -106,14 +106,34 @@ function usualWake(
 	return best as AgentsPage["items"][number]["wake"] | null;
 }
 
-function PreviewImpl({ page }: { page: AgentsPage | null }) {
+function PreviewImpl({
+	page,
+	mobile,
+}: {
+	page: AgentsPage | null;
+	mobile: boolean;
+}) {
+	const ulCls = mobile
+		? "preview-list d-card"
+		: "preview-list d-card !m-0 !p-1";
+	const liCls = mobile
+		? ""
+		: "flex items-center gap-2.5 h-11 px-2.5 rounded-lg hover:bg-[var(--d-hover)] !border-t-0";
 	if (!page)
 		return (
-			<div className="preview loading" aria-busy="true">
-				<ul className="preview-list d-card">
+			<div
+				className={`preview loading${mobile ? "" : " mb-2"}`}
+				aria-busy="true"
+			>
+				<ul className={ulCls}>
 					{[0, 1, 2, 3].map((i) => (
-						<li key={i} className="d-prev-skel">
-							<Skeleton data-shine="" className="d-prev-skel-av" />
+						<li key={i} className={`gap-2.5 ${liCls}`}>
+							<Skeleton
+								data-shine=""
+								className={
+									mobile ? "d-prev-skel-av" : "size-[22px] rounded-md flex-none"
+								}
+							/>
 							<Skeleton
 								style={{ width: `${30 + ((i * 17) % 30)}%`, height: 10 }}
 							/>
@@ -129,20 +149,22 @@ function PreviewImpl({ page }: { page: AgentsPage | null }) {
 	const oneMachine = page.machines <= 1;
 	const usual = usualWake(page);
 	return (
-		<div className="preview">
-			<ul className="preview-list d-card">
+		<div className={`preview${mobile ? "" : " mb-2"}`}>
+			<ul className={ulCls}>
 				{page.items.map((a) => (
-					<li key={a.id}>
+					<li key={a.id} className={liCls}>
 						<AgentAvatar harness={a.harness} size="sm" />
 						<button
 							type="button"
-							className="link name"
+							className={`link name${mobile ? "" : " border-0 bg-transparent p-0 text-[var(--d-fg)] font-[550] text-left min-w-0 ds-ellipsis hover:underline underline-offset-[3px]"}`}
 							onClick={() => navigate({ view: "agent", id: a.id })}
 						>
 							{a.name}
 						</button>
 						{!oneMachine && (
-							<span className="muted d-prev-machine">{a.machine}</span>
+							<span className="muted d-prev-machine !text-[var(--d-fg-3)] text-[13px] whitespace-nowrap">
+								{a.machine}
+							</span>
 						)}
 						<AgentStatus
 							state={a.state}
@@ -151,16 +173,22 @@ function PreviewImpl({ page }: { page: AgentsPage | null }) {
 							short
 							lastSession={a.sessionFrom === "folder"}
 							variant={a.state === "needs-you" ? "soft" : "plain"}
-							className="d-prev-status"
+							className="ml-auto"
 						/>
 						{a.wake !== usual && (
-							<span className={`wake w-${a.wake}`}>{WAKE_WORDS[a.wake]}</span>
+							<span
+								className={`wake w-${a.wake}${mobile ? "" : ` ml-0 min-w-[72px] text-right font-sans text-xs ${a.wake === "wakes" ? "text-[var(--d-fg-2)]" : a.wake === "held" || a.wake === "refuses" ? "text-[var(--d-needs-fg)]" : "text-[var(--d-fg-3)]"}`}`}
+							>
+								{WAKE_WORDS[a.wake]}
+							</span>
 						)}
 					</li>
 				))}
 			</ul>
 			{more > 0 && (
-				<p className="muted d-prev-more">And {plural(more, "more agent")}</p>
+				<p className="muted mt-2 mx-1 mb-0 text-[var(--d-fg-3)] text-[13px]">
+					And {plural(more, "more agent")}
+				</p>
 			)}
 		</div>
 	);
@@ -287,7 +315,7 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 	const page = useAgents({ selector }, mobile ? 6 : 12);
 	if (!n) {
 		return (
-			<div className="scope empty-state">
+			<div className="scope p-8">
 				<p>This group isn't loaded. Open it from the tree.</p>
 				<button type="button" className="btn" onClick={back}>
 					Back
@@ -304,7 +332,10 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 		label: `${title.replace(/^Everyone/, "everyone")} (${selector})`,
 	};
 	return (
-		<section className={`scope${mobile ? " m-scope" : ""}`} aria-label={title}>
+		<section
+			className={`scope${mobile ? " m-scope" : " bg-[var(--d-bg)] [&>:not(.pane-header)]:w-[calc(100%-64px)] [&>:not(.pane-header)]:max-w-[736px] [&>:not(.pane-header)]:mx-auto"}`}
+			aria-label={title}
+		>
 			{mobile ? (
 				<header className="m-sheet-head m-scope-head">
 					<button
@@ -325,8 +356,11 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 					<CloseX onClick={back} />
 				</header>
 			) : (
-				<header className="pane-header d-scope-head">
-					<span className="d-scope-icon" aria-hidden="true">
+				<header className="pane-header !items-center !gap-3 h-16 !pl-6 !pr-5 !border-b !border-[var(--d-line)] flex-none [&_h1]:m-0 [&_h1]:text-[15px] [&_h1]:leading-5 [&_h1]:font-[650] [&_.pane-title_p]:mt-0.5 [&_.pane-title_p]:mb-0 [&_.pane-title_p]:text-[var(--d-fg-2)] [&_.pane-title_p]:text-[12.5px] [&_.pane-title_p]:leading-[18px]">
+					<span
+						className="grid place-items-center size-8 rounded-[9px] bg-[var(--d-hover)] text-[var(--d-fg-2)] flex-none [&_svg]:size-[17px] [&_svg]:stroke-[1.75]"
+						aria-hidden="true"
+					>
 						{n.kind === "machine" ? <LaptopIcon /> : <FolderIcon />}
 					</span>
 					<div className="pane-title">
@@ -336,7 +370,7 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 								? `${plural(page.total, "agent")} on ${plural(page.machines, "machine")}`
 								: `${plural(rollupOf(n).agents, "agent")}`}
 							{n.reason && (
-								<span className="reason">
+								<span className="text-[var(--d-needs-fg)]">
 									{" "}
 									· {sentence(n.reason)}: messages wait until it's back
 								</span>
@@ -360,7 +394,7 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 			)}
 			{machineName && (n.elsewhere ?? 0) > 0 && (
 				<div
-					className="seg d-seg scope-toggle"
+					className={`seg d-seg scope-toggle${mobile ? "" : " mt-6 self-auto !w-max !ml-[max(32px,calc((100%-736px)/2))]"}`}
 					role="radiogroup"
 					aria-label="Which machines"
 				>
@@ -384,9 +418,15 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 					</button>
 				</div>
 			)}
-			<p className="mono selector-line">{selector}</p>
+			<p
+				className={`mono selector-line${mobile ? "" : " mt-5 mb-0 text-[var(--d-fg-3)] font-mono text-xs"}`}
+			>
+				{selector}
+			</p>
 			{page?.totals && (
-				<p className="wake-summary">
+				<p
+					className={`wake-summary${mobile ? "" : " mt-1 mb-3 text-[var(--d-fg-2)] text-[13px]"}`}
+				>
 					{Object.entries(page.totals)
 						.filter(([, v]) => v)
 						.map(
@@ -403,7 +443,7 @@ function ScopeViewImpl({ id, mobile }: { id: string; mobile: boolean }) {
 					machine={wide ? undefined : (n.machineId ?? undefined)}
 				/>
 			)}
-			<Preview page={page} />
+			<Preview page={page} mobile={mobile} />
 			<Composer
 				// The node, not the selector: the scope radios keep the draft.
 				key={id}
@@ -422,8 +462,11 @@ function IdsViewImpl({ ids, mobile }: { ids: string[]; mobile: boolean }) {
 	const page = useAgents({ ids }, 12);
 	const label = `${plural(ids.length, "selected agent")}`;
 	return (
-		<section className="scope" aria-label={label}>
-			<header className="pane-header d-scope-head">
+		<section
+			className="scope bg-[var(--d-bg)] [&>:not(.pane-header)]:w-[calc(100%-64px)] [&>:not(.pane-header)]:max-w-[736px] [&>:not(.pane-header)]:mx-auto"
+			aria-label={label}
+		>
+			<header className="pane-header !items-center !gap-3 h-16 !pl-6 !pr-5 !border-b !border-[var(--d-line)] flex-none [&_h1]:m-0 [&_h1]:text-[15px] [&_h1]:leading-5 [&_h1]:font-[650] [&_.pane-title_p]:mt-0.5 [&_.pane-title_p]:mb-0 [&_.pane-title_p]:text-[var(--d-fg-2)] [&_.pane-title_p]:text-[12.5px] [&_.pane-title_p]:leading-[18px]">
 				{mobile && (
 					<button
 						type="button"
@@ -434,7 +477,10 @@ function IdsViewImpl({ ids, mobile }: { ids: string[]; mobile: boolean }) {
 						<ArrowLeftIcon />
 					</button>
 				)}
-				<span className="d-scope-icon" aria-hidden="true">
+				<span
+					className="grid place-items-center size-8 rounded-[9px] bg-[var(--d-hover)] text-[var(--d-fg-2)] flex-none [&_svg]:size-[17px] [&_svg]:stroke-[1.75]"
+					aria-hidden="true"
+				>
 					<UsersIcon />
 				</span>
 				<div className="pane-title">
@@ -442,8 +488,8 @@ function IdsViewImpl({ ids, mobile }: { ids: string[]; mobile: boolean }) {
 					<p>Sent by id: these agents don't share a selector.</p>
 				</div>
 			</header>
-			<div className="d-scope-gap" />
-			<Preview page={page} />
+			<div className="h-4 flex-none" />
+			<Preview page={page} mobile={mobile} />
 			<Composer
 				key={ids.join(",")}
 				target={{ kind: "ids", ids, label }}
@@ -454,6 +500,6 @@ function IdsViewImpl({ ids, mobile }: { ids: string[]; mobile: boolean }) {
 	);
 }
 
-export const Preview = observer(PreviewImpl);
+const Preview = observer(PreviewImpl);
 export const ScopeView = observer(ScopeViewImpl);
 export const IdsView = observer(IdsViewImpl);

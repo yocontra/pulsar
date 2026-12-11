@@ -18,12 +18,12 @@ function QrModalImpl({ onClose }: { onClose: () => void }) {
 			title="Open on phone"
 			description="Scan with the camera on a phone signed in to the same Tailscale account."
 			onClose={onClose}
-			className="d-qr"
+			className="w-[380px]"
 		>
-			<div className="d-pop-body d-qr-body">
-				<div className="d-qr-frame">
+			<div className="d-pop-body flex flex-col items-center gap-3 text-center">
+				<div className="p-3 rounded-2xl bg-white shadow-[0_0_0_1px_var(--d-line)]">
 					<svg
-						className="qr"
+						className="block size-[220px]"
 						viewBox={`0 0 ${qr.size} ${qr.size}`}
 						role="img"
 						aria-label={`QR code for ${url}`}
@@ -33,8 +33,10 @@ function QrModalImpl({ onClose }: { onClose: () => void }) {
 						<path d={d} fill="#000" />
 					</svg>
 				</div>
-				<p className="d-qr-url">{url}</p>
-				<p className="d-qr-note">
+				<p className="m-0 font-mono text-[12px] text-[var(--d-fg-2)] break-all">
+					{url}
+				</p>
+				<p className="m-0 text-[var(--d-fg-3)] text-[12.5px]">
 					Then add it to your Home Screen for a full-screen app.
 				</p>
 			</div>
