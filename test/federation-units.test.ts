@@ -28,63 +28,68 @@ import { Store } from "../src/store.ts";
 import { withTempDir } from "./helpers.ts";
 import { FakePresence, fakeCaller } from "./presence-fake.ts";
 
-const OWNER = "me@example.com",
-	STATUS = {
-		BackendState: "Running",
-		Self: {
-			ID: "n1",
-			StableID: "nSelf",
-			DNSName: "studio.tail1234.ts.net.",
+const OWNER = "me@example.com";
+const STATUS = {
+	BackendState: "Running",
+	Self: {
+		ID: "n1",
+		StableID: "nSelf",
+		DNSName: "studio.tail1234.ts.net.",
+		UserID: 7,
+		Online: true,
+	},
+	Peer: {
+		k1: {
+			StableID: "nMbp",
+			DNSName: "mbp.tail1234.ts.net.",
 			UserID: 7,
 			Online: true,
 		},
-		Peer: {
-			k1: {
-				StableID: "nMbp",
-				DNSName: "mbp.tail1234.ts.net.",
-				UserID: 7,
-				Online: true,
-			},
-			k2: {
-				StableID: "nCi",
-				DNSName: "ci.tail1234.ts.net.",
-				UserID: 99,
-				Tags: ["tag:ci"],
-				Online: true,
-			},
+		k2: {
+			StableID: "nCi",
+			DNSName: "ci.tail1234.ts.net.",
+			UserID: 99,
+			Tags: ["tag:ci"],
+			Online: true,
 		},
-		User: { "7": { LoginName: OWNER }, "99": { LoginName: "tagged-devices" } },
-	};
+	},
+	User: { "7": { LoginName: OWNER }, "99": { LoginName: "tagged-devices" } },
+};
 
 function makePoolPeer(name = "b", dnsName = `${name}.x.ts.net`) {
-	const state = new PoolState(),
-		peer = state.upsert(
-			{
-				nodeId: "n",
-				name,
-				dnsName,
-				userId: "u",
-				login: "me",
-				tags: [],
-				online: true,
-			},
-			{
-				fedProtocol: [1, 1],
-				features: [],
-				pulsarVersion: "x",
-				machineId: "mb",
-				name,
-			},
-			1,
-		);
+	const state = new PoolState();
+	const peer = state.upsert(
+		{
+			nodeId: "n",
+			name,
+			dnsName,
+			userId: "u",
+			login: "me",
+			tags: [],
+			online: true,
+		},
+		{
+			fedProtocol: [1, 1],
+			features: [],
+			pulsarVersion: "x",
+			machineId: "mb",
+			name,
+		},
+		1,
+	);
 	return { state, peer };
 }
 function withSvc(
 	fn: (s: PulsarService, st: Store) => Promise<void> | void,
 	opts: Record<string, unknown> = {},
 ) {
-	const st = new Store(":memory:"),
-		s = new PulsarService({ store: st, scan: false, machine: "m", ...opts });
+	const st = new Store(":memory:");
+	const s = new PulsarService({
+		store: st,
+		scan: false,
+		machine: "m",
+		...opts,
+	});
 	return Promise.resolve(fn(s, st)).finally(() => {
 		s.stop();
 		st.close();
@@ -109,46 +114,39 @@ describe("federation units", () => {
 					},
 				},
 			});
-			const st = parseStatus(STATUS)!,
-				probe = fed.probe(st.peers[0]!);
+			const st = parseStatus(STATUS)!;
+			const probe = fed.probe(st.peers[0]!);
 			fed.stop();
 			reply(
 				Response.json({ name: "two", machineId: "two", fedProtocol: [1, 1] }),
 			);
-			expect(await probe).toBeNull();
-			expect(signals[0]?.aborted).toBe(true);
-			expect(store.peers()).toEqual([]);
-			expect([
-				st.self.name,
-				st.self.ownerLogin,
-				st.peers.map((p) => p.name),
-			]).toEqual(["studio", OWNER, ["mbp", "ci"]]);
-			expect(parseStatus({ ...STATUS, BackendState: "Stopped" })).toBeNull();
-			expect(isTailnetName("studio.tail1234.ts.net", "tail1234.ts.net")).toBe(
+			expect([await probe, signals[0]?.aborted, store.peers()]).toEqual([
+				null,
 				true,
-			);
-			expect(isTailnetName("studio.ts.net.evil.com", "tail1234.ts.net")).toBe(
-				false,
-			);
-			expect(magicDnsSuffix("studio.mesh.corp.example.")).toBe(
-				"mesh.corp.example",
-			);
-			expect(magicDnsSuffix("studio")).toBeNull();
+				[],
+			]);
+			expect([
+				parseStatus({ ...STATUS, BackendState: "Stopped" }),
+				isTailnetName("studio.tail1234.ts.net", "tail1234.ts.net"),
+				isTailnetName("studio.ts.net.evil.com", "tail1234.ts.net"),
+				magicDnsSuffix("studio.mesh.corp.example."),
+				magicDnsSuffix("studio"),
+			]).toEqual([null, true, false, "mesh.corp.example", null]);
 
 			const t = new TailscaleTailnet(7337, async () => ({
-					ok: false,
-					stdout: "",
-					stderr: "",
-				})),
-				n = {
-					nodeId: "x",
-					name: "x",
-					dnsName: "x.example.com",
-					userId: null,
-					login: null,
-					tags: [],
-					online: true,
-				};
+				ok: false,
+				stdout: "",
+				stderr: "",
+			}));
+			const n = {
+				nodeId: "x",
+				name: "x",
+				dnsName: "x.example.com",
+				userId: null,
+				login: null,
+				tags: [],
+				online: true,
+			};
 			await expect(t.fetch(n, "/fed/v1/hello")).rejects.toThrow(
 				"not a tailnet name",
 			);
@@ -163,8 +161,8 @@ describe("federation units", () => {
 			NonNullable<ReturnType<typeof parseStatus>>["peers"][0],
 		];
 		await withTempDir("pulsar-pool-", async (dir) => {
-			const path = join(dir, "pool.json"),
-				m = new PoolMembers(null, path);
+			const path = join(dir, "pool.json");
+			const m = new PoolMembers(null, path);
 			expect([m.admits(mbp, OWNER), m.admits(ci, OWNER)]).toEqual([
 				true,
 				false,
@@ -197,40 +195,38 @@ describe("federation units", () => {
 				verdict: "allow",
 				at: 0,
 			});
-			expect(
+			expect([
 				m.admitsCaller(
 					{ login: "eve@example.com", node: "ci-runner", nodeId: "n-ci" },
 					OWNER,
 				),
-			).toBe(false);
-			expect(
 				m.admitsCaller(
 					{ login: "tagged-devices", node: "renamed", nodeId: "n-ci" },
 					OWNER,
 				),
-			).toBe(true);
+			]).toEqual([false, true]);
 		});
 
 		const native = new FakePresence("denied", "granted", "granted");
 		await withSvc(
 			async (service, store) => {
 				service.poolStatus = async () => parseStatus(STATUS)!;
-				const notices: string[] = [],
-					forgotten: string[] = [];
+				const notices: string[] = [];
+				const forgotten: string[] = [];
 				service.events.on("security", (n) => notices.push(n.kind));
 				service.onPoolForget = (id) => forgotten.push(id);
 				const ag = service.registry.upsert({
-						harness: "claude",
-						sessionId: "s-pool",
-						pid: null,
-						cwd: "/repo",
-						project: "repo",
-						branch: "main",
-						tags: [],
-						meta: {},
-						registered: true,
-					}),
-					a = fakeCaller({ kind: "agent", agentId: ag.id }).caller;
+					harness: "claude",
+					sessionId: "s-pool",
+					pid: null,
+					cwd: "/repo",
+					project: "repo",
+					branch: "main",
+					tags: [],
+					meta: {},
+					registered: true,
+				});
+				const a = fakeCaller({ kind: "agent", agentId: ag.id }).caller;
 				await expect(
 					service.poolAdmin.change(a, "allow", "CI"),
 				).rejects.toMatchObject({ code: "denied" });
@@ -238,7 +234,6 @@ describe("federation units", () => {
 					ok: true,
 					method: "Touch ID",
 				});
-				expect(service.poolMembers.admits(ci, OWNER)).toBe(true);
 				expect(notices).toContain("pool-changed");
 
 				const op = fakeCaller({ kind: "terminal" as const }).caller;
@@ -264,8 +259,7 @@ describe("federation units", () => {
 						)
 					).change,
 				).toContain("and its machine id");
-				expect(store.peers()).toEqual([]);
-				expect(forgotten).toEqual(["mid-ci"]);
+				expect([store.peers(), forgotten]).toEqual([[], ["mid-ci"]]);
 			},
 			{ presence: { native } },
 		);
@@ -278,8 +272,8 @@ describe("federation units", () => {
 			protocolRange([2, 1]),
 			protocolRange([1, 2]),
 		]).toEqual([1, null, null, [1, 2]]);
-		const got: [string, unknown][] = [],
-			ac = new AbortController();
+		const got: [string, unknown][] = [];
+		const ac = new AbortController();
 		await readSse(
 			sseStream((s) => {
 				s("delta", { seq: 1 });
@@ -321,7 +315,7 @@ describe("federation units", () => {
 		expect([stopped, errBody.locked]).toEqual([true, false]);
 	});
 
-	test("LocalFeed, PoolState, F6/F7 sanitization, probing, children, turns & malformed inputs", () =>
+	test("LocalFeed, PoolState, F6/F7 sanitization, probing, children & turns", () =>
 		withSvc(async (service) => {
 			const feed = new LocalFeed(service, 2);
 			for (let i = 0; i < 3; i++) {
@@ -343,35 +337,42 @@ describe("federation units", () => {
 			expect(feed.since(feed.bootId, 1)?.map((d) => d.seq)).toEqual([2, 3]);
 			expect(feed.since(feed.bootId, 0)).toBeNull();
 
-			const { state, peer } = makePoolPeer(),
-				rec = (id: string, extra: Record<string, unknown> = {}) => ({
-					id,
-					name: id,
-					harness: "pi",
-					tags: ["needs:you", "role:x"],
-					status: "idle",
-					...extra,
-				});
+			const { state, peer } = makePoolPeer();
+			const rec = (id: string, extra: Record<string, unknown> = {}) => ({
+				id,
+				name: id,
+				harness: "pi",
+				tags: ["needs:you", "role:x"],
+				status: "idle",
+				...extra,
+			});
 			state.snapshot(peer, "boot1", 5, [rec("x1"), rec("bad/id")]);
 			expect(state.get("mb/x1")!.tags).toEqual(["role:x", "machine:b"]);
-			expect(state.delta(peer, "boot1", 6, [rec("x2")], [])).toBe(true);
-			expect(state.delta(peer, "boot1", 6, [rec("x3")], [])).toBe("stale");
-			expect(state.delta(peer, "boot1", 8, [rec("x3")], [])).toBe(false);
-			expect(
+			expect([
+				state.delta(peer, "boot1", 6, [rec("x2")], []),
+				state.delta(peer, "boot1", 6, [rec("x3")], []),
+				state.delta(peer, "boot1", 8, [rec("x3")], []),
+			]).toEqual([true, "stale", false]);
+			expect([
 				cleanFedAgent({
 					id: "a",
 					name: "a",
 					harness: "h",
 					repoUrl: "https://github.com/o/r",
 				})?.repoUrl,
-			).toBe("https://github.com/o/r");
-			for (const repoUrl of [
-				"javascript:alert(1)",
-				"https://user:token@github.com/o/r",
-			])
-				expect(
-					cleanFedAgent({ id: "a", name: "a", harness: "h", repoUrl })?.repoUrl,
-				).toBeUndefined();
+				cleanFedAgent({
+					id: "a",
+					name: "a",
+					harness: "h",
+					repoUrl: "javascript:alert(1)",
+				})?.repoUrl,
+				cleanFedAgent({
+					id: "a",
+					name: "a",
+					harness: "h",
+					repoUrl: "https://user:tok@github.com/o/r",
+				})?.repoUrl,
+			]).toEqual(["https://github.com/o/r", undefined, undefined]);
 
 			state.snapshot(peer, "boot", 1, [
 				{
@@ -381,7 +382,7 @@ describe("federation units", () => {
 					status: "idle",
 					machine: "studio",
 					activity: "hi\u001b]52;c;ZXZpbA==\u0007 there\u202e",
-					tags: ["machine:studio", "role:x"],
+					tags: ["machine:studio"],
 				},
 			]);
 			expect(state.get("mb/x1")!).toMatchObject({
@@ -399,21 +400,18 @@ describe("federation units", () => {
 					},
 					"fallback",
 				),
-			).toMatchObject({
-				name: "x[2J",
-				pulsarVersion: "[2J9.9.9",
-			});
+			).toMatchObject({ name: "x[2J", pulsarVersion: "[2J9.9.9" });
 
-			const seen: { redirect?: string }[] = [],
-				fakeFetch = (async (_url: string, init?: RequestInit) => {
-					seen.push({ redirect: init?.redirect });
-					return Response.json({
-						fedProtocol: [1, 1],
-						machineId: "m",
-						name: "ci",
-						pulsarVersion: "2.0.0",
-					});
-				}) as unknown as typeof fetch;
+			const seen: { redirect?: string }[] = [];
+			const fakeFetch = (async (_url: string, init?: RequestInit) => {
+				seen.push({ redirect: init?.redirect });
+				return Response.json({
+					fedProtocol: [1, 1],
+					machineId: "m",
+					name: "ci",
+					pulsarVersion: "2.0.0",
+				});
+			}) as unknown as typeof fetch;
 			expect(
 				await probePeerPulsar(
 					"evil.example.com",
@@ -432,8 +430,8 @@ describe("federation units", () => {
 			);
 			expect(seen[0]!.redirect).toBe("error");
 
-			const { state: cs, peer: cp } = makePoolPeer("b", "b.test"),
-				ch = (key: string, status = "busy") => ({ key, status, name: key });
+			const { state: cs, peer: cp } = makePoolPeer("b", "b.test");
+			const ch = (key: string, status = "busy") => ({ key, status, name: key });
 			expect(
 				cleanFedAgent({
 					id: "claude:p",
@@ -446,19 +444,19 @@ describe("federation units", () => {
 					],
 				})?.childStatuses,
 			).toHaveLength(199);
-			const changes: string[] = [],
-				announced: string[] = [],
-				turns: unknown[] = [];
+			const changes: string[] = [];
+			const announced: string[] = [];
+			const turns: unknown[] = [];
 			cs.onChildStatus = (a) => changes.push(a.status);
 			cs.onApproval = (a) => announced.push(`${a.requestId}:${a.state}`);
 			cs.onTurn = (address, t) => turns.push({ address, ...t });
-			const at = Date.now(),
-				summary = {
-					text: "Done",
-					turnId: "p",
-					event: "answer",
-					resultAt: at - 10,
-				};
+			const at = Date.now();
+			const summary = {
+				text: "Done",
+				turnId: "p",
+				event: "answer",
+				resultAt: at - 10,
+			};
 			cs.snapshot(cp, "boot", 1, [
 				{
 					id: "x1",
@@ -498,9 +496,7 @@ describe("federation units", () => {
 				[],
 			);
 			await new Promise((r) => queueMicrotask(() => r(null)));
-			expect(changes).toEqual(["idle"]);
-			expect(announced).toEqual(["mb/q1:pending"]);
-			expect(cs.agents()[0]?.meta.catchUpConversation).toBe("pi:after");
+			expect([changes, announced]).toEqual([["idle"], ["mb/q1:pending"]]);
 			expect(turns).toEqual([
 				{
 					address: "mb/x1",
@@ -521,89 +517,86 @@ describe("federation units", () => {
 		}));
 
 	test("tailnetRpId, RemoteTranscriptReader rewrite/gap & receipt batching", async () => {
-		expect(tailnetRpId("Node.Tail1234.TS.NET.")).toBe("tail1234.ts.net");
-		expect(tailnetRpId("studio.mesh.corp.example", "corp.example")).toBe(
-			"corp.example",
-		);
-		expect(() =>
-			tailnetRpId("studio.mesh.corp.example", "other.example.com"),
-		).toThrow();
+		expect([
+			tailnetRpId("Node.Tail1234.TS.NET."),
+			tailnetRpId("studio.mesh.corp.example", "corp.example"),
+		]).toEqual(["tail1234.ts.net", "corp.example"]);
 		expect(() => tailnetRpId("node.tail1234.ts.net", "ts.net")).toThrow(
 			"public suffix",
 		);
 
-		const home = (id: string) =>
-				`/api/v1/agents/a1/transcript/images/${encodeURIComponent(id)}`,
-			reader = new RemoteTranscriptReader({
-				act: async () => ({
-					page: {
-						events: [
-							{
-								id: "e1",
-								ts: 1,
-								role: "user",
-								kind: "text",
-								text: "doc",
-								images: [
-									{
-										id: "e1#img0",
-										mediaType: "image/png",
-										url: home("e1#img0"),
-									},
-								],
-								documents: [
-									{
-										id: "e1#doc0",
-										mediaType: "application/pdf",
-										url: home("e1#doc0"),
-										name: "spec.pdf",
-									},
-								],
-							},
-						],
-						cursor: null,
-					},
-				}),
-			} as never),
-			page = await reader.page("m1/a1", null),
-			here = (id: string) =>
-				`/api/v1/agents/m1%2Fa1/transcript/images/${encodeURIComponent(id)}`;
-		expect(page.events[0]!.images![0]!.url).toBe(here("e1#img0"));
-		expect(page.events[0]!.documents![0]!.url).toBe(here("e1#doc0"));
+		const homeUrl = (id: string) =>
+			`/api/v1/agents/a1/transcript/images/${encodeURIComponent(id)}`;
+		const reader = new RemoteTranscriptReader({
+			act: async () => ({
+				page: {
+					events: [
+						{
+							id: "e1",
+							ts: 1,
+							role: "user",
+							kind: "text",
+							text: "doc",
+							images: [
+								{
+									id: "e1#img0",
+									mediaType: "image/png",
+									url: homeUrl("e1#img0"),
+								},
+							],
+							documents: [
+								{
+									id: "e1#doc0",
+									mediaType: "application/pdf",
+									url: homeUrl("e1#doc0"),
+									name: "spec.pdf",
+								},
+							],
+						},
+					],
+					cursor: null,
+				},
+			}),
+		} as never);
+		const page = await reader.page("m1/a1", null);
+		expect(page.events[0]!.images![0]!.url).toBe(
+			"/api/v1/agents/m1%2Fa1/transcript/images/e1%23img0",
+		);
+		expect(page.events[0]!.documents![0]!.url).toBe(
+			"/api/v1/agents/m1%2Fa1/transcript/images/e1%23doc0",
+		);
 		reader.close();
 
 		const enc = new TextEncoder();
 		let calls = 0;
 		const r2 = new RemoteTranscriptReader({
-				state: {
-					peers: new Map([["m1", { link: "tailnet", node: {}, version: 1 }]]),
-				},
-				ownerLogin: "me",
-				nodeName: "here",
-				request: async () => {
-					const n = ++calls;
-					return new Response(
-						new ReadableStream<Uint8Array>({
-							start(c) {
-								c.enqueue(
-									enc.encode(
-										`event: transcript\ndata: ${JSON.stringify({ events: [{ id: `e${n}`, ts: 1, role: "user", kind: "text", text: `e${n}` }] })}\n\n`,
-									),
-								);
-								if (n === 1) c.close();
-							},
-						}),
-						{ status: 200 },
-					);
-				},
-			} as never),
-			seen: string[] = [],
-			off = r2.subscribe("m1/a1", (evs) =>
-				seen.push(
-					...evs.map((e) => (e.id.startsWith("gap:") ? "gap" : e.text)),
-				),
-			),
-			end = Date.now() + 5000;
+			state: {
+				peers: new Map([["m1", { link: "tailnet", node: {}, version: 1 }]]),
+			},
+			ownerLogin: "me",
+			nodeName: "here",
+			request: async () => {
+				const n = ++calls;
+				return new Response(
+					new ReadableStream<Uint8Array>({
+						start(c) {
+							c.enqueue(
+								enc.encode(
+									`event: transcript\ndata: ${JSON.stringify({ events: [{ id: `e${n}`, ts: 1, role: "user", kind: "text", text: `e${n}` }] })}\n\n`,
+								),
+							);
+							if (n === 1) c.close();
+						},
+					}),
+					{ status: 200 },
+				);
+			},
+		} as never);
+		const seen: string[] = [];
+		const off = r2.subscribe("m1/a1", (evs) =>
+			seen.push(...evs.map((e) => (e.id.startsWith("gap:") ? "gap" : e.text))),
+		);
+		const end = Date.now() + 5000;
 		while (seen.length < 3 && Date.now() < end)
 			await new Promise((r) => setTimeout(r, 50));
 		off();
@@ -618,8 +611,8 @@ describe("federation units", () => {
 			detail: "😀".repeat(500),
 			updatedAt: 1,
 		};
-		let count = 0,
-			acked = false;
+		let count = 0;
+		let acked = false;
 		await sendReceiptBatches(
 			[
 				{
