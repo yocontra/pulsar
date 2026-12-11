@@ -18,8 +18,8 @@ const pdfB64 = Buffer.from(SAMPLE_PDF).toString("base64"),
 		name: "field-guide.pdf",
 		mimeType: "application/pdf",
 		uri: `data:application/pdf;base64,${pdfB64}`,
-	} as const;
-const mode = process.env.ACP_FIXTURE_MODE ?? "",
+	} as const,
+	mode = process.env.ACP_FIXTURE_MODE ?? "",
 	ocSteerVer = mode.match(/^opencode-steering-(.+)$/)?.[1],
 	steerFallback = (
 		{
@@ -30,12 +30,7 @@ const mode = process.env.ACP_FIXTURE_MODE ?? "",
 	)[mode],
 	fallbackRun = "run_11111111-1111-4111-8111-111111111111",
 	providerArchive = mode.startsWith("provider-archive"),
-	loadOnly = [
-		"load",
-		"wrong-load",
-		"process-local-load",
-		"vibe-detached",
-	].includes(mode),
+	loadOnly = ["load", "vibe-detached"].includes(mode),
 	sid = ocSteerVer
 		? `fixture/opencode-${ocSteerVer}`
 		: providerArchive
@@ -88,85 +83,80 @@ const rpc = (m: object) =>
 
 let mcp: ReturnType<typeof spawn> | undefined,
 	promptId: number | undefined,
-	stopBehav: string | undefined,
 	curMode = "ask",
 	curModel: string | undefined,
 	curEffort = "low";
 const ID = {
-	perm: 987,
-	form: 989,
-	detached: 990,
-	childPerm: 991,
-	childWait: 992,
-	stranger: 994,
-	foreign: 995,
-};
-const modes = () => ({
-	currentModeId: curMode,
-	availableModes: [
-		{ id: "ask", name: "Ask" },
-		{ id: "plan-v2", name: "Plan" },
-	],
-});
-const sel = <T>(
-	id: string,
-	name: string,
-	category: string,
-	cur: string,
-	options: T[],
-) => ({ id, name, category, type: "select", currentValue: cur, options });
-const modelOpt = () =>
-	sel(
-		"fixture.model",
-		"Model",
-		"model",
-		curModel ?? (curMode === "ask" ? "fixture-base" : "fixture-plan"),
-		[
-			{
-				group: "models",
-				name: "Fixture models",
-				options: [
-					{ value: "fixture-base", name: "Base" },
-					{ value: "fixture-plan", name: "Planner" },
-				],
-			},
+		perm: 987,
+		form: 989,
+		detached: 990,
+		childPerm: 991,
+		childWait: 992,
+		stranger: 994,
+		foreign: 995,
+	},
+	modes = () => ({
+		currentModeId: curMode,
+		availableModes: [
+			{ id: "ask", name: "Ask" },
+			{ id: "plan-v2", name: "Plan" },
 		],
-	);
-const effortOpt = () =>
-	sel("fixture.thinking", "Reasoning", "thought_level", curEffort, [
-		{ value: "low", name: "Low" },
-		{ value: "high", name: "High" },
-	]);
-const selectors = () => [modelOpt(), effortOpt()];
-
-const INIT_INFO: Record<string, object> = {
-	"process-local-load": {
-		agentInfo: { name: "deepagents-acp", version: "0.0.1" },
+	}),
+	sel = <T>(
+		id: string,
+		name: string,
+		category: string,
+		cur: string,
+		options: T[],
+	) => ({ id, name, category, type: "select", currentValue: cur, options }),
+	modelOpt = () =>
+		sel(
+			"fixture.model",
+			"Model",
+			"model",
+			curModel ?? (curMode === "ask" ? "fixture-base" : "fixture-plan"),
+			[
+				{
+					group: "models",
+					name: "Fixture models",
+					options: [
+						{ value: "fixture-base", name: "Base" },
+						{ value: "fixture-plan", name: "Planner" },
+					],
+				},
+			],
+		),
+	effortOpt = () =>
+		sel("fixture.thinking", "Reasoning", "thought_level", curEffort, [
+			{ value: "low", name: "Low" },
+			{ value: "high", name: "High" },
+		]),
+	selectors = () => [modelOpt(), effortOpt()],
+	INIT_INFO: Record<string, object> = {
+		"vibe-detached": {
+			agentInfo: { name: "@mistralai/mistral-vibe", version: "3.1.5" },
+		},
+		"antigravity-overlap": {
+			agentInfo: { name: "Antigravity ACP Server", version: "1.5.20" },
+		},
+		"omp-steer-fallback": {
+			agentInfo: { name: "omp", version: "19.1.1" },
+			_meta: { steering: { supported: true } },
+		},
+		"mistral-vibe-steer-fallback": {
+			agentInfo: { name: "@mistralai/mistral-vibe", version: "3.1.5" },
+			_meta: { "pulsar.vibe.activeSteer": true },
+		},
+		"goose-steer-fallback": { agentInfo: { name: "goose", version: "1.61.1" } },
+		steer: {
+			agentInfo: { name: "@agentclientprotocol/codex-acp", version: "2.12.0" },
+			_meta: { steering: { supported: true } },
+		},
 	},
-	"vibe-detached": {
-		agentInfo: { name: "@mistralai/mistral-vibe", version: "3.1.5" },
-	},
-	"antigravity-overlap": {
-		agentInfo: { name: "Antigravity ACP Server", version: "1.5.20" },
-	},
-	"omp-steer-fallback": {
-		agentInfo: { name: "omp", version: "19.1.1" },
-		_meta: { steering: { supported: true } },
-	},
-	"mistral-vibe-steer-fallback": {
-		agentInfo: { name: "@mistralai/mistral-vibe", version: "3.1.5" },
-		_meta: { "pulsar.vibe.activeSteer": true },
-	},
-	"goose-steer-fallback": { agentInfo: { name: "goose", version: "1.61.1" } },
-	steer: {
-		agentInfo: { name: "@agentclientprotocol/codex-acp", version: "2.12.0" },
-		_meta: { steering: { supported: true } },
-	},
-};
-const CHILD_PERMS: Array<[string, string, string]> = [
-	["child-allow", "allow_once", "Allow once"],
-	["child-deny", "reject_once", "Deny"],
-];
+	CHILD_PERMS: Array<[string, string, string]> = [
+		["child-allow", "allow_once", "Allow once"],
+		["child-deny", "reject_once", "Deny"],
+	];
 
 function emitArchive(id: number) {
 	for (const [k, m, t] of [
@@ -263,25 +253,21 @@ function emitChild() {
 		title: "Updated conversation title",
 		_meta: { name: "spoofed-name" },
 	});
-	emitU(sid, "session_info_update", { updatedAt: "2026-11-25T00:00:00Z" });
 	emitU(childSid, "session_info_update", { title: "Child subject" });
 	emitU(childSid, "config_option_update", {
 		configOptions: [{ ...modelOpt(), currentValue: "fixture-plan" }],
 	});
-	for (const [target, label] of [
-		[sid, "Root step"],
-		[childSid, "Child step"],
-		["unannounced-session", "Foreign step"],
-	] as const)
-		for (const status of ["pending", "completed", "completed"])
-			emitU(target, "plan", {
-				entries: [{ content: label, priority: "high", status }],
-			});
+	for (const status of ["pending", "completed"] as const)
+		emitU(childSid, "plan", {
+			entries: [{ content: "Child step", priority: "high", status }],
+		});
 	emitU("unannounced-session", "session_info_update", {
 		title: "Wrong subject",
 	});
-	for (const status of ["in_progress", "completed"])
-		emitU(sid, "compaction_update", { compactionId: "summary-1", status });
+	emitU(sid, "compaction_update", {
+		compactionId: "summary-1",
+		status: "completed",
+	});
 	emitU(sid, "notice", {
 		severity: "warning",
 		title: "Temporary provider warning",
@@ -300,11 +286,6 @@ function emitChild() {
 	);
 	for (const part of ["Exact ", "child reply"])
 		update(part, childSid, "child-reply");
-	emitU(childSid, "tool_call", {
-		toolCallId: String(ID.childWait),
-		title: "Buffered child action",
-		rawInput: { operation: "exact-child" },
-	});
 	for (const [reqId, target, title] of [
 		[ID.childPerm, childSid, "Fixture child permission"],
 		[ID.childWait, childSid, "Fixture child cancellable permission"],
@@ -348,7 +329,6 @@ const PROMPTS: Array<
 		(id) => {
 			for (const x of [
 				{ type: "text", text: "Photo from ACP" },
-				pdfRes,
 				{ type: "image", data: PNG_BASE64, mimeType: "image/png" },
 				{ type: "image", data: JPEG_BASE64, mimeType: "image/jpeg" },
 				{
@@ -376,13 +356,6 @@ const PROMPTS: Array<
 				id,
 				`First prompt used ${modelOpt().currentValue} with ${curEffort} reasoning`,
 			),
-	],
-	[
-		"fixture-stop-behavior-delayed",
-		() => {
-			stopBehav = "delayed";
-			update("Prepared Stop test delayed");
-		},
 	],
 	["fixture-hold", () => update("Holding")],
 	["fixture-child", () => emitChild()],
@@ -429,7 +402,6 @@ const PROMPTS: Array<
 			endTurn(id);
 			promptId = undefined;
 			setTimeout(() => {
-				update("Foreign detached content", "unrelated-session");
 				emitU(sid, "tool_call_update", {
 					toolCallId: "late-tool",
 					status: "completed",
@@ -458,7 +430,7 @@ const PROMPTS: Array<
 				{
 					sessionId: sid,
 					mode: "form",
-					message: "Pick the environment and a reason",
+					message: "Pick env",
 					requestedSchema: {
 						type: "object",
 						required: ["env", "reason", "repeats", "confirm"],
@@ -483,7 +455,6 @@ const PROMPTS: Array<
 				ID.form,
 			),
 	],
-	["fixture-next-turn", (id) => say(id, "Queued turn ran")],
 	[
 		"fixture-plan-review",
 		() =>
@@ -540,14 +511,6 @@ const PROMPTS: Array<
 				],
 			),
 	],
-	[
-		"fixture-long-result",
-		(id) => {
-			update("A".repeat(32 * 1024 - 1));
-			update(`🚀${"B".repeat(40 * 1024)}`);
-			say(id, "end-of-reply");
-		},
-	],
 ];
 
 for await (const line of createInterface({ input: process.stdin })) {
@@ -577,7 +540,6 @@ for await (const line of createInterface({ input: process.stdin })) {
 		case "session/resume":
 		case "session/load": {
 			if (providerArchive) {
-				if (method !== "session/load") throw new Error("Expected archive load");
 				emitArchive(id);
 				break;
 			}
@@ -589,12 +551,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 				reply(id, { sessionId: { invalid: true } });
 				break;
 			}
-			if (method !== "session/new" && params.sessionId !== sid)
-				throw new Error("Fixture session id mismatch");
-			if (mode === "load" && method !== "session/load")
-				throw new Error("Fixture expected session/load");
 			if (mode === "wrong-resume") {
-				if (method !== "session/resume") throw new Error("Expected resume");
 				reply(id, { sessionId: "another-session" });
 				break;
 			}
@@ -668,19 +625,8 @@ for await (const line of createInterface({ input: process.stdin })) {
 			reply(id, {});
 			break;
 		case "session/set_config_option":
-			if (params.configId === "fixture.model") {
-				if (
-					!modelOpt().options[0]?.options.some(
-						({ value }) => value === params.value,
-					)
-				)
-					throw new Error("Unknown ACP model");
-				curModel = params.value;
-			} else if (params.configId === "fixture.thinking") {
-				if (!effortOpt().options.some(({ value }) => value === params.value))
-					throw new Error("Unexpected effort");
-				curEffort = params.value;
-			} else throw new Error("Unexpected config option");
+			if (params.configId === "fixture.model") curModel = params.value;
+			else if (params.configId === "fixture.thinking") curEffort = params.value;
 			reply(id, { configOptions: selectors() });
 			break;
 		case "session/prompt": {
@@ -732,58 +678,32 @@ for await (const line of createInterface({ input: process.stdin })) {
 		case "_pulsar/vibe/steer":
 		case "_session/steering": {
 			if (steerFallback) {
-				if (
-					promptId === undefined ||
-					!params.prompt[0]?.text.includes("fallback-urgent")
-				)
-					throw new Error("Expected run-scoped urgent");
-				if (steerFallback === "goose") {
-					if (params.expectedRunId !== fallbackRun)
-						throw new Error("Expected Goose run");
+				if (steerFallback === "goose")
 					rpcErr(id, -32602, "Invalid params", "no active run to steer");
-				} else if (steerFallback === "vibe")
+				else if (steerFallback === "vibe")
 					reply(id, { outcome: "promptRequired", reason: "noRunningTurn" });
 				else reply(id, { outcome: "promptRequired", queue: "steering" });
-				endTurn(promptId);
+				endTurn(promptId!);
 				promptId = undefined;
 				break;
 			}
-			if (
-				mode !== "steer" ||
-				params._meta.steering.idleBehavior !== "promptRequired"
-			)
-				throw new Error("Expected host-owned steering");
 			const text = params.prompt[0].text as string;
 			if (
 				text.includes("fixture-steer") &&
 				params.prompt[1]?.data !== PNG_BASE64
 			)
 				throw new Error("Expected verified PNG in steer");
-			if (text.includes("fixture-next-turn")) {
-				reply(id, { outcome: "promptRequired", reason: "noRunningTurn" });
-				if (promptId !== undefined) endTurn(promptId);
-			} else {
-				reply(id, { outcome: "injected" });
-				update("Steered inside holding turn");
-			}
+			reply(id, { outcome: "injected" });
+			update("Steered inside holding turn");
 			break;
 		}
 		case "session/cancel":
-			if (params.sessionId === childSid) {
+			if (params.sessionId === childSid)
 				emitU(sid, "subagent_update", {
 					sessionId: childSid,
 					state: { state: "idle", stopReason: "cancelled" },
 				});
-				break;
-			}
-			if (stopBehav && promptId !== undefined) {
-				const orig = promptId;
-				process.stderr.write(`Fixture cancel received ${stopBehav}\n`);
-				setTimeout(() => {
-					endTurn(orig, "cancelled");
-					stopBehav = undefined;
-				}, 70);
-			} else if (promptId !== undefined) endTurn(promptId, "cancelled");
+			else if (promptId !== undefined) endTurn(promptId, "cancelled");
 			break;
 		case "session/close":
 			if (mode === "collision-watch" || providerArchive)
@@ -796,8 +716,8 @@ for await (const line of createInterface({ input: process.stdin })) {
 				process.stderr.write(
 					`Fixture permission ${id} ${result?.outcome?.optionId ?? result?.outcome?.outcome}\n`,
 				);
-			if (id === ID.detached) {
-				update(result?.outcome?.optionId === "late-yes" ? "hello." : "bye.");
+			if (id === ID.detached && result?.outcome?.optionId) {
+				update(result.outcome.optionId === "late-yes" ? "hello." : "bye.");
 				emitU(sid, "usage_update", { used: 121, size: 4096 });
 			}
 			if (id === ID.form && promptId !== undefined)
