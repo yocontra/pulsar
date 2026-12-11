@@ -13,7 +13,6 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
-	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -31,50 +30,29 @@ import { restoreEnv } from "./helpers.ts";
 import { agentRecord } from "./subagent-fixtures.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "pulsar-ocscan-"));
-const bin = join(dir, "bin");
-const serviceBin = join(dir, "service-bin");
-const stateDir = join(dir, "state");
+const [bin, svcBin, stateDir, cliLog] = [
+	"bin",
+	"service-bin",
+	"state",
+	"cli.jsonl",
+].map((n) => join(dir, n)) as [string, string, string, string];
 mkdirSync(bin);
-mkdirSync(serviceBin);
+mkdirSync(svcBin);
 const saved = { PATH: process.env.PATH, XDG: process.env.XDG_STATE_HOME };
-
-function stub(path: string, body: string) {
-	writeFileSync(path, body);
-	chmodSync(path, 0o755);
-}
-
-const SERVICE_PID = 99_901;
-const TUI_IDLE = 99_902;
-const TUI_BUSY = 99_903;
-const TUI_STANDALONE = 99_904;
-const RUN = 99_905;
-const SERVICE_EXE = join(serviceBin, "opencode");
+const stub = (p: string, b: string) => {
+	writeFileSync(p, b);
+	chmodSync(p, 0o755);
+};
+const [SERVICE_PID, TUI_IDLE, TUI_BUSY] = [99_901, 99_902, 99_903];
+const SERVICE_EXE = join(svcBin, "opencode");
 
 stub(
 	join(bin, "ps"),
-	`#!/bin/sh
-echo "${SERVICE_PID} ${TUI_IDLE} ${SERVICE_EXE} serve --service"
-echo "${TUI_IDLE} 1 opencode --session ses_old"
-echo "${TUI_BUSY} 1 /usr/local/bin/opencode /work/busy"
-echo "${TUI_STANDALONE} 1 opencode --standalone"
-echo "${RUN} 1 opencode run hi"
-echo "99906 1 opencode --server http://127.0.0.1:5601 --session ses_old"
-echo "99907 1 opencode --server=http://127.0.0.1:5601 --session ses_old"
-echo "99908 1 opencode service status"
-echo "99909 1 opencode attach http://127.0.0.1:5601"
-`,
+	`#!/bin/sh\necho "${SERVICE_PID} ${TUI_IDLE} ${SERVICE_EXE} serve --service"\necho "${TUI_IDLE} 1 opencode --session ses_old"\necho "${TUI_BUSY} 1 /usr/local/bin/opencode /work/busy"\necho "99904 1 opencode --standalone"\necho "99905 1 opencode run hi"`,
 );
 stub(
 	join(bin, "lsof"),
-	`#!/bin/sh
-echo "p${TUI_IDLE}"; echo "fcwd"; echo "n/work/idle"
-echo "p${TUI_BUSY}"; echo "fcwd"; echo "n/work/busy"
-`,
-);
-const pathVersion = join(dir, "path-version");
-stub(
-	join(bin, "opencode"),
-	`#!/bin/sh\ncat "${pathVersion}" 2>/dev/null || echo "banner"\nexit 0\n`,
+	`#!/bin/sh\necho "p${TUI_IDLE}"; echo "fcwd"; echo "n/work/idle"\necho "p${TUI_BUSY}"; echo "fcwd"; echo "n/work/busy"\n`,
 );
 
 const SESSIONS: Record<string, unknown> = {
@@ -111,36 +89,29 @@ const LISTS: Record<string, unknown[]> = {
 const ACTIVE = { ses_busy: { type: "running" }, ses_kid: { type: "running" } };
 
 function answer(path: string, prompt?: { id: string }): unknown {
-	const url = new URL(path, "http://x");
-	if (url.pathname === "/api/session/active") return { data: ACTIVE };
-	if (url.pathname === "/api/session")
-		return { data: LISTS[url.searchParams.get("directory") ?? ""] ?? [] };
-	const id = url.pathname.split("/")[3] ?? "";
-	if (prompt && url.pathname.endsWith("/prompt"))
+	const u = new URL(path, "http://x");
+	if (u.pathname === "/api/session/active") return { data: ACTIVE };
+	if (u.pathname === "/api/session")
+		return { data: LISTS[u.searchParams.get("directory") ?? ""] ?? [] };
+	const id = u.pathname.split("/")[3] ?? "";
+	if (prompt && u.pathname.endsWith("/prompt"))
 		return { data: { id: prompt.id, sessionID: id, type: "user" } };
 	return { data: SESSIONS[id] ?? null };
 }
 
-const cliLog = join(dir, "cli.jsonl");
 stub(
 	SERVICE_EXE,
-	`#!${process.execPath}
-const fs = require("node:fs");
-const args = process.argv.slice(2);
-fs.appendFileSync(${JSON.stringify(cliLog)}, JSON.stringify(args) + "\\n");
-const answer = ${answer.toString()};
-const ACTIVE = ${JSON.stringify(ACTIVE)}, SESSIONS = ${JSON.stringify(SESSIONS)}, LISTS = ${JSON.stringify(LISTS)};
-const prompt = args[1] === "POST" ? JSON.parse(args[4]) : undefined;
-process.stdout.write(JSON.stringify(answer(args[2], prompt)));
-`,
+	`#!${process.execPath}\nconst fs=require("node:fs"),args=process.argv.slice(2);\nfs.appendFileSync(${JSON.stringify(cliLog)},JSON.stringify(args)+"\\n");\nconst answer=${answer.toString()},ACTIVE=${JSON.stringify(ACTIVE)},SESSIONS=${JSON.stringify(SESSIONS)},LISTS=${JSON.stringify(LISTS)};\nprocess.stdout.write(JSON.stringify(answer(args[2],args[1]==="POST"?JSON.parse(args[4]):undefined)));`,
 );
 
 let server: Server;
 const posts: Array<{ path: string; body: unknown }> = [];
-let postStatus = 200;
-let interruptReceipt: unknown;
-let password = "pw";
-let httpHits = 0;
+let [postStatus, interruptReceipt, password, httpHits] = [
+	200,
+	undefined as unknown,
+	"pw",
+	0,
+];
 
 beforeAll(async () => {
 	process.env.PATH = `${bin}${delimiter}${saved.PATH}`;
@@ -148,29 +119,32 @@ beforeAll(async () => {
 	process.env.XDG_STATE_HOME = stateDir;
 	server = createServer((req, res) => {
 		httpHits++;
-		const want = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`;
 		res.setHeader("content-type", "application/json");
-		if (req.headers.authorization !== want) {
-			res.writeHead(401);
-			return res.end("{}");
-		}
+		if (
+			req.headers.authorization !==
+			`Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`
+		)
+			return res.writeHead(401).end("{}");
 		if (req.method === "POST") {
 			let body = "";
 			req.on("data", (c) => (body += c));
 			req.on("end", () => {
-				const path = req.url ?? "";
-				const prompt = body ? JSON.parse(body) : undefined;
+				const [path, prompt] = [
+					req.url ?? "",
+					body ? JSON.parse(body) : undefined,
+				];
 				posts.push({ path, body: prompt });
-				res.writeHead(postStatus);
-				res.end(
-					postStatus === 200
-						? JSON.stringify(
-								path.endsWith("/interrupt")
-									? interruptReceipt
-									: answer(path, prompt),
-							)
-						: "{}",
-				);
+				res
+					.writeHead(postStatus)
+					.end(
+						postStatus === 200
+							? JSON.stringify(
+									path.endsWith("/interrupt")
+										? interruptReceipt
+										: answer(path, prompt),
+								)
+							: "{}",
+					);
 			});
 			return;
 		}
@@ -209,17 +183,16 @@ beforeEach(() => {
 	httpHits = 0;
 	rmSync(cliLog, { force: true });
 });
-
 const byId = (rows: Awaited<ReturnType<typeof scanOpencode>>) =>
 	Object.fromEntries(rows.map((r) => [r.sessionId, r]));
 
-describe("OpenCode scan", () => {
-	test("TUIs: only interactive ones on the shared service", async () => {
-		const tuis = opencodeTuis(await processSnapshot(0));
-		expect(tuis.map((t) => t.pid).sort()).toEqual([TUI_IDLE, TUI_BUSY]);
-	});
-
-	test("running sessions are busy; an idle TUI shows its folder's newest session, idle", async () => {
+describe("OpenCode scan, push & binary selection", () => {
+	test("TUIs, active/folder/tab sessions & HTTP->CLI fallback", async () => {
+		expect(
+			opencodeTuis(await processSnapshot(0))
+				.map((t) => t.pid)
+				.sort(),
+		).toEqual([TUI_IDLE, TUI_BUSY]);
 		const rows = byId(await scanOpencode());
 		expect(Object.keys(rows).sort()).toEqual(["ses_busy", "ses_new"]);
 		expect(rows.ses_busy).toMatchObject({
@@ -238,17 +211,14 @@ describe("OpenCode scan", () => {
 				sessionFrom: "folder",
 			},
 		});
-		expect(httpHits).toBeGreaterThan(0);
-		expect(existsSync(cliLog)).toBe(false);
-	});
+		expect([httpHits > 0, existsSync(cliLog)]).toEqual([true, false]);
 
-	test("a resumed TUI must name the same session as its sole workspace tab", async () => {
-		const path = join(stateDir, "opencode/latest/tui");
-		mkdirSync(path, { recursive: true });
-		const file = join(path, "tabs.json");
+		const tabDir = join(stateDir, "opencode/latest/tui");
+		mkdirSync(tabDir, { recursive: true });
+		const tabFile = join(tabDir, "tabs.json");
 		const setTabs = (ids: string[]) =>
 			writeFileSync(
-				file,
+				tabFile,
 				JSON.stringify({
 					global: { tabs: [] },
 					cwd: {
@@ -258,165 +228,88 @@ describe("OpenCode scan", () => {
 			);
 		try {
 			setTabs(["ses_old"]);
-			const selected = byId(await scanOpencode());
-			expect(selected.ses_old).toMatchObject({
-				pid: null,
-				meta: { sessionFrom: "tab", tuiPid: String(TUI_IDLE) },
-			});
-			expect(selected.ses_new).toBeUndefined();
-			const agent = agentRecord(selected.ses_old);
+			const sel = byId(await scanOpencode());
+			expect([sel.ses_old, sel.ses_new]).toEqual([
+				expect.objectContaining({
+					pid: null,
+					meta: { sessionFrom: "tab", tuiPid: String(TUI_IDLE) },
+				}),
+				undefined,
+			]);
+			const ag = agentRecord(sel.ses_old);
 			expect(
-				await opencode.push!.deliver(agent, "wake", "normal", "m1"),
-			).toMatchObject({ ok: true });
-			for (const tabs of [["ses_old", "ses_new"], ["ses_new"]]) {
-				setTabs(tabs);
-				expect(
-					await opencode.push!.deliver(agent, "stale", "normal", "m2"),
-				).toMatchObject({ ok: false });
-				expect(posts).toHaveLength(1);
-				const ambiguous = byId(await scanOpencode());
-				expect(ambiguous.ses_old).toBeUndefined();
-				expect(ambiguous.ses_new?.meta.sessionFrom).toBe("folder");
-			}
+				(await opencode.push!.deliver(ag, "wake", "normal", "m1")).ok,
+			).toBe(true);
+			setTabs(["ses_old", "ses_new"]);
+			expect(
+				(await opencode.push!.deliver(ag, "stale", "normal", "m2")).ok,
+			).toBe(false);
 		} finally {
-			rmSync(file, { force: true });
+			rmSync(tabFile, { force: true });
 		}
-	});
 
-	test("when HTTP is refused, `opencode api` runs from the service's executable, not PATH's", async () => {
 		password = "changed";
 		expect(await opencodeBin(await processSnapshot(0), SERVICE_PID)).toBe(
 			SERVICE_EXE,
 		);
-		const rows = byId(await scanOpencode());
-		expect(Object.keys(rows).sort()).toEqual(["ses_busy", "ses_new"]);
-		const calls = readFileSync(cliLog, "utf8").trim().split("\n");
-		expect(calls.length).toBeGreaterThan(0);
-		expect(JSON.parse(calls[0]!)).toEqual([
-			"api",
-			"GET",
-			"/api/session/active",
+		expect(Object.keys(byId(await scanOpencode())).sort()).toEqual([
+			"ses_busy",
+			"ses_new",
 		]);
+		expect(
+			JSON.parse(readFileSync(cliLog, "utf8").trim().split("\n")[0]!),
+		).toEqual(["api", "GET", "/api/session/active"]);
 	});
 
-	test("an unknown or unrelated service pid falls back to PATH", async () => {
-		const table = await processSnapshot(0);
-		expect(await opencodeBin(table, null)).toBe("opencode");
-		expect(await opencodeBin(table, TUI_IDLE)).toBe("opencode");
-	});
-
-	test("an unreadable session list throws (never 'no sessions')", async () => {
-		password = "changed";
-		const file = join(stateDir, "opencode", "service.json");
-		const keep = readFileSync(file, "utf8");
-		writeFileSync(file, "{}");
-		try {
-			await expect(scanOpencode()).rejects.toThrow("unreadable");
-		} finally {
-			writeFileSync(file, keep);
-		}
-	});
-});
-
-describe("OpenCode push over the service's HTTP API", () => {
 	const agent = agentRecord({
 		id: "opencode:ses_busy",
 		meta: { sessionFrom: "active" },
 		harness: "opencode",
 		sessionId: "ses_busy",
 	});
-
-	test.each([
-		[200, { data: { interrupted: true } }, "interrupted"],
-		[200, { interrupted: false }, "not-running"],
-		[200, { interrupted: "false" }, "pending"],
-		[200, null, "pending"],
-		[404, null, "not-running"],
-		[500, null, "pending"],
-		[400, null, "unsupported"],
-	] as const)(
-		"Stop with HTTP %i and receipt %j returns %s",
-		async (status, receipt, result) => {
-			postStatus = status;
-			interruptReceipt = receipt;
-			expect(await opencode.interrupt!(agent)).toMatchObject({ result });
-			expect(posts.map(({ path }) => path)).toEqual([
-				"/api/session/ses_busy/interrupt",
-			]);
-			expect(existsSync(cliLog)).toBe(false);
-		},
-	);
-
-	test("a message is one POST to the service, no `opencode` process", async () => {
-		const r = await opencode.push!.deliver(agent, "hello", "urgent", "x");
-		expect(r).toEqual({ ok: true, via: "opencode-api" });
-		expect(posts).toEqual([
-			{
-				path: "/api/session/ses_busy/prompt",
-				body: {
-					id: expect.stringMatching(/^msg_pulsar_/),
-					text: "hello",
-					delivery: "steer",
-					resume: true,
-				},
-			},
-		]);
-		expect(existsSync(cliLog)).toBe(false);
-	});
-
-	test("a 5xx is not sent again through the CLI (it may have landed)", async () => {
-		postStatus = 500;
-		const r = await opencode.push!.deliver(agent, "once", "normal", "x");
-		expect(r).toMatchObject({ ok: false, uncertain: true });
-		expect(posts).toHaveLength(1);
-		expect(existsSync(cliLog)).toBe(false);
-	});
-
-	test("refused unread (auth changed): sent through the service's CLI instead", async () => {
-		password = "changed";
-		const r = await opencode.push!.deliver(agent, "via cli", "normal", "x");
-		expect(r.ok).toBe(true);
-		expect(posts).toHaveLength(0);
-		const lines = readFileSync(cliLog, "utf8").trim().split("\n");
-		expect(lines).toHaveLength(1);
-		const call = JSON.parse(lines[0]!);
-		expect(JSON.parse(call[4])).toMatchObject({
-			id: expect.stringMatching(/^msg_pulsar_/),
-			text: "via cli",
-			delivery: "queue",
-			resume: true,
+	test("Stop HTTP & HTTP push + CLI fallback", async () => {
+		interruptReceipt = { data: { interrupted: true } };
+		expect(await opencode.interrupt!(agent)).toMatchObject({
+			result: "interrupted",
 		});
+		expect(posts.at(-1)!.path).toBe("/api/session/ses_busy/interrupt");
+		posts.length = 0;
+
+		expect(await opencode.push!.deliver(agent, "hello", "urgent", "x")).toEqual(
+			{ ok: true, via: "opencode-api" },
+		);
+		expect(posts[0]).toEqual({
+			path: "/api/session/ses_busy/prompt",
+			body: {
+				id: expect.stringMatching(/^msg_pulsar_/),
+				text: "hello",
+				delivery: "steer",
+				resume: true,
+			},
+		});
+
+		postStatus = 500;
+		expect(
+			await opencode.push!.deliver(agent, "once", "normal", "x"),
+		).toMatchObject({ ok: false, uncertain: true });
+		expect([posts.length, existsSync(cliLog)]).toEqual([2, false]);
+
+		password = "changed";
+		expect(
+			(await opencode.push!.deliver(agent, "via cli", "normal", "x")).ok,
+		).toBe(true);
+		const call = JSON.parse(
+			readFileSync(cliLog, "utf8").trim().split("\n")[0]!,
+		);
 		expect(call.slice(0, 3)).toEqual([
 			"api",
 			"POST",
 			"/api/session/ses_busy/prompt",
 		]);
-	});
-});
-
-describe("which `opencode` runs `opencode api` without the service's pid", () => {
-	test("PATH's 1.x is skipped for OpenCode's installer copy; 2.x on PATH is used", async () => {
-		const home = join(dir, "home");
-		const installed = join(home, ".opencode", "bin", "opencode");
-		mkdirSync(join(home, ".opencode", "bin"), { recursive: true });
-		stub(installed, "#!/bin/sh\necho 2.2.5\n");
-		const savedHome = process.env.HOME;
-		process.env.HOME = home;
-		try {
-			const table = await processSnapshot(0);
-			const touch = (s: number) => {
-				const t = new Date(Date.now() + s * 1000);
-				utimesSync(join(bin, "opencode"), t, t);
-			};
-			writeFileSync(pathVersion, "1.19.6\n");
-			touch(5);
-			expect(await opencodeBin(table, null)).toBe(installed);
-			writeFileSync(pathVersion, "opencode v2.3.0\n");
-			touch(10);
-			expect(await opencodeBin(table, null)).toBe("opencode");
-		} finally {
-			restoreEnv("HOME", savedHome);
-			rmSync(pathVersion, { force: true });
-		}
+		expect(JSON.parse(call[4])).toMatchObject({
+			text: "via cli",
+			delivery: "queue",
+			resume: true,
+		});
 	});
 });

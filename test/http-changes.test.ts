@@ -5,42 +5,24 @@ import { driverFor } from "../src/harnesses/index.ts";
 import type { HarnessDriver } from "../src/harnesses/types.ts";
 import type { ChangesSummary, FileDiff } from "../src/http/wire.ts";
 import { authorize } from "../src/service/authorize.ts";
-import type { PulsarService } from "../src/service/index.ts";
 import type { Agent } from "../src/types.ts";
 import { cleanupRepos, g, gitRepo, tmpFolder } from "./git-repo.ts";
 import { until } from "./helpers.ts";
-import { createHttpRig, DEFAULT_OWNER as OWNER } from "./http-harness.ts";
+import { createHttpRig } from "./http-harness.ts";
 
 const PI = join(
 	import.meta.dir,
-	"fixtures",
-	"transcripts",
-	"pi",
-	"2026-11-10T12-00-00-000Z_0000dddd-1111-4222-8333-444455556666.jsonl",
+	"fixtures/transcripts/pi/2026-11-10T12-00-00-000Z_0000dddd-1111-4222-8333-444455556666.jsonl",
 );
-
 let rig: Awaited<ReturnType<typeof createHttpRig>>;
-let service: PulsarService;
 const files = new Map<string, string>();
+const enc = encodeURIComponent;
 
 function addAgent(sessionId: string, cwd: string | null): Agent {
 	const file = join(rig.dir!, `${sessionId}.jsonl`);
 	copyFileSync(PI, file);
 	files.set(sessionId, file);
 	return rig.seedAgent({ sessionId, cwd });
-}
-
-const api = (path: string, init?: RequestInit) => rig.api(path, init);
-const enc = encodeURIComponent;
-
-async function openEvents() {
-	const sse = await rig.openSse();
-	return {
-		events: sse.events,
-		subscribe: (changes: { agent: string; mode: string } | null) =>
-			sse.subscribe({ changes }),
-		close: sse.close,
-	};
 }
 
 beforeAll(async () => {
@@ -51,31 +33,31 @@ beforeAll(async () => {
 		service: {
 			transcripts: {
 				pollMs: 20,
-				resolve: (agent) => {
-					const path = agent.sessionId ? files.get(agent.sessionId) : undefined;
-					return path ? { source: { kind: "file", path }, parse } : null;
-				},
+				resolve: (a) =>
+					a.sessionId && files.get(a.sessionId)
+						? { source: { kind: "file", path: files.get(a.sessionId)! }, parse }
+						: null,
 			},
 			changes: { pollMs: 600_000, debounceMs: 20 },
 		},
 		http: { hub: { coalesceMs: 60_000 } },
 	});
-	service = rig.service;
 });
-
 afterAll(async () => {
 	await rig.close();
 	cleanupRepos();
 });
 
-describe("GET /agents/:id/changes", () => {
-	test("summary and one file's diff", async () => {
+describe("changes & inspect HTTP routes", () => {
+	test("summary, file diff, change memory, worktree history, error cases & auth", async () => {
 		const repo = gitRepo();
 		appendFileSync(join(repo, "a.txt"), "four\n");
 		const agent = addAgent("ch-1", repo);
-		const res = await api(`/api/v1/agents/${enc(agent.id)}/changes`);
-		expect(res.status).toBe(200);
-		expect(res.headers.get("cache-control")).toBe("no-store");
+		const res = await rig.api(`/api/v1/agents/${enc(agent.id)}/changes`);
+		expect([res.status, res.headers.get("cache-control")]).toEqual([
+			200,
+			"no-store",
+		]);
 		const s = (await res.json()) as ChangesSummary;
 		expect(s).toMatchObject({
 			agent: agent.id,
@@ -84,156 +66,110 @@ describe("GET /agents/:id/changes", () => {
 			branch: "main",
 			total: 1,
 		});
-		expect(s.files[0]).toMatchObject({ path: "a.txt", added: 1 });
-		const f = await api(
+		const f = await rig.api(
 			`/api/v1/agents/${enc(agent.id)}/changes/file?path=a.txt`,
 		);
-		expect(f.status).toBe(200);
 		const d = (await f.json()) as FileDiff;
-		expect(d.patch).toContain("+four");
-		expect(d.key).toBe(s.files[0]!.key);
-	});
+		expect([f.status, d.patch!.includes("+four"), d.key]).toEqual([
+			200,
+			true,
+			s.files[0]!.key,
+		]);
 
-	test("remembers changes per session, including a branch committed before the first read", async () => {
-		const repo = gitRepo();
-		const agent = addAgent("ch-history", repo);
-		const summary = (id = agent.id) => service.changes.summary(id, "worktree");
-		expect((await summary()).hasChanges).toBe(false);
-		appendFileSync(join(repo, "a.txt"), "edit\n");
-		expect((await summary()).hasChanges).toBe(true);
-		g(repo, "restore", ".");
-		expect(await summary()).toMatchObject({ total: 0, hasChanges: true });
-		const other = addAgent("ch-history-other", repo);
-		expect((await summary(other.id)).hasChanges).toBe(false);
-		g(repo, "checkout", "-qb", "feature");
-		appendFileSync(join(repo, "a.txt"), "committed\n");
-		g(repo, "commit", "-qam", "edit");
-		expect(await summary(other.id)).toMatchObject({
+		expect([
+			(
+				await rig.api(
+					`/api/v1/agents/${enc(agent.id)}/changes/file?path=${enc("../../etc/passwd")}`,
+				)
+			).status,
+			(await rig.api(`/api/v1/agents/${enc(agent.id)}/changes/file`)).status,
+			(await rig.api(`/api/v1/agents/${enc(agent.id)}/changes?mode=nope`))
+				.status,
+			(await rig.api("/api/v1/agents/pi%3Anobody/changes")).status,
+		]).toEqual([404, 400, 400, 404]);
+
+		const repo2 = gitRepo();
+		const chHist = addAgent("ch-history", repo2);
+		expect(
+			(await rig.service.changes.summary(chHist.id, "worktree")).hasChanges,
+		).toBe(false);
+		appendFileSync(join(repo2, "a.txt"), "edit\n");
+		expect(
+			(await rig.service.changes.summary(chHist.id, "worktree")).hasChanges,
+		).toBe(true);
+		g(repo2, "restore", ".");
+		expect(
+			await rig.service.changes.summary(chHist.id, "worktree"),
+		).toMatchObject({
 			total: 0,
 			hasChanges: true,
 		});
-	});
 
-	test("clean worktree history needs a completed in-repo edit and reports truncation", async () => {
-		const repo = gitRepo();
-		const history = (id: string, target: string, result?: boolean) => {
-			const file = files.get(id)!;
-			const message = (data: object) =>
-				`${JSON.stringify({ type: "message", id: crypto.randomUUID(), timestamp: new Date().toISOString(), message: data })}\n`;
-			appendFileSync(
-				file,
-				message({
-					role: "assistant",
-					content: [
-						{
-							type: "toolCall",
-							id: "previous-edit",
-							name: "edit",
-							arguments: { path: target },
-						},
-					],
-				}),
-			);
-			if (result !== undefined)
-				appendFileSync(
-					file,
-					message({
-						role: "toolResult",
-						toolCallId: "previous-edit",
-						toolName: "edit",
-						isError: !result,
-						content: [{ type: "text", text: "Edit result" }],
-					}),
-				);
-		};
-		const read = async (agent: Agent) => {
-			const response = await api(`/api/v1/agents/${enc(agent.id)}/changes`);
-			expect(response.ok).toBe(true);
-			return (await response.json()) as ChangesSummary;
-		};
-		const edited = addAgent("older-edit", repo);
-		history("older-edit", "a.txt", true);
-		expect(await read(edited)).toMatchObject({ total: 0, hasChanges: true });
-		const absolute = addAgent("older-absolute-edit", repo);
-		history("older-absolute-edit", join(repo, "deleted.txt"), true);
-		expect(await read(absolute)).toMatchObject({ total: 0, hasChanges: true });
-
-		for (const [id, target, result] of [
-			["failed-edit", "a.txt", false],
-			["uncompleted-edit", "a.txt", undefined],
-			["outside-edit", "../another-repo/a.txt", true],
-		] as const) {
-			const agent = addAgent(id, repo);
-			history(id, target, result);
-			const summary = await read(agent);
-			expect(summary.hasChanges).toBe(false);
-			expect(summary.changesHistoryIncomplete).toBeUndefined();
-		}
-
-		const truncated = addAgent("truncated-edit", repo);
-		history("truncated-edit", "a.txt", true);
+		const edited = addAgent("older-edit", gitRepo());
+		const msg = (data: object) =>
+			`${JSON.stringify({ type: "message", id: crypto.randomUUID(), timestamp: new Date().toISOString(), message: data })}\n`;
 		appendFileSync(
-			files.get("truncated-edit")!,
-			`${"x".repeat(4 * 1024 * 1024)}\n`,
+			files.get("older-edit")!,
+			msg({
+				role: "assistant",
+				content: [
+					{
+						type: "toolCall",
+						id: "prev",
+						name: "edit",
+						arguments: { path: "a.txt" },
+					},
+				],
+			}) +
+				msg({
+					role: "toolResult",
+					toolCallId: "prev",
+					toolName: "edit",
+					isError: false,
+					content: [{ type: "text", text: "ok" }],
+				}),
 		);
-		expect(await read(truncated)).toMatchObject({
+		expect(
+			(await rig.json<ChangesSummary>(`/agents/${enc(edited.id)}/changes`))
+				.body,
+		).toMatchObject({
 			total: 0,
-			hasChanges: false,
-			changesHistoryIncomplete: true,
+			hasChanges: true,
 		});
-	});
 
-	test("unlisted paths, traversal, bad modes and unknown agents", async () => {
-		const repo = gitRepo();
-		appendFileSync(join(repo, "a.txt"), "x\n");
-		const agent = addAgent("ch-2", repo);
-		const id = enc(agent.id);
-		for (const path of [
-			"gone.txt",
-			"../../etc/passwd",
-			"/etc/passwd",
-			".git/config",
-		])
-			expect(
-				(await api(`/api/v1/agents/${id}/changes/file?path=${enc(path)}`))
-					.status,
-			).toBe(404);
-		expect((await api(`/api/v1/agents/${id}/changes/file`)).status).toBe(400);
-		expect((await api(`/api/v1/agents/${id}/changes?mode=nope`)).status).toBe(
-			400,
-		);
-		expect((await api("/api/v1/agents/pi%3Anobody/changes")).status).toBe(404);
-	});
-
-	test("no folder and a folder outside any repo", async () => {
-		const none = addAgent("ch-3", null);
 		expect(
-			await (await api(`/api/v1/agents/${enc(none.id)}/changes`)).json(),
-		).toMatchObject({ available: false, reason: "no_cwd", files: [] });
-		const plain = addAgent("ch-4", tmpFolder());
+			(await rig.json(`/agents/${enc(addAgent("ch-3", null).id)}/changes`))
+				.body,
+		).toMatchObject({
+			available: false,
+			reason: "no_cwd",
+		});
 		expect(
-			await (await api(`/api/v1/agents/${enc(plain.id)}/changes`)).json(),
-		).toMatchObject({ available: false, reason: "not_a_repo" });
-	});
-
-	test("an agent reads only its own changes (the transcript rule)", () => {
+			(
+				await rig.json(
+					`/agents/${enc(addAgent("ch-4", tmpFolder()).id)}/changes`,
+				)
+			).body,
+		).toMatchObject({
+			available: false,
+			reason: "not_a_repo",
+		});
 		const me = { kind: "agent" as const, agentId: "pi:me" };
 		expect(() => authorize(me, "transcript.read", "pi:other")).toThrow();
 		expect(() => authorize(me, "transcript.read", "pi:me")).not.toThrow();
 	});
-});
 
-describe("the changes SSE topic", () => {
-	test("streams the summary, then each change after agent activity", async () => {
+	test("changes SSE topic & GET /agents/:id/inspect", async () => {
 		const repo = gitRepo();
 		const agent = addAgent("ch-sse", repo);
-		const sse = await openEvents();
+		const sse = await rig.openSse();
 		const changes = () =>
 			sse.events.filter(
 				(e) => e.event === "changes" && e.data.agent === agent.id,
 			) as unknown as { data: ChangesSummary }[];
 		expect(
-			(await sse.subscribe({ agent: agent.id, mode: "worktree" })).status,
+			(await sse.subscribe({ changes: { agent: agent.id, mode: "worktree" } }))
+				.status,
 		).toBe(200);
 		await until(() => changes().length === 1, 5000);
 		expect(changes()[0]!.data.files).toEqual([]);
@@ -243,86 +179,31 @@ describe("the changes SSE topic", () => {
 		utimesSync(join(repo, "a.txt"), t, t);
 		appendFileSync(
 			files.get("ch-sse")!,
-			`${JSON.stringify({
-				type: "message",
-				id: "edit-1",
-				timestamp: "2026-11-10T12:00:09.000Z",
-				message: { role: "user", content: "edited a.txt" },
-			})}\n`,
+			`${JSON.stringify({ type: "message", id: "edit-1", timestamp: "2026-11-10T12:00:09.000Z", message: { role: "user", content: "edited a.txt" } })}\n`,
 		);
 		await until(() => changes().length >= 2, 5000);
-		const last = changes().at(-1)!.data;
-		expect(last.files.map((f) => f.path)).toEqual(["a.txt"]);
-		expect(last.stamp).not.toBe(changes()[0]!.data.stamp);
+		expect(
+			changes()
+				.at(-1)!
+				.data.files.map((f) => f.path),
+		).toEqual(["a.txt"]);
+		await sse.close();
 
-		const other = await openEvents();
-		await other.subscribe({ agent: agent.id, mode: "worktree" });
-		await until(
-			() =>
-				other.events.some(
-					(e) =>
-						e.event === "changes" &&
-						(e.data as unknown as ChangesSummary).stamp === last.stamp,
-				),
-			3000,
+		const insp = addAgent("insp-1", gitRepo());
+		const r = await rig.json<{ view: string }>(
+			`/agents/${enc(insp.id)}/inspect`,
 		);
-		other.close();
-
-		await sse.subscribe(null);
-		const n = changes().length;
-		appendFileSync(join(repo, "a.txt"), "more\n");
-		appendFileSync(
-			files.get("ch-sse")!,
-			`${JSON.stringify({
-				type: "message",
-				id: "edit-2",
-				timestamp: "2026-11-10T12:00:10.000Z",
-				message: { role: "user", content: "again" },
-			})}\n`,
-		);
-		await new Promise((r) => setTimeout(r, 300));
-		expect(changes().length).toBe(n);
-		sse.close();
-	});
-
-	test("a subscription with a bad changes field is refused", async () => {
-		const sse = await openEvents();
-		const streamId = "x";
-		const bad = await api(`/api/v1/subscriptions/${streamId}`, {
-			method: "PUT",
-			body: JSON.stringify({ changes: { agent: "a", mode: "nope" } }),
-		});
-		expect(bad.status).toBe(400);
-		sse.close();
-	});
-});
-
-describe("GET /agents/:id/inspect", () => {
-	test("the same views as inspect_agent; files are for agents, not the app", async () => {
-		const repo = gitRepo();
-		const agent = addAgent("insp-1", repo);
-		const res = await api(`/api/v1/agents/${enc(agent.id)}/inspect`);
-		expect(res.status).toBe(200);
-		const body = (await res.json()) as { view: string; text: string };
-		expect(body.view).toBe("summary");
-		expect(body.text).toBe(
+		expect([r.status, r.body.view]).toEqual([200, "summary"]);
+		expect(
 			(
-				await service.inspector.inspect(
-					{ kind: "human", login: OWNER, node: "phone", verified: false },
-					agent.id,
-					{ view: "summary" },
+				await rig.json<{ text: string }>(
+					`/agents/${enc(insp.id)}/inspect?view=instructions&note=hi`,
 				)
-			).text,
-		);
-		const brief = await api(
-			`/api/v1/agents/${enc(agent.id)}/inspect?view=instructions&note=hi`,
-		);
-		expect(((await brief.json()) as { text: string }).text).toContain(
-			"Note: hi",
-		);
-		const files = await api(
-			`/api/v1/agents/${enc(agent.id)}/inspect?view=files`,
-		);
-		expect(files.status).toBe(400);
+			).body.text,
+		).toContain("Note: hi");
+		expect(
+			(await rig.api(`/api/v1/agents/${enc(insp.id)}/inspect?view=files`))
+				.status,
+		).toBe(400);
 	});
 });

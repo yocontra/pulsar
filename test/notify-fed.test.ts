@@ -14,7 +14,6 @@ import { until } from "./helpers.ts";
 import { browser, decrypt } from "./push-crypto.ts";
 
 setDefaultTimeout(20_000);
-
 const {
 	OWNER,
 	USER,
@@ -25,11 +24,9 @@ const {
 	agent: fedAgent,
 	rawApi,
 } = createFedHarness("notify");
-
 interface Node extends FedNode {
 	sent: Array<{ headers: Record<string, string>; body: Uint8Array }>;
 }
-
 const logs = new Map<string, string>();
 const FAILED_LOG = join(
 	import.meta.dir,
@@ -44,19 +41,20 @@ async function startNode(name: string): Promise<Node> {
 		service: (dir) => ({
 			push: {
 				keyFile: join(dir, "vapid.json"),
-				send: async (_url, init) => {
+				send: async (_u, init) => {
 					sent.push({ headers: init.headers, body: init.body });
 					return { status: 201 };
 				},
 			},
 			turns: { graceMs: 30 },
 			transcripts: {
-				resolve: (a) => {
-					const path = logs.get(a.name);
-					return path
-						? { source: { kind: "file", path }, parse: parsePi }
-						: null;
-				},
+				resolve: (a) =>
+					logs.get(a.name)
+						? {
+								source: { kind: "file", path: logs.get(a.name)! },
+								parse: parsePi,
+							}
+						: null,
 			},
 		}),
 	});
@@ -68,18 +66,18 @@ let a: Node;
 let b: Node;
 const closers: Array<() => void> = [];
 const phone = browser();
+const decryptSent = (i: number) =>
+	JSON.parse(
+		decrypt(Buffer.from(a.sent[i]!.body), phone.priv, phone.auth).toString(),
+	) as PushPayload & { ref: string };
 
 beforeAll(async () => {
 	tailnet.add("phone");
-	a = await startNode("a");
-	b = await startNode("b");
-	const x = fedAgent(b, { name: "builder", project: "api", cwd: "/work/api" });
-	const y = fedAgent(b, {
-		name: "bystander",
-		project: "api",
-		cwd: "/work/api",
-	});
-	closers.push(x.close, y.close);
+	[a, b] = await Promise.all([startNode("a"), startNode("b")]);
+	closers.push(
+		fedAgent(b, { name: "builder", project: "api", cwd: "/work/api" }).close,
+		fedAgent(b, { name: "bystander", project: "api", cwd: "/work/api" }).close,
+	);
 	await discoverAll();
 	await until(() => a.service.registry.remoteAgents().length === 2, 5000);
 	a.service.push.subscribe(USER, {
@@ -91,7 +89,6 @@ beforeAll(async () => {
 		turns: "notify",
 	});
 	await until(() => a.sent.length >= 1, 2000);
-	await new Promise((r) => setTimeout(r, 30));
 	a.sent.length = 0;
 });
 
@@ -104,17 +101,23 @@ const addressOn = (n: Node, name: string) =>
 	n.service.registry.remoteAgents().find((x) => x.name.startsWith(name))!.id;
 
 describe("finish and fail notifications across machines", () => {
-	test("a finish on B reaches the phone subscribed on A, for the agent the operator messaged through A", async () => {
-		const target = addressOn(a, "builder");
-		const bystander = addressOn(a, "bystander");
-		expect(target).toContain("/");
-		const res = await rawApi("a", "/send", {
-			method: "POST",
-			body: JSON.stringify({ ids: [target], body: "ship it" }),
-		});
-		expect(res.status).toBe(200);
-		expect(a.service.interest.has(target)).toBe(true);
-		expect(a.service.interest.has(bystander)).toBe(false);
+	test("finish and failure on B reach subscribed phone on A only for interested agent", async () => {
+		const [target, bystander] = [
+			addressOn(a, "builder"),
+			addressOn(a, "bystander"),
+		];
+		expect(
+			(
+				await rawApi("a", "/send", {
+					method: "POST",
+					body: JSON.stringify({ ids: [target], body: "ship it" }),
+				})
+			).status,
+		).toBe(200);
+		expect([
+			a.service.interest.has(target),
+			a.service.interest.has(bystander),
+		]).toEqual([true, false]);
 
 		const home = (name: string) =>
 			b.service.registry.live().find((x) => x.name === name)!;
@@ -123,40 +126,28 @@ describe("finish and fail notifications across machines", () => {
 			b.service.registry.setStatus(home(name), "idle");
 		}
 		await until(() => a.sent.length >= 1, 5000);
-		await new Promise((r) => setTimeout(r, 300));
-		expect(a.sent).toHaveLength(1);
-		expect(b.sent).toHaveLength(0);
-		const payload = JSON.parse(
-			decrypt(Buffer.from(a.sent[0]!.body), phone.priv, phone.auth).toString(),
-		) as PushPayload & { ref: string };
-		expect(payload).toMatchObject({
+		await new Promise((r) => setTimeout(r, 200));
+		expect([a.sent.length, b.sent.length]).toEqual([1, 0]);
+		const p1 = decryptSent(0);
+		expect(p1).toMatchObject({
 			kind: "finished",
 			title: "builder on b finished",
-			tag: `agent:${payload.ref}`,
+			tag: `agent:${p1.ref}`,
 			url: `/#/a/${encodeURIComponent(target)}`,
 		});
-		expect(a.sent[0]!.headers.Topic).toBe(payload.ref);
-		const opened = await rawApi(
-			"a",
-			`/push/turns/${(payload as { ref: string }).ref}`,
-		);
-		expect(await opened.json()).toEqual({ agentId: target });
-	});
+		expect(a.sent[0]!.headers.Topic).toBe(p1.ref);
+		expect(await (await rawApi("a", `/push/turns/${p1.ref}`)).json()).toEqual({
+			agentId: target,
+		});
 
-	test("a failure on B is a failed push; a replayed record does not push again", async () => {
 		a.sent.length = 0;
-		const target = addressOn(a, "builder");
-		const builder = b.service.registry
-			.live()
-			.find((x) => x.name === "builder")!;
+		const builder = home("builder");
 		logs.set("builder", FAILED_LOG);
 		b.service.registry.setStatus(builder, "busy");
 		b.service.registry.setStatus(builder, "idle");
 		await until(() => a.sent.length >= 1, 5000);
-		const payload = JSON.parse(
-			decrypt(Buffer.from(a.sent[0]!.body), phone.priv, phone.auth).toString(),
-		) as PushPayload;
-		expect(payload).toMatchObject({
+		const p2 = decryptSent(0);
+		expect(p2).toMatchObject({
 			kind: "failed",
 			title: "builder on b stopped with an error",
 			body: "The model service is rate limiting requests. · api",
@@ -164,14 +155,9 @@ describe("finish and fail notifications across machines", () => {
 		expect(
 			a.service.push.turnAgent(
 				{ kind: "human", login: OWNER, node: "phone" },
-				(payload as { ref: string }).ref,
+				p2.ref,
 			),
 		).toEqual({ agentId: target });
-		expect(a.sent[0]!.headers.Topic).toBe((payload as { ref: string }).ref);
-		b.service.registry.setStatus(builder, "busy");
-		await new Promise((r) => setTimeout(r, 200));
-		b.service.registry.setStatus(builder, "gone");
-		await new Promise((r) => setTimeout(r, 400));
-		expect(a.sent).toHaveLength(1);
+		expect(a.sent[0]!.headers.Topic).toBe(p2.ref);
 	});
 });

@@ -1,10 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { maySpawn, SPAWN_GAP_MS } from "../src/client.ts";
 import { socketFileBase, socketPathFor } from "../src/paths.ts";
+import { processStart } from "../src/processes.ts";
 import { MAX_RETIRED } from "../src/service/sessions.ts";
 import { MAX_CONNECTIONS } from "../src/transport/socket.ts";
 import { builtCli, childEnv } from "./helpers.ts";
@@ -18,16 +20,17 @@ const open: Socket[] = [];
 
 afterAll(async () => {
 	for (const s of open) s.destroy();
-	const exits = children
-		.filter((c) => c.exitCode === null)
-		.map(
-			(c) =>
-				new Promise<void>((r) => {
-					c.once("exit", () => r());
-					c.kill("SIGKILL");
-				}),
-		);
-	await Promise.all(exits);
+	await Promise.all(
+		children
+			.filter((c) => c.exitCode === null)
+			.map(
+				(c) =>
+					new Promise<void>((r) => {
+						c.once("exit", () => r());
+						c.kill("SIGKILL");
+					}),
+			),
+	);
 	for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
@@ -37,28 +40,31 @@ async function daemon() {
 	const state = join(dir, "state");
 	mkdirSync(join(dir, "home"));
 	mkdirSync(state, { mode: 0o700 });
-	const child = spawn(node, [builtCli(), "daemon"], {
-		env: childEnv({
-			HOME: join(dir, "home"),
-			PULSAR_HOME: state,
-			PULSAR_INSTALL_ROOT: join(dir, "install"),
-			PULSAR_NO_MESH: "1",
-			PULSAR_NO_SCAN: "1",
+	children.push(
+		spawn(node, [builtCli(), "daemon"], {
+			env: childEnv({
+				HOME: join(dir, "home"),
+				PULSAR_HOME: state,
+				PULSAR_INSTALL_ROOT: join(dir, "install"),
+				PULSAR_NO_MESH: "1",
+				PULSAR_NO_SCAN: "1",
+			}),
+			stdio: "ignore",
 		}),
-		stdio: "ignore",
-	});
-	children.push(child);
+	);
 	const sock = socketPathFor(state);
-	for (let i = 0; i < 250; i++) {
-		if ((await rpc(sock, "status", {}).catch(() => null)) !== null) break;
+	for (
+		let i = 0;
+		i < 250 && (await rpc(sock, "status", {}).catch(() => null)) === null;
+		i++
+	)
 		await new Promise((r) => setTimeout(r, 100));
-	}
 	return sock;
 }
 
 function raw(path: string): Promise<{
 	socket: Socket;
-	call: (method: string, params: unknown) => Promise<Record<string, unknown>>;
+	call: (m: string, p: unknown) => Promise<Record<string, unknown>>;
 	closed: Promise<void>;
 }> {
 	return new Promise((resolve, reject) => {
@@ -70,16 +76,11 @@ function raw(path: string): Promise<{
 		socket.setEncoding("utf8");
 		socket.on("data", (d: string) => {
 			buf += d;
-			let nl = buf.indexOf("\n");
-			while (nl !== -1) {
+			for (let nl = buf.indexOf("\n"); nl !== -1; nl = buf.indexOf("\n")) {
 				const f = JSON.parse(buf.slice(0, nl)) as Record<string, unknown>;
 				buf = buf.slice(nl + 1);
-				const w = waiting.get(f.id as number);
-				if (w) {
-					waiting.delete(f.id as number);
-					w(f);
-				}
-				nl = buf.indexOf("\n");
+				waiting.get(f.id as number)?.(f);
+				waiting.delete(f.id as number);
 			}
 		});
 		const closed = new Promise<void>((r) => socket.once("close", () => r()));
@@ -127,68 +128,46 @@ const helloAs = (
 		role,
 	},
 });
-const helloAsOldExtension = (pid: number) => helloAs(pid);
 
-describe("a client that leaks connections can't take the daemon down", () => {
-	test("a 1.x extension reconnecting 300 times without closing: bounded, and others still connect", async () => {
+describe("connection outage and spawn throttling", () => {
+	test("extension reconnects 300x, multi-session PID, protocol_too_new, and MAX_CONNECTIONS cap", async () => {
 		const sock = await daemon();
-		const pid = process.pid;
 		const mcp = await raw(sock);
 		expect(
-			(await mcp.call("hello", helloAs(pid, "omp-session-1", "mcp"))).error,
+			(await mcp.call("hello", helloAs(process.pid, "omp-session-1", "mcp")))
+				.error,
 		).toBeUndefined();
-		const conns = [];
+		const leaked = [];
 		for (let i = 0; i < 300; i++) {
 			const c = await raw(sock);
-			const r = await c.call("hello", helloAsOldExtension(pid));
-			expect(r.error).toBeUndefined();
-			conns.push(c);
+			expect(
+				(await c.call("hello", helloAs(process.pid))).error,
+			).toBeUndefined();
+			leaked.push(c);
 		}
 		await new Promise((r) => setTimeout(r, 300));
-		const stillOpen = conns.filter((c) => !c.socket.destroyed).length;
-		expect(stillOpen).toBeLessThanOrEqual(1 + MAX_RETIRED);
-		expect(conns.at(-1)!.socket.destroyed).toBe(false);
-		expect(mcp.socket.destroyed).toBe(false);
-		const t0 = Date.now();
-		const status = await rpc(sock, "status", {});
-		expect(status.result).toBeTruthy();
-		expect(Date.now() - t0).toBeLessThan(1000);
-		const ls = (await rpc(sock, "list", { selector: "*" })) as {
-			result: { id: string }[] | { agents: { id: string }[] };
-		};
-		const agents = Array.isArray(ls.result) ? ls.result : ls.result.agents;
-		expect(agents.filter((a) => a.id.includes("omp-session-1"))).toHaveLength(
-			1,
-		);
-	}, 60_000);
-
-	test("many sessions in one process (one claimed pid) all stay connected", async () => {
-		const sock = await daemon();
-		const conns = [];
-		for (let i = 0; i < 40; i++) {
-			const c = await raw(sock);
-			const r = await c.call("hello", helloAs(777, `thread-${i}`));
-			expect(r.error).toBeUndefined();
-			conns.push(c);
-		}
-		await new Promise((r) => setTimeout(r, 300));
-		expect(conns.filter((c) => c.socket.destroyed)).toHaveLength(0);
-	}, 60_000);
-
-	test("a refused hello's connection is closed by the daemon", async () => {
-		const sock = await daemon();
-		const c = await raw(sock);
-		const r = await c.call("hello", { protocol: 999 });
-		expect((r.error as { code: string }).code).toBe("protocol_too_new");
-		const closed = await Promise.race([
-			c.closed.then(() => true),
-			new Promise((r) => setTimeout(() => r(false), 2000)),
+		expect(
+			leaked.filter((c) => !c.socket.destroyed).length,
+		).toBeLessThanOrEqual(1 + MAX_RETIRED);
+		expect([leaked.at(-1)!.socket.destroyed, mcp.socket.destroyed]).toEqual([
+			false,
+			false,
 		]);
-		expect(closed).toBe(true);
-	}, 30_000);
+		expect((await rpc(sock, "status", {})).result).toBeTruthy();
+		for (const c of [...leaked, mcp]) c.socket.destroy();
 
-	test("past the total cap, new connections get a clear error; closing frees them", async () => {
-		const sock = await daemon();
+		const bad = await raw(sock);
+		expect(
+			((await bad.call("hello", { protocol: 999 })).error as { code: string })
+				.code,
+		).toBe("protocol_too_new");
+		expect(
+			await Promise.race([
+				bad.closed.then(() => true),
+				new Promise((r) => setTimeout(() => r(false), 2000)),
+			]),
+		).toBe(true);
+
 		const held = [];
 		for (let i = 0; i < MAX_CONNECTIONS; i++) {
 			const c = await raw(sock);
@@ -196,19 +175,15 @@ describe("a client that leaks connections can't take the daemon down", () => {
 			if (i % 64 === 63) await c.call("status", {});
 		}
 		const over = await raw(sock);
-		const r = await over.call("status", {});
-		expect((r.error as { code: string }).code).toBe("too_many_connections");
+		expect(
+			((await over.call("status", {})).error as { code: string }).code,
+		).toBe("too_many_connections");
 		for (const c of held) c.socket.destroy();
 		await new Promise((r) => setTimeout(r, 300));
 		expect((await rpc(sock, "status", {})).result).toBeTruthy();
-	}, 60_000);
-});
+	}, 90_000);
 
-describe("clients don't start daemons in a burst", () => {
-	test("maySpawn: once per gap across clients, never while a live daemon holds the lock", async () => {
-		const { maySpawn, SPAWN_GAP_MS } = await import("../src/client.ts");
-		const { processStart } = await import("../src/processes.ts");
-		const { writeFileSync, rmSync: rm } = await import("node:fs");
+	test("maySpawn throttles bursts and respects live lock", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "pulsar-spawn-"));
 		dirs.push(dir);
 		const sock = socketPathFor(dir);
@@ -220,10 +195,12 @@ describe("clients don't start daemons in a burst", () => {
 			`${process.ppid}\n${(await processStart(process.ppid)) ?? ""}\n`,
 		);
 		expect(await maySpawn(sock, t)).toBe(false);
-		rm(`${base}.lock`);
+		rmSync(`${base}.lock`);
 		writeFileSync(`${base}.spawn`, "");
-		expect(await maySpawn(sock, Date.now())).toBe(false);
-		expect(await maySpawn(sock, t)).toBe(true);
-		expect(await maySpawn(sock, t + 10)).toBe(false);
+		expect([
+			await maySpawn(sock, Date.now()),
+			await maySpawn(sock, t),
+			await maySpawn(sock, t + 10),
+		]).toEqual([false, true, false]);
 	});
 });

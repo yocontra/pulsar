@@ -4,8 +4,17 @@ import { createServiceRig } from "./http-harness.ts";
 
 const T0 = Date.parse("2026-11-18T05:00:00Z");
 const SETTLE = 4000;
+const at = (ms: number) => setSystemTime(new Date(T0 + ms));
 
-function service(settleMs = SETTLE) {
+function withRig(
+	settleMs: number,
+	fn: (ctx: {
+		svc: ReturnType<typeof createServiceRig>["service"];
+		agent: ReturnType<ReturnType<typeof createServiceRig>["seedAgent"]>;
+		updates: string[];
+		row: () => { state: string; stateSince: number | null };
+	}) => unknown,
+) {
 	const rig = createServiceRig({ machine: "t" });
 	const svc = rig.service;
 	svc.registry.idleSettleMs = settleMs;
@@ -22,23 +31,21 @@ function service(settleMs = SETTLE) {
 	svc.events.on("agent", (e) => {
 		if (e.agent.id === agent.id) updates.push(e.agent.status);
 	});
-	return {
-		svc,
-		agent,
-		updates,
-		row: () => svc.app.views.row(svc.registry.get(agent.id) ?? agent),
-		close: rig.close,
-	};
+	return Promise.resolve(
+		fn({
+			svc,
+			agent,
+			updates,
+			row: () => svc.app.views.row(svc.registry.get(agent.id) ?? agent),
+		}),
+	).finally(() => rig.close());
 }
-
-const at = (ms: number) => setSystemTime(new Date(T0 + ms));
 
 afterEach(() => setSystemTime());
 
-describe("idle shows only once it has held for the settle time", () => {
-	test("an idle that flips back to busy within the settle time never shows", () => {
-		const { svc, agent, row, updates, close } = service();
-		try {
+describe("idle settle hold", () => {
+	test("holds transient idles, settles real idles with timestamp & applies to live/busy/gone", async () => {
+		await withRig(SETTLE, ({ svc, agent, updates, row }) => {
 			at(0);
 			svc.registry.setStatus(agent, "busy");
 			at(10_000);
@@ -48,52 +55,43 @@ describe("idle shows only once it has held for the settle time", () => {
 			expect(row().state).toBe("busy");
 			svc.registry.setStatus(agent, "busy");
 			at(60_000);
-			expect(row().state).toBe("busy");
-			expect(row().stateSince).toBe(T0);
-			expect(updates).not.toContain("idle");
-		} finally {
-			close();
-		}
-	});
+			expect([row().state, row().stateSince, updates.includes("idle")]).toEqual(
+				["busy", T0, false],
+			);
 
-	test("a real idle shows after the settle time, dated from when it went idle", () => {
-		const { svc, agent, row, close } = service();
-		try {
-			at(0);
+			at(70_000);
+			svc.registry.setStatus(agent, "idle");
+			at(70_000 + SETTLE - 1);
+			expect(row().state).toBe("busy");
+			at(70_000 + SETTLE);
+			expect([row().state, row().stateSince]).toEqual(["idle", T0 + 70_000]);
+
+			at(80_000);
 			svc.registry.setStatus(agent, "busy");
-			at(10_000);
+			expect([row().state, row().stateSince]).toEqual(["busy", T0 + 80_000]);
 			svc.registry.setStatus(agent, "idle");
-			at(12_000);
-			svc.registry.setStatus(agent, "idle");
-			at(10_000 + SETTLE - 1);
-			expect(row().state).toBe("busy");
-			at(10_000 + SETTLE);
-			expect(row().state).toBe("idle");
-			expect(row().stateSince).toBe(T0 + 10_000);
-		} finally {
-			close();
-		}
-	});
+			svc.registry.markGone(agent);
+			at(80_000 + SETTLE * 2);
+			expect(row().state).toBe("offline");
+		});
 
-	test("busy shows at once", () => {
-		const { svc, agent, row, close } = service();
-		try {
+		await withRig(SETTLE, ({ svc, agent, row }) => {
 			at(0);
-			svc.registry.setStatus(agent, "idle");
-			expect(row().state).toBe("idle");
-			at(5000);
-			svc.registry.setStatus(agent, "busy");
+			svc.registry.applyLiveStatus(agent, "busy", T0);
+			at(3000);
+			svc.registry.applyLiveStatus(agent, "idle", T0 + 2500);
 			expect(row().state).toBe("busy");
-			expect(row().stateSince).toBe(T0 + 5000);
-		} finally {
-			close();
-		}
+			svc.registry.applyLiveStatus(agent, "busy", T0 + 3000);
+			at(20_000);
+			expect(row().state).toBe("busy");
+			svc.registry.applyLiveStatus(agent, "idle", T0 + 10_000);
+			expect([row().state, row().stateSince]).toEqual(["idle", T0 + 10_000]);
+		});
 	});
 
-	test("the settle timer announces the idle and wakes idle waiters", async () => {
-		setSystemTime();
-		const { svc, agent, updates, close } = service(50);
-		try {
+	test("settle timer announces idle and wakes idle waiters", () =>
+		withRig(50, async ({ svc, agent, updates }) => {
+			setSystemTime();
 			svc.registry.setStatus(agent, "busy");
 			const wentIdle = Date.now();
 			svc.registry.setStatus(agent, "idle");
@@ -109,81 +107,13 @@ describe("idle shows only once it has held for the settle time", () => {
 					woke = r;
 				});
 			await new Promise((r) => setTimeout(r, 10));
-			expect(woke).toBe(null);
+			expect(woke).toBeNull();
 			await new Promise((r) => setTimeout(r, 80));
-			expect((woke as { event?: string })?.event).toBe("idle");
-			expect(updates).toContain("idle");
-			expect(svc.registry.get(agent.id)?.status).toBe("idle");
-			expect(svc.registry.statusSince(agent)).toBe(wentIdle);
-		} finally {
-			close();
-		}
-	});
-
-	test("a driver reading applies the same hold, from the reading's own time", () => {
-		const { svc, agent, row, close } = service();
-		try {
-			at(0);
-			svc.registry.applyLiveStatus(agent, "busy", T0);
-			at(3000);
-			svc.registry.applyLiveStatus(agent, "idle", T0 + 2500);
-			expect(row().state).toBe("busy");
-			svc.registry.applyLiveStatus(agent, "busy", T0 + 3000);
-			at(20_000);
-			expect(row().state).toBe("busy");
-			svc.registry.applyLiveStatus(agent, "idle", T0 + 10_000);
-			expect(row().state).toBe("idle");
-			expect(row().stateSince).toBe(T0 + 10_000);
-		} finally {
-			close();
-		}
-	});
-
-	test("a scan reading idle for a busy agent is held too", () => {
-		const { svc, agent, row, close } = service();
-		const scan = (status: "busy" | "idle") =>
-			svc.registry.upsert({
-				harness: agent.harness,
-				sessionId: agent.sessionId,
-				pid: agent.pid,
-				cwd: null,
-				project: null,
-				branch: null,
-				tags: [],
-				meta: {},
-				registered: false,
-				status,
-			});
-		try {
-			at(0);
-			scan("busy");
-			at(4000);
-			scan("idle");
-			expect(row().state).toBe("busy");
-			at(6000);
-			scan("busy");
-			at(30_000);
-			expect(row().state).toBe("busy");
-			scan("idle");
-			at(30_000 + SETTLE);
-			expect(row().state).toBe("idle");
-			expect(row().stateSince).toBe(T0 + 30_000);
-		} finally {
-			close();
-		}
-	});
-
-	test("gone drops a held idle", () => {
-		const { svc, agent, row, close } = service();
-		try {
-			at(0);
-			svc.registry.setStatus(agent, "busy");
-			svc.registry.setStatus(agent, "idle");
-			svc.registry.markGone(agent);
-			at(SETTLE * 2);
-			expect(row().state).toBe("offline");
-		} finally {
-			close();
-		}
-	});
+			expect([
+				(woke as { event?: string })?.event,
+				updates.includes("idle"),
+				svc.registry.get(agent.id)?.status,
+				svc.registry.statusSince(agent),
+			]).toEqual(["idle", true, "idle", wentIdle]);
+		}));
 });

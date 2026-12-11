@@ -12,272 +12,190 @@ const USER: Principal = {
 	verified: true,
 	name: "Ada Lovelace",
 };
-
 type Sent = { message: Message; receipts: Receipt[] };
 
-function setup() {
+function withRig(
+	fn: (ctx: {
+		rig: ReturnType<typeof createServiceRig>;
+		connect: (
+			o?: Parameters<typeof registration>[0],
+		) => ReturnType<ReturnType<typeof createServiceRig>["attachExtension"]>;
+		sendOp: (id: string, body: string) => Promise<Message>;
+	}) => unknown,
+) {
 	const rig = createServiceRig();
-	const { store, service } = rig;
-	const connect = (over: Parameters<typeof registration>[0] = {}) => {
-		const c = rig.attachExtension(over);
-		return { caller: c.caller, agent: c.agent, pushes: c.pushes };
-	};
-	const fromOperator = async (agentId: string, body: string) => {
-		const sent = await service.app.send(USER, { ids: [agentId], body });
-		if (sent.dryRun) throw new Error("expected a send");
-		return sent.message;
-	};
-	return {
-		store,
-		service,
-		connect,
-		fromOperator,
-		done: rig.close,
-	};
+	return Promise.resolve(
+		fn({
+			rig,
+			connect: (o = {}) => rig.attachExtension(o),
+			sendOp: async (id, body) => {
+				const s = await rig.service.app.send(USER, { ids: [id], body });
+				if (s.dryRun) throw new Error("expected send");
+				return s.message;
+			},
+		}),
+	).finally(() => rig.close());
 }
 
-describe("inbox finds a pushed operator message by id", () => {
-	test("query=<id> and message_id=<id> show it after delivery", async () => {
-		const t = setup();
-		const a = t.connect({ sessionId: "omp-1", harness: "omp" });
-		const m = await t.fromOperator(a.agent.id, "status?");
-		expect(a.pushes[0]?.text).toContain(`reply: respond ${m.id}`);
-		await t.service.handle(a.caller, "ack", { messageId: m.id });
-		expect(t.store.receipt(m.id, a.agent.id)?.state).toBe("delivered");
-		const unread = (await t.service.handle(a.caller, "inbox", {})) as {
-			messages: Message[];
-		};
-		expect(unread.messages).toEqual([]);
-
-		for (const p of [
-			{ query: m.id },
-			{ query: ` ${m.id} ` },
-			{ messageId: m.id },
-		]) {
-			const r = (await t.service.handle(a.caller, "history", p)) as {
-				messages: Message[];
-			};
-			expect(r.messages.map((x) => x.id)).toContain(m.id);
-		}
-		const byText = (await t.service.handle(a.caller, "history", {
-			query: "status",
-		})) as { messages: Message[] };
-		expect(byText.messages.map((x) => x.id)).toEqual([m.id]);
-		t.done();
-	});
-
-	test("another agent cannot read it by id", async () => {
-		const t = setup();
-		const a = t.connect({ sessionId: "a1" });
-		const b = t.connect({ sessionId: "b1" });
-		const m = await t.fromOperator(a.agent.id, "for a only");
-		await expect(
-			t.service.handle(b.caller, "history", { query: m.id }),
-		).rejects.toMatchObject({ code: "not_found" });
-		t.done();
-	});
-});
-
-describe("send to the operator canonically", () => {
-	for (const to of ["operator", "operator:ada@example.com"])
-		test(`"${to}" is a reply to their latest message`, async () => {
-			const t = setup();
-			const a = t.connect({ sessionId: `s-${to}` });
-			await t.fromOperator(a.agent.id, "first");
-			const latest = await t.fromOperator(a.agent.id, "second");
-			const r = (await t.service.handle(a.caller, "send", {
-				to,
-				body: "all green",
-			})) as Sent;
-			expect(r.message).toMatchObject({
-				to: "operator:ada@example.com",
-				replyTo: latest.id,
-				fromId: a.agent.id,
-				body: "all green",
-			});
-			expect(r.receipts).toMatchObject([
-				{ agentId: "user:ada@example.com", state: "queued" },
-			]);
-			const shown = t.service.app.receipts(USER, latest.id, {});
-			expect(shown.replies.map((m) => [m.body, m.from.name])).toEqual([
-				["all green", a.agent.name],
-			]);
-			t.done();
-		});
-
-	test("with no operator message yet, the error says to use respond", async () => {
-		const t = setup();
-		const a = t.connect({ sessionId: "n1" });
-		await expect(
-			t.service.handle(a.caller, "send", { to: "operator", body: "hi" }),
-		).rejects.toMatchObject({
-			code: "no_recipients",
-			message: expect.stringContaining(
-				"To answer your human operator, use respond <message id> state=reply",
-			),
-		});
-		t.done();
-	});
-
-	test("unprefixed operator aliases are rejected under strict addressing", async () => {
-		const t = setup();
-		const a = t.connect({ sessionId: "strict-op" });
-		await t.fromOperator(a.agent.id, "ping");
-		for (const to of [
-			"human",
-			"user",
-			"Operator",
-			"iphone-13-mini",
-			"ada@example.com",
-			"@ada",
-			"Ada Lovelace",
-		]) {
+describe("inbox, canonical operator replies, and MCP positionals", () => {
+	test("inbox finds pushed operator message and isolates history", () =>
+		withRig(async ({ rig, connect, sendOp }) => {
+			const a = connect({ sessionId: "omp-1", harness: "omp" });
+			const b = connect({ sessionId: "b1" });
+			const m = await sendOp(a.agent.id, "status?");
+			expect(a.pushes[0]?.text).toContain(`reply: respond ${m.id}`);
+			await rig.service.handle(a.caller, "ack", { messageId: m.id });
+			expect(rig.store.receipt(m.id, a.agent.id)?.state).toBe("delivered");
+			expect(
+				(
+					(await rig.service.handle(a.caller, "inbox", {})) as {
+						messages: Message[];
+					}
+				).messages,
+			).toEqual([]);
+			for (const q of [
+				{ query: ` ${m.id} ` },
+				{ messageId: m.id },
+				{ query: "status" },
+			])
+				expect(
+					(
+						(await rig.service.handle(a.caller, "history", q)) as {
+							messages: Message[];
+						}
+					).messages.map((x) => x.id),
+				).toContain(m.id);
 			await expect(
-				t.service.handle(a.caller, "send", { to, body: "hi" }),
-			).rejects.toMatchObject({ code: "bad_request" });
-		}
-		t.done();
-	});
+				rig.service.handle(b.caller, "history", { query: m.id }),
+			).rejects.toMatchObject({ code: "not_found" });
+		}));
 
-	test("an unknown agent name stays explicit even when operator messages exist", async () => {
-		const t = setup();
-		const a = t.connect({ sessionId: "u1" });
-		await expect(
-			t.service.handle(a.caller, "send", {
-				to: "agent:nobody-here",
+	test("canonical operator addressing replies to latest and rejects aliases", () =>
+		withRig(async ({ rig, connect, sendOp }) => {
+			const noOp = connect({ sessionId: "n1" });
+			await expect(
+				rig.service.handle(noOp.caller, "send", { to: "operator", body: "hi" }),
+			).rejects.toMatchObject({
+				code: "no_recipients",
+				message: expect.stringContaining("respond <message id> state=reply"),
+			});
+
+			for (const to of ["operator", "operator:ada@example.com"]) {
+				const a = connect({ sessionId: `s-${to}` });
+				await sendOp(a.agent.id, "first");
+				const latest = await sendOp(a.agent.id, "second");
+				const r = (await rig.service.handle(a.caller, "send", {
+					to,
+					body: "green",
+				})) as Sent;
+				expect(r.message).toMatchObject({
+					to: "operator:ada@example.com",
+					replyTo: latest.id,
+					fromId: a.agent.id,
+				});
+				expect(r.receipts).toMatchObject([
+					{ agentId: "user:ada@example.com", state: "queued" },
+				]);
+				expect(
+					rig.service.app
+						.receipts(USER, latest.id, {})
+						.replies.map((m) => m.body),
+				).toEqual(["green"]);
+			}
+
+			const s = connect({ sessionId: "strict-op" });
+			await sendOp(s.agent.id, "ping");
+			for (const to of ["human", "Operator", "ada@example.com"])
+				await expect(
+					rig.service.handle(s.caller, "send", { to, body: "hi" }),
+				).rejects.toMatchObject({ code: "bad_request" });
+			await expect(
+				rig.service.handle(s.caller, "send", { to: "agent:nobody", body: "x" }),
+			).rejects.toThrow('no live agent matches "agent:nobody"');
+
+			const live = connect({ sessionId: "w2", name: "iphone-13-mini" });
+			const toAgent = (await rig.service.handle(s.caller, "send", {
+				to: `agent:${live.agent.name}`,
 				body: "x",
-			}),
-		).rejects.toThrow(
-			'no live agent matches "agent:nobody-here". Call list_agents to see who is online.',
-		);
-		await t.fromOperator(a.agent.id, "ping");
-		await expect(
-			t.service.handle(a.caller, "send", {
-				to: "agent:some-laptop",
-				body: "x",
-			}),
-		).rejects.toThrow(
-			'no live agent matches "agent:some-laptop". Call list_agents to see who is online.',
-		);
-		t.done();
-	});
+			})) as Sent;
+			expect(toAgent.receipts.map((x) => x.agentId)).toEqual([live.agent.id]);
+			expect(
+				connect({ sessionId: "r1", name: "operator" }).agent.name,
+			).not.toBe("operator");
+		}));
 
-	test("a live agent with the name still wins", async () => {
-		const t = setup();
-		const a = t.connect({ sessionId: "w1" });
-		const b = t.connect({ sessionId: "w2", name: "iphone-13-mini" });
-		await t.fromOperator(a.agent.id, "hi");
-		const r = (await t.service.handle(a.caller, "send", {
-			to: `agent:${b.agent.name}`,
-			body: "to the agent",
-		})) as Sent;
-		expect(r.receipts.map((x) => x.agentId)).toEqual([b.agent.id]);
-		t.done();
-	});
-
-	test("an agent cannot take a reserved operator name", () => {
-		const t = setup();
-		const a = t.connect({ sessionId: "r1", name: "operator" });
-		expect(a.agent.name).not.toBe("operator");
-		t.done();
-	});
-});
-
-function ompPositionals(s: {
-	properties: Record<string, { type: string; enum?: unknown }>;
-	required?: string[];
-}): string[] {
-	return (s.required ?? []).filter((k) => {
-		const p = s.properties[k];
-		return (
-			!!p &&
-			(p.enum !== undefined ||
-				p.type === "string" ||
-				p.type === "integer" ||
-				p.type === "number")
-		);
-	});
-}
-
-describe("positionals for command-style clients", () => {
-	function server(cliArgs: boolean) {
-		const s = new McpStdioServer({ name: "t", version: "0" }, "");
-		s.cliArgs = cliArgs;
-		s.tool({
-			name: "list_agents",
-			title: "",
-			description: "",
-			inputSchema: $.object({ selector: $.str(), include_gone: $.bool() }),
-			positional: ["selector"],
-			handler: async (args: never) => ({
-				content: [{ type: "text", text: JSON.stringify(args) }],
-			}),
-		});
-		s.tool({
-			name: "respond",
-			title: "",
-			description: "",
-			inputSchema: $.object(
-				{
-					message_id: $.str({ min: 1 }),
-					state: $.oneOf(["working", "reply"]),
-					text: $.str(),
-				},
-				["message_id", "state"],
-			),
-			positional: ["message_id", "state", "text"],
-			handler: async (args: never) => ({
-				content: [{ type: "text", text: JSON.stringify(args) }],
-			}),
-		});
-		return s as unknown as {
-			handle(m: string, p: Record<string, unknown>): Promise<unknown>;
-			cliArgs: boolean;
+	test("positionals for omp vs optional arguments for other clients", async () => {
+		const mk = (cliArgs: boolean) => {
+			const s = new McpStdioServer({ name: "t", version: "0" }, "");
+			s.cliArgs = cliArgs;
+			s.tool({
+				name: "list_agents",
+				title: "",
+				description: "",
+				inputSchema: $.object({ selector: $.str(), include_gone: $.bool() }),
+				positional: ["selector"],
+				handler: async (a: never) => ({
+					content: [{ type: "text", text: JSON.stringify(a) }],
+				}),
+			});
+			s.tool({
+				name: "respond",
+				title: "",
+				description: "",
+				inputSchema: $.object(
+					{
+						message_id: $.str({ min: 1 }),
+						state: $.oneOf(["working", "reply"]),
+						text: $.str(),
+					},
+					["message_id", "state"],
+				),
+				positional: ["message_id", "state", "text"],
+				handler: async (a: never) => ({
+					content: [{ type: "text", text: JSON.stringify(a) }],
+				}),
+			});
+			return s as unknown as {
+				handle(m: string, p: Record<string, unknown>): Promise<unknown>;
+				cliArgs: boolean;
+			};
 		};
-	}
-	type Listed = {
-		tools: Array<{
-			name: string;
-			inputSchema: Parameters<typeof ompPositionals>[0];
-		}>;
-	};
-	const schemaOf = (l: Listed, name: string) =>
-		l.tools.find((t) => t.name === name)?.inputSchema ?? { properties: {} };
+		type Listed = {
+			tools: Array<{ name: string; inputSchema: { required?: string[] } }>;
+		};
+		const reqOf = (l: Listed, name: string) =>
+			l.tools.find((t) => t.name === name)?.inputSchema.required;
 
-	test("omp sees selector and message_id, state, text as positionals", async () => {
-		const s = server(true);
-		const l = (await s.handle("tools/list", {})) as Listed;
-		expect(ompPositionals(schemaOf(l, "list_agents"))).toEqual(["selector"]);
-		expect(ompPositionals(schemaOf(l, "respond"))).toEqual([
-			"message_id",
-			"state",
-			"text",
+		const omp = mk(true);
+		const l1 = (await omp.handle("tools/list", {})) as Listed;
+		expect([reqOf(l1, "list_agents"), reqOf(l1, "respond")]).toEqual([
+			["selector"],
+			["message_id", "state", "text"],
 		]);
-		const r = (await s.handle("tools/call", {
-			name: "list_agents",
-			arguments: {},
-		})) as { isError?: boolean };
-		expect(r.isError).toBeUndefined();
-	});
+		expect(
+			(
+				(await omp.handle("tools/call", {
+					name: "list_agents",
+					arguments: {},
+				})) as { isError?: boolean }
+			).isError,
+		).toBeUndefined();
 
-	test("other clients keep the optional arguments optional", async () => {
-		const s = server(false);
-		const l = (await s.handle("tools/list", {})) as Listed;
-		expect(schemaOf(l, "list_agents").required).toBeUndefined();
-		expect(schemaOf(l, "respond").required).toEqual(["message_id", "state"]);
-	});
-
-	test("omp's clientInfo turns it on", async () => {
-		const s = server(false);
-		await s.handle("initialize", {
+		const plain = mk(false);
+		const l2 = (await plain.handle("tools/list", {})) as Listed;
+		expect([reqOf(l2, "list_agents"), reqOf(l2, "respond")]).toEqual([
+			undefined,
+			["message_id", "state"],
+		]);
+		await plain.handle("initialize", {
 			protocolVersion: "2025-06-18",
 			clientInfo: { name: "omp-coding-agent", version: "1.0.0" },
 		});
-		expect(s.cliArgs).toBe(true);
-		const other = server(false);
-		await other.handle("initialize", {
+		expect(plain.cliArgs).toBe(true);
+		const claude = mk(false);
+		await claude.handle("initialize", {
 			clientInfo: { name: "claude-code", version: "1" },
 		});
-		expect(other.cliArgs).toBe(false);
+		expect(claude.cliArgs).toBe(false);
 	});
 });

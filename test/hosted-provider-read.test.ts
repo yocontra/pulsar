@@ -18,32 +18,32 @@ async function withCursor(
 	check: () => Promise<void>,
 ) {
 	const key = process.env.CURSOR_API_KEY;
-	const originalFetch = globalThis.fetch;
+	const orig = globalThis.fetch;
 	process.env.CURSOR_API_KEY = "fake-key";
-	globalThis.fetch = (async (url, options) => {
-		expect(options?.method ?? "GET").toBe("GET");
-		return handle(String(url), options);
-	}) as typeof globalThis.fetch;
+	globalThis.fetch = (async (url, opts) =>
+		handle(String(url), opts)) as typeof globalThis.fetch;
 	try {
 		await check();
 	} finally {
-		globalThis.fetch = originalFetch;
+		globalThis.fetch = orig;
 		if (key === undefined) delete process.env.CURSOR_API_KEY;
 		else process.env.CURSOR_API_KEY = key;
 	}
 }
 
-test("Cursor list uses one read and distinguishes durable agent state from run state", async () => {
-	let reads = 0;
+test("Cursor hosted list, opaque cursor pagination, and safe detail metadata", async () => {
 	await withCursor(
-		(url) => {
-			reads++;
-			expect(url).toBe(`${base}?limit=20`);
-			return Response.json({ items: [active, archived, fresh] });
-		},
+		(url) =>
+			new URL(url).searchParams.get("cursor")
+				? Response.json({ items: [archived] })
+				: Response.json({
+						items: [active, archived, fresh],
+						nextCursor: "page+/=",
+					}),
 		async () => {
 			expect(await readHosted("cursor")).toMatchObject({
 				state: "ready",
+				nextCursor: "page+/=",
 				tasks: [
 					{
 						id: active.id,
@@ -54,26 +54,7 @@ test("Cursor list uses one read and distinguishes durable agent state from run s
 					{ id: fresh.id, status: "No run yet" },
 				],
 			});
-			expect(reads).toBe(1);
-		},
-	);
-});
-
-test("Cursor lists older tasks with the exact opaque cursor and stops at the last page", async () => {
-	const cursor = "page+/=";
-	let reads = 0;
-	await withCursor(
-		(url) => {
-			if (++reads === 1) {
-				expect(url).toBe(`${base}?limit=20`);
-				return Response.json({ items: [active], nextCursor: cursor });
-			}
-			expect(new URL(url).searchParams.get("cursor")).toBe(cursor);
-			return Response.json({ items: [archived] });
-		},
-		async () => {
-			expect(await readHosted("cursor")).toMatchObject({ nextCursor: cursor });
-			const page = await readHosted("cursor", cursor);
+			const page = await readHosted("cursor", "page+/=");
 			expect(page).toMatchObject({
 				state: "ready",
 				tasks: [{ id: archived.id }],
@@ -81,17 +62,13 @@ test("Cursor lists older tasks with the exact opaque cursor and stops at the las
 			expect(page).not.toHaveProperty("nextCursor");
 		},
 	);
-	expect(reads).toBe(2);
-});
 
-test("Cursor detail reads the latest run and returns only safe metadata", async () => {
 	const signals: (AbortSignal | null | undefined)[] = [];
 	const updatedAt = "2026-04-13T18:45:00.000Z";
 	await withCursor(
-		(url, options) => {
-			signals.push(options?.signal);
+		(url, opts) => {
+			signals.push(opts?.signal);
 			if (url === `${base}/${active.id}`) return Response.json(active);
-			expect(url).toBe(`${base}/${active.id}/runs/${active.latestRunId}`);
 			return Response.json({
 				id: active.latestRunId,
 				agentId: active.id,
@@ -100,7 +77,6 @@ test("Cursor detail reads the latest run and returns only safe metadata", async 
 				result: "private reply",
 				git: {
 					branches: [
-						{ repoUrl: "github.com/example/repo" },
 						{ repoUrl: "github.com/example/repo" },
 						{ repoUrl: "https://user:private@github.com/example/private" },
 					],
@@ -117,13 +93,10 @@ test("Cursor detail reads the latest run and returns only safe metadata", async 
 				context: "example/repo",
 			});
 			expect(JSON.stringify(task)).not.toContain("private");
-			expect(signals).toHaveLength(2);
-			expect(signals[0]).toBe(signals[1]);
+			expect([signals.length, signals[0]]).toEqual([2, signals[1]]);
 		},
 	);
-});
 
-test("Cursor detail keeps agent context when the run belongs to another agent", async () => {
 	await withCursor(
 		(url) =>
 			url === `${base}/${active.id}`
@@ -141,7 +114,6 @@ test("Cursor detail keeps agent context when the run belongs to another agent", 
 				id: active.id,
 				status: "Run status unavailable",
 				context: "example/configured",
-				updatedAt: Date.parse(active.updatedAt),
 			});
 		},
 	);

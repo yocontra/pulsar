@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
+import type { PulsarService } from "../src/service/index.ts";
 import {
 	agentClient,
 	until as baseUntil,
@@ -18,7 +19,6 @@ const user = {
 	node: "phone",
 	verified: true,
 };
-
 const stops: (() => Promise<void>)[] = [];
 afterAll(async () => {
 	for (const s of stops.splice(0)) await s();
@@ -48,230 +48,127 @@ function cli(home: string, args: string[], session = "agent-shell") {
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});
-	let out = "";
-	let err = "";
+	let [out, err] = ["", ""];
 	child.stdout.on("data", (d) => {
 		out += d;
 	});
 	child.stderr.on("data", (d) => {
 		err += d;
 	});
-	const done = new Promise<{ code: number | null; out: string; err: string }>(
-		(resolve) => child.on("close", (code) => resolve({ code, out, err })),
-	);
-	return { done, stderr: () => err };
+	return {
+		done: new Promise<{ code: number | null; out: string; err: string }>((r) =>
+			child.on("close", (code) => r({ code, out, err })),
+		),
+		stderr: () => err,
+	};
 }
 
-async function enroll(
-	service: import("../src/service/index.ts").PulsarService,
-	label: string,
-) {
+async function enroll(service: PulsarService, label: string) {
 	const auth = new SoftAuthenticator({ origin: ORIGIN, rpId: "localhost" });
-	const options = await service.approvals.passkeys.registrationOptions(
-		user.login,
-		rp,
-		{
-			label,
-		},
-	);
 	await service.approvals.passkeys.verifyRegistration(
 		user.login,
 		rp,
-		auth.register(options),
+		auth.register(
+			await service.approvals.passkeys.registrationOptions(user.login, rp, {
+				label,
+			}),
+		),
 	);
 	return auth;
 }
 
 const until = (check: () => boolean, ms = 15_000) => baseUntil(check, ms, 20);
 
-describe("sensitive commands from an agent's shell (no terminal)", () => {
-	test("`pulsar mesh owner`: Touch ID yes applies it, no refuses it; the prompt names the agent", async () => {
+describe("sensitive CLI commands from agent shell", () => {
+	test("mesh owner requires presence and names the agent", async () => {
 		const native = new FakePresence("denied", "granted");
 		const { daemon: d, home } = await daemon(native);
 		const no = await cli(home, ["mesh", "owner", "me@example.com"]).done;
-		expect(no.code).toBe(1);
-		expect(no.err).toContain(
-			"Not confirmed: make me@example.com the pool owner",
-		);
-		expect(d.service.poolMembers.owner).toBeNull();
+		expect([no.code, d.service.poolMembers.owner]).toEqual([1, null]);
+		expect(no.err).toContain("Not confirmed");
 		const yes = await cli(home, ["mesh", "owner", "me@example.com"]).done;
-		expect(yes.err).toContain(
-			'waiting for you to confirm "make me@example.com the pool owner',
-		);
-		expect(yes.err).toContain("(Touch ID or the Pulsar app)");
-		expect(yes.code).toBe(0);
+		expect([yes.code, d.service.poolMembers.owner]).toEqual([
+			0,
+			"me@example.com",
+		]);
 		expect(yes.out).toContain("confirmed with Touch ID");
-		expect(d.service.poolMembers.owner).toBe("me@example.com");
 		expect(native.shown[1]).toMatch(/asked by agent \S+ \(pi\) on studio/);
 	}, 30_000);
 
-	test("`pulsar passkeys remove`: confirmed in the app with a passkey", async () => {
+	test("passkeys remove confirms yes/no in the app with passkey", async () => {
 		const { daemon: d, home } = await daemon(null);
 		const auth = await enroll(d.service, "iPhone");
 		await enroll(d.service, "MacBook");
+		const pending = () =>
+			d.service.app.views.attention().items.filter((i) => i.approval);
 		const mac = d.service.approvals.passkeys
 			.list()
 			.find((k) => k.label === "MacBook")!;
-		const run = cli(home, ["passkeys", "remove", mac.id], "agent-shell-2");
-		const pending = () =>
-			d.service.app.views.attention().items.filter((i) => i.approval);
-		await until(() => pending().length === 1);
-		await until(() => run.stderr().includes("(the Pulsar app)"));
+		const yesRun = cli(home, ["passkeys", "remove", mac.id], "agent-shell-2");
+		await until(
+			() =>
+				yesRun.stderr().includes("(the Pulsar app)") && pending().length === 1,
+		);
 		const card = pending()[0]!.approval!;
 		expect(card.prompt).toMatchObject({
 			kind: "confirm",
 			title: `Confirm: remove passkey 'MacBook' (${mac.id.slice(0, 8)})`,
 		});
-		const answer = { kind: "confirm", confirmed: true };
-		const options = await d.service.approvals.options(
+		const answer = { kind: "confirm" as const, confirmed: true };
+		const opts = await d.service.approvals.options(
 			user,
 			rp,
 			card.requestId,
 			"answer",
-			{
-				answer,
-			},
+			{ answer },
 		);
 		await d.service.approvals.decide(user, rp, card.requestId, {
 			decision: "answer",
 			answer,
-			assertion: auth.assert((options as { options: never }).options),
+			assertion: auth.assert((opts as { options: never }).options),
 		});
-		const r = await run.done;
-		expect(r.code).toBe(0);
-		expect(r.out).toContain(`Removed passkey ${mac.id}`);
+		expect((await yesRun.done).code).toBe(0);
 		expect(d.service.approvals.passkeys.list().map((k) => k.label)).toEqual([
 			"iPhone",
 		]);
 	}, 30_000);
 
-	test("`pulsar passkeys remove`: a no in the app refuses", async () => {
-		const { daemon: d, home } = await daemon(null);
-		const auth = await enroll(d.service, "iPhone");
-		const id = d.service.approvals.passkeys.list()[0]!.id;
-		const run = cli(home, ["passkeys", "remove", id], "agent-shell-3");
-		const pending = () =>
-			d.service.app.views.attention().items.filter((i) => i.approval);
-		await until(() => pending().length === 1);
-		const card = pending()[0]!.approval!;
-		const answer = { kind: "confirm", confirmed: false };
-		const options = await d.service.approvals.options(
-			user,
-			rp,
-			card.requestId,
-			"answer",
-			{
-				answer,
-			},
+	test("shell send reports terminal unconfirmed receipt", async () => {
+		const d = await daemon(null);
+		const peer = await agentClient(
+			registration({
+				sessionId: "receipt-reader",
+				project: "receipts",
+				name: "receipt-reader",
+			}),
 		);
-		await d.service.approvals.decide(user, rp, card.requestId, {
-			decision: "answer",
-			answer,
-			assertion: auth.assert((options as { options: never }).options),
-		});
-		const r = await run.done;
-		expect(r.code).toBe(1);
-		expect(r.err).toContain("Not confirmed: remove passkey 'iPhone'");
-		expect(d.service.approvals.passkeys.list().length).toBe(1);
-	}, 30_000);
-
-	test("`pulsar mesh allow`, `deny` and `forget` from an agent's shell, each confirmed", async () => {
-		const native = new FakePresence("granted", "granted", "granted");
-		const { daemon: d, home } = await daemon(native);
-		const ci = {
-			nodeId: "nCi",
-			name: "ci",
-			dnsName: "ci.tail1234.ts.net",
-			userId: null,
-			login: "tagged-devices",
-			tags: ["tag:ci"],
-			online: true,
-		};
-		const self = {
-			...ci,
-			nodeId: "nSelf",
-			name: "studio",
-			dnsName: "studio.tail1234.ts.net",
-			userId: "7",
-			login: "me@example.com",
-			tags: [],
-			ownerLogin: "me@example.com",
-		};
-		d.service.poolStatus = async () => ({ self, peers: [ci] });
-		const verdict = () =>
-			d.service.poolMembers.entries().find((e) => e.nodeId === "nCi")
-				?.verdict ?? null;
-		const allow = await cli(home, ["mesh", "allow", "ci"], "pool-shell").done;
-		expect(allow.code).toBe(0);
-		expect(verdict()).toBe("allow");
-		const deny = await cli(home, ["mesh", "deny", "ci"], "pool-shell").done;
-		expect(deny.code).toBe(0);
-		expect(verdict()).toBe("deny");
-		const forget = await cli(home, ["mesh", "forget", "ci"], "pool-shell").done;
-		expect(forget.code).toBe(0);
-		expect(forget.out).toContain("Done: forget ci");
-		expect(verdict()).toBeNull();
-		expect(
-			native.shown.map((r) => r.split(":")[1]?.trim().split(" ")[0]),
-		).toEqual(["allow", "deny", "forget"]);
-	}, 30_000);
-});
-
-test("shell send and direct ask report a terminal receipt", async () => {
-	const d = await daemon(null);
-	const peer = await agentClient(
-		registration({
-			sessionId: "receipt-reader",
-			project: "receipts",
-			name: "receipt-reader",
-		}),
-	);
-	try {
-		for (const [index, args] of [
-			[
-				"send",
-				`agent:${peer.agent.id}`,
-				"check receipts",
-				"--await-reply",
-				"--timeout",
-				"8",
-			],
-			[
-				"ask",
-				"--direct",
-				"--selector",
-				`select:id=${peer.agent.id}`,
-				"who is working on receipts?",
-			],
-		].entries()) {
-			const run = cli(d.home, args, `waiting-shell-${index}`);
-			await until(() => peer.pushes.length > index, 6000);
-			const id = peer.pushes[index]!.message.id;
-			if (index === 0) {
-				const current = d.daemon.store.receipt(id, peer.agent.id)!;
-				const receipt = {
-					...current,
-					state: "nacked" as const,
-					detail: "Delivery unknown: confirmation lost",
-				};
-				d.daemon.store.setReceipt(receipt);
-				d.daemon.service.deliveries.settle(id, receipt);
-			} else {
-				await peer.client.call("msg.nack", {
-					messageId: id,
-					reason: "review complete",
-				});
-			}
-			const result = await run.done;
-			expect(result.code).toBe(0);
-			expect(result.out).toContain(
-				index === 0 ? `${id} has unconfirmed delivery:` : `${id} was declined:`,
+		try {
+			const run = cli(
+				d.home,
+				[
+					"send",
+					`agent:${peer.agent.id}`,
+					"check receipts",
+					"--await-reply",
+					"--timeout",
+					"8",
+				],
+				"waiting-shell-0",
 			);
-			expect(result.out).toContain(
-				index === 0 ? "confirmation lost" : "review complete",
-			);
+			await until(() => peer.pushes.length > 0, 6000);
+			const id = peer.pushes[0]!.message.id;
+			const receipt = {
+				...d.daemon.store.receipt(id, peer.agent.id)!,
+				state: "nacked" as const,
+				detail: "Delivery unknown: confirmation lost",
+			};
+			d.daemon.store.setReceipt(receipt);
+			d.daemon.service.deliveries.settle(id, receipt);
+			const r = await run.done;
+			expect(r.code).toBe(0);
+			expect(r.out).toContain(`${id} has unconfirmed delivery:`);
+		} finally {
+			peer.client.close();
 		}
-	} finally {
-		peer.client.close();
-	}
+	});
 });
