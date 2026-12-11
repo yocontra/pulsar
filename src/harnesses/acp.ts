@@ -1,30 +1,17 @@
-import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import {
-	closeSync,
-	fstatSync,
-	mkdirSync,
-	openSync,
-	renameSync,
-	writeFileSync,
-	writeSync,
-} from "node:fs";
-import { link, lstat, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { closeSync } from "node:fs";
+import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { Readable, Writable } from "node:stream";
 import {
-	PROTOCOL_VERSION as ACP_PROTOCOL_VERSION,
+	PROTOCOL_VERSION as ACP_VER,
 	type AgentCapabilities,
 	ClientApp,
 	type ClientConnection,
 	type CreateElicitationRequest,
 	type CreateElicitationResponse,
 	type InitializeResponse,
-	type LoadSessionResponse,
 	type McpServerStdio,
-	type NewSessionResponse,
-	ndJsonStream,
 	type RequestPermissionRequest,
 	type RequestPermissionResponse,
 	type SessionUpdate,
@@ -32,10 +19,9 @@ import {
 } from "@agentclientprotocol/sdk";
 import { DaemonClient } from "../client.ts";
 import { gitInfoAsync } from "../git.ts";
-import type { InterruptResult, LaunchSettings } from "../http/wire.ts";
+import type { InterruptResult } from "../http/wire.ts";
 import { ensureDir, stateDir } from "../paths.ts";
 import { parsePush } from "../push-frame.ts";
-import { RpcError } from "../rpc.ts";
 import type {
 	InteractionRequest,
 	InteractionResult,
@@ -44,17 +30,12 @@ import { autoTags, envTags } from "../tags.ts";
 import { acpImageDirectory } from "../transcripts/acp-images.ts";
 import { pushEvent } from "../transcripts/summary.ts";
 import type { TranscriptEvent } from "../transcripts/types.ts";
-import {
-	PROTOCOL_VERSION,
-	type PublicAgent,
-	type Registration,
-} from "../types.ts";
+import { PROTOCOL_VERSION, type Registration } from "../types.ts";
 import type { UploadedImage } from "../upload-images.ts";
 import { AcpUsageWriter, loadAcpUsage } from "../usage/acp.ts";
 import { acpTurnUsage, supportsAcpTurnUsage } from "../usage/acp-turn.ts";
 import { VibeAcpUsage } from "../usage/acp-vibe.ts";
 import { VERSION } from "../version.ts";
-import { killTree, platformCommandAsync } from "../win-command.ts";
 import {
 	AcpAddressedChildren,
 	OPENCODE_CHILD_UPDATES,
@@ -63,11 +44,7 @@ import { readAcpChildren } from "./acp-child-index.ts";
 import type { AcpChildReplay } from "./acp-child-replay.ts";
 import { AcpChildren, AcpTurnStop } from "./acp-children.ts";
 import { AcpCommandCatalog } from "./acp-commands.ts";
-import {
-	acpMessageChunk,
-	acpTranscriptUpdate,
-	nextChunkEnd,
-} from "./acp-content.ts";
+import { acpMessageChunk, nextChunkEnd } from "./acp-content.ts";
 import {
 	type AcpSelectorCommand,
 	AcpSessionControls,
@@ -75,14 +52,34 @@ import {
 } from "./acp-controls.ts";
 import { diracWhisperText } from "./acp-dirac-steering.ts";
 import { ACP_IDENTITY_ENV, ACP_UNSCOPED_SHELL } from "./acp-identity.ts";
+import {
+	type AcpBridgeOptions,
+	type BridgeHost,
+	cancelSig,
+	checkArchivePaths,
+	claimTranscript,
+	discardRootReplay,
+	isErrno,
+	MAX_PROMPT,
+	MAX_TEXT,
+	openAcpSession,
+	openLoadedTranscript,
+	type ReplayTurn,
+	type RootReplay,
+	recordRow,
+	runKapSession,
+	runStdioSession,
+	SETUP_MS,
+	SetupBuffer,
+} from "./acp-launch.ts";
 import { type AcpMediaRef, AcpMediaWriter } from "./acp-media.ts";
 import {
 	antigravityPermissionChild,
 	codexAcpPlan,
 	permissionArguments,
 } from "./acp-permission.ts";
-import { PI_ACP_STEERING, PiAcpSteering } from "./acp-pi-steering.ts";
-import { AcpPlans, isPlanUpdate, planKey } from "./acp-plan.ts";
+import type { PiAcpSteering } from "./acp-pi-steering.ts";
+import { AcpPlans, isPlanUpdate } from "./acp-plan.ts";
 import { acpPrompt } from "./acp-prompt.ts";
 import { antigravityQuestion, elicitationQuestions } from "./acp-questions.ts";
 import type { QwenSteeringInput } from "./acp-qwen-steering.ts";
@@ -110,7 +107,7 @@ import {
 } from "./acp-steering.ts";
 import { normalizeAcpToolMedia } from "./acp-tool-media.ts";
 import { AcpToolResults, acpToolMedia } from "./acp-tool-results.ts";
-import { ACP_TOOL_KEY, AcpToolScopes } from "./acp-tool-scope.ts";
+import { ACP_TOOL_KEY, type AcpToolScopes } from "./acp-tool-scope.ts";
 import {
 	acpChildrenIndexPath,
 	acpTranscriptPath,
@@ -120,129 +117,56 @@ import { applyVibeChild } from "./acp-vibe-children.ts";
 import {
 	VIBE_CHILD_HISTORY,
 	VIBE_CHILD_RESTORE_METHOD,
-	vibeSteeringCommand,
 } from "./acp-vibe-steering.ts";
-import {
-	childEditDirectory,
-	namespacedChild,
-} from "./antigravity-child-edits.ts";
 import { antigravitySkillPrompt } from "./antigravity-commands.ts";
 import {
 	confirmedToolMedia,
 	recoverAntigravityToolMedia,
 } from "./antigravity-tool-media.ts";
-import { codewhaleMcpConfig } from "./codewhale-mcp.ts";
-import { KiloEvents } from "./kilo-events.ts";
-import { prepareKiloPlugin } from "./kilo-plugin.ts";
+import type { KiloEvents } from "./kilo-events.ts";
 import { kiloLineage } from "./kilo-tool-scope.ts";
 import type { KimiKapAgent } from "./kimi-kap-agent.ts";
+import type { KimiSendConfirmation } from "./kimi-kap-sender.ts";
 import { OPENCODE_SESSION_ID } from "./opencode-ident.ts";
-import { QwenToolScopes } from "./qwen-tool-scope.ts";
+import type { QwenToolScopes } from "./qwen-tool-scope.ts";
 
-export interface AcpBridgeOptions {
-	onAuthenticationRequired?: () => Promise<void>;
-	command: string[];
-	env?: Readonly<Record<string, string>>;
-	harness: string;
-	cwd: string;
-	name?: string;
-	sessionId?: string;
-	initialPrompt?: string;
-	settings?: LaunchSettings;
-}
+export type { AcpBridgeOptions } from "./acp-launch.ts";
 
-const SETUP_MS = 30_000;
 const PERM_MS = 120_000;
 const MAX_QUEUE = 64;
 const MAX_RECEIPTS = MAX_QUEUE * 4;
-const MAX_PROMPT = 256 * 1024;
-const MAX_SETUP = 1024 * 1024;
-const MAX_REPLAY = 16 * 1024 * 1024;
 const MAX_PERMS = 16;
-const MAX_TEXT = 64 * 1024;
 
 type Receipt = {
 	method: "ack" | "nack" | "msg.nack" | "acp.pi.steer" | "acp.steer";
 	params: unknown;
 };
-type ChildEditLoc = {
-	child: string;
-	call: string;
-	offset: number;
-	length: number;
-};
-type RootReplay = {
-	childEditLocations?: ChildEditLoc[];
-	media: AcpMediaWriter;
-	published?: boolean;
-	path: string;
-	fd: number;
-	bytes: number;
-	partial: boolean;
-	partialChildren?: boolean;
-	full: boolean;
-	error?: Error;
-	tools: AcpToolResults;
-};
-type Turn = AcpSteerTurn & {
+type Turn = ReplayTurn & {
 	stop?: AcpTurnStop;
-	replay?: RootReplay;
 	confirmLaunch?: boolean;
 	childSessionId?: string;
-	delivered: boolean;
-	printed: boolean;
-	permissions: Map<string, () => void>;
 	permissionScope?: symbol;
 	block?: NonNullable<AcpSteerTurn["block"]> & { attachments?: AcpMediaRef[] };
 };
 
-const onAbort = (s: AbortSignal) =>
-	new Promise<void>((done) =>
-		s.aborted
-			? done()
-			: s.addEventListener("abort", () => done(), { once: true }),
-	);
-const isErrno = (e: unknown, code: string) =>
-	(e as NodeJS.ErrnoException)?.code === code;
-const TOOL_KEY_HARNESSES = new Set([
-	"claude",
-	"antigravity",
-	"opencode",
-	"kilo",
-	"qwen",
-]);
-const UNSCOPED_HARNESSES = new Set(["dirac", "kimi", "kilo", "qwen"]);
-const DEFERRED_MCP = new Set(["kimi", "kilo", "qwen"]);
-
-function indexChildEdit(archive: string, loc: ChildEditLoc) {
-	try {
-		const dir = childEditDirectory(archive, loc.child);
-		mkdirSync(dir, { recursive: true, mode: 0o700 });
-		const temp = join(dir, `${randomUUID()}.tmp`);
-		writeFileSync(temp, `${loc.offset}:${loc.length}`, {
-			mode: 0o600,
-			flag: "wx",
-		});
-		renameSync(temp, join(dir, loc.call));
-	} catch (error) {
-		console.error("ACP child edit index unavailable", error);
-	}
-}
+const words = (s: string) => new Set(s.split(" "));
+const TOOL_KEY_HARNESSES = words("claude antigravity opencode kilo qwen");
+const UNSCOPED_HARNESSES = words("dirac kimi kilo qwen");
+const bit = (v: unknown) => (v ? "1" : "0");
 
 interface AcpProviderAdapter {
-	initCapabilities?(
+	init?(
 		b: Bridge,
 		info: InitializeResponse["agentInfo"],
-		caps: AgentCapabilities | undefined,
+		caps?: AgentCapabilities,
 	): void;
 	bind?(
 		b: Bridge,
 		ctx: {
 			init: InitializeResponse;
-			sessionId: string;
+			sid: string;
 			reqId?: string;
 			cwd: string;
-			conn: ClientConnection;
 			mcp: McpServerStdio[];
 			canResume: boolean;
 			signal: AbortSignal;
@@ -250,9 +174,9 @@ interface AcpProviderAdapter {
 	): Promise<boolean | undefined> | boolean | undefined;
 }
 
-const PROVIDER_ADAPTERS: Record<string, AcpProviderAdapter> = {
+const ADAPTERS: Record<string, AcpProviderAdapter> = {
 	antigravity: {
-		initCapabilities(b, info) {
+		init(b, info) {
 			b.antigravityPromptSteering =
 				info?.name === "Antigravity ACP Server" &&
 				versionAtLeast(info.version, [1, 5, 18]);
@@ -260,7 +184,7 @@ const PROVIDER_ADAPTERS: Record<string, AcpProviderAdapter> = {
 		},
 	},
 	dirac: {
-		initCapabilities(b, info, caps) {
+		init(b, info, caps) {
 			b.diracSteering =
 				info?.name === "dirac" &&
 				info.version === "0.6.3" &&
@@ -269,16 +193,16 @@ const PROVIDER_ADAPTERS: Record<string, AcpProviderAdapter> = {
 		},
 	},
 	qwen: {
-		initCapabilities(b, info) {
+		init(b, info) {
 			b.qwenSteering = info?.name === "qwen-code" && info.version === "0.29.1";
 		},
-		async bind(b, { init, sessionId }) {
+		async bind(b, { init, sid }) {
 			if (!b.qwenScopes) return false;
 			if (
 				init.agentInfo?.name === "qwen-code" &&
 				versionAtLeast(init.agentInfo.version, [0, 29, 1])
 			) {
-				await b.qwenScopes.bind(sessionId, b.children!);
+				await b.qwenScopes.bind(sid, b.children!);
 				return true;
 			}
 			await b.qwenScopes.retireBootstrap();
@@ -300,27 +224,27 @@ const PROVIDER_ADAPTERS: Record<string, AcpProviderAdapter> = {
 		},
 	},
 	goose: {
-		async bind(b, { init, sessionId, cwd }) {
+		async bind(b, { init, sid, cwd }) {
 			const v = init.agentInfo?.version;
 			if (
 				init.agentInfo?.name === "goose" &&
 				(v === "1.61.0" || v === "1.61.1")
 			) {
 				const { GooseDelegates } = await import("./goose-delegates.ts");
-				const addressed = b.bindAddressed([], false, true);
-				b.gooseDelegates = new GooseDelegates(sessionId, cwd, (p, id, t) =>
-					addressed.registerResident(p, id, t),
+				const add = b.bindAddressed([], false, true);
+				b.gooseDelegates = new GooseDelegates(sid, cwd, (p, id, t) =>
+					add.registerResident(p, id, t),
 				);
 			}
 			return false;
 		},
 	},
 	"mistral-vibe": {
-		initCapabilities(b, info) {
+		init(b, info) {
 			if (info?.name === "@mistralai/mistral-vibe")
 				b.detachedActivity = "quiet";
 		},
-		async bind(b, { init, sessionId, reqId, signal }) {
+		async bind(b, { init, sid, reqId, signal }) {
 			b.providerTurnUsage &&= init.agentInfo?.version === "3.1.5";
 			if (b.providerTurnUsage) b.vibeUsage = new VibeAcpUsage();
 			if (b.providerTurnUsage && init._meta?.[VIBE_CHILD_HISTORY] === true) {
@@ -328,8 +252,7 @@ const PROVIDER_ADAPTERS: Record<string, AcpProviderAdapter> = {
 				b.vibeChildren = new AcpChildReplay(
 					join(dirname(b.identityPath), "vibe-child-history.db"),
 				);
-				if (reqId)
-					await b.vibeChildren.index("mistral-vibe", sessionId, signal);
+				if (reqId) await b.vibeChildren.index("mistral-vibe", sid, signal);
 			}
 			return false;
 		},
@@ -354,24 +277,14 @@ const PROVIDER_ADAPTERS: Record<string, AcpProviderAdapter> = {
 	},
 };
 
-class Bridge implements AcpSteerHost {
+class Bridge implements AcpSteerHost, BridgeHost {
 	readonly daemon = new DaemonClient();
 	private readonly controls = new AcpSessionControls();
 	private readonly commands: AcpCommandCatalog;
 	private readonly plans = new AcpPlans();
 	private readonly compactions = new AcpCompactions();
-	private readonly partialSetup = new Set<string>();
 	private readonly tools = new AcpToolResults(MAX_TEXT);
-	private readonly setupUpdates: Array<{
-		sessionId: string;
-		update: SessionUpdate;
-		plan?: { key: string; bytes: number };
-	}> = [];
-	private readonly setupBudget = {
-		history: { count: 0, bytes: 0 },
-		metadata: { count: 0, bytes: 0 },
-		plans: { count: 0, bytes: 0 },
-	};
+	private readonly setup = new SetupBuffer();
 	private rootReplay?: Turn & { replay: RootReplay };
 	private readingRootReplay = false;
 	private switchingConfig = false;
@@ -402,7 +315,6 @@ class Bridge implements AcpSteerHost {
 	turn?: Turn;
 	children?: AcpChildren;
 	private media?: AcpMediaWriter;
-	private bufferedMediaBytes = 0;
 	private readonly pendingToolMedia = new Map<string, TranscriptEvent>();
 	private nativeMediaFlush?: Promise<void>;
 	private readonly childInteractions = new Map<string, Turn>();
@@ -478,15 +390,12 @@ class Bridge implements AcpSteerHost {
 			cwd: options.cwd,
 			home: options.env?.HOME,
 		});
+		const idFn = (v: unknown) => v;
 		this.app = new ClientApp()
-			.onNotification(
-				"opencode/session/child_update",
-				(r: unknown) => r,
-				({ params }) => {
-					if (options.harness === "opencode" && this.ready && !this.stopping)
-						this.addressedChildren?.observe(params);
-				},
-			)
+			.onNotification("opencode/session/child_update", idFn, ({ params }) => {
+				if (options.harness === "opencode" && this.ready && !this.stopping)
+					this.addressedChildren?.observe(params);
+			})
 			.onRequest("session/request_permission", ({ params, signal }) =>
 				this.permission(params, signal),
 			)
@@ -496,7 +405,7 @@ class Bridge implements AcpSteerHost {
 			.onNotification("session/update", ({ params: { sessionId, update } }) =>
 				this.onSessionUpdate(sessionId, normalizeAcpToolMedia(update)),
 			);
-		this.registerHandlers(options.harness);
+		this.registerHandlers(options.harness, idFn);
 		this.bindDaemon();
 	}
 
@@ -505,7 +414,7 @@ class Bridge implements AcpSteerHost {
 		hostOwned: boolean,
 		resident: boolean,
 	) {
-		return (this.addressedChildren = new AcpAddressedChildren(
+		const added = new AcpAddressedChildren(
 			this.sessionId!,
 			this.children!,
 			this.connection!,
@@ -513,14 +422,16 @@ class Bridge implements AcpSteerHost {
 			servers,
 			hostOwned,
 			resident,
-		));
+		);
+		this.addressedChildren = added;
+		return added;
 	}
 
-	private registerHandlers(harness: string) {
+	private registerHandlers(harness: string, idFn: (v: unknown) => unknown) {
 		if (harness === "dirac") {
 			this.app.onNotification(
 				"dev.dirac/steering_status",
-				(r: unknown) => r,
+				idFn,
 				({ params }) => {
 					const p = params as {
 						sessionId?: unknown;
@@ -546,33 +457,30 @@ class Bridge implements AcpSteerHost {
 				},
 			);
 		} else if (harness === "qwen") {
-			this.app.onRequest(
-				"craft/drainMidTurnQueue",
-				(p: unknown) => p,
-				({ params }) => {
-					const active = this.qwenInput,
-						turn = this.turn;
-					if (
-						!active ||
-						active.turn !== turn ||
-						!turn.providerPromptInFlight ||
-						turn.cancelled ||
-						this.stopping
-					)
-						return { items: [] };
-					const reply = active.item.drain(params);
-					if (reply.items.length) {
-						this.recordTurnPrompt(turn);
-						this.flushBlock(turn);
-						this.recordPrompt(active.prompt);
-					}
-					return reply;
-				},
-			);
+			this.app.onRequest("craft/drainMidTurnQueue", idFn, ({ params }) => {
+				const a = this.qwenInput;
+				const t = this.turn;
+				if (
+					!a ||
+					a.turn !== t ||
+					!t.providerPromptInFlight ||
+					t.cancelled ||
+					this.stopping
+				)
+					return { items: [] };
+				const reply = a.item.drain(params);
+				if (reply.items.length) {
+					this.recordTurnPrompt(t);
+					this.flushBlock(t);
+					this.recordPrompt(a.prompt);
+				}
+				return reply;
+			});
 		}
 	}
 
 	private bindDaemon() {
+		const d = this.daemon;
 		const replyAsync = (
 			ev: string,
 			requestId: string,
@@ -584,8 +492,8 @@ class Bridge implements AcpSteerHost {
 				(err) =>
 					this.notify(ev, { requestId, result: errRes, detail: String(err) }),
 			);
-		this.daemon.on("control", (d) => {
-			const { requestId, ...req } = d as {
+		d.on("control", (raw) => {
+			const { requestId, ...req } = raw as {
 				requestId: string;
 				kind?: string;
 				line?: string;
@@ -593,26 +501,22 @@ class Bridge implements AcpSteerHost {
 			};
 			replyAsync("control_result", requestId, this.control(req), "failed");
 		});
-		this.daemon.on("interrupt", (d) => {
-			const { requestId, childSessionId } = d as {
+		d.on("interrupt", (raw) => {
+			const { requestId, childSessionId } = raw as {
 				requestId: string;
 				childSessionId?: string;
 			};
-			replyAsync(
-				"interrupt_result",
-				requestId,
-				this.cancel(childSessionId).then((result) => ({
-					result,
-					...(result === "pending" && {
-						detail:
-							"The provider has not confirmed that the turn was interrupted.",
-					}),
-				})),
-				"unsupported",
-			);
+			const work = this.cancel(childSessionId).then((result) => ({
+				result,
+				...(result === "pending" && {
+					detail:
+						"The provider has not confirmed that the turn was interrupted.",
+				}),
+			}));
+			replyAsync("interrupt_result", requestId, work, "unsupported");
 		});
-		this.daemon.on("push", (d) => {
-			const { message, text, images } = d as {
+		d.on("push", (raw) => {
+			const { message, text, images } = raw as {
 				images?: UploadedImage[];
 				message?: { id?: string; priority?: string };
 				text?: string;
@@ -634,8 +538,8 @@ class Bridge implements AcpSteerHost {
 				...(message?.priority === "urgent" && { urgent: true }),
 			});
 		});
-		this.daemon.on("wake", (d) => {
-			const { requestId, sessionId, messageId, text, images, urgent } = d as {
+		d.on("wake", (raw) => {
+			const r = raw as {
 				requestId: string;
 				sessionId: string;
 				messageId: string;
@@ -644,27 +548,32 @@ class Bridge implements AcpSteerHost {
 				urgent?: boolean;
 			};
 			const reply = (ok: boolean, uncertain = false, busy = false) =>
-				this.notify("wake_result", { requestId, ok, uncertain, busy });
+				this.notify("wake_result", {
+					requestId: r.requestId,
+					ok,
+					uncertain,
+					busy,
+				});
 			if (
 				!this.ready ||
 				this.stopping ||
-				typeof sessionId !== "string" ||
-				typeof text !== "string"
+				typeof r.sessionId !== "string" ||
+				typeof r.text !== "string"
 			)
 				return reply(false);
 			const started = () =>
-				this.notify("wake_result", { requestId, started: true });
-			if (this.kap && this.children?.announced(sessionId)) {
-				let began = false,
-					confirmed = false;
-				void acpPrompt(text, images)
+				this.notify("wake_result", { requestId: r.requestId, started: true });
+			if (this.kap && this.children?.announced(r.sessionId)) {
+				let began = false;
+				let confirmed = false;
+				void acpPrompt(r.text, r.images)
 					.then(async (content) => {
 						began = true;
 						started();
 						const out = await this.kap!.child(
-							sessionId,
+							r.sessionId,
 							content,
-							urgent === true,
+							r.urgent === true,
 							() => {
 								confirmed = true;
 								reply(true);
@@ -672,7 +581,7 @@ class Bridge implements AcpSteerHost {
 						);
 						if (out === "busy") return reply(false, false, true);
 						this.children?.finishPrompt(
-							sessionId,
+							r.sessionId,
 							out === "cancelled" ? "cancelled" : "end_turn",
 						);
 						if (!confirmed) reply(false, true);
@@ -680,133 +589,62 @@ class Bridge implements AcpSteerHost {
 					.catch(() => !confirmed && reply(false, began));
 			} else if (this.addressedChildren) {
 				void this.addressedChildren.prompt(
-					sessionId,
-					messageId,
-					text,
-					images,
+					r.sessionId,
+					r.messageId,
+					r.text,
+					r.images,
 					reply,
 					started,
-					{ urgent: urgent === true },
+					{
+						urgent: r.urgent === true,
+					},
 				);
 			} else reply(false);
 		});
-		this.daemon.onClose(() => {
+		d.onClose(() => {
 			this.usageReady = false;
 			this.reconnectLater();
 		});
 	}
 
-	private onSessionUpdate(sessionId: string, update: SessionUpdate) {
+	private onSessionUpdate(sid: string, update: SessionUpdate) {
 		if (this.stopping) return;
 		if (!this.ready) {
 			if (
 				this.startupConfig &&
-				sessionId === this.sessionId &&
+				sid === this.sessionId &&
 				update.sessionUpdate === "config_option_update"
 			)
 				this.controls.update(update);
-			else this.bufferSetupUpdate(sessionId, update);
+			else
+				this.setup.buffer(
+					sid,
+					update,
+					this.options.sessionId,
+					this.readingRootReplay,
+					this.rootReplay,
+					(t, _raw, u, att, toolMedia) =>
+						this.update(t as Turn, u, att, toolMedia),
+					(s, u, t) => this.recordCompaction(s, u, t as Turn),
+					(t) => this.flushBlock(t as Turn),
+				);
 			return;
 		}
-		if (sessionId === this.sessionId || this.children?.announced(sessionId)) {
-			this.toolScopes?.observe(sessionId, update);
-			void this.gooseDelegates?.observe(sessionId, update);
+		if (sid === this.sessionId || this.children?.announced(sid)) {
+			this.toolScopes?.observe(sid, update);
+			void this.gooseDelegates?.observe(sid, update);
 		}
-		if (this.addressedChildren?.directUpdate(sessionId, update)) return;
-		if (this.childUpdate(sessionId, update)) return;
-		if (sessionId === this.sessionId) this.sessionUpdate(update);
+		if (
+			this.addressedChildren?.directUpdate(sid, update) ||
+			this.childUpdate(sid, update)
+		)
+			return;
+		if (sid === this.sessionId) this.sessionUpdate(update);
 	}
 
 	private flushBlock(turn: Turn) {
 		this.writeBlock(turn);
 		turn.block = undefined;
-	}
-
-	private async openSession(
-		conn: ClientConnection,
-		reqId: string | undefined,
-		session: { cwd: string; mcpServers: McpServerStdio[] },
-		startup: { cancellationSignal: AbortSignal; stopWaitingOnCancel: boolean },
-		agentInfo: InitializeResponse["agentInfo"],
-	) {
-		const { harness } = this.options;
-		const existing = reqId
-			? await this.hasTranscript(acpTranscriptPath(harness, reqId))
-			: false;
-		const canResume = this.capabilities?.sessionCapabilities?.resume != null;
-		const localOnly =
-			agentInfo?.name === "deepagents-acp" && agentInfo.version === "0.0.1";
-		const canLoad = this.capabilities?.loadSession === true && !localOnly;
-		startup.cancellationSignal.throwIfAborted();
-		let state: LoadSessionResponse | undefined;
-		let sessionId: unknown = reqId;
-		if (!reqId) {
-			const opened = await conn.agent.request<NewSessionResponse>(
-				"session/new",
-				session,
-				startup,
-			);
-			sessionId = opened?.sessionId;
-			state = opened;
-		} else {
-			if (!canResume && localOnly)
-				throw new Error(
-					"This DeepAgents adapter keeps sessions in memory and cannot reopen them after restart",
-				);
-			if (!canResume && !canLoad)
-				throw new Error(
-					`${harness} does not advertise ACP session resume or load`,
-				);
-			const loads = canLoad && (!existing || !canResume);
-			if (loads && !existing) {
-				const path = acpTranscriptPath(harness, reqId);
-				await ensureDir(dirname(path));
-				const staged = `${path}.${randomUUID()}.tmp`;
-				this.rootReplay = {
-					replay: {
-						path: staged,
-						media: new AcpMediaWriter(path, "replay", MAX_REPLAY),
-						fd: openSync(staged, "ax", 0o600),
-						bytes: 0,
-						partial: false,
-						full: false,
-						tools: new AcpToolResults(MAX_TEXT),
-					},
-					cancelled: false,
-					delivered: true,
-					printed: false,
-					permissions: new Map(),
-				};
-				this.readingRootReplay = true;
-			}
-			try {
-				state = await conn.agent.request<LoadSessionResponse>(
-					loads ? "session/load" : "session/resume",
-					{ ...session, sessionId: reqId },
-					startup,
-				);
-			} finally {
-				this.readingRootReplay = false;
-			}
-			if (
-				state &&
-				typeof state === "object" &&
-				"sessionId" in state &&
-				state.sessionId !== reqId
-			)
-				throw new Error(
-					`${harness} returned a different session ID while reopening the conversation`,
-				);
-		}
-		if (
-			typeof sessionId !== "string" ||
-			!sessionId ||
-			sessionId.length > 200 ||
-			sessionId.includes("%2F") ||
-			/\p{Cc}/u.test(sessionId)
-		)
-			throw new Error("ACP returned an invalid session ID");
-		return { sessionId, state, canResume, canLoad };
 	}
 
 	async start(
@@ -829,7 +667,7 @@ class Bridge implements AcpSteerHost {
 		const init = await conn.agent.request(
 			"initialize",
 			{
-				protocolVersion: ACP_PROTOCOL_VERSION,
+				protocolVersion: ACP_VER,
 				clientCapabilities: {
 					session: { compaction: {}, notices: {} },
 					plan: {},
@@ -843,75 +681,101 @@ class Bridge implements AcpSteerHost {
 			},
 			startup,
 		);
-		if (init.protocolVersion !== ACP_PROTOCOL_VERSION)
+		if (init.protocolVersion !== ACP_VER)
 			throw new Error(
 				`Unsupported ACP protocol version ${init.protocolVersion}`,
 			);
 		this.capabilities = init.agentCapabilities;
-		PROVIDER_ADAPTERS[harness]?.initCapabilities?.(
-			this,
-			init.agentInfo,
-			this.capabilities,
-		);
+		ADAPTERS[harness]?.init?.(this, init.agentInfo, this.capabilities);
 		this.steeringProtocol = this.kap ? "host-owned" : acpSteeringProtocol(init);
 
-		const { sessionId, state, canResume, canLoad } = await this.openSession(
+		const opened = await openAcpSession(
 			conn,
+			harness,
 			reqId,
+			this.capabilities,
 			{ cwd, mcpServers: mcp },
 			startup,
 			init.agentInfo,
 		);
-		const path = acpTranscriptPath(harness, sessionId);
-		if (!reqId && settings)
-			await this.checkArchivePaths(
-				[
-					path,
-					acpUsagePath(path),
-					acpChildrenIndexPath(path),
-					acpImageDirectory(path),
-				],
-				sessionId,
-			);
-		this.sessionId = sessionId;
-		if (init.agentInfo?.name === "pi-acp") this.piSteering?.bind(sessionId);
+		const { sessionId: sid, state, canResume, canLoad } = opened;
+		if (opened.rootReplay) {
+			this.rootReplay = opened.rootReplay;
+			this.readingRootReplay = true;
+		}
+		const path = acpTranscriptPath(harness, sid);
+		const clearId = () => {
+			this.sessionId = undefined;
+		};
+		if (!reqId && settings) {
+			const archive = [
+				path,
+				acpUsagePath(path),
+				acpChildrenIndexPath(path),
+				acpImageDirectory(path),
+			];
+			await checkArchivePaths(harness, archive, sid, clearId);
+		}
+		this.sessionId = sid;
+		if (init.agentInfo?.name === "pi-acp") this.piSteering?.bind(sid);
 
 		this.controls.install(state);
-		await this.configureStartup(conn, sessionId, startup.cancellationSignal);
+		if (settings) {
+			this.setup.consumeStartupConfig(sid, (u) => this.controls.update(u));
+			this.startupConfig = true;
+			for (const kind of ["model", "effort"] as const) {
+				const target = settings[kind];
+				if (target === undefined) continue;
+				startup.cancellationSignal.throwIfAborted();
+				const res = await this.controls.select(conn.agent, sid, target, kind);
+				if (res.result !== "ok")
+					throw new Error(
+						`Could not confirm launch ${kind}: ${res.detail ?? "provider refused the setting"}`,
+					);
+			}
+			this.checkLaunchSettings();
+		}
 		const git = await gitInfoAsync(cwd, { lane: "user" });
 		this.checkLaunchSettings();
 		await ensureDir(dirname(path));
 		stopSignal.throwIfAborted();
 		if (!reqId)
-			this.transcript = await this.claimTranscript(path, sessionId, stopSignal);
+			this.transcript = await claimTranscript(
+				harness,
+				path,
+				sid,
+				stopSignal,
+				() => this.checkLaunchSettings(),
+				clearId,
+			);
 		this.media = new AcpMediaWriter(path);
 		this.children = new AcpChildren(
 			harness,
-			sessionId,
+			sid,
 			() => {
 				if (!this.ready || this.stopping) return;
 				this.refreshCapabilities();
 				this.notify("acp.children", {});
 			},
-			reqId ? await readAcpChildren(harness, sessionId) : undefined,
+			reqId ? await readAcpChildren(harness, sid) : undefined,
 			this.media,
 		);
 		const agentName = init.agentInfo?.name ?? "";
 		this.providerTurnUsage = supportsAcpTurnUsage(harness, agentName);
-		const adapterBound = await PROVIDER_ADAPTERS[harness]?.bind?.(this, {
+		const bound = await ADAPTERS[harness]?.bind?.(this, {
 			init,
-			sessionId,
+			sid,
 			reqId,
 			cwd,
-			conn,
 			mcp,
 			canResume,
 			signal: stopSignal,
 		});
-		const usageSession = { harness, sessionId };
-		const prevUsage = reqId ? await loadAcpUsage(usageSession) : null;
+		const prevUsage = reqId
+			? await loadAcpUsage({ harness, sessionId: sid })
+			: null;
 		this.usageObserved = !!(prevUsage?.context || prevUsage?.cost);
-		this.usageWriter = new AcpUsageWriter(usageSession, () => {
+		this.usageWriter = new AcpUsageWriter({ harness, sessionId: sid }, () => {
 			if (this.usageObserved || this.stopping) return;
 			this.usageObserved = true;
 			this.refreshCapabilities();
@@ -919,12 +783,12 @@ class Bridge implements AcpSteerHost {
 		if (reqId) this.checkLaunchSettings();
 		const hasToolScope =
 			!!this.toolScopes &&
-			(adapterBound === true ||
+			(bound === true ||
 				agentName === "@agentclientprotocol/claude-agent-acp" ||
 				this.antigravityPromptSteering);
 		this.registration = {
 			harness,
-			sessionId,
+			sessionId: sid,
 			pid,
 			cwd,
 			project: git.project,
@@ -940,10 +804,10 @@ class Bridge implements AcpSteerHost {
 					(harness === "pi"
 						? { acpPiOwner: this.steerOwner }
 						: { acpSteerOwner: this.steerOwner })),
-				acpResume: canResume || canLoad ? "1" : "0",
+				acpResume: bit(canResume || canLoad),
 				...(hasToolScope && { acpToolScope: "1" }),
 				acpQuestions: "1",
-				acpImage: this.capabilities?.promptCapabilities?.image ? "1" : "0",
+				acpImage: bit(this.capabilities?.promptCapabilities?.image),
 				...this.runtimeMeta(),
 			},
 		};
@@ -951,19 +815,28 @@ class Bridge implements AcpSteerHost {
 		await this.connectDaemon();
 		delete this.registration.name;
 		stopSignal.throwIfAborted();
-		if (reqId) await this.openLoadedTranscript(path, stopSignal);
+		if (reqId) {
+			if (this.rootReplay) this.writeBlock(this.rootReplay);
+			this.transcript = await openLoadedTranscript(
+				this.options,
+				path,
+				stopSignal,
+				this.rootReplay?.replay,
+			);
+			await this.dropReplay();
+		}
 		const tmp = `${this.identityPath}.tmp`;
 		await writeFile(tmp, JSON.stringify(this.registration), { mode: 0o600 });
 		await rename(tmp, this.identityPath);
 		this.ready = true;
-		await this.kiloEvents?.bind(sessionId, this.children, !!reqId);
+		await this.kiloEvents?.bind(sid, this.children, !!reqId);
 		this.children.persist();
-		this.applySetupUpdates(sessionId);
+		this.applySetupUpdates(sid);
 		if (reqId && this.vibeChildren) {
 			void conn.agent
 				.request(
 					VIBE_CHILD_RESTORE_METHOD,
-					{ sessionId },
+					{ sessionId: sid },
 					{ cancellationSignal: stopSignal, stopWaitingOnCancel: true },
 				)
 				.catch(
@@ -976,195 +849,28 @@ class Bridge implements AcpSteerHost {
 		this.refreshCapabilities();
 		void this.commands.refresh().then(() => this.refreshCapabilities());
 		this.drainQueue();
-		return { sessionId, connection: conn };
+		return { sessionId: sid, connection: conn };
 	}
 
-	private async hasTranscript(path: string) {
-		const info = await lstat(path).catch((e) =>
-			isErrno(e, "ENOENT") ? null : Promise.reject(e),
-		);
-		if (info && !info.isFile()) throw new Error("Invalid ACP transcript file");
-		return info !== null;
-	}
-
-	private async openLoadedTranscript(path: string, signal: AbortSignal) {
-		const turn = this.rootReplay;
-		if (turn) {
-			const { replay } = turn;
-			if (replay.error) throw replay.error;
-			this.writeBlock(turn);
-			if (replay.partial || replay.partialChildren)
-				this.record(
-					{
-						role: "system",
-						kind: "system",
-						text: "Provider history is partial. Some entries exceeded Pulsar’s replay size limits.",
-					},
-					replay,
-					true,
-				);
-			if (
-				!replay.partial &&
-				this.options.harness === "antigravity" &&
-				this.options.sessionId
-			) {
-				const { restoreAntigravityReplayMedia } = await import(
-					"./antigravity-replay-media.ts"
-				);
-				await restoreAntigravityReplayMedia(
-					this.options.sessionId,
-					replay.path,
-					replay.bytes,
-					MAX_REPLAY,
-					replay.media,
-					this.options.env?.HOME,
-				);
-			}
-			signal.throwIfAborted();
-			try {
-				await link(replay.path, path);
-				replay.published = true;
-				for (const loc of replay.childEditLocations ?? [])
-					indexChildEdit(path, loc);
-			} catch (e) {
-				if (!isErrno(e, "EEXIST") || !(await this.hasTranscript(path))) throw e;
-			}
-			await this.discardRootReplay();
-		}
-		this.transcript = openSync(path, "a", 0o600);
-	}
-
-	private async discardRootReplay() {
-		const replay = this.rootReplay?.replay;
+	private async dropReplay() {
+		const r = this.rootReplay?.replay;
 		this.rootReplay = undefined;
-		if (!replay) return;
-		try {
-			closeSync(replay.fd);
-		} finally {
-			try {
-				if (!replay.published) replay.media.discardStage();
-			} finally {
-				await rm(replay.path, { force: true });
-			}
-		}
-	}
-
-	private async claimTranscript(
-		path: string,
-		sessionId: string,
-		stopSignal: AbortSignal,
-	) {
-		await this.checkArchivePaths(
-			[acpUsagePath(path), acpChildrenIndexPath(path), acpImageDirectory(path)],
-			sessionId,
-		);
-		stopSignal.throwIfAborted();
-		this.checkLaunchSettings();
-		try {
-			return openSync(path, "ax", 0o600);
-		} catch (e) {
-			if (!isErrno(e, "EEXIST")) throw e;
-			throw await this.reusedSessionId(sessionId);
-		}
-	}
-
-	private async checkArchivePaths(paths: string[], sessionId: string) {
-		for (const p of paths) {
-			const exists = await lstat(p).then(
-				() => true,
-				(e) => (isErrno(e, "ENOENT") ? false : Promise.reject(e)),
-			);
-			if (exists) throw await this.reusedSessionId(sessionId);
-		}
-	}
-
-	private async reusedSessionId(sessionId: string) {
-		this.sessionId = undefined;
-		const { harness } = this.options;
-		const client = new DaemonClient();
-		try {
-			await client.connect(false);
-			await client.call(
-				"hello",
-				{ protocol: PROTOCOL_VERSION, registration: { role: "cli" } },
-				1000,
-			);
-			const live = (
-				await client.call<PublicAgent[]>(
-					"list",
-					{ selector: `harness=${harness}` },
-					1000,
-				)
-			).find((a) => a.harness === harness && a.sessionId === sessionId);
-			if (live)
-				return new RpcError(
-					"session_claimed",
-					`${live.id} is live in another process; a client may only speak as its own session`,
-				);
-		} catch {
-		} finally {
-			client.close();
-		}
-		return new RpcError(
-			"session_claimed",
-			`ACP returned a session ID that Pulsar has already recorded for ${harness}: ${sessionId}. Reopen the saved conversation with --resume if intended.`,
-		);
-	}
-
-	private async configureStartup(
-		conn: ClientConnection,
-		sessionId: string,
-		signal: AbortSignal,
-	) {
-		const { settings } = this.options;
-		if (!settings) return;
-		for (const p of this.setupUpdates.splice(0)) {
-			if (
-				p.sessionId === sessionId &&
-				p.update.sessionUpdate === "config_option_update"
-			) {
-				this.setupBudget.metadata.count = Math.max(
-					0,
-					this.setupBudget.metadata.count - 1,
-				);
-				this.setupBudget.metadata.bytes = Math.max(
-					0,
-					this.setupBudget.metadata.bytes -
-						Buffer.byteLength(JSON.stringify(p.update)),
-				);
-				this.controls.update(p.update);
-			} else this.setupUpdates.push(p);
-		}
-		this.startupConfig = true;
-		for (const kind of ["model", "effort"] as const) {
-			const target = settings[kind];
-			if (target === undefined) continue;
-			signal.throwIfAborted();
-			const res = await this.controls.select(
-				conn.agent,
-				sessionId,
-				target,
-				kind,
-			);
-			if (res.result !== "ok")
-				throw new Error(
-					`Could not confirm launch ${kind}: ${res.detail ?? "provider refused the setting"}`,
-				);
-		}
-		this.checkLaunchSettings();
+		this.readingRootReplay = false;
+		await discardRootReplay(r);
 	}
 
 	private async connectDaemon() {
-		await this.daemon.connect(true);
-		if (this.stopping) return this.daemon.close();
+		const d = this.daemon;
+		await d.connect(true);
+		if (this.stopping) return d.close();
 		try {
-			await this.daemon.call("hello", {
+			await d.call("hello", {
 				protocol: PROTOCOL_VERSION,
 				version: VERSION,
 				registration: this.registration,
 			});
 			this.ownsSession = true;
-			await this.daemon.call("set_status", {
+			await d.call("set_status", {
 				status: this.turn || this.steering ? "busy" : "idle",
 			});
 			await this.sendingUsage;
@@ -1174,7 +880,7 @@ class Bridge implements AcpSteerHost {
 				[...this.receipts.keys()].map((id) => this.flushReceipt(id)),
 			);
 		} catch (e) {
-			this.daemon.close();
+			d.close();
 			throw e;
 		}
 		this.retryMs = 500;
@@ -1197,6 +903,10 @@ class Bridge implements AcpSteerHost {
 	private notify(method: string, params: unknown) {
 		if (this.daemon.connected)
 			void this.daemon.call(method, params).catch(() => {});
+	}
+
+	private setStatus(busy: boolean) {
+		this.notify("set_status", { status: busy ? "busy" : "idle" });
 	}
 
 	private recordTurnUsage(value: unknown) {
@@ -1262,9 +972,9 @@ class Bridge implements AcpSteerHost {
 	}
 
 	private async flushReceipt(id: string) {
-		const receipt = this.receipts.get(id);
+		const r = this.receipts.get(id);
 		if (
-			!receipt ||
+			!r ||
 			!this.daemon.connected ||
 			this.flushingReceipts.has(id) ||
 			this.flushingReceipts.size >= MAX_RECEIPTS
@@ -1272,12 +982,12 @@ class Bridge implements AcpSteerHost {
 			return;
 		this.flushingReceipts.add(id);
 		try {
-			await this.daemon.call(receipt.method, receipt.params, 4000);
-			if (this.receipts.get(id) === receipt) this.receipts.delete(id);
+			await this.daemon.call(r.method, r.params, 4000);
+			if (this.receipts.get(id) === r) this.receipts.delete(id);
 		} catch {
 		} finally {
 			this.flushingReceipts.delete(id);
-			if (this.receipts.get(id) !== receipt) {
+			if (this.receipts.get(id) !== r) {
 				const next = [...this.receipts.keys()].find(
 					(k) => !this.flushingReceipts.has(k),
 				);
@@ -1352,13 +1062,13 @@ class Bridge implements AcpSteerHost {
 					],
 					[true, () => steerProtocol(this, idx, turn)],
 				];
-				const delivery = routes.find(([ok]) => ok)![1]();
-				this.steering = delivery.finally(() => {
-					this.steering = undefined;
-					if (!this.turn && !this.queue.length)
-						this.notify("set_status", { status: "idle" });
-					this.drainQueue();
-				});
+				this.steering = routes
+					.find(([ok]) => ok)![1]()
+					.finally(() => {
+						this.steering = undefined;
+						if (!this.turn && !this.queue.length) this.setStatus(false);
+						this.drainQueue();
+					});
 				return;
 			}
 		}
@@ -1369,8 +1079,8 @@ class Bridge implements AcpSteerHost {
 	}
 
 	private async drain() {
-		const { connection, sessionId } = this;
-		if (!connection || !sessionId) return;
+		const { connection: conn, sessionId: sid } = this;
+		if (!conn || !sid) return;
 		while (!this.stopping && !this.steering) {
 			const prompt = this.queue.shift();
 			if (!prompt) return;
@@ -1398,14 +1108,14 @@ class Bridge implements AcpSteerHost {
 				permissions: new Map(),
 			};
 			this.turn = turn;
-			this.notify("set_status", { status: "busy" });
+			this.setStatus(true);
 			try {
 				const content = await this.preparePrompt(prompt);
 				if (!prompt.messageId) this.recordTurnPrompt(turn);
 				this.vibeUsage?.begin();
 				turn.providerPromptInFlight = true;
-				const response = connection.agent.request("session/prompt", {
-					sessionId,
+				const response = conn.agent.request("session/prompt", {
+					sessionId: sid,
 					prompt: content,
 				});
 				this.drainQueue();
@@ -1450,7 +1160,7 @@ class Bridge implements AcpSteerHost {
 					prompt.messageId &&
 					turn.providerPromptInFlight &&
 					!turn.delivered &&
-					!refusedPrompt(err, sessionId)
+					!refusedPrompt(err, sid)
 				)
 					this.unconfirmedHandoff(prompt.messageId, detail);
 				else if (prompt.messageId && !(turn.confirmLaunch && turn.delivered))
@@ -1494,13 +1204,11 @@ class Bridge implements AcpSteerHost {
 		this.turn = undefined;
 		if (turn.printed) this.print("\n");
 		if ((!this.queue.length && !this.steering) || this.stopping)
-			this.notify("set_status", { status: "idle" });
+			this.setStatus(false);
 		await this.flushNativeToolMedia();
 	}
 
-	async confirmKimiSend(
-		request: import("./kimi-kap-sender.ts").KimiSendConfirmation,
-	) {
+	async confirmKimiSend(request: KimiSendConfirmation) {
 		if (
 			!this.ready ||
 			this.stopping ||
@@ -1512,21 +1220,18 @@ class Bridge implements AcpSteerHost {
 	}
 
 	async cancel(childId?: string): Promise<InterruptResult> {
-		const { connection } = this;
-		if (!connection) return "not-running";
+		const conn = this.connection;
+		if (!conn) return "not-running";
 		if (childId !== undefined) {
 			if (this.qwenScopes)
 				return this.qwenScopes.stop(childId, (m, p) =>
-					connection.agent.request(m, p, {
-						cancellationSignal: AbortSignal.timeout(3000),
-						stopWaitingOnCancel: true,
-					}),
+					conn.agent.request(m, p, cancelSig(3000)),
 				);
 			if (this.kap && this.children?.announced(childId))
 				return this.kap.stopChild(childId);
 			return (
 				this.children?.cancel(childId, async () => {
-					const sent = connection.agent.notify("session/cancel", {
+					const sent = conn.agent.notify("session/cancel", {
 						sessionId: childId,
 					});
 					this.cancelChildInteractions(childId);
@@ -1534,13 +1239,13 @@ class Bridge implements AcpSteerHost {
 				}) ?? "not-running"
 			);
 		}
-		const { turn, sessionId } = this;
-		if (!turn || !sessionId || (turn.prompt && !turn.providerPromptInFlight))
+		const { turn, sessionId: sid } = this;
+		if (!turn || !sid || (turn.prompt && !turn.providerPromptInFlight))
 			return "not-running";
 		turn.stop ??= new AcpTurnStop();
 		return turn.stop.send(async () => {
 			turn.cancelled = true;
-			const sent = connection.agent.notify("session/cancel", { sessionId });
+			const sent = conn.agent.notify("session/cancel", { sessionId: sid });
 			void this.qwenInput?.item.finish();
 			for (const c of turn.permissions.values()) c();
 			await sent;
@@ -1561,9 +1266,9 @@ class Bridge implements AcpSteerHost {
 		)
 			return cancelled;
 		const opt = (k: string) => req.options.find((o) => o.kind === k);
-		const allowAlways = opt("allow_always"),
-			allow = opt("allow_once") ?? allowAlways,
-			deny = opt("reject_once");
+		const allowAlways = opt("allow_always");
+		const allow = opt("allow_once") ?? allowAlways;
+		const deny = opt("reject_once");
 		const { harness } = this.options;
 		const owner =
 			harness === "antigravity" && req.sessionId === this.sessionId
@@ -1724,130 +1429,9 @@ class Bridge implements AcpSteerHost {
 		}
 	}
 
-	private bufferRootReplay(
-		sessionId: string,
-		raw: SessionUpdate,
-		update: SessionUpdate,
-	): boolean {
-		if (sessionId !== this.options.sessionId) return false;
-		const turn = this.rootReplay;
-		if (!this.readingRootReplay || !turn) return true;
-		const { replay } = turn;
-		if (replay.error || replay.full) return true;
-		try {
-			if (
-				update.sessionUpdate === "compaction_update" ||
-				update.sessionUpdate === "compaction_summary_chunk"
-			) {
-				this.recordCompaction(sessionId, update, turn);
-				return true;
-			}
-			if (Buffer.byteLength(JSON.stringify(update)) > MAX_SETUP) {
-				this.flushBlock(turn);
-				replay.partial = true;
-			} else {
-				const t = raw.sessionUpdate;
-				const att =
-					"content" in raw &&
-					(t === "user_message_chunk" ||
-						t === "agent_thought_chunk" ||
-						t === "agent_message_chunk")
-						? replay.media.save(raw.content)
-						: null;
-				const toolMedia =
-					t === "tool_call" || t === "tool_call_update"
-						? acpToolMedia(raw, replay.media)
-						: undefined;
-				this.update(turn, update, att, toolMedia);
-			}
-		} catch (e) {
-			replay.error = new Error("ACP history replay write failed", { cause: e });
-		}
-		return true;
-	}
-
-	private bufferSetupUpdate(sessionId: string, raw: SessionUpdate) {
-		let pendingMedia = 0;
-		const update = acpTranscriptUpdate(raw, (encoded) => {
-			if (
-				(sessionId === this.options.sessionId &&
-					raw.sessionUpdate !== "session_message" &&
-					raw.sessionUpdate !== "session_message_chunk") ||
-				encoded.length + pendingMedia + this.bufferedMediaBytes > MAX_SETUP / 2
-			)
-				return false;
-			pendingMedia += encoded.length;
-			return true;
-		});
-		let budget = this.setupBudget.history;
-		let key: string | undefined;
-		switch (update.sessionUpdate) {
-			case "available_commands_update":
-			case "config_option_update":
-			case "current_mode_update":
-			case "session_info_update":
-			case "usage_update":
-				budget = this.setupBudget.metadata;
-				break;
-			case "agent_message_chunk":
-			case "agent_thought_chunk":
-			case "user_message_chunk":
-			case "tool_call":
-			case "tool_call_update":
-			case "compaction_update":
-			case "compaction_summary_chunk":
-				if (this.bufferRootReplay(sessionId, raw, update)) return;
-				break;
-			case "plan":
-			case "plan_update":
-			case "plan_removed": {
-				budget = this.setupBudget.plans;
-				key = planKey(sessionId, update);
-				const idx = this.setupUpdates.findIndex((x) => x.plan?.key === key);
-				if (idx >= 0) {
-					budget.count--;
-					budget.bytes -= this.setupUpdates[idx]!.plan!.bytes;
-					this.setupUpdates.splice(idx, 1);
-				}
-				break;
-			}
-			case "notice":
-			case "subagent_update":
-			case "session_message":
-			case "session_message_chunk":
-				break;
-			default:
-				return;
-		}
-		const bytes = Buffer.byteLength(JSON.stringify(update));
-		if (budget.count >= 200 || budget.bytes + bytes > MAX_SETUP) {
-			if (budget === this.setupBudget.history && this.readingRootReplay) {
-				const owner =
-					update.sessionUpdate === "subagent_update"
-						? update.sessionId
-						: sessionId;
-				if (this.partialSetup.size < 200) this.partialSetup.add(owner);
-				if (this.rootReplay) {
-					if (owner === this.options.sessionId)
-						this.rootReplay.replay.partial = true;
-					else this.rootReplay.replay.partialChildren = true;
-				}
-			}
-			return;
-		}
-		budget.count++;
-		budget.bytes += bytes;
-		this.bufferedMediaBytes += pendingMedia;
-		this.setupUpdates.push({
-			sessionId,
-			update,
-			...(key && { plan: { key, bytes } }),
-		});
-	}
-
-	private applySetupUpdates(sessionId: string) {
-		for (const p of this.setupUpdates.splice(0)) {
-			if (this.childUpdate(p.sessionId, p.update) || p.sessionId !== sessionId)
+	private applySetupUpdates(sid: string) {
+		for (const p of this.setup.updates.splice(0)) {
+			if (this.childUpdate(p.sessionId, p.update) || p.sessionId !== sid)
 				continue;
 			const t = p.update.sessionUpdate;
 			if (
@@ -1859,11 +1443,12 @@ class Bridge implements AcpSteerHost {
 				this.sessionUpdate(p.update);
 			else this.controls.update(p.update);
 		}
-		for (const id of this.partialSetup) this.children?.markReplayPartial(id);
-		this.partialSetup.clear();
+		for (const id of this.setup.partialSetup)
+			this.children?.markReplayPartial(id);
+		this.setup.partialSetup.clear();
 	}
 
-	private childUpdate(sessionId: string, update: SessionUpdate): boolean {
+	private childUpdate(sid: string, update: SessionUpdate): boolean {
 		try {
 			if (
 				this.sessionId &&
@@ -1871,7 +1456,7 @@ class Bridge implements AcpSteerHost {
 				this.vibeChildren &&
 				applyVibeChild(
 					this.sessionId,
-					sessionId,
+					sid,
 					update,
 					this.children,
 					this.vibeChildren,
@@ -1879,15 +1464,15 @@ class Bridge implements AcpSteerHost {
 			)
 				return true;
 			if (update.sessionUpdate === "notice") {
-				const root = sessionId === this.sessionId;
-				if (root || this.children?.announced(sessionId)) {
+				const root = sid === this.sessionId;
+				if (root || this.children?.announced(sid)) {
 					const title = conversationTitle(update.title);
 					if (title)
 						this.notify("acp.notice", {
 							title,
 							description: conversationTitle(update.description),
 							severity: update.severity,
-							...(!root && { childSessionId: sessionId }),
+							...(!root && { childSessionId: sid }),
 						});
 				}
 				return true;
@@ -1895,79 +1480,77 @@ class Bridge implements AcpSteerHost {
 			if (
 				update.sessionUpdate === "subagent_update" &&
 				update.state?.state === "idle" &&
-				this.children?.ownedBy(update.sessionId, sessionId)
+				this.children?.ownedBy(update.sessionId, sid)
 			)
 				this.cancelChildInteractions(update.sessionId);
 			const used =
-				this.children?.update(sessionId, update, (ev) => this.record(ev)) ??
-				false;
+				this.children?.update(sid, update, (ev) => this.record(ev)) ?? false;
 			if (
 				this.kap &&
 				update.sessionUpdate === "subagent_update" &&
-				this.children?.ownedBy(update.sessionId, sessionId)
+				this.children?.ownedBy(update.sessionId, sid)
 			)
 				this.children.setPromptable(update.sessionId, true);
 			return used;
 		} catch (e) {
 			console.error("ACP child update could not be recorded", e);
 			return (
-				sessionId !== this.sessionId ||
-				update.sessionUpdate === "subagent_update"
+				sid !== this.sessionId || update.sessionUpdate === "subagent_update"
 			);
 		}
 	}
 
 	private runtimeMeta() {
 		const commands = this.commands.list(this.controls.catalog());
+		const entries = [...commands.values()];
+		const digest = createHash("sha256")
+			.update(
+				JSON.stringify([
+					entries.map(({ entry }) => entry),
+					this.controls.selection?.current,
+					this.controls.modeChoices(),
+				]),
+			)
+			.digest("hex")
+			.slice(0, 16);
+		const steer =
+			this.steeringProtocol ||
+			this.antigravityPromptSteering ||
+			this.qwenSteering ||
+			this.diracSteering ||
+			this.piSteering?.ready;
 		return {
 			...(this.conversationTitle !== undefined && {
 				acpTitle: this.conversationTitle,
 			}),
-			acpControlsRevision: createHash("sha256")
-				.update(
-					JSON.stringify([
-						[...commands.values()].map(({ entry }) => entry),
-						this.controls.selection?.current,
-						this.controls.modeChoices(),
-					]),
-				)
-				.digest("hex")
-				.slice(0, 16),
+			acpControlsRevision: digest,
 			acpEffort: this.controls.current("effort") ?? "",
-			acpModes: this.controls.selection?.modes.length ? "1" : "0",
-			acpCommands: commands.size ? "1" : "0",
-			acpSubagents:
-				this.children?.observed || this.options.harness === "kimi" ? "1" : "0",
-			acpSkills: [...commands.values()].some(({ entry }) => entry.skill)
-				? "1"
-				: "0",
-			acpUsage: this.usageObserved ? "1" : "0",
-			acpSteer:
-				this.steeringProtocol ||
-				this.antigravityPromptSteering ||
-				this.qwenSteering ||
-				this.diracSteering ||
-				this.piSteering?.ready
-					? "1"
-					: "0",
+			acpModes: bit(this.controls.selection?.modes.length),
+			acpCommands: bit(commands.size),
+			acpSubagents: bit(
+				this.children?.observed || this.options.harness === "kimi",
+			),
+			acpSkills: bit(entries.some(({ entry }) => entry.skill)),
+			acpUsage: bit(this.usageObserved),
+			acpSteer: bit(steer),
 		};
 	}
 
 	refreshCapabilities() {
-		const { registration } = this;
-		if (!registration || this.stopping) return;
+		const reg = this.registration;
+		if (!reg || this.stopping) return;
 		const next = this.runtimeMeta();
 		if (
-			registration.model === this.controls.model &&
-			Object.entries(next).every(([k, v]) => registration.meta?.[k] === v)
+			reg.model === this.controls.model &&
+			Object.entries(next).every(([k, v]) => reg.meta?.[k] === v)
 		)
 			return;
-		registration.model = this.controls.model;
-		registration.meta = { ...registration.meta, ...next };
+		reg.model = this.controls.model;
+		reg.meta = { ...reg.meta, ...next };
 		this.notify("hello", {
 			protocol: PROTOCOL_VERSION,
 			version: VERSION,
-			registration,
+			registration: reg,
 		});
 	}
 
@@ -1997,13 +1580,13 @@ class Bridge implements AcpSteerHost {
 				}
 			}
 		} else if (isPlanUpdate(update) && this.sessionId) {
-			const event = this.plans.apply(this.sessionId, update);
-			if (!event) return;
+			const ev = this.plans.apply(this.sessionId, update);
+			if (!ev) return;
 			if (this.turn) {
 				this.confirmDelivery(this.turn);
 				this.flushBlock(this.turn);
 			}
-			this.record(event);
+			this.record(ev);
 		} else if (isCompactionUpdate(update) && this.sessionId) {
 			this.recordCompaction(this.sessionId, update, this.turn);
 		} else if (this.controls.update(update)) {
@@ -2043,33 +1626,33 @@ class Bridge implements AcpSteerHost {
 	}
 
 	private recordCompaction(
-		sessionId: string,
+		sid: string,
 		update: Extract<
 			SessionUpdate,
 			{ sessionUpdate: "compaction_update" | "compaction_summary_chunk" }
 		>,
 		turn?: Turn,
 	) {
-		const event = this.compactions.apply(sessionId, update);
-		if (!event) return;
+		const ev = this.compactions.apply(sid, update);
+		if (!ev) return;
 		if (turn) this.flushBlock(turn);
-		this.record(event, turn?.replay);
+		this.record(ev, turn?.replay);
 	}
 
 	private turnForInteraction(
-		sessionId: unknown,
+		sid: unknown,
 		providerChild = false,
 	): Turn | undefined {
 		if (!this.ready || this.stopping) return;
 		if (
-			typeof sessionId === "string" &&
-			(providerChild || this.children?.announced(sessionId))
+			typeof sid === "string" &&
+			(providerChild || this.children?.announced(sid))
 		) {
 			const turn =
-				this.childInteractions.get(sessionId) ??
+				this.childInteractions.get(sid) ??
 				(this.childInteractions.size < MAX_PERMS
 					? {
-							childSessionId: sessionId,
+							childSessionId: sid,
 							cancelled: false,
 							delivered: true,
 							printed: false,
@@ -2078,14 +1661,14 @@ class Bridge implements AcpSteerHost {
 					: undefined);
 			return turn?.cancelled ? undefined : turn;
 		}
-		if (sessionId !== this.sessionId || this.turn?.cancelled) return;
+		if (sid !== this.sessionId || this.turn?.cancelled) return;
 		return (
 			this.turn ?? (this.detachedActivity ? this.detachedTurn() : undefined)
 		);
 	}
 
-	private cancelChildInteractions(sessionId: string) {
-		const turn = this.childInteractions.get(sessionId);
+	private cancelChildInteractions(sid: string) {
+		const turn = this.childInteractions.get(sid);
 		if (!turn) return;
 		turn.cancelled = true;
 		for (const c of turn.permissions.values()) c();
@@ -2100,7 +1683,7 @@ class Bridge implements AcpSteerHost {
 			permissions: new Map(),
 		};
 		this.turn = turn;
-		this.notify("set_status", { status: "busy" });
+		this.setStatus(true);
 		this.refreshDetached(turn);
 		return turn;
 	}
@@ -2126,7 +1709,7 @@ class Bridge implements AcpSteerHost {
 		if (turn.printed) this.print("\n");
 		this.turn = undefined;
 		void this.flushNativeToolMedia();
-		this.notify("set_status", { status: "idle" });
+		this.setStatus(false);
 		this.drainQueue();
 	}
 
@@ -2153,7 +1736,7 @@ class Bridge implements AcpSteerHost {
 		proof?: unknown;
 		tool?: unknown;
 	}) {
-		const unsupported = { result: "unsupported" } as const;
+		const fail = { result: "unsupported" } as const;
 		const { harness } = this.options;
 		if (harness === "qwen") {
 			const sid = await this.qwenScopes?.consume(
@@ -2161,14 +1744,13 @@ class Bridge implements AcpSteerHost {
 				req.proof,
 				req.tool,
 			);
-			return sid ? { result: "ok", sessionId: sid } : unsupported;
+			return sid ? { result: "ok", sessionId: sid } : fail;
 		}
 		if (harness === "kilo") {
 			const path = req.lineage;
+			if (!kiloLineage(path) || path[0] !== this.sessionId || !this.children)
+				return fail;
 			if (
-				!kiloLineage(path) ||
-				path[0] !== this.sessionId ||
-				!this.children ||
 				this.toolScopes?.consumeHostClaim(
 					JSON.stringify(path),
 					req.callId,
@@ -2177,13 +1759,13 @@ class Bridge implements AcpSteerHost {
 					OPENCODE_SESSION_ID,
 				) !== path.at(-1)
 			)
-				return unsupported;
+				return fail;
 			for (let i = 1; i < path.length; i++) {
-				const parent = path[i - 1]!,
-					id = path[i]!;
+				const p = path[i - 1]!;
+				const id = path[i]!;
 				if (!this.children.announced(id))
 					this.children.update(
-						parent,
+						p,
 						{
 							sessionUpdate: "subagent_update",
 							sessionId: id,
@@ -2191,7 +1773,7 @@ class Bridge implements AcpSteerHost {
 						},
 						() => {},
 					);
-				if (!this.children.ownedBy(id, parent)) return unsupported;
+				if (!this.children.ownedBy(id, p)) return fail;
 			}
 			if (path.length > 1) await this.children.flush();
 			return { result: "ok", sessionId: path.at(-1) };
@@ -2208,10 +1790,10 @@ class Bridge implements AcpSteerHost {
 				this.addressedChildren ? OPENCODE_SESSION_ID : undefined,
 			);
 			if (this.addressedChildren && sid !== this.sessionId) {
-				if (!sid || !this.children?.announced(sid)) return unsupported;
+				if (!sid || !this.children?.announced(sid)) return fail;
 				await this.children.flush();
 			}
-			return sid ? { result: "ok", sessionId: sid } : unsupported;
+			return sid ? { result: "ok", sessionId: sid } : fail;
 		}
 		const sid = this.toolScopes?.consume(req.callId, req.proof, req.tool);
 		if (sid === this.sessionId) return { result: "ok", sessionId: sid };
@@ -2219,7 +1801,7 @@ class Bridge implements AcpSteerHost {
 			await this.children.flush();
 			return { result: "ok", sessionId: sid };
 		}
-		return unsupported;
+		return fail;
 	}
 
 	private async control(req: {
@@ -2232,17 +1814,17 @@ class Bridge implements AcpSteerHost {
 		line?: string;
 		mode?: string;
 	}) {
+		const fail = (detail: string) => ({
+			result: "unsupported" as const,
+			detail,
+		});
 		if (!this.ready && !this.stopping) {
 			if (req.kind === "mode.get" || req.kind === "commands")
 				await this.startupFinished;
 			else return { result: "busy", detail: "The ACP session is starting." };
 		}
-		const unavailable = {
-			result: "unsupported",
-			detail: "The ACP session is unavailable.",
-		} as const;
 		if (!this.ready || !this.connection || !this.sessionId || this.stopping)
-			return unavailable;
+			return fail("The ACP session is unavailable.");
 		if (req.childSessionId !== undefined) {
 			if (
 				typeof req.childSessionId !== "string" ||
@@ -2251,11 +1833,11 @@ class Bridge implements AcpSteerHost {
 					!(req.kind === "command" && typeof req.line === "string"))
 			)
 				return { result: "unsupported" };
-			const lineArg = req.kind === "commands" ? undefined : req.line;
+			const arg = req.kind === "commands" ? undefined : req.line;
 			return (
 				(this.kap
-					? this.kap.childCommand(req.childSessionId, lineArg)
-					: this.addressedChildren?.command(req.childSessionId, lineArg)) ?? {
+					? this.kap.childCommand(req.childSessionId, arg)
+					: this.addressedChildren?.command(req.childSessionId, arg)) ?? {
 					result: "unsupported",
 				}
 			);
@@ -2272,7 +1854,7 @@ class Bridge implements AcpSteerHost {
 					this.commands.list(this.controls.catalog()).get(name)?.revalidateSkill
 				),
 			);
-			if (this.stopping) return unavailable;
+			if (this.stopping) return fail("The ACP session is unavailable.");
 			this.refreshCapabilities();
 		}
 		const modes = this.controls.selection;
@@ -2281,13 +1863,9 @@ class Bridge implements AcpSteerHost {
 			!!this.steering ||
 			this.switchingConfig ||
 			this.queue.length > 0;
-		const busyDetail = busy
-			? { detail: "Wait for the current ACP operation to finish." }
-			: {};
-		const busyRes = {
-			result: "busy" as const,
-			detail: "Wait for the current ACP operation to finish.",
-		};
+		const busyMsg = "Wait for the current ACP operation to finish.";
+		const busyDetail = busy ? { detail: busyMsg } : {};
+		const busyRes = { result: "busy" as const, detail: busyMsg };
 		if (req.kind === "mode.get")
 			return {
 				result: "ok",
@@ -2307,10 +1885,9 @@ class Bridge implements AcpSteerHost {
 		}
 		if (req.kind === "mode.set" && typeof req.mode === "string")
 			return busy ? busyRes : this.selectConfig(req.mode, "mode");
-		if (line === null)
-			return { result: "unsupported", detail: "Unknown ACP control request." };
+		if (line === null) return fail("Unknown ACP control request.");
 		if (!name || line.length > 4000 || /\p{Cc}/u.test(line))
-			return { result: "unsupported", detail: "Invalid ACP command." };
+			return fail("Invalid ACP command.");
 		const args = line.slice(name.length + 1).trim();
 		if (isAcpSelectorCommand(name)) {
 			const choices = this.controls.commandChoices(name);
@@ -2319,18 +1896,12 @@ class Bridge implements AcpSteerHost {
 				if (args && this.controls.hasChoice(name, args))
 					return busy ? busyRes : this.selectConfig(args, name);
 				if (!native || (args && !(name === "effort" && native.args)))
-					return {
-						result: "unsupported",
-						detail: this.controls.commandHelp(name),
-					};
+					return fail(this.controls.commandHelp(name));
 			}
 		}
 		const cmd = this.commands.list(this.controls.catalog()).get(name);
 		if (!cmd)
-			return {
-				result: "unsupported",
-				detail: "The session does not have this ACP command or skill.",
-			};
+			return fail("The session does not have this ACP command or skill.");
 		if (busy) return busyRes;
 		this.enqueue({
 			text: line,
@@ -2461,15 +2032,19 @@ class Bridge implements AcpSteerHost {
 			const limit = MAX_TEXT / 2;
 			let offset = 0;
 			while (offset < text.length) {
-				const block = (turn.block ??= {
+				turn.block ??= {
 					id: randomUUID(),
 					kind,
 					messageId: update.messageId,
 					text: "",
 					lastWrite: 0,
 					written: 0,
-				});
-				if (att && offset === 0) (block.attachments ??= []).push(att);
+				};
+				const block = turn.block;
+				if (att && offset === 0) {
+					block.attachments ??= [];
+					block.attachments.push(att);
+				}
 				const end = nextChunkEnd(text, offset, limit - block.text.length);
 				const part = text.slice(offset, end);
 				if (kind === "text" && !turn.replay) this.print(part);
@@ -2507,12 +2082,13 @@ class Bridge implements AcpSteerHost {
 		>,
 		scope?: symbol,
 	) {
+		const media = this.media ? acpToolMedia(update, this.media) : undefined;
 		for (const ev of this.tools.apply(
 			update,
 			this.options.harness,
 			false,
 			scope,
-			this.media ? acpToolMedia(update, this.media) : undefined,
+			media,
 		)) {
 			const row = { ...ev, ts: Date.now() };
 			this.record(row);
@@ -2532,14 +2108,14 @@ class Bridge implements AcpSteerHost {
 
 	private flushNativeToolMedia(): Promise<void> | undefined {
 		if (this.nativeMediaFlush) return this.nativeMediaFlush;
-		const session = this.sessionId,
-			writer = this.media;
-		if (!session || !writer || !this.pendingToolMedia.size) return;
+		const sid = this.sessionId;
+		const writer = this.media;
+		if (!sid || !writer || !this.pendingToolMedia.size) return;
 		this.nativeMediaFlush = (async () => {
 			while (this.pendingToolMedia.size) {
 				const rows = new Map(this.pendingToolMedia);
 				const refs = await recoverAntigravityToolMedia(
-					session,
+					sid,
 					rows,
 					writer,
 					this.options.env?.HOME,
@@ -2556,20 +2132,20 @@ class Bridge implements AcpSteerHost {
 	}
 
 	writeBlock(turn: AcpSteerTurn) {
-		const block = (turn as Turn).block;
-		if (!block || block.written === block.text.length) return;
+		const b = (turn as Turn).block;
+		if (!b || b.written === b.text.length) return;
 		this.record(
 			{
-				role: block.kind === "user" ? "user" : "assistant",
-				kind: block.kind === "user" ? "text" : block.kind,
-				text: block.text,
-				id: block.id,
-				...(block.attachments?.length && { acpImages: block.attachments }),
+				role: b.kind === "user" ? "user" : "assistant",
+				kind: b.kind === "user" ? "text" : b.kind,
+				text: b.text,
+				id: b.id,
+				...(b.attachments?.length && { acpImages: b.attachments }),
 			},
 			(turn as Turn).replay,
 		);
-		block.written = block.text.length;
-		block.lastWrite = Date.now();
+		b.written = b.text.length;
+		b.lastWrite = Date.now();
 	}
 
 	private checkLaunchSettings() {
@@ -2590,61 +2166,14 @@ class Bridge implements AcpSteerHost {
 		replay?: RootReplay,
 		notice = false,
 	) {
-		const file = replay?.fd ?? this.transcript;
-		if (file === undefined) return;
-		try {
-			const { text, ...rest } = event;
-			const { harness, sessionId: optSessionId } = this.options;
-			const session = this.sessionId ?? optSessionId;
-			const scope =
-				harness === "antigravity"
-					? namespacedChild(session, rest.tool?.callId)
-					: undefined;
-			const row = {
-				...(scope && { sidechain: scope.child }),
-				id: randomUUID(),
-				ts: Date.now(),
-				...rest,
-				text: text.slice(0, MAX_TEXT),
-			};
-			let line = JSON.stringify(row);
-			if (Buffer.byteLength(line) > MAX_TEXT * 4) {
-				row.text = row.text.slice(0, MAX_TEXT / 4);
-				if (row.tool)
-					row.tool = { ...row.tool, input: undefined, truncated: true };
-				line = JSON.stringify(row);
-			}
-			const length = Buffer.byteLength(line) + 1;
-			if (length > MAX_TEXT * 4 + 1) {
-				if (replay) replay.partial = true;
-				return;
-			}
-			if (replay && replay.bytes + length > MAX_REPLAY - (notice ? 0 : 1024)) {
-				replay.partial = true;
-				replay.full = true;
-				return;
-			}
-			const indexed =
-				scope &&
-				row.kind === "tool_result" &&
-				row.tool?.isError === false &&
-				row.tool?.detail?.edits !== undefined;
-			const offset = indexed ? (replay?.bytes ?? fstatSync(file).size) : 0;
-			const bytes = writeSync(file, `${line}\n`);
-			if (indexed && scope && session && bytes === length) {
-				const loc = { ...scope, offset, length };
-				if (replay) (replay.childEditLocations ??= []).push(loc);
-				else indexChildEdit(acpTranscriptPath(harness, session), loc);
-			}
-			if (replay) {
-				if (bytes !== length)
-					throw new Error("Incomplete ACP transcript write");
-				replay.bytes += bytes;
-			}
-		} catch (e) {
-			if (replay) throw e;
-			console.error("ACP transcript write failed", e);
-		}
+		recordRow(
+			this.options,
+			this.sessionId,
+			event,
+			replay,
+			notice,
+			this.transcript,
+		);
 	}
 
 	async close() {
@@ -2670,27 +2199,24 @@ class Bridge implements AcpSteerHost {
 			for (const c of this.turn.permissions.values()) c();
 			if (!this.turn.prompt) this.writeBlock(this.turn);
 		}
-		const { connection } = this;
+		const conn = this.connection;
 		if (
-			connection &&
-			!connection.signal.aborted &&
+			conn &&
+			!conn.signal.aborted &&
 			this.sessionId &&
 			(!this.options.sessionId || this.ownsSession)
 		) {
-			if (this.capabilities?.sessionCapabilities?.close != null) {
-				await connection.agent
+			if (this.capabilities?.sessionCapabilities?.close != null)
+				await conn.agent
 					.request(
 						"session/close",
 						{ sessionId: this.sessionId },
-						{
-							cancellationSignal: AbortSignal.timeout(1000),
-							stopWaitingOnCancel: true,
-						},
+						cancelSig(1000),
 					)
 					.catch(() => {});
-			} else if (this.turn) void this.cancel().catch(() => {});
+			else if (this.turn) void this.cancel().catch(() => {});
 		}
-		connection?.close();
+		conn?.close();
 		await this.draining;
 		await this.children?.flush();
 		await this.steering;
@@ -2699,101 +2225,27 @@ class Bridge implements AcpSteerHost {
 		await this.flushNativeToolMedia();
 		this.daemon.close();
 		if (this.transcript !== undefined) closeSync(this.transcript);
-		await this.discardRootReplay();
+		await this.dropReplay();
 	}
-}
-
-async function prepareStdioTransport(
-	options: AcpBridgeOptions,
-	binary: string,
-	args: string[],
-	cwd: string,
-	env: NodeJS.ProcessEnv,
-	identityDir: string,
-	mcp: McpServerStdio,
-	toolKey?: string,
-) {
-	let mcpServers = DEFERRED_MCP.has(options.harness) ? [] : [mcp];
-	let qwenScopes: QwenToolScopes | undefined,
-		scopedKilo = false,
-		kiloEvents: KiloEvents | undefined,
-		piSteering: PiAcpSteering | undefined;
-	if (options.harness === "qwen" && toolKey) {
-		qwenScopes = new QwenToolScopes(identityDir, toolKey);
-		if (await qwenScopes.start(env)) mcpServers = [mcp];
-	} else if (options.harness === "kilo" && toolKey) {
-		const key = randomUUID(),
-			path = join(identityDir, "kilo.sock");
-		scopedKilo = await prepareKiloPlugin(env, identityDir, toolKey, {
-			path,
-			key,
-		});
-		if (scopedKilo) {
-			kiloEvents = new KiloEvents(path, key);
-			await kiloEvents.listen();
-			mcpServers = [mcp];
-		}
-	} else if (options.harness === "codewhale") {
-		env.CODEWHALE_MCP_CONFIG = await codewhaleMcpConfig(
-			binary,
-			cwd,
-			env,
-			identityDir,
-			mcp,
-		);
-		mcpServers = [];
-	} else if (
-		options.harness === "deepagents-code" &&
-		!args.some((a) => a === "--no-mcp" || a.split("=")[0] === "--mcp-config")
-	) {
-		const name = `pulsar_managed_${createHash("sha256").update(resolve(stateDir())).digest("hex").slice(0, 12)}`;
-		const path = join(identityDir, "mcp.json");
-		await writeFile(
-			path,
-			JSON.stringify({
-				mcpServers: {
-					[name]: {
-						command: mcp.command,
-						args: mcp.args,
-						env: Object.fromEntries(mcp.env.map((e) => [e.name, e.value])),
-					},
-				},
-			}),
-			{ mode: 0o600, flag: "wx" },
-		);
-		args.push("--mcp-config", path);
-		mcpServers = [];
-	} else if (options.harness === "pi") {
-		const path = join(identityDir, "pi");
-		const candidate = new PiAcpSteering(path);
-		try {
-			await candidate.listen();
-			env[PI_ACP_STEERING] = path;
-			piSteering = candidate;
-		} catch {
-			candidate.close();
-		}
-	}
-	return { mcpServers, qwenScopes, scopedKilo, kiloEvents, piSteering };
 }
 
 export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 	const [binary, ...args] = options.command;
 	if (!binary) throw new Error("An ACP command is required");
 	const cwd = resolve(options.cwd);
+	const baseEnv: NodeJS.ProcessEnv = { ...process.env, ...options.env };
 	const useKap =
 		options.harness === "kimi" &&
 		(await import("./kimi-kap-owner.ts").then((o) =>
 			options.sessionId
 				? o.isKimiKapOwner(options.sessionId)
 				: o.newKimiKapOwner(options.command, cwd, {
-						...process.env,
-						...options.env,
+						...baseEnv,
 						[ACP_IDENTITY_ENV]: ACP_UNSCOPED_SHELL,
 					}),
 		));
-	const identityDir = await mkdtemp(join(tmpdir(), "pulsar-acp-"));
-	const identityPath = join(identityDir, "session.json");
+	const idDir = await mkdtemp(join(tmpdir(), "pulsar-acp-"));
+	const identityPath = join(idDir, "session.json");
 	const toolKey = TOOL_KEY_HARNESSES.has(options.harness)
 		? randomUUID()
 		: undefined;
@@ -2808,287 +2260,41 @@ export async function runAcpBridge(options: AcpBridgeOptions): Promise<void> {
 		],
 	};
 	const env: NodeJS.ProcessEnv = {
-		...process.env,
-		...options.env,
+		...baseEnv,
 		[ACP_IDENTITY_ENV]: UNSCOPED_HARNESSES.has(options.harness)
 			? ACP_UNSCOPED_SHELL
 			: identityPath,
 	};
-
-	const runLifecycle = async (
-		bridge: Bridge,
-		ctrl: AbortController,
-		start: () => Promise<{
-			connection: ClientConnection;
-			races: Promise<unknown>[];
-		}>,
-		cleanup: () => Promise<void>,
-	) => {
-		const unwatch = watchStopSignals(() => ctrl.abort());
-		let stopInput: (() => void) | undefined;
-		try {
-			const { connection, races } = await start();
-			if (options.initialPrompt)
-				bridge.enqueue({ text: options.initialPrompt });
-			stopInput = readPromptLines((text) => bridge.enqueue({ text }));
-			await Promise.race([onAbort(ctrl.signal), ...races, connection.closed]);
-		} finally {
-			unwatch();
-			stopInput?.();
-			await cleanup();
-		}
-	};
-
+	const opts = { ...options, cwd };
 	if (useKap) {
-		const ctrl = new AbortController();
-		let client: import("./kimi-kap-client.ts").KimiKapClient | undefined,
-			bridge: Bridge | undefined,
-			kap: KimiKapAgent | undefined;
-		let fallback = false;
-		try {
-			const [
-				{ KimiKapClient },
-				{ KimiKapAgent },
-				{ kimiKapPath, markKimiKapOwner },
-			] = await Promise.all([
-				import("./kimi-kap-client.ts"),
-				import("./kimi-kap-agent.ts"),
-				import("./kimi-kap-owner.ts"),
-			]);
-			const hostPath = await kimiKapPath(identityDir, env.PATH);
-			client = await KimiKapClient.start(
-				binary,
-				cwd,
-				{ ...env, PATH: hostPath, [ACP_IDENTITY_ENV]: ACP_UNSCOPED_SHELL },
-				ctrl.signal,
-			);
-			kap = new KimiKapAgent(client, cwd, markKimiKapOwner);
-			bridge = new Bridge(
-				{ ...options, cwd },
-				identityPath,
-				undefined,
-				undefined,
-				kap,
-			);
-			const activeBridge = bridge,
-				activeKap = kap,
-				activeClient = client;
-			await runLifecycle(
-				activeBridge,
-				ctrl,
-				async () => {
-					const { connection, sessionId } = await activeBridge.start(
-						{ open: (app) => app.connect(activeKap.app) },
-						activeClient.pid,
-						ctrl.signal,
-						[],
-					);
-					const { KimiKapSender } = await import("./kimi-kap-sender.ts");
-					activeKap.sender = new KimiKapSender((req) =>
-						activeBridge.confirmKimiSend(req),
-					);
-					console.error(`Kimi KAP session ${sessionId}`);
-					return { connection, races: [activeClient.closed] };
-				},
-				async () => {
-					activeKap.close();
-					await activeKap.sender?.close();
-					await activeBridge.close();
-					await activeClient.close();
-				},
-			);
-			if (!ctrl.signal.aborted) throw new Error("Kimi managed owner closed");
-		} catch (e) {
-			if (client || options.sessionId || ctrl.signal.aborted) throw e;
-			fallback = true;
-		} finally {
-			if (!client) {
-				kap?.close();
-				await kap?.sender?.close();
-				await bridge?.close();
-			}
-			if (!fallback) await rm(identityDir, { recursive: true, force: true });
-		}
-		if (!fallback) return;
-	}
-
-	const { mcpServers, qwenScopes, scopedKilo, kiloEvents, piSteering } =
-		await prepareStdioTransport(
-			options,
+		const done = await runKapSession(
+			opts,
 			binary,
-			args,
 			cwd,
 			env,
-			identityDir,
-			mcp,
-			toolKey,
+			idDir,
+			(kap) => new Bridge(opts, identityPath, undefined, undefined, kap),
 		);
-	let cleanupOwned = false;
-	try {
-		const [program, launchArgs] = (options.harness === "mistral-vibe"
-			? await vibeSteeringCommand(binary, args, cwd, env.PATH ?? "")
-			: undefined) ?? [binary, args];
-		const run = await platformCommandAsync(program, launchArgs, { env, cwd });
-		const child = spawn(run.cmd, run.args, {
-			cwd,
-			env,
-			...(run.windowsVerbatimArguments && { windowsVerbatimArguments: true }),
-			stdio: ["pipe", "pipe", "inherit"],
-		});
-		const ended = new Promise<{
-			code: number | null;
-			signal: NodeJS.Signals | null;
-		}>((done) => child.once("exit", (code, signal) => done({ code, signal })));
-		const bridge = new Bridge(
-			{ ...options, cwd },
-			identityPath,
-			toolKey && (options.harness !== "kilo" || scopedKilo)
-				? new AcpToolScopes(toolKey)
-				: undefined,
-			piSteering,
-			undefined,
-			kiloEvents,
-			qwenScopes,
-		);
-		cleanupOwned = true;
-		const ctrl = new AbortController();
-		const stopOutput = () => bridge.stopTerminalOutput();
-		process.stdout.on("error", stopOutput);
-		const spawnError = new Promise<never>((_r, reject) =>
-			child.once("error", reject),
-		);
-		try {
-			await runLifecycle(
-				bridge,
-				ctrl,
-				async () => {
-					await Promise.race([
-						spawnError,
-						new Promise<void>((done) => child.once("spawn", done)),
-					]);
-					ctrl.signal.throwIfAborted();
-					if (!child.pid) throw new Error("ACP agent did not start");
-					await piSteering?.own(child.pid);
-					const { connection, sessionId } = await bridge.start(
-						ndJsonStream(
-							Writable.toWeb(child.stdin),
-							Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
-							{
-								maxMessageBytes: 8 * 1024 * 1024,
-							},
-						),
-						child.pid,
-						ctrl.signal,
-						mcpServers,
-					);
-					if (connection.signal.aborted)
-						throw new Error("ACP connection closed during startup");
-					console.error(`ACP session ${sessionId}`);
-					return {
-						connection,
-						races: [
-							spawnError,
-							ended.then(({ code, signal }) => {
-								throw new Error(`ACP agent exited (${signal ?? code})`);
-							}),
-							connection.closed.then(() => {
-								throw new Error("ACP connection closed");
-							}),
-						],
-					};
-				},
-				async () => {
-					try {
-						await bridge.close();
-					} finally {
-						const killChild = (sig: NodeJS.Signals) =>
-							run.windowsVerbatimArguments && child.pid
-								? killTree(child.pid, sig)
-								: child.kill(sig);
-						killChild("SIGTERM");
-						const kill = setTimeout(() => killChild("SIGKILL"), 1000);
-						try {
-							if (child.pid) await ended;
-						} finally {
-							clearTimeout(kill);
-							await rm(identityDir, { recursive: true, force: true });
-							if (process.stdout.writableLength === 0)
-								process.stdout.off("error", stopOutput);
-						}
-					}
-				},
-			);
-		} catch (error) {
-			if (ctrl.signal.aborted) return;
-			if (
-				error instanceof Error &&
-				"code" in error &&
-				error.code === -32000 &&
-				/auth|missing api key/i.test(error.message)
-			) {
-				await options.onAuthenticationRequired?.();
-				throw new Error(
-					`${options.harness} requires authentication. ${options.harness === "antigravity" ? "Run agy acp --login" : "Sign in with its CLI"}, then start the ACP session again.`,
-					{ cause: error },
-				);
-			}
-			throw error;
-		}
-	} finally {
-		if (!cleanupOwned) {
-			qwenScopes?.close();
-			kiloEvents?.close();
-			piSteering?.close();
-			await rm(identityDir, { recursive: true, force: true });
-		}
+		if (done) return;
 	}
-}
-
-function watchStopSignals(stop: () => void): () => void {
-	for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
-		process.once(sig, stop);
-	return () => {
-		for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
-			process.removeListener(sig, stop);
-	};
-}
-
-/** Keep only a bounded partial line even when stdin is a pipe. */
-function readPromptLines(line: (text: string) => void): () => void {
-	let fragments: Buffer[] = [],
-		bytes = 0,
-		oversized = false;
-	const finish = () => {
-		if (oversized) console.error("ACP prompt exceeds the size limit");
-		else if (bytes)
-			line(Buffer.concat(fragments, bytes).toString("utf8").replace(/\r$/, ""));
-		fragments = [];
-		bytes = 0;
-		oversized = false;
-	};
-	const read = (chunk: Buffer) => {
-		let start = 0;
-		while (start < chunk.length) {
-			const nl = chunk.indexOf(10, start);
-			const end = nl === -1 ? chunk.length : nl;
-			const len = end - start;
-			if (!oversized && bytes + len <= MAX_PROMPT) {
-				if (len) fragments.push(Buffer.from(chunk.subarray(start, end)));
-				bytes += len;
-			} else {
-				oversized = true;
-				fragments = [];
-			}
-			if (nl === -1) break;
-			finish();
-			start = nl + 1;
-		}
-	};
-	process.stdin.on("data", read);
-	process.stdin.on("end", finish);
-	return () => {
-		process.stdin.off("data", read);
-		process.stdin.off("end", finish);
-		process.stdin.pause();
-	};
+	await runStdioSession(
+		opts,
+		binary,
+		args,
+		cwd,
+		env,
+		idDir,
+		mcp,
+		toolKey,
+		(d) =>
+			new Bridge(
+				opts,
+				identityPath,
+				d.toolScopes,
+				d.piSteering,
+				undefined,
+				d.kiloEvents,
+				d.qwenScopes,
+			),
+	);
 }

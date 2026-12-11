@@ -35,8 +35,8 @@ function xdDevice(path: unknown): string | null {
 }
 
 function xdSplits(state: ParseState): Map<string, string> {
-	return ((state.flags[XD_SPLITS] as Map<string, string> | undefined) ??=
-		new Map());
+	state.flags[XD_SPLITS] ??= new Map<string, string>();
+	return state.flags[XD_SPLITS] as Map<string, string>;
 }
 
 function xdCall(state: ParseState, name: string, input: unknown) {

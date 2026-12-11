@@ -37,7 +37,7 @@ export class AcpTurnStop {
 	private resolve?: (result: InterruptResult) => void;
 
 	send(cancel: () => Promise<void>): Promise<InterruptResult> {
-		return (this.request ??= new Promise<InterruptResult>((resolve, reject) => {
+		this.request ??= new Promise<InterruptResult>((resolve, reject) => {
 			// Reply before the daemon's three-second extension deadline.
 			const timer = setTimeout(() => resolve("pending"), 1500);
 			timer.unref();
@@ -49,7 +49,8 @@ export class AcpTurnStop {
 				clearTimeout(timer);
 				reject(err);
 			});
-		}));
+		});
+		return this.request;
 	}
 
 	ended(reason?: unknown) {

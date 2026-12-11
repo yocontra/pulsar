@@ -189,11 +189,13 @@ function antigravityEvents(
 			if (res)
 				for (const item of agyToolMedia(root)) {
 					const ref = agyImageRef(base.id, item);
-					const list =
-						ref.mediaType === "application/pdf"
-							? (res.documents ??= [])
-							: (res.images ??= []);
-					list.push(ref as never);
+					if (ref.mediaType === "application/pdf") {
+						res.documents ??= [];
+						res.documents.push(ref as never);
+					} else {
+						res.images ??= [];
+						res.images.push(ref as never);
+					}
 				}
 		}
 		return [...events, ...steps];
