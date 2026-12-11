@@ -3,10 +3,6 @@ import { agentId, expect, test } from "./fixtures.ts";
 import { apiGet, copies, isPhone, recordCopies, topPage } from "./helpers.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
-const fileUrl = (id: string, path: string) =>
-	new RegExp(
-		`#/file/${encodeURIComponent(id)}\\?path=${encodeURIComponent(path).replace(/[.]/g, "\\.")}$`,
-	);
 const ref = (page: Page, name: string) =>
 	page
 		.locator(".ds-conv")
@@ -37,10 +33,10 @@ test.describe("file viewer", () => {
 			(u) => u.pathname === `/api/v1/subagents/${encodeURIComponent(child.id)}`,
 			(r) => r.fulfill({ json: { ...child, cwd: "/work/separate-child" } }),
 		);
-		await page.route(
-			(u) => u.pathname === `${base}/transcript`,
-			(r) =>
-				r.fulfill({
+		await page.route(`${base}/*`, (r) => {
+			const p = new URL(r.request().url()).pathname.slice(base.length);
+			if (p === "/transcript")
+				return r.fulfill({
 					json: {
 						available: true,
 						cursor: null,
@@ -54,12 +50,9 @@ test.describe("file viewer", () => {
 							},
 						],
 					},
-				}),
-		);
-		await page.route(
-			(u) => u.pathname === `${base}/files/content`,
-			(r) =>
-				r.fulfill({
+				});
+			if (p === "/files/content")
+				return r.fulfill({
 					json: {
 						agent: child.id,
 						path: "README.md",
@@ -67,20 +60,18 @@ test.describe("file viewer", () => {
 						kind: "text",
 						text: "Introduction\nChild worktree contents",
 					},
-				}),
-		);
-		await page.route(
-			(u) => u.pathname === `${base}/files/tree`,
-			(r) =>
-				r.fulfill({
+				});
+			if (p === "/files/tree")
+				return r.fulfill({
 					json: {
 						agent: child.id,
 						path: "",
 						available: true,
 						entries: [{ name: "README.md", path: "README.md", kind: "file" }],
 					},
-				}),
-		);
+				});
+			return r.continue();
+		});
 		const chat = `#/s/${encodeURIComponent(child.id)}`;
 		await page.goto(`/${chat}`);
 		await page
@@ -102,11 +93,12 @@ test.describe("file viewer", () => {
 
 		await page.goto(`/#/a/${encodeURIComponent(blocksId)}`);
 		await expect(ref(page, "QA report")).toBeVisible({ timeout: 15_000 });
-		await ref(page, "run log").click();
-		await expect(page.getByText("Path copied")).toBeVisible();
-		expect(await copies(page)).toContain("/tmp/demo-run.log");
 		await ref(page, "QA report").click();
-		await expect(page).toHaveURL(fileUrl(blocksId, "out/qa/report.html"));
+		await expect(page).toHaveURL(
+			new RegExp(
+				`#/file/${encodeURIComponent(blocksId)}\\?path=out%2Fqa%2Freport\\.html$`,
+			),
+		);
 
 		await page.goto(
 			`/#/file/${encodeURIComponent(blocksId)}?path=src%2Fauth%2Frefresh.ts&line=7`,

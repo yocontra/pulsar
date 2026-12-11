@@ -25,50 +25,47 @@ test("review handoff, recover lost send/launch receipt, and stage child/saved ha
 			request,
 			`/api/v1/agents/${encodeURIComponent(seed)}`,
 		);
-		await page.route(`**/api/v1/agents/${id}`, (r) =>
-			r.fulfill({
-				json: {
-					...live,
-					id: source,
-					name: "Saved billing work",
-					archived: true,
-					status: "gone",
-					state: "offline",
-					needsYou: null,
-					capabilities: { ...live.capabilities, resume: true },
-				},
-			}),
-		);
 		await page.route(
-			new RegExp(
-				`/api/v1/agents/${id}/(?:changes|usage|subagents)(?:\\?|$)`,
-				"i",
-			),
-			async (r) =>
-				r.fulfill({
+			new RegExp(`/api/v1/agents/${id}(?:/|$)`, "i"),
+			async (r) => {
+				const tail = new URL(r.request().url()).pathname.slice(
+					`/api/v1/agents/${id}`.length,
+				);
+				if (!tail)
+					return r.fulfill({
+						json: {
+							...live,
+							id: source,
+							name: "Saved billing work",
+							archived: true,
+							status: "gone",
+							state: "offline",
+							needsYou: null,
+							capabilities: { ...live.capabilities, resume: true },
+						},
+					});
+				if (tail === "/transcript")
+					return r.fulfill({
+						json: {
+							available: true,
+							cursor: null,
+							events: [
+								{
+									id: "result-1",
+									ts: 2,
+									role: "assistant",
+									kind: "text",
+									text: "The first billing case is ready.",
+								},
+							],
+						},
+					});
+				return r.fulfill({
 					response: await r.fetch({
 						url: r.request().url().replace(id, encodeURIComponent(seed)),
 					}),
-				}),
-		);
-		await page.route(
-			new RegExp(`/api/v1/agents/${id}/transcript(?:\\?|$)`, "i"),
-			(r) =>
-				r.fulfill({
-					json: {
-						available: true,
-						cursor: null,
-						events: [
-							{
-								id: "result-1",
-								ts: 2,
-								role: "assistant",
-								kind: "text",
-								text: "The first billing case is ready.",
-							},
-						],
-					},
-				}),
+				});
+			},
 		);
 		await page.goto(`/#/a/${id}`);
 		await page

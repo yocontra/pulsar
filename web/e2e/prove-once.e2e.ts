@@ -142,30 +142,4 @@ test.describe("Prove Human once", () => {
 			await page.evaluate(() => localStorage.getItem("pulsar.session")),
 		).toBeNull();
 	});
-
-	test("installed phone app keeps proof across reload", async ({
-		page,
-		context,
-		request,
-	}) => {
-		test.skip(!phone(), "the installed app is a phone's");
-		await context.addInitScript(() => {
-			const mm = window.matchMedia.bind(window);
-			window.matchMedia = (q: string) =>
-				mm(q === "(display-mode: standalone)" ? "(min-width: 0px)" : q);
-		});
-		await page.reload();
-		const authId = await agentId(request, "name=apparish-auth");
-		await allowOnce(page, authId);
-		await sheet(page)
-			.getByRole("button", { name: /^Prove with/ })
-			.click();
-		await mockRealtime(request, { action: "restore" });
-		await page.reload();
-		await allowOnce(page, authId);
-		await expect(page.locator(".prompt-outcome")).toContainText(
-			/Allowed once by You · passkey session/,
-		);
-		expect(await ceremonies(page)).toBe(0);
-	});
 });

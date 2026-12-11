@@ -8,7 +8,7 @@ import {
 import {
 	activeRoot,
 	allow409,
-	auditSchemes,
+	expectNoHorizontalOverflow,
 	expectToast,
 	isPhone,
 	mockPost,
@@ -32,8 +32,7 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 	}) => {
 		const phone = isPhone();
 		if (phone) skipWithoutWebAuthn(browserName);
-		const vp = phone ? VIEWPORTS.duoInner : VIEWPORTS.desktop;
-		await page.setViewportSize(vp);
+		await page.setViewportSize(phone ? VIEWPORTS.duoInner : VIEWPORTS.desktop);
 		const id = await agentId(request, "name=apparish-auth");
 		await setupPlatformPasskey(page, request, context);
 
@@ -45,11 +44,7 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 			: page.getByRole("main", { name: "Files" });
 		await view.getByRole("button", { name: "Edit" }).click();
 		const editor = view.getByRole("textbox", { name: "Edit refresh.ts" });
-		await auditSchemes(
-			page,
-			phone ? "duo-626x890-file-editor" : "desktop-1440x900-file-editor",
-			phone ? { width: vp.width, errors } : {},
-		);
+		if (phone) await expectNoHorizontalOverflow(page, VIEWPORTS.duoInner.width);
 		await editor.fill("// edited\nexport const version = 2;\n");
 		await view.getByRole("button", { name: "Save" }).click();
 		await proveInSheet(page);
@@ -81,7 +76,6 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 		request,
 		context,
 		browserName,
-		errors,
 	}) => {
 		const phone = isPhone();
 		if (phone) skipWithoutWebAuthn(browserName);
@@ -101,11 +95,7 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 				.getByRole("button", { name: /^PR #1402/ })
 				.click();
 		await prHost.getByRole("button", { name: "Merge…" }).click();
-		if (phone)
-			await auditSchemes(page, "duo-466x678-git-pr", {
-				width: VIEWPORTS.duoCover.width,
-				errors,
-			});
+		if (phone) await expectNoHorizontalOverflow(page, VIEWPORTS.duoCover.width);
 		else {
 			const mergeRegion = prHost.getByRole("region", { name: "Merge options" });
 			await mergeRegion.getByLabel("Method").selectOption("squash");

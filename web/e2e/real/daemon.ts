@@ -250,8 +250,11 @@ function append(text: string) {
 
 function appendMedia() {
 	n++;
-	const ts = new Date().toISOString();
-	const [call, shot] = [`toolu_media_${n}`, `toolu_shot_${n}`];
+	const [ts, call, shot] = [
+		new Date().toISOString(),
+		`toolu_media_${n}`,
+		`toolu_shot_${n}`,
+	];
 	const b64 = (buf: Uint8Array, type: string, media_type: string) => ({
 		type,
 		source: {
@@ -383,8 +386,10 @@ const control = createServer(async (req, res) => {
 			return res.writeHead(204).end();
 		}
 		if (m === "POST") {
-			const sessionId = randomUUID();
-			const marker = "Keep this conversation after the session closes.";
+			const [sessionId, marker] = [
+				randomUUID(),
+				"Keep this conversation after the session closes.",
+			];
 			writeFileSync(
 				join(projectDir, `${sessionId}.jsonl`),
 				`${JSON.stringify({ type: "user", uuid: randomUUID(), sessionId, cwd: CWD, timestamp: new Date().toISOString(), message: { role: "user", content: marker } })}\n`,
@@ -500,7 +505,6 @@ const control = createServer(async (req, res) => {
 								content: b.content ?? b.html ?? "",
 							}
 						: { kind: "secret", title: b.title, name: b.name ?? "API_KEY" };
-			const payload = daemon.service.hitl.validatePayload(rawPayload);
 			const sender =
 				[fixer, reviewer, differ, ...others].find((a) => a.id === b.agentId) ??
 				fixer;
@@ -510,7 +514,7 @@ const control = createServer(async (req, res) => {
 					to: "operator",
 					body: (b.body as string) || (b.title as string) || "HITL request",
 					expectReply: true,
-					payload,
+					payload: daemon.service.hitl.validatePayload(rawPayload),
 				},
 			);
 			return json(res, daemon.service.hitl.byMessage(sent.message.id));

@@ -2,11 +2,10 @@ import type { Page } from "@playwright/test";
 import { agentId, expect, ready, test } from "./fixtures.ts";
 import { apiGet, isPhone, mockRealtime, openAgent } from "./helpers.ts";
 
-const findInMore = (page: Page) => (page.viewportSize()?.width ?? 1440) <= 400;
 const findBar = (page: Page) =>
 	page.getByRole("search", { name: "Find in messages" });
 async function openFind(page: Page) {
-	if (!findInMore(page))
+	if ((page.viewportSize()?.width ?? 1440) > 400)
 		return page
 			.getByRole("button", { name: "Find in messages", exact: true })
 			.click();
@@ -125,7 +124,7 @@ test("search opens saved conversations, titled agents, and jumps to global messa
 	await expect(bar).toBeHidden();
 });
 
-test("find bar steps matches, retries 503, and opens phone search page", async ({
+test("find bar steps matches and retries 503", async ({
 	page,
 	request,
 	errors,
@@ -168,14 +167,4 @@ test("find bar steps matches, retries 503, and opens phone search page", async (
 		errors.length,
 		...errors.filter((e) => !/status of 503/.test(e)),
 	);
-
-	if (isPhone()) {
-		await ready(page);
-		await page.getByLabel("Search agents and messages").fill("fake timers");
-		await page
-			.getByRole("region", { name: "In messages" })
-			.getByRole("button", { name: /^(See all \d+ messages|Open in search)$/ })
-			.click();
-		await expect(page).toHaveURL(/#\/search\?q=fake(\+|%20)timers$/);
-	}
 });

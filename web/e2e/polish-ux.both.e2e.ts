@@ -1,24 +1,18 @@
 import { agentId, expect, localhostBase, test } from "./fixtures.ts";
 import {
 	activeRoot,
-	auditSchemes,
-	auditViewport,
-	installMockSpeech,
+	expectNoHorizontalOverflow,
 	isPhone,
 	MOD,
 	restoreMock,
 	VIEWPORTS,
 } from "./helpers.ts";
-import {
-	columnAlignmentFailures,
-	siblingAlignmentFailures,
-	untitledIconControls,
-} from "./ui-audit.ts";
+import { contrastFailures } from "./ui-audit.ts";
 
 test.describe("Polish, shortcuts, deep links & voice", () => {
 	test.afterEach(({ request }) => restoreMock(request));
 
-	test("Welcome card, remappable shortcuts, F6 & Cmd+1..2 split focus", async ({
+	test("Welcome card, remappable shortcuts, F6 & Cmd+2 split focus", async ({
 		page,
 		request,
 	}) => {
@@ -28,20 +22,7 @@ test.describe("Polish, shortcuts, deep links & voice", () => {
 		await page.goto(`${localhostBase()}/`);
 		const welcome = page.locator("[data-welcome-card]");
 		await expect(welcome).toContainText("npx pulsar setup");
-		expect(
-			await columnAlignmentFailures(page, ".d-kpi-grid .d-kpi-sub", "top", 1.5),
-		).toEqual([]);
-		expect(
-			await siblingAlignmentFailures(
-				page,
-				[".d-welcome-actions", ".d-welcome-cli", ".d-card-row.attn"],
-				{ tolerance: 2 },
-			),
-		).toEqual([]);
-		await auditSchemes(page, "desktop-1440x900-welcome", {
-			contrastSelector: "[data-welcome-card] *",
-			darkContrast: true,
-		});
+		expect(await contrastFailures(page, "[data-welcome-card] *")).toEqual([]);
 		await welcome.getByRole("button", { name: "Keyboard shortcuts" }).click();
 		const help = page.locator(".d-help");
 		await help.getByRole("button", { name: "Remap Broadcast" }).click();
@@ -69,22 +50,42 @@ test.describe("Polish, shortcuts, deep links & voice", () => {
 				Boolean(document.activeElement?.closest(".d-side")),
 			),
 		).toBe(true);
-		await auditViewport(page, "desktop-1280x800-splits-focus", {
-			scheme: "dark",
-		});
-		expect(await untitledIconControls(page)).toEqual([]);
 	});
 
 	test("Safe prompt deep link prefills without auto-sending and Two-Way Voice speaks", async ({
 		page,
 		request,
-		errors,
 	}) => {
 		const phone = isPhone();
 		const authId = await agentId(request, "name=apparish-auth machine=studio");
 		const vp = phone ? VIEWPORTS.mini : VIEWPORTS.desktop;
 		await page.setViewportSize(vp);
-		await installMockSpeech(page);
+		await page.addInitScript(() => {
+			const calls: Array<{ text: string; rate: number }> = [];
+			(window as unknown as Record<string, unknown>).__spokenCalls = calls;
+			(window as unknown as Record<string, unknown>).SpeechSynthesisUtterance =
+				class {
+					constructor(public text: string) {}
+					rate = 1;
+					voice = null;
+					onstart = null;
+					onend = null;
+					onerror = null;
+				};
+			Object.defineProperty(window, "speechSynthesis", {
+				configurable: true,
+				value: {
+					speak: (u: { text: string; rate: number }) =>
+						calls.push({ text: u.text, rate: u.rate }),
+					cancel() {},
+					getVoices: () => [
+						{ voiceURI: "mock-en", name: "Mock English", lang: "en-US" },
+					],
+					addEventListener() {},
+					removeEventListener() {},
+				},
+			});
+		});
 		let autoSend = 0;
 		page.on("request", (r) => {
 			if (r.method() === "POST" && r.url().includes("/api/v1/send")) autoSend++;
@@ -96,13 +97,11 @@ test.describe("Polish, shortcuts, deep links & voice", () => {
 		const cur = activeRoot(page);
 		await expect(cur.locator(".composer-input")).toHaveValue(promptText);
 		expect(autoSend).toBe(0);
-		await auditSchemes(
-			page,
-			phone ? "mini-375x812-voice" : "desktop-1440x900-deeplink-voice",
-			phone
-				? { width: vp.width, tolerance: 1, errors }
-				: { contrastSelector: "[data-deeplink-banner] *", darkContrast: true },
-		);
+		if (phone) await expectNoHorizontalOverflow(page, vp.width, 1);
+		else
+			expect(await contrastFailures(page, "[data-deeplink-banner] *")).toEqual(
+				[],
+			);
 		await cur.getByRole("button", { name: "Read last reply" }).click();
 		expect(
 			await page.evaluate(

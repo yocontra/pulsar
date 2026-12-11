@@ -172,8 +172,11 @@ test.describe("real daemon platform features @real", () => {
 				body: "Hello from PulsarClient SDK",
 				pinned: true,
 			});
-			const room = await rpcClient.getRoom("sdk-live-room");
-			expect(room.messages.some((m) => m.pinned)).toBe(true);
+			expect(
+				(await rpcClient.getRoom("sdk-live-room")).messages.some(
+					(m) => m.pinned,
+				),
+			).toBe(true);
 			await rpcClient.createLane({
 				slug: "sdk-live-lane",
 				title: "SDK Lane",

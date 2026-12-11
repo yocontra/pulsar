@@ -1,4 +1,3 @@
-import { mkdirSync } from "node:fs";
 import type {
 	APIRequestContext,
 	BrowserContext,
@@ -15,7 +14,6 @@ import {
 	withPasskey,
 } from "./fixtures.ts";
 import { softAuthenticator } from "./soft-webauthn.ts";
-import { contrastFailures } from "./ui-audit.ts";
 
 export const H = { "X-Pulsar": "1" };
 export const MOD = process.platform === "darwin" ? "Meta" : "Control";
@@ -234,79 +232,6 @@ export async function recordCopies(page: Page) {
 export const copies = (page: Page) =>
 	page.evaluate(() => (window as unknown as { __copied: string[] }).__copied);
 
-export async function installMockSpeech(page: Page) {
-	await page.addInitScript(() => {
-		const calls: Array<{ text: string; rate: number }> = [];
-		(window as unknown as Record<string, unknown>).__spokenCalls = calls;
-		(window as unknown as Record<string, unknown>).SpeechSynthesisUtterance =
-			class {
-				text: string;
-				rate = 1;
-				voice = null;
-				onstart: (() => void) | null = null;
-				onend: (() => void) | null = null;
-				onerror: (() => void) | null = null;
-				constructor(text: string) {
-					this.text = text;
-				}
-			};
-		Object.defineProperty(window, "speechSynthesis", {
-			configurable: true,
-			value: {
-				speak(u: { text: string; rate: number }) {
-					calls.push({ text: u.text, rate: u.rate });
-				},
-				cancel() {},
-				getVoices() {
-					return [{ voiceURI: "mock-en", name: "Mock English", lang: "en-US" }];
-				},
-				addEventListener() {},
-				removeEventListener() {},
-			},
-		});
-	});
-}
-
-export async function auditViewport(
-	page: Page,
-	name: string,
-	opts: {
-		width?: number;
-		tolerance?: number;
-		scheme?: "light" | "dark";
-		errors?: string[];
-		contrastSelector?: string;
-	} = {},
-) {
-	if (opts.scheme) {
-		await page.emulateMedia({ colorScheme: opts.scheme });
-	}
-	await expectNoHorizontalOverflow(page, opts.width, opts.tolerance ?? 0);
-	if (opts.contrastSelector) {
-		expect(await contrastFailures(page, opts.contrastSelector)).toEqual([]);
-	}
-	const shotsDir = process.env.PULSAR_E2E_SHOTS_DIR;
-	if (!shotsDir) return;
-
-	mkdirSync(shotsDir, { recursive: true });
-	const errors = opts.errors;
-	const before = errors
-		? errors.filter((e) => /^Refused to apply a stylesheet/.test(e)).length
-		: 0;
-	const suffix = opts.scheme ? `-${opts.scheme}` : "";
-	await page.screenshot({ path: `${shotsDir}/${name}${suffix}.png` });
-	if (!errors) return;
-	let drop =
-		errors.filter((e) => /^Refused to apply a stylesheet/.test(e)).length -
-		before;
-	for (let i = errors.length - 1; i >= 0 && drop > 0; i--) {
-		if (/^Refused to apply a stylesheet/.test(errors[i] ?? "")) {
-			errors.splice(i, 1);
-			drop--;
-		}
-	}
-}
-
 export const PNG = Buffer.from(
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
 	"base64",
@@ -347,21 +272,4 @@ export async function refreshControls(page: Page): Promise<string[]> {
 		}
 		return bad;
 	}, REFRESH.source);
-}
-
-export async function auditSchemes(
-	page: Page,
-	name: string,
-	opts: Omit<NonNullable<Parameters<typeof auditViewport>[2]>, "scheme"> & {
-		darkContrast?: boolean;
-	} = {},
-) {
-	const { darkContrast = false, ...rest } = opts;
-	await auditViewport(page, name, { ...rest, scheme: "light" });
-	await auditViewport(page, name, {
-		...rest,
-		contrastSelector: darkContrast ? rest.contrastSelector : undefined,
-		scheme: "dark",
-	});
-	await page.emulateMedia({ colorScheme: "light" });
 }

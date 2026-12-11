@@ -31,7 +31,7 @@ const viaFetch = (url: string, init: RequestInit) =>
 			"-u",
 			"dev",
 			...(process.env.VIA_CA
-				? [`-e`, `NODE_EXTRA_CA_CERTS=${process.env.VIA_CA}`]
+				? ["-e", `NODE_EXTRA_CA_CERTS=${process.env.VIA_CA}`]
 				: []),
 			VIA!,
 			"node",
@@ -112,13 +112,23 @@ for (const [label, base] of [
 	);
 }
 
-const remote = await until(async () => {
-	const r = await api<{ items: { id: string; name: string }[] }>(
-		MAC,
-		`/agents?selector=${encodeURIComponent(FAKE)}&limit=100&sort=name`,
-	);
-	return r.body.items?.length ? r.body.items : null;
-}, 30_000);
+const remote = await until(
+	async () =>
+		(
+			await api<{ items: { id: string; name: string }[] }>(
+				MAC,
+				`/agents?selector=${encodeURIComponent(FAKE)}&limit=100&sort=name`,
+			)
+		).body.items?.length
+			? (
+					await api<{ items: { id: string; name: string }[] }>(
+						MAC,
+						`/agents?selector=${encodeURIComponent(FAKE)}&limit=100&sort=name`,
+					)
+				).body.items
+			: null,
+	30_000,
+);
 result(
 	Boolean(remote),
 	"Mac lists the remote fake agents",

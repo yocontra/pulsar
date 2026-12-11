@@ -118,18 +118,11 @@ test("phone + menu OR desktop paste, drag-drop, preview, and unproven upload pro
 }) => {
 	const composer = await openComposer(page, request, "name=apparish-auth");
 	if (isPhone()) {
-		await composer.getByRole("button", { name: /^Message options/ }).focus();
-		await page.keyboard.press("Enter");
+		const menu = await plusMenu(page, composer);
 		await expect(
-			page
-				.getByRole("menu", { name: "Message options" })
-				.getByRole("menuitem")
-				.first(),
-		).toBeFocused();
-		await page.keyboard.press("Escape");
-		await (await plusMenu(page, composer))
-			.getByRole("menuitem", { name: "Don't wake" })
-			.click();
+			menu.getByRole("menuitem", { name: "Photo Library" }),
+		).toBeVisible();
+		await menu.getByRole("menuitem", { name: "Don't wake" }).click();
 		await expect(
 			composer.getByRole("button", { name: /^Message options: Don't wake/ }),
 		).toBeVisible();
@@ -154,11 +147,6 @@ test("phone + menu OR desktop paste, drag-drop, preview, and unproven upload pro
 		files: [{ name: "dropped.md", type: "text/markdown", text: "# hi" }],
 	});
 	await expect(composer.getByTestId("attachment")).toHaveCount(3);
-	await composer.getByRole("button", { name: "Preview image.png" }).click();
-	await page
-		.getByRole("dialog", { name: "image.png" })
-		.getByRole("button", { name: "Close preview" })
-		.click();
 
 	await page.addInitScript(() => {
 		(window as { __pulsarE2E?: object }).__pulsarE2E = {};

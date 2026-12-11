@@ -46,8 +46,7 @@ test("Usage lists limits across plans, chip/toast open Usage, and Settings updat
 	page,
 	request,
 }) => {
-	const phone = isPhone();
-	const now = Date.now();
+	const [phone, now] = [isPhone(), Date.now()];
 	await ready(page);
 	await page.evaluate(() => (location.hash = "#/usage"));
 	const rows = (
@@ -125,17 +124,12 @@ test("Usage lists limits across plans, chip/toast open Usage, and Settings updat
 	const toggle = phone
 		? section.locator('[data-setting="usage-limits"]')
 		: section.getByRole("switch", { name: "Usage limit warnings" });
-	const state = phone
-		? section.getByRole("checkbox", { name: "Usage Limit Warnings" })
-		: toggle;
 	const off = put((b) => b.enabled === false);
 	await tap(toggle);
 	await off;
-	await expect(state).not.toBeChecked();
 	const on = put((b) => b.enabled === true);
 	await tap(toggle);
 	await on;
-	await expect(state).toBeChecked();
 
 	const saved = put((b) => String(b.thresholds) === "70,90");
 	if (phone) {

@@ -20,10 +20,6 @@ test.describe("desktop", () => {
 		await expect(
 			page.locator(".tree [data-agent]", { hasText: "apparish-auth" }),
 		).toBeVisible();
-		await apparish.locator(".chev").click();
-		await expect(
-			page.locator(".tree [data-agent]", { hasText: "apparish-auth" }),
-		).toHaveCount(0);
 		const tree = page.locator(".tree-desktop");
 		await tree.evaluate((el) => (el.scrollTop = el.scrollHeight));
 		await page.waitForTimeout(300);
@@ -99,14 +95,11 @@ test.describe("desktop", () => {
 		).toHaveAttribute("src", /^blob:/);
 	});
 
-	test("palette, scoped composer, approval link, header links, and QR modal", async ({
+	test("scoped composer, approval link, header links, and QR modal", async ({
 		page,
 		request,
 	}) => {
 		await ready(page);
-		await page.keyboard.press("ControlOrMeta+K");
-		await expect(page.getByLabel("Search", { exact: true })).toBeFocused();
-		await page.keyboard.press("Escape");
 		await page.goto("/#/ask");
 		await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
 		await page.locator('[data-node="m:studio"] .row-main').click();

@@ -10,8 +10,7 @@ test("usage metrics, pricing edit, empty/error states, session meter, and 320px 
 	request,
 	errors,
 }) => {
-	const phone = isPhone();
-	if (phone) {
+	if (isPhone()) {
 		await page.setViewportSize({ width: 375, height: 812 });
 		const id = await agentId(request, "name=codex@apparish");
 		await page.route(/\/api\/v1\/agents\/[^/]+\/usage$/, async (r) => {

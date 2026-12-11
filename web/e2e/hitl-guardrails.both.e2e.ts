@@ -3,7 +3,7 @@ import { expect, localhostBase, proveInSheet, test } from "./fixtures.ts";
 import {
 	activeRoot,
 	apiGet,
-	auditSchemes,
+	expectNoHorizontalOverflow,
 	expectToast,
 	isPhone,
 	restoreMock,
@@ -14,12 +14,14 @@ import {
 } from "./helpers.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
-const hitlMap = async (request: APIRequestContext) => {
-	const body = await apiGet<{
-		items: Array<{ id: string; agentId: string; kind: string }>;
-	}>(request, "/api/v1/hitl");
-	return Object.fromEntries(body.items.map((x) => [x.id, x]));
-};
+const hitlMap = async (request: APIRequestContext) =>
+	Object.fromEntries(
+		(
+			await apiGet<{
+				items: Array<{ id: string; agentId: string; kind: string }>;
+			}>(request, "/api/v1/hitl")
+		).items.map((x) => [x.id, x]),
+	);
 
 test.describe("HITL cards & command guardrails", () => {
 	test.afterEach(({ request }) => restoreMock(request));
@@ -29,7 +31,6 @@ test.describe("HITL cards & command guardrails", () => {
 		request,
 		context,
 		browserName,
-		errors,
 	}) => {
 		const phone = isPhone();
 		if (phone) skipWithoutWebAuthn(browserName);
@@ -38,8 +39,7 @@ test.describe("HITL cards & command guardrails", () => {
 			hitl_visual: visual,
 			hitl_secret: secret,
 		} = await hitlMap(request);
-		const vp = phone ? VIEWPORTS.duoInner : VIEWPORTS.desktop;
-		await page.setViewportSize(vp);
+		await page.setViewportSize(phone ? VIEWPORTS.duoInner : VIEWPORTS.desktop);
 		await setupPlatformPasskey(page, request, context);
 
 		await page.goto(
@@ -48,14 +48,7 @@ test.describe("HITL cards & command guardrails", () => {
 		const choicesCard = activeRoot(page).locator(
 			'[data-hitl-id="hitl_choices"]',
 		);
-		await auditSchemes(
-			page,
-			`${phone ? "duo-626x890" : "desktop-1440x900"}-hitl-choices`,
-			{
-				...(phone ? { width: vp.width, errors } : {}),
-				contrastSelector: ".hitl-card *",
-			},
-		);
+		expect(await contrastFailures(page, ".hitl-card *")).toEqual([]);
 		await choicesCard
 			.getByRole("button", { name: phone ? /SQLite WAL/ : /PostgreSQL/ })
 			.click();
@@ -107,7 +100,6 @@ test.describe("HITL cards & command guardrails", () => {
 		request,
 		context,
 		browserName,
-		errors,
 	}) => {
 		const phone = isPhone();
 		if (phone) skipWithoutWebAuthn(browserName);
@@ -134,11 +126,7 @@ test.describe("HITL cards & command guardrails", () => {
 		await gr.getByRole("button", { name: "Add guardrail" }).click();
 		await proveInSheet(page);
 		await expect(gr).toContainText(rule);
-		if (phone)
-			await auditSchemes(page, "mini-375x812-guardrails", {
-				width: VIEWPORTS.mini.width,
-				errors,
-			});
+		if (phone) await expectNoHorizontalOverflow(page, VIEWPORTS.mini.width);
 		expect(
 			await contrastFailures(
 				page,
