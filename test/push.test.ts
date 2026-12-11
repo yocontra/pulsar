@@ -1,13 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-	createDecipheriv,
-	createECDH,
-	createHmac,
-	createPublicKey,
-	verify,
-} from "node:crypto";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createPublicKey, verify } from "node:crypto";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import type { Approval, PushPayload } from "../src/http/wire.ts";
 import {
@@ -18,61 +11,11 @@ import {
 } from "../src/push/webpush.ts";
 import type { RpcError } from "../src/rpc.ts";
 import type { Caller, Principal } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
 import { until } from "./helpers.ts";
+import { createServiceRig } from "./http-harness.ts";
+import { browser, decrypt } from "./push-crypto.ts";
 
 const b = (s: string) => Buffer.from(s, "base64url");
-
-function hkdf(salt: Buffer, ikm: Buffer, info: Buffer, len: number) {
-	const prk = createHmac("sha256", salt).update(ikm).digest();
-	return createHmac("sha256", prk)
-		.update(Buffer.concat([info, Buffer.from([1])]))
-		.digest()
-		.subarray(0, len);
-}
-
-/** The browser's side of RFC 8291: decrypts one aes128gcm record. */
-function decrypt(body: Buffer, uaPrivate: Buffer, auth: Buffer): Buffer {
-	const salt = body.subarray(0, 16);
-	const idlen = body[20]!;
-	const asPublic = body.subarray(21, 21 + idlen);
-	const ct = body.subarray(21 + idlen);
-	const ecdh = createECDH("prime256v1");
-	ecdh.setPrivateKey(uaPrivate);
-	const uaPublic = ecdh.getPublicKey();
-	const secret = ecdh.computeSecret(asPublic);
-	const ikm = hkdf(
-		auth,
-		secret,
-		Buffer.concat([Buffer.from("WebPush: info\0"), uaPublic, asPublic]),
-		32,
-	);
-	const cek = hkdf(salt, ikm, Buffer.from("Content-Encoding: aes128gcm\0"), 16);
-	const nonce = hkdf(salt, ikm, Buffer.from("Content-Encoding: nonce\0"), 12);
-	const d = createDecipheriv("aes-128-gcm", cek, nonce);
-	d.setAuthTag(ct.subarray(ct.length - 16));
-	const plain = Buffer.concat([
-		d.update(ct.subarray(0, ct.length - 16)),
-		d.final(),
-	]);
-	expect(plain[plain.length - 1]).toBe(2);
-	return plain.subarray(0, plain.length - 1);
-}
-
-function browser() {
-	const ecdh = createECDH("prime256v1");
-	ecdh.generateKeys();
-	const auth = Buffer.from("0123456789abcdef");
-	return {
-		priv: ecdh.getPrivateKey(),
-		auth,
-		keys: {
-			p256dh: ecdh.getPublicKey().toString("base64url"),
-			auth: auth.toString("base64url"),
-		},
-	};
-}
 
 describe("Web Push crypto", () => {
 	test("matches the RFC 8291 test vector", () => {
@@ -172,33 +115,29 @@ describe("push service", () => {
 	const user: Principal = { kind: "human", login: "me@x", node: "phone" };
 
 	function setup(status = 201) {
-		const dir = mkdtempSync(join(tmpdir(), "pulsar-push-"));
 		const sent: {
 			url: string;
 			headers: Record<string, string>;
 			body: Uint8Array;
 		}[] = [];
-		const store = new Store(":memory:");
-		const service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-			approvals: { probe: () => null, answerable: () => true },
-			push: {
-				keyFile: join(dir, "vapid.json"),
-				send: async (url, init) => {
-					sent.push({ url, headers: init.headers, body: init.body });
-					return { status };
+		const rig = createServiceRig({
+			prefix: "push",
+			tempDir: true,
+			db: ":memory:",
+			service: (dir) => ({
+				approvals: { probe: () => null, answerable: () => true },
+				push: {
+					keyFile: join(dir!, "vapid.json"),
+					send: async (url, init) => {
+						sent.push({ url, headers: init.headers, body: init.body });
+						return { status };
+					},
 				},
-			},
+			}),
 		});
-		service.push.start();
-		cleanups.push(() => {
-			service.stop();
-			store.close();
-			rmSync(dir, { recursive: true, force: true });
-		});
-		return { service, sent, dir };
+		rig.service.push.start();
+		cleanups.push(rig.close);
+		return { service: rig.service, sent, dir: rig.dir! };
 	}
 
 	test("an approval push omits the command and generated title, with an opaque topic and 0600 key", async () => {

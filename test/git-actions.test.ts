@@ -3,12 +3,10 @@ import {
 	appendFileSync,
 	chmodSync,
 	cpSync,
-	mkdtempSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import {
 	checkOf,
@@ -21,13 +19,14 @@ import {
 	push,
 	pushError,
 } from "../src/git-actions.ts";
-import { StaticIdentity } from "../src/http/identity.ts";
 import type { GitStatus } from "../src/http/wire.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
-import { fakeGh } from "./fake-gh.ts";
 import { cleanupRepos, g, gitRepo, tmpFolder } from "./git-repo.ts";
+import { errorCodeOf as code } from "./helpers.ts";
+import {
+	createGitActionRig,
+	setupFakeGh,
+	DEFAULT_VERIFIED as VERIFIED,
+} from "./http-harness.ts";
 
 /**
  * The app's git actions (src/git-actions.ts, src/service/git.ts) against a
@@ -35,16 +34,8 @@ import { cleanupRepos, g, gitRepo, tmpFolder } from "./git-repo.ts";
  * bare repo, with a fake `gh` on PATH.
  */
 
-process.env.GIT_CONFIG_GLOBAL = "/dev/null";
-process.env.GIT_CONFIG_NOSYSTEM = "1";
-for (const k of ["AUTHOR", "COMMITTER"]) {
-	process.env[`GIT_${k}_NAME`] = "t";
-	process.env[`GIT_${k}_EMAIL`] = "t@example.com";
-}
-const gh = fakeGh();
-process.env.FAKE_GH_DIR = gh.dir;
 const PATH = process.env.PATH ?? "";
-process.env.PATH = `${gh.dir}${delimiter}${PATH}`;
+const gh = setupFakeGh();
 
 const SLUG = "acme/demo";
 
@@ -75,15 +66,6 @@ function project() {
 	// The copy pushes to its own bare repo, not the template's.
 	g(d, "config", "remote.origin.pushurl", bare);
 	return { d, bare };
-}
-
-async function code(p: Promise<unknown>): Promise<string> {
-	try {
-		await p;
-		return "ok";
-	} catch (e) {
-		return (e as { code?: string }).code ?? (e as Error).message;
-	}
 }
 
 async function message(p: Promise<unknown>): Promise<string> {
@@ -683,62 +665,18 @@ describe("PR", () => {
 });
 
 describe("service and routes", () => {
-	const OWNER = "me@example.com";
-	const VERIFIED = {
-		kind: "human" as const,
-		login: OWNER,
-		node: "phone",
-		verified: true as const,
-	};
-	let dir: string;
-	let store: Store;
-	let service: PulsarService;
-	let http: HttpTransport;
-	let base: string;
+	let rig: Awaited<ReturnType<typeof createGitActionRig>>;
 
 	beforeAll(async () => {
-		dir = mkdtempSync(join(tmpdir(), "pulsar-git-actions-"));
-		store = new Store(join(dir, "pulsar.db"));
-		service = new PulsarService({ store, scan: false, machine: "studio" });
-		http = new HttpTransport(service, {
-			identity: new StaticIdentity(OWNER, "phone"),
-			owner: OWNER,
-			hosts: ["127.0.0.1"],
-			port: 0,
-			webRoot: null,
-			hub: { coalesceMs: 60_000 },
-		});
-		await http.listen();
-		base = `http://127.0.0.1:${http.port}/api/v1`;
+		rig = await createGitActionRig("git-actions", { gh });
 	});
-	afterAll(async () => {
-		await http.close();
-		service.stop();
-		store.close();
-		rmSync(dir, { recursive: true, force: true });
-	});
+	afterAll(() => rig.close());
 
 	const agentIn = (cwd: string, sessionId: string) =>
-		service.registry.upsert({
-			harness: "pi",
-			sessionId,
-			pid: null,
-			cwd,
-			project: "demo",
-			branch: "feat",
-			tags: [],
-			meta: {},
-			registered: false,
-		});
-
-	const post = (path: string, body: unknown) =>
-		fetch(`${base}${path}`, {
-			method: "POST",
-			headers: { "X-Pulsar": "1", "Content-Type": "application/json" },
-			body: JSON.stringify(body),
-		});
+		rig.seedAgent({ cwd, sessionId, branch: "feat" });
 
 	test("a working agent needs a confirm; commit, push and PR run as acting ops, audited", async () => {
+		const { service, store } = rig;
 		gh.set({ prs: {}, next: 21 });
 		const { d } = project();
 		g(d, "switch", "-q", "-c", "feat");
@@ -793,52 +731,34 @@ describe("service and routes", () => {
 		appendFileSync(join(d, "a.txt"), "four\n");
 		const a = agentIn(d, "git-svc-2");
 		const id = encodeURIComponent(a.id);
-		const st = await fetch(`${base}/agents/${id}/git/status`, {
-			headers: { "X-Pulsar": "1" },
-		});
+		const st = await rig.api(`/agents/${id}/git/status`);
 		expect(st.status).toBe(200);
 		expect(await st.json()).toMatchObject({
 			agent: a.id,
 			branch: "feat2",
 			dirty: 1,
 		});
-		const pr = await fetch(`${base}/agents/${id}/git/pr`, {
-			headers: { "X-Pulsar": "1" },
-		});
+		const pr = await rig.api(`/agents/${id}/git/pr`);
 		expect(await pr.json()).toMatchObject({ agent: a.id, pr: null });
-		const noSession = await post(`/agents/${id}/git/commit`, {
+		const noSession = await rig.post(`/agents/${id}/git/commit`, {
 			files: ["a.txt"],
 			message: "m",
 		});
 		expect(noSession.status).toBe(401);
-		const bad = await post(`/agents/${id}/git/commit`, { files: "a.txt" });
+		const bad = await rig.post(`/agents/${id}/git/commit`, { files: "a.txt" });
 		expect(bad.status).toBe(400);
-		expect((await post(`/agents/${id}/git/push`, { force: true })).status).toBe(
-			400,
-		);
-		const op = await fetch(`${base}/agents/cli%3Aoperator/git/status`, {
-			headers: { "X-Pulsar": "1" },
-		});
+		expect(
+			(await rig.post(`/agents/${id}/git/push`, { force: true })).status,
+		).toBe(400);
+		const op = await rig.api("/agents/cli%3Aoperator/git/status");
 		expect(op.status).toBe(200);
 		expect(await op.json()).toMatchObject({
 			available: false,
 			reason: "no_cwd",
 		});
+		expect((await rig.api("/agents/nope/git/status")).status).toBe(404);
 		expect(
-			(
-				await fetch(`${base}/agents/nope/git/status`, {
-					headers: { "X-Pulsar": "1" },
-				})
-			).status,
-		).toBe(404);
-		expect(
-			(
-				(await (
-					await fetch(`${base}/hello`, { headers: { "X-Pulsar": "1" } })
-				).json()) as {
-					features: string[];
-				}
-			).features,
+			(await rig.json<{ features: string[] }>("/hello")).body.features,
 		).toContain("git");
 	});
 });

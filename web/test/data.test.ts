@@ -42,47 +42,24 @@ import { createPrefetcher } from "../src/data/prefetch.ts";
 import { defs, fetchMoreTree, transcriptDef } from "../src/data/queries.ts";
 import { deriveSubscription } from "../src/data/topics.ts";
 
-// ------------------------------------------------------------ fixtures
+import {
+	makeTranscriptEvent as ev,
+	makeTreeLeaf as leaf,
+	makeAgentRow as row,
+} from "./helpers.tsx";
 
-const row = (id: string, extra: Partial<AgentRow> = {}): AgentRow =>
-	({
-		id,
-		name: id,
-		machineId: "m1",
-		machine: "studio",
-		address: `m1/${id}`,
-		state: "idle",
-		stateSince: 0,
-		needsYou: null,
-		wake: "wakes",
-		hasTranscript: true,
-		canStop: true,
-		...extra,
-	}) as AgentRow;
-
-const leaf = (id: string, extra: Partial<AgentRow> = {}): TreeNode => ({
-	id: `n:${id}`,
-	kind: "agent",
-	label: id,
-	selector: `id=${id}`,
-	machineId: "m1",
-	machine: "studio",
-	project: null,
-	link: null,
-	rollup: null,
-	childCount: 0,
-	agent: row(id, extra),
-});
-
-const ev = (id: string, ts: number, extra: Partial<TranscriptEvent> = {}) =>
-	({
-		id,
-		ts,
-		role: "assistant",
-		kind: "text",
-		text: id,
-		...extra,
-	}) as TranscriptEvent;
+const withFetch = async <T>(
+	fn: typeof fetch,
+	run: () => Promise<T>,
+): Promise<T> => {
+	const real = globalThis.fetch;
+	globalThis.fetch = fn;
+	try {
+		return await run();
+	} finally {
+		globalThis.fetch = real;
+	}
+};
 
 /** A transport the test drives: emit events, drop and resume the stream. */
 function fakeTransport() {
@@ -211,40 +188,42 @@ test("a session subscription waits for any older replacement on the same stream"
 
 test("a live transcript frame during the first history request keeps its event and the page cursor", async () => {
 	const { client, live } = rig();
-	const realFetch = globalThis.fetch;
 	const history = Promise.withResolvers<Response>();
-	globalThis.fetch = Object.assign(() => history.promise, {
-		preconnect: realFetch.preconnect,
-	});
-	try {
-		const def = transcriptDef(
-			client,
-			"a",
-			async () => {},
-			(agent, fn) =>
-				live.on("transcript", (batch) => {
-					if (batch.agentId === agent) fn(batch.events);
+	await withFetch(
+		Object.assign(() => history.promise, {
+			preconnect: globalThis.fetch.preconnect,
+		}),
+		async () => {
+			const def = transcriptDef(
+				client,
+				"a",
+				async () => {},
+				(agent, fn) =>
+					live.on("transcript", (batch) => {
+						if (batch.agentId === agent) fn(batch.events);
+					}),
+			);
+			const first = def.queryFn({ signal: new AbortController().signal });
+			live.onEvent({
+				type: "transcript",
+				data: { agent: "a", events: [ev("live", 2)] },
+			});
+			expect(client.getQueryData(keys.transcript("a"))).toBeUndefined();
+			history.resolve(
+				Response.json({
+					events: [ev("history", 1)],
+					cursor: "123",
+					available: true,
 				}),
-		);
-		const first = def.queryFn({ signal: new AbortController().signal });
-		live.onEvent({
-			type: "transcript",
-			data: { agent: "a", events: [ev("live", 2)] },
-		});
-		expect(client.getQueryData(keys.transcript("a"))).toBeUndefined();
-		history.resolve(
-			Response.json({
-				events: [ev("history", 1)],
-				cursor: "123",
-				available: true,
-			}),
-		);
-		const merged = await first;
-		expect(merged.events.map((event) => event.id)).toEqual(["history", "live"]);
-		expect(merged.cursor).toBe("123");
-	} finally {
-		globalThis.fetch = realFetch;
-	}
+			);
+			const merged = await first;
+			expect(merged.events.map((event) => event.id)).toEqual([
+				"history",
+				"live",
+			]);
+			expect(merged.cursor).toBe("123");
+		},
+	);
 });
 
 // ------------------------------------------------------------ patches
@@ -652,47 +631,49 @@ describe("stream events patch the right keys", () => {
 		const client = new QueryClient();
 		const remote = Array.from({ length: 700 }, (_, i) => leaf(String(699 - i)));
 		const requests: number[] = [];
-		const original = globalThis.fetch;
-		globalThis.fetch = (async (input: string) => {
-			const u = new URL(input, "https://app.test");
-			const offset = Number(u.searchParams.get("cursor")?.slice(1) ?? 0);
-			const limit = Number(u.searchParams.get("limit") ?? 100);
-			requests.push(limit);
-			const items = remote.slice(offset, offset + limit);
-			const next = offset + items.length;
-			return Response.json({
-				items,
-				total: remote.length,
-				nextCursor: next < remote.length ? `p${next}` : null,
-			});
-		}) as typeof fetch;
 		try {
-			for (const def of [
-				defs.tree(client, "machines", "", "name"),
-				defs.children(client, "m:1", "", "name"),
-			]) {
-				const key = def.queryKey;
-				client.setQueryData(key, {
-					items: Array.from({ length: 620 }, (_, i) => leaf(`old${i}`)),
-					nextCursor: "p620",
-					total: 700,
-				});
-				const fresh = await def.queryFn({
-					signal: new AbortController().signal,
-				});
-				expect(fresh.items).toEqual(remote.slice(0, 620));
-				expect(fresh.nextCursor).toBe("p620");
-				client.setQueryData(key, fresh);
-				await fetchMoreTree(client, key);
-				expect(client.getQueryData(key)).toEqual({
-					items: remote,
-					total: 700,
-					nextCursor: null,
-				});
-			}
-			expect(requests).toEqual([500, 120, 100, 500, 120, 100]);
+			await withFetch(
+				(async (input: string) => {
+					const u = new URL(input, "https://app.test");
+					const offset = Number(u.searchParams.get("cursor")?.slice(1) ?? 0);
+					const limit = Number(u.searchParams.get("limit") ?? 100);
+					requests.push(limit);
+					const items = remote.slice(offset, offset + limit);
+					const next = offset + items.length;
+					return Response.json({
+						items,
+						total: remote.length,
+						nextCursor: next < remote.length ? `p${next}` : null,
+					});
+				}) as typeof fetch,
+				async () => {
+					for (const def of [
+						defs.tree(client, "machines", "", "name"),
+						defs.children(client, "m:1", "", "name"),
+					]) {
+						const key = def.queryKey;
+						client.setQueryData(key, {
+							items: Array.from({ length: 620 }, (_, i) => leaf(`old${i}`)),
+							nextCursor: "p620",
+							total: 700,
+						});
+						const fresh = await def.queryFn({
+							signal: new AbortController().signal,
+						});
+						expect(fresh.items).toEqual(remote.slice(0, 620));
+						expect(fresh.nextCursor).toBe("p620");
+						client.setQueryData(key, fresh);
+						await fetchMoreTree(client, key);
+						expect(client.getQueryData(key)).toEqual({
+							items: remote,
+							total: 700,
+							nextCursor: null,
+						});
+					}
+					expect(requests).toEqual([500, 120, 100, 500, 120, 100]);
+				},
+			);
 		} finally {
-			globalThis.fetch = original;
 			client.clear();
 		}
 	});
@@ -1371,92 +1352,97 @@ describe("optimistic writes", () => {
 describe("prefetch", () => {
 	test("opening bypasses pending hover and paints before the subscription reply", async () => {
 		const { client } = rig();
-		const realFetch = globalThis.fetch;
 		const hover = Promise.withResolvers<Response>();
 		const opening = Promise.withResolvers<Response>();
 		const subscribed = Promise.withResolvers<void>();
 		const calls: string[] = [];
-		globalThis.fetch = (async (input: RequestInfo | URL) => {
-			const url = String(input);
-			if (!url.includes("/transcript")) return Response.json(row("a"));
-			calls.push(url);
-			return url.includes("stream=attached") ? opening.promise : hover.promise;
-		}) as typeof fetch;
-		try {
-			const key = keys.transcript("a");
-			const prefetch = createPrefetcher(
-				client,
-				() => subscribed.promise,
-				undefined,
-				() => "attached",
-			);
-			expect(prefetch("a")).toBe(true);
-			expect(prefetch("a", undefined, true)).toBe(true);
-			expect(calls).toHaveLength(2);
-			expect(calls[0]).not.toContain("stream=");
-			expect(calls[1]).toContain("stream=attached");
-			const ready = Promise.withResolvers<void>();
-			const off = client.getQueryCache().subscribe(() => {
-				if (client.getQueryData(key)) ready.resolve();
-			});
-			opening.resolve(
-				Response.json({ events: [ev("active", 1)], cursor: null }),
-			);
-			await ready.promise;
-			off();
-			hover.resolve(Response.json({ events: [ev("hover", 2)], cursor: null }));
-			expect(
-				client.getQueryData<TranscriptData>(key)?.events.map((e) => e.id),
-			).toEqual(["active"]);
-		} finally {
-			subscribed.resolve();
-			globalThis.fetch = realFetch;
-		}
+		await withFetch(
+			(async (input: RequestInfo | URL) => {
+				const url = String(input);
+				if (!url.includes("/transcript")) return Response.json(row("a"));
+				calls.push(url);
+				return url.includes("stream=attached")
+					? opening.promise
+					: hover.promise;
+			}) as typeof fetch,
+			async () => {
+				try {
+					const key = keys.transcript("a");
+					const prefetch = createPrefetcher(
+						client,
+						() => subscribed.promise,
+						undefined,
+						() => "attached",
+					);
+					expect(prefetch("a")).toBe(true);
+					expect(prefetch("a", undefined, true)).toBe(true);
+					expect(calls).toHaveLength(2);
+					expect(calls[0]).not.toContain("stream=");
+					expect(calls[1]).toContain("stream=attached");
+					const ready = Promise.withResolvers<void>();
+					const off = client.getQueryCache().subscribe(() => {
+						if (client.getQueryData(key)) ready.resolve();
+					});
+					opening.resolve(
+						Response.json({ events: [ev("active", 1)], cursor: null }),
+					);
+					await ready.promise;
+					off();
+					hover.resolve(
+						Response.json({ events: [ev("hover", 2)], cursor: null }),
+					);
+					expect(
+						client.getQueryData<TranscriptData>(key)?.events.map((e) => e.id),
+					).toEqual(["active"]);
+				} finally {
+					subscribed.resolve();
+				}
+			},
+		);
 	});
 
 	test("loads the row and transcript once, caps in-flight fetches, adds no observer", async () => {
 		const { client } = rig();
 		const calls: string[] = [];
-		const realFetch = globalThis.fetch;
 		const gates: (() => void)[] = [];
-		globalThis.fetch = (async (input: RequestInfo | URL) => {
-			const u = String(input);
-			calls.push(u.replace(/^.*\/api\/v1/, ""));
-			await new Promise<void>((r) => gates.push(r));
-			const body = u.includes("/transcript")
-				? { events: [ev("e1", 1)], cursor: null, available: true }
-				: row(u.split("/agents/")[1]!.split("?")[0]!.split("/")[0]!);
-			return new Response(JSON.stringify(body), {
-				headers: { "Content-Type": "application/json" },
-			});
-		}) as typeof fetch;
-		try {
-			const prefetch = createPrefetcher(client, async () => {});
-			expect(prefetch("a", 0)).toBe(true);
-			expect(prefetch("a", 1)).toBe(false); // fresh
-			expect(prefetch("b", 2)).toBe(true);
-			expect(prefetch("c", 3)).toBe(false); // two in flight
-			await Bun.sleep(5);
-			for (const g of gates.splice(0)) g();
-			await Bun.sleep(5);
-			for (const g of gates.splice(0)) g();
-			await Bun.sleep(5);
-			expect(calls.filter((c) => c.startsWith("/agents/a"))).toHaveLength(2);
-			expect(
-				client.getQueryData<TranscriptData>(keys.transcript("a"))?.events[0]
-					?.id,
-			).toBe("e1");
-			expect(client.getQueryData<AgentRow>(keys.agent("a"))?.id).toBe("a");
-			expect(
-				client
-					.getQueryCache()
-					.find({ queryKey: keys.transcript("a") })
-					?.getObserversCount(),
-			).toBe(0);
-			expect(prefetch("c", 4)).toBe(true);
-		} finally {
-			globalThis.fetch = realFetch;
-		}
+		await withFetch(
+			(async (input: RequestInfo | URL) => {
+				const u = String(input);
+				calls.push(u.replace(/^.*\/api\/v1/, ""));
+				await new Promise<void>((r) => gates.push(r));
+				const body = u.includes("/transcript")
+					? { events: [ev("e1", 1)], cursor: null, available: true }
+					: row(u.split("/agents/")[1]!.split("?")[0]!.split("/")[0]!);
+				return new Response(JSON.stringify(body), {
+					headers: { "Content-Type": "application/json" },
+				});
+			}) as typeof fetch,
+			async () => {
+				const prefetch = createPrefetcher(client, async () => {});
+				expect(prefetch("a", 0)).toBe(true);
+				expect(prefetch("a", 1)).toBe(false); // fresh
+				expect(prefetch("b", 2)).toBe(true);
+				expect(prefetch("c", 3)).toBe(false); // two in flight
+				await Bun.sleep(5);
+				for (const g of gates.splice(0)) g();
+				await Bun.sleep(5);
+				for (const g of gates.splice(0)) g();
+				await Bun.sleep(5);
+				expect(calls.filter((c) => c.startsWith("/agents/a"))).toHaveLength(2);
+				expect(
+					client.getQueryData<TranscriptData>(keys.transcript("a"))?.events[0]
+						?.id,
+				).toBe("e1");
+				expect(client.getQueryData<AgentRow>(keys.agent("a"))?.id).toBe("a");
+				expect(
+					client
+						.getQueryCache()
+						.find({ queryKey: keys.transcript("a") })
+						?.getObserversCount(),
+				).toBe(0);
+				expect(prefetch("c", 4)).toBe(true);
+			},
+		);
 	});
 });
 

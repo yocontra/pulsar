@@ -5,11 +5,11 @@
  */
 import "./window-shim.ts";
 import { describe, expect, mock, test } from "bun:test";
-import type { ReactElement, ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactNode } from "react";
 import { pulsarTool } from "../../src/transcripts/pulsar.ts";
 import { galleryEvents } from "../mock/blocks.ts";
 import { buildItems, type Item } from "../src/session/items.ts";
+import { text as baseText, html } from "./helpers.tsx";
 
 mock.module("../src/components/ai-elements/message.tsx", () => ({
 	MessageResponse: ({ children }: { children?: ReactNode }) => (
@@ -24,17 +24,7 @@ const { knownMessages, PulsarMessages } = await import(
 	"../src/session/tools/pulsar-messages.ts"
 );
 
-const html = (el: ReactElement) => renderToStaticMarkup(el);
-const text = (h: string) =>
-	h
-		.replace(/<[^>]+>/g, " ")
-		.replace(/&quot;/g, '"')
-		.replace(/&#x27;/g, "'")
-		.replace(/&amp;/g, "&")
-		.replace(/&lt;/g, "<")
-		.replace(/&gt;/g, ">")
-		.replace(/\s+/g, " ")
-		.trim();
+const text = (h: string) => baseText(h).trim();
 
 const events = galleryEvents();
 const known = knownMessages(events);

@@ -7,11 +7,11 @@
 import "./window-shim.ts";
 import { describe, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { parseCodex } from "../../src/harnesses/codex-transcript.ts";
 import { formatPush, type PushMessage } from "../../src/push-frame.ts";
 import { newParseState } from "../../src/transcripts/types.ts";
 import type { TranscriptEvent } from "../src/api/types.ts";
+import { visible as baseVisible, html } from "./helpers.tsx";
 
 mock.module("../src/components/ai-elements/message.tsx", () => ({
 	MessageResponse: ({ children }: { children?: ReactNode }) => (
@@ -51,15 +51,8 @@ function pushed(text: string): TranscriptEvent {
 }
 
 const render = (ev: TranscriptEvent) =>
-	renderToStaticMarkup(
-		<Transcript events={[ev]} variant="desktop" agent={null} />,
-	);
-const visible = (h: string) =>
-	h
-		.replace(/<[^>]+>/g, " ")
-		.replace(/&#x27;/g, "'")
-		.replace(/\s+/g, " ")
-		.trim();
+	html(<Transcript events={[ev]} variant="desktop" agent={null} />);
+const visible = (h: string) => baseVisible(h).trim();
 
 describe("pushed messages in the transcript", () => {
 	test("an operator send is the operator's turn, without the frame", () => {
@@ -113,10 +106,7 @@ describe("an optimistic send under its bubble", () => {
 		from: "you",
 		pulsar: { sender },
 	});
-	const html = (ev: TranscriptEvent) =>
-		renderToStaticMarkup(
-			<Transcript events={[ev]} variant="desktop" agent={null} />,
-		);
+	const renderLocal = render;
 	const noop = () => {};
 
 	test("Sending…, then Not sent with Retry and Delete; on either side", () => {
@@ -126,7 +116,7 @@ describe("an optimistic send under its bubble", () => {
 				retry: noop,
 				discard: noop,
 			});
-			const sending = html(local(sender));
+			const sending = renderLocal(local(sender));
 			expect(sending).toContain('data-send-state="sending"');
 			expect(sending).toContain("Sending…");
 			setLocalSend("local:c_test1", {
@@ -135,7 +125,7 @@ describe("an optimistic send under its bubble", () => {
 				retry: noop,
 				discard: noop,
 			});
-			const failed = html(local(sender));
+			const failed = renderLocal(local(sender));
 			expect(failed).toContain("Not sent: offline.");
 			expect(failed).toContain(">Retry<");
 			expect(failed).toContain(">Delete<");
@@ -154,7 +144,7 @@ describe("an optimistic send under its bubble", () => {
 			...local("operator"),
 			pulsar: { sender: "operator" as const, messageId: "m_elsewhere" },
 		};
-		const out = html(ev);
+		const out = renderLocal(ev);
 		expect(out).not.toContain("ds-send-state");
 		expect(out).not.toContain("ds-delivery");
 		setLocalSend("local:c_test1", null);

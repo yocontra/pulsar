@@ -11,8 +11,8 @@ import {
 	approvalDeadlineMs,
 } from "../src/service/approvals.ts";
 import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
+import type { PulsarService } from "../src/service/index.ts";
+import { createServiceRig } from "./http-harness.ts";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -23,29 +23,21 @@ function setup(
 	opts: ConstructorParameters<typeof PulsarService>[0]["approvals"] = {},
 	pid: number | null = null,
 ) {
-	const store = new Store(":memory:");
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: "studio",
-		approvals: { probe: () => null, answerable: () => true, ...opts },
+	const rig = createServiceRig({
+		service: {
+			approvals: { probe: () => null, answerable: () => true, ...opts },
+		},
 	});
-	cleanups.push(() => {
-		service.stop();
-		store.close();
-	});
-	const agent = service.registry.upsert({
+	cleanups.push(rig.close);
+	const agent = rig.seedAgent({
 		harness: "claude",
 		sessionId: "sess-1",
 		pid,
 		cwd: "/repo",
 		project: "repo",
-		branch: "main",
-		tags: [],
-		meta: {},
 		registered: true,
 	});
-	return { service, store, agent };
+	return { service: rig.service, store: rig.store, agent };
 }
 
 const BASH: ApprovalRequest = {

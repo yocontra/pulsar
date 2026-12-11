@@ -2,31 +2,24 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
 	chmodSync,
-	mkdtempSync,
 	readFileSync,
-	rmSync,
 	statSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StaticIdentity } from "../src/http/identity.ts";
 import type { FileContent, FileWriteResult } from "../src/http/wire.ts";
 import { RpcError } from "../src/rpc.ts";
 import { Files, fileWriteParams } from "../src/service/files.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
+import type { PulsarService } from "../src/service/index.ts";
 import { cleanupRepos, gitRepo, tmpFolder } from "./git-repo.ts";
+import { errorCodeOf as rpcCode } from "./helpers.ts";
+import { createHttpRig, DEFAULT_OWNER as OWNER } from "./http-harness.ts";
 
-const OWNER = "me@example.com";
 const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 
-let dir: string;
-let store: Store;
+let rig: Awaited<ReturnType<typeof createHttpRig>>;
 let service: PulsarService;
-let http: HttpTransport;
 let base: string;
 let repo: string;
 let outsideDir: string;
@@ -35,19 +28,13 @@ let files: Files;
 let sessionToken: string;
 
 beforeAll(async () => {
-	dir = mkdtempSync(join(tmpdir(), "pulsar-file-write-"));
-	store = new Store(join(dir, "pulsar.db"));
-	service = new PulsarService({ store, scan: false, machine: "studio" });
-	http = new HttpTransport(service, {
-		identity: new StaticIdentity(OWNER, "phone"),
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 60_000 },
+	rig = await createHttpRig({
+		prefix: "file-write",
+		tempDir: true,
+		http: { hub: { coalesceMs: 60_000 } },
 	});
-	await http.listen();
-	base = `http://127.0.0.1:${http.port}`;
+	service = rig.service;
+	base = rig.base;
 	sessionToken = service.userSessions.issue(OWNER, "test-cli", {
 		node: "phone",
 		nodeId: "dev",
@@ -62,37 +49,14 @@ beforeAll(async () => {
 	writeFileSync(join(outsideDir, "outside.txt"), "external\n");
 	symlinkSync(join(outsideDir, "outside.txt"), join(repo, "escape-link.txt"));
 
-	const agent = service.registry.upsert({
-		harness: "pi",
-		sessionId: "s-write",
-		pid: null,
-		cwd: repo,
-		project: "demo",
-		branch: "main",
-		tags: [],
-		meta: {},
-		registered: false,
-	});
-	agentId = agent.id;
+	agentId = rig.seedAgent({ sessionId: "s-write", cwd: repo }).id;
 	files = new Files(async (id) => (id === agentId ? { cwd: repo } : undefined));
 });
 
 afterAll(async () => {
-	service.stop();
-	await http.close();
-	store.close();
-	rmSync(dir, { recursive: true, force: true });
+	await rig.close();
 	cleanupRepos();
 });
-
-async function rpcCode(p: Promise<unknown>): Promise<string> {
-	try {
-		await p;
-		return "ok";
-	} catch (e) {
-		return e instanceof RpcError ? e.code : String(e);
-	}
-}
 
 describe("Files.write and fileWriteParams", () => {
 	test("fileWriteParams rejects invalid payloads", () => {

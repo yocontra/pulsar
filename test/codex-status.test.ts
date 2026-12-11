@@ -16,8 +16,7 @@ import {
 	QUIET_MS,
 	STALE_MS,
 } from "../src/harnesses/codex-status.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
+import { createServiceRig } from "./http-harness.ts";
 import { longestLoopBlock } from "./loop-probe.ts";
 
 /** Lines shaped like Codex 0.170's rollouts (keys in its order; content made up). */
@@ -197,19 +196,16 @@ describe("Codex status from the rollout's turn events", () => {
 
 describe("Codex status in the registry", () => {
 	test("a registered Codex agent shows busy since its turn began, then idle since it ended", async () => {
-		const store = new Store(":memory:");
-		const svc = new PulsarService({ store, scan: false, machine: "t" });
+		const rig = createServiceRig({ machine: "t" });
 		try {
 			setSystemTime(new Date(T0 - 4 * 3600_000));
-			const a = svc.registry.upsert({
+			const a = rig.seedAgent({
 				harness: "codex",
 				sessionId: "thr",
 				pid: 1,
 				cwd: null,
 				project: null,
 				branch: null,
-				tags: [],
-				meta: {},
 				registered: true,
 			});
 			expect(a.status).toBe("unknown");
@@ -217,20 +213,19 @@ describe("Codex status in the registry", () => {
 			const file = rollout(ev(T0, "task_started"));
 			const apply = async () => {
 				for (const r of await codexStatuses([a], async () => file, null))
-					svc.registry.applyLiveStatus(r.agent, r.status, r.since);
+					rig.service.registry.applyLiveStatus(r.agent, r.status, r.since);
 			};
 			await apply();
-			let row = svc.app.views.row(a);
+			let row = rig.service.app.views.row(a);
 			expect(row.state).toBe("busy");
 			expect(row.stateSince).toBe(T0);
 			appendFileSync(file, ev(T0 + 60_000, "task_complete"));
 			await apply();
-			row = svc.app.views.row(a);
+			row = rig.service.app.views.row(a);
 			expect(row.state).toBe("idle");
 			expect(row.stateSince).toBe(T0 + 60_000);
 		} finally {
-			svc.stop();
-			store.close();
+			rig.close();
 		}
 	});
 });

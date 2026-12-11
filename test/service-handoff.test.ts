@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { socketPathFor } from "../src/paths.ts";
 import { readFrames, writeFrame } from "../src/rpc.ts";
-import { builtCli, childEnv } from "./helpers.ts";
+import { until as baseUntil, builtCli, childEnv } from "./helpers.ts";
 
 /**
  * The on-demand daemon and the always-on service never run side by side.
@@ -112,13 +112,16 @@ async function until<T>(
 	fn: () => T | null | Promise<T | null>,
 	ms = 25_000,
 ): Promise<T> {
-	const end = Date.now() + ms;
-	for (;;) {
-		const v = await fn();
-		if (v) return v;
-		if (Date.now() > end) throw new Error("timed out");
-		await new Promise((r) => setTimeout(r, 100));
-	}
+	let result: T | null = null;
+	await baseUntil(
+		async () => {
+			result = await fn();
+			return Boolean(result);
+		},
+		ms,
+		100,
+	);
+	return result!;
 }
 
 /** Probe the serving pid without starting a CLI or blocking the eager clients. */

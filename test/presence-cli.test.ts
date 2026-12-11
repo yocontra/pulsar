@@ -1,6 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { agentClient, builtCli, registration, startDaemon } from "./helpers.ts";
+import {
+	agentClient,
+	until as baseUntil,
+	builtCli,
+	registration,
+	startDaemon,
+} from "./helpers.ts";
 import { FakePresence } from "./presence-fake.ts";
 import { SoftAuthenticator } from "./webauthn.ts";
 
@@ -85,14 +91,7 @@ async function enroll(
 	return auth;
 }
 
-async function until(check: () => boolean, ms = 15_000) {
-	const end = Date.now() + ms;
-	while (Date.now() < end) {
-		if (check()) return;
-		await new Promise((r) => setTimeout(r, 20));
-	}
-	throw new Error("condition not met in time");
-}
+const until = (check: () => boolean, ms = 15_000) => baseUntil(check, ms, 20);
 
 describe("sensitive commands from an agent's shell (no terminal)", () => {
 	test("`pulsar mesh owner`: Touch ID yes applies it, no refuses it; the prompt names the agent", async () => {

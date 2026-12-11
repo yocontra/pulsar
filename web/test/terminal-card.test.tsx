@@ -4,9 +4,13 @@
  * the app had it. Never an action that looks like an answer.
  */
 import { describe, expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
-import type { AgentRow, Approval, AttentionItem } from "../src/api/types.ts";
+import type { AgentRow, AttentionItem } from "../src/api/types.ts";
 import TerminalCard from "../src/approval/TerminalCard.tsx";
+import {
+	makeApproval,
+	makeAttentionItem,
+	html as renderHtml,
+} from "./helpers.tsx";
 
 const agent = {
 	id: "claude:s1",
@@ -21,34 +25,22 @@ const agent = {
 	},
 } as unknown as AgentRow;
 
-const expired: Approval = {
-	requestId: "apr_1",
-	kind: "permission",
+const expired = makeApproval({
 	agentId: agent.id,
-	machine: "studio",
-	tool: "Bash",
 	input: { command: "psql -c 'vacuum'​", description: "Vacuum the db" },
-	inputHash: "sha256:abc",
 	cwd: "/Users/me/pg",
 	branch: "main",
-	createdAt: 0,
 	expiresAt: 540_000,
 	state: "expired",
 	sessionRules: ["Bash(psql *)"],
 	outcome: "Expired: the agent's own prompt decides",
-};
-
-const item = (over: Partial<AttentionItem>): AttentionItem => ({
-	id: "studio/claude:s1@0",
-	kind: "terminal",
-	agent,
-	title: "Waiting in the terminal: permission prompt",
-	createdAt: 0,
-	...over,
 });
 
+const item = (over: Partial<AttentionItem>) =>
+	makeAttentionItem({ agent, ...over });
+
 const html = (i: AttentionItem, mobile = false) =>
-	renderToStaticMarkup(<TerminalCard item={i} mobile={mobile} />);
+	renderHtml(<TerminalCard item={i} mobile={mobile} />);
 
 function noAnswer(h: string) {
 	for (const word of ["Allow", "Deny", "Expires", "first answer wins"])

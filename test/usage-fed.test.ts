@@ -7,23 +7,14 @@ import {
 	test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-	Federation,
-	type FederationIntervals,
-} from "../src/federation/index.ts";
-import { PoolMembers } from "../src/federation/members.ts";
+import type { Federation } from "../src/federation/index.ts";
 import { RemoteUsage } from "../src/federation/usage.ts";
 import type { AgentUsage, UsageLimits, UsageReport } from "../src/http/wire.ts";
 import { RpcError } from "../src/rpc.ts";
-import { PulsarService } from "../src/service/index.ts";
 import { SessionHistory } from "../src/service/session-history.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
 import { storeAcpTurnUsage } from "../src/usage/acp-turn.ts";
-import { FakeTailnet } from "./fake-tailnet.ts";
+import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { until } from "./helpers.ts";
 import {
 	claudeLine,
@@ -41,76 +32,24 @@ import {
 
 setDefaultTimeout(20_000);
 
-const OWNER = "me@example.com";
 const THREAD = "01a1f571-f1a7-7a12-a14d-b85976acaa63";
-const FAST: Partial<FederationIntervals> = {
-	discoverMs: 150,
-	heartbeatMs: 200,
-	missed: 5,
-	coalesceMs: 30,
-	linkIdleMs: 60_000,
-	outboxTickMs: 40,
-	receiptTickMs: 40,
-	requestTimeoutMs: 2000,
-};
 const HOUR = 3_600_000;
 const T = Math.floor((Date.now() - 2 * HOUR) / HOUR) * HOUR + 60_000;
 const RESET = Math.floor((Date.now() + 72 * HOUR) / 1000) * 1000;
 
-interface Node {
-	name: string;
-	dir: string;
-	store: Store;
-	service: PulsarService;
-	http: HttpTransport;
-	fed: Federation;
-}
-
-const tailnet = new FakeTailnet();
-const nodes: Node[] = [];
-const root = mkdtempSync(join(tmpdir(), "pulsar-usage-fed-"));
-
-async function startNode(name: string): Promise<Node> {
-	const dir = mkdtempSync(join(root, `${name}-`));
-	const store = new Store(join(dir, "pulsar.db"));
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: name,
-		push: { keyFile: join(dir, "vapid.json") },
-		approvals: { probe: () => null },
-		usage: { roots: () => rootsIn(dir), scan: false },
+const {
+	tailnet,
+	startNode: startFed,
+	stopAll,
+	discoverAll,
+	api,
+} = createFedHarness("usage-fed");
+const startNode = (name: string) =>
+	startFed(name, {
+		service: (dir) => ({
+			usage: { roots: () => rootsIn(dir), scan: false },
+		}),
 	});
-	const http = new HttpTransport(service, {
-		identity: tailnet.identity,
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 30 },
-	});
-	await http.listen();
-	const fed = new Federation(service, {
-		tailnet: tailnet.view(name),
-		members: new PoolMembers(null),
-		intervals: FAST,
-	});
-	http.fed = fed;
-	tailnet.serve(name, http.app, http.port, 7337);
-	service.start();
-	await fed.start();
-	const node = { name, dir, store, service, http, fed };
-	nodes.push(node);
-	return node;
-}
-
-async function api<T>(to: string, path: string, init: RequestInit = {}) {
-	const res = await tailnet.request("phone", to, `/api/v1${path}`, {
-		...init,
-		headers: { "X-Pulsar": "1", "Content-Type": "application/json" },
-	});
-	return { status: res.status, body: (await res.json()) as T };
-}
 
 const enc = encodeURIComponent;
 let home: Node;
@@ -118,7 +57,7 @@ let viewer: Node;
 let address: string;
 
 beforeAll(async () => {
-	for (const n of ["home", "viewer", "phone"]) tailnet.add(n);
+	tailnet.add("phone");
 	home = await startNode("home");
 	viewer = await startNode("viewer");
 	const day = new Date(T).toISOString().slice(0, 10).split("-");
@@ -147,20 +86,12 @@ beforeAll(async () => {
 		registered: false,
 		status: "busy",
 	});
-	for (const n of nodes) await n.fed.discover();
+	await discoverAll();
 	address = `${home.service.machineId}/${agent.id}`;
 	await until(() => Boolean(viewer.service.registry.find(address)), 5000);
 });
 
-afterAll(async () => {
-	for (const n of nodes) {
-		n.fed.stop();
-		n.service.stop();
-		await n.http.close();
-		n.store.close();
-	}
-	rmSync(root, { recursive: true, force: true });
-});
+afterAll(stopAll);
 
 describe("usage across the pool", () => {
 	test("GET /usage sums every machine and prices it on the viewing node", async () => {

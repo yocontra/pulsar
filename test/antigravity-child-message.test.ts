@@ -1,18 +1,16 @@
 import { expect, test } from "bun:test";
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 import { cleanSubagentList } from "../src/federation/subagents.ts";
-import { hash, indexFile } from "../src/harnesses/acp-child-index.ts";
+import { hash } from "../src/harnesses/acp-child-index.ts";
 import { forParentBody } from "../src/service/subagents.ts";
-import { startDaemon } from "./helpers.ts";
+import { withDaemon } from "./helpers.ts";
+import { acpChildRecord, seedAcpChildren } from "./transcript-builders.ts";
 
 const rootId = "44444444-1111-4222-8333-444455556666";
 const left = "11111111-1111-4222-8333-444455556666";
 const right = "22222222-1111-4222-8333-444455556666";
 
-test("managed Antigravity can ask its parent to forward to the exact child; retries keep one parent receipt", async () => {
-	const { daemon, cleanup } = await startDaemon();
-	try {
+test("managed Antigravity can ask its parent to forward to the exact child; retries keep one parent receipt", () =>
+	withDaemon(async ({ daemon }) => {
 		const { service } = daemon;
 		const parent = service.registry.upsert({
 			harness: "antigravity",
@@ -26,20 +24,17 @@ test("managed Antigravity can ask its parent to forward to the exact child; retr
 			registered: false,
 			meta: { acp: "1" },
 		});
-		const path = indexFile(parent.harness, rootId);
-		await mkdir(dirname(path), { recursive: true });
-		await writeFile(
-			path,
-			JSON.stringify(
-				[left, right].map((sessionId) => ({
-					key: hash(sessionId),
-					sessionId,
+		seedAcpChildren(
+			parent.harness,
+			rootId,
+			[left, right].map((sessionId) =>
+				acpChildRecord(sessionId, {
 					name: "Identical display name",
 					state: "idle",
-					kind: "session",
 					startedAt: Date.now(),
 					updatedAt: Date.now(),
-				})),
+					finishedAt: undefined,
+				}),
 			),
 		);
 		const child = `${parent.id}/sub:${hash(left)}`;
@@ -73,11 +68,7 @@ test("managed Antigravity can ask its parent to forward to the exact child; retr
 		expect(
 			service.store.receiptsFor(first.message.id).map(({ agentId }) => agentId),
 		).toEqual([parent.id]);
-	} finally {
-		await daemon.stop();
-		cleanup();
-	}
-});
+	}));
 
 test("peer recipient must match the exact native key or managed key digest", () => {
 	const parent = `antigravity:${rootId}`;

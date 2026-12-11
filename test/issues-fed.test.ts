@@ -1,10 +1,9 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { delimiter } from "node:path";
-import type { Caller } from "../src/service/caller.ts";
 import { fakeGh } from "./fake-gh.ts";
 import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { cleanupRepos, g, gitRepo } from "./git-repo.ts";
-import { registration, until } from "./helpers.ts";
+import { until } from "./helpers.ts";
 
 /**
  * The issue card of an agent on another machine: its home node detects the
@@ -20,13 +19,8 @@ const gh = fakeGh();
 process.env.FAKE_GH_DIR = gh.dir;
 process.env.PATH = `${gh.dir}${delimiter}${process.env.PATH ?? ""}`;
 
-const {
-	tailnet,
-	nodes,
-	startNode: startFedNode,
-	stopAll,
-} = createFedHarness("issuefed");
-const startNode = (name: string) => startFedNode(name);
+const { tailnet, startNode, stopAll, discoverAll, agent, rawApi } =
+	createFedHarness("issuefed");
 
 let home: Node;
 let relay: Node;
@@ -41,24 +35,12 @@ beforeAll(async () => {
 	repo = gitRepo();
 	g(repo, "remote", "add", "origin", "https://github.com/acme/demo.git");
 	g(repo, "switch", "-q", "-c", "fix-1378");
-	const controller = new AbortController();
-	const caller: Caller = {
-		principal: { kind: "terminal" },
-		closed: controller.signal,
-		emit: () => {},
-	};
-	home.service.attach(caller);
-	home.service.setRole(caller, "extension");
-	homeAgent = home.service.registerAgent(
-		caller,
-		registration({
-			name: "hotel",
-			project: "demo",
-			cwd: repo,
-			branch: "fix-1378",
-		}),
-	).id;
-	for (const n of nodes) await n.fed.discover();
+	homeAgent = agent(home, {
+		name: "hotel",
+		cwd: repo,
+		branch: "fix-1378",
+	}).agent.id;
+	await discoverAll();
 	address = `${home.service.machineId}/${homeAgent}`;
 	await until(() => relay.service.registry.find(address) !== undefined, 5000);
 });
@@ -70,12 +52,8 @@ afterAll(async () => {
 
 /** The phone using the relay's app. */
 const api = (path: string, body?: unknown) =>
-	tailnet.request("phone", "relay", `/api/v1${path}`, {
+	rawApi("relay", path, {
 		method: body === undefined ? "GET" : "POST",
-		headers: {
-			"X-Pulsar": "1",
-			...(body === undefined ? {} : { "Content-Type": "application/json" }),
-		},
 		...(body === undefined ? {} : { body: JSON.stringify(body) }),
 	});
 

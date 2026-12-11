@@ -6,11 +6,10 @@
  */
 import { describe, expect, test } from "bun:test";
 import { schema as $, McpStdioServer } from "../src/mcp-server.ts";
-import type { Caller, Principal } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
+import type { Principal } from "../src/service/caller.ts";
 import type { Message, Receipt } from "../src/types.ts";
-import { registration } from "./helpers.ts";
+import type { registration } from "./helpers.ts";
+import { createServiceRig } from "./http-harness.ts";
 
 /** The operator with a passkey session, sending from their phone. */
 const USER: Principal = {
@@ -24,22 +23,11 @@ const USER: Principal = {
 type Sent = { message: Message; receipts: Receipt[] };
 
 function setup() {
-	const store = new Store(":memory:");
-	const service = new PulsarService({ store, scan: false, machine: "studio" });
+	const rig = createServiceRig();
+	const { store, service } = rig;
 	const connect = (over: Parameters<typeof registration>[0] = {}) => {
-		const controller = new AbortController();
-		const pushes: Array<{ text: string }> = [];
-		const caller: Caller = {
-			principal: { kind: "terminal" },
-			closed: controller.signal,
-			emit: (event, data) => {
-				if (event === "push") pushes.push(data as { text: string });
-			},
-		};
-		service.attach(caller);
-		service.setRole(caller, "extension");
-		const agent = service.registerAgent(caller, registration(over));
-		return { caller, agent, pushes };
+		const c = rig.attachExtension(over);
+		return { caller: c.caller, agent: c.agent, pushes: c.pushes };
 	};
 	const fromOperator = async (agentId: string, body: string) => {
 		const sent = await service.app.send(USER, { ids: [agentId], body });
@@ -51,10 +39,7 @@ function setup() {
 		service,
 		connect,
 		fromOperator,
-		done: () => {
-			service.stop();
-			store.close();
-		},
+		done: rig.close,
 	};
 }
 

@@ -24,8 +24,9 @@ import {
 } from "../src/service/server-interactions.ts";
 import { Store } from "../src/store.ts";
 import type { Agent } from "../src/types.ts";
+import { createServiceRig } from "./http-harness.ts";
 import { longestLoopBlock } from "./loop-probe.ts";
-import { SoftAuthenticator } from "./webauthn.ts";
+import type { SoftAuthenticator } from "./webauthn.ts";
 
 const ORIGIN = "http://localhost:4100";
 const rp = { rpId: "localhost", origins: [ORIGIN] };
@@ -133,14 +134,13 @@ function setup(shared?: Store, timeoutMs?: number) {
 	return { service, relay };
 }
 
-async function enroll(service: PulsarService) {
+async function enroll(service: PulsarService): Promise<SoftAuthenticator> {
+	const { SoftAuthenticator } = await import("./webauthn.ts");
 	const auth = new SoftAuthenticator({ origin: ORIGIN, rpId: "localhost" });
 	const o = await service.approvals.passkeys.registrationOptions(
 		user.login,
 		rp,
-		{
-			label: "iPhone",
-		},
+		{ label: "iPhone" },
 	);
 	await service.approvals.passkeys.verifyRegistration(
 		user.login,

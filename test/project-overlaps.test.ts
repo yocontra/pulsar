@@ -1,40 +1,21 @@
 import { expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { Lookup } from "../src/service/lookup.ts";
 import type { Transcripts } from "../src/service/transcripts.ts";
 import type { Views } from "../src/service/views.ts";
+import { g } from "./git-repo.ts";
+import { withTempDir } from "./helpers.ts";
 
-test("overlaps distinguish shared paths, linked worktrees, and unrelated repositories", async () => {
-	const base = realpathSync(mkdtempSync(join(tmpdir(), "pulsar-overlap-")));
-	try {
+test("overlaps distinguish shared paths, linked worktrees, and unrelated repositories", () =>
+	withTempDir("pulsar-overlap-", async (rawBase) => {
+		const base = realpathSync(rawBase);
 		const repo = join(base, "main"),
 			sibling = join(base, "worktree"),
 			other = join(base, "clone");
-		for (const dir of [repo, other]) execFileSync("git", ["init", "-q", dir]);
-		execFileSync("git", [
-			"-C",
-			repo,
-			"-c",
-			"user.name=Pulsar",
-			"-c",
-			"user.email=test@example.invalid",
-			"commit",
-			"--allow-empty",
-			"-qm",
-			"Initial",
-		]);
-		execFileSync("git", [
-			"-C",
-			repo,
-			"worktree",
-			"add",
-			"--detach",
-			"-q",
-			sibling,
-		]);
+		for (const dir of [repo, other]) g(base, "init", "-q", dir);
+		g(repo, "commit", "--allow-empty", "-qm", "Initial");
+		g(repo, "worktree", "add", "--detach", "-q", sibling);
 		const rows = [repo, repo, sibling, other].map((cwd, i) => ({
 			id: `codex:${i}`,
 			name: `Agent ${i}`,
@@ -71,7 +52,4 @@ test("overlaps distinguish shared paths, linked worktrees, and unrelated reposit
 			"event-codex:1",
 			"event-codex:2",
 		]);
-	} finally {
-		rmSync(base, { recursive: true, force: true });
-	}
-});
+	}));

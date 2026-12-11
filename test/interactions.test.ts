@@ -10,15 +10,15 @@ import type {
 	InteractionRequest,
 } from "../src/service/approvals.ts";
 import type { Caller, Principal } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
+import type { PulsarService } from "../src/service/index.ts";
 import {
 	answerHash,
 	cleanAnswer,
 	cleanPrompt,
 	SECRET,
 } from "../src/service/interactions.ts";
-import { Store } from "../src/store.ts";
-import { SoftAuthenticator } from "./webauthn.ts";
+import { createServiceRig } from "./http-harness.ts";
+import type { SoftAuthenticator } from "./webauthn.ts";
 
 const ORIGIN = "http://localhost:4100";
 const rp = { rpId: "localhost", origins: [ORIGIN] };
@@ -36,29 +36,18 @@ afterEach(() => {
 });
 
 function setup(harness = "claude") {
-	const store = new Store(":memory:");
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: "studio",
-		approvals: { probe: () => null, answerable: () => true },
+	const rig = createServiceRig({
+		service: { approvals: { probe: () => null, answerable: () => true } },
 	});
-	cleanups.push(() => {
-		service.stop();
-		store.close();
-	});
-	const agent = service.registry.upsert({
+	cleanups.push(rig.close);
+	const agent = rig.seedAgent({
 		harness,
 		sessionId: "sess-1",
-		pid: null,
 		cwd: "/repo",
 		project: "repo",
-		branch: "main",
-		tags: [],
-		meta: {},
 		registered: true,
 	});
-	return { service, agent };
+	return { service: rig.service, agent };
 }
 
 function conn(agentId: string): { caller: Caller; close: () => void } {
@@ -74,6 +63,7 @@ function conn(agentId: string): { caller: Caller; close: () => void } {
 }
 
 async function enroll(service: PulsarService) {
+	const { SoftAuthenticator } = await import("./webauthn.ts");
 	const auth = new SoftAuthenticator({ origin: ORIGIN, rpId: "localhost" });
 	const options = await service.approvals.passkeys.registrationOptions(
 		"me@example.com",

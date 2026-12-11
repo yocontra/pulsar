@@ -1,20 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-	mkdirSync,
-	mkdtempSync,
-	rmSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { StaticIdentity } from "../src/http/identity.ts";
 import type { FileContent, FileTree } from "../src/http/wire.ts";
 import { looksSecret, TEXT_MAX } from "../src/service/files.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
+import type { PulsarService } from "../src/service/index.ts";
 import { cleanupRepos, gitRepo, tmpFolder } from "./git-repo.ts";
+import { createHttpRig } from "./http-harness.ts";
 
 /**
  * The file viewer's reads (src/service/files.ts `tree`, `read`, `image`)
@@ -24,49 +15,27 @@ import { cleanupRepos, gitRepo, tmpFolder } from "./git-repo.ts";
  * detection, and image bytes served as inert content.
  */
 
-const OWNER = "me@example.com";
 const PNG = Buffer.concat([
 	Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
 	Buffer.alloc(64, 7),
 ]);
 
-let dir: string;
-let store: Store;
+let rig: Awaited<ReturnType<typeof createHttpRig>>;
 let service: PulsarService;
-let http: HttpTransport;
-let base: string;
 let repo: string;
 let agentId: string;
 
-const api = (path: string) =>
-	fetch(`${base}/api/v1${path}`, { headers: { "X-Pulsar": "1" } });
+const api = (path: string) => rig.api(path);
 const agentWith = (cwd: string | null, sessionId: string) =>
-	service.registry.upsert({
-		harness: "pi",
-		sessionId,
-		pid: null,
-		cwd,
-		project: "demo",
-		branch: "main",
-		tags: [],
-		meta: {},
-		registered: false,
-	}).id;
+	rig.seedAgent({ cwd, sessionId }).id;
 
 beforeAll(async () => {
-	dir = mkdtempSync(join(tmpdir(), "pulsar-viewer-"));
-	store = new Store(join(dir, "pulsar.db"));
-	service = new PulsarService({ store, scan: false, machine: "studio" });
-	http = new HttpTransport(service, {
-		identity: new StaticIdentity(OWNER, "phone"),
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 60_000 },
+	rig = await createHttpRig({
+		prefix: "viewer",
+		tempDir: true,
+		http: { hub: { coalesceMs: 60_000 } },
 	});
-	await http.listen();
-	base = `http://127.0.0.1:${http.port}`;
+	service = rig.service;
 	repo = gitRepo();
 	mkdirSync(join(repo, "src", "deep"), { recursive: true });
 	writeFileSync(join(repo, "src", "main.ts"), "export const x = 1;\n");
@@ -82,10 +51,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	service.stop();
-	await http.close();
-	store.close();
-	rmSync(dir, { recursive: true, force: true });
+	await rig.close();
 	cleanupRepos();
 });
 

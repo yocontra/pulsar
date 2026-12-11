@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { realpathSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parsePi } from "../src/harnesses/pi-transcript.ts";
 import { hasHistoricalEdits } from "../src/service/changes-history.ts";
@@ -11,14 +10,14 @@ import {
 } from "../src/service/child-changes.ts";
 import { recordedEdits } from "../src/transcripts/recorded-edits.ts";
 import { newParseState } from "../src/transcripts/types.ts";
+import { g } from "./git-repo.ts";
+import { withTempDir } from "./helpers.ts";
 import { agentRecord } from "./subagent-fixtures.ts";
 
-test("OMP result owns the successful file edits even when the hashline call is on an older page", async () => {
-	const dir = await realpath(
-		await mkdtemp(join(tmpdir(), "pulsar-omp-hashline-")),
-	);
-	try {
-		execFileSync("git", ["init", "-q", dir]);
+test("OMP result owns the successful file edits even when the hashline call is on an older page", () =>
+	withTempDir("pulsar-omp-hashline-", async (rawDir) => {
+		const dir = realpathSync(rawDir);
+		g(dir, "init", "-q");
 		const call = JSON.stringify({
 			type: "message",
 			id: "call",
@@ -146,10 +145,7 @@ test("OMP result owns the successful file edits even when the hashline call is o
 				),
 			).toBe(false);
 		}
-	} finally {
-		await rm(dir, { recursive: true, force: true });
-	}
-});
+	}));
 
 test("pi's authoritative unified patch supplies its recorded filename and coordinates", () => {
 	const patch =
@@ -178,16 +174,16 @@ test("pi's authoritative unified patch supplies its recorded filename and coordi
 	expect(recordedEdits({ diff: "+1|no path" })).toBeUndefined();
 });
 
-test("a successful structured ACP edit with no recognizable name reaches recorded child and historical changes", async () => {
-	const { AcpToolResults } = await import(
-		"../src/harnesses/acp-tool-results.ts"
-	);
-	const { acpTranscript } = await import("../src/harnesses/acp-transcript.ts");
-	const dir = await realpath(
-		await mkdtemp(join(tmpdir(), "pulsar-acp-edit-proof-")),
-	);
-	try {
-		execFileSync("git", ["init", "-q", dir]);
+test("a successful structured ACP edit with no recognizable name reaches recorded child and historical changes", () =>
+	withTempDir("pulsar-acp-edit-proof-", async (rawDir) => {
+		const { AcpToolResults } = await import(
+			"../src/harnesses/acp-tool-results.ts"
+		);
+		const { acpTranscript } = await import(
+			"../src/harnesses/acp-transcript.ts"
+		);
+		const dir = realpathSync(rawDir);
+		g(dir, "init", "-q");
 		const result = new AcpToolResults(4096).apply(
 			{
 				sessionUpdate: "tool_call",
@@ -245,7 +241,4 @@ test("a successful structured ACP edit with no recognizable name reaches recorde
 			patch: "@@ -1,1 +1,1 @@\n-old\n+new\n",
 			recordedFileLines: true,
 		});
-	} finally {
-		await rm(dir, { recursive: true, force: true });
-	}
-});
+	}));

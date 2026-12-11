@@ -1,26 +1,14 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import {
-	mkdtempSync,
-	readFileSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { Federation } from "../src/federation/index.ts";
-import { PoolMembers } from "../src/federation/members.ts";
 import { driverFor } from "../src/harnesses/index.ts";
 import type { HarnessDriver } from "../src/harnesses/types.ts";
 import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
 import type { InspectResult } from "../src/service/inspect.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
-import { FakeTailnet } from "./fake-tailnet.ts";
+import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { cleanupRepos, g, gitRepo, tmpFolder } from "./git-repo.ts";
-import { registration, until } from "./helpers.ts";
+import { until } from "./helpers.ts";
 
 /**
  * `inspect_agent` across machines: an agent on one node reads an agent on
@@ -38,84 +26,35 @@ for (const k of ["AUTHOR", "COMMITTER"]) {
 	process.env[`GIT_${k}_EMAIL`] = "t@example.com";
 }
 
-const OWNER = "me@example.com";
 const parse = (driverFor("pi") as HarnessDriver).transcript!.parse;
-
-interface Node {
-	dir: string;
-	store: Store;
-	service: PulsarService;
-	http: HttpTransport;
-	fed: Federation;
-}
-const tailnet = new FakeTailnet();
-const nodes: Node[] = [];
+const {
+	startNode: startFed,
+	stopAll,
+	discoverAll,
+	agent,
+} = createFedHarness("inspectfed");
 let transcript: string;
 
-async function startNode(name: string): Promise<Node> {
-	const dir = mkdtempSync(join(tmpdir(), `pulsar-inspectfed-${name}-`));
-	const store = new Store(join(dir, "pulsar.db"));
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: name,
-		push: { keyFile: join(dir, "vapid.json") },
-		approvals: { probe: () => null },
-		inspectDir: () => join(dir, "inspect"),
-		transcripts: {
-			pollMs: 20,
-			resolve: (agent) =>
-				agent.name === "hotel"
-					? { source: { kind: "file", path: transcript }, parse }
-					: null,
-		},
+const startNode = (name: string) =>
+	startFed(name, {
+		service: (dir) => ({
+			inspectDir: () => join(dir, "inspect"),
+			transcripts: {
+				pollMs: 20,
+				resolve: (a) =>
+					a.name === "hotel"
+						? { source: { kind: "file", path: transcript }, parse }
+						: null,
+			},
+		}),
 	});
-	const http = new HttpTransport(service, {
-		identity: tailnet.identity,
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 30 },
-	});
-	await http.listen();
-	const fed = new Federation(service, {
-		tailnet: tailnet.view(name),
-		members: new PoolMembers(null),
-		intervals: {
-			discoverMs: 150,
-			heartbeatMs: 200,
-			missed: 5,
-			coalesceMs: 30,
-			linkIdleMs: 60_000,
-			outboxTickMs: 40,
-			receiptTickMs: 40,
-			requestTimeoutMs: 2000,
-		},
-	});
-	http.fed = fed;
-	tailnet.add(name);
-	tailnet.serve(name, http.app, http.port, 7337);
-	service.start();
-	await fed.start();
-	const node = { dir, store, service, http, fed };
-	nodes.push(node);
-	return node;
-}
 
-function connect(node: Node, name: string, cwd: string) {
-	const caller: Caller = {
-		principal: { kind: "terminal" },
-		closed: new AbortController().signal,
-		emit: () => {},
+function connect(node: Node, name: string, cwd: string): Caller {
+	const c = agent(node, { name, cwd });
+	return {
+		...c.caller,
+		principal: { kind: "agent" as const, agentId: c.agent.id },
 	};
-	node.service.attach(caller);
-	node.service.setRole(caller, "extension");
-	const id = node.service.registerAgent(
-		caller,
-		registration({ name, project: "demo", cwd }),
-	).id;
-	return { ...caller, principal: { kind: "agent" as const, agentId: id } };
 }
 
 let home: Node;
@@ -151,21 +90,15 @@ beforeAll(async () => {
 				"Half done: the reader is ported, the writer is next.",
 			),
 	);
-	const homeAgent = connect(home, "hotel", repo).principal.agentId;
+	const homeAgent = connect(home, "hotel", repo).principal;
 	reader = connect(relay, "reader", relay.dir);
-	for (const n of nodes) await n.fed.discover();
-	address = `${home.service.machineId}/${homeAgent}`;
+	await discoverAll();
+	address = `${home.service.machineId}/${(homeAgent as { agentId: string }).agentId}`;
 	await until(() => relay.service.registry.find(address) !== undefined, 5000);
 });
 
 afterAll(async () => {
-	for (const n of nodes) {
-		await n.fed.stop();
-		await n.http.close();
-		n.service.stop();
-		n.store.close();
-		rmSync(n.dir, { recursive: true, force: true });
-	}
+	await stopAll();
 	rmSync(bare, { recursive: true, force: true });
 	cleanupRepos();
 });

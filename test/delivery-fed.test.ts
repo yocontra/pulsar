@@ -10,36 +10,13 @@ import {
 	setDefaultTimeout,
 	test,
 } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import {
-	Federation,
-	type FederationIntervals,
-} from "../src/federation/index.ts";
-import { PoolMembers } from "../src/federation/members.ts";
 import { OFFLINE_INBOX_DETAIL } from "../src/receipt-label.ts";
-import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
 import type { DeliveredMessage, Receipt } from "../src/types.ts";
-import { FakeTailnet } from "./fake-tailnet.ts";
-import { registration, until } from "./helpers.ts";
+import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
+import { until } from "./helpers.ts";
 
 setDefaultTimeout(30_000);
 
-const OWNER = "me@example.com";
-const INTERVALS: Partial<FederationIntervals> = {
-	discoverMs: 150,
-	heartbeatMs: 200,
-	missed: 5,
-	coalesceMs: 30,
-	linkIdleMs: 60_000,
-	outboxTickMs: 40,
-	receiptTickMs: 40,
-	requestTimeoutMs: 2000,
-};
 const DELIVERY = {
 	tickMs: 25,
 	ackTimeoutMs: 2_000,
@@ -57,86 +34,31 @@ type Tracked = Omit<Receipt, "state"> & {
 };
 type WaitResult = { event: string; message?: DeliveredMessage };
 
-const tailnet = new FakeTailnet();
-const nodes: Node[] = [];
-
-interface Node {
-	name: string;
-	dir: string;
-	store: Store;
-	service: PulsarService;
-	http: HttpTransport;
-	fed: Federation;
-}
+const {
+	OWNER,
+	tailnet,
+	startNode: startFed,
+	stopAll,
+	agent: fedAgent,
+} = createFedHarness("dfed");
 
 /** One node. `features` overrides hello's feature list (an older peer). */
-async function startNode(
-	name: string,
-	opts: { features?: string[] } = {},
-): Promise<Node> {
-	const dir = mkdtempSync(join(tmpdir(), `pulsar-dfed-${name}-`));
-	const store = new Store(join(dir, "pulsar.db"));
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: name,
-		push: { keyFile: join(dir, "vapid.json") },
-		approvals: { probe: () => null },
-		delivery: DELIVERY,
+const startNode = (name: string, opts: { features?: string[] } = {}) =>
+	startFed(name, {
+		service: () => ({ delivery: DELIVERY }),
+		...opts,
 	});
-	const http = new HttpTransport(service, {
-		identity: tailnet.identity,
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 30 },
-	});
-	await http.listen();
-	// `features`: a peer without `receipts2` (an older Pulsar).
-	const fed = new Federation(service, {
-		tailnet: tailnet.view(name),
-		members: new PoolMembers(null),
-		intervals: INTERVALS,
-		...(opts.features ? { features: opts.features } : {}),
-	});
-	http.fed = fed;
-	if (!tailnet.nodes.has(name)) tailnet.add(name);
-	tailnet.serve(name, http.app, http.port, 7337);
-	service.start();
-	await fed.start();
-	const node = { name, dir, store, service, http, fed };
-	nodes.push(node);
-	return node;
-}
 
 /** An extension-role agent on `n`; `close` ends its session. */
 function agent(n: Node, name: string, sessionId: string, pid: number) {
-	const controller = new AbortController();
-	const pushes: Array<{ message: DeliveredMessage & { attempt?: number } }> =
-		[];
-	const caller: Caller = {
-		principal: { kind: "terminal" },
-		closed: controller.signal,
-		emit: (event, data) => {
-			if (event === "push")
-				pushes.push(
-					data as { message: DeliveredMessage & { attempt?: number } },
-				);
-		},
-	};
-	n.service.attach(caller);
-	n.service.setRole(caller, "extension");
-	const a = n.service.registerAgent(
-		caller,
-		registration({ name, sessionId, pid, project: "demo", cwd: "/work/demo" }),
-	);
+	const a = fedAgent(n, { name, sessionId, pid }, { autoInterrupt: false });
 	return {
-		agent: a,
-		pushes,
+		...a,
+		pushes: a.pushes as unknown as Array<{
+			message: DeliveredMessage & { attempt?: number };
+		}>,
 		call: <T>(method: string, p: Record<string, unknown>) =>
-			n.service.handle(caller, method, p) as Promise<T>,
-		close: () => controller.abort(),
+			a.call(method, p) as Promise<T>,
 	};
 }
 
@@ -153,15 +75,7 @@ beforeAll(async () => {
 	});
 });
 
-afterAll(async () => {
-	for (const n of nodes.splice(0)) {
-		n.fed.stop();
-		n.service.stop();
-		await n.http.close();
-		n.store.close();
-		rmSync(n.dir, { recursive: true, force: true });
-	}
-});
+afterAll(stopAll);
 
 async function linked(from: Node, name: string) {
 	await from.fed.discover();

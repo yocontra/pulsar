@@ -1,17 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { PassThrough } from "node:stream";
-import type { Identity, IdentityProvider } from "../src/http/identity.ts";
+import type { Identity } from "../src/http/identity.ts";
 import type { Hello, PasskeyRegisterResponse } from "../src/http/wire.ts";
-import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
+import type { PulsarService } from "../src/service/index.ts";
 import {
 	findProvenPasskey,
 	snapshotPasskeys,
 	waitForPasskey,
 } from "../src/setup/prove.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
-import { registration } from "./helpers.ts";
+import type { Store } from "../src/store.ts";
+import { createHttpRig, DEFAULT_OWNER as OWNER } from "./http-harness.ts";
 import { SoftAuthenticator } from "./webauthn.ts";
 
 /**
@@ -20,7 +18,6 @@ import { SoftAuthenticator } from "./webauthn.ts";
  * session it gets tags sends `[human operator - <name>]`.
  */
 
-const OWNER = "me@example.com";
 const PHONE: Identity = {
 	login: OWNER,
 	node: "iphone",
@@ -39,12 +36,9 @@ const STRANGER: Identity = { ...PHONE, login: "eve@example.com", nodeId: "nE" };
 
 /** The device the next request comes from. */
 let current: Identity = PHONE;
-const identity: IdentityProvider = { identify: async () => current };
-
+let rig: Awaited<ReturnType<typeof createHttpRig>>;
 let store: Store;
 let service: PulsarService;
-let http: HttpTransport;
-let base: string;
 let origin: string;
 let agentId: string;
 const pushes: string[] = [];
@@ -59,19 +53,16 @@ async function api<T = Record<string, unknown>>(
 	token?: string,
 ): Promise<{ status: number; body: T }> {
 	current = as;
-	const res = await fetch(`${base}/api/v1${path}`, {
+	return rig.json<T>(path, {
 		method,
 		headers: {
-			"X-Pulsar": "1",
 			// Identity is looked up once per connection: a new one per device.
 			Connection: "close",
 			Origin: origin,
 			...(token ? { Authorization: `Bearer ${token}` } : {}),
-			...(body !== undefined ? { "Content-Type": "application/json" } : {}),
 		},
 		...(body !== undefined ? { body: JSON.stringify(body) } : {}),
 	});
-	return { status: res.status, body: (await res.json()) as T };
 }
 
 async function register(as: Identity, key: SoftAuthenticator) {
@@ -91,48 +82,23 @@ async function register(as: Identity, key: SoftAuthenticator) {
 }
 
 beforeAll(async () => {
-	store = new Store(":memory:");
-	service = new PulsarService({
-		store,
-		scan: false,
-		machine: "studio",
-		approvals: { probe: () => null, answerable: () => true },
+	rig = await createHttpRig({
+		db: ":memory:",
+		service: { approvals: { probe: () => null, answerable: () => true } },
+		identity: { identify: async () => current },
 	});
-	const caller: Caller = {
-		principal: { kind: "terminal" },
-		closed: new AbortController().signal,
-		emit: (event, data) => {
+	store = rig.store;
+	service = rig.service;
+	origin = rig.origin;
+	agentId = rig.attachExtension(
+		{ harness: "pi", project: "ph", sessionId: "ph-1", role: "extension" },
+		(event, data) => {
 			if (event === "push") pushes.push((data as { text: string }).text);
 		},
-	};
-	service.attach(caller);
-	service.setRole(caller, "extension");
-	agentId = service.registerAgent(
-		caller,
-		registration({
-			harness: "pi",
-			project: "ph",
-			sessionId: "ph-1",
-			role: "extension",
-		}),
-	).id;
-	http = new HttpTransport(service, {
-		identity,
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-	});
-	await http.listen();
-	base = `http://127.0.0.1:${http.port}`;
-	origin = `http://localhost:${http.port}`;
+	).agent.id;
 });
 
-afterAll(async () => {
-	await http.close();
-	service.stop();
-	store.close();
-});
+afterAll(() => rig.close());
 
 const key = () => new SoftAuthenticator({ origin, rpId: "localhost" });
 

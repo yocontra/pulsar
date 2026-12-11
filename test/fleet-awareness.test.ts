@@ -2,17 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StaticIdentity } from "../src/http/identity.ts";
 import type { Tool } from "../src/mcp-server.ts";
 import {
 	type PulsarToolSession,
 	registerPulsarTools,
 } from "../src/mcp-tools.ts";
-import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
-import { registration } from "./helpers.ts";
+import { createHttpRig } from "./http-harness.ts";
 
 describe("Rolling summaries, Inspector checkpoints view & Fleet awareness", () => {
 	const cleanups: Array<() => void> = [];
@@ -28,51 +23,25 @@ describe("Rolling summaries, Inspector checkpoints view & Fleet awareness", () =
 		dirs.push(workspace);
 		writeFileSync(join(workspace, "app.ts"), "export const x = 1;\n");
 
-		const store = new Store(":memory:");
-		const service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-			transcripts: {
-				resolve: () => null,
-			},
+		const rig = await createHttpRig({
+			node: "mac",
+			service: { transcripts: { resolve: () => null } },
 		});
-		const http = new HttpTransport(service, {
-			identity: new StaticIdentity("me@example.com", "mac"),
-			owner: "me@example.com",
-			hosts: ["127.0.0.1"],
-			port: 0,
-			webRoot: null,
-		});
-		await http.listen();
-		cleanups.push(() => {
-			void http.close();
-			service.stop();
-			store.close();
-		});
+		const { store, service, http } = rig;
+		cleanups.push(() => void rig.close());
 
 		const connect = async (
 			name: string,
 			status: "busy" | "idle",
 			project: string,
 		) => {
-			const caller: Caller = {
-				principal: { kind: "terminal" },
-				closed: new AbortController().signal,
-				emit: () => {},
-			};
-			service.attach(caller);
-			service.setRole(caller, "extension");
-			const agent = service.registerAgent(
-				caller,
-				registration({
-					sessionId: `s_${name}`,
-					name,
-					cwd: workspace,
-					project,
-					harness: "codex",
-				}),
-			);
+			const { caller, agent } = rig.attachExtension({
+				sessionId: `s_${name}`,
+				name,
+				cwd: workspace,
+				project,
+				harness: "codex",
+			});
 			await service.handle(caller, "set_status", { status });
 			return { caller, agent };
 		};

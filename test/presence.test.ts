@@ -9,11 +9,12 @@ import {
 import type { Principal } from "../src/service/caller.ts";
 import { OPERATOR_ID } from "../src/service/caller.ts";
 import { EnrollGate } from "../src/service/enroll.ts";
-import { PulsarService } from "../src/service/index.ts";
+import type { PulsarService } from "../src/service/index.ts";
 import { spendConfirmed } from "../src/service/presence.ts";
-import { Store } from "../src/store.ts";
+import { errorCodeOf, until } from "./helpers.ts";
+import { createServiceRig } from "./http-harness.ts";
 import { FakePresence, fakeCaller } from "./presence-fake.ts";
-import { SoftAuthenticator } from "./webauthn.ts";
+import type { SoftAuthenticator } from "./webauthn.ts";
 
 const ORIGIN = "http://localhost:4100";
 const rp = { rpId: "localhost", origins: [ORIGIN] };
@@ -37,37 +38,34 @@ function setup(
 		terminal?: EnrollGate | null;
 	} = {},
 ) {
-	const store = new Store(":memory:");
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: "studio",
-		approvals: { probe: () => null, answerable: () => o.answerable ?? true },
-		presence: {
-			native: o.native === undefined ? null : o.native,
-			terminal: o.terminal ?? null,
-			...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}),
+	const rig = createServiceRig({
+		service: {
+			approvals: { probe: () => null, answerable: () => o.answerable ?? true },
+			presence: {
+				native: o.native === undefined ? null : o.native,
+				terminal: o.terminal ?? null,
+				...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}),
+			},
 		},
 	});
-	cleanups.push(() => {
-		service.stop();
-		store.close();
-	});
-	const agent = service.registry.upsert({
+	cleanups.push(rig.close);
+	const agent = rig.seedAgent({
 		harness: "claude",
 		sessionId: "sess-1",
-		pid: null,
 		cwd: "/repo",
 		project: "repo",
-		branch: "main",
-		tags: [],
-		meta: {},
 		registered: true,
 	});
-	return { service, store, agent };
+	return {
+		service: rig.service,
+		store: rig.store,
+		agent,
+		enroll: (label?: string) => rig.enrollPasskey({ origin: ORIGIN, label }),
+	};
 }
 
-async function enroll(service: PulsarService, label = "iPhone") {
+const enroll = async (service: PulsarService, label = "iPhone") => {
+	const { SoftAuthenticator } = await import("./webauthn.ts");
 	const auth = new SoftAuthenticator({ origin: ORIGIN, rpId: "localhost" });
 	const options = await service.approvals.passkeys.registrationOptions(
 		"me@example.com",
@@ -80,7 +78,7 @@ async function enroll(service: PulsarService, label = "iPhone") {
 		auth.register(options),
 	);
 	return auth;
-}
+};
 
 /** Answers a pending confirm card in the app, signed with `auth`. */
 async function answer(
@@ -102,23 +100,7 @@ async function answer(
 	});
 }
 
-async function until(check: () => boolean, ms = 2000) {
-	const end = Date.now() + ms;
-	while (Date.now() < end) {
-		if (check()) return;
-		await new Promise((r) => setTimeout(r, 5));
-	}
-	throw new Error("condition not met in time");
-}
-
-async function code(p: Promise<unknown>): Promise<string | null> {
-	try {
-		await p;
-		return null;
-	} catch (e) {
-		return (e as { code?: string }).code ?? String(e);
-	}
-}
+const code = (p: Promise<unknown>) => errorCodeOf(p, null);
 
 const action = {
 	op: "pool.forget",

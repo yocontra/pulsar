@@ -5,7 +5,6 @@
  * question shows its header and each option's description.
  */
 import { describe, expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
 import type { Approval } from "../src/api/types.ts";
 import {
 	ApprovalDetails,
@@ -14,26 +13,16 @@ import {
 } from "../src/approval/ApprovalDetails.tsx";
 import { QuestionForm } from "../src/interactions/QuestionForm.tsx";
 import { MarkHidden, Tok } from "../src/session/highlight.tsx";
+import { makeApproval, html as renderHtml } from "./helpers.tsx";
 
-const base: Approval = {
-	requestId: "apr_1",
-	kind: "permission",
-	agentId: "a1",
-	machine: "studio",
-	tool: "Bash",
+const base = makeApproval({
 	input: {
 		command: "rm -rf dist && bun build\necho ‮txt.exe​",
 		description: "Clean and rebuild",
 		timeout: 120000,
 	},
-	inputHash: "sha256:abc",
-	cwd: "/Users/me/Projects/apparish",
-	branch: "fix-1378",
-	createdAt: 0,
-	expiresAt: 0,
-	state: "pending",
 	sessionRules: ["Bash(bun build *)"],
-};
+});
 const agent = {
 	name: "apparish-auth",
 	machine: "studio",
@@ -42,9 +31,7 @@ const agent = {
 };
 
 const html = (ap: Approval) =>
-	renderToStaticMarkup(
-		<ApprovalDetails approval={ap} agent={agent} variant="desktop" />,
-	);
+	renderHtml(<ApprovalDetails approval={ap} agent={agent} variant="desktop" />);
 
 describe("approval card", () => {
 	test("Bash: the description leads, the command shows bidi and zero-width characters as markers", () => {
@@ -61,7 +48,7 @@ describe("approval card", () => {
 	});
 
 	test("a hidden character in a highlighted token is still a marker", () => {
-		const h = renderToStaticMarkup(
+		const h = renderHtml(
 			<MarkHidden.Provider value>
 				<Tok t={{ content: "echo ⁦x⁩", offset: 0, color: "red" }} />
 			</MarkHidden.Provider>,
@@ -78,9 +65,7 @@ describe("approval card", () => {
 		expect(h).not.toContain(">/Users/me/Projects/apparish<");
 		expect(projectName(null, "/a/b/widgets/")).toBe("widgets");
 		expect(
-			renderToStaticMarkup(
-				<WhereLine project={null} cwd={null} branch={null} />,
-			),
+			renderHtml(<WhereLine project={null} cwd={null} branch={null} />),
 		).toBe("");
 	});
 
@@ -108,7 +93,7 @@ describe("approval card", () => {
 
 describe("question card", () => {
 	test("shows the header chip and each option's description", () => {
-		const h = renderToStaticMarkup(
+		const h = renderHtml(
 			<QuestionForm
 				approval={{ ...base, kind: "question" }}
 				agent={agent as never}

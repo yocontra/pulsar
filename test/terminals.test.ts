@@ -4,20 +4,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { StaticIdentity } from "../src/http/identity.ts";
 import type {
-	SessionOptionsResponse,
-	SessionVerifyResponse,
 	TerminalAttachInfo,
 	TerminalSessionInfo,
 } from "../src/http/wire.ts";
-import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
 import { newSession, panePid } from "../src/tmux.ts";
-import { HttpTransport } from "../src/transport/http.ts";
-import { registration } from "./helpers.ts";
-import { SoftAuthenticator } from "./webauthn.ts";
+import { createHttpRig, createServiceRig } from "./http-harness.ts";
 
 const execFileAsync = promisify(execFile);
 const OWNER = "me@example.com";
@@ -76,29 +68,16 @@ describe("Integrated PTY terminals & attach metadata", () => {
 	test("TerminalManager shell fallback streams SSE ready + live output, resizes, and closes cleanly", async () => {
 		const workspace = mkdtempSync(join(tmpdir(), "pulsar-term-fallback-"));
 		dirs.push(workspace);
-		const store = new Store(":memory:");
-		const service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-			terminals: { useTmux: false },
+		const rig = createServiceRig({
+			service: { terminals: { useTmux: false } },
 		});
-		cleanups.push(() => {
-			service.stop();
-			store.close();
+		cleanups.push(rig.close);
+		const { service } = rig;
+		const { agent } = rig.attachExtension({
+			sessionId: "s_term_fb",
+			name: "term-fb",
+			cwd: workspace,
 		});
-
-		const caller: Caller = {
-			principal: { kind: "terminal" },
-			closed: new AbortController().signal,
-			emit: () => {},
-		};
-		service.attach(caller);
-		service.setRole(caller, "extension");
-		const agent = service.registerAgent(
-			caller,
-			registration({ sessionId: "s_term_fb", name: "term-fb", cwd: workspace }),
-		);
 
 		const { terminal } = await service.openTerminal(
 			{ kind: "human", login: OWNER, node: "laptop", verified: true },
@@ -164,17 +143,15 @@ describe("Integrated PTY terminals & attach metadata", () => {
 		dirs.push(workspace);
 		const socket = `pulsar-term-test-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-		const store = new Store(":memory:");
-		const service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-			launch: { tmux: { socket } },
-			terminals: { tmux: { socket }, useTmux: true },
+		const rig = createServiceRig({
+			service: {
+				launch: { tmux: { socket } },
+				terminals: { tmux: { socket }, useTmux: true },
+			},
 		});
+		const { service } = rig;
 		cleanups.push(async () => {
-			service.stop();
-			store.close();
+			rig.close();
 			await execFileAsync("tmux", ["-L", socket, "kill-server"]).catch(
 				() => {},
 			);
@@ -188,21 +165,11 @@ describe("Integrated PTY terminals & attach metadata", () => {
 		expect(started.ok).toBe(true);
 		if (!started.ok) return;
 
-		const caller: Caller = {
-			principal: { kind: "terminal" },
-			closed: new AbortController().signal,
-			emit: () => {},
-		};
-		service.attach(caller);
-		service.setRole(caller, "extension");
-		const agent = service.registerAgent(
-			caller,
-			registration({
-				sessionId: "s_tmux_attach",
-				name: "claude@tmux",
-				cwd: workspace,
-			}),
-		);
+		const { caller, agent } = rig.attachExtension({
+			sessionId: "s_tmux_attach",
+			name: "claude@tmux",
+			cwd: workspace,
+		});
 		agent.meta.tmux = started.pane;
 
 		// 1. agent.attach_info RPC returns local pane + session metadata
@@ -261,47 +228,21 @@ describe("Integrated PTY terminals & attach metadata", () => {
 	test("HTTP terminal endpoints enforce passkey session auth & owner login and stream SSE output", async () => {
 		const workspace = mkdtempSync(join(tmpdir(), "pulsar-term-http-"));
 		dirs.push(workspace);
-		const store = new Store(":memory:");
-		const service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-			terminals: { useTmux: false },
+		const rig = await createHttpRig({
+			node: "mac",
+			service: { terminals: { useTmux: false } },
 		});
-		const transport = new HttpTransport(service, {
-			identity: new StaticIdentity(OWNER, "mac"),
-			owner: OWNER,
-			hosts: ["127.0.0.1"],
-			port: 0,
-			webRoot: null,
+		cleanups.push(rig.close);
+		const { service } = rig;
+		const base = `${rig.base}/api/v1`;
+		const { agent } = rig.attachExtension({
+			sessionId: "s_http_t",
+			name: "http-term",
+			cwd: workspace,
 		});
-		await transport.listen();
-		const origin = `http://127.0.0.1:${transport.port}`;
-		const base = `${origin}/api/v1`;
-		cleanups.push(async () => {
-			await transport.close();
-			service.stop();
-			store.close();
-		});
-
-		const caller: Caller = {
-			principal: { kind: "terminal" },
-			closed: new AbortController().signal,
-			emit: () => {},
-		};
-		service.attach(caller);
-		service.setRole(caller, "extension");
-		const agent = service.registerAgent(
-			caller,
-			registration({
-				sessionId: "s_http_t",
-				name: "http-term",
-				cwd: workspace,
-			}),
-		);
 
 		const headers = {
-			Origin: origin,
+			Origin: rig.origin,
 			"X-Pulsar": "1",
 			"Content-Type": "application/json",
 		};
@@ -317,41 +258,10 @@ describe("Integrated PTY terminals & attach metadata", () => {
 		);
 		expect(unauthOpen.status).toBe(401);
 
-		// Register passkey + verify session
-		const auth = new SoftAuthenticator({ origin, rpId: "localhost" });
-		const regOpts = (await (
-			await fetch(`${base}/passkeys/register/options`, {
-				method: "POST",
-				headers,
-				body: JSON.stringify({ label: "Mac" }),
-			})
-		).json()) as { options: Parameters<SoftAuthenticator["register"]>[0] };
-		await fetch(`${base}/passkeys/register/verify`, {
-			method: "POST",
-			headers,
-			body: JSON.stringify({ response: auth.register(regOpts.options) }),
-		});
-		const sessOpts = (await (
-			await fetch(`${base}/session/options`, {
-				method: "POST",
-				headers,
-				body: JSON.stringify({ device: "Mac" }),
-			})
-		).json()) as SessionOptionsResponse;
-		const sessVer = (await (
-			await fetch(`${base}/session/verify`, {
-				method: "POST",
-				headers,
-				body: JSON.stringify({
-					requestId: sessOpts.requestId,
-					assertion: auth.assert(sessOpts.options as never),
-				}),
-			})
-		).json()) as SessionVerifyResponse;
-
+		const { token } = await rig.startSession({ label: "Mac" });
 		const authed = {
 			...headers,
-			Authorization: `Bearer ${sessVer.token}`,
+			Authorization: `Bearer ${token}`,
 		};
 
 		const opened = await fetch(

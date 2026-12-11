@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseClaude } from "../src/harnesses/claude-transcript.ts";
 import type { IssueDetails } from "../src/http/wire.ts";
 import {
@@ -18,14 +17,14 @@ import {
 } from "../src/issues.ts";
 import { RpcError } from "../src/rpc.ts";
 import { matches, parseSelector } from "../src/selector.ts";
-import { PulsarService } from "../src/service/index.ts";
+import type { PulsarService } from "../src/service/index.ts";
 import { firstOperatorText, IssueOps } from "../src/service/issues.ts";
 import type { PoolView } from "../src/service/pool.ts";
 import type { Registry } from "../src/service/registry.ts";
-import { Store } from "../src/store.ts";
 import { newParseState } from "../src/transcripts/types.ts";
-import { fakeGh } from "./fake-gh.ts";
 import { cleanupRepos, g, gitRepo } from "./git-repo.ts";
+import { withTempDir } from "./helpers.ts";
+import { createServiceRig, setupFakeGh } from "./http-harness.ts";
 
 /**
  * GitHub issue awareness: detection from each source (branch, PR body,
@@ -33,11 +32,7 @@ import { cleanupRepos, g, gitRepo } from "./git-repo.ts";
  * and the card read with a fake gh on PATH (no network).
  */
 
-process.env.GIT_CONFIG_GLOBAL = "/dev/null";
-process.env.GIT_CONFIG_NOSYSTEM = "1";
-const gh = fakeGh();
-process.env.FAKE_GH_DIR = gh.dir;
-process.env.PATH = `${gh.dir}${delimiter}${process.env.PATH ?? ""}`;
+const gh = setupFakeGh();
 
 const ISSUE = {
 	number: 1378,
@@ -364,32 +359,27 @@ describe("the card of a remote agent", () => {
 
 describe("detection in the daemon", () => {
 	function service(logs: Map<string, string>, prLookup = false) {
-		const store = new Store(":memory:");
-		const svc = new PulsarService({
-			store,
-			scan: false,
+		const rig = createServiceRig({
 			machine: "t",
-			issues: { prLookup },
-			transcripts: {
-				resolve: (agent) => {
-					const path = agent.sessionId ? logs.get(agent.sessionId) : undefined;
-					return path
-						? {
-								source: { kind: "file", path },
-								parse: parseClaude,
-								cwd: agent.cwd,
-							}
-						: null;
+			service: {
+				issues: { prLookup },
+				transcripts: {
+					resolve: (agent) => {
+						const path = agent.sessionId
+							? logs.get(agent.sessionId)
+							: undefined;
+						return path
+							? {
+									source: { kind: "file", path },
+									parse: parseClaude,
+									cwd: agent.cwd,
+								}
+							: null;
+					},
 				},
 			},
 		});
-		return {
-			svc,
-			close: () => {
-				svc.stop();
-				store.close();
-			},
-		};
+		return { svc: rig.service, close: rig.close };
 	}
 	const reg = (
 		svc: PulsarService,
@@ -411,65 +401,65 @@ describe("detection in the daemon", () => {
 		svc.registry.get(id)!.tags.filter((t) => t.startsWith("issue:"));
 
 	test("branch, first message, own tag; selector issue=N; never saved as the agent's own", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "pulsar-issues-"));
-		temps.push(dir);
-		const log = join(dir, "m.jsonl");
-		writeFileSync(
-			log,
-			`${JSON.stringify({
-				type: "user",
-				message: { role: "user", content: "Work on #77 please" },
-				uuid: "u1",
-				timestamp: "2026-11-20T10:00:00Z",
-			})}\n`,
-		);
-		const { svc, close } = service(new Map([["s-msg", log]]));
-		try {
-			const byBranch = reg(svc, "s-br", { branch: "fix-1378" });
-			const byMsg = reg(svc, "s-msg", { branch: "main" });
-			const none = reg(svc, "s-none", { branch: "main" });
-			const updates: string[] = [];
-			svc.events.on("agent", (e) => {
-				if (e.action === "update") updates.push(e.agent.id);
-			});
-			await svc.issues.refresh();
-			expect(issueTags(svc, byBranch.id)).toEqual(["issue:1378"]);
-			expect(svc.registry.get(byBranch.id)!.meta.issueFrom).toBe("branch");
-			expect(issueTags(svc, byMsg.id)).toEqual(["issue:77"]);
-			expect(svc.registry.get(byMsg.id)!.meta.issueFrom).toBe("message");
-			expect(issueTags(svc, none.id)).toEqual([]);
-			expect(updates.sort()).toEqual([byBranch.id, byMsg.id].sort());
-			// Nothing changed: no more updates.
-			await svc.issues.refresh();
-			expect(updates).toHaveLength(2);
+		await withTempDir("pulsar-issues-", async (dir) => {
+			const log = join(dir, "m.jsonl");
+			writeFileSync(
+				log,
+				`${JSON.stringify({
+					type: "user",
+					message: { role: "user", content: "Work on #77 please" },
+					uuid: "u1",
+					timestamp: "2026-11-20T10:00:00Z",
+				})}\n`,
+			);
+			const { svc, close } = service(new Map([["s-msg", log]]));
+			try {
+				const byBranch = reg(svc, "s-br", { branch: "fix-1378" });
+				const byMsg = reg(svc, "s-msg", { branch: "main" });
+				const none = reg(svc, "s-none", { branch: "main" });
+				const updates: string[] = [];
+				svc.events.on("agent", (e) => {
+					if (e.action === "update") updates.push(e.agent.id);
+				});
+				await svc.issues.refresh();
+				expect(issueTags(svc, byBranch.id)).toEqual(["issue:1378"]);
+				expect(svc.registry.get(byBranch.id)!.meta.issueFrom).toBe("branch");
+				expect(issueTags(svc, byMsg.id)).toEqual(["issue:77"]);
+				expect(svc.registry.get(byMsg.id)!.meta.issueFrom).toBe("message");
+				expect(issueTags(svc, none.id)).toEqual([]);
+				expect(updates.sort()).toEqual([byBranch.id, byMsg.id].sort());
+				// Nothing changed: no more updates.
+				await svc.issues.refresh();
+				expect(updates).toHaveLength(2);
 
-			// The selector key finds it.
-			const sel = parseSelector("issue=1378");
-			expect(
-				svc.registry
-					.all()
-					.map((a) => svc.registry.view(a))
-					.filter((a) => matches(a, sel))
-					.map((a) => a.id),
-			).toEqual([byBranch.id]);
+				// The selector key finds it.
+				const sel = parseSelector("issue=1378");
+				expect(
+					svc.registry
+						.all()
+						.map((a) => svc.registry.view(a))
+						.filter((a) => matches(a, sel))
+						.map((a) => a.id),
+				).toEqual([byBranch.id]);
 
-			// A re-register keeps pulsar's tag as pulsar's: the branch moves on
-			// and the detected tag goes.
-			reg(svc, "s-br", { branch: "fix-1378" });
-			expect(issueTags(svc, byBranch.id)).toEqual(["issue:1378"]);
-			svc.registry.get(byBranch.id)!.branch = "main";
-			await svc.issues.refresh();
-			expect(issueTags(svc, byBranch.id)).toEqual([]);
+				// A re-register keeps pulsar's tag as pulsar's: the branch moves on
+				// and the detected tag goes.
+				reg(svc, "s-br", { branch: "fix-1378" });
+				expect(issueTags(svc, byBranch.id)).toEqual(["issue:1378"]);
+				svc.registry.get(byBranch.id)!.branch = "main";
+				await svc.issues.refresh();
+				expect(issueTags(svc, byBranch.id)).toEqual([]);
 
-			// The agent's own tag wins; pulsar's is dropped and not saved.
-			const a = svc.registry.get(byMsg.id)!;
-			a.tags.push("issue:500");
-			await svc.issues.refresh();
-			expect(issueTags(svc, byMsg.id)).toEqual(["issue:500"]);
-			expect(svc.issues.current(a)).toEqual({ n: 500, source: "tag" });
-		} finally {
-			close();
-		}
+				// The agent's own tag wins; pulsar's is dropped and not saved.
+				const a = svc.registry.get(byMsg.id)!;
+				a.tags.push("issue:500");
+				await svc.issues.refresh();
+				expect(issueTags(svc, byMsg.id)).toEqual(["issue:500"]);
+				expect(svc.issues.current(a)).toEqual({ n: 500, source: "tag" });
+			} finally {
+				close();
+			}
+		});
 	});
 
 	test("the issue the agent's PR closes (gh), only when asked", async () => {

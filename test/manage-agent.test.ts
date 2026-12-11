@@ -1,37 +1,27 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { StaticIdentity } from "../src/http/identity.ts";
 import type {
 	AgentProfile,
 	LaunchParams,
 	LaunchState,
 	RepoScript,
-	SessionOptionsResponse,
-	SessionVerifyResponse,
 } from "../src/http/wire.ts";
 import { AgentControl } from "../src/service/agent-control.ts";
-import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
-import { registration, until } from "./helpers.ts";
-import { SoftAuthenticator } from "./webauthn.ts";
+import { until, withTempDir } from "./helpers.ts";
+import { createHttpRig, createServiceRig } from "./http-harness.ts";
+import type { SoftAuthenticator } from "./webauthn.ts";
 
 const ORIGIN = "http://127.0.0.1:7337";
 const RP = { rpId: "127.0.0.1", origins: [ORIGIN] };
 const OWNER = "me@example.com";
 
 function setupService() {
-	const store = new Store(":memory:");
-	const launched: Array<{ machine: string | null; params: LaunchParams }> = [];
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: "studio",
-		approvals: { timeoutMs: 10_000 },
+	const rig = createServiceRig({
+		service: { approvals: { timeoutMs: 10_000 } },
 	});
+	const { store, service, attachExtension } = rig;
+	const launched: Array<{ machine: string | null; params: LaunchParams }> = [];
 	const control = new AgentControl({
 		store,
 		registry: service.registry,
@@ -65,38 +55,16 @@ function setupService() {
 		stopAgent: (principal, id) => service.stopAgent(principal, id),
 	});
 
-	const connect = (name: string, cwd = "/tmp") => {
-		const ac = new AbortController();
-		const caller: Caller = {
-			principal: { kind: "terminal" },
-			closed: ac.signal,
-			emit: () => {},
-		};
-		service.attach(caller);
-		service.setRole(caller, "extension");
-		const agent = service.registerAgent(
-			caller,
-			registration({ sessionId: `s_${name}`, name, cwd }),
-		);
-		return { caller, agent, close: () => ac.abort() };
-	};
+	const connect = (name: string, cwd = "/tmp") =>
+		attachExtension({ sessionId: `s_${name}`, name, cwd });
 
-	const enrollPasskey = async () => {
-		const auth = new SoftAuthenticator({ origin: ORIGIN, rpId: RP.rpId });
-		const reg = await service.approvals.passkeys.registrationOptions(
-			OWNER,
-			RP,
-			{
-				label: "Passkey",
-			},
-		);
-		await service.approvals.passkeys.verifyRegistration(
-			OWNER,
-			RP,
-			auth.register(reg),
-		);
-		return auth;
-	};
+	const enrollPasskey = () =>
+		rig.enrollPasskey({
+			origin: ORIGIN,
+			rpId: RP.rpId,
+			label: "Passkey",
+			owner: OWNER,
+		});
 
 	const decidePending = async (
 		auth: SoftAuthenticator,
@@ -135,10 +103,7 @@ function setupService() {
 		connect,
 		enrollPasskey,
 		decidePending,
-		done: () => {
-			service.stop();
-			store.close();
-		},
+		done: rig.close,
 	};
 }
 
@@ -258,167 +223,83 @@ describe("AgentControl & manage_agent", () => {
 		}
 	});
 
-	test("HTTP API handles profiles, scripts, fork, archive, and session-gated control policy", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "pulsar-http-m1-"));
-		writeFileSync(join(dir, ".env"), "LOCAL_KEY=1\n");
-		writeFileSync(join(dir, "bun.lock"), "");
-		writeFileSync(
-			join(dir, "package.json"),
-			JSON.stringify({ name: "demo", scripts: { test: "echo passed" } }),
-		);
-		const store = new Store(":memory:");
-		const service = new PulsarService({
-			store,
-			scan: false,
-			machine: "studio",
-		});
-		const transport = new HttpTransport(service, {
-			identity: new StaticIdentity(OWNER, "mac"),
-			owner: OWNER,
-			hosts: ["127.0.0.1"],
-			port: 0,
-			webRoot: null,
-		});
-		await transport.listen();
-		const ac = new AbortController();
-		const caller: Caller = {
-			principal: { kind: "terminal" },
-			closed: ac.signal,
-			emit: () => {},
-		};
-		service.attach(caller);
-		service.setRole(caller, "extension");
-		const worker = service.registerAgent(
-			caller,
-			registration({ sessionId: "http-w", name: "http-worker", cwd: dir }),
-		);
-		try {
-			const base = `http://127.0.0.1:${transport.port}`;
-			const req = (path: string, init: RequestInit = {}) =>
-				fetch(`${base}/api/v1${path}`, {
-					...init,
-					headers: {
-						"X-Pulsar": "1",
-						Origin: base,
-						...(init.body ? { "Content-Type": "application/json" } : {}),
-						...init.headers,
-					},
+	test("HTTP API handles profiles, scripts, fork, archive, and session-gated control policy", () =>
+		withTempDir("pulsar-http-m1-", async (dir) => {
+			writeFileSync(join(dir, ".env"), "LOCAL_KEY=1\n");
+			writeFileSync(join(dir, "bun.lock"), "");
+			writeFileSync(
+				join(dir, "package.json"),
+				JSON.stringify({ name: "demo", scripts: { test: "echo passed" } }),
+			);
+			const rig = await createHttpRig({ owner: OWNER });
+			const { agent: worker } = rig.attachExtension({
+				sessionId: "http-w",
+				name: "http-worker",
+				cwd: dir,
+			});
+			try {
+				const envRes = await rig.json(
+					`/launch/env-files?cwd=${encodeURIComponent(dir)}`,
+				);
+				expect(envRes.body).toEqual({ envFiles: [".env"] });
+
+				const created = await rig.post<{ profile: AgentProfile }>("/profiles", {
+					name: "Reviewer",
+					harness: "codex",
+					worktree: true,
+				});
+				expect(created.body.profile.name).toBe("Reviewer");
+
+				const listRes = await rig.json<{ items: AgentProfile[] }>("/profiles");
+				expect(listRes.body.items).toHaveLength(1);
+
+				const scriptsRes = await rig.json<{ scripts: RepoScript[] }>(
+					`/agents/${encodeURIComponent(worker.id)}/scripts`,
+				);
+				expect(scriptsRes.body.scripts[0]).toMatchObject({
+					id: "pkg:test",
+					runner: "bun",
 				});
 
-			const envRes = await (
-				await req(`/launch/env-files?cwd=${encodeURIComponent(dir)}`)
-			).json();
-			expect(envRes).toEqual({ envFiles: [".env"] });
+				// Control policy PUT requires Prove Human session.
+				const unverifiedPut = await rig.api("/settings/control-policy", {
+					method: "PUT",
+					body: JSON.stringify({ policy: "auto-owned" }),
+				});
+				expect(unverifiedPut.status).toBe(401);
 
-			const created = (await (
-				await req("/profiles", {
-					method: "POST",
-					body: JSON.stringify({
-						name: "Reviewer",
-						harness: "codex",
-						worktree: true,
-					}),
-				})
-			).json()) as { profile: AgentProfile };
-			expect(created.profile.name).toBe("Reviewer");
+				const { token } = await rig.startSession({ label: "Browser" });
+				const verifiedPut = await rig.json("/settings/control-policy", {
+					method: "PUT",
+					headers: { Authorization: `Bearer ${token}` },
+					body: JSON.stringify({ policy: "auto-owned" }),
+				});
+				expect(verifiedPut.status).toBe(200);
+				expect(verifiedPut.body).toEqual({ policy: "auto-owned" });
 
-			const listRes = (await (await req("/profiles")).json()) as {
-				items: AgentProfile[];
-			};
-			expect(listRes.items).toHaveLength(1);
+				const arch = await rig.postAs(
+					`/agents/${encodeURIComponent(worker.id)}/archive`,
+					{},
+					token,
+				);
+				expect(arch.status).toBe(200);
+				expect(rig.store.isArchived(worker.id)).toBe(true);
 
-			const scriptsRes = (await (
-				await req(`/agents/${encodeURIComponent(worker.id)}/scripts`)
-			).json()) as { scripts: RepoScript[] };
-			expect(scriptsRes.scripts[0]).toMatchObject({
-				id: "pkg:test",
-				runner: "bun",
-			});
+				const unarch = await rig.postAs(
+					`/agents/${encodeURIComponent(worker.id)}/unarchive`,
+					{},
+					token,
+				);
+				expect(unarch.status).toBe(200);
+				expect(rig.store.isArchived(worker.id)).toBe(false);
 
-			// Control policy PUT requires Prove Human session.
-			const unverifiedPut = await req("/settings/control-policy", {
-				method: "PUT",
-				body: JSON.stringify({ policy: "auto-owned" }),
-			});
-			expect(unverifiedPut.status).toBe(401);
-
-			const auth = new SoftAuthenticator({
-				origin: base,
-				rpId: "localhost",
-			});
-			const regRes = await req("/passkeys/register/options", {
-				method: "POST",
-				body: JSON.stringify({ label: "Browser" }),
-			});
-			expect(regRes.status).toBe(200);
-			const reg = (await regRes.json()) as { options: unknown };
-			const verifyRegRes = await req("/passkeys/register/verify", {
-				method: "POST",
-				body: JSON.stringify({
-					response: auth.register(reg.options as never),
-				}),
-			});
-			expect(verifyRegRes.status).toBe(200);
-			const optsRes = await req("/session/options", {
-				method: "POST",
-				body: JSON.stringify({ device: "Browser" }),
-			});
-			expect(optsRes.status).toBe(200);
-			const opts = (await optsRes.json()) as SessionOptionsResponse;
-			const verifyRes = await req("/session/verify", {
-				method: "POST",
-				body: JSON.stringify({
-					requestId: opts.requestId,
-					assertion: auth.assert(opts.options as never),
-				}),
-			});
-			expect(verifyRes.status).toBe(200);
-			const session = (await verifyRes.json()) as SessionVerifyResponse;
-
-			const verifiedPut = await req("/settings/control-policy", {
-				method: "PUT",
-				headers: { Authorization: `Bearer ${session.token}` },
-				body: JSON.stringify({ policy: "auto-owned" }),
-			});
-			expect(verifiedPut.status).toBe(200);
-			expect(await verifiedPut.json()).toEqual({ policy: "auto-owned" });
-
-			const arch = await req(
-				`/agents/${encodeURIComponent(worker.id)}/archive`,
-				{
-					method: "POST",
-					headers: { Authorization: `Bearer ${session.token}` },
-					body: "{}",
-				},
-			);
-			expect(arch.status).toBe(200);
-			expect(store.isArchived(worker.id)).toBe(true);
-
-			const unarch = await req(
-				`/agents/${encodeURIComponent(worker.id)}/unarchive`,
-				{
-					method: "POST",
-					headers: { Authorization: `Bearer ${session.token}` },
-					body: "{}",
-				},
-			);
-			expect(unarch.status).toBe(200);
-			expect(store.isArchived(worker.id)).toBe(false);
-
-			// Delete profile
-			const del = await req(
-				`/profiles/${encodeURIComponent(created.profile.id)}`,
-				{
-					method: "DELETE",
-				},
-			);
-			expect(del.status).toBe(200);
-		} finally {
-			ac.abort();
-			await transport.close();
-			service.stop();
-			store.close();
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
+				const del = await rig.api(
+					`/profiles/${encodeURIComponent(created.body.profile.id)}`,
+					{ method: "DELETE" },
+				);
+				expect(del.status).toBe(200);
+			} finally {
+				await rig.close();
+			}
+		}));
 });

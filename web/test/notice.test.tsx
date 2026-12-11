@@ -6,9 +6,9 @@
 import "./window-shim.ts";
 import { describe, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { galleryEvents } from "../mock/blocks.ts";
 import type { TranscriptEvent } from "../src/api/types.ts";
+import { html as renderHtml } from "./helpers.tsx";
 
 // Streamdown renders only in a browser: here Markdown is its source text in
 // a marked box (the chat's Markdown pipeline is tested elsewhere).
@@ -24,9 +24,7 @@ const { SystemRow } = await import("../src/session/Transcript.tsx");
 
 type Notice = NonNullable<TranscriptEvent["notice"]>;
 const card = (ev: TranscriptEvent) =>
-	renderToStaticMarkup(
-		<NoticeCard ev={ev as TranscriptEvent & { notice: Notice }} />,
-	);
+	renderHtml(<NoticeCard ev={ev as TranscriptEvent & { notice: Notice }} />);
 const ev = (
 	notice: Notice,
 	text = "",
@@ -87,7 +85,7 @@ describe("notice card", () => {
 
 	test("a background task result renders through SystemRow", () => {
 		const task = events.find((e) => e.notice?.type === "task_notification")!;
-		const html = renderToStaticMarkup(<SystemRow ev={task} />);
+		const html = renderHtml(<SystemRow ev={task} />);
 		expect(html).toContain("Background task");
 		expect(html).toContain(">Task done<");
 		expect(html).toContain("Survey the callers");
@@ -110,7 +108,7 @@ describe("notice card", () => {
 				ts: 1,
 				subtype,
 			};
-			expect(renderToStaticMarkup(<SystemRow ev={event} />)).toContain(
+			expect(renderHtml(<SystemRow ev={event} />)).toContain(
 				'data-ev-id="transcript#4"',
 			);
 		}

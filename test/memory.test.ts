@@ -24,15 +24,13 @@ import {
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DaemonClient } from "../src/client.ts";
-import { Federation } from "../src/federation/index.ts";
+import type { Federation } from "../src/federation/index.ts";
 import type { FedAgent } from "../src/federation/protocol.ts";
 import { sseStream } from "../src/federation/sse.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
+import type { PulsarService } from "../src/service/index.ts";
 import type { PublicAgent } from "../src/types.ts";
 import { PROTOCOL_VERSION } from "../src/types.ts";
-import { FakeTailnet } from "./fake-tailnet.ts";
+import { createFedHarness } from "./fed-harness.ts";
 import { restoreEnv, until } from "./helpers.ts";
 import {
 	CLI,
@@ -433,11 +431,9 @@ class ChurnPeer {
 }
 
 describe.skipIf(!RUN)("federation", () => {
-	const tailnet = new FakeTailnet();
+	const { tailnet, startNode, stopAll } = createFedHarness("mem-fed");
 	const peer = new ChurnPeer();
-	let store: Store;
 	let service: PulsarService;
-	let http: HttpTransport;
 	let fed: Federation;
 	let sandbox: ReturnType<typeof localSandbox>;
 
@@ -446,19 +442,11 @@ describe.skipIf(!RUN)("federation", () => {
 		tailnet.add("hub");
 		tailnet.add(peer.name);
 		tailnet.serve(peer.name, peer.app);
-		store = new Store(":memory:");
-		service = new PulsarService({ store, scan: false, machine: "hub" });
-		http = new HttpTransport(service, {
-			identity: tailnet.identity,
-			owner: "me@example.com",
-			hosts: ["127.0.0.1"],
-			port: 0,
-			webRoot: null,
-			hub: { coalesceMs: 50 },
-		});
-		await http.listen();
-		fed = new Federation(service, {
-			tailnet: tailnet.view("hub"),
+		const hub = await startNode("hub", {
+			dbPath: ":memory:",
+			http: { hub: { coalesceMs: 50 } },
+			skipMembers: true,
+			skipServiceStart: true,
 			intervals: {
 				discoverMs: 200,
 				heartbeatMs: 200,
@@ -468,17 +456,13 @@ describe.skipIf(!RUN)("federation", () => {
 				linkIdleMs: 600_000,
 			},
 		});
-		http.fed = fed;
-		tailnet.serve("hub", http.app, http.port);
-		await fed.start();
+		service = hub.service;
+		fed = hub.fed;
 		await until(() => service.registry.remoteAgents().length === 30, 20_000);
 	});
 
 	afterAll(async () => {
-		fed?.stop();
-		service?.stop();
-		await http?.close();
-		store?.close();
+		await stopAll();
 		await sandbox?.close();
 	});
 

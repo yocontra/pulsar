@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	type ClientErrorReport,
@@ -11,12 +10,10 @@ import {
 	PER_MINUTE,
 } from "../src/diagnostics/client-errors.ts";
 import { parseClientError } from "../src/diagnostics/client-errors-schema.ts";
-import { StaticIdentity } from "../src/http/identity.ts";
 import { flushLog } from "../src/log.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
+import type { PulsarService } from "../src/service/index.ts";
 import { restoreEnv } from "./helpers.ts";
+import { createHttpRig } from "./http-harness.ts";
 
 /**
  * App load error reports (`POST /api/v1/client-errors`): the schema, the
@@ -133,35 +130,23 @@ describe("the log line and doctor's note", () => {
 });
 
 describe("POST /api/v1/client-errors", () => {
+	let rig: Awaited<ReturnType<typeof createHttpRig>>;
 	let dir: string;
-	let store: Store;
 	let service: PulsarService;
-	let http: HttpTransport;
 	let base: string;
 	const previousHome = process.env.PULSAR_HOME;
 
 	beforeAll(async () => {
-		dir = mkdtempSync(join(tmpdir(), "pulsar-clienterr-"));
+		rig = await createHttpRig({ prefix: "clienterr", tempDir: true });
+		dir = rig.dir!;
 		process.env.PULSAR_HOME = dir;
-		store = new Store(join(dir, "pulsar.db"));
-		service = new PulsarService({ store, scan: false, machine: "studio" });
-		http = new HttpTransport(service, {
-			identity: new StaticIdentity("me@example.com", "phone"),
-			owner: "me@example.com",
-			hosts: ["127.0.0.1"],
-			port: 0,
-			webRoot: null,
-		});
-		await http.listen();
-		base = `http://127.0.0.1:${http.port}/api/v1/client-errors`;
+		service = rig.service;
+		base = `${rig.base}/api/v1/client-errors`;
 	});
 
 	afterAll(async () => {
-		await http.close();
-		service.stop();
-		store.close();
+		await rig.close();
 		restoreEnv("PULSAR_HOME", previousHome);
-		rmSync(dir, { recursive: true, force: true });
 	});
 
 	const send = (body: string, headers: Record<string, string>) =>

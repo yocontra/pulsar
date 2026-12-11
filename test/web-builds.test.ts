@@ -21,11 +21,10 @@ import {
 	MAX_BUILDS,
 	retainedBuilds,
 } from "../src/paths.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
 import { HttpTransport } from "../src/transport/http.ts";
 import { IMMUTABLE, serveStatic } from "../src/transport/static.ts";
 import { restoreEnv } from "./helpers.ts";
+import { createHttpRig } from "./http-harness.ts";
 
 const DAY = 24 * 60 * 60_000;
 
@@ -152,10 +151,7 @@ describe("retainedBuilds", () => {
 
 describe("the daemon serves an installed build's older siblings", () => {
 	let dir: string;
-	let http: HttpTransport;
-	let service: PulsarService;
-	let store: Store;
-	let base: string;
+	let rig: Awaited<ReturnType<typeof createHttpRig>>;
 	const saved = process.env.PULSAR_INSTALL_ROOT;
 
 	beforeAll(async () => {
@@ -182,42 +178,38 @@ describe("the daemon serves an installed build's older siblings", () => {
 		);
 		symlinkSync("2.0.0-new", join(install, "current"));
 		process.env.PULSAR_INSTALL_ROOT = install;
-		store = new Store(join(dir, "pulsar.db"));
-		service = new PulsarService({ store, scan: false, machine: "studio" });
-		http = new HttpTransport(service, {
-			identity: new StaticIdentity("me@example.com", "phone"),
-			owner: "me@example.com",
-			hosts: ["127.0.0.1"],
-			port: 0,
-			// As the daemon finds it: through `current`.
-			webRoot: join(install, "current", "dist", "web"),
+		rig = await createHttpRig({
+			db: join(dir, "pulsar.db"),
+			node: "phone",
+			http: {
+				// As the daemon finds it: through `current`.
+				webRoot: join(install, "current", "dist", "web"),
+			},
 		});
-		await http.listen();
-		base = `http://127.0.0.1:${http.port}`;
 		expect(web).toBe(join(install, "2.0.0-new", "dist", "web"));
 	});
 	afterAll(async () => {
 		restoreEnv("PULSAR_INSTALL_ROOT", saved);
-		await http.close();
-		service.stop();
-		store.close();
+		await rig.close();
 		rmSync(dir, { recursive: true, force: true });
 	});
 
 	test("an older build's chunk, immutable; its HTML never", async () => {
-		const page = await fetch(`${base}/_app/page.old.js`);
+		const page = await fetch(`${rig.origin}/_app/page.old.js`);
 		expect(page.status).toBe(200);
 		expect(await page.text()).toBe("old page");
 		expect(page.headers.get("cache-control")).toBe(IMMUTABLE);
-		expect(await (await fetch(`${base}/`)).text()).toBe("new");
-		expect(await (await fetch(`${base}/_app/main.new.js`)).text()).toBe("new");
+		expect(await (await fetch(`${rig.origin}/`)).text()).toBe("new");
+		expect(await (await fetch(`${rig.origin}/_app/main.new.js`)).text()).toBe(
+			"new",
+		);
 		// A build past the retention rule is not looked at.
-		expect((await fetch(`${base}/_app/ancient.js`)).status).toBe(404);
+		expect((await fetch(`${rig.origin}/_app/ancient.js`)).status).toBe(404);
 	});
 
 	test("an app outside the install root (a checkout) serves its own files only", async () => {
 		const checkout = webBuild(join(dir, "checkout"), { "index.html": "co" });
-		const other = new HttpTransport(service, {
+		const other = new HttpTransport(rig.service, {
 			identity: new StaticIdentity("me@example.com", "phone"),
 			owner: "me@example.com",
 			hosts: ["127.0.0.1"],

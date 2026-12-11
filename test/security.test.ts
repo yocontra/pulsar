@@ -4,16 +4,14 @@
  * limits that new identities don't reset.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-	type Caller,
-	type Principal,
-	PulsarService,
-} from "../src/service/index.ts";
+import type { Caller, Principal, PulsarService } from "../src/service/index.ts";
 import { LIMITS } from "../src/service/limits.ts";
-import { Store } from "../src/store.ts";
+import type { Store } from "../src/store.ts";
 import type { Message, Registration } from "../src/types.ts";
 import { registration } from "./helpers.ts";
+import { attachExtension, createServiceRig } from "./http-harness.ts";
 
+let rig: ReturnType<typeof createServiceRig>;
 let store: Store;
 let service: PulsarService;
 
@@ -30,23 +28,24 @@ function caller(principal: Principal = { kind: "terminal" }) {
 }
 
 function agent(reg: Partial<Registration> & { name: string }) {
-	const conn = caller();
-	service.setRole(conn.c, reg.role ?? "mcp");
-	const a = service.registerAgent(conn.c, registration(reg));
-	return { ...conn, agent: a };
+	const conn = attachExtension(service, { role: reg.role ?? "mcp", ...reg });
+	return {
+		c: conn.caller,
+		events: conn.events,
+		close: conn.close,
+		agent: conn.agent,
+	};
 }
 
 const send = (c: Caller, to: string, body: string) =>
 	service.handle(c, "send", { to, body }) as Promise<{ message: Message }>;
 
 beforeEach(() => {
-	store = new Store(":memory:");
-	service = new PulsarService({ store, scan: false, machine: "t" });
+	rig = createServiceRig({ machine: "t" });
+	store = rig.store;
+	service = rig.service;
 });
-afterEach(() => {
-	service.stop();
-	store.close();
-});
+afterEach(() => rig.close());
 
 describe("message reads are scoped to the caller", () => {
 	test("tail: an agent sees its own messages only; the operator sees all", async () => {

@@ -7,20 +7,12 @@ import {
 	spyOn,
 	test,
 } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { Federation } from "../src/federation/index.ts";
-import { PoolMembers } from "../src/federation/members.ts";
 import { HostedWrites } from "../src/hosted/writes.ts";
 import { actDigest } from "../src/service/acting.ts";
-import type { Caller, Principal } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
-import { FakeTailnet } from "./fake-tailnet.ts";
-import { registration, until } from "./helpers.ts";
-import { SoftAuthenticator } from "./webauthn.ts";
+import type { Principal } from "../src/service/caller.ts";
+import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
+import { errorCodeOf as code, until } from "./helpers.ts";
+import type { SoftAuthenticator } from "./webauthn.ts";
 
 /**
  * Acting ops (src/service/acting.ts): Prove Human on this node, and on a
@@ -30,85 +22,19 @@ import { SoftAuthenticator } from "./webauthn.ts";
 
 setDefaultTimeout(20_000);
 
-const OWNER = "me@example.com";
-const TAILNET_RP = "tail-fake.ts.net";
-const originOf = (name: string) => `https://${name}.tail-fake.ts.net:7337`;
-const rpOf = (name: string) => ({
-	rpId: TAILNET_RP,
-	origins: [originOf(name)],
-});
-const USER = { kind: "human" as const, login: OWNER, node: "phone" };
-const VERIFIED = { ...USER, verified: true as const };
-
-interface Node {
-	name: string;
-	dir: string;
-	store: Store;
-	service: PulsarService;
-	http: HttpTransport;
-	fed: Federation;
-}
-
-const tailnet = new FakeTailnet();
-const nodes: Node[] = [];
-
-async function startNode(name: string): Promise<Node> {
-	const dir = mkdtempSync(join(tmpdir(), `pulsar-acting-${name}-`));
-	const store = new Store(join(dir, "pulsar.db"));
-	const service = new PulsarService({
-		store,
-		scan: false,
-		machine: name,
-		push: { keyFile: join(dir, "vapid.json") },
-		approvals: { probe: () => null },
-	});
-	const http = new HttpTransport(service, {
-		identity: tailnet.identity,
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 30 },
-	});
-	await http.listen();
-	const fed = new Federation(service, {
-		tailnet: tailnet.view(name),
-		members: new PoolMembers(null),
-		intervals: {
-			discoverMs: 150,
-			heartbeatMs: 200,
-			missed: 5,
-			coalesceMs: 30,
-			linkIdleMs: 60_000,
-			outboxTickMs: 40,
-			receiptTickMs: 40,
-			requestTimeoutMs: 2000,
-		},
-	});
-	http.fed = fed;
-	tailnet.add(name);
-	tailnet.serve(name, http.app, http.port, 7337);
-	service.start();
-	await fed.start();
-	const node = { name, dir, store, service, http, fed };
-	nodes.push(node);
-	return node;
-}
-
-function agentOn(n: Node, name: string) {
-	const controller = new AbortController();
-	const caller: Caller = {
-		principal: { kind: "terminal" },
-		closed: controller.signal,
-		emit: () => {},
-	};
-	n.service.attach(caller);
-	n.service.setRole(caller, "extension");
-	return n.service.registerAgent(
-		caller,
-		registration({ name, project: "demo", cwd: "/work/demo" }),
-	);
-}
+const {
+	OWNER,
+	USER,
+	VERIFIED,
+	tailnet,
+	originOf,
+	startNode,
+	stopAll,
+	discoverAll,
+	agent,
+	enrollOn,
+	rawApi,
+} = createFedHarness("acting");
 
 /** Calls each dummy handler received, per node. */
 const calls = new Map<
@@ -141,15 +67,6 @@ function auditOps(
 		.all(op) as { principal: string; ok: number; detail: string | null }[];
 }
 
-async function code(p: Promise<unknown>): Promise<string> {
-	try {
-		await p;
-		return "ok";
-	} catch (e) {
-		return (e as { code?: string }).code ?? (e as Error).message;
-	}
-}
-
 let home: Node;
 let relay: Node;
 let homeAgent: string;
@@ -162,36 +79,19 @@ beforeAll(async () => {
 	relay = await startNode("relay");
 	dummyHandlers(home);
 	dummyHandlers(relay);
-	homeAgent = agentOn(home, "hotel").id;
-	relayAgent = agentOn(relay, "romeo").id;
-	for (const n of nodes) await n.fed.discover();
+	homeAgent = agent(home, "hotel").agent.id;
+	relayAgent = agent(relay, "romeo").agent.id;
+	await discoverAll();
 	await until(
 		() =>
 			relay.service.registry.find(`${home.service.machineId}/${homeAgent}`) !==
 			undefined,
 		5000,
 	);
-	// The phone's passkey, enrolled on the home node with its own code.
-	phone = new SoftAuthenticator({
-		origin: originOf("home"),
-		rpId: TAILNET_RP,
-	});
-	const pk = home.service.passkeys;
-	const options = await pk.registrationOptions(OWNER, rpOf("home"), {
-		label: "iPhone",
-	});
-	await pk.verifyRegistration(OWNER, rpOf("home"), phone.register(options));
+	phone = await enrollOn(home);
 });
 
-afterAll(async () => {
-	for (const n of nodes) {
-		n.fed.stop();
-		n.service.stop();
-		await n.http.close();
-		n.store.close();
-		rmSync(n.dir, { recursive: true, force: true });
-	}
-});
+afterAll(stopAll);
 
 describe("acting ops on this node", () => {
 	test("needs a passkey session; runs the handler and audits", async () => {
@@ -511,34 +411,22 @@ describe("acting ops on another machine: the home node's proof", () => {
 	});
 
 	test("POST /acting/options on the relay returns the home node's challenge", async () => {
-		const res = await tailnet.request(
-			"phone",
-			"relay",
-			"/api/v1/acting/options",
-			{
-				method: "POST",
-				headers: { "X-Pulsar": "1", "Content-Type": "application/json" },
-				body: JSON.stringify({
-					op: "git.commit",
-					agent: address(),
-					params: { message: "x" },
-				}),
-			},
-		);
+		const res = await rawApi("relay", "/acting/options", {
+			method: "POST",
+			body: JSON.stringify({
+				op: "git.commit",
+				agent: address(),
+				params: { message: "x" },
+			}),
+		});
 		expect(res.status).toBe(200);
 		const body = (await res.json()) as { challenge?: string };
 		expect(typeof body.challenge).toBe("string");
 		// A local agent needs no options.
-		const local = await tailnet.request(
-			"phone",
-			"relay",
-			"/api/v1/acting/options",
-			{
-				method: "POST",
-				headers: { "X-Pulsar": "1", "Content-Type": "application/json" },
-				body: JSON.stringify({ op: "git.commit", agent: relayAgent }),
-			},
-		);
+		const local = await rawApi("relay", "/acting/options", {
+			method: "POST",
+			body: JSON.stringify({ op: "git.commit", agent: relayAgent }),
+		});
 		expect(local.status).toBe(400);
 	});
 });

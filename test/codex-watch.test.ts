@@ -11,7 +11,7 @@ import {
 import type { ServerPrompt } from "../src/harnesses/types.ts";
 import type { Agent } from "../src/types.ts";
 import { FakeCodex } from "./codex-fake.ts";
-import { restoreEnv } from "./helpers.ts";
+import { until as baseUntil, restoreEnv } from "./helpers.ts";
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -38,10 +38,7 @@ function watchOn(f: FakeCodex) {
 
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 /** Waits (a few seconds at most) for the fake's frames to arrive. */
-async function until(ok: () => boolean) {
-	for (let i = 0; i < 400 && !ok(); i++) await tick(5);
-	expect(ok()).toBe(true);
-}
+const until = (ok: () => boolean) => baseUntil(ok, 2000, 5);
 
 const exec = (threadId: string, itemId: string, command = "rm -rf build") => ({
 	kind: "command",

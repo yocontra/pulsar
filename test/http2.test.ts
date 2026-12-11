@@ -1,30 +1,29 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { type ClientHttp2Session, connect } from "node:http2";
 import { request as httpsRequest } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
 import { StaticIdentity } from "../src/http/identity.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
+import type { PulsarService } from "../src/service/index.ts";
 import { HttpTransport } from "../src/transport/http.ts";
+import { createHttpRig, DEFAULT_OWNER as OWNER } from "./http-harness.ts";
 
 /**
  * The TLS server speaks HTTP/2 (and HTTP/1.1 by ALPN): one connection
  * carries the app's requests and its event stream. A self-signed
  * certificate for `localhost`, on loopback (`testing.loopbackTls`).
  */
-const OWNER = "me@example.com";
+let rig: Awaited<ReturnType<typeof createHttpRig>>;
 let dir: string;
-let store: Store;
 let service: PulsarService;
 let http: HttpTransport;
 let authority: string;
 
 beforeAll(async () => {
-	dir = mkdtempSync(join(tmpdir(), "pulsar-h2-"));
+	dir = mkdtempSync(join(tmpdir(), "pulsar-h2-cert-"));
 	execFileSync(
 		"openssl",
 		[
@@ -48,38 +47,25 @@ beforeAll(async () => {
 		],
 		{ stdio: "ignore" },
 	);
-	store = new Store(join(dir, "pulsar.db"));
-	service = new PulsarService({ store, scan: false, machine: "studio" });
-	for (let i = 0; i < 40; i++)
-		service.registry.upsert({
-			harness: "pi",
-			sessionId: `s-${i}`,
-			pid: null,
-			cwd: "/work/demo",
-			project: "demo",
-			branch: "main",
-			tags: [],
-			meta: {},
-			registered: false,
-		});
-	http = new HttpTransport(service, {
-		identity: new StaticIdentity(OWNER, "laptop"),
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		tls: { cert: join(dir, "cert.pem"), key: join(dir, "key.pem") },
-		publicName: "localhost",
-		testing: { loopbackTls: true },
+	rig = await createHttpRig({
+		prefix: "h2",
+		tempDir: true,
+		node: "laptop",
+		http: {
+			tls: { cert: join(dir, "cert.pem"), key: join(dir, "key.pem") },
+			publicName: "localhost",
+			testing: { loopbackTls: true },
+		},
 	});
-	await http.listen();
+	service = rig.service;
+	http = rig.http;
+	for (let i = 0; i < 40; i++) rig.seedAgent({ sessionId: `s-${i}` });
 	authority = `localhost:${http.port}`;
 });
 
 afterAll(async () => {
-	await http.close();
-	service.stop();
-	store.close();
+	await rig.close();
+	const { rmSync } = await import("node:fs");
 	rmSync(dir, { recursive: true, force: true });
 });
 

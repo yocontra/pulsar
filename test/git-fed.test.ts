@@ -2,12 +2,11 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { appendFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import type { GitStatus } from "../src/http/wire.ts";
-import type { Caller } from "../src/service/caller.ts";
 import { fakeGh } from "./fake-gh.ts";
 import { createFedHarness, type FedNode as Node } from "./fed-harness.ts";
 import { cleanupRepos, g, gitRepo, tmpFolder } from "./git-repo.ts";
-import { registration, until } from "./helpers.ts";
-import { SoftAuthenticator } from "./webauthn.ts";
+import { until } from "./helpers.ts";
+import type { SoftAuthenticator } from "./webauthn.ts";
 
 /**
  * Git actions on an agent of another machine: the relay reads its status
@@ -29,16 +28,15 @@ process.env.FAKE_GH_DIR = gh.dir;
 process.env.PATH = `${gh.dir}${delimiter}${process.env.PATH ?? ""}`;
 
 const {
-	OWNER,
-	TAILNET_RP,
 	tailnet,
-	nodes,
 	originOf,
-	rpOf,
-	startNode: startFedNode,
+	startNode,
 	stopAll,
+	discoverAll,
+	agent,
+	enrollOn,
+	rawApi,
 } = createFedHarness("gitfed");
-const startNode = (name: string) => startFedNode(name);
 
 let home: Node;
 let relay: Node;
@@ -59,27 +57,11 @@ beforeAll(async () => {
 	g(repo, "config", "remote.origin.pushurl", bare);
 	g(repo, "push", "-q", "-u", "origin", "main");
 	g(repo, "switch", "-q", "-c", "feat");
-	const controller = new AbortController();
-	const caller: Caller = {
-		principal: { kind: "terminal" },
-		closed: controller.signal,
-		emit: () => {},
-	};
-	home.service.attach(caller);
-	home.service.setRole(caller, "extension");
-	homeAgent = home.service.registerAgent(
-		caller,
-		registration({ name: "hotel", project: "demo", cwd: repo }),
-	).id;
-	for (const n of nodes) await n.fed.discover();
+	homeAgent = agent(home, { name: "hotel", cwd: repo }).agent.id;
+	await discoverAll();
 	address = `${home.service.machineId}/${homeAgent}`;
 	await until(() => relay.service.registry.find(address) !== undefined, 5000);
-	phone = new SoftAuthenticator({ origin: originOf("home"), rpId: TAILNET_RP });
-	const pk = home.service.passkeys;
-	const options = await pk.registrationOptions(OWNER, rpOf("home"), {
-		label: "iPhone",
-	});
-	await pk.verifyRegistration(OWNER, rpOf("home"), phone.register(options));
+	phone = await enrollOn(home);
 });
 
 afterAll(async () => {
@@ -89,12 +71,8 @@ afterAll(async () => {
 
 /** The phone using the relay's app. */
 const api = (path: string, body?: unknown) =>
-	tailnet.request("phone", "relay", `/api/v1${path}`, {
+	rawApi("relay", path, {
 		method: body === undefined ? "GET" : "POST",
-		headers: {
-			"X-Pulsar": "1",
-			...(body === undefined ? {} : { "Content-Type": "application/json" }),
-		},
 		...(body === undefined ? {} : { body: JSON.stringify(body) }),
 	});
 

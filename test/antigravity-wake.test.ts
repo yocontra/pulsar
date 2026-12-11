@@ -1,12 +1,16 @@
 import { expect, test } from "bun:test";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { DaemonClient } from "../src/client.ts";
 import { PROTOCOL_VERSION, type Receipt } from "../src/types.ts";
+import {
+	agyLockPath,
+	runAgyHook,
+	spawnAgyLockHolder,
+	writeFakeAgentapi,
+} from "./antigravity-harness.ts";
 import {
 	agentClient,
 	operator,
@@ -14,6 +18,7 @@ import {
 	restoreEnv,
 	startDaemon,
 	until,
+	writeFakeBin,
 } from "./helpers.ts";
 
 const sessionId = "891ffebd-6d62-42ee-9307-60daffce3c1a";
@@ -26,41 +31,11 @@ test.skipIf(process.platform === "win32")(
 		const realHome = process.env.HOME;
 		process.env.HOME = join(home, "linked-home");
 		symlinkSync(home, process.env.HOME);
+		const lock = agyLockPath(home, sessionId);
 		const directory = join(home, ".gemini", "antigravity-cli", "presence");
-		mkdirSync(directory, { recursive: true });
-		const lock = join(directory, `${sessionId}.lock`);
-		const cli = join(import.meta.dir, "../src/cli.ts");
-		const helper = join(home, "agentapi-fixture.js");
+		const helper = writeFakeAgentapi(home);
 		const calls = join(home, "calls.jsonl");
-		writeFileSync(
-			helper,
-			`#!${process.execPath}
-const fs = require("node:fs");
-const [command, operation, recipient, text] = process.argv.slice(2);
-fs.appendFileSync(process.env.WAKE_FIXTURE_CALLS, JSON.stringify(process.argv.slice(2)) + "\\n");
-if (command !== "agentapi") process.exit(1);
-if (operation === "get-conversation-metadata") {
-	const metadata = process.env.EMPTY_METADATA ? null : {conversationId: recipient};
-	console.log(JSON.stringify({response: {conversationMetadata: {metadata}}}));
-} else {
-	if (text.includes("REJECT_FIXTURE")) {console.log(JSON.stringify({error: "rpc error: code = PermissionDenied desc = fixture"})); process.exit(1);}
-	if (text.includes("LOST_REPLY")) {console.log(JSON.stringify({error: "rpc error: code = Unavailable desc = fixture"})); process.exit(1);}
-	const recipientId = text.includes("WRONG_RESPONSE") ? "different" : recipient;
-	console.log(JSON.stringify({response: {sendMessage: {recipientId, content: text}}}));
-}
-`,
-			{ mode: 0o700 },
-		);
-		const host = spawn(
-			process.execPath,
-			[
-				"-e",
-				"require('node:fs').openSync(process.argv.at(-1),'w');process.stdin.resume();process.stdout.write('ready')",
-				lock,
-			],
-			{ argv0: "agy", cwd: home, stdio: ["pipe", "pipe", "ignore"] },
-		);
-		const ready = once(host.stdout, "data");
+		const host = await spawnAgyLockHolder(home, lock);
 		const env = {
 			...process.env,
 			ANTIGRAVITY_LS_ADDRESS: "fixture",
@@ -68,62 +43,31 @@ if (operation === "get-conversation-metadata") {
 			ANTIGRAVITY_AGENTAPI_EXE: helper,
 			WAKE_FIXTURE_CALLS: calls,
 		};
-		const hook = async (
+		const hook = (
 			event = "SessionStart",
 			extraEnv: NodeJS.ProcessEnv = {},
 			conversationId = sessionId,
 			invocationNum = 0,
 			data: Record<string, unknown> = {},
-		) => {
-			// Stop antigravityParent() from walking past bun test to an outer agy session.
-			const proc = spawn(
-				"/bin/sh",
-				[
-					"-c",
-					'"$@"; s=$?; exit $s',
-					"claude",
-					process.execPath,
-					cli,
-					"hook",
-					"antigravity-session",
-				],
-				{
-					argv0: "claude",
-					env: { ...env, ...extraEnv },
-					stdio: ["pipe", "pipe", "pipe"],
-					timeout: 30_000,
-				},
-			);
-			let stdout = "",
-				stderr = "";
-			proc.stdout.on("data", (chunk) => (stdout += chunk));
-			proc.stderr.on("data", (chunk) => (stderr += chunk));
-			const finished = once(proc, "close");
-			proc.stdin.end(
-				JSON.stringify({
+		) =>
+			runAgyHook({
+				env: { ...env, ...extraEnv },
+				payload: {
 					hookEventName: event,
 					conversationId,
 					invocationNum,
 					...data,
-				}),
-			);
-			const [code, signal] = await finished;
-			if (code !== 0)
-				throw new Error(
-					`${event} hook for ${conversationId} (invocation ${invocationNum}) exited with ${signal ?? code}. ${stderr.trim()}`.trim(),
-				);
-			return stdout === "" ? null : JSON.parse(stdout);
-		};
+				},
+			});
 		const bus = new DaemonClient();
 		const op = await operator();
 		let mcp: DaemonClient | undefined;
 		try {
-			await ready;
 			const reg = registration({
 				nativeHostToken: crypto.randomUUID(),
 				harness: "antigravity",
 				role: "mcp",
-				pid: host.pid!,
+				pid: host.pid,
 				sessionId,
 				cwd: home,
 			});
@@ -672,14 +616,14 @@ if (operation === "get-conversation-metadata") {
 				own.client.close();
 				db.close();
 			}
-			host.kill();
+			host.close();
 			daemon.service.sessions.wakeFor(id)?.close?.("test disconnect");
 			await until(() => daemon.service.registry.get(id)?.reach === "pull");
 			expect((await send("queued after disconnect")).receipts[0]?.state).toBe(
 				"queued",
 			);
 		} finally {
-			host.kill();
+			host.close();
 			mcp?.close();
 			bus.close();
 			op.close();
@@ -701,84 +645,37 @@ test.skipIf(process.platform === "win32")(
 		const lsof = Bun.which("lsof")!;
 		const ps = Bun.which("ps")!;
 		const bin = join(home, "bin");
-		const directory = join(home, ".gemini", "antigravity-cli", "presence");
+		const lock = agyLockPath(home, sessionId);
 		const calls = join(home, "calls");
 		mkdirSync(bin);
-		mkdirSync(directory, { recursive: true });
-		writeFileSync(
-			join(bin, "ps"),
-			`#!/bin/sh
-case "$1" in -axo) echo full-scan >> "${calls}"; exit 1;; esac
-exec "${ps}" "$@"
-`,
-			{ mode: 0o700 },
+		writeFakeBin(
+			bin,
+			"ps",
+			`#!/bin/sh\ncase "$1" in -axo) echo full-scan >> "${calls}"; exit 1;; esac\nexec "${ps}" "$@"\n`,
 		);
-		writeFileSync(
-			join(bin, "lsof"),
-			`#!/bin/sh
-echo "\${HOOK_FIXTURE_SIDE:-daemon} $*" >> "${calls}"
-sleep 3.2
-exec "${lsof}" "$@"
-`,
-			{ mode: 0o700 },
+		writeFakeBin(
+			bin,
+			"lsof",
+			`#!/bin/sh\necho "\${HOOK_FIXTURE_SIDE:-daemon} $*" >> "${calls}"\nsleep 3.2\nexec "${lsof}" "$@"\n`,
 		);
 		process.env.HOME = home;
 		process.env.PATH = `${bin}${delimiter}${origPath}`;
 		process.env.PULSAR_PS = join(bin, "ps");
-		const cli = join(import.meta.dir, "../src/cli.ts");
-		const lock = join(directory, `${sessionId}.lock`);
-		const host = spawn(
-			process.execPath,
-			[
-				"-e",
-				`
-			const fs = require("node:fs"), { spawnSync } = require("node:child_process");
-			const lockFd = fs.openSync(process.argv.at(-1), "w");
-			const rl=require("node:readline").createInterface({input:process.stdin});
-			console.log("ready");
-			rl.on("line", line => {
-				if (line === "release") { fs.closeSync(lockFd); console.log("released"); return; }
-				const proc = spawnSync(process.execPath,[process.env.HOOK_FIXTURE_CLI,"hook","antigravity-session"],{input:line,encoding:"utf8"});
-				console.log(proc.status===0 ? proc.stdout.trim() : JSON.stringify({error: proc.stderr}));
+		const host = await spawnAgyLockHolder(home, lock, { interactive: true });
+		const invoke = () =>
+			host.sendLine({
+				hookEventName: "PreInvocation",
+				invocationNum: 2,
+				conversationId: sessionId,
 			});
-		`,
-				lock,
-			],
-			{
-				argv0: "agy",
-				cwd: home,
-				stdio: ["pipe", "pipe", "inherit"],
-				env: {
-					...process.env,
-					HOOK_FIXTURE_SIDE: "hook",
-					HOOK_FIXTURE_CLI: cli,
-					ANTIGRAVITY_CONVERSATION_ID: "",
-					ANTIGRAVITY_LS_ADDRESS: "",
-				},
-			},
-		);
-		const lines = createInterface({ input: host.stdout })[
-			Symbol.asyncIterator
-		]();
-		const invoke = async () => {
-			host.stdin.write(
-				`${JSON.stringify({
-					hookEventName: "PreInvocation",
-					invocationNum: 2,
-					conversationId: sessionId,
-				})}\n`,
-			);
-			return JSON.parse((await lines.next()).value!);
-		};
 		const op = await operator();
 		let mcp: DaemonClient | undefined;
 		try {
-			expect((await lines.next()).value).toBe("ready");
 			const native = await agentClient(
 				registration({
 					harness: "antigravity",
 					role: "mcp",
-					pid: host.pid!,
+					pid: host.pid,
 					sessionId,
 					cwd: home,
 				}),
@@ -804,8 +701,7 @@ exec "${lsof}" "$@"
 			expect(readFileSync(calls, "utf8")).toBe(checks);
 
 			// The saved hook observation cannot authorize delivery after losing its lock.
-			host.stdin.write("release\n");
-			expect((await lines.next()).value).toBe("released");
+			expect(await host.sendLine("release")).toBe("released");
 			const held = await op.call<{ message: { id: string } }>("send", {
 				to: `agent:${id}`,
 				body: "hold until verified",
@@ -816,7 +712,7 @@ exec "${lsof}" "$@"
 				"queued",
 			);
 		} finally {
-			host.kill();
+			host.close();
 			op.close();
 			mcp?.close();
 			await daemon.stop();
@@ -836,17 +732,7 @@ test.skipIf(process.platform === "win32")(
 		const previousHome = process.env.HOME;
 		process.env.HOME = home;
 		const directory = join(home, ".gemini", "antigravity-cli");
-		mkdirSync(join(directory, "presence"), { recursive: true });
-		const host = spawn(
-			process.execPath,
-			[
-				"-e",
-				"require('node:fs').openSync(process.argv.at(-1),'w');process.stdin.resume();process.stdout.write('ready')",
-				join(directory, "presence", `${sessionId}.lock`),
-			],
-			{ argv0: "agy", cwd: home, stdio: ["pipe", "pipe", "ignore"] },
-		);
-		const exit = once(host, "close");
+		const host = await spawnAgyLockHolder(home, agyLockPath(home, sessionId));
 		const clients: DaemonClient[] = [];
 		const child = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 		const sibling = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -854,7 +740,6 @@ test.skipIf(process.platform === "win32")(
 		const address = `${root}/sub:${child}`;
 		const db = new DatabaseSync(join(directory, "conversation_summaries.db"));
 		try {
-			await once(host.stdout, "data");
 			db.exec(
 				"CREATE TABLE conversation_summaries(conversation_id TEXT, parent_conversation_id TEXT, title TEXT, last_modified_time TEXT, status TEXT, killed INTEGER)",
 			);
@@ -876,7 +761,7 @@ test.skipIf(process.platform === "win32")(
 			const op = await operator();
 			clients.push(op);
 			const { processStart } = await import("../src/processes.ts");
-			const birth = (await processStart(host.pid!))!;
+			const birth = (await processStart(host.pid))!;
 			const connect = async (childId: string, stamp = birth) => {
 				const client = new DaemonClient();
 				clients.push(client);
@@ -969,8 +854,8 @@ test.skipIf(process.platform === "win32")(
 		} finally {
 			for (const c of clients) c.close();
 			db.close();
-			host.kill();
-			await exit;
+			host.close();
+			await host.exit;
 			await daemon.stop();
 			restoreEnv("HOME", previousHome);
 			cleanup();
@@ -986,22 +871,9 @@ test.skipIf(process.platform === "win32")(
 		const realHome = process.env.HOME;
 		process.env.HOME = home;
 		const cli = join(import.meta.dir, "../src/cli.ts");
-		const { execFileSync } = await import("node:child_process");
-		const directory = join(home, ".gemini", "antigravity-cli", "presence");
-		mkdirSync(directory, { recursive: true });
-		const lock = join(directory, `${sessionId}.lock`);
-		const host = spawn(
-			process.execPath,
-			[
-				"-e",
-				"require('node:fs').openSync(process.argv.at(-1),'w');process.stdin.resume();process.stdout.write('ready')",
-				lock,
-			],
-			{ argv0: "agy", cwd: home, stdio: ["pipe", "pipe", "ignore"] },
-		);
+		const host = await spawnAgyLockHolder(home, agyLockPath(home, sessionId));
 		const wake = new DaemonClient();
 		try {
-			await once(host.stdout, "data");
 			const out = execFileSync(process.execPath, [cli, "wake"], {
 				env: { ...process.env, ANTIGRAVITY_LS_ADDRESS: "" },
 				encoding: "utf8",
@@ -1017,7 +889,7 @@ test.skipIf(process.platform === "win32")(
 				registration: registration({
 					harness: "antigravity",
 					role: "wake",
-					pid: host.pid!,
+					pid: host.pid,
 					sessionId,
 					cwd: home,
 				}),
@@ -1030,7 +902,7 @@ test.skipIf(process.platform === "win32")(
 			});
 		} finally {
 			wake.close();
-			host.kill();
+			host.close();
 			await daemon.stop();
 			restoreEnv("HOME", realHome);
 			cleanup();
@@ -1044,7 +916,6 @@ test.skipIf(process.platform === "win32")(
 		const { daemon, home, cleanup } = await startDaemon();
 		const realHome = process.env.HOME;
 		process.env.HOME = home;
-		const cli = join(import.meta.dir, "../src/cli.ts");
 		const convDir = join(home, ".gemini", "antigravity-cli", "conversations");
 		mkdirSync(convDir, { recursive: true });
 		const childId = other;
@@ -1064,48 +935,20 @@ test.skipIf(process.platform === "win32")(
 			.run(childId, "CASCADE_RUN_STATUS_RUNNING", sessionId, Date.now());
 		summaryDb.close();
 
-		const helper = join(home, "agentapi-protojson.js");
+		const helper = writeFakeAgentapi(home, "agentapi-protojson.js");
 		const calls = join(home, "calls-protojson.jsonl");
-		writeFileSync(
-			helper,
-			`#!${process.execPath}
-const fs = require("node:fs");
-const [command, operation, recipient, text] = process.argv.slice(2);
-fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + "\\n");
-if (command !== "agentapi") process.exit(1);
-if (operation === "get-conversation-metadata") {
-	console.log(JSON.stringify({response: {conversationMetadata: {metadata: {conversationId: recipient}}}}));
-} else {
-	console.log(JSON.stringify({response: {sendMessage: {recipientId: recipient, content: text}}}));
-}
-`,
-			{ mode: 0o700 },
-		);
-
-		const host = spawn(
-			process.execPath,
-			[
-				"-e",
-				"const fs=require('node:fs');fs.openSync(process.argv[1],'r');fs.openSync(process.argv[2],'w');process.stdin.resume();process.stdout.write('ready')",
-				childDb,
-				(() => {
-					const dir = join(home, ".gemini", "antigravity-cli", "presence");
-					mkdirSync(dir, { recursive: true });
-					return join(dir, `${sessionId}.lock`);
-				})(),
-			],
-			{ argv0: "agy", cwd: home, stdio: ["pipe", "pipe", "ignore"] },
-		);
+		const host = await spawnAgyLockHolder(home, agyLockPath(home, sessionId), {
+			openRead: childDb,
+		});
 		const wake = new DaemonClient();
 		const op = await operator();
 		let mcp: DaemonClient | undefined;
 		try {
-			await once(host.stdout, "data");
 			const { antigravityIdent } = await import(
 				"../src/harnesses/antigravity-ident.ts"
 			);
 			const identified = await antigravityIdent.identify!({
-				pid: host.pid!,
+				pid: host.pid,
 				sessionId: null,
 				cwd: home,
 				env: {
@@ -1122,7 +965,7 @@ if (operation === "get-conversation-metadata") {
 					nativeHostToken: crypto.randomUUID(),
 					harness: "antigravity",
 					role: "mcp",
-					pid: host.pid!,
+					pid: host.pid,
 					sessionId,
 					cwd: home,
 				}),
@@ -1130,42 +973,21 @@ if (operation === "get-conversation-metadata") {
 			mcp = connected.client;
 			const id = connected.agent.id;
 
-			const runProtoHook = async (
+			const runProtoHook = (
 				payload: Record<string, unknown>,
 				extraEnv: NodeJS.ProcessEnv = {},
-			) => {
-				const proc = spawn(
-					process.execPath,
-					[
-						"-e",
-						"const { spawnSync } = require('node:child_process'); const r = spawnSync(process.execPath, process.argv.slice(1), { stdio: 'inherit' }); process.exit(r.status ?? 1);",
-						cli,
-						"hook",
-						"antigravity-session",
-					],
-					{
-						argv0: "claude",
-						env: {
-							...process.env,
-							ANTIGRAVITY_CONVERSATION_ID: sessionId,
-							ANTIGRAVITY_LS_ADDRESS: "",
-							ANTIGRAVITY_AGENTAPI_EXE: helper,
-							...extraEnv,
-						},
-						stdio: ["pipe", "pipe", "pipe"],
-						timeout: 10_000,
+			) =>
+				runAgyHook({
+					env: {
+						...process.env,
+						ANTIGRAVITY_CONVERSATION_ID: sessionId,
+						ANTIGRAVITY_LS_ADDRESS: "",
+						ANTIGRAVITY_AGENTAPI_EXE: helper,
+						WAKE_FIXTURE_CALLS: calls,
+						...extraEnv,
 					},
-				);
-				let stdout = "";
-				proc.stdout.on("data", (c) => (stdout += c));
-				const finished = once(proc, "close");
-				proc.stdin.end(
-					JSON.stringify({ conversationId: sessionId, ...payload }),
-				);
-				const [code] = await finished;
-				expect(code).toBe(0);
-				return stdout ? JSON.parse(stdout) : null;
-			};
+					payload: { conversationId: sessionId, ...payload },
+				});
 
 			// Protojson omits invocationNum: 0 -> should still mark agent busy.
 			await runProtoHook({ hookEventName: "PreInvocation" });
@@ -1240,7 +1062,7 @@ if (operation === "get-conversation-metadata") {
 			mcp?.close();
 			op.close();
 			wake.close();
-			host.kill();
+			host.close();
 			await daemon.stop();
 			restoreEnv("HOME", realHome);
 			cleanup();

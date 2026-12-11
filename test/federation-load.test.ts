@@ -9,14 +9,13 @@
  */
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { Federation } from "../src/federation/index.ts";
+import type { Federation } from "../src/federation/index.ts";
 import type { FedAgent } from "../src/federation/protocol.ts";
 import { sseStream } from "../src/federation/sse.ts";
 import type { AgentsPage, Page, TreeNode } from "../src/http/wire.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
-import { FakeTailnet } from "./fake-tailnet.ts";
+import type { PulsarService } from "../src/service/index.ts";
+import type { Store } from "../src/store.ts";
+import { createFedHarness } from "./fed-harness.ts";
 import { until } from "./helpers.ts";
 
 const RUN = process.env.PULSAR_LOAD_TEST === "1";
@@ -202,11 +201,15 @@ class SimPeer {
 	};
 }
 
-const tailnet = new FakeTailnet();
+const {
+	tailnet,
+	startNode,
+	stopAll,
+	api: fedApi,
+} = createFedHarness("fed-load");
 const sims: SimPeer[] = [];
 let store: Store;
 let service: PulsarService;
-let http: HttpTransport;
 let fed: Federation;
 const timings: Record<string, string> = {};
 
@@ -224,16 +227,8 @@ async function timeAsync<T>(label: string, fn: () => Promise<T>): Promise<T> {
 	return r;
 }
 
-async function api<T>(path: string, init: RequestInit = {}) {
-	const res = await tailnet.request("phone", "hub", `/api/v1${path}`, {
-		...init,
-		headers: {
-			"X-Pulsar": "1",
-			...(init.body ? { "Content-Type": "application/json" } : {}),
-		},
-	});
-	return { status: res.status, body: (await res.json()) as T };
-}
+const api = <T>(path: string, init: RequestInit = {}) =>
+	fedApi<T>("hub", path, init);
 
 beforeAll(async () => {
 	if (!RUN) return;
@@ -245,8 +240,24 @@ beforeAll(async () => {
 		tailnet.add(sim.name);
 		tailnet.serve(sim.name, sim.app);
 	}
-	store = new Store(":memory:");
-	service = new PulsarService({ store, scan: false, machine: "hub" });
+	const hub = await startNode("hub", {
+		dbPath: ":memory:",
+		http: { hub: { coalesceMs: 60_000 } },
+		skipMembers: true,
+		skipServiceStart: true,
+		skipFedStart: true,
+		intervals: {
+			discoverMs: 600_000,
+			heartbeatMs: 5000,
+			coalesceMs: 250,
+			outboxTickMs: 200,
+			requestTimeoutMs: 20_000,
+			linkIdleMs: 600_000,
+		},
+	});
+	store = hub.store;
+	service = hub.service;
+	fed = hub.fed;
 	for (let i = 0; i < 30; i++)
 		service.registry.upsert({
 			harness: "pi",
@@ -260,36 +271,11 @@ beforeAll(async () => {
 			registered: false,
 			status: "idle",
 		});
-	http = new HttpTransport(service, {
-		identity: tailnet.identity,
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		hub: { coalesceMs: 60_000 },
-	});
-	await http.listen();
-	fed = new Federation(service, {
-		tailnet: tailnet.view("hub"),
-		intervals: {
-			discoverMs: 600_000,
-			heartbeatMs: 5000,
-			coalesceMs: 250,
-			outboxTickMs: 200,
-			requestTimeoutMs: 20_000,
-			linkIdleMs: 600_000,
-		},
-	});
-	http.fed = fed;
-	tailnet.serve("hub", http.app, http.port);
 });
 
 afterAll(async () => {
 	if (!RUN) return;
-	fed.stop();
-	service.stop();
-	await http.close();
-	store.close();
+	await stopAll();
 	console.log(
 		`\nfederation load test: 1 node + ${PEERS} peers × ${PER_PEER} agents\n${Object.entries(
 			timings,

@@ -4,10 +4,10 @@
  * shared bodies. Built from the synthetic omp log in web/mock/blocks.ts.
  */
 import { describe, expect, mock, test } from "bun:test";
-import type { ReactElement, ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactNode } from "react";
 import { galleryEvents } from "../mock/blocks.ts";
 import { buildItems, type Item } from "../src/session/items.ts";
+import { html, text } from "./helpers.tsx";
 
 mock.module("../src/components/ai-elements/message.tsx", () => ({
 	MessageResponse: ({ children }: { children?: ReactNode }) => (
@@ -17,15 +17,6 @@ mock.module("../src/components/ai-elements/message.tsx", () => ({
 const { ToolCard } = await import("../src/session/ToolCard.tsx");
 const { OmpGlobBody, OmpGrepBody, OmpReadBody, ompGrepRows, ompRead } =
 	await import("../src/session/tools/omp.tsx");
-
-const html = (el: ReactElement) => renderToStaticMarkup(el);
-const text = (h: string) =>
-	h
-		.replace(/<[^>]+>/g, " ")
-		.replace(/&quot;/g, '"')
-		.replace(/&#x27;/g, "'")
-		.replace(/&amp;/g, "&")
-		.replace(/\s+/g, " ");
 
 type ToolItem = Extract<Item, { t: "tool" }>;
 // Only the omp section of the gallery (ids `omp:` prefixed).

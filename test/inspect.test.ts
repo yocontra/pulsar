@@ -5,9 +5,9 @@
  * across nodes (parts), and an old node gives a clear error.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
 import {
 	appendFileSync,
+	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
@@ -34,6 +34,8 @@ import {
 } from "../src/service/inspector.ts";
 import { Store } from "../src/store.ts";
 import type { Agent } from "../src/types.ts";
+import { g } from "./git-repo.ts";
+import { createServiceRig } from "./http-harness.ts";
 
 const parse = (driverFor("pi") as HarnessDriver).transcript!.parse;
 const SECRET = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
@@ -49,22 +51,10 @@ const toolCall = (command: string) =>
 const header = (cwd: string) =>
 	`${JSON.stringify({ type: "session", version: 3, id: "0000dddd-1111-4222-8333-444455556666", timestamp: at(), cwd })}\n`;
 
-const git = (cwd: string, ...args: string[]) =>
-	execFileSync(
-		"git",
-		[
-			"-c",
-			"user.name=t",
-			"-c",
-			"user.email=t@t",
-			"-c",
-			"commit.gpgsign=false",
-			...args,
-		],
-		{ cwd, encoding: "utf8" },
-	);
+const git = g;
 
 describe("agents.inspect", () => {
+	let rig: ReturnType<typeof createServiceRig>;
 	let dir: string;
 	let repo: string;
 	let file: string;
@@ -95,7 +85,7 @@ describe("agents.inspect", () => {
 		n = 0;
 		dir = mkdtempSync(join(tmpdir(), "pulsar-inspect-"));
 		repo = join(dir, "repo");
-		execFileSync("mkdir", ["-p", repo]);
+		mkdirSync(repo, { recursive: true });
 		git(repo, "init", "-q", "-b", "main");
 		writeFileSync(join(repo, "a.txt"), "one\n");
 		git(repo, "add", ".");
@@ -113,38 +103,28 @@ describe("agents.inspect", () => {
 				toolCall("bun test test/auth.test.ts") +
 				reply("Added the test; it passes."),
 		);
-		store = new Store(":memory:");
-		service = new PulsarService({
-			store,
-			scan: false,
+		rig = createServiceRig({
 			machine: "t",
-			inspectDir: () => join(dir, "inspect"),
-			transcripts: {
-				pollMs: 20,
-				resolve: (agent: Agent) =>
-					agent.sessionId === "src"
-						? { source: { kind: "file", path: file }, parse }
-						: null,
+			service: {
+				inspectDir: () => join(dir, "inspect"),
+				transcripts: {
+					pollMs: 20,
+					resolve: (agent: Agent) =>
+						agent.sessionId === "src"
+							? { source: { kind: "file", path: file }, parse }
+							: null,
+				},
 			},
 		});
+		store = rig.store;
+		service = rig.service;
 		const add = (sessionId: string, cwd: string) =>
-			service.registry.upsert({
-				harness: "pi",
-				sessionId,
-				pid: null,
-				cwd,
-				project: "demo",
-				branch: "main",
-				tags: [],
-				meta: {},
-				registered: false,
-			});
+			rig.seedAgent({ sessionId, cwd });
 		source = add("src", repo);
 		reader = add("reader", dir);
 	});
 	afterEach(() => {
-		service.stop();
-		store.close();
+		rig.close();
 		rmSync(dir, { recursive: true, force: true });
 	});
 

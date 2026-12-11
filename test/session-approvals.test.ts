@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { Identity, IdentityProvider } from "../src/http/identity.ts";
+import type { Identity } from "../src/http/identity.ts";
 import type {
 	Approval,
 	DecideResponse,
@@ -7,10 +7,10 @@ import type {
 	SessionVerifyResponse,
 } from "../src/http/wire.ts";
 import type { HookDecision } from "../src/service/approvals.ts";
-import type { Caller } from "../src/service/caller.ts";
-import { PulsarService } from "../src/service/index.ts";
-import { Store } from "../src/store.ts";
-import { HttpTransport } from "../src/transport/http.ts";
+import type { Caller, Principal } from "../src/service/caller.ts";
+import type { PulsarService } from "../src/service/index.ts";
+import type { Store } from "../src/store.ts";
+import { createHttpRig, DEFAULT_OWNER as OWNER } from "./http-harness.ts";
 import { SoftAuthenticator } from "./webauthn.ts";
 
 /**
@@ -19,7 +19,6 @@ import { SoftAuthenticator } from "./webauthn.ts";
  * the exact prompt (its input hash, and for "allow-session" its rules).
  */
 
-const OWNER = "me@example.com";
 const MAC: Identity = {
 	login: OWNER,
 	node: "macbook",
@@ -30,12 +29,9 @@ const MAC: Identity = {
 const PHONE: Identity = { ...MAC, node: "iphone", nodeId: "nPHONE", os: "iOS" };
 
 let current: Identity = MAC;
-const identity: IdentityProvider = { identify: async () => current };
-
+let rig: Awaited<ReturnType<typeof createHttpRig>>;
 let store: Store;
 let service: PulsarService;
-let http: HttpTransport;
-let base: string;
 let origin: string;
 let agentId: string;
 let token = "";
@@ -51,18 +47,15 @@ async function api<T = Record<string, unknown>>(
 	bearer?: string,
 ): Promise<{ status: number; body: T }> {
 	current = as;
-	const res = await fetch(`${base}/api/v1${path}`, {
+	return rig.json<T>(path, {
 		method,
 		headers: {
-			"X-Pulsar": "1",
 			Connection: "close",
-			Origin: origin,
+			Origin: rig.origin,
 			...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-			...(body !== undefined ? { "Content-Type": "application/json" } : {}),
 		},
 		...(body !== undefined ? { body: JSON.stringify(body) } : {}),
 	});
-	return { status: res.status, body: (await res.json()) as T };
 }
 
 let turn = 0;
@@ -101,36 +94,23 @@ function ask(command: string, rules = false) {
 }
 
 beforeAll(async () => {
-	store = new Store(":memory:");
-	service = new PulsarService({
-		store,
-		scan: false,
-		machine: "studio",
-		approvals: { probe: () => null, answerable: () => true },
+	rig = await createHttpRig({
+		db: ":memory:",
+		service: { approvals: { probe: () => null, answerable: () => true } },
+		identity: { identify: async () => current },
 	});
-	agentId = service.registry.upsert({
+	store = rig.store;
+	service = rig.service;
+	origin = rig.origin;
+	agentId = rig.seedAgent({
 		harness: "claude",
 		sessionId: "web-1",
-		pid: null,
 		cwd: "/repo",
 		project: "repo",
-		branch: "main",
-		tags: [],
-		meta: {},
 		registered: true,
 	}).id;
-	http = new HttpTransport(service, {
-		identity,
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-	});
-	await http.listen();
-	base = `http://127.0.0.1:${http.port}`;
-	origin = `http://localhost:${http.port}`;
 	// One Prove Human on the Mac: registering starts its session.
-	const key = new SoftAuthenticator({ origin, rpId: "localhost" });
+	const key = new SoftAuthenticator({ origin: rig.origin, rpId: "localhost" });
 	const o = await api<{ options: unknown }>(
 		MAC,
 		"POST",
@@ -148,11 +128,7 @@ beforeAll(async () => {
 	sessionId = r.body.session.id;
 });
 
-afterAll(async () => {
-	await http.close();
-	service.stop();
-	store.close();
-});
+afterAll(() => rig.close());
 
 describe("answering with the passkey session", () => {
 	test("a session answers a prompt on this machine, bound to its input hash; audited as the session", async () => {
