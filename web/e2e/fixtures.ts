@@ -124,18 +124,22 @@ export const test = base.extend<
 				errors.push(`dialog: ${d.message()}`);
 				void d.dismiss();
 			});
-			await use(errors);
-			if (webkit) {
-				await page
-					.evaluate(() => new Promise((r) => setTimeout(r, 0)))
-					.catch(() => {});
-				for (let i = errors.length - 1; i >= 0 && mermaidStyleEvents > 0; i--)
-					if (/^Refused to apply a stylesheet/.test(errors[i] ?? "")) {
-						errors.splice(i, 1);
-						mermaidStyleEvents--;
-					}
+			try {
+				await use(errors);
+				if (webkit) {
+					await page
+						.evaluate(() => new Promise((r) => setTimeout(r, 0)))
+						.catch(() => {});
+					for (let i = errors.length - 1; i >= 0 && mermaidStyleEvents > 0; i--)
+						if (/^Refused to apply a stylesheet/.test(errors[i] ?? "")) {
+							errors.splice(i, 1);
+							mermaidStyleEvents--;
+						}
+				}
+				expect(errors, "console errors / CSP violations / dialogs").toEqual([]);
+			} finally {
+				await page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {});
 			}
-			expect(errors, "console errors / CSP violations / dialogs").toEqual([]);
 		},
 		{ auto: true },
 	],

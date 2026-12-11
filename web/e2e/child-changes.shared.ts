@@ -22,19 +22,23 @@ export function childChangesTest(phoneOverride?: boolean) {
 			await openCodeChild(request),
 		];
 		await page.route("**/api/v1/subagents/**", async (route) => {
-			const response = await route.fetch();
-			const sub = await response.json();
-			if (sub.id !== id) return route.fulfill({ response });
-			return route.fulfill({
-				response,
-				json: {
-					...sub,
-					state: "running",
-					finishedAt: null,
-					parentMessageRecipient: "native-child",
-					messaging: { mode: "direct", note: "Private child chat." },
-				},
-			});
+			try {
+				const response = await route.fetch();
+				const sub = await response.json();
+				if (sub.id !== id) return route.fulfill({ response });
+				return route.fulfill({
+					response,
+					json: {
+						...sub,
+						state: "running",
+						finishedAt: null,
+						parentMessageRecipient: "native-child",
+						messaging: { mode: "direct", note: "Private child chat." },
+					},
+				});
+			} catch {
+				await route.abort().catch(() => {});
+			}
 		});
 		await page.goto(`/#/s/${encodeURIComponent(id)}`);
 		const chat = page.locator(`[data-subagent-page="${id}"]:visible`);
