@@ -8,8 +8,7 @@ const report: HostedReport = JSON.parse(
 );
 
 async function hostedFixture(page: Page) {
-	let fail = false;
-	let cursorStatus = "RUNNING";
+	let [fail, cursorStatus] = [false, "RUNNING"];
 	await page.route("**/api/v1/hello", async (route) => {
 		const res = await route.fetch();
 		const hello = await res.json();
@@ -20,18 +19,14 @@ async function hostedFixture(page: Page) {
 	});
 	await page.route(
 		(u) => u.pathname === "/api/v1/hosted",
-		async (route) => {
-			if (route.request().method() === "GET")
-				await route.fulfill({
-					status: fail ? 503 : 200,
-					json: fail ? {} : report,
-				});
-			else await route.fallback();
-		},
+		(route) =>
+			route.request().method() === "GET"
+				? route.fulfill({ status: fail ? 503 : 200, json: fail ? {} : report })
+				: route.fallback(),
 	);
-	await page.route("**/api/v1/hosted/copilot/tasks/task-1?*", async (route) => {
+	await page.route("**/api/v1/hosted/copilot/tasks/task-1?*", (route) => {
 		const m = new URL(route.request().url()).searchParams.get("machine");
-		await route.fulfill({
+		return route.fulfill({
 			json: {
 				provider: "copilot",
 				id: "task-1",
@@ -45,8 +40,8 @@ async function hostedFixture(page: Page) {
 			},
 		});
 	});
-	await page.route("**/api/v1/hosted/cursor/tasks/bc-123?*", async (route) => {
-		await route.fulfill({
+	await page.route("**/api/v1/hosted/cursor/tasks/bc-123?*", (route) =>
+		route.fulfill({
 			json: {
 				state: "ready",
 				provider: "cursor",
@@ -61,8 +56,8 @@ async function hostedFixture(page: Page) {
 					},
 				},
 			},
-		});
-	});
+		}),
+	);
 	return {
 		cursorStatus: (s: string) => {
 			cursorStatus = s;
@@ -72,19 +67,45 @@ async function hostedFixture(page: Page) {
 		},
 	};
 }
-async function openHosted(page: Page) {
-	await page.getByRole("button", { name: "Hosted agents" }).click();
-	await expect(page).toHaveURL(/#\/hosted$/);
-}
 
-test("older tasks, observers, details, passkey write, and lost-response recovery", async ({
+test("hosted tasks support pagination, details, passkey recovery, and phone offline refresh", async ({
 	page,
 	request,
 	context,
 	errors,
 }) => {
-	test.skip(isPhone(), "desktop only");
 	const fixture = await hostedFixture(page);
+	if (isPhone()) {
+		await ready(page);
+		await page.getByRole("button", { name: "Hosted agents" }).click();
+		const copilot = page.getByRole("region", { name: "GitHub Copilot" });
+		await copilot
+			.getByText("One hosted task")
+			.locator("xpath=ancestor::summary")
+			.press("Enter");
+		await expect(copilot.getByText("Unavailable Mac · Offline")).toBeVisible();
+		fixture.failRefresh(true);
+		await page.getByRole("button", { name: "Refresh", exact: true }).click();
+		await expect(
+			page.getByText("Could not refresh hosted agents."),
+		).toBeVisible();
+		fixture.failRefresh(false);
+		await page.getByRole("button", { name: "Refresh", exact: true }).click();
+		await expect(
+			copilot.getByText("New hosted task", { exact: true }),
+		).toBeVisible();
+		expect(
+			await page
+				.getByTestId("hosted")
+				.evaluate((el) => el.scrollWidth - el.clientWidth),
+		).toBeLessThanOrEqual(1);
+		const idx = errors.findIndex((e) =>
+			/^Failed to load resource:.*\b503\b/.test(e),
+		);
+		if (idx >= 0) errors.splice(idx, 1);
+		return;
+	}
+
 	await page.route("**/api/v1/hosted/cursor/older?*", async (route) => {
 		const q = new URL(route.request().url()).searchParams;
 		expect([q.get("machine"), q.get("cursor")]).toEqual([
@@ -116,7 +137,8 @@ test("older tasks, observers, details, passkey write, and lost-response recovery
 		});
 	});
 	await setupPasskey(page, request, context);
-	await openHosted(page);
+	await page.getByRole("button", { name: "Hosted agents" }).click();
+	await expect(page).toHaveURL(/#\/hosted$/);
 	const cursor = page.getByRole("region", { name: "Cursor Cloud" });
 	await cursor
 		.getByRole("button", { name: "Load older tasks from Remote" })
@@ -183,39 +205,4 @@ test("older tasks, observers, details, passkey write, and lost-response recovery
 	).not.toContain("Private task prompt");
 	const aborted = errors.indexOf("Failed to load resource: net::ERR_FAILED");
 	if (aborted >= 0) errors.splice(aborted, 1);
-});
-
-test("hosted tasks show offline observers and stale provider results on a phone", async ({
-	page,
-	errors,
-}) => {
-	test.skip(!isPhone(), "phone only");
-	const fixture = await hostedFixture(page);
-	await ready(page);
-	await openHosted(page);
-	const copilot = page.getByRole("region", { name: "GitHub Copilot" });
-	await copilot
-		.getByText("One hosted task")
-		.locator("xpath=ancestor::summary")
-		.press("Enter");
-	await expect(copilot.getByText("Unavailable Mac · Offline")).toBeVisible();
-	fixture.failRefresh(true);
-	await page.getByRole("button", { name: "Refresh", exact: true }).click();
-	await expect(
-		page.getByText("Could not refresh hosted agents."),
-	).toBeVisible();
-	fixture.failRefresh(false);
-	await page.getByRole("button", { name: "Refresh", exact: true }).click();
-	await expect(
-		copilot.getByText("New hosted task", { exact: true }),
-	).toBeVisible();
-	expect(
-		await page
-			.getByTestId("hosted")
-			.evaluate((el) => el.scrollWidth - el.clientWidth),
-	).toBeLessThanOrEqual(1);
-	const idx = errors.findIndex((e) =>
-		/^Failed to load resource:.*\b503\b/.test(e),
-	);
-	if (idx >= 0) errors.splice(idx, 1);
 });

@@ -3,32 +3,48 @@ import { agentId, expect, ready, test } from "./fixtures.ts";
 import { apiGet, isPhone, mockRealtime, openAgent } from "./helpers.ts";
 
 const findInMore = (page: Page) => (page.viewportSize()?.width ?? 1440) <= 400;
-const findButton = (page: Page) =>
-	page.getByRole("button", { name: "Find in messages", exact: true });
-const moreButton = (page: Page) =>
+const findBar = (page: Page) =>
+	page.getByRole("search", { name: "Find in messages" });
+const moreBtn = (page: Page) =>
 	page
 		.getByTestId("agent-actions")
 		.last()
 		.getByRole("button", { name: "More" });
+
 async function openFind(page: Page) {
-	if (!findInMore(page)) return findButton(page).click();
-	await moreButton(page).click();
+	if (!findInMore(page))
+		return page
+			.getByRole("button", { name: "Find in messages", exact: true })
+			.click();
+	await moreBtn(page).click();
 	await page
 		.getByRole("menu")
 		.getByRole("menuitem", { name: "Find in Messages" })
 		.click();
 }
-const findBar = (page: Page) =>
-	page.getByRole("search", { name: "Find in messages" });
+
+async function runPoolQuery(page: Page, query: string) {
+	await ready(page);
+	if (isPhone()) {
+		await page.getByLabel("Search agents and messages").fill(query);
+		return page;
+	}
+	await page.locator("button.d-nav-item", { hasText: "Search" }).click();
+	const dialog = page.getByRole("dialog", { name: "Search the pool" });
+	await dialog.getByLabel("Search").fill(query);
+	return dialog;
+}
 
 test("search opens saved conversations, titled agents, and jumps to global message hits", async ({
 	page,
 	request,
 }) => {
 	const phone = isPhone();
-	const id = await agentId(request, "name=apparish-auth");
-	const remote = await agentId(request, "machine=mbp-a");
-	const project = "saved-search-fixture";
+	const [id, remote, project] = [
+		await agentId(request, "name=apparish-auth"),
+		await agentId(request, "machine=mbp-a"),
+		"saved-search-fixture",
+	];
 	await page.route("**/api/v1/sessions/saved?*", (route) => {
 		const params = new URL(route.request().url()).searchParams;
 		if (params.get("q") !== project)
@@ -49,27 +65,9 @@ test("search opens saved conversations, titled agents, and jumps to global messa
 			},
 		});
 	});
-	await ready(page);
-	if (phone) {
-		await page.getByLabel("Search agents and messages").fill(project);
-		await expect(
-			page.getByText("Saved auth investigation", { exact: true }),
-		).toBeVisible();
-		await page.getByRole("button", { name: /Remote notebook/ }).tap();
-	} else {
-		await page.locator("button.d-nav-item", { hasText: "Search" }).click();
-		const dialog = page.getByRole("dialog", { name: "Search the pool" });
-		await dialog.getByLabel("Search").fill(project);
-		await expect(
-			dialog
-				.getByRole("option")
-				.filter({ hasText: "Saved auth investigation" }),
-		).toBeVisible();
-		await dialog
-			.getByRole("option")
-			.filter({ hasText: "Remote notebook" })
-			.click();
-	}
+	const scope1 = await runPoolQuery(page, project);
+	await expect(scope1.getByText("Saved auth investigation")).toBeVisible();
+	await scope1.getByText("Remote notebook").first().click();
 	await expect
 		.poll(() => decodeURIComponent(new URL(page.url()).hash))
 		.toBe(`#/a/${remote}`);
@@ -90,48 +88,37 @@ test("search opens saved conversations, titled agents, and jumps to global messa
 			},
 		}),
 	);
-	await ready(page);
-	if (phone) {
-		await page.getByLabel("Search agents and messages").fill("nightly release");
-		await page
+	const scope2 = await runPoolQuery(page, "nightly release");
+	if (phone)
+		await scope2
 			.getByRole("region", { name: "Agents and conversations" })
 			.getByRole("button", { name: /Nightly release investigation/ })
 			.click();
-	} else {
-		await page.locator("button.d-nav-item", { hasText: "Search" }).click();
-		const dialog = page.getByRole("dialog", { name: "Search the pool" });
-		await dialog
-			.getByRole("combobox", { name: "Search" })
-			.fill("nightly release");
+	else {
 		await expect(
-			dialog.getByRole("option", { name: /Nightly release investigation/ }),
+			scope2.getByRole("option", { name: /Nightly release investigation/ }),
 		).toBeVisible();
-		await dialog.getByRole("combobox", { name: "Search" }).press("Enter");
+		await scope2.getByRole("combobox", { name: "Search" }).press("Enter");
 	}
 	await expect
 		.poll(() => decodeURIComponent(new URL(page.url()).hash))
 		.toBe(`#/a/${id}`);
 	await page.unroute("**/api/v1/search?*");
 
-	await ready(page);
-	if (phone) {
-		await page.getByLabel("Search agents and messages").fill("fake timers");
-		await page
+	const scope3 = await runPoolQuery(page, "fake timers");
+	if (phone)
+		await scope3
 			.getByRole("region", { name: "In messages" })
 			.locator(".msr-row")
 			.first()
 			.click();
-	} else {
-		await page.locator("button.d-nav-item", { hasText: "Search" }).click();
-		const dialog = page.getByRole("dialog", { name: "Search the pool" });
-		await dialog.getByLabel("Search").fill("fake timers");
-		await dialog
+	else
+		await scope3
 			.getByRole("option")
 			.filter({ has: page.locator(".msr-snip") })
 			.filter({ has: page.getByText("Agent:", { exact: true }) })
 			.first()
 			.click();
-	}
 	const bar = findBar(page);
 	await expect(bar.getByRole("searchbox")).toHaveValue("fake timers");
 	await expect(
@@ -141,7 +128,7 @@ test("search opens saved conversations, titled agents, and jumps to global messa
 	await expect(bar).toBeHidden();
 });
 
-test("find bar steps matches, handles 0 matches, retries 503, and respects search feature flag", async ({
+test("find bar steps matches, retries 503, respects search flag, and opens phone search page", async ({
 	page,
 	request,
 	errors,
@@ -162,13 +149,14 @@ test("find bar steps matches, handles 0 matches, retries 503, and respects searc
 	await expect(bar).toContainText(/^2 of /);
 	await bar.getByRole("searchbox").fill("zzqqxx");
 	await expect(bar).toContainText("No matches");
-	await page.evaluate(() => (location.hash = "#/"));
+	await page.evaluate(() => {
+		location.hash = "#/";
+	});
 	await expect(bar).toBeHidden();
 
-	await page.evaluate(
-		(a) => (location.hash = `#/a/${encodeURIComponent(a)}`),
-		id,
-	);
+	await page.evaluate((a) => {
+		location.hash = `#/a/${encodeURIComponent(a)}`;
+	}, id);
 	await page.route("**/api/v1/search/messages?**", (r) =>
 		r.fulfill({
 			status: 503,
@@ -189,38 +177,41 @@ test("find bar steps matches, handles 0 matches, retries 503, and respects searc
 	);
 
 	await page.route("**/api/v1/hello**", async (r) => {
-		const res = await r.fetch();
-		const body = (await res.json()) as { features: string[] };
+		const [res, body] = [
+			await r.fetch(),
+			(await (await r.fetch()).json()) as { features: string[] },
+		];
 		body.features = body.features.filter((f) => f !== "search");
 		await r.fulfill({ response: res, json: body });
 	});
 	await ready(page);
-	await page.evaluate(
-		(a) => (location.hash = `#/a/${encodeURIComponent(a)}`),
-		id,
-	);
+	await page.evaluate((a) => {
+		location.hash = `#/a/${encodeURIComponent(a)}`;
+	}, id);
 	if (findInMore(page)) {
-		await moreButton(page).click();
+		await moreBtn(page).click();
 		await expect(
 			page
 				.getByRole("menu")
 				.getByRole("menuitem", { name: "Find in Messages" }),
 		).toBeDisabled();
-	} else await expect(findButton(page)).toBeDisabled();
-});
+	} else
+		await expect(
+			page.getByRole("button", { name: "Find in messages", exact: true }),
+		).toBeDisabled();
+	await page.unroute("**/api/v1/hello**");
 
-test("Home's In messages opens the search page on phone", async ({ page }) => {
-	test.skip(!isPhone(), "phone only");
-	await ready(page);
-	await page.getByLabel("Search agents and messages").fill("fake timers");
-	const section = page.getByRole("region", { name: "In messages" });
-	await section
-		.getByRole("button", { name: /^(See all \d+ messages|Open in search)$/ })
-		.click();
-	await expect(page).toHaveURL(/#\/search\?q=fake(\+|%20)timers$/);
-	const box = page.getByLabel("Search conversations and messages");
-	await box.fill("fa");
-	await expect(
-		page.getByText("Type a word of 3 letters or more."),
-	).toBeVisible();
+	if (isPhone()) {
+		await ready(page);
+		await page.getByLabel("Search agents and messages").fill("fake timers");
+		await page
+			.getByRole("region", { name: "In messages" })
+			.getByRole("button", { name: /^(See all \d+ messages|Open in search)$/ })
+			.click();
+		await expect(page).toHaveURL(/#\/search\?q=fake(\+|%20)timers$/);
+		await page.getByLabel("Search conversations and messages").fill("fa");
+		await expect(
+			page.getByText("Type a word of 3 letters or more."),
+		).toBeVisible();
+	}
 });

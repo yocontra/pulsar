@@ -28,12 +28,8 @@ import {
 } from "./ui-audit.ts";
 
 test.describe("Rooms, Swarm Boards & Flight Deck", () => {
-	test.beforeEach(async ({ request }) => {
-		await mockPost(request, "rooms/reset");
-	});
-	test.afterEach(async ({ request }) => {
-		await restoreMock(request);
-	});
+	test.beforeEach(({ request }) => mockPost(request, "rooms/reset"));
+	test.afterEach(({ request }) => restoreMock(request));
 
 	test("swarm board, @all + pin toggle, committee, and read-only advisor", async ({
 		page,
@@ -186,15 +182,15 @@ test.describe("Rooms, Swarm Boards & Flight Deck", () => {
 			await expect(
 				view.locator('[data-lane-slug="kernel-sync"]'),
 			).toBeVisible();
-			expect(await contrastFailures(page, ".fd-page *")).toEqual([]);
-		} else expect(await contrastFailures(page, ".fd-phone-body *")).toEqual([]);
+		}
+		expect(
+			await contrastFailures(page, phone ? ".fd-phone-body *" : ".fd-page *"),
+		).toEqual([]);
 
 		await view.getByRole("tab", { name: /^Schedules/ }).click();
 		const sched = view.locator('[data-schedule-id="sched_monitor"]');
-		await sched.getByRole("button", { name: "Pause" }).click();
-		await sched.getByRole("button", { name: "Resume" }).click();
-		await sched.getByRole("button", { name: "Run now" }).click();
-		await sched.getByRole("button", { name: "Runs" }).click();
+		for (const b of ["Pause", "Resume", "Run now", "Runs"])
+			await sched.getByRole("button", { name: b }).click();
 		await expect(sched).toContainText("triggered lane:auth-rollout");
 		if (!phone) {
 			await view.getByRole("button", { name: "New schedule" }).click();

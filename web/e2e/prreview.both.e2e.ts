@@ -18,12 +18,26 @@ import {
 import { softAuthenticator } from "./soft-webauthn.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
-async function openDesktopReview(
+async function openReview(
 	page: Page,
 	request: APIRequestContext,
 	context: BrowserContext,
 ) {
-	const id = await agentId(request, "name=apparish-auth");
+	const [id, phone] = [await agentId(request, "name=apparish-auth"), isPhone()];
+	if (phone) {
+		await resetPasskeys(request);
+		await softAuthenticator(page);
+		await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
+		await page.getByRole("button", { name: /^Git: / }).click();
+		const sheet = page.getByTestId("git-sheet");
+		await sheet.getByRole("button", { name: /PR #1402/ }).click();
+		await sheet.getByRole("button", { name: "Review" }).click();
+		const view = page.locator(".prv-phone");
+		await expect(view.locator(".prv-title h2")).toContainText(
+			"Fix the token refresh race",
+		);
+		return { id, view };
+	}
 	await setupPasskey(page, request, context);
 	await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
 	await page
@@ -34,61 +48,48 @@ async function openDesktopReview(
 		.getByRole("dialog", { name: "Pull request" })
 		.getByRole("button", { name: "Review" })
 		.click();
-	const main = page.getByRole("main", { name: "Pull request review" });
-	await expect(main.locator(".prv-title h2")).toContainText(
+	const view = page.getByRole("main", { name: "Pull request review" });
+	await expect(view.locator(".prv-title h2")).toContainText(
 		"Fix the token refresh race",
 	);
-	return { id, main };
-}
-
-async function openPhoneReview(page: Page, request: APIRequestContext) {
-	const id = await agentId(request, "name=apparish-auth");
-	await resetPasskeys(request);
-	await softAuthenticator(page);
-	await page.goto(`${localhostBase()}/#/a/${encodeURIComponent(id)}`);
-	await page.getByRole("button", { name: /^Git: / }).click();
-	const sheet = page.getByTestId("git-sheet");
-	await sheet.getByRole("button", { name: /PR #1402/ }).click();
-	await sheet.getByRole("button", { name: "Review" }).click();
-	await expect(page.locator(".prv-phone .prv-title h2")).toContainText(
-		"Fix the token refresh race",
-	);
-	return id;
+	return { id, view };
 }
 
 test.describe("PR review", () => {
-	test.afterEach(async ({ request }) => {
-		await restoreMock(request);
-	});
+	test.afterEach(({ request }) => restoreMock(request));
 
-	test("summary, checks, files with threads; comment, reply, resolve, review", async ({
+	test("summary, checks, files, comments, reply/resolve, and review submit", async ({
 		page,
 		request,
 		context,
 		browserName,
 	}) => {
-		if (isPhone()) {
+		const phone = isPhone();
+		if (phone)
 			test.slow(browserName === "webkit", "WebKit passkey + review flow");
-			await openPhoneReview(page, request);
-			const view = page.locator(".prv-phone");
-			await expect(
-				view.getByRole("region", { name: "Description" }),
-			).toContainText("Two refreshes that start together raced");
-			expect(await contrastFailures(page, ".prv-phone *")).toEqual([]);
-			const tabs = view.getByRole("tablist", { name: "Review" });
-			await tabs.getByRole("tab", { name: "Checks" }).click();
-			await expect(view.locator(".g-check")).toHaveCount(3);
-			await tabs.getByRole("tab", { name: "Files" }).click();
+		const { id, view } = await openReview(page, request, context);
+		if (!phone) expect(page.url()).toContain(`#/pr/${encodeURIComponent(id)}`);
+		await expect(
+			view.getByRole("region", { name: "Description" }),
+		).toContainText("Two refreshes that start together raced");
+		expect(
+			await contrastFailures(page, phone ? ".prv-phone *" : ".prv-page *"),
+		).toEqual([]);
+		const tabs = view.getByRole("tablist", { name: "Review" });
+		await tabs.getByRole("tab", { name: /^Checks/ }).click();
+		await expect(view.locator(".g-check")).toHaveCount(3);
+		await tabs.getByRole("tab", { name: /^Files/ }).click();
+
+		if (phone) {
 			await view
 				.getByRole("button", { name: /refresh\.ts/ })
 				.first()
 				.click();
-
 			const file = page.locator(".prv-phone-file");
-			const open = file
+			const thread = file
 				.locator(".prv-at-line")
 				.getByRole("region", { name: "Thread by reviewer", exact: true });
-			await expect(open).toContainText("Use the mutex here too.");
+			await expect(thread).toContainText("Use the mutex here too.");
 			await file.getByRole("button", { name: "Comment on line 41" }).click();
 			await file
 				.getByRole("textbox", { name: "New comment" })
@@ -96,9 +97,8 @@ test.describe("PR review", () => {
 			await file.getByRole("button", { name: "Comment", exact: true }).click();
 			await proveInSheet(page);
 			await expectToast(page, "Comment added");
-			await open.getByRole("button", { name: "Resolve" }).click();
+			await thread.getByRole("button", { name: "Resolve" }).click();
 			await expectToast(page, "Thread resolved");
-
 			await page.getByRole("button", { name: "Back" }).last().click();
 			await page
 				.locator(".prv-phone:not(.prv-phone-file)")
@@ -116,24 +116,14 @@ test.describe("PR review", () => {
 			return;
 		}
 
-		const { id, main } = await openDesktopReview(page, request, context);
-		expect(page.url()).toContain(`#/pr/${encodeURIComponent(id)}`);
-		const tabs = main.getByRole("tablist", { name: "Review" });
 		await expect(
-			main.getByRole("region", { name: "Description" }),
-		).toContainText("Two refreshes that start together raced");
-		expect(await contrastFailures(page, ".prv-page *")).toEqual([]);
-		await tabs.getByRole("tab", { name: /Checks/ }).click();
-		await expect(main.locator(".g-check")).toHaveCount(3);
-		await tabs.getByRole("tab", { name: /Files/ }).click();
-		await expect(
-			main.getByRole("list", { name: "Changed files" }).locator("li"),
+			view.getByRole("list", { name: "Changed files" }).locator("li"),
 		).toHaveCount(4);
-		const refresh = main.getByRole("region", { name: "src/auth/refresh.ts" });
-		const open = refresh
+		const refresh = view.getByRole("region", { name: "src/auth/refresh.ts" });
+		const thread = refresh
 			.locator(".prv-at-line")
 			.getByRole("region", { name: "Thread by reviewer", exact: true });
-		await expect(open).toContainText("Use the mutex here too.");
+		await expect(thread).toContainText("Use the mutex here too.");
 		const row = refresh
 			.locator(".ds-diff-cell.add", { hasText: "method" })
 			.first();
@@ -145,28 +135,28 @@ test.describe("PR review", () => {
 		await refresh.getByRole("button", { name: "Comment", exact: true }).click();
 		await proveInSheet(page);
 		await expectToast(page, "Comment added");
-		await open.getByRole("button", { name: "Reply" }).click();
-		await open
+		await thread.getByRole("button", { name: "Reply" }).click();
+		await thread
 			.getByRole("textbox", { name: "Reply" })
 			.fill("Done: it runs under the lock now.");
-		await open.getByRole("button", { name: "Reply", exact: true }).click();
+		await thread.getByRole("button", { name: "Reply", exact: true }).click();
 		await expectToast(page, "Reply added");
-		await open.getByRole("button", { name: "Resolve" }).click();
+		await thread.getByRole("button", { name: "Resolve" }).click();
 		await expectToast(page, "Thread resolved");
 
-		await main.getByRole("button", { name: "Submit review" }).click();
+		await view.getByRole("button", { name: "Submit review" }).click();
 		const form = page.getByRole("dialog", { name: "Submit review" });
 		await expect(form.getByRole("radio", { name: /Approve/ })).toBeDisabled();
 		await form.getByLabel("Review summary").fill("Looks right to me.");
 		await form.getByRole("button", { name: "Submit review" }).click();
 		await expectToast(page, "Review submitted");
 		await tabs.getByRole("tab", { name: /Summary/ }).click();
-		await expect(main.getByRole("region", { name: "Reviews" })).toContainText(
+		await expect(view.getByRole("region", { name: "Reviews" })).toContainText(
 			"Looks right to me.",
 		);
 	});
 
-	test("no PR state (phone) or refused write, head-change draft preservation, and reload progress (desktop)", async ({
+	test("no PR state (phone) or validation error, head-change draft, and reload progress (desktop)", async ({
 		page,
 		request,
 		context,
@@ -190,9 +180,9 @@ test.describe("PR review", () => {
 				message: "Validation Failed: line must be part of the diff",
 			},
 		});
-		const { main } = await openDesktopReview(page, request, context);
-		await main.getByRole("tab", { name: /Files/ }).click();
-		const refresh = main.getByRole("region", { name: "src/auth/refresh.ts" });
+		const { view } = await openReview(page, request, context);
+		await view.getByRole("tab", { name: /Files/ }).click();
+		const refresh = view.getByRole("region", { name: "src/auth/refresh.ts" });
 		const row = refresh
 			.locator(".ds-diff-cell.del", { hasText: "await fetch" })
 			.first();
@@ -205,9 +195,9 @@ test.describe("PR review", () => {
 		await proveInSheet(page);
 		await expectToast(page, "line must be part of the diff");
 
-		await main.getByRole("button", { name: "Next unresolved thread" }).click();
+		await view.getByRole("button", { name: "Next unresolved thread" }).click();
 		await refresh.getByRole("button", { name: "Mark reviewed" }).click();
-		await main.getByRole("button", { name: "Submit review" }).click();
+		await view.getByRole("button", { name: "Submit review" }).click();
 		const form = page.getByRole("dialog", { name: "Submit review" });
 		await form.getByRole("radio", { name: /Request changes/ }).check();
 		await form.getByLabel("Review summary").fill("Please keep the new test.");
@@ -225,7 +215,7 @@ test.describe("PR review", () => {
 		await expect(
 			refresh.getByRole("button", { name: "Reviewed", exact: true }),
 		).toHaveAttribute("aria-pressed", "true");
-		await main.getByRole("button", { name: "Submit review" }).click();
+		await view.getByRole("button", { name: "Submit review" }).click();
 		await expect(form.getByLabel("Review summary")).toHaveValue(
 			"Please keep the new test.",
 		);

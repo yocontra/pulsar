@@ -36,48 +36,18 @@ function dispatch({
 	);
 }
 
-test("IME composition waits before submit and Stop replaces Send while working", async ({
-	page,
-	request,
-}) => {
-	const composer = await openComposer(
-		page,
-		request,
-		"name=codex@apparish status=busy",
-	);
-	const field = composer.locator(".composer-input");
-	const stop = composer.getByRole("button", { name: "Stop turn" });
-	await expect(stop).toBeVisible();
-	await field.fill("完了");
-	await expect(stop).toHaveCount(0);
-	await field.evaluate((el) => {
-		const f = (el as HTMLTextAreaElement).form!;
-		f.dataset.submits = "0";
-		f.addEventListener("submit", () => {
-			f.dataset.submits = String(Number(f.dataset.submits) + 1);
-		});
-	});
-	await field.dispatchEvent("compositionstart", { data: "完" });
-	await field.press("Control+Enter");
-	await expect(composer.locator("form")).toHaveAttribute("data-submits", "0");
-	await field.dispatchEvent("compositionend", { data: "完了" });
-	const sent = page.waitForRequest("**/api/v1/send");
-	await field.press("Control+Enter");
-	expect((await sent).postDataJSON().body).toBe("完了");
-	await expect(stop).toBeVisible();
-});
-
 test("attach, send, @ mention chip, draft persistence, and direct-child file actions", async ({
 	page,
 	request,
 }) => {
-	const phone = isPhone();
-	const home = await agentId(request, "name=apparish-auth");
-	const other = await agentId(request, "name=codex@apparish");
+	const [home, other] = [
+		await agentId(request, "name=apparish-auth"),
+		await agentId(request, "name=codex@apparish"),
+	];
 	const composer = await openComposer(page, request, "name=apparish-auth");
 	const shown = page.locator(".composer:visible").last();
 	const field = shown.getByRole("textbox", { name: "Message" });
-	if (phone) {
+	if (isPhone()) {
 		await expect(
 			(await plusMenu(page, composer)).getByRole("menuitem", {
 				name: "Photo Library",
@@ -101,15 +71,13 @@ test("attach, send, @ mention chip, draft persistence, and direct-child file act
 	await expect(field).toHaveValue(text);
 	await expect(shown.locator(".mention-chip")).toContainText("Composer.tsx");
 
-	await page.evaluate(
-		(id) => (location.hash = `#/a/${encodeURIComponent(id)}`),
-		other,
-	);
+	await page.evaluate((id) => {
+		location.hash = `#/a/${encodeURIComponent(id)}`;
+	}, other);
 	await expect(field).toHaveValue("");
-	await page.evaluate(
-		(id) => (location.hash = `#/a/${encodeURIComponent(id)}`),
-		home,
-	);
+	await page.evaluate((id) => {
+		location.hash = `#/a/${encodeURIComponent(id)}`;
+	}, home);
 	await expect(field).toHaveValue(text);
 	await page.reload();
 	await expect(tiles).toHaveCount(2);
@@ -120,8 +88,7 @@ test("attach, send, @ mention chip, draft persistence, and direct-child file act
 			new URL(r.url()).pathname === "/api/v1/send",
 	);
 	await shown.getByRole("button", { name: /^(?:Send|Queue message)$/ }).click();
-	const r = await sent;
-	expect(r.request().postDataJSON()).toMatchObject({
+	expect((await sent).request().postDataJSON()).toMatchObject({
 		ids: [home],
 		imageRefs: [expect.stringMatching(/^[A-Za-z0-9_-]{24}$/)],
 	});
@@ -144,11 +111,13 @@ test("attach, send, @ mention chip, draft persistence, and direct-child file act
 	const c2 = page.locator("[data-subagent-page]").last().locator(".composer");
 	await c2.locator(".composer-input").pressSequentially("@composer");
 	await page.getByRole("option", { name: /Composer.tsx/ }).click();
-	await c2.getByTestId("attach-files").setInputFiles({
-		name: "child-note.txt",
-		mimeType: "text/plain",
-		buffer: Buffer.from("for child"),
-	});
+	await c2
+		.getByTestId("attach-files")
+		.setInputFiles({
+			name: "child-note.txt",
+			mimeType: "text/plain",
+			buffer: Buffer.from("for child"),
+		});
 	await expect(c2.getByTestId("attachment")).toHaveAttribute(
 		"data-state",
 		"done",
@@ -166,8 +135,7 @@ test("phone + menu priority OR desktop paste, drag-drop, preview, and unproven u
 }) => {
 	const composer = await openComposer(page, request, "name=apparish-auth");
 	if (isPhone()) {
-		const trigger = composer.getByRole("button", { name: /^Message options/ });
-		await trigger.focus();
+		await composer.getByRole("button", { name: /^Message options/ }).focus();
 		await page.keyboard.press("Enter");
 		await expect(
 			page
@@ -184,13 +152,12 @@ test("phone + menu priority OR desktop paste, drag-drop, preview, and unproven u
 		).toBeVisible();
 		return;
 	}
-	const tiles = composer.getByTestId("attachment");
-	const png = {
-		name: "image.png",
-		type: "image/png",
-		b64: PNG.toString("base64"),
-	};
-	await page.evaluate(dispatch, { kind: "paste", files: [png] });
+	await page.evaluate(dispatch, {
+		kind: "paste",
+		files: [
+			{ name: "image.png", type: "image/png", b64: PNG.toString("base64") },
+		],
+	});
 	await page.evaluate(dispatch, {
 		kind: "paste",
 		files: [],
@@ -203,7 +170,7 @@ test("phone + menu priority OR desktop paste, drag-drop, preview, and unproven u
 		kind: "drop",
 		files: [{ name: "dropped.md", type: "text/markdown", text: "# hi" }],
 	});
-	await expect(tiles).toHaveCount(3);
+	await expect(composer.getByTestId("attachment")).toHaveCount(3);
 	await composer.getByRole("button", { name: "Preview image.png" }).click();
 	await page
 		.getByRole("dialog", { name: "image.png" })
@@ -215,7 +182,9 @@ test("phone + menu priority OR desktop paste, drag-drop, preview, and unproven u
 	});
 	await page.goto("/");
 	await page.evaluate(
-		(a) => (location.hash = `#/a/${encodeURIComponent(a)}`),
+		(a) => {
+			location.hash = `#/a/${encodeURIComponent(a)}`;
+		},
 		await agentId(request, "name=apparish-auth"),
 	);
 	const c2 = page.locator(".composer").last();

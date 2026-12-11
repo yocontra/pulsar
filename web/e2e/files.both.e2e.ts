@@ -108,23 +108,20 @@ async function expectChildFile(page: Page, archived = false) {
 }
 
 test.describe("file viewer", () => {
-	test.beforeEach(async ({ page }) => {
-		await recordCopies(page);
-	});
+	test.beforeEach(({ page }) => recordCopies(page));
 
-	test("child and archived child files resolve in their own worktrees", async ({
-		page,
-	}) => {
-		await expectChildFile(page, false);
-		await expectChildFile(page, true);
-	});
-
-	test("keyboard find, line jump, transcript refs, folder tree, secret guard, and Open in Changes", async ({
+	test("child/archived child worktrees, find/jump, refs, folder tree, secret guard, and Open in Changes", async ({
 		page,
 		request,
 	}) => {
-		const phone = isPhone();
-		const blocksId = await agentId(request, "fixture=blocks");
+		await expectChildFile(page, false);
+		await expectChildFile(page, true);
+
+		const [phone, blocksId, authId] = [
+			isPhone(),
+			await agentId(request, "fixture=blocks"),
+			await agentId(request, "name=apparish-auth"),
+		];
 		await page.goto(`/#/a/${encodeURIComponent(blocksId)}`);
 		await expect(ref(page, "QA report")).toBeVisible({ timeout: 15_000 });
 		await ref(page, "run log").click();
@@ -160,7 +157,6 @@ test.describe("file viewer", () => {
 			"Line 4 of 12",
 		);
 
-		const authId = await agentId(request, "name=apparish-auth");
 		await page.goto(`/#/file/${encodeURIComponent(authId)}`);
 		if (phone) {
 			for (const b of ["src", "auth", "refresh.ts"])
