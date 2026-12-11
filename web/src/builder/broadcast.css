@@ -214,8 +214,7 @@
 	&:focus {
 		outline: none;
 		border-color: var(--ds-focus);
-		box-shadow: 0 0 0 3px
-			color-mix(in oklch, var(--ds-focus) 22%, transparent);
+		box-shadow: 0 0 0 3px color-mix(in oklch, var(--ds-focus) 22%, transparent);
 	}
 }
 

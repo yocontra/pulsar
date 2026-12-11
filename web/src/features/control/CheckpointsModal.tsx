@@ -90,7 +90,10 @@ export function CheckpointsBody({
 				<code>{agent.project ?? agent.cwd ?? "session"}</code>. Creating or
 				rewinding requires passkey confirmation.
 			</p>
-			<form className="ctrl-ckpt-create" onSubmit={(e) => void onCreate(e)}>
+			<form
+				className="flex items-center gap-2 min-w-0 max-[480px]:flex-col max-[480px]:items-stretch [&_.ds-input]:flex-1"
+				onSubmit={(e) => void onCreate(e)}
+			>
 				<input
 					type="text"
 					className="ds-input"
@@ -141,8 +144,11 @@ export function CheckpointsBody({
 						const confirming = confirmId === cp.id;
 						const restoring = restoringId === cp.id;
 						return (
-							<li key={cp.id} className="ctrl-script-card">
-								<div className="ctrl-ckpt-top">
+							<li
+								key={cp.id}
+								className="flex flex-col gap-2 p-3 rounded-[var(--ds-radius-lg)] bg-muted border border-border"
+							>
+								<div className="flex items-center justify-between gap-2 min-w-0">
 									<div className="ds-row flex-wrap gap-1.5">
 										<code className="font-mono text-[length:var(--ds-text-secondary)] font-semibold text-[var(--ds-text)] [overflow-wrap:anywhere]">
 											{cp.id}

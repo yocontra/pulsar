@@ -57,7 +57,7 @@ function FileDiffView({
 	const [full, setFull] = useState(false);
 	if (!file.items.length)
 		return (
-			<p className="ds-turnchg-note">
+			<p className="m-0 mx-1.5 mb-1.5 text-muted-foreground text-[length:var(--ds-text-footnote)]">
 				{file.status === "deleted"
 					? "The file was deleted."
 					: "No lines to show."}
@@ -75,12 +75,12 @@ function FileDiffView({
 					(i) =>
 						"sign" in i && (i.oldLine !== undefined || i.newLine !== undefined),
 				)}
-				className="ds-turnchg-diff"
+				className="ds-turnchg-diff mt-0 mx-0 mb-1.5"
 			/>
 			{more > 0 && (
 				<button
 					type="button"
-					className="ds-turnchg-more"
+					className="ds-turnchg-more self-start -mt-1 mb-1.5"
 					onClick={() => setFull(true)}
 				>
 					Show {plural(more, "more line")}
@@ -130,13 +130,13 @@ export const TurnChanges = memo(function TurnChanges({
 				<span className="ds-tool-icon" aria-hidden="true">
 					<FileDiffIcon />
 				</span>
-				<span className="ds-turnchg-title">Changed {plural(n, "file")}</span>
+				<span className="min-w-0 font-medium">Changed {plural(n, "file")}</span>
 				<Stat added={changes.added} removed={changes.removed} />
 				<ChevronRightIcon className="ds-tool-chev" aria-hidden="true" />
 			</button>
 			{open && (
-				<div className="ds-turnchg-body">
-					<div className="ds-turnchg-bar">
+				<div className="flex flex-col gap-1.5 px-1.5 pt-1 pb-2 border-t border-border min-w-0">
+					<div className="flex justify-end">
 						<button
 							type="button"
 							className="ds-turnchg-all"
@@ -150,13 +150,17 @@ export const TurnChanges = memo(function TurnChanges({
 							{all ? "Hide all diffs" : "Show all diffs"}
 						</button>
 					</div>
-					<ul className="ds-turnchg-files">
+					<ul className="list-none m-0 p-0 flex flex-col gap-0.5 min-w-0">
 						{changes.files.map((f) => {
 							const on = shown.has(f.key);
 							const slash = f.path.lastIndexOf("/");
 							return (
-								<li key={f.key} className="ds-turnchg-item" data-path={f.path}>
-									<div className="ds-turnchg-row">
+								<li
+									key={f.key}
+									className="ds-turnchg-item flex flex-col gap-1 min-w-0"
+									data-path={f.path}
+								>
+									<div className="flex items-center min-w-0">
 										<button
 											type="button"
 											className="ds-turnchg-file"
@@ -174,10 +178,13 @@ export const TurnChanges = memo(function TurnChanges({
 												{LETTER[f.status]}
 												<span className="sr-only"> {LABEL[f.status]}</span>
 											</span>
-											<span className="ds-turnchg-name" title={f.path}>
+											<span
+												className="flex-none max-w-[60%] truncate font-mono"
+												title={f.path}
+											>
 												{f.path.slice(slash + 1)}
 											</span>
-											<span className="ds-turnchg-dir">
+											<span className="flex-1 min-w-0 truncate text-muted-foreground font-mono">
 												{f.from
 													? `from ${f.from}`
 													: slash > 0

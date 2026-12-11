@@ -1,5 +1,4 @@
 /* Diagnostics: desktop pane and phone page (Konsta lists). */
-
 .diag {
 	& code {
 		padding: 1px 5px;
@@ -16,7 +15,6 @@
 		min-width: 0;
 	}
 }
-
 .diag-status {
 	display: inline-flex;
 	flex: none;
@@ -32,7 +30,6 @@
 		height: 18px;
 	}
 }
-
 .diag-level {
 	display: inline-flex;
 	flex: none;
@@ -51,7 +48,6 @@
 		color: var(--ds-danger-text);
 	}
 }
-
 .diag-health {
 	display: inline-flex;
 	align-items: center;
@@ -70,7 +66,6 @@
 		}
 	}
 }
-
 :is(.diag-health, .diag-sum-state) {
 	&.is-ok {
 		color: var(--ds-success-text);
@@ -82,33 +77,25 @@
 		color: var(--ds-danger-text);
 	}
 }
-
 .diag-check.is-bad .diag-check-text {
 	font-weight: var(--ds-weight-semibold, 600);
-}
-.diag-copy svg {
-	width: 14px;
-	height: 14px;
 }
 .diag-chev {
 	width: 16px;
 	height: 16px;
 	color: var(--ds-text-3);
 	transition: transform 0.15s ease;
-}
-@media (prefers-reduced-motion: reduce) {
-	.diag-chev {
+	@media (prefers-reduced-motion: reduce) {
 		transition: none;
 	}
 }
-
-:is(.diag-skew, .diag-desktop .diag-upgrade) svg {
-	flex: none;
-	width: 16px;
-	height: 16px;
-	margin-top: 2px;
-}
 .diag-desktop {
+	& .diag-upgrade svg {
+		flex: none;
+		width: 16px;
+		height: 16px;
+		margin-top: 2px;
+	}
 	& .diag-error {
 		padding: var(--ds-space-2) var(--ds-space-3);
 		border-radius: var(--ds-radius-md);
@@ -135,30 +122,6 @@
 		transform: rotate(90deg);
 	}
 }
-
-.diag-progress {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	color: var(--ds-text-2);
-	font-size: var(--ds-text-secondary);
-	white-space: nowrap;
-	& svg {
-		width: 15px;
-		height: 15px;
-	}
-}
-
-.diag-machine-name:focus-visible {
-	outline: 2px solid var(--ds-focus, var(--ds-accent));
-	outline-offset: 2px;
-	border-radius: 4px;
-}
-
-.diag-inset {
-	margin: 16px 16px 0;
-}
-
 .diag-phone {
 	& .diag-skew {
 		margin-top: 8px;
@@ -171,14 +134,13 @@
 	& .diag-sum-state {
 		font-size: 15px;
 	}
-	& .diag-machine-name {
-		font-size: inherit;
-		font-weight: inherit;
-		scroll-margin-top: 72px;
-	}
+	& .diag-machine-name,
 	& .diag-health {
 		font-size: inherit;
 		font-weight: inherit;
+	}
+	& .diag-machine-name {
+		scroll-margin-top: 72px;
 	}
 	& .diag-card div,
 	& .diag-facts div {

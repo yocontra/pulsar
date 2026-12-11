@@ -73,7 +73,11 @@ function Files({ agent, r }: { agent: AgentRow; r: GitPrReview }) {
 			?.scrollIntoView({ block: "start" });
 	}
 	if (r.files.length === 0)
-		return <p className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]">{r.message ?? "No files changed."}</p>;
+		return (
+			<p className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]">
+				{r.message ?? "No files changed."}
+			</p>
+		);
 	return (
 		<>
 			<ThreadsTruncated r={r} />
@@ -225,7 +229,10 @@ function ReviewDesktopImpl({ arg, params }: PageProps) {
 				<header className="flex items-start gap-3 px-5 py-3 border-b border-border [&>.prv-title]:flex-1 [&>.prv-title]:min-w-0">
 					{back}
 				</header>
-				<p className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]" role="status">
+				<p
+					className="prv-empty m-0 px-5 py-4 text-muted-foreground text-[13px]"
+					role="status"
+				>
 					{agent ? noPrText(r, q.error) : "This agent is gone."}
 				</p>
 			</main>
@@ -262,7 +269,11 @@ function ReviewDesktopImpl({ arg, params }: PageProps) {
 				<SubmitReview key={`${agent.id}:${r.pr.url}`} agent={agent} r={r} />
 			</header>
 			<UnanchoredDrafts r={r} />
-			<div className="flex gap-1 px-5 border-b border-border" role="tablist" aria-label="Review">
+			<div
+				className="flex gap-1 px-5 border-b border-border"
+				role="tablist"
+				aria-label="Review"
+			>
 				{REVIEW_TABS.map((t) => (
 					<button
 						key={t}

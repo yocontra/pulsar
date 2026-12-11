@@ -86,7 +86,7 @@ function Machine({ m }: { m: MachineRow }) {
 			<header className="diag-machine-head flex flex-wrap items-center gap-x-3 gap-y-2">
 				<h2
 					id={id}
-					className="diag-machine-name m-0 flex min-w-0 flex-1 flex-wrap items-center gap-2 text-[length:var(--ds-text-headline,16px)] font-semibold [overflow-wrap:anywhere] scroll-mt-16 focus:outline-none"
+					className="diag-machine-name m-0 flex min-w-0 flex-1 flex-wrap items-center gap-2 text-[length:var(--ds-text-headline,16px)] font-semibold [overflow-wrap:anywhere] scroll-mt-16 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--ds-focus,var(--ds-accent))] focus-visible:outline-offset-2 focus-visible:rounded-[4px]"
 					tabIndex={-1}
 				>
 					{m.name}

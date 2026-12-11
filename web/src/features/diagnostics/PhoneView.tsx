@@ -99,7 +99,7 @@ function Machine({ m }: { m: MachineRow }) {
 			<BlockTitle className="diag-machine-head flex justify-between items-center flex-wrap gap-2">
 				<h2
 					id={id}
-					className="diag-machine-name m-0 flex min-w-0 flex-1 flex-wrap items-center gap-2 [overflow-wrap:anywhere] focus:outline-none"
+					className="diag-machine-name m-0 flex min-w-0 flex-1 flex-wrap items-center gap-2 [overflow-wrap:anywhere] focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--ds-focus,var(--ds-accent))] focus-visible:outline-offset-2 focus-visible:rounded-[4px]"
 					tabIndex={-1}
 				>
 					{m.name}

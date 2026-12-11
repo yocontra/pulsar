@@ -1,5 +1,4 @@
 /* Usage desktop + shared chart/breakdown styles. */
-
 @container usage (max-width: 640px) {
 	.usage-controls .usage-seg[aria-label="Period"],
 	.usage-title,
@@ -9,34 +8,18 @@
 	.usage-compact {
 		display: block;
 	}
+	.usage-totals {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
 }
-
-.usage-body {
-	display: flex;
-	flex-direction: column;
-	gap: var(--ds-space-6);
-	padding: var(--ds-space-5) var(--ds-space-4) var(--ds-space-8);
-	overflow-y: auto;
-	min-height: 0;
-	transition: opacity var(--ds-dur) var(--ds-ease-out);
-}
-.usage-dim {
-	opacity: 0.4;
-	transition-delay: 150ms;
-}
-
 .usage-top {
 	display: grid;
 	grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
 	gap: var(--ds-space-6);
-}
-@container usage (max-width: 760px) {
-	.usage-top {
+	@container usage (max-width: 760px) {
 		grid-template-columns: minmax(0, 1fr);
 	}
 }
-
-/* ------------------------------------------------------------------- chart */
 .usage-chart {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr);
@@ -137,8 +120,6 @@
 	align-items: center;
 	gap: var(--ds-space-2);
 }
-
-/* ------------------------------------------------------- totals and shares */
 .usage-totals {
 	display: grid;
 	grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -163,15 +144,6 @@
 		letter-spacing: -0.02em;
 	}
 }
-.usage-totals-3 {
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-	margin-bottom: var(--ds-space-4);
-}
-@container usage (max-width: 640px) {
-	.usage-totals {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
-}
 .usage-stack span,
 .usage-swatch {
 	background: var(--ds-text-4);
@@ -190,7 +162,6 @@
 		background: var(--ds-peer);
 	}
 }
-
 .usage-row {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(3rem, 30%) auto;
@@ -210,24 +181,13 @@
 		background: var(--ds-surface-hover);
 	}
 }
-.usage-row-static {
-	cursor: default;
-	&:hover {
-		background: transparent;
-	}
-}
-
-/* ------------------------------------------------------------------ sheets */
-.usage-price-form {
-	display: flex;
-	flex-direction: column;
-	gap: var(--ds-space-3);
-	padding: var(--ds-space-2) 0;
-}
 .usage-price-grid {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
 	gap: var(--ds-space-2);
+	& input[aria-invalid="true"] {
+		border-color: var(--ds-danger);
+	}
 }
 :is(.usage-price-grid, .usage-add-price) {
 	& label {
@@ -249,11 +209,6 @@
 		font-variant-numeric: tabular-nums;
 	}
 }
-.usage-price-grid input[aria-invalid="true"] {
-	border-color: var(--ds-danger);
-}
-
-/* --------------------------------------------------------- session header */
 .ds-banner > .usage-agent {
 	display: flex;
 	flex-wrap: wrap;
@@ -276,18 +231,6 @@
 	& p {
 		color: var(--ds-text-2);
 		font-size: var(--ds-text-caption);
-	}
-}
-.p-session-usage {
-	padding: 12px;
-	font-size: var(--ds-text-caption);
-	& .usage-agent {
-		display: flex;
-		flex-wrap: wrap;
-		white-space: normal;
-	}
-	& :is(td, th) {
-		padding-inline: 3px;
 	}
 }
 .usage-agent .usage-bar span {

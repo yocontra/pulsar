@@ -74,10 +74,16 @@ function stateKey(i: IssueInfo): "open" | "done" | "skipped" {
 	return i.stateReason === "not_planned" ? "skipped" : "done";
 }
 
-const STATE_ICON = {
-	open: CircleDotIcon,
-	done: CircleCheckIcon,
-	skipped: CircleSlashIcon,
+const CARD = "i-card grid gap-[10px] text-[13px] text-foreground min-w-0";
+const STATE_TONE = {
+	open: "bg-[var(--ds-success-soft)] text-[var(--ds-success-text)]",
+	done: "bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)]",
+	skipped: "bg-secondary text-[var(--ds-text-2)]",
+};
+const ICO_TONE = {
+	open: "text-success",
+	done: "text-[var(--ds-accent)]",
+	skipped: "text-muted-foreground",
 };
 
 const SOURCE: Record<IssueSource, string> = {
@@ -131,10 +137,10 @@ export function IssueCard({
 	const i = d?.issue ?? null;
 	if (!i)
 		return (
-			<div className={`i-card${mobile ? " mobile" : ""}`}>
+			<div className={`${CARD}${mobile ? " mobile text-[15px]" : ""}`}>
 				{q.isLoading ? (
 					<p
-						className="flex items-center gap-2 m-0 text-[var(--ds-text-3)]"
+						className="flex items-center gap-2 m-0 text-muted-foreground"
 						role="status"
 					>
 						<LoaderCircleIcon
@@ -144,7 +150,7 @@ export function IssueCard({
 						Loading issue #{number}…
 					</p>
 				) : (
-					<p className="flex items-center gap-2 m-0 text-[var(--ds-text-3)]">
+					<p className="flex items-center gap-2 m-0 text-muted-foreground">
 						{d
 							? reasonText(d, agent.machine)
 							: `Couldn't load issue #${number}.`}
@@ -153,21 +159,34 @@ export function IssueCard({
 			</div>
 		);
 	const key = stateKey(i);
-	const Icon = STATE_ICON[key];
+	const Icon = {
+		open: CircleDotIcon,
+		done: CircleCheckIcon,
+		skipped: CircleSlashIcon,
+	}[key];
 	const updated = i.updatedAt ? Date.parse(i.updatedAt) : Number.NaN;
 	const providerLabel = i.provider ? PROVIDER_NAME[i.provider] : "GitHub";
 	const issueRef = i.key ?? `#${i.number}`;
 	return (
-		<div className={`i-card${mobile ? " mobile" : ""}`}>
+		<div className={`${CARD}${mobile ? " mobile text-[15px]" : ""}`}>
 			<div className="flex gap-2.5">
-				<Icon aria-hidden="true" className={`i-ico ${key}`} />
-				<div className="i-title">
-					<ExtLink href={i.url}>
-						<span className="text-[var(--ds-text-3)]">{issueRef}</span>{" "}
-						{i.title}
+				<Icon
+					aria-hidden="true"
+					className={`size-[18px] mt-[2px] flex-none ${ICO_TONE[key]}`}
+				/>
+				<div className="i-title grid gap-[3px] min-w-0">
+					<ExtLink
+						href={i.url}
+						className="text-foreground font-semibold no-underline hover:underline [overflow-wrap:anywhere]"
+					>
+						<span className="text-muted-foreground">{issueRef}</span> {i.title}
 					</ExtLink>
-					<span className="text-[var(--ds-text-3)] text-[12px]">
-						<span className={`i-state ${key}`}>{stateText(i)}</span>
+					<span className="text-muted-foreground text-[12px]">
+						<span
+							className={`i-state inline-block px-[7px] py-[1px] rounded-full text-[11px] font-semibold ${STATE_TONE[key]}`}
+						>
+							{stateText(i)}
+						</span>
 						<span> · {providerLabel}</span>
 						{i.author && <> · Opened by {i.author}</>}
 						{Number.isFinite(updated) && <> · Updated {ago(updated)}</>}
@@ -182,7 +201,7 @@ export function IssueCard({
 					{i.labels.map((l) => (
 						<li
 							key={l.name}
-							className="i-label"
+							className="i-label px-2 py-[1px] border border-[var(--ds-border-subtle)] rounded-full text-[11px] font-semibold leading-[18px] bg-muted text-[var(--ds-text-2)] shadow-[inset_0_0_0_1px_rgb(0_0_0_/_0.08)]"
 							style={
 								l.color
 									? { background: `#${l.color}`, color: onColor(l.color) }
@@ -194,20 +213,22 @@ export function IssueCard({
 					))}
 				</ul>
 			)}
-			<p className="i-assignees">
+			<p className="i-assignees m-0 text-[var(--ds-text-2)] text-[12px]">
 				{i.assignees.length
 					? `Assigned to ${i.assignees.join(", ")}`
 					: "No one assigned"}
 			</p>
 			{i.body.trim() ? (
-				<div className="i-body">
+				<div className="i-body pt-2 border-t border-border [overflow-wrap:anywhere] min-w-0 [&_pre]:max-w-full [&_pre]:overflow-x-auto">
 					<MessageResponse>{i.body}</MessageResponse>
-					{i.truncated && <p className="i-more">…</p>}
+					{i.truncated && (
+						<p className="i-more mt-1 mb-0 text-muted-foreground">…</p>
+					)}
 				</div>
 			) : (
-				<p className="i-empty">No description.</p>
+				<p className="m-0 text-muted-foreground">No description.</p>
 			)}
-			<div className="i-foot">
+			<div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground text-[12px]">
 				{d?.source && <span className="i-source">{SOURCE[d.source]}</span>}
 				{can("launch") && (
 					<button
@@ -228,7 +249,10 @@ export function IssueCard({
 					</button>
 				)}
 				{i.url && (
-					<ExtLink href={i.url} className="i-open">
+					<ExtLink
+						href={i.url}
+						className="inline-flex items-center gap-1 ml-auto text-[var(--ds-link)] font-semibold no-underline hover:underline [&_svg]:size-3"
+					>
 						Open on {providerLabel}
 						<ExternalLinkIcon aria-hidden="true" />
 					</ExtLink>

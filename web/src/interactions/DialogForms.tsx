@@ -20,8 +20,12 @@ export function ConfirmForm({
 	const asks = useAsksFaceId(approval);
 	return (
 		<div className="ix-confirm">
-			<p className="ix-title">{prompt.title}</p>
-			{prompt.message && <p className="ix-message">{prompt.message}</p>}
+			<p className="m-0 font-semibold">{prompt.title}</p>
+			{prompt.message && (
+				<p className="m-0 text-[var(--fg-2)] whitespace-pre-wrap">
+					{prompt.message}
+				</p>
+			)}
 			<div className="ix-actions">
 				<button
 					type="button"
@@ -54,8 +58,12 @@ export function SelectForm({
 }: InteractionRendererProps<PromptOf<"select">>) {
 	return (
 		<div className="ix-select">
-			<p className="ix-title">{prompt.title}</p>
-			<div className="ix-choices" role="group" aria-label={prompt.title}>
+			<p className="m-0 font-semibold">{prompt.title}</p>
+			<div
+				className="flex flex-col gap-1.5 mt-1.5"
+				role="group"
+				aria-label={prompt.title}
+			>
 				{prompt.options.map((o) => (
 					<button
 						key={o.label}
@@ -64,9 +72,13 @@ export function SelectForm({
 						disabled={disabled}
 						onClick={() => submit({ kind: "select", value: o.label })}
 					>
-						<span className="ix-opt-label">{o.label}</span>
+						<span className="font-medium [overflow-wrap:anywhere]">
+							{o.label}
+						</span>
 						{o.description && (
-							<span className="ix-opt-desc">{o.description}</span>
+							<span className="text-[var(--fg-2)] text-[0.9em] [overflow-wrap:anywhere]">
+								{o.description}
+							</span>
 						)}
 					</button>
 				))}
@@ -96,13 +108,13 @@ export function InputForm({
 	const [value, setValue] = useState(prompt.prefill ?? "");
 	return (
 		<form
-			className="ix-input"
+			className="flex flex-col gap-2 min-w-0"
 			onSubmit={(e) => {
 				e.preventDefault();
 				submit({ kind: "input", value });
 			}}
 		>
-			<label className="ix-title" htmlFor="ix-input-field">
+			<label className="m-0 font-semibold" htmlFor="ix-input-field">
 				{prompt.title}
 			</label>
 			{prompt.multiline ? (

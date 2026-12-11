@@ -19,7 +19,7 @@ export default function SessionUsageSheet({
 			testId="session-usage-sheet"
 			scrollBody
 		>
-			<div className="usage-cost-breakdown p-session-usage">
+			<div className="usage-cost-breakdown p-3 text-[length:var(--ds-text-caption)] [&_.usage-agent]:flex [&_.usage-agent]:flex-wrap [&_.usage-agent]:whitespace-normal [&_:is(td,th)]:px-[3px]">
 				<AgentUsage agentId={agentId} expanded />
 			</div>
 		</SheetShell>

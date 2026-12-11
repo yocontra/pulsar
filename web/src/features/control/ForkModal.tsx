@@ -6,7 +6,7 @@ import type { AgentRow } from "../../api/types.ts";
 import { navigate } from "../../lib/router.ts";
 import { refreshAll, showToast } from "../../lib/store.ts";
 import { controlApi } from "./api.ts";
-import { BusyButton, SwitchRow } from "./shared.tsx";
+import { BusyButton, CTRL_FIELD_ROW, SwitchRow } from "./shared.tsx";
 
 export function ForkBody({
 	agent,
@@ -73,14 +73,14 @@ export function ForkBody({
 				workspace or branch.
 			</p>
 			{forkRef && (
-				<div className="ctrl-ref-pill">
+				<div className="flex items-center gap-2 px-3 py-2 rounded-[var(--ds-radius-md)] bg-[var(--ds-primary-soft)] border border-border text-foreground text-[length:var(--ds-text-secondary)] min-w-0 [&_code]:font-mono [&_code]:font-semibold">
 					<BookmarkIcon className="size-3.5" aria-hidden="true" />
 					<span>
 						From checkpoint <code>{forkRef}</code>
 					</span>
 					<button
 						type="button"
-						className="ctrl-ref-clear"
+						className="ctrl-ref-clear ml-auto inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-0 border-0 rounded-[var(--ds-radius-sm)] bg-transparent text-[var(--ds-text-2)] cursor-pointer hover:bg-accent hover:text-foreground"
 						aria-label="Clear checkpoint reference"
 						title="Clear checkpoint reference"
 						onClick={() => setForkRef("")}
@@ -89,7 +89,7 @@ export function ForkBody({
 					</button>
 				</div>
 			)}
-			<div className="ctrl-field-row">
+			<div className={CTRL_FIELD_ROW}>
 				<label className="ds-field">
 					Agent name
 					<input

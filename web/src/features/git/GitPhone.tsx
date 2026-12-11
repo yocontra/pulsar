@@ -42,7 +42,8 @@ const TITLE: Record<View, string> = {
 	ask: "Ask to fix",
 };
 
-const ROW_VAL_CLS = "inline-flex items-center justify-end gap-2 min-w-0 text-[0.94rem] text-right";
+const ROW_VAL_CLS =
+	"inline-flex items-center justify-end gap-2 min-w-0 text-[0.94rem] text-right";
 const WHY_CLS = "m-0 text-muted-foreground text-[0.82rem] text-center";
 
 function Overview({
@@ -114,7 +115,9 @@ function Overview({
 				<ListItem
 					title="Remote"
 					after={
-						<span className={`${ROW_VAL_CLS} block max-w-[62vw] whitespace-normal break-words`}>
+						<span
+							className={`${ROW_VAL_CLS} block max-w-[62vw] whitespace-normal break-words`}
+						>
 							{remote}
 						</span>
 					}

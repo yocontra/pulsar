@@ -144,20 +144,31 @@ export function CommandSheetView(p: {
 		>
 			<div className="slash-sheet">
 				{p.cat && !p.cat.runnable && (
-					<p className="slash-empty slash-warn" role="status">
+					<p
+						className="m-0 px-4 py-2 text-[var(--ds-warning-text,var(--ds-text-2))] text-[15px]"
+						role="status"
+					>
 						{p.cat.reason ?? "Pulsar can't run commands for this agent."}
 					</p>
 				)}
 				{p.error ? (
-					<p className="slash-empty" role="alert">
+					<p
+						className="m-0 px-4 py-2 text-muted-foreground text-[15px]"
+						role="alert"
+					>
 						{p.error}
 					</p>
 				) : !p.cat ? (
-					<p className="slash-empty" role="status">
+					<p
+						className="m-0 px-4 py-2 text-muted-foreground text-[15px]"
+						role="status"
+					>
 						Loading commands…
 					</p>
 				) : !p.items.length ? (
-					<p className="slash-empty">No matching commands.</p>
+					<p className="m-0 px-4 py-2 text-muted-foreground text-[15px]">
+						No matching commands.
+					</p>
 				) : (
 					groups.map(
 						([title, list]) =>
@@ -171,7 +182,7 @@ export function CommandSheetView(p: {
 				{!p.error && p.items.length > limit && (
 					<button
 						type="button"
-						className="btn slash-more"
+						className="btn block mx-auto my-2 min-h-[44px]"
 						onClick={() => setLimit(limit + batch)}
 					>
 						Show {Math.min(batch, p.items.length - limit)} more

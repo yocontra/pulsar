@@ -149,11 +149,16 @@ export function Picker({
 				onKeyDown={search ? undefined : onKey}
 			>
 				{loading ? (
-					<p className="lp-note m-0 px-2 py-2.5 text-muted-foreground text-(length:--ds-text-secondary)" role="status">
+					<p
+						className="lp-note m-0 px-2 py-2.5 text-muted-foreground text-(length:--ds-text-secondary)"
+						role="status"
+					>
 						{loading}
 					</p>
 				) : shown.length === 0 ? (
-					<p className="lp-note m-0 px-2 py-2.5 text-muted-foreground text-(length:--ds-text-secondary)">{empty}</p>
+					<p className="lp-note m-0 px-2 py-2.5 text-muted-foreground text-(length:--ds-text-secondary)">
+						{empty}
+					</p>
 				) : (
 					shown.map((o, i) => (
 						<button
@@ -188,7 +193,9 @@ export function Picker({
 									</span>
 								)}
 							</span>
-							{o.value === value && <CheckIcon className="lp-check size-3.5 text-(--ds-text-2) flex-none" />}
+							{o.value === value && (
+								<CheckIcon className="lp-check size-3.5 text-(--ds-text-2) flex-none" />
+							)}
 						</button>
 					))
 				)}

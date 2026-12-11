@@ -207,7 +207,7 @@ export function TurnReview({
 		queryClient,
 	);
 	return (
-		<section className="d-page catch-up">
+		<section className="d-page max-w-[900px] px-9 pt-7 pb-14 min-w-0 [overflow-wrap:anywhere] in-[[data-platform=phone]]:px-4 in-[[data-platform=phone]]:pt-3.5 in-[[data-platform=phone]]:pb-10 in-[ion-content]:px-4 in-[ion-content]:pt-3.5 in-[ion-content]:pb-10 [&_.ds-turnchg]:max-w-full [&_.ds-turnchg]:my-3">
 			<button
 				type="button"
 				className="d-btn sm ghost mb-3.5"

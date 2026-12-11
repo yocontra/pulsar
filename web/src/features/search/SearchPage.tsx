@@ -96,7 +96,7 @@ export default function SearchPage({ params }: PageProps) {
 				<GroupedList title="Saved message search">
 					{archive.kind === "idle" ? (
 						<ListItem
-							className="msr-all"
+							className="msr-all text-[var(--ds-link)]"
 							link
 							linkComponent="button"
 							title="Search saved messages"
@@ -142,7 +142,7 @@ export default function SearchPage({ params }: PageProps) {
 							)}
 							{archive.res.nextCursor && (
 								<ListItem
-									className="msr-all"
+									className="msr-all text-[var(--ds-link)]"
 									link
 									linkComponent="button"
 									title={

@@ -26,7 +26,7 @@ function HomeResults({ query }: { query: string }) {
 	const hits = result.kind === "done" ? result.res.hits : [];
 	const more = (
 		<ListItem
-			className="msr-all"
+			className="msr-all text-[var(--ds-link)]"
 			link
 			linkComponent="button"
 			title={

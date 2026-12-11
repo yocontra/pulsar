@@ -146,7 +146,7 @@ export function SearchRetry({
 	return (
 		<span role="status" className="msr-state is-row">
 			{children}
-			<button type="button" className="msr-all" onClick={retry}>
+			<button type="button" className="text-[var(--ds-link)]" onClick={retry}>
 				Retry
 			</button>
 		</span>
@@ -270,13 +270,13 @@ export function HitRow({
 			chevron={false}
 			media={
 				a ? (
-					<span className="msr-avatar">
+					<span className="mr-3 in-[.k-list]:m-0">
 						<AgentAvatar harness={a.harness} size="sm" />
 					</span>
 				) : undefined
 			}
 			title={
-				<strong className="msr-name">
+				<strong className="font-semibold">
 					{a?.conversationTitle ?? a?.name ?? hit.agentId}
 				</strong>
 			}

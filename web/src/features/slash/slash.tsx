@@ -67,7 +67,13 @@ const SOURCE: Record<CommandEntry["source"], string> = {
 
 function Badge({ c }: { c: CommandEntry }) {
 	return (
-		<span className={`slash-badge s-${c.source}`}>
+		<span
+			className={`flex-none px-1.5 rounded-[4px] text-[11px] leading-[18px] ${
+				c.source === "plugin"
+					? "bg-[var(--ds-accent-soft)] text-[var(--ds-accent-text)]"
+					: "bg-muted text-muted-foreground"
+			}`}
+		>
 			{c.skill
 				? c.source === "builtin"
 					? "skill"
@@ -233,18 +239,20 @@ function SlashMenuImpl(p: ComposerSlotProps) {
 			listRef={listRef}
 		>
 			{cat && !cat.runnable && (
-				<p className="slash-empty slash-warn">
+				<p className="m-0 p-2 text-[var(--ds-warning-text,var(--ds-text-2))] text-[12px]">
 					{cat.reason ?? "Pulsar can't run commands for this agent."}
 				</p>
 			)}
 			{error ? (
-				<p className="slash-empty">{error}</p>
+				<p className="m-0 p-2 text-muted-foreground text-[12px]">{error}</p>
 			) : !cat ? (
-				<p className="slash-empty" role="status">
+				<p className="m-0 p-2 text-muted-foreground text-[12px]" role="status">
 					Loading commands…
 				</p>
 			) : !items.length ? (
-				<p className="slash-empty">No matching commands.</p>
+				<p className="m-0 p-2 text-muted-foreground text-[12px]">
+					No matching commands.
+				</p>
 			) : (
 				items.map((c, i) => (
 					<div
@@ -468,10 +476,14 @@ function ModeChipImpl(p: ComposerSlotProps) {
 						data-testid="mode-menu"
 					>
 						{m.modes.length > 0 && !m.canSwitch && (
-							<p className="slash-empty slash-warn">{m.reason}</p>
+							<p className="m-0 p-2 text-[var(--ds-warning-text,var(--ds-text-2))] text-[12px]">
+								{m.reason}
+							</p>
 						)}
 						{m.modes.length > 0 && m.canSwitch && m.note && (
-							<p className="slash-empty">{m.note}</p>
+							<p className="m-0 p-2 text-muted-foreground text-[12px]">
+								{m.note}
+							</p>
 						)}
 						{m.modes.map((x) => (
 							<button
@@ -489,17 +501,24 @@ function ModeChipImpl(p: ComposerSlotProps) {
 									refresh();
 								}}
 							>
-								<span className="mode-check">
+								<span className="[&_svg]:size-3.5">
 									{x.id === m.current && <CheckIcon aria-hidden="true" />}
 								</span>
 								<span className="mode-label">{x.label}</span>
-								{x.hint && <span className="mode-hint">{x.hint}</span>}
+								{x.hint && (
+									<span className="col-start-2 text-muted-foreground text-[11px]">
+										{x.hint}
+									</span>
+								)}
 							</button>
 						))}
 						{(m.canYolo || yolo) && (
 							<>
 								{m.modes.length > 0 && (
-									<div className="mode-sep" role="separator" />
+									<div
+										className="h-px mx-1.5 my-1 bg-[var(--ds-hairline)]"
+										role="separator"
+									/>
 								)}
 								<button
 									type="button"
@@ -515,11 +534,11 @@ function ModeChipImpl(p: ComposerSlotProps) {
 										refresh();
 									}}
 								>
-									<span className="mode-check">
+									<span className="[&_svg]:size-3.5">
 										{yolo && <CheckIcon aria-hidden="true" />}
 									</span>
 									<span className="mode-label">YOLO (Auto-approve)</span>
-									<span className="mode-hint">
+									<span className="col-start-2 text-muted-foreground text-[11px]">
 										{yolo
 											? "Auto-approving tool permissions · click to turn off"
 											: "Auto-approve all tool permissions (guardrails still apply)"}

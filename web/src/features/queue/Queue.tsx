@@ -83,6 +83,9 @@ export function QueueStrip(p: ComposerSlotProps) {
 	return id ? <Strip agentId={id} compact={p.compact} /> : null;
 }
 
+const PROGRESS =
+	"inline-flex items-center gap-1 h-[26px] text-muted-foreground text-[length:var(--ds-text-caption,12px)]";
+
 function Strip({ agentId, compact }: { agentId: string; compact: boolean }) {
 	const q = useLive(queueDef(agentId));
 	const [open, setOpen] = useState(!compact);
@@ -106,22 +109,27 @@ function Strip({ agentId, compact }: { agentId: string; compact: boolean }) {
 				) : (
 					<ChevronRightIcon aria-hidden="true" />
 				)}
-				<span className="q-title">Queued ({items.length})</span>
+				<span className="flex-none font-semibold text-foreground">
+					Queued ({items.length})
+				</span>
 				{!open && first && (
-					<span className="q-peek">
+					<span className="min-w-0 truncate text-muted-foreground">
 						{STATE_LABEL[first.state]} · {first.body}
 					</span>
 				)}
 			</button>
 			{open && (
-				<ul className="q-list">
+				<ul className="flex flex-col max-h-[40vh] m-0 p-0 overflow-y-auto list-none border-t border-border">
 					{items.map((i) => (
 						<Row key={i.messageId} item={i} />
 					))}
 				</ul>
 			)}
 			{open && q.data?.partial && (
-				<p className="q-note" role="note">
+				<p
+					className="m-0 px-2.5 py-1.5 border-t border-border text-muted-foreground"
+					role="note"
+				>
 					{q.data.partial}
 				</p>
 			)}
@@ -193,7 +201,7 @@ function Row({ item }: { item: QueueItem }) {
 		onClick: () => void,
 	) =>
 		busy === action ? (
-			<span className="q-progress" role="status">
+			<span className={PROGRESS} role="status">
 				<LoaderCircleIcon
 					className="ds-spin-anim size-3.5"
 					aria-hidden="true"
@@ -205,7 +213,7 @@ function Row({ item }: { item: QueueItem }) {
 						: "Saving"}
 			</span>
 		) : (
-			<span className="q-tip" title={enabled ? undefined : why}>
+			<span className="inline-flex" title={enabled ? undefined : why}>
 				<button
 					type="button"
 					className={`q-btn${action === "withdraw" ? " is-danger" : ""}`}
@@ -220,8 +228,8 @@ function Row({ item }: { item: QueueItem }) {
 
 	return (
 		<li className="q-row" data-state={item.state}>
-			<div className="q-meta">
-				<span className="q-from">{item.from.name}</span>
+			<div className="flex flex-wrap items-center gap-1.5 col-start-1">
+				<span className="font-medium text-foreground">{item.from.name}</span>
 				<span className={`q-chip is-${item.state}`} title={item.detail ?? ""}>
 					{STATE_LABEL[item.state]}
 					{item.state === "retrying" && item.attempt > 1
@@ -234,7 +242,7 @@ function Row({ item }: { item: QueueItem }) {
 					</span>
 				)}
 				<span
-					className="q-age"
+					className="text-muted-foreground text-[length:var(--ds-text-caption,12px)]"
 					// fullDate's format, inline: importing it from here would add
 					// an export to the phone's first-load chunk (at its budget).
 					title={new Date(item.createdAt).toLocaleString(undefined, {
@@ -256,7 +264,7 @@ function Row({ item }: { item: QueueItem }) {
 				<div className="q-edit">
 					<textarea
 						ref={area}
-						className="q-area"
+						className="w-full px-2 py-1.5 border border-[var(--ds-control-border,var(--ds-border))] rounded-[var(--ds-radius-sm,6px)] bg-card text-foreground font-inherit resize-y focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-1"
 						aria-label="Edit message"
 						value={draft}
 						rows={3}
@@ -271,7 +279,7 @@ function Row({ item }: { item: QueueItem }) {
 					/>
 					<div className="q-actions">
 						{busy === "edit" ? (
-							<span className="q-progress" role="status">
+							<span className={PROGRESS} role="status">
 								<LoaderCircleIcon
 									className="ds-spin-anim size-3.5"
 									aria-hidden="true"

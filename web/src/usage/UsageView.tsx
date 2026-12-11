@@ -34,6 +34,10 @@ import {
 import { seriesColor, UsageChart } from "./UsageChart.tsx";
 import "./usage.css";
 
+const USAGE_BODY =
+	"flex flex-col gap-6 px-4 pt-5 pb-8 overflow-y-auto min-h-0 transition-opacity duration-[var(--ds-dur)] ease-out";
+const USAGE_DIM = " opacity-40 delay-150";
+
 function Segmented<T extends string>({
 	label,
 	value,
@@ -291,7 +295,7 @@ function Body({
 	} = useUsageMetrics(report, metric, filters);
 	if (rows.length === 0)
 		return (
-			<div className={`usage-body${dim ? " usage-dim" : ""}`}>
+			<div className={`${USAGE_BODY}${dim ? USAGE_DIM : ""}`}>
 				<MachineErrors errors={errors} />
 				<Limits report={report} />
 				<p className="my-10 text-center text-[var(--ds-text-3)]" role="status">
@@ -302,7 +306,7 @@ function Body({
 			</div>
 		);
 	return (
-		<div className={`usage-body${dim ? " usage-dim" : ""}`}>
+		<div className={`${USAGE_BODY}${dim ? USAGE_DIM : ""}`}>
 			<MachineErrors errors={errors} />
 			<Limits report={report} />
 			<section className="usage-top">
@@ -383,7 +387,9 @@ function Body({
 							<li
 								key={item.key}
 								className={
-									breakdown === "day" ? "usage-row usage-row-static" : undefined
+									breakdown === "day"
+										? "usage-row cursor-default hover:bg-transparent"
+										: undefined
 								}
 							>
 								{breakdown === "model" ? (
@@ -573,7 +579,7 @@ export function TypeShares({
 /** Shaped like the page, so nothing jumps when the report lands. */
 export function UsageSkeleton() {
 	return (
-		<div className="usage-body" aria-busy="true">
+		<div className={USAGE_BODY} aria-busy="true">
 			<span className="ds-sr">Loading usage</span>
 			<section className="usage-top">
 				<div className="usage-summary">

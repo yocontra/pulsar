@@ -131,7 +131,7 @@ function CopyButton({ text }: { text: string }) {
 	return (
 		<button
 			type="button"
-			className="diag-copy ds-btn-reset ds-focus-ring inline-flex flex-none items-center gap-1 min-h-[28px] px-2 rounded-md text-xs font-semibold text-[var(--ds-accent-text,var(--ds-text-2))] hover:bg-[var(--ds-surface-2)]"
+			className="diag-copy ds-btn-reset ds-focus-ring inline-flex flex-none items-center gap-1 min-h-[28px] px-2 rounded-md text-xs font-semibold text-[var(--ds-accent-text,var(--ds-text-2))] hover:bg-[var(--ds-surface-2)] [&_svg]:size-3.5"
 			aria-label={`Copy ${text}`}
 			onClick={() => void copy()}
 		>
@@ -247,6 +247,9 @@ export function machineLine(m: MachineRow, now: number): string {
  * When this machine was last checked, or the progress while machines are
  * checked. Text only: the page checks again on its own (model.ts).
  */
+const PROGRESS =
+	"inline-flex items-center gap-1.5 text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] whitespace-nowrap [&_svg]:size-[15px]";
+
 export function CheckStatus({ d }: { d: Diagnostics }) {
 	const now = useNow();
 	const checkedAt = d.machines.find((m) => m.self)?.report?.checkedAt;
@@ -254,7 +257,7 @@ export function CheckStatus({ d }: { d: Diagnostics }) {
 		const left = d.machines.filter((m) => m.checking).length;
 		const elapsed = Math.max(0, Math.round((now - d.startedAt) / 1000));
 		return (
-			<span className="diag-progress ds-num" role="status">
+			<span className={`${PROGRESS} ds-num`} role="status">
 				<LoaderCircleIcon className="ds-spin-anim" aria-hidden="true" />
 				{left
 					? `Checking ${left} machine${left === 1 ? "" : "s"}…`
@@ -265,7 +268,7 @@ export function CheckStatus({ d }: { d: Diagnostics }) {
 	}
 	if (!checkedAt) return null;
 	return (
-		<span className="diag-progress ds-num" data-testid="diag-checked">
+		<span className={`${PROGRESS} ds-num`} data-testid="diag-checked">
 			Checked {ago(checkedAt, now)}
 		</span>
 	);
@@ -287,7 +290,7 @@ export function DiagnosticsListStatus({
 	list: Diagnostics["list"];
 	inset?: boolean;
 }) {
-	const pad = inset ? " diag-inset" : "";
+	const pad = inset ? " mx-4 mt-4" : "";
 	return (
 		<>
 			{list.isError && !list.data && (
@@ -315,7 +318,7 @@ export function DiagnosticsSkew({
 	if (!skew) return null;
 	return (
 		<div
-			className={`diag-skew ds-warn flex items-start gap-2 [overflow-wrap:anywhere]${inset ? " diag-inset" : ""}`}
+			className={`diag-skew ds-warn flex items-start gap-2 [overflow-wrap:anywhere] [&_svg]:flex-none [&_svg]:size-4 [&_svg]:mt-0.5${inset ? " mx-4 mt-4" : ""}`}
 			role="note"
 			aria-label="Version skew"
 		>

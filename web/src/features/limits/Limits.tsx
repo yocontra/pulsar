@@ -56,9 +56,11 @@ export default function Limits({ report }: { report: UsageReport }) {
 							<AgentAvatar harness={l.harness} size="xs" />
 							<span className="limits-name">
 								{harnessName(l.harness)} · {l.label}
-								{plan && <span className="limits-machine"> ({plan})</span>}
+								{plan && (
+									<span className="text-muted-foreground"> ({plan})</span>
+								)}
 								{machines.size > 1 && (
-									<span className="limits-machine">
+									<span className="text-muted-foreground">
 										{" "}
 										on {names.get(l.machine) ?? "another machine"}
 									</span>
@@ -75,12 +77,16 @@ export default function Limits({ report }: { report: UsageReport }) {
 								<span style={{ width: `${pct}%` }} />
 							</span>
 							<span className="limits-used">{usedText(l)}</span>
-							{reset && <span className="limits-reset">{reset}</span>}
+							{reset && (
+								<span className="[grid-area:reset] text-muted-foreground text-[length:var(--ds-text-caption)]">
+									{reset}
+								</span>
+							)}
 						</li>
 					);
 				})}
 			</ul>
-			<p className="limits-note">
+			<p className="limits-note mt-2 mb-0 text-muted-foreground text-[length:var(--ds-text-caption)]">
 				Codex, Claude Code, Google Antigravity and OpenCode Go report how much
 				of each limit is used (Claude Code as of the last time you opened
 				/usage). pi and omp show here only when a limit is reached.

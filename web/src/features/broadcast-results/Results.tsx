@@ -37,7 +37,8 @@ export function Audience({ id }: { id: string }) {
 	const saveSelection = (next: string[]) => {
 		setSelected(next);
 		try {
-			if (next.length) sessionStorage.setItem(selectionKey, JSON.stringify(next));
+			if (next.length)
+				sessionStorage.setItem(selectionKey, JSON.stringify(next));
 			else sessionStorage.removeItem(selectionKey);
 		} catch {}
 	};
@@ -49,7 +50,11 @@ export function Audience({ id }: { id: string }) {
 						? "This broadcast is unavailable."
 						: "Couldn’t load broadcast results."}
 				</p>
-				<button type="button" className="d-btn" onClick={() => void live.refetch()}>
+				<button
+					type="button"
+					className="d-btn"
+					onClick={() => void live.refetch()}
+				>
 					Retry loading receipts
 				</button>
 			</div>
@@ -115,7 +120,11 @@ export function Audience({ id }: { id: string }) {
 			)}
 			{selected.length > 0 && (
 				<footer className="sticky bottom-0 flex flex-wrap gap-2 py-[0.65rem] border-t border-[var(--ds-border-subtle)] bg-background [&_.d-btn]:min-h-[44px]">
-					<button type="button" className="d-btn" onClick={() => saveSelection([])}>
+					<button
+						type="button"
+						className="d-btn"
+						onClick={() => saveSelection([])}
+					>
 						Clear selection
 					</button>
 					<button

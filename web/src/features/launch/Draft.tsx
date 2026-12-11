@@ -583,12 +583,12 @@ function DraftImpl({
 						? null
 						: refsLoading
 							? "Preparing worktree"
-							: refsError ??
+							: (refsError ??
 								(refs && !refs.root
 									? "That folder isn't a git repo. Use Current checkout."
 									: !base
 										? "Choose a base branch before creating a worktree."
-										: null));
+										: null)));
 	const settingsOptions = opts?.harnesses.find(
 		(entry) => entry.id === harness,
 	)?.settings;
@@ -1096,7 +1096,7 @@ function DraftImpl({
 						/>
 					</PromptInputBody>
 					{handoff && (
-						<div className="handoff-links">
+						<div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 m-0 px-5 pt-1.5 text-xs text-muted-foreground">
 							<a href={hrefFor(conversation(handoff.source, handoff.event))}>
 								Open source conversation
 							</a>

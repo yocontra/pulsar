@@ -144,8 +144,8 @@ export default function InteractionCard({
 	);
 
 	const who = (
-		<div className="ix-who">
-			<p className="ix-who-name">
+		<div className="flex flex-col gap-0.5 mb-2 text-[var(--fg-2)] [overflow-wrap:anywhere]">
+			<p className="m-0">
 				<strong>{a.name}</strong> on {a.machine}
 			</p>
 			<WhereLine project={a.project} cwd={ap.cwd} branch={ap.branch} />

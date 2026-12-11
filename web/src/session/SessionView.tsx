@@ -8,8 +8,6 @@ import {
 	handoffLinks,
 	openHandoff,
 } from "../features/handoff/model.ts";
-import { proveHuman, proven } from "../prove/state.ts";
-import "../features/handoff/handoff.css";
 import { Slot } from "../lib/registry.tsx";
 import { hrefFor, navigate, route } from "../lib/router.ts";
 import { observer } from "../lib/signals.ts";
@@ -21,6 +19,7 @@ import {
 	rememberAgent,
 	terminalItem,
 } from "../lib/store.ts";
+import { proveHuman, proven } from "../prove/state.ts";
 import { CodexPlan, useCodexPlan } from "./CodexPlan.tsx";
 import { CommandDraft } from "./CommandDraft.ts";
 import { ConversationView, TranscriptSkeleton } from "./ConversationView.tsx";
@@ -144,10 +143,10 @@ function SessionViewImpl({
 						</p>
 					)}
 					{showHandoff && (
-						<div className="handoff-links">
+						<div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 m-0 px-5 pt-1.5 text-xs text-muted-foreground">
 							<button
 								type="button"
-								className="d-btn ghost sm"
+								className="d-btn ghost sm h-6 px-2 text-xs border border-border rounded-full bg-card text-(--ds-text-2) hover:text-foreground hover:border-input hover:bg-accent"
 								onClick={() => openHandoff(id)}
 							>
 								Hand off

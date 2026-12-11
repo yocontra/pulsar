@@ -38,14 +38,19 @@ const LETTER_CLS: Record<ChangedFile["status"], string> = {
 	copied: "text-(--ds-busy-text)",
 	typechange: "text-(--ds-busy-text)",
 };
-const FOOT_CLS = "flex gap-2 justify-end flex-wrap [&>*]:flex-auto [&>*]:whitespace-nowrap";
-const FILE_ROW_CLS = "g-file-row flex items-center gap-2 min-h-[26px] px-1.5 rounded-md hover:bg-accent";
+const FOOT_CLS =
+	"flex gap-2 justify-end flex-wrap [&>*]:flex-auto [&>*]:whitespace-nowrap";
+const FILE_ROW_CLS =
+	"g-file-row flex items-center gap-2 min-h-[26px] px-1.5 rounded-md hover:bg-accent";
 
 function FileCells({ f, on }: { f: ChangedFile; on: boolean }) {
 	const slash = f.path.lastIndexOf("/");
 	return (
 		<>
-			<span className={`w-3.5 flex-none font-mono text-[11px] font-bold text-center ${LETTER_CLS[f.status]}`} title={f.status}>
+			<span
+				className={`w-3.5 flex-none font-mono text-[11px] font-bold text-center ${LETTER_CLS[f.status]}`}
+				title={f.status}
+			>
 				{LETTER[f.status]}
 			</span>
 			<span
@@ -323,7 +328,9 @@ export function CommitForm({
 				className="g-files h-[176px] m-0 p-1 overflow-y-auto list-none border border-border rounded-[10px] bg-muted"
 				aria-label="Files"
 			>
-				{!changes && <li className="p-1.5 text-muted-foreground">Loading files…</li>}
+				{!changes && (
+					<li className="p-1.5 text-muted-foreground">Loading files…</li>
+				)}
 				{files.map((f) => {
 					const on = !excluded.has(f.path);
 					return (

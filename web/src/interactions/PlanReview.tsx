@@ -27,18 +27,24 @@ export function PlanReview({
 	const [feedback, setFeedback] = useState("");
 	const chosen = prompt.choices.find((c) => c.id === feedbackFor);
 	return (
-		<div className={`ix-plan${mobile ? " mobile" : ""}`}>
+		<div className="flex flex-col gap-2 min-w-0">
 			{prompt.planFile && (
-				<p className="ix-plan-file mono small muted">{prompt.planFile}</p>
+				<p className="m-0 [overflow-wrap:anywhere] mono small muted">
+					{prompt.planFile}
+				</p>
 			)}
 			<section className="ix-plan-body" aria-label="Plan">
-				<Suspense fallback={<pre className="ix-plan-raw">{prompt.plan}</pre>}>
+				<Suspense
+					fallback={
+						<pre className="whitespace-pre-wrap m-0">{prompt.plan}</pre>
+					}
+				>
 					<Markdown>{prompt.plan}</Markdown>
 				</Suspense>
 			</section>
 			{chosen ? (
 				<form
-					className="ix-feedback"
+					className="ix-feedback flex flex-col gap-2 min-w-0"
 					onSubmit={(e) => {
 						e.preventDefault();
 						submit({
