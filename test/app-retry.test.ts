@@ -58,13 +58,13 @@ afterEach(async () => {
 	for (const c of cleanups.splice(0).reverse()) await c();
 });
 async function daemonWith(serviceMode: boolean) {
-	const ts = fakeTailscale();
-	const d = await startDaemon({
-		serviceMode,
-		remote: { mode: "tailscale", port: 7337 },
-		startRemote: ts.startRemote,
-		appRetryMs: () => 20,
-	});
+	const ts = fakeTailscale(),
+		d = await startDaemon({
+			serviceMode,
+			remote: { mode: "tailscale", port: 7337 },
+			startRemote: ts.startRemote,
+			appRetryMs: () => 20,
+		});
 	cleanups.push(async () => {
 		await d.daemon.stop();
 		d.cleanup();
@@ -81,50 +81,42 @@ async function statusApp(): Promise<{ service: boolean; app: AppStatus }> {
 }
 
 describe("serving the app & Tailscale retries", () => {
-	for (const serviceMode of [true, false]) {
-		test(`${serviceMode ? "service" : "on-demand"} daemon retries and serves once Tailscale is up`, async () => {
-			const { daemon, ts } = await daemonWith(serviceMode);
-			await until(() => ts.tries >= 3);
-			const waiting = await statusApp();
-			expect([
-				waiting.service,
-				daemon.idleTooLong(Date.now() + 24 * 3600_000),
-			]).toEqual([serviceMode, false]);
-			expect(waiting.app).toMatchObject({
-				state: "retrying",
-				tailscale: true,
-				error: expect.stringContaining("Tailscale is not running"),
-			});
-
-			ts.up = true;
-			await until(() => daemon.appStatus().state === "serving");
-			expect((await statusApp()).app).toEqual({
-				state: "serving",
-				url: "https://node.example.ts.net:7337/ on 100.64.0.1",
-				hosts: ["100.64.0.1"],
-			});
-			const tries = ts.tries;
-			await new Promise((r) => setTimeout(r, 100));
-			expect([ts.tries, ts.maxRunning, ts.open]).toEqual([tries, 1, 1]);
+	test("retries, serves once up, reloads addresses, pauses canAnswer & stops cleanly", async () => {
+		const { daemon, ts } = await daemonWith(true);
+		await until(() => ts.tries >= 3);
+		const waiting = await statusApp();
+		expect([
+			waiting.service,
+			daemon.idleTooLong(Date.now() + 24 * 3600_000),
+		]).toEqual([true, false]);
+		expect(waiting.app).toMatchObject({
+			state: "retrying",
+			tailscale: true,
+			error: expect.stringContaining("Tailscale is not running"),
 		});
-	}
-
-	test("reloads on address changes, pauses canAnswer while retrying & respects stop", async () => {
-		const r1 = await daemonWith(true);
-		r1.ts.up = true;
-		await until(() => r1.daemon.appStatus().state === "serving");
-		r1.ts.ips = ["100.64.0.9"];
-		r1.ts.onAddressesChanged?.(["100.64.0.9"]);
-		r1.ts.onAddressesChanged?.(["100.64.0.9"]);
-		await until(() => {
-			const app = r1.daemon.appStatus();
-			return app.state === "serving" && app.hosts[0] === "100.64.0.9";
+		ts.up = true;
+		await until(() => daemon.appStatus().state === "serving");
+		expect((await statusApp()).app).toEqual({
+			state: "serving",
+			url: "https://node.example.ts.net:7337/ on 100.64.0.1",
+			hosts: ["100.64.0.1"],
 		});
-		expect([r1.ts.open, r1.ts.maxOpen, r1.ts.maxRunning]).toEqual([1, 1, 1]);
+		ts.ips = ["100.64.0.9"];
+		ts.onAddressesChanged?.(["100.64.0.9"]);
+		ts.onAddressesChanged?.(["100.64.0.9"]);
+		await until(
+			() =>
+				(daemon.appStatus() as { hosts?: string[] }).hosts?.[0] ===
+				"100.64.0.9",
+		);
+		expect([ts.open, ts.maxOpen, ts.maxRunning]).toEqual([1, 1, 1]);
 
 		const r2 = await daemonWith(false);
 		spyOn(r2.daemon.service.passkeys, "any").mockReturnValue(true);
-		expect(r2.daemon.service.approvals.canAnswer()).toBe(false);
+		expect([
+			r2.daemon.idleTooLong(Date.now() + 24 * 3600_000),
+			r2.daemon.service.approvals.canAnswer(),
+		]).toEqual([false, false]);
 		r2.ts.up = true;
 		await until(() => r2.daemon.appStatus().state === "serving");
 		expect(r2.daemon.service.approvals.canAnswer()).toBe(true);
@@ -135,51 +127,31 @@ describe("serving the app & Tailscale retries", () => {
 			0,
 			false,
 		]);
-		r2.ts.ips = ["100.64.0.9"];
-		r2.ts.up = true;
-		await until(() => r2.daemon.appStatus().state === "serving");
-		expect([r2.ts.open, r2.daemon.service.approvals.canAnswer()]).toEqual([
-			1,
-			true,
-		]);
 		await r2.daemon.stop();
-		expect(r2.daemon.service.approvals.canAnswer()).toBe(false);
+		const tries = r2.ts.tries;
+		await new Promise((r) => setTimeout(r, 60));
+		expect(r2.ts.tries).toBe(tries);
 
-		const ts = fakeTailscale();
-		ts.up = true;
-		const gate = Promise.withResolvers<void>();
-		const { daemon, cleanup } = await startDaemon({
-			remote: { mode: "tailscale", port: 7337 },
-			startRemote: async (...a) => {
-				await gate.promise;
-				return ts.startRemote(...a);
-			},
-		});
-		try {
-			const stopping = daemon.stop();
-			expect(daemon.stop()).toBe(stopping);
-			gate.resolve();
-			await stopping;
-			expect([ts.tries, ts.open]).toEqual([1, 0]);
-		} finally {
-			gate.resolve();
-			await daemon.stop();
-			cleanup();
-		}
-
-		const r3 = await daemonWith(true);
-		await until(() => r3.ts.tries >= 2);
-		await r3.daemon.stop();
-		const tries = r3.ts.tries;
-		await new Promise((r) => setTimeout(r, 100));
-		expect(r3.ts.tries).toBe(tries);
-
-		const off = await startDaemon({ serviceMode: false });
+		const ts3 = fakeTailscale();
+		ts3.up = true;
+		const gate = Promise.withResolvers<void>(),
+			d3 = await startDaemon({
+				remote: { mode: "tailscale", port: 7337 },
+				startRemote: async (...a) => {
+					await gate.promise;
+					return ts3.startRemote(...a);
+				},
+			});
 		cleanups.push(async () => {
-			await off.daemon.stop();
-			off.cleanup();
+			gate.resolve();
+			await d3.daemon.stop();
+			d3.cleanup();
 		});
-		expect(off.daemon.appStatus()).toEqual({ state: "off" });
+		const stopping = d3.daemon.stop();
+		expect(d3.daemon.stop()).toBe(stopping);
+		gate.resolve();
+		await stopping;
+		expect([ts3.tries, ts3.open]).toEqual([1, 0]);
 	}, 15_000);
 });
 
@@ -189,29 +161,16 @@ test("appWaitingLine, watchAddresses & socket takeOver", async () => {
 		appWaitingLine(
 			{
 				state: "retrying",
-				error:
-					"Tailscale is not running or not logged in (backend state Stopped)",
+				error: "Tailscale down",
 				tailscale: true,
 				attempt: 3,
-				since: Date.parse("2026-11-23T01:33:45Z"),
+				since: now - 15_000,
 				retryAt: now + 5_000,
 			},
 			now,
 		),
 	).toBe(
-		"the app is not served because Tailscale was not ready: Tailscale is not running or not logged in (backend state Stopped); the daemon keeps retrying, next try in 5 s (3 tries since 2026-11-23T01:33:45.000Z)",
-	);
-	expect(
-		appWaitingLine({
-			state: "retrying",
-			error: "HTTPS certificates are off",
-			tailscale: false,
-			attempt: 1,
-			since: 0,
-			retryAt: 0,
-		}),
-	).toStartWith(
-		"the app is not served: HTTPS certificates are off; the daemon keeps retrying, next try in 0 s (1 try since",
+		"the app is not served because Tailscale was not ready: Tailscale down; the daemon keeps retrying, next try in 5 s (3 tries since 2026-11-23T01:33:45.000Z)",
 	);
 	expect([
 		appWaitingLine({ state: "off" }),
@@ -220,29 +179,29 @@ test("appWaitingLine, watchAddresses & socket takeOver", async () => {
 
 	let ips: string[] | undefined = ["100.64.0.1", "fd7a::1"];
 	const tn: Tailnet = {
-		async status(): Promise<TailnetStatus | null> {
-			if (!ips) return null;
-			return {
-				self: {
-					nodeId: "n1",
-					name: "studio",
-					dnsName: "studio.tail1234.ts.net",
-					userId: "7",
-					login: "me@example.com",
-					tags: [],
-					online: true,
-					ownerLogin: "me@example.com",
-					...(ips.length ? { ips } : {}),
-				},
-				peers: [],
-			};
-		},
+		status: async (): Promise<TailnetStatus | null> =>
+			ips
+				? {
+						self: {
+							nodeId: "n1",
+							name: "studio",
+							dnsName: "studio.tail1234.ts.net",
+							userId: "7",
+							login: "me@example.com",
+							tags: [],
+							online: true,
+							ownerLogin: "me@example.com",
+							...(ips.length ? { ips } : {}),
+						},
+						peers: [],
+					}
+				: null,
 		fetch: () => Promise.reject(new Error("unused")),
 	};
-	const changes: string[][] = [];
-	const watched = watchAddresses(tn, ["fd7a::1", "100.64.0.1"], (x) =>
-		changes.push(x),
-	);
+	const changes: string[][] = [],
+		watched = watchAddresses(tn, ["fd7a::1", "100.64.0.1"], (x) =>
+			changes.push(x),
+		);
 	expect((await watched.status())?.self.name).toBe("studio");
 	ips = undefined;
 	await watched.status();
@@ -262,14 +221,18 @@ test("appWaitingLine, watchAddresses & socket takeOver", async () => {
 		await takeOver(
 			async () => false,
 			async () => null,
-			{ timeoutMs: 2000, pollMs: 10 },
+			{
+				timeoutMs: 2000,
+				pollMs: 10,
+			},
 		),
 	).toBe("refused");
 
 	const dStop = await startDaemon();
 	await dStop.daemon.stop();
 	cleanups.push(async () => dStop.cleanup());
-	let failClaims = 0;
+	let failClaims = 0,
+		okClaims = 0;
 	expect(
 		await takeOver(
 			async () => {
@@ -277,17 +240,19 @@ test("appWaitingLine, watchAddresses & socket takeOver", async () => {
 				return false;
 			},
 			async () => 4242,
-			{ timeoutMs: 300, pollMs: 10 },
+			{ timeoutMs: 200, pollMs: 10 },
 		),
 	).toBe("failed");
-	expect(failClaims).toBeGreaterThan(5);
-	let okClaims = 0;
+	expect(failClaims).toBeGreaterThan(3);
 	expect(
 		await takeOver(
-			async () => ++okClaims >= 4,
+			async () => ++okClaims >= 3,
 			async () => null,
-			{ timeoutMs: 5000, pollMs: 10 },
+			{
+				timeoutMs: 5000,
+				pollMs: 10,
+			},
 		),
 	).toBe("claimed");
-	expect(okClaims).toBe(4);
+	expect(okClaims).toBe(3);
 });

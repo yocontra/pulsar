@@ -51,7 +51,7 @@ afterEach(() => {
 const fresh = () => Date.now() + 1000;
 
 describe("Codex status from rollout turn events & registry", () => {
-	test("started/completed/aborted/empty/quoted, stale app-server checks, 1MB split & truncation", async () => {
+	test("started/completed/aborted/empty/quoted, stale checks, 1MB split & truncation", async () => {
 		const f1 = rollout(
 			ev(T0 - 60_000, "task_started") +
 				filler(T0 - 50_000) +
@@ -68,8 +68,7 @@ describe("Codex status from rollout turn events & registry", () => {
 			status: "idle",
 			since: T0 + 5000,
 		});
-
-		expect(
+		expect([
 			await codexRolloutStatus(
 				rollout(
 					ev(T0, "task_started") +
@@ -78,11 +77,7 @@ describe("Codex status from rollout turn events & registry", () => {
 				null,
 				fresh(),
 			),
-		).toEqual({ status: "idle", since: T0 + 2 });
-		expect(
 			await codexRolloutStatus(rollout(filler(T0)), null, fresh()),
-		).toBeNull();
-		expect(
 			(
 				await codexRolloutStatus(
 					rollout(
@@ -93,10 +88,10 @@ describe("Codex status from rollout turn events & registry", () => {
 					fresh(),
 				)
 			)?.status,
-		).toBe("idle");
+		]).toEqual([{ status: "idle", since: T0 + 2 }, null, "idle"]);
 
-		const staleFile = rollout(ev(T0, "task_started") + filler(T0 + 1000));
-		const mtime = Date.now();
+		const staleFile = rollout(ev(T0, "task_started") + filler(T0 + 1000)),
+			mtime = Date.now();
 		expect(
 			(await codexRolloutStatus(staleFile, null, mtime + QUIET_MS + 1000))
 				?.status,
@@ -122,8 +117,8 @@ describe("Codex status from rollout turn events & registry", () => {
 		await codexRolloutStatus(staleFile, runs, t + 1000);
 		expect(asked).toBe(1);
 		await codexRolloutStatus(staleFile, runs, t + CONFIRM_MS);
-		expect(asked).toBe(2);
-		expect(
+		expect([
+			asked,
 			(
 				await codexRolloutStatus(
 					staleFile,
@@ -131,15 +126,18 @@ describe("Codex status from rollout turn events & registry", () => {
 					t + 2 * CONFIRM_MS,
 				)
 			)?.status,
-		).toBe("idle");
+		]).toEqual([2, "idle"]);
 
-		const start = ev(T0, "task_started");
-		const pattern = '"type":"event_msg","payload":{"type":"task_started"';
-		const mid = start.indexOf(pattern) + Math.floor(pattern.length / 2);
-		const after = 1024 * 1024 - (start.length - mid);
+		const start = ev(T0, "task_started"),
+			pattern = '"type":"event_msg","payload":{"type":"task_started"',
+			mid = start.indexOf(pattern) + Math.floor(pattern.length / 2);
 		expect(
 			await codexRolloutStatus(
-				rollout(filler(T0 - 1) + start + "z".repeat(after)),
+				rollout(
+					filler(T0 - 1) +
+						start +
+						"z".repeat(1024 * 1024 - (start.length - mid)),
+				),
 				null,
 				fresh(),
 			),
@@ -156,11 +154,11 @@ describe("Codex status from rollout turn events & registry", () => {
 		);
 	});
 
-	test("50MB rollout reads incrementally without blocking event loop", async () => {
+	test("50MB rollout reads incrementally without blocking event loop & tracks registry", async () => {
 		const chunk = Array.from({ length: 2000 }, (_, i) => filler(T0 + i)).join(
-			"",
-		);
-		const file = rollout(ev(T0, "task_started"));
+				"",
+			),
+			file = rollout(ev(T0, "task_started"));
 		for (let n = 0; n < 50 * 1024 * 1024; n += chunk.length)
 			appendFileSync(file, chunk);
 		const block = await longestLoopBlock(async () => {
@@ -181,9 +179,7 @@ describe("Codex status from rollout turn events & registry", () => {
 			expect(codexStatusStats.bytes - read).toBeLessThan(end.length + 1024);
 		});
 		expect(block.cpuMs).toBeLessThan(25);
-	});
 
-	test("registered Codex agent tracks live status transitions in registry", async () => {
 		const rig = createServiceRig({ machine: "t" });
 		try {
 			setSystemTime(new Date(T0 - 4 * 3600_000));
@@ -198,9 +194,9 @@ describe("Codex status from rollout turn events & registry", () => {
 			});
 			expect(a.status).toBe("unknown");
 			setSystemTime();
-			const file = rollout(ev(T0, "task_started"));
+			const regFile = rollout(ev(T0, "task_started"));
 			const apply = async () => {
-				for (const r of await codexStatuses([a], async () => file, null))
+				for (const r of await codexStatuses([a], async () => regFile, null))
 					rig.service.registry.applyLiveStatus(r.agent, r.status, r.since);
 			};
 			await apply();
@@ -208,7 +204,7 @@ describe("Codex status from rollout turn events & registry", () => {
 				state: "busy",
 				stateSince: T0,
 			});
-			appendFileSync(file, ev(T0 + 60_000, "task_complete"));
+			appendFileSync(regFile, ev(T0 + 60_000, "task_complete"));
 			await apply();
 			expect(rig.service.app.views.row(a)).toMatchObject({
 				state: "idle",

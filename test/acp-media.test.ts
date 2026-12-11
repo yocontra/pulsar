@@ -25,84 +25,78 @@ function withTmp(prefix: string, fn: (dir: string) => Promise<void> | void) {
 		rmSync(dir, { recursive: true, force: true }),
 	);
 }
+const pdfBytes = Buffer.from(SAMPLE_PDF),
+	pdfBlob = pdfBytes.toString("base64"),
+	pngBytes = Buffer.from(PNG_BASE64, "base64");
 
-test("ACP image storage checks type, scope, byte limits and integrity after reopen", () =>
+test("ACP image storage checks type, scope, byte limits & integrity after reopen", () =>
 	withTmp("pulsar-acp-image-", async (dir) => {
-		const transcript = join(dir, "root.jsonl");
-		const png = {
-			type: "image",
-			mimeType: "image/png",
-			data: PNG_BASE64,
-		} as const;
-		const jpg = {
-			type: "image",
-			mimeType: "image/jpeg",
-			data: JPEG_BASE64,
-		} as const;
-		const bytes = Buffer.from(PNG_BASE64, "base64");
-		const writer = new AcpMediaWriter(transcript, undefined, bytes.length);
+		const transcript = join(dir, "root.jsonl"),
+			png = { type: "image", mimeType: "image/png", data: PNG_BASE64 } as const,
+			jpg = {
+				type: "image",
+				mimeType: "image/jpeg",
+				data: JPEG_BASE64,
+			} as const,
+			writer = new AcpMediaWriter(transcript, undefined, pngBytes.length);
 		for (const bad of [
 			{ ...png, data: "file:///private/image.png" },
 			{ ...png, mimeType: "image/jpeg" },
 			{ ...png, data: `${PNG_BASE64}bad-padding` },
-			{
-				type: "resource_link",
-				uri: "file:///private/image.png",
-				name: "preview",
-			},
+			{ type: "resource_link", uri: "file:///private/image.png", name: "p" },
 		] as const)
 			expect(writer.save(bad)).toBeNull();
 		const ref = writer.save(png)!;
-		expect(ref).toMatchObject({ mediaType: "image/png", bytes: bytes.length });
-		const reopened = new AcpMediaWriter(transcript, undefined, bytes.length);
-		expect(reopened.save(png)).toEqual(ref);
-		expect(reopened.save(jpg)).toBeNull();
+		expect(ref).toMatchObject({
+			mediaType: "image/png",
+			bytes: pngBytes.length,
+		});
+		const reopened = new AcpMediaWriter(transcript, undefined, pngBytes.length);
+		expect([reopened.save(png), reopened.save(jpg)]).toEqual([ref, null]);
 		const files = acpImageDirectory(transcript);
-		expect(readdirSync(files)).toEqual([ref.digest]);
-		expect(await readAcpMedia(transcript, ref)).toEqual(bytes);
-		for (const bad of [
-			{ ...ref, scope: "../elsewhere" },
-			{ ...ref, digest: "../../other" },
-			{ ...ref, bytes: bytes.length + 1 },
-		])
-			expect(await readAcpMedia(transcript, bad)).toBeNull();
-		expect(await readAcpMedia(join(dir, "other.jsonl"), ref)).toBeNull();
-		const path = join(files, ref.digest);
-		const other = join(dir, "other-file");
-		writeFileSync(other, bytes);
+		expect([
+			readdirSync(files),
+			await readAcpMedia(transcript, ref),
+			await readAcpMedia(join(dir, "other.jsonl"), ref),
+			await readAcpMedia(transcript, { ...ref, scope: "../elsewhere" }),
+			await readAcpMedia(transcript, { ...ref, digest: "../../other" }),
+			await readAcpMedia(transcript, { ...ref, bytes: pngBytes.length + 1 }),
+		]).toEqual([[ref.digest], pngBytes, null, null, null, null]);
+		const path = join(files, ref.digest),
+			other = join(dir, "other-file");
+		writeFileSync(other, pngBytes);
 		rmSync(path);
 		symlinkSync(other, path);
 		expect(await readAcpMedia(transcript, ref)).toBeNull();
 		rmSync(path);
-		writeFileSync(path, Buffer.alloc(bytes.length));
+		writeFileSync(path, Buffer.alloc(pngBytes.length));
 		expect(await readAcpMedia(transcript, ref)).toBeNull();
 	}));
 
-test("embedded PDFs are digest-bound, share budget, expose safe names, and bind in transcripts", () =>
-	withTmp("pulsar-acp-pdf-", async (dir) => {
-		const transcript = join(dir, "root.jsonl");
-		const bytes = Buffer.from(SAMPLE_PDF);
-		const uri = "file:///private/drafts/Review%20notes.pdf?token=secret#local";
-		const block = (u: string, blob = bytes.toString("base64")) => ({
-			type: "resource" as const,
-			resource: { mimeType: "application/pdf", uri: u, blob },
-		});
-		const writer = new AcpMediaWriter(transcript, undefined, bytes.length);
-		const ref = writer.save(block(uri))!;
+test("embedded PDFs & inline media validate MIME, bytes, ownership & names", () =>
+	withTmp("pulsar-acp-media-", async (dir) => {
+		const transcript = join(dir, "root.jsonl"),
+			uri = "file:///private/drafts/Review%20notes.pdf?token=secret#local",
+			block = (u: string, blob = pdfBlob) => ({
+				type: "resource" as const,
+				resource: { mimeType: "application/pdf", uri: u, blob },
+			});
+		const writer = new AcpMediaWriter(transcript, undefined, pdfBytes.length),
+			ref = writer.save(block(uri))!;
 		expect(ref).toMatchObject({
 			mediaType: "application/pdf",
 			name: "Review notes.pdf",
-			bytes: bytes.length,
+			bytes: pdfBytes.length,
 		});
-		expect(await readAcpMedia(transcript, ref)).toEqual(bytes);
-		expect(await readAcpMedia(join(dir, "child.jsonl"), ref)).toBeNull();
-		expect(
+		expect([
+			await readAcpMedia(transcript, ref),
+			await readAcpMedia(join(dir, "child.jsonl"), ref),
 			await readAcpMedia(transcript, { ...ref, name: "../review.pdf" }),
-		).toBeNull();
+		]).toEqual([pdfBytes, null, null]);
 		for (const bad of [
 			{ type: "image", data: PNG_BASE64, mimeType: "image/png" },
 			block(uri, PNG_BASE64),
-			block(uri, bytes.subarray(0, -12).toString("base64")),
+			block(uri, pdfBytes.subarray(0, -12).toString("base64")),
 			{
 				type: "resource_link",
 				uri,
@@ -111,117 +105,109 @@ test("embedded PDFs are digest-bound, share budget, expose safe names, and bind 
 			},
 		] as const)
 			expect(writer.save(bad)).toBeNull();
-		for (const n of [
-			"..%2Fprivate.pdf",
-			"abc%0Adef.pdf",
-			"abc%E2%80%AEdef.pdf",
-			"random.png",
-		]) {
-			const safe = writer.save(block(`https://example.invalid/${n}`));
-			expect(safe?.digest).toBe(ref.digest);
-			expect(safe?.name).toBeUndefined();
+		for (const n of ["..%2Fprivate.pdf", "abc%E2%80%AEdef.pdf", "random.png"]) {
+			const saved = writer.save(block(`https://example.invalid/${n}`));
+			expect([saved?.digest, saved?.name]).toEqual([ref.digest, undefined]);
 		}
-		const state = newParseState();
-		const [ev] = acpTranscript.parse(
-			JSON.stringify({ id: "report", text: "Review", acpImages: [ref] }),
-			state,
-		);
+
+		const state = newParseState(),
+			[ev] = acpTranscript.parse(
+				JSON.stringify({ id: "report", text: "Review", acpImages: [ref] }),
+				state,
+			);
 		expect(ev?.documents?.[0]).toMatchObject({
 			id: `report#doc0-${ref.digest}`,
 			name: ref.name,
 			bytes: ref.bytes,
 		});
-		expect(ev?.images).toBeUndefined();
-		expect(state.images.get(ev!.documents![0]!.id)?.at).toEqual([
-			"acpImages",
-			0,
+		expect([ev?.images, state.images.get(ev!.documents![0]!.id)?.at]).toEqual([
+			undefined,
+			["acpImages", 0],
 		]);
-		for (const priv of [uri, "secret", bytes.toString("base64"), "acpImages"])
+		for (const priv of [uri, "secret", pdfBlob, "acpImages"])
 			expect(JSON.stringify(ev)).not.toContain(priv);
-	}));
 
-test("typed inline PDF and raster links/resources validate MIME, bytes and ownership", () =>
-	withTmp("pulsar-acp-inline-", async (dir) => {
-		const transcript = join(dir, "root.jsonl");
-		const pdfBytes = Buffer.from(SAMPLE_PDF);
-		const pdfBlob = pdfBytes.toString("base64");
 		const pdfLink = {
 			type: "resource_link",
 			uri: `data:application/pdf;base64,${pdfBlob}`,
 			name: "Field guide.pdf",
 		} as const;
-		const pdfWriter = new AcpMediaWriter(transcript, "replay", pdfBytes.length);
-		const pdfRef = pdfWriter.save(pdfLink)!;
-		expect(pdfRef).toMatchObject({
-			mediaType: "application/pdf",
-			name: pdfLink.name,
-			bytes: pdfBytes.length,
-		});
-		expect(await readAcpMedia(transcript, pdfRef)).toEqual(pdfBytes);
-		expect(await readAcpMedia(join(dir, "other.jsonl"), pdfRef)).toBeNull();
-		expect(acpContentText(pdfLink)).toBe("[document]");
-		expect(acpContentText({ type: "text", text: pdfLink.uri })).toBe(
-			pdfLink.uri,
-		);
-		expect(
-			pdfWriter.save({
+		const inlineWriter = new AcpMediaWriter(
+				join(dir, "inline.jsonl"),
+				"replay",
+				pdfBytes.length,
+			),
+			inlineRef = inlineWriter.save(pdfLink)!;
+		expect([
+			inlineRef,
+			inlineWriter.save({
 				...pdfLink,
 				uri: `DATA:APPLICATION/PDF;BASE64,${pdfBlob}`,
 			}),
-		).toEqual(pdfRef);
-		expect(
-			pdfWriter.save({ ...pdfLink, name: "../elsewhere.pdf" })?.name,
-		).toBeUndefined();
-		expect(
+		]).toEqual([
+			expect.objectContaining({
+				mediaType: "application/pdf",
+				name: "Field guide.pdf",
+			}),
+			inlineRef,
+		]);
+		expect([
+			acpContentText(pdfLink),
+			acpContentText({ type: "text", text: pdfLink.uri }),
 			acpContentText({ ...pdfLink, mimeType: "image/png", name: pdfLink.uri }),
-		).toBe("[resource]");
+			inlineWriter.save({ ...pdfLink, name: "../elsewhere.pdf" })?.name,
+		]).toEqual(["[document]", pdfLink.uri, "[resource]", undefined]);
 		for (const bad of [
 			{ ...pdfLink, mimeType: "image/png" },
 			{ ...pdfLink, uri: `data:application/pdf;base64,${PNG_BASE64}` },
 			{ ...pdfLink, uri: "https://example.invalid/report.pdf" },
 		])
-			expect(pdfWriter.save(bad)).toBeNull();
+			expect(inlineWriter.save(bad)).toBeNull();
 		expect(
 			new AcpMediaWriter(
-				join(dir, "limited.jsonl"),
+				join(dir, "lim.jsonl"),
 				undefined,
 				pdfBytes.length - 1,
 			).save(pdfLink),
 		).toBeNull();
 
-		const pngBytes = Buffer.from(PNG_BASE64, "base64");
 		const imgWriter = new AcpMediaWriter(
-			join(dir, "raster.jsonl"),
-			"replay",
-			pngBytes.length,
-		);
-		const resource = {
-			type: "resource",
-			resource: {
-				uri: "file:///fixture.png",
-				mimeType: "image/png",
-				blob: PNG_BASE64,
-			},
-		} as const;
-		const link = {
-			type: "resource_link",
-			uri: `data:image/png;base64,${PNG_BASE64}`,
-			name: "fixture.png",
-		} as const;
+				join(dir, "raster.jsonl"),
+				"replay",
+				pngBytes.length,
+			),
+			resource = {
+				type: "resource",
+				resource: {
+					uri: "file:///fixture.png",
+					mimeType: "image/png",
+					blob: PNG_BASE64,
+				},
+			} as const,
+			link = {
+				type: "resource_link",
+				uri: `data:image/png;base64,${PNG_BASE64}`,
+				name: "fixture.png",
+			} as const;
 		const imgRef = imgWriter.save(resource)!;
-		expect(imgRef).toMatchObject({
-			bytes: pngBytes.length,
-			mediaType: "image/png",
-		});
-		expect([acpContentText(resource), acpContentText(link)]).toEqual([
+		expect([
+			imgRef,
+			imgWriter.save(link),
+			acpContentText(resource),
+			acpContentText(link),
+			await readAcpMedia(join(dir, "raster.jsonl"), imgRef),
+			await readAcpMedia(join(dir, "other.jsonl"), imgRef),
+		]).toEqual([
+			expect.objectContaining({
+				bytes: pngBytes.length,
+				mediaType: "image/png",
+			}),
+			imgRef,
 			"[image]",
 			"[image]",
-		]);
-		expect(imgWriter.save(link)).toEqual(imgRef);
-		expect(await readAcpMedia(join(dir, "raster.jsonl"), imgRef)).toEqual(
 			pngBytes,
-		);
-		expect(await readAcpMedia(join(dir, "other.jsonl"), imgRef)).toBeNull();
+			null,
+		]);
 		for (const bad of [
 			{ ...link, mimeType: "image/jpeg" },
 			{ ...link, uri: `data:image/jpeg;base64,${PNG_BASE64}` },

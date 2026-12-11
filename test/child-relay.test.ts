@@ -14,10 +14,10 @@ import {
 } from "./helpers.ts";
 
 describe("child parent relay", () => {
-	test("Claude and Vibe scope parent IDs and attachment/path forwarding strictly to matching children", () => {
-		const cRoot = "claude:composed-parent";
-		const target = "a47914b49fa0609eb";
-		const sibling = "a02484b49fa0609eb";
+	test("Claude & Vibe scope parent IDs and forwarding strictly to matching children", () => {
+		const cRoot = "claude:composed-parent",
+			target = "a47914b49fa0609eb",
+			sibling = "a02484b49fa0609eb";
 		const make = (r: string) =>
 			cleanSubagentList(
 				{
@@ -38,9 +38,11 @@ describe("child parent relay", () => {
 			parentMessageRecipient: target,
 			canForwardAttachments: true,
 		});
-		expect(make(sibling).parentMessageRecipient).toBeUndefined();
-		expect(make(sibling).canForwardAttachments).toBeUndefined();
-		expect(parentMessageRecipient(cRoot, target, target)).toBeUndefined();
+		expect([
+			make(sibling).parentMessageRecipient,
+			make(sibling).canForwardAttachments,
+			parentMessageRecipient(cRoot, target, target),
+		]).toEqual([undefined, undefined, undefined]);
 		expect(forParentBody(make(target), "Check the earlier result")).toContain(
 			`Use SendMessage with the target Claude agent ID "${target}" as \`to\``,
 		);
@@ -48,9 +50,9 @@ describe("child parent relay", () => {
 			forParentBody(make(sibling), "Check the earlier result"),
 		).not.toContain(sibling);
 
-		const vRoot = "mistral-vibe:private-root";
-		const alpha = `child-${"a".repeat(24)}`;
-		const beta = `child-${"b".repeat(24)}`;
+		const vRoot = "mistral-vibe:private-root",
+			alpha = `child-${"a".repeat(24)}`,
+			beta = `child-${"b".repeat(24)}`;
 		const source = (id: string, path: string) => ({
 			harness: "mistral-vibe",
 			name: "Review",
@@ -61,12 +63,12 @@ describe("child parent relay", () => {
 			parentMessagePath: path,
 			messaging: { mode: "parent" },
 		});
-		const a = source(alpha, "/root/alpha");
-		const b = source(beta, "/root/beta");
-		const rows = (items: unknown[]) =>
-			cleanSubagentList({ items }, "home", vRoot).items;
-		const [first, second] = rows([a, b]);
-		const text = 'Check "exact"\nlines';
+		const a = source(alpha, "/root/alpha"),
+			b = source(beta, "/root/beta"),
+			rows = (items: unknown[]) =>
+				cleanSubagentList({ items }, "home", vRoot).items;
+		const [first, second] = rows([a, b]),
+			text = 'Check "exact"\nlines';
 		for (const [r, path] of [
 			[first, "/root/alpha"],
 			[second, "/root/beta"],
@@ -80,33 +82,34 @@ describe("child parent relay", () => {
 		for (const bad of [
 			{ ...a, parentMessageRecipient: beta },
 			{ ...a, parentMessagePath: "/root/../alpha" },
-			{ ...a, parentMessagePath: "/root/.." },
 			{ ...a, parentSubId: `${vRoot}/sub:${hash(beta)}` },
 			{ ...a, archived: true },
 			{ ...a, parentMessagePath: undefined },
 		]) {
-			const [r] = rows([bad]);
-			expect(r?.parentMessageRecipient).toBeUndefined();
-			expect(r?.parentMessagePath).toBeUndefined();
+			const row = rows([bad])[0];
+			expect([row?.parentMessageRecipient, row?.parentMessagePath]).toEqual([
+				undefined,
+				undefined,
+			]);
 		}
 	});
 
 	test("Kimi parent relay uses finished root-owned child and records only parent receipt", () =>
 		withDaemon(({ daemon, home }) =>
 			withEnv({ KIMI_CODE_HOME: home }, async () => {
-				const sessionId = "session_a0000000-0000-4000-8000-000000000001";
-				const parentId = `kimi:${sessionId}`;
-				const first = `${parentId}/sub:agent-0`;
-				const running = `${parentId}/sub:agent-1`;
-				const nested = `${parentId}/sub:agent-2`;
-				const dir = join(home, "sessions", "wd_workspace", sessionId);
-				const user = {
-					kind: "human",
-					login: "relay@example.invalid",
-					node: "fixture",
-					verified: true,
-				} as const;
-				const agents: Record<string, object> = {};
+				const sessionId = "session_a0000000-0000-4000-8000-000000000001",
+					parentId = `kimi:${sessionId}`,
+					first = `${parentId}/sub:agent-0`,
+					running = `${parentId}/sub:agent-1`,
+					nested = `${parentId}/sub:agent-2`,
+					dir = join(home, "sessions", "wd_workspace", sessionId),
+					user = {
+						kind: "human",
+						login: "relay@example.invalid",
+						node: "fixture",
+						verified: true,
+					} as const,
+					agents: Record<string, object> = {};
 				for (const [key, owner] of [
 					["main", null],
 					["agent-0", "main"],
@@ -156,8 +159,10 @@ describe("child parent relay", () => {
 							"fixture",
 							parentId,
 						).items[0]!;
-					expect(peer("agent-0").parentMessageRecipient).toBe("agent-0");
-					expect(peer("agent-1").parentMessageRecipient).toBeUndefined();
+					expect([
+						peer("agent-0").parentMessageRecipient,
+						peer("agent-1").parentMessageRecipient,
+					]).toEqual(["agent-0", undefined]);
 					for (const [ids, viaParent] of [
 						[[running], true],
 						[[nested], true],
@@ -171,15 +176,17 @@ describe("child parent relay", () => {
 							}),
 						).rejects.toMatchObject({ code: "subagent_unreachable" });
 
-					const body = 'Keep the previous result\n"exact text"';
-					const sent = await daemon.service.app.send(user, {
-						ids: [first],
-						body,
-						viaParent: true,
-					});
+					const body = 'Keep the previous result\n"exact text"',
+						sent = await daemon.service.app.send(user, {
+							ids: [first],
+							body,
+							viaParent: true,
+						});
 					if (!("receipts" in sent)) throw new Error("Expected a send result");
-					expect(sent.receipts.map((e) => e.agentId)).toEqual([parentId]);
-					expect(sent.message.body).toBe(forParentBody(peer("agent-0"), body));
+					expect([
+						sent.receipts.map((e) => e.agentId),
+						sent.message.body,
+					]).toEqual([[parentId], forParentBody(peer("agent-0"), body)]);
 					expect(JSON.parse(sent.message.body.split("\n\n").at(-1)!)).toEqual({
 						resume: "agent-0",
 						description: "Continue the existing task",

@@ -21,16 +21,15 @@ import {
 const events = galleryEvents();
 const call = (name: string, nth = 0) =>
 	events.filter((e) => e.kind === "tool_call" && e.tool?.name === name)[nth];
-const summary = (name: string, nth = 0) => call(name, nth)?.tool?.summary;
 
 describe("chat blocks", () => {
 	test("redacts Pulsar sourceProof, strips Claude XML markup & preserves system/hidden/bounded facts", () => {
-		const state = newParseState();
-		const args = {
-			to: "worker",
-			body: "Check the result",
-			sourceProof: "one-use-token",
-		};
+		const state = newParseState(),
+			args = {
+				to: "worker",
+				body: "Check the result",
+				sourceProof: "one-use-token",
+			};
 		for (const name of ["mcp__pulsar__send", "pulsar_send"]) {
 			expect(
 				callEvent(state, { id: name, ts: 1 }, name, name, args).tool?.input,
@@ -52,51 +51,70 @@ describe("chat blocks", () => {
 			);
 			expect(t).not.toMatch(/^\[Request interrupted/);
 		}
-		expect(
+		expect([
 			events.find((e) => e.subtype === "command" && e.role === "user")?.text,
-		).toBe("/review auth module");
-		expect(
 			events.find((e) => e.subtype === "shell" && e.role === "user")?.text,
-		).toBe("git status --short");
+			events.find((e) => e.role === "peer" && e.from === "reviewer@demo")?.text,
+		]).toEqual([
+			"/review auth module",
+			"git status --short",
+			"Benchmarks look good, ship it.",
+		]);
 
-		const kinds: string[] = events
+		const kinds = events
 			.filter((e) => e.kind === "system")
 			.map((e) => e.subtype ?? "");
-		for (const s of ["interrupted", "compacted", "task", "command", "shell"])
+		for (const s of [
+			"interrupted",
+			"compacted",
+			"task",
+			"command",
+			"shell",
+		] as const)
 			expect(kinds).toContain(s);
 		const hidden = events.filter((e) => e.subtype === "hidden");
 		expect(hidden.length).toBeGreaterThanOrEqual(2);
 		for (const e of hidden)
 			expect(e).toMatchObject({ kind: "thinking", text: "" });
 
-		expect(call("Bash", 1)?.tool?.detail).toMatchObject({ exitCode: 1 });
-		expect(call("Bash", 2)?.tool?.detail).toMatchObject({ timedOutMs: 120000 });
-		expect(call("Bash", 3)?.tool?.detail).toMatchObject({ background: "bg_7" });
-		expect(call("Bash", 4)?.tool?.detail).toMatchObject({ denied: true });
-		expect(call("Bash", 5)?.tool?.detail).toMatchObject({ interrupted: true });
-		expect(call("WebSearch")?.tool?.detail?.links).toHaveLength(3);
-		expect(call("WebSearch")?.tool?.detail?.links?.[1]?.title).toBe(
-			"Async mutex patterns",
-		);
-		expect(call("AskUserQuestion")?.tool?.detail?.answers?.[0]?.answer).toBe(
-			"Single flight",
-		);
-		expect(call("Grep")?.tool?.detail?.count).toBe(3);
-
 		expect([
-			summary("WebSearch"),
-			summary("TodoWrite"),
-			summary("update_plan"),
-			summary("AskUserQuestion"),
-			summary("apply_patch"),
-			summary("mcp__tracker__create_issue"),
-			summary("ToolSearch"),
-			summary("local_shell"),
-			summary("exec"),
-			summary("web_search"),
-			summary("Bash", 4),
-			summary("write"),
+			call("Bash", 1)?.tool?.detail?.exitCode,
+			call("Bash", 2)?.tool?.detail?.timedOutMs,
+			call("Bash", 3)?.tool?.detail?.background,
+			call("Bash", 4)?.tool?.detail?.denied,
+			call("Bash", 5)?.tool?.detail?.interrupted,
+			call("WebSearch")?.tool?.detail?.links?.[1]?.title,
+			call("AskUserQuestion")?.tool?.detail?.answers?.[0]?.answer,
+			call("Grep")?.tool?.detail?.count,
 		]).toEqual([
+			1,
+			120000,
+			"bg_7",
+			true,
+			true,
+			"Async mutex patterns",
+			"Single flight",
+			3,
+		]);
+
+		expect(
+			(
+				[
+					["WebSearch"],
+					["TodoWrite"],
+					["update_plan"],
+					["AskUserQuestion"],
+					["apply_patch"],
+					["mcp__tracker__create_issue"],
+					["ToolSearch"],
+					["local_shell"],
+					["exec"],
+					["web_search"],
+					["Bash", 4],
+					["write"],
+				] as const
+			).map(([n, k]) => call(n, k)?.tool?.summary),
+		).toEqual([
 			'Searched the web for "promise mutex refresh token race" · 3 results',
 			"Updated the plan · 2 of 4 done",
 			"Updated the plan · 1 of 3 done",
@@ -112,9 +130,6 @@ describe("chat blocks", () => {
 		]);
 
 		expect(
-			events.find((e) => e.role === "peer" && e.from === "reviewer@demo")?.text,
-		).toBe("Benchmarks look good, ship it.");
-		expect(
 			events.find(
 				(e) => e.id.startsWith("omp:") && e.notice?.type === "background_job",
 			),
@@ -123,7 +138,6 @@ describe("chat blocks", () => {
 			notice: { summary: "Background job bg_2 completed" },
 			text: "bench <test> passed",
 		});
-		expect(call("view_image")).toBeDefined();
 		expect(
 			events.find(
 				(e) => e.kind === "tool_result" && e.tool?.name === "view_image",
@@ -132,49 +146,46 @@ describe("chat blocks", () => {
 	});
 
 	test("describeCall, todos/questions/patches, bounded URLs, edge states & mid-turn notices", () => {
-		expect(describeCall("mcp__linear__create_issue", { title: "x" }).verb).toBe(
-			"Called",
-		);
-		expect(
+		expect([
+			describeCall("mcp__linear__create_issue", { title: "x" }).verb,
 			callLine(
 				describeCall("NotebookEdit", {
 					notebook_path: "a.ipynb",
 					edit_mode: "insert",
 				}),
 			),
-		).toBe("Added a cell to a.ipynb");
-		expect(callLine(describeCall("Glob", { pattern: "**/*.ts" }))).toBe(
-			'Found files "**/*.ts"',
-		);
-		expect(
+			callLine(describeCall("Glob", { pattern: "**/*.ts" })),
 			callLine(describeCall("Bash", { command: "ls" }, { done: false })),
-		).toBe("Running `ls`");
-		expect(
 			callLine(describeCall("eval", { language: "python", title: "Plot" })),
-		).toBe("Ran Python Plot");
-		expect(callLine(describeCall("SomethingNew", { widget: { id: 1 } }))).toBe(
+			callLine(describeCall("SomethingNew", { widget: { id: 1 } })),
+			describeCall("mcp_pulsar_reply", {}).kind,
+		]).toEqual([
+			"Called",
+			"Added a cell to a.ipynb",
+			'Found files "**/*.ts"',
+			"Running `ls`",
+			"Ran Python Plot",
 			"Something new",
-		);
-		expect(describeCall("mcp_pulsar_reply", {}).kind).toBe("mcp");
-
-		expect(todos({ plan: [{ step: "a", status: "completed" }] })).toEqual([
-			{ text: "a", status: "done" },
+			"mcp",
 		]);
-		expect(todos({ list: [{ phase: "P", items: ["x", "y"] }] })).toHaveLength(
-			2,
-		);
-		expect(
+
+		expect([
+			todos({ plan: [{ step: "a", status: "completed" }] }),
+			todos({ list: [{ phase: "P", items: ["x", "y"] }] })?.length,
 			questions({
 				questions: [{ question: "Q?", options: [{ label: "A" }] }],
 			})[0]?.options[0]?.label,
-		).toBe("A");
-		expect(
 			patchFiles(
 				"*** Begin Patch\n*** Update File: a.ts\n@@\n-a\n+b\n*** Delete File: c.ts\n*** End Patch",
 			).map((f) => [f.path, f.op, f.added, f.removed]),
-		).toEqual([
-			["a.ts", "update", 1, 1],
-			["c.ts", "delete", 0, 0],
+		]).toEqual([
+			[{ text: "a", status: "done" }],
+			2,
+			"A",
+			[
+				["a.ts", "update", 1, 1],
+				["c.ts", "delete", 0, 0],
+			],
 		]);
 
 		const many = JSON.stringify(
@@ -187,45 +198,47 @@ describe("chat blocks", () => {
 		expect([
 			d?.links?.length,
 			(d?.links?.[0]?.title.length ?? 999) <= 120,
-		]).toEqual([10, true]);
-		expect(
 			toolDetail(
 				"WebSearch",
 				'Links: [{"title":"x","url":"javascript:alert(1)"}]\n',
 				false,
 			)?.links,
-		).toEqual([]);
+		]).toEqual([10, true, []]);
 
 		const text =
 			'const RE = "Command timed out after 2m"; // running in background with ID: x';
-		expect(toolDetail("Read", text, false)?.timedOutMs).toBeUndefined();
-		expect(
+		expect([
+			toolDetail("Read", text, false)?.timedOutMs,
 			toolDetail("Grep", `a.ts:1:${text}`, false)?.background,
-		).toBeUndefined();
-		expect(
 			toolDetail("Bash", "start\nlog: exit code 3 from child\ndone", false)
 				?.exitCode,
-		).toBeUndefined();
-		expect(toolDetail("Bash", "boom\nExit code 2", true)?.exitCode).toBe(2);
+			toolDetail("Bash", "boom\nExit code 2", true)?.exitCode,
+		]).toEqual([undefined, undefined, undefined, 2]);
 
 		const t = (re: RegExp) => events.find((e) => re.test(e.text));
-		expect(t(/^Also check this trace/)).toMatchObject({
-			role: "user",
-			kind: "text",
-		});
-		expect(t(/^Also check this trace/)?.text).not.toContain("pasted_content");
-		expect(t(/keep the PR small/)).toMatchObject({
-			role: "peer",
-			from: "lead",
-		});
-		expect(t(/finished$/)).toMatchObject({ kind: "system", subtype: "task" });
-		expect(t(/formatted 2 files/)).toMatchObject({ kind: "system" });
-		expect(t(/Context: 41% used/)).toMatchObject({ subtype: "command" });
-		expect(t(/Model switched/)).toMatchObject({ kind: "system" });
-		expect(t(/context only/)).toBeUndefined();
+		expect([
+			t(/^Also check this trace/),
+			t(/keep the PR small/),
+			t(/finished$/),
+			t(/formatted 2 files/),
+			t(/Context: 41% used/),
+			t(/Model switched/),
+			t(/context only/),
+		]).toMatchObject([
+			{ role: "user", kind: "text" },
+			{ role: "peer", from: "lead" },
+			{ kind: "system", subtype: "task" },
+			{ kind: "system" },
+			{ subtype: "command" },
+			{ kind: "system" },
+			undefined,
+		]);
 
-		const team = events.filter((e) => e.notice && e.role === "peer");
-		expect(team.map((e) => e.notice?.type)).toEqual([
+		expect(
+			events
+				.filter((e) => e.notice && e.role === "peer")
+				.map((e) => e.notice?.type),
+		).toEqual([
 			"message",
 			"idle_notification",
 			"message",
@@ -247,12 +260,12 @@ describe("chat blocks", () => {
 		["omp", ompLog, parsePi],
 	] as const)(
 		"%s: standalone line parse keeps identical event ids",
-		(_name, log, parse) => {
-			const text = log();
-			const whole = new Set(
-				parse(text, newParseState({ atStart: false })).map((e) => e.id),
-			);
-			const alone = new Set<string>();
+		(_, log, parse) => {
+			const text = log(),
+				whole = new Set(
+					parse(text, newParseState({ atStart: false })).map((e) => e.id),
+				),
+				alone = new Set<string>();
 			for (const line of text.split("\n"))
 				for (const e of parse(line, newParseState({ atStart: false })))
 					alone.add(e.id);

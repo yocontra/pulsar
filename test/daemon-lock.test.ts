@@ -20,8 +20,8 @@ import { builtCli, childEnv } from "./helpers.ts";
 const node = execFileSync("node", ["-p", "process.execPath"], {
 	encoding: "utf8",
 }).trim();
-const children: ChildProcess[] = [];
-const dirs: string[] = [];
+const children: ChildProcess[] = [],
+	dirs: string[] = [];
 
 afterAll(async () => {
 	for (const c of children) if (c.exitCode === null) c.kill("SIGKILL");
@@ -39,8 +39,8 @@ afterAll(async () => {
 function sandbox() {
 	const dir = mkdtempSync(join(tmpdir(), "pulsar-lock-"));
 	dirs.push(dir);
-	const home = join(dir, "home");
-	const state = join(dir, "state");
+	const home = join(dir, "home"),
+		state = join(dir, "state");
 	mkdirSync(home);
 	mkdirSync(state, { mode: 0o700 });
 	return {
@@ -54,22 +54,21 @@ function sandbox() {
 		}),
 	};
 }
-
 function seedLock(state: string, content: string) {
-	const path = socketPathFor(state);
-	const lockFile = `${socketFileBase(path)}.lock`;
+	const path = socketPathFor(state),
+		lockFile = `${socketFileBase(path)}.lock`;
 	mkdirSync(dirname(lockFile), { recursive: true });
 	writeFileSync(lockFile, content);
 	return { path, lockFile, lock: new DaemonLock(path) };
 }
-
 function startDaemon(env: Record<string, string>) {
 	const child = spawn(node, [builtCli(), "daemon"], { env, stdio: "ignore" });
 	children.push(child);
-	const exited = new Promise<number | null>((r) => child.once("exit", r));
-	return { child, exited };
+	return {
+		child,
+		exited: new Promise<number | null>((r) => child.once("exit", r)),
+	};
 }
-
 const alive = (c: ChildProcess) => c.exitCode === null && c.signalCode === null;
 async function until(check: () => boolean | Promise<boolean>, ms: number) {
 	const end = Date.now() + ms;
@@ -105,8 +104,8 @@ const answers = (state: string, pid: number) =>
 
 describe("one daemon per state folder", () => {
 	test("six concurrent starts leave one daemon and the rest exit 0", async () => {
-		const { state, env } = sandbox();
-		const runs = Array.from({ length: 6 }, () => startDaemon(env));
+		const { state, env } = sandbox(),
+			runs = Array.from({ length: 6 }, () => startDaemon(env));
 		await until(() => runs.filter((r) => alive(r.child)).length <= 1, 40_000);
 		const left = runs.filter((r) => alive(r.child));
 		expect(left).toHaveLength(1);
@@ -122,8 +121,8 @@ describe("one daemon per state folder", () => {
 	test.skipIf(process.platform === "win32")(
 		"stolen lock exits old daemon and SIGTERM keeps replacement socket",
 		async () => {
-			const { state, env } = sandbox();
-			const a = startDaemon(env);
+			const { state, env } = sandbox(),
+				a = startDaemon(env);
 			expect(await answers(state, a.child.pid!)).toBe(true);
 			unlinkSync(`${socketFileBase(socketPathFor(state))}.lock`);
 			unlinkSync(socketPathFor(state));
@@ -140,16 +139,18 @@ describe("one daemon per state folder", () => {
 					new Promise((r) => setTimeout(() => r("still running"), 30_000)),
 				]),
 			).toBe(0);
-			expect(alive(b.child)).toBe(true);
-			expect(await answers(state, b.child.pid!)).toBe(true);
+			expect([alive(b.child), await answers(state, b.child.pid!)]).toEqual([
+				true,
+				true,
+			]);
 			b.child.kill("SIGTERM");
 			await b.exited;
 
-			const s2 = sandbox();
-			const old = startDaemon(s2.env);
+			const s2 = sandbox(),
+				old = startDaemon(s2.env);
 			expect(await answers(s2.state, old.child.pid!)).toBe(true);
-			const path = socketPathFor(s2.state);
-			const replacement = createServer((socket) => socket.end("replacement"));
+			const path = socketPathFor(s2.state),
+				replacement = createServer((socket) => socket.end("replacement"));
 			old.child.kill("SIGSTOP");
 			try {
 				unlinkSync(path);
@@ -177,23 +178,22 @@ describe("one daemon per state folder", () => {
 	);
 
 	test("lock lifecycle handles dead, live, concurrent-race, TZ/locale-invariant & reused PIDs", async () => {
-		const { state } = sandbox();
-		const { path, lockFile, lock } = seedLock(state, "999999\n");
-		expect(await lock.acquire()).toBe(true);
-		expect(await lock.holder()).toBe(process.pid);
-		const other = new DaemonLock(path);
-		writeFileSync(
-			lockFile,
-			`${process.ppid}\n${(await processStart(process.ppid)) ?? ""}\n`,
-		);
+		const { state } = sandbox(),
+			{ path, lockFile, lock } = seedLock(state, "999999\n");
+		expect([await lock.acquire(), await lock.holder()]).toEqual([
+			true,
+			process.pid,
+		]);
+		const other = new DaemonLock(path),
+			birth = (await processStart(process.ppid)) ?? "";
+		writeFileSync(lockFile, `${process.ppid}\n${birth}\n`);
 		expect(await other.acquire()).toBe(false);
 		writeFileSync(lockFile, `${process.ppid}\n`);
 		expect(await other.acquire()).toBe(false);
 		await lock.release();
 
-		const sRace = sandbox();
-		const r = seedLock(sRace.state, "999999\n");
-		const winner = `${process.ppid}\n${(await processStart(process.ppid)) ?? ""}\n`;
+		const r = seedLock(sandbox().state, "999999\n"),
+			winner = `${process.ppid}\n${birth}\n`;
 		const self = r.lock as unknown as {
 			live: (h: { pid: number; start: string | null }) => Promise<boolean>;
 		};
@@ -202,8 +202,10 @@ describe("one daemon per state folder", () => {
 			if (held.pid === 999999) writeFileSync(r.lockFile, winner);
 			return realLive(held);
 		};
-		expect(await r.lock.acquire()).toBe(false);
-		expect(readFileSync(r.lockFile, "utf8")).toBe(winner);
+		expect([await r.lock.acquire(), readFileSync(r.lockFile, "utf8")]).toEqual([
+			false,
+			winner,
+		]);
 
 		const saved = { TZ: process.env.TZ, LC_ALL: process.env.LC_ALL };
 		try {
@@ -224,9 +226,8 @@ describe("one daemon per state folder", () => {
 				else process.env[k] = v;
 		}
 
-		const sReuse = sandbox();
 		const reuse = seedLock(
-			sReuse.state,
+			sandbox().state,
 			`${process.ppid}\nThu Jan  1 00:00:00 1970\n`,
 		);
 		expect(await reuse.lock.acquire()).toBe(true);

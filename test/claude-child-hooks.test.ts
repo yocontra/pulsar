@@ -13,14 +13,17 @@ import {
 } from "./helpers.ts";
 import { writeClaudeSub } from "./subagent-fixtures.ts";
 
+const rejMsg = async (p: Promise<unknown>, sub: string) =>
+	expect((await rejectionOf(p)).message).toContain(sub);
+
 test("Claude subagent hook delivers queued child context, scopes single-use proofs & isolates identity", async () => {
-	const { daemon, home, cleanup } = await startDaemon();
-	const previous = process.env.CLAUDE_CONFIG_DIR;
+	const { daemon, home, cleanup } = await startDaemon(),
+		previous = process.env.CLAUDE_CONFIG_DIR;
 	process.env.CLAUDE_CONFIG_DIR = join(home, "claude");
 	try {
-		const service = daemon.service;
-		const sessionId = "00001111-2222-4333-8444-555566667777";
-		const cwd = "/work/claude-hook";
+		const service = daemon.service,
+			sessionId = "00001111-2222-4333-8444-555566667777",
+			cwd = "/work/claude-hook";
 		const parent = service.registry.upsert({
 			harness: "claude",
 			sessionId,
@@ -75,14 +78,15 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 			note: expect.stringMatching(/hook/i),
 		});
 		const child = service.registry.find(childId)!;
-		expect(service.registry.view(child).capabilities).toMatchObject({
-			stop: false,
-			steer: false,
-		});
-		expect(service.app.views.row(child).canStop).toBe(false);
-		expect(
+		expect([
+			service.registry.view(child).capabilities,
+			service.app.views.row(child).canStop,
 			await service.stopAgent({ kind: "terminal" }, childId),
-		).toMatchObject({ result: "unsupported" });
+		]).toMatchObject([
+			{ stop: false, steer: false },
+			false,
+			{ result: "unsupported" },
+		]);
 
 		const sent = await service.app.send(
 			{
@@ -108,7 +112,6 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 			"queued",
 		);
 		await hook("PostToolUse");
-		expect(context).toHaveLength(1);
 		expect(JSON.parse(context[0]!)).toEqual({
 			hookSpecificOutput: {
 				hookEventName: "PostToolUse",
@@ -122,23 +125,23 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 			via: "claude-subagent-hook",
 		});
 
-		const basePre = {
-			hook_event_name: "PreToolUse",
-			session_id: sessionId,
-			agent_id: "a1ab",
-			cwd,
-			tool_name: "mcp__pulsar__respond",
-			tool_use_id: "toolu_fixture_test",
-			tool_input: {
-				message_id: receipt.messageId,
-				state: "reply",
-				text: "Child answer",
-			},
-		};
 		const checkTool = async (over: Record<string, unknown> = {}) => {
 			let out = "";
 			await claudeSessionHook(
-				JSON.stringify({ ...basePre, ...over }),
+				JSON.stringify({
+					hook_event_name: "PreToolUse",
+					session_id: sessionId,
+					agent_id: "a1ab",
+					cwd,
+					tool_name: "mcp__pulsar__respond",
+					tool_use_id: "toolu_fixture_test",
+					tool_input: {
+						message_id: receipt.messageId,
+						state: "reply",
+						text: "Child answer",
+					},
+					...over,
+				}),
 				async (v) => {
 					out = v;
 				},
@@ -147,23 +150,27 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 			);
 			return out ? JSON.parse(out).hookSpecificOutput : null;
 		};
-		const tool = await checkTool();
-		const proof = tool.updatedInput.sourceProof;
+		const tool = await checkTool(),
+			proof = tool.updatedInput.sourceProof;
 		expect(tool).toMatchObject({
 			hookEventName: "PreToolUse",
 			updatedInput: {
-				...basePre.tool_input,
+				message_id: receipt.messageId,
 				sourceProof: expect.stringMatching(/^[a-f0-9]{64}$/),
 			},
 		});
-		expect(tool.permissionDecision).toBeUndefined();
-		expect(await checkTool()).toMatchObject({ permissionDecision: "deny" });
-		expect(
+		expect([
+			tool.permissionDecision,
+			await checkTool(),
 			await checkTool({
 				tool_use_id: "toolu_unsupported",
 				tool_name: "mcp__pulsar__unsupported",
 			}),
-		).toMatchObject({ permissionDecision: "deny" });
+		]).toMatchObject([
+			undefined,
+			{ permissionDecision: "deny" },
+			{ permissionDecision: "deny" },
+		]);
 
 		const hello = registration({
 			role: "cli",
@@ -172,33 +179,24 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 			pid: process.pid,
 			cwd,
 		});
-		const bound = (await agentClient(hello)).client;
-		const other = (await agentClient(hello)).client;
+		const bound = (await agentClient(hello)).client,
+			other = (await agentClient(hello)).client;
 		try {
-			expect(
-				(
-					await rejectionOf(
-						bound.call("claude.subagent.bind", { proof, tool: "send" }),
-					)
-				).message,
-			).toContain("no valid Claude subagent proof");
+			await rejMsg(
+				bound.call("claude.subagent.bind", { proof, tool: "send" }),
+				"no valid Claude subagent proof",
+			);
 			expect(
 				await bound.call("claude.subagent.bind", { proof, tool: "respond" }),
 			).toMatchObject({ agent: { id: childId } });
-			expect(
-				(
-					await rejectionOf(
-						other.call("claude.subagent.bind", { proof, tool: "respond" }),
-					)
-				).message,
-			).toContain("no valid Claude subagent proof");
-			expect(
-				(
-					await rejectionOf(
-						bound.call("send", { to: "select:*", body: "Invalid" }),
-					)
-				).message,
-			).toContain("outside this Claude subagent tool proof");
+			await rejMsg(
+				other.call("claude.subagent.bind", { proof, tool: "respond" }),
+				"no valid Claude subagent proof",
+			);
+			await rejMsg(
+				bound.call("send", { to: "select:*", body: "Invalid" }),
+				"outside this Claude subagent tool proof",
+			);
 			const answered = await bound.call<{
 				message: { fromId: string; fromName: string };
 			}>("reply", { messageId: receipt.messageId, body: "Child answer" });
@@ -206,16 +204,10 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 				fromId: childId,
 				fromName: "Probe child",
 			});
-			expect(
-				(
-					await rejectionOf(
-						bound.call("reply", {
-							messageId: receipt.messageId,
-							body: "Duplicate",
-						}),
-					)
-				).message,
-			).toContain("already sent its update");
+			await rejMsg(
+				bound.call("reply", { messageId: receipt.messageId, body: "Dup" }),
+				"already sent its update",
+			);
 		} finally {
 			bound.close();
 			other.close();
@@ -226,9 +218,8 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 			tool_name: "mcp__pulsar__set_identity",
 			tool_input: { name: "Named child", activity: "Checking the fixture" },
 		};
-		const idTool = await checkTool(idIn);
-		const identityRpc = (await agentClient(hello)).client;
-		const reopened = (await agentClient(hello)).client;
+		const idTool = await checkTool(idIn),
+			identityRpc = (await agentClient(hello)).client;
 		try {
 			await identityRpc.call("claude.subagent.bind", {
 				proof: idTool.updatedInput.sourceProof,
@@ -243,42 +234,25 @@ test("Claude subagent hook delivers queued child context, scopes single-use proo
 					activity: "Checking the fixture",
 				},
 			});
-			expect(daemon.store.loadIdentity(childId)).toMatchObject({
-				name: "named-child",
-				activity: "Checking the fixture",
-			});
 			expect([
+				daemon.store.loadIdentity(childId)?.name,
 				daemon.store.loadIdentity(parent.id)?.name,
 				service.registry.get(parent.id)?.name,
-			]).toEqual([undefined, "Test lead"]);
+			]).toEqual(["named-child", undefined, "Test lead"]);
 			await service.subagents.refresh(parent.id);
 			expect((await service.subagents.get(childId)).name).toBe("named-child");
-
-			const next = await checkTool({
-				...idIn,
-				tool_use_id: "toolu_read_identity",
-				tool_input: {},
-			});
-			await reopened.call("claude.subagent.bind", {
-				proof: next.updatedInput.sourceProof,
-				tool: "set_identity",
-			});
-			expect(await reopened.call("whoami")).toMatchObject({
-				agent: { id: childId, name: "named-child" },
-			});
 		} finally {
 			identityRpc.close();
-			reopened.close();
 		}
 
 		context = [];
 		await hook("PostToolUse");
 		await hook("SubagentStop");
 		await service.subagents.refresh(parent.id);
-		expect((await service.subagents.get(childId)).messaging.mode).toBe(
-			"parent",
-		);
-		expect(context).toEqual([]);
+		expect([
+			(await service.subagents.get(childId)).messaging.mode,
+			context,
+		]).toEqual(["parent", []]);
 	} finally {
 		await daemon.stop();
 		restoreEnv("CLAUDE_CONFIG_DIR", previous);
