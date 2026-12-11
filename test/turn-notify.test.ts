@@ -45,9 +45,10 @@ function setup(
 			prefix: "turns",
 			tempDir: true,
 			db: ":memory:",
-			service: {
+			service: (dir) => ({
 				approvals: { probe: () => null },
 				push: {
+					keyFile: join(dir!, "vapid.json"),
 					send: async (_u, init) => {
 						sent.push({ headers: init.headers, body: init.body });
 						return { status: 201 };
@@ -68,7 +69,7 @@ function setup(
 							: null;
 					},
 				},
-			},
+			}),
 		}),
 		{ service, dir } = rig;
 	service.registry.idleSettleMs = 30;
