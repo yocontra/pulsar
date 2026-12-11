@@ -156,13 +156,10 @@ describe("attachments for an agent on another machine", () => {
 			manifestOf("fed0000000000000000001", [{ name: "big.bin", data: big }]),
 		);
 		const a = await recv(address(), up.upload, 0, big);
-		expect([a.file.size, sha(readFileSync(a.file.path))]).toEqual([
-			big.length,
-			sha(big),
-		]);
-		if (process.platform !== "win32")
-			expect(statSync(a.file.path).mode & 0o777).toBe(0o600);
-		expect(
+		expect([
+			a.file.size,
+			sha(readFileSync(a.file.path)),
+			process.platform === "win32" ? 0o600 : statSync(a.file.path).mode & 0o777,
 			(
 				home.store.db
 					.prepare(
@@ -170,7 +167,7 @@ describe("attachments for an agent on another machine", () => {
 					)
 					.get() as { n: number }
 			).n,
-		).toBe(3);
+		]).toEqual([big.length, sha(big), 0o600, 3]);
 
 		const data = Buffer.concat([
 			Buffer.alloc(ATTACH_LIMITS.chunkBytes, 26),
@@ -373,31 +370,31 @@ describe("attachments for an agent on another machine", () => {
 					),
 				);
 				tailnet.add("other-file-reader", { login: "other@example.com" });
-				expect(
-					(
-						await getFile(
+				await Promise.all([
+					expect(
+						getFile(
 							remote(child),
 							"/content?path=same.txt",
 							"other-file-reader",
-						)
-					).status,
-				).toBe(403);
-				expect(
-					await (await getFile(remote(child), "/content?path=same.txt")).json(),
-				).toMatchObject({ agent: remote(child), text: "child" });
-				expect(
-					await (
-						await getFile(remote(inherited), "/content?path=same.txt")
-					).json(),
-				).toMatchObject({ text: "parent" });
-				expect(
-					await (
-						await getFile(
+						),
+					).resolves.toMatchObject({ status: 403 }),
+					expect(
+						getFile(remote(child), "/content?path=same.txt").then((r) =>
+							r.json(),
+						),
+					).resolves.toMatchObject({ agent: remote(child), text: "child" }),
+					expect(
+						getFile(remote(inherited), "/content?path=same.txt").then((r) =>
+							r.json(),
+						),
+					).resolves.toMatchObject({ text: "parent" }),
+					expect(
+						getFile(
 							remote(child),
 							"/content?path=../parent-worktree/same.txt",
-						)
-					).json(),
-				).toMatchObject({ available: false });
+						).then((r) => r.json()),
+					).resolves.toMatchObject({ available: false }),
+				]);
 
 				const largeImage = Buffer.concat([
 					png,

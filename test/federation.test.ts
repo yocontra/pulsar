@@ -291,7 +291,7 @@ afterAll(async () => {
 });
 
 describe("pool-wide views & messaging", () => {
-	test("names, tree, selectors & remote address lookup", async () => {
+	test("names, selectors, send B->C, batch selector & reply proof isolation", async () => {
 		expect((await get("a", "/agents?limit=50")).body).toMatchObject({
 			total: 6,
 			machines: 3,
@@ -306,9 +306,7 @@ describe("pool-wide views & messaging", () => {
 			status: 200,
 			body: { id: address, address, machine: "c" },
 		});
-	});
 
-	test("send B->C, batch selector & reply proof isolation", async () => {
 		const done = (await b.service.app.send(VERIFIED, {
 			ids: [addr(c, agents.c2!)],
 			body: "deploy status?",
@@ -583,7 +581,7 @@ describe("forwarded user actions & trust/gossip", () => {
 		]);
 
 		const t = await startNode("ci", { owner: OWNER });
-		agent(t, "runner", "ci");
+		const runner = agent(t, "runner", "ci");
 		expect((await tailnet.request("ci", "a", "/fed/v1/hello")).status).toBe(
 			403,
 		);
@@ -594,12 +592,52 @@ describe("forwarded user actions & trust/gossip", () => {
 			() => a.service.registry.remoteAgents().some((x) => x.name === "runner"),
 			5000,
 		);
+		const logged = pi(a, "sec-log", "secret-work");
+		const asOwner = { kind: "user", login: OWNER, node: "phone" };
+		expect(
+			codes(
+				await fedFrames("ci", "a", [
+					actF(asOwner, {
+						op: "transcript.page",
+						agent: logged.id,
+						cursor: null,
+					}),
+					actF(asOwner, { op: "ask", question: "who?" }),
+					deliverF(
+						"m-sec-user",
+						agents.a1!.agent.id,
+						"user:x",
+						"push",
+						asOwner,
+					),
+				]),
+			),
+		).toEqual(["forbidden", "forbidden", "forbidden"]);
+		expect(
+			(await fedReq("ci", "a", `/fed/v1/transcript?agent=${enc(logged.id)}`))
+				.status,
+		).toBe(403);
+		await enrollOn(a);
+		const q = askApproval(a, agents.a1!.agent.id, "cat ~/.ssh/id_ed25519");
 		const reader = (
 			await fedReq("ci", "a", "/fed/v1/stream")
 		).body!.getReader();
 		let text = "";
 		while (!text.includes("event: snapshot"))
 			text += new TextDecoder().decode((await reader.read()).value);
+		const snap = JSON.parse(
+			text.split("event: snapshot\ndata: ")[1]!.split("\n")[0]!,
+		) as { agents: J[] };
+		const tagged = snap.agents.find((x) => x.id === agents.a1!.agent.id)!;
+		expect([
+			tagged.childStatuses,
+			tagged.approvals,
+			JSON.stringify(tagged).includes("id_ed25519"),
+		]).toEqual([undefined, undefined, false]);
+		q.close();
+		const s = await send(runner, "agent:alpha", "build green");
+		await waitPush(agents.a1!, s.message.id, 8000);
+		runner.close();
 		a.members.set({
 			nodeId: "n-ci",
 			name: "ci",
@@ -619,6 +657,7 @@ describe("forwarded user actions & trust/gossip", () => {
 		a.members.remove("n-ci");
 		await a.fed.discover();
 		await stopNode(t);
+		tailnet.setOnline("ci", false);
 
 		const d = await startNode("d", { protocol: [2, 3] });
 		await a.fed.discover();
@@ -962,9 +1001,7 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 				selAddr,
 				"answer",
 				{ answer },
-			)) as {
-				options: { challenge: string };
-			};
+			)) as { options: { challenge: string } };
 			expect(
 				(
 					await b.service.approvals.decide(user, rpOf("b"), selAddr, {
@@ -982,72 +1019,7 @@ describe("pool attention, waits, ask/stop/search/overlaps & restarts/approvals",
 });
 
 describe("security regressions & relayed HTTP ceremonies", () => {
-	test("F1–F9: tagged isolation, conflicts, vouched senders, originator ACL & frame/stream limits", async () => {
-		tailnet.add("ci2", { tags: ["tag:ci"] });
-		const t = await startNode("ci2", { owner: OWNER });
-		const runner = agent(t, "runner2", "ci");
-		allow(a, "ci2");
-		allow(t, "a");
-		await a.fed.discover();
-		await until(
-			() => a.service.registry.remoteAgents().some((x) => x.name === "runner2"),
-			10_000,
-		);
-		const logged = pi(a, "sec-log", "secret-work");
-		const asOwner = { kind: "user", login: OWNER, node: "phone" };
-		expect(
-			codes(
-				await fedFrames("ci2", "a", [
-					actF(asOwner, {
-						op: "transcript.page",
-						agent: logged.id,
-						cursor: null,
-					}),
-					actF(asOwner, { op: "ask", question: "who?" }),
-					deliverF(
-						"m-sec-user",
-						agents.a1!.agent.id,
-						"user:x",
-						"push",
-						asOwner,
-					),
-				]),
-			),
-		).toEqual(["forbidden", "forbidden", "forbidden"]);
-		expect(
-			(await fedReq("ci2", "a", `/fed/v1/transcript?agent=${enc(logged.id)}`))
-				.status,
-		).toBe(403);
-		await enrollOn(a);
-		const q = askApproval(a, agents.a1!.agent.id, "cat ~/.ssh/id_ed25519");
-		const res = await fedReq("ci2", "a", "/fed/v1/stream");
-		const stop = new AbortController();
-		let snap: { agents: J[] } | null = null;
-		await readSse(
-			res.body!,
-			(ev, d) => {
-				if (ev === "snapshot") {
-					snap = JSON.parse(d);
-					stop.abort();
-				}
-			},
-			stop.signal,
-		).catch(() => {});
-		const tagged = snap!.agents.find((x) => x.id === agents.a1!.agent.id)!;
-		expect([
-			tagged.childStatuses,
-			tagged.approvals,
-			JSON.stringify(tagged).includes("id_ed25519"),
-		]).toEqual([undefined, undefined, false]);
-		q.close();
-		const s = await send(runner, "agent:alpha", "build green");
-		await waitPush(agents.a1!, s.message.id, 8000);
-		runner.close();
-		a.members.remove("n-ci2");
-		await a.fed.discover();
-		await stopNode(t);
-		tailnet.setOnline("ci2", false);
-
+	test("F1–F9: pool conflicts, vouched senders, originator ACL & frame/stream limits", async () => {
 		tailnet.add("evil");
 		tailnet.serve("evil", {
 			fetch: async (req: Request) =>
@@ -1402,9 +1374,7 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 			await pk.sessionOptions(OWNER, rpOf("c"), `cap-${i}`, "node:laptop");
 		await expect(
 			pk.verifySession(OWNER, rpOf("c"), "cap-0", auth.assert(firstCap)),
-		).rejects.toMatchObject({
-			code: "bad_assertion",
-		});
+		).rejects.toMatchObject({ code: "bad_assertion" });
 		expect(
 			(
 				await pk.verifySession(
@@ -1442,10 +1412,7 @@ describe("security regressions & relayed HTTP ceremonies", () => {
 			),
 		);
 		const soB = (await post("b", "/session/options", { device: "iPhone" }))
-			.body as {
-			requestId: string;
-			options: { challenge: string };
-		};
+			.body as { requestId: string; options: { challenge: string } };
 		const sv = (
 			await post("b", "/session/verify", {
 				requestId: soB.requestId,

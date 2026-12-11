@@ -467,8 +467,11 @@ test.skipIf(process.platform === "win32")(
 				});
 				return { client, calls, reply };
 			};
-			await expect(connect(child, "incorrect")).rejects.toThrow("verify");
-			await expect(connect(other)).rejects.toThrow("verify");
+			for (const [cid, stamp] of [
+				[child, "incorrect"],
+				[other, birth],
+			] as const)
+				await expect(connect(cid, stamp)).rejects.toThrow("verify");
 			const relay = await connect(child);
 			expect(relay.reply).toMatchObject({
 				nativeWake: true,

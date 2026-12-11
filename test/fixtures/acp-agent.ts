@@ -449,19 +449,7 @@ const PROMPTS: Array<
 				{
 					title: "Fixture action",
 					toolCallId: "test",
-					...(t.includes("fixture-permission-diff")
-						? {
-								kind: "edit",
-								content: [
-									{
-										type: "diff",
-										path: "fixture.txt",
-										oldText: null,
-										newText: "approved content",
-									},
-								],
-							}
-						: { rawInput: { command: "true" } }),
+					rawInput: { command: "true" },
 				},
 				[
 					["allow", "allow_once", "Allow"],

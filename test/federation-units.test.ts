@@ -545,12 +545,13 @@ describe("federation units", () => {
 			}),
 		} as never);
 		const page = await reader.page("m1/a1", null);
-		expect(page.events[0]!.images![0]!.url).toBe(
+		expect([
+			page.events[0]!.images![0]!.url,
+			page.events[0]!.documents![0]!.url,
+		]).toEqual([
 			"/api/v1/agents/m1%2Fa1/transcript/images/e1%23img0",
-		);
-		expect(page.events[0]!.documents![0]!.url).toBe(
 			"/api/v1/agents/m1%2Fa1/transcript/images/e1%23doc0",
-		);
+		]);
 		reader.close();
 
 		const enc = new TextEncoder();

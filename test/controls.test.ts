@@ -47,7 +47,7 @@ const FOOTER: Record<string, string> = {
 	plan: "⏸ plan mode on (shift+tab to cycle)",
 	auto: "⏵⏵ auto mode on (shift+tab to cycle)",
 };
-type PaneH = "claude" | "codex" | "opencode" | "pi";
+type PaneH = "claude" | "codex" | "opencode";
 
 function makePane(h: PaneH, cycle: string[], mode = cycle[0]!) {
 	let pend: string | null = null;
@@ -67,7 +67,6 @@ function makePane(h: PaneH, cycle: string[], mode = cycle[0]!) {
 				return "Quick safety check: trust this folder?\n❯ No, exit\n  Yes, I trust this folder\nEnter to confirm\n";
 			const dim = (s: string) => `\x1b[2m${s}\x1b[0m`;
 			return {
-				pi: `${RULE}\n${p.input}\n${RULE}\n/tmp/x\n0.0%/66k (auto)    test`,
 				claude: `${RULE}\n\x1b[39m❯\u00a0${p.input || dim('Try "fix lint errors"')}\n${RULE}\n  ${FOOTER[p.mode] ?? "?"}\n`,
 				codex: `\x1b[1m›\x1b[0m ${p.input || dim("Ask Codex to do anything")}\n\n  GPT high · /tmp/x\n  ? for shortcuts   ${p.mode === "plan" ? "Plan mode (⇧tab to cycle)" : ""}\n`,
 				opencode: `┃\n┃  ${p.input || "\x1b[38;2;128;128;128mAsk anything…"}\n┃\n┃  ${p.mode === "plan" ? "Plan" : "Build"} · Model\n/tmp/x   shift+tab agents  ctrl+p commands\n`,
@@ -107,6 +106,22 @@ interface RigOpts {
 	commandChild?: (id: string) => Promise<Agent | undefined>;
 	ports?: Partial<ctrl.ControlPorts>;
 }
+const CODEX_REPLIES: Record<string, object> = {
+	"thread/read": {
+		thread: { id: "t", model: "gpt-6", reasoningEffort: "high" },
+	},
+	"config/read": {
+		config: {
+			model_reasoning_effort: "high",
+			plan_mode_reasoning_effort: "xhigh",
+		},
+	},
+	"collaborationMode/list": {
+		data: [
+			{ name: "Plan", mode: "plan", model: null, reasoning_effort: "medium" },
+		],
+	},
+};
 function rig(opts: RigOpts = {}) {
 	const pane = opts.pane ?? null;
 	const codexCalls: Array<[string, unknown]> = [];
@@ -115,12 +130,11 @@ function rig(opts: RigOpts = {}) {
 	const ext = opts.extension
 		? ({
 				emit: (ev: string, d: unknown) => {
-					if (ev !== "control") return;
-					const req = d as Record<string, unknown>;
-					const ans = opts.extension!(req);
+					const req = ev === "control" ? (d as Record<string, unknown>) : null;
+					const ans = req && opts.extension!(req);
 					if (ans)
 						queueMicrotask(() =>
-							c.answer(agents[0]!.id, { requestId: req.requestId, ...ans }),
+							c.answer(agents[0]!.id, { requestId: req!.requestId, ...ans }),
 						);
 				},
 			} as Caller)
@@ -149,33 +163,11 @@ function rig(opts: RigOpts = {}) {
 			codex: async (calls) => {
 				codexCalls.push(...calls);
 				return calls.map(([m, p]) => {
-					if (m === "thread/read")
-						return {
-							thread: { id: "t", model: "gpt-6", reasoningEffort: "high" },
-						};
-					if (m === "config/read")
-						return {
-							config: {
-								model_reasoning_effort: "high",
-								plan_mode_reasoning_effort: "xhigh",
-							},
-						};
-					if (m === "collaborationMode/list")
-						return {
-							data: [
-								{
-									name: "Plan",
-									mode: "plan",
-									model: null,
-									reasoning_effort: "medium",
-								},
-							],
-						};
 					if (m === "thread/settings/update" && pane)
 						pane.mode = (
 							p as { collaborationMode: { mode: string } }
 						).collaborationMode.mode;
-					return {};
+					return CODEX_REPLIES[m] ?? {};
 				});
 			},
 			opencode: async (m, path, body) => opts.opencode?.(m, path, body) ?? noOc,
