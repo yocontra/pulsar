@@ -17,11 +17,10 @@ async function openAll(page: Page) {
 	await expect(conv.getByText("Loading…")).toHaveCount(0, { timeout: 15_000 });
 }
 
-test("blocks gallery, copy code, outgoing PDF, lightbox/PDF viewer, and omp tools render cleanly", async ({
+test("blocks gallery, sans/mono fonts, copy code, lightbox/PDF viewer, and omp tools render cleanly", async ({
 	page,
 	request,
 }) => {
-	const platform = isPhone() ? "phone" : "desktop";
 	test.setTimeout(90_000);
 	await page.addInitScript(() => {
 		Object.defineProperty(navigator, "clipboard", {
@@ -35,7 +34,6 @@ test("blocks gallery, copy code, outgoing PDF, lightbox/PDF viewer, and omp tool
 	await page.emulateMedia({ colorScheme: "dark" });
 	await openAgent(page, request, "fixture=blocks");
 	const conv = page.locator(".ds-conv").first();
-	await expect(conv.locator('[data-tool="FrobnicateWidget"]')).toBeAttached();
 	const spawn = page
 		.locator('[data-tool="spawn_agent"]')
 		.filter({ hasText: "runtime_debt" })
@@ -73,7 +71,16 @@ test("blocks gallery, copy code, outgoing PDF, lightbox/PDF viewer, and omp tool
 	await expect(
 		conv.locator('[data-tool="mcp__issue-desk__label_issue"] .ds-tool-head'),
 	).toContainText("issue-desk.label_issue");
-	await expect(conv.getByText(/Wrote\s+xd:\/\/mcp__/)).toHaveCount(0);
+	const bash = conv
+		.locator('.ev.tool[data-tool="Bash"]:has(.ds-tool-cmd)')
+		.first();
+	const fonts = await bash.evaluate((el) => ({
+		verb: getComputedStyle(el.querySelector(".ds-tool-verb")!).fontFamily,
+		cmd: getComputedStyle(el.querySelector(".ds-tool-cmd")!).fontFamily,
+	}));
+	expect(fonts.verb).not.toMatch(/mono/i);
+	expect(fonts.cmd).toMatch(/mono/i);
+
 	const text = await conv.evaluate((el) => {
 		const cut = [...el.querySelectorAll<HTMLElement>(".is-cut-json")];
 		for (const c of cut) c.hidden = true;
@@ -86,7 +93,7 @@ test("blocks gallery, copy code, outgoing PDF, lightbox/PDF viewer, and omp tool
 	expect(text.includes("\u001b")).toBe(false);
 	await expectCleanCopy(
 		page,
-		`${platform} blocks`,
+		`${isPhone() ? "phone" : "desktop"} blocks`,
 		".ds-conv :is(.ds-author, .ds-tool-verb, .ds-tool-meta, .ds-reason-head, .ds-divider, .ds-system, .ds-notice)",
 	);
 

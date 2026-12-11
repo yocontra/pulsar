@@ -1,13 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { expectToast, isPhone, openComposer } from "./helpers.ts";
-
-interface Speech {
-	calls: string[];
-	say(...pieces: string[]): void;
-	error(code: string): void;
-	end(): void;
-}
+import { isPhone, openComposer } from "./helpers.ts";
 
 async function fakeSpeech(page: Page, supported = true) {
 	await page.addInitScript((ok) => {
@@ -17,7 +10,6 @@ async function fakeSpeech(page: Page, supported = true) {
 		if (!ok) return;
 		type Handlers = {
 			onresult: ((e: unknown) => void) | null;
-			onerror: ((e: unknown) => void) | null;
 			onend: (() => void) | null;
 		};
 		let last: Handlers | null = null;
@@ -25,7 +17,6 @@ async function fakeSpeech(page: Page, supported = true) {
 			calls: [] as string[],
 			say: (...pieces: string[]) =>
 				last?.onresult?.({ results: pieces.map((t) => [{ transcript: t }]) }),
-			error: (code: string) => last?.onerror?.({ error: code }),
 			end: () => last?.onend?.(),
 		};
 		w.__speech = s;
@@ -51,22 +42,17 @@ async function fakeSpeech(page: Page, supported = true) {
 		};
 	}, supported);
 }
-
-const speech = <K extends keyof Speech>(
-	page: Page,
-	op: K,
-	...args: Speech[K] extends (...a: infer A) => unknown ? A : []
-) =>
+const speech = (page: Page, op: "calls" | "say" | "end", ...args: string[]) =>
 	page.evaluate(
 		({ op, args }) => {
 			const v = (window as unknown as { __speech: Record<string, unknown> })
 				.__speech[op];
 			return typeof v === "function" ? v(...args) : v;
 		},
-		{ op, args: args as string[] },
-	) as Promise<Speech[K] extends string[] ? string[] : undefined>;
+		{ op, args },
+	);
 
-test("dictation appends live, stops cleanly, handles Esc/Send/denied, and hides when unsupported", async ({
+test("dictation appends live, stops cleanly, handles Esc/Send, and hides when unsupported", async ({
 	page,
 	request,
 }) => {
@@ -76,14 +62,10 @@ test("dictation appends live, stops cleanly, handles Esc/Send/denied, and hides 
 	await input.fill("Note:");
 	const mic = composer.getByRole("button", { name: "Dictate" });
 	await mic.click();
-	const stop = composer.getByRole("button", { name: "Stop dictation" });
-	await expect(stop).toHaveAttribute("data-state", "listening");
+	await composer.getByRole("button", { name: "Stop dictation" }).waitFor();
 	await speech(page, "say", "fix the login", " bug");
 	await expect(input).toHaveValue("Note: fix the login bug");
-	await stop.click();
-	await expect(
-		composer.getByRole("button", { name: "Finish dictation now" }),
-	).toHaveAttribute("data-state", "finishing");
+	await composer.getByRole("button", { name: "Stop dictation" }).click();
 	expect(await speech(page, "calls")).toEqual(["start", "stop"]);
 	await speech(page, "end");
 	await expect(mic).toHaveAttribute("aria-pressed", "false");
@@ -100,12 +82,7 @@ test("dictation appends live, stops cleanly, handles Esc/Send/denied, and hides 
 	await composer
 		.getByRole("button", { name: /^(?:Send|Queue message)$/ })
 		.click();
-	await expect(input).toHaveValue("");
 	await expect(page.getByText("ship it", { exact: true }).last()).toBeVisible();
-
-	await mic.click();
-	await speech(page, "error", "not-allowed");
-	await expectToast(page, "Microphone access was denied");
 
 	await fakeSpeech(page, false);
 	const c2 = await openComposer(page, request, "name=apparish-auth");

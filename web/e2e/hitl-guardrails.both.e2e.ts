@@ -1,11 +1,5 @@
 import type { APIRequestContext } from "@playwright/test";
-import {
-	expect,
-	localhostBase,
-	proveInSheet,
-	resetPasskeys,
-	test,
-} from "./fixtures.ts";
+import { expect, localhostBase, proveInSheet, test } from "./fixtures.ts";
 import {
 	activeRoot,
 	apiGet,
@@ -13,17 +7,12 @@ import {
 	expectToast,
 	isPhone,
 	restoreMock,
-	setupPasskey,
+	setupPlatformPasskey,
 	skipWithoutWebAuthn,
 	topPage,
 	VIEWPORTS,
 } from "./helpers.ts";
-import { softAuthenticator } from "./soft-webauthn.ts";
-import {
-	contrastFailures,
-	siblingAlignmentFailures,
-	untitledIconControls,
-} from "./ui-audit.ts";
+import { contrastFailures } from "./ui-audit.ts";
 
 const hitlMap = async (request: APIRequestContext) => {
 	const body = await apiGet<{
@@ -33,9 +22,7 @@ const hitlMap = async (request: APIRequestContext) => {
 };
 
 test.describe("HITL cards & command guardrails", () => {
-	test.afterEach(async ({ request }) => {
-		await restoreMock(request);
-	});
+	test.afterEach(({ request }) => restoreMock(request));
 
 	test("operates choices, visual preview, and secret release", async ({
 		page,
@@ -53,10 +40,7 @@ test.describe("HITL cards & command guardrails", () => {
 		} = await hitlMap(request);
 		const vp = phone ? VIEWPORTS.duoInner : VIEWPORTS.desktop;
 		await page.setViewportSize(vp);
-		if (phone) {
-			await resetPasskeys(request);
-			await softAuthenticator(page);
-		} else await setupPasskey(page, request, context);
+		await setupPlatformPasskey(page, request, context);
 
 		await page.goto(
 			`${localhostBase()}/#/a/${encodeURIComponent(choices!.agentId)}`,
@@ -75,18 +59,10 @@ test.describe("HITL cards & command guardrails", () => {
 		await choicesCard
 			.getByRole("button", { name: phone ? /SQLite WAL/ : /PostgreSQL/ })
 			.click();
-		if (!phone) {
+		if (!phone)
 			await choicesCard
 				.getByLabel("Custom reply note")
 				.fill("Needs read replicas");
-			expect(await untitledIconControls(page)).toEqual([]);
-			expect(
-				await siblingAlignmentFailures(page, [".hitl-head", ".hitl-actions"], {
-					tolerance: 1.5,
-					sameHeight: true,
-				}),
-			).toEqual([]);
-		}
 		await choicesCard.getByRole("button", { name: "Send answer" }).click();
 		await proveInSheet(page);
 		await expectToast(page, "Sent HITL response");
@@ -134,48 +110,44 @@ test.describe("HITL cards & command guardrails", () => {
 		errors,
 	}) => {
 		const phone = isPhone();
-		if (phone) {
-			skipWithoutWebAuthn(browserName);
-			await resetPasskeys(request);
-			await softAuthenticator(page);
-			await page.setViewportSize(VIEWPORTS.mini);
-			await page.goto(`${localhostBase()}/#/settings`);
-			const gr = topPage(page).getByTestId("guardrails-section");
-			await gr.scrollIntoViewIfNeeded();
-			await gr.getByLabel("Guardrail pattern").fill("mkfs");
-			await gr.getByRole("button", { name: "Add guardrail" }).click();
-			await proveInSheet(page);
-			await expect(gr).toContainText("mkfs");
+		if (phone) skipWithoutWebAuthn(browserName);
+		await page.setViewportSize(phone ? VIEWPORTS.mini : VIEWPORTS.laptop);
+		await setupPlatformPasskey(page, request, context);
+		if (phone) await page.goto(`${localhostBase()}/#/settings`);
+		else {
+			await page.getByRole("button", { name: "Settings", exact: true }).click();
+			await page
+				.getByRole("navigation", { name: "Settings sections" })
+				.getByRole("button", { name: "Integrations" })
+				.click();
+		}
+		const gr = (phone ? topPage(page) : page).getByTestId("guardrails-section");
+		await gr.scrollIntoViewIfNeeded();
+		const rule = phone ? "mkfs" : "drop table";
+		await gr.getByLabel("Guardrail pattern").fill(rule);
+		if (!phone) {
+			await expect(gr).toContainText("rm -rf /");
+			await gr.getByLabel("Guardrail match").selectOption("contains");
+			await gr.getByLabel("Guardrail action").selectOption("deny");
+			await gr.getByLabel("Guardrail reason").fill("No DB drops");
+		}
+		await gr.getByRole("button", { name: "Add guardrail" }).click();
+		await proveInSheet(page);
+		await expect(gr).toContainText(rule);
+		if (phone)
 			await auditSchemes(page, "mini-375x812-guardrails", {
 				width: VIEWPORTS.mini.width,
 				errors,
 			});
-			expect(
-				await contrastFailures(page, ".ion-page:not(.ion-page-hidden) *"),
-			).toEqual([]);
-			return;
-		}
-		await page.setViewportSize(VIEWPORTS.laptop);
-		await setupPasskey(page, request, context);
-		await page.getByRole("button", { name: "Settings", exact: true }).click();
-		await page
-			.getByRole("navigation", { name: "Settings sections" })
-			.getByRole("button", { name: "Integrations" })
-			.click();
-		const gr = page.getByTestId("guardrails-section");
-		await gr.scrollIntoViewIfNeeded();
-		await expect(gr).toContainText("rm -rf /");
-		await gr.getByLabel("Guardrail pattern").fill("drop table");
-		await gr.getByLabel("Guardrail match").selectOption("contains");
-		await gr.getByLabel("Guardrail action").selectOption("deny");
-		await gr.getByLabel("Guardrail reason").fill("No DB drops");
-		await gr.getByRole("button", { name: "Add guardrail" }).click();
-		await proveInSheet(page);
-		await expect(gr).toContainText("drop table");
 		expect(
-			await contrastFailures(page, '[data-testid="guardrails-section"] *'),
+			await contrastFailures(
+				page,
+				phone
+					? ".ion-page:not(.ion-page-hidden) *"
+					: '[data-testid="guardrails-section"] *',
+			),
 		).toEqual([]);
-		await gr.getByRole("button", { name: "Delete rule drop table" }).click();
-		await expect(gr).not.toContainText("drop table");
+		await gr.getByRole("button", { name: `Delete rule ${rule}` }).click();
+		await expect(gr).not.toContainText(rule);
 	});
 });

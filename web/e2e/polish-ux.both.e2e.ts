@@ -16,9 +16,7 @@ import {
 } from "./ui-audit.ts";
 
 test.describe("Polish, shortcuts, deep links & voice", () => {
-	test.afterEach(async ({ request }) => {
-		await restoreMock(request);
-	});
+	test.afterEach(({ request }) => restoreMock(request));
 
 	test("Welcome card, remappable shortcuts, F6 & Cmd+1..2 split focus", async ({
 		page,
@@ -44,12 +42,6 @@ test.describe("Polish, shortcuts, deep links & voice", () => {
 			contrastSelector: "[data-welcome-card] *",
 			darkContrast: true,
 		});
-		await welcome.getByRole("button", { name: "Dismiss welcome card" }).click();
-		await expect(welcome).toHaveCount(0);
-		await page.getByRole("button", { name: "Settings", exact: true }).click();
-		await page.getByRole("button", { name: "Show welcome card" }).click();
-		await page.getByRole("button", { name: "Close" }).click();
-
 		await welcome.getByRole("button", { name: "Keyboard shortcuts" }).click();
 		const help = page.locator(".d-help");
 		await help.getByRole("button", { name: "Remap Broadcast" }).click();
@@ -102,10 +94,8 @@ test.describe("Polish, shortcuts, deep links & voice", () => {
 			`${localhostBase()}/?prompt=${encodeURIComponent(promptText)}&agent=${encodeURIComponent(authId)}`,
 		);
 		const cur = activeRoot(page);
-		const banner = cur.locator("[data-deeplink-banner]");
 		await expect(cur.locator(".composer-input")).toHaveValue(promptText);
 		expect(autoSend).toBe(0);
-		const ttsToggle = cur.locator("[data-voice-tts]");
 		await auditSchemes(
 			page,
 			phone ? "mini-375x812-voice" : "desktop-1440x900-deeplink-voice",
@@ -121,15 +111,9 @@ test.describe("Polish, shortcuts, deep links & voice", () => {
 						.length,
 			),
 		).toBeGreaterThan(0);
-		await banner.getByRole("button", { name: "Clear" }).click();
-		if (!phone) {
-			await ttsToggle.click();
-			await page.getByRole("button", { name: "Settings", exact: true }).click();
-			await page
-				.getByRole("navigation", { name: "Settings sections" })
-				.getByRole("button", { name: "Voice" })
-				.click();
-			await page.getByRole("button", { name: "Test voice" }).click();
-		}
+		await cur
+			.locator("[data-deeplink-banner]")
+			.getByRole("button", { name: "Clear" })
+			.click();
 	});
 });

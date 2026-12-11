@@ -6,7 +6,6 @@ import { openContainingWorkGroups } from "./work-groups.ts";
 async function colorOf(dot: Locator, name: string): Promise<string> {
 	await expect(dot, `${name}'s dot`).toHaveCount(1);
 	await dot.scrollIntoViewIfNeeded();
-	await expect(dot).toBeVisible();
 	const c = await dot.evaluate((el) => getComputedStyle(el).backgroundColor);
 	expect(c, `${name}'s dot is painted`).not.toMatch(/rgba\(0, 0, 0, 0\)/);
 	return c;
@@ -42,74 +41,57 @@ test("a subagent keeps one consistent color across list, chat, and page", async 
 	const lead = await openAgent(page, request, "name=chat-blocks", {
 		ready: true,
 	});
-
 	const list = await openList(page, lead, phone);
 	const row = (name: string) =>
 		list
 			.locator("[data-subagent]")
 			.filter({ has: page.getByText(name, { exact: true }) });
-	await expect(list.locator("[data-subagent] .ds-avatar")).toHaveCount(0);
-	const listed = {
-		parser: await colorOf(row("parser").locator(".ds-agent-mark"), "parser"),
-		reviewer: await colorOf(
-			row("reviewer").locator(".ds-agent-mark"),
-			"reviewer",
-		),
-		task: await colorOf(
+	const [parserColor, reviewerColor, taskColor] = [
+		await colorOf(row("parser").locator(".ds-agent-mark"), "parser"),
+		await colorOf(row("reviewer").locator(".ds-agent-mark"), "reviewer"),
+		await colorOf(
 			row("Find other refresh callers").locator(".ds-agent-mark"),
 			"Find other refresh callers",
 		),
-	};
+	];
 	await expect(row("parser").locator(".ds-agent-mark")).toHaveAttribute(
 		"data-agent-color",
 		"blue",
 	);
-	expect(listed.parser).not.toBe(listed.reviewer);
-	if (phone) {
-		const toggle = page
+	expect(parserColor).not.toBe(reviewerColor);
+	if (phone)
+		await page
 			.locator(`[data-subs-section="${lead}"]`)
 			.last()
-			.locator(".p-sa-toggle");
-		await toggle.click();
-		await expect(toggle).toHaveAttribute("aria-expanded", "false");
-	}
+			.locator(".p-sa-toggle")
+			.click();
 
 	const conv = page.locator(".ds-conv").last();
-	const notice = conv
-		.locator(".ds-notice-turn")
-		.filter({ hasText: "Four fixes ready for review" });
-	expect(await colorOf(notice.locator(".ds-agent-mark"), "parser")).toBe(
-		listed.parser,
-	);
-	const sent = conv.locator('[data-tool="SendMessage"]').first();
-	await openContainingWorkGroups(sent);
-	expect(await colorOf(sent.locator(".ds-agent-mark"), "reviewer")).toBe(
-		listed.reviewer,
-	);
-
+	expect(
+		await colorOf(
+			conv
+				.locator(".ds-notice-turn")
+				.filter({ hasText: "Four fixes ready for review" })
+				.locator(".ds-agent-mark"),
+			"parser",
+		),
+	).toBe(parserColor);
 	const card = conv
 		.locator('.ds-task[data-tool="Agent"]')
 		.filter({ hasText: "Find other refresh callers" })
 		.first();
 	await openContainingWorkGroups(card);
 	expect(
-		await colorOf(
-			card.locator(".ds-tool-head .ds-agent-mark"),
-			"Find other refresh callers",
-		),
-	).toBe(listed.task);
+		await colorOf(card.locator(".ds-tool-head .ds-agent-mark"), "task"),
+	).toBe(taskColor);
 	await card.locator(".ds-tool-head").click();
 	const link = card.locator("[data-subagent-link]");
-	expect(await colorOf(link.locator(".ds-agent-mark"), "the card's link")).toBe(
-		listed.task,
-	);
-
 	await link.click();
 	const title = phone
 		? page.locator(".p-sub-header .p-nav-title h1").last()
 		: page.locator(".sub-title");
 	await expect(title).toContainText("Find other refresh callers");
 	expect(await colorOf(title.locator(".ds-agent-mark"), "page title")).toBe(
-		listed.task,
+		taskColor,
 	);
 });

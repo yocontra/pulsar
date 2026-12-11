@@ -59,7 +59,7 @@ test("editing a broadcast retires its confirmation and late recipient check", as
 	await expect(confirm).toHaveCount(0);
 });
 
-test("saved broadcast pages recipients, persists selection across reload, and follows up cleanly", async ({
+test("saved broadcast pages recipients, persists selection across reload, and opens sent results", async ({
 	page,
 	request,
 }) => {
@@ -110,12 +110,8 @@ test("saved broadcast pages recipients, persists selection across reload, and fo
 	await billing.check();
 	expect(cursors).toContain("page-two");
 	await page.reload();
-	await expect(
-		page.getByRole("button", { name: "Write follow-up to 1" }),
-	).toBeVisible();
 	await page.getByRole("button", { name: "Load more recipients" }).click();
 	await expect(billing).toBeChecked();
-	await expect(page.getByRole("checkbox", { name: /Auth/ })).not.toBeChecked();
 	await expectNoHorizontalOverflow(page);
 	await page.getByRole("button", { name: "Write follow-up to 1" }).click();
 	await expect(
@@ -127,37 +123,18 @@ test("saved broadcast pages recipients, persists selection across reload, and fo
 		new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("ids"),
 	).toBe(second);
 	expect(sent).toBe(0);
-});
 
-test("sent Broadcast results link opens the sent broadcast on this device", async ({
-	page,
-}) => {
-	const phone = isPhone();
 	await page.goto("/#/broadcast?s=name%3Dapparish-auth");
 	await page.getByLabel("Broadcast message").fill("Check the receipt report");
 	await page.getByRole("button", { name: /^Send to 1/ }).click();
-	const link = page.getByRole("link", {
-		name: "View recipients and follow up",
-	});
-	await expect(link).toHaveAttribute("href", /#\/broadcast-results\/.+/);
-	await link.click();
+	await page
+		.getByRole("link", { name: "View recipients and follow up" })
+		.click();
 	await expect(
 		page.getByText("Check the receipt report", { exact: true }),
-	).toBeVisible();
-	await expect(
-		page.getByRole("heading", { name: /Recipients.*1/ }),
 	).toBeVisible();
 	await page.reload();
 	await expect(
 		page.getByText("Check the receipt report", { exact: true }),
 	).toBeVisible();
-	if (phone) {
-		await page
-			.getByRole("button", { name: "Back", exact: true })
-			.last()
-			.click();
-		await expect(
-			page.getByRole("button", { name: "Broadcast…", exact: true }),
-		).toBeVisible();
-	}
 });

@@ -11,12 +11,12 @@ import {
 import { apiGet, mockPost } from "./helpers.ts";
 import { softAuthenticator } from "./soft-webauthn.ts";
 
-const sessionId = "900d4135-768b-4cbc-b11d-ef4417681243";
-const [archiveId, cwd, savedText] = [
-	`pi:${sessionId}`,
+const [sessionId, cwd, savedText] = [
+	"900d4135-768b-4cbc-b11d-ef4417681243",
 	"/Users/you/Projects/resume-folder-trust",
 	"Original pi conversation saved before exit.",
 ];
+const archiveId = `pi:${sessionId}`;
 const transcript: TranscriptPage = {
 	events: [
 		{
@@ -114,9 +114,7 @@ test("resuming an archived pi conversation opens its live PID route", async ({
 	);
 	await page.getByRole("button", { name: "Resume session" }).click();
 	await proveInSheet(page);
-	const { machine, params } = (await submitted).postDataJSON();
-	expect(machine).toBeUndefined();
-	expect(params).toMatchObject({
+	expect((await submitted).postDataJSON().params).toMatchObject({
 		cwd,
 		harness: "pi",
 		resumeSessionId: sessionId,

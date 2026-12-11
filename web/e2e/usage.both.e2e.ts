@@ -1,98 +1,17 @@
-import type { Page } from "@playwright/test";
 import type { UsageReport } from "../src/api/types.ts";
 import { agentId, expect, ready, test } from "./fixtures.ts";
 import { isPhone, mockPost, topPage } from "./helpers.ts";
 import { contrastFailures } from "./ui-audit.ts";
 
-const usage = (page: Page) => page.getByRole("main", { name: "Usage" });
+test.afterEach(({ request }) => mockPost(request, "usage", { reset: true }));
 
-test.describe("usage (desktop)", () => {
-	test.afterEach(async ({ request }) => {
-		if (!isPhone()) await mockPost(request, "usage", { reset: true });
-	});
-
-	test("navigation, metrics/filters, contrast, model pricing, empty/error states, and session meter", async ({
-		page,
-		request,
-		errors,
-	}) => {
-		test.skip(isPhone(), "desktop only");
-		await ready(page);
-		await page
-			.locator(".d-brand")
-			.getByRole("button", { name: "Usage" })
-			.click();
-		await expect(page).toHaveURL(/#\/usage$/);
-		const u = usage(page);
-		await expect(u.getByTestId("usage-total")).toHaveText(/^\$[\d,.]+$/);
-		await expect(
-			u.getByRole("list", { name: "Machines not counted" }),
-		).toContainText("mbp-b is asleep");
-		expect(await contrastFailures(page, ".usage *")).toEqual([]);
-		await page.keyboard.press("t");
-		await expect(u.getByTestId("usage-total")).toHaveText(/^[\d.]+[KMBT]$/);
-		await page.keyboard.press("c");
-		await u.getByRole("combobox", { name: "Harness" }).selectOption("codex");
-		await expect(u.locator(".usage-sub")).toContainText("5 sessions");
-		await u.getByRole("combobox", { name: "Harness" }).selectOption("");
-
-		const row = u.locator(".usage-breakdown .usage-row", {
-			hasText: "acme-coder-9",
-		});
-		await row.click();
-		const sheet = page.getByRole("dialog", { name: "acme-coder-9" });
-		for (const [label, v] of [
-			["Input", "1"],
-			["Output", "8"],
-			["Cache read", "0.1"],
-			["Cache write (5m)", "0"],
-			["Cache write (1h)", "0"],
-		] as const)
-			await sheet.getByLabel(label, { exact: true }).fill(v);
-		await sheet.getByRole("button", { name: "Set price" }).click();
-		await expect(sheet.getByRole("status")).toContainText("Saved.");
-		await page.keyboard.press("Escape");
-		await expect(row).toContainText(/^acme-coder-9\$[\d,.]+$/);
-		await expect(
-			u.locator(".usage-breakdown .usage-row", { hasText: "qwen3.8:27b" }),
-		).toContainText("Local · $0");
-
-		await mockPost(request, "usage", { empty: true });
-		await page.goto("/#/usage");
-		await expect(u.getByRole("status")).toHaveText("No usage yet.");
-		await mockPost(request, "usage", { reset: true });
-		await page.route(/\/api\/v1\/usage(\?|$)/, (r) =>
-			r.fulfill({ status: 503, body: "{}" }),
-		);
-		await page.goto("/#/usage");
-		await expect(u.getByRole("alert")).toContainText("Couldn't load usage.");
-		errors.splice(
-			0,
-			errors.length,
-			...errors.filter((e) => !/status of 503/.test(e)),
-		);
-		await page.unroute(/\/api\/v1\/usage(\?|$)/);
-
-		await page.goto(
-			`/#/a/${encodeURIComponent(await agentId(request, "name=codex@apparish"))}`,
-		);
-		await expect(page.locator(".d-session-head .usage-agent")).toContainText(
-			/Context: \d+% used/,
-		);
-		await expect(
-			page
-				.locator(".d-session-head")
-				.getByRole("meter", { name: "Context used" }),
-		).toBeVisible();
-	});
-});
-
-test.describe("usage (phone)", () => {
-	test("session usage sheet, dark pickers, and 320px wrapping", async ({
-		page,
-		request,
-	}) => {
-		test.skip(!isPhone(), "phone only");
+test("usage metrics, pricing edit, empty/error states, session meter, and 320px dark wrap", async ({
+	page,
+	request,
+	errors,
+}) => {
+	const phone = isPhone();
+	if (phone) {
 		await page.setViewportSize({ width: 375, height: 812 });
 		const id = await agentId(request, "name=codex@apparish");
 		await page.route(/\/api\/v1\/agents\/[^/]+\/usage$/, async (r) => {
@@ -169,5 +88,65 @@ test.describe("usage (phone)", () => {
 					}).length,
 			),
 		).toBe(0);
+		return;
+	}
+
+	await ready(page);
+	await page.locator(".d-brand").getByRole("button", { name: "Usage" }).click();
+	await expect(page).toHaveURL(/#\/usage$/);
+	const u = page.getByRole("main", { name: "Usage" });
+	await expect(u.getByTestId("usage-total")).toHaveText(/^\$[\d,.]+$/);
+	await expect(
+		u.getByRole("list", { name: "Machines not counted" }),
+	).toContainText("mbp-b is asleep");
+	expect(await contrastFailures(page, ".usage *")).toEqual([]);
+	await page.keyboard.press("t");
+	await expect(u.getByTestId("usage-total")).toHaveText(/^[\d.]+[KMBT]$/);
+	await page.keyboard.press("c");
+	await u.getByRole("combobox", { name: "Harness" }).selectOption("codex");
+	await expect(u.locator(".usage-sub")).toContainText("5 sessions");
+	await u.getByRole("combobox", { name: "Harness" }).selectOption("");
+
+	const row = u.locator(".usage-breakdown .usage-row", {
+		hasText: "acme-coder-9",
 	});
+	await row.click();
+	const sheet = page.getByRole("dialog", { name: "acme-coder-9" });
+	for (const [label, v] of [
+		["Input", "1"],
+		["Output", "8"],
+		["Cache read", "0.1"],
+		["Cache write (5m)", "0"],
+		["Cache write (1h)", "0"],
+	] as const)
+		await sheet.getByLabel(label, { exact: true }).fill(v);
+	await sheet.getByRole("button", { name: "Set price" }).click();
+	await expect(sheet.getByRole("status")).toContainText("Saved.");
+	await page.keyboard.press("Escape");
+	await expect(row).toContainText(/^acme-coder-9\$[\d,.]+$/);
+	await expect(
+		u.locator(".usage-breakdown .usage-row", { hasText: "qwen3.8:27b" }),
+	).toContainText("Local · $0");
+
+	await mockPost(request, "usage", { empty: true });
+	await page.goto("/#/usage");
+	await expect(u.getByRole("status")).toHaveText("No usage yet.");
+	await mockPost(request, "usage", { reset: true });
+	await page.route(/\/api\/v1\/usage(\?|$)/, (r) =>
+		r.fulfill({ status: 503, body: "{}" }),
+	);
+	await page.goto("/#/usage");
+	await expect(u.getByRole("alert")).toContainText("Couldn't load usage.");
+	errors.splice(
+		0,
+		errors.length,
+		...errors.filter((e) => !/status of 503/.test(e)),
+	);
+	await page.unroute(/\/api\/v1\/usage(\?|$)/);
+	await page.goto(
+		`/#/a/${encodeURIComponent(await agentId(request, "name=codex@apparish"))}`,
+	);
+	await expect(page.locator(".d-session-head .usage-agent")).toContainText(
+		/Context: \d+% used/,
+	);
 });

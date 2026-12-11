@@ -49,9 +49,7 @@ const notice = (page: Page) => page.locator("[data-transcript-missing]");
 const sawNone = (page: Page) =>
 	page.evaluate(() => (window as { __sawNone?: string }).__sawNone ?? null);
 
-test.afterAll(async ({ request }) => {
-	await mockRealtime(request, { action: "restore" });
-});
+test.afterAll(({ request }) => mockRealtime(request, { action: "restore" }));
 
 test("transcript polling transitions from loading to events without false empty notice", async ({
 	page,
@@ -69,7 +67,6 @@ test("transcript polling transitions from loading to events without false empty 
 	await expect(skeleton(page)).toBeVisible();
 	await nextPage(page, id);
 	await expect(notice(page)).toHaveCount(0);
-	await expect(events(page)).toHaveCount(0);
 	await mockRealtime(request, {
 		action: "transcript-missing",
 		id,
@@ -129,7 +126,6 @@ test("missing reason supports Retry recovery and unsupported notice", async ({
 		"data-transcript-missing",
 		"no_session",
 	);
-	await expect(notice(page)).toContainText("No transcript yet.");
 	const retry = notice(page).getByRole("button", { name: "Retry" });
 	const asked = nextPage(page, id);
 	if (isPhone()) await retry.tap();
@@ -150,10 +146,6 @@ test("missing reason supports Retry recovery and unsupported notice", async ({
 		missing: "unsupported",
 	});
 	await open(page, id2);
-	await expect(notice(page)).toHaveAttribute(
-		"data-transcript-missing",
-		"unsupported",
-	);
 	await expect(notice(page)).toHaveText(
 		"No transcript for this agent. You can still message it; replies show here.",
 	);

@@ -18,9 +18,7 @@ const ceremonies = (page: Page) =>
 	);
 
 async function expectProven(page: Page, yes: boolean) {
-	await page.evaluate(() => {
-		location.hash = "#/";
-	});
+	await page.evaluate(() => (location.hash = "#/"));
 	if (phone()) await page.getByTestId("tab-settings").click();
 	await expect(
 		page.getByRole("button", { name: /^Prove Human: / }).first(),
@@ -59,9 +57,7 @@ test.describe("Prove Human once", () => {
 		await page.goto(`${localhostBase()}/`);
 		await addAuthenticator(page, context);
 	});
-	test.afterEach(async ({ request }) => {
-		await mockRealtime(request, { action: "restore" });
-	});
+	test.afterEach(({ request }) => mockRealtime(request, { action: "restore" }));
 
 	test("prove once, then prompt, send, and Stop without a second check", async ({
 		page,
@@ -123,14 +119,12 @@ test.describe("Prove Human once", () => {
 		await sheet(page)
 			.getByRole("button", { name: /^Prove with/ })
 			.click();
-
 		const second = await context.newPage();
 		await second.goto(`${localhostBase()}/`);
 		await addAuthenticator(second, context);
 		await expectProven(second, true);
 		await page.reload();
 		await expectProven(page, true);
-
 		if (phone()) await second.getByTestId("tab-settings").click();
 		await second
 			.getByRole("button", { name: /^Prove Human: / })
@@ -142,7 +136,6 @@ test.describe("Prove Human once", () => {
 		await page.bringToFront();
 		await expectProven(page, false);
 		await second.close();
-
 		await page.reload();
 		await expectProven(page, false);
 		expect(

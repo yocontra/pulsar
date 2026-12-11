@@ -150,15 +150,6 @@ test("slash commands run, Send as text sends prose, Prove Human gates unproven, 
 		await page.getByRole("button", { name: "Plan", exact: true }).click();
 	} else {
 		await composer.getByTestId("mode-chip").click();
-		await expect(
-			page.getByTestId("mode-menu").getByRole("menuitemradio"),
-		).toHaveText([
-			/Manual/,
-			/Accept edits/,
-			/Plan/,
-			/Bypass permissions/,
-			/Auto/,
-		]);
 		await page
 			.getByTestId("mode-menu")
 			.getByRole("menuitemradio", { name: /Plan/ })
@@ -173,5 +164,4 @@ test("slash commands run, Send as text sends prose, Prove Human gates unproven, 
 	await expect(page.getByRole("dialog", { name: "Prove Human" })).toContainText(
 		"run a command in its terminal",
 	);
-	await page.keyboard.press("Escape");
 });

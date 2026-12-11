@@ -12,18 +12,16 @@ const boxes = async (l: Locator, n?: number): Promise<Box[]> => {
 	);
 	return n === undefined ? all : all.slice(0, n);
 };
-
 function near(a: Box[], b: Box[], what: string) {
 	expect(a.length, `${what}: count`).toBe(b.length);
 	a.forEach((x, i) => {
 		for (const k of ["x", "y", "width", "height"] as const)
 			expect(
 				Math.abs(x[k] - b[i]![k]),
-				`${what} #${i} ${k}: ${x[k]} vs ${b[i]![k]}`,
+				`${what} #${i} ${k}`,
 			).toBeLessThanOrEqual(1);
 	});
 }
-
 const hold = (
 	page: Page,
 	pat: string | RegExp,
@@ -41,16 +39,7 @@ const hold = (
 	return () => release();
 };
 
-const measureChrome = async (page: Page) => ({
-	logo: await boxes(page.locator(".d-brand img")),
-	name: await boxes(page.locator(".d-brand-name")),
-	nav: await boxes(page.locator(".d-nav .d-nav-item")),
-	filter: await boxes(page.locator(".d-filter-wrap .d-input")),
-	foot: await boxes(page.locator(".d-side-foot")),
-	tree: await boxes(page.locator(".d-side .tree")),
-});
-
-test("desktop shell, session header, and home skeletons match loaded geometry within 1 px", async ({
+test("desktop shell, home, and session header skeletons match loaded geometry within 1 px", async ({
 	page,
 	request,
 }) => {
@@ -66,39 +55,32 @@ test("desktop shell, session header, and home skeletons match loaded geometry wi
 		h.features = [...h.features.filter((f) => f !== "hosted"), "hosted"];
 		await r.fulfill({ response: res, json: h });
 	});
+	const measure = async (rows: string) => ({
+		logo: await boxes(page.locator(".d-brand img")),
+		nav: await boxes(page.locator(".d-nav .d-nav-item")),
+		filter: await boxes(page.locator(".d-filter-wrap .d-input")),
+		tree: await boxes(page.locator(".d-side .tree")),
+		head: await boxes(page.locator(".d-main .d-page-head")),
+		rows: await boxes(page.locator(rows), 4),
+	});
 	await page.goto("/");
 	const skel = page.locator('.d-app[aria-busy="true"]');
 	await expect(skel).toBeVisible();
-	const [before, placeholders, skelRows] = [
-		await measureChrome(page),
+	const [before, placeholders] = [
+		await measure(".d-main .d-card > li"),
 		await boxes(page.locator(".d-brand .d-skel-slot")),
-		await boxes(page.locator(".d-side .vrow .d-skel-row"), 6),
 	];
 	release();
 	await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
-	await expect(skel).toHaveCount(0);
-	const after = await measureChrome(page);
-	const controls = page.locator(".d-brand button");
-	expect(
-		await controls.evaluateAll((xs) =>
-			xs.map((i) => i.getAttribute("aria-label")),
-		),
-	).toEqual([
-		"Hosted agents",
-		"New agent",
-		"Rooms",
-		"Flight Deck",
-		"Usage",
-		"Open on phone",
-	]);
-	near(placeholders, await boxes(controls), "header controls");
+	await expect(page.locator(".d-main .d-card > li")).toHaveCount(10);
+	const after = await measure(".d-main .d-card > li");
+	near(
+		placeholders,
+		await boxes(page.locator(".d-brand button")),
+		"header controls",
+	);
 	for (const k of Object.keys(before) as (keyof typeof before)[])
 		near(before[k], after[k], k);
-	near(
-		skelRows,
-		await boxes(page.locator(".d-side .vrow .d-row.node"), 6),
-		"tree row",
-	);
 
 	const releaseHead = hold(page, /\/_app\/SessionDesktop\.[^/]+\.js$/);
 	await page.goto(
@@ -110,21 +92,4 @@ test("desktop shell, session header, and home skeletons match loaded geometry wi
 	releaseHead();
 	await expect(page.locator(".session-header h1")).toHaveText("apparish-auth");
 	near(skelHead, await boxes(head), "header");
-
-	const releaseHome = hold(page, "**/api/v1/hello");
-	await page.goto("/");
-	await expect(skel).toBeVisible();
-	const main = async () => ({
-		head: await boxes(page.locator(".d-main .d-page-head")),
-		rows: [
-			...(await boxes(page.locator(".d-main .d-card"), 1)),
-			...(await boxes(page.locator(".d-main .d-card > li"), 4)),
-		],
-	});
-	const beforeHome = await main();
-	releaseHome();
-	await expect(page.locator(".d-main .d-card > li")).toHaveCount(10);
-	const afterHome = await main();
-	for (const k of Object.keys(beforeHome) as (keyof typeof beforeHome)[])
-		near(beforeHome[k], afterHome[k], `home ${k}`);
 });

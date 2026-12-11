@@ -72,12 +72,10 @@ test("platform styling, metrics, tab scroll/history, back button, pushed hide, a
 	);
 	const top = page.locator("ion-nav > .ion-page:last-child");
 	await expect(top.locator("ion-title")).toHaveCount(0);
-	const rowMetrics = await top
-		.locator(".p-tab-row")
-		.evaluate((r) => ({
-			top: r.getBoundingClientRect().top,
-			height: r.getBoundingClientRect().height,
-		}));
+	const rowMetrics = await top.locator(".p-tab-row").evaluate((r) => ({
+		top: r.getBoundingClientRect().top,
+		height: r.getBoundingClientRect().height,
+	}));
 	expect(rowMetrics.top).toBeGreaterThanOrEqual(47);
 	expect(rowMetrics.height).toBeLessThanOrEqual(64);
 
