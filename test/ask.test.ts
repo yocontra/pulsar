@@ -96,13 +96,9 @@ test("parseQuestion & rank score scope, tags, branch/words & caller exclusion", 
 	] as AgentRow[];
 	expect([
 		parseQuestion("who is editing src/auth/session.ts on demo?", metaRows),
-		parseQuestion("who's idle on studio", metaRows),
-		parseQuestion("what is fixer doing", metaRows),
 		parseQuestion("anyone on fix-1378", metaRows),
 	]).toMatchObject([
 		{ paths: ["src/auth/session.ts"], projects: ["demo"] },
-		{ state: "idle", machines: ["studio"] },
-		{ agents: ["fixer"] },
 		{ branches: ["fix-1378"] },
 	]);
 

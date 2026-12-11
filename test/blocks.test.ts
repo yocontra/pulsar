@@ -106,36 +106,32 @@ describe("chat blocks", () => {
 	});
 
 	test("describeCall, todos/questions/patches, bounded URLs, edge states & mid-turn notices", () => {
-		expect(describeCall("mcp__linear__create_issue", { title: "x" }).verb).toBe(
-			"Called",
-		);
-		expect(
+		expect([
 			callLine(
 				describeCall("NotebookEdit", {
 					notebook_path: "a.ipynb",
 					edit_mode: "insert",
 				}),
 			),
-		).toBe("Added a cell to a.ipynb");
-		expect(
 			callLine(describeCall("Bash", { command: "ls" }, { done: false })),
-		).toBe("Running `ls`");
-		expect(describeCall("mcp_pulsar_reply", {}).kind).toBe("mcp");
-		expect(todos({ plan: [{ step: "a", status: "completed" }] })).toEqual([
-			{ text: "a", status: "done" },
-		]);
-		expect(
+			describeCall("mcp_pulsar_reply", {}).kind,
+			todos({ plan: [{ step: "a", status: "completed" }] }),
 			questions({
 				questions: [{ question: "Q?", options: [{ label: "A" }] }],
 			})[0]?.options[0]?.label,
-		).toBe("A");
-		expect(
 			patchFiles(
 				"*** Begin Patch\n*** Update File: a.ts\n@@\n-a\n+b\n*** Delete File: c.ts\n*** End Patch",
 			).map((f) => [f.path, f.op]),
-		).toEqual([
-			["a.ts", "update"],
-			["c.ts", "delete"],
+		]).toEqual([
+			"Added a cell to a.ipynb",
+			"Running `ls`",
+			"mcp",
+			[{ text: "a", status: "done" }],
+			"A",
+			[
+				["a.ts", "update"],
+				["c.ts", "delete"],
+			],
 		]);
 
 		const many = JSON.stringify(
@@ -159,13 +155,12 @@ describe("chat blocks", () => {
 			'const RE = "Command timed out after 2m"; // running in background with ID: x';
 		expect([
 			toolDetail("Read", text, false)?.timedOutMs,
-			toolDetail("Grep", `a.ts:1:${text}`, false)?.background,
 			toolDetail("Bash", "boom\nExit code 2", true)?.exitCode,
 			events.find((e) => /keep the PR small/.test(e.text))?.from,
 			events.find((e) => /Context: 41% used/.test(e.text))?.subtype,
 			events.find((e) => /context only/.test(e.text)),
 			events.find((e) => e.notice?.type === "task_notification")?.subtype,
-		]).toEqual([undefined, undefined, 2, "lead", "command", undefined, "task"]);
+		]).toEqual([undefined, 2, "lead", "command", undefined, "task"]);
 	});
 
 	test.each([

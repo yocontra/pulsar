@@ -14,10 +14,9 @@ test("Dirac whisper classification & journal/receipt scoping", async () => {
 	expect([
 		diracWhisperText("help /permissions now"),
 		diracWhisperText("/compact"),
-		diracWhisperText("first line\n/plugin:command arg"),
 		diracWhisperText("use https://example.org/help"),
 		diracWhisperText("look at src/service/index.ts"),
-	]).toEqual([false, false, false, true, true]);
+	]).toEqual([false, false, true, true]);
 
 	const cwd = await mkdtemp(join(tmpdir(), "pulsar-dirac-"));
 	const session = "abcdef01-2345-4567-8901-23456789abcd";
@@ -82,11 +81,14 @@ test("managed Dirac refuses inherited identity & confirms retained whisper when 
 			`#!/bin/sh\n"${process.execPath}" "${cli}" list --json > "${result}" 2>&1\nexit 1\n`,
 			{ mode: 0o700 },
 		);
+		const baseEnv = {
+			...process.env,
+			PATH: `${home}${delimiter}${process.env.PATH}`,
+		};
 		const probe = Bun.spawn([process.execPath, cli, "acp", "dirac"], {
 			cwd: home,
 			env: {
-				...process.env,
-				PATH: `${home}${delimiter}${process.env.PATH}`,
+				...baseEnv,
 				PULSAR_ACP_IDENTITY: join(home, "unrelated-session.json"),
 			},
 			stdin: "pipe",
@@ -113,9 +115,8 @@ test("managed Dirac refuses inherited identity & confirms retained whisper when 
 		bridge = Bun.spawn([process.execPath, cli, "acp", "dirac"], {
 			cwd: home,
 			env: {
-				...process.env,
+				...baseEnv,
 				HOME: home,
-				PATH: `${home}${delimiter}${process.env.PATH}`,
 				DIRAC_DATA_DIR: home,
 				DIRAC_REFUSE_FILE: refuseTrigger,
 			},

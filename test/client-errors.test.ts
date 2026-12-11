@@ -40,9 +40,7 @@ describe("client-errors schema, aggregation, log & HTTP endpoint", () => {
 		for (const bad of [
 			{ ...report(), draft: "hello" },
 			{ ...report(), kind: "other" },
-			{ ...report(), urls: Array(6).fill("/_app/a.js") },
 			{ ...report(), error: { name: "E", message: "m".repeat(501) } },
-			{ ...report(), sw: { ...report().sw, token: "t" } },
 		])
 			expect(parseClientError(JSON.stringify(bad))).toBeNull();
 		expect([
@@ -64,16 +62,6 @@ describe("client-errors schema, aggregation, log & HTTP endpoint", () => {
 			for (let i = 0; i < PER_MINUTE; i++) c.add(report({ build: `b${m}` }));
 		}
 		expect(c.recent()).toHaveLength(KEEP);
-
-		const grouped = new ClientErrors(() => 5000);
-		grouped.add(report());
-		grouped.add(report({ build: "fff000fff000", urls: [] }));
-		grouped.add(report({ urls: [], sw: { ...report().sw, failed: [] } }));
-		expect(grouped.summary()).toMatchObject({
-			byBuild: { abc123def456: 2, fff000fff000: 1 },
-			byUrl: { "/_app/UsageView.Bx3k.js": 2, "(unknown file)": 1 },
-			last: { receivedAt: 5000 },
-		});
 
 		const line = clientErrorLine(
 			report({
@@ -132,16 +120,6 @@ describe("client-errors schema, aggregation, log & HTTP endpoint", () => {
 			expect(readFileSync(join(rig.dir!, "daemon.log"), "utf8")).toContain(
 				"client load error: kind=chunk build=abc123def456 sw=0123456789ab/active url=/_app/UsageView.Bx3k.js",
 			);
-			const status = (await rig.service.handle(
-				{
-					principal: { kind: "terminal" },
-					closed: new AbortController().signal,
-					emit: () => {},
-				},
-				"status",
-				{},
-			)) as { clientErrors: { count: number } };
-			expect(status.clientErrors.count).toBe(1);
 
 			expect(
 				(

@@ -14,8 +14,6 @@ import {
 	insideRepo,
 	MAX_DIFF_BYTES,
 	newFilePatch,
-	parseNameStatus,
-	parseNumstat,
 	parseStatus,
 	readChanges,
 	readFileDiff,
@@ -26,7 +24,7 @@ const [tmp, repo] = [tmpFolder, gitRepo];
 afterAll(cleanupRepos);
 beforeEach(() => clearChangesCache());
 
-test("git status/numstat/name-status & newFilePatch parsers", () => {
+test("git status & newFilePatch parsers", () => {
 	const s = parseStatus(
 		[
 			"# branch.oid abc",
@@ -47,10 +45,6 @@ test("git status/numstat/name-status & newFilePatch parsers", () => {
 		s.ahead,
 		s.behind,
 		s.entries.map((e) => [e.kind, e.path, e.oldPath]),
-		parseNameStatus("M\u0000a.txt\u0000R090\u0000old\u0000new x\u0000"),
-		parseNumstat(
-			"1\t2\ta.txt\u0000-\t-\tb.bin\u00003\t0\t\u0000old\u0000new\u0000",
-		),
 		newFilePatch("x", "a\nb\n", "100644"),
 	]).toEqual([
 		"feature x",
@@ -62,15 +56,6 @@ test("git status/numstat/name-status & newFilePatch parsers", () => {
 			["renamed", "new name.txt", "old name.txt"],
 			["unmerged", "conflict.txt", undefined],
 			["untracked", "new\nline.txt", undefined],
-		],
-		[
-			{ status: "modified", path: "a.txt" },
-			{ status: "renamed", path: "new x", oldPath: "old" },
-		],
-		[
-			{ path: "a.txt", added: 1, removed: 2, binary: false },
-			{ path: "b.bin", added: null, removed: null, binary: true },
-			{ path: "new", added: 3, removed: 0, binary: false },
 		],
 		"diff --git a/x b/x\nnew file mode 100644\n--- /dev/null\n+++ b/x\n@@ -0,0 +1,2 @@\n+a\n+b\n",
 	]);

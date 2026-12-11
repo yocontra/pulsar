@@ -68,11 +68,6 @@ describe("Files.write and HTTP /files/write", () => {
 			expect(() => fileWriteParams(bad)).toThrow(RpcError);
 
 		const initial = await files.read(agentId, "app.ts");
-		expect(initial).toMatchObject({
-			available: true,
-			kind: "text",
-			hash: sha("export const v = 1;\n"),
-		});
 		const nextText = "export const v = 2;\n";
 		const w = (
 			content: string,

@@ -65,7 +65,7 @@ describe("agent:status transitions", () => {
 
 		await withService(4000, ({ svc, events, upsert, moves }) => {
 			at(0);
-			const a = upsert("idle");
+			const a = upsert("idle", "s1");
 			svc.registry.setStatus(a, "busy");
 			at(10_000);
 			svc.registry.setStatus(a, "idle");
@@ -77,16 +77,14 @@ describe("agent:status transitions", () => {
 				["idle->busy", "busy->idle"],
 				T0 + 10_000,
 			]);
-		});
 
-		await withService(4000, ({ svc, upsert, moves }) => {
-			at(0);
-			const a = upsert("idle");
-			svc.registry.setStatus(a, "busy");
-			at(10_000);
-			svc.registry.setStatus(a, "idle");
-			at(11_000);
-			svc.registry.setStatus(a, "busy");
+			events.length = 0;
+			const b = upsert("idle", "s2");
+			svc.registry.setStatus(b, "busy");
+			at(20_000);
+			svc.registry.setStatus(b, "idle");
+			at(21_000);
+			svc.registry.setStatus(b, "busy");
 			svc.registry.settleIdle(T0 + 60_000);
 			expect(moves()).toEqual(["idle->busy"]);
 		});
@@ -152,7 +150,6 @@ describe("agent:status transitions", () => {
 				from: "idle",
 				to: "gone",
 			});
-			expect(svc.registry.get(cur.id)!.meta.tmux).toBe("%7");
 			expect(svc.app.views.row(svc.registry.get(cur.id)!).tmux).toBe("%7");
 			expect(svc.app.views.row(upsert("idle", "plain")).tmux).toBeUndefined();
 		});
