@@ -3,14 +3,6 @@ import { serve, stageBuild } from "./builds.ts";
 import { expect, test } from "./fixtures.ts";
 import { isPhone, mockPost, openComposer } from "./helpers.ts";
 
-const DRAFT = "half a thought, not sent yet";
-const deploy = async (
-	request: Parameters<typeof serve>[0],
-	body: Parameters<typeof serve>[1],
-) => {
-	await serve(request, body);
-	await mockPost(request, "restart");
-};
 const ownBuild = (page: Page) =>
 	page
 		.evaluate(() =>
@@ -29,55 +21,45 @@ const marked = (page: Page) =>
 			() => (window as { __beforeUpdate?: boolean }).__beforeUpdate === true,
 		)
 		.catch(() => null);
-const updateToast = (page: Page) =>
-	page.locator("[data-sonner-toast]", { hasText: "Pulsar updated" });
 
 test("idle app auto-reloads into new build keeping draft, typing shows Reload prompt, unreachable avoids loop", async ({
 	page,
 	request,
 }) => {
 	const composer = await openComposer(page, request, "name=apparish-auth");
-	const input = composer.locator(".composer-input");
-	await input.fill(DRAFT);
-	await input.blur();
+	await composer
+		.locator(".composer-input")
+		.fill("half a thought, not sent yet");
+	await composer.locator(".composer-input").blur();
 	const route = new URL(page.url()).hash;
 	const next = stageBuild();
 	await mark(page);
 	await page.waitForTimeout(4_500);
-	await deploy(request, { root: next.root });
+	await serve(request, { root: next.root });
+	await mockPost(request, "restart");
 	await expect.poll(() => marked(page), { timeout: 20_000 }).toBe(false);
 	await expect.poll(() => ownBuild(page)).toBe(next.build);
 	expect(new URL(page.url()).hash).toBe(route);
-	await expect(
-		page.locator(".composer").last().locator(".composer-input"),
-	).toHaveValue(DRAFT);
-	await expect(updateToast(page)).toHaveCount(0);
+	const input = page.locator(".composer").last().locator(".composer-input");
+	await expect(input).toHaveValue("half a thought, not sent yet");
+	const toast = page.locator("[data-sonner-toast]", {
+		hasText: "Pulsar updated",
+	});
+	await expect(toast).toHaveCount(0);
 
-	await page
-		.locator(".composer")
-		.last()
-		.locator(".composer-input")
-		.fill("still typ");
+	await input.fill("still typ");
 	const next2 = stageBuild();
 	await mark(page);
-	await deploy(request, { root: next2.root });
-	const toastShown = updateToast(page);
-	for (let i = 0; i < 40 && !(await toastShown.isVisible()); i++) {
-		await page
-			.locator(".composer")
-			.last()
-			.locator(".composer-input")
-			.press("i");
+	await serve(request, { root: next2.root });
+	await mockPost(request, "restart");
+	for (let i = 0; i < 40 && !(await toast.isVisible()); i++) {
+		await input.press("i");
 		await page.waitForTimeout(500);
 	}
-	await expect(toastShown).toBeVisible();
+	await expect(toast).toBeVisible();
 	expect(await marked(page)).toBe(true);
-	const typed = await page
-		.locator(".composer")
-		.last()
-		.locator(".composer-input")
-		.inputValue();
-	const reload = toastShown.getByRole("button", { name: "Reload" });
+	const typed = await input.inputValue();
+	const reload = toast.getByRole("button", { name: "Reload" });
 	await (isPhone() ? reload.tap() : reload.click());
 	await expect.poll(() => marked(page), { timeout: 20_000 }).toBe(false);
 	await expect.poll(() => ownBuild(page)).toBe(next2.build);
@@ -89,9 +71,10 @@ test("idle app auto-reloads into new build keeping draft, typing shows Reload pr
 	page.on("load", () => loads++);
 	await mark(page);
 	await page.waitForTimeout(4_500);
-	await deploy(request, { webBuild: "0123456789ab" });
+	await serve(request, { webBuild: "0123456789ab" });
+	await mockPost(request, "restart");
 	await expect.poll(() => marked(page), { timeout: 20_000 }).toBe(false);
-	await expect(updateToast(page)).toBeVisible({ timeout: 20_000 });
+	await expect(toast).toBeVisible({ timeout: 20_000 });
 	await mark(page);
 	await page.waitForTimeout(7_000);
 	expect(await marked(page)).toBe(true);

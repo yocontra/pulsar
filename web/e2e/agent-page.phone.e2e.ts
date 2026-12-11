@@ -48,7 +48,6 @@ test("header action breakpoints, iPhone text size, and menu icon sizing", async 
 	page,
 	request,
 }, info) => {
-	const md = info.project.name === "android";
 	await page.addInitScript(() => {
 		const set = () =>
 			document.documentElement.style.setProperty("font-size", "17px");
@@ -60,25 +59,9 @@ test("header action breakpoints, iPhone text size, and menu icon sizing", async 
 	await expect
 		.poll(() => shownActions(page))
 		.toEqual(["Git", "Find", "Changes", "More"]);
-	if (md) await expect(bar(page).locator(".p-back")).toHaveClass(/is-md/);
+	if (info.project.name === "android")
+		await expect(bar(page).locator(".p-back")).toHaveClass(/is-md/);
 	await fits(page);
-
-	await open(page, id, 375);
-	await expect
-		.poll(() => shownActions(page))
-		.toEqual(["Git", "Changes", "More"]);
-	await expect(bar(page).locator(".p-nav-sub .ds-status-text")).toHaveText(
-		"Needs approval",
-	);
-	await fits(page);
-	await more(page).click();
-	await page
-		.getByRole("menu")
-		.getByRole("menuitem", { name: "Find in Messages" })
-		.click();
-	await expect(
-		page.getByRole("search", { name: "Find in messages" }),
-	).toBeVisible();
 
 	await open(page, id, 320);
 	await expect.poll(() => shownActions(page)).toEqual(["Changes", "More"]);

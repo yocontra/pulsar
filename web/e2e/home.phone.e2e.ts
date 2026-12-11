@@ -5,7 +5,6 @@ test("phone home chrome, search/summary toggles, ids list, and lazy Ionic ripple
 	request,
 }, info) => {
 	await ready(page);
-	const md = info.project.name === "android";
 	const add = page.getByRole("button", { name: "New agent" });
 	await expect(add).toBeVisible();
 	expect(
@@ -13,22 +12,23 @@ test("phone home chrome, search/summary toggles, ids list, and lazy Ionic ripple
 			(el) =>
 				!!((el.getRootNode() as ShadowRoot).host ?? el).closest("ion-header"),
 		),
-	).toBe(!md);
+	).toBe(info.project.name !== "android");
 
 	const header = page.locator("ion-header.p-bar:visible").last();
 	await expect(header).not.toHaveClass(/header-translucent/);
-	const filters = await header.evaluate((el) =>
-		[el, ...el.querySelectorAll("*")]
-			.map((n) => {
-				const s = getComputedStyle(n);
-				return (
-					s.getPropertyValue("backdrop-filter") ||
-					s.getPropertyValue("-webkit-backdrop-filter")
-				);
-			})
-			.filter((v) => v && v !== "none"),
-	);
-	expect(filters).toEqual([]);
+	expect(
+		await header.evaluate((el) =>
+			[el, ...el.querySelectorAll("*")]
+				.map((n) => {
+					const s = getComputedStyle(n);
+					return (
+						s.getPropertyValue("backdrop-filter") ||
+						s.getPropertyValue("-webkit-backdrop-filter")
+					);
+				})
+				.filter((v) => v && v !== "none"),
+		),
+	).toEqual([]);
 
 	const group = page.locator(".is-summary .p-cell");
 	const [sum, catchUp, field] = [
@@ -52,16 +52,13 @@ test("phone home chrome, search/summary toggles, ids list, and lazy Ionic ripple
 	await sum.click();
 	await expect(page).toHaveURL(/#\/needs$/);
 
-	const [a, b] = [
+	const ids = [
 		await agentId(request, "name=apparish-auth"),
 		await agentId(request, "name=codex@apparish"),
 	];
-	await page.evaluate(
-		(ids) => {
-			location.hash = `#/ids?ids=${ids.map(encodeURIComponent).join(",")}`;
-		},
-		[a, b],
-	);
+	await page.evaluate((list) => {
+		location.hash = `#/ids?ids=${list.map(encodeURIComponent).join(",")}`;
+	}, ids);
 	await expect(
 		page.locator("ion-nav > .ion-page:last-child ion-title").first(),
 	).toHaveText("2 Agents");

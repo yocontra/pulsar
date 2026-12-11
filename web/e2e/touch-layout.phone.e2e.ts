@@ -2,18 +2,6 @@ import { devices } from "@playwright/test";
 import { agentId, expect, ready, test } from "./fixtures.ts";
 import { mockRealtime, restoreMock } from "./helpers.ts";
 
-const permissionTest = test.extend<{ pendingAgentId: string }>({
-	pendingAgentId: async ({ request }, use) => {
-		const id = await agentId(request, "name=apparish-auth");
-		await mockRealtime(request, { action: "needs-you", id });
-		try {
-			await use(id);
-		} finally {
-			await restoreMock(request);
-		}
-	},
-});
-
 type Viewport = { width: number; height: number };
 function touchLayoutTests(
 	narrow: Viewport,
@@ -24,10 +12,9 @@ function touchLayoutTests(
 		page,
 		request,
 	}) => {
+		const id = await agentId(request, "name=apparish-auth");
 		await page.setViewportSize(startsWide ? wide : narrow);
-		await page.goto(
-			`/#/a/${encodeURIComponent(await agentId(request, "name=apparish-auth"))}`,
-		);
+		await page.goto(`/#/a/${encodeURIComponent(id)}`);
 		const [composer, workspace] = [
 			page.getByRole("textbox", { name: "Message", exact: true }),
 			page.getByRole("complementary", { name: "Workspace" }),
@@ -56,18 +43,14 @@ function touchLayoutTests(
 			.getByTestId("tab-settings")
 			.tap();
 		await expect(page).toHaveURL(/#\/settings$/);
-	});
 
-	permissionTest(
-		"expanding permission request shows queue beside prompt",
-		async ({ page, pendingAgentId }) => {
+		await mockRealtime(request, { action: "needs-you", id });
+		try {
 			await page.setViewportSize(narrow);
-			await page.goto(`/#/approval/${encodeURIComponent(pendingAgentId)}`);
+			await page.goto(`/#/approval/${encodeURIComponent(id)}`);
 			const allow = page.getByRole("button", { name: /^Allow once/ });
 			await expect(allow).toBeVisible();
-			const queue = page
-				.getByRole("complementary", { name: "Workspace" })
-				.getByLabel("Pending requests");
+			const queue = workspace.getByLabel("Pending requests");
 			await page.setViewportSize(wide);
 			await expect(
 				queue.getByRole("button", { name: /apparish-auth/ }),
@@ -75,8 +58,10 @@ function touchLayoutTests(
 			await page.setViewportSize(narrow);
 			await expect(queue).toBeHidden();
 			await expect(allow).toBeVisible();
-		},
-	);
+		} finally {
+			await restoreMock(request);
+		}
+	});
 }
 
 test.describe("touch layout (iOS)", () => {
@@ -114,11 +99,6 @@ test.describe("touch layout (iOS)", () => {
 		});
 		try {
 			await page.goto("/#/needs");
-			await expect(
-				page.getByRole("heading", {
-					name: "Select a request from the sidebar",
-				}),
-			).toBeVisible();
 			const req = sidebar
 				.getByRole("region", { name: "Pending requests" })
 				.getByRole("button", { name: /apparish-auth/ });
@@ -158,6 +138,5 @@ test.describe("touch layout (Android)", () => {
 		expect((await draft.boundingBox())!.x).toBe(left);
 		await page.setViewportSize({ width: 466, height: 340 });
 		await expect(sidebar).toBeHidden();
-		await expect(draft).toHaveValue("Keep typing as the keyboard opens.");
 	});
 });

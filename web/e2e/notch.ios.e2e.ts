@@ -36,11 +36,11 @@ const RUNS: [string, "light" | "dark", number, number, Insets][] = [
 
 const insetViolations = (page: Page, ins: Insets) =>
 	page.evaluate((i) => {
-		const [vw, vh] = [document.documentElement.clientWidth, innerHeight];
-		const BOXES =
-			"input,textarea,select,img,svg,ion-icon,ion-toggle,ion-checkbox";
-		const BUTTONS =
-			"button,ion-button,ion-back-button,ion-segment-button,[role=button],[role=tab],[role=radio]";
+		const [vw, vh, problems] = [
+			document.documentElement.clientWidth,
+			innerHeight,
+			new Set<string>(),
+		];
 		const scroller = (el: Element): Element | null => {
 			for (let e: Element | null = el; e; e = e.parentElement) {
 				if (e.getAttribute("slot") === "fixed") return null;
@@ -54,13 +54,17 @@ const insetViolations = (page: Page, ins: Insets) =>
 			}
 			return null;
 		};
-		const problems = new Set<string>();
 		for (const el of document.body.querySelectorAll<HTMLElement>("*")) {
 			if ((el.closest("svg") && el.tagName !== "SVG") || el.id === "__device")
 				continue;
 			const control =
-				el.matches(BOXES) ||
-				(el.matches(BUTTONS) && el.childElementCount === 0);
+				el.matches(
+					"input,textarea,select,img,svg,ion-icon,ion-toggle,ion-checkbox",
+				) ||
+				(el.matches(
+					"button,ion-button,ion-back-button,ion-segment-button,[role=button],[role=tab],[role=radio]",
+				) &&
+					el.childElementCount === 0);
 			const texts = [...el.childNodes].filter(
 				(n) => n.nodeType === 3 && (n.textContent ?? "").trim(),
 			);
@@ -119,12 +123,11 @@ const insetViolations = (page: Page, ins: Insets) =>
 		return [...problems];
 	}, ins);
 
-type Ids = { codex: string; auth: string };
-const SCREENS: [string, (page: Page, ids: Ids) => Promise<void>][] = [
+const SCREENS: [string, (page: Page, auth: string) => Promise<void>][] = [
 	["home", async (p) => void (await ready(p))],
 	[
 		"agent with approval",
-		async (p, { auth }) => {
+		async (p, auth) => {
 			await p.goto(`/#/a/${encodeURIComponent(auth)}`);
 			await p.locator(".prompt-inline").first().waitFor();
 			await expandWorkGroupsForLayout(
@@ -143,14 +146,14 @@ const SCREENS: [string, (page: Page, ids: Ids) => Promise<void>][] = [
 	],
 	[
 		"files",
-		async (p, { auth }) => {
+		async (p, auth) => {
 			await p.goto(`/#/file/${encodeURIComponent(auth)}`);
 			await p.getByRole("group", { name: "Files" }).last().waitFor();
 		},
 	],
 	[
 		"pr review",
-		async (p, { auth }) => {
+		async (p, auth) => {
 			await p.goto(`/#/pr/${encodeURIComponent(auth)}`);
 			await p.locator(".prv-phone .prv-title h2").waitFor();
 		},
@@ -189,19 +192,16 @@ test.describe("notch and home indicator", () => {
 			await page.setViewportSize({ width: w, height: h });
 			await page.emulateMedia({ colorScheme: scheme });
 			await setInsets(page, ins, true);
-			const ids = {
-				codex: await agentId(request, "name=codex@apparish"),
-				auth: await agentId(request, "name=apparish-auth"),
-			};
+			const auth = await agentId(request, "name=apparish-auth");
 			for (const [name, open] of SCREENS) {
 				if (name === "agent with approval")
 					await mockRealtime(request, {
 						action: "needs-you",
-						id: ids.auth,
+						id: auth,
 						tool: "Bash",
 					});
 				await page.goto("about:blank");
-				await open(page, ids);
+				await open(page, auth);
 				await animationsDone(page);
 				expect.soft(await insetViolations(page, ins), name).toEqual([]);
 			}

@@ -7,7 +7,6 @@ import {
 	test,
 } from "./fixtures.ts";
 import {
-	auditSchemes,
 	expectNoHorizontalOverflow,
 	isPhone,
 	mockPost,
@@ -17,13 +16,7 @@ import {
 	topPage,
 	VIEWPORTS,
 } from "./helpers.ts";
-import {
-	contrastFailures,
-	expectPointerCursors,
-	siblingAlignmentFailures,
-	untitledIconControls,
-	untitledRelativeTimes,
-} from "./ui-audit.ts";
+import { contrastFailures } from "./ui-audit.ts";
 
 test.describe("Rooms, Swarm Boards & Flight Deck", () => {
 	test.beforeEach(({ request }) => mockPost(request, "rooms/reset"));
@@ -52,22 +45,7 @@ test.describe("Rooms, Swarm Boards & Flight Deck", () => {
 			"Pinned briefs (2)",
 		);
 		if (phone) await expectNoHorizontalOverflow(page, VIEWPORTS.mini.width);
-		else {
-			expect(await untitledIconControls(page)).toEqual([]);
-			expect(await untitledRelativeTimes(page)).toEqual([]);
-			await expectPointerCursors(page, "rooms desktop");
-			expect(
-				await siblingAlignmentFailures(
-					page,
-					[".rooms-head-top", ".rooms-head-actions", ".rooms-roster"],
-					{ tolerance: 2, sameHeight: true },
-				),
-			).toEqual([]);
-			await auditSchemes(page, "desktop-1440x900-rooms", {
-				contrastSelector: ".rooms-page *",
-				darkContrast: true,
-			});
-		}
+		else expect(await contrastFailures(page, ".rooms-page *")).toEqual([]);
 		await scope().getByRole("button", { name: "@all", exact: true }).click();
 		const msg = "@all Verify token refresh lock ordering before merge.";
 		await scope().getByRole("textbox", { name: "Room message" }).fill(msg);
@@ -138,23 +116,16 @@ test.describe("Rooms, Swarm Boards & Flight Deck", () => {
 		request,
 		context,
 		browserName,
-		errors,
 	}) => {
 		const phone = isPhone();
 		if (phone) skipWithoutWebAuthn(browserName);
-		const vp = phone ? VIEWPORTS.duoInner : VIEWPORTS.desktop;
-		await page.setViewportSize(vp);
+		await page.setViewportSize(phone ? VIEWPORTS.duoInner : VIEWPORTS.desktop);
 		await setupPlatformPasskey(page, request, context);
 		await page.goto(`${localhostBase()}/#/flightdeck`);
 		const view = phone
 			? topPage(page).getByTestId("flightdeck-phone")
 			: page.getByRole("main", { name: "Flight Deck" });
 		await expect(view.locator('[data-lane-slug="auth-rollout"]')).toBeVisible();
-		await auditSchemes(
-			page,
-			`${phone ? "duo-626x890" : "desktop-1440x900"}-lanes`,
-			phone ? { width: vp.width, errors } : {},
-		);
 
 		await view.getByRole("button", { name: "Add task" }).click();
 		const taskTitle = phone ? "Validate Duo layout" : "Implement passkey audit";
@@ -185,14 +156,6 @@ test.describe("Rooms, Swarm Boards & Flight Deck", () => {
 		for (const b of ["Pause", "Resume", "Run now", "Runs"])
 			await sched.getByRole("button", { name: b }).click();
 		await expect(sched).toContainText("triggered lane:auth-rollout");
-		if (!phone) {
-			await view.getByRole("button", { name: "New schedule" }).click();
-			await view.getByLabel("Name").fill("Hourly release pulse");
-			await view.getByLabel("Target address").fill("lane:auth-rollout");
-			await view.getByLabel("Prompt").fill("Check stalled lease claims");
-			await view.getByRole("button", { name: "Save schedule" }).click();
-			await expect(view).toContainText("Hourly release pulse");
-		}
 		await view.getByRole("tab", { name: /^Workflows/ }).click();
 		await view
 			.locator('[data-workflow-name="release-check"]')

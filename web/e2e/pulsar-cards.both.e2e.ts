@@ -33,7 +33,6 @@ test("Lost handoffs, withdrawals, and Pulsar tool cards render cleanly", async (
 		await expect(card.locator(".ds-tool-note")).toHaveText(note);
 		await expect(card.locator(".ds-pulsar-state")).toHaveText(label);
 	}
-
 	for (const name of [
 		"mcp__pulsar__send",
 		"mcp__pulsar_send",
@@ -52,14 +51,13 @@ test("Lost handoffs, withdrawals, and Pulsar tool cards render cleanly", async (
 	await expect(head.locator(".ds-pulsar-label")).toHaveText("Urgent");
 	await expectElementFits(head);
 	await openCard(send);
-	const body = send.locator(".ds-pulsar");
-	await expect(body.locator(".ds-pulsar-msg")).toContainText(
+	await expect(send.locator(".ds-pulsar-msg")).toContainText(
 		"Three tries is fine.",
 	);
-	await expect(body.locator(".ds-pulsar-sent")).toContainText(
+	await expect(send.locator(".ds-pulsar-sent")).toContainText(
 		"Is a 3-try limit enough",
 	);
-	await body.getByRole("button", { name: "Show details" }).click();
+	await send.getByRole("button", { name: "Show details" }).click();
 	await expect(
 		send
 			.locator(".ds-pulsar-raw .ds-args, .ds-pulsar-raw .ds-json-block")

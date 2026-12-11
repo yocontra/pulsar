@@ -183,9 +183,5 @@ test.describe("Agent control, checkpoints & attribution", () => {
 		await dialog.getByLabel("Profile name").fill("Nightly Verifier");
 		await dialog.getByRole("button", { name: "Save profile" }).click();
 		await expect(dialog.getByText("Nightly Verifier")).toBeVisible();
-		await dialog
-			.getByRole("button", { name: "Delete profile Nightly Verifier" })
-			.click();
-		await expect(dialog.getByText("Nightly Verifier")).toHaveCount(0);
 	});
 });

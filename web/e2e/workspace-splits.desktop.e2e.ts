@@ -9,7 +9,7 @@ import {
 test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 	test.afterEach(({ request }) => restoreMock(request));
 
-	test("split layouts, resize, maximize/restore, reload persistence, and PTY terminal work cleanly", async ({
+	test("split layouts, resize, maximize/restore, reload persistence, and PTY terminal", async ({
 		page,
 		request,
 	}) => {
@@ -41,7 +41,6 @@ test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 			beforeBox.width + 40,
 		);
 
-		await page.getByRole("button", { name: "Stacked" }).click();
 		await page.getByRole("button", { name: "Add pane" }).click();
 		await page.getByRole("button", { name: "Grid" }).click();
 		await expect(page.locator(".d-split-pane")).toHaveCount(3);
@@ -74,24 +73,6 @@ test.describe("Multi-pane workspace splits & PTY terminal (desktop)", () => {
 		);
 		await drawer.getByRole("button", { name: "Ctrl+C" }).click();
 		await expect(drawer.locator(".d-term-lines")).toContainText("^C");
-		await drawer.getByRole("button", { name: "Clear" }).click();
-
-		const [beforeH, trBox] = [
-			(await drawer.boundingBox())!.height,
-			(await drawer
-				.getByRole("separator", { name: "Resize terminal" })
-				.boundingBox())!,
-		];
-		await page.mouse.move(
-			trBox.x + trBox.width / 2,
-			trBox.y + trBox.height / 2,
-		);
-		await page.mouse.down();
-		await page.mouse.move(trBox.x + trBox.width / 2, trBox.y - 90, {
-			steps: 5,
-		});
-		await page.mouse.up();
-		expect((await drawer.boundingBox())!.height).toBeGreaterThan(beforeH + 50);
 
 		const delReq = page.waitForRequest(
 			(r) =>

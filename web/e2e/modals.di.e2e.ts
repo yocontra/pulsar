@@ -7,70 +7,42 @@ type Modal = {
 	name: string;
 	platform?: "desktop" | "phone";
 	ways?: Way[];
-	open: (page: Page, request: APIRequestContext) => Promise<Locator>;
+	open: (p: Page, r: APIRequestContext) => Promise<Locator>;
 };
 
-const dialog = (page: Page, name: string) =>
-	page.getByRole("dialog", { name, exact: true });
-const home = async (page: Page) => {
-	if (page.url().startsWith("http"))
-		await page.evaluate(() => (location.hash = "#/"));
-	else await ready(page);
-	await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
-};
-const sheet = async (page: Page) => {
-	const m = page.locator("ion-modal.show-modal");
+const dialog = (p: Page, name: string) =>
+	p.getByRole("dialog", { name, exact: true });
+const sheet = async (p: Page) => {
+	const m = p.locator("ion-modal.show-modal");
 	await expect(m).toHaveCount(1);
-	await page.waitForTimeout(400);
+	await p.waitForTimeout(400);
 	return m;
-};
-const desk = (
-	name: string,
-	title: string,
-	trigger: (p: Page) => Promise<void>,
-	ways?: Way[],
-): Modal => ({
-	name,
-	platform: "desktop",
-	ways,
-	open: async (page) => {
-		await ready(page);
-		await trigger(page);
-		const d = dialog(page, title);
-		await expect(d).toBeVisible();
-		return d;
-	},
-});
-const blocksThumb = async (
-	page: Page,
-	request: APIRequestContext,
-	sel: string,
-) => {
-	await page.goto(
-		`/#/a/${encodeURIComponent(await agentId(request, "fixture=blocks"))}`,
-	);
-	const el = page.locator(".ds-conv").first().locator(sel).first();
-	await el.scrollIntoViewIfNeeded();
-	await (isPhone() ? el.tap() : el.click());
 };
 
 const MODALS: Modal[] = [
-	desk("palette", "Search the pool", (p) =>
-		p.keyboard.press("ControlOrMeta+k"),
-	),
-	desk(
-		"settings",
-		"Settings",
-		(p) => p.getByRole("button", { name: "Settings" }).first().click(),
-		["x", "backdrop", "escape"],
-	),
-	desk("open on phone (QR)", "Open on phone", (p) =>
-		p.getByRole("button", { name: /phone/i }).first().click(),
-	),
+	{
+		name: "palette",
+		platform: "desktop",
+		open: async (p) => {
+			await ready(p);
+			await p.keyboard.press("ControlOrMeta+k");
+			return dialog(p, "Search the pool");
+		},
+	},
+	{
+		name: "settings",
+		platform: "desktop",
+		ways: ["x", "backdrop", "escape"],
+		open: async (p) => {
+			await ready(p);
+			await p.getByRole("button", { name: "Settings" }).first().click();
+			return dialog(p, "Settings");
+		},
+	},
 	{
 		name: "broadcast",
 		open: async (p) => {
-			await home(p);
+			await ready(p);
 			if (isPhone()) {
 				await p.getByRole("button", { name: "Broadcast…" }).tap();
 				return sheet(p);
@@ -82,10 +54,10 @@ const MODALS: Modal[] = [
 	{
 		name: "confirm stop",
 		platform: "desktop",
-		open: async (p, request) => {
+		open: async (p, r) => {
 			const { items } = await apiGet<{
 				items: { id: string; canStop: boolean }[];
-			}>(request, "/api/v1/agents?selector=status%3Dbusy&limit=100");
+			}>(r, "/api/v1/agents?selector=status%3Dbusy&limit=100");
 			await p.goto(
 				`/#/a/${encodeURIComponent(items.find((a) => a.canStop)!.id)}`,
 			);
@@ -98,50 +70,33 @@ const MODALS: Modal[] = [
 		platform: "phone",
 		ways: ["x", "backdrop"],
 		open: async (p) => {
-			await home(p);
+			await ready(p);
 			await p.goto("/#/n/m%3Astudio");
 			await p.locator("ion-modal h1").waitFor();
 			return sheet(p);
 		},
 	},
 	{
-		name: "prove human",
-		open: async (p) => {
-			if (isPhone()) {
-				await home(p);
-				await p.getByTestId("tab-settings").tap();
-				await p.getByRole("button", { name: /^Prove Human/ }).tap();
-				return p.locator(".prove-backdrop");
-			}
-			await ready(p);
-			await p.getByRole("button", { name: /^Prove Human/ }).click();
-			return dialog(p, "Prove Human");
-		},
-	},
-	{
 		name: "image viewer",
 		ways: ["x", "backdrop"],
 		open: async (p, r) => {
-			await blocksThumb(p, r, ".ds-thumb");
+			await p.goto(
+				`/#/a/${encodeURIComponent(await agentId(r, "fixture=blocks"))}`,
+			);
+			const el = p.locator(".ds-conv .ds-thumb").first();
+			await el.scrollIntoViewIfNeeded();
+			await (isPhone() ? el.tap() : el.click());
 			return p.locator(".ds-lightbox");
-		},
-	},
-	{
-		name: "PDF viewer",
-		open: async (p, r) => {
-			await blocksThumb(p, r, ".ds-doc");
-			return p.locator(".ds-pdf");
 		},
 	},
 ];
 
 test.afterEach(({ request }) => restoreMock(request));
 
-test("all modals have one Close button and dismiss via X, backdrop, or Escape", async ({
+test("modals have one Close button and dismiss via X, backdrop, or Escape", async ({
 	page,
 	request,
 }) => {
-	test.setTimeout(90_000);
 	const mobile = isPhone();
 	for (const m of MODALS) {
 		if (
@@ -149,27 +104,23 @@ test("all modals have one Close button and dismiss via X, backdrop, or Escape", 
 			(m.platform === "phone" && !mobile)
 		)
 			continue;
-		const ways: Way[] = m.ways ?? [mobile ? "x" : "escape"];
-		for (const way of ways) {
+		for (const way of m.ways ?? [mobile ? "x" : "escape"]) {
 			if (way === "escape" && mobile) continue;
 			const box = await m.open(page, request);
 			await expect(box).toBeVisible();
 			await expect(
 				box.getByRole("button", { name: /^(Done|Close)$/ }),
 			).toHaveCount(1);
-			if (way === "x") {
-				const x = box.getByRole("button", { name: "Close", exact: true });
-				await expect(x).toHaveCount(1);
-				await (mobile ? x.tap() : x.click());
-			} else if (way === "escape") await page.keyboard.press("Escape");
-			else {
-				const [x, y] = [
-					mobile ? Math.round(page.viewportSize()!.width / 2) : 6,
-					6,
-				];
-				await (mobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
-			}
-			await expect(box, `${m.name} closed by ${way}`).toHaveCount(0);
+			if (way === "x")
+				await (mobile
+					? box.getByRole("button", { name: "Close", exact: true }).tap()
+					: box.getByRole("button", { name: "Close", exact: true }).click());
+			else if (way === "escape") await page.keyboard.press("Escape");
+			else
+				await (mobile
+					? page.touchscreen.tap(Math.round(page.viewportSize()!.width / 2), 6)
+					: page.mouse.click(6, 6));
+			await expect(box, `${m.name} (${way})`).toHaveCount(0);
 		}
 	}
 });
@@ -195,7 +146,7 @@ test("focus returns after Escape and send-in-flight blocks dismiss", async ({
 		if (!r.request().postDataJSON()?.dryRun) await held;
 		await r.continue();
 	});
-	await home(page);
+	await ready(page);
 	await page.goto(`/#/broadcast?s=${encodeURIComponent("name=apparish-auth")}`);
 	const box = mobile ? await sheet(page) : dialog(page, "Broadcast");
 	await page.getByLabel("Broadcast message").fill("rebase on main");

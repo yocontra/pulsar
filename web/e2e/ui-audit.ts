@@ -283,8 +283,7 @@ export const pageLuminance = (page: Page, at?: { x: number; y: number }) =>
 
 export async function settled(page: Page) {
 	let [last, stable] = [-1, Date.now()];
-	const end = Date.now() + 10_000;
-	while (Date.now() < end) {
+	for (const end = Date.now() + 10_000; Date.now() < end; ) {
 		const n = await page.evaluate(
 			() =>
 				performance
@@ -301,13 +300,14 @@ export async function settled(page: Page) {
 
 export const baselineY = (loc: Locator) =>
 	loc.evaluate((el) => {
-		const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-			acceptNode: (n) =>
-				n.textContent?.trim()
-					? NodeFilter.FILTER_ACCEPT
-					: NodeFilter.FILTER_SKIP,
-		});
-		const text = walk.nextNode();
+		const text = document
+			.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+				acceptNode: (n) =>
+					n.textContent?.trim()
+						? NodeFilter.FILTER_ACCEPT
+						: NodeFilter.FILTER_SKIP,
+			})
+			.nextNode();
 		if (!text?.parentNode) throw new Error("no text");
 		const [wrap, probe] = [
 			document.createElement("span"),

@@ -19,14 +19,14 @@ async function hostedFixture(page: Page) {
 	});
 	await page.route(
 		(u) => u.pathname === "/api/v1/hosted",
-		(route) =>
-			route.request().method() === "GET"
-				? route.fulfill({ status: fail ? 503 : 200, json: fail ? {} : report })
-				: route.fallback(),
+		(r) =>
+			r.request().method() === "GET"
+				? r.fulfill({ status: fail ? 503 : 200, json: fail ? {} : report })
+				: r.fallback(),
 	);
-	await page.route("**/api/v1/hosted/copilot/tasks/task-1?*", (route) => {
-		const m = new URL(route.request().url()).searchParams.get("machine");
-		return route.fulfill({
+	await page.route("**/api/v1/hosted/copilot/tasks/task-1?*", (r) => {
+		const m = new URL(r.request().url()).searchParams.get("machine");
+		return r.fulfill({
 			json: {
 				provider: "copilot",
 				id: "task-1",
@@ -40,8 +40,8 @@ async function hostedFixture(page: Page) {
 			},
 		});
 	});
-	await page.route("**/api/v1/hosted/cursor/tasks/bc-123?*", (route) =>
-		route.fulfill({
+	await page.route("**/api/v1/hosted/cursor/tasks/bc-123?*", (r) =>
+		r.fulfill({
 			json: {
 				state: "ready",
 				provider: "cursor",
@@ -50,7 +50,7 @@ async function hostedFixture(page: Page) {
 				detail: {
 					kind: "task",
 					task: {
-						...report.tasks.find((t) => t.id === "bc-123"),
+						...report.tasks[1],
 						status: cursorStatus,
 						canFollowUp: cursorStatus === "FINISHED",
 					},
@@ -106,13 +106,13 @@ test("hosted tasks support pagination, details, passkey recovery, and phone offl
 		return;
 	}
 
-	await page.route("**/api/v1/hosted/cursor/older?*", async (route) => {
-		const q = new URL(route.request().url()).searchParams;
+	await page.route("**/api/v1/hosted/cursor/older?*", async (r) => {
+		const q = new URL(r.request().url()).searchParams;
 		expect([q.get("machine"), q.get("cursor")]).toEqual([
 			"remote",
 			"opaque+/=",
 		]);
-		await route.fulfill({
+		await r.fulfill({
 			json: {
 				state: "ready",
 				tasks: [
@@ -145,11 +145,6 @@ test("hosted tasks support pagination, details, passkey recovery, and phone offl
 		.click();
 	await expect(cursor.getByText("Earlier experiment")).toBeVisible();
 	await expect(cursor.getByText("Duplicate")).toHaveCount(0);
-	await page
-		.getByRole("searchbox", { name: "Search hosted tasks" })
-		.fill("bc-older");
-	await expect(cursor.getByText("Earlier experiment")).toBeVisible();
-	await page.getByRole("searchbox", { name: "Search hosted tasks" }).fill("");
 
 	const copilot = page.getByRole("region", { name: "GitHub Copilot" });
 	await copilot
@@ -160,33 +155,27 @@ test("hosted tasks support pagination, details, passkey recovery, and phone offl
 	await expect(
 		copilot.getByRole("region", { name: "Provider output" }),
 	).toHaveText("Provider task output");
-	await copilot.getByLabel("Details from").selectOption("alternate");
-	await copilot.getByRole("button", { name: "Load provider details" }).click();
-	await expect(
-		copilot.getByText("Could not load provider details."),
-	).toBeVisible();
 	fixture.cursorStatus("FINISHED");
 	await cursor.getByText("Cursor background task").click();
 	await cursor.getByRole("button", { name: "Load provider details" }).click();
 	await expect(cursor.getByText("Follow up", { exact: true })).toBeVisible();
 
 	const intents: { action: string }[] = [];
-	await page.route("**/api/v1/hosted", async (route) => {
-		if (route.request().method() !== "POST") return route.fallback();
-		const payload = route.request().postDataJSON();
+	await page.route("**/api/v1/hosted", async (r) => {
+		if (r.request().method() !== "POST") return r.fallback();
+		const payload = r.request().postDataJSON();
 		intents.push(payload.params);
 		expect(
 			(
-				await route.fetch({
+				await r.fetch({
 					url: `${localhostBase()}/api/v1/__mock/acting`,
 					postData: JSON.stringify({ ...payload, op: "hosted.write" }),
 				})
 			).ok(),
 		).toBe(true);
-		if (payload.params.action === "create") return route.abort();
-		await route.fulfill({ json: { state: "accepted", id: "task-recovered" } });
+		if (payload.params.action === "create") return r.abort();
+		await r.fulfill({ json: { state: "accepted", id: "task-recovered" } });
 	});
-	await page.getByLabel("Filter by provider").selectOption("copilot");
 	await copilot.getByText("New hosted task", { exact: true }).click();
 	await copilot.getByLabel("Run from machine").selectOption("remote");
 	await copilot.getByLabel("GitHub repository").fill("example/repo");

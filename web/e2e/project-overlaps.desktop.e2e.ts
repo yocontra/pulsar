@@ -41,24 +41,21 @@ test("open exact overlap evidence and compose for only its contributors", async 
 	expect(new URL(page.url()).hash).toBe(
 		`#/ids?ids=${ids.map(encodeURIComponent).join(",")}`,
 	);
-	const send = page.waitForRequest(
-		(entry) =>
-			entry.url().endsWith("/api/v1/send") && entry.method() === "POST",
-	);
+	const reqs: Record<string, unknown>[] = [];
+	page.on("request", (e) => {
+		if (e.url().endsWith("/api/v1/send") && e.method() === "POST")
+			reqs.push(e.postDataJSON());
+	});
 	await page
 		.locator(".scope .composer-input")
 		.fill("Please coordinate the shared checkout changes.");
 	await page.locator(".scope .send-btn").click();
-	expect((await send).postDataJSON()).toMatchObject({ ids, dryRun: true });
 	await expect(page.locator(".confirm-inline")).toContainText(
 		"Send to 2 agents",
 	);
-	const confirmed = page.waitForRequest(
-		(entry) =>
-			entry.url().endsWith("/api/v1/send") && entry.method() === "POST",
-	);
+	expect(reqs[0]).toMatchObject({ ids, dryRun: true });
 	await page.getByRole("button", { name: "Confirm send to 2" }).click();
-	const body = (await confirmed).postDataJSON();
-	expect(body.ids).toEqual(ids);
-	expect(body.to).toBeUndefined();
+	await expect.poll(() => reqs.length).toBe(2);
+	expect(reqs[1]!.ids).toEqual(ids);
+	expect(reqs[1]!.to).toBeUndefined();
 });

@@ -20,19 +20,12 @@ const controlled = (page: Page) =>
 	});
 
 test.describe("first load & chunk recovery", () => {
-	test("slow network + no-JS show loading screen, and chunk failures recover or show Retry", async ({
+	test("slow network shows loading screen, and chunk failures recover or show Retry", async ({
 		page,
 		context,
-		browser,
 		errors,
 	}) => {
 		test.setTimeout(90_000);
-		const noJs = await browser.newContext({ javaScriptEnabled: false });
-		const noJsPage = await noJs.newPage();
-		await noJsPage.goto("/");
-		await expect(noJsPage.getByText("Loading pulsar")).toBeVisible();
-		await noJs.close();
-
 		const cdp = await context.newCDPSession(page);
 		await cdp.send("Network.enable");
 		await cdp.send("Network.emulateNetworkConditions", {

@@ -1,4 +1,3 @@
-import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { mockRealtime, restoreMock } from "./helpers.ts";
 
@@ -7,43 +6,6 @@ test.afterAll(({ request }) => restoreMock(request));
 
 const wide = (tag: string) =>
 	`https://example.com/a/really/long/url/without/breakpoints?q=${tag}_Supercalifragilisticexpialidocious\n\n/Users/someone/Projects/pulsar/web/src/features/git/components/AnotherVeryLongFileNameWithoutBreaks.tsx\n\n| c1 | c2 | c3 | c4 |\n| --- | --- | --- | --- |\n| long-cell-value-without-spaces | 1234567890 | https://example.com/long/url | x |\n\n\`\`\`sh\nbun x very-long-command --flag=value --another-flag=another-value\n\`\`\``;
-
-const sidewaysOverflow = (page: Page) =>
-	page.evaluate(() => {
-		const found = new Set<string>();
-		const sc = document.querySelector<HTMLElement>(
-			".ds-scroller > div:first-child",
-		);
-		if (!sc) return ["no scroller"];
-		const doc = document.scrollingElement;
-		if (doc && doc.scrollWidth > doc.clientWidth)
-			found.add(`page ${doc.scrollWidth} > ${doc.clientWidth}`);
-		if (sc.scrollWidth > sc.clientWidth)
-			found.add(`scroller ${sc.scrollWidth} > ${sc.clientWidth}`);
-		const col = sc.querySelector<HTMLElement>(".ds-column");
-		if (!col) return ["no conversation column"];
-		const edge =
-			col.getBoundingClientRect().right -
-			Number.parseFloat(getComputedStyle(col).paddingRight);
-		for (const el of col.querySelectorAll("*")) {
-			const r = el.getBoundingClientRect();
-			if (!r.width || r.right <= edge + 0.5) continue;
-			let clipped = false;
-			for (let p = el.parentElement; p && p !== col; p = p.parentElement)
-				if (
-					getComputedStyle(p).overflowX !== "visible" &&
-					p.getBoundingClientRect().right <= edge + 0.5
-				) {
-					clipped = true;
-					break;
-				}
-			if (!clipped)
-				found.add(
-					`${el.tagName.toLowerCase()} ${Math.round(r.right)} > ${Math.round(edge)}`,
-				);
-		}
-		return [...found].slice(0, 20);
-	});
 
 test("long URLs, file paths, tables, diagrams, and math stay inside column at 320px", async ({
 	page,
@@ -90,5 +52,41 @@ test("long URLs, file paths, tables, diagrams, and math stay inside column at 32
 	await expect
 		.poll(() => table.evaluate((el) => el.scrollLeft))
 		.toBeGreaterThan(0);
-	expect(await sidewaysOverflow(page)).toEqual([]);
+	expect(
+		await page.evaluate(() => {
+			const found = new Set<string>();
+			const sc = document.querySelector<HTMLElement>(
+				".ds-scroller > div:first-child",
+			);
+			if (!sc) return ["no scroller"];
+			const doc = document.scrollingElement;
+			if (doc && doc.scrollWidth > doc.clientWidth)
+				found.add(`page ${doc.scrollWidth} > ${doc.clientWidth}`);
+			if (sc.scrollWidth > sc.clientWidth)
+				found.add(`scroller ${sc.scrollWidth} > ${sc.clientWidth}`);
+			const col = sc.querySelector<HTMLElement>(".ds-column");
+			if (!col) return ["no conversation column"];
+			const edge =
+				col.getBoundingClientRect().right -
+				Number.parseFloat(getComputedStyle(col).paddingRight);
+			for (const el of col.querySelectorAll("*")) {
+				const r = el.getBoundingClientRect();
+				if (!r.width || r.right <= edge + 0.5) continue;
+				let clipped = false;
+				for (let p = el.parentElement; p && p !== col; p = p.parentElement)
+					if (
+						getComputedStyle(p).overflowX !== "visible" &&
+						p.getBoundingClientRect().right <= edge + 0.5
+					) {
+						clipped = true;
+						break;
+					}
+				if (!clipped)
+					found.add(
+						`${el.tagName.toLowerCase()} ${Math.round(r.right)} > ${Math.round(edge)}`,
+					);
+			}
+			return [...found].slice(0, 20);
+		}),
+	).toEqual([]);
 });

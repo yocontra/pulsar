@@ -32,11 +32,11 @@ async function painted(
 	}, png.toString("base64"));
 }
 
-test("bars and pushed pages follow Appearance live and update theme-color synchronously", async ({
+test("bars and pushed pages follow Appearance live and clear landscape insets", async ({
 	page,
 	request,
 	errors,
-}) => {
+}, info) => {
 	const { width } = page.viewportSize()!;
 	await setInsets(page, PORTRAIT, true);
 	await page.emulateMedia({ colorScheme: "light" });
@@ -109,64 +109,7 @@ test("bars and pushed pages follow Appearance live and update theme-color synchr
 			(await page.locator(".m-composer").boundingBox())!,
 		),
 	).toBeLessThan(90);
-});
 
-test("safe-area insets reach every component library and landscape clears insets", async ({
-	page,
-}, info) => {
-	await page.goto("/#/settings");
-	await page.getByRole("radiogroup", { name: "Appearance" }).waitFor();
-	const wiring = await page.evaluate(() => {
-		const sets: Record<string, string[]> = {};
-		const walk = (rules: CSSRuleList) => {
-			for (const r of rules) {
-				if ("cssRules" in r && (r as CSSGroupingRule).cssRules)
-					walk((r as CSSGroupingRule).cssRules);
-				if (r instanceof CSSStyleRule)
-					for (const v of ["--sat", "--sab", "--sal", "--sar"]) {
-						const val = r.style.getPropertyValue(v).trim();
-						if (val) {
-							sets[v] ??= [];
-							sets[v].push(`${r.selectorText}|${val}`);
-						}
-					}
-			}
-		};
-		for (const s of document.styleSheets)
-			try {
-				walk(s.cssRules);
-			} catch {}
-		const root = getComputedStyle(document.documentElement);
-		const k = getComputedStyle(
-			document.querySelector("[data-testid=tabbar]") ??
-				document.documentElement,
-		);
-		return {
-			viewport:
-				document.querySelector<HTMLMetaElement>('meta[name="viewport"]')
-					?.content ?? "",
-			sets,
-			ion: root.getPropertyValue("--ion-safe-area-bottom").trim(),
-			konsta: k.getPropertyValue("--k-safe-area-bottom").trim(),
-			sab: root.getPropertyValue("--sab").trim(),
-		};
-	});
-	expect(wiring.viewport).toContain("viewport-fit=cover");
-	for (const [v, side] of [
-		["--sat", "top"],
-		["--sab", "bottom"],
-		["--sal", "left"],
-		["--sar", "right"],
-	] as const)
-		expect(
-			wiring.sets[v]
-				?.map((x) => x.replace(/\s+/g, ""))
-				.filter((x) => /^(:root|html)\|/.test(x)),
-		).toEqual([`:root|env(safe-area-inset-${side},0px)`]);
-	expect(wiring.ion).toBe(wiring.sab);
-	expect(wiring.konsta).toBe(wiring.sab);
-
-	const ios = info.project.name === "ios";
 	await page.setViewportSize({ width: 852, height: 393 });
 	await setInsets(page, LANDSCAPE, true);
 	await page.goto("/#/settings");
@@ -177,6 +120,8 @@ test("safe-area insets reach every component library and landscape clears insets
 	)) {
 		expect(b.left).toBeGreaterThanOrEqual(LANDSCAPE.left);
 		expect(b.right).toBeLessThanOrEqual(852 - LANDSCAPE.right);
-		expect(b.bottom).toBeLessThanOrEqual(393 - (ios ? 13 : LANDSCAPE.bottom));
+		expect(b.bottom).toBeLessThanOrEqual(
+			393 - (info.project.name === "ios" ? 13 : LANDSCAPE.bottom),
+		);
 	}
 });

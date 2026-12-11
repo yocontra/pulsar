@@ -1,4 +1,3 @@
-import type { Page } from "@playwright/test";
 import type { SubagentRow } from "../../src/http/wire.ts";
 import { childChangesTest } from "./child-changes.shared.ts";
 import {
@@ -11,13 +10,6 @@ import {
 	test,
 } from "./fixtures.ts";
 import { apiGet, isPhone } from "./helpers.ts";
-
-async function openApparish(page: Page) {
-	await ready(page);
-	const app = page.locator('[data-node="m:studio/p:apparish"]');
-	if ((await app.getAttribute("aria-expanded")) !== "true")
-		await app.locator(".chev").click();
-}
 
 childChangesTest();
 
@@ -157,22 +149,22 @@ test("child Stop confirms target, requires Prove Human, and reports receipt", as
 	const phone = isPhone();
 	const id = `${await agentId(request, "name=apparish-auth")}/sub:a1explore`;
 	await resetPasskeys(request);
-	await page.route("**/api/v1/subagents/*", async (route) => {
-		const r = await route.fetch();
-		await route.fulfill({
-			response: r,
-			json: { ...(await r.json()), canStop: true },
+	await page.route("**/api/v1/subagents/*", async (r) => {
+		const res = await r.fetch();
+		await r.fulfill({
+			response: res,
+			json: { ...(await res.json()), canStop: true },
 		});
 	});
 	const [received, held] = [[] as string[], Promise.withResolvers<void>()];
-	await page.route("**/api/v1/agents/*/stop", async (route) => {
+	await page.route("**/api/v1/agents/*/stop", async (r) => {
 		received.push(
 			decodeURIComponent(
-				new URL(route.request().url()).pathname.split("/").at(-2)!,
+				new URL(r.request().url()).pathname.split("/").at(-2)!,
 			),
 		);
 		await held.promise;
-		await route.fulfill({
+		await r.fulfill({
 			json: {
 				agentId: id,
 				result: "pending",
@@ -243,6 +235,11 @@ test("Needs-you badge, finished toggle, and parent/direct messaging", async ({
 		await expect(sec.locator(`[data-subagent="${child}"]`)).toContainText(
 			"Needs you",
 		);
+		expect(
+			await sec
+				.locator(`[data-subagent="${child}"] .ds-agent-mark`)
+				.evaluate((el) => getComputedStyle(el).backgroundColor),
+		).not.toMatch(/rgba\(0, 0, 0, 0\)/);
 		await page.goto("/#/settings");
 		await page.locator('[data-setting="show-finished-subagents"]').click();
 		await page.goto(`/#/a/${encodeURIComponent(auth)}`);
@@ -251,13 +248,20 @@ test("Needs-you badge, finished toggle, and parent/direct messaging", async ({
 		).toContainText("4 subagents");
 		return;
 	}
-	await openApparish(page);
+	const app = page.locator('[data-node="m:studio/p:apparish"]');
+	if ((await app.getAttribute("aria-expanded")) !== "true")
+		await app.locator(".chev").click();
 	const toggle = page.locator(`[data-subs="${auth}"]`);
 	await expect(toggle).toHaveText("1 running subagent");
 	await toggle.click();
 	await expect(page.locator(`[data-subagent="${child}"]`)).toContainText(
 		"Needs you",
 	);
+	expect(
+		await page
+			.locator(`[data-subagent="${child}"] .ds-agent-mark`)
+			.evaluate((el) => getComputedStyle(el).backgroundColor),
+	).not.toMatch(/rgba\(0, 0, 0, 0\)/);
 	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	await page
 		.getByRole("dialog", { name: "Settings" })

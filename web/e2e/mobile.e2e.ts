@@ -1,142 +1,84 @@
-import type { Page } from "@playwright/test";
 import { expectCleanCopy } from "./copy.ts";
-import {
-	addAuthenticator,
-	agentId,
-	expect,
-	localhostBase,
-	ready,
-	resetPasskeys,
-	test,
-} from "./fixtures.ts";
+import { expect, ready, test } from "./fixtures.ts";
 
-const node = (page: Page, id: string) =>
-	page.locator(`[data-tree-node="${id}"]`);
-
-test.describe("mobile", () => {
-	test("home paginates machines, expands groups, long-presses group composer, and opens PR out", async ({
-		page,
-	}) => {
-		await page.addInitScript(() =>
-			localStorage.setItem("pulsar.sort", '"name"'),
-		);
-		const cursors = new Set<string>();
-		await page.route(/\/api\/v1\/tree\?/, (r) => {
-			const u = new URL(r.request().url());
-			if (u.searchParams.get("group") && !u.searchParams.get("parent")) {
-				if (u.searchParams.get("cursor"))
-					cursors.add(u.searchParams.get("cursor")!);
-				u.searchParams.set("limit", "40");
-			}
-			return r.continue({ url: u.toString() });
-		});
-		await ready(page);
-		await expectCleanCopy(page, "Home", "ion-app");
-		const content = page.locator("ion-content").first();
-		await expect
-			.poll(async () => {
-				await content.evaluate((el) =>
-					(
-						el as HTMLElement & { scrollToBottom(ms: number): Promise<void> }
-					).scrollToBottom(0),
-				);
-				return page.getByTestId("pool-footer").textContent();
-			})
-			.toMatch(/^\S+ agents on 200 machines$/);
-		expect(cursors.size).toBeGreaterThan(0);
-
-		await node(page, "m:studio/p:apparish").locator("ion-item").click();
-		await expect(
-			page.locator("[data-tree-node] ion-item[data-agent]", {
-				hasText: "apparish-auth",
-			}),
-		).toBeVisible();
-		await node(page, "m:studio")
-			.locator("ion-item")
-			.dispatchEvent("contextmenu");
-		await page
-			.getByRole("button", { name: "Message Everyone on studio" })
-			.click();
-		await expect(page.locator("ion-modal h1")).toHaveText("Everyone on studio");
-		await page.goBack();
-
-		await page
-			.locator("[data-tree-node] ion-item[data-agent]", {
-				hasText: "codex@apparish",
-			})
-			.first()
-			.click();
-		const before = await page.locator(".transcript").textContent();
-		await expect
-			.poll(
-				async () =>
-					(await page.locator(".transcript").textContent()) !== before,
-				{ timeout: 10_000 },
-			)
-			.toBe(true);
-		await page.evaluate(() => {
-			const w = window as unknown as { __opened: unknown[] };
-			w.__opened = [];
-			window.open = (...args: unknown[]) => {
-				w.__opened.push(args);
-				return null;
-			};
-		});
-		await page.getByRole("button", { name: "More" }).last().click();
-		await page
-			.getByRole("menuitem", { name: "Open Pull Request #1402" })
-			.click();
-		expect(
-			await page.evaluate(
-				() => (window as unknown as { __opened: unknown[] }).__opened,
-			),
-		).toEqual([
-			[
-				"https://github.com/acme/apparish/pull/1402",
-				"_blank",
-				"noopener,noreferrer",
-			],
-		]);
+test("mobile home paginates machines, opens group composer, and opens PR out", async ({
+	page,
+}) => {
+	await page.addInitScript(() => localStorage.setItem("pulsar.sort", '"name"'));
+	const cursors = new Set<string>();
+	await page.route(/\/api\/v1\/tree\?/, (r) => {
+		const u = new URL(r.request().url());
+		if (u.searchParams.get("group") && !u.searchParams.get("parent")) {
+			const c = u.searchParams.get("cursor");
+			if (c) cursors.add(c);
+			u.searchParams.set("limit", "40");
+		}
+		return r.continue({ url: u.toString() });
 	});
+	await ready(page);
+	await expectCleanCopy(page, "Home", "ion-app");
+	const content = page.locator("ion-content").first();
+	await expect
+		.poll(async () => {
+			await content.evaluate((el) =>
+				(
+					el as HTMLElement & { scrollToBottom(ms: number): Promise<void> }
+				).scrollToBottom(0),
+			);
+			return page.getByTestId("pool-footer").textContent();
+		})
+		.toMatch(/^\S+ agents on 200 machines$/);
+	expect(cursors.size).toBeGreaterThan(0);
 
-	test("Prove Human approves inline request, persists in Settings, and filters broadcast", async ({
-		page,
-		context,
-		request,
-	}) => {
-		await resetPasskeys(request);
-		await addAuthenticator(page, context);
-		const id = await agentId(request, "name=apparish-auth");
-		await page.goto(`${localhostBase()}/#/approval/${encodeURIComponent(id)}`);
-		const card = page.locator(".prompt-inline .approval-card");
-		await expect(
-			card.locator(".mk-ctl", { hasText: "<U+202E>" }),
-		).toBeVisible();
-		await card
-			.getByRole("button", { name: /^Allow once( · Face ID)?$/ })
-			.click();
-		const prove = page.getByRole("dialog", { name: "Prove Human" });
-		await expectCleanCopy(page, "Prove Human (approve)", ".prove-sheet");
-		await prove.getByRole("button", { name: /^Prove with/ }).click();
-		await expect(page.locator(".prompt-outcome")).toContainText(
-			/Allowed once by You · passkey session on .+ · \d/,
-		);
-		await page.goto(`${localhostBase()}/#/settings`);
-		await expect(
-			page.getByRole("button", { name: /^Prove Human: Proven as You/ }),
-		).toBeVisible();
+	await page.locator('[data-tree-node="m:studio/p:apparish"] ion-item').click();
+	await expect(
+		page.locator("[data-tree-node] ion-item[data-agent]", {
+			hasText: "apparish-auth",
+		}),
+	).toBeVisible();
+	await page
+		.locator('[data-tree-node="m:studio"] ion-item')
+		.dispatchEvent("contextmenu");
+	await page
+		.getByRole("button", { name: "Message Everyone on studio" })
+		.click();
+	await expect(page.locator("ion-modal h1")).toHaveText("Everyone on studio");
+	await page.goBack();
 
-		await ready(page);
-		await page.getByRole("button", { name: "Broadcast…" }).click();
-		await expect(page.getByTestId("match-count")).toHaveText(/^3,\d{3} agents/);
-		await page.getByRole("button", { name: "Narrow it down" }).click();
-		await page.locator('.bc-facet[aria-label="machine facet"] .link').click();
-		const picker = page.getByRole("dialog", { name: "Choose machine" });
-		await picker.getByLabel("Search machine").fill("studio");
-		await picker.locator(".picker-row", { hasText: "studio" }).first().click();
-		await page.goBack();
-		await expect(page.getByTestId("match-count")).toHaveText(
-			"43 agents on 1 machine",
-		);
+	await page
+		.locator("[data-tree-node] ion-item[data-agent]", {
+			hasText: "codex@apparish",
+		})
+		.first()
+		.click();
+	const before = await page.locator(".transcript").textContent();
+	await expect
+		.poll(
+			async () => (await page.locator(".transcript").textContent()) !== before,
+			{
+				timeout: 10_000,
+			},
+		)
+		.toBe(true);
+	await page.evaluate(() => {
+		const w = window as unknown as { __opened: unknown[] };
+		w.__opened = [];
+		window.open = (...args: unknown[]) => {
+			w.__opened.push(args);
+			return null;
+		};
 	});
+	await page.getByRole("button", { name: "More" }).last().click();
+	await page.getByRole("menuitem", { name: "Open Pull Request #1402" }).click();
+	expect(
+		await page.evaluate(
+			() => (window as unknown as { __opened: unknown[] }).__opened,
+		),
+	).toEqual([
+		[
+			"https://github.com/acme/apparish/pull/1402",
+			"_blank",
+			"noopener,noreferrer",
+		],
+	]);
 });

@@ -9,8 +9,7 @@ import {
 	resetPasskeys,
 	test,
 } from "./fixtures.ts";
-import { apiGet, H, mockRealtime, setupPasskey } from "./helpers.ts";
-import { softAuthenticator } from "./soft-webauthn.ts";
+import { apiGet, H, mockRealtime, setupPlatformPasskey } from "./helpers.ts";
 
 const change = mockRealtime;
 async function open(page: Page, agent: string): Promise<Locator> {
@@ -19,12 +18,12 @@ async function open(page: Page, agent: string): Promise<Locator> {
 	await expect(card).toBeVisible({ timeout: 15_000 });
 	return card;
 }
-const addFixture = (request: APIRequestContext, name: string) =>
-	change<{ id: string }>(request, {
+const addFixture = (r: APIRequestContext, name: string) =>
+	change<{ id: string }>(r, {
 		action: "add-agent",
 		name,
 		harness: "claude",
-	}).then((r) => r.id);
+	}).then((x) => x.id);
 
 test.describe("interactions", () => {
 	test.afterEach(async ({ page, request }) => {
@@ -36,7 +35,6 @@ test.describe("interactions", () => {
 	});
 
 	test("server approval waits before provider confirms and Needs You groups requests", async ({
-		browserName,
 		page,
 		request,
 		context,
@@ -101,10 +99,7 @@ test.describe("interactions", () => {
 			kind: "question",
 			summaryId: parent,
 		});
-		if (browserName === "webkit") {
-			await resetPasskeys(request);
-			await softAuthenticator(page);
-		} else await setupPasskey(page, request, context);
+		await setupPlatformPasskey(page, request, context);
 		await page.goto(`${localhostBase()}/#/needs`);
 		const needs = page.locator(".needs-list").or(page.getByTestId("needs"));
 		for (const name of ["Permissions", "Plans", "Questions"])
@@ -135,7 +130,7 @@ test.describe("interactions", () => {
 		context,
 	}) => {
 		const id = await agentId(request, "name=apparish-auth");
-		await setupPasskey(page, request, context);
+		await setupPlatformPasskey(page, request, context);
 		const { requestId } = await mockRealtime<{ requestId: string }>(request, {
 			action: "interaction",
 			id,

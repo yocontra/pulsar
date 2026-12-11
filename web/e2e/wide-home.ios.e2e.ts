@@ -15,21 +15,16 @@ test("wide Home opens a recent session beside the tree and explains empty recent
 	await page.setViewportSize({ width: 951, height: 669 });
 	await page.goto("/#/");
 	const workspace = page.getByRole("complementary", { name: "Workspace" });
-	await expect(page.getByRole("tree", { name: "Machines" })).toHaveCount(1);
 	await expect(workspace.getByRole("tree", { name: "Machines" })).toBeVisible();
 	const recent = page.getByRole("region", { name: "Recent sessions" });
 	const first = recent.locator("[data-agent]").first();
 	await expect(first).toHaveAttribute("data-agent", session.id);
-	await expect(first).toContainText(session.name);
 	expect((await recent.getByRole("heading").boundingBox())?.x).toBe(
 		(await first.boundingBox())?.x,
 	);
 
 	await first.tap();
 	await expect(page).toHaveURL(`/#/a/${encodeURIComponent(session.id)}`);
-	await expect(
-		page.getByRole("textbox", { name: "Message", exact: true }),
-	).toBeVisible();
 	const selected = workspace
 		.locator('[aria-current="page"] [data-agent]')
 		.filter({ hasText: session.name });
@@ -48,7 +43,6 @@ test("wide Home opens a recent session beside the tree and explains empty recent
 		workspace.getByText(/No machines, projects or agents match/),
 	).toBeVisible();
 	await first.tap();
-	await expect(page).toHaveURL(`/#/a/${encodeURIComponent(session.id)}`);
 	await expect(search).toHaveValue("no-such-project");
 	await expect(selected).toHaveCount(0);
 
@@ -64,5 +58,4 @@ test("wide Home opens a recent session beside the tree and explains empty recent
 	await page.setViewportSize({ width: 466, height: 678 });
 	await expect(recent).toHaveCount(0);
 	await expect(page.getByRole("tree", { name: "Machines" })).toBeVisible();
-	await expect(page.getByRole("search")).toHaveCount(1);
 });

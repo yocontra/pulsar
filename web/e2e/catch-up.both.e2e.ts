@@ -39,62 +39,9 @@ test("Catch up recovery banner, child/edit contributions, cross-context mark-rea
 		event: "review-result",
 		turnId: "review-prompt",
 	};
-	const events = [
-		{ id: item.turnId, ts: 10, role: "user", kind: "text", text: "Check." },
-		{
-			id: "child-contribution",
-			ts: 20,
-			role: "assistant",
-			kind: "text",
-			text: "The child checked the build.",
-			relatedChildKey: "a1explore",
-		},
-		{
-			id: "recorded-file",
-			ts: 30,
-			role: "tool",
-			kind: "tool_result",
-			text: "Recorded file edit",
-			tool: {
-				name: "Edit",
-				callId: "gone-call",
-				done: true,
-				detail: { edits: [{ path: "recorded-only.txt", status: "modified" }] },
-			},
-		},
-		{
-			id: "review-edit",
-			ts: 35,
-			role: "assistant",
-			kind: "tool_call",
-			text: "",
-			tool: {
-				name: "Edit",
-				callId: "review-edit",
-				done: true,
-				input: {
-					file_path: "original.txt",
-					old_string: "old text",
-					new_string: "new text",
-				},
-			},
-		},
-		{
-			id: "review-tool",
-			ts: 38,
-			role: "tool",
-			kind: "tool_result",
-			text: "Updated",
-			tool: { name: "Edit", callId: "review-edit" },
-		},
-		{
-			id: item.event,
-			ts: 40,
-			role: "assistant",
-			kind: "text",
-			text: item.text,
-		},
-	];
+	const events = JSON.parse(
+		`[{"id":"review-prompt","ts":10,"role":"user","kind":"text","text":"Check."},{"id":"child-contribution","ts":20,"role":"assistant","kind":"text","text":"The child checked the build.","relatedChildKey":"a1explore"},{"id":"recorded-file","ts":30,"role":"tool","kind":"tool_result","text":"Recorded file edit","tool":{"name":"Edit","callId":"gone-call","done":true,"detail":{"edits":[{"path":"recorded-only.txt","status":"modified"}]}}},{"id":"review-edit","ts":35,"role":"assistant","kind":"tool_call","text":"","tool":{"name":"Edit","callId":"review-edit","done":true,"input":{"file_path":"original.txt","old_string":"old text","new_string":"new text"}}},{"id":"review-tool","ts":38,"role":"tool","kind":"tool_result","text":"Updated","tool":{"name":"Edit","callId":"review-edit"}},{"id":"review-result","ts":40,"role":"assistant","kind":"text","text":"Finished the checks."}]`,
+	);
 	await page.route("**/api/v1/catch-up/turn?*", (r) =>
 		r.fulfill({ json: { item, events } }),
 	);
@@ -138,10 +85,9 @@ test("Catch up recovery banner, child/edit contributions, cross-context mark-rea
 		});
 		await firstLine.fill((await firstLine.getAttribute("max"))!);
 		await page.getByRole("button", { name: "Add to handoff" }).click();
-		const draft = page.getByRole("textbox", {
-			name: "Review and edit the handoff",
-		});
-		await expect(draft).toHaveValue(/\+new text/);
+		await expect(
+			page.getByRole("textbox", { name: "Review and edit the handoff" }),
+		).toHaveValue(/\+new text/);
 		await page.getByLabel("Existing destination").selectOption(dest);
 		await page.getByRole("button", { name: "Send reviewed handoff" }).click();
 		await expect(

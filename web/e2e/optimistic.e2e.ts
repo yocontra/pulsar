@@ -15,19 +15,17 @@ import {
 	setupPasskey,
 } from "./helpers.ts";
 
-const faults = (
-	request: APIRequestContext,
-	body: Record<string, unknown> = {},
-) => mockPost(request, "faults", body);
-const held = async (request: APIRequestContext, name: string) =>
+const faults = (r: APIRequestContext, body: Record<string, unknown> = {}) =>
+	mockPost(r, "faults", body);
+const held = async (r: APIRequestContext, name: string) =>
 	(
 		await apiGet<{ waiting: number }>(
-			request,
+			r,
 			`/api/v1/__mock/held?hold=${encodeURIComponent(name)}`,
 		)
 	).waiting;
-const release = (request: APIRequestContext, name: string) =>
-	mockPost(request, "release", { hold: name });
+const release = (r: APIRequestContext, name: string) =>
+	mockPost(r, "release", { hold: name });
 
 test.afterEach(async ({ request, errors }) => {
 	await faults(request);
@@ -40,25 +38,18 @@ test.afterEach(async ({ request, errors }) => {
 			errors.splice(i, 1);
 });
 
-async function openSession(page: Page, id: string) {
-	await page.goto(`/#/a/${encodeURIComponent(id)}`);
-	await expect(page.locator(".session-header h1")).toBeVisible();
-	await expect(page.locator(".transcript-skel")).toHaveCount(0, {
-		timeout: 15_000,
-	});
-}
-const bubbles = (page: Page, text: string) =>
-	page.locator(".ds-turn--user, .ds-turn--peer.is-app", { hasText: text });
-const echoed = (page: Page, text: string) =>
-	page.locator(".ds-turn[data-pulsar-id]:not([data-msg-id^='local:'])", {
+const bubbles = (p: Page, text: string) =>
+	p.locator(".ds-turn--user, .ds-turn--peer.is-app", { hasText: text });
+const echoed = (p: Page, text: string) =>
+	p.locator(".ds-turn[data-pulsar-id]:not([data-msg-id^='local:'])", {
 		hasText: text,
 	});
-async function send(page: Page, text: string) {
-	await page.locator(".composer-input").fill(text);
-	await page.keyboard.press("ControlOrMeta+Enter");
+async function send(p: Page, text: string) {
+	await p.locator(".composer-input").fill(text);
+	await p.keyboard.press("ControlOrMeta+Enter");
 }
 
-test("optimistic send, Retry/Delete/dedup, broadcast retry, Answering…, and Stop Stopping…", async ({
+test("optimistic send, Retry/dedup, broadcast retry, Answering…, and Stop Stopping…", async ({
 	page,
 	request,
 	context,
@@ -68,7 +59,10 @@ test("optimistic send, Retry/Delete/dedup, broadcast retry, Answering…, and St
 		await agentId(request, "name=codex@apparish"),
 		await agentId(request, "name=apparish-auth"),
 	];
-	await openSession(page, id);
+	await page.goto(`/#/a/${encodeURIComponent(id)}`);
+	await expect(page.locator(".transcript-skel")).toHaveCount(0, {
+		timeout: 15_000,
+	});
 	await faults(request, {
 		rules: [{ method: "POST", path: "/send", hold: "send" }],
 		echoHold: "echo",
