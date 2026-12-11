@@ -77,6 +77,7 @@ import {
 	antigravityPermissionChild,
 	codexAcpPlan,
 	permissionArguments,
+	permissionChoices,
 } from "./acp-permission.ts";
 import type { PiAcpSteering } from "./acp-pi-steering.ts";
 import { AcpPlans, isPlanUpdate } from "./acp-plan.ts";
@@ -1269,7 +1270,7 @@ class Bridge implements AcpSteerHost, BridgeHost {
 			return cancelled;
 		const opt = (k: string) => req.options.find((o) => o.kind === k);
 		const allowAlways = opt("allow_always");
-		const allow = opt("allow_once") ?? allowAlways;
+		const allow = opt("allow_once");
 		const deny = opt("reject_once");
 		const { harness } = this.options;
 		const owner =
@@ -1298,7 +1299,9 @@ class Bridge implements AcpSteerHost, BridgeHost {
 				ans?.answer?.kind === "question"
 					? q.answer(ans.answer.answers)
 					: undefined;
-			return chosen ? select(chosen) : cancelled;
+			return chosen && !signal.aborted && !turn.cancelled
+				? select(chosen)
+				: cancelled;
 		}
 		if (
 			harness === "codex" &&
@@ -1326,23 +1329,53 @@ class Bridge implements AcpSteerHost, BridgeHost {
 				);
 		const args = permissionArguments(req.toolCall) ?? pending?.input;
 		const protocolKind = req.toolCall.kind ?? pending?.kind;
-		if (!allow || args == null) return deny ? select(deny.optionId) : cancelled;
+		const tool =
+			req.toolCall.title ?? pending?.title ?? protocolKind ?? "ACP tool";
+		const input = {
+			...(args != null && { arguments: args }),
+			...(protocolKind && { protocolKind }),
+			acpPermissionOptions: req.options.map(({ optionId, name, kind }) => ({
+				optionId,
+				name,
+				kind,
+			})),
+		};
+		// Only the unambiguous one-time pair can use the standard approval buttons.
+		// Other sets require an explicit choice, even with auto-approval enabled.
+		if (
+			!allow ||
+			!deny ||
+			args == null ||
+			req.options.length !== (allowAlways ? 3 : 2)
+		) {
+			const choices = permissionChoices(req.options, args == null);
+			if (!choices) return cancelled;
+			const res = await this.interaction(turn, signal, {
+				kind: "select",
+				tool,
+				input,
+				prompt: choices.prompt,
+			});
+			if (signal.aborted || turn.cancelled) return cancelled;
+			if (res?.decision === "deny" && deny) return select(deny.optionId);
+			const id =
+				res?.answer?.kind === "select"
+					? choices.ids.get(res.answer.value)
+					: undefined;
+			return id ? select(id) : cancelled;
+		}
 		const res = await this.interaction(turn, signal, {
 			kind: "permission",
-			tool:
-				req.toolCall.title ?? pending?.title ?? req.toolCall.kind ?? "ACP tool",
+			tool,
 			sessionRules: allowAlways ? [allowAlways.name] : null,
-			input: {
-				arguments: args,
-				option: allow.name,
-				...(protocolKind && { protocolKind }),
-			},
+			input: { ...input, option: allow.name },
 		});
 		if (signal.aborted || turn.cancelled) return cancelled;
 		if (res?.decision === "allow-session" && allowAlways)
 			return select(allowAlways.optionId);
 		if (res?.decision === "allow-once") return select(allow.optionId);
-		return deny ? select(deny.optionId) : cancelled;
+		if (res?.decision === "deny") return select(deny.optionId);
+		return cancelled;
 	}
 
 	private async elicitation(
@@ -1359,6 +1392,7 @@ class Bridge implements AcpSteerHost, BridgeHost {
 			tool: "ACP question",
 			prompt: form.prompt,
 		});
+		if (signal.aborted || turn.cancelled) return { action: "cancel" };
 		if (ans?.answer?.kind === "cancel") return { action: "decline" };
 		const content =
 			ans?.answer?.kind === "question"

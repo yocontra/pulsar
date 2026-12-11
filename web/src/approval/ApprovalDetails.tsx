@@ -72,6 +72,8 @@ export function ApprovalDetails({
 	readOnly?: boolean;
 }) {
 	const rules = ap.sessionRules?.length && !readOnly ? ap.sessionRules : null;
+	const { acpPermissionOptions, ...details } = ap.input;
+	const acp = Array.isArray(acpPermissionOptions);
 	return (
 		<div
 			className={`ds-approval ds-approval--${variant} flex flex-col gap-[var(--ds-space-3)] font-sans text-[length:var(--ds-text-body)] leading-[var(--ds-text-body-lh)] text-[var(--ds-text)] min-w-0`}
@@ -95,14 +97,14 @@ export function ApprovalDetails({
 				aria-label="Exactly what it runs"
 				title={readOnly ? undefined : `Input ${ap.inputHash}`}
 			>
-				<ToolInput tool={ap.tool} input={ap.input} />
+				<ToolInput tool={ap.tool} input={acp ? details : ap.input} />
 			</section>
 
 			<WhereLine project={agent.project} cwd={ap.cwd} branch={ap.branch} />
 
 			{showRules && rules && (
 				<p className="m-0 text-[var(--ds-text-3)] text-[length:var(--ds-text-footnote)] leading-[var(--ds-text-footnote-lh)] [&_code]:font-mono [&_code]:text-[length:var(--ds-text-footnote)] [&_code]:leading-[1.3] [&_code]:text-[var(--ds-text-2)] [&_code]:[overflow-wrap:anywhere]">
-					Allow for session adds{" "}
+					{acp ? "Always allow uses" : "Allow for session adds"}{" "}
 					{rules.map((r, i) => (
 						<Fragment key={i}>
 							{i ? ", " : ""}

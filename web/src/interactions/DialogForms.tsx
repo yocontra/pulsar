@@ -45,11 +45,13 @@ export function ConfirmForm({
 }
 
 export function SelectForm({
+	approval,
 	prompt,
 	mobile,
 	disabled,
 	submit,
 }: InteractionRendererProps<PromptOf<"select">>) {
+	const choices = approval.input.acpPermissionOptions;
 	return (
 		<div className="ix-select">
 			<p className="m-0 font-semibold">{prompt.title}</p>
@@ -58,12 +60,17 @@ export function SelectForm({
 				role="group"
 				aria-label={prompt.title}
 			>
-				{prompt.options.map((o) => (
+				{prompt.options.map((o, index) => (
 					<button
 						key={o.label}
 						type="button"
 						className={`ix-choice${mobile ? " mobile" : ""}`}
-						disabled={disabled}
+						disabled={
+							disabled ||
+							(!!approval.guardrail &&
+								Array.isArray(choices) &&
+								choices[index]?.kind === "allow_always")
+						}
 						onClick={() => submit({ kind: "select", value: o.label })}
 					>
 						<span className="font-medium [overflow-wrap:anywhere]">

@@ -387,6 +387,34 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 			);
 		};
 
+		answerable = false;
+		await sendMsg("fixture-permission");
+		await waitOut("Permission cancelled");
+		answerable = true;
+
+		ap.setYolo(aid, true, USER);
+		await sendMsg("fixture-permission-persistent");
+		await until(() => pending()?.kind === "select");
+		expect(pending()!.prompt).toMatchObject({
+			options: [
+				{ label: "1. Always allow — Remember for this project" },
+				{ label: "2. Deny once — Deny" },
+			],
+		});
+		await decide(pending()!.requestId, "answer", {
+			kind: "select",
+			value: "2. Deny once — Deny",
+		});
+		await waitOut("Permission decline");
+		await sendMsg("fixture-permission-incomplete");
+		await until(() => pending()?.kind === "select");
+		await decide(pending()!.requestId, "answer", {
+			kind: "select",
+			value: "1. Allow once — Continue",
+		});
+		await waitOut("Permission once");
+		ap.setYolo(aid, false, USER);
+
 		await sendMsg("fixture-permission-always");
 		await until(() => pending()?.kind === "permission");
 		expect([

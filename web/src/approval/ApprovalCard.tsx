@@ -54,6 +54,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 	const canSession = Boolean(ap.sessionRules?.length) && !ap.guardrail;
 	const turnGrant =
 		ap.tool === "request_permissions" && ap.input.scope === "turn";
+	const persistent = Array.isArray(ap.input.acpPermissionOptions);
 	const noRuleId = useId();
 	const asks = useAsksFaceId(ap);
 	const canApprove = sup === "platform";
@@ -172,7 +173,11 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 											onClick={() => decide("allow-session")}
 											aria-describedby={canSession ? undefined : noRuleId}
 										>
-											{canSession ? "Allow for Session" : "No Session Rule"}
+											{canSession
+												? persistent
+													? "Always allow"
+													: "Allow for Session"
+												: "No Session Rule"}
 										</Btn>
 										<Btn
 											cls="m-btn danger"
@@ -250,13 +255,19 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 								disabled={!canApprove || !canSession || busy}
 								title={
 									canSession
-										? `Adds for this session: ${ap.sessionRules!.join(", ")}`
+										? persistent
+											? ap.sessionRules!.join(", ")
+											: `Adds for this session: ${ap.sessionRules!.join(", ")}`
 										: undefined
 								}
 								aria-describedby={canSession ? undefined : noRuleId}
 								onClick={() => decide("allow-session")}
 							>
-								{canSession ? "Allow for session" : "No session rule"}
+								{canSession
+									? persistent
+										? "Always allow"
+										: "Allow for session"
+									: "No session rule"}
 							</Btn>
 							<Btn
 								cls="btn danger-outline"
@@ -268,7 +279,7 @@ function PermissionCard({ item, mobile, autofocus, inline }: CardProps) {
 						</div>
 						{canSession ? (
 							<p className="muted mono small session-rules">
-								For session:{" "}
+								{persistent ? "Provider rule" : "For session"}:{" "}
 								{ap.sessionRules!.map((r, i) => (
 									<Fragment key={i}>
 										{i ? ", " : ""}

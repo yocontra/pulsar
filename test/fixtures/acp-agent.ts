@@ -439,6 +439,39 @@ const PROMPTS: Array<
 			),
 	],
 	[
+		"fixture-permission-persistent",
+		() =>
+			emitPerm(
+				sid,
+				ID.perm,
+				{
+					title: "Persistent rule",
+					toolCallId: "persistent",
+					rawInput: { command: "true" },
+				},
+				[
+					["remember", "allow_always", "Remember for this project"],
+					["decline", "reject_once", "Deny"],
+				],
+			),
+	],
+	[
+		"fixture-permission-incomplete",
+		() =>
+			emitPerm(
+				sid,
+				ID.perm,
+				{
+					title: "Read directory",
+					toolCallId: "incomplete",
+				},
+				[
+					["once", "allow_once", "Continue"],
+					["reject", "reject_once", "Deny"],
+				],
+			),
+	],
+	[
 		"fixture-permission",
 		(_id, t) =>
 			emitPerm(

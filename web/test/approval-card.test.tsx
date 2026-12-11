@@ -27,6 +27,22 @@ const html = (ap: Approval) =>
 	renderHtml(<ApprovalDetails approval={ap} agent={agent} variant="desktop" />);
 
 describe("approval & question cards", () => {
+	test("provider grants show scope without duplicating protocol metadata", () => {
+		const h = html({
+			...base,
+			input: {
+				arguments: { command: "true" },
+				acpPermissionOptions: [
+					{ kind: "allow_always", optionId: "internal-rule-id" },
+				],
+			},
+			sessionRules: ["Remember this project"],
+		});
+		expect(h).toContain("Always allow uses");
+		expect(h).toContain("Remember this project");
+		expect(h).not.toContain("internal-rule-id");
+		expect(h).toContain("command");
+	});
 	test("Bash markers, highlighted tokens, WhereLine, Edit, unknown tool, and QuestionForm", () => {
 		const h = html(base);
 		expect(h.indexOf("Clean and rebuild")).toBeLessThan(h.indexOf("rm -rf"));
