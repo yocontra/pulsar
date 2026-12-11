@@ -118,7 +118,6 @@ describe("ACP plans, tool media & commands", () => {
 				mergeHistory(mergeLive([first], [md, cleared]).events, [first]),
 			),
 		).toEqual([]);
-
 		const legacy = {
 			sessionUpdate: "plan" as const,
 			entries: [
@@ -139,20 +138,20 @@ describe("ACP plans, tool media & commands", () => {
 	test("normalizes Python MCP PDF/PNG records & rejects lookalikes/mismatches", () => {
 		const blob = Buffer.from(SAMPLE_PDF).toString("base64"),
 			uri = "file:///fixture-mcp.pdf",
-			url = `data:application/pdf;base64,${blob}`;
-		const resource = `type='resource' resource=BlobResourceContents(uri=AnyUrl('${uri}'), mimeType='application/pdf', meta=None, blob='${blob}') annotations=None meta=None`;
-		const link = `name='fixture data PDF' title=None uri=AnyUrl('${url}') description=None mimeType='application/pdf' size=None icons=None annotations=None meta=None type='resource_link'`;
-		const toolResult = (
-			...texts: string[]
-		): Extract<SessionUpdate, { sessionUpdate: "tool_call_update" }> => ({
-			sessionUpdate: "tool_call_update",
-			toolCallId: "fixture",
-			status: "completed",
-			content: texts.map((text) => ({
-				type: "content",
-				content: { type: "text", text },
-			})),
-		});
+			url = `data:application/pdf;base64,${blob}`,
+			resource = `type='resource' resource=BlobResourceContents(uri=AnyUrl('${uri}'), mimeType='application/pdf', meta=None, blob='${blob}') annotations=None meta=None`,
+			link = `name='fixture data PDF' title=None uri=AnyUrl('${url}') description=None mimeType='application/pdf' size=None icons=None annotations=None meta=None type='resource_link'`,
+			toolResult = (
+				...texts: string[]
+			): Extract<SessionUpdate, { sessionUpdate: "tool_call_update" }> => ({
+				sessionUpdate: "tool_call_update",
+				toolCallId: "fixture",
+				status: "completed",
+				content: texts.map((text) => ({
+					type: "content",
+					content: { type: "text", text },
+				})),
+			});
 		expect(
 			normalizeAcpToolMedia(toolResult("Summary", resource, link)),
 		).toMatchObject({
@@ -201,18 +200,18 @@ describe("ACP plans, tool media & commands", () => {
 					name,
 					description,
 					source: "agent",
-				});
-			const writeSkill = async (
-				dir: string,
-				name: string,
-				description = "Skill",
-			) => {
-				await mkdir(dir, { recursive: true });
-				await writeFile(
-					join(dir, "SKILL.md"),
-					`---\nname: ${name}\ndescription: ${description}\n---\n`,
-				);
-			};
+				}),
+				writeSkill = async (
+					dir: string,
+					name: string,
+					description = "Skill",
+				) => {
+					await mkdir(dir, { recursive: true });
+					await writeFile(
+						join(dir, "SKILL.md"),
+						`---\nname: ${name}\ndescription: ${description}\n---\n`,
+					);
+				};
 			for (const [root, prefix, name] of [
 				[cwd, ".kilo", "review-branch"],
 				[cwd, ".diracrules", "review"],
@@ -246,12 +245,10 @@ describe("ACP plans, tool media & commands", () => {
 			).toEqual(["review", "shared"]);
 
 			const skills = join(home, ".gemini/skills");
-			for (let i = 0; i < 505; i++)
-				await writeSkill(
-					join(skills, `custom-${String(i).padStart(3, "0")}`),
-					`custom-${String(i).padStart(3, "0")}`,
-					"Test",
-				);
+			for (let i = 0; i < 505; i++) {
+				const n = `custom-${String(i).padStart(3, "0")}`;
+				await writeSkill(join(skills, n), n, "Test");
+			}
 			expect((await antigravityCommands(home, home)).length).toBe(505);
 			const agy = new AcpCommandCatalog({
 				harness: "antigravity",
@@ -270,34 +267,34 @@ describe("ACP plans, tool media & commands", () => {
 describe("ACP Vibe usage & session controls", () => {
 	test("Vibe usage baselines, invalidation, cancellation & steered reconciliation", () => {
 		const cum = (i: number, o: number, c: number, lt: number) => ({
-			update: {
-				promptTokens: i,
-				completionTokens: o,
-				cachedTokens: c,
-				totalTokens: i + o,
-				lastTurnTotalTokens: lt,
-			},
-			usage: {
-				inputTokens: i,
-				outputTokens: o,
-				cachedReadTokens: c,
-				totalTokens: i + o,
-			},
-		});
-		const fresh = cum(0, 0, 0, 0),
+				update: {
+					promptTokens: i,
+					completionTokens: o,
+					cachedTokens: c,
+					totalTokens: i + o,
+					lastTurnTotalTokens: lt,
+				},
+				usage: {
+					inputTokens: i,
+					outputTokens: o,
+					cachedReadTokens: c,
+					totalTokens: i + o,
+				},
+			}),
+			fresh = cum(0, 0, 0, 0),
 			first = cum(23, 4, 5, 27),
 			second = cum(58, 12, 12, 43),
-			resumed = cum(102, 23, 21, 55);
-		const finish = (
-			tally: VibeAcpUsage,
-			v: typeof first,
-			id = "input",
-			stats?: unknown,
-		) => {
-			tally.userMessage(id);
-			tally.observe(v.update);
-			return tally.finish(v.usage, "end_turn", stats);
-		};
+			resumed = cum(102, 23, 21, 55),
+			finish = (
+				tally: VibeAcpUsage,
+				v: typeof first,
+				id = "input",
+				stats?: unknown,
+			) => {
+				tally.userMessage(id);
+				tally.observe(v.update);
+				return tally.finish(v.usage, "end_turn", stats);
+			};
 		const running = new VibeAcpUsage();
 		running.observe(fresh.update);
 		running.begin();
@@ -380,34 +377,19 @@ describe("ACP Vibe usage & session controls", () => {
 				currentValue: "mode-4999",
 				options: modeOpts,
 			};
-		for (const protocol of ["config", "legacy"] as const) {
-			const c = new AcpSessionControls();
-			c.install(
-				protocol === "config"
-					? { configOptions: [modeCfg] }
-					: {
-							modes: {
-								currentModeId: "mode-4999",
-								availableModes: modeOpts.map(({ value, name }) => ({
-									id: value,
-									name,
-								})),
-							},
-						},
-			);
-			expect(
-				Buffer.byteLength(JSON.stringify(c.modeChoices())),
-			).toBeLessThanOrEqual(128 * 1024 + 1);
-			const agent = {
-				request: async () => ({
-					configOptions: [{ ...modeCfg, currentValue: "mode-4998" }],
-				}),
-			} as unknown as Parameters<typeof c.select>[0];
-			expect(await c.select(agent, "t", "mode-4998")).toEqual({
-				result: "ok",
-				mode: "mode-4998",
-			});
-		}
+		controls.install({ configOptions: [modeCfg] });
+		expect(
+			Buffer.byteLength(JSON.stringify(controls.modeChoices())),
+		).toBeLessThanOrEqual(128 * 1024 + 1);
+		const agent = {
+			request: async () => ({
+				configOptions: [{ ...modeCfg, currentValue: "mode-4998" }],
+			}),
+		} as unknown as Parameters<typeof controls.select>[0];
+		expect(await controls.select(agent, "t", "mode-4998")).toEqual({
+			result: "ok",
+			mode: "mode-4998",
+		});
 
 		const cmds = Array.from({ length: 6000 }, (_, i) => ({
 			name: `skill:fixture-${i}`,

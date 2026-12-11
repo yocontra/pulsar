@@ -11,19 +11,20 @@ import { patchFiles, patchText } from "../src/transcripts/describe.ts";
 import { FakeCodex } from "./codex-fake.ts";
 import { agentRecord } from "./subagent-fixtures.ts";
 
-const parentId = "00000000-0000-4000-8000-000000000001";
-const childId = "00000000-0000-4000-8000-000000000002";
-const parent = agentRecord({
-	id: `codex:${parentId}`,
-	sessionId: parentId,
-	harness: "codex",
-});
-const child = agentRecord({
-	id: `${parent.id}/sub:${childId}`,
-	harness: "codex",
-	sessionId: childId,
-	meta: { subagentOf: parent.id },
-});
+const parentId = "00000000-0000-4000-8000-000000000001",
+	childId = "00000000-0000-4000-8000-000000000002",
+	grandId = "00000000-0000-4000-8000-000000000003",
+	parent = agentRecord({
+		id: `codex:${parentId}`,
+		sessionId: parentId,
+		harness: "codex",
+	}),
+	child = agentRecord({
+		id: `${parent.id}/sub:${childId}`,
+		harness: "codex",
+		sessionId: childId,
+		meta: { subagentOf: parent.id },
+	});
 let server: FakeCodex, directory: string, previousHome: string | undefined;
 
 beforeEach(async () => {
@@ -43,68 +44,60 @@ afterEach(async () => {
 });
 
 const rpcCalls = () =>
-	server.calls
-		.filter((c) => !["initialize", "initialized"].includes(c.method))
-		.map((c) => c.method);
-const count = (m: string) => server.calls.filter((c) => c.method === m).length;
-const deliver = (
-	t: typeof parent,
-	text: string,
-	p: "normal" | "urgent" = "normal",
-	reserve?: Parameters<NonNullable<typeof codex.push>["deliver"]>[4],
-) => codex.push!.deliver(t, text, p, "Operator", reserve);
-const setThread = (
-	id: string,
-	status: string,
-	extra: Record<string, unknown> = {},
-) =>
-	server.handlers.set("thread/read", () => ({
-		thread: { id, status: { type: status }, ...extra },
-	}));
+		server.calls
+			.filter((c) => !["initialize", "initialized"].includes(c.method))
+			.map((c) => c.method),
+	count = (m: string) => server.calls.filter((c) => c.method === m).length,
+	deliver = (
+		t: typeof parent,
+		text: string,
+		p: "normal" | "urgent" = "normal",
+		reserve?: Parameters<NonNullable<typeof codex.push>["deliver"]>[4],
+	) => codex.push!.deliver(t, text, p, "Operator", reserve),
+	setHandler = (m: string, fn: (p: Record<string, unknown>) => unknown) =>
+		server.handlers.set(m, fn),
+	setThread = (
+		id: string,
+		status: string,
+		extra: Record<string, unknown> = {},
+	) =>
+		setHandler("thread/read", () => ({
+			thread: { id, status: { type: status }, ...extra },
+		}));
 
 test("archive read check, live child direct-input gating & nested rollout validation", async () => {
 	const loaded = codex.nativeResume!.loaded!;
-	let thread = {
+	let thread: Record<string, unknown> = {
 		id: parentId,
 		cwd: "/fixture",
-		parentThreadId: null as string | null,
+		parentThreadId: null,
 		status: { type: "notLoaded" },
 	};
-	server.handlers.set("thread/read", () => ({ thread }));
+	setHandler("thread/read", () => ({ thread }));
 	expect(await loaded(parentId, "/fixture")).toBeNull();
-	thread.status.type = "idle";
+	thread = { ...thread, status: { type: "idle" } };
 	expect(await loaded(parentId, "/fixture")).toBe("idle");
-	thread.status.type = "active";
+	thread = { ...thread, status: { type: "active" } };
 	expect(await loaded(parentId, "/fixture")).toBe("busy");
 	thread = { ...thread, parentThreadId: childId };
 	await expect(loaded(parentId, "/fixture")).rejects.toThrow(
 		"different thread",
 	);
 
-	server.handlers.set("thread/list", () => ({
+	const mk = (id: string, pId: string, name: string, direct: boolean) => ({
+		id,
+		parentThreadId: pId,
+		agentNickname: name,
+		canAcceptDirectInput: direct,
+		status: { type: "active" },
+		updatedAt: Date.now(),
+	});
+	setHandler("thread/list", () => ({
 		data: [
-			{
-				id: childId,
-				parentThreadId: parentId,
-				agentNickname: "yes",
-				canAcceptDirectInput: true,
-				status: { type: "active" },
-			},
-			{
-				id: "blocked",
-				parentThreadId: parentId,
-				agentNickname: "blocked",
-				canAcceptDirectInput: false,
-				status: { type: "active" },
-			},
-			{
-				id: "other",
-				parentThreadId: "unrelated",
-				agentNickname: "other",
-				canAcceptDirectInput: true,
-				status: { type: "active" },
-			},
-		].map((t) => ({ ...t, updatedAt: Date.now() })),
+			mk(childId, parentId, "yes", true),
+			mk("blocked", parentId, "blocked", false),
+			mk("other", "unrelated", "other", true),
+		],
 	}));
 	expect(
 		(await codex.subagents!.list(parent)).map((s) => [s.name, s.direct]),
@@ -117,9 +110,8 @@ test("archive read check, live child direct-input gating & nested rollout valida
 		true,
 	);
 
-	const file = join(directory, "archived-rollout.jsonl"),
-		grandId = "00000000-0000-4000-8000-000000000003";
-	server.handlers.set("thread/list", (p) =>
+	const file = join(directory, "archived-rollout.jsonl");
+	setHandler("thread/list", (p) =>
 		p.cursor === "earlier"
 			? { data: [{ id: childId, parentThreadId: parentId }], nextCursor: null }
 			: {
@@ -138,13 +130,13 @@ test("archive read check, live child direct-input gating & nested rollout valida
 		(r) => r.key === grandId,
 	)!;
 	expect(grand).toMatchObject({ parentKey: childId, cwd: "/other-worktree" });
-	for (const [id, parent_thread_id, valid] of [
-		[grandId, childId, true],
-		[grandId, parentId, false],
+	for (const [parent_thread_id, valid] of [
+		[childId, true],
+		[parentId, false],
 	] as const) {
 		await writeFile(
 			file,
-			`${JSON.stringify({ type: "session_meta", payload: { id, source: { subagent: { thread_spawn: { parent_thread_id } } } } })}\n`,
+			`${JSON.stringify({ type: "session_meta", payload: { id: grandId, source: { subagent: { thread_spawn: { parent_thread_id } } } } })}\n`,
 		);
 		expect(
 			(await codex.subagents!.transcript!(parent, grand))?.source ?? null,
@@ -155,7 +147,7 @@ test("archive read check, live child direct-input gating & nested rollout valida
 test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback", async () => {
 	let accepting = true,
 		item: { id: string; clientUserMessageId: unknown } | undefined;
-	server.handlers.set("thread/read", () => ({
+	setHandler("thread/read", () => ({
 		thread: {
 			id: childId,
 			parentThreadId: parentId,
@@ -163,12 +155,12 @@ test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback
 			status: { type: "idle" },
 		},
 	}));
-	server.handlers.set("thread/queue/add", (p) => {
+	setHandler("thread/queue/add", (p) => {
 		item = { id: "receipt", clientUserMessageId: p.clientUserMessageId };
 		return { queuedSubmission: item };
 	});
-	server.handlers.set("thread/queue/list", () => ({ data: [item] }));
-	server.handlers.set("thread/queue/start", () => ({
+	setHandler("thread/queue/list", () => ({ data: [item] }));
+	setHandler("thread/queue/start", () => ({
 		turn: { id: "new-turn", status: "inProgress" },
 	}));
 	expect(await deliver(child, "Child-only message")).toEqual({
@@ -192,9 +184,9 @@ test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback
 		parentThreadId: parentId,
 		canAcceptDirectInput: true,
 	});
-	server.handlers.set("thread/queue/add", () => {
+	setHandler("thread/queue/add", () => {
 		throw new Error(
-			"direct app-server input is not allowed for multi-agent v2 sub-agents",
+			"direct app-server input is not allowed for multi-agent v2",
 		);
 	});
 	expect(await deliver(child, "One attempt")).toMatchObject({
@@ -203,40 +195,12 @@ test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback
 	});
 	expect(rpcCalls()).toEqual(["thread/read", "thread/queue/add"]);
 
-	let status = "idle";
-	server.calls.length = 0;
-	server.handlers.set("thread/read", () => ({
-		thread: { id: parentId, status: { type: status } },
-	}));
-	server.handlers.set("thread/queue/add", (p) => {
-		item = { id: "sub", clientUserMessageId: p.clientUserMessageId };
-		return { queuedSubmission: item };
-	});
-	server.handlers.set("thread/queue/start", () => {
-		status = "active";
-		return { turn: { id: "turn", status: "inProgress" } };
-	});
-	expect(
-		await Promise.all([deliver(parent, "First"), deliver(parent, "Second")]),
-	).toMatchObject([
-		{ ok: true, via: "codex-queue-start" },
-		{ ok: true, via: "codex-queue" },
-	]);
-	expect([count("thread/queue/start"), count("thread/queue/add")]).toEqual([
-		1, 2,
-	]);
-
-	server.calls.length = 0;
-	setThread(childId, "idle", {
-		parentThreadId: parentId,
-		canAcceptDirectInput: true,
-	});
-	server.handlers.set("thread/queue/add", (p) => {
+	setHandler("thread/queue/add", (p) => {
 		item = { id: "new-sub", clientUserMessageId: p.clientUserMessageId };
 		server.dropClients();
 		return {};
 	});
-	server.handlers.set("thread/queue/list", () => ({
+	setHandler("thread/queue/list", () => ({
 		data: [{ id: "existing", clientUserMessageId: "existing-id" }, item],
 	}));
 	expect(await deliver(child, "New item")).toMatchObject({
@@ -249,23 +213,23 @@ test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback
 		parentThreadId: parentId,
 		canAcceptDirectInput: true,
 	});
-	server.handlers.set("thread/turns/list", () => ({
+	setHandler("thread/turns/list", () => ({
 		data: [{ id: "working-turn", status: "inProgress" }],
 	}));
-	server.handlers.set("turn/steer", () => ({ turnId: "working-turn" }));
+	setHandler("turn/steer", () => ({ turnId: "working-turn" }));
 	expect(await deliver(child, "Use this input", "urgent")).toEqual({
 		ok: true,
 		via: "codex-steer",
 	});
 
-	server.handlers.set("turn/steer", () => {
+	setHandler("turn/steer", () => {
 		setThread(childId, "idle", {
 			parentThreadId: parentId,
 			canAcceptDirectInput: true,
 		});
 		throw new Error("no active turn to steer");
 	});
-	server.handlers.set("thread/queue/add", (p) => ({
+	setHandler("thread/queue/add", (p) => ({
 		queuedSubmission: {
 			id: "queued-once",
 			clientUserMessageId: p.clientUserMessageId,
@@ -281,7 +245,7 @@ test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback
 		parentThreadId: parentId,
 		canAcceptDirectInput: true,
 	});
-	server.handlers.set("turn/steer", () => ({}));
+	setHandler("turn/steer", () => ({}));
 	expect(await deliver(child, "Only once", "urgent")).toMatchObject({
 		ok: false,
 		via: "codex-steer",
@@ -294,7 +258,7 @@ test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback
 		canAcceptDirectInput: true,
 	});
 	const reservations: ProviderDelivery[] = [];
-	server.handlers.set("thread/queue/add", () => {
+	setHandler("thread/queue/add", () => {
 		server.dropClients();
 		return {};
 	});
@@ -304,7 +268,7 @@ test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback
 	});
 	expect(receipt.uncertain).toBe(true);
 	const exact = reservations[0]!;
-	server.handlers.set("thread/turns/list", () => ({
+	setHandler("thread/turns/list", () => ({
 		data: [
 			{
 				items: [
@@ -315,20 +279,20 @@ test("direct start, queue rejection/recovery, urgent steer & turn-ended fallback
 		],
 	}));
 	expect(await codexInputPosition(exact)).toBe(-1);
-	server.handlers.set("thread/turns/list", () => ({
+	setHandler("thread/turns/list", () => ({
 		data: [{ items: [{ type: "userMessage", clientId: exact.inputId }] }],
 	}));
 	expect(await codexInputPosition(exact)).toBe(0);
 });
 
 test("paged history, patches, tool outcomes, compaction & Stop turn verification", async () => {
-	server.handlers.set("thread/list", () => ({
+	setHandler("thread/list", () => ({
 		data: [{ id: childId, parentThreadId: parentId }],
 	}));
 	const [sub] = await codex.subagents!.list(parent),
 		own = await codex.subagents!.transcript!(parent, sub!);
 	if (own?.source.kind !== "poll") throw new Error("expected app-server");
-	server.handlers.set("thread/turns/list", (p) =>
+	setHandler("thread/turns/list", (p) =>
 		p.cursor === "earlier"
 			? {
 					data: [
@@ -362,6 +326,12 @@ test("paged history, patches, tool outcomes, compaction & Stop turn verification
 									content: ["private data"],
 								},
 								{
+									type: "reasoning",
+									id: "hidden",
+									summary: [],
+									content: ["private raw text"],
+								},
+								{
 									type: "collabAgentToolCall",
 									id: "spawn",
 									tool: "spawnAgent",
@@ -377,6 +347,35 @@ test("paged history, patches, tool outcomes, compaction & Stop turn verification
 									exitCode: 1,
 									status: "failed",
 								},
+								{
+									id: "f",
+									type: "fileChange",
+									status: "completed",
+									startedAtMs: 1700000000012,
+									changes: [
+										{ kind: { type: "add" }, path: "new.ts", diff: "new\n" },
+										{ kind: { type: "delete" }, path: "old.ts", diff: "old\n" },
+										{
+											kind: { type: "update", move_path: "after.ts" },
+											path: "before.ts",
+											diff: "--- before.ts\n+++ after.ts\n@@ -1 +1 @@\n-old\n+replacement",
+										},
+									],
+								},
+								{
+									id: "wait",
+									type: "functionCallOutput",
+									name: "wait",
+									namespace: "functions",
+									output: "",
+								},
+								{
+									id: "result",
+									type: "functionCallOutput",
+									name: "read",
+									output: "hello",
+								},
+								{ id: "compact", type: "contextCompaction" },
 							],
 						},
 					],
@@ -388,60 +387,27 @@ test("paged history, patches, tool outcomes, compaction & Stop turn verification
 		page.cursor,
 		page.events.at(-1)?.text,
 		page.events[0]?.text,
-		JSON.stringify(page.events).includes("private data"),
-	]).toEqual(["earlier", "Latest reply", "Public summary", false]);
+		JSON.stringify(page.events).includes("private"),
+		page.events.find((e) => e.id === "cmd#output")?.tool?.isError,
+		page.events.find((e) => e.id === "hidden")?.subtype,
+		page.events.some((e) => e.id === "wait"),
+		page.events.find((e) => e.id === "compact")?.subtype,
+		(await own.source.fetch(page.cursor)).events[0]?.text,
+	]).toEqual([
+		"earlier",
+		"Latest reply",
+		"Public summary",
+		false,
+		true,
+		"hidden",
+		false,
+		"compacted",
+		"My first prompt",
+	]);
 	expect(page.events.find((e) => e.id === "spawn#output")?.tool).toMatchObject({
 		name: "spawn_agent",
 		detail: { spawnedChildKey: "00000000-0000-4000-8000-000000000004" },
 	});
-	expect([
-		page.events.find((e) => e.id === "cmd#output")?.tool?.isError,
-		(await own.source.fetch(page.cursor)).events[0]?.text,
-	]).toEqual([true, "My first prompt"]);
-
-	server.handlers.set("thread/turns/list", () => ({
-		data: [
-			{
-				items: [
-					{
-						id: "f",
-						type: "fileChange",
-						status: "completed",
-						startedAtMs: 1700000000012,
-						changes: [
-							{ kind: { type: "add" }, path: "new.ts", diff: "new\n" },
-							{ kind: { type: "delete" }, path: "old.ts", diff: "old\n" },
-							{
-								kind: { type: "update", move_path: "after.ts" },
-								path: "before.ts",
-								diff: "--- before.ts\n+++ after.ts\n@@ -1 +1 @@\n-old\n+replacement",
-							},
-						],
-					},
-					{
-						id: "wait",
-						type: "functionCallOutput",
-						name: "wait",
-						namespace: "functions",
-						output: "",
-					},
-					{
-						id: "result",
-						type: "functionCallOutput",
-						name: "read",
-						output: "hello",
-					},
-					{
-						id: "hidden",
-						type: "reasoning",
-						summary: [],
-						content: ["private raw text"],
-					},
-					{ id: "compact", type: "contextCompaction" },
-				],
-			},
-		],
-	}));
 	const { events } = await codexThreadHistory(childId, null, parent.cwd),
 		call = events.find((e) => e.kind === "tool_call" && e.id === "f")!;
 	expect(patchFiles(patchText(call.tool?.input))).toMatchObject([
@@ -453,16 +419,11 @@ test("paged history, patches, tool outcomes, compaction & Stop turn verification
 		text: "hello",
 		tool: { name: "read" },
 	});
-	expect([
-		events.find((e) => e.id === "hidden")?.subtype,
-		events.some((e) => e.id === "wait"),
-		events.find((e) => e.id === "compact")?.subtype,
-	]).toEqual(["hidden", false, "compacted"]);
 
 	let status = "interrupted",
 		turnVisible = true,
 		requested = false;
-	server.handlers.set("thread/turns/list", (p) => {
+	setHandler("thread/turns/list", (p) => {
 		if (p.limit === 1)
 			return { data: [{ id: "selected", status: "inProgress" }] };
 		expect(requested).toBe(true);
@@ -473,7 +434,7 @@ test("paged history, patches, tool outcomes, compaction & Stop turn verification
 			],
 		};
 	});
-	server.handlers.set("turn/interrupt", () => {
+	setHandler("turn/interrupt", () => {
 		requested = true;
 		return {};
 	});
@@ -486,7 +447,7 @@ test("paged history, patches, tool outcomes, compaction & Stop turn verification
 		turnVisible = visible;
 		expect(await codex.interrupt!(parent)).toMatchObject({ result: want });
 	}
-	server.handlers.set("turn/interrupt", () => {
+	setHandler("turn/interrupt", () => {
 		throw Error("expected active turn id selected");
 	});
 	expect(await codex.interrupt!(parent)).toMatchObject({

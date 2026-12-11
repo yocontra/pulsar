@@ -35,20 +35,20 @@ import { shimStatus, writeShim } from "../src/setup/shim.ts";
 import { VERSION } from "../src/version.ts";
 import { withEnv, withTempDir } from "./helpers.ts";
 
-const HOME = "/Users/alice";
-const j = (...parts: string[]) => parts.join("");
-const OPERATOR = { kind: "human", login: "me@example.com" } as Principal;
-const report = (o: Partial<LocalDiagnostics> = {}): LocalDiagnostics => ({
-	version: "2.0.0",
-	platform: "darwin",
-	uptimeS: 10,
-	agents: 1,
-	eventLoop: null,
-	checks: [],
-	facts: { tailscale: null, certDays: null, harnesses: [] },
-	checkedAt: 1,
-	...o,
-});
+const HOME = "/Users/alice",
+	j = (...parts: string[]) => parts.join(""),
+	OPERATOR = { kind: "human", login: "me@example.com" } as Principal,
+	report = (o: Partial<LocalDiagnostics> = {}): LocalDiagnostics => ({
+		version: "2.0.0",
+		platform: "darwin",
+		uptimeS: 10,
+		agents: 1,
+		eventLoop: null,
+		checks: [],
+		facts: { tailscale: null, certDays: null, harnesses: [] },
+		checkedAt: 1,
+		...o,
+	});
 
 describe("structured checks & doctor parsing", () => {
 	test("collector formatting, versions, login PATH, shims, harnesses & doctor JSON", () => {
@@ -62,42 +62,45 @@ describe("structured checks & doctor parsing", () => {
 			1,
 			["✓ daemon 2.0.0 running", "✗ no cert: run `pulsar mesh on`", "· none"],
 		]);
-		expect([parseVersion("2.1.328 (Claude Code)\n"), parseVersion("")]).toEqual(
-			["2.1.328", null],
-		);
 		const parsed = parseBinLines(
 			"\x1b]7;file://h\x07hi\nPULSAR_BIN:claude:/Users/a/.local/bin/claude\nPULSAR_BIN:pi:rel\nPULSAR_PATH:/Users/a/bin:/usr/bin\n",
 		);
-		expect([[...parsed.bins], parsed.path, parseBinLines("none").path]).toEqual(
-			[
-				[["claude", "/Users/a/.local/bin/claude"]],
-				"/Users/a/bin:/usr/bin",
-				null,
-			],
-		);
-		expect(
+		expect([
+			parseVersion("2.1.328 (Claude Code)\n"),
+			parseVersion(""),
+			[...parsed.bins],
+			parsed.path,
+			parseBinLines("none").path,
 			parseDoctorOutput('boot\n{"version":"2.0.0","checks":[]}\n'),
-		).toEqual({ version: "2.0.0", checks: [] });
-		expect(parseDoctorOutput("no json\n{broken")).toBeNull();
+			parseDoctorOutput("no json\n{broken"),
+		]).toEqual([
+			"2.1.328",
+			null,
+			[["claude", "/Users/a/.local/bin/claude"]],
+			"/Users/a/bin:/usr/bin",
+			null,
+			{ version: "2.0.0", checks: [] },
+			null,
+		]);
 
 		withTempDir("pulsar-diag-", (dir) => {
 			const [node, cli] = [join(dir, "node"), join(dir, "cli.js")];
 			writeFileSync(node, "");
 			writeFileSync(cli, "");
 			writeShim(node, cli, dir);
-			const bin = join(dir, ".local", "bin");
-			const svcPath = ["/usr/bin", "/bin"].join(delimiter),
+			const bin = join(dir, ".local", "bin"),
+				svcPath = ["/usr/bin", "/bin"].join(delimiter),
 				shPath = [bin, "/usr/bin", "/bin"].join(delimiter);
 			expect(shimStatus(dir, svcPath)).toMatchObject({
 				ok: false,
 				message: expect.stringContaining("is not on PATH here"),
 			});
-			expect(shimStatus(dir, shPath).ok).toBe(true);
 			expect([
+				shimStatus(dir, shPath).ok,
 				commandPath(true, shPath, svcPath),
 				commandPath(false, null, svcPath),
 				commandPath(true, null, svcPath),
-			]).toEqual([shPath, svcPath, null]);
+			]).toEqual([true, shPath, svcPath, null]);
 
 			mkdirSync(bin, { recursive: true });
 			writeFileSync(join(bin, "fakeharness"), "#!/bin/sh\n", { mode: 0o755 });
@@ -108,15 +111,15 @@ describe("structured checks & doctor parsing", () => {
 						detect: (p?: string) => !!which("fakeharness", p),
 					},
 				];
-				expect(detectHarnesses(clients, false, null).detected).toEqual([]);
-				expect(detectHarnesses(clients, true, shPath)).toEqual({
-					detected: clients,
-					partial: false,
-				});
-				expect(detectHarnesses(clients, true, null)).toEqual({
-					detected: [],
-					partial: true,
-				});
+				expect([
+					detectHarnesses(clients, false, null).detected,
+					detectHarnesses(clients, true, shPath),
+					detectHarnesses(clients, true, null),
+				]).toEqual([
+					[],
+					{ detected: clients, partial: false },
+					{ detected: [], partial: true },
+				]);
 			});
 		});
 	});
@@ -125,20 +128,17 @@ describe("structured checks & doctor parsing", () => {
 describe("redaction", () => {
 	test("redacts home paths, credentials & reports idempotently", () => {
 		const tsKey = ["tskey", "auth", j("kXXXX", "CNTRL"), "0".repeat(16)].join(
-			"-",
-		);
-		const antKey = j("sk", "-ant-api03-", "X".repeat(24));
-		expect(redact("file /Users/alice/x and /home/bob/.local/bin", HOME)).toBe(
-			"file ~/x and ~/.local/bin",
-		);
-		const planted = [
-			`daemon: ${tsKey}`,
-			"https://user:pa55phrase@example.com/x",
-			"Authorization: Bearer abc.def.ghi",
-			"token=s3cr3tvalue&next=1",
-			`key ${antKey}`,
-		];
-		const out = planted.map((s) => redact(s, HOME)).join("\n");
+				"-",
+			),
+			antKey = j("sk", "-ant-api03-", "X".repeat(24)),
+			planted = [
+				`daemon: ${tsKey}`,
+				"https://user:pa55phrase@example.com/x",
+				"Authorization: Bearer abc.def.ghi",
+				"token=s3cr3tvalue&next=1",
+				`key ${antKey}`,
+			],
+			out = planted.map((s) => redact(s, HOME)).join("\n");
 		for (const s of [
 			tsKey.slice(11),
 			"pa55phrase",
@@ -147,13 +147,17 @@ describe("redaction", () => {
 			antKey.slice(0, 12),
 		])
 			expect(out).not.toContain(s);
-		expect(out).toContain("[redacted]");
-		expect(planted.map((x) => redact(redact(x, HOME), HOME)).join("\n")).toBe(
-			out,
-		);
-		expect(redact("/usr/local/lib/node_modules/pulsar/dist/cli.js", HOME)).toBe(
+		expect([
+			redact("file /Users/alice/x and /home/bob/.local/bin", HOME),
+			out.includes("[redacted]"),
+			planted.map((x) => redact(redact(x, HOME), HOME)).join("\n") === out,
+			redact("/usr/local/lib/node_modules/pulsar/dist/cli.js", HOME),
+		]).toEqual([
+			"file ~/x and ~/.local/bin",
+			true,
+			true,
 			"/usr/local/lib/node_modules/pulsar/dist/cli.js",
-		);
+		]);
 		expect(
 			redactReport(
 				report({
@@ -214,15 +218,18 @@ describe("clean reports, version skew & daemon runner", () => {
 				],
 			},
 		});
-		expect(r!.checks.map((c) => [c.group, c.level, c.text.length])).toEqual([
-			["mesh", "bad", 2],
-			["other", "ok", 500],
-		]);
 		expect([
+			r!.checks.map((c) => [c.group, c.level, c.text.length]),
 			cleanLocalDiagnostics({ checks: [] }),
 			cleanLocalDiagnostics("nope"),
-		]).toEqual([null, null]);
-
+		]).toEqual([
+			[
+				["mesh", "bad", 2],
+				["other", "ok", 500],
+			],
+			null,
+			null,
+		]);
 		const skew = versionSkew([
 			{ name: "studio", version: "2.1.0" },
 			{ name: "mbp", version: "2.0.3" },
@@ -321,17 +328,17 @@ describe("the pool's reader", () => {
 		answer: (machineId: string) => Promise<Record<string, unknown>>,
 	) {
 		const machines = [
-			{ machineId: "m-new", name: "studio", link: "tailnet", agents: 1 },
-			{ machineId: "m-old", name: "mbp", link: "tailnet", agents: 0 },
-			{
-				machineId: "m-off",
-				name: "box",
-				link: "asleep",
-				reason: "asleep 14m",
-				agents: 0,
-			},
-		];
-		const hello: Record<string, string> = {
+				{ machineId: "m-new", name: "studio", link: "tailnet", agents: 1 },
+				{ machineId: "m-old", name: "mbp", link: "tailnet", agents: 0 },
+				{
+					machineId: "m-off",
+					name: "box",
+					link: "asleep",
+					reason: "asleep 14m",
+					agents: 0,
+				},
+			],
+			hello: Record<string, string> = {
 				"m-new": VERSION,
 				"m-old": "1.9.0",
 				"m-off": "2.0.0",
@@ -364,13 +371,13 @@ describe("the pool's reader", () => {
 			return { ok: true, report: report({ version: VERSION }) };
 		});
 		const local = new LocalDiagnosticsRunner({
-			doctor: async () => ({
-				stdout: JSON.stringify({ version: VERSION, checks: [], facts: {} }),
-				error: null,
+				doctor: async () => ({
+					stdout: JSON.stringify({ version: VERSION, checks: [], facts: {} }),
+					error: null,
+				}),
+				daemon: () => ({ agents: 0, eventLoop: null }),
 			}),
-			daemon: () => ({ agents: 0, eventLoop: null }),
-		});
-		const self = { id: "m-self", name: "laptop" },
+			self = { id: "m-self", name: "laptop" },
 			pool = new RemoteDiagnostics(fed);
 		expect(
 			diagnosticsList(self, pool).machines.map((m) => [
@@ -384,7 +391,6 @@ describe("the pool's reader", () => {
 			["mbp", true, null],
 			["box", false, "asleep 14m"],
 		]);
-
 		const one = (id: string) =>
 			machineDiagnostics(self, local, pool, id, OPERATOR, true);
 		const [mine, studio, mbp, box] = await Promise.all(
@@ -394,18 +400,16 @@ describe("the pool's reader", () => {
 			["m-new/", { op: "diag.read", fresh: true }],
 			["m-old/", { op: "diag.read", fresh: true }],
 		]);
-		expect(mine).toMatchObject({ self: true, version: VERSION, error: null });
-		expect(studio).toMatchObject({ version: VERSION, upgrade: null });
-		expect(mbp).toMatchObject({
-			report: null,
-			version: "1.9.0",
-			error: "upgrade pulsar on mbp to see its checks",
-		});
-		expect(box).toMatchObject({
-			report: null,
-			error: "asleep 14m",
-			pending: false,
-		});
+		expect([mine, studio, mbp, box]).toMatchObject([
+			{ self: true, version: VERSION, error: null },
+			{ version: VERSION, upgrade: null },
+			{
+				report: null,
+				version: "1.9.0",
+				error: "upgrade pulsar on mbp to see its checks",
+			},
+			{ report: null, error: "asleep 14m", pending: false },
+		]);
 		await expect(one("m-nope")).rejects.toThrow("no such machine");
 
 		const errFrom = async (fn: () => Promise<Record<string, unknown>>) =>
@@ -416,16 +420,14 @@ describe("the pool's reader", () => {
 					OPERATOR,
 				)
 			)?.error;
-		expect(
+		expect([
 			await errFrom(async () => {
 				throw new RpcError(
 					"unreachable",
 					"The operation was aborted due to timeout",
 				);
 			}),
-		).toBe("studio did not answer within 35 s");
-		expect(
 			await errFrom(async () => ({ ok: true, report: { checks: "x" } })),
-		).toBe("sent no report");
+		]).toEqual(["studio did not answer within 35 s", "sent no report"]);
 	});
 });

@@ -24,7 +24,14 @@ import {
 
 type SendResult = { message: Message; receipts: Receipt[] };
 let daemon: Daemon, home: string, cleanup: () => void;
-const clients: Array<{ close: () => void }> = [];
+const clients: Array<{ close: () => void }> = [],
+	sendMsg = (c: DaemonClient, to: string, body: string, extra: object = {}) =>
+		c.call<SendResult>("send", { to, body, ...extra }),
+	spawnAgent = async (over: Parameters<typeof registration>[0] = {}) => {
+		const a = await agentClient(registration(over));
+		clients.push(a.client);
+		return a;
+	};
 
 beforeEach(async () => {
 	({ daemon, home, cleanup } = await startDaemon());
@@ -34,12 +41,6 @@ afterEach(async () => {
 	await daemon.stop();
 	cleanup();
 });
-
-async function spawnAgent(over: Parameters<typeof registration>[0] = {}) {
-	const a = await agentClient(registration(over));
-	clients.push(a.client);
-	return a;
-}
 
 describe("client connection & presence", () => {
 	test("reconnect rejects old requests, shares socket, and closing during connect aborts", async () => {
@@ -92,9 +93,9 @@ describe("client connection & presence", () => {
 		}
 		await until(() => daemon.live().length === 0);
 
-		const a = await spawnAgent({ harness: "pi", project: "apparish" });
-		const b = await spawnAgent({ harness: "pi", project: "apparish" });
-		const pull = await spawnAgent({ harness: "copilot", role: "mcp" });
+		const a = await spawnAgent({ harness: "pi", project: "apparish" }),
+			b = await spawnAgent({ harness: "pi", project: "apparish" }),
+			pull = await spawnAgent({ harness: "copilot", role: "mcp" });
 		expect([a.agent.name, b.agent.name]).toEqual([
 			"pi@apparish",
 			"pi@apparish-2",
@@ -148,27 +149,22 @@ describe("multicast, delivery rules, CLI wait & restarts", () => {
 		const s = await spawnAgent({ project: "apparish" }),
 			peer = await spawnAgent({ project: "apparish" }),
 			other = await spawnAgent({ project: "billing" });
-		const r = await s.client.call<SendResult>("send", {
-			to: "select:project=apparish",
-			body: "migration done",
-		});
+		const r = await sendMsg(
+			s.client,
+			"select:project=apparish",
+			"migration done",
+		);
 		expect(r.receipts.map((x) => x.agentId)).toEqual([peer.agent.id]);
 		await until(() => peer.pushes.length === 1);
 		expect(other.pushes).toHaveLength(0);
 
 		const op = await operator();
 		clients.push(op);
-		const br = await op.call<SendResult>("send", {
-			to: "select:*",
-			body: "hello all",
-		});
+		const br = await sendMsg(op, "select:*", "hello all");
 		expect([br.message.fromName, br.receipts.length]).toEqual(["operator", 3]);
 		expect(
-			(
-				await rejectionOf(
-					s.client.call("send", { to: "select:project=nope", body: "x" }),
-				)
-			).message,
+			(await rejectionOf(sendMsg(s.client, "select:project=nope", "x")))
+				.message,
 		).toMatch(/no live agent/);
 	});
 
@@ -176,10 +172,11 @@ describe("multicast, delivery rules, CLI wait & restarts", () => {
 		const a = await spawnAgent(),
 			b = await spawnAgent(),
 			pull = await spawnAgent({ harness: "cursor", role: "mcp" });
-		const qr = await a.client.call<SendResult>("send", {
-			to: `agent:${pull.agent.name}`,
-			body: "please review",
-		});
+		const qr = await sendMsg(
+			a.client,
+			`agent:${pull.agent.name}`,
+			"please review",
+		);
 		expect(qr.receipts[0]!.state).toBe("queued");
 		expect(
 			(
@@ -191,16 +188,12 @@ describe("multicast, delivery rules, CLI wait & restarts", () => {
 				.messages,
 		).toHaveLength(0);
 
-		const fyi = await a.client.call<SendResult>("send", {
-			to: `agent:${b.agent.name}`,
-			body: "fyi",
+		const fyi = await sendMsg(a.client, `agent:${b.agent.name}`, "fyi", {
 			priority: "fyi",
 		});
 		expect([fyi.receipts[0]!.state, b.pushes.length]).toEqual(["queued", 0]);
 
-		const sent = await a.client.call<SendResult>("send", {
-			to: `agent:${b.agent.name}`,
-			body: "6*7?",
+		const sent = await sendMsg(a.client, `agent:${b.agent.name}`, "6*7?", {
 			expectReply: true,
 		});
 		const waitReply = a.client.call<{
@@ -216,47 +209,37 @@ describe("multicast, delivery rules, CLI wait & restarts", () => {
 			(await waitReply).message.body,
 			ans.receipts[0]!.state,
 			a.pushes.length,
-		]).toEqual(["42", "read", 0]);
-		expect(
 			(await a.client.call<{ event: string }>("wait", { timeoutSeconds: 1 }))
 				.event,
-		).toBe("timeout");
+		]).toEqual(["42", "read", 0, "timeout"]);
 
 		await b.client.call("set_identity", { inbound: "refuse" });
 		expect(
-			(
-				await a.client.call<SendResult>("send", {
-					to: `agent:${b.agent.name}`,
-					body: "x",
-				})
-			).receipts[0]!.state,
+			(await sendMsg(a.client, `agent:${b.agent.name}`, "x")).receipts[0]!
+				.state,
 		).toBe("refused");
 		await b.client.call("set_identity", { inbound: "hold" });
 		expect(
-			(
-				await a.client.call<SendResult>("send", {
-					to: `agent:${b.agent.name}`,
-					body: "held",
-				})
-			).receipts[0]!.state,
+			(await sendMsg(a.client, `agent:${b.agent.name}`, "held")).receipts[0]!
+				.state,
 		).toBe("held");
 		await b.client.call("set_identity", { inbound: "accept" });
 		await until(() => b.pushes.some((p) => p.message.body === "held"));
 	});
 
 	test("CLI send/wait & idle/unknown/multi-match/gone/late-session", async () => {
-		const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
-		const runCli = async (...args: string[]) => {
-			const proc = Bun.spawn([process.execPath, cli, ...args], {
-				env: childEnv({ HOME: home, PULSAR_HOME: home }),
-				stdout: "pipe",
-				stderr: "pipe",
-			});
-			return {
-				code: await proc.exited,
-				out: await new Response(proc.stdout).text(),
+		const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url)),
+			runCli = async (...args: string[]) => {
+				const proc = Bun.spawn([process.execPath, cli, ...args], {
+					env: childEnv({ HOME: home, PULSAR_HOME: home }),
+					stdout: "pipe",
+					stderr: "pipe",
+				});
+				return {
+					code: await proc.exited,
+					out: await new Response(proc.stdout).text(),
+				};
 			};
-		};
 		const target = await spawnAgent();
 		await target.client.call("set_identity", { inbound: "refuse" });
 		expect(
@@ -346,9 +329,7 @@ describe("multicast, delivery rules, CLI wait & restarts", () => {
 			})
 		).agent;
 		expect(renamed.name).not.toBe("operator");
-		const r = await sender.client.call<SendResult>("send", {
-			to: `agent:${peer.agent.name}`,
-			body: "x",
+		const r = await sendMsg(sender.client, `agent:${peer.agent.name}`, "x", {
 			fromId: "claude:spoofed",
 			fromName: "operator",
 		});
@@ -366,12 +347,7 @@ describe("multicast, delivery rules, CLI wait & restarts", () => {
 			}),
 		});
 		expect(
-			(
-				await cli.call<SendResult>("send", {
-					to: `agent:${renamed.id}`,
-					body: "from shell",
-				})
-			).message.fromId,
+			(await sendMsg(cli, `agent:${renamed.id}`, "from shell")).message.fromId,
 		).toBe(peer.agent.id);
 		await expect(
 			agentClient(
@@ -380,13 +356,9 @@ describe("multicast, delivery rules, CLI wait & restarts", () => {
 		).rejects.toThrow(/already served/);
 
 		for (let i = 0; i < LIMITS.broadcastsPerMinute; i++)
-			await sender.client.call("send", { to: "select:*", body: `n${i}` });
+			await sendMsg(sender.client, "select:*", `n${i}`);
 		expect(
-			(
-				await rejectionOf(
-					sender.client.call("send", { to: "select:*", body: "over" }),
-				)
-			).message,
+			(await rejectionOf(sendMsg(sender.client, "select:*", "over"))).message,
 		).toMatch(/broadcasts a minute/);
 
 		const pull = await spawnAgent({
@@ -397,16 +369,12 @@ describe("multicast, delivery rules, CLI wait & restarts", () => {
 			op = await operator();
 		clients.push(op);
 		for (let i = 0; i < LIMITS.inboxCap; i++)
-			await op.call("send", {
-				to: `agent:${pull.agent.name}`,
-				body: `m${i}`,
+			await sendMsg(op, `agent:${pull.agent.name}`, `m${i}`, {
 				priority: "fyi",
 			});
 		expect(
 			(
-				await op.call<SendResult>("send", {
-					to: `agent:${pull.agent.name}`,
-					body: "overflow",
+				await sendMsg(op, `agent:${pull.agent.name}`, "overflow", {
 					priority: "fyi",
 				})
 			).receipts[0]!.state,

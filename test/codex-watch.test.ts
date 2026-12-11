@@ -18,24 +18,24 @@ afterEach(async () => {
 });
 
 const [T1, T2] = [
-	"019a0000-0000-7000-8000-000000000001",
-	"019a0000-0000-7000-8000-000000000002",
-];
-const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
-const until = (ok: () => boolean) => baseUntil(ok, 2000, 5);
-const ALLOW = { decision: "allow-once" as const, answer: null, note: null };
-const SESSION = { ...ALLOW, decision: "allow-session" as const };
-const exec = (threadId: string, itemId: string, command = "rm -rf build") => ({
-	kind: "command",
-	threadId,
-	turnId: "turn-1",
-	itemId,
-	startedAtMs: 1,
-	environmentId: null,
-	command,
-	cwd: "/repo",
-	reason: "clean the build",
-});
+		"019a0000-0000-7000-8000-000000000001",
+		"019a0000-0000-7000-8000-000000000002",
+	],
+	tick = (ms = 20) => new Promise((r) => setTimeout(r, ms)),
+	until = (ok: () => boolean) => baseUntil(ok, 2000, 5),
+	ALLOW = { decision: "allow-once" as const, answer: null, note: null },
+	SESSION = { ...ALLOW, decision: "allow-session" as const },
+	exec = (threadId: string, itemId: string, command = "rm -rf build") => ({
+		kind: "command",
+		threadId,
+		turnId: "turn-1",
+		itemId,
+		startedAtMs: 1,
+		environmentId: null,
+		command,
+		cwd: "/repo",
+		reason: "clean the build",
+	});
 
 async function fake() {
 	const dir = mkdtempSync(join(tmpdir(), "pcx-")),
@@ -89,45 +89,47 @@ describe("Codex prompts answered from the app", () => {
 			},
 			sessionRules: null,
 		});
-		expect(p1!.readOnly).toBeUndefined();
-		expect(await w.reply({ ...p1!, sessionId: T1 }, ALLOW)).toBe(true);
+		expect([
+			p1!.readOnly,
+			await w.reply({ ...p1!, sessionId: T1 }, ALLOW),
+		]).toEqual([undefined, true]);
 		expect([f.answers, w.prompts(T1)]).toEqual([
 			[{ id: id1, result: { decision: "accept" } }],
 			[],
 		]);
 
-		const method = "item/commandExecution/requestApproval";
-		const params = {
-			threadId: T1,
-			turnId: "turn",
-			kind: "command",
-			itemId: "network#local#http#fixture.example.test#8199#request",
-			environmentId: "local",
-			networkApprovalContext: {
-				host: "fixture.example.test",
-				protocol: "http",
-			},
-			availableDecisions: ["accept", "acceptForSession", "cancel"],
-		};
+		const method = "item/commandExecution/requestApproval",
+			params = {
+				threadId: T1,
+				turnId: "turn",
+				kind: "command",
+				itemId: "network#local#http#fixture.example.test#8199#request",
+				environmentId: "local",
+				networkApprovalContext: {
+					host: "fixture.example.test",
+					protocol: "http",
+				},
+				availableDecisions: ["accept", "acceptForSession", "cancel"],
+			};
 		const idNet = f.request(method, params);
 		await until(() => !!w.prompts(T1)[0]);
 		const pNet = { ...w.prompts(T1)[0]!, sessionId: T1 };
-		expect(pNet.sessionRules).toEqual([
-			"Connect to http://fixture.example.test:8199",
-			"Environment: local",
-		]);
-		expect(await w.reply({ ...pNet, sessionId: T2 }, SESSION)).toBe(false);
-		expect(
+		expect([
+			pNet.sessionRules,
+			await w.reply({ ...pNet, sessionId: T2 }, SESSION),
 			await w.reply(
 				{ ...pNet, sessionRules: ["Connect to a different host"] },
 				SESSION,
 			),
-		).toBe(false);
-		expect(await w.reply(pNet, SESSION)).toBe(true);
-		expect(f.answers.at(-1)).toEqual({
-			id: idNet,
-			result: { decision: "acceptForSession" },
-		});
+			await w.reply(pNet, SESSION),
+			f.answers.at(-1),
+		]).toEqual([
+			["Connect to http://fixture.example.test:8199", "Environment: local"],
+			false,
+			false,
+			true,
+			{ id: idNet, result: { decision: "acceptForSession" } },
+		]);
 
 		const next = f.request(method, {
 			...params,
@@ -138,18 +140,18 @@ describe("Codex prompts answered from the app", () => {
 			w.prompts(T1)[0]!.sessionRules,
 			await w.reply(pNet, SESSION),
 			await w.reply(pNet, ALLOW),
-		]).toEqual([null, false, true]);
-		expect(f.answers.at(-1)).toEqual({
-			id: next,
-			result: { decision: "accept" },
-		});
-		for (const invalid of [
-			{ environmentId: "other" },
-			{ itemId: "unknown-format" },
-		])
-			expect(
-				codexPrompt(method, { ...params, ...invalid })?.sessionRules,
-			).toBeNull();
+			f.answers.at(-1),
+			codexPrompt(method, { ...params, environmentId: "other" })?.sessionRules,
+			codexPrompt(method, { ...params, itemId: "unknown-format" })
+				?.sessionRules,
+		]).toEqual([
+			null,
+			false,
+			true,
+			{ id: next, result: { decision: "accept" } },
+			null,
+			null,
+		]);
 	});
 
 	test("questions, TUI-answered dismissal, read-only requests & drop-reconnect replay", async () => {
@@ -259,10 +261,11 @@ describe("Codex prompts answered from the app", () => {
 		await until(() => w2.connected);
 		await tick(50);
 		const [pr] = w2.prompts(T1);
-		expect([pr!.key, await w2.reply({ ...pr!, sessionId: T1 }, ALLOW)]).toEqual(
-			[key, true],
-		);
-		expect(f2.answers).toEqual([{ id: idR, result: { decision: "accept" } }]);
+		expect([
+			pr!.key,
+			await w2.reply({ ...pr!, sessionId: T1 }, ALLOW),
+			f2.answers,
+		]).toEqual([key, true, [{ id: idR, result: { decision: "accept" } }]]);
 	});
 
 	test("unresumable starvation guard, unsubscribe left threads & missing socket", async () => {
@@ -297,9 +300,14 @@ describe("Codex prompts answered from the app", () => {
 		expect([w2.covers(T1), w2.covers(T2)]).toEqual([true, false]);
 		f2.unresumable.delete(T2);
 		await w2.sync([T2]);
-		expect([w2.covers(T1), w2.covers(T2)]).toEqual([false, true]);
-		expect(f2.calls.filter((c) => c.method === "thread/unsubscribe")).toEqual([
-			{ method: "thread/unsubscribe", params: { threadId: T1 } },
+		expect([
+			w2.covers(T1),
+			w2.covers(T2),
+			f2.calls.filter((c) => c.method === "thread/unsubscribe"),
+		]).toEqual([
+			false,
+			true,
+			[{ method: "thread/unsubscribe", params: { threadId: T1 } }],
 		]);
 
 		const none = new CodexWatch({
@@ -310,49 +318,48 @@ describe("Codex prompts answered from the app", () => {
 });
 
 test("decision mappings & driver live vs rollout read-only prompts", async () => {
-	const m = "item/commandExecution/requestApproval";
-	expect(codexResult(m, ALLOW)).toEqual({ decision: "accept" });
-	for (const availableDecisions of [
-		undefined,
-		[
-			"accept",
-			{ acceptWithExecpolicyAmendment: { execpolicy_amendment: ["rm"] } },
-			"cancel",
-		],
-	]) {
-		const params = { ...exec(T1, "request"), availableDecisions };
-		expect([
-			codexPrompt(m, params)?.sessionRules,
-			codexResult(m, SESSION, params),
-			codexResult(m, ALLOW, params),
-		]).toEqual([null, null, { decision: "accept" }]);
-	}
-	const params = {
-		...exec(T1, "request"),
-		availableDecisions: ["acceptForSession"],
-	};
-	expect(codexPrompt(m, params)?.sessionRules).toEqual([
-		"Command: rm -rf build",
-		"Directory: /repo",
-	]);
+	const m = "item/commandExecution/requestApproval",
+		amend = {
+			...exec(T1, "request"),
+			availableDecisions: [
+				"accept",
+				{ acceptWithExecpolicyAmendment: { execpolicy_amendment: ["rm"] } },
+				"cancel",
+			],
+		},
+		sessionOk = {
+			...exec(T1, "request"),
+			availableDecisions: ["acceptForSession"],
+		};
 	expect([
-		codexResult(m, SESSION, params),
-		codexResult("item/fileChange/requestApproval", SESSION, params),
-	]).toEqual([{ decision: "acceptForSession" }, null]);
-	expect(
+		codexResult(m, ALLOW),
+		codexPrompt(m, amend)?.sessionRules,
+		codexResult(m, SESSION, amend),
+		codexResult(m, ALLOW, amend),
+		codexPrompt(m, sessionOk)?.sessionRules,
+		codexResult(m, SESSION, sessionOk),
+		codexResult("item/fileChange/requestApproval", SESSION, sessionOk),
 		codexResult(m, { decision: "deny", answer: null, note: "no" }),
-	).toEqual({ decision: "decline" });
-	expect(
 		codexResult("item/tool/requestUserInput", {
 			decision: "deny",
 			answer: null,
 			note: null,
 		}),
-	).toEqual({ answers: {} });
-	expect([
 		codexResult("item/tool/call", ALLOW),
 		codexPrompt("item/tool/call", {}),
-	]).toEqual([null, null]);
+	]).toEqual([
+		{ decision: "accept" },
+		null,
+		null,
+		{ decision: "accept" },
+		["Command: rm -rf build", "Directory: /repo"],
+		{ decision: "acceptForSession" },
+		null,
+		{ decision: "decline" },
+		{ answers: {} },
+		null,
+		null,
+	]);
 
 	const home = mkdtempSync(join(tmpdir(), "pcxh-")),
 		previous = process.env.CODEX_HOME;
@@ -381,13 +388,13 @@ test("decision mappings & driver live vs rollout read-only prompts", async () =>
 		`${approval("call_d", ["rm", "-rf", "build"])}\n${approval("call_x", ["ls"])}\n`,
 	);
 	const agent = (sessionId: string) =>
-		({
-			id: `codex:${sessionId}`,
-			harness: "codex",
-			sessionId,
-			status: "busy",
-		}) as Agent;
-	const source = codex.serverInteractions!;
+			({
+				id: `codex:${sessionId}`,
+				harness: "codex",
+				sessionId,
+				status: "busy",
+			}) as Agent,
+		source = codex.serverInteractions!;
 	await source.pending([agent(T1), agent(T2)]);
 	await until(() => f.clients > 0);
 	await tick(50);
@@ -404,14 +411,14 @@ test("decision mappings & driver live vs rollout read-only prompts", async () =>
 	expect([
 		later.map((p) => [p.key.endsWith("call_d"), p.readOnly]),
 		later[1]!.key,
+		await source.reply(ps[0]!, ALLOW),
+		f.answers.length,
 	]).toEqual([
 		[
 			[true, undefined],
 			[false, true],
 		],
 		"call_x",
-	]);
-	expect([await source.reply(ps[0]!, ALLOW), f.answers.length]).toEqual([
 		true,
 		1,
 	]);

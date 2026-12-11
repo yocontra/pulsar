@@ -51,14 +51,14 @@ function project() {
 	return { d, bare };
 }
 const errMsg = async (p: Promise<unknown>) => {
-	try {
-		await p;
-		return "ok";
-	} catch (e) {
-		return (e as Error).message;
-	}
-};
-const lines = (s: string) => s.trim().split("\n").filter(Boolean);
+		try {
+			await p;
+			return "ok";
+		} catch (e) {
+			return (e as Error).message;
+		}
+	},
+	lines = (s: string) => s.trim().split("\n").filter(Boolean);
 afterAll(() => cleanupRepos());
 
 describe("status & commit", () => {
@@ -157,16 +157,17 @@ describe("status & commit", () => {
 				message: "Fix\n\nBody.",
 			}),
 		).toMatchObject({ branch: "feat", subject: "Fix", files: 4 });
-		expect(
+		expect([
 			lines(g(d, "show", "--name-status", "--format=", "-M", "HEAD")).sort(),
-		).toEqual([
-			"A\tnew.txt",
-			"D\tgone.txt",
-			"M\ta.txt",
-			"R100\told name.txt\tnew name.txt",
-		]);
-		expect(lines(g(d, "diff", "--cached", "--name-only"))).toEqual([
-			"agent.txt",
+			lines(g(d, "diff", "--cached", "--name-only")),
+		]).toEqual([
+			[
+				"A\tnew.txt",
+				"D\tgone.txt",
+				"M\ta.txt",
+				"R100\told name.txt\tnew name.txt",
+			],
+			["agent.txt"],
 		]);
 
 		appendFileSync(join(d, "a.txt"), "staged\n");
@@ -180,23 +181,17 @@ describe("status & commit", () => {
 			"git_refused",
 		);
 		appendFileSync(join(d2, "a.txt"), "x\n");
-		expect(await code(commit(d2, { files: ["a.txt"], message: "m" }))).toBe(
-			"confirm_default",
-		);
-		expect(
+		expect([
+			await code(commit(d2, { files: ["a.txt"], message: "m" })),
 			await code(
 				commit(d2, { files: ["../x"], message: "m", confirmDefault: true }),
 			),
-		).toBe("not_found");
-		expect(
 			await code(
 				commit(d2, { files: ["a.txt"], message: "m", newBranch: "bad..name" }),
 			),
-		).toBe("git_refused");
-		expect(
 			(await commit(d2, { files: ["a.txt"], message: "m", newBranch: "fix/1" }))
 				.branch,
-		).toBe("fix/1");
+		]).toEqual(["confirm_default", "not_found", "git_refused", "fix/1"]);
 
 		const hook = join(d2, ".git/hooks/pre-commit");
 		writeFileSync(hook, "#!/bin/sh\necho 'lint failed' >&2\nexit 1\n");
@@ -263,21 +258,23 @@ describe("push & PR", () => {
 		g(d, "switch", "-q", "-c", "blocked");
 		appendFileSync(join(d, "a.txt"), "b\n");
 		g(d, "commit", "-qam", "b");
-		expect(await errMsg(push(d, {}))).toContain("protected");
-		expect(
+		expect([
+			(await errMsg(push(d, {}))).includes("protected"),
 			pushError(
 				"",
 				"git@github.com: Permission denied.\nfatal: Could not read.\n",
 				"fatal",
 			),
-		).toBe("git@github.com: Permission denied.");
-		expect(
 			pushError(
 				"To /r\n!\tHEAD:refs/heads/feat\t[rejected] (non-fast-forward)\n",
 				"error\n",
 				"error",
 			),
-		).toBe("Push rejected (non-fast-forward)");
+		]).toEqual([
+			true,
+			"git@github.com: Permission denied.",
+			"Push rejected (non-fast-forward)",
+		]);
 	});
 
 	test("PR creation, draft/title/errors, gh missing/logged out & PR details", async () => {
@@ -391,10 +388,10 @@ describe("service and routes", () => {
 		const { d } = project();
 		g(d, "switch", "-q", "-c", "feat");
 		appendFileSync(join(d, "a.txt"), "four\n");
-		const a = rig.seedAgent({ cwd: d, sessionId: "git-svc-1", branch: "feat" });
+		const a = rig.seedAgent({ cwd: d, sessionId: "git-svc-1", branch: "feat" }),
+			run = (op: "git.commit" | "git.push" | "git.pr", params: object) =>
+				service.acting.run(VERIFIED, op, { agent: a.id }, params);
 		a.status = "busy";
-		const run = (op: "git.commit" | "git.push" | "git.pr", params: object) =>
-			service.acting.run(VERIFIED, op, { agent: a.id }, params);
 		expect(
 			await code(run("git.commit", { files: ["a.txt"], message: "m" })),
 		).toBe("confirm_busy");
@@ -424,21 +421,23 @@ describe("service and routes", () => {
 		const id = encodeURIComponent(a.id);
 		expect(
 			await (await rig.api(`/agents/${id}/git/status`)).json(),
-		).toMatchObject({ agent: a.id, branch: "feat", dirty: 0 });
-		expect(
+		).toMatchObject({
+			agent: a.id,
+			branch: "feat",
+			dirty: 0,
+		});
+		expect([
 			(
 				await rig.post(`/agents/${id}/git/commit`, {
 					files: ["a.txt"],
 					message: "m",
 				})
 			).status,
-		).toBe(401);
-		expect(
 			(await rig.post(`/agents/${id}/git/push`, { force: true })).status,
-		).toBe(400);
-		expect((await rig.api("/agents/nope/git/status")).status).toBe(404);
-		expect(
-			(await rig.json<{ features: string[] }>("/hello")).body.features,
-		).toContain("git");
+			(await rig.api("/agents/nope/git/status")).status,
+			(await rig.json<{ features: string[] }>("/hello")).body.features.includes(
+				"git",
+			),
+		]).toEqual([401, 400, 404, true]);
 	});
 });
