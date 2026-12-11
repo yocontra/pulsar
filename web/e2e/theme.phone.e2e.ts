@@ -1,28 +1,9 @@
 import type { Page } from "@playwright/test";
 import { agentId, expect, test } from "./fixtures.ts";
+import { setInsets } from "./ui-audit.ts";
 
-type Insets = { top: number; bottom: number; left: number; right: number };
-const PORTRAIT: Insets = { top: 59, bottom: 34, left: 0, right: 0 };
-const LANDSCAPE: Insets = { top: 0, bottom: 21, left: 59, right: 59 };
-
-async function setInsets(page: Page, ins: Insets) {
-	await page.addInitScript((i) => {
-		const apply = () => {
-			const r = document.documentElement?.style;
-			if (!r) return;
-			r.setProperty("font-size", "17px");
-			r.setProperty("--sat", `${i.top}px`);
-			r.setProperty("--sab", `${i.bottom}px`);
-			r.setProperty("--sal", `${i.left}px`);
-			r.setProperty("--sar", `${i.right}px`);
-		};
-		apply();
-		document.addEventListener("DOMContentLoaded", apply);
-		try {
-			localStorage.setItem("pulsar.installHint", "1");
-		} catch {}
-	}, ins);
-}
+const PORTRAIT = { top: 59, bottom: 34, left: 0, right: 0, fontSize: 17 };
+const LANDSCAPE = { top: 0, bottom: 21, left: 59, right: 59, fontSize: 17 };
 
 async function painted(
 	page: Page,
@@ -31,9 +12,10 @@ async function painted(
 ) {
 	const before = errors.length;
 	const png = await page.screenshot({ clip, scale: "css" });
-	const during = errors.splice(before);
 	errors.push(
-		...during.filter((e) => !/^Refused to apply a stylesheet/.test(e)),
+		...errors
+			.splice(before)
+			.filter((e) => !/^Refused to apply a stylesheet/.test(e)),
 	);
 	return page.evaluate(async (b64) => {
 		const bmp = await createImageBitmap(
@@ -46,8 +28,7 @@ async function painted(
 		const lum: number[] = [];
 		for (let i = 0; i < d.length; i += 4)
 			lum.push(0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!);
-		lum.sort((a, b) => a - b);
-		return Math.round(lum[lum.length >> 1]!);
+		return Math.round(lum.sort((a, b) => a - b)[lum.length >> 1]!);
 	}, png.toString("base64"));
 }
 
@@ -57,7 +38,7 @@ test("bars and pushed pages follow Appearance live and update theme-color synchr
 	errors,
 }) => {
 	const { width } = page.viewportSize()!;
-	await setInsets(page, PORTRAIT);
+	await setInsets(page, PORTRAIT, true);
 	await page.emulateMedia({ colorScheme: "light" });
 	await page.goto("/#/settings");
 	const group = page.getByRole("radiogroup", { name: "Appearance" });
@@ -187,7 +168,7 @@ test("safe-area insets reach every component library and landscape clears insets
 
 	const ios = info.project.name === "ios";
 	await page.setViewportSize({ width: 852, height: 393 });
-	await setInsets(page, LANDSCAPE);
+	await setInsets(page, LANDSCAPE, true);
 	await page.goto("/#/settings");
 	const tabs = page.getByTestId("tabbar").locator("[data-testid^=tab-]");
 	await expect(tabs).toHaveCount(4);

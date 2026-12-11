@@ -111,13 +111,11 @@ test("attach, send, @ mention chip, draft persistence, and direct-child file act
 	const c2 = page.locator("[data-subagent-page]").last().locator(".composer");
 	await c2.locator(".composer-input").pressSequentially("@composer");
 	await page.getByRole("option", { name: /Composer.tsx/ }).click();
-	await c2
-		.getByTestId("attach-files")
-		.setInputFiles({
-			name: "child-note.txt",
-			mimeType: "text/plain",
-			buffer: Buffer.from("for child"),
-		});
+	await c2.getByTestId("attach-files").setInputFiles({
+		name: "child-note.txt",
+		mimeType: "text/plain",
+		buffer: Buffer.from("for child"),
+	});
 	await expect(c2.getByTestId("attachment")).toHaveAttribute(
 		"data-state",
 		"done",

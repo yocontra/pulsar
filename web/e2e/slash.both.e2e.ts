@@ -15,6 +15,7 @@ const ran = (request: APIRequestContext) =>
 	);
 const send = (composer: Locator) =>
 	composer.getByRole("button", { name: /^(?:Send|Queue message)$/ }).click();
+
 async function openSheet(page: Page, composer: Locator) {
 	await (await plusMenu(page, composer))
 		.getByRole("menuitem", { name: "Skills & Commands" })
@@ -45,8 +46,9 @@ test("child owns its slash catalog and execution; fallback parent hides child ca
 		.last()
 		.locator(".composer");
 	if (phone) {
-		const menu = await plusMenu(page, composer);
-		await menu.getByRole("menuitem", { name: "Skills & Commands" }).click();
+		await (await plusMenu(page, composer))
+			.getByRole("menuitem", { name: "Skills & Commands" })
+			.click();
 		const sheet = page.getByTestId("slash-sheet");
 		await expect(sheet.getByText("Child-only test skill")).toBeVisible();
 		await sheet
@@ -132,8 +134,9 @@ test("slash commands run, Send as text sends prose, Prove Human gates unproven, 
 			document.documentElement.style.setProperty("--sab", "34px"),
 		);
 		const sheet = await openSheet(page, composer);
-		const body = sheet.locator(".p-sheet-body");
-		await body.evaluate((b) => (b.scrollTop = b.scrollHeight));
+		await sheet
+			.locator(".p-sheet-body")
+			.evaluate((b) => (b.scrollTop = b.scrollHeight));
 		const box = (await sheet.locator(".slash-row").last().boundingBox())!;
 		expect(box.y + box.height).toBeLessThanOrEqual(
 			(await page.evaluate(() => innerHeight)) - 34,
@@ -145,10 +148,8 @@ test("slash commands run, Send as text sends prose, Prove Human gates unproven, 
 		expect(await ran(request)).toContainEqual({ agent: id, line: "/recap" });
 		await composer.getByTestId("mode-chip").click();
 		await page.getByRole("button", { name: "Plan", exact: true }).click();
-		await expect(page.getByText("apparish-auth is in Plan mode")).toBeVisible();
 	} else {
-		const chip = composer.getByTestId("mode-chip");
-		await chip.click();
+		await composer.getByTestId("mode-chip").click();
 		await expect(
 			page.getByTestId("mode-menu").getByRole("menuitemradio"),
 		).toHaveText([
@@ -162,8 +163,8 @@ test("slash commands run, Send as text sends prose, Prove Human gates unproven, 
 			.getByTestId("mode-menu")
 			.getByRole("menuitemradio", { name: /Plan/ })
 			.click();
-		await expect(page.getByText("apparish-auth is in Plan mode")).toBeVisible();
 	}
+	await expect(page.getByText("apparish-auth is in Plan mode")).toBeVisible();
 
 	await openAgent(page, request, "name=apparish-auth", { ready: true });
 	const unproven = page.locator(".composer").last();

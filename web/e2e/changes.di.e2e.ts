@@ -6,10 +6,10 @@ import { contrastFailures, expectPointerCursors } from "./ui-audit.ts";
 
 const panel = (page: Page) =>
 	page.getByRole("complementary", { name: "Changes" });
-async function openSession(page: Page, id: string) {
+const openSession = async (page: Page, id: string) => {
 	await page.goto(`/#/a/${encodeURIComponent(id)}`);
 	await expect(page.locator(".d-session-head h1")).toBeVisible();
-}
+};
 
 childChangesTest();
 

@@ -152,16 +152,18 @@ export function gitPrDetails(a: MockAgent): W.GitPrDetails {
 	};
 }
 
-const refuse = (m: string) => new GitMockError(409, "git_refused", m);
+const gerr = (status: number, code: string, msg: string) =>
+	new GitMockError(status, code, msg);
+const refuse = (m: string) => gerr(409, "git_refused", m);
 function failNext(g: MockGit, op: string) {
 	if (g.fail?.op !== op) return;
 	const f = g.fail;
 	delete g.fail;
-	throw new GitMockError(409, f.code, f.message);
+	throw gerr(409, f.code, f.message);
 }
 function busyGuard(a: MockAgent, confirmed: unknown) {
 	if (!confirmed && (a.status === "busy" || a.status === "needs-you"))
-		throw new GitMockError(
+		throw gerr(
 			409,
 			"confirm_busy",
 			`${a.name} is working. Confirm to go ahead anyway.`,
@@ -175,27 +177,22 @@ export function gitCommit(
 ): W.GitCommitResult {
 	const g = gitOf(a);
 	if (!Array.isArray(p.files) || !p.files.length)
-		throw new GitMockError(400, "bad_request", "files: pick at least one file");
+		throw gerr(400, "bad_request", "files: pick at least one file");
 	if (typeof p.message !== "string" || !p.message.trim())
-		throw new GitMockError(
-			400,
-			"bad_request",
-			"message: write a commit message",
-		);
+		throw gerr(400, "bad_request", "message: write a commit message");
 	busyGuard(a, p.confirmBusy);
 	failNext(g, "commit");
 	if (s.total === 0)
 		throw refuse("Worktree is clean. Make changes before committing.");
 	if (!p.newBranch && g.branch === DEFAULT && !p.confirmDefault)
-		throw new GitMockError(
+		throw gerr(
 			409,
 			"confirm_default",
 			`This commits on the default branch (${DEFAULT}).`,
 		);
 	const known = new Set(s.files.map((f) => f.path));
 	for (const f of p.files as string[])
-		if (!known.has(f))
-			throw new GitMockError(404, "not_found", `no change to ${f}`);
+		if (!known.has(f)) throw gerr(404, "not_found", `no change to ${f}`);
 	if (typeof p.newBranch === "string")
 		Object.assign(g, {
 			branch: p.newBranch,
@@ -234,7 +231,7 @@ export function gitPush(
 			pushed: false,
 		};
 	if (g.branch === DEFAULT && !p.confirmDefault)
-		throw new GitMockError(
+		throw gerr(
 			409,
 			"confirm_default",
 			`This pushes the default branch (${DEFAULT}).`,
@@ -353,11 +350,7 @@ export function mountGitRoutes(app: Hono) {
 		const status = gitStatus(a, changesSummary(a, "worktree"));
 		const prd = gitPrDetails(a);
 		if (!status.branch || status.onDefault)
-			throw new GitMockError(
-				409,
-				"git_refused",
-				"Switch to a feature branch before merging.",
-			);
+			throw refuse("Switch to a feature branch before merging.");
 		if (prd.pr) gitControl(a, { set: { pr: { ...prd.pr, state: "merged" } } });
 		const target = status.defaultBranch ?? "main";
 		return c.json({

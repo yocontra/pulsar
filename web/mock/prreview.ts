@@ -16,39 +16,8 @@ interface MockReview {
 }
 const state = new Map<string, MockReview>();
 const HEAD = "4f2a9c1e0b7d6a5c3e2f1a0b9c8d7e6f5a4b3c2d";
-const REFRESH = `@@ -36,11 +36,14 @@ export async function refresh(session: Session) {
-   if (!session.refreshToken) {
-     throw new AuthError("no refresh token");
-   }
--  const res = await fetch(TOKEN_URL, {
--    method: "POST",
--    body: form(session.refreshToken),
--  });
-+  return lock.run(async () => {
-+    const res = await fetch(TOKEN_URL, {
-+      method: "POST",
-+      body: form(session.refreshToken),
-+    });
-+    if (!res.ok) throw new AuthError(\`refresh failed: \${res.status}\`);
-+    return save(session, await res.json());
-+  });
--  return save(session, await res.json());
- }
-
- export function form(token: string) {`;
-const TEST = `@@ -0,0 +1,12 @@
-+import { expect, test } from "bun:test";
-+import { refresh } from "../src/auth/refresh.ts";
-+
-+test("two refreshes at once share one request", async () => {
-+  let calls = 0;
-+  globalThis.fetch = async () => {
-+    calls++;
-+    return new Response(JSON.stringify({ token: "t" }));
-+  };
-+  await Promise.all([refresh(s()), refresh(s())]);
-+  expect(calls).toBe(1);
-+});`;
+const REFRESH = `@@ -36,11 +36,14 @@ export async function refresh(session: Session) {\n   if (!session.refreshToken) {\n     throw new AuthError("no refresh token");\n   }\n-  const res = await fetch(TOKEN_URL, {\n-    method: "POST",\n-    body: form(session.refreshToken),\n-  });\n+  return lock.run(async () => {\n+    const res = await fetch(TOKEN_URL, {\n+      method: "POST",\n+      body: form(session.refreshToken),\n+    });\n+    if (!res.ok) throw new AuthError(\`refresh failed: \${res.status}\`);\n+    return save(session, await res.json());\n+  });\n-  return save(session, await res.json());\n }\n\n export function form(token: string) {`;
+const TEST = `@@ -0,0 +1,12 @@\n+import { expect, test } from "bun:test";\n+import { refresh } from "../src/auth/refresh.ts";\n+\n+test("two refreshes at once share one request", async () => {\n+  let calls = 0;\n+  globalThis.fetch = async () => {\n+    calls++;\n+    return new Response(JSON.stringify({ token: "t" }));\n+  };\n+  await Promise.all([refresh(s()), refresh(s())]);\n+  expect(calls).toBe(1);\n+});`;
 
 const rf = (
 	path: string,

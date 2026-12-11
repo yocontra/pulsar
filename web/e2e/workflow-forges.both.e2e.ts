@@ -43,6 +43,7 @@ test.describe("Workflows, file editor & multi-forge issues", () => {
 			await resetPasskeys(request);
 			await softAuthenticator(page);
 		} else await setupPasskey(page, request, context);
+
 		await page.goto(
 			`${localhostBase()}/#/file/${encodeURIComponent(id)}?path=src%2Fauth%2Frefresh.ts`,
 		);

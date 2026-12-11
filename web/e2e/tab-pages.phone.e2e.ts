@@ -1,12 +1,6 @@
 import { expect, ready, test } from "./fixtures.ts";
 import { topPage as top } from "./helpers.ts";
 
-function dropNetErrors(errors: string[]) {
-	for (let i = errors.length - 1; i >= 0; i--)
-		if (/^Failed to load resource: net::/.test(errors[i] ?? ""))
-			errors.splice(i, 1);
-}
-
 test.describe("tab pages", () => {
 	test("Needs You aligns, opens approvals, and shows empty state", async ({
 		page,
@@ -55,10 +49,12 @@ test.describe("tab pages", () => {
 		await expect(
 			page.getByTestId("needs-empty").getByRole("heading"),
 		).toHaveText("Nothing needs you.");
-		dropNetErrors(errors);
+		for (let i = errors.length - 1; i >= 0; i--)
+			if (/^Failed to load resource: net::/.test(errors[i] ?? ""))
+				errors.splice(i, 1);
 	});
 
-	test("Settings regions, focus restore, subagent toggle persistence, and Diagnostics back nav", async ({
+	test("Settings regions, focus restore, and Diagnostics back nav", async ({
 		page,
 	}) => {
 		await ready(page);
@@ -82,18 +78,6 @@ test.describe("tab pages", () => {
 		await page.goBack();
 		await expect(sheet).toHaveCount(0);
 		await expect(opener).toBeFocused();
-
-		const row = s.locator('[data-setting="show-finished-subagents"]');
-		await row.tap();
-		await expect(
-			row.getByRole("checkbox", { name: "Show Idle and Finished Subagents" }),
-		).toBeChecked();
-		await page.reload();
-		await expect(
-			page
-				.getByTestId("settings")
-				.getByRole("checkbox", { name: "Show Idle and Finished Subagents" }),
-		).toBeChecked();
 
 		await page.locator('[data-setting="diagnostics"]').tap();
 		await expect(page).toHaveURL(/#\/diagnostics$/);

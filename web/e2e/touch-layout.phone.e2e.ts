@@ -24,9 +24,10 @@ function touchLayoutTests(
 		page,
 		request,
 	}) => {
-		const path = `/#/a/${encodeURIComponent(await agentId(request, "name=apparish-auth"))}`;
 		await page.setViewportSize(startsWide ? wide : narrow);
-		await page.goto(path);
+		await page.goto(
+			`/#/a/${encodeURIComponent(await agentId(request, "name=apparish-auth"))}`,
+		);
 		const [composer, workspace] = [
 			page.getByRole("textbox", { name: "Message", exact: true }),
 			page.getByRole("complementary", { name: "Workspace" }),

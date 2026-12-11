@@ -6,7 +6,6 @@ import { expect, test } from "./fixtures.ts";
 import { apiGet, H, mockPost } from "./helpers.ts";
 
 const app = (page: Page) => page.locator('[data-node="m:studio"]');
-const errorScreen = (page: Page) => page.locator("#boot-error");
 const DOWNLOAD_ERRORS =
 	/Failed to load resource|dynamically imported module|Unable to preload/;
 const allow = (errors: string[], re: RegExp) =>
@@ -21,8 +20,8 @@ const largestScript = () =>
 					statSync(join(DIST, "_app", a)).size,
 			)[0]
 	}`;
-async function controlled(page: Page) {
-	await page.evaluate(async () => {
+const controlled = (page: Page) =>
+	page.evaluate(async () => {
 		await navigator.serviceWorker.ready;
 		if (!navigator.serviceWorker.controller)
 			await new Promise((ok) =>
@@ -31,7 +30,6 @@ async function controlled(page: Page) {
 				}),
 			);
 	});
-}
 
 test.describe("first load & chunk recovery", () => {
 	test("slow network + no-JS show loading screen, and chunk failures recover or show Retry", async ({
@@ -84,7 +82,7 @@ test.describe("first load & chunk recovery", () => {
 		failing = false;
 		await page.getByRole("button", { name: "Retry" }).click();
 		await expect(app(page)).toBeVisible();
-		await expect(errorScreen(page)).toBeHidden();
+		await expect(page.locator("#boot-error")).toBeHidden();
 		allow(errors, DOWNLOAD_ERRORS);
 	});
 });
@@ -183,12 +181,13 @@ test("static headers and chunk load error report", async ({
 	expect(index.headers()["content-security-policy"]).toContain(
 		"script-src 'self'",
 	);
-	const js = await request.get(largestScript(), {
-		headers: { "Accept-Encoding": "gzip" },
-	});
-	expect(js.headers()["cache-control"]).toBe(
-		"public, max-age=31536000, immutable",
-	);
+	expect(
+		(
+			await request.get(largestScript(), {
+				headers: { "Accept-Encoding": "gzip" },
+			})
+		).headers()["cache-control"],
+	).toBe("public, max-age=31536000, immutable");
 	expect(
 		(await request.get("/api/v1/hello", { headers: H })).headers()[
 			"cache-control"

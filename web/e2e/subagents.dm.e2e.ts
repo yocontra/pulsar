@@ -10,7 +10,7 @@ import {
 	resetPasskeys,
 	test,
 } from "./fixtures.ts";
-import { apiGet, isPhone, mockPost } from "./helpers.ts";
+import { apiGet, isPhone } from "./helpers.ts";
 
 async function openApparish(page: Page) {
 	await ready(page);
@@ -36,10 +36,8 @@ test.describe("subagent transcripts", () => {
 		await page.route(
 			`**/api/v1/agents/${encodeURIComponent(root)}/subagents*`,
 			async (route) => {
-				const [res, list] = [
-					await route.fetch(),
-					await (await route.fetch()).json(),
-				];
+				const res = await route.fetch();
+				const list = await res.json();
 				for (const r of list.items)
 					if (r.id === nested || r.id === child) r.callId = callId;
 				if (
@@ -258,7 +256,8 @@ test("Needs-you badge, finished toggle, and parent/direct messaging", async ({
 	const markRow = (s: SubagentRow) =>
 		s.id === child ? { ...s, needsYou: true } : s;
 	await page.route("**/api/v1/agents/*/subagents", async (r) => {
-		const [res, list] = [await r.fetch(), await (await r.fetch()).json()];
+		const res = await r.fetch();
+		const list = await res.json();
 		await r.fulfill({
 			response: res,
 			json: { ...list, items: list.items.map(markRow) },
@@ -322,38 +321,4 @@ test("Needs-you badge, finished toggle, and parent/direct messaging", async ({
 	const codex = await agentId(request, "name=codex@apparish");
 	await openApparish(page);
 	await expect(page.locator(`[data-subs="${codex}"]`)).toHaveCount(0);
-});
-
-test("phone sends urgent message now after cancelling queued item", async ({
-	page,
-	request,
-}) => {
-	test.skip(!isPhone(), "phone only");
-	const { items } = await apiGet<{
-		items: { id: string; subagents?: { total: number } }[];
-	}>(
-		request,
-		"/api/v1/agents?selector=harness=opencode%20machine=studio&limit=50",
-	);
-	const id = `${items.find((a) => a.subagents?.total)!.id}/sub:ses_mockkid`;
-	await mockPost(request, "queue", {
-		agent: id,
-		items: [
-			{ body: "Private child input", state: "steering", priority: "urgent" },
-		],
-	});
-	await page.goto(`/#/s/${encodeURIComponent(id)}`);
-	const view = page.locator(`[data-subagent-page="${id}"]`);
-	const queue = view.getByTestId("queue-strip");
-	await queue.getByRole("button", { name: /Queued/ }).click();
-	await queue.getByRole("button", { name: /Cancel/ }).click();
-	await expect(queue).toHaveCount(0);
-	await view.getByRole("radio", { name: "Send now" }).click();
-	await view.getByRole("textbox", { name: "Message" }).fill("check this first");
-	const sent = page.waitForRequest((r) => r.url().endsWith("/api/v1/send"));
-	await view.getByRole("button", { name: "Send", exact: true }).click();
-	expect((await sent).postDataJSON()).toMatchObject({
-		ids: [id],
-		priority: "urgent",
-	});
 });

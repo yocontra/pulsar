@@ -73,8 +73,9 @@ test.describe("usage (desktop)", () => {
 		);
 		await page.unroute(/\/api\/v1\/usage(\?|$)/);
 
-		const id = await agentId(request, "name=codex@apparish");
-		await page.goto(`/#/a/${encodeURIComponent(id)}`);
+		await page.goto(
+			`/#/a/${encodeURIComponent(await agentId(request, "name=codex@apparish"))}`,
+		);
 		await expect(page.locator(".d-session-head .usage-agent")).toContainText(
 			/Context: \d+% used/,
 		);

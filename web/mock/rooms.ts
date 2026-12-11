@@ -54,7 +54,12 @@ const defaultTitle = (slug: string) =>
 		.filter(Boolean)
 		.map((w) => w.slice(0, 1).toUpperCase() + w.slice(1))
 		.join(" ");
-
+const agentFields = (a: MockAgent) => ({
+	harness: a.harness,
+	status: a.status,
+	machine: a.machine,
+	activity: a.activity,
+});
 const memberEntry = (
 	slug: string,
 	id: string,
@@ -69,29 +74,12 @@ const memberEntry = (
 	role,
 	joinedAt,
 	lastReadSeq: 0,
-	...(a
-		? {
-				harness: a.harness,
-				status: a.status,
-				machine: a.machine,
-				activity: a.activity,
-			}
-		: {}),
+	...(a ? agentFields(a) : {}),
 });
-
 function summarizeRoom(r: MockRoom): W.RoomSummary {
 	const members = [...r.members.values()].map((m) => {
 		const a = agentById.get(m.memberId);
-		return a
-			? {
-					...m,
-					memberName: a.name,
-					harness: a.harness,
-					status: a.status,
-					machine: a.machine,
-					activity: a.activity,
-				}
-			: m;
+		return a ? { ...m, memberName: a.name, ...agentFields(a) } : m;
 	});
 	return {
 		slug: r.slug,
@@ -112,8 +100,7 @@ function summarizeRoom(r: MockRoom): W.RoomSummary {
 }
 const broadcastRoom = (ev: W.ServerEvents["room"]) =>
 	broadcastEvent("room", ev);
-
-function makeRoom(
+const makeRoom = (
 	slug: string,
 	opts: {
 		title?: string;
@@ -121,7 +108,7 @@ function makeRoom(
 		kind?: W.RoomKind;
 		now?: number;
 	} = {},
-): MockRoom {
+): MockRoom => {
 	const now = opts.now ?? Date.now();
 	return {
 		slug,
@@ -139,8 +126,7 @@ function makeRoom(
 		messages: [],
 		seq: 0,
 	};
-}
-
+};
 function pushMsg(
 	room: MockRoom,
 	body: string,
@@ -172,7 +158,6 @@ function pushMsg(
 	room.updatedAt = at;
 	return rm;
 }
-
 function resolveRoomAgents(spec: string): MockAgent[] {
 	const t = spec.trim();
 	if (!t) return [];
@@ -188,6 +173,12 @@ function resolveRoomAgents(spec: string): MockAgent[] {
 		agents.find((a) => a.name.toLowerCase() === raw.toLowerCase());
 	return hit ? [hit] : [];
 }
+const activePool = () => [
+	FIX.auth,
+	FIX.codex,
+	FIX.omp,
+	...agents.filter((a) => !a.softArchived && a.status !== "offline"),
+];
 
 export function seedMockRooms() {
 	mockRooms.clear();
@@ -230,6 +221,11 @@ export function mountRoomsRoutes(app: Hono) {
 		const room = mockRooms.get(slug);
 		if (!room) throw notFound(`No room "room:${slug}".`);
 		return room;
+	};
+	const touchRoom = (room: MockRoom, action: "member" | "archived") => {
+		room.updatedAt = Date.now();
+		broadcastRoom({ slug: room.slug, action });
+		return { room: summarizeRoom(room) };
 	};
 	const panelRoom = (
 		prefix: string,
@@ -311,6 +307,7 @@ export function mountRoomsRoutes(app: Hono) {
 		if (!topic) throw badRequest("Committee topic is required.");
 		const chosen: MockAgent[] = [];
 		const seen = new Set<string>();
+		const harnesses = new Set<string>();
 		if (b.agentIds?.length) {
 			for (const spec of b.agentIds)
 				for (const a of resolveRoomAgents(spec))
@@ -319,13 +316,7 @@ export function mountRoomsRoutes(app: Hono) {
 						chosen.push(a);
 					}
 		} else {
-			const harnesses = new Set<string>();
-			for (const a of [
-				FIX.auth,
-				FIX.codex,
-				FIX.omp,
-				...agents.filter((x) => !x.softArchived && x.status !== "offline"),
-			]) {
+			for (const a of activePool()) {
 				if (!harnesses.has(a.harness) && !seen.has(a.id)) {
 					harnesses.add(a.harness);
 					seen.add(a.id);
@@ -364,12 +355,7 @@ export function mountRoomsRoutes(app: Hono) {
 			? (resolveRoomAgents(b.advisorId)[0] ?? null)
 			: null;
 		if (!advisor) {
-			const cands = [
-				FIX.codex,
-				FIX.auth,
-				FIX.omp,
-				...agents.filter((a) => !a.softArchived && a.status !== "offline"),
-			].filter((a) => a.id !== target?.id);
+			const cands = activePool().filter((a) => a.id !== target?.id);
 			advisor =
 				cands.find((a) => !target || a.harness !== target.harness) ??
 				cands[0] ??
@@ -464,16 +450,12 @@ export function mountRoomsRoutes(app: Hono) {
 				a.id,
 				memberEntry(room.slug, a.id, a.name, b.role ?? "member", now),
 			);
-		room.updatedAt = now;
-		broadcastRoom({ slug: room.slug, action: "member" });
-		return c.json({ room: summarizeRoom(room) });
+		return c.json(touchRoom(room, "member"));
 	});
 	app.delete("/rooms/:slug/members/:memberId", (c) => {
 		const room = room404(param(c, "slug"));
 		room.members.delete(param(c, "memberId"));
-		room.updatedAt = Date.now();
-		broadcastRoom({ slug: room.slug, action: "member" });
-		return c.json({ room: summarizeRoom(room) });
+		return c.json(touchRoom(room, "member"));
 	});
 	app.post("/rooms/:slug/messages/:msgId/pin", async (c) => {
 		const room = room404(param(c, "slug"));
@@ -495,8 +477,6 @@ export function mountRoomsRoutes(app: Hono) {
 		const room = room404(param(c, "slug"));
 		const b = await optBody(c.req.raw);
 		room.archived = b.archived !== undefined ? Boolean(b.archived) : true;
-		room.updatedAt = Date.now();
-		broadcastRoom({ slug: room.slug, action: "archived" });
-		return c.json({ room: summarizeRoom(room) });
+		return c.json(touchRoom(room, "archived"));
 	});
 }

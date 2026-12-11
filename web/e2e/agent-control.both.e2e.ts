@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { agentId, expect, ready, test } from "./fixtures.ts";
 import {
 	expectNoHorizontalOverflow,
@@ -7,6 +8,26 @@ import {
 	VIEWPORTS,
 	withMockSession,
 } from "./helpers.ts";
+
+async function openCtrl(
+	page: Page,
+	phone: boolean,
+	menuName: string,
+	btnName: string,
+	sheetId: string,
+	dialogRe: RegExp,
+) {
+	if (phone) {
+		await page.getByRole("button", { name: "More" }).last().click();
+		await page.getByRole("menuitem", { name: menuName }).click();
+		return page.getByTestId(sheetId);
+	}
+	await page
+		.locator(".session-header")
+		.getByRole("button", { name: btnName })
+		.click();
+	return page.getByRole("dialog", { name: dialogRe });
+}
 
 test.describe("Agent control, checkpoints & attribution", () => {
 	test.afterEach(async ({ request }) => {
@@ -78,34 +99,26 @@ test.describe("Agent control, checkpoints & attribution", () => {
 			location.hash = `#/a/${encodeURIComponent(id)}`;
 		}, codexId);
 
-		if (phone) {
-			await page.getByRole("button", { name: "More" }).last().click();
-			await page.getByRole("menuitem", { name: "Scripts" }).click();
-		} else
-			await page
-				.locator(".session-header")
-				.getByRole("button", { name: "Scripts" })
-				.click();
-		const scripts = phone
-			? page.getByTestId("control-scripts-sheet")
-			: page.getByRole("dialog", { name: /Scripts · codex@apparish/ });
+		const scripts = await openCtrl(
+			page,
+			phone,
+			"Scripts",
+			"Scripts",
+			"control-scripts-sheet",
+			/Scripts · codex@apparish/,
+		);
 		await scripts.getByRole("button", { name: "Run" }).first().click();
 		await expect(scripts.getByText("Exit 0")).toBeVisible();
 		await scripts.getByRole("button", { name: "Close" }).click();
 
-		if (phone) {
-			await page.getByRole("button", { name: "More" }).last().click();
-			await page
-				.getByRole("menuitem", { name: "Checkpoints & rewind" })
-				.click();
-		} else
-			await page
-				.locator(".session-header")
-				.getByRole("button", { name: "Checkpoints" })
-				.click();
-		const cp = phone
-			? page.getByTestId("control-checkpoints-sheet")
-			: page.getByRole("dialog", { name: /Checkpoints · codex@apparish/ });
+		const cp = await openCtrl(
+			page,
+			phone,
+			"Checkpoints & rewind",
+			"Checkpoints",
+			"control-checkpoints-sheet",
+			/Checkpoints · codex@apparish/,
+		);
 		await cp.getByLabel("Checkpoint label").fill("Snapshot");
 		await cp.getByRole("button", { name: "Create checkpoint" }).click();
 		await expect(cp.getByText("Snapshot")).toBeVisible();
@@ -125,13 +138,10 @@ test.describe("Agent control, checkpoints & attribution", () => {
 		const forkCp = phone
 			? page.getByTestId("control-fork-sheet")
 			: page.getByRole("dialog", { name: /Fork · codex@apparish/ });
-		await forkCp
-			.getByLabel("Agent name")
-			.fill(phone ? "codex-mobile-cp-fork" : "codex-cp-fork");
+		const forkName = phone ? "codex-mobile-cp-fork" : "codex-cp-fork";
+		await forkCp.getByLabel("Agent name").fill(forkName);
 		await forkCp.getByRole("button", { name: /Fork agent/ }).click();
-		await expect(titleLoc()).toHaveText(
-			phone ? "codex-mobile-cp-fork" : "codex-cp-fork",
-		);
+		await expect(titleLoc()).toHaveText(forkName);
 		if (phone) {
 			await page.evaluate(() => {
 				location.hash = "#/";

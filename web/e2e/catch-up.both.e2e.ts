@@ -138,15 +138,11 @@ test("Catch up recovery banner, child/edit contributions, cross-context mark-rea
 	}
 
 	const reviewItem = {
-		id,
+		...item,
 		at: 100,
 		name: "Original chat",
 		project: "Review project",
-		machine: "studio",
 		text: "The original result",
-		files: 1,
-		event: "review-result",
-		turnId: "review-prompt",
 	};
 	const events = [
 		{

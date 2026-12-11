@@ -6,37 +6,24 @@ type Way = "x" | "backdrop" | "escape";
 type Modal = {
 	name: string;
 	platform?: "desktop" | "phone";
-	open: (page: Page, request: APIRequestContext) => Promise<Locator>;
 	noBackdrop?: boolean;
+	open: (page: Page, request: APIRequestContext) => Promise<Locator>;
 };
+
 const dialog = (page: Page, name: string) =>
 	page.getByRole("dialog", { name, exact: true });
-async function home(page: Page) {
+const home = async (page: Page) => {
 	if (page.url().startsWith("http"))
 		await page.evaluate(() => (location.hash = "#/"));
 	else await ready(page);
 	await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
-}
-async function sheet(page: Page) {
+};
+const sheet = async (page: Page) => {
 	const m = page.locator("ion-modal.show-modal");
 	await expect(m).toHaveCount(1);
 	await page.waitForTimeout(400);
 	return m;
-}
-async function closeBy(page: Page, box: Locator, way: Way, mobile: boolean) {
-	if (way === "x") {
-		const x = box.getByRole("button", { name: "Close", exact: true });
-		await expect(x).toHaveCount(1);
-		if (mobile) await x.tap();
-		else await x.click();
-	} else if (way === "escape") await page.keyboard.press("Escape");
-	else {
-		const [x, y] = [mobile ? Math.round(page.viewportSize()!.width / 2) : 6, 6];
-		if (mobile) await page.touchscreen.tap(x, y);
-		else await page.mouse.click(x, y);
-	}
-	await expect(box, `closed by ${way}`).toHaveCount(0);
-}
+};
 const desk = (
 	name: string,
 	title: string,
@@ -62,8 +49,7 @@ const blocksThumb = async (
 	);
 	const el = page.locator(".ds-conv").first().locator(sel).first();
 	await el.scrollIntoViewIfNeeded();
-	if (isPhone()) await el.tap();
-	else await el.click();
+	await (isPhone() ? el.tap() : el.click());
 };
 
 const MODALS: Modal[] = [
@@ -78,67 +64,67 @@ const MODALS: Modal[] = [
 	),
 	{
 		name: "broadcast",
-		open: async (page) => {
-			await home(page);
+		open: async (p) => {
+			await home(p);
 			if (isPhone()) {
-				await page.getByRole("button", { name: "Broadcast…" }).tap();
-				return sheet(page);
+				await p.getByRole("button", { name: "Broadcast…" }).tap();
+				return sheet(p);
 			}
-			await page.goto("/#/broadcast?s=*");
-			return dialog(page, "Broadcast");
+			await p.goto("/#/broadcast?s=*");
+			return dialog(p, "Broadcast");
 		},
 	},
 	{
 		name: "confirm stop",
 		platform: "desktop",
-		open: async (page, request) => {
+		open: async (p, request) => {
 			const { items } = await apiGet<{
 				items: { id: string; canStop: boolean }[];
 			}>(request, "/api/v1/agents?selector=status%3Dbusy&limit=100");
-			await page.goto(
+			await p.goto(
 				`/#/a/${encodeURIComponent(items.find((a) => a.canStop)!.id)}`,
 			);
-			await page.getByRole("button", { name: "Stop", exact: true }).click();
-			return page.getByRole("alertdialog", { name: "Confirm stop" });
+			await p.getByRole("button", { name: "Stop", exact: true }).click();
+			return p.getByRole("alertdialog", { name: "Confirm stop" });
 		},
 	},
 	{
 		name: "group sheet",
 		platform: "phone",
-		open: async (page) => {
-			await home(page);
-			await page.goto("/#/n/m%3Astudio");
-			await page.locator("ion-modal h1").waitFor();
-			return sheet(page);
+		open: async (p) => {
+			await home(p);
+			await p.goto("/#/n/m%3Astudio");
+			await p.locator("ion-modal h1").waitFor();
+			return sheet(p);
 		},
 	},
 	{
 		name: "prove human",
-		open: async (page) => {
+		open: async (p) => {
 			if (isPhone()) {
-				await home(page);
-				await page.getByTestId("tab-settings").tap();
-				await page.getByRole("button", { name: /^Prove Human/ }).tap();
-				return page.locator(".prove-backdrop");
+				await home(p);
+				await p.getByTestId("tab-settings").tap();
+				await p.getByRole("button", { name: /^Prove Human/ }).tap();
+				return p.locator(".prove-backdrop");
 			}
-			await ready(page);
-			await page.getByRole("button", { name: /^Prove Human/ }).click();
-			return dialog(page, "Prove Human");
+			await ready(p);
+			await p.getByRole("button", { name: /^Prove Human/ }).click();
+			return dialog(p, "Prove Human");
 		},
 	},
 	{
 		name: "image viewer",
-		open: async (page, request) => {
-			await blocksThumb(page, request, ".ds-thumb");
-			return page.locator(".ds-lightbox");
+		open: async (p, r) => {
+			await blocksThumb(p, r, ".ds-thumb");
+			return p.locator(".ds-lightbox");
 		},
 	},
 	{
 		name: "PDF viewer",
 		noBackdrop: true,
-		open: async (page, request) => {
-			await blocksThumb(page, request, ".ds-doc");
-			return page.locator(".ds-pdf");
+		open: async (p, r) => {
+			await blocksThumb(p, r, ".ds-doc");
+			return p.locator(".ds-pdf");
 		},
 	},
 ];
@@ -153,9 +139,7 @@ test("all modals have one Close button and dismiss via X, backdrop, or Escape", 
 }) => {
 	test.setTimeout(90_000);
 	const mobile = isPhone();
-	const ways = mobile
-		? (["x", "backdrop"] as Way[])
-		: (["x", "backdrop", "escape"] as Way[]);
+	const ways: Way[] = mobile ? ["x", "backdrop"] : ["x", "backdrop", "escape"];
 	for (const m of MODALS) {
 		if (
 			(m.platform === "desktop" && mobile) ||
@@ -169,7 +153,19 @@ test("all modals have one Close button and dismiss via X, backdrop, or Escape", 
 			await expect(
 				box.getByRole("button", { name: /^(Done|Close)$/ }),
 			).toHaveCount(1);
-			await closeBy(page, box, way, mobile);
+			if (way === "x") {
+				const x = box.getByRole("button", { name: "Close", exact: true });
+				await expect(x).toHaveCount(1);
+				await (mobile ? x.tap() : x.click());
+			} else if (way === "escape") await page.keyboard.press("Escape");
+			else {
+				const [x, y] = [
+					mobile ? Math.round(page.viewportSize()!.width / 2) : 6,
+					6,
+				];
+				await (mobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+			}
+			await expect(box, `closed by ${way}`).toHaveCount(0);
 		}
 	}
 });
@@ -191,9 +187,9 @@ test("focus returns after Escape and send-in-flight blocks dismiss", async ({
 	const held = new Promise<void>((r) => {
 		release = r;
 	});
-	await page.route("**/api/v1/send", async (route) => {
-		if (!route.request().postDataJSON()?.dryRun) await held;
-		await route.continue();
+	await page.route("**/api/v1/send", async (r) => {
+		if (!r.request().postDataJSON()?.dryRun) await held;
+		await r.continue();
 	});
 	await home(page);
 	await page.goto(`/#/broadcast?s=${encodeURIComponent("name=apparish-auth")}`);

@@ -1,5 +1,3 @@
-import { readdirSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
 import { expect, proveInSheet, test, withPasskey } from "../fixtures.ts";
 import { apiGet, H } from "../helpers.ts";
 import {
@@ -33,13 +31,11 @@ test.describe("real daemon @real", () => {
 					exact: true,
 				});
 			};
-			const getSharing = async () =>
-				(
-					await request.get(
-						`${REAL_LOCAL}/api/v1/agents/${encodeURIComponent(reviewer)}/sharing`,
-						{ headers: H },
-					)
-				).json();
+			const getSharing = () =>
+				apiGet<Record<string, unknown>>(
+					request,
+					`${REAL_LOCAL}/api/v1/agents/${encodeURIComponent(reviewer)}/sharing`,
+				);
 			await (await sharingBtn(false)).click();
 			await proveInSheet(page);
 			await expect.poll(getSharing).toMatchObject({ shared: true });
@@ -53,12 +49,11 @@ test.describe("real daemon @real", () => {
 			await withPasskey(peer, request, context, { mock: false });
 			expect(
 				(
-					(
-						await (
-							await request.get(`${home}/api/v1/agents`, { headers: H })
-						).json()
-					).items as { name: string }[]
-				).map((i) => i.name),
+					await apiGet<{ items: { name: string }[] }>(
+						request,
+						`${home}/api/v1/agents`,
+					)
+				).items.map((i) => i.name),
 			).toEqual(["reviewer"]);
 			await peer.goto(`${home}/#/a/${encodeURIComponent(reviewer)}`);
 			await peer
@@ -128,14 +123,10 @@ test.describe("real daemon @real", () => {
 		await expect(
 			page.locator(".tool-images img.transcript-image").last(),
 		).toHaveAttribute("src", /^blob:/);
-		const tr = (await (
-			await request.get(
-				`/api/v1/agents/${encodeURIComponent(fixer)}/transcript`,
-				{ headers: H },
-			)
-		).json()) as {
-			events: { documents?: { url: string }[] }[];
-		};
+		const tr = await apiGet<{ events: { documents?: { url: string }[] }[] }>(
+			request,
+			`/api/v1/agents/${encodeURIComponent(fixer)}/transcript`,
+		);
 		const url = tr.events.find((e) => e.documents)?.documents?.[0]?.url ?? "";
 		expect(url).not.toBe("");
 		const bytes = await request.get(url, { headers: H });
@@ -239,7 +230,7 @@ test.describe("real daemon @real", () => {
 		).toBe(404);
 	});
 
-	test("receipts, queue promote, retry dedup, proven framing, stop, broadcast, and build cache @real", async ({
+	test("receipts, queue promote, retry dedup, proven framing, stop, and broadcast @real", async ({
 		page,
 		request,
 		context,
@@ -379,33 +370,5 @@ test.describe("real daemon @real", () => {
 			/handed over|waiting|delivered/i,
 			{ timeout: 8000 },
 		);
-
-		const index = await request.get("/", {
-			headers: { "Accept-Encoding": "gzip, deflate, br" },
-		});
-		expect(index.headers()["content-encoding"]).toBe("br");
-		expect(index.headers()["cache-control"]).toBe("no-cache");
-		const dir = resolve(import.meta.dirname, "../../../dist/web/_app");
-		const [name] = readdirSync(dir)
-			.filter((f) => f.endsWith(".js"))
-			.sort(
-				(a, b) => statSync(join(dir, b)).size - statSync(join(dir, a)).size,
-			);
-		const js = await request.get(`/_app/${name}`, {
-			headers: { "Accept-Encoding": "gzip" },
-		});
-		expect(js.headers()["cache-control"]).toBe(
-			"public, max-age=31536000, immutable",
-		);
-		expect(
-			(
-				await request.get(`/_app/${name}`, {
-					headers: {
-						"Accept-Encoding": "gzip",
-						"If-None-Match": js.headers().etag!,
-					},
-				})
-			).status(),
-		).toBe(304);
 	});
 });

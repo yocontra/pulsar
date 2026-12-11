@@ -16,88 +16,53 @@ const phoneHome = async (page: Page) => {
 	await page.goto("/");
 	await page.locator('[data-node="m:studio"]').waitFor();
 };
-const DESKTOP_SCREENS: Screen[] = [
-	["home", ready],
-	["session", openSess],
+const screens = (phone: boolean): Screen[] => [
+	["home", phone ? phoneHome : ready],
+	[phone ? "agent" : "session", openSess],
 	[
 		"needs you",
 		async (p) => {
 			await p.goto("/#/needs");
-			await p.locator(".d-main").first().waitFor();
+			await p
+				.locator(phone ? ".p-attn" : ".d-main")
+				.first()
+				.waitFor();
 		},
 	],
-	[
-		"palette",
-		async (p) => {
-			await ready(p);
-			await p.keyboard.press("ControlOrMeta+k");
-			await p.getByRole("dialog").first().waitFor();
-		},
-	],
+	...(phone
+		? ([] as Screen[])
+		: [
+				[
+					"palette",
+					async (p) => {
+						await ready(p);
+						await p.keyboard.press("ControlOrMeta+k");
+						await p.getByRole("dialog").first().waitFor();
+					},
+				] as Screen,
+			]),
 	[
 		"settings",
 		async (p) => {
-			await ready(p);
-			await p.getByRole("button", { name: "Settings" }).first().click();
+			if (phone) await p.goto("/#/settings");
+			else {
+				await ready(p);
+				await p.getByRole("button", { name: "Settings" }).first().click();
+			}
 			await p.getByRole("radiogroup", { name: "Appearance" }).waitFor();
 		},
 	],
 	[
 		"broadcast",
 		async (p) => {
-			await ready(p);
-			await p.keyboard.press("ControlOrMeta+Shift+b");
+			await (phone ? phoneHome : ready)(p);
+			if (phone) await p.getByRole("button", { name: "Broadcast…" }).tap();
+			else await p.keyboard.press("ControlOrMeta+Shift+b");
 			await p.getByTestId("match-count").waitFor();
 		},
+		phone ? "Broadcast" : undefined,
 	],
 ];
-const PHONE_SCREENS: Screen[] = [
-	["home", phoneHome],
-	["agent", openSess],
-	[
-		"needs you",
-		async (p) => {
-			await p.goto("/#/needs");
-			await p.locator(".p-attn").first().waitFor();
-		},
-	],
-	[
-		"settings",
-		async (p) => {
-			await p.goto("/#/settings");
-			await p.getByRole("radiogroup", { name: "Appearance" }).waitFor();
-		},
-	],
-	[
-		"broadcast",
-		async (p) => {
-			await phoneHome(p);
-			await p.getByRole("button", { name: "Broadcast…" }).tap();
-			await p.getByTestId("match-count").waitFor();
-		},
-		"Broadcast",
-	],
-];
-
-const insets = (page: Page, sat: number, sab: number) =>
-	page.addInitScript(
-		([t, b]) => {
-			const apply = () => {
-				const r = document.documentElement?.style;
-				if (!r) return;
-				r.setProperty("font-size", "17px");
-				r.setProperty("--sat", `${t}px`);
-				r.setProperty("--sab", `${b}px`);
-			};
-			apply();
-			document.addEventListener("DOMContentLoaded", apply);
-			try {
-				localStorage.setItem("pulsar.installHint", "1");
-			} catch {}
-		},
-		[sat, sab] as const,
-	);
-
 const nearGap = (
 	fn: (l: Locator) => Promise<number>,
 	a: Locator,
@@ -117,14 +82,13 @@ test.describe("UI invariants", () => {
 		}, info) => {
 			const phone = isPhone();
 			await page.emulateMedia({ colorScheme: scheme });
-			if (phone) await insets(page, 50, 34);
+			if (phone)
+				await A.setInsets(page, { top: 50, bottom: 34, fontSize: 17 }, true);
 			const id = await agentId(
 				request,
 				phone ? "name=codex@apparish" : "name=apparish-auth",
 			);
-			for (const [name, open, sheetTitle] of phone
-				? PHONE_SCREENS
-				: DESKTOP_SCREENS) {
+			for (const [name, open, sheetTitle] of screens(phone)) {
 				await open(page, id);
 				if (scheme === "light") await A.expectPointerCursors(page, name);
 				let box: {
@@ -190,7 +154,7 @@ test("UI geometry, sidebar resize, and Appearance persistence", async ({
 	const phone = isPhone();
 	if (phone) {
 		await page.setViewportSize({ width: 375, height: 812 });
-		await insets(page, 50, 34);
+		await A.setInsets(page, { top: 50, bottom: 34, fontSize: 17 }, true);
 		await phoneHome(page);
 		await expect(page.locator("ion-segment")).toHaveCount(0);
 		await openSess(page, await agentId(request, "name=codex@apparish"));
@@ -210,16 +174,6 @@ test("UI geometry, sidebar resize, and Appearance persistence", async ({
 				return getComputedStyle(k).display;
 			}),
 		).toBe("none");
-		await page.emulateMedia({ colorScheme: "light" });
-		await page.goto("/#/settings");
-		const group = page.getByRole("radiogroup", { name: "Appearance" });
-		await group.getByRole("radio", { name: "Dark" }).tap();
-		await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-		await A.settled(page);
-		await page.reload();
-		await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-		await group.getByRole("radio", { name: "System" }).tap();
-		expect(await A.pageLuminance(page)).toBeGreaterThan(0.8);
 		return;
 	}
 

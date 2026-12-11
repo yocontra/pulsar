@@ -13,8 +13,8 @@ import { softAuthenticator } from "./soft-webauthn.ts";
 type Pt = { x: number; y: number };
 type Sliding = { getOpenAmount(): Promise<number> };
 
-async function touch(page: Page, type: string, p: Pt) {
-	await page.evaluate(
+const touch = (page: Page, type: string, p: Pt) =>
+	page.evaluate(
 		([tName, x, y]) => {
 			const w = window as unknown as { __touchTarget?: Element };
 			if (tName === "touchstart")
@@ -37,7 +37,7 @@ async function touch(page: Page, type: string, p: Pt) {
 		},
 		[type, p.x, p.y] as const,
 	);
-}
+
 async function drag(page: Page, from: Pt, to: Pt, steps = 10, ms = 16) {
 	await touch(page, "touchstart", from);
 	for (let i = 1; i <= steps; i++) {
@@ -49,6 +49,7 @@ async function drag(page: Page, from: Pt, to: Pt, steps = 10, ms = 16) {
 	}
 	await touch(page, "touchend", to);
 }
+
 async function mouseDrag(
 	page: Page,
 	x: number,
@@ -65,12 +66,14 @@ async function mouseDrag(
 	}
 	await page.mouse.up();
 }
+
 async function home(page: Page) {
 	await ready(page);
 	await expect(page.locator("ion-item-sliding").first()).toBeAttached();
 	const tip = page.getByRole("button", { name: "Dismiss tip" });
 	if (await tip.count()) await tip.tap();
 }
+
 async function longPress(target: Locator, menu: Locator) {
 	await target.tap({ trial: true });
 	const finger = await target.elementHandle();
@@ -94,9 +97,11 @@ async function longPress(target: Locator, menu: Locator) {
 		await finger.dispose();
 	}
 }
+
 const node = (page: Page, id: string) =>
 	page.locator(`[data-tree-node="${id}"]`);
 const title = (page: Page) => page.locator(".p-nav-title h1");
+
 async function openSession(page: Page, name = "codex@apparish") {
 	await home(page);
 	await node(page, "m:studio/p:apparish").locator("ion-item").tap();
@@ -247,8 +252,10 @@ test("Home skeleton lands on loaded layout pixels", async ({ page }) => {
 		(await page.locator(sel).nth(i).boundingBox())!;
 	await expect(page.locator("[data-sk=row]").first()).toBeVisible();
 	await page.waitForTimeout(300);
-	const skHead = await box("[data-sk=section] h2");
-	const skRow = await box("[data-sk=row]", 0);
+	const [skHead, skRow] = [
+		await box("[data-sk=section] h2"),
+		await box("[data-sk=row]", 0),
+	];
 	release();
 	await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
 	await page.waitForTimeout(300);

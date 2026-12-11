@@ -92,7 +92,6 @@ export interface BackdoorDeps {
 		}
 	>;
 }
-
 // biome-ignore lint/suspicious/noExplicitAny: dynamic backdoor test payloads
 type P = Record<string, any>;
 
@@ -306,31 +305,47 @@ function realtime(c: P, deps: BackdoorDeps) {
 	return out;
 }
 
-const jsonPost = (app: Hono, path: string, fn: (b: P, c: Context) => unknown) =>
-	app.post(path, async (c) =>
-		c.json((await fn((await jsonBody(c.req.raw)) as P, c)) ?? { ok: true }),
-	);
+const jsonPost = (
+	app: Hono,
+	routes: [string, (b: P, c: Context) => unknown][],
+) => {
+	for (const [path, fn] of routes)
+		app.post(path, async (c) =>
+			c.json((await fn((await jsonBody(c.req.raw)) as P, c)) ?? { ok: true }),
+		);
+};
 
 export function mountEarlyBackdoorRoutes(app: Hono) {
-	jsonPost(app, "/__mock/identity", (b) => {
-		identityState.left = b.count;
-		identityState.eventsOnly = b.eventsOnly === true;
-		if (b.drop) for (const s of streams.values()) s.close?.();
-	});
-	jsonPost(app, "/__mock/faults", (b) => {
-		const f = b as Partial<typeof faultsState>;
-		faultsState.rules = f.rules ?? [];
-		faultsState.echoMs = f.echoMs ?? 0;
-		faultsState.echoHold = f.echoHold;
-		if (!faultsState.rules.length && !faultsState.echoHold) {
-			for (const h of holds.values()) h.release();
-			holds.clear();
-		}
-	});
-	jsonPost(app, "/__mock/release", ({ hold }) => {
-		holds.get(hold)?.release();
-		holds.delete(hold);
-	});
+	jsonPost(app, [
+		[
+			"/__mock/identity",
+			(b) => {
+				identityState.left = b.count;
+				identityState.eventsOnly = b.eventsOnly === true;
+				if (b.drop) for (const s of streams.values()) s.close?.();
+			},
+		],
+		[
+			"/__mock/faults",
+			(b) => {
+				const f = b as Partial<typeof faultsState>;
+				faultsState.rules = f.rules ?? [];
+				faultsState.echoMs = f.echoMs ?? 0;
+				faultsState.echoHold = f.echoHold;
+				if (!faultsState.rules.length && !faultsState.echoHold) {
+					for (const h of holds.values()) h.release();
+					holds.clear();
+				}
+			},
+		],
+		[
+			"/__mock/release",
+			({ hold }) => {
+				holds.get(hold)?.release();
+				holds.delete(hold);
+			},
+		],
+	]);
 	app.get("/__mock/transcript-frames", (c) => {
 		const id = c.req.query("id") ?? "";
 		return c.json({
@@ -346,64 +361,79 @@ export function mountEarlyBackdoorRoutes(app: Hono) {
 }
 
 export function mountBackdoorRoutes(app: Hono, deps: BackdoorDeps) {
-	jsonPost(app, "/__mock/prreview", (b) =>
-		prReviewControl(
-			agentByNameOr404(b.agent),
-			b as Parameters<typeof prReviewControl>[1],
-		),
-	);
-	jsonPost(app, "/__mock/git", (b) =>
-		gitControl(
-			agentByNameOr404(b.agent),
-			b as Parameters<typeof gitControl>[1],
-		),
-	);
-	jsonPost(app, "/__mock/issue", (b) => issueControl(b));
-	jsonPost(app, "/__mock/diagnostics", (b) => mockDiagnostics(b));
-	jsonPost(app, "/__mock/usage", (b) => mockUsage(b));
-	jsonPost(app, "/__mock/realtime", (b) => realtime(b, deps));
-	jsonPost(
-		app,
-		"/__mock/queue",
-		(b: { reset?: boolean; agent?: string; items?: SeedItem[] }) => {
-			if (b.reset) queueReset();
-			let agentId: string | undefined;
-			if (b.agent) {
-				const a = subagentById(b.agent) ?? agentByNameOr404(b.agent);
-				agentId = a.id;
-				for (const item of b.items ?? []) enqueue(a.id, item);
-			}
-			refreshAllStreams();
-			return { ok: true, agentId };
-		},
-	);
-	jsonPost(app, "/__mock/acting", async (b, c) => {
-		await requireActing(
-			c.req.raw,
-			b.op,
-			{
-				...(b.agent ? { agent: b.agent } : {}),
-				...(b.machine ? { machine: b.machine } : {}),
+	jsonPost(app, [
+		[
+			"/__mock/prreview",
+			(b) =>
+				prReviewControl(
+					agentByNameOr404(b.agent),
+					b as Parameters<typeof prReviewControl>[1],
+				),
+		],
+		[
+			"/__mock/git",
+			(b) =>
+				gitControl(
+					agentByNameOr404(b.agent),
+					b as Parameters<typeof gitControl>[1],
+				),
+		],
+		["/__mock/issue", (b) => issueControl(b)],
+		["/__mock/diagnostics", (b) => mockDiagnostics(b)],
+		["/__mock/usage", (b) => mockUsage(b)],
+		["/__mock/realtime", (b) => realtime(b, deps)],
+		[
+			"/__mock/queue",
+			(b: { reset?: boolean; agent?: string; items?: SeedItem[] }) => {
+				if (b.reset) queueReset();
+				let agentId: string | undefined;
+				if (b.agent) {
+					const a = subagentById(b.agent) ?? agentByNameOr404(b.agent);
+					agentId = a.id;
+					for (const item of b.items ?? []) enqueue(a.id, item);
+				}
+				refreshAllStreams();
+				return { ok: true, agentId };
 			},
-			b.params ?? null,
-			b.assertion,
-		);
-		return { ok: true, op: b.op };
-	});
-	jsonPost(app, "/__mock/file-edit", (b) => {
-		if (!b?.agent || !b?.path || typeof b.content !== "string")
-			throw badRequest("agent, path, content required");
-		fileEdits.set(`${b.agent}\0${b.path}`, b.content);
-		return { ok: true, hash: sha256(b.content) };
-	});
-	jsonPost(app, "/__mock/static", (b) => {
-		web.root = b.root ? resolve(b.root) : STATIC;
-		web.previous = ((b.previous as string[]) ?? []).map((p) => resolve(p));
-		web.htmlDelayMs = b.htmlDelayMs ?? 0;
-		web.build = b.webBuild ?? null;
-	});
+		],
+		[
+			"/__mock/acting",
+			async (b, c) => {
+				await requireActing(
+					c.req.raw,
+					b.op,
+					{
+						...(b.agent ? { agent: b.agent } : {}),
+						...(b.machine ? { machine: b.machine } : {}),
+					},
+					b.params ?? null,
+					b.assertion,
+				);
+				return { ok: true, op: b.op };
+			},
+		],
+		[
+			"/__mock/file-edit",
+			(b) => {
+				if (!b?.agent || !b?.path || typeof b.content !== "string")
+					throw badRequest("agent, path, content required");
+				fileEdits.set(`${b.agent}\0${b.path}`, b.content);
+				return { ok: true, hash: sha256(b.content) };
+			},
+		],
+		[
+			"/__mock/static",
+			(b) => {
+				web.root = b.root ? resolve(b.root) : STATIC;
+				web.previous = ((b.previous as string[]) ?? []).map((p) => resolve(p));
+				web.htmlDelayMs = b.htmlDelayMs ?? 0;
+				web.build = b.webBuild ?? null;
+			},
+		],
+	]);
 
 	app.get("/__mock/commands", (c) => c.json(ranCommands));
+	app.get("/__mock/client-errors", (c) => c.json(clientErrorState.log));
 	app.post("/client-errors", async (c) => {
 		const text = await c.req.text();
 		const report =
@@ -416,12 +446,6 @@ export function mountBackdoorRoutes(app: Hono, deps: BackdoorDeps) {
 			beacon: c.req.header("x-pulsar") !== "1",
 		});
 		return new Response(null, { status: 204 });
-	});
-	app.get("/__mock/client-errors", (c) => c.json(clientErrorState.log));
-	app.post("/__mock/client-errors", (c) => {
-		clientErrorState.tracker = new ClientErrors();
-		clientErrorState.log.length = 0;
-		return c.json({ ok: true });
 	});
 	app.post("/__mock/manage-agent-approval", async (c) => {
 		const b = (await optBody(c.req.raw)) as {
@@ -465,23 +489,36 @@ export function mountBackdoorRoutes(app: Hono, deps: BackdoorDeps) {
 		refreshAllStreams();
 		return c.json({ ok: true, agentId: a.id, requestId: approval.requestId });
 	});
-	app.post("/__mock/session", (c) =>
-		c.json(userSessions.issue(LOGIN, "e2e", deviceOf(c.req.raw))),
-	);
-	app.post("/__mock/reset-passkeys", (c) => {
-		for (const k of passkeys.list()) passkeys.remove(k.id);
-		for (const s of userSessions.list(LOGIN)) userSessions.revoke(LOGIN, s.id);
-		sessionMeta.clear();
-		return c.json({ ok: true });
-	});
-	app.post("/__mock/restart", (c) => {
-		bootState.id = `b${Date.now().toString(36)}${(++bootState.seq).toString(36)}`;
-		for (const s of [...streams.values()]) s.close?.();
-		streams.clear();
-		return c.json({ ok: true });
-	});
-	app.post("/__mock/rooms/reset", (c) => {
-		seedMockRooms();
-		return c.json({ ok: true });
-	});
+	for (const [path, fn] of [
+		[
+			"/__mock/client-errors",
+			() => {
+				clientErrorState.tracker = new ClientErrors();
+				clientErrorState.log.length = 0;
+			},
+		],
+		[
+			"/__mock/session",
+			(c: Context) => userSessions.issue(LOGIN, "e2e", deviceOf(c.req.raw)),
+		],
+		[
+			"/__mock/reset-passkeys",
+			() => {
+				for (const k of passkeys.list()) passkeys.remove(k.id);
+				for (const s of userSessions.list(LOGIN))
+					userSessions.revoke(LOGIN, s.id);
+				sessionMeta.clear();
+			},
+		],
+		[
+			"/__mock/restart",
+			() => {
+				bootState.id = `b${Date.now().toString(36)}${(++bootState.seq).toString(36)}`;
+				for (const s of [...streams.values()]) s.close?.();
+				streams.clear();
+			},
+		],
+		["/__mock/rooms/reset", () => seedMockRooms()],
+	] as [string, (c: Context) => unknown][])
+		app.post(path, (c) => c.json(fn(c) ?? { ok: true }));
 }

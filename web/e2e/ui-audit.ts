@@ -534,3 +534,39 @@ export const columnAlignmentFailures = (
 		},
 		{ selector, edge, tolerance },
 	);
+
+export async function setInsets(
+	page: Page,
+	ins: {
+		top?: number;
+		bottom?: number;
+		left?: number;
+		right?: number;
+		fontSize?: number;
+	},
+	installHint = false,
+) {
+	await page.addInitScript(
+		({ i, hint }) => {
+			const apply = () => {
+				const r = document.documentElement?.style;
+				if (!r) return;
+				if (i.fontSize) r.setProperty("font-size", `${i.fontSize}px`);
+				for (const [k, v] of [
+					["--sat", i.top],
+					["--sab", i.bottom],
+					["--sal", i.left],
+					["--sar", i.right],
+				] as const)
+					if (v !== undefined) r.setProperty(k, `${v}px`);
+			};
+			apply();
+			document.addEventListener("DOMContentLoaded", apply);
+			if (hint)
+				try {
+					localStorage.setItem("pulsar.installHint", "1");
+				} catch {}
+		},
+		{ i: ins, hint: installHint },
+	);
+}

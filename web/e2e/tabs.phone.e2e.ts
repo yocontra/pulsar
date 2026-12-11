@@ -1,29 +1,18 @@
 import type { Page } from "@playwright/test";
 import { expectIonicStyledUnderCsp } from "./csp-phone.ts";
 import { agentId, expect, ready, test } from "./fixtures.ts";
+import { setInsets } from "./ui-audit.ts";
 
 type ScrollerHost = { getScrollElement(): Promise<HTMLElement> };
 const tab = (page: Page, id: string) => page.getByTestId(`tab-${id}`);
-const bar = (page: Page) => page.getByTestId("tabbar");
 const topContent = (page: Page) =>
 	page.locator("ion-nav > .ion-page:last-child ion-content");
-
-async function phoneInsets(page: Page, md: boolean, sat = 0) {
-	await page.addInitScript(
-		([sab, top]) => {
-			const apply = () => {
-				const r = document.documentElement?.style;
-				if (!r) return;
-				r.setProperty("font-size", "17px");
-				r.setProperty("--sab", `${sab}px`);
-				if (top) r.setProperty("--sat", `${top}px`);
-			};
-			apply();
-			document.addEventListener("DOMContentLoaded", apply);
-		},
-		[md ? 24 : 34, sat] as const,
-	);
-}
+const scrollTop = (page: Page, y?: number) =>
+	topContent(page).evaluate(async (c, v) => {
+		const el = await (c as unknown as ScrollerHost).getScrollElement();
+		if (v !== undefined) el.scrollTop = v;
+		return el.scrollTop;
+	}, y);
 
 function barMetrics(page: Page) {
 	return page.evaluate(() => {
@@ -35,13 +24,14 @@ function barMetrics(page: Page) {
 		const links = [
 			...document.querySelectorAll('[data-testid="tabbar"] .k-link'),
 		].map((e) => e.getBoundingClientRect());
-		const label = getComputedStyle(
-			q('[data-testid="tab-agents"] .k-tabbar-link-icon + span'),
-		);
 		return {
 			height: b.height,
 			bottom: innerHeight - b.bottom,
-			label: Number.parseFloat(label.fontSize),
+			label: Number.parseFloat(
+				getComputedStyle(
+					q('[data-testid="tab-agents"] .k-tabbar-link-icon + span'),
+				).fontSize,
+			),
 			minHit: Math.min(...links.flatMap((l) => [l.width, l.height])),
 		};
 	});
@@ -52,7 +42,7 @@ test("platform styling, metrics, tab scroll/history, pushed hide, and status cle
 	request,
 }, info) => {
 	const md = info.project.name === "android";
-	await phoneInsets(page, md, 47);
+	await setInsets(page, { top: 47, bottom: md ? 24 : 34, fontSize: 17 });
 	await ready(page);
 	await expect(page.locator("html")).toHaveClass(md ? /\bmd\b/ : /\bios\b/);
 	await expect(page.locator("html")).toHaveClass(
@@ -83,45 +73,36 @@ test("platform styling, metrics, tab scroll/history, pushed hide, and status cle
 
 	const top = page.locator("ion-nav > .ion-page:last-child");
 	await expect(top.locator("ion-title")).toHaveCount(0);
-	const rowMetrics = await top.locator(".p-tab-row").evaluate((r) => ({
-		top: r.getBoundingClientRect().top,
-		height: r.getBoundingClientRect().height,
-	}));
+	const rowMetrics = await top
+		.locator(".p-tab-row")
+		.evaluate((r) => ({
+			top: r.getBoundingClientRect().top,
+			height: r.getBoundingClientRect().height,
+		}));
 	expect(rowMetrics.top).toBeGreaterThanOrEqual(47);
 	expect(rowMetrics.height).toBeLessThanOrEqual(64);
 
 	const len = await page.evaluate(() => history.length);
-	await topContent(page).evaluate(async (c) => {
-		(await (c as unknown as ScrollerHost).getScrollElement()).scrollTop = 300;
-	});
+	await scrollTop(page, 300);
 	await tab(page, "needs").click();
 	await tab(page, "settings").click();
 	expect(await page.evaluate(() => history.length)).toBe(len + 1);
 	await tab(page, "agents").click();
-	await expect
-		.poll(() =>
-			topContent(page).evaluate(
-				async (c) =>
-					(await (c as unknown as ScrollerHost).getScrollElement()).scrollTop,
-			),
-		)
-		.toBe(300);
+	await expect.poll(() => scrollTop(page)).toBe(300);
 
-	const id = await agentId(request, "name=apparish-auth");
-	await page.evaluate((a) => {
-		history.pushState({ depth: 1 }, "", `#/a/${encodeURIComponent(a)}`);
-		dispatchEvent(new PopStateEvent("popstate", { state: { depth: 1 } }));
-	}, id);
-	await expect(bar(page)).toHaveAttribute("aria-hidden", "true");
+	await page.evaluate(
+		(a) => {
+			history.pushState({ depth: 1 }, "", `#/a/${encodeURIComponent(a)}`);
+			dispatchEvent(new PopStateEvent("popstate", { state: { depth: 1 } }));
+		},
+		await agentId(request, "name=apparish-auth"),
+	);
+	await expect(page.getByTestId("tabbar")).toHaveAttribute(
+		"aria-hidden",
+		"true",
+	);
 	await page.goBack();
-	await expect(bar(page)).toBeInViewport();
+	await expect(page.getByTestId("tabbar")).toBeInViewport();
 	await tab(page, "agents").click();
-	await expect
-		.poll(() =>
-			topContent(page).evaluate(
-				async (c) =>
-					(await (c as unknown as ScrollerHost).getScrollElement()).scrollTop,
-			),
-		)
-		.toBe(0);
+	await expect.poll(() => scrollTop(page)).toBe(0);
 });

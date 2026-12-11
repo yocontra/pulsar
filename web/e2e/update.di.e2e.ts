@@ -1,41 +1,16 @@
-import {
-	cpSync,
-	mkdtempSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { serve, stageBuild } from "./builds.ts";
 import { expect, test } from "./fixtures.ts";
 import { isPhone, mockPost, openComposer } from "./helpers.ts";
 
-const DIST = resolve(import.meta.dirname, "../../dist/web");
-const META = /<meta name="pulsar-build" content="([0-9a-f]+)">/;
 const DRAFT = "half a thought, not sent yet";
-
-function stageBuild(staged: string[]) {
-	const root = mkdtempSync(join(tmpdir(), "pulsar-update-"));
-	staged.push(root);
-	cpSync(DIST, root, { recursive: true });
-	for (const f of ["index.html.br", "index.html.gz"])
-		rmSync(join(root, f), { force: true });
-	const html = readFileSync(join(root, "index.html"), "utf8");
-	const old = META.exec(html)![1]!;
-	const build = `${old.slice(0, 6)}${Math.random().toString(16).slice(2, 8)}`;
-	writeFileSync(join(root, "index.html"), html.replace(old, build));
-	return { root, build };
-}
-
-async function deploy(
-	request: APIRequestContext,
-	body: { root?: string; webBuild?: string },
-) {
-	await mockPost(request, "static", body);
+const deploy = async (
+	request: Parameters<typeof serve>[0],
+	body: Parameters<typeof serve>[1],
+) => {
+	await serve(request, body);
 	await mockPost(request, "restart");
-}
-
+};
 const ownBuild = (page: Page) =>
 	page
 		.evaluate(() =>
@@ -57,13 +32,6 @@ const marked = (page: Page) =>
 const updateToast = (page: Page) =>
 	page.locator("[data-sonner-toast]", { hasText: "Pulsar updated" });
 
-const staged: string[] = [];
-test.afterEach(async ({ request }) => {
-	await mockPost(request, "static", {});
-	for (const dir of staged.splice(0))
-		rmSync(dir, { recursive: true, force: true });
-});
-
 test("idle app auto-reloads into new build keeping draft, typing shows Reload prompt, unreachable avoids loop", async ({
 	page,
 	request,
@@ -73,7 +41,7 @@ test("idle app auto-reloads into new build keeping draft, typing shows Reload pr
 	await input.fill(DRAFT);
 	await input.blur();
 	const route = new URL(page.url()).hash;
-	const next = stageBuild(staged);
+	const next = stageBuild();
 	await mark(page);
 	await page.waitForTimeout(4_500);
 	await deploy(request, { root: next.root });
@@ -90,7 +58,7 @@ test("idle app auto-reloads into new build keeping draft, typing shows Reload pr
 		.last()
 		.locator(".composer-input")
 		.fill("still typ");
-	const next2 = stageBuild(staged);
+	const next2 = stageBuild();
 	await mark(page);
 	await deploy(request, { root: next2.root });
 	const toastShown = updateToast(page);
@@ -110,8 +78,7 @@ test("idle app auto-reloads into new build keeping draft, typing shows Reload pr
 		.locator(".composer-input")
 		.inputValue();
 	const reload = toastShown.getByRole("button", { name: "Reload" });
-	if (isPhone()) await reload.tap();
-	else await reload.click();
+	await (isPhone() ? reload.tap() : reload.click());
 	await expect.poll(() => marked(page), { timeout: 20_000 }).toBe(false);
 	await expect.poll(() => ownBuild(page)).toBe(next2.build);
 	await expect(

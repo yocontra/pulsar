@@ -1,13 +1,6 @@
 import type { Hello } from "../src/api/types.ts";
 import { expect, ready, test } from "./fixtures.ts";
-import {
-	apiPost,
-	copies,
-	expectToast,
-	H,
-	openAgent,
-	recordCopies,
-} from "./helpers.ts";
+import { copies, expectToast, openAgent, recordCopies } from "./helpers.ts";
 import { openContainingWorkGroups, openWorkGroups } from "./work-groups.ts";
 
 test.describe("desktop", () => {
@@ -273,50 +266,5 @@ test.describe("desktop", () => {
 				(e) => !/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(e),
 			),
 		);
-	});
-});
-
-test("mock /send follows 409 confirm/stale_token contract", async ({
-	request,
-}) => {
-	const body = {
-		to: "project=apparish",
-		body: "hi",
-		priority: "fyi",
-		expectReply: false,
-	};
-	const first = await request.post("/api/v1/send", { headers: H, data: body });
-	expect(first.status()).toBe(409);
-	const conflict = await first.json();
-	expect(conflict.error.code).toBe("confirm");
-	await apiPost(request, "/api/v1/send", {
-		...body,
-		resolveToken: conflict.resolveToken,
-	});
-	const again = await request.post("/api/v1/send", {
-		headers: H,
-		data: { ...body, resolveToken: conflict.resolveToken },
-	});
-	expect(again.status()).toBe(409);
-	expect((await again.json()).error.code).toBe("stale_token");
-});
-
-test.describe("service worker", () => {
-	test.use({ serviceWorkers: "allow" });
-	test("caches static shell only, never API responses", async ({ page }) => {
-		await page.goto("/");
-		await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
-		await page.evaluate(() => navigator.serviceWorker.ready);
-		await page.reload();
-		await expect(page.locator('[data-node="m:studio"]')).toBeVisible();
-		const cached = await page.evaluate(async () => {
-			const urls: string[] = [];
-			for (const name of await caches.keys())
-				for (const r of await (await caches.open(name)).keys())
-					urls.push(new URL(r.url).pathname);
-			return urls;
-		});
-		expect(cached.length).toBeGreaterThan(0);
-		expect(cached.filter((u) => u.startsWith("/api/"))).toEqual([]);
 	});
 });

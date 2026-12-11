@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 import { agentId, expect, test } from "./fixtures.ts";
-import { mockPost } from "./helpers.ts";
 
 const bar = (page: Page) => page.getByTestId("agent-bar").last();
 const actions = (page: Page) => bar(page).getByTestId("agent-actions");
@@ -18,8 +17,10 @@ async function open(page: Page, id: string, width?: number) {
 }
 async function fits(page: Page) {
 	const width = page.viewportSize()!.width;
-	const h1 = (await bar(page).locator("h1").boundingBox())!;
-	const act = (await actions(page).boundingBox())!;
+	const [h1, act] = [
+		(await bar(page).locator("h1").boundingBox())!,
+		(await actions(page).boundingBox())!,
+	];
 	expect(h1.x + h1.width).toBeLessThanOrEqual(act.x + 1);
 	expect(act.x + act.width).toBeLessThanOrEqual(width);
 }
@@ -44,7 +45,7 @@ async function shownActions(page: Page): Promise<string[]> {
 	return shown.sort((a, b) => a[1] - b[1]).map(([n]) => n);
 }
 
-test("header action breakpoints, iPhone text size, limit chip, and menu icon sizing", async ({
+test("header action breakpoints, iPhone text size, and menu icon sizing", async ({
 	page,
 	request,
 }, info) => {
@@ -102,8 +103,8 @@ test("header action breakpoints, iPhone text size, limit chip, and menu icon siz
 		.last()
 		.getByRole("button", { name: /^Message options/ })
 		.click();
-	const plus = page.getByRole("menu", { name: "Message options" });
-	const plusSize = await plus
+	const plusSize = await page
+		.getByRole("menu", { name: "Message options" })
 		.getByRole("menuitem")
 		.first()
 		.evaluate((el) => {
@@ -111,31 +112,6 @@ test("header action breakpoints, iPhone text size, limit chip, and menu icon siz
 			return `${cs.width}x${cs.height}`;
 		});
 	expect(sizes).toEqual(sizes.map(() => plusSize));
-
-	const codex = await agentId(request, "name=codex@apparish");
-	await mockPost(request, "usage", {
-		limits: [
-			{
-				machine: "studio",
-				harness: "codex",
-				account: "codex",
-				window: "m10080",
-				label: "Weekly",
-				usedPercent: 88,
-				reached: false,
-				resetsAt: Date.now() + 2 * 86_400_000,
-				at: Date.now() - 60_000,
-				plan: null,
-			},
-		],
-	});
-	try {
-		await page.goto(`/#/a/${encodeURIComponent(codex)}`);
-		await expect(actions(page).getByTestId("limit-chip")).toHaveText("88%");
-		await fits(page);
-	} finally {
-		await mockPost(request, "usage", { reset: true });
-	}
 });
 
 test("composer dock floats above home indicator, rides up with keyboard, and keeps top bar on screen", async ({
@@ -171,8 +147,7 @@ test("composer dock floats above home indicator, rides up with keyboard, and kee
 		document.documentElement.style.setProperty("--kb", "0px"),
 	);
 	const field = page.locator(".p-agent .m-composer textarea").last();
-	if (info.project.name === "ios") await field.tap();
-	else await field.focus();
+	await (info.project.name === "ios" ? field.tap() : field.focus());
 	await page.evaluate((h) => {
 		const vv = window.visualViewport!;
 		Object.defineProperty(vv, "height", { configurable: true, get: () => h });

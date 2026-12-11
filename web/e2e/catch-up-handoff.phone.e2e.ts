@@ -1,12 +1,11 @@
 import type { TranscriptEvent } from "../src/api/types.ts";
 import { agentId, expect, localhostBase, test } from "./fixtures.ts";
+import { apiGet } from "./helpers.ts";
 
-test("phone reviews historical diff, recovers lost handoff, stages child handoff, and returns to Catch up", async ({
+test("phone quotes historical turn diff into handoff and stages child handoff", async ({
 	page,
 	request,
-	errors,
 }) => {
-	test.setTimeout(60_000);
 	await page.setViewportSize({ width: 320, height: 680 });
 	const [source, destination] = [
 		await agentId(request, "name=apparish-auth"),
@@ -59,29 +58,6 @@ test("phone reviews historical diff, recovers lost handoff, stages child handoff
 		},
 		{ id: item.event, ts: 4, role: "assistant", kind: "text", text: item.text },
 	];
-	let markedRead = false;
-	await page.route("**/api/v1/catch-up/read", (r) => {
-		const b = r.request().postDataJSON();
-		markedRead ||= b.id === item.id && b.at === item.at;
-		return r.fulfill({ json: { ok: true } });
-	});
-	await page.route("**/api/v1/catch-up", (r) =>
-		r.fulfill({
-			json: {
-				items: [
-					...Array.from({ length: 14 }, (_, i) => ({
-						...item,
-						id: `other-${i}`,
-						name: `Other ${i}`,
-						text: "Another unread.",
-						at: 200 - i,
-					})),
-					...(markedRead ? [] : [item]),
-				],
-				requests: [],
-			},
-		}),
-	);
 	await page.route("**/api/v1/catch-up/turn?*", (r) =>
 		r.fulfill({ json: { item, events } }),
 	);
@@ -105,20 +81,9 @@ test("phone reviews historical diff, recovers lost handoff, stages child handoff
 				},
 			}),
 	);
-	const [sends, accepted] = [[] as unknown[], [] as string[]];
-	await page.route("**/api/v1/send", async (route) => {
-		sends.push(route.request().postDataJSON());
-		const response = await route.fetch();
-		accepted.push(
-			((await response.json()) as { message: { id: string } }).message.id,
-		);
-		if (sends.length === 1) await route.abort();
-		else await route.fulfill({ response });
-	});
-
-	await page.goto(`${localhostBase()}/#/catch-up`);
-	const row = page.locator('li[data-result="100"]');
-	await row.getByRole("button", { name: "Review turn" }).click();
+	await page.goto(
+		`${localhostBase()}/#/catch-up/${encodeURIComponent(source)}?at=100`,
+	);
 	await page.getByRole("button", { name: /checkout\.ts/ }).click();
 	await expect(page.getByText(line, { exact: true })).toBeVisible();
 	await page.getByRole("button", { name: "Quote lines" }).click();
@@ -133,31 +98,15 @@ test("phone reviews historical diff, recovers lost handoff, stages child handoff
 	await expect(draft).not.toHaveValue(/return old;|newer unrelated/);
 	await page.getByLabel("Existing destination").selectOption(destination);
 	await page.getByRole("button", { name: "Send reviewed handoff" }).click();
-	const retry = page.getByRole("button", { name: "Retry same send" });
-	await page.reload();
-	await expect(draft).toHaveValue(/\+return historicalCheckoutProof;/);
-	await retry.click();
 	await expect(
 		page.getByRole("link", { name: "Open destination conversation" }),
 	).toBeVisible();
-	expect(sends).toHaveLength(2);
-	expect(sends[1]).toEqual(sends[0]);
-	expect(new Set(accepted).size).toBe(1);
-	await page.getByRole("button", { name: "Back to turn review" }).click();
-	await page.getByRole("button", { name: "Back to Catch up" }).click();
-	await expect(row).toBeInViewport();
-	expect(markedRead).toBe(false);
-	const idx = errors.findIndex((m) =>
-		/^(?:Failed to load resource: )?(?:Load failed|net::ERR_FAILED)$/i.test(m),
-	);
-	if (idx !== -1) errors.splice(idx, 1);
 
 	const child = `${source}/sub:a2fix`;
-	const detail = (await (
-		await request.get(`/api/v1/subagents/${encodeURIComponent(child)}`, {
-			headers: { "X-Pulsar": "1" },
-		})
-	).json()) as { name: string };
+	const detail = await apiGet<{ name: string }>(
+		request,
+		`/api/v1/subagents/${encodeURIComponent(child)}`,
+	);
 	await page.route(
 		`**/api/v1/agents/${encodeURIComponent(child)}/transcript*`,
 		(r) =>

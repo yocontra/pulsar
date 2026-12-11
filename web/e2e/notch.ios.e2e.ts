@@ -7,38 +7,36 @@ import {
 	test,
 } from "./fixtures.ts";
 import { mockRealtime } from "./helpers.ts";
-import { animationsDone } from "./ui-audit.ts";
+import { animationsDone, setInsets } from "./ui-audit.ts";
 import { expandWorkGroupsForLayout } from "./work-groups.ts";
 
-type Insets = { top: number; bottom: number; left: number; right: number };
+type Insets = {
+	top: number;
+	bottom: number;
+	left: number;
+	right: number;
+	fontSize: number;
+};
 const RUNS: [string, "light" | "dark", number, number, Insets][] = [
-	["portrait", "light", 393, 852, { top: 59, bottom: 34, left: 0, right: 0 }],
-	["landscape", "dark", 852, 393, { top: 0, bottom: 21, left: 59, right: 59 }],
+	[
+		"portrait",
+		"light",
+		393,
+		852,
+		{ top: 59, bottom: 34, left: 0, right: 0, fontSize: 17 },
+	],
+	[
+		"landscape",
+		"dark",
+		852,
+		393,
+		{ top: 0, bottom: 21, left: 59, right: 59, fontSize: 17 },
+	],
 ];
 
-async function setInsets(page: Page, ins: Insets) {
-	await page.addInitScript((i) => {
-		const apply = () => {
-			const r = document.documentElement?.style;
-			if (!r) return;
-			r.setProperty("font-size", "17px");
-			r.setProperty("--sat", `${i.top}px`);
-			r.setProperty("--sab", `${i.bottom}px`);
-			r.setProperty("--sal", `${i.left}px`);
-			r.setProperty("--sar", `${i.right}px`);
-		};
-		apply();
-		document.addEventListener("DOMContentLoaded", apply);
-		try {
-			localStorage.setItem("pulsar.installHint", "1");
-		} catch {}
-	}, ins);
-}
-
-function insetViolations(page: Page, ins: Insets) {
-	return page.evaluate((i) => {
-		const vw = document.documentElement.clientWidth;
-		const vh = innerHeight;
+const insetViolations = (page: Page, ins: Insets) =>
+	page.evaluate((i) => {
+		const [vw, vh] = [document.documentElement.clientWidth, innerHeight];
 		const BOXES =
 			"input,textarea,select,img,svg,ion-icon,ion-toggle,ion-checkbox";
 		const BUTTONS =
@@ -120,7 +118,6 @@ function insetViolations(page: Page, ins: Insets) {
 		}
 		return [...problems];
 	}, ins);
-}
 
 type Ids = { codex: string; auth: string };
 const SCREENS: [string, (page: Page, ids: Ids) => Promise<void>][] = [
@@ -192,46 +189,13 @@ test("browser bar colour and installed status bar match theme", async ({
 	page,
 	request,
 }) => {
-	await page.emulateMedia({ colorScheme: "light" });
-	await page.goto("/#/settings");
-	const group = page.getByRole("radiogroup", { name: "Appearance" });
-	await group.waitFor();
-	const barColors = () =>
-		page.evaluate(() => {
-			const cv = document.createElement("canvas");
-			cv.width = cv.height = 1;
-			const cx = cv.getContext("2d")!;
-			const hex = (c: string) => {
-				cx.clearRect(0, 0, 1, 1);
-				cx.fillStyle = c;
-				cx.fillRect(0, 0, 1, 1);
-				const [r, g, b] = cx.getImageData(0, 0, 1, 1).data;
-				return `#${[r, g, b].map((x) => x!.toString(16).padStart(2, "0")).join("")}`;
-			};
-			const meta = [
-				...document.querySelectorAll<HTMLMetaElement>(
-					'meta[name="theme-color"]',
-				),
-			].find((m) => !m.media || matchMedia(m.media).matches);
-			return {
-				meta: meta ? hex(meta.content) : null,
-				body: hex(getComputedStyle(document.body).backgroundColor),
-			};
-		});
-	expect(await barColors()).toEqual({ meta: "#eef0f5", body: "#eef0f5" });
 	await page.emulateMedia({ colorScheme: "dark" });
-	expect(await barColors()).toEqual({ meta: "#090b12", body: "#090b12" });
-	await group.getByRole("radio", { name: "Dark" }).tap();
-	await page.emulateMedia({ colorScheme: "light" });
-	expect(await barColors()).toEqual({ meta: "#090b12", body: "#090b12" });
-	await group.getByRole("radio", { name: "System" }).tap();
-
 	await ready(page);
 	await expect(page.getByRole("complementary", { name: "Tip" })).toBeVisible();
 	await page.addInitScript(() =>
 		Object.defineProperty(navigator, "standalone", { get: () => true }),
 	);
-	await setInsets(page, RUNS[0]![4]);
+	await setInsets(page, RUNS[0]![4], true);
 	await page.goto("about:blank");
 	await ready(page);
 	await expect(page.getByRole("complementary", { name: "Tip" })).toHaveCount(0);
@@ -252,7 +216,7 @@ test.describe("notch and home indicator", () => {
 			test.setTimeout(90_000);
 			await page.setViewportSize({ width: w, height: h });
 			await page.emulateMedia({ colorScheme: scheme });
-			await setInsets(page, ins);
+			await setInsets(page, ins, true);
 			const ids = {
 				codex: await agentId(request, "name=codex@apparish"),
 				auth: await agentId(request, "name=apparish-auth"),

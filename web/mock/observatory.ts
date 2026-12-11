@@ -44,6 +44,9 @@ export const mockIntegrationsState = { value: defaultMockIntegrations() };
 const MOCK_FORGE_ISSUES: W.ForgeIssueItem[] = JSON.parse(
 	`[{"id":"github:1378","provider":"github","key":"#1378","number":1378,"title":"Token refresh races with logout","state":"open","url":"https://github.com/acme/apparish/issues/1378","labels":["bug","auth","good first issue"],"branchSuggestion":"fix/1378-token-refresh-races-with-logout","project":"acme/apparish","body":"When a refresh is in flight and the user logs out, the old token is written back."},{"id":"gitlab:42","provider":"gitlab","key":"!42","number":42,"title":"Preserve SSE cursor across reconnects","state":"open","url":"https://gitlab.com/acme/apparish/-/issues/42","labels":["reliability","sse"],"branchSuggestion":"fix/42-preserve-sse-cursor-across-reconnects","project":"acme/apparish","body":"Reconnect resumes from last event sequence rather than re-streaming from byte 0."},{"id":"linear:ENG-104","provider":"linear","key":"ENG-104","title":"Zero-downtime passkey rotation","state":"open","url":"https://linear.app/acme/issue/ENG-104","labels":["security","passkey"],"branchSuggestion":"feat/eng-104-zero-downtime-passkey-rotation","project":"ENG","body":"Allow enrolling a replacement passkey before removing the previous credential."},{"id":"jira:OPS-88","provider":"jira","key":"OPS-88","title":"Audit stale worktree prune metrics","state":"open","url":"https://acme.atlassian.net/browse/OPS-88","labels":["ops","worktree"],"branchSuggestion":"chore/ops-88-audit-stale-worktree-prune-metrics","project":"OPS","body":"Emit counter when linked worktrees are cleaned up on PR merge."}]`,
 );
+const SCRIPTS: W.RepoScript[] = JSON.parse(
+	`[{"id":"pkg:test","source":"package.json","name":"test","command":"bun test","runner":"bun"},{"id":"pkg:build","source":"package.json","name":"build","command":"bun run build","runner":"bun"},{"id":"pkg:check","source":"package.json","name":"check","command":"bun run check","runner":"bun"},{"id":"make:lint","source":"Makefile","name":"lint","command":"biome check .","runner":"make"}]`,
+);
 
 const makeProfile = (
 	id: string,
@@ -75,9 +78,6 @@ const mockProfiles = new Map<string, W.AgentProfile>(
 	]),
 );
 
-const SCRIPTS: W.RepoScript[] = JSON.parse(
-	`[{"id":"pkg:test","source":"package.json","name":"test","command":"bun test","runner":"bun"},{"id":"pkg:build","source":"package.json","name":"build","command":"bun run build","runner":"bun"},{"id":"pkg:check","source":"package.json","name":"check","command":"bun run check","runner":"bun"},{"id":"make:lint","source":"Makefile","name":"lint","command":"biome check .","runner":"make"}]`,
-);
 const scriptsFor = (a: MockAgent) =>
 	!a.project || a.project.includes("plain-folder") ? [] : SCRIPTS;
 const mockCheckpoints = new Map<string, W.TurnCheckpoint[]>();
@@ -106,25 +106,6 @@ const makeCp = (
 		...ex,
 	};
 };
-const makeCommit = (
-	a: MockAgent,
-	sha: string,
-	summary: string,
-	recordedAt: number,
-	eventId?: string,
-): W.CommitAttribution => ({
-	sha,
-	shortSha: sha.slice(0, 7),
-	repoRoot: "~/Projects/apparish",
-	agentId: a.id,
-	agentName: a.name,
-	harness: a.harness,
-	machine: a.machine,
-	branch: a.branch ?? undefined,
-	...(eventId ? { eventId } : {}),
-	summary,
-	recordedAt,
-});
 const commitEv = (a: MockAgent) =>
 	[...logFor(a).events]
 		.reverse()
@@ -164,71 +145,89 @@ export function seedObservatory() {
 			treeSha: "d81f3a90d2e41b67a09876543210fedcba987654",
 		}),
 	]);
+	const mkCommit = (
+		a: MockAgent,
+		sha: string,
+		summary: string,
+		age: number,
+		eventId?: string,
+	): W.CommitAttribution => ({
+		sha,
+		shortSha: sha.slice(0, 7),
+		repoRoot: "~/Projects/apparish",
+		agentId: a.id,
+		agentName: a.name,
+		harness: a.harness,
+		machine: a.machine,
+		branch: a.branch ?? undefined,
+		...(eventId ? { eventId } : {}),
+		summary,
+		recordedAt: now - age,
+	});
 	mockCommits.set(FIX.codex.id, [
-		makeCommit(
+		mkCommit(
 			FIX.codex,
 			sC2,
 			"Guard billing webhook retries with idempotency key",
-			now - 240_000,
+			240_000,
 			cEv,
 		),
-		makeCommit(
-			FIX.codex,
-			sC1,
-			"Add invoice replay regression test",
-			now - 540_000,
-		),
+		mkCommit(FIX.codex, sC1, "Add invoice replay regression test", 540_000),
 	]);
 	mockCommits.set(FIX.auth.id, [
-		makeCommit(
+		mkCommit(
 			FIX.auth,
 			sA1,
 			"Serialize concurrent token refresh behind Mutex",
-			now - 300_000,
+			300_000,
 			aEv,
 		),
 	]);
 }
 
 export function mountObservatoryRoutes(app: Hono) {
-	app.get("/profiles", (c) => c.json({ items: [...mockProfiles.values()] }));
-	app.post("/profiles", async (c) => {
-		const b = (await jsonBody(c.req.raw)) as Partial<W.AgentProfile>;
-		const name = typeof b.name === "string" ? b.name.trim() : "";
+	const saveProfile = (
+		existing: W.AgentProfile | undefined,
+		b: Partial<W.AgentProfile>,
+	) => {
+		const name =
+			typeof b.name === "string" ? b.name.trim() : (existing?.name ?? "");
 		if (!name) throw badRequest("name: required");
-		const id = b.id?.trim() || `prof_${Date.now().toString(36)}`;
-		const profile = makeProfile(id, name, {
-			harness: b.harness ?? null,
-			model: b.model ?? null,
-			effort: b.effort ?? null,
-			mode: b.mode ?? null,
-			worktree: Boolean(b.worktree),
-			copyEnv: b.copyEnv ?? true,
-			tags: Array.isArray(b.tags) ? b.tags.map(String) : [],
-			promptPrefix: b.promptPrefix ?? null,
-			setupCmd: b.setupCmd ?? null,
-		});
+		const id =
+			existing?.id ?? (b.id?.trim() || `prof_${Date.now().toString(36)}`);
+		const base = existing ?? makeProfile(id, name);
+		const profile: W.AgentProfile = {
+			...base,
+			...b,
+			id,
+			name,
+			worktree: b.worktree === undefined ? base.worktree : !!b.worktree,
+			copyEnv: b.copyEnv === undefined ? base.copyEnv : !!b.copyEnv,
+			tags: Array.isArray(b.tags) ? b.tags.map(String) : base.tags,
+			updatedAt: Date.now(),
+		};
 		mockProfiles.set(id, profile);
-		return c.json({ profile });
-	});
+		return { profile };
+	};
+
+	app.get("/profiles", (c) => c.json({ items: [...mockProfiles.values()] }));
+	app.post("/profiles", async (c) =>
+		c.json(
+			saveProfile(
+				undefined,
+				(await jsonBody(c.req.raw)) as Partial<W.AgentProfile>,
+			),
+		),
+	);
 	app.patch("/profiles/:id", async (c) => {
 		const existing = mockProfiles.get(param(c));
 		if (!existing) throw notFound(`No profile ${param(c)}`);
-		const b = (await jsonBody(c.req.raw)) as Partial<W.AgentProfile>;
-		const name = typeof b.name === "string" ? b.name.trim() : existing.name;
-		if (!name) throw badRequest("name: required");
-		const profile: W.AgentProfile = {
-			...existing,
-			...b,
-			id: existing.id,
-			name,
-			worktree: b.worktree === undefined ? existing.worktree : !!b.worktree,
-			copyEnv: b.copyEnv === undefined ? existing.copyEnv : !!b.copyEnv,
-			tags: b.tags === undefined ? existing.tags : b.tags.map(String),
-			updatedAt: Date.now(),
-		};
-		mockProfiles.set(existing.id, profile);
-		return c.json({ profile });
+		return c.json(
+			saveProfile(
+				existing,
+				(await jsonBody(c.req.raw)) as Partial<W.AgentProfile>,
+			),
+		);
 	});
 	app.delete("/profiles/:id", (c) => {
 		if (!mockProfiles.delete(param(c))) throw notFound("No such profile");

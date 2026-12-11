@@ -25,12 +25,12 @@ import {
 	untitledIconControls,
 } from "./ui-audit.ts";
 
-async function hitlMap(request: APIRequestContext) {
+const hitlMap = async (request: APIRequestContext) => {
 	const body = await apiGet<{
 		items: Array<{ id: string; agentId: string; kind: string }>;
 	}>(request, "/api/v1/hitl");
 	return Object.fromEntries(body.items.map((x) => [x.id, x]));
-}
+};
 
 test.describe("HITL cards & command guardrails", () => {
 	test.afterEach(async ({ request }) => {

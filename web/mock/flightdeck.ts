@@ -238,6 +238,17 @@ export function mountFlightDeckRoutes(app: Hono) {
 		must(mockSchedules.get(id), `No schedule ${id}.`);
 	const hitl404 = (id: string) =>
 		must(mockHitl.get(id), `No HITL request ${id}.`);
+	const answerHitl = (h: W.HitlRequestInfo, answer: W.HitlAnswer) => {
+		const updated: W.HitlRequestInfo = {
+			...h,
+			status: "answered",
+			answer,
+			answeredAt: Date.now(),
+		};
+		mockHitl.set(h.id, updated);
+		refreshAllStreams();
+		return updated;
+	};
 
 	app.get("/lanes", (c) =>
 		c.json({
@@ -324,27 +335,25 @@ export function mountFlightDeckRoutes(app: Hono) {
 			const t = s.tasks.find((x) => x.id === taskId);
 			if (!t) continue;
 			const a = String(params.action ?? "");
-			const now = Date.now();
-			if (a === "complete")
-				Object.assign(t, {
+			const patch: Record<string, Partial<W.LaneTaskInfo>> = {
+				complete: {
 					status: "done",
 					result: typeof params.result === "string" ? params.result : "Done",
-				});
-			else if (a === "fail")
-				Object.assign(t, {
+				},
+				fail: {
 					status: "failed",
 					error: typeof params.error === "string" ? params.error : "Failed",
-				});
-			else if (a === "requeue")
-				Object.assign(t, {
+				},
+				requeue: {
 					status: "pending",
 					ownerId: null,
 					ownerName: null,
 					error: null,
-				});
-			else if (a === "cancel") t.status = "cancelled";
-			t.updatedAt = now;
-			s.lane.updatedAt = now;
+				},
+				cancel: { status: "cancelled" },
+			};
+			if (patch[a]) Object.assign(t, patch[a]);
+			t.updatedAt = s.lane.updatedAt = Date.now();
 			return c.json({ task: t });
 		}
 		throw notFound(`No task ${taskId}.`);
@@ -480,23 +489,16 @@ export function mountFlightDeckRoutes(app: Hono) {
 			{},
 			{ allowEmpty: true, params: (p) => ({ id: h.id, ...p }) },
 		);
-		const answer: W.HitlAnswer = {
-			...(Array.isArray(params.choiceIds)
-				? { choiceIds: params.choiceIds.map(String) }
-				: {}),
-			...(typeof params.text === "string" && params.text.trim()
-				? { text: params.text.trim() }
-				: {}),
-		};
-		const updated: W.HitlRequestInfo = {
-			...h,
-			status: "answered",
-			answer,
-			answeredAt: Date.now(),
-		};
-		mockHitl.set(h.id, updated);
-		refreshAllStreams();
-		return c.json({ request: updated });
+		return c.json({
+			request: answerHitl(h, {
+				...(Array.isArray(params.choiceIds)
+					? { choiceIds: params.choiceIds.map(String) }
+					: {}),
+				...(typeof params.text === "string" && params.text.trim()
+					? { text: params.text.trim() }
+					: {}),
+			}),
+		});
 	});
 	app.post("/hitl/:id/secret", async (c) => {
 		const h = hitl404(param(c));
@@ -516,22 +518,18 @@ export function mountFlightDeckRoutes(app: Hono) {
 		);
 		const expiresAt = Date.now() + (h.payload.ttlSec ?? 300) * 1000;
 		const path = `~/.local/state/pulsar/secrets/sec_${h.id}.secret`;
-		const updated: W.HitlRequestInfo = {
-			...h,
-			status: "answered",
-			answeredAt: Date.now(),
-			answer: {
+		return c.json({
+			request: answerHitl(h, {
 				secretReleased: {
 					name: h.payload.name,
 					path,
 					envVar: h.payload.envVar ?? null,
 					expiresAt,
 				},
-			},
-		};
-		mockHitl.set(h.id, updated);
-		refreshAllStreams();
-		return c.json({ request: updated, path, expiresAt });
+			}),
+			path,
+			expiresAt,
+		});
 	});
 	app.get("/settings/guardrails", (c) =>
 		c.json({ rules: guardrailsState.rules }),
