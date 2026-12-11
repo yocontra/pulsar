@@ -35,7 +35,7 @@ export { CommandBody } from "./CommandBody.tsx";
 const JsonView = lazy(() => import("./JsonView.tsx"));
 const NotebookCells = lazy(() => import("./Notebook.tsx"));
 
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const str = (v: unknown) => (typeof v === "string" ? v : "");
 const rec = (v: unknown): Record<string, unknown> =>
 	v && typeof v === "object" && !Array.isArray(v)
 		? (v as Record<string, unknown>)
@@ -54,9 +54,22 @@ export interface BodyProps {
 	callCwd?: string;
 }
 
-function Loading() {
-	return <div className="ds-tool-note">Loading…</div>;
-}
+const Loading = () => <div className="ds-tool-note">Loading…</div>;
+const settled = (p: BodyProps) =>
+	!!p.detail?.denied || !!p.detail?.interrupted || p.isError;
+const FILE_ICON = (
+	<FileIcon
+		className="flex-none size-[13px] text-[var(--ds-text-3)]"
+		aria-hidden="true"
+	/>
+);
+const ProseBox = ({ text, scroll }: { text: string; scroll?: boolean }) => (
+	<div
+		className={`min-w-0 px-0.5 [overflow-wrap:anywhere]${scroll ? " max-h-[22rem] overflow-auto" : ""}`}
+	>
+		<MessageResponse>{text}</MessageResponse>
+	</div>
+);
 
 function asJson(text: string): unknown {
 	const t = text.trim();
@@ -68,53 +81,41 @@ function asJson(text: string): unknown {
 	}
 }
 
-export function errorText(text: string): string {
-	return text
+export const errorText = (text: string) =>
+	text
 		.replace(/<\/?tool_use_error>/g, "")
 		.replace(/^Error:\s*/i, "")
 		.trim();
-}
 
 export function StateNote({
 	detail,
 	isError,
 	output,
 }: Pick<BodyProps, "detail" | "isError" | "output">) {
-	if (detail?.denied)
+	if (detail?.denied || detail?.interrupted) {
+		const denied = !!detail.denied;
 		return (
 			<p
-				className="ds-tool-state-note is-denied flex items-center gap-2 m-0 px-2.5 py-2 rounded-[var(--ds-radius-sm)] bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)] text-[length:var(--ds-text-secondary)] [&>svg]:flex-none [&>svg]:size-[15px]"
+				className={`ds-tool-state-note ${denied ? "is-denied bg-[var(--ds-needs-soft)] text-[var(--ds-needs-text)]" : "is-stopped bg-[var(--ds-surface-2)] text-[var(--ds-text-2)]"} flex items-center gap-2 m-0 px-2.5 py-2 rounded-[var(--ds-radius-sm)] text-[length:var(--ds-text-secondary)] [&>svg]:flex-none [&>svg]:size-[15px]`}
 				role="note"
 			>
 				<CircleSlashIcon aria-hidden="true" />
-				Not run: permission was denied.
+				{denied
+					? "Not run: permission was denied."
+					: "Stopped before it finished."}
 			</p>
 		);
-	if (detail?.interrupted)
-		return (
-			<p
-				className="ds-tool-state-note is-stopped flex items-center gap-2 m-0 px-2.5 py-2 rounded-[var(--ds-radius-sm)] bg-[var(--ds-surface-2)] text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] [&>svg]:flex-none [&>svg]:size-[15px]"
-				role="note"
-			>
-				<CircleSlashIcon aria-hidden="true" />
-				Stopped before it finished.
-			</p>
-		);
-	if (isError && output.trim())
-		return (
-			<CodeBlock
-				className="tool-out"
-				code={errorText(output)}
-				tone="error"
-				title="Error"
-				maxLines={14}
-			/>
-		);
-	return null;
+	}
+	return isError && output.trim() ? (
+		<CodeBlock
+			className="tool-out"
+			code={errorText(output)}
+			tone="error"
+			title="Error"
+			maxLines={14}
+		/>
+	) : null;
 }
-
-const settled = (p: BodyProps) =>
-	!!p.detail?.denied || !!p.detail?.interrupted || p.isError;
 
 export function shellStatus(p: BodyProps): string | undefined {
 	const d = p.detail;
@@ -127,13 +128,11 @@ export function shellStatus(p: BodyProps): string | undefined {
 	if (d?.background) return "In background";
 	if (d?.exitCode !== undefined && d.exitCode !== 0)
 		return `Exit ${d.exitCode}`;
-	if (p.isError) return "Failed";
-	return undefined;
+	return p.isError ? "Failed" : undefined;
 }
 
-export function shellOutput(text: string): string {
-	return text.replace(/\n?Exit code:? -?\d+\s*$/i, "");
-}
+export const shellOutput = (text: string) =>
+	text.replace(/\n?Exit code:? -?\d+\s*$/i, "");
 
 export function ShellBody(p: BodyProps) {
 	const a = rec(p.input);
@@ -169,23 +168,17 @@ export function ShellBody(p: BodyProps) {
 	);
 }
 
-function scriptOutput(text: string): string {
-	return text.replace(/^Script completed\nWall time [^\n]*\nOutput:\n?/, "");
-}
-
 export function CodeBody(p: BodyProps) {
 	if (typeof p.input === "string" && commandRun(p.name, p.input))
 		return <CommandBody {...p} />;
 	const bare = typeof p.input === "string";
-	const a = rec(p.input);
-	const script = typeof p.input === "string" ? p.input : str(a.code);
-	const lang = scriptLanguage(p.input);
+	const script = bare ? (p.input as string) : str(rec(p.input).code);
 	return (
 		<>
 			{script && (
 				<CodeBlock
 					code={script}
-					lang={lang}
+					lang={scriptLanguage(p.input)}
 					title={bare ? "Script" : undefined}
 					maxLines={14}
 					format
@@ -196,7 +189,10 @@ export function CodeBody(p: BodyProps) {
 			) : p.output.trim() ? (
 				<CodeBlock
 					className="tool-out"
-					code={scriptOutput(p.output)}
+					code={p.output.replace(
+						/^Script completed\nWall time [^\n]*\nOutput:\n?/,
+						"",
+					)}
 					tone="terminal"
 					title="Output"
 					maxLines={14}
@@ -249,15 +245,11 @@ export function ReadBody(p: BodyProps) {
 	);
 }
 
-interface EditPair {
-	before: string;
-	after: string;
-}
-
-export function editPairs(input: unknown): EditPair[] {
+export function editPairs(
+	input: unknown,
+): Array<{ before: string; after: string }> {
 	const a = rec(input);
-	const list = Array.isArray(a.edits) ? a.edits : [a];
-	return list.map((e) => {
+	return (Array.isArray(a.edits) ? a.edits : [a]).map((e) => {
 		const o = rec(e);
 		return {
 			before:
@@ -302,19 +294,12 @@ function RecordedFile({
 }
 
 export function EditBody(p: BodyProps) {
-	const path = toolPath(p.input);
-	const lang = langForPath(path);
+	const lang = langForPath(toolPath(p.input));
 	const pairs = useMemo(
 		() => editPairs(p.input).filter((e) => e.before || e.after),
 		[p.input],
 	);
-	if (
-		p.done &&
-		!p.isError &&
-		!p.detail?.denied &&
-		!p.detail?.interrupted &&
-		p.detail?.edits?.length
-	)
+	if (p.done && !settled(p) && p.detail?.edits?.length)
 		return (
 			<>
 				{p.detail.edits.map((e, i) => (
@@ -352,12 +337,11 @@ export function EditBody(p: BodyProps) {
 
 function WriteBody(p: BodyProps) {
 	const path = toolPath(p.input);
-	const content = str(rec(p.input).content);
 	return (
 		<>
 			{settled(p) && <StateNote {...p} />}
 			<CodeBlock
-				code={content}
+				code={str(rec(p.input).content)}
 				lang={langForPath(path)}
 				title={path || "New file"}
 				lineNumbers
@@ -367,19 +351,15 @@ function WriteBody(p: BodyProps) {
 	);
 }
 
-function patchSides(f: PatchFile): { before: string; after: string } {
-	const before: string[] = [];
-	const after: string[] = [];
+function patchSides(f: PatchFile) {
+	const before: string[] = [],
+		after: string[] = [];
 	for (const line of f.lines) {
 		if (line.startsWith("@@")) continue;
-		const sign = line[0];
-		const text = line.slice(1);
-		if (sign === "-") before.push(text);
-		else if (sign === "+") after.push(text);
-		else {
-			before.push(text);
-			after.push(text);
-		}
+		const sign = line[0],
+			text = line.slice(1);
+		if (sign !== "+") before.push(text);
+		if (sign !== "-") after.push(text);
 	}
 	return { before: before.join("\n"), after: after.join("\n") };
 }
@@ -389,7 +369,6 @@ const OP: Record<PatchFile["op"], string> = {
 	update: "Changed",
 	delete: "Deleted",
 };
-
 const OP_TONE: Record<PatchFile["op"], string> = {
 	add: "ds-tone-ok",
 	update: "bg-[var(--ds-surface-2)] text-[var(--ds-text-2)]",
@@ -470,17 +449,13 @@ function NotebookBody(p: BodyProps) {
 	);
 }
 
-interface Match {
-	line?: number;
-	text: string;
-}
-
-export function grepGroups(
-	output: string,
-): Array<{ path: string; matches: Match[] }> | null {
+export function grepGroups(output: string): Array<{
+	path: string;
+	matches: Array<{ line?: number; text: string }>;
+}> | null {
 	const rows = output.split("\n").filter((l) => l.trim());
 	if (!rows.length) return null;
-	const groups = new Map<string, Match[]>();
+	const groups = new Map<string, Array<{ line?: number; text: string }>>();
 	for (const row of rows) {
 		const m = /^([^:\n]+?):(\d+)[:-](.*)$/.exec(row);
 		if (!m) return null;
@@ -504,10 +479,7 @@ export function SearchBody(p: BodyProps) {
 			{groups.slice(0, MAX_ROWS).map((g) => (
 				<section key={g.path} className="ds-match-file">
 					<div className="flex items-center gap-1.5 mx-0.5 text-[var(--ds-text)] text-[calc(var(--ds-text-code)-0.5px)] mono">
-						<FileIcon
-							className="flex-none size-[13px] text-[var(--ds-text-3)]"
-							aria-hidden="true"
-						/>
+						{FILE_ICON}
 						{g.path}
 						<span className="ds-match-count ml-auto text-[var(--ds-text-3)] font-sans text-[length:var(--ds-text-footnote)]">
 							{plural(g.matches.length, "match", "matches")}
@@ -545,10 +517,7 @@ export function ListBody(p: BodyProps) {
 			<ul className="mono px-0.5 flex flex-col gap-[3px] text-[calc(var(--ds-text-code)-0.5px)]">
 				{shown.map((r, i) => (
 					<li key={i} className="flex items-center gap-1.5 min-w-0 ds-ellipsis">
-						<FileIcon
-							className="flex-none size-[13px] text-[var(--ds-text-3)]"
-							aria-hidden="true"
-						/>
+						{FILE_ICON}
 						{r}
 					</li>
 				))}
@@ -560,7 +529,7 @@ export function ListBody(p: BodyProps) {
 	);
 }
 
-function domain(url: string): string {
+function domain(url: string) {
 	try {
 		return new URL(url).hostname.replace(/^www\./, "");
 	} catch {
@@ -568,17 +537,13 @@ function domain(url: string): string {
 	}
 }
 
-function searchProse(output: string): string {
-	return output
-		.replace(/^Web search results for query:[^\n]*\n*/i, "")
-		.replace(/Links:\s*\[[\s\S]*?\]\s*(?:\n|$)/, "")
-		.trim();
-}
-
 function WebSearchBody(p: BodyProps) {
 	if (settled(p)) return <StateNote {...p} />;
 	const links = p.detail?.links ?? [];
-	const prose = searchProse(p.output);
+	const prose = p.output
+		.replace(/^Web search results for query:[^\n]*\n*/i, "")
+		.replace(/Links:\s*\[[\s\S]*?\]\s*(?:\n|$)/, "")
+		.trim();
 	if (!links.length && !prose)
 		return p.done ? (
 			<p className="ds-tool-note">The search returned no list of results.</p>
@@ -610,11 +575,7 @@ function WebSearchBody(p: BodyProps) {
 					))}
 				</ol>
 			)}
-			{prose && (
-				<div className="min-w-0 px-0.5 [overflow-wrap:anywhere]">
-					<MessageResponse>{prose}</MessageResponse>
-				</div>
-			)}
+			{prose && <ProseBox text={prose} />}
 		</>
 	);
 }
@@ -627,9 +588,7 @@ function FetchBody(p: BodyProps) {
 			{settled(p) ? (
 				<StateNote {...p} />
 			) : p.output.trim() ? (
-				<div className="min-w-0 px-0.5 [overflow-wrap:anywhere] max-h-[22rem] overflow-auto">
-					<MessageResponse>{p.output}</MessageResponse>
-				</div>
+				<ProseBox text={p.output} scroll />
 			) : null}
 		</>
 	);
@@ -689,9 +648,9 @@ function answerFor(q: Question, i: number, p: BodyProps): string | undefined {
 		p.detail?.answers?.find((a) => a.question === q.question) ??
 		p.detail?.answers?.[i];
 	if (found) return found.answer;
-	const json = asJson(p.output.replace(/^User response:\s*/i, ""));
-	const o = rec(json);
-	const v = Object.values(o)[0];
+	const v = Object.values(
+		rec(asJson(p.output.replace(/^User response:\s*/i, ""))),
+	)[0];
 	return typeof v === "string" ? v : undefined;
 }
 
@@ -773,11 +732,7 @@ export function TaskBody(p: BodyProps) {
 	return (
 		<>
 			{note && <p className="ds-tool-note">{note}</p>}
-			{prompt && (
-				<div className="min-w-0 px-0.5 [overflow-wrap:anywhere] max-h-[22rem] overflow-auto">
-					<MessageResponse>{prompt}</MessageResponse>
-				</div>
-			)}
+			{prompt && <ProseBox text={prompt} scroll />}
 			{tasks.length > 0 && (
 				<ul className="ds-subtasks px-0.5 flex flex-col gap-1.5">
 					{tasks.map((t, i) => (
@@ -800,11 +755,10 @@ function ResultProse(p: BodyProps) {
 	const t = p.output.trim();
 	if (!t) return null;
 	const json = asJson(t);
-	if (json !== undefined) return <JsonBlock value={json} title="Result" />;
-	return (
-		<div className="min-w-0 px-0.5 [overflow-wrap:anywhere] max-h-[22rem] overflow-auto">
-			<MessageResponse>{t}</MessageResponse>
-		</div>
+	return json !== undefined ? (
+		<JsonBlock value={json} title="Result" />
+	) : (
+		<ProseBox text={t} scroll />
 	);
 }
 
@@ -818,8 +772,8 @@ export function MessageBody(p: BodyProps) {
 		str(a.body),
 		(parts ?? [])
 			.map((part) => {
-				const value = messageContent(str(rec(part).text));
-				return value.text || value.note;
+				const v = messageContent(str(rec(part).text));
+				return v.text || v.note;
 			})
 			.filter(Boolean)
 			.join("\n"),
@@ -880,27 +834,25 @@ export function SkillBody(p: BodyProps) {
 	);
 }
 
-function AdvisorBody(p: BodyProps) {
-	if (settled(p)) return <StateNote {...p} />;
-	return p.output.trim() ? (
+const AdvisorBody = (p: BodyProps) =>
+	settled(p) ? (
+		<StateNote {...p} />
+	) : p.output.trim() ? (
 		<ResultProse {...p} />
 	) : (
 		<p className="ds-tool-note">The advice went to the agent only.</p>
 	);
-}
 
-function JsonBlock({ value, title }: { value: unknown; title: string }) {
-	return (
-		<div className="ds-code tone-code ds-json-block">
-			<div className="ds-code-head">
-				<span className="ds-code-label">{title}</span>
-			</div>
-			<Suspense fallback={<Loading />}>
-				<JsonView value={value} />
-			</Suspense>
+const JsonBlock = ({ value, title }: { value: unknown; title: string }) => (
+	<div className="ds-code tone-code ds-json-block">
+		<div className="ds-code-head">
+			<span className="ds-code-label">{title}</span>
 		</div>
-	);
-}
+		<Suspense fallback={<Loading />}>
+			<JsonView value={value} />
+		</Suspense>
+	</div>
+);
 
 const isScalar = (v: unknown) =>
 	v === null || ["string", "number", "boolean"].includes(typeof v);
@@ -911,14 +863,15 @@ export function Args({ input }: { input: unknown }) {
 		return input.trim() ? (
 			<CodeBlock code={input} title="Input" maxLines={12} />
 		) : null;
-	const a = rec(input);
-	const entries = Object.entries(a);
+	const entries = Object.entries(rec(input));
 	if (!entries.length) return null;
-	const simple = entries.every(
-		([, v]) =>
-			isScalar(v) && String(v).length <= 160 && !String(v).includes("\n"),
-	);
-	if (!simple || Array.isArray(input))
+	if (
+		Array.isArray(input) ||
+		!entries.every(
+			([, v]) =>
+				isScalar(v) && String(v).length <= 160 && !String(v).includes("\n"),
+		)
+	)
 		return <JsonBlock value={input} title="Arguments" />;
 	return (
 		<dl className="ds-args flex flex-col gap-1 m-0 px-0.5">
@@ -960,14 +913,12 @@ export function Result(p: BodyProps & { truncated?: boolean }) {
 	);
 }
 
-function GenericBody(p: BodyProps & { truncated?: boolean }) {
-	return (
-		<>
-			<Args input={p.input} />
-			<Result {...p} />
-		</>
-	);
-}
+const GenericBody = (p: BodyProps & { truncated?: boolean }) => (
+	<>
+		<Args input={p.input} />
+		<Result {...p} />
+	</>
+);
 
 const BODY: Partial<Record<ToolKind, (p: BodyProps) => ReactNode>> = {
 	shell: CommandBody,

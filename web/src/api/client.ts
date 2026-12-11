@@ -110,7 +110,6 @@ export class ApiError extends Error {
 			e?.message ? sentence(e.message) : (e?.code ?? `${kind} (${status})`),
 		);
 	}
-
 	get code(): string | undefined {
 		return this.body?.error?.code;
 	}
@@ -120,9 +119,11 @@ export function errorText(
 	err: unknown,
 	fallback = "Something went wrong.",
 ): string {
-	if (err instanceof ApiError) return err.message;
-	if (err instanceof Error && err.message) return err.message;
-	return fallback;
+	return err instanceof ApiError
+		? err.message
+		: err instanceof Error && err.message
+			? err.message
+			: fallback;
 }
 
 function query(params: Record<string, string | number | null | undefined>) {
@@ -135,22 +136,6 @@ function query(params: Record<string, string | number | null | undefined>) {
 
 const TOKEN_KEY = "pulsar.session";
 let persist = false;
-let sessionToken: string | null = (() => {
-	if (!mayPersist()) {
-		removeStorage(TOKEN_KEY);
-		return null;
-	}
-	return readStorage(TOKEN_KEY);
-})();
-proven.value = Boolean(sessionToken);
-
-function mayPersist(): boolean {
-	try {
-		return mobilePlatform() && installedApp();
-	} catch {
-		return false;
-	}
-}
 
 export function installedApp(
 	w: {
@@ -171,9 +156,28 @@ export function mobilePlatform(
 ): boolean {
 	if (!nav) return false;
 	const ua = nav.userAgent;
-	if (/\b(iPhone|iPad|iPod|Android)\b/.test(ua)) return true;
-	return /\bMacintosh\b/.test(ua) && (nav.maxTouchPoints ?? 0) > 1;
+	return (
+		/\b(iPhone|iPad|iPod|Android)\b/.test(ua) ||
+		(/\bMacintosh\b/.test(ua) && (nav.maxTouchPoints ?? 0) > 1)
+	);
 }
+
+function mayPersist(): boolean {
+	try {
+		return mobilePlatform() && installedApp();
+	} catch {
+		return false;
+	}
+}
+
+let sessionToken: string | null = (() => {
+	if (!mayPersist()) {
+		removeStorage(TOKEN_KEY);
+		return null;
+	}
+	return readStorage(TOKEN_KEY);
+})();
+proven.value = Boolean(sessionToken);
 
 function holdToken(token: string | null) {
 	sessionToken = token;
@@ -182,7 +186,6 @@ function holdToken(token: string | null) {
 }
 
 const peerListeners = new Set<() => void>();
-
 export function onPeerSession(fn: () => void): () => void {
 	peerListeners.add(fn);
 	return () => peerListeners.delete(fn);
@@ -214,15 +217,12 @@ export function setSessionPersist(v: boolean) {
 }
 
 const helloToken = new WeakMap<Hello, string | null>();
-
 export function dropStaleSession(h: Hello) {
 	if (!h.session && sessionToken && helloToken.get(h) === sessionToken)
 		setSessionToken(null);
 }
 
-export function hasSessionToken() {
-	return Boolean(sessionToken);
-}
+export const hasSessionToken = () => Boolean(sessionToken);
 
 export function authHeaders(
 	extra?: Record<string, string>,
@@ -244,7 +244,6 @@ export function retryAfterMs(
 }
 
 const IDENTITY_RETRIES = 3;
-
 const sleep = (ms: number, signal?: AbortSignal) =>
 	new Promise<void>((resolve, reject) => {
 		const t = setTimeout(resolve, ms);
@@ -267,7 +266,6 @@ export function failureKind(
 }
 
 const PRELOAD_MS = 10_000;
-
 type Preloaded = {
 	res: Promise<Response | null>;
 	at: number;
@@ -341,7 +339,23 @@ export const put = <T>(path: string, body?: unknown) =>
 export const del = <T>(path: string) => request<T>(path, { method: "DELETE" });
 
 const enc = encodeURIComponent;
+const ap = (id: string, sub = "") => `/agents/${enc(id)}${sub}`;
+const rp = (slug: string, sub = "") => `/rooms/${enc(slug)}${sub}`;
+const isRemoteAgent = (id: string) => !!id.split("/sub:", 1)[0]?.includes("/");
+const ctrl = (op: ActingOp, agentId: string, sub: string, params: object) =>
+	api.actPost<ControlResult>(op, { agent: agentId }, ap(agentId, sub), params, {
+		reason: "control",
+	});
+
 let sharedAccess = false;
+const REMOTE_PASSKEY_MSG =
+	"That machine doesn't know this device yet. Open Pulsar on that machine and prove you're human there.";
+
+type RoomCreateMsgRes = {
+	room: RoomSummary;
+	roomMessage: RoomMessageInfo;
+	receipts: Receipt[];
+};
 
 export const api = {
 	hello: async () => {
@@ -370,10 +384,10 @@ export const api = {
 	) => request<Page<TreeNode>>(`/tree/${enc(nodeId)}/children${query(p)}`),
 	attention: () => request<AttentionList>("/attention"),
 	recent: () => request<{ items: AgentRow[] }>("/recent"),
-	agent: (id: string) => request<AgentRow>(`/agents/${enc(id)}`),
+	agent: (id: string) => request<AgentRow>(ap(id)),
 	subagents: (agentId: string, includeOlder = false) =>
 		request<SubagentList>(
-			`/agents/${enc(agentId)}/subagents${includeOlder ? "?includeOlder=1" : ""}`,
+			ap(agentId, `/subagents${includeOlder ? "?includeOlder=1" : ""}`),
 		),
 	subagent: (id: string) => request<SubagentRow>(`/subagents/${enc(id)}`),
 	agents: (
@@ -427,15 +441,16 @@ export const api = {
 				(err.code === "confirm" ||
 					err.code === "drift" ||
 					err.code === "stale_token")
-			) {
-				const r = normalizeSend(err.body as unknown as DryRun);
-				return { ...r, drift: true, reconfirm: err.code as ReconfirmCode };
-			}
+			)
+				return {
+					...normalizeSend(err.body as unknown as DryRun),
+					drift: true,
+					reconfirm: err.code as ReconfirmCode,
+				};
 			throw err;
 		}
 	},
-	queue: (agentId: string) =>
-		request<QueueList>(`/agents/${enc(agentId)}/queue`),
+	queue: (agentId: string) => request<QueueList>(ap(agentId, "/queue")),
 	queueAct: (
 		agentId: string,
 		messageId: string,
@@ -443,7 +458,7 @@ export const api = {
 		extra: { body?: string; assertion?: unknown } = {},
 	) =>
 		post<QueueActResult>(
-			`/agents/${enc(agentId)}/queue/${enc(messageId)}/${action}`,
+			ap(agentId, `/queue/${enc(messageId)}/${action}`),
 			extra,
 		),
 	receipts: (messageId: string, cursor?: string | null) =>
@@ -457,17 +472,14 @@ export const api = {
 		signal?: AbortSignal,
 	) =>
 		request<TranscriptPage>(
-			`/agents/${enc(agentId)}/transcript${query({ cursor, stream })}`,
+			ap(agentId, `/transcript${query({ cursor, stream })}`),
 			{ signal },
 		),
 	changes: (agentId: string, mode: ChangesMode, cursor?: string) =>
-		request<ChangesSummary>(
-			`/agents/${enc(agentId)}/changes${query({ mode, cursor })}`,
-		),
+		request<ChangesSummary>(ap(agentId, `/changes${query({ mode, cursor })}`)),
 	usage: (p: { period: UsagePeriod; tz: number }) =>
 		request<UsageReport>(`/usage${query({ period: p.period, tz: p.tz })}`),
-	agentUsage: (agentId: string) =>
-		request<AgentUsage>(`/agents/${enc(agentId)}/usage`),
+	agentUsage: (agentId: string) => request<AgentUsage>(ap(agentId, "/usage")),
 	diagnostics: () => request<DiagnosticsReport>("/diagnostics"),
 	machineDiagnostics: (machineId: string, refresh = false) =>
 		request<MachineDiagnostics>(
@@ -487,20 +499,16 @@ export const api = {
 		cursor?: string,
 	) =>
 		request<FileDiff>(
-			`/agents/${enc(agentId)}/changes/file${query({ mode, path, cursor })}`,
+			ap(agentId, `/changes/file${query({ mode, path, cursor })}`),
 		),
 	gitStatus: (agentId: string) =>
-		request<GitStatus>(`/agents/${enc(agentId)}/git/status`),
+		request<GitStatus>(ap(agentId, "/git/status")),
 	gitReview: (agentId: string) =>
-		request<GitPrReview>(`/agents/${enc(agentId)}/git/review`),
+		request<GitPrReview>(ap(agentId, "/git/review")),
 	gitReviewFile: (agentId: string, path: string) =>
-		request<GitReviewPatch>(
-			`/agents/${enc(agentId)}/git/review/file${query({ path })}`,
-		),
-	gitPr: (agentId: string) =>
-		request<GitPrDetails>(`/agents/${enc(agentId)}/git/pr`),
-	issue: (agentId: string) =>
-		request<IssueDetails>(`/agents/${enc(agentId)}/issue`),
+		request<GitReviewPatch>(ap(agentId, `/git/review/file${query({ path })}`)),
+	gitPr: (agentId: string) => request<GitPrDetails>(ap(agentId, "/git/pr")),
+	issue: (agentId: string) => request<IssueDetails>(ap(agentId, "/issue")),
 	gitAct: <T>(
 		agentId: string,
 		what:
@@ -517,7 +525,7 @@ export const api = {
 		api.actPost<T>(
 			`git.${what}`,
 			{ agent: agentId },
-			`/agents/${enc(agentId)}/git/${what}`,
+			ap(agentId, `/git/${what}`),
 			params,
 		),
 	attachments: (
@@ -525,55 +533,35 @@ export const api = {
 		manifest: AttachmentManifest,
 		assertion?: unknown,
 	) =>
-		post<AttachmentUpload>(`/agents/${enc(agentId)}/attachments`, {
+		post<AttachmentUpload>(ap(agentId, "/attachments"), {
 			manifest,
 			...(assertion !== undefined ? { assertion } : {}),
 		}),
 	modes: (agentId: string, signal?: AbortSignal) =>
-		request<AgentModes>(`/agents/${enc(agentId)}/modes`, { signal }),
+		request<AgentModes>(ap(agentId, "/modes"), { signal }),
 	implementCodexPlan: (agentId: string, planId: string) =>
-		api.actPost<ControlResult>(
-			"agents.plan",
-			{ agent: agentId },
-			`/agents/${enc(agentId)}/controls/plan`,
-			{ planId },
-			{ reason: "control" },
-		),
+		ctrl("agents.plan", agentId, "/controls/plan", { planId }),
 	commands: (agentId: string, signal?: AbortSignal) =>
-		request<CommandCatalog>(`/agents/${enc(agentId)}/commands`, { signal }),
+		request<CommandCatalog>(ap(agentId, "/commands"), { signal }),
 	setMode: (agentId: string, mode: string) =>
-		api.actPost<ControlResult>(
-			"agents.mode",
-			{ agent: agentId },
-			`/agents/${enc(agentId)}/mode`,
-			{ mode },
-			{ reason: "control" },
-		),
+		ctrl("agents.mode", agentId, "/mode", { mode }),
 	setYolo: (agentId: string, enabled: boolean) =>
 		!enabled && !agentId.includes("/")
-			? post<YoloResult>(`/agents/${enc(agentId)}/yolo`, { enabled: false })
+			? post<YoloResult>(ap(agentId, "/yolo"), { enabled: false })
 			: api.actPost<YoloResult>(
 					"agents.yolo",
 					{ agent: agentId },
-					`/agents/${enc(agentId)}/yolo`,
+					ap(agentId, "/yolo"),
 					{ enabled },
 					{ reason: "control" },
 				),
 	runCommand: (agentId: string, line: string) =>
-		api.actPost<ControlResult>(
-			"agents.command",
-			{ agent: agentId },
-			`/agents/${enc(agentId)}/command`,
-			{ line },
-			{ reason: "control" },
-		),
+		ctrl("agents.command", agentId, "/command", { line }),
 	files: (agentId: string, q: string, signal?: AbortSignal) =>
-		request<FileSearch>(`/agents/${enc(agentId)}/files${query({ q })}`, {
-			signal,
-		}),
+		request<FileSearch>(ap(agentId, `/files${query({ q })}`), { signal }),
 	fileTree: (agentId: string, path: string, signal?: AbortSignal) =>
 		request<FileTree>(
-			`/agents/${enc(agentId)}/files/tree${query({ path: path || null })}`,
+			ap(agentId, `/files/tree${query({ path: path || null })}`),
 			{ signal },
 		),
 	fileContent: (
@@ -583,12 +571,15 @@ export const api = {
 		reveal = false,
 	) =>
 		request<FileContent>(
-			`/agents/${enc(agentId)}/files/content${query({ path, reveal: reveal ? 1 : null })}`,
+			ap(
+				agentId,
+				`/files/content${query({ path, reveal: reveal ? 1 : null })}`,
+			),
 			{ signal },
 		),
 	fileImage: async (agentId: string, path: string, signal?: AbortSignal) => {
 		const res = await fetch(
-			`${API_BASE}/agents/${enc(agentId)}/files/content${query({ path, raw: 1 })}`,
+			`${API_BASE}${ap(agentId, `/files/content${query({ path, raw: 1 })}`)}`,
 			{
 				headers: authHeaders(),
 				credentials: "omit",
@@ -601,17 +592,17 @@ export const api = {
 		return res.blob();
 	},
 	stop: async (agentId: string) => {
-		if (!agentId.split("/sub:", 1)[0]?.includes("/"))
+		if (!isRemoteAgent(agentId))
 			return withSession(
-				() => post<StopResult>(`/agents/${enc(agentId)}/stop`, {}),
+				() => post<StopResult>(ap(agentId, "/stop"), {}),
 				"stop",
 			);
 		const assertion = await authenticatePasskey(
-			`/agents/${enc(agentId)}/stop/options`,
+			ap(agentId, "/stop/options"),
 			{},
 			"That agent's machine doesn't know this device yet. Open Pulsar on that machine and prove you're human there.",
 		);
-		return post<StopResult>(`/agents/${enc(agentId)}/stop`, { assertion });
+		return post<StopResult>(ap(agentId, "/stop"), { assertion });
 	},
 	acting: async <T>(
 		op: ActingOp,
@@ -621,15 +612,16 @@ export const api = {
 		reason: ProveReason = "act",
 	): Promise<T> => {
 		const remote = target.agent
-			? target.agent.split("/sub:", 1)[0]?.includes("/")
+			? isRemoteAgent(target.agent)
 			: !!target.machine;
 		if (!remote) return withSession(() => send(), reason);
-		const assertion = await authenticatePasskey(
-			"/acting/options",
-			{ op, ...target, params },
-			"That machine doesn't know this device yet. Open Pulsar on that machine and prove you're human there.",
+		return send(
+			await authenticatePasskey(
+				"/acting/options",
+				{ op, ...target, params },
+				REMOTE_PASSKEY_MSG,
+			),
 		);
-		return send(assertion);
 	},
 	actPost: <T>(
 		op: ActingOp,
@@ -704,19 +696,17 @@ export const api = {
 		post<PasskeyRegisterResponse>("/passkeys/register/verify", { response }),
 	subscribe: (streamId: string, sub: Subscription) =>
 		put<{ ok: boolean }>(`/subscriptions/${enc(streamId)}?ifOpen=1`, sub),
-	openTerminal: (agentId: string, params: TerminalOpenParams = {}) => {
-		const body = {
-			mode: (params.mode ?? "shell") as TerminalMode,
-			cols: params.cols ?? 80,
-			rows: params.rows ?? 24,
-		};
-		return api.actPost<{ terminal: TerminalSessionInfo }>(
+	openTerminal: (agentId: string, params: TerminalOpenParams = {}) =>
+		api.actPost<{ terminal: TerminalSessionInfo }>(
 			"terminal.open",
 			{ agent: agentId },
-			`/agents/${enc(agentId)}/terminals`,
-			body,
-		);
-	},
+			ap(agentId, "/terminals"),
+			{
+				mode: (params.mode ?? "shell") as TerminalMode,
+				cols: params.cols ?? 80,
+				rows: params.rows ?? 24,
+			},
+		),
 	terminals: () => request<{ items: TerminalSessionInfo[] }>("/terminals"),
 	terminalInput: (termId: string, data: string) =>
 		post<{ ok: boolean }>(`/terminals/${enc(termId)}/input`, { data }),
@@ -729,7 +719,7 @@ export const api = {
 			`/rooms${query({ archived: archived ? "1" : null })}`,
 		),
 	room: (slug: string, opts?: { sinceSeq?: number; limit?: number }) =>
-		request<RoomDetail>(`/rooms/${enc(slug)}${query(opts ?? {})}`),
+		request<RoomDetail>(`${rp(slug)}${query(opts ?? {})}`),
 	createRoom: (body: {
 		slug: string;
 		title?: string;
@@ -754,44 +744,31 @@ export const api = {
 			message: Message;
 			roomMessage: RoomMessageInfo;
 			receipts: Receipt[];
-		}>(`/rooms/${enc(slug)}/messages`, body),
+		}>(rp(slug, "/messages"), body),
 	addRoomMember: (slug: string, member: string, role?: RoomRole) =>
-		post<{ room: RoomSummary }>(`/rooms/${enc(slug)}/members`, {
-			member,
-			role,
-		}),
+		post<{ room: RoomSummary }>(rp(slug, "/members"), { member, role }),
 	removeRoomMember: (slug: string, memberId: string) =>
-		del<{ room: RoomSummary }>(`/rooms/${enc(slug)}/members/${enc(memberId)}`),
+		del<{ room: RoomSummary }>(rp(slug, `/members/${enc(memberId)}`)),
 	pinRoomMessage: (slug: string, msgId: string, pinned: boolean) =>
 		post<{ roomMessage: RoomMessageInfo }>(
-			`/rooms/${enc(slug)}/messages/${enc(msgId)}/pin`,
+			rp(slug, `/messages/${enc(msgId)}/pin`),
 			{ pinned },
 		),
 	archiveRoom: (slug: string, archived = true) =>
-		post<{ room: RoomSummary }>(`/rooms/${enc(slug)}/archive`, { archived }),
+		post<{ room: RoomSummary }>(rp(slug, "/archive"), { archived }),
 	startCommittee: (body: {
 		topic: string;
 		slug?: string;
 		title?: string;
 		agentIds?: string[];
-	}) =>
-		post<{
-			room: RoomSummary;
-			roomMessage: RoomMessageInfo;
-			receipts: Receipt[];
-		}>("/rooms/committee", body),
+	}) => post<RoomCreateMsgRes>("/rooms/committee", body),
 	startAdvisor: (body: {
 		question: string;
 		targetAgentId?: string;
 		advisorId?: string;
 		slug?: string;
 		title?: string;
-	}) =>
-		post<{
-			room: RoomSummary;
-			roomMessage: RoomMessageInfo;
-			receipts: Receipt[];
-		}>("/rooms/advisor", body),
+	}) => post<RoomCreateMsgRes>("/rooms/advisor", body),
 };
 
 export async function ensureSession(
@@ -810,9 +787,7 @@ export class ProveCancelled extends Error {
 		this.name = "ProveCancelled";
 	}
 }
-
 export class SendCancelled extends ProveCancelled {}
-
 export type { ActingOp };
 
 async function authenticatePasskey(
@@ -836,9 +811,8 @@ async function authenticatePasskey(
 	});
 }
 
-function attachmentPath(agentId: string, upload: string, index: number) {
-	return `/agents/${enc(agentId)}/attachments/${enc(upload)}/${index}`;
-}
+const attachmentPath = (agentId: string, upload: string, index: number) =>
+	ap(agentId, `/attachments/${enc(upload)}/${index}`);
 
 export function attachmentProgress(
 	agentId: string,
@@ -870,10 +844,9 @@ export function uploadAttachment(
 		xhr.setRequestHeader("Content-Type", "application/octet-stream");
 		if (offset !== undefined)
 			xhr.setRequestHeader("Upload-Offset", String(offset));
-		xhr.upload.onprogress = (e) => {
-			if (e.lengthComputable && onProgress)
-				onProgress(Math.min(1, (e.loaded + (offset ?? 0)) / file.size));
-		};
+		xhr.upload.onprogress = (e) =>
+			e.lengthComputable &&
+			onProgress?.(Math.min(1, (e.loaded + (offset ?? 0)) / file.size));
 		xhr.onload = () => {
 			let body: unknown = null;
 			try {
@@ -914,7 +887,6 @@ export async function withSession<T>(
 }
 
 let lastId: string | null = null;
-
 export const EVENTS_STALL_MS = 45_000;
 
 export function openEvents(
@@ -937,7 +909,6 @@ export function openEvents(
 			ctrl?.abort();
 		}, stallMs);
 	};
-
 	const connect = async () => {
 		ctrl = new AbortController();
 		stalled = false;

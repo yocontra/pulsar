@@ -41,7 +41,6 @@ import { CodeBlock } from "./CodeBlock.tsx";
 import { FileRefAgent } from "./file-ref.tsx";
 import { InlineCode } from "./highlight.tsx";
 import { buildItems, type Item, isGap } from "./items.ts";
-
 import { EventMedia, ImageThumb } from "./media.tsx";
 import { bindMessage, type MessageAction } from "./message-action.ts";
 import {
@@ -77,7 +76,6 @@ const TurnChanges = lazy(() =>
 );
 
 export type { MessageAction } from "./message-action.ts";
-
 export type Variant = "phone" | "desktop";
 
 export interface TranscriptProps {
@@ -114,10 +112,7 @@ type Ctx = {
 	lastSentId?: string;
 };
 const NONE: ReadonlySet<string> = new Set();
-const C = createContext<Ctx>({
-	variant: "desktop",
-	agent: null,
-});
+const C = createContext<Ctx>({ variant: "desktop", agent: null });
 
 interface StreamingSub {
 	subscribe: (fn: () => void) => () => void;
@@ -127,14 +122,25 @@ const StreamingCtx = createContext<StreamingSub>({
 	subscribe: () => () => {},
 	has: () => false,
 });
-function useIsStreaming(id: string): boolean {
+const useIsStreaming = (id: string) => {
 	const sub = useContext(StreamingCtx);
 	return useSyncExternalStore(
 		sub.subscribe,
 		() => sub.has(id),
 		() => sub.has(id),
 	);
-}
+};
+
+const sentKey = (ev: TranscriptEvent) =>
+	ev.pulsar?.messageId ?? (ev.id.startsWith(LOCAL_PREFIX) ? ev.id : undefined);
+const hasNotice = (
+	ev: TranscriptEvent,
+): ev is TranscriptEvent & { notice: NonNullable<TranscriptEvent["notice"]> } =>
+	!!ev.notice;
+const textOf = (ev: TranscriptEvent) =>
+	ev.images?.length || ev.documents?.length
+		? ev.text.replace(/\[(image|document)\]/g, "").trim()
+		: ev.text;
 
 export const Transcript = memo(function Transcript({
 	events,
@@ -152,9 +158,10 @@ export const Transcript = memo(function Transcript({
 	const lastSentId = useMemo(() => {
 		for (let i = messages.length - 1; i >= 0; i--) {
 			const m = messages[i]!;
-			if (m.kind === "user" && m.ev.pulsar?.sender === "operator")
-				return sentKey(m.ev);
-			if (m.kind === "peer" && m.ev.pulsar?.sender === "app")
+			if (
+				(m.kind === "user" && m.ev.pulsar?.sender === "operator") ||
+				(m.kind === "peer" && m.ev.pulsar?.sender === "app")
+			)
 				return sentKey(m.ev);
 		}
 		return undefined;
@@ -168,6 +175,7 @@ export const Transcript = memo(function Transcript({
 		[messages, agent?.cwd, busy],
 	);
 	const known = useMemo(() => knownMessages(events), [events]);
+
 	const streamingRef = useRef(streamingIds);
 	const streamingListeners = useRef(new Set<() => void>());
 	useLayoutEffect(() => {
@@ -185,6 +193,7 @@ export const Transcript = memo(function Transcript({
 		}),
 		[],
 	);
+
 	const ctx = useMemo(
 		() => ({
 			variant,
@@ -234,6 +243,7 @@ export const Transcript = memo(function Transcript({
 			senders,
 		],
 	);
+
 	return (
 		<StreamingCtx.Provider value={streamingSub}>
 			<C.Provider value={ctx}>
@@ -263,8 +273,7 @@ export const Transcript = memo(function Transcript({
 });
 
 function Time({ ts }: { ts: number }) {
-	if (!ts) return null;
-	return (
+	return ts ? (
 		<time
 			className="ds-time"
 			dateTime={new Date(ts).toISOString()}
@@ -272,11 +281,8 @@ function Time({ ts }: { ts: number }) {
 		>
 			{clock(ts)}
 		</time>
-	);
+	) : null;
 }
-
-const sentKey = (ev: TranscriptEvent): string | undefined =>
-	ev.pulsar?.messageId ?? (ev.id.startsWith(LOCAL_PREFIX) ? ev.id : undefined);
 
 const BubbleState = observer(function BubbleState({
 	ev,
@@ -311,19 +317,19 @@ const BubbleState = observer(function BubbleState({
 	const mid = ev.pulsar?.messageId;
 	if (!mid || !sentHere(mid)) return null;
 	return (
-		<Suspense fallback={last ? <SentPlaceholder /> : null}>
+		<Suspense
+			fallback={
+				last ? (
+					<p className="ds-delivery" aria-live="polite" data-state="sent">
+						Sent
+					</p>
+				) : null
+			}
+		>
 			<DeliveryNote key={mid} messageId={mid} latest={last} />
 		</Suspense>
 	);
 });
-
-function SentPlaceholder() {
-	return (
-		<p className="ds-delivery" aria-live="polite" data-state="sent">
-			Sent
-		</p>
-	);
-}
 
 function Actions({ msg }: { msg: MessageAction }) {
 	const { actions } = useContext(C);
@@ -357,35 +363,22 @@ function AuthorLine({ end, children }: { end?: boolean; children: ReactNode }) {
 function itemSame(a: Item, b: Item): boolean {
 	if (a === b) return true;
 	if (a.t !== b.t || a.key !== b.key) return false;
-	switch (a.t) {
-		case "msg":
-		case "thinking":
-		case "peer":
-		case "system":
-			return a.ev === (b as typeof a).ev;
-		case "tool":
-			return (
-				a.call === (b as typeof a).call && a.result === (b as typeof a).result
-			);
-		case "task": {
-			const bt = b as typeof a;
-			return (
-				a.call === bt.call &&
-				a.result === bt.result &&
-				a.steps === bt.steps &&
-				a.children.length === bt.children.length &&
-				a.children.every((c, i) => itemSame(c, bt.children[i]!))
-			);
-		}
-		case "side": {
-			const bs = b as typeof a;
-			return (
-				a.steps === bs.steps &&
-				a.children.length === bs.children.length &&
-				a.children.every((c, i) => itemSame(c, bs.children[i]!))
-			);
-		}
+	if (a.t === "tool")
+		return (
+			a.call === (b as typeof a).call && a.result === (b as typeof a).result
+		);
+	if (a.t === "task" || a.t === "side") {
+		const bx = b as typeof a;
+		return (
+			a.steps === bx.steps &&
+			(a.t === "side" ||
+				(a.call === (bx as Extract<Item, { t: "task" }>).call &&
+					a.result === (bx as Extract<Item, { t: "task" }>).result)) &&
+			a.children.length === bx.children.length &&
+			a.children.every((c, i) => itemSame(c, bx.children[i]!))
+		);
 	}
+	return a.ev === (b as typeof a).ev;
 }
 
 function msgSame(a: ChatMessage, b: ChatMessage): boolean {
@@ -400,13 +393,6 @@ function msgSame(a: ChatMessage, b: ChatMessage): boolean {
 		);
 	}
 	return a.ev === (b as typeof a).ev;
-}
-
-function useBindMessage(message: MessageAction | null) {
-	return useMemo(
-		() => (message ? bindMessage(message) : undefined),
-		[message?.id, message?.eventId, message?.kind, message?.text],
-	);
 }
 
 const MessageView = memo(
@@ -433,159 +419,138 @@ const MessageView = memo(
 							kind: "assistant",
 							text: messageText(m),
 						}
-					: {
-							id: m.id,
-							eventId: m.ev.id,
-							kind: m.kind,
-							text: textOf(m.ev),
-						};
-		const ref = useBindMessage(message);
-		switch (m.kind) {
-			case "user": {
-				const who = userAuthor(m.ev.from, m.ev.pulsar);
-				const name =
-					variant === "phone" && m.ev.pulsar?.sender === "operator"
-						? "You"
-						: who.name;
-				return (
-					<div
-						ref={ref}
-						className="ev msg r-user ds-turn ds-turn--user"
-						data-msg-id={m.id}
-						data-pulsar-id={who.messageId}
-					>
-						<AuthorLine end>
-							<span className="ds-author-name" title={who.name}>
-								{name}
+					: { id: m.id, eventId: m.ev.id, kind: m.kind, text: textOf(m.ev) };
+		const ref = useMemo(
+			() => (message ? bindMessage(message) : undefined),
+			[message?.id, message?.eventId, message?.kind, message?.text],
+		);
+
+		if (m.kind === "system") return <SystemRow ev={m.ev} />;
+		if (m.kind === "assistant") {
+			return (
+				<div
+					ref={ref}
+					className="assistant-msg ds-turn ds-turn--assistant"
+					data-msg-id={m.id}
+					data-ev-ids={m.parts.map((p) => p.key).join(" ")}
+				>
+					{prev?.kind !== "assistant" && (
+						<div className="ds-author">
+							<AgentAvatar harness={agent?.harness} size="xs" />
+							<span className="ds-author-name">
+								{agent?.name ?? harnessName(agent?.harness)}
 							</span>
-							{who.via && (
-								<span
-									className="ds-author-via"
-									title={
-										who.messageId
-											? `Pulsar message ${who.messageId}`
-											: undefined
-									}
-								>
-									{who.via}
-								</span>
-							)}
-							<Time ts={m.ev.ts} />
-						</AuthorLine>
-						<div
-							className={`ds-bubble${m.ev.subtype ? ` is-${m.ev.subtype}` : ""}`}
-						>
-							<UserBody ev={m.ev} />
-							<EventMedia ev={m.ev} />
+							<Time ts={m.ts} />
 						</div>
-						<BubbleState ev={m.ev} last={sentKey(m.ev) === lastSentId} />
-						<Actions msg={message!} />
+					)}
+					<div className="ds-parts">
+						<TurnParts parts={m.parts} finished={finished} />
 					</div>
-				);
-			}
-			case "peer": {
-				const app = m.ev.pulsar?.sender === "app";
-				const name = app ? APP_SENDER : peerFrom(m.ev.from);
-				const text = textOf(m.ev);
-				if (hasNotice(m.ev))
-					return (
-						<NoticeCard
-							ev={m.ev}
-							ref={ref}
-							actions={<Actions msg={message!} />}
-						/>
-					);
-				return (
-					<div
-						ref={ref}
-						className={`ev peer ds-turn ds-turn--peer${app ? " is-app" : ""}`}
-						data-msg-id={m.id}
-						data-pulsar-id={m.ev.pulsar?.messageId}
-					>
-						<AuthorLine>
-							{m.ev.senderAddress && !app ? (
-								<MessageParticipant
-									address={m.ev.senderAddress}
-									senderName={name}
-								/>
-							) : (
-								<>
-									{!app && (
-										<AgentAvatar harness={name.split("@")[0]} size="xs" />
-									)}
-									<span className="ds-author-name" title={name}>
-										{name}
-									</span>
-								</>
-							)}
+					{changes && (
+						<Suspense fallback={null}>
+							<TurnChanges
+								changes={changes}
+								layout={variant === "desktop" ? "split" : "unified"}
+								agentId={agent?.id}
+							/>
+						</Suspense>
+					)}
+					<Actions msg={message!} />
+				</div>
+			);
+		}
+		if (m.kind === "user") {
+			const who = userAuthor(m.ev.from, m.ev.pulsar);
+			return (
+				<div
+					ref={ref}
+					className="ev msg r-user ds-turn ds-turn--user"
+					data-msg-id={m.id}
+					data-pulsar-id={who.messageId}
+				>
+					<AuthorLine end>
+						<span className="ds-author-name" title={who.name}>
+							{variant === "phone" && m.ev.pulsar?.sender === "operator"
+								? "You"
+								: who.name}
+						</span>
+						{who.via && (
 							<span
 								className="ds-author-via"
 								title={
-									m.ev.pulsar?.messageId
-										? `Pulsar message ${m.ev.pulsar.messageId}`
-										: undefined
+									who.messageId ? `Pulsar message ${who.messageId}` : undefined
 								}
 							>
-								{app
-									? m.ev.pulsar?.machine
-										? `on ${m.ev.pulsar.machine}`
-										: "Pulsar app"
-									: "Another agent"}
+								{who.via}
 							</span>
-							<Time ts={m.ev.ts} />
-						</AuthorLine>
-						<div className="ds-peer-body">
-							<span className="sr-only">from {name}</span>
-							{text && <TextWithFiles text={text} event={m.ev} />}
-							<EventMedia ev={m.ev} />
-						</div>
-						{app && (
-							<BubbleState ev={m.ev} last={sentKey(m.ev) === lastSentId} />
 						)}
-						{m.ev.relatedChildKey && (
-							<ChildLink childKey={m.ev.relatedChildKey} />
-						)}
-						<Actions msg={message!} />
-					</div>
-				);
-			}
-			case "system":
-				return <SystemRow ev={m.ev} />;
-			case "assistant": {
-				const showAuthor = prev?.kind !== "assistant";
-				return (
+						<Time ts={m.ev.ts} />
+					</AuthorLine>
 					<div
-						ref={ref}
-						className="assistant-msg ds-turn ds-turn--assistant"
-						data-msg-id={m.id}
-						data-ev-ids={m.parts.map((p) => p.key).join(" ")}
+						className={`ds-bubble${m.ev.subtype ? ` is-${m.ev.subtype}` : ""}`}
 					>
-						{showAuthor && (
-							<div className="ds-author">
-								<AgentAvatar harness={agent?.harness} size="xs" />
-								<span className="ds-author-name">
-									{agent?.name ?? harnessName(agent?.harness)}
-								</span>
-								<Time ts={m.ts} />
-							</div>
-						)}
-						<div className="ds-parts">
-							<TurnParts parts={m.parts} finished={finished} />
-						</div>
-						{changes && (
-							<Suspense fallback={null}>
-								<TurnChanges
-									changes={changes}
-									layout={variant === "desktop" ? "split" : "unified"}
-									agentId={agent?.id}
-								/>
-							</Suspense>
-						)}
-						<Actions msg={message!} />
+						<UserBody ev={m.ev} />
+						<EventMedia ev={m.ev} />
 					</div>
-				);
-			}
+					<BubbleState ev={m.ev} last={sentKey(m.ev) === lastSentId} />
+					<Actions msg={message!} />
+				</div>
+			);
 		}
+		if (hasNotice(m.ev))
+			return (
+				<NoticeCard ev={m.ev} ref={ref} actions={<Actions msg={message!} />} />
+			);
+		const app = m.ev.pulsar?.sender === "app";
+		const name = app ? APP_SENDER : peerFrom(m.ev.from);
+		const text = textOf(m.ev);
+		return (
+			<div
+				ref={ref}
+				className={`ev peer ds-turn ds-turn--peer${app ? " is-app" : ""}`}
+				data-msg-id={m.id}
+				data-pulsar-id={m.ev.pulsar?.messageId}
+			>
+				<AuthorLine>
+					{m.ev.senderAddress && !app ? (
+						<MessageParticipant
+							address={m.ev.senderAddress}
+							senderName={name}
+						/>
+					) : (
+						<>
+							{!app && <AgentAvatar harness={name.split("@")[0]} size="xs" />}
+							<span className="ds-author-name" title={name}>
+								{name}
+							</span>
+						</>
+					)}
+					<span
+						className="ds-author-via"
+						title={
+							m.ev.pulsar?.messageId
+								? `Pulsar message ${m.ev.pulsar.messageId}`
+								: undefined
+						}
+					>
+						{app
+							? m.ev.pulsar?.machine
+								? `on ${m.ev.pulsar.machine}`
+								: "Pulsar app"
+							: "Another agent"}
+					</span>
+					<Time ts={m.ev.ts} />
+				</AuthorLine>
+				<div className="ds-peer-body">
+					<span className="sr-only">from {name}</span>
+					{text && <TextWithFiles text={text} event={m.ev} />}
+					<EventMedia ev={m.ev} />
+				</div>
+				{app && <BubbleState ev={m.ev} last={sentKey(m.ev) === lastSentId} />}
+				{m.ev.relatedChildKey && <ChildLink childKey={m.ev.relatedChildKey} />}
+				<Actions msg={message!} />
+			</div>
+		);
 	},
 	(a, b) =>
 		a.finished === b.finished &&
@@ -635,13 +600,16 @@ function TurnParts({ parts, finished }: { parts: Item[]; finished: boolean }) {
 	return rows;
 }
 
-function tsOf(p: Item | undefined): number | undefined {
-	if (!p) return undefined;
-	if (p.t === "tool") return (p.call ?? p.result)?.ts;
-	if (p.t === "task") return p.call.ts;
-	if (p.t === "side") return undefined;
-	return p.ev.ts;
-}
+const tsOf = (p: Item | undefined) =>
+	!p
+		? undefined
+		: p.t === "tool"
+			? (p.call ?? p.result)?.ts
+			: p.t === "task"
+				? p.call.ts
+				: p.t === "side"
+					? undefined
+					: p.ev.ts;
 
 function ChildLink({
 	callId,
@@ -761,31 +729,42 @@ const PartView = memo(
 				);
 			}
 			case "task":
+			case "side": {
+				const isTask = part.t === "task";
+				const tool = isTask ? part.call.tool : undefined;
 				return (
 					<SubagentCard
 						title={
-							describeCall(
-								part.call.tool?.name ?? "Task",
-								part.call.tool?.input,
-							).target?.text || "Subagent"
+							isTask
+								? describeCall(tool?.name ?? "Task", tool?.input).target
+										?.text || "Subagent"
+								: "Subagent"
 						}
 						mark={
-							<SubagentDot
-								name={taskName(part.call.tool?.input)}
-								callId={part.call.tool?.callId ?? null}
-							/>
+							isTask ? (
+								<SubagentDot
+									name={taskName(tool?.input)}
+									callId={tool?.callId ?? null}
+								/>
+							) : undefined
 						}
 						steps={part.steps}
-						callId={part.call.tool?.callId}
-						tool={part.call.tool?.name}
-						running={!part.result && !part.call.tool?.done}
-						result={part.result?.text}
-						failed={!!(part.result?.tool?.isError ?? part.call.tool?.isError)}
+						callId={tool?.callId}
+						tool={tool?.name}
+						running={isTask ? !part.result && !tool?.done : undefined}
+						result={isTask ? part.result?.text : undefined}
+						failed={
+							isTask
+								? !!(part.result?.tool?.isError ?? tool?.isError)
+								: undefined
+						}
 						link={
-							<ChildLink
-								callId={part.call.tool?.callId}
-								childKey={part.result?.tool?.detail?.spawnedChildKey}
-							/>
+							isTask ? (
+								<ChildLink
+									callId={tool?.callId}
+									childKey={part.result?.tool?.detail?.spawnedChildKey}
+								/>
+							) : undefined
 						}
 					>
 						{part.children.map((c, i) => (
@@ -793,14 +772,7 @@ const PartView = memo(
 						))}
 					</SubagentCard>
 				);
-			case "side":
-				return (
-					<SubagentCard title="Subagent" steps={part.steps}>
-						{part.children.map((c, i) => (
-							<PartView key={c.key} part={c} next={part.children[i + 1]} />
-						))}
-					</SubagentCard>
-				);
+			}
 		}
 	},
 	(a, b) => itemSame(a.part, b.part) && tsOf(a.next) === tsOf(b.next),
@@ -825,9 +797,17 @@ export function ReasoningRow({
 }) {
 	const [why, setWhy] = useState(false);
 	const noteId = useId();
-	let label = "Thought";
-	if (live) label = "Thinking";
-	else if (ms && ms >= 1000) label = `Thought for ${duration(ms)}`;
+	const label = live
+		? "Thinking"
+		: ms && ms >= 1000
+			? `Thought for ${duration(ms)}`
+			: "Thought";
+	const title = (
+		<>
+			<BrainIcon aria-hidden="true" className="ds-reason-icon" />
+			<span className={live ? "ds-shimmer" : undefined}>{label}</span>
+		</>
+	);
 	if (
 		hidden ||
 		(!text.trim() && !media?.images?.length && !media?.documents?.length)
@@ -839,8 +819,7 @@ export function ReasoningRow({
 		return (
 			<div className="ev thinking ds-reason is-hidden">
 				<div className="ds-reason-head">
-					<BrainIcon aria-hidden="true" className="ds-reason-icon" />
-					<span className={live ? "ds-shimmer" : undefined}>{label}</span>
+					{title}
 					{!live && (
 						<button
 							type="button"
@@ -869,8 +848,7 @@ export function ReasoningRow({
 			defaultOpen={defaultOpen}
 		>
 			<Collapsible.Trigger className="ds-reason-head">
-				<BrainIcon aria-hidden="true" className="ds-reason-icon" />
-				<span className={live ? "ds-shimmer" : undefined}>{label}</span>
+				{title}
 				<ChevronRightIcon aria-hidden="true" className="ds-reason-chev" />
 			</Collapsible.Trigger>
 			<Collapsible.Content className="ds-reason-body">
@@ -978,17 +956,6 @@ export function WorkingRow({ label = "Working" }: { label?: string }) {
 	);
 }
 
-const hasNotice = (
-	ev: TranscriptEvent,
-): ev is TranscriptEvent & { notice: NonNullable<TranscriptEvent["notice"]> } =>
-	!!ev.notice;
-
-function textOf(ev: TranscriptEvent): string {
-	return ev.images?.length || ev.documents?.length
-		? ev.text.replace(/\[(image|document)\]/g, "").trim()
-		: ev.text;
-}
-
 export function TranscriptImage({
 	image,
 }: {
@@ -1049,23 +1016,56 @@ function UserBody({ ev }: { ev: TranscriptEvent }) {
 	return <TextWithFiles text={text} event={ev} />;
 }
 
+function JobDetails({
+	dataAttr,
+	id,
+	label,
+	body,
+}: {
+	dataAttr: "msg" | "ev";
+	id: string;
+	label: ReactNode;
+	body: string;
+}) {
+	const attr =
+		dataAttr === "msg" ? { "data-msg-id": id } : { "data-ev-id": id };
+	return (
+		<details className="ev ds-job-result" {...attr}>
+			<summary>
+				{label}
+				<ChevronRightIcon className="ds-job-chevron" aria-hidden="true" />
+			</summary>
+			<pre>{body}</pre>
+		</details>
+	);
+}
+
+function DividerRow({
+	id,
+	cls,
+	children,
+}: {
+	id: string;
+	cls: string;
+	children: ReactNode;
+}) {
+	return (
+		<div data-ev-id={id} className={`ev ${cls}`} role="separator">
+			<span>{children}</span>
+		</div>
+	);
+}
+
 export function SystemRow({ ev }: { ev: TranscriptEvent }) {
 	if (ev.notice?.type === "background_job") {
-		const title = visibleSystemTitle(ev);
 		const label = (
 			<>
 				<BellIcon className="ds-notice-icon" aria-hidden="true" />
-				{title}
+				{visibleSystemTitle(ev)}
 			</>
 		);
 		return ev.text ? (
-			<details className="ev ds-job-result" data-msg-id={ev.id}>
-				<summary>
-					{label}
-					<ChevronRightIcon className="ds-job-chevron" aria-hidden="true" />
-				</summary>
-				<pre>{ev.text}</pre>
-			</details>
+			<JobDetails dataAttr="msg" id={ev.id} label={label} body={ev.text} />
 		) : (
 			<div className="ev ds-job-result" role="status" data-msg-id={ev.id}>
 				{label}
@@ -1073,53 +1073,43 @@ export function SystemRow({ ev }: { ev: TranscriptEvent }) {
 		);
 	}
 	if (hasNotice(ev)) return <NoticeCard ev={ev} />;
-	if (ev.compactionSummary || ev.compactionError)
+	if (ev.compactionSummary || ev.compactionError) {
 		return (
-			<details className="ev ds-job-result" data-ev-id={ev.id}>
-				<summary>
-					<FoldVerticalIcon aria-hidden="true" />
-					{visibleSystemTitle(ev) ?? ev.text}
-					<ChevronRightIcon className="ds-job-chevron" aria-hidden="true" />
-				</summary>
-				<pre>
-					{[ev.compactionSummary, ev.compactionError]
-						.filter(Boolean)
-						.join("\n\n")}
-				</pre>
-			</details>
+			<JobDetails
+				dataAttr="ev"
+				id={ev.id}
+				label={
+					<>
+						<FoldVerticalIcon aria-hidden="true" />
+						{visibleSystemTitle(ev) ?? ev.text}
+					</>
+				}
+				body={[ev.compactionSummary, ev.compactionError]
+					.filter(Boolean)
+					.join("\n\n")}
+			/>
 		);
+	}
 	if (isGap(ev))
 		return (
-			<div data-ev-id={ev.id} className="ev gap ds-divider" role="separator">
-				<span>Some events were skipped</span>
-			</div>
+			<DividerRow id={ev.id} cls="gap ds-divider">
+				Some events were skipped
+			</DividerRow>
 		);
 	switch (ev.subtype) {
 		case "interrupted":
 			return (
-				<div
-					data-ev-id={ev.id}
-					className="ev system ds-divider is-interrupted"
-					role="separator"
-				>
-					<span>
-						<CircleStopIcon aria-hidden="true" />
-						{visibleSystemTitle(ev)}
-					</span>
-				</div>
+				<DividerRow id={ev.id} cls="system ds-divider is-interrupted">
+					<CircleStopIcon aria-hidden="true" />
+					{visibleSystemTitle(ev)}
+				</DividerRow>
 			);
 		case "compacted":
 			return (
-				<div
-					data-ev-id={ev.id}
-					className="ev system ds-divider is-compacted"
-					role="separator"
-				>
-					<span>
-						<FoldVerticalIcon aria-hidden="true" />
-						{visibleSystemTitle(ev)}
-					</span>
-				</div>
+				<DividerRow id={ev.id} cls="system ds-divider is-compacted">
+					<FoldVerticalIcon aria-hidden="true" />
+					{visibleSystemTitle(ev)}
+				</DividerRow>
 			);
 		case "task":
 			return (

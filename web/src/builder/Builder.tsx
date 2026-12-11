@@ -67,19 +67,6 @@ const FACETS = [
 	"status",
 	"role",
 ] as const;
-const PAGE = 50;
-const CARDS = 8;
-const FACES = 12;
-
-function useDebounced<T>(value: T, ms: number) {
-	const [v, setV] = useState(value);
-	useEffect(() => {
-		const t = setTimeout(() => setV(value), ms);
-		return () => clearTimeout(t);
-	}, [value, ms]);
-	return v;
-}
-
 const FACET_NAMES: Record<(typeof FACETS)[number], string> = {
 	machine: "Machine",
 	project: "Project",
@@ -102,28 +89,21 @@ const facetLabel = (facet: string, value: string) =>
 			: facet === "harness"
 				? harnessName(value)
 				: value;
+const distinctOf = (f: Facet) => f.values.length + f.more;
 
-const HEAD_CLS =
-	"bc-head relative flex flex-col gap-2 pt-[22px] pr-16 pb-4 pl-7";
-const AUDIENCE_CLS =
-	"bc-audience flex-1 min-h-0 flex flex-col gap-3 px-7 pt-1 pb-4 overflow-y-auto";
-const MAP_CLS =
-	"bc-map grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2.5 m-0 p-0 list-none";
-const COMPOSE_CLS =
-	"bc-compose flex flex-col gap-2.5 px-7 pt-3.5 pb-[18px] border-t border-border bg-card";
-const SEL_CLS =
-	"bc-sel flex flex-wrap items-center gap-x-2.5 gap-y-1.5 m-0 text-muted-foreground text-(length:--ds-text-footnote) [&_code]:font-mono [&_code]:text-(length:--ds-text-footnote) [&_code]:text-(--ds-text-2) [&_code]:[overflow-wrap:anywhere]";
+const PAGE = 50;
+const CARDS = 8;
+const FACES = 12;
 
-function groupBy<T>(items: T[], key: (item: T) => string) {
-	const map = new Map<string, T[]>();
-	for (const item of items) {
-		const k = key(item);
-		const list = map.get(k);
-		if (list) list.push(item);
-		else map.set(k, [item]);
-	}
-	return map;
-}
+const CLS = {
+	head: "bc-head relative flex flex-col gap-2 pt-[22px] pr-16 pb-4 pl-7",
+	audience:
+		"bc-audience flex-1 min-h-0 flex flex-col gap-3 px-7 pt-1 pb-4 overflow-y-auto",
+	map: "bc-map grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2.5 m-0 p-0 list-none",
+	compose:
+		"bc-compose flex flex-col gap-2.5 px-7 pt-3.5 pb-[18px] border-t border-border bg-card",
+	sel: "bc-sel flex flex-wrap items-center gap-x-2.5 gap-y-1.5 m-0 text-muted-foreground text-(length:--ds-text-footnote) [&_code]:font-mono [&_code]:text-(length:--ds-text-footnote) [&_code]:text-(--ds-text-2) [&_code]:[overflow-wrap:anywhere]",
+};
 
 const WAKE = {
 	wakes: { word: "Wake now", cls: "g-wake" },
@@ -144,6 +124,16 @@ const STATE_CLS: Record<string, string> = {
 	refused: "g-refused",
 	failed: "g-failed",
 };
+const RESULT_ORDER = [
+	"replied",
+	"read",
+	"delivered",
+	"sent",
+	"queued",
+	"held",
+	"refused",
+	"failed",
+] as const;
 
 type BroadcastResult = { id: string; total: number; req: SendRequest };
 type SendState =
@@ -160,25 +150,55 @@ interface BroadcastDraft {
 	sent: BroadcastResult | null;
 }
 
+function useDebounced<T>(value: T, ms: number) {
+	const [v, setV] = useState(value);
+	useEffect(() => {
+		const t = setTimeout(() => setV(value), ms);
+		return () => clearTimeout(t);
+	}, [value, ms]);
+	return v;
+}
+
+function useAbortEffect(
+	fn: (signal: AbortSignal) => void,
+	deps: readonly unknown[],
+) {
+	useEffect(() => {
+		const ctrl = new AbortController();
+		fn(ctrl.signal);
+		return () => ctrl.abort();
+	}, deps);
+}
+
+function groupBy<T>(items: T[], key: (item: T) => string) {
+	const map = new Map<string, T[]>();
+	for (const item of items) {
+		const k = key(item);
+		const list = map.get(k);
+		if (list) list.push(item);
+		else map.set(k, [item]);
+	}
+	return map;
+}
+
 function restoreBroadcast(key: string): BroadcastDraft | null {
 	const v = readJsonStorage<BroadcastDraft | null>(
 		key,
 		null,
 		globalThis.sessionStorage,
 	);
+	const sentOk =
+		!v?.sent ||
+		(typeof v.sent.id === "string" &&
+			Number.isSafeInteger(v.sent.total) &&
+			typeof v.sent.req?.body === "string");
 	if (
 		!v ||
 		typeof v.selector !== "string" ||
 		typeof v.body !== "string" ||
 		!["fyi", "normal", "urgent"].includes(v.priority) ||
-		typeof v.expectReply !== "boolean"
-	)
-		return null;
-	if (
-		v.sent &&
-		(typeof v.sent.id !== "string" ||
-			!Number.isSafeInteger(v.sent.total) ||
-			typeof v.sent.req?.body !== "string")
+		typeof v.expectReply !== "boolean" ||
+		!sentOk
 	)
 		return null;
 	return v;
@@ -215,6 +235,7 @@ function BuilderImpl({
 	useInFlight(phase === "sending" && !proveAsk.value);
 	const [sent, setSent] = useState<BroadcastResult | null>(saved?.sent ?? null);
 	const selector = serialize(query);
+
 	useEffect(
 		() =>
 			subscribeDeepLink(
@@ -242,6 +263,7 @@ function BuilderImpl({
 			globalThis.sessionStorage,
 		);
 	}, [key, selector, advanced, body, priority, expectReply, sent]);
+
 	const debounced = useDebounced(selector, 150);
 	const selectorError = parse(advanced ?? selector).error;
 
@@ -267,11 +289,10 @@ function BuilderImpl({
 				setItems(p.items);
 			});
 
-	useEffect(() => {
-		const ctrl = new AbortController();
-		loadPreview(ctrl.signal).catch(() => {});
-		return () => ctrl.abort();
-	}, [debounced]);
+	useAbortEffect(
+		(signal) => void loadPreview(signal).catch(() => {}),
+		[debounced],
+	);
 
 	const live = queryCount.value;
 	useEffect(() => {
@@ -285,24 +306,25 @@ function BuilderImpl({
 	}, [live]);
 
 	const fs = useDebounced(facetSearch, 150);
-	useEffect(() => {
-		const ctrl = new AbortController();
-		for (const f of FACETS) {
-			api
-				.facets(
-					{
-						selector: serialize(query, f),
-						facet: f,
-						q: fs[f],
-						top: fs[f] ? 30 : f === "machine" ? 24 : 8,
-					},
-					ctrl.signal,
-				)
-				.then((r) => setFacets((prev) => ({ ...prev, [f]: r })))
-				.catch(() => {});
-		}
-		return () => ctrl.abort();
-	}, [debounced, fs]);
+	useAbortEffect(
+		(signal) => {
+			for (const f of FACETS) {
+				api
+					.facets(
+						{
+							selector: serialize(query, f),
+							facet: f,
+							q: fs[f],
+							top: fs[f] ? 30 : f === "machine" ? 24 : 8,
+						},
+						signal,
+					)
+					.then((r) => setFacets((prev) => ({ ...prev, [f]: r })))
+					.catch(() => {});
+			}
+		},
+		[debounced, fs],
+	);
 
 	const everyone = isAll(query);
 	const total = preview?.total;
@@ -368,10 +390,8 @@ function BuilderImpl({
 			everyone,
 			isCurrent: () => checkedRevision === revision.current,
 			onEmpty: () => setSendState({ phase: "idle", error: "No agents match." }),
-			onDirect: (preview) =>
-				send({ ...request, resolveToken: preview.resolveToken }),
-			onConfirm: (preview) =>
-				setSendState({ phase: "confirm", request, preview }),
+			onDirect: (p) => send({ ...request, resolveToken: p.resolveToken }),
+			onConfirm: (p) => setSendState({ phase: "confirm", request, preview: p }),
 			onError: (error) => setSendState({ phase: "idle", error }),
 		});
 	};
@@ -399,9 +419,6 @@ function BuilderImpl({
 					: { ...query, raw: query.raw.filter((_, j) => j !== t.index) },
 		);
 
-	const resend = (ids: string[]) =>
-		sent && resendFollowUp(sent.req, ids, setSent);
-
 	const wake = useMemo(() => {
 		const totals = preview?.totals;
 		if (!totals) return null;
@@ -417,7 +434,6 @@ function BuilderImpl({
 		() => new Map(items.map((a) => [a.id, a] as const)),
 		[items],
 	);
-
 	const bcCls = `bc relative ds-stack min-h-0 flex-1 font-sans text-[var(--ds-text)]${mobile ? " bc--phone" : ""}`;
 
 	if (sent) {
@@ -431,13 +447,13 @@ function BuilderImpl({
 				<div
 					className={`${bcCls} bc-results overflow-y-auto [&_.bc-audience]:flex-none [&_.bc-audience]:overflow-visible`}
 				>
-					<header className={HEAD_CLS}>
+					<header className={CLS.head}>
 						<p className="ds-label-cap m-0">Broadcast results</p>
 						<h2 className="bc-sentence">
 							Sent to {plural(sent.total, "agent")}
 						</h2>
 						{sent.req.to && sent.req.to !== "*" && (
-							<p className={SEL_CLS}>
+							<p className={CLS.sel}>
 								<code>{sent.req.to}</code>
 							</p>
 						)}
@@ -472,7 +488,7 @@ function BuilderImpl({
 							total={sent.total}
 							expectReply={sent.req.expectReply ?? false}
 							full
-							onResend={(ids) => void resend(ids)}
+							onResend={(ids) => void resendFollowUp(sent.req, ids, setSent)}
 						/>
 					</section>
 					<footer className="bc-foot flex items-center px-7 pt-3 pb-[18px] border-t border-border">
@@ -494,15 +510,6 @@ function BuilderImpl({
 	}
 
 	const dry = sendState.phase === "confirm" ? sendState.preview : null;
-	const drift = !!(dry?.drift || dry?.reconfirm);
-	const confirm = () => {
-		if (sendState.phase === "confirm")
-			void send({
-				...sendState.request,
-				clientId: undefined,
-				resolveToken: sendState.preview.resolveToken,
-			});
-	};
 	const { subject, tokens } = describe(query, facetLabel);
 
 	return (
@@ -533,7 +540,7 @@ function BuilderImpl({
 			}
 		>
 			<div className={bcCls}>
-				<header className={HEAD_CLS}>
+				<header className={CLS.head}>
 					{!mobile && <p className="ds-label-cap m-0">Broadcast</p>}
 					<h2 className="bc-sentence" id="bc-sentence">
 						<span className="text-foreground">Send to</span>{" "}
@@ -574,7 +581,7 @@ function BuilderImpl({
 							{everyone ? "Narrow it down" : "Add"}
 						</button>
 					</h2>
-					<div className={SEL_CLS}>
+					<div className={CLS.sel}>
 						<code title="The exact selector">{selector}</code>
 						<button
 							type="button"
@@ -595,7 +602,7 @@ function BuilderImpl({
 									autoFocus
 									onFocus={() => setAdvanced(advanced ?? selector)}
 									onChange={(e) => {
-										const v = (e.target as HTMLInputElement).value;
+										const v = e.currentTarget.value;
 										setAdvanced(v);
 										const p = parse(v);
 										if (!p.error) setQuery(p.query);
@@ -635,7 +642,7 @@ function BuilderImpl({
 						/>
 					)}
 				</header>
-				<section className={AUDIENCE_CLS} aria-label="Audience">
+				<section className={CLS.audience} aria-label="Audience">
 					<div className="bc-aud-head flex flex-wrap items-baseline gap-x-[18px] gap-y-1.5">
 						<strong
 							className="text-(length:--ds-text-headline) font-semibold ds-num"
@@ -660,7 +667,7 @@ function BuilderImpl({
 						mobile={mobile}
 					/>
 				</section>
-				<footer className={COMPOSE_CLS}>
+				<footer className={CLS.compose}>
 					{deepLinkNotice && (
 						<DeepLinkBanner
 							onClear={() => {
@@ -682,7 +689,7 @@ function BuilderImpl({
 									? "Message…"
 									: `Message ${plural(total, "agent")}…`
 						}
-						onChange={(e) => setBody((e.target as HTMLTextAreaElement).value)}
+						onChange={(e) => setBody(e.currentTarget.value)}
 						onKeyDown={(e) => {
 							if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
 								e.preventDefault();
@@ -702,9 +709,7 @@ function BuilderImpl({
 								type="checkbox"
 								className={mobile ? undefined : "d-check"}
 								checked={expectReply}
-								onChange={(e) =>
-									setExpectReply((e.target as HTMLInputElement).checked)
-								}
+								onChange={(e) => setExpectReply(e.currentTarget.checked)}
 							/>
 							Expect replies
 						</label>
@@ -742,10 +747,17 @@ function BuilderImpl({
 					{phase === "confirm" && (
 						<SendConfirm
 							dry={dry}
-							drift={drift}
+							drift={!!(dry?.drift || dry?.reconfirm)}
 							everyone={everyone}
 							onCancel={() => setSendState(IDLE)}
-							onConfirm={confirm}
+							onConfirm={() =>
+								sendState.phase === "confirm" &&
+								void send({
+									...sendState.request,
+									clientId: undefined,
+									resolveToken: sendState.preview.resolveToken,
+								})
+							}
 							inlineClassName="confirm-inline flex flex-wrap items-center gap-x-2.5 gap-y-2 px-3 py-2.5 rounded-[var(--ds-radius-md)] bg-(--ds-needs-soft) text-foreground [&_.spacer]:flex-1"
 							cancelClassName={mobile ? "m-btn gray small" : "d-btn sm"}
 							confirmClassName={mobile ? "m-btn small" : "d-btn sm primary"}
@@ -829,36 +841,40 @@ interface MachineCardFace {
 	state?: string;
 }
 
+function CardHead({ label, count }: { label: string; count?: number }) {
+	return (
+		<span className="flex items-baseline justify-between gap-2">
+			<span className="font-semibold text-[length:var(--ds-text-body)] ds-ellipsis">
+				{label}
+			</span>
+			{count !== undefined && (
+				<span className="text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] ds-num">
+					{num(count)}
+				</span>
+			)}
+		</span>
+	);
+}
+
 function MachineCards({
 	cards,
 	moreMachines,
 	moreAgents,
 	moreNote,
 }: {
-	cards: {
-		machine: string;
-		count: number;
-		faces: MachineCardFace[];
-	}[];
+	cards: { machine: string; count: number; faces: MachineCardFace[] }[];
 	moreMachines: number;
 	moreAgents?: number;
 	moreNote?: string;
 }) {
 	return (
-		<ul className={MAP_CLS}>
+		<ul className={CLS.map}>
 			{cards.map((c) => {
 				const faces = c.faces.slice(0, FACES);
 				const more = c.count - faces.length;
 				return (
 					<li key={c.machine} className="bc-card">
-						<span className="flex items-baseline justify-between gap-2">
-							<span className="font-semibold text-[length:var(--ds-text-body)] ds-ellipsis">
-								{c.machine}
-							</span>
-							<span className="text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] ds-num">
-								{num(c.count)}
-							</span>
-						</span>
+						<CardHead label={c.machine} count={c.count} />
 						<span className="flex flex-wrap items-center gap-1.5">
 							{faces.map((f) => (
 								<span
@@ -885,16 +901,10 @@ function MachineCards({
 			})}
 			{moreMachines > 0 && (moreAgents === undefined || moreAgents > 0) && (
 				<li className="bc-card is-more">
-					<span className="flex items-baseline justify-between gap-2">
-						<span className="font-semibold text-[length:var(--ds-text-body)] ds-ellipsis">
-							{plural(moreMachines, "more machine")}
-						</span>
-						{moreAgents !== undefined && (
-							<span className="text-[var(--ds-text-2)] text-[length:var(--ds-text-secondary)] ds-num">
-								{num(moreAgents)}
-							</span>
-						)}
-					</span>
+					<CardHead
+						label={plural(moreMachines, "more machine")}
+						count={moreAgents}
+					/>
 					{moreNote && (
 						<span className="text-[var(--ds-text-2)] text-[length:var(--ds-text-footnote)] leading-[var(--ds-text-footnote-lh)]">
 							{moreNote}
@@ -947,22 +957,22 @@ function AudienceMapImpl({
 		)
 		.map((v) => v.value)
 		.slice(0, 12);
-	const key = `${selector}\u0000${missing.join(",")}`;
-	useEffect(() => {
-		if (!missing.length) return;
-		const ctrl = new AbortController();
-		for (const m of missing) {
-			const sel =
-				selector === "*" ? `machine=${m}` : `${selector} machine=${m}`;
-			api
-				.agents({ selector: sel, limit: FACES, sort: "attention" }, ctrl.signal)
-				.then((p) =>
-					setSamples((prev) => ({ ...prev, [`${selector}|${m}`]: p.items })),
-				)
-				.catch(() => {});
-		}
-		return () => ctrl.abort();
-	}, [key]);
+	useAbortEffect(
+		(signal) => {
+			if (!missing.length) return;
+			for (const m of missing) {
+				const sel =
+					selector === "*" ? `machine=${m}` : `${selector} machine=${m}`;
+				api
+					.agents({ selector: sel, limit: FACES, sort: "attention" }, signal)
+					.then((p) =>
+						setSamples((prev) => ({ ...prev, [`${selector}|${m}`]: p.items })),
+					)
+					.catch(() => {});
+			}
+		},
+		[`${selector}\u0000${missing.join(",")}`],
+	);
 	const facesOf = (m: string) => {
 		const own = byMachine.get(m) ?? [];
 		const sample = samples[`${selector}|${m}`] ?? [];
@@ -979,7 +989,7 @@ function AudienceMapImpl({
 		);
 	if (total === undefined || !machineFacet)
 		return (
-			<ul className={MAP_CLS} aria-hidden="true">
+			<ul className={CLS.map} aria-hidden="true">
 				{[0, 1, 2, 3].map((i) => (
 					<li key={i} className="bc-card is-skel">
 						<span className="d-skel" style={{ width: 72, height: 12 }} />
@@ -993,8 +1003,6 @@ function AudienceMapImpl({
 			</ul>
 		);
 	const rest = values.slice(shown.length);
-	const restAgents = total - shown.reduce((s, v) => s + v.count, 0);
-	const restMachines = rest.length + (chosen ? 0 : machineFacet.more);
 	return (
 		<MachineCards
 			cards={shown.map((v) => ({
@@ -1012,8 +1020,8 @@ function AudienceMapImpl({
 						};
 					}),
 			}))}
-			moreMachines={restMachines}
-			moreAgents={restAgents}
+			moreMachines={rest.length + (chosen ? 0 : machineFacet.more)}
+			moreAgents={total - shown.reduce((s, v) => s + v.count, 0)}
 			moreNote="Included. Add a machine to the sentence to look closer."
 		/>
 	);
@@ -1031,38 +1039,25 @@ function ResultsBoardImpl({
 	mobile: boolean;
 }) {
 	const { data: r } = useReceipts(messageId);
-	const byMachine = groupBy(r?.items ?? [], (it) => it.machine);
-	const machines = [...byMachine.entries()].sort(
-		(a, b) => b[1].length - a[1].length,
-	);
+	const machines = [
+		...groupBy(r?.items ?? [], (it) => it.machine).entries(),
+	].sort((a, b) => b[1].length - a[1].length);
 	const shown = mobile ? machines : machines.slice(0, CARDS);
 	const totals = r?.totals ?? { queued: total };
-	const order = [
-		"replied",
-		"read",
-		"delivered",
-		"sent",
-		"queued",
-		"held",
-		"refused",
-		"failed",
-	] as const;
 	return (
-		<section className={AUDIENCE_CLS} aria-label="Delivery">
+		<section className={CLS.audience} aria-label="Delivery">
 			<div className="bc-aud-head flex flex-wrap items-baseline gap-x-[18px] gap-y-1.5">
 				<strong className="text-[length:var(--ds-text-headline)] font-semibold ds-num">
 					{plural(r?.total ?? total, "agent")}
 				</strong>
 				<LegendList
 					ariaLabel="Delivery so far"
-					items={order
-						.filter((k) => totals[k])
-						.map((k) => ({
-							key: k,
-							cls: STATE_CLS[k] ?? "",
-							count: totals[k] ?? 0,
-							word: RECEIPT_WORDS[k],
-						}))}
+					items={RESULT_ORDER.filter((k) => totals[k]).map((k) => ({
+						key: k,
+						cls: STATE_CLS[k] ?? "",
+						count: totals[k] ?? 0,
+						word: RECEIPT_WORDS[k],
+					}))}
 				/>
 			</div>
 			<MachineCards
@@ -1117,17 +1112,16 @@ function WhoPanelImpl({
 		if (mobile) return;
 		const down = (e: PointerEvent) => {
 			const t = e.target as Element;
-			if (ref.current?.contains(t) || t.closest?.(".bc-sentence")) return;
-			onClose();
+			if (!ref.current?.contains(t) && !t.closest?.(".bc-sentence")) onClose();
 		};
 		addEventListener("pointerdown", down);
 		return () => removeEventListener("pointerdown", down);
 	}, [mobile]);
 	useEffect(() => {
-		if (!focus) return;
-		ref.current
-			?.querySelector(`[data-facet-section="${focus}"]`)
-			?.scrollIntoView({ block: "nearest" });
+		if (focus)
+			ref.current
+				?.querySelector(`[data-facet-section="${focus}"]`)
+				?.scrollIntoView({ block: "nearest" });
 	}, [focus]);
 	type F = (typeof FACETS)[number];
 	const order: F[] = (FACETS as readonly string[]).includes(focus)
@@ -1159,7 +1153,7 @@ function WhoPanelImpl({
 					aria-label="Add filter"
 					// biome-ignore lint/a11y/noAutofocus: opened to type in it
 					autoFocus={!focus && !mobile}
-					onChange={(e) => onAddText((e.target as HTMLInputElement).value)}
+					onChange={(e) => onAddText(e.currentTarget.value)}
 				/>
 			</form>
 			<div className="bc-who-facets grid grid-cols-2 gap-x-5 gap-y-3.5">
@@ -1200,9 +1194,7 @@ function WhoPanelImpl({
 														: "Search"
 												}
 												aria-label={`Search ${f}`}
-												onChange={(e) =>
-													onSearch(f, (e.target as HTMLInputElement).value)
-												}
+												onChange={(e) => onSearch(f, e.currentTarget.value)}
 											/>
 										</label>
 									)
@@ -1362,17 +1354,14 @@ function FacetPickerImpl({
 	const [q, setQ] = useState("");
 	const [data, setData] = useState<Facet | null>(null);
 	const dq = useDebounced(q, 150);
-	useEffect(() => {
-		const ctrl = new AbortController();
-		api
-			.facets(
-				{ selector, facet: facet as FacetKey, q: dq, top: 60 },
-				ctrl.signal,
-			)
-			.then(setData)
-			.catch(() => {});
-		return () => ctrl.abort();
-	}, [dq, selector]);
+	useAbortEffect(
+		(signal) =>
+			void api
+				.facets({ selector, facet: facet as FacetKey, q: dq, top: 60 }, signal)
+				.then(setData)
+				.catch(() => {}),
+		[dq, selector],
+	);
 	return (
 		<BuilderDialogFrame
 			className="facet-picker"
@@ -1387,26 +1376,23 @@ function FacetPickerImpl({
 					value={q}
 					placeholder={`Search ${data ? num(distinctOf(data)) : ""} ${facet}s`}
 					aria-label={`Search ${facet}`}
-					onChange={(e) => setQ((e.target as HTMLInputElement).value)}
+					onChange={(e) => setQ(e.currentTarget.value)}
 				/>
 			</label>
 			<ul className="picker-list">
-				{data?.values.map((v) => {
-					const on = has(query, facet, v.value);
-					return (
-						<li key={v.value}>
-							<label className="picker-row">
-								<input
-									type="checkbox"
-									checked={on}
-									onChange={() => onToggle(v.value)}
-								/>
-								<span className="name">{facetLabel(facet, v.value)}</span>
-								<span className="fcount">{num(v.count)}</span>
-							</label>
-						</li>
-					);
-				})}
+				{data?.values.map((v) => (
+					<li key={v.value}>
+						<label className="picker-row">
+							<input
+								type="checkbox"
+								checked={has(query, facet, v.value)}
+								onChange={() => onToggle(v.value)}
+							/>
+							<span className="name">{facetLabel(facet, v.value)}</span>
+							<span className="fcount">{num(v.count)}</span>
+						</label>
+					</li>
+				))}
 			</ul>
 		</BuilderDialogFrame>
 	);
@@ -1417,7 +1403,3 @@ const FacetPicker = observer(FacetPickerImpl);
 const AudienceMap = observer(AudienceMapImpl);
 const ResultsBoard = observer(ResultsBoardImpl);
 const WhoPanel = observer(WhoPanelImpl);
-
-function distinctOf(f: Facet): number {
-	return f.values.length + f.more;
-}

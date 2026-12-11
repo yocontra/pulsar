@@ -58,16 +58,23 @@ import {
 } from "./state.ts";
 import "./launch.css";
 
-function tilde(path: string, home: string | undefined) {
-	return home && (path === home || path.startsWith(`${home}/`))
+const tilde = (path: string, home?: string) =>
+	home && (path === home || path.startsWith(`${home}/`))
 		? `~${path.slice(home.length)}`
 		: path;
-}
-
 const looksLikePath = (q: string) =>
 	q.startsWith("/") || q === "~" || q.startsWith("~/");
-
 const baseName = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
+const session = () => globalThis.sessionStorage;
+const FORGES = [
+	["all", "All"],
+	["github", "GitHub"],
+	["gitlab", "GitLab"],
+	["linear", "Linear"],
+	["jira", "Jira"],
+] as const;
+const EXTRA_CLS =
+	"lp-extra block w-full text-left mt-1 px-2 py-1.5 border-0 border-t border-(--ds-hairline) bg-transparent text-(--ds-text-2) font-inherit text-(length:--ds-text-secondary) cursor-pointer rounded-b-sm ds-ellipsis hover:bg-accent";
 
 function useElapsed(since: number | null) {
 	const [now, setNow] = useState(Date.now());
@@ -77,6 +84,17 @@ function useElapsed(since: number | null) {
 		return () => clearInterval(t);
 	}, [since]);
 	return since === null ? 0 : Math.max(0, Math.round((now - since) / 1000));
+}
+
+function useLiveEffect(
+	fn: (isLive: () => boolean, signal: AbortSignal) => void,
+	deps: readonly unknown[],
+) {
+	useEffect(() => {
+		const ac = new AbortController();
+		fn(() => !ac.signal.aborted, ac.signal);
+		return () => ac.abort();
+	}, deps);
 }
 
 export interface DraftParams {
@@ -100,8 +118,6 @@ interface SavedDraft {
 	prompt?: string;
 }
 
-const session = () => globalThis.sessionStorage;
-
 function IssuePicker({
 	cwd,
 	provider,
@@ -116,25 +132,20 @@ function IssuePicker({
 	const [issues, setIssues] = useState<ForgeIssueItem[]>([]);
 	const [loading, setLoading] = useState(false);
 
-	useEffect(() => {
-		const ac = new AbortController();
-		setLoading(true);
-		const qs = new URLSearchParams({ provider });
-		if (cwd) qs.set("cwd", cwd);
-		request<{ items: ForgeIssueItem[] }>(`/forges/issues?${qs.toString()}`, {
-			signal: ac.signal,
-		})
-			.then((res) => {
-				if (!ac.signal.aborted) setIssues(res.items);
+	useLiveEffect(
+		(live, signal) => {
+			setLoading(true);
+			const qs = new URLSearchParams({ provider });
+			if (cwd) qs.set("cwd", cwd);
+			request<{ items: ForgeIssueItem[] }>(`/forges/issues?${qs.toString()}`, {
+				signal,
 			})
-			.catch(() => {
-				if (!ac.signal.aborted) setIssues([]);
-			})
-			.finally(() => {
-				if (!ac.signal.aborted) setLoading(false);
-			});
-		return () => ac.abort();
-	}, [provider, cwd]);
+				.then((res) => live() && setIssues(res.items))
+				.catch(() => live() && setIssues([]))
+				.finally(() => live() && setLoading(false));
+		},
+		[provider, cwd],
+	);
 
 	return (
 		<div
@@ -147,15 +158,7 @@ function IssuePicker({
 				role="group"
 				aria-label="Forge"
 			>
-				{(
-					[
-						["all", "All"],
-						["github", "GitHub"],
-						["gitlab", "GitLab"],
-						["linear", "Linear"],
-						["jira", "Jira"],
-					] as const
-				).map(([p, label]) => (
+				{FORGES.map(([p, label]) => (
 					<button
 						key={p}
 						type="button"
@@ -254,11 +257,13 @@ function draftReducer(state: DraftForm, action: DraftAction): DraftForm {
 		}
 		case "refs": {
 			const { refs } = action;
-			const base =
-				state.base && refs.branches.some((x) => x.name === state.base)
-					? state.base
-					: (refs.current ?? refs.branches[0]?.name ?? null);
-			return { ...state, base };
+			return {
+				...state,
+				base:
+					state.base && refs.branches.some((x) => x.name === state.base)
+						? state.base
+						: (refs.current ?? refs.branches[0]?.name ?? null),
+			};
 		}
 		case "profile": {
 			const p = action.profile;
@@ -276,6 +281,23 @@ function draftReducer(state: DraftForm, action: DraftAction): DraftForm {
 			};
 		}
 	}
+}
+
+function TmuxNote({
+	sessionName,
+	className = "",
+}: {
+	sessionName: string;
+	className?: string;
+}) {
+	return (
+		<p
+			className={`inline-flex items-center gap-1.5 text-[var(--ds-text-2)] ${className}`}
+		>
+			<TerminalIcon className="size-3.5" aria-hidden="true" />
+			<code>tmux attach -t {sessionName}</code>
+		</p>
+	);
 }
 
 function DraftImpl({
@@ -367,114 +389,98 @@ function DraftImpl({
 	const elapsed = useElapsed(launch ? launch.startedAt : null);
 
 	const persistDraft = () => {
-		if (run.attempt) return;
-		writeJsonStorage(
-			draftStorageKey,
-			{
-				machine,
-				cwd,
-				harness,
-				workspace,
-				base,
-				copyEnv,
-				shared,
-				profile: profileId,
-				settings,
-				prompt: promptRef.current,
-			},
-			session(),
-		);
+		if (!run.attempt)
+			writeJsonStorage(
+				draftStorageKey,
+				{
+					machine,
+					cwd,
+					harness,
+					workspace,
+					base,
+					copyEnv,
+					shared,
+					profile: profileId,
+					settings,
+					prompt: promptRef.current,
+				},
+				session(),
+			);
 	};
 
-	useEffect(() => {
-		persistDraft();
-	}, [form]);
+	useEffect(persistDraft, [form]);
 
-	useEffect(() => {
-		const ac = new AbortController();
-		request<{ items: AgentProfile[] }>("/profiles", { signal: ac.signal })
-			.then((res) => {
-				if (!ac.signal.aborted) setProfiles(res.items);
-			})
-			.catch(() => {});
-		return () => ac.abort();
-	}, []);
+	useLiveEffect(
+		(live, signal) =>
+			void request<{ items: AgentProfile[] }>("/profiles", { signal })
+				.then((r) => live() && setProfiles(r.items))
+				.catch(() => {}),
+		[],
+	);
 
-	useEffect(() => {
-		if (workspace !== "worktree" || !cwd) {
-			setEnvFiles(null);
-			return;
-		}
-		const ac = new AbortController();
-		const mParam =
-			machine && machine !== "auto"
-				? `&machine=${encodeURIComponent(machine)}`
-				: "";
-		request<{ envFiles: string[] }>(
-			`/launch/env-files?cwd=${encodeURIComponent(cwd)}${mParam}`,
-			{ signal: ac.signal },
-		)
-			.then((res) => {
-				if (!ac.signal.aborted) setEnvFiles(res.envFiles);
-			})
-			.catch(() => {
-				if (!ac.signal.aborted) setEnvFiles(null);
-			});
-		return () => ac.abort();
-	}, [workspace, cwd, machine]);
-
-	useEffect(() => {
-		if (h?.workers) {
-			setMachines(h.workers);
-			return;
-		}
-		let live = true;
-		api
-			.facets({ selector: "*", facet: "machine", top: 100 })
-			.then((f) => live && setMachines(f.values.map((v) => v.value)))
-			.catch(() => {});
-		return () => {
-			live = false;
-		};
-	}, [h?.workers]);
-
-	useEffect(() => {
-		let live = true;
-		setOpts(null);
-		setOptsError(null);
-		launchOptions(machine).then(
-			(o) => {
-				if (!live) return;
-				setOpts(o);
-				dispatch({ type: "opts", opts: o, project: params.project });
-			},
-			(e: unknown) => live && setOptsError(launchError(e, machine)),
-		);
-		return () => {
-			live = false;
-		};
-	}, [machine]);
-
-	useEffect(() => {
-		if (workspace !== "worktree" || !cwd) return;
-		let live = true;
-		setRefs(null);
-		setRefsError(null);
-		setRefsLoading(true);
-		launchRefs(machine, cwd)
-			.then(
-				(r) => {
-					if (!live) return;
-					setRefs(r);
-					dispatch({ type: "refs", refs: r });
-				},
-				(e: unknown) => live && setRefsError(launchError(e, machine)),
+	useLiveEffect(
+		(live, signal) => {
+			if (workspace !== "worktree" || !cwd) return setEnvFiles(null);
+			const mParam =
+				machine && machine !== "auto"
+					? `&machine=${encodeURIComponent(machine)}`
+					: "";
+			request<{ envFiles: string[] }>(
+				`/launch/env-files?cwd=${encodeURIComponent(cwd)}${mParam}`,
+				{ signal },
 			)
-			.finally(() => live && setRefsLoading(false));
-		return () => {
-			live = false;
-		};
-	}, [workspace, cwd, machine]);
+				.then((r) => live() && setEnvFiles(r.envFiles))
+				.catch(() => live() && setEnvFiles(null));
+		},
+		[workspace, cwd, machine],
+	);
+
+	useLiveEffect(
+		(live) => {
+			if (h?.workers) return setMachines(h.workers);
+			api
+				.facets({ selector: "*", facet: "machine", top: 100 })
+				.then((f) => live() && setMachines(f.values.map((v) => v.value)))
+				.catch(() => {});
+		},
+		[h?.workers],
+	);
+
+	useLiveEffect(
+		(live) => {
+			setOpts(null);
+			setOptsError(null);
+			launchOptions(machine).then(
+				(o) => {
+					if (!live()) return;
+					setOpts(o);
+					dispatch({ type: "opts", opts: o, project: params.project });
+				},
+				(e: unknown) => live() && setOptsError(launchError(e, machine)),
+			);
+		},
+		[machine],
+	);
+
+	useLiveEffect(
+		(live) => {
+			if (workspace !== "worktree" || !cwd) return;
+			setRefs(null);
+			setRefsError(null);
+			setRefsLoading(true);
+			launchRefs(machine, cwd)
+				.then(
+					(r) => {
+						if (!live()) return;
+						setRefs(r);
+						dispatch({ type: "refs", refs: r });
+					},
+					(e: unknown) => live() && setRefsError(launchError(e, machine)),
+				)
+				.finally(() => live() && setRefsLoading(false));
+		},
+		[workspace, cwd, machine],
+	);
 
 	useEffect(() => {
 		if (!launch) return;
@@ -587,13 +593,9 @@ function DraftImpl({
 		(opts?.machineId !== handoff.sourceMachine ||
 			cwd !== handoff.sourceCwd ||
 			workspace === "worktree");
-
 	const selectedProfile = profileId
 		? (profiles.find((p) => p.id === profileId) ?? null)
 		: null;
-
-	const applyProfileSelection = (profile: AgentProfile | null) =>
-		dispatch({ type: "profile", profile });
 
 	async function submit(text: string) {
 		if (
@@ -625,8 +627,7 @@ function DraftImpl({
 				? { effort: settings.effort.trim() }
 				: {}),
 		};
-		const ok = await run.run(machine, p);
-		if (ok) removeStorage(draftStorageKey, session());
+		if (await run.run(machine, p)) removeStorage(draftStorageKey, session());
 	}
 
 	async function useNative() {
@@ -643,66 +644,6 @@ function DraftImpl({
 		});
 	}
 
-	const extraClass =
-		"lp-extra block w-full text-left mt-1 px-2 py-1.5 border-0 border-t border-(--ds-hairline) bg-transparent text-(--ds-text-2) font-inherit text-(length:--ds-text-secondary) cursor-pointer rounded-b-sm ds-ellipsis hover:bg-accent";
-
-	const hero = (
-		<h1 className="ld-headline m-0 text-2xl sm:text-[30px] leading-[1.35] font-normal tracking-(--ds-tracking-title) text-foreground">
-			<span className="text-(--ds-text-2)">Start an agent in</span>{" "}
-			<Picker
-				label="Project"
-				variant="hero"
-				mobile={mobile}
-				value={cwd}
-				display={projectName ?? "Choose a project"}
-				options={projectOptions}
-				search="Search projects..."
-				empty="No matching projects."
-				loading={opts || optsError ? null : "Loading projects…"}
-				onChange={(cwd) => patch({ cwd })}
-				testId="launch-project"
-				extra={(q, close, setQuery) =>
-					looksLikePath(q) ? (
-						<button
-							type="button"
-							className={extraClass}
-							onClick={() => {
-								patch({ extraPaths: [q, ...extraPaths], cwd: q });
-								close();
-							}}
-						>
-							Use {q}
-						</button>
-					) : (
-						<button
-							type="button"
-							className={extraClass}
-							onClick={() => setQuery("~/")}
-						>
-							Add path…
-						</button>
-					)
-				}
-			/>{" "}
-			<span className="text-(--ds-text-2)">on</span>{" "}
-			<Picker
-				label="Machine"
-				variant="hero"
-				mobile={mobile}
-				value={machine}
-				options={machineOptions}
-				search="Search machines..."
-				empty="No matching machines."
-				onChange={(m) => {
-					if (m === machine) return;
-					setRefs(null);
-					dispatch({ type: "machine", machine: m });
-				}}
-				testId="launch-machine"
-			/>
-		</h1>
-	);
-
 	const controls = (
 		<>
 			<Picker
@@ -716,10 +657,9 @@ function DraftImpl({
 					harness ? <HarnessGlyph harness={harness} size={14} /> : undefined
 				}
 				display={harness ? HARNESS_LABEL[harness] : "Harness"}
-				onChange={(v) => {
-					if (v !== harness)
-						patch({ harness: v as LaunchHarness, settings: {} });
-				}}
+				onChange={(v) =>
+					v !== harness && patch({ harness: v as LaunchHarness, settings: {} })
+				}
 				testId="launch-harness"
 			/>
 			<Picker
@@ -745,31 +685,31 @@ function DraftImpl({
 				</label>
 			)}
 			{workspace === "worktree" && (
-				<Picker
-					label="Base branch"
-					mobile={mobile}
-					value={base}
-					icon={<GitBranchIcon />}
-					display={base ?? "Base branch"}
-					options={branchOptions}
-					search="Search branches..."
-					empty={
-						refs && !refs.root ? "Not a git repo." : "No branches available"
-					}
-					loading={refsLoading ? "Loading branches…" : null}
-					onChange={(b) => patch({ base: b })}
-					testId="launch-base"
-				/>
-			)}
-			{workspace === "worktree" && (
-				<label className="lp-chip">
-					<input
-						type="checkbox"
-						checked={copyEnv}
-						onChange={(e) => patch({ copyEnv: e.target.checked })}
-					/>{" "}
-					Copy .env files
-				</label>
+				<>
+					<Picker
+						label="Base branch"
+						mobile={mobile}
+						value={base}
+						icon={<GitBranchIcon />}
+						display={base ?? "Base branch"}
+						options={branchOptions}
+						search="Search branches..."
+						empty={
+							refs && !refs.root ? "Not a git repo." : "No branches available"
+						}
+						loading={refsLoading ? "Loading branches…" : null}
+						onChange={(b) => patch({ base: b })}
+						testId="launch-base"
+					/>
+					<label className="lp-chip">
+						<input
+							type="checkbox"
+							checked={copyEnv}
+							onChange={(e) => patch({ copyEnv: e.target.checked })}
+						/>{" "}
+						Copy .env files
+					</label>
+				</>
 			)}
 			<button
 				type="button"
@@ -782,64 +722,6 @@ function DraftImpl({
 			</button>
 		</>
 	);
-
-	const envHint =
-		workspace === "worktree" && envFiles !== null ? (
-			<p className="m-0 text-center text-xs ds-muted">
-				{envFiles.length > 0
-					? `${envFiles.length} .env ${envFiles.length === 1 ? "file" : "files"} detected: ${envFiles.join(", ")}`
-					: "No .env files found"}
-			</p>
-		) : null;
-
-	const shareWarning = shared ? (
-		<p className="m-0 max-w-[560px] text-center text-xs ds-muted">
-			Everyone admitted by this server can read the full history, direct this
-			agent, and approve actions with its host access.
-		</p>
-	) : null;
-
-	const profileRow =
-		profiles.length > 0 ? (
-			<div
-				className="ld-chips flex max-w-[760px] flex-wrap items-center justify-center gap-1.5"
-				role="group"
-				aria-label="Launch profiles"
-			>
-				{profileId && (
-					<button
-						type="button"
-						className="lp-chip"
-						onClick={() => applyProfileSelection(null)}
-					>
-						Custom / None
-					</button>
-				)}
-				{profiles.map((p) => {
-					const active = profileId === p.id;
-					return (
-						<button
-							key={p.id}
-							type="button"
-							className={`lp-chip${active ? " border-primary! bg-(--ds-primary-soft)! text-primary!" : ""}`}
-							aria-pressed={active}
-							title={
-								[
-									p.harness,
-									p.worktree ? "worktree" : "current",
-									p.tags.join(", "),
-								]
-									.filter(Boolean)
-									.join(" · ") || p.name
-							}
-							onClick={() => applyProfileSelection(p)}
-						>
-							<span className="ds-ellipsis">{p.name}</span>
-						</button>
-					);
-				})}
-			</div>
-		) : null;
 
 	const sendButton = busy ? (
 		<span
@@ -868,42 +750,100 @@ function DraftImpl({
 		</span>
 	);
 
-	const timeline = launch && launch.step !== "failed" && (
-		<div className="max-w-[560px] text-center" aria-live="polite">
-			{launch.step === "terminal" && !launch.reconnecting ? (
-				<div className="flex flex-col items-center gap-2 px-4 py-3.5 rounded-[var(--ds-radius-lg)] bg-[var(--ds-needs-soft)] text-[var(--ds-text)] text-[length:var(--ds-text-secondary)]">
-					<AgentStatus
-						state="needs-you"
-						needsReason="terminal"
-						variant="soft"
-					/>
-					<p className="m-0">
-						{launch.detail?.replace(/^Waiting in the terminal:\s*/i, "") ??
-							"A dialog"}{" "}
-						is open in the new terminal on {launch.machine}. Answer it there;
-						your message goes out after that.
-					</p>
-					{launch.session && (
-						<p className="m-0 inline-flex items-center gap-1.5 text-[var(--ds-text-2)]">
-							<TerminalIcon className="size-3.5" aria-hidden="true" />
-							<code>tmux attach -t {launch.session}</code>
-						</p>
-					)}
-				</div>
-			) : (
-				<p className="ld-shimmer">{stepText(launch)}</p>
-			)}
-		</div>
-	);
-
 	return (
 		<div
 			className={`ds-stack flex-1 min-h-0 h-full${mobile ? " ld-phone" : ""}`}
 			data-testid="launch-draft"
 		>
 			<div className="ld-body flex-1 min-h-0 flex flex-col items-center justify-center gap-[18px] px-4 py-6">
-				<div className="max-w-[760px] text-center">{hero}</div>
-				{profileRow}
+				<div className="max-w-[760px] text-center">
+					<h1 className="ld-headline m-0 text-2xl sm:text-[30px] leading-[1.35] font-normal tracking-(--ds-tracking-title) text-foreground">
+						<span className="text-(--ds-text-2)">Start an agent in</span>{" "}
+						<Picker
+							label="Project"
+							variant="hero"
+							mobile={mobile}
+							value={cwd}
+							display={projectName ?? "Choose a project"}
+							options={projectOptions}
+							search="Search projects..."
+							empty="No matching projects."
+							loading={opts || optsError ? null : "Loading projects…"}
+							onChange={(cwd) => patch({ cwd })}
+							testId="launch-project"
+							extra={(q, close, setQuery) => (
+								<button
+									type="button"
+									className={EXTRA_CLS}
+									onClick={() => {
+										if (looksLikePath(q)) {
+											patch({ extraPaths: [q, ...extraPaths], cwd: q });
+											close();
+										} else setQuery("~/");
+									}}
+								>
+									{looksLikePath(q) ? `Use ${q}` : "Add path…"}
+								</button>
+							)}
+						/>{" "}
+						<span className="text-(--ds-text-2)">on</span>{" "}
+						<Picker
+							label="Machine"
+							variant="hero"
+							mobile={mobile}
+							value={machine}
+							options={machineOptions}
+							search="Search machines..."
+							empty="No matching machines."
+							onChange={(m) => {
+								if (m === machine) return;
+								setRefs(null);
+								dispatch({ type: "machine", machine: m });
+							}}
+							testId="launch-machine"
+						/>
+					</h1>
+				</div>
+				{profiles.length > 0 && (
+					<div
+						className="ld-chips flex max-w-[760px] flex-wrap items-center justify-center gap-1.5"
+						role="group"
+						aria-label="Launch profiles"
+					>
+						{profileId && (
+							<button
+								type="button"
+								className="lp-chip"
+								onClick={() => dispatch({ type: "profile", profile: null })}
+							>
+								Custom / None
+							</button>
+						)}
+						{profiles.map((p) => {
+							const active = profileId === p.id;
+							return (
+								<button
+									key={p.id}
+									type="button"
+									className={`lp-chip${active ? " border-primary! bg-(--ds-primary-soft)! text-primary!" : ""}`}
+									aria-pressed={active}
+									title={
+										[
+											p.harness,
+											p.worktree ? "worktree" : "current",
+											p.tags.join(", "),
+										]
+											.filter(Boolean)
+											.join(" · ") || p.name
+									}
+									onClick={() => dispatch({ type: "profile", profile: p })}
+								>
+									<span className="ds-ellipsis">{p.name}</span>
+								</button>
+							);
+						})}
+					</div>
+				)}
 				{selectedProfile && selectedProfile.tags.length > 0 && (
 					<p className="m-0 text-center text-xs ds-muted">
 						Profile tags: {selectedProfile.tags.join(", ")}
@@ -930,8 +870,19 @@ function DraftImpl({
 						}}
 					/>
 				)}
-				{envHint}
-				{shareWarning}
+				{workspace === "worktree" && envFiles !== null && (
+					<p className="m-0 text-center text-xs ds-muted">
+						{envFiles.length > 0
+							? `${envFiles.length} .env ${envFiles.length === 1 ? "file" : "files"} detected: ${envFiles.join(", ")}`
+							: "No .env files found"}
+					</p>
+				)}
+				{shared && (
+					<p className="m-0 max-w-[560px] text-center text-xs ds-muted">
+						Everyone admitted by this server can read the full history, direct
+						this agent, and approve actions with its host access.
+					</p>
+				)}
 				{settingsOptions && !busy && (
 					<details
 						className="text-sm my-3"
@@ -976,13 +927,34 @@ function DraftImpl({
 						))}
 					</details>
 				)}
-
-				{timeline}
+				{launch && launch.step !== "failed" && (
+					<div className="max-w-[560px] text-center" aria-live="polite">
+						{launch.step === "terminal" && !launch.reconnecting ? (
+							<div className="flex flex-col items-center gap-2 px-4 py-3.5 rounded-[var(--ds-radius-lg)] bg-[var(--ds-needs-soft)] text-[var(--ds-text)] text-[length:var(--ds-text-secondary)]">
+								<AgentStatus
+									state="needs-you"
+									needsReason="terminal"
+									variant="soft"
+								/>
+								<p className="m-0">
+									{launch.detail?.replace(
+										/^Waiting in the terminal:\s*/i,
+										"",
+									) ?? "A dialog"}{" "}
+									is open in the new terminal on {launch.machine}. Answer it
+									there; your message goes out after that.
+								</p>
+								{launch.session && (
+									<TmuxNote sessionName={launch.session} className="m-0" />
+								)}
+							</div>
+						) : (
+							<p className="ld-shimmer">{stepText(launch)}</p>
+						)}
+					</div>
+				)}
 				{launch?.uncertain && launch.session && (
-					<p className="inline-flex items-center gap-1.5 text-[var(--ds-text-2)]">
-						<TerminalIcon className="size-3.5" aria-hidden="true" />
-						<code>tmux attach -t {launch.session}</code>
-					</p>
+					<TmuxNote sessionName={launch.session} />
 				)}
 				{error && (
 					<p
@@ -1003,11 +975,11 @@ function DraftImpl({
 								type="button"
 								className="link"
 								disabled={run.busy}
-								onClick={() => {
-									if (run.missing && run.attempt)
-										void run.run(run.attempt.machine, run.attempt.params);
-									else void run.check();
-								}}
+								onClick={() =>
+									run.missing && run.attempt
+										? void run.run(run.attempt.machine, run.attempt.params)
+										: void run.check()
+								}
 							>
 								{run.missing ? "Retry same launch" : "Check launch status"}
 							</button>
