@@ -40,21 +40,20 @@ test("managed Antigravity history joins successful native calls only to exact im
 						.run(id, parent, new Date().toISOString());
 					return id;
 				};
-				const [root, ...rest] = [randomUUID(), "", "", "", "", "", "", "", ""];
-				void rest;
-				const first = addChild(root);
-				const second = addChild(root);
-				const nested = addChild(first);
+				const root = randomUUID(),
+					first = addChild(root),
+					second = addChild(root),
+					nested = addChild(first),
+					[stray, duplicate, failed, duplicateCall, invalid] = [
+						addChild(second),
+						addChild(root),
+						addChild(root),
+						addChild(root),
+						addChild(root),
+					];
 				seedAcpChildren("antigravity", root, [
 					acpChildRecord(first, { name: "same name" }),
 				]);
-				const [stray, duplicate, failed, duplicateCall, invalid] = [
-					addChild(second),
-					addChild(root),
-					addChild(root),
-					addChild(root),
-					addChild(root),
-				];
 				const writer = (parent: string, binding: string = parent) => {
 					const db = new DatabaseSync(join(dir, `${parent}.db`));
 					dbs.push(db);

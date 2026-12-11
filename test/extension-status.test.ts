@@ -315,6 +315,11 @@ describe("omp busy/idle & extension lifecycle", () => {
 		settled = () => pause(60);
 
 	test("retry/compaction, subagents & continue grace period", async () => {
+		const sub = {
+			isIdle: () => true,
+			getAsyncJobSnapshot: () => ({ running: [] }),
+			agent: { kind: "sub" },
+		};
 		expect(
 			await run(async (host, now) => {
 				await host.fire("agent_start");
@@ -325,16 +330,8 @@ describe("omp busy/idle & extension lifecycle", () => {
 				expect(now.includes("idle")).toBe(false);
 				await host.fire("agent_end", { messages: [] });
 				await settled();
-			}),
-		).toEqual({ seen: ["busy", "idle"], final: "idle" });
-
-		const sub = {
-			isIdle: () => true,
-			getAsyncJobSnapshot: () => ({ running: [] }),
-			agent: { kind: "sub" },
-		};
-		expect(
-			await run(async (host) => {
+				expect(now).toEqual(["busy", "idle"]);
+				now.length = 0;
 				await host.fire("agent_start");
 				await host.fire("agent_end", { messages: [], willContinue: true });
 				for (const ev of ["session_start", "agent_end"])

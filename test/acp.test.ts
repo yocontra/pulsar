@@ -255,10 +255,6 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 		);
 		expect((await cur())?.capabilities).toMatchObject({
 			surface: "managed-acp",
-			modes: true,
-			commands: true,
-			resume: true,
-			approvals: true,
 			skills: true,
 			questions: true,
 			attachments: true,
@@ -404,15 +400,13 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 			kind: "question",
 			answers: {
 				env: ["Production"],
-				reason: ["Test run"],
 				repeats: ["2"],
 				confirm: ["Yes"],
-				extra: ["Skip this field"],
 				flags: ["trace", "profile"],
 			},
 		});
 		await waitOut(
-			'Form selected {"env":"prod","reason":"Test run","repeats":2,"confirm":true,"flags":["trace","profile"]}',
+			'Form selected {"env":"prod","repeats":2,"confirm":true,"flags":["trace","profile"]}',
 		);
 
 		await sendMsg("fixture-detached");

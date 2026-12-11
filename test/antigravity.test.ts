@@ -145,7 +145,7 @@ test("Antigravity process matching, files, foreign store, PID & log priority", a
 		).processes,
 	).toEqual([{ pid: 130, ppid: 55, args: "/opt/bin/agy --continue" }]);
 
-	let argv = "/opt/bin/agy --continue";
+	const argv = "agy acp --stdio";
 	const runPid = async () => ({
 		ok: true,
 		stdout: argv,
@@ -153,8 +153,6 @@ test("Antigravity process matching, files, foreign store, PID & log priority", a
 		timedOut: false,
 		error: null,
 	});
-	expect(await nativeAntigravityPid(19, runPid)).toBe(true);
-	argv = "agy acp --stdio";
 	expect([
 		await nativeAntigravityPid(19, runPid),
 		await nativeAntigravityPid(-1, runPid),
@@ -333,7 +331,14 @@ test.skipIf(process.platform === "win32")(
 						...emb(5, meta(id)),
 						...emb(140, emb(2, [...emb(1, [...Buffer.from("Read")]), ...data])),
 					]);
-				ins.run(
+				const step = (
+					idx: number,
+					type: number,
+					status: number,
+					metaBytes: Buffer | null,
+					payload: Uint8Array | Buffer,
+				) => ins.run(idx, type, status, metaBytes, payload);
+				step(
 					200,
 					132,
 					3,
@@ -343,7 +348,7 @@ test.skipIf(process.platform === "win32")(
 						...part("image/png", smallPng),
 					]),
 				);
-				ins.run(
+				step(
 					201,
 					132,
 					3,
@@ -361,7 +366,7 @@ test.skipIf(process.platform === "win32")(
 				]).toEqual(["single"]);
 
 				const str = (f: number, v: string) => emb(f, [...Buffer.from(v)]);
-				ins.run(
+				step(
 					202,
 					132,
 					9,

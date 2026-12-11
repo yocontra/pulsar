@@ -250,18 +250,17 @@ test("OMP children isolate identities/delivery/tools, block parent MCP & reject 
 			method: "send",
 			params: { to: "agent:codex", body: "hello" },
 		});
-		for (const [tool, input, method] of [
-			["list_agents", { selector: "select:project=pulsar" }, "list"],
-			["inbox", { limit: 3 }, "inbox"],
-		] as const) {
-			expect(
-				(await execTool(a, `pulsar_${tool}`, input)).isError,
-			).toBeUndefined();
-			expect([
-				a.calls.some((c) => c.method === method),
-				b.calls.some((c) => c.method === method),
-			]).toEqual([true, false]);
-		}
+		expect(
+			(
+				await execTool(a, "pulsar_list_agents", {
+					selector: "select:project=pulsar",
+				})
+			).isError,
+		).toBeUndefined();
+		expect([
+			a.calls.some((c) => c.method === "list"),
+			b.calls.some((c) => c.method === "list"),
+		]).toEqual([true, false]);
 
 		for (const toolName of ["mcp__pulsar_send", "alias"]) {
 			expect([

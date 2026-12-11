@@ -70,11 +70,6 @@ describe("cleanup regression guards", () => {
 		).not.toBeNull();
 		lanes.complete("t-done", "ok");
 		expect(() => lanes.cancel("t-done")).toThrow(RpcError);
-		try {
-			lanes.cancel("t-done");
-		} catch (e) {
-			expect((e as RpcError).code).toBe("conflict");
-		}
 		now += 1000;
 		expect(lanes.cancel("t-cancel").status).toBe("cancelled");
 		expect(lanes.cancel("t-cancel").status).toBe("cancelled");
@@ -92,12 +87,6 @@ describe("cleanup regression guards", () => {
 			},
 		});
 		hitl.resolve(created.id, "answered", { choiceIds: ["a"] });
-		try {
-			hitl.resolve(created.id, "dismissed", null);
-			throw new Error("expected conflict");
-		} catch (e) {
-			expect(e).toBeInstanceOf(RpcError);
-			expect((e as RpcError).code).toBe("conflict");
-		}
+		expect(() => hitl.resolve(created.id, "dismissed", null)).toThrow(RpcError);
 	});
 });

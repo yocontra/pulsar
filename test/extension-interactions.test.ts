@@ -241,24 +241,22 @@ describe.skipIf(!existsSync(OMP))("omp ask form (installed omp)", () => {
 			kit!,
 			`<form><p>Which database?</p><label><input type="radio" name="db" value="pg"> Postgres</label><label><input type="radio" name="db" value="sqlite"> SQLite</label><p>Features</p><label><input type="checkbox" name="f" value="a"> Auth</label><label><input type="checkbox" name="f" value="b"> Billing</label><label>Notes <textarea name="notes"></textarea></label></form>`,
 		)!;
-		expect(form.prompt.kind).toBe("question");
-		if (form.prompt.kind !== "question") return;
-		const [db, f, notes] = form.prompt.questions;
+		if (form.prompt.kind !== "question") throw Error("expected question");
 		expect([
-			db?.options.map((o) => o.label),
-			db?.multiSelect,
-			f?.multiSelect,
-			notes?.multiline,
-		]).toEqual([["Postgres", "SQLite"], false, true, true]);
-		expect(
+			form.prompt.questions[0]?.options.map((o) => o.label),
+			form.prompt.questions[0]?.multiSelect,
+			form.prompt.questions[1]?.multiSelect,
+			form.prompt.questions[2]?.multiline,
 			form.toData({
 				kind: "question",
 				answers: { db: ["SQLite"], f: ["Auth", "Billing"], notes: ["ok"] },
 			}),
-		).toEqual({
-			db: "sqlite",
-			f: ["a", "b"],
-			notes: "ok",
-		});
+		]).toEqual([
+			["Postgres", "SQLite"],
+			false,
+			true,
+			true,
+			{ db: "sqlite", f: ["a", "b"], notes: "ok" },
+		]);
 	});
 });

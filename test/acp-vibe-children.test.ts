@@ -69,13 +69,13 @@ test("Vibe keeps native child IDs for equal titles, restores public messages onc
 			try {
 				await mkdir(dirname(indexFile(harness, root)), { recursive: true });
 				let children = new AcpChildren(harness, root, () => {});
+				expect(
+					vibeSpawnId({ ...spawn(a), status: "failed" } as SessionUpdate),
+				).toBeUndefined();
+				expect(vibeSpawnId(spawn("../bad"))).toBeUndefined();
 				for (const id of [a, b]) {
 					const u = spawn(id);
 					expect(vibeSpawnId(u)).toBe(id);
-					expect(
-						vibeSpawnId({ ...u, status: "failed" } as SessionUpdate),
-					).toBeUndefined();
-					expect(vibeSpawnId(spawn("../bad"))).toBeUndefined();
 					children.update(root, u, () => {});
 					expect(
 						applyVibeChild(

@@ -400,17 +400,15 @@ const PROMPTS: Array<
 					message: "Pick env",
 					requestedSchema: {
 						type: "object",
-						required: ["env", "reason", "repeats", "confirm"],
+						required: ["env", "repeats", "confirm"],
 						properties: {
 							env: {
 								type: "string",
 								title: "Environment",
 								oneOf: [{ const: "prod", title: "Production" }],
 							},
-							reason: { type: "string", title: "Reason" },
 							repeats: { type: "integer", title: "Repeats", minimum: 1 },
 							confirm: { type: "boolean", title: "Confirm" },
-							extra: { type: "string", title: "Extra notes" },
 							flags: {
 								type: "array",
 								title: "Flags",
