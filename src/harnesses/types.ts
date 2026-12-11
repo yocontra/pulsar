@@ -143,6 +143,8 @@ export interface ServerPrompt {
 	sessionRules: string[] | null;
 	data?: unknown;
 	readOnly?: boolean;
+	/** A native permission picker can also accept the one-time decision. */
+	allowOnce?: boolean;
 }
 
 export interface ServerReply {

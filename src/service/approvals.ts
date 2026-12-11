@@ -79,6 +79,7 @@ export interface InteractionRequest {
 	timeoutMs: number | null;
 	readOnly?: boolean;
 	manualOnly?: boolean;
+	allowOnce?: boolean;
 }
 
 export interface InteractionResult {
@@ -145,6 +146,7 @@ type ProviderReply = (result: InteractionResult) => Promise<boolean>;
 interface Waiting {
 	providerReply?: ProviderReply;
 	manualOnly?: boolean;
+	allowOnce?: boolean;
 	resolve: (d: InteractionResult | null) => void;
 	timer: NodeJS.Timeout;
 	check: LocalAnswerCheck | null;
@@ -469,7 +471,7 @@ export class Approvals {
 				if (
 					w.manualOnly ||
 					row.state !== "pending" ||
-					row.kind !== "permission" ||
+					(row.kind !== "permission" && !w.allowOnce) ||
 					row.source === "readonly" ||
 					row.source === "presence" ||
 					row.source === "internal" ||
@@ -703,7 +705,12 @@ export class Approvals {
 	) {
 		const agent = child ?? this.caller(caller, "interaction.ask");
 		let guardrailHit: GuardrailHit | null = null;
-		const perm = req.kind === "permission" && !req.readOnly;
+		const allowOnce =
+			req.kind === "select" &&
+			req.allowOnce === true &&
+			!!providerReply &&
+			!req.readOnly;
+		const perm = (req.kind === "permission" || allowOnce) && !req.readOnly;
 		if (
 			perm ||
 			(req.kind === "select" && Array.isArray(req.input.acpPermissionOptions))
@@ -755,6 +762,7 @@ export class Approvals {
 			timeoutMs: Math.min(req.timeoutMs ?? MAX_ASK_MS, MAX_ASK_MS),
 			inputHash,
 			manualOnly: req.manualOnly,
+			allowOnce,
 			providerReply,
 		});
 	}
@@ -904,6 +912,7 @@ export class Approvals {
 			inputHash?: string;
 			providerReply?: ProviderReply;
 			manualOnly?: boolean;
+			allowOnce?: boolean;
 		},
 	): Promise<InteractionResult | null> {
 		const now = this.now();
@@ -1013,6 +1022,7 @@ export class Approvals {
 			this.waiting.set(id, {
 				providerReply: rec.providerReply,
 				manualOnly: rec.manualOnly,
+				allowOnce: rec.allowOnce,
 				resolve,
 				timer,
 				check,

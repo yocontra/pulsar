@@ -483,8 +483,52 @@ test("Codex rejects unavailable command choices and maps cancellation", () => {
 		availableDecisions: ["accept", "cancel"],
 	};
 	expect(codexResult(method, SESSION, params)).toBeNull();
-	expect(codexResult(method, { ...ALLOW, decision: "deny" }, params)).toEqual({
-		decision: "cancel",
+	expect(
+		codexResult(method, { ...ALLOW, decision: "deny" }, params),
+	).toBeNull();
+	const picker = codexPrompt(method, params);
+	expect(picker).toMatchObject({
+		kind: "select",
+		allowOnce: true,
+		prompt: {
+			options: [{ label: "1. Allow once" }, { label: "2. Cancel turn" }],
+		},
+	});
+	expect(
+		codexResult(
+			method,
+			{
+				decision: "answer",
+				answer: { kind: "select", value: "2. Cancel turn" },
+				note: null,
+			},
+			params,
+		),
+	).toEqual({ decision: "cancel" });
+	const amendment = {
+		acceptWithExecpolicyAmendment: { execpolicy_amendment: ["test"] },
+	};
+	const mixed = {
+		...params,
+		availableDecisions: ["accept", amendment, "decline"],
+	};
+	expect(
+		codexResult(
+			method,
+			{
+				decision: "answer",
+				answer: { kind: "select", value: "2. Change policy" },
+				note: null,
+			},
+			mixed,
+		),
+	).toEqual({ decision: amendment });
+	expect(
+		codexPrompt(method, { ...params, availableDecisions: ["accept"] })?.prompt,
+	).toEqual({
+		kind: "select",
+		title: "Choose a Codex decision",
+		options: [{ label: "1. Allow once" }],
 	});
 	expect(
 		codexResult(method, ALLOW, { availableDecisions: ["acceptForSession"] }),

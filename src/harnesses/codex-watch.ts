@@ -184,17 +184,30 @@ function commandSessionRules(params: Record<string, unknown>): string[] | null {
 	return rules;
 }
 
-// A restricted callback can omit one-time approval altogether. Surface only
-// the choices supplied by this request, including any proposed policy change.
+// The standard approval card requires both Allow once and Deny. Cancel turn
+// and policy changes are distinct decisions that need their own buttons.
 function commandChoices(params: Params) {
-	if (!Array.isArray(params.availableDecisions) || offered(params, "accept"))
-		return null;
+	if (!Array.isArray(params.availableDecisions)) return null;
 	const rules = commandSessionRules(params);
+	if (
+		offered(params, "accept") &&
+		offered(params, "decline") &&
+		params.availableDecisions.every(
+			(d) =>
+				d === "accept" ||
+				d === "decline" ||
+				(d === "acceptForSession" && rules),
+		)
+	)
+		return null;
 	const choices = params.availableDecisions.flatMap((decision, index) => {
 		let name: string;
 		let kind = "allow_always";
-		if (decision === "acceptForSession" && rules)
-			name = `Allow for session — ${rules.join(", ")}`;
+		if (decision === "accept") {
+			name = "Allow once";
+			kind = "allow_once";
+		} else if (decision === "acceptForSession" && rules)
+			name = "Allow for session";
 		else if (decision === "decline" || decision === "cancel") {
 			name = decision === "decline" ? "Decline" : "Cancel turn";
 			kind = "reject_once";
@@ -203,9 +216,9 @@ function commandChoices(params: Params) {
 			(object(decision.acceptWithExecpolicyAmendment) ||
 				object(decision.applyNetworkPolicyAmendment))
 		) {
-			name = `Change policy — ${canonicalJson(decision)}`;
+			name = "Change policy";
 		} else return [];
-		if (name.length > 480) return [];
+
 		return [
 			{
 				optionId: String(index),
@@ -240,31 +253,40 @@ export function codexPrompt(
 			...(text(params.cwd) ? { cwd: text(params.cwd) } : {}),
 			...(text(params.reason) ? { reason: text(params.reason) } : {}),
 		};
-		const choices = commandChoices(params);
-		if (choices)
+		const knownKind = ["command", "humanCommand", "writeStdin"].includes(
+			String(params.kind ?? "command"),
+		);
+		const choices = knownKind ? commandChoices(params) : null;
+		if (choices) {
+			const policyChoices = choices
+				.filter((c) => object(c.decision))
+				.map((c) => ({ label: c.name, decision: c.decision }));
+			const sessionRules = commandSessionRules(params);
 			return {
 				kind: "select",
 				tool: "exec",
-				input: { ...input, acpPermissionOptions: choices },
+				input: {
+					...input,
+					acpPermissionOptions: choices,
+					...(policyChoices.length && { policyChoices }),
+					...(sessionRules && { sessionRules }),
+				},
+				allowOnce: offered(params, "accept"),
 				prompt: {
 					kind: "select",
 					title: "Choose a Codex decision",
 					options: choices.map(({ name }) => ({ label: name })),
 				},
-				sessionRules: null,
+				sessionRules,
 			};
+		}
 		return {
 			kind: "permission",
 			tool: "exec",
 			input,
 			prompt: null,
 			sessionRules: commandSessionRules(params),
-			...(!offered(params, "accept") ||
-			!["command", "humanCommand", "writeStdin"].includes(
-				String(params.kind ?? "command"),
-			)
-				? { readOnly: true }
-				: {}),
+			...(!offered(params, "accept") || !knownKind ? { readOnly: true } : {}),
 		};
 	}
 	if (method === PATCH)
@@ -362,7 +384,6 @@ export function codexResult(
 			return { decision: "acceptForSession" };
 		if (r.decision === "deny") {
 			if (offered(params, "decline")) return { decision: "decline" };
-			if (offered(params, "cancel")) return { decision: "cancel" };
 		}
 		return null;
 	}

@@ -168,6 +168,43 @@ async function approve(
 }
 
 describe("server interactions", () => {
+	test("Codex pickers auto-approve only an offered one-time grant", async () => {
+		const { service, relay } = setup();
+		const id = service.registry.agentId("codex", PERM.sessionId, null);
+		const picker: ServerPrompt = {
+			...PERM,
+			kind: "select",
+			tool: "exec",
+			allowOnce: true,
+			input: { command: "echo hello" },
+			prompt: {
+				kind: "select",
+				title: "Choose",
+				options: [{ label: "Allow once" }, { label: "Cancel turn" }],
+			},
+		};
+		const s = fakeServer([picker]);
+		await relay.poll("codex", s.source);
+		service.approvals.setYolo(id, true, user);
+		await new Promise((resolve) => setImmediate(resolve));
+		service.guardrails.add({
+			pattern: "git push",
+			match: "prefix",
+			action: "confirm",
+		});
+		s.set([
+			{ ...picker, key: "next" },
+			{ ...picker, key: "blocked", input: { command: "git push" } },
+			{ ...picker, key: "manual", allowOnce: false },
+		]);
+		await relay.poll("codex", s.source);
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(s.replies.map(([key, r]) => [key, r.decision])).toEqual([
+			[picker.key, "allow-once"],
+			["next", "allow-once"],
+		]);
+		expect(service.approvals.pendingFor(id)).toHaveLength(2);
+	});
 	test("similar native IDs stay independent across partial reads", async () => {
 		const { service, relay } = setup();
 		const prefix = "thread:a".repeat(16);

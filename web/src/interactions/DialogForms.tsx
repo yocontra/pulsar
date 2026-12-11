@@ -84,16 +84,21 @@ export function SelectForm({
 					</button>
 				))}
 			</div>
-			<div className="ix-actions">
-				<button
-					type="button"
-					className={btn(mobile, "secondary")}
-					disabled={disabled}
-					onClick={() => submit({ kind: "cancel" })}
-				>
-					Dismiss
-				</button>
-			</div>
+			{!(
+				Array.isArray(choices) &&
+				choices.some((option) => option?.decision !== undefined)
+			) && (
+				<div className="ix-actions">
+					<button
+						type="button"
+						className={btn(mobile, "secondary")}
+						disabled={disabled}
+						onClick={() => submit({ kind: "cancel" })}
+					>
+						Dismiss
+					</button>
+				</div>
+			)}
 		</div>
 	);
 }

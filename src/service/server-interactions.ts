@@ -131,6 +131,7 @@ export class ServerInteractions {
 						timeoutMs: this.o.timeoutMs ?? SERVER_PROMPT_TIMEOUT_MS,
 						...(p.readOnly ? { readOnly: true } : {}),
 						manualOnly: this.unconfirmed.get(key) === signature,
+						allowOnce: p.allowOnce,
 					},
 					binding?.child,
 					p.readOnly
