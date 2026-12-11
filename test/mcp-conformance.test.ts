@@ -21,9 +21,7 @@ import {
 import { runtimeBinary } from "./mem-harness.ts";
 
 const NODE = runtimeBinary("node");
-
 setDefaultTimeout(120_000);
-
 const FIXTURE = join(import.meta.dir, "fixtures", "mcp-baseline.json");
 const BASELINE = process.env.PULSAR_MCP_BASELINE;
 const RECORD = process.env.PULSAR_MCP_RECORD === "1" && !!BASELINE;
@@ -31,36 +29,33 @@ const CLI = BASELINE
 	? join(BASELINE, "cli.js")
 	: join(import.meta.dir, "..", "src", "cli.ts");
 
-let daemon: Daemon;
-let home: string;
-let cleanup: () => void;
-let work: string;
-
+let [daemon, home, cleanup, work] = [
+	undefined as unknown as Daemon,
+	"",
+	() => {},
+	"",
+];
 beforeAll(async () => {
 	({ daemon, home, cleanup } = await startDaemon());
 	work = join(home, "work");
 	mkdirSync(work, { recursive: true });
 });
-
 afterAll(async () => {
 	await daemon.stop();
 	cleanup();
 });
 
-function serverEnv(harness: string, session: string) {
-	return {
-		...(process.env as Record<string, string>),
-		HOME: home,
-		CLAUDE_CONFIG_DIR: join(home, ".claude"),
-		PULSAR_HOME: home,
-		PULSAR_HARNESS: harness,
-		PULSAR_SESSION_ID: session,
-		PULSAR_NO_SCAN: "1",
-	};
-}
+const serverEnv = (harness: string, session: string) => ({
+	...(process.env as Record<string, string>),
+	HOME: home,
+	CLAUDE_CONFIG_DIR: join(home, ".claude"),
+	PULSAR_HOME: home,
+	PULSAR_HARNESS: harness,
+	PULSAR_SESSION_ID: session,
+	PULSAR_NO_SCAN: "1",
+});
 
 type Msg = Record<string, unknown> & { id?: unknown; method?: string };
-
 class Raw {
 	readonly child: ChildProcess;
 	readonly seen: Msg[] = [];
@@ -75,19 +70,21 @@ class Raw {
 		this.child.stdout?.setEncoding("utf8");
 		this.child.stdout?.on("data", (c: string) => {
 			this.buf += c;
-			let nl = this.buf.indexOf("\n");
-			while (nl !== -1) {
+			for (
+				let nl = this.buf.indexOf("\n");
+				nl !== -1;
+				nl = this.buf.indexOf("\n")
+			) {
 				const line = this.buf.slice(0, nl);
 				this.buf = this.buf.slice(nl + 1);
 				if (line.trim()) this.seen.push(JSON.parse(line) as Msg);
-				nl = this.buf.indexOf("\n");
 			}
 		});
 	}
 	write(line: string) {
 		this.child.stdin?.write(`${line}\n`);
 	}
-	async waitFor(ids: unknown[], ms = 1500): Promise<void> {
+	async waitFor(ids: unknown[], ms = 1500) {
 		const end = Date.now() + (ids.length ? 30_000 : ms);
 		while (Date.now() < end) {
 			if (ids.length && ids.every((id) => this.seen.some((m) => m.id === id)))
@@ -127,7 +124,6 @@ interface Step {
 	orderOnly?: boolean;
 	ms?: number;
 }
-
 let nextId = 1;
 const s = (
 	name: string,
@@ -245,11 +241,7 @@ function script(selfId: string): Step[] {
 			call(id, "send", { to: "nobody-here", body: "x" }),
 		),
 		s("respond unknown", (id) =>
-			call(id, "respond", {
-				message_id: "m_nope",
-				state: "reply",
-				text: "x",
-			}),
+			call(id, "respond", { message_id: "m_nope", state: "reply", text: "x" }),
 		),
 		s("inbox", (id) => call(id, "inbox", { limit: 5, mark_read: false })),
 		s("inbox query", (id) => call(id, "inbox", { query: "zzz-none" })),
@@ -387,63 +379,68 @@ async function runScript(): Promise<Record<string, unknown>> {
 	return out;
 }
 
-type Recorded = Array<Record<string, unknown>>;
-const INTENDED: Record<string, (old: Recorded, got: Recorded) => Recorded> = {};
-
-describe("differential: same answers as the SDK server", () => {
-	test(
-		RECORD ? "records the baseline" : "matches the recorded baseline",
-		async () => {
-			const got = await runScript();
-			if (RECORD) {
-				writeFileSync(FIXTURE, `${JSON.stringify(got, null, "\t")}\n`);
-				return;
-			}
-			const want = JSON.parse(readFileSync(FIXTURE, "utf8")) as Record<
-				string,
-				unknown
-			>;
-			for (const [k, fix] of Object.entries(INTENDED))
-				want[k] = fix(want[k] as Recorded, got[k] as Recorded);
-			const sorted = (x: unknown): unknown =>
-				Array.isArray(x)
-					? x.map(sorted)
-					: x && typeof x === "object"
-						? Object.fromEntries(
-								Object.keys(x)
-									.sort()
-									.map((k) => [k, sorted((x as Record<string, unknown>)[k])]),
-							)
-						: x;
-			expect(Object.keys(got).sort()).toEqual(Object.keys(want).sort());
-			for (const key of Object.keys(want))
-				expect({ step: key, got: sorted(got[key]) }).toEqual({
-					step: key,
-					got: sorted(want[key]),
-				});
-		},
-	);
-});
+test(
+	RECORD
+		? "records the baseline"
+		: "differential: matches the recorded baseline",
+	async () => {
+		const got = await runScript();
+		if (RECORD) {
+			writeFileSync(FIXTURE, `${JSON.stringify(got, null, "\t")}\n`);
+			return;
+		}
+		const want = JSON.parse(readFileSync(FIXTURE, "utf8")) as Record<
+			string,
+			unknown
+		>;
+		const sorted = (x: unknown): unknown =>
+			Array.isArray(x)
+				? x.map(sorted)
+				: x && typeof x === "object"
+					? Object.fromEntries(
+							Object.keys(x)
+								.sort()
+								.map((k) => [k, sorted((x as Record<string, unknown>)[k])]),
+						)
+					: x;
+		expect(Object.keys(got).sort()).toEqual(Object.keys(want).sort());
+		for (const key of Object.keys(want))
+			expect({ step: key, got: sorted(got[key]) }).toEqual({
+				step: key,
+				got: sorted(want[key]),
+			});
+	},
+);
 
 describe.skipIf(RECORD)("the SDK client", () => {
-	async function client(harness = "copilot", session = "sdk") {
-		const transport = new StdioClientTransport({
-			command: NODE,
-			args: [CLI, "mcp"],
-			cwd: work,
-			env: serverEnv(harness, session),
-			stderr: "ignore",
-		});
+	async function withClient<T>(
+		harness: string,
+		session: string,
+		fn: (c: Client) => Promise<T>,
+	) {
 		const c = new Client({ name: "conformance", version: "0" });
-		await c.connect(transport);
-		return { c, transport };
+		await c.connect(
+			new StdioClientTransport({
+				command: NODE,
+				args: [CLI, "mcp"],
+				cwd: work,
+				env: serverEnv(harness, session),
+				stderr: "ignore",
+			}),
+		);
+		try {
+			return await fn(c);
+		} finally {
+			await c.close();
+		}
 	}
 
-	test("connects, negotiates, lists and calls every tool", async () => {
-		const { c } = await client();
-		try {
-			expect(c.getServerVersion()?.name).toBe("pulsar");
-			expect(c.getInstructions()).toContain("Pulsar connects you");
+	test("negotiates, lists/calls every tool, cancels, _meta, framing error & EOF exit", async () => {
+		await withClient("copilot", "sdk", async (c) => {
+			expect([
+				c.getServerVersion()?.name,
+				c.getInstructions()?.includes("Pulsar connects you"),
+			]).toEqual(["pulsar", true]);
 			expect(c.getServerCapabilities()).toEqual({
 				resources: { subscribe: true, listChanged: true },
 				logging: {},
@@ -451,20 +448,18 @@ describe.skipIf(RECORD)("the SDK client", () => {
 			});
 			await c.ping();
 			const tools = (await c.listTools()).tools;
-			expect(tools.map((t) => t.name).sort()).toEqual(
-				[
-					"inbox",
-					"inspect_agent",
-					"lane",
-					"list_agents",
-					"manage_agent",
-					"respond",
-					"schedule",
-					"send",
-					"set_identity",
-					"wait",
-				].sort(),
-			);
+			expect(tools.map((t) => t.name).sort()).toEqual([
+				"inbox",
+				"inspect_agent",
+				"lane",
+				"list_agents",
+				"manage_agent",
+				"respond",
+				"schedule",
+				"send",
+				"set_identity",
+				"wait",
+			]);
 			const args: Record<string, Record<string, unknown>> = {
 				inbox: {},
 				inspect_agent: { target: "agent:nobody-here" },
@@ -481,21 +476,20 @@ describe.skipIf(RECORD)("the SDK client", () => {
 				const r = (await c.callTool({
 					name: t.name,
 					arguments: args[t.name],
-				})) as {
-					content: { type: string; text: string }[];
-				};
-				expect(r.content[0]?.type).toBe("text");
-				expect(r.content[0]?.text.length).toBeGreaterThan(0);
+				})) as { content: { type: string; text: string }[] };
+				expect([r.content[0]?.type, r.content[0]!.text.length > 0]).toEqual([
+					"text",
+					true,
+				]);
 			}
 			const bad = (await c.callTool({
 				name: "inbox",
 				arguments: { limit: 0 },
-			})) as {
-				isError?: boolean;
-				content: { text: string }[];
-			};
-			expect(bad.isError).toBe(true);
-			expect(bad.content[0]?.text).toContain("Input validation error");
+			})) as { isError?: boolean; content: { text: string }[] };
+			expect([bad.isError, bad.content[0]?.text]).toEqual([
+				true,
+				expect.stringContaining("Input validation error"),
+			]);
 			expect(
 				(
 					await rejectionOf(
@@ -503,16 +497,12 @@ describe.skipIf(RECORD)("the SDK client", () => {
 					)
 				).message,
 			).toMatch(/Method not found/);
-			const read = await c.readResource({ uri: "pulsar://inbox" });
-			expect(read.contents[0]?.uri).toBe("pulsar://inbox");
-		} finally {
-			await c.close();
-		}
-	});
+			expect(
+				(await c.readResource({ uri: "pulsar://inbox" })).contents[0]?.uri,
+			).toBe("pulsar://inbox");
+		});
 
-	test("cancellation and progress tokens", async () => {
-		const { c } = await client("copilot", "sdk-cancel");
-		try {
+		await withClient("copilot", "sdk-cancel", async (c) => {
 			const ac = new AbortController();
 			const pending = c.callTool(
 				{ name: "wait", arguments: { timeout_seconds: 3 } },
@@ -524,31 +514,20 @@ describe.skipIf(RECORD)("the SDK client", () => {
 			const r = (await c.callTool(
 				{ name: "set_identity", arguments: {} },
 				undefined,
-				{
-					onprogress: () => {},
-				},
+				{ onprogress: () => {} },
 			)) as { content: { text: string }[] };
 			expect(r.content[0]?.text).toContain("You are");
-		} finally {
-			await c.close();
-		}
-	});
+		});
 
-	test("OpenCode names the session in _meta", async () => {
-		const { c } = await client("opencode", "");
-		try {
+		await withClient("opencode", "", async (c) => {
 			const r = (await c.callTool({
 				name: "set_identity",
 				arguments: {},
 				_meta: { "ai.opencode/sessionID": "ses_conformance" },
 			})) as { content: { text: string }[] };
 			expect(r.content[0]?.text).toContain("opencode:ses_conformance");
-		} finally {
-			await c.close();
-		}
-	});
+		});
 
-	test("a length-prefixed client receives a parse error so it can retry with newline framing", async () => {
 		const peer = new Raw();
 		try {
 			const body = req(1, "ping");
@@ -568,9 +547,7 @@ describe.skipIf(RECORD)("the SDK client", () => {
 		} finally {
 			peer.close();
 		}
-	});
 
-	test("exits when stdin closes", async () => {
 		const child = spawn(NODE, [CLI, "mcp"], {
 			cwd: work,
 			env: serverEnv("copilot", "eof"),
@@ -579,8 +556,9 @@ describe.skipIf(RECORD)("the SDK client", () => {
 		await Bun.sleep(500);
 		const t0 = Date.now();
 		child.stdin?.end();
-		const code = await new Promise((r) => child.once("exit", r));
-		expect(code).toBe(0);
-		expect(Date.now() - t0).toBeLessThan(5000);
+		expect([
+			await new Promise((r) => child.once("exit", r)),
+			Date.now() - t0 < 5000,
+		]).toEqual([0, true]);
 	});
 });

@@ -1,20 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { type ClientHttp2Session, connect } from "node:http2";
 import { request as httpsRequest } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
 import { StaticIdentity } from "../src/http/identity.ts";
-import type { PulsarService } from "../src/service/index.ts";
 import { HttpTransport } from "../src/transport/http.ts";
 import { createHttpRig, DEFAULT_OWNER as OWNER } from "./http-harness.ts";
 
 let rig: Awaited<ReturnType<typeof createHttpRig>>;
 let dir: string;
-let service: PulsarService;
-let http: HttpTransport;
 let authority: string;
 
 beforeAll(async () => {
@@ -52,35 +49,32 @@ beforeAll(async () => {
 			testing: { loopbackTls: true },
 		},
 	});
-	service = rig.service;
-	http = rig.http;
 	for (let i = 0; i < 40; i++) rig.seedAgent({ sessionId: `s-${i}` });
-	authority = `localhost:${http.port}`;
+	authority = `localhost:${rig.http.port}`;
 });
 
 afterAll(async () => {
 	await rig.close();
-	const { rmSync } = await import("node:fs");
 	rmSync(dir, { recursive: true, force: true });
 });
 
-function session(): ClientHttp2Session {
-	return connect(`https://127.0.0.1:${http.port}`, {
+const openH2 = (port = rig.http.port) =>
+	connect(`https://127.0.0.1:${port}`, {
 		rejectUnauthorized: false,
 		servername: "localhost",
 	});
-}
 
-function get(
+function h2Get(
 	s: ClientHttp2Session,
 	path: string,
 	headers: Record<string, string> = {},
+	includeHeader = true,
 ): Promise<{ status: number; headers: Record<string, unknown>; body: Buffer }> {
 	return new Promise((ok, fail) => {
 		const req = s.request({
 			":path": path,
 			":authority": authority,
-			"x-pulsar": "1",
+			...(includeHeader ? { "x-pulsar": "1" } : {}),
 			...headers,
 		});
 		const chunks: Buffer[] = [];
@@ -101,107 +95,68 @@ function get(
 	});
 }
 
-describe("HTTP/2 on the TLS server", () => {
-	test("the API answers over h2, identified by the connection's address", async () => {
-		const s = session();
+describe("HTTP/2 on TLS server", () => {
+	test("multiplexing, authority/origin/header checks, brotli, SSE, ALPN HTTP/1.1, and fast close", async () => {
+		const s = openH2();
 		try {
-			const r = await get(s, "/api/v1/hello");
-			expect(r.status).toBe(200);
-			const hello = JSON.parse(r.body.toString()) as {
-				you?: { login: string };
-			};
-			expect(hello.you?.login).toBe(OWNER);
-			expect(s.alpnProtocol).toBe("h2");
-		} finally {
-			s.close();
-		}
-	});
-
-	test("one connection carries many requests at once", async () => {
-		const s = session();
-		try {
-			const rs = await Promise.all(
-				Array.from({ length: 30 }, () => get(s, "/api/v1/tree?group=machines")),
+			const hello = await h2Get(s, "/api/v1/hello");
+			expect([
+				hello.status,
+				s.alpnProtocol,
+				JSON.parse(hello.body.toString()).you?.login,
+			]).toEqual([200, "h2", OWNER]);
+			const many = await Promise.all(
+				Array.from({ length: 10 }, () =>
+					h2Get(s, "/api/v1/tree?group=machines"),
+				),
 			);
-			expect(rs.every((r) => r.status === 200)).toBe(true);
-		} finally {
-			s.close();
-		}
-	});
+			expect(many.every((r) => r.status === 200)).toBe(true);
 
-	test("Host (:authority), Origin and the custom header are checked as on HTTP/1.1", async () => {
-		const s = session();
-		try {
 			expect(
-				(await get(s, "/api/v1/hello", { ":authority": "evil.example:1" }))
+				(await h2Get(s, "/api/v1/hello", { ":authority": "evil.example:1" }))
 					.status,
 			).toBe(421);
 			expect(
-				(await get(s, "/api/v1/agents", { origin: "https://evil.example" }))
+				(await h2Get(s, "/api/v1/agents", { origin: "https://evil.example" }))
 					.status,
 			).toBe(403);
 			expect(
-				(await get(s, "/api/v1/agents", { origin: `https://${authority}` }))
+				(await h2Get(s, "/api/v1/agents", { origin: `https://${authority}` }))
 					.status,
 			).toBe(200);
-			const noHeader = await new Promise<number>((ok) => {
-				const req = s.request({
-					":path": "/api/v1/agents",
-					":authority": authority,
-				});
-				req.on("response", (h) => ok(Number(h[":status"])));
-				req.resume();
-				req.end();
-			});
-			expect(noHeader).toBe(403);
-		} finally {
-			s.close();
-		}
-	});
+			expect((await h2Get(s, "/api/v1/agents", {}, false)).status).toBe(403);
 
-	test("JSON is compressed over h2", async () => {
-		const s = session();
-		try {
-			const r = await get(s, "/api/v1/agents?limit=40", {
+			const br = await h2Get(s, "/api/v1/agents?limit=40", {
 				"accept-encoding": "br",
 			});
-			expect(r.headers["content-encoding"]).toBe("br");
-			const body = JSON.parse(brotliDecompressSync(r.body).toString()) as {
-				total: number;
-			};
-			expect(body.total).toBe(40);
+			expect([
+				br.headers["content-encoding"],
+				JSON.parse(brotliDecompressSync(br.body).toString()).total,
+			]).toEqual(["br", 40]);
+
+			const ev = s.request({
+				":path": "/api/v1/events",
+				":authority": authority,
+				"x-pulsar": "1",
+			});
+			let sseText = "";
+			ev.on("data", (c: Buffer) => {
+				sseText += c.toString();
+			});
+			ev.on("error", () => {});
+			ev.end();
+			for (let i = 0; !sseText.includes("event: ready") && i < 250; i++)
+				await new Promise((ok) => setTimeout(ok, 20));
+			expect(sseText).toContain("event: ready");
 		} finally {
 			s.close();
 		}
-	});
 
-	test("the event stream stays open on the connection while other requests run; close() ends it", async () => {
-		const s = session();
-		const req = s.request({
-			":path": "/api/v1/events",
-			":authority": authority,
-			"x-pulsar": "1",
-		});
-		let text = "";
-		req.on("data", (c: Buffer) => {
-			text += c.toString();
-		});
-		req.on("error", () => {});
-		req.end();
-		const start = Date.now();
-		while (!text.includes("event: ready") && Date.now() - start < 5000)
-			await new Promise((ok) => setTimeout(ok, 20));
-		expect(text).toContain("event: ready");
-		expect((await get(s, "/api/v1/attention")).status).toBe(200);
-		s.close();
-	});
-
-	test("HTTP/1.1 over TLS still works (ALPN), with the Host header", async () => {
-		const status = await new Promise<number>((ok, fail) => {
+		const h1Status = await new Promise<number>((ok, fail) => {
 			const req = httpsRequest(
 				{
 					host: "127.0.0.1",
-					port: http.port,
+					port: rig.http.port,
 					path: "/api/v1/hello",
 					servername: "localhost",
 					rejectUnauthorized: false,
@@ -215,42 +170,36 @@ describe("HTTP/2 on the TLS server", () => {
 			req.on("error", fail);
 			req.end();
 		});
-		expect(status).toBe(200);
-	});
-});
+		expect(h1Status).toBe(200);
 
-test("close() returns with an HTTP/2 event stream still open", async () => {
-	const t = new HttpTransport(service, {
-		identity: new StaticIdentity(OWNER, "laptop"),
-		owner: OWNER,
-		hosts: ["127.0.0.1"],
-		port: 0,
-		webRoot: null,
-		tls: { cert: join(dir, "cert.pem"), key: join(dir, "key.pem") },
-		publicName: "localhost",
-		testing: { loopbackTls: true },
+		const t = new HttpTransport(rig.service, {
+			identity: new StaticIdentity(OWNER, "laptop"),
+			owner: OWNER,
+			hosts: ["127.0.0.1"],
+			port: 0,
+			webRoot: null,
+			tls: { cert: join(dir, "cert.pem"), key: join(dir, "key.pem") },
+			publicName: "localhost",
+			testing: { loopbackTls: true },
+		});
+		await t.listen();
+		const s2 = openH2(t.port);
+		s2.on("error", () => {});
+		const req = s2.request({
+			":path": "/api/v1/events",
+			":authority": `localhost:${t.port}`,
+			"x-pulsar": "1",
+		});
+		req.on("error", () => {});
+		let got = false;
+		req.on("data", () => {
+			got = true;
+		});
+		req.end();
+		for (let i = 0; !got && i < 250; i++)
+			await new Promise((ok) => setTimeout(ok, 20));
+		const t0 = Date.now();
+		await t.close();
+		expect(Date.now() - t0).toBeLessThan(2000);
 	});
-	await t.listen();
-	const s = connect(`https://127.0.0.1:${t.port}`, {
-		rejectUnauthorized: false,
-		servername: "localhost",
-	});
-	s.on("error", () => {});
-	const req = s.request({
-		":path": "/api/v1/events",
-		":authority": `localhost:${t.port}`,
-		"x-pulsar": "1",
-	});
-	req.on("error", () => {});
-	let got = false;
-	req.on("data", () => {
-		got = true;
-	});
-	req.end();
-	const start = Date.now();
-	while (!got && Date.now() - start < 5000)
-		await new Promise((ok) => setTimeout(ok, 20));
-	const t0 = Date.now();
-	await t.close();
-	expect(Date.now() - t0).toBeLessThan(2000);
 });

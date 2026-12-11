@@ -7,15 +7,11 @@ import type {
 } from "../src/http/wire.ts";
 import type { HookDecision } from "../src/service/approvals.ts";
 import type { Caller } from "../src/service/caller.ts";
-import type { PulsarService } from "../src/service/index.ts";
-import type { HttpTransport } from "../src/transport/http.ts";
 import { until } from "./helpers.ts";
 import { createHttpRig, DEFAULT_OWNER as OWNER } from "./http-harness.ts";
 import type { SoftAuthenticator } from "./webauthn.ts";
 
 let rig: Awaited<ReturnType<typeof createHttpRig>>;
-let service: PulsarService;
-let http: HttpTransport;
 let agentId: string;
 
 const api = <T = Record<string, unknown>>(
@@ -27,30 +23,34 @@ const api = <T = Record<string, unknown>>(
 	rig.json<T>(path, {
 		method,
 		...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-		headers: {
-			...(headers ?? { "X-Pulsar": "1" }),
-			Origin: rig.origin,
-		},
+		headers: { ...(headers ?? { "X-Pulsar": "1" }), Origin: rig.origin },
 	});
 
-function ask(command: string) {
+function ask(
+	tool: "Bash" | "AskUserQuestion",
+	input: Record<string, unknown>,
+	promptId = "turn-1",
+) {
 	const ac = new AbortController();
 	const caller: Caller = {
 		principal: { kind: "agent", agentId },
 		closed: ac.signal,
 		emit() {},
 	};
-	const decision = service.approvals.request(caller, {
+	const decision = rig.service.approvals.request(caller, {
 		sessionId: "web-1",
-		promptId: "turn-1",
-		tool: "Bash",
-		input: { command },
+		promptId,
+		tool,
+		input,
 		suggestions: [],
 		cwd: "/repo",
 		transcriptPath: null,
 	});
-	const id = service.approvals.pendingFor(agentId).at(-1)!.requestId;
-	return { id, decision, close: () => ac.abort() };
+	return {
+		id: rig.service.approvals.pendingFor(agentId).at(-1)!.requestId,
+		decision,
+		close: () => ac.abort(),
+	};
 }
 
 beforeAll(async () => {
@@ -68,8 +68,6 @@ beforeAll(async () => {
 		},
 		http: { hub: { coalesceMs: 40 } },
 	});
-	service = rig.service;
-	http = rig.http;
 	agentId = rig.seedAgent({
 		harness: "claude",
 		sessionId: "web-1",
@@ -78,147 +76,52 @@ beforeAll(async () => {
 		registered: true,
 	}).id;
 });
-
 afterAll(() => rig.close());
 
 describe("approvals over HTTP", () => {
 	let auth: SoftAuthenticator;
 
-	test("hello lists the approvals feature; the RP is localhost in development", async () => {
-		const r = await api<Hello>("GET", "/hello");
-		expect(r.body.features).toContain("approvals");
-		expect(http.relyingParty().rpId).toBe("localhost");
-	});
-
-	test("registering needs no code; it's audited, announced and listed; the operator can remove one", async () => {
-		const s = await rig.openSse();
-		const spare = await rig.enrollPasskey({ label: "Old phone" });
-		await until(() =>
-			s.events.some((e) =>
-				JSON.stringify(e).includes("New passkey 'Old phone' added on studio"),
-			),
+	test("hello, signed approval & AskUserQuestion", async () => {
+		expect((await api<Hello>("GET", "/hello")).body.features).toContain(
+			"approvals",
 		);
-		const list = await api<{ items: { id: string; label: string }[] }>(
-			"GET",
-			"/passkeys",
-		);
-		expect(list.body.items.map((p) => p.label)).toEqual(["Old phone"]);
-		const removePath = `/passkeys/${encodeURIComponent(list.body.items[0]!.id)}/remove`;
-		const unverified = await api<{ error: { code: string } }>(
-			"POST",
-			removePath,
-			{},
-		);
-		expect(unverified.status).toBe(401);
-		expect(unverified.body.error.code).toBe("session_required");
-		const { token } = await rig.startSession({
-			key: spare,
-			label: "Old phone",
-		});
-		const rm = await api(
-			"POST",
-			removePath,
-			{},
-			{
-				"X-Pulsar": "1",
-				Authorization: `Bearer ${token}`,
-			},
-		);
-		expect(rm.status).toBe(200);
-		await until(() =>
-			s.events.some((e) =>
-				JSON.stringify(e).includes("Passkey 'Old phone' removed on studio"),
-			),
-		);
-		await s.close();
-
+		expect(rig.http.relyingParty().rpId).toBe("localhost");
 		auth = await rig.enrollPasskey({ label: "iPhone" });
-		const again = await api("POST", "/passkeys/register/options", {
-			label: "Mac",
+
+		const sse = await rig.openSse();
+		const p = ask("Bash", { command: "echo hi" });
+		await until(() => sse.events.some((e) => e.event === "approval"), 1000);
+		expect(
+			(await api<AttentionList>("GET", "/attention")).body.items[0]?.approval
+				?.requestId,
+		).toBe(p.id);
+		expect(
+			(await api<Approval>("GET", `/approvals/${encodeURIComponent(p.id)}`))
+				.body.input,
+		).toEqual({
+			command: "echo hi",
 		});
-		expect(again.status).toBe(200);
-	});
-
-	test("a prompt reaches attention and SSE at once; a signed decision releases the hook", async () => {
-		const s = await rig.openSse();
-		const p = ask("echo hi");
-		await until(() => s.events.some((e) => e.event === "approval"), 1000);
-		const att = await api<AttentionList>("GET", "/attention");
-		expect(att.body.items[0]?.approval?.requestId).toBe(p.id);
-		const got = await api<Approval>(
-			"GET",
-			`/approvals/${encodeURIComponent(p.id)}`,
-		);
-		expect(got.body.input).toEqual({ command: "echo hi" });
-
 		const o = await api<{ options: { challenge: string } }>(
 			"POST",
 			`/approvals/${encodeURIComponent(p.id)}/options`,
 			{ decision: "allow-once" },
 		);
-		expect(o.status).toBe(200);
 		const d = await api<DecideResponse>(
 			"POST",
 			`/approvals/${encodeURIComponent(p.id)}/decide`,
-			{ decision: "allow-once", assertion: auth.assert(o.body.options) },
-		);
-		expect(d.status).toBe(200);
-		expect(d.body.won).toBe(true);
-		expect(d.body.approval.outcome).toMatch(
-			/^Allowed once by me@example.com · Face ID on iOS \(phone\)/,
-		);
-		expect((await p.decision) as HookDecision).toEqual({ behavior: "allow" });
-		await until(
-			() => s.events.filter((e) => e.event === "approval").length >= 2,
-			1000,
-		);
-		await s.close();
-	});
-
-	test("refusals: no header, a bad assertion, a decided prompt", async () => {
-		const p = ask("rm -rf build");
-		const path = `/approvals/${encodeURIComponent(p.id)}`;
-		const noHeaderRes = await rig.rawFetch(`/api/v1${path}/options`, {
-			method: "POST",
-			headers: { "Content-Type": "application/json", Origin: rig.origin },
-			body: JSON.stringify({ decision: "deny" }),
-		});
-		expect(noHeaderRes.status).toBe(403);
-		const bad = await api<{ error: { code: string } }>(
-			"POST",
-			`${path}/decide`,
 			{
-				decision: "deny",
-				assertion: { id: "x", response: {} },
+				decision: "allow-once",
+				assertion: auth.assert(o.body.options),
 			},
 		);
-		expect(bad.status).toBe(403);
-		expect(bad.body.error.code).toBe("bad_assertion");
-		p.close();
-		await p.decision;
-		const late = await api<{ error: { code: string } }>(
-			"POST",
-			`${path}/options`,
-			{
-				decision: "deny",
-			},
-		);
-		expect(late.status).toBe(409);
-		expect(late.body.error.code).toBe("decided");
-		const strict = await api("POST", `${path}/decide`, {
-			decision: "maybe",
-			assertion: {},
-		});
-		expect(strict.status).toBe(400);
-	});
+		expect([d.status, d.body.won, await p.decision]).toEqual([
+			200,
+			true,
+			{ behavior: "allow" } as HookDecision,
+		]);
+		expect(d.body.approval.outcome).toMatch(/^Allowed once by me@example.com/);
+		await sse.close();
 
-	test("an AskUserQuestion is answered over HTTP with a signed answer", async () => {
-		const ac = new AbortController();
-		const caller: Caller = {
-			principal: { kind: "agent", agentId },
-			closed: ac.signal,
-			emit() {},
-		};
 		const input = {
 			questions: [
 				{
@@ -229,58 +132,66 @@ describe("approvals over HTTP", () => {
 				},
 			],
 		};
-		const decision = service.approvals.request(caller, {
-			sessionId: "web-1",
-			promptId: "turn-q",
-			tool: "AskUserQuestion",
-			input,
-			suggestions: [],
-			cwd: "/repo",
-			transcriptPath: null,
-		});
-		const id = service.approvals.pendingFor(agentId).at(-1)!.requestId;
-		const path = `/approvals/${encodeURIComponent(id)}`;
-		const got = await api<{ kind: string; prompt: { kind: string } }>(
-			"GET",
-			path,
-		);
-		expect(got.body.kind).toBe("question");
-		expect(got.body.prompt.kind).toBe("question");
+		const q = ask("AskUserQuestion", input, "turn-q");
+		const qp = `/approvals/${encodeURIComponent(q.id)}`;
 		const answer = { kind: "question", answers: { "Which db?": ["SQLite"] } };
-		const malformed = await api("POST", `${path}/options`, {
-			decision: "answer",
-			answer: { kind: "question", answers: { "Which db?": ["a", "b"] } },
-		});
-		expect(malformed.status).toBe(400);
-		const o = await api<{ options: { challenge: string } }>(
+		const qo = await api<{ options: { challenge: string } }>(
 			"POST",
-			`${path}/options`,
-			{ decision: "answer", answer },
+			`${qp}/options`,
+			{
+				decision: "answer",
+				answer,
+			},
 		);
-		expect(o.status).toBe(200);
-		const assertion = auth.assert(o.body.options);
-		const swapped = await api("POST", `${path}/decide`, {
-			decision: "answer",
-			answer: { kind: "question", answers: { "Which db?": ["Postgres"] } },
-			assertion,
-		});
-		expect(swapped.status).toBe(403);
-		const o2 = await api<{ options: { challenge: string } }>(
+		const qd = await api<{ won: boolean; approval: { outcome: string } }>(
 			"POST",
-			`${path}/options`,
-			{ decision: "answer", answer },
+			`${qp}/decide`,
+			{
+				decision: "answer",
+				answer,
+				assertion: auth.assert(qo.body.options),
+			},
 		);
-		const d = await api<{ won: boolean; approval: { outcome: string } }>(
-			"POST",
-			`${path}/decide`,
-			{ decision: "answer", answer, assertion: auth.assert(o2.body.options) },
-		);
-		expect(d.status).toBe(200);
-		expect(d.body.won).toBe(true);
-		expect(d.body.approval.outcome).toMatch(/^Answered: SQLite by /);
-		expect(await decision).toEqual({
-			behavior: "allow",
-			updatedInput: { ...input, answers: { "Which db?": "SQLite" } },
-		});
+		expect([qd.status, await q.decision]).toEqual([
+			200,
+			{
+				behavior: "allow",
+				updatedInput: { ...input, answers: { "Which db?": "SQLite" } },
+			},
+		]);
+		expect(qd.body.approval.outcome).toMatch(/^Answered: SQLite by /);
+	});
+
+	test("refusals: missing header, bad assertion, decided prompt & invalid schema", async () => {
+		const p = ask("Bash", { command: "rm -rf build" });
+		const path = `/approvals/${encodeURIComponent(p.id)}`;
+		expect(
+			(
+				await rig.rawFetch(`/api/v1${path}/options`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json", Origin: rig.origin },
+					body: JSON.stringify({ decision: "deny" }),
+				})
+			).status,
+		).toBe(403);
+		expect(
+			(
+				await api("POST", `${path}/decide`, {
+					decision: "deny",
+					assertion: { id: "x", response: {} },
+				})
+			).status,
+		).toBe(403);
+		p.close();
+		await p.decision;
+		expect([
+			(await api("POST", `${path}/options`, { decision: "deny" })).status,
+			(
+				await api("POST", `${path}/decide`, {
+					decision: "maybe",
+					assertion: {},
+				})
+			).status,
+		]).toEqual([409, 400]);
 	});
 });

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
 	type ChannelLike,
 	shareToken,
@@ -53,66 +53,54 @@ function tab(
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-describe("one Prove Human for every tab", () => {
-	test("a tab that opens (or reloads) takes the token an open tab holds", async () => {
-		const join = hub();
-		const a = tab(join(), "tok-a");
-		await a.share.ready;
-		const b = tab(join(), null, 60_000);
-		await b.share.ready;
-		expect(b.token).toBe("tok-a");
-	});
+test("Prove Human token shares across tabs, keeps newer keys, ignores junk, and works without BroadcastChannel", async () => {
+	const join = hub();
+	const a = tab(join(), "tok-a");
+	await a.share.ready;
+	const b = tab(join(), null, 60_000);
+	await b.share.ready;
+	expect(b.token).toBe("tok-a");
 
-	test("alone, ready settles after the wait with no token", async () => {
-		const b = tab(hub()());
-		await b.share.ready;
-		expect(b.token).toBeNull();
-	});
+	const solo = tab(hub()());
+	await solo.share.ready;
+	expect(solo.token).toBeNull();
 
-	test("proving in one tab proves the others; signing out drops it everywhere", async () => {
-		const join = hub();
-		const a = tab(join());
-		const b = tab(join());
-		await Promise.all([a.share.ready, b.share.ready]);
-		a.set("tok-1");
-		await tick();
-		expect(b.token).toBe("tok-1");
-		b.set(null);
-		await tick();
-		expect(a.token).toBeNull();
-	});
+	const t1 = tab(join());
+	const t2 = tab(join());
+	await Promise.all([t1.share.ready, t2.share.ready]);
+	t1.set("tok-1");
+	await tick();
+	expect(t2.token).toBe("tok-1");
+	t2.set(null);
+	await tick();
+	expect(t1.token).toBeNull();
 
-	test("a drop names its token: a tab that already holds a newer one keeps it", async () => {
-		const join = hub();
-		const a = tab(join(), "old");
-		const b = tab(join(), "new");
-		await Promise.all([a.share.ready, b.share.ready]);
-		b.set("new");
-		await tick();
-		expect(a.token).toBe("new");
-		const c = tab(join(), "other");
-		await tick();
-		c.share.announce(null, "stale");
-		await tick();
-		expect(a.token).toBe("new");
-	});
+	const oldTab = tab(join(), "old");
+	const newTab = tab(join(), "new");
+	await Promise.all([oldTab.share.ready, newTab.share.ready]);
+	newTab.set("new");
+	await tick();
+	expect(oldTab.token).toBe("new");
+	const other = tab(join(), "other");
+	await tick();
+	other.share.announce(null, "stale");
+	await tick();
+	expect(oldTab.token).toBe("new");
 
-	test("junk on the channel is ignored", async () => {
-		const join = hub();
-		const a = tab(join(), "tok");
-		const evil = join();
-		evil.postMessage({ t: "drop", token: 42 });
-		evil.postMessage({ t: "token", token: "" });
-		evil.postMessage("token");
-		await tick();
-		expect(a.token).toBe("tok");
-		expect(a.adopted).toBe(0);
-	});
+	const j4 = hub();
+	const guarded = tab(j4(), "tok");
+	const evil = j4();
+	for (const bad of [
+		{ t: "drop", token: 42 },
+		{ t: "token", token: "" },
+		"token",
+	])
+		evil.postMessage(bad);
+	await tick();
+	expect([guarded.token, guarded.adopted]).toEqual(["tok", 0]);
 
-	test("without BroadcastChannel: no sharing, nothing waits", async () => {
-		const a = tab(null, "tok");
-		await a.share.ready;
-		a.set(null);
-		expect(a.token).toBeNull();
-	});
+	const noBc = tab(null, "tok");
+	await noBc.share.ready;
+	noBc.set(null);
+	expect(noBc.token).toBeNull();
 });
