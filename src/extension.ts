@@ -6,6 +6,7 @@ import {
 	planPrompt,
 	type Relay,
 	type RelayResult,
+	relaysApprovals,
 	relayUi,
 } from "./extension-interactions.ts";
 import {
@@ -217,7 +218,13 @@ export default function pulsarExtension(
 			branch: git.branch,
 			tags: [...autoTags(harness, git), ...envTags()],
 			role: "extension",
-			capabilities: hostToolsRegistered ? ["steer", "inbox"] : ["steer"],
+			capabilities: [
+				"steer",
+				...(hostToolsRegistered ? ["inbox"] : []),
+				...(ctx?.hasUI !== false && relaysApprovals(ctx?.ui)
+					? ["approvals"]
+					: []),
+			],
 			...defined({
 				resumeKey,
 				sessionFile,

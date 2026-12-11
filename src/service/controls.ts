@@ -268,7 +268,8 @@ type ControlDeps = {
 	lookup: (id: string) => Agent | undefined;
 	commandChild?: (id: string) => Promise<Agent | undefined>;
 	machineId?: () => string;
-	sessions: Pick<Sessions, "extensionFor">;
+	sessions: Pick<Sessions, "extensionFor"> &
+		Partial<Pick<Sessions, "supports">>;
 	acting?: Acting;
 	store?: Store;
 	invokeSkill?: InvokeSkill;
@@ -409,8 +410,13 @@ export class Controls {
 				return false;
 			}
 		}
-		if (agent.harness === "omp" || agent.harness === "pi")
-			return !!this.d.sessions.extensionFor(agent.id);
+		if (agent.harness === "omp" || agent.harness === "pi") {
+			const extension = this.d.sessions.extensionFor(agent.id);
+			return (
+				!!extension &&
+				this.d.sessions.supports?.(extension, "approvals") === true
+			);
+		}
 		return false;
 	}
 

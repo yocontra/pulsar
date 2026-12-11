@@ -246,9 +246,15 @@ describe("YOLO runtime auto-approve", () => {
 		const rig = await createHttpRig({ prefix: "yolo-http", tempDir: true });
 		cleanups.push(rig.close);
 
+		const dialogsOnly = rig.attachExtension({
+			harness: "pi",
+			sessionId: "dialogs-only",
+		});
+		expect(await rig.service.controls.canYolo(dialogsOnly.agent)).toBe(false);
 		const { agent } = rig.attachExtension({
 				harness: "pi",
 				sessionId: "c-http-1",
+				capabilities: ["approvals"],
 				cwd: "/repo",
 				project: "repo",
 			}),
@@ -275,6 +281,7 @@ describe("YOLO runtime auto-approve", () => {
 			registration({
 				harness: "pi",
 				sessionId: "rpc-yolo-1",
+				capabilities: ["approvals"],
 				cwd: "/repo",
 				project: "repo",
 				role: "extension",

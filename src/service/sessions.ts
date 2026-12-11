@@ -111,7 +111,8 @@ export class Sessions {
 			| "wake-children"
 			| "inbox"
 			| "commands"
-			| "skills",
+			| "skills"
+			| "approvals",
 	) {
 		return this.capabilities.get(caller)?.includes(capability) === true;
 	}

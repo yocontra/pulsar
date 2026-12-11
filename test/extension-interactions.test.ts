@@ -9,6 +9,7 @@ import {
 	type Relay,
 	type RelayRequest,
 	type RelayResult,
+	relaysApprovals,
 	relayUi,
 } from "../src/extension-interactions.ts";
 
@@ -96,7 +97,9 @@ test("relayUi arbitrates app vs terminal answers, maps session approvals & wraps
 	const d4 = dialog<string>(),
 		ui4: Record<string, unknown> = { approve: d4.fn },
 		f4 = fakeRelay();
+	expect(relaysApprovals(ui4)).toBe(false);
 	relayUi(ui4, f4.relay);
+	expect(relaysApprovals(ui4)).toBe(true);
 	const p4 = (ui4.approve as (...a: unknown[]) => Promise<unknown>)({
 		full: "rm -rf build",
 		session: "Allow rm",

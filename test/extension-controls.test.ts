@@ -186,6 +186,8 @@ describe("extension control requests", () => {
 			unchanged = nextUnchanged;
 			expect(await set(m)).toMatchObject(want);
 		}
+		state.goal.status = "new-status";
+		expect(await read()).toMatchObject({ result: "unsupported" });
 		state.goal.status = "paused";
 		expect([
 			await read(),
