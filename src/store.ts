@@ -546,27 +546,30 @@ function parseSpec(spec: string): FieldToken[] {
 	return tokens;
 }
 
+const READERS: Record<string, (v: unknown) => unknown> = {
+	str,
+	optStr,
+	num,
+	num0: (v) => num(v ?? 0),
+	num3: (v) => num(v ?? 3),
+	optNum,
+	bool: (v) => bool(v),
+	bool1: (v) => bool(v, 1),
+	arr: jsonArr,
+	json: jsonParse,
+	jsonReq: (v) => JSON.parse(str(v)),
+};
+
 function readRow<T>(spec: string, r: Row, extra?: Record<string, unknown>): T {
 	const out: Record<string, unknown> = {};
 	for (const { key, col, kind } of parseSpec(spec)) {
 		const v = r[col];
-		if (kind === "str") out[key] = str(v);
-		else if (kind === "optStr") out[key] = optStr(v);
-		else if (kind === "optU") {
+		if (kind === "optU") {
 			if (v != null) out[key] = str(v);
-		} else if (kind === "num") out[key] = num(v);
-		else if (kind === "num0") out[key] = num(v ?? 0);
-		else if (kind === "num3") out[key] = num(v ?? 3);
-		else if (kind === "optNum") out[key] = optNum(v);
-		else if (kind === "bool") out[key] = bool(v);
-		else if (kind === "bool1") out[key] = bool(v, 1);
-		else if (kind === "arr") out[key] = jsonArr(v);
-		else if (kind === "json") out[key] = jsonParse(v);
-		else if (kind === "jsonReq") out[key] = JSON.parse(str(v));
-		else if (kind.startsWith("enum(")) {
+		} else if (kind.startsWith("enum(")) {
 			const [opts, fb] = kind.slice(5, -1).split("|");
 			out[key] = oneOf(v, opts!.split(","), fb === "" ? null : fb!);
-		}
+		} else out[key] = READERS[kind]!(v);
 	}
 	if (extra) Object.assign(out, extra);
 	return out as T;
@@ -578,31 +581,31 @@ const encodeVals = (
 ): SqlParam[] =>
 	tokens.map(({ key, kind }) => {
 		const v = src[key];
-		if (kind === "json") return v != null ? JSON.stringify(v) : null;
-		if (kind === "bool") return v ? 1 : 0;
+		if (kind === "json" || kind === "arr" || kind === "jsonReq")
+			return v != null ? JSON.stringify(v) : null;
+		if (kind === "bool" || kind === "bool1") return v ? 1 : 0;
 		return (v ?? null) as SqlParam;
 	});
 
-function toMessage(r: Row): Message {
-	const payload = jsonParse<HitlPayload>(r.payload_json);
-	return {
-		id: str(r.id),
-		threadId: str(r.thread_id),
-		fromId: str(r.from_id),
-		fromName: str(r.from_name),
-		to: str(r.to_spec),
-		body: str(r.body),
-		...(typeof r.image_refs === "string" && {
-			imageRefs: jsonArr(r.image_refs),
-		}),
-		...(payload && { payload }),
-		priority: r.priority as Message["priority"],
-		replyTo: optStr(r.reply_to),
-		expectReply: bool(r.expect_reply),
-		createdAt: num(r.created_at),
-		...(num(r.tracked) > 0 ? { tracked: num(r.tracked) as 1 | 2 } : {}),
-	};
-}
+const toMessage = (r: Row): Message => ({
+	id: str(r.id),
+	threadId: str(r.thread_id),
+	fromId: str(r.from_id),
+	fromName: str(r.from_name),
+	to: str(r.to_spec),
+	body: str(r.body),
+	...(typeof r.image_refs === "string" && {
+		imageRefs: jsonArr(r.image_refs),
+	}),
+	...(r.payload_json
+		? { payload: jsonParse<HitlPayload>(r.payload_json)! }
+		: {}),
+	priority: r.priority as Message["priority"],
+	replyTo: optStr(r.reply_to),
+	expectReply: bool(r.expect_reply),
+	createdAt: num(r.created_at),
+	...(num(r.tracked) > 0 ? { tracked: num(r.tracked) as 1 | 2 } : {}),
+});
 
 function toReceipt(r: Row, prefix = ""): Receipt {
 	const g = (k: string) => r[`${prefix}${k}`];
@@ -657,34 +660,6 @@ interface SavedIdentity {
 	inbound: Agent["inbound"] | null;
 }
 
-const READ = {
-	pool: "nodeId name login:optStr verdict:enum(deny|allow) at:num",
-	audit: "at:num principal op target:optStr detail:optStr ok:bool",
-	tracked: "messageId machineId targets:arr sig until:num",
-	peer: "machineId name node:optStr dnsName:optStr port:optNum allowed:bool pulsarVersion:optStr fedProtocol:json lastSeen:num",
-	prefs:
-		"root defaultProfileId:optStr copyEnv:bool setupCmd:optStr updatedAt:num",
-	profile:
-		"id name harness:optStr model:optStr effort:optStr mode:optStr worktree:bool copyEnv:bool tags:arr promptPrefix:optStr setupCmd:optStr updatedAt:num",
-	cp: "id agentId agentName cwd repoRoot turnId:optU eventId:optU label:optU headSha:optU ref commitSha treeSha filesChanged:num createdAt:num",
-	attr: "sha repoRoot agentId agentName harness machine branch:optU turnId:optU eventId:optU summary:optU recordedAt:num",
-	outbox:
-		"peer=peer_machine messageId targetIds:arr attempts:num nextAttemptAt:num lastError:optStr createdAt:num expiresAt:num sender:optStr",
-	room: "slug title goal:optStr kind:enum(swarm,committee|room) createdBy createdByName archived:bool createdAt:num updatedAt:num",
-	member:
-		"roomSlug memberId memberName role:enum(coordinator,worker,verifier,monitor,operator|member) joinedAt:num lastReadSeq:num",
-	roomMsg:
-		"id roomSlug seq:num fromId fromName fromHarness:optStr fromKind:enum(operator,system|agent) body mentions=mentions_json:arr replyTo:optStr pinned:bool createdAt:num",
-	lane: "slug title goal:optStr roomSlug:optStr createdBy:optStr createdAt:num updatedAt:num archivedAt:optNum",
-	task: "id laneSlug title description:optStr status:enum(claimed,done,failed,cancelled|pending) priority:num0 deps:arr files:arr ownerId:optStr ownerName:optStr leaseUntil:optNum attempts:num0 maxAttempts:num3 result:optStr error:optStr createdAt:num updatedAt:num",
-	sched:
-		"id name kind:enum(heartbeat|cron) expr:optStr intervalSec:optNum target prompt skipIfBusy:bool1 status:enum(paused|active) nextRunAt:optNum lastRunAt:optNum lastStatus:enum(ok,skipped,error|) lastError:optStr createdBy:optStr createdAt:num updatedAt:num",
-	schedRun:
-		"id scheduleId startedAt:num finishedAt:optNum status detail:optStr",
-	hitl: "id messageId agentId agentName kind:enum(visual,secret|choices) title:optStr body payload=payload_json:jsonReq status:enum(answered,dismissed,expired|pending) answer=answer_json:json createdAt:num answeredAt:optNum",
-	rule: "id pattern match=match_type:enum(regex,contains|prefix) action:enum(deny,allow|confirm) reason:optStr enabled:bool1 createdAt:num updatedAt:num",
-} as const;
-
 function toWorkflowRun(r: Row): WorkflowRunInfo {
 	const p = safeJsonParse<unknown>(r.args);
 	return {
@@ -704,9 +679,88 @@ function toWorkflowRun(r: Row): WorkflowRunInfo {
 	};
 }
 
-const toCheckpoint = (r: Row) => readRow<StoredCheckpoint>(READ.cp, r);
+const CLAIM_CLEAR = "owner_id=NULL,owner_name=NULL,lease_until=NULL";
 
+const T = {
+	messages: [
+		toMessage,
+		"id threadId fromId fromName to=to_spec body priority replyTo expectReply createdAt originMachine receivedAt tracked imageRefs:json replyRefs:json originOperator payload=payload_json:json",
+	],
+	receipts: [(r: Row) => toReceipt(r), ""],
+	pool_members: ["nodeId name login:optStr verdict:enum(deny|allow) at:num"],
+	audit: ["at:num principal op target:optStr detail:optStr ok:bool"],
+	outbox: [
+		"peer=peer_machine messageId targetIds:arr attempts:num nextAttemptAt:num lastError:optStr createdAt:num expiresAt:num sender:optStr",
+		"peer=peer_machine messageId targetIds:json attempts nextAttemptAt createdAt expiresAt sender",
+	],
+	fed_tracking: ["messageId machineId targets:arr sig until:num"],
+	peers: [
+		"machineId name node:optStr dnsName:optStr port:optNum allowed:bool pulsarVersion:optStr fedProtocol:json lastSeen:num",
+		"machineId name node dnsName allowed:bool pulsarVersion fedProtocol:json lastSeen createdAt port",
+	],
+	agent_lineage: ["", "agentId parentId kind createdAt"],
+	agent_archives: ["", "agentId archivedAt archivedBy"],
+	agent_profiles: [
+		"id name harness:optStr model:optStr effort:optStr mode:optStr worktree:bool copyEnv:bool tags:arr promptPrefix:optStr setupCmd:optStr updatedAt:num",
+	],
+	project_prefs: [
+		"root defaultProfileId:optStr copyEnv:bool setupCmd:optStr updatedAt:num",
+	],
+	turn_checkpoints: [
+		"id agentId agentName cwd repoRoot turnId:optU eventId:optU label:optU headSha:optU ref commitSha treeSha filesChanged:num createdAt:num",
+	],
+	commit_attributions: [
+		(r: Row) =>
+			readRow<AttributionRow>(
+				"sha repoRoot agentId agentName harness machine branch:optU turnId:optU eventId:optU summary:optU recordedAt:num",
+				r,
+				{ shortSha: str(r.sha).slice(0, 8) },
+			),
+		"sha repoRoot agentId agentName harness machine branch turnId eventId summary recordedAt",
+	],
+	agent_summaries: ["", "agentId summary turnId updatedAt"],
+	rooms: [
+		"slug title goal:optStr kind:enum(swarm,committee|room) createdBy createdByName archived:bool createdAt:num updatedAt:num",
+	],
+	room_members: [
+		"roomSlug memberId memberName role:enum(coordinator,worker,verifier,monitor,operator|member) joinedAt:num lastReadSeq:num",
+	],
+	room_messages: [
+		"id roomSlug seq:num fromId fromName fromHarness:optStr fromKind:enum(operator,system|agent) body mentions=mentions_json:arr replyTo:optStr pinned:bool createdAt:num",
+	],
+	lanes: [
+		"slug title goal:optStr roomSlug:optStr createdBy:optStr createdAt:num updatedAt:num archivedAt:optNum",
+		"slug title goal roomSlug createdBy createdAt updatedAt",
+	],
+	lane_tasks: [
+		"id laneSlug title description:optStr status:enum(claimed,done,failed,cancelled|pending) priority:num0 deps:arr files:arr ownerId:optStr ownerName:optStr leaseUntil:optNum attempts:num0 maxAttempts:num3 result:optStr error:optStr createdAt:num updatedAt:num",
+		"id laneSlug title description priority deps:json files:json maxAttempts createdAt updatedAt",
+	],
+	schedules: [
+		"id name kind:enum(heartbeat|cron) expr:optStr intervalSec:optNum target prompt skipIfBusy:bool1 status:enum(paused|active) nextRunAt:optNum lastRunAt:optNum lastStatus:enum(ok,skipped,error|) lastError:optStr createdBy:optStr createdAt:num updatedAt:num",
+		"id name kind expr intervalSec target prompt skipIfBusy:bool nextRunAt createdBy createdAt updatedAt",
+	],
+	schedule_runs: [
+		"id scheduleId startedAt:num finishedAt:optNum status detail:optStr",
+	],
+	workflow_runs: [
+		toWorkflowRun,
+		"id name args:json status exitCode stdout stderr startedAt finishedAt triggeredBy",
+	],
+	hitl_requests: [
+		"id messageId agentId agentName kind:enum(visual,secret|choices) title:optStr body payload=payload_json:jsonReq status:enum(answered,dismissed,expired|pending) answer=answer_json:json createdAt:num answeredAt:optNum",
+		"id messageId agentId agentName kind title body payload=payload_json:json createdAt",
+	],
+	command_rules: [
+		"id pattern match=match_type:enum(regex,contains|prefix) action:enum(deny,allow|confirm) reason:optStr enabled:bool1 createdAt:num updatedAt:num",
+	],
+} as const;
+type TKey = keyof typeof T;
 interface TableRow {
+	messages: Message;
+	receipts: Receipt;
+	pool_members: PoolMemberRow;
+	audit: AuditRow;
 	outbox: OutboxEntry;
 	fed_tracking: TrackedCopy;
 	peers: PeerRecord;
@@ -717,6 +771,7 @@ interface TableRow {
 	rooms: StoredRoom;
 	room_members: RoomMemberInfo;
 	room_messages: RoomMessageInfo;
+	lanes: Omit<LaneSummary, "counts">;
 	lane_tasks: LaneTaskInfo;
 	schedules: ScheduleInfo;
 	schedule_runs: ScheduleRunInfo;
@@ -724,81 +779,6 @@ interface TableRow {
 	hitl_requests: HitlRequestInfo;
 	command_rules: CommandRule;
 }
-
-const T = {
-	outbox: [
-		(r: Row) => readRow<OutboxEntry>(READ.outbox, r),
-		"peer=peer_machine messageId targetIds:json attempts nextAttemptAt createdAt expiresAt sender",
-	],
-	fed_tracking: [
-		(r: Row) => readRow<TrackedCopy>(READ.tracked, r),
-		"messageId machineId targets:json sig until",
-	],
-	peers: [
-		(r: Row) => readRow<PeerRecord>(READ.peer, r),
-		"machineId name node dnsName allowed:bool pulsarVersion fedProtocol:json lastSeen createdAt port",
-	],
-	agent_lineage: [null, "agentId parentId kind createdAt"],
-	agent_archives: [null, "agentId archivedAt archivedBy"],
-	agent_profiles: [
-		(r: Row) => readRow<AgentProfile>(READ.profile, r),
-		"id name harness model effort mode worktree:bool copyEnv:bool tags:json promptPrefix setupCmd updatedAt",
-	],
-	project_prefs: [
-		(r: Row) => readRow<ProjectPrefs>(READ.prefs, r),
-		"root defaultProfileId copyEnv:bool setupCmd updatedAt",
-	],
-	turn_checkpoints: [
-		toCheckpoint,
-		"id agentId agentName cwd repoRoot turnId eventId label ref commitSha treeSha headSha filesChanged createdAt",
-	],
-	commit_attributions: [
-		(r: Row) =>
-			readRow<AttributionRow>(READ.attr, r, {
-				shortSha: str(r.sha).slice(0, 8),
-			}),
-		"sha repoRoot agentId agentName harness machine branch turnId eventId summary recordedAt",
-	],
-	agent_summaries: [null, "agentId summary turnId updatedAt"],
-	rooms: [
-		(r: Row) => readRow<StoredRoom>(READ.room, r),
-		"slug title goal kind createdBy createdByName archived createdAt updatedAt",
-	],
-	room_members: [
-		(r: Row) => readRow<RoomMemberInfo>(READ.member, r),
-		"roomSlug memberId memberName role joinedAt lastReadSeq",
-	],
-	room_messages: [
-		(r: Row) => readRow<RoomMessageInfo>(READ.roomMsg, r),
-		"id roomSlug seq fromId fromName fromHarness fromKind body mentions=mentions_json:json replyTo pinned:bool createdAt",
-	],
-	lanes: [null, "slug title goal roomSlug createdBy createdAt updatedAt"],
-	lane_tasks: [
-		(r: Row) => readRow<LaneTaskInfo>(READ.task, r),
-		"id laneSlug title description priority deps:json files:json maxAttempts createdAt updatedAt",
-	],
-	schedules: [
-		(r: Row) => readRow<ScheduleInfo>(READ.sched, r),
-		"id name kind expr intervalSec target prompt skipIfBusy:bool nextRunAt createdBy createdAt updatedAt",
-	],
-	schedule_runs: [
-		(r: Row) => readRow<ScheduleRunInfo>(READ.schedRun, r),
-		"id scheduleId startedAt finishedAt status detail",
-	],
-	workflow_runs: [
-		toWorkflowRun,
-		"id name args:json status exitCode stdout stderr startedAt finishedAt triggeredBy",
-	],
-	hitl_requests: [
-		(r: Row) => readRow<HitlRequestInfo>(READ.hitl, r),
-		"id messageId agentId agentName kind title body payload=payload_json:json createdAt",
-	],
-	command_rules: [
-		(r: Row) => readRow<CommandRule>(READ.rule, r),
-		"id pattern match=match_type action reason enabled:bool createdAt updatedAt",
-	],
-} as const;
-type TKey = keyof typeof T;
 
 export class Store {
 	readonly db: DatabaseSyncType;
@@ -847,22 +827,21 @@ export class Store {
 	changes(sql: string, ...args: SqlParam[]) {
 		return num(this.stmt(sql).run(...args).changes) > 0;
 	}
-	private getBy<T>(t: string, w: string, m: (r: Row) => T, ...a: SqlParam[]) {
-		return this.mapOne(`SELECT * FROM ${t} WHERE ${w} LIMIT 1`, m, ...a);
-	}
-	private listBy<T>(
-		t: string,
-		tail: string,
-		m: (r: Row) => T,
-		...a: SqlParam[]
-	) {
-		return this.mapAll(`SELECT * FROM ${t}${tail ? ` ${tail}` : ""}`, m, ...a);
-	}
 	private col(t: string, c: string, w: string, ...a: SqlParam[]) {
 		return this.one(`SELECT ${c} AS v FROM ${t} WHERE ${w}`, ...a)?.v;
 	}
-	private setCols(t: string, s: string, w: string, ...a: SqlParam[]) {
+	private u(t: string, s: string, w: string, ...a: SqlParam[]) {
 		return this.changes(`UPDATE ${t} SET ${s} WHERE ${w}`, ...a);
+	}
+	private rcpt(s: string, w: string, ...a: SqlParam[]) {
+		return this.u("receipts", s, w, ...a);
+	}
+	private lt(s: string, w: string, ...a: SqlParam[]) {
+		return this.u("lane_tasks", s, w, ...a);
+	}
+	private dec<K extends keyof TableRow>(t: K, r: Row): TableRow[K] {
+		const m = T[t][0];
+		return (typeof m === "string" ? readRow(m, r) : m(r)) as TableRow[K];
 	}
 	private del(t: string, w: string, ...a: SqlParam[]) {
 		return this.changes(`DELETE FROM ${t} WHERE ${w}`, ...a);
@@ -902,22 +881,24 @@ export class Store {
 		...a: SqlParam[]
 	): TableRow[K] | null {
 		const row = this.one(`SELECT * FROM ${t} WHERE ${w} LIMIT 1`, ...a);
-		return row ? (T[t][0](row) as TableRow[K]) : null;
+		return row ? this.dec(t, row) : null;
 	}
 	private l<K extends keyof TableRow>(
 		t: K,
 		tail: string,
 		...a: SqlParam[]
 	): TableRow[K][] {
-		const sql = `SELECT * FROM ${t}${tail ? ` ${tail}` : ""}`;
-		return this.all(sql, ...a).map((r) => T[t][0](r) as TableRow[K]);
+		return this.all(`SELECT * FROM ${t}${tail ? ` ${tail}` : ""}`, ...a).map(
+			(r) => this.dec(t, r),
+		);
 	}
 	private putT(
 		t: TKey,
 		src: Record<string, unknown>,
 		opts?: Parameters<Store["put"]>[3],
 	) {
-		return this.put(t, src, T[t][1], opts);
+		const e = T[t];
+		return this.put(t, src, (e.length > 1 ? e[1] : e[0]) as string, opts);
 	}
 	private patchFrom(
 		table: string,
@@ -997,14 +978,10 @@ export class Store {
 		return optStr(this.col("meta", "value", "key = ?", key));
 	}
 	poolMembers() {
-		return this.listBy("pool_members", "ORDER BY name", (r) =>
-			readRow<PoolMemberRow>(READ.pool, r),
-		);
+		return this.l("pool_members", "ORDER BY name");
 	}
 	setPoolMember(m: PoolMemberRow) {
-		this.put("pool_members", { ...m }, "nodeId name login verdict at", {
-			conflict: "node_id",
-		});
+		this.putT("pool_members", { ...m }, { conflict: "node_id" });
 	}
 	removePoolMember(nodeId: string) {
 		this.del("pool_members", "node_id = ?", nodeId);
@@ -1064,24 +1041,16 @@ export class Store {
 		} = {},
 	): boolean {
 		this.writes++;
-		return (
-			num(
-				this.put(
-					"messages",
-					{
-						...m,
-						expectReply: m.expectReply ? 1 : 0,
-						tracked: m.tracked ?? 0,
-						originMachine: opts.originMachine ?? null,
-						receivedAt: opts.receivedAt ?? m.createdAt,
-						replyRefs: opts.replyRefs ?? null,
-						originOperator: opts.originOperator ?? null,
-					},
-					"id threadId fromId fromName to=to_spec body priority replyTo expectReply createdAt originMachine receivedAt tracked imageRefs:json replyRefs:json originOperator payload=payload_json:json",
-					{ or: "IGNORE" },
-				).changes,
-			) > 0
-		);
+		const row = {
+			...m,
+			expectReply: m.expectReply ? 1 : 0,
+			tracked: m.tracked ?? 0,
+			originMachine: opts.originMachine ?? null,
+			receivedAt: opts.receivedAt ?? m.createdAt,
+			replyRefs: opts.replyRefs ?? null,
+			originOperator: opts.originOperator ?? null,
+		};
+		return num(this.putT("messages", row, { or: "IGNORE" }).changes) > 0;
 	}
 	addAddressedMessage(message: Message, recipients: string[]) {
 		return this.addMessage(message, {
@@ -1096,7 +1065,7 @@ export class Store {
 			agentId,
 			agentId,
 		);
-		this.setCols(
+		this.u(
 			"receipts",
 			"sharing_revoked=1,state=CASE WHEN state IN ('queued','held') THEN 'withdrawn' ELSE state END,due_at=NULL",
 			"agent_id=? OR message_id IN (SELECT id FROM messages WHERE from_id=?)",
@@ -1105,15 +1074,8 @@ export class Store {
 		);
 	}
 	deliveryRevoked(messageId: string, agentId: string) {
-		return (
-			this.col(
-				"receipts",
-				"sharing_revoked",
-				"message_id=? AND agent_id=?",
-				messageId,
-				agentId,
-			) === 1
-		);
+		const w = "message_id=? AND agent_id=?";
+		return this.col("receipts", "sharing_revoked", w, messageId, agentId) === 1;
 	}
 	requireReplyProof(
 		messageId: string,
@@ -1121,8 +1083,7 @@ export class Store {
 		revision?: number,
 		operator?: string | null,
 	) {
-		this.setCols(
-			"receipts",
+		this.rcpt(
 			"proof_required=1,reply_revision=?,reply_operator=?",
 			"message_id=? AND agent_id=? AND proof_required=0",
 			revision ?? null,
@@ -1217,7 +1178,7 @@ export class Store {
 		);
 	}
 	getMessage(id: string) {
-		return this.getBy("messages", "id = ?", toMessage, id);
+		return this.g("messages", "id=?", id);
 	}
 
 	setReceipt(
@@ -1226,26 +1187,9 @@ export class Store {
 		queuedAction: QueuedDeliveryAction = "wait",
 	): boolean {
 		this.writes++;
-		return this.changes(
-			`INSERT INTO receipts (message_id, agent_id, agent_name, state, via, detail, updated_at, attempt, result, resume_key, queued_action, ordered_done)
-			 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, COALESCE(?8, 1), ?9, ?10, ?11, ?12)
-			 ON CONFLICT(message_id, agent_id) DO UPDATE SET
-			   state = excluded.state, via = COALESCE(excluded.via, receipts.via),
-			   detail = excluded.detail, updated_at = excluded.updated_at, ordered_done = excluded.ordered_done, queued_action = excluded.queued_action,
-			   attempt = COALESCE(?8, receipts.attempt),
-			   result = COALESCE(excluded.result, receipts.result),
-			   resume_key = COALESCE(receipts.resume_key, excluded.resume_key),
-			   provider_thread = CASE WHEN COALESCE(?8, receipts.attempt) > receipts.attempt THEN NULL ELSE receipts.provider_thread END,
-			   provider_input = CASE WHEN COALESCE(?8, receipts.attempt) > receipts.attempt THEN NULL ELSE receipts.provider_input END,
-			   provider_check_at = CASE WHEN COALESCE(?8, receipts.attempt) > receipts.attempt THEN NULL ELSE receipts.provider_check_at END
-			 WHERE receipts.sharing_revoked=0 AND ((receipts.state <> 'unknown' AND COALESCE(?8, receipts.attempt) > receipts.attempt)
-			   OR (receipts.state = 'replied' AND excluded.state = 'done' AND COALESCE(?8, receipts.attempt) = receipts.attempt)
-			   OR (receipts.state = 'unknown' AND COALESCE(?8, receipts.attempt) = receipts.attempt
-			     AND excluded.state IN ('delivered', 'read', 'acked', 'replied', 'done')
-			     AND excluded.updated_at >= receipts.updated_at)
-			   OR (COALESCE(?8, receipts.attempt) = receipts.attempt AND receipts.state NOT IN ${FINAL_SQL}
-			     AND (excluded.state <> 'unknown' OR receipts.state IN ('queued', 'sent', 'held', 'failed'))
-			     AND NOT (receipts.state = 'acked' AND excluded.state IN ('sent', 'delivered', 'read'))))`,
+		const att = "COALESCE(?8, receipts.attempt)";
+		const sql = `INSERT INTO receipts (message_id, agent_id, agent_name, state, via, detail, updated_at, attempt, result, resume_key, queued_action, ordered_done) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, COALESCE(?8, 1), ?9, ?10, ?11, ?12) ON CONFLICT(message_id, agent_id) DO UPDATE SET state = excluded.state, via = COALESCE(excluded.via, receipts.via), detail = excluded.detail, updated_at = excluded.updated_at, ordered_done = excluded.ordered_done, queued_action = excluded.queued_action, attempt = ${att}, result = COALESCE(excluded.result, receipts.result), resume_key = COALESCE(receipts.resume_key, excluded.resume_key), provider_thread = CASE WHEN ${att} > receipts.attempt THEN NULL ELSE receipts.provider_thread END, provider_input = CASE WHEN ${att} > receipts.attempt THEN NULL ELSE receipts.provider_input END, provider_check_at = CASE WHEN ${att} > receipts.attempt THEN NULL ELSE receipts.provider_check_at END WHERE receipts.sharing_revoked=0 AND ((receipts.state <> 'unknown' AND ${att} > receipts.attempt) OR (receipts.state = 'replied' AND excluded.state = 'done' AND ${att} = receipts.attempt) OR (receipts.state = 'unknown' AND ${att} = receipts.attempt AND excluded.state IN ('delivered', 'read', 'acked', 'replied', 'done') AND excluded.updated_at >= receipts.updated_at) OR (${att} = receipts.attempt AND receipts.state NOT IN ${FINAL_SQL} AND (excluded.state <> 'unknown' OR receipts.state IN ('queued', 'sent', 'held', 'failed')) AND NOT (receipts.state = 'acked' AND excluded.state IN ('sent', 'delivered', 'read'))))`;
+		const a: SqlParam[] = [
 			r.messageId,
 			r.agentId,
 			r.agentName,
@@ -1258,7 +1202,8 @@ export class Store {
 			resumeKey ?? null,
 			queuedAction,
 			num(r.orderedDone === true),
-		);
+		];
+		return this.changes(sql, ...a);
 	}
 
 	reserveProviderDelivery(
@@ -1267,17 +1212,17 @@ export class Store {
 		identity: ProviderDelivery | null,
 	) {
 		if (!identity) {
-			this.setCols(
-				"receipts",
-				"state='queued',via=NULL,provider_thread=NULL,provider_input=NULL,provider_check_at=NULL",
+			const s =
+				"state='queued',via=NULL,provider_thread=NULL,provider_input=NULL,provider_check_at=NULL";
+			this.rcpt(
+				s,
 				"message_id=? AND agent_id=? AND via='codex-queue-pending'",
 				messageId,
 				agentId,
 			);
 			return true;
 		}
-		return this.setCols(
-			"receipts",
+		return this.rcpt(
 			"state='sent',via='codex-queue-pending',due_at=NULL,provider_thread=?,provider_input=?,provider_check_at=?",
 			"message_id=? AND agent_id=? AND state IN ('queued','sent') AND provider_input IS NULL",
 			identity.threadId,
@@ -1306,10 +1251,11 @@ export class Store {
 		identity: ProviderDelivery,
 		at: number | null,
 	) {
-		this.setCols(
-			"receipts",
+		const w =
+			"message_id=? AND agent_id=? AND provider_thread=? AND provider_input=? AND state IN ('sent','unknown')";
+		this.rcpt(
 			"provider_check_at=?",
-			"message_id=? AND agent_id=? AND provider_thread=? AND provider_input=? AND state IN ('sent','unknown')",
+			w,
 			at,
 			r.messageId,
 			r.agentId,
@@ -1318,10 +1264,13 @@ export class Store {
 		);
 	}
 	confirmProviderDelivery(r: Receipt, identity: ProviderDelivery, now: number) {
-		return this.setCols(
-			"receipts",
-			"state='delivered',via='codex-queue-consumed',detail=NULL,updated_at=?,provider_check_at=NULL,due_at=NULL",
-			"message_id=? AND agent_id=? AND provider_thread=? AND provider_input=? AND state IN ('sent','unknown')",
+		const s =
+			"state='delivered',via='codex-queue-consumed',detail=NULL,updated_at=?,provider_check_at=NULL,due_at=NULL";
+		const w =
+			"message_id=? AND agent_id=? AND provider_thread=? AND provider_input=? AND state IN ('sent','unknown')";
+		return this.rcpt(
+			s,
+			w,
 			now,
 			r.messageId,
 			r.agentId,
@@ -1330,19 +1279,22 @@ export class Store {
 		);
 	}
 	recoverNativeHookReceipts() {
-		this.setCols(
-			"receipts",
-			"state='unknown',due_at=NULL,detail=?,updated_at=?",
-			"state = 'sent' AND via IN ('native-hook','native-wake','codex-queue-pending') AND (instr(agent_id, '/') = 0 OR (instr(agent_id, ':') BETWEEN 1 AND instr(agent_id, '/') - 1 AND substr(agent_id, instr(agent_id, '/'), 5) = '/sub:'))",
+		const s = "state='unknown',due_at=NULL,detail=?,updated_at=?";
+		const w =
+			"state = 'sent' AND via IN ('native-hook','native-wake','codex-queue-pending') AND (instr(agent_id, '/') = 0 OR (instr(agent_id, ':') BETWEEN 1 AND instr(agent_id, '/') - 1 AND substr(agent_id, instr(agent_id, '/'), 5) = '/sub:'))";
+		this.rcpt(
+			s,
+			w,
 			"Delivery unknown: the daemon restarted before the native session confirmed submission.",
 			Date.now(),
 		);
 	}
 	forceReceipt(r: Receipt) {
 		this.writes++;
-		this.setCols(
-			"receipts",
-			"state=?,via=COALESCE(?,via),detail=?,updated_at=?,attempt=COALESCE(?,attempt),result=COALESCE(?,result)",
+		const s =
+			"state=?,via=COALESCE(?,via),detail=?,updated_at=?,attempt=COALESCE(?,attempt),result=COALESCE(?,result)";
+		this.rcpt(
+			s,
 			"message_id = ? AND agent_id = ?",
 			r.state,
 			r.via,
@@ -1355,13 +1307,12 @@ export class Store {
 		);
 	}
 	setTracked(messageId: string, level: 0 | 1 | 2) {
-		this.setCols("messages", "tracked=?", "id=?", level, messageId);
+		this.u("messages", "tracked=?", "id=?", level, messageId);
 	}
 	receipt(messageId: string, agentId: string) {
-		return this.getBy(
+		return this.g(
 			"receipts",
-			"message_id = ? AND agent_id = ?",
-			(r) => toReceipt(r),
+			"message_id=? AND agent_id=?",
 			messageId,
 			agentId,
 		);
@@ -1379,8 +1330,7 @@ export class Store {
 			harness === "pi"
 				? "Waiting for Pi to consume the message"
 				: "Waiting for Dirac to confirm the whisper";
-		const changed = this.setCols(
-			"receipts",
+		const changed = this.rcpt(
 			"via=?,delivered_gen=?,due_at=?,detail=?,updated_at=?",
 			"message_id = ? AND agent_id = ? AND state = 'sent' AND EXISTS (SELECT 1 FROM messages WHERE id = receipts.message_id AND priority = 'urgent') AND (via = 'extension' OR (via = ? AND delivered_gen = ?))",
 			via,
@@ -1410,9 +1360,10 @@ export class Store {
 		);
 	}
 	pendingAcpSteers(now: number): { receipt: Receipt; owner: string }[] {
-		return this.listBy(
-			"receipts",
-			"WHERE due_at <= ? AND state = 'sent' AND via IN (?,?) ORDER BY due_at LIMIT 200",
+		const sql =
+			"SELECT * FROM receipts WHERE due_at<=? AND state='sent' AND via IN (?,?) ORDER BY due_at LIMIT 200";
+		return this.mapAll(
+			sql,
 			(row) => ({
 				receipt: toReceipt(row),
 				owner: str(row.delivered_gen ?? ""),
@@ -1439,42 +1390,30 @@ export class Store {
 			key,
 		) as unknown as Pick<Receipt, "messageId" | "agentId">[];
 	}
+	private pending(w: string, ...a: SqlParam[]) {
+		return this.mapAll(`${PENDING_SELECT} AND ${w}`, toPending, ...a);
+	}
 	pendingDelivery(messageId: string, agentId: string) {
-		return this.mapOne(
-			`${PENDING_SELECT} AND r.message_id = ? AND r.agent_id = ?`,
-			toPending,
-			messageId,
-			agentId,
+		return (
+			this.pending("r.message_id=? AND r.agent_id=?", messageId, agentId)[0] ??
+			null
 		);
 	}
 	pendingFor(agentId: string) {
-		return this.mapAll(
-			`${PENDING_SELECT} AND r.agent_id = ? ORDER BY m.created_at, m.rowid`,
-			toPending,
-			agentId,
-		);
+		return this.pending("r.agent_id=? ORDER BY m.created_at, m.rowid", agentId);
 	}
 	pendingByResumeKey(key: string) {
-		return this.mapAll(
-			`${PENDING_SELECT} AND r.resume_key = ? ORDER BY m.created_at, m.rowid`,
-			toPending,
-			key,
-		);
+		return this.pending("r.resume_key=? ORDER BY m.created_at, m.rowid", key);
 	}
 	dueDeliveries(now: number, limit = 200) {
-		return this.mapAll(
-			`${PENDING_SELECT} AND r.due_at IS NOT NULL AND r.due_at <= ? ORDER BY r.due_at, m.created_at, m.rowid LIMIT ?`,
-			toPending,
+		return this.pending(
+			"r.due_at IS NOT NULL AND r.due_at<=? ORDER BY r.due_at, m.created_at, m.rowid LIMIT ?",
 			now,
 			limit,
 		);
 	}
 	clearFinalDue() {
-		this.setCols(
-			"receipts",
-			"due_at = NULL",
-			`due_at IS NOT NULL AND state IN ${FINAL_SQL}`,
-		);
+		this.rcpt("due_at=NULL", `due_at IS NOT NULL AND state IN ${FINAL_SQL}`);
 	}
 
 	setDelivery(
@@ -1488,25 +1427,14 @@ export class Store {
 			resumeKey?: string | null;
 		},
 	) {
-		const cols: string[] = [];
-		const vals: SqlParam[] = [];
-		for (const k of [
-			"dueAt",
-			"queuedAction",
-			"deliveredGen",
-			"ackedAt",
-			"resumeKey",
-		] as const)
-			if (f[k] !== undefined) {
-				cols.push(`${snake(k)}=?`);
-				vals.push(f[k]!);
-			}
-		if (cols.length)
-			this.setCols(
-				"receipts",
-				cols.join(","),
-				"message_id = ? AND agent_id = ?",
-				...vals,
+		const keys = (
+			["dueAt", "queuedAction", "deliveredGen", "ackedAt", "resumeKey"] as const
+		).filter((k) => f[k] !== undefined);
+		if (keys.length)
+			this.rcpt(
+				keys.map((k) => `${snake(k)}=?`).join(","),
+				"message_id=? AND agent_id=?",
+				...keys.map((k) => f[k]!),
 				messageId,
 				agentId,
 			);
@@ -1527,12 +1455,7 @@ export class Store {
 		);
 	}
 	receiptsFor(messageId: string) {
-		return this.listBy(
-			"receipts",
-			"WHERE message_id = ?",
-			(r) => toReceipt(r),
-			messageId,
-		);
+		return this.l("receipts", "WHERE message_id=?", messageId);
 	}
 	receiptPage(
 		messageId: string,
@@ -1540,10 +1463,10 @@ export class Store {
 		offset: number,
 		limit: number,
 	) {
-		return this.listBy(
+		const t = `WHERE message_id=?${state ? " AND state=?" : ""} ORDER BY agent_name, agent_id LIMIT ? OFFSET ?`;
+		return this.l(
 			"receipts",
-			`WHERE message_id = ?${state ? " AND state = ?" : ""} ORDER BY agent_name, agent_id LIMIT ? OFFSET ?`,
-			(r) => toReceipt(r),
+			t,
 			messageId,
 			...(state ? [state] : []),
 			limit,
@@ -1590,27 +1513,11 @@ export class Store {
 	metaDelete(key: string) {
 		this.del("meta", "key = ?", key);
 	}
-	audit(row: {
-		principal: string;
-		op: string;
-		target: string | null;
-		detail: string | null;
-		ok: boolean;
-		at?: number;
-	}) {
-		this.put(
-			"audit",
-			{ ...row, at: row.at ?? Date.now() },
-			"at principal op target detail ok:bool",
-		);
+	audit(row: Omit<AuditRow, "at"> & { at?: number }) {
+		this.putT("audit", { ...row, at: row.at ?? Date.now() });
 	}
 	auditLog(limit = 50) {
-		return this.listBy(
-			"audit",
-			"ORDER BY id DESC LIMIT ?",
-			(r) => readRow<AuditRow>(READ.audit, r),
-			limit,
-		);
+		return this.l("audit", "ORDER BY id DESC LIMIT ?", limit);
 	}
 
 	receiptTotals(messageId: string): Partial<Record<ReceiptState, number>> {
@@ -1635,11 +1542,12 @@ export class Store {
 		messageId: string,
 		attempt: number,
 	) {
+		const w =
+			"agent_id = ? AND message_id = ? AND attempt = ? AND state = 'sent' AND (via IS NULL OR via NOT IN (?, ?))";
 		if (
-			this.setCols(
-				"receipts",
+			this.rcpt(
 				"state='delivered',updated_at=?",
-				"agent_id = ? AND message_id = ? AND attempt = ? AND state = 'sent' AND (via IS NULL OR via NOT IN (?, ?))",
+				w,
 				Date.now(),
 				agentId,
 				messageId,
@@ -1685,14 +1593,8 @@ export class Store {
 	}
 	markReplied(agentId: string, messageId: string, now: number) {
 		this.writes++;
-		this.setCols(
-			"receipts",
-			"state='replied',updated_at=?",
-			"agent_id = ? AND message_id = ? AND state <> 'done'",
-			now,
-			agentId,
-			messageId,
-		);
+		const w = "agent_id = ? AND message_id = ? AND state <> 'done'";
+		this.rcpt("state='replied',updated_at=?", w, now, agentId, messageId);
 	}
 	held(agentId: string, scope?: string | null) {
 		return this.mapAll(
@@ -1723,40 +1625,25 @@ export class Store {
 		now: number,
 	) {
 		this.writes++;
-		return this.setCols(
-			"receipts",
-			"state='withdrawn',via='operator',detail=?,updated_at=?,due_at=NULL",
-			"message_id = ? AND agent_id = ? AND state IN ('queued', 'held')",
-			detail,
-			now,
-			messageId,
-			agentId,
-		);
+		const s =
+			"state='withdrawn',via='operator',detail=?,updated_at=?,due_at=NULL";
+		const w = "message_id = ? AND agent_id = ? AND state IN ('queued', 'held')";
+		return this.rcpt(s, w, detail, now, messageId, agentId);
 	}
 	setMessageBody(messageId: string, body: string) {
 		this.writes++;
 		const old = this.getMessage(messageId);
 		const refs =
 			old?.imageRefs && retainedImageRefs(old.imageRefs, old.body, body);
-		this.setCols(
-			"messages",
-			"body=?,image_refs=?",
-			"id=?",
-			body,
-			refs?.length ? JSON.stringify(refs) : null,
-			messageId,
-		);
+		const refJson = refs?.length ? JSON.stringify(refs) : null;
+		this.u("messages", "body=?,image_refs=?", "id=?", body, refJson, messageId);
 		if (old?.body.includes("Attached: ")) {
 			const kept = new Set(splitAttached(body).files.map((f) => f.path));
 			for (const f of splitAttached(old.body).files) {
 				const id = attachedUploadId(f.path);
+				const w = "message_id=? AND upload=? AND published=0";
 				if (id && !kept.has(f.path))
-					this.del(
-						"outgoing_previews",
-						"message_id=? AND upload=? AND published=0",
-						messageId,
-						id,
-					);
+					this.del("outgoing_previews", w, messageId, id);
 			}
 		}
 	}
@@ -1771,10 +1658,9 @@ export class Store {
 		this.del("receipts", "agent_id = ?", fromAgentId);
 	}
 	repliesTo(messageId: string) {
-		return this.listBy(
+		return this.l(
 			"messages",
-			"WHERE reply_to = ? ORDER BY created_at ASC",
-			toMessage,
+			"WHERE reply_to=? ORDER BY created_at ASC",
 			messageId,
 		);
 	}
@@ -1870,16 +1756,10 @@ export class Store {
 	prune(now: number, maxAgeMs: number) {
 		this.writes++;
 		const cutoff = now - maxAgeMs;
-		this.del(
-			"receipts",
-			"message_id IN (SELECT id FROM messages WHERE created_at < ?)",
-			cutoff,
-		);
-		this.del(
-			"outgoing_previews",
-			"published=0 AND message_id IN (SELECT id FROM messages WHERE created_at < ?)",
-			cutoff,
-		);
+		const oldMsgs =
+			"message_id IN (SELECT id FROM messages WHERE created_at < ?)";
+		this.del("receipts", oldMsgs, cutoff);
+		this.del("outgoing_previews", `published=0 AND ${oldMsgs}`, cutoff);
 		this.del("messages", "created_at < ?", cutoff);
 		this.del("uploaded_images", "expires <= ?", now);
 	}
@@ -1895,34 +1775,26 @@ export class Store {
 		expiresAt: number,
 		sender: string | null = null,
 	) {
-		const existing = this.col(
-			"outbox",
-			"target_ids",
-			"peer_machine=? AND message_id=?",
-			peer,
-			messageId,
-		);
+		const w = "peer_machine=? AND message_id=?";
+		const existing = this.col("outbox", "target_ids", w, peer, messageId);
 		const ids = existing
 			? [...new Set([...jsonArr(existing), ...targetIds])]
 			: targetIds;
-		this.putT(
-			"outbox",
-			{
-				peer,
-				messageId,
-				targetIds: ids,
-				attempts: 0,
-				nextAttemptAt: now,
-				createdAt: now,
-				expiresAt,
-				sender,
-			},
-			{
-				conflict: "peer_machine, message_id",
-				update: "targetIds nextAttemptAt",
-				extraSet: "sender=COALESCE(excluded.sender,outbox.sender)",
-			},
-		);
+		const row = {
+			peer,
+			messageId,
+			targetIds: ids,
+			attempts: 0,
+			nextAttemptAt: now,
+			createdAt: now,
+			expiresAt,
+			sender,
+		};
+		this.putT("outbox", row, {
+			conflict: "peer_machine, message_id",
+			update: "targetIds nextAttemptAt",
+			extraSet: "sender=COALESCE(excluded.sender,outbox.sender)",
+		});
 	}
 	outboxDue(peer: string, now: number, limit = 200) {
 		const w =
@@ -1958,7 +1830,7 @@ export class Store {
 	outboxRetry(peer: string, messageId: string, next: number, error: string) {
 		const s = "attempts=attempts+1,next_attempt_at=?,last_error=?";
 		const w = "peer_machine=? AND message_id=?";
-		this.setCols("outbox", s, w, next, error.slice(0, 500), peer, messageId);
+		this.u("outbox", s, w, next, error.slice(0, 500), peer, messageId);
 	}
 	outboxDropTarget(peer: string, messageId: string, targetId: string): boolean {
 		if (this.outboxIsSending(peer, messageId)) return false;
@@ -1971,7 +1843,7 @@ export class Store {
 		this.writes++;
 		if (!left.length) this.outboxDone(peer, messageId);
 		else
-			this.setCols(
+			this.u(
 				"outbox",
 				"target_ids=?",
 				w,
@@ -1982,7 +1854,7 @@ export class Store {
 		return true;
 	}
 	outboxWake(peer: string, now: number) {
-		this.setCols("outbox", "next_attempt_at=?", "peer_machine=?", now, peer);
+		this.u("outbox", "next_attempt_at=?", "peer_machine=?", now, peer);
 	}
 	outboxExpire(now: number) {
 		const rows = this.l("outbox", "WHERE expires_at<=?", now);
@@ -1994,22 +1866,19 @@ export class Store {
 		this.putT("fed_tracking", { ...t }, o);
 	}
 	trackSig(messageId: string, sig: string) {
-		this.setCols("fed_tracking", "sig=?", "message_id=?", sig, messageId);
+		this.u("fed_tracking", "sig=?", "message_id=?", sig, messageId);
 	}
 	tracked(now: number) {
 		this.del("fed_tracking", "until<?", now);
 		return this.l("fed_tracking", "");
 	}
 	savePeer(p: PeerRecord, now: number) {
-		this.putT(
-			"peers",
-			{ ...p, createdAt: now },
-			{
-				conflict: "machine_id",
-				update: "name node dnsName allowed pulsarVersion fedProtocol lastSeen",
-				extraSet: "port=COALESCE(peers.port,excluded.port)",
-			},
-		);
+		const o = {
+			conflict: "machine_id",
+			update: "name node dnsName allowed pulsarVersion fedProtocol lastSeen",
+			extraSet: "port=COALESCE(peers.port,excluded.port)",
+		};
+		this.putT("peers", { ...p, createdAt: now }, o);
 	}
 	peers() {
 		return this.l("peers", "ORDER BY name");
@@ -2030,12 +1899,11 @@ export class Store {
 		return this.lineageCache;
 	}
 	private loadArchives(): Set<string> {
-		if (!this.archivesCache)
-			this.archivesCache = new Set(
-				this.all("SELECT agent_id FROM agent_archives").map((r) =>
-					str(r.agent_id),
-				),
-			);
+		this.archivesCache ??= new Set(
+			this.all("SELECT agent_id FROM agent_archives").map((r) =>
+				str(r.agent_id),
+			),
+		);
 		return this.archivesCache;
 	}
 	setLineage(
@@ -2044,11 +1912,8 @@ export class Store {
 		kind: "spawn" | "fork" | "handoff",
 		now = Date.now(),
 	) {
-		this.putT(
-			"agent_lineage",
-			{ agentId, parentId, kind, createdAt: now },
-			{ conflict: "agent_id", update: "parentId kind createdAt" },
-		);
+		const o = { conflict: "agent_id", update: "parentId kind createdAt" };
+		this.putT("agent_lineage", { agentId, parentId, kind, createdAt: now }, o);
 		this.lineageCache?.set(agentId, { parentId, kind });
 		this.viewVersionCounter++;
 	}
@@ -2080,11 +1945,8 @@ export class Store {
 		archivedBy: string | null = null,
 		now = Date.now(),
 	) {
-		this.putT(
-			"agent_archives",
-			{ agentId, archivedAt: now, archivedBy },
-			{ conflict: "agent_id", update: "archivedAt archivedBy" },
-		);
+		const o = { conflict: "agent_id", update: "archivedAt archivedBy" };
+		this.putT("agent_archives", { agentId, archivedAt: now, archivedBy }, o);
 		this.archivesCache?.add(agentId);
 		this.viewVersionCounter++;
 	}
@@ -2134,11 +1996,8 @@ export class Store {
 		const tags = Array.isArray(input.tags)
 			? input.tags.map((t) => t.trim()).filter(Boolean)
 			: [];
-		this.putT(
-			"agent_profiles",
-			{ ...input, id, name, tags, updatedAt: now },
-			{ conflict: "id" },
-		);
+		const row = { ...input, id, name, tags, updatedAt: now };
+		this.putT("agent_profiles", row, { conflict: "id" });
 		return this.getProfile(id)!;
 	}
 	deleteProfile(idOrName: string) {
@@ -2148,12 +2007,7 @@ export class Store {
 			: false;
 	}
 	getProjectPrefs(root: string) {
-		return this.getBy(
-			"project_prefs",
-			"root=?",
-			(r) => readRow<ProjectPrefs>(READ.prefs, r),
-			root,
-		);
+		return this.g("project_prefs", "root=?", root);
 	}
 	setProjectPrefs(
 		prefs: Omit<ProjectPrefs, "updatedAt">,
@@ -2181,39 +2035,32 @@ export class Store {
 		this.putT("turn_checkpoints", { ...cp }, { or: "REPLACE" });
 	}
 	listCheckpoints(agentId: string, limit = 30) {
-		return this.listBy(
-			"turn_checkpoints",
-			"WHERE agent_id=? ORDER BY created_at DESC LIMIT ?",
-			toCheckpoint,
-			agentId,
-			limit,
-		);
+		const t = "WHERE agent_id=? ORDER BY created_at DESC LIMIT ?";
+		return this.l("turn_checkpoints", t, agentId, limit);
 	}
 	getCheckpoint(idOrRef: string, agentId?: string) {
-		return this.getBy(
+		const w = `(id=? OR ref=?)${agentId ? " AND agent_id=?" : ""}`;
+		return this.g(
 			"turn_checkpoints",
-			`(id=? OR ref=?)${agentId ? " AND agent_id=?" : ""}`,
-			toCheckpoint,
+			w,
 			idOrRef,
 			idOrRef,
 			...(agentId ? [agentId] : []),
 		);
 	}
 	pruneCheckpoints(agentId: string, keep = 30) {
-		const rows = this.all(
-			"SELECT * FROM turn_checkpoints WHERE agent_id=? ORDER BY created_at DESC LIMIT -1 OFFSET ?",
-			agentId,
-			keep,
-		);
-		for (const r of rows) this.del("turn_checkpoints", "id=?", str(r.id));
-		return rows.map(toCheckpoint);
+		const t = "WHERE agent_id=? ORDER BY created_at DESC LIMIT -1 OFFSET ?";
+		const rows = this.l("turn_checkpoints", t, agentId, keep);
+		for (const r of rows) this.del("turn_checkpoints", "id=?", r.id);
+		return rows;
 	}
 	recordCommitAttribution(attr: Omit<AttributionRow, "shortSha">) {
+		const extraSet =
+			"branch=COALESCE(excluded.branch,commit_attributions.branch),turn_id=COALESCE(excluded.turn_id,commit_attributions.turn_id),event_id=COALESCE(excluded.event_id,commit_attributions.event_id),summary=COALESCE(excluded.summary,commit_attributions.summary)";
 		this.putT("commit_attributions", attr, {
 			conflict: "sha",
 			update: "",
-			extraSet:
-				"branch=COALESCE(excluded.branch,commit_attributions.branch),turn_id=COALESCE(excluded.turn_id,commit_attributions.turn_id),event_id=COALESCE(excluded.event_id,commit_attributions.event_id),summary=COALESCE(excluded.summary,commit_attributions.summary)",
+			extraSet,
 		});
 	}
 	getCommitAttribution(shaOrPrefix: string, repoRoot?: string) {
@@ -2230,41 +2077,44 @@ export class Store {
 		);
 	}
 	listAgentCommits(agentId: string, limit = 20) {
-		const t = "WHERE agent_id=? ORDER BY recorded_at DESC LIMIT ?";
-		return this.l("commit_attributions", t, agentId, limit);
+		return this.l(
+			"commit_attributions",
+			"WHERE agent_id=? ORDER BY recorded_at DESC LIMIT ?",
+			agentId,
+			limit,
+		);
 	}
 	setAgentSummary(agentId: string, summary: string, turnId?: string) {
 		const clean = summary.trim();
 		if (!clean) return;
 		this.loadSummariesCache().set(agentId, clean);
 		this.viewVersionCounter++;
+		const o = {
+			conflict: "agent_id",
+			update: "summary updatedAt",
+			extraSet: "turn_id=COALESCE(excluded.turn_id,agent_summaries.turn_id)",
+		};
 		this.putT(
 			"agent_summaries",
 			{ agentId, summary: clean, turnId, updatedAt: Date.now() },
-			{
-				conflict: "agent_id",
-				update: "summary updatedAt",
-				extraSet: "turn_id=COALESCE(excluded.turn_id,agent_summaries.turn_id)",
-			},
+			o,
 		);
 	}
 	getAgentSummary(agentId: string) {
 		return this.loadSummariesCache().get(agentId);
 	}
 	private loadSummariesCache(): Map<string, string> {
-		if (!this.summariesCache) {
-			this.summariesCache = new Map(
-				this.all("SELECT agent_id, summary FROM agent_summaries").map((r) => [
-					str(r.agent_id),
-					str(r.summary),
-				]),
-			);
-		}
+		this.summariesCache ??= new Map(
+			this.all("SELECT agent_id, summary FROM agent_summaries").map((r) => [
+				str(r.agent_id),
+				str(r.summary),
+			]),
+		);
 		return this.summariesCache;
 	}
 
 	private touchRoom(slug: string, now = Date.now()) {
-		this.setCols("rooms", "updated_at=?", "slug=?", now, slug);
+		this.u("rooms", "updated_at=?", "slug=?", now, slug);
 	}
 	upsertRoom(
 		input: Pick<StoredRoom, "slug" | "title" | "createdBy" | "createdByName"> &
@@ -2272,22 +2122,20 @@ export class Store {
 	): { room: StoredRoom; created: boolean } {
 		const now = input.now ?? Date.now();
 		const created = !this.getRoom(input.slug);
-		this.putT(
-			"rooms",
-			{
-				...input,
-				kind: input.kind ?? "room",
-				archived: 0,
-				createdAt: now,
-				updatedAt: now,
-			},
-			{
-				conflict: "slug",
-				update: "updatedAt",
-				extraSet:
-					"title=CASE WHEN length(excluded.title)>0 THEN excluded.title ELSE rooms.title END,goal=COALESCE(excluded.goal,rooms.goal),kind=COALESCE(excluded.kind,rooms.kind),archived=0",
-			},
-		);
+		const row = {
+			...input,
+			kind: input.kind ?? "room",
+			archived: 0,
+			createdAt: now,
+			updatedAt: now,
+		};
+		const extraSet =
+			"title=CASE WHEN length(excluded.title)>0 THEN excluded.title ELSE rooms.title END,goal=COALESCE(excluded.goal,rooms.goal),kind=COALESCE(excluded.kind,rooms.kind),archived=0";
+		this.putT("rooms", row, {
+			conflict: "slug",
+			update: "updatedAt",
+			extraSet,
+		});
 		return { room: this.getRoom(input.slug)!, created };
 	}
 	updateRoom(
@@ -2296,11 +2144,12 @@ export class Store {
 	): StoredRoom | null {
 		const cur = this.getRoom(slug);
 		if (!cur) return null;
+		const spec = "title goal kind archived:bool updatedAt";
 		this.patchFrom(
 			"rooms",
 			{ ...cur },
 			{ ...patch, updatedAt: Date.now() },
-			"title goal kind archived:bool updatedAt",
+			spec,
 			"slug=?",
 			slug,
 		);
@@ -2322,24 +2171,26 @@ export class Store {
 		input: Pick<RoomMemberInfo, "roomSlug" | "memberId" | "memberName"> &
 			Partial<Pick<RoomMemberInfo, "role" | "joinedAt">>,
 	) {
-		this.putT(
-			"room_members",
-			{
-				...input,
-				role: input.role ?? "member",
-				joinedAt: input.joinedAt ?? Date.now(),
-				lastReadSeq: 0,
-			},
-			{
-				conflict: "room_slug, member_id",
-				update: "memberName",
-				extraSet: "role=COALESCE(excluded.role,room_members.role)",
-			},
-		);
+		const row = {
+			...input,
+			role: input.role ?? "member",
+			joinedAt: input.joinedAt ?? Date.now(),
+			lastReadSeq: 0,
+		};
+		const o = {
+			conflict: "room_slug, member_id",
+			update: "memberName",
+			extraSet: "role=COALESCE(excluded.role,room_members.role)",
+		};
+		this.putT("room_members", row, o);
 	}
 	removeRoomMember(roomSlug: string, memberId: string) {
-		const w = "room_slug=? AND member_id=?";
-		return this.del("room_members", w, roomSlug, memberId);
+		return this.del(
+			"room_members",
+			"room_slug=? AND member_id=?",
+			roomSlug,
+			memberId,
+		);
 	}
 	getRoomMember(roomSlug: string, memberId: string) {
 		return this.g(
@@ -2358,7 +2209,7 @@ export class Store {
 	}
 	updateRoomMemberReadSeq(roomSlug: string, memberId: string, seq: number) {
 		const s = "last_read_seq=MAX(last_read_seq,?)";
-		this.setCols(
+		this.u(
 			"room_members",
 			s,
 			"room_slug=? AND member_id=?",
@@ -2383,39 +2234,24 @@ export class Store {
 	}): RoomMessageInfo {
 		const now = input.createdAt ?? Date.now();
 		return this.transaction(() => {
-			const seq =
-				num(
-					this.one(
-						"SELECT COALESCE(MAX(seq),0) AS m FROM room_messages WHERE room_slug=?",
-						input.roomSlug,
-					)?.m ?? 0,
-				) + 1;
-			const mentions = input.mentions ?? [];
-			const fromKind = input.fromKind ?? "agent";
-			const pinned = Boolean(input.pinned);
-			this.putT("room_messages", {
+			const row = this.one(
+				"SELECT COALESCE(MAX(seq),0) AS m FROM room_messages WHERE room_slug=?",
+				input.roomSlug,
+			);
+			const seq = num(row?.m ?? 0) + 1;
+			const msg = {
 				...input,
 				seq,
-				fromKind,
-				mentions,
-				pinned,
-				createdAt: now,
-			});
-			this.touchRoom(input.roomSlug, now);
-			return {
-				id: input.id,
-				roomSlug: input.roomSlug,
-				seq,
-				fromId: input.fromId,
-				fromName: input.fromName,
-				...(input.fromHarness ? { fromHarness: input.fromHarness } : {}),
-				fromKind,
-				body: input.body,
-				mentions,
+				fromKind: input.fromKind ?? "agent",
+				mentions: input.mentions ?? [],
 				replyTo: input.replyTo ?? null,
-				pinned,
+				pinned: Boolean(input.pinned),
 				createdAt: now,
 			};
+			this.putT("room_messages", msg);
+			this.touchRoom(input.roomSlug, now);
+			if (!msg.fromHarness) delete msg.fromHarness;
+			return msg as RoomMessageInfo;
 		});
 	}
 
@@ -2428,25 +2264,22 @@ export class Store {
 			pinnedOnly?: boolean;
 		},
 	): RoomMessageInfo[] {
-		const w = ["room_slug=?"];
-		const a: SqlParam[] = [roomSlug];
-		if (opts?.sinceSeq !== undefined) {
-			w.push("seq>?");
-			a.push(opts.sinceSeq);
-		}
-		if (opts?.beforeSeq !== undefined) {
-			w.push("seq<?");
-			a.push(opts.beforeSeq);
-		}
-		if (opts?.pinnedOnly) w.push("pinned=1");
-		const t = `WHERE ${w.join(" AND ")} ORDER BY seq DESC LIMIT ?`;
-		return this.l("room_messages", t, ...a, opts?.limit ?? 100).reverse();
+		const conds: [unknown, string, SqlParam?][] = [
+			[true, "room_slug=?", roomSlug],
+			[opts?.sinceSeq !== undefined, "seq>?", opts?.sinceSeq],
+			[opts?.beforeSeq !== undefined, "seq<?", opts?.beforeSeq],
+			[opts?.pinnedOnly, "pinned=1"],
+		];
+		const active = conds.filter(([ok]) => ok);
+		const t = `WHERE ${active.map((c) => c[1]).join(" AND ")} ORDER BY seq DESC LIMIT ?`;
+		const args = active.flatMap((c) => (c.length > 2 ? [c[2]!] : []));
+		return this.l("room_messages", t, ...args, opts?.limit ?? 100).reverse();
 	}
 	getRoomMessage(id: string) {
 		return this.g("room_messages", "id=?", id);
 	}
 	setRoomMessagePinned(id: string, pinned: boolean): RoomMessageInfo | null {
-		if (!this.setCols("room_messages", "pinned=?", "id=?", pinned ? 1 : 0, id))
+		if (!this.u("room_messages", "pinned=?", "id=?", pinned ? 1 : 0, id))
 			return null;
 		const msg = this.getRoomMessage(id);
 		if (msg) this.touchRoom(msg.roomSlug);
@@ -2470,7 +2303,7 @@ export class Store {
 	}
 
 	private touchLane(slug: string, now: number) {
-		this.setCols("lanes", "updated_at=?", "slug=?", now, slug);
+		this.u("lanes", "updated_at=?", "slug=?", now, slug);
 	}
 	createLane(
 		input: Pick<
@@ -2478,30 +2311,20 @@ export class Store {
 			"slug" | "title" | "goal" | "roomSlug" | "createdBy"
 		> & { now: number },
 	): LaneSummary {
-		this.putT("lanes", {
-			...input,
-			createdAt: input.now,
-			updatedAt: input.now,
-		});
+		const now = input.now;
+		this.putT("lanes", { ...input, createdAt: now, updatedAt: now });
 		return this.getLane(input.slug)!;
 	}
-	getLane(slug: string) {
-		const r = this.one("SELECT * FROM lanes WHERE slug=? LIMIT 1", slug);
-		return r
-			? readRow<LaneSummary>(READ.lane, r, { counts: this.laneCounts(slug) })
-			: null;
+	getLane(slug: string): LaneSummary | null {
+		const l = this.g("lanes", "slug=?", slug);
+		return l ? { ...l, counts: this.laneCounts(slug) } : null;
 	}
-	listLanes(opts: { includeArchived?: boolean } = {}) {
-		return this.listBy(
-			"lanes",
-			opts.includeArchived
-				? "ORDER BY updated_at DESC"
-				: "WHERE archived_at IS NULL ORDER BY updated_at DESC",
-			(r) =>
-				readRow<LaneSummary>(READ.lane, r, {
-					counts: this.laneCounts(str(r.slug)),
-				}),
-		);
+	listLanes(opts: { includeArchived?: boolean } = {}): LaneSummary[] {
+		const tail = `${opts.includeArchived ? "" : "WHERE archived_at IS NULL "}ORDER BY updated_at DESC`;
+		return this.l("lanes", tail).map((l) => ({
+			...l,
+			counts: this.laneCounts(l.slug),
+		}));
 	}
 	private laneCounts(slug: string): LaneSummary["counts"] {
 		const c: LaneSummary["counts"] = {
@@ -2536,12 +2359,9 @@ export class Store {
 			| "maxAttempts"
 		> & { now: number },
 	): LaneTaskInfo {
-		this.putT("lane_tasks", {
-			...input,
-			createdAt: input.now,
-			updatedAt: input.now,
-		});
-		this.touchLane(input.laneSlug, input.now);
+		const now = input.now;
+		this.putT("lane_tasks", { ...input, createdAt: now, updatedAt: now });
+		this.touchLane(input.laneSlug, now);
 		return this.getLaneTask(input.id)!;
 	}
 	getLaneTask(id: string) {
@@ -2573,12 +2393,12 @@ export class Store {
 				const ownerName = optStr(r.owner_name);
 				const status: LaneTaskStatus =
 					num(r.attempts) < num(r.max_attempts) ? "pending" : "failed";
-				this.setCols(
-					"lane_tasks",
-					"status=?,owner_id=NULL,owner_name=NULL,lease_until=NULL,error=?,updated_at=?",
+				const err = `reclaimed: ${ownerName ?? ownerId} ${reason}`;
+				this.lt(
+					`status=?,${CLAIM_CLEAR},error=?,updated_at=?`,
 					"id=? AND status='claimed'",
 					status,
-					`reclaimed: ${ownerName ?? ownerId} ${reason}`,
+					err,
 					now,
 					id,
 				);
@@ -2601,9 +2421,11 @@ export class Store {
 			)) {
 				const id = str(r.id);
 				const requeue = num(r.attempts) < num(r.max_attempts);
-				this.setCols(
-					"lane_tasks",
-					`status=?,owner_id=NULL,owner_name=NULL,lease_until=NULL,error=${requeue ? "error" : "COALESCE(error, 'lease expired after max attempts')"},updated_at=?`,
+				const err = requeue
+					? "error"
+					: "COALESCE(error, 'lease expired after max attempts')";
+				this.lt(
+					`status=?,${CLAIM_CLEAR},error=${err},updated_at=?`,
 					"id=? AND status='claimed'",
 					requeue ? "pending" : "failed",
 					now,
@@ -2636,9 +2458,10 @@ export class Store {
 			).find((r) => jsonArr(r.deps).every((d) => done.has(d)));
 			if (!ready) return null;
 			const id = str(ready.id);
-			const claimed = this.setCols(
-				"lane_tasks",
-				"status='claimed',owner_id=?,owner_name=?,lease_until=?,attempts=attempts+1,updated_at=?",
+			const s =
+				"status='claimed',owner_id=?,owner_name=?,lease_until=?,attempts=attempts+1,updated_at=?";
+			const ok = this.lt(
+				s,
 				"id=? AND status='pending'",
 				input.ownerId,
 				input.ownerName,
@@ -2647,18 +2470,12 @@ export class Store {
 				id,
 			);
 			this.touchLane(input.laneSlug, input.now);
-			return claimed ? this.getLaneTask(id) : null;
+			return ok ? this.getLaneTask(id) : null;
 		});
 	}
 	heartbeatLaneTask(id: string, leaseUntil: number, now: number) {
-		return this.setCols(
-			"lane_tasks",
-			"lease_until=?,updated_at=?",
-			"id=? AND status='claimed'",
-			leaseUntil,
-			now,
-			id,
-		)
+		const w = "id=? AND status='claimed'";
+		return this.lt("lease_until=?,updated_at=?", w, leaseUntil, now, id)
 			? this.getLaneTask(id)
 			: null;
 	}
@@ -2673,25 +2490,18 @@ export class Store {
 		return this.getLaneTask(id);
 	}
 	completeLaneTask(id: string, result: string | null, now: number) {
-		return this.updateLaneTask(id, now, () =>
-			this.setCols(
-				"lane_tasks",
-				"status='done',lease_until=NULL,result=?,error=NULL,updated_at=?",
-				"id=? AND status IN ('claimed','pending')",
-				result,
-				now,
-				id,
-			),
-		);
+		const s = "status='done',lease_until=NULL,result=?,error=NULL,updated_at=?";
+		const w = "id=? AND status IN ('claimed','pending')";
+		return this.updateLaneTask(id, now, () => this.lt(s, w, result, now, id));
 	}
 	failLaneTask(id: string, error: string | null, now: number) {
+		const w = "id=? AND status IN ('claimed','pending')";
 		return this.updateLaneTask(id, now, (t) => {
 			const next: LaneTaskStatus =
 				t.attempts < t.maxAttempts ? "pending" : "failed";
-			return this.setCols(
-				"lane_tasks",
+			return this.lt(
 				"status=?,owner_id=?,owner_name=?,lease_until=NULL,error=?,updated_at=?",
-				"id=? AND status IN ('claimed','pending')",
+				w,
 				next,
 				next === "pending" ? null : t.ownerId,
 				next === "pending" ? null : t.ownerName,
@@ -2702,26 +2512,16 @@ export class Store {
 		});
 	}
 	requeueLaneTask(id: string, now: number) {
+		const s = `status='pending',${CLAIM_CLEAR},attempts=0,error=NULL,updated_at=?`;
 		return this.updateLaneTask(id, now, () => {
-			this.setCols(
-				"lane_tasks",
-				"status='pending',owner_id=NULL,owner_name=NULL,lease_until=NULL,attempts=0,error=NULL,updated_at=?",
-				"id=?",
-				now,
-				id,
-			);
+			this.lt(s, "id=?", now, id);
 			return true;
 		});
 	}
 	cancelLaneTask(id: string, now: number) {
+		const s = "status='cancelled',lease_until=NULL,updated_at=?";
 		return this.updateLaneTask(id, now, () =>
-			this.setCols(
-				"lane_tasks",
-				"status='cancelled',lease_until=NULL,updated_at=?",
-				"id=? AND status!='done'",
-				now,
-				id,
-			),
+			this.lt(s, "id=? AND status!='done'", now, id),
 		);
 	}
 
@@ -2736,11 +2536,8 @@ export class Store {
 			| "updatedAt"
 		> & { now: number },
 	): ScheduleInfo {
-		this.putT("schedules", {
-			...input,
-			createdAt: input.now,
-			updatedAt: input.now,
-		});
+		const now = input.now;
+		this.putT("schedules", { ...input, createdAt: now, updatedAt: now });
 		return this.getSchedule(input.id)!;
 	}
 	getSchedule(id: string) {
@@ -2805,14 +2602,8 @@ export class Store {
 	): WorkflowRunInfo | null {
 		const cur = this.g("workflow_runs", "id=?", id);
 		if (!cur) return null;
-		this.patchFrom(
-			"workflow_runs",
-			{ ...cur },
-			patch,
-			"status exitCode stdout stderr finishedAt",
-			"id=?",
-			id,
-		);
+		const s = "status exitCode stdout stderr finishedAt";
+		this.patchFrom("workflow_runs", { ...cur }, patch, s, "id=?", id);
 		return this.g("workflow_runs", "id=?", id);
 	}
 	listWorkflowRuns(name?: string, limit = 25) {
@@ -2836,21 +2627,14 @@ export class Store {
 	listHitlRequests(
 		opts: { status?: HitlStatus; agentId?: string; limit?: number } = {},
 	) {
-		const w: string[] = [];
-		const a: SqlParam[] = [];
-		if (opts.status) {
-			w.push("status=?");
-			a.push(opts.status);
-		}
-		if (opts.agentId) {
-			w.push("agent_id=?");
-			a.push(opts.agentId);
-		}
-		const tail = `${w.length ? `WHERE ${w.join(" AND ")} ` : ""}ORDER BY created_at DESC LIMIT ?`;
+		const conds: [unknown, string, SqlParam][] = [];
+		if (opts.status) conds.push([true, "status=?", opts.status]);
+		if (opts.agentId) conds.push([true, "agent_id=?", opts.agentId]);
+		const tail = `${conds.length ? `WHERE ${conds.map((c) => c[1]).join(" AND ")} ` : ""}ORDER BY created_at DESC LIMIT ?`;
 		return this.l(
 			"hitl_requests",
 			tail,
-			...a,
+			...conds.map((c) => c[2]),
 			Math.min(Math.max(opts.limit ?? 100, 1), 500),
 		);
 	}
@@ -2867,7 +2651,7 @@ export class Store {
 		const ans = answer ? JSON.stringify(answer) : null;
 		const s = "status=?,answer_json=?,answered_at=?";
 		if (
-			!this.setCols(
+			!this.u(
 				"hitl_requests",
 				s,
 				"id=? AND status='pending'",
