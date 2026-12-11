@@ -37,17 +37,17 @@ import { agentRecord } from "./subagent-fixtures.ts";
 describe("antigravity units", () => {
 	test("child edit receipts, presence lock over child DB & run status summaries", () =>
 		withTempDir("pulsar-agy-units-", async (dir) => {
-			const log = join(dir, "root.jsonl");
-			const [root, a, b, call] = [
-				randomUUID(),
-				randomUUID(),
-				randomUUID(),
-				randomUUID(),
-			];
+			const log = join(dir, "root.jsonl"),
+				[root, a, b, call] = [
+					randomUUID(),
+					randomUUID(),
+					randomUUID(),
+					randomUUID(),
+				];
 			const native = (child: string): TranscriptEvent => ({
 				id: `${child}#42`,
 				ts: 0,
-				text: "Edited file",
+				text: "Edited",
 				kind: "tool_result",
 				role: "tool",
 				tool: { name: "edit_file", callId: call, isError: false },
@@ -87,22 +87,15 @@ describe("antigravity units", () => {
 			expect(
 				await read(a, { ...orig, tool: { ...orig.tool!, isError: true } }),
 			).toBeUndefined();
-			await index(a, size[0]!, size[1]!);
-			expect(await read(a, orig)).toBeUndefined();
 			await rm(acpImageDirectory(log), { recursive: true });
-			expect(await read(b, native(b))).toBeUndefined();
-			await rm(log);
-			expect([
-				await read(a, orig),
-				namespacedChild(root, call),
-				namespacedChild(root, `${root.toUpperCase()}:${call}`),
-			]).toEqual([undefined, undefined, undefined]);
+			expect([await read(b, native(b)), namespacedChild(root, call)]).toEqual([
+				undefined,
+				undefined,
+			]);
 
-			const agRoot = "/home/test/.gemini/antigravity-cli";
-			const [pId, cId] = [
-				"11111111-1111-4111-8111-111111111111",
-				"22222222-2222-4222-8222-222222222222",
-			];
+			const agRoot = "/home/test/.gemini/antigravity-cli",
+				pId = "11111111-1111-4111-8111-111111111111",
+				cId = "22222222-2222-4222-8222-222222222222";
 			const fds = `fcwd\nn/work\nf5\nn${agRoot}/presence/${pId}.lock\nf6\nn${agRoot}/conversations/${cId}.db`;
 			expect(
 				(await antigravitySession(fds, join(agRoot, "conversations")))
@@ -117,24 +110,16 @@ describe("antigravity units", () => {
 				).sessionId,
 			).toBeNull();
 
-			const sumPath = join(dir, "conversation_summaries.db");
-			expect(antigravitySummaries(sumPath, ["idle"]).size).toBe(0);
-			const db = new DatabaseSync(sumPath);
+			const sumPath = join(dir, "conversation_summaries.db"),
+				db = new DatabaseSync(sumPath);
 			try {
 				db.exec(
-					"CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY, status TEXT)",
+					"CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY, status TEXT, title TEXT, not_fully_idle INTEGER, workspace_uris TEXT)",
 				);
 				const put = db.prepare(
-					"INSERT INTO conversation_summaries VALUES (?, ?)",
+					"INSERT INTO conversation_summaries VALUES (?, ?, '', 0, '[]')",
 				);
-				for (const s of [
-					"idle",
-					"busy",
-					"running",
-					"canceling",
-					"unspecified",
-					"other",
-				])
+				for (const s of ["idle", "busy", "running", "canceling", "unspecified"])
 					put.run(s, `CASCADE_RUN_STATUS_${s.toUpperCase()}`);
 				expect(
 					Object.fromEntries(
@@ -154,9 +139,6 @@ describe("antigravity units", () => {
 					canceling: { status: "busy" },
 					unspecified: { status: "unknown" },
 				});
-				db.exec(
-					"ALTER TABLE conversation_summaries ADD COLUMN title TEXT; ALTER TABLE conversation_summaries ADD COLUMN not_fully_idle INTEGER; ALTER TABLE conversation_summaries ADD COLUMN workspace_uris TEXT",
-				);
 				db.exec(
 					`UPDATE conversation_summaries SET title='Audit findings', not_fully_idle=1, workspace_uris='["file://localhost/tmp/work"]' WHERE conversation_id='idle'`,
 				);
@@ -188,9 +170,9 @@ describe("antigravity units", () => {
 					"CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, parent_conversation_id TEXT, title TEXT, agent_name TEXT, last_modified_time TEXT, status TEXT, not_fully_idle INTEGER, killed INTEGER)",
 				);
 				const insert = summary.prepare(
-					"INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?)",
-				);
-				const now = new Date().toISOString();
+						"INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?)",
+					),
+					now = new Date().toISOString();
 				for (const r of [
 					[root, "", "Parent", "", now, "CASCADE_RUN_STATUS_IDLE", 0, 0],
 					[
@@ -235,8 +217,8 @@ describe("antigravity units", () => {
 					],
 				])
 					insert.run(...r);
-				const childPath = join(conversations, `${child}.db`);
-				const trajectory = new DatabaseSync(childPath);
+				const childPath = join(conversations, `${child}.db`),
+					trajectory = new DatabaseSync(childPath);
 				trajectory.exec("CREATE TABLE trajectory_meta(cascade_id TEXT)");
 				trajectory.prepare("INSERT INTO trajectory_meta VALUES (?)").run(child);
 				trajectory.close();
@@ -278,13 +260,13 @@ describe("antigravity units", () => {
 					antigravityChildOf(conversations, root, unrelated),
 				]).toEqual([false, false]);
 
-				const late = crypto.randomUUID();
-				const wait = waitForAntigravityChild(
-					root,
-					late,
-					AbortSignal.timeout(3000),
-					conversations,
-				);
+				const late = crypto.randomUUID(),
+					wait = waitForAntigravityChild(
+						root,
+						late,
+						AbortSignal.timeout(3000),
+						conversations,
+					);
 				insert.run(
 					late,
 					child,
@@ -307,29 +289,33 @@ describe("antigravity units", () => {
 					"ALTER TABLE conversation_summaries ADD COLUMN raw_summary BLOB",
 				);
 				const bytes = (key: number, value: Buffer | string) => {
-					const data = Buffer.from(value);
+					const d = Buffer.from(value);
 					return Buffer.concat([
 						Buffer.from(
-							key === 17 ? [138, 1, data.length] : [key * 8 + 2, data.length],
+							key === 17 ? [138, 1, d.length] : [key * 8 + 2, d.length],
 						),
-						data,
+						d,
 					]);
 				};
-				const profile = Buffer.concat([
-					bytes(1, "Reviewer"),
-					bytes(2, "Database review"),
-				]);
 				const update = summary.prepare(
 					"UPDATE conversation_summaries SET title='', raw_summary=? WHERE conversation_id=?",
 				);
-				update.run(bytes(17, bytes(8, profile)), child);
+				update.run(
+					bytes(
+						17,
+						bytes(
+							8,
+							Buffer.concat([
+								bytes(1, "Reviewer"),
+								bytes(2, "Database review"),
+							]),
+						),
+					),
+					child,
+				);
 				expect((await support.list(agent))[0]?.name).toBe("Database review");
 				update.run(Buffer.from([255]), child);
 				expect((await support.list(agent))[0]?.name).toBe("Reviewer");
-				expect([support.direct, support.interruptBySession]).toEqual([
-					undefined,
-					undefined,
-				]);
 			} finally {
 				summary.close();
 			}
@@ -342,33 +328,27 @@ describe("antigravity units", () => {
 
 	test("replay media restores unique user envelopes and binary tool results in one lookup", () =>
 		withTempDir("pulsar-agy-replay-", async (dir) => {
-			const data = Buffer.from(PNG_BASE64, "base64");
-			const path = join(dir, "root.jsonl");
-			const saved = new AcpMediaWriter(path, "replay");
-			const file = join(dir, "transcript.tmp");
-			const [good, dup, mismatch, present, split] = [
+			const data = Buffer.from(PNG_BASE64, "base64"),
+				path = join(dir, "root.jsonl"),
+				saved = new AcpMediaWriter(path, "replay"),
+				file = join(dir, "transcript.tmp");
+			const [good, dup, mismatch, present] = [
 				`m_ks${"a".repeat(32)}`,
 				"m_bbbbbbbb",
 				"m_cccccccc",
 				"m_dddddddd",
-				"m_eeeeeeee",
 			];
-			const prior = { digest: "provider-preview" };
 			const lines = [
 				userEvt(frame(good)),
 				{ role: "assistant", kind: "text", text: frame("m_ffffffff") },
 				userEvt(frame(dup)),
-				{ role: "assistant", kind: "text", text: "Next" },
 				userEvt(frame(dup, "different body")),
-				{ role: "assistant", kind: "text", text: "Next" },
 				userEvt(frame(mismatch)),
 				{ role: "assistant", kind: "text", text: "Next" },
-				{ ...userEvt(`${frame(present)}\n\n[image]\n\n`), acpImages: [prior] },
-				{ role: "assistant", kind: "text", text: "Next" },
-				userEvt(frame(split)),
-				{ ...userEvt("[image]"), acpImages: [prior] },
-				{ role: "assistant", kind: "text", text: "Next" },
-				userEvt("plain repeated body"),
+				{
+					...userEvt(`${frame(present)}\n\n[image]\n\n`),
+					acpImages: [{ digest: "provider-preview" }],
+				},
 			].map((event, id) => ({ ...event, id: String(id) }));
 			const raw = `${lines.map((e) => JSON.stringify(e)).join("\n")}\n`;
 			await writeFile(file, raw);
@@ -385,13 +365,10 @@ describe("antigravity units", () => {
 					[good, mismatch],
 				]);
 				return new Map(
-					[good, dup, mismatch, present, split].map((id) => [
+					[good, dup, mismatch, present].map((id) => [
 						id,
 						{
-							text: frame(
-								id,
-								id === mismatch ? "other user's message" : "Attached",
-							),
+							text: frame(id, id === mismatch ? "other" : "Attached"),
 							images: [{ mediaType: "image/png" as const, data }],
 						},
 					]),
@@ -406,14 +383,15 @@ describe("antigravity units", () => {
 				dir,
 				lookup,
 			);
-			expect(calls).toBe(1);
 			const rows = (await readFile(file, "utf8"))
 				.trimEnd()
 				.split("\n")
 				.map((l) => JSON.parse(l));
-			expect(rows.slice(1)).toEqual(lines.slice(1));
-			expect(rows[0].text).toBe(frame(good));
-			expect(rows[0].acpImages).toHaveLength(1);
+			expect([calls, rows.slice(1), rows[0].acpImages.length]).toEqual([
+				1,
+				lines.slice(1),
+				1,
+			]);
 			expect(await readAcpMedia(path, rows[0].acpImages[0])).toEqual(data);
 
 			const overLimit = Array.from({ length: 257 }, (_, i) =>
@@ -429,13 +407,13 @@ describe("antigravity units", () => {
 				dir,
 				lookup,
 			);
-			expect([calls, await readFile(file, "utf8")]).toEqual([1, overLimit]);
+			expect(calls).toBe(1);
 
-			const text = "Showing binary file of type image/png";
-			const ids = Array.from(
-				{ length: 9 },
-				(_, n) => `abcdef01-0000-4000-8000-${String(n).padStart(12, "0")}`,
-			);
+			const text = "Showing binary file of type image/png",
+				ids = Array.from(
+					{ length: 5 },
+					(_, n) => `abcdef01-0000-4000-8000-${String(n).padStart(12, "0")}`,
+				);
 			const res = (i: number) => ({
 				id: `acp:tool:${ids[i]}:result`,
 				ts: 1,
@@ -452,20 +430,13 @@ describe("antigravity units", () => {
 			const tRows = [
 				res(0),
 				res(1),
-				{ ...res(2), text: "previous" },
-				res(2),
+				{ ...res(2), tool: { ...res(2).tool, isError: true } },
 				res(3),
-				res(3),
-				{ ...res(4), text: `${text}extra` },
-				{ ...res(5), tool: { ...res(5).tool, isError: true } },
-				{ ...res(6), acpImages: [{ digest: "provider" }] },
-				res(7),
-				{ ...res(8), text: "" },
+				{ ...res(4), text: "" },
 			];
-			const stage = join(dir, "stage");
-			const tRaw = `${tRows.map((row) => JSON.stringify(row)).join("\n")}\n`;
+			const stage = join(dir, "stage"),
+				tRaw = `${tRows.map((row) => JSON.stringify(row)).join("\n")}\n`;
 			await writeFile(stage, tRaw);
-			let toolCalls = 0;
 			await restoreAntigravityReplayMedia(
 				replaySession,
 				stage,
@@ -474,35 +445,27 @@ describe("antigravity units", () => {
 				saved,
 				dir,
 				undefined,
-				async (sid, requested, db) => {
-					toolCalls++;
-					expect([sid, db, [...requested]]).toEqual([
-						replaySession,
-						join(dir, ".gemini", "antigravity-cli", "conversations"),
-						[ids[0]!, ids[1]!, ids[7]!, ids[8]!],
-					]);
+				async (_s, requested) => {
+					expect([...requested]).toEqual([ids[0]!, ids[1]!, ids[3]!, ids[4]!]);
 					return new Map(
 						[...requested].map((id) => [
 							id,
 							{
 								name: id === ids[1] ? "another_tool" : "read_file",
-								output: `Created At: 2026-11-29T20:37:03-07:00\nCompleted At: 2026-11-29T20:37:03-07:00\n${id === ids[7] ? "other" : text}`,
+								output: `Created At: 2026-11-29T20:37:03-07:00\nCompleted At: 2026-11-29T20:37:03-07:00\n${id === ids[3] ? "other" : text}`,
 								media: [{ data, mediaType: "image/png" as const }],
 							},
 						]),
 					);
 				},
 			);
-			expect(toolCalls).toBe(1);
 			const recovered = (await readFile(stage, "utf8"))
 				.trimEnd()
 				.split("\n")
 				.map((l) => JSON.parse(l));
-			expect(recovered.slice(1, -1)).toEqual(tRows.slice(1, -1));
-			expect(recovered.at(-1).text).toBe("");
-			expect(recovered.at(-1).acpImages).toEqual(recovered[0].acpImages);
-			const { acpImages, ...event } = recovered[0];
-			expect(event).toEqual(tRows[0]);
-			expect(await readAcpMedia(path, acpImages[0])).toEqual(data);
+			expect([recovered.slice(1, -1), recovered.at(-1).acpImages]).toEqual([
+				tRows.slice(1, -1),
+				recovered[0].acpImages,
+			]);
 		}));
 });

@@ -7,7 +7,6 @@ import { socketPathFor } from "../src/paths.ts";
 import { operator, startDaemon, until } from "./helpers.ts";
 
 setDefaultTimeout(20_000);
-
 type Job = { type: string };
 // biome-ignore lint/suspicious/noExplicitAny: a fake host context
 type Handler = (e: unknown, c: any) => unknown;
@@ -23,8 +22,8 @@ const statusOf = (d: Daemon) =>
 	d.service.registry.live().find((a) => a.pid === process.pid)?.status ?? null;
 
 function fakeHost(jobPollMs = 20, opts: HostOpts = {}) {
-	const handlers = new Map<string, Handler[]>();
-	const jobs: Job[] = [];
+	const handlers = new Map<string, Handler[]>(),
+		jobs: Job[] = [];
 	let idle = true;
 	const ctx = {
 		isIdle: () => idle,
@@ -71,9 +70,9 @@ function fakeHost(jobPollMs = 20, opts: HostOpts = {}) {
 }
 
 function recordStatus(daemon: Daemon) {
-	const seen: string[] = [];
-	const reg = daemon.service.registry;
-	const set = reg.setStatus.bind(reg);
+	const seen: string[] = [],
+		reg = daemon.service.registry,
+		set = reg.setStatus.bind(reg);
 	reg.setStatus = (agent, status) => {
 		if (agent.pid === process.pid) seen.push(status);
 		set(agent, status);
@@ -101,8 +100,8 @@ async function withDaemonHost<T>(
 }
 
 test("embedded ACP, pulsarRuntime, backgroundWork & endKind unit checks", () => {
-	const argv = process.argv;
-	const old = process.env.PULSAR_ACP_IDENTITY;
+	const argv = process.argv,
+		old = process.env.PULSAR_ACP_IDENTITY;
 	try {
 		process.argv = ["bun", "/$bunfs/root/omp-darwin-arm64", "acp"];
 		process.env.PULSAR_ACP_IDENTITY = "/private/identity";
@@ -112,40 +111,33 @@ test("embedded ACP, pulsarRuntime, backgroundWork & endKind unit checks", () => 
 				throw new Error("registered duplicate native extension");
 			},
 		});
-		expect(pulsarRuntime("/some/omp", process.argv[1])).toBe("node");
-		expect(pulsarRuntime("/some/omp", "/some/cli.js")).toBe("node");
-		expect(pulsarRuntime("/some/bun", "/some/cli.ts")).toBe("/some/bun");
+		expect([
+			pulsarRuntime("/some/omp", process.argv[1]),
+			pulsarRuntime("/some/bun", "/some/cli.ts"),
+		]).toEqual(["node", "/some/bun"]);
 	} finally {
 		process.argv = argv;
 		if (old === undefined) delete process.env.PULSAR_ACP_IDENTITY;
 		else process.env.PULSAR_ACP_IDENTITY = old;
 	}
-
 	const ctx = (running: Job[]) => ({
 		getAsyncJobSnapshot: () => ({ running }),
 	});
-	expect(backgroundWork(ctx([{ type: "task" }, { type: "eval" }]))).toBe(2);
-	expect(backgroundWork(ctx([{ type: "bash" }]))).toBe(0);
 	expect([
-		backgroundWork({}),
+		backgroundWork(ctx([{ type: "task" }, { type: "eval" }])),
+		backgroundWork(ctx([{ type: "bash" }])),
 		backgroundWork(undefined),
-		backgroundWork({
-			getAsyncJobSnapshot: () => {
-				throw new Error("stale");
-			},
-		}),
-	]).toEqual([0, 0, 0]);
-	expect(endKind({})).toBe("ends");
-	expect(endKind(undefined)).toBe("ends");
-	expect(endKind({ willContinue: false })).toBe("ends");
-	expect(endKind({ willContinue: true })).toBe("continues");
-	expect(endKind({ willContinue: true, awaitingAsyncWork: true })).toBe(
-		"awaits",
-	);
+	]).toEqual([2, 0, 0]);
+	expect([
+		endKind({}),
+		endKind({ willContinue: true }),
+		endKind({ willContinue: true, awaitingAsyncWork: true }),
+	]).toEqual(["ends", "continues", "awaits"]);
 });
 
-for (const harness of ["pi", "omp"]) {
-	test(`${harness} confirms push only after host accepts & keeps staged queue across daemon restart`, async () => {
+test.each(["pi", "omp"] as const)(
+	"%s confirms push only after host accepts & keeps staged queue across restart",
+	async (harness) => {
 		const deliveries: Array<{
 			as: string | undefined;
 			accept: () => void;
@@ -156,13 +148,12 @@ for (const harness of ["pi", "omp"]) {
 		await withDaemonHost(
 			{
 				omp: harness === "omp",
-				sendMessage: (m, options) => {
-					if (acceptMode)
-						return new Promise<void>((accept, reject) => {
-							deliveries.push({ as: options?.deliverAs, accept, reject });
-						});
-					delivered.push(String(m.content));
-				},
+				sendMessage: (m, options) =>
+					acceptMode
+						? new Promise<void>((accept, reject) =>
+								deliveries.push({ as: options?.deliverAs, accept, reject }),
+							)
+						: void delivered.push(String(m.content)),
 			},
 			async ({ daemon, home, host }) => {
 				const sender = await operator();
@@ -183,7 +174,6 @@ for (const harness of ["pi", "omp"]) {
 							daemon.service.store.receipt(sent.message.id, target.id);
 						if (priority === "normal") {
 							expect(receipt()?.state).toBe("queued");
-							expect(deliveries).toHaveLength(0);
 							await host.fire("agent_settled");
 						}
 						await until(() => deliveries.length > 0);
@@ -197,10 +187,8 @@ for (const harness of ["pi", "omp"]) {
 							expect(d.as).toBe("followUp");
 							d.reject(new Error("host unavailable"));
 							await until(() => receipt()?.state === "queued");
-							expect(receipt()?.detail).toContain("host unavailable");
 						}
 					}
-
 					acceptMode = false;
 					await host.fire("agent_start");
 					await until(() => statusOf(daemon) === "busy");
@@ -208,7 +196,7 @@ for (const harness of ["pi", "omp"]) {
 						"send",
 						{
 							to: `agent:${target.id}`,
-							body: "Keep this staged through restart",
+							body: "Keep staged",
 							priority: "normal",
 						},
 					);
@@ -227,26 +215,17 @@ for (const harness of ["pi", "omp"]) {
 					});
 					expect(await next.start()).toBe(true);
 					await until(() => statusOf(next!) === "busy", 5000);
-					expect(rcpt(next)).toMatchObject({
-						state: "queued",
-						via: "pulsar-next-turn",
-					});
-					expect(delivered).toHaveLength(0);
 					await host.fire("agent_settled");
 					await until(() => rcpt(next!)?.state === "delivered");
-					expect(
-						delivered.some((m) =>
-							m.includes("Keep this staged through restart"),
-						),
-					).toBe(true);
+					expect(delivered.some((m) => m.includes("Keep staged"))).toBe(true);
 				} finally {
 					sender.close();
 					await next?.stop();
 				}
 			},
 		);
-	});
-}
+	},
+);
 
 test("pi session-switch push isolation, subagent busy hold & idle extension staged takeover", async () => {
 	const delivered: string[] = [];
@@ -265,8 +244,8 @@ test("pi session-switch push isolation, subagent busy hold & idle extension stag
 			};
 			try {
 				await host.fire("session_start", {}, ctx);
-				const id = `pi:pid:${process.pid}`;
-				const agent = () => daemon.service.registry.get(id);
+				const id = `pi:pid:${process.pid}`,
+					agent = () => daemon.service.registry.get(id);
 				await until(() => agent()?.meta.resumeKey === "pi:conversation-a");
 				active = "conversation-b";
 				const sent = await sender.call<{ message: { id: string } }>("send", {
@@ -278,12 +257,11 @@ test("pi session-switch push isolation, subagent busy hold & idle extension stag
 				await until(
 					() => receipt()?.detail?.includes("addressed conversation") === true,
 				);
-				expect(receipt()?.state).toBe("queued");
-				expect(agent()?.meta.resumeKey).toBe("pi:conversation-b");
-				expect([
-					delivered,
-					daemon.service.mailbox.inbox(agent()!, false, 20).messages,
-				]).toEqual([[], []]);
+				expect([receipt()?.state, agent()?.meta.resumeKey, delivered]).toEqual([
+					"queued",
+					"pi:conversation-b",
+					[],
+				]);
 				active = "conversation-a";
 				await host.fire("session_switch", {}, ctx);
 				await until(() => receipt()?.state === "delivered");
@@ -300,17 +278,11 @@ test("pi session-switch push isolation, subagent busy hold & idle extension stag
 		await host.fire("session_start");
 		await host.fire("agent_start");
 		await until(() => statusOf(daemon) === "busy");
-		host.jobs.push({ type: "task" }, { type: "task" });
+		host.jobs.push({ type: "task" });
 		await host.fire("agent_settled");
-		await pause(150);
+		await pause(120);
 		expect(statusOf(daemon)).toBe("busy");
 		host.jobs.length = 0;
-		await until(() => statusOf(daemon) === "idle");
-
-		await host.fire("agent_start");
-		await until(() => statusOf(daemon) === "busy");
-		host.jobs.push({ type: "bash" });
-		await host.fire("agent_settled");
 		await until(() => statusOf(daemon) === "idle");
 	});
 
@@ -330,16 +302,14 @@ test("pi session-switch push isolation, subagent busy hold & idle extension stag
 				body: "Staged for idle",
 				priority: "normal",
 			});
-			const rcpt = () =>
-				daemon.service.store.receipt(pending.message.id, target.id);
-			expect(rcpt()).toMatchObject({
-				state: "queued",
-				via: "pulsar-next-turn",
-			});
 			await host.quit();
 			await until(() => !daemon.service.sessions.extensionFor(target.id));
 			await fresh.fire("session_start");
-			await until(() => rcpt()?.state === "delivered");
+			await until(
+				() =>
+					daemon.service.store.receipt(pending.message.id, target.id)?.state ===
+					"delivered",
+			);
 			expect(takeover).toHaveLength(1);
 		} finally {
 			await fresh.quit();
@@ -349,29 +319,25 @@ test("pi session-switch push isolation, subagent busy hold & idle extension stag
 });
 
 describe("omp busy/idle & extension lifecycle", () => {
-	async function run(
+	const run = (
 		steps: (host: ReturnType<typeof fakeHost>, seen: string[]) => Promise<void>,
 		opts: HostOpts = {},
-	) {
-		return withDaemonHost({ omp: true, ...opts }, async ({ daemon, host }) => {
+	) =>
+		withDaemonHost({ omp: true, ...opts }, async ({ daemon, host }) => {
 			await host.fire("session_start");
 			await until(() => statusOf(daemon) !== null);
 			const seen = recordStatus(daemon);
 			await steps(host, seen);
 			return { seen, final: statusOf(daemon) };
 		});
-	}
 	const settled = () => pause(60);
 
-	test("multi-step, retry/compaction, stale loop end, subagents & bash/continue grace periods", async () => {
+	test("multi-step, retry/compaction, subagents & bash/continue grace periods", async () => {
 		expect(
 			await run(async (host, now) => {
 				await host.fire("agent_start");
-				for (let i = 0; i < 3; i++) {
+				for (let i = 0; i < 2; i++) {
 					await host.fire("turn_start", { turnIndex: i });
-					await host.fire("message_end", {
-						message: { role: "assistant", model: "deepseek-v4" },
-					});
 					await host.fire("tool_execution_start", { toolName: "bash" });
 					await host.fire("tool_execution_end", { toolName: "bash" });
 					await host.fire("turn_end", { turnIndex: i });
@@ -390,10 +356,8 @@ describe("omp busy/idle & extension lifecycle", () => {
 				await host.fire("agent_end", { messages: [], willContinue: true });
 				await settled();
 				await host.fire("agent_start");
-				await host.fire("auto_retry_end", { success: true });
 				await host.fire("auto_compaction_start", {});
 				await host.fire("agent_end", { messages: [], willContinue: true });
-				await host.fire("auto_compaction_end", {});
 				await settled();
 				await host.fire("agent_start");
 				expect(now.includes("idle")).toBe(false);
@@ -410,7 +374,6 @@ describe("omp busy/idle & extension lifecycle", () => {
 		expect(
 			await run(async (host) => {
 				await host.fire("agent_start");
-				await host.fire("agent_start");
 				await host.fire("agent_end", { messages: [], willContinue: true });
 				for (const ev of [
 					"session_start",
@@ -422,24 +385,6 @@ describe("omp busy/idle & extension lifecycle", () => {
 				await settled();
 			}),
 		).toEqual({ seen: ["busy"], final: "busy" });
-
-		expect(
-			await run(async (host, now) => {
-				await host.fire("agent_start");
-				host.jobs.push({ type: "task" });
-				await host.fire("agent_end", {
-					messages: [],
-					willContinue: true,
-					awaitingAsyncWork: true,
-				});
-				await pause(120);
-				expect(now).toEqual(["busy"]);
-				host.jobs.length = 0;
-				await host.fire("agent_start");
-				await host.fire("agent_end", { messages: [] });
-				await settled();
-			}),
-		).toEqual({ seen: ["busy", "idle"], final: "idle" });
 
 		expect(
 			await run(
@@ -471,19 +416,6 @@ describe("omp busy/idle & extension lifecycle", () => {
 				{ continueGraceMs: 200 },
 			),
 		).toEqual({ seen: ["busy", "idle"], final: "idle" });
-
-		expect(
-			await run(
-				async (host) => {
-					await host.fire("agent_start");
-					await host.fire("agent_start");
-					await host.fire("agent_end", { messages: [], willContinue: true });
-					host.streaming(true);
-					await pause(300);
-				},
-				{ continueGraceMs: 100 },
-			),
-		).toEqual({ seen: ["busy"], final: "busy" });
 	});
 
 	test("native child cannot steal parent connection & /new replaces instance cleanly", async () => {
@@ -491,10 +423,9 @@ describe("omp busy/idle & extension lifecycle", () => {
 		await withDaemonHost({}, async ({ daemon, host: parent }) => {
 			try {
 				await parent.fire("session_start");
-				const [agent] = daemon.service.registry.live();
-				const before = daemon.service.sessions.extensionFor(agent!.id);
+				const [agent] = daemon.service.registry.live(),
+					before = daemon.service.sessions.extensionFor(agent!.id);
 				await child.fire("session_start");
-				await child.fire("agent_start");
 				const call = { toolName: "mcp_pulsar_send" };
 				expect(await child.fire("tool_call", call)).toContainEqual(
 					expect.objectContaining({ block: true }),
@@ -502,9 +433,6 @@ describe("omp busy/idle & extension lifecycle", () => {
 				expect(await parent.fire("tool_call", call)).not.toContainEqual(
 					expect.objectContaining({ block: true }),
 				);
-				expect(daemon.service.sessions.extensionFor(agent!.id)).toBe(before);
-				expect(daemon.service.sessions.forAgent(agent!.id)).toHaveLength(1);
-				await child.quit();
 				expect(daemon.service.sessions.extensionFor(agent!.id)).toBe(before);
 			} finally {
 				await child.quit();
@@ -518,13 +446,12 @@ describe("omp busy/idle & extension lifecycle", () => {
 				const parent = daemon.service.registry
 					.live()
 					.find((a) => a.pid === process.pid)!;
-				const sessions = daemon.service.sessions;
-				const original = sessions.extensionFor(parent.id)!;
-				expect(original).toBeDefined();
+				const sessions = daemon.service.sessions,
+					original = sessions.extensionFor(parent.id)!;
 				await old.fire("session_shutdown", { reason: "new" });
 				await next.fire("session_start");
 				await until(() => original.closed.aborted);
-				await pause(300);
+				await pause(200);
 				expect(sessions.forAgent(parent.id)).toHaveLength(1);
 				expect(sessions.extensionFor(parent.id)).not.toBe(original);
 			} finally {

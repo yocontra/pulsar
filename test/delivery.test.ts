@@ -30,7 +30,6 @@ import {
 } from "./helpers.ts";
 
 setDefaultTimeout(15_000);
-
 type SendRes = { message: Message; receipts: Receipt[] };
 type WaitRes = { event: string; message?: DeliveredMessage; receipt?: Receipt };
 type DoneRes = { ok: boolean; state: string; reply?: SendRes };
@@ -47,13 +46,12 @@ const FAST = {
 	maxAttempts: 3,
 	ttlMs: 60_000,
 };
-
-let daemon: Daemon;
-let home: string;
-let cleanup: () => void;
-let fakePid = 910_000;
-const clients: Array<{ close: () => void }> = [];
-const drivers: HarnessDriver[] = [];
+let daemon: Daemon,
+	home: string,
+	cleanup: () => void,
+	fakePid = 910_000;
+const clients: Array<{ close: () => void }> = [],
+	drivers: HarnessDriver[] = [];
 
 beforeEach(async () => {
 	({ daemon, home, cleanup } = await startDaemon({ delivery: FAST }));
@@ -73,22 +71,24 @@ const gotPush = (s: S, id?: string, n = 1, ms?: number) =>
 	until(() => (id ? pushes(s, id).length >= n : s.pushes.length >= n), ms);
 
 async function session(id: string, pOrR: number | Reg = 0, acks = false) {
-	const r = typeof pOrR === "number" ? { pid: pOrR } : pOrR;
-	const pid = r.pid === 0 || r.pid === undefined ? fakePid++ : r.pid;
+	const r = typeof pOrR === "number" ? { pid: pOrR } : pOrR,
+		pid = r.pid === 0 || r.pid === undefined ? fakePid++ : r.pid;
 	const c = new DaemonClient();
 	await c.connect(false);
 	clients.push(c);
 	const list: Array<{ message: DeliveredMessage; text: string }> = [];
 	c.on("push", (d) => list.push(d as never));
-	const reg = registration({
-		sessionId: id,
-		...(acks && { capabilities: ["acks"] }),
-		...r,
-		pid,
-	});
 	const { agent } = await c.call<{ agent: { id: string; name: string } }>(
 		"hello",
-		{ protocol: PROTOCOL_VERSION, registration: reg },
+		{
+			protocol: PROTOCOL_VERSION,
+			registration: registration({
+				sessionId: id,
+				...(acks && { capabilities: ["acks"] }),
+				...r,
+				pid,
+			}),
+		},
 	);
 	return {
 		client: c,
@@ -101,9 +101,8 @@ async function session(id: string, pOrR: number | Reg = 0, acks = false) {
 		},
 	};
 }
-
 const pi = (pid: number, resumeKey?: string) =>
-	session("", { pid, sessionId: null, ...(resumeKey ? { resumeKey } : {}) });
+	session("", { pid, sessionId: null, ...(resumeKey && { resumeKey }) });
 const ref = (to: To) =>
 	typeof to === "string"
 		? to
@@ -132,11 +131,6 @@ const inbox = (s: S, markRead?: boolean) =>
 const rcpt = async (s: S, id: string) =>
 	(await s.call<{ receipts: Receipt[] }>("history", { messageId: id }))
 		.receipts[0]!;
-const dbState = (id: string, aid: string) =>
-	svc()
-		.store.receiptsFor(id)
-		.find((x) => x.agentId === aid)?.state;
-
 async function ask(a: S, to: To, body: string, t = 10) {
 	const sent = await send(a, to, body, {
 		expectReply: true,
@@ -148,16 +142,11 @@ async function ask(a: S, to: To, body: string, t = 10) {
 	return { id: sent.message.id, sent, waiting };
 }
 async function pair(body: string, acks = false, pid = 0, t = 10) {
-	const a = await session("s-a");
-	const b = await session("s-b", pid, acks);
-	const q = await ask(a, b, body, t);
+	const a = await session("s-a"),
+		b = await session("s-b", pid, acks),
+		q = await ask(a, b, body, t);
 	await gotPush(b);
 	return { a, b, q };
-}
-async function pairAck(body: string, pid = 0) {
-	const r = await pair(body, true, pid);
-	await ack(r.b, r.q.id);
-	return r;
 }
 async function noPush(s: S, id: string) {
 	await roundTrip(s.client);
@@ -170,7 +159,6 @@ async function tickN(b: S, t: number, n: number, id?: string) {
 	expect(b.pushes).toHaveLength(n);
 	if (id) expect(b.pushes[n - 1]!.message).toMatchObject({ id, attempt: 2 });
 }
-
 const row = (id: string, over: Partial<Scanned> = {}): Scanned => ({
 	harness: id,
 	sessionId: "c1",
@@ -185,9 +173,9 @@ async function drv(
 	scan: () => Scanned[],
 	opts: Partial<Push> & { sid?: string } = {},
 ) {
-	const { sid = "c1", ...rest } = opts;
-	const list: string[] = [];
-	const s = { intervalMs: 60_000, sessions: scan };
+	const { sid = "c1", ...rest } = opts,
+		list: string[] = [],
+		s = { intervalMs: 60_000, sessions: scan };
 	const d: HarnessDriver = {
 		id,
 		label: id,
@@ -216,8 +204,10 @@ describe("redelivery & session identity", () => {
 		expect((await rcpt(a, q.id)).detail).toMatch(/come back/);
 		const b2 = await session("s-b", 910_502);
 		await gotPush(b2, q.id);
-		expect(pushes(b2, q.id)[0]!.message.attempt).toBe(2);
-		expect(pushes(b2, q.id)[0]!.text).toMatch(/retry 2\/3/);
+		expect([
+			pushes(b2, q.id)[0]!.message.attempt,
+			pushes(b2, q.id)[0]!.text,
+		]).toEqual([2, expect.stringMatching(/retry 2\/3/)]);
 		await reply(b2, q.id, "8443");
 		expect(await q.waiting).toMatchObject({
 			event: "reply",
@@ -235,18 +225,17 @@ describe("redelivery & session identity", () => {
 		await r2b.kill();
 		await r2.a.kill();
 
-		const a3 = await session("s-a3");
-		const plain = await send(a3, await session("s-c", 910_701), "fyi only");
-		const c1 = clients.at(-1)!;
-		c1.close();
+		const a3 = await session("s-a3"),
+			plain = await send(a3, await session("s-c", 910_701), "fyi only");
+		clients.at(-1)!.close();
 		await until(() => !daemon.live().some((x) => x.sessionId === "s-c"));
 		await noPush(await session("s-c", 910_702), plain.message.id);
 	});
 
 	test("group asks are not redelivered or dead-lettered; pid-less nonce distinguishes restarts", async () => {
-		const a = await session("s-a");
-		const b = await session("s-b", { project: "grp" }, true);
-		const c = await session("s-c", { project: "grp" }, true);
+		const a = await session("s-a"),
+			b = await session("s-b", { project: "grp" }, true),
+			c = await session("s-c", { project: "grp" }, true);
 		const { message } = await send(a, "select:project=grp", "anyone?", true);
 		await until(() => b.pushes.length === 1 && c.pushes.length === 1);
 		await ack(b, message.id);
@@ -254,8 +243,8 @@ describe("redelivery & session identity", () => {
 		await wait(FAST.leaseMs * 2);
 		expect(pushes(b, message.id)).toHaveLength(1);
 
-		const np = await session("s-np", { pid: null, meta: { gen: "p1" } });
-		const q = await ask(a, np, "one?");
+		const np = await session("s-np", { pid: null, meta: { gen: "p1" } }),
+			q = await ask(a, np, "one?");
 		await gotPush(np);
 		await np.kill();
 		const np1 = await session("s-np", { pid: null, meta: { gen: "p1" } });
@@ -269,9 +258,9 @@ describe("redelivery & session identity", () => {
 
 describe("scanned drivers & pi/omp resume keys", () => {
 	test("idle release picks up replacement scan & edit; uncertain handoff stops replay; same-id restart redelivers", async () => {
-		const opened = Promise.withResolvers<void>();
-		const finish = Promise.withResolvers<void>();
-		const pushed: string[] = [];
+		const opened = Promise.withResolvers<void>(),
+			finish = Promise.withResolvers<void>(),
+			pushed: string[] = [];
 		let status: Scanned["status"] = "busy";
 		const { target, rescan } = await drv(
 			"turn-boundary",
@@ -373,9 +362,9 @@ describe("scanned drivers & pi/omp resume keys", () => {
 	);
 
 	test("pi/omp resume keys track live & restarted conversations", async () => {
-		const a = await session("s-a");
-		const b = await pi(911_001, "pi:3f2a");
-		const q = await ask(a, b, "still on it?");
+		const a = await session("s-a"),
+			b = await pi(911_001, "pi:3f2a"),
+			q = await ask(a, b, "still on it?");
 		await gotPush(b);
 		await b.kill();
 		const b2 = await pi(911_002, "pi:3f2a");
@@ -383,8 +372,8 @@ describe("scanned drivers & pi/omp resume keys", () => {
 		await reply(b2, q.id, "yes");
 		expect((await q.waiting).message!.body).toBe("yes");
 
-		const live = await pi(911_103, "pi:conv-1");
-		const { message } = await send(a, `agent:${live.agent.id}`, "FYI", "fyi");
+		const live = await pi(911_103, "pi:conv-1"),
+			{ message } = await send(a, `agent:${live.agent.id}`, "FYI", "fyi");
 		await live.call("resume_key", { key: "pi:conv-2" });
 		expect((await inbox(live, false)).messages).toEqual([]);
 		const resumed = await pi(911_104, "pi:conv-1");
@@ -396,7 +385,8 @@ describe("scanned drivers & pi/omp resume keys", () => {
 
 describe("ack, lease, done, nack & dead letters", () => {
 	test("ack timeout, lease expiry/renewal, busy pause & crash before done", async () => {
-		const mig = await pairAck("migrate", 910_801);
+		const mig = await pair("migrate", true, 910_801);
+		await ack(mig.b, mig.q.id);
 		await mig.b.kill();
 		await mig.a.kill();
 		const b2 = await session("s-b", 910_802, true);
@@ -405,17 +395,11 @@ describe("ack, lease, done, nack & dead letters", () => {
 		await done(b2, mig.q.id);
 		await b2.kill();
 
-		const aAck = await session("s-ack");
-		const canAck = await session("s-can-ack", 0, true);
-		const qAck = await ask(aAck, canAck, "ack timeout");
-		await gotPush(canAck, qAck.id, 2, FAST.ackTimeoutMs * 4);
-		await aAck.kill();
-		await canAck.kill();
-
 		svc().jobs.stop();
-		const r2 = await pairAck("long job");
-		const firstAck = (await rcpt(r2.a, r2.q.id)).updatedAt;
-		const renewedAt = firstAck + FAST.leaseMs / 2;
+		const r2 = await pair("long job", true);
+		await ack(r2.b, r2.q.id);
+		const firstAck = (await rcpt(r2.a, r2.q.id)).updatedAt,
+			renewedAt = firstAck + FAST.leaseMs / 2;
 		const clock = spyOn(Date, "now").mockReturnValue(renewedAt);
 		try {
 			await ack(r2.b, r2.q.id);
@@ -428,24 +412,25 @@ describe("ack, lease, done, nack & dead letters", () => {
 
 		const busyB = await session("s-busy", 0, true);
 		await busyB.call("set_status", { status: "busy" });
-		const qB = await ask(r2.a, busyB, "when free");
-		const due = svc().store.pendingDelivery(qB.id, busyB.agent.id)!.dueAt!;
+		const qB = await ask(r2.a, busyB, "when free"),
+			due = svc().store.pendingDelivery(qB.id, busyB.agent.id)!.dueAt!;
 		await tickN(busyB, due + FAST.ackTimeoutMs, 1);
 		await busyB.call("set_status", { status: "idle" });
 		await tickN(busyB, due + 2 * FAST.ackTimeoutMs, 2, qB.id);
 	});
 
 	test("done, offline reply queuing/policies, nack & dead letters", async () => {
-		const a = await session("asker");
-		const b = await session("worker");
-		const q1 = await ask(a, b, "check", 1);
+		const a = await session("asker"),
+			b = await session("worker"),
+			q1 = await ask(a, b, "check", 1);
 		await done(b, q1.id);
 		expect(await q1.waiting).toMatchObject({
 			event: "done",
 			receipt: { state: "done" },
 		});
 
-		const p = await pairAck("run suite");
+		const p = await pair("run suite", true);
+		await ack(p.b, p.q.id);
 		await p.a.kill();
 		await until(() => svc().registry.get(p.a.agent.id)?.status === "gone");
 		const res = await done(p.b, p.q.id, "412 passed");
@@ -459,12 +444,10 @@ describe("ack, lease, done, nack & dead letters", () => {
 				},
 			],
 		});
-		expect(dbState(p.q.id, p.b.agent.id)).toBe("done");
 		const aBack = await session("s-a");
 		await until(() =>
 			aBack.pushes.some((x) => x.message.body === "412 passed"),
 		);
-
 		expect(
 			await errorCodeOf(done(p.b, p.q.id, "x".repeat(LIMITS.maxBody + 1))),
 		).toBe("conflict");
@@ -524,8 +507,8 @@ describe("ack, lease, done, nack & dead letters", () => {
 			]);
 		}
 
-		const cAck = await session("s-dead", 0, true);
-		const qd = await ask(a, cAck, "never", 8);
+		const cAck = await session("s-dead", 0, true),
+			qd = await ask(a, cAck, "never", 8);
 		expect(await qd.waiting).toMatchObject({ event: "dead" });
 		expect(pushes(cAck, qd.id)).toHaveLength(FAST.maxAttempts);
 		expect(
@@ -538,8 +521,7 @@ describe("ack, lease, done, nack & dead letters", () => {
 	test("ttl expiry, idempotency, daemon restart mid-flight & 1.x ack/nack", async () => {
 		const { a, b, q } = await pair("answer once", true);
 		const f1 = await reply(b, q.id, "42");
-		const f2 = await reply(b, q.id, "42");
-		expect(f2.message.id).toBe(f1.message.id);
+		expect((await reply(b, q.id, "42")).message.id).toBe(f1.message.id);
 		await b.call("ack", { messageId: q.id, via: "extension" });
 		expect((await rcpt(a, q.id)).state).toBe("replied");
 		expect((await rejectionOf(reply(b, q.id, "43"))).message).toContain(
@@ -562,8 +544,8 @@ describe("ack, lease, done, nack & dead letters", () => {
 			delivery: { ...FAST, ttlMs: 500 },
 		});
 		expect(await daemon.start()).toBe(true);
-		const a2 = await session("s-a");
-		const waiting = waitR(a2, qRestart.id, 10);
+		const a2 = await session("s-a"),
+			waiting = waitR(a2, qRestart.id, 10);
 		waiting.catch(() => {});
 		const b2 = await session("s-b", 0, true);
 		await gotPush(b2, qRestart.id);

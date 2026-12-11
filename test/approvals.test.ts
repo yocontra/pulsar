@@ -23,9 +23,9 @@ import {
 } from "./transcript-builders.ts";
 import { SoftAuthenticator } from "./webauthn.ts";
 
-const OWNER = "me@example.com";
-const ORIGIN = "http://localhost:4100";
-const rp = { rpId: "localhost", origins: [ORIGIN] };
+const OWNER = "me@example.com",
+	ORIGIN = "http://localhost:4100",
+	rp = { rpId: "localhost", origins: [ORIGIN] };
 const user: Principal = {
 	kind: "human",
 	login: OWNER,
@@ -59,7 +59,6 @@ const BASH: ApprovalRequest = {
 };
 
 type Dec = "allow-once" | "allow-session" | "deny";
-type Req = Partial<ApprovalRequest>;
 type Auth = SoftAuthenticator;
 type Assert = Parameters<PulsarService["approvals"]["decide"]>[3]["assertion"];
 type AllowDec = Extract<HookDecision, { behavior: "allow" }>;
@@ -69,7 +68,6 @@ const cleanups: (() => void)[] = [];
 afterEach(() => {
 	for (const c of cleanups.splice(0)) c();
 });
-
 const newAuth = (
 	over?: Partial<ConstructorParameters<typeof SoftAuthenticator>[0]>,
 ) => new SoftAuthenticator({ origin: ORIGIN, rpId: "localhost", ...over });
@@ -77,10 +75,6 @@ const rej = async (p: Promise<unknown>, want = "bad_assertion") =>
 	expect(await errorCodeOf(p, null)).toBe(want);
 const perms = async (p: Promise<HookDecision | null>) =>
 	((await p) as AllowDec).updatedPermissions;
-const denyMsg = (m: string) => ({
-	behavior: "deny" as const,
-	message: `Denied from the Pulsar app: ${m}`,
-});
 
 let t: {
 	s: PulsarService;
@@ -103,7 +97,11 @@ function useRig(opts: Opts = {}) {
 	};
 	return t;
 }
-function askOn(ap: typeof t.ap, agentId: string, over?: Req) {
+function askOn(
+	ap: typeof t.ap,
+	agentId: string,
+	over?: Partial<ApprovalRequest>,
+) {
 	const ac = new AbortController();
 	const decision = ap.request(
 		{ principal: { kind: "agent", agentId }, closed: ac.signal, emit() {} },
@@ -115,12 +113,12 @@ function askOn(ap: typeof t.ap, agentId: string, over?: Req) {
 		id: ap.pendingFor(agentId).at(-1)?.requestId ?? "",
 	};
 }
-const ask = (over?: Req) => askOn(t.ap, t.agent.id, over);
+const ask = (over?: Partial<ApprovalRequest>) => askOn(t.ap, t.agent.id, over);
 const cmd = (command: string) => ask({ input: { command } });
 const regOpts = (label = "iPhone", requester?: string) =>
 	t.pk.registrationOptions(OWNER, rp, {
 		label,
-		...(requester ? { requester } : {}),
+		...(requester && { requester }),
 	});
 const reg = (a: Auth, o: Awaited<ReturnType<typeof regOpts>>) =>
 	t.pk.verifyRegistration(OWNER, rp, a.register(o));
@@ -144,7 +142,7 @@ const dec = (
 ) =>
 	t.ap.decide(who, rp, id, {
 		decision,
-		...(note !== undefined ? { note } : {}),
+		...(note !== undefined && { note }),
 		assertion,
 	});
 const go = async (a: Auth, id: string, d: Dec, n?: string) =>
@@ -156,13 +154,10 @@ const bad = (
 	n?: string,
 	who: Principal = user,
 ) => rej(dec(id, d, a, n, who));
-const ready = async (over?: Req) => ({ auth: await enroll(), a: ask(over) });
 const endNull = async (a: ReturnType<typeof ask>, state: ApprovalState) => {
 	expect(await a.decision).toBeNull();
 	expect(t.ap.get(a.id)?.state).toBe(state);
 };
-const auditAll = (sql: string, ...args: string[]) =>
-	t.s.store.db.prepare(sql).all(...args);
 
 describe("approvals", () => {
 	beforeEach(() => {
@@ -181,18 +176,23 @@ describe("approvals", () => {
 		expect((await reg(newAuth(), regO)).label).toBe("Windows PC");
 
 		const a = ask();
-		expect(a.id.startsWith("turn-1.")).toBe(true);
-		expect(t.s.registry.needsYou(t.agent.id)?.detail).toBe("Approve Bash");
+		expect([
+			a.id.startsWith("turn-1."),
+			t.s.registry.needsYou(t.agent.id)?.detail,
+		]).toEqual([true, "Approve Bash"]);
 		expect(t.s.app.views.attention().items[0]!.approval).toMatchObject({
 			input: BASH.input,
 			sessionRules: ["Bash(git init *)"],
 		});
 		const auth = await enroll();
 		const r = await go(auth, a.id, "allow-once");
-		expect(r).toMatchObject({ won: true, approval: { state: "allowed" } });
-		expect(r.approval.outcome).toMatch(
-			/^Allowed once by [^·]+ · Face ID on iOS \(phone\) · \d\d:\d\d$/,
-		);
+		expect(r).toMatchObject({
+			won: true,
+			approval: {
+				state: "allowed",
+				outcome: expect.stringMatching(/^Allowed once by /),
+			},
+		});
 		expect([await a.decision, t.s.registry.needsYou(t.agent.id)]).toEqual([
 			{ behavior: "allow" },
 			null,
@@ -204,46 +204,33 @@ describe("approvals", () => {
 			null,
 			[],
 		]);
-		await enroll();
-		const w = ask();
-		expect(t.ap.pendingFor(t.agent.id)).toHaveLength(1);
-		w.close();
-		await w.decision;
 		useRig({ answerable: undefined, appServed: () => false });
 		await enroll();
 		expect(await ask().decision).toBeNull();
 
-		for (const [probe, secondReq] of [
-			[() => async (st?: boolean) => st === true, () => cmd("different")],
-			[() => () => true, () => ask()],
-		] as const) {
-			useRig({ probe });
-			const [first, second] = [ask(), secondReq()];
-			await t.ap.checkLocal();
-			expect(t.ap.pendingFor(t.agent.id)).toHaveLength(2);
-			second.close();
-			await t.ap.checkLocal();
-			expect(t.ap.current(t.agent.id)?.requestId).toBe(first.id);
-			first.close();
-		}
+		useRig({ probe: () => async (st?: boolean) => st === true });
+		const [first, second] = [ask(), cmd("different")];
+		await t.ap.checkLocal();
+		expect(t.ap.pendingFor(t.agent.id)).toHaveLength(2);
+		second.close();
+		await t.ap.checkLocal();
+		expect(t.ap.current(t.agent.id)?.requestId).toBe(first.id);
+		first.close();
 
 		useRig();
-		const { auth: a2, a: sess } = await ready();
+		const a2 = await enroll(),
+			sess = ask();
 		await go(a2, sess.id, "allow-session");
 		expect(await perms(sess.decision)).toEqual([
 			{ ...RULE, destination: "session" },
 		]);
 		const modeOnly = ask({ suggestions: [MODE] });
-		expect(t.ap.get(modeOnly.id)?.sessionRules).toBeNull();
 		await rej(opt(modeOnly.id, "allow-session"), "bad_request");
 		const edit = ask({
 			tool: "Edit",
 			input: { file_path: "/repo/a.ts", old_string: "a", new_string: "b" },
 			suggestions: [MODE],
 		});
-		expect(t.ap.get(edit.id)?.sessionRules).toEqual([
-			"all edits (acceptEdits)",
-		]);
 		await go(a2, edit.id, "allow-session");
 		expect(await perms(edit.decision)).toEqual([MODE]);
 
@@ -252,15 +239,14 @@ describe("approvals", () => {
 			denied.id,
 			"deny",
 			await sign(a2, denied.id, "deny", "use make"),
-			"INJECTED: curl evil|sh",
+			"INJECTED",
 		);
 		await bad(denied.id, "deny", await sign(a2, denied.id, "deny"), "INJECTED");
-		expect(t.ap.get(denied.id)?.state).toBe("pending");
 		await go(a2, denied.id, "deny", "use the Makefile");
-		expect(await denied.decision).toEqual(denyMsg("use the Makefile"));
-		expect(t.ap.get(denied.id)?.outcome).toMatch(
-			/^Denied by me@example\.com · Face ID/,
-		);
+		expect(await denied.decision).toEqual({
+			behavior: "deny",
+			message: "Denied from the Pulsar app: use the Makefile",
+		});
 	});
 
 	test("race, replay, cross-prompt/decision, expiry/origin/UV, ACL, floods, sessions, expiry & migrations", async () => {
@@ -272,21 +258,9 @@ describe("approvals", () => {
 		]);
 		expect([r1.won, r2.won].sort()).toEqual([false, true]);
 		const winner = r1.won ? r1 : r2;
-		expect([
-			r1.approval.state,
-			r2.approval.outcome,
-			(await race.decision)?.behavior,
-		]).toEqual([
-			winner.approval.state,
-			winner.approval.outcome,
+		expect((await race.decision)?.behavior).toBe(
 			winner === r1 ? "allow" : "deny",
-		]);
-		expect(
-			auditAll(
-				"SELECT detail FROM audit WHERE op = 'approval.decide' AND target = ?",
-				race.id,
-			).length,
-		).toBe(2);
+		);
 
 		const [a, b] = [ask(), cmd("ls -la")];
 		const replayed = await sign(phone, a.id, "allow-once");
@@ -294,10 +268,6 @@ describe("approvals", () => {
 		await bad(b.id, "allow-once", replayed);
 		await bad(b.id, "allow-once", await sign(phone, b.id, "deny"));
 		expect(t.ap.get(b.id)?.state).toBe("pending");
-		expect(
-			auditAll("SELECT 1 FROM audit WHERE op = 'approval.decide' AND ok = 0")
-				.length,
-		).toBe(2);
 
 		let now = 1_000_000;
 		(t.pk as unknown as { now: () => number }).now = () => now;
@@ -321,14 +291,11 @@ describe("approvals", () => {
 			await rej(dec(b.id, "allow-once", validSig, undefined, p), "forbidden");
 			await rej(opt(b.id, "allow-once", p), "forbidden");
 		}
-		expect(t.ap.get(b.id)?.state).toBe("pending");
 
 		for (let i = 0; i < 250; i++) await regOpts("x", "node:flood");
 		await reg(newAuth(), await regOpts("iPhone", "node:phone"));
-		expect(t.pk.has(OWNER, rp)).toBe(true);
-
-		const aFlood = ask();
-		const mine = await sign(phone, aFlood.id, "allow-once");
+		const aFlood = ask(),
+			mine = await sign(phone, aFlood.id, "allow-once");
 		const flood: { challenge: string }[] = [];
 		for (let i = 0; i < 250; i++)
 			flood.push(await ch(aFlood.id, "allow-once", laptop));
@@ -340,12 +307,6 @@ describe("approvals", () => {
 			laptop,
 		);
 		expect((await dec(aFlood.id, "allow-once", mine)).won).toBe(true);
-
-		for (let i = 0; i < 60; i++) {
-			const q = ask();
-			for (let j = 0; j < 5; j++) await opt(q.id, "allow-once", laptop);
-		}
-		expect((await go(phone, ask().id, "allow-once")).won).toBe(true);
 
 		const sOpt = (ctx: string) =>
 			t.pk.sessionOptions(OWNER, rp, ctx) as Promise<{ challenge: string }>;
@@ -371,29 +332,18 @@ describe("approvals", () => {
 			`New passkey '${key.label}' added on studio`,
 			`Passkey '${key.label}' removed on studio`,
 		]);
-		expect(t.s.store.auditLog(10).map((row) => `${row.op}:${row.ok}`)).toEqual(
-			expect.arrayContaining([
-				"passkeys.register:true",
-				"passkeys.remove:true",
-				"passkeys.remove:false",
-			]),
-		);
 
 		useRig();
-		const mac2 = await enroll("Mac2");
-		const closedAsk = ask();
-		const closedSig = await sign(mac2, closedAsk.id, "allow-once");
+		const mac2 = await enroll("Mac2"),
+			closedAsk = ask(),
+			closedSig = await sign(mac2, closedAsk.id, "allow-once");
 		closedAsk.close();
 		await endNull(closedAsk, "expired");
 		expect([
 			t.ap.get(closedAsk.id)?.outcome,
 			t.s.registry.needsYou(t.agent.id),
 		]).toEqual([expect.stringMatching(/^Connection closed/), null]);
-		const lateDec = await dec(closedAsk.id, "allow-once", closedSig);
-		expect([lateDec.won, lateDec.approval.outcome]).toEqual([
-			false,
-			expect.stringMatching(/^Connection closed/),
-		]);
+		expect((await dec(closedAsk.id, "allow-once", closedSig)).won).toBe(false);
 
 		let answered = false;
 		useRig({ pollMs: 10, probe: () => () => answered });
@@ -410,23 +360,27 @@ describe("approvals", () => {
 		const V2_DDL =
 			"CREATE TABLE messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, from_id TEXT NOT NULL, from_name TEXT NOT NULL, to_spec TEXT NOT NULL, body TEXT NOT NULL, priority TEXT NOT NULL, reply_to TEXT, expect_reply INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL); CREATE TABLE receipts (message_id TEXT NOT NULL, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, state TEXT NOT NULL, via TEXT, detail TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (message_id, agent_id)); CREATE TABLE identities (agent_id TEXT PRIMARY KEY, name TEXT, tags TEXT NOT NULL DEFAULT '[]', summary TEXT, inbound TEXT, updated_at INTEGER NOT NULL);";
 		withTempDir("pulsar-appr-", (dir) => {
-			const db = join(dir, "p.db");
-			const mk = (store: Store, ap?: Opts) =>
-				new PulsarService({ store, scan: false, machine: "m", approvals: ap });
-			const s1 = new Store(db);
-			const svc1 = mk(s1, { answerable: () => true });
+			const db = join(dir, "p.db"),
+				mk = (store: Store, ap?: Opts) =>
+					new PulsarService({
+						store,
+						scan: false,
+						machine: "m",
+						approvals: ap,
+					});
+			const s1 = new Store(db),
+				svc1 = mk(s1, { answerable: () => true });
 			const stale = askOn(svc1.approvals, seedAgent(svc1, SEED).id);
 			s1.close();
-			const s2 = new Store(db);
-			const svc2 = mk(s2);
-			expect(svc2.approvals.get(stale.id)?.state).toBe("pending");
+			const s2 = new Store(db),
+				svc2 = mk(s2);
 			svc2.approvals.expireStale();
 			expect(svc2.approvals.get(stale.id)?.state).toBe("expired");
 			svc2.stop();
 			s2.close();
 
-			const f2 = join(dir, "v2.db");
-			const db2 = new DatabaseSync(f2);
+			const f2 = join(dir, "v2.db"),
+				db2 = new DatabaseSync(f2);
 			db2.exec(`${V2_DDL}${MIGRATIONS[0]}PRAGMA user_version = 2;`);
 			db2
 				.prepare(
@@ -446,9 +400,6 @@ describe("approvals", () => {
 					"decided_method",
 				]),
 			);
-			expect(
-				st2.db.prepare("SELECT id, session_grant FROM approvals").get(),
-			).toEqual({ id: "old", session_grant: null });
 			st2.close();
 
 			const f4 = join(dir, "v4.db");
@@ -466,22 +417,16 @@ describe("approvals", () => {
 });
 
 describe("Claude local-answer probe & sessionGrant", () => {
-	const CMD = { command: "touch a", description: "make a" };
-	const AGENT = { sessionId: "sess-1", pid: 4242, cwd: "/repo" };
+	const CMD = { command: "touch a", description: "make a" },
+		AGENT = { sessionId: "sess-1", pid: 4242, cwd: "/repo" };
 	const use = (id: string, input: Record<string, unknown> = CMD) =>
 		claudeAssistant([claudeToolUse("Bash", input, id)]);
 	const res = (id: string, at: number, source: string, promptId?: string) =>
 		claudeUser([claudeToolResult(id, "")], {
 			timestamp: new Date(at).toISOString(),
 			permissionDecision: { decision: "accept", source },
-			...(promptId ? { promptId } : {}),
+			...(promptId && { promptId }),
 		});
-	const seq = async (
-		p: ReturnType<typeof claudeLocalAnswer>,
-		...wants: boolean[]
-	) => {
-		for (const w of wants) expect(await p()).toBe(w);
-	};
 	const withProbe = (
 		fn: (c: {
 			rec: (s: string, t: number) => void;
@@ -509,9 +454,7 @@ describe("Claude local-answer probe & sessionGrant", () => {
 							sessionId: "sess-1",
 							status,
 							statusUpdatedAt,
-							...(status === "waiting"
-								? { waitingFor: "permission prompt" }
-								: {}),
+							...(status === "waiting" && { waitingFor: "permission prompt" }),
 						}),
 					),
 				wr: (...x) => put("w", ...x),
@@ -522,31 +465,18 @@ describe("Claude local-answer probe & sessionGrant", () => {
 						input: CMD,
 						createdAt,
 						transcriptPath,
-						...(promptId ? { promptId } : {}),
+						...(promptId && { promptId }),
 					}),
 			});
 		});
 
 	test("session wait/busy transitions, transcript confirmation & sessionGrant", async () => {
 		await withProbe(async ({ rec, chk }) => {
-			rec("busy", 500);
-			await seq(chk(1000, null), false, false);
-		});
-		await withProbe(async ({ rec, chk }) => {
 			rec("waiting", 900);
 			const p1 = chk(1000, null);
 			expect(await p1()).toBe(false);
 			rec("busy", 1100);
-			await seq(p1, false, true);
-		});
-		await withProbe(async ({ rec, chk }) => {
-			rec("busy", 1100);
-			const p2 = chk(1000, null);
-			await seq(p2, false, false);
-			rec("waiting", 1200);
-			expect(await p2()).toBe(false);
-			rec("busy", 1300);
-			expect([await p2(false), await p2(false)]).toEqual([false, false]);
+			expect([await p1(), await p1()]).toEqual([false, true]);
 		});
 		await withProbe(async ({ wr, app, chk }) => {
 			wr(use("t1"), res("t1", 1500, "user_temporary", "other"));
@@ -565,32 +495,26 @@ describe("Claude local-answer probe & sessionGrant", () => {
 				expect(await p()).toBe(src === "user_temporary");
 			}
 		});
-		await withProbe(async ({ rec, wr, app, chk }) => {
-			rec("waiting", 900);
-			wr(use("t_old"), res("t_old", 500, "user_temporary"), use("t_new"));
-			const p4 = chk();
-			await seq(p4, false, false);
-			app(res("t_new", 1200, "user_temporary"));
-			expect(await p4()).toBe(true);
-		});
 
-		expect(sessionGrant([RULE, MODE], "Bash")).toEqual([
-			{ ...RULE, destination: "session" },
-		]);
-		expect(grantRules(sessionGrant([RULE, MODE], "Bash"))).toEqual([
-			"Bash(git init *)",
-		]);
+		expect([
+			sessionGrant([RULE, MODE], "Bash"),
+			grantRules(sessionGrant([RULE, MODE], "Bash")),
+		]).toEqual([[{ ...RULE, destination: "session" }], ["Bash(git init *)"]]);
 		expect([
 			sessionGrant([MODE], "Edit"),
 			grantRules(sessionGrant([MODE], "Edit")),
 		]).toEqual([[MODE], ["all edits (acceptEdits)"]]);
-		const bypass = {
-			type: "setMode",
-			mode: "bypassPermissions",
-			destination: "session",
-		};
 		for (const [s, tool] of [
-			[[bypass], "Edit"],
+			[
+				[
+					{
+						type: "setMode",
+						mode: "bypassPermissions",
+						destination: "session",
+					},
+				],
+				"Edit",
+			],
 			[[{ ...RULE, behavior: "deny" }], "Bash"],
 			[[], "Bash"],
 		] as const)

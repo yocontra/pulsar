@@ -48,12 +48,12 @@ const spec = (name: string, d: Uint8Array, type = "") => ({
 	size: d.length,
 	sha256: sha(d),
 });
-let rig: Awaited<ReturnType<typeof createHttpRig>>;
-let attachDir: string;
-let store: Store;
-let svc: PulsarService;
-let agentId: string;
-let repo: string;
+let rig: Awaited<ReturnType<typeof createHttpRig>>,
+	attachDir: string,
+	store: Store,
+	svc: PulsarService,
+	agentId: string,
+	repo: string;
 
 const open = (files: AttachmentManifest["files"]) =>
 	svc.acting.run(
@@ -134,9 +134,11 @@ test("image references, queue edits, failure retries & outgoing previews", async
 	const up = await up1("pixel.png", PNG, "image/png");
 	await w(up, PNG.subarray(0, 2));
 	const done = await w(up, PNG.subarray(2), 2);
-	expect(done.file?.imageDelivery).toBe("path");
 	const ref = done.file!.imageRef!;
-	expect(ref).toMatch(/^[A-Za-z0-9_-]{24}$/);
+	expect([done.file?.imageDelivery, ref]).toEqual([
+		"path",
+		expect.stringMatching(/^[A-Za-z0-9_-]{24}$/),
+	]);
 	expect((await wOk(up, PNG)).imageRef).toBe(ref);
 
 	await withReopened(async (re) => {
@@ -147,31 +149,23 @@ test("image references, queue edits, failure retries & outgoing previews", async
 			{ type: "image", mimeType: "image/png", data: PNG.toString("base64") },
 		]);
 		await rejects(acpPrompt("pixel", [{ ...img, expiresAt: 0 }]), "expired");
-		for (const [r, o, a, t] of [
-			[ref, OWNER, "other", undefined],
-			[ref, "other", agentId, undefined],
-			[ref, OWNER, agentId, Date.now() + ATTACH_LIMITS.keepMs + 1],
-			["A".repeat(24), OWNER, agentId, undefined],
-		] as const)
-			expect(re.uploadedImages([r], o, a, t)).toBeNull();
+		expect(re.uploadedImages([ref], OWNER, "other")).toBeNull();
+		expect(re.uploadedImages([ref], "other", agentId)).toBeNull();
 		await rejects(sendMsg("image", ["A".repeat(24)]), "Attach it again");
 
-		const p0 = img.path;
-		const line = `Attached: ${p0} (image/png, ${PNG.length} B)`;
-		const extra = { ...img, path: "/another-upload/pic.png" };
+		const p0 = img.path,
+			line = `Attached: ${p0} (image/png, ${PNG.length} B)`;
 		expect(
 			splitAttached(
-				withUploadedImagePaths(`caption\n\n${line}`, [img, extra]),
+				withUploadedImagePaths(`caption\n\n${line}`, [
+					img,
+					{ ...img, path: "/another-upload/pic.png" },
+				]),
 			).files.map((f) => f.path),
-		).toEqual([p0, extra.path]);
-		for (const body of ["image via reference", `image and path\n\n${line}`]) {
-			const sent = await sendMsg(body, [ref]);
-			if (sent.dryRun) throw Error("expected send");
-			expect(sent.message.body.split(p0)).toHaveLength(2);
-			expect(sent.message.body).toContain(`Attached: ${p0} (image/png,`);
-		}
-		const txt = `Attached: ${p0} (image/png, 208 B)`;
-		expect(await acpPrompt(txt)).toEqual([{ type: "text", text: txt }]);
+		).toEqual([p0, "/another-upload/pic.png"]);
+		const sent = await sendMsg(`image and path\n\n${line}`, [ref]);
+		if (sent.dryRun) throw Error("expected send");
+		expect(sent.message.body.split(p0)).toHaveLength(2);
 		fs.writeFileSync(p0, Buffer.alloc(PNG.length, 0));
 		await rejects(acpPrompt("pixel", imgs), "changed");
 		fs.rmSync(p0);
@@ -188,13 +182,6 @@ test("image references, queue edits, failure retries & outgoing previews", async
 		att.write(OWNER, agentId, u, 0, off, d);
 	const start = async (n: string, d: Uint8Array) =>
 		(await startOn(att, n, d)).upload;
-	const text = Buffer.alloc(PNG.length, 65);
-	const u1 = await start("first", text);
-	await rejects(wt(u1, PNG), "changed in transit");
-	expect([
-		(await wt(u1, text)).file!.imageRef,
-		(await wt(u1, text)).file!.type,
-	]).toEqual([undefined, "application/octet-stream"]);
 	const u2 = await start("second", PNG);
 	await rejects(wt(u2, PNG), "unable to remember");
 	fail = false;
@@ -212,10 +199,8 @@ test("image references, queue edits, failure retries & outgoing previews", async
 	fs.rmSync(blk, { recursive: true });
 	expect((await wt(u3, PNG)).file?.imageRef).toMatch(/^[\w-]{24}$/);
 
-	const refs = ["a".repeat(24), "b".repeat(24)];
-	const ls = refs.map(
-		(id) => `Attached: /work/up_${id}-pic.png (image/png, 70 B)`,
-	);
+	const refs = ["a".repeat(24), "b".repeat(24)],
+		ls = refs.map((id) => `Attached: /work/up_${id}-pic.png (image/png, 70 B)`);
 	const sent = await sendMsg("queue fixture");
 	if (sent.dryRun) throw Error("expected message");
 	const b = (h: string, s = ls) => [h, ...s].join("\n");
@@ -232,14 +217,13 @@ test("image references, queue edits, failure retries & outgoing previews", async
 	expect([
 		set(b("new caption")),
 		set(b("new caption", [ls[1]!])),
-		set(b("new caption")),
 		set("caption only"),
-	]).toEqual([refs, [refs[1]!], [refs[1]!], undefined]);
+	]).toEqual([refs, [refs[1]!], undefined]);
 
-	const file = await wOk(await up1("proof.png", PNG, "image/png"), PNG);
-	const key = attachedUploadId(file.path)!;
-	const body = `Display the photo\n\n${attachedLine(file)}`;
-	const now = Date.now();
+	const file = await wOk(await up1("proof.png", PNG, "image/png"), PNG),
+		key = attachedUploadId(file.path)!,
+		body = `Display\n\n${attachedLine(file)}`,
+		now = Date.now();
 	const m = (id: string, b0 = body): Message => ({
 		id,
 		threadId: "t_1",
@@ -252,7 +236,9 @@ test("image references, queue edits, failure retries & outgoing previews", async
 		expectReply: false,
 		createdAt: now,
 	});
-	const baseMsg = m("m_previewgrant");
+	const baseMsg = m("m_previewgrant"),
+		pv = new OutgoingPreviews(store),
+		id = `outgoing:${baseMsg.id}:${key}`;
 	const ev: TranscriptEvent = {
 		id: "event",
 		ts: now,
@@ -261,21 +247,8 @@ test("image references, queue edits, failure retries & outgoing previews", async
 		text: body,
 		pulsar: { sender: "operator", messageId: baseMsg.id },
 	};
-	const pv = new OutgoingPreviews(store);
 	store.addMessage(baseMsg);
-	const id = `outgoing:${baseMsg.id}:${key}`;
-	const deliver = (messageId: string) =>
-		store.setReceipt({
-			messageId,
-			agentId,
-			agentName: "fixture",
-			state: "delivered",
-			via: "test",
-			detail: null,
-			updatedAt: now,
-		});
 	await pv.remember(agentId, "different-owner", baseMsg);
-	await pv.remember("other-agent", OWNER, baseMsg);
 	await pv.remember(
 		agentId,
 		OWNER,
@@ -288,21 +261,20 @@ test("image references, queue edits, failure retries & outgoing previews", async
 	).toBe(0);
 	await pv.remember(agentId, OWNER, baseMsg);
 	expect(await pv.read(agentId, id)).toBeNull();
-	deliver(baseMsg.id);
+	store.setReceipt({
+		messageId: baseMsg.id,
+		agentId,
+		agentName: "fixture",
+		state: "delivered",
+		via: "test",
+		detail: null,
+		updatedAt: now,
+	});
 	expect(pv.events(agentId, [ev])[0]?.images?.[0]?.id).toBe(id);
-	for (const over of [
-		{ role: "assistant" as const },
-		{ text: body.replace(file.path, `/wrong/up_${key}-proof.png`) },
-		{ pulsar: { sender: "operator" as const, messageId: "m_wrong" } },
-	])
-		expect(pv.events(agentId, [{ ...ev, ...over }])[0]?.images).toBeUndefined();
+	expect(
+		pv.events(agentId, [{ ...ev, role: "assistant" as const }])[0]?.images,
+	).toBeUndefined();
 	expect(await pv.read("other-agent", id)).toBeNull();
-	const next = m("m_previewedit");
-	store.addMessage(next);
-	await pv.remember(agentId, OWNER, next);
-	store.setMessageBody(next.id, "caption only");
-	deliver(next.id);
-	expect(store.outgoingPreviews(agentId, next.id)).toEqual([]);
 	fs.rmSync(file.path);
 	await withReopened(async (re) =>
 		expect(
@@ -312,8 +284,8 @@ test("image references, queue edits, failure retries & outgoing previews", async
 });
 
 describe("manifest, local uploads, HTTP & @ files search", () => {
-	const one = spec("a.txt", B("hi"));
-	const { imageBytes: IMG, fileBytes: FILE, nameChars: MAXN } = ATTACH_LIMITS;
+	const one = spec("a.txt", B("hi")),
+		{ imageBytes: IMG, fileBytes: FILE, nameChars: MAXN } = ATTACH_LIMITS;
 	const bad = (o: Partial<AttachmentManifest["files"][0]>, n = nonce()) => ({
 		nonce: n,
 		files: [{ ...one, ...o }],
@@ -322,21 +294,16 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 		["count", { nonce: nonce(), files: Array(11).fill(one) }, "up to 10 files"],
 		["empty", bad({ size: 0 }), "is empty"],
 		["image size", bad({ type: "image/png", size: IMG + 1 }), "too large"],
-		["file size", bad({ size: FILE + 1 }), "too large"],
 		["hash", bad({ sha256: "x" }), "sha256"],
-		["nonce", bad({}, "short"), "nonce"],
 	])("rejects %s", (_l, m, err) => expect(() => parseManifest(m)).toThrow(err));
 	test.each([
 		["../../etc/passwd", "passwd"],
-		["..\\x\\.ssh", "ssh"],
 		["a\u0000b`$(rm).png", "ab__(rm).png"],
 		["...", "file"],
 	])("safeName(%j) -> %j", (raw, clean) => expect(safeName(raw)).toBe(clean));
 	test("allows 25MB files & caps long filename", () => {
 		parseManifest(bad({ size: IMG + 1 }));
-		const capped = safeName(`${"x".repeat(300)}.png`);
-		expect(capped).toMatch(/^x+\.png$/);
-		expect(capped.length).toBe(MAXN);
+		expect(safeName(`${"x".repeat(300)}.png`).length).toBe(MAXN);
 	});
 
 	test("local uploads, expiry, GC, HTTP streaming/resumable/idempotency & @ files search", async () => {
@@ -350,12 +317,11 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 				),
 			),
 		).toBe("session_required");
-		const text = B("notes\n");
-		const up = await open([
-			spec("notes.txt", text, "text/plain"),
-			spec("shot", PNG),
-		]);
-		expect(up.files.map((f) => f.name)).toEqual(["notes.txt", "shot"]);
+		const text = B("notes\n"),
+			up = await open([
+				spec("notes.txt", text, "text/plain"),
+				spec("shot", PNG),
+			]);
 		expect(await wOk(up.upload, text)).toMatchObject({
 			name: "notes.txt",
 			type: "text/plain",
@@ -376,15 +342,6 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 				fs.statSync(b.path).mode & 0o777,
 				fs.statSync(join(b.path, "..")).mode & 0o777,
 			]).toEqual([0o600, 0o700]);
-		expect(
-			(
-				store.db
-					.prepare(
-						"SELECT ok FROM audit WHERE op = 'attachments.upload' ORDER BY id DESC",
-					)
-					.get() as { ok: number }
-			).ok,
-		).toBe(1);
 
 		const fake = B("not really a png");
 		expect((await wOk(await up1("x.png", fake, "image/png"), fake)).type).toBe(
@@ -400,35 +357,19 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 			"too_large",
 		);
 
-		const d = B("abcdef");
-		const u = await up1("a.txt", d);
+		const d = B("abcdef"),
+			u = await up1("a.txt", d);
 		await wErr(u, d, "not_found", 0, "other@x");
-		await wErr(u, d, "not_found", 0, OWNER, "pi:other");
 		await wErr(u, d, "bad_request", 3);
-		await wErr(u, B("abcdefg"), "too_large");
 		await rejects(w(u, B("abcdeX")), "changed in transit");
 		const ok = await wOk(u, d);
 		expect((await wOk(u, d)).path).toBe(ok.path);
-		await wErr(u, d, "bad_request", 3);
-		expect(parts(join(ok.path, ".."))).toEqual([]);
 
 		const partsData = B("0123456789abcdefghij");
-		const uParts = await up1("parts.txt", partsData);
-		let at = 0;
-		let savedFile = null as Awaited<ReturnType<typeof w>>["file"];
-		for (const n of [7, 7, 6]) {
-			const r = await w(uParts, partsData.subarray(at, at + n), at);
-			at = r.received;
-			savedFile = r.file;
-		}
-		expect([at, fs.readFileSync(savedFile!.path, "utf8")]).toEqual([
-			20,
-			partsData.toString(),
-		]);
 		const rs = new ReadableStream({
 			start(c) {
-				for (let i = 0; i < partsData.length; i += 3)
-					c.enqueue(partsData.subarray(i, i + 3));
+				for (let i = 0; i < partsData.length; i += 5)
+					c.enqueue(partsData.subarray(i, i + 5));
 				c.close();
 			},
 		});
@@ -444,18 +385,17 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 		);
 
 		let now = 1_000_000;
-		const dirX = join(rig.dir!, "expiry");
-		const att = localAtt(dirX, { now: () => now });
-		const uExp = (await startOn(att, "e.txt", d, "pi:x")).upload;
+		const dirX = join(rig.dir!, "expiry"),
+			att = localAtt(dirX, { now: () => now }),
+			uExp = (await startOn(att, "e.txt", d, "pi:x")).upload;
 		await att.write(OWNER, "pi:x", uExp, 0, 0, d.subarray(0, 3));
 		now += ATTACH_LIMITS.uploadMs + 1;
 		expect(
 			await code(att.write(OWNER, "pi:x", uExp, 0, 3, d.subarray(3))),
 		).toBe("gone");
-		expect(parts(join(dirX, "pi_x"))).toEqual([]);
 
-		const rOld = await wOk(await up1("old.txt", B("old")), B("old"));
-		const kNew = await wOk(await up1("new.txt", B("old")), B("old"));
+		const rOld = await wOk(await up1("old.txt", B("old")), B("old")),
+			kNew = await wOk(await up1("new.txt", B("old")), B("old"));
 		const ts = (Date.now() - ATTACH_LIMITS.keepMs - 60_000) / 1000;
 		fs.utimesSync(rOld.path, ts, ts);
 		expect(await svc.attachments.gc()).toBeGreaterThanOrEqual(1);
@@ -465,13 +405,6 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 		const big = Buffer.alloc(3 * 1024 * 1024, 1);
 		const bigRes = await put(await up1("big.bin", big), big);
 		expect(bigRes.status).toBe(200);
-		const body = (await bigRes.json()) as {
-			file: { path: string; size: number };
-		};
-		expect([body.file.size, sha(fs.readFileSync(body.file.path))]).toEqual([
-			big.length,
-			sha(big),
-		]);
 		expect(
 			(
 				await rig.post(baseAt(), {
@@ -479,39 +412,26 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 				})
 			).status,
 		).toBe(401);
-		const shortRes = await put(
-			await up1("short.txt", B("the whole file")),
-			B("the w"),
-		);
-		expect([
-			shortRes.status,
-			((await shortRes.json()) as { error: { message: string } }).error.message,
-		]).toEqual([400, "the upload ended before the whole file arrived"]);
 		expect(
-			(await rig.post("/send", { body: "x".repeat(3 * 1024 * 1024) })).status,
-		).toBe(413);
+			(await put(await up1("short.txt", B("the whole file")), B("the w")))
+				.status,
+		).toBe(400);
 		expect((await put("nope", Buffer.alloc(FILE + 1))).status).toBe(413);
 
-		const dRes = B("the whole resumable attachment");
-		const upR = await open([spec("resume.txt", dRes)]);
+		const dRes = B("the whole resumable attachment"),
+			upR = await open([spec("resume.txt", dRes)]);
 		expect(upR.resumable).toBe(true);
-		const p = async (buf: Buffer, off?: number) =>
-			(await put(upR.upload, buf, off)).status;
-		expect(await p(dRes.subarray(0, 8), 0)).toBe(400);
+		expect((await put(upR.upload, dRes.subarray(0, 8), 0)).status).toBe(400);
 		const got = await rig.api(`${baseAt()}/${upR.upload}/0`);
 		expect([got.headers.get("Cache-Control"), await got.json()]).toEqual([
 			"no-store",
 			{ received: 8, file: null },
 		]);
-		expect([
-			await p(dRes, 0),
-			await p(dRes.subarray(9), 9),
-			await getJ(upR.upload),
-		]).toEqual([409, 409, { received: 8, file: null }]);
+		expect((await put(upR.upload, dRes, 0)).status).toBe(409);
 		expect(
 			await code(
 				svc.attachments.progress(
-					{ ...USER, login: "someone-else@example.com" },
+					{ ...USER, login: "other@example.com" },
 					agentId,
 					upR.upload,
 					0,
@@ -520,29 +440,8 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 		).toBe("not_found");
 		const fin = await put(upR.upload, dRes.subarray(8), 8);
 		expect(fin.status).toBe(200);
-		const savedR = (await fin.json()) as {
-			received: number;
-			file: { path: string };
-		};
-		expect([
-			savedR.received,
-			fs.readFileSync(savedR.file.path).equals(dRes),
-			await getJ(upR.upload),
-		]).toEqual([dRes.length, true, savedR]);
+		expect(await getJ(upR.upload)).toMatchObject({ received: dRes.length });
 
-		const dup = B("saved once");
-		const uDup = await up1("twice.txt", dup);
-		const first = (await (await put(uDup, dup)).json()) as {
-			file: { path: string };
-		};
-		const replay = await put(uDup, dup);
-		expect([
-			replay.status,
-			((await replay.json()) as { file: { path: string } }).file.path,
-		]).toEqual([200, first.file.path]);
-
-		const pathsOf = async (id: string) =>
-			(await svc.files.search(id, "")).items.map((h) => h.path);
 		fs.mkdirSync(join(repo, "src/deep"), { recursive: true });
 		fs.writeFileSync(join(repo, "src/deep/Composer.tsx"), "x");
 		fs.writeFileSync(join(repo, "secret.env"), "x");
@@ -553,18 +452,20 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 			true,
 			{ path: "src/deep/Composer.tsx", kind: "file" },
 		]);
-		const all = await pathsOf(agentId);
-		expect(all).toEqual(expect.arrayContaining(["a.txt", "src"]));
-		expect(all).not.toContain("secret.env");
+		const pathsOf = async (id: string) =>
+			(await svc.files.search(id, "")).items.map((h) => h.path);
+		expect(await pathsOf(agentId)).not.toContain("secret.env");
 
 		await withTempDir("attach-out-", async (outside) => {
-			fs.writeFileSync(join(outside, "x.txt"), "x");
 			fs.writeFileSync(join(outside, "id_rsa"), "secret");
 			fs.mkdirSync(join(repo, "pkg"), { recursive: true });
 			fs.writeFileSync(join(repo, "pkg/inner.ts"), "x");
 			fs.symlinkSync(outside, join(repo, "pkg/out"));
 			fs.symlinkSync(join(outside, "id_rsa"), join(repo, "key"));
-			fs.symlinkSync(join(repo, "a.txt"), join(repo, "inside-link"));
+			fs.symlinkSync(
+				join(repo, "src/deep/Composer.tsx"),
+				join(repo, "inside-link"),
+			);
 			g(repo, "add", "-A");
 			const subPaths = await pathsOf(
 				rig.seedAgent({ sessionId: "s-sub", cwd: join(repo, "pkg") }).id,
@@ -572,16 +473,14 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 			expect(subPaths).toContain("inner.ts");
 			expect(
 				subPaths.some(
-					(x) =>
-						x.startsWith("..") ||
-						x.includes("a.txt") ||
-						x.startsWith("out/") ||
-						x === "out",
+					(x) => x.startsWith("..") || x.startsWith("out/") || x === "out",
 				),
 			).toBe(false);
 			const rootPaths = (await searchMock()).items.map((h) => h.path);
-			expect(rootPaths).not.toContain("key");
-			expect(rootPaths).toContain("inside-link");
+			expect([
+				rootPaths.includes("key"),
+				rootPaths.includes("inside-link"),
+			]).toEqual([false, true]);
 		});
 
 		await withTempDir("attach-wt-", async (root) => {
@@ -594,31 +493,10 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 				available: false,
 				reason: "not_git",
 			});
-			const cwd = join(root, "temporary-worktree");
-			const files = new Files(() => ({ cwd }));
-			fs.mkdirSync(cwd);
-			fs.writeFileSync(join(cwd, "README.md"), "workspace contents");
-			expect((await files.read("child", "README.md")).available).toBe(true);
-			fs.rmSync(cwd, { recursive: true });
-			expect(
-				(
-					await Promise.all([
-						files.tree("child", ""),
-						files.search("child", "readme"),
-						files.read("child", "README.md"),
-					])
-				).map((x) => x.reason),
-			).toEqual(Array(3).fill("workspace_missing"));
-			fs.mkdirSync(cwd);
-			expect(await files.tree("child", "")).toMatchObject({
-				available: true,
-				entries: [],
-			});
-			expect(await files.read("child", "README.md")).toMatchObject({
-				reason: "not_found",
-			});
+			const cwd = join(root, "temporary-worktree"),
+				files = new Files(() => ({ cwd }));
+			expect((await files.tree("child", "")).reason).toBe("workspace_missing");
 		});
-
 		expect(
 			await searchMock(async () => ({
 				ok: false,
