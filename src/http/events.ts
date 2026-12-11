@@ -219,24 +219,23 @@ export class EventHub {
 			if (event === "attention") this.refresh(topicKey("attention"));
 		});
 		const offs: Array<() => void> = [
-			this.service.events.on("approval", (d) =>
-				this.publish(topicKey("approvals"), "approval", d),
-			),
-			this.service.events.on("security", (d) =>
-				this.publish(topicKey("security"), "security", d),
-			),
-			this.service.events.on("launch", (d) =>
-				this.publish(topicKey("launches"), "launch", d),
+			...(
+				[
+					["approval", "approvals"],
+					["security", "security"],
+					["launch", "launches"],
+				] as const
+			).map(([ev, key]) =>
+				this.service.events.on(ev, (d) => this.publish(topicKey(key), ev, d)),
 			),
 			this.service.events.on("sessionRekey", ({ from, to }) => {
-				for (const prefix of ["", `${this.service.machineId}/`]) {
+				for (const prefix of ["", `${this.service.machineId}/`])
 					this.publish(
 						topicKey("agent", prefix + from),
 						"sessionRekey",
 						{ from: prefix + from, to: prefix + to },
 						false,
 					);
-				}
 			}),
 			this.service.events.on("sessionNotice", (data) => {
 				const addresses = isAddress(data.agentId)
@@ -250,24 +249,24 @@ export class EventHub {
 						false,
 					);
 			}),
-		];
-		for (const ev of [
-			"notify",
-			"limit",
-			"usage",
-			"git",
-			"room",
-			"lane",
-			"schedule",
-			"hitl",
-			"guardrails",
-		] as const) {
-			offs.push(
+			...(
+				[
+					"notify",
+					"limit",
+					"usage",
+					"git",
+					"room",
+					"lane",
+					"schedule",
+					"hitl",
+					"guardrails",
+				] as const
+			).map((ev) =>
 				this.service.events.on(ev, (d) =>
 					this.publish(topicKey("notify"), ev, d),
 				),
-			);
-		}
+			),
+		];
 		this.machinesKey = this.service.machinesKey();
 		offs.push(
 			this.service.events.on("pool", () => {
@@ -468,11 +467,14 @@ export class EventHub {
 			const [kind, ...args] = JSON.parse(key) as [TopicKind, ...string[]];
 			topic = { key, kind, args, state: null, events: [], floor: this.seq };
 			this.topics.set(key, topic);
-			if (kind === "transcript") this.tailTranscript(topic);
-			if (kind === "changes") this.watchChanges(topic);
-			if (kind === "subagents") this.watchSubagents(topic);
-			if (kind === "queue") this.watchQueue(topic);
-			if (kind === "git") this.watchGit(topic);
+			const init = {
+				transcript: () => this.tailTranscript(topic!),
+				changes: () => this.watchChanges(topic!),
+				subagents: () => this.watchSubagents(topic!),
+				queue: () => this.watchQueue(topic!),
+				git: () => this.watchGit(topic!),
+			}[kind as "transcript" | "changes" | "subagents" | "queue" | "git"];
+			init?.();
 		}
 		return topic;
 	}
@@ -625,19 +627,17 @@ export class EventHub {
 			stream.since.set(key, ++this.seq);
 			return;
 		}
-		if (topic.kind === "git") {
+		if (
+			topic.kind === "git" ||
+			topic.kind === "changes" ||
+			topic.kind === "transcript"
+		) {
 			stream.since.set(key, ++this.seq);
-			if (resuming) this.write(stream, "git", { agentId: topic.args[0] });
-			return;
-		}
-		if (topic.kind === "changes") {
-			stream.since.set(key, ++this.seq);
-			if (topic.last) this.write(stream, "changes", topic.last);
-			return;
-		}
-		if (topic.kind === "transcript") {
-			stream.since.set(key, ++this.seq);
-			if (resuming)
+			if (topic.kind === "git" && resuming)
+				this.write(stream, "git", { agentId: topic.args[0] });
+			else if (topic.kind === "changes" && topic.last)
+				this.write(stream, "changes", topic.last);
+			else if (topic.kind === "transcript" && resuming)
 				this.write(stream, "gap", {
 					reason: "expired",
 					topic: "transcript",
@@ -752,20 +752,13 @@ export class EventHub {
 				);
 			case "agent": {
 				const agent = this.service.registry.find(a);
-				let row: AgentRow | null = null;
-				if (agent && agent.status !== "gone") {
-					if (getRows && !agent.meta.subagentOf) {
-						row =
-							getRows().find((r) => r.id === agent.id || r.address === a) ??
-							views.row(agent);
-					} else {
-						row = views.row(agent);
-					}
-				}
-				return whole("agent", {
-					id: a,
-					agent: row,
-				});
+				const row =
+					agent && agent.status !== "gone"
+						? ((getRows && !agent.meta.subagentOf
+								? getRows().find((r) => r.id === agent.id || r.address === a)
+								: undefined) ?? views.row(agent))
+						: null;
+				return whole("agent", { id: a, agent: row });
 			}
 			case "query": {
 				const rows = views.matching(a, getRows?.());

@@ -220,11 +220,11 @@ export class MessageSearch {
 		cursor: string | null,
 	) {
 		const latest = [...new Map(events.map((e) => [e.id, e])).values()];
-		const docs = this.docsFrom(id, latest, cursor),
-			publicIds = new Set(docs.map((d) => d.eventId));
+		const docs = this.docsFrom(id, latest, cursor);
+		const keep = new Set(docs.map((d) => d.eventId));
 		this.index.removeEvents(
 			id,
-			latest.filter((e) => !publicIds.has(e.id)).map((e) => e.id),
+			latest.filter((e) => !keep.has(e.id)).map((e) => e.id),
 		);
 		return docs;
 	}

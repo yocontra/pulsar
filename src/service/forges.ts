@@ -213,15 +213,13 @@ export async function saveForgesConfig(
 			fail("bad_request", "jiraBaseUrl: expected https URL");
 		const email = nextStr(input.jiraEmail, prev.jira?.email);
 		const apiToken = nextStr(input.jiraApiToken, prev.jira?.apiToken);
-		if (baseUrl || email || apiToken) {
+		if (baseUrl || email || apiToken)
 			next.jira = defined({
 				baseUrl: baseUrl || undefined,
 				email: email || undefined,
 				apiToken: apiToken || undefined,
 			});
-		} else {
-			delete next.jira;
-		}
+		else delete next.jira;
 	}
 
 	if (!next.linear && !next.jira) await unlink(path).catch(() => {});
@@ -610,6 +608,36 @@ export async function readForgeIssue(
 	return null;
 }
 
+type GhIssue = {
+	number: number;
+	title: string;
+	state: string;
+	url?: string;
+	labels?: { name?: string }[];
+};
+type GlIssue = {
+	iid: number;
+	title: string;
+	state?: string;
+	web_url?: string;
+	labels?: string[];
+};
+type LinearNode = {
+	identifier: string;
+	title: string;
+	url?: string;
+	labels?: { nodes?: { name?: string }[] };
+	team?: { key?: string };
+};
+type JiraRow = {
+	key: string;
+	fields?: {
+		summary?: string;
+		labels?: string[];
+		project?: { key?: string };
+	};
+};
+
 export async function listForgeIssues(opts: {
 	cwd?: string | null;
 	provider?: ForgeProvider | "all";
@@ -624,13 +652,13 @@ export async function listForgeIssues(opts: {
 	const providers = await getForgesStatus({ probe: true });
 	const items: ForgeIssueItem[] = [];
 	const q = (opts.query ?? "").trim();
-	const pushItem = (
+	const push = (
 		provider: ForgeProvider,
 		id: string,
 		key: string,
 		title: string,
 		extra: Partial<ForgeIssueItem> & { branchKey?: string | number },
-	) => {
+	) =>
 		items.push({
 			id,
 			provider,
@@ -642,191 +670,136 @@ export async function listForgeIssues(opts: {
 			branchSuggestion: toBranchSuggestion(extra.branchKey ?? key, title),
 			...defined({ number: extra.number, project: extra.project }),
 		});
-	};
-	const collectors: Array<[ForgeProvider, () => Promise<void>]> = [
-		[
-			"github",
-			async () => {
-				const repo = cwd ? await issueRepo(cwd).catch(() => null) : null;
-				if (!repo || !providers.gh.installed) return;
-				const r = await runGh(
-					cwd,
-					[
-						"issue",
-						"list",
-						"--repo",
-						repo,
-						"--state",
-						"open",
-						"--limit",
-						String(limit),
-						"--json",
-						"number,title,state,url,labels",
-						...(q ? ["--search", q] : []),
-					],
-					{ mode: "read", timeoutMs: 8000 },
-				);
-				if (!r.ok) return;
-				for (const row of safeJsonParse<
+	const qArg = q ? ["--search", q] : [];
+	const collectors: Record<ForgeProvider, () => Promise<void>> = {
+		github: async () => {
+			const repo = cwd ? await issueRepo(cwd).catch(() => null) : null;
+			if (!repo || !providers.gh.installed) return;
+			const r = await runGh(
+				cwd,
+				[
+					"issue",
+					"list",
+					"--repo",
+					repo,
+					"--state",
+					"open",
+					"--limit",
+					String(limit),
+					"--json",
+					"number,title,state,url,labels",
+					...qArg,
+				],
+				{ mode: "read", timeoutMs: 8000 },
+			);
+			for (const row of r.ok ? (safeJsonParse<GhIssue[]>(r.stdout) ?? []) : [])
+				push(
+					"github",
+					`github:${repo}#${row.number}`,
+					`#${row.number}`,
+					row.title,
 					{
-						number: number;
-						title: string;
-						state: string;
-						url?: string;
-						labels?: { name?: string }[];
-					}[]
-				>(r.stdout) ?? [])
-					pushItem(
-						"github",
-						`github:${repo}#${row.number}`,
-						`#${row.number}`,
-						row.title,
-						{
-							number: row.number,
-							branchKey: row.number,
-							state: issueState(row.state),
-							url: httpsUrl(row.url),
-							labels: (row.labels ?? [])
-								.map((l) => String(l.name ?? ""))
-								.filter(Boolean),
-							project: repo,
-						},
-					);
-			},
-		],
-		[
-			"gitlab",
-			async () => {
-				const slug = cwd ? await readGitLabSlug(cwd).catch(() => null) : null;
-				if (!slug || !providers.glab.installed) return;
-				const args = [
+						number: row.number,
+						branchKey: row.number,
+						state: issueState(row.state),
+						url: httpsUrl(row.url),
+						labels: (row.labels ?? [])
+							.map((l) => String(l.name ?? ""))
+							.filter(Boolean),
+						project: repo,
+					},
+				);
+		},
+		gitlab: async () => {
+			const slug = cwd ? await readGitLabSlug(cwd).catch(() => null) : null;
+			if (!slug || !providers.glab.installed) return;
+			const r = await runGlab(
+				cwd,
+				[
 					"issue",
 					"list",
 					"--output",
 					"json",
 					"--per-page",
 					String(limit),
-					...(q ? ["--search", q] : []),
-				];
-				const r = await runGlab(cwd, args, { mode: "read", timeoutMs: 8000 });
-				if (!r.ok) return;
-				for (const row of safeJsonParse<
+					...qArg,
+				],
+				{ mode: "read", timeoutMs: 8000 },
+			);
+			for (const row of r.ok ? (safeJsonParse<GlIssue[]>(r.stdout) ?? []) : [])
+				push("gitlab", `gitlab:${slug}#${row.iid}`, `!#${row.iid}`, row.title, {
+					number: row.iid,
+					branchKey: `gl-${row.iid}`,
+					state: issueState(row.state),
+					url: httpsUrl(row.web_url),
+					labels: Array.isArray(row.labels) ? row.labels.map(String) : [],
+					project: slug,
+				});
+		},
+		linear: async () => {
+			const { apiKey } = await resolveLinearKey();
+			if (!apiKey) return;
+			const gql = `query($first: Int!, $filter: IssueFilter) {
+				issues(first: $first, filter: $filter, orderBy: updatedAt) {
+					nodes { identifier title url state { type } labels { nodes { name } } team { key } }
+				}
+			}`;
+			const filter = {
+				state: { type: { nin: ["completed", "canceled"] } },
+				...(q ? { title: { containsIgnoreCase: q } } : {}),
+			};
+			const res = await linearGraphql<{ issues?: { nodes?: LinearNode[] } }>(
+				apiKey,
+				fetchImpl,
+				gql,
+				{ first: limit, filter },
+			).catch(() => null);
+			if (!res?.ok) return;
+			for (const n of res.data.issues?.nodes ?? [])
+				push("linear", `linear:${n.identifier}`, n.identifier, n.title, {
+					url: httpsUrl(n.url),
+					labels: (n.labels?.nodes ?? [])
+						.map((l) => String(l.name ?? ""))
+						.filter(Boolean),
+					project: n.team?.key,
+				});
+		},
+		jira: async () => {
+			const cfg = await resolveJiraConfig();
+			if (!cfg.configured || !cfg.baseUrl || !cfg.email || !cfg.apiToken)
+				return;
+			const jql = q
+				? `statusCategory != Done AND summary ~ "${q.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" ORDER BY updated DESC`
+				: "statusCategory != Done ORDER BY updated DESC";
+			const qs = new URLSearchParams({
+				jql,
+				maxResults: String(limit),
+				fields: "summary,status,labels,project",
+			});
+			const res = await jiraFetch<{ issues?: JiraRow[] }>(
+				{ baseUrl: cfg.baseUrl, email: cfg.email, apiToken: cfg.apiToken },
+				fetchImpl,
+				`/rest/api/3/search/jql?${qs}`,
+			).catch(() => null);
+			if (!res?.ok) return;
+			for (const row of res.data.issues ?? [])
+				push(
+					"jira",
+					`jira:${row.key}`,
+					row.key,
+					row.fields?.summary ?? row.key,
 					{
-						iid: number;
-						title: string;
-						state?: string;
-						web_url?: string;
-						labels?: string[];
-					}[]
-				>(r.stdout) ?? [])
-					pushItem(
-						"gitlab",
-						`gitlab:${slug}#${row.iid}`,
-						`!#${row.iid}`,
-						row.title,
-						{
-							number: row.iid,
-							branchKey: `gl-${row.iid}`,
-							state: issueState(row.state),
-							url: httpsUrl(row.web_url),
-							labels: Array.isArray(row.labels) ? row.labels.map(String) : [],
-							project: slug,
-						},
-					);
-			},
-		],
-		[
-			"linear",
-			async () => {
-				const { apiKey } = await resolveLinearKey();
-				if (!apiKey) return;
-				const gql = `query($first: Int!, $filter: IssueFilter) {
-					issues(first: $first, filter: $filter, orderBy: updatedAt) {
-						nodes { identifier title url state { type } labels { nodes { name } } team { key } }
-					}
-				}`;
-				const filter: Record<string, unknown> = {
-					state: { type: { nin: ["completed", "canceled"] } },
-					...(q ? { title: { containsIgnoreCase: q } } : {}),
-				};
-				const res = await linearGraphql<{
-					issues?: {
-						nodes?: {
-							identifier: string;
-							title: string;
-							url?: string;
-							labels?: { nodes?: { name?: string }[] };
-							team?: { key?: string };
-						}[];
-					};
-				}>(apiKey, fetchImpl, gql, { first: limit, filter }).catch(() => null);
-				if (!res?.ok) return;
-				for (const node of res.data.issues?.nodes ?? [])
-					pushItem(
-						"linear",
-						`linear:${node.identifier}`,
-						node.identifier,
-						node.title,
-						{
-							url: httpsUrl(node.url),
-							labels: (node.labels?.nodes ?? [])
-								.map((l) => String(l.name ?? ""))
-								.filter(Boolean),
-							project: node.team?.key,
-						},
-					);
-			},
-		],
-		[
-			"jira",
-			async () => {
-				const cfg = await resolveJiraConfig();
-				if (!cfg.configured || !cfg.baseUrl || !cfg.email || !cfg.apiToken)
-					return;
-				const jql = q
-					? `statusCategory != Done AND summary ~ "${q.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" ORDER BY updated DESC`
-					: "statusCategory != Done ORDER BY updated DESC";
-				const res = await jiraFetch<{
-					issues?: {
-						key: string;
-						fields?: {
-							summary?: string;
-							labels?: string[];
-							project?: { key?: string };
-						};
-					}[];
-				}>(
-					{ baseUrl: cfg.baseUrl, email: cfg.email, apiToken: cfg.apiToken },
-					fetchImpl,
-					`/rest/api/3/search/jql?${new URLSearchParams({
-						jql,
-						maxResults: String(limit),
-						fields: "summary,status,labels,project",
-					})}`,
-				).catch(() => null);
-				if (!res?.ok) return;
-				for (const row of res.data.issues ?? [])
-					pushItem(
-						"jira",
-						`jira:${row.key}`,
-						row.key,
-						row.fields?.summary ?? row.key,
-						{
-							url: httpsUrl(
-								`${cfg.baseUrl}/browse/${encodeURIComponent(row.key)}`,
-							),
-							labels: (row.fields?.labels ?? []).map(String),
-							project: row.fields?.project?.key,
-						},
-					);
-			},
-		],
-	];
-
-	await Promise.all(
-		collectors
-			.filter(([p]) => want === "all" || want === p)
-			.map(([, fn]) => fn()),
-	);
+						url: httpsUrl(
+							`${cfg.baseUrl}/browse/${encodeURIComponent(row.key)}`,
+						),
+						labels: (row.fields?.labels ?? []).map(String),
+						project: row.fields?.project?.key,
+					},
+				);
+		},
+	};
+	const active =
+		want === "all" ? Object.values(collectors) : [collectors[want]];
+	await Promise.all(active.map((fn) => fn()));
 	return { items: items.slice(0, limit), providers };
 }

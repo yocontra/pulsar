@@ -471,37 +471,26 @@ export class Mailbox {
 		this.recipient(sender, original.id);
 		const same = this.sameReply(sender, original.id, body.trim());
 		if (same) return same;
-		if (this.d.store.originOf(original.id)) {
-			const sender_ = this.d.registry.from(original.fromId, original.fromName);
-			if (!sender_ || !isRemote(sender_))
-				fail("gone", `${original.fromName} is no longer reachable`);
-			return this.send(
+		const forward = (to: string, t: Agent) =>
+			this.send(
 				sender,
-				{
-					to: original.fromId.includes(USER_PREFIX)
-						? operatorAddr()
-						: agentAddr(original.fromId),
-					body,
-					priority,
-					replyTo: original.id,
-					expectReply: false,
-				},
-				[sender_],
+				{ to, body, priority, replyTo: original.id, expectReply: false },
+				[t],
+			);
+		if (this.d.store.originOf(original.id)) {
+			const remote = this.d.registry.from(original.fromId, original.fromName);
+			if (!remote || !isRemote(remote))
+				fail("gone", `${original.fromName} is no longer reachable`);
+			return forward(
+				original.fromId.includes(USER_PREFIX)
+					? operatorAddr()
+					: agentAddr(original.fromId),
+				remote,
 			);
 		}
 		const target = this.d.registry.deliveryAgent(original.fromId);
 		if (target && target.status !== "gone")
-			return this.send(
-				sender,
-				{
-					to: agentAddr(target.id),
-					body,
-					priority,
-					replyTo: original.id,
-					expectReply: false,
-				},
-				[target],
-			);
+			return forward(agentAddr(target.id), target);
 		const human = this.d.registry.human(original.fromId);
 		if (human)
 			return this.queueDirectReply(sender, original, human, body, priority, {
@@ -743,64 +732,46 @@ export class Mailbox {
 				fail("bad_request", `Wait target "${forWhat}" is not available yet.`);
 			kind = "room";
 			target = parsed.slug;
-			if (typeof p.sinceSeq === "number") {
-				const sinceSeq = Math.max(0, Math.trunc(p.sinceSeq));
-				const existing = this.d.store
-					.listRoomMessages(parsed.slug, { sinceSeq, limit: 20 })
-					.find((m) => m.fromId !== me.id);
-				if (existing) {
-					this.d.store.updateRoomMemberReadSeq(
-						parsed.slug,
-						me.id,
-						existing.seq,
-					);
-					return Promise.resolve({
-						event: "room",
-						room: `room:${parsed.slug}`,
-						roomMessage: existing,
-					});
-				}
-			} else if (p.afterNow === false) {
-				const existing = this.rooms.unreadSince(parsed.slug, me.id);
-				if (existing) {
-					this.d.store.updateRoomMemberReadSeq(
-						parsed.slug,
-						me.id,
-						existing.seq,
-					);
-					return Promise.resolve({
-						event: "room",
-						room: `room:${parsed.slug}`,
-						roomMessage: existing,
-					});
-				}
+			const existing =
+				typeof p.sinceSeq === "number"
+					? this.d.store
+							.listRoomMessages(parsed.slug, {
+								sinceSeq: Math.max(0, Math.trunc(p.sinceSeq)),
+								limit: 20,
+							})
+							.find((m) => m.fromId !== me.id)
+					: p.afterNow === false
+						? this.rooms.unreadSince(parsed.slug, me.id)
+						: null;
+			if (existing) {
+				this.d.store.updateRoomMemberReadSeq(parsed.slug, me.id, existing.seq);
+				return Promise.resolve({
+					event: "room",
+					room: `room:${parsed.slug}`,
+					roomMessage: existing,
+				});
 			}
 		} else if (parsed.kind === "lane") {
 			if (!this.lanes)
 				fail("bad_request", `Wait target "${forWhat}" is not available yet.`);
 			const mode = parsed.mode ?? "any";
 			const existing = this.lanes.get(parsed.slug);
-			if (existing) {
-				this.lanes.reclaimDeadOwners(parsed.slug);
-			} else if (mode === "any") {
+			if (existing) this.lanes.reclaimDeadOwners(parsed.slug);
+			else if (mode === "any")
 				fail("not_found", `No lane lane:${parsed.slug}.`);
-			}
 			if (existing && (mode === "ready" || mode === "done")) {
-				const state = this.lanes.laneWaitState(parsed.slug);
-				if (state.terminal) {
+				const st = this.lanes.laneWaitState(parsed.slug);
+				const act = st.terminal
+					? "completed"
+					: mode === "ready" && st.readyCount > 0
+						? "ready"
+						: null;
+				if (act)
 					return Promise.resolve({
 						event: "lane",
 						lane: `lane:${parsed.slug}`,
-						action: "completed",
+						action: act,
 					});
-				}
-				if (mode === "ready" && state.readyCount > 0) {
-					return Promise.resolve({
-						event: "lane",
-						lane: `lane:${parsed.slug}`,
-						action: "ready",
-					});
-				}
 			}
 			kind = "lane";
 			target = parsed.slug;
