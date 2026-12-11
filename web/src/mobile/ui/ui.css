@@ -257,8 +257,8 @@ html.k-material
 	z-index: 30000;
 }
 
-/* The modal action sheet owns pointer and keyboard input until it closes. */
-body:has(.p-actions-layer) .p-toast-overlay {
+/* Keep toasts clear of controls while a mobile sheet owns input. */
+body:has(.p-actions-layer, .prove-backdrop.mobile) .p-toast-overlay {
 	visibility: hidden;
 }
 
