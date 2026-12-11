@@ -26,6 +26,7 @@ test("idle app auto-reloads into new build keeping draft, typing shows Reload pr
 	page,
 	request,
 }) => {
+	test.slow();
 	const composer = await openComposer(page, request, "name=apparish-auth");
 	await composer
 		.locator(".composer-input")

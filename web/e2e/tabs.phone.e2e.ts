@@ -105,6 +105,10 @@ test("platform styling, metrics, tab scroll/history, back button, pushed hide, a
 	await page.getByRole("button", { name: "Back" }).last().tap();
 	await expect(page).toHaveURL(/^http:\/\/[^/]+\/(#\/)?$/);
 	await expect(page.getByTestId("tabbar")).toBeInViewport();
+	await expect(page.getByTestId("tabbar")).not.toHaveAttribute(
+		"aria-hidden",
+		"true",
+	);
 	await tab(page, "agents").click();
 	await expect.poll(() => scrollTop(page)).toBe(0);
 });
