@@ -54,18 +54,22 @@ describe("Store migrations, schema, queries & observatory", () => {
 			process.stdout.write("opening\\n");
 			const store = new Store(process.argv[1]);
 			store.close();`;
-		const child = spawn(process.execPath, ["-e", program, path], {stdio:["ignore","pipe","pipe"]});
+		const child = spawn(process.execPath, ["-e", program, path], {
+			stdio: ["ignore", "pipe", "pipe"],
+		});
 		const exit = once(child, "exit");
 		let error = "";
-		child.stderr.on("data", data => { error += data; });
+		child.stderr.on("data", (data) => {
+			error += data;
+		});
 		try {
-			await once(child.stdout, "data");
-			await new Promise(resolve=>setTimeout(resolve,100));
+			await Promise.race([once(child.stdout, "data"), exit]);
+			await new Promise((resolve) => setTimeout(resolve, 100));
 		} finally {
 			previous.close();
 		}
 		const [code] = await exit;
-		expect({code,error}).toEqual({code:0,error:""});
+		expect({ code, error }).toEqual({ code: 0, error: "" });
 	});
 
 	test("loading SQLite preserves warnings; 1.x migration & v17 upgrades", () => {

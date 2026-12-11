@@ -189,14 +189,13 @@ describe("operator certificate, watchTlsFiles & Headscale HTTP", () => {
 		const [cert, key] = [join(dir, "watched.crt"), join(dir, "watched.key")];
 		writeFileSync(cert, "a");
 		writeFileSync(key, "k");
-		let changes = 0;
-		const stop = watchTlsFiles({ cert, key }, () => changes++, 20);
+		const changed = Promise.withResolvers<void>();
+		const stop = watchTlsFiles({ cert, key }, changed.resolve, 20);
 		try {
 			writeFileSync(`${cert}.new`, "renewed");
 			renameSync(`${cert}.new`, cert);
 			utimesSync(cert, new Date(), new Date(Date.now() + 5000));
-			await new Promise((r) => setTimeout(r, 120));
-			expect(changes).toBe(1);
+			await changed.promise;
 		} finally {
 			stop();
 		}

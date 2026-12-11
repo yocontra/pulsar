@@ -1,5 +1,5 @@
 import { createPrivateKey, X509Certificate } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, type Stats, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import * as tls from "node:tls";
 
@@ -199,31 +199,36 @@ export function watchTlsFiles(
 	onChange: () => void,
 	intervalMs = 60_000,
 ): () => void {
-	const sig = async () => {
-		const s = await Promise.all(
-			[files.cert, files.key].map((f) =>
-				stat(f).then(
-					(x) => `${x.ino}:${x.size}:${x.mtimeMs}`,
-					() => "missing",
-				),
-			),
-		);
-		return s.join("|");
-	};
-	let stopped = false;
-	let last: Promise<string> = sig();
-	const timer = setInterval(() => {
-		void (async () => {
-			if (stopped) return;
-			const before = await last;
-			const p = sig();
-			last = p;
-			if (!stopped && (await p) !== before) {
-				try {
-					onChange();
-				} catch {}
+	const paths = [files.cert, files.key];
+	const signature = (s: Stats) => `${s.ino}:${s.size}:${s.mtimeMs}`;
+	// Capture both files before returning so an immediate replacement is visible.
+	let last = paths
+		.map((path) => {
+			try {
+				// sync-ok: once at startup
+				return signature(statSync(path));
+			} catch {
+				return "missing";
 			}
-		})();
+		})
+		.join("|");
+	let stopped = false;
+	let checking = false;
+	const timer = setInterval(async () => {
+		if (checking) return;
+		checking = true;
+		try {
+			const values = await Promise.all(
+				paths.map((path) => stat(path).then(signature, () => "missing")),
+			);
+			const current = values.join("|");
+			if (stopped || current === last) return;
+			last = current;
+			onChange();
+		} catch {
+		} finally {
+			checking = false;
+		}
 	}, intervalMs);
 	timer.unref?.();
 	return () => {
