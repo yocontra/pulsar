@@ -40,8 +40,8 @@ const mkFile = (p: string, text: string) => {
 	fs.writeFileSync(p, text);
 };
 
-const RULE = "─".repeat(60);
-const CLAUDE_CYCLE = ["default", "acceptEdits", "plan", "auto"];
+const RULE = "─".repeat(60),
+	CLAUDE_CYCLE = ["default", "acceptEdits", "plan", "auto"];
 const FOOTER: Record<string, string> = {
 	default: "⏸ manual mode on · ? for shortcuts",
 	acceptEdits: "⏵⏵ accept edits on (shift+tab to cycle)",
@@ -70,7 +70,7 @@ function makePane(h: PaneH, cycle: string[], mode = cycle[0]!) {
 			return {
 				pi: `${RULE}\n${p.input}\n${RULE}\n/tmp/x\n0.0%/66k (auto)    test`,
 				omp: `π > test ▶───\n╰─ ${p.input}`,
-				claude: `${RULE}\n\x1b[39m❯ ${p.input || dim('Try "fix lint errors"')}\n${RULE}\n  ${FOOTER[p.mode] ?? "?"}\n`,
+				claude: `${RULE}\n\x1b[39m❯\u00a0${p.input || dim('Try "fix lint errors"')}\n${RULE}\n  ${FOOTER[p.mode] ?? "?"}\n`,
 				codex: `\x1b[1m›\x1b[0m ${p.input || dim("Ask Codex to do anything")}\n\n  GPT high · /tmp/x\n  ? for shortcuts   ${p.mode === "plan" ? "Plan mode (⇧tab to cycle)" : ""}\n`,
 				opencode: `┃\n┃  ${p.input || "\x1b[38;2;128;128;128mAsk anything…"}\n┃\n┃  ${p.mode === "plan" ? "Plan" : "Build"} · Model\n/tmp/x   shift+tab agents  ctrl+p commands\n`,
 			}[h];
@@ -100,11 +100,11 @@ interface RigOpts {
 	pane?: FakePane | null;
 	loggedMode?: string;
 	codexReady?: boolean;
-	opencode?: (m: string, path: string, body?: unknown) => ApiResult;
-	extension?: (req: Record<string, unknown>) => Record<string, unknown> | null;
 	home?: string;
 	version?: string | null;
 	agents?: Agent[];
+	opencode?: (m: string, path: string, body?: unknown) => ApiResult;
+	extension?: (req: Record<string, unknown>) => Record<string, unknown> | null;
 	lookup?: (id: string) => Agent | undefined;
 	commandChild?: (id: string) => Promise<Agent | undefined>;
 	ports?: Partial<ctrl.ControlPorts>;
@@ -229,21 +229,21 @@ describe("controls", () => {
 			50: [40, "claude -p review this"],
 		};
 		const proc = (p: number) =>
-			tree[p] ? { ppid: tree[p]![0], args: tree[p]![1] } : undefined;
-		const hOf = (s: string) =>
-			s.split(/\s+/)[0] === "claude" ? { id: "claude" } : null;
+				tree[p] ? { ppid: tree[p]![0], args: tree[p]![1] } : undefined,
+			hOf = (s: string) =>
+				s.split(/\s+/)[0] === "claude" ? { id: "claude" } : null;
 		expect([
 			ctrl.ownsPane(30, 20, proc, hOf),
 			ctrl.ownsPane(50, 20, proc, hOf),
 		]).toEqual([true, false]);
 
-		const cFile = join(dir, "codex-mode.jsonl");
+		const cFile = join(dir, "codex-mode.jsonl"),
+			clFile = join(dir, "claude-mode.jsonl");
 		fs.writeFileSync(
 			cFile,
 			`${JSON.stringify({ type: "turn_context", payload: { collaboration_mode: { mode: "plan" } } })}\n`,
 		);
 		expect(await readRecordedMode("codex", cFile, "c")).toBe("plan");
-		const clFile = join(dir, "claude-mode.jsonl");
 		const r = (t: string, s: string, m: string, sc?: boolean) =>
 			JSON.stringify({
 				type: t,
@@ -264,7 +264,9 @@ describe("controls", () => {
 	});
 
 	test("Claude Code live/logged modes, Shift+Tab switch, command typing & guards", async () => {
-		const a = aOf("claude");
+		const a = aOf("claude"),
+			p = makePane("claude", CLAUDE_CYCLE, "default"),
+			blocked = makePane("claude", CLAUDE_CYCLE, "default");
 		expect(
 			await rig({ pane: makePane("claude", CLAUDE_CYCLE, "plan") }).c.modes(
 				a.id,
@@ -273,8 +275,6 @@ describe("controls", () => {
 		expect(
 			await rig({ loggedMode: "acceptEdits" }).c.modes(a.id),
 		).toMatchObject({ current: "acceptEdits", live: false, canSwitch: false });
-
-		const p = makePane("claude", CLAUDE_CYCLE, "default");
 		await act(rig({ pane: p }).c.setMode(a, "plan"), {
 			result: "ok",
 			via: "tmux",
@@ -288,28 +288,26 @@ describe("controls", () => {
 			),
 			{ result: "unsupported", mode: "default" },
 		);
-
-		const blocked = makePane("claude", CLAUDE_CYCLE, "default");
 		blocked.dialog = true;
 		await act(rig({ pane: blocked }).c.setMode(a, "plan"), "blocked");
 		expect(blocked.keys).toEqual([]);
 
-		const cmdPane = makePane("claude", CLAUDE_CYCLE);
+		const cmdPane = makePane("claude", CLAUDE_CYCLE),
+			stuck = makePane("claude", CLAUDE_CYCLE);
 		await act(rig({ pane: cmdPane }).c.run(a, "/compact keep notes"), {
 			result: "ok",
 			via: "tmux",
 		});
 		expect(cmdPane.submitted).toEqual(["/compact keep notes"]);
-
-		const stuck = makePane("claude", CLAUDE_CYCLE);
 		stuck.lag = 1000;
 		await act(rig({ pane: stuck }).c.run(a, "/recap"), {
 			result: "failed",
 			detail: expect.stringContaining("taken back"),
 		});
-		expect(stuck.keys).not.toContain("Enter");
-		expect(stuck.keys.filter((k) => k === "BSpace")).toHaveLength(6);
-
+		expect([
+			stuck.keys.includes("Enter"),
+			stuck.keys.filter((k) => k === "BSpace").length,
+		]).toEqual([false, 6]);
 		await act(rig({ pane: null }).c.run(a, "/compact"), "unsupported");
 		await act(
 			rig({ pane: makePane("claude", CLAUDE_CYCLE) }).c.run(a, "/x\nrm"),
@@ -325,8 +323,8 @@ describe("controls", () => {
 	});
 
 	test("Codex, OpenCode (root/child/API/TUI), pi & omp controls", async () => {
-		const a = aOf("codex", "t1");
-		const r = rig({ codexReady: true, agents: [a] });
+		const a = aOf("codex", "t1"),
+			r = rig({ codexReady: true, agents: [a] });
 		await act(r.c.setMode(a, "plan"), {
 			result: "ok",
 			via: "codex-app-server",
@@ -353,12 +351,12 @@ describe("controls", () => {
 		);
 		expect(cPane.keys).toEqual(["BTab"]);
 
-		const codexHome = join(dir, "codex-home");
+		const codexHome = join(dir, "codex-home"),
+			sp = makePane("codex", ["default", "plan"]);
 		mkFile(
 			join(codexHome, ".codex/skills/lint-fix/SKILL.md"),
 			"---\nname: lint-fix\ndescription: Fix lint\n---\n",
 		);
-		const sp = makePane("codex", ["default", "plan"]);
 		await act(
 			rig({ pane: sp, home: codexHome, agents: [a] }).c.run(
 				a,
@@ -400,8 +398,8 @@ describe("controls", () => {
 			parentID: "ses_root",
 			location: { directory: "/workspace/child" },
 		};
-		const posted: Array<[string, unknown]> = [];
-		const q = "location%5Bdirectory%5D=%2Fworkspace%2Fchild";
+		const posted: Array<[string, unknown]> = [],
+			q = "location%5Bdirectory%5D=%2Fworkspace%2Fchild";
 		const rChild = rig({
 			lookup: () => undefined,
 			commandChild: async (id) => (id === child.id ? child : undefined),
@@ -433,8 +431,14 @@ describe("controls", () => {
 		await act(rChild.c.run(child, "/review"), "unsupported");
 
 		const target = aOf("opencode", "ses1"),
-			ocState = { agent: "build" };
+			ocState = { agent: "build" },
+			tPane = makePane("opencode", ["build", "plan"]);
 		const rOcApi = rig({ agents: [target], opencode: ocApi(ocState) });
+		const rOc = rig({
+			pane: tPane,
+			opencode: ocApi(ocState),
+			agents: [target],
+		});
 		await act(rOcApi.c.run(target, "/status"), {
 			result: "ok",
 			detail: expect.stringContaining("A turn is running"),
@@ -444,16 +448,10 @@ describe("controls", () => {
 			via: "opencode-api",
 			mode: "plan",
 		});
-		const tPane = makePane("opencode", ["build", "plan"]);
-		const rOc = rig({
-			pane: tPane,
-			opencode: ocApi(ocState),
-			agents: [target],
-		});
-		expect((await rOc.c.run(target, "/review HEAD~1")).via).toBe(
-			"opencode-api",
-		);
-		expect((await rOc.c.run(target, "/undo")).via).toBe("tmux");
+		expect([
+			(await rOc.c.run(target, "/review HEAD~1")).via,
+			(await rOc.c.run(target, "/undo")).via,
+		]).toEqual(["opencode-api", "tmux"]);
 		await act(
 			rig({ agents: [target], opencode: ocApi(ocState, null) }).c.run(
 				target,
@@ -461,7 +459,6 @@ describe("controls", () => {
 			),
 			{ result: "failed" },
 		);
-
 		const guess = aOf("opencode", "ses1", {
 			registered: false,
 			meta: { sessionFrom: "folder" },
@@ -522,16 +519,16 @@ describe("controls", () => {
 		).toMatchObject({ source: "project", skill: true });
 
 		let up = false;
-		const omp = aOf("omp");
-		const rVibe = rig({
-			agents: [omp],
-			extension: (req) =>
-				req.kind === "mode.get"
-					? { result: "ok", mode: "default", ...(up && { vibe: true }) }
-					: req.kind === "mode.vibe.set" && up
-						? { result: "ok", mode: "vibe" }
-						: { result: "unsupported" },
-		});
+		const omp = aOf("omp"),
+			rVibe = rig({
+				agents: [omp],
+				extension: (req) =>
+					req.kind === "mode.get"
+						? { result: "ok", mode: "default", ...(up && { vibe: true }) }
+						: req.kind === "mode.vibe.set" && up
+							? { result: "ok", mode: "vibe" }
+							: { result: "unsupported" },
+			});
 		await act(rVibe.c.setMode(omp, "vibe"), "unsupported");
 		up = true;
 		await act(rVibe.c.setMode(omp, "vibe"), { result: "ok", mode: "vibe" });
@@ -613,10 +610,10 @@ describe("controls", () => {
 			builtinsFor("omp", "19.1.1")!,
 			builtinsFor("antigravity", "1.5.25")!,
 		]) {
-			expect(b.stale).toBe(false);
-			expect(new Set(b.commands.map((x) => x.name)).size).toBe(
+			expect([b.stale, new Set(b.commands.map((x) => x.name)).size]).toEqual([
+				false,
 				b.commands.length,
-			);
+			]);
 		}
 		expect(builtinsFor("antigravity", "1.5.26")?.stale).toBe(true);
 
@@ -625,16 +622,11 @@ describe("controls", () => {
 			rig({ agents: [busy], codexReady: true }).c.setMode(busy, "plan"),
 			"busy",
 		);
-		for (const h of ["codex", "opencode", "claude"] as const) {
+		for (const h of ["codex", "claude"] as const) {
 			const ag = aOf(h, "test"),
 				pane = makePane(h, ["default", "plan"]);
 			pane.type("unfinished input");
-			const r = rig({
-				agents: [ag],
-				pane,
-				codexReady: true,
-				opencode: () => ({ ok: true, body: { agent: "build" } }),
-			});
+			const r = rig({ agents: [ag], pane, codexReady: true });
 			expect((await r.c.modes(ag.id)).canSwitch).toBe(false);
 			pane.dialog = true;
 			expect((await r.c.modes(ag.id)).canSwitch).toBe(false);

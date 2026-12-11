@@ -33,8 +33,8 @@ import {
 } from "./helpers.ts";
 
 const first = "11111111-1111-4111-8111-111111111111",
-	second = "22222222-2222-4222-8222-222222222222";
-const root = "/home/test/.gemini/antigravity-cli";
+	second = "22222222-2222-4222-8222-222222222222",
+	root = "/home/test/.gemini/antigravity-cli";
 const logLine = (id: string) =>
 	`I1124 22:01:02.345678 122 server.go:1287] Starting conversation update stream for ${id}`;
 const { DatabaseSync } = createRequire(import.meta.url)(
@@ -71,9 +71,7 @@ test("closed native sessions can be looked up by exact conversation id", () =>
 			summaries = new DatabaseSync(join(dir, "conversation_summaries.db"));
 		try {
 			db.exec(
-				"CREATE TABLE trajectory_meta(cascade_id TEXT); INSERT INTO trajectory_meta VALUES ('" +
-					second +
-					"')",
+				`CREATE TABLE trajectory_meta(cascade_id TEXT); INSERT INTO trajectory_meta VALUES ('${second}')`,
 			);
 			expect([
 				await readAntigravitySession(first, convs),
@@ -274,10 +272,12 @@ test.skipIf(process.platform === "win32")(
 					ins.run(i, 14, 3, null, pbPayload(14, `prompt ${i}`));
 				const source = antigravitySource(path, first),
 					recent = (await source.poll())!;
-				expect(recent.events.at(-1)?.text).toBe("prompt 101");
-				expect(
-					(await source.fetch(recent.cursor)).events.map((e) => e.text),
-				).toContain("prompt 1");
+				expect([
+					recent.events.at(-1)?.text,
+					(await source.fetch(recent.cursor)).events
+						.map((e) => e.text)
+						.includes("prompt 1"),
+				]).toEqual(["prompt 101", true]);
 				ins.run(102, 14, 3, null, pbPayload(14, "new prompt in WAL"));
 				expect((await source.poll())?.events.at(-1)).toMatchObject({
 					id: `${first}#102`,
@@ -465,10 +465,13 @@ test.skipIf(process.platform === "win32")(
 				await scan([first], "other");
 				expect(seen).toEqual([]);
 				await scan([first], birth);
-				expect(seen).toEqual([
-					{ from: old.agent.id, to: `antigravity:${first}` },
+				expect([
+					seen,
+					daemon.service.registry.get(managed.agent.id)?.pid,
+				]).toEqual([
+					[{ from: old.agent.id, to: `antigravity:${first}` }],
+					42_002,
 				]);
-				expect(daemon.service.registry.get(managed.agent.id)?.pid).toBe(42_002);
 			} finally {
 				old.client.close();
 				managed.client.close();

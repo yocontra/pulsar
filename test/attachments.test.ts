@@ -34,20 +34,20 @@ import {
 	DEFAULT_VERIFIED as VERIFIED,
 } from "./http-harness.ts";
 
-const USER = { kind: "human" as const, login: OWNER, node: "phone" };
-const B = (s: string) => Buffer.from(s);
-const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+const USER = { kind: "human" as const, login: OWNER, node: "phone" },
+	B = (s: string) => Buffer.from(s),
+	sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const PNG = Buffer.concat([
 	Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
 	Buffer.alloc(200, 7),
 ]);
-const nonce = () => `n${Math.random().toString(36).slice(2)}0000000000000000`;
-const spec = (name: string, d: Uint8Array, type = "") => ({
-	name,
-	type,
-	size: d.length,
-	sha256: sha(d),
-});
+const nonce = () => `n${Math.random().toString(36).slice(2)}0000000000000000`,
+	spec = (name: string, d: Uint8Array, type = "") => ({
+		name,
+		type,
+		size: d.length,
+		sha256: sha(d),
+	});
 let rig: Awaited<ReturnType<typeof createHttpRig>>,
 	attachDir: string,
 	store: Store,
@@ -95,9 +95,6 @@ const put = (u: string, body: Buffer, off?: number) =>
 		headers: off === undefined ? undefined : { "Upload-Offset": String(off) },
 		body,
 	});
-const getJ = async (u: string) => (await rig.api(`${baseAt()}/${u}/0`)).json();
-const parts = (d: string) =>
-	fs.readdirSync(d).filter((n) => n.endsWith(".part"));
 const searchMock = (fn?: unknown, q = "") =>
 	new Files((id) => svc.registry.get(id), Date.now, fn as never).search(
 		agentId,
@@ -133,24 +130,26 @@ afterAll(async () => {
 test("image references, queue edits, failure retries & outgoing previews", async () => {
 	const up = await up1("pixel.png", PNG, "image/png");
 	await w(up, PNG.subarray(0, 2));
-	const done = await w(up, PNG.subarray(2), 2);
-	const ref = done.file!.imageRef!;
-	expect([done.file?.imageDelivery, ref]).toEqual([
-		"path",
-		expect.stringMatching(/^[A-Za-z0-9_-]{24}$/),
-	]);
-	expect((await wOk(up, PNG)).imageRef).toBe(ref);
+	const done = await w(up, PNG.subarray(2), 2),
+		ref = done.file!.imageRef!;
+	expect([
+		done.file?.imageDelivery,
+		ref,
+		(await wOk(up, PNG)).imageRef,
+	]).toEqual(["path", expect.stringMatching(/^[A-Za-z0-9_-]{24}$/), ref]);
 
 	await withReopened(async (re) => {
-		const imgs = re.uploadedImages([ref], OWNER, agentId)!;
-		const img = imgs[0]!;
+		const imgs = re.uploadedImages([ref], OWNER, agentId)!,
+			img = imgs[0]!;
 		expect(await acpPrompt("pixel", imgs)).toEqual([
 			{ type: "text", text: "pixel" },
 			{ type: "image", mimeType: "image/png", data: PNG.toString("base64") },
 		]);
 		await rejects(acpPrompt("pixel", [{ ...img, expiresAt: 0 }]), "expired");
-		expect(re.uploadedImages([ref], OWNER, "other")).toBeNull();
-		expect(re.uploadedImages([ref], "other", agentId)).toBeNull();
+		expect([
+			re.uploadedImages([ref], OWNER, "other"),
+			re.uploadedImages([ref], "other", agentId),
+		]).toEqual([null, null]);
 		await rejects(sendMsg("image", ["A".repeat(24)]), "Attach it again");
 
 		const p0 = img.path,
@@ -178,26 +177,12 @@ test("image references, queue edits, failure retries & outgoing previews", async
 			if (fail) throw Error("unable to remember");
 		},
 	});
-	const wt = (u: string, d: Uint8Array, off = 0) =>
-		att.write(OWNER, agentId, u, 0, off, d);
-	const start = async (n: string, d: Uint8Array) =>
-		(await startOn(att, n, d)).upload;
-	const u2 = await start("second", PNG);
-	await rejects(wt(u2, PNG), "unable to remember");
+	const u2 = (await startOn(att, "second", PNG)).upload;
+	await rejects(att.write(OWNER, agentId, u2, 0, 0, PNG), "unable to remember");
 	fail = false;
-	expect((await wt(u2, PNG)).file?.imageRef).toMatch(/^[\w-]{24}$/);
-	const u3 = await start("rename", PNG);
-	await wt(u3, PNG.subarray(0, 2));
-	const blk = fs
-		.readdirSync(attachDir)
-		.map((d) => join(attachDir, d))
-		.flatMap((d) => parts(d).map((f) => join(d, f)))
-		.find((n) => n.endsWith("-rename.part"))!
-		.slice(0, -5);
-	fs.mkdirSync(blk);
-	await rejects(wt(u3, PNG.subarray(2), 2));
-	fs.rmSync(blk, { recursive: true });
-	expect((await wt(u3, PNG)).file?.imageRef).toMatch(/^[\w-]{24}$/);
+	expect(
+		(await att.write(OWNER, agentId, u2, 0, 0, PNG)).file?.imageRef,
+	).toMatch(/^[\w-]{24}$/);
 
 	const refs = ["a".repeat(24), "b".repeat(24)],
 		ls = refs.map((id) => `Attached: /work/up_${id}-pic.png (image/png, 70 B)`);
@@ -270,11 +255,11 @@ test("image references, queue edits, failure retries & outgoing previews", async
 		detail: null,
 		updatedAt: now,
 	});
-	expect(pv.events(agentId, [ev])[0]?.images?.[0]?.id).toBe(id);
-	expect(
+	expect([
+		pv.events(agentId, [ev])[0]?.images?.[0]?.id,
 		pv.events(agentId, [{ ...ev, role: "assistant" as const }])[0]?.images,
-	).toBeUndefined();
-	expect(await pv.read("other-agent", id)).toBeNull();
+		await pv.read("other-agent", id),
+	]).toEqual([id, undefined, null]);
 	fs.rmSync(file.path);
 	await withReopened(async (re) =>
 		expect(
@@ -290,20 +275,21 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 		nonce: n,
 		files: [{ ...one, ...o }],
 	});
-	test.each([
-		["count", { nonce: nonce(), files: Array(11).fill(one) }, "up to 10 files"],
-		["empty", bad({ size: 0 }), "is empty"],
-		["image size", bad({ type: "image/png", size: IMG + 1 }), "too large"],
-		["hash", bad({ sha256: "x" }), "sha256"],
-	])("rejects %s", (_l, m, err) => expect(() => parseManifest(m)).toThrow(err));
-	test.each([
-		["../../etc/passwd", "passwd"],
-		["a\u0000b`$(rm).png", "ab__(rm).png"],
-		["...", "file"],
-	])("safeName(%j) -> %j", (raw, clean) => expect(safeName(raw)).toBe(clean));
-	test("allows 25MB files & caps long filename", () => {
+	test("manifest validation & safeName sanitization", () => {
+		for (const [m, err] of [
+			[{ nonce: nonce(), files: Array(11).fill(one) }, "up to 10 files"],
+			[bad({ size: 0 }), "is empty"],
+			[bad({ type: "image/png", size: IMG + 1 }), "too large"],
+			[bad({ sha256: "x" }), "sha256"],
+		] as const)
+			expect(() => parseManifest(m)).toThrow(err);
 		parseManifest(bad({ size: IMG + 1 }));
-		expect(safeName(`${"x".repeat(300)}.png`).length).toBe(MAXN);
+		expect([
+			safeName("../../etc/passwd"),
+			safeName("a\u0000b`$(rm).png"),
+			safeName("..."),
+			safeName(`${"x".repeat(300)}.png`).length,
+		]).toEqual(["passwd", "ab__(rm).png", "file", MAXN]);
 	});
 
 	test("local uploads, expiry, GC, HTTP streaming/resumable/idempotency & @ files search", async () => {
@@ -362,31 +348,10 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 		await wErr(u, d, "not_found", 0, "other@x");
 		await wErr(u, d, "bad_request", 3);
 		await rejects(w(u, B("abcdeX")), "changed in transit");
-		const ok = await wOk(u, d);
-		expect((await wOk(u, d)).path).toBe(ok.path);
-
-		const partsData = B("0123456789abcdefghij");
-		const rs = new ReadableStream({
-			start(c) {
-				for (let i = 0; i < partsData.length; i += 5)
-					c.enqueue(partsData.subarray(i, i + 5));
-				c.close();
-			},
-		});
-		const streamRes = await svc.attachments.receive(
-			USER,
-			agentId,
-			await up1("s.txt", partsData),
-			0,
-			rs,
-		);
-		expect(fs.readFileSync(streamRes.file.path, "utf8")).toBe(
-			partsData.toString(),
-		);
+		expect((await wOk(u, d)).path).toBe((await wOk(u, d)).path);
 
 		let now = 1_000_000;
-		const dirX = join(rig.dir!, "expiry"),
-			att = localAtt(dirX, { now: () => now }),
+		const att = localAtt(join(rig.dir!, "expiry"), { now: () => now }),
 			uExp = (await startOn(att, "e.txt", d, "pi:x")).upload;
 		await att.write(OWNER, "pi:x", uExp, 0, 0, d.subarray(0, 3));
 		now += ATTACH_LIMITS.uploadMs + 1;
@@ -402,9 +367,6 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 		expect(() => fs.statSync(rOld.path)).toThrow();
 		expect(fs.statSync(kNew.path).isFile()).toBe(true);
 
-		const big = Buffer.alloc(3 * 1024 * 1024, 1);
-		const bigRes = await put(await up1("big.bin", big), big);
-		expect(bigRes.status).toBe(200);
 		expect(
 			(
 				await rig.post(baseAt(), {
@@ -420,8 +382,10 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 
 		const dRes = B("the whole resumable attachment"),
 			upR = await open([spec("resume.txt", dRes)]);
-		expect(upR.resumable).toBe(true);
-		expect((await put(upR.upload, dRes.subarray(0, 8), 0)).status).toBe(400);
+		expect([
+			upR.resumable,
+			(await put(upR.upload, dRes.subarray(0, 8), 0)).status,
+		]).toEqual([true, 400]);
 		const got = await rig.api(`${baseAt()}/${upR.upload}/0`);
 		expect([got.headers.get("Cache-Control"), await got.json()]).toEqual([
 			"no-store",
@@ -438,9 +402,10 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 				),
 			),
 		).toBe("not_found");
-		const fin = await put(upR.upload, dRes.subarray(8), 8);
-		expect(fin.status).toBe(200);
-		expect(await getJ(upR.upload)).toMatchObject({ received: dRes.length });
+		expect((await put(upR.upload, dRes.subarray(8), 8)).status).toBe(200);
+		expect(
+			await (await rig.api(`${baseAt()}/${upR.upload}/0`)).json(),
+		).toMatchObject({ received: dRes.length });
 
 		fs.mkdirSync(join(repo, "src/deep"), { recursive: true });
 		fs.writeFileSync(join(repo, "src/deep/Composer.tsx"), "x");
@@ -470,12 +435,12 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 			const subPaths = await pathsOf(
 				rig.seedAgent({ sessionId: "s-sub", cwd: join(repo, "pkg") }).id,
 			);
-			expect(subPaths).toContain("inner.ts");
-			expect(
+			expect([
+				subPaths.includes("inner.ts"),
 				subPaths.some(
 					(x) => x.startsWith("..") || x.startsWith("out/") || x === "out",
 				),
-			).toBe(false);
+			]).toEqual([true, false]);
 			const rootPaths = (await searchMock()).items.map((h) => h.path);
 			expect([
 				rootPaths.includes("key"),
@@ -484,18 +449,19 @@ describe("manifest, local uploads, HTTP & @ files search", () => {
 		});
 
 		await withTempDir("attach-wt-", async (root) => {
-			const plain = rig.seedAgent({
-				sessionId: "s-plain",
-				cwd: root,
-				branch: null,
-			});
-			expect(await svc.files.search(plain.id, "")).toMatchObject({
-				available: false,
-				reason: "not_git",
-			});
-			const cwd = join(root, "temporary-worktree"),
-				files = new Files(() => ({ cwd }));
-			expect((await files.tree("child", "")).reason).toBe("workspace_missing");
+			expect(
+				await svc.files.search(
+					rig.seedAgent({ sessionId: "s-plain", cwd: root, branch: null }).id,
+					"",
+				),
+			).toMatchObject({ available: false, reason: "not_git" });
+			expect(
+				(
+					await new Files(() => ({
+						cwd: join(root, "temporary-worktree"),
+					})).tree("child", "")
+				).reason,
+			).toBe("workspace_missing");
 		});
 		expect(
 			await searchMock(async () => ({

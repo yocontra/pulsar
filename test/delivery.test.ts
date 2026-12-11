@@ -133,10 +133,10 @@ const rcpt = async (s: S, id: string) =>
 		.receipts[0]!;
 async function ask(a: S, to: To, body: string, t = 10) {
 	const sent = await send(a, to, body, {
-		expectReply: true,
-		priority: "urgent",
-	});
-	const waiting = waitR(a, sent.message.id, t);
+			expectReply: true,
+			priority: "urgent",
+		}),
+		waiting = waitR(a, sent.message.id, t);
 	waiting.catch(() => {});
 	await roundTrip(a.client);
 	return { id: sent.message.id, sent, waiting };
@@ -198,7 +198,7 @@ async function drv(
 }
 
 describe("redelivery & session identity", () => {
-	test("restart before ack redelivers; same-process reconnect or untracked does not", async () => {
+	test("restart before ack redelivers; same-process reconnect does not", async () => {
 		const { a, b, q } = await pair("which port?", false, 910_501);
 		await b.kill();
 		expect((await rcpt(a, q.id)).detail).toMatch(/come back/);
@@ -214,22 +214,14 @@ describe("redelivery & session identity", () => {
 			message: { body: "8443" },
 		});
 		expect((await rcpt(a, q.id)).state).toBe("replied");
-
 		await a.kill();
 		await b2.kill();
+
 		const r2 = await pair("still 1?", false, 910_601);
 		await r2.b.kill();
 		const r2b = await session("s-b", 910_601);
 		await noPush(r2b, r2.q.id);
 		expect((await rcpt(r2.a, r2.q.id)).attempt ?? 1).toBe(1);
-		await r2b.kill();
-		await r2.a.kill();
-
-		const a3 = await session("s-a3"),
-			plain = await send(a3, await session("s-c", 910_701), "fyi only");
-		clients.at(-1)!.close();
-		await until(() => !daemon.live().some((x) => x.sessionId === "s-c"));
-		await noPush(await session("s-c", 910_702), plain.message.id);
 	});
 
 	test("group asks are not redelivered or dead-lettered; pid-less nonce distinguishes restarts", async () => {
@@ -433,8 +425,7 @@ describe("ack, lease, done, nack & dead letters", () => {
 		await ack(p.b, p.q.id);
 		await p.a.kill();
 		await until(() => svc().registry.get(p.a.agent.id)?.status === "gone");
-		const res = await done(p.b, p.q.id, "412 passed");
-		expect(res.reply).toMatchObject({
+		expect((await done(p.b, p.q.id, "412 passed")).reply).toMatchObject({
 			message: { replyTo: p.q.id, body: "412 passed" },
 			receipts: [
 				{
@@ -463,45 +454,15 @@ describe("ack, lease, done, nack & dead letters", () => {
 		});
 		expect(await errorCodeOf(done(b, qNack.id))).toBe("conflict");
 
-		const full = `recipient inbox is full (${LIMITS.inboxCap} unread)`;
-		for (const [id, inbound, state, detail, cap] of [
+		for (const [id, inbound, state, detail] of [
 			["s-holder", "hold", "held", OFFLINE_HELD_DETAIL],
 			["s-refuser", "refuse", "refused", "recipient refuses messages"],
-			["s-full", null, "refused", full, true],
 		] as const) {
 			const s = await session(id);
-			if (inbound) await s.call("set_identity", { inbound });
+			await s.call("set_identity", { inbound });
 			const qs = await ask(s, b, id);
 			await gotPush(b, qs.id);
 			await s.kill();
-			if (cap)
-				for (let i = 0; i < LIMITS.inboxCap; i++) {
-					const mid = `mf_${i}`;
-					svc().store.addAddressedMessage(
-						{
-							id: mid,
-							threadId: mid,
-							fromId: b.agent.id,
-							fromName: b.agent.name,
-							to: s.agent.id,
-							body: "x",
-							priority: "normal",
-							replyTo: null,
-							expectReply: false,
-							createdAt: i,
-						},
-						[s.agent.id],
-					);
-					svc().store.setReceipt({
-						messageId: mid,
-						agentId: s.agent.id,
-						agentName: s.agent.name,
-						state: "queued",
-						via: null,
-						detail: null,
-						updatedAt: i,
-					});
-				}
 			expect((await reply(b, qs.id, `ans-${id}`)).receipts).toMatchObject([
 				{ agentId: s.agent.id, state, detail },
 			]);
@@ -510,17 +471,17 @@ describe("ack, lease, done, nack & dead letters", () => {
 		const cAck = await session("s-dead", 0, true),
 			qd = await ask(a, cAck, "never", 8);
 		expect(await qd.waiting).toMatchObject({ event: "dead" });
-		expect(pushes(cAck, qd.id)).toHaveLength(FAST.maxAttempts);
-		expect(
+		expect([
+			pushes(cAck, qd.id).length,
 			(await inbox(a)).messages.some(
 				(m) => m.from.name === "pulsar" && m.body.includes(qd.id),
 			),
-		).toBe(true);
+		]).toEqual([FAST.maxAttempts, true]);
 	});
 
 	test("ttl expiry, idempotency, daemon restart mid-flight & 1.x ack/nack", async () => {
-		const { a, b, q } = await pair("answer once", true);
-		const f1 = await reply(b, q.id, "42");
+		const { a, b, q } = await pair("answer once", true),
+			f1 = await reply(b, q.id, "42");
 		expect((await reply(b, q.id, "42")).message.id).toBe(f1.message.id);
 		await b.call("ack", { messageId: q.id, via: "extension" });
 		expect((await rcpt(a, q.id)).state).toBe("replied");

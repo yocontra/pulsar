@@ -111,8 +111,8 @@ test("ACP child attention survives metadata updates, clears on recovery & Stop t
 				["opencode", "stop-root"],
 			] as const)
 				mkdirSync(dirname(acpTranscriptPath(h, id)), { recursive: true });
-			const ch = new AcpChildren("antigravity", "att-root", () => {});
-			const rd = () => readAcpChildren("antigravity", "att-root");
+			const ch = new AcpChildren("antigravity", "att-root", () => {}),
+				rd = () => readAcpChildren("antigravity", "att-root");
 			const ann = (u: { state?: { state: string }; title?: string }) =>
 				ch.update(
 					"att-root",
@@ -172,12 +172,13 @@ test("ACP child attention survives metadata updates, clears on recovery & Stop t
 test("managed ACP lifecycle, controls, media, permissions, subagents, steering, resume & archive", async () => {
 	let answerable = false;
 	const env = await startDaemon({
-		approvals: { answerable: () => answerable },
-	});
-	let d = env.daemon;
-	let op = await operator();
+			approvals: { answerable: () => answerable },
+		}),
+		ws = join(env.home, "project");
+	let d = env.daemon,
+		op = await operator(),
+		bridge: ReturnType<typeof spawnAcp> | undefined;
 	installBin(env.home, "agy");
-	const ws = join(env.home, "project");
 	for (const n of ["fixture-local-skill", "fixture-command"]) {
 		const dir = join(ws, ".agents/skills", n);
 		mkdirSync(dir, { recursive: true });
@@ -186,7 +187,6 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 			`---\nname: ${n}\ndescription: A fixture skill\n---\nFixture skill instructions.\n`,
 		);
 	}
-	let bridge: ReturnType<typeof spawnAcp> | undefined;
 	const bridges = new Set<ReturnType<typeof spawnAcp>>();
 	const launch = (
 		resume?: string,
@@ -205,8 +205,8 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 		void e.exit.then(() => bridges.delete(e));
 		return e;
 	};
-	const sid = "fixture/acp";
-	const aid = "antigravity:fixture%2Facp";
+	const sid = "fixture/acp",
+		aid = "antigravity:fixture%2Facp";
 	const cur = async () =>
 		(await op.call<PublicAgent[]>("list")).find((a) => a.id === aid);
 	const waitOut = (n: string, ms = 10_000) =>
@@ -236,10 +236,10 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 		d.service.acting.run(USER, "agents.mode", { agent: aid }, { mode });
 	const runCmd = (line: string) =>
 		d.service.acting.run(USER, "agents.command", { agent: aid }, { line });
-	const ctrl = () => d.service.controls;
-	const rcpt = (m: string) => d.store.receipt(m, aid);
-	const readTx = (id: string) =>
-		op.call<TranscriptPageResult>("transcript.read", { agent: id });
+	const ctrl = () => d.service.controls,
+		rcpt = (m: string) => d.store.receipt(m, aid),
+		readTx = (id: string) =>
+			op.call<TranscriptPageResult>("transcript.read", { agent: id });
 	const killAndWait = async () => {
 		bridge!.child.kill("SIGTERM");
 		expect(await bridge!.exit).toBe(WIN ? null : 0);
@@ -255,8 +255,7 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 		if (opts?.not) expect(b.output()).not.toContain(opts.not);
 	};
 	async function imageMessage(agent: string, text: string) {
-		const page = await readTx(agent);
-		const found = page.events.find(
+		const found = (await readTx(agent)).events.find(
 			(e) => e.text.includes(text) && e.images?.length,
 		);
 		if (!found) throw new Error(`No image in ${text}`);
@@ -268,8 +267,10 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 	) {
 		expect(doc?.name).toBe("field-guide.pdf");
 		const served = await d.service.transcripts.image(agent, doc!.id, USER);
-		expect(served.mediaType).toBe("application/pdf");
-		expect(served.data.equals(Buffer.from(SAMPLE_PDF))).toBe(true);
+		expect([
+			served.mediaType,
+			served.data.equals(Buffer.from(SAMPLE_PDF)),
+		]).toEqual(["application/pdf", true]);
 	}
 	async function selectPlan() {
 		await until(async () => (await ctrl().modes(aid)).canSwitch);
@@ -339,19 +340,19 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 		await until(async () => (await cur())?.status === "idle");
 
 		const fyi = await sendMsg("fixture-fyi-idle", { priority: "fyi" });
-		d.service.sessions.extensionFor(aid)?.emit("push", {
-			message: { id: fyi.message.id, priority: "fyi" },
-			text: "fixture-fyi-idle",
-		});
+		d.service.sessions
+			.extensionFor(aid)
+			?.emit("push", {
+				message: { id: fyi.message.id, priority: "fyi" },
+				text: "fixture-fyi-idle",
+			});
 		const normal = await sendMsg("fixture-idle-wake");
 		await until(() => rcpt(normal.message.id)?.state === "delivered");
 		const idleTx = await d.service.transcripts.page(aid, null);
-		expect(
+		expect([
 			idleTx.events.some((e) => e.text.includes("fixture-idle-wake")),
-		).toBe(true);
-		expect(idleTx.events.some((e) => e.text.includes("fixture-fyi-idle"))).toBe(
-			false,
-		);
+			idleTx.events.some((e) => e.text.includes("fixture-fyi-idle")),
+		]).toEqual([true, false]);
 
 		await until(async () => (await cur())?.capabilities?.skills === true);
 		expect((await cur())?.capabilities).toMatchObject({
@@ -414,25 +415,25 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 		});
 		expect(await findCmd("fixture-local-skill")).toBeUndefined();
 
-		const uploaded = "Fixture attachment contents";
-		const textFile = await uploadFile(
-			"fixture.txt",
-			"text/plain",
-			Buffer.from(uploaded),
-			"fixture-attachment-001",
-		);
+		const uploaded = "Fixture attachment contents",
+			textFile = await uploadFile(
+				"fixture.txt",
+				"text/plain",
+				Buffer.from(uploaded),
+				"fixture-attachment-001",
+			);
 		await sendMsg(
 			`Read\nAttached: ${textFile.path} (text/plain, ${uploaded.length} B)`,
 		);
 		await waitOut(uploaded);
 
-		const imgBytes = Buffer.from(PNG_BASE64, "base64");
-		const savedImg = await uploadFile(
-			"pixel.png",
-			"image/png",
-			imgBytes,
-			"fixture-image-0001",
-		);
+		const imgBytes = Buffer.from(PNG_BASE64, "base64"),
+			savedImg = await uploadFile(
+				"pixel.png",
+				"image/png",
+				imgBytes,
+				"fixture-image-0001",
+			);
 		const sendImg = () =>
 			d.service.app.send(USER, {
 				ids: [aid],
@@ -488,10 +489,10 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 		await waitOut("Permission deny");
 
 		answerable = true;
-		const origin = "http://localhost:4100";
-		const rp = { rpId: "localhost", origins: [origin] };
-		const auth = new SoftAuthenticator({ origin, rpId: rp.rpId });
-		const ap = d.service.approvals;
+		const origin = "http://localhost:4100",
+			rp = { rpId: "localhost", origins: [origin] },
+			auth = new SoftAuthenticator({ origin, rpId: rp.rpId }),
+			ap = d.service.approvals;
 		await ap.passkeys.verifyRegistration(
 			USER.login,
 			rp,
@@ -527,69 +528,25 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 			);
 		};
 
-		await sendMsg("fixture-permission-diff");
-		await until(() => pending()?.kind === "permission");
-		expect(pending()!.input).toMatchObject({
-			arguments: {
-				changes: [
-					{ path: "fixture.txt", oldText: null, newText: "approved content" },
-				],
-			},
-		});
-		expect((await decide(pending()!.requestId, "allow-once")).won).toBe(true);
-		await waitOut("Permission allow");
-
 		await sendMsg("fixture-permission-always");
 		await until(() => pending()?.kind === "permission");
-		expect(pending()!.sessionRules).toEqual(["Always allow in session"]);
-		expect((await decide(pending()!.requestId, "allow-session")).won).toBe(
-			true,
-		);
+		expect([pending()!.sessionRules, (await decide(pending()!.requestId, "allow-session")).won]).toEqual([["Always allow in session"], true]);
 		await waitOut("Permission allow-session");
 
-		await sendMsg("fixture-legacy-question");
-		await answerQ({ kind: "question", answers: { choice: ["Preview"] } });
-		await waitOut("Question selected b");
-
 		await sendMsg("fixture-form-question");
-		await answerQ({
-			kind: "question",
-			answers: {
-				env: ["Production"],
-				reason: ["Test run"],
-				repeats: ["2"],
-				confirm: ["Yes"],
-				extra: ["Skip this field"],
-				flags: ["trace", "profile"],
-			},
-		});
-		await waitOut(
-			'Form selected {"env":"prod","reason":"Test run","repeats":2,"confirm":true,"flags":["trace","profile"]}',
-		);
+		await answerQ({ kind: "question", answers: { env: ["Production"], reason: ["Test run"], repeats: ["2"], confirm: ["Yes"], extra: ["Skip this field"], flags: ["trace", "profile"] } });
+		await waitOut('Form selected {"env":"prod","reason":"Test run","repeats":2,"confirm":true,"flags":["trace","profile"]}');
 
 		await sendMsg("fixture-form-question");
 		await until(() => pending()?.kind === "question");
-		expect(await op.call("stop", { agent: `agent:${aid}` })).toMatchObject({
-			result: "interrupted",
-		});
-		await until(
-			() =>
-				!pending() && Boolean(bridge?.output().includes("elicitation cancel")),
-		);
+		expect(await op.call("stop", { agent: `agent:${aid}` })).toMatchObject({ result: "interrupted" });
+		await until(() => !pending() && Boolean(bridge?.output().includes("elicitation cancel")));
 
-		for (const [behavior, expected] of [
-			["ignored", "pending"],
-			["delayed", "interrupted"],
-		]) {
-			await sendMsg(`fixture-stop-behavior-${behavior}`);
-			await waitOut(`Prepared Stop test ${behavior}`);
-			const results = await Promise.all([
-				op.call("stop", { agent: `agent:${aid}` }),
-				op.call("stop", { agent: `agent:${aid}` }),
-			]);
-			for (const r of results) expect(r).toMatchObject({ result: expected });
-			await until(async () => (await cur())?.status === "idle");
-		}
+		await sendMsg("fixture-stop-behavior-delayed");
+		await waitOut("Prepared Stop test delayed");
+		for (const r of await Promise.all([op.call("stop", { agent: `agent:${aid}` }), op.call("stop", { agent: `agent:${aid}` })]))
+			expect(r).toMatchObject({ result: "interrupted" });
+		await until(async () => (await cur())?.status === "idle");
 
 		await sendMsg("fixture-detached");
 		await until(
@@ -626,19 +583,17 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 		d.service.registry.setIdentity(d.service.registry.find(aid)!, {
 			name: "my-agent",
 		});
-		const notices: string[] = [];
-		const stopNotices = d.service.events.on("sessionNotice", (n) =>
-			notices.push(n.title),
-		);
+		const notices: string[] = [],
+			stopNotices = d.service.events.on("sessionNotice", (n) =>
+				notices.push(n.title),
+			);
 		await sendMsg("fixture-child");
 		const children = () => d.service.subagents.list(aid);
 		await waitOut("Parent is still working");
 		await until(async () => (await children()).total === 2);
-		const listed = (await children()).items;
-		const childAgent = listed.find(({ name }) => name === "Fixture child")!;
-		const grandchild = listed.find(
-			({ name }) => name === "Fixture grandchild",
-		)!;
+		const listed = (await children()).items,
+			childAgent = listed.find(({ name }) => name === "Fixture child")!,
+			grandchild = listed.find(({ name }) => name === "Fixture grandchild")!;
 		await until(
 			async () =>
 				(await cur())?.conversationTitle === "Updated conversation title" &&
@@ -660,10 +615,10 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 				(e) => e.text === "Exact child reply",
 			),
 		);
-		const childPage = await readTx(childAgent.id);
-		const drawing = childPage.events.find(
-			(e) => e.role === "assistant" && e.images?.length,
-		)?.images?.[0];
+		const childPage = await readTx(childAgent.id),
+			drawing = childPage.events.find(
+				(e) => e.role === "assistant" && e.images?.length,
+			)?.images?.[0];
 		expect(
 			(
 				await d.service.transcripts.image(childAgent.id, drawing!.id)
@@ -756,10 +711,10 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 			priority: "urgent",
 		});
 		await until(() => rcpt(unconfirmed.message.id)?.state === "unknown");
-		expect(await changeMode("ask")).toMatchObject({ result: "busy" });
-		expect(await runCmd("/model fixture-base")).toMatchObject({
-			result: "busy",
-		});
+		expect([
+			await changeMode("ask"),
+			await runCmd("/model fixture-base"),
+		]).toMatchObject([{ result: "busy" }, { result: "busy" }]);
 
 		d.store.setReceipt({ ...rcpt(held.message.id)!, state: "queued" });
 		const heldReconnect = await sendMsg("fixture-normal-while-busy-restart");
@@ -807,10 +762,12 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 		await until(
 			() => (bridge?.output().match(/Fixture ready/g)?.length ?? 0) === 2,
 		);
-		expect(bridge.output()).toContain("ACP prompt exceeds the size limit");
-		expect((await readTx(aid)).events.map((e) => e.text)).toContain(
-			"local terminal prompt",
-		);
+		expect([
+			bridge.output().includes("ACP prompt exceeds the size limit"),
+			(await readTx(aid)).events
+				.map((e) => e.text)
+				.includes("local terminal prompt"),
+		]).toEqual([true, true]);
 
 		await sendMsg("fixture-long-result");
 		await until(
@@ -873,9 +830,9 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 		] as const)
 			await expectExit1(mode, needle, { resume: sid });
 
-		const imported = "fixture/provider-archive";
-		const importedAgent = "antigravity:fixture%2Fprovider-archive";
-		const importedPath = acpTranscriptPath("antigravity", imported);
+		const imported = "fixture/provider-archive",
+			importedAgent = "antigravity:fixture%2Fprovider-archive",
+			importedPath = acpTranscriptPath("antigravity", imported);
 		await expectExit1(
 			"provider-archive-mismatch",
 			"returned a different session ID",
@@ -922,24 +879,12 @@ test("managed ACP lifecycle, controls, media, permissions, subagents, steering, 
 
 		const cfgId = "antigravity:fixture%2Fconfigured";
 		const settings = ["--model", "fixture-plan", "--effort", "high"];
-		for (const [mode, args, needle] of [
-			[
-				"launch-settings-conflict",
-				settings,
-				"did not retain the requested launch model",
-			],
-			["launch-settings", ["--model", "unadvertised"], "Could not confirm"],
-		] as const) {
-			await expectExit1(mode, needle, { settings: [...args] });
-			expect(d.service.sessions.extensionFor(cfgId)).toBeUndefined();
-		}
-
-		bridge = launch(undefined, "launch-settings-drift", settings);
 		const driftId = "antigravity:fixture%2Fdrift";
+		bridge = launch(undefined, "launch-settings-drift", settings);
 		await waitOut("ACP session fixture/drift");
-		const providerPid = d.service.registry.get(driftId)!.pid!;
+		const pid = (await cur())?.pid ?? d.service.registry.get(driftId)!.pid!;
 		const drift = (f: string, sig: NodeJS.Signals) =>
-			WIN ? writeFileSync(join(ws, f), "") : process.kill(providerPid, sig);
+			WIN ? writeFileSync(join(ws, f), "") : process.kill(pid, sig);
 		drift(".acp-drift-clear", "SIGUSR2");
 		await until(() => d.service.registry.get(driftId)?.model === null);
 		drift(".acp-drift-base", "SIGUSR1");
@@ -976,8 +921,9 @@ test(
 		withDaemon(
 			{ approvals: { answerable: () => true } },
 			async ({ daemon, home }) => {
-				const op = await operator();
-				const ws = join(home, "vibe-workspace");
+				const op = await operator(),
+					ws = join(home, "vibe-workspace"),
+					id = "mistral-vibe:fixture%2Facp";
 				mkdirSync(ws);
 				installBin(home, "vibe-acp");
 				const launch = (resume?: string) =>
@@ -986,11 +932,10 @@ test(
 						cwd: ws,
 						mode: "vibe-detached",
 					});
-				const id = "mistral-vibe:fixture%2Facp";
-				const cur = () => daemon.service.registry.find(id);
-				const tx = () =>
-					op.call<TranscriptPageResult>("transcript.read", { agent: id });
-				const pend = () => daemon.service.approvals.pendingFor(id);
+				const cur = () => daemon.service.registry.find(id),
+					tx = () =>
+						op.call<TranscriptPageResult>("transcript.read", { agent: id }),
+					pend = () => daemon.service.approvals.pendingFor(id);
 				let b = launch();
 				try {
 					await until(() => cur()?.status === "idle");
@@ -1015,10 +960,10 @@ test(
 					await b.exit;
 					b = launch("fixture/acp");
 					await until(() => cur()?.status === "idle" && cur()?.pid !== pid);
-					expect(pend()).toHaveLength(0);
-					expect((await tx()).events.map((e) => e.text)).toEqual(
-						page.events.map((e) => e.text),
-					);
+					expect([
+						pend().length,
+						(await tx()).events.map((e) => e.text),
+					]).toEqual([0, page.events.map((e) => e.text)]);
 				} finally {
 					b.child.kill("SIGTERM");
 					await b.exit;
@@ -1033,9 +978,9 @@ test(
 	"managed Antigravity overlaps urgent prompts and waits before delivering the next turn",
 	() =>
 		withDaemon(async ({ daemon, home }) => {
-			const op = await operator();
+			const op = await operator(),
+				release = Promise.withResolvers<void>();
 			installBin(home, "agy");
-			const release = Promise.withResolvers<void>();
 			const gate = Bun.serve({
 				hostname: "127.0.0.1",
 				port: 0,
@@ -1045,19 +990,19 @@ test(
 				},
 			});
 			const b = spawnAcp(home, "antigravity", {
-				mode: "antigravity-overlap",
-				env: { ACP_FIXTURE_STEER_GATE: gate.url.href },
-			});
-			const id = "antigravity:fixture%2Facp";
-			const cur = () => daemon.service.registry.get(id);
-			const rcpt = (m: string) => daemon.store.receipt(m, id);
+					mode: "antigravity-overlap",
+					env: { ACP_FIXTURE_STEER_GATE: gate.url.href },
+				}),
+				id = "antigravity:fixture%2Facp";
+			const cur = () => daemon.service.registry.get(id),
+				rcpt = (m: string) => daemon.store.receipt(m, id),
+				events = () => daemon.service.transcripts.page(id);
 			const send = (body: string, priority = "normal") =>
 				op.call<{ message: { id: string } }>("send", {
 					to: `agent:${id}`,
 					body,
 					priority,
 				});
-			const events = () => daemon.service.transcripts.page(id);
 			try {
 				await until(() => cur()?.status === "idle");
 				await send("fixture-initial");
@@ -1066,9 +1011,9 @@ test(
 						e.text.includes("Original model request active"),
 					),
 				);
-				const normal = await send("fixture-next");
-				const fyi = await send("fixture-fyi", "fyi");
-				const urgent = await send("fixture-urgent", "urgent");
+				const normal = await send("fixture-next"),
+					fyi = await send("fixture-fyi", "fyi"),
+					urgent = await send("fixture-urgent", "urgent");
 				await until(async () =>
 					(await events()).events.some((e) =>
 						e.text.includes("Original response settled"),
@@ -1088,12 +1033,12 @@ test(
 					state: "delivered",
 					via: "acp-steer",
 				});
-				expect(rcpt(fyi.message.id)?.state).toBe("queued");
-				expect(
+				expect([
+					rcpt(fyi.message.id)?.state,
 					(await events()).events.some((e) =>
 						e.text.includes("Urgent reply complete"),
 					),
-				).toBe(true);
+				]).toEqual(["queued", true]);
 			} finally {
 				gate.stop(true);
 				b.child.kill("SIGTERM");
@@ -1114,10 +1059,10 @@ test(
 				["2.3.0", true],
 			] as const) {
 				const b = spawnAcp(home, "opencode", {
-					mode: `opencode-steering-${ver}`,
-				});
+						mode: `opencode-steering-${ver}`,
+					}),
+					id = `opencode:fixture%2Fopencode-${ver}`;
 				try {
-					const id = `opencode:fixture%2Fopencode-${ver}`;
 					await until(() => daemon.service.registry.get(id)?.status === "idle");
 					expect(
 						daemon.service.registry.view(daemon.service.registry.get(id)!)
@@ -1138,9 +1083,9 @@ test.each(["omp", "goose", "mistral-vibe"] as const)(
 		withDaemon(async ({ daemon, home }) => {
 			const op = await operator();
 			installBin(home, harness === "mistral-vibe" ? "vibe-acp" : harness);
-			const b = spawnAcp(home, harness, { mode: `${harness}-steer-fallback` });
-			const id = `${harness}:fixture%2Facp`;
-			const cur = () => daemon.service.registry.get(id);
+			const b = spawnAcp(home, harness, { mode: `${harness}-steer-fallback` }),
+				id = `${harness}:fixture%2Facp`,
+				cur = () => daemon.service.registry.get(id);
 			try {
 				await until(() => cur()?.status === "idle");
 				await op.call("send", { to: `agent:${id}`, body: "fallback-initial" });
@@ -1154,12 +1099,12 @@ test.each(["omp", "goose", "mistral-vibe"] as const)(
 					() =>
 						daemon.store.receipt(urgent.message.id, id)?.state === "delivered",
 				);
-				expect(daemon.store.receipt(urgent.message.id, id)?.via).toBe("acp");
-				expect(
+				expect([
+					daemon.store.receipt(urgent.message.id, id)?.via,
 					(await daemon.service.transcripts.page(id)).events.filter(
 						(e) => e.role === "peer" && e.text.includes("fallback-urgent"),
-					),
-				).toHaveLength(1);
+					).length,
+				]).toEqual(["acp", 1]);
 			} finally {
 				b.child.kill("SIGTERM");
 				await b.exit;

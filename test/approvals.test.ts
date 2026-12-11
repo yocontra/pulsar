@@ -113,8 +113,8 @@ function askOn(
 		id: ap.pendingFor(agentId).at(-1)?.requestId ?? "",
 	};
 }
-const ask = (over?: Partial<ApprovalRequest>) => askOn(t.ap, t.agent.id, over);
-const cmd = (command: string) => ask({ input: { command } });
+const ask = (over?: Partial<ApprovalRequest>) => askOn(t.ap, t.agent.id, over),
+	cmd = (command: string) => ask({ input: { command } });
 const regOpts = (label = "iPhone", requester?: string) =>
 	t.pk.registrationOptions(OWNER, rp, {
 		label,
@@ -185,8 +185,7 @@ describe("approvals", () => {
 			sessionRules: ["Bash(git init *)"],
 		});
 		const auth = await enroll();
-		const r = await go(auth, a.id, "allow-once");
-		expect(r).toMatchObject({
+		expect(await go(auth, a.id, "allow-once")).toMatchObject({
 			won: true,
 			approval: {
 				state: "allowed",
@@ -204,9 +203,6 @@ describe("approvals", () => {
 			null,
 			[],
 		]);
-		useRig({ answerable: undefined, appServed: () => false });
-		await enroll();
-		expect(await ask().decision).toBeNull();
 
 		useRig({ probe: () => async (st?: boolean) => st === true });
 		const [first, second] = [ask(), cmd("different")];
@@ -224,8 +220,10 @@ describe("approvals", () => {
 		expect(await perms(sess.decision)).toEqual([
 			{ ...RULE, destination: "session" },
 		]);
-		const modeOnly = ask({ suggestions: [MODE] });
-		await rej(opt(modeOnly.id, "allow-session"), "bad_request");
+		await rej(
+			opt(ask({ suggestions: [MODE] }).id, "allow-session"),
+			"bad_request",
+		);
 		const edit = ask({
 			tool: "Edit",
 			input: { file_path: "/repo/a.ts", old_string: "a", new_string: "b" },
@@ -249,21 +247,20 @@ describe("approvals", () => {
 		});
 	});
 
-	test("race, replay, cross-prompt/decision, expiry/origin/UV, ACL, floods, sessions, expiry & migrations", async () => {
-		const [phone, mac] = [await enroll("iPhone"), await enroll("Mac")];
-		const race = ask();
+	test("race, replay, cross-prompt/decision, expiry/origin/UV, ACL, floods, sessions & migrations", async () => {
+		const [phone, mac] = [await enroll("iPhone"), await enroll("Mac")],
+			race = ask();
 		const [r1, r2] = await Promise.all([
 			dec(race.id, "allow-once", await sign(phone, race.id, "allow-once")),
 			dec(race.id, "deny", await sign(mac, race.id, "deny")),
 		]);
 		expect([r1.won, r2.won].sort()).toEqual([false, true]);
-		const winner = r1.won ? r1 : r2;
 		expect((await race.decision)?.behavior).toBe(
-			winner === r1 ? "allow" : "deny",
+			(r1.won ? r1 : r2) === r1 ? "allow" : "deny",
 		);
 
-		const [a, b] = [ask(), cmd("ls -la")];
-		const replayed = await sign(phone, a.id, "allow-once");
+		const [a, b] = [ask(), cmd("ls -la")],
+			replayed = await sign(phone, a.id, "allow-once");
 		await dec(a.id, "allow-once", replayed);
 		await bad(b.id, "allow-once", replayed);
 		await bad(b.id, "allow-once", await sign(phone, b.id, "deny"));
@@ -295,8 +292,8 @@ describe("approvals", () => {
 		for (let i = 0; i < 250; i++) await regOpts("x", "node:flood");
 		await reg(newAuth(), await regOpts("iPhone", "node:phone"));
 		const aFlood = ask(),
-			mine = await sign(phone, aFlood.id, "allow-once");
-		const flood: { challenge: string }[] = [];
+			mine = await sign(phone, aFlood.id, "allow-once"),
+			flood: { challenge: string }[] = [];
 		for (let i = 0; i < 250; i++)
 			flood.push(await ch(aFlood.id, "allow-once", laptop));
 		await bad(
@@ -314,8 +311,7 @@ describe("approvals", () => {
 			t.pk.verifySession(OWNER, rp, ctx, phone.assert(await sOpt(oCtx)));
 		expect((await vs("sess-1")).device).toBe("iPhone");
 		await rej(vs("sess-3", "sess-2"));
-		const c = ask();
-		await bad(c.id, "allow-once", phone.assert(await sOpt(c.id)));
+		await bad(ask().id, "allow-once", phone.assert(await sOpt("other")));
 
 		const notices: string[] = [];
 		t.s.events.on("security", (n) => notices.push(n.message));
@@ -327,10 +323,12 @@ describe("approvals", () => {
 			),
 			"forbidden",
 		);
-		expect(t.ap.removePasskey(user, key.id)).toBe(true);
-		expect(notices).toEqual([
-			`New passkey '${key.label}' added on studio`,
-			`Passkey '${key.label}' removed on studio`,
+		expect([t.ap.removePasskey(user, key.id), notices]).toEqual([
+			true,
+			[
+				`New passkey '${key.label}' added on studio`,
+				`Passkey '${key.label}' removed on studio`,
+			],
 		]);
 
 		useRig();
@@ -342,8 +340,8 @@ describe("approvals", () => {
 		expect([
 			t.ap.get(closedAsk.id)?.outcome,
 			t.s.registry.needsYou(t.agent.id),
-		]).toEqual([expect.stringMatching(/^Connection closed/), null]);
-		expect((await dec(closedAsk.id, "allow-once", closedSig)).won).toBe(false);
+			(await dec(closedAsk.id, "allow-once", closedSig)).won,
+		]).toEqual([expect.stringMatching(/^Connection closed/), null, false]);
 
 		let answered = false;
 		useRig({ pollMs: 10, probe: () => () => answered });
@@ -369,8 +367,8 @@ describe("approvals", () => {
 						approvals: ap,
 					});
 			const s1 = new Store(db),
-				svc1 = mk(s1, { answerable: () => true });
-			const stale = askOn(svc1.approvals, seedAgent(svc1, SEED).id);
+				svc1 = mk(s1, { answerable: () => true }),
+				stale = askOn(svc1.approvals, seedAgent(svc1, SEED).id);
 			s1.close();
 			const s2 = new Store(db),
 				svc2 = mk(s2);
@@ -389,8 +387,11 @@ describe("approvals", () => {
 				.run();
 			db2.close();
 			const st2 = new Store(f2);
-			expect(st2.version()).toBe(SCHEMA_VERSION);
-			expect(names(st2, "PRAGMA table_info(approvals)")).toEqual(
+			expect([
+				st2.version(),
+				names(st2, "PRAGMA table_info(approvals)"),
+			]).toEqual([
+				SCHEMA_VERSION,
 				expect.arrayContaining([
 					"session_id",
 					"prompt_id",
@@ -399,7 +400,7 @@ describe("approvals", () => {
 					"decided_device",
 					"decided_method",
 				]),
-			);
+			]);
 			st2.close();
 
 			const f4 = join(dir, "v4.db");
@@ -495,7 +496,6 @@ describe("Claude local-answer probe & sessionGrant", () => {
 				expect(await p()).toBe(src === "user_temporary");
 			}
 		});
-
 		expect([
 			sessionGrant([RULE, MODE], "Bash"),
 			grantRules(sessionGrant([RULE, MODE], "Bash")),

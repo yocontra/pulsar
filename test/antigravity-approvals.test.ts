@@ -41,9 +41,8 @@ const user: Principal = {
 	os: "iOS",
 	verified: true,
 };
-const SID = "ec33ebf9-0cba-4100-8142-c61503f6c587";
-
-const cleanups: (() => void | Promise<void>)[] = [];
+const SID = "ec33ebf9-0cba-4100-8142-c61503f6c587",
+	cleanups: (() => void | Promise<void>)[] = [];
 const runCleanups = async () => {
 	for (const fn of cleanups.splice(0).reverse()) await fn();
 };
@@ -68,7 +67,6 @@ const preToolRaw = (
 		stepIdx: 12,
 		toolCall,
 	});
-
 const nextPending = (service: PulsarService): Promise<Approval> =>
 	new Promise((resolve) => {
 		const off = service.events.on("approval", ({ approval }) => {
@@ -100,7 +98,6 @@ async function startRig(answerable: () => boolean) {
 	);
 	return { home, service: daemon.service, auth };
 }
-
 async function decide(
 	service: PulsarService,
 	auth: SoftAuthenticator,
@@ -256,8 +253,8 @@ describe("antigravity PreToolUse hook & setup", () => {
 	});
 
 	test("relays allow-once, allow-session (cached & overrides), deny, and fails open when unanswerable/unreachable", async () => {
-		const { home, service, auth } = await startRig(() => true);
-		const agHome = mkTmp("ag-hook-home-");
+		const { home, service, auth } = await startRig(() => true),
+			agHome = mkTmp("ag-hook-home-");
 		const opts = {
 			sockPath: socketPathFor(home),
 			hookTimeoutS: 300,
@@ -371,16 +368,17 @@ describe("antigravity PreToolUse hook & setup", () => {
 				},
 			}),
 		);
-		const ctx = { node: "/usr/local/bin/node", cli: "/opt/pulsar/dist/cli.js" };
-		const undo = installAntigravityApprovalHook(ctx, file);
+		const ctx = { node: "/usr/local/bin/node", cli: "/opt/pulsar/dist/cli.js" },
+			undo = installAntigravityApprovalHook(ctx, file);
 		expect(antigravityApprovalHookIsCurrent(ctx, file)).toBe(true);
 		expect(installedAntigravityApprovalHook(file)).toContain(
 			`hook antigravity-permission --timeout ${ANTIGRAVITY_APPROVAL_HOOK_TIMEOUT_S}`,
 		);
 		const installed = JSON.parse(readFileSync(file, "utf8"));
-		expect(installed["pulsar-native-wake"].PreToolUse).toHaveLength(1);
-		expect(installed["pulsar-approvals"].PreToolUse[0].matcher).toBe("*");
-
+		expect([
+			installed["pulsar-native-wake"].PreToolUse.length,
+			installed["pulsar-approvals"].PreToolUse[0].matcher,
+		]).toEqual([1, "*"]);
 		undoAction(undo);
 		expect([
 			antigravityApprovalHookIsCurrent(ctx, file),
@@ -397,12 +395,11 @@ describe("antigravity PreToolUse hook & setup", () => {
 describe("antigravity subagent mode & grant inheritance", () => {
 	afterEach(runCleanups);
 	test("native subagent inherits auto mode, grants & pid-null skip-permissions", async () => {
-		const { service, auth } = await startRig(() => true);
-		const emitted: Approval[] = [];
+		const { service, auth } = await startRig(() => true),
+			emitted: Approval[] = [];
 		cleanups.push(
 			service.events.on("approval", ({ approval }) => emitted.push(approval)),
 		);
-
 		const rootId = "9418b371-bcd6-4902-b7c8-3b38cc2efc28",
 			subId = "0dd329c0-3e66-463e-a96c-ddf61b5f2258";
 		const upsert = (
@@ -451,14 +448,16 @@ describe("antigravity subagent mode & grant inheritance", () => {
 				subagentOf: rootAgent.id,
 				nativeRootSessionId: rootId,
 			});
-		expect(await ask(subAgent.id, subId, "call_sub_auto")).toBeNull();
-		expect(emitted).toEqual([]);
+		expect([await ask(subAgent.id, subId, "call_sub_auto"), emitted]).toEqual([
+			null,
+			[],
+		]);
 
 		rootAgent.meta.mode = "default";
-		const pendingPromise = nextPending(service);
-		const rootPrompt = ask(rootAgent.id, rootId, "call_root_grant", [
-			{ type: "antigravityRules", rules: ["command(bun test)"] },
-		]);
+		const pendingPromise = nextPending(service),
+			rootPrompt = ask(rootAgent.id, rootId, "call_root_grant", [
+				{ type: "antigravityRules", rules: ["command(bun test)"] },
+			]);
 		await decide(
 			service,
 			auth,
@@ -473,10 +472,10 @@ describe("antigravity subagent mode & grant inheritance", () => {
 		};
 		expect(await rootPrompt).toEqual(expectedGrant);
 		const countBeforeChild = emitted.length;
-		expect(await ask(subAgent.id, subId, "call_sub_grant")).toEqual(
-			expectedGrant,
-		);
-		expect(emitted.length).toBe(countBeforeChild);
+		expect([
+			await ask(subAgent.id, subId, "call_sub_grant"),
+			emitted.length,
+		]).toEqual([expectedGrant, countBeforeChild]);
 
 		if (process.platform !== "win32") {
 			const childProc = spawn(
@@ -493,20 +492,20 @@ describe("antigravity subagent mode & grant inheritance", () => {
 				childProc.kill("SIGKILL");
 			});
 			const skipRoot = upsert(
-				"ab528d2c-c0f8-45f7-8a29-1275fa5a8c18",
-				childProc.pid ?? null,
-				{},
-			);
-			const skipSub = upsert(
-				"e88a3f0b-15f0-4c56-9e30-955acb530187",
-				null,
-				{ subagentOf: skipRoot.id, nativeRootSessionId: skipRoot.sessionId! },
-				false,
-			);
-			expect(
+					"ab528d2c-c0f8-45f7-8a29-1275fa5a8c18",
+					childProc.pid ?? null,
+					{},
+				),
+				skipSub = upsert(
+					"e88a3f0b-15f0-4c56-9e30-955acb530187",
+					null,
+					{ subagentOf: skipRoot.id, nativeRootSessionId: skipRoot.sessionId! },
+					false,
+				);
+			expect([
 				await ask(skipSub.id, skipSub.sessionId!, "call_sub_pid_null_skip"),
-			).toBeNull();
-			expect(emitted.length).toBe(countBeforeChild);
+				emitted.length,
+			]).toEqual([null, countBeforeChild]);
 		}
 	});
 });

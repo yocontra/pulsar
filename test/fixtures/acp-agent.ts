@@ -30,8 +30,8 @@ const steerFallback = (
 		"goose-steer-fallback": "goose",
 	} as const
 )[mode];
-const fallbackRun = "run_11111111-1111-4111-8111-111111111111";
-const providerArchive = mode.startsWith("provider-archive");
+const fallbackRun = "run_11111111-1111-4111-8111-111111111111",
+	providerArchive = mode.startsWith("provider-archive");
 const loadOnly = [
 	"load",
 	"wrong-load",
@@ -47,8 +47,8 @@ const sid = ocSteerVer
 				? "fixture/drift"
 				: "fixture/configured"
 			: "fixture/acp";
-const childSid = "11111111-1111-4111-8111-111111111111";
-const grandSid = "fixture/grandchild";
+const childSid = "11111111-1111-4111-8111-111111111111",
+	grandSid = "fixture/grandchild";
 
 const rpc = (m: object) =>
 	process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`);
@@ -96,10 +96,10 @@ const say = (id: number, text: string) => {
 	endTurn(id);
 };
 
-let mcp: ReturnType<typeof spawn> | undefined;
-let mcpResult: ((text: string) => void) | undefined;
-let promptId: number | undefined;
-let stopBehav: string | undefined;
+let mcp: ReturnType<typeof spawn> | undefined,
+	mcpResult: ((text: string) => void) | undefined,
+	promptId: number | undefined,
+	stopBehav: string | undefined;
 const ID = {
 	perm: 987,
 	qPerm: 988,
@@ -111,10 +111,10 @@ const ID = {
 	stranger: 994,
 	foreign: 995,
 };
-let curMode = "ask";
-let curModel: string | undefined;
-let curEffort = "low";
-let collab = "default";
+let curMode = "ask",
+	curModel: string | undefined,
+	curEffort = "low",
+	collab = "default";
 const modes = () => ({
 	currentModeId: curMode,
 	availableModes: [
@@ -128,14 +128,7 @@ const sel = <T>(
 	category: string,
 	cur: string,
 	options: T[],
-) => ({
-	id,
-	name,
-	category,
-	type: "select",
-	currentValue: cur,
-	options,
-});
+) => ({ id, name, category, type: "select", currentValue: cur, options });
 const modelOpt = () =>
 	sel(
 		"fixture.model",
@@ -190,7 +183,7 @@ if (mode === "launch-settings-drift") {
 		curModel = "fixture-base";
 		emitU(sid, "config_option_update", { configOptions: selectors() });
 	};
-	if (process.platform === "win32") {
+	if (process.platform === "win32")
 		setInterval(() => {
 			for (const [f, fn] of [
 				[".acp-drift-clear", clear],
@@ -201,7 +194,7 @@ if (mode === "launch-settings-drift") {
 					fn();
 				} catch {}
 		}, 25).unref();
-	} else {
+	else {
 		process.on("SIGUSR2", clear);
 		process.on("SIGUSR1", base);
 	}
@@ -643,7 +636,7 @@ const PROMPTS: Array<
 	],
 	[
 		"fixture-permission",
-		(_id, t) => {
+		(_id, t) =>
 			emitPerm(
 				sid,
 				ID.perm,
@@ -677,8 +670,7 @@ const PROMPTS: Array<
 						: []),
 					["deny", "reject_once", "Deny"],
 				],
-			);
-		},
+			),
 	],
 	[
 		"fixture-long-result",
@@ -930,9 +922,9 @@ for await (const line of createInterface({ input: process.stdin })) {
 			}
 			promptId = id;
 			const attachment = /^Attached: (.+) \(text\/plain, \d+ B\)$/m.exec(
-				text,
-			)?.[1];
-			const matched = PROMPTS.find(([needle]) => text.includes(needle));
+					text,
+				)?.[1],
+				matched = PROMPTS.find(([needle]) => text.includes(needle));
 			if (matched) await matched[1](id, text, params.prompt);
 			else if (attachment) say(id, await readFile(attachment, "utf8"));
 			else if (text.startsWith("/fixture-command"))

@@ -316,8 +316,8 @@ test("paged history, patches, tool outcomes, compaction & Stop turn verification
 	server.handlers.set("thread/list", () => ({
 		data: [{ id: childId, parentThreadId: parentId }],
 	}));
-	const [sub] = await codex.subagents!.list(parent);
-	const own = await codex.subagents!.transcript!(parent, sub!);
+	const [sub] = await codex.subagents!.list(parent),
+		own = await codex.subagents!.transcript!(parent, sub!);
 	if (own?.source.kind !== "poll") throw new Error("expected app-server");
 	server.handlers.set("thread/turns/list", (p) =>
 		p.cursor === "earlier"
@@ -375,21 +375,20 @@ test("paged history, patches, tool outcomes, compaction & Stop turn verification
 				},
 	);
 	const page = await own.source.fetch(null);
-	expect([page.cursor, page.events.at(-1)?.text, page.events[0]?.text]).toEqual(
-		["earlier", "Latest reply", "Public summary"],
-	);
-	expect(JSON.stringify(page.events)).not.toContain("private data");
+	expect([
+		page.cursor,
+		page.events.at(-1)?.text,
+		page.events[0]?.text,
+		JSON.stringify(page.events).includes("private data"),
+	]).toEqual(["earlier", "Latest reply", "Public summary", false]);
 	expect(page.events.find((e) => e.id === "spawn#output")?.tool).toMatchObject({
 		name: "spawn_agent",
 		detail: { spawnedChildKey: "00000000-0000-4000-8000-000000000004" },
 	});
-	expect(page.events.find((e) => e.id === "cmd#output")?.tool?.isError).toBe(
-		true,
-	);
-	expect((await own.source.fetch(page.cursor)).events[0]).toMatchObject({
-		role: "user",
-		text: "My first prompt",
-	});
+	expect([
+		page.events.find((e) => e.id === "cmd#output")?.tool?.isError,
+		(await own.source.fetch(page.cursor)).events[0]?.text,
+	]).toEqual([true, "My first prompt"]);
 
 	server.handlers.set("thread/turns/list", () => ({
 		data: [
@@ -434,8 +433,8 @@ test("paged history, patches, tool outcomes, compaction & Stop turn verification
 			},
 		],
 	}));
-	const { events } = await codexThreadHistory(childId, null, parent.cwd);
-	const call = events.find((e) => e.kind === "tool_call" && e.id === "f")!;
+	const { events } = await codexThreadHistory(childId, null, parent.cwd),
+		call = events.find((e) => e.kind === "tool_call" && e.id === "f")!;
 	expect(patchFiles(patchText(call.tool?.input))).toMatchObject([
 		{ path: "new.ts", op: "add", added: 1, removed: 0 },
 		{ path: "old.ts", op: "delete", added: 0, removed: 1 },
@@ -445,9 +444,11 @@ test("paged history, patches, tool outcomes, compaction & Stop turn verification
 		text: "hello",
 		tool: { name: "read" },
 	});
-	expect(events.find((e) => e.id === "hidden")?.subtype).toBe("hidden");
-	expect(events.some((e) => e.id === "wait")).toBe(false);
-	expect(events.find((e) => e.id === "compact")?.subtype).toBe("compacted");
+	expect([
+		events.find((e) => e.id === "hidden")?.subtype,
+		events.some((e) => e.id === "wait"),
+		events.find((e) => e.id === "compact")?.subtype,
+	]).toEqual(["hidden", false, "compacted"]);
 
 	let status = "interrupted",
 		turnVisible = true,
